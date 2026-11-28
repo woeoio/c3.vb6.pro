@@ -16787,3 +16787,127 @@ if (matches == 0)            return vb6_BSTR_FromStr(expr);
   判据未定。C3 现在给 `a\0X`（保留前缀），不进夹具也不改。
 - `Split` / `Filter` 在 `start`/`count` 边界与 NUL 的组合、`Join` 反向回写；
   `Replace` 的 `count = 0`（真机读数未取）。
+
+### §11.239 第二百五十七刀：`Like` 的 `*` 跨中段 NUL 的回溯
+
+§11.235 立了 `likeMatchSpan(src, sn, pat, pn, mode)` 按长度匹配、NUL 是普通字符、`#` 只认数字；
+当时探针的 `*` 只出现在末尾或单段位置，**没有量过 `*` 要吃下含 NUL 的前缀再回溯**。
+本刀补这一面。
+
+**真机读数**（`.temp/k239p/P383`，18 格）
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| T1 | `("a" & z & "b") Like "a*b"` | True |
+| T2 | `("a" & z & "b") Like "*b"` | True |
+| T3 | `("a" & z & "b") Like "*" & z & "*"` | True |
+| T4 | `("a" & z & "b") Like "a?b"` | True |
+| T5 | `("a" & z) Like "*"` | True |
+| T6 | `("" Like "*")` | **True** |
+| T7 | `(z Like "?")` | True |
+| T8 | `("a" & z) Like "a"` | False |
+| T9 | `("a" & z & "c") Like "a*c"` | True |
+| T10 | `("a" & z & "c" & z & "d") Like "a*c*d"` | True |
+| T11 | `("a" & z) Like "a*"` | True |
+| T12 | `(z Like "#")` | False |
+| T13 | `("a" & z & "b" & z & "c") Like "a*b*c"` | True |
+| T14 | `("a" & z & "b") Like "*" & z & "b"` | True |
+| T15 | `("x" & z & "y" & z & "z") Like "x*z"` | True |
+| T16 | `("ab" & z) Like "a?*"` | True |
+| T17 | `("a" & z & z & "b") Like "a*b"` | True |
+| T18 | `(z & "a") Like "?a"` | True |
+
+**规则**
+
+- `*` 跨 NUL 的任意前缀（T1/T2/T9/T13/T15），多枚 `*` 连续回溯也对（T10/T13）。
+- `?` 命中 NUL（T7/T18），但 `?` 只吃**一个**字符（T8：`a\0` 不匹配 `a`）。
+- `"" Like "*"` = **True**（T6）—— 空串与"全匹配"这一格单独钉住，免得被"空模式才匹配空串"的口径带偏。
+- `#` 仍只认数字，NUL 不算（T12）。
+- 模式里显式写 NUL 也照常参与匹配（T3/T14）。
+
+**实现现状：本来就是对的一刀**
+
+`likeMatchSpan` 的 `*` 分支是 `for (k = 0; k <= sn; k++) if (likeMatchSpan(src + k, sn - k, pat + pi, pn - pi, mode)) return 1;`
+（`vb6rtl_string.c`）—— 纯长度下标，没有任何 NUL 终止判断。18 格在 C3 侧改前就全对（x64 / x86 逐行 SAME）。
+
+本刀的价值是**别退回定长扫描**：`likeMatchSpan` 一旦有谁为图省事换成 `wcslen`/`wcschr` 取端点，
+T1/T9/T13/T17 会集体翻假，而旧夹具（b258）里没有一格能发现。
+
+**改动**
+
+- 新夹具 `tests/b262_like_star_nul`（18 格，双架构）。
+- 门禁 **S40**：`likeMatchSpan` 的签名必须带 `sn`/`pn` 显式长度、函数体内不许出现 `wcslen(`/`wcschr(`/`wcsstr(`、b262 双架构。
+- 没有 RTL / 发码改动。
+
+**验证**
+
+- 本机：夹具 x64 / x86 各 18/18；S1..S41 全绿。
+- CI：与 §11.240 同批登记，`6726ff00` → GA **46202048429 = 23/23**（首跑只红清单两格，登记后全绿）。
+
+**留着没动的**
+
+- `Like` 的字符组 `[abc]` / `[!abc]` 跨 NUL；`Like` 在文本档下的非 ASCII 折叠；
+  `Option Compare Text` 模块里 `Like` 的默认档（§11.236 只量了 `Is`/`Like` 的档位，没量模块默认）。
+
+---
+
+### §11.240 第二百五十八刀：`Is` 与逻辑运算混用
+
+§11.236 把 `Like`/`Is` 从 (22,23) 挪进比较档 (8,9)。当时只量了 `Is` 与 `=`、`Like` 的相邻关系，
+**逻辑档（`Not`/`And`/`Or`/`Xor`/`Eqv`/`Imp`）与 `Is` 的边界没量**：`Not o1 Is o2` 到底解析成
+`Not (o1 Is o2)` 还是 `(Not o1) Is o2`？对象比较结果与 `True`/`1` 混用又是什么类型？
+
+**真机读数**（`.temp/k240p/P384`，20 格，`Option Explicit` 模块）
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| U1 | `o1 Is o2`（两个 Nothing） | True |
+| U2 | `Not (o1 Is o2)` | False |
+| U3 | `(o1 Is o2) And (o1 Is o2)` | True |
+| U4 | `(o1 Is o2) Or (o1 Is o2)` | True |
+| U5 | `(o1 Is o2) Xor True` | False |
+| U6 | `(o1 Is o2) Eqv False` | False |
+| U7 | `(o1 Is o2) Imp True` | True |
+| U8 | `Not o1 Is o2`（无括号） | **False** |
+| U9 | `o1 Is o2`（o1 = New Collection） | False |
+| U10 | `o1 Is o1` | True |
+| U11 | `Not (o1 Is o2)` | True |
+| U12 | `(o1 Is o1) And (o1 Is o2)` | False |
+| U13 | `(o1 Is o1) Or (o1 Is o2)` | True |
+| U14 | `(o1 Is o1) Xor (o1 Is o2)` | True |
+| U15 | `(o1 Is o2) Eqv (o2 Is o2)` | False |
+| U16 | `(o1 Is o1) Imp (o1 Is o2)` | False |
+| U17 | `(o1 Is o1) And 1` | **1** |
+| U18 | `(o1 Is o2) Or 0` | **0** |
+| U19 | `Not (o1 Is o1)` | False |
+| U20 | `Select Case 5` / `Case Is > 3` | big |
+
+**规则**
+
+- `Not o1 Is o2` 解析成 `Not (o1 Is o2)`（U8 = False）—— `Is` 比 `Not` 紧，比较档在逻辑档之前。
+- 对象比较结果与 `True`/`False` 做 `Xor`/`Eqv`/`Imp` 全部按布尔真值表（U5/U6/U7/U14/U15/U16）。
+- **与数值布尔混用时结果是整数位运算**：`(o1 Is o1) And 1` = `1`、`(o1 Is o2) Or 0` = `0`（U17/U18），
+  不是 `True`/`False` —— `Boolean` 在 VB6 里就是 `-1`/`0`，`And`/`Or` 按位算。
+- `Select Case ... Case Is >` 是关系运算符那一形，与对象比较无关（U20）。
+
+**实现现状：本来就是对的一刀**
+
+`parser.cpp` 的优先级表把 `{ TokenKind::Is, 8, 9 }` 放在比较档（§11.236 已落），逻辑档在其后；
+`CStr` 对 `Boolean` 给 `True`/`False`、对 `-1`/`0` 给数字，两侧都不是新口径。20 格在 C3 侧改前全对（双架构 SAME）。
+
+**改动**
+
+- 新夹具 `tests/b263_is_logical`（20 格，双架构）。
+- 门禁 **S41**：`parser.cpp` 里必须存在 `{ TokenKind::Is, 8, 9 }`、不许回退成 `{ TokenKind::Is, 22, 23 }`、b263 双架构。
+- 没有发码 / RTL 改动。
+
+**验证**
+
+- 本机：夹具 x64 / x86 各 20/20；S1..S41 全绿。
+- CI：`6726ff00` → GA **46202048429 = 23/23**。
+
+**留着没动的**
+
+- `Is` 与 `Select Case` 的关系运算符混用（`Case Is > x, Is < y` 多值）；
+- `Is` 两侧一侧为 `Nothing` 一侧为 `Empty`/非对象（真机是否 424 未量）；
+- `Not` 与 `Like` 的无括号相邻形（`Not x Like "a*"`）。
