@@ -16650,3 +16650,63 @@ Variant 操作数解箱现造的 BSTR 本来就归本站，现在由 `vb6_LikeX(
 
 `Is` 在对象上之外的位置（`If a Is b Then` 里与 `And`/`Not` 的组合）没逐格量；
 `Like` 与 `Xor`/`Eqv`/`Imp` 的组合也没量 —— 按同档规则应自动对，但没有读数就不进夹具。
+
+### §11.237 第二百五十五刀：搜索面的文本档 —— NUL 不剔，只折叠大小写
+
+§11.234 立了"文本档把内嵌 NUL **剔掉**再比"这条口径，§11.235 立了"Binary 档搜索里 NUL 是普通字符"。
+两者的交叉点没量过：**文本档的搜索**（`InStr`/`InStrRev` 的 `compare=1`、以及
+`Option Compare Text` 模块里省略 compare 的那一档）到底剔不剔 NUL？
+
+**真机读数**（`.temp/k237p/P376`，`Option Compare Text` 模块，14 格）
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| K1 | `InStr("ABC", "b")`（模块默认档） | 2 |
+| K2 | `InStr("a" & Chr$(0), "a")` | 1 |
+| K3 | `InStr("a" & Chr$(0), Chr$(0))` | **2** |
+| K4 | `InStr(1, "A" & Chr$(0), "a", 1)` | 1 |
+| K5 | `InStr(1, "a" & Chr$(0), "A", 0)` | **0** |
+| K6 | `InStr(1, "a" & Chr$(0), Chr$(0), 1)` | **2** |
+| K7 | `InStr(1, "a" & Chr$(0) & "B", "b", 1)` | 3 |
+| K8 | `InStr(1, "ABC", "b", 1)` | 2 |
+| K9 | `InStr(1, "", Chr$(0), 1)` | 0 |
+| K10 | `InStrRev("a" & Chr$(0) & "B", "b", -1, 1)` | 3 |
+| K11 | `InStrRev("a" & Chr$(0) & "B", Chr$(0), -1, 1)` | **2** |
+| K12 | `InStr(1, "a" & Chr$(0) & Chr$(0) & "b", "b", 1)` | 4 |
+| K13 | `InStr(Chr$(0), "A")` | 0 |
+| K14 | `InStr(1, "a" & Chr$(0), "A", 1)` | 1 |
+
+**规则**
+
+- 文本档搜索**不剔 NUL**：K3/K6/K11 都把 NUL 按**真实位置**命中（2），K12 的连续两枚 NUL 也不吞位（"b" 在第 4 位）。
+  所以 §11.234 的"剔 NUL"只属于**比较核**，不是文本口径的通则。
+- 文本档只做**大小写折叠**：K4/K8/K14 与 K7/K10 都是折叠后命中；binary 档（`compare=0`）仍区分大小写（K5 = 0）。
+- 空 haystack / 空位次规则与 Binary 档同（K9 = 0、K13 = 0）。
+
+**实现现状：本来就是对的一刀**
+
+`vb6_TextFind` / `vb6_TextFindRev` / `vb6_TextMatchAt`（`vb6rtl_string.c`）一开始就按
+`vb6_BSTR_Len` 取长度、`compare == 0` 走 `memcmp`、文本档走 `towlower` 逐字符，**没有**任何
+剔 NUL 的处理；§11.234 改的是 `vb6_TextCmp`（比较核），没碰这三枚。所以本刀 14 格在 C3 侧
+改前就是全对（x64 / x86 各跑一遍，逐行 SAME）。
+
+这一刀的价值在于**别让它被改坏**：§11.234 的剔 NUL 一旦被抽成"文本公共前置处理"，
+搜索面就会跟着错（K3/K6/K11/K12 会全部答 0 或错位），而现有夹具里没有一格能发现。
+
+**改动**
+
+- 新夹具 `tests/b260_search_text_nul`（14 格，双架构），按上表钉针。
+- 门禁 **S38**：`vb6_TextFind` 存在、按 `hlen - nlen` 扫描、**函数体内不许出现**
+  `vb6_TextCmpSpan` 或剔 NUL 的手法、文本分支至少两处 `towlower(`、b260 双架构。
+- 没有 RTL / 发码改动。
+
+**验证**
+
+- 本机：夹具 x64 / x86 两架都 14/14；S1..S38 全绿 + `check_owned_temp_keeps` 绿。
+- CI：head `7d5d3786` 首跑只红清单两格（+2 个新夹具），登记后 `8bfeead1` → GA **46195330274 = 23/23**。
+
+**留着没动的**
+
+`Replace` / `Split` / `Filter` 在文本档与含 NUL 串上的同一族读数（它们共用同一枚
+`vb6_TextFind`/`vb6_TextMatchAt`，按本刀的机制应同步正确，但没有读数就不进夹具）；
+`Option Compare Text` 下的非 ASCII 折叠（`ß`/`İ` 这类区域性行为）仍未量。
