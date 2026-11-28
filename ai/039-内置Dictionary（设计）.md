@@ -16710,3 +16710,80 @@ Variant 操作数解箱现造的 BSTR 本来就归本站，现在由 `vb6_LikeX(
 `Replace` / `Split` / `Filter` 在文本档与含 NUL 串上的同一族读数（它们共用同一枚
 `vb6_TextFind`/`vb6_TextMatchAt`，按本刀的机制应同步正确，但没有读数就不进夹具）；
 `Option Compare Text` 下的非 ASCII 折叠（`ß`/`İ` 这类区域性行为）仍未量。
+
+### §11.238 第二百五十六刀：`Replace` 的原样返回必须按长度复制
+
+§11.237 把搜索面的文本档钉住以后，同一族入口里还剩 `Replace` / `Split` / `Filter` 没量。
+本刀按 `Option Compare Text` 模块一次量完（`P377` 16 格 + `P382` 13 格），结果**只有一格是错的**，
+而那一格正好落在 `Replace` 的"原样返回"路上。
+
+**真机读数**（`.temp/k238p/P377`、`P382`，`Option Compare Text` 模块）
+
+| 格 | 表达式 | 真机 | C3 改前 |
+| --- | --- | --- | --- |
+| R1 | `Replace("a" & z & "B", "b", "X", 1, -1, 1)` | `a\0X` | 同 |
+| R2 | `Replace("a" & z & "B", "b", "X", 1, -1, 0)` | `a\0B`（Len 3） | **`a`（Len 1）** |
+| R3 | `Replace("a" & z, z, "X", 1, -1, 1)` | `aX` | 同 |
+| R4 | `Replace("a" & z, z, "X")` | `aX` | 同 |
+| R5 | `Replace("a" & z & z & "B", "b", "X", 1, 1, 1)` | `a\0\0X` | 同 |
+| R6 | `Replace("ABC", "b", "X")`（省略 compare） | `AXC` | 同 |
+| R7 | `Replace("ABC", "b", "X", 1, -1, 0)` | `ABC` | 同 |
+| S1 | `Split("a" & z & "b", z, -1, 1)` | 2 份 / 各 1 字 | 同 |
+| S2 | `Split("a" & z & "B", "b", -1, 1)` | 2 份 / 尾份空 | 同 |
+| S3 | `Split("a" & z & "B", "b", -1, 0)` | 1 份 / Len 3 | 同 |
+| S4 | `Split("a" & z & "b" & z & "c", z, 2, 1)` | 2 份 / 尾份 `b\0c` | 同 |
+| F1 | `Filter(v, "b", True, 1)` | 2 | 同 |
+| F2 | `Filter(v, "b", False, 1)` | 1 | 同 |
+| F3 | `Filter(v, "b", True, 0)` | 1 | 同 |
+| F4 | `Filter(v, z, True, 1)(0)` | `a\0B` | 同 |
+| F5 | `Filter(v, "b", True)`（省略 compare） | 2 | 同 |
+| B3 | `Len(Replace("a" & z & "B", "b", "X", 1, -1, 0))` | 3 | **1** |
+| B4 | `Replace(..., "b", "", 1, -1, 0)` | `a\0B` | **`a`** |
+| B5 | `Replace(..., "", "X", 1, -1, 0)` | `a\0B` | **`a`** |
+| B6 | `Replace("a" & z & "b" & z & "B", "b", "X", 1, 1, 0)` | `a\0X\0B` | 同 |
+| B7 | 同上、count = -1 | `a\0X\0B` | 同 |
+| B8 | `Replace("x" & z, "x", z, 1, -1, 0)` | `\0\0` | 同 |
+| B9 | `Len(Replace("a" & z & "B", "a", "A", 1, -1, 0))` | 3 | 同 |
+| B11 | `Replace("a" & z, "b", "X", 1, -1, 0)` | `a\0` | **`a`** |
+| B12 | `Replace(z, "b", "X", 1, -1, 0)` | `\0` | 同（Len 0 走空） |
+| B13 | `Len(Replace("a" & z & "B", "b", "X"))` | 3 | **1** |
+
+**规则**
+
+- 文本档下 NUL 是普通字符：`Replace` 照真实位置命中（R1/R3/R5）、`Split` 照真实位置切（S1/S2/S4）、
+  `Filter` 照真实位置筛（F1/F4）—— 这三枚在 C3 侧本来就是对的。
+- **二进制档没命中（或 find 为空）时必须原样返回整串**，含 NUL 的全部字符一个不少（R2/B3/B4/B5/B11/B13）。
+- 省略 `compare` 时跟模块的 `Option Compare Text` 走：`Replace("ABC","b","X")` = `AXC`（R6，binary 的 R7 才是不变），
+  `Filter` 同名（F5 = 2 而 F3 = 1）。
+
+**改动：一处三行**
+
+`vb6_Replace`（`vb6rtl_string.c`）有三条"原样返回"路：
+
+```c
+if (!expr || !find)          return expr ? vb6_BSTR_FromStr(expr) : vb6_BSTR_Empty();
+if (findLen == 0 || exprLen == 0) return vb6_BSTR_FromStr(expr);
+if (matches == 0)            return vb6_BSTR_FromStr(expr);
+```
+
+`vb6_BSTR_FromStr` 是 `SysAllocString` 语义 —— 在第一个 NUL 处定长，于是把 `a\0B` 复制成 `a`。
+三处一律换成长度感知的 `vb6_BSTR_FromBSTR`（`SysStringLen` 全量复制，与 Fix 161b-decl-out 同一口径）。
+
+计数段/构造段（`vb6_TextFind` + `memcpy`）本来就按长度走，没动。
+
+**验证**
+
+- 夹具 `tests/b261_replace_nul`（26 格，双架构）：`P377` 16 格 + `P382` 的 10 格。
+- 门禁 **S39**：`vb6_Replace` 体内不许出现 `vb6_BSTR_FromStr(expr)`、至少 3 处 `vb6_BSTR_FromBSTR(expr)`、b261 双架构。
+- `check_owned_temp_keeps` 的 K5 漂移 `~vb6_Replace|0` 已归因：槽 0 的交接从 `handoff-to-plain:vb6_BSTR_FromStr`
+  变成 `handoff-to-plain:vb6_BSTR_FromBSTR`，仍是"复制后交出"、没有新增释放，故 -Bless 重登。
+- 本机：夹具 x64 / x86 各 26/26；S1..S39 全绿；`check_owned_temp_keeps` 绿。
+- CI：head `9e97eb75` 首跑只红清单两格，登记后 `755b2a62` → GA **46199791974 = 23/23**。
+
+**留着没动的**
+
+- `start > 1` 且 `start` 之前含 NUL 的那一形（`P382` B10：`Replace("a" & z & "B", "B", "X", 3, -1, 0)`）：
+  VB6Mini 给 `X` —— 前缀被 NUL 截掉了，与 §11.195 已固化的 `Replace("aaa","a","b",2) = "abb"` 直接冲突，
+  判据未定。C3 现在给 `a\0X`（保留前缀），不进夹具也不改。
+- `Split` / `Filter` 在 `start`/`count` 边界与 NUL 的组合、`Join` 反向回写；
+  `Replace` 的 `count = 0`（真机读数未取）。
