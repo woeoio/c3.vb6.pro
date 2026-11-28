@@ -189,7 +189,7 @@ vb6_Print|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Printer_Print|0	0		0	open	BSTR
 vb6_PrintText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RaiseError|1	1	store	0	open	BSTR
-vb6_Replace|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_Replace|0	0	handoff-reads:vb6_BSTR_FromBSTR	0	open	BSTR
 vb6_Replace|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Replace|2	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Right|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR

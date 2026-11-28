@@ -14351,6 +14351,37 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "K14|1")
     Test-Vbp 'b260_search_text_nul' "$Tests\b260_search_text_nul\B260Res.vbp" $b260Needles
     Test-Vbp 'b260_search_text_nul_x86' "$Tests\b260_search_text_nul\B260Res.vbp" $b260Needles -Arch "x86"
+    # §11.238 第二百五十六刀: Replace / Split / Filter 与内嵌 NUL。
+    # 二进制档**没命中时必须原样返回整串**（R2/B4/B5/B11/B13）—— 这一格曾把结果按 NUL 截断。
+    $b261Needles = @(
+    "R1|a~X",
+    "R2|a~B",
+    "R3|aX",
+    "R4|aX",
+    "R5|a~~X",
+    "R6|AXC",
+    "R7|ABC",
+    "B3|3",
+    "B4|a~B",
+    "B5|a~B",
+    "B6|a~X~B",
+    "B7|a~X~B",
+    "B8|~~",
+    "B9|3",
+    "B11|a~",
+    "B12|~",
+    "B13|3",
+    "S1|2|1|1",
+    "S2|2|",
+    "S3|1|3",
+    "S4|2|b~c",
+    "F1|2",
+    "F2|1",
+    "F3|1",
+    "F4|a~B",
+    "F5|2")
+    Test-Vbp 'b261_replace_nul' "$Tests\b261_replace_nul\B261Res.vbp" $b261Needles
+    Test-Vbp 'b261_replace_nul_x86' "$Tests\b261_replace_nul\B261Res.vbp" $b261Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

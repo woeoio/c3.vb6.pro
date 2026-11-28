@@ -1028,8 +1028,27 @@ if (@([regex]::Matches($runnerText, 'b260_search_text_nul\\B260Res\.vbp')).Count
     $bad += "S38 b260 is not run on both arches"
 }
 
+# ---- S39: Replace 原样返回时必须按长度复制 (账 §11.238 第二百五十六刀) ----
+# 真机 P377 R2: `Replace("a" & Chr$(0) & "B", "b", "X", 1, -1, 0)` 没命中 ⇒ 原样 3 字符。
+# 旧实现走 SysAllocString 语义的 vb6_BSTR_FromStr, 在内嵌 NUL 处截成 1 字符。
+$repBody239 = ''
+if ($str236 -match '(?s)BSTR vb6_Replace\(.*?\n\}') { $repBody239 = $Matches[0] }
+if ($repBody239.Length -gt 0) {
+    if ($repBody239 -match 'vb6_BSTR_FromStr\(expr\)') {
+        $bad += "S39 vb6_Replace must copy expr by length"
+    }
+    if (@([regex]::Matches($repBody239, 'vb6_BSTR_FromBSTR\(expr\)')).Count -lt 3) {
+        $bad += "S39 vb6_Replace needs length-aware copies at all unchanged returns"
+    }
+} else {
+    $bad += "S39 vb6_Replace body not found"
+}
+if (@([regex]::Matches($runnerText, 'b261_replace_nul\\B261Res\.vbp')).Count -ne 2) {
+    $bad += "S39 b261 is not run on both arches"
+}
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length)"

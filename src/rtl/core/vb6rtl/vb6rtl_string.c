@@ -560,11 +560,15 @@ BSTR vb6_StrBool(int16_t x) {
 // ============================================================
 
 BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, int32_t compare) {
-    if (!expr || !find) return expr ? vb6_BSTR_FromStr(expr) : vb6_BSTR_Empty();
+    // §11.238: 原样返回这条路必须走按长度复制的 vb6_BSTR_FromBSTR。
+    // vb6_BSTR_FromStr 是 SysAllocString 语义 —— 在内嵌 NUL 处截断,
+    // 于是 `Replace("a" & Chr$(0) & "B", "b", "X", 1, -1, 0)` (二进制档没命中)
+    // 真机给 "a\0B" (Len=3), 这边只给 "a" (Len=1)。
+    if (!expr || !find) return expr ? vb6_BSTR_FromBSTR(expr) : vb6_BSTR_Empty();
     int32_t exprLen = vb6_BSTR_Len(expr);
     int32_t findLen = vb6_BSTR_Len(find);
     int32_t repLen = rep ? vb6_BSTR_Len(rep) : 0;
-    if (findLen == 0 || exprLen == 0) return vb6_BSTR_FromStr(expr);
+    if (findLen == 0 || exprLen == 0) return vb6_BSTR_FromBSTR(expr);
 
     if (start < 1) start = 1;
     if (start > exprLen) return vb6_BSTR_Empty();   // VB6: start 超出长度 -> 空串
@@ -581,7 +585,7 @@ BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, i
         matches++;
         pos = found + findLen;
     }
-    if (matches == 0) return vb6_BSTR_FromStr(expr);
+    if (matches == 0) return vb6_BSTR_FromBSTR(expr);
 
     // Fix 195: 结果必须按 BSTR 的既有约定构造 —— 长度前缀是**字节数**且由 OLE
     // 分配器管理。原实现无条件 malloc + 写字符数, 在 Windows 上撞两个坑:
