@@ -14404,6 +14404,30 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "T18|True")
     Test-Vbp 'b262_like_star_nul' "$Tests\b262_like_star_nul\B262Res.vbp" $b262Needles
     Test-Vbp 'b262_like_star_nul_x86' "$Tests\b262_like_star_nul\B262Res.vbp" $b262Needles -Arch "x86"
+    # §11.240 第二百五十八刀: Is 与逻辑运算混用（比较档高于逻辑档、布尔与数值位运算）。
+    $b263Needles = @(
+    "U1|True",
+    "U2|False",
+    "U3|True",
+    "U4|True",
+    "U5|False",
+    "U6|False",
+    "U7|True",
+    "U8|False",
+    "U9|False",
+    "U10|True",
+    "U11|True",
+    "U12|False",
+    "U13|True",
+    "U14|True",
+    "U15|False",
+    "U16|False",
+    "U17|1",
+    "U18|0",
+    "U19|False",
+    "U20|big")
+    Test-Vbp 'b263_is_logical' "$Tests\b263_is_logical\B263Res.vbp" $b263Needles
+    Test-Vbp 'b263_is_logical_x86' "$Tests\b263_is_logical\B263Res.vbp" $b263Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

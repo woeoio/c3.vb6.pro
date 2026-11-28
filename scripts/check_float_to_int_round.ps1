@@ -960,6 +960,7 @@ if (@([regex]::Matches($runnerText, 'b257_text_cmp_nul\\B257Res\.vbp')).Count -n
 # ---- S36: 搜索面遇内嵌 NUL (账 §11.235 第二百五十三刀) ----
 # 真机 P370/P371: InStr/InStrRev 不截断；Like 的源串与模式都按真实长度走，NUL 是普通字符。
 $str236 = Get-CodeText (Join-Path $root "src\rtl\core\vb6rtl\vb6rtl_string.c")
+$parserText = Get-CodeText (Join-Path $root "src\parser\parser.cpp")
 if ($str236 -notmatch 'static int likeMatchSpan\(const wchar_t\* src, int32_t sn, const wchar_t\* pat, int32_t pn,') {
     $bad += "S36 likeMatchSpan must take explicit lengths"
 }
@@ -1064,8 +1065,21 @@ if (@([regex]::Matches($runnerText, 'b262_like_star_nul\\B262Res\.vbp')).Count -
     $bad += "S40 b262 is not run on both arches"
 }
 
+# ---- S41: Is 落在比较档、逻辑运算在其后 (账 §11.240 第二百五十八刀) ----
+# 真机 P384: `Not o1 Is o2` = False（解析成 Not (o1 Is o2)）、`(o1 Is o1) And 1` = 1（整数位运算）。
+# 一旦 Is 被挪回逻辑档或提到算术之前, 这两格必错。
+if ($parserText -notmatch '\{ TokenKind::Is,\s+8,\s+9 \}') {
+    $bad += "S41 the Is operator must sit in the comparison tier (8,9)"
+}
+if ($parserText -match '\{ TokenKind::Is,\s+22,\s+23 \}') {
+    $bad += "S41 the Is operator drifted back to the old tier"
+}
+if (@([regex]::Matches($runnerText, 'b263_is_logical\\B263Res\.vbp')).Count -ne 2) {
+    $bad += "S41 b263 is not run on both arches"
+}
+
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier)"
