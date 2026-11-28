@@ -16583,3 +16583,70 @@ C3 是 **True**。那一格量的不是定长串的收口，而是字符串比�
 `Like` 与 `&` 的优先级（上面那一条，真机 `&` 紧）；`Like` 的 `*` 在中段 NUL 之后是否回溯
 更深（本刀只量到 W1/W10/W12 这一档）；`InStr` 文本形遇 NUL 是否也走剔 NUL 的文本口径
 （本刀默认 Binary 模块，Text 模块未量）。
+
+### §11.236 第二百五十四刀：`Like` / `Is` 的优先级 = 比较档；非串操作数按 CStr 折串
+
+§11.235 量 NUL 时顺手撞出两件事，本刀单独收：
+
+1. `Like`（以及同表的 `Is`）在绑定力表里是 **(22,23)** —— 比 `+` (12,13)、甚至比 `^` 还紧；
+2. 非字符串操作数的 `Like` 把 int/Boolean 直接递进 `BSTR` 形参，运行期 **0xC0000005**。
+
+**真机读数**（`.temp/k236p`）
+
+| 探针 | 格数 | 钉的是什么 |
+| --- | --- | --- |
+| `P372` | 8 | 首次发现：`VarType(("a" & z) Like "a" & z)` = 11、`Len(CStr(...))` = 4 |
+| `P373` | 9 | `Like` 与 `=`/`&` 的相对位置 |
+| `P374` | 4 | `Is` 与 `=` 的相对位置 |
+| `P375` | 8 | 非字符串操作数（数值/布尔，两侧都试） |
+
+| 格 | 表达式 | 真机 | 改前 C3 |
+| --- | --- | --- | --- |
+| Y5 | `1 = 1 Like "True"` | **True** | 分组不同 |
+| Y3/Y8 | `"ab" Like "a" & "b"` / `VarType(...)` | True / **11** | String（`&` 被 `Like` 抢走） |
+| Y1 | `("a" = "a") Like "a"` | False（"True" Like "a"） | 崩 |
+| Y9 | `VarType(("a" & z) Like "a" & z)` | 11 | 11（碰巧对） |
+| Z1 | `o Is Nothing = True` | **True** | 分组不同 |
+| N1/N2/N3 | `1 Like "1"` / `True Like "True"` / `2.5 Like "2.5"` | True / True / True | **崩（0xC0000005）** |
+| N4/N5/N6 | `"abc" Like 1` / `"1" Like 1` / `1 Like 1` | False / True / True | 崩 / 崩 / 崩 |
+| N7 | `False Like "False"` | True | 崩 |
+
+**规则**
+
+VB6 的优先级层级：算术 (`^` `*` `/` `\` `Mod` `+` `-`) > `&` > **比较** (`=` `<>` `<` `>` `<=` `>=`
+`Like` `Is`) > `Not` > `And` > `Or`。Y5 是判别式：`1 = 1 Like "True"` 若 `Like` 更紧会算成
+`1 = (1 Like "True")` ⇒ False；真机 True，说明两者同档、左结合。Z1 同理给 `Is`。
+
+非字符串操作数：VB6 按 **CStr** 折成串再比 —— `1 Like "1"` True、`True Like "True"` True、
+`"1" Like 1` True、`2.5 Like "2.5"` True（布尔走 "True"/"False" 而不是 "-1"）。
+
+**改动**
+
+- `src/parser/parser.cpp`：`Like` / `Is` / `IsKeyword` / `IsNot` 从 (22,23) 挪到 **(8,9)**
+  （与 `=` 的比较组同档；同档左结合要求绑定力一致）。表头注释同步改写。
+- `src/backend/expr/cgen_expr_binary.cpp`：`Like` 两个操作数先过 `toStringIfVariant`（Variant 解箱），
+  再按需过 `wrapToBSTR`（数值/布尔 → `vb6_CStrBool/Long/Dbl`…）。任一侧发生过现造，
+  就改发 **`vb6_LikeX(src, pat, mode, ownSrc, ownPat)`**；两侧都是常量/变量时形状不变
+  （仍是 `vb6_Like` / `vb6_LikeC`）。
+- `src/rtl/core/vb6rtl/vb6rtl_string.c` + `vb6rtl_builtin.h`：新 `vb6_LikeX` —— 比完按
+  `ownSrc`/`ownPat` 收回现造的临时串（不收回就是每次调用漏一枚）。
+- `src/common/owned_temp_keeps.hpp`：`vb6_LikeX` 的第 0、1 格登记为**条件性消费**（`'1'`）——
+  发码侧那两位是字面量 0/1，但对账表只认 (出口名, 格号)，两格都不许提名，否则语句末再放一次就是双放。
+
+**连带修的形状针**：`variant_unbox_shapes` 原来钉 `vb6_Like(vb6_VariantToString(`。
+Variant 操作数解箱现造的 BSTR 本来就归本站，现在由 `vb6_LikeX(..., ownSrc=1)` 收回 ——
+针改成 `vb6_LikeX(vb6_VariantToString(`。CI 首跑（`425afdf6`）就是这一格红，`58171236` 后转绿。
+
+**验证**
+
+- 夹具 `tests/b259_prec_like`（21 格 = Y1..Y9 + Z1..Z4 + N1..N8，双架构）：全部按真机读数钉针。
+- 门禁 **S37**：`Like`/`Is` 在 (8,9)、不许回到 (22,23)、`Like` 操作数过 `wrapToBSTR`、
+  现造临时交 `vb6_LikeX`、`vb6_LikeX` 会按位收回、b259 双架构。
+- `check_owned_temp_keeps`：新增两行条件性消费后重 bless，全绿。
+- 本机 S1..S37 全绿；P373/P374/P375 在 x64/x86 四个组合上逐行 SAME。
+- CI：head `58171236` 首跑只红清单两格，登记后 `2edf035a` → GA **46192706947 = 23/23**。
+
+**留着没动的**
+
+`Is` 在对象上之外的位置（`If a Is b Then` 里与 `And`/`Not` 的组合）没逐格量；
+`Like` 与 `Xor`/`Eqv`/`Imp` 的组合也没量 —— 按同档规则应自动对，但没有读数就不进夹具。
