@@ -538,10 +538,14 @@ void CCodeGen::visit(BinaryExpr& node) {
         // 旧发码把 int/Boolean 直接交给 BSTR 形参 (运行期 0xC0000005)。
         std::string ls = toStringIfVariant(left, node.left.get());
         std::string rs = toStringIfVariant(right, node.right.get());
-        std::string lw = wrapToBSTR(ls, *node.left);
-        std::string rw = wrapToBSTR(rs, *node.right);
-        const bool ownL = (lw != ls);
-        const bool ownR = (rw != rs);
+        // toStringIfVariant 改写过 = 它现造了一枚 BSTR (Variant → VariantToString)；
+        // 那枚本来就归本站, 不能再交给 wrapToBSTR 折二遍。
+        const bool lFresh = (ls != left);
+        const bool rFresh = (rs != right);
+        std::string lw = lFresh ? ls : wrapToBSTR(ls, *node.left);
+        std::string rw = rFresh ? rs : wrapToBSTR(rs, *node.right);
+        const bool ownL = lFresh || (lw != ls);
+        const bool ownR = rFresh || (rw != rs);
         if (ownL || ownR) {
             // 现造的临时串交给 vb6_LikeX 收 (每次调用漏一枚就不是可接受的形状)。
             lastExpr_ = std::string("vb6_LikeX(") + lw + ", " + rw + ", "

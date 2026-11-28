@@ -990,7 +990,7 @@ if ($par237 -match 'TokenKind::Like,\s+22,\s+23') {
     $bad += "S37 Like must not stay at (22,23)"
 }
 $bin237 = Get-CodeText (Join-Path $root "src\backend\expr\cgen_expr_binary.cpp")
-if ($bin237 -notmatch 'std::string lw = wrapToBSTR\(ls, \*node\.left\);') {
+if ($bin237 -notmatch 'wrapToBSTR\(ls, \*node\.left\)') {
     $bad += "S37 Like operands must go through wrapToBSTR"
 }
 if ($bin237 -notmatch 'vb6_LikeX\("') {
