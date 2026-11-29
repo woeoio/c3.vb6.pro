@@ -18269,3 +18269,63 @@ A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来�
 - `Case Is = Null` / `Case 1 To Null` 这两形没测（本刀只认裸 `Case Null` 与多值标签里的 Null）。
 - `Select Case` 主语是**类别型**（对象/变体数组元素）时 `Case Null` 的口径未测。
 - `IIf` 两支都是 Date/Currency 且档不同时的子类型仍未单独测（T 族只覆盖数值与 Boolean）。
+
+## §11.258 Null 标签的 `Is` 与区间两形（第二百七十六刀）
+
+上一刀把「定型主语 + `Case Null`」收成「进该支、体首 Err=94」，只认**裸 `Case Null`** 那一形。
+这一刀把同一个站点的另外四形补齐：`Case Is = Null`、`Case Is <> Null`（以及 `< > >= <=`）、
+`Case 0 To Null`、`Case Null To 5`。
+
+### 真机读数（VB6Mini，`.temp/k258p` 的 P289/P290，写入文件后读回）
+
+| 格子 | 形状 | 真机 |
+|---|---|---|
+| C1 | `Select Case 1` + `Case Is = Null` | 进该支 **且 Err=94** |
+| C2 | `Select Case 1` + `Case Is > Null` | 进该支 **且 Err=94** |
+| C3 | `Select Case 1` + `Case 0 To Null` | 进该支 **且 Err=94** |
+| C4 | `Select Case 1` + `Case Null To 5` | 进该支 **且 Err=94** |
+| C5 | `Select Case "a"` + `Case Is = Null` | 进该支 **且 Err=94** |
+| C6 | `Select Case 1.5` + `Case Is = Null` | 进该支 **且 Err=94** |
+| C7 | `Select Case Null` + `Case Is = Null` | `Case Else`、Err=0 |
+| C8 | `Select Case True` + `Case Is = Null` | 进该支 **且 Err=94** |
+| C9 | `v = Null` + `Select Case v` + `Case Is = Null` | `Case Else`、Err=0 |
+| C10 | `Select Case 1` + `Case Is >= Null` | 进该支 **且 Err=94** |
+| D1 | `Select Case 1` + `Case Is <> Null` | 进该支 **且 Err=94** |
+| D2 | `Select Case "a"` + `Case "a" To Null` | 进该支 **且 Err=94** |
+| D3 | `Select Case 1` + `Case Is < Null, 99`（多值标签） | 进该支 **且 Err=94** |
+| D4 | Null 支在**第三位**（前面的 `Case 5` 不中） | 进 Null 那支 **且 Err=94** |
+| D5 | 前面 `Case 2` **先中**，其后才是 `Case Is = Null` | 取 `Case 2`、Err=0 |
+
+合起来仍是一条口径，只是覆盖面比上一刀宽：
+
+- 标签里**出现 Null**（不论裸 `Case Null`、`Is` 比较、`To` 的一端、还是多值里的一项），
+  而主语是**定型**标量（Integer/Long/Double/String/Boolean/日期）⇒ VB6 要把 Null 折到
+  主语那一档上，折不动就抛 94；`On Error Resume Next` 下从**该支体内**续下去。
+- 主语是 `Null` 或 **Variant**（哪怕值是 Null）⇒ 那一比只是「Null」，既不命中也不报错（C7/C9）。
+- 先后顺序不变：**先命中的支获胜**（D5）；Null 支排在后面且前面全不中时，照样轮到它（D4）。
+
+### 这一刀落的四处
+
+1. **整枚承载那条链**（`cgen_select.cpp`，Variant 承载）：判据从
+   `isNilV257(value) && !isIsClause && !toValue`（只认裸 `Case Null`）改成
+   `isNilV257(value) || isNilV257(toValue)` ——`Is` 与 `To` 两形一并进来。
+   命中条件仍发 `1`，94 仍在**体首**抛（自带 resume 点，D4 的「第三位」落点也对）。
+2. **串/浮点承载那条链**：同一条判据。能走到这里的只有串/浮点主语（Variant 主语会被
+   `nilLabel256` 拉去整枚承载那一支），所以这里不需要再判 `testType != Variant`。
+   串主语原本会落进 `vb6_StrCmpL(x, <Null 标签>)` —— 那是 C4047；现在直接恒真 + 体首 94。
+3. **多值标签**：`Case Is < Null, 99` 这种，Null 那一项单独判成恒真就够了，整条 `||` 链不变
+   （D3 的读数就是「Null 那一项先把它拉进该支」）。
+4. **门与夹具**：夹具 `tests/b281_null_is_label`（`B281Res.vbp`）把 C1..C10 + D1..D5 共
+   15 格摆进去，两档在册；门 **S61** 盯住「判据不许退回只认裸 `Case Null`」、「94 仍只许
+   两条承载链各一处」、以及 b281 的两档在册与五格关键读数。
+
+### 顺带记一笔
+
+`Case Is = Null` 与前一刀的裸 `Case Null` 是**同一个**站点，不是新站点 —— 因此这一刀只改了
+两行判据、没有新出口、没有新 RTL、也没有新派生前缀。发码清单随之只多了 b281 这一批行。
+
+### 仍开着
+
+- 主语是**类别型**（对象 / 变体数组元素 / `Collection` 项）时，标签里的 Null 口径未测。
+- `Case Is = Null` 与**日期**字面量同在一支时的先后（`Case #2026-01-01#, Is = Null`）未测。
+- `Case` 里 Null 出现在 `To` 的**两端**（`Case Null To Null`）未测。
