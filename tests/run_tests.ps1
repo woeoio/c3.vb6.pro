@@ -9159,7 +9159,9 @@ if ($Category -in @("all", "run", "vbp")) {
         # 第一百九十二刀 (§11.175): MakeTag 自身没有 On Error ⇒ 这行进了语句级守卫
         # （目标吃临时量: 先算进 _avN, 序号没变才移动、变了就释放 —— 真机 D1 那族）。
         # 钉“守卫后仍走移动”这个形状，不钉 _avN 的编号（它随 stmtAbortSeq_ 走）。
-        'if (_e0 == vb6_ErrSerial()) vb6_BSTR_AssignMove(&(*o), _av',
+        # 第二百六十三刀 (§11.245): 守卫改问 vb6_ErrSame（callee 里被接住的错误不算本语句 raise），
+        # 形状不变，只是判据那一截换了名字 —— 针跟着换，仍不钉 _avN 的编号。
+        'if (vb6_ErrSame(_e0)) vb6_BSTR_AssignMove(&(*o), _av',
         'vb6_BSTR_Assign(&d, s);'
     )
     Test-EmitcAbsent "strleak_emitc_no_move_borrowed" @("$Tests\test_str_leak.bas") @(
