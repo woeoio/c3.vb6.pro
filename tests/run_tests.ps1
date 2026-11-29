@@ -16632,9 +16632,12 @@ if ($Category -in @("all", "syntax")) {
     # 物化的 Variant 比较时，物化语句落在 `}` 之前、do 体内，而 C 的 `} while (expr)`
     # 那颗 expr 已出块作用域 ⇒ 声明的 `_vcmp_N` 在条件里看不见。
     # 正面钉新形状（条件进体内 + `} while (1);`），反面钉旧坏形状不出现。
+    #   §11.255 起条件位的比较还多一层 Null 守卫（`if (!(vb6_VariantToBool(vb6_VCmpNullV(`），
+    #   物化那一句照样在体内 —— 判据仍钉「条件在体内 + while(1)」，反面多钉一条不变量在 while 里。
     Test-CodegenNote "pd_post_test_loop_vcmp" @(
         "$Tests\pd_loopcond\p01_post_test_vcmp.bas") @(
-        "if (!((vb6_VarCmp", "} while (1);") @("} while (vb6_VarCmp")
+        "if (!(vb6_VariantToBool(vb6_VCmpNullV(&_vcmp_0", "vb6_VarCmpLongGt(&_vcmp_0, n)",
+        "} while (1);") @("} while (vb6_VarCmp", "} while (vb6_VariantToBool")
     # §45 (C2065 族②): 类模块内 `Private Type` 的动态数组, `LenB(arr(i).串字段)`
     # 必须问 BSTR 的字节长度 (落 vb6_LenB), 且整枚元素的 sizeof 必须带 vb6_type_ 前缀。
     Test-CodegenNote "pd_udt_field_lenb" @(
