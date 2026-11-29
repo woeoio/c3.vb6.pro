@@ -17,7 +17,7 @@ Sub Main()
     chk "R6", Replace("hello", "z", "!"), "hello"
     chk "R7", Replace("a" & vbCrLf & "b", vbCrLf, "|"), "a|b"
     chk "R8", CStr(Len(Replace("abcdef", "cd", ""))), "4"
-    chk "R9", Replace("aaa", "a", "b", 2), "abb"
+    chk "R9", Replace("aaa", "a", "b", 2), "bb"
     chk "R10", Replace("aaaa", "a", "b", 1, 2), "bbaa"
     Debug.Print "REPLACE-DONE"
 End Sub

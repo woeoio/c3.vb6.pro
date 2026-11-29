@@ -188,6 +188,7 @@ $notPadding = @{
     #   (表里那一行 `kOD_Randomize = { "0.0" }` 留给**带参**的 `Randomize 5` —— 那一形
     #    命中不到本段, 仍走表。少一名 = 名册过期, R7 立刻红。)
     'vb6_Randomize'      = '裸 `Randomize` (args 空) 改 callee = vb6_RandomizeTimer 并清空实参 (真 VB6 走 Timer 播种, 不是 Randomize 0); 不补档'
+    'vb6_Replace'        = '§11.247: omittedArgs 只把占位槽换回 kOD_Replace 的默认值，再按 args 重建 argList；不是第二份补档答案'
 }
 
 $viol = @()
@@ -266,7 +267,7 @@ foreach ($nm in @($notPadding.Keys | Sort-Object)) {
 }
 
 # R9 的另外三条: 登记数钉死 (加一族要连带补手册依据与判据, 不许顺手放宽)
-$namedWant = 1
+$namedWant = 2
 if ($nameRows.Count -ne $namedWant) {
     Write-Host ('FAIL R9: 登记了 VB 形参名的行有 ' + $nameRows.Count + ' 行, 钉死的是 ' + $namedWant + ' 行 —— 新增一族要连带三件: 手册或类型库依据 + 该族的按名落位判据 + 这里的档数')
     exit 1

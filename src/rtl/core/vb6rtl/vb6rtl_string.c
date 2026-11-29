@@ -560,32 +560,32 @@ BSTR vb6_StrBool(int16_t x) {
 // ============================================================
 
 BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, int32_t compare) {
-    // §11.238: 原样返回这条路必须走按长度复制的 vb6_BSTR_FromBSTR。
-    // vb6_BSTR_FromStr 是 SysAllocString 语义 —— 在内嵌 NUL 处截断,
-    // 于是 `Replace("a" & Chr$(0) & "B", "b", "X", 1, -1, 0)` (二进制档没命中)
-    // 真机给 "a\0B" (Len=3), 这边只给 "a" (Len=1)。
+    // §11.238/§11.247: 原样返回按显式长度复制；后缀指针不是 BSTR 头，不能问 SysStringLen。
     if (!expr || !find) return expr ? vb6_BSTR_FromBSTR(expr) : vb6_BSTR_Empty();
     int32_t exprLen = vb6_BSTR_Len(expr);
     int32_t findLen = vb6_BSTR_Len(find);
     int32_t repLen = rep ? vb6_BSTR_Len(rep) : 0;
-    if (findLen == 0 || exprLen == 0) return vb6_BSTR_FromBSTR(expr);
 
     if (start < 1) start = 1;
     if (start > exprLen) return vb6_BSTR_Empty();   // VB6: start 超出长度 -> 空串
+    // VB6 Replace 只处理 start 起的后缀；count=0 也返回这份后缀。
+    int32_t from0 = start - 1;
+    int32_t suffixLen = exprLen - from0;
+    if (findLen == 0 || suffixLen == 0) return vb6_BSTR_FromStrN(expr + from0, suffixLen);
     int32_t maxCount = (count == -1) ? INT32_MAX : count;
 
     // 计算结果长度
     // <vbeclipse>: 原用 wcsstr ⇒ compare 形参被丢掉 (vbTextCompare 静默按二进制比)。
     // 改走 vb6_TextFind, 它按 compare 分流且二进制形与 wcsstr 同结果。
     int32_t matches = 0;
-    int32_t pos = start - 1;
+    int32_t pos = from0;
     while (matches < maxCount) {
         int32_t found = vb6_TextFind(expr, find, pos, compare);
         if (found < 0) break;
         matches++;
         pos = found + findLen;
     }
-    if (matches == 0) return vb6_BSTR_FromBSTR(expr);
+    if (matches == 0) return vb6_BSTR_FromStrN(expr + from0, suffixLen);
 
     // Fix 195: 结果必须按 BSTR 的既有约定构造 —— 长度前缀是**字节数**且由 OLE
     // 分配器管理。原实现无条件 malloc + 写字符数, 在 Windows 上撞两个坑:
@@ -593,7 +593,7 @@ BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, i
     //      (Replace("abc","b","") 得 "a" 而非 "ac");
     //   ② 这块内存之后会被 vb6_BSTR_Free -> SysFreeString 释放, 不是 OLE 分配的
     //      指针 -> 堆损坏。
-    int32_t resultLen = exprLen + matches * (repLen - findLen);
+    int32_t resultLen = suffixLen + matches * (repLen - findLen);
 #ifdef _WIN32
     BSTR result = SysAllocStringLen(NULL, (UINT)resultLen);
     if (!result) return NULL;
@@ -605,17 +605,9 @@ BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, i
     result[resultLen] = L'\0';
 #endif
 
-    // 执行替换
-    // Fix 195: start 之前的字符要原样保留 (VB6: 只有 start 起的位置参与替换)。
-    // 原实现从 pos=start-1 直接开写, 前缀从不复制, 于是
-    // Replace("aaa","a","b",2) 得 "bb"+"未初始化堆字节" 而不是 "abb"。
+    // 执行替换: VB6 只返回 start 起的后缀，start 之前的字符不进入结果。
     int32_t outPos = 0;
-    int32_t preLen = start - 1;
-    if (preLen > 0) {
-        memcpy(result, expr, preLen * sizeof(wchar_t));
-        outPos = preLen;
-    }
-    pos = start - 1;
+    pos = from0;
     int32_t done = 0;
     while (done < matches) {
         // <vbeclipse>: 构造段必须与上面的计数段用**同一个**查找核, 否则

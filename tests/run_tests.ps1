@@ -6607,10 +6607,9 @@ if ($Category -in @("all", "run", "bas")) {
         # --- P5.5 数据类型兼容性测试 ---
     Write-Host "--- Compat Tests (P5.5) ---" -ForegroundColor Yellow
 
-    # Fix 195: Replace 必须返回**完整**结果。原实现无条件用手工 malloc + 字符数长度
-    # 前缀构造结果 BSTR, 而 Windows 下 vb6_BSTR_Len 走 SysStringLen (前缀是字节数) ——
-    # 任何替换成功的结果都被截成一半 (Replace("abc","b","") 得 "a" 而非 "ac"),
-    # 且该内存会被 SysFreeString 释放 → 堆损坏。start>1 时还漏了前缀字符。
+    # Replace 回归: 结果是完整 BSTR，且 start 之前的字符不属于返回值。
+    # 原实现用手工 malloc + 字符数长度前缀构造结果，成功替换会被截成一半并破坏堆；
+    # R9 同时钉住 VB6 的后缀语义（start=2 得 "bb"，不是 "abb"）。
     Add-BasTest "test_replace" "$Tests\test_replace.bas" @(
         "R1=OK", "R2=OK", "R3=OK", "R4=OK", "R5=OK",
         "R6=OK", "R7=OK", "R8=OK", "R9=OK", "R10=OK", "REPLACE-DONE")
@@ -14557,6 +14556,13 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "F07=UB=1|LB=0|[a]|[b]/0", "F08=UB=0|LB=0|[ab]/0", "F09=/13", "F10=/94", "F11=/13", "J19=/13")
     Test-Vbp 'b269_join_filter_null' "$Tests\b269_join_filter_null\B269Res.vbp" $b269Needles
     Test-Vbp 'b269_join_filter_null_x86' "$Tests\b269_join_filter_null\B269Res.vbp" $b269Needles -Arch "x86"
+    # §11.247: Replace 只返回 start 起的后缀；省略 count 仍为 -1。
+    $b270Needles = @(
+        "R01=aaa/0", "R02=aa/0", "R03=/0", "R04=a~B|3/0", "R05=aa/0", "R06=bb/0",
+        "R07=X|1/0", "R08=X|1/0", "R09=XB|2/0", "R10=B|1/0", "R11=AbA/0", "R12=bb/0",
+        "R13=bb/0", "R14=aaa/0", "R15=AbA/0", "R16=bbb/0", "R17=baa/0", "R18=AbA/0", "R19=bb/0")
+    Test-Vbp 'b270_replace_start_defaults' "$Tests\b270_replace_start_defaults\B270Res.vbp" $b270Needles
+    Test-Vbp 'b270_replace_start_defaults_x86' "$Tests\b270_replace_start_defaults\B270Res.vbp" $b270Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

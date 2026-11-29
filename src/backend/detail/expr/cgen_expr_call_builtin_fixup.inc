@@ -348,6 +348,7 @@
     static const char* const kOD_Join[]        = { nullptr, "vb6_VariantMissing()" };
     static const char* const kOD_Filter[]      = { nullptr, nullptr, "-1", "%cmp%" };
     static const char* const kOD_Replace[]     = { nullptr, nullptr, nullptr, "1", "-1", "%cmp%" };
+    static const char* const kNames_Replace[]  = { "expression", "find", "replacewith", "start", "count", "compare" };
     static const char* const kOD_InStrRev[]    = { nullptr, nullptr, "-1", "%cmp%" };
     static const char* const kOD_StrComp[]     = { nullptr, nullptr, "%cmp%" };
     static const char* const kOD_DateDiff[]    = { nullptr, nullptr, nullptr, "1", "1" };
@@ -407,7 +408,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_Split",           kOD_Split,       sizeof(kOD_Split) / sizeof(kOD_Split[0]),       false },
         { "vb6_Join",            kOD_Join,        sizeof(kOD_Join) / sizeof(kOD_Join[0]),         false },
         { "vb6_Filter",          kOD_Filter,      sizeof(kOD_Filter) / sizeof(kOD_Filter[0]),     false },
-        { "vb6_Replace",         kOD_Replace,     sizeof(kOD_Replace) / sizeof(kOD_Replace[0]),   false },
+        { "vb6_Replace",         kOD_Replace,     sizeof(kOD_Replace) / sizeof(kOD_Replace[0]),   false, kNames_Replace },
         { "vb6_InStrRev",        kOD_InStrRev,    sizeof(kOD_InStrRev) / sizeof(kOD_InStrRev[0]), false },
         { "vb6_StrComp",         kOD_StrComp,     sizeof(kOD_StrComp) / sizeof(kOD_StrComp[0]),   false },
         { "vb6_DateDiff",        kOD_DateDiff,    sizeof(kOD_DateDiff) / sizeof(kOD_DateDiff[0]), false },
@@ -453,16 +454,14 @@ static const char* const kOD_Randomize[]   = { "0.0" };
             break;
         }
         // 账 #305 第二百四十一刀 (甲): **命名实参按名字落位** —— 只吃表里登记了形参名的那一族折叠内置。
-        // VB6 的 `Foo Name:=v` 绑的是形参名，而这一族的形参表在语义层不可达：cgen_expr_call_named_args.inc
-        // 那条「没有形参信息」的兜底把 node.named 按**书写序** append ⇒ `Err.Raise Number:=5, Description:="m"`
-        // 的文案交进了 RTL 的第 2 档 = source，Err.Description 留空 (第二百四十刀 A1 的真跑证人)。
+        // VB6 的 `Foo Name:=v` 绑的是形参名；语义层没有形参信息、或已 deferred 到这张表的内置，
+        // 在 cgen_expr_call_named_args.inc 里先按书写序 append，再由这里按名字落位。
         // 名字、档数、省略档三问同住这一行 ⇒ 第二问不在别处再抄一份；认不出名字/撞档/要跳过必填档
         // 这三种情况一律**退回老路**，不猜。
-        if (bod.names && !node.named.empty() && calleeParams.empty()
-            && args.size() >= node.named.size()) {
+        if (bod.names && !node.named.empty() && args.size() >= node.named.size()) {
             const size_t nn = node.named.size();
-            const size_t np = args.size() - nn;
-            bool okPlaced = (np == node.positional.size() && np <= bod.nslots);
+            const size_t np = node.positional.size();
+            bool okPlaced = (np <= bod.nslots);
             std::vector<std::string> placed(bod.nslots);
             std::vector<bool> used(bod.nslots, false);
             for (size_t i = 0; okPlaced && i < np; i++) {
@@ -492,6 +491,22 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                 for (size_t k = 0; k < placed.size(); k++) {
                     if (k) argList += ", ";
                     argList += placed[k];
+                }
+            }
+        }
+        if (callee == "vb6_Replace") {
+            bool filledOmitted = false;
+            for (size_t oi : node.omittedArgs) {
+                if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                const char* lit = bod.slots[oi];
+                args[oi] = std::string(lit) == "%cmp%" ? cmpDefault : lit;
+                filledOmitted = true;
+            }
+            if (filledOmitted) {
+                argList.clear();
+                for (size_t k = 0; k < args.size(); k++) {
+                    if (k) argList.append(", ");
+                    argList.append(args[k]);
                 }
             }
         }

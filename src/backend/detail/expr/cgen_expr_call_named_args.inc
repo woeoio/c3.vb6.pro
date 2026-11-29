@@ -5,7 +5,7 @@
     std::vector<bool> actuallyPassedParams;
 
     // P14.3.3: 命名参数位置展开 - 按参数名映射到正确位置
-    if (!node.named.empty() && !calleeParams.empty()) {
+    if (!node.named.empty() && !calleeParams.empty() && callee != "vb6_Replace") {
         // Build name->index map from callee params (case-insensitive)
         std::unordered_map<std::string, size_t> paramMap;
         for (size_t i = 0; i < calleeParams.size(); i++) {
