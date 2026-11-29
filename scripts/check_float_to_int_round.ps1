@@ -1,4 +1,4 @@
-﻿# check_float_to_int_round.ps1 - 账 #248 的结构性哨兵 (只扫源码, 不起 cl)
+# check_float_to_int_round.ps1 - 账 #248 的结构性哨兵 (只扫源码, 不起 cl)
 #
 # 为什么单开这一道: 浮点交给整数目标这一件事, 以前**有两条路两个答案** ——
 # 发码把 double 直接递进 vb6_ChkLong(int64_t)，C 在调用边界上截断 (`l = 7 / 2` ⇒ 3)；
@@ -1098,8 +1098,50 @@ if (@([regex]::Matches($runnerText, 'b264_like_groups\\B264Res\.vbp')).Count -ne
     $bad += "S42 b264 is not run on both arches"
 }
 
+# ---- S43: T1 自包含副本与 tests\ 的字面量面 (2026-11-29 schedule 红 46206459533) ----
+# tests_github\t1_cases\ 是 2026-09-20 从 tests\ **复制**的一份自包含清单 (见 run_t1.ps1 头注),
+# 语义一刀改了针脚就得两边一起改: §11.229 让 `On Error GoTo 0` 也清 Err, 程序写出的 a=0 全对,
+# 而 T1 那份副本还钉着旧的 a=5 —— 16 条 InStr 全假, 两条 t1 用例 (x64/x86) 一起红。
+# 判据: 同名夹具里, T1 副本**代码**中的字面量若 tests\ 副本已没有, 就是一枚可能过期的针脚。
+$t1Dir = Join-Path $root "tests_github\t1_cases"
+$t1Pairs = 0
+# 允许清单: "<文件名>|<字面量>" —— 每条都要写清为什么它不是针脚
+$t1Allow = @{ "test_err_obj.bas|/6" = "Debug.Print 里 passCount 后面的分隔符, 不是针脚" }
+function Get-CodeLiterals([string]$path) {
+    $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    $re = [regex]'"((?:[^"\r\n]|"")*)"'
+    foreach ($line in [IO.File]::ReadAllLines($path)) {
+        $code = $line
+        $inStr = $false
+        for ($i = 0; $i -lt $line.Length; $i++) {
+            $c = $line[$i]
+            if ($inStr) { if ($c -eq [char]34) { $inStr = $false }; continue }
+            if ($c -eq [char]34) { $inStr = $true; continue }
+            if ($c -eq [char]39) { $code = $line.Substring(0, $i); break }
+        }
+        foreach ($m in $re.Matches($code)) { [void]$set.Add(($m.Groups[1].Value -replace '""', '"')) }
+    }
+    return $set
+}
+if (Test-Path $t1Dir) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $t1Dir -Filter *.bas -File)) {
+        $peer = Join-Path (Join-Path $root "tests") $f.Name
+        if (-not (Test-Path $peer)) { continue }
+        $t1Pairs++
+        $t1Lits = Get-CodeLiterals $f.FullName
+        $tsLits = Get-CodeLiterals $peer
+        foreach ($lit in $t1Lits) {
+            if ($tsLits.Contains($lit)) { continue }
+            if ($t1Allow.ContainsKey($f.Name + "|" + $lit)) { continue }
+            $bad += "S43 the T1 copy of $($f.Name) still carries '$lit' that tests\ no longer has (stale needle?)"
+        }
+    }
+}
+if ($t1Pairs -lt 30) {
+    $bad += "S43 the T1 fixture pairs were not found ($t1Pairs)"
+}
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync)"
