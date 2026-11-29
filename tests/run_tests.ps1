@@ -5695,7 +5695,8 @@ if ($Category -in @("all", "run", "bas")) {
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
         'vb6_VariantAssign(&sB, vb6_VariantString(vb6_ErrSource()));',
-        'sA = vb6_VariantString(vb6_Left(s, 3));',
+        # §11.252: Left 进 Variant 槽的 raise 集 ⇒ 这枚 mint 现在裹在语句守卫里（_vs0 是那枚临时）。
+        '= vb6_VariantString(vb6_Left(s, 3));',
         'sA = vb6_VariantString(vb6_BSTR_FromStr(L"lit"));'
     )
     # 反面证人: 现造的串不许被多拷一次(那正是 §B164 形① 的漏) —— 两枚 mint 一旦被拖进 Assign 就红。
