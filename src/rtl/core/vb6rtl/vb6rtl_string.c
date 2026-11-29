@@ -489,34 +489,58 @@ int32_t vb6_Asc(BSTR s) {
 
 double vb6_Val(BSTR s) {
     if (!s) return 0.0;
+    // §11.253 (第二百七十一刀): 与真机对表后的三段口径。
+    //   ① `&H`/`&h` 是十六进制，`&O`/`&o` 与**裸 `&`** 都是八进制。裸 & 这一形以前没认，
+    //      `Val("&17")` 答 0（真机 15）、`Val("&8")` 答 0（真机也 0，首位非法八进制）。
+    //   ② 这两个整数字面量档按 **32 位** 收：超过 32 位 ⇒ 0 （`Val("&H100000000")` 真机 0），
+    //      恰好 32 位则按**有符号**回绕（`&HFFFFFFFF` ⇒ -1、`&H80000000` ⇒ -2147483648）。
+    //      旧写法交 `unsigned long long` 原值 ⇒ 4294967295 / 2147483648 / 4294967296。
+    //   ③ 指数标记 `D`/`d` 与 `E`/`e` 同档（`Val("1.5D2")` 真机 150、`Val("1d3")` 真机 1000），
+    //      strtod 只认 E ⇒ 旧写法在 D 那里就停。
+    const wchar_t* pw;
+    // 声明与赋值分两句写: KEEPS 的分类器把「指针声明 + 同一句赋成形参」读成「解引用写出去」（false positive）,
+    // 拆开以后仍是「局部复制 ⇒ 无逃逸」。
+    pw = s;
+    while (*pw == L' ' || *pw == L'\t') pw++;
+    if (*pw == L'&') {
+        int base;
+        const wchar_t* q;
+        const wchar_t c1 = pw[1];
+        if (c1 == L'H' || c1 == L'h') { base = 16; q = pw + 2; }
+        else if (c1 == L'O' || c1 == L'o') { base = 8; q = pw + 2; }
+        else { base = 8; q = pw + 1; }          /* 裸 & = 八进制 */
+        unsigned long long v = 0;
+        int any = 0, over = 0;
+        for (;; q++) {
+            int d;
+            if (*q >= L'0' && *q <= L'9') d = (int)(*q - L'0');
+            else if (*q >= L'A' && *q <= L'F') d = (int)(*q - L'A') + 10;
+            else if (*q >= L'a' && *q <= L'f') d = (int)(*q - L'a') + 10;
+            else break;
+            if (d >= base) break;               /* "&8" 的首位就是停点 */
+            any = 1;
+            /* ② 的边界是真机 M4/M5: 17 个 F / 22 个七 ⇒ **Err 6**（溢出），
+               而 10 个 F / 11 个七（值 < 2^64）只是 mod 2^32 后的结果。 */
+            if (v > (0xFFFFFFFFFFFFFFFFull - (unsigned)d) / (unsigned)base) over = 1;
+            v = v * (unsigned)base + (unsigned)d;
+        }
+        if (over) {
+            vb6_ErrRaiseNumber(6);              /* 溢出 */
+            return 0.0;
+        }
+        if (!any) return 0.0;
+        return (double)(int32_t)(uint32_t)v;    /* ③ mod 2^32 再按有符号看 */
+    }
     // 简化: 转为窄字符串用strtod
     char narrow[256];
     size_t len = vb6_BSTR_Len(s);
     if (len > 255) len = 255;
-    for (size_t i = 0; i < len; i++) narrow[i] = (char)s[i];
+    for (size_t i = 0; i < len; i++) {
+        char c = (char)s[i];
+        if (c == 'D' || c == 'd') c = 'E';   /* ③ D 指数与 E 同档 */
+        narrow[i] = c;
+    }
     narrow[len] = '\0';
-    // czUI fix: VB6 的 Val 同样支持 &H十六进制 / &O八进制 字面量
-    // (HexToColor 用 Val("&H" & hex) 解析 "#RRGGBB"; strtod 对 "&H" 返回 0,
-    //  曾导致所有字符串颜色变纯黑 — 标题栏/面板/文本框全黑)
-    const char* pv = narrow;
-    while (*pv == ' ' || *pv == '\t') pv++;
-    if (pv[0] == '&' && (pv[1] == 'H' || pv[1] == 'h')) {
-        unsigned long long hv = 0;
-        const char* q = pv + 2;
-        while (isxdigit((unsigned char)*q)) {
-            char c = *q;
-            int d = (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10);
-            hv = hv * 16 + (unsigned)d;
-            q++;
-        }
-        return (double)hv;
-    }
-    if (pv[0] == '&' && (pv[1] == 'O' || pv[1] == 'o')) {
-        unsigned long long ov = 0;
-        const char* q = pv + 2;
-        while (*q >= '0' && *q <= '7') { ov = ov * 8 + (unsigned)(*q - '0'); q++; }
-        return (double)ov;
-    }
     return strtod(narrow, NULL);
 }
 

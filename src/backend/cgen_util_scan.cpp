@@ -264,6 +264,9 @@ bool CCodeGen::exprCanRaiseVariantStore(Expr* e) const {
                     //   都是「报错 + 目标一个字都不写」。
                     "mid", "midb", "left", "leftb", "right", "rightb",
                     "space", "string", "instr", "instrb", "instrrev",
+                    // §11.253 (第二百七十一刀): `Val` 的整数字面量档在**超过 64 位**时报 6
+                    // （真机 P276 M4/M5：17 个 F / 22 个七 ⇒ Err 6），raise 时目标一个字都不写。
+                    "val",
                 };
                 isCall = kRaiseConv214.count(lw) != 0;
             }

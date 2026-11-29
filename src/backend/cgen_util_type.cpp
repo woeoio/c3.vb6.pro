@@ -1747,6 +1747,25 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
     // `vb6_VariantToString(vb6_RTrim(VB6_SA_AT(BSTR, lns, 14)))` (BSTR 再套一层变形,
     // 而这个文件的语义一行没变)。所以判据收缩到发码站真会改道的那一形。
     const ASTNodeKind ak = call.positional[0]->kind;
+    // §11.253 (第二百七十一刀): `Null` **字面量**也是这一族的实参形 ——
+    //   真机 P274: `Trim(Null)` / `LTrim(Null)` / `RTrim(Null)` / `UCase(Null)` / `LCase(Null)`
+    //   都是 **Null / Err 0**（这一族 Null 进 Null 出），而 `Left(Null,1)` 是 94。
+    //   以前判据只认整只槽（简单变量/成员），字面量落到通用口 ⇒ `vb6_CStrStrict(Null)`
+    //   在造临时量那一步就报 94（真机不报）。字面量形一定「不是数组」，所以直接答。
+    if (ak == ASTNodeKind::LiteralExpr) {
+        if (static_cast<const LiteralExpr&>(*call.positional[0]).literalKind == LiteralKind::Null) {
+            return it->second;
+        }
+        return std::string();
+    }
+    // §11.253: 实参是**同族的 V 出口调用**也一样（`Len(Trim(x))` / `Len(Trim(Null))`）——
+    //   那一形交出去的已经是 `vb6_VARIANT`（本函数对它的内部实参已经答过快），
+    //   落到通用口会被 `vb6_CStrStrict` 折成 BSTR ⇒ Null 那档报 94（真机 P276 M7 = NULL/0）。
+    if (ak == ASTNodeKind::IndexOrCallExpr) {
+        const auto& inner = static_cast<const IndexOrCallExpr&>(*call.positional[0]);
+        if (!nullFamilyVExitCName(inner).empty()) return it->second;
+        return std::string();
+    }
     if (ak != ASTNodeKind::IdentifierExpr && ak != ASTNodeKind::MemberAccessExpr
         && ak != ASTNodeKind::WithMemberExpr) {
         return std::string();

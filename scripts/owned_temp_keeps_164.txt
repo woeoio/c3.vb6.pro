@@ -240,7 +240,7 @@ vb6_UserControl_ScaleXV|0	0	handoff-to-plain:vb6_UserControl_ScaleXRaw	0	open	VA
 vb6_UserControl_ScaleYV|0	0	handoff-to-plain:vb6_UserControl_ScaleYRaw	0	open	VARIANT
 vb6_UserControl_TextHeight|0	0	handoff-reads:vb6_uc_measureText	0	open	BSTR
 vb6_UserControl_TextWidth|0	0	handoff-reads:vb6_uc_measureText	0	open	BSTR
-vb6_Val|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_Val|0	0	handoff-reads:vb6_BSTR_Len;local-copy	0	open	BSTR
 vb6_VarAddV|0	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarAddV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarConcatNullV|2	0	handoff-reads:vb6_BSTR_Free	0	open	BSTR
