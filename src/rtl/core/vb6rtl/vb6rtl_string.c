@@ -865,7 +865,17 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
             int hit = 0;
             if (si >= sn) return 0;
             wchar_t sc = mode ? (wchar_t)towlower(src[si]) : src[si];
-            while (pi < pn && pat[pi] != L']') {
+            // §11.241: `]` 的两种身份由紧跟其后的字符决定（真机 P385/P386/P387）：
+            //   `[]]` / `[!]]` —— `]` 是字面成员，第二个 `]` 才收组（`("]" Like "[]]")` = True）；
+            //   `[]` / `[]a]` / `[]-a]` —— 空组，不匹配任何字符（取反也不匹配，M1/M8 = False）。
+            // 其余位置里的 `]` 一律是收组符（`[a]]` 的 `]` 属于收组后的字面符）。
+            int members = 0;
+            if (pi + 1 < pn && pat[pi] == L']' && pat[pi + 1] == L']') {
+                if (sc == L']') hit = 1;
+                pi += 2;
+                members = 1;
+            } else {
+                while (pi < pn && pat[pi] != L']') {
                 if (pi + 2 < pn && pat[pi + 1] == L'-' && pat[pi + 2] != L']') {
                     wchar_t lo = pat[pi], hi = pat[pi + 2];
                     if (mode) { lo = (wchar_t)towlower(lo); hi = (wchar_t)towlower(hi); }
@@ -876,8 +886,11 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
                     if (sc == pcc) hit = 1;
                     pi++;
                 }
+                members = 1;
             }
             if (pi < pn && pat[pi] == L']') pi++;
+            }
+            if (!members) return 0;
             if (negate) hit = !hit;
             if (!hit) return 0;
             si++;

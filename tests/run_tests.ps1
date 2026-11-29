@@ -14428,6 +14428,55 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "U20|big")
     Test-Vbp 'b263_is_logical' "$Tests\b263_is_logical\B263Res.vbp" $b263Needles
     Test-Vbp 'b263_is_logical_x86' "$Tests\b263_is_logical\B263Res.vbp" $b263Needles -Arch "x86"
+    # §11.241 第二百五十九刀: Like 的字符组面（`]` 的两种身份、组内 NUL、文本档折叠）。
+    $b264Needles = @(
+    "K1|True",
+    "K2|False",
+    "K3|True",
+    "K4|True",
+    "K5|False",
+    "K6|True",
+    "K7|True",
+    "K8|False",
+    "K9|True",
+    "K10|False",
+    "K11|True",
+    "K12|False",
+    "K13|True",
+    "K14|False",
+    "K15|True",
+    "K16|True",
+    "K17|True",
+    "M1|False",
+    "M2|False",
+    "M3|False",
+    "M4|False",
+    "M5|False",
+    "M6|True",
+    "M7|True",
+    "M8|False",
+    "M9|False",
+    "M10|False",
+    "M11|False",
+    "M12|False",
+    "M13|False",
+    "M14|False",
+    "L1|True",
+    "L2|True",
+    "L3|False",
+    "L4|False",
+    "L5|True",
+    "L6|False",
+    "L7|True",
+    "L8|True",
+    "L9|True",
+    "L10|True",
+    "L11|False",
+    "L12|False",
+    "L13|True",
+    "L14|False")
+    Test-Vbp 'b264_like_groups' "$Tests\b264_like_groups\B264Res.vbp" $b264Needles
+    Test-Vbp 'b264_like_groups_x86' "$Tests\b264_like_groups\B264Res.vbp" $b264Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
