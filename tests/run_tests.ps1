@@ -14652,6 +14652,17 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "R4=SENT/94", "R5=True/0", "R6=1/0", "R7=Null/0")
     Test-Vbp 'b278_null_scalar' "$Tests\b278_null_scalar\B278Res.vbp" $b278Needles
     Test-Vbp 'b278_null_scalar_x86' "$Tests\b278_null_scalar\B278Res.vbp" $b278Needles -Arch "x86"
+    # 账 §11.256 (第二百七十四刀): Null 落到「分支选择」的两处消费者 —— IIf 的条件位与
+    # Select Case 的主语/标签。真机读数 (.temp/k256p 的 P283/P284/P285)：
+    #   ① Select Case (Trim(Null)="") / (x="") / Null 三形**全落 Case Else**；
+    #   ② IIf 的条件是 Null/Variant ⇒ 当假(2)；两支各自物化(IIf(True,Null,2) ⇒ Null)。
+    # S 族是零回归护栏（非 Null 的 Select Case / IIf 逐字照旧）。
+    $b279Needles = @(
+        "A1|E|0", "A2|E|0", "A3|E|0",
+        "H1|2|0", "H2|2|0", "H3|2|0", "H4|2|0", "H5|False|0", "H6|NULL|0",
+        "S1|2|0", "S2|a|0", "S3|2|0", "S4|10|0", "S5|hit|0", "S6|miss|0")
+    Test-Vbp 'b279_null_branch' "$Tests\b279_null_branch\B279Res.vbp" $b279Needles
+    Test-Vbp 'b279_null_branch_x86' "$Tests\b279_null_branch\B279Res.vbp" $b279Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

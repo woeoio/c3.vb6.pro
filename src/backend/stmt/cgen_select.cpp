@@ -140,8 +140,27 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     // 出口，不在这里另开打包器）；标签的装箱走 wrapVariantValue 唯一那处。
     // 只放开「主语**真是**槽」这一形（下面 testIsVariant 那一道闸），类型化 getter
     // （inferExprType 答 Variant 而 C 侧是 int32_t 的那档）仍走 ToLong。
+    // §11.256: 标签里有 **Null**（字面量或 `Null` 标识符）⇒ 主语也要整枚承载，
+    // 否则发成 `int32_t == vb6_VariantNull()`（实测 C2088）。真机 P284 A4
+    // （`Select Case 1 / Case Null`）的读数是「进该支且 Err=94」；本刀只做到
+    // 「Null 谁也不等、不报错」，A4 那一格仍差额，记在账里等下一刀。
+    bool nilLabel256 = false;
+    for (auto& cc256 : node.cases) {
+        for (auto& v256 : cc256->values) {
+            auto isNil256 = [](const Expr* e) -> bool {
+                if (!e) return false;
+                if (e->kind == ASTNodeKind::LiteralExpr)
+                    return static_cast<const LiteralExpr&>(*e).literalKind == LiteralKind::Null;
+                if (e->kind == ASTNodeKind::IdentifierExpr)
+                    return Symbol::toLower(static_cast<const IdentifierExpr&>(*e).name) == "null";
+                return false;
+            };
+            if (isNil256(v256.value.get()) || isNil256(v256.toValue.get())) { nilLabel256 = true; break; }
+        }
+        if (nilLabel256) break;
+    }
     const bool wantVariantCarrier = !isStringSelect && !isFloatSelect
-        && (slotLabel || dateBuiltinSubj196
+        && (slotLabel || dateBuiltinSubj196 || nilLabel256
             || (testType == Vb6Type::Variant
                 && (labelClass == SelectCaseLabelClass::Mixed || dateLabelPresent)));
 
@@ -172,6 +191,15 @@ void CCodeGen::visit(SelectCaseStmt& node) {
        所以 getter 只调一次, 不会每个 Case 调一遍。 */
     std::string testVar = extenderMemberReadExpr(lastExpr_);
 
+    // §11.256 (第二百七十四刀): 主语是 **Null 参与的比较/逻辑表达式**、或 Null 字面量时，
+    // 整枚装箱（走 §11.255 那枚唯一入口），再走下面那条逐项 VarCmp 链 —— VarCmp 的
+    // 「VT_NULL 无序」正好就是真机那条「Null 谁也不等」的读数（P284）：
+    //   A1 `Select Case (Trim(Null) = "")`  ⇒ **Case Else**
+    //   A2 `Select Case (x = "")`（x = Null）  ⇒ **Case Else**
+    //   A3 `Select Case Null`                  ⇒ **Case Else**
+    // 改前 A1 命中 Case True、A2 命中 Case False、A3 命中 Case False（Null 被折成 0）。
+    const std::string subjBox256 = nullGuardBoxV255(node.testExpr.get(), testVar);
+
     // 为test创建临时变量
     std::string tempVar = "_vb6_select_" + std::to_string(tempCounter_++);
     c_.emitLine("{");
@@ -190,7 +218,16 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     // 不满足 testIsVariant ⇒ 退回 ToLong，与第311刀以前的行为一致。
     // 第324刀放宽一处：槽标签那一档不要求主语是槽 —— 主语不是槽就**装箱**（下面那处
     // wrapVariantValue 唯一出口），因为要迁就的是标签的档，不是主语的档。
-    const bool isVariantSelect = wantVariantCarrier && (testIsVariant || slotLabel || dateBuiltinSubj196);
+    const bool isVariantSelect0 = wantVariantCarrier
+        && (testIsVariant || slotLabel || dateBuiltinSubj196 || nilLabel256);
+    // §11.256: 装箱命中 ⇒ 一定要整枚槽承载（两档整档承载都把主语折成标量）。
+    bool isVariantSelect = isVariantSelect0;
+    if (!subjBox256.empty()) {
+        isVariantSelect = true;
+        isStringSelect = false;
+        isFloatSelect = false;
+        isDateSelect = false;
+    }
 
     // 根据测试表达式类型选择临时变量类型
     std::string tempType;
@@ -216,7 +253,10 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     bool subjectBoxOwned = false;
     {
         std::string initExpr = testVar;
-        if (isDateSelect) {
+        if (!subjBox256.empty()) {
+            // 装箱入口交的是现造的 Null/Bool（无所有权），链尾不需回收。
+            initExpr = subjBox256;
+        } else if (isDateSelect) {
             // §11.192 (第二百零九刀): Date 承载档优先于“整枚槽”那一档。标签是 Variant 时
             // `isVariantSelect` 也会为真 (slotLabel), 但主语 Date 的 tempType 是 double ——
             // 再走 wrapVariantValue 就发成 `double x = vb6_VariantDate(d);` (真机 P250 实测 6 条 C2440)。
@@ -270,6 +310,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
            依据是真 VB6 /make 实测（2026-11-07）：主语 7 + Case "07" 不命中（串比），
            主语 "07" + Case 7 命中（数比）—— 二进制比较那条「数值恒小于字符串」在这里不成立。 */
         auto cmpPrefix = [&](Expr* lbl) -> std::string {
+            // §11.256: 主语已装箱成 Variant（Null 可能在其中）⇒ 一律 Variant-Variant 那一档：
+            // VarSelCmp 会先把 Null 折成 0，于是 `Case False` 会误命中（A1 的旧毛病）。
+            if (!subjBox256.empty() || nilLabel256) return "vb6_VarCmp";
             // §11.192: 标签是 Date 形 ⇒ 走 Variant-Variant 那一档（vb6_VarCmp*）——
             // 它的那套口径（VT_NULL 无序、VT_DATE 与文本静默解析，§11.191）才是真机
             // 在 P250 A7/A8 上的读数；把主语往 Date 档拉的 VarSelCmp 会把 Null 抛成

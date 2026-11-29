@@ -67,7 +67,22 @@
             emitExpr(*node.positional[0]);
             std::string cond = std::move(lastExpr_);
             // VB6 True=-1, C needs explicit !=0
-            cond = "((" + cond + ") != 0)";
+            //
+            // §11.256 (第二百七十四刀): 条件位与 If/Do 同一口径 —— **Null 当假**。
+            // 真机 P283（`.temp/k256p`）: `IIf(Null,1,2)` / `IIf((Trim(Null)=""),1,2)` /
+            // `IIf(x,1,2)`（x=Null）全答 **2**；旧形把 Variant 当裸标量比 `struct != 0`
+            // （实测 4 条 C2088 编不过），命中的那一支也错成真支。
+            // 判据只问两枚既有入口：§11.255 的装箱（Null 字面量 / 比较站 / 逻辑站）与
+            // §11.255 的条件位（Variant 槽）。都不命中才落回原来的 `!= 0`（逐字节不变）。
+            {
+                const std::string condBox = nullGuardBoxV255(node.positional[0].get(), cond);
+                if (!condBox.empty()) {
+                    cond = "vb6_VariantToBool(" + condBox + ")";
+                } else {
+                    const std::string condTruth = conditionTruthExpr(cond, node.positional[0].get());
+                    cond = (condTruth == cond) ? ("((" + cond + ") != 0)") : condTruth;
+                }
+            }
             emitExpr(*node.positional[1]);
             std::string trueVal = std::move(lastExpr_);
             emitExpr(*node.positional[2]);
