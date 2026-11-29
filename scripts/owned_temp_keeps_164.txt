@@ -139,7 +139,7 @@ vb6_IsNull|0	0		0	open	VARIANT
 vb6_IsNumeric|0	0	handoff-reads:vb6_IsNumericText	0	open	VARIANT
 vb6_IsNumericText|0	0	handoff-reads:vb6_NumTryParse	0	open	BSTR
 vb6_IsObject|0	0		0	open	VARIANT
-vb6_Join|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_Join|1	0		0	open	VARIANT
 vb6_Kill|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_LCase_str|0	0	handoff-reads:vb6_LCase	0	open	BSTR
 vb6_LCase|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR

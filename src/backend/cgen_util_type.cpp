@@ -1919,7 +1919,8 @@ std::string CCodeGen::getRuntimeParamCType(const std::string& funcName, size_t p
         {"vb6_InStr",           {"BSTR", "BSTR"}},
         {"vb6_Replace",         {"BSTR", "BSTR", "BSTR"}},
         {"vb6_Split",           {"BSTR", "BSTR"}},
-        {"vb6_Join",            {"vb6_SafeArray1D*", "BSTR"}},
+        // §11.246: 分隔符是 Variant（真机把源形状判在分隔符转换之前），形参表跟着换。
+        {"vb6_Join",            {"vb6_SafeArray1D*", "vb6_VARIANT"}},
         {"vb6_UCase",           {"BSTR"}},
         {"vb6_LCase",           {"BSTR"}},
         {"vb6_Space",           {"int32_t"}},

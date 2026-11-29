@@ -132,6 +132,28 @@
                     || (argVal.compare(0, 15, "vb6_ComGetProp(") == 0);
                 if (argIsComRes113i) argIsVariant = true;
             }
+            // §11.246 (第二百六十四刀): 数组槽形参收到**标量**实参（字面量 / 非数组变量）。
+            // 真机 Join("abc",",") / Join(5,",") 是运行期 13；裸值传进 SafeArray1D* 形参
+            // 就是把 BSTR/整数当指针解引用（VB3043 原来拦的就是这一形，但它把合法语句也拦死）。
+            // 包成 Variant 再提取 ⇒ NULL ⇒ 13。UBound/LBound 用严格提取（真机 U1..U4 = 13）。
+            if (paramIsArray && !argIsVariant && !argIsVariantArr
+                && !isSafeArrayCarrier(argVal) && i < node.positional.size()) {
+                bool scalarArg246 = false;
+                Expr* a246 = node.positional[i].get();
+                if (a246->kind == ASTNodeKind::LiteralExpr) {
+                    scalarArg246 = true;
+                } else if (a246->kind == ASTNodeKind::IdentifierExpr) {
+                    Symbol* s246 = symTab_.lookup(static_cast<IdentifierExpr&>(*a246).name);
+                    if (s246 && !s246->isArray) scalarArg246 = true;
+                }
+                if (scalarArg246) {
+                    const char* extract246 =
+                        (callee == "vb6_UBound" || callee == "vb6_LBound")
+                            ? "vb6_VariantToSafeArray1DStrict"
+                            : "vb6_VariantToSafeArray1D";
+                    argVal = std::string(extract246) + "(vb6_VariantFromValue(" + argVal + "))";
+                }
+            }
             if (argIsVariant || argIsVariantArr) {
                 // Fix 090c1: 实参顶层是 COM 结果 (void* 承载 Variant) 且判为
                 // Variant — 提取前先 vb6_VariantFromComResult (同 090c0).

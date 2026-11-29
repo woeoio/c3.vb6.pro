@@ -1264,8 +1264,100 @@ if ($hdrTxt) {
 }
 if (@([regex]::Matches($runnerText, 'b268_err_resume_shapes\\B268Res\.vbp')).Count -ne 2) {
     $bad += "S47 b268 is not run on both arches"
+}# ---- S48: Join/Filter 的源、分隔符、元素三档 (账 §11.246 第二百六十四刀) ----
+# 真机 P407..P412: 标量源 ⇒ 13（运行期，不是编译期）；多维源 Join 5 / Filter 13；
+# 空数组先于分隔符；Null 分隔符/匹配串/元素 ⇒ 94；元素又是数组 ⇒ 13。
+# 判据 = RTL 里那四个出口 + 发码侧「不再把标量当数组」的两处 + 登记表两处。
+function Get-RtlBody246([string]$text, [string]$sig) {
+    $i = $text.IndexOf($sig)
+    if ($i -lt 0) { return $null }
+    $j = $text.IndexOf("`n}", $i)
+    if ($j -lt 0) { return $null }
+    return $text.Substring($i, $j - $i)
+}
+$compat246 = $null
+if (Test-Path (Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_compat.c')) {
+    $compat246 = [IO.File]::ReadAllText((Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_compat.c'))
+}
+if ($compat246) {
+    $join246 = Get-RtlBody246 $compat246 'BSTR vb6_Join('
+    if (-not $join246) { $bad += "S48 vb6_Join body not found" }
+    else {
+        if (-not $join246.Contains('vb6_VARIANT delimiterArg')) { $bad += "S48 the Join delimiter must be a Variant (source shape is judged before it)" }
+        if (-not $join246.Contains('if (arr->cDims != 1) {')) { $bad += "S48 a multi-dimensional source must be judged before the delimiter" }
+        if (-not $join246.Contains('vb6_ErrRaise(5,')) { $bad += "S48 Join on a multi-dimensional source is error 5" }
+        $iEmpty246 = $join246.IndexOf('if (arr->count <= 0) return vb6_BSTR_Empty();')
+        $iNull246 = $join246.IndexOf('delimiterArg.vt == vb6_vtNull')
+        if ($iEmpty246 -lt 0) { $bad += "S48 the empty-array exit must exist" }
+        elseif ($iNull246 -lt 0) { $bad += "S48 the Null-delimiter exit must exist" }
+        elseif ($iEmpty246 -gt $iNull246) { $bad += "S48 an empty array must be decided before the delimiter is touched" }
+        if (-not $join246.Contains('vb6_VariantMissing()') -and -not $join246.Contains('0x80020004u')) { $bad += "S48 an omitted delimiter is the Missing marker, not Null" }
+    }
+    $readJoin246 = Get-RtlBody246 $compat246 'static BSTR vb6_SA_ReadJoinStrAt('
+    if (-not $readJoin246) { $bad += "S48 vb6_SA_ReadJoinStrAt not found" }
+    elseif (-not $readJoin246.Contains('vb6_ErrRaise(94,')) { $bad += "S48 a Null element in Join is error 94" }
+    $filter246 = Get-RtlBody246 $compat246 'struct vb6_SafeArray1D* vb6_Filter('
+    if (-not $filter246) { $bad += "S48 vb6_Filter not found" }
+    elseif (-not $filter246.Contains('source->cDims != 1')) { $bad += "S48 Filter on a multi-dimensional source is error 13" }
+    $readFilter246 = Get-RtlBody246 $compat246 'static BSTR vb6_SA_ReadFilterText('
+    if (-not $readFilter246) { $bad += "S48 vb6_SA_ReadFilterText not found" }
+    else {
+        if (-not $readFilter246.Contains('vb6_ErrRaise(94,')) { $bad += "S48 a Null element in Filter is error 94" }
+        if (-not $readFilter246.Contains('v.vt & vb6_vtArray')) { $bad += "S48 an array element in Filter is error 13" }
+    }
+} else {
+    $bad += "S48 vb6rtl_compat.c not found"
+}
+$sem246 = $null
+if (Test-Path (Join-Path $root 'src\semantics\semantic_analyzer_expr.cpp')) {
+    $sem246 = [IO.File]::ReadAllText((Join-Path $root 'src\semantics\semantic_analyzer_expr.cpp'))
+}
+if ($sem246) {
+    if ($sem246.Contains('|| fnLower == "join"')) { $bad += "S48 VB3043 must not reject Join's scalar literals (VB6 compiles them, error 13 is runtime)" }
+    if (-not $sem246.Contains('fnLower == "ubound" || fnLower == "lbound"')) { $bad += "S48 UBound/LBound keep the literal rejection" }
+} else {
+    $bad += "S48 semantic_analyzer_expr.cpp not found"
+}
+$builtin246 = $null
+if (Test-Path (Join-Path $root 'src\semantics\builtin\builtin_funcs.inc')) {
+    $builtin246 = [IO.File]::ReadAllText((Join-Path $root 'src\semantics\builtin\builtin_funcs.inc'))
+}
+if ($builtin246) {
+    if (-not $builtin246.Contains('{"delimiter", Vb6Type::Variant, true, true}')) { $bad += "S48 the Join delimiter must be registered as Variant" }
+} else {
+    $bad += "S48 builtin_funcs.inc not found"
+}
+$fixup246 = $null
+if (Test-Path (Join-Path $root 'src\backend\detail\expr\cgen_expr_call_builtin_fixup.inc')) {
+    $fixup246 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\detail\expr\cgen_expr_call_builtin_fixup.inc'))
+}
+if ($fixup246) {
+    if (-not $fixup246.Contains('kOD_Join[]        = { nullptr, "vb6_VariantMissing()" }')) { $bad += "S48 an omitted Join delimiter is Missing, not NULL" }
+} else {
+    $bad += "S48 cgen_expr_call_builtin_fixup.inc not found"
+}
+$ptype246 = $null
+if (Test-Path (Join-Path $root 'src\backend\cgen_util_type.cpp')) {
+    $ptype246 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\cgen_util_type.cpp'))
+}
+if ($ptype246) {
+    if (-not $ptype246.Contains('{"vb6_Join",            {"vb6_SafeArray1D*", "vb6_VARIANT"}}')) { $bad += "S48 the Join parameter table must say vb6_VARIANT" }
+} else {
+    $bad += "S48 cgen_util_type.cpp not found"
+}
+$argv246 = $null
+if (Test-Path (Join-Path $root 'src\backend\detail\expr\cgen_expr_call_arg_variant.inc')) {
+    $argv246 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\detail\expr\cgen_expr_call_arg_variant.inc'))
+}
+if ($argv246) {
+    if (-not $argv246.Contains('scalarArg246')) { $bad += "S48 a scalar source must be boxed before the array extraction" }
+} else {
+    $bad += "S48 cgen_expr_call_arg_variant.inc not found"
+}
+if (@([regex]::Matches($runnerText, 'b269_join_filter_null\\B269Res\.vbp')).Count -ne 2) {
+    $bad += "S48 b269 is not run on both arches"
 }if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard, S48 the Join/Filter source, delimiter and element tiers)"

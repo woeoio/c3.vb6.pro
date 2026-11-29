@@ -14547,6 +14547,16 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "D7|E94|UB=1", "D8|E94|E94", "D9|OLD|13")
     Test-Vbp 'b268_err_resume_shapes' "$Tests\b268_err_resume_shapes\B268Res.vbp" $b268Needles
     Test-Vbp 'b268_err_resume_shapes_x86' "$Tests\b268_err_resume_shapes\B268Res.vbp" $b268Needles -Arch "x86"
+    # C30-11 §11.246 (第二百六十四刀): Join/Filter 的源、分隔符、元素三档。
+    # 真机 31 格 (.temp/k246p P407..P412)。
+    $b269Needles = @(
+        "J01=/13", "J02=/13", "J03=/13", "J04=/13", "J05=/0", "J06=ab/0", "J07=1|2|3/0", "J08=a b/0",
+        "J09=a,/0", "J10=/94", "J11=/0", "J12=a5b/0", "J13=ab/0", "J14=/94", "J15=/94", "J16=/13",
+        "J17=/5", "J18=/5", "U01=0/13", "U02=0/13",
+        "F01=/13", "F02=/13", "F03=/94", "F04=/94", "F05=/94", "F06=UB=0|LB=0|[1]/0",
+        "F07=UB=1|LB=0|[a]|[b]/0", "F08=UB=0|LB=0|[ab]/0", "F09=/13", "F10=/94", "F11=/13")
+    Test-Vbp 'b269_join_filter_null' "$Tests\b269_join_filter_null\B269Res.vbp" $b269Needles
+    Test-Vbp 'b269_join_filter_null_x86' "$Tests\b269_join_filter_null\B269Res.vbp" $b269Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

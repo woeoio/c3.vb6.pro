@@ -142,7 +142,8 @@ vb6_SafeArray1D* vb6_SaClone1D(const vb6_SafeArray1D* src);
 
 // P14.2.3: 字符串数组函数
 vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t compare);
-BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter);
+// §11.246 (第二百六十四刀): 分隔符是 Variant —— 真机把源形状判在分隔符转换之前。
+BSTR vb6_Join(vb6_SafeArray1D* arr, vb6_VARIANT delimiter);
 
 // 创建一维静态数组
 vb6_SafeArray1D* vb6_SafeArrayCreate1D(vb6_safearray_elemtype elemType,

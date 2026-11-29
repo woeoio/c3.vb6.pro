@@ -384,9 +384,9 @@ static BSTR vb6_SA_ReadJoinStrAt(struct vb6_SafeArray1D* arr, int32_t index, int
         v = *(vb6_VARIANT*)slot;
         if (v.vt == vb6_vtEmpty) return vb6_BSTR_Empty();
         if (v.vt == vb6_vtBSTR) return v.bstrVal ? v.bstrVal : vb6_BSTR_Empty();
-        if (v.vt == vb6_vtNull) {  /* 实测 J09: Null 元素 → 13 */
-            vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
-                         vb6_BSTR_FromStr(L"Type mismatch"));
+        if (v.vt == vb6_vtNull) {  /* §11.246: 真机 P407 K2/K3 ⇒ 94（旧读数 J09 的 13 是 VBScript 口径） */
+            vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Invalid use of Null"));
             return NULL;
         }
         if (v.vt & vb6_vtArray) {  /* 实测 J22: 元素又是数组 → 13 */
@@ -446,9 +446,19 @@ static BSTR vb6_SA_ReadFilterText(struct vb6_SafeArray1D* arr, int32_t index,
         v = *(vb6_VARIANT*)slot;
         if (v.vt == vb6_vtEmpty) return vb6_BSTR_Empty();
         if (v.vt == vb6_vtBSTR) return v.bstrVal ? v.bstrVal : vb6_BSTR_Empty();
-        // 实测 F13: Null / 数组 / 对象元素都不报错，只是"没有可比较文本"
-        if (v.vt == vb6_vtNull || (v.vt & vb6_vtArray) ||
-            v.vt == vb6_vtDispatch || v.vt == VT_UNKNOWN) {
+        // §11.246: 真机 P408 K16/K17 + P409 L5/L7 ⇒ Null 元素是 94（旧注释 F13 的“不报错”
+        // 是 VBScript 口径）；元素本身是数组 ⇒ 13（P411 N8）。对象元素未量，仍按“无文本”。
+        if (v.vt == vb6_vtNull) {
+            vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Invalid use of Null"));
+            return NULL;
+        }
+        if (v.vt & vb6_vtArray) {
+            vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Type mismatch"));
+            return NULL;
+        }
+        if (v.vt == vb6_vtDispatch || v.vt == VT_UNKNOWN) {
             if (hasText) *hasText = 0;
             return vb6_BSTR_Empty();
         }
@@ -514,10 +524,10 @@ static int vb6_FilterSourceUsable(struct vb6_SafeArray1D* source) {
 
 struct vb6_SafeArray1D* vb6_Filter(struct vb6_SafeArray1D* source, BSTR match, int32_t include, int32_t compare) {
     if (!vb6_FilterSourceUsable(source)) {
-        // 读数 F11: Filter(5, "x") → 13。
-        // F14（源是 Null ⇒ 94）到不了这儿：Null 在 vb6_VariantToSafeArray1D 里也化成 NULL，
-        // 两种源在本函数里分不开 —— 要修得动"Variant → 数组"那一站，与 Join(Null)=94 同一格
-        // （ai/039 §11.35 遗留 1）。宁可抛 13 也不返回 NULL：旧写法返回 NULL 后调用点直接崩
+        // 非数组 / 标量源 ⇒ 13（真机 P407 F11 Filter(5,"x") / F1/F2/F9）。
+        // §11.246: Null 源**也是 13**（真机 P408 K7..K9），不是旧注释里猜的 94 ——
+        // 94 只出现在 Null 匹配串（P407 F4）与 Null 元素（K16/K17）上，那两档各自有出口。
+        // 宁可抛 13 也不返回 NULL：旧写法返回 NULL 后调用点直接崩
         // （实测 F11 之后进程退出码 1）。
         vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
                      vb6_BSTR_FromStr(L"Type mismatch"));
@@ -527,6 +537,15 @@ struct vb6_SafeArray1D* vb6_Filter(struct vb6_SafeArray1D* source, BSTR match, i
     // Array("a","b") 这种 Variant 数组 (槽是 16 字节 vb6_VARIANT)。旧代码无条件按
     // BSTR* 取槽, 对 Variant 数组就把 VARIANT 的前 8 字节当指针用 → 垃圾 → 崩溃。
     // 命中判定走共用查找核 vb6_TextFind ⇒ vbTextCompare 时大小写不敏感。
+    // §11.246 (第二百六十四刀): 元素口径 —— Null 元素 ⇒ 94、数组元素 ⇒ 13
+    // （真机 P408 K16/K17、P409 L5/L7、P411 N8）；旧注释 F13 说的"不报错"是 VBScript 口径。
+    // 匹配串是 Null 时 **先于** 源形状报 94（真机 P409 L6）—— 那条由调用点的强转先发。
+    if (source->cDims != 1) {
+        // §11.246: 多维源 ⇒ 13（真机 P408 K18；旧形静默返回空数组）。
+        vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Type mismatch"));
+        return NULL;  /* 不可达 */
+    }
     int32_t wantInclude = (include != 0) ? 1 : 0;  // VB6 的 True = -1, 按非零归一
     int32_t matchIsEmpty = (match != NULL && vb6_BSTR_Len(match) == 0);  // 实测 F8: 空匹配串 ⇒ 全命中
     /* First pass: count matching elements */
@@ -995,21 +1014,50 @@ vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t com
     return arr;
 }
 
-BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter) {
-    BSTR defaultDelim = NULL;
-    if (!delimiter) { defaultDelim = vb6_BSTR_FromStr(L" "); delimiter = defaultDelim; }
-
-    // 非数组 / 多维 → 13（实测 J19 Join(5)、J20 Join(二维)、N1 Join(Empty)、N3 Join("abc")
-    // 都是 13；旧写法落进 arr->count<=0 分支静默返回空串，等于把错当成对）。
-    if (!arr || arr->cDims != 1) {
-        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+// §11.246 (第二百六十四刀): 分隔符收 Variant —— 真机把"源形状"判在"分隔符转换"之前:
+//   Join(5/"abc"/Null/Empty, Null)      ⇒ 13   (源先判, P411 N1..N3)
+//   Join(二维/三维, Null)                ⇒ 5     (源先判, P409 L4)
+//   Join(Array(), Null)                  ⇒ ""    (空数组先判, P409 L3)
+//   Join(Array("a","b"), Null)          ⇒ 94    (P407 K1)
+//   Join(Array("a",Null))                ⇒ 94    (P407 K2/K3)
+// 旧形在调用点就把 Null 转成串 ⇒ 永远 94, 前三条全错。
+BSTR vb6_Join(vb6_SafeArray1D* arr, vb6_VARIANT delimiterArg) {
+    // 非数组 / 标量源 ⇒ 13。
+    if (!arr) {
         vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
                      vb6_BSTR_FromStr(L"Type mismatch"));
         return NULL;  /* 不可达 */
     }
-    if (arr->count <= 0) { if (defaultDelim) vb6_BSTR_Free(defaultDelim); return vb6_BSTR_Empty(); }
+    // 多维源 ⇒ 5（真机 P408 K4/K5: 二维/三维都是 5；旧形报 13）。
+    if (arr->cDims != 1) {
+        vb6_ErrRaise(5, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return NULL;  /* 不可达 */
+    }
+    // 空数组先于分隔符（真机 L3）: Join(Array(), Null) = ""。
+    if (arr->count <= 0) return vb6_BSTR_Empty();
 
-    int32_t delimLen = vb6_BSTR_Len(delimiter);
+    // 分隔符一栏: 省略(vb6_VariantMissing) ⇒ 一个空格; Null ⇒ 94; 其余按 CStr 转
+    // (Empty ⇒ ""、数值/布尔 ⇒ 文本 —— 真机 P410 M1..M5)。
+    BSTR delimB = NULL;
+    int32_t ownedDelim = 0;
+    if (delimiterArg.vt == vb6_vtError && (uint32_t)delimiterArg.lVal == 0x80020004u) {
+        delimB = vb6_BSTR_FromStr(L" ");
+        ownedDelim = 1;
+    } else if (delimiterArg.vt == vb6_vtNull) {
+        vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Invalid use of Null"));
+        return NULL;  /* 不可达 */
+    } else if (delimiterArg.vt == vb6_vtBSTR) {
+        delimB = delimiterArg.bstrVal ? delimiterArg.bstrVal : vb6_BSTR_Empty();
+    } else if (delimiterArg.vt == vb6_vtEmpty) {
+        delimB = vb6_BSTR_Empty();
+    } else {
+        delimB = vb6_CStr(delimiterArg);
+        ownedDelim = 1;
+    }
+
+    int32_t delimLen = vb6_BSTR_Len(delimB);
 
     // 元素→文本走 vb6_SA_ReadJoinStrAt（VB6 口径: 全类型按 CStr 转）。
     // 旧写法只有 BSTR/Empty 能过，`Join(Array(1,2,3),"|")` 直接抛 13 —— 真引擎给 1|2|3
@@ -1027,7 +1075,7 @@ BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter) {
             wchar_t* grown = (wchar_t*)realloc(buf, (size_t)ncap * sizeof(wchar_t));
             if (!grown) {
                 free(buf);
-                if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+                if (ownedDelim) vb6_BSTR_Free(delimB);
                 return vb6_BSTR_Empty();
             }
             buf = grown;
@@ -1036,14 +1084,14 @@ BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter) {
         if (elemLen > 0) { memcpy(buf + pos, elem, (size_t)elemLen * sizeof(wchar_t)); pos += elemLen; }
         if (owned) vb6_BSTR_Free(elem);
         if (i < arr->count - 1 && delimLen > 0) {
-            memcpy(buf + pos, delimiter, (size_t)delimLen * sizeof(wchar_t));
+            memcpy(buf + pos, delimB, (size_t)delimLen * sizeof(wchar_t));
             pos += delimLen;
         }
     }
-    if (!buf) { if (defaultDelim) vb6_BSTR_Free(defaultDelim); return vb6_BSTR_Empty(); }
+    if (!buf) { if (ownedDelim) vb6_BSTR_Free(delimB); return vb6_BSTR_Empty(); }
     BSTR result = SysAllocStringLen(buf, (UINT)pos);
     free(buf);
-    if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+    if (ownedDelim) vb6_BSTR_Free(delimB);
     return result;
 }
 

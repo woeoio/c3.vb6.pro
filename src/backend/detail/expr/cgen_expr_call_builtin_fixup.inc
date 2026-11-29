@@ -343,7 +343,9 @@
         const char* const* names;   // 每档的 VB 名 (只给登记了的那一族吃 named 实参; nullptr = 不吃)
     };
     static const char* const kOD_Split[]       = { nullptr, "NULL", "-1", "%cmp%" };
-    static const char* const kOD_Join[]        = { nullptr, "NULL" };
+    // §11.246: Join 的 delimiter 是 Variant —— 省略时交 vb6_VariantMissing()（VarType 为 vbError
+    // / DISP_E_PARAMNOTFOUND），RTL 据此按“一个空格”处理；给 NULL 会被当成 Null 实参 ⇒ 94。
+    static const char* const kOD_Join[]        = { nullptr, "vb6_VariantMissing()" };
     static const char* const kOD_Filter[]      = { nullptr, nullptr, "-1", "%cmp%" };
     static const char* const kOD_Replace[]     = { nullptr, nullptr, nullptr, "1", "-1", "%cmp%" };
     static const char* const kOD_InStrRev[]    = { nullptr, nullptr, "-1", "%cmp%" };
