@@ -17525,3 +17525,49 @@ test_joinfilter 与 b265–b268 无回归。登记：`emit-manifest.expected.txt
 
 - `start = 0` 与 `count < -1` 真机均为错误 5，且失败时赋值目标保持原值（`.temp/k247p/P250` 两格均为 `KEEP|5`）；需要补 raise 守机，留到 §11.248。
 - `Option Compare Text` 的非 ASCII 折叠、Like 分组回溯等原有欠项不变。
+
+
+### §11.248 第二百六十六刀：`Replace` 非法 `start`/`count` 报 5，赋值目标不动
+
+§11.247 把 `start=0` 与 `count<-1` 留成了下一刀。真机 `.temp/k248p/P251` 一次量清：这两档都是
+**Invalid procedure call or argument（错误 5）**，而且 String、Variant、显式 `Let` 的目标都保持原值；
+`count` 的合法性先于 `start>Len(expression)` 的空串规则。
+
+**真机读数**（`.temp/k248p/P251`，`Print #f`）
+
+| 格 | 表达式 | 真机 |
+|---|---|---|
+| A1 | `r=Replace("aaa","a","b",0,-1)` | `KEEP/5` |
+| A2 | `r=Replace("aaa","a","b",1,-2)` | `KEEP/5` |
+| A3 | `r=Replace("aaa","a","b",4,-2)` | `KEEP/5`（count 非法先于 start 越界） |
+| A4/A5 | 空表达式 + `start=0` 或 `count=-2` | `KEEP/5` |
+| A6 | `start=-1,count=0` | `KEEP/5` |
+| V1/V2 | Variant 目标，两种非法档 | `KEEP/5` |
+| L1/L2 | 显式 `Let`，String/Variant 目标 | `KEEP/5` |
+| N1/N2 | `start=4,count=0/-1` | `""/0` |
+| N3/N4 | `start=1,count=0/-1` | `aaa/0`、`bbb/0` |
+| L3/L4 | 显式 `Let` 的合法 Replace | `bb/0`、`aaa/0` |
+
+**规则与改动**
+
+- `vb6_Replace` 在求长度前拒绝 `start < 1 || count < -1`：`vb6_RaiseError(5, "Invalid procedure call or argument")`
+  后返回 `NULL`；旧的 `start<1` 钳制成 1 删除。合法 `count=0/-1` 与 `start>Len` 的空串规则不变。
+- `raiseInTree85` 加入 `replace`，String/数值目标的隐式赋值走既有语句级中止守卫；临时串只在序号未变时
+  并入目标，错误支放掉临时值，目标一字不动。
+- `exprCanRaiseVariantStore` 的 `kRaiseConv214` 加入 `replace`，Variant 目标不再先 Clear 再赋值。
+- 新增 `exprCanRaiseDirect` 包装既有直接 raise 树判据；显式 `Let` 的右值命中该判据时，移动 AST 节点委托
+  `AssignmentStmt`，复用同一套 String/Variant/数值守卫，不在 `LetStmt` 里另抄一份赋值语义。
+
+**夹具与门禁**
+
+- `tests\b271_replace_invalid_args\`：16 格（A1..A6、V1/V2、L1..L4、N1..N4），x64/x86 双档登记。
+- S50 钉住 RTL 拒绝条件与 `RaiseError(5)`、禁止旧钳制、Replace 进入两套 raise 谓词、显式 Let 委托
+  `AssignmentStmt`、b271 双档。
+- 本机最终二进制：P251/b271 16/16×2；b270 19/19×2、b261 26/26、test_replace 11/11 无回归；
+  b271 另按 `run_tests.ps1` 的真实 `Test-Vbp` 路径双档通过。S50 三个负控（RTL 不拒绝、Variant 集合漏 Replace、
+  Let 不委托）均准确变红，还原后 S1..S50 全绿；owned temp keeps 与 builtin optional defaults 全绿。
+本轮 GA：`46247543072` = 23/23（head `bd52d458`）。登记 `emit-manifest.expected.txt` 18/16 行：新增 b271 两份输入，
+另 16 份存量（2020/ucChart*、ucTreeMaps、czUI-main/czFormDemo、dbgdlg、ucSlider_2022、ucTreeView、VBFlexGridDemo、
+b270、test_builtin_arity、test_compat、test_joinfilter、vb6probe/NullOpsProbe）逐份看过 —— 变的全是 Replace 调用点的
+守机形状（变体槽 `_vs` 形与 BSTR 目标 `_av = (vb6_ErrSame(_eN)) ? … : NULL` 三元形），与「start<1 / count<-1 ⇒ 5 且目标不动」
+一一对应，没有别的发码漂移。
