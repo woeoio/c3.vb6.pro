@@ -258,6 +258,12 @@ bool CCodeGen::exprCanRaiseVariantStore(Expr* e) const {
                     //   不进这一集就落到 emitVariantSlotStore 的「先 Clear 再赋值」，
                     //   实测目标被清成 ""（真机仍是上一枚值）。
                     "join",
+                    // §11.252 (第二百七十刀): 取子串/查找那一族的参数边界 ——
+                    //   真机 P270/P271/P272: `Mid("abc",2,-1)` / `Left("abc",-1)` /
+                    //   `Space(-1)` / `String(-1,65)` / `InStr(0,…)` / `InStrRev(…,0)`
+                    //   都是「报错 + 目标一个字都不写」。
+                    "mid", "midb", "left", "leftb", "right", "rightb",
+                    "space", "string", "instr", "instrb", "instrrev",
                 };
                 isCall = kRaiseConv214.count(lw) != 0;
             }

@@ -11,6 +11,12 @@ extern "C" {
 // 内置函数 (最小子集)
 // ============================================================
 
+// §11.252 (第二百七十刀): Mid 的「省略 length」哨兵。
+// 不能用 -1 —— 真机 `Mid("abc", 2, -1)` 报 **5** 且目标不动（P270 N10 / P271 X9），
+// 而省略 length 是「取到结尾」。两者必须同码可辨，所以哨兵取 INT32_MIN。
+// cgen 的 kOD_Mid / kOD_MidB 省略档直接发这一枚。
+#define VB6_MID_LEN_OMITTED (-2147483647 - 1)
+
 // 字符串函数
 int32_t vb6_Len(BSTR s);
 int32_t vb6_LenB_BSTR(BSTR s);  // Fix 048: LenB for BSTR — byte length of string

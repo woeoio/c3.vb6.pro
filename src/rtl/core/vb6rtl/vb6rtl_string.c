@@ -148,14 +148,21 @@ BSTR vb6_Right(BSTR s, int32_t n) {
 
 BSTR vb6_Mid(BSTR s, int32_t start, int32_t len) {
     // C30-11 第八十六刀: 起点 < 1 ⇒ 5 (VB6 的 Mid("abc", 0) 报 5)。
-    // len < 0 是 cgen 对省略 length 参数 (Mid$(s, n)) 的哨兵，不当错误。
+    // §11.252 (第二百七十刀): 省略 length 走 VB6_MID_LEN_OMITTED；
+    //   **显式负数**是 5（真机 P270 N10: `Mid("abc",2,-1)` ⇒ 5、目标不动）。
+    //   旧写法把两者都当哨兵 ⇒ 值回了 "bc" 且不报错。
     if (!s) return vb6_BSTR_Empty();
     if (start < 1) { if (vb6_ArgConvertFailed()) return vb6_BSTR_Empty(); vb6_ErrRaiseNumber(5); return vb6_BSTR_Empty(); }
     int32_t slen = vb6_BSTR_Len(s);
     int32_t offset = start - 1;  // VB6是1-based
     if (offset >= slen) return vb6_BSTR_Empty();
-    // len < 0 是 cgen 对省略 length 参数 (Mid$(s, n)) 的哨兵 — 取到结尾
-    if (len < 0 || offset + len > slen) len = slen - offset;
+    if (len == VB6_MID_LEN_OMITTED) {
+        len = slen - offset;                       // 省略: 取到结尾
+    } else if (len < 0) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
+        return vb6_BSTR_Empty();
+    }
+    if (offset + len > slen) len = slen - offset;
     return vb6_BSTR_FromStrN(s + offset, len);
 }
 
@@ -191,14 +198,20 @@ BSTR vb6_RightB(BSTR s, int32_t n) {
 }
 
 BSTR vb6_MidB(BSTR s, int32_t start, int32_t len) {
-    // C30-11 第八十六刀: 与 vb6_Mid 同口径（起点 < 1 ⇒ 5；len<0 是哨兵）。
+    // C30-11 第八十六刀: 与 vb6_Mid 同口径（起点 < 1 ⇒ 5）。
+    // §11.252: 省略 length = VB6_MID_LEN_OMITTED；显式负数 ⇒ 5。
     if (!s) return vb6_BSTR_Empty();
     if (start < 1) { if (vb6_ArgConvertFailed()) return vb6_BSTR_Empty(); vb6_ErrRaiseNumber(5); return vb6_BSTR_Empty(); }
     int32_t slen = vb6_BSTR_Len(s);
     int32_t offset = start - 1;  // VB6 是 1-based 字节下标
     if (offset >= slen) return vb6_BSTR_Empty();
-    // len < 0 是 cgen 对省略 length 参数 (MidB$(s, n)) 的哨兵 — 取到结尾
-    if (len < 0 || offset + len > slen) len = slen - offset;
+    if (len == VB6_MID_LEN_OMITTED) {
+        len = slen - offset;
+    } else if (len < 0) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
+        return vb6_BSTR_Empty();
+    }
+    if (offset + len > slen) len = slen - offset;
     return vb6_BSTR_FromStrN(s + offset, len);
 }
 
@@ -284,9 +297,12 @@ int32_t vb6_InStrC(int32_t start, BSTR haystack, BSTR needle, int32_t compare) {
     }
     if (!haystack || !needle) return 0;
     int32_t nlen = vb6_BSTR_Len(needle);
-    // C30-11 第八十八刀: 空 needle 交回的是**查找起点**，但起点超过 Len 时真机交 0
-    // （oracle: InStr(4,"abc","") => 0，InStr(3,…) => 3）。旧写法无条件 return start。
-    if (nlen == 0) return (start > vb6_BSTR_Len(haystack)) ? 0 : start;
+    int32_t hlen252 = vb6_BSTR_Len(haystack);
+    // C30-11 第八十八刀: 空 needle 交回的是**查找起点**。
+    // §11.252 (第二百七十刀): 起点**超过 Len 也照交起点**（真机 P270 N1/N2:
+    //   `InStr(4,"abc","")` = 4、`InStr(5,"abc","")` = 5）—— 旧写法在那里答 0。
+    //   唯一的例外是**空 haystack**：真机 `InStr(1,"","")` / `InStr(2,"","")` 都是 0。
+    if (nlen == 0) return (hlen252 == 0) ? 0 : start;
     int32_t i = vb6_TextFind(haystack, needle, start - 1, compare);
     return (i < 0) ? 0 : i + 1;   // VB6 的 InStr 返回 1 基
 }
@@ -702,7 +718,9 @@ BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, i
 }
 
 BSTR vb6_Space(int32_t n) {
-    if (n <= 0) return vb6_BSTR_Empty();
+    // §11.252 (第二百七十刀): 负数 ⇒ 5，0 才是空串（真机 P271 X1/X2: Space(-1) 报 5 且目标不动）。
+    if (n < 0) { if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5); return vb6_BSTR_Empty(); }
+    if (n == 0) return vb6_BSTR_Empty();
     wchar_t* buf = (wchar_t*)malloc((n + 1) * sizeof(wchar_t));
     for (int32_t i = 0; i < n; i++) buf[i] = L' ';
     buf[n] = L'\0';
@@ -712,7 +730,9 @@ BSTR vb6_Space(int32_t n) {
 }
 
 BSTR vb6_String(int32_t n, int32_t charCode) {
-    if (n <= 0) return vb6_BSTR_Empty();
+    // §11.252 (第二百七十刀): 负数 ⇒ 5（真机 P270 N13 `String(-1,65)`、P271 X1 同口径）。
+    if (n < 0) { if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5); return vb6_BSTR_Empty(); }
+    if (n == 0) return vb6_BSTR_Empty();
 #ifdef _WIN32
     // Fix 161b-decl-out: 必须用 SysAllocStringLen 造**定长** BSTR, 不能走
     // vb6_BSTR_FromStr (= SysAllocString)。后者按 NUL 定长 —— `String$(260, 0)`

@@ -388,8 +388,8 @@ static const char* const kOD_Randomize[]   = { "0.0" };
 //     按 -1 走默认 ⇒ 显式 True 被吃掉（实测 FormatNumber(-1234.5678,2,True,True) 交 -1,234.57，
 //     运行期交 (1,234.57)）；按 -1 当真 ⇒ **省略档**全部变括号 = 把绝大多数正常调用一起改坏。
 //   位 1/2/4 的默认（NumDigits=-1、IncludeLeadingDigits=True、GroupDigits=True）都还是 -1。
-    static const char* const kOD_Mid[]         = { nullptr, nullptr, "-1" };
-    static const char* const kOD_MidB[]        = { nullptr, nullptr, "-1" };
+    static const char* const kOD_Mid[]         = { nullptr, nullptr, "VB6_MID_LEN_OMITTED" };
+    static const char* const kOD_MidB[]        = { nullptr, nullptr, "VB6_MID_LEN_OMITTED" };
     static const char* const kOD_StrConv[]     = { nullptr, nullptr, "0" };
     static const char* const kOD_FormatNum[]   = { nullptr, "-1", "-1", "0", "-1" };
     static const char* const kOD_ClipSet[]     = { nullptr, "0" };

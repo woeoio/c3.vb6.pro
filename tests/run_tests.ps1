@@ -14590,6 +14590,17 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "K6=a b c/0", "K7=abc/0", "K8=notarray/13", "K9=notarray/450", "K10=a-b-c/0")
     Test-Vbp 'b274_join_filter_types' "$Tests\b274_join_filter_types\B274Res.vbp" $b274Needles
     Test-Vbp 'b274_join_filter_types_x86' "$Tests\b274_join_filter_types\B274Res.vbp" $b274Needles -Arch "x86"
+    # §11.252 (第二百七十刀): InStr/InStrRev 的空针交回查找起点、Mid 省略与显式负数之分、
+    # String/Space 的负计数报 5，且任何一格 raise 时目标一个字都不写（Variant/String/Long 三档）。
+    $b275Needles = @(
+        "N1=4/0", "N2=5/0", "N3=SENT/94", "N4=SENT/94", "N5=SENT/94", "N6=0/0", "N7=0/0",
+        "N8=0/0", "N9=2/0", "N10=[SENT]/5", "N11=[SENT]/5", "N12=[]/0", "N13=[SENT]/5",
+        "N14=[SENT]/5", "N15=2/0/0", "N17=SENT/94",
+        "X1=[SENT]/5", "X2=[]/0", "X3=[SENT]/5", "X4=[SENT]/5", "X5=[]/0", "X6=[]/0",
+        "X7=SENT/5", "X8=SENT/5", "X10=[SENT]/5", "X11=[SENT]/5", "X12=SENT/5",
+        "Y1=[KEEP]/5", "Y2=[KEEP]/5", "Y3=[KEEP]/5", "Y4=[KEEP]/5", "Y5=[]/0", "Y6=99/5", "Y7=[KEEP]/94")
+    Test-Vbp 'b275_arg_edges' "$Tests\b275_arg_edges\B275Res.vbp" $b275Needles
+    Test-Vbp 'b275_arg_edges_x86' "$Tests\b275_arg_edges\B275Res.vbp" $b275Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
