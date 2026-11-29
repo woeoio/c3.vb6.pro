@@ -17926,3 +17926,78 @@ P275（`W`）、P276（`M`），共 86 格；夹具取 83 格（余 3 格见「�
 （取 `&x`），吃不到**调用结果**；要修它得给包装开一档「按值交进来」的形状
 （`vb6_VCmpNullVVal(vb6_TrimV(x), …)`），与本节 83 格不是同一个决定，单独挂账。
 `Len(Trim(...))` 那一形本节已经收掉（M7），所以这一族只剩**比较站**。
+
+## §11.254（第二百七十二刀）比较站的 Null 传播吃「Variant 调用结果」
+
+上一刀把 `Len(Trim(...))` 收进了变体位，剩下那一格是**比较**：`(Trim(Null) = "")` 真机 `Null`，
+C3 交 `True`。这一刀把「调用结果也算操作数」这件事钉住。
+
+真机读数：`.temp\k254p` 的 P277（`C`/`B`/`N`/`S`/`I`）与 P278（`B`/`N`/`S`/`V`/`E`/`W`）。
+
+| 格 | 形状 | 真机 | 改前 C3 |
+|---|---|---|---|
+| C1 / C2 | `(Trim(Null) = "")` / `(<> "")` | `NULL/0` | **`True/0`** / **`False/0`** |
+| C4 | `(x = Trim(Null))`（`x = ""`） | `NULL/0` | **`False/0`** |
+| C5 | `(Trim(x) = "")`（`x = Null`） | `NULL/0` | **`True/0`** |
+| C6 | `(UCase(Null) > "A")` | `NULL/0` | **`False/0`** |
+| C15 | `(Empty = Trim(Null))` | `NULL/0` | **`False/0`** |
+| E1 / E2 / E3 | `(x = Trim(Null))` / `(x = Null)` / `(Empty = Null)` | 全 `NULL/0` | 全 **`False/0`** |
+| W1 | `((x = "") = True)`（`x = Null`） | `NULL/0` | **`True/0`** |
+| S1 / S2 | 结果写进 **String** 目标（含 `CStr(...)` 包一层） | `[KEEP]/94` | S1 已正确、S2 **`True/0`** |
+| C10 / C12 | `(Trim(" a ") = "a")` / `IsNull(Trim(Null))` | `True/0` | 已同 |
+| C11 / C3 | 槽对槽、`(x = "")`（`x = Null`） | `NULL/0` | 已同 |
+
+四句话：
+
+1. **调用结果也是操作数**。`Trim(Null)` 没有槽可指，但它交回来的就是一枚 Variant；
+   折成 BSTR 再比，Null 那一格就没了。
+2. **槽和值要一起问**。`(x = Trim(Null))` 里两侧都可能 Null —— 旧守卫只问槽。
+3. **`Null` 字面量**同样是「按值交出去的 Variant」（`(x = Null)`、`(Empty = Null)`）。
+4. 折成 Null 以后，**String 目标**（含 `CStr(...)` 那层）报 94 且目标不动 —— 与 §B221 同口径。
+
+### 实现
+
+- `vb6rtl_com.c` 三形出口（实参由函数**接管**，自己 `vb6_VariantClear`）：
+  - `vb6_VCmpNullVVal(vb6_VARIANT a, int32_t cond)` —— 单值；
+  - `vb6_VCmpNullVSlotVal(vb6_VARIANT* a, vb6_VARIANT b, int32_t cond)` —— 槽 + 值；
+  - `vb6_VCmpNullVVal2(vb6_VARIANT a, vb6_VARIANT b, int32_t cond)` —— 双值。
+- `cgen_util_ctrl.cpp`
+  - `collectByValVExits254`：在比较文本里认七枚出口（`TrimV`/`LTrimV`/`RTrimV`/`UCaseV`/
+    `LCaseV`/`LenV`/`LenBV`）与 `vb6_VariantNull()`；落在已被收走的调用区间里的字面量不算
+    （`Trim(Null)` 里的那一枚）。括号不配平 ⇒ 不改发码。
+  - `cgNullGuardCmpV` 按「槽数 × 值数」分发四形；幂等判据盖住三枚新名。
+  - `collectSlotAddrs65` 的第二枚槽改看「`&` 前一个非空格字符是 `(` 或 `,`」——
+    发码里第二枚是 `, &y`，旧写法只找 `(&`，于是「两枚槽」永远只收到第一枚。
+- `owned_temp_keeps.hpp`：三枚新出口登记为 `keeps=1/'write'`（实参被接管 ⇒ 调用方不许再放），
+  同时进 `kOwned` 与 `kOwnedVariant`；`gen_variant_slot_prefixes.ps1` 重跑 ⇒
+  `cgen_variant_slot_prefixes.inc` 收这三枚（RTL 声明就是权威）。
+
+### 夹具与门禁
+
+- `tests\b277_cmp_null_call\`（`B277Main.bas` + `B277Res.vbp`）：`C1..C15`、`S1`、`I2..I4`、
+  `S2`、`V2..V4`、`E1..E4`、`W1` 共 **28 格**，双档（x64/x86）与真机逐字一致。
+- 门禁 **S56**：三枚 RTL 出口的签名与「接管」那一句、头里的三处声明、发码侧
+  `collectByValVExits254` 与五枚名字、槽 + 值那一形、`, &y` 那一形的判据、三处幂等判据、
+  b277 双档注册。
+- 回归（x64，逐 needle 对账）：`b253/b256/b260/b261/b266/b267/b268/b269/b273/b275/b276/b277`
+  共 12 份夹具全绿；`check_owned_temp_keeps.ps1` 与 `check_builtin_slot_returns.ps1` 也全绿。
+- 发码清单按 CI 那两份 rebless（`NullOpsProbe`/`NullFamilyProbe` 两行 + b277 两行）。
+
+### 已知差异（下一刀）
+
+**Null 进标量 / 条件 / 逻辑**那一族 —— 这些站的 C 类型是 `int32_t`/`Boolean`，
+"Null" 在那里没有位置：
+
+| 格 | 形状 | 真机 | 本节后的 C3 |
+|---|---|---|---|
+| B1 / B2 | `b = (Trim(Null) = "")` / `b = (x = "")`（`b As Boolean`） | `True/94`（目标不动） | `True/0` |
+| N1 / N2 | 同上，`n As Long` | `99/94`（目标不动） | `-1/0` |
+| S3 | `s = (x = "")`（不包 `CStr`） | `[KEEP]/94` | `True/0` |
+| W2 | `(x = "") Or False` | `NULL/0` | `True/0` |
+| W3 | `Not (x = "")` | `NULL/0` | `False/0` |
+| W4 | `IIf(x = "", 1, 2)` | `2/0`（Null 当 False） | `1/0` |
+| I1 | `If (Trim(Null) = "") Then …` | 走 **False** 分支 | 走 True 分支 |
+
+同一句「Null 是值不是错误」在这几站的落法各不相同（标量目标是 94 + 目标不动，
+条件是 False，`Or`/`Not` 是 Null，`IIf` 是 False 分支）—— 那是**消费者**那一侧的决定，
+与本节「比较站把 Null 交出去」不是同一件事，单独挂账。
