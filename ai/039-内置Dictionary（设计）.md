@@ -17778,3 +17778,80 @@ VB6 会把 ANSI 码页不可映射的字符压成 `?` 或近似字母，于是 `
 所以这一格的真机读数取不到；本轮不动它的既有口径（13），也不为它加夹具。
 `Mid(Null, 1)` / `Left(Null, 1)` 在 VB6Mini 上同样是「整行消失」，与 C3 的 `SENT/94` 无从对拍，
 留给 Mid/Left 那一族自己的刀。
+
+## §11.252（第二百七十刀）：取子串/查找那一族的参数边界与「报错即中止」
+
+上一刀是数组脸，这一刀回到**取子串/查找**：`InStr`/`InStrRev`/`Mid`/`String`/`Space`
+（外加同族的 `Left`/`Right`）在**参数边界**上的问答，以及「报错之后那个赋值目标怎么样」。
+
+### 真机读数
+
+`.temp\k252p` 的 P270（N1..N17）、P271（X1..X12）、P272（Y1..Y7），全部单模块 + 哨兵
+（`r = "SENT"` / `s = "KEEP"` / `n = 99` 先写进目标，再赋值），写成文件读回：
+
+| 格 | 表达式 | 真机 | 改前 C3 |
+|---|---|---|---|
+| N1 | `InStr(4, "abc", "")` | `4/0` | `0/0` |
+| N2 | `InStr(5, "abc", "")` | `5/0` | `0/0` |
+| N6/N7 | `InStr(1, "", "")` / `InStr(2, "", "")` | `0/0` | `0/0` |
+| N3/N4/N5/N17 | 起点或 compare 是 `Null`（`InStr`、`InStrRev`） | `SENT/94` | `EMPTY/94`（值被清掉） |
+| N10 | `Mid("abc", 2, -1)` | `[SENT]/5` | `[bc]/0`（**值回了、错误没报**） |
+| N11 | `Mid("abc", 0)` | `[SENT]/5` | `[EMPTY]/5` |
+| N13 | `String(-1, 65)` | `[SENT]/5` | `[]/0` |
+| N14 | `String(2, "")` | `[SENT]/5` | `[EMPTY]/5` |
+| X1/X2 | `Space(-1)` / `Space(0)` | `[SENT]/5` / `[]/0` | `[EMPTY]/5` / `[]/0` |
+| X3/X4 | `Left("abc", -1)` / `Right("abc", -1)` | `[SENT]/5` | `[EMPTY]/5` |
+| X5 | `Mid("abc", 2, 0)` | `[]/0` | `[]/0` |
+| X7/X8 | `InStr(0, …)` / `InStrRev(…, 0)` | `SENT/5` | `EMPTY/5` |
+| X12 | `AscW("")` | `SENT/5` | `SENT/5` |
+| Y1..Y4 | `s As String` 目标：`Mid(…,-1)` / `Left(…,-1)` / `Space(-1)` / `String(-1,65)` | 全 `[KEEP]/5` | Y1 `[bc]/0`、Y3/Y4 `[]/0`（Y2 本来就对） |
+| Y6 | `n As Long` 目标：`InStr(0, …)` | `99/5` | `99/5` |
+| Y7 | `s = Left(Null, 1)` | `[KEEP]/94` | `[KEEP]/94` |
+
+四句话：
+
+1. **空 needle 交回的是「查找起点」**，而且**起点超过 `Len` 也照交**（`InStr(4,"abc","")` = 4、
+   `InStr(5,"abc","")` = 5）。唯一例外是**空 haystack**（`InStr(1,"","")` = `InStr(2,"","")` = 0）。
+   第八十八刀那条「超过 Len 交 0」的读数是错的（当时没量 `start = Len+1` 这一格）。
+2. `Mid` 的「省略 length」与「**显式**负数长度」是**两件事**：前者取到结尾，后者报 **5**。
+   两者同码（哨兵 `-1`）就必然二选一错一个 —— 旧形选了「都当取到结尾」。
+3. `String`/`Space` 的**负计数**报 5，`0` 才是空串（旧形 `n <= 0` 把两者并了）。
+4. **报错就是语句中止**：目标（Variant、String、Long 三档都算）一个字都不写。
+   String/Long 目标本来就经 BSTR 槽/窄整型槽的同一道闸（Y2/Y6/Y7 改前就对）；
+   Variant 槽要显式进 `kRaiseConv214`，否则落到「先 Clear 再赋值」⇒ 值被清成 `EMPTY`。
+
+### 实现
+
+- `vb6rtl_string.c`
+  - `vb6_InStrC`：`nlen == 0` ⇒ `(hlen == 0) ? 0 : start`（原来是 `start > Len` 才答 0）。
+  - `vb6_Mid` / `vb6_MidB`：省略档认新哨兵 `VB6_MID_LEN_OMITTED`（`INT32_MIN`）；
+    显式 `len < 0` ⇒ `vb6_ErrRaiseNumber(5)` 并交空串。
+  - `vb6_Space` / `vb6_String`：`n < 0` ⇒ 5；`n == 0` ⇒ 空串。
+- `vb6rtl_builtin.h`：`#define VB6_MID_LEN_OMITTED (-2147483647 - 1)`（放在声明区之外）。
+- `cgen_expr_call_builtin_fixup.inc`：`kOD_Mid` / `kOD_MidB` 的省略档从 `"-1"` 改成
+  `"VB6_MID_LEN_OMITTED"` —— 省略与显式 `-1` 在 C 侧从此不同码。
+- `cgen_util_scan.cpp`：`mid`/`midb`/`left`/`leftb`/`right`/`rightb`/`space`/`string`/
+  `instr`/`instrb`/`instrrev` 进 `kRaiseConv214`。
+
+### 夹具与门禁
+
+- `tests\b275_arg_edges\`（`B275Main.bas` + `B275Res.vbp`）：N/X/Y 三组共 **34 格**，
+  双档（x64/x86）与真机孪生（P270/P271/P272）逐行一致：
+  `N1=4/0|N2=5/0|N3..N5=SENT/94|N6..N8=0/0|N9=2/0|N10=[SENT]/5|N11=[SENT]/5|N12=[]/0|
+  N13=[SENT]/5|N14=[SENT]/5|N15=2/0/0|N17=SENT/94|X1=[SENT]/5|X2=[]/0|X3=[SENT]/5|
+  X4=[SENT]/5|X5=[]/0|X6=[]/0|X7=SENT/5|X8=SENT/5|X10=[SENT]/5|X11=[SENT]/5|X12=SENT/5|
+  Y1..Y4=[KEEP]/5|Y5=[]/0|Y6=99/5|Y7=[KEEP]/94`。
+- 门禁 **S54**：哨兵宏在头里、`kOD_Mid`/`kOD_MidB` 两处发哨兵、`vb6_InStrC` 的空针那一行、
+  `Mid`/`MidB` 两处显式负数分支、`vb6_Space`/`vb6_String` 体内各有 `vb6_ErrRaiseNumber(5)`、
+  发码侧那七个名字都在 raise 集里、b275 双档注册。
+- 回归（x64，逐 needle 对账）：`b253/b254/b255/b256/b257/b260/b261/b262/b266/b267/b268/
+  b269/b270/b271/b272/b273/b274` 共 18 份夹具全绿；`check_owned_temp_keeps.ps1` 也全绿。
+
+### 已知差异（不追）
+
+`r = InStr(Null, "b")` 这类**返回 `Null`** 的形状：真机 `r` 拿到 `Null` 且没有错误，
+C3 交 `0`、也没有错误（`IsNull(r)` 两边的答案不同）。要修它得让 `InStr` 在「实参是变体且含
+Null」时**返回 Variant**（现在是 `int32_t`），返回型别一动，所有 `n = InStr(...)` 的窄整型
+目标都要另开一条「Null ⇒ 94」的路 —— 与本节那 15 格不是同一个决定，单独挂账。
+上一刀挂账的 `Left(Null, 1)` 这一刀量到了：真机 `[KEEP]/94`、C3 已同（Y7）。
+
