@@ -1379,7 +1379,18 @@ if ($vsem246) {
 } else {
     $bad += "S48 cgen_assign_value_sem.inc not found"
 }
-if (-not $runnerText.Contains('arr_pos\p01_join_vbnull.bas')) { $bad += "S48 Join(vbNull, ...) is a compile-positive case (real VB6 accepts it)" }
+# `Set` 那一族的变体槽也是同一枚守机（第一百零八/一百零九/一百一十刀那三格）——
+# 口径与上面一致：旧问法在「被调方自己接过错误」时会把该写的赋值跳掉。
+$setrhs246 = $null
+if (Test-Path (Join-Path $root 'src\backend\detail\stmt\cgen_setlet_set_rhs.inc')) {
+    $setrhs246 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\detail\stmt\cgen_setlet_set_rhs.inc'))
+}
+if ($setrhs246) {
+    if ($setrhs246.Contains('== vb6_ErrSerial()')) { $bad += "S48 the Set-family Variant guard must ask vb6_ErrSame too" }
+    if (@([regex]::Matches($setrhs246, 'vb6_ErrSame\(')).Count -lt 6) { $bad += "S48 six Set-family Variant guard sites must ask vb6_ErrSame" }
+} else {
+    $bad += "S48 cgen_setlet_set_rhs.inc not found"
+}if (-not $runnerText.Contains('arr_pos\p01_join_vbnull.bas')) { $bad += "S48 Join(vbNull, ...) is a compile-positive case (real VB6 accepts it)" }
 if ($runnerText.Contains('arr_neg\n02_join_vbnull.bas')) { $bad += "S48 the old Join(vbNull) VB3043 negative case must be gone" }
 if (@([regex]::Matches($runnerText, 'b269_join_filter_null\\B269Res\.vbp')).Count -ne 2) {
     $bad += "S48 b269 is not run on both arches"

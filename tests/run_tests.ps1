@@ -8889,10 +8889,10 @@ if ($Category -in @("all", "run", "vbp")) {
     # “正常赋值不许被守卫挡掉”。
     Test-EmitcShape "b251_varslot_guard_shape" @("$Tests\test_late_varslot.bas") @(
         'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
-        'if (_e0 == vb6_ErrSerial()) { _vs0 = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0)); }',
-        'if (_e0 == vb6_ErrSerial()) { vb6_VariantClear(&v); v = _vs0; }',
-        'if (_e1 == vb6_ErrSerial()) { _vs1 = vb6_VariantFromComResult(vb6_ComCall(o, L"Count", NULL, 0)); }',
-        'if (_e3 == vb6_ErrSerial()) { vb6_VariantClear(&v); v = _vs3; }'
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0)); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&v); v = _vs0; }',
+        'if (vb6_ErrSame(_e1)) { _vs1 = vb6_VariantFromComResult(vb6_ComCall(o, L"Count", NULL, 0)); }',
+        'if (vb6_ErrSame(_e3)) { vb6_VariantClear(&v); v = _vs3; }'
     )
     # 反面针：修复前那一形（逐字取自未接守卫时的发射）。
     Test-EmitcAbsent "b251_varslot_guard_lesion" @("$Tests\test_late_varslot.bas") @(
@@ -8904,12 +8904,12 @@ if ($Category -in @("all", "run", "vbp")) {
     # vb6_VariantAssign (Clear + 深拷贝) 再把临时量自己放掉 (它自有才放)。
     Test-EmitcShape "b252_varslot2_shape" @("$Tests\test_late_varslot2.bas") @(
         'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
-        'if (_e0 == vb6_ErrSerial()) { _vs0 = vb6_VariantFromValue((1 + vb6_ComGetIntProp(o, L"NoSuchProperty"))); }',
-        'if (_e2 == vb6_ErrSerial()) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs10); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue((1 + vb6_ComGetIntProp(o, L"NoSuchProperty"))); }',
+        'if (vb6_ErrSame(_e2)) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs10); }',
         'vb6_VariantClear(&_vs10);',
-        'if (_e3 == vb6_ErrSerial()) { vb6_VariantAssign(&uv.f, _vs15); }',
+        'if (vb6_ErrSame(_e3)) { vb6_VariantAssign(&uv.f, _vs15); }',
         'vb6_VariantClear(&_vs15);',
-        'if (_e4 == vb6_ErrSerial()) { vb6_VariantClear(&v); v = _vs20; }'
+        'if (vb6_ErrSame(_e4)) { vb6_VariantClear(&v); v = _vs20; }'
     )
     # 反面针: 修复前那一形 (表达式内部/数组元素目标都直接写目标)。
     Test-EmitcAbsent "b252_varslot2_lesion" @("$Tests\test_late_varslot2.bas") @(
@@ -8921,11 +8921,11 @@ if ($Category -in @("all", "run", "vbp")) {
     # M2 补在 Set 站（裸变量目标）；M4 的根因是 lateBoundComReadExpr 只认 knownLocalVars_，
     # 形参 `ByVal o As Object` 不在那张表里 ⇒ 守卫没接上，目标被清空。
     Test-EmitcShape "b253_setvar_shape" @("$Tests\test_late_setvar.bas") @(
-        'if (_e0 == vb6_ErrSerial()) { _vs0 = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0)); }',
-        'if (_e0 == vb6_ErrSerial()) { vb6_VariantAssign(&(*w), _vs0); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0)); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantAssign(&(*w), _vs0); }',
         'vb6_VariantClear(&_vs0);',
-        'if (_e1 == vb6_ErrSerial()) { _vs5 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
-        'if (_e1 == vb6_ErrSerial()) { vb6_VariantClear(&v); v = _vs5; }'
+        'if (vb6_ErrSame(_e1)) { _vs5 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e1)) { vb6_VariantClear(&v); v = _vs5; }'
     )
     # 反面针: 修复前那两形（Set 直接写目标 / ByRef 形参目标被清后裸赋）。
     Test-EmitcAbsent "b253_setvar_lesion" @("$Tests\test_late_setvar.bas") @(
@@ -8937,8 +8937,8 @@ if ($Category -in @("all", "run", "vbp")) {
     # 438 之后照样把槽清成空。槽仍走 VariantAssign（深拷贝），临时量自有才收回。
     Test-EmitcShape "b254_setslot_shape" @("$Tests\test_late_setslot.bas") @(
         'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
-        'if (_e0 == vb6_ErrSerial()) { _vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
-        'if (_e0 == vb6_ErrSerial()) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs0); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs0); }',
         'vb6_VariantClear(&_vs0);'
     )
     # 反面针: 修复前那一形（Set 直接写数组元素）。
@@ -8960,9 +8960,9 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp "setcls" "$Tests\setcls\SetCls.vbp" $setclsExpected
     Test-Vbp "setcls_x86" "$Tests\setcls\SetCls.vbp" $setclsExpected -Arch "x86"
     Test-EmitcShape "b255_setclsslot_shape" @("$Tests\setcls\SetCls.vbp") @(
-        'if (_e0 == vb6_ErrSerial()) { vb6_VariantClear(&c->f  /* class var .f field variant */); c->f  /* class var .f field variant */ = _vs0; }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&c->f  /* class var .f field variant */); c->f  /* class var .f field variant */ = _vs0; }',
         '_vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
-        'if (_e0 == vb6_ErrSerial()) { vb6_VariantClear(&me->f); me->f = _vs0; }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&me->f); me->f = _vs0; }',
         'vb6_VariantClear(&me->f);',
         'c->f  /* class var .f field variant */ = vb6_VariantFromValue(o);',
         'me->f = vb6_VariantFromValue(o);'
