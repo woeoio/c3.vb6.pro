@@ -251,7 +251,7 @@ bool CCodeGen::exprCanRaiseVariantStore(Expr* e) const {
                     // 它们不进这一集就落到 emitVariantSlotStore 的「先 Clear 再赋值」：
                     // 一 raise 就把目标清掉（真机是**目标不动** —— fr 仍是上一枚数组，
                     // 后面那句 `UBound(fr)` 照旧读得出来）。
-                    "filter", "ubound", "lbound", "split",
+                    "filter", "ubound", "lbound", "split", "replace",
                 };
                 isCall = kRaiseConv214.count(lw) != 0;
             }

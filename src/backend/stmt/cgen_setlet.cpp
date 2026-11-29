@@ -46,6 +46,11 @@ void CCodeGen::visit(SetStmt& node) {
 
 void CCodeGen::visit(LetStmt& node) {
     if (!node.target || !node.value) return;
+    if (exprCanRaiseDirect(node.value.get())) {
+        AssignmentStmt guarded(node.loc, std::move(node.target), std::move(node.value));
+        visit(guarded);
+        return;
+    }
 
     // P7.5+P7.6: 控件属性写入 (Let语句)
     if (node.target->kind == ASTNodeKind::MemberAccessExpr) {

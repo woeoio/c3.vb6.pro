@@ -969,6 +969,8 @@
     //   开闸，于是真机 A7/A8 的「坏实参之后不求值、被调方不进入」在 C3 里不成立。
     //   判据取**保守的宽**：树里有调用（用户过程 / 内建 / 方法 / 下标）或除零算符即真。
     bool exprCanRaiseStmt(Expr* e) const;
+    // §11.248: 右值树里是否有本语句直接 raise 的内建/算符；显式 Let 复用同一守卫。
+    bool exprCanRaiseDirect(Expr* e) const;
     // 第二百三十一刀 (§11.214): 「变体目标这一句的右值可能 raise」—— 比 exprCanRaiseStmt
     //   宽一档：任何算术算符（Add/Sub/Mul 也算）在**整只变体槽**参与时都会先做数值提取，
     //   而那次提取会 raise（真机 .temp/k225p/P325 W7: `w = v + 1`，v="x" ⇒ 13 且目标不动）。

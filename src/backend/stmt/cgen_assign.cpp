@@ -63,9 +63,10 @@ bool divRaises85(const BinaryExpr& b) {
 }
 
 // C30-11 第八十三刀 (§B227 续) / 第八十五刀: 右值表达式树里有没有「**本语句内直接 raise**」的东西。
-// 两族：
+// 三族：
 //   ① Asc/AscB/AscW —— 空串直接 vb6_ErrRaiseNumber(5)（第八十三刀）;
-//   ② `/` `\` `Mod` —— 除数为 0 时 vb6_Div/vb6_IntDiv/vb6_DivMod 直接报 11（第八十五刀）。
+//   ② `/` `\` `Mod` —— 除数为 0 时 vb6_Div/vb6_IntDiv/vb6_DivMod 直接报 11（第八十五刀）;
+//   ③ Replace —— start < 1 或 count < -1 时直接报 5（§11.248）。
 // 共性是它们都 raise 在**本语句自己的求值里**，不会被哪个被调方内部用 `On Error Resume Next`
 // 吞掉，所以「序号一变 = 真中止」对它们成立。
 // 不要再放宽成「任何嵌套调用」（见调用点注）：那一版把「被调方内部已处理的错误」也当成
@@ -89,6 +90,8 @@ bool raiseInTree85(const Expr* e) {
                 // 第八十七刀: 起点 < 1 就报 5 的三枚查找族（真机 InStr(0,…) /
                 // InStrRev(…,0) 都是 5，且目标不动）。
                 if (n == "instr" || n == "instrb" || n == "instrrev") return true;
+                // §11.248: Replace 的 start < 1 或 count < -1 直接报 5，目标不动。
+                if (n == "replace") return true;
             }
             if (raiseInTree85(c.callee.get())) return true;
             for (const auto& a : c.positional) if (raiseInTree85(a.get())) return true;
@@ -122,6 +125,10 @@ bool raiseInTree85(const Expr* e) {
     }
 }
 } // namespace
+
+bool CCodeGen::exprCanRaiseDirect(Expr* e) const {
+    return raiseInTree85(e);
+}
 
 void CCodeGen::visit(AssignmentStmt& node) {
     // C29-3: Let 赋值期间成员对象要取默认属性 (见 memObjLetScalar_ 的说明)。

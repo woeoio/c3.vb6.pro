@@ -14563,6 +14563,12 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "R13=bb/0", "R14=aaa/0", "R15=AbA/0", "R16=bbb/0", "R17=baa/0", "R18=AbA/0", "R19=bb/0")
     Test-Vbp 'b270_replace_start_defaults' "$Tests\b270_replace_start_defaults\B270Res.vbp" $b270Needles
     Test-Vbp 'b270_replace_start_defaults_x86' "$Tests\b270_replace_start_defaults\B270Res.vbp" $b270Needles -Arch "x86"
+    # §11.248: Replace 的 start < 1 / count < -1 报 5，赋值目标不动。
+    $b271Needles = @(
+        "A1=KEEP/5", "A2=KEEP/5", "A3=KEEP/5", "A4=KEEP/5", "A5=KEEP/5", "A6=KEEP/5",
+        "V1=KEEP/5", "V2=KEEP/5", "L1=KEEP/5", "L2=KEEP/5", "N1=/0", "N2=/0", "N3=aaa/0", "N4=bbb/0", "L3=bb/0", "L4=aaa/0")
+    Test-Vbp 'b271_replace_invalid_args' "$Tests\b271_replace_invalid_args\B271Res.vbp" $b271Needles
+    Test-Vbp 'b271_replace_invalid_args_x86' "$Tests\b271_replace_invalid_args\B271Res.vbp" $b271Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

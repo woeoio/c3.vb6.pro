@@ -562,11 +562,14 @@ BSTR vb6_StrBool(int16_t x) {
 BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, int32_t compare) {
     // §11.238/§11.247: 原样返回按显式长度复制；后缀指针不是 BSTR 头，不能问 SysStringLen。
     if (!expr || !find) return expr ? vb6_BSTR_FromBSTR(expr) : vb6_BSTR_Empty();
+    if (start < 1 || count < -1) {
+        vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return NULL;
+    }
     int32_t exprLen = vb6_BSTR_Len(expr);
     int32_t findLen = vb6_BSTR_Len(find);
     int32_t repLen = rep ? vb6_BSTR_Len(rep) : 0;
 
-    if (start < 1) start = 1;
     if (start > exprLen) return vb6_BSTR_Empty();   // VB6: start 超出长度 -> 空串
     // VB6 Replace 只处理 start 起的后缀；count=0 也返回这份后缀。
     int32_t from0 = start - 1;
