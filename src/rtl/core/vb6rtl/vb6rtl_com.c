@@ -1377,6 +1377,38 @@ vb6_VARIANT vb6_VCmpNullV(vb6_VARIANT* a, vb6_VARIANT* b, int32_t cond) {
     return vb6_VariantBool((int16_t)(cond ? -1 : 0));
 }
 
+/* §11.254 (第二百七十二刀): 比较站吃「**Variant 调用结果**当操作数」那一形。
+   真机读数 .temp/k254p P277: `(Trim(Null) = "")` / `(Trim(Null) <> "")` /
+   `(UCase(Null) > "A")` 全是 **Null/0**（C1/C2/C6），`(x = Trim(Null))` 也是 Null（C4）。
+   `vb6_VCmpNullV` 只能吃**槽地址**（`&x`），调用结果没有槽可指，于是那一形把
+   `vb6_TrimV(...)` 折成空串再比 ⇒ 交 True/False。
+
+   按值交进来的那一枚由本函数**接管**（它自己 Clear）：V 出口交回的是新造的
+   Variant（可能带 BSTR），调用方后续也不会再用它，不在这里放就是每比一次漏一条串。 */
+static int32_t vcmpTakeNull254(vb6_VARIANT* v) {
+    int32_t isNull = (v->vt == vb6_vtNull) ? 1 : 0;
+    vb6_VariantClear(v);
+    return isNull;
+}
+
+vb6_VARIANT vb6_VCmpNullVVal(vb6_VARIANT a, int32_t cond) {
+    if (vcmpTakeNull254(&a)) return vb6_VariantNull();
+    return vb6_VariantBool((int16_t)(cond ? -1 : 0));
+}
+
+vb6_VARIANT vb6_VCmpNullVSlotVal(vb6_VARIANT* a, vb6_VARIANT b, int32_t cond) {
+    int32_t isNullB = vcmpTakeNull254(&b);
+    if ((a && a->vt == vb6_vtNull) || isNullB) return vb6_VariantNull();
+    return vb6_VariantBool((int16_t)(cond ? -1 : 0));
+}
+
+vb6_VARIANT vb6_VCmpNullVVal2(vb6_VARIANT a, vb6_VARIANT b, int32_t cond) {
+    int32_t isNullA = vcmpTakeNull254(&a);
+    int32_t isNullB = vcmpTakeNull254(&b);
+    if (isNullA || isNullB) return vb6_VariantNull();
+    return vb6_VariantBool((int16_t)(cond ? -1 : 0));
+}
+
 /* C30-11 第六十六刀: `&` 的**双 Null 折叠**。
    读数 .temp/null/oracle_ops3.vbs（真引擎）: R1/R2 —— Null & Null 是 **Null**（TypeName 也答 Null）；
    但 R4..R6、R10、R12 说明只有**两侧同时**是 Null 才折，任一侧不是（含 Empty、"x"、数字）

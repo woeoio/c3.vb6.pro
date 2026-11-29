@@ -4094,14 +4094,66 @@ static void collectSlotAddrs65(const std::string& s, std::vector<std::string>& o
         while (e < s.size() && isIdentChar(s[e])) e++;
         if (e < s.size() && s[e] == ')') pushIfNew("&" + s.substr(q, e - q));
     }
-    // `(&ident,` / `(&ident)` ：只认变体比较那一族（vb6_VarCmp*）的实参位。
-    for (size_t p = s.find("(&"); p != std::string::npos; p = s.find("(&", p + 1)) {
-        size_t q = p + 2;
+    // 第二种形是 `, &y)` —— 逗号后的那一枚**没有**左括号可依托（旧写法只找 `(&`，
+    // 于是「两枚槽」永远只收集到第一枚，实测 §11.254 的 `(x = Trim(Null))`）。
+    // 改成看「`&` 前一个非空格字符是 `(` 或 `,`」—— 两种形都盖住。
+    for (size_t p = s.find('&'); p != std::string::npos; p = s.find('&', p + 1)) {
+        size_t q = p + 1;
         if (q >= s.size() || !isIdentStart(s[q])) continue;
+        size_t b = p;
+        while (b > 0 && s[b - 1] == ' ') --b;
+        if (b == 0) continue;
+        const char prev = s[b - 1];
+        if (prev != '(' && prev != ',') continue;
         size_t e = q;
         while (e < s.size() && isIdentChar(s[e])) e++;
-        if (e < s.size() && (s[e] == ',' || s[e] == ')' || s[e] == ' '))
-            pushIfNew("&" + s.substr(q, e - q));
+        pushIfNew("&" + s.substr(q, e - q));
+    }
+}
+
+// §11.254 (第二百七十二刀): 操作数是**V 出口调用**时，那一枚 Variant 是**按值**交出来的
+// （没有槽可指）。真机 P277: `(Trim(Null) = "")` / `(UCase(Null) > "A")` /
+// `(x = Trim(Null))` 全是 Null/0，旧形只问槽 ⇒ 把调用结果折成空串再比。
+// 认这几枚出口：与 nullFamilyVExitCName 同族（Trim/LTrim/RTrim/UCase/LCase/Len/LenB）
+// 加 Null **字面量**（`vb6_VariantNull()`）。
+static void collectByValVExits254(const std::string& s, std::vector<std::string>& out) {
+    static const char* kCalls[] = {
+        "vb6_TrimV(", "vb6_LTrimV(", "vb6_RTrimV(", "vb6_UCaseV(", "vb6_LCaseV(",
+        "vb6_LenV(", "vb6_LenBV(",
+    };
+    // 直接在文本里找这几枚出口：它们在比较文本里只可能是**操作数本身**
+    // （`vb6_CStr(vb6_VariantFromValue(vb6_TrimV(x)))` 那一层包装是透明的，
+    //  而有时还会再套一层 vb6_VariantFromValue ⇒ 按前缀配会配不上，实测 C4）。
+    std::vector<std::pair<size_t, size_t>> taken;
+    for (const char* e : kCalls) {
+        const size_t n = std::char_traits<char>::length(e);
+        for (size_t p = s.find(e); p != std::string::npos; p = s.find(e, p + 1)) {
+            int depth = 0;
+            size_t i = p + n - 1;                // 停在出口名的 '(' 上
+            for (; i < s.size(); ++i) {
+                if (s[i] == '(') ++depth;
+                else if (s[i] == ')') { if (--depth == 0) break; }
+            }
+            if (i >= s.size()) return;           // 括号不配平 ⇒ 不改发码
+            const std::string call = s.substr(p, i - p + 1);
+            bool dup = false;
+            for (const auto& x : out) if (x == call) dup = true;
+            if (!dup && out.size() < 2) out.push_back(call);
+            taken.push_back({p, i});
+            break;                               // 同一出口名只取第一枚
+        }
+    }
+    // `Null` **字面量**也是一枚「按值交出去的 Variant」（`(Empty = Null)` 真机 Null），
+    // 但它常常就在上面那几枚出口的实参里（`Trim(Null)`）—— 落在已被收走的区间里就不算。
+    const std::string kNullLit = "vb6_VariantNull()";
+    for (size_t p = s.find(kNullLit); p != std::string::npos; p = s.find(kNullLit, p + 1)) {
+        bool inside = false;
+        for (const auto& t : taken) if (p >= t.first && p <= t.second) inside = true;
+        if (inside) continue;
+        bool dup = false;
+        for (const auto& x : out) if (x == kNullLit) dup = true;
+        if (!dup && out.size() < 2) out.push_back(kNullLit);
+        break;
     }
 }
 
@@ -4110,6 +4162,10 @@ std::string cgNullGuardCmpV(const ASTNode* node, const std::string& cExpr) {
     // 幂等：实参站会被套两层（boxToVariant 之后又有一层装箱），第二层拿到的
     // 已经是 vb6_VCmpNullV(...)；再包一次会变成 VARIANT 当 int32_t → C2440（实测）。
     if (cExpr.find("vb6_VCmpNullV(") != std::string::npos) return std::string();
+    // §11.254: 三枚新出口同名开头（vb6_VCmpNullVVal / SlotVal / Val2），幂等判据要一并盖住。
+    if (cExpr.find("vb6_VCmpNullVVal(") != std::string::npos
+        || cExpr.find("vb6_VCmpNullVSlotVal(") != std::string::npos
+        || cExpr.find("vb6_VCmpNullVVal2(") != std::string::npos) return std::string();
     const auto& bin = static_cast<const BinaryExpr&>(*node);
     if (!isCmpOp65(bin.op)) return std::string();
 
@@ -4131,7 +4187,18 @@ std::string cgNullGuardCmpV(const ASTNode* node, const std::string& cExpr) {
 
     std::vector<std::string> slots;
     collectSlotAddrs65(inner, slots);
-    if (slots.empty()) return std::string();
+    // §11.254: 槽凑不齐时看「按值交进来的 V 出口」那一族 —— 它们没有槽，
+    // 但同样是「可能是 Null 的 Variant 操作数」。
+    std::vector<std::string> vals;
+    if (slots.size() < 2) collectByValVExits254(inner, vals);
+    if (slots.empty() && vals.empty()) return std::string();
+    if (slots.empty()) {
+        if (vals.size() == 1) return "vb6_VCmpNullVVal(" + vals[0] + ", " + inner + ")";
+        return "vb6_VCmpNullVVal2(" + vals[0] + ", " + vals[1] + ", " + inner + ")";
+    }
+    if (slots.size() == 1 && !vals.empty()) {
+        return "vb6_VCmpNullVSlotVal(" + slots[0] + ", " + vals[0] + ", " + inner + ")";
+    }
     const std::string a = slots[0];
     const std::string b = slots.size() > 1 ? slots[1] : "(vb6_VARIANT*)0";
     return "vb6_VCmpNullV(" + a + ", " + b + ", " + inner + ")";

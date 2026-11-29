@@ -97,6 +97,13 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_VariantArrayGetVal",0, '1', "write" },
         { "vb6_VariantArraySet",  2, '1', "write" },
         { "vb6_VariantAssign",    1, '1', "write" },
+        // §11.254 (第二百七十二刀): 比较站的「按值交进来的 Variant」——实参由函数**接管**
+        // （自己 vb6_VariantClear），派生侧看到 `&形参` 给 '1'/'write'。
+        // 语义正好：调用方**不许**再放它（已经被放过了）⇒ 登记为例外 + owned(VARIANT)。
+        { "vb6_VCmpNullVSlotVal", 1, '1', "write" },
+        { "vb6_VCmpNullVVal",     0, '1', "write" },
+        { "vb6_VCmpNullVVal2",    0, '1', "write" },
+        { "vb6_VCmpNullVVal2",    1, '1', "write" },
         { "vb6_VariantIdentity",  0, '1', "ret" },
         { "vb6_VariantSetCopyChecked",0, '1', "ret" },
         { "vb6_VariantString",    0, '1', "store" },
@@ -295,6 +302,10 @@ inline const char* const* ownedTempOwnedReturnExits() {
         // 其余交回一枚新造的 VARIANT(Long)），VARIANT 子表那一侧同名。
         "vb6_LenBV",
         "vb6_VCmpNullV",
+        // §11.254 (第二百七十二刀): 三枚按值/槽+值那一族同样交出新造的 VARIANT。
+        "vb6_VCmpNullVSlotVal",
+        "vb6_VCmpNullVVal",
+        "vb6_VCmpNullVVal2",
         "vb6_VarLogicNullV",
         "vb6_CurDir",
         "vb6_CVErr",
@@ -444,6 +455,10 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_LenV",          // C30-11 第七十一刀: Len(Variant) 交出一枚新造的 VARIANT
         "vb6_LenBV",         // C30-11 第九十一刀: LenB(Variant) 同档（新造的 VARIANT(Long)）
         "vb6_VCmpNullV",
+        // §11.254 (第二百七十二刀): 同上，VARIANT 档那三枚。
+        "vb6_VCmpNullVSlotVal",
+        "vb6_VCmpNullVVal",
+        "vb6_VCmpNullVVal2",
         "vb6_VarLogicNullV",
         "vb6_LoadResString",
         "vb6_VarAddV",

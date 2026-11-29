@@ -14628,6 +14628,18 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "M7=NULL/0", "M8=NULL/0", "M9=NULL/0")
     Test-Vbp 'b276_val_text' "$Tests\b276_val_text\B276Res.vbp" $b276Needles
     Test-Vbp 'b276_val_text_x86' "$Tests\b276_val_text\B276Res.vbp" $b276Needles -Arch "x86"
+    # §11.254 (第二百七十二刀): 比较站吃「Variant 调用结果」时的 Null 传播
+    # （`(Trim(Null) = "")` / `(x = Trim(Null))` / `(x = Null)` 一律 Null；String 目标仍 94）。
+    $b277Needles = @(
+        "C1=NULL/0", "C2=NULL/0", "C3=NULL/0", "C4=NULL/0",
+        "C5=NULL/0", "C6=NULL/0", "C7=NULL/0", "C8=NULL/0",
+        "C9=NULL/0", "C10=True/0", "C11=NULL/0", "C12=True/0",
+        "C13=NULL/0", "C14=NULL/0", "C15=NULL/0", "S1=KEEP/94",
+        "I2=F/0", "I3=F/0", "I4=T/0", "S2=KEEP/94",
+        "V2=NULL/0", "V3=NULL/0", "V4=NULL/0", "E1=NULL/0",
+        "E2=NULL/0", "E3=NULL/0", "E4=NULL/0", "W1=NULL/0")
+    Test-Vbp 'b277_cmp_null_call' "$Tests\b277_cmp_null_call\B277Res.vbp" $b277Needles
+    Test-Vbp 'b277_cmp_null_call_x86' "$Tests\b277_cmp_null_call\B277Res.vbp" $b277Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -276,6 +276,10 @@ vb6_VarNotV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
 vb6_VarSubV|0	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarSubV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarType|0	0		0	open	VARIANT
+vb6_VCmpNullVSlotVal|1	1	write	0	open	VARIANT
+vb6_VCmpNullVVal|0	1	write	0	open	VARIANT
+vb6_VCmpNullVVal2|0	1	write	0	open	VARIANT
+vb6_VCmpNullVVal2|1	1	write	0	open	VARIANT
 vb6_Write|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 # --- 借用轴（返回侧）：这一枚出口交出去的指针是借来的，不归调用方所有 ⇒ 不许放它 ---
@@ -434,6 +438,9 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_VarNotV VARIANT
 [own] vb6_VarSubV VARIANT
 [own] vb6_VCmpNullV VARIANT
+[own] vb6_VCmpNullVSlotVal VARIANT
+[own] vb6_VCmpNullVVal VARIANT
+[own] vb6_VCmpNullVVal2 VARIANT
 [own] vb6_WeekdayName BSTR
 # --- 返回侧所有权：alias = 交出去的是**别名**（指着调用方的内存或一个全局）⇒ 不许放它 ---
 [alias] vb6_CDec VARIANT
