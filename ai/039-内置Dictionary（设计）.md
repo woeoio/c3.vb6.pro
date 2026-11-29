@@ -18329,3 +18329,80 @@ A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来�
 - 主语是**类别型**（对象 / 变体数组元素 / `Collection` 项）时，标签里的 Null 口径未测。
 - `Case Is = Null` 与**日期**字面量同在一支时的先后（`Case #2026-01-01#, Is = Null`）未测。
 - `Case` 里 Null 出现在 `To` 的**两端**（`Case Null To Null`）未测。
+
+## §11.259 Null 进字符串函数族（第二百七十七刀）
+
+§11.253 那一刀给 `Trim` 一族开过「变体位」的出口（`vb6_TrimV` 等：Null 进、Null 出）。
+这一刀把**取子串的三枚**（`Left` / `Right` / `Mid`）并进同一族，顺带把 `Len(Null)` 从
+「编译期硬报错」放回合法语句；同时拿真机把**整个字符串函数族**扫了一遍，把「Null 进 Null 出」
+与「一律 94」两派各自钉住。
+
+### 真机读数（VB6Mini，`.temp/k259p` 的 P291 / P292 / P294）
+
+**甲派：Null 进 ⇒ 结果 Null、Err 0**
+
+| 形状 | 真机 | 改前 C3 |
+|---|---|---|
+| `Len(Null)` | `Null` / 0 | **编译不过**（VB4001「Len 的实参必须是变量或字符串表达式」） |
+| `Left(Null, 2)` / `Left(Null, 0)` | `Null` / 0 | 94 |
+| `Right(Null, 2)` | `Null` / 0 | 94 |
+| `Mid(Null, 2)` / `Mid(Null, 2, 1)` | `Null` / 0 | 94 |
+| `Mid(v, 2)`（`v` 是装着 Null 的 Variant） | `Null` / 0 | 94 |
+| `Trim/LTrim/RTrim/UCase/LCase(Null)` | `Null` / 0 | `Null` / 0（§11.253 已对） |
+
+**乙派：一律 94（Null 不许被静默当空串）**
+
+| 形状 | 真机 | 改前 C3 |
+|---|---|---|
+| `Replace(Null, "a", "b")` | 94 | 94（已对） |
+| `InStrRev(Null, "b")` / `InStrRev("ab", Null)` | 94 | 94（已对） |
+| `Chr(Null)` / `AscW(Null)` / `CStr(Null)` | 94 | 94（已对） |
+| `Split(Null, ",")` | 94（交回的**不是**数组） | 94（已对） |
+| `Mid(Null, Null)` | 94 | 94 —— 起点那一位是**数值档**，不归甲派 |
+
+一条要紧的旁证：`InStrRev` 在乙派（94），而 `InStr` 在甲派（`InStr(Null,"b")` 是 `Null`）——
+同一族里两枚姊妹函数口径相反，真机就是这样（P291 E8/E9 与 P292 F3/F4 两两对照）。
+
+### 这一刀落的四处
+
+1. **RTL 三枚变体位**（`vb6rtl_string.c` / `vb6rtl_builtin.h`）：
+   `vb6_LeftV(vb6_VARIANT s, int32_t n)` / `vb6_RightV(...)` / `vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len)`。
+   身子只有一句：`s.vt == vb6_vtNull` ⇒ `vb6_VariantNull()`；否则交给既有的 `vb6_Left/vb6_Right/vb6_Mid`。
+   起点/长度**不在**这里审 —— 它们仍是实参站折好的整数，所以 `Mid(Null, Null)` 的 94 照旧从那里抛，
+   与真机同序（先折数值、再轮得到串）。
+2. **改道判据**（`cgen_util_type.cpp` 的 `nullFamilyVExitCName`）：这一族原来要求「恰一个实参」，
+   取子串是 2~3 参 ⇒ 判据多一条 `multi259`（`left/right/mid` 允许 2~3 位，其余五枚仍是 1 位）。
+   串实参那一位仍走**同一条**类型审（整只槽 / Null 字面量 / 同族 V 出口的调用），不另立判据。
+3. **只认串那一位**（`cgen_expr_call_arg_variant.inc`）：`vexit72` 原本不问位号，于是
+   `Left(Null, 2)` 里的 `2` 也被当成「变体实参」包成 `vb6_VariantToLong(2)` ⇒ C2440。
+   现在这一问带 `i == 0` —— 变体位只对**串实参**改道，其余位照旧折数值。
+4. **省略 length 的缺省**（`cgen_expr_call_builtin_fixup.inc`）：`vb6_Mid` 的「省略长度 =
+   `VB6_MID_LEN_OMITTED`（取到结尾）」那张表按**发码名**登记，改名成 `vb6_MidV` 之后漏登记 ⇒
+   `Mid(Null, 2)` 发成 2 实参进 3 形参 = C2198。补一行即可，语义仍只有那一份哨兵。
+5. **`Len(Null)` 的编译期闸**（`cgen_expr_call_builtin_pre.inc`）：那条「数值/日期字面量没有存储
+   宽度」的报错原本不区分 `Null`，于是合法语句编不过。`LiteralKind::Null` 现在放行 —— 落到
+   既有的 `vb6_LenV`（Null 进 Null 出），与 `Trim(Null)` 同一条路。
+
+### 派生件与登记
+
+- `cgen_variant_slot_prefixes.inc`：重跑 `gen_variant_slot_prefixes.ps1`，73 → **76** 名
+  （`vb6_LeftV(` / `vb6_MidV(` / `vb6_RightV(`）。
+- `owned_temp_keeps.hpp`：三枚新出口按推导登记例外行 `{ "<名>", 0, '1', "store" }`
+  （与 `vb6_TrimV` 同档：base 函数造的 BSTR 交给 `vb6_VariantString`），`-Bless` 之后快照 +3 行。
+
+### 门与夹具
+
+- 夹具 `tests/b282_null_str_family`（`B282Res.vbp`）26 格：甲派 L1..M4、乙派 P1/V1/C1/A1/S1/SP1、
+  既有六枚 T/U、以及**非 Null 路径** D 组（`Left("abcd",2)`=`ab`、`Mid("abcdef",2,3)`=`bcd`、
+  `Len("abcd")`=4、`Trim("  x  ")`=`x`、`StrComp("a","b")`=`Integer:-1`、`InStr("abc","b")`=2）。
+  真机基线由同一份源经 `Print #` 改写后跑 VB6Mini 得到（`.temp/k259p/real/p294.txt`），
+  两档（x64/x86）逐行相同。
+- 门 **S62**：三枚变体位必须声明+实现+先审 Null、oracle 必须认 2~3 位、变体位只许在串那一位改道、
+  `vb6_MidV` 必须在省略档表里、`Len(Null)` 不许回到硬报错、派生前缀表必须含三名、b282 两档在册。
+
+### 仍开着
+
+同一族里这一刀**没动**的还有五枚（真机都是甲派 `Null/0`，C3 今天是 `0` / `False` / `94`）：
+`Str(Null)`、`StrReverse(Null)`、`StrComp(Null, "a")`、`InStr(...Null...)`（两参/三参两种写法）、
+`"a" Like Null`；另有 `Format$(Null, "0")` = **空串**（今天 C3 在这一形上直接 C2440）。
+它们各自有「结果档不同」的麻烦（Long / Boolean / String），留给下一刀。
