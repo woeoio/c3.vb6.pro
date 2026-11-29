@@ -1160,8 +1160,29 @@ if ($likeBody239.Length -gt 0) {
 if (@([regex]::Matches($runnerText, 'b265_like_ranges\\B265Res\.vbp')).Count -ne 2) {
     $bad += "S44 b265 is not run on both arches"
 }
+# ---- S45: Like 组内的 ? / * / # 是字面成员 (账 §11.243 第二百六十一刀) ----
+# 真机 P395/P396/P397 共 82 格: 组里的 ? / * / # 都是**字面成员**
+# (Chr$(0) Like "[?]" = False —— 当通配符就会是 True), 端点可以是通配符字符的区间
+# 按字符码比 ([#-?] / [?-a] / [--a]), 反向的 [a-?] 仍 Err 93, 组内多个 -
+# 左到右读 ([a-c-e] = {a..c, -, e})。判据 = 那三段扫描形状还在。
+if ($likeBody239.Length -gt 0) {
+    if (-not $likeBody239.Contains('while (pi < pn && pat[pi] != L'']'')')) {
+        $bad += "S45 the group scan must walk to the closing ] one member at a time"
+    }
+    if (-not $likeBody239.Contains('pat[pi + 1] == L''-'' && pat[pi + 2] != L'']''')) {
+        $bad += "S45 the x-y range must be read left to right and not swallow the closing ]"
+    }
+    if (-not $likeBody239.Contains('if (have && sc == pcc) hit = 1;')) {
+        $bad += "S45 a lone group member (incl. ? * #) must compare literally"
+    }
+} else {
+    $bad += "S45 likeMatchSpan body not found"
+}
+if (@([regex]::Matches($runnerText, 'b266_like_group_wild\\B266Res\.vbp')).Count -ne 2) {
+    $bad += "S45 b266 is not run on both arches"
+}
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups)"

@@ -14503,6 +14503,25 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "T1|T", "T2|T", "T3|E93", "T4|E93", "T5|F", "T6|F", "T7|F", "T8|F")
     Test-Vbp 'b265_like_ranges' "$Tests\b265_like_ranges\B265Res.vbp" $b265Needles
     Test-Vbp 'b265_like_ranges_x86' "$Tests\b265_like_ranges\B265Res.vbp" $b265Needles -Arch "x86"
+    # 账 §11.243 (第二百六十一刀): 字符组**内部**的 `?` / `*` / `#` 是字面成员（不是通配符）。
+    # 真机 P395 (37 格) / P396 (31 格) / P397 (文本档 14 格)：NUL 那几格是决定性读数
+    # （`Chr$(0) Like "[?]"` = False —— 若当通配符就是 True）；端点是通配符字符的区间按字符码比
+    # （`[#-?]` = 0x23..0x3F、`[?-a]` = 0x3F..0x61），反向的 `[a-?]` 仍 Err 93；
+    # 组内多个 `-` 左到右读（`[a-c-e]` = {a..c, -, e}）。文本档 W1..W14 由 B266Text 自己的 LKT 求值。
+    $b266Needles = @(
+        "A1|T", "A2|F", "A3|F", "A4|T", "A5|T", "A6|F", "A7|T", "B1|T",
+        "B2|F", "B3|F", "B4|F", "B5|T", "C1|T", "C2|F", "C3|F", "C4|F",
+        "C5|T", "C6|T", "D1|T", "D2|F", "D3|F", "D4|T", "D5|F", "D6|E93",
+        "E1|T", "E2|F", "E3|F", "E4|F", "E5|T", "E6|F", "E7|T", "F1|T",
+        "F2|T", "F3|F", "F4|F", "F5|T", "F6|T", "G1|T", "G2|T", "G3|T",
+        "G4|T", "G5|F", "H1|T", "H2|T", "H3|F", "H4|T", "H5|T", "H6|F",
+        "I1|T", "I2|F", "I3|T", "I4|T", "I5|T", "I6|F", "I7|E93", "I8|E93",
+        "J1|E93", "J2|E93", "J3|T", "J4|T", "J5|F", "J6|E93", "K1|T", "K2|F",
+        "K3|F", "K4|T", "K5|T", "K6|F", "W1|T", "W2|F", "W3|F", "W4|T",
+        "W5|F", "W6|T", "W7|F", "W8|T", "W9|F", "W10|E93", "W11|T", "W12|T",
+        "W13|T", "W14|F")
+    Test-Vbp 'b266_like_group_wild' "$Tests\b266_like_group_wild\B266Res.vbp" $b266Needles
+    Test-Vbp 'b266_like_group_wild_x86' "$Tests\b266_like_group_wild\B266Res.vbp" $b266Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
