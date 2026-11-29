@@ -1354,6 +1354,33 @@ if ($argv246) {
 } else {
     $bad += "S48 cgen_expr_call_arg_variant.inc not found"
 }
+$scan246 = $null
+if (Test-Path (Join-Path $root 'src\backend\cgen_util_scan.cpp')) {
+    $scan246 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\cgen_util_scan.cpp'))
+}
+if ($scan246) {
+    # 数组边界那一族会 raise ⇒ 必须进 kRaiseConv214（否则落到「先 Clear 再赋值」，
+    # raise 一来就把目标清掉；真机是目标不动）。
+    foreach ($fn246 in @('"filter"', '"ubound"', '"lbound"', '"split"')) {
+        if (-not $scan246.Contains($fn246 + ',') -and -not $scan246.Contains($fn246 + ' }')) {
+            if (-not $scan246.Contains($fn246.Trim('"') + '"')) { $bad += "S48 $fn246 must be in the raising-conversion set" }
+        }
+    }
+} else {
+    $bad += "S48 cgen_util_scan.cpp not found"
+}
+$vsem246 = $null
+if (Test-Path (Join-Path $root 'src\backend\detail\stmt\cgen_assign_value_sem.inc')) {
+    $vsem246 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\detail\stmt\cgen_assign_value_sem.inc'))
+}
+if ($vsem246) {
+    if ($vsem246.Contains('== vb6_ErrSerial()')) { $bad += "S48 the Variant-store guard must ask vb6_ErrSame, not 'did the serial move'" }
+    if (@([regex]::Matches($vsem246, 'vb6_ErrSame\(')).Count -lt 4) { $bad += "S48 four Variant-store guard sites must ask vb6_ErrSame" }
+} else {
+    $bad += "S48 cgen_assign_value_sem.inc not found"
+}
+if (-not $runnerText.Contains('arr_pos\p01_join_vbnull.bas')) { $bad += "S48 Join(vbNull, ...) is a compile-positive case (real VB6 accepts it)" }
+if ($runnerText.Contains('arr_neg\n02_join_vbnull.bas')) { $bad += "S48 the old Join(vbNull) VB3043 negative case must be gone" }
 if (@([regex]::Matches($runnerText, 'b269_join_filter_null\\B269Res\.vbp')).Count -ne 2) {
     $bad += "S48 b269 is not run on both arches"
 }if ($bad.Count -ne 0) {

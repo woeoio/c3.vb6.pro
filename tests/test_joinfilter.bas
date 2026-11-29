@@ -67,6 +67,9 @@ Public Sub Main()
 
     On Error Resume Next
     Err.Clear
+    ' 第二百六十四刀 §11.246: 真机 Null 元素 ⇒ 94（旧口径是「不报错也不参与」）。
+    ' 先把 fr 定住, 让「语句中止 ⇒ 赋值没发生」这件事有可读的读数。
+    fr = Array("z")
     fn1 = Array(Null, 1)
     fr = Filter(fn1, "1", True)
     Debug.Print "JF-fnull="; UBound(fr) - LBound(fr) + 1; "/"; Err.Number
@@ -293,7 +296,8 @@ Public Sub Main()
     Err.Clear
     Debug.Print "JF-isnull="; IsNull(nv2); "/"; Err.Number
 
-    ' 错误面：Null 元素 → 13；非数组 → 13；二维数组 → 13
+    ' 错误面：Null 元素 → 94；非数组 → 13；二维数组 → 5（第二百六十四刀 §11.246 亲测：
+    ' Join 的多维源是 **5**，Filter 的多维源才是 13 —— 旧口径把两者都写成 13）。
     On Error Resume Next
     Dim e1 As Variant
     Err.Clear

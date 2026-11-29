@@ -245,6 +245,13 @@ bool CCodeGen::exprCanRaiseVariantStore(Expr* e) const {
                     "clngptr", "cdec", "abs", "int", "fix", "sgn", "round",
                     "hex", "oct", "sqr", "log", "exp", "sin", "cos", "tan",
                     "atn", "asc", "ascb", "ascw", "chr", "chrb", "chrw",
+                    // §11.246 (第二百六十四刀): 数组边界那一族也会 raise（真机 P407..P412）——
+                    // `Filter(源, Null)` / Null 元素 ⇒ 94，源不是数组 ⇒ 13，多维 ⇒ 13；
+                    // `UBound/LBound(标量)` ⇒ 13；`Split(Null, …)` ⇒ 94。
+                    // 它们不进这一集就落到 emitVariantSlotStore 的「先 Clear 再赋值」：
+                    // 一 raise 就把目标清掉（真机是**目标不动** —— fr 仍是上一枚数组，
+                    // 后面那句 `UBound(fr)` 照旧读得出来）。
+                    "filter", "ubound", "lbound", "split",
                 };
                 isCall = kRaiseConv214.count(lw) != 0;
             }

@@ -202,17 +202,20 @@
                           << std::endl;
             c_.emitLine("const int32_t " + gv107 + " = vb6_ErrSerial();");
             c_.emitLine("vb6_VARIANT " + tv107 + " = vb6_VariantEmpty();");
-            c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { " + tv107 + " = "
+            // §11.246 (第二百六十四刀): 闸口从「序号动过没有」改成「这枚序号有没有人接过」
+            // （vb6_ErrSame）。右值里被调方自己 On Error 接住的 raise 也把序号推走，
+            // 旧问法会把「真机要赋值」的这一句跳掉（与 §11.245 三处同一条账）。
+            c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { " + tv107 + " = "
                         + wrapVariantValue(node.value.get(), value) + "; }");
             if (slot107) {
-                c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { vb6_VariantAssign(&"
+                c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { vb6_VariantAssign(&"
                             + target + ", " + tv107 + "); }");
                 if (owns107) c_.emitLine("vb6_VariantClear(&" + tv107 + ");");
             } else if (owns107) {
-                c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { vb6_VariantClear(&" + target
+                c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { vb6_VariantClear(&" + target
                             + "); " + target + " = " + tv107 + "; }");
             } else {
-                c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { vb6_VariantAssign(&" + target
+                c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { vb6_VariantAssign(&" + target
                             + ", " + tv107 + "); }");
             }
         } else {

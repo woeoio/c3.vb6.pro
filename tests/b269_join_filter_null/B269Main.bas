@@ -37,6 +37,7 @@ Public Sub Main()
     Err.Clear: r = "": r = CStr(Join(Array(Array(1)), ",")): Debug.Print "J16=" & r & "/" & CStr(Err.Number)
     Err.Clear: r = "": r = CStr(Join(T269Mat(), ",")): Debug.Print "J17=" & r & "/" & CStr(Err.Number)
     Err.Clear: r = "": r = CStr(Join(T269Mat(), Null)): Debug.Print "J18=" & r & "/" & CStr(Err.Number)
+    Err.Clear: r = "": r = CStr(Join(vbNull, ",")): Debug.Print "J19=" & r & "/" & CStr(Err.Number)
 
     ' ---- UBound / LBound 的标量源 ----
     Err.Clear: e = Null: n = 0: n = UBound(e): Debug.Print "U01=" & CStr(n) & "/" & CStr(Err.Number)
