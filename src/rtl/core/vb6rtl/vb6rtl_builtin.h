@@ -109,6 +109,14 @@ vb6_VARIANT vb6_LTrimV(vb6_VARIANT v);
 vb6_VARIANT vb6_RTrimV(vb6_VARIANT v);
 vb6_VARIANT vb6_UCaseV(vb6_VARIANT v);
 vb6_VARIANT vb6_LCaseV(vb6_VARIANT v);
+// §11.259 (第二百七十七刀): 取子串一族（Left/Right/Mid）的变体位 —— 与 Trim 家族同一条
+// 口径：串那一枚是 Null 就交 Null、Err 0（真机 .temp/k259p P291/P292：E2/E3/E4/F5/F16）。
+// 其余位（起点 / 长度）仍是已经折过的整数：`Mid(Null, Null)` 的 94 在实参站抛，
+// 不归这里（真机 P292 F17 = 94）。
+// ⚠ 身子在 vb6rtl_string.c（与 vb6_Trim 同文件），理由同 vb6_LenV。
+vb6_VARIANT vb6_LeftV(vb6_VARIANT s, int32_t n);
+vb6_VARIANT vb6_RightV(vb6_VARIANT s, int32_t n);
+vb6_VARIANT vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len);
 
 // 消息框
 // 账 #490 §B178: 原型收满 VB6 的五参形 (prompt, buttons, title, helpfile, context),

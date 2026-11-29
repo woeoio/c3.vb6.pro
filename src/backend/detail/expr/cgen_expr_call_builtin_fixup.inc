@@ -431,6 +431,10 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_MonthName",       kOD_MonthName,   sizeof(kOD_MonthName) / sizeof(kOD_MonthName[0]),     false },
         { "vb6_WeekdayName",     kOD_WeekdayName, sizeof(kOD_WeekdayName) / sizeof(kOD_WeekdayName[0]), false },
         { "vb6_Mid",             kOD_Mid,         sizeof(kOD_Mid) / sizeof(kOD_Mid[0]),                 true  },
+        // §11.259 (第二百七十七刀): 变体位 `vb6_MidV` 与上面同一条「省略 length」口径 ——
+        // 不改名的话同一个省略档会发成 `vb6_MidV(槽, 2)`（2 实参进 3 形参 = C2198），
+        // 而它取的是 VB6_MID_LEN_OMITTED 那一条「取到结尾」的语义。
+        { "vb6_MidV",            kOD_Mid,         sizeof(kOD_Mid) / sizeof(kOD_Mid[0]),                 true  },
         { "vb6_MidB",            kOD_MidB,        sizeof(kOD_MidB) / sizeof(kOD_MidB[0]),               true  },
         { "vb6_StrConv",         kOD_StrConv,     sizeof(kOD_StrConv) / sizeof(kOD_StrConv[0]),         true  },
         { "vb6_FormatNumber",    kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },

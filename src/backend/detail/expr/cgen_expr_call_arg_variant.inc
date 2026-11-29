@@ -108,7 +108,7 @@
             // = C2440, Charts 2020 两台实测)。所以只有 Len 族这一格认: 直接问 nullFamilyVExitCName
             // (它自带「WithMemberExpr 只认 UDT/类字段且档位= Variant」那一条), 问到了就是
             // 变体槽 —— 不改道的话这里会把整只 VARIANT 递给 vb6_Len(BSTR) = 同一个 C2440。
-            const std::string vexit72 = nullFamilyVExitCName(node);
+            const std::string vexit72 = (i == 0) ? nullFamilyVExitCName(node) : std::string();
             if (!vexit72.empty()) argIsVariant = true;
             // Fix 113i: 形参是**具体类型** (String/数值) 而实参是**裸 COM 结果**
             // (vb6_ComCall / vb6_ComCallByDispid / vb6_ComGetProp 返回 void*,

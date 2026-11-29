@@ -723,7 +723,12 @@
             // 此前 C3 静默把它字符串化再数字符 (Len(1234)=4 纯属巧合, Len(234.5)=5)。
             if (node.positional[0]->kind == ASTNodeKind::LiteralExpr) {
                 auto& lit44 = static_cast<LiteralExpr&>(*node.positional[0]);
-                if (lit44.literalKind != LiteralKind::String) {
+                // §11.259 (第二百七十七刀): `Null` 不是「数值/日期字面量」——
+                // 真机 `n = Len(Null)` 是 **Null / Err 0**（P292 F1；Len 收到 Variant 按 String
+                // 看的那条口径，见 vb6_LenV）。以前这一行把它当「没有存储宽度的字面量」
+                // 硬报 VB4001 ⇒ 合法语句编译不过。
+                if (lit44.literalKind != LiteralKind::String
+                    && lit44.literalKind != LiteralKind::Null) {
                     // 复用既有的 CodeGenUnsupportedFeature (4001): 不新增诊断号位。
                     diag_.error(DiagnosticID::CodeGenUnsupportedFeature, node.positional[0]->loc,
                         "Len argument must be a variable or a String expression; "

@@ -81,6 +81,12 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_RTrimV",           0, '1', "store" },
         { "vb6_UCaseV",           0, '1', "store" },
         { "vb6_LCaseV",           0, '1', "store" },
+        // §11.259 (第二百七十七刀): 取子串一族的变体位与上面五枚同一条 —— 把 base 函数
+        // （vb6_Left/vb6_Right/vb6_Mid）造的 BSTR 交给 vb6_VariantString（那一枚已登记为
+        // store）⇒ 推导给 '1'/'store'，登记为例外 = 不提名（与 vb6_TrimV 同档）。
+        { "vb6_LeftV",           0, '1', "store" },
+        { "vb6_RightV",          0, '1', "store" },
+        { "vb6_MidV",            0, '1', "store" },
         { "vb6_ErrRaise",         2, '1', "store" },
         { "vb6_ErrRaiseEx",       2, '1', "store" },
         { "vb6_ho_setVariantBstr",1, '1', "store" },

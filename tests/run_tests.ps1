@@ -14688,6 +14688,16 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "D1|is|94", "D2|hit|94", "D3|hit|94", "D4|is|94", "D5|2|0")
     Test-Vbp 'b281_null_is_label' "$Tests\b281_null_is_label\B281Res.vbp" $b281Needles
     Test-Vbp 'b281_null_is_label_x86' "$Tests\b281_null_is_label\B281Res.vbp" $b281Needles -Arch "x86"
+    # 账 §11.259 (第二百七十七刀): Null 进字符串函数族 —— 「Null 进 Null 出」那一派
+    #   (Len / Left / Right / Mid) 与「94 那一派」(Replace / InStrRev / Chr / AscW / CStr / Split)。
+    #   真机 .temp/k259p 的 P291/P292/P294：L1..M4 是 Null/0，M3 的起点位仍是 94，
+    #   P1/V1/C1/A1/S1/SP1 是 94，D 组非 Null 路径一字不动（G5 = Integer:-1）。
+    $b282Needles = @(
+        "L1|N|0", "L2|N|0", "L3|N|0", "R1|N|0", "M1|N|0", "M2|N|0", "M3|E|94",
+        "M4|N|0", "L4|N|0", "T1|N|0", "U2|N|0", "P1|E|94", "V1|E|94", "C1|E|94",
+        "A1|E|94", "S1|E|94", "SP1|err=94|isarr=False", "G1|String:ab|0", "G5|Integer:-1|0")
+    Test-Vbp 'b282_null_str_family' "$Tests\b282_null_str_family\B282Res.vbp" $b282Needles
+    Test-Vbp 'b282_null_str_family_x86' "$Tests\b282_null_str_family\B282Res.vbp" $b282Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

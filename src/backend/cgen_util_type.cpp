@@ -1747,10 +1747,28 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
         {"rtrim", "vb6_RTrimV"},
         {"ucase", "vb6_UCaseV"},
         {"lcase", "vb6_LCaseV"},
+        // §11.259 (第二百七十七刀): 取子串一族（见下面 multi259 那处注释）。
+        // 真机 (.temp/k259p P291/P292): `Mid(Null,2)` / `Left(Null,2)` / `Right(Null,2)` /
+        // `Mid(Null,2,1)` / `Left(Null,0)` 全是 **Null / Err 0**；改前 C3 是 94（串实参
+        // 被折成 `vb6_CStrStrict`，临时量那一步就抛了）。
+        {"left",  "vb6_LeftV"},
+        {"right", "vb6_RightV"},
+        {"mid",   "vb6_MidV"},
     };
     auto it = kExit.find(n);
     if (it == kExit.end()) return std::string();
-    if (call.positional.size() != 1 || !call.positional[0]) return std::string();
+    // §11.259 (第二百七十七刀): 取子串一族 Left/Right/Mid 与上面六枚同一条口径
+    // （串实参是 Null ⇒ 结果 Null、Err 0），但它们是 2~3 参：**串在第一位**，
+    // 其余位是数值档（照旧在实参站折，`Mid(Null, Null)` 的 94 从那里抛 —— 真机 P292 F17）。
+    // 判据只放宽「几位」，串那一位仍走下面同一条类型审（不许在这里另问一遍）。
+    // 位置在 `it` 取到之后：exit 名仍从同一张表出，后半段的 `it->second` 一字未动。
+    if (!call.positional[0]) return std::string();
+    const bool multi259 = (n == "left" || n == "right" || n == "mid");
+    if (multi259) {
+        if (call.positional.size() < 2 || call.positional.size() > 3) return std::string();
+    } else if (call.positional.size() != 1) {
+        return std::string();
+    }
     // 只认**整只槽变量**(简单变量/成员) —— 下标实参 (`RTrim$(lns(14))`, lns 是 String 数组)
     // 必须留原路: 那一形在实参站的 top 前缀判据 (`VB6_SA_AT(BSTR,`) 已经命中, 不会改道;
     // 若 oracle 这里仍答 Variant, 两边就不同步 —— 实测 b598_print_numeric 当场变成

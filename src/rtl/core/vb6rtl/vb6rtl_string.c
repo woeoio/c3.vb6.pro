@@ -1144,6 +1144,27 @@ vb6_VARIANT vb6_LCaseV(vb6_VARIANT v) {
     return vb6_VariantString(vb6_LCase(vb6_VariantToString(v)));
 }
 
+// §11.259 (第二百七十七刀): 取子串一族的变体位 —— 与上面五枚同一条口径（Null 进 Null 出）。
+// 真机 (.temp/k259p 的 P291/P292): `Mid(Null,2)` / `Left(Null,2)` / `Right(Null,2)` /
+// `Mid(Null,2,1)` / `Left(Null,0)` 全是 **Null、Err 0**。改前 C3 是 94 —— 那些形在实参站
+// 被折成 `vb6_CStrStrict(槽)`，94 在造临时量那一步就抛了，`vb6_Left` 等根本见不到 Null。
+// 起点/长度仍是已折好的整数：`Mid(Null, Null)` 的 94 在实参站就抛（真机 P292 F17），
+// 所以这里只审串那一枚，不碰其余位的口径。
+vb6_VARIANT vb6_LeftV(vb6_VARIANT s, int32_t n) {
+    if (s.vt == vb6_vtNull) return vb6_VariantNull();
+    return vb6_VariantString(vb6_Left(vb6_VariantToString(s), n));
+}
+
+vb6_VARIANT vb6_RightV(vb6_VARIANT s, int32_t n) {
+    if (s.vt == vb6_vtNull) return vb6_VariantNull();
+    return vb6_VariantString(vb6_Right(vb6_VariantToString(s), n));
+}
+
+vb6_VARIANT vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len) {
+    if (s.vt == vb6_vtNull) return vb6_VariantNull();
+    return vb6_VariantString(vb6_Mid(vb6_VariantToString(s), start, len));
+}
+
 // C30-11 第七十三刀 (§B221): String 目标收 Variant 右值的唯一出口。
 // 读数 (tests/vb6probe/NullFamilyProbe.bas E6/E7/E8): `s = Trim(Null)` / `s = Len(Null)` /
 // `s = Null` 在真 VB6 里都是 **94**，且 s **还是赋前的那个值** —— 赋值根本没发生。

@@ -148,6 +148,7 @@ vb6_LCase|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LCaseV|0	1	store	0	open	VARIANT
 vb6_Left|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LeftB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_LeftV|0	1	store	0	open	VARIANT
 vb6_Len|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LenB_BSTR|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LenBV|0	0	handoff-reads:vb6_VariantToString	0	open	VARIANT
@@ -174,6 +175,7 @@ vb6_Mid|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_MidB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_MidSet|4	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_MidSetV|4	0	handoff-reads:vb6_MidSet	0	open	BSTR
+vb6_MidV|0	1	store	0	open	VARIANT
 vb6_MkDir|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_MsgBox|0	0		0	open	BSTR
 vb6_MsgBox|2	0		0	open	BSTR
@@ -196,6 +198,7 @@ vb6_Replace|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Replace|2	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Right|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RightB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_RightV|0	1	store	0	open	VARIANT
 vb6_RmDir|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_RoundV|0	0	handoff-reads:vb6_VariantNumSameKind	0	open	VARIANT
 vb6_RSet|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -456,10 +459,13 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [alias] vb6_IIfBSTR BSTR
 [alias] vb6_IIfVariant VARIANT
 [alias] vb6_LCaseV VARIANT
+[alias] vb6_LeftV VARIANT
 [alias] vb6_LoadResData VARIANT
 [alias] vb6_LoadResPicture VARIANT
 [alias] vb6_LTrimV VARIANT
+[alias] vb6_MidV VARIANT
 [alias] vb6_OctV VARIANT
+[alias] vb6_RightV VARIANT
 [alias] vb6_RTrimV VARIANT
 [alias] vb6_TrimV VARIANT
 [alias] vb6_UCaseV VARIANT
