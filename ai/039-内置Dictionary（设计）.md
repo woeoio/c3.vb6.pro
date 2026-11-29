@@ -18164,3 +18164,108 @@ A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来�
 - 第一轮门（head `47262b2a`）红了两格：`manifest_coverage`（b279 两行未登记，已 bless）与
   `select_carrier_authority` 的 **R6/R7**（第 324 刀那张「承载档权威」表：`"vb6_VarCmp"`
   前缀字面量 2 → 3，`isVariantSelect` 那道闸的文本形变了）。两条门判据按新臂更新，本意不变。
+
+## §11.257 三值逻辑的真值表、`Case Null` 的 94 与 IIf 的子类型（第二百七十五刀）
+
+上一刀（§11.256）把 Null 送进了 IIf 的条件位与 Select Case 的主语/标签，只做到「Null 谁也不等」。
+这一刀补齐三处**消费者口径**：`Or/And/Xor/Not` 的三值真值表、`Case Null` 的错误 94、
+以及 IIf 交回**被选中那一支自己的子类型**。
+
+### 真机读数（VB6Mini，`.temp/k257p` 的 P287/P288，写入文件后读回）
+
+| 格子 | 形状 | 真机 |
+|---|---|---|
+| G1 | `(Trim(Null) = "") Or True` | `True` |
+| G2 | `… Or False` | `NULL` |
+| G3 | `… And True` | `NULL` |
+| G4 | `… And False` | `False` |
+| G5 | `… Xor True` | `NULL` |
+| G6 | `… Xor False` | `NULL` |
+| G7 | `Not (Trim(Null) = "")` | `NULL` |
+| G8 | `Null Or True` | `True` |
+| G9 | `Null And True` | `NULL` |
+| G10 | `Not Null` | `NULL` |
+
+| 格子 | 形状 | 真机 |
+|---|---|---|
+| A4 | `Select Case 1` + `Case Null` | 进该支 **且 Err=94** |
+| R3 | `Select Case Null` + `Case Null` | `Case Else`、Err=0 |
+| R4 | `v = Null` + `Select Case v` + `Case Null` | `Case Else`、Err=0 |
+| R5 | `v = 1` + `Select Case v` + `Case Null` | `Case Else`、Err=0 |
+| R6 | `Select Case 1` + `Case Null, 1` | 命中 **且 Err=94** |
+| R7 | `Select Case 1.5` + `Case Null` | 进该支 **且 Err=94** |
+| R8 | `Select Case "a"` + `Case Null` | 进该支 **且 Err=94** |
+| R9 | `Select Case 1` + `Case 2` / `Case Null`（**第二支**） | 进 Null 那支 **且 Err=94** |
+| R10 | `Select Case True` + `Case Null` | 进该支 **且 Err=94** |
+
+| 格子 | 形状 | 真机 |
+|---|---|---|
+| T1 | `IIf(1, True, False)` | `True`（Boolean，不是 -1） |
+| T2 | `IIf(0, True, False)` | `False` |
+| T3 | `b = IIf(1, True, False)` | `True` |
+| T4 | `n = IIf(1, True, False)` | `-1` |
+| T5 | `If IIf(1, True, False) Then` | 取真支 |
+| T6 | `IIf(1, CByte(5), CByte(6))` | `5` |
+| T7 | `IIf(1, 1, True)` | `1` |
+| T8 | `IIf(1, True, 1)` | `True` |
+| T9 | `IIf(1, CInt(2), CLng(3))` | `2` |
+| T10 | `b = IIf(0, False, True)` | `True` |
+| T11 | `s = IIf(1, True, False)` | `"True"` |
+| T12 | `IIf(1, True, True)` | `True` |
+
+合起来是两条口径：
+
+1. **逻辑运算**：`Or` 有真则真、否则 Null；`And` 有假则假、否则 Null；`Xor` 任一 Null 即 Null；
+   `Not Null = Null`。与 §11.226 的 `+` 传播 Null 是同一张表的两面。
+2. **`Case Null`**：主语是**定型标量**（Integer/Double/String/Boolean/日期）时，VB6 要把 Null
+   往主语那一档上折 ⇒ 抛 94、并且（`On Error Resume Next` 下）**从该支体内续下去**；
+   主语是 `Null` 或 Variant 时，那一比只是「Null」，既不命中也不报错。
+3. **IIf**：交回**被选中那一支自己的子类型**（Boolean 不许被压成 Long 的 -1）。
+
+### 这一刀落的五处
+
+1. **逻辑站的按值侧**（`cgen_util_ctrl.cpp` 的 `cgNullGuardLogicV`）：以前只认两种操作数 ——
+   `vb6_VariantToLong(<槽>)` 与 `(int32_t)(<字面量>)`，比较结果与 `Null` 字面量两侧都进不来，
+   于是 G1..G7 全走 `(int32_t)… | (int32_t)…`、答成 `True/True/False/True/False`。
+   现在多一条：槽/字面量都不是的那一侧去问 §11.255 那枚装箱入口 `nullGuardBoxV255`（不另立判据），
+   拿到 `vb6_VCmpNullV…` 就按值交给同表的按值入口。`litOfSide` 只比前缀不验内容
+   （`(int32_t)((-(vb6_StrCmpL(…))))` 也会被当字面档），所以这一层另判「是不是真数字」，
+   前缀认上但不是数字的侧（`(int32_t)(x)`）不许改道 —— 旧形状逐字节不变。
+2. **RTL 的按值入口** `vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, vb6_VARIANT b)`：两枚实参
+   都是**按值**变体（比较结果、装箱过的字面量、槽的浅拷贝）。Null 那一半**不在这里重写** ——
+   直接把两枚当槽派回 `vb6_VarLogicNullV`（真值表只有一份主人）；两侧都不是 Null 时补一条
+   「结果档跟操作数走」（两侧 Boolean ⇒ Boolean、两侧 Integer ⇒ Integer、其余 Long）。
+   这个出口**一个都不清实参**（BSTR 仍归原主），登记为 owned/VARIANT 档；两格形参由派生侧判
+   `'1'/'write'`（取址交给同表那枚），按例外表口径不提名。
+3. **`Not`**（`cgen_expr.cpp`）：操作数是 Null 能力形（比较站给的装箱）时改走 `vb6_VarNotV`
+   —— 它就是 VB6 的 Not(Variant)（Boolean 取逻辑非、Null 原样），既不用另开一形，也不往发码里
+   塞占位空盒（`vb6_VariantEmpty()` 出现在 `form_canvas_tail` 那类 census 里就是可疑形状）。
+4. **`Case Null`**（`cgen_select.cpp`）：前提是主语**不是** Variant、也不是 `Null` 本身
+   （`testType != Vb6Type::Variant && !isNilV257(testExpr)`）—— 只有这一档真机才抛 94。
+   命中条件直接发 `1`（恒进该支），94 在**体首**抛（自带一枚 resume 点，`Resume Next` 的落点
+   正好在本支的下一条 ⇒ R9 的「第二支」也落对；发在条件里时那个号还停在「进整条链之前」，
+   会落回第一支）。两条承载链（整枚槽那一条 / 串与浮点那一条）各一处，共两处。
+   顺带修掉串/浮点承载链上的 `(float)(vb6_VariantNull())`（C2440）与
+   `vb6_StrCmpL(x, vb6_VariantNull())`（C4047）——那两形以前是「Null 谁也不等」那一步的产物。
+5. **IIf 的子类型**（`cgen_expr_call_builtin_pre.inc`）：任一支的静态类型是 Boolean 就并进
+   「两支档不一致 / 某支是 Null」那条 Variant 路（`vb6_IIfVariant`）—— 它把**被选中**那一枚
+   原样交回、清掉另一枚，正是 VB6 的口径；Long 那一形会把 Boolean 压成 `-1`。
+
+### 门与夹具
+
+- 夹具 `tests/b280_three_value_logic`（`B280Res.vbp`）：A4 + G1..G10 + T1..T12 + R1..R10 共 33 格，
+  `Debug.Print` 每格带 `Err.Number`，两档（x64/x86）都登记进 `run_tests.ps1`。
+  真机基线就是 `.temp/k257p` 的 P287（同一份源改成 `Print #` 写文件后的 VB6Mini 产物），
+  33 格逐字相同。
+- 门 **S60**（`scripts/check_float_to_int_round.ps1`）：按值入口必须声明+实现、Null 那一半必须
+  派回 `vb6_VarLogicNullV`、按值入口不许清实参、逻辑站必须问 `nullGuardBoxV255` 与 `isNumText257`、
+  `Not` 必须走 `vb6_VarNotV`、`vb6_ErrRaiseNumber(94)` 只许出现两处、IIf 必须有 `iifBoolAny`、
+  派生前缀表必须含 `vb6_VarLogicNullVB(`、b280 必须两档在册且几条关键读数在册。
+- 派生件两处跟着动：`cgen_variant_slot_prefixes.inc`（重跑生成器，+1 名）、
+  `owned_temp_keeps_164.txt`（-Bless，两格形参 1/2）。
+
+### 仍开着
+
+- `Case Is = Null` / `Case 1 To Null` 这两形没测（本刀只认裸 `Case Null` 与多值标签里的 Null）。
+- `Select Case` 主语是**类别型**（对象/变体数组元素）时 `Case Null` 的口径未测。
+- `IIf` 两支都是 Date/Currency 且档不同时的子类型仍未单独测（T 族只覆盖数值与 Boolean）。
