@@ -4133,6 +4133,43 @@ static void collectSlotAddrs65(const std::string& s, std::vector<std::string>& o
 // `(x = Trim(Null))` 全是 Null/0，旧形只问槽 ⇒ 把调用结果折成空串再比。
 // 认这几枚出口：与 nullFamilyVExitCName 同族（Trim/LTrim/RTrim/UCase/LCase/Len/LenB）
 // 加 Null **字面量**（`vb6_VariantNull()`）。
+// §11.255 (第二百七十三刀): `Null` 字面量在比较文本里是不是**操作数本身** —— 只看最内层
+// 包着它的调用名。透明包装（CStr / VariantFromValue / BSTR_FromStr）算操作数的一部分；
+// 其余（用户函数、LenB…）就不是。
+// 这一闸是 b268 A5 的读数换来的：`If T268H1(Null) = "E94" Then` 比的是函数**交回来的串**
+// （真机 T），而 Null 只是它的实参 —— 不挡这一形，整条比较会被折成 Null，条件从真变假。
+static bool nullIsOperand255(const std::string& s, size_t p) {
+    size_t cur = p;
+    for (int guard = 0; guard < 16; ++guard) {
+        int depth = 0;
+        size_t open = std::string::npos;
+        for (size_t i = cur; i > 0; --i) {
+            const char c = s[i - 1];
+            if (c == ')') ++depth;
+            else if (c == '(') {
+                if (depth == 0) { open = i - 1; break; }
+                --depth;
+            }
+        }
+        if (open == std::string::npos) return true;   /* 到顶了：它就是操作数 */
+        size_t e = open, b = e;
+        while (b > 0 && (isalnum((unsigned char)s[b - 1]) || s[b - 1] == '_')) --b;
+        const std::string fn = s.substr(b, e - b);
+        /* 透明包装：继续往外爬（CStr / VariantFromValue / BSTR_FromStr） */
+        if (fn == "vb6_CStr" || fn == "vb6_VariantFromValue" || fn == "vb6_BSTR_FromStr") {
+            cur = open;
+            continue;
+        }
+        /* 比较站自己那几枚：爬到它就是「包着的就是这条比较」 ⇒ 算操作数 */
+        if (fn.compare(0, 11, "vb6_StrCmp") == 0 || fn.compare(0, 11, "vb6_VarCmp") == 0
+            || fn.compare(0, 10, "vb6_VCmp") == 0) {
+            return true;
+        }
+        return false;   /* 被用户函数/其它出口包着 ⇒ 只是它的实参，不是这比比较的操作数 */
+    }
+    return false;
+}
+
 static void collectByValVExits254(const std::string& s, std::vector<std::string>& out) {
     static const char* kCalls[] = {
         "vb6_TrimV(", "vb6_LTrimV(", "vb6_RTrimV(", "vb6_UCaseV(", "vb6_LCaseV(",
@@ -4167,6 +4204,7 @@ static void collectByValVExits254(const std::string& s, std::vector<std::string>
         bool inside = false;
         for (const auto& t : taken) if (p >= t.first && p <= t.second) inside = true;
         if (inside) continue;
+        if (!nullIsOperand255(s, p)) continue;
         bool dup = false;
         for (const auto& x : out) if (x == kNullLit) dup = true;
         if (!dup && out.size() < 2) out.push_back(kNullLit);

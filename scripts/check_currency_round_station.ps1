@@ -12,7 +12,7 @@
 #
 # 判据（任何一条不齐就红）：
 #   R1 站点唯一：currencyAssignWrap 的定义（cgen_util_type.cpp）与声明（cgen_helpers.inc）各 1 处。
-#   R2 Assignment 站经过它：narrowCheckAssign 体内调 currencyAssignWrap 恰好 1 处。
+#   R2 Assignment 站经过它：narrowCheckAssign 体内调 currencyAssignWrap 恰好 1 处（§11.255 起带右值形参）。
 #   R3 Let 站经过它：cgen_setlet.cpp 里 currencyAssignWrap 恰好 2 处（转换分支 + 裸值分支）——
 #      LetStmt 是另一条 AST 语句，改前它完全不经过 narrowCheckAssign，漏了这一站
 #      就等于「显式 Let 不圈数」（探针 .temp/k175/p2 的 M6 就是它）。
@@ -60,7 +60,7 @@ if ($def1) {
     if ($i -lt 0) { $bad += 'R2 narrowCheckAssign body not found' }
     else {
         $tail = $def1.Substring($i, [Math]::Min(2000, $def1.Length - $i))
-        $n = ([regex]::Matches($tail, 'currencyAssignWrap\(target, cValue\)')).Count
+        $n = ([regex]::Matches($tail, 'currencyAssignWrap\(target, cValue')).Count
         if ($n -ne 1) { $bad += ('R2 narrowCheckAssign -> currencyAssignWrap = ' + $n + ', want 1') }
     }
 }
