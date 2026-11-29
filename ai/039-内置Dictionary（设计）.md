@@ -18001,3 +18001,98 @@ C3 交 `True`。这一刀把「调用结果也算操作数」这件事钉住。
 同一句「Null 是值不是错误」在这几站的落法各不相同（标量目标是 94 + 目标不动，
 条件是 False，`Or`/`Not` 是 Null，`IIf` 是 False 分支）—— 那是**消费者**那一侧的决定，
 与本节「比较站把 Null 交出去」不是同一件事，单独挂账。
+
+## §11.255（第二百七十三刀）Null 进「标量目标 / 条件位」
+
+上一刀把比较站本身补成了 Null 传播（`(Trim(Null) = "")` 交回 `Null`），但它**落到哪儿**还没管。
+这一刀钉住两件事：**标量目标收到 Null ⇒ 94 且目标一字不动**；**条件位收到 Null ⇒ 当假**。
+
+真机读数（`.temp\k255p\P280.bas` + `P282.bas`，VB6Mini `/make`，写入文件后读回）：
+
+| 格子 | 真机 | 改前 C3 |
+|---|---|---|
+| `b = (Trim(Null) = "")` / `b = (x = "")` | `True/94` | `True/0` |
+| `n = (Trim(Null) = "")` / `n = (x = "")` | `99/94` | `-1/0` |
+| `m`/`y`/`dd`/`cc` 同形 | `7/94`、`7/94`、`1.5/94`、`2.5/94` | `-1/0`、`255/0`、`-1/0`、`-1/0` |
+| `s = (x = "")` / `s = (Trim(Null) = "")` | `KEEP/94` | `True/0` |
+| `If (Trim(Null) = "")` / `If Null` | `F/0` | `T/0` |
+| `Do While` / `While` 同条件 | `0/0`（0 轮） | `4/0`（4 轮） |
+| `ElseIf (Trim(Null) = "")` | `E/0`（走到下一个 elseif） | `T/0` |
+| `x = Null` 那一族（`b`/`n`/`m`/`y`/`dd`/`s`） | 94 + 目标不动 | 已经在册（不改） |
+| `r = (Trim(Null) = "")`（Variant 目标） | `NULL/0` | 已经在册（不改） |
+
+## 改了什么
+
+一条判据 + 三个消费点，判据本身**不另立一份**：
+
+1. `CCodeGen::nullGuardBoxV255(valueNode, cExpr)`（`cgen_util_ctrl.cpp`，声明在 `cgen_helpers.inc`）
+   —— 只问既有的两枚守卫：第六十五刀的比较站 `cgNullGuardCmpV`、第六十七刀的逻辑站
+   `cgNullGuardLogicV`；命中就把它产的那枚 `vb6_VARIANT` 交回，否则空串。`Null` 字面量
+   和 C3 里以**标识符**形态到达的 `Null` 都算命中（P282 `cc = Null` 走的就是后者）。
+2. 标量赋值站（`cgen_assign_value_sem.inc`）：命中即
+   `{ vb6_VARIANT _null255_N = <装箱>; <严格出口>; }` —— Boolean/Double/Currency/String 走
+   各自的 `*_AssignFromVariant`，整型族走 `vb6_VariantToLong`，Single/Date 走 `vb6_DblStrict`。
+   94 在这些出口里 raise，**语句中断** ⇒ 目标自然一个字都不写（这正是真机的读数）。
+3. 条件位（`cgen_util_type.cpp` 的 `conditionTruthExpr`）：命中即
+   `vb6_VariantToBool(<装箱>)` —— 它 `default: return 0`，Null/Empty 就是假。
+   七站（If / ElseIf / Do While / Do Until / Loop While / Loop Until / While Wend）共用这一处。
+4. Currency 的两枚严格出口（`vb6rtl_conv.c` + `vb6rtl_builtin.h`）：
+   `vb6_Cur_AssignFromVariant(double*, vb6_VARIANT)`（写指针）与
+   `vb6_CurFromVariantV(vb6_VARIANT)`（值位）。改前这一档发
+   `vb6_CCur(vb6_VariantToDouble(...))`，而 `vb6_VariantToDouble` 是**宽松**的（Val 那一族靠它）
+   ⇒ Null 折成 0、不报错，目标被清成 0。
+
+## 记账与未收口
+
+- `Select Case (Trim(Null) = "")` 真机走 `Else`，本仓仍走 `True` 那一支（F6）——
+  与 `Or/And/Xor/Not` 的真值表（G 族，真机 `Null`）、`IIf` 的假支（H 族，`IIf(Null,1,2)` 真机 2；
+  且 `IIf` 的 Variant 条件目前**编不过**：C2088）一并归下一刀 §11.256。
+- `cc = Null`（Currency 目标 + 裸 Null 字面量）本仓仍是 `0/err0`：真机 `2.5/94`。
+  比较形（`cc = (Trim(Null) = "")`）这一刀已经修对；裸字面量那一形走的是内置 `CCur` 的
+  实参适配（`vb6_CCur(vb6_VariantToDouble(vb6_VariantNull()))`），不在本刀三个消费点上，
+  已在册等下一刀。
+- 量到但**不在本刀范围**的旁证：`r = CStr/CLng/CBool(Trim(Null))`（Variant 目标）本来
+  就是 `SENT/94`；`IsNull/VarType/TypeName` 那一族本来也对。
+
+## 第一轮 GA 抓到的两处（都在这一刀里收掉）
+
+**① `b268` 的 A5 由 `T` 变 `F` —— 「Null 只是实参」被误当成操作数。**
+A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来的串**），而旧收集器
+在比较文本里看见 `vb6_VariantNull()` 就把它记成操作数 ⇒ 整条比较折成 Null ⇒ 假支。
+补的闸是 `nullIsOperand255(s, p)`（`cgen_util_ctrl.cpp`）：从 `Null` 往外爬包着它的调用，
+透明包装（`vb6_CStr` / `vb6_VariantFromValue` / `vb6_BSTR_FromStr`）继续爬，爬到比较站
+（`vb6_StrCmp*` / `vb6_VarCmp*` / `vb6_VCmp*`）算操作数，中途撞上别的调用（用户函数、`LenB`…）
+就判「只是实参」。`collectByValVExits254` 收 `Null` 之前问这一眼；§11.254 那三枚 V 出口
+一个字没动。
+
+**② 条件位守卫与比较站守卫**叠加**：`pd_post_test_loop_vcmp` 的发码形状针要跟着改。**
+`Do … Loop While x > n`（`x` 是 Variant 槽）在 §11.254 之后已经是
+`vb6_VCmpNullV(&_vcmp_0, (vb6_VARIANT*)0, vb6_VarCmpLongGt(&_vcmp_0, n))`，本刀的条件位再包一层
+`vb6_VariantToBool(...)` —— 两层都是「VARIANT 进、VARIANT 出」，语义上正好接得上
+（内层 Null 交 Null，外层把 Null 当假），不是重复守卫。那一格的正针从 `if (!((vb6_VarCmp`
+改成 `if (!(vb6_VariantToBool(vb6_VCmpNullV(&_vcmp_0` + `vb6_VarCmpLongGt(&_vcmp_0, n)`，
+反面多钉一条 `} while (vb6_VariantToBool`；判据本意（物化句在体内、收尾是 `} while (1);`）不变。
+
+## 门禁与 fixture
+
+- `tests\b278_null_scalar\`（28 格，x64/x86 各 28/28），针脚与真机逐字相同。
+- `scripts\check_float_to_int_round.ps1` 新增 **S57**：两枚 Currency 出口在 RTL 与头里都在、
+  装箱入口存在且盖住三枚前缀、String 站接的是 `vb6_BSTR_AssignFromVariant`、条件位问的是
+  `nullGuardBoxV255`、`currencyAssignWrap` 带右值形参、标量赋值站五个出口齐、b278 双架构各跑一次。
+- 同门新增 **S58**（A5 那一课）：`nullIsOperand255` 在册、`collectByValVExits254` 收 Null 前真问它、
+  闸里三枚名字（透明包装两支 + 比较站）齐、`b268` 的 `A5|T` 读数在册。
+- `pd_post_test_loop_vcmp` 的正/反面针随①上面的形状改（见上一节）；`run_tests.ps1 -Category syntax`
+  本机 227/227 PASS。
+- `scripts\check_currency_round_station.ps1` 的 **R2** 跟着 `currencyAssignWrap(target, cValue, rhs)`
+  改成前缀匹配（这一刀的第三参把它的整串锚点打断了）。
+- KEEPS：新出口按派生登记（`scripts\owned_temp_keeps_164.txt` 重跑 `-Bless`），
+  surface 280 / nomination 221 不变；`keeps_pointer` 仍 0=234、1=45。
+
+## 探针工艺（这一刀交的学费）
+
+`P281` 里那条 `While (Trim(Null) = "")` 最初没有出口 —— 而它的条件正是**被测物**：
+真机答假（0 轮），C3 答真，于是 C3 编出来的 exe **永不退出**，每轮还现造一个空串临时量，
+工作集一路涨到把 16G 吃光（本机靠注销才停）。现在探针一律带出口（`GoTo`，VB6 没有
+`Exit While`），跑 exe 一律过 `.temp\k255p\run_exe_guard.ps1`（400MB / 25s 看门狗）。
+另记：`build.bat` 是 `cmake --build`，Ninja 不限并行；这台 4 核机会起 6 个 cl.exe，
+改 PCH 头时 ~50 个 TU 一起重编 —— 本地一律 `CMAKE_BUILD_PARALLEL_LEVEL=2`。
