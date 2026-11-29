@@ -17571,3 +17571,96 @@ test_joinfilter 与 b265–b268 无回归。登记：`emit-manifest.expected.txt
 b270、test_builtin_arity、test_compat、test_joinfilter、vb6probe/NullOpsProbe）逐份看过 —— 变的全是 Replace 调用点的
 守机形状（变体槽 `_vs` 形与 BSTR 目标 `_av = (vb6_ErrSame(_eN)) ? … : NULL` 三元形），与「start<1 / count<-1 ⇒ 5 且目标不动」
 一一对应，没有别的发码漂移。
+
+## §11.249 第二百六十七刀：`On Error GoTo -1` 与「没有未结异常的 Resume 报 20」
+
+### 口子
+
+`On Error GoTo -1` 是真 VB6 的合法语句（结束当前异常态、清 Err），C3 的解析器只认 `GoTo 0` 与标签：
+
+```
+P252.bas(19,19): error VB2001: expected label after 'On Error GoTo' (got -)
+P252.bas(19,19): error VB2003: expected end of statement (newline or ':')
+```
+
+### 真机读数（`.temp/k249p`，VB6Mini，36 格）
+
+**P252**（`p252.txt`，`Print #f`）
+
+| 格 | 源码形状 | 读数 |
+|---|---|---|
+| A1a | `On Error Resume Next` / `Err.Raise 5` | `5` |
+| A1b | `On Error GoTo -1` | `0`（清 Err） |
+| A1c | 再 `On Error GoTo 0` | `0` |
+| A2 | `GoTo -1` 之后 `Err.Raise 7`，外层有 `On Error GoTo OUTER` | `swallowed/7` —— 被 `Resume Next` 吞掉，不进 OUTER |
+| A3 | handler 里 `Err.Clear` 与 `GoTo -1` 的差别 | `11` |
+| A4 | — | `13` |
+
+**P253**（`p253.txt`）
+
+```
+start
+B1 reenter hits=2 err=9     ← handler 内 GoTo -1 之后再 raise，仍进同一个 handler
+B1 swallowed err=0
+B1 done err=0
+B2 resume-err=20            ← GoTo -1 之后的 Resume Next 报 20（被 H2 接住）
+B2 done err=0               ← 从 handler 里退出过程 ⇒ 调用方看到 0
+B3 before=5 / cleared=0 / after=7 / done err=7   ← Resume Next 仍武装；退出不清（不在 handler 里）
+B4 in-handler err=0 / done err=0
+B5 resume-err=20            ← 连错误都没发生过，Resume Next 也报 20
+END err=0
+```
+
+**P254**（`p254.txt`）
+
+```
+B6 second entry err=20      ← 20 被原 handler 再进一次接住；退出后 done=0
+C1 done err=0               ← Err.Clear 不结束异常态：Resume Next 照常恢复，不报 20
+C2 resumed / C2 done err=20 ← Resume Next 下那枚 20 被吞，语句继续，Err 留 20
+```
+
+**P255**（`p255.txt`，补 B2/B6 那三格的门）
+
+```
+D1 in=5 / done=0   ← handler 里 Exit Sub
+D2 in=5 / done=0   ← handler 掉出 End Sub
+D3 in=5 / done=0   ← handler 里 Exit Function
+D4 in=0 / done=0   ← handler 里先 GoTo -1
+D5 before=7 / after=0  ← 对照：`On Error GoTo H` 自己清 Err（§11.229），与本刀无关
+D6 in=5 / done=0   ← Resume Next 出 handler
+```
+
+### 四条规则
+
+1. `On Error GoTo -1` = **清 Err + 结束「当前异常活动」态**；`On Error GoTo H` / `Resume Next` 的设置一概不动
+   （B1：结束之后再 raise，仍进同一个 handler；B3：`Resume Next` 仍武装）。
+2. 没有未结异常时 `Resume` / `Resume Next` **报 20**（B5，连 handler 都没进过也报）；20 走普通 raise 路
+   ⇒ 按当前设置分派：GoTo handler 接住（B6 第二次进入）/ `Resume Next` 吞掉（C2）。
+3. `Err.Clear` **不**结束异常态（C1：照样 resume，不报 20）。结束它的只有 `GoTo -1` / `GoTo 0` / Resume 本身。
+4. 没走 `Resume` 就离开 handler 的过程出口（`Exit Sub` / `Exit Function` / 掉出末尾）⇒ **Err 清零**
+   （D1/D2/D3；B2/B6 的 `done err=0`）。不在 handler 里退出则不动 Err（B3 的 `done err=7`）。
+
+### 实现
+
+- AST：`OnErrorKind::GoToMinus1`（`src\ast\detail\ast_enums.hpp`）；打印器 `" GoTo -1"`。
+- 解析器：`parseOnErrorStmt` 在 `GoTo 0` 之后加一档 `cur_ == Minus && next_ == IntegerLiteral(1)`。
+- 发码：
+  - `visit(OnErrorStmt)` 新增 `case GoToMinus1` ⇒ `vb6_ErrGoToMinus1();`；
+  - `Resume` 三档统一门口：`if (!vb6_err_active) { vb6_RaiseError(20, NULL); } else { ... }`，
+    合法那一支清 `vb6_err_active` / `vb6_err_in_handler` 再走原 dispatch。
+- RTL：
+  - `vb6_err_active`（新增，随 `vb6_ErrFrame` 进出调用栈）；
+  - `vb6_ErrGoToMinus1()` = `vb6_ErrClear(); vb6_err_active = 0;`（**不**弹帧、不动 `resume_next`）；
+  - `vb6_ErrLeaveHandler()` = `if (vb6_err_in_handler) { vb6_ErrClear(); ... }`，发在**四个**过程出口
+    （`cgen_decl_proc.cpp` / `cgen_decl_func.cpp` / `cgen_decl_prop.cpp` 两处）`vb6_RestoreErrState()` 之前；
+  - `vb6_err_in_handler` 的置位从「raise 时」搬到「handler 落点」（发码 `= 1`）。这是本刀里唯一一处
+    旧口径要拆的：raise 也走 `Resume Next` 的 dispatch，若在抛出点置 1，B3 那种 `done err=7`
+    会被出口误清（本轮实测踩到过，C3 读 0/真机读 7）。
+  - `GoTo 0` 一并 `vb6_err_active = 0`。
+
+### 夹具与门禁
+
+- `tests\b272_err_goto_minus1\`（`B272Main.bas` + `B272Res.vbp`）：17 格（G1a..G1d、E1..E7 各带 done），
+  双档（x64/x86）与真机逐字一致；真机那一侧用同一份源码的 `Print #f` 孪生（`.temp/k249p/b272twin`）读数对表。
+- 门禁 **S51**：枚举 / 解析器 / 打印器 / RTL 三枚符号 / 发码门口 / `in_handler` 的主人 / 四个出口 / 双档注册。
+- 回归：`b252_onerror_goto0`、`b268_err_resume_shapes`、`b269_join_filter_null` 双档 0 缺针。
