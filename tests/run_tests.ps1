@@ -14477,6 +14477,32 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "L14|False")
     Test-Vbp 'b264_like_groups' "$Tests\b264_like_groups\B264Res.vbp" $b264Needles
     Test-Vbp 'b264_like_groups_x86' "$Tests\b264_like_groups\B264Res.vbp" $b264Needles -Arch "x86"
+# §11.242 (第二百六十刀): Like 的退化区间与不可解析模式 —— 真机 P388/P389/P390/P391/P392/P394/P393。
+    # ① 组尾/组首的 `-` 是字面成员（[a-] = {a,-}、[-a] = {-,a}）；② 反向区间 [c-a] / [a-9] / [a--]
+    # 与未闭合组 [abc / [a- / [! 都是 **Err 93**（抛点在组被求值那刻：前面失配或输入已尽不抛；
+    # 取反组已命中时先答 False —— R1/X1 = False、R2/X2 = E93）；③ 空组 `[]` 零宽（P1/P2 = True），
+    # 取反的空组 `[!]` 谁也不匹配。文本档 T1..T8 由 B265Text 自己的 LKT 在 Option Compare Text 下求值。
+    $b265Needles = @(
+        "A1|T", "A2|T", "A3|F", "B1|T", "B2|F", "B3|F", "C1|F", "C2|T",
+        "D1|T", "D2|T", "D3|F", "E1|T", "E2|F",
+        "F1|E93", "F2|E93", "F3|E93", "F4|E93",
+        "G1|E93", "G2|E93", "G3|E93",
+        "H1|T", "H2|T", "H3|F",
+        "I1|T", "I2|T", "I3|T", "I4|F",
+        "J1|F", "J2|F", "J3|T",
+        "K1|T", "K2|T", "K3|F",
+        "L1|E93", "L2|E93", "L3|E93",
+        "M1|T", "M2|F",
+        "N1|F", "N2|F", "N3|T", "N4|T",
+        "O1|E93", "O2|F", "O3|T", "O4|T",
+        "P1|T", "P2|T", "P3|F", "P4|F",
+        "Q1|F", "Q2|F",
+        "R1|F", "R2|F", "R3|F",
+        "S1|F", "S2|F", "S3|F",
+        "U1|93|Invalid pattern string", "U2|93|Invalid pattern string",
+        "T1|T", "T2|T", "T3|E93", "T4|E93", "T5|F", "T6|F", "T7|F", "T8|F")
+    Test-Vbp 'b265_like_ranges' "$Tests\b265_like_ranges\B265Res.vbp" $b265Needles
+    Test-Vbp 'b265_like_ranges_x86' "$Tests\b265_like_ranges\B265Res.vbp" $b265Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

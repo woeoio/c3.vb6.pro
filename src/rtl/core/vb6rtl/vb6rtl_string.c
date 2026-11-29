@@ -862,35 +862,57 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
             pi++;
             int negate = 0;
             if (pi < pn && pat[pi] == L'!') { negate = 1; pi++; }
-            int hit = 0;
-            if (si >= sn) return 0;
-            wchar_t sc = mode ? (wchar_t)towlower(src[si]) : src[si];
+            int hit = 0, members = 0, closed = 0, badRange = 0;
+            int have = (si < sn);
+            wchar_t sc = have ? (mode ? (wchar_t)towlower(src[si]) : src[si]) : L'\0';
             // §11.241: `]` 的两种身份由紧跟其后的字符决定（真机 P385/P386/P387）：
             //   `[]]` / `[!]]` —— `]` 是字面成员，第二个 `]` 才收组（`("]" Like "[]]")` = True）；
-            //   `[]` / `[]a]` / `[]-a]` —— 空组，不匹配任何字符（取反也不匹配，M1/M8 = False）。
+            //   `[]` / `[]a]` / `[]-a]` —— 空组，**零宽**（§11.242：`("" Like "[]")` = True、
+            //   `("ab" Like "a[]b")` = True；取反的空组 `[!]` 谁也不匹配）。
             // 其余位置里的 `]` 一律是收组符（`[a]]` 的 `]` 属于收组后的字面符）。
-            int members = 0;
             if (pi + 1 < pn && pat[pi] == L']' && pat[pi + 1] == L']') {
-                if (sc == L']') hit = 1;
+                if (have && sc == L']') hit = 1;
                 pi += 2;
                 members = 1;
+                closed = 1;
             } else {
                 while (pi < pn && pat[pi] != L']') {
-                if (pi + 2 < pn && pat[pi + 1] == L'-' && pat[pi + 2] != L']') {
-                    wchar_t lo = pat[pi], hi = pat[pi + 2];
-                    if (mode) { lo = (wchar_t)towlower(lo); hi = (wchar_t)towlower(hi); }
-                    if (sc >= lo && sc <= hi) hit = 1;
-                    pi += 3;
-                } else {
-                    wchar_t pcc = mode ? (wchar_t)towlower(pat[pi]) : pat[pi];
-                    if (sc == pcc) hit = 1;
-                    pi++;
+                    if (pi + 2 < pn && pat[pi + 1] == L'-' && pat[pi + 2] != L']') {
+                        wchar_t lo = pat[pi], hi = pat[pi + 2];
+                        if (mode) { lo = (wchar_t)towlower(lo); hi = (wchar_t)towlower(hi); }
+                        // §11.242: 反向区间在真机上是 Err 93 (Invalid pattern string)，不是"恒假"
+                        // （P388 F1..F4 / P391 V8 / P392 W3/W4）。抛点在**组被求值**时，输入已尽
+                        // 或前面的字面量先失配时不抛（P391 V1/V2）。
+                        if (lo > hi) badRange = 1;
+                        if (have && sc >= lo && sc <= hi) hit = 1;
+                        pi += 3;
+                    } else {
+                        wchar_t pcc = mode ? (wchar_t)towlower(pat[pi]) : pat[pi];
+                        if (have && sc == pcc) hit = 1;
+                        pi++;
+                    }
+                    members = 1;
                 }
-                members = 1;
+                if (pi < pn && pat[pi] == L']') { closed = 1; pi++; }
             }
-            if (pi < pn && pat[pi] == L']') pi++;
+            if (!members) {
+                if (closed) {
+                    if (negate) return 0;   // `[!]`：空组取反谁也不匹配（P391 V4/V5、P392 W5）
+                    continue;               // `[]`：零宽成功（P390 E1/E4/E5/E9/E10、P392 W1）
+                }
             }
-            if (!members) return 0;
+            if (si >= sn) return 0;         // 组要吃一个字符而输入已尽 ⇒ 不匹配，且不抛错
+            if (!closed) {
+                // §11.242: 未闭合组是 Err 93（`"[abc"` / `"[a-c"` / `"[!"`），但取反组在
+                // **已命中**时先答不匹配（`("a" Like "[!abc")` = False，P389 G5/U2/U9）。
+                if (negate && hit) return 0;
+                vb6_RaiseError(93, vb6_BSTR_FromStr(L"Invalid pattern string"));
+                return 0;   /* 不可达: 有帧时 longjmp, 无帧时 ExitProcess */
+            }
+            if (badRange) {
+                vb6_RaiseError(93, vb6_BSTR_FromStr(L"Invalid pattern string"));
+                return 0;   /* 不可达: 有帧时 longjmp, 无帧时 ExitProcess */
+            }
             if (negate) hit = !hit;
             if (!hit) return 0;
             si++;
