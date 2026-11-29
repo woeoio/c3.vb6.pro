@@ -17393,3 +17393,83 @@ if (limit == 0 || exprLen == 0) {                 // 空数组：零元素
 - `Resume <label>` 回到一条**已被算过一半**的语句时，临时量与守卫的配对（当前靠续行点重发）；
 - `On Error GoTo -1`（把处理器摘掉但不清 Err）与水位线的交互。
 
+## §11.246 第二百六十四刀：`Join`/`Filter` 的源、分隔符、元素三档 —— 数组边界不是同一个口径
+
+§11.244 把 `Split` 的 limit / 空分隔符收干净之后，同一族里还剩 `Join`/`Filter`/`UBound`/`LBound`。
+它们共用「SafeArray1D*」这个形参面，但**边界规矩不是一套**：`Join` 收标量给 13、收多维给 5；
+`Filter` 收标量给 13、收多维也给 13；`Split` 收 Null 给 94。以前代码把三族当成同一档，于是
+三个方向各错一处。
+
+### 一、真机读数（.temp/k246p P407–P412，`Print #f`）
+
+| 面 | 表达式 | 真机 |
+|---|---|---|
+| 源 | `Join(Null/Empty/"abc"/5, ",")` | **13**（运行期） |
+| 源 | `Join(Mat2D(), ",")`、`Join(Mat3D(), ",")` | **5** |
+| 源 | `Join(Array(), ",")` | `""` |
+| 顺序 | `Join(Array(), Null)` | `""` —— 空数组**先**于分隔符判定 |
+| 分隔符 | `Join(Array("a","b"), Null)` | **94** |
+| 分隔符 | `Join(Array("a","b"))`（省略） | 一个空格 |
+| 分隔符 | `Join(…, Empty)` / `…, 5` / `…, True` / `…, 1.5` | `""` / `a5b` / `aTrueb` / `a1.5b` |
+| 元素 | `Join(Array("a", Null), ",")` | **94** |
+| 元素 | `Join(Array("a", Empty), ",")` | `a,` |
+| 元素 | `Join(Array(Array(1)), ",")` | **13** |
+| 源 | `Filter(Null/5, "x")` | **13** |
+| 源 | `Filter(Mat2D(), "a")` | **13**（不是 5） |
+| 匹配串 | `Filter(Array("a","b"), Null)` | **94**（**先于**源形状判定：`Filter(5, Null)` 也给 94） |
+| 元素 | `Filter(Array(Null), "x")`、`Filter(Array(Null), "")` | **94** |
+| 元素 | `Filter(Array(Array(1)), "1")` | **13** |
+| 边界 | `UBound(标量变体)` / `LBound(标量变体)` | **13** |
+| 边界 | `UBound(Mat2D(), 2)` | `1` |
+
+### 二、三处旧口径各自是从哪儿来的
+
+1. **`Join` 的标量源被当成编译期错**。`semantic_analyzer_expr.cpp` 的 VB3043 名单里有 `join`，
+   于是 `Join("abc", ",")` 直接编译不过。真机是**编得过、运行期 13** —— 那条「缺少数组」
+   只属于 `UBound(vbNull)` 那一档（`tests\arr_neg\n01_ubound_vbnull.bas` 仍留着）。
+   负例 `tests\arr_neg\n02_join_vbnull.bas` 是拿 `UBound` 的规矩套 `Join`，本轮删掉，
+   改成编译正例 `tests\arr_pos\p01_join_vbnull.bas`，运行期读数由 b269 的 `J19` 钉。
+2. **分隔符在调用点就被强转成 BSTR**。`builtin_funcs.inc` 把 `Join` 的 `delimiter` 记成 `String`，
+   发码侧于是先把 Null 变串（94）再看源形状 —— 顺序反了：真机是**先判源**（空数组 ⇒ 直接空串，
+   多维 ⇒ 5），再碰分隔符。现在 `delimiter` 登记成 `Variant`，`vb6_Join(vb6_SafeArray1D*, vb6_VARIANT)`，
+   RTL 里按「源形状 → 空数组 → 分隔符 → 元素」四步走。
+3. **「Null 元素不报错、静默跳过」是 VBScript 的说法**。`vb6_SA_ReadJoinStrAt` 以前给 13、
+   `vb6_SA_ReadFilterText` 以前静默；真机两边都是 **94**（`Join` 一处、`Filter` 两处入口）。
+
+省略分隔符另外有一个坑：以前默认值发 `NULL`，到了 `vb6_VARIANT` 形参上就是 `VT_EMPTY`
+（Null 与 Empty 分不开）。现在默认发 `vb6_VariantMissing()`，RTL 用
+`vt == vb6_vtError && lVal == 0x80020004u` 认这枚哨兵 ⇒ 一个空格。
+
+### 三、顺带量到的第二件：`raise` 时变体槽**一个字都不该写**
+
+夹具写 `fr = Array("z")` 之后 `fr = Filter(Array(Null), "x")`，真机 `fr` 还是 `Array("z")`
+（`UBound(fr) = 0`、`Err = 94`）；C3 却把 `fr` 清成了 Empty，后面那句 `Print` 直接整条中止。
+emit 里看得清楚：`Filter` 这一路走到 `emitVariantSlotStore` 的「先 `vb6_VariantClear` 再赋值」，
+一 raise 目标就没了。根因是 `exprCanRaiseVariantStore` 的 `kRaiseConv214` 只认转换函数一族，
+`filter`/`ubound`/`lbound`/`split` 不在里头。补进去之后走守机形（先收临时量、同一枚序号决定
+写不写），真机读数逐格对上。
+
+守机那一问也顺手换了口径：这一族的四格（`cgen_assign_value_sem.inc`）与 `Set` 那三格
+（`cgen_setlet_set_rhs.inc`）当时都还在问「序号动过没有」。§11.245 已经定过这条账 ——
+被调方自己 `On Error` 接住的 raise 也把序号推走，旧问法会把该写的赋值跳掉 —— 只是那次普查
+只扫了三个文件。这次两处一起改成 `vb6_ErrSame`，形状针（b251/b252/b253 共 16 处）跟着改。
+
+### 四、夹具与门禁
+
+- `tests\b269_join_filter_null\`：32 格（`J01..J19`、`U01..U02`、`F01..F11`），x64/x86 双档；
+  真机基准 = `.temp/k246p/p412.txt`（把夹具里的 `Debug.Print` 换成 `Print #f` 跑同一份代码）。
+- `tests\test_joinfilter.bas`：三格旧预期改口径（`JF-null-err` 13→94、`JF-2d-err` 13→5、
+  `JF-fnull` 0→94），`fr` 先定住再让语句中止，读数才有意义。
+- 门禁 **S48**（`scripts\check_float_to_int_round.ps1`）：`Join` 分隔符是 Variant、源形状先于
+  分隔符、空数组先于分隔符、多维给 5、Null 三档给 94、元素是数组给 13、VB3043 名单里不许有
+  `join`、`kRaiseConv214` 含四个数组边界名、两处守机不许再有 `== vb6_ErrSerial()`、b269 双档。
+
+### 五、留着没动的
+
+- `Filter` 的元素是**对象**（`Array(SomeObject)`）未量 —— 本轮只量到「元素是数组 ⇒ 13」。
+- `Join`/`Filter` 的大小写比较走模块 `Option Compare` 还是恒二进制：只量了 `Filter(..., True, 1)`
+  一档文本比较，模块级 `Option Compare Text` 未单独量。
+- `Replace` 的 `count = 0` 与 §11.238 B10 的冲突仍挂着（上一刀登记过）。
+本轮 GA：`46234350964` = 23/23（head `d01b465c`）；本机探针 P407–P412 双档 0 差异、b269 双档 32/32、
+test_joinfilter 与 b265–b268 无回归。登记：`emit-manifest.expected.txt` 110/108 行（含 b269 两份输入；
+`tests/arr_neg/n02_join_vbnull.bas` 退出语料，`-AllowVanish` 那次是有意为之 —— 换成 `tests/arr_pos/p01_join_vbnull.bas`）。
