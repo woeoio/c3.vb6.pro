@@ -16995,3 +16995,133 @@ if (negate) hit = !hit;
 - `[a-]` / `[-]` / `[!-]` 这类退化区间（真机未取读数）；
 - 字符组里的 `?`/`*`/`#`（VB6 在组内是否当字面符未量）；
 - 文本档的非 ASCII 折叠（`ß`/`İ`）在组内的行为。
+
+### §11.242 第二百六十刀：`Like` 的退化区间、未闭合组与空组的宽度
+
+§11.241 把 `]` 的两种身份定下来之后，同一段 `likeMatchSpan` 里立刻露出三件**旧实现答错**的事：
+
+1. **反向区间** `[c-a]` / `[a-9]` / `[a--]` —— 真机是 **Err 93 (Invalid pattern string)**，C3 答 False；
+2. **未闭合组** `[abc` / `[a-` / `[!` —— 真机同样是 93，C3 却有把 `[a-` 当 `{a,-}` 凑合匹配的；
+3. **空组 `[]`** —— 真机是**零宽**成功（`("" Like "[]")` = True），C3 答 False（§11.241 当时把它读成"硬不匹配"）。
+
+**真机读数**（七份探针，合计 126 格：`P388` 44 / `P389` 24 / `P390` 27 / `P391` 12 / `P392` 8 / `P393` 5 / `P394` 6）
+
+组首/组尾的 `-` 是**字面成员**，不构成区间：
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| A1/A2/A3 | `"a"` / `"-"` / `"b" Like "[a-]"` | True / True / False |
+| B1/B2 | `"-"` / `"a" Like "[-]"` | True / False |
+| C1/C2 | `"-"` / `"a" Like "[!-]"` | False / True |
+| D1/D2 | `"-"` / `"a" Like "[-a]"` | True / True |
+| I1–I4 | `"-"` / `"."` / `"/"` / `"0" Like "[--/]"` | True / True / True / False |
+| J1–J3 | `"a"` / `"-"` / `"b" Like "[!a-]"` | False / False / True |
+| K1–K3 | `"a]"` / `"-]"` / `"]" Like "[a-]]"` | True / True / False |
+
+反向区间一律 **93**，与输入无关（四格都抛）：
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| F1–F4 | `"c"` / `"a"` / `"b"` / `"-" Like "[c-a]"` | 93 / 93 / 93 / 93 |
+| L1–L3 | `"a"` / `"9"` / `"b" Like "[a-9]"` | 93 / 93 / 93 |
+| O1 | `"a" Like "[a--]"`（`a`–`-` 反向） | 93 |
+| R6 | `"a" Like "[!c-a]"`（取反不豁免） | 93 |
+
+未闭合组同样是 93，但**取反组已命中时先答不匹配**：
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| G1/G2/G4 | `"a" Like "[a-"` / `"-" Like "[a-"` / `"a" Like "[a-c"` | 93 / 93 / 93 |
+| G2 | `"a" Like "["` | 93 |
+| U1 | `"a" Like "[!"` | 93 |
+| R1/X1 | `"a"` / `"b" Like "[!abc"`（命中） | False / False |
+| R2/X2 | `"d" Like "[!abc"`（未命中） | 93 |
+| R3/X6 | `"b" Like "[!a-c"`（命中） / `"c" Like "[!b"`（未命中） | False / 93 |
+
+抛点跟着**求值顺序**走，不是解析期：前面的字面量先失配、或输入已尽，都不抛：
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| S1 | `"x" Like "y[c-a]"` | False |
+| S2 | `"" Like "[c-a]"` | False |
+| S3/V3 | `"" Like "[abc"` | False |
+| G3/U6 | `"a" Like "x[abc"` | False |
+
+空组的宽度：
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| P1/E1 | `"" Like "[]"` | **True**（零宽） |
+| P2/E4 | `"ab" Like "a[]b"` | **True** |
+| P3/E8 | `"ab" Like "a[]"` | False（剩 `b` 没吃掉） |
+| P4/E6 | `"" Like "[]]"` | False（`[]]` 是字面成员 `]`，要吃一个字符） |
+| Q1/Q2 | `"a"` / `"" Like "[!]"` | False / False（取反的空组谁也不匹配） |
+
+文本档（`Option Compare Text`，`P392`）：空组仍零宽（W1 = True）、区间端点按折叠后比较
+（W2 `"B" Like "[a-c]"` = True、W6 `"B" Like "[A-]"` = False）、反向区间照样 93（W3/W4）、
+`[!]` 仍不匹配（W5）、`"z"/"Z" Like "[A-c]"` 都是 False（W7/W8）。
+
+**Err 三格**（`P393`，真机与 C3 逐字相同）：`("a" Like "[z-a]")` 之后
+`Err.Number = 93`、`Err.Description = "Invalid pattern string"`、`Err.Source = <工程名>`。
+先由用户 `Err.Raise 5, , "prev"` 设过描述，再让 `Like` 报错，描述会被换成表里那一条。
+
+**改动**
+
+`likeMatchSpan` 的字符组分支（`vb6rtl_string.c`）改成"先定形状、再判结果"：
+
+```c
+int hit = 0, members = 0, closed = 0, badRange = 0;
+int have = (si < sn);
+wchar_t sc = have ? (mode ? towlower(src[si]) : src[si]) : L'\0';
+if (pi + 1 < pn && pat[pi] == L']' && pat[pi + 1] == L']') {      // []] / [!]]：字面成员
+    if (have && sc == L']') hit = 1;
+    pi += 2; members = 1; closed = 1;
+} else {
+    while (pi < pn && pat[pi] != L']') {
+        if (pi + 2 < pn && pat[pi + 1] == L'-' && pat[pi + 2] != L']') {
+            wchar_t lo = pat[pi], hi = pat[pi + 2];
+            if (mode) { lo = towlower(lo); hi = towlower(hi); }
+            if (lo > hi) badRange = 1;                                // §11.242 新增
+            if (have && sc >= lo && sc <= hi) hit = 1;
+            pi += 3;
+        } else { /* 单成员，原逻辑 */ }
+        members = 1;
+    }
+    if (pi < pn && pat[pi] == L']') { closed = 1; pi++; }
+}
+if (!members) {
+    if (closed) {
+        if (negate) return 0;      // `[!]` 谁也不匹配
+        continue;                  // `[]` 零宽
+    }
+}
+if (si >= sn) return 0;            // 组要吃一个字符而输入已尽 ⇒ 不匹配，且不抛
+if (!closed) {
+    if (negate && hit) return 0;   // 取反组已命中：先答不匹配
+    vb6_RaiseError(93, vb6_BSTR_FromStr(L"Invalid pattern string"));
+}
+if (badRange) vb6_RaiseError(93, vb6_BSTR_FromStr(L"Invalid pattern string"));
+```
+
+写回顺序是关键：`!closed` 与 `badRange` 都在 `si >= sn` **之后**，才有"求值到才抛"。
+`vb6_RaiseError` 本来就是全仓 34 处的报错出口（改 Err 号/描述/来源 + 有帧就 longjmp），
+所以 `On Error Resume Next` 下语句会按真机口径中止。
+
+**验证**
+
+- 夹具 `tests/b265_like_ranges`（66 格：主模块 A–U 58 + 文本档 T1–T8），双模块、双架构。
+  ⚠ 文本档的 `Like` 必须在**本模块**里求值 —— 借主模块的 `LK()` 会按二进制档比
+  （本夹具第一版就踩了：`"B" Like "[a-c]"` 答 False、`"Z" Like "[A-c]"` 答 True），
+  所以 `B265Text.bas` 自带 `LKT()`。
+- 门禁 **S44**：`likeMatchSpan` 必须出现 `vb6_RaiseError(93`、必须有 `badRange`、
+  必须有零宽空组的 `if (!members) {`、不许残留旧的 `if (!members) return 0;`、b265 双架构。
+  S42 里那条"空组硬不匹配"的旧判据同时撤掉（它的 14 格输入都非空，结论仍成立）。
+- §11.241 的 `b264_like_groups` 回归：双架构 45/45 仍绿（空组改零宽不影响那 14 格）。
+- 本机：七份探针 126/126（双架构）；夹具 66/66（双架构）；S1..S44、KEEPS、R1..R3、1831 对签名全绿。
+- CI：head `9ed4cca4` → 两道清单门按例红（`Emit manifest (shape oracle)` + `[STATIC] manifest_coverage`，新夹具 3 行未登记）→ 登记成 head `5ca79d28` → GA **46214987908 = 23/23**。
+
+**留着没动的**
+
+- 组内的 `?` / `*` / `#` 是否字面符（真机未量）；
+- 文本档的非 ASCII 折叠（`ß` / `İ`）在组内的行为；
+- `[a-b-c]` 这类多 `-` 形态只钉了现有实现已对的那几格（`[a--]` 已随反向区间收进 93）。
