@@ -5805,7 +5805,10 @@ if ($Category -in @("all", "run", "bas")) {
         # 账 #464 §B164: 那一格 (Len 的实参) 现在是**一枚具名带权临时量** ——
         # 转换本身 (vb6_VariantToString) 没变, 只是它落进了临时量的声明里, 语句末按档收回。
         # ⇒ 钉的形状从「内联」改成「声明 + 引用」两枚 (档 = BSTR ⇒ 收回用 vb6_BSTR_Free)。
-        'BSTR _own_1 = vb6_CStrStrict(h->PV  /* class var .PV field variant */);',
+        # §11.259 (第二百七十七刀): Left 的串实参现在改道取子串一族的变体位
+        # ⇒ 不再造那枚 _own_1 = vb6_CStrStrict(h->PV) 串临时量，整只槽原样进 vb6_LeftV
+        # （Null 进 Null 出）。_own_N 的编号因此也随之前移一位。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LeftV(h->PV  /* class var .PV field variant */, 4)))',
         # 第七十一刀 (账 #305 §B219): Len 的整只变体槽实参改道 vb6_LenV —— 这一格不再造
         # 串临时量, 消费形状变成 CStr(VariantFromValue(LenV(...))); 那枚 _own_1 现在归 Left。
         'vb6_CStr(vb6_VariantFromValue(vb6_LenV(h->PV  /* class var .PV field variant */)))',
@@ -5868,8 +5871,11 @@ if ($Category -in @("all", "run", "bas")) {
         # 第七十一刀 (账 #305 §B219): Len(u.UV) 走 vb6_LenV, 少造一枚串临时量 ⇒
         # 后面两枚 needle 的 _own_N 编号前移一位 (4 → 3)。
         'vb6_CStr(vb6_VariantFromValue(vb6_LenV(u.UV)))',
-        'BSTR _own_3 = vb6_BSTR_FromStr(L"t");',
-        'vb6_InStr(1, s, _own_3)'
+        # §11.259 (第二百七十七刀): Left 改道 vb6_LeftV（不再造串临时量）⇒ 这一格的
+        # needle 临时量编号 3 → 2；LeftV 那一形也在这里钉住。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LeftV(u.UV, 2)))',
+        'BSTR _own_2 = vb6_BSTR_FromStr(L"t");',
+        'vb6_InStr(1, s, _own_2)'
     )
     Test-EmitcAbsent 'b173_udt_slot_arg_lesion' @(
         "$Tests\b173_udtarg\B173Main.bas", "$Tests\b173_udtarg\B173Holder.cls") @(
