@@ -95,15 +95,15 @@ BSTR vb6_StrConv(BSTR text, int32_t conversion, int32_t localeID) {
         memcpy(buf, text, len * sizeof(wchar_t));
         buf[len] = L'\0';
         if (conversion == 1) {
-            for (int i = 0; i < len; i++) buf[i] = towupper(buf[i]);
+            for (int i = 0; i < len; i++) buf[i] = vb6_FoldUpper(buf[i]);
         } else if (conversion == 2) {
-            for (int i = 0; i < len; i++) buf[i] = towlower(buf[i]);
+            for (int i = 0; i < len; i++) buf[i] = vb6_FoldLower(buf[i]);
         } else { /* vbProperCase */
             int capNext = 1;
             for (int i = 0; i < len; i++) {
                 if (iswspace(buf[i])) { capNext = 1; }
-                else if (capNext) { buf[i] = towupper(buf[i]); capNext = 0; }
-                else { buf[i] = towlower(buf[i]); }
+                else if (capNext) { buf[i] = vb6_FoldUpper(buf[i]); capNext = 0; }
+                else { buf[i] = vb6_FoldLower(buf[i]); }
             }
         }
         BSTR result = vb6_BSTR_FromStr(buf);

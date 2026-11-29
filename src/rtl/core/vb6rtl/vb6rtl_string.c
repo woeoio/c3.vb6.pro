@@ -27,6 +27,64 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "kernel32.lib")
 
+// §11.250 (第二百六十八刀): 文本**折叠**的唯一口径 —— 单字符简单大小写映射。
+// 真机 .temp/k250p P258（全 ChrW，无字面量）: `Option Compare Text` 的搜索面 / 大小写面 / Like 面
+//   都是「逐字符折成大写再比小写不动」:
+//     S1 `InStr(1,"A"&ChrW(&HC4)&"BC", ChrW(&HE4))` = 2（文本档）；S2 二进制档 = 0
+//     S4/S5 Split 文本档切、二进制档不切；S6 Replace 文本档两处都替（Ä 与 ä）、S7 二进制只替小写
+//     S11 UCase(ä) = Ä、S13 UCase(ß) = ß（不动）
+//   旧 towlower/towupper 是 C 区域映射，**只认 ASCII**，非 ASCII 一律不动 —— 这就是全部差异。
+//   ⚠ 比较面（StrComp / = / <）**不在这里**：它仍走 CompareStringW 区域语言序
+//     （重测: StrComp(ChrW(&HDF),"SS")=0、ChrW(&HE4) vs "z" = -1）。
+//   已知差异: 不可映射字符被 VB6 压成 ANSI 的那几格（ﬁ vs FI、标题体、İ vs j）归 Unicode/编码族，
+//   按 MEMORY 的口径以 TwinBASIC 为准，本刀不改。
+wchar_t vb6_FoldUpper(wchar_t c) {
+    if (c >= L'a' && c <= L'z') return (wchar_t)(c - 32);
+    if (c < 0x80) return c;
+#ifdef _WIN32
+    {
+        // RtlUpcaseUnicodeChar 是 Windows 的朴素 Unicode 大小写表（与 CharUpperBuff 同源，
+        // 但不受当前语言驱动影响）；LCMapStringEx 只作退路。标题体（ǅ U+01C5）在这张表里
+        // 是不动的，那几格真机读数是 ANSI 压缩伪影，不追。
+        typedef wchar_t(WINAPI* vb6_RtlUpcase1)(wchar_t);
+        static vb6_RtlUpcase1 pUp = NULL;
+        static int triedUp = 0;
+        if (!triedUp) {
+            triedUp = 1;
+            HMODULE hNt = GetModuleHandleW(L"ntdll.dll");
+            if (hNt) pUp = (vb6_RtlUpcase1)(void*)GetProcAddress(hNt, "RtlUpcaseUnicodeChar");
+        }
+        if (pUp) return (wchar_t)pUp(c);
+        wchar_t o = c;
+        if (LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, &c, 1, &o, 1, NULL, NULL, 0) == 1)
+            return o;
+    }
+#endif
+    return (wchar_t)towupper(c);
+}
+
+wchar_t vb6_FoldLower(wchar_t c) {
+    if (c >= L'A' && c <= L'Z') return (wchar_t)(c + 32);
+    if (c < 0x80) return c;
+#ifdef _WIN32
+    {
+        typedef wchar_t(WINAPI* vb6_RtlDowncase1)(wchar_t);
+        static vb6_RtlDowncase1 pDn = NULL;
+        static int triedDn = 0;
+        if (!triedDn) {
+            triedDn = 1;
+            HMODULE hNt = GetModuleHandleW(L"ntdll.dll");
+            if (hNt) pDn = (vb6_RtlDowncase1)(void*)GetProcAddress(hNt, "RtlDowncaseUnicodeChar");
+        }
+        if (pDn) return (wchar_t)pDn(c);
+        wchar_t o = c;
+        if (LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, &c, 1, &o, 1, NULL, NULL, 0) == 1)
+            return o;
+    }
+#endif
+    return (wchar_t)towlower(c);
+}
+
 // ============================================================
 // BSTR 操作
 // ============================================================
@@ -168,7 +226,7 @@ int32_t vb6_TextFind(BSTR haystack, BSTR needle, int32_t from0, int32_t compare)
     }
     for (int32_t i = from0; i <= hlen - nlen; i++) {
         int32_t k = 0;
-        while (k < nlen && towlower(haystack[i + k]) == towlower(needle[k])) k++;
+        while (k < nlen && vb6_FoldUpper(haystack[i + k]) == vb6_FoldUpper(needle[k])) k++;
         if (k == nlen) return i;
     }
     return -1;
@@ -183,7 +241,7 @@ int32_t vb6_TextMatchAt(BSTR haystack, int32_t at0, BSTR needle, int32_t compare
     if (compare == 0)
         return memcmp(haystack + at0, needle, (size_t)nlen * sizeof(wchar_t)) == 0;
     for (int32_t k = 0; k < nlen; k++)
-        if (towlower(haystack[at0 + k]) != towlower(needle[k])) return 0;
+        if (vb6_FoldUpper(haystack[at0 + k]) != vb6_FoldUpper(needle[k])) return 0;
     return 1;
 }
 
@@ -200,7 +258,7 @@ int32_t vb6_TextFindRev(BSTR haystack, BSTR needle, int32_t from0, int32_t compa
             if (memcmp(haystack + i, needle, (size_t)nlen * sizeof(wchar_t)) == 0) return i;
         } else {
             int32_t k = 0;
-            while (k < nlen && towlower(haystack[i + k]) == towlower(needle[k])) k++;
+            while (k < nlen && vb6_FoldUpper(haystack[i + k]) == vb6_FoldUpper(needle[k])) k++;
             if (k == nlen) return i;
         }
     }
@@ -311,7 +369,7 @@ BSTR vb6_UCase(BSTR s) {
     int32_t len = vb6_BSTR_Len(s);
     wchar_t* buf = (wchar_t*)malloc((len + 1) * sizeof(wchar_t));
     for (int32_t i = 0; i < len; i++) {
-        buf[i] = towupper(s[i]);
+        buf[i] = vb6_FoldUpper(s[i]);
     }
     buf[len] = L'\0';
     BSTR result = vb6_BSTR_FromStr(buf);
@@ -324,7 +382,7 @@ BSTR vb6_LCase(BSTR s) {
     int32_t len = vb6_BSTR_Len(s);
     wchar_t* buf = (wchar_t*)malloc((len + 1) * sizeof(wchar_t));
     for (int32_t i = 0; i < len; i++) {
-        buf[i] = towlower(s[i]);
+        buf[i] = vb6_FoldLower(s[i]);
     }
     buf[len] = L'\0';
     BSTR result = vb6_BSTR_FromStr(buf);
@@ -697,9 +755,15 @@ BSTR vb6_Tab(int32_t column) {
 
 // <vbeclipse>: 文本比较的**唯一**实现口径 —— VB6 的 vbTextCompare 与
 // `Option Compare Text` 是同一种比较, 必须走同一条路 (否则 `a = b` 与
-// `StrComp(a,b,vbTextCompare)=0` 会给出不同答案)。CompareStringW 才是 VB6 用的
-// 区域性语言序; 非 Windows / API 失败退到逐字符大小写折叠 (不引 _wcsicmp,
-// 那是不带 C 标准的 MSVC 扩展, 会让非 Win 目标编不过)。
+// `StrComp(a,b,vbTextCompare)=0` 会给出不同答案)。
+// §11.250 (第二百六十八刀): **折叠只改"大小写", 不改"排序"**。
+//   重测后 (真机 .temp/k250p P257 X1/X2 直调 + b273) 的口径:
+//     `StrComp(ChrW(&HDF),"SS",vbTextCompare)` = 0、`ChrW(&HDF)="SS"` = True
+//     `StrComp(ChrW(&HE4),"z")` = -1 —— 比较仍是区域语言序 (CompareStringW):
+//     ß 与 SS 判等、ä 排在 z 前。P257 P01..P03 报 1 是**探针形状伪影**
+//     (经 ByVal String 形参转一手时走了另一条比较路径), 直调三格全部回到 0;
+//     P256/P257 里的非 ASCII **字面量**是被按 ANSI 读成的双字节, O01..O03 已废。
+//   所以本函数保留 CompareStringW, 只把**退路**的 towlower 换成 vb6_FoldUpper。
 // §11.234 (第二百五十二刀): 文本档的同一族口径 —— 真机 (.temp/k234p/P368+P369, 29 格)
 // 与 Binary 档**不同**:
 //   T3 `"a" = "a" & Chr$(0)` **True**   (文本档把 NUL **剔掉**再比, 不是当普通字符)
@@ -716,7 +780,7 @@ static int vb6_TextCmpSpan(const wchar_t* a, int32_t la, const wchar_t* b, int32
 #endif
     int32_t n = la < lb ? la : lb;
     for (int32_t i = 0; i < n; i++) {
-        wchar_t ca = (wchar_t)towlower(a[i]), cb = (wchar_t)towlower(b[i]);
+        wchar_t ca = vb6_FoldUpper(a[i]), cb = vb6_FoldUpper(b[i]);
         if (ca != cb) return (ca < cb) ? -1 : 1;
     }
     if (la == lb) return 0;
@@ -859,7 +923,7 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
             if (pi < pn && pat[pi] == L'!') { negate = 1; pi++; }
             int hit = 0, members = 0, closed = 0, badRange = 0;
             int have = (si < sn);
-            wchar_t sc = have ? (mode ? (wchar_t)towlower(src[si]) : src[si]) : L'\0';
+            wchar_t sc = have ? (mode ? vb6_FoldUpper(src[si]) : src[si]) : L'\0';
             // §11.241: `]` 的两种身份由紧跟其后的字符决定（真机 P385/P386/P387）：
             //   `[]]` / `[!]]` —— `]` 是字面成员，第二个 `]` 才收组（`("]" Like "[]]")` = True）；
             //   `[]` / `[]a]` / `[]-a]` —— 空组，**零宽**（§11.242：`("" Like "[]")` = True、
@@ -874,7 +938,7 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
                 while (pi < pn && pat[pi] != L']') {
                     if (pi + 2 < pn && pat[pi + 1] == L'-' && pat[pi + 2] != L']') {
                         wchar_t lo = pat[pi], hi = pat[pi + 2];
-                        if (mode) { lo = (wchar_t)towlower(lo); hi = (wchar_t)towlower(hi); }
+                        if (mode) { lo = vb6_FoldUpper(lo); hi = vb6_FoldUpper(hi); }
                         // §11.242: 反向区间在真机上是 Err 93 (Invalid pattern string)，不是"恒假"
                         // （P388 F1..F4 / P391 V8 / P392 W3/W4）。抛点在**组被求值**时，输入已尽
                         // 或前面的字面量先失配时不抛（P391 V1/V2）。
@@ -882,7 +946,7 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
                         if (have && sc >= lo && sc <= hi) hit = 1;
                         pi += 3;
                     } else {
-                        wchar_t pcc = mode ? (wchar_t)towlower(pat[pi]) : pat[pi];
+                        wchar_t pcc = mode ? vb6_FoldUpper(pat[pi]) : pat[pi];
                         if (have && sc == pcc) hit = 1;
                         pi++;
                     }
@@ -915,8 +979,8 @@ static int likeMatchSpan(const wchar_t* src, int32_t sn, const wchar_t* pat, int
         }
         if (si >= sn) return 0;
         {
-            wchar_t pcc = mode ? (wchar_t)towlower(pc) : pc;
-            wchar_t cc = mode ? (wchar_t)towlower(src[si]) : src[si];
+            wchar_t pcc = mode ? vb6_FoldUpper(pc) : pc;
+            wchar_t cc = mode ? vb6_FoldUpper(src[si]) : src[si];
             if (cc != pcc) return 0;
         }
         si++; pi++;

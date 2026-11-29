@@ -394,6 +394,11 @@ int16_t vb6_LikeX(BSTR source, BSTR pattern, int32_t mode, int32_t ownSrc, int32
 // <vbeclipse>: 文本比较的唯一口径 (CompareStringW 区域语言序, 见 vb6rtl_string.c);
 // vb6_StrComp 的 vbTextCompare 形与 Option Compare Text 模块的运算符共用它。
 int vb6_TextCmp(const wchar_t* a, const wchar_t* b);
+// §11.250 (第二百六十八刀): 文本折叠的唯一口径 —— 单字符简单大写/小写映射。
+//   比较(TextCmpSpan)、搜索(TextFind/TextFindRev/TextMatchAt)、Like、UCase/LCase、
+//   StrConv 的大小写档全走这两枚；不要再就地写 towlower/towupper（C 区域只认 ASCII）。
+wchar_t vb6_FoldUpper(wchar_t c);
+wchar_t vb6_FoldLower(wchar_t c);
 
 // ============================================================
 // P14.2.2: 系统函数

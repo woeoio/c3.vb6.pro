@@ -14575,7 +14575,14 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "E2=resume/20", "E2 done=0", "E3=resume/20", "E3 done=0", "E4=in/5", "E4 done=0",
         "E5 done=0", "E6=resumed", "E6 done=20", "E7=in/7", "E7 done=7")
     Test-Vbp 'b272_err_goto_minus1' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles
-    Test-Vbp 'b272_err_goto_minus1_x86' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles -Arch "x86"    # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
+    Test-Vbp 'b272_err_goto_minus1_x86' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles -Arch "x86"
+    # §11.250: Option Compare Text 的搜索面/大小写面/Like 面折非 ASCII；比较面仍走 CompareStringW 区域语言序。
+    $b273Needles = @(
+        "K1=0", "K2=True", "K3=-1/1", "K4=0", "K5=0", "K6=2", "K7=0", "K8=2", "K9=1",
+        "K10=0", "K11=True", "K12=True", "K13=196/228", "K14=223", "K15=65/97",
+        "K16=True/True", "K17=1/True", "K18=done")
+    Test-Vbp 'b273_text_fold_nonascii' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles
+    Test-Vbp 'b273_text_fold_nonascii_x86' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles -Arch "x86"    # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
     # 3 宿主回归 EXIT=0, 8/8 探针形状通过。
