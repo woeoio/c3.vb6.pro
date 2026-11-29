@@ -17717,3 +17717,64 @@ D6 in=5 / done=0   ← Resume Next 出 handler
 VB6 会把 ANSI 码页不可映射的字符压成 `?` 或近似字母，于是 `ﬁ` vs `FI`、`ǅ` vs `ǆ`、`İ` vs `j`
 在真机上「判等 / 按 ANSI 序」；C3 是 Unicode 口径，按 MEMORY 的纪律以 TwinBASIC 为准，不收这几格。
 同理 `StrConv(ChrW(&HE4), vbUpperCase)` 在 cp936 真机读 63（`?`）而 C3 读 196 —— 属编码族。
+## §11.251（第二百六十九刀）：`Join`/`Filter` 的源元素类型门与未分配数组
+
+上一刀把文本脸逐字符折好了，这一刀回到数组脸：`Join`/`Filter` 对**源**的形态问答。
+
+### 真机读数
+
+`.temp\k251p` 的 P263（单模块 + 哨兵 `r = "SENT"`）、P264、P265，全部写成文件读回：
+
+| 格 | 表达式 | 真机 |
+|---|---|---|
+| K1 | `Join(la, "-")`，`la` 是 `Long(0 To 2)` | `SENT/5`（目标一个字都不写） |
+| T0/T7 | `Join(sa, "-")` / `Join(va, "-")`（String() / Variant()） | `a-b-c/0` |
+| T1..T6 | `Join` 一枚 `Integer()/Long()/Byte()/Double()/Currency()/Boolean()` | 全 `SENT/5` |
+| K2/K3 | `Join(es, "-")` / `Join(ev, "-")`，`es`/`ev` 是未分配的动态数组 | `""/0` |
+| K4 | `Join(fa, "-")`，Variant 数组里有 `Null` 元素 | `SENT/94` |
+| K5 | `Join(fa, "-")`，Variant 数组里是数字 | `1-2-3/0` |
+| K6/K7 | 省略分隔符 / `vbNullString` | `a b c/0` / `abc/0` |
+| A9 | `Filter(la, "1")`，同一枚 `Long()` 源 | `SENT/13` |
+| O1（P262） | `Filter(Array(New Collection, "a"), "a")` | `UB=0\|[xyz]/450`（目标不动） |
+| J01..J04/J19（b269 存量） | `Join(Null/Empty/"abc"/…, ",")` | `/13` |
+
+两张脸就两句话：
+
+1. **源的元素类型只认 `String()` 与 `Variant()`**。类型化数组在 VB6 里根本不被当作字符串数组 ——
+   而且 `Join` 与 `Filter` **不同号**：同一枚 `Long()`，`Join` 报 5，`Filter` 报 13。
+2. **`Join` 的 NULL 描述符有两个来源**，必须分开：未分配的动态数组 ⇒ `""`（无错）；
+   非数组的变体实参（`Null`/`Empty`/标量/字符串）⇒ 13。
+
+### 实现
+
+- `vb6rtl_compat.c`
+  - `vb6_Join`：`!arr` ⇒ `vb6_BSTR_Empty()`（原来报 13）；元素类型不是 `variant/bstr` ⇒ **5**。
+  - `vb6_Filter`：元素类型不是 `bstr/variant` ⇒ **13**，并交回一枚可用的空 1D 数组
+    （`On Error Resume Next` 下 `vb6_ErrRaise` 只记号不跳转，交 NULL 会让后续 `UBound` 再报 9
+    把 13 盖掉 —— 与 `vb6_VariantToSafeArray1DStrict` 同一课）。
+  - `vb6_SA_ReadFilterText`：对象元素 ⇒ **450**（旧形静默当「无文本」，只把 `"a"` 过滤出来）。
+- `vb6rtl.c` 新增 `vb6_VariantToSafeArray1DJoin`（声明在 `vb6rtl_variant.h`）：
+  真数组 ⇒ 交 `parray`；真数组但未分配 ⇒ 交 NULL（`vb6_Join` 答 `""`）；其余 ⇒ 13。
+- 发码侧两处（`cgen_expr_call_arg_variant.inc`）：Join 的变体实参站从宽松提取换成上面那枚；
+  标量/字面量那一站（`extract246`）也给 Join 单开一条 —— 否则 `Join("abc", ",")` 仍旧走到
+  「NULL ⇒ ""」上。
+- `cgen_util_scan.cpp`：`join` 进 `kRaiseConv214`。不进这一集，`r = Join(...)` 落到
+  「先 Clear 再赋值」，raise 时目标被清成 `""`（真机是**目标不动**）。
+
+### 夹具与门禁
+
+- `tests\b274_join_filter_types\`（`B274Main.bas` + `B274Res.vbp`）：K1..K10，每格先写哨兵再赋值；
+  双档（x64/x86）与真机孪生（`.temp\k251p` 的 ASCII 探针版）逐行一致：
+  `K1=SENT/5|K2=/0|K3=/0|K4=SENT/94|K5=1-2-3/0|K6=a b c/0|K7=abc/0|K8=notarray/13|K9=notarray/450|K10=a-b-c/0`。
+- 门禁 **S53**：`vb6_Join` 的 `!arr` 分支、两道元素类型门、发码侧 `"join",`、b274 双档注册。
+- 登记：`emit-manifest.expected.txt` +2 行（b274 两份输入）、10 行形状变更（全部是 Join 调用点，
+  变的只有变体提取站与目标守卫）；`owned_temp_keeps_164.txt` +1 行（新提取器）。
+- 回归：`b260/b261/b262/b267/b269/b273` 双档读数不变；`test_joinfilter.bas` 的
+  `JF-byte`/`JF-cy` 是 `Join(Array(...))`（Variant 数组），不受类型门影响。
+
+### 已知差异（不追）
+
+`Filter` 在**未初始化**的动态数组上，VB6Mini 直接挂住（探针停在 N1 那一行、文件里没有该行），
+所以这一格的真机读数取不到；本轮不动它的既有口径（13），也不为它加夹具。
+`Mid(Null, 1)` / `Left(Null, 1)` 在 VB6Mini 上同样是「整行消失」，与 C3 的 `SENT/94` 无从对拍，
+留给 Mid/Left 那一族自己的刀。
