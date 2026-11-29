@@ -14535,6 +14535,16 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "P1|UB=0|LB=0|[a]", "P2|UB=0|LB=0|[a]", "P3|UB=-1|LB=0", "Q1|UB=0|LB=0|[abc]", "Q2|UB=0|LB=0|[abc]", "Q3|UB=0|LB=0|[abc]", "S1|5|B267Res|Invalid procedure call or argument", "S2|0|UB=-1")
     Test-Vbp 'b267_split_edges' "$Tests\b267_split_edges\B267Res.vbp" $b267Needles
     Test-Vbp 'b267_split_edges_x86' "$Tests\b267_split_edges\B267Res.vbp" $b267Needles -Arch "x86"
+    # C30-11 §11.245 (第二百六十三刀): 错误帧口径 —— callee 里被 On Error Resume Next 接住的错误
+    # 不算调用方那条语句 raise: r = H(Null) 照常赋值、Print 照印; callee 自己那条语句仍中止。
+    # 真机 22 格 (.temp/k245p 的 P405 / P406)。
+    $b268Needles = @(
+        "A1|E94", "A2|E94", "A3|E94", "A4|3", "A5|T", "A6|E94", "A7|E94",
+        "B1|E94", "B2|E94", "B3|E94", "C1|UB=1", "C2|UB=1", "C3|E94", "C4|94",
+        "D1|after-1-94", "D2|after-1-94", "D4|cont-1-94", "D5|7|13", "D6|8|11",
+        "D7|E94|UB=1", "D8|E94|E94", "D9|OLD|13")
+    Test-Vbp 'b268_err_resume_shapes' "$Tests\b268_err_resume_shapes\B268Res.vbp" $b268Needles
+    Test-Vbp 'b268_err_resume_shapes_x86' "$Tests\b268_err_resume_shapes\B268Res.vbp" $b268Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

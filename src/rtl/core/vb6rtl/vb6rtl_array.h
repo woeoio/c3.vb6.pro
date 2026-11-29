@@ -507,6 +507,10 @@ void vb6_ErrRaiseEx(int32_t errNum, BSTR source, BSTR description, BSTR helpFile
 // C30-11 第七十九刀 (§B227): 错误序号 —— 每次 vb6_ErrRaise 自增。赋值站用它判
 // 断「本语句里 raise 过吗」：变了就不写目标（VB6 的语句级中止）。
 int32_t vb6_ErrSerial(void);
+// §11.245 (第二百六十三刀): 「这个序号上的错误已被某一帧接住」的水位线与语句守卫谓词。
+//   见 vb6rtl.c 的同名注释（真机 P405：callee 吃掉错误后调用方语句照常完成）。
+void vb6_ErrMarkHandled(void);
+int32_t vb6_ErrSame(int32_t mark);
 
 // C30-11 第一百零一刀 (§11.79): 条件位的晚绑定读报错 ⇒ **按真走**。
 // 真机读数 (.temp/k93/vb6probe H 段): 单行 If / 多行 If 块 / ElseIf / Do While 的条件里

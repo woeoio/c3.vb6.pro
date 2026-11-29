@@ -1212,8 +1212,60 @@ if ($compat244) {
 if (@([regex]::Matches($runnerText, 'b267_split_edges\\B267Res\.vbp')).Count -ne 2) {
     $bad += "S46 b267 is not run on both arches"
 }
-if ($bad.Count -ne 0) {
+# ---- S47: 错误帧口径 —— callee 里被接住的错误不算调用方这条语句 raise (账 §11.245 第二百六十三刀) ----
+# 真机 P405/P406: `r = H(Null)`（H 自己 `On Error Resume Next` 吃掉 94）照常赋值、Print 照印;
+# 同一句里先吃掉一个、再来一个没人接 ⇒ 整句中止。判据 = 守卫问 vb6_ErrSame
+# （「序号没动」或「当前序号就是已接住那一号」），而不是裸比序号;
+# 且两个 setjmp 落点都要打「这一号已被接住」的水位线。
+$sameCount = 0
+foreach ($gf in @('src\backend\stmt\cgen_assign.cpp', 'src\backend\cgen_util_ctrl.cpp', 'src\backend\stmt\cgen_call.cpp')) {
+    $gp2 = Join-Path $root $gf
+    if (-not (Test-Path $gp2)) { $bad += "S47 $gf not found"; continue }
+    $gt = [IO.File]::ReadAllText($gp2)
+    if ($gt.Contains('stmtAbortGuard_ + " == vb6_ErrSerial()"') -or $gt.Contains('stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("')) {
+        $bad += "S47 $gf still asks 'did the serial move' instead of vb6_ErrSame"
+    }
+    if ($gt.Contains('stmtCallArgSerial_ + " == vb6_ErrSerial()"')) {
+        $bad += "S47 $gf still compares the call-site serial bare"
+    }
+    $sameCount += ([regex]::Matches($gt, 'vb6_ErrSame\(')).Count
+}
+if ($sameCount -lt 12) { $bad += "S47 only $sameCount guarded stores ask vb6_ErrSame (expected 12)" }
+$jumpsTxt = $null
+if (Test-Path (Join-Path $root 'src\backend\stmt\cgen_jumps.cpp')) {
+    $jumpsTxt = [IO.File]::ReadAllText((Join-Path $root 'src\backend\stmt\cgen_jumps.cpp'))
+}
+if ($jumpsTxt) {
+    $markCount = ([regex]::Matches($jumpsTxt, 'vb6_ErrMarkHandled\(\)')).Count
+    if ($markCount -ne 2) { $bad += "S47 the handled-serial watermark is not raised at both setjmp landings (found $markCount)" }
+} else {
+    $bad += "S47 cgen_jumps.cpp not found"
+}
+$rtlTxt = $null
+if (Test-Path (Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl.c')) {
+    $rtlTxt = [IO.File]::ReadAllText((Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl.c'))
+}
+if ($rtlTxt) {
+    if (-not $rtlTxt.Contains('int32_t vb6_ErrSame(int32_t mark)')) { $bad += "S47 vb6_ErrSame is missing from the runtime" }
+    if (-not $rtlTxt.Contains('vb6_err_handled_serial == vb6_err_serial')) { $bad += "S47 vb6_ErrSame must accept a serial some frame already handled" }
+    if (-not $rtlTxt.Contains('void vb6_ErrMarkHandled(void)')) { $bad += "S47 vb6_ErrMarkHandled is missing from the runtime" }
+} else {
+    $bad += "S47 vb6rtl.c not found"
+}
+$hdrTxt = $null
+if (Test-Path (Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_array.h')) {
+    $hdrTxt = [IO.File]::ReadAllText((Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_array.h'))
+}
+if ($hdrTxt) {
+    if (-not $hdrTxt.Contains('vb6_ErrSame')) { $bad += "S47 vb6_ErrSame is not declared in vb6rtl_array.h" }
+    if (-not $hdrTxt.Contains('vb6_ErrMarkHandled')) { $bad += "S47 vb6_ErrMarkHandled is not declared in vb6rtl_array.h" }
+} else {
+    $bad += "S47 vb6rtl_array.h not found"
+}
+if (@([regex]::Matches($runnerText, 'b268_err_resume_shapes\\B268Res\.vbp')).Count -ne 2) {
+    $bad += "S47 b268 is not run on both arches"
+}if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard)"

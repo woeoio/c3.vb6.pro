@@ -105,6 +105,9 @@ void CCodeGen::visit(OnErrorStmt& node) {
             c_.emitLine("vb6_ErrClear();  /* On Error: 见 visit(OnErrorStmt) 顶注 */");
             c_.emitLine("if (setjmp(vb6_local_err_jmp) != 0) {");
             c_.indent();
+            // §11.245 (第二百六十三刀): 错误落进本帧的处理器 = 这一号「已被接住」。
+            // 调用方的语句级守卫据此放行（真机 P405：callee 处理掉错误后调用方语句照常完成）。
+            c_.emitLine("vb6_ErrMarkHandled();");
             if (hasResume_) {
                 c_.emitLine("vb6_err_in_handler = 0;");
             }
@@ -158,6 +161,8 @@ void CCodeGen::visit(OnErrorStmt& node) {
                 c_.emitLine("vb6_err_resume_next = 1;");
                 c_.emitLine("if (setjmp(vb6_local_err_jmp) != 0) {");
                 c_.indent();
+                // §11.245: 同上 —— 这一号被本帧的 Resume Next 接住了，调用方语句不该被中止。
+                c_.emitLine("vb6_ErrMarkHandled();");
                 // 真机读数：隐式 Resume Next **不清 Err**（G1 之后 err 仍为 11；G2 是 0 因为被调方
                 // 自己调了 Err.Clear）。VB6 只在**显式** Resume/Resume Next/On Error 语句上清。
                 c_.emitLine("vb6_err_dispatch = vb6_err_resume_next_point;");

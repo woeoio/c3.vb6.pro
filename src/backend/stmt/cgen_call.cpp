@@ -998,7 +998,8 @@ void CCodeGen::visit(CallStmt& node) {
         // 账 #305 §11.147: 读那一半 —— 临时量在调用前起手（先把属性值拷出来，再递它的地址）。
         for (auto& pw147 : comPropWrites_) c_.emitLine(pw147.decl);
         if (guard102) {
-            c_.emitLine("if (" + stmtCallArgSerial_ + " == vb6_ErrSerial()) {");
+            // §11.245 (第二百六十三刀): 守卫问 vb6_ErrSame —— callee 里被接住的错误不算本语句 raise。
+            c_.emitLine("if (vb6_ErrSame(" + stmtCallArgSerial_ + ")) {");
         }
         if (callExpr.find("vb6_ComCall(") == 0
             || callExpr.find("vb6_ComCallByDispid(") == 0) {

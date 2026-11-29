@@ -32,13 +32,15 @@ void CCodeGen::emitGuardedStore(const std::string& line) {
             const std::string tmp = "_av" + std::to_string(stmtAbortSeq_);
             // 右值**先算**，但只在本语句还没 raise 时算 —— 否则 `Asc(<Null>)` 的上游 94
             // 会被 Asc 自己那句 5 盖掉（第七十八刀撤回的正是这个）。
-            c_.emitLine(stmtAbortTmpType_ + " " + tmp + " = (" + stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("
+            // §11.245 (第二百六十三刀): 守卫问 vb6_ErrSame —— 「序号没动」或「这一号已被某帧接住」。
+            // 只比序号会把 callee 里被 Resume Next 吃掉的错误也当成「本语句 raise 过」（真机 P405 A2）。
+            c_.emitLine(stmtAbortTmpType_ + " " + tmp + " = (vb6_ErrSame(" + stmtAbortGuard_ + ")) ? ("
                         + rhs + ") : (" + stmtAbortTmpType_ + ")0;");
-            c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) " + tgt + " = " + tmp + ";");
+            c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) " + tgt + " = " + tmp + ";");
             return;
         }
     }
-    c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) " + line);
+    c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) " + line);
 }
 
 namespace {

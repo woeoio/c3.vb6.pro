@@ -3303,14 +3303,14 @@ void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
             c_.emitLine(assignFn118u + "(" + target + ", " + fixedLen + ", " + value + ");");
         } else {
             const std::string tmp89 = "_av" + std::to_string(stmtAbortSeq_);
-            c_.emitLine("BSTR " + tmp89 + " = (" + stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("
+            c_.emitLine("BSTR " + tmp89 + " = (vb6_ErrSame(" + stmtAbortGuard_ + ")) ? ("
                         + value + ") : NULL;");
             if (ownedU89) {
-                c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) " + assignFn118u
+                c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) " + assignFn118u
                             + "(" + target + ", " + fixedLen + ", " + tmp89
                             + "); else vb6_BSTR_Free(" + tmp89 + ");");
             } else {
-                c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) " + assignFn118u
+                c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) " + assignFn118u
                             + "(" + target + ", " + fixedLen + ", " + tmp89 + ");");
             }
         }
@@ -3331,9 +3331,9 @@ void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
                         + ", " + fixedLen + "));");
         } else {
             const std::string tmp89f = "_av" + std::to_string(stmtAbortSeq_);
-            c_.emitLine("BSTR " + tmp89f + " = (" + stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("
+            c_.emitLine("BSTR " + tmp89f + " = (vb6_ErrSame(" + stmtAbortGuard_ + ")) ? ("
                         + fitFn118 + "(" + value + ", " + fixedLen + ")) : NULL;");
-            c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) vb6_BSTR_AssignMove(&"
+            c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) vb6_BSTR_AssignMove(&"
                         + target + ", " + tmp89f + "); else vb6_BSTR_Free(" + tmp89f + ");");
         }
     } else if (valueOwned113 || wrapped122) {
@@ -3346,9 +3346,9 @@ void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
             // 守卫不过时 else 那一支又把右值算了一遍（`s = CStr(F(v))` 会调 F 两次）。
             // 现在先算进临时量（只在本语句还没 raise 时算），再拿序号决定是并进目标还是收回。
             const std::string tmp83 = "_av" + std::to_string(stmtAbortSeq_);
-            c_.emitLine("BSTR " + tmp83 + " = (" + stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("
+            c_.emitLine("BSTR " + tmp83 + " = (vb6_ErrSame(" + stmtAbortGuard_ + ")) ? ("
                         + value + ") : NULL;");
-            c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) vb6_BSTR_AssignMove(&" + target
+            c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) vb6_BSTR_AssignMove(&" + target
                         + ", " + tmp83 + "); else vb6_BSTR_Free(" + tmp83 + ");");
         }
     } else {
@@ -3364,9 +3364,9 @@ void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
             c_.emitLine("vb6_BSTR_Assign(&" + target + ", " + value + ");");
         } else {
             const std::string tmp83b = "_av" + std::to_string(stmtAbortSeq_);
-            c_.emitLine("BSTR " + tmp83b + " = (" + stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("
+            c_.emitLine("BSTR " + tmp83b + " = (vb6_ErrSame(" + stmtAbortGuard_ + ")) ? ("
                         + value + ") : NULL;");
-            c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) vb6_BSTR_Assign(&" + target
+            c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) vb6_BSTR_Assign(&" + target
                         + ", " + tmp83b + ");");
         }
     }

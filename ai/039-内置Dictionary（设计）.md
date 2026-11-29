@@ -17318,3 +17318,78 @@ if (limit == 0 || exprLen == 0) {                 // 空数组：零元素
 - `Split` 的 `compare` 与模块级 `Option Compare` 的默认关系（夹具只用了显式参数）；
 - `Filter` 那一侧的 Null 源（账 §11.35 遗留 1：Variant→数组那一站还没改）；
 - `Join` 的边界（空数组 / 单元素 / 含 NUL 元素）。
+
+### §11.245 第二百六十三刀：错误帧的口径 —— callee 接住的错误不算调用方这条语句 raise
+
+上一刀末尾那张表（`P403`/`P404`）只说明"赋值语句丢、`Debug.Print` 直接嵌一层不丢"，
+本刀把它读到根：**不是 `Split` 的事，是语句级中止问错了问题**。
+
+**真机读数**
+
+`P405`（14 格）按形状铺开，helper 都是在 callee 里 `On Error Resume Next` +
+`a = Split(s, ",", -1, 0)` 吃掉 94、返回 `"E94"`：
+
+| 格 | 形状 | 真机 | 旧 C3 |
+| --- | --- | --- | --- |
+| A1 | `Debug.Print "A1|" & H1(Null)` | E94 | E94 |
+| **A2** | `r = "OLD"` : `r = H1(Null)` | **E94** | **OLD** |
+| A3 / A4 / A5 | `CStr(H1(Null))` / `Len(H1(Null))` / `If H1(Null) = "E94" Then` | E94 / 3 / T | 同 |
+| A6 / A7 | `Select Case H1(Null)` / 参数位 `S1(H1(Null))` | E94 | 同 |
+| **B1** | 两层：`Debug.Print "B1|" & G1(Null)` | **E94** | **空白** |
+| **B2** | 两层赋值 | **E94** | **OLD** |
+| B3 | 两层再套一层 Sub | E94 | E94 |
+| C1–C4 | 不报错的对照 + `Err.Number` 读回 | `UB=1` / 94 | 同 |
+
+即：**只要 callee 里出现过（哪怕已被自己接住的）错误，调用方那条语句就被判成"本语句 raise 过"**
+⇒ 赋值不写、`Print` 印空白。A1/A3/A7 之所以"看起来对"，是因为那条语句的守卫形状
+（`Print`/参数位/`Len`）恰好不查序号。
+
+`P406`（8 格）补另外两个方向，全部与真机一致：
+
+| 格 | 形状 | 真机 |
+| --- | --- | --- |
+| D1 / D2 | callee 自己那条语句仍中止（`a` 不动），函数照常返回 `after-1-94` | 同 |
+| D4 | Sub 形状同上 | `cont-1-94` |
+| D5 / D6 | 本层 `On Error Resume Next` 下 `x = CLng("z")` / `x = 1 / 0` | 值不动（7 / 8），Err 13 / 11 |
+| D7 / D8 | 一条语句里两次调用、两次都被吃掉 | 整句完成（`E94|UB=1` / `E94|E94`） |
+| **D9** | 一条语句里**先吃掉一个、再来一个本层没人接** | **整句中止**（`OLD`，Err 13） |
+
+**根因与修法**
+
+守卫原来只问 `_e == vb6_ErrSerial()`（"序号动没动"）。而 callee 的处理动作本身会走
+`setjmp` 落点，它一落点就进了 `On Error Resume Next` 的续行、序号早已前进 —— 于是调用方
+看到"序号变了"，误判成自己这条语句 raise 了。
+
+口径应该问的是"**这一号有没有被某个帧接住**"，所以加一条水位线：
+
+- `vb6rtl.c`：`int32_t vb6_err_handled_serial = -1;`、`vb6_ErrMarkHandled()`（把当前序号记进水位线）、
+  `vb6_ErrSame(mark)` = `mark == vb6_err_serial || vb6_err_handled_serial == vb6_err_serial`；
+- `cgen_jumps.cpp`：两个 `setjmp != 0` 落点（`GoToLabel` 与隐式 Resume Next）各发一条
+  `vb6_ErrMarkHandled();`；
+- 守卫侧全部改问 `vb6_ErrSame(...)`：`cgen_assign.cpp` 的 `emitGuardedStore`、
+  `cgen_call.cpp` 的 `stmtCallArgSerial_`、以及 `cgen_util_ctrl.cpp` 里 BSTR 槽尾的四个站点
+  （定长 char[N] / 定长串 fit / 自有临时串 / 借来值）—— 这四处原本也各发一遍
+  `const int32_t _e = vb6_ErrSerial();` + 裸比，改前只有 `emitGuardedStore` 一处是我改到的，
+  第一次跑 `--emit-c` 就露了馅（`_av1` 那两行还是旧形）。
+
+水位线是**单调**的，所以 D9 那种"先被吃掉一个、再来一个没人接"仍会中止：第二个错误把
+`vb6_err_serial` 推过水位线，`vb6_ErrSame` 两边都不等 ⇒ 守卫不过。
+
+**夹具与门禁**
+
+- 夹具 `tests\b268_err_resume_shapes\`（`B268Main.bas`，单模块、`Startup="Sub Main"`，22 格）：
+  A1–A7 / B1–B3 / C1–C4 / D1–D2 / D4–D9。helper 前缀 `T268`（`H1`/`S1` 会撞 RTL 的 `vb6_*`）。
+- 门禁 **S47**：三个守卫站点不许再出现裸比 `vb6_ErrSerial()`、`vb6_ErrSame(` 至少 12 处；
+  `cgen_jumps.cpp` 的 `vb6_ErrMarkHandled()` 恰好 2 处（两个落点）；RTL 里 `vb6_ErrSame`
+  的实现必须含水位线那一半、`vb6rtl_array.h` 两个声明齐；b268 双架构。
+- 本机：`P405` 14/14、`P406` 8/8（双架构）、`P398`/`P400`/`P402`/`P393` 全 0 差异
+  （`P398` 的 `D1/D4` 那两格旧缺口随之消失）、b265/b266/b267 夹具双架构 0 差异、
+  夹具 b268 22/22（双架构）、S1..S47、KEEPS、R1..R3、1833 对签名、`onerror_goto_zero`、
+  `com_server_error_frame` 全绿。
+
+**留着没动的**
+
+- `Err` 水位线在**跨线程/COM 服务器**那一侧的作用域（当前与 `vb6_err_serial` 同寿）；
+- `Resume <label>` 回到一条**已被算过一半**的语句时，临时量与守卫的配对（当前靠续行点重发）；
+- `On Error GoTo -1`（把处理器摘掉但不清 Err）与水位线的交互。
+

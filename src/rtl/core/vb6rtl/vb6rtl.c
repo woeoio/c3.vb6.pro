@@ -878,6 +878,21 @@ void vb6_ErrSetHelpContext(int32_t value) { vb6_err.helpContext = value; }
 int32_t vb6_err_serial = 0;
 int32_t vb6_ErrSerial(void) { return vb6_err_serial; }
 
+// §11.245 (第二百六十三刀): 「这个序号上的错误已经被某一帧的处理器接住」的水位线。
+//   真机 P405：callee 里 `On Error Resume Next` 吃掉错误后 **调用方那条语句照常完成**
+//   （A2 的赋值得到 "E94"、B1 的 Print 照印）。C3 的语句级守卫只比序号，于是把
+//   「已被处理」误当成「本语句 raise 过」—— 赋值不写、Print 不印（A2=OLD / B1 空白）。
+//   口径：帧的 dispatch 落点（含 `On Error GoTo label` 与 `Resume Next` 两条 setjmp 出口）
+//   先调 vb6_ErrMarkHandled 记下当前序号；守卫改问 vb6_ErrSame(起点)：
+//   序号没动 **或** 当前序号就是「已处理」那一号 ⇒ 语句照常完成。
+//   两个错误落在同一条语句里（先被吃掉一个、再来一个没接住）时序号继续前进，
+//   水位线停在旧号 ⇒ 守卫照旧中止语句。
+int32_t vb6_err_handled_serial = -1;
+void vb6_ErrMarkHandled(void) { vb6_err_handled_serial = vb6_err_serial; }
+int32_t vb6_ErrSame(int32_t mark) {
+    return (mark == vb6_err_serial || vb6_err_handled_serial == vb6_err_serial) ? 1 : 0;
+}
+
 // C30-11 第八十一刀: 「最近一次错误就是那次 Variant→String 转换失败」的标记。
 // 为什么需要它: `vb6_CStrStrict(Null)` 报 94 之后交回的是一只**空串**, 而 `vb6_Asc`
 // 对空串要报 5 —— BSTR 层分不出这两种空。赋值站的语句级中止能挡掉大部分, 但目标
