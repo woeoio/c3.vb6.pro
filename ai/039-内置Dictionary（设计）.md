@@ -18096,3 +18096,71 @@ A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来�
 `Exit While`），跑 exe 一律过 `.temp\k255p\run_exe_guard.ps1`（400MB / 25s 看门狗）。
 另记：`build.bat` 是 `cmake --build`，Ninja 不限并行；这台 4 核机会起 6 个 cl.exe，
 改 PCH 头时 ~50 个 TU 一起重编 —— 本地一律 `CMAKE_BUILD_PARALLEL_LEVEL=2`。
+
+## §11.256（第二百七十四刀）Null 进「分支选择」：IIf 条件位与 Select Case 主语/标签
+
+上一刀把 Null 管到了**赋值目标**与**条件位**，但两条「选支」的消费者还是另一套口径：
+`IIf` 的条件把它当裸标量比，`Select Case` 的主语被折成标量再和标签 `==`。这一刀把这两处
+接到 §11.255 的同一枚装箱入口上。
+
+真机读数（`.temp\k256p` 的 `P283.bas` / `P284.bas` / `P285.bas`，VB6Mini `/make`，`Print #f` 读回）：
+
+| 格子 | 形状 | 真机 | 改前 C3 |
+|---|---|---|---|
+| A1 | `Select Case (Trim(Null) = "")` + `Case True/False/Else` | `Else` | 走 `Case True` |
+| A2 | `Select Case (x = "")`（`x` = Null） | `Else` | 走 `Case False` |
+| A3 | `Select Case Null` | `Else` | 走 `Case False`（Null 折成 0） |
+| H1 | `IIf(Null, 1, 2)` | `2` | **编不过**（C2088 `struct != 0`） |
+| H2 | `IIf((Trim(Null) = ""), 1, 2)` | `2` | 同上 / 取真支 |
+| H3 | `IIf(Trim(Null) = "", 1, 2)` | `2` | 同上 |
+| H4 | `IIf(x, 1, 2)`（`x` = Null） | `2` | 同上 |
+| H5 | `b = IIf(Null, True, False)` | `False/0` | 同上 |
+| H6 | `IIf(True, Null, 2)` | `Null` | 已在册（§C30-10 第四十二刀） |
+| S1–S6 | 非 Null 的 `Select Case` / `IIf` 六格 | 逐字照旧 | 逐字照旧（零回归护栏） |
+
+## 改了什么（两处站，判据不另立）
+
+1. **IIf 条件位**（`cgen_expr_call_builtin_pre.inc`）：原来无条件发 `((cond) != 0)`。
+   现在先问 §11.255 的 `nullGuardBoxV255`（Null 字面量 / 比较站 / 逻辑站），命中就
+   `vb6_VariantToBool(<装箱>)`；不命中再问 `conditionTruthExpr`（Variant 槽那一档）；
+   两处都不命中才落回 `((cond) != 0)` —— 那一条形逐字节不变。
+   `vb6_VariantToBool` 是**按值收**（不清实参），槽里的 BSTR 不受影响。
+2. **Select Case**（`cgen_select.cpp`）：
+   - 主语是 Null 参与的比较/逻辑表达式、或 `Null` 字面量 ⇒ `nullGuardBoxV255` 整枚装箱，
+     承载档强制走 `vb6_VARIANT`；
+   - 标签里出现 `Null`（字面量或 `Null` 标识符）⇒ 也强制整枚承载（否则发成
+     `int32_t == vb6_VariantNull()`，实测 C2088）；
+   - 这两形下**一律**用 Variant-Variant 那一档比较（`vb6_VarCmp*`）——
+     `vb6_VarSelCmp*` 会先把 Null 折成 0，于是 `Case False` 会误命中（A1 的旧毛病）。
+     `vb6_VarCmpOrder` 的「VT_NULL 无序」正好就是真机那条「Null 谁也不等」。
+
+## 记账与未收口
+
+- **三值逻辑（G 族）仍在本刀之外**：真机 `Null Or True=True`、`Or False=NULL`、
+  `Null And False=False`、`And True=NULL`、`Xor` 任一 Null=NULL、`Not Null=NULL`；
+  本仓现在 G2/G3/G5/G6/G7 答 `True/True/False/True/False`，`Null Or True`/`Null And True`
+  连箱都没建（答 `EMPTY`）。机制那一半（`vb6_VarLogicNullV`）在册，缺的是**组合**：
+  操作数是「比较结果 / Null 字面量」时没有槽可指，得先物化再问它。归 §11.257。
+- **`Select Case 1` + `Case Null`**（真机 P284 A4）：真机是「进该支且 `Err=94`」——
+  在 `On Error Resume Next` 下 resume 落到了该支的体内。本仓改为「Null 不比中、不报错」，
+  落到 `Case 1`（`1/0`）。这一形连同**有真处理器时**的落点一起，留到 §11.257 与 G 族同批量。
+- **IIf 两支同档为 Boolean 时的子类型**：`IIf(1, True, False)` 真机答 `True`（Boolean），
+  本仓落 `vb6_IIfLong` 答 `-1`（Long）。与本刀的条件位无关（条件是非 Variant 的 `1`），
+  S 族里把这一格换成 `IIf(1, 10, 20)` 避开，差额已在册。
+
+## 门禁与 fixture
+
+- `tests\b279_null_branch\`（16 格，x64/x86 各 16/16，与真机逐字相同）。
+- `scripts\check_float_to_int_round.ps1` 新增 **S59**：IIf 条件位问的是 `nullGuardBoxV255` 与
+  `conditionTruthExpr`（且不再无条件落 `!= 0`）、Select Case 三处（主语装箱 / Null 标签 /
+  `vb6_VarCmp` 强制）都在、b279 双架构各跑一次、A1/H1/H6 三格读数在册。
+- 相邻回归：b266 / b267 / b268 / b277 / b278 本机 x64 逐格与各自针脚相同（b268 的 A5 仍是 `T`）。
+
+## 门读数
+
+- 门 run `46308330413`（head `5856ad2e`）= **23/23 全绿**。
+- 发码清单：只**新增 2 行**（b279 的两份输入），**存量 1053 行逐行相同**（哈希不同 0 / 缺席 0）
+  —— 这两处站只在「Null 参与的那些形」上动手，语料里没有那形，所以形状零移动。
+- 第一轮门（head `47262b2a`）红了两格：`manifest_coverage`（b279 两行未登记，已 bless）与
+  `select_carrier_authority` 的 **R6/R7**（第 324 刀那张「承载档权威」表：`"vb6_VarCmp"`
+  前缀字面量 2 → 3，`isVariantSelect` 那道闸的文本形变了）。两条门判据按新臂更新，本意不变。
