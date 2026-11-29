@@ -16911,3 +16911,87 @@ T1/T9/T13/T17 会集体翻假，而旧夹具（b258）里没有一格能发现�
 - `Is` 与 `Select Case` 的关系运算符混用（`Case Is > x, Is < y` 多值）；
 - `Is` 两侧一侧为 `Nothing` 一侧为 `Empty`/非对象（真机是否 424 未量）；
 - `Not` 与 `Like` 的无括号相邻形（`Not x Like "a*"`）。
+
+### §11.241 第二百五十九刀：`Like` 的字符组 —— `]` 的两种身份
+
+`Like` 的 `*` / `?` / `#` 三面已在 §11.235、§11.239 量完，**字符组 `[...]` 一直没量**。
+本刀按二进制默认档（`P385` 17 格）、`]` 的解析边界（`P387` 14 格）和
+`Option Compare Text` 模块（`P386` 14 格）三份探针读全。
+
+**真机读数**
+
+二进制默认档（`P385`）：
+
+| 格 | 表达式 | 真机 |
+| --- | --- | --- |
+| K1 | `"b" Like "[abc]"` | True |
+| K2 | `Chr$(0) Like "[abc]"` | False |
+| K3 | `Chr$(0) Like "[!abc]"` | True |
+| K4 | `"b" Like "[a-c]"` | True |
+| K5 | `"d" Like "[a-c]"` | False |
+| K6 | `"a" & Chr$(0) Like "[a-c]*"` | True |
+| K7 | `"]" Like "[]]"` | **True** |
+| K8 | `"B" Like "[abc]"` | False |
+| K9 | `"B" Like "[A-C]"` | True |
+| K10 | `"b" Like "[!a-c]"` | False |
+| K11 | `"ab" Like "[ab][ab]"` | True |
+| K12 | `"a" Like "[" & Chr$(0) & "]"` | False |
+| K13 | `"x" Like "[!a-c]"` | True |
+| K14 | `Chr$(0) Like "[!" & Chr$(0) & "]"` | False |
+| K15 | `"abc" Like "[a-c][a-c][a-c]"` | True |
+| K16 | `"1" Like "[0-9]"` | True |
+| K17 | `Chr$(0) Like "[!a-c]"` | True |
+
+`]` 的解析边界（`P387`）：`[]a]` / `[]-a]` / `[]` / `[[]` 对 `]` 与 `a` **全部 False**（M1–M5、M12–M14），
+`[-a]` 对 `-` 与 `a` 都是 True（M6/M7），`[!]a]` 两格 False（M8/M9），`[a]]` 两格 False（M10/M11）。
+
+`Option Compare Text` 模块（`P386`）：`"B" Like "[abc]"` = True（L1）、`"B" Like "[a-c]"` = True（L7）、
+`"b" Like "[!A-C]"` = False（L3）、`Chr$(0) Like "[!A-C]"` = True（L9）、
+`"abc" Like "[A-C][A-C][A-C]"` = True（L10）；`[]-a]` 一族仍是全 False（L11/L12/L14）。
+
+**规则：`]` 的两种身份**
+
+- `]` **紧跟** `[` 或 `[!`、且紧随其后还有一个 `]` 时，它是**字面成员**，第二个 `]` 才收组。
+  这就是 `("]" Like "[]]")` = True、`("]" Like "[!]]")` = False 的来由。
+- 其余位置的 `]` 一律是**收组符**；于是 `[]`、`[]a]`、`[]-a]` 都是**空组** ——
+  **不匹配任何字符，取反也不匹配**（M1/M2/M3/M4/M5/M8/M9/M12/M13 全 False）。
+- `[a]]` 的 `]` 属于"收组后的字面符"，所以 `"]"` 先在组上失配（M10/M11 False）。
+- 组内 NUL 是普通成员：`Chr$(0) Like "[abc]"` False、`"a" Like "[" & z & "]"` False（K2/K12），
+  `Chr$(0) Like "[!a-c]"` True（K17）、`Chr$(0) Like "[!" & z & "]"` False（K14，组里确实有 NUL）。
+- 文本档连**组内成员**一起折叠（L1/L7/L10）。
+
+**改动**
+
+`likeMatchSpan` 的字符组分支（`vb6rtl_string.c`）原先是"扫到第一个 `]` 为止"，
+于是 `[]]` 被读成空组 ⇒ K7 答 False。改成：
+
+```c
+int members = 0;
+if (pi + 1 < pn && pat[pi] == L']' && pat[pi + 1] == L']') {   // `[]]` / `[!]]`
+    if (sc == L']') hit = 1;
+    pi += 2;
+    members = 1;
+} else {
+    while (pi < pn && pat[pi] != L']') { /* 成员 / 区间，原逻辑 */ members = 1; }
+    if (pi < pn && pat[pi] == L']') pi++;
+}
+if (!members) return 0;      // 空组不匹配任何字符（取反也不匹配）
+if (negate) hit = !hit;
+```
+
+区间判定（`x-y`）、大小写折叠（`mode`）与其余分支未动。
+
+**验证**
+
+- 夹具 `tests/b264_like_groups`（45 格：K 17 + M 14 + L 14，双模块 + 双架构）。
+  注意多模块工程的 `Startup` 必须写 `"Sub Main"`（写 `"Module1"` 会链接失败 LNK2019）。
+- 门禁 **S42**：`likeMatchSpan` 必须保留 `pat[pi] == L']' && pat[pi + 1] == L']'` 这条字面成员分支、
+  必须有 `if (!members) return 0;`、不许残留旧的 `firstMember` 标志、b264 双架构。
+- 本机：探针 `P385` 17/17、`P386` 14/14、`P387` 14/14（双架构逐行 SAME）；夹具 45/45 双架构；S1..S42 全绿。
+- CI：head `1fca96e3` → GA **46208445004 = 23/23**。
+
+**留着没动的**
+
+- `[a-]` / `[-]` / `[!-]` 这类退化区间（真机未取读数）；
+- 字符组里的 `?`/`*`/`#`（VB6 在组内是否当字面符未量）；
+- 文本档的非 ASCII 折叠（`ß`/`İ`）在组内的行为。
