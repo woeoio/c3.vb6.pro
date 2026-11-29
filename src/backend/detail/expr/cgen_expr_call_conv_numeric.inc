@@ -55,6 +55,19 @@
                     && args[0].back() == ')') {
                     std::string inner = args[0].substr(pl, args[0].size() - pl - 1);
                     if (isVariantSlot(inner, firstArg.get())) firstArgIsSlot = true;
+                    // §11.255 (第二百七十三刀): `Null` 那一格 —— 真机 P282 C3x `cc = Null`
+                    //   ⇒ 目标仍 2.5 + 94; 这条剥包装的闸以前只认**槽**, Null 字面量落回
+                    //   宽松路 (VariantToDouble 折 0、不报错) ⇒ 0/err0。剥回后走 CCurV,
+                    //   它在 Null 上报 94 (与 CCur(Null) 同口径)。
+                    else if (inner == "vb6_VariantNull()") {
+                        args[0] = inner;
+                        argList.clear();
+                        for (size_t ai = 0; ai < args.size(); ai++) {
+                            if (ai > 0) argList += ", ";
+                            argList += args[ai];
+                        }
+                        firstArgIsSlot = true;
+                    }
                 }
             }
             if (!firstArgIsVariant) firstArgIsVariant = firstArgIsSlot;

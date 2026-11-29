@@ -56,7 +56,9 @@ vb6_CStrULongLongFromVariant|0	0		0	open	VARIANT
 vb6_CUIntBSTR|0	0	handoff-to-plain:vb6_CUInt	0	open	BSTR
 vb6_CULngBSTR|0	0	handoff-to-plain:vb6_CULng	0	open	BSTR
 vb6_CULngLngBSTR|0	0	handoff-to-plain:vb6_CULngLng	0	open	BSTR
+vb6_Cur_AssignFromVariant|1	0	handoff-reads:vb6_Dbl_AssignFromBSTR	0	open	VARIANT
 vb6_CurDir|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_CurFromVariantV|0	0	handoff-reads:vb6_Dbl_AssignFromBSTR	0	open	VARIANT
 vb6_DateAdd|0	0	handoff-reads:vb6_parse_interval	0	open	BSTR
 vb6_DateCanParse|0	0	handoff-reads:vb6_TryDateFromStr	0	open	BSTR
 vb6_DateDiff|0	0	handoff-reads:vb6_parse_interval	0	open	BSTR

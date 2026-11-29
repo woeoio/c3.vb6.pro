@@ -350,9 +350,11 @@ void CCodeGen::visit(LetStmt& node) {
                     }
                 }
             }
-            c_.emitLine(target + " = " + currencyAssignWrap(node.target.get(), convertedValue) + ";  /* Let */");
+            c_.emitLine(target + " = " + currencyAssignWrap(node.target.get(), convertedValue,
+                                                            node.value.get()) + ";  /* Let */");
         } else {
-            c_.emitLine(target + " = " + currencyAssignWrap(node.target.get(), value) + ";  /* Let */");
+            c_.emitLine(target + " = " + currencyAssignWrap(node.target.get(), value,
+                                                            node.value.get()) + ";  /* Let */");
         }
     }
 }

@@ -885,7 +885,8 @@
     std::string narrowCheckAssign(Expr* target, Expr* value, const std::string& cValue) const;
     // 账 #305 §11.158 (第一百七十五刀): Currency 赋值圈的**唯一**出口。
     // Assignment 与 Let 两条语句站共用它 (VB6 的 Currency 是定点 4 位, C3 用 double 承载)。
-    std::string currencyAssignWrap(Expr* target, const std::string& cValue) const;
+    std::string currencyAssignWrap(Expr* target, const std::string& cValue,
+                                   const Expr* rhs = nullptr) const;
     // 账 #305 §11.160 (第一百七十七刀): **ByVal Currency 形参**的调用点折数出口。
     // VB6 把实参交给 ByVal Currency 形参时先折到 4 位 (探针 .temp/k177p 的 A1..A6 /
     // B1/B2/E1: 真 VB6 交 1.2346, 改前我们交 1.234567)。只圈 ByVal 那一形 ——
@@ -957,6 +958,11 @@
     //   裸晚绑定调用走 vb6_ComResultToBool; 整只槽走 vb6_VariantToBool (Fix 090ag 那条老答案,
     //   逐字沿用); 其余原样交回。
     std::string conditionTruthExpr(const std::string& cExpr, Expr* cond) const;
+
+    // §11.255 (第二百七十三刀): 「这枚右值是不是**可能为 Null** 的比较/逻辑表达式」的
+    //   唯一装箱入口。命中则交回 vb6_VARIANT 表达式（比较站/逻辑站那两枚既有守卫），
+    //   否则空串 —— 调用方原样发码。只问守卫，不另立第二份判据。
+    std::string nullGuardBoxV255(const ASTNode* valueNode, const std::string& cExpr) const;
 
     // 第一百零一刀 (§11.79): 「这一枚节点本身是不是晚绑定成员读/调用」—— 判据与第九十八/
     //   九十九/一百刀同一枚：接收者按**链根**判（晚绑定 Object 变量），排除控件数组 /

@@ -640,6 +640,41 @@ void vb6_Dbl_AssignFromVariant(double* target, vb6_VARIANT src) {
     *target = vb6_VariantToDouble(src);
 }
 
+// §11.255 (第二百七十三刀): Currency 目标的 Null 口径。真机 P282 C3x `cc = Null` ⇒
+// cc 仍 2.5 / err=94; P280 C1 `cc = (Trim(Null) = "")` 同。
+// 改前这一档发 `cc = vb6_CCur(vb6_VariantToDouble(...))`，而 VariantToDouble 是**宽松**的
+// (Val 那一族靠它) ⇒ Null 折成 0、不报错，目标被清成 0。与上面两枚同一个口径: 94 且目标不动。
+void vb6_Cur_AssignFromVariant(double* target, vb6_VARIANT src) {
+    if (src.vt == (vb6_vartype)vb6_vtNull) {
+        vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Conversion"),
+                     vb6_BSTR_FromStr(L"Invalid use of Null"));
+        return;   /* 目标一字不动 */
+    }
+    if (src.vt == (vb6_vartype)vb6_vtBSTR) {
+        double d = 0.0;
+        vb6_Dbl_AssignFromBSTR(&d, src.bstrVal);   /* 非数字串 ⇒ 13, d 不动 */
+        *target = vb6_CCur(d);
+        return;
+    }
+    *target = vb6_CCur(vb6_VariantToDouble(src));
+}
+
+// §11.255 (第二百七十三刀): 赋值站「值位」那一形 —— `cc = <Null 可传播的右值>`。
+// 与上面那枚同一个口径，只是形状不同: 那枚写指针，这枚返回值 (存不存在由 raise 决定)。
+double vb6_CurFromVariantV(vb6_VARIANT v) {
+    if (v.vt == (vb6_vartype)vb6_vtNull) {
+        vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Conversion"),
+                     vb6_BSTR_FromStr(L"Invalid use of Null"));
+        return 0.0;
+    }
+    if (v.vt == (vb6_vartype)vb6_vtBSTR) {
+        double d = 0.0;
+        vb6_Dbl_AssignFromBSTR(&d, v.bstrVal);
+        return vb6_CCur(d);
+    }
+    return vb6_CCur(vb6_VariantToDouble(v));
+}
+
 // C30-11 第九十七刀 (§11.75): 「Double 目标 + Int/Fix/Abs(<整只 Variant 槽>)」的严格入参。
 // 真机 (.temp/k93/vb6probe) E1 Int(v=Null)/E2 Abs(v=Null)/E3 Fix(v=Null) 落 Double ⇒
 // 都是 [-1] err=94（目标不动）；E9 `d = v (abc)` ⇒ [-1] err=13。改前本仓 E1–E3 是

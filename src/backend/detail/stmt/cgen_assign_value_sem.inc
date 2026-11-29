@@ -556,6 +556,43 @@
             }
             // 目标类型未知 (void*/对象等) → 不动, 维持原赋值路径.
         }
+        // §11.255 (第二百七十三刀): 标量目标 + 「右值可能是 Null」的比较/逻辑表达式。
+        //   真机 P280/P282 读数: `b = (Trim(Null) = "")` / `b = (x = "")` /
+        //   `n = (x = "")` / `s = (Trim(Null) = "")` / `cc = Null` 一律 94 且
+        //   **目标一字不动**; 改前右值被折成裸 int 直接落目标 (True / -1 / 0)。
+        //   做法: 先把右值装进 Variant (比较站/逻辑站那两枚既有守卫), 再走
+        //   「Variant ⇒ 标量」那一族严格出口 —— 94 时语句中断, 目标自然不写。
+        //   注: 这一支只接「目标档已知」的七个标量族; 其余(UDT/对象/未知)原样落回。
+        if (!valueIsVariant && node.target) {
+            std::string box255 = nullGuardBoxV255(node.value.get(), value);
+            if (!box255.empty()) {
+                const Vb6Type t255 = inferExprType(*node.target);
+                const std::string n255 = "_null255_" + std::to_string(tempCounter_++);
+                std::string store255;
+                if (t255 == Vb6Type::Boolean) {
+                    store255 = "vb6_Bool_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::Double) {
+                    store255 = "vb6_Dbl_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::Currency) {
+                    store255 = "vb6_Cur_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::String) {
+                    store255 = "vb6_BSTR_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::Single) {
+                    store255 = target + " = (float)vb6_DblStrict(" + n255 + ")";
+                } else if (t255 == Vb6Type::Date) {
+                    store255 = target + " = vb6_DblStrict(" + n255 + ")";
+                } else if (t255 == Vb6Type::Long || t255 == Vb6Type::Integer
+                           || t255 == Vb6Type::Byte || t255 == Vb6Type::LongPtr
+                           || t255 == Vb6Type::ULong) {
+                    store255 = target + " = vb6_VariantToLong(" + n255 + ")";
+                }
+                if (!store255.empty()) {
+                    c_.emitLine("{ vb6_VARIANT " + n255 + " = " + box255 + ";");
+                    c_.emitLine("  " + store255 + "; }");
+                    return;
+                }
+            }
+        }
         if (valueIsVariant) {
             // 账 #305 §11.139 (第一百五十七刀): **读口已经交回标量** 时不再拆箱。
             //

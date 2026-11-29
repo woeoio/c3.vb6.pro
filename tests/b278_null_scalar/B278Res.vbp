@@ -1,0 +1,5 @@
+Type=Exe
+Module=Module1; B278Main.bas
+Startup="Sub Main"
+ExeName32="B278Res.exe"
+Name="B278Res"

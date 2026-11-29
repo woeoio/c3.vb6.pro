@@ -1548,6 +1548,16 @@ bool CCodeGen::cExprIsBareComResult(const std::string& cExpr) const {
 //   if (ptr) 恒真 (真语料按产物 82 处 / 27 份文件, 读数见账 #305 第二百四十三刀)。
 std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) const {
     if (cExprIsBareComResult(cExpr)) return "vb6_ComResultToBool(" + cExpr + ")";
+    // §11.255 (第二百七十三刀): 条件位上的比较/逻辑表达式 —— Null 当**假**。
+    //   真机 P280: F1 `If (Trim(Null) = "")` ⇒ False 支; F3 Do While ⇒ 0 轮;
+    //   F4 ElseIf ⇒ 走 elseif; F5 While ⇒ 0 轮。改前右值折成裸 int, True 那一支
+    //   被走进去。只接守卫命中的那些形, 其余条件 (含裸槽) 逐字节不变。
+    {
+        std::string box255 = nullGuardBoxV255(cond, cExpr);
+        if (!box255.empty() && box255 != cExpr) {
+            return "vb6_VariantToBool(" + box255 + ")";
+        }
+    }
     bool isVar = isVariantSlot(cExpr, nullptr);  // P1.3: ast 不可得 (cExpr 为形参)
     if (!isVar && cond && cond->kind == ASTNodeKind::IdentifierExpr) {
         std::string low = Symbol::toLower(static_cast<IdentifierExpr&>(*cond).name);
@@ -2553,8 +2563,10 @@ const char* CCodeGen::narrowCheckFnForVbType(Vb6Type t, int* bits) const {
     }
 }
 
-std::string CCodeGen::currencyAssignWrap(Expr* target, const std::string& cValue) const {
+std::string CCodeGen::currencyAssignWrap(Expr* target, const std::string& cValue,
+                                          const Expr* rhs) const {
     if (!target || cValue.empty()) return cValue;
+    bool curTarget158 = (inferExprType(*target) == Vb6Type::Currency);
     /* 账 #305 §11.158 (第一百七十五刀): Currency 是**定点 4 位** (VT_CY = 值×10000)。
      * C3 用 double 承载, 赋值站以前直接存原值 ⇒ `c = 10.123456` 打 10.123456,
      * VB6 存 10.1235 (探针 .temp/k174/p1 的 P5)。折数只问 RTL 那一位主人 vb6_CCur
@@ -2575,13 +2587,22 @@ std::string CCodeGen::currencyAssignWrap(Expr* target, const std::string& cValue
                  && lower.back() == ')')
             lower = lower.substr(2, lower.size() - 3);
         std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-        if (knownCurrencyVars_.count(lower))
-            return "vb6_CCur(" + cValue + ")";
+        if (knownCurrencyVars_.count(lower)) curTarget158 = true;
     }
     /* 数组元素那一形**故意不在此列** (探针 .temp/k175/p2 的 M2)：Currency 数组的元素槽
      * 是 `int64_t` 且**未按 10000 放大** (`VB6_SA_AT(int64_t, ca, 1) = 10.12…` → 打 10),
      * 小数在存储层就被截掉了 —— 那是另一条腿，本刀圈不上它。留在册。 */
-    return cValue;
+    if (!curTarget158) return cValue;
+    // §11.255 (第二百七十三刀): Null 可传播的右值先装箱再折 —— 真机 P282 C3x
+    //   `cc = Null` ⇒ 仍 2.5 / err=94; P280 C1 `cc = (Trim(Null) = "")` 同。
+    //   改前 `vb6_CCur(vb6_VariantToDouble(...))` 里那一层是**宽松**的 (Val 族靠它)，
+    //   Null 被折成 0 且不报错，目标被清成 0。94 在 vb6_CurFromVariantV 里 raise，
+    //   语句中断 ⇒ 目标不写。
+    if (rhs) {
+        std::string box255 = nullGuardBoxV255(rhs, cValue);
+        if (!box255.empty()) return "vb6_CurFromVariantV(" + box255 + ")";
+    }
+    return "vb6_CCur(" + cValue + ")";
 }
 
 std::string CCodeGen::currencyByValArgWrap(Expr* arg, const std::string& cValue,
@@ -2667,7 +2688,7 @@ std::string CCodeGen::narrowCheckAssign(Expr* target, Expr* value,
                                         const std::string& cValue) const {
     if (!target || cValue.empty()) return cValue;
     {
-        const std::string cur158 = currencyAssignWrap(target, cValue);
+        const std::string cur158 = currencyAssignWrap(target, cValue, value);
         if (cur158 != cValue) return cur158;   // Currency 目标不进窄整型那一档
     }
     // 账 #261: 目标的窄整型档只从上面那一处出口问来 (改前这里自带一道

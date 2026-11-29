@@ -3068,6 +3068,23 @@ void CCodeGen::emitVariantSlotStore(const std::string& target, const std::string
 void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
                                  std::string value, const std::string& fixedLen,
                                  bool udtFixedField) {
+    // §11.255 (第二百七十三刀): 右值是「Null 可传播」的比较/逻辑表达式 —— 真机 P280
+    //   S3 `s = (x = "")` / S4 `s = (Trim(Null) = "")` ⇒ 目标一字不动(KEEP) + 94; 改前
+    //   先折成 "True" 再写。94 在 AssignFromVariant 里 raise, 语句中断 ⇒ 目标自然不写。
+    {
+        std::string box255 = nullGuardBoxV255(rhs, value);
+        if (!box255.empty()) {
+            if (!fixedLen.empty() && udtFixedField)
+                c_.emitLine("vb6_FixedStrAssignFromVariant(" + target + ", " + fixedLen
+                            + ", " + box255 + ");");
+            else if (!fixedLen.empty())
+                c_.emitLine("vb6_LSetFromVariant(&" + target + ", " + fixedLen + ", "
+                            + box255 + ");");
+            else
+                c_.emitLine("vb6_BSTR_AssignFromVariant(&" + target + ", " + box255 + ");");
+            return;
+        }
+    }
     // Fix 038b-6: BSTR 目标 + Variant 值 → 先提取 BSTR
     // 使用 cExprIsVariant (C 字符串级) + knownVariantVars_ 检测.
     // 账 §56.40: 同 AssignmentStmt 那一处 (cgen_assign_value_sem.inc) 的改法 —— 问上
@@ -4202,6 +4219,33 @@ std::string cgNullGuardCmpV(const ASTNode* node, const std::string& cExpr) {
     const std::string a = slots[0];
     const std::string b = slots.size() > 1 ? slots[1] : "(vb6_VARIANT*)0";
     return "vb6_VCmpNullV(" + a + ", " + b + ", " + inner + ")";
+}
+
+// §11.255 (第二百七十三刀): 标量目标 / 条件位上的「右值可能是 Null」装箱。
+//   真机 P280/P282: `b = (Trim(Null) = "")` / `n = (x = "")` / `s = (Trim(Null) = "")`
+//   一律 94 且目标一字不动; `If (Trim(Null) = "")` 一律当假。改前右值被折成裸 int
+//   直接落目标 / 当条件 (True / -1)。
+//   这里**不另立判据** —— 只问第六十五刀的比较站与第六十七刀的逻辑站是否命中；
+//   命中就交回它们产的那枚 vb6_VARIANT, 由调用方决定怎么落。
+std::string CCodeGen::nullGuardBoxV255(const ASTNode* valueNode, const std::string& cExpr) const {
+    if (!valueNode) return std::string();
+    if (valueNode->kind == ASTNodeKind::LiteralExpr) {
+        auto& lit = static_cast<const LiteralExpr&>(*valueNode);
+        if (lit.literalKind == LiteralKind::Null) return "vb6_VariantNull()";
+        return std::string();
+    }
+    // `Null` 在 C3 的 AST 里也可能以**标识符**形式到达（内建常量那一档）—— 实测 P282 的
+    // `cc = Null` 就是这一形: 不认它，这一格就交回 `vb6_CCur(vb6_VariantToDouble(...))`
+    // 的宽松路，目标被清成 0。Null 是保留字，不可能与用户变量重名。
+    if (valueNode->kind == ASTNodeKind::IdentifierExpr
+        && Symbol::toLower(static_cast<const IdentifierExpr&>(*valueNode).name) == "null") {
+        return "vb6_VariantNull()";
+    }
+    std::string g65 = cgNullGuardCmpV(valueNode, cExpr);
+    if (g65.rfind("vb6_VCmpNullV", 0) == 0) return g65;
+    std::string g67 = cgNullGuardLogicV(valueNode, cExpr);
+    if (g67.rfind("vb6_VarLogicNullV", 0) == 0) return g67;
+    return std::string();
 }
 
 namespace {

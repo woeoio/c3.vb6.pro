@@ -14640,6 +14640,18 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "E2=NULL/0", "E3=NULL/0", "E4=NULL/0", "W1=NULL/0")
     Test-Vbp 'b277_cmp_null_call' "$Tests\b277_cmp_null_call\B277Res.vbp" $b277Needles
     Test-Vbp 'b277_cmp_null_call_x86' "$Tests\b277_cmp_null_call\B277Res.vbp" $b277Needles -Arch "x86"
+    # §11.255 (第二百七十三刀): Null 进「标量目标 / 条件位」—— 标量目标收 Null 可传播的
+    #   比较/逻辑右值 ⇒ 94 且目标一字不动；条件位把 Null 当假。真机对照 .temp/k255p/P280+P282。
+    $b278Needles = @(
+        "B1=True/94", "B2=True/94", "B3=True/94", "L1=99/94",
+        "L2=99/94", "L3=99/94", "M1=7/94", "M3=7/94",
+        "Y1=7/94", "Y3=7/94", "D1=1.5/94", "D3=1.5/94",
+        "C1=2.5/94", "S3=KEEP/94", "S4=KEEP/94", "S5=KEEP/94",
+        "F1=F/0", "F2=F/0", "F3=0/0", "F4=E/0",
+        "F5=0/0", "R1=NULL/0", "R2=SENT/94", "R3=SENT/94",
+        "R4=SENT/94", "R5=True/0", "R6=1/0", "R7=Null/0")
+    Test-Vbp 'b278_null_scalar' "$Tests\b278_null_scalar\B278Res.vbp" $b278Needles
+    Test-Vbp 'b278_null_scalar_x86' "$Tests\b278_null_scalar\B278Res.vbp" $b278Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
