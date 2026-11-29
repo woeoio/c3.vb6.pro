@@ -1563,19 +1563,17 @@ vb6_VARIANT vb6_VarLogicNullV(int32_t op, vb6_VARIANT* a, vb6_VARIANT* b,
       `r = (Trim(Null)="") Or True` 装成 Long -1、打出来是 "-1" 而真机是 "True"。
    ⚠ 两枚实参**只读**：调用方传进来的可能是槽的浅拷贝（BSTR 仍归槽主），
       这一层一个都不许 Clear。 */
-vb6_VARIANT vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, int32_t aKind, vb6_VARIANT b,
-                               int32_t bKind, int32_t litBits, int32_t litType) {
-    const int aNull = aKind && a.vt == vb6_vtNull;
-    const int bNull = bKind && b.vt == vb6_vtNull;
-    if (aNull || bNull) {
-        vb6_VARIANT* pa = aKind ? &a : (vb6_VARIANT*)0;
-        vb6_VARIANT* pb = bKind ? &b : (vb6_VARIANT*)0;
-        return vb6_VarLogicNullV(op, pa, pb, litBits,
-                                 (aKind ? 1 : 0) | (bKind ? 2 : 0), litType);
+vb6_VARIANT vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, vb6_VARIANT b) {
+    /* 两枚实参都是**按值**交进来的变体（比较结果 / 装箱过的字面量 / 槽的浅拷贝）——
+       本函数一个都不清（BSTR 仍归原主）。两个形参都是变体 ⇒ 发码侧不必再造
+       「占位空盒」（副作用那一形在发码 census 里会变成可疑词）。 */
+    if (a.vt == vb6_vtNull || b.vt == vb6_vtNull) {
+        /* Null 那一半仍只由同表那枚办（真值表只有一份主人）；它只读形参。 */
+        return vb6_VarLogicNullV(op, &a, &b, 0, 3, 0);
     }
     {
-        const int32_t av = aKind ? vb6_VariantToLong(a) : litBits;
-        const int32_t bv = bKind ? vb6_VariantToLong(b) : litBits;
+        const int32_t av = vb6_VariantToLong(a);
+        const int32_t bv = vb6_VariantToLong(b);
         int32_t r;
         switch (op) {
             case 2:  r = av ^ bv; break;
@@ -1584,15 +1582,10 @@ vb6_VARIANT vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, int32_t aKind, vb6_VAR
             case 1:  r = av & bv; break;
             default: r = av | bv; break;
         }
-        {
-            const int aB = aKind ? (a.vt == vb6_vtBoolean) : (litType == 1);
-            const int bB = bKind ? (b.vt == vb6_vtBoolean) : (litType == 1);
-            const int aI = aKind ? (a.vt == vb6_vtInteger) : (litType == 2);
-            const int bI = bKind ? (b.vt == vb6_vtInteger) : (litType == 2);
-            if (aB && bB) return vb6_VariantBool((int16_t)r);
-            if (aI && bI) return vb6_VariantInt((int16_t)r);
-            return vb6_VariantLong(r);
-        }
+        /* 结果档跟操作数走（真机 P283: `(Trim(Null)="") Or True` 交回 Boolean True）。 */
+        if (a.vt == vb6_vtBoolean && b.vt == vb6_vtBoolean) return vb6_VariantBool((int16_t)r);
+        if (a.vt == vb6_vtInteger && b.vt == vb6_vtInteger) return vb6_VariantInt((int16_t)r);
+        return vb6_VariantLong(r);
     }
 }
 

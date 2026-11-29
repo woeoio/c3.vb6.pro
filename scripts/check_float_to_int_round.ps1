@@ -1705,7 +1705,7 @@ if ($si257 -ge 0) {
     $ei257 = $rtlCom257.IndexOf('/* Fix 084f', $si257)
     if ($ei257 -gt $si257) { $vbBody257 = $rtlCom257.Substring($si257, $ei257 - $si257) }
 }
-if ($vbBody257 -ne '' -and -not $vbBody257.Contains('return vb6_VarLogicNullV(op, pa, pb, litBits,')) {
+if ($vbBody257 -ne '' -and -not $vbBody257.Contains('return vb6_VarLogicNullV(op, &a, &b, 0, 3, 0);')) {
     $bad += "S60 Null 那一半没派回同表的指针形（真值表不许有第二份）"
 }
 if ($vbBody257 -match 'VariantClear|VariantRelease') {
@@ -1717,7 +1717,7 @@ foreach ($k60a in @('vb6_VarLogicNullVB(', 'isNumText257',
     if (-not $ctrl257.Contains($k60a)) { $bad += ("S60 逻辑站没接按值侧: " + $k60a) }
 }
 $expr257 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\expr\cgen_expr.cpp'))
-if (-not $expr257.Contains('vb6_VarLogicNullVB(4, ')) { $bad += "S60 `Not <Null 能力操作数>` 没走同表" }
+if (-not $expr257.Contains('vb6_VarNotV(')) { $bad += "S60 `Not <Null 能力操作数>` 没走 Variant 的 Not" }
 if (-not $expr257.Contains('nullGuardBoxV255(node.operand.get(), operand)')) {
     $bad += "S60 `Not` 那一支没问 §11.255 的装箱入口"
 }

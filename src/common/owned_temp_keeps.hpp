@@ -108,7 +108,7 @@ inline const OwnedTempException* ownedTempExceptions() {
         // 派生侧于是给 '1'/'write'（与上面 VCmpNullVVal 同形）。两枚实参都是调用方交的
         // **浅拷贝**，本函数一个都不清（RTL 里有断言式注释）⇒ 这两格不提名。
         { "vb6_VarLogicNullVB",   1, '1', "write" },
-        { "vb6_VarLogicNullVB",   3, '1', "write" },
+        { "vb6_VarLogicNullVB",   2, '1', "write" },
         { "vb6_VariantIdentity",  0, '1', "ret" },
         { "vb6_VariantSetCopyChecked",0, '1', "ret" },
         { "vb6_VariantString",    0, '1', "store" },

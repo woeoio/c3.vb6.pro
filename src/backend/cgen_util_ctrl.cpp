@@ -4634,20 +4634,21 @@ std::string CCodeGen::cgNullGuardLogicV(const ASTNode* node, const std::string& 
              + std::to_string(litIsBool) + ")";
     }
     /* §11.257: 至少一侧是**按值**的（比较结果 / Null 字面量）⇒ 走同表的按值入口。
-       槽那一侧整枚浅拷（只读）、字面量那一侧走 litBits(用 `vb6_VariantEmpty()` 占位)。 */
+       两枚实参都整枚变体：槽那一侧是浅拷（只读）、字面量那一侧走 wrapVariantValue 装箱
+       （**不再造占位空盒** —— `vb6_VariantEmpty()` 出现在发码 census 里会变成可疑形状）。 */
     {
-        auto sideVal257 = [](const std::string& idTxt, const std::string& boxTxt)
-            -> std::pair<std::string, int> {
-            if (!idTxt.empty()) return std::make_pair(idTxt, 1);
-            if (!boxTxt.empty()) return std::make_pair(boxTxt, 1);
-            return std::make_pair(std::string("vb6_VariantEmpty()"), 0);
+        auto sideVal257 = [&](const std::string& idTxt, const std::string& boxTxt,
+                              const std::string& litTxt, Expr* sideNode) -> std::string {
+            if (!idTxt.empty()) return idTxt;        // 槽：整枚浅拷（只读）
+            if (!boxTxt.empty()) return boxTxt;      // 比较结果 / 逻辑结果 / Null 字面量
+            if (!litTxt.empty() && sideNode)         // 字面量：按真字面量那一档装箱
+                return wrapVariantValue(sideNode, litTxt);
+            return std::string();
         };
-        const auto av = sideVal257(idL, boxL);
-        const auto bv = sideVal257(idR, boxR);
-        if (av.second == 0 && bv.second == 0) return std::string();
-        return "vb6_VarLogicNullVB(" + std::to_string(opCode) + ", " + av.first + ", "
-             + std::to_string(av.second) + ", " + bv.first + ", " + std::to_string(bv.second)
-             + ", " + numLit257 + ", " + std::to_string(litIsBool) + ")";
+        const std::string av = sideVal257(idL, boxL, numL, const_cast<Expr*>(be257.left.get()));
+        const std::string bv = sideVal257(idR, boxR, numR, const_cast<Expr*>(be257.right.get()));
+        if (av.empty() || bv.empty()) return std::string();
+        return "vb6_VarLogicNullVB(" + std::to_string(opCode) + ", " + av + ", " + bv + ")";
     }
 }
 
