@@ -93,6 +93,8 @@ void CCodeGen::visit(OnErrorStmt& node) {
     //      不清则读到上一层 `Value.hWndUserControl` 留下的错误号 ⇒ 恒 False ⇒ 380。
     // 清空放在**最前**, 语句自身的副作用 (GoToLabel 的 setjmp 登记) 不依赖 Err;
     // GoToZero 的清空在 RTL 里 (vb6_ErrGoToZero 开头 vb6_ErrClear), 单一主人。
+    // §11.249: 重设错误处理 = 不再是「handler 体内」了（否则过程出口会多清一次 Err）。
+    c_.emitLine("vb6_err_in_handler = 0;  /* §11.249: On Error 重设 */");
     switch (node.errorKind) {
         case OnErrorKind::GoToLabel: {
             // On Error GoTo label
@@ -108,9 +110,11 @@ void CCodeGen::visit(OnErrorStmt& node) {
             // §11.245 (第二百六十三刀): 错误落进本帧的处理器 = 这一号「已被接住」。
             // 调用方的语句级守卫据此放行（真机 P405：callee 处理掉错误后调用方语句照常完成）。
             c_.emitLine("vb6_ErrMarkHandled();");
-            if (hasResume_) {
-                c_.emitLine("vb6_err_in_handler = 0;");
-            }
+            // §11.249 (第二百六十七刀): 这一行以前写作 `if (hasResume_) vb6_err_in_handler = 0;`
+            //   （没有调用者，旧意不明）。现在它是「此刻控制流在 handler 体内」的唯一标记，
+            //   由三处清：`Resume*`、`On Error ...`、过程出口的 `vb6_ErrLeaveHandler()`。
+            //   真机 .temp/k249p P255: 在 handler 里退出去要清 Err（D1/D2/D3 都读到 0）。
+            c_.emitLine("vb6_err_in_handler = 1;");
             // 账 #305 §11.119 (第一百三十九刀): 错误落点按名册逐枚放手。
             // 启用条件已经保了「本过程一句 `Resume` 都没有」—— 那种 handler 回不到块内,
             // 所以此刻还登记着的每一枚载体都是真的死了。`vb6_ReleaseObject` 自己置空,
@@ -189,27 +193,57 @@ void CCodeGen::visit(OnErrorStmt& node) {
             //   清空放在 RTL `vb6_ErrGoToZero` 开头, 与帧恢复同一主人, 发码站不再另发一句。
             c_.emitLine("vb6_ErrGoToZero();  /* On Error GoTo 0: 恢复到调用方帧 + 清 Err, 见账 #611 / §11.229 */");
             break;
+        case OnErrorKind::GoToMinus1:
+            // §11.249 (第二百六十七刀): `On Error GoTo -1`
+            //   真机 .temp/k249p P252..P254: 清 Err + **结束当前异常态**（之后 Resume 报 20），
+            //   但 `On Error` 的设置一概不动 —— B1 格结束后再 raise 依旧进同一个 handler，
+            //   B3 格 `Resume Next` 仍武装。所以这里不碰 setjmp 帧、不弹栈、不清 resume_next。
+            c_.emitLine("vb6_ErrGoToMinus1();  /* On Error GoTo -1: 清 Err + 结当前异常态, 见 §11.249 */");
+            break;
     }
 }
 
 
 
 // P14.1.2: Resume语句 -- 在错误处理器中恢复执行
+// §11.249 (第二百六十七刀): 三档共同的门口 —— **没有未结异常时 `Resume` 报 20**
+// （真机 P253 B5：连 handler 都没进过也报 20；P253 B2/B6：`GoTo -1` 之后同样 20）。
+// 20 走普通 raise 路（vb6_RaiseError），所以它照样按当前设置分派：
+//   · GoTo 标签的 handler 接住（B6 的第二次进入 err=20）；
+//   · Resume Next 下被呑、语句结束继续往下跑、Err 留 20（C2）；
+//   · 没处理器才是未处理 20。
+// 合法那一支先把 active 清掉（Resume 用过即结），再走原来的 dispatch。
+void CCodeGen::emitResumeNoErrorGate249() {
+    c_.emitLine("if (!vb6_err_active) { vb6_RaiseError(20, NULL); } else {");
+    c_.indent();
+    c_.emitLine("vb6_err_active = 0;");
+    c_.emitLine("vb6_err_in_handler = 0;  /* §11.249: Resume 用过即离开 handler 态 */");
+}
+
 void CCodeGen::visit(ResumeStmt& node) {
     switch (node.resumeKind) {
         case ResumeKind::ResumeHere:
+            emitResumeNoErrorGate249();
             c_.emitLine("vb6_err_dispatch = vb6_err_resume_point;");
             c_.emitLine("vb6_ErrClear();");
             c_.emitLine("goto vb6_err_dispatch_switch;");
+            c_.dedent();
+            c_.emitLine("}");
             break;
         case ResumeKind::ResumeNext:
+            emitResumeNoErrorGate249();
             c_.emitLine("vb6_err_dispatch = vb6_err_resume_next_point;");
             c_.emitLine("vb6_ErrClear();");
             c_.emitLine("goto vb6_err_dispatch_switch;");
+            c_.dedent();
+            c_.emitLine("}");
             break;
         case ResumeKind::ResumeLabel:
+            emitResumeNoErrorGate249();
             c_.emitLine("vb6_ErrClear();");
             c_.emitLine("goto vb6_label_" + cIdent(node.labelName) + ";");
+            c_.dedent();
+            c_.emitLine("}");
             break;
     }
 }

@@ -596,6 +596,9 @@ void CCodeGen::visit(FunctionDecl& node) {
 
         // P12.3: 恢复调用者的错误处理状态
     if (hasOnError_) {
+        // §11.249 (第二百六十七刀): 没走 Resume 就从 handler 里退出去 ⇒ 那枚错误结掉、清 Err。
+        // 真机 .temp/k249p P255 的 D1/D2/D3 三格（Exit Sub / 掉出末尾 / Exit Function）。
+        c_.emitLine("vb6_ErrLeaveHandler();");
         c_.emitLine("vb6_RestoreErrState();");
     }
 

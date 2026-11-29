@@ -738,6 +738,8 @@ int32_t vb6_err_resume_point = 0;
 int32_t vb6_err_resume_next_point = 0;
 int32_t vb6_err_dispatch = 0;
 int32_t vb6_err_in_handler = 0;
+// §11.249 (第二百六十七刀): 「未结的异常」状态（见 vb6rtl_array.h 的声明注）。
+int32_t vb6_err_active = 0;
 
 // P12.3: On Error嵌套栈 — 保存/恢复错误处理状态
 typedef struct vb6_ErrFrame {
@@ -748,6 +750,7 @@ typedef struct vb6_ErrFrame {
     int32_t resume_point;          // P14.1.2
     int32_t resume_next_point;     // P14.1.2
     int32_t in_handler;            // P14.1.2
+    int32_t active;                // §11.249: 未结异常随帧进出
 } vb6_ErrFrame;
 
 static vb6_ErrFrame vb6_err_stack[VB6_ERR_STACK_SIZE];
@@ -762,6 +765,7 @@ void vb6_SaveErrState(void) {
         vb6_err_stack[vb6_err_stack_top].resume_point = vb6_err_resume_point;
         vb6_err_stack[vb6_err_stack_top].resume_next_point = vb6_err_resume_next_point;
         vb6_err_stack[vb6_err_stack_top].in_handler = vb6_err_in_handler;
+        vb6_err_stack[vb6_err_stack_top].active = vb6_err_active;
         vb6_err_stack_top++;
     }
 }
@@ -776,6 +780,7 @@ void vb6_RestoreErrState(void) {
         vb6_err_resume_point = vb6_err_stack[vb6_err_stack_top].resume_point;
         vb6_err_resume_next_point = vb6_err_stack[vb6_err_stack_top].resume_next_point;
         vb6_err_in_handler = vb6_err_stack[vb6_err_stack_top].in_handler;
+        vb6_err_active = vb6_err_stack[vb6_err_stack_top].active;
     }
 }
 
@@ -794,6 +799,7 @@ void vb6_RestoreErrState(void) {
 void vb6_ErrGoToZero(void) {
     vb6_ErrClear();   /* §11.229: 真机 GoTo 0 之后 Err 全零 */
     vb6_err_resume_next = 0;
+    vb6_err_active = 0;   /* §11.249: 关掉处理器 = 也就没有「可 Resume 的异常」了 */
     if (vb6_err_stack_top > 0) {
         const vb6_ErrFrame* caller = &vb6_err_stack[vb6_err_stack_top - 1];
         vb6_error_jmp_ptr = caller->jmp_ptr;
@@ -808,6 +814,34 @@ void vb6_ErrGoToZero(void) {
         vb6_error_jmp_set = 0;
         vb6_err_jmp_active = 0;
         vb6_err_in_handler = 0;
+    }
+}
+
+// §11.249 (第二百六十七刀): `On Error GoTo -1`。
+// 真机 .temp/k249p P252..P254 的分档：
+//   · B3：清 Err（5 → 0），`On Error Resume Next` **仍然武装**（随后 raise 7 被呑、Err=7）；
+//   · B1：handler 内 `GoTo -1` 之后再 raise 9 ⇒ 依旧进**同一个** handler（hits=2）——
+//         `On Error GoTo H` 的设置不动，所以这里不碰 jmp 帧 / resume_next；
+//   · B2/B5/B6：之后 `Resume` / `Resume Next` 报 **20**（`Err.Clear` 那格 C1 不报，参考：
+//         结束异常态的不是 Err 的内容，而是这枚 active 旗标）；
+//   · C2：那枚 20 由当前设置分派（Resume Next 下被呑、继续往下跑，末尾 Err=20）。
+void vb6_ErrGoToMinus1(void) {
+    vb6_ErrClear();
+    vb6_err_active = 0;
+}
+
+// §11.249 (第二百六十七刀): 过程出口的「从 handler 里退出去」那一发。
+// 真机 .temp/k249p P255 逐格：
+//   D1 `Exit Sub` / D2 掉出 `End Sub` / D3 `Exit Function` —— 从 handler 体内离开过程，
+//      调用方看到的 Err 都是 **0**（handler 里打印时还是 5）；D6（`Resume Next` 出 handler）也是 0。
+//   所以不是 Exit 哪一种形式的事，是「没走 Resume 就离开了 handler」= 这枚错误算了结了。
+//   上一轮 P253 B2 / P254 B6 读到的 `done err=20` 偏差就是这一发。
+// 不在 handler 里（in_handler=0）一概不管：P253 B3 那种 `Resume Next` 底下退出去，Err=7 要留着。
+void vb6_ErrLeaveHandler(void) {
+    if (vb6_err_in_handler) {
+        vb6_ErrClear();
+        vb6_err_in_handler = 0;
+        vb6_err_active = 0;
     }
 }
 
@@ -1084,6 +1118,8 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
                           : vb6_ErrDefaultDescription(errNum);
     }
     vb6_err.description = description;
+    // §11.249 (第二百六十七刀): 报错 = 有一枚「未结的异常」了 —— `Resume` 自此合法（真机 C1）。
+    vb6_err_active = 1;
     // 第一百九十三刀 (§11.176): Resume Next 不再「就地返回」。
     //   真机的 A5 读数（.temp/k191p/p217.txt）是 `Call PEscape` 之后 `hits` **不动** ——
     //   raise 一发生，被调方的剩余语句与调用方这条语句**都不再执行**，控制流直接落到
@@ -1091,7 +1127,10 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
     //   所以这里先走 longjmp（帧由发码侧的 On Error Resume Next 装好），没帧才回到旧的
     //   就地返回（比如只是一堆 RTL 内部 raise、外层还没装过帧）。
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
-        vb6_err_in_handler = 1;
+        // §11.249 (第二百六十七刀): 这里**不再**置 `vb6_err_in_handler` —— 这一跳的落点可能是
+        //   GoTo 标签的 handler（发码没点会自己置 1），也可能是 `Resume Next` 的 dispatch
+        //   （那不是 handler，出来时 Err 要留着：真机 P253 B3 的 `done err=7`）。
+        vb6_err_active = 1;
         longjmp(*vb6_error_jmp_ptr, errNum);
     }
     if (vb6_err_resume_next) return;
@@ -1382,13 +1421,16 @@ void vb6_RaiseError(int32_t errNum, BSTR description) {
     // E9 `d = 1 / 0` = 11/[P329]）。这一枚以前根本不碰 source ⇒ 读回空串。
     vb6_err.source = vb6_err_source_seed;
     vb6_err.description = description;
+    // §11.249: 同上 —— 两枚报错出口都要点亮「有异常」这枚状态。
+    vb6_err_active = 1;
     // 第一百九十五刀 (§11.178): 与 vb6_ErrRaise 同口径 —— **有帧就先 longjmp**。
     //   以前这里先问 resume_next、答 yes 就就地 return，于是溢出这种走本函数报的错误
     //   （vb6_OvfChk ⇒ RaiseError(6)）在 Resume Next 下只改 Err、语句照样完成：
     //   真机 `r(0) = 300`（r 是 Byte() 数组）是 err 6 且**元素不动**，C3 把 44 写了进去
     //   （.temp/k195p/P227.bas 的 X1/X3）。语句级中止的判据是帧，不是 resume 标志。
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
-        vb6_err_in_handler = 1;  // P14.1.2: 标记进入错误处理器
+        // §11.249: 同 vb6_ErrRaise —— in_handler 的置位归落点，不归抛出点。
+        vb6_err_active = 1;
         longjmp(*vb6_error_jmp_ptr, errNum);
     }
     if (vb6_err_resume_next) {

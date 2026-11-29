@@ -84,6 +84,14 @@ std::unique_ptr<OnErrorStmt> Parser::parseOnErrorStmt() {
         advance();
         return std::make_unique<OnErrorStmt>(loc, OnErrorKind::GoToZero);
     }
+    // §11.249 (第二百六十七刀): `On Error GoTo -1` —— 真机接受（P252..P254）；
+    // 它是「清当前异常 + 撒 handler 的活动态」，不是「关处理器」（那个是 0）。
+    if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::IntegerLiteral &&
+        next_.intValue == 1) {
+        advance();  // '-'
+        advance();  // '1'
+        return std::make_unique<OnErrorStmt>(loc, OnErrorKind::GoToMinus1);
+    }
 
     auto labelTok = expectLabelTarget("expected label after 'On Error GoTo'");
     return std::make_unique<OnErrorStmt>(loc, OnErrorKind::GoToLabel, labelTok);

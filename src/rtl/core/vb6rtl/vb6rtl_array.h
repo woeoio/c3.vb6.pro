@@ -549,6 +549,16 @@ extern int32_t vb6_err_resume_point;    // 出错语句resume点索引
 extern int32_t vb6_err_resume_next_point;   // 出错下一句resume点索引
 extern int32_t vb6_err_dispatch;        // dispatch switch变量
 extern int32_t vb6_err_in_handler;      // 当前在On Error GoTo处理器中
+// §11.249 (第二百六十七刀): 「此刻有一枚未结的异常」—— `Resume` / `Resume Next` 的合法性判据。
+//   真机 .temp/k249p P252..P254：没这枚状态时 `Resume` 报 20（被当前设置接住就继续）；
+//   `Err.Clear` **不**结束它（C1 格照样 resume），只有 `On Error GoTo -1` / `GoTo 0` / `Resume` 结它。
+extern int32_t vb6_err_active;
+// §11.249: `On Error GoTo -1` —— 清 Err + 结束当前异常态；`On Error` 的设置（GoTo 标签 /
+//   Resume Next）一概不动：真机 B1 格结束异常后再 raise 依旧进**同一个** handler。
+void vb6_ErrGoToMinus1(void);
+// §11.249: 过程出口（`Exit Sub/Function/Property` 与掉出末尾）前的「离开 handler」收尾：
+//   在 handler 里退出去 ⇒ 那枚错误算了结、清 Err（真机 .temp/k249p P255 的 D1/D2/D3）。
+void vb6_ErrLeaveHandler(void);
 
 // P12.3: On Error嵌套 — 保存/恢复调用者的错误处理状态
 #define VB6_ERR_STACK_SIZE 8

@@ -1451,8 +1451,53 @@ if (-not $letGuardOk) {
 if (@([regex]::Matches($runnerText, 'b271_replace_invalid_args\\B271Res\.vbp')).Count -ne 2) {
     $bad += "S50 b271 is not run on both arches"
 }
-if ($bad.Count -ne 0) {
-    foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
+# ---- S51: On Error GoTo -1 清 Err + 结异常态；没有未结异常时 Resume 报 20 (账 §11.249) ----
+$enums249 = [IO.File]::ReadAllText((Join-Path $root 'src\ast\detail\ast_enums.hpp'))
+if (-not $enums249.Contains('GoToMinus1')) { $bad += "S51 OnErrorKind needs a GoToMinus1 arm" }
+$parse249 = [IO.File]::ReadAllText((Join-Path $root 'src\parser\stmt\parser_stmt_jump.cpp'))
+if (-not ($parse249.Contains('cur_.kind == TokenKind::Minus') -and $parse249.Contains('next_.intValue == 1'))) {
+    $bad += "S51 the parser must accept the -1 literal after On Error GoTo"
+}
+$printer249 = [IO.File]::ReadAllText((Join-Path $root 'src\ast\detail\ast_printer_visitor_stmt.inc'))
+if (-not $printer249.Contains('" GoTo -1"')) { $bad += "S51 the AST printer must keep On Error GoTo -1" }
+if (-not $hdrTxt) { $bad += "S51 vb6rtl_array.h not found" }
+if ($hdrTxt) {
+    if (-not $hdrTxt.Contains('extern int32_t vb6_err_active;')) { $bad += "S51 vb6_err_active is not declared" }
+    if (-not $hdrTxt.Contains('void vb6_ErrGoToMinus1(void);')) { $bad += "S51 vb6_ErrGoToMinus1 is not declared" }
+    if (-not $hdrTxt.Contains('void vb6_ErrLeaveHandler(void);')) { $bad += "S51 vb6_ErrLeaveHandler is not declared" }
+}
+if (-not $rtlTxt) { $bad += "S51 vb6rtl.c not found" }
+if ($rtlTxt) {
+    if (-not $rtlTxt.Contains('int32_t vb6_err_active = 0;')) { $bad += "S51 the runtime needs the vb6_err_active flag" }
+    if ($rtlTxt -notmatch '(?s)void vb6_ErrGoToMinus1\(void\) \{\s*vb6_ErrClear\(\);\s*vb6_err_active = 0;') {
+        $bad += "S51 GoTo -1 must clear Err and end the exception state"
+    }
+    if ($rtlTxt -notmatch '(?s)void vb6_ErrLeaveHandler\(void\) \{\s*if \(vb6_err_in_handler\) \{\s*vb6_ErrClear\(\);') {
+        $bad += "S51 leaving a handler must clear Err (P255 D1/D2/D3)"
+    }
+    if ($rtlTxt.Contains('vb6_err_in_handler = 1;')) {
+        $bad += "S51 in_handler is owned by the handler landing, not by the raise path (P253 B3)"
+    }
+    if (-not $rtlTxt.Contains('vb6_err_active = 1;')) { $bad += "S51 a raise must light the exception flag" }
+}
+if (-not $jumpsTxt) { $bad += "S51 cgen_jumps.cpp not found" }
+if ($jumpsTxt) {
+    if (-not $jumpsTxt.Contains('case OnErrorKind::GoToMinus1:')) { $bad += "S51 codegen needs the GoToMinus1 statement arm" }
+    if (-not $jumpsTxt.Contains('vb6_ErrGoToMinus1();')) { $bad += "S51 GoTo -1 must emit its runtime call" }
+    if (-not $jumpsTxt.Contains('if (!vb6_err_active) { vb6_RaiseError(20, NULL); }')) {
+        $bad += "S51 Resume without an active error must raise 20"
+    }
+    if (-not $jumpsTxt.Contains('vb6_err_in_handler = 1;')) { $bad += "S51 the handler landing must mark the handler body" }
+}
+$leave249 = 0
+foreach ($rel249 in @('src\backend\decl\cgen_decl_func.cpp', 'src\backend\decl\cgen_decl_proc.cpp', 'src\backend\decl\cgen_decl_prop.cpp')) {
+    $leave249 += ([regex]::Matches([IO.File]::ReadAllText((Join-Path $root $rel249)), 'vb6_ErrLeaveHandler\(\);')).Count
+}
+if ($leave249 -ne 4) { $bad += "S51 the four procedure exits must close the handler before RestoreErrState (found $leave249)" }
+if (@([regex]::Matches($runnerText, 'b272_err_goto_minus1\\B272Res\.vbp')).Count -ne 2) {
+    $bad += "S51 b272 is not run on both arches"
+}
+if ($bad.Count -ne 0) {    foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard, S48 the Join/Filter source, delimiter and element tiers, S49 the Replace suffix and omitted defaults, S50 the Replace invalid-argument abort)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard, S48 the Join/Filter source, delimiter and element tiers, S49 the Replace suffix and omitted defaults, S50 the Replace invalid-argument abort, S51 the On Error GoTo -1 teardown and the Resume error 20)"

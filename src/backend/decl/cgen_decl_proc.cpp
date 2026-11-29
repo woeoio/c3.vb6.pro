@@ -499,6 +499,8 @@ void CCodeGen::visit(SubDecl& node) {
 
         // P12.3: 恢复调用者的错误处理状态
     if (hasOnError_) {
+        // §11.249: 离开 handler 而未 Resume ⇒ 清 Err（真机 P255 D1/D2）。
+        c_.emitLine("vb6_ErrLeaveHandler();");
         c_.emitLine("vb6_RestoreErrState();");
     }
 

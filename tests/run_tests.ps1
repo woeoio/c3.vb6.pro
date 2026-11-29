@@ -1,4 +1,4 @@
-﻿# c3 编译器自动化测试框架
+# c3 编译器自动化测试框架
 # 用途: .\run_tests.ps1 [-Category <all|compile|run|syntax>] [-Verbose]
 #
 # 参数说明:
@@ -14569,7 +14569,13 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "V1=KEEP/5", "V2=KEEP/5", "L1=KEEP/5", "L2=KEEP/5", "N1=/0", "N2=/0", "N3=aaa/0", "N4=bbb/0", "L3=bb/0", "L4=aaa/0")
     Test-Vbp 'b271_replace_invalid_args' "$Tests\b271_replace_invalid_args\B271Res.vbp" $b271Needles
     Test-Vbp 'b271_replace_invalid_args_x86' "$Tests\b271_replace_invalid_args\B271Res.vbp" $b271Needles -Arch "x86"
-    # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
+    # §11.249: On Error GoTo -1 清 Err + 结异常态；没有未结异常时 Resume 报 20。
+    $b272Needles = @(
+        "G1a=5", "G1b=0", "G1c=swallowed/7", "G1d=0", "E1=reenter/2/9", "E1 done=0",
+        "E2=resume/20", "E2 done=0", "E3=resume/20", "E3 done=0", "E4=in/5", "E4 done=0",
+        "E5 done=0", "E6=resumed", "E6 done=20", "E7=in/7", "E7 done=7")
+    Test-Vbp 'b272_err_goto_minus1' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles
+    Test-Vbp 'b272_err_goto_minus1_x86' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles -Arch "x86"    # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
     # 3 宿主回归 EXIT=0, 8/8 探针形状通过。

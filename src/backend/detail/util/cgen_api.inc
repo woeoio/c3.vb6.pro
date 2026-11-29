@@ -179,6 +179,8 @@
     void visit(MidStmt& node) override;  // P18-A
     void visit(OnErrorStmt& node) override;
     void visit(ResumeStmt& node) override;
+    // §11.249: Resume 的「无未结异常 ⇒ 报 20」门口（声明与 cgen_jumps.cpp 里的定义配对）
+    void emitResumeNoErrorGate249();
     void visit(ErrorStmt& node) override;
     void visit(ExitStmt& node) override;
     void visit(CallStmt& node) override;
