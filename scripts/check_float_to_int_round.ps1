@@ -1,4 +1,4 @@
-# check_float_to_int_round.ps1 - 账 #248 的结构性哨兵 (只扫源码, 不起 cl)
+﻿# check_float_to_int_round.ps1 - 账 #248 的结构性哨兵 (只扫源码, 不起 cl)
 #
 # 为什么单开这一道: 浮点交给整数目标这一件事, 以前**有两条路两个答案** ——
 # 发码把 double 直接递进 vb6_ChkLong(int64_t)，C 在调用边界上截断 (`l = 7 / 2` ⇒ 3)；
