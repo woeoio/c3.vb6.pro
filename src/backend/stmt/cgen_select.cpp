@@ -353,7 +353,12 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 // 主语本身就是 `Null`（R3）也不抛：真机 `Select Case Null / Case Null` = `E/0`
                 // （Null 与 Null 相比只是 Null，没有向任何档折的必要）。
                 bool nullRaise257 = false;
-                if (isNilV257(cv.value.get()) && !cv.isIsClause && !cv.toValue
+                // §11.258 (第二百七十六刀): Null 标签不只裸 `Case Null` 那一形 ——
+                // `Case Is = Null` / `Case Is <> Null` / `Case 0 To Null` / `Case Null To 5`
+                // 在**定型主语**上真机也一样：进该支且 Err=94（P289/P290 的 C1..C6、C8、C10、
+                // C3/C4、D1..D4 逐格）。主语是 Null / Variant 时仍一动不动（C7/C9 的 `E/0`）。
+                const bool nilSide258 = isNilV257(cv.value.get()) || isNilV257(cv.toValue.get());
+                if (nilSide258
                     && testType != Vb6Type::Variant && !isNilV257(node.testExpr.get())) {
                     cond = "1";
                     nullRaise257 = true;
@@ -494,12 +499,13 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 return txt;
             };
 
-            if (isNilV257(cv.value.get()) && !cv.isIsClause && !cv.toValue) {
-                // §11.257 (第二百七十五刀): 串/浮点/整数承载的那条链上遇到 `Case Null` ——
+            const bool nilSide258b = isNilV257(cv.value.get()) || isNilV257(cv.toValue.get());
+            if (nilSide258b) {
+                // §11.258 (第二百七十六刀): 串/浮点/整数承载的那条链上遇到含 Null 的标签 ——
                 // 能走到这里的只有**串/浮点**主语（Variant 主语会被 nilLabel256 拉去
-                // 整枚承载那一支），真机 P287 R7/R8 都是 `N/94`：条件恒真、94 在体首抛。
-                // 以前这里发的是 `(float)(vb6_VariantNull())` / `vb6_StrCmpL(x, vb6_VariantNull())`
-                // —— 前者是 C2440（VARIANT→float 非法），后者是 C4047（VARIANT→wchar_t*）。
+                // 整枚承载那一支），真机 P289 C5/C6 与 P290 D2 都是 `94` 且进该支：条件恒真、
+                // 94 在体首抛。以前这里发的是 `(float)(vb6_VariantNull())` /
+                // `vb6_StrCmpL(x, vb6_VariantNull())` —— 前者 C2440、后者 C4047。
                 cond = "1";
                 nullRaiseInClause257b = true;
             } else if (cv.isIsClause) {

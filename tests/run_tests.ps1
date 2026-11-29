@@ -14679,6 +14679,15 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "R6|hit|94", "R7|N|94", "R8|N|94", "R9|N|94", "R10|N|94")
     Test-Vbp 'b280_three_value_logic' "$Tests\b280_three_value_logic\B280Res.vbp" $b280Needles
     Test-Vbp 'b280_three_value_logic_x86' "$Tests\b280_three_value_logic\B280Res.vbp" $b280Needles -Arch "x86"
+    # 账 §11.258 (第二百七十六刀): Null 标签不止裸 `Case Null` —— `Case Is <op> Null` 与
+    #   `Case a To Null` 在**定型**主语上同样「进该支且 Err=94」（真机 .temp/k258p 的 P289/P290）。
+    #   主语是 Null 或 Variant 时仍一动不动（C7/C9 的 `E/0`）；先命中的支获胜（D5 取 `Case 2`）。
+    $b281Needles = @(
+        "C1|is|94", "C2|is|94", "C3|hit|94", "C4|hit|94", "C5|is|94",
+        "C6|is|94", "C7|E|0", "C8|is|94", "C9|E|0", "C10|is|94",
+        "D1|is|94", "D2|hit|94", "D3|hit|94", "D4|is|94", "D5|2|0")
+    Test-Vbp 'b281_null_is_label' "$Tests\b281_null_is_label\B281Res.vbp" $b281Needles
+    Test-Vbp 'b281_null_is_label_x86' "$Tests\b281_null_is_label\B281Res.vbp" $b281Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
