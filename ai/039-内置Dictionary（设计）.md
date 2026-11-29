@@ -17664,3 +17664,56 @@ D6 in=5 / done=0   ← Resume Next 出 handler
   双档（x64/x86）与真机逐字一致；真机那一侧用同一份源码的 `Print #f` 孪生（`.temp/k249p/b272twin`）读数对表。
 - 门禁 **S51**：枚举 / 解析器 / 打印器 / RTL 三枚符号 / 发码门口 / `in_handler` 的主人 / 四个出口 / 双档注册。
 - 回归：`b252_onerror_goto0`、`b268_err_resume_shapes`、`b269_join_filter_null` 双档 0 缺针。
+## §11.250（第二百六十八刀）：`Option Compare Text` 的非 ASCII 折叠
+
+### 真机读数
+
+`Option Compare Text` 在 VB6 里是**两张脸**：
+
+- **比较脸**（`StrComp(...,vbTextCompare)`、`=`、`<`）：`CompareStringW` 的区域语言序。
+  `StrComp(ChrW(&HDF),"SS")` = 0、`ChrW(&HDF) = "SS"` = True、`StrComp(ChrW(&HE4),"z")` = -1
+  （`ß` 与 `SS` 判等、`ä` 排在 `z` **前**）。
+- **搜索/大小写/Like 脸**：逐字符折成大写再比。`InStr(1,"A"&ChrW(&HC4)&"BC",ChrW(&HE4))` = 2、
+  `InStrRev` = 2、`Split(...,vbTextCompare)` 切得开、`Replace` 在文本模块里 `Ä` 与 `ä` 两处都替、
+  `UCase(ChrW(&HE4))` = `Ä`、`UCase(ChrW(&HDF))` = `ß`（不动）、`Like` 折。
+
+旧实现把两张脸都写成 `towlower/towupper`（C 区域映射，只认 ASCII），于是非 ASCII 的搜索/大小写/Like
+全都不折：`InStr` 读 0（真机 2）、`UCase("ä")` 原样返回。本刀补的就是这一面。
+
+### 一处探针形状的坑（记下来）
+
+第一轮 P257 经 `Private Sub T(ByVal a As String, ByVal b As String)` 转一手读，
+`StrComp("ß","SS")` 读出 1（判不等），据此差点把比较脸也改成「逐字符折叠 + 码位序」。
+改**直调**复测同一条表达式（`P257.bas` 的 X1/X2 两格：局部变量与 `ChrW` 表达式各一）读回 0/True，
+与 `CompareStringW` 一致。另外 P256/P257 里那些非 ASCII **字面量**（`.bas` 是 UTF-8 无 BOM，
+被 VB6 按 ANSI 读）会变成双字节垃圾，O01..O03 那三行作废。最终口径只认 `ChrW` + 直调。
+
+### 实现
+
+- RTL 新增一对折叠函数（`src\rtl\core\vb6rtl\vb6rtl_string.c`，声明在 `vb6rtl_builtin.h`）：
+  `vb6_FoldUpper` / `vb6_FoldLower` —— ASCII 走算术快路，其余走 `RtlUpcaseUnicodeChar` /
+  `RtlDowncaseUnicodeChar`（ntdll 的朴素 Unicode 表；取不到时退 `LCMapStringEx` 不变区域）。
+- 换掉的口径（全部改为这两个函数）：
+  - `vb6_TextFind` / `vb6_TextFindRev` / `vb6_TextMatchAt`（搜索核，`Split`/`Replace`/`Filter` 都走它）；
+  - Like 引擎里的 5 处 `mode ? towlower(x) : x`；
+  - `vb6_UCase` / `vb6_LCase`；
+  - `vb6rtl_compat.c` 的 `StrConv(vbUpperCase/vbLowerCase/vbProperCase)`。
+- **没动**比较脸：`vb6_TextCmpSpan` 仍是 `CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE)`，
+  只把它的非 Windows 退路从 `towlower` 换成 `vb6_FoldUpper`。
+
+### 夹具与门禁
+
+- `tests\b273_text_fold_nonascii\`（`B273Main.bas` + `B273Res.vbp`）：18 格（K1..K18），
+  全部用 `ChrW` 构造非 ASCII、用 `AscW` 断言大小写结果，避开文本文件的码页转换；
+  双档（x64/x86）与真机孪生（`.temp/k250p/b273twin`）逐字一致。
+- 门禁 **S52**：两枚折叠函数有声明、比较脸仍在 `CompareStringW`、搜索/Like/UCase/LCase/StrConv
+  不再出现 `towlower/towupper`、折叠函数至少被 8 处调用、b273 双档注册；
+  同时把 S38 的「按字符折大小写」判据从 `towlower(` 改判 `vb6_FoldUpper(`。
+- 回归：`b260_search_text_nul`、`b261_replace_nul`、`b262_like_star_nul`、`b267_split_edges`、
+  `b269_join_filter_null` 双档读数不变。
+
+### 已知差异（不追）
+
+VB6 会把 ANSI 码页不可映射的字符压成 `?` 或近似字母，于是 `ﬁ` vs `FI`、`ǅ` vs `ǆ`、`İ` vs `j`
+在真机上「判等 / 按 ANSI 序」；C3 是 Unicode 口径，按 MEMORY 的纪律以 TwinBASIC 为准，不收这几格。
+同理 `StrConv(ChrW(&HE4), vbUpperCase)` 在 cp936 真机读 63（`?`）而 C3 读 196 —— 属编码族。
