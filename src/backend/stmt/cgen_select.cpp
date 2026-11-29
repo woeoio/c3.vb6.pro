@@ -145,17 +145,18 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     // （`Select Case 1 / Case Null`）的读数是「进该支且 Err=94」；本刀只做到
     // 「Null 谁也不等、不报错」，A4 那一格仍差额，记在账里等下一刀。
     bool nilLabel256 = false;
+    // §11.257 (第二百七十五刀): Null 标签的判据提到外面 —— 下面 `Case Null` 抛 94 那一支也要问它。
+    auto isNilV257 = [](const Expr* e) -> bool {
+        if (!e) return false;
+        if (e->kind == ASTNodeKind::LiteralExpr)
+            return static_cast<const LiteralExpr&>(*e).literalKind == LiteralKind::Null;
+        if (e->kind == ASTNodeKind::IdentifierExpr)
+            return Symbol::toLower(static_cast<const IdentifierExpr&>(*e).name) == "null";
+        return false;
+    };
     for (auto& cc256 : node.cases) {
         for (auto& v256 : cc256->values) {
-            auto isNil256 = [](const Expr* e) -> bool {
-                if (!e) return false;
-                if (e->kind == ASTNodeKind::LiteralExpr)
-                    return static_cast<const LiteralExpr&>(*e).literalKind == LiteralKind::Null;
-                if (e->kind == ASTNodeKind::IdentifierExpr)
-                    return Symbol::toLower(static_cast<const IdentifierExpr&>(*e).name) == "null";
-                return false;
-            };
-            if (isNil256(v256.value.get()) || isNil256(v256.toValue.get())) { nilLabel256 = true; break; }
+            if (isNilV257(v256.value.get()) || isNilV257(v256.toValue.get())) { nilLabel256 = true; break; }
         }
         if (nilLabel256) break;
     }
@@ -304,6 +305,8 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             }
         };
         std::vector<std::string> clauseConds;
+        // §11.257: 本支里有没有 `Case Null`（定型主语那一档）—— 命中后要在**体首**抛 94。
+        std::vector<bool> clauseNullRaise257;
         std::vector<std::string> labelDecls;
         /* 比较出口的选择（唯一一处）：标签是**静态类型**的字面量 ⇒ 主语换成标签那一档再比
            （vb6_VarSelCmp*）；标签本身是 Variant 槽 ⇒ Variant-Variant 那一档（vb6_VarCmp*）。
@@ -337,9 +340,24 @@ void CCodeGen::visit(SelectCaseStmt& node) {
 
         for (auto& caseClause : node.cases) {
             std::string combinedCond;
+            bool nullRaiseInClause257 = false;
             for (auto& cv : caseClause->values) {
                 std::string cond;
-                if (cv.isIsClause) {
+                // §11.257 (第二百七十五刀): `Case Null` 在**定型**主语上恒「命中」且 Err=94。
+                // 真机读数 (.temp/k257p 的 P287/P288)：
+                //   R7 Double / R8 String / R10 Boolean / A4 Integer 主语 ⇒ `N/94`；
+                //   R4/R5 **Variant** 主语（里面是 Null 还是 1）⇒ `E/0`，一动不动。
+                // 所以条件直接发 `1`（恒进该支），94 在体首抛 —— 抛在体首而不是条件里，
+                // 是因为 `Resume Next` 的落点（vb6_err_resume_next_point）必须在**这一支体内**；
+                // 发在条件里时那个号还停在「进整条链之前」（R9 的第二支就会落到第一支）。
+                // 主语本身就是 `Null`（R3）也不抛：真机 `Select Case Null / Case Null` = `E/0`
+                // （Null 与 Null 相比只是 Null，没有向任何档折的必要）。
+                bool nullRaise257 = false;
+                if (isNilV257(cv.value.get()) && !cv.isIsClause && !cv.toValue
+                    && testType != Vb6Type::Variant && !isNilV257(node.testExpr.get())) {
+                    cond = "1";
+                    nullRaise257 = true;
+                } else if (cv.isIsClause) {
                     if (cv.hasRelOp && cv.value) {
                         emitExpr(*cv.value);
                         std::string rightVal = std::move(lastExpr_);
@@ -368,7 +386,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 }
                 if (!combinedCond.empty()) combinedCond += " || ";
                 combinedCond += "(" + cond + ")";
+                if (nullRaise257) nullRaiseInClause257 = true;
             }
+            clauseNullRaise257.push_back(nullRaiseInClause257);
             clauseConds.push_back(combinedCond);
         }
 
@@ -382,6 +402,16 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 c_.emitLine("} else if (" + clauseConds[ci] + ") {");
             }
             c_.indent();
+            // §11.257: `Case Null` 那一支的 94 —— 发在体首（自己的 resume 点之后），
+            // 于是 `Resume Next` 正好落在**本支**的下一条，与真机 R9 同形。
+            if (clauseNullRaise257[ci] && inProtectedBlock_) {
+                const int ptNull257 = resumePointCounter_++;
+                c_.emitLine("vb6_resume_" + std::to_string(ptNull257) + ":;");
+                c_.emitLine("vb6_err_resume_point = " + std::to_string(ptNull257) + ";");
+                c_.emitLine("vb6_err_resume_next_point = " + std::to_string(ptNull257 + 1) + ";");
+                dispatchPoints_.push_back(ptNull257);
+                c_.emitLine("vb6_ErrRaiseNumber(94);");
+            }
             emitStmtList(node.cases[ci]->body);
             c_.dedent();
         }
@@ -418,9 +448,12 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     // TranslateMessage("px")` 一族 12 条）。变体档那条链早就按这个次序做
     // （见上面 labelDecls 的注释），这里与它对齐；没有物化语句时发码逐字节不变。
     std::vector<std::string> clauseConds;
+    // §11.257: 串/浮点承载那一链上「本支有 `Case Null`」的标记（94 在体首抛）。
+    std::vector<bool> clauseNullRaise257;
     for (auto& caseClause : node.cases) {
         // 构建条件: 同一Case子句的多个值用||连接 (Case 1, 2, 3 → val==1 || val==2 || val==3)
         std::string combinedCond;
+        bool nullRaiseInClause257b = false;
 
         for (size_t vi = 0; vi < caseClause->values.size(); vi++) {
             auto& cv = caseClause->values[vi];
@@ -461,7 +494,15 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 return txt;
             };
 
-            if (cv.isIsClause) {
+            if (isNilV257(cv.value.get()) && !cv.isIsClause && !cv.toValue) {
+                // §11.257 (第二百七十五刀): 串/浮点/整数承载的那条链上遇到 `Case Null` ——
+                // 能走到这里的只有**串/浮点**主语（Variant 主语会被 nilLabel256 拉去
+                // 整枚承载那一支），真机 P287 R7/R8 都是 `N/94`：条件恒真、94 在体首抛。
+                // 以前这里发的是 `(float)(vb6_VariantNull())` / `vb6_StrCmpL(x, vb6_VariantNull())`
+                // —— 前者是 C2440（VARIANT→float 非法），后者是 C4047（VARIANT→wchar_t*）。
+                cond = "1";
+                nullRaiseInClause257b = true;
+            } else if (cv.isIsClause) {
                 // Case Is > 0 → tempVar > 0 (比较符在 cv.relOp, 右操作数在 cv.value)
                 if (cv.hasRelOp && cv.value) {
                     emitExpr(*cv.value);
@@ -526,6 +567,7 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             combinedCond += "(" + cond + ")";
         }
 
+        clauseNullRaise257.push_back(nullRaiseInClause257b);
         clauseConds.push_back(combinedCond);
     }
 
@@ -538,6 +580,14 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             c_.emitLine("} else if (" + clauseConds[ci] + ") {");
         }
         c_.indent();
+        if (clauseNullRaise257[ci] && inProtectedBlock_) {
+            const int ptNull257b = resumePointCounter_++;
+            c_.emitLine("vb6_resume_" + std::to_string(ptNull257b) + ":;");
+            c_.emitLine("vb6_err_resume_point = " + std::to_string(ptNull257b) + ";");
+            c_.emitLine("vb6_err_resume_next_point = " + std::to_string(ptNull257b + 1) + ";");
+            dispatchPoints_.push_back(ptNull257b);
+            c_.emitLine("vb6_ErrRaiseNumber(94);");
+        }
         emitStmtList(node.cases[ci]->body);
         c_.dedent();
     }

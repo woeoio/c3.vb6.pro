@@ -285,6 +285,21 @@ void CCodeGen::visit(UnaryExpr& node) {
                 lastExpr_ = "vb6_ComResultToNot(" + operand + ")";
                 break;
             }
+            // §11.257 (第二百七十五刀): `Not <Null 能力操作数>` —— 真机 P283 G7
+            // `Not (Trim(Null) = "")` 交回 **Null**（以前落到下面的 `!= 0 ? 0 : -1` ⇒ False）。
+            // 用同一张真值表的 Imp 形: `x Imp False` = `~x`，而 Null 侧仍按表折成 Null。
+            if (node.operand) {
+                std::string notBox257 = nullGuardBoxV255(node.operand.get(), operand);
+                if (!notBox257.empty()) {
+                    int notLitType257 = 0;
+                    const Vb6Type nt257 = inferExprType(*node.operand);
+                    if (nt257 == Vb6Type::Boolean) notLitType257 = 1;
+                    else if (nt257 == Vb6Type::Integer) notLitType257 = 2;
+                    lastExpr_ = "vb6_VarLogicNullVB(4, " + notBox257 + ", 1, vb6_VariantEmpty(), 0, 0, "
+                              + std::to_string(notLitType257) + ")";
+                    break;
+                }
+            }
             // Not False = True(-1). 理由见 exprYieldsVbBoolean() 注释.
             if (node.operand && exprYieldsVbBoolean(*node.operand)) {
                 lastExpr_ = "((((int32_t)(" + operand + ")) != 0) ? 0 : -1)";

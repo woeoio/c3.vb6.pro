@@ -607,6 +607,15 @@ vb6_VARIANT vb6_VarConcatNullVV(vb6_VARIANT a, vb6_VARIANT b);
 
 vb6_VARIANT vb6_VarLogicNullV(int32_t op, vb6_VARIANT* a, vb6_VARIANT* b,
                               int32_t litBits, int32_t mask, int32_t litType);
+/* §11.257 (第二百七十五刀): 同一张真值表的**按值**入口。
+   操作数是「比较结果 / Null 字面量」时没有槽可指（`(Trim(Null) = "") Or True`），
+   而 rvalue 取不到地址 —— 于是整枚传入。aKind/bKind: 1 = 那一侧是变体值，0 = 用 litBits。
+   ⚠ 本出口**不碰所有权**（两枚实参只读：调用方交的可能是槽的浅拷贝）。
+   Null 那一半的分派仍归 vb6_VarLogicNullV 一处；这里只补「两侧都不是 Null 时
+   结果档跟操作数走」这一条（真机 P283: `(Trim(Null)="") Or True` 交回的是
+   Boolean True，不是 Long -1）。 */
+vb6_VARIANT vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, int32_t aKind, vb6_VARIANT b,
+                               int32_t bKind, int32_t litBits, int32_t litType);
 vb6_VARIANT vb6_VarSubV(vb6_VARIANT a, vb6_VARIANT b);
 vb6_VARIANT vb6_VarMulV(vb6_VARIANT a, vb6_VARIANT b);
 vb6_VARIANT vb6_VarDivV(vb6_VARIANT a, vb6_VARIANT b);

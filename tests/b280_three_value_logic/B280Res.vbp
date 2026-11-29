@@ -1,0 +1,5 @@
+Type=Exe
+Module=B280Main; B280Main.bas
+Startup="Sub Main"
+ExeName32="B280Res.exe"
+Name="B280Res"

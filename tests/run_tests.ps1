@@ -14663,6 +14663,22 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "S1|2|0", "S2|a|0", "S3|2|0", "S4|10|0", "S5|hit|0", "S6|miss|0")
     Test-Vbp 'b279_null_branch' "$Tests\b279_null_branch\B279Res.vbp" $b279Needles
     Test-Vbp 'b279_null_branch_x86' "$Tests\b279_null_branch\B279Res.vbp" $b279Needles -Arch "x86"
+    # 账 §11.257 (第二百七十五刀): 三值逻辑 + `Case Null` 的 94 + IIf 答被选中那一支的子类型。
+    # 真机读数 (.temp/k257p 的 P287/P288，VB6Mini)：
+    #   G: Or 有真则真、And 有假则假、Xor 任一 Null 即 Null、Not Null = Null；
+    #   A4/R6..R10: 定型主语 + `Case Null` ⇒ **进该支且 Err=94**；R6 是多值标签；
+    #   R3/R4/R5: 主语是 Null 或 Variant ⇒ 落 Case Else、Err=0（不抛）；
+    #   T: IIf 交回**被选中那一支自己的子类型**（Boolean 不许压成 -1）。
+    $b280Needles = @(
+        "A4|N|94",
+        "G1|True|0", "G2|NULL|0", "G3|NULL|0", "G4|False|0", "G5|NULL|0",
+        "G6|NULL|0", "G7|NULL|0", "G8|True|0", "G9|NULL|0", "G10|NULL|0",
+        "T1|True|0", "T2|False|0", "T3|True|0", "T4|-1|0", "T5|T|0", "T6|5|0",
+        "T7|1|0", "T8|True|0", "T9|2|0", "T10|True|0", "T11|True|0", "T12|True|0",
+        "R1|hit|0", "R2|hit|0", "R3|E|0", "R4|E|0", "R5|E|0",
+        "R6|hit|94", "R7|N|94", "R8|N|94", "R9|N|94", "R10|N|94")
+    Test-Vbp 'b280_three_value_logic' "$Tests\b280_three_value_logic\B280Res.vbp" $b280Needles
+    Test-Vbp 'b280_three_value_logic_x86' "$Tests\b280_three_value_logic\B280Res.vbp" $b280Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

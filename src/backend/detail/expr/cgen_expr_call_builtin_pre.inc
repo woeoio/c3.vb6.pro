@@ -143,7 +143,14 @@
                 const bool iifBstrAny = isBstrResult(trueVal) || isBstrResult(falseVal);
                 const bool iifNarrowDiff =
                     isNarrowIntExpr(node.positional[1].get()) != isNarrowIntExpr(node.positional[2].get());
-                if (!iifBstrAny && (iifNarrowDiff || iifIsNullLit(1) || iifIsNullLit(2))) {
+                // §11.257 (第二百七十五刀): 任一支是 **Boolean** 也要走 Variant 那一形 ——
+                // 真机 P286 读数：`IIf(1, True, False)` = Boolean True、`IIf(1, True, 1)` = True，
+                // 而 Long 那一形把 Boolean 压成 -1（打出来是 "-1"）。
+                // 口径与上面那一段同一句：「IIf 答被选中那一支自己的子类型」。
+                const bool iifBoolAny =
+                    (node.positional[1] && inferExprType(*node.positional[1]) == Vb6Type::Boolean)
+                    || (node.positional[2] && inferExprType(*node.positional[2]) == Vb6Type::Boolean);
+                if (!iifBstrAny && (iifNarrowDiff || iifBoolAny || iifIsNullLit(1) || iifIsNullLit(2))) {
                     lastExpr_ = "vb6_IIfVariant(" + cond + ", "
                         + wrapVariantValue(node.positional[1].get(), trueVal) + ", "
                         + wrapVariantValue(node.positional[2].get(), falseVal) + ")";

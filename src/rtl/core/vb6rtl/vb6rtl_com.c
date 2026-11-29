@@ -1550,6 +1550,52 @@ vb6_VARIANT vb6_VarLogicNullV(int32_t op, vb6_VARIANT* a, vb6_VARIANT* b,
     }
 }
 
+/* §11.257 (第二百七十五刀): 三值逻辑的**按值**入口 —— `(Trim(Null) = "") Or True` /
+   `Null And True` 这一族，操作数没有槽可指。真机 P283 读数（VB6Mini）：
+     G1 (Trim(Null)="") Or True   = True      G2 …Or False  = Null
+     G3 …And True = Null                      G4 …And False = False
+     G5 …Xor True = Null                      G6 …Xor False = Null
+     G8 Null Or True = True                   G9 Null And True = Null
+   1) Null 那一半**不在这里重写**：直接把两侧当槽（by-value 的也交地址）
+      派给 vb6_VarLogicNullV —— 真值表只有一份主人。
+   2) 两侧都不是 Null 时补一条：**结果档跟操作数走**（两侧 Boolean ⇒ Boolean,
+      两侧 Integer ⇒ Integer, 其余 Long）。旧路一律 Long，于是
+      `r = (Trim(Null)="") Or True` 装成 Long -1、打出来是 "-1" 而真机是 "True"。
+   ⚠ 两枚实参**只读**：调用方传进来的可能是槽的浅拷贝（BSTR 仍归槽主），
+      这一层一个都不许 Clear。 */
+vb6_VARIANT vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, int32_t aKind, vb6_VARIANT b,
+                               int32_t bKind, int32_t litBits, int32_t litType) {
+    const int aNull = aKind && a.vt == vb6_vtNull;
+    const int bNull = bKind && b.vt == vb6_vtNull;
+    if (aNull || bNull) {
+        vb6_VARIANT* pa = aKind ? &a : (vb6_VARIANT*)0;
+        vb6_VARIANT* pb = bKind ? &b : (vb6_VARIANT*)0;
+        return vb6_VarLogicNullV(op, pa, pb, litBits,
+                                 (aKind ? 1 : 0) | (bKind ? 2 : 0), litType);
+    }
+    {
+        const int32_t av = aKind ? vb6_VariantToLong(a) : litBits;
+        const int32_t bv = bKind ? vb6_VariantToLong(b) : litBits;
+        int32_t r;
+        switch (op) {
+            case 2:  r = av ^ bv; break;
+            case 3:  r = ~(av ^ bv); break;
+            case 4:  r = (~av) | bv; break;
+            case 1:  r = av & bv; break;
+            default: r = av | bv; break;
+        }
+        {
+            const int aB = aKind ? (a.vt == vb6_vtBoolean) : (litType == 1);
+            const int bB = bKind ? (b.vt == vb6_vtBoolean) : (litType == 1);
+            const int aI = aKind ? (a.vt == vb6_vtInteger) : (litType == 2);
+            const int bI = bKind ? (b.vt == vb6_vtInteger) : (litType == 2);
+            if (aB && bB) return vb6_VariantBool((int16_t)r);
+            if (aI && bI) return vb6_VariantInt((int16_t)r);
+            return vb6_VariantLong(r);
+        }
+    }
+}
+
 /* Fix 084f: Variant数组嵌套索引按值版本 (见 vb6rtl.h 说明) */
 vb6_VARIANT vb6_VariantArrayGetVal(vb6_VARIANT v, int32_t index) {
     return vb6_VariantArrayGet(&v, index);

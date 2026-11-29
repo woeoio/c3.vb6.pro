@@ -1691,7 +1691,55 @@ if (@([regex]::Matches($runnerText, 'b279_null_branch\\B279Res\.vbp')).Count -ne
 foreach ($n59 in @('"A1\|E\|0"', '"H1\|2\|0"', '"H6\|NULL\|0"')) {
     if (-not $runnerText.Contains($n59.Replace('\|','|'))) { $bad += ("S59 b279 的这格没在册: " + $n59) }
 }
+# ---- S60: 三值逻辑 + `Case Null` 的 94 + IIf 的子类型 (账 §11.257, 第二百七十五刀) ----
+# 真机 (.temp/k257p 的 P287/P288): Or 有真则真 / And 有假则假 / Xor 任一 Null 即 Null /
+# Not Null = Null；**定型**主语 + `Case Null` ⇒ 进该支且 Err=94；主语是 Null 或 Variant
+# ⇒ Case Else、Err=0；IIf 交回**被选中那一支自己的子类型**（Boolean 不许压成 -1）。
+$rtlVar257 = [IO.File]::ReadAllText((Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_variant.h'))
+$rtlCom257 = [IO.File]::ReadAllText((Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_com.c'))
+if (-not $rtlVar257.Contains('vb6_VarLogicNullVB(')) { $bad += "S60 三值逻辑的按值入口没在 RTL 头部声明" }
+if (-not $rtlCom257.Contains('vb6_VARIANT vb6_VarLogicNullVB(')) { $bad += "S60 按值入口没实现" }
+$vbBody257 = ''
+$si257 = $rtlCom257.IndexOf('vb6_VARIANT vb6_VarLogicNullVB(')
+if ($si257 -ge 0) {
+    $ei257 = $rtlCom257.IndexOf('/* Fix 084f', $si257)
+    if ($ei257 -gt $si257) { $vbBody257 = $rtlCom257.Substring($si257, $ei257 - $si257) }
+}
+if ($vbBody257 -ne '' -and -not $vbBody257.Contains('return vb6_VarLogicNullV(op, pa, pb, litBits,')) {
+    $bad += "S60 Null 那一半没派回同表的指针形（真值表不许有第二份）"
+}
+if ($vbBody257 -match 'VariantClear|VariantRelease') {
+    $bad += "S60 按值入口动手清了实参（调用方交进来的可能是槽的浅拷贝）"
+}
+$ctrl257 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\cgen_util_ctrl.cpp'))
+foreach ($k60a in @('vb6_VarLogicNullVB(', 'isNumText257',
+                    'nullGuardBoxV255(be257.left.get(), left)', 'nullGuardBoxV255(be257.right.get(), right)')) {
+    if (-not $ctrl257.Contains($k60a)) { $bad += ("S60 逻辑站没接按值侧: " + $k60a) }
+}
+$expr257 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\expr\cgen_expr.cpp'))
+if (-not $expr257.Contains('vb6_VarLogicNullVB(4, ')) { $bad += "S60 `Not <Null 能力操作数>` 没走同表" }
+if (-not $expr257.Contains('nullGuardBoxV255(node.operand.get(), operand)')) {
+    $bad += "S60 `Not` 那一支没问 §11.255 的装箱入口"
+}
+$sel257 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\stmt\cgen_select.cpp'))
+foreach ($k60b in @('vb6_ErrRaiseNumber(94)', 'clauseNullRaise257',
+                    'testType != Vb6Type::Variant && !isNilV257(node.testExpr.get())')) {
+    if (-not $sel257.Contains($k60b)) { $bad += ("S60 `Case Null` 没接: " + $k60b) }
+}
+if (@([regex]::Matches($sel257, 'vb6_ErrRaiseNumber\(94\)')).Count -ne 2) {
+    $bad += "S60 94 不在两条承载链的各一处（多一处就多一档口径）"
+}
+$iif257 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\detail\expr\cgen_expr_call_builtin_pre.inc'))
+if (-not $iif257.Contains('iifBoolAny')) { $bad += "S60 IIf 的 Boolean 子类型档没接" }
+$inc257 = [IO.File]::ReadAllText((Join-Path $root 'src\backend\detail\expr\cgen_variant_slot_prefixes.inc'))
+if (-not $inc257.Contains('vb6_VarLogicNullVB(')) { $bad += "S60 派生前缀表没重跑（gen_variant_slot_prefixes.ps1）" }
+if (@([regex]::Matches($runnerText, 'b280_three_value_logic\\B280Res\.vbp')).Count -ne 2) {
+    $bad += "S60 b280 is not run on both arches"
+}
+foreach ($n60 in @('"A4|N|94"', '"G7|NULL|0"', '"R6|hit|94"', '"T8|True|0"', '"R5|E|0"')) {
+    if (-not $runnerText.Contains($n60)) { $bad += ("S60 b280 的这格没在册: " + $n60) }
+}
 if ($bad.Count -ne 0) {    foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard, S48 the Join/Filter source, delimiter and element tiers, S49 the Replace suffix and omitted defaults, S50 the Replace invalid-argument abort, S51 the On Error GoTo -1 teardown and the Resume error 20, S52 the non-ASCII text folding on the search, case and Like faces, S53 the Join/Filter element-type gates and the unallocated-array face, S54 the substring/search argument edges and their statement abort, S55 the Val integer-literal tiers, the D exponent and the Trim-family Null propagation, S56 the comparison-station Null propagation for by-value Variant call results, S57 Null into scalar targets and condition positions, S58 the Null-as-argument gate on comparison stations, S59 Null into IIf conditions and Select Case subjects/labels)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules, S47 the error-frame statement guard, S48 the Join/Filter source, delimiter and element tiers, S49 the Replace suffix and omitted defaults, S50 the Replace invalid-argument abort, S51 the On Error GoTo -1 teardown and the Resume error 20, S52 the non-ASCII text folding on the search, case and Like faces, S53 the Join/Filter element-type gates and the unallocated-array face, S54 the substring/search argument edges and their statement abort, S55 the Val integer-literal tiers, the D exponent and the Trim-family Null propagation, S56 the comparison-station Null propagation for by-value Variant call results, S57 Null into scalar targets and condition positions, S58 the Null-as-argument gate on comparison stations, S59 Null into IIf conditions and Select Case subjects/labels, S60 the three-valued logic table, the `Case Null` error 94 and the IIf selected-branch subtype)"

@@ -104,6 +104,11 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_VCmpNullVVal",     0, '1', "write" },
         { "vb6_VCmpNullVVal2",    0, '1', "write" },
         { "vb6_VCmpNullVVal2",    1, '1', "write" },
+        // §11.257 (第二百七十五刀): 按值入口把两枚形参取址交给同表那枚（`&a`/`&b`）——
+        // 派生侧于是给 '1'/'write'（与上面 VCmpNullVVal 同形）。两枚实参都是调用方交的
+        // **浅拷贝**，本函数一个都不清（RTL 里有断言式注释）⇒ 这两格不提名。
+        { "vb6_VarLogicNullVB",   1, '1', "write" },
+        { "vb6_VarLogicNullVB",   3, '1', "write" },
         { "vb6_VariantIdentity",  0, '1', "ret" },
         { "vb6_VariantSetCopyChecked",0, '1', "ret" },
         { "vb6_VariantString",    0, '1', "store" },
@@ -307,6 +312,10 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_VCmpNullVVal",
         "vb6_VCmpNullVVal2",
         "vb6_VarLogicNullV",
+        // §11.257 (第二百七十五刀): 同一张三值逻辑表的**按值**入口 —— 也交出一枚新造的
+        // VARIANT（Null 那一半派回上面那枚，结果档跟操作数走）。两个名单（owned /
+        // VARIANT 子集）同登记，否则 K13 说「发码侧会放掉一枚它证明不是新造的值」。
+        "vb6_VarLogicNullVB",
         "vb6_CurDir",
         "vb6_CVErr",
         "vb6_DecimalToBSTR",
@@ -460,6 +469,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_VCmpNullVVal",
         "vb6_VCmpNullVVal2",
         "vb6_VarLogicNullV",
+        "vb6_VarLogicNullVB", // §11.257: 同上，按值入口那一枚
         "vb6_LoadResString",
         "vb6_VarAddV",
         "vb6_VarDivV",

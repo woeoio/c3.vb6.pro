@@ -271,6 +271,8 @@ vb6_VariantToSafeArray1D|0	0		0	open	VARIANT
 vb6_VariantToSafeArray1DJoin|0	0		0	open	VARIANT
 vb6_VariantToSafeArray1DStrict|0	0		0	open	VARIANT
 vb6_VariantToString|0	0	handoff-reads:vb6_CStr	0	open	VARIANT
+vb6_VarLogicNullVB|1	1	write	0	open	VARIANT
+vb6_VarLogicNullVB|3	1	write	0	open	VARIANT
 vb6_VarMulV|0	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarMulV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarNegV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
@@ -435,6 +437,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_VariantULong VARIANT
 [own] vb6_VariantULongLong VARIANT
 [own] vb6_VarLogicNullV VARIANT
+[own] vb6_VarLogicNullVB VARIANT
 [own] vb6_VarMulV VARIANT
 [own] vb6_VarNegV VARIANT
 [own] vb6_VarNotV VARIANT

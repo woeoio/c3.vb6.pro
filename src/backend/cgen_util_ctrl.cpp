@@ -4461,6 +4461,8 @@ std::string CCodeGen::cgNullGuardLogicV(const ASTNode* node, const std::string& 
     default: return std::string();
     }
     if (cExpr.find("vb6_VarLogicNullV(") != std::string::npos) return std::string();
+    // §11.257: 按值那一形是 `vb6_VarLogicNullVB(`，上面那一条前缀盖不住它（多一个 B）。
+    if (cExpr.find("vb6_VarLogicNullVB(") != std::string::npos) return std::string();
 
     size_t s = 0;
     // 只跳空格：不能跳 ( —— 裸形的首字符就是配对括号，跳掉它前缀判据就全部落空
@@ -4558,13 +4560,38 @@ std::string CCodeGen::cgNullGuardLogicV(const ASTNode* node, const std::string& 
     const std::string idR = slotOfSide(right);
     const std::string litL = idL.empty() ? litOfSide(left) : std::string();
     const std::string litR = idR.empty() ? litOfSide(right) : std::string();
-    if (idL.empty() && litL.empty()) return std::string();
-    if (idR.empty() && litR.empty()) return std::string();
+
+    // §11.257 (第二百七十五刀): 「按值」那一侧 —— 比较结果与 Null 字面量没有槽可指。
+    // `litOfSide` 只比前缀不验内容，`(int32_t)((-(vb6_StrCmpL(...) == 0)))` 也会被当成
+    // 「字面档」交回（G1..G7 静默不命中就是这里）⇒ 这一层另判「是不是真数字」。
+    // 前缀认上但不是数字的侧（`(int32_t)(x)`）不能改道，否则旧形状会变。
+    auto isNumText257 = [](const std::string& v) -> bool {
+        std::string core = v;
+        if (core.size() >= 2 && core.front() == '(' && core.back() == ')')
+            core = core.substr(1, core.size() - 2);
+        if (core.empty()) return false;
+        for (char ch : core) {
+            if (!((ch >= '0' && ch <= '9') || ch == '-' || ch == '+')) return false;
+        }
+        return true;
+    };
+    const std::string numL = isNumText257(litL) ? litL : std::string();
+    const std::string numR = isNumText257(litR) ? litR : std::string();
+    const std::string numLit257 = !numL.empty() ? numL : (!numR.empty() ? numR : std::string("0"));
+
+    // 判据只问 §11.255 那枚装箱入口（`nullGuardBoxV255`），不另立一份。
+    const auto& be257 = static_cast<const BinaryExpr&>(*node);
+    std::string boxL, boxR;
+    if (idL.empty() && numL.empty()) boxL = nullGuardBoxV255(be257.left.get(), left);
+    if (idR.empty() && numR.empty()) boxR = nullGuardBoxV255(be257.right.get(), right);
+    const bool anyByValue257 = !boxL.empty() || !boxR.empty();
+
+    if (idL.empty() && litL.empty() && boxL.empty()) return std::string();
+    if (idR.empty() && litR.empty() && boxR.empty()) return std::string();
     const std::string slotA = idL.empty() ? "(vb6_VARIANT*)0" : ("&" + idL);
     const std::string slotB = idR.empty() ? "(vb6_VARIANT*)0" : ("&" + idR);
     const std::string lit = !litL.empty() ? litL : (!litR.empty() ? litR : "0");
     const int mask = (idL.empty() ? 0 : 1) | (idR.empty() ? 0 : 2);
-    if (mask == 0) return std::string();
     // 字面量那一侧的静态类型：VB6 里 `Null Or True` = Boolean True、`Null And False`
     // = Boolean False，而 C 的 `(int32_t)((-1))` 分不出 Boolean 与整数 ⇒ 在发码时问 AST。
     int litIsBool = 0;
@@ -4600,9 +4627,28 @@ std::string CCodeGen::cgNullGuardLogicV(const ASTNode* node, const std::string& 
             }
         }
     }
-    return "vb6_VarLogicNullV(" + std::to_string(opCode) + ", " + slotA + ", "
-         + slotB + ", " + lit + ", " + std::to_string(mask) + ", "
-         + std::to_string(litIsBool) + ")";
+    if (!anyByValue257) {
+        if (mask == 0) return std::string();
+        return "vb6_VarLogicNullV(" + std::to_string(opCode) + ", " + slotA + ", "
+             + slotB + ", " + lit + ", " + std::to_string(mask) + ", "
+             + std::to_string(litIsBool) + ")";
+    }
+    /* §11.257: 至少一侧是**按值**的（比较结果 / Null 字面量）⇒ 走同表的按值入口。
+       槽那一侧整枚浅拷（只读）、字面量那一侧走 litBits(用 `vb6_VariantEmpty()` 占位)。 */
+    {
+        auto sideVal257 = [](const std::string& idTxt, const std::string& boxTxt)
+            -> std::pair<std::string, int> {
+            if (!idTxt.empty()) return std::make_pair(idTxt, 1);
+            if (!boxTxt.empty()) return std::make_pair(boxTxt, 1);
+            return std::make_pair(std::string("vb6_VariantEmpty()"), 0);
+        };
+        const auto av = sideVal257(idL, boxL);
+        const auto bv = sideVal257(idR, boxR);
+        if (av.second == 0 && bv.second == 0) return std::string();
+        return "vb6_VarLogicNullVB(" + std::to_string(opCode) + ", " + av.first + ", "
+             + std::to_string(av.second) + ", " + bv.first + ", " + std::to_string(bv.second)
+             + ", " + numLit257 + ", " + std::to_string(litIsBool) + ")";
+    }
 }
 
 std::string CCodeGen::wrapVariantValue(ASTNode* valueNode, const std::string& cExpr) const {
