@@ -459,8 +459,13 @@ static BSTR vb6_SA_ReadFilterText(struct vb6_SafeArray1D* arr, int32_t index,
             return NULL;
         }
         if (v.vt == vb6_vtDispatch || v.vt == VT_UNKNOWN) {
+            // §11.251 (第二百六十九刀): 对象元素 ⇒ **450**（真机 P262 O1:
+            //   `Filter(Array(New Collection, "a"), "a")` 报 450，目标不动）。
+            //   旧形静默当"无文本"、只把 "a" 过滤出来（读数 UB=0|[a]/0）。
             if (hasText) *hasText = 0;
-            return vb6_BSTR_Empty();
+            vb6_ErrRaise(450, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Wrong number of arguments or invalid property assignment"));
+            return NULL;
         }
     } else {
         switch (arr->elemType) {
@@ -545,6 +550,18 @@ struct vb6_SafeArray1D* vb6_Filter(struct vb6_SafeArray1D* source, BSTR match, i
         vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
                      vb6_BSTR_FromStr(L"Type mismatch"));
         return NULL;  /* 不可达 */
+    }
+    // §11.251 (第二百六十九刀): 源的元素类型只认 String()/Variant()。
+    //   真机 P264 A9: `Dim la(2) As Long` 的 `Filter(la, "1")` ⇒ **13**，目标不动；
+    //   旧形把 Long 元素按 CStr 判命中，静默交出 [1] —— 真机根本不看内容。
+    //   注意与 Join 的门不同号：同一枚 Long() 源，Join 报 5（P263 K1）、Filter 报 13。
+    //   返回空 1D 数组而不是 NULL: `On Error Resume Next` 下 vb6_ErrRaise 只记号不跳转
+    //   （见 vb6_VariantToSafeArray1DStrict 那段注释），NULL 会让 `UBound(Filter(...))` 再报 9
+    //   把 13 盖掉。
+    if (source->elemType != vb6_sa_bstr && source->elemType != vb6_sa_variant) {
+        vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Type mismatch"));
+        return vb6_SafeArrayCreate1D(vb6_sa_variant, 0, -1);
     }
     int32_t wantInclude = (include != 0) ? 1 : 0;  // VB6 的 True = -1, 按非零归一
     int32_t matchIsEmpty = (match != NULL && vb6_BSTR_Len(match) == 0);  // 实测 F8: 空匹配串 ⇒ 全命中
@@ -1022,11 +1039,19 @@ vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t com
 //   Join(Array("a",Null))                ⇒ 94    (P407 K2/K3)
 // 旧形在调用点就把 Null 转成串 ⇒ 永远 94, 前三条全错。
 BSTR vb6_Join(vb6_SafeArray1D* arr, vb6_VARIANT delimiterArg) {
-    // 非数组 / 标量源 ⇒ 13。
-    if (!arr) {
-        vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
-                     vb6_BSTR_FromStr(L"Type mismatch"));
-        return NULL;  /* 不可达 */
+    // §11.251 (第二百六十九刀): 描述符为 NULL = **未分配的动态数组** ⇒ ""（无错）。
+    //   真机 P263 K2/K3: `Dim es() As String` / `Dim ev() As Variant` 直接 Join 都是 ""/0；
+    //   旧形把这枚 NULL 当"非数组"报 13。非数组的**标量实参**（`Join(5, ",")`）在 VB6 里
+    //   编译期就过不去（语义站已拦），到不了这里；`Join(Null, ",")` = 94 由变体站的提取器答
+    //   （P263 之外的老读数 J01/J19），也不走这一支。
+    if (!arr) return vb6_BSTR_Empty();
+    // §11.251: 元素类型只认 String()/Variant() —— 真机 P263 K1 `Join(la, "-")`（la 是
+    //   Long()）报 **5 Invalid procedure call or argument**，目标不动；`Array(1,2,3)` 那种
+    //   Variant 数组才按 CStr 转（K5 = 1-2-3/0）。旧形对类型化数组逐个 CStr ⇒ 静默 1-2-3。
+    if (arr->cDims == 1 && arr->elemType != vb6_sa_variant && arr->elemType != vb6_sa_bstr) {
+        vb6_ErrRaise(5, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return vb6_BSTR_Empty();
     }
     // 多维源 ⇒ 5（真机 P408 K4/K5: 二维/三维都是 5；旧形报 13）。
     if (arr->cDims != 1) {

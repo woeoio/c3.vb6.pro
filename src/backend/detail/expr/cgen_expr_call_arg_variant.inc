@@ -150,7 +150,12 @@
                     const char* extract246 =
                         (callee == "vb6_UBound" || callee == "vb6_LBound")
                             ? "vb6_VariantToSafeArray1DStrict"
-                            : "vb6_VariantToSafeArray1D";
+                            // §11.251 (第二百六十九刀): Join 对标量/字面量实参的口径也是 13
+                            //   （真机 b269 J03 `Join("abc",",")` / J19 `Join(vbNull,",")`），
+                            //   但不能用上面那枚宽松提取（它交 NULL，vb6_Join 现在把 NULL 当
+                            //   「未分配动态数组」答 "" —— b274 K2/K3 那一档）。
+                            : (callee == "vb6_Join" ? "vb6_VariantToSafeArray1DJoin"
+                                                    : "vb6_VariantToSafeArray1D");
                     argVal = std::string(extract246) + "(vb6_VariantFromValue(" + argVal + "))";
                 }
             }
@@ -205,6 +210,11 @@
                     //   真数组但未分配不走这一站 (首参是载体不是槽), 仍旧 9 (口径未动)。
                     if (callee == "vb6_UBound" || callee == "vb6_LBound") {
                         argVal = "vb6_VariantToSafeArray1DStrict(" + argVal + ")";
+                    } else if (callee == "vb6_Join") {
+                        // §11.251 (第二百六十九刀): Join 的变体实参站自成一枚 —— 非数组 ⇒ 13
+                        //   (真机 b269 J01..J04/J19)，而真数组未分配 ⇒ NULL 交给 vb6_Join 答 ""
+                        //   (b274 K2/K3)。宽松版把两者都交 NULL，RTL 里就分不出来了。
+                        argVal = "vb6_VariantToSafeArray1DJoin(" + argVal + ")";
                     } else {
                         argVal = "vb6_VariantToSafeArray1D(" + argVal + ")";
                     }

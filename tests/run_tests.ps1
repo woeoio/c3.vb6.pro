@@ -14582,7 +14582,15 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "K10=0", "K11=True", "K12=True", "K13=196/228", "K14=223", "K15=65/97",
         "K16=True/True", "K17=1/True", "K18=done")
     Test-Vbp 'b273_text_fold_nonascii' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles
-    Test-Vbp 'b273_text_fold_nonascii_x86' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles -Arch "x86"    # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
+    Test-Vbp 'b273_text_fold_nonascii_x86' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles -Arch "x86"
+    # §11.251: Join/Filter 的源元素类型门（Join 类型化数组 5、Filter 同源 13）、
+    # 未分配动态数组 Join = ""、Null 元素 94、对象元素 450，且 raise 时目标不动。
+    $b274Needles = @(
+        "K1=SENT/5", "K2=/0", "K3=/0", "K4=SENT/94", "K5=1-2-3/0",
+        "K6=a b c/0", "K7=abc/0", "K8=notarray/13", "K9=notarray/450", "K10=a-b-c/0")
+    Test-Vbp 'b274_join_filter_types' "$Tests\b274_join_filter_types\B274Res.vbp" $b274Needles
+    Test-Vbp 'b274_join_filter_types_x86' "$Tests\b274_join_filter_types\B274Res.vbp" $b274Needles -Arch "x86"
+    # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
     # 3 宿主回归 EXIT=0, 8/8 探针形状通过。

@@ -611,6 +611,10 @@ struct vb6_SafeArray1D* vb6_VariantToSafeArray1D(vb6_VARIANT v);
 // (含 Null / Empty / 标量) 一律抛 13 Type mismatch (真 VB6 IDE 读数), 与上面那枚
 // 宽松版 (返回 NULL) 分家, 因为宽松版还被 Byte()/Filter 的探测路径共用。
 struct vb6_SafeArray1D* vb6_VariantToSafeArray1DStrict(vb6_VARIANT v);
+// §11.251 (第二百六十九刀): Join 的变体实参站 —— 不是数组（Null / Empty / 标量）⇒ 13；
+//   真数组但未分配（vt 带阵列位、parray 为 NULL）⇒ 交回 NULL，由 vb6_Join 答 ""（真机
+//   b269 J01..J04/J19 = 13 vs b274 K2/K3 = ""/0：两件事在**实参形状**上就分得开）。
+struct vb6_SafeArray1D* vb6_VariantToSafeArray1DJoin(vb6_VARIANT v);
 // Fix 140: Variant → Byte() 数组. Variant 持数组时返回其 parray; 持 BSTR 时
 // 按 VB6 语义把字符串转成字节数组 (vb6_StringToByteArray). 用于 Byte() 字段
 // 从字符串 Variant 赋值 (LabelPlus.ctl `m_Caption = .ReadProperty("Caption", ...)`

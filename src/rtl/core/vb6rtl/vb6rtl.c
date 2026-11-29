@@ -577,6 +577,20 @@ struct vb6_SafeArray1D* vb6_VariantToSafeArray1DStrict(vb6_VARIANT v) {
     return &vb6_saStrictEmpty1D;
 }
 
+// §11.251 (第二百六十九刀): Join 的变体实参站。
+//   两件事在**实参形状**上就分得开，所以不必让 RTL 猜：
+//     ① 非数组（Null / Empty / 标量 / 字符串）：真机 b269 J01..J04、J19 全报 **13**；
+//     ② 真数组但未分配（vt 带阵列位、parray 为 NULL）：交回 NULL，vb6_Join 答 ""（b274 K2/K3）。
+//   这里只接 ①。交 NULL 而不是空描述符的理由：vb6_Join 的 `!arr` 那一支就是 ②，
+//   而 ① 已经先把 13 记下（On Error Resume Next 下 raise 只记号），交回的空串不会盖掉它。
+struct vb6_SafeArray1D* vb6_VariantToSafeArray1DJoin(vb6_VARIANT v) {
+    if ((v.vt & vb6_vtArray) && v.parray) return v.parray;
+    if (v.vt & vb6_vtArray) return NULL;   /* 真数组未分配 ⇒ 交给 vb6_Join 答 "" */
+    vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                 vb6_BSTR_FromStr(L"Type mismatch"));
+    return NULL;
+}
+
 // Fix 029: vb6_VariantToObject 的右值兼容版本.
 // vb6_VariantToObject 接受 vb6_VARIANT* (要求实参左值), 而调用点包装的实参
 // 经常是函数返回值 (vb6_VariantArrayGet(...) 等) 无法取址. 这里提供按值版本.

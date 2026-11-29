@@ -252,6 +252,12 @@ bool CCodeGen::exprCanRaiseVariantStore(Expr* e) const {
                     // 一 raise 就把目标清掉（真机是**目标不动** —— fr 仍是上一枚数组，
                     // 后面那句 `UBound(fr)` 照旧读得出来）。
                     "filter", "ubound", "lbound", "split", "replace",
+                    // §11.251 (第二百六十九刀): Join 也在这一族 ——
+                    //   真机 P263 K1/K4 + P264 A4/A7: `Join(la, "-")`（Long()）⇒ 5、
+                    //   `Join(fa, "-")`（含 Null 元素）⇒ 94，两格都是目标一个字都不写；
+                    //   不进这一集就落到 emitVariantSlotStore 的「先 Clear 再赋值」，
+                    //   实测目标被清成 ""（真机仍是上一枚值）。
+                    "join",
                 };
                 isCall = kRaiseConv214.count(lw) != 0;
             }
