@@ -17855,3 +17855,74 @@ Null」时**返回 Variant**（现在是 `int32_t`），返回型别一动，所
 目标都要另开一条「Null ⇒ 94」的路 —— 与本节那 15 格不是同一个决定，单独挂账。
 上一刀挂账的 `Left(Null, 1)` 这一刀量到了：真机 `[KEEP]/94`、C3 已同（Y7）。
 
+
+## §11.253（第二百七十一刀）`Val` 的整数字面量档与 `Trim` 族对 Null 的传播
+
+这一刀是「数字→文本」「文本→数字」两条边界的收尾：把 `Val` 的**整数字面量档**按真机的三段
+口径重写（裸 `&` 八进制、uint64 累加后 mod 2^32 按有符号看、超 64 位报 6），并让
+`Trim`/`LTrim`/`RTrim`/`UCase`/`LCase` 的 **Null 实参**真的「Null 进 Null 出」。
+
+真机读数：`.temp\k253p` 的 P273（`V`/`S`/`R`/`I`/`Z`）、P274（`A`/`B`/`T`/`C`）、
+P275（`W`）、P276（`M`），共 86 格；夹具取 83 格（余 3 格见「已知差异」）。
+
+| 格 | 形状 | 真机 | 改前 C3 |
+|---|---|---|---|
+| V3 / V4 | `Val("&H10")` / `Val("&17")` | `16/0` / `15/0` | `16/0` / **`0/0`**（裸 `&` 当停点） |
+| V7 / V8 | `Val("&H100000000")` / `Val("&HFFFFFFFF")` | `0/0` / `-1/0` | **`4294967296`** / **`4294967295`**（uint64 原值） |
+| A6 | `Val("&H80000000")` | `-2147483648/0` | **`2147483648/0`** |
+| M4 / M5 | `Val("<17 个 F>")` / `Val("<22 个 7>")` | `SENT/6` | **`SENT/0`**（交 1.8446744073709552E+19） |
+| B1 / B2 | `Val("1.5D2")` / `Val("1d3")` | `150/0` / `1000/0` | **`1.5/0`** / **`1/0`**（strtod 停在 `D`） |
+| Z1 | `Trim(Null)` 进 Variant | `[NULL]/0` | **`[KEEP]/94`** 一档（走通用口折 BSTR） |
+| T1 / T2 / T3 / T5 / T6 | `Trim`/`LTrim`/`RTrim`/`UCase`/`LCase(Null)` | 全 `[NULL]/0` | 同上 |
+| M6' | `Len(Trim(Null))`、`Len(Trim(x))` | `NULL/0` | **`SENT/94`** |
+| W1..W3 | 同上五枚写到 **String 目标** | 全 `[KEEP]/94` | 已同（改前也对） |
+| V9 / R3 | `Val` 进 **Variant 槽**后报错 | `SENT/94` | 已同（报错时目标不动） |
+
+四句话：
+
+1. **裸 `&` 就是八进制**。`Val("&17")` = 15、`Val("&8")` = 0（首位非法八进制 ⇒ 停）。
+   旧形把裸 `&` 当停点 ⇒ 一律 0。
+2. 两个整数字面量档按 **uint64 累加**：超 64 位 ⇒ **6**；没超 ⇒ **mod 2^32 再按有符号看**
+   （`&HFFFFFFFF` = -1、`&H80000000` = -2147483648、`&H100000000` = 0）。
+   「按 32 位收」这句话只在**没溢出**时成立 —— 溢出那一格是报错，不是截断。
+3. 十进制档里 **`D`/`d` 指数与 `E`/`e` 同档**（`1.5D2` = 150）；`strtod` 只认 `E`。
+4. `Trim` 族的 Null 是**值**不是**错误**：Null 进 Null 出、`Err` 保持 0；
+   只有「往 String 目标写」才报 94（目标不动）。`Len(<同族 V 出口>)` 也得吃变体位 ——
+   否则那一形被 `vb6_CStrStrict` 折成 BSTR，Null 那一档报 94。
+
+### 实现
+
+- `vb6rtl_string.c` / `vb6_Val`
+  - `&`/`&H`/`&h`/`&O`/`&o`/裸 `&` 六形；裸 `&` ⇒ `base = 8, q = pw + 1`。
+  - `unsigned long long v` 累加，`if (v > (0xFFFFFFFFFFFFFFFFull - d) / base) over = 1;`
+    —— 溢出 ⇒ `vb6_ErrRaiseNumber(6)` 并交 0。
+  - 未溢出 ⇒ `return (double)(int32_t)(uint32_t)v;`（mod 2^32 再按有符号看）。
+  - 窄串化时 `D`/`d` 就地折成 `E`，交给 `strtod`。
+  - 指针取形参那两句**分开写**：`const wchar_t* pw; pw = s;`。合成一句会被
+    `check_owned_temp_keeps.ps1` 的「`*名 = 形参;` ⇒ 解引用写出去」那条规则误读成逃逸。
+- `cgen_util_type.cpp` / `nullFamilyVExitCName`
+  - 收 `LiteralExpr` 的 **Null** 一档 ⇒ 交 `vb6_TrimV`/`vb6_LTrimV`/`vb6_RTrimV`/
+    `vb6_UCaseV`/`vb6_LCaseV`（而不是通用口）。
+  - 再收「**同族 V 出口调用**」的实参（递归本函数作答）⇒ `Len(Trim(x))`/`Len(Trim(Null))`
+    走 `vb6_LenV`。
+- `cgen_util_scan.cpp`：`"val"` 进 `kRaiseConv214` ⇒ `Val` 报错时 Variant 目标一个字都不写。
+
+### 夹具与门禁
+
+- `tests\b276_val_text\`（`B276Main.bas` + `B276Res.vbp`）：`V1..V20`、`S1..S5`、`R1..R3`、
+  `I1..I4`、`Z1/Z2`、`A1..A10`、`B1..B10`、`T1..T7`、`C1/C2`、`W1..W7`、`W10..W14`、
+  `M1..M5`、`M7..M9` 共 **83 格**，双档（x64/x86）与真机逐字一致（两个架构各 83/83 全中）。
+- 门禁 **S55**：`vb6_Val` 体内五处锚（裸 `&` 八进制、uint64 溢出算式、报 6、mod 2^32 有符号、
+  `D`→`E`）、`nullFamilyVExitCName` 的 Null 字面量档与递归档、`"val"` 在 raise 集、
+  b276 双档注册。
+- 回归（x64，逐 needle 对账）：`b253/b256/b260/b261/b266/b267/b268/b273/b275/b276`
+  共 10 份夹具全绿；`check_owned_temp_keeps.ps1` 全绿（`vb6_Val` 的逃逸通道登记为
+  `handoff-reads:vb6_BSTR_Len;local-copy`，仍是 `keeps_pointer = 0`，提名面 219 行不变）。
+
+### 已知差异（不追，下一刀）
+
+`M6` / `W8`：**「Variant 调用结果当操作数」**那一族 —— `(Trim(Null) = "")`、`(Trim(x) = "")`
+真机 `NULL/0`，C3 交 `True/0`。比较站的 null 感知包装 `vb6_VCmpNullV` 只吃**左值槽**
+（取 `&x`），吃不到**调用结果**；要修它得给包装开一档「按值交进来」的形状
+（`vb6_VCmpNullVVal(vb6_TrimV(x), …)`），与本节 83 格不是同一个决定，单独挂账。
+`Len(Trim(...))` 那一形本节已经收掉（M7），所以这一族只剩**比较站**。
