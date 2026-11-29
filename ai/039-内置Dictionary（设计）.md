@@ -17473,3 +17473,55 @@ emit 里看得清楚：`Filter` 这一路走到 `emitVariantSlotStore` 的「先
 本轮 GA：`46234350964` = 23/23（head `d01b465c`）；本机探针 P407–P412 双档 0 差异、b269 双档 32/32、
 test_joinfilter 与 b265–b268 无回归。登记：`emit-manifest.expected.txt` 110/108 行（含 b269 两份输入；
 `tests/arr_neg/n02_join_vbnull.bas` 退出语料，`-AllowVanish` 那次是有意为之 —— 换成 `tests/arr_pos/p01_join_vbnull.bas`）。
+
+### §11.247 第二百六十五刀：`Replace` 只返回 `start` 后缀，省略档归位
+
+§11.238 把 `count = 0` 与 B10 记成了一笔待判冲突。真机 `.temp/k247p/P247`、`P248` 把它们拆开：
+`Replace` 的返回值本来就从 `start` 开始，`start` 之前的字符不返回；`count = 0` 原样返回的是**这份后缀**。
+所以 B10 的 `X` 不是悬案，旧 R9 的 `abb` 才是错口径。
+
+**真机读数**（`.temp/k247p/P247`、`P248`，`Print #f`）
+
+| 格 | 表达式 | 真机 |
+|---|---|---|
+| C2 | `Replace("aaa","a","b",1,0)` | `aaa` |
+| C7 | `Replace("aaa","a","b",2,0)` | `aa` |
+| C8 | `Replace("aaa","a","b",4,0)` | `""` |
+| C10 | `Replace("a" & z & "B","b","X",1,0)` | `a\0B`，Len 3 |
+| N4 | `Replace("AaA","a","b",Compare:=0)` | `AbA` |
+| N5 | `Replace("aaa","a","b",Start:=2)` | `bb` |
+| I1 | `Replace("aaa","a","b",1,,0)` | `bbb` |
+| I4 | `Replace("aaa","a","b",2,,0)` | `bb` |
+| B1/B4 | `Replace("a" & z & "B","B"/"b","X",3,-1,0/1)` | `X`，Len 1 |
+| B5 | `Replace("a" & z & "B",z,"X",2,-1,0)` | `XB`，Len 2 |
+| B6 | `Replace("a" & z & "B","B","X",3,0,0)` | `B`，Len 1 |
+
+**规则与改动**
+
+- `vb6_Replace` 用 `from0 = start - 1`、`suffixLen = exprLen - from0` 描述后缀；查找仍把原 BSTR 头交给
+  `vb6_TextFind`，不能把推进后的裸指针当 BSTR 头问 `SysStringLen`。
+- 两条未替换返回路改用 `vb6_BSTR_FromStrN(expr + from0, suffixLen)`，按显式长度复制，NUL 不截断。
+- 构造结果时长度按 `suffixLen` 算，写入从 `outPos = 0` 开始；`start` 前的字符不再复制进结果。
+- `Replace` 登记 VB6 形参名 `expression/find/replacewith/start/count/compare`，命名实参跳过通用零值补洞，
+  改由 `kBuiltinOptDefaults` 按名字落位；内部省略的位置参数也从 `kOD_Replace` 取 `start=1`、`count=-1`。
+- `tests\test_replace.bas` 的 R9 从 `abb` 改为 `bb`；新增 `tests\b270_replace_start_defaults\` 19 格，双架构登记。
+
+**门禁与验证**
+
+- S39 随实现改成「未替换返回必须按显式长度复制后缀」；S49 钉住后缀选择、禁止前缀复制、命名参数表、
+  通用命名路径让位、省略档来自 `kOD_Replace`、b270 双架构。
+- `check_builtin_opt_defaults.ps1` 的命名表家族数从 1 增至 2；Replace 的 `argList` 重建登记为表驱动重排，
+  不是第二份缺省答案。
+- 首轮 GA `46241190735` 只有两道红：shape oracle 的「新增 b270 两行 + test_replace 期望字面量哈希变化」，
+  以及 compile #1 的同一缺口；其余 job 全绿。吃 CI 清单登记后 `emit-manifest.expected.txt` 为 1037 行，
+  `check_manifest_coverage` 的 inputs/registered 集合相等。
+- 第二轮 GA `46242266955` = **23/23**（head `9d14e404`）；日志按用例名核到 b270 x64/x86 两条 PASS，
+  `manifest_coverage`、`float_to_int_round`、`builtin_opt_defaults`、`owned_temp_keeps` 四道静态门均 PASS。
+- 本机最终二进制：P247 有效区间 24/24×2、P248 4/4×2、b270 19/19×2、b261 26/26、test_replace 11/11；
+  b270 另按 `run_tests.ps1` 的真实 `Test-Vbp` 比较路径双档通过。S49 两个负控（撤后缀截取、撤命名让位）均准确变红，
+  还原后 S1..S49 全绿；builtin optional defaults 与 owned temp keeps 全绿。
+
+**留着没动的**
+
+- `start = 0` 与 `count < -1` 真机均为错误 5，且失败时赋值目标保持原值（`.temp/k247p/P250` 两格均为 `KEEP|5`）；需要补 raise 守机，留到 §11.248。
+- `Option Compare Text` 的非 ASCII 折叠、Like 分组回溯等原有欠项不变。
