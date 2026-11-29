@@ -14522,6 +14522,19 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "W13|T", "W14|F")
     Test-Vbp 'b266_like_group_wild' "$Tests\b266_like_group_wild\B266Res.vbp" $b266Needles
     Test-Vbp 'b266_like_group_wild_x86' "$Tests\b266_like_group_wild\B266Res.vbp" $b266Needles -Arch "x86"
+    # 账 §11.244 (第二百六十二刀): Split 的边界参数（真机 P398 34 格 / P400 15 格 / P402 4 格）。
+    # ① limit < -1 ⇒ Err 5（来源 = 工程名）；② limit = 0 ⇒ **空数组**（UB=-1）；
+    # ③ 空分隔符不切、且**优先于 limit**（Split("abc","",0) = ["abc"]）；
+    # ④ 空表达式 + 非空分隔符 ⇒ 空数组；⑤ Null（表达式或分隔符）⇒ Err 94；
+    # ⑥ compare 参数真的生效。夹具一律 `Debug.Print "…" & helper(…)` 形状（见账 §11.245）。
+    $b267Needles = @(
+        "A1|UB=2|LB=0|[a]|[b]|[c]", "A2|UB=2|LB=0|[a]|[b]|[c]", "A3|UB=-1|LB=0", "A4|UB=0|LB=0|[a,b,c]", "A5|UB=1|LB=0|[a]|[b,c]", "A6|UB=2|LB=0|[a]|[b]|[c]", "A7|UB=2|LB=0|[a]|[b]|[c]", "A8|E5",
+        "B1|UB=-1|LB=0", "B2|UB=0|LB=0|[abc]", "B3|UB=0|LB=0|[]", "B4|UB=0|LB=0|[a,b]", "C1|UB=1|LB=0|[]|[]", "C2|UB=2|LB=0|[a]|[]|[b]", "C3|UB=2|LB=0|[a]|[b]|[]", "C4|UB=3|LB=0|[]|[]|[]|[]",
+        "D1|E94", "D2|UB=-1|LB=0", "D3|UB=0|LB=0|[a,b]", "D4|E94", "E1|UB=0|LB=0|[aXbXc]", "E2|UB=2|LB=0|[a]|[b]|[c]", "E3|UB=1|LB=0|[a]|[b]", "G1|[a-b-c]",
+        "G2|[]", "L1|E5", "L2|E5", "L3|E5", "M1|UB=-1|LB=0", "M2|UB=-1|LB=0", "M3|UB=-1|LB=0", "M4|UB=0|LB=0|[]",
+        "P1|UB=0|LB=0|[a]", "P2|UB=0|LB=0|[a]", "P3|UB=-1|LB=0", "Q1|UB=0|LB=0|[abc]", "Q2|UB=0|LB=0|[abc]", "Q3|UB=0|LB=0|[abc]", "S1|5|B267Res|Invalid procedure call or argument", "S2|0|UB=-1")
+    Test-Vbp 'b267_split_edges' "$Tests\b267_split_edges\B267Res.vbp" $b267Needles
+    Test-Vbp 'b267_split_edges_x86' "$Tests\b267_split_edges\B267Res.vbp" $b267Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -918,6 +918,16 @@ BSTR vb6_FormatPercent(double value, int32_t numDigits, int32_t incLeading, int3
 vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t compare) {
     // <vbeclipse>: compare 此前被 (void) 丢掉 ⇒ Split(s, "x", -1, vbTextCompare)
     // 只按二进制切。分隔符扫描改走 vb6_TextMatchAt (二进制形逐字不变)。
+    // §11.244 (第二百六十二刀): 真机 P398/P400/P402 ——
+    //   limit < -1 ⇒ Err 5（来源是工程名, 描述 "Invalid procedure call or argument"）；
+    //   limit = 0 ⇒ **空数组**（LBound 0 / UBound -1），不是"按 -1 处理"；
+    //   分隔符是空串 ⇒ **不切**（整体一个元素；`Split("", "")` 是 [""]）；
+    //   表达式是空串且分隔符非空 ⇒ **空数组**（不是 [""]）。
+    //   旧写法这三处都与真机相反：limit=0 当 -1、空分隔符按字符拆、空表达式给 [""]。
+    if (limit < -1) {
+        vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return NULL;   /* 不可达: 有帧时 longjmp, 无帧时 ExitProcess */
+    }
     if (!expr) expr = vb6_BSTR_Empty();
     // Default delimiter is space " " when NULL is passed
     BSTR defaultDelim = NULL;
@@ -925,63 +935,62 @@ vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t com
         defaultDelim = vb6_BSTR_FromStr(L" ");
         delimiter = defaultDelim;
     }
-    if (limit == 0) limit = -1;
-    
+
     int32_t exprLen = vb6_BSTR_Len(expr);
     int32_t delimLen = vb6_BSTR_Len(delimiter);
-    
-    // Empty string -> single empty element
-    if (exprLen == 0) {
-        vb6_SafeArray1D* arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, 0);
-        if (arr) VB6_SA_AT(BSTR, arr, 0) = vb6_BSTR_Empty();
+
+    vb6_SafeArray1D* arr = NULL;
+    if (delimLen == 0) {
+        // 空分隔符**优先**于 limit：不切，整体一个元素
+        // （`Split("abc", "")` = ["abc"]、`Split("abc", "", 0)` = ["abc"]、`Split("", "")` = [""]）
+        arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, 0);
+        if (arr) VB6_SA_AT(BSTR, arr, 0) = SysAllocStringLen(expr, exprLen);
+        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
         return arr;
     }
-    
+    if (limit == 0 || exprLen == 0) {
+        // 空数组：零元素（`Split("")`、`Split("", ",", 2)`、`Split("a,b,c", ",", 0)`）
+        arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, -1);
+        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+        return arr;
+    }
+
     // Count substrings
     int32_t count = 1;
-    if (delimLen > 0) {
-        for (int32_t i = 0; i <= exprLen - delimLen; ) {
-            if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
-                count++;
-                i += delimLen;
-                if (limit > 0 && count >= limit) break;
-            } else {
-                i++;
-            }
+    for (int32_t i = 0; i <= exprLen - delimLen; ) {
+        if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
+            count++;
+            i += delimLen;
+            if (limit > 0 && count >= limit) break;
+        } else {
+            i++;
         }
-    } else {
-        // Empty delimiter: split each character
-        count = exprLen;
     }
     if (limit > 0 && count > limit) count = limit;
-    
+
     // Create array
-    vb6_SafeArray1D* arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, count - 1);
-    if (!arr) return NULL;
-    
+    arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, count - 1);
+    if (!arr) {
+        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+        return NULL;
+    }
+
     // Populate elements
     int32_t idx = 0, start = 0;
-    if (delimLen > 0) {
-        for (int32_t i = 0; i <= exprLen - delimLen && idx < count - 1; ) {
-            if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
-                int32_t len = i - start;
-                VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, len);
-                idx++;
-                start = i + delimLen;
-                i += delimLen;
-            } else {
-                i++;
-            }
-        }
-        // Last element
-        VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, exprLen - start);
-    } else {
-        // Empty delimiter: each character as element
-        for (int32_t i = 0; i < count; i++) {
-            VB6_SA_AT(BSTR, arr, i) = SysAllocStringLen(expr + i, 1);
+    for (int32_t i = 0; i <= exprLen - delimLen && idx < count - 1; ) {
+        if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
+            int32_t len = i - start;
+            VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, len);
+            idx++;
+            start = i + delimLen;
+            i += delimLen;
+        } else {
+            i++;
         }
     }
-    
+    // Last element
+    VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, exprLen - start);
+
     if (defaultDelim) vb6_BSTR_Free(defaultDelim);
     return arr;
 }

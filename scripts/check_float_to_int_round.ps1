@@ -1181,8 +1181,39 @@ if ($likeBody239.Length -gt 0) {
 if (@([regex]::Matches($runnerText, 'b266_like_group_wild\\B266Res\.vbp')).Count -ne 2) {
     $bad += "S45 b266 is not run on both arches"
 }
+# ---- S46: Split 的 limit / 空分隔符 / 空表达式 (账 §11.244 第二百六十二刀) ----
+# 真机 P398/P400/P402: limit < -1 ⇒ Err 5; limit = 0 ⇒ 空数组 (UB=-1);
+# 空分隔符**优先于 limit**、不切 (Split("abc","",0) = ["abc"]); 空表达式 + 非空分隔符 ⇒ 空数组。
+# 判据 = 这两段的相对顺序 (空分隔符必须先判) 与 limit<0 的出口。
+$compat244 = $null
+if (Test-Path (Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_compat.c')) {
+    $compat244 = [IO.File]::ReadAllText((Join-Path $root 'src\rtl\core\vb6rtl\vb6rtl_compat.c'))
+}
+if ($compat244) {
+    $iSig = $compat244.IndexOf('vb6_SafeArray1D* vb6_Split(')
+    $iEnd = if ($iSig -ge 0) { $compat244.IndexOf("`n}", $iSig) } else { -1 }
+    if ($iSig -lt 0 -or $iEnd -lt 0) {
+        $bad += "S46 vb6_Split body not found"
+    } else {
+        $splitBody = $compat244.Substring($iSig, $iEnd - $iSig)
+        if (-not $splitBody.Contains('if (limit < -1) {')) { $bad += "S46 limit < -1 must raise 5" }
+        if (-not $splitBody.Contains('vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"))')) { $bad += "S46 the limit<-1 error must be 5 with the VB6 description" }
+        if ($splitBody.Contains('if (limit == 0) limit = -1;')) { $bad += "S46 limit 0 is an empty array, not a full split" }
+        if ($splitBody.Contains('split each character')) { $bad += "S46 an empty delimiter must not split at all" }
+        $iDelim = $splitBody.IndexOf('if (delimLen == 0) {')
+        $iLimit = $splitBody.IndexOf('if (limit == 0 || exprLen == 0) {')
+        if ($iDelim -lt 0) { $bad += "S46 the empty-delimiter branch must exist" }
+        elseif ($iLimit -lt 0) { $bad += "S46 the limit0/empty-expression branch must exist" }
+        elseif ($iDelim -gt $iLimit) { $bad += "S46 an empty delimiter must be decided before limit" }
+    }
+} else {
+    $bad += "S46 vb6rtl_compat.c not found"
+}
+if (@([regex]::Matches($runnerText, 'b267_split_edges\\B267Res\.vbp')).Count -ne 2) {
+    $bad += "S46 b267 is not run on both arches"
+}
 if ($bad.Count -ne 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
     exit 1
 }
-Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups)"
+Write-Host "PASS float_to_int_round (S1 one helper, S2 one round() in vb6_RoundHalfEven, S3 CLng/CInt same source, S4 four float-ish types gated, S5 two emission paths, S6 census clean, S7 one target-type answer, S8 no identifier-only gate, S9 Round banker + 0..22, S10 Hex/Oct narrow through CLng at the call site, S11 Hex/Oct width follows the carrier, S12 Sgn gate is the strict extract, S13 whole-array Hex/Oct is error 13, S14 Abs/Int/Fix strict on every non-Variant face, S15 Variant store aborts the whole statement on any raise, S16 CStr of a whole Variant slot is the strict extract on every consumer face, S17 Hex/Oct text carrier goes through the strict parse, S18 Err.Source is the project name on every runtime raise, S19 Err.Source/Err.Description assignment face, S20 Err.HelpFile/HelpContext + five-argument Raise, S21 Hex/Oct 64-bit carrier rung, S22 Hex/Oct pointer-width rung, S23 Err default-description table, S24 Error(n) function face, S25 vbNullString null-pointer fidelity, S26 the & operator against Null/Empty, S27 the + operator against Null/Empty, S28 the + operator between a string and a number, S29 Null in & over array elements and UDT/With members, S30 On Error GoTo 0 clears Err and keeps its resume point, S31 the Mid statement edges, S32 the Mid statement remaining edges, S33 the fixed-length string assignment paths and their grid, S34 the string comparison byte length, S35 the text-mode NUL stripping, S36 the search face against embedded NUL, S37 the Like/Is comparison tier, S38 the text-mode search keeping NULs, S39 Replace copying by length, S40 the Like star backtracking by length, S41 Is in the comparison tier, S42 the ] member identity in Like groups, S43 the T1 fixture needle sync, S44 the Like pattern errors and the zero-width empty group, S45 the literal ? * # inside Like groups, S46 the Split limit and empty-delimiter rules)"
