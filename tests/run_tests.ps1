@@ -15131,6 +15131,63 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B298-DONE")
     Test-Vbp 'b298_split_replace_nul' "$Tests\b298_split_replace_nul\B298Res.vbp" $b298Needles
     Test-Vbp 'b298_split_replace_nul_x86' "$Tests\b298_split_replace_nul\B298Res.vbp" $b298Needles -Arch "x86"
+    # §11.273 (第二百九十一刀): Select Case 的 Variant 主语 —— 函数返回值 / 数组元素 / UDT 成员
+    # 三形与真槽同口径（Null ⇒ 任何标签不命中且 Err=0；Empty 照 0 命中）。真机 P317A/P317B 十四格。
+    $b299Needles = @(
+        "U00|slot Null vs 1|[else]|0",
+        "U01|func Null vs 1|[else]|0",
+        "U02|func Null vs Is>1|[else]|0",
+        "U03|func 2 vs 2|[two]|0",
+        "U04|func Empty vs 0|[zero]|0",
+        "U05|func Null else only|[else]|0",
+        "U06|elem Null vs 1|[else]|0",
+        "U07|elem 2 vs Is>1|[gt]|0",
+        "U08|elem Null else only|[else]|0",
+        "U09|elem Null vs Case Null|[else]|0",
+        "U10|udt Null vs 1|[else]|0",
+        "U11|udt 3 vs 1,2|[else]|0",
+        "U12|udt Null else only|[else]|0",
+        "U13|udt 4 vs 2 To 5|[range]|0",
+        "B299-DONE")
+    Test-Vbp 'b299_select_variant_subject' "$Tests\b299_select_variant_subject\B299Res.vbp" $b299Needles
+    Test-Vbp 'b299_select_variant_subject_x86' "$Tests\b299_select_variant_subject\B299Res.vbp" $b299Needles -Arch "x86"
+    # §11.273 第二半: Error 语句收 文本 / Variant 实参 —— 文本走严格数值解析（13 档不进号门），
+    # Variant(Null) ⇒ 94，解析出数后与 `Error n` 同一条号门。真机 P318/P318B 三十一格。
+    $b300Needles = @(
+        "T01|Error 5|5|[Invalid procedure call or argument]",
+        "T02|Error s(5)|5|[Invalid procedure call or argument]",
+        "T03|Error s(abc)|13|[Type mismatch]",
+        "T04|Error v(str5)|5|[Invalid procedure call or argument]",
+        "T05|Error v(abc)|13|[Type mismatch]",
+        "T06|Error v(5)|5|[Invalid procedure call or argument]",
+        "T07|Error v(5.6)|6|[Overflow]",
+        "T08|Error v(Null)|94|[Invalid use of Null]",
+        "T09|Error v(Empty)|5|[Invalid procedure call or argument]",
+        "T10|Error v(True)|5|[Invalid procedure call or argument]",
+        "T11|Error v(300)|300|[Application-defined or object-defined error]",
+        "T12|Error v(str300)|300|[Application-defined or object-defined error]",
+        "T13|Error v(str5.6)|6|[Overflow]",
+        "T14|Error v(emptystr)|13|[Type mismatch]",
+        "T15|Error s( 5 )|5|[Invalid procedure call or argument]",
+        "W01|5abc|13|[Type mismatch]",
+        "W02|1e3|1000|[Application-defined or object-defined error]",
+        "W03|1,000|1000|[Application-defined or object-defined error]",
+        "W04|$5|13|[Type mismatch]",
+        "W05|5%|13|[Type mismatch]",
+        "W06| -5 |5|[Invalid procedure call or argument]",
+        "W07|&H10|16|[Expression too complex]",
+        "W08|spaces|13|[Type mismatch]",
+        "W09|+7|7|[Out of memory]",
+        "W10|v 0|5|[Invalid procedure call or argument]",
+        "W11|v -1|5|[Invalid procedure call or argument]",
+        "W12|v 65535|65535|[Application-defined or object-defined error]",
+        "W13|v 65536|5|[Invalid procedure call or argument]",
+        "W14|v 5.4|5|[Invalid procedure call or argument]",
+        "W15|v 2.5|2|[Application-defined or object-defined error]",
+        "W16|v 3.5|4|[Application-defined or object-defined error]",
+        "B300-DONE")
+    Test-Vbp 'b300_error_stmt_arg' "$Tests\b300_error_stmt_arg\B300Res.vbp" $b300Needles
+    Test-Vbp 'b300_error_stmt_arg_x86' "$Tests\b300_error_stmt_arg\B300Res.vbp" $b300Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

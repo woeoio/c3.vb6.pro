@@ -493,6 +493,12 @@ void vb6_ErrRaiseNumber(int32_t errNum);
 // 真机 P313 E01..E10 —— 号先按 VB6 的 CLng 取整（5.6→6、5.4→5），0/负数/>65535 一律改报 5，
 // 其余照号报，描述走默认表（3000 这种未登记的给 "Application-defined or object-defined error"）。
 void vb6_ErrorStmt(double nArg);
+// §11.273 (第二百九十一刀): `Error <文本>` / `Error <Variant>` 两形（真机 P318 T01..T15、
+// P318B W01..W16）：文本走**严格**数值解析（“5”→5、“ 5 ”→5、“1e3”→1000、“1,000”→1000、
+// “&H10”→16；“5abc” / “$5” / “5%” / 空串 / 全空格 ⇒ 13），Variant(Null) ⇒ 94；两形解析出头一个
+// 数之后与 `Error 5.6` 同一条号门（CLng 银行家取整、0/负/>65535 改报 5）。
+void vb6_ErrorStmtStr(BSTR s);
+void vb6_ErrorStmtVar(vb6_VARIANT v);
 // §11.217 (第二百三十四刀): Err.Source 的运行期真值 = 工程名（.vbp 的 Name=）。
 // 生成的入口点在 vb6_Init 之后播种；单文件编译不播种 ⇒ 旧口径（空串）。
 void vb6_SetErrSourceSeed(const wchar_t* name);

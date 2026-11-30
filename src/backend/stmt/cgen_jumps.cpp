@@ -261,7 +261,18 @@ void CCodeGen::visit(ErrorStmt& node) {
     //   `Error 5.6` ⇒ 6、`Error 5.4` ⇒ 5（CLng 银行家取整）；`Error 0` / `Error -1` / `Error 65536`
     //   一律改报 5；`Error 3` / `Error 3000` 照号报且描述走默认表。旧的 `vb6_RaiseError(n, NULL)`
     //   既不做取整（5.6 截成 5）也不管号门，描述还留空 ⇒ 三格全错。
-    c_.emitLine("vb6_ErrorStmt((double)(" + errNum + "));");
+    // §11.273 (第二百九十一刀): 实参是**文本**或**Variant** 时不再裸强转 double —— 真机 P318/P318B
+    //   读数：文本走严格数值解析（“5”→5、“1e3”→1000、“1,000”→1000、“&H10”→16，
+    //   “5abc”/“$5”/“5%”/空串/全空格 ⇒ 13），Variant(Null) ⇒ 94、Empty/True ⇒ 0/-1 ⇒ 5。
+    //   旧发码在 C 侧是 `(double)(BSTR)` / `(double)(vb6_VARIANT)` ⇒ C2440，整个工程编不过。
+    const Vb6Type argType271 = node.errorNumber ? inferExprType(*node.errorNumber) : Vb6Type::Unknown;
+    if (argType271 == Vb6Type::String) {
+        c_.emitLine("vb6_ErrorStmtStr(" + errNum + ");");
+    } else if (argType271 == Vb6Type::Variant) {
+        c_.emitLine("vb6_ErrorStmtVar(" + errNum + ");");
+    } else {
+        c_.emitLine("vb6_ErrorStmt((double)(" + errNum + "));");
+    }
 }
 void CCodeGen::visit(ExitStmt& node) {
     // 账 #305 §11.116 (第一百三十四刀): 从 `With New …` 体内 `Exit` 出去时，先把这块自己造的

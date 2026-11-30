@@ -153,7 +153,7 @@ foreach ($fn in @('vb6_VarCmpEq(', 'vb6_VarCmpGe(', 'vb6_VarCmpLe(', 'vb6_VarCmp
     $hardN += @([regex]::Matches($select, [regex]::Escape($fn))).Count
 }
 $boolN = @([regex]::Matches($select, '"vb6_VariantToBool\("')).Count
-$varCarN = @([regex]::Matches($select, 'subjIsVariantSlot && testType == Vb6Type::Variant')).Count
+$varCarN = @([regex]::Matches($select, '\(subjIsVariantSlot \|\| subjVarStorage\) && testType == Vb6Type::Variant')).Count
 $wantN = @([regex]::Matches($select, 'wantVariantCarrier')).Count
 if ($carrierN -ne 1) { $bad += ('R6 mixed carrier type tempType = "vb6_VARIANT" = ' + $carrierN + ' (want exactly 1)') }
 if ($packCallN -ne 1) { $bad += ('R6 label packer wrapVariantValue(ast, expr) = ' + $packCallN + ' (want exactly 1: one reuse of the shared packer)') }
@@ -164,7 +164,7 @@ if ($selN -ne 1) { $bad += ('R6 "vb6_VarSelCmp" prefix literal = ' + $selN + ' (
 if ($fallN -ne 3) { $bad += ('R6 "vb6_VarCmp" prefix literal = ' + $fallN + ' (want exactly 3: Variant-slot label arm + Date label arm + §11.256 Null-capable subject/label arm)') }
 if ($prefixN -ne 4) { $bad += ('R6 cmpPrefix( use sites = ' + $prefixN + ' (want exactly 4: Case Is / range low / range high / exact))') }
 if ($boolN -ne 1) { $bad += ('R6 quoted vb6_VariantToBool( emit = ' + $boolN + ' (want exactly 1: the bare Case Is arm)') }
-if ($varCarN -ne 1) { $bad += ('R6 the carrier decision asks subjIsVariantSlot && testType == Vb6Type::Variant = ' + $varCarN + ' times (want exactly 1: 第二百九十刀 只把真 Variant 槽整枚承载)') }
+if ($varCarN -ne 1) { $bad += ('R6 the carrier decision asks (subjIsVariantSlot || subjVarStorage) && testType == Vb6Type::Variant = ' + $varCarN + ' times (want exactly 1: 第二百九十刀 真 Variant 槽 + 第二百九十一刀 函数返回值/数组元素/UDT 成员三形)') }
 if ($wantN -ne 3) { $bad += ('R6 wantVariantCarrier sites = ' + $wantN + ' (want exactly 3: declaration + resolveComValue branch + isVariantSelect gate)') }
 
 # ---- R7: 第324刀（账 #606）= 标签本身就是整枚 Variant 槽那一档 ----
@@ -182,7 +182,7 @@ if ($slotDecN -ne 1) { $bad += ('R7 outSlotLabel in the header declaration = ' +
 if ($slotFlipN -ne 1) { $bad += ('R7 slot-label carrier flip = ' + $slotFlipN + ' (want exactly 1; 0 = 又回到拿标量去比结构体那发 C2088)') }
 if ($slotGateN -ne 1) { $bad += ('R7 isVariantSelect gate admits the slot-label arm = ' + $slotGateN + ' (want exactly 1)') }
 if ($slotBoxN -ne 1) { $bad += ('R7 subject boxing goes through wrapVariantValue = ' + $slotBoxN + ' (want exactly 1; 0 或 >1 = 又开了一台装箱机)') }
-if ($slotOwnN -ne 3) { $bad += ('R7 subjectBoxOwned sites = ' + $slotOwnN + ' (want exactly 3: 声明 + 问主人 + 链尾收)') }
+if ($slotOwnN -ne 5) { $bad += ('R7 subjectBoxOwned sites = ' + $slotOwnN + ' (want exactly 5: 声明 + 问主人 + 链尾收 + 第二百九十一刀 函数返回值那一格的 !subjectBoxOwned 闸与赋值)') }
 
 if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host ('FAIL ' + $_) }

@@ -459,6 +459,17 @@ int32_t vb6_CLngBSTR(BSTR s) { return (int32_t)round(vb6_NumVal(s)); }
 // Fix 158q: CDbl/CInt/CCur 的 BSTR 实参 (UDT 单元格 .Text 等) —— 同 CLngBSTR.
 double  vb6_CDblBSTR(BSTR s) { return vb6_NumVal(s); }
 int16_t vb6_CIntBSTR(BSTR s) { return (int16_t)round(vb6_NumVal(s)); }
+
+// §11.273 (第二百九十一刀): `Error <文本>` / `Error <Variant>` 两形 —— 真机 P318 T01..T15 与
+// P318B W01..W16 的逐格读数：
+//   · 文本按 VB6 的严格数值解析（vb6_NumVal 那位主人）：“5”/“ 5 ”/“+7”→“5,5,7”；“1e3”→“1000；
+//     “1,000”→“1000；“&H10”→“16（写成号 6，描述 Overflow 回表）；
+//     “5abc” / “$5” / “5%” / 空串 / 全空格 ⇒ 直接 13（**不**再进号门）；
+//   · Variant：Null ⇒ 94、Empty/False ⇒ 0 ⇒ 5、True ⇒ -1 ⇒ 5（照 vb6_VariantConvNum 那条）；
+//   · 两形解析出数之后与 `Error 5.6` 走**同一条**号门（CLng 银行家取整；0/负/>65535 改报 5）。
+// 既往这两形的发码是 `vb6_ErrorStmt((double)(BSTR))` / `(double)(vb6_VARIANT)` —— 直接 C2440。
+void vb6_ErrorStmtStr(BSTR s) { vb6_ErrorStmt(vb6_NumVal(s)); }
+void vb6_ErrorStmtVar(vb6_VARIANT v) { vb6_ErrorStmt(vb6_VariantConvNum(v)); }
 // §11.159 (第一百七十六刀): 折数只问 vb6_CCur 一位主人 —— 改前这里自己又写了一遍
 // `round(d*10000)/10000`, 于是 CCur("3.00005") 与 `c = 3.00005` 两条路在 A5 那格里
 // 各给一个答案 (前者 3.0001 / 后者 3.0000)。
