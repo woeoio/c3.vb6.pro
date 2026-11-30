@@ -515,22 +515,29 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                 }
             }
         }
-        // §11.271 (第二百八十九刀): `Err.Raise n, , d` 的**省略槽**必须交 NULL —— RTL 拿它当
-        //   「没给」（沿用旧值 / 补工程名），而 `vbNullString` / 显式 `""` 是「给了空串」⇒ 保留空。
-        //   真机 P312 N10 vs N12、P313 E12：省略 ⇒ [P313]，vbNullString ⇒ []。
-        //   省略槽在 parser 里是占位 0（Fix 142 的 omittedArgs），旧发码把它当 Empty 转成了空串。
-        if (callee == "vb6_ErrRaiseEx") {
-            bool touchedRaise = false;
+        // §11.271 (第二百八十九刀): 两件事都**按表**做，不另写一份答案（R4）：
+        //   ① 中间省略档（`Err.Raise 5, , d`）从 bod.slots 取 —— 与末尾补档同一张表；
+        //      R3 已保证非空档是后缀，所以取得到的档就是有意补的那几档。
+        //   ② 显式 `vbNullString` 在那些登记为 `(BSTR)0` 的档里交 `vb6_BSTR_Empty()`：
+        //      真机 P313 E12 `Err.Raise 5, vbNullString, "D2"` 的 Source 是 **[]**（给了空串），
+        //      而省略那档（E11）才是工程名 —— 两者在 ABI 上都是 NULL，不换一下就分不开。
+        if (!node.omittedArgs.empty() || args.size() > 1) {
+            bool touchedGeneric = false;
             for (size_t oi : node.omittedArgs) {
-                if (oi >= args.size()) continue;
-                args[oi] = "(BSTR)0";
-                touchedRaise = true;
+                if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                const std::string v = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault : bod.slots[oi];
+                if (args[oi] == v) continue;
+                args[oi] = v;
+                touchedGeneric = true;
             }
-            for (size_t k = 1; k <= 3 && k < args.size(); k++) {
+            for (size_t k = 0; k < args.size() && k < bod.nslots; k++) {
                 if (node.omittedArgs.count(k)) continue;
-                if (args[k] == "NULL") { args[k] = "vb6_BSTR_Empty()"; touchedRaise = true; }
+                if (args[k] == "NULL" && bod.slots[k] && std::string(bod.slots[k]) == "(BSTR)0") {
+                    args[k] = "vb6_BSTR_Empty()";
+                    touchedGeneric = true;
+                }
             }
-            if (touchedRaise) {
+            if (touchedGeneric) {
                 argList.clear();
                 for (size_t k = 0; k < args.size(); k++) {
                     if (k) argList += ", ";
