@@ -3020,6 +3020,25 @@ bool CCodeGen::emitUcDefaultPropLet(const CtrlDefaultProp& fold,
 // BSTR free 掉。两条都在本轮实测里现过形(台账 §B164 形④)。
 void CCodeGen::emitVariantSlotStore(const std::string& target, const std::string& expr,
                                     bool rhsOwnsValue, bool viaTemp) {
+    // §11.269 (第二百八十七刀): 本语句已判定「右值可能 raise」（variantGuard_ 非空）且目标是
+    // 纯粹的 Variant 槽 —— 真机口径是「报错 ⇒ 目标一个字不动」（P311 M05/M06/M12），
+    // 而老形状是 `vb6_VariantClear(&t); t = rhs;`（先把旧值丢了）。改成三行：先算进临时量，
+    // 再按序号判是否搬入。带函数调用的目标（`Add(…)->Image`）不接，仍走原路。
+    if (!variantGuard_.empty() && !viaTemp && target.find('(') == std::string::npos
+        && target.find("->") == std::string::npos) {
+        const std::string tv = "_vs" + std::to_string(tempCounter_++);
+        c_.emitLine("vb6_VARIANT " + tv + " = vb6_VariantEmpty();");
+        c_.emitLine("if (vb6_ErrSame(" + variantGuard_ + ")) { " + tv + " = " + expr + "; }");
+        if (rhsOwnsValue) {
+            c_.emitLine("if (vb6_ErrSame(" + variantGuard_ + ")) { vb6_VariantClear(&" + target
+                        + "); " + target + " = " + tv + "; }");
+        } else {
+            c_.emitLine("if (vb6_ErrSame(" + variantGuard_ + ")) { vb6_VariantAssign(&" + target
+                        + ", " + tv + "); }");
+            c_.emitLine("vb6_VariantClear(&" + tv + ");");
+        }
+        return;
+    }
     if (!rhsOwnsValue) {
         c_.emitLine("vb6_VariantAssign(&" + target + ", " + expr + ");");
         return;

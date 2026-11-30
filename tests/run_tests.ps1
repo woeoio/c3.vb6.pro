@@ -14971,6 +14971,42 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "$Tests\b291_ascb_chrb_bytes\B291Main.bas") @(
         'vb6_AscW(vb6_ChrB('
     )
+    # §11.269 (第二百八十七刀): InStr 的实参位置 —— 三参形 = (start, s1, s2)。
+    # 真机 P310: InStr("abc","c",1) / ("ab",Null,1) / ("ab","b",Null) / ("abc","b",1) 都是 13；
+    #   (2,"abc","bc")=2、(1,"abc","b",1)=2、起点 0=True(-1) 都是 5、起点 2.7 ⇒ 3。
+    $b292Needles = @(
+        "N01|InStr(abc,c,1)=0|13", "N02|InStr(ab,Null,1)=0|13", "N03|InStr(ab,b,Null)=0|13",
+        "N04|InStr(2,abc,bc)=2|0", "N05|InStr(1,abc,b,1)=2|0", "N06|InStr(abc,b)=2|0",
+        "N07|InStr(abc,b,1)=0|13", "N08|InStr(0,abc,b)=0|5", "N09|InStr(2,abc,a)=0|0",
+        "N10|InStr(abc,empty)=1|0", "N11|InStr(empty,a)=0|0", "N12|InStr(True,abc,b)=0|5",
+        "N13|InStr(2.7,abc,c)=3|0", "N14|InStr(3,abc,c,0)=3|0", "B292-DONE")
+    Test-Vbp 'b292_instr_arg_position' "$Tests\b292_instr_arg_position\B292Res.vbp" $b292Needles
+    Test-Vbp 'b292_instr_arg_position_x86' "$Tests\b292_instr_arg_position\B292Res.vbp" $b292Needles -Arch "x86"
+
+    # §11.269: **Variant 目标**上的中止形状 —— raise 之后目标保持原值。
+    # 真机 P311 16 格全是「目标一个字不动」；本刀修的是 Str/Year/DateAdd 三位（旧发码先 Clear 再赋值）。
+    # Chr(-1) 不在此列（§11.267 已写明的三家分歧）。
+    $b293Needles = @(
+        "M01|v=Asc(empty)=[ZZZ]|5", "M03|v=CStr(Null)=[ZZZ]|94", "M04|v=CLng(abc)=[ZZZ]|13",
+        "M05|v=Year(abc)=[ZZZ]|13", "M06|v=Str(abc)=[ZZZ]|13", "M08|v=Mid(abc,0)=[ZZZ]|5",
+        "M09|v=InStr(abc,c,1)=[0]|13", "M10|v=Abs(abc)=[ZZZ]|13", "M11|v=Format(abc,0)=[abc]|0",
+        "M12|v=DateAdd(x)=[ZZZ]|13", "M13|v=UBound(5)=[ZZZ]|13", "M14|v=Val(abc)=[0]|0",
+        "M15|v=Left(abc,-1)=[ZZZ]|5", "M16|v=CInt(300000)=[ZZZ]|6", "M17|v=CDbl(abc)=[ZZZ]|13",
+        "M18|v=AscW(empty)=[ZZZ]|5", "B293-DONE")
+    Test-Vbp 'b293_variant_abort_shape' "$Tests\b293_variant_abort_shape\B293Res.vbp" $b293Needles
+    Test-Vbp 'b293_variant_abort_shape_x86' "$Tests\b293_variant_abort_shape\B293Res.vbp" $b293Needles -Arch "x86"
+
+    # §11.270: Str 的串槽 / Val 的数值槽 / Hex·Oct 的宽度 —— 值已逐格相同，本处钉读数。
+    $b294Needles = @(
+        "S01|Str(abc)=[ZZZ]|13", "S02|Str(12str)=[ 12]|0", "S03|Str(12pad)=[ 12]|0",
+        "S04|Str(12)=[ 12]|0", "S05|Str(True)=[True]|0", "S06|Str(emptystr)=[ZZZ]|13",
+        "S07|Str(1e2str)=[ 100]|0", "S08|Str(1.5)=[ 1.5]|0",
+        "V01|Val(123)=123|0", "V02|Val(True)=0|0", "V03|Val(1.5)=1.5|0",
+        "V04|Val(Null)=[ZZZ]|94", "V05|Val(Empty)=0|0", "V06|Val(12.5)=12.5|0",
+        "H01|Hex(1.5)=[2]|0", "H02|Hex(-1)=[FFFF]|0", "H03|Hex(CLng(-1))=[FFFFFFFF]|0",
+        "H04|Hex(True)=[FFFF]|0", "H05|Oct(1.5)=[2]|0", "B294-DONE")
+    Test-Vbp 'b294_str_val_hex_width' "$Tests\b294_str_val_hex_width\B294Res.vbp" $b294Needles
+    Test-Vbp 'b294_str_val_hex_width_x86' "$Tests\b294_str_val_hex_width\B294Res.vbp" $b294Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

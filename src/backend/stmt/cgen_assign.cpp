@@ -90,6 +90,14 @@ bool raiseInTree85(const Expr* e) {
                 // 第八十七刀: 起点 < 1 就报 5 的三枚查找族（真机 InStr(0,…) /
                 // InStrRev(…,0) 都是 5，且目标不动）。
                 if (n == "instr" || n == "instrb" || n == "instrrev") return true;
+                // §11.269 (第二百八十七刀): 实参一非数/非法日期就 raise 的「转换型」内建。
+                // 真机 P310/P311：`Str("abc")` / `Year("abc")` / `DateAdd("d","x",…)` 都是 13 且
+                // 目标一个字不动；这一类以前不在名单里 ⇒ Variant 目标被“先清后写”抹成空值。
+                if (n == "str" || n == "str$" || n == "year" || n == "month" || n == "day"
+                    || n == "hour" || n == "minute" || n == "second" || n == "weekday"
+                    || n == "dateadd" || n == "datediff" || n == "dateserial"
+                    || n == "datevalue" || n == "timevalue" || n == "datepart"
+                    || n == "weekdayname" || n == "monthname") return true;
                 // §11.248: Replace 的 start < 1 或 count < -1 直接报 5，目标不动。
                 if (n == "replace") return true;
             }
@@ -147,6 +155,7 @@ void CCodeGen::visit(AssignmentStmt& node) {
             g->stmtAbortGuard_.clear();
             g->stmtAbortTmp_ = false;
             g->stmtAbortTmpType_.clear();
+            g->variantGuard_.clear();
             g->nullFamIntTarget_ = false;
             g->nullFamDblTarget_ = false;
             g->lateBstrCom99_ = false;
@@ -155,6 +164,7 @@ void CCodeGen::visit(AssignmentStmt& node) {
     stmtAbortGuard_.clear();
     stmtAbortTmp_ = false;
     stmtAbortTmpType_.clear();
+    variantGuard_.clear();
     nullFamIntTarget_ = false;
     nullFamDblTarget_ = false;
     lateBstrCom99_ = false;
@@ -182,7 +192,8 @@ void CCodeGen::visit(AssignmentStmt& node) {
         // 或运算符），第七十九/八十一刀那条顶层判据一律不 fire ⇒ 目标被写成 0（真机：5 + 目标不动）。
         // 第八十五刀: 树里出现 `/` `\` `Mod` 同理 —— 除零报 11 之后 RTL 交回 0，目标照样被写。
         const bool raiseInRhs85 =
-            (tgtInt79 || tgtT79 == Vb6Type::String) && raiseInTree85(node.value.get());
+            (tgtInt79 || tgtT79 == Vb6Type::String || tgtT79 == Vb6Type::Variant)
+            && raiseInTree85(node.value.get());
         if ((tgt79179 || tgtDbl97) && node.value && node.value->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& call79 = static_cast<IndexOrCallExpr&>(*node.value);
             // 第八十一刀: Asc/AscB/AscW 自己会在**空串**上报 5 —— 那条路不靠变体转换，
@@ -341,6 +352,10 @@ void CCodeGen::visit(AssignmentStmt& node) {
         if (mayRaise79) {            const std::string gv79 = "_e" + std::to_string(stmtAbortSeq_++);
             c_.emitLine("const int32_t " + gv79 + " = vb6_ErrSerial();");
             stmtAbortGuard_ = gv79;
+            // §11.269 (第二百八十七刀): Variant 目标也要一道守卫 —— 真机 P311 M05/M06/M12:
+            //   v = Year("abc") / v = Str("abc") / v = DateAdd("d","x",…) ⇒ 13、**目标是上一枚值**；
+            // 旧形是 `vb6_VariantClear(&v); v = rhs;`，一 raise 就把目标清空。
+            if (tgtT79 == Vb6Type::Variant) variantGuard_ = stmtAbortGuard_;
         }
     }
 
