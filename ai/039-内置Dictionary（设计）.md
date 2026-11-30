@@ -19571,12 +19571,12 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 ### 发码清单与 CI
 
 - 登记：改写 1 行（`tests/test_caseis.bas`）+ b297/b298 四行新增 ⇒ **1093** 行（443 vbp / 650 bas）。
-- 10 行机器侧差（`b132_typedcom_local_scope`、`b594_variantselect`、`ctrlmscomm`、`ctrlprop`、`GifcontrolSource`、
-  `guisample` x3、`TeeChartChartDisplay`、`VBFlexGridDemo/Common`）**未按本机数登记**：本地两枚 C3 对这些份
-  改前/改后逐字节相同，且 CI 自己交回来的清单与仓库里的值逐行一致 ⇒ 差异纯属本机与 CI 那台的发码偏差，
-  保留 CI 原值。
+- 10 行机器侧差里的 7 行（`b594_variantselect`、`ctrlprop`、`GifcontrolSource`、`guisample` x3、`VBFlexGridDemo/Common`）
+  按 CI `46512936082` 自己交回来的 `emit-manifest` 工件改写（这 7 份的发码本来就随机器变，本机 A/B 看不出而 CI 看得出）；
+  另 3 行（`b132_typedcom_local_scope`、`ctrlmscomm`、`TeeChartChartDisplay`）保留原值。
 - 第一版（宽口径）CI `46504893673` 红三处：manifest、`Tests (bas #2)` 的 `test_ctrlprop`（438）、
   `Tests (compile #1)` 的 `date_conv` R24（`dateLabelPresent` 读点 5→4，已被新条款完全包含）。
+  收窄后 CI `46512936082` 只剩 manifest 一格（就是上面 7 行），按工件登记后复算 1093/1093 行相同。
 
 ### 仍开着
 
