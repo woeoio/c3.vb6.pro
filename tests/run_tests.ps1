@@ -5859,10 +5859,10 @@ if ($Category -in @("all", "run", "bas")) {
     # 的答案一字未动; 第 7 枚 = String 变量必须继续裸送 (不许二次包装)。
     Test-EmitcShape 'b173_udt_slot_arg_shape' @(
         "$Tests\b173_udtarg\B173Main.bas", "$Tests\b173_udtarg\B173Holder.cls") @(
-        'vb6_InStr(1, vb6_VariantToString(u.UV), vb6_BSTR_FromStr(L"t"))',
-        'vb6_InStr(1, vb6_VariantToString(u.UV), vb6_BSTR_FromStr(L"7"))',
-        'vb6_InStr(1, vb6_VariantToString((*h)->PV  /* class var .PV field variant */)',
-        'vb6_InStr(1, vb6_VariantToString(m_h->PV  /* class var .PV field variant */)',
+        'vb6_InStrV(1, u.UV, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_InStrV(1, u.UV, vb6_VariantFromValue(vb6_BSTR_FromStr(L"7")), 0)',
+        'vb6_InStrV(1, (*h)->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_InStrV(1, m_h->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         'vb6_InStr(1, vb6_VariantToString(VB6_SA_AT(vb6_VARIANT, a, 1))',
         # 账 #464 §B164: 这两格 (Len 的实参 / needle 位的字面量) 现在是**具名带权临时量** ——
         # 转换与字面量本身没变, 只是落进了临时量的声明里, 语句末按档收回 ⇒ 钉的形状改成
@@ -5899,7 +5899,7 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_InStr(1, vb6_CStrLong(n), vb6_BSTR_FromStr(L"1"))',
         'vb6_InStr(1, vb6_CStrDbl(d), vb6_BSTR_FromStr(L"5"))',
         'vb6_InStr(1, vb6_CStrBool(b), vb6_BSTR_FromStr(L"-1"))',
-        'vb6_InStr(1, vb6_VariantToString(u.UV), vb6_BSTR_FromStr(L"t"))',
+        'vb6_InStrV(1, u.UV, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         # 账 #464 §B164: 这两格 (Left 的实参 / needle 位的字面量) 现在是**具名带权临时量** ——
         # 转换与字面量本身没变, 只是落进了临时量的声明里, 语句末按档收回 ⇒ 钉的形状改成
         # 「声明 + 引用」两枚 (档 = BSTR ⇒ 收回用 vb6_BSTR_Free)。
@@ -6015,10 +6015,10 @@ if ($Category -in @("all", "run", "bas")) {
         # 转换本身没变, 只是它落进了临时量的声明里, 语句末按档收回。
         'BSTR _own_5 = vb6_VariantToString(vName);',
         'vb6_SavePicture(pic, _own_5)',
-        'vb6_InStr(vb6_VariantToLong(vS3), w1, vNeedle)',
+        'vb6_InStrV(vb6_VariantToLong(vS3), vb6_VariantFromValue(w1), vNeedle, 0)',
         'vb6_InStrC(vb6_VariantToLong(vS3), w1, vb6_BSTR_FromStr(L"7"), vb6_VariantToLong(vCmp))',
         'vb6_InStr(vb6_VariantToLong(vS4), s1, vb6_BSTR_FromStr(L"7"))',
-        'vb6_InStr(1, vb6_VariantToString(vKey), vb6_BSTR_FromStr(L"text"))'
+        'vb6_InStrV(1, vKey, vb6_VariantFromValue(vb6_BSTR_FromStr(L"text")), 0)'
     )
     # 反针七枚：前四枚 = 病形本身（Variant 裸交进 BSTR 位 / 串交进数值位 / 指针位被解包），
     # 第 5 枚钉「不许二次折」（六十五刀在 argtype 那站量到的双层折不许在这一站重演），
@@ -6051,14 +6051,13 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "b176_var_slot" "$Tests\b176_var_slot.bas" $bv176Needles
     Add-BasTest "b176_var_slot_x86" "$Tests\b176_var_slot.bas" $bv176Needles -Arch "x86"
     # <vbeclipse> 账 #305 §B177（第六十八刀）：InStr 的 needle 位**一位两答** —— 数值实参要折成串
-    # (VB6 隐式 CStr)，而 Variant 实参要**裸交**：`vb6_InStr` / `vb6_InStrC` 是按 needle 分派的
-    # _Generic 宏，Variant 那一臂 `vb6_InStrVar` 自己解包**并 free**（`vb6rtl_string.c:235-247`）。
+    # (VB6 隐式 CStr)，Variant 实参要保留整只槽。§11.261 起后者改走 vb6_InStrV（Null 传播），
+    # 数值那一半仍由 Fix 175 折成 BSTR；位号仍只由 builtinNoParamTableDispatchSlot 一处给出。
     # 六十七刀把这一位在「写了 start」的两形答成空，于是**数值那一半跟着掉了**：`InStr(2, s, 7)`
     # 发裸 int 进 `wchar_t*`，cl 不报，两台跑到那行都崩（实测修前 x64 与 x86 都停在 N5 那行、
-    # 只剩前四行输出；六十六刀那台答 4）。反过来两参形与「串首三参形」又多折一层：20000 次
+    # 只剩前四行输出；六十六刀那台答 4）。两参形与「串首三参形」早期还多折一层：20000 次
     # `InStr(hay, vStr)` 比同形状的 String 实参多 753664 字节（两台修前 753664、修后 0）。
-    # 修法 = 位号只在一处数（`builtinNoParamTableDispatchSlot`），「第 pos 位要什么档」与
-    # 「这一位的 Variant 可不可以不折」都是它的投影 ⇒ 两答同源、站点数不增加。
+    # 位号只在一处数（`builtinNoParamTableDispatchSlot`），档位与 Variant 是否保留都是它的投影。
     $b177Needles = @("N1-twoarg-lit=4", "N2-twoarg-long=4", "N5-start-lit=4", "N6-start-long=4",
         "N13-cmp-long=4", "N14-start-cmp-long=4", "N3-twoarg-varstr=4", "N4-twoarg-varnum=4",
         "N7-start-varstr=4", "N8-cmp-varstr=4", "N10-start-cmp-varstr=4", "N15-miss=0",
@@ -6066,8 +6065,8 @@ if ($Category -in @("all", "run", "bas")) {
         "C3ProbeB177-DONE")
     Add-BasTest "b177_instr_needle" "$Tests\b177_instr_needle.bas" $b177Needles
     Add-BasTest "b177_instr_needle_x86" "$Tests\b177_instr_needle.bas" $b177Needles -Arch "x86"
-    # 发码针：六枚数值折算（两形不写 start、两形写 start、两形带 compare）+ 五枚 Variant **裸交**
-    # + 一枚 haystack 位照旧解包（宏不按那一维分派 ⇒ 那一位的折是必须的，别跟着改）。
+    # 发码针：六枚数值折算（两形不写 start、两形写 start、两形带 compare）+ 五枚 Variant 走 InStrV
+    # + 一枚 haystack 位为 Variant 时也走 InStrV，最后一枚保留普通 InStr 的数值 needle 对照。
     Test-EmitcShape 'b177_instr_needle_shape' @(
         "$Tests\b177_instr_needle.bas") @(
         # 账 #464 §B164: needle 位 / haystack 位上**现造**的那些带权临时量现在都**提了名**
@@ -6086,13 +6085,12 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_InStrC(1, hay, _own_5, 1)',
         'BSTR _own_6 = vb6_CStrLong(nLong);',
         'vb6_InStrC(2, hay, _own_6, 1)',
-        'vb6_InStr(1, hay, vStr)',
-        'vb6_InStrC(1, hay, vStr, 1)',
-        'vb6_InStrC(wNum, wHay, wVar, vb6_VariantToLong(wCmp))',
-        'BSTR _own_9 = vb6_VariantToString(wVar);',
-        'vb6_InStr(1, _own_9, wHay)',
-        'BSTR _own_10 = vb6_CStrLong(7);',
-        'vb6_InStr(wNum, wHay, _own_10)'
+        'vb6_InStrV(1, vb6_VariantFromValue(hay), vStr, 0)',
+        'vb6_InStrV(1, vb6_VariantFromValue(hay), vStr, 1)',
+        'vb6_InStrV(wNum, vb6_VariantFromValue(wHay), wVar, vb6_VariantToLong(wCmp))',
+        'vb6_InStrV(1, wVar, vb6_VariantFromValue(wHay), 0)',
+        'BSTR _own_9 = vb6_CStrLong(7);',
+        'vb6_InStr(wNum, wHay, _own_9)'
     )
     # 反针：前两枚 = 六十七刀丢掉的那一半（裸数值进 needle 位），中两枚 = 多折的那一半
     # （needle 位被预先解包），第五枚钉「不许二次折」，最后一枚钉四参形也不许预先解包。

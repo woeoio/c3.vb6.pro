@@ -240,9 +240,12 @@ if ($rawSites.Count -ne 1 -or $rawSites[0] -ne 'cgen_expr_call_arg_variant.inc')
               ') —— 这一问又长出第二位主人')
 }
 $slotSites = @(Get-CallSites 'builtinNoParamTableDispatchSlot')
-if ($slotSites.Count -ne 2 -or (($slotSites | Sort-Object -Unique) -join ',') -ne 'cgen_util_type.cpp') {
-    $viol += ('R9 分派位那一问的调用点应恰好 2 处且都在 cgen_util_type.cpp (档 + 可否裸交两枚投影), ' +
-              '实为 ' + $slotSites.Count + ' (' + (($slotSites | Sort-Object -Unique) -join ', ') +
+# §11.261: InStrV 的改道判据与实参装箱各问一次同一个位号权威；答案仍只住在
+# builtinNoParamTableDispatchSlot，这两站没有重抄 arity/首参类型判断。
+if ($slotSites.Count -ne 4 -or (($slotSites | Sort-Object -Unique) -join ',') -ne 'cgen_expr_call_arg_variant.inc,cgen_util_type.cpp') {
+    $viol += ('R9 分派位那一问应恰好 4 处：cgen_util_type.cpp 的档/可否裸交两枚投影，' +
+              '加 §11.261 的 InStrV 改道与装箱两站；实为 ' + $slotSites.Count +
+              ' (' + (($slotSites | Sort-Object -Unique) -join ', ') +
               ') —— 位号被抄了第二遍, §B176 形② 就是这么长回来的')
 }
 $arityN = @([regex]::Matches($util, 'firstArgType\s*==\s*Vb6Type::String')).Count
