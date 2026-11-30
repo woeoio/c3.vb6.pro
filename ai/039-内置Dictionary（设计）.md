@@ -19119,4 +19119,76 @@ CI `46418285790` 红了 8 格（vbp #2/#3/#4/#10、bas #2、compile #1、gui）�
 ### 仍开着
 
 `String(3, True)` / `String(3, -1)` / `String(3, 321)` 这几格：真机在 VB6Mini 上答出 -1803 / 1
-（ANSI 代码页重解释），按 MEMORY 的探针纪律归 **TwinBASIC** 判据族，本刀不据它改码。
+（ANSI 代码页重解释），按 MEMORY 的探针纪律归 **TwinBASIC** 判据族（**已由 §11.267 收口**），
+本刀不据它改码。
+
+## §11.267 `Chr` / `Asc` 的代码页分工（第二百八十五刀）
+
+判据族是 ANSI 代码页 —— 按 MEMORY 的纪律改用 **twinBASIC**（BETA 1049，本机 ACP=936）。
+结论：`Chr` 是 ANSI 口径（经 `CP_ACP`），`ChrW` 才是码位；`Asc` 回 ANSI 字节，`AscW` 回宽字符码。
+
+### 真机读数（`.temp/k266p/tb`，`tblaunch_win64.exe run … --arch win64 --json`，exit=0）
+
+| 表达式 | twinBASIC | 说明 |
+|---|---|---|
+| `Chr(128)` | U+8364（€） | 经 CP936 |
+| `ChrW(128)` | U+0080 | 码位 |
+| `Chr(255)` | U+**F8F5**（-1803） | CP936 的 0xFF 落私用区 |
+| `ChrW(255)` | U+00FF | 码位 |
+| `Chr(165)` | `'?'`（63） | 孤立首字节 |
+| `Asc(Chr(255))` | **255** | 回 ANSI 字节 |
+| `AscW(Chr(255))` | -1803 | 回宽字符码 |
+| `ChrW(65536)` | Err **5** | 越界 |
+| `ChrW(-1)` | U+FFFF | 在 -32768..65535 域内 |
+| `String(3,255)` | 3 × U+F8F5 | 与 Chr 同口径 |
+| `String(3,321)` | 2 字符 `1,65` | >255 按字节拆，`Len` 也跟着变 2 |
+| `String(3,70000)` | 2 字符 `17,112` | 同上（0x1170） |
+| `Chr(300)` / `Chr(-1)` / `Chr(65536)` | **err=0** | TB 不报，交 2 字符垃圾 |
+
+### 修前
+
+C3 的 `Chr` 是 `ChrW` 口径：`Chr(255)` = U+00FF、`Chr(128)` = U+0080；`Asc` 回宽字符码
+（`Asc(Chr(255))` = 63733）。于是 `Asc(Chr(n))` 与 VB6/TB 的 255 对不上。
+
+### 实现（单一权威）
+
+- `vb6_Chr`（`vb6rtl_string.c`）：0..255 经新增的 `vb6_AcpByteToWchar`
+  （`MultiByteToWideChar(CP_ACP)`，映不回去/孤立字节 ⇒ `'?'` = 63），越界 ⇒ 5；
+  `Chr(0)` 仍走 `SysAllocStringLen` 造**长度 1** 的 BSTR。
+- `vb6_ChrW`（`vb6rtl_compat.c`）：-32768..65535 直给码位，越界 ⇒ 5；
+  `ChrW(0)` 也改成长度 1（原来走 `vb6_BSTR_FromStr` 被 wcslen 砍成 0）。
+- `vb6_Asc`：回 `CP_ACP` 字节（`WideCharToMultiByte`，映不回去 ⇒ 63）；ASCII 直接返回。
+- `vb6_String`：charCode 与 `Chr` 同口径（0..255 经 ACP、越界 ⇒ 5），n 个字符的定长填充不变。
+
+### 三家分歧（越界档，必须写明）
+
+| 参照 | `Chr(300)` / `String(3,300)` |
+|---|---|
+| VB6Mini | 不报错，码 1 |
+| twinBASIC | 不报错，按字节拆成 2 字符 |
+| VB6 手册 | charcode 域 0..255，越界报错 |
+
+本刀按**手册**收成 Err 5 —— 这一档是手册口径，不是从读数里来的。要改回「不报错」，只需动
+`vb6_Chr` / `vb6_String` 那两处范围检查，夹具的 C06/C07/C08/C17/C18 跟着改期望即可。
+
+### 夹具与门禁
+
+- 新增 `tests/b290_chr_ansi_codepage`：22 格，只钉**与代码页无关**的部分 ——
+  128..255 只钉 `Len`；`Asc(Chr(n))` 互为逆 ⇒ `Asc(Chr(255))=255`、`Asc(Chr(128))=128` 便携。
+  期望的取值格由 TB 本身量出（`.temp/k266p/tb` 的 C01..C22 输出）。
+- 形状针 5 枚（`vb6_Chr(300)` / `vb6_Chr(255)` / `vb6_ChrW(128)` / `vb6_ChrW(65536)` /
+  `vb6_String(3, ((int32_t)vb6_CInt((double)(255))))`）；反针 2 枚（`vb6_ChrW(65)`、`vb6_String(3, 255)`）。
+
+### 本机复跑
+
+- P306（C3）：`Chr(128)`=8364、`Chr(255)`=63733、`Chr(165)`=63、`ChrW` 三格、`Asc(Chr(255))`=255、
+  `ChrW(0)` 长 1 —— 与 TB 逐格相同；越界五格报 5。
+- `b290` x64 + x86、形状针、反针 PASS；回归 `b289` / `b288`(x64+x86) / `b287` / `b286`(x64+x86) /
+  `b285` / `b276` / `b416` 全 PASS。
+- 门禁：`check_owned_temp_keeps` / `check_implicit_cstr_station` / `check_float_to_int_round` 全 PASS。
+
+### 仍开着
+
+1. `Chr` 越界档三家不一致（见上），当前按手册报 5。
+2. `Asc` 现在**随机器 ACP 变化**（本机 CP936）；这是 VB6 的真实行为，但跨机器不可比 ——
+   夹具已只钉便携格，后续若要在 CI 上验证 128..255 的具体映射，得先把 ACP 钉住。
