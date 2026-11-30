@@ -543,25 +543,29 @@
             stringArgToNumericBridge(calleeParams[i].type, argVal, /*allowDate=*/true);
         }
         // §11.265 (第二百八十三刀): 内置函数的**数值槽**收 String 实参 —— 与上一条同一条答案，
-        // 只是被调方从「工程内过程」扩到「内置函数」。真机 P301/P302/P303:
+        // 只是被调方从「工程内过程」扩到**点名的那几枚内置函数**。
+        // 真机 P301/P302/P303:
         //   Space("3")=3 空格 / Space("abc")=13 / Space("-1")=5 / Chr("65")="A" / Chr("abc")=13 /
-        //   Hex("255")="FF" / Oct("8")="10" / Hex("abc")=13 / Mid$("abcdef","2")="bcdef" /
-        //   Left$("abc","2")="ab"。旧形把 BSTR 裸交 int32_t: 指针低位当号。
-        // 两处排除: ① Date 档 —— 日期位归 §B207 的 vb6_CDate, 叠一层会 C2440;
-        //           ② `String(n, charCode)` 的 charCode 位 —— 它不是数值而是**首字符**
-        //              (真机 P303 D01 `String(3,"xyz")`="xxx"、D02 `String(3,"")`=5、
-        //              D03 `String(3,Null)`=94、D05 `String(3,65)`="AAA"), 另立一刀,
-        //              见账 §11.265「仍开着」。
-        if (!isByRef && calleeIsBuiltin
+        //   Mid$("abcdef","2")="bcdef" / Left$("abc","2")="ab"。
+        // 旧形把 BSTR 裸交 int32_t: 指针低位当号。
+        // ⚠ 名单只有**有真机读数的那几枚**（不是「凡是内置函数」）。第一版按 calleeIsBuiltin 一把棱
+        //   生效，CI 上 12 个 vbp 作业当场红: `Str` 的串槽本来归 §11.264 的 `vb6_StrStr`（它登记的
+        //   形参档是 Long，被这一臂先折成整数 ⇒ 那条出口收不到串），另有工程编出
+        //   `vb6_NumVal(<vb6_VARIANT>)`（arg 静态档判 String、C 文本却是变体）= C2440。
+        //   名单外的（含 Str/Hex/Oct/Val/Asc/MsgBox 等）一个不动，它们的槽各有主人或尚未量过。
+        // 两处排除仍在: ① Date 档归 §B207；② `String(n, charCode)` 的 charCode 位是**首字符**不是数值。
+        bool numericSlotOwner265 = false;
+        if (callee == "vb6_Space" || callee == "vb6_Chr" || callee == "vb6_Mid"
+            || callee == "vb6_Left" || callee == "vb6_Right"
+            || callee == "vb6_Tab" || callee == "vb6_Spc") {
+            numericSlotOwner265 = true;
+        } else if (callee == "vb6_String") {
+            numericSlotOwner265 = (i == 0);   // 计数位；charCode 位不是数值
+        }
+        if (numericSlotOwner265 && !isByRef
             && i < calleeParams.size() && i < node.positional.size()
             && node.positional[i] && !calleeParamIsArray
-            && calleeParams[i].type != Vb6Type::Date
-            && callee != "vb6_Hex" && callee != "vb6_Oct"
-            && !(callee == "vb6_String" && i == 1)) {
-            // Hex/Oct 排除: 那两枚的串槽/浮点槽已由 §11.209
-            // (cgen_expr_call_builtin_argtype.inc) 按同一套桥折算，两站都开就会发出
-            // `vb6_Hex(vb6_CLng(vb6_NumVal(vb6_CLng(vb6_NumVal(s)))))` —— 实测 AV
-            // (P301 A13 / P303 D15；内层已是 int32_t，再进 vb6_NumVal 就是拿整数当 BSTR)。
+            && calleeParams[i].type != Vb6Type::Date) {
             const Vb6Type argT265 = inferExprType(*node.positional[i]);
             if (argT265 == Vb6Type::String) {
                 stringArgToNumericBridge(calleeParams[i].type, argVal, /*allowDate=*/false);
