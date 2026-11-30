@@ -1254,6 +1254,11 @@
     // 用于在函数调用参数生成时插入类型转换 (VARIANT→具体, 具体→VARIANT).
     static std::string getRuntimeParamCType(const std::string& funcName, size_t paramIdx);
 
+    // §11.265 (第二百八十三刀): 「串实参交进**数值**形参」的唯一折算站。
+    // 两位主人共用: ① 工程内过程 (Fix 431); ② 内置函数的数值槽 (本刀)。
+    // 返回 true = 已改写 argVal; allowDate=false 时 Date 档不动 (日期位另有 §B207 那一站)。
+    bool stringArgToNumericBridge(Vb6Type formal, std::string& argVal, bool allowDate) const;
+
     // ---- AST辅助 ----
     // 检测语句列表中是否包含GoSubStmt
     bool hasGoSubInStmts(StmtList& stmts) const;

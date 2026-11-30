@@ -2017,6 +2017,31 @@ bool CCodeGen::cExprIsSafeArrayCarrier(const std::string& cExpr) const {
 // 当 calleeParams 为空 (运行时/内置函数) 时, 通过函数名和参数索引查找
 // 期望的 C 类型. 返回空字符串表示未知.
 
+// §11.265 (第二百八十三刀): 「串实参交进**数值**形参」的唯一折算站。
+// 同一句 VB6 语言事实在发码里原本只有一位主人 (Fix 431，只管**工程内过程**)，内置函数那半
+// 从来没人问 —— `Chr("65")` / `Space(s)` 把 BSTR 直接交进 `int32_t` 形参，指针低四位当成号。
+// 真机 P301/P302/P303 (`.temp/k265p/real`) 把这一族的答案钉住:
+//   Space("3")=3 空格、Space(" 3 ")=3 空格、Space("abc")=13、Space("-1")=5；
+//   Chr("65")="A"、Chr("abc")=13；Hex("255")="FF"、Oct("8")="10"、Hex("abc")=13；
+//   Mid$("abcdef","2")="bcdef"、Left$("abc","2")="ab"。
+// 口径 = 既有那套桥 (串过 vb6_NumVal 严格解析, 失败 13; 再按形参档收窄), 不新开一条解析路。
+bool CCodeGen::stringArgToNumericBridge(Vb6Type formal, std::string& argVal, bool allowDate) const {
+    switch (formal) {
+        case Vb6Type::Long:     argVal = "vb6_CLng(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::Integer:  argVal = "vb6_CInt(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::Byte:     argVal = "vb6_CByte(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::Boolean:  argVal = "vb6_BoolVal(" + argVal + ")"; return true;
+        case Vb6Type::Single:   argVal = "vb6_CSng(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::Double:   argVal = "vb6_CDbl(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::Currency: argVal = "vb6_CCur(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::LongLong: argVal = "vb6_CLngLng(vb6_NumVal(" + argVal + "))"; return true;
+        case Vb6Type::Date:
+            if (!allowDate) return false;   // 日期位归 §B207 (vb6_CDate), 两站不许叠
+            argVal = "vb6_DateVal(" + argVal + ")"; return true;
+        default: return false;
+    }
+}
+
 std::string CCodeGen::getRuntimeParamCType(const std::string& funcName, size_t paramIdx) {
     static const std::unordered_map<std::string, std::vector<std::string>> table = {
         // Array 创建/设置

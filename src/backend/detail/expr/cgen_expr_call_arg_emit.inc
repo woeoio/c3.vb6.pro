@@ -539,17 +539,42 @@
             && i < calleeParams.size() && i < node.positional.size()
             && node.positional[i] && !calleeParamIsArray
             && inferExprType(*node.positional[i]) == Vb6Type::String) {
-            switch (calleeParams[i].type) {
-                case Vb6Type::Long:     argVal = "vb6_CLng(vb6_NumVal(" + argVal + "))"; break;
-                case Vb6Type::Integer:  argVal = "vb6_CInt(vb6_NumVal(" + argVal + "))"; break;
-                case Vb6Type::Byte:     argVal = "vb6_CByte(vb6_NumVal(" + argVal + "))"; break;
-                case Vb6Type::Boolean:  argVal = "vb6_BoolVal(" + argVal + ")"; break;
-                case Vb6Type::Single:   argVal = "vb6_CSng(vb6_NumVal(" + argVal + "))"; break;
-                case Vb6Type::Double:   argVal = "vb6_CDbl(vb6_NumVal(" + argVal + "))"; break;
-                case Vb6Type::Currency: argVal = "vb6_CCur(vb6_NumVal(" + argVal + "))"; break;
-                case Vb6Type::Date:     argVal = "vb6_DateVal(" + argVal + ")"; break;
-                case Vb6Type::LongLong: argVal = "vb6_CLngLng(vb6_NumVal(" + argVal + "))"; break;
-                default: break;
+            // §11.265: 折算表搬进 stringArgToNumericBridge 一处, 两位主人共用。
+            stringArgToNumericBridge(calleeParams[i].type, argVal, /*allowDate=*/true);
+        }
+        // §11.265 (第二百八十三刀): 内置函数的**数值槽**收 String 实参 —— 与上一条同一条答案，
+        // 只是被调方从「工程内过程」扩到「内置函数」。真机 P301/P302/P303:
+        //   Space("3")=3 空格 / Space("abc")=13 / Space("-1")=5 / Chr("65")="A" / Chr("abc")=13 /
+        //   Hex("255")="FF" / Oct("8")="10" / Hex("abc")=13 / Mid$("abcdef","2")="bcdef" /
+        //   Left$("abc","2")="ab"。旧形把 BSTR 裸交 int32_t: 指针低位当号。
+        // 两处排除: ① Date 档 —— 日期位归 §B207 的 vb6_CDate, 叠一层会 C2440;
+        //           ② `String(n, charCode)` 的 charCode 位 —— 它不是数值而是**首字符**
+        //              (真机 P303 D01 `String(3,"xyz")`="xxx"、D02 `String(3,"")`=5、
+        //              D03 `String(3,Null)`=94、D05 `String(3,65)`="AAA"), 另立一刀,
+        //              见账 §11.265「仍开着」。
+        if (!isByRef && calleeIsBuiltin
+            && i < calleeParams.size() && i < node.positional.size()
+            && node.positional[i] && !calleeParamIsArray
+            && calleeParams[i].type != Vb6Type::Date
+            && callee != "vb6_Hex" && callee != "vb6_Oct"
+            && !(callee == "vb6_String" && i == 1)) {
+            // Hex/Oct 排除: 那两枚的串槽/浮点槽已由 §11.209
+            // (cgen_expr_call_builtin_argtype.inc) 按同一套桥折算，两站都开就会发出
+            // `vb6_Hex(vb6_CLng(vb6_NumVal(vb6_CLng(vb6_NumVal(s)))))` —— 实测 AV
+            // (P301 A13 / P303 D15；内层已是 int32_t，再进 vb6_NumVal 就是拿整数当 BSTR)。
+            const Vb6Type argT265 = inferExprType(*node.positional[i]);
+            if (argT265 == Vb6Type::String) {
+                stringArgToNumericBridge(calleeParams[i].type, argVal, /*allowDate=*/false);
+            } else if (argT265 == Vb6Type::Single || argT265 == Vb6Type::Double
+                       || argT265 == Vb6Type::Currency) {
+                // 浮点实参交进整数槽 = CLng 那一档 (半到偶)，不是 C 截断。
+                // 真机 P302 C16: `Space(2.7)` = 3 空格；旧形隐式转 int32_t ⇒ 2 空格。
+                switch (calleeParams[i].type) {
+                    case Vb6Type::Long:    argVal = "vb6_CLng(" + argVal + ")"; break;
+                    case Vb6Type::Integer: argVal = "vb6_CInt(" + argVal + ")"; break;
+                    case Vb6Type::Byte:    argVal = "vb6_CByte(" + argVal + ")"; break;
+                    default: break;
+                }
             }
         }
         if (isByRef) {

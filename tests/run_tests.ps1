@@ -14836,6 +14836,47 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_StrStr(vb6_VariantToDouble(',
         'vb6_StrStr(vb6_CStr('
     )
+    # §11.265 (第二百八十三刀): 内置函数的**数值槽**收到 String 实参。25 格读数全部是真机
+    # P301/P302/P303/P304 (.temp/k265p/real/p304.txt) 原句搬过来的：
+    #   串实参 = CLng 那一档严格解析（vb6_NumVal 的 oleaut32 口径）：
+    #     Space("3")/Space(" 3 ") = 3 空格、Space("-1") = **5**、Space("abc") = **13**；
+    #     Chr("65") = "A"、Chr("abc") = 13；Hex("255") = "FF"、Oct("8") = "10"、Hex("abc") = 13；
+    #     Mid("abcdef","2") = "bcdef"、Left("abc","2") = "ab"；
+    #   浮点实参按半到偶收窄 —— Space(2.7) = 3 空格（旧形 C 截断答 2）；
+    #   Variant 串同值（既有那一臂）；Null ⇒ 94、Empty ⇒ 0 那一档照旧。
+    # 病形：BSTR 与 int32_t 同宽，裸交进形参 = 把串指针低位当号（Space(s) 于是去申请
+    # 十亿个字符，P302 那一轮真的写出了 2.16GB 的单行文件）。
+    $b288Needles = @(
+        "N01|String:[   ]|0", "N02|String:[   ]|0", "N03|E|13", "N04|E|5",
+        "N05|String:[   ]|0", "N06|String:[A]|0", "N07|E|13", "N08|String:[FF]|0",
+        "N09|String:[10]|0", "N10|E|13", "N11|String:[bcdef]|0", "N12|String:[ab]|0",
+        "N13|String:[xxx]|0", "N14|String:[   ]|0", "N15|String:[A]|0", "N16|String:[FF]|0",
+        "N17|E|94", "N18|E|94", "N19|String:[]|0", "N20|String:[   ]|0",
+        "N21|String:[A]|0", "N22|String:[FF]|0", "N23|Double:5|0", "N24|Long:6|0",
+        "N25|Boolean:True|0", "B288-DONE")
+    Test-Vbp 'b288_builtin_numeric_string_slot' "$Tests\b288_builtin_numeric_string_slot\B288Res.vbp" $b288Needles
+    Test-Vbp 'b288_builtin_numeric_string_slot_x86' "$Tests\b288_builtin_numeric_string_slot\B288Res.vbp" $b288Needles -Arch "x86"
+    # §11.265 的发码形状针：
+    #   前二枚 = Space/Chr 的串槽过完 vb6_NumVal 再收窄（变量形，P302 C14 的崩溃格）；
+    #   第三枚 = Hex 的串槽（§11.209 那一站，**一层**折算 —— 两站都开就是双层 numval）；
+    #   第四枚 = 浮点槽按 CLng 收窄（Space(2.7)）；第五枚 = Mid 的起始槽。
+    Test-EmitcShape 'b288_builtin_numeric_string_slot_shape' @(
+        "$Tests\b288_builtin_numeric_string_slot\B288Main.bas") @(
+        'vb6_Space(vb6_CLng(vb6_NumVal(s)))',
+        'vb6_Chr(vb6_CLng(vb6_NumVal(s)))',
+        'vb6_Hex(vb6_CLng(vb6_NumVal(s)))',
+        'vb6_Space(vb6_CLng(2.7000000000000002))',
+        'vb6_Mid(vb6_BSTR_FromStr(L"abcdef"), vb6_CLng(vb6_NumVal('
+    )
+    # 反针：串槽不许落回裸交（`vb6_Space(s)` / `vb6_Chr(s)` = BSTR 指针当 int32_t 号），
+    #   也不许双层折算（`vb6_NumVal(vb6_CLng(` 实测 AV：内层已是 int32_t）。
+    Test-EmitcAbsent 'b288_builtin_numeric_string_slot_lesion' @(
+        "$Tests\b288_builtin_numeric_string_slot\B288Main.bas") @(
+        'vb6_Space(s)',
+        'vb6_Chr(s)',
+        'vb6_NumVal(vb6_CLng(',
+        'vb6_NumVal(2.7000000000000002)'
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
