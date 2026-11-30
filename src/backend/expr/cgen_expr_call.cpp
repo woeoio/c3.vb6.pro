@@ -89,6 +89,10 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
     c3StatSplit(9, _c3sCall);   // call:callee (ident/member/withm/com_bind)
 #include "backend/detail/expr/cgen_expr_call_callee_params.inc"
     c3StatSplit(10, _c3sCall);  // call:params
+    if (callee == "vb6_InStr") {
+        const std::string instrVExit = nullFamilyVExitCName(node);
+        if (!instrVExit.empty()) callee = instrVExit;
+    }
 #include "backend/detail/expr/cgen_expr_call_arg_emit.inc"
 #include "backend/detail/expr/cgen_expr_call_arg_variant.inc"
 #include "backend/detail/expr/cgen_expr_call_named_args.inc"

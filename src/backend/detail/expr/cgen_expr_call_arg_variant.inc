@@ -407,6 +407,13 @@
                     kind176 = "vb6_VARIANT";
                 }
                 rtParamType = kind176.empty() ? getRuntimeParamCType(callee, i) : kind176;
+                if (callee == "vb6_InStrV") {
+                    const size_t needle = builtinNoParamTableDispatchSlot(
+                        "vb6_InStr", node.positional.size(), first176);
+                    rtParamType = (needle != SIZE_MAX
+                                   && (i == needle || i + 1 == needle))
+                                      ? "vb6_VARIANT" : "int32_t";
+                }
                 // 账 #305 §B180 (第六十九刀): 这一位要不要**收整枚槽**（= 不解包），一处问句
                 // 两站同归 —— 这里撤回解包，`builtin_fixup` 那一站照着同一问句把 callee 换成
                 // 收槽的出口 `vb6_StrPtrVar`。撤掉的病形是 `vb6_StrPtr(vb6_VariantToString(v))`：
@@ -418,6 +425,18 @@
                     && builtinWantsRawSlotFromVariant(callee, node.positional.size(), i,
                                                       *node.positional[i])) {
                     rtParamType = "vb6_VARIANT";
+                }
+                if (callee == "vb6_InStrV" && rtParamType == "vb6_VARIANT") {
+                    if (node.positional[i]
+                        && (node.positional[i]->kind == ASTNodeKind::MemberAccessExpr
+                            || node.positional[i]->kind == ASTNodeKind::WithMemberExpr)
+                        && inferExprType(*node.positional[i]) == Vb6Type::String) {
+                        const std::string wrapped = wrapToBSTR(argVal, *node.positional[i]);
+                        if (!wrapped.empty()) argVal = wrapped;
+                    }
+                    if (!isVariantSlot(argVal, node.positional[i].get())) {
+                        argVal = boxToVariant(node.positional[i].get(), argVal);
+                    }
                 }
             }
             if (!rtParamType.empty() && rtParamType != "vb6_VARIANT"

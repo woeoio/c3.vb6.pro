@@ -14711,6 +14711,16 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "G1|String: 5|0", "G2|String:cba|0", "G3|Integer:-1|0")
     Test-Vbp 'b283_null_str_conv' "$Tests\b283_null_str_conv\B283Res.vbp" $b283Needles
     Test-Vbp 'b283_null_str_conv_x86' "$Tests\b283_null_str_conv\B283Res.vbp" $b283Needles -Arch "x86"
+    # §11.261: InStr 的两枚字符串位收到 Null 字面量/Variant 槽时走 Null 进 Null 出；
+    # start/compare 仍是数值档（Null => 94），窄 Long 目标报错且不动，条件/比较/算术按 Null 传播。
+    $b284Needles = @(
+        "N1|N|0", "N2|N|0", "N3|N|0", "N4|N|0", "N5|N|0", "N6|N|0",
+        "X1|E|94", "X2|E|94",
+        "S1|N|0", "S2|N|0", "S3|N|0", "S4|N|0", "S5|N|0", "S6|N|0",
+        "C1|99|94", "C2|F|0", "C3|N|0", "C4|N|0", "C5|N|0", "C6|N|0",
+        "G1|Long:2|0", "G2|Long:3|0", "G3|Long:3|0")
+    Test-Vbp 'b284_instr_null' "$Tests\b284_instr_null\B284Res.vbp" $b284Needles
+    Test-Vbp 'b284_instr_null_x86' "$Tests\b284_instr_null\B284Res.vbp" $b284Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

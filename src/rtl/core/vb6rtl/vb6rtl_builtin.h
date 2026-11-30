@@ -31,6 +31,7 @@ BSTR vb6_Left(BSTR s, int32_t n);
 BSTR vb6_Right(BSTR s, int32_t n);
 BSTR vb6_Mid(BSTR s, int32_t start, int32_t len);
 int32_t vb6_InStr(int32_t start, BSTR haystack, BSTR needle);
+vb6_VARIANT vb6_InStrV(int32_t start, vb6_VARIANT haystack, vb6_VARIANT needle, int32_t compare);
 // <vbeclipse>: vbTextCompare 共用核 (定义在 vb6rtl_string.c, InStr/InStrRev/Replace/
 // Split/Filter/StrComp 共用)。compare: 0 = vbBinaryCompare, 非 0 = vbTextCompare。
 // 位置都是 0 基; 找不到返回 -1 (InStr 系列在外面换算 1 基与 0)。

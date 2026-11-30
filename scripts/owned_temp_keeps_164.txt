@@ -128,6 +128,8 @@ vb6_InStrC|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_InStrC|2	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_InStrRev|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_InStrRev|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_InStrV|1	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
+vb6_InStrV|2	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
 vb6_InStrVar|1	0	handoff-reads:vb6_InStrC	0	open	BSTR
 vb6_InStrVar|2	0	handoff-reads:vb6_VariantToString	0	open	VARIANT
 vb6_InStrVarC|1	0	handoff-reads:vb6_InStrC	0	open	BSTR
@@ -370,6 +372,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_InputB BSTR
 [own] vb6_InputBox BSTR
 [own] vb6_InputString BSTR
+[own] vb6_InStrV VARIANT
 [own] vb6_IntV VARIANT
 [own] vb6_Join BSTR
 [own] vb6_LCase BSTR

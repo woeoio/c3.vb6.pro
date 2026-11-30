@@ -313,6 +313,7 @@ inline const char* const* ownedTempOwnedReturnExits() {
         // C30-11 第九十一刀: LenB 的变体位 —— 与 vb6_LenV 同一形（Null 进 Null 出，
         // 其余交回一枚新造的 VARIANT(Long)），VARIANT 子表那一侧同名。
         "vb6_LenBV",
+        "vb6_InStrV",
         "vb6_StrCompV",
         "vb6_VCmpNullV",
         // §11.254 (第二百七十二刀): 三枚按值/槽+值那一族同样交出新造的 VARIANT。
@@ -471,6 +472,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_VariantNumSameKind",
         "vb6_LenV",          // C30-11 第七十一刀: Len(Variant) 交出一枚新造的 VARIANT
         "vb6_LenBV",         // C30-11 第九十一刀: LenB(Variant) 同档（新造的 VARIANT(Long)）
+        "vb6_InStrV",
         "vb6_StrCompV",
         "vb6_VCmpNullV",
         // §11.254 (第二百七十二刀): 同上，VARIANT 档那三枚。

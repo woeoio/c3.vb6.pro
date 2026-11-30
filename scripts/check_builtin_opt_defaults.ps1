@@ -168,6 +168,7 @@ $notPadding = @{
     'vb6_UBound'         = '首参可能是 ParamArray / Variant 载体: 会改 callee 名与实参本体。它那一档 "补 dimension=1" 与表同口径但**刻意不收进表** —— PA 那支把 argList 重建成一枚实参, 表再补第二档就是 C2197'
     'vb6_LBound'         = '同上'
     'vb6_InStr'          = '双形态 (start 在前 / 字符串在前) 要**重排**实参并按 compare 换 callee = vb6_InStrC'
+    'vb6_InStrV'         = '§11.261: 双形态重排并补 start/compare 默认值，按 VB 位号整串重建 argList；不是第二份补档表'
     'vb6_InStrB'         = '与 InStr 同一段'
     # 账 #305 第二百三十六刀 (§11.219): Err.Raise 不再在发码侧截断 —— 读侧那两处折叠直接给
     #   callee = vb6_ErrRaiseEx，五档的缺省全由 kOD_ErrRaise 那张表补。此名册中对应的一条随之撤除

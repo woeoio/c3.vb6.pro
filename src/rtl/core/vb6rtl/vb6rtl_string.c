@@ -333,6 +333,16 @@ int32_t vb6_InStrVarC(int32_t start, BSTR haystack, vb6_VARIANT needle, int32_t 
     return r;
 }
 
+vb6_VARIANT vb6_InStrV(int32_t start, vb6_VARIANT haystack, vb6_VARIANT needle, int32_t compare) {
+    if (haystack.vt == vb6_vtNull || needle.vt == vb6_vtNull) return vb6_VariantNull();
+    BSTR h = vb6_CStrStrict(haystack);
+    BSTR n = vb6_CStrStrict(needle);
+    int32_t r = vb6_InStrC(start, h, n, compare);
+    vb6_BSTR_Free(h);
+    vb6_BSTR_Free(n);
+    return vb6_VariantLong(r);
+}
+
 
 // Fix 093a: InStrB — VB6 字节版 InStr, 支持两种实参形态:
 //  · Byte() 一维数组 (vb6_SafeArray1D*) — VB6 允许 InStrB(ByteArray1, ByteArray2)

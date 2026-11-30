@@ -609,6 +609,23 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                                           *node.positional[0])) {
         callee = "vb6_StrPtrVar";
     }
+    if (callee == "vb6_InStrV") {
+        bool firstIsString = false;
+        if (!node.positional.empty()) {
+            firstIsString = (inferExprType(*node.positional[0]) == Vb6Type::String);
+        }
+        if (args.size() == 2) {
+            argList = "1, " + args[0] + ", " + args[1] + ", " + cmpDefault;
+        } else if (args.size() == 3) {
+            if (firstIsString) {
+                argList = "1, " + args[0] + ", " + args[1] + ", " + args[2];
+            } else {
+                argList = args[0] + ", " + args[1] + ", " + args[2] + ", " + cmpDefault;
+            }
+        } else if (args.size() == 4) {
+            argList = args[0] + ", " + args[1] + ", " + args[2] + ", " + args[3];
+        }
+    }
     // InStr 的 compare 形 (<vbeclipse>, 替换 Fix 041 的"截掉第 4 参"):
     //   InStr(s1, s2[, compare])            首参是字符串 ⇒ (s1, s2, compare)
     //   InStr(start, s1, s2[, compare])     首参是数值   ⇒ (start, s1, s2[, compare])

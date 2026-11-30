@@ -1756,9 +1756,50 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
         {"mid",   "vb6_MidV"},
         {"str",   "vb6_StrV"},
         {"strcomp", "vb6_StrCompV"},
+        {"instr", "vb6_InStrV"},
     };
     auto it = kExit.find(n);
     if (it == kExit.end()) return std::string();
+    if (n == "instr") {
+        if (call.positional.size() < 2 || call.positional.size() > 4
+            || !call.positional[0]) return std::string();
+        const Vb6Type first = inferExprType(*call.positional[0]);
+        const size_t needle = builtinNoParamTableDispatchSlot(
+            "vb6_InStr", call.positional.size(), first);
+        if (needle == SIZE_MAX || needle == 0) return std::string();
+        auto carriesNull = [&](Expr* e) -> bool {
+            if (!e) return false;
+            if (e->kind == ASTNodeKind::LiteralExpr) {
+                return static_cast<const LiteralExpr&>(*e).literalKind == LiteralKind::Null;
+            }
+            if (e->kind == ASTNodeKind::IndexOrCallExpr) {
+                const auto& inner = static_cast<const IndexOrCallExpr&>(*e);
+                return !nullFamilyVExitCName(inner).empty();
+            }
+            if (e->kind == ASTNodeKind::WithMemberExpr) {
+                bool isArr = false;
+                const Vb6Type t = inferUdtFieldVb6Type(e, &isArr);
+                if (t == Vb6Type::Variant && !isArr) return true;
+                if (!withObjectInfoStack_.empty()) {
+                    const auto& info = withObjectInfoStack_.back();
+                    if (info.kind == WithObjKind::ClassInstance && !info.className.empty()
+                        && classFieldIsVariantSlot(
+                               info.className,
+                               static_cast<const WithMemberExpr&>(*e).memberName)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (e->kind != ASTNodeKind::IdentifierExpr
+                && e->kind != ASTNodeKind::MemberAccessExpr) return false;
+            bool isArr = false;
+            return isDefinitelyVariantExpr(*e, &isArr) && !isArr;
+        };
+        if (!carriesNull(call.positional[needle - 1].get())
+            && !carriesNull(call.positional[needle].get())) return std::string();
+        return it->second;
+    }
     const bool str260 = (n == "str" || n == "strcomp");
     if (str260) {
         const size_t want260 = (n == "strcomp") ? 2 : 1;
