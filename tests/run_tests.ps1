@@ -14756,6 +14756,40 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_LikeNullV(vb6_VariantToString(',
         'vb6_Like(vb6_VariantToString('
     )
+    # §11.263 (第二百八十一刀): InStr 的位置权威。24 格读数全部是真机 P299
+    # (.temp/k263p/real/p299.txt) 原句搬过来的 —— 三参形恒为 (Start, String1, String2)：
+    #   首参是串 ⇒ 先折 CLng ⇒ 13 (B03/B13/B22)；Start 位 = CLng 口径
+    #   (数值串收 B17、非数值串 13、Null 94 B07、Empty 5 B10、0/负数 5 B16/B19、
+    #    超出长度 0 B20、1.9 取整 B18)；String1/String2 为 Null 照旧出 Null (B06/B08)；
+    #   compare 位只认 0/1，其余 5 (B21)、Null 94 (B09)。
+    $b286Needles = @(
+        "B01|Long:2|0", "B02|Long:2|0", "B03|E|13", "B04|E|13", "B05|E|13",
+        "B06|N|0", "B07|E|94", "B08|N|0", "B09|E|94", "B10|E|5",
+        "B11|Long:2|0", "B12|Long:2|0", "B13|E|13", "B14|E|13", "B15|Long:2|0",
+        "B16|E|5", "B17|Long:2|0", "B18|Long:2|0", "B19|E|5", "B20|Long:0|0",
+        "B21|E|5", "B22|E|13", "B23|E|5", "B24|Long:3|0", "B286-DONE")
+    Test-Vbp 'b286_instr_position' "$Tests\b286_instr_position\B286Res.vbp" $b286Needles
+    Test-Vbp 'b286_instr_position_x86' "$Tests\b286_instr_position\B286Res.vbp" $b286Needles -Arch "x86"
+    # §11.263 的发码形状针：
+    #   前两枚 = 需要折档的 Start 提成一条独立语句 (start 本就最左求值 ⇒ 次序不变)，
+    #            这样实参表里没有“调用”，§B164 的 gate ④ 还能提名 needle 的现造串；
+    #   第三枚 = 四参形走 vb6_InStrC，compare 位原样交下去 (不再被截掉)；
+    #   第四枚 = 整型 Start 不包任何转换 (b177 的 `_own_N` 形状因此不变)。
+    Test-EmitcShape 'b286_instr_position_shape' @(
+        "$Tests\b286_instr_position\B286Main.bas") @(
+        'const int32_t _own_clng_',
+        '= vb6_CLng(vb6_BSTR_FromStr(L"abc"));',
+        'vb6_InStrC(2, vb6_BSTR_FromStr(L"abab"), vb6_BSTR_FromStr(L"B"), 1)',
+        'vb6_InStr(2, vb6_CStrLong(1234), vb6_CStrLong(3))'
+    )
+    # 反针：Start 位绝不能收下一枚裸串（那就是“首参是串 ⇒ 按 (s1,s2,cmp) 重排”的老痐），
+    #   也不能再出现「行内 vb6_CLng(」包 Start 的形状 (提不成语句的只剩条件里那几处)。
+    Test-EmitcAbsent 'b286_instr_position_lesion' @(
+        "$Tests\b286_instr_position\B286Main.bas") @(
+        'vb6_InStr(vb6_BSTR_FromStr(',
+        'vb6_InStrC(vb6_BSTR_FromStr(',
+        'vb6_InStrV(vb6_BSTR_FromStr('
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

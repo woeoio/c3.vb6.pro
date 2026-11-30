@@ -609,46 +609,97 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                                           *node.positional[0])) {
         callee = "vb6_StrPtrVar";
     }
-    if (callee == "vb6_InStrV") {
-        bool firstIsString = false;
-        if (!node.positional.empty()) {
-            firstIsString = (inferExprType(*node.positional[0]) == Vb6Type::String);
+    // §11.263 (第二百八十一刀): InStr 的 Start 位按 VB6 的 CLng 口径折。
+    //   真机 P299 (.temp/k263p/real/p299.txt)：`InStr("2","abab","b")` = 2（数值串收）、
+    //   `InStr(w,"b",1)`（w="ab"）= 13（非数值串 Type mismatch）、`InStr(Null,"ab","b")` = 94、
+    //   `InStr(Empty,"ab","b")` = 5（Empty ⇒ 0 再撞 InStrC 的 <1 校验）、`InStr(1.9,…)` = 2（CLng 取整）。
+    //   所以这一位不能留在通用的 `vb6_VariantToLong` 上 —— 它对非数值串静默答 0（后面那步起点
+    //   校验只会报 5，13 永远出不来）；要交 `vb6_CLng` 那一族（BSTR 档 = vb6_NumVal 严格解析，
+    //   Variant 档 = vb6_VariantConvNum，Null ⇒ 94、数值串 ⇒ 值）。
+    //   裸的 `vb6_VariantToLong(<槽>)` 包装要先剥掉（括号配平），否则 vb6_CLng 只看得见那个 0。
+    // Start 位只在**真的需要折**时才碰（串 / 变体 / 浮点 / 日期 / Decimal）。
+    // 整型与布尔的 start 走 C 的隐式转换就是 CLng 的答案 —— 不动它，
+    // 这样 §B164 的提名（gate ④“别的实参不许有调用”）就照旧开，
+    // b177 的 `vb6_InStr(2, hay, _own_3)` 那些形状一字不变。
+    const Vb6Type startT = node.positional.empty()
+        ? Vb6Type::Empty
+        : (node.positional[0] ? inferExprType(*node.positional[0]) : Vb6Type::Empty);
+    const bool startNeedsClng = (startT == Vb6Type::String || startT == Vb6Type::Variant
+                                 || startT == Vb6Type::Double || startT == Vb6Type::Single
+                                 || startT == Vb6Type::Currency || startT == Vb6Type::Date
+                                 || startT == Vb6Type::Decimal);
+    auto instrStartWrap = [&](std::string list) -> std::string {
+        if (!startNeedsClng) return list;
+        // 只改 argList 的**第一个顶层实参**。不用 args[] 重建整段：argList 上已经落过
+        // §B164 的 `_own_N` 提名（现造 BSTR 的命名 + free），整段重建会把提名抹掉。
+        int depth = 0;
+        size_t cut = std::string::npos;
+        for (size_t i = 0; i < list.size(); ++i) {
+            const char ch = list[i];
+            if (ch == '(' || ch == '[' || ch == '{') { ++depth; }
+            else if (ch == ')' || ch == ']' || ch == '}') { --depth; }
+            else if (ch == ',' && depth == 0) { cut = i; break; }
         }
-        if (args.size() == 2) {
-            argList = "1, " + args[0] + ", " + args[1] + ", " + cmpDefault;
-        } else if (args.size() == 3) {
-            if (firstIsString) {
-                argList = "1, " + args[0] + ", " + args[1] + ", " + args[2];
-            } else {
-                argList = args[0] + ", " + args[1] + ", " + args[2] + ", " + cmpDefault;
+        std::string first = (cut == std::string::npos) ? list : list.substr(0, cut);
+        const std::string rest = (cut == std::string::npos) ? std::string() : list.substr(cut);
+        static const std::string lax = "vb6_VariantToLong(";
+        if (first.size() > lax.size() + 1 && first.compare(0, lax.size(), lax) == 0
+            && first.back() == ')') {
+            int d = 0;
+            bool spans = true;
+            for (size_t k = lax.size() - 1; k < first.size(); ++k) {
+                if (first[k] == '(') { ++d; }
+                else if (first[k] == ')') {
+                    --d;
+                    if (d == 0 && k != first.size() - 1) { spans = false; break; }
+                }
             }
+            if (spans) first = first.substr(lax.size(), first.size() - lax.size() - 1);
+        }
+        // 把折算提成一条**独立语句**：start 本来就在最左边求值（VB6 也先折它），
+        // 次序不变；而实参表里不再有“调用”⇒ gate ④ 还能提名别的实参的现造串
+        // （否则 `InStr(wNum, wHay, 7)` 那形的 needle 临时串就成了每次调用漏一枚）。
+        if (blockCondDepth_ == 0 && c_.indentLevel() == stmtLevel_) {
+            const std::string tmp = "_own_clng_" + std::to_string(++ownedTempCounter_);
+            c_.addPending("const int32_t " + tmp + " = vb6_CLng(" + first + ");");
+            return tmp + rest;
+        }
+        return "vb6_CLng(" + first + ")" + rest;
+    };
+    if (callee == "vb6_InStrV") {
+        if (args.size() == 2) {
+            argList = "1, " + argList + ", " + cmpDefault;
+        } else if (args.size() == 3) {
+            // §11.263 (第二百八十一刀): 三参形永远是 (Start, String1, String2)，不再按
+            // 「首参是不是 String」重排。理由与真机读数见下面 vb6_InStr 那一段。
+            argList = instrStartWrap(argList + ", " + cmpDefault);
         } else if (args.size() == 4) {
-            argList = args[0] + ", " + args[1] + ", " + args[2] + ", " + args[3];
+            argList = instrStartWrap(argList);
         }
     }
-    // InStr 的 compare 形 (<vbeclipse>, 替换 Fix 041 的"截掉第 4 参"):
-    //   InStr(s1, s2[, compare])            首参是字符串 ⇒ (s1, s2, compare)
-    //   InStr(start, s1, s2[, compare])     首参是数值   ⇒ (start, s1, s2[, compare])
-    // 旧写法把 4 参截成 3 参 ⇒ vbTextCompare 被静默丢掉; 而"字符串优先的三参形"三个实参
-    // 错接到 (start, haystack, needle) 三个槽 ⇒ needle 收到整数 1 → 解引用地址 1 崩溃
-    // (实测 InStr(s, "world", vbTextCompare) 段错误)。带 compare 的一律改发 vb6_InStrC。
+    // InStr 的位置权威 (<vbeclipse> 的「字符串优先三参形」在 §11.263 撤销):
+    //   InStr(s1, s2)                        两参形，Start = 1
+    //   InStr(start, s1, s2[, compare])      三/四参形，**位置固定**，没有按类型重排
+    // 真机 P299 (.temp/k263p/real/p299.txt) 把四格错位钉死: `InStr("ab","b",1)` /
+    // `InStr("abc","c",1)` / `InStr("ab",Null,1)` / `InStr("ab","b",Null)` 全是 **13**
+    // （首参 "ab" 先按 Start 位折 CLng ⇒ Type mismatch），而旧启发式分别答 2 / 3 / Null / 94。
+    // VB6 的 InStr 四个形参全可选、位置固定，没有这一条；按值重排会让一串本该 13 的语料静默跑通。
     if (callee == "vb6_InStr") {
-        bool firstIsString = false;
-        if (!node.positional.empty()) {
-            firstIsString = (inferExprType(*node.positional[0]) == Vb6Type::String);
-        }
         if (args.size() == 4) {
             callee = "vb6_InStrC";
-            argList = args[0] + ", " + args[1] + ", " + args[2] + ", " + args[3];
-        } else if (args.size() == 3 && firstIsString) {
+            argList = instrStartWrap(argList);
+        } else if (args.size() == 3) {
+            if (optionCompareText_) {
+                // 省略 compare ⇒ 缺省取本模块的 Option Compare。
+                callee = "vb6_InStrC";
+                argList = instrStartWrap(argList + ", " + cmpDefault);
+            } else {
+                argList = instrStartWrap(argList);
+            }
+        } else if (optionCompareText_ && args.size() == 2) {
+            // argList 此时已带前面补的 "1, "（那段只动 argList 不动 args）。
             callee = "vb6_InStrC";
-            argList = "1, " + args[0] + ", " + args[1] + ", " + args[2];
-        } else if (optionCompareText_ && (args.size() == 2 || args.size() == 3)) {
-            // 省略 compare ⇒ 缺省取本模块的 Option Compare (上面那段 2 参补 "1, "
-            // 只动 argList 不动 args, 所以这里按 args 重建)。
-            callee = "vb6_InStrC";
-            argList = (args.size() == 2 ? "1, " : "") + args[0] + ", " + args[1]
-                      + (args.size() == 2 ? "" : ", " + args[2]) + ", 1";
+            argList = argList + ", " + cmpDefault;
         }
     }
     // P14.1.4: General Optional parameter padding for user-defined functions

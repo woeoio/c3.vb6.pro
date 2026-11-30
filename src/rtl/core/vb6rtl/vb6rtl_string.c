@@ -295,6 +295,14 @@ int32_t vb6_InStrC(int32_t start, BSTR haystack, BSTR needle, int32_t compare) {
         if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
         return 0;
     }
+    // §11.263 (第二百八十一刀): compare 只认 0 / 1（vbBinaryCompare / vbTextCompare）。
+    //   真机 P299 B21：`InStr(1,"abab","B",2)` = **5**（Invalid procedure call），旧写法把
+    //   任何非零都当文本比、静默答出 2 —— vbDatabaseCompare(2) 在 InStr 上不是合法值。
+    //   与起点校验同一条写法（转换已失败时不再叠一声错）。
+    if (compare != 0 && compare != 1) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
+        return 0;
+    }
     if (!haystack || !needle) return 0;
     int32_t nlen = vb6_BSTR_Len(needle);
     int32_t hlen252 = vb6_BSTR_Len(haystack);

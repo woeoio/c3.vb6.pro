@@ -1317,10 +1317,16 @@ bool CCodeGen::typeTakesImplicitCStr(Vb6Type t) const {
 size_t CCodeGen::builtinNoParamTableDispatchSlot(const std::string& callee, size_t argc,
                                                  Vb6Type firstArgType) const {
     if (callee != "vb6_InStr") return SIZE_MAX;
-    if (argc == 2) return 1;                                              // InStr(hay, needle)
-    if (argc == 3) return firstArgType == Vb6Type::String ? 1 : 2;        // (hay, needle, cmp)
-                                                                            // 或 (start, hay, needle)
-    if (argc == 4) return 2;                                              // (start, hay, needle, cmp)
+    // §11.263 (第二百八十一刀): 位号改成**结构位**，不再看首参类型。
+    // VB6 的 InStr 形参位置固定（四个全可选）：(Start, String1, String2, Compare)，
+    // 真机 P299 把「三参形首参是串就当 (s1,s2,compare)」那条启发式钉成 13（Type mismatch）。
+    // 旧答法 `argc == 3 ? (firstArgType == String ? 1 : 2)` 与它同生：三参形首参是串时
+    // 把 needle 答到第 1 位，于是 `InStr("ab", Null, 1)` 这形在 Null 改道成 vb6_InStrV 后
+    // needle 那枚整数 1 没被装箱 —— cl C2440 (int → vb6_VARIANT)。
+    (void)firstArgType;   // 保留形参：三处调用点与「位号只在一处答」的口径不变
+    if (argc == 2) return 1;   // InStr(hay, needle)
+    if (argc == 3) return 2;   // InStr(start, hay, needle)
+    if (argc == 4) return 2;   // InStr(start, hay, needle, compare)
     return SIZE_MAX;
 }
 
