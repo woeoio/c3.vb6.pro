@@ -181,44 +181,53 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     //   ③ UDT 里声明为 Variant 的成员（P317B U10/U12）。
     // 仍**不开**的两形：未登记 COM 成员（见上一条 438）与返回 Variant 的 Property Get ——
     // 后者与 COM 成员同一道解包口（resolveComValue），不在本刀的证据范围里。
-    auto isVariantStorageSubject = [&](Expr* e) -> bool {
-        if (!e) return false;
-        // 「按名问是不是返回 Variant 的用户 Function」—— 零参调用在 AST 上可能是裸标识符，
-        // 也可能是 `RV()` 那种调用形，两形同一句判据。
-        auto isVariantFuncName = [&](const std::string& rawName) -> bool {
-            Symbol* s291 = symTab_.lookup(rawName);
-            if (!s291) s291 = symTab_.lookupModule(rawName);
-            return s291 && s291->kind == SymbolKind::Function
-                && s291->type == Vb6Type::Variant;
-        };
-        switch (e->kind) {
-            case ASTNodeKind::IdentifierExpr: {
-                if (subjIsVariantSlot) return true;
-                const auto& id291 = static_cast<const IdentifierExpr&>(*e);
-                if (arrayElemTypes_.count(Symbol::toLower(id291.name))) return false;
-                return isVariantFuncName(id291.name);
-            }
-            case ASTNodeKind::IndexOrCallExpr: {
-                const auto& ic291 = static_cast<const IndexOrCallExpr&>(*e);
-                if (!ic291.callee || ic291.callee->kind != ASTNodeKind::IdentifierExpr) return false;
-                const auto& id291 = static_cast<const IdentifierExpr&>(*ic291.callee);
-                const std::string nm291 = Symbol::toLower(id291.name);
-                auto itArr291 = arrayElemTypes_.find(nm291);
-                if (itArr291 != arrayElemTypes_.end())
-                    return itArr291->second == Vb6Type::Variant;
-                // 只认「返回档真是 Variant 的用户 Function」；内置那几枚 (Now/DateSerial…) 走 §11.196 那条。
-                return isVariantFuncName(id291.name);
-            }
-            case ASTNodeKind::MemberAccessExpr:
-            case ASTNodeKind::WithMemberExpr: {
-                bool isArr291 = false;
-                return inferUdtFieldVb6Type(e, &isArr291) == Vb6Type::Variant && !isArr291;
-            }
-            default:
-                return false;
-        }
+    // 第二百九十一刀 (§11.273): 真机 P317A/P317B 十四格 —— 除真槽之外，另**三形**也是
+    // 「真 Variant 存储」，读数与真槽逐格相同（Null ⇒ 任何标签不命中且 Err=0；Empty 照 0 命中）：
+    //   ① 返回 Variant 的用户 Function 调用（P317A U01/U02/U05：旧码 `[one]`/`[gt]`+94）；
+    //   ② Variant 数组的元素（P317B U06/U08/U09）；
+    //   ③ UDT 里声明为 Variant 的成员（P317B U10/U12）。
+    // 两形**刻意仍不开**：未登记 COM 成员（见上一条 438）与返回 Variant 的 Property Get ——
+    // 后者与 COM 成员同一道解包口（resolveComValue），不在本刀的证据范围里；
+    // **多态内置**（IIf/Choose/Switch/If）也不算「用户 Function」：它们的 C 返回档由发码现场
+    // 决定（vb6_IIfLong 等），符号表却答 Variant ⇒ 直接拷会发 C2440（CI 实测 VBFlexGrid.ctl
+    // 的 `Select Case IIf(...)` 一格）。它们走 wrapVariantValue 那台打包机，不在这里直拷。
+    auto isVariantFuncName = [&](const std::string& rawName) -> bool {
+        std::string lname = Symbol::toLower(rawName);
+        while (!lname.empty() && lname.back() == '$') lname.pop_back();
+        if (lname == "iif" || lname == "choose" || lname == "switch" || lname == "if") return false;
+        Symbol* s291 = symTab_.lookup(rawName);
+        if (!s291) s291 = symTab_.lookupModule(rawName);
+        return s291 && s291->kind == SymbolKind::Function && s291->type == Vb6Type::Variant;
     };
-    const bool subjVarStorage = isVariantStorageSubject(node.testExpr.get());
+    // ② ③：真存储（左值形）—— 进临时量直拷，不收尾。
+    bool subjVarStorageLValue = false;
+    // ①：调用形 —— 交回来的是一枚可能现造的值，走 wrapVariantValue 那台打包机（C 侧档由它判）。
+    bool subjVarCall = false;
+    if (node.testExpr) {
+        Expr* subj291 = node.testExpr.get();
+        if (subj291->kind == ASTNodeKind::IndexOrCallExpr) {
+            const auto& ic291 = static_cast<const IndexOrCallExpr&>(*subj291);
+            if (ic291.callee && ic291.callee->kind == ASTNodeKind::IdentifierExpr) {
+                const auto& id291 = static_cast<const IdentifierExpr&>(*ic291.callee);
+                auto itArr291 = arrayElemTypes_.find(Symbol::toLower(id291.name));
+                if (itArr291 != arrayElemTypes_.end())
+                    subjVarStorageLValue = (itArr291->second == Vb6Type::Variant);
+                else
+                    subjVarCall = isVariantFuncName(id291.name);
+            }
+        } else if (subj291->kind == ASTNodeKind::IdentifierExpr) {
+            const auto& id291 = static_cast<const IdentifierExpr&>(*subj291);
+            if (!knownVariantVars_.count(Symbol::toLower(id291.name))
+                && !arrayElemTypes_.count(Symbol::toLower(id291.name)))
+                subjVarCall = isVariantFuncName(id291.name);
+        } else if (subj291->kind == ASTNodeKind::MemberAccessExpr
+                   || subj291->kind == ASTNodeKind::WithMemberExpr) {
+            bool isArr291 = false;
+            subjVarStorageLValue =
+                inferUdtFieldVb6Type(subj291, &isArr291) == Vb6Type::Variant && !isArr291;
+        }
+    }
+    const bool subjVarStorage = subjVarStorageLValue || subjVarCall;
     const bool wantVariantCarrier = !isStringSelect && !isFloatSelect
         && (slotLabel || dateBuiltinSubj196 || nilLabel256
             // 第二百九十刀 (§11.272): 主语静态类型就是 Variant 且是**真槽** ⇒ 一律整枚承载、逐项 VarCmp。
@@ -278,9 +287,10 @@ void CCodeGen::visit(SelectCaseStmt& node) {
         std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
         if (knownVariantVars_.count(idLower)) testIsVariant = true;
     }
-    // 第二百九十一刀 (§11.273): 函数返回值 / 数组元素 / UDT 成员三形本身就是整枚 Variant
-    // ⇒ 与槽同一条直拷路（下面 `else if (isVariantSelect)` 那一支），不解包。
-    if (subjVarStorage) testIsVariant = true;
+    // 第二百九十一刀 (§11.273): 数组元素 / UDT 成员两形本身就是整枚 Variant（真存储）
+    // ⇒ 与槽同一条直拷路（下面 `else if (isVariantSelect)` 那一支），不解包也不收尾；
+    // **函数调用**那一形不置真 —— 交给 wrapVariantValue 打包（多态内置的 C 档只有它判得对）。
+    if (subjVarStorageLValue) testIsVariant = true;
     // 混合档的第二道闸：类型化 getter（inferExprType 答 Variant、C 侧却是 int32_t 那档）
     // 不满足 testIsVariant ⇒ 退回 ToLong，与第311刀以前的行为一致。
     // 第324刀放宽一处：槽标签那一档不要求主语是槽 —— 主语不是槽就**装箱**（下面那处
@@ -350,24 +360,6 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             initExpr = "vb6_VariantToDouble(" + testVar + ")";
         }
         c_.emitLine(tempType + " " + tempVar + " = " + initExpr + ";");
-        // 第二百九十一刀 (§11.273): 主语是**返回 Variant 的用户 Function 调用**时，直拷进来的是
-        // 调用交回来的那一枚（所有权跟着走，与 §B164 同一条主人）—— 链尾必须收；数组元素 / UDT
-        // 成员是存储里的别名，收下去放的就是别人还活着的那只 BSTR。
-        if (isVariantSelect && subjVarStorage && !subjectBoxOwned && node.testExpr) {
-            bool callShape291 = false;
-            if (node.testExpr->kind == ASTNodeKind::IndexOrCallExpr) {
-                const auto& icOwn = static_cast<const IndexOrCallExpr&>(*node.testExpr);
-                callShape291 = icOwn.callee && icOwn.callee->kind == ASTNodeKind::IdentifierExpr
-                    && !arrayElemTypes_.count(Symbol::toLower(
-                           static_cast<const IdentifierExpr&>(*icOwn.callee).name));
-            } else if (node.testExpr->kind == ASTNodeKind::IdentifierExpr) {
-                callShape291 = !knownVariantVars_.count(Symbol::toLower(
-                    static_cast<const IdentifierExpr&>(*node.testExpr).name));
-            }
-            if (callShape291) {
-                subjectBoxOwned = variantRhsOwnsValue(node.testExpr.get(), testVar);
-            }
-        }
     }
 
     // 第319刀混合档：主语是槽、标签串数混合 ⇒ 每一项按标签自己那一档比。

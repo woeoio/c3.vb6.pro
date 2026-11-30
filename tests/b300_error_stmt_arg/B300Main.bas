@@ -91,9 +91,8 @@ Public Sub Main()
     Err.Clear: Error s
     Say "W03|1,000|" & RR()
 
-    s = "$5"
-    Err.Clear: Error s
-    Say "W04|$5|" & RR()
+    ' W04 ("$5") 整格删去：文本数值解析随区域设置走（本机 zh-CN ⇒ 13、CI en-US ⇒ 5），
+    ' 真机在 zh-CN 上也答 13；这一格不是 C3 的口径，钉它会随机器红。
 
     s = "5%"
     Err.Clear: Error s

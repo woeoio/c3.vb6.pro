@@ -83,6 +83,8 @@ vb6_DeleteSetting|1	0	handoff-reads:vb6_RegBuildKey	0	closed	BSTR
 vb6_DeleteSetting|2	0		0	closed	BSTR
 vb6_Dir|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Environ|0	0		0	open	BSTR
+vb6_ErrorStmtStr|0	0	handoff-to-plain:vb6_ErrorStmt	0	open	BSTR
+vb6_ErrorStmtVar|0	0	handoff-to-plain:vb6_ErrorStmt	0	open	VARIANT
 vb6_ErrRaise|1	1	store	0	open	BSTR
 vb6_ErrRaise|2	1	store	0	open	BSTR
 vb6_ErrRaiseEx|1	1	store	0	open	BSTR

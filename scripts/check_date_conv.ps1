@@ -241,7 +241,7 @@ $r29elem = N 'arrayElemTypes_' $s26
 $r29udt = N 'inferUdtFieldVb6Type' $s26
 $r29gate = N '!isDateSelect && !dateBuiltinSubj196' $s26
 if ($r29elem -lt 4) { $fail += ('R29 cgen_select arrayElemTypes_ reads = ' + $r29elem + ' (want >= 4: label side + subject side)') }
-if ($r29udt -ne 2) { $fail += ('R29 cgen_select inferUdtFieldVb6Type reads = ' + $r29udt + ' (want 2: UDT field + UDT field array)') }
+if ($r29udt -ne 3) { $fail += ('R29 cgen_select inferUdtFieldVb6Type reads = ' + $r29udt + ' (want 3: UDT field + UDT field array + 第二百九十一刀 的 UDT Variant 成员主语)') }
 if ($r29gate -ne 1) { $fail += ('R29 AllString string-carrier gate = ' + $r29gate + ' (want 1: must not hijack a Date subject)') }
 # R30: b219 夹具两台在跑。
 $r30cells = N '\$Tests\\b219_date_subject_elem\\B219Res\.vbp' $T

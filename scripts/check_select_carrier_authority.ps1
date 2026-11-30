@@ -182,7 +182,7 @@ if ($slotDecN -ne 1) { $bad += ('R7 outSlotLabel in the header declaration = ' +
 if ($slotFlipN -ne 1) { $bad += ('R7 slot-label carrier flip = ' + $slotFlipN + ' (want exactly 1; 0 = 又回到拿标量去比结构体那发 C2088)') }
 if ($slotGateN -ne 1) { $bad += ('R7 isVariantSelect gate admits the slot-label arm = ' + $slotGateN + ' (want exactly 1)') }
 if ($slotBoxN -ne 1) { $bad += ('R7 subject boxing goes through wrapVariantValue = ' + $slotBoxN + ' (want exactly 1; 0 或 >1 = 又开了一台装箱机)') }
-if ($slotOwnN -ne 5) { $bad += ('R7 subjectBoxOwned sites = ' + $slotOwnN + ' (want exactly 5: 声明 + 问主人 + 链尾收 + 第二百九十一刀 函数返回值那一格的 !subjectBoxOwned 闸与赋值)') }
+if ($slotOwnN -ne 3) { $bad += ('R7 subjectBoxOwned sites = ' + $slotOwnN + ' (want exactly 3: 声明 + 问主人 + 链尾收；第二百九十一刀 的调用形走 wrapVariantValue 同一支，不另开所有权)') }
 
 if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host ('FAIL ' + $_) }

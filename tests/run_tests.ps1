@@ -6123,13 +6123,14 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "b594_variantselect" "$Tests\b594_variantselect.bas" $b594Needles
     Add-BasTest "b594_variantselect_x86" "$Tests\b594_variantselect.bas" $b594Needles -Arch "x86"
     # 发码针：三种返回档（String / 数值 / Private）都进同一枚 Variant 解包出口。
-    # 第二百九十刀 (§11.272)：这一份的主语是**函数返回值**（`vb6_NPick()`），不是 Variant 变量槽，
-    # 所以它仍走旧型 `int32_t … = vb6_VariantToLong(vb6_NPick());` —— 本刀只把「真 Variant 槽」
-    # 那一档改成整枚承载（槽以外会改道 resolveComValue ⇒ `tv1.Caption` 实测 438 崩）。
+    # 第二百九十一刀 (§11.273)：主语是**返回 Variant 的用户函数**那一档已改为整枚承载
+    #（真机 P317A 五格：Null ⇒ 不命中且 Err=0），所以数值那一路从
+    # `int32_t … = vb6_VariantToLong(vb6_NPick())` 变成 `vb6_VARIANT … = vb6_NPick();` + VarSelCmp 链；
+    # 两枚字符串返回档（`BSTR … = vb6_VariantToString(...)`）一字未动。
     Test-EmitcShape 'b594_variantselect_shape' @(
         "$Tests\b594_variantselect.bas") @(
         'BSTR _vb6_select_0 = vb6_VariantToString(vb6_VPick());',
-        'int32_t _vb6_select_1 = vb6_VariantToLong(vb6_NPick());',
+        'vb6_VARIANT _vb6_select_1 = vb6_NPick();',
         'BSTR _vb6_select_2 = vb6_VariantToString(vb6_PPick());'
     )
     # 反针：病形本体 = 三枚裸调用赋值（修复前那台的产物逐枚对得上这里）。
@@ -15172,7 +15173,6 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "W01|5abc|13|[Type mismatch]",
         "W02|1e3|1000|[Application-defined or object-defined error]",
         "W03|1,000|1000|[Application-defined or object-defined error]",
-        "W04|$5|13|[Type mismatch]",
         "W05|5%|13|[Type mismatch]",
         "W06| -5 |5|[Invalid procedure call or argument]",
         "W07|&H10|16|[Expression too complex]",
