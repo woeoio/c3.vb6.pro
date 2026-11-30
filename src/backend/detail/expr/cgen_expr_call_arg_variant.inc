@@ -638,6 +638,14 @@
                             const std::string vexit91 = nullFamilyVExitCName(node);
                             if (!vexit91.empty()) {
                                 callee = vexit91;
+                            } else if (callee == "vb6_Format" && i == 1
+                                       && node.positional[i]
+                                       && nullGuardBoxV255(node.positional[i].get(), argVal)
+                                              == "vb6_VariantNull()") {
+                                // §11.262 (第二百八十刀): format 串位收 Null ⇒ **94**（真机 P296 C2/C3），
+                                // 宽松口会把它折成空串再当「无格式串」走默认转换（答 "5"）。
+                                // 只认 Null 字面量；其余档逐字不变。
+                                argVal = "vb6_CStrStrict(" + argVal + ")";
                             } else {
                                 argVal = "vb6_VariantToString(" + argVal + ")";
                             }

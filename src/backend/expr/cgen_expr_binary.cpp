@@ -529,6 +529,22 @@ void CCodeGen::visit(BinaryExpr& node) {
 
     // Like运算: VB6 Like → vb6_Like
     if (node.op == BinaryOp::Like) {
+        // §11.262 (第二百八十刀): 任一侧可能是 Null（Null 字面量 / Variant 槽 / 同族 V 出口）
+        // ⇒ 走 vb6_LikeNullV（Null 进 Null 出）。真机 P296 A1/A2/A3 = `Null/0`；
+        // 非 Null 路径（A4/A10）仍走下面既有的 vb6_Like / vb6_LikeX，一字未动。
+        // 判据与类型 oracle 共用 likeOperandMayNull 一处；另一侧若不是槽就按 CStr 口径装箱
+        // （`1 Like Null` 的 1 也要按真值档进 VARIANT）。
+        if (likeOperandMayNull(node.left.get()) || likeOperandMayNull(node.right.get())) {
+            auto likeBoxSide = [&](Expr* e, const std::string& txt) -> std::string {
+                if (likeOperandMayNull(e)) return txt;
+                return "vb6_VariantFromValue(" + wrapToBSTR(txt, *e) + ")";
+            };
+            const std::string lb = likeBoxSide(node.left.get(), left);
+            const std::string rb = likeBoxSide(node.right.get(), right);
+            lastExpr_ = "vb6_LikeNullV(" + lb + ", " + rb + ", "
+                        + (optionCompareText_ ? "1" : "0") + ")";
+            return;
+        }
         // 账 §56.40: 两个形参都是 BSTR —— Variant 操作数整只 vb6_VARIANT 结构体
         // 递进去 = C2440 (PhotoDemon Evaluator.c 474:
         // vb6_Like(vb6_Evaluator_Eval(l), vb6_Evaluator_Eval(r)))。按上下文拆箱。

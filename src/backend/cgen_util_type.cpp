@@ -362,6 +362,13 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     return Vb6Type::Variant;
             }
             // 比较运算符 → Boolean
+            // §11.262 (第二百八十刀): Like 的一侧可能是 Null（Null 字面量 / Variant 槽 /
+            //   同族 V 出口）⇒ 发码站交 vb6_LikeNullV(...)，C 表达式是整只 vb6_VARIANT。
+            //   这里必须同步答 Variant，否则 Variant 目标会把结构体当 bool 存、条件位
+            //   也不会包 vb6_VariantToBool。判据与发码站共用 likeOperandMayNull 一处。
+            if (bin.op == BinaryOp::Like
+                && (likeOperandMayNull(bin.left.get()) || likeOperandMayNull(bin.right.get())))
+                return Vb6Type::Variant;
             if (bin.op == BinaryOp::Eq || bin.op == BinaryOp::Neq ||
                 bin.op == BinaryOp::Lt || bin.op == BinaryOp::Gt ||
                 bin.op == BinaryOp::Le || bin.op == BinaryOp::Ge ||
@@ -1732,6 +1739,25 @@ bool CCodeGen::cExprIsVariant(const std::string& cExpr) const {
 // 第五十二刀 Abs 那一版在**调用站**改名的实测教训正是这个 (vb6_AbsV(...) < 0.001
 // 当场 C2440 + C2088)。反过来 oracle 答 Variant 而发码没改道, 就会给裸 int32 套
 // vb6_VariantToLong ⇒ 同一类 C2440。
+// §11.262 (第二百八十刀): 「这枚 Like 操作数可能是 Null」的唯一判据。
+// 真机 P296 的读数：`"a" Like Null` / `Null Like "a"` / `Null Like Null` 三形全是
+// **Null / Err 0**；非 Null 路径（A4/A10）一字未动。三形来源：
+//   · `Null` 字面量（`vb6_VariantNull()`）；
+//   · 整只 Variant 槽 / 成员（含 UDT 字段、With 成员）—— 数组本体不算；
+//   · 同族 V 出口的调用（`Trim(Null) Like "x"` 那一形，交出来的已经是 VARIANT）。
+bool CCodeGen::likeOperandMayNull(const Expr* e) const {
+    if (!e) return false;
+    if (e->kind == ASTNodeKind::LiteralExpr) {
+        return static_cast<const LiteralExpr&>(*e).literalKind == LiteralKind::Null;
+    }
+    if (e->kind == ASTNodeKind::IndexOrCallExpr) {
+        const auto& c = static_cast<const IndexOrCallExpr&>(*e);
+        if (!nullFamilyVExitCName(c).empty()) return true;
+    }
+    bool isArr = false;
+    return isDefinitelyVariantExpr(*const_cast<Expr*>(e), &isArr) && !isArr;
+}
+
 std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
     if (!call.callee || call.callee->kind != ASTNodeKind::IdentifierExpr) return std::string();
     std::string n = Symbol::toLower(static_cast<const IdentifierExpr&>(*call.callee).name);
@@ -1804,8 +1830,14 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
     if (str260) {
         const size_t want260 = (n == "strcomp") ? 2 : 1;
         if (call.positional.size() != want260 || !call.positional[0]) return std::string();
-        if (call.positional[0]->kind != ASTNodeKind::LiteralExpr
-            || static_cast<const LiteralExpr&>(*call.positional[0]).literalKind != LiteralKind::Null) {
+        // §11.262 (第二百八十刀): `Str` 这一枚不只认 Null 字面量了 —— 真机 P296 D5..D9 的
+        //   实参是**变体槽**（`Str(v2)`），真机：v2=Null ⇒ Null/0、1.5 ⇒ " 1.5"、True ⇒ "True"。
+        //   只放宽 `str`；`StrComp` 的第二参仍是 BSTR 形参（真机对它没有可用的读数），
+        //   维持 §11.260 那条「首参 Null 字面量」原判，不随之放宽。
+        if (n == "str") {
+            if (!likeOperandMayNull(call.positional[0].get())) return std::string();
+        } else if (call.positional[0]->kind != ASTNodeKind::LiteralExpr
+                   || static_cast<const LiteralExpr&>(*call.positional[0]).literalKind != LiteralKind::Null) {
             return std::string();
         }
     }

@@ -35,7 +35,14 @@
     // P26: Format 第一个参数需要包装为 vb6_VARIANT
     if (callee == "vb6_Format" && !args.empty()) {
         Vb6Type argType = inferExprType(*node.positional[0]);
-        if (argType == Vb6Type::Long || argType == Vb6Type::Integer) {
+        // §11.262 (第二百八十刀): `Null` 字面量不能走「Long 档」那条臂 —— 旧形发
+        // `vb6_VariantLong(vb6_VariantNull())` = C2440（整份工程编不过）。
+        // 真机 P296: `Format(Null)` / `Format$(Null)` / `Format(Null,"0")` 全是 **空串 / Err 0**
+        // （RTL 的 isNull 那两支已经答对，这里只负责把值按真 Null 装进 VARIANT 形参）。
+        if (nullGuardBoxV255(node.positional[0].get(), args.empty() ? std::string() : args[0])
+            == "vb6_VariantNull()") {
+            args[0] = "vb6_VariantNull()";
+        } else if (argType == Vb6Type::Long || argType == Vb6Type::Integer) {
             args[0] = "vb6_VariantLong(" + args[0] + ")";
         } else if (argType == Vb6Type::Double) {
             args[0] = "vb6_VariantDouble(" + args[0] + ")";

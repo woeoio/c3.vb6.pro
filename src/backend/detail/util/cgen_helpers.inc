@@ -1110,6 +1110,11 @@
     // 同时不改。不同步的代价是 C2440 或静默错值 (账 §B147 那条方向性教训)。
     // 答非空 = 该发的 C 名 (vb6_LenV 等); 空 = 不改道。
     std::string nullFamilyVExitCName(const IndexOrCallExpr& call) const;
+    // §11.262 (第二百八十刀): `Like` 的操作数里「可能是 Null」的那一枚。
+    //   真机 P296: A1/A2/A3 三形 `Null/0`；A6/A7 落条件位当假、A5 落 Boolean 目标报 94、
+    //   A8 的 `Not (...)` 仍是 Null。判据只这一处，发码站 (cgen_expr_binary.cpp 的 Like 那一支)
+    //   与类型 oracle (inferExprType 的 BinaryExpr 分支) 共用 —— 两边不同步就是 C2440 或静默错值。
+    bool likeOperandMayNull(const Expr* e) const;
     bool isSafeArrayCarrier(const std::string& text) const;
 
     // <vbeclipse>: 装箱权威用它判断"这个 C 表达式顶层已经是 vb6_VARIANT 了"。

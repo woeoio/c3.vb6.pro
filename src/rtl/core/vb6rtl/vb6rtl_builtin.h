@@ -120,6 +120,10 @@ vb6_VARIANT vb6_RightV(vb6_VARIANT s, int32_t n);
 vb6_VARIANT vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len);
 vb6_VARIANT vb6_StrV(vb6_VARIANT n);
 vb6_VARIANT vb6_StrCompV(vb6_VARIANT s1, BSTR s2, int32_t compare);
+// §11.262 (第二百八十刀): `Like` 运算符的 Null 传播 —— 任一侧是 Null 就交 Null（真机 P296
+//   A1/A2/A3 三形 `Null/0`）。非 Null 路径仍交给既有的 vb6_Like / vb6_LikeC，不另抄匹配规则。
+// ⚠ 身子在 vb6rtl_string.c（与 vb6_Like 同文件），理由同 vb6_LenV。
+vb6_VARIANT vb6_LikeNullV(vb6_VARIANT s, vb6_VARIANT pat, int32_t compare);
 
 // 消息框
 // 账 #490 §B178: 原型收满 VB6 的五参形 (prompt, buttons, title, helpfile, context),

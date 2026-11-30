@@ -315,6 +315,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_LenBV",
         "vb6_InStrV",
         "vb6_StrCompV",
+        // §11.262 (第二百八十刀): Like 的 Null 传播出口 —— Null 进 Null 出，其余交回一枚
+        // 新造的 VARIANT(Bool)。VARIANT 子表那一侧同名。
+        "vb6_LikeNullV",
         "vb6_VCmpNullV",
         // §11.254 (第二百七十二刀): 三枚按值/槽+值那一族同样交出新造的 VARIANT。
         "vb6_VCmpNullVSlotVal",
@@ -474,6 +477,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_LenBV",         // C30-11 第九十一刀: LenB(Variant) 同档（新造的 VARIANT(Long)）
         "vb6_InStrV",
         "vb6_StrCompV",
+        "vb6_LikeNullV",     // §11.262 (第二百八十刀): Like(Variant) 同档（新造的 VARIANT(Bool)）
         "vb6_VCmpNullV",
         // §11.254 (第二百七十二刀): 同上，VARIANT 档那三枚。
         "vb6_VCmpNullVSlotVal",

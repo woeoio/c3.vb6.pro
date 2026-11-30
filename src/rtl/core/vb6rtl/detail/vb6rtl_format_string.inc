@@ -25,6 +25,14 @@
     }
 
     // === Step 6: Apply string format ===
+    // §11.262 (第二百八十刀): 串值 + **纯数值格式** ⇒ VB6 原样交回该串。
+    //   真机 P297 F4 / P296 C5: `Format("abc", "0")` = **"abc" / Err 0**；
+    //   旧路落进数值分支 (串没数值可排) ⇒ 空串。字符串格式 (@ & < > !) 不走这一格，
+    //   仍由下面 Step 6 那一段管；空格式串已在 Step 2 原样交回。
+    if (isString && isNumericFormat && !isStringFormat) {
+        free(fmtStr);
+        return vb6_BSTR_FromBSTR(strVal);
+    }
     if (isStringFormat && (isString || isNull)) {
         const wchar_t* src = (isString && strVal) ? strVal : L"";
         int32_t srcLen = (int32_t)wcslen(src);

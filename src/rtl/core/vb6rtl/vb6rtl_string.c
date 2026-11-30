@@ -1175,14 +1175,52 @@ vb6_VARIANT vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len) {
     return vb6_VariantString(vb6_Mid(vb6_VariantToString(s), start, len));
 }
 
+// §11.260 立，§11.262 (第二百八十刀) 补齐「按子类型出字」：
+//   真机 P296 D5..D9（实参是**变体槽**，不只是 Null 字面量）：
+//     Str(Null) = **Null/0**；Str(5) = " 5"；Str(1.5) = " 1.5"；Str(Empty) = " 0"；
+//     Str(True) = "True"。
+//   旧写法一律 `vb6_Str(VariantToLong(n))`：1.5 → " 2"、True → "-1"，而且整枚槽压根
+//   没改道（只在字面量 Null 时改道）。空/串那一半与 vb6_CStr 同口径。
 vb6_VARIANT vb6_StrV(vb6_VARIANT n) {
     if (n.vt == vb6_vtNull) return vb6_VariantNull();
-    return vb6_VariantString(vb6_Str(vb6_VariantToLong(n)));
+    switch (n.vt) {
+    case vb6_vtBoolean: /* P296 D9: `v2 = True: Str(v2)` 真机 = **"True"**（无前导空格）——
+                          与字面量形 `Str$(True)` = " True"（A06）不同：那一条是发码站直接交
+                          vb6_StrBool 的稳态，这里走的是变体子类型 ⇒ 按 CStr 口径出字。 */
+        return vb6_VariantString(vb6_BSTR_FromStr(n.boolVal ? L"True" : L"False"));
+    case vb6_vtDouble:  return vb6_VariantString(vb6_StrDbl(n.dblVal));
+    case vb6_vtSingle:  return vb6_VariantString(vb6_StrDbl((double)n.fltVal));
+    case vb6_vtCurrency:return vb6_VariantString(vb6_StrDbl((double)(n.cyVal / 10000.0)));
+    /* 串那档：VB6 先当数值看（"5" ⇒ " 5"），非数值串是 13 —— 与 vb6_Val 同口径。 */
+    case vb6_vtBSTR:    return vb6_VariantString(vb6_StrDbl(vb6_VariantToDouble(n)));
+    case vb6_vtDate:    return vb6_VariantString(vb6_CStr(n));
+    case vb6_vtDecimal: {
+        double dv = 0.0;
+        vb6_DecimalToR8(n, &dv);
+        return vb6_VariantString(vb6_StrDbl(dv));
+    }
+    default:            return vb6_VariantString(vb6_Str(vb6_VariantToLong(n)));
+    }
 }
 
 vb6_VARIANT vb6_StrCompV(vb6_VARIANT s1, BSTR s2, int32_t compare) {
     if (s1.vt == vb6_vtNull) return vb6_VariantNull();
     return vb6_VariantLong(vb6_StrComp(vb6_CStrStrict(s1), s2, compare));
+}
+
+// §11.262 (第二百八十刀): Like 的 Null 传播。
+// 真机 P296 A1..A3: `"a" Like Null` / `Null Like "a"` / `Null Like Null` 全是 **Null / Err 0**；
+// 非 Null 的对照 (A4/A10) 仍走既有的 vb6_Like / vb6_LikeC。两枚操作数各自先按 CStr 宽口径
+// 折成串再交匹配核 —— 与发码站改道前交给 vb6_Like 的那两枚串同一个口径，不另立转换。
+// 现造的两枚 BSTR 在返回前收回 (与 vb6_InStrV 同一写法)。
+vb6_VARIANT vb6_LikeNullV(vb6_VARIANT s, vb6_VARIANT pat, int32_t compare) {
+    if (s.vt == vb6_vtNull || pat.vt == vb6_vtNull) return vb6_VariantNull();
+    BSTR a = vb6_CStrStrict(s);
+    BSTR b = vb6_CStrStrict(pat);
+    int16_t r = compare ? vb6_LikeC(a, b, 1) : vb6_Like(a, b);
+    vb6_BSTR_Free(a);
+    vb6_BSTR_Free(b);
+    return vb6_VariantBool((int16_t)(r ? -1 : 0));
 }
 
 // C30-11 第七十三刀 (§B221): String 目标收 Variant 右值的唯一出口。

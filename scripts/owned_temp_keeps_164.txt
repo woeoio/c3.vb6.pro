@@ -159,6 +159,8 @@ vb6_Like|0	0	handoff-reads:vb6_LikeC	0	open	BSTR
 vb6_Like|1	0	handoff-reads:vb6_LikeC	0	open	BSTR
 vb6_LikeC|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LikeC|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_LikeNullV|0	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
+vb6_LikeNullV|1	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
 vb6_LikeX|0	0	handoff-reads:vb6_LikeC	0	open	BSTR
 vb6_LikeX|1	0	handoff-reads:vb6_LikeC	0	open	BSTR
 vb6_LoadPictureEx|0	0		0	open	BSTR
@@ -381,6 +383,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_LeftB BSTR
 [own] vb6_LenBV VARIANT
 [own] vb6_LenV VARIANT
+[own] vb6_LikeNullV VARIANT
 [own] vb6_LineInput BSTR
 [own] vb6_LoadResString VARIANT
 [own] vb6_LSet BSTR

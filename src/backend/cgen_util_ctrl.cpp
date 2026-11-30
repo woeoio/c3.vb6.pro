@@ -4174,6 +4174,13 @@ static void collectByValVExits254(const std::string& s, std::vector<std::string>
     static const char* kCalls[] = {
         "vb6_TrimV(", "vb6_LTrimV(", "vb6_RTrimV(", "vb6_UCaseV(", "vb6_LCaseV(",
         "vb6_LenV(", "vb6_LenBV(",
+        // §11.262 (第二百八十刀): Like 的 Null 传播结果也是「按值交进来的 Variant」。
+        // `("a" Like Null) = True` / `<> False` 这一族靠它把整条比较折回 Null。
+        "vb6_LikeNullV(",
+        // 同一刀：`Str(<槽>)` 改道到变体位后，`(Str(Null) = "")` 真机是 **False/0**（P296 E3）
+        // —— 比较站必须认得这枚出口，否则它被 `vb6_CStr(vb6_VariantFromValue(...))` 包着
+        // 折成空串，空串 = 空串 ⇒ True。
+        "vb6_StrV(",
     };
     // 直接在文本里找这几枚出口：它们在比较文本里只可能是**操作数本身**
     // （`vb6_CStr(vb6_VariantFromValue(vb6_TrimV(x)))` 那一层包装是透明的，
@@ -4283,6 +4290,22 @@ std::string CCodeGen::nullGuardBoxV255(const ASTNode* valueNode, const std::stri
     if (g65.rfind("vb6_VCmpNullV", 0) == 0) return g65;
     std::string g67 = cgNullGuardLogicV(valueNode, cExpr);
     if (g67.rfind("vb6_VarLogicNullV", 0) == 0) return g67;
+    // §11.262 (第二百八十刀): Like 的 Null 传播结果（vb6_LikeNullV）与比较/逻辑两站同档：
+    //   标量目标 ⇒ 94 且目标不动、条件位 ⇒ 假、`Not` ⇒ vb6_VarNotV、`And/Or` ⇒ 三值逻辑。
+    //   幂等：它自己就是变体，别再包一层。
+    //   传进来的文本常常已经被数值站包成了 `vb6_VariantToLong(<出口>)` / `vb6_VariantToBool(...)`
+    //   —— 那一层必须剥掉，交回的是**裸出口**（实测不剥 = `VarLogicNullVB(1, ToLong(...))`）。
+    for (const char* pre : {"vb6_LikeNullV("}) {
+        size_t lp = cExpr.find(pre);
+        if (lp == std::string::npos) continue;
+        size_t q = lp + std::strlen(pre) - 1;   // 指向出口自己的 '('
+        int depth = 0;
+        for (; q < cExpr.size(); ++q) {
+            if (cExpr[q] == '(') ++depth;
+            else if (cExpr[q] == ')') { if (--depth == 0) { ++q; break; } }
+        }
+        if (q <= cExpr.size()) return cExpr.substr(lp, q - lp);
+    }
     return std::string();
 }
 

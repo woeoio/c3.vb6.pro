@@ -427,7 +427,16 @@
             const Vb6Type first330v = node.positional[0]
                 ? inferExprType(*node.positional[0]) : Vb6Type::Empty;
             if (builtinNoParamTableStringSlot(callee, node.positional.size(), i, first330v)) {
-                argVal = "vb6_VariantToString(" + argVal + ")";
+                // §11.262 (第二百八十刀): Format 的 format 位收 Null ⇒ **94**（真机 P297 F3 /
+                // P296 C2/C3）；也收空串吃不着的那一半：`Format(5, "")` 真机是 "5"/0，
+                // 所以只能对 **Null** 这一档抬 94，不能对空串。判据与 arg_variant 那一站同源
+                // （同问 nullGuardBoxV255），不另数一遍 AST。
+                if (callee == "vb6_Format" && i == 1
+                    && nullGuardBoxV255(node.positional[i].get(), argVal) == "vb6_VariantNull()") {
+                    argVal = "vb6_CStrStrict(" + argVal + ")";
+                } else {
+                    argVal = "vb6_VariantToString(" + argVal + ")";
+                }
             }
         }
 
