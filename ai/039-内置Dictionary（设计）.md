@@ -19576,7 +19576,8 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
   另 3 行（`b132_typedcom_local_scope`、`ctrlmscomm`、`TeeChartChartDisplay`）保留原值。
 - 第一版（宽口径）CI `46504893673` 红三处：manifest、`Tests (bas #2)` 的 `test_ctrlprop`（438）、
   `Tests (compile #1)` 的 `date_conv` R24（`dateLabelPresent` 读点 5→4，已被新条款完全包含）。
-  收窄后 CI `46512936082` 只剩 manifest 一格（就是上面 7 行），按工件登记后复算 1093/1093 行相同。
+  收窄后 CI `46512936082` 只剩 manifest 一格（就是上面 7 行），按工件登记后复算 1093/1093 行相同；
+  `46514988158` = **completed/success**。
 
 ### 仍开着
 
