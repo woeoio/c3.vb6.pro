@@ -19363,3 +19363,102 @@ if (vb6_ErrSame(_eNK)) { vb6_VariantClear(&v); v = _vsN; }   // 带权右值
 - `Chr(-1)`（P311 M07）：VB6Mini 无错回 0xFF 字符、TwinBASIC 也照跑，C3 按手册报 5。三家分歧，维持现状。
 - `Hex`/`Oct` 的 `LongLong` 档、`Hex(CDate(44259.6242685185))`（真机 `ACE4` vs C3 `ACE3`，差在日期侧的取整）未动。
 - `Err.Source` / `Err.Description`、`Select Case` 的 Null 标签、`Replace`/`Split` 的 NUL 边界仍未收。
+## §11.271 `Err.Source` / `Err.Description` 的口径全表（第二百八十九刀）
+
+A 表在 `Err.Source/Err.Description` 这一条上一直只写了「已做过读/写两面」（§11.217/§11.218/§11.222），
+没量过**运行期错误自己填什么**。这一刀用两份探针把它量成一整张表。
+
+### 真机读数（VB6Mini `/make`，P312 23 格 + P313 16 格）
+
+格式 `格|算式|号|Source|Description`（`Q` = 加方括号；工程名 P312/P313，夹具里换成 B295Res/B296Res）。
+
+| 格 | 算式 | 真机 |
+|---|---|---|
+| N01 | `CLng("abc")` | 13 / [工程名] / [Type mismatch] |
+| N02 | `CStr(Null)` | 94 / [工程名] / [Invalid use of Null] |
+| N03 | `CInt(300000)` | 6 / [工程名] / [Overflow] |
+| N04 | `a(5)`（越界） | 9 / [工程名] / [Subscript out of range] |
+| N05 | `1/0` | 11 / [工程名] / [Division by zero] |
+| N06 | `Mid("abc",0)` | 5 / [工程名] / [Invalid procedure call or argument] |
+| N07 | `1 + "abc"` | 13 / [工程名] / [Type mismatch] |
+| N08 | `Err.Raise 5` | 5 / [工程名] / [Invalid procedure call or argument] |
+| N09 | `Err.Raise 5,"MySrc","MyDesc"` | 5 / [MySrc] / [MyDesc] |
+| N10 | `Err.Raise 5, , "D2"`（省略 source） | 5 / **[工程名]** / [D2] |
+| N11 | `Err.Raise 5,"S3"`（省略 desc） | 5 / [S3] / [默认文本] |
+| N12 | `Err.Raise 5,"",""`（显式空串） | 5 / **[]** / **[]** |
+| N13 | `Err.Raise 0` | 5 / [工程名] / [默认文本]（号被拒，改报 5） |
+| N14 | `Err.Raise 65536` | 5 / [工程名] / [默认文本] |
+| N15 | `Err.Raise -1` | **-1** / [工程名] / [Automation error]（负数号**照收**） |
+| N16 | `Err.Raise -1,"NegSrc","NegDesc"` | -1 / [NegSrc] / [NegDesc] |
+| N17 | `Err.Source="s1": Err.Description="d1"` | 0 / [s1] / [d1] |
+| N18 | `Err.Clear` 之后 | 0 / [] / [] |
+| N19 | `Raise 5` 后 `Raise 13` | 13 / [工程名] / **[沿用上一条的文本]** |
+| N20 | `Raise 5,"S","D"` 后 `Raise 13` | 13 / [S] / [D]（source 与 desc 都沿用） |
+| N21 | `CLng("abc")` 后 `Raise 5` | 5 / [工程名] / **[Type mismatch]**（沿用） |
+| N22 | `Error 5`（语句） | 5 / [工程名] / [Invalid procedure call or argument] |
+| N23 | `CLng("abc")` 后 `Resume Next`（无处理器） | **20** / [工程名] / [Resume without error] |
+
+`Error n` 语句的号门（P313）：
+
+| 格 | 算式 | 真机 |
+|---|---|---|
+| E01/E07/E09/E10 | `Error 5` / `Error 3` / `Error 94` / `Error 3000` | 照号报 + 默认文本（3000 ⇒ 兜底句） |
+| E02 | `Error 0` | **5** |
+| E03 | `Error 65536` | **5** |
+| E04 | `Error -1` | **5**（与 `Err.Raise -1` 的 -1 不是同一条门） |
+| E05 / E06 | `Error 5.6` / `Error 5.4` | **6** / 5（CLng 银行家舍入） |
+| E08 | `Error 20` | 20 / [Resume without error] |
+| E11 | `Err.Raise 5, , , , 7` | 5 / [工程名] / [默认文本] |
+| E12 | `Err.Raise 5, vbNullString, "D2"` | 5 / **[]** / [D2]（显式空串 ≠ 省略） |
+| E13 | `Err.Raise 5, Empty, "D3"` | 5 / **[]** / [D3] |
+| E14 | `Err.Raise 5, "S", , , 9` | 5 / [S] / [默认文本] |
+| E15 | `Raise 13,"OldSrc","OldDesc"` 后 `Raise 5` | 5 / [OldSrc] / [OldDesc] |
+| E16 | 同上但中间 `Err.Clear` | 5 / [工程名] / [默认文本] |
+
+### C3 修前只差三处（都修了）
+
+| 缺口 | 旧发码 | 真机 |
+|---|---|---|
+| `Error n` 语句描述为空、号门不管 | `vb6_RaiseError(n, NULL)`（描述留空；`Error 0/-1/65536` 原样报；`5.6` 截成 5） | 见 E01–E10 |
+| `Err.Raise n, , d` 的省略 source 变空串 | 省略槽被 parser 占位 0 转成 `vb6_VariantToString(vb6_VariantEmpty())` ⇒ `""` | 省略 ⇒ 工程名；`vbNullString`/`""` 才是空串 |
+| 无处理器 `Resume Next` 静默 | 门口问 `vb6_err_active`（它记的是「出过错」，Resume Next 吃过之后仍是 1） | 报 20 / 工程名 / "Resume without error" |
+
+### 实现
+
+- 新 RTL `vb6_ErrorStmt(double)`：先 `vb6_CLng` 取整（5.6⇒6、5.4⇒5），`<=0 || >65535` ⇒ `vb6_ErrRaise(5,…)`，
+  其余照号报并由 `vb6_ErrRaise` 补默认描述。`visit(ErrorStmt)` 改发这一枚。
+- `Err.Raise` 的省略槽：**表驱动**——中间省略槽取 `kOD_ErrRaise` 里登记的那一档（`(BSTR)0` ⇒ NULL ⇒
+  RTL 判「没给」），同一趟把「显式 `vbNullString` 落在 `(BSTR)0` 档」换成 `vb6_BSTR_Empty()`（空串 ≠ 没给）。
+  只处理 `(BSTR)0` 这一种档位，`InputBox` 等中间档的既有缺省形一行未动（b175 形状针原样过）。
+- `Resume` 门口从 `vb6_err_active` 换成 `vb6_err_in_handler`，并显式交默认描述：
+  `if (!vb6_err_in_handler) { vb6_ErrRaise(20, NULL, vb6_ErrDefaultDescription(20)); }`。
+  GoTo 标签的落点置 1、Resume Next 的落点不置 —— 两形正好分开。
+
+### 夹具
+
+| 夹具 | 格数 | 内容 |
+|---|---|---|
+| `tests/b295_err_source_desc` | 23 | P312 全表（运行期错误 7 格 + Raise 九形 + 写面/Clear + 连续 raise + Error 语句 + Resume 无处理器） |
+| `tests/b296_error_stmt_gate` | 17 | P313 全表（Error 语句号门 10 格 + Raise 省略/显式 6 格 + DONE） |
+
+两份都跑 x64 + x86；真机预期串是 `.temp/k269p/fix/{b295main,b296main}.txt`（同代码、同工程名、Say 换写文件）。
+
+### 本机复跑
+
+- 探针对照：P312 23 格 **0 diff**、P313 17 格 **0 diff**（修前 P312 3 格、P313 7 格）。
+- 夹具：b295/b296 x64+x86 PASS；回归 `b137/b139/b252/b272`（Resume/错误处理族）与 `b293` PASS。
+- 门禁：`check_owned_temp_keeps` / `check_implicit_cstr_station` / `check_float_to_int_round` / `check_builtin_opt_defaults` PASS。
+
+### 发码清单与 CI
+
+- 登记：25 行改写（`Error` 语句与 `Err.Raise` 参数形）+ b295/b296 四行 ⇒ **1089** 行（441 vbp / 648 bas）。
+- CI：`46484207731` 红 3 处（manifest、manifest_coverage、`builtin_opt_defaults` 的 R4）；
+  改成表驱动后 `46486896796` 红 4 处（多出 `bas #1/#2` 的 b175 形状针 —— 通用补档碰了 InputBox 的中间档），
+  收窄到 `(BSTR)0` 档后 `46489923627` 只剩 manifest + manifest_coverage；登记 1089 行后 `46492072657` = **completed/success**。
+
+### 仍开着
+
+- `Error` 语句收下 **Variant/字符串**实参（如 `Error x` 里 x 是 `"5"`）的语义未量 —— 本刀只钉了数值实参那几格。
+- `vb6_RaiseError(n, NULL)`（COM/FSO/数值解析那些内部 raise 点）的描述仍留空：真机那里应当也是默认文本，
+  但这一格没有逐点量，先记在这里，不顺手改。
+- `Resume` 在「被调方内部处理掉错误」之后的行为（跨帧 in_handler）未单独量。
