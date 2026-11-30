@@ -162,8 +162,12 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     }
     const bool wantVariantCarrier = !isStringSelect && !isFloatSelect
         && (slotLabel || dateBuiltinSubj196 || nilLabel256
-            || (testType == Vb6Type::Variant
-                && (labelClass == SelectCaseLabelClass::Mixed || dateLabelPresent)));
+            // 第二百九十刀 (§11.272): 主语静态类型就是 Variant ⇒ 一律整枚承载、逐项 VarCmp。
+            // 真机 P314 读数：Variant 主语运行期为 Null 时，定型标签（1 / Is > 1 / 1 To 5 / 1,2）
+            // 一个都不命中、直接 Case Else，且 **Err=0**；旧的 `int32_t t = vb6_VariantToLong(x)`
+            // 会在进链前抛 94（S01/S02/S05/S10/S16 五格）。放开这一档后无标签的
+            // `Select Case x / Case Else` 也不再发 ToLong（S10 的 94 同根）。
+            || testType == Vb6Type::Variant);
 
     emitExpr(*node.testExpr);
     if (isComMarker_) {
@@ -421,12 +425,14 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             c_.dedent();
         }
         if (!node.elseCase.empty()) {
-            c_.emitLine("} else {");
+            // 第二百九十刀 (§11.272): 只有 `Case Else`、前面没有任何 `Case` 时 firstVariant 仍是 true,
+            // 旧发码会发一枚**悬空** `} else {`（cl C2181）。真机这种 Select 就是直接执行 Else 体。
+            c_.emitLine(firstVariant ? "{" : "} else {");
             c_.indent();
             emitStmtList(node.elseCase);
             c_.dedent();
         }
-        if (!firstVariant) {
+        if (!firstVariant || !node.elseCase.empty()) {
             c_.emitLine("}");
         }
         // 账 #604: 收回上面那几枚「自己拿下了所有权」的标签箱（放掉的只是箱里那只 BSTR /
@@ -599,13 +605,14 @@ void CCodeGen::visit(SelectCaseStmt& node) {
     }
 
     if (!node.elseCase.empty()) {
-        c_.emitLine("} else {");
+        // 第二百九十刀 (§11.272): 同上前一处 —— 没有 Case 链时不许发悬空 else，开裸块。
+        c_.emitLine(first ? "{" : "} else {");
         c_.indent();
         emitStmtList(node.elseCase);
         c_.dedent();
     }
 
-    if (!first) {
+    if (!first || !node.elseCase.empty()) {
         c_.emitLine("}");
     }
     c_.dedent();

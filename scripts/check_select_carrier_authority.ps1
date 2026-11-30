@@ -30,7 +30,11 @@
 #   R6  混合档那一支（第319刀）：承载档的临时量类型恰 1 处写 vb6_VARIANT；标签装箱只许走
 #       wrapVariantValue 那一次调用（文件里不许另开打包器：quoted 的 VariantLong/VariantString/
 #       VariantDouble 各 0）；四条比较出口（VarCmpEq/Ge/Le + 动态 "vb6_VarCmp"+ 与
-#       VariantToBool）各 1；决策只问主人的 Mixed 档一次，而 wantVariantCarrier 三处
+#       VariantToBool）各 1；第二百九十刀 (§11.272) 把承载档改成「主语静态类型是 Variant
+#       ⇒ 一律整枚承载」—— 真机 P314 实测：Variant 主语运行期为 Null 时，定型标签
+#       （1 / Is > 1 / 1 To 5 / 1,2）一个都不命中、直接 Case Else 且 **Err=0**，旧的
+#       `int32_t t = vb6_VariantToLong(x)` 会先抛 94；于是决策那一句从「问主人的 Mixed 档」
+#       换成 `|| testType == Vb6Type::Variant)` 恰 1 处，而 wantVariantCarrier 三处
 #       （声明 + resolveComValue 那条岔口 + isVariantSelect 那道闸）—— 少一处 = 某一半没接上。
 #
 # 用法: powershell -File scripts\check_select_carrier_authority.ps1 [-Root <alt tree>]   (PASS = exit 0)
@@ -149,7 +153,7 @@ foreach ($fn in @('vb6_VarCmpEq(', 'vb6_VarCmpGe(', 'vb6_VarCmpLe(', 'vb6_VarCmp
     $hardN += @([regex]::Matches($select, [regex]::Escape($fn))).Count
 }
 $boolN = @([regex]::Matches($select, '"vb6_VariantToBool\("')).Count
-$mixDecN = @([regex]::Matches($select, 'labelClass == SelectCaseLabelClass::Mixed')).Count
+$varCarN = @([regex]::Matches($select, '\|\| testType == Vb6Type::Variant\)')).Count
 $wantN = @([regex]::Matches($select, 'wantVariantCarrier')).Count
 if ($carrierN -ne 1) { $bad += ('R6 mixed carrier type tempType = "vb6_VARIANT" = ' + $carrierN + ' (want exactly 1)') }
 if ($packCallN -ne 1) { $bad += ('R6 label packer wrapVariantValue(ast, expr) = ' + $packCallN + ' (want exactly 1: one reuse of the shared packer)') }
@@ -160,7 +164,7 @@ if ($selN -ne 1) { $bad += ('R6 "vb6_VarSelCmp" prefix literal = ' + $selN + ' (
 if ($fallN -ne 3) { $bad += ('R6 "vb6_VarCmp" prefix literal = ' + $fallN + ' (want exactly 3: Variant-slot label arm + Date label arm + §11.256 Null-capable subject/label arm)') }
 if ($prefixN -ne 4) { $bad += ('R6 cmpPrefix( use sites = ' + $prefixN + ' (want exactly 4: Case Is / range low / range high / exact))') }
 if ($boolN -ne 1) { $bad += ('R6 quoted vb6_VariantToBool( emit = ' + $boolN + ' (want exactly 1: the bare Case Is arm)') }
-if ($mixDecN -ne 1) { $bad += ('R6 the carrier decision asks SelectCaseLabelClass::Mixed = ' + $mixDecN + ' times (want exactly 1)') }
+if ($varCarN -ne 1) { $bad += ('R6 the carrier decision asks "|| testType == Vb6Type::Variant)" = ' + $varCarN + ' times (want exactly 1: 第二百九十刀 把 Variant 主语一律整枚承载)') }
 if ($wantN -ne 3) { $bad += ('R6 wantVariantCarrier sites = ' + $wantN + ' (want exactly 3: declaration + resolveComValue branch + isVariantSelect gate)') }
 
 # ---- R7: 第324刀（账 #606）= 标签本身就是整枚 Variant 槽那一档 ----

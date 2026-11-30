@@ -1009,8 +1009,14 @@ vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t com
     if (delimLen == 0) {
         // 空分隔符**优先**于 limit：不切，整体一个元素
         // （`Split("abc", "")` = ["abc"]、`Split("abc", "", 0)` = ["abc"]、`Split("", "")` = [""]）
+        // 第二百九十刀 (§11.272): 真机 P316 —— 这一档按**ANSI 长度**取串，首个 NUL 之后整段丢掉：
+        //   `Split("a\0b", "")` ⇒ ["a"]、`Split("ab\0cd", "")` ⇒ ["ab"]、`Split("\0b", "")` ⇒ [""]、
+        //   连 Join 回去也只剩 "a"。非空分隔符那一档**不**截（`Split("a\0b", ",")` 仍是一个带 NUL 的元素），
+        //   Replace 空模式同样不截（P315 N04）。
+        int32_t ansiLen = 0;
+        while (ansiLen < exprLen && expr[ansiLen] != L'\0') ansiLen++;
         arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, 0);
-        if (arr) VB6_SA_AT(BSTR, arr, 0) = SysAllocStringLen(expr, exprLen);
+        if (arr) VB6_SA_AT(BSTR, arr, 0) = SysAllocStringLen(expr, ansiLen);
         if (defaultDelim) vb6_BSTR_Free(defaultDelim);
         return arr;
     }

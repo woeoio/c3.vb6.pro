@@ -6123,11 +6123,15 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "b594_variantselect" "$Tests\b594_variantselect.bas" $b594Needles
     Add-BasTest "b594_variantselect_x86" "$Tests\b594_variantselect.bas" $b594Needles -Arch "x86"
     # 发码针：三种返回档（String / 数值 / Private）都进同一枚 Variant 解包出口。
+    # 第二百九十刀 (§11.272)：数值那档的主语是**Variant 返回值** ⇒ 现在整枚承载、逐项 VarCmp
+    # （真机 P314：Variant 主语为 Null 时定型标签一个都不命中且 Err=0，旧的 ToLong 会先抛 94），
+    # 于是这一行从 `int32_t … = vb6_VariantToLong(vb6_NPick());` 改成整枚槽直拷；标签临时量
+    # 占掉下一个序号 ⇒ Private 那档的临时量编号顺延到 _vb6_select_3。
     Test-EmitcShape 'b594_variantselect_shape' @(
         "$Tests\b594_variantselect.bas") @(
         'BSTR _vb6_select_0 = vb6_VariantToString(vb6_VPick());',
-        'int32_t _vb6_select_1 = vb6_VariantToLong(vb6_NPick());',
-        'BSTR _vb6_select_2 = vb6_VariantToString(vb6_PPick());'
+        'vb6_VARIANT _vb6_select_1 = vb6_NPick();',
+        'BSTR _vb6_select_3 = vb6_VariantToString(vb6_PPick());'
     )
     # 反针：病形本体 = 三枚裸调用赋值（修复前那台的产物逐枚对得上这里）。
     Test-EmitcAbsent 'b594_variantselect_lesion' @(
@@ -15062,6 +15066,72 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B296-DONE")
     Test-Vbp 'b296_error_stmt_gate' "$Tests\b296_error_stmt_gate\B296Res.vbp" $b296Needles
     Test-Vbp 'b296_error_stmt_gate_x86' "$Tests\b296_error_stmt_gate\B296Res.vbp" $b296Needles -Arch "x86"
+    # §11.272: Select Case 的 Null 标签 / Null 主语 —— 主语是 Variant 且运行期为 Null 时，
+    # 定型标签（1 / Is > 1 / 1 To 5 / 1,2）一个都不命中、直接 Case Else，且 Err=0；
+    # 只有 Case Else 的 Select 也要能编过（旧发码发悬空 `} else {` ⇒ cl C2181）。
+    $b297Needles = @(
+        "S01|Null vs 1|[else]|0",
+        "S02|Null vs Is>1|[else]|0",
+        "S03|Null vs Case Null|[else]|0",
+        "S04|1 vs Case Null|[else]|0",
+        "S05|Null vs 1 To 5|[else]|0",
+        "S06|Null vs Is = Null|[else]|0",
+        "S07|Null vs Is <> Null|[else]|0",
+        "S08|Null vs Null To 5|[else]|0",
+        "S09|Null vs 5 To Null|[else]|0",
+        "S10|Null vs Else only|[else]|0",
+        "S11|Empty vs Case Null|[else]|0",
+        "S12|emptystr vs Case Null|[else]|0",
+        "S13|Null vs a|[else]|0",
+        "S14|Null vs Is > Null|[else]|0",
+        "S15|Null vs 1,Null|[else]|0",
+        "S16|Null vs 1,2|[else]|0",
+        "S17|Null vs 1/Null/Else|[else]|0",
+        "S18|3 vs Null/2To4|[range]|0",
+        "B297-DONE")
+    Test-Vbp 'b297_select_null_variant' "$Tests\b297_select_null_variant\B297Res.vbp" $b297Needles
+    Test-Vbp 'b297_select_null_variant_x86' "$Tests\b297_select_null_variant\B297Res.vbp" $b297Needles -Arch "x86"
+    # §11.272: Replace / Split 的 NUL 边界 —— Chr(0) 是合法字符；唯一例外是 **空分隔符**
+    # 那一档按 ANSI 长度取串（`Split("a\0b","")` ⇒ ["a"]、`Split("\0","")` ⇒ [""]）。
+    $b298Needles = @(
+        "N01|Rep a0b 0->X|{61 58 62}|0",
+        "N02|Rep a0b 0->|{61 62}|0",
+        "N03|Rep 00 0->X|{58 58}|0",
+        "N04|Rep a0b `"->-|{61 00 62}|0",
+        "N05|Rep abc 0->X|{61 62 63}|0",
+        "N06|Rep 0 0->X|{58}|0",
+        "N07|Split a0b by 0|ub=1;{61};{62}|0",
+        "N08|Split 0 by 0|ub=1;{};{}|0",
+        "N09|Split a0b by 0 lim2|ub=1;{61};{62}|0",
+        "N10|Split a0b by 0 text|ub=1;{61};{62}|0",
+        "N11|Split a0b by `"|ub=0;{61}|0",
+        "N12|InStr a0b 0|2|0",
+        "N13|InStr text a0b 0|2|0",
+        "N14|Len after del 0|2|0",
+        "N15|Mid 2,1|{00}|0",
+        "N16|Rep start3|{62 58 63}|0",
+        "N17|Rep count2|{62 62}|0",
+        "N18|Rep 0->`" start1 cnt-1|{61 62}|0",
+        "N19|Split ll0 by 0|ub=2;{61};{};{62}|0",
+        "N20|Join 0|{61 2B 62}|0",
+        "N21|Rep 0 mid|{61 00 63}|0",
+        "N22|Split 0 delim empty|ub=0;{}|0",
+        "N23|Filter|0|0",
+        "M01|Split abc empty|ub=0;{61 62 63}|0",
+        "M02|Split a0b empty|ub=0;{61}|0",
+        "M03|Split a0 empty|ub=0;{61}|0",
+        "M04|Split 0b empty|ub=0;{}|0",
+        "M05|Split ab0cd empty|ub=0;{61 62}|0",
+        "M06|Split 0 empty|ub=0;{}|0",
+        "M07|Split empty empty|ub=0;{}|0",
+        "M08|Split a0b comma|ub=0;{61 00 62}|0",
+        "M09|Split a,b0c comma|ub=1;{61};{62 00 63}|0",
+        "M10|Join split empty|{61}|0",
+        "M11|Replace empty pat|{61 00 62}|0",
+        "M12|Len after split|1|0",
+        "B298-DONE")
+    Test-Vbp 'b298_split_replace_nul' "$Tests\b298_split_replace_nul\B298Res.vbp" $b298Needles
+    Test-Vbp 'b298_split_replace_nul_x86' "$Tests\b298_split_replace_nul\B298Res.vbp" $b298Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

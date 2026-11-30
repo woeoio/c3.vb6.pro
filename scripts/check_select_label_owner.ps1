@@ -95,7 +95,9 @@ Want 'R4 no BSTR_Free' (C 'vb6_BSTR_Free(' $COD) 0 'VARIANT 箱要用 VariantCle
 # ---- R5 位置序 ----
 Before 'for (auto& decl : labelDecls) c_.emitLine(decl);' 'c_.emitLine("if (" + clauseConds[ci] + ") {");' $COD 'R5 decls before chain' '声明必须在 if 链之前 (否则第二枚标签的声明落在 } 与 else if 之间 = 非法 C)'
 Before 'c_.emitLine("if (" + clauseConds[ci] + ") {");' 'for (auto& lblClear : labelClears) {' $COD 'R5 chain before clears' '清收必须在 if 链(含 Case 体)之后 —— 放到链前就是边比边放, 比的还是已释放的块'
-Before 'if (!firstVariant) {' 'for (auto& lblClear : labelClears) {' $COD 'R5 clears after chain close' '清收要落在最后一条 Case 的闭括号之后'
+# 第二百九十刀 (§11.272): 闭链那一行改成 `if (!firstVariant || !node.elseCase.empty()) {` ——
+# 只有 `Case Else`、前面没有 Case 链时要发裸块（旧形发悬空 `} else {` 编不过），但清收仍紧跟链尾。
+Before 'if (!firstVariant || !node.elseCase.empty()) {' 'for (auto& lblClear : labelClears) {' $COD 'R5 clears after chain close' '清收要落在最后一条 Case 的闭括号之后'
 Before 'for (auto& lblClear : labelClears) {' 'c_.emitLine("vb6_VariantClear(&" + tempVar + ");");' $COD 'R5 subject box after labels' '主语箱要排在标签箱清完之后 (比较链没走完就放主语 = 比的还是已释放的槽)'
 
 # ---- R6 扫描地板 ----
