@@ -6013,11 +6013,16 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_SetAttr(vb6_VariantToString(vName), vb6_VariantToLong(vAttr))',
         # 账 #464 §B164: 那一格 (SavePicture 的实参) 现在是**一枚具名带权临时量** ——
         # 转换本身没变, 只是它落进了临时量的声明里, 语句末按档收回。
-        'BSTR _own_5 = vb6_VariantToString(vName);',
-        'vb6_SavePicture(pic, _own_5)',
-        'vb6_InStrV(vb6_VariantToLong(vS3), vb6_VariantFromValue(w1), vNeedle, 0)',
-        'vb6_InStrC(vb6_VariantToLong(vS3), w1, vb6_BSTR_FromStr(L"7"), vb6_VariantToLong(vCmp))',
-        'vb6_InStr(vb6_VariantToLong(vS4), s1, vb6_BSTR_FromStr(L"7"))',
+        # §11.263: 同一过程里前面多了两枚 `_own_clng_N` ⇒ 这一枚的号从 _own_5 挪到 _own_9
+        #   (号是共享计数器, 只挪位不变形)。
+        'BSTR _own_9 = vb6_VariantToString(vName);',
+        'vb6_SavePicture(pic, _own_9)',
+        # §11.263: Start 位折 CLng 现在提成一条语句 (start 本就最左求值 ⇒ 次序不变),
+        #   实参表里因此没有「调用」⇒ §B164 的 gate ④ 仍能提名 needle 的现造串。
+        'const int32_t _own_clng_10 = vb6_CLng(vS3);',
+        'vb6_InStrV(_own_clng_10, vb6_VariantFromValue(w1), vNeedle, 0)',
+        'vb6_InStrC(_own_clng_11, w1, vb6_BSTR_FromStr(L"7"), vb6_VariantToLong(vCmp))',
+        'vb6_InStr(_own_clng_1, s1, _own_2)',
         'vb6_InStrV(1, vKey, vb6_VariantFromValue(vb6_BSTR_FromStr(L"text")), 0)'
     )
     # 反针七枚：前四枚 = 病形本身（Variant 裸交进 BSTR 位 / 串交进数值位 / 指针位被解包），
@@ -6087,10 +6092,15 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_InStrC(2, hay, _own_6, 1)',
         'vb6_InStrV(1, vb6_VariantFromValue(hay), vStr, 0)',
         'vb6_InStrV(1, vb6_VariantFromValue(hay), vStr, 1)',
+        # §11.263: w 族那两条三参形换了个读法 —— `InStr(wHay, wVar, wCmp)` 的首参 wHay 是
+        #   Start 位 (不是 String1), 所以它先被提成 `_own_clng_N` 再当起点用; needle 那枚
+        #   `_own_9` 因为共享号计数器随后挪到 `_own_10` (形状未变, 只挪位)。
+        'const int32_t _own_clng_9 = vb6_CLng(wHay);',
+        'vb6_InStrV(_own_clng_9, wVar, wCmp, 0)',
         'vb6_InStrV(wNum, vb6_VariantFromValue(wHay), wVar, vb6_VariantToLong(wCmp))',
         'vb6_InStrV(1, wVar, vb6_VariantFromValue(wHay), 0)',
-        'BSTR _own_9 = vb6_CStrLong(7);',
-        'vb6_InStr(wNum, wHay, _own_9)'
+        'BSTR _own_10 = vb6_CStrLong(7);',
+        'vb6_InStr(wNum, wHay, _own_10)'
     )
     # 反针：前两枚 = 六十七刀丢掉的那一半（裸数值进 needle 位），中两枚 = 多折的那一半
     # （needle 位被预先解包），第五枚钉「不许二次折」，最后一枚钉四参形也不许预先解包。
