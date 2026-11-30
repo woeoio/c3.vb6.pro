@@ -63,12 +63,32 @@ int32_t vb6_AscB(BSTR s) {
         vb6_ErrRaiseNumber(5);
         return 0;
     }
+    // §11.268 (第二百八十六刀): `s[0] & 0xFF` 这一形**经两个参照实现逐格证实**，
+    // 它不是「ANSI 首字节」，而是「宽字符的低字节」：
+    //   AscB(Chr(255))  = 0xF8F5 & 0xFF = 245   （VB6Mini B02 / TB B02 同）
+    //   AscB("€")       = 0x20AC & 0xFF = 172   （B03 / B03 同）
+    //   AscB("中")      = 0x4E2D & 0xFF = 45    （B04 / B04 同）
+    // 所以本函数**不改**；改了反而不对。
     return (int32_t)(s[0] & 0xFF);  // Low byte of first character
 }
 
 BSTR vb6_ChrB(int32_t code) {
-    wchar_t buf[2] = { (wchar_t)(code & 0xFF), L'\0' };
-    return vb6_BSTR_FromStr(buf);
+    // §11.268 (第二百八十六刀): `ChrB` 的真机结果是**字节串**（byte string）：
+    //   VB6Mini: ChrB(255) / ChrB(0) / ChrB(65) 的 Len 都是 **0**，但 AscB(ChrB(255)) = 255
+    //            （字节在，只是 String 层的 Len 看不见）；ChrB(321/-1/70000/256) ⇒ Err **6**。
+    //   twinBASIC: 同样四格 Err 6，ChrB 返回值是乱码（它这一族本身不健全）。
+    // C3 的 String 是 UTF-16、没有字节串这一层，所以 ChrB(n) 落成**一个字符**：
+    //   0..255 与 Chr 同口径（CP_ACP 映射），越界档跟随两个参照实现报 **6**（不是 Chr 的 5）。
+    // 残留差异（已写明，不粉饰）：ChrB(255) 在 C3 是 Len 1 而参照是 Len 0 —— 字节串无法表达。
+    if (code < 0 || code > 255) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(6);
+        return vb6_BSTR_Empty();
+    }
+    BSTR r = SysAllocStringLen(NULL, 1);
+    if (!r) return vb6_BSTR_Empty();
+    r[0] = vb6_AcpByteToWchar((unsigned char)code);
+    r[1] = L'\0';
+    return r;
 }
 
 double vb6_Timer(void) {

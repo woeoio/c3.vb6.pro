@@ -473,7 +473,8 @@ BSTR vb6_RTrim(BSTR s) {
 //   Chr(128) ⇒ U+8364 (€)、Chr(255) ⇒ U+F8F5、Chr(165) ⇒ '?'(63，孤立首字节)、
 //   ChrW(128) ⇒ U+0080、ChrW(255) ⇒ U+00FF、ChrW(65536) ⇒ Err 5、ChrW(-1) ⇒ U+FFFF。
 // 所以 `Chr` 与 `ChrW` 必须是两条路：前者经代码页，后者直给码位。
-static wchar_t vb6_AcpByteToWchar(unsigned char b) {
+// §11.268: 供 `vb6_ChrB` 复用（同一份 ACP 映射，不再各写一份）。
+wchar_t vb6_AcpByteToWchar(unsigned char b) {
 #ifdef _WIN32
     wchar_t w = L'?';
     if (MultiByteToWideChar(CP_ACP, 0, (const char*)&b, 1, &w, 1) != 1) return L'?';

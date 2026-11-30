@@ -63,6 +63,8 @@ BSTR vb6_LTrim(BSTR s);
 // 期间被禁用, 故 default: 指向真函数; vb6rtl_string.c 的 vb6_LTrim 定义处 #undef.
 BSTR vb6_RTrim(BSTR s);
 BSTR vb6_Chr(int32_t code);
+// §11.267/§11.268: ANSI 单字节 → Unicode（CP_ACP），Chr 与 ChrB 共用这一份映射。
+wchar_t vb6_AcpByteToWchar(unsigned char b);
 int32_t vb6_Asc(BSTR s);
 double vb6_Val(BSTR s);
 // 账 #416: 严格转换族 (CByte/CInt/CLng/CSng/CDbl/CCur/... 的字符串实参) 的那一句解析 ——

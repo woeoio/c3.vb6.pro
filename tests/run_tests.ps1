@@ -14945,6 +14945,32 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_ChrW(65)',
         'vb6_String(3, 255)'
     )
+    # §11.268 (第二百八十六刀): AscB / ChrB 的字节串口径。
+    # AscB 取的是**宽字符低字节**（不是 ANSI 首字节）—— 两个参照实现逐格相同：
+    #   AscB(Chr(255))=245、AscB("€")=172、AscB("中")=45、AscB(Chr(129))=63。
+    # ChrB 在参照里是**字节串**（Len 0），C3 的 String 是 UTF-16、没有这一层：
+    #   0..255 落成一个字符（与 Chr 同口径 CP_ACP），越界报 **6**（不是 Chr 的 5，两边参照同报 6）。
+    # 夹具只钉与代码页无关的格（ChrW(…& 0xFF) 天然便携、ChrB(65)="A" 亦然）。
+    $b291Needles = @(
+        "C01|AscB(A)=65|0", "C02|AscB(ABC)=65|0", "C03|AscB(empty)err|5",
+        "C04|ChrB(65)=A|0", "C05|Len(ChrB(65))=1|0", "C06|AscB(ChrB(65))=65|0",
+        "C07|ChrB(300)err|6", "C08|ChrB(-1)err|6", "C09|ChrB(256)err|6",
+        "C10|ChrB(70000)err|6", "C11|ChrB(0)len=1|0", "C12|AscB(Chr(65))=65|0",
+        "C13|AscW(zhong)=20013|0", "C14|AscB(zhong)=45|0", "C15|AscB(euro)=172|0",
+        "C16|AscB(ffff)=255|0", "B291-DONE")
+    Test-Vbp 'b291_ascb_chrb_bytes' "$Tests\b291_ascb_chrb_bytes\B291Res.vbp" $b291Needles
+    Test-Vbp 'b291_ascb_chrb_bytes_x86' "$Tests\b291_ascb_chrb_bytes\B291Res.vbp" $b291Needles -Arch "x86"
+    # 形状针：越界那档交给 RTL 判（发码处直传原值）；反针：AscB 不许被改道成 AscW。
+    Test-EmitcShape 'b291_ascb_chrb_bytes_shape' @(
+        "$Tests\b291_ascb_chrb_bytes\B291Main.bas") @(
+        'vb6_ChrB(65)',
+        'vb6_ChrB(300)',
+        'vb6_AscB('
+    )
+    Test-EmitcAbsent 'b291_ascb_chrb_bytes_lesion' @(
+        "$Tests\b291_ascb_chrb_bytes\B291Main.bas") @(
+        'vb6_AscW(vb6_ChrB('
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
