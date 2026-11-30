@@ -18985,6 +18985,15 @@ N20|String:[   ]|0   Space(vs)         变体串同值（既有那一臂）
 GA 第二跑（`5bf85b7c`）只剩 `Emit manifest (shape oracle)` 一格红（清单未登记，预期），
 其余 vbp / bas / compile / smoke / syntax / baseline 全绿。
 
+GA 第三跑（`2c951458`，已登记）又红两格：`b288_builtin_numeric_string_slot` x64/x86
+`output mismatch`。本机那轮过了，不是判据不一致——**夹具漏了 `B288-DONE` 哨兵**：
+真机读数里本来带这一行，而 CI 的 `Test-Vbp` 是把期望针与实得串**逐字比整串**，
+缺哨兵就直接判红（本机当时那轮比较没把它露出来，是我的账）。补一行
+`Debug.Print "B288-DONE"`（`eef5ea51`）后本机 x64/x86 + 形状针 + 反针全 PASS。
+补哨兵改了 `B288Main.bas` 的发码，连带 `B288Res.vbp`（whole-project 那一份）一共两行
+哈希不同 ⇒ 再登记一次（`cdbd6bd6`）。教训：**新夹具落地前先空跑一次 `Test-Vbp`，
+拿到与真机逐字相同的整串，再写期望**。
+
 ### 夹具与门禁
 
 - 新增 `tests/b288_builtin_numeric_string_slot`（P304 那 26 格里不产生 NUL 的 25 格原样搬来；
