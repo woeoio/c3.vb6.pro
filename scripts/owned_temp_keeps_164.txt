@@ -224,7 +224,6 @@ vb6_StringToByteArray|0	0		0	open	BSTR
 vb6_StrPtr|0	0		0	open	BSTR
 vb6_StrPtrVar|0	0	handoff-reads:vb6_StrPtr	0	open	VARIANT
 vb6_StrReverse|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
-vb6_StrReverseV|0	1	store	0	open	VARIANT
 vb6_StrV|0	1	store	0	open	VARIANT
 vb6_TextFind|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TextFind|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -472,7 +471,6 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [alias] vb6_OctV VARIANT
 [alias] vb6_RightV VARIANT
 [alias] vb6_RTrimV VARIANT
-[alias] vb6_StrReverseV VARIANT
 [alias] vb6_StrV VARIANT
 [alias] vb6_TrimV VARIANT
 [alias] vb6_UCaseV VARIANT

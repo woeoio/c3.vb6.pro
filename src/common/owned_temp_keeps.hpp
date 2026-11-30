@@ -88,7 +88,6 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_RightV",          0, '1', "store" },
         { "vb6_MidV",            0, '1', "store" },
         { "vb6_StrV",            0, '1', "store" },
-        { "vb6_StrReverseV",     0, '1', "store" },
         { "vb6_ErrRaise",         2, '1', "store" },
         { "vb6_ErrRaiseEx",       2, '1', "store" },
         { "vb6_ho_setVariantBstr",1, '1', "store" },

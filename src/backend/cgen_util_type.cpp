@@ -1755,12 +1755,11 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
         {"right", "vb6_RightV"},
         {"mid",   "vb6_MidV"},
         {"str",   "vb6_StrV"},
-        {"strreverse", "vb6_StrReverseV"},
         {"strcomp", "vb6_StrCompV"},
     };
     auto it = kExit.find(n);
     if (it == kExit.end()) return std::string();
-    const bool str260 = (n == "str" || n == "strreverse" || n == "strcomp");
+    const bool str260 = (n == "str" || n == "strcomp");
     if (str260) {
         const size_t want260 = (n == "strcomp") ? 2 : 1;
         if (call.positional.size() != want260 || !call.positional[0]) return std::string();
