@@ -18402,7 +18402,81 @@ A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来�
 
 ### 仍开着
 
-同一族里这一刀**没动**的还有五枚（真机都是甲派 `Null/0`，C3 今天是 `0` / `False` / `94`）：
-`Str(Null)`、`StrReverse(Null)`、`StrComp(Null, "a")`、`InStr(...Null...)`（两参/三参两种写法）、
+同一族里这一刀**没动**的还有四枚（真机都是甲派 `Null/0`，C3 今天是 `0` / `False` / `94`）：
+`Str(Null)`、`StrComp(Null, "a")`、`InStr(...Null...)`（两参/三参两种写法）、
 `"a" Like Null`；另有 `Format$(Null, "0")` = **空串**（今天 C3 在这一形上直接 C2440）。
+`StrReverse(Null)` 不属于甲派：真机 P292 F13 是 **Empty/94**，C3 原本已同，只留作回归。
 它们各自有「结果档不同」的麻烦（Long / Boolean / String），留给下一刀。
+
+## §11.260 `Str` / `StrComp` 的 Null 字面量变体位（第二百七十八刀）
+
+这一刀只接两枚已由真机钉死的形状：`Str(Null)` 与 `StrComp(Null, "a")`，两者都是
+**结果 Null、Err 0**。`StrReverse(Null)` 不属于这一派：真机 P292 F13 是 **Empty / 94**，
+C3 原本已同，因此保留原路并加回归格，不再改道。
+
+### 真机读数与收口范围
+
+| 形状 | 真机 | 改前 C3 | 本刀 |
+|---|---|---|---|
+| `Str(Null)` | `Null` / 0（P292 F9） | 94 | 变体位，Null 进 Null 出 |
+| `StrComp(Null, "a")` | `Null` / 0（P291 E16） | 94 | 变体位，Null 进 Null 出 |
+| `StrReverse(Null)` | `Empty` / 94（P292 F13） | `Empty` / 94 | 不动，保留回归 |
+| `Str(5)` | `String: 5` / 0 | 同左 | 非 Null 对照 |
+| `StrReverse("abc")` | `String:cba` / 0 | 同左 | 非 Null 对照 |
+| `StrComp("a", "b")` | `Integer:-1` / 0 | 同左 | 非 Null 对照 |
+
+初稿曾把 P292 F13 误读成 `Null/0`，据此多做了一枚 `vb6_StrReverseV`；复核原始工件后已在
+`6ed1380f` 撤回。最终只留 `vb6_StrV` 与 `vb6_StrCompV` 两枚出口，派生前缀表为 **78** 名。
+
+### 实现
+
+1. **RTL 两枚变体位**（`vb6rtl_string.c` / `vb6rtl_builtin.h`）：
+   `vb6_StrV(vb6_VARIANT n)` 与 `vb6_StrCompV(vb6_VARIANT s1, BSTR s2, int32_t compare)`。
+   两者都先审 `vb6_vtNull`，命中即 `vb6_VariantNull()`；非 Null 路径仍分别交给既有的
+   `vb6_Str` / `vb6_StrComp`，不另抄转换与比较规则。
+2. **单一改道权威**（`cgen_util_type.cpp` / `nullFamilyVExitCName`）：只认首参是
+   **`Null` 字面量**，且 `Str` 恰一位、`StrComp` 恰两位。装在 Variant 槽里的 Null、
+   `StrComp("a", Null)`、显式第三参等形状都不在新出口里，继续走原路。
+3. **保留 `Str` 的整只数值槽**（`cgen_expr_call_arg_variant.inc`）：命中变体位时不再把实参
+   折成 `vb6_VariantToLong(...)`，否则 Null 在进 RTL 前就变成 94；改名为对应 V 出口即可。
+4. **省略 compare 的缺省**（`cgen_expr_call_builtin_fixup.inc`）：`vb6_StrCompV` 登记到既有的
+   `kOD_StrComp` 缺省表，省略的第三参仍发 `%cmp%`（随 `Option Compare` 为 0 或 1），
+   不会发成两实参进三形参。
+5. **派生件**：重跑 `gen_variant_slot_prefixes.ps1`；`vb6_StrV` 按同族规则登记 owned
+   `store` 例外，`vb6_StrCompV` 进入 owned 返回值名单，`owned_temp_keeps_164.txt` 同步。
+
+### 发码针
+
+正向夹具发码只出现两枚新出口，`StrReverse` 仍走原口：
+
+```c
+v = vb6_StrV(vb6_VariantNull());
+v = vb6_VariantString(vb6_StrReverse(_own_1));       /* Empty/94 回归 */
+v = vb6_StrCompV(vb6_VariantNull(), vb6_BSTR_FromStr(L"a"), 0);
+```
+
+反面针把 Null 装进 Variant 槽，或放在 `StrComp` 第二参；生成码仍是
+`vb6_Str(vb6_VariantToLong(v))`、`vb6_StrReverse(_own_1)`、两处普通 `vb6_StrComp(...)`，
+**没有** `vb6_StrV` / `vb6_StrCompV`，证明改道确实只认字面量。
+
+### 夹具与门
+
+- `tests/b283_null_str_conv` 六格：N1..N3 为三枚 Null 形状，G1..G3 为非 Null 对照；
+  x64/x86 均逐行通过，N2 明确为 `N2|E|94`。
+- `b276` 的 R3 恢复为 `R3=[SENT]/94`；`b282` x64 回归通过，确保上一刀的字符串族口径未动。
+- 门 **S63**：两枚 V 出口必须声明、实现并先审 Null；oracle 必须只认首参 Null 字面量；
+  `vb6_StrReverseV` 必须缺席；省略 compare 必须登记；派生前缀表、b283 双档与上述两格回归
+  都在册。`check_owned_temp_keeps.ps1` 与 `check_builtin_opt_defaults.ps1` 同轮通过。
+
+### 形状登记
+
+`6ed1380f` 的 GA 清单与旧期望逐行比较：既有 **1061** 行全部相同，只多出 b283 的
+`B283Main.bas` / `B283Res.vbp` 两行；`rebless_emit_manifest.ps1 -Bless` 登记后复算
+**1063/1063**，`check_manifest_coverage.ps1` 的 K1..K3 通过。没有改写任何存量输入的形状。
+
+### GA 收口
+
+最终 run **46341527823**（head `61ec0ca2`）**23/23** 全绿。执行证据按用例名与门名核对：
+`Tests (vbp #9)` 的 `b283_null_str_conv ... PASS`、`Tests (vbp #10)` 的
+`b283_null_str_conv_x86 ... PASS`，以及 `Tests (compile #2)` 的
+`[STATIC] float_to_int_round ... PASS`；Emit manifest 任务同轮通过。
