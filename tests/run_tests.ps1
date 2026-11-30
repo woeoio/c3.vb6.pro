@@ -9169,7 +9169,9 @@ if ($Category -in @("all", "run", "vbp")) {
         # 针拆两截：取值那一行原样在场 + 目标吃临时量。
         '? (vb6_Left(gBig, 64)) : NULL;',
         'vb6_BSTR_AssignMove(&s, _av',
-        'vb6_BSTR_AssignMove(&t, vb6_String((*n), 67));',
+        # §11.266 (第二百八十四刀): charCode 位现在过 vb6_CInt（真机 P305 的 65.9 ⇒ 66 / 70000 ⇒ 6），
+        # 所以这条本来钉 `..., 67)` 的针跟着换成收窄后的形状；左边 (`*n`) 原样不动。
+        'vb6_BSTR_AssignMove(&t, vb6_String((*n), ((int32_t)vb6_CInt((double)(67)))));',
         # 第一百九十二刀 (§11.175): MakeTag 自身没有 On Error ⇒ 这行进了语句级守卫
         # （目标吃临时量: 先算进 _avN, 序号没变才移动、变了就释放 —— 真机 D1 那族）。
         # 钉“守卫后仍走移动”这个形状，不钉 _avN 的编号（它随 stmtAbortSeq_ 走）。
