@@ -14877,6 +14877,35 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_NumVal(vb6_CLng(',
         'vb6_NumVal(2.7000000000000002)'
     )
+    # §11.266 (第二百八十四刀): `String(n, charCode)` 的 charCode 位 —— 这一位要的是**字符**
+    # 不是数值。读数来自真机 P305 (.temp/k266p/real/p305.txt)：
+    #   变体串取首字符（S09 "x" ⇒ 120）、变体空串 ⇒ 5（S12）、Null ⇒ 94（S13）、Empty ⇒ 0（S20）；
+    #   数值按 CInt 半到偶（S06 65.9 ⇒ 66）、越界 ⇒ 6（S22 70000）；静态串 "65" ⇒ 54（S14）。
+    # 病形：变体档走通用 `vb6_VariantToLong` —— 它对非数值串静默答 0（S09 于是 3 个 NUL），
+    #   静态浮点档裸交 int32_t 形参 ⇒ C 截断（S06 答 65 而不是 66）。
+    $b289Needles = @(
+        "S01|len=3 code=120|0", "S02|ZZZ|5", "S03|ZZZ|94", "S04|len=3 code=0|0",
+        "S05|len=3 code=65|0", "S06|len=3 code=66|0", "S07|len=3 code=65|0",
+        "S09|len=3 code=120|0", "S10|len=3 code=65|0", "S11|len=3 code=66|0",
+        "S12|ZZZ|5", "S13|ZZZ|94", "S14|len=3 code=54|0", "S15|len=3 code=0|0",
+        "S16|ZZZ|5", "S17|len=0|0", "S18|len=3 code=65|0", "S19|len=3 code=121|0",
+        "S20|len=3 code=0|0", "S22|ZZZ|6", "S23|len=3 code=65|0", "B289-DONE")
+    Test-Vbp 'b289_string_char_code_slot' "$Tests\b289_string_char_code_slot\B289Res.vbp" $b289Needles
+    Test-Vbp 'b289_string_char_code_slot_x86' "$Tests\b289_string_char_code_slot\B289Res.vbp" $b289Needles -Arch "x86"
+    # 形状针：静态串取首字符 / 变体档走 vb6_VariantCharCode / 静态浮点档过 vb6_CInt。
+    Test-EmitcShape 'b289_string_char_code_slot_shape' @(
+        "$Tests\b289_string_char_code_slot\B289Main.bas") @(
+        'vb6_String(3, vb6_AscW(vb6_BSTR_FromStr(L"xyz")))',
+        'vb6_String(3, vb6_VariantCharCode(vs))',
+        'vb6_String(3, ((int32_t)vb6_CInt((double)(65.900000000000006))))'
+    )
+    # 反针：变体档不许落回通用数值站，静态浮点/越界字面量不许裸交。
+    Test-EmitcAbsent 'b289_string_char_code_slot_lesion' @(
+        "$Tests\b289_string_char_code_slot\B289Main.bas") @(
+        'vb6_String(3, vb6_VariantToLong(vs))',
+        'vb6_String(3, 65.900000000000006)',
+        'vb6_String(3, 70000)'
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -265,6 +265,7 @@ vb6_VarDivV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VariantArrayGetVal|0	1	write	0	open	VARIANT
 vb6_VariantArraySet|2	1	write	0	open	VARIANT
 vb6_VariantAssign|1	1	write	0	open	VARIANT
+vb6_VariantCharCode|0	0	handoff-reads:vb6_AscW	0	open	VARIANT
 vb6_VariantConvNum|0	0	handoff-reads:vb6_NumVal	0	open	VARIANT
 vb6_VariantIdentity|0	1	ret	0	open	VARIANT
 vb6_VariantNumSameKind|0	0		0	open	VARIANT

@@ -779,6 +779,24 @@ BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, i
     return result;
 }
 
+// §11.266 (第二百八十四刀): `String(n, charCode)` 的 charCode 位收到变体时的唯一判据。
+// 真机 P305 (.temp/k266p/real/p305.txt, VB6Mini /make):
+//   S09 vs="x"   ⇒ len=3 code=120 err=0   （取首字符，而不是把变体当数值折成 0）
+//   S12 vs=""    ⇒ err=5                  （空串无效调用，与 vb6_AscW 同口径）
+//   S13 vs=Null  ⇒ err=94
+//   S20 vs=Empty ⇒ len=3 code=0 err=0
+//   S11 vs=65.9  ⇒ code=66                 （CInt 半到偶，不截断）
+//   S22 70000    ⇒ err=6                   （超出 Integer 域；静态数值档由发码处的 vb6_CInt 报）
+int32_t vb6_VariantCharCode(vb6_VARIANT v) {
+    if (v.vt == vb6_vtNull) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(94);
+        return 0;
+    }
+    if (v.vt == vb6_vtEmpty) return 0;
+    if (v.vt == vb6_vtBSTR) return vb6_AscW(v.bstrVal);
+    return (int32_t)vb6_CIntV(v);
+}
+
 BSTR vb6_Space(int32_t n) {
     // §11.252 (第二百七十刀): 负数 ⇒ 5，0 才是空串（真机 P271 X1/X2: Space(-1) 报 5 且目标不动）。
     if (n < 0) { if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5); return vb6_BSTR_Empty(); }

@@ -223,6 +223,12 @@
                     const std::string vexitNumeric = (i == 0) ? nullFamilyVExitCName(node) : std::string();
                     if (!vexitNumeric.empty()) {
                         callee = vexitNumeric;
+                    } else if (callee == "vb6_String" && i == 1) {
+                        // §11.266 (第二百八十四刀): String(n, charCode) 的 charCode 位收变体时
+                        // 要的是**字符**不是数值。真机 P305: 变体串 "x" ⇒ 120（首字符，
+                        // 而不是 VariantToLong 的 0）、变体空串 ⇒ 5、Null ⇒ 94、Empty ⇒ 0、
+                        // 数值变体按 CInt 收（65.9 ⇒ 66）。判据全在 vb6_VariantCharCode 一处。
+                        argVal = "vb6_VariantCharCode(" + argVal + ")";
                     } else {
                         argVal = "vb6_VariantToLong(" + argVal + ")";
                     }

@@ -406,6 +406,9 @@ void vb6_DictAssign(void* obj, const wchar_t* key, void* value);
 BSTR vb6_Replace(BSTR expr, BSTR find, BSTR rep, int32_t start, int32_t count, int32_t compare);
 BSTR vb6_Space(int32_t n);
 BSTR vb6_String(int32_t n, int32_t charCode);
+// §11.266: charCode 位收到变体时的收口（首字符串 ⇒ 码、空串 ⇒ 5、Null ⇒ 94、Empty ⇒ 0、
+// 数值 ⇒ CInt 半到偶；真机 P305 读数）。
+int32_t vb6_VariantCharCode(vb6_VARIANT v);
 int32_t vb6_StrComp(BSTR s1, BSTR s2, int32_t compare);
 BSTR vb6_StrReverse(BSTR s);
 int32_t vb6_InStrRev(BSTR haystack, BSTR needle, int32_t start, int32_t compare);

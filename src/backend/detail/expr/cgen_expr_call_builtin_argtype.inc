@@ -286,20 +286,30 @@
                 }
             }
         }
-        // Fix (vbNullChar 一族): VB6 `String$(n, charcode)` 的 charcode **也可以是字符串** ——
-        // 取它**首字符**的码 (手册: String$(3, "A") = "AAA")。RTL 原型是
-        // vb6_String(int32_t n, int32_t charCode), 把 BSTR 直接递进去是**指针→int**:
-        // 低 32 位被当字符码 ⇒ `String$(260, vbNullChar)` 造出 260 个**垃圾宽字符**
-        // (屏上是整条 CJK 乱码)。实测 Builds/ImageCombo/ImageCombo.ctl:1400
-        // `Buffer = String$(CBEMAXSTRLEN, vbNullChar)` 是 ComCtls 控件分配缓冲的惯用写法。
-        // 改用 vb6_AscW(BSTR) 取首字符 (空串/NULL 交 0, 无 Asc 的错误副作用)。
+        // §11.266 (第二百八十四刀): `String$(n, charCode)` 的 charCode 位要的是**字符**。
+        // 真机 P305 (.temp/k266p/real/p305.txt):
+        //   S09 变体串 "x" ⇒ 120 (首字符)、S12 变体空串 ⇒ 5、S13 Null ⇒ 94、S20 Empty ⇒ 0；
+        //   S06 静态 65.9 ⇒ 66、S07 65.4 ⇒ 65（CInt 半到偶）、S22 70000 ⇒ 6（溢出 Integer）。
+        // 静态串仍走 vb6_AscW（空串 ⇒ 5，与 vb6_Asc 同口径）；静态数值档收成 vb6_CInt，
+        // 变体档在实参提取站换成 vb6_VariantCharCode（见 cgen_expr_call_arg_variant.inc）。
         if (callee == "vb6_String" && args.size() >= 2
-            && node.positional.size() >= 2 && node.positional[1]
-            && inferExprType(*node.positional[1]) == Vb6Type::String) {
-            std::string wrappedStr = "vb6_AscW(" + args[1] + ")";
-            replaceInArgList108c(args[1], wrappedStr);
-            args[1] = wrappedStr;
-            argsFixed108c = true;
+            && node.positional.size() >= 2 && node.positional[1]) {
+            const Vb6Type cc266 = inferExprType(*node.positional[1]);
+            std::string wrappedStr;
+            if (cc266 == Vb6Type::String) {
+                wrappedStr = "vb6_AscW(" + args[1] + ")";
+            } else if (cc266 == Vb6Type::Byte || cc266 == Vb6Type::Integer
+                       || cc266 == Vb6Type::Long || cc266 == Vb6Type::LongLong
+                       || cc266 == Vb6Type::Single || cc266 == Vb6Type::Double
+                       || cc266 == Vb6Type::Currency || cc266 == Vb6Type::Boolean
+                       || cc266 == Vb6Type::Date) {
+                wrappedStr = "((int32_t)vb6_CInt((double)(" + args[1] + ")))";
+            }
+            if (!wrappedStr.empty()) {
+                replaceInArgList108c(args[1], wrappedStr);
+                args[1] = wrappedStr;
+                argsFixed108c = true;
+            }
         }
 
         (void)argsFixed108c;
