@@ -19248,3 +19248,118 @@ C3 的 `Chr` 是 `ChrW` 口径：`Chr(255)` = U+00FF、`Chr(128)` = U+0080；`As
 ### 仍开着
 
 字节串层表达不出来（`ChrB` 的字节长度语义、`AscB∘ChrB` 恒等）：要真做需引入 Byte 串类型，超出本刀。
+## §11.269 Variant 目标的中止形状 / §11.270 Str·Val·Hex 的读数钉板（第二百八十七、八十八刀）
+
+这一刀把 A 表剩下的一串问题一次收完：`InStr` 三参位置、`Str` 的串槽、`Val` / 日期族的槽、
+`Hex`/`Oct` 的宽度，以及**Variant 目标上「报错之后目标还剩什么」**这个一直没有量过的形状。
+
+### 真机读数（VB6Mini `/make`，P310 39 格 / P311 18 格）
+
+读数格式 `格|算式=目标值|Err`，`[ZZZ]` = 探针哨兵没被写过（目标**一个字没动**）。
+
+| 族 | 格 | 真机 | C3（修后） |
+|---|---|---|---|
+| InStr 三参 | `InStr("abc","c",1)` | `0` + Err 13 | 同 |
+| | `InStr("ab",Null,1)` / `("ab","b",Null)` | `0` + Err 13 | 同 |
+| | `InStr(2,"abc","bc")` | 2 | 同 |
+| | `InStr(1,"abc","b",1)` | 2 | 同 |
+| | `InStr("abc","b",1)` | `0` + Err 13 | 同 |
+| | `InStr(0,…)` / `(True,…)` | Err 5 | 同 |
+| | `InStr(2.7,"abc","c")` | 3 | 同 |
+| | `InStr(3,"abc","c",0)` | 3 | 同 |
+| Str | `Str("abc")` / `Str("")` | 目标不动 + Err 13 | 同 |
+| | `Str("12")` / `Str(12)` | `" 12"` | 同 |
+| | `Str("1e2")` | `" 100"` | 同 |
+| | `Str(True)` | `"True"` | 同 |
+| Val | `Val(123)` / `Val(1.5)` / `Val(12.5)` | 123 / 1.5 / 12.5 | 同 |
+| | `Val(True)` / `Val(Empty)` | 0 / 0 | 同 |
+| | `Val(Null)` | 目标不动 + Err 94 | 同 |
+| 日期 | `Year("abc")` / `Month("abc")` / `Day("x")` | 目标 0 + Err 13 | 同 |
+| | `DateAdd("d","x",…)` | 目标不动 + Err 13 | 同 |
+| | `Year(0)` | 1899 | 同 |
+| Hex/Oct | `Hex(-1)` / `Hex(CLng(-1))` | `FFFF` / `FFFFFFFF` | 同 |
+| | `Hex(True)` | `FFFF` | 同 |
+| | `Hex(1.5)` / `Oct(1.5)` | `2` / `2` | 同 |
+
+**InStr 三参早就是 (start, s1, s2)**：N01–N14 十四格 C3 逐字相同，旧账里「三参当 (s1,s2,compare) 读」
+那条前提已经不成立（§11.262 的 Null 刀顺手修掉的）。本刀只补夹具把它钉住，不动实现。
+
+### 真正的缺口：Variant 目标上的中止形状
+
+P311 的十八格问的是同一件事 —— 「右值 raise 了，`v` 里还剩什么」。真机 16 格是「一个字不动」，
+C3 有三格违约：`v = Year("abc")`、`v = Str("abc")`、`v = DateAdd("d","x",…)`。
+老形状是
+
+```c
+vb6_VariantClear(&v);
+v = <rhs>;
+```
+
+右值在第二行里 raise ⇒ `v` 已经被 Clear 掉了，读出来是 `Empty` / `[]`。真机不是这样：
+**raise 发生在值产生之前时，目标保留原值**。
+
+同时，下面三格真机**是写目标的**，所以「Variant 目标一律不动」也是错的：
+
+| 格 | 算式 | 真机 | 说明 |
+|---|---|---|---|
+| M09 | `v = InStr("abc","c",1)` | 目标 `0` + Err 13 | InStr 先交回 0 再报错 |
+| M11 | `v = Format("abc",0)` | `"abc"` + Err 0 | 根本没报错 |
+| M14 | `v = Val("abc")` | `0` + Err 0 | 同上 |
+
+⇒ 守卫只能挂在「**raise 发生在产出之前**」的那一族上，不能全表铺开。落地的名单是转换/日期族：
+`str / year / month / day / hour / minute / second / weekday / dateadd / datediff / dateserial /
+datevalue / timevalue / datepart / weekdayname / monthname`。`instr / format / val` 不进名单。
+
+### 实现（单点，出口里那三行）
+
+- `raiseInTree85` 补入上面那族；`raiseInRhs85` 的目标档加入 `Variant`。
+- 新状态 `variantGuard_`：赋值站判定「本语句可能 raise 且目标是**纯 Variant 槽**」时置位（`stmtAbortGuard_` 的孪生）。
+- `emitVariantSlotStore` 见到它就把「先 Clear 再赋值」换成：
+
+```c
+vb6_VARIANT _vsN = vb6_VariantEmpty();
+if (vb6_ErrSame(_eNK)) { _vsN = <rhs>; }
+if (vb6_ErrSame(_eNK)) { vb6_VariantClear(&v); v = _vsN; }   // 带权右值
+// 借用右值那一支：if (vb6_ErrSame(…)) { vb6_VariantAssign(&v, _vsN); } + clear(_vsN)
+```
+
+- 目标文本里带 `(` 或 `->` 的（`Add(…)->Image` 这类带副作用的 With 链目标）**不进守卫**，仍走原路 ——
+  那些目标本来就要靠 `_vtg_` 提存，形态不同，混进来会把提存逻辑搅乱。
+
+### 形状针的连带改动（写在这里，免得下次误判）
+
+- `b285_like_null_shape` 第 5 枚从 `v = vb6_StrV(v2);` 改成守卫后的两句
+  （`= vb6_StrV(v2); }` + `vb6_VariantClear(&v); v = _vs`）。临时量名带计数，故钉不带编号的固定段。
+- 两条静态普查的旧文本钉跟着权威本体走：`check_variant_slot_store` 的 R1 由 9 枚 emitLine 改 **14**
+  （+§11.269 守卫 5 枚）；`check_uctreeview_authority` 的 T3 函数体窗口 2200 → **4000**（本体 2978 字符）。
+
+### 夹具
+
+| 夹具 | 格数 | 内容 |
+|---|---|---|
+| `tests/b292_instr_arg_position` | 14 | InStr 三参位置 + 越界 start + 小数 start |
+| `tests/b293_variant_abort_shape` | 16 | Variant 目标中止形状（M02 合并、M07 排除，见下） |
+| `tests/b294_str_val_hex_width` | 19 | Str 串槽 8 + Val 6 + Hex/Oct 5 |
+
+三份都跑 x64 + x86；`b293` 排除 M07 `Chr(-1)`：VB6Mini 无错、C3 按手册报 5 —— §11.267 已写明的三家分歧，
+拿它进夹具只会把一条**已知**分歧反复点亮。
+
+### 本机复跑
+
+- 回归：`b292`/`b293`/`b294` x64+x86 PASS；`b291`/`b290`/`b289`/`b288`/`b287`/`b285`/`b276`/`b416` PASS。
+- 门禁：`check_owned_temp_keeps` / `check_implicit_cstr_station` / `check_float_to_int_round` PASS。
+
+### 发码清单与 CI
+
+- 登记：**69 行**改写（Variant 守卫波及的既有夹具）+ b292/b293/b294 六行 ⇒ **1085** 行（439 vbp / 646 bas）。
+- CI 四连：
+  - `46446104770` 红 3 处：`Emit manifest`、`Tests (compile #1)`、`Tests (vbp #3)`（`b285_like_null_shape` 旧钉）。
+  - `46448539748`（修形状针后）红 2 处：manifest 未登记 + compile #1 的 manifest_coverage。
+  - `46450164333`（登记后）红 2 处：静态普查 R1（9 枚变 14）与 T3（窗口截断）。
+  - `46452349411` = **completed/success**。
+
+### 仍开着
+
+- `Chr(-1)`（P311 M07）：VB6Mini 无错回 0xFF 字符、TwinBASIC 也照跑，C3 按手册报 5。三家分歧，维持现状。
+- `Hex`/`Oct` 的 `LongLong` 档、`Hex(CDate(44259.6242685185))`（真机 `ACE4` vs C3 `ACE3`，差在日期侧的取整）未动。
+- `Err.Source` / `Err.Description`、`Select Case` 的 Null 标签、`Replace`/`Split` 的 NUL 边界仍未收。
