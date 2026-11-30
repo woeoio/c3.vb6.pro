@@ -18844,3 +18844,71 @@ B21|E|5    InStr(1, "abab", "B", 2)      compare 只认 0/1
 
 本机：`check_float_to_int_round.ps1` PASS（S64 改钉后仍逐条命中）、
 `check_implicit_cstr_station.ps1` PASS（R1..R17）。
+
+## §11.264 `Str` 的串槽 / Boolean 槽（第二百八十二刀）
+
+账上挂着的欠格：`Str` 的串档按 `vb6_Val` 口径折（非数值串不报 13），真机读数还没采。
+真机 P300 采完发现比欠格更重：**串槽压根没接上** —— `vb6_Str(int32_t)` 收实参，
+而 BSTR 在 C 里是 `wchar_t*`、与 `int32_t` 同宽，于是把**指针**当号，S01 读出
+`2117656520` 这种地址值（语句不报错）；变体槽那一路则走 `vb6_VariantToDouble`
+（`vb6_Val` 的宽松口径），`Str("abc")` 静默给 `" 0"`。
+
+### 真机读数（P300，27 格）
+
+探针 `.temp/k264p/real/P300.bas` 用 VB6Mini `/make` 跑出 `p300.txt`。结论三条：
+
+1. **串槽 = 严格数值解析**（与所有 `C*` 转换同一个主人 `vb6_NumVal`）：数值串照收
+   （`" 5 "` ⇒ `" 5"`、`" -5 "` ⇒ `"-5"`），`&H`/指数也收（`"&H10"` ⇒ `" 16"`、
+   `"1e3"` ⇒ `" 1000"`）；非数值串 / 空串 / 纯空格 / 尾部垃圾 ⇒ **13**，且目标变量不动。
+2. **Boolean 槽 = `"True"`/`"False"`，没有前导空格**（S09/S25 与变体槽 S26/S27 一致）。
+   第五十六刀那张 A06 表把 `Str$(True)` 记成 `" True"` —— 与 P300 不符，以 P300 为准。
+3. 其余格不变：`Str(Null)` = Null/0、`Str(Empty)` = `" 0"`、整数/浮点/`Str$` 同口径。
+
+```
+S01|String: 5|0      Str("5")        （改前 C3 打的是地址值）
+S04|E|13             Str("abc")      非数值串 ⇒ 13，变量不动
+S05|E|13             Str("")         空串也是 13
+S07|String: 1000|0   Str("1e3")      指数照收
+S08|String: 16|0      Str("&H10")     &H 照收
+S09|String:True|0    Str(True)       Boolean 槽无前导空格
+```
+
+### 实现
+
+- RTL 新出口 `BSTR vb6_StrStr(BSTR s)`：数值那一半交 `vb6_NumVal`（oleaut32 的
+  `VarR8FromStr`，账 #416 的唯一主人 —— 13 的判据、`&H`/指数/前后空格都在它那里），
+  格式化那一半复用 `vb6_StrFromNumText(vb6_CStrDbl(d))`（与 `Str$(Double)` 同一条尾巴）。
+- `vb6_StrBool` 改回 `"True"`/`"False"`（无前导空格）。
+- `vb6_StrV` 的 `VT_BSTR` 那一臂从 `vb6_VariantToDouble`（宽松）改成 `vb6_NumVal`（严格）：
+  `Str(<变体里的字符串>)` 非数值串也是 13。
+- 发码站（`cgen_expr_call_builtin_fixup.inc` 的 Str 分流表）加 `Vb6Type::String ⇒ vb6_StrStr`，
+  其余档（Single/Double/Currency/Boolean/整数）一字未动。
+- `owned_temp_keeps.hpp` 的 owned 名单登记 `vb6_StrStr`（返回侧同样是现造 BSTR）。
+
+### KEEPS 推导的一处假阳性
+
+第一版写成一行嵌套调用 `return vb6_StrFromNumText(vb6_CStrDbl(vb6_NumVal(s)));`，
+`check_owned_temp_keeps.ps1` 的第 (4) 条（「形参名出现在某通调用实参里 ⇒ 当成转手」）
+看见 `s` 跟着 `vb6_StrFromNumText(...)` 一起出现，而那一枚是**消费**方（自己 `SysFreeString`）
+⇒ 推导给出 `vb6_StrStr|0 keeps=1 store`。那个判决会掐掉提名面：`Str(<现造串>)` 每调用漏一枚 BSTR。
+把数先取到局部变量（`double d = vb6_NumVal(s); return vb6_StrFromNumText(vb6_CStrDbl(d));`）
+之后，转手只剩「`s` 交给 `vb6_NumVal` 读」这一条真路径，推导回到
+`vb6_StrStr|0 keeps=0 handoff-reads:vb6_NumVal`（提名面内）。
+
+### 夹具与门禁
+
+- 新增 `tests/b287_str_string_slot`（P300 那 27 格原样搬来）+ `Test-Vbp` x64/x86。
+- 形状针：`vb6_StrStr(_own_1)`（字面量那形先被 §B164 提名）、`vb6_StrStr(s)`（变量直接借）、
+  `vb6_StrBool((-1))` / `vb6_StrBool(0)`、`vb6_StrDbl(1.5)`（证人）。
+- 反针：`vb6_Str(_own_`（指针当号的老路）、`vb6_StrStr(vb6_VariantToDouble(`（宽松口）、
+  `vb6_StrStr(vb6_CStr(`。
+
+### 本机复跑
+
+- P300：x64 / x86 各 **27 格 0 diff**；b287 x64 + x86 PASS。
+- `check_owned_temp_keeps.ps1` PASS（293 行 / 提名面 228 / owned 159）；
+  `check_variant_i8_coverage.ps1` PASS；`check_implicit_cstr_station.ps1` PASS；
+  `check_float_to_int_round.ps1` PASS。
+- 回归：b285 / b286（x64+x86）PASS。
+- `emit-manifest`：`b287` 两行新增（全语料其余 1065 行逐行相同）；
+  `check_manifest_coverage.ps1` PASS（`inputs=1071`）。
