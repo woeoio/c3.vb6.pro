@@ -19462,3 +19462,115 @@ A 表在 `Err.Source/Err.Description` 这一条上一直只写了「已做过读
 - `vb6_RaiseError(n, NULL)`（COM/FSO/数值解析那些内部 raise 点）的描述仍留空：真机那里应当也是默认文本，
   但这一格没有逐点量，先记在这里，不顺手改。
 - `Resume` 在「被调方内部处理掉错误」之后的行为（跨帧 in_handler）未单独量。
+
+## §11.272 `Select Case` 的 Null 主语 / Null 标签与 `Split(s, "")` 的 NUL 截断（第二百九十刀）
+
+§11.258 量的是**定型主语**（`Select Case 1`）遇 `Case Null` ⇒ 进该支且 Err=94。这一刀量的是**主语静态
+类型就是 Variant**的那一族，结论正好相反：Null 谁也不等、也不报错。另一半是 `Split`/`Replace` 的
+NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔符**档。
+
+### 真机读数（VB6Mini `/make`，P314 18 格）
+
+`x As Variant`，每格先 `Err.Clear`、把 `r` 置成 `"NONE"`，跑完打 `[r]|Err.Number`。
+
+| 格 | 主语 | 标签 | 真机 |
+|---|---|---|---|
+| S01 | Null | `Case 1` | **[else] / 0** |
+| S02 | Null | `Case Is > 1` | [else] / 0 |
+| S03 | Null | `Case Null` | [else] / 0 |
+| S04 | 1 | `Case Null` | [else] / 0 |
+| S05 | Null | `Case 1 To 5` | [else] / 0 |
+| S06 | Null | `Case Is = Null` | [else] / 0 |
+| S07 | Null | `Case Is <> Null` | [else] / 0 |
+| S08 | Null | `Case Null To 5` | [else] / 0 |
+| S09 | Null | `Case 5 To Null` | [else] / 0 |
+| S10 | Null | **只有 `Case Else`** | [else] / 0 |
+| S11 | Empty | `Case Null` | [else] / 0 |
+| S12 | `""` | `Case Null` | [else] / 0 |
+| S13 | Null | `Case "a"` | [else] / 0 |
+| S14 | Null | `Case Is > Null` | [else] / 0 |
+| S15 | Null | `Case 1, Null` | [else] / 0 |
+| S16 | Null | `Case 1, 2` | [else] / 0 |
+| S17 | Null | `Case 1 / Null / Else` | [else] / 0 |
+| S18 | 3 | `Case Null` 后接 `Case 2 To 4` | **[range] / 0** |
+
+一句话：**Variant 主语运行期为 Null 时，任何标签（定型、`Is`、`To`、多值、甚至 `Null` 自己）都不命中，
+直接走 `Case Else`，Err 仍是 0**；只有 `Case Else` 的 Select 也合法（S10）。
+
+### 真机读数：`Replace` / `Split` 的 NUL 边界（P315 23 格 + P316 12 格）
+
+| 格 | 算式 | 真机 |
+|---|---|---|
+| N01/N02 | `Replace("a\0b", Chr(0), "X"/"")` | `{61 58 62}` / `{61 62}` |
+| N03/N06 | `Replace("\0\0", …)` / `Replace("\0", …)` | `{58 58}` / `{58}` |
+| N04 | `Replace("a\0b", "", "-")`（空模式） | **`{61 00 62}`**（NUL 保留） |
+| N07/N08/N09/N10 | `Split("a\0b", Chr(0))`（默认/limit=2/text） | ub=1；`{61}`;`{62}`（NUL 是分隔符） |
+| N11 | `Split("a\0b", "")` | **ub=0；`{61}`** |
+| N12/N13 | `InStr(1,"a\0b",Chr(0))`（二进/文本） | 2 |
+| N14/N15 | `Len(Replace("a\0b",Chr(0),""))` / `Mid$("a\0b",2,1)` | 2 / `{00}` |
+| N16–N18 | `Replace` 的 start/count 两形 | `{62 58 63}` / `{62 62}` / `{61 62}` |
+| N19 | `Split("a\0\0b", Chr(0))` | ub=2；`{61}`;`{}`;`{62}` |
+| N20 | `Join(Split("a\0b", Chr(0)), "+")` | `{61 2B 62}` |
+| N21 | `Replace("abc", "b", Chr(0))` | `{61 00 63}` |
+| N22 | `Split("\0", "")` | **ub=0；`{}`** |
+| N23 | `UBound(Filter(Split("a\0b\0c", Chr(0)), "b"))` | 0 |
+| M01–M07 | `Split(s, "")` 的主语扫描（`abc` / `a\0b` / `a\0` / `\0b` / `ab\0cd` / `\0` / `""`） | `{61 62 63}` / `{61}` / `{61}` / `{}` / `{61 62}` / `{}` / `{}`，全部 ub=0 |
+| M08/M09 | `Split("a\0b", ",")` / `Split("a,b\0c", ",")` | `{61 00 62}` / ub=1；`{61}`;`{62 00 63}`（非空分隔符不截） |
+| M10/M11/M12 | `Join(Split("a\0b",""), "+")` / `Replace` 空模式 / `Len(Split(...)(0))` | `{61}` / `{61 00 62}` / 1 |
+
+口径：**空分隔符那一档按 ANSI 长度取串（首个 NUL 之后整段丢），其余全部按长度处理、NUL 原样保留**。
+
+### C3 修前（两类）
+
+| 缺口 | 旧发码 | 真机 |
+|---|---|---|
+| Variant 主语 + 定型标签 | `int32_t t = vb6_VariantToLong(x);` ⇒ Null 先抛 **94**（S01/S02/S05/S16） | 不命中、Err=0 |
+| 只有 `Case Else` 的 Select | 仍发 `int32_t t = vb6_VariantToLong(x)`（S10 也抛 94），且收尾发成**悬空** `} else {` ⇒ cl **C2181** 编不过 | 直接执行 Else 体 |
+| `Split(s, "")` | 整串（含 NUL）原样放进唯一元素 | 首个 NUL 之后丢掉 |
+
+### 实现
+
+- `wantVariantCarrier` 增加一条 `|| testType == Vb6Type::Variant`（**唯一一处决策**）⇒ 主语静态类型是
+  Variant 就整枚槽承载、逐项 `vb6_VarSelCmp*`/`vb6_VarCmp*` 比。类型化 getter（`inferExprType` 答
+  Variant、C 侧却是 `int32_t`）仍被 `testIsVariant` 那道闸挡在外面，走原路。
+- `cgen_select.cpp` 两处收尾：`c_.emitLine(firstVariant ? "{" : "} else {")` + `if (!firstVariant || !node.elseCase.empty())`
+  —— 没有 Case 链时开裸块，块尾照常收，不再发悬空 `else`。
+- RTL `vb6_Split` 空分隔符档：`ansiLen` 循环取到首个 `L'\0'`，`SysAllocStringLen(expr, ansiLen)`。
+- `clauseNullRaise257`（§11.257 的「`Case Null` 进支且 94」）**未动**：它挂的是定型主语那一档，本条量的是
+  Variant 主语；两者在真机上本来就不同形。
+
+### 夹具
+
+| 夹具 | 格数 | 内容 |
+|---|---|---|
+| `tests/b297_select_null_variant` | 19 | P314 全表（18 格 + DONE），含只有 `Case Else` 的 S10 |
+| `tests/b298_split_replace_nul` | 36 | P315 23 格 + P316 12 格 + DONE |
+
+两份都跑 x64 + x86；真机预期串 = `.temp/k270p/real/{b297,b298}.txt`（同代码、同工程名，`Say` 换写文件）。
+
+### 本机复跑
+
+- 探针对照：P314 19 行 **0 diff**、P315 24 行 **0 diff**（修前 5 格 + 2 格）。
+- 夹具：b297/b298 各跑 x64 + x86，四次全 **0 diff**。
+- 发码 A/B（改前/改后两枚 C3 对同一输入 `--emit-c` 逐字节比）：全语料只有 8 份变了，差异全部是
+  「`int32_t t = vb6_VariantToLong(x)` ⇒ `vb6_VARIANT t = x;` + 标签箱 + `vb6_VarSelCmp*`」这一种形状。
+- 门禁：`check_select_carrier_authority`（R6 的决策问句换成新口径）、`check_select_label_owner`（R5 的闭链锚点换新形）、
+  `check_caseis_shape` / `check_variant_cmp_boxing` / `check_variant_slot_store` / `check_float_to_int_round` /
+  `check_implicit_cstr_station` / `check_uctreeview_authority` / `check_variant_i8_coverage` /
+  `check_rtl_proto_arity` / `check_rtl_embedded` / `check_manifest_coverage` / `check_owned_temp_keeps` /
+  `check_builtin_opt_defaults` / `check_emit_c_artifact_caliber` / `check_vbp_fixture_census` / `check_run_budget` 全 PASS。
+- b594 的发码针随新档改钉（`vb6_VARIANT _vb6_select_1 = vb6_NPick();`，Private 那档的临时量编号顺延到 `_vb6_select_3`）。
+
+### 发码清单与 CI
+
+- 登记：改写 8 行 + b297/b298 四行 ⇒ **1093** 行（443 vbp / 650 bas）。
+- 3 行机器侧差（`b132_typedcom_local_scope`、`ctrlmscomm`、`TeeChartChartDisplay`）**未按本机数登记**：
+  A/B 两枚 C3 对这三份的 `--emit-c` 逐字节相同 ⇒ 差异纯属本机与 CI 那台的发码偏差，保留 CI 原值。
+
+### 仍开着
+
+- **定型主语**（`Select Case 1`）+ `Case Null` 那一格仍是 §11.258 的「进支 + Err=94」口径，与 Variant 主语不同源；
+  这一刀没有再量它（`clauseNullRaise257` 原样保留）。
+- Variant 主语 + `Case Null` 在**有处理器**（`On Error GoTo`）时是否与 `Resume Next` 同形未量 —— 本刀只跑了 `Resume Next`。
+- `Split` 空分隔符档的截断是否也作用于 `Join`/`Filter` 的**输出侧**未单独量（本刀只钉了它们吃 NUL 不丢）。
+- Select 主语是 **Object/Date** 且运行期为 Null 的那一档未量。
