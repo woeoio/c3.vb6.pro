@@ -79,6 +79,33 @@
             argList.replace(p, oldVal.size(), newVal);
             searchFrom108c = p + newVal.size();
         };
+        // §11.266 (第二百八十四刀) 踩的坑: 上面那个按**子串**找的替换器在实参文本很短时会
+        // 命中前一格里的同一个数字 —— `String(260 - Len(FileName), 0)` 的 `0` 先命中 `260`,
+        // 于是发成 `String(26((int32_t)vb6_CInt((double)(0))) - vb6_Len(...), 0)` ⇒ C2064
+        // (CI 46418285790 的 PropPagFMR.c(268) / PropPagSlider.c(90) 全是这一形)。
+        // 这一枚按**实参位号**找: 命中处的左边界必须是串首/','/'('，右边界必须是串尾/','，
+        // 才是「整只一格」。
+        auto replaceArgAt108c = [&](size_t idx, const std::string& newVal) {
+            if (idx >= args.size()) return;
+            const std::string oldVal = args[idx];
+            if (oldVal.empty()) return;
+            size_t from = 0;
+            while (true) {
+                size_t p = argList.find(oldVal, from);
+                if (p == std::string::npos) return;
+                size_t q = p;
+                while (q > 0 && argList[q - 1] == ' ') --q;
+                const bool leftOk = (q == 0) || argList[q - 1] == ',' || argList[q - 1] == '(';
+                size_t r = p + oldVal.size();
+                while (r < argList.size() && argList[r] == ' ') ++r;
+                const bool rightOk = (r >= argList.size()) || argList[r] == ',';
+                if (leftOk && rightOk) {
+                    argList.replace(p, oldVal.size(), newVal);
+                    return;
+                }
+                from = p + 1;
+            }
+        };
         if (numericBuiltins108c.count(callee)) {
             for (auto& a : args) {
                 if (a.compare(0, 12, "vb6_ComCall(") == 0
@@ -306,7 +333,7 @@
                 wrappedStr = "((int32_t)vb6_CInt((double)(" + args[1] + ")))";
             }
             if (!wrappedStr.empty()) {
-                replaceInArgList108c(args[1], wrappedStr);
+                replaceArgAt108c(1, wrappedStr);
                 args[1] = wrappedStr;
                 argsFixed108c = true;
             }

@@ -20,6 +20,7 @@ Option Explicit
 '   S20 变体 Empty        ⇒ 0
 '   S22 70000             ⇒ Err 6               （溢出 Integer，不是截成 4464）
 '   S23 "A" & "B"         ⇒ 65
+'   S24 String(10, 0)     ⇒ len=10 code=0      （计数位里的 "0" 不许被 charCode 那格的替换器吐掉）
 ' 不收进夹具的两格（属 Chr 越界/代码页族，VB6Mini 自相矛盾，按 MEMORY 归 TwinBASIC 判）：
 '   S08 String(3,True) ⇒ 真机答 -1803；S21 String(3,-1) ⇒ 真机答 -1803。
 
@@ -121,6 +122,11 @@ Public Sub Main()
     Err.Clear: v = "ZZZ"
     v = Probe(String(3, "A" & "B"))
     Debug.Print "S23|" & v & "|" & CStr(Err.Number)
+
+    ' S24: 计数位里含 "0" 而 charCode 位也是 "0" —— 按子串替换会把 10 撕成 1<wrap>。
+    Err.Clear: v = "ZZZ"
+    v = Probe(String(10, 0))
+    Debug.Print "S24|" & v & "|" & CStr(Err.Number)
 
     Debug.Print "B289-DONE"
 End Sub

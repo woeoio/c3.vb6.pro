@@ -14889,7 +14889,8 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "S09|len=3 code=120|0", "S10|len=3 code=65|0", "S11|len=3 code=66|0",
         "S12|ZZZ|5", "S13|ZZZ|94", "S14|len=3 code=54|0", "S15|len=3 code=0|0",
         "S16|ZZZ|5", "S17|len=0|0", "S18|len=3 code=65|0", "S19|len=3 code=121|0",
-        "S20|len=3 code=0|0", "S22|ZZZ|6", "S23|len=3 code=65|0", "B289-DONE")
+        "S20|len=3 code=0|0", "S22|ZZZ|6", "S23|len=3 code=65|0", "S24|len=10 code=0|0",
+        "B289-DONE")
     Test-Vbp 'b289_string_char_code_slot' "$Tests\b289_string_char_code_slot\B289Res.vbp" $b289Needles
     Test-Vbp 'b289_string_char_code_slot_x86' "$Tests\b289_string_char_code_slot\B289Res.vbp" $b289Needles -Arch "x86"
     # 形状针：静态串取首字符 / 变体档走 vb6_VariantCharCode / 静态浮点档过 vb6_CInt。
@@ -14897,14 +14898,16 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "$Tests\b289_string_char_code_slot\B289Main.bas") @(
         'vb6_String(3, vb6_AscW(vb6_BSTR_FromStr(L"xyz")))',
         'vb6_String(3, vb6_VariantCharCode(vs))',
-        'vb6_String(3, ((int32_t)vb6_CInt((double)(65.900000000000006))))'
+        'vb6_String(3, ((int32_t)vb6_CInt((double)(65.900000000000006))))',
+        'vb6_String(10, ((int32_t)vb6_CInt((double)(0))))'
     )
     # 反针：变体档不许落回通用数值站，静态浮点/越界字面量不许裸交。
     Test-EmitcAbsent 'b289_string_char_code_slot_lesion' @(
         "$Tests\b289_string_char_code_slot\B289Main.bas") @(
         'vb6_String(3, vb6_VariantToLong(vs))',
         'vb6_String(3, 65.900000000000006)',
-        'vb6_String(3, 70000)'
+        'vb6_String(3, 70000)',
+        'vb6_String(1((int32_t)vb6_CInt('
     )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
