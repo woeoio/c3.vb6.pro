@@ -14753,13 +14753,17 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     #   第三枚 = Boolean 目标改走严格赋值站（真机 94 且目标不动）；
     #   第四枚 = `And True` 交同表的按值入口（三值逻辑 ⇒ Null）；
     #   第五枚 = Str(变体槽) 改道到 vb6_StrV；第六枚 = 比较站认得这枚出口（Str(Null)="" ⇒ False）。
+    # §11.269 起，Variant 目标的 Str 多了一道语句级中止守卫（真机 P311 M06：`v = Str("abc")` ⇒ 13、
+    #   目标不动）—— 形状从 `v = vb6_StrV(v2);` 变成「先算入临时量、再按序号搬入」两句，
+    #   本针相应改钉那两句（临时量名带计数，故钉不带编号的固定段）。
     Test-EmitcShape 'b285_like_null_shape' @(
         "$Tests\b285_null_like_format\B285Main.bas") @(
         'v = vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
         'v = vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
         'vb6_Bool_AssignFromVariant(&b, vb6_LikeNullV(',
         'vb6_VarLogicNullVB(1, vb6_LikeNullV(',
-        'v = vb6_StrV(v2);',
+        '= vb6_StrV(v2); }',
+        'vb6_VariantClear(&v); v = _vs',
         'vb6_VCmpNullVVal(vb6_StrV(vb6_VariantNull()),'
     )
     # 反针：Null 不许在到达出口前被宽松口折成空串（那会把 Null/0 变成 False/0）。
