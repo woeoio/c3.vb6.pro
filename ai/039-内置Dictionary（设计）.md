@@ -19192,3 +19192,59 @@ C3 的 `Chr` 是 `ChrW` 口径：`Chr(255)` = U+00FF、`Chr(128)` = U+0080；`As
 1. `Chr` 越界档三家不一致（见上），当前按手册报 5。
 2. `Asc` 现在**随机器 ACP 变化**（本机 CP936）；这是 VB6 的真实行为，但跨机器不可比 ——
    夹具已只钉便携格，后续若要在 CI 上验证 128..255 的具体映射，得先把 ACP 钉住。
+
+## §11.268 `AscB` / `ChrB` 的字节串口径（第二百八十六刀）
+
+这一族属「字节/编码」，按 MEMORY 本该走 twinBASIC；但 **TB 的 `ChrB` 本身不健全**
+（`ChrB(65)` 返回乱码、`ChrB(255)` 长 0、四格越界报 6），所以本刀改成
+**两个参照实现交叉验证**：VB6Mini `/make` 与 TB，取值格两边逐格相同才落。
+
+### 读数（`.temp/k267p/real/p307.txt` / `p308.txt`；`.temp/k267p/tb`）
+
+| 表达式 | VB6Mini | twinBASIC | C3（本刀后） |
+|---|---|---|---|
+| `AscB("A")` | 65 | 65 | 65 |
+| `AscB("ABC")` | 65 | — | 65 |
+| `AscB(Chr(255))` | **245** | 245 | 245 |
+| `AscB("€")` | 172 | 172 | 172 |
+| `AscB("中")` | 45 | 45 | 45 |
+| `AscB(Chr(129))` | 63 | 63 | 63 |
+| `AscB("")` | Err 5 | — | Err 5 |
+| `AscB(ChrW(&HFFFF))` | 255 | — | 255 |
+| `ChrB(65)` | Len **0** | 乱码 | Len 1（`"A"`） |
+| `ChrB(255)` | Len 0 | Len 0 | Len 1 |
+| `ChrB(321/-1/70000/256)` | Err **6** | Err **6** | Err **6** |
+| `Asc(ChrW(&H4E2D))` | -10544 | -12074 | 214 |
+| `AscB(ChrB(255))` | 255 | 255 | 245 |
+
+### 结论
+
+- **`AscB` 是宽字符低字节**（`s[0] & 0xFF`），不是 ANSI 首字节：`AscB(Chr(255))` 是
+  `0xF8F5 & 0xFF = 245`（不是 255）。五格两边参照全同，C3 原实现本来就对，**不改**。
+- **`ChrB` 越界报 6**（不是 `Chr` 的 5），两边参照同；C3 原来 `code & 0xFF` 静默回绕，是错的。
+- C3 的 String 是 UTF-16、没有字节串这一层 ⇒ `ChrB(n)` 落成**一个字符**（0..255 经 CP_ACP，与 `Chr` 同映射）。
+- 残留差异（写明，不粉饰）：字节串的 `Len`（参照 0 / C3 1）、`AscB(ChrB(255))`（255 / 245）、
+  `Asc("中")`（参照把 ANSI 两字节打包成 int16，两个实现连字节序都不一致：D6D0 / D0D6；C3 取首字节 214）。
+
+### 实现
+
+- `vb6_AcpByteToWchar` 从 `static` 升为共享（`vb6rtl_builtin.h` 声明），`Chr` 与 `ChrB` 共用一份 CP_ACP 映射。
+- `vb6_ChrB`：0..255 ⇒ 单字符（长度 1）；越界 ⇒ `vb6_ErrRaiseNumber(6)`。
+- `vb6_AscB`：**不动**，只补注释（把三条读数钉在代码旁）。
+
+### 夹具
+
+`tests/b291_ascb_chrb_bytes`：16 格 + `B291-DONE`，全部**与代码页无关**
+（`AscB` 取低字节 ⇒ `ChrW(…& 0xFF)` 天然便携；`ChrB(65)="A"` 亦然）。
+形状针 3 枚（`vb6_ChrB(65)` / `vb6_ChrB(300)` / `vb6_AscB(`），反针 1 枚（`vb6_AscW(vb6_ChrB(`）。
+
+### 本机复跑
+
+- `b291` x64 + x86、形状针、反针 PASS；回归 `b290`(x64+x86) / `b289` / `b288` / `b287` / `b285` / `b276` / `b416` 全 PASS。
+- 门禁：`check_owned_temp_keeps` / `check_implicit_cstr_station` / `check_float_to_int_round` 全 PASS。
+- CI：`46437348767`（未登记）只红 `Emit manifest` 与 `Tests (compile #1)`（其中的 manifest_coverage），其余全绿；
+  登记 1079 行后 `46439354183` = **completed/success**。
+
+### 仍开着
+
+字节串层表达不出来（`ChrB` 的字节长度语义、`AscB∘ChrB` 恒等）：要真做需引入 Byte 串类型，超出本刀。
