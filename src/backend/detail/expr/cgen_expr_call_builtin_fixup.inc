@@ -525,6 +525,9 @@ static const char* const kOD_Randomize[]   = { "0.0" };
             bool touchedGeneric = false;
             for (size_t oi : node.omittedArgs) {
                 if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                // 只补「BSTR 省略档」（(BSTR)0）。其他行（如 InputBox 的中间档）表中登记的是
+                // 普通缺省值，它们一直由 arg-emit 的交占位自己管，改这里会把既有发码形状改掉。
+                if (std::string(bod.slots[oi]) != "(BSTR)0") continue;
                 const std::string v = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault : bod.slots[oi];
                 if (args[oi] == v) continue;
                 args[oi] = v;
