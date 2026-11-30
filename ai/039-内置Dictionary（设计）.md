@@ -18482,7 +18482,7 @@ v = vb6_StrCompV(vb6_VariantNull(), vb6_BSTR_FromStr(L"a"), 0);
 `b283_null_str_conv_x86 ... PASS`，以及 `Tests (compile #2)` 的
 `[STATIC] float_to_int_round ... PASS`；Emit manifest 任务同轮通过。
 
-### 文档复核：未覆盖形状的当前行为（2026-11-30）
+### 文档复核：§11.261 前的未覆盖形状（2026-11-30）
 
 为避免把「两枚直接赋值已对」写成「整族已对」，用 P295/P296 的真机工件与当前 C3 重新对照。
 完整 P296 含当前编不过的格子，故运行读数取可编译的 P296b；`Format(Null, "0")` 与
@@ -18510,5 +18510,85 @@ P296b、InStrExtra（I1..I7）、StrCompExtra（S1..S4）、FormatNull、StrComp
 | `(InStr(Null, "b") > 0)` | `Null/0` | `Boolean:False/0` | P296 E5 / 当前 P296b E5 |
 
 因此 §11.260 的准确口径是：**只修好 `Str(Null)` 与 `StrComp(Null, "a")` 直接写 Variant 的两格**；
-Variant 槽、`StrComp` 的第二参/显式第三参、`InStr`、`Like`、`Format$` 以及窄目标/条件消费面仍在 open 列表。
-下一刀若做 `InStr`，必须同时决定返回型别与消费面的 Null 传播，不能只把 `0` 改成 `Null`。
+Variant 槽、`StrComp` 的第二参/显式第三参、`InStr`、`Like`、`Format$` 以及窄目标/条件消费面当时仍在 open 列表。
+其中 `InStr` 已由 §11.261 收口；`Like` 与 `Format$` 仍单独挂账。
+
+## §11.261 `InStr` 字符串位的 Null 传播（第二百七十九刀）
+
+这一刀把 `InStr` 的两枚字符串位接成 Variant 返回：`Null` 字面量或装着 Null 的 Variant 槽
+落在任一字符串位，结果就是 **Null / Err 0**。`start` 与 `compare` 仍是数值档，Null 落在那里
+照旧报 94；因此不是「任何位置见 Null 都传播」。
+
+### 真机矩阵（P295 / P296 / P297）
+
+| 形状 | VB6 真机 |
+|---|---|
+| `InStr(Null, "b")` / `InStr("ab", Null)` / `InStr(Null, Null)` | `Null/0` |
+| `InStr(1, Null, "b")` / `InStr(1, "ab", Null)` / `InStr(1, Null, Null)` | `Null/0` |
+| 两参/三参/四参的字符串位改成 Variant 槽（`v2 = Null`） | 全 `Null/0`（P297 S1..S6） |
+| `InStr(Null, "ab", "b")`（Null 在 start） | `94` |
+| `InStr(1, "abc", "b", Null)`（Null 在 compare） | `94` |
+| `n As Long = 99: n = InStr(v2, "b")` | `99/94`，目标不动 |
+| `If InStr(v2, "b") Then` | 走 False 支，Err 0 |
+| `(InStr(v2, "b") > 0)` / `= 0` / `+ 1` / `Len(...)` | 全 `Null/0` |
+
+非 Null 对照保持原样：`InStr("abc","b")` = `Long:2`、`InStr(2,"abc","c")` = `Long:3`、
+`InStr(1,"abc","c",1)` = `Long:3`。
+
+### 实现
+
+1. **RTL 变体位**（`vb6rtl_builtin.h` / `vb6rtl_string.c`）：
+   `vb6_InStrV(int32_t start, vb6_VARIANT haystack, vb6_VARIANT needle, int32_t compare)`。
+   先同时审两枚字符串槽的 `vb6_vtNull`，命中即 `vb6_VariantNull()`；否则各自
+   `vb6_CStrStrict` 后交给既有 `vb6_InStrC`，两枚临时 BSTR 在返回前释放，结果装成
+   `vb6_VariantLong`。start/compare 的数值错误仍发生在进入 RTL 之前。
+2. **改道判据**（`cgen_util_type.cpp` / `nullFamilyVExitCName`）：只认 2~4 参，串位由既有
+   `builtinNoParamTableDispatchSlot` 一处给出；两枚串位任一为 Null 字面量、Variant 槽或同族 V 出口
+   才答 `vb6_InStrV`。start/compare 单独为 Null 不改道。
+3. **折参前改名**（`cgen_expr_call.cpp`）：在通用实参站之前把 `vb6_InStr` 改成 `vb6_InStrV`，
+   避免字符串槽先被 `vb6_CStrStrict`/`vb6_VariantToString` 折没。字符串位按 VB 类型装箱
+   （`boxToVariant`），数值位仍走 `vb6_VariantToLong`。
+4. **位号与缺省**（`cgen_expr_call_builtin_fixup.inc`）：两参补 `start=1`；三参按既有双形态
+   重排；省略的 compare 仍取 `%cmp%`（`Option Compare`）。四参原序交入。
+5. **派生件**：`cgen_variant_slot_prefixes.inc` 78 → **79**；`vb6_InStrV` 同时进入 owned
+   返回名单与 VARIANT 子表，快照新增参数读两行、owned 一行。
+
+### 发码针
+
+```c
+vb6_InStrV(1, vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"b")), 0);
+vb6_InStrV(1, vb6_VariantFromValue(vb6_BSTR_FromStr(L"ab")), v2, 0);
+vb6_ChkLong(vb6_VariantToLong(vb6_InStrV(1, v2, ..., 0)));
+vb6_LenV(vb6_InStrV(1, v2, ..., 0));
+```
+
+反面两格仍发普通 `vb6_InStr`/`vb6_InStrC`：start 或 compare 为 Null 时先折数值并报 94，
+不会误入传播出口。
+
+### 夹具、门与回归
+
+- `tests/b284_instr_null` 共 **23 格**：N1..N6 字面量、X1/X2 数值位负控、S1..S6 Variant 槽、
+  C1..C6 消费面、G1..G3 非 Null 对照；x64/x86 逐行通过。
+- 回归双档全绿：`b275_arg_edges`、`b176_var_slot`、`b177_instr_needle`、`test_text_compare`。
+- 门 **S64**：V 出口声明/实现/先审两枚 Null、串位判据、折参前改名、字符串位装箱、start/compare
+  重排与 `%cmp%`、派生前缀表、b284 双档与关键格都在册。owned 与可选参数名册同轮通过。
+
+### 形状登记
+
+`a95c336a` 的 GA 清单新增 b284 两行，并改写 8 份存量形状：b173/b174/b176/b177 的槽位
+`InStr` 迁到 `vb6_InStrV`，b172/VBFlexGridDemo 的同形调用随之更新；其余 **1055** 行逐行不变。
+登记后期望 **1065** 行，覆盖率复算 1065/1065。旧形状针已同步更新，`implicit_cstr_station`
+R9 登记了 InStrV 的两个新位号读者，答案仍只住在 `builtinNoParamTableDispatchSlot`。
+
+### GA 收口
+
+最终 run **46355799808**（head `43e411ab`）**23/23** 全绿。执行证据：`Tests (vbp #11)` 的
+`b284_instr_null ... PASS`、`Tests (vbp #12)` 的 `b284_instr_null_x86 ... PASS`，
+`Tests (compile #2)` 的 `[STATIC] float_to_int_round ... PASS` 与
+`[STATIC] implicit_cstr_station ... PASS`；Emit manifest 任务同轮通过。
+
+### 仍开着
+
+- `"a" Like Null` 与 `Format$(Null, "0")` 仍按 §11.260 的复核结果挂账。
+- P297 G3 的 `InStr("abc", "c", 1)`：VB6Mini 读 `13`，C3 仍读 `Long:3`。这是既有的三参重排差异，
+  本刀只改 Null 传播，没有顺手改口径。
