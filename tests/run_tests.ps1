@@ -15011,6 +15011,57 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "H04|Hex(True)=[FFFF]|0", "H05|Oct(1.5)=[2]|0", "B294-DONE")
     Test-Vbp 'b294_str_val_hex_width' "$Tests\b294_str_val_hex_width\B294Res.vbp" $b294Needles
     Test-Vbp 'b294_str_val_hex_width_x86' "$Tests\b294_str_val_hex_width\B294Res.vbp" $b294Needles -Arch "x86"
+    # §11.271 (第二百八十九刀): `Err.Source` / `Err.Description` 的口径全表（真机 .temp/k269p/fix/b295main.txt，
+    # 工程名 B295Res ⇒ 运行期错误的 Source 是工程名；省略的实参档沿用旧值/补工程名，
+    # 而 `vbNullString` / 显式 `""` 是「给了空��」⇒ 保留空）。
+    $b295Needles = @(
+        "N01|CLng(abc)|13|[B295Res]|[Type mismatch]",
+        "N02|CStr(Null)|94|[B295Res]|[Invalid use of Null]",
+        "N03|CInt(300000)|6|[B295Res]|[Overflow]",
+        "N04|a(5)|9|[B295Res]|[Subscript out of range]",
+        "N05|1/0|11|[B295Res]|[Division by zero]",
+        "N06|Mid(abc,0)|5|[B295Res]|[Invalid procedure call or argument]",
+        "N07|1+abc|13|[B295Res]|[Type mismatch]",
+        "N08|Raise 5|5|[B295Res]|[Invalid procedure call or argument]",
+        "N09|Raise 5,S,D|5|[MySrc]|[MyDesc]",
+        "N10|Raise 5,,D2|5|[B295Res]|[D2]",
+        "N11|Raise 5,S3|5|[S3]|[Invalid procedure call or argument]",
+        "N12|Raise 5,,|5|[]|[]",
+        "N13|Raise 0|5|[B295Res]|[Invalid procedure call or argument]",
+        "N14|Raise 65536|5|[B295Res]|[Invalid procedure call or argument]",
+        "N15|Raise -1|-1|[B295Res]|[Automation error]",
+        "N16|Raise -1,S,D|-1|[NegSrc]|[NegDesc]",
+        "N17|assign s1/d1|0|[s1]|[d1]",
+        "N18|after Clear|0|[]|[]",
+        "N19|Raise5,Raise13|13|[B295Res]|[Invalid procedure call or argument]",
+        "N20|Raise5SD,Raise13|13|[S]|[D]",
+        "N21|CLng,Raise5|5|[B295Res]|[Type mismatch]",
+        "N22|Error 5|5|[B295Res]|[Invalid procedure call or argument]",
+        "N23|after Resume Next|20|[B295Res]|[Resume without error]")
+    Test-Vbp 'b295_err_source_desc' "$Tests\b295_err_source_desc\B295Res.vbp" $b295Needles
+    Test-Vbp 'b295_err_source_desc_x86' "$Tests\b295_err_source_desc\B295Res.vbp" $b295Needles -Arch "x86"
+    # §11.271: `Error n` **语句**的号门（与 `Error(n)` 函数两道门）—— 0/负数/>65535 ⇒ 5；
+    # 5.6 ⇒ 6（CLng 银行家舍入）、5.4 ⇒ 5；3000 ⇒ 兜底描述句。
+    $b296Needles = @(
+        "E01|Error 5|5|[B296Res]|[Invalid procedure call or argument]",
+        "E02|Error 0|5|[B296Res]|[Invalid procedure call or argument]",
+        "E03|Error 65536|5|[B296Res]|[Invalid procedure call or argument]",
+        "E04|Error -1|5|[B296Res]|[Invalid procedure call or argument]",
+        "E05|Error 5.6|6|[B296Res]|[Overflow]",
+        "E06|Error 5.4|5|[B296Res]|[Invalid procedure call or argument]",
+        "E07|Error 3|3|[B296Res]|[Return without GoSub]",
+        "E08|Error 20|20|[B296Res]|[Resume without error]",
+        "E09|Error 94|94|[B296Res]|[Invalid use of Null]",
+        "E10|Error 3000|3000|[B296Res]|[Application-defined or object-defined error]",
+        "E11|Raise 5,,,,7|5|[B296Res]|[Invalid procedure call or argument]",
+        "E12|Raise 5,NullStr,D2|5|[]|[D2]",
+        "E13|Raise 5,Empty,D3|5|[]|[D3]",
+        "E14|Raise 5,S,,,9|5|[S]|[Invalid procedure call or argument]",
+        "E15|13SD then 5|5|[OldSrc]|[OldDesc]",
+        "E16|13SD,Clear,5|5|[B296Res]|[Invalid procedure call or argument]",
+        "B296-DONE")
+    Test-Vbp 'b296_error_stmt_gate' "$Tests\b296_error_stmt_gate\B296Res.vbp" $b296Needles
+    Test-Vbp 'b296_error_stmt_gate_x86' "$Tests\b296_error_stmt_gate\B296Res.vbp" $b296Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

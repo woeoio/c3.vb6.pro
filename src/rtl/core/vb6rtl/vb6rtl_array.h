@@ -489,6 +489,10 @@ int32_t vb6_ErrLastDllError(void);
 void vb6_ErrSetLastDllError(int32_t code);
 void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description);
 void vb6_ErrRaiseNumber(int32_t errNum);
+// §11.271 (第二百八十九刀): `Error n` **语句**的出口（与 `Error(n)` 函数是两道号门）：
+// 真机 P313 E01..E10 —— 号先按 VB6 的 CLng 取整（5.6→6、5.4→5），0/负数/>65535 一律改报 5，
+// 其余照号报，描述走默认表（3000 这种未登记的给 "Application-defined or object-defined error"）。
+void vb6_ErrorStmt(double nArg);
 // §11.217 (第二百三十四刀): Err.Source 的运行期真值 = 工程名（.vbp 的 Name=）。
 // 生成的入口点在 vb6_Init 之后播种；单文件编译不播种 ⇒ 旧口径（空串）。
 void vb6_SetErrSourceSeed(const wchar_t* name);

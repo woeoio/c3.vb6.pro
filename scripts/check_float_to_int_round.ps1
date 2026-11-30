@@ -1484,8 +1484,8 @@ if (-not $jumpsTxt) { $bad += "S51 cgen_jumps.cpp not found" }
 if ($jumpsTxt) {
     if (-not $jumpsTxt.Contains('case OnErrorKind::GoToMinus1:')) { $bad += "S51 codegen needs the GoToMinus1 statement arm" }
     if (-not $jumpsTxt.Contains('vb6_ErrGoToMinus1();')) { $bad += "S51 GoTo -1 must emit its runtime call" }
-    if (-not $jumpsTxt.Contains('if (!vb6_err_active) { vb6_RaiseError(20, NULL); }')) {
-        $bad += "S51 Resume without an active error must raise 20"
+    if (-not $jumpsTxt.Contains('if (!vb6_err_in_handler) { vb6_ErrRaise(20, NULL, vb6_ErrDefaultDescription(20)); }')) {
+        $bad += "S51 Resume without an active handler must raise 20 (§11.271: in_handler 才是判据, active 记的是「出过错」)"
     }
     if (-not $jumpsTxt.Contains('vb6_err_in_handler = 1;')) { $bad += "S51 the handler landing must mark the handler body" }
 }

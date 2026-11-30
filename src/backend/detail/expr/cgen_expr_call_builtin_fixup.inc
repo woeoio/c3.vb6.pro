@@ -515,6 +515,29 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                 }
             }
         }
+        // §11.271 (第二百八十九刀): `Err.Raise n, , d` 的**省略槽**必须交 NULL —— RTL 拿它当
+        //   「没给」（沿用旧值 / 补工程名），而 `vbNullString` / 显式 `""` 是「给了空串」⇒ 保留空。
+        //   真机 P312 N10 vs N12、P313 E12：省略 ⇒ [P313]，vbNullString ⇒ []。
+        //   省略槽在 parser 里是占位 0（Fix 142 的 omittedArgs），旧发码把它当 Empty 转成了空串。
+        if (callee == "vb6_ErrRaiseEx") {
+            bool touchedRaise = false;
+            for (size_t oi : node.omittedArgs) {
+                if (oi >= args.size()) continue;
+                args[oi] = "(BSTR)0";
+                touchedRaise = true;
+            }
+            for (size_t k = 1; k <= 3 && k < args.size(); k++) {
+                if (node.omittedArgs.count(k)) continue;
+                if (args[k] == "NULL") { args[k] = "vb6_BSTR_Empty()"; touchedRaise = true; }
+            }
+            if (touchedRaise) {
+                argList.clear();
+                for (size_t k = 0; k < args.size(); k++) {
+                    if (k) argList += ", ";
+                    argList += args[k];
+                }
+            }
+        }
         for (size_t i = args.size(); i < bod.nslots; i++) {
             const char* lit = bod.slots[i];
             if (!lit) break;                      // 必填档: 缺省链停住, 让 cl 的 C2198 说话

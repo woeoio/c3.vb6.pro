@@ -1171,6 +1171,18 @@ void vb6_ErrRaiseNumber(int32_t errNum) {
     vb6_ErrRaise(errNum, NULL, NULL);
 }
 
+// §11.271 (第二百八十九刀): `Error n` **语句**的口径（真机 P313 E01..E10）：
+//   · 号先按 VB6 的 CLng 取整 —— 5.6 ⇒ 6（报 Overflow）、5.4 ⇒ 5；
+//   · 0 / 负数 / >65535 一律**改报 5**（注意与 `Error(n)` 函数面不同：函数面 `Error(65536)` 报 6、
+//     负数给 "Application-defined or object-defined error"）；
+//   · 其余照号报，描述走默认表（3000 这种未登记的给兜底句 "Application-defined or object-defined error"）；
+//   · Err.Source 走 vb6_ErrRaise 的老口径（省略 ⇒ 工程名）。
+void vb6_ErrorStmt(double nArg) {
+    const int32_t errNum = vb6_CLng(nArg);
+    if (errNum <= 0 || errNum > 65535) { vb6_ErrRaise(5, NULL, NULL); return; }
+    vb6_ErrRaise(errNum, NULL, NULL);
+}
+
 // §11.219 (第二百三十六刀): VB6 的 `Err.Raise` 是**五**参（number, source, description,
 // helpfile, helpcontext）。真机 .temp/k227p/P331 的 B4 `Err.Raise 5,"s1","d1","hf",7`
 // 之后读回 [hf]/7，而 B2 省略后两参时保留已存的 h1/42。

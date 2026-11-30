@@ -213,8 +213,13 @@ void CCodeGen::visit(OnErrorStmt& node) {
 //   · Resume Next 下被呑、语句结束继续往下跑、Err 留 20（C2）；
 //   · 没处理器才是未处理 20。
 // 合法那一支先把 active 清掉（Resume 用过即结），再走原来的 dispatch。
+// §11.271 (第二百八十九刀): 门口从 `vb6_err_active` 改成 **`vb6_err_in_handler`**。
+//   真机 P312 N23: `x = CLng("abc"): Resume Next` —— 错误被 Resume Next 吃掉之后
+//   `vb6_err_active` 仍是 1（它记的是「出过错」，不记「控制流在 handler 里」），旧门因此放行；
+//   而真机报 20/[工程名]/"Resume without error"。GoTo 标签的落点会置 in_handler=1（cgen_jumps:117），
+//   Resume Next 的落点不置 —— 两形刚好用 in_handler 分开。
 void CCodeGen::emitResumeNoErrorGate249() {
-    c_.emitLine("if (!vb6_err_active) { vb6_RaiseError(20, NULL); } else {");
+    c_.emitLine("if (!vb6_err_in_handler) { vb6_ErrRaise(20, NULL, vb6_ErrDefaultDescription(20)); } else {");
     c_.indent();
     c_.emitLine("vb6_err_active = 0;");
     c_.emitLine("vb6_err_in_handler = 0;  /* §11.249: Resume 用过即离开 handler 态 */");
@@ -252,7 +257,11 @@ void CCodeGen::visit(ResumeStmt& node) {
 void CCodeGen::visit(ErrorStmt& node) {
     emitExpr(*node.errorNumber);
     std::string errNum = std::move(lastExpr_);
-    c_.emitLine("vb6_RaiseError(" + errNum + ", NULL);");
+    // §11.271 (第二百八十九刀): `Error n` 是**语句**，与 `Error(n)` 函数两道号门。真机 P313：
+    //   `Error 5.6` ⇒ 6、`Error 5.4` ⇒ 5（CLng 银行家取整）；`Error 0` / `Error -1` / `Error 65536`
+    //   一律改报 5；`Error 3` / `Error 3000` 照号报且描述走默认表。旧的 `vb6_RaiseError(n, NULL)`
+    //   既不做取整（5.6 截成 5）也不管号门，描述还留空 ⇒ 三格全错。
+    c_.emitLine("vb6_ErrorStmt((double)(" + errNum + "));");
 }
 void CCodeGen::visit(ExitStmt& node) {
     // 账 #305 §11.116 (第一百三十四刀): 从 `With New …` 体内 `Exit` 出去时，先把这块自己造的
