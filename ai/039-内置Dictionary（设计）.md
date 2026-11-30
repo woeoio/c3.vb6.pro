@@ -18748,3 +18748,82 @@ Absent 的「裸 `vb6_Like(` + 未拆箱操作数」原样保留 —— `vb6_Lik
 census，也没在改完发码后把 `tests\run_tests.ps1` 里引用旧形状的针逐条对过 ——
 `variant_unbox_shapes` 不在 b285 那 6 枚针里，所以它是「别人家的针」，只被 CI 看见。以后
 改发码形状，同轮把既有形状针全找一遍；新增或改写 vt 表，同轮跑 `check_variant_i8_coverage.ps1`。
+
+## §11.263 `InStr` 的位置权威（三参形恒为 (Start, String1, String2)）（第二百八十一刀）
+
+§11.261 修的是 `InStr` 的**字符串位**（String1 / String2 为 Null ⇒ Null 传播），当时把
+**三参形**留在账里当欠格：发码里有一条 `<vbeclipse>` 时代的启发式 —— 「首参静态类型是
+String，就把它当 String1，按 `(String1, String2, Compare)` 读并重排」。这条启发式在真机
+读数面前是**错的**，而且错得很安静：真机上 `InStr("ab", "b", 1)` 是 **13 Type mismatch**
+（首参是 Start 位，字符串折不成 Long），C3 却答 2。
+
+### 真机读数（P299，24 格）
+
+探针 `.temp/k263p/real/P299.bas` 用 VB6Mini `/make` 跑出 `p299.txt`。结论三条：
+
+1. **三参形永远是 `(Start, String1, String2)`**，与首参的静态类型无关。首参是串 ⇒ 先按
+   Start 位折 `CLng` ⇒ 13；首参是装着串的 Variant（B14）同样 13。
+2. **Start 位的换算口径 = `CLng` 那一族**：数值串照收（B17 `"2"` ⇒ 2）、非数值串 13、
+   `Null` ⇒ **94**（B07）、`Empty` ⇒ **5**（B10）、`0` ⇒ 5（B16）、负数 ⇒ 5（B19）、
+   `1.9` ⇒ 2（B18，四舍五入不是截断）、超过 String1 长度 ⇒ 0（B20）。
+3. **compare 位只认 0/1**（`2` ⇒ 5，B21），`Null` ⇒ 94（B09）。
+
+String1 / String2 为 Null 时仍按 §11.261 出 Null（B06 / B08）。
+
+```
+B03|E|13   InStr("ab", "b", 1)          首参当 Start 折 ⇒ 13
+B07|E|94   InStr(Null, "ab", "b")       Null 起点 ⇒ 94
+B10|E|5    InStr(Empty, "ab", "b")      Empty 起点 ⇒ 5
+B17|Long:2|0 InStr("2", "abab", "b")    数值串起点照收
+B18|Long:2|0 InStr(1.9, "abab", "b")     1.9 ⇒ 2（不是 1）
+B21|E|5    InStr(1, "abab", "B", 2)      compare 只认 0/1
+```
+
+### 实现
+
+- **撤启发式**（`cgen_expr_call_builtin_fixup.inc`，`vb6_InStr` 与 `vb6_InStrV` 两处）：三参形
+  一律按位置发，不再按首参类型重排。
+- **Start 折档**：只在串 / 变体 / 浮点 / 日期 / Decimal 时包 `vb6_CLng`（BSTR 档走
+  `vb6_NumVal` 严格解析 ⇒ 非数值串 13、Variant 档走 `vb6_VariantConvNum` ⇒ Null 94）；
+  整型与布尔的 start 一律不动 —— C 的隐式转换就是 `CLng` 的答案，而且不引入「调用」。
+  折档前先把裸 `vb6_VariantToLong(...)` 剥掉（那是 `Null ⇒ 0` 的宽松口）。
+- **折算提成一条语句**：
+  ```c
+  const int32_t _own_clng_9 = vb6_CLng(wHay);
+  vb6_DebugWriteBSTR(vb6_VariantToString(vb6_InStrV(_own_clng_9, wVar, wCmp, 0)));
+  ```
+  start 本来就在最左求值（VB6 同序），次序不动；而实参表里因此没有「调用」，账 #464 §B164
+  的 gate ④（别的实参不许有调用才提名）仍能提名 needle 的现造串。若改成行内 `vb6_CLng(...)`，
+  `InStr(wNum, wHay, 7)` 那形的 needle 临时串就提不了名 ⇒ 每次调用漏一枚 BSTR。
+- **compare 校验**（`vb6rtl_string.c` 的 `vb6_InStrC`）：`compare ∉ {0,1}` ⇒ 5，与起点校验同一条
+  `vb6_ArgConvertFailed` 写法。
+- **dispatch 槽**（`cgen_util_type.cpp` 的 `builtinNoParamTableDispatchSlot`）：`InStr` 的
+  needle 位改成结构位（3/4 参恒第 2 位），不再看首参类型 —— 旧判据在「串首参 + 变体 needle」
+  上会把整只 VARIANT 塞进 `int32_t` 形参（C2440）。
+
+### 夹具与门禁
+
+- 新增 `tests/b286_instr_position`（P299 那 24 格原样搬来，读数逐行钉死），x64 / x86 各一条
+  `Test-Vbp`。
+- 形状针 `b286_instr_position_shape`：`const int32_t _own_clng_` / Start 折档的语句 /
+  四参形走 `vb6_InStrC` 且 compare 原样交下去 / 整型 start 不折。
+- 反针 `b286_instr_position_lesion`：`vb6_InStr(vb6_BSTR_FromStr(` 一族**绝不出现** ——
+  Start 位收下裸串就是「按 (s1,s2,cmp) 重排」那条老痐的回魂。
+- 三份按旧启发式写坏的三参形改成显式 start 的合法形（读数不变）：`test_text_compare`
+  （`InStr(1, s, "world", vbTextCompare)`）、`optcmp`（`InStr(1, a, "ABC", vbBinaryCompare)`）、
+  `b177_instr_needle`（N13 / N8 / N16）。
+
+### 本机复跑
+
+- P299：x64 / x86 各 **24 格 0 diff**。
+- `b286` x64 + x86 PASS；`b177`（`leak=0` / `leak-ok=Y` / `acc=4`）、`test_text_compare`、
+  `optcmp` 全对；`b282` / `b283` / `b284` x64、`b285` x64+x86 PASS。
+- `check_owned_temp_keeps.ps1` PASS；`check_manifest_coverage.ps1` PASS（`inputs=1069`）。
+- `emit-manifest`：`b177` / `b176` 两行重登记、`b286` 两行新增。另有 6 行（`MsCommApp`、
+  `GUISample`×3、`B132Typed`、`DisplayProject`）本机与 CI 那份清单本来就不一致 —— 用**改动前**
+  的二进制对这 6 份输入重发一遍，与本机新二进制逐字相同，故与本次无关，未登记（那 6 份读的是
+  本机注册的 typelib，属账 #245 记过的那一类机器状态）。
+
+### 欠格
+
+- `Str` 的字符串槽仍走 `vb6_Val`（非数值串不抛 13），真机读数还没采 —— 仍开着。
