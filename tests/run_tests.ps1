@@ -5833,13 +5833,13 @@ if ($Category -in @("all", "run", "bas")) {
     # 第六枚是证人: 同类的 String 字段 (PS) 不带 variant 词, 裸 BSTR 直送, 一字未动。
     Test-EmitcShape 'b172_param_slot_read_shape' @(
         "$Tests\b172_paramslot\B172Main.bas", "$Tests\b172_paramslot\B172Holder.cls") @(
-        'vb6_InStr(1, vb6_VariantToString((*h)->PV  /* class var .PV field variant */)',
-        'vb6_InStr(1, vb6_VariantToString((*h)->PZ  /* class var .PZ field variant */)',
+        'vb6_InStrV(1, (*h)->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_InStrV(1, (*h)->PZ  /* class var .PZ field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         'vb6_Replace(vb6_CStrStrict((*h)->PV  /* class var .PV field variant */)',
-        'vb6_InStr(1, vb6_VariantToString((*h)->PN  /* class var .PN field variant */)',
-        'vb6_InStr(1, vb6_VariantToString(_vb6_with_0->PZ  /* With class .PZ field variant */)',
+        'vb6_InStrV(1, (*h)->PN  /* class var .PN field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"7")), 0)',
+        'vb6_InStrV(1, _vb6_with_0->PZ  /* With class .PZ field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         'vb6_InStr(1, (*h)->PS  /* class var .PS field */,',
-        'vb6_InStr(1, vb6_VariantToString(h->PV  /* class var .PV field variant */)'
+        'vb6_InStrV(1, h->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)'
     )
     Test-EmitcAbsent 'b172_param_slot_read_lesion' @(
         "$Tests\b172_paramslot\B172Main.bas", "$Tests\b172_paramslot\B172Holder.cls") @(
