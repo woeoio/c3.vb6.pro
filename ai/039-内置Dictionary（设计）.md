@@ -18912,3 +18912,103 @@ S09|String:True|0    Str(True)       Boolean 槽无前导空格
 - 回归：b285 / b286（x64+x86）PASS。
 - `emit-manifest`：`b287` 两行新增（全语料其余 1065 行逐行相同）；
   `check_manifest_coverage.ps1` PASS（`inputs=1071`）。
+
+## §11.265 内置函数的**数值槽**收到串实参（第二百八十三刀）
+
+上一刀把 `Str` 的串槽接上之后，同一类病在**别的内置函数**上还在：`vb6_Space(int32_t)`、
+`vb6_Chr(int32_t)`、`vb6_Hex(int32_t)`、`vb6_Mid(BSTR, int32_t, …)` 这些形参都是整数/浮点档，
+而 VB6 允许往里写串与变体。C 侧 BSTR 是 `wchar_t*`、与 `int32_t` 同宽 ⇒ 把**指针低位**当号：
+不报错、答案全错。P302 的 `Space(s)`（`s = "3"`）就真去申请了十亿量级的空格串，
+生成程序一次写出 **2.16GB** 的单行文件 —— 采集端读整份时把整机内存顶到 13G 以上。
+
+### 真机读数（P301 28 格 / P302 20 格 / P303 18 格 / P304 26 格）
+
+四支探针都在 `.temp/k265p/real/`（VB6Mini `/make`）。P301 先扫一遍数值族，读数说明
+**只有 `Space` / `Chr` 两族是真的断的**：`Abs` / `Sgn` / `Int` / `Fix` / `Round` / `Hex` /
+`Oct` / `Asc` / `Val` / `IsNumeric` / `CInt` / `CLng` 配串**本来就对**（它们早已走
+Variant/`NumVal` 那一臂），`String$` 的**计数槽**也是对的。
+
+```
+N01|String:[   ]|0   Space("3")        3 个空格
+N02|String:[   ]|0   Space(" 3 ")      前后空格照收
+N03|E|13             Space("abc")      非数值串 ⇒ 13
+N04|E|5              Space("-1")       负数 ⇒ 5（不是 13）
+N05|String:[   ]|0   Space(2.7)        半到偶 ⇒ 3（旧形 C 截断答 2）
+N06|String:[A]|0     Chr("65")         ⇒ "A"
+N07|E|13             Chr("abc")        ⇒ 13
+N08|String:[FF]|0    Hex("255")        ⇒ "FF"
+N09|String:[10]|0    Oct("8")          ⇒ "10"
+N10|E|13             Hex("abc")        ⇒ 13
+N11|String:[bcdef]|0 Mid("abcdef","2") 起始槽照折
+N12|String:[ab]|0    Left("abc","2")   长度槽照折
+N17|E|94             Space(Null)       Null ⇒ 94
+N19|String:[]|0      Space(Empty)      Empty ⇒ 0
+N20|String:[   ]|0   Space(vs)         变体串同值（既有那一臂）
+```
+
+### 实现：一位主人，两位调用者
+
+`Fix 431` 早就有一条「String 实参交进数值形参 ⇒ 过 `vb6_NumVal` 再按形参档收窄」的折算站，
+但它写着 `!calleeIsBuiltin` —— **只管工程内过程**。本刀把那张折算表搬进一位主人
+`CCodeGen::stringArgToNumericBridge(Vb6Type, std::string&, bool allowDate)`：
+
+- `Fix 431` 那一段改成调它（`allowDate = true`，行为逐字节不变）；
+- 新增的**内置函数**那一段也调它（`allowDate = false`）。
+
+内置函数那一段的三处排除，都有读数或既有主人：
+
+1. **`Date` 档不动** —— 日期位由 §B207 的 `vb6_CDate` 那一站办，两站都开会叠出
+   `vb6_CDate(vb6_DateVal(...))`（C2440）。
+2. **`Hex` / `Oct` 不动** —— 它们已经在 §11.209（`cgen_expr_call_builtin_argtype.inc`）
+   有一份同样的折算，两站都开就发出
+   `vb6_Hex(vb6_CLng(vb6_NumVal(vb6_CLng(vb6_NumVal(s)))))`：内层已经是 `int32_t`，
+   再进 `vb6_NumVal` 就是拿整数当 BSTR ⇒ **实测 AV**（P301 A13 / P303 D15）。
+3. **`String(n, charCode)` 的 charCode 位不动** —— 那一位不是数值而是**首字符**，见「仍开着」。
+
+同一段里另加一条**浮点实参**的收窄（`Single`/`Double`/`Currency` 进 `Long`/`Integer`/`Byte`
+槽 ⇒ `vb6_CLng` / `vb6_CInt` / `vb6_CByte`）：`Space(2.7)` 真机答 3 个空格，旧形 C 隐式转
+`int32_t` 截断成 2。与 §11.209 对 `Hex`/`Oct` 的浮点收窄同一口径（半到偶）。
+
+### GA 首跑红：棱开得太宽（`d64f1db7` → `5bf85b7c`）
+
+第一版把条件写成 `calleeIsBuiltin`（凡是内置函数），推上去后 CI 12 个 vbp 作业红。
+两类都不是新读数的代价：
+
+- `Str` 的串槽本来归 §11.264 的 `vb6_StrStr`，但它登记的形参档是 `Long` —— 被这一臂
+  先折成整数，那条出口就收不到串了（`b287` output mismatch）；
+- 另有一批工程编出 `vb6_NumVal(<vb6_VARIANT>)`（arg 静态档判 String、C 文本却是变体）
+  ⇒ C2440（`ucTreeViewPlus.c` 5314+），`b416` / `b276` 也各红一格。
+
+第二版改成**点名名单**：`Space` / `Chr` / `Mid` / `Left` / `Right` / `Tab` / `Spc`，
+以及 `String` 的**计数位**。名单 = P301/P302/P303/P304 有读数的那几枚；
+`Str` / `Hex` / `Oct` / `Val` / `Asc` / `MsgBox` 等一个不动（各有主人或尚未量过）。
+GA 第二跑（`5bf85b7c`）只剩 `Emit manifest (shape oracle)` 一格红（清单未登记，预期），
+其余 vbp / bas / compile / smoke / syntax / baseline 全绿。
+
+### 夹具与门禁
+
+- 新增 `tests/b288_builtin_numeric_string_slot`（P304 那 26 格里不产生 NUL 的 25 格原样搬来；
+  `Chr(Empty)` 那格串里带 NUL，落盘/采集会失真，读数留在账上）。
+- 形状针：`vb6_Space(vb6_CLng(vb6_NumVal(s)))`（P302 C14 的崩溃格）、
+  `vb6_Chr(vb6_CLng(vb6_NumVal(s)))`、`vb6_Hex(vb6_CLng(vb6_NumVal(s)))`（§11.209 的**一层**）、
+  `vb6_Space(vb6_CLng(2.7000000000000002))`、`vb6_Mid(vb6_BSTR_FromStr(L"abcdef"), vb6_CLng(vb6_NumVal(`。
+- 反针：`vb6_Space(s)` / `vb6_Chr(s)`（裸交指针的老路）与 `vb6_NumVal(vb6_CLng(`（双层折算 =
+  int32_t 进 NumVal，实测 AV）。
+
+### 本机复跑
+
+- P301 x64 **28 格 0 diff**；P302 x64 20 格里 2 格残（`Chr(300)` / `Chr(-1)`，见「仍开着」）；
+  P304 x64 / x86 各 **26 格 0 diff**。
+- `b288` x64 + x86、形状针、反针全 PASS；回归 `b285` / `b286`（x64+x86）PASS。
+- `check_owned_temp_keeps.ps1` PASS；`check_implicit_cstr_station.ps1` PASS（R1..R17）；
+  `check_float_to_int_round.ps1` PASS（S1..S64）。
+
+### 仍开着
+
+1. **`String(n, charCode)` 的 charCode 位**。真机 P303：`String(3,"xyz")` = `"xxx"`（首字符）、
+   `String(3,"")` ⇒ **5**、`String(3,Null)` ⇒ **94**、`String(3,Empty)` = 三个 NUL、
+   `String(3,65)` = `"AAA"`；而 `String(3, vs)`（变体串）C3 交 0 而不是 120 —— 这一位要的是
+   **字符**不是数值，另立一刀（字面量那形因为编译期折叠暂时是对的）。
+2. **`Chr` 越界/代码页那两档**（`Chr(300)`、`Chr(-1)`、`Chr(65536)`、`String(3,321)`）。
+   按 MEMORY 的探针纪律，`Chr`/`ChrW` 的越界与代码页属于 **TwinBASIC** 判据族（VB6Mini 在这一档
+   自相矛盾：`Chr(300)` 与 `Chr(65536)` 都答出 U+0001，`Chr(-1)` 答出 0xF8F5），本刀不据它改码。
