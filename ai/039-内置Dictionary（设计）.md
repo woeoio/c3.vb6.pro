@@ -19014,10 +19014,109 @@ GA 第三跑（`2c951458`，已登记）又红两格：`b288_builtin_numeric_str
 
 ### 仍开着
 
-1. **`String(n, charCode)` 的 charCode 位**。真机 P303：`String(3,"xyz")` = `"xxx"`（首字符）、
+1. **`String(n, charCode)` 的 charCode 位**（**已由 §11.266 收口**）。真机 P303：`String(3,"xyz")` = `"xxx"`（首字符）、
    `String(3,"")` ⇒ **5**、`String(3,Null)` ⇒ **94**、`String(3,Empty)` = 三个 NUL、
    `String(3,65)` = `"AAA"`；而 `String(3, vs)`（变体串）C3 交 0 而不是 120 —— 这一位要的是
-   **字符**不是数值，另立一刀（字面量那形因为编译期折叠暂时是对的）。
+   **字符**不是数值（字面量那形因为编译期折叠暂时是对的）。
 2. **`Chr` 越界/代码页那两档**（`Chr(300)`、`Chr(-1)`、`Chr(65536)`、`String(3,321)`）。
    按 MEMORY 的探针纪律，`Chr`/`ChrW` 的越界与代码页属于 **TwinBASIC** 判据族（VB6Mini 在这一档
    自相矛盾：`Chr(300)` 与 `Chr(65536)` 都答出 U+0001，`Chr(-1)` 答出 0xF8F5），本刀不据它改码。
+
+## §11.266 `String(n, charCode)` 的 charCode 位（第二百八十四刀）
+
+`String$(n, c)` 的第二位在 VB6 里**不是数值槽** —— 它要的是**一个字符**：串取首字符码，
+数值按 Integer 收（CInt 半到偶，越界报 6），Null ⇒ 94，Empty ⇒ 0。
+
+### 真机读数（P305，`.temp/k266p/real/p305.txt`，VB6Mini `/make`）
+
+24 格全表；每格先把 `v` 置成 `"ZZZ"` 再取，出错时 `v` 保持哨兵（= 报错且结果不可用）。
+| 格 | 表达式 | 真机 |
+|---|---|---|
+| S01 | `String(3,"xyz")` | len=3 code=120 / 0 |
+| S02 | `String(3,"")` | err **5** |
+| S03 | `String(3,Null)` | err **94** |
+| S04 | `String(3,Empty)` | len=3 code=0 / 0 |
+| S05 | `String(3,65)` | len=3 code=65 / 0 |
+| S06 | `String(3,65.9)` | len=3 code=**66** / 0（半到偶，不是截断） |
+| S07 | `String(3,65.4)` | len=3 code=65 / 0 |
+| S08 | `String(3,True)` | len=3 code=**-1803** / 0（Chr 族，见「仍开着」） |
+| S09 | `String(3,vs)`，vs="x" | len=3 code=120 / 0 |
+| S10 | `String(3,vs)`，vs=65 | len=3 code=65 / 0 |
+| S11 | `String(3,vs)`，vs=65.9 | len=3 code=66 / 0 |
+| S12 | `String(3,vs)`，vs="" | err **5** |
+| S13 | `String(3,vs)`，vs=Null | err **94** |
+| S14 | `String(3,s)`，s="65" | len=3 code=**54** / 0（'6' 的码） |
+| S15 | `String(3,vbNullChar)` | len=3 code=0 / 0（定长 3 个 NUL，`Len` 也是 3） |
+| S16 | `String(0,"")` | err **5**（n=0 也要算 charCode） |
+| S17 | `String(0,65)` | len=0 / 0 |
+| S18 | `String(3,Chr(65))` | len=3 code=65 / 0 |
+| S19 | `String(3,Mid$("xyz",2))` | len=3 code=121 / 0 |
+| S20 | `String(3,vs)`，vs=Empty | len=3 code=0 / 0 |
+| S21 | `String(3,-1)` | len=3 code=**-1803** / 0（Chr 族） |
+| S22 | `String(3,70000)` | err **6**（溢出 Integer） |
+| S23 | `String(3,"A" & "B")` | len=3 code=65 / 0 |
+| S24 | `String(10,0)` | len=10 code=0 / 0（计数位里的 "0" 不许被 charCode 那格吐掉） |
+
+### 修前的三处病形
+
+| 格 | 修前 C3 | 真机 | 病根 |
+|---|---|---|---|
+| S09 | len=3 code=**0** / 0 | 120 | 变体档走通用 `vb6_VariantToLong`，它对非数值串静默答 0 |
+| S12 | len=3 code=0 / **0** | err 5 | 同上（空串也静默成 0） |
+| S06 | len=3 code=**65** / 0 | 66 | 静态浮点裸交 `int32_t` 形参 ⇒ C 截断 |
+| S22 | len=3 code=4464 / 0 | err 6 | 70000 被 `wchar_t` 截断，没有 Integer 域检查 |
+
+### 实现（单一权威）
+
+- 新 RTL `int32_t vb6_VariantCharCode(vb6_VARIANT v)`（`vb6rtl_string.c`，声明在 `vb6rtl_builtin.h`）：
+  `vtNull` ⇒ 94（带 `vb6_ArgConvertFailed` 抑制）、`vtEmpty` ⇒ 0、`vtBSTR` ⇒ `vb6_AscW`
+  （空串 ⇒ 5，与 `vb6_Asc` 同口径）、其余 ⇒ `vb6_CIntV`（半到偶 + 溢出 6）。
+- 发码三条路（判据都在 `cgen_expr_call_builtin_argtype.inc` 那一站，**变体那格**在实参提取站
+  `cgen_expr_call_arg_variant.inc` 落笔，因为通用数值提取在那里才发生）：
+  1. 静态串 ⇒ `vb6_AscW(...)`（原样保留，空串本来就报 5）；
+  2. 静态数值 / Boolean / Date ⇒ `((int32_t)vb6_CInt((double)(...)))`（S06 半到偶、S22 溢出 6）；
+  3. 变体 / `Null` / `Empty` 字面量 ⇒ `vb6_VariantCharCode(...)`，且只在 `callee=="vb6_String" && i==1`
+     这一格改道，`vb6_Space` / `vb6_Mid` 等其它数值槽仍走 `vb6_VariantToLong`（各有读数，不许连带改）。
+
+### GA 首跑红：按子串替换撕坏了计数位（`a4ac4122` → `b8f73c3e`）
+
+第一版把数值档包成 `vb6_CInt` 时沿用了那一段里现成的 `replaceInArgList108c` —— 那个替换器是
+**按子串**找的，charCode 位一旦是 `0` / `65` 这种短字面量，就会先命中**前一格**文本里的同一个数字：
+
+```
+String(260 - Len(FileName), 0)
+  ⇒ vb6_String(26((int32_t)vb6_CInt((double)(0))) - vb6_Len((*FileName)), 0)   // C2064
+```
+
+CI `46418285790` 红了 8 格（vbp #2/#3/#4/#10、bas #2、compile #1、gui），读数全是这一形
+（`PropPagFMR.c(268)`、`PropPagSlider.c(90)`）；`String$(26, 0)` 这种「计数与码都是 0」的写法
+在 ComCtls 的属性页里到处都是。改法：新增 `replaceArgAt108c(位号, 新文本)` —— 命中处的左边界
+必须是串首 / `,` / `(`、右边界必须是串尾 / `,`，才认「整只一格」；`b289` 补 S24 `String(10, 0)`
+（真机 len=10 code=0）当反针，形状针也钉住 `vb6_String(10, ((int32_t)vb6_CInt((double)(0))))`。
+教训：**短字面量的文本替换必须按位号，不许按子串**。
+
+### 夹具与门禁（§11.266）
+
+- 新增 `tests/b289_string_char_code_slot`：P305 的 25 格里收 23 格（S08/S21 属 Chr 越界族，
+  按 MEMORY 归 TwinBASIC 判，读数留在账上不进口径）。
+- 形状针三枚：`vb6_String(3, vb6_AscW(vb6_BSTR_FromStr(L"xyz")))`、
+  `vb6_String(3, vb6_VariantCharCode(vs))`、
+  `vb6_String(3, ((int32_t)vb6_CInt((double)(65.900000000000006))))`。
+- 反针三枚：`vb6_String(3, vb6_VariantToLong(vs))`（通用数值站）、
+  `vb6_String(3, 65.900000000000006)` / `vb6_String(3, 70000)`（裸交）。
+- `check_owned_temp_keeps` 新增一行 `vb6_VariantCharCode|0`（VARIANT 按值消费者，与
+  `vb6_VariantToLong|0` 同轴；先归因再 `-Bless`，294 行）。
+
+### 本机复跑
+
+- P305：x64 / x86 各 25 格，**23 格与真机逐字相同**；残 2 格 = S08 `String(3,True)`、
+  S21 `String(3,-1)`（真机 -1803，Chr 族）。
+- `b289` x64 + x86、形状针、反针 PASS；回归 `b288`（x64+x86）/ `b287` / `b286`（x64+x86）/
+  `b285` / `b276` / `b416` 全 PASS。
+- 门禁：`check_implicit_cstr_station` PASS（R1..R17）；`check_float_to_int_round` PASS（S1..S64）；
+  `check_owned_temp_keeps` PASS（294 行）。
+
+### 仍开着
+
+`String(3, True)` / `String(3, -1)` / `String(3, 321)` 这几格：真机在 VB6Mini 上答出 -1803 / 1
+（ANSI 代码页重解释），按 MEMORY 的探针纪律归 **TwinBASIC** 判据族，本刀不据它改码。
