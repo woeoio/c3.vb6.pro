@@ -18592,3 +18592,106 @@ R9 登记了 InStrV 的两个新位号读者，答案仍只住在 `builtinNoPara
 - `"a" Like Null` 与 `Format$(Null, "0")` 仍按 §11.260 的复核结果挂账。
 - P297 G3 的 `InStr("abc", "c", 1)`：VB6Mini 读 `13`，C3 仍读 `Long:3`。这是既有的三参重排差异，
   本刀只改 Null 传播，没有顺手改口径。
+## §11.262 `Like` / `Format` / `Str`（变体槽）的 Null 传播（第二百八十刀）
+
+§11.261 的「仍开着」两条（`"a" Like Null`、`Format$(Null, "0")`）在这一刀收口，同时把
+`Str` 的改道口径从「Null 字面量」放宽到「整只 Variant 槽」。三处都不是「任何位置见 Null
+都传播」：`Like` 只认两枚操作数，`Format` 只认值位与 format 位，`Str` 只认唯一那一位；
+`InStr` 的 start/compare 仍是数值档。
+
+### 真机矩阵（P296 / P297）
+
+| 形状 | 真机 | §11.261 后 C3 | 本刀后 |
+|---|---|---|---|
+| `v = ("a" Like Null)` | Null / 0 | Boolean:False / 0 | Null / 0 |
+| `v = (Null Like "a")` | Null / 0 | Boolean:False / 0 | Null / 0 |
+| `b = ("a" Like Null)`（Boolean 目标） | False / **94** | False / 0 | False / **94** |
+| `If ("a" Like Null)` / `If (Null Like "a")` | F / 0 | F / 0 | F / 0 |
+| `v = Not ("a" Like Null)` | Null / 0 | Boolean:True / 0 | Null / 0 |
+| `v = (("a" Like Null) And True)` | Null / 0 | Boolean:True / 0 | Null / 0 |
+| `v = ("ab" Like "a*")` | Boolean:True / 0 | Boolean:True / 0 | Boolean:True / 0 |
+| `v = Format(Null)` | 空串 / 0 | 空串 / 0（C2440 修后） | 空串 / 0 |
+| `v = Format(5, Null)` | **94** | `"5"` / 0 | **94** |
+| `v = Format(Null, Null)` | **94** | 空串 / 0 | **94** |
+| `v = Format("abc", "0")` | `"abc"` / 0 | 空串 / 0 | `"abc"` / 0 |
+| `v = Format(5, "0")` / `Format(5, "")` | `"5"` / 0 | `"5"` / 0 | `"5"` / 0 |
+| `v2 = Null: v = Str(v2)` | **Null** / 0 | Empty / **94** | **Null** / 0 |
+| `v2 = 1.5: v = Str(v2)` | `" 1.5"` / 0 | `" 2"` / 0 | `" 1.5"` / 0 |
+| `v2 = True: v = Str(v2)` | `"True"` / 0 | `"-1"` / 0 | `"True"` / 0 |
+| `v2 = 5 / Empty` | `" 5"` / `" 0"` | 同 | 同 |
+| `If Str(Null) = ""` | F / 0 | T / 0 | F / 0 |
+| `v = (StrComp(Null, "a") = 0)` | Null / 0 | Null / 0 | Null / 0 |
+
+读数来源：`.temp/k260p/real/p296.txt`（P296，45 格）与 `.temp/k262p/real2/p297.txt`
+（P297，Format 的 8 格）。P296 的 45 格里本刀后 **43 格与真机逐字相同**；剩下两格是
+`InStr` 三参形的首参位置规则（见「仍开着」），与 Null 传播无关。
+
+### 实现
+
+1. **`Like` 的变体出口**（`vb6rtl_builtin.h` / `vb6rtl_string.c`）：
+   `vb6_LikeNullV(vb6_VARIANT s, vb6_VARIANT pat, int32_t compare)`。两枚操作数各自
+   `vb6_vtNull` 一并先审，命中即 `vb6_VariantNull()`；否则 `vb6_CStrStrict` 两枚后交给
+   既有 `vb6_Like` / `vb6_LikeC`（compare 取本模块的 Option Compare），返回前释放两枚临时串，
+   结果装 `vb6_VariantBool`。匹配规则一个字没抄第二遍。
+2. **唯一判据**（`cgen_util_type.cpp` / `likeOperandMayNull`）：Null 字面量、整只 Variant
+   槽/成员（数组本体不算）、同族 V 出口的调用。发码站与 `inferExprType` 的 `Like` 分支
+   **共用**这一问 —— 类型答 Boolean 而 C 表达式是结构体就是 C2440。
+3. **`Like` 站**（`cgen_expr_binary.cpp`）：命中判据即早退，另一侧若不是槽就按
+   `vb6_VariantFromValue(vb6_CStr…)` 装箱（`1 Like Null` 的 1 也按真值档进 VARIANT）。
+   非 Null 路径仍走原来的 `vb6_Like`/`vb6_LikeX`，一字未动。
+4. **三处消费面**认得这枚出口：`nullGuardBoxV255`（标量目标 ⇒ 94、条件位 ⇒ 假）、
+   `collectByValVExits254`（`(… Like Null) = True` 折回 Null）、`isVariantSlot` 的派生前缀表。
+   第一步实测有个坑：And/Or 站拿到的是**已被数值站包过的** `vb6_VariantToLong(<出口>)`，
+   原样交回就发成 `vb6_VarLogicNullVB(1, vb6_VariantToLong(…))` = C2440；现按括号配平
+   取出**裸出口**再交。
+5. **`Format` 的两个位**：值位 Null 按真 Null 装进 VARIANT 形参（旧形一处发
+   `vb6_VariantLong(vb6_VariantNull())` = C2440，另一处把 Null 折成空串 ⇒ 答 `"5"`）；
+   format 位 Null 交 `vb6_CStrStrict`（⇒ 94），空串仍走缺省转换（真机 `Format(5,"")` = `"5"`）。
+   两个实参站（`arg_emit` / `arg_variant`）用的是同一问 `nullGuardBoxV255`。
+6. **`Format` 的串值**（`detail/vb6rtl_format_string.inc`）：串值 + **纯数值格式**原样交回
+   （真机 `Format("abc","0")` = `"abc"`；字符串格式 `@ & < > !` 不走这一格）。
+7. **`Str` 的改道与出字**：`nullFamilyVExitCName` 里 `str` 从「Null 字面量」放宽到
+   `likeOperandMayNull`（槽也算）；`vb6_StrV` 按子类型出字 —— Boolean 交 `"True"/"False"`
+   （**无**前导空格，与字面量形 `Str$(True)` = `" True"` 不同，那是发码站直接交
+   `vb6_StrBool` 的稳态）、Double/Single/Currency/Decimal 交 `vb6_StrDbl`、串档按数值看、
+   其余仍 `vb6_Str`。`StrComp` 没有放宽（第二参是 BSTR 形参、真机没有可用读数）。
+8. **派生件**：`cgen_variant_slot_prefixes.inc` 79 → **80**（`vb6_LikeNullV`）；owned 返回
+   名单两处各加一行，`scripts/owned_temp_keeps_164.txt` 按 K5 归因后 -Bless
+   （+`vb6_LikeNullV|0`、+`vb6_LikeNullV|1`）。
+
+### 发码针
+
+```c
+v = vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);
+v = vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);
+vb6_Bool_AssignFromVariant(&b, vb6_LikeNullV(..., vb6_VariantNull(), 0));
+vb6_VarLogicNullVB(1, vb6_LikeNullV(...), vb6_VariantBool((int16_t)((-1))));
+v = vb6_StrV(v2);
+vb6_VCmpNullVVal(vb6_StrV(vb6_VariantNull()), (-(vb6_StrCmpL(...) == 0)));
+```
+
+反针两枚：`vb6_LikeNullV(vb6_VariantToString(` 与 `vb6_Like(vb6_VariantToString(` 必须在册
+（Null 先在宽松口被折成空串，就会把 Null/0 变成 False/0）。
+
+### 夹具、门与回归
+
+- `tests/b285_null_like_format` 共 **24 格**：A 组 Like 七格、C 组 Format 八格、D 组 Str 五格、
+  E 组比较四格；x64 与 x86 逐行通过。
+- 形状针 6 枚 + 反针 2 枚同轮通过（`Test-EmitcShape` / `Test-EmitcAbsent`）。
+- 回归全绿：`b282_null_str_family`、`b283_null_str_conv`、`b284_instr_null`（x64）；
+  `scripts/check_owned_temp_keeps.ps1` PASS（owned 158 / alias 34 / 行 292）。
+
+### 形状登记
+
+本机全量清单（395 份输入）只新增 `b285` 两行。另有 6 份**存量** `.vbp` 哈希不同
+（`b132_typedcom_local_scope`、`TeeChartChartDisplay`、`guisample` 四形）：把本刀的
+`src` 改动整体 stash 掉、用 HEAD 源码重编后再逐份复算，得到的哈希与本刀改后**逐字相同**，
+且这几份的发码里本刀新增的形状（`vb6_LikeNullV` / `vb6_StrV` / `vb6_Format`）都是 0 处
+⇒ 是本机与既往登记之间的既有漂移，与本刀无关，**没有**重新登记（以免用本机口径盖掉 CI 的期望）。
+
+### 仍开着
+
+- `InStr` 三参形的首参位置规则：真机 `InStr("ab", Null, 1)` 与 `InStr("ab", "b", Null)`
+  都是 **13**（首参按 start 位解），C3 仍按 `(s1, s2, compare)` 错位，读 `Null/0` 与 `94`。
+  这一格与 Null 传播无关（是位置权威 + start 位的严格数值转换），另开一刀。
+- `Str` 的串档按 `vb6_Val` 口径折（非数值串不报 13）；真机读数还没有，先挂账。
