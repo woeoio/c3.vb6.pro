@@ -1199,6 +1199,15 @@ vb6_VARIANT vb6_StrV(vb6_VARIANT n) {
         vb6_DecimalToR8(n, &dv);
         return vb6_VariantString(vb6_StrDbl(dv));
     }
+    /* C3 的三枚扩展档（真 VB6 的 Variant 造不出来，只有 C3 自己的装箱 / COM 能交进来）。
+       门禁 scripts/check_variant_i8_coverage.ps1 的闭合 census 要求每张 vt 表**要么答这三档、
+       要么写明豁免**，而 default 是 `vb6_Str(vb6_VariantToLong(n))` —— VT_I8 超过 2^31 会在
+       那一步抛 94（LongLong 的 Str$ 该出 " 1099511627776"），所以非答不可，不能靠 default。
+       口径仍是「整数 ⇒ 十进制短形式 + 非负数前一个空格」，与 vb6_Str(int32_t) 同一条尾巴：
+       I8 走 vb6_CStrLongLong（64 位格式化，不截断）再套 vb6_StrFromNumText。 */
+    case (vb6_vartype)VT_I8:  return vb6_VariantString(vb6_StrFromNumText(vb6_CStrLongLong(n.llVal)));
+    case (vb6_vartype)VT_I1:  return vb6_VariantString(vb6_Str((int32_t)n.sbVal));
+    case (vb6_vartype)VT_UI2: return vb6_VariantString(vb6_Str((int32_t)n.usVal));
     default:            return vb6_VariantString(vb6_Str(vb6_VariantToLong(n)));
     }
 }
