@@ -18400,13 +18400,13 @@ A5 是 `If T268H1(Null) = "E94" Then`：真机 `T`（比的是函数**交回来�
 - 门 **S62**：三枚变体位必须声明+实现+先审 Null、oracle 必须认 2~3 位、变体位只许在串那一位改道、
   `vb6_MidV` 必须在省略档表里、`Len(Null)` 不许回到硬报错、派生前缀表必须含三名、b282 两档在册。
 
-### 仍开着
+### 仍开着（§11.259 当时）
 
-同一族里这一刀**没动**的还有四枚（真机都是甲派 `Null/0`，C3 今天是 `0` / `False` / `94`）：
-`Str(Null)`、`StrComp(Null, "a")`、`InStr(...Null...)`（两参/三参两种写法）、
-`"a" Like Null`；另有 `Format$(Null, "0")` = **空串**（今天 C3 在这一形上直接 C2440）。
-`StrReverse(Null)` 不属于甲派：真机 P292 F13 是 **Empty/94**，C3 原本已同，只留作回归。
-它们各自有「结果档不同」的麻烦（Long / Boolean / String），留给下一刀。
+本刀结束时还没动的三枚是 `InStr(...Null...)`（两参/三参两种写法）、`"a" Like Null`、
+`Format$(Null, "0")`；真机分别为 `Null/0`、`Null/0`、**空串/0**。`Str(Null)` 与
+`StrComp(Null, "a")` 已由 §11.260 收口，不再列为待办。`StrReverse(Null)` 不属于甲派：
+真机 P292 F13 是 **Empty/94**，C3 原本已同，只留作回归。剩余三枚分别涉及返回型别/消费面
+与 Null 首参的编译期折参，不能按同一枚 V 出口硬套。
 
 ## §11.260 `Str` / `StrComp` 的 Null 字面量变体位（第二百七十八刀）
 
@@ -18436,7 +18436,8 @@ C3 原本已同，因此保留原路并加回归格，不再改道。
    `vb6_Str` / `vb6_StrComp`，不另抄转换与比较规则。
 2. **单一改道权威**（`cgen_util_type.cpp` / `nullFamilyVExitCName`）：只认首参是
    **`Null` 字面量**，且 `Str` 恰一位、`StrComp` 恰两位。装在 Variant 槽里的 Null、
-   `StrComp("a", Null)`、显式第三参等形状都不在新出口里，继续走原路。
+   `StrComp("a", Null)`、显式第三参等形状都不在新出口里，继续走原路（当前多为 94）。
+   `StrComp(Null, Null)` 会命中首参 V 出口，但第二参仍是 Variant，当前报 C2440；这一格未在本刀收口。
 3. **保留 `Str` 的整只数值槽**（`cgen_expr_call_arg_variant.inc`）：命中变体位时不再把实参
    折成 `vb6_VariantToLong(...)`，否则 Null 在进 RTL 前就变成 94；改名为对应 V 出口即可。
 4. **省略 compare 的缺省**（`cgen_expr_call_builtin_fixup.inc`）：`vb6_StrCompV` 登记到既有的
@@ -18480,3 +18481,34 @@ v = vb6_StrCompV(vb6_VariantNull(), vb6_BSTR_FromStr(L"a"), 0);
 `Tests (vbp #9)` 的 `b283_null_str_conv ... PASS`、`Tests (vbp #10)` 的
 `b283_null_str_conv_x86 ... PASS`，以及 `Tests (compile #2)` 的
 `[STATIC] float_to_int_round ... PASS`；Emit manifest 任务同轮通过。
+
+### 文档复核：未覆盖形状的当前行为（2026-11-30）
+
+为避免把「两枚直接赋值已对」写成「整族已对」，用 P295/P296 的真机工件与当前 C3 重新对照。
+完整 P296 含当前编不过的格子，故运行读数取可编译的 P296b；`Format(Null, "0")` 与
+`StrComp(Null, Null)` 另用孤立探针确认编译失败。当前探针工件在 `.temp/k261p`：
+P296b、InStrExtra（I1..I7）、StrCompExtra（S1..S4）、FormatNull、StrCompNullNull。
+
+| 形状 | VB6 真机 | 当前 C3 | 证据 |
+|---|---|---|---|
+| `Str(Null)` → Variant | `Null/0` | `Null/0` | b283 N1 |
+| `StrComp(Null, "a")` → Variant | `Null/0` | `Null/0` | b283 N3 |
+| `StrReverse(Null)` → Variant | `Empty/94` | `Empty/94` | b283 N2 |
+| `v2 = Null: Str(v2)` | `Null/0` | `Empty/94` | P295 D5 / 当前 P296b D5 |
+| `StrComp("a", Null)` | `Null/0` | `Empty/94` | P295 A4 / 当前 S1 |
+| `StrComp(Null, "a", 1)` | `Null/0` | `Empty/94` | P295 C5 / 当前 S2 |
+| `StrComp(Null, Null)` | `Null/0` | **编译失败 C2440**（Variant→BSTR） | P295 A5 / 孤立探针 |
+| `InStr(Null, "b")` | `Null/0` | `Long:0/0` | P295 A6 / 当前 I1 |
+| `InStr("ab", Null)` | `Null/0` | `Long:1/0` | P295 A7 / 当前 I2 |
+| `InStr(1, Null, "b")` | `Null/0` | `Long:0/0` | P292 F14 / 当前 I3 |
+| `InStr(1, "ab", Null)` | `Null/0` | `Long:1/0` | P295 A8 / 当前 I4 |
+| `InStr(Null, Null)` | `Null/0` | `Long:0/0` | P295 C4 / 当前 I5 |
+| `"a" Like Null` | `Null/0` | `Boolean:False/0` | P295 A11 / 当前 P296b A1 |
+| `Format(Null, "0")` / `Format$(Null, "0")` | 空串/0 | **编译失败 C2440**（Variant→int32） | P295 A14/A15 / 孤立探针 |
+| `If Str(Null) = ""` | `False/0` | `True/0` | P296 E3 / 当前 P296b E3 |
+| `n = InStr(Null, "b")`（`n As Long`） | `99/94`（目标不动） | `0/0` | P296 D2 / 当前 P296b D2 |
+| `(InStr(Null, "b") > 0)` | `Null/0` | `Boolean:False/0` | P296 E5 / 当前 P296b E5 |
+
+因此 §11.260 的准确口径是：**只修好 `Str(Null)` 与 `StrComp(Null, "a")` 直接写 Variant 的两格**；
+Variant 槽、`StrComp` 的第二参/显式第三参、`InStr`、`Like`、`Format$` 以及窄目标/条件消费面仍在 open 列表。
+下一刀若做 `InStr`，必须同时决定返回型别与消费面的 Null 传播，不能只把 `0` 改成 `Null`。
