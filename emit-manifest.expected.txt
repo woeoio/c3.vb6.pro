@@ -1106,6 +1106,12 @@ sha256=8795f10c0b589ed9c2724b996657a8b2da3888c36c86770ac6399efd61a0a4a6 ascii256
 sha256=83f65fc6c1145e1db5195a36c803c9aa6bce3b85e7bd14fd747b58786b4bc5e5 ascii256=d98c056f1f1739835e08d21dd8e97a9ea5d6b6b86adc33eaecb31b80faf0889f rc=0 bytes=33241 tests/b286_instr_position/B286Res.vbp
 sha256=cbcec382b608d8ce4b6f381ac73ffabf0045150d3b6665a922466d566fca9d3a ascii256=b9e696f24ec4cb52b4b87553ffe0246e796cfeb3f5814fbed1c93466914f04e5 rc=0 bytes=32863 tests/b287_str_string_slot/B287Main.bas
 sha256=89c47393e79d76fa33167182febb6d9be0239128abf7feca5949cf76d732ed30 ascii256=b9e696f24ec4cb52b4b87553ffe0246e796cfeb3f5814fbed1c93466914f04e5 rc=0 bytes=33020 tests/b287_str_string_slot/B287Res.vbp
+sha256=7356781efa9c9a4c59f509555b72ca31f463bb709e425d96153b292b5f48fbbf ascii256=069955fdb74c69cf28f1c332a109a8e077808f4970b5ac1457750525ad20983a rc=0 bytes=34299 tests/b288_builtin_numeric_string_slot/B288Main.bas
+sha256=f2e47a01db426c092e2a51deb6860eb23a1733fddc4491c6ae04928f4bc172a7 ascii256=069955fdb74c69cf28f1c332a109a8e077808f4970b5ac1457750525ad20983a rc=0 bytes=34456 tests/b288_builtin_numeric_string_slot/B288Res.vbp
+sha256=238aec8b926df3cf972480222caa86b9450c2a36c12b71d9aefe8fde0afcf727 ascii256=d2e1003a86624993ee24c3c41544345ce628d456445997931291155ab2add668 rc=0 bytes=33784 tests/b289_string_char_code_slot/B289Main.bas
+sha256=ef43a0d736bbf7fce554bd03d232dd6834c64856f411795ebf88fe14e0841c8e ascii256=d2e1003a86624993ee24c3c41544345ce628d456445997931291155ab2add668 rc=0 bytes=33941 tests/b289_string_char_code_slot/B289Res.vbp
+sha256=1da7e28d13f41e226a15b81f7d099f8c1262d76995338a4afea7180e96059faa ascii256=75073e57b299454d91d2c71bd48b48a1d8c00c17a0203f80ed00b009832f3a64 rc=0 bytes=27652 tests/b290_chr_ansi_codepage/B290Main.bas
+sha256=6785f70f42116e0d8caa15e22638dbd2b78d2cc333a559ce9a93679de639f5b6 ascii256=75073e57b299454d91d2c71bd48b48a1d8c00c17a0203f80ed00b009832f3a64 rc=0 bytes=27809 tests/b290_chr_ansi_codepage/B290Res.vbp
 # 账 #305 SB222（第二百三十刀）：tests/b230_arrout 是数组形参**出站回写**那两格的夹具（两台各一条真跑）；
 # 新增两份输入的哈希取自本机复算 —— 本刀 534 行逐行零移动（RTL 头不进 --emit-c），所以没等门上的数。
 # 账 #305 SB223（第二百三十三刀）：tests/b231_byrefparam 是 ByRef 标量回写那两格的夹具（两台各一条真跑）；
@@ -1600,8 +1606,3 @@ sha256=89c47393e79d76fa33167182febb6d9be0239128abf7feca5949cf76d732ed30 ascii256
 # 第一百二十五刀 (账 §11.107 #412 关门) 登记 2 行: tests/b412_objslot/B412Main.bas、tests/b412_objslot/B412ObjSlot.vbp —— 新夹具本来就没有旧期望; 取值来自本机 emit_manifest.ps1 (head 3567e70d + 未提交夹具) 那一趟, 与 CI 二进制无机器侧差异 (夹具只打标记与类名)。存量 5 行机器侧差 (guisample x3 + TeeChartChartDisplay + ctrlmscomm) 刻意未动, 它们以 CI 那台为准。
 # 第一百二十六刀 (账 §11.108 knownObjectVars_ 污染源) 登记 3 行: tests/b126_crossmod_objglobal/{B126M1.bas,B126M2.bas,B126ObjGlobal.vbp} —— 新夹具本来就没有旧期望; 同一趟本机 emit (768 行) 里存量 760 行与期望逐字相同, 只有那 5 行机器侧差 (guisample x3 + TeeChartChartDisplay + ctrlmscomm) 仍以 CI 那台为准, 未动。
 # 第一百二十七刀 (账 §11.109 腿④ 泛对象档) 登记 2 行新增: tests/b127_objlocal_scope/B127Main.bas, tests/b127_objlocal_scope/B127ObjLocal.vbp; 存量 100 行换了哈希。逐行走过 A/B (base = HEAD 645cd2b4 的源码重编 .temp/k127/C3_pre.exe): 全部**只多出** `vb6_ReleaseObject((void**)&x);  /* 账 #305 (甲) 腿④ 泛对象档: scope-exit release … */` 这一种行, 没有删行也没有别的位移 (100 行逐行 compare + tests/Charts 2020/Proyecto1.vbp 单跑)。5 行机器侧差 (guisample x3 + TeeChart + ctrlmscomm) 未动, 以 CI 那台为准。
-
-sha256=7356781efa9c9a4c59f509555b72ca31f463bb709e425d96153b292b5f48fbbf ascii256=069955fdb74c69cf28f1c332a109a8e077808f4970b5ac1457750525ad20983a rc=0 bytes=34299 tests/b288_builtin_numeric_string_slot/B288Main.bas
-sha256=f2e47a01db426c092e2a51deb6860eb23a1733fddc4491c6ae04928f4bc172a7 ascii256=069955fdb74c69cf28f1c332a109a8e077808f4970b5ac1457750525ad20983a rc=0 bytes=34456 tests/b288_builtin_numeric_string_slot/B288Res.vbp
-sha256=238aec8b926df3cf972480222caa86b9450c2a36c12b71d9aefe8fde0afcf727 ascii256=d2e1003a86624993ee24c3c41544345ce628d456445997931291155ab2add668 rc=0 bytes=33784 tests/b289_string_char_code_slot/B289Main.bas
-sha256=ef43a0d736bbf7fce554bd03d232dd6834c64856f411795ebf88fe14e0841c8e ascii256=d2e1003a86624993ee24c3c41544345ce628d456445997931291155ab2add668 rc=0 bytes=33941 tests/b289_string_char_code_slot/B289Res.vbp
