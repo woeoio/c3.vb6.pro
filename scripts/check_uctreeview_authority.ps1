@@ -153,7 +153,8 @@ if ($bin -notmatch '"vb6_ComObjectUnbox\("') { $bad += "T3 Is operands no longer
 $util = Read-Text "src\backend\cgen_util_ctrl.cpp"
 if ($util -notmatch 'emitVariantSlotStore') { $bad += "T3 emitVariantSlotStore vanished" }
 else {
-    $fn = [regex]::Match($util, 'void\s*CCodeGen::emitVariantSlotStore[\s\S]{0,2200}?\r?\n\}')
+    # 窗口 4000: §11.269 起本出口多了中止守卫一支（本体 2978 字符），旧的 2200 窗口会把函数体截断。
+    $fn = [regex]::Match($util, 'void\s*CCodeGen::emitVariantSlotStore[\s\S]{0,4000}?\r?\n\}')
     if (-not $fn.Success) { $bad += "T3 emitVariantSlotStore body not found" }
     else {
         if ($fn.Value -notmatch 'needsAddrTemp') { $bad += "T3 emitVariantSlotStore lacks the side-effecting-target test" }

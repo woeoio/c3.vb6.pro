@@ -92,7 +92,7 @@ if ($callSites -lt $CallFloor) {
 }
 if ($defBody -ne '') {
     $n = ([regex]::Matches($defBody, 'c_\.emitLine')).Count
-    if ($n -ne 9) { $bad += ('R1 出口本体有 ' + $n + ' 枚 emitLine (要恰好 9: 借用一路 1 + 自指一路 3 + 直发一路 2 + 目标提存 3)') }
+    if ($n -ne 14) { $bad += ('R1 出口本体有 ' + $n + ' 枚 emitLine (要恰好 14: 借用一路 1 + 自指一路 3 + 直发一路 2 + 目标提存 3 + §11.269 中止守卫 5)') }
     if ($defBody.IndexOf('vb6_VariantAssign(&') -lt 0) { $bad += 'R1 出口缺了「右值是借来的」那一路 (vb6_VariantAssign)' }
     if ($defBody -match 'switch\s*\(') { $bad += 'R1 出口体里出现 switch —— 槽位写入不该再分档' }
     # 目标提存那一站必须还在: 命中带副作用目标时把地址提出具名临时量 `_vtg_`, 两半句都读它
