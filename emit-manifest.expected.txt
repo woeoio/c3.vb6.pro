@@ -1100,6 +1100,8 @@ sha256=731acf388e7cfc803a8ea367464fde407359998e470c876f85337ce83daf0266 ascii256
 sha256=fac36d44eba7f9b8d69648fc907a0254076f042aa6e0a727733dc539a491c83b ascii256=08ecc4e7e48c35d686de311b279172fca44eb07e06d773845d44550897fec14e rc=0 bytes=10547 tests/b283_null_str_conv/B283Res.vbp
 sha256=a49706fb7f31b8756fb85a996c98d02cf6635f0b482acdb4b6e1b7facebbeb84 ascii256=d58290ddbd6ea1f982bf68ce6b41b02a81be227b4b46aeb7f982ddcb4543302c rc=0 bytes=33365 tests/b284_instr_null/B284Main.bas
 sha256=09f97ce90fc5e8c5b46cc921ed8cee700387c93d6360359bd888c8aa98698837 ascii256=d58290ddbd6ea1f982bf68ce6b41b02a81be227b4b46aeb7f982ddcb4543302c rc=0 bytes=33522 tests/b284_instr_null/B284Res.vbp
+sha256=2326ecf793c69ae976da93cc4d5b84eb2963b0f40a78a065d3e895e6e7a074c2 ascii256=93a4f6b429c17605348fbdd776b0f4d763c6fe74d6889374bd66c467d123341a rc=0 bytes=30676 tests/b285_null_like_format/B285Main.bas
+sha256=bd67d3dc0391d96c92b9544a41ae44793a15d0275a2899e6f7eaee140b8ff627 ascii256=93a4f6b429c17605348fbdd776b0f4d763c6fe74d6889374bd66c467d123341a rc=0 bytes=30833 tests/b285_null_like_format/B285Res.vbp
 # 账 #305 SB222（第二百三十刀）：tests/b230_arrout 是数组形参**出站回写**那两格的夹具（两台各一条真跑）；
 # 新增两份输入的哈希取自本机复算 —— 本刀 534 行逐行零移动（RTL 头不进 --emit-c），所以没等门上的数。
 # 账 #305 SB223（第二百三十三刀）：tests/b231_byrefparam 是 ByRef 标量回写那两格的夹具（两台各一条真跑）；
