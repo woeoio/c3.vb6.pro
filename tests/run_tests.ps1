@@ -14719,6 +14719,43 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "G1|Long:2|0", "G2|Long:3|0", "G3|Long:3|0")
     Test-Vbp 'b284_instr_null' "$Tests\b284_instr_null\B284Res.vbp" $b284Needles
     Test-Vbp 'b284_instr_null_x86' "$Tests\b284_instr_null\B284Res.vbp" $b284Needles -Arch "x86"
+    # §11.262 (第二百八十刀): Like 的 Null 传播（Null/0、Boolean 目标 94、条件位当假、
+    # Not/And 后仍是 Null）、Format 的 Null 两形（值位 Null ⇒ 空串/0，format 位 Null ⇒ 94，
+    # 串值 + 纯数值格式原样交回）、Str(变体槽) 按子类型出字。
+    # 真机 .temp/k260p/real/p296.txt + .temp/k262p/real2/p297.txt 逐行对过。
+    # 欠格（**故意不在本夹具**）：InStr 三参形的首参位置规则 —— 真机 `InStr("ab", Null, 1)` /
+    #   `InStr("ab", "b", Null)` 都是 **13**（首参按 start 位解），C3 仍按 (s1,s2,compare) 错位。
+    #   那一格与 Null 传播无关，留在账里另开一刀。
+    $b285Needles = @(
+        "A1|N|0", "A2|N|0", "A3|False|94", "A4|F|0", "A5|N|0", "A6|N|0",
+        "A7|Boolean:True|0",
+        "C1|String:|0", "C2|E|94", "C3|E|94", "C4|String:|0", "C5|String:abc|0",
+        "C6|String:5|0", "C7|String:5|0", "C8|String:|0",
+        "D5|N|0", "D6|String: 5|0", "D7|String: 1.5|0", "D8|String: 0|0",
+        "D9|String:True|0",
+        "E1|F|0", "E2|F|0", "E3|F|0", "E4|N|0")
+    Test-Vbp 'b285_null_like_format' "$Tests\b285_null_like_format\B285Res.vbp" $b285Needles
+    Test-Vbp 'b285_null_like_format_x86' "$Tests\b285_null_like_format\B285Res.vbp" $b285Needles -Arch "x86"
+    # §11.262 的发码形状针（--emit-c 逐行读数，两台同形）：
+    #   前两枚 = Like 的两侧各交整只 VARIANT 进 vb6_LikeNullV（不是把 Null 先折成空串）；
+    #   第三枚 = Boolean 目标改走严格赋值站（真机 94 且目标不动）；
+    #   第四枚 = `And True` 交同表的按值入口（三值逻辑 ⇒ Null）；
+    #   第五枚 = Str(变体槽) 改道到 vb6_StrV；第六枚 = 比较站认得这枚出口（Str(Null)="" ⇒ False）。
+    Test-EmitcShape 'b285_like_null_shape' @(
+        "$Tests\b285_null_like_format\B285Main.bas") @(
+        'v = vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
+        'v = vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
+        'vb6_Bool_AssignFromVariant(&b, vb6_LikeNullV(',
+        'vb6_VarLogicNullVB(1, vb6_LikeNullV(',
+        'v = vb6_StrV(v2);',
+        'vb6_VCmpNullVVal(vb6_StrV(vb6_VariantNull()),'
+    )
+    # 反针：Null 不许在到达出口前被宽松口折成空串（那会把 Null/0 变成 False/0）。
+    Test-EmitcAbsent 'b285_like_null_lesion' @(
+        "$Tests\b285_null_like_format\B285Main.bas") @(
+        'vb6_LikeNullV(vb6_VariantToString(',
+        'vb6_Like(vb6_VariantToString('
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
