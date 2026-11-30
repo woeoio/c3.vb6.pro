@@ -19680,3 +19680,19 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 - `Error <Variant>` 里装着**对象引用**的读数未量（VB6 大概是 13，未验）。
 - 三形主语的 `Case Null`：本刀只量到「不命中、Err=0」（U09）；带 `On Error GoTo` 处理器时的 `Resume` 落点未量。
 - 返回 Variant 的 **Property Get** 作主语仍未放开（与未登记 COM 成员同一道 `resolveComValue` 解包口）。
+- 文本数值解析的两格（`"$5"`、`"1,000"`）**随区域设置走**：本机 zh-CN 与 CI en-US 在 `"$5"` 上答 13 / 5 两种。
+  C3 与同机 VB6 同答，所以这不是口径差；夹具里那一格已删，只留 `"1e3"` / `"1,000"` 两格（两种区域都答 1000）。
+
+### CI 三轮收口（`46523143610` → `46527799069` → `46531268346`）
+
+第一轮红八格，逐格归因后全是本刀自己的形状问题，没有一条是语义口径错：
+
+| 红格 | 根因 | 处置 |
+|---|---|---|
+| `Tests (gui)` FlexGridX86 | `Select Case IIf(...)` 被当「返回 Variant 的用户函数」⇒ `vb6_VARIANT t = vb6_IIfLong(...)`（C2440）。`IIf/Choose/Switch/If` 的 C 返回档由发码现场定（`vb6_IIfLong` 等），符号表却答 Variant | 调用形不再直接拷：改走 `wrapVariantValue` 打包机（C 档由它判），并把四枚多态内置从「用户函数」里剔出去 |
+| `Tests (vbp #9/#10)` b300 | `"$5"` 跟随区域设置（CI en-US ⇒ 5、本机 zh-CN ⇒ 13） | 删那一格（不是 C3 口径） |
+| `Tests (bas #1/#2)` b594 形状针 | 调用形走打包机后临时量编号顺延（`_vb6_select_2` ⇒ `_3`） | 针同步 |
+| `compile #1/#2` `manifest_coverage` / `owned_temp_keeps` / `conv_strict_parse` / `date_conv` | 新夹具 4 份未登记；KEEPS 表多两行（`vb6_ErrorStmtStr` / `vb6_ErrorStmtVar`，二枚都 `keeps_pointer=0`——解析完即抛，不留指针）；`vb6_NumVal` 读点 10→11；`inferUdtFieldVb6Type` 读点 2→3 | 登记 + 快照 -Bless + 门禁读点同步 |
+| `Emit manifest` | 存量 2 行（`b594_variantselect.bas`、`GifcontrolSource`）+ 新增 4 行 | 吃 CI 工件登记 ⇒ **1097** 行（445 vbp / 652 bas） |
+
+最终 `46531268346` = **completed/success**。
