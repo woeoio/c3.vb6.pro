@@ -19530,9 +19530,13 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 
 ### 实现
 
-- `wantVariantCarrier` 增加一条 `|| testType == Vb6Type::Variant`（**唯一一处决策**）⇒ 主语静态类型是
-  Variant 就整枚槽承载、逐项 `vb6_VarSelCmp*`/`vb6_VarCmp*` 比。类型化 getter（`inferExprType` 答
-  Variant、C 侧却是 `int32_t`）仍被 `testIsVariant` 那道闸挡在外面，走原路。
+- `wantVariantCarrier` 增加一条 `|| (subjIsVariantSlot && testType == Vb6Type::Variant)`（**唯一一处决策**）⇒ 主语是
+  **真 Variant 槽**（局部/模块里的 Variant **变量名**，AST 层按标识符问）且静态类型是 Variant，才整枚槽
+  承载、逐项 `vb6_VarSelCmp*`/`vb6_VarCmp*` 比。两道路障刻意保留：
+  ① 未登记的 COM 成员（`tv1.Caption`，`inferExprType` 也答 Variant）不进这一档 —— 它的解包档归
+  `resolveComValue`，改道成 `vb6_VariantFromComResult(vb6_ComCall(...))` 后宿主只认专属 getter，
+  CI 的 `test_ctrlprop` 实测直接 438 崩；② 判卷只问 **AST 名**、在 `emitExpr` 之前 —— 解包后的 C 文本
+  自己就带 `VariantFrom*` 前缀，拿它问 `isVariantSlot` 会自己把自己答成槽。
 - `cgen_select.cpp` 两处收尾：`c_.emitLine(firstVariant ? "{" : "} else {")` + `if (!firstVariant || !node.elseCase.empty())`
   —— 没有 Case 链时开裸块，块尾照常收，不再发悬空 `else`。
 - RTL `vb6_Split` 空分隔符档：`ansiLen` 循环取到首个 `L'\0'`，`SysAllocStringLen(expr, ansiLen)`。
@@ -19552,20 +19556,27 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 
 - 探针对照：P314 19 行 **0 diff**、P315 24 行 **0 diff**（修前 5 格 + 2 格）。
 - 夹具：b297/b298 各跑 x64 + x86，四次全 **0 diff**。
-- 发码 A/B（改前/改后两枚 C3 对同一输入 `--emit-c` 逐字节比）：全语料只有 8 份变了，差异全部是
-  「`int32_t t = vb6_VariantToLong(x)` ⇒ `vb6_VARIANT t = x;` + 标签箱 + `vb6_VarSelCmp*`」这一种形状。
+- 发码 A/B（改前/改后两枚 C3 对同一输入 `--emit-c` 逐字节比）：全语料只有 `tests/test_caseis.bas` 一份变了，
+  差异全部是「`int32_t t = vb6_VariantToLong(x)` ⇒ `vb6_VARIANT t = x;` + 标签箱 + `vb6_VarSelCmp*`」
+  这一种形状；`test_caseis` 的 12 行 `CI-*` 读数与改前逐字相同。
+- `tests/ctrlprop/PropApp.vbp`（`Select Case tv1.Caption`）：改窄后与改前逐字节相同，真跑 `P-*` 七行齐、无 438。
 - 门禁：`check_select_carrier_authority`（R6 的决策问句换成新口径）、`check_select_label_owner`（R5 的闭链锚点换新形）、
   `check_caseis_shape` / `check_variant_cmp_boxing` / `check_variant_slot_store` / `check_float_to_int_round` /
   `check_implicit_cstr_station` / `check_uctreeview_authority` / `check_variant_i8_coverage` /
   `check_rtl_proto_arity` / `check_rtl_embedded` / `check_manifest_coverage` / `check_owned_temp_keeps` /
   `check_builtin_opt_defaults` / `check_emit_c_artifact_caliber` / `check_vbp_fixture_census` / `check_run_budget` 全 PASS。
-- b594 的发码针随新档改钉（`vb6_VARIANT _vb6_select_1 = vb6_NPick();`，Private 那档的临时量编号顺延到 `_vb6_select_3`）。
+- b594 的发码针**未动**（回归原形）：它的主语是**函数返回值** `vb6_NPick()`，不是 Variant 变量槽 ⇒ 仍走
+  `int32_t … = vb6_VariantToLong(vb6_NPick());`。第一版的宽口径把它也改了，已在收窄时回退。
 
 ### 发码清单与 CI
 
-- 登记：改写 8 行 + b297/b298 四行 ⇒ **1093** 行（443 vbp / 650 bas）。
-- 3 行机器侧差（`b132_typedcom_local_scope`、`ctrlmscomm`、`TeeChartChartDisplay`）**未按本机数登记**：
-  A/B 两枚 C3 对这三份的 `--emit-c` 逐字节相同 ⇒ 差异纯属本机与 CI 那台的发码偏差，保留 CI 原值。
+- 登记：改写 1 行（`tests/test_caseis.bas`）+ b297/b298 四行新增 ⇒ **1093** 行（443 vbp / 650 bas）。
+- 10 行机器侧差（`b132_typedcom_local_scope`、`b594_variantselect`、`ctrlmscomm`、`ctrlprop`、`GifcontrolSource`、
+  `guisample` x3、`TeeChartChartDisplay`、`VBFlexGridDemo/Common`）**未按本机数登记**：本地两枚 C3 对这些份
+  改前/改后逐字节相同，且 CI 自己交回来的清单与仓库里的值逐行一致 ⇒ 差异纯属本机与 CI 那台的发码偏差，
+  保留 CI 原值。
+- 第一版（宽口径）CI `46504893673` 红三处：manifest、`Tests (bas #2)` 的 `test_ctrlprop`（438）、
+  `Tests (compile #1)` 的 `date_conv` R24（`dateLabelPresent` 读点 5→4，已被新条款完全包含）。
 
 ### 仍开着
 
@@ -19574,3 +19585,5 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 - Variant 主语 + `Case Null` 在**有处理器**（`On Error GoTo`）时是否与 `Resume Next` 同形未量 —— 本刀只跑了 `Resume Next`。
 - `Split` 空分隔符档的截断是否也作用于 `Join`/`Filter` 的**输出侧**未单独量（本刀只钉了它们吃 NUL 不丢）。
 - Select 主语是 **Object/Date** 且运行期为 Null 的那一档未量。
+- Variant **函数返回值** / **数组元素** / **UDT 成员**作主语、运行期为 Null 时，本刀仍走旧的 `vb6_VariantToLong`（会报 94）——
+  本刀只放开了「真 Variant 变量槽」那一形；其余三形的 Null 读数未量，先记在这里。
