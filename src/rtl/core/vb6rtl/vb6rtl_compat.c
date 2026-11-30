@@ -42,8 +42,18 @@ int32_t vb6_AscW(BSTR s) {
 }
 
 BSTR vb6_ChrW(int32_t code) {
-    wchar_t buf[2] = { (wchar_t)code, L'\0' };
-    return vb6_BSTR_FromStr(buf);
+    // §11.267 (第二百八十五刀): ChrW 是**码位口径**，合法域 -32768..65535；
+    // twinBASIC 读数：ChrW(-1) = U+FFFF（在域内，不报错）、ChrW(65536) ⇒ Err 5。
+    // ChrW(0) 与 Chr(0) 一样是**长度 1** 的字符串 —— 走 vb6_BSTR_FromStr 会被 wcslen 砍成 0。
+    if (code < -32768 || code > 65535) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
+        return vb6_BSTR_Empty();
+    }
+    BSTR r = SysAllocStringLen(NULL, 1);
+    if (!r) return vb6_BSTR_Empty();
+    r[0] = (wchar_t)code;
+    r[1] = L'\0';
+    return r;
 }
 
 int32_t vb6_AscB(BSTR s) {

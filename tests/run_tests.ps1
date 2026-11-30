@@ -14911,6 +14911,40 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_String(3, 70000)',
         'vb6_String(1((int32_t)vb6_CInt('
     )
+    # §11.267 (第二百八十五刀): Chr / ChrW / Asc / AscW 的**代码页分工**。
+    # 判据族 = ANSI 代码页（按 MEMORY 走 twinBASIC，BETA 1049，本机 ACP=936）：
+    #   Chr 经 CP_ACP（本机 Chr(128)=€、Chr(255)=U+F8F5、Chr(165)='?'）、ChrW 直给码位；
+    #   Asc 回 CP_ACP 字节（Asc(Chr(255))=255）、AscW 回宽字符码。
+    # 夹具只钉**与代码页无关**的格；128..255 的具体码位随 ACP 变，只钉 len。
+    # 越界档（Chr(300)/Chr(-1)/Chr(65536)/String(3,300)/String(3,-1)）按手册 0..255 域收 Err 5 ——
+    #   TB 与 VB6Mini 都不报（TB 按字节拆成 2 字符），这一档是本刀按手册定的口径，账里写明三家分歧。
+    $b290Needles = @(
+        "C01|Chr(65)=A|0", "C02|Chr(0)len=1|0", "C03|Chr(255)len=1|0",
+        "C04|Chr(128)len=1|0", "C05|Chr(165)len=1|0",
+        "C06|Chr(300)err|5", "C07|Chr(-1)err|5", "C08|Chr(65536)err|5",
+        "C09|ChrW(128)code=128|0", "C10|ChrW(255)code=255|0",
+        "C11|ChrW(65536)err|5", "C12|ChrW(-1)eq65535=True|0", "C13|ChrW(0)len=1|0",
+        "C14|String(3,65)=AAA|0", "C15|String(3,0)len=3|0", "C16|String(3,255)len=3|0",
+        "C17|String(3,300)err|5", "C18|String(3,-1)err|5",
+        "C19|Asc(Chr(255))=255|0", "C20|Asc(A)=65|0", "C21|AscW(ChrW(255))=255|0",
+        "C22|Asc(Chr(128))=128|0", "B290-DONE")
+    Test-Vbp 'b290_chr_ansi_codepage' "$Tests\b290_chr_ansi_codepage\B290Res.vbp" $b290Needles
+    Test-Vbp 'b290_chr_ansi_codepage_x86' "$Tests\b290_chr_ansi_codepage\B290Res.vbp" $b290Needles -Arch "x86"
+    # 形状针：越界/代码页那档交给 RTL 判（发码处只传原值），String 的 charCode 仍过 vb6_CInt。
+    Test-EmitcShape 'b290_chr_ansi_codepage_shape' @(
+        "$Tests\b290_chr_ansi_codepage\B290Main.bas") @(
+        'vb6_Chr(300)',
+        'vb6_Chr(255)',
+        'vb6_ChrW(128)',
+        'vb6_ChrW(65536)',
+        'vb6_String(3, ((int32_t)vb6_CInt((double)(255))))'
+    )
+    # 反针：Chr 不许被改道成 ChrW（码位口径），String 的 charCode 不许裸交。
+    Test-EmitcAbsent 'b290_chr_ansi_codepage_lesion' @(
+        "$Tests\b290_chr_ansi_codepage\B290Main.bas") @(
+        'vb6_ChrW(65)',
+        'vb6_String(3, 255)'
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

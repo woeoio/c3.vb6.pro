@@ -468,10 +468,24 @@ BSTR vb6_RTrim(BSTR s) {
     return result;
 }
 
+// §11.267 (第二百八十五刀): `Chr(n)` 是 **ANSI 口径** —— 按 CP_ACP 映到 Unicode。
+// 真机判据族走 twinBASIC（MEMORY 的纪律；本机 ACP=936，读数在 .temp/k266p/tb）：
+//   Chr(128) ⇒ U+8364 (€)、Chr(255) ⇒ U+F8F5、Chr(165) ⇒ '?'(63，孤立首字节)、
+//   ChrW(128) ⇒ U+0080、ChrW(255) ⇒ U+00FF、ChrW(65536) ⇒ Err 5、ChrW(-1) ⇒ U+FFFF。
+// 所以 `Chr` 与 `ChrW` 必须是两条路：前者经代码页，后者直给码位。
+static wchar_t vb6_AcpByteToWchar(unsigned char b) {
+#ifdef _WIN32
+    wchar_t w = L'?';
+    if (MultiByteToWideChar(CP_ACP, 0, (const char*)&b, 1, &w, 1) != 1) return L'?';
+    return w;
+#else
+    return (wchar_t)b;
+#endif
+}
+
 BSTR vb6_Chr(int32_t code) {
-    // C30-11 第八十六刀: 码点越界 ⇒ 5（VB6: Chr(-1) / Chr(70000) 都报 5）。
-    // 合法区间是 0..65535；Chr$(0) 仍是长度 1 的字符串（见下），不是空串。
-    if (code < 0 || code > 65535) {
+    // §11.267: 合法域改成 0..255（ANSI 单字节），越界 ⇒ 5；不再直接当码位用。
+    if (code < 0 || code > 255) {
         if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
         return vb6_BSTR_Empty();
     }
@@ -482,7 +496,7 @@ BSTR vb6_Chr(int32_t code) {
     // GetSpecialFolder 因此恒为 ""(NormalizePath 补成 "\"), 文件系统树全空。
     BSTR r = SysAllocStringLen(NULL, 1);
     if (!r) return vb6_BSTR_Empty();
-    r[0] = (wchar_t)code;
+    r[0] = vb6_AcpByteToWchar((unsigned char)code);
     r[1] = L'\0';
     return r;
 }
@@ -502,7 +516,24 @@ int32_t vb6_Asc(BSTR s) {
         vb6_ErrRaiseNumber(5);
         return 0;
     }
-    return (int32_t)s[0];
+    // §11.267 (第二百八十五刀): `Asc` 是 **ANSI 口径** —— 回 CP_ACP 的字节，不是宽字符码。
+    // twinBASIC 读数：Asc(Chr(255)) = 255（而 AscW(Chr(255)) = -1803/63733）；
+    // 映射不回去（如孤立私用区字符）⇒ '?'(63)，与 Chr 那一侧的反向口径对称。
+    {
+        const wchar_t w0 = s[0];
+        if (w0 == 0) return 0;
+        if (w0 < 0x80) return (int32_t)w0;
+#ifdef _WIN32
+        {
+            char bytes[4] = { 0, 0, 0, 0 };
+            int nbytes = WideCharToMultiByte(CP_ACP, 0, &w0, 1, bytes, 4, NULL, NULL);
+            if (nbytes <= 0) return 63;
+            return (int32_t)(unsigned char)bytes[0];
+        }
+#else
+        return (int32_t)w0;
+#endif
+    }
 }
 
 double vb6_Val(BSTR s) {
@@ -813,6 +844,15 @@ BSTR vb6_String(int32_t n, int32_t charCode) {
     // §11.252 (第二百七十刀): 负数 ⇒ 5（真机 P270 N13 `String(-1,65)`、P271 X1 同口径）。
     if (n < 0) { if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5); return vb6_BSTR_Empty(); }
     if (n == 0) return vb6_BSTR_Empty();
+    // §11.267 (第二百八十五刀): charCode 与 Chr 同口径 —— 0..255 经 CP_ACP 映到 Unicode，
+    // 越界 ⇒ 5。twinBASIC 读数：String(3,255) = 3 × U+F8F5（本机 ACP=936）；
+    // 而 String(3,300) / String(3,-1) 在 VB6 台账里本来就没有稳定读数（两个参照实现都自相矛盾），
+    // 按手册的「0-255」域收成 Err 5。
+    if (charCode < 0 || charCode > 255) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
+        return vb6_BSTR_Empty();
+    }
+    const wchar_t wcFill = vb6_AcpByteToWchar((unsigned char)charCode);
 #ifdef _WIN32
     // Fix 161b-decl-out: 必须用 SysAllocStringLen 造**定长** BSTR, 不能走
     // vb6_BSTR_FromStr (= SysAllocString)。后者按 NUL 定长 —— `String$(260, 0)`
@@ -825,13 +865,13 @@ BSTR vb6_String(int32_t n, int32_t charCode) {
     {
         BSTR result = SysAllocStringLen(NULL, (UINT)n);
         if (!result) return vb6_BSTR_Empty();
-        for (int32_t i = 0; i < n; i++) result[i] = (wchar_t)charCode;
+        for (int32_t i = 0; i < n; i++) result[i] = wcFill;
         result[n] = L'\0';
         return result;
     }
 #else
     wchar_t* buf = (wchar_t*)malloc((n + 1) * sizeof(wchar_t));
-    for (int32_t i = 0; i < n; i++) buf[i] = (wchar_t)charCode;
+    for (int32_t i = 0; i < n; i++) buf[i] = wcFill;
     buf[n] = L'\0';
     BSTR result = vb6_BSTR_FromStr(buf);
     free(buf);
