@@ -1165,6 +1165,21 @@ vb6_VARIANT vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len) {
     return vb6_VariantString(vb6_Mid(vb6_VariantToString(s), start, len));
 }
 
+vb6_VARIANT vb6_StrV(vb6_VARIANT n) {
+    if (n.vt == vb6_vtNull) return vb6_VariantNull();
+    return vb6_VariantString(vb6_Str(vb6_VariantToLong(n)));
+}
+
+vb6_VARIANT vb6_StrReverseV(vb6_VARIANT s) {
+    if (s.vt == vb6_vtNull) return vb6_VariantNull();
+    return vb6_VariantString(vb6_StrReverse(vb6_VariantToString(s)));
+}
+
+vb6_VARIANT vb6_StrCompV(vb6_VARIANT s1, BSTR s2, int32_t compare) {
+    if (s1.vt == vb6_vtNull) return vb6_VariantNull();
+    return vb6_VariantLong(vb6_StrComp(vb6_CStrStrict(s1), s2, compare));
+}
+
 // C30-11 第七十三刀 (§B221): String 目标收 Variant 右值的唯一出口。
 // 读数 (tests/vb6probe/NullFamilyProbe.bas E6/E7/E8): `s = Trim(Null)` / `s = Len(Null)` /
 // `s = Null` 在真 VB6 里都是 **94**，且 s **还是赋前的那个值** —— 赋值根本没发生。

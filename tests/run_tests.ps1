@@ -14617,7 +14617,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "V13=7/0", "V14=0/0", "V15=-1/0", "V16=1000/0",
         "V17=0.5/0", "V18=5/0", "V19=1/0", "V20=1.2/0",
         "S1=[ 5]/0", "S2=[-5]/0", "S3=[ .5]/0", "S4=[ 1E+15]/0",
-        "S5=[ 0]/0", "R1=[cba]/0", "R2=[]/0", "R3=[SENT]/94",
+        "S5=[ 0]/0", "R1=[cba]/0", "R2=[]/0", "R3=[NULL]/0",
         "I1=2/0", "I2=2/0", "I3=4/0", "I4=0/0",
         "Z1=[NULL]/0", "Z2=[]/0", "A1=0/0", "A2=0/0",
         "A3=0/0", "A4=1/0", "A5=2147483647/0", "A6=-2147483648/0",
@@ -14704,6 +14704,13 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "A1|E|94", "S1|E|94", "SP1|err=94|isarr=False", "G1|String:ab|0", "G5|Integer:-1|0")
     Test-Vbp 'b282_null_str_family' "$Tests\b282_null_str_family\B282Res.vbp" $b282Needles
     Test-Vbp 'b282_null_str_family_x86' "$Tests\b282_null_str_family\B282Res.vbp" $b282Needles -Arch "x86"
+    # §11.260: Str/StrReverse/StrComp 的首参 Null 字面量走 Null 进 Null 出；
+    # 本刀只认这三格真机读数（P291 E16 / P292 F9/F13），非 Null 路径作对照。
+    $b283Needles = @(
+        "N1|N|0", "N2|N|0", "N3|N|0",
+        "G1|String: 5|0", "G2|String:cba|0", "G3|Integer:-1|0")
+    Test-Vbp 'b283_null_str_conv' "$Tests\b283_null_str_conv\B283Res.vbp" $b283Needles
+    Test-Vbp 'b283_null_str_conv_x86' "$Tests\b283_null_str_conv\B283Res.vbp" $b283Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

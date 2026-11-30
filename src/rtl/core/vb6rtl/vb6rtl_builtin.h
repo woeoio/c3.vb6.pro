@@ -117,6 +117,9 @@ vb6_VARIANT vb6_LCaseV(vb6_VARIANT v);
 vb6_VARIANT vb6_LeftV(vb6_VARIANT s, int32_t n);
 vb6_VARIANT vb6_RightV(vb6_VARIANT s, int32_t n);
 vb6_VARIANT vb6_MidV(vb6_VARIANT s, int32_t start, int32_t len);
+vb6_VARIANT vb6_StrV(vb6_VARIANT n);
+vb6_VARIANT vb6_StrReverseV(vb6_VARIANT s);
+vb6_VARIANT vb6_StrCompV(vb6_VARIANT s1, BSTR s2, int32_t compare);
 
 // 消息框
 // 账 #490 §B178: 原型收满 VB6 的五参形 (prompt, buttons, title, helpfile, context),

@@ -220,9 +220,12 @@
                     }
                 } else if (paramBase == Vb6Type::Long || paramBase == Vb6Type::Integer
                            || paramBase == Vb6Type::Byte || paramBase == Vb6Type::Boolean) {
-                    // Fix 092q: Long/Integer/Byte/Boolean ByVal 形参接收 Variant →
-                    // vb6_VariantToLong (int32 提取).
-                    argVal = "vb6_VariantToLong(" + argVal + ")";
+                    const std::string vexitNumeric = (i == 0) ? nullFamilyVExitCName(node) : std::string();
+                    if (!vexitNumeric.empty()) {
+                        callee = vexitNumeric;
+                    } else {
+                        argVal = "vb6_VariantToLong(" + argVal + ")";
+                    }
                 } else if (paramBase == Vb6Type::LongPtr || paramBase == Vb6Type::ULong) {
                     // Fix 092r (Charts 2020 x64): LongPtr/ULong ByVal 形参接收 Variant
                     // 实参 (如 GetTextSize 里 Dim hFont 无类型 = Variant, 存 GDI+ Font

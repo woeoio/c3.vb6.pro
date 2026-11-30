@@ -1754,9 +1754,21 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
         {"left",  "vb6_LeftV"},
         {"right", "vb6_RightV"},
         {"mid",   "vb6_MidV"},
+        {"str",   "vb6_StrV"},
+        {"strreverse", "vb6_StrReverseV"},
+        {"strcomp", "vb6_StrCompV"},
     };
     auto it = kExit.find(n);
     if (it == kExit.end()) return std::string();
+    const bool str260 = (n == "str" || n == "strreverse" || n == "strcomp");
+    if (str260) {
+        const size_t want260 = (n == "strcomp") ? 2 : 1;
+        if (call.positional.size() != want260 || !call.positional[0]) return std::string();
+        if (call.positional[0]->kind != ASTNodeKind::LiteralExpr
+            || static_cast<const LiteralExpr&>(*call.positional[0]).literalKind != LiteralKind::Null) {
+            return std::string();
+        }
+    }
     // §11.259 (第二百七十七刀): 取子串一族 Left/Right/Mid 与上面六枚同一条口径
     // （串实参是 Null ⇒ 结果 Null、Err 0），但它们是 2~3 参：**串在第一位**，
     // 其余位是数值档（照旧在实参站折，`Mid(Null, Null)` 的 94 从那里抛 —— 真机 P292 F17）。
@@ -1766,7 +1778,7 @@ std::string CCodeGen::nullFamilyVExitCName(const IndexOrCallExpr& call) const {
     const bool multi259 = (n == "left" || n == "right" || n == "mid");
     if (multi259) {
         if (call.positional.size() < 2 || call.positional.size() > 3) return std::string();
-    } else if (call.positional.size() != 1) {
+    } else if (!str260 && call.positional.size() != 1) {
         return std::string();
     }
     // 只认**整只槽变量**(简单变量/成员) —— 下标实参 (`RTrim$(lns(14))`, lns 是 String 数组)

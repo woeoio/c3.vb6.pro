@@ -216,12 +216,16 @@ vb6_Split|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Split|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_StrComp|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_StrComp|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_StrCompV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
+vb6_StrCompV|1	0		0	open	BSTR
 vb6_StrConv|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_StrConvToByteArray|0	0	handoff-reads:vb6_StringToByteArray	0	open	BSTR
 vb6_StringToByteArray|0	0		0	open	BSTR
 vb6_StrPtr|0	0		0	open	BSTR
 vb6_StrPtrVar|0	0	handoff-reads:vb6_StrPtr	0	open	VARIANT
 vb6_StrReverse|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_StrReverseV|0	1	store	0	open	VARIANT
+vb6_StrV|0	1	store	0	open	VARIANT
 vb6_TextFind|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TextFind|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TextFindRev|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -406,6 +410,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_Spc BSTR
 [own] vb6_Str BSTR
 [own] vb6_StrBool BSTR
+[own] vb6_StrCompV VARIANT
 [own] vb6_StrConv BSTR
 [own] vb6_StrConvFromByteArray BSTR
 [own] vb6_StrDbl BSTR
@@ -467,6 +472,8 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [alias] vb6_OctV VARIANT
 [alias] vb6_RightV VARIANT
 [alias] vb6_RTrimV VARIANT
+[alias] vb6_StrReverseV VARIANT
+[alias] vb6_StrV VARIANT
 [alias] vb6_TrimV VARIANT
 [alias] vb6_UCaseV VARIANT
 [alias] vb6_VarConcatNullV VARIANT

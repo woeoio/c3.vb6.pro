@@ -411,6 +411,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_Replace",         kOD_Replace,     sizeof(kOD_Replace) / sizeof(kOD_Replace[0]),   false, kNames_Replace },
         { "vb6_InStrRev",        kOD_InStrRev,    sizeof(kOD_InStrRev) / sizeof(kOD_InStrRev[0]), false },
         { "vb6_StrComp",         kOD_StrComp,     sizeof(kOD_StrComp) / sizeof(kOD_StrComp[0]),   false },
+        { "vb6_StrCompV",        kOD_StrComp,     sizeof(kOD_StrComp) / sizeof(kOD_StrComp[0]),   false },
         { "vb6_DateDiff",        kOD_DateDiff,    sizeof(kOD_DateDiff) / sizeof(kOD_DateDiff[0]), false },
         { "vb6_DatePart",        kOD_DatePart,    sizeof(kOD_DatePart) / sizeof(kOD_DatePart[0]), false },
         { "vb6_Weekday",         kOD_Weekday,     sizeof(kOD_Weekday) / sizeof(kOD_Weekday[0]),   false },
