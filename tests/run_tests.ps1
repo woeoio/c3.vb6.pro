@@ -6131,7 +6131,7 @@ if ($Category -in @("all", "run", "bas")) {
         "$Tests\b594_variantselect.bas") @(
         'BSTR _vb6_select_0 = vb6_VariantToString(vb6_VPick());',
         'vb6_VARIANT _vb6_select_1 = vb6_NPick();',
-        'BSTR _vb6_select_2 = vb6_VariantToString(vb6_PPick());'
+        'BSTR _vb6_select_3 = vb6_VariantToString(vb6_PPick());'
     )
     # 反针：病形本体 = 三枚裸调用赋值（修复前那台的产物逐枚对得上这里）。
     Test-EmitcAbsent 'b594_variantselect_lesion' @(
