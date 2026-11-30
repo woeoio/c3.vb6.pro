@@ -1,4 +1,4 @@
-# 039 - 内置 Dictionary（设计）
+﻿# 039 - 内置 Dictionary（设计）
 
 > 状态：**S1/S2/S3 已完成**（设计 + 基准 + 实现 + 对照全绿）。S4（三条入口的 New 那一半）已在实现里做了，剩 S5 门禁登记与 S6 收口。
 > 当前读数：`PASS dict_native 用例=54 行`（1 行 VB6-SEM 手工期望，5 行已知 C3 缺口剔除，明细见 §9）。
@@ -19588,3 +19588,95 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 - Select 主语是 **Object/Date** 且运行期为 Null 的那一档未量。
 - Variant **函数返回值** / **数组元素** / **UDT 成员**作主语、运行期为 Null 时，本刀仍走旧的 `vb6_VariantToLong`（会报 94）——
   本刀只放开了「真 Variant 变量槽」那一形；其余三形的 Null 读数未量，先记在这里。
+## §11.273 `Select Case` 的另三形 Variant 主语与 `Error` 语句的文本/Variant 实参（第二百九十一刀）
+
+上一刀（§11.272）只放开了「真 Variant 变量槽」一形，另三形与 `Error` 语句两形还留在旧路上。本刀把它们一起量完、补完。
+
+### 真机读数（VB6Mini）
+
+**P317A —— 主语是返回 Variant 的 Function（6 格）**
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| U00 | 真槽 `x = Null` / `Case 1` | `else / 0`（基准） |
+| U01 | `Select Case RV`（`RV = Null`）/ `Case 1` | `else / 0` |
+| U02 | 同上 / `Case Is > 1` | `else / 0` |
+| U03 | `RV2 = 2` / `Case 2` | `two / 0` |
+| U04 | `RV3 = Empty` / `Case 0` | `zero / 0`（Empty 照 0 命中） |
+| U05 | `RV = Null` / 只有 `Case Else` | `else / 0` |
+
+**P317B —— 主语是 Variant 数组元素 / UDT 的 Variant 成员（8 格）**
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| U06 / U08 | `a(1) = Null` / `Case 1` / 只有 Else | `else / 0` |
+| U07 | `a(1) = 2` / `Case Is > 1` | `gt / 0` |
+| U09 | `a(1) = Null` / `Case Null` | **`else / 0`**（Null 标签也不命中） |
+| U10 / U12 | `u.v = Null` / `Case 1` / 只有 Else | `else / 0` |
+| U11 | `u.v = 3` / `Case 1, 2` | `else / 0` |
+| U13 | `u.v = 4` / `Case 2 To 5` | `range / 0` |
+
+**P318 / P318B —— `Error <文本>` / `Error <Variant>`（31 格）**
+
+| 实参 | 号 | 描述 |
+|---|---|---|
+| `5` / `"5"` / `" 5 "` / `" +7"` / V(5) / V("5") / V(Empty) / V(True) / V(5.4) | 5 | Invalid procedure call or argument |
+| `"1e3"` / `"1,000"` | 1000 | Application-defined or object-defined error |
+| `"&H10"` | 16 | Expression too complex |
+| V(5.6) / V("5.6") | 6 | Overflow |
+| V(300) / V("300") / V(65535) | 300 / 300 / 65535 | Application-defined or object-defined error |
+| V(2.5) / V(3.5) | 2 / 4 | Application-defined or object-defined error（CLng 银行家） |
+| V(0) / V(-1) / V(65536) | 5 | Invalid procedure call or argument |
+| V(Null) | 94 | Invalid use of Null |
+| `"5abc"` / `"$5"` / `"5%"` / `""` / `"   "` / V("abc") / V("") | 13 | Type mismatch |
+
+口径：**文本只走 VB6 的严格数值解析（`vb6_NumVal` 那位主人），解析失败直接 13、不进号门；Variant(Null) ⇒ 94；
+其余解析出数之后与 `Error n` 同一条号门（CLng 银行家取整，0/负/>65535 改报 5）**。
+
+### C3 修前
+
+| 缺口 | 旧形状 | 真机 |
+|---|---|---|
+| 函数返回值作主语 | `int32_t t = vb6_VariantToLong(RV());` ⇒ Null 抛 94 后折 0，**U01/U02 误命中**、U05 也报 94 | 不命中、Err=0 |
+| 数组元素 / UDT 成员作主语 | 直接 C2440（`vb6_VARIANT` → `int32_t`），整个工程编不过 | 同上 |
+| `Error <文本>` | `vb6_ErrorStmt((double)(BSTR))` ⇒ C2440 | 5 / 13 / 1000 … |
+| `Error <Variant>` | `vb6_ErrorStmt((double)(vb6_VARIANT))` ⇒ C2440（空参调用） | 见上表 |
+
+### 实现
+
+- `cgen_select.cpp`：新增 `isVariantStorageSubject`（**唯一一处**判形），三形各一条：
+  ① `IndexOrCallExpr` 的 callee 是按名查到的**用户 Function 且返回档 Variant**；② callee 名在 `arrayElemTypes_`
+  且元素档 Variant；③ `MemberAccessExpr`/`WithMemberExpr` 且 `inferUdtFieldVb6Type` 答 Variant（非数组）。
+  **零参函数调用在 AST 上可能是裸标识符**（`Select Case RV`），所以 `IdentifierExpr` 那一支除真槽外也问
+  「按名是不是返回 Variant 的 Function」，并把数组名排除在外。
+- 承载：`testIsVariant` 对这三形置真 ⇒ 与真槽同一条直拷路（`vb6_VARIANT t = <expr>;`），**不解包**。
+- 收回：只有**函数调用**那一形把值交给我们（`variantRhsOwnsValue` 说 owns 才收）；数组元素 / UDT 成员是
+  存储里的别名，收下去放的就是别人还活着的那只 BSTR ⇒ 一个都不清。
+- `cgen_jumps.cpp` `visit(ErrorStmt)`：按实参的静态档分三路 —— `String` ⇒ `vb6_ErrorStmtStr`、
+  `Variant` ⇒ `vb6_ErrorStmtVar`，其余仍 `vb6_ErrorStmt((double)(…))`。
+- RTL 新增两枚（`vb6rtl_conv.c`，原型在 `vb6rtl_array.h`）：`vb6_ErrorStmtStr` = `vb6_ErrorStmt(vb6_NumVal(s))`；
+  `vb6_ErrorStmtVar` = `vb6_ErrorStmt(vb6_VariantConvNum(v))`（Null ⇒ 94 也由那一枚答）。解析口径不另写第二份。
+
+### 夹具
+
+| 夹具 | 格数 | 内容 |
+|---|---|---|
+| `tests/b299_select_variant_subject` | 15 | P317A 6 格 + P317B 8 格 + DONE |
+| `tests/b300_error_stmt_arg` | 32 | P318 15 格 + P318B 16 格 + DONE |
+
+两份都跑 x64 + x86（`run_tests.ps1` 各两行）。
+
+### 本机复跑
+
+- 探针对照：P317A/P317B/P318 三份用 C3 重编重跑，**逐格与真机相同**（K317A 6 行、K317B 8 行、K318 15 行）。
+- 夹具：b299 x64/x86 各 15 行、b300 x64/x86 各 32 行，`DONE` 齐、逐行与针相同。
+- 门禁：`check_select_carrier_authority`（R6 决策问句换成 `(subjIsVariantSlot || subjVarStorage)`、R7 `subjectBoxOwned`
+  读点 3→5 —— 新增的是函数返回值那一格的 `!subjectBoxOwned` 闸与赋值）、`check_select_label_owner`、
+  `check_rtl_proto_arity`（1855 对签名）、`check_rtl_embedded`、`check_float_to_int_round`、`check_onerror_goto_zero` 全 PASS。
+
+### 仍开着
+
+- `Error` 语句收 **Date** / **Currency** 两档实参未量（本刀只量了文本、数值、布尔、Null、Empty）。
+- `Error <Variant>` 里装着**对象引用**的读数未量（VB6 大概是 13，未验）。
+- 三形主语的 `Case Null`：本刀只量到「不命中、Err=0」（U09）；带 `On Error GoTo` 处理器时的 `Resume` 落点未量。
+- 返回 Variant 的 **Property Get** 作主语仍未放开（与未登记 COM 成员同一道 `resolveComValue` 解包口）。
