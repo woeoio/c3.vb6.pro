@@ -18827,3 +18827,20 @@ B21|E|5    InStr(1, "abab", "B", 2)      compare 只认 0/1
 ### 欠格
 
 - `Str` 的字符串槽仍走 `vb6_Val`（非数值串不抛 13），真机读数还没采 —— 仍开着。
+
+### GA 首跑红：两处静态 census（`4a63216f` → `f73fbfe1`）
+
+§11.263 推上去后，`Tests (compile #2)` 只红在两条静态 census 上，两条都是「判据钉的还是旧实现的
+文本」，不是运行期回归：
+
+- **`float_to_int_round` 的 S64** 钉的是「缺省 start/compare 按 VB 位号拼」，旧写法在 `args[]` 上
+  重建（`args[0] + ", " + args[1] + ", " + args[2] + ", " + cmpDefault`）。本刀改成在 **argList**
+  上拼，整段重建会把 §B164 落在 argList 上的 `_own_N` 提名抹掉 ⇒ 判据改钉三条真子串（两参形补
+  `"1, "`、三参形补 `cmpDefault`、入口还在），另加一条反针：按 `args[]` 重建那行**不许再出现**。
+- **`implicit_cstr_station` 的 R9** 原来要求 `cgen_util_type.cpp` 里 `firstArgType == Vb6Type::String`
+  恰好 1 次（「首参是不是串」是 needle 位号的唯一主人）。位号改成结构位（`argc == 3 ⇒ 2`）后
+  这一问退休、计数变 0 ⇒ census 判红。判据改为：`if (argc == 3) return 2;` 恰好 1 次（「位号只有
+  一位主人」这条语义不变），`firstArgType == Vb6Type::String` 必须 **0 次**（再长回来就是第二位主人）。
+
+本机：`check_float_to_int_round.ps1` PASS（S64 改钉后仍逐条命中）、
+`check_implicit_cstr_station.ps1` PASS（R1..R17）。
