@@ -14800,6 +14800,42 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_InStrC(vb6_BSTR_FromStr(',
         'vb6_InStrV(vb6_BSTR_FromStr('
     )
+    # §11.264 (第二百八十二刀): Str 的串槽 / Boolean 槽。27 格读数全部是真机 P300
+    # (.temp/k264p/real/p300.txt) 原句搬过来的：
+    #   串槽 = 严格数值解析（vb6_NumVal 的 oleaut32 口径）："5" ⇒ " 5"、"5.5" ⇒ " 5.5"、
+    #     " 5 " ⇒ " 5"、" -5 " ⇒ "-5"、"1e3" ⇒ " 1000"、"&H10" ⇒ " 16"；
+    #     非数值串 / 空串 / 纯空格 / 尾部垃圾 ⇒ **13** 且目标变量不动；
+    #   Boolean 槽 = "True"/"False"（无前导空格）；Null ⇒ Null；Empty ⇒ " 0"。
+    $b287Needles = @(
+        "S01|String: 5|0", "S02|String: 5.5|0", "S03|String: 5|0", "S04|E|13",
+        "S05|E|13", "S06|E|13", "S07|String: 1000|0", "S08|String: 16|0",
+        "S09|String:True|0", "S10|N|0", "S11|String: 0|0", "S12|String: 5|0",
+        "S13|E|13", "S14|String: 123|0", "S15|String:-123|0", "S16|String: 1.5|0",
+        "S17|String: 5|0", "S18|E|13", "S19|String: 5|0", "S20|String:-5|0",
+        "S21|String: 5|0", "S22|E|13", "S23|String: 5|0", "S24|String:-.5|0",
+        "S25|String:False|0", "S26|String:True|0", "S27|String:False|0", "B287-DONE")
+    Test-Vbp 'b287_str_string_slot' "$Tests\b287_str_string_slot\B287Res.vbp" $b287Needles
+    Test-Vbp 'b287_str_string_slot_x86' "$Tests\b287_str_string_slot\B287Res.vbp" $b287Needles -Arch "x86"
+    # §11.264 的发码形状针：
+    #   前两枚 = 串槽改道到收串的出口（字面量那形先被 §B164 提名成临时串，变量形直接借）；
+    #   第三四枚 = Boolean 槽走 vb6_StrBool（True/False 两头）；
+    #   第五枚 = 整数槽与浮点槽的旧出口一字未动（证人）。
+    Test-EmitcShape 'b287_str_string_slot_shape' @(
+        "$Tests\b287_str_string_slot\B287Main.bas") @(
+        'vb6_StrStr(_own_1)',
+        'vb6_StrStr(s)',
+        'vb6_StrBool((-1))',
+        'vb6_StrBool(0)',
+        'vb6_StrDbl(1.5)'
+    )
+    # 反针：串槽不许落回 `vb6_Str(int32_t)`（BSTR 是指针，与 int32_t 同宽 ⇒ 静默把地址当号），
+    #   也不许回到 vb6_Val 的宽松口径（vb6_VariantToDouble 对非数值串静默给 0）。
+    Test-EmitcAbsent 'b287_str_string_slot_lesion' @(
+        "$Tests\b287_str_string_slot\B287Main.bas") @(
+        'vb6_Str(_own_',
+        'vb6_StrStr(vb6_VariantToDouble(',
+        'vb6_StrStr(vb6_CStr('
+    )
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -663,12 +663,32 @@ BSTR vb6_StrDbl(double x) {
     return vb6_StrFromNumText(vb6_CStrDbl(x));
 }
 
-// C30-10 第五十六刀: Str$(Boolean)。真 VB6 读数 A06: `Str$(True)` = " True"
-// （CStr(True) = "True"，又是差在那个前导空格上；C 侧 Boolean 与 Integer 同型 int16_t，
-//  不另开出口就只能被 vb6_Str(int32_t) 打成 " -1"）。
-// False 那一格**没有真机读数**（本轮探针只测了 True），按同构先写 " False"。
+// C30-10 第五十六刀: Str$(Boolean)。
+// §11.264 (第二百八十二刀) 按真机 P300 S09/S25 改口径：`Str(True)` = **"True"**、
+// `Str(False)` = **"False"**，**没有**前导空格（第五十六刀那张 A06 表把它记成 " True"，
+// 与 P300 首轮读数不符，以 P300 为准；与 CStr(True) = "True" 同一口径，也与变体槽
+// vb6_StrV 的 Boolean 那一臂一致）。
 BSTR vb6_StrBool(int16_t x) {
-    return vb6_BSTR_FromStr(x ? L" True" : L" False");
+    return vb6_BSTR_FromStr(x ? L"True" : L"False");
+}
+
+// §11.264 (第二百八十二刀): `Str(<字符串>)` 的串槽。
+// 真机 P300（.temp/k264p/real/p300.txt）:
+//   Str("5") = " 5"、Str("5.5") = " 5.5"、Str(" 5 ") = " 5"、Str(" -5 ") = "-5"、
+//   Str("1e3") = " 1000"、Str("&H10") = " 16"；
+//   Str("abc") / Str("") / Str("  ") / Str("5x") 全是 **13**，且目标变量不动。
+// 所以这一格不是 `vb6_Val` 的宽松口径（旧写法把 BSTR 指针当号打，发码到 C 里 `wchar_t*`
+// 与 `int32_t` 同宽就静默出一串地址值）：串 ⇒ 数值的唯一主人是 vb6_NumVal（oleaut32 的
+// VarR8FromStr，账 #416），13 的判据、&H/&O/指数/前后空格全在它那里；格式化那一半复用
+// Double 口径（与 Str$(Double) 同一条尾巴，见 vb6_StrFromNumText）。
+BSTR vb6_StrStr(BSTR s) {
+    // 拆成两行不是为了好看：KEEPS 那道推导（scripts/check_owned_temp_keeps.ps1 第 (4) 条）
+    // 是把「形参名出现在某通调用的实参里」当成转手，写成一行嵌套调用时 `s` 会跟着
+    // `vb6_StrFromNumText(...)` 一起被看见（而那一枚是**消费**方，自己 SysFreeString）
+    // ⇒ 推导会把本格判成 keeps=1/store，发码侧随即不敢提名现造的串（每调用漏一枚）。
+    // 先把数取出来，转手那一笔就只剩「s 交给 vb6_NumVal 读」这一条真路径。
+    double d = vb6_NumVal(s);
+    return vb6_StrFromNumText(vb6_CStrDbl(d));
 }
 
 // ============================================================
@@ -1199,8 +1219,10 @@ vb6_VARIANT vb6_StrV(vb6_VARIANT n) {
     case vb6_vtDouble:  return vb6_VariantString(vb6_StrDbl(n.dblVal));
     case vb6_vtSingle:  return vb6_VariantString(vb6_StrDbl((double)n.fltVal));
     case vb6_vtCurrency:return vb6_VariantString(vb6_StrDbl((double)(n.cyVal / 10000.0)));
-    /* 串那档：VB6 先当数值看（"5" ⇒ " 5"），非数值串是 13 —— 与 vb6_Val 同口径。 */
-    case vb6_vtBSTR:    return vb6_VariantString(vb6_StrDbl(vb6_VariantToDouble(n)));
+    /* 串那档：VB6 先当数值看（"5" ⇒ " 5"），非数值串是 13 ——
+       §11.264: 数值的唯一主人是 vb6_NumVal（与字面量串槽 vb6_StrStr 同一口径）；
+       旧写法 vb6_VariantToDouble 是 vb6_Val 的宽松口径（"abc" 静默给 " 0"）。 */
+    case vb6_vtBSTR:    return vb6_VariantString(vb6_StrDbl(vb6_NumVal(n.bstrVal)));
     case vb6_vtDate:    return vb6_VariantString(vb6_CStr(n));
     case vb6_vtDecimal: {
         double dv = 0.0;

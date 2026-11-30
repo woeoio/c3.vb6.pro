@@ -404,6 +404,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         // 不进这张表就没人管它的所有权（单实参调用会被 hoistOwnedTemp 放掉）。
         "vb6_StrDbl",
         "vb6_StrBool",
+        // §11.264 (第二百八十二刀): `Str(<字符串>)` 的串槽 —— 返回侧同样是**现造一枚 BSTR**
+        // (vb6_StrFromNumText 新造)。不进这张表就会被 hoistOwnedTemp 当成面外。
+        "vb6_StrStr",
         "vb6_VarNotV",
         "vb6_AbsV",
         "vb6_StrConv",

@@ -74,6 +74,9 @@ int32_t vb6_NumTryParse(BSTR s, double* out);
 int32_t vb6_IsNumericText(BSTR s);   // = vb6_NumTryParse 的成功本身，**不许报错**
 int16_t vb6_BoolVal(BSTR s);      // 账 #416: Boolean 那一档问的是 VarBoolFromStr ("True" 算话)
 BSTR vb6_Str(int32_t n);
+// §11.264: `Str(<字符串>)` 的串槽 —— 数值交 vb6_NumVal 严格解析（非数值串报 13），
+// 格式化交 Double 口径。实参**借用**（不接管所有权），与其它按值 BSTR 形参同口径。
+BSTR vb6_StrStr(BSTR s);
 // C30-10 第四十九刀: Str$(Single) 的浮点出口 (7 位口径 + 非负前导空格 + 去前导 0)。
 BSTR vb6_StrSng(float x);
 // C30-10 第五十六刀: Str$(Double) / Str$(Boolean)。真 VB6 第二轮读数：

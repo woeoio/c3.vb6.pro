@@ -573,6 +573,11 @@ static const char* const kOD_Randomize[]   = { "0.0" };
             case Vb6Type::Double:
             case Vb6Type::Currency: callee = "vb6_StrDbl";  break;
             case Vb6Type::Boolean:  callee = "vb6_StrBool"; break;
+            // §11.264 (第二百八十二刀): 串槽。旧写法直接落 vb6_Str(int32_t) —— BSTR 是
+            // `wchar_t*`，与 int32_t 同宽，C 侧静默把**指针**当号（真机 P300 S01 读回
+            // " 5"，改前 C3 打的是 2117656520 这种地址值）。真机口径 = 严格数值解析
+            // （vb6_NumVal：非数值串 13、&H/1e3/前后空格照收）+ Double 格式化。
+            case Vb6Type::String:   callee = "vb6_StrStr";  break;
             default: break;
         }
     }
