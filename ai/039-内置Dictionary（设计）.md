@@ -18695,3 +18695,56 @@ vb6_VCmpNullVVal(vb6_StrV(vb6_VariantNull()), (-(vb6_StrCmpL(...) == 0)));
   都是 **13**（首参按 start 位解），C3 仍按 `(s1, s2, compare)` 错位，读 `Null/0` 与 `94`。
   这一格与 Null 传播无关（是位置权威 + start 位的严格数值转换），另开一刀。
 - `Str` 的串档按 `vb6_Val` 口径折（非数值串不报 13）；真机读数还没有，先挂账。
+
+### GA 首跑红：两处静态针（b19aa8d5 → 85ae9dc5）
+
+§11.262 的四条提交推上去之后，`VB6 C3 Regression` run 46368718365 的 23 个作业只红了两处，
+两处都是**静态针**（不是运行期读数）：`Tests (compile #2)` 的 `[STATIC] variant_i8_coverage`
+与 `Tests (syntax)` 的 `[CODEGEN-NOTE] variant_unbox_shapes`。作业日志用
+`gh run view --log-failed` 取 —— 本机 gh 一开始读不到登录态，是因为会话里 `LOCALAPPDATA` /
+`APPDATA` 两个环境变量是空的（置回 `%USERPROFILE%\AppData\Local` / `…\Roaming` 后它才认得
+keyring 里的账号）；`api.github.com/.../jobs/<id>/logs` 匿名拿是 **403**，不走那条。
+
+**一、`[STATIC] variant_i8_coverage`** —— `scripts/check_variant_i8_coverage.ps1` 是 vt 表的
+闭合 census：`src\rtl` 里每一张 `switch (<槽>.vt)` 的宿主函数，在 I8 / Decimal / I1 / UI2
+四档上各**要么进 must 名单并真写了那一臂、要么进 exempt 并写明理由**。本刀新写的 `vb6_StrV`
+两样都没做（名单里没名字，default 之外只有七臂），于是四档一起报「谁都没认领」：
+
+```
+FAIL V2/V3 src\rtl\core\vb6rtl\vb6rtl_string.c:1186 in vb6_StrV: a vt switch that is in
+     neither list for the VT_I8 档 -> it drops that 档 into default.
+（同形三条：VT_DECIMAL / VT_I1 / VT_UI2）
+```
+
+这不是「补一张纸」的问题：`vb6_StrV` 的 default 是 `vb6_Str(vb6_VariantToLong(n))`，
+VT_I8 超过 2^31 会在 `vb6_VariantToLong` 那一步抛 **94**，而 LongLong 的 `Str$` 该出
+`" 1099511627776"`。所以修的是档，不是名单：
+
+- `VT_I8` → `vb6_StrFromNumText(vb6_CStrLongLong(n.llVal))` —— 64 位直接格式化、不截断，
+  尾巴仍是「非负数前一个空格」那一条；
+- `VT_I1` / `VT_UI2` → `vb6_Str((int32_t)n.sbVal / n.usVal)`（值域落得进 Long，同一条尾巴）；
+- `vb6_StrV` 同时登记进 `$must` / `$decMust` / `$smMust` 三个名单（Decimal 那一臂本来就有）。
+
+复跑：`scripts\check_variant_i8_coverage.ps1` **PASS**，读数
+`switches 26 | I8 must 17 exempt 9 | DEC must 14 exempt 12 | I1 must 16 | UI2 must 16 exempt 10 | violations 0`。
+
+**二、`[CODEGEN-NOTE] variant_unbox_shapes`** —— 这一针钉的是「Variant 表达式进 Like 时先拆箱」
+（账 §56.40 的 C2440 族），原针是 `vb6_LikeX(vb6_VariantToString(`。本刀把拆箱从**发码站**搬进了
+**RTL 的 Null 感知入口**，同一格的发码因此变成：
+
+```c
+vb6_Bool_AssignFromVariant(&r, vb6_LikeNullV(vb6_VbVariantOps_GetS((void*)me),
+                                             vb6_VariantFromValue(vb6_BSTR_FromStr(L"a*")), 0));
+```
+
+形状变了，针跟着换（不是把判据放宽）：Present 改钉 `vb6_LikeNullV(vb6_VbVariantOps_GetS(`；
+Absent 的「裸 `vb6_Like(` + 未拆箱操作数」原样保留 —— `vb6_LikeNullV` 收的是 `vb6_VARIANT`、
+自己调 `vb6_CStrStrict`，C2440 族不会回来。本机按同一批夹具 `--emit-c` 复核：8 条 Present
+全在、3 条 Absent 全无。
+
+**回归**：`b285_null_like_format` x64 / x86 逐行 PASS；`b282` / `b283` / `b284` x64 PASS。
+
+**为什么会漏**：本刀提交前只跑了 `scripts\check_owned_temp_keeps.ps1` 与 b285，既没跑 vt 表
+census，也没在改完发码后把 `tests\run_tests.ps1` 里引用旧形状的针逐条对过 ——
+`variant_unbox_shapes` 不在 b285 那 6 枚针里，所以它是「别人家的针」，只被 CI 看见。以后
+改发码形状，同轮把既有形状针全找一遍；新增或改写 vt 表，同轮跑 `check_variant_i8_coverage.ps1`。
