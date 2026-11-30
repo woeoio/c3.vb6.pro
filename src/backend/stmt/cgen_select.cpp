@@ -160,14 +160,28 @@ void CCodeGen::visit(SelectCaseStmt& node) {
         }
         if (nilLabel256) break;
     }
+    // 第二百九十刀 (§11.272): 主语是**真 Variant 槽**（局部/模块里的 Variant 变量名）才整枚承载。
+    // 只在**标识符主语**上问 —— 未登记的 COM 成员（`tv1.Caption`）虽然 inferExprType 也答 Variant，
+    // 但它们的解包档由 resolveComValue 那一处决定（第311/319 刀的既有形状），一旦改道成整枚
+    // `vb6_VariantFromComResult(vb6_ComCall(...))`，宿主对那个名只认专属 getter ⇒ 实测 P-* 那一族
+    // 直接 438 崩（CI `test_ctrlprop`）。这一问必须在 emitExpr **之前**、且看 AST 名字而不是
+    // 解包后的 C 文本（后者本身就带 VariantFrom* 前缀，会自己把自己答成槽）。
+    bool subjIsVariantSlot = false;
+    if (node.testExpr && node.testExpr->kind == ASTNodeKind::IdentifierExpr) {
+        const auto& idSubj = static_cast<const IdentifierExpr&>(*node.testExpr);
+        std::string idSubjLower = idSubj.name;
+        std::transform(idSubjLower.begin(), idSubjLower.end(), idSubjLower.begin(), ::tolower);
+        subjIsVariantSlot = knownVariantVars_.count(idSubjLower) > 0
+            || isVariantSlot(idSubj.name, nullptr);
+    }
     const bool wantVariantCarrier = !isStringSelect && !isFloatSelect
         && (slotLabel || dateBuiltinSubj196 || nilLabel256
-            // 第二百九十刀 (§11.272): 主语静态类型就是 Variant ⇒ 一律整枚承载、逐项 VarCmp。
+            // 第二百九十刀 (§11.272): 主语静态类型就是 Variant 且是**真槽** ⇒ 一律整枚承载、逐项 VarCmp。
             // 真机 P314 读数：Variant 主语运行期为 Null 时，定型标签（1 / Is > 1 / 1 To 5 / 1,2）
             // 一个都不命中、直接 Case Else，且 **Err=0**；旧的 `int32_t t = vb6_VariantToLong(x)`
             // 会在进链前抛 94（S01/S02/S05/S10/S16 五格）。放开这一档后无标签的
             // `Select Case x / Case Else` 也不再发 ToLong（S10 的 94 同根）。
-            || testType == Vb6Type::Variant);
+            || (subjIsVariantSlot && testType == Vb6Type::Variant));
 
     emitExpr(*node.testExpr);
     if (isComMarker_) {

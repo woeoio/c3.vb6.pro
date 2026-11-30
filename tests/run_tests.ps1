@@ -6123,15 +6123,14 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "b594_variantselect" "$Tests\b594_variantselect.bas" $b594Needles
     Add-BasTest "b594_variantselect_x86" "$Tests\b594_variantselect.bas" $b594Needles -Arch "x86"
     # 发码针：三种返回档（String / 数值 / Private）都进同一枚 Variant 解包出口。
-    # 第二百九十刀 (§11.272)：数值那档的主语是**Variant 返回值** ⇒ 现在整枚承载、逐项 VarCmp
-    # （真机 P314：Variant 主语为 Null 时定型标签一个都不命中且 Err=0，旧的 ToLong 会先抛 94），
-    # 于是这一行从 `int32_t … = vb6_VariantToLong(vb6_NPick());` 改成整枚槽直拷；标签临时量
-    # 占掉下一个序号 ⇒ Private 那档的临时量编号顺延到 _vb6_select_3。
+    # 第二百九十刀 (§11.272)：这一份的主语是**函数返回值**（`vb6_NPick()`），不是 Variant 变量槽，
+    # 所以它仍走旧型 `int32_t … = vb6_VariantToLong(vb6_NPick());` —— 本刀只把「真 Variant 槽」
+    # 那一档改成整枚承载（槽以外会改道 resolveComValue ⇒ `tv1.Caption` 实测 438 崩）。
     Test-EmitcShape 'b594_variantselect_shape' @(
         "$Tests\b594_variantselect.bas") @(
         'BSTR _vb6_select_0 = vb6_VariantToString(vb6_VPick());',
-        'vb6_VARIANT _vb6_select_1 = vb6_NPick();',
-        'BSTR _vb6_select_3 = vb6_VariantToString(vb6_PPick());'
+        'int32_t _vb6_select_1 = vb6_VariantToLong(vb6_NPick());',
+        'BSTR _vb6_select_2 = vb6_VariantToString(vb6_PPick());'
     )
     # 反针：病形本体 = 三枚裸调用赋值（修复前那台的产物逐枚对得上这里）。
     Test-EmitcAbsent 'b594_variantselect_lesion' @(

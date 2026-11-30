@@ -209,8 +209,10 @@ $r24skip = N 'if \(isVariantSelect && !isDateSelect\) \{' $sel
 if ($r24skip -ne 1) { $fail += ('R24 date carrier beats variant carrier = ' + $r24skip + ' (want 1)') }
 $r24cd = N 'lt190 == Vb6Type::Variant\) return "vb6_CDate\("' $sel
 if ($r24cd -ne 1) { $fail += ('R24 Variant label -> vb6_CDate = ' + $r24cd + ' (want 1)') }
+# 第二百九十刀 (§11.272): 承载档多了一条「主语是真 Variant 槽」⇒ `dateLabelPresent` 不再参与
+# 那条闸（它原本只跟 `testType == Variant &&` 绑定，已被新条款完全包含）—— 读点 5 → 4。
 $r24dl = N 'dateLabelPresent' $sel
-if ($r24dl -ne 5) { $fail += ('R24 dateLabelPresent reads = ' + $r24dl + ' (want 5 = decl + two sets + gate + comment)') }
+if ($r24dl -ne 4) { $fail += ('R24 dateLabelPresent reads = ' + $r24dl + ' (want 4 = decl + two sets + comment)') }
 $r24cp = N 'inferExprType\(\*lbl\) == Vb6Type::Date\) return "vb6_VarCmp"' $sel
 if ($r24cp -ne 1) { $fail += ('R24 Date label -> vb6_VarCmp = ' + $r24cp + ' (want 1)') }
 # R25: b216 夹具两台在跑。

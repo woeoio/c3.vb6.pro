@@ -153,7 +153,7 @@ foreach ($fn in @('vb6_VarCmpEq(', 'vb6_VarCmpGe(', 'vb6_VarCmpLe(', 'vb6_VarCmp
     $hardN += @([regex]::Matches($select, [regex]::Escape($fn))).Count
 }
 $boolN = @([regex]::Matches($select, '"vb6_VariantToBool\("')).Count
-$varCarN = @([regex]::Matches($select, '\|\| testType == Vb6Type::Variant\)')).Count
+$varCarN = @([regex]::Matches($select, 'subjIsVariantSlot && testType == Vb6Type::Variant')).Count
 $wantN = @([regex]::Matches($select, 'wantVariantCarrier')).Count
 if ($carrierN -ne 1) { $bad += ('R6 mixed carrier type tempType = "vb6_VARIANT" = ' + $carrierN + ' (want exactly 1)') }
 if ($packCallN -ne 1) { $bad += ('R6 label packer wrapVariantValue(ast, expr) = ' + $packCallN + ' (want exactly 1: one reuse of the shared packer)') }
@@ -164,7 +164,7 @@ if ($selN -ne 1) { $bad += ('R6 "vb6_VarSelCmp" prefix literal = ' + $selN + ' (
 if ($fallN -ne 3) { $bad += ('R6 "vb6_VarCmp" prefix literal = ' + $fallN + ' (want exactly 3: Variant-slot label arm + Date label arm + §11.256 Null-capable subject/label arm)') }
 if ($prefixN -ne 4) { $bad += ('R6 cmpPrefix( use sites = ' + $prefixN + ' (want exactly 4: Case Is / range low / range high / exact))') }
 if ($boolN -ne 1) { $bad += ('R6 quoted vb6_VariantToBool( emit = ' + $boolN + ' (want exactly 1: the bare Case Is arm)') }
-if ($varCarN -ne 1) { $bad += ('R6 the carrier decision asks "|| testType == Vb6Type::Variant)" = ' + $varCarN + ' times (want exactly 1: 第二百九十刀 把 Variant 主语一律整枚承载)') }
+if ($varCarN -ne 1) { $bad += ('R6 the carrier decision asks subjIsVariantSlot && testType == Vb6Type::Variant = ' + $varCarN + ' times (want exactly 1: 第二百九十刀 只把真 Variant 槽整枚承载)') }
 if ($wantN -ne 3) { $bad += ('R6 wantVariantCarrier sites = ' + $wantN + ' (want exactly 3: declaration + resolveComValue branch + isVariantSelect gate)') }
 
 # ---- R7: 第324刀（账 #606）= 标签本身就是整枚 Variant 槽那一档 ----
