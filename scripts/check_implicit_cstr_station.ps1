@@ -248,10 +248,18 @@ if ($slotSites.Count -ne 4 -or (($slotSites | Sort-Object -Unique) -join ',') -n
               ' (' + (($slotSites | Sort-Object -Unique) -join ', ') +
               ') —— 位号被抄了第二遍, §B176 形② 就是这么长回来的')
 }
-$arityN = @([regex]::Matches($util, 'firstArgType\s*==\s*Vb6Type::String')).Count
+$arityN = @([regex]::Matches($util, 'if \(argc == 3\) return 2;')).Count
 if ($arityN -ne 1) {
-    $viol += ('R9 cgen_util_type.cpp 里「首参是不是串」那一问出现 ' + $arityN +
+    $viol += ('R9 cgen_util_type.cpp 里「三参形的 needle 位」那一答出现 ' + $arityN +
               ' 次, 应为 1 次 —— InStr 的位号只能有一位主人')
+}
+# §11.263 (第二百八十一刀): 「首参是不是串」那一问已退休 —— 三参形恒为 (Start, String1,
+# String2)，按类型重排会把 `InStr("ab","b",1)` 这种该 13 的语料静默跑通（真机 P299）。
+# 位号现在只由上面那一条结构答给出；这一问再长回来就是第二位主人。
+$typeQ = @([regex]::Matches($util, 'firstArgType\s*==\s*Vb6Type::String')).Count
+if ($typeQ -ne 0) {
+    $viol += ('R9 cgen_util_type.cpp 里「首参是不是串」那一问应随 §11.263 退休 (0 次), 实为 ' +
+              $typeQ + ' 次 —— 位号又有了第二位主人')
 }
 $slotWantsWant = @('cgen_expr_call_arg_variant.inc', 'cgen_expr_call_builtin_fixup.inc') -join ','
 

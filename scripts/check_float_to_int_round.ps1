@@ -1886,8 +1886,17 @@ foreach ($k261c in @('if (callee == "vb6_InStrV" && rtParamType == "vb6_VARIANT"
                      'i + 1 == needle', 'boxToVariant(node.positional[i].get(), argVal)')) {
     if (-not $argv259.Contains($k261c)) { $bad += ("S64 字符串位没整槽装箱: " + $k261c) }
 }
-foreach ($k261d in @('if (callee == "vb6_InStrV")', 'args[0] + ", " + args[1] + ", " + args[2] + ", " + cmpDefault')) {
+# §11.263: 缺省 start/compare 仍按 VB 位号拼，但拼在 **argList** 上而不是重建
+# args[0..2] —— 重建会把 §B164 落在 argList 上的 `_own_N` 提名抹掉（needle 的现造串
+# 就没人 free 了）。三条真子串各钉一段：两参形补 "1, "、三参形补 cmpDefault、
+# Start 位统一过 instrStartWrap。
+foreach ($k261d in @('if (callee == "vb6_InStrV")',
+                     'argList = "1, " + argList + ", " + cmpDefault;',
+                     'argList = instrStartWrap(argList + ", " + cmpDefault);')) {
     if (-not $fix259.Contains($k261d)) { $bad += ("S64 缺省 start/compare 没按 VB 位号拼: " + $k261d) }
+}
+if ($fix259.Contains('args[0] + ", " + args[1] + ", " + args[2] + ", " + cmpDefault')) {
+    $bad += 'S64 又回到按 args[] 重建实参 —— 那会抹掉 §B164 的 _own_N 提名'
 }
 if (-not $inc260.Contains('vb6_InStrV(')) { $bad += 'S64 派生前缀表没重跑' }
 if (@([regex]::Matches($runnerText, 'b284_instr_null\\B284Res\.vbp')).Count -ne 2) {
