@@ -17564,7 +17564,12 @@ if ($Category -in @("all", "syntax")) {
         # 第七十六刀 (§B224): Double 目标改走「Null ⇒ 94 且目标不变」的严格出口
         "vb6_Dbl_AssignFromVariant(&d, VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem);",
         "l = vb6_ChkLong(vb6_VariantToLong(VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem));",
-        "vb6_LikeX(vb6_VariantToString(",
+        # §11.262 (第二百八十刀): Variant 操作数的 Like 改走 Null 感知入口 —— 拆箱（CStr 宽口径）
+        # 从发码站搬进了 RTL 的 vb6_LikeNullV，所以这一针从 `vb6_LikeX(vb6_VariantToString(`
+        # 换成新形状。旧针在 b19aa8d5 首跑就红（[CODEGEN-NOTE] variant_unbox_shapes missing）；
+        # 口径没改宽：Absent 里「裸 vb6_Like( + 未拆箱操作数」仍然钉着（vb6_LikeNullV 收的是
+        # vb6_VARIANT，自己调 vb6_CStrStrict，C2440 族不会回来）。
+        "vb6_LikeNullV(vb6_VbVariantOps_GetS(",
         "vb6_Num_Mod(vb6_VariantToLong(",
         "vb6_Pow(vb6_VariantToDouble(",
         "vb6_PA_SetLong(_pa_1, 0, vb6_VariantToLong(") @(
