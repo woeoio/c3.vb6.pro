@@ -132,4 +132,6 @@ Public Sub Main()
     Err.Clear: v = Empty
     v = IsNumeric("5")
     Debug.Print "N25|" & D(v) & "|" & CStr(Err.Number)
+
+    Debug.Print "B288-DONE"
 End Sub
