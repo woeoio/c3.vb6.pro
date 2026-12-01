@@ -556,3 +556,131 @@ intptr_t __stdcall vb6_di_ord_740(intptr_t pIDLFolder, intptr_t cIDL, intptr_t a
     if (pfn) return pfn(pIDLFolder, cIDL, apIDL, pDataInner, ppDataObject);
     return 0;
 }
+
+/* ------------------------------------------------------------------
+ * 账 §11.286: cTaskDialog 工程（真实世界工程 cTaskDialog.vbp）用到的 Declare。
+ * 每一枚都按**规范 ABI**手写：参数一律 intptr_t（x86/x64 均为指针尺寸），
+ * 转发给真实平面 API；一律延迟 GetProcAddress，避免把 comctl32 v6 / gdiplus
+ * 变成加载期依赖（任务对话框在没有 v6 清单的宿主里也要能起来）。
+ * 这 16 枚此前不在生成面包里，链接期报 LNK2019：
+ *   TaskDialogIndirect / TaskDialog / LoadImageA / ShellExecuteW /
+ *   EnumChildWindows / RegOpenKeyExW / RegQueryValueExW / CreateActCtxW /
+ *   ActivateActCtx / DeactivateActCtx / ReleaseActCtx / MessageBeep /
+ *   CreateIconFromResource / CreateIconFromResourceEx /
+ *   LookupIconIdFromDirectoryEx / GdipCreateHBITMAPFromBitmap
+ * 工程里同一枚 Declare 有 x86/x64 两套声明（BSTR 与 intptr_t 之别），两种在
+ * ABI 上都是"一个指针尺寸的槽"，所以这里统一 intptr_t（x86 装饰名 @字节数不变）。
+ * ------------------------------------------------------------------ */
+static void* vb6_di_ctd_proc(const wchar_t* dll, const char* name) {
+    HMODULE m = GetModuleHandleW(dll);
+    if (!m) m = LoadLibraryW(dll);
+    return m ? (void*)GetProcAddress(m, name) : NULL;
+}
+
+intptr_t __stdcall vb6_di_TaskDialogIndirect(intptr_t cfg, intptr_t pnButton, intptr_t pnRadio, intptr_t pfVerify) {
+    typedef HRESULT (WINAPI *fn_t)(const void*, int*, int*, BOOL*);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"comctl32.dll", "TaskDialogIndirect");
+    if (!fn) return (intptr_t)0x80004001L;   /* E_NOTIMPL: comctl32 v5 没有这一枚 */
+    return (intptr_t)fn((const void*)cfg, (int*)pnButton, (int*)pnRadio, (BOOL*)pfVerify);
+}
+intptr_t __stdcall vb6_di_TaskDialog(intptr_t hParent, intptr_t hInst, intptr_t title, intptr_t mainInstr,
+                                     intptr_t content, intptr_t buttons, intptr_t icon, intptr_t pnButton) {
+    typedef HRESULT (WINAPI *fn_t)(HWND, HINSTANCE, LPCWSTR, LPCWSTR, LPCWSTR, int, LPCWSTR, int*);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"comctl32.dll", "TaskDialog");
+    if (!fn) return (intptr_t)0x80004001L;
+    return (intptr_t)fn((HWND)hParent, (HINSTANCE)hInst, (LPCWSTR)title, (LPCWSTR)mainInstr,
+                        (LPCWSTR)content, (int)buttons, (LPCWSTR)icon, (int*)pnButton);
+}
+intptr_t __stdcall vb6_di_LoadImageA(intptr_t hInst, intptr_t lpsz, intptr_t type,
+                                     intptr_t cx, intptr_t cy, intptr_t flags) {
+    typedef HANDLE (WINAPI *fn_t)(HINSTANCE, LPCSTR, UINT, int, int, UINT);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"user32.dll", "LoadImageA");
+    if (!fn) return 0;
+    return (intptr_t)(uintptr_t)fn((HINSTANCE)hInst, (LPCSTR)lpsz, (UINT)type, (int)cx, (int)cy, (UINT)flags);
+}
+intptr_t __stdcall vb6_di_ShellExecuteW(intptr_t hWnd, intptr_t lpOperation, intptr_t lpFile,
+                                        intptr_t lpParameters, intptr_t lpDirectory, intptr_t nShowCmd) {
+    typedef HINSTANCE (WINAPI *fn_t)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"shell32.dll", "ShellExecuteW");
+    if (!fn) return 0;
+    return (intptr_t)(uintptr_t)fn((HWND)hWnd, (LPCWSTR)lpOperation, (LPCWSTR)lpFile,
+                                   (LPCWSTR)lpParameters, (LPCWSTR)lpDirectory, (INT)nShowCmd);
+}
+intptr_t __stdcall vb6_di_EnumChildWindows(intptr_t hwndParent, intptr_t lpEnumFunc, intptr_t lParam) {
+    typedef BOOL (WINAPI *fn_t)(HWND, WNDENUMPROC, LPARAM);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"user32.dll", "EnumChildWindows");
+    if (!fn) return 0;
+    return (intptr_t)fn((HWND)hwndParent, (WNDENUMPROC)lpEnumFunc, (LPARAM)lParam);
+}
+intptr_t __stdcall vb6_di_RegOpenKeyExW(intptr_t hKey, intptr_t lpSubKey, intptr_t ulOptions,
+                                        intptr_t samDesired, intptr_t phkResult) {
+    typedef LONG (WINAPI *fn_t)(HKEY, LPCWSTR, DWORD, REGSAM, PHKEY);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"advapi32.dll", "RegOpenKeyExW");
+    if (!fn) return (intptr_t)ERROR_PROC_NOT_FOUND;
+    return (intptr_t)fn((HKEY)hKey, (LPCWSTR)lpSubKey, (DWORD)ulOptions, (REGSAM)samDesired, (PHKEY)phkResult);
+}
+intptr_t __stdcall vb6_di_RegQueryValueExW(intptr_t hKey, intptr_t lpValueName, intptr_t lpReserved,
+                                           intptr_t lpType, intptr_t lpData, intptr_t lpcbData) {
+    typedef LONG (WINAPI *fn_t)(HKEY, LPCWSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"advapi32.dll", "RegQueryValueExW");
+    if (!fn) return (intptr_t)ERROR_PROC_NOT_FOUND;
+    return (intptr_t)fn((HKEY)hKey, (LPCWSTR)lpValueName, (LPDWORD)lpReserved, (LPDWORD)lpType,
+                        (LPBYTE)lpData, (LPDWORD)lpcbData);
+}
+intptr_t __stdcall vb6_di_CreateActCtxW(intptr_t pActCtx) {
+    typedef HANDLE (WINAPI *fn_t)(const void*);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"kernel32.dll", "CreateActCtxW");
+    if (!fn) return (intptr_t)(uintptr_t)INVALID_HANDLE_VALUE;
+    return (intptr_t)(uintptr_t)fn((const void*)pActCtx);
+}
+intptr_t __stdcall vb6_di_ActivateActCtx(intptr_t hActCtx, intptr_t lpCookie) {
+    typedef BOOL (WINAPI *fn_t)(HANDLE, ULONG_PTR*);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"kernel32.dll", "ActivateActCtx");
+    if (!fn) return 0;
+    return (intptr_t)fn((HANDLE)hActCtx, (ULONG_PTR*)lpCookie);
+}
+intptr_t __stdcall vb6_di_DeactivateActCtx(intptr_t dwFlags, intptr_t lpCookie) {
+    typedef BOOL (WINAPI *fn_t)(DWORD, ULONG_PTR);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"kernel32.dll", "DeactivateActCtx");
+    if (!fn) return 0;
+    return (intptr_t)fn((DWORD)dwFlags, (ULONG_PTR)lpCookie);
+}
+void __stdcall vb6_di_ReleaseActCtx(intptr_t hActCtx) {
+    typedef void (WINAPI *fn_t)(HANDLE);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"kernel32.dll", "ReleaseActCtx");
+    if (fn) fn((HANDLE)hActCtx);
+}
+intptr_t __stdcall vb6_di_MessageBeep(intptr_t wType) {
+    typedef BOOL (WINAPI *fn_t)(UINT);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"user32.dll", "MessageBeep");
+    if (!fn) return 0;
+    return (intptr_t)fn((UINT)wType);
+}
+intptr_t __stdcall vb6_di_CreateIconFromResourceEx(intptr_t presbits, intptr_t dwResSize, intptr_t fIcon,
+                                                   intptr_t dwVer, intptr_t cxDesired, intptr_t cyDesired,
+                                                   intptr_t Flags) {
+    typedef HICON (WINAPI *fn_t)(PBYTE, DWORD, BOOL, DWORD, int, int, UINT);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"user32.dll", "CreateIconFromResourceEx");
+    if (!fn) return 0;
+    return (intptr_t)(uintptr_t)fn((PBYTE)presbits, (DWORD)dwResSize, (BOOL)fIcon, (DWORD)dwVer,
+                                   (int)cxDesired, (int)cyDesired, (UINT)Flags);
+}
+intptr_t __stdcall vb6_di_CreateIconFromResource(intptr_t presbits, intptr_t dwResSize, intptr_t fIcon, intptr_t dwVer) {
+    typedef HICON (WINAPI *fn_t)(PBYTE, DWORD, BOOL, DWORD);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"user32.dll", "CreateIconFromResource");
+    if (!fn) return 0;
+    return (intptr_t)(uintptr_t)fn((PBYTE)presbits, (DWORD)dwResSize, (BOOL)fIcon, (DWORD)dwVer);
+}
+intptr_t __stdcall vb6_di_LookupIconIdFromDirectoryEx(intptr_t presbits, intptr_t fIcon, intptr_t cxDesired,
+                                                      intptr_t cyDesired, intptr_t Flags) {
+    typedef int (WINAPI *fn_t)(PBYTE, BOOL, int, int, UINT);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"user32.dll", "LookupIconIdFromDirectoryEx");
+    if (!fn) return 0;
+    return (intptr_t)fn((PBYTE)presbits, (BOOL)fIcon, (int)cxDesired, (int)cyDesired, (UINT)Flags);
+}
+intptr_t __stdcall vb6_di_GdipCreateHBITMAPFromBitmap(intptr_t bitmap, intptr_t hbmReturn, intptr_t background) {
+    typedef int (WINAPI *fn_t)(void*, HBITMAP*, DWORD);
+    fn_t fn = (fn_t)vb6_di_ctd_proc(L"gdiplus.dll", "GdipCreateHBITMAPFromBitmap");
+    if (!fn) return 2;   /* GdiplusNotInitialized 同档 */
+    return (intptr_t)fn((void*)bitmap, (HBITMAP*)hbmReturn, (DWORD)background);
+}

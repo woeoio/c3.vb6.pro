@@ -15518,6 +15518,20 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "I06|v=o(2) late-bound named class|vt=3[20]|0|[]")
     Test-Vbp 'b315_iface_default_member' "$Tests\b315_iface_default_member\B315Res.vbp" $b315Needles
     Test-Vbp 'b315_iface_default_member_x86' "$Tests\b315_iface_default_member\B315Res.vbp" $b315Needles -Arch "x86"
+    # §11.286（第三百零五刀）: 编真工程 cTaskDialog 挖出的两个发码洞。
+    #   A) `VBA.DateTime.Day(dt)` 三段路径（VBA / DateTime / Day）—— 旧码只折
+    #      `VBA.Interaction.*`，其余子模块掉宿主伪对象 ⇒ `vb6_VBA_DateTime.Day(...)` C2065。
+    #   B) `Const B = (A + 1)` 兄弟 Const 链 —— A 不在符号表的 hasConstValue 里 ⇒
+    #      回退 Variant 算式 ⇒ VARIANT 结构 ⇒ `Select Case NM.code` 比结构 C2088/C2440。
+    # 真机 P348 四格，x64/x86 逐行相同。
+    $b316Needles = @(
+        "A01|VBA.DateTime.*|2024/3/5 7:8:9|0",
+        "A02|VBA.Strings.Mid/VBA.Conversion.CInt|bcd|42|0",
+        "A03|Select Case sibling-const chain|hit|0",
+        "A04|const arithmetic|999|0",
+        "B316Main-DONE")
+    Test-Vbp 'b316_vba_submodule_const' "$Tests\b316_vba_submodule_const\B316Res.vbp" $b316Needles
+    Test-Vbp 'b316_vba_submodule_const_x86' "$Tests\b316_vba_submodule_const\B316Res.vbp" $b316Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

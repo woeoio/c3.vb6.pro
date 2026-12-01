@@ -703,6 +703,13 @@ void CCodeGen::visit(ConstDecl& node) {
         int64_t cv091d = 0;
         if (tryEvalConstInt(node.value.get(), cv091d)) {
             std::string folded = "(" + std::to_string(cv091d) + ")";
+            // §11.286: 折叠过的值要留给**后面的兄弟 Const** 再折 —— DTN_DATETIMECHANGE =
+            // (DTN_FIRST + 1) 的 DTN_FIRST 在符号表里没有 hasConstValue，只有这张表能答。
+            {
+                std::string low091d = node.name;
+                for (auto& c : low091d) c = (char)tolower(c);
+                moduleIntConstValues_[low091d] = cv091d;
+            }
             if (isPublicModuleDecl(node)) {
                 h_.emitLine("#define " + cName + " " + folded);
             } else {

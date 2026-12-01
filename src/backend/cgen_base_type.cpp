@@ -1072,6 +1072,21 @@ bool CCodeGen::tryEvalConstInt(ASTNode* expr, int64_t& result) {
             result = sym->constIntValue;
             return true;
         }
+        // §11.286: 工程内**已折叠过**的整型 Const —— 符号表对私有模块级 Const 不一定
+        // 带 hasConstValue，但发码这一层在 cgen_decl.cpp 里为可折叠的 Const 存了一份
+        // moduleIntConstValues_。cTaskDialog 的 `Private Const DTN_DATETIMECHANGE =
+        // (DTN_FIRST + 1)` 就靠这一格：DTN_FIRST 是兄弟 Const（`(H_MAX - 760&)`），
+        // 两条路都查不到它 ⇒ 回退整式发码 ⇒ `vb6_VarAddV(...)` 把 Long 常量发成
+        // VARIANT 结构 ⇒ 使用处的 `Select Case NM.code` 比结构 (C2088/C2440)。
+        {
+            std::string low = id->name;
+            for (auto& c : low) c = (char)tolower(c);
+            auto itMod = moduleIntConstValues_.find(low);
+            if (itMod != moduleIntConstValues_.end()) {
+                result = itMod->second;
+                return true;
+            }
+        }
         return false;
     }
     default:
