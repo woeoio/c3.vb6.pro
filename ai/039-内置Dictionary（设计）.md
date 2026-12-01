@@ -20499,3 +20499,70 @@ X18–X20 是本刀新量的**写语境**三格（P339 原表十七格，加上�
 3. **写语境的非裸名接收者**：链上取回（`vb6_ComGetObjectProp(…)`）、With 载体、模块级
    `Public gObj.P = x` 都没接闸；右值/接收者的求值次序在这些形态下未量。
 4. **UDT 字段的写语境**（`Set u.o = …` 之后的读已覆盖，写仍走旧码）与类实例字段槽。
+
+---
+
+## §11.284 第三百零二刀：类 Property Get 返回槽（`c.Prop` 声明 As Object）
+
+### 起因：上一刀的「已覆盖」是错的
+
+§11.283 把这形登记成「由 `isObjectValueSlot` 的零参臂覆盖」，并给了个错理由（「VB6Mini 编不了类模块」）。
+P340 把两条都推翻了：`.vbp` 里写 `Class=Class1; Class1.cls`，VB6Mini `/make` **exit=0**，类模块照编；
+而同一份源码交给 C3 是 **C2440**（`vb6_Abs(vb6_Class1_prop_get_Prop(c))`，`void*` 进 `vb6_Abs`）。
+零参臂只认 `CallExpr`（`F()`）—— `c.Prop` 是**成员访问**，根本没进去。
+
+### P340：十九格（VB6Mini，`P340.{bas,cls,vbp}`）
+
+| 格 | 源码（`Class1.Prop` 返回 `mObj`，可为 Nothing / 活 Collection） | 真机 |
+|---|---|---|
+| G01/G02 | `n = Abs(c.Prop)` | 91 / 450（n=7） |
+| G03/G04 | `n = Len(c.Prop)` | 91 / 450（n=7） |
+| G05/G06 | `s = c.Prop & "x"` | 91 / 450（s=[Z]） |
+| G07/G08 | `n = c.Prop + 1` | 91 / 450（n=7） |
+| G09/G10 | `v = Empty: v = c.Prop` | **vt=0** + 91 / 450 |
+| G11/G12 | `v = Empty: Set v = c.Prop` | **vt=9** + 0 / 0 |
+| G13/G14 | `v = 7: v = c.Prop` | **vt=0[]** + 91 / 450 |
+| G15/G16 | `v = 7: v = GetObj()` / `v = GetLive()` | **vt=0[]** + 91 / 450 |
+| G17 | `v = 7: v = Boom()`（自定义 raise 5） | **vt=2[7]** + 5 |
+| G18/G19 | `v = 7: v = Abs(lObj)` / `Int(lObj)` | **vt=2[7]** + 450 |
+
+三条口径：
+
+1. **四站（Abs / Len / `&` / `+`）是值站口径**：Nothing ⇒ 91、活对象 ⇒ 450，目标一字不写 ——
+   与字面 `Nothing`（13）、变体载体（438/13）都不是一档。
+2. **Variant 目标分 Set / 不带 Set**：不带 Set ⇒ 先清目标（vt=0）再取值，报 91/450；
+   带 Set ⇒ vt=9、err=0。G13/G14 证明「清」不是「保持」——v 预置 7 也变空。
+3. **但「清」只属于这一站**：`v = Boom()` / `v = Abs(lObj)` 是 **vt=2[7] 保持**（G17–G19）。
+   旧形 `v = vb6_VariantFromValue(<void*>)` 把 G09–G16 全发成静默 vt=9。
+
+### 代码
+
+- `isObjectValueSlot`（`cgen_util_type.cpp`）：`MemberAccessExpr` 支增**类实例的 Property Get** ——
+  `inferClassTypeOfExpr` 拿到类名，再查类符号的 `memberReturnTypes`（只收 Function/PropertyGet，
+  字段不入表），成员名那格答 `object` 即接。UDT 字段那一支保持原样（先查 `knownUdtVars_`）。
+- RTL 新出口 `vb6_ObjectScalarVariant(void*)`（`vb6rtl.c` + `vb6rtl_builtin.h`）：
+  复用 `vb6_ObjectRequireScalar` 报 91/450，然后交回 `vb6_VariantEmpty()`。
+  返回侧所有权 = **owned**，已登进 `owned_temp_keeps_164.txt` 与 `owned_temp_keeps.hpp`
+  的 GENERATED-OWNED-EXITS / `kOwnedVariant`（`check_owned_temp_keeps` K13/K13c 双向对账）。
+- 发码（`cgen_assign_value_sem.inc` 的 Variant 目标支，排在既有的「右值可能 raise ⇒ 保持目标」
+  那一支**之前**）：右值是**非标识符**的对象值槽、且目标是一个裸标识符时，发
+  `vb6_VariantClear(&target); target = vb6_ObjectScalarVariant((void*)(<右值>));` ——
+  先清后取，raise 展开跳走时目标正落在 Empty（与 G13/G14 逐字相同）。
+
+### 夹具与门禁
+
+- `tests/b312_propget_object_slot`（`B312Main.bas` + `B312Cls.cls` + `B312Res.vbp`，十九格），
+  x64 / x86 逐行与 P340 相同（含 `Err.Description` 文本）。已接 `run_tests.ps1` 的 `$b312Needles`。
+- 本机 PASS：`check_owned_temp_keeps`（补 owned 登记后）、`check_object_slot_boxing`、
+  `check_sa_access`、`check_variant_to_string_authority`、`check_com_latebind_guard`。
+- 存量复验（本机）：b310 19 格、b311 20 格、b446 负控（1 声 miss）、`acc_fam` 全部未动。
+
+### 仍开着
+
+1. **裸对象变量**（`v = lObj`，不带 Set）那一形没量 —— 本刀只接非标识符槽，
+   IdentifierExpr 仍走旧码（`vb6_VariantFromValue`）。
+2. **类字段**（`Public o As Object`）的对象槽没接：`memberReturnTypes` 只收方法/属性，字段走
+   `classFieldKind`，那一档未量。
+3. **Variant 槽形目标**（数组元素 `a(i) = c.Prop`、UDT 的 Variant 字段）未量 —— 本刀的清闸
+   只开给裸标识符目标。
+4. 接口 / 实现类那一族的 Property Get（`vb6_IFoo_prop_get_X`）与早期绑定属性未量。
