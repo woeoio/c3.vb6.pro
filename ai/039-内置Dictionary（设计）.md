@@ -20566,3 +20566,62 @@ P340 把两条都推翻了：`.vbp` 里写 `Class=Class1; Class1.cls`，VB6Mini 
 3. **Variant 槽形目标**（数组元素 `a(i) = c.Prop`、UDT 的 Variant 字段）未量 —— 本刀的清闸
    只开给裸标识符目标。
 4. 接口 / 实现类那一族的 Property Get（`vb6_IFoo_prop_get_X`）与早期绑定属性未量。
+
+---
+
+## §11.285 第三百零三刀：裸对象变量进 Variant（`v = lObj`，不带 Set）
+
+### 真机读数（VB6Mini P341/P342/P343/P344）
+
+| 格 | 形 | 真机 |
+|---|---|---|
+| P341 G01 / P343 K07 | `v = 7: v = nObj`（Nothing） | **vt=2[7] 保持** + 91 |
+| P341 G02 / P343 K04 | `v = 7: v = lObj`（活 Collection） | **vt=2[7] 保持** + 450 |
+| P341 G03/G04 | `v = Empty` 起步 | vt=0 + 91 / 450 |
+| P341 G05/G06 | 带 `Set` | vt=9 + 0 |
+| P341 G07 / P343 K01 | `v = dObj`（`As Object`，类**有**默认成员） | **vt=3[42]** + 0（默认成员被取出） |
+| P343 K09 | `v = tObj`（`As CDef` 静态类变量，类有默认成员） | vt=2[7] 保持 + **450** |
+| P344 Q01 | `v = pObj`（`As Object`，类**无**默认成员） | vt=2[7] 保持 + **438** |
+| P344 Q02 | `v = pTyped`（`As CPlain` 静态类，无默认成员） | vt=2[7] 保持 + 438 |
+| P341 G09 | `v = 7: v = Nothing`（字面量） | **vt=0** + 91（**先清目标**） |
+
+四条口径：
+
+1. **裸对象变量这一站 Raise 时目标一个字都不写**（vt=2[7] / vt=8[S] 全部原样）——
+   与 §11.284 的 Property Get 槽正好相反（那一站 G13/G14 是先清成 vt=0 再报）。
+2. 三档错误号按对象静态/动态档分：Nothing ⇒ **91**、活对象无默认成员 ⇒ **450**、
+   工程类实例（宿主伪对象，无 IDispatch 默认成员）⇒ **438**。
+3. `v = Nothing` **字面量**是另一站：先清目标再 91（G09 的 vt=0）。
+4. `Set` 那一档不受影响（vt=9 + err=0）。
+
+### 代码
+
+- RTL 新出口 `vb6_ObjectBareVariant(vb6_VARIANT* t, void* p)`（`vb6rtl.c` + `vb6rtl_builtin.h`）：
+  `p==NULL` ⇒ 报 91、**不碰 t**；否则问 `vb6_ComGetDefaultValue`：答值 ⇒ 换目标
+  （`vb6_VariantAssign`），答空 ⇒ 报 450、不碰 t。宿主伪对象在 `vb6_ComGetDefaultValue`
+  里本来就答 NULL 并报 438（真机 P344 正是 438），所以工程类实例那一档自然落在 438。
+- 发码（`cgen_assign_value_sem.inc` 的 Variant 目标支，排在 §11.284 那一支**之前**）：
+  目标是裸标识符、右值是**真·晚绑定 Object 变量**（`knownObjectVars_` 命中且不是
+  静态类/接口/窗体类型/Variant）⇒ 发 `vb6_ObjectBareVariant(&t, (void*)(x));`；
+  右值是 **`Nothing` 字面量**（`LiteralExpr(LiteralKind::Nothing)`）⇒ 先 `vb6_VariantClear(&t)` 再
+  `vb6_ObjectBareVariant(&t, NULL)`。静态类变量与 Collection 变量不进来（它们已有的站
+  本来就读对 450，见夹具 X10/X11）。
+
+### 夹具与门禁
+
+- `tests/b313_bare_object_var`（`B313Main.bas` + `B313Cls.cls` + `B313Res.vbp`，十四格 X01–X14），
+  x64 / x86 逐行相同。已接 `run_tests.ps1` 的 `$b313Needles`。
+- 本机 PASS：`check_object_slot_boxing`、`check_builtin_slot_returns`、`check_owned_temp_keeps`、
+  `check_com_latebind_guard`、`check_variant_to_string_authority`、`check_sa_access`。
+- 存量复验（本机）：b310 / b311 / b312 / b446（负控 1 声 miss）/ `acc_fam` 全部未动。
+
+### 仍开着
+
+1. **默认成员那一档**：`As Object` 持有带默认成员的工程类实例 —— 真机取默认成员（K01 的 42），
+   C3 因为宿主伪对象没有 `DISPID_VALUE` 通道而报 438。要接得给宿主对象补一条
+   “类名 → 默认成员 getter”的登记面。
+2. **VB6Mini 的 `VarType` 噪音**：工程类对象装进 Variant 后 `VarType()` 答 **3**（真 IDispatch 答 9）；
+   夹具里凡对象档一律改问 `IsObject` / `TypeName`，不把这条噪音钉进针脚。
+3. **槽形目标**（数组元素 `a(i) = lObj`、UDT 的 Variant 字段、类实例字段）未量 ——
+   本刀的清闸只开给裸标识符目标。
+4. 带参数的默认成员（`Item(i)`）与 `v = o(args)` 那一族不是本刀的面。
