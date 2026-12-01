@@ -960,10 +960,11 @@
     std::string conditionTruthExpr(const std::string& cExpr, Expr* cond) const;
 
     // §11.277 (第二百九十五刀): 「这枚表达式是不是**静态 Object 变量**」的唯一判据。
-    //   按**符号表类型**问（`Vb6Type::Object`），**不**按名表 —— 名表是按名字收的，
-    //   同名参数（ucTreeView 的 `newValue As Boolean`）会被误认成对象站（实测：
-    //   `if (vb6_ObjectScalarBool((void*)(newValue)))` 把 int16_t 当指针，主窗直接起不来）。
-    bool isStaticObjectVarExpr(const Expr* e) const;
+    //   三道否决（都是实测撞过的）：变体槽/布尔/字符串三张 per-过程 表先否决；
+    //   文本必须是这个变量本身（`If Err Then` 的 cond 文本是 `vb6_ErrNumber()`，
+    //   按名字认会把它当对象站）；最后先问符号表类型（`Vb6Type::Object`），
+    //   查不到声明才退回名表。
+    bool isStaticObjectVarExpr(const Expr* e, const std::string& cExpr = std::string()) const;
 
     // §11.255 (第二百七十三刀): 「这枚右值是不是**可能为 Null** 的比较/逻辑表达式」的
     //   唯一装箱入口。命中则交回 vb6_VARIANT 表达式（比较站/逻辑站那两枚既有守卫），

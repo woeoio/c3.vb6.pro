@@ -1562,13 +1562,19 @@ bool CCodeGen::cExprIsBareComResult(const std::string& cExpr) const {
 // §11.277 (第二百九十五刀): 静态 Object 变量的唯一判据 —— 符号表类型，不按名表。
 //   名表（knownObjectVars_）是按**名字**收的，与另一个过程里同名的 `newValue As Boolean`
 //   撞车时会把 int16_t 当指针发出去（ucTreeView 主窗当场起不来）。
-bool CCodeGen::isStaticObjectVarExpr(const Expr* e) const {
+bool CCodeGen::isStaticObjectVarExpr(const Expr* e, const std::string& cExpr) const {
     if (!e || e->kind != ASTNodeKind::IdentifierExpr) return false;
     const std::string nm = Symbol::toLower(static_cast<const IdentifierExpr&>(*e).name);
-    if (knownVariantVars_.count(nm)) return false;   // 槽那一档另有人管
-    // 布尔表那一档另有人管：ucTreeView 的 `newValue As Boolean` 与同名 Object 参数
-    // 撞在名表上（名表在属性过程里没清）—— 这就是主窗起不来的那个坑。
-    if (knownBoolVars_.count(nm)) return false;
+    // 三张 per-过程 表先否决：变体槽 / 布尔 / 字符串各有主人。
+    if (knownVariantVars_.count(nm) || knownBoolVars_.count(nm)
+        || knownBstrVars_.count(nm)) return false;
+    // 文本守卫：发出去的 C 文本必须就是这个变量本身（或它的解引用）。
+    // `If Err Then` 的 cond 文本是 `vb6_ErrNumber()` —— 按名字认会把它当对象站
+    // （实测 9 份存量工程的发码里蹦出 vb6_ObjectScalarBool((void*)(vb6_ErrNumber()))）。
+    if (!cExpr.empty()) {
+        const std::string low = Symbol::toLower(cExpr);
+        if (low != nm && low != "(*" + nm + ")") return false;
+    }
     Symbol* sym = symTab_.lookup(nm);
     if (!sym) sym = symTab_.lookupModule(nm);
     if (sym) {
@@ -1589,12 +1595,7 @@ std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) c
     // 只认**通用 Object** 那一档（真机量过的就是它）；类实例/类型化 COM 变量那一族
     // 不动 —— 它们在语料里大量出现在 `If <控件/类> Then` 的位置，没有真机读数之前
     // 不能把 450 拍上去（uctreeview 像素夹子当场红就是这条）。
-    if (cond && cond->kind == ASTNodeKind::IdentifierExpr) {
-        const std::string lowObj = Symbol::toLower(
-            static_cast<const IdentifierExpr&>(*cond).name);
-        (void)lowObj;
-    }
-    if (isStaticObjectVarExpr(cond)) {
+    if (isStaticObjectVarExpr(cond, cExpr)) {
         return "vb6_ObjectScalarBool((void*)(" + cExpr + "))";
     }
     // §11.255 (第二百七十三刀): 条件位上的比较/逻辑表达式 —— Null 当**假**。

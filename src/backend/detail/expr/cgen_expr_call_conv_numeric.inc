@@ -173,7 +173,7 @@
         // 这个判据只认**静态档是 Object** 的实参 —— 句柄那一族（`CLng(hWnd)`）在 C3 里
         // 不是 Object 而是 Long/Ptr，因此 CLngFromPtr 那条老路一字不动。
         if (!args.empty() && node.positional[0]
-            && isStaticObjectVarExpr(node.positional[0].get())) {
+            && isStaticObjectVarExpr(node.positional[0].get(), args[0])) {
             const char* objFn = (callee == "vb6_CBool") ? "vb6_ObjectScalarBool"
                 : (callee == "vb6_CDbl" || callee == "vb6_CSng" || callee == "vb6_CCur")
                     ? "vb6_ObjectScalarDouble"

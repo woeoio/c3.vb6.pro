@@ -19907,3 +19907,65 @@ C01–C08、C12、C14 一律 `0 / ""` 且 **Err=0**；C09 只差错误号；C10 
    垃圾长度、真但不报错。补它要动「Object 实参进标量站」的发码面（每枚内置各一处）。
 
 本刀只把 **Variant 载体**这一族补齐（C01–C09、C11/C12、C14、C17 十四格）。
+## §11.277 静态 Object 变量进取值站（第二百九十五刀）
+
+上一刀补的是 **Variant 载体**上的 Nothing / 活对象；这一刀补的是另一半：**静态 `Object` 变量**
+（C 侧就是一枚 `void*`，不是 Variant）。同一件「拿对象当值用」的事，两种载体在 C3 里原来
+走的是两条完全不同的路，于是一个静默、一个干脆编不过。
+
+### 真机读数（VB6Mini P326，15 格）
+
+`nObj` = `Dim nObj As Object` 且**从未 Set**（空针）；`lObj` = `Set lObj = New Collection`：
+
+| 格 | 源码 | nObj 读数 | lObj 读数 |
+|---|---|---|---|
+| G01/G02 | `n = CLng(x)` | `0` + **91** | `0` + **450** |
+| G03 | `d = CDbl(x)` | — | `0` + **450** |
+| G04/G05 | `b = CBool(x)` | `False` + **91** | `False` + **450** |
+| G06/G07 | `n = Len(x)` | `0` + **91** | `0` + **450** |
+| G08/G09 | `If x Then y = 1` | `y=1` + **91** | `y=1` + **450** |
+| G15/G16 | `b = IsObject(x)` | `True` + 0 | `True` + 0 |
+
+另外四格（G11 `Abs(obj)`、G12 `Hex(obj)`、G13 `obj + 1`、G14 `LenB(obj)`）真机同样
+是 **0 / "" / 0 + 450**；`Select Case obj` 在真机**编译期就报错**（"语法错误"），到不了运行期。
+
+### C3 改前
+
+- `CDbl(o)` / `Abs(o)` / `Hex(o)` / `o + 1` / `LenB(o)` —— **C2440 / C2036 直接编不过**
+  （把 `void*` 递给 `double` 形参，或拿 `sizeof(void)`）。
+- `CLng(o)` —— 经 `vb6_CLngFromPtr` 截成**地址低半**（读数 -799091808）。
+- `Len(o)` —— 把对象指针当 BSTR 读长度（读数 1207962240）。
+- `If o Then` —— 值对（真），但**一声不响**（Err=0）。
+
+### 改动
+
+- RTL 新增四枚出口（口径同一句：先抛 91/450，再答空档）：
+  `vb6_ObjectRequireScalar` / `vb6_ObjectScalarLong` / `vb6_ObjectScalarDouble` /
+  `vb6_ObjectScalarBool`（答 **-1**，即真）/ `vb6_ObjectScalarLen`。
+  它们与 `vb6_VariantRequireScalar` 是**两枚**主人：一个是槽，一个是裸指针，判据不同。
+- `cgen_expr_call_conv_numeric.inc`：数值转换站（CInt/CLng/CDbl/CSng/CCur/CByte/CBool…）
+  的实参若是**静态 Object 变量**，整句改道到对应出口。判据收成一枚
+  `isStaticObjectVarExpr`：**先问符号表类型**（`Vb6Type::Object`），问了不符号才退回名表；
+  布尔表（`knownBoolVars_`）/变体表（`knownVariantVars_`）先否决。
+  这一版是被 CI 打回来的：第一版按名表（`knownObjectVars_`）判，ucTreeView 的
+  `newValue As Boolean` 与同工程另一枚同名 Object 参数撞名 ⇒ 发成
+  `vb6_ObjectScalarBool((void*)(newValue))` 把 `int16_t` 当指针，像素夹子的主窗当场起不来。
+  窗口句柄那一族（`CLng(hWnd)`）在 C3 里不是 Object 而是 Long/Ptr，
+  因此 `vb6_CLngFromPtr` 那条老路一字未动。
+- `cgen_expr_call_builtin_pre.inc`：`Len(对象)` 同判据改道 `vb6_ObjectScalarLen`。
+- `cgen_util_type.cpp` 的 `conditionTruthExpr`（条件真值的唯一主人）：Object 主语走
+  `vb6_ObjectScalarBool` —— If / ElseIf / While / Do 全族一次覆盖。
+- 门禁 `check_conv_strict_parse` 的 R4（`convIsBool` 读点）保持 2：新分支用 `callee` 判布尔那一档，
+  不新增读点。
+
+### 夹具
+
+`tests/b305_obj_scalar_stations`（13 格，P326 去掉真机编译不过的 G10 与仍开着的
+G11–G14），x64 + x86 逐行与真机相同。
+
+### 仍开着
+
+1. **`Abs(o)` / `Hex(o)` / `Oct(o)`** —— 这几枚走的是「返回值类型表」那条通用映射，
+   对象实参还没接上（现状仍是 C2440）。
+2. **二元算术 `o + 1`** —— 发码侧把两侧当数值直接拼，需要给算术站补同样的判据。
+3. **`LenB(o)`** —— `vb6_LenB` 是 `_Generic` 宏，`void*` 落到 `sizeof(void)` 那一臂（C2036）。
