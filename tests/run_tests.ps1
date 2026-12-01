@@ -15532,6 +15532,24 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B316Main-DONE")
     Test-Vbp 'b316_vba_submodule_const' "$Tests\b316_vba_submodule_const\B316Res.vbp" $b316Needles
     Test-Vbp 'b316_vba_submodule_const_x86' "$Tests\b316_vba_submodule_const\B316Res.vbp" $b316Needles -Arch "x86"
+    # 账 §11.287 (第三百零六刀): **ByRef LongPtr 属性写的临时物化**。
+    # 真工程 cTaskDialog.vbp 点击任一按钮当场 0xC0000005：
+    #   cTaskDialog.cls:1559/1587 `Property Let ParenthWnd(hWnd As LongPtr)` /
+    #   `Property Let IconMain(lIcon As LongPtr)` ⇒ C 形参是 `intptr_t*`，
+    #   而两处发码器都把**值**裸发（`prop_let_IconMain(_vb6_with_0, -3)`）⇒
+    #   被调方 `me->m_Icon = (*lIcon);` 拿 -3 当地址解引用。
+    #   ① `packLetValueArg` 的标量表没有 LongPtr 臂（With 那一站）；
+    #   ② 非 With 那一站的 `ctW` 白名单同样漏指针宽度（`o.Ptr = q`）。
+    # 金标：VB6Mini **编不了类模块**（.cls 第 9 行 Attribute 即报「用户定义的类型未定义」），
+    # 故本夹具的期望值按 VB 语义手推（值是原样进出，无转换），并由 x64/x86 逐字相同佐证。
+    $b317Needles = @(
+        "A01|direct ByRef LongPtr|12345|True",
+        "A02|with literal -3 (crash shape)|987654321|-3|7",
+        "A03|method ByRef LongPtr|12345|0",
+        "A04|read-modify-write|987654322|0",
+        "B317Main-DONE")
+    Test-Vbp 'b317_prop_let_longptr' "$Tests\b317_prop_let_longptr\B317Res.vbp" $b317Needles -ExpectExitCode 0
+    Test-Vbp 'b317_prop_let_longptr_x86' "$Tests\b317_prop_let_longptr\B317Res.vbp" $b317Needles -Arch "x86" -ExpectExitCode 0
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

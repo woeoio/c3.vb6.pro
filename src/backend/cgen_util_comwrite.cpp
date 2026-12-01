@@ -779,6 +779,25 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
             case Vb6Type::Date:      // mapType: double
             case Vb6Type::Currency:  // mapType: double（Fix 126 值语义）
                 return "(&(double){(" + val + ")})";
+            // 账 §11.286 续: **指针宽度的标量档** —— VB6 的 `LongPtr`（以及 C3 的
+            // LongLong / U* 族）在 C 形参里同样是 `<T>*`（默认 ByRef），这里不给
+            // 复合字面量就等于把**值**当地址递进去，被调方一解引用就 AV。
+            // 实测 cTaskDialog.vbp：`Property Let IconMain(lIcon As LongPtr)` /
+            // `Property Let ParenthWnd(hWnd As LongPtr)` ⇒ 调用点发
+            // `prop_let_IconMain(_vb6_with_0, -3)`，点击按钮当场 0xC0000005（崩在
+            // 函数头 0x29 字节处的 `me->m_Icon = (*lIcon);`）。
+            case Vb6Type::LongPtr:
+                return "(&(intptr_t){((intptr_t)(" + val + "))})";
+            case Vb6Type::LongLong:
+                return "(&(int64_t){((int64_t)(" + val + "))})";
+            case Vb6Type::ULongLong:
+                return "(&(uint64_t){((uint64_t)(" + val + "))})";
+            case Vb6Type::ULong:
+                return "(&(uint32_t){((uint32_t)(" + val + "))})";
+            case Vb6Type::UInteger:
+                return "(&(uint16_t){((uint16_t)(" + val + "))})";
+            case Vb6Type::SByte:
+                return "(&(int8_t){((int8_t)(" + val + "))})";
             default:
                 return val;
         }

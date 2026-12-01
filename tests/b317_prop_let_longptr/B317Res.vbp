@@ -1,0 +1,4 @@
+Type=Exe
+Module=B317Main; B317Main.bas
+Class=B317Cls; B317Cls.cls
+Startup="B317Main"
