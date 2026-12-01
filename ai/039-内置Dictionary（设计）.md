@@ -20183,3 +20183,96 @@ vb6ref 副本的发码哈希全变了。
    （b304/b308 的针都在过程里，故未暴露）。要覆盖得再升一层「模块级 Object 表」。
 3. `And / Or / Xor / Eqv / Imp`、`Like` 以及 `1 = lObj`（对象在右侧的比较）都还没量 ——
    本刀的比较档只量了 `lObj = 1`。
+## §11.281 第二百九十九刀：对象值站接到「槽」上（`a(0)` / `F()`），外带一处 `LenB(UDT)` 误判
+
+§11.280「仍开着」第一条的后半段（「函数 / 属性返回值那一形」）与第二条（字段 / 数组元素槽）。
+真机两轮，先量**槽本身**、再量**槽进各站**。
+
+### P334：槽的形状（12 格，目标预置 n=7 / d=7 / s="Z" / v=7 / b=True）
+
+| 格 | 源码 | 真机读数 |
+|---|---|---|
+| E01 | `n = Abs(lObj.Count)` | `n=0`，**无错** |
+| E02 | `n = Abs(nObj.Count)` | `n=7` + **91** |
+| E03 | `n = Abs(a(0))`（`Dim a(1) As Object`，元素 Nothing） | `n=7` + **91** |
+| E04 | 同上但 `Set a(0) = lObj` | `n=7` + **450** |
+| E05 | `n = Abs(GetObj())`（返 `As Object`，返回槽未设） | `n=7` + **91** |
+| E06 | `n = Abs(GetLive())`（返活 Collection） | `n=7` + **450** |
+| E07 | `v` 是装着对象的 **Variant**：`n = Abs(v)` | `n=7` + **438**（`vt=9`） |
+| E08 | `n = Fix(lObj.Count)` | `n=0`，无错 |
+| E09 | `d = nObj.Count + 1` | `d=7` + **91** |
+| E10 | `d = lObj.Count + 1` | `d=1`，无错 |
+| E11 | `s = lObj.Count & "x"` | `s=[0x]`，无错 |
+| E12 | `n = Len(lObj)` | `n=7` + **450**（§11.277 已接） |
+
+两条分界从这轮读出来：**成员读 `o.Count` 不是对象值站**（E01/E10/E11 都是「先取回 Variant
+再算」，一个错都不报）；**元素槽 / 返回槽才是对象值站**（E03–E06）。
+
+### P337：槽进各站（20 格，前 10 格把元素复位成 Nothing，后 10 格元素/返回槽是活 Collection）
+
+| 格 | 源码 | Nothing ⇒ | 格 | 源码 | 活 ⇒ |
+|---|---|---|---|---|---|
+| G01 | `n = -a(0)` | 91 / `n=7` | L01 | `d = a(0) + 1` | 450 / `d=7` |
+| G02 | `s = a(0) & "x"` | 91 / `s=[Z]` | L02 | `d = GetLive() + 1` | 450 / `d=7` |
+| G03 | `n = LenB(a(0))` | 91 / `n=7` | L03 | `n = -GetLive()` | 450 / `n=7` |
+| G04 | `n = Sgn(a(0))` | 91 / `n=7` | L04 | `s = GetLive() & "x"` | 450 / `s=[Z]` |
+| G05 | `s = Hex(a(0))` | 91 / `s=[Z]` | L05 | `n = LenB(a(0))` | 450 / `n=7` |
+| G06 | `n = -GetObj()` | 91 / `n=7` | L06 | `b = (GetLive() = 1)` | 450 / `b=True` |
+| G07 | `b = (a(0) = 1)` | 91 / `b=True` | L07 | `v = a(0) + 2` | 450 / `vt=2[7]` |
+| G08 | `d = a(0) * 2` | 91 / `d=7` | L08 | `n = Abs(GetLive())` | 450 / `n=7` |
+| G09 | `v = a(0) + 2` | 91 / `vt=2[7]` | L09 | `n = Fix(a(0))` | 450 / `n=7` |
+| G10 | `n = Abs(a(0))` | 91 / `n=7` | L10 | `d = GetLive() / 2` | 450 / `d=7` |
+
+二十格与 §11.279/§11.280 的裸变量站**同一条口径**：91/450 先抛，目标一个字都不写。
+
+### 代码
+
+- 新判据 `isObjectValueSlot`（`cgen_util_type.cpp`，proto 在 `cgen_helpers.inc`）：
+  · 裸变量 → 交给 `isStaticObjectVarExact`（§11.280）；
+  · `IndexOrCallExpr` + `positional` 非空 → **数组元素**，问声明表 `arrayElemTypes_` 是不是 Object；
+  · `IndexOrCallExpr` + 零参 → **过程返回槽**，问符号表那支是不是 `Function`/`PropertyGet` 且返 Object。
+- 四个站全换成它：`cgen_expr_binary.cpp` 的 `wrap280`（`+ - * / \ Mod ^`、比较、`&`）、
+  `cgen_expr.cpp` 的 `UnaryOp::Negate`、`cgen_assign.cpp` 的 `hasObj280` 树扫描、
+  `cgen_expr_call_builtin_pre.inc` 的七站（`Abs/Int/Fix/Sgn/Hex/Oct/LenB`）与 `Len` 那一站。
+- 修前对照：`vb6_Abs(VB6_SA_AT(void*, a, 0))` / `vb6_Abs(vb6_GetObj())` ⇒ **C2440**
+  （无法从 void* 转为 double）—— 本机 K334 前四格就是这么红的。
+
+### 一发连带：模块级 Object 变量要回到判据里
+
+`procObjectVars_`（§11.280）每过程入口清一次，所以**模块级** `Public o As Object` 不在表内；
+而 §11.279/§11.280 时那一族是靠名表 `knownObjectVars_` 蒙对的。收窄后 `Len(<模块级对象>)`
+会掉回通用路径。处置：`isStaticObjectVarExact` 过程表没命中时，再问
+`symTab_.lookupModule(nm)` 且**必须是 `SymbolKind::Variable`**（形参/属性一律不接）——
+这样既接住模块级对象，又不会把别的过程的同名形参请回来（`ucScrollbar` 那次）。
+
+### 一发连带之二：`LenB(UDT 形参)` 的误判被这一刀修掉
+
+`tests/VBFlexGridDemo/Builds/VTableHandle.bas(428)`：`CI.cb = LenB(CI)`，`CI` 声明是
+`ByRef CI As OLEGuids.OLECONTROLINFO`（**UDT**）。旧判据按名表把它当 Object ⇒
+`vb6_ObjectScalarLong((void*)((*CI)))`（运行期 450，纯误判）；收窄后回到
+`vb6_LenB((*CI))` ⇒ `_Generic` 走 `sizeof(OLECONTROLINFO)`，正是真 VB6 给 UDT 的
+「结构大小」那一档。manifest 里 `VBFlexGridDemo.vbp` / `VTableHandle.bas` 两行就是这一处。
+
+### 夹具与门禁
+
+- `tests/b309_object_slot_stations`（20 格 = P336 全表 + P337 的 G/L 两半），
+  x64 + x86 逐行与真机相同（唯一差异是 DONE 标签名）。已接 `run_tests.ps1` 的 `$b309Needles`。
+- `check_owned_temp_keeps` / `check_variant_slot_store` / `check_uctreeview_authority` 全 PASS；
+  `ucTreeView` 整工程 `vb6_ObjectScalar` 命中 **0**。
+- 本地整工程复验：`VBFlexGridDemo` x64（114s）、`ucTreeView` x86（43s），均无 error log。
+- `emit-manifest`：**1115 行** —— 新增 b309 两行；存量 2 份随上面那处 `LenB(UDT)` 回形。
+- 一次 CI 红（run 46614494172）：夹具 DONE 标签写成了 `B309-DONE`，实际打的是
+  `B309Main-DONE`（针脚与 fixture 名字没对齐），同刀修正；另一条 `LenB(UDT)` 的形状改动
+  也在那一轮被 manifest 逮住，逐行确认后一并登记。
+
+### 仍开着
+
+1. **晚绑定成员读遇到 Nothing**：真机 P334 E02/E09 是 **91**，本仓静默答 `0`（`vb6_ComGetProp`
+   对空指针不抛）。这是「成员读那一站」的缺口，下一刀的正题。
+2. **Variant 载体装对象**：`Abs(v)`（`v` 是 `Set v = lObj` 的 Variant）真机 **438**，本仓 450。
+   同一族大概还有 `v + 1` / `Len(v)` / `v & "x"`，都没量。
+3. **UDT 字段槽**（`Abs(u.Field)`、`With` 里的 `.!x`）与**属性返回槽**（`Property Get ... As Object`）
+   没量 —— 本刀只接了「数组元素」与「零参 `Function` 返回」。
+4. 探针坑（记一笔）：VB6Mini 里**模块级声明必须写在所有过程之前**，夹在两个 `Sub` 之间会报
+   「在 End Sub、End Function 或 End 属性后面只能出现注释」；空体的 `Function ... As Object`
+   也会撞这句，得给个语句。
