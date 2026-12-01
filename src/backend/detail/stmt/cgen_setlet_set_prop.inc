@@ -788,6 +788,21 @@
                 return;
             }
         }
+        // §11.283 (第三百零一刀): `Set nObj.P = lObj` ⇒ **91**（真机 P339 E20）。
+        // 与 Let 那条同一口径：右值先算（落临时量），接收者是**裸静态对象变量**时
+        // 才接闸；链上取回的那枚 (§11.131) 已落 _rcvN，不在此列。
+        {
+            const std::string lowS283 = Symbol::toLower(objCall);
+            const bool bareS283 = !rcvOwnedChain && !lowS283.empty()
+                && lowS283.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")
+                       == std::string::npos;
+            if (bareS283 && knownObjectVars_.count(lowS283)) {
+                c_.emitLine("{ void* _wv = (void*)" + value + "; if (!(void*)" + objCall +
+                            ") vb6_ErrRaiseNumber(91); else vb6_ComSetRef((void*)" + objCall +
+                            ", L\"" + memberName + "\", _wv); }  /* COM SetRef (对象接收者 91 闸) */");
+                return;
+            }
+        }
         c_.emitLine("vb6_ComSetRef(" + objCall + ", L\"" + memberName + "\", " + value + ");  /* COM SetRef */");
         if (!rcvDrop.empty()) c_.emitLine(rcvDrop);
         return;

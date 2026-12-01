@@ -1656,6 +1656,21 @@ bool CCodeGen::isStaticObjectVarExact(const Expr* e, const std::string& cExpr) c
 bool CCodeGen::isObjectValueSlot(const Expr* e, const std::string& cExpr) const {
     if (!e) return false;
     if (e->kind == ASTNodeKind::IdentifierExpr) return isStaticObjectVarExact(e, cExpr);
+    // §11.283 (第三百零一刀): UDT 的**对象字段**槽 —— 真机 P339：
+    //   `Abs(u.o)`，`Type TUdt: o As Object: End Type`：Nothing ⇒ **91**（n 不动），
+    //   `Set u.o = lObj` 后 ⇒ **450**（n 不动）。与数组元素槽同一档。
+    // 旧形直接发 `vb6_Abs(u.o  /* udt objfield void* */)` ⇒ C2440（void* ⇒ double）。
+    // 判据只认**声明为 Object 的字段**（udtFieldObjCType 答 "void*"）：类实例字段
+    // （vb6_cls_*）那一档没量过，不接。
+    if (e->kind == ASTNodeKind::MemberAccessExpr) {
+        const auto& ma283 = static_cast<const MemberAccessExpr&>(*e);
+        if (!ma283.object || ma283.object->kind != ASTNodeKind::IdentifierExpr) return false;
+        const std::string base283 = Symbol::toLower(
+            static_cast<const IdentifierExpr&>(*ma283.object).name);
+        auto itU283 = knownUdtVars_.find(base283);
+        if (itU283 == knownUdtVars_.end()) return false;
+        return udtFieldObjCType(itU283->second, Symbol::toLower(ma283.memberName)) == "void*";
+    }
     if (e->kind != ASTNodeKind::IndexOrCallExpr) return false;
     const auto& ic = static_cast<const IndexOrCallExpr&>(*e);
     if (!ic.callee || ic.callee->kind != ASTNodeKind::IdentifierExpr) return false;

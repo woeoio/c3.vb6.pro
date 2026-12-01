@@ -1199,8 +1199,19 @@ BSTR vb6_Partition(int64_t number, int64_t start, int64_t stop, int64_t interval
 // 发码侧只在实参是整只 Variant 槽时走这里 (见 cgen_expr_call_arg_variant.inc),
 // 所以 BSTR 形参那条老路 (含它自己的 94) 一字未动。
 // ============================================================
+// §11.283 (第三百零一刀): 宿主伪对象识别（定义在 vb6forms_controls.c 的宿主模型里）。
+extern int32_t vb6_Host_IsHostObject(void* obj);
+
 vb6_VARIANT vb6_LenV(vb6_VARIANT v) {
     if (v.vt == vb6_vtNull) return vb6_VariantNull();
+    // §11.283: 真机 P339 E04/E16 —— Len 收到装对象的 Variant 时**不是** "Object" 的
+    // 长度 6：活对象（含 Collection 这枚宿主伪对象）⇒ **450**，Nothing ⇒ **91**，
+    // 目标一字不动。旧形走 vb6_VariantToString ⇒ "Object" ⇒ 静默答 6。
+    if (v.vt == vb6_vtDispatch) {
+        if (!v.pdispVal) vb6_ErrRaise(91, NULL, NULL);
+        else vb6_ErrRaise(450, NULL, NULL);
+        return vb6_VariantLong(0);
+    }
     return vb6_VariantLong(vb6_Len(vb6_VariantToString(v)));
 }
 
@@ -1210,6 +1221,12 @@ vb6_VARIANT vb6_LenV(vb6_VARIANT v) {
 // 对非 BSTR 实参的默认臂，拿它答 Variant 槽会答成 24/20。
 vb6_VARIANT vb6_LenBV(vb6_VARIANT v) {
     if (v.vt == vb6_vtNull) return vb6_VariantNull();
+    // §11.283: LenB 与 Len 同一口径（对象 ⇒ 450 / Nothing ⇒ 91）。
+    if (v.vt == vb6_vtDispatch) {
+        if (!v.pdispVal) vb6_ErrRaise(91, NULL, NULL);
+        else vb6_ErrRaise(450, NULL, NULL);
+        return vb6_VariantLong(0);
+    }
     BSTR s = vb6_VariantToString(v);
     int32_t n = vb6_LenB_BSTR(s);
     vb6_BSTR_Free(s);          // VariantToString 现造一枚；只读长度，就地收回

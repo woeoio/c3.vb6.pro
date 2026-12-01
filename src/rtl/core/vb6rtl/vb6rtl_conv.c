@@ -75,6 +75,10 @@ int32_t vb6_MsgBox(BSTR prompt, int32_t buttons, BSTR title, BSTR helpfile, int3
 // 数值函数
 // ============================================================
 
+// §11.283 (第三百零一刀): 宿主伪对象识别（定义在 vb6forms_controls.c 的宿主模型里）。
+// Variant 装对象时的 438/450 分界就靠它：宿主伪对象（Collection 一族）没有默认成员。
+extern int32_t vb6_Host_IsHostObject(void* obj);
+
 double vb6_Abs(double x) { return fabs(x); }
 
 // C30-10 第五十刀: Abs 的 Single 出口。VB6 的 Abs 返回**实参那一档** ——
@@ -115,6 +119,19 @@ vb6_VARIANT vb6_AbsV(vb6_VARIANT v) {
     case vb6_vtBoolean: return vb6_VariantInt(v.boolVal ? 1 : 0);
     case vb6_vtNull:    return v;
     case vb6_vtDate:    return vb6_VariantDate(fabs(v.dblVal));
+    // §11.283 (第三百零一刀): 真机 P339 E01/E02 —— `Abs(v)` 里的 v 装**宿主伪对象**
+    // (Collection) 时是 **438**（没有默认成员），装 Nothing 时是 **13**；真 IDispatch
+    // (工程类) 那一档沿用 450（P334 的物体系口径）。旧形走 default 的
+    // vb6_VariantToDouble ⇒ 450/91，且 `v + 1` 会把宿主伪对象交给 oleaut32 直接崩
+    // （VarAdd 按真 IDispatch 解引用 vtable，0xC0000005）。
+    case vb6_vtDispatch:
+        if (!v.pdispVal) {
+            vb6_RaiseError(13, vb6_BSTR_FromStr(L"Type mismatch"));
+            return vb6_VariantEmpty();
+        }
+        vb6_RaiseError(vb6_Host_IsHostObject((void*)v.pdispVal) ? 438 : 450,
+                       vb6_BSTR_FromStr(L"Object doesn't support this property or method"));
+        return vb6_VariantEmpty();
     case vb6_vtBSTR:
         if (v.bstrVal && vb6_IsNumericText(v.bstrVal))
             return vb6_VariantDouble(fabs(vb6_VariantToDouble(v)));
@@ -610,8 +627,11 @@ BSTR vb6_AmpStr(vb6_VARIANT v) {
     if (v.vt == (vb6_vartype)vb6_vtEmpty) return vb6_BSTR_FromStr(L"");
     // §11.276: `&` 对对象的口径与其它站**不同** —— 真机 P325 C05/C06/C14：
     // Nothing ⇒ "" + **13**（Type mismatch），活对象 ⇒ "" + **450**。
+    // §11.283 (第三百零一刀): P339 E05/E17 把这一档拆成两半 —— v 装宿主伪对象
+    // (Collection) ⇒ **438**（P325 的 450 是**工程类**那一档，两者在真机上不同）。
     if (v.vt == vb6_vtDispatch) {
         if (v.pdispVal == NULL) vb6_ErrRaise(13, NULL, NULL);
+        else if (vb6_Host_IsHostObject((void*)v.pdispVal)) vb6_ErrRaise(438, NULL, NULL);
         else vb6_ErrRaise(450, NULL, NULL);
         return vb6_BSTR_FromStr(L"");
     }

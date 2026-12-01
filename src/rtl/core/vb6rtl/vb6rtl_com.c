@@ -1255,6 +1255,19 @@ static vb6_VARIANT vb6_VarArith(int op, vb6_VARIANT a, vb6_VARIANT b) {
     VARIANT va, vb, res;
     vb6_VARIANT out;
     HRESULT hr;
+    /* §11.283 (第三百零一刀): 宿主伪对象识别（定义在 vb6forms_controls.c）。 */
+    extern int32_t vb6_Host_IsHostObject(void* obj);
+    // §11.283: Variant 里装对象时**绝不**交给 oleaut32 —— 它的 VarAdd 把操作数当真
+    // IDispatch 解引用 vtable，而 C3 的 Collection 是宿主伪对象（借用 vtDispatch 标记），
+    // 实测直接 0xC0000005。真机 P339 E03/E15：活对象 ⇒ **438**（宿主伪对象没有默认
+    // 成员），Nothing ⇒ **13**；工程类（真 IDispatch）那一档沿用 450。
+    if (a.vt == vb6_vtDispatch || b.vt == vb6_vtDispatch) {
+        const void* pobj283 = (a.vt == vb6_vtDispatch) ? (const void*)a.pdispVal
+                                                       : (const void*)b.pdispVal;
+        if (!pobj283) vb6_ErrRaiseNumber(13);
+        else vb6_ErrRaiseNumber(vb6_Host_IsHostObject((void*)pobj283) ? 438 : 450);
+        return vb6_VariantEmpty();
+    }
     vb6_VariantPackBorrow(a, &va);
     vb6_VariantPackBorrow(b, &vb);
     VariantInit(&res);

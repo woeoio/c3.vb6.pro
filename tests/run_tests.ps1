@@ -15385,6 +15385,34 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B310Main-DONE")
     Test-Vbp 'b310_object_member_read' "$Tests\b310_object_member_read\B310Res.vbp" $b310Needles
     Test-Vbp 'b310_object_member_read_x86' "$Tests\b310_object_member_read\B310Res.vbp" $b310Needles -Arch "x86"
+    # §11.283 (第三百零一刀): 对象进变体/UDT 槽后的各站 + 写语境 91 + 空 With。
+    # 真机 P339 二十格 —— 变体装活 Collection: Abs/+/& 答 438 (没有默认成员), Nothing 13;
+    # Len 例外 (450/91); UDT 的 Object 字段 91/450; nObj.P=1 答 91, 右值先错保右值 (5);
+    # 空 With 体不碰接收者。
+    $b311Needles = @(
+        "X01|Abs(v) obj|n=7|438|[Object doesn't support this property or method]",
+        "X02|Abs(v) Nothing|n=7|13|[Type mismatch]",
+        "X03|v+1 obj|n=7|438|[Object doesn't support this property or method]",
+        "X04|Len(v) obj|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X05|v&x obj|s=[Z]|438|[Object doesn't support this property or method]",
+        "X06|Abs(u.o) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X07|Abs(u.o) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X08|Set x=nObj.Count|xNull=True|91|[Object variable or With block variable not set]",
+        "X09|dt=nObj.Count|kept=True|91|[Object variable or With block variable not set]",
+        "X10|c=nObj.Count|kept=True|91|[Object variable or With block variable not set]",
+        "X11|With empty|n=7|0|[]",
+        "X12|With assign|n=1|0|[]",
+        "X13|With read|n=7|91|[Object variable or With block variable not set]",
+        "X14|n=nObj.Count|n=7|91|[Object variable or With block variable not set]",
+        "X15|Nothing+1|n=7|13|[Type mismatch]",
+        "X16|Len(v) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X17|Nothing&x|s=[Z]|13|[Type mismatch]",
+        "X18|nObj.P=1|91|[Object variable or With block variable not set]",
+        "X19|nObj.P=Boom|5|[Invalid procedure call or argument]",
+        "X20|Set nObj.P=lObj|91|[Object variable or With block variable not set]",
+        "B311Main-DONE")
+    Test-Vbp 'b311_object_variant_slot' "$Tests\b311_object_variant_slot\B311Res.vbp" $b311Needles
+    Test-Vbp 'b311_object_variant_slot_x86' "$Tests\b311_object_variant_slot\B311Res.vbp" $b311Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
