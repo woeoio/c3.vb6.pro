@@ -3475,6 +3475,26 @@ void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
                                    const std::string& value, bool udtFieldSlot) {
     // P8.4: 包装值为vb6_VARIANT, 先释放旧BSTR
     std::string wrappedValue = wrapVariantValue(rhs, value);
+    // §11.278 (第二百九十六刀): `Let v2 = v` 的读值闸。
+    // 真机 P327（VB6Mini）：右值持有对象时（Nothing ⇒ 91 / 活对象 ⇒ 450），
+    // **目标槽一个字都不写**（K07/K08/K09 三格里 v2 仍是原来那个 7）。
+    // C3 的错控是「报错后继续跑」，所以闸与写入必须分开：RTL 的 vb6_VariantLetOK
+    // 答 0 时整句跳过（包一层 if）。
+    // 只对可能持有对象的右值动手（变体槽 / 静态 Object），纯标量右值的发码一字节不变。
+    // 临时量是右值的一份**副本**，与 wrapVariantValue 交回的别名同权：
+    // 两个下游分支（深拷 / 接管）各自把它处理掉，这里**不**再 Clear（清一枚别名
+    // 就会放掉别人那只 BSTR）。
+    const bool letGuard278 = rhs
+        && (isVariantSlot(value, rhs)
+            || inferExprType(*rhs) == Vb6Type::Variant
+            || inferExprType(*rhs) == Vb6Type::Object);
+    std::string guard278;
+    if (letGuard278) {
+        guard278 = "_vl" + std::to_string(tempCounter_++);
+        c_.emitLine("const vb6_VARIANT " + guard278 + " = " + wrappedValue + ";");
+        c_.emitLine("if (vb6_VariantLetOK(" + guard278 + ")) {");
+        wrappedValue = guard278;
+    }
     // Fix <vbeclipse> rev16: Variant **数组元素**槽位走"接管"语义。
     // `Clear + 浅拷贝` 对"从别处借来的值"不足: RHS 是 ByRef Variant 实参或相邻
     // 元素时, wrapVariantValue 给出的是 vb6_VariantFromValue(...) —— 对 vb6_VARIANT
@@ -3544,6 +3564,7 @@ void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
         emitVariantSlotStore(target, wrappedValue,
                              variantRhsOwnsValue(rhs, value));
     }
+    if (!guard278.empty()) c_.emitLine("}");
 }
 
 // 账 #305 §B166 (第五十六刀): 被调方在统一出口销毁调用点为这一次调用现造的 ParamArray 数组。

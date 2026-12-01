@@ -660,6 +660,11 @@ void vb6_VariantSetNothing(vb6_VARIANT* v);
 // 活对象 ⇒ **450**，且值仍交回空档（0 / "" / False）。IsObject / VarType / TypeName /
 // IsEmpty / IsNull / IsNothing 属于「问身份」而非「取值」，**不**走这一间。
 void vb6_VariantRequireScalar(vb6_VARIANT v);
+// §11.278 (第二百九十六刀): `Let v2 = v` 的**读值闸**。真机 P327 K07/K08/K09：
+//   右值持有对象时（Nothing ⇒ 91 / 活对象 ⇒ 450），目标槽**一个字都不写**
+//   （三格都是 v2 仍是 7）。只给 Let（值语义）那一族用：`Set v = o` 走
+//   vb6_VariantAssign，不过这一间。答 1 = 可以写，0 = 已报错、别写。
+int  vb6_VariantLetOK(vb6_VARIANT v);
 // P8.4: Variant深拷贝(复制BSTR)
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src);
 // Fix <vbeclipse> rev16: Variant **槽位赋值**(接管语义) —— 先释放 dst 旧内容, 再把

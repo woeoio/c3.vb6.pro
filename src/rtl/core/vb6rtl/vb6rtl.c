@@ -709,6 +709,22 @@ void vb6_VariantRequireScalar(vb6_VARIANT v) {
 }
 
 // ============================================================
+// §11.278 (第二百九十六刀): `Let v2 = v` 的读值闸。
+// 真机 P327（VB6Mini）三格：
+//   K07 `v2 = 7: Set v = Nothing: v2 = v` ⇒ v2 仍 7，err **91**
+//   K08 同形但 v 是活 Collection              ⇒ v2 仍 7，err **450**
+//   K09 `Let v2 = v`（显式 Let，v = Nothing）   ⇒ v2 仍 7，err **91**
+// 即：右值持有对象时**目标槽一个字都不写**。控制流在 C3 里是「报错后继续」，
+// 所以闸必须与写入分开：本出口答 0 时调用方整句跳过（发码侧把它包在 if 里）。
+// 只给 Let（值语义）那一族用 —— `Set v = o` 走 vb6_VariantAssign，不过这一间
+// （在 vb6_VariantAssign 里拦会误伤 For Each / Set / Dictionary 取项，见 §11.276）。
+int vb6_VariantLetOK(vb6_VARIANT v) {
+    if (v.vt != vb6_vtDispatch) return 1;
+    vb6_VariantRequireScalar(v);
+    return 0;
+}
+
+// ============================================================
 // §11.277 (第二百九十五刀): **静态 Object 变量**进取值站。
 // 真机 P326 十五格：Nothing（NULL 指针）⇒ **91**、活对象 ⇒ **450**，两者都交回空档
 // （0 / False / ""），而 `If obj Then` 在两种情况下都走**真**分支（与 Variant 那一刀

@@ -270,6 +270,7 @@ vb6_VariantAssign|1	1	write	0	open	VARIANT
 vb6_VariantCharCode|0	0	handoff-reads:vb6_AscW	0	open	VARIANT
 vb6_VariantConvNum|0	0	handoff-reads:vb6_NumVal	0	open	VARIANT
 vb6_VariantIdentity|0	1	ret	0	open	VARIANT
+vb6_VariantLetOK|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
 vb6_VariantNumSameKind|0	0		0	open	VARIANT
 vb6_VariantPackBorrow|0	0	handoff-to-plain:vb6_ComPackArrayOut	0	open	VARIANT
 vb6_VariantRequireScalar|0	0		0	open	VARIANT

@@ -15269,6 +15269,23 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B305-DONE")
     Test-Vbp 'b305_obj_scalar_stations' "$Tests\b305_obj_scalar_stations\B305Res.vbp" $b305Needles
     Test-Vbp 'b305_obj_scalar_stations_x86' "$Tests\b305_obj_scalar_stations\B305Res.vbp" $b305Needles -Arch "x86"
+    # §11.278 第二百九十六刀: `Let v2 = v` 的读值闸（第二百九十四刀「仍开着」C10）——
+    # 真机 P327 十格：右值持对象时 Nothing ⇒ 91 / 活对象 ⇒ 450，且**目标槽一个字都不写**
+    # （K07/K08/K09 都是预置 7 报错后仍是 7）；普通值照旧拷贝不报错。
+    $b306Needles = @(
+        "K01|v2=v (Nothing)|vt=0[]|err=91|[Object variable or With block variable not set]",
+        "K02|v2=v (live)|vt=0[]|err=450|[Wrong number of arguments or invalid property assignment]",
+        "K03|v2=v (5)|vt=2[5]|err=0|[]",
+        "K04|v2=v (\"abc\")|vt=8[abc]|err=0|[]",
+        "K05|v2=v (Empty)|vt=0[]|err=0|[]",
+        "K06|v2=v (Null)|vt=1[]|err=0|[]",
+        "K07|v2=7 then v2=v (Nothing)|vt=2[7]|err=91|[Object variable or With block variable not set]",
+        "K08|v2=7 then v2=v (live)|vt=2[7]|err=450|[Wrong number of arguments or invalid property assignment]",
+        "K09|Let v2=v (Nothing)|vt=2[7]|err=91|[Object variable or With block variable not set]",
+        "K10|amp (Nothing)|vt=0[]|err=13|[Type mismatch]",
+        "B306-DONE")
+    Test-Vbp 'b306_variant_let_copy' "$Tests\b306_variant_let_copy\B306Res.vbp" $b306Needles
+    Test-Vbp 'b306_variant_let_copy_x86' "$Tests\b306_variant_let_copy\B306Res.vbp" $b306Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
