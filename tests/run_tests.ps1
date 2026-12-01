@@ -15276,7 +15276,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "K01|v2=v (Nothing)|vt=0[]|err=91|[Object variable or With block variable not set]",
         "K02|v2=v (live)|vt=0[]|err=450|[Wrong number of arguments or invalid property assignment]",
         "K03|v2=v (5)|vt=2[5]|err=0|[]",
-        "K04|v2=v (\"abc\")|vt=8[abc]|err=0|[]",
+        'K04|v2=v ("abc")|vt=8[abc]|err=0|[]',
         "K05|v2=v (Empty)|vt=0[]|err=0|[]",
         "K06|v2=v (Null)|vt=1[]|err=0|[]",
         "K07|v2=7 then v2=v (Nothing)|vt=2[7]|err=91|[Object variable or With block variable not set]",
