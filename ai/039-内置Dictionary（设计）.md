@@ -20473,8 +20473,28 @@ X18–X20 是本刀新量的**写语境**三格（P339 原表十七格，加上�
 
 ### 仍开着
 
-1. **Property Get 返回槽**：`isObjectValueSlot` 的零参臂本来就认 `PropertyGet`（`Function`
-   那一族已量到 450，见 b309 L08），但 Property Get 这一形真机没量 —— VB6Mini 编不了类模块。
+1. **Property Get 返回槽**：原来的说法「零参臂覆盖」是**错的**，P340 实测推翻了它：
+   VB6Mini **能**编类模块（`.cls` 进 `.vbp` 的 `Class=` 行，`/make` exit=0），真机读数如下；
+   而本仓发的是 `vb6_Abs(vb6_Class1_prop_get_Prop(c))` —— `void*` 直接进 `vb6_Abs`，**C2440**
+   （线上 95/121），`CStrLong` 处两条 C4024，`+1` 与 `&` 也都没进物体系。即这一形**并未覆盖**，
+   是下一刀（§11.284）的正题。
+
+   P340 真机九格（`Class1` 的 `Public Property Get Prop() As Object`，`mObj` 可为 Nothing/活 Collection）：
+
+   | 格 | 源码 | 真机 |
+   |---|---|---|
+   | G01 | `n = Abs(c.Prop)`（Nothing） | `n=7` + **91** |
+   | G02 | 同上（live） | `n=7` + **450** |
+   | G03 | `n = Len(c.Prop)`（Nothing） | `n=7` + **91** |
+   | G04 | 同上（live） | `n=7` + **450** |
+   | G05 | `s = c.Prop & "x"`（Nothing，s 保持 "Z"） | **91** |
+   | G06 | 同上（live） | **450** |
+   | G07 | `n = c.Prop + 1`（Nothing） | `n=7` + **91** |
+   | G08 | 同上（live） | `n=7` + **450** |
+   | G09 | `v = c.Prop`（Nothing） | `vt=0`（Empty）+ **91** |
+
+   注：这里的对象来自**属性读**，`&`/`+` 两站是 91/450（值站口径），不是字面 `Nothing`/变体载体
+   那两档的 13/438 —— 三档不能互相套。探针：`.temp/k301q/real/P340.{bas,cls,vbp}`。
 2. **真 IDispatch（工程类）装进变体**时的 `Abs`/`&`/`+`：本刀按 450 兜，未量。
 3. **写语境的非裸名接收者**：链上取回（`vb6_ComGetObjectProp(…)`）、With 载体、模块级
    `Public gObj.P = x` 都没接闸；右值/接收者的求值次序在这些形态下未量。
