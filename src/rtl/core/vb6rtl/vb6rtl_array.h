@@ -499,6 +499,9 @@ void vb6_ErrorStmt(double nArg);
 // 数之后与 `Error 5.6` 同一条号门（CLng 银行家取整、0/负/>65535 改报 5）。
 void vb6_ErrorStmtStr(BSTR s);
 void vb6_ErrorStmtVar(vb6_VARIANT v);
+// §11.274 (第二百九十二刀): `Error <对象>` —— 活对象 ⇒ 450、Nothing ⇒ 91（真机 P319 X06/X07、
+// P319B R6..R8、P321 A4/A6）。`Error <Variant 装对象>` 同一口径，由 vb6_ErrorStmtVar 里那支担。
+void vb6_ErrorStmtObj(void* pObj);
 // §11.217 (第二百三十四刀): Err.Source 的运行期真值 = 工程名（.vbp 的 Name=）。
 // 生成的入口点在 vb6_Init 之后播种；单文件编译不播种 ⇒ 旧口径（空串）。
 void vb6_SetErrSourceSeed(const wchar_t* name);

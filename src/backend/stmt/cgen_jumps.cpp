@@ -266,8 +266,24 @@ void CCodeGen::visit(ErrorStmt& node) {
     //   “5abc”/“$5”/“5%”/空串/全空格 ⇒ 13），Variant(Null) ⇒ 94、Empty/True ⇒ 0/-1 ⇒ 5。
     //   旧发码在 C 侧是 `(double)(BSTR)` / `(double)(vb6_VARIANT)` ⇒ C2440，整个工程编不过。
     const Vb6Type argType271 = node.errorNumber ? inferExprType(*node.errorNumber) : Vb6Type::Unknown;
+    // §11.274 (第二百九十二刀): `Error <对象>` 单独一档 —— 真机 P319/P319B/P321：活对象 ⇒ 450、
+    // Nothing ⇒ 91。**必须先于下面的 Variant 支判**：`Dim o As Object` 的局部在 inferExprType
+    // 里落到符号表回退（局部不在表里）⇒ 答 Variant，可 C 侧 o 是 void* ⇒
+    // `vb6_ErrorStmtVar(o)` 直接 C2440（K319 实测）。
+    bool argIsObj274 = false;
+    if (node.errorNumber && node.errorNumber->kind == ASTNodeKind::IdentifierExpr) {
+        const std::string low274 =
+            Symbol::toLower(static_cast<IdentifierExpr&>(*node.errorNumber).name);
+        // knownObjectVars_ 跨过程不清空（模块级/Object 局部需持久），所以真正声明成 Variant
+        // 的同名变量要由 knownVariantVars_ 先否掉 —— 口径同 cgen_control.cpp 那处。
+        argIsObj274 = !knownVariantVars_.count(low274)
+                      && (knownObjectVars_.count(low274) || knownTypedComVars_.count(low274)
+                          || knownClassVars_.count(low274));
+    }
     if (argType271 == Vb6Type::String) {
         c_.emitLine("vb6_ErrorStmtStr(" + errNum + ");");
+    } else if (argIsObj274) {
+        c_.emitLine("vb6_ErrorStmtObj((void*)(" + errNum + "));");
     } else if (argType271 == Vb6Type::Variant) {
         c_.emitLine("vb6_ErrorStmtVar(" + errNum + ");");
     } else {

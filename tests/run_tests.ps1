@@ -15188,6 +15188,33 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B300-DONE")
     Test-Vbp 'b300_error_stmt_arg' "$Tests\b300_error_stmt_arg\B300Res.vbp" $b300Needles
     Test-Vbp 'b300_error_stmt_arg_x86' "$Tests\b300_error_stmt_arg\B300Res.vbp" $b300Needles -Arch "x86"
+    # §11.274 第二半: Error 语句收**对象**实参 —— 活对象 ⇒ 450、Nothing ⇒ 91，两档都不进号门。
+    # 真机 P319 X06/X07、P319B R6..R8、P321 A4/A6、P322 五格。
+    $b301Needles = @(
+        "O01|live object vs Error|450|[Wrong number of arguments or invalid property assignment]",
+        "O02|live object again (no state)|450|[Wrong number of arguments or invalid property assignment]",
+        "O03|VarType(v)=9",
+        "O04|Variant(obj) vs Error|450|[Wrong number of arguments or invalid property assignment]",
+        "O05|object Nothing vs Error|91|[Object variable or With block variable not set]",
+        "B301-DONE")
+    Test-Vbp 'b301_error_obj_arg' "$Tests\b301_error_obj_arg\B301Res.vbp" $b301Needles
+    Test-Vbp 'b301_error_obj_arg_x86' "$Tests\b301_error_obj_arg\B301Res.vbp" $b301Needles -Arch "x86"
+    # §11.274 第一半: 三形 Variant 主语的 `Case Null` / `Case Is = Null` / `Case Null To 5` ——
+    # 真机 P320 九格全部不命中（落 Case Else、Err=0），带 On Error GoTo 的处理器一次也不进；
+    # 非 Null 的 5 对 `Case Null` 同样不命中（V1）。
+    $b302Needles = @(
+        "F1|func Null vs Case Null|[else]|0",
+        "F2|func Null vs 1/Null|[else]|0",
+        "F3|func Null vs Is = Null|[else]|0",
+        "F4|func Null vs Null To 5|[else]|0",
+        "E1|elem Null vs Case Null|[else]|0",
+        "E2|elem Null vs Is = Null|[else]|0",
+        "U1|udt Null vs Case Null|[else]|0",
+        "U2|udt Null vs Null To 5|[else]|0",
+        "V1|func 5 vs Case Null|[else]|0",
+        "B302-DONE")
+    Test-Vbp 'b302_case_null_shapes' "$Tests\b302_case_null_shapes\B302Res.vbp" $b302Needles
+    Test-Vbp 'b302_case_null_shapes_x86' "$Tests\b302_case_null_shapes\B302Res.vbp" $b302Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

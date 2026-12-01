@@ -469,7 +469,24 @@ int16_t vb6_CIntBSTR(BSTR s) { return (int16_t)round(vb6_NumVal(s)); }
 //   · 两形解析出数之后与 `Error 5.6` 走**同一条**号门（CLng 银行家取整；0/负/>65535 改报 5）。
 // 既往这两形的发码是 `vb6_ErrorStmt((double)(BSTR))` / `(double)(vb6_VARIANT)` —— 直接 C2440。
 void vb6_ErrorStmtStr(BSTR s) { vb6_ErrorStmt(vb6_NumVal(s)); }
-void vb6_ErrorStmtVar(vb6_VARIANT v) { vb6_ErrorStmt(vb6_VariantConvNum(v)); }
+// §11.274 (第二百九十二刀): `Error <对象>` 两形 —— 真机 P319/P319B/P321 读数：
+//   · 活的 Collection ⇒ 450（X06/X07/R8 三格同数）；
+//   · Nothing（`Dim o As Object` 未赋值 / `Set o = Nothing` / `Set v = Nothing`）⇒ 91。
+//   对象**不是**“数值 0”：以前 `Error <Variant 装对象>` 落到 vb6_VariantConvNum ⇒ 0 ⇒ 5，
+//   而 `Error <Object 变量>` 直接发 `(double)(void*)` 压根编不过（C2440，K319 实测）。
+//   号门与描述仍归 vb6_ErrRaise 那位主人（描述传 NULL 走默认表）。
+void vb6_ErrorStmtVar(vb6_VARIANT v) {
+    if (v.vt == vb6_vtDispatch) {
+        if (v.pdispVal == NULL) { vb6_ErrRaise(91, NULL, NULL); return; }
+        vb6_ErrRaise(450, NULL, NULL);
+        return;
+    }
+    vb6_ErrorStmt(vb6_VariantConvNum(v));
+}
+void vb6_ErrorStmtObj(void* pObj) {
+    if (pObj == NULL) { vb6_ErrRaise(91, NULL, NULL); return; }
+    vb6_ErrRaise(450, NULL, NULL);
+}
 // §11.159 (第一百七十六刀): 折数只问 vb6_CCur 一位主人 —— 改前这里自己又写了一遍
 // `round(d*10000)/10000`, 于是 CCur("3.00005") 与 `c = 3.00005` 两条路在 A5 那格里
 // 各给一个答案 (前者 3.0001 / 后者 3.0000)。
