@@ -20813,3 +20813,79 @@ P340 把两条都推翻了：`.vbp` 里写 `Class=Class1; Class1.cls`，VB6Mini 
    （它是 `cgen_expr_ident_symbol.inc` 既有行为的唯一出口），只把折叠接上去；若要收口，
    需要给键加模块前缀。
 2. `cTaskDialog` 只是**编过 + 启动**，没做任务对话框的交互级验证（需要 GUI 驱动）。
+
+---
+
+## §11.287（第三百零六刀）：ByRef LongPtr 属性写的临时物化（真工程点按钮即崩）
+
+对象 = `D:\vb_yqt4qPac\cTaskDialog64-main\cTaskDialog.vbp`。上一刀「仍开着 2」这一刀补上了：
+**49 个控件逐个真点**。
+
+### 症状与定位
+
+点 "Simple Dialog" / "Progress Bar" 等除 Exit 外任一按钮 ⇒ 进程 `0xC000041D`（事件日志
+`0xC0000005`，fault offset `0x1a0d9`）。map 表落在 `vb6_cTaskDialog_prop_let_IconMain` 区间头部 ——
+函数首句 `me->m_Icon = (*lIcon);` 就是那一击。
+
+发码现场（`.temp/k342/ctd.c` 10992 行）：
+
+```c
+vb6_cTaskDialog_prop_let_IconMain(_vb6_with_0, -3);  /* With class prop_let_ */
+```
+
+而声明是 `void vb6_...(vb6_cls_cTaskDialog* me, intptr_t* lIcon);` —— `-3`（IDI_ERROR）
+被反解成地址 `0xFFFFFFFFFFFFFFFD`。
+
+### 病根（同一个漏，两处发码器）
+
+VB6 默认 ByRef，`Property Let IconMain(lIcon As LongPtr)` 的 C 形参就是 `intptr_t*`，
+调用点该发**可寻址临时**。两张「标量档白名单」都漏了指针宽度那一档：
+
+1. `packLetValueArg`（With 那一站）：`switch (lastP.type)` 只有 String/Integer/Boolean/Long/
+   Byte/Single/Double/Date/Currency，`LongPtr` 落 `default: return val;`。
+2. 非 With 那一站（`cgen_assign_prop_write.inc` 的 `ctW` 白名单）：只认 `int8..int64`/`float`/`double`，
+   同样没有 `intptr_t`。
+
+于是 `prop_let_IconMain(o, -3)` / `prop_let_ParenthWnd(o, hwnd)` / `prop_let_Ptr(o, q)` 全部裸传值。
+
+### 修
+
+1. `cgen_util_comwrite.cpp` `packLetValueArg`：补 `LongPtr → (&(intptr_t){...})`，连带
+   LongLong / ULongLong / ULong / UInteger / SByte。
+2. `cgen_assign_prop_write.inc` 非 With 站：`ctW` 白名单补 `uint64_t` / `intptr_t` / `uintptr_t`，
+   Variant 解箱那一支同步（否则 `intptr_t` 形参收整只 VARIANT 仍 C2440）。
+
+### 夹具
+
+`tests/b317_prop_let_longptr`（`B317Cls.cls` + `B317Main.bas`，已接 `run_tests.ps1`，x64/x86，
+`-ExpectExitCode 0`）：
+
+| 格 | 形状 | 读数 |
+|---|---|---|
+| A01 | `o.Ptr = q`（直接赋值，ByRef LongPtr） | `12345` / `True` |
+| A02 | `With o: .HwndVal = -3`（崩溃原形） | `987654321` / `-3` / `7` |
+| A03 | 方法传 ByRef LongPtr | `12345` |
+| A04 | `o.Ptr = o.Ptr + 1` 读改写 | `987654322` |
+
+金标按 VB 语义手推 —— **VB6Mini 是 VB6 口径，不认 LongPtr**（.cls 里一出现 `As LongPtr` 就报
+「用户定义的类型未定义」；最小类复验：`As Long` 时 exit=0 出 exe，改回 `As LongPtr` 立即 exit=1）。
+这一条同时**纠正**了长期挂账的那句「VB6Mini 不能编译类模块」：类模块它能编，编不了的是 LongPtr。
+
+### 验收
+
+- 真工程 x64 1,306,624 B / x86 1,140,224 B 重编通过。
+- **49 个控件逐个真点**（`.temp/k342/sweep.ps1` + `gui.ps1`，`PostMessage BM_CLICK`）：无崩溃；
+  除 2 个 `VB.Frame`（"Misc" / "With Input Box"，分组框本来不弹窗）外每个都真弹出 `#32770` 任务对话框；
+  Exit 正常退出 exit=0。内容抽查：Simple Dialog（关闭/是）、Everything（自定义按钮
+  "super secret option" / "Let's do item 1"、单选 "I dunno?" / "NEVER!!!" / "YeeHaw!"、SysLink 超链接）、
+  Hyperlinks（SysLink 文本原样）、Radio Buttons（25 个子窗）。
+- 既有工程重编 exit=0：`dbgdlg`、`VBFlexGridDemo`、`ucTreeView`、`b314` / `b315` / `b316`。
+- 发码清单 rebless 干跑：1129 行逐行相同（语料里没有 ByRef LongPtr 属性写，所以这条 bug
+  从未被门禁照到）。
+
+### 仍开着
+
+1. 发码清单语料没有覆盖「指针宽度标量 → ByRef 形参」这一族；夹具 b317 只保 C 侧形状与运行读数，
+   没进清单（清单是逐字比对，一旦进册就把这一族钉死，可另起一刀）。
+2. 对话框的**交互级**校验还只是「能弹出 + 文案对 + 不崩」；按钮点击后的返回值处理（回调里
+   `zz_Process*` 的页切换、进度条动画）没有逐项断言。

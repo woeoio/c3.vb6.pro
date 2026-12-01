@@ -15540,8 +15540,11 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     #   被调方 `me->m_Icon = (*lIcon);` 拿 -3 当地址解引用。
     #   ① `packLetValueArg` 的标量表没有 LongPtr 臂（With 那一站）；
     #   ② 非 With 那一站的 `ctW` 白名单同样漏指针宽度（`o.Ptr = q`）。
-    # 金标：VB6Mini **编不了类模块**（.cls 第 9 行 Attribute 即报「用户定义的类型未定义」），
-    # 故本夹具的期望值按 VB 语义手推（值是原样进出，无转换），并由 x64/x86 逐字相同佐证。
+    # 金标：期望值按 VB 语义手推（值原样进出、无转换），x64/x86 逐字相同佐证。
+    # 没有真机读数是因为 **VB6Mini 是 VB6 口径，不认 LongPtr**：.cls 里一出现
+    # `As LongPtr`，/make 就报「用户定义的类型未定义」（最小类复验：同一 .cls 换回
+    # `As Long` 即 exit=0 出 exe，换回 `As LongPtr` 即 exit=1）。
+    # 注意：**不是**「VB6Mini 编不了类模块」—— 类模块它能编（同一次复验 exit=0）。
     $b317Needles = @(
         "A01|direct ByRef LongPtr|12345|True",
         "A02|with literal -3 (crash shape)|987654321|-3|7",
