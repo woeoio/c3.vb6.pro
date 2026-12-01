@@ -20889,3 +20889,65 @@ VB6 默认 ByRef，`Property Let IconMain(lIcon As LongPtr)` 的 C 形参就是 
    没进清单（清单是逐字比对，一旦进册就把这一族钉死，可另起一刀）。
 2. 对话框的**交互级**校验还只是「能弹出 + 文案对 + 不崩」；按钮点击后的返回值处理（回调里
    `zz_Process*` 的页切换、进度条动画）没有逐项断言。
+
+## §11.288（第三百零七刀）：filterList 真工程走到 C 编译 —— 标签同行语句 + 三处控件发码
+
+### 对象
+
+`C:\Users\Administrator\Downloads\Compressed\filterList\Project1.vbp`（目标 **x86**，
+参考产物是同目录 `Project1.exe`；3 个模块：`Form1.frm`、`ucFilterList.ctl`(2131 行)、
+`CRemotelyScriptable.cls`）。这一刀之后**解析全过、C 错误 52 → 18**，尚未出 exe。
+
+### 根因与修法
+
+1. **标签后面直接跟语句**（VB6 合法，C3 报 VB2003）
+
+   ```vb
+   init:     ReDim ary(0): ary(0) = Value
+   ```
+
+   真实命中 `ucFilterList.ctl:2086`，同一文件 `push` / `isIde` 等 4 处同形。
+   旧实现在 `parseLabelOrAssignmentOrCall` 里**自己吃掉标签冒号**，回头
+   `expectEndOfStatement` 要求「语句已结束」，紧跟的语句就报 VB2003。
+   改：冒号留给块级 `expectEndOfStatement`（它本来就负责「连吃冒号 + skipNewLines」），
+   命名标签与行号标签两处同改。
+   验收：`ucFilterList.ctl --syntax-only` rc=0；最小复现 P353 rc=0。
+
+2. **`makeCtrlHwndArg` 的 ListView 槽档盖过设计期控件档**（C2065 ×24）
+
+   UC 里 `lv` 同时被登记成 ListView 槽变量与设计期控件，函数先命中槽档返回**裸名**
+   `lv` —— 而生成的 C 里只有 `vb6_hwnd_lv` ⇒ `vb6_SetControlTop((void*)lv, 0)` C2065。
+   改：槽档加 `!knownFormControls_.count(name)` 否决（与 `cgen_assign_stmt_special.inc`
+   里已有的同一口径对齐）。
+
+3. **With 目标为 ListView 时接收者发裸名**
+
+   `cgen_assign_prop_write.inc` 的 COMObject+ListView 分支用 `tempVar` 原样当接收者，
+   `tempVar` 恰是设计期控件名时同样 C2065；按控件名折成 `vb6_hwnd_<名>`。
+
+4. **For Each 的集合已是对象指针时不再套 `VariantToObjectVal`**（C2440 ×19）
+
+   `For Each li In lv.ListItems` 发成
+   `vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ComGetObjectProp(...)))`
+   —— 该函数收**整只 vb6_VARIANT**，喂 `void*` 就是 C2440。
+   改：`vb6_ComGetObjectProp(` / `vb6_ComCallObject(` 开头的集合表达式原样传。
+
+### 验收
+
+- filterList x86：C 错误 52 → 30（第 2 条）→ 18（第 4 条）。
+- 发码清单 rebless **干跑**：1131 行逐行相同（这三处形状不在语料里，既有夹具零影响）。
+- CI `46748751316` success（commit `ae26640f`）。
+
+### 仍开着（filterList 还没出 exe，剩 18 个 C 错误）
+
+| 族 | 处数 | 形状 |
+| --- | --- | --- |
+| 菜单写/调 | 6 | `vb6_SetMenuVisible(vb6_hwnd_mnuPopup, 0)` 参数太少 —— 容器菜单（有子项的弹出菜单）在 `collectMenuIds` 里被跳过、没有命令 id，`makeCtrlHwndArg` 只能退化成裸 HWND |
+| 链式成员 | 3 | `vb6_ucFilterList_prop_get_ListItems((void*)me).Clear` / `.Add` / `.Count` —— 调用结果上的成员未发成方法调用（C2224） |
+| 菜单对象名 | 2 | `PopupMenu(mnuPopup)` C2065、`me->mnuTools` C2039（UC 内弹出菜单模型缺口） |
+| 类型档 | 5 | `vb6_VariantToObjectVal(<工程类 prop_get 返回 void*>)` 仍在（第 4 条只认了 COM 两档；工程类属性读返回 `void*` 与返回 `vb6_VARIANT` 在发码文本上不可分，要查符号表声明类型） |
+| 其它 | 2 | `vb6_Open((*path), ...)`、`const vb6_VARIANT msg = <BSTR>` |
+
+同轮未动：cTaskDialog 按钮**字体**与 VB6 的差异（用户已确认对话框本体手动检查没问题，
+只差按钮字体；未定位，疑在字体属性写路径 / `WM_SETFONT` 处理）。
+「指针宽度标量 → ByRef 形参」已在 §11.287 收口，本轮无新增。
