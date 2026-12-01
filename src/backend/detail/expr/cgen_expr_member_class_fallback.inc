@@ -438,6 +438,22 @@
                 } else {
                     lastExpr_ = obj + "." + cIdent(node.memberName);
                 }
+            } else if (!asCallCallee_ && !suppressVirtDispatch_
+                       && isObjectValueSlot(node.object.get(), obj)) {
+                // §11.282 (第三百刀): 对象**槽**（数组元素 `a(0)` / 返 `As Object` 的零参过程
+                // `F()`）上的晚绑定成员读。真机 P338 M10/M11：这两形对 Nothing 同样报 **91**
+                // （目标不动），M19 活 Collection 读得 0。改前它们落到本链最后一条
+                // `obj + "." + member`，发出 `VB6_SA_AT(void*, a, 0).Count` /
+                // `vb6_GetObj().Count` ⇒ **C2224**（左侧必须具有结构/联合类型）。
+                // 位置必须在 receiverIsFormValue090 **之后**：`Function F() As Form` 的
+                // `F().hWnd` 真机/旧形是 `vb6_GetControlHwnd(F())`（CI form_value_hwnd）。
+                // 左值语境与调用被调方不接：前者要的是目标不是读，后者走 `vb6_ComCall` 站。
+                comObjExpr_ = "(void*)vb6_ObjectRequireSet((void*)(" + obj + "))";
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = obj;
             } else {
                 lastExpr_ = obj + "." + cIdent(node.memberName);
             }

@@ -8852,13 +8852,13 @@ if ($Category -in @("all", "run", "vbp")) {
     # (真语料按产物 82 处 / 27 份文件, 最响的一族是 Do While Not rs.EOF = 死循环; 读数见第二百四十三刀)。
     # 七站各一枚正针: If / ElseIf / Do While / Do Until / Loop While / Loop Until / While Wend。
     Test-EmitcShape "b244_cond_truth_shape" @("$Tests\test_late_cond.bas") @(
-        'if (vb6_CondIfErr(_c0, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-IF"))}, 1))))) {',
-        'if (vb6_CondIfErr(_c4, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-ELSEIF"))}, 1))))) {',
-        'if (!(vb6_CondIfErr(_c5, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOWHILE"))}, 1)))))) goto vb6_loop_exit_0;',
-        'if (vb6_CondIfNoErr(_c7, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOUNTIL"))}, 1))))) goto vb6_loop_exit_4;',
-        'if (!(vb6_CondIfNoErr(_c8, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPWHILE"))}, 1)))))) break;',
-        'if (vb6_CondIfErr(_c11, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPUNTIL"))}, 1))))) break;',
-        'if (!(vb6_CondIfErr(_c12, (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-WHILE"))}, 1)))))) goto vb6_loop_exit_10;'
+        'if (vb6_CondIfErr(_c0, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-IF"))}, 1))))) {',
+        'if (vb6_CondIfErr(_c4, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-ELSEIF"))}, 1))))) {',
+        'if (!(vb6_CondIfErr(_c5, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOWHILE"))}, 1)))))) goto vb6_loop_exit_0;',
+        'if (vb6_CondIfNoErr(_c7, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOUNTIL"))}, 1))))) goto vb6_loop_exit_4;',
+        'if (!(vb6_CondIfNoErr(_c8, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPWHILE"))}, 1)))))) break;',
+        'if (vb6_CondIfErr(_c11, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPUNTIL"))}, 1))))) break;',
+        'if (!(vb6_CondIfErr(_c12, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-WHILE"))}, 1)))))) goto vb6_loop_exit_10;'
     )
     # 反面针: 改前那七形一形都不许再出现 (同一枚夹具、同一台编译器)。
     Test-EmitcAbsent "b244_cond_truth_lesion" @("$Tests\test_late_cond.bas") @(
@@ -8876,15 +8876,15 @@ if ($Category -in @("all", "run", "vbp")) {
     # 46 处 / 20 份文件, 是 82 处里最大一族; 最响的书写式就是 `Do While Not rs.EOF`)。
     # 现在真值位与值位同走 vb6_ComResultToNot (解引用 + 按档取值 + 收回那枚堆块)。
     Test-EmitcShape "b247_not_fold_shape" @("$Tests\test_late_cond.bas") @(
-        'if (vb6_CondIfErr(_c2, (vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-NOT"))}, 1))))) {',
-        'if (vb6_CondIfErr(_c13, (vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1))))) {',
+        'if (vb6_CondIfErr(_c2, (vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-NOT"))}, 1))))) {',
+        'if (vb6_CondIfErr(_c13, (vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1))))) {',
         # 第一百刀 (§11.78): `x = Not d.Exists(...)` 是**值位置**的晚绑定读 —— 真机 G1/G2/G3/G6
         # 都是「整句中止」，所以这两句现在套上守卫+临时量。钉的是**折叠那一截**（仍走
         # vb6_ComResultToNot + vb6_ChkLong）与时状那一截（`? (<折叠>) : (int32_t)0;`），
         # 不钉 _e/_av 的序号（那两枚会随同文件的其他语句漂）。
-        '? (vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))) : (int32_t)0;',
-        '? (vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-VAL"))}, 1)))) : (int32_t)0;',
-        'if (!(vb6_CondIfErr(_c16, (vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))))) goto vb6_loop_exit_12;'
+        '? (vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))) : (int32_t)0;',
+        '? (vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-VAL"))}, 1)))) : (int32_t)0;',
+        'if (!(vb6_CondIfErr(_c16, (vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))))) goto vb6_loop_exit_12;'
     )
     # 第一百零二刀 (§11.80): 实参位上的归来绑定缺成员读。真机 I 族量到「命中即整句中止」:
     # I1 `Call GTouch2(o.Bad, GFn())` = gHit=0 gN=0（坏实参之后的不再求值）,
@@ -8895,12 +8895,12 @@ if ($Category -in @("all", "run", "vbp")) {
     # K1 gHit=0 / K2 gN=1 gHit=0 / K5 gHit=0 —— 命中即整句中止。聚合体不能 `= 0` 起手，
     # 但 C 里 `vb6_VARIANT` 是可声明的: Empty 起手 + 深拷贝 + 调用后 Clear。
     Test-EmitcShape "b250_vararg_guard_shape" @("$Tests\test_late_vararg.bas") @(
-        'if (_eg0 == vb6_ErrSerial()) { vb6_VARIANT _as2 = vb6_VariantFromValue(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))); vb6_VariantCopy(&_ag1, &_as2); }',
+        'if (_eg0 == vb6_ErrSerial()) { vb6_VARIANT _as2 = vb6_VariantFromValue(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); vb6_VariantCopy(&_ag1, &_as2); }',
         'vb6_GVar(_ag1);',
         'vb6_VariantClear(&_ag1);',
         'if (_eg3 == vb6_ErrSerial()) { _ag4 = vb6_GFn(); }',
         'vb6_GVar2(_ag4, _ag5);',
-        'if (_eg7 == vb6_ErrSerial()) { vb6_VariantCopy(&_ag8, (&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty")))})); }',
+        'if (_eg7 == vb6_ErrSerial()) { vb6_VariantCopy(&_ag8, (&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")))})); }',
         'vb6_GVarRef(&_ag8);'
     )
     # 反面针: 修复前那两形原样（来自未接提升时的逐字发射，不是照形推的）。
@@ -8915,9 +8915,9 @@ if ($Category -in @("all", "run", "vbp")) {
     # “正常赋值不许被守卫挡掉”。
     Test-EmitcShape "b251_varslot_guard_shape" @("$Tests\test_late_varslot.bas") @(
         'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
-        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0)); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty", NULL, 0)); }',
         'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&v); v = _vs0; }',
-        'if (vb6_ErrSame(_e1)) { _vs1 = vb6_VariantFromComResult(vb6_ComCall(o, L"Count", NULL, 0)); }',
+        'if (vb6_ErrSame(_e1)) { _vs1 = vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(o)), L"Count", NULL, 0)); }',
         'if (vb6_ErrSame(_e3)) { vb6_VariantClear(&v); v = _vs3; }'
     )
     # 反面针：修复前那一形（逐字取自未接守卫时的发射）。
@@ -8930,7 +8930,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # vb6_VariantAssign (Clear + 深拷贝) 再把临时量自己放掉 (它自有才放)。
     Test-EmitcShape "b252_varslot2_shape" @("$Tests\test_late_varslot2.bas") @(
         'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
-        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue((1 + vb6_ComGetIntProp(o, L"NoSuchProperty"))); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue((1 + vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); }',
         'if (vb6_ErrSame(_e2)) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs10); }',
         'vb6_VariantClear(&_vs10);',
         'if (vb6_ErrSame(_e3)) { vb6_VariantAssign(&uv.f, _vs15); }',
@@ -8947,10 +8947,10 @@ if ($Category -in @("all", "run", "vbp")) {
     # M2 补在 Set 站（裸变量目标）；M4 的根因是 lateBoundComReadExpr 只认 knownLocalVars_，
     # 形参 `ByVal o As Object` 不在那张表里 ⇒ 守卫没接上，目标被清空。
     Test-EmitcShape "b253_setvar_shape" @("$Tests\test_late_setvar.bas") @(
-        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0)); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty", NULL, 0)); }',
         'if (vb6_ErrSame(_e0)) { vb6_VariantAssign(&(*w), _vs0); }',
         'vb6_VariantClear(&_vs0);',
-        'if (vb6_ErrSame(_e1)) { _vs5 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e1)) { _vs5 = vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
         'if (vb6_ErrSame(_e1)) { vb6_VariantClear(&v); v = _vs5; }'
     )
     # 反面针: 修复前那两形（Set 直接写目标 / ByRef 形参目标被清后裸赋）。
@@ -8963,7 +8963,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # 438 之后照样把槽清成空。槽仍走 VariantAssign（深拷贝），临时量自有才收回。
     Test-EmitcShape "b254_setslot_shape" @("$Tests\test_late_setslot.bas") @(
         'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
-        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
         'if (vb6_ErrSame(_e0)) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs0); }',
         'vb6_VariantClear(&_vs0);'
     )
@@ -8987,7 +8987,7 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp "setcls_x86" "$Tests\setcls\SetCls.vbp" $setclsExpected -Arch "x86"
     Test-EmitcShape "b255_setclsslot_shape" @("$Tests\setcls\SetCls.vbp") @(
         'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&c->f  /* class var .f field variant */); c->f  /* class var .f field variant */ = _vs0; }',
-        '_vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
+        '_vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
         'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&me->f); me->f = _vs0; }',
         'vb6_VariantClear(&me->f);',
         'c->f  /* class var .f field variant */ = vb6_VariantFromValue(o);',
@@ -9006,7 +9006,7 @@ if ($Category -in @("all", "run", "vbp")) {
         'vb6_VariantClear(&(*w)); (*w) = _vs',
         '->f); _vb6_with_',
         '_vb6_with_',
-        '= vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")); }',
+        '= vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
         'vb6_VariantClear(&uv.f); uv.f = _vs',
         '(*w) = vb6_VariantFromValue(o);  /* Set */',
         '->f = vb6_VariantFromValue(o);  /* Set */'
@@ -9037,10 +9037,10 @@ if ($Category -in @("all", "run", "vbp")) {
     # 循环体首条语句上收尾：`gN = gN + 1` 被改写成 `o.NoSuchProperty = gN + 1`，
     # 读变写、那条语句消失。量到的四站形如下（真机 J9/J10 = 4 / 1，err=438）。
     Test-EmitcShape "b248_bare_cond_shape" @("$Tests\test_late_barecond.bas") @(
-        'if (vb6_CondIfNoErr(_c0, (vb6_ComGetIntProp(o, L"NoSuchProperty")))) goto vb6_loop_exit_0;',
-        'if (!(vb6_CondIfErr(_c1, (vb6_ComGetIntProp(o, L"NoSuchProperty"))))) goto vb6_loop_exit_2;',
-        'if (vb6_CondIfErr(_c2, (vb6_ComGetIntProp(o, L"NoSuchProperty")))) break;',
-        'if (!(vb6_CondIfNoErr(_c3, (vb6_ComGetIntProp(o, L"NoSuchProperty"))))) break;'
+        'if (vb6_CondIfNoErr(_c0, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")))) goto vb6_loop_exit_0;',
+        'if (!(vb6_CondIfErr(_c1, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))))) goto vb6_loop_exit_2;',
+        'if (vb6_CondIfErr(_c2, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")))) break;',
+        'if (!(vb6_CondIfNoErr(_c3, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))))) break;'
     )
     # 反面针: 修复前那五行原样（同一夹具、同一台编译器，只差这一臂）。
     # 这五行是从**撤掉修复的构建**逐字取回的，不是照形推的。
@@ -9053,9 +9053,9 @@ if ($Category -in @("all", "run", "vbp")) {
     )
     Test-EmitcShape "b102_late_arg_guard_shape" @("$Tests\test_late_arg.bas") @(
         'const int32_t _eg0 = vb6_ErrSerial();',
-        'if (_eg0 == vb6_ErrSerial()) { _ag1 = vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))); }',
+        'if (_eg0 == vb6_ErrSerial()) { _ag1 = vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); }',
         'vb6_GTouch(_ag1);',
-        'if (_eg2 == vb6_ErrSerial()) { _ag3 = vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))); }',
+        'if (_eg2 == vb6_ErrSerial()) { _ag3 = vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); }',
         'if (_eg2 == vb6_ErrSerial()) { _ag4 = vb6_GFn(); }',
         'vb6_GTouch2(_ag3, _ag4);'
     )
@@ -11181,9 +11181,9 @@ if ($Category -in @("all", "run", "vbp")) {
     # 发码那一半，两头都钉：正面三条（三种接收者各一条 + With 外那条证人形），
     # 反面三条正是 BASE 上原地发出去的那三句（BASE 的 emit 实测过：两条 ComPackValue(d1) + 一条 ComPackValue(source)）。
     Test-EmitcShape "cw_emitc_with_member_read_resolved" @("$Tests\comwith\WithCopy.vbp") @(
-        'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall(d1, L"CompareMode", NULL, 0))));  /* With COM SetProp */',
-        'vb6_ComSetProp(_vb6_with_4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall(source, L"CompareMode", NULL, 0))));  /* With COM SetProp */',
-        'vb6_ComSetProp(d4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall(d1, L"CompareMode", NULL, 0))));  /* COM SetProp */')
+        'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))));  /* With COM SetProp */',
+        'vb6_ComSetProp(_vb6_with_4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(source)), L"CompareMode", NULL, 0))));  /* With COM SetProp */',
+        'vb6_ComSetProp(d4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))));  /* COM SetProp */')
     Test-EmitcAbsent "cw_emitc_with_object_over_value" @("$Tests\comwith\WithCopy.vbp") @(
         'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(d1));  /* With COM SetProp */',
         'vb6_ComSetProp(_vb6_with_1, L"CompareMode", vb6_ComPackValue(d1));  /* With COM SetProp */',
@@ -11393,7 +11393,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # VT_ARRAY|VT_UI1 当 BSTR 解 (实测 UBound=6619168, 元素读全错) => 树图标全灭
     # ("THE IMAGE ... DON'T EXIST")。旧产物必红。
     Test-EmitcShape "uctreeview_urlpic_responsebody" @("$Tests\ucTreeView\Proyecto1.vbp") @(
-        'DataArr = vb6_ArrayAssign1D(DataArr, vb6_VariantToByteArray(vb6_VariantFromComResult(vb6_ComCall(oXMLHTTP, L"responseBody", NULL, 0))));'
+        'DataArr = vb6_ArrayAssign1D(DataArr, vb6_VariantToByteArray(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(oXMLHTTP)), L"responseBody", NULL, 0))));'
     )
 
     # 账 #418 (2026-11-07): Declare 的 ByVal String 实参必须编组成 ANSI (Variant 来源也算)。
@@ -12215,8 +12215,8 @@ if ($Category -in @("all", "run", "vbp")) {
     # moduleClassVars_ 那份**模块级**快照每张过程入口恢复一次, 否则后面过程里同名模块级类变量的原生
     # 字段读会跟着掉 (P5 与上面那枚 Thing->Alpha 针钉的就是这一条)。
     Test-EmitcShape "b190_object_formal_goes_late" @("$Tests\b190_scope\B190.vbp") @(
-        'vb6_BSTR_AssignMoveIfOk(&vb6_ret_ShadowParam, vb6_ComGetStringProp(Item, L"Alpha"), _e',
-        'vb6_BSTR_AssignMoveIfOk(&vb6_ret_UsesObj, vb6_ComGetStringProp(Thing, L"Alpha"), _e',
+        'vb6_BSTR_AssignMoveIfOk(&vb6_ret_ShadowParam, vb6_ComGetStringProp((void*)vb6_ObjectRequireSet((void*)(Item)), L"Alpha"), _e',
+        'vb6_BSTR_AssignMoveIfOk(&vb6_ret_UsesObj, vb6_ComGetStringProp((void*)vb6_ObjectRequireSet((void*)(Thing)), L"Alpha"), _e',
         'vb6_BSTR_Assign(&vb6_ret_UsesModuleVar, Thing->Alpha  /* class var .Alpha field */);')
     Test-EmitcAbsent "b190_object_formal_keeps_no_stale_class_answer" @("$Tests\b190_scope\B190.vbp") @(
         'vb6_ret_ShadowParam, Item->Alpha',
