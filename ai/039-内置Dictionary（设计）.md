@@ -20035,3 +20035,56 @@ K07/K08/K09 三格是这一刀的要害：**目标槽一个字都不写** ——
 2. **`Mid$` / 属性过程的 Variant 右值**—— 同一族但另有站点，未量。
 3. 上一刀留给下一刀的候选仍在：`Abs(o)` / `Hex(o)` / `Oct(o)`、二元算术 `o + 1`、
    `LenB(o)`（真机 P326 的 G11–G14 读数已在手）。
+
+---
+
+## §11.279 第二百九十七刀：`Abs / Int / Fix / Sgn / Hex / Oct / LenB(静态 Object)` —— 值站改道 + 目标不动
+
+第二百九十五刀「仍开着」里排的第一候选。真机读数两轮，**值**与**目标**分别量：
+
+| 格 | 源码（`nObj` = Nothing，`lObj` = 活 Collection） | 真机读数 |
+|---|---|---|
+| B01 / B02 | `d = 7: d = Abs(nObj / lObj)` | `d=7` + **91 / 450** |
+| B03 / B04 | `s = "Z": s = Hex(nObj / lObj)` | `s=[Z]` + **91 / 450** |
+| B05 | `s = "Z": s = Oct(lObj)` | `s=[Z]` + **450** |
+| B06 / B07 | `n = 7: n = LenB(nObj / lObj)` | `n=7` + **91 / 450** |
+| B08 | `n = 7: n = Sgn(lObj)` | `n=7` + **450** |
+| B09 / B10 | `d = 7: d = Int(nObj) / Fix(lObj)` | `d=7` + **91 / 450** |
+| B11 | `v = 7: v = Abs(lObj)` | `vt=2[**7**]` + **450** |
+
+P330（不预置目标）那轮的价值在于**值站本身**：七站都在报错之后交回空档 —— `Abs/Int/Fix`
+答 `0`（Double）、`Sgn/LenB` 答 `0`（Long）、**`Hex/Oct` 答空串而不是 `"0"`**。P331 预置
+那轮才是要害：**目标一个字都不写**，连 Variant 目标（B11）也停在旧值上。
+
+### 代码
+
+- 发码侧 `cgen_expr_call_builtin_pre.inc`：七枚内置函数在 `IdentifierExpr` + 单实参 +
+  `isStaticObjectVarExpr(实参)` 三条件下整句改道到对象站 ——
+  `vb6_ObjectScalarDouble/Long/Str((void*)(x))`。这一段必须排在
+  `if (lenLower == "len")` 那层**外面**（第一次插进去时被那层裹住，七站一个都没接上，
+  发码仍是 `vb6_Abs(nObj)` ⇒ 复现原来的 C2440 / C2036）。
+- RTL 新增 `BSTR vb6_ObjectScalarStr(void*)`：先 `vb6_ObjectRequireScalar`（91/450），
+  再交回**新造的空串**（真机 Hex/Oct 答 `[]` 不是 `"0"`）。登记为 owned 出口
+  （`owned_temp_keeps.hpp` 的 `kOwned` + 快照 298 行），K13 双向对账通过。
+- 赋值站 `cgen_assign.cpp`：七站 + 静态 Object 实参 ⇒ 打开 `mayRaise79`
+  （整型/Double 目标另开 `stmtAbortTmp_`，串目标由 `emitBstrSlotStore` 自己发临时量，
+  Variant 目标由 `variantGuard_` 兜）。没有这一步，目标会被写成那枚 `0`。
+
+### 夹具与门禁
+
+- `tests/b307_object_value_stations`（11 格 = P331 全表），x64 + x86 逐行与真机相同。
+- `check_owned_temp_keeps` PASS（surface 298 行）；`check_variant_slot_store`、
+  `check_conv_strict_parse` 全 PASS。
+- `emit-manifest` 待本轮 CI 产出后登记（本地 bless 只认 CI 那一份数据 —— 上一次照本地
+  重算的是错的）。
+
+### 仍开着
+
+1. **二元算术站** `nObj + 1` / `lObj * 2` —— 真机仍是 91/450 + 目标不动，本仓发的是
+   `vb6_ChkLong((nObj + 1))` ⇒ **C2036 硬红**（本刀验证夹具时就是那两行红的）。
+   要接得先给算术发码一处「操作数是静态 Object ⇒ 先过 `vb6_ObjectRequireScalar`」的改道，
+   再靠本刀的守卫让目标不动；另成一刀。
+2. **字段 / 数组元素槽**（`Abs(o.Field)`、`Abs(arr(i))`）与**函数/属性返回值**那一形
+   还没量 —— 本刀只认「实参就是静态 Object 变量本身」。
+3. `Len(o)` 已由第二百九十五刀接上；`LenB(o)` 本刀接上，但两者的**返回档**不同
+   （`Len` 答 `0`、`LenB` 也答 `0`），真机 P330 A07/A08 只量了 Nothing 与活对象两档。
