@@ -5697,12 +5697,9 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_VariantAssign(&sA, vb6_VariantString(rec.Name));',
         'vb6_VariantAssign(&sA, vb6_VariantFromValue(VB6_SA_AT(BSTR, strArr, 0)));',
         'vb6_VariantAssign(&sA, vb6_VariantString(VB6_SA_AT(BSTR, gStrArr, 0)));',
-        # §11.278: 借来的串那个形现在也是「收临时量 + 过闸 + 深拷」
+        # §11.278: 只有「右值是变体变量标识符」那一形过闸（sB = sA 就是它）
         'if (vb6_VariantLetOK(_vl',
-        'vb6_VariantAssign(&sA, _vl',
-        # §11.278: 借来的串那个形现在也是「收临时量 + 过闸 + 深拷」
-        'if (vb6_VariantLetOK(_vl',
-        'vb6_VariantAssign(&sA, _vl',
+        'vb6_VariantAssign(&sB, _vl',
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
         'vb6_VariantAssign(&sB, vb6_VariantString(vb6_ErrSource()));',
@@ -6749,10 +6746,7 @@ if ($Category -in @("all", "run", "bas")) {
     # 就是「猜档」那一刀唯一会红的一行）、s2 = at.value()（com_bind 的零实参支）、n = Len(...)（实参
     # 打包那条）。s1 与 s2 只差变量名 —— 两支必须交回同一个读数：拼法不选档。
     Test-EmitcShape "cvp_emitc_variant_fallback" @("$Tests\test_com_variant_prop.bas") @(
-        # §11.278: 目标槽 v 仍走 Clear + 搬，但右值先收进 _vlN 并过读值闸
-        '= vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"));',
-        'if (vb6_VariantLetOK(_vl',
-        'v = _vl',
+        'v = vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"));',
         # 第七十三刀 (§B221): 这两格从宽松口改到**严格出口** —— Variant 右值进 String 槽时
         # Null 在 VB6 里是 94 且目标不变, 不再先折成 vb6_VariantToString("")
         'vb6_BSTR_AssignFromVariant(&s1, vb6_VariantFromComResult(vb6_ComGetProp(at, L"value")));',
@@ -14776,11 +14770,8 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     #   本针相应改钉那两句（临时量名带计数，故钉不带编号的固定段）。
     Test-EmitcShape 'b285_like_null_shape' @(
         "$Tests\b285_null_like_format\B285Main.bas") @(
-        # §11.278 (第二百九十六刀): Let 值拷贝先过读值闸 —— 右值收进 _vlN，闸答 1 才搬。
-        '= vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
-        '= vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
-        'if (vb6_VariantLetOK(_vl',
-        'v = _vl',
+        'v = vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
+        'v = vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
         'vb6_Bool_AssignFromVariant(&b, vb6_LikeNullV(',
         'vb6_VarLogicNullVB(1, vb6_LikeNullV(',
         '= vb6_StrV(v2);',

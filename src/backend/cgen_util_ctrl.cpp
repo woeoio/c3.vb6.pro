@@ -3484,10 +3484,15 @@ void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
     // 临时量是右值的一份**副本**，与 wrapVariantValue 交回的别名同权：
     // 两个下游分支（深拷 / 接管）各自把它处理掉，这里**不**再 Clear（清一枚别名
     // 就会放掉别人那只 BSTR）。
-    const bool letGuard278 = rhs
-        && (isVariantSlot(value, rhs)
-            || inferExprType(*rhs) == Vb6Type::Variant
-            || inferExprType(*rhs) == Vb6Type::Object);
+    const bool plainTarget278 = !udtFieldSlot
+        && target.compare(0, 7, "VB6_SA_") != 0
+        && !(target.size() > 0 && target[0] == '(');
+    // §11.278 的**测量面**只有一形：右值是一枚变体变量标识符（`v2 = v`）。
+    // 数组元素 / 类字段 / 函数返回那些形真机未量（b153 的字段拆卸、b613 的 ReDim 都在这一带），
+    // 本轮不猜 —— 收闩在这三形之外，见账里「仍开着」。
+    const bool rhsIsVariantIdent278 = rhs && rhs->kind == ASTNodeKind::IdentifierExpr
+        && (isVariantSlot(value, rhs) || inferExprType(*rhs) == Vb6Type::Variant);
+    const bool letGuard278 = plainTarget278 && rhsIsVariantIdent278;
     std::string guard278;
     if (letGuard278) {
         guard278 = "_vl" + std::to_string(tempCounter_++);
