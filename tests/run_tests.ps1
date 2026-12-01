@@ -5580,7 +5580,11 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_VariantClear(&e);',
         'e = vb6_VariantFromStackVARIANT(&_fe_var_',   # §11.103: 下标是临时量计数器, 全局 Set 站点占号后会移 (实测 _fe_var_0 -> _fe_var_2)
         'vb6_VariantAssign(&e, vb6_VariantFromValue(VB6_SA_AT(BSTR, gArr, _fe_i6)));',
-        'vb6_VariantAssign(&keep, vb6_VariantFromValue(e));'
+        # §11.278 (第二百九十六刀): Let 值拷贝现在先过读值闸 —— 右值先收进一枚
+        # 具名临时量 _vlN，闸答 1 才搬。旧形 `vb6_VariantAssign(&keep,
+        # vb6_VariantFromValue(e));` 已不存在（临时量下标是全工程计数器，只能钉前缀）。
+        'if (vb6_VariantLetOK(_vl',
+        'vb6_VariantAssign(&keep, _vl'
     )
     # 账 #305 §B164 形⑤ 站③ (第一百八十四刀): 显式 `Let <变体> = …`。目标是不是 Variant 槽
     # 原先只有 AssignmentStmt 问 (六条判据内联), LetStmt 那一站从不问 ⇒ 非变体右值三形
@@ -5645,7 +5649,8 @@ if ($Category -in @("all", "run", "bas")) {
     )
     Test-EmitcShape "let_variant_slot_shape" @("$Tests\test_let_variant_slot.bas") @(
         'gv = vb6_VariantString(vb6_BSTR_FromStr(L"abc"));',
-        'vb6_VariantAssign(&gv, vb6_VariantFromValue(v));',
+        # §11.278: 同上 —— 右值收进 _vlN 再过闸
+        'vb6_VariantAssign(&gv, _vl',
         'vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, ga, 1), vb6_VariantString(vb6_BSTR_FromStr(L"arr")));'
     )
     # 账 #305 §B166 (第五十六刀): 一枚 ParamArray 往返的两半回收各接上一枚出口 —— 调用点现造的
@@ -5692,6 +5697,9 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_VariantAssign(&sA, vb6_VariantString(rec.Name));',
         'vb6_VariantAssign(&sA, vb6_VariantFromValue(VB6_SA_AT(BSTR, strArr, 0)));',
         'vb6_VariantAssign(&sA, vb6_VariantString(VB6_SA_AT(BSTR, gStrArr, 0)));',
+        # §11.278: 借来的串那个形现在也是「收临时量 + 过闸 + 深拷」
+        'if (vb6_VariantLetOK(_vl',
+        'vb6_VariantAssign(&sA, _vl',
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
         'vb6_VariantAssign(&sB, vb6_VariantString(vb6_ErrSource()));',
@@ -5714,10 +5722,10 @@ if ($Category -in @("all", "run", "bas")) {
         "$Tests\b168_cvf\B168Holder.cls", "$Tests\b168_cvf\B168Main.bas") @(
         # 借来的串存储 → 深拷贝 (§B167 那一枚 oracle 在本形上生效)
         'vb6_VariantAssign(&h->PV  /* class var .PV field variant */, vb6_VariantString(s));',
-        # 槽到槽 → 深拷贝 (不许多共用一只 BSTR)
-        'vb6_VariantAssign(&h->PV  /* class var .PV field variant */, vb6_VariantFromValue(w));',
+        # 槽到槽 → 深拷贝 (不许多共用一只 BSTR)。§11.278: 先过读值闸（_vlN）
+        'vb6_VariantAssign(&h->PV  /* class var .PV field variant */, _vl',
         # 类内 Me.<字段> = ByRef Variant 形参 → 同一问同一答案
-        'vb6_VariantAssign(&me->PV  /* class var .PV field variant */, vb6_VariantFromValue((*v)));',
+        'vb6_VariantAssign(&me->PV  /* class var .PV field variant */, _vl',
         # 现造的整数/字面量串 → 清 + 搬, 不多拷一次
         # 第三十二刀（标量宽度）: 字面量 7 在真 VB6 里是 Integer ⇒ 装箱交 VT_I2, 这一针跟着
         # 换形 (旧形 vb6_VariantLong(7) 是「一律按 I4 装」那个旧答案, 别再抄回来)。
@@ -6738,7 +6746,10 @@ if ($Category -in @("all", "run", "bas")) {
     # 就是「猜档」那一刀唯一会红的一行）、s2 = at.value()（com_bind 的零实参支）、n = Len(...)（实参
     # 打包那条）。s1 与 s2 只差变量名 —— 两支必须交回同一个读数：拼法不选档。
     Test-EmitcShape "cvp_emitc_variant_fallback" @("$Tests\test_com_variant_prop.bas") @(
-        'v = vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"));',
+        # §11.278: 目标槽 v 仍走 Clear + 搬，但右值先收进 _vlN 并过读值闸
+        '= vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"));',
+        'if (vb6_VariantLetOK(_vl',
+        'v = _vl',
         # 第七十三刀 (§B221): 这两格从宽松口改到**严格出口** —— Variant 右值进 String 槽时
         # Null 在 VB6 里是 94 且目标不变, 不再先折成 vb6_VariantToString("")
         'vb6_BSTR_AssignFromVariant(&s1, vb6_VariantFromComResult(vb6_ComGetProp(at, L"value")));',
