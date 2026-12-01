@@ -1,4 +1,4 @@
-﻿# 039 - 内置 Dictionary（设计）
+# 039 - 内置 Dictionary（设计）
 
 > 状态：**S1/S2/S3 已完成**（设计 + 基准 + 实现 + 对照全绿）。S4（三条入口的 New 那一半）已在实现里做了，剩 S5 门禁登记与 S6 收口。
 > 当前读数：`PASS dict_native 用例=54 行`（1 行 VB6-SEM 手工期望，5 行已知 C3 缺口剔除，明细见 §9）。
@@ -20101,3 +20101,85 @@ P330（不预置目标）那轮的价值在于**值站本身**：七站都在报
    还没量 —— 本刀只认「实参就是静态 Object 变量本身」。
 3. `Len(o)` 已由第二百九十五刀接上；`LenB(o)` 本刀接上，但两者的**返回档**不同
    （`Len` 答 `0`、`LenB` 也答 `0`），真机 P330 A07/A08 只量了 Nothing 与活对象两档。
+## §11.280 第二百九十八刀：二元算术站（`nObj + 1` / `lObj * 2` / `-lObj` / `lObj = 1`）
+
+§11.279「仍开着」里排的第一候选。真机 P333 十四格，目标全部**预置**（`n=7` / `d=7` / `s="Z"` /
+`v=7` / `b=True`），要量的是「报什么错」和「目标动没动」：
+
+| 格 | 源码（`nObj` = Nothing，`lObj` = 活 Collection） | 真机读数 |
+|---|---|---|
+| C01 | `n = nObj + 1` | `n=7` + **91** |
+| C02 | `n = lObj + 1` | `n=7` + **450** |
+| C03 | `n = 1 + lObj` | `n=7` + **450** |
+| C04 | `d = lObj * 2` | `d=7` + **450** |
+| C05 | `d = nObj * 2` | `d=7` + **91** |
+| C06 | `d = lObj - 1` | `d=7` + **450** |
+| C07 | `d = lObj / 2` | `d=7` + **450** |
+| C08 | `n = lObj \ 2` | `n=7` + **450** |
+| C09 | `n = lObj Mod 2` | `n=7` + **450** |
+| C10 | `d = lObj ^ 2` | `d=7` + **450** |
+| C11 | `s = nObj & "x"` | `s=[Z]` + **91** |
+| C12 | `v = 7: v = lObj * 2` | `vt=2[**7**]` + **450** |
+| C13 | `n = -lObj` | `n=7` + **450** |
+| C14 | `b = lObj = 1` | `b=True` + **450** |
+
+两件事都成立：**报错在求值时先发生**（Nothing ⇒ 91、活对象 ⇒ 450），**目标一个字都不写** ——
+连 Variant 目标（C12）也停在旧值上、`vt` 仍是 2。这一刀就是把 §11.279 的值站改道搬到
+**二元/一元**这两层，再靠赋值站那套 `mayRaise79` 保住「目标不动」。
+
+### 代码
+
+- 发码侧 `cgen_expr_binary.cpp`：`extenderMemberReadExpr` 之后包一层 `wrap280`，两个操作数
+  任一是静态 Object 变量就整句改道 —— `Concat` 走 `vb6_ObjectScalarStr((void*)(x))`，
+  其余（`+ - * / \ Mod ^ = <> < > <= >=`）走 `vb6_ObjectScalarDouble((void*)(x))`。
+  **`BinaryOp::Is` 不进**：对象同一性比较的两侧本来就该是裸指针。
+- 一元 `-` 在 `cgen_expr.cpp` 的 `UnaryOp::Negate` 加同一道判据 ⇒
+  `(-vb6_ObjectScalarDouble((void*)(x)))`（修前 `-lObj` 发成 `-lObj` 直接 C2171）。
+- 赋值站 `cgen_assign.cpp` 补一棵树扫描 `hasObj280`：命中就打开 `mayRaise79`，
+  让 91/450 在写目标之前抛出。
+- 修前对照：`vb6_ChkLong((nObj+1))` ⇒ C2036、`(lObj*2)` ⇒ C2296、
+  `vb6_Num_Div((double)(lObj),…)` ⇒ C2440。
+
+### 一发连带之一：判据不能信 `knownObjectVars_`（模块级累积）
+
+`isStaticObjectVarExpr` 查的是 `knownObjectVars_`，而这张表**跨过程只增不减**（形参登记过就
+一直在）。`ucScrollbar.ctl` 里 `Property Let Value(ByVal New_Value As Long)` 就这样被发成
+`vb6_ObjectScalarDouble((void*)(New_Value))` —— Long 被强转成指针，C2440。
+
+处置：新增 **`procObjectVars_`**（`cgen_state.inc`），**每个过程入口清一次**（`cgen_decl_proc`
+/`cgen_decl_func`/`cgen_decl_prop` 三处与 `knownVariantVars_` 同点清），由形参登记
+（同一批 `mapTypeRef(...)=="void*"` 的三站）与局部 `Dim`（`cgen_localdecl.cpp`）填。
+本刀的判据 `isStaticObjectVarExact` 只认这张表 —— 名字表（`knownObjectVars_`）在别处照旧用，
+不再参与本刀。
+
+### 一发连带之二：枚举形参在 C 侧也是 `void*`
+
+收窄之后仍有一处误包：`tests/guisample/Definitions.bas(261)` 的
+`bVS2010Plus = ((nTheme = xtpAppearanceVisualStudio2012Dark) Or …)`，`nTheme` 声明是
+`As AppearanceStyle`（枚举）—— `mapTypeRef` 对未知类型同样答 `void*`，于是被当成 Object。
+发码里出现 7 处 `vb6_ObjectScalarDouble((void*)((*nTheme)))`，`Definitions.bas` 及其两份
+vb6ref 副本的发码哈希全变了。
+
+处置：登记处再加一道 **「字面声明为 `Object`」**（`SimpleTypeRef` 名字小写等于 `object` 才收）。
+枚举/未知类型在 C 侧是 `void*` 但语义上是整数，本来就不该进对象值站。
+
+### 夹具与门禁
+
+- `tests/b308_object_binary_arith`（14 格 = P333 全表，`B308Main.bas` / `B308Res.vbp`），
+  x64 + x86 逐行与真机相同（唯一差异是 DONE 标签名）。已接 `run_tests.ps1` 的 `$b308Needles`。
+- `check_owned_temp_keeps` / `check_variant_slot_store` / `check_conv_strict_parse` /
+  `check_uctreeview_authority` 全 PASS。
+- `ucTreeView` 整工程 `--emit-c`：`vb6_ObjectScalar` 命中 **0**（连带之一、之二修完后的形状）。
+- 本地整工程复验：`VBFlexGridDemo` x64（94s）、`ucTreeView` x86（44s），均无 error log。
+- `emit-manifest`：**1113 行** —— 新增 b308 两行；存量 2 份哈希不同（`B304Main.bas` /
+  `B304Res.vbp`），差异就是 `s = x & live obj` 这一形从「直接转」改成对象值站（真机 P333 C11
+  那格同理），夹具 13 格读数本来就是这个形状（C05/C06 是字面量 `Nothing`，不入本刀）。
+
+### 仍开着
+
+1. **字段 / 数组元素槽**（`Abs(o.Field)`、`Abs(arr(i))`）与**函数/属性返回值**那一形没量 ——
+   本刀只认「操作数就是静态 Object 变量本身」。
+2. `procObjectVars_` 只覆盖**过程内**声明的槽与形参；模块级 `Dim o As Object` 不在表内
+   （b304/b308 的针都在过程里，故未暴露）。要覆盖得再升一层「模块级 Object 表」。
+3. `And / Or / Xor / Eqv / Imp`、`Like` 以及 `1 = lObj`（对象在右侧的比较）都还没量 ——
+   本刀的比较档只量了 `lObj = 1`。
