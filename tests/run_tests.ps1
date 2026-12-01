@@ -15356,7 +15356,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "L08|Abs(GetLive()) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
         "L09|Fix(a(0)) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
         "L10|GetLive()/2|d=7|450|[Wrong number of arguments or invalid property assignment]",
-        "B309-DONE")
+        "B309Main-DONE")
     Test-Vbp 'b309_object_slot_stations' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles
     Test-Vbp 'b309_object_slot_stations_x86' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。

@@ -1632,7 +1632,14 @@ bool CCodeGen::isStaticObjectVarExact(const Expr* e, const std::string& cExpr) c
     (void)isObjVar;
     // §11.280: 只信**本过程**那张表（`procObjectVars_`，每过程入口清一次）——
     // knownObjectVars_ 是模块级累积的，同名参数会串到别的过程去（`New_Value As Long` 那次就是）。
-    return procObjectVars_.count(nm) != 0;
+    if (procObjectVars_.count(nm)) return true;
+    // §11.281: 模块级 `Public o As Object` 不在过程表里（它每过程入口被清）。
+    // 回符号表问**模块作用域的那一枚变量**（kind==Variable，不是 Parameter/Property）——
+    // 这样既接住模块级对象，又不会把别的过程的同名形参请回来。
+    if (const Symbol* ms = symTab_.lookupModule(nm)) {
+        return ms->kind == SymbolKind::Variable && ms->type == Vb6Type::Object && !ms->isArray;
+    }
+    return false;
 }
 
 // §11.281 (第二百九十九刀): 对象值站的**非裸变量**槽。
