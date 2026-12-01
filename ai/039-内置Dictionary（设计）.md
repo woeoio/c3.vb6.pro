@@ -19831,3 +19831,79 @@ KEEPS 表的提名面不变）。
 
 这四行不是本刀引入的回归（表示改前它们也一样宽松），要补得给「对象值进字符串/数值站」
 另开一刀（每一站都要 91 / 13 的语句级中止）。
+## §11.276 对象值进取值站（第二百九十四刀）
+
+上一刀把 `Set v = Nothing` 表示修对了（VT=9），但「拿这个值去用」的几站在 C3 里仍然静默给 0 / ""。
+本刀把十七格量完、把其中十四格补对，并顺手修掉两处**真实错值**。
+
+### 真机读数（VB6Mini P325，17 格）
+
+`Set v = Nothing` 之后：
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| C01 | `s = CStr(v)` | `""` + **91** |
+| C02 | `n = CLng(v)` | `0` + **91** |
+| C03 | `d = CDbl(v)` | `0` + **91** |
+| C04 | `b = CBool(v)` | `False` + **91** |
+| C05 | `s = "x" & v` | `""` + **13**（`&` 是唯一答 13 的站） |
+| C06 | `s = v & "x"` | `""` + **13** |
+| C07 | `n = Len(v)` | `0` + **91** |
+| C08 | `If v Then x = 1` | `x=1` + **91**（Nothing 也走真分支） |
+| C09 | `Select Case v`（只有 Else） | `x=9` + **91** |
+| C10 | `v2 = v`（Let 值拷贝） | `VT=0` + **91**（**未收**，见下） |
+| C11 | `IsObject(v)` | `True` + 0 |
+
+同一个 `Set o = New Collection`（活对象）：
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| C12 | `s = CStr(o)` | `""` + **450** |
+| C13 | `n = CLng(o)` | `0` + **450** |
+| C14 | `s = "x" & o` | `""` + **450** |
+| C15 | `n = Len(o)` | `0` + **450** |
+| C16 | `If o Then x = 1` | `x=1` + **450** |
+| C17 | `IsObject(o)` | `True` + 0 |
+
+### C3 改前（同一份探针 K325）
+
+C01–C08、C12、C14 一律 `0 / ""` 且 **Err=0**；C09 只差错误号；C10 答 `VT=9`（没报错）；
+而 **C13 `CLng(o)` 答 −799091808、C15 `Len(o)` 答 1207960704** —— 活对象进数值/长度站时
+把对象指针当数值/BSTR 读，交回的是垃圾（这一族在任何真实工程里都会表现成「乱数」）。
+
+### 代码
+
+- `vb6rtl.c` 新增 `vb6_VariantRequireScalar(vb6_VARIANT)`：`vtDispatch` 且指针空 ⇒ **91**，
+  非空 ⇒ **450**，其余立刻返回。**只给「取值」站用**；问身份的
+  `IsObject / VarType / TypeName / IsEmpty / IsNull / IsNothing` 不走这一间（C11/C17 就是护栏）。
+- 挂进三站：`vb6_VariantToDouble`（数值站，CLng/CDbl/CInt/CBool 等全族经此）、
+  `vb6_CStr`（字符串站，也修好 `Len` 那条间接路 `vb6_LenV → vb6_VariantToString`）、
+  `vb6_VariantToBool`（真假站，对象一律 **真**，与真机 C08/C16 同形）。
+- `vb6_AmpStr`（`&` 站）单独一档：Nothing ⇒ **13**、活对象 ⇒ **450**，交回空串。
+- `vb6_VariantAssign`（Let 值拷贝）**没改**：它同时是 `Set v = obj` 的出口，在那处拦会把
+  `For Each` / `Set` / Dictionary 取项全部打成 450（`p4_coll_array_foreach`、`b153`、`ve_list`、
+  `b274` 四个夹具当场红）。真机 C10 的 `Let` 口径要落在**发码侧 Let-only 那一支**，见「仍开着」。
+- `cgen_select.cpp`：Variant 主语拷进临时量之后补一句 `vb6_VariantRequireScalar(temp)` ——
+  真机 C09 说明「读主语」本身就会报；改前只有带 `Case Null` 标签的 Select 才报 91，只有
+  Else 的 Select 一声不响，同一条语句两种口径。
+- `vb6_Join` 分隔符补一格：发码把 `vbNullString` 装箱成 `vb6_VariantFromValue(NULL)`（指针空的
+  VT_DISPATCH），旧形靠 `CStr(对象)` 静默答 "" 蒙过去，本刀一刀就变 91 —— 真机 b274 K7
+  `Join(sa, vbNullString)` = `abc`/0，所以空针分隔符就地归空串（非空对象仍 450）。
+
+### 夹具与门禁
+
+- `tests/b304_obj_scalar_stations`（14 格，P325 去掉 C10/C13/C15/C16），x64 + x86 逐行与真机相同。
+- `check_owned_temp_keeps`：新出口 `vb6_VariantRequireScalar` 登记为 `keeps_pointer=0`
+  （它只读值、不留指针），`vb6_CStr` / `vb6_VariantToDouble` 两行的普查格随本刀更新；
+  另有 `check_conv_strict_parse`、`check_float_to_int_round`、`check_variant_slot_store` 全 PASS。
+
+### 仍开着（本刀刻意不收的四格）
+
+1. **`Let v2 = v`（C10）** —— 真机 `VT=0` + 91。`vb6_VariantAssign` 是 `Set` 与槽位拷贝的公共出口，
+   在那里拦会误伤 `For Each` / `Set` / Dictionary 取项；要做就得在发码侧 value-semantics 那一支
+   （`cgen_assign_value_sem.inc`）只对 `Let` 加一段读值前检查。
+2. **静态 `Object` 变量进标量站（C13/C15/C16）** —— `CLng(o)` / `Len(o)` / `If o Then` 里的 `o`
+   在 C 侧是 `void*`（不是 Variant），真机同样答 0 / 0 / 真 + **450**，而 C3 现在仍是垃圾值、
+   垃圾长度、真但不报错。补它要动「Object 实参进标量站」的发码面（每枚内置各一处）。
+
+本刀只把 **Variant 载体**这一族补齐（C01–C09、C11/C12、C14、C17 十四格）。

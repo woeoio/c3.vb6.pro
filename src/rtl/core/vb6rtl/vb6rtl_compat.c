@@ -1113,6 +1113,12 @@ BSTR vb6_Join(vb6_SafeArray1D* arr, vb6_VARIANT delimiterArg) {
         delimB = delimiterArg.bstrVal ? delimiterArg.bstrVal : vb6_BSTR_Empty();
     } else if (delimiterArg.vt == vb6_vtEmpty) {
         delimB = vb6_BSTR_Empty();
+    } else if (delimiterArg.vt == vb6_vtDispatch && delimiterArg.pdispVal == NULL) {
+        // §11.276 (第二百九十四刀): 发码侧把 `vbNullString` 这枚**空 BSTR**装箱成
+        // `vb6_VariantFromValue(NULL)`，落到这里时是一枚指针空的 VT_DISPATCH。真机
+        // b274 K7 `Join(sa, vbNullString)` = `abc`/0 —— 空针就当空分隔符；非空对象
+        // 仍照旧走 vb6_CStr 那一档（450）。
+        delimB = vb6_BSTR_Empty();
     } else {
         delimB = vb6_CStr(delimiterArg);
         ownedDelim = 1;

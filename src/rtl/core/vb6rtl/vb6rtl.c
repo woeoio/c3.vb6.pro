@@ -408,7 +408,11 @@ int16_t vb6_VariantToBool(vb6_VARIANT v) {
         case vb6_vtDouble:   return v.dblVal != 0.0 ? -1 : 0;
         case vb6_vtDecimal: { double dv = 0.0; vb6_DecimalToR8(v, &dv); return dv != 0.0 ? -1 : 0; }  /* 账 #305 §B143: 非零即 True，本表口径 */
         case vb6_vtCurrency: return v.cyVal ? -1 : 0;
-        case vb6_vtDispatch: return v.pdispVal ? -1 : 0;
+        case vb6_vtDispatch:
+            // §11.276: 对象进真假站：真机 P325 C08/C16 两格都是 **True + 91/450**
+            // （Nothing 也当真）。改前 Nothing 答 False、活对象答 True 但不报错。
+            vb6_VariantRequireScalar(v);
+            return -1;
         case vb6_vtBSTR:
             if (!v.bstrVal) return 0;
             if (_wcsicmp(v.bstrVal, L"true") == 0) return -1;
@@ -501,6 +505,9 @@ int vb6_DecimalToR8(vb6_VARIANT v, double *out) {
 }
 
 double vb6_VariantToDouble(vb6_VARIANT v) {
+    // §11.276: 对象值不能当数值用 —— Nothing ⇒ 91、活对象 ⇒ 450（真机 P325 C02/C03/C13）。
+    // 改前这一档落 default 静默答 0，活对象那格还会拿错位字节当数值（C13 读到垃圾）。
+    vb6_VariantRequireScalar(v);
     switch (v.vt) {
         case vb6_vtBoolean: return v.boolVal ? -1.0 : 0.0;
         case vb6_vtByte:    return (double)v.bVal;
@@ -689,6 +696,16 @@ void vb6_VariantSetNothing(vb6_VARIANT* v) {
     vb6_VariantClear(v);
     v->vt = vb6_vtDispatch;
     v->pdispVal = NULL;
+}
+
+// §11.276 (第二百九十四刀): 对象值进标量站的那一问。真机 P325 十七格：
+//   Nothing ⇒ 91、活对象 ⇒ 450（每一站都是这个对）；值仍交回空档（0 / "" / False）。
+// 只给「取值」的站用（数值 / 字符串 / Len / 真假 / 赋值）；问身份的
+// IsObject / VarType / TypeName / IsEmpty / IsNull / IsNothing 不走这一间。
+void vb6_VariantRequireScalar(vb6_VARIANT v) {
+    if (v.vt != vb6_vtDispatch) return;
+    if (v.pdispVal == NULL) { vb6_ErrRaise(91, NULL, NULL); return; }
+    vb6_ErrRaise(450, NULL, NULL);
 }
 
 // P8.4: Variant深拷贝 - 复制BSTR等需要独立所有权的资源

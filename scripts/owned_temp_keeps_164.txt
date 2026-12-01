@@ -45,7 +45,7 @@ vb6_ComPackVariant|0	0	handoff-reads:vb6_VariantPackBorrow	0	open	VARIANT
 vb6_Console_Write|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Console_WriteLine|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_CSByteBSTR|0	0	handoff-to-plain:vb6_CSByte	0	open	BSTR
-vb6_CStr|0	0	handoff-reads:vb6_Format	0	open	VARIANT
+vb6_CStr|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
 vb6_CStrDateFromBSTR|0	0	handoff-to-plain:vb6_CStrDate	0	open	BSTR
 vb6_CStrDblFromBSTR|0	0	handoff-to-plain:vb6_CStrDbl	0	open	BSTR
 vb6_CStrDblFromVariant|0	0	handoff-to-plain:vb6_CStrDbl	0	open	VARIANT
@@ -272,11 +272,12 @@ vb6_VariantConvNum|0	0	handoff-reads:vb6_NumVal	0	open	VARIANT
 vb6_VariantIdentity|0	1	ret	0	open	VARIANT
 vb6_VariantNumSameKind|0	0		0	open	VARIANT
 vb6_VariantPackBorrow|0	0	handoff-to-plain:vb6_ComPackArrayOut	0	open	VARIANT
+vb6_VariantRequireScalar|0	0		0	open	VARIANT
 vb6_VariantSetCopyChecked|0	1	ret	0	open	VARIANT
 vb6_VariantString|0	1	store	0	open	BSTR
 vb6_VariantToBool|0	1	store	0	open	VARIANT
 vb6_VariantToByteArray|0	0	handoff-reads:vb6_StringToByteArray	0	open	VARIANT
-vb6_VariantToDouble|0	0	handoff-reads:vb6_Val	0	open	VARIANT
+vb6_VariantToDouble|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
 vb6_VariantToLong|0	1	store	0	open	VARIANT
 vb6_VariantToLongPtr|0	1	write	0	open	VARIANT
 vb6_VariantToObjectVal|0	0		0	open	VARIANT

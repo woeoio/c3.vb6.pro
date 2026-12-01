@@ -656,6 +656,10 @@ void vb6_VariantClear(vb6_VARIANT* v);
 // （`VarType=0`、IsEmpty=True），下游 `Error v` 答 5 而不是 91。
 // 口径：先放旧载体，再写成「vtDispatch + 空指针」—— 不取引用（Nothing 没有对象）。
 void vb6_VariantSetNothing(vb6_VARIANT* v);
+// §11.276 (第二百九十四刀): 对象值进**标量站** —— 真机 P325 十七格：Nothing ⇒ **91**、
+// 活对象 ⇒ **450**，且值仍交回空档（0 / "" / False）。IsObject / VarType / TypeName /
+// IsEmpty / IsNull / IsNothing 属于「问身份」而非「取值」，**不**走这一间。
+void vb6_VariantRequireScalar(vb6_VARIANT v);
 // P8.4: Variant深拷贝(复制BSTR)
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src);
 // Fix <vbeclipse> rev16: Variant **槽位赋值**(接管语义) —— 先释放 dst 旧内容, 再把

@@ -566,6 +566,13 @@ intptr_t vb6_CLngPtr(double x) {
 intptr_t vb6_CLngPtrBSTR(BSTR s) { return vb6_CLngPtr(vb6_NumVal(s)); }
 
 BSTR vb6_CStr(vb6_VARIANT x) {
+    // §11.276 (第二百九十四刀): 对象进字符串站 —— 真机 P325 C01/C12：
+    // Nothing ⇒ "" + **91**、活对象 ⇒ "" + **450**。改前 "" + 0；Len 那条间接路
+    // （vb6_LenV → vb6_VariantToString）还会把对象指针当 BSTR 读长度（C15 垃圾值）。
+    if (x.vt == vb6_vtDispatch) {
+        vb6_VariantRequireScalar(x);
+        return vb6_BSTR_FromStr(L"");
+    }
     // §11.224 (第二百四十二刀): 变体槽里的 vbNullString 要**原样交回 NULL** ——
     // 真机 .temp/k232p/P348 的 N9: `v = vbNullString: StrPtr(CStr(v))` = 0，
     // 而 N10 `v = ""` 是非 0。改前一律过 Format，NULL 被洗成空串，赋值再传到变量上就失真了。
@@ -601,6 +608,13 @@ BSTR vb6_CStrStrict(vb6_VARIANT x) {
 BSTR vb6_AmpStr(vb6_VARIANT v) {
     if (v.vt == (vb6_vartype)vb6_vtNull) return NULL;
     if (v.vt == (vb6_vartype)vb6_vtEmpty) return vb6_BSTR_FromStr(L"");
+    // §11.276: `&` 对对象的口径与其它站**不同** —— 真机 P325 C05/C06/C14：
+    // Nothing ⇒ "" + **13**（Type mismatch），活对象 ⇒ "" + **450**。
+    if (v.vt == vb6_vtDispatch) {
+        if (v.pdispVal == NULL) vb6_ErrRaise(13, NULL, NULL);
+        else vb6_ErrRaise(450, NULL, NULL);
+        return vb6_BSTR_FromStr(L"");
+    }
     return vb6_CStr(v);
 }
 

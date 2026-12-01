@@ -15233,6 +15233,25 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B303-DONE")
     Test-Vbp 'b303_set_variant_nothing' "$Tests\b303_set_variant_nothing\B303Res.vbp" $b303Needles
     Test-Vbp 'b303_set_variant_nothing_x86' "$Tests\b303_set_variant_nothing\B303Res.vbp" $b303Needles -Arch "x86"
+    # §11.276 第二百九十四刀: Nothing / 活对象进「取值」站 —— 真机 P325 十七格（本夹具收 14 格）：
+    # Nothing ⇒ 91（`&` 那一站是 13）、活对象 ⇒ 450，值仍是空档；问身份的几枚不报错。
+    $b304Needles = @(
+        "C01|s=CStr(Nothing)|s=[]|91|[Object variable or With block variable not set]",
+        "C02|n=CLng(Nothing)|n=0|91|[Object variable or With block variable not set]",
+        "C03|d=CDbl(Nothing)|d=0|91|[Object variable or With block variable not set]",
+        "C04|b=CBool(Nothing)|b=False|91|[Object variable or With block variable not set]",
+        "C05|s=x & Nothing|s=[]|13|[Type mismatch]",
+        "C06|s=Nothing & x|s=[]|13|[Type mismatch]",
+        "C07|n=Len(Nothing)|n=0|91|[Object variable or With block variable not set]",
+        "C08|If Nothing Then|x=1|91|[Object variable or With block variable not set]",
+        "C09|Select Case Nothing|x=9|91|[Object variable or With block variable not set]",
+        "C11|IsObject(Nothing)|b=True|0|[]",
+        "C12|s=CStr(live obj)|s=[]|450|[Wrong number of arguments or invalid property assignment]",
+        "C14|s=x & live obj|s=[]|450|[Wrong number of arguments or invalid property assignment]",
+        "C17|IsObject(live obj)|b=True|0|[]",
+        "B304-DONE")
+    Test-Vbp 'b304_obj_scalar_stations' "$Tests\b304_obj_scalar_stations\B304Res.vbp" $b304Needles
+    Test-Vbp 'b304_obj_scalar_stations_x86' "$Tests\b304_obj_scalar_stations\B304Res.vbp" $b304Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -328,6 +328,8 @@ void CCodeGen::visit(SelectCaseStmt& node) {
 
     // 声明并初始化临时变量, 保存测试表达式的值
     bool subjectBoxOwned = false;
+    // §11.276: 读主语值那一档（Date 承载不走 —— 那时主语已被 CDate 折过，口径归 §11.192）。
+    const bool variantSubjectRead276 = isVariantSelect && !isDateSelect;
     {
         std::string initExpr = testVar;
         if (!subjBox256.empty()) {
@@ -360,6 +362,12 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             initExpr = "vb6_VariantToDouble(" + testVar + ")";
         }
         c_.emitLine(tempType + " " + tempVar + " = " + initExpr + ";");
+        if (variantSubjectRead276) {
+            // §11.276 (第二百九十四刀): 读主语值那一间 —— 真机 P325 C09：主语是 Nothing 时报
+            // **91**（活对象 450），值仍落 Else 分支。改前这里只拷不读，于是带 Null 标签
+            // 的 Select 报 91、只有 Else 的 Select 一声不响 —— 同一条语句两种口径。
+            c_.emitLine("vb6_VariantRequireScalar(" + tempVar + ");  /* §11.276 读主语 */");
+        }
     }
 
     // 第319刀混合档：主语是槽、标签串数混合 ⇒ 每一项按标签自己那一档比。
