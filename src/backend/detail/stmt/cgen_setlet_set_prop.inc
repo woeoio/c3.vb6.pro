@@ -796,7 +796,8 @@
             const bool bareS283 = !rcvOwnedChain && !lowS283.empty()
                 && lowS283.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")
                        == std::string::npos;
-            if (bareS283 && knownObjectVars_.count(lowS283)) {
+            if (bareS283 && knownObjectVars_.count(lowS283)
+                && !knownFormControls_.count(lowS283) && !hostPseudoIsObject(lowS283)) {
                 c_.emitLine("{ void* _wv = (void*)" + value + "; if (!(void*)" + objCall +
                             ") vb6_ErrRaiseNumber(91); else vb6_ComSetRef((void*)" + objCall +
                             ", L\"" + memberName + "\", _wv); }  /* COM SetRef (对象接收者 91 闸) */");

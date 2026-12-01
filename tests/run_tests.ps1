@@ -7778,7 +7778,8 @@ if ($Category -in @("all", "run", "vbp")) {
         # 变成 tvwFirst)、以及"下标/Key 都发同一条 Item"。
         'vb6_ComCallObject(vb6_TreeView_Nodes((void*)vb6_hwnd_tv1), L"Item", (void*[]){vb6_ComPackInt(2)}, 1)',
         'L"Add", (void*[]){vb6_ComPackMissing(), vb6_ComPackMissing(), vb6_ComPackBSTR(vb6_BSTR_FromStr(L"a"))',
-        'vb6_ComSetProp(ndA, L"Checked", vb6_ComPackBool((-1)))',
+        # §11.283: 写着走带闸形（右值先算，接收者 Nothing ⇒ 91），针随形。
+        'void* _wv = vb6_ComPackBool((-1)); if (!(void*)ndA) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)ndA, L"Checked", _wv);',
         # C29-8c: 派发面的三条针 —— Sim 助手发的是 RTL 直调 (不是 COM 派发)、WM_NOTIFY 分支
         # 按码值 + hwndFrom 双条件建、展开/折回靠 action 三态分流 (999 = 认不出，两边都不接)。
         'vb6_TreeView_SimNodeClick((void*)vb6_hwnd_tv1, 2);',
@@ -8579,9 +8580,10 @@ if ($Category -in @("all", "run", "vbp")) {
     # FIX-010 后半: Timer 的晚绑定 Enabled / Interval。裸名 `Timer1.Enabled = True`
     #   如今直接发 vb6_SetTimerEnabled，测不到 RTL；夹具用 Object 变量强制
     #   vb6_ComSetProp(t, L"Enabled"/L"Interval") → vb6_Host_SetProp。
+    # §11.283: 裸对象变量的写走带闸形（右值先算，接收者 Nothing ⇒ 91）—— 两条针随形。
     Test-EmitcShape "fgz_fix010_timer_latebound" @("$Tests\fgz_fix010\FgzFix010.vbp") @(
-        'vb6_ComSetProp(t, L"Interval", vb6_ComPackInt(50))',
-        'vb6_ComSetProp(t, L"Enabled", vb6_ComPackBool((-1)))'
+        'void* _wv = vb6_ComPackInt(50); if (!(void*)t) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)t, L"Interval", _wv);',
+        'void* _wv = vb6_ComPackBool((-1)); if (!(void*)t) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)t, L"Enabled", _wv);'
     )
     # 运行判据（能红）: 钉「晚绑定写入能读回」这一对，不经过消息循环。
     #   t.Interval=50 / t.Enabled=False 走 vb6_ComSetProp → vb6_Host_SetProp 的
@@ -9547,7 +9549,8 @@ if ($Category -in @("all", "run", "vbp")) {
         # 第二条还钉住「省略的实参要发成 Missing 而不是 0」—— 0 会被当成插到第 1 格前面。
         'vb6_ComCallObject(vb6_Toolbar_Buttons((void*)vb6_hwnd_tb1), L"Item", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"save"))}, 1)',
         'vb6_ComCallObject(vb6_Toolbar_Buttons((void*)vb6_hwnd_tb1), L"Add", (void*[]){vb6_ComPackMissing(), vb6_ComPackBSTR(vb6_BSTR_FromStr(L"cut"))',
-        'vb6_ComSetProp(b1, L"Enabled", vb6_ComPackBool(0))',
+        # §11.283: 同上 —— 针随带闸形。
+        'void* _wv = vb6_ComPackBool(0); if (!(void*)b1) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)b1, L"Enabled", _wv);',
         # C29-5c: 两条按钮事件各钉一条发码形状 —— 第一条是 WM_COMMAND 那一路按 lParam 认
         # 来源、按 id 取按钮；第二条是 WM_NOTIFY 那一路的 TBN_DROPDOWN 分支；第三条钉 Sim
         # 走的是 RTL 直调 (不是"取属性 + Item"那条被吞成静默空转的路，见 8c 的教训)。
@@ -11183,7 +11186,8 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-EmitcShape "cw_emitc_with_member_read_resolved" @("$Tests\comwith\WithCopy.vbp") @(
         'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))));  /* With COM SetProp */',
         'vb6_ComSetProp(_vb6_with_4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(source)), L"CompareMode", NULL, 0))));  /* With COM SetProp */',
-        'vb6_ComSetProp(d4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))));  /* COM SetProp */')
+        # §11.283: 裸对象变量的写走带闸形（右值先算）—— 针随形。
+        'void* _wv = vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))); if (!(void*)d4) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)d4, L"CompareMode", _wv);')
     Test-EmitcAbsent "cw_emitc_with_object_over_value" @("$Tests\comwith\WithCopy.vbp") @(
         'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(d1));  /* With COM SetProp */',
         'vb6_ComSetProp(_vb6_with_1, L"CompareMode", vb6_ComPackValue(d1));  /* With COM SetProp */',

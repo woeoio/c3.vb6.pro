@@ -581,7 +581,10 @@
             const bool bare283 = !lowW283.empty()
                 && lowW283.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")
                        == std::string::npos;
-            if (bare283 && knownObjectVars_.count(lowW283)) {
+            // 宿主伪对象（控件/窗体句柄）不是「可能没设」的那种变量：它们的句柄建好就在，
+            // 接闸只改形状不改行为，还会把 tv/tb 两枚 EMITC-SHAPE 针顶红 —— 排除。
+            if (bare283 && knownObjectVars_.count(lowW283)
+                && !knownFormControls_.count(lowW283) && !hostPseudoIsObject(lowW283)) {
                 c_.emitLine("{ const int32_t _ew = vb6_ErrSerial(); void* _wv = " + packFn +
                              "(" + valExpr + "); if (!(void*)" + objExpr +
                              ") { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else"
