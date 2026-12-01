@@ -18,7 +18,7 @@
 //   - vb6_VariantFromUdtBytes -- RTL 内部 UDT 字节串 -> Variant 的装箱辅助, 后端走 vb6_VariantFromValue
 //   - vb6_VariantArrayElemPtr, vb6_VariantArrayElemPtrND -- 指针返回
 //
-// 条数: 80
+// 条数: 81
 // ============================================================================
 static const std::vector<std::string> variantPrefixes = {
     "vb6_AbsV(",
@@ -43,6 +43,7 @@ static const std::vector<std::string> variantPrefixes = {
     "vb6_LoadResString(",
     "vb6_LTrimV(",
     "vb6_MidV(",
+    "vb6_ObjectScalarVariant(",
     "vb6_OctV(",
     "vb6_PA_GetVariant(",
     "vb6_RightV(",
