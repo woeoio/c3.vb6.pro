@@ -166,4 +166,24 @@
                 argList += args[i];
             }
         }
+        // §11.277 (第二百九十五刀): 静态 Object 实参进数值转换站 —— 真机 P326 十五格：
+        // Nothing（空针）⇒ **91**、活对象 ⇒ **450**，值交回空档（0 / False）。
+        // 旧形把对象指针沿 `void* → double` 直接交进去（`vb6_CDbl(o)` 实测 C2440），
+        // 或者经 vb6_CLngFromPtr 截成地址低半（C13 读数 -799091808）。
+        // 这个判据只认**静态档是 Object** 的实参 —— 句柄那一族（`CLng(hWnd)`）在 C3 里
+        // 不是 Object 而是 Long/Ptr，因此 CLngFromPtr 那条老路一字不动。
+        if (!args.empty() && node.positional[0]
+            && isStaticObjectVarExpr(node.positional[0].get())) {
+            const char* objFn = (callee == "vb6_CBool") ? "vb6_ObjectScalarBool"
+                : (callee == "vb6_CDbl" || callee == "vb6_CSng" || callee == "vb6_CCur")
+                    ? "vb6_ObjectScalarDouble"
+                    : "vb6_ObjectScalarLong";
+            callee = objFn;
+            args[0] = "(void*)(" + args[0] + ")";
+            argList.clear();
+            for (size_t i = 0; i < args.size(); i++) {
+                if (i > 0) argList += ", ";
+                argList += args[i];
+            }
+        }
     }

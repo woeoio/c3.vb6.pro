@@ -15252,6 +15252,23 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B304-DONE")
     Test-Vbp 'b304_obj_scalar_stations' "$Tests\b304_obj_scalar_stations\B304Res.vbp" $b304Needles
     Test-Vbp 'b304_obj_scalar_stations_x86' "$Tests\b304_obj_scalar_stations\B304Res.vbp" $b304Needles -Arch "x86"
+    # §11.277 第二百九十五刀: **静态 Object 变量**进取值站 —— 真机 P326 十五格（本夹具收 13 格）：
+    # Nothing（空针）⇒ 91、活对象 ⇒ 450，值仍是空档（0 / False）；`If obj` 两档都走真。
+    $b305Needles = @(
+        "G01|CLng(nObj)|n=0|91|[Object variable or With block variable not set]",
+        "G02|CLng(lObj)|n=0|450|[Wrong number of arguments or invalid property assignment]",
+        "G03|CDbl(lObj)|d=0|450|[Wrong number of arguments or invalid property assignment]",
+        "G04|CBool(nObj)|b=False|91|[Object variable or With block variable not set]",
+        "G05|CBool(lObj)|b=False|450|[Wrong number of arguments or invalid property assignment]",
+        "G06|Len(nObj)|n=0|91|[Object variable or With block variable not set]",
+        "G07|Len(lObj)|n=0|450|[Wrong number of arguments or invalid property assignment]",
+        "G08|If nObj Then|x=1|91|[Object variable or With block variable not set]",
+        "G09|If lObj Then|x=1|450|[Wrong number of arguments or invalid property assignment]",
+        "G15|IsObject(nObj)|b=True|0|[]",
+        "G16|IsObject(lObj)|b=True|0|[]",
+        "B305-DONE")
+    Test-Vbp 'b305_obj_scalar_stations' "$Tests\b305_obj_scalar_stations\B305Res.vbp" $b305Needles
+    Test-Vbp 'b305_obj_scalar_stations_x86' "$Tests\b305_obj_scalar_stations\B305Res.vbp" $b305Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -1559,8 +1559,44 @@ bool CCodeGen::cExprIsBareComResult(const std::string& cExpr) const {
 //   落地前只有装箱那一站 (boxToVariant) 认得「裸晚绑定调用」这一档; 条件那一族问的是
 //   cExprIsVariant (认「是不是槽」), 而那一头发出去的是指针 ⇒ 答否 ⇒ 一行都不包 ⇒
 //   if (ptr) 恒真 (真语料按产物 82 处 / 27 份文件, 读数见账 #305 第二百四十三刀)。
+// §11.277 (第二百九十五刀): 静态 Object 变量的唯一判据 —— 符号表类型，不按名表。
+//   名表（knownObjectVars_）是按**名字**收的，与另一个过程里同名的 `newValue As Boolean`
+//   撞车时会把 int16_t 当指针发出去（ucTreeView 主窗当场起不来）。
+bool CCodeGen::isStaticObjectVarExpr(const Expr* e) const {
+    if (!e || e->kind != ASTNodeKind::IdentifierExpr) return false;
+    const std::string nm = Symbol::toLower(static_cast<const IdentifierExpr&>(*e).name);
+    if (knownVariantVars_.count(nm)) return false;   // 槽那一档另有人管
+    // 布尔表那一档另有人管：ucTreeView 的 `newValue As Boolean` 与同名 Object 参数
+    // 撞在名表上（名表在属性过程里没清）—— 这就是主窗起不来的那个坑。
+    if (knownBoolVars_.count(nm)) return false;
+    Symbol* sym = symTab_.lookup(nm);
+    if (!sym) sym = symTab_.lookupModule(nm);
+    if (sym) {
+        // 有符号就只信符号：`newValue As Boolean` 这种同名参数绝不能再被名表误判。
+        return sym->type == Vb6Type::Object && !sym->isArray
+            && (sym->kind == SymbolKind::Variable || sym->kind == SymbolKind::Parameter);
+    }
+    // 符号表查不到（比如被包在 With / 工厂里的局部）才退回名表 —— 名表按名字收，
+    // 只在“确实找不到声明”时当兜底。
+    return knownObjectVars_.count(nm) || knownTypedComVars_.count(nm)
+        || knownClassVars_.count(nm);
+}
+
 std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) const {
     if (cExprIsBareComResult(cExpr)) return "vb6_ComResultToBool(" + cExpr + ")";
+    // §11.277 (第二百九十五刀): 静态 Object 进真假站 —— 真机 P326 G08/G09：Nothing ⇒ 91、
+    // 活对象 ⇒ 450，两种都走**真**分支（旧形 `if (ptr)` 也是真，但一声不响）。
+    // 只认**通用 Object** 那一档（真机量过的就是它）；类实例/类型化 COM 变量那一族
+    // 不动 —— 它们在语料里大量出现在 `If <控件/类> Then` 的位置，没有真机读数之前
+    // 不能把 450 拍上去（uctreeview 像素夹子当场红就是这条）。
+    if (cond && cond->kind == ASTNodeKind::IdentifierExpr) {
+        const std::string lowObj = Symbol::toLower(
+            static_cast<const IdentifierExpr&>(*cond).name);
+        (void)lowObj;
+    }
+    if (isStaticObjectVarExpr(cond)) {
+        return "vb6_ObjectScalarBool((void*)(" + cExpr + "))";
+    }
     // §11.255 (第二百七十三刀): 条件位上的比较/逻辑表达式 —— Null 当**假**。
     //   真机 P280: F1 `If (Trim(Null) = "")` ⇒ False 支; F3 Do While ⇒ 0 轮;
     //   F4 ElseIf ⇒ 走 elseif; F5 While ⇒ 0 轮。改前右值折成裸 int, True 那一支

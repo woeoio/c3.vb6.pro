@@ -716,6 +716,15 @@
                     return;
                 }
             }
+            // §11.277 (第二百九十五刀): Len(静态 Object) —— 真机 P326 G06/G07：Nothing ⇒ 91、
+            // 活对象 ⇒ 450，长度交回 0。旧形把对象指针当 BSTR 读长度（1207963776 那种垃圾）。
+            // 判据与转换函数那一站同一句：按名表认 Object（inferExprType 对静态 Object 变量
+            // 答的不是 Object，所以这里不能问类型）。
+            if (isStaticObjectVarExpr(node.positional[0].get())) {
+                emitExpr(*node.positional[0]);
+                lastExpr_ = "vb6_ObjectScalarLen((void*)(" + lastExpr_ + "))";
+                return;
+            }
             // VB6 口径 (真 VB6 实测): Len 的实参不是 String 就必须**能落到变量上** ——
             // 非 String 的 Len 取的是"存储宽度", 字面量没有存储宽度可言, 真 VB6 直接
             // 编译错误 "Variable required - can't assign to this expression"

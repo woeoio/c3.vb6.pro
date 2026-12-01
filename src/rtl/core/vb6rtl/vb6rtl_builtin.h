@@ -19,6 +19,13 @@ extern "C" {
 
 // 字符串函数
 int32_t vb6_Len(BSTR s);
+// §11.277 (第二百九十五刀): 静态 Object 变量进取值站 —— Nothing（NULL）⇒ 91、活对象 ⇒ 450，
+// 值交回空档（0 / -1 真假 / 0 长度）。真机 P326 十五格。
+void    vb6_ObjectRequireScalar(void* p);
+int32_t vb6_ObjectScalarLong(void* p);
+double  vb6_ObjectScalarDouble(void* p);
+int32_t vb6_ObjectScalarBool(void* p);
+int32_t vb6_ObjectScalarLen(void* p);
 int32_t vb6_LenB_BSTR(BSTR s);  // Fix 048: LenB for BSTR — byte length of string
 // Fix 048: LenB — _Generic macro: BSTR → byte length, UDT → sizeof
 // VB6 LenB() works for both strings (byte length) and UDTs (structure size)

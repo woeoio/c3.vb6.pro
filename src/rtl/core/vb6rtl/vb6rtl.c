@@ -708,6 +708,23 @@ void vb6_VariantRequireScalar(vb6_VARIANT v) {
     vb6_ErrRaise(450, NULL, NULL);
 }
 
+// ============================================================
+// §11.277 (第二百九十五刀): **静态 Object 变量**进取值站。
+// 真机 P326 十五格：Nothing（NULL 指针）⇒ **91**、活对象 ⇒ **450**，两者都交回空档
+// （0 / False / ""），而 `If obj Then` 在两种情况下都走**真**分支（与 Variant 那一刀
+// 同形）。IsObject / TypeName 等问身份的站不走这一间。
+// 分四档只因 C 返回型不同；口径同一个（先抛再答 0）。
+void vb6_ObjectRequireScalar(void* p) {
+    if (p == NULL) { vb6_ErrRaise(91, NULL, NULL); return; }
+    vb6_ErrRaise(450, NULL, NULL);
+}
+
+int32_t vb6_ObjectScalarLong(void* p) { vb6_ObjectRequireScalar(p); return 0; }
+double  vb6_ObjectScalarDouble(void* p) { vb6_ObjectRequireScalar(p); return 0.0; }
+// 真假站：先报错，再答 **真**（真机 G08/G09 两格都是 x=1）。
+int32_t vb6_ObjectScalarBool(void* p) { vb6_ObjectRequireScalar(p); return -1; }
+int32_t vb6_ObjectScalarLen(void* p) { vb6_ObjectRequireScalar(p); return 0; }
+
 // P8.4: Variant深拷贝 - 复制BSTR等需要独立所有权的资源
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src) {
     if (!dst || !src) return;

@@ -1,0 +1,5 @@
+Type=Exe
+Module=B305Main; B305Main.bas
+Startup="Sub Main"
+ExeName32="B305Res.exe"
+Name="B305Res"
