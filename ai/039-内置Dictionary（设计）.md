@@ -19777,3 +19777,57 @@ KEEPS 表的提名面不变）。
   语料里 `Set … = Nothing` 有 301 份文件，属独立一刀。
 - `Error` 收 **Date** 与 **Currency** 已量（本刀），但 `Error <Null 对象成员>` / `Error <Me>` 未量。
 - `Case Null` 九格已量（本刀，全部不命中）；`Case Is > Null` / `Case Null, Null` 之类的组合标签未量。
+## §11.275 `Set <Variant> = Nothing` 的落点（第二百九十三刀）
+
+上一刀的「仍开着」只剩一条根：`Set v = Nothing`（Variant 目标）在 C3 里落成 **Empty**，于是
+`VarType(v)=0`、`Error v` 答 5；真机是 `vtObject(9)`、`Error v` 答 91。
+
+### 真机读数（VB6Mini P323，11 格）
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| A1 | 新建的 `Dim v As Variant` | `VT=0 / IsEmpty=True / IsObject=False`（基准） |
+| A2 | `Set v = Nothing` | **`VT=9 / IsEmpty=False / IsNull=False / IsObject=True`** |
+| A3 | `v Is Nothing` | `True` |
+| A4 | `TypeName(v)` | `Nothing`（Err=0） |
+| A5 | `Error v` | **`91`** |
+| A6 | 再 `Set v = New Collection` | `VT=9 / IsNothing=False / TypeName=Collection` |
+| A7 | 再 `Set v = Nothing` | `VT=9 / IsNothing=True` |
+| A8 | `Set a(1) = Nothing`（`a() As Variant`） | `VT=9 / IsEmpty=False` |
+| A9 | `Set u.v = Nothing`（UDT 的 Variant 成员） | `VT=9 / IsEmpty=False` |
+| A10 | `TypeName` 活对象 | `Collection`（Err=0） |
+| A11 | `Dim o As Object: Set o = Nothing: o Is Nothing` | `True` |
+
+### 代码
+
+- `vb6rtl.c` 新增 `vb6_VariantSetNothing(vb6_VARIANT*)`：先 `vb6_VariantClear`（放旧载体），
+  再写成 `vt = vtDispatch; pdispVal = NULL`。**不取引用** —— 与 `vb6_VariantObject` 那条
+  差的就是 AddRef（Nothing 没有对象可添）；原型在 `vb6rtl_variant.h`。
+- `cgen_setlet_set_prop.inc` 的 `Set Nothing` 分支改成发这一枚，并补第四形：
+  **UDT 的 Variant 成员**（`Set u.v = Nothing`）。改前那一形落到下面通用的
+  `vb6_ReleaseObject((void**)&u.v)` —— 把 VARIANT 首 8 字节当 vtable 用；字段类型只问
+  `inferUdtFieldVb6Type` 那一位主人（K323 实测 A9 改前 `VT=0`）。
+- `src/common/owned_temp_keeps.hpp` 的 `kConsumes` 补 `{ "vb6_VariantSetNothing", 0, '0' }`：
+  它是**出参**格（调用方交 `&v`），清一次是语义要求，与 `vb6_MidSetV` 同一口径；
+  不登记就报 K13d「发码侧会双放」。
+
+### 夹具与门禁
+
+- `tests/b303_set_variant_nothing`（11 格，P323 同形），x64 + x86 逐行与真机相同。
+- `check_owned_temp_keeps`（含新登记的 K13d 格）、`check_owned_temp_reclaim`、
+  `check_paramarray_reclaim`、`check_var_arr_inbound`、`check_variant_slot_store` 全 PASS；
+  `tests/b445_refcount` 本机 39 组读数全 ok（DONE）。
+
+### 仍开着（本刀只钉表示，不改下游面）
+
+`Set v = Nothing` 之后**它自己去当字符串/数值**的两面仍与真机不同（本刀实测 P324 / K324）：
+
+| 格 | 真机 VB6 | C3 现状 |
+|---|---|---|
+| `CStr(v)` | `""` + **91** | `""` + 0 |
+| `"x" & v` / `v & "x"` | `""` + **13**（语句中止） | `"x"` + 0 |
+| `Len(v & "")` | 语句在 `&` 那一步中止（本格不打印） | `0` + 0 |
+| `IsEmpty` / `IsNull` / `VarType` / `TypeName` | `False/False/9/Nothing` | 同（本刀已对） |
+
+这四行不是本刀引入的回归（表示改前它们也一样宽松），要补得给「对象值进字符串/数值站」
+另开一刀（每一站都要 91 / 13 的语句级中止）。
