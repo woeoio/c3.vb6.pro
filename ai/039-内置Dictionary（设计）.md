@@ -20377,3 +20377,105 @@ Then 支），本仓逐字相同，照录。
    **写语境**（`o.P = x`）本刀刻意不接闸（见上），那一族的 91 与求值次序另开一刀。
 4. 空体 `With nObj: End With` 的真机读数没量（本仓在体内第一次读才报 91，位置与 VB6 一致；
    VB6 空体 With 应当不报 —— 存量语料里没有这一形）。
+
+---
+
+## §11.283 第三百零一刀：变体/UDT 槽里的对象各站 + 写语境 91 + 空 With（§11.282 四条全收）
+
+### P339：二十格（VB6Mini 真机 `/make` + `Start-Process -WindowStyle Hidden`）
+
+| 格 | 源码（`lObj` = 活 Collection；`nObj`/`u.o` = Nothing） | 真机读数 | 本仓修前 | 本仓修后 |
+|---|---|---|---|---|
+| X01 | `v = lObj`：`n = Abs(v)` | `n=7` + **438** | 450（P334 E07） | 438 |
+| X02 | `v = Nothing`：`n = Abs(v)` | `n=7` + **13** | 91 | 13 |
+| X03 | `v = lObj`：`n = v + 1` | `n=7` + **438** | **0xC0000005 崩** | 438 |
+| X04 | `n = Len(v)`（v 装活对象） | `n=7` + **450** | 未达（崩前） | 450 |
+| X05 | `s = v & "x"`（v 装活对象） | `s=[Z]` + **438** | 未达 | 438 |
+| X06 | `n = Abs(u.o)`（UDT 字段 Nothing） | `n=7` + **91** | 450 | 91 |
+| X07 | `Set u.o = lObj`：`n = Abs(u.o)` | `n=7` + **450** | 450 | 450 |
+| X08 | `Set x = nObj.Count` | `xNull=True` + **91** | 91 | 91 |
+| X09 | `dt = nObj.Count`（`dt` 保住旧值） | `kept=True` + **91** | 91 | 91 |
+| X10 | `c = nObj.Count`（`c` 保住旧值） | `kept=True` + **91** | 91 | 91 |
+| X11 | `With nObj: End With`（空体） | `n=7`，**无错** | 未达 | 0 |
+| X12 | `With nObj: n = 1: End With` | `n=1`，**无错** | 未达 | 0 |
+| X13 | `With nObj: n = .Count: End With` | `n=7` + **91** | 未达 | 91 |
+| X14 | `n = nObj.Count` | `n=7` + **91** | 未达 | 91 |
+| X15 | `v = Nothing`：`n = v + 1` | `n=7` + **13** | 未达 | 13 |
+| X16 | `n = Len(v)`（v = Nothing） | `n=7` + **91** | 未达 | 91 |
+| X17 | `s = v & "x"`（v = Nothing） | `s=[Z]` + **13** | 未达 | 13 |
+| X18 | `nObj.P = 1` | **91** | 0（静默） | 91 |
+| X19 | `nObj.P = Boom()`（`Boom` 抛 5） | **5** | 5（碰巧对） | 5 |
+| X20 | `Set nObj.P = lObj` | **91** | 0（静默） | 91 |
+
+X18–X20 是本刀新量的**写语境**三格（P339 原表十七格，加上这三格共二十）。
+
+### 口径：变体载体与对象变量**不是同一档**
+
+- **变体里装活对象**（`Set v = lObj`）走 `Abs`/二元算术/`&` ⇒ **438**（Object doesn't support
+  this property or method）：VB6 先去问默认成员，C3 的 Collection 是**宿主伪对象**、没有默认成员。
+  `Nothing` ⇒ **13**（Type mismatch）。
+- **例外：`Len`/`LenB`** ⇒ 活对象 **450**、Nothing **91** —— 与值站同号（不是 438/13）。
+- 与 §11.276 的 450 那一族**不冲突**：`Dim o As Object` 直接进取值站（P325/P326、b304/b309
+  的 L01–L10）仍然是 450；本次是**变体载体**那一档。两者的 C 形都是 `vtDispatch`，所以 RTL 用
+  `vb6_Host_IsHostObject` 分辨：宿主伪对象 ⇒ 438，真 IDispatch ⇒ 450（后者未量，按 450 兜）。
+- 修前 X03 直接 `0xC0000005`：`vb6_VarArith` 把宿主伪对象交给 oleaut32 的 `VarAdd`，它按
+  真 IDispatch 解引用 vtable。本刀在 `vb6_VarArith` 入口就拦住 dispatch，绝不外递。
+
+### 写语境：右值先求值（X19 定的次序）
+
+- X18 `nObj.P = 1` ⇒ **91**；X20 `Set nObj.P = lObj` ⇒ **91**；
+- X19 `nObj.P = Boom()` ⇒ **5**：右值先求值，右值出错就整条语句作废 —— 若先看接收者就会
+  答 91，与本仓旧形（右值先算、接收者裸递 `vb6_ComSetProp(NULL, …)` 静默）是两回事。
+- 落法：`cgen_assign_com_prop.inc` / `cgen_setlet_set_prop.inc` 各一枚带闸形，
+  `{ const int32_t _ew = vb6_ErrSerial(); void* _wv = <pack(右值)>; if (!(void*)<接收者>)
+  { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew))
+  vb6_ComSetProp((void*)<接收者>, L"…", _wv); }`。
+  只在**裸静态对象变量**（`knownObjectVars_`）上接闸：链上取回的接收者、With 载体等形态
+  会重复求值/评估次序不明，本刀不动（见「仍开着」）。
+
+### UDT 的 Object 字段（X06/X07）
+
+- `isObjectValueSlot`（`cgen_util_type.cpp`）增 `MemberAccessExpr` 支：基是 `knownUdtVars_`
+  且 `udtFieldObjCType(udtCType, member) == "void*"` ⇒ 进物体系。发射形：
+  `vb6_ObjectScalarDouble((void*)(u.o /* udt objfield void* */))` —— 公开的字段名 + 既有标记
+  只多一层，不加新站。修前该形落到值站兜底，Nothing 也答 450。
+- 类实例字段（`vb6_cls_*`）未接：本刀没量，且它的实参形不同（`obj->field` 指针链）。
+
+### 夹具与门禁
+
+- `tests/b311_object_variant_slot`（二十格 = P339 全表），x64 + x86 逐行与真机相同（含
+  `Err.Description` 文本）。已接 `run_tests.ps1` 的 `$b311Needles`。
+- 本机 PASS：`check_com_latebind_guard` / `check_object_slot_boxing` /
+  `check_variant_to_string_authority` / `check_owned_temp_keeps` / `check_float_to_int_round` /
+  `check_sa_access` / `check_conv_strict_parse`。`check_manifest_coverage` 报 K1 新增两行
+  （b311 的 `.bas`/`.vbp`），由 `rebless_emit_manifest.ps1 -Bless` 登记。
+- 存量回归（本机逐行复验，读数未动）：b304 C12/C14 仍 450（对象变量直站）、b309 G01–G10 /
+  L01–L10、b310 M01–M19、b446 负控仍恰好 1 声 miss。
+
+### 发码针与清单
+
+- 写语境接闸后五枚发码针按新形改写（`run_tests.ps1`）：
+  `tv_emitc_shape`（`ndA.Checked`）、`tb_emitc_shape`（`b1.Enabled`）、
+  `cw_emitc_with_member_read_resolved`（`d4.CompareMode`）、`fgz_fix010_timer_latebound`
+  两条（`t.Interval` / `t.Enabled`）。新针钉的是
+  `void* _wv = <pack(右值)>; if (!(void*)<接收者>) { … 91 … } else … vb6_ComSetProp((void*)…, L"…", _wv);`
+  这半句 —— 右值先算那一半也一起钉住。
+- 清单：`rebless_emit_manifest.ps1 -Bless` 一次 —— 数据行 1119（改写 96 + 新增 2，即 b311 两行），
+  复算「期望 1119 / 相同 1119 / 哈希不同 0」；`check_manifest_coverage` K1..K3 绿
+  （inputs=1119 [.vbp=456 .bas=663]）。96 份改写逐类看过：全是本次写闸的新形（例：
+  dict_native `d.P = 1` 那十一处）。
+
+### CI
+
+- 46642599531（b4f796cc）：三枚发码针 + manifest —— 针那三处是本刀改形后的预期随形。
+- 46645743943（e94905a0）：只剩 manifest（清单未登记），b311 两分片全绿。
+- 46647524718（a5dc29e3）：**全绿**（23 个 job）。
+
+### 仍开着
+
+1. **Property Get 返回槽**：`isObjectValueSlot` 的零参臂本来就认 `PropertyGet`（`Function`
+   那一族已量到 450，见 b309 L08），但 Property Get 这一形真机没量 —— VB6Mini 编不了类模块。
+2. **真 IDispatch（工程类）装进变体**时的 `Abs`/`&`/`+`：本刀按 450 兜，未量。
+3. **写语境的非裸名接收者**：链上取回（`vb6_ComGetObjectProp(…)`）、With 载体、模块级
+   `Public gObj.P = x` 都没接闸；右值/接收者的求值次序在这些形态下未量。
+4. **UDT 字段的写语境**（`Set u.o = …` 之后的读已覆盖，写仍走旧码）与类实例字段槽。
