@@ -29,6 +29,9 @@ double  vb6_ObjectScalarDouble(void* p);
 BSTR    vb6_ObjectScalarStr(void* p);
 // §11.284 (第三百零二刀): Variant 目标上的对象值槽 —— 报 91/450 后交回 Empty。
 vb6_VARIANT vb6_ObjectScalarVariant(void* p);
+// §11.285 (第三百零三刀): **裸对象变量**进 Variant（`v = lObj`，不带 Set）。
+// Nothing ⇒ 91、活对象无默认成员 ⇒ 450，两者都**不碰目标**；有默认成员 ⇒ 目标换成默认值。
+void    vb6_ObjectBareVariant(vb6_VARIANT* t, void* p);
 int32_t vb6_ObjectScalarBool(void* p);
 int32_t vb6_ObjectScalarLen(void* p);
 // §11.282 (第三百刀): 成员读的**接收者闸** —— 真机 P334 E02/E09：`nObj.Count` 对

@@ -15444,6 +15444,28 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B312Main-DONE")
     Test-Vbp 'b312_propget_object_slot' "$Tests\b312_propget_object_slot\B312Res.vbp" $b312Needles
     Test-Vbp 'b312_propget_object_slot_x86' "$Tests\b312_propget_object_slot\B312Res.vbp" $b312Needles -Arch "x86"
+    # §11.285 (第三百零三刀): **裸对象变量**进 Variant（`v = lObj`，不带 Set）。
+    # 真机 P341/P343/P344 十四格 —— Nothing ⇒ 91、活对象 ⇒ 450、工程类实例无默认成员 ⇒ 438,
+    # 三档**目标都保持**（v=7 仍是 2[7]）；`v = Nothing` 字面量相反（先清成 vt=0 再 91）；
+    # 带 Set 才是 vt=9 + err=0。
+    $b313Needles = @(
+        "X01|v=7 v=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "X02|v=7 v=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X03|v=Empty v=nObj|vt=0|91|[Object variable or With block variable not set]",
+        "X04|v=Empty v=lObj|vt=0|450|[Wrong number of arguments or invalid property assignment]",
+        "X05|v=7 Set v=nObj|vt=9|0|[]",
+        "X06|v=7 Set v=lObj|vt=9|0|[]",
+        "X07|v=7 v=Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "X08|v=S v=lObj|vt=8[S]|450|[Wrong number of arguments or invalid property assignment]",
+        "X09|lObj.Count after raises|n=0|0|[]",
+        "X10|v=7 v=c(As Collection)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X11|v=7 v=tObj(As B313Cls)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X12|v=7 v=oObj(As Object,class no default)|vt=2[7]|438|[对象不支持此属性或方法]",
+        "X13|Set v=tObj|IsObject=True TypeName=B313Cls|0|[]",
+        "X14|Set v=oObj|IsObject=True TypeName=B313Cls|0|[]",
+        "B313Main-DONE")
+    Test-Vbp 'b313_bare_object_var' "$Tests\b313_bare_object_var\B313Res.vbp" $b313Needles
+    Test-Vbp 'b313_bare_object_var_x86' "$Tests\b313_bare_object_var\B313Res.vbp" $b313Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

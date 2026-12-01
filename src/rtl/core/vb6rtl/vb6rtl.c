@@ -756,6 +756,31 @@ vb6_VARIANT vb6_ObjectScalarVariant(void* p) {
     return vb6_VariantEmpty();
 }
 
+/* §11.285 (第三百零三刀): **裸对象变量**（`v = lObj`，不带 Set）。
+ * 真机 P341/P343（VB6Mini）：
+ *   v=7 + nObj(Nothing)        ⇒ 91，目标**保持** 7（P341 G01 / P343 K07）
+ *   v=7 + lObj(活 Collection)  ⇒ 450，目标**保持** 7（P341 G02 / P343 K04）
+ *   有默认成员的活对象         ⇒ 目标换成默认成员的值、err=0（P343 K01: As Object 档 42）
+ *   `v = Nothing` 字面量       ⇒ 目标先清成 Empty 再报 91（P341 G09）
+ * 与 §11.284 的 Property Get 槽正相反：那一站 Raise 前**先清目标**（vt=0），
+ * 这一站 Raise 时目标一个字都不写。C=0 时也不碰目标（由调用点决定要不要先清）。
+ * 默认成员那一问走 vb6_ComGetDefaultValue：宿主伪对象（Collection/工程类）答 NULL ⇒ 450，
+ * 真 IDispatch 的 DISPID_VALUE 答值 ⇒ 换目标（真机 K01 的 42 就靠这一手）。 */
+void vb6_ObjectBareVariant(vb6_VARIANT* t, void* p) {
+    if (!t) return;
+    if (!p) { vb6_ErrRaise(91, NULL, NULL); return; }
+    {
+        extern void* vb6_ComGetDefaultValue(void* disp);
+        void* dv = vb6_ComGetDefaultValue(p);
+        if (!dv) { vb6_ErrRaise(450, NULL, NULL); return; }
+        {
+            vb6_VARIANT got = vb6_VariantFromComResult(dv);
+            vb6_VariantAssign(t, got);
+            vb6_VariantClear(&got);
+        }
+    }
+}
+
 // §11.282 (第三百刀): 晚绑定**成员读**的接收者闸。
 // 真机 P334 E02/E09：`Abs(nObj.Count)` / `nObj.Count + 1`（nObj = Nothing）报 **91**，
 // 目标 n/d 一个字都不写；同一批 E01/E10/E11 里活对象的 `.Count` 读得干净（0 / "0"）。

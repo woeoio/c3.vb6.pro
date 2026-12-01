@@ -190,7 +190,42 @@
         const bool plainTgt284 = !target.empty()
             && target.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
                                         "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
-        if (plainTgt284 && node.value && node.value->kind != ASTNodeKind::IdentifierExpr
+        // §11.285 (第三百零三刀): Variant 目标 + 右值是**裸对象变量**（`v = lObj`）。
+        // 真机 P341/P343（VB6Mini）四读：
+        //   v=7 + nObj(Nothing) ⇒ **91、目标保持 7**（G01/K07）
+        //   v=7 + lObj(活对象)  ⇒ **450、目标保持 7**（G02/K04）
+        //   有默认成员的活对象 ⇒ 目标换成默认值、err=0（K01 的 42）
+        //   `v = Nothing` 字面量 ⇒ 目标**先清**成 Empty 再报 91（G09）
+        // 这与 §11.284 的 Property Get 槽相反（那一站 Raise 前先清目标），
+        // 所以这一支自己发码，**不**落 emitVariantSlotAssign（那里会先 Clear）。
+        // 只接「裸标识符目标 + 真·晚绑定 Object 变量」：静态类/接口变量与 Variant 变量
+        // 都不进（它们已有自己的站，读完数不同）。
+        auto emitBareObjectStore285 = [&](const Expr* rhs) -> bool {
+            if (!plainTgt284 || !rhs) return false;
+            // `Nothing` 字面量：真机 G09 是「先清目标（vt=0）再报 91」。
+            // parser 交的是 LiteralExpr(Nothing)，不是标识符 —— 只认后者会漏掉这一格。
+            const bool litNothing285 = rhs->kind == ASTNodeKind::LiteralExpr
+                && static_cast<const LiteralExpr&>(*rhs).literalKind == LiteralKind::Nothing;
+            if (rhs->kind != ASTNodeKind::IdentifierExpr && !litNothing285) return false;
+            const std::string id285 = rhs->kind == ASTNodeKind::IdentifierExpr
+                ? Symbol::toLower(static_cast<const IdentifierExpr&>(*rhs).name)
+                : std::string("nothing");
+            if (litNothing285 || id285 == "nothing") {
+                c_.emitLine("vb6_VariantClear(&" + target + ");");
+                c_.emitLine("vb6_ObjectBareVariant(&" + target + ", NULL);");
+                return true;
+            }
+            if (knownVariantVars_.count(id285) || knownClassVars_.count(id285)
+                || knownIfaceVars_.count(id285) || knownFormTypeVars_.count(id285)
+                || !knownObjectVars_.count(id285)) {
+                return false;
+            }
+            c_.emitLine("vb6_ObjectBareVariant(&" + target + ", (void*)(" + value + "));");
+            return true;
+        };
+        if (emitBareObjectStore285(node.value.get())) {
+            /* 已发码 */
+        } else if (plainTgt284 && node.value && node.value->kind != ASTNodeKind::IdentifierExpr
             && isObjectValueSlot(node.value.get(), value)) {
             c_.emitLine("vb6_VariantClear(&" + target + "); " + target
                         + " = vb6_ObjectScalarVariant((void*)(" + value + "));");
