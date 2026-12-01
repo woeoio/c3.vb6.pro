@@ -770,6 +770,22 @@ void vb6_ObjectBareVariant(vb6_VARIANT* t, void* p) {
     if (!t) return;
     if (!p) { vb6_ErrRaise(91, NULL, NULL); return; }
     {
+        /* §11.285（续）: 工程类实例的默认成员走宿主登记面 —— EXE 不发 coclass 方法表，
+         * 也没有 DISPID_VALUE 通道；真机 P342 G01 / P343 K01 在这一形上取回 42。 */
+        extern const wchar_t* vb6_ClassDefaultMemberOf(void* obj);
+        extern void* vb6_ComGetProp(void* disp, const wchar_t* propName);
+        const wchar_t* defName = vb6_ClassDefaultMemberOf(p);
+        if (defName && defName[0]) {
+            void* r = vb6_ComGetProp(p, defName);
+            if (r) {
+                vb6_VARIANT got = vb6_VariantFromComResult(r);
+                vb6_VariantAssign(t, got);
+                vb6_VariantClear(&got);
+                return;
+            }
+        }
+    }
+    {
         extern void* vb6_ComGetDefaultValue(void* disp);
         void* dv = vb6_ComGetDefaultValue(p);
         if (!dv) { vb6_ErrRaise(450, NULL, NULL); return; }

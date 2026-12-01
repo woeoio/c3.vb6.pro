@@ -4,7 +4,7 @@ Attribute VB_Name = "B313Main"
 '   Nothing ⇒ 91、活对象 ⇒ 450（工程类实例无默认成员 ⇒ 438），三档**目标都保持**原值
 '   （v=7 仍是 2[7]）；`v = Nothing` 字面量相反 —— 目标先清成 Empty 再报 91；
 '   带 Set 才是 vt=9 + err=0。默认成员那一档（As Object 持有带默认成员的类 ⇒ 42）
-'   真机有读数、本机未接，见账里「仍开着」。
+'   已接：见 tests/b314_slot_default_member 的 D01/D02。
 Public gLive As Object
 
 Private Sub Say(ByVal s As String)

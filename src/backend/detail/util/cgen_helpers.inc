@@ -103,6 +103,12 @@
     void emitVariantSlotAssign(const std::string& target, Expr* rhs,
                                const std::string& value, bool udtFieldSlot);
 
+    // §11.285 (第三百零三刀，续): 裸对象变量 / `Nothing` 字面量进 Variant 槽的**唯一出口** ——
+    // 直接赋值那一站与 With 块的类字段槽（cgen_assign_prop_write.inc:923）共用它。
+    // 答 true = 已发码（vb6_ObjectBareVariant）；false = 不是这一形，调用方走原路。
+    bool emitObjectBareVariant285(const std::string& target, const Expr* rhs,
+                                  const std::string& value);
+
     // 账 #305 §B164 形⑤ 站③ (第一百八十四刀): 「这一发赋值的目标是不是一枚 Variant 槽」——
     // AssignmentStmt 与 LetStmt 两站共用这一位主人 (原先只在 AssignmentStmt 里内联了一份)。
     // 判据依序 = 裸名/本模块类成员表 / 目标标识符名 / `VB6_SA_*(vb6_VARIANT, …)` 下标宏 /

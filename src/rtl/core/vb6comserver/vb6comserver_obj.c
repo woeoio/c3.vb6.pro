@@ -786,6 +786,53 @@ const vb6_CoClassDesc* vb6_FindProjectClassDesc(const void* inst) {
     return NULL;
 }
 
+/* §11.285（续，第三百零三刀）: 工程类的「默认成员」登记面。
+ * 宿主工程类实例没有 IDispatch 的 DISPID_VALUE 通道（EXE 也不发 coclass 方法表），
+ * 而真机（P342 G01 / P343 K01）对 `As Object` 持有的**带默认成员**的工程类实例，
+ * `v = dObj` 取回的是默认成员的值（42）、err=0。
+ * 入口点按 driver 扫出的 classDefaultMembers 表逐条登记（类名 → 成员原名），
+ * vb6_ClassDefaultMemberOf 再用实例反查（宿主登记表里已存了实例 → 描述符）。 */
+#define VB6_CLSDEF_MAX 64
+static struct { char cls[64]; wchar_t member[128]; } g_clsDefaultMember[VB6_CLSDEF_MAX];
+static int g_clsDefaultMemberCount = 0;
+
+void vb6_RegisterClassDefaultMember(const char* cls, const wchar_t* member) {
+    if (!cls || !cls[0] || !member || !member[0]) return;
+    if (g_clsDefaultMemberCount >= VB6_CLSDEF_MAX) return;
+    /* 重复登记（多入口模板 / 同一类名）就地覆盖，不占第二行。 */
+    for (int i = 0; i < g_clsDefaultMemberCount; i++) {
+        if (_stricmp(g_clsDefaultMember[i].cls, cls) == 0) {
+            wcsncpy_s(g_clsDefaultMember[i].member, 128, member, _TRUNCATE);
+            return;
+        }
+    }
+    strncpy_s(g_clsDefaultMember[g_clsDefaultMemberCount].cls, 64, cls, _TRUNCATE);
+    wcsncpy_s(g_clsDefaultMember[g_clsDefaultMemberCount].member, 128, member, _TRUNCATE);
+    g_clsDefaultMemberCount++;
+}
+
+/* 实例 → 默认成员名；答 NULL = 不是工程类实例 / 该类没有默认成员。
+ * 注意：`As Object` 拿到的是 **ComObject 包装器**，不是类实例本身 ——
+ * 直接查登记表答不中（g_vb6_projClass 里存的是裸实例），所以先过一手 GetInstance。 */
+const wchar_t* vb6_ClassDefaultMemberOf(void* obj) {
+    const vb6_CoClassDesc* d = obj ? vb6_FindProjectClassDesc(obj) : NULL;
+    if (!d && obj) {
+        void* inst = vb6_ComObject_GetInstance(obj);
+        if (inst) {
+            d = vb6_FindProjectClassDesc(inst);
+            /* 包装器自己就带着描述符（FromInstance 不回填 g_vb6_projClass），
+             * GetInstance 已经校验过 vtable 是本 RTL 的 ComObject，可以直接取。 */
+            if (!d) d = ((vb6_ComObject*)obj)->desc;
+        }
+    }
+    if (!d || !d->classVariable) return NULL;
+    for (int i = 0; i < g_clsDefaultMemberCount; i++) {
+        if (_stricmp(g_clsDefaultMember[i].cls, d->classVariable) == 0)
+            return g_clsDefaultMember[i].member;
+    }
+    return NULL;
+}
+
 // 同上的 void* 出口: 给**看不到 vb6_CoClassDesc 完整定义**的 TU 用
 // (如 vb6com_invoke.c 里只有前向声明, 直接声明返回该类型会 C2037)。
 const void* vb6_FindProjectClassDescRaw(const void* inst) {

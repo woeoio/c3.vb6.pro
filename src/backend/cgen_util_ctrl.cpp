@@ -3471,8 +3471,68 @@ bool CCodeGen::variantSlotTargetOf(const Expr* target, const std::string& target
 // 收成这一枚出口。原先住在 visit(AssignmentStmt&) 的 targetIsVariant 那一支; §B168 给类
 // 的公共 Variant 字段补上判据之后, With 块那一站还需要**同一串**决定 (自指右值要先收临时量,
 // 借来的走 vb6_VariantAssign), 所以两条路共用这一枚, 不再各抄一遍。
+// §11.285 (第三百零三刀，续): 「裸对象变量 / `Nothing` 字面量进 Variant 槽」的发码唯一出口。
+// 真机 P341/P343/P344/P345 二十四格：
+//   v = nObj（Nothing）⇒ 91、v = lObj（活对象）⇒ 450、工程类实例无默认成员 ⇒ 438，
+//   三档**目标都保持**（v=7 / a(1)=7 / u.v=7 均为 2[7]）；
+//   `v = Nothing` 字面量相反 —— 先清成 Empty（vt=0）再报 91；
+//   带 Set 才是 vt=9 + err=0。
+// 只接真·晚绑定 Object 变量（knownObjectVars_ 命中且不是静态类/接口/窗体/Variant），
+// 静态类变量与 Collection 变量不进（它们的站本来就读对 450）。
+bool CCodeGen::emitObjectBareVariant285(const std::string& target, const Expr* rhs,
+                                        const std::string& value) {
+    if (target.empty() || !rhs) return false;
+    // 返回值槽与解引用形不是这一站（它们是「交回值」/别名，不是可写的 Variant 槽）。
+    if (target.compare(0, 8, "vb6_ret_") == 0 || target[0] == '(') return false;
+    const bool litNothing = rhs->kind == ASTNodeKind::LiteralExpr
+        && static_cast<const LiteralExpr&>(*rhs).literalKind == LiteralKind::Nothing;
+    if (rhs->kind != ASTNodeKind::IdentifierExpr && !litNothing) return false;
+    const std::string id285 = rhs->kind == ASTNodeKind::IdentifierExpr
+        ? Symbol::toLower(static_cast<const IdentifierExpr&>(*rhs).name)
+        : std::string("nothing");
+    if (litNothing || id285 == "nothing") {
+        c_.emitLine("vb6_VariantClear(&" + target + ");");
+        c_.emitLine("vb6_ObjectBareVariant(&" + target + ", NULL);");
+        return true;
+    }
+    // §11.285（续，第三百零三刀）: **静态类变量**（`Dim t As CDef`）进 Variant 槽。
+    // 真机 P343 K09：类有默认成员（VB_UserMemId = 0）时 `v = tObj` 答默认成员的值
+    // （42、err=0）；没有默认成员时仍是 450（P344）。所以带默认成员的那一档在这里
+    // 就地读一次 getter，其余仍交回下面那条老路（它本来就读对 450）。
+    if (knownClassVars_.count(id285)) {
+        const std::string defM285 = classDefaultMemberOf(id285);
+        if (!defM285.empty()) {
+            auto itCls285 = knownClassVars_.find(id285);
+            const std::string cls285 = itCls285 == knownClassVars_.end() ? std::string() : itCls285->second;
+            const std::string fn285 = cls285.empty() ? std::string()
+                                                    : resolveClassMemberCall(cls285, defM285);
+            if (!fn285.empty()) {
+                c_.emitLine("vb6_VariantClear(&" + target + ");");
+                c_.emitLine(target + " = vb6_VariantFromValue(" + fn285 + "(" + value + "));");
+                return true;
+            }
+        }
+        // 类**没有**默认成员：真机 P344 Q02 / P346 T07+T10 都是 438，且目标槽一个字不写
+        // （T07/T10 里目标仍是 2[7]）。所以这里只报错、不碰 target。
+        c_.emitLine("vb6_ErrRaise(438, NULL, NULL);  /* §11.285: 静态类实例无默认成员 */");
+        return true;
+    }
+    if (knownVariantVars_.count(id285)
+        || knownIfaceVars_.count(id285) || knownFormTypeVars_.count(id285)
+        || !knownObjectVars_.count(id285)) {
+        return false;
+    }
+    c_.emitLine("vb6_ObjectBareVariant(&" + target + ", (void*)(" + value + "));");
+    return true;
+}
+
 void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
                                    const std::string& value, bool udtFieldSlot) {
+    // §11.285 (第三百零三刀，续): 裸对象变量 / `Nothing` 字面量进 Variant 槽 —— 真机 P345 十格
+    // 证明槽形目标（数组元素 / UDT 的 Variant 字段 / 类实例的 Variant 字段 / With 成员）
+    // 与裸变量同一站：91/450 且**目标保持**，`Nothing` 先清再 91。
+    // 这一问必须先于下面「先 Clear 再盖写」那一串（它会先把目标清掉）。
+    if (emitObjectBareVariant285(target, rhs, value)) return;
     // P8.4: 包装值为vb6_VARIANT, 先释放旧BSTR
     std::string wrappedValue = wrapVariantValue(rhs, value);
     // §11.278 (第二百九十六刀): `Let v2 = v` 的读值闸。

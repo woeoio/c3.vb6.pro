@@ -29,9 +29,20 @@
             // （行为与改动前一致，读取侧仍退空串）。
             auto emitErrSourceSeed = [&]() {
                 const std::string seed = !projectName_.empty() ? projectName_ : projectTitle_;
-                if (seed.empty()) return;
-                c_.emitLine("vb6_SetErrSourceSeed(L\"" + escapeWideCString(seed)
-                            + "\");  /* §11.217: Err.Source = 工程名 */");
+                if (!seed.empty()) {
+                    c_.emitLine("vb6_SetErrSourceSeed(L\"" + escapeWideCString(seed)
+                                + "\");  /* §11.217: Err.Source = 工程名 */");
+                }
+                // §11.285（续，第三百零三刀）: 工程类默认成员登记 —— 与 Err.Source 同一个
+                // 「入口点一次性播种」位。EXE 的工程类实例没有 DISPID_VALUE 通道，
+                // `As Object` 持有的带默认成员实例靠这张表取值（真机 P342 G01 的 42）。
+                if (classDefaultMembers_ && !classDefaultMembers_->empty()) {
+                    for (const auto& kvDef : *classDefaultMembers_) {
+                        c_.emitLine("vb6_RegisterClassDefaultMember(\"" + kvDef.first
+                                    + "\", L\"" + escapeWideCString(kvDef.second)
+                                    + "\");  /* §11.285: 工程类默认成员 */");
+                    }
+                }
             };
             bool hasMain = false;
             // 2026-11-04 免注册 COM: -ComMode 注入。只在显式给旗时发一行，未给时**一行不发**

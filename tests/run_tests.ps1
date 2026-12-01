@@ -15459,13 +15459,46 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "X08|v=S v=lObj|vt=8[S]|450|[Wrong number of arguments or invalid property assignment]",
         "X09|lObj.Count after raises|n=0|0|[]",
         "X10|v=7 v=c(As Collection)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
-        "X11|v=7 v=tObj(As B313Cls)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X11|v=7 v=tObj(As B313Cls)|vt=2[7]|438|[Object doesn't support this property or method]",
         "X12|v=7 v=oObj(As Object,class no default)|vt=2[7]|438|[对象不支持此属性或方法]",
         "X13|Set v=tObj|IsObject=True TypeName=B313Cls|0|[]",
         "X14|Set v=oObj|IsObject=True TypeName=B313Cls|0|[]",
         "B313Main-DONE")
     Test-Vbp 'b313_bare_object_var' "$Tests\b313_bare_object_var\B313Res.vbp" $b313Needles
     Test-Vbp 'b313_bare_object_var_x86' "$Tests\b313_bare_object_var\B313Res.vbp" $b313Needles -Arch "x86"
+    # §11.285（续，第三百零三刀）: 槽形目标 + 默认成员两站。
+    # 真机 P345（十个槽形格）与 P342/P344/P346（默认成员格）：
+    #   槽形目标与裸变量同一站（91/450、目标保持、`= Nothing` 先清再 91）；
+    #   有默认成员的工程类实例取回默认值（Long ⇒ 3[42]、String ⇒ 8[DEF]），
+    #   `As Object` 那一档同样成立；没有默认成员一律 438 且目标不动。
+    # Set 那两格只问 IsObject/TypeName —— VB6Mini 的 VarType 对装对象的 Variant 答 3（不是 9）。
+    $b314Needles = @(
+        "S01|a(1)=7 a(1)=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S02|a(1)=7 a(1)=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S03|u.v=7 u.v=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S04|u.v=7 u.v=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S05|b.P=7 b.P=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S06|b.P=7 b.P=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S07|With u .v=7 .v=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S08|With b .P=7 .P=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S09|a(1)=7 a(1)=Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "S10|u.v=7 u.v=Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "T01|v=7 v=t(As B314Def default)|vt=3[42]|0|[]",
+        "T02|a(1)=7 a(1)=t|vt=3[42]|0|[]",
+        "T03|u.v=7 u.v=t|vt=3[42]|0|[]",
+        "T04|b.P=7 b.P=t|vt=3[42]|0|[]",
+        "T05|With b .P=7 .P=t|vt=3[42]|0|[]",
+        "T06|v=7 v=s(As B314DefS default)|vt=8[DEF]|0|[]",
+        "T07|v=7 v=c(As B314Plain no default)|vt=2[7]|438|[Object doesn't support this property or method]",
+        "T09|u.v=7 u.v=s(String default)|vt=8[DEF]|0|[]",
+        "T10|a(1)=7 a(1)=c(no default)|vt=2[7]|438|[Object doesn't support this property or method]",
+        "D01|v=7 v=dObj(As Object,Long default)|vt=3[42]|0|[]",
+        "D02|v=7 v=sObj(As Object,String default)|vt=8[DEF]|0|[]",
+        "D03|Set v=dObj|IsObject=True TypeName=B314Def|0|[]",
+        "D04|Set v=t|IsObject=True TypeName=B314Def|0|[]",
+        "B314Main-DONE")
+    Test-Vbp 'b314_slot_default_member' "$Tests\b314_slot_default_member\B314Res.vbp" $b314Needles
+    Test-Vbp 'b314_slot_default_member_x86' "$Tests\b314_slot_default_member\B314Res.vbp" $b314Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
