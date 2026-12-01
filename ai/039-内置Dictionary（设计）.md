@@ -20625,3 +20625,76 @@ P340 把两条都推翻了：`.vbp` 里写 `Class=Class1; Class1.cls`，VB6Mini 
 3. **槽形目标**（数组元素 `a(i) = lObj`、UDT 的 Variant 字段、类实例字段）未量 ——
    本刀的清闸只开给裸标识符目标。
 4. 带参数的默认成员（`Item(i)`）与 `v = o(args)` 那一族不是本刀的面。
+
+---
+
+## §11.285 续（第三百零三刀续）：默认成员站 · 槽形目标 · VarType 噪音
+
+上一刀的三条「仍开着」一次收口。
+
+### 真机读数追加（P345 / P346 / P342）
+
+**槽形目标 = 裸变量同一站（P345 十格）**
+
+| 格 | 形 | 真机 |
+|---|---|---|
+| S01 | `a(1)=7: a(1)=nObj` | vt=2[7] 保持 + 91 |
+| S02 | `a(1)=7: a(1)=lObj` | vt=2[7] 保持 + 450 |
+| S03/S04 | `u.v`（UDT 的 Variant 字段） | 91 / 450 |
+| S05/S06 | `b.P`（类实例的 Variant 字段） | 91 / 450 |
+| S07 | `With u: .v=lObj` | vt=2[7] 保持 + 450 |
+| S08 | `With b: .P=nObj` | vt=2[7] 保持 + 91 |
+| S09/S10 | `a(1)=Nothing` / `u.v=Nothing` | **vt=0** + 91（先清目标） |
+
+**静态类变量的默认成员（P346 十二格）**
+
+| 格 | 形 | 真机 |
+|---|---|---|
+| T01 | `v=t`（`As CDef`，Long 默认成员） | **vt=3[42]** + 0 |
+| T02/T03/T04/T05 | `a(1)=t` / `u.v=t` / `b.P=t` / `With b: .P=t` | 全 **vt=3[42]** + 0 |
+| T06 | `v=s`（String 默认成员） | **vt=8[DEF]** + 0 |
+| T07 | `v=c`（`As CPlain`，无默认成员） | vt=2[7] 保持 + **438** |
+| T09 | `u.v=s` | vt=8[DEF] + 0 |
+| T10 | `a(1)=c` | vt=2[7] 保持 + **438** |
+| T11/T12 | 同一形的 `Err.Description` | `Object doesn't support this property or method` |
+
+**`As Object` 持有带默认成员的实例（P342）**：G01 `3[42]`、G03 `8[DEF]`、G06 `3[42]`，err 全 0。
+
+> 注：上一刀记为「P343 K09 ⇒ 450」的那一格，真机复量是 `3[42] + 0`（K09 的类带默认成员）；
+> 无默认成员那一档才是 438（P344 Q02、P346 T07/T10）。以本轮读数为准。
+
+### 代码
+
+1. **唯一出口** `emitObjectBareVariant285`（定义 `cgen_util_ctrl.cpp`，声明 `cgen_helpers.inc`）：
+   裸对象变量 / `Nothing` 字面量 / 静态类变量 / 槽形目标都从这里出，
+   `emitVariantSlotAssign` 第一句就问它（With 块的类字段自动同路）。
+2. **宿主默认成员登记面**：
+   - RTL `vb6_RegisterClassDefaultMember(cls, member)` + `vb6_ClassDefaultMemberOf(obj)`
+     （`vb6comserver_obj.c`）；后者只认本 RTL 的 ComObject 包装器，按包装器自带的 `desc` 反查，
+     不新增 `vb6_FindProjectClassDesc` 读者。
+   - 入口点（`cgen_base_generate_entry.inc`）与 `Err.Source` 同一个一次性播种位，逐条登记。
+   - `vb6_ObjectBareVariant` 先问登记面（命中 ⇒ 读默认成员），再回落到 `vb6_ComGetDefaultValue`
+     的老路（450 / 宿主 438）。
+3. **DLL 侧**（`cgen_util_dllentry_tables.inc`）：默认成员在 coclass 方法表里列成 `DISPID_VALUE(0)`。
+4. **静态类变量无默认成员** ⇒ 发 `vb6_ErrRaise(438, NULL, NULL)`，**目标一个字不写**。
+5. 收槽一律走 `emitVariantSlotStore(..., true)`（§B164 的唯一出口），不手抄「清 + 搬」。
+
+### 夹具与门禁
+
+- 新 `tests/b314_slot_default_member`（`B314Main.bas` + `B314Def/B314DefS/B314Plain/B314Box.cls`
+  \+ `B314Res.vbp`，二十四格 S01–S10 / T01–T10 / D01–D04），x64 / x86 逐行相同；
+  已接 `run_tests.ps1` 的 `$b314Needles`。
+- `b313` 的 X11 针脚随真机改为 `438 + Object doesn't support this property or method`
+  （原记 450 是上一刀按旧发码抄的，真机 P344 Q02 就是 438）。
+- 本机 PASS：`check_object_slot_boxing`、`check_builtin_slot_returns`、`check_owned_temp_keeps`、
+  `check_com_latebind_guard`、`check_variant_to_string_authority`、`check_sa_access`、
+  `check_variant_slot_store`、`check_projclass_scan_bound`、`check_bstr_borrow_slot`
+  （最后一道 Q5 硬填站点 6 → 7，新增的就是默认成员 getter 那一站）。
+- 发码清单 1125 行（改写 2：`VBFlexGridDemo`、`b313`；新增 2：`b314` 两份）。
+- CI 46684863170 绿（`360f40a3` 的失败单已由 `f3ac369f` + `6a8cda37` 修掉：清单登记 + Q5 针脚）。
+
+### 仍开着
+
+1. 接口 / 实现类那一族的默认成员（`vb6_IFoo_prop_get_*`）未量未接。
+2. 带参数的默认成员（`Item(i)`）与 `v = o(args)` 那一族不是本刀的面。
+3. `MEMORY.md` 里「VB6Mini 不能编译类模块」那一句待改 —— 本机已用 `Class=CDef; CDef.cls` 实编通过。
