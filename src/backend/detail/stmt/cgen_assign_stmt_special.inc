@@ -492,7 +492,8 @@
             // HWND, 走控件属性写表 (与上方 knownFormControls_ 同一口径, 只是 hwnd 实参
             // 用裸槽名而非 vb6_hwnd_ 前缀)。不认就落到后续 COM 晚绑定
             // `vb6_ComSetProp(lv, L"View", …)` —— 拿 HWND 当 IDispatch, 静默无效。
-            if (listViewSlotVars_.count(objLower)) {
+            if (listViewSlotVars_.count(objLower)
+                && !knownFormControls_.count(objLower)) {
                 std::string writeFnLv = getControlPropWriteFn(FrmControlType::ListView, maExpr.memberName);
                 if (!writeFnLv.empty()) {
                     emitExpr(*node.value);

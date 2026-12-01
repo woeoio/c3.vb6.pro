@@ -506,7 +506,12 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     // 但在单行 If 内, colon 是语句分隔符 (If x Then a: b: c)
     if (inSingleLineIf_ == 0 && canBeName(cur_.kind) && next_.kind == TokenKind::Colon) {
         auto nameTok = advance();  // consume label name
-        advance();                 // consume ':'
+        // 账 §11.288: **冒号留给块级 expectEndOfStatement 收**。VB6 允许标签后面
+        // 直接跟语句 (`init: ReDim ary(0): ary(0) = Value`)，而 expectEndOfStatement
+        // 对 Colon 的处理就是「吃掉冒号（连续多个也吃）再继续」，所以把冒号留在
+        // cur_ 上，调用方就能接着把同一行的语句解析下去；这里自己吃掉冒号会让
+        // 紧跟在后面的 `ReDim`/赋值落在「语句已结束」的检查面上 ⇒ VB2003。
+        // 实测 filterList\ucFilterList.ctl:2086 (`init:     ReDim ary(0): ary(0) = Value`)。
         return std::make_unique<LabelStmt>(loc, nameTok.text);
     }
 
@@ -516,7 +521,7 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     // 语义层的标签存在性比对也是纯字符串, 所以只补这一处识别即可。
     if (inSingleLineIf_ == 0 && cur_.kind == TokenKind::IntegerLiteral) {
         auto numTok = advance();  // consume 行号
-        if (cur_.kind == TokenKind::Colon) advance();  // 可选冒号
+        // 冒号同样留给 expectEndOfStatement（理由同上一条标签）。
         return std::make_unique<LabelStmt>(loc, numTok.text);
     }
 

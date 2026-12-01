@@ -481,7 +481,16 @@ void CCodeGen::visit(ForEachStmt& node) {
                 feInitFn = "vb6_ForEach_InitVariant";
                 collExpr = "&" + collExpr;
             } else {
-                collExpr = "vb6_VariantToObjectVal(" + collExpr + ")";
+                // 账 §11.289: 集合表达式本身已经是**对象指针**（COM 对象属性读 /
+                // 晚绑定调用返回的对象）时不能再套 VariantToObjectVal —— 它收的是
+                // 整只 vb6_VARIANT，拿 void* 喂就是 C2440。
+                // 实测 filterList：`For Each li In lv.ListItems` ⇒
+                //   vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ComGetObjectProp(lv, L"ListItems")))
+                // 共 19 处。
+                const bool alreadyObjPtr = collExpr.rfind("vb6_ComGetObjectProp(", 0) == 0
+                                        || collExpr.rfind("vb6_ComCallObject(", 0) == 0;
+                collExpr = alreadyObjPtr ? collExpr
+                                         : "vb6_VariantToObjectVal(" + collExpr + ")";
             }
         }
         if (collIsProjectClass247) {

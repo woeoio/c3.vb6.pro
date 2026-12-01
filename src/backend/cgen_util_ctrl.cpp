@@ -2685,7 +2685,8 @@ std::string CCodeGen::makeCtrlHwndArg(const std::string& ctrlNameLower, FrmContr
     // Fix 161f-extlist: 形参/局部持有的 ListView (`Sub RefillList(lv As ListView)`) ——
     // 槽变量**本身就是 HWND** (调用点传的就是 vb6_hwnd_ListView1), 不能再拼
     // vb6_hwnd_ 前缀 (那样会 C2065 `vb6_hwnd_lv` 未声明)。与设计期控件名区分开。
-    if (ctrlType == FrmControlType::ListView && listViewSlotVars_.count(ctrlNameLower)) {
+    if (ctrlType == FrmControlType::ListView && listViewSlotVars_.count(ctrlNameLower)
+        && !knownFormControls_.count(ctrlNameLower)) {
         return ctrlNameLower;
     }
     // P20-39: ImageList 走原生复刻, 槽里是复刻实例指针不是 HWND, 必须用 vb6_com_<Name>

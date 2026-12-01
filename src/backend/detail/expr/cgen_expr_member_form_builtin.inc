@@ -562,7 +562,8 @@
             // 不认这条就落 COM 晚绑定 `vb6_ComGetProp((*lv), L"hWnd")` —— 拿
             // vb6_ComIface_IListView* 当 IDispatch 用 (extlist CStopWatch/LVSortK 实测:
             // hWnd 读到 Empty ⇒ 后续 SendMessage 全打 0)。
-            if (listViewSlotVars_.count(objLower)) {
+            if (listViewSlotVars_.count(objLower)
+                && !knownFormControls_.count(objLower)) {
                 std::string readFnLv = getControlPropReadFn(FrmControlType::ListView, node.memberName);
                 if (!readFnLv.empty()) {
                     // 形参/局部 `lv As ListView` 在 C 侧是 `vb6_ComIface_IListView**`

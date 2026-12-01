@@ -605,7 +605,18 @@
                 if (!writeFnLv.empty()) {
                     emitExpr(*node.value);
                     std::string valExprLv = controlPropValueExpr(writeFnLv, lastExpr_, *node.value);
-                    c_.emitLine(writeFnLv + "((void*)" + tempVar + ", " + valExprLv + ");  /* With ListView slot prop write */");
+                    // 账 §11.289: 接收者是**设计期控件名**时不能裸发（那两个名字只
+                    // 在“形参/局部持有 ListView”那一档才是 HWND 值）。实测
+                    // filterList\ucFilterList.ctl:1759 `lv.Top = 0`（lv 是 .ctl 上的
+                    // MSComctlLib.ListView）⇒ `vb6_SetControlTop((void*)lv, 0)`，
+                    // `lv` 在 C 里没有任何定义 ⇒ C2065。这里按控件名折宏。
+                    std::string lvRecv = tempVar;
+                    const std::string lvRecvLower = Symbol::toLower(tempVar);
+                    auto itLvCtl = knownFormControls_.find(lvRecvLower);
+                    if (itLvCtl != knownFormControls_.end()) {
+                        lvRecv = makeCtrlHwndArg(lvRecvLower, itLvCtl->second);
+                    }
+                    c_.emitLine(writeFnLv + "((void*)" + lvRecv + ", " + valExprLv + ");  /* With ListView slot prop write */");
                     return;
                 }
             }
