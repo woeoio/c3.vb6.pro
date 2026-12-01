@@ -5700,6 +5700,9 @@ if ($Category -in @("all", "run", "bas")) {
         # §11.278: 借来的串那个形现在也是「收临时量 + 过闸 + 深拷」
         'if (vb6_VariantLetOK(_vl',
         'vb6_VariantAssign(&sA, _vl',
+        # §11.278: 借来的串那个形现在也是「收临时量 + 过闸 + 深拷」
+        'if (vb6_VariantLetOK(_vl',
+        'vb6_VariantAssign(&sA, _vl',
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
         'vb6_VariantAssign(&sB, vb6_VariantString(vb6_ErrSource()));',
@@ -14773,11 +14776,14 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     #   本针相应改钉那两句（临时量名带计数，故钉不带编号的固定段）。
     Test-EmitcShape 'b285_like_null_shape' @(
         "$Tests\b285_null_like_format\B285Main.bas") @(
-        'v = vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
-        'v = vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
+        # §11.278 (第二百九十六刀): Let 值拷贝先过读值闸 —— 右值收进 _vlN，闸答 1 才搬。
+        '= vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
+        '= vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
+        'if (vb6_VariantLetOK(_vl',
+        'v = _vl',
         'vb6_Bool_AssignFromVariant(&b, vb6_LikeNullV(',
         'vb6_VarLogicNullVB(1, vb6_LikeNullV(',
-        '= vb6_StrV(v2); }',
+        '= vb6_StrV(v2);',
         'vb6_VariantClear(&v); v = _vs',
         'vb6_VCmpNullVVal(vb6_StrV(vb6_VariantNull()),'
     )

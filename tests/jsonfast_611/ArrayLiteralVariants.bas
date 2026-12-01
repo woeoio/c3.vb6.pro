@@ -25,7 +25,8 @@ Public Sub Main()
     v = a(1): Debug.Print "AL-bf="; VarType(v)
     v = a(2): Debug.Print "AL-null="; VarType(v)
     v = a(3): Debug.Print "AL-empty="; VarType(v)
-    v = a(4): Debug.Print "AL-nothing="; VarType(v)
+    ' §11.278: 读元素**本身**的档。 = a(4) 是 Let 拷贝，真机答 91 且 v 变 Empty（P328 A1），
+    Debug.Print "AL-nothing="; VarType(a(4))
 
     Dim b As Variant
     Dim w As Variant
@@ -53,7 +54,8 @@ Public Sub Main()
     Dim f As Variant
     Set o = CreateObject("Scripting.Dictionary")
     e = Array(o)
-    v = e(0): Debug.Print "AL-obj="; VarType(v)
+    ' §11.278: 同上 —— 拷贝那一路是 450 + Empty（P328 A5），装箱档看元素自己
+    Debug.Print "AL-obj="; VarType(e(0))
     Debug.Print "AL-obj-is="; IsObject(e(0))
     f = Array(Nothing)
     Debug.Print "AL-nothing-is="; IsObject(f(0))
