@@ -1635,6 +1635,38 @@ bool CCodeGen::isStaticObjectVarExact(const Expr* e, const std::string& cExpr) c
     return procObjectVars_.count(nm) != 0;
 }
 
+// §11.281 (第二百九十九刀): 对象值站的**非裸变量**槽。
+// 真机 P334 的读数（目标全预置 n=7）：
+//   E03 `Abs(a(0))`，`Dim a(1) As Object`、元素 Nothing ⇒ **91**，n 仍是 7；
+//   E04 同一格 `Set a(0) = lObj` ⇒ **450**，n 仍是 7；
+//   E05 `Abs(GetObj())`（返 `As Object`，返回槽未设）⇒ **91**，n 仍是 7；
+//   E06 同一形返活 Collection ⇒ **450**，n 仍是 7。
+// 旧发码把这两形直接交给 `vb6_Abs`：`vb6_Abs(VB6_SA_AT(void*, a, 0))` /
+// `vb6_Abs(vb6_GetObj())` ⇒ **C2440**（无法从 void* 转为 double）。
+// 判据来源：① 数组元素问 `arrayElemTypes_`（声明那张表）是不是 Object；
+//        ② 零参调用问符号表里那支过程是不是 Function/PropertyGet 且返 Object。
+// 两者都必须排除变体/串/布尔名表（同裸变量那一支的口径）。
+bool CCodeGen::isObjectValueSlot(const Expr* e, const std::string& cExpr) const {
+    if (!e) return false;
+    if (e->kind == ASTNodeKind::IdentifierExpr) return isStaticObjectVarExact(e, cExpr);
+    if (e->kind != ASTNodeKind::IndexOrCallExpr) return false;
+    const auto& ic = static_cast<const IndexOrCallExpr&>(*e);
+    if (!ic.callee || ic.callee->kind != ASTNodeKind::IdentifierExpr) return false;
+    const std::string nm = Symbol::toLower(static_cast<const IdentifierExpr&>(*ic.callee).name);
+    if (knownVariantVars_.count(nm) || knownBoolVars_.count(nm)
+        || knownBstrVars_.count(nm) || procObjectVars_.count(nm)) return false;
+    if (!ic.positional.empty()) {
+        // ① 数组元素：声明表说了算（`Dim a(1) As Object` 的元素档是 Object）。
+        auto it = arrayElemTypes_.find(nm);
+        return it != arrayElemTypes_.end() && it->second == Vb6Type::Object;
+    }
+    // ② 零参调用：过程返回槽。`As Object` 的函数/Property Get 才接。
+    const Symbol* s = symTab_.lookup(nm);
+    if (!s) s = symTab_.lookupModule(nm);
+    return s && s->type == Vb6Type::Object
+        && (s->kind == SymbolKind::Function || s->kind == SymbolKind::PropertyGet);
+}
+
 std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) const {
     if (cExprIsBareComResult(cExpr)) return "vb6_ComResultToBool(" + cExpr + ")";
     // §11.277 (第二百九十五刀): 静态 Object 进真假站 —— 真机 P326 G08/G09：Nothing ⇒ 91、

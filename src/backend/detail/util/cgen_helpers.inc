@@ -969,6 +969,13 @@
     // 命中就以它为准（`New_Value As Long` 这类同名参数立刻否决），不命中才问模块级。
     // 带类型 COM 变量（knownTypedComVars_）不算 —— 那一族在语料里大量出现，没量过。
     bool isStaticObjectVarExact(const Expr* e, const std::string& cExpr = std::string()) const;
+    // §11.281 (第二百九十九刀): 对象值站的**非裸变量**槽 —— 真机 P334 的三种形：
+    //   ① `Abs(a(0))`，a 是 `Dim a(1) As Object`：Nothing ⇒ 91、活 ⇒ 450，目标不动；
+    //   ② `Abs(GetObj())`，过程返 `As Object`：同上两档；
+    //   ③ 裸变量本身（§11.279/§11.280 已接）。
+    // `o.Count` 那一形**不在这里**：成员读先走 COM 取值，读回的 Variant 再进 Abs
+    //（真机 E01 `Abs(lObj.Count)` = 0 且无错）。
+    bool isObjectValueSlot(const Expr* e, const std::string& cExpr = std::string()) const;
 
     // §11.255 (第二百七十三刀): 「这枚右值是不是**可能为 Null** 的比较/逻辑表达式」的
     //   唯一装箱入口。命中则交回 vb6_VARIANT 表达式（比较站/逻辑站那两枚既有守卫），

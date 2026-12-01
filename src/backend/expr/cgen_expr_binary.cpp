@@ -136,8 +136,8 @@ void CCodeGen::visit(BinaryExpr& node) {
         // `ucScrollbar.ctl` 的 `Property Let Value(ByVal New_Value As Long)` 被发成
         // `vb6_ObjectScalarDouble((void*)(New_Value))`（把 Long 强转成指针）。
         auto wrap280 = [&](const ExprPtr& e, std::string& txt) {
-            if (!e || e->kind != ASTNodeKind::IdentifierExpr) return;
-            if (!isStaticObjectVarExact(e.get(), txt)) return;
+            // §11.281: 裸变量、Object 数组元素 `a(i)`、返 Object 的过程调用 `F()` 都接。
+            if (!e || !isObjectValueSlot(e.get(), txt)) return;
             txt = concat280
                       ? ("vb6_ObjectScalarStr((void*)(" + txt + "))")
                       : ("vb6_ObjectScalarDouble((void*)(" + txt + "))");

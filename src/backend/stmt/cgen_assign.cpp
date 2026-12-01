@@ -379,7 +379,7 @@ void CCodeGen::visit(AssignmentStmt& node) {
                 if (!e) return false;
                 // 与发码站同一条正向证据：名表里确实登记成 Object 的才接。
                 auto isObj280 = [&](const Expr* o) -> bool {
-                    return isStaticObjectVarExact(o);
+                    return isObjectValueSlot(o);
                 };
                 if (e->kind == ASTNodeKind::BinaryExpr) {
                     const auto& b280 = static_cast<const BinaryExpr&>(*e);

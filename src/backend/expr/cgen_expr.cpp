@@ -240,7 +240,7 @@ void CCodeGen::visit(UnaryExpr& node) {
             // §11.280 (第二百九十八刀): `-<静态 Object>` —— 真机 P333 C13：`n = 7: n = -lObj`
             // ⇒ **450** 且目标仍是 7。旧形是 `(-lObj)` ⇒ C2171（`-` 对 `void*` 非法）。
             // 正向证据与二元站同一条：名表里确实登记成 Object 的才接。
-            if (node.operand && isStaticObjectVarExact(node.operand.get(), operand)) {
+            if (node.operand && isObjectValueSlot(node.operand.get(), operand)) {
                 lastExpr_ = "(-vb6_ObjectScalarDouble((void*)(" + operand + ")))";
                 break;
             }

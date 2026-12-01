@@ -1,4 +1,4 @@
-// cgen_expr_call_builtin_pre.inc - visit(IndexOrCallExpr&) 函数体片段：内置函数前置拦截（IIf / VarPtr / TypeName(Me) / Choose / Array / IsMissing / Len）
+﻿// cgen_expr_call_builtin_pre.inc - visit(IndexOrCallExpr&) 函数体片段：内置函数前置拦截（IIf / VarPtr / TypeName(Me) / Choose / Array / IsMissing / Len）
 // 由 src/backend/expr/cgen_expr_call.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 300~620 行，逐行未改。
 
@@ -714,7 +714,7 @@
                             : (fn279 == "hex" || fn279 == "oct")
                                 ? "vb6_ObjectScalarStr((void*)("
                                 : nullptr;
-        if (st279 && isStaticObjectVarExpr(node.positional[0].get())) {
+        if (st279 && isObjectValueSlot(node.positional[0].get())) {
             emitExpr(*node.positional[0]);
             lastExpr_ = std::string(st279) + lastExpr_ + "))";
             return;
@@ -746,7 +746,7 @@
             // 活对象 ⇒ 450，长度交回 0。旧形把对象指针当 BSTR 读长度（1207963776 那种垃圾）。
             // 判据与转换函数那一站同一句：按名表认 Object（inferExprType 对静态 Object 变量
             // 答的不是 Object，所以这里不能问类型）。
-            if (isStaticObjectVarExpr(node.positional[0].get())) {
+            if (isObjectValueSlot(node.positional[0].get())) {
                 emitExpr(*node.positional[0]);
                 lastExpr_ = "vb6_ObjectScalarLen((void*)(" + lastExpr_ + "))";
                 return;

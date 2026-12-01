@@ -15332,6 +15332,33 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B308-DONE")
     Test-Vbp 'b308_object_binary_arith' "$Tests\b308_object_binary_arith\B308Res.vbp" $b308Needles
     Test-Vbp 'b308_object_binary_arith_x86' "$Tests\b308_object_binary_arith\B308Res.vbp" $b308Needles -Arch "x86"
+    # §11.281 (第二百九十九刀): 对象值站的**槽** —— Object 数组元素 `a(0)` 与返 Object 的过程 `F()`。
+    # 真机 P337 二十格: 前 10 格元素复位成 Nothing ⇒ 91、后 10 格元素/返回槽是活 Collection ⇒ 450,
+    # 目标一律一个字都不写 (n=7 / d=7 / s="Z" / v=vt=2[7] / b=True)。
+    $b309Needles = @(
+        "G01|-a(0) nothing|n=7|91|[Object variable or With block variable not set]",
+        'G02|a(0)&x nothing|s=[Z]|91|[Object variable or With block variable not set]',
+        "G03|LenB(a(0)) nothing|n=7|91|[Object variable or With block variable not set]",
+        "G04|Sgn(a(0)) nothing|n=7|91|[Object variable or With block variable not set]",
+        'G05|Hex(a(0)) nothing|s=[Z]|91|[Object variable or With block variable not set]',
+        "G06|-GetObj() nothing|n=7|91|[Object variable or With block variable not set]",
+        "G07|a(0) = 1 nothing|b=True|91|[Object variable or With block variable not set]",
+        "G08|a(0)*2 nothing|d=7|91|[Object variable or With block variable not set]",
+        "G09|v=a(0)+2 nothing|vt=2[7]|91|[Object variable or With block variable not set]",
+        "G10|Abs(a(0)) nothing|n=7|91|[Object variable or With block variable not set]",
+        "L01|a(0)+1 live|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L02|GetLive()+1|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L03|-GetLive() live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        'L04|GetLive()&x|s=[Z]|450|[Wrong number of arguments or invalid property assignment]',
+        "L05|LenB(a(0)) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L06|GetLive() = 1|b=True|450|[Wrong number of arguments or invalid property assignment]",
+        "L07|v=a(0)+2 live|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "L08|Abs(GetLive()) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L09|Fix(a(0)) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L10|GetLive()/2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B309-DONE")
+    Test-Vbp 'b309_object_slot_stations' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles
+    Test-Vbp 'b309_object_slot_stations_x86' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
