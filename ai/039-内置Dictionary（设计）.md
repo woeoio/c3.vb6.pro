@@ -19945,11 +19945,14 @@ C01–C08、C12、C14 一律 `0 / ""` 且 **Err=0**；C09 只差错误号；C10 
   它们与 `vb6_VariantRequireScalar` 是**两枚**主人：一个是槽，一个是裸指针，判据不同。
 - `cgen_expr_call_conv_numeric.inc`：数值转换站（CInt/CLng/CDbl/CSng/CCur/CByte/CBool…）
   的实参若是**静态 Object 变量**，整句改道到对应出口。判据收成一枚
-  `isStaticObjectVarExpr`：**先问符号表类型**（`Vb6Type::Object`），问了不符号才退回名表；
-  布尔表（`knownBoolVars_`）/变体表（`knownVariantVars_`）先否决。
-  这一版是被 CI 打回来的：第一版按名表（`knownObjectVars_`）判，ucTreeView 的
-  `newValue As Boolean` 与同工程另一枚同名 Object 参数撞名 ⇒ 发成
-  `vb6_ObjectScalarBool((void*)(newValue))` 把 `int16_t` 当指针，像素夹子的主窗当场起不来。
+  `isStaticObjectVarExpr(expr, cExpr)`，四道闸：
+  ① 变体槽 / 布尔 / 字符串三张 per-过程 表先否决；
+  ② **文本守卫** —— 发出去的 C 文本必须就是这个变量本身（或 `(*x)`）。`If Err Then` 的
+  cond 文本是 `vb6_ErrNumber()`，按名字认会把它当对象站；
+  ③ 有符号就只问符号表类型（`Vb6Type::Object`）—— ucTreeView 的 `newValue As Boolean`
+  与同工程另一枚同名 Object 参数撞名，发成 `vb6_ObjectScalarBool((void*)(newValue))`
+  把 `int16_t` 当指针，像素夹子的主窗当场起不来；
+  ④ 符号表确实查不到声明才退回名表。
   窗口句柄那一族（`CLng(hWnd)`）在 C3 里不是 Object 而是 Long/Ptr，
   因此 `vb6_CLngFromPtr` 那条老路一字未动。
 - `cgen_expr_call_builtin_pre.inc`：`Len(对象)` 同判据改道 `vb6_ObjectScalarLen`。
