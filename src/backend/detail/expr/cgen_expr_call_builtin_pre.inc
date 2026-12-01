@@ -695,6 +695,32 @@
         }
     }
 
+    // §11.279 (第二百九十七刀): Abs / Int / Fix / Sgn / Hex / Oct / LenB(静态 Object) ——
+    // 真机 P330 十三格：Nothing ⇒ **91**、活对象 ⇒ **450**，值交回空档
+    // （Abs/Int/Fix/Sgn/LenB 答 0，Hex/Oct 答**空串**）。旧形把 void* 当
+    // double/long/BSTR 用：Abs/Int/Fix 是 C2440（无法从 void* 转为 double），
+    // LenB 是 C2036（void 大小未知）—— 本机实测 K330 就是这两串红。
+    //
+    // ⚠ 这一块必须排在 `if (lenLower == "len")` 那层**外面**（它管的不止 Len）。
+    if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
+        && node.named.empty() && node.positional.size() == 1 && node.positional[0]) {
+        auto& ni279 = static_cast<IdentifierExpr&>(*node.callee);
+        std::string fn279 = ni279.name;
+        std::transform(fn279.begin(), fn279.end(), fn279.begin(), ::tolower);
+        const char* st279 = (fn279 == "abs" || fn279 == "int" || fn279 == "fix")
+                                ? "vb6_ObjectScalarDouble((void*)("
+                            : (fn279 == "sgn" || fn279 == "lenb")
+                                ? "vb6_ObjectScalarLong((void*)("
+                            : (fn279 == "hex" || fn279 == "oct")
+                                ? "vb6_ObjectScalarStr((void*)("
+                                : nullptr;
+        if (st279 && isStaticObjectVarExpr(node.positional[0].get())) {
+            emitExpr(*node.positional[0]);
+            lastExpr_ = std::string(st279) + lastExpr_ + "))";
+            return;
+        }
+    }
+
     // Fix 038: Len(udt) → sizeof(udt) — VB6 Len on UDT returns size in bytes.
     // vb6_Len is declared as int32_t vb6_Len(BSTR), so passing a UDT causes C2440.
     // Must intercept BEFORE callee mapping to vb6_Len.

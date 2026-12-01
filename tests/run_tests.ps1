@@ -15294,6 +15294,24 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B306-DONE")
     Test-Vbp 'b306_variant_let_copy' "$Tests\b306_variant_let_copy\B306Res.vbp" $b306Needles
     Test-Vbp 'b306_variant_let_copy_x86' "$Tests\b306_variant_let_copy\B306Res.vbp" $b306Needles -Arch "x86"
+    # §11.279 (第二百九十七刀): 静态 Object 进 Abs/Int/Fix/Sgn/Hex/Oct/LenB 七个值站。
+    # 真机 P330 (值) + P331 (目标预置 d=7 / s="Z" / n=7 / v=7, 报错后目标**一个字不写**)。
+    # 注意: 含双引号的针脚一律用**单引号字符串** —— 本文件里凡是用反斜杠转义引号，整个脚本会解析失败。
+    $b307Needles = @(
+        "B01|Abs(nObj)|d=7|91|[Object variable or With block variable not set]",
+        "B02|Abs(lObj)|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        'B03|Hex(nObj)|s=[Z]|91|[Object variable or With block variable not set]',
+        'B04|Hex(lObj)|s=[Z]|450|[Wrong number of arguments or invalid property assignment]',
+        'B05|Oct(lObj)|s=[Z]|450|[Wrong number of arguments or invalid property assignment]',
+        "B06|LenB(nObj)|n=7|91|[Object variable or With block variable not set]",
+        "B07|LenB(lObj)|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B08|Sgn(lObj)|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B09|Int(nObj)|d=7|91|[Object variable or With block variable not set]",
+        "B10|Fix(lObj)|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B11|v=7 then v=Abs(lObj)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "B307-DONE")
+    Test-Vbp 'b307_object_value_stations' "$Tests\b307_object_value_stations\B307Res.vbp" $b307Needles
+    Test-Vbp 'b307_object_value_stations_x86' "$Tests\b307_object_value_stations\B307Res.vbp" $b307Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

@@ -391,6 +391,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_OctByte",
         "vb6_OctW",
         "vb6_OctSlot",
+        // §11.279 (第二百九十七刀): Hex/Oct 的对象站 —— 报 91/450 之后交回的是**新造的空串**
+        // （真机 P330 A03–A06 的 s=[]），所以它是 owned，不是借用。
+        "vb6_ObjectScalarStr",
         "vb6_PA_GetBSTR",
         "vb6_Partition",
         "vb6_Printer_DeviceName",

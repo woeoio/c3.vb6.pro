@@ -236,6 +236,24 @@ void CCodeGen::visit(AssignmentStmt& node) {
                         stmtAbortTmpType_ = mapType(tgtT79);
                     }
                 }
+                // §11.279 (第二百九十七刀): 七枚「静态 Object 实参」站 —— Abs/Int/Fix/Sgn/
+                // Hex/Oct/LenB。真机 P331 十一格（目标预置非零 d=7 / s="Z" / n=7 / v=7）：
+                // 报 91（Nothing）或 450（活对象）之后**目标一个字都不写**（全都还是 7 / "Z"），
+                // 连 Variant 目标那一格（B11 `v = 7: v = Abs(lObj)`）也停在 `vt=2[7]`。
+                // 值站本身在 BuiltinPre 里已改道到 vb6_ObjectScalarDouble/Long/Str（答 0 / 空串），
+                // 所以**守卫必须在这里开** —— 否则目标会被写成那枚 0。
+                if ((cn79 == "abs" || cn79 == "int" || cn79 == "fix" || cn79 == "sgn"
+                     || cn79 == "hex" || cn79 == "oct" || cn79 == "lenb")
+                    && call79.positional.size() == 1 && call79.positional[0]
+                    && (tgtInt79 || tgtDbl97 || tgtT79 == Vb6Type::String
+                        || tgtT79 == Vb6Type::Variant)
+                    && isStaticObjectVarExpr(call79.positional[0].get())) {
+                    mayRaise79 = true;
+                    if (tgtInt79 || tgtDbl97) {
+                        stmtAbortTmp_ = true;
+                        stmtAbortTmpType_ = mapType(tgtT79);
+                    }
+                }
             }
             for (const auto& a79 : call79.positional) {
                 if (mayRaise79) break;

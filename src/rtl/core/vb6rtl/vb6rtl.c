@@ -740,6 +740,12 @@ double  vb6_ObjectScalarDouble(void* p) { vb6_ObjectRequireScalar(p); return 0.0
 // 真假站：先报错，再答 **真**（真机 G08/G09 两格都是 x=1）。
 int32_t vb6_ObjectScalarBool(void* p) { vb6_ObjectRequireScalar(p); return -1; }
 int32_t vb6_ObjectScalarLen(void* p) { vb6_ObjectRequireScalar(p); return 0; }
+// §11.279 (第二百九十七刀): 串那两站（Hex/Oct）—— 真机 P330 A03–A06：报 91/450 之后
+// 交回的是**空串**（不是 "0"）。
+BSTR vb6_ObjectScalarStr(void* p) {
+    vb6_ObjectRequireScalar(p);
+    return vb6_BSTR_FromStr(L"");
+}
 
 // P8.4: Variant深拷贝 - 复制BSTR等需要独立所有权的资源
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src) {

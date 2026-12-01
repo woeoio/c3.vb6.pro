@@ -24,6 +24,9 @@ int32_t vb6_Len(BSTR s);
 void    vb6_ObjectRequireScalar(void* p);
 int32_t vb6_ObjectScalarLong(void* p);
 double  vb6_ObjectScalarDouble(void* p);
+// §11.279 (第二百九十七刀): 串那一档 —— Abs/Int/Fix 答 0、Hex/Oct 答 **空串**
+// （真机 P330 A03–A06 的 s=[]），LenB 与 Len 同答 0。
+BSTR    vb6_ObjectScalarStr(void* p);
 int32_t vb6_ObjectScalarBool(void* p);
 int32_t vb6_ObjectScalarLen(void* p);
 int32_t vb6_LenB_BSTR(BSTR s);  // Fix 048: LenB for BSTR — byte length of string
