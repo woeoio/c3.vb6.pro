@@ -20063,20 +20063,33 @@ P330（不预置目标）那轮的价值在于**值站本身**：七站都在报
   `vb6_ObjectScalarDouble/Long/Str((void*)(x))`。这一段必须排在
   `if (lenLower == "len")` 那层**外面**（第一次插进去时被那层裹住，七站一个都没接上，
   发码仍是 `vb6_Abs(nObj)` ⇒ 复现原来的 C2440 / C2036）。
+- 同一道闸在**赋值站**（`cgen_assign.cpp`）再补一次：七站 + 静态 Object 实参 ⇒ 打开
+  `mayRaise79`（整型/Double 目标另开 `stmtAbortTmp_`，串目标由 `emitBstrSlotStore` 自己发
+  临时量，Variant 目标由 `variantGuard_` 兜）。没有这一步，目标会被写成那枚 `0`。
 - RTL 新增 `BSTR vb6_ObjectScalarStr(void*)`：先 `vb6_ObjectRequireScalar`（91/450），
   再交回**新造的空串**（真机 Hex/Oct 答 `[]` 不是 `"0"`）。登记为 owned 出口
   （`owned_temp_keeps.hpp` 的 `kOwned` + 快照 298 行），K13 双向对账通过。
-- 赋值站 `cgen_assign.cpp`：七站 + 静态 Object 实参 ⇒ 打开 `mayRaise79`
-  （整型/Double 目标另开 `stmtAbortTmp_`，串目标由 `emitBstrSlotStore` 自己发临时量，
-  Variant 目标由 `variantGuard_` 兜）。没有这一步，目标会被写成那枚 `0`。
+
+### 一发连带：判据加「标量否决」（本机 89s 复现，CI 红两次）
+
+`isStaticObjectVarExpr` 在**类模块**里会撞同名：`VBFlexGrid.ctl(16205)`
+`If Fix(Value) > MaxDate Then` 的 `Value As Date` 是**过程形参**，而类自己还有一个
+`Value` 属性；`symTab_.lookup("value")` 拿到的是属性那一枚 ⇒ 判成 Object ⇒ 发码出
+`vb6_ObjectScalarDouble((void*)(Value))` ⇒ C2440 + C2198（`Tests (gui)` 的
+`FlexGridX86` 就是这样红的）。处置：判据里加一道**档位否决** —— `inferExprType` 若答的是
+具体标量（Integer/Long/Byte/Double/Single/Currency/Date/Boolean/String）一律答 false；
+通用的 `Object` 变量这一档它答的不是标量，所以 §11.277 那两站（`If o Then` / `Len(o)`）
+一行不动（P332 真机对照 C01–C04 逐行相同：`b=True` + 91/450、`n=0` + 91/450）。
 
 ### 夹具与门禁
 
 - `tests/b307_object_value_stations`（11 格 = P331 全表），x64 + x86 逐行与真机相同。
 - `check_owned_temp_keeps` PASS（surface 298 行）；`check_variant_slot_store`、
   `check_conv_strict_parse` 全 PASS。
-- `emit-manifest` 待本轮 CI 产出后登记（本地 bless 只认 CI 那一份数据 —— 上一次照本地
-  重算的是错的）。
+- `emit-manifest`：1111 行（新增 b307 两行），另有 2 份存量哈希不同 ——
+  `VBFlexGridDemo.vbp` / `Builds/VTableHandle.bas`，差异就是上面那道「标量否决」把
+  误判的那几处改回原形（逐行看过差异，确认是想要的形状）。
+- 本地单份整工程复验：`VBFlexGridDemo` x64 编过（91s，无 error log）。
 
 ### 仍开着
 
