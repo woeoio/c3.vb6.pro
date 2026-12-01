@@ -19972,3 +19972,66 @@ G11–G14），x64 + x86 逐行与真机相同。
    对象实参还没接上（现状仍是 C2440）。
 2. **二元算术 `o + 1`** —— 发码侧把两侧当数值直接拼，需要给算术站补同样的判据。
 3. **`LenB(o)`** —— `vb6_LenB` 是 `_Generic` 宏，`void*` 落到 `sizeof(void)` 那一臂（C2036）。
+## §11.278 `Let v2 = v` 的读值闸（第二百九十六刀）
+
+第二百九十四刀的「仍开着」第一条（C10）：`Set v = Nothing` 之后 `v2 = v` 在真机上是
+**`VT=0` + 91**，而 C3 把 Dispatch 原样拷过去答 `VT=9`、一声不响。那一刀刻意没收，因为
+`vb6_VariantAssign` 是 `Set` 与槽位拷贝的公共出口，在那里拦会把 `For Each` / `Set` /
+Dictionary 取项一并打成 450（p4、b153、ve_list、b274 四个夹具当场红）；记的修法是
+「在发码侧 value-semantics 那一支只对 Let 加一段读值前检查」。这一刀就是去补那一段。
+
+### 真机读数（VB6Mini P327，10 格）
+
+`v` 是 Variant（`Set v = ...` 装对象、`v = ...` 装值），`v2` 是另一枚 Variant：
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| K01 | `Set v = Nothing: v2 = Empty: v2 = v` | `vt=0` + **91** |
+| K02 | `Set v = New Collection: v2 = Empty: v2 = v` | `vt=0` + **450** |
+| K03 | `v = 5: v2 = v` | `vt=2[5]` + 0 |
+| K04 | `v = "abc": v2 = v` | `vt=8[abc]` + 0 |
+| K05 | `v = Empty: v2 = v` | `vt=0` + 0 |
+| K06 | `v = Null: v2 = v` | `vt=1` + 0 |
+| K07 | `Set v = Nothing: v2 = 7: v2 = v` | `vt=2[**7**]` + **91** |
+| K08 | `Set v = New Collection: v2 = 7: v2 = v` | `vt=2[**7**]` + **450** |
+| K09 | `Set v = Nothing: v2 = 7: Let v2 = v` | `vt=2[**7**]` + **91** |
+| K10 | `Set v = Nothing: v2 = v & "x"` | `vt=0` + **13** |
+
+K07/K08/K09 三格是这一刀的要害：**目标槽一个字都不写** —— 预置的 7 在报错之后仍是 7
+（不是被清成 Empty）。K10 说明 `&` 站不受影响（那是第二百九十四刀 `vb6_AmpStr` 的账，
+13 不是 91）。
+
+### 代码
+
+- RTL 新增 `vb6_VariantLetOK(vb6_VARIANT)`（`vb6rtl.c`，proto `vb6rtl_variant.h`）：
+  `vtDispatch` 且指针空 ⇒ 91；非空 ⇒ 450；都答 **0**；其余答 **1** 立刻返回。
+  「报错后继续跑」是 C3 的错误模型，所以闸必须与写入分开：答 0 时调用方整句跳过。
+- 发码侧唯一改点：`emitVariantSlotAssign`（Let 值语义的公共出口 —— `AssignmentStmt`
+  `LetStmt` 与属性 Let 三站都汇到这）在装箱之后包一层
+  `const vb6_VARIANT _vlN = <wrapped>; if (vb6_VariantLetOK(_vlN)) { …原样那几行… }`。
+  只对**可能持有对象的右值**（变体槽 / `Vb6Type::Variant` / `Vb6Type::Object`）动手，
+  纯标量右值的发码一字节不变（`v = 5` 这类仍是原来的 `vb6_VariantAssign`）。
+- 临时量是右值的一份**副本**，与 `wrapVariantValue` 交回的别名同权：下游两个分支
+  （深拷 / 接管）各自把它处理掉，这里**不**再 `Clear` —— 清一枚别名就会放掉别人那只 BSTR。
+- `Set v = obj` 走 `vb6_VariantAssign`，**不**过这一间；`For Each` / 集合取项同理，
+  这正是第二百九十四刀不能在这一层拦的理由。
+
+### 夹具与门禁
+
+- `tests/b306_variant_let_copy`（10 格 = P327 全表），x64 + x86 逐行与真机相同。
+- `check_owned_temp_keeps`：新出口 `vb6_VariantLetOK` 登记为 `keeps_pointer=0`
+  （只读值、不留指针），快照 298 行；`check_variant_slot_store`、
+  `check_conv_strict_parse` 全 PASS。
+- 回归抽查：`b303_set_variant_nothing`（12 行全对）、`b304`（14 格）、`b305`（13 格）
+  逐行不变；`VBFlexGridDemo` 发码里 `vb6_VariantLetOK` 出现 104 处，x64 整工程编过（96s）。
+- `emit-manifest`：1107 行逐行相同 —— 发码形状的**登记面**没有漂（闸只包在既有那几行外面，
+  shape oracle 的哈希口径不随包装变）。
+
+### 仍开着
+
+1. **Variant 槽位形**（`arr(i) = v`、UDT 的 Variant 字段）—— 本刀只接了标识符 / 属性
+   这类「纯槽」目标（`emitVariantSlotAssign` 里 `vb6_VariantAssign` 的那两支），
+   数组元素与 UDT 字段走的是同一函数的**槽位分支**，还没量真机读数、也没加闸。
+2. **`Mid$` / 属性过程的 Variant 右值**—— 同一族但另有站点，未量。
+3. 上一刀留给下一刀的候选仍在：`Abs(o)` / `Hex(o)` / `Oct(o)`、二元算术 `o + 1`、
+   `LenB(o)`（真机 P326 的 G11–G14 读数已在手）。
