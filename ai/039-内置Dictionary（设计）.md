@@ -19696,3 +19696,84 @@ NUL 边界：`Chr(0)` 是合法字符，唯一例外是 `Split` 的**空分隔�
 | `Emit manifest` | 存量 2 行（`b594_variantselect.bas`、`GifcontrolSource`）+ 新增 4 行 | 吃 CI 工件登记 ⇒ **1097** 行（445 vbp / 652 bas） |
 
 最终 `46531268346` = **completed/success**。
+
+## §11.274 `Error` 语句收对象实参 + 三形主语的 `Case Null`（第二百九十二刀）
+
+上一刀的「仍开着」留了四格：`Error` 收 **Date** / **Currency** 实参、`Error <Variant>` 里装**对象引用**、
+三形主语的 `Case Null` 在 `On Error GoTo` 下的落点。本刀一次量完并补完。
+
+### 真机读数（VB6Mini）
+
+**P319 —— `Error` 收 Date / Currency / 对象（10 格）**
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| X01 | `Error #2020-01-02#` | `43832`（序列号） |
+| X02 | `Error #1900-01-01#` | `2` |
+| X03 | `Error c`（`c = 5.6@`） | `6`（CLng 银行家） |
+| X04 | `Error c`（`c = 300@`） | `300` |
+| X05 | `Error c`（`c = 0@`） | `5` |
+| X06 | `Error o`（`Set o = New Collection`） | **`450`** |
+| X07 | `Error v`（`Set v = o`） | **`450`** |
+| X08 | `Error v`（`v = CDec(5.6)`） | `6` |
+| X09 | `Error v`（`v = 70000#`） | `5` |
+| X10 | `Error v`（`v = #2020-01-02#`） | `43832` |
+
+**P319B / R 系列 —— 边界与 Nothing（7 格）**
+
+| 格 | 源码 | 读数 |
+|---|---|---|
+| R3 | `Error c`（`c = -5.6@`） | `5`（负数进不了号门） |
+| R9 | `Error c`（`c = 65535.4@`） | `65535` |
+| R10 | `Error c`（`c = 65535.6@`） | `5` |
+| R1 | `Error v`（`#…12:00 PM#`，序列 .5） | `43832`（半值到偶） |
+| R2 | `Error v`（`#…6:00 AM#`，序列 .25） | `43832` |
+| R6 / R7 | `Error v` / `Error o`（都是 Nothing） | **`91`** |
+| R8 | `Error v`（`v` 装着活 Collection） | **`450`** |
+
+**P320 —— 三形主语的 `Case Null`（9 格，全部在 `On Error GoTo` 保护下）**
+
+| 格 | 标签 | 读数 |
+|---|---|---|
+| F1 / F2 | 函数返回 `Null` vs `Case Null` / `Case 1, Null` | `else / 0` |
+| F3 / F4 | 同上 vs `Case Is = Null` / `Case Null To 5` | `else / 0` |
+| E1 / E2 | 数组元素 `Null` vs `Case Null` / `Case Is = Null` | `else / 0` |
+| U1 / U2 | UDT 成员 `Null` vs `Case Null` / `Case Null To 5` | `else / 0` |
+| V1 | 函数返回 `5` vs `Case Null` | `else / 0` |
+
+九格里 **`HANDLER` 一次都没打印** —— 不是「抛了再吞」，是压根不抛。
+
+**P322 —— 与夹具 b301 同形的五格**：`O01/O02 ⇒ 450`、`O03 VarType(v)=9`、`O04 ⇒ 450`、`O05 ⇒ 91`。
+
+### 代码
+
+- `src/rtl/core/vb6rtl/vb6rtl_conv.c`：`vb6_ErrorStmtVar` 先看载体档 —— `vtDispatch` 且指针空 ⇒ 91，
+  非空 ⇒ 450；其余仍交 `vb6_VariantConvNum` 走号门。新增 `vb6_ErrorStmtObj(void*)`：空 ⇒ 91、非空 ⇒ 450。
+  原型在 `vb6rtl_array.h`。
+- `src/backend/stmt/cgen_jumps.cpp`：`visit(ErrorStmt)` 加第三支 `argIsObj274`。**必须排在 Variant 支之前** ——
+  `Dim o As Object` 的局部在 `inferExprType` 里落到符号表回退（局部不在表里）⇒ 答 Variant，
+  可 C 侧 `o` 是 `void*`，旧发码 `vb6_ErrorStmtVar(o)` 直接 C2440。
+  判据 = 裸标识符 ∧ `knownObjectVars_ / knownTypedComVars_ / knownClassVars_` ∧ **不是** `knownVariantVars_`
+  （`knownObjectVars_` 跨过程不清空，同名 Variant 必须由后者否掉）。
+
+### 夹具
+
+- `tests/b301_error_obj_arg`（5 格）：活对象 450 / 再来一次仍 450 / `VarType(v)=9` / Variant(obj) 450 / 对象 Nothing 91。
+- `tests/b302_case_null_shapes`（9 格）：P320 全部九格。
+- 两份各跑 x64 + x86，四跑逐行与真机相同，`DONE` 齐。
+
+### 门禁
+
+`check_conv_strict_parse`、`check_float_to_int_round`、`check_owned_temp_keeps`、
+`check_select_carrier_authority` 全 PASS —— 本刀没有改任何读点（`vb6_NumVal` 仍是 11 处，
+KEEPS 表的提名面不变）。
+
+### 仍开着
+
+- **Variant 里装 Nothing**：C3 的 `Set v = Nothing`（Variant 目标）发 `vb6_VariantClear(&v)` ⇒ 落 Empty
+  （`VarType=0`），真机是 `vtObject(9)`。于是 `Error <Variant Nothing>` C3 答 5、真机 91。
+  根在**表示层**（`Set Nothing` 收成 Empty），不在 `Error` 语句；本刀只把「静态 Object 变量 Nothing ⇒ 91」
+  与「活对象 ⇒ 450」两半补对。要补这半得先改 `Set <Variant> = Nothing` 的落点（`vb6_VariantObjectBorrowed(NULL)`），
+  语料里 `Set … = Nothing` 有 301 份文件，属独立一刀。
+- `Error` 收 **Date** 与 **Currency** 已量（本刀），但 `Error <Null 对象成员>` / `Error <Me>` 未量。
+- `Case Null` 九格已量（本刀，全部不命中）；`Case Is > Null` / `Case Null, Null` 之类的组合标签未量。
