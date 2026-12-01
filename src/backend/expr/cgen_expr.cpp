@@ -237,6 +237,12 @@ void CCodeGen::visit(UnaryExpr& node) {
 
     switch (node.op) {
         case UnaryOp::Negate:
+            // §11.280 (第二百九十八刀): `-<静态 Object>` —— 真机 P333 C13：`n = 7: n = -lObj`
+            // ⇒ **450** 且目标仍是 7。旧形是 `(-lObj)` ⇒ C2171（`-` 对 `void*` 非法）。
+            if (isStaticObjectVarExpr(node.operand.get(), operand)) {
+                lastExpr_ = "(-vb6_ObjectScalarDouble((void*)(" + operand + ")))";
+                break;
+            }
             // Fix 067: vb6_ComGetObjectProp 返回 void*, 不能直接取反
             if (operand.find("vb6_ComGetObjectProp(") == 0) {
                 lastExpr_ = "(-(intptr_t)(" + operand + "))";

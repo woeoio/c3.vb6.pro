@@ -367,6 +367,35 @@ void CCodeGen::visit(AssignmentStmt& node) {
                 stmtAbortTmpType_ = mapType(tgtT79);
             }
         }
+        // §11.280 (第二百九十八刀): 右值里有「**静态 Object 参与二元运算**」那一形 ——
+        // `n = o + 1` / `d = o * 2` / `s = o & "x"` / `v = o * 2`。
+        // 真机 P333 十四格：`nObj` ⇒ 91、`lObj` ⇒ 450，且**目标一个字都不写**
+        // （n=7 / d=7 / s="Z" / v=vt=2[7] / b=True 全部原样）。
+        // 值站改道在 cgen_expr_binary.cpp（发码能跑），中止由这一道序号守卫兜。
+        if (node.value
+            && (tgtInt79 || tgtDbl97 || tgtT79 == Vb6Type::String
+                || tgtT79 == Vb6Type::Variant)) {
+            std::function<bool(const Expr*)> hasObj280 = [&](const Expr* e) -> bool {
+                if (!e) return false;
+                if (e->kind == ASTNodeKind::BinaryExpr) {
+                    const auto& b280 = static_cast<const BinaryExpr&>(*e);
+                    if (b280.op != BinaryOp::Is
+                        && (isStaticObjectVarExpr(b280.left.get())
+                            || isStaticObjectVarExpr(b280.right.get()))) {
+                        return true;
+                    }
+                    return hasObj280(b280.left.get()) || hasObj280(b280.right.get());
+                }
+                return false;
+            };
+            if (hasObj280(node.value.get())) {
+                mayRaise79 = true;
+                if (tgtInt79 || tgtDbl97) {
+                    stmtAbortTmp_ = true;
+                    stmtAbortTmpType_ = mapType(tgtT79);
+                }
+            }
+        }
         if (mayRaise79) {            const std::string gv79 = "_e" + std::to_string(stmtAbortSeq_++);
             c_.emitLine("const int32_t " + gv79 + " = vb6_ErrSerial();");
             stmtAbortGuard_ = gv79;

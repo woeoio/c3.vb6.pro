@@ -15312,6 +15312,26 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B307-DONE")
     Test-Vbp 'b307_object_value_stations' "$Tests\b307_object_value_stations\B307Res.vbp" $b307Needles
     Test-Vbp 'b307_object_value_stations_x86' "$Tests\b307_object_value_stations\B307Res.vbp" $b307Needles -Arch "x86"
+    # §11.280 (第二百九十八刀): 二元算术站的静态 Object 操作数 (+ - * / \ Mod ^, 一元 -, 比较, &)。
+    # 真机 P333 十四格（目标预置 7 / "Z" / v=7 / b=True）: 91/450 + 目标一个字都不写。
+    $b308Needles = @(
+        "C01|nObj + 1|n=7|91|[Object variable or With block variable not set]",
+        "C02|lObj + 1|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C03|1 + lObj|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C04|lObj * 2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C05|nObj * 2|d=7|91|[Object variable or With block variable not set]",
+        "C06|lObj - 1|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C07|lObj / 2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C08|lObj \\ 2|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C09|lObj Mod 2|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C10|lObj ^ 2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        'C11|nObj & x|s=[Z]|91|[Object variable or With block variable not set]',
+        "C12|v=7 then lObj*2|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "C13|-lObj|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C14|lObj = 1|b=True|450|[Wrong number of arguments or invalid property assignment]",
+        "B308-DONE")
+    Test-Vbp 'b308_object_binary_arith' "$Tests\b308_object_binary_arith\B308Res.vbp" $b308Needles
+    Test-Vbp 'b308_object_binary_arith_x86' "$Tests\b308_object_binary_arith\B308Res.vbp" $b308Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

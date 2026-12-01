@@ -122,6 +122,25 @@ void CCodeGen::visit(BinaryExpr& node) {
        左边或右边都接住; 换道在类型合并/装箱**之前**, 下面那一整套按类型收口的逻辑照旧。 */
     left = extenderMemberReadExpr(left);
     right = extenderMemberReadExpr(right);
+    // §11.280 (第二百九十八刀): 二元算术/比较/拼接站里的**静态 Object 操作数** ——
+    // 真机 P333 十四格：`nObj`(Nothing) ⇒ **91**、`lObj`(活) ⇒ **450**，且**目标一个字都不写**
+    // （n=7 / d=7 / s="Z" / v=vt=2[7] / b=True 全部原样）。
+    // 旧形把 `void*` 直接塞进算术：`vb6_ChkLong((nObj + 1))` ⇒ C2036、`(lObj * 2)` ⇒ C2296、
+    // `vb6_Num_Div((double)(lObj), …)` ⇒ C2440（本机 K333 十四格就是这么红的）。
+    // 这里只换**值站**（报错后答 0 / 空串）；「目标不动」由赋值站的守卫兜（cgen_assign.cpp）。
+    // `Is` / `IsNot` 是对象同一性比较，两个操作数都必须是裸指针 ⇒ 一律不换。
+    if (node.op != BinaryOp::Is) {
+        const bool concat280 = node.op == BinaryOp::Concat;
+        auto wrap280 = [&](const ExprPtr& e, std::string& txt) {
+            if (e && isStaticObjectVarExpr(e.get(), txt)) {
+                txt = concat280
+                          ? ("vb6_ObjectScalarStr((void*)(" + txt + "))")
+                          : ("vb6_ObjectScalarDouble((void*)(" + txt + "))");
+            }
+        };
+        wrap280(node.left, left);
+        wrap280(node.right, right);
+    }
     // 字符串连接运算: VB6 & → vb6_BSTR_Concat / vb6_BSTR_ConcatFree
     // 嵌套Concat时用ConcatFree释放中间临时BSTR，避免内存泄漏
     // M22: 非BSTR操作数自动包装为BSTR (int→vb6_CStr(vb6_CLng(x)), double→vb6_CStr(vb6_CDbl(x)))
