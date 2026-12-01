@@ -3507,8 +3507,9 @@ bool CCodeGen::emitObjectBareVariant285(const std::string& target, const Expr* r
             const std::string fn285 = cls285.empty() ? std::string()
                                                     : resolveClassMemberCall(cls285, defM285);
             if (!fn285.empty()) {
-                c_.emitLine("vb6_VariantClear(&" + target + ");");
-                c_.emitLine(target + " = vb6_VariantFromValue(" + fn285 + "(" + value + "));");
+                // 走「把一枚值收进 Variant 槽」的唯一出口（§B164）：右值是 getter 刚 mint 的带权值，
+                // rhsOwnsValue=true 时它发「清 + 搬」——本文件里不许再手抄那一对。
+                emitVariantSlotStore(target, "vb6_VariantFromValue(" + fn285 + "(" + value + "))", true);
                 return true;
             }
         }

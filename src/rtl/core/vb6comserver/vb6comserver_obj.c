@@ -812,19 +812,13 @@ void vb6_RegisterClassDefaultMember(const char* cls, const wchar_t* member) {
 }
 
 /* 实例 → 默认成员名；答 NULL = 不是工程类实例 / 该类没有默认成员。
- * 注意：`As Object` 拿到的是 **ComObject 包装器**，不是类实例本身 ——
- * 直接查登记表答不中（g_vb6_projClass 里存的是裸实例），所以先过一手 GetInstance。 */
+ * 只认本 RTL 的 ComObject 包装器（`As Object` 那一档拿到的是它，不是类实例）——
+ * 静态类变量带默认成员的读取在发码侧就解析成 getter，不经过这里。 */
 const wchar_t* vb6_ClassDefaultMemberOf(void* obj) {
-    const vb6_CoClassDesc* d = obj ? vb6_FindProjectClassDesc(obj) : NULL;
-    if (!d && obj) {
-        void* inst = vb6_ComObject_GetInstance(obj);
-        if (inst) {
-            d = vb6_FindProjectClassDesc(inst);
-            /* 包装器自己就带着描述符（FromInstance 不回填 g_vb6_projClass），
-             * GetInstance 已经校验过 vtable 是本 RTL 的 ComObject，可以直接取。 */
-            if (!d) d = ((vb6_ComObject*)obj)->desc;
-        }
-    }
+    const vb6_CoClassDesc* d;
+    if (!obj) return NULL;
+    if (!vb6_ComObject_GetInstance(obj)) return NULL;   /* 非本 RTL 包装器 ⇒ 不认 */
+    d = ((vb6_ComObject*)obj)->desc;
     if (!d || !d->classVariable) return NULL;
     for (int i = 0; i < g_clsDefaultMemberCount; i++) {
         if (_stricmp(g_clsDefaultMember[i].cls, d->classVariable) == 0)
