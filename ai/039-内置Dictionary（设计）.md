@@ -20318,8 +20318,9 @@ Then 支），本仓逐字相同，照录。
   `isStaticObjectVarExact` 命中就把 `comObjExpr_` 换成 
   `(void*)vb6_ObjectRequireSet((void*)(x))`。模块级 `Public o As Object` 由 §11.281 那条
   符号表补判据接住。
-- 槽（数组元素 / 零参返 Object 的过程）：`cgen_expr_member.cpp` 在 m22 之后新加一站，
-  `isObjectValueSlot(非标识符)` 命中就整句改道晚绑定读。改前这两形落到最末
+- 槽（数组元素 / 零参返 Object 的过程）：`isObjectValueSlot(非标识符)` 命中就整句改道晚绑定读。
+  这一站挂在 `cgen_expr_member_class_fallback.inc` 的 else-if 链里，排在 `receiverIsFormValue090`
+  之后、`obj + "." + member` 之前（**站序在 CI 上改过一次**，见下）。改前这两形落到最末
   `obj + "." + member` 兜底 ⇒ `VB6_SA_AT(void*, a, 0).Count` / `vb6_GetObj().Count` = **C2224**。
 - With：`cgen_with.cpp` 在取 With 引用后把栈顶那帧标 `objSlotSubject`，
   `cgen_expr_with.cpp` 的两处 `comObjExpr_ = tempVar` 再包闸。
@@ -20337,6 +20338,34 @@ Then 支），本仓逐字相同，照录。
 - 本机单份复验：b310 x64 / x86 各一次，读数逐行同真机；K334（§11.281 的探针）E02/E09 也
   从「静默 0」变成 91。
 
+### CI 逮到的两处（都改在刀内）
+
+1. **站序**：槽站最初放在 m22 之后 ⇒ `form_value_hwnd` 里的 `Private Function F() As Form` +
+   `F().hWnd` 被抢成晚绑定读（旧形/真机是 `vb6_GetControlHwnd(F())`）。槽站挪进
+   `class_fallback` 的 else-if 链、排在 `receiverIsFormValue090` 之后 —— 只在确实没人管时
+   才接管。（`F() As FormA` 那一格当时没被抢，只有 `As Form` 被抢，因为两者在符号表里的
+   同名返回类型名不同；`receiverIsFormValue090` 两档都认。）
+2. **写语境不接闸**：`obj_dispatch` 优先级 1 的守卫加 `!suppressVirtDispatch_`。
+   `o.P = x` 那一族的接收者与右值谁先求值没量过（C 实参求值次序未定），本刀实测面只是
+   **成员读**（P338 M01–M11）⇒ 写形保持旧码，另开一刀再量。这一步同时把 10 份 SetProp
+   形从差异表里减掉（143 → 133）。
+3. **b446 负控随形**：`z.Ping()`（`z As Object`）现在先报 91，不再落 `vb6_ComCall(NULL,…)`
+   的晚绑定 miss（CI 报「期望 1 条，实到 0 条」）。负控改由变体槽 `vz.Ping()` 承担 ——
+   Empty 变体经 `vb6_VariantToObject` 交回 NULL，仍走进 `vb6_ComCall(NULL, …)` ⇒ x64/x86
+   各恰好 1 声 miss，stdout 三行不变。
+
+### 形状针与清单
+
+- `run_tests.ps1` 针随形 34 处（32 处由脚本按新发射逐条核对后改写 + b190 两处手工）：
+  接收者是裸 Object（`o`/`d`/`d1`/`Item`/`Thing`/`oXMLHTTP`/`source`）的读，针里补
+  `(void*)vb6_ObjectRequireSet((void*)(X))`；`tv_emitc_shape`(14/14)、`tb_emitc_shape`、
+  `fgz_fix010_timer_latebound` 的 SetProp 形未动（写语境不接闸）。
+- 清单：`rebless_emit_manifest.ps1 -Bless` 跑两次 —— 第一次数据行 1117（改写 133 + 新增 2，
+  即 b310 两行）；第二次改写 2 行（b446 两份输入按 CI 那台交回的数重登）。
+  `check_manifest_coverage` K1..K3 绿（inputs=1117 [.vbp=455 .bas=662]）。
+- CI：46634847666（deaf93ef）全绿；此前 46625503205 / 46630193499 的失败项即上面两处 +
+  b446 负控。
+
 ### 仍开着
 
 1. **Variant 载体装对象**：`Abs(v)`（`Set v = lObj`）真机 **438**，本仓 **450**（P334 E07，
@@ -20345,5 +20374,6 @@ Then 支），本仓逐字相同，照录。
    与「零参 `Function` 返回」。
 3. 成员**方法调用**（`nObj.Item(1)`）本刀已量到 91 并跟着接上（走 `comObjExpr_` 那一格），
    但 `Set x = nObj.Prop`（对象值目标）与 `Date/Currency` 目标档没单独量。
+   **写语境**（`o.P = x`）本刀刻意不接闸（见上），那一族的 91 与求值次序另开一刀。
 4. 空体 `With nObj: End With` 的真机读数没量（本仓在体内第一次读才报 91，位置与 VB6 一致；
    VB6 空体 With 应当不报 —— 存量语料里没有这一形）。
