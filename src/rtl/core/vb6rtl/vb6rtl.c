@@ -678,6 +678,19 @@ void vb6_VariantClear(vb6_VARIANT* v) {
     v->vt = vb6_vtEmpty;
 }
 
+// §11.275 (第二百九十三刀): `Set <Variant 容器> = Nothing` 的落点（真机 P323 A2..A11）。
+// 先放旧载体（BSTR/Dispatch），再写成 **vtDispatch + 空指针** —— VB6 里 Nothing 是
+// 「对象变量不指向任何对象」，不是 Empty：VarType=9、IsEmpty=False、IsObject=True、
+// `v Is Nothing`=True、TypeName="Nothing"、`Error v`=91（改前四格全反）。
+// 不取引用：vb6_VariantObject 那条会 AddRef，Nothing 没有对象可添。
+// Clear → SetNothing 的顺序不能反：旧值若是 Dispatch/BSTR，先写 vt 就漏放。
+void vb6_VariantSetNothing(vb6_VARIANT* v) {
+    if (!v) return;
+    vb6_VariantClear(v);
+    v->vt = vb6_vtDispatch;
+    v->pdispVal = NULL;
+}
+
 // P8.4: Variant深拷贝 - 复制BSTR等需要独立所有权的资源
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src) {
     if (!dst || !src) return;

@@ -650,6 +650,12 @@ int32_t vb6_VariantIsNothingChecked(vb6_VARIANT* v);
 
 // P8.4: Variant清理(释放内含BSTR等资源)
 void vb6_VariantClear(vb6_VARIANT* v);
+// §11.275 (第二百九十三刀): `Set <Variant> = Nothing` —— 真机 P323 读数：真槽 / 数组元素 /
+// UDT 的 Variant 成员三形都是 `VarType=9`、`IsEmpty=False`、`IsObject=True`、`v Is Nothing`=True、
+// `TypeName`="Nothing"、`Error v` ⇒ 91。改前这里只发 vb6_VariantClear，于是落 Empty
+// （`VarType=0`、IsEmpty=True），下游 `Error v` 答 5 而不是 91。
+// 口径：先放旧载体，再写成「vtDispatch + 空指针」—— 不取引用（Nothing 没有对象）。
+void vb6_VariantSetNothing(vb6_VARIANT* v);
 // P8.4: Variant深拷贝(复制BSTR)
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src);
 // Fix <vbeclipse> rev16: Variant **槽位赋值**(接管语义) —— 先释放 dst 旧内容, 再把

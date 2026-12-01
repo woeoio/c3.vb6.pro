@@ -202,7 +202,20 @@
                 const bool vcFld = (!vcArr && !vcVar && target.rfind("me->", 0) == 0
                     && classVariantFields_.count(vcLower) > 0);
                 if (vcArr || vcVar || vcFld) {
-                    c_.emitLine("vb6_VariantClear(&" + target + ");  /* Set Nothing (Variant 容器) */");
+                    // §11.275 (第二百九十三刀): 不再只清成 Empty —— 真机 P323 A2/A8/A9 三形
+                    // （裸槽 / 数组元素 / UDT 的 Variant 成员）都是 VT=9、IsEmpty=False；
+                    // 只清空会让 VarType 答 0、`Error v` 答 5（应为 91）。
+                    c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                ");  /* Set Nothing (Variant 容器, §11.275) */");
+                    return;
+                }
+                // §11.275: UDT 里声明为 Variant 的成员 (`Set u.v = Nothing`) —— 真机 P323 A9
+                // 与真槽同数（VT=9）。改前落到下面的 vb6_ReleaseObject((void**)&u.v):
+                // 拿 VARIANT 首 8 字节当 vtable 用。字段类型只问 inferUdtFieldVb6Type 那一位主人。
+                if (!vcArr && !vcVar && !vcFld
+                    && inferUdtFieldVb6Type(node.target.get(), nullptr) == Vb6Type::Variant) {
+                    c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
                     return;
                 }
             }

@@ -15215,6 +15215,24 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B302-DONE")
     Test-Vbp 'b302_case_null_shapes' "$Tests\b302_case_null_shapes\B302Res.vbp" $b302Needles
     Test-Vbp 'b302_case_null_shapes_x86' "$Tests\b302_case_null_shapes\B302Res.vbp" $b302Needles -Arch "x86"
+    # §11.275 第二百九十三刀: `Set <Variant> = Nothing` 的表示 —— 真机 P323 十一格：
+    # 真槽 / 数组元素 / UDT 的 Variant 成员三形都是 VT=9、IsEmpty=False、IsObject=True、
+    # `v Is Nothing`=True、TypeName="Nothing"；`Error v` ⇒ 91（改前只清成 Empty ⇒ 0 / 5）。
+    $b303Needles = @(
+        "A1|fresh|VT=0|IsEmpty=True|IsObject=False",
+        "A2|Nothing|VT=9|IsEmpty=False|IsNull=False|IsObject=True",
+        "A3|Nothing Is Nothing -> True",
+        "A4|TypeName -> Nothing|0|[]",
+        "A5|Error Nothing|91|[Object variable or With block variable not set]",
+        "A6|live again|VT=9|IsNothing=False|Collection",
+        "A7|Nothing again|VT=9|IsNothing=True",
+        "A8|array elem Nothing|VT=9|IsEmpty=False",
+        "A9|udt member Nothing|VT=9|IsEmpty=False",
+        "A10|TypeName live|Collection|0|[]",
+        "A11|object nothing -> True",
+        "B303-DONE")
+    Test-Vbp 'b303_set_variant_nothing' "$Tests\b303_set_variant_nothing\B303Res.vbp" $b303Needles
+    Test-Vbp 'b303_set_variant_nothing_x86' "$Tests\b303_set_variant_nothing\B303Res.vbp" $b303Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

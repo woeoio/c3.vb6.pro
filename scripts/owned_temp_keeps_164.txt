@@ -519,3 +519,4 @@ vb6_StrFromNumText|0	0	SysFreeString	num
 vb6_VarConcatNullV|2	0	vb6_BSTR_Free	sa
 vb6_VarConcatNullV|3	0	vb6_BSTR_Free	sb
 vb6_VariantAssign|0	0	vb6_VariantClear	dst
+vb6_VariantSetNothing|0	0	vb6_VariantClear	v
