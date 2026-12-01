@@ -23,8 +23,9 @@ $backend = Join-Path $Root 'src\backend'
 if (-not (Test-Path $backend)) { Write-Host ('FAIL 没有 ' + $backend); exit 2 }
 
 # Q5: 今天实测硬填「右值自带」的站点 —— 站①(ParamArray 栈副本) 站③(集合栈副本, 两形) 站⑤(自指临时量)
-# 站⑥(返回 UDT 的 Variant 成员, §B164 形⑥ 待拍) §B166 形⑦(中间槽)。多出来的每一个都必须先过 Q1 那一问。
-$TrueFloor = 6
+# 站⑥(返回 UDT 的 Variant 成员, §B164 形⑥ 待拍) §B166 形⑦(中间槽) 站⑧(§11.285 续: 默认成员
+# getter 刚 mint 的那一枚值 —— 调用交回, 所有权随这一句转移)。多出来的每一个都必须先过 Q1 那一问。
+$TrueFloor = 7
 
 $files = @(Get-ChildItem -Path $backend -Recurse -File -Include *.cpp, *.hpp, *.inc)
 $bad = @()
