@@ -747,6 +747,15 @@ BSTR vb6_ObjectScalarStr(void* p) {
     return vb6_BSTR_FromStr(L"");
 }
 
+// §11.282 (第三百刀): 晚绑定**成员读**的接收者闸。
+// 真机 P334 E02/E09：`Abs(nObj.Count)` / `nObj.Count + 1`（nObj = Nothing）报 **91**，
+// 目标 n/d 一个字都不写；同一批 E01/E10/E11 里活对象的 `.Count` 读得干净（0 / "0"）。
+// 所以这一闸只判「有没有设」，与值站那两档（91/450）分开 —— 活对象在这里照常放行。
+void* vb6_ObjectRequireSet(void* p) {
+    if (p == NULL) vb6_ErrRaise(91, NULL, NULL);
+    return p;
+}
+
 // P8.4: Variant深拷贝 - 复制BSTR等需要独立所有权的资源
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src) {
     if (!dst || !src) return;

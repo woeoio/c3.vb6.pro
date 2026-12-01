@@ -29,6 +29,10 @@ double  vb6_ObjectScalarDouble(void* p);
 BSTR    vb6_ObjectScalarStr(void* p);
 int32_t vb6_ObjectScalarBool(void* p);
 int32_t vb6_ObjectScalarLen(void* p);
+// §11.282 (第三百刀): 成员读的**接收者闸** —— 真机 P334 E02/E09：`nObj.Count` 对
+// Nothing 报 **91** 且目标一个字不写；活对象照常读（E01/E10 无错）。只判空，不碰活对象
+// （活对象的 450 是「值站」那一族的事，成员读不是值站）。
+void*   vb6_ObjectRequireSet(void* p);
 int32_t vb6_LenB_BSTR(BSTR s);  // Fix 048: LenB for BSTR — byte length of string
 // Fix 048: LenB — _Generic macro: BSTR → byte length, UDT → sizeof
 // VB6 LenB() works for both strings (byte length) and UDTs (structure size)

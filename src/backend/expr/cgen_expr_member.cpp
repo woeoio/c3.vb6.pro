@@ -151,6 +151,27 @@ void CCodeGen::visit(MemberAccessExpr& node) {
     c3StatSplit(16, _c3sMem);   // mCls
 #include "backend/detail/expr/cgen_expr_member_m22_module.inc"
     c3StatSplit(17, _c3sMem);   // mM22
+    // §11.282 (第三百刀): 对象**槽**（数组元素 `a(0)` / 返 `As Object` 的零参过程 `F()`）
+    // 上的晚绑定成员读。真机 P338 M10/M11：这两形对 Nothing 同样报 **91**（目标不动），
+    // M19 活 Collection 读得 0。改前它们落到最末的 `obj + "." + member` 兜底，
+    // 发出 `VB6_SA_AT(void*, a, 0).Count` / `vb6_GetObj().Count` ⇒ **C2224**
+    // （「.Count」的左侧必须具有结构/联合类型）。
+    // 裸标识符那一形已在 obj_dispatch 的「优先级1」接上（同一个闸），这里只接非标识符槽。
+    // 左值语境（suppressVirtDispatch_）与调用被调方（asCallCallee_）不接：前者要的是目标不是读，
+    // 后者走 `vb6_ComCall` 那一站，另成一刀。
+    if (!asCallCallee_ && !suppressVirtDispatch_ && node.object
+        && node.object->kind != ASTNodeKind::IdentifierExpr
+        && isObjectValueSlot(node.object.get(), std::string())) {
+        emitExpr(*node.object);
+        std::string rcv282s = lastExpr_;
+        comObjExpr_ = "(void*)vb6_ObjectRequireSet((void*)(" + rcv282s + "))";
+        comMemberName_ = node.memberName;
+        isComMarker_ = true;
+        isEarlyBoundCom_ = false;
+        earlyBoundSym_ = nullptr;
+        lastExpr_ = rcv282s;
+        return;
+    }
 #include "backend/detail/expr/cgen_expr_member_generic_access.inc"
     c3StatSplit(18, _c3sMem);   // mGen
 #include "backend/detail/expr/cgen_expr_member_voidptr_com.inc"

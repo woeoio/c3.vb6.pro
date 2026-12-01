@@ -109,6 +109,10 @@
         // 账 #305 §11.117 (第一百三十五刀): 「With New <工程类>」的载体归类自己的 _Release
         // (与腿④ 工程类那一档同一个出口); 空串 = 不是这一类。
         std::string carrierClass;
+        // §11.282 (第三百刀): 这一帧的 With 主体是不是「静态 Object 槽」(裸名 / 数组元素 /
+        // 返 As Object 的零参过程)。是 ⇒ 体内每一次晚绑定读的接收者先过 vb6_ObjectRequireSet
+        // （Nothing ⇒ 91，真机 P338 M08）。闸必须在**读**那一句，不能在 With 入口。
+        bool objSlotSubject = false;
     };
     std::vector<WithObjInfo> withObjectInfoStack_;
     bool suppressDefaultProp_ = false;  // P17.1: With对象表达式时抑制默认属性读取

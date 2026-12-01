@@ -15359,6 +15359,32 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B309Main-DONE")
     Test-Vbp 'b309_object_slot_stations' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles
     Test-Vbp 'b309_object_slot_stations_x86' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles -Arch "x86"
+    # §11.282 (第三百刀): 晚绑定**成员读**遇 Nothing。真机 P338 十九格:
+    # 裸 Object / 模块级 Object / With / 方法 / 槽上的 `.Count` 一律 91、目标一个字不写;
+    # 活 Collection 那一半无错 (n=0 / s="0" / vt=3[0] / b=False)。
+    $b310Needles = @(
+        "M01|n=nObj.Count|n=7|91|[Object variable or With block variable not set]",
+        'M02|s=nObj.Count|s=[Z]|91|[Object variable or With block variable not set]',
+        "M03|v=nObj.Count|vt=2[7]|91|[Object variable or With block variable not set]",
+        "M04|b=nObj.Count|b=True|91|[Object variable or With block variable not set]",
+        "M05|Take nObj.Count|n=7|91|[Object variable or With block variable not set]",
+        "M06|If nObj.Count|n=1|91|[Object variable or With block variable not set]",
+        "M07|n=gObj.Count module|n=7|91|[Object variable or With block variable not set]",
+        "M08|With nObj n=.Count|n=7|91|[Object variable or With block variable not set]",
+        "M09|n=nObj.Item(1)|n=7|91|[Object variable or With block variable not set]",
+        "M10|n=a(0).Count nothing|n=7|91|[Object variable or With block variable not set]",
+        "M11|n=GetObj().Count|n=7|91|[Object variable or With block variable not set]",
+        "M12|n=lObj.Count live|n=0|0|[]",
+        'M13|s=lObj.Count live|s=[0]|0|[]',
+        "M14|v=lObj.Count live|vt=3[0]|0|[]",
+        "M15|b=lObj.Count live|b=False|0|[]",
+        "M16|Take lObj.Count live|n=7|0|[]",
+        "M17|If lObj.Count live|n=7|0|[]",
+        "M18|With lObj n=.Count|n=0|0|[]",
+        "M19|n=a(0).Count live|n=0|0|[]",
+        "B310Main-DONE")
+    Test-Vbp 'b310_object_member_read' "$Tests\b310_object_member_read\B310Res.vbp" $b310Needles
+    Test-Vbp 'b310_object_member_read_x86' "$Tests\b310_object_member_read\B310Res.vbp" $b310Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
