@@ -20276,3 +20276,74 @@ vb6ref 副本的发码哈希全变了。
 4. 探针坑（记一笔）：VB6Mini 里**模块级声明必须写在所有过程之前**，夹在两个 `Sub` 之间会报
    「在 End Sub、End Function 或 End 属性后面只能出现注释」；空体的 `Function ... As Object`
    也会撞这句，得给个语句。
+## §11.282 第三百刀：晚绑定**成员读**遇 Nothing ⇒ 91（`nObj.Count`）
+
+§11.281「仍开着」第一条：真机 P334 E02/E09 是 **91**，本仓静默答 `0`（`vb6_ComGetProp`
+对空指针不抛）。这一刀把「接收者有没有设」这一问接到**读**那一句上。
+
+### P338：成员读的十九格（§11.281 的 P334 只量了两格，这里铺开）
+
+| 格 | 源码（`nObj` = Nothing，`lObj` = 活 Collection） | 真机读数 |
+|---|---|---|
+| M01 | `n = nObj.Count`（Long 目标，n=7） | `n=7` + **91** |
+| M02 | `s = nObj.Count`（String 目标，s="Z"） | `s=[Z]` + **91** |
+| M03 | `v = nObj.Count`（Variant 目标，v=7） | `vt=2[7]` + **91** |
+| M04 | `b = nObj.Count`（Boolean 目标，b=True） | `b=True` + **91** |
+| M05 | `Take nObj.Count`（实参位置） | `n=7` + **91** |
+| M06 | `If nObj.Count Then n = 1` | `n=1` + **91**（真机**进了** Then 支） |
+| M07 | `n = gObj.Count`（模块级 `Public gObj As Object`） | `n=7` + **91** |
+| M08 | `With nObj: n = .Count: End With` | `n=7` + **91** |
+| M09 | `n = nObj.Item(1)`（带实参的方法） | `n=7` + **91** |
+| M10 | `n = a(0).Count`（`Dim a(1) As Object`，元素 Nothing） | `n=7` + **91** |
+| M11 | `n = GetObj().Count`（返 `As Object` 的零参过程） | `n=7` + **91** |
+| M12 | `n = lObj.Count` | `n=0`，无错 |
+| M13 | `s = lObj.Count` | `s=[0]`，无错 |
+| M14 | `v = lObj.Count` | `vt=3[0]`（Long），无错 |
+| M15 | `b = lObj.Count` | `b=False`，无错 |
+| M16 | `Take lObj.Count` | `n=7`，无错 |
+| M17 | `If lObj.Count Then n = 1` | `n=7`（0 为假），无错 |
+| M18 | `With lObj: n = .Count` | `n=0`，无错 |
+| M19 | `n = a(0).Count`（元素 = lObj） | `n=0`，无错 |
+
+口径：**Nothing ⇒ 91、目标一个字都不写；活对象的成员读照常**（活对象在这一站没有 450 ——
+450 是「值站」那一族的账，成员读不是值站）。M06 那格是真机自己的怪脾气（先报 91 再走
+Then 支），本仓逐字相同，照录。
+
+### 代码
+
+- RTL 新出口 `vb6_ObjectRequireSet(void*)`（`vb6rtl.c` / `vb6rtl_builtin.h`）：**只判空** ——
+  NULL ⇒ 抛 91 后原样交回；活对象直通。与值站那两档（91/450，`vb6_ObjectRequireScalar`）
+  分开，因为活对象的 `.Count` 本来就读得出来。
+- 裸名/模块级：`cgen_expr_member_obj_dispatch.inc` 的「优先级1：Object 变量后期绑定」那一支，
+  `isStaticObjectVarExact` 命中就把 `comObjExpr_` 换成 
+  `(void*)vb6_ObjectRequireSet((void*)(x))`。模块级 `Public o As Object` 由 §11.281 那条
+  符号表补判据接住。
+- 槽（数组元素 / 零参返 Object 的过程）：`cgen_expr_member.cpp` 在 m22 之后新加一站，
+  `isObjectValueSlot(非标识符)` 命中就整句改道晚绑定读。改前这两形落到最末
+  `obj + "." + member` 兜底 ⇒ `VB6_SA_AT(void*, a, 0).Count` / `vb6_GetObj().Count` = **C2224**。
+- With：`cgen_with.cpp` 在取 With 引用后把栈顶那帧标 `objSlotSubject`，
+  `cgen_expr_with.cpp` 的两处 `comObjExpr_ = tempVar` 再包闸。
+  **一次实测改正**：第一版把闸放在 With **入口**（那句初始化器）—— 编译得过、跑起来
+  `n=0`（真机 7）。原因：入口那句不在体内语句的错误快照里，91 被 Resume Next 吞掉后
+  体里的 `.Count` 还照读照写。闸必须落在**读**那一句。
+- 修前对照：`vb6_ComGetProp(nObj, L"Count")` 静默 NULL ⇒ 本仓答 0、Err=0（E02/E09）；
+  槽那两形是 C2224。
+
+### 夹具与门禁
+
+- `tests/b310_object_member_read`（19 格 = P338 全表），x64 + x86 逐行与真机相同
+  （唯一差异是 DONE 标签名）。已接 `run_tests.ps1` 的 `$b310Needles`。
+- `check_owned_temp_keeps` / `check_variant_slot_store` / `check_uctreeview_authority` 全 PASS。
+- 本机单份复验：b310 x64 / x86 各一次，读数逐行同真机；K334（§11.281 的探针）E02/E09 也
+  从「静默 0」变成 91。
+
+### 仍开着
+
+1. **Variant 载体装对象**：`Abs(v)`（`Set v = lObj`）真机 **438**，本仓 **450**（P334 E07，
+   本刀未动）。同族 `v + 1` / `Len(v)` / `v & "x"` 还没量。
+2. **UDT 字段槽**（`Abs(u.Field)`）与 **Property Get 返回槽**没量 —— 本刀接的是「数组元素」
+   与「零参 `Function` 返回」。
+3. 成员**方法调用**（`nObj.Item(1)`）本刀已量到 91 并跟着接上（走 `comObjExpr_` 那一格），
+   但 `Set x = nObj.Prop`（对象值目标）与 `Date/Currency` 目标档没单独量。
+4. 空体 `With nObj: End With` 的真机读数没量（本仓在体内第一次读才报 91，位置与 VB6 一致；
+   VB6 空体 With 应当不报 —— 存量语料里没有这一形）。
