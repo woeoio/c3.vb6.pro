@@ -3500,6 +3500,12 @@ bool CCodeGen::emitObjectBareVariant285(const std::string& target, const Expr* r
     // （42、err=0）；没有默认成员时仍是 450（P344）。所以带默认成员的那一档在这里
     // 就地读一次 getter，其余仍交回下面那条老路（它本来就读对 450）。
     if (knownClassVars_.count(id285)) {
+        // §11.285 续: 默认成员**带必填参数**时，裸读 `v = c` 在真机上是
+        // **449（参数不可选）且目标不动**（P347 A03：vt=2[7] 保持）。
+        if (defaultMemberNeedsArgsOf(id285)) {
+            c_.emitLine("vb6_ErrRaise(449, NULL, NULL);  /* §11.285: 默认成员带必填参数 */");
+            return true;
+        }
         const std::string defM285 = classDefaultMemberOf(id285);
         if (!defM285.empty()) {
             auto itCls285 = knownClassVars_.find(id285);
@@ -3518,8 +3524,17 @@ bool CCodeGen::emitObjectBareVariant285(const std::string& target, const Expr* r
         c_.emitLine("vb6_ErrRaise(438, NULL, NULL);  /* §11.285: 静态类实例无默认成员 */");
         return true;
     }
+    // §11.285 续: 接口视图（`Dim f As IFoo`）的裸读与静态类同一条口径：
+    // 默认成员带必填参数 ⇒ 449 且目标不动（P347 I03 = 2[7] + 449）。
+    if (knownIfaceVars_.count(id285) || knownIvrefVars_.count(id285)) {
+        if (defaultMemberNeedsArgsOf(id285)) {
+            c_.emitLine("vb6_ErrRaise(449, NULL, NULL);  /* §11.285: 接口默认成员带必填参数 */");
+            return true;
+        }
+        return false;
+    }
     if (knownVariantVars_.count(id285)
-        || knownIfaceVars_.count(id285) || knownFormTypeVars_.count(id285)
+        || knownFormTypeVars_.count(id285)
         || !knownObjectVars_.count(id285)) {
         return false;
     }
@@ -5353,7 +5368,7 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
 //   · .cls  —— parser 已把属性行收成过程体/模块头的 AttributeStmt, 且不要求
 //              同名 Property Get (JSonWrite.cls 的默认成员是 Property Let Item)。
 // ============================================================
-bool findClassDefaultMember(const Module& mod, std::string& propOut) {
+bool findClassDefaultMember(const Module& mod, std::string& propOut, int* requiredParamsOut) {
     auto scanOne611 = [&propOut](const AttributeStmt& a611) {
         const std::string low611 = Symbol::toLower(a611.attrName);
         static const std::string kSuffix611 = ".vb_usermemid";
@@ -5384,12 +5399,32 @@ bool findClassDefaultMember(const Module& mod, std::string& propOut) {
         if (!body611) continue;
         for (const auto& s611 : *body611) {
             if (!s611 || s611->kind != ASTNodeKind::AttributeStmt) continue;
-            if (scanOne611(static_cast<const AttributeStmt&>(*s611))) return true;
+            if (scanOne611(static_cast<const AttributeStmt&>(*s611))) {
+                // §11.285 续: 记下默认成员的**必填参数**枚数 —— 裸读 `v = obj` 时
+                // 真机 P347 A03/I03 答 449（参数不可选）且目标不动，而 `obj(args)` 那一形照算。
+                if (requiredParamsOut) {
+                    *requiredParamsOut = 0;
+                    for (const auto& d2 : mod.declarations) {
+                        if (!d2 || d2->kind != ASTNodeKind::PropertyDecl) continue;
+                        const auto& pd2 = static_cast<const PropertyDecl&>(*d2);
+                        if (pd2.propKind != ProcKind::PropertyGet
+                            || Symbol::toLower(pd2.name) != Symbol::toLower(propOut)) continue;
+                        for (const auto& p2 : pd2.params) {
+                            if (p2 && !p2->isOptional && !p2->isParamArray) (*requiredParamsOut)++;
+                        }
+                        break;
+                    }
+                }
+                return true;
+            }
         }
     }
     // 少数工程把属性行留在模块头 (VB_Name 那一组), 同一判据再扫一遍。
     for (const auto& a611 : mod.attributes) {
-        if (a611 && scanOne611(*a611)) return true;
+        if (a611 && scanOne611(*a611)) {
+            if (requiredParamsOut) *requiredParamsOut = 0;
+            return true;
+        }
     }
     return false;
 }

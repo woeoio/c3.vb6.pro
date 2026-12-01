@@ -15499,6 +15499,25 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B314Main-DONE")
     Test-Vbp 'b314_slot_default_member' "$Tests\b314_slot_default_member\B314Res.vbp" $b314Needles
     Test-Vbp 'b314_slot_default_member_x86' "$Tests\b314_slot_default_member\B314Res.vbp" $b314Needles -Arch "x86"
+    # §11.285 续二（第三百零四刀）: 接口自己的默认成员（IFoo 上 Attribute Item.VB_UserMemId = 0，
+    # CFoo 的 IFoo_Item）+ 带参数的默认成员（CArr.Item(i)）。真机 P347 十格：
+    #   c(2)=20 / c(1)=10 / 裸读 `v = c` ⇒ 449 且目标不动 / c(3)=30；
+    #   f(1)=10 / f(2)=20 / 裸读 `v = f` ⇒ 449 且目标不动 / f.Name=CFoo；
+    #   `v = o(1)`（o 里是接口实现类）⇒ 438、vt=0；`v = o(2)`（具名类带参默认）⇒ 3[20]。
+    # 438 那一格只比号码：宿主 COM 映射给的描述随系统语言变。
+    $b315Needles = @(
+        "A01|v=c(2) named-class default-with-arg|vt=3[20]|0|[]",
+        "A02|n=c(1)|n=10|0|[]",
+        "A03|v=7 v=c(bare, parameterized default)|vt=2[7]|449|[Argument not optional]",
+        "A04|c(3)=30|0|[]",
+        "I01|v=f(1) interface-default|vt=3[10]|0|[]",
+        "I02|n=f(2)|n=20|0|[]",
+        "I03|v=7 v=f(bare interface)|vt=2[7]|449|[Argument not optional]",
+        "I05|f.Name|s=[CFoo]|0|[]",
+        "I04|v=o(1) late-bound interface-default|vt=0|438",
+        "I06|v=o(2) late-bound named class|vt=3[20]|0|[]")
+    Test-Vbp 'b315_iface_default_member' "$Tests\b315_iface_default_member\B315Res.vbp" $b315Needles
+    Test-Vbp 'b315_iface_default_member_x86' "$Tests\b315_iface_default_member\B315Res.vbp" $b315Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

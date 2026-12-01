@@ -284,6 +284,9 @@ static HRESULT STDMETHODCALLTYPE ComObj_GetIDsOfNames(vb6_ComObject* self, REFII
     return (cNames > 0 && rgDispId[0] != DISPID_UNKNOWN) ? S_OK : DISP_E_UNKNOWNNAME;
 }
 
+/* 前向声明：默认成员登记面的反查（定义在本文件后面的 §11.285 续 那一段）。 */
+const wchar_t* vb6_ClassDefaultMemberOf(void* obj);
+
 static HRESULT STDMETHODCALLTYPE ComObj_Invoke(vb6_ComObject* self, DISPID dispIdMember, 
     REFIID riid, LCID lcid, WORD wFlags, DISPPARAMS* pDispParams, 
     VARIANT* pVarResult, EXCEPINFO* pExcepInfo, UINT* puArgErr)
@@ -317,6 +320,23 @@ static HRESULT STDMETHODCALLTYPE ComObj_Invoke(vb6_ComObject* self, DISPID dispI
         }
     }
     if (!method && putFallback) method = putFallback;
+    /* §11.285 续: 晚绑定 `o(args)` 那一形走的是 DISPID_VALUE(0)。工程类实例的
+     * 成员表按 driver 分的 dispid 登记，默认成员不一定拿到 0（EXE 不发 coclass 表），
+     * 所以 dispid 对不上时按登记面给出的默认成员名再找一次。真机 P347 I06：
+     * `v = o(2)`（o 里是带参默认成员的具名类）答 3[20]；接口实现类（I04）里
+     * 类本身没有这个成员名 ⇒ 仍是不命中 ⇒ 438。 */
+    if (!method && dispIdMember == 0) {
+        const wchar_t* defNm285 = vb6_ClassDefaultMemberOf((void*)self);
+        if (defNm285 && defNm285[0]) {
+            for (int i = 0; i < self->desc->methodCount; i++) {
+                if (self->desc->methods[i].name
+                    && wcscmp(self->desc->methods[i].name, defNm285) == 0) {
+                    method = &self->desc->methods[i];
+                    break;
+                }
+            }
+        }
+    }
     // Fallback: if no invkind match, try first dispid match (put 方向不再借用读臂)
     if (!method && !(wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF))) {
         for (int i = 0; i < self->desc->methodCount; i++) {

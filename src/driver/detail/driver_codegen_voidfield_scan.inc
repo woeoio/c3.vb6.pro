@@ -39,12 +39,19 @@
     // ctrlDefaultPropOf / ctrlDefaultReadExpr / emitUcDefaultPropLet 那一族出口,
     // 抢进本表会把 `slt(0).Value = v` 的控件数组路径改道 (pd_ucctrlarr 实测回归)。
     std::unordered_map<std::string, std::string> classDefaultMembers;
+    // §11.285 续: 默认成员**带必填参数**的类/接口 (小写名)。
+    // 真机 P347 A03/I03：`v = obj` 裸读带参默认成员 ⇒ 449「参数不可选」且目标不动。
+    std::unordered_set<std::string> classDefaultMemberNeedsArgs;
+    // §11.285 续: 接口模块也进这张表 —— 接口自己的 `Attribute Item.VB_UserMemId = 0`
+    // 是真机 P347 I01 `v = f(1)` 能取到 10 的唯一依据（原先这一族被整块跳过）。
     for (const auto& mod611 : modules_) {
-        if (!mod611 || !mod611->isClassModule || mod611->isInterfaceModule
+        if (!mod611 || !mod611->isClassModule
             || mod611->isUserControlDoc() || mod611->moduleName.empty()) continue;
         std::string def611;
-        if (findClassDefaultMember(*mod611, def611)) {
+        int req611 = 0;
+        if (findClassDefaultMember(*mod611, def611, &req611)) {
             classDefaultMembers[Symbol::toLower(mod611->moduleName)] = def611;
+            if (req611 > 0) classDefaultMemberNeedsArgs.insert(Symbol::toLower(mod611->moduleName));
         }
     }
 
