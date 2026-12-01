@@ -294,7 +294,13 @@ void CCodeGen::visit(SubDecl& node) {
                 std::string paramCType = mapTypeRef(p->asType.get());
                 if (paramCType == "void*") {
                     knownObjectVars_.insert(pLower);
-            procObjectVars_.insert(pLower);  // §11.280: 本过程 Object 表
+            // §11.280: 只收**字面声明为 Object** 的形参 —— 枚举/未知类型在 C 侧同样是 `void*`,
+            // 但它们参与二元运算时是整数（`nTheme = xtpAppearance...`），不是对象值站。
+            if (p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {
+                std::string tn280 = static_cast<SimpleTypeRef&>(*p->asType).name;
+                std::transform(tn280.begin(), tn280.end(), tn280.begin(), ::tolower);
+                if (tn280 == "object") procObjectVars_.insert(pLower);
+            }
                 }
                 // Bug #2 fix: Enum等未知类型参数, C类型为int32_t时注册为Long
                 else if (paramCType == "int32_t" || paramCType == "int16_t" || paramCType == "VBABOOL") {

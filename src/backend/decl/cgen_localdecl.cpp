@@ -333,7 +333,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 }
                 if (!isProjectClassVar) {
                     knownObjectVars_.insert(lower);
-                    procObjectVars_.insert(lower);  // §11.280: 本过程 Object 表（清点见 cgen_decl_proc/func/prop）
+                    // §11.280: 本过程 Object 表只收字面声明为 `Object` 的槽（枚举/未知类型在 C 侧
+                    // 同样是 void*，但它们在二元运算里是整数，不是对象值站）。
+                    if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                        std::string tn280 = static_cast<SimpleTypeRef&>(*var.asType).name;
+                        std::transform(tn280.begin(), tn280.end(), tn280.begin(), ::tolower);
+                        if (tn280 == "object") procObjectVars_.insert(lower);
+                    }
                     // 账 #305 §11.109 (第一百二十七刀): 腿④ 的第四档 —— 局部泛对象槽在正常
                     // 出口放手。修前这一格不在 slotsToRelease_ 里 (只有接口 / 工程类 / 载体),
                     // 于是 `Dim o As Object` 握着的包装器与它那一枚类引用一起漏掉
