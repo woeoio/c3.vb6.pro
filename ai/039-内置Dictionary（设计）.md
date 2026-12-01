@@ -20757,3 +20757,59 @@ P340 把两条都推翻了：`.vbp` 里写 `Class=Class1; Class1.cls`，VB6Mini 
    本刀又用三个类模块 + `Implements` 复验）。
 2. 真机 449 / 438 的**描述文本**在 C3 侧有两条来源（自有错误表 vs 宿主 `FormatMessage`），
    目前夹具避开描述，是否统一口径未定。
+
+---
+
+## §11.286（第三百零五刀）：真实工程 cTaskDialog.vbp 实编
+
+对象 = `D:\vb_yqt4qPac\cTaskDialog64-main\cTaskDialog.vbp`（`cTaskDialog.cls` 211 KB +
+`Form1.frm` + `mTDSample.bas` + `mTDHelper.bas` + `td.res`，参考产物是同目录的 `cTD12-RC1.exe`）。
+
+### 结果
+
+- x64 ⇒ `cTD12-RC1.exe` 1,305,088 B；x86 ⇒ 1,138,688 B；两份都启动后存活 4 s、正常关闭。
+- 本机门禁 PASS：`check_di_stubs`、`check_di_stub_boolean_map`、`check_rtl_embedded`、`check_no_locale_needles`。
+
+### 三层病因与处置
+
+1. **VBA 子模块限定调用**（C2065 ×27）：`VBA.DateTime.Day(dt)` 是三段路径
+   （`VBA` . `DateTime` . `Day`）。旧码只把 `VBA.Interaction` 折成前段
+   （§B? 那段注释写着），其余子模块落进 M22 宿主伪对象兜底 ⇒ `vb6_VBA_DateTime.Day(...)`
+   —— rtl 从没有这个符号。现在 `Interaction / DateTime / Strings / Conversion /
+   Information / Math / Financial / Constants` 共用一张表，只在**前段确为 `VBA`/`VBA5`** 时折。
+2. **Const 兄弟链**（C2088 + C2440）：`Private Const DTN_DATETIMECHANGE = (DTN_FIRST + 1)`，
+   而 `DTN_FIRST = (H_MAX - 760&)`。符号表对私有模块级 Const 不带 `hasConstValue`，
+   `tryEvalConstInt` 只好回退整式发码 ⇒ `vb6_VarAddV(DTN_FIRST, vb6_VariantFromValue(1))`
+   ⇒ 常量成了 VARIANT 结构 ⇒ 使用处 `Select Case NM.code` 变成“Int 与结构比”。
+   两处改法：折叠成功的值记入 `moduleIntConstValues_`；`tryEvalConstInt` 的标识符分支
+   也查这张表（与 `cgen_expr_ident_symbol.inc` 用的是同一张表，口径一致）。
+3. **Declare 转发 stub 缺口**（LNK2019 ×16）：工程用了 16 枚生成器目录里没有的 API。
+   没有重跑生成器把全部 6 个文件重写（那会把别的工程调过的签名一并换掉，实测 `GdiplusStartup`
+   的 3 个参数直接从 `int32_t*/void*/intptr_t` 变成另一套），而是**手写追加**到
+   `src/rtl/core/di/vb6_di_stubs.c`：规范 ABI（参数一律 `intptr_t`，x86 装饰名 @字节数不变）
+   + 延迟 `GetProcAddress` —— comctl32 v6 / gdiplus 因此不会变成加载期依赖。
+
+### 真机复验与夹具
+
+- 新探针 P348（VB6Mini `/make` exit=0）四格：`VBA.DateTime.*` → `2024/3/5 7:8:9`；
+  `VBA.Strings.Mid` / `VBA.Conversion.CInt` → `bcd` / `42`；兄弟 Const 链进 `Select Case` 命中；
+  `B_OR - H_BASE` → `999`。C3 x64/x86 逐字相同。
+- 新夹具 `tests/b316_vba_submodule_const`（A01–A04 + DONE），已接 `run_tests.ps1` 的
+  `$b316Needles`。
+
+### 发码清单
+
+1129 行（改写 5 / 新增 2）。改写逐份归因：
+`tests/dbgdlg/dbgdlg.vbp`、`tests/VBFlexGridDemo/VBFlexGridDemo.vbp`、
+`tests/VBFlexGridDemo/Common/VisualStyles.bas`、`tests/ucTreeView/Proyecto1.vbp`、
+`tests/test_intrinsic_consts.bas` —— 全部是“引用兄弟 Const 的常量”由 Variant 算式变成数值字面量，
+抽看的值与 VB6 常量表一致（`CF_SCREENFONTS=1`、`CC_ENABLEHOOK=16`、`CF_EFFECTS=256`、
+`CF_APPLY=512`、`C_VS=0`、`C_PIC=1`）。
+
+### 仍开着
+
+1. `moduleIntConstValues_` 是**模块级不清表**的裸名表（与既有 `moduleIntConsts_` 同风格）：
+   两个模块有同名不同值的 Const 时，后发码的模块会查到先发码那份的值。本刀没动这张表的键
+   （它是 `cgen_expr_ident_symbol.inc` 既有行为的唯一出口），只把折叠接上去；若要收口，
+   需要给键加模块前缀。
+2. `cTaskDialog` 只是**编过 + 启动**，没做任务对话框的交互级验证（需要 GUI 驱动）。
