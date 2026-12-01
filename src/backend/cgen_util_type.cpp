@@ -1577,6 +1577,20 @@ bool CCodeGen::isStaticObjectVarExpr(const Expr* e, const std::string& cExpr) co
     }
     Symbol* sym = symTab_.lookup(nm);
     if (!sym) sym = symTab_.lookupModule(nm);
+    // §11.279 (第二百九十七刀): 类模块里的**同名碰撞**先否决 ——
+    // VBFlexGrid.ctl(16205) `If Fix(Value) > MaxDate`，`Value As Date` 是过程形参，
+    // 而类自己还有一个 `Value` 属性；`symTab_.lookup("value")` 在那份工程里拿到的是
+    // 属性那一枚（Object）⇒ 发码出 `vb6_ObjectScalarDouble((void*)(Value))` ⇒ C2440 /
+    // C2198（本机 89s 复现）。所以先问一遍表达式档位：**明确是标量就一律否决**。
+    // 静态 Object 变量这一档 inferExprType 答的不是标量（Object/Unknown/Variant 族），
+    // 所以两条既有针脚（b306/b307）逐行不变。
+    switch (inferExprType(const_cast<Expr&>(*e))) {
+    case Vb6Type::Integer: case Vb6Type::Long: case Vb6Type::Byte:
+    case Vb6Type::Double:  case Vb6Type::Single: case Vb6Type::Currency:
+    case Vb6Type::Date:    case Vb6Type::Boolean: case Vb6Type::String:
+        return false;
+    default: break;
+    }
     if (sym) {
         // 有符号就只信符号：`newValue As Boolean` 这种同名参数绝不能再被名表误判。
         return sym->type == Vb6Type::Object && !sym->isArray
