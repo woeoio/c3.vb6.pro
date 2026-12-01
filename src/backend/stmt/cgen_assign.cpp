@@ -377,11 +377,14 @@ void CCodeGen::visit(AssignmentStmt& node) {
                 || tgtT79 == Vb6Type::Variant)) {
             std::function<bool(const Expr*)> hasObj280 = [&](const Expr* e) -> bool {
                 if (!e) return false;
+                // 与发码站同一条正向证据：名表里确实登记成 Object 的才接。
+                auto isObj280 = [&](const Expr* o) -> bool {
+                    return isStaticObjectVarExact(o);
+                };
                 if (e->kind == ASTNodeKind::BinaryExpr) {
                     const auto& b280 = static_cast<const BinaryExpr&>(*e);
                     if (b280.op != BinaryOp::Is
-                        && (isStaticObjectVarExpr(b280.left.get())
-                            || isStaticObjectVarExpr(b280.right.get()))) {
+                        && (isObj280(b280.left.get()) || isObj280(b280.right.get()))) {
                         return true;
                     }
                     return hasObj280(b280.left.get()) || hasObj280(b280.right.get());

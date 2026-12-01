@@ -586,6 +586,12 @@
 
     // 已知COM对象变量名集合 (小写) - 用于后期绑定 obj.Method → vb6_ComCall(obj, L"Method", ...)
     std::unordered_set<std::string> knownObjectVars_;
+    // §11.280 (第二百九十八刀): **本过程**声明为 Object 的变量/形参 —— 每过程入口清一次。
+    // 为什么要它：knownObjectVars_ 是**模块级累积**的（形参只增不减），同名参数会串到
+    // 别的过程去：`ucScrollbar.ctl` 的 `Property Let Value(ByVal New_Value As Long)`
+    // 被发成 `vb6_ObjectScalarDouble((void*)(New_Value))`（Long 强转指针）。
+    // 本集合只在「当前这一支过程」里成立，发码站只信它。
+    std::unordered_set<std::string> procObjectVars_;
 
     // P6.3: 前期绑定COM变量 (小写变量名 → ComClass符号指针)
     // Dim fso As FileSystemObject → knownTypedComVars_["fso"] = &FileSystemObject符号

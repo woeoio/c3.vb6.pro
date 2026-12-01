@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include "semantics/interface_sig.hpp"  // ifaceLower (Fix <vbeclipse>: 接口桩槽键)
 #include <algorithm>
 #include <cctype>
@@ -64,6 +64,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     knownLongVars_.clear();
     knownLongPtrVars_.clear();  // Bug #2 fix: 也清空LongPtr集合
     knownVariantVars_.clear();
+    procObjectVars_.clear();  // §11.280: 本过程 Object 变量/形参表 —— 与变体表同点清
     // M22-fix: 只清空UDT变量map(旧条目会冲突), set类型不清空(WithEvents等模块级条目需跨过程保留)
     knownUdtVars_.clear();
     knownFixedStringLen_.clear();
@@ -253,6 +254,7 @@ void CCodeGen::visit(PropertyDecl& node) {
                 std::string paramCType = mapTypeRef(p->asType.get());
                 if (paramCType == "void*") {
                     knownObjectVars_.insert(pLower);
+            procObjectVars_.insert(pLower);  // §11.280: 本过程 Object 表
                 }
                 // Bug #2 fix: Enum等未知类型参数, C类型为int32_t时注册为Long
                 else if (paramCType == "int32_t" || paramCType == "int16_t" || paramCType == "VBABOOL") {

@@ -965,6 +965,10 @@
     //   按名字认会把它当对象站）；最后先问符号表类型（`Vb6Type::Object`），
     //   查不到声明才退回名表。
     bool isStaticObjectVarExpr(const Expr* e, const std::string& cExpr = std::string()) const;
+    // §11.280 (第二百九十八刀): 同一道判据的**严格版** —— 本作用域（当前过程）先问，
+    // 命中就以它为准（`New_Value As Long` 这类同名参数立刻否决），不命中才问模块级。
+    // 带类型 COM 变量（knownTypedComVars_）不算 —— 那一族在语料里大量出现，没量过。
+    bool isStaticObjectVarExact(const Expr* e, const std::string& cExpr = std::string()) const;
 
     // §11.255 (第二百七十三刀): 「这枚右值是不是**可能为 Null** 的比较/逻辑表达式」的
     //   唯一装箱入口。命中则交回 vb6_VARIANT 表达式（比较站/逻辑站那两枚既有守卫），

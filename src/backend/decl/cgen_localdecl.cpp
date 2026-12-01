@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -333,6 +333,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 }
                 if (!isProjectClassVar) {
                     knownObjectVars_.insert(lower);
+                    procObjectVars_.insert(lower);  // §11.280: 本过程 Object 表（清点见 cgen_decl_proc/func/prop）
                     // 账 #305 §11.109 (第一百二十七刀): 腿④ 的第四档 —— 局部泛对象槽在正常
                     // 出口放手。修前这一格不在 slotsToRelease_ 里 (只有接口 / 工程类 / 载体),
                     // 于是 `Dim o As Object` 握着的包装器与它那一枚类引用一起漏掉

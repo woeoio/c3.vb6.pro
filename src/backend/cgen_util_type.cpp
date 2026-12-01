@@ -1602,6 +1602,39 @@ bool CCodeGen::isStaticObjectVarExpr(const Expr* e, const std::string& cExpr) co
         || knownClassVars_.count(nm);
 }
 
+// §11.280 (第二百九十八刀): 严格版 —— `ucScrollbar.ctl` 的 `Property Let Value(ByVal New_Value As Long)`
+// 在整工程里被发成 `vb6_ObjectScalarDouble((void*)(New_Value))`（Long 强转指针）：
+// 那个名字在**别的类**里也是 Object 参数，名表/递归查找都命中它。
+// 这里改成「本作用域先问」：当前过程里声明了这个名字（参数/局部）就以它的档位为准，
+// 只有本作用域查不到才问模块级；两条都必须是 `Vb6Type::Object` 的变量/参数。
+// 带类型 COM 变量（knownTypedComVars_）不在本刀的实测面内，一律不接。
+bool CCodeGen::isStaticObjectVarExact(const Expr* e, const std::string& cExpr) const {
+    if (!e || e->kind != ASTNodeKind::IdentifierExpr) return false;
+    const std::string nm = Symbol::toLower(static_cast<const IdentifierExpr&>(*e).name);
+    if (knownVariantVars_.count(nm) || knownBoolVars_.count(nm)
+        || knownBstrVars_.count(nm)) return false;
+    if (!cExpr.empty()) {
+        const std::string low = Symbol::toLower(cExpr);
+        if (low != nm && low != "(*" + nm + ")") return false;
+    }
+    // 明确标量就一律否决（同 isStaticObjectVarExpr 的上一条加固）。
+    switch (inferExprType(const_cast<Expr&>(*e))) {
+    case Vb6Type::Integer: case Vb6Type::Long: case Vb6Type::Byte:
+    case Vb6Type::Double:  case Vb6Type::Single: case Vb6Type::Currency:
+    case Vb6Type::Date:    case Vb6Type::Boolean: case Vb6Type::String:
+        return false;
+    default: break;
+    }
+    const auto isObjVar = [](const Symbol* s) {
+        return s && s->type == Vb6Type::Object && !s->isArray
+            && (s->kind == SymbolKind::Variable || s->kind == SymbolKind::Parameter);
+    };
+    (void)isObjVar;
+    // §11.280: 只信**本过程**那张表（`procObjectVars_`，每过程入口清一次）——
+    // knownObjectVars_ 是模块级累积的，同名参数会串到别的过程去（`New_Value As Long` 那次就是）。
+    return procObjectVars_.count(nm) != 0;
+}
+
 std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) const {
     if (cExprIsBareComResult(cExpr)) return "vb6_ComResultToBool(" + cExpr + ")";
     // §11.277 (第二百九十五刀): 静态 Object 进真假站 —— 真机 P326 G08/G09：Nothing ⇒ 91、

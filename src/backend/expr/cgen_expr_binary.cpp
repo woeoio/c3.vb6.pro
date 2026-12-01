@@ -131,12 +131,16 @@ void CCodeGen::visit(BinaryExpr& node) {
     // `Is` / `IsNot` 是对象同一性比较，两个操作数都必须是裸指针 ⇒ 一律不换。
     if (node.op != BinaryOp::Is) {
         const bool concat280 = node.op == BinaryOp::Concat;
+        // §11.280: 再加一道**正向证据** —— 名表里确实登记成 Object 的那一枚。
+        // 只靠 isStaticObjectVarExpr 时，类模块里的同名参数会被误判：
+        // `ucScrollbar.ctl` 的 `Property Let Value(ByVal New_Value As Long)` 被发成
+        // `vb6_ObjectScalarDouble((void*)(New_Value))`（把 Long 强转成指针）。
         auto wrap280 = [&](const ExprPtr& e, std::string& txt) {
-            if (e && isStaticObjectVarExpr(e.get(), txt)) {
-                txt = concat280
-                          ? ("vb6_ObjectScalarStr((void*)(" + txt + "))")
-                          : ("vb6_ObjectScalarDouble((void*)(" + txt + "))");
-            }
+            if (!e || e->kind != ASTNodeKind::IdentifierExpr) return;
+            if (!isStaticObjectVarExact(e.get(), txt)) return;
+            txt = concat280
+                      ? ("vb6_ObjectScalarStr((void*)(" + txt + "))")
+                      : ("vb6_ObjectScalarDouble((void*)(" + txt + "))");
         };
         wrap280(node.left, left);
         wrap280(node.right, right);
