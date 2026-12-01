@@ -3486,6 +3486,9 @@ void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
     // 就会放掉别人那只 BSTR）。
     const bool plainTarget278 = !udtFieldSlot
         && target.compare(0, 7, "VB6_SA_") != 0
+        // 函数/属性的**返回值**不在此列: `V = mV` 里 mV 装着对象时，真机是
+        // 原样交回（b153 的 `got = h.V` 就是靠这一手读回 Collection），不报 450。
+        && target.compare(0, 8, "vb6_ret_") != 0
         && !(target.size() > 0 && target[0] == '(');
     // §11.278 的**测量面**只有一形：右值是一枚变体变量标识符（`v2 = v`）。
     // 数组元素 / 类字段 / 函数返回那些形真机未量（b153 的字段拆卸、b613 的 ReDim 都在这一带），
