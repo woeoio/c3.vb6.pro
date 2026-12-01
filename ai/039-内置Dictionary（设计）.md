@@ -20698,3 +20698,62 @@ P340 把两条都推翻了：`.vbp` 里写 `Class=Class1; Class1.cls`，VB6Mini 
 1. 接口 / 实现类那一族的默认成员（`vb6_IFoo_prop_get_*`）未量未接。
 2. 带参数的默认成员（`Item(i)`）与 `v = o(args)` 那一族不是本刀的面。
 3. `MEMORY.md` 里「VB6Mini 不能编译类模块」那一句待改 —— 本机已用 `Class=CDef; CDef.cls` 实编通过。
+
+---
+
+## §11.285 续二（第三百零四刀）：接口默认成员 + 带参数的默认成员
+
+上面「仍开着」的两条（接口/实现类那一族的默认成员、`Item(i)` 带参默认成员）本刀一次量完。
+
+### 真机（P347，VB6Mini `exit=0`）
+
+| 格 | 代码 | 读数 |
+| --- | --- | --- |
+| A01 | `v = c(2)`（具名类带参默认） | `vt=3[20]`，err 0 |
+| A02 | `n = c(1)` | `n=10` |
+| A03 | `v = 7: v = c`（裸读带参默认） | `vt=2[7]`，**449**，目标不动 |
+| A04 | `c(3)` | `30` |
+| I01 | `v = f(1)`（接口自己的 `VB_UserMemId = 0`） | `vt=3[10]` |
+| I02 | `n = f(2)` | `n=20` |
+| I03 | `v = 7: v = f`（裸读接口） | `vt=2[7]`，**449**，目标不动 |
+| I04 | `v = o(1)`（late-bound 接口实现类） | `vt=0`，**438** |
+| I05 | `f.Name` | `CFoo` |
+| I06 | `v = o(2)`（late-bound 具名类带参默认） | `vt=3[20]` |
+
+口径两条：**接口自己的 `Attribute <M>.VB_UserMemId = 0` 与实现类的 `IFoo_M` 是同一族**（I01/I02 取到
+实现体算出来的 10/20）；**带参默认成员被裸读**不是「当对象取」也不是「调零参」，而是 449、目标原样。
+
+### C3 侧
+
+1. `findClassDefaultMember(mod, propOut, int* requiredParamsOut)`：额外数默认 `Property Get`
+   的必填参数（非 Optional、非 ParamArray）；模块头属性行那条路传 0。
+2. driver 的默认成员扫描**不再排除**接口宿主，并另建 `classDefaultMemberNeedsArgs` 名单
+   （`setClassDefaultMemberNeedsArgs`）。
+3. `classDefaultMemberOf` / `defaultMemberNeedsArgsOf` 三支同源：`knownClassVars_` →
+   `knownIfaceVars_` → `knownIvrefVars_`。接口变量在 C 侧是 `vb6_ivref_IFoo*`，登记在第三张表，
+   前两刀漏的就是这一格（`f(1)` 曾直发 `f(1)` ⇒ C2063）。
+4. `emitObjectBareVariant285`：三支变量命中「默认成员带必填参数」⇒ `vb6_ErrRaise(449, NULL, NULL)`，
+   **目标一个字不写**；接口/视图带默认成员但不带参时回落老路。
+5. 晚绑定 `DISPID_VALUE(0)`：`ComObj_Invoke` 在 dispid 不命中时按登记面
+   （`vb6_ClassDefaultMemberOf`）给的成员名再找一次 —— `v = o(2)` 由此答 `3[20]`；
+   接口实现类没有该成员名 ⇒ 仍 438、目标清成 `vt=0`。
+
+### 夹具与门禁
+
+- 新 `tests/b315_iface_default_member`（`B315Main.bas` + `IFoo/CFoo/CArr.cls` + `B315Res.vbp`，
+  A01–A04 / I01–I06 十格），x64 / x86 逐行相同；已接 `run_tests.ps1` 的 `$b315Needles`。
+  438 那一格只比 `Err.Number`：宿主 COM 映射给的描述随系统语言变（本机是中文）。
+- 本机 PASS：`check_no_locale_needles`、`check_vbp_fixture_census`、`check_rtl_embedded`、
+  `check_emit_c_artifact_caliber`、`check_manifest_coverage`、`check_bstr_borrow_slot`、
+  `check_variant_slot_store`、`check_iface_view_authority`、`check_object_slot_boxing`。
+- 发码清单 1127 行（改写 0 / 新增 2：`b315` 两份）。
+- CI：`c6050171` 单（46720679287）红在两处，都是「新夹具哈希未登记」
+  （`Emit manifest (shape oracle)` 多出 2 行 + `Tests (compile #1)` 的 K1）；
+  `afeffc05` 登记清单后 **CI 46723068848 绿**。
+
+### 仍开着
+
+1. `MEMORY.md` 里「VB6Mini 不能编译类模块」那一句待改（本机 `Class=...; *.cls` 实编通过，
+   本刀又用三个类模块 + `Implements` 复验）。
+2. 真机 449 / 438 的**描述文本**在 C3 侧有两条来源（自有错误表 vs 宿主 `FormatMessage`），
+   目前夹具避开描述，是否统一口径未定。
