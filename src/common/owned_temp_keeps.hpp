@@ -394,6 +394,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         // §11.279 (第二百九十七刀): Hex/Oct 的对象站 —— 报 91/450 之后交回的是**新造的空串**
         // （真机 P330 A03–A06 的 s=[]），所以它是 owned，不是借用。
         "vb6_ObjectScalarStr",
+        // §11.284 (第三百零二刀): Variant 目标上的对象值槽 —— 交出的是一枚**新造**的 Empty
+        // （真机 P340 G09–G16：目标被清成 vt=0），所以也是 owned。
+        "vb6_ObjectScalarVariant",
         "vb6_PA_GetBSTR",
         "vb6_Partition",
         "vb6_Printer_DeviceName",
@@ -519,6 +522,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_VariantUInteger",
         "vb6_VariantULong",
         "vb6_VariantULongLong",
+        "vb6_ObjectScalarVariant",  // §11.284: 对象值槽进 Variant —— 新造的 Empty
         0,                                // 空哨兵（遍历靠它收尾；0 = 空指针常量）
     };
     return kOwnedVariant;

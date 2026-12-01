@@ -179,7 +179,22 @@
         // (§B 族早就在用的那一枚: 裸读是它的特例, 不会漏掉第一百零六刀那一形)。
         // 槽形 (数组元素 / UDT 字段 / 解引用) 不能浅搬 —— 那是**借来**的存储:
         // 一律 vb6_VariantAssign (Clear + 深拷贝), 再把临时量自己放掉 (它自有才放)。
-        if (node.value && (exprHasLateBoundComRead(node.value.get())
+        // §11.284 (第三百零二刀): Variant 目标 + 右值是**非标识符**的对象值槽
+        // （类 Property Get / 零参过程 / 数组元素 / UDT 字段）—— 真机 P340 G09–G16：
+        //   一律 **91**（Nothing）/ **450**（活对象），而且目标被**清成 Empty**
+        //   （G13 预置 v=7 也变空，vt=0）；`Set v = …` 那一档才是 vt=9 + err=0。
+        // 裸对象变量那一形（`v = lObj`）本轮没量，不接（仍落下面既有的那几支）。
+        // 目标那一格也量了（G13/G14）：v 预置 7，报 91/450 之后是 **vt=0 (Empty)** ——
+        // 即这一站是「先清目标、再取值」；而 `v = Boom()` / `v = Abs(lObj)`（G17–G19）
+        // 是 **vt=2[7] 保持**。所以只有本支先清一次；裸标识符目标才接（槽形未量）。
+        const bool plainTgt284 = !target.empty()
+            && target.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
+        if (plainTgt284 && node.value && node.value->kind != ASTNodeKind::IdentifierExpr
+            && isObjectValueSlot(node.value.get(), value)) {
+            c_.emitLine("vb6_VariantClear(&" + target + "); " + target
+                        + " = vb6_ObjectScalarVariant((void*)(" + value + "));");
+        } else if (node.value && (exprHasLateBoundComRead(node.value.get())
                            // §11.214 (第二百三十一刀): 不止晚绑定读 —— 真机 .temp/k225p/P325
                            // W1..W8/W10 量的是一句更宽的话：右值**任何**一次 raise
                            // （94 转换 / 13 类型不符 / 11 除零）都把语句整条中止，

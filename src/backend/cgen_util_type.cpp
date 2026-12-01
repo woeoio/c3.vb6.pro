@@ -1668,8 +1668,34 @@ bool CCodeGen::isObjectValueSlot(const Expr* e, const std::string& cExpr) const 
         const std::string base283 = Symbol::toLower(
             static_cast<const IdentifierExpr&>(*ma283.object).name);
         auto itU283 = knownUdtVars_.find(base283);
-        if (itU283 == knownUdtVars_.end()) return false;
-        return udtFieldObjCType(itU283->second, Symbol::toLower(ma283.memberName)) == "void*";
+        if (itU283 != knownUdtVars_.end()) {
+            return udtFieldObjCType(itU283->second, Symbol::toLower(ma283.memberName)) == "void*";
+        }
+        // §11.284 (第三百零二刀): 类实例的 **Property Get 返回槽** —— 真机 P340（VB6Mini
+        // `/make` 带着 `.vbp` 的 `Class=Class1; Class1.cls` 行，exit=0）：
+        //   `Abs(c.Prop)` / `Len(c.Prop)` / `c.Prop & "x"` / `c.Prop + 1` ⇒
+        //   Nothing **91**、活对象 **450**（值站口径；不是字面 Nothing 的 13，也不是
+        //   变体载体的 438）。旧形发 `vb6_Abs(vb6_Class1_prop_get_Prop(c))` ⇒ C2440。
+        // 权威：类符号的 memberReturnTypes（只收 Function/PropertyGet，字段不入表）。
+        if (symTab_.moduleScope()) {
+            const std::string cls284 = inferClassTypeOfExpr(*ma283.object);
+            if (!cls284.empty()) {
+                const std::string clsLow284 = Symbol::toLower(cls284);
+                const std::string memLow284 = Symbol::toLower(ma283.memberName);
+                for (const auto& [k284, csym284] : symTab_.moduleScope()->symbols()) {
+                    (void)k284;
+                    if (csym284->kind != SymbolKind::Class) continue;
+                    const bool hit284 = csym284->isExternal
+                        ? (Symbol::toLower(csym284->sourceModule) == clsLow284)
+                        : (Symbol::toLower(csym284->name) == clsLow284);
+                    if (!hit284) continue;
+                    auto it284 = csym284->P().memberReturnTypes.find(memLow284);
+                    return it284 != csym284->P().memberReturnTypes.end()
+                        && Symbol::toLower(it284->second) == "object";
+                }
+            }
+        }
+        return false;
     }
     if (e->kind != ASTNodeKind::IndexOrCallExpr) return false;
     const auto& ic = static_cast<const IndexOrCallExpr&>(*e);

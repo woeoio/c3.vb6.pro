@@ -401,6 +401,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_MonthName BSTR
 [own] vb6_NumToBSTRDefault BSTR
 [own] vb6_ObjectScalarStr BSTR
+[own] vb6_ObjectScalarVariant VARIANT
 [own] vb6_Oct BSTR
 [own] vb6_OctByte BSTR
 [own] vb6_OctInt BSTR

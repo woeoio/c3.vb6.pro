@@ -27,6 +27,8 @@ double  vb6_ObjectScalarDouble(void* p);
 // §11.279 (第二百九十七刀): 串那一档 —— Abs/Int/Fix 答 0、Hex/Oct 答 **空串**
 // （真机 P330 A03–A06 的 s=[]），LenB 与 Len 同答 0。
 BSTR    vb6_ObjectScalarStr(void* p);
+// §11.284 (第三百零二刀): Variant 目标上的对象值槽 —— 报 91/450 后交回 Empty。
+vb6_VARIANT vb6_ObjectScalarVariant(void* p);
 int32_t vb6_ObjectScalarBool(void* p);
 int32_t vb6_ObjectScalarLen(void* p);
 // §11.282 (第三百刀): 成员读的**接收者闸** —— 真机 P334 E02/E09：`nObj.Count` 对

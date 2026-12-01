@@ -15417,6 +15417,33 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B311Main-DONE")
     Test-Vbp 'b311_object_variant_slot' "$Tests\b311_object_variant_slot\B311Res.vbp" $b311Needles
     Test-Vbp 'b311_object_variant_slot_x86' "$Tests\b311_object_variant_slot\B311Res.vbp" $b311Needles -Arch "x86"
+    # §11.284 (第三百零二刀): 类实例 **Property Get 返回槽**（`c.Prop` 声明 As Object）。
+    # 真机 P340 十九格 —— Abs/Len/&/+ 四站 91/450 且目标一字不写；Variant 目标不带 Set
+    # 时 91/450 且目标被清成 Empty（vt=0），带 Set 才是 vt=9 + err=0；`v = Boom()` /
+    # `v = Abs(lObj)` 那一族保持旧值。
+    $b312Needles = @(
+        "X01|Abs(c.Prop) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X02|Abs(c.Prop) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X03|Len(c.Prop) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X04|Len(c.Prop) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X05|c.Prop&x Nothing|s=[Z]|91|[Object variable or With block variable not set]",
+        "X06|c.Prop&x live|s=[Z]|450|[Wrong number of arguments or invalid property assignment]",
+        "X07|c.Prop+1 Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X08|c.Prop+1 live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X09|v=c.Prop Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "X10|v=c.Prop live|vt=0|450|[Wrong number of arguments or invalid property assignment]",
+        "X11|Set v=c.Prop Nothing|vt=9|0|[]",
+        "X12|Set v=c.Prop live|vt=9|0|[]",
+        "X13|v=7 v=c.Prop Nothing|vt=0[]|91|[Object variable or With block variable not set]",
+        "X14|v=7 v=c.Prop live|vt=0[]|450|[Wrong number of arguments or invalid property assignment]",
+        "X15|v=7 v=GetObj() Nothing|vt=0[]|91|[Object variable or With block variable not set]",
+        "X16|v=7 v=GetLive() live|vt=0[]|450|[Wrong number of arguments or invalid property assignment]",
+        "X17|v=7 v=Boom()|vt=2[7]|5|[Invalid procedure call or argument]",
+        "X18|v=7 v=Abs(lObj)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X19|v=7 v=Int(lObj)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "B312Main-DONE")
+    Test-Vbp 'b312_propget_object_slot' "$Tests\b312_propget_object_slot\B312Res.vbp" $b312Needles
+    Test-Vbp 'b312_propget_object_slot_x86' "$Tests\b312_propget_object_slot\B312Res.vbp" $b312Needles -Arch "x86"
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,

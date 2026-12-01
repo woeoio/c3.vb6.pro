@@ -747,6 +747,15 @@ BSTR vb6_ObjectScalarStr(void* p) {
     return vb6_BSTR_FromStr(L"");
 }
 
+// §11.284 (第三百零二刀): **Variant 目标**上的对象值槽 —— 真机 P340 G09–G16：
+//   `v = c.Prop` / `v = GetObj()`（**不带 Set**）：Nothing ⇒ **91**、活对象 ⇒ **450**，
+//   而且目标被**清成 Empty**（G13 预置 v=7 也变空，vt=0）；`Set v = …` 那一档才是
+//   vt=9 + err=0（G11/G12）。旧形 `v = vb6_VariantFromValue(<void*>)` 两档都静默 vt=9。
+vb6_VARIANT vb6_ObjectScalarVariant(void* p) {
+    vb6_ObjectRequireScalar(p);
+    return vb6_VariantEmpty();
+}
+
 // §11.282 (第三百刀): 晚绑定**成员读**的接收者闸。
 // 真机 P334 E02/E09：`Abs(nObj.Count)` / `nObj.Count + 1`（nObj = Nothing）报 **91**，
 // 目标 n/d 一个字都不写；同一批 E01/E10/E11 里活对象的 `.Count` 读得干净（0 / "0"）。
