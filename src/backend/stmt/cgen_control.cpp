@@ -488,7 +488,10 @@ void CCodeGen::visit(ForEachStmt& node) {
                 //   vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ComGetObjectProp(lv, L"ListItems")))
                 // 共 19 处。
                 const bool alreadyObjPtr = collExpr.rfind("vb6_ComGetObjectProp(", 0) == 0
-                                        || collExpr.rfind("vb6_ComCallObject(", 0) == 0;
+                                        || collExpr.rfind("vb6_ComCallObject(", 0) == 0
+                                        || (collExpr.rfind("vb6_", 0) == 0
+                                            && collExpr.find("_prop_get_") != std::string::npos
+                                            && collExpr.back() == ')');
                 collExpr = alreadyObjPtr ? collExpr
                                          : "vb6_VariantToObjectVal(" + collExpr + ")";
             }
