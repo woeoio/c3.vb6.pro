@@ -68,6 +68,11 @@ typedef struct {
     int       smallIcon;
     int       selected;
     int       checked;
+    // 账 §11.299(戊): ListItem.ForeColor / ListSubItem.ForeColor。
+    // 0 = 没设过 (问控件默认 / 系统 COLOR_WINDOWTEXT)。与 subs 平行的 int 数组。
+    int       foreColor;
+    int*      subFore;
+    int       subForeCap;
 } Vb6LVItem;
 
 typedef struct {
@@ -480,6 +485,15 @@ static int lvItemEnsureSub(Vb6LVItem* it, int need) {
     if (!na) return 0;
     it->subs = na;
     it->subCap = nc;
+    // 与 subs 平行的颜色数组同步扩容 (账 §11.299(戊))。
+    if (it->subFore) {
+        int* nf = (int*)HeapReAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+                                    it->subFore, sizeof(int) * nc);
+        if (nf) it->subFore = nf;
+    } else {
+        it->subFore = (int*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(int) * nc);
+    }
+    it->subForeCap = it->subFore ? nc : 0;
     return 1;
 }
 
@@ -537,6 +551,90 @@ void vb6_ListView_SetItemKey(void* hwnd, int32_t idx, void* bstr) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->itemCount) return;
     lvSetW(&v->items[idx - 1].key, (const wchar_t*)bstr);
+}
+
+// 账 §11.299(丁): ListItem.Tag —— 条目里一直有 tag 字段 (建/搬/释都做了),
+// 但**从来没有读写入口**, 于是成员对象 `itm.Tag = "x"` 在 getDispid 那里拿 -1
+// ⇒ Unhandled VB6 Error #438 (filterList 列表头灌完 Tag 就炸, 表格永远空白)。
+// 存取口径与 Key 完全一致 (同样走 lvSetW 的 dupe/free)。
+void* vb6_ListView_GetItemTag(void* hwnd, int32_t idx) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount || !v->items[idx - 1].tag)
+        return (void*)vb6_BSTR_Empty();
+    return (void*)vb6_BSTR_FromStr(v->items[idx - 1].tag);
+}
+void vb6_ListView_SetItemTag(void* hwnd, int32_t idx, void* bstr) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount) return;
+    lvSetW(&v->items[idx - 1].tag, (const wchar_t*)bstr);
+}
+
+// ---------------- ForeColor (账 §11.299(戊)) ----------------
+// 存得住、读得回 (滤色/克隆那条逻辑靠它), 但**暂不画**: comctl32 需要
+// NM_CUSTOMDRAW 才认条目颜色, 本文件还没接那一路 —— 与 Button.Width 同一档
+// 「请求值 ≠ 实测值」的取舍, 边界写在这里, 不假装能画。
+int32_t vb6_ListView_GetItemForeColor(void* hwnd, int32_t idx) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount) return 0;
+    int c = v->items[idx - 1].foreColor;
+    return c ? c : (int32_t)GetSysColor(COLOR_WINDOWTEXT);
+}
+void vb6_ListView_SetItemForeColor(void* hwnd, int32_t idx, int32_t rgb) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount) return;
+    v->items[idx - 1].foreColor = (int)rgb;
+}
+int32_t vb6_ListView_GetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount || sub < 1) return 0;
+    Vb6LVItem* it = &v->items[idx - 1];
+    if (sub > it->subForeCap || !it->subFore) return vb6_ListView_GetItemForeColor(hwnd, idx);
+    int c = it->subFore[sub - 1];
+    return c ? c : vb6_ListView_GetItemForeColor(hwnd, idx);
+}
+void vb6_ListView_SetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub, int32_t rgb) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount || sub < 1) return;
+    Vb6LVItem* it = &v->items[idx - 1];
+    if (!lvItemEnsureSub(it, sub)) return;
+    if (it->subFore) it->subFore[sub - 1] = (int)rgb;
+}
+// ListItem.ListSubItems.Add 的落地: 追加一行 sub 文本, 返回新的 1 基 sub 下标。
+int32_t vb6_ListView_AddSubItem(void* hwnd, int32_t idx, void* textBstr) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount) return 0;
+    int32_t sub = v->items[idx - 1].subCount + 1;
+    vb6_ListView_SetItemSub(hwnd, idx, sub, textBstr);
+    return sub;
+}
+// ListSubItems.Clear / Remove(i) —— 这两个入口必须**自己落地**。
+// ⚠ 集合的 Clear/Remove 分发里 default 那一支是 ImageList 的清空/删除; 子条目集合
+// 没有自己的 case 就去调它, 拿 HWND 当 ImageList 实例 —— 当场写坏堆。
+void vb6_ListView_ClearItemSubs(void* hwnd, int32_t idx) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount) return;
+    Vb6LVItem* it = &v->items[idx - 1];
+    for (int s = 0; s < it->subCount; s++) {
+        lvFreeW(it->subs[s]);
+        if (it->subFore) it->subFore[s] = 0;
+    }
+    it->subCount = 0;
+    lvSyncAll(v);
+}
+void vb6_ListView_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub) {
+    Vb6ListView* v = lvFind((HWND)hwnd);
+    if (!v || idx < 1 || idx > v->itemCount || sub < 1) return;
+    Vb6LVItem* it = &v->items[idx - 1];
+    if (sub > it->subCount) return;
+    lvFreeW(it->subs[sub - 1]);
+    for (int s = sub; s < it->subCount; s++) {
+        it->subs[s - 1] = it->subs[s];
+        if (it->subFore) it->subFore[s - 1] = it->subFore[s];
+    }
+    it->subs[it->subCount - 1] = NULL;
+    if (it->subFore) it->subFore[it->subCount - 1] = 0;
+    it->subCount--;
+    lvSyncAll(v);
 }
 int32_t vb6_ListView_GetItemIndexByKey(void* hwnd, void* keyBstr) {
     Vb6ListView* v = lvFind((HWND)hwnd);
@@ -615,6 +713,7 @@ void vb6_ListView_RemoveItem(void* hwnd, int32_t idx) {
     lvFreeW(it->tag);
     for (int s = 0; s < it->subCount; s++) lvFreeW(it->subs[s]);
     if (it->subs) HeapFree(GetProcessHeap(), 0, it->subs);
+    if (it->subFore) HeapFree(GetProcessHeap(), 0, it->subFore);
     // 向上搬: 尾部那份已被搬到 at, 只能 memset 空壳, 绝不能再 free (StatusBar 的教训)
     if (at < v->itemCount - 1)
         memmove(&v->items[at], &v->items[at + 1], sizeof(Vb6LVItem) * (v->itemCount - at - 1));
@@ -632,6 +731,7 @@ void vb6_ListView_ClearItems(void* hwnd) {
         lvFreeW(it->tag);
         for (int s = 0; s < it->subCount; s++) lvFreeW(it->subs[s]);
         if (it->subs) HeapFree(GetProcessHeap(), 0, it->subs);
+        if (it->subFore) HeapFree(GetProcessHeap(), 0, it->subFore);
         ZeroMemory(it, sizeof(*it));
     }
     v->itemCount = 0;

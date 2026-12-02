@@ -227,6 +227,20 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
     };
     for (const auto& ctrl : frmDesc.formControl.children) registerCtrlRec(ctrl);
 
+    // 账 §11.299(乙): `.ctl` 设计面的 ListView **也要进 listViewVars_**。
+    // 这张表原来只在 emitFormFramework (.frm 那条路) 里登记, 于是 ucFilterList 里
+    // `lv.ColumnHeaders…` / `lv.ListItems…` 全部落 C29-7 退化路 ——
+    // `vb6_ComGetObjectProp(vb6_hwnd_lv, L"ColumnHeaders")` 把 HWND 当 IDispatch 问,
+    // 编得过、跑起来列头与数据一条也不落 (实测 filterList: 表格空白)。
+    // 认成真 HWND 槽后同一句改道 `vb6_ListView_ColumnHeaders((void*)vb6_hwnd_lv)`。
+    {
+        std::function<void(const FrmControl&)> regLV299 = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::ListView) listViewVars_.insert(c.controlName);
+            for (const auto& ch : c.children) regLV299(ch);
+        };
+        regLV299(frmDesc.formControl);
+    }
+
     // 2) 发射句柄/数组/COM 变量声明
     emitControlHandleDecls(frmDesc);
     // czUI fix: 设计器子控件句柄改为按实例槽位 — 全局句柄被最后创建的实例覆盖,
@@ -481,6 +495,30 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignImage("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                madeKid = true;
+            } else if (!noKids && child.controlType == FrmControlType::ListView) {
+                // 账 §11.299: 设计面 **MSComctlLib.ListView** (filterList 的 lv/lvFilter)。
+                // 循环到此为止只建过 TextBox/Timer/PictureBox/Label/Image/工程内 UC，
+                // ListView 落进“什么也不建” ⇒ `vb6_hwnd_lv` 恒 NULL ⇒ 表格空白。
+                // 设计期属性与 `.frm` 那一路同口径 (View/GridLines/FullRowSelect/…) 一次 Init。
+                auto lvInt = [&](const char* k, int defv) -> int {
+                    auto itc = child.properties.find(k);
+                    return itc != child.properties.end() ? (int)itc->second.intValue : defv;
+                };
+                auto lvBool = [&](const char* k) -> int { return lvInt(k, 0) != 0 ? -1 : 0; };
+                int lvView = lvInt("View", 0);
+                if (lvView < 0 || lvView > 3) lvView = 0;
+                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignListView("
+                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ", "
+                    + std::to_string(lvView) + ", "
+                    + std::to_string(lvBool("GridLines")) + ", "
+                    + std::to_string(lvBool("FullRowSelect")) + ", "
+                    + std::to_string(lvBool("MultiSelect")) + ", "
+                    + std::to_string(lvBool("CheckBoxes")) + ", "
+                    + std::to_string(lvBool("HideColumnHeaders")) + ", "
+                    + std::to_string(lvBool("AllowColumnReorder")) + ", "
+                    + std::to_string(lvInt("LabelEdit", 0)) + ");");
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::Unknown
                        && child.controlTypeName.find('.') != std::string::npos) {

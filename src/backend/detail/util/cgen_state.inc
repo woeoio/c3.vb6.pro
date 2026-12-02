@@ -1227,6 +1227,12 @@
         if (expr.rfind("vb6_ComGetObjectProp(", 0) == 0
             || expr.rfind("vb6_ComCallObject(", 0) == 0) return true;
         if (expr.rfind("vb6_ComGetProp(", 0) == 0) return true;
+        // 账 §11.299(丙): 原生 ListView 的两枚集合创建式 —— `vb6_ListView_ListItems(
+        // (void*)vb6_hwnd_lv)` 与 `…ColumnHeaders(…)` 交的都是 **void\* 集合对象**,
+        // 再包 `vb6_VariantToObjectVal` 就是 C2440 (void* → vb6_VARIANT)。
+        // 这两式以前不存在于 .ctl 路径 (设计面不建窗，全走了退化路), 所以这张表一直没它们。
+        if (expr.rfind("vb6_ListView_ListItems(", 0) == 0
+            || expr.rfind("vb6_ListView_ColumnHeaders(", 0) == 0) return true;
         if (expr.rfind("vb6_", 0) != 0) return false;
         const size_t pg = expr.find("_prop_get_");
         if (pg == std::string::npos) return false;

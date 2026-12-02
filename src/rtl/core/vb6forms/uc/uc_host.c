@@ -4,6 +4,7 @@
 // 跨族共享符号见 vb6forms_uc_internal.h
 
 #include "vb6forms_uc_internal.h"
+#include <commctrl.h>   /* 账 §11.299: 设计面 ListView (SysListView32 / LVS_*) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -956,6 +957,41 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
                                parent, NULL, hInst, NULL);
     vb6_GeomOwnerStamp(img, parent);        /* 账 #305 299 */
     return img;
+}
+
+// ---- 账 §11.299: 设计器子控件 MSComctlLib.ListView → 每实例一个 SysListView32 ----
+// 病根: `ucHostInit` 的发射循环只覆盖 TextBox/Timer/PictureBox/Label/Image/工程内 UC,
+// **ListView 一类压根没有分支** ⇒ `.ctl` 设计面上 authored 的 `lv`/`lvFilter` 恒 NULL,
+// 而 UC 代码把它们当已存在的控件用 (SetColumnHeaders → ColumnHeaders.Add、AddItem →
+// ListItems.Add)。实测 filterList: 表格区一片空白, 数据一条不显示。
+// 形状与 `.frm` 那一路 (`vb6_CreateControl` 建窗 + `vb6_ListView_Init` 灌设计期属性)
+// 同口径, 只把 parent 换成当前 UC 宿主窗。
+extern void vb6_ListView_Init(void* hwnd, int32_t view, int32_t gridLines, int32_t fullRowSelect,
+                              int32_t multiSelect, int32_t checkBoxes, int32_t hideHeaders,
+                              int32_t allowColReorder, int32_t labelEdit);
+void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 int32_t view, int32_t gridLines, int32_t fullRowSelect,
+                                 int32_t multiSelect, int32_t checkBoxes, int32_t hideHeaders,
+                                 int32_t allowColReorder, int32_t labelEdit) {
+    HWND parent = (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    // View: 0=Icon 1=SmallIcon 2=List 3=Report (与 .frm 的 View 属性同号)。
+    DWORD style = WS_CHILD | WS_VISIBLE | LVS_SHOWSELALWAYS;
+    if (view == 1)      style |= LVS_SMALLICON;
+    else if (view == 2) style |= LVS_LIST;
+    else if (view == 3) style |= LVS_REPORT;
+    else                style |= LVS_ICON;
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, L"SysListView32", L"", style,
+                              vb6_TwipToX(left), vb6_TwipToY(top),
+                              vb6_TwipToX(width), vb6_TwipToY(height),
+                              parent, NULL, hInst, NULL);
+    if (!lv) return NULL;
+    vb6_GeomOwnerStamp(lv, parent);         /* 账 #305 299 */
+    vb6_UC_ApplyFontToWindow(lv, NULL);     /* 与设计面 EDIT 同一处字体主人 */
+    vb6_ListView_Init((void*)lv, view, gridLines, fullRowSelect, multiSelect,
+                      checkBoxes, hideHeaders, allowColReorder, labelEdit);
+    return lv;
 }
 
 // ---- Fix <vbeclipse>: 设计器子控件里"工程内 UserControl" → 每实例一个宿主子窗口 ----

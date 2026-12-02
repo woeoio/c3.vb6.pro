@@ -395,6 +395,13 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
 // `ToolTip` setter 对 NULL 写属性直接 0xC0000005。详见 uc_host.c 里同号注释。
 void* vb6_UC_CreateDesignLabel(int32_t left, int32_t top, int32_t width, int32_t height);
 void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t height);
+// 账 §11.299: 设计器子控件 MSComctlLib.ListView → SysListView32 子窗。
+// 没有这一条时 `.ctl` 设计面上的 ListView 恒 NULL（表格整块空白、ColumnHeaders/ListItems
+// 全落在空句柄上），与 `vb6_ListView_Init` 同口径灌设计期属性。
+void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 int32_t view, int32_t gridLines, int32_t fullRowSelect,
+                                 int32_t multiSelect, int32_t checkBoxes, int32_t hideHeaders,
+                                 int32_t allowColReorder, int32_t labelEdit);
 // Fix <vbeclipse>: 设计器子控件里"工程内 UserControl" → 宿主子窗 (复用 HostCreate, 可递归);
 // typeName 非已登记 UC 时返回 NULL (第三方 OCX 子控件走这条, 与不建等价)。
 void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
