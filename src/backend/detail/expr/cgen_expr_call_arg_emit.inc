@@ -1968,14 +1968,7 @@
                                        || cType == "vb6_SafeArray1D**") {
                                 argVal = "vb6_VariantToSafeArray1D(" + argVal + ")";
                             } else if (cType == "void*") {
-                                // 账 §11.289: 实参本身就是**对象指针**（COM 对象属性读 /
-                                // 晚绑定调用返回 void*）时不能再套 VariantToObjectVal ——
-                                // 它收整只 vb6_VARIANT。实测 filterList
-                                //   `getMainListItemFor(lvFilter.ListItems(i))` ⇒ C2440×2。
-                                const bool alreadyPtr289 = argVal.rfind("vb6_ComCallObject(", 0) == 0
-                                                        || argVal.rfind("vb6_ComGetObjectProp(", 0) == 0;
-                                argVal = alreadyPtr289 ? argVal
-                                                       : "vb6_VariantToObjectVal(" + argVal + ")";
+                                argVal = "vb6_VariantToObjectVal(" + argVal + ")";
                             }
                         }
                         // Fix 027b: 同样加外层括号防止预处理器把复合字面量 `{a, b}` 内的逗号算成宏实参分隔符.

@@ -459,17 +459,7 @@
                         || obj.rfind("vb6_ComCallObject(", 0) == 0
                         || (obj.rfind("vb6_", 0) == 0
                             && obj.find("_prop_get_") != std::string::npos
-                            && obj.back() == ')')
-                        // 账 §11.289: 工程方法返回的**集合对象**上那几枚集合成员
-                        // （`currentLV.ListItems.Count` → `vb6_ucFilterList_currentLV(...).Count`）。
-                        // 名字白名单只收这五枚，避免把 `vb6_BSTR_FromStr(...)` 之类
-                        // 当对象去晚绑定。
-                        || (obj.rfind("vb6_", 0) == 0 && obj.back() == ')'
-                            && (Symbol::toLower(node.memberName) == "count"
-                                || Symbol::toLower(node.memberName) == "clear"
-                                || Symbol::toLower(node.memberName) == "add"
-                                || Symbol::toLower(node.memberName) == "remove"
-                                || Symbol::toLower(node.memberName) == "item")))) {
+                            && obj.back() == ')'))) {
                 // 账 §11.289: 接收者是一枚**返回对象的调用**（工程类/UC 的
                 // `vb6_X_prop_get_Y(...)` 返回 void*、COM 的 ComGetObjectProp /
                 // ComCallObject），而成员解不出 —— 这是晚绑定方法/属性，不能再拼

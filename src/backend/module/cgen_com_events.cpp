@@ -226,14 +226,6 @@ void CCodeGen::visit(RaiseEventStmt& node) {
                 else if (pCType == "BSTR")
                     argVal = "vb6_ComCallBSTR(" + argVal.substr(12);
             }
-            // 账 §11.289: 事件形参是 **String**（BSTR）而实参是 Variant 槽时先取串 ——
-            // 否则整只 vb6_VARIANT 塞进 BSTR 形参 ⇒ C2440。实测 filterList
-            // ucFilterList.ctl:1669 `RaiseEvent OnCustomFilter(cf, txtFilter)`（cf 无型）。
-            else if (pCType == "BSTR"
-                     && (isVariantSlot(argVal, nullptr)
-                         || inferExprType(*node.args[i]) == Vb6Type::Variant)) {
-                argVal = "vb6_VariantToString(" + argVal + ")";
-            }
         }
         call += ", " + argVal;
     }

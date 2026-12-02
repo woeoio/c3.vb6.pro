@@ -844,20 +844,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 // 富贵竹 FIX-004: 影子名宏命中时跳过 (否则本 TU 之后的模块级裸名
                 // 引用失去换绑 → C2065; 同名局部 Const 用块作用域遮蔽影子名)。
                 if (!isShadowForcedVarName(con.name)) c_.emitLine("#undef " + cName);
-                // 账 §11.289: 无类型 Const 的初始化式是**串**（`Const msg = "a" & _`）时，
-                // 声明型 vb6_VARIANT 接不住 BSTR —— 包一层装箱。实测 filterList
-                // ucFilterList.ctl:816 `Const msg = "..." & ...` ⇒ C2440（BSTR → const vb6_VARIANT）。
-                {
-                    const bool initIsBstr289 = lastExpr_.rfind("vb6_BSTR_", 0) == 0
-                                            || lastExpr_.rfind("L\"", 0) == 0
-                                            || lastExpr_.rfind("vb6_CStr(", 0) == 0;
-                    if (cType == "vb6_VARIANT" && initIsBstr289) {
-                        c_.emitLine("const " + cType + " " + cName + " = vb6_VariantFromValue("
-                                    + lastExpr_ + ");");
-                    } else {
-                        c_.emitLine("const " + cType + " " + cName + " = " + lastExpr_ + ";");
-                    }
-                }
+                c_.emitLine("const " + cType + " " + cName + " = " + lastExpr_ + ";");
             }
             break;
         }
