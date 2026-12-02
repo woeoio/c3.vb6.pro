@@ -1,12 +1,25 @@
-# 045 — 内建 Collection 的元素寿命：msg 过滤器恒 True 的真因（第 353 格，未结案）
+# 045 — 内建 Collection 的元素寿命：msg 过滤器恒 True 的真因（第 353 格）
 
-日期：2026-12-02　状态：**根因已定位，修法未验证通过**
+日期：2026-12-02　状态：**已结案**（修复 `3a16211e`，GA run `46935511805` 22/22 绿）
 
 ## 一句话
 
 `Set t = col(key)` 取回的内层 Collection，在下一次使用前就已被释放；`t("m46")` 读的是
 已释放内存（tag=0）⇒ 不报错、返回空 ⇒ 过滤器对**任何**消息都答 True。这正是
 `ai/044` 里"真因未收敛"的那一格。
+
+## 收口（2026-12-02）
+
+- **修法**：`vb6_coll_itemCopy` 在 `out` 是对象时先 `vb6_UC_UnwrapHost`；解出的宿主载体若是
+  Collection，就对**裸载体**加引用。此前只给 `vb6_ComObject` 包装器加引用，而调用方经
+  `vb6_ComUnpackObject` 拿到的是解包后的裸指针，`Set` 退出时 `vb6_ReleaseObject` 释放的
+  也是裸指针 ⇒ 裸载体从未计数却一直被释放。
+- **判据**：最小探针 stderr 由 2 条归零，`FIELD-miss=False / FIELD-hit=True /
+  FIELD-noouter=False` 不变；ucSlider x86 像素门
+  `A1.bg=0.899 A2.knobPngBlue=1135 B.slider4PureBlack=0 D.dragGreen=1781->1781 top=256 PASS`，
+  stderr 0 行。
+- **GA**：run `46935511805`（head `3a16211e`）**22/22 success**。
+- **提交**：`3a16211e`（RTL 一处，13 行）。
 
 ## 复现（最小探针）
 
@@ -78,7 +91,7 @@ FIELD-hit=True
 （`vb6_ComObject_IsVb6Wrapper(dst->pdispVal)` 为真），新加的 `vb6_uc_isColl` 分支根本不触发。
 该改动已撤回。
 
-## 下一步（按顺序）
+## 当时的排查顺序（已走完）
 
 1. 查 `vb6_ComPackObject` +0xE6 与 `vb6_ComAddRefDispatch` +0x25 在 `outer.Add inner`
    这条链上各自加的是**谁**的引用（包装器还是 CollRec 本体）；
