@@ -55,8 +55,14 @@ $testsRoot = Join-Path $Root "tests"
 if (-not (Test-Path -LiteralPath $testsRoot)) { Write-Host ("MISSING " + $testsRoot); exit 2 }
 
 $touched = @(Get-ChildItem -Path $testsRoot -Recurse -Include *.frm, *.ctl, *.bas -File |
+             Where-Object { $_.FullName -notmatch '\\tests\\photodemon\\' } |
              Select-String -Pattern "Extender\." -ErrorAction SilentlyContinue |
              ForEach-Object { $_.Path } | Sort-Object -Unique)
+# 账 §11.300 补（三）：tests/photodemon/ 是**第三方工程的 vendored 副本**（与 emit_manifest.ps1
+# 同一口径，那里也排除了它）。它整包 --emit-c 要 ~9.45GB，放进 [STATIC] 门里只会把
+# compile 作业顶到内存墙：实测 CI 上 `emitted 0 bytes (rc=-1073741819)`（0xC0000005），
+# 本机同样是涨到 6GB+ 后 OOM —— 对这枚门的判据（「发码里不许有裸 Extender 全局」）
+# 一点帮助也没有。PhotoDemon 的发码有事走专用分支 probe/photodemon-emit。
 
 # .bas 自己就是清单输入; .frm/.ctl 要反查哪个 .vbp 把它收进去(Control= / UserControl=)
 $vbps = @(Get-ChildItem -Path $testsRoot -Recurse -Include *.vbp -File)
