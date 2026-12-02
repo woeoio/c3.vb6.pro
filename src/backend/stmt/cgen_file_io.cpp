@@ -71,6 +71,12 @@ void CCodeGen::visit(OpenStmt& node) {
     // C:   vb6_Open(pathname, mode, access, filenumber)
     emitExpr(*node.pathName);
     std::string pathName = std::move(lastExpr_);
+    // 账 §11.289: 路径是 **Variant 槽**时先取串 —— vb6_Open 首参是 BSTR，
+    // 直接递 `(*path)` 是 C2440（vb6_VARIANT → BSTR）。实测 filterList
+    // ucFilterList.ctl:807 `Open path For Output As #f`（path 未声明类型）。
+    if (isVariantSlot(pathName, nullptr) || pathName.rfind("(*", 0) == 0) {
+        pathName = "vb6_VariantToString(" + pathName + ")";
+    }
 
     // OpenMode → 数值: Input=1, Output=2, Random=4, Append=8, Binary=16
     int32_t modeVal = 1;
