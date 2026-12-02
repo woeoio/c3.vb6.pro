@@ -762,8 +762,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
             // 比较式除外 (后者少见, 维持原 Variant 行为不变).
             if (!con.asType && con.value) {
                 bool numeric110k = false;
+                bool stringConcat291 = false;
                 if (con.value->kind == ASTNodeKind::BinaryExpr) {
                     auto& be110k = static_cast<BinaryExpr&>(*con.value);
+                    // 账 §11.296: 无类型常量的值是**串拼接** (`&`) 时，VB6 的类型是 String ——
+                    // C 侧再发 `const vb6_VARIANT msg = <BSTR>` 就是 C2440。
+                    // 实测 filterList `ucFilterList.ctl:816 Const msg = "…" & "…"`。
+                    stringConcat291 = (be110k.op == BinaryOp::Concat);
                     numeric110k = (be110k.op != BinaryOp::Concat
                                    && be110k.op != BinaryOp::Eq && be110k.op != BinaryOp::Neq
                                    && be110k.op != BinaryOp::Lt && be110k.op != BinaryOp::Gt
@@ -773,6 +778,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     numeric110k = true;
                 }
                 if (numeric110k) cType = "double";
+                else if (stringConcat291) cType = "BSTR";
             }
             std::string cName = cIdent(con.name);
             // Fix 010r-12c: Register local constant to knownLocalVars_
