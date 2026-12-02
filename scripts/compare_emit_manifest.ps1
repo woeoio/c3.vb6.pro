@@ -50,7 +50,36 @@ if ($declared -gt 0 -and $declared -ne $got.Count) {
     exit 1
 }
 # 行尾那段就是输入路径（compare 的键），也是「登记时谁的顺序不动」的依据。
-function PathOfRow([string]$r) { $i = $r.LastIndexOf(' '); if ($i -gt 0) { return $r.Substring($i + 1) } return $r }
+# ⚠ 不能取“最后一个空格之后”：语料里有 `tests/Charts 2020/ucChartArea/Proyecto1.vbp` 这种
+# 带空格的路径，按最后空格切只剩 `2020/ucChartArea/Proyecto1.vbp`（前缀被当成字段丢了）。
+# 正常行格式固定为 `... bytes=<数字> <路径>`，按这个锤定位才是唯一解（账 §11.302 顺手修的）。
+function PathOfRow([string]$r) {
+    $m = [regex]::Match($r, '\sbytes=\d+\s+(.+)$')
+    if ($m.Success) { return $m.Groups[1].Value }
+    $i = $r.LastIndexOf(' '); if ($i -gt 0) { return $r.Substring($i + 1) } return $r
+}
+
+# 「这一行到底变没变」只问**语义两列**：ascii256（仅 ASCII 行）+ rc。
+# 为什么不能整行比：sha256 与 bytes 里掺着一条工程外的东西 —— 产品发出的中文注释字节随
+# “编译 C3.exe 的那台工具链”变（GBK / UTF-8，账 #267），那是换 MSVC 版本造成的编码差，
+# 不是发码回归。原先整行比把这族也判红（且每次换工具链都把 1133 行刷成「改写」），
+# 而 emit_manifest.ps1 头部早就写着「ascii256 相同 + sha256 不同 ⇒ 只差在编码」。
+# 这里把那句话变成判据（账 §11.302）。
+function SemOf([string]$r) {
+    $a = [regex]::Match($r, 'ascii256=([0-9A-Fa-f]+)')
+    $c = [regex]::Match($r, 'rc=(-?\d+)')
+    return ('ascii256=' + $a.Groups[1].Value.ToLower() + ' rc=' + $c.Groups[1].Value)
+}
+
+# 语料分档（emit_manifest.ps1 写的 `# env=<path> :: <原因>` 注脚）：
+# 读本机注册表的输入在另一台机器上本来就该不一样 ⇒ 它们只报不判。
+# 名单只从**本次清单**读（唯一来源就是枚举时那三条判据）；登记不动它。
+$envPaths = @{}
+foreach ($ln in @(Get-Content -LiteralPath $Manifest -Encoding UTF8)) {
+    # 路径里可能有空格（`tests/Charts 2020/…`）⇒ 必须非贪婪到 ` :: `，不能用 \S+。
+    if ($ln -match '^#\s*env=(.+?)\s+::') { $envPaths[$Matches[1]] = $true }
+}
+function IsEnvPath([string]$p) { return $envPaths.ContainsKey($p) }
 
 $exp = DataRows $Expect
 
@@ -77,9 +106,16 @@ if ($Bless) {
     foreach ($r in $got) { $newByPath[(PathOfRow $r)] = $r }
     $ordered = New-Object System.Collections.Generic.List[string]
     $kept = @{}
+    $changed = 0
     foreach ($r in $exp) {
         $p = PathOfRow $r
-        if ($newByPath.Contains($p)) { $ordered.Add([string]$newByPath[$p]); $kept[$p] = $true }
+        if ($newByPath.Contains($p)) {
+            $nr = [string]$newByPath[$p]
+            # 语义相同、只是编码差 ⇒ **保留旧行**，不重写（否则换一次工具链就 1133 行全「改写」）。
+            if ((SemOf $nr) -eq (SemOf $r)) { $ordered.Add([string]$r) }
+            else { $ordered.Add($nr); $changed++ }
+            $kept[$p] = $true
+        }
     }
     $vanished = @($exp | ForEach-Object { PathOfRow $_ } | Where-Object { -not $kept.ContainsKey($_) })
     $appended = @($newByPath.Keys | Where-Object { -not $kept.ContainsKey($_) })
@@ -98,9 +134,11 @@ if ($Bless) {
     $text = ((@($hdr) + $ordered + $tailCmt) -join "`r`n") + "`r`n"
     $enc = New-Object System.Text.UTF8Encoding($true)
     [System.IO.File]::WriteAllText((Resolve-Path $Expect).Path, $text, $enc)
-    $changed = @($exp | Where-Object { $kept.ContainsKey((PathOfRow $_)) -and ([string]$newByPath[(PathOfRow $_)]) -ne $_ }).Count
+    $encOnly = @($exp | Where-Object { $kept.ContainsKey((PathOfRow $_)) -and ([string]$newByPath[(PathOfRow $_)]) -ne $_ -and
+                                        (SemOf ([string]$newByPath[(PathOfRow $_)])) -eq (SemOf $_) }).Count
     Write-Host ('已登记 ' + $Expect + '：注脚 ' + ($hdrCmt + $tailCmt.Count) + ' 行（头部 ' + $hdrCmt + ' + 末尾 ' + $tailCmt.Count + '）+ 数据行 ' + $ordered.Count +
-                ' 行（改写 ' + $changed + ' / 新增 ' + $appended.Count + ' / 退场 ' + $vanished.Count + '）')
+                ' 行（改写 ' + $changed + ' / 新增 ' + $appended.Count + ' / 退场 ' + $vanished.Count +
+                ' / 仅编码差未动 ' + $encOnly + '）')
     exit 0
 }
 
@@ -108,8 +146,8 @@ if ($Bless) {
 function AsMap($rows) {
     $h = [ordered]@{}
     foreach ($r in $rows) {
-        $i = $r.LastIndexOf(' ')
-        if ($i -gt 0) { $h[$r.Substring($i + 1)] = $r.Substring(0, $i) }
+        $p = PathOfRow $r
+        if ($p) { $h[$p] = $r.Substring(0, $r.Length - $p.Length).TrimEnd() }
     }
     return $h
 }
@@ -119,19 +157,37 @@ $missing = @($me.Keys | Where-Object { -not $mg.Contains($_) })
 $extra = @($mg.Keys | Where-Object { -not $me.Contains($_) })
 $diff = @($me.Keys | Where-Object { $mg.Contains($_) -and $me[$_] -ne $mg[$_] })
 $same = @($me.Keys | Where-Object { $mg.Contains($_) -and $me[$_] -eq $mg[$_] }).Count
+# 三类差异拆开：
+#   $diffSem  = 语义真的变了（ascii256 或 rc）—— 只有这一族才是回归；
+#   $encOnly  = 语义同、字节数/sha256 不同 —— 工具链换档导致的编码差，只报不判；
+#   $diffEnv  = 语义变了但该输入在 env 档（读本机注册表）—— 只报不判。
+$diffSem  = @($diff | Where-Object { (SemOf ([string]$me[$_])) -ne (SemOf ([string]$mg[$_])) })
+$encOnly  = @($diff | Where-Object { (SemOf ([string]$me[$_])) -eq (SemOf ([string]$mg[$_])) })
+$diffEnv  = @($diffSem | Where-Object { IsEnvPath $_ })
+$diffHard = @($diffSem | Where-Object { -not (IsEnvPath $_) })
 
 Write-Host ("发码清单比较: 期望 " + $exp.Count + " 行 / 实得 " + $got.Count +
-            " 行 / 相同 " + $same + " / 哈希不同 " + $diff.Count +
-            " / 缺席 " + $missing.Count + " / 多出 " + $extra.Count)
-foreach ($k in ($diff | Select-Object -First 10)) {
-    Write-Host ("  哈希不同: " + $k)
+            " 行 / 相同 " + $same + " / 发码变了 " + $diffSem.Count +
+            "（硬判 " + $diffHard.Count + " / env 只报 " + $diffEnv.Count + "）" +
+            " / 仅编码差 " + $encOnly.Count +
+            " / 缺席 " + $missing.Count + " / 多出 " + $extra.Count +
+            " / env 档共 " + $envPaths.Count + " 份")
+foreach ($k in ($diffHard | Select-Object -First 10)) {
+    Write-Host ("  发码变了: " + $k)
     Write-Host ("    期望 " + ([string]$me[$k]).Substring(0, [Math]::Min(78, ([string]$me[$k]).Length)))
     Write-Host ("    实得 " + ([string]$mg[$k]).Substring(0, [Math]::Min(78, ([string]$mg[$k]).Length)))
 }
+foreach ($k in ($diffEnv | Select-Object -First 5)) {
+    Write-Host ("  env（读机器状态，只报不判）: " + $k)
+}
+foreach ($k in ($encOnly | Select-Object -First 3)) {
+    Write-Host ("  仅编码差（工具链换档，不算回归）: " + $k)
+}
 foreach ($k in (@($missing + $extra) | Select-Object -First 8)) { Write-Host ("  行集合变了: " + $k) }
 
-if ($diff.Count -eq 0 -and $missing.Count -eq 0 -and $extra.Count -eq 0 -and $exp.Count -eq $got.Count) {
-    Write-Host "emit-manifest 与期望逐行相同"
+if ($diffHard.Count -eq 0 -and $missing.Count -eq 0 -and $extra.Count -eq 0 -and $exp.Count -eq $got.Count) {
+    if ($encOnly.Count -eq 0 -and $diffEnv.Count -eq 0) { Write-Host "emit-manifest 与期望逐行相同" }
+    else { Write-Host ("emit-manifest 与期望在 hermetic 那档逐行相同（env " + $diffEnv.Count + " / 编码差 " + $encOnly.Count + " 份不参与判定）") }
     exit 0
 }
 
@@ -145,8 +201,11 @@ if ($extra.Count -gt 0) {
     $handbook += ('新增 ' + $extra.Count + ' 份输入没有登记哈希（**不是发码回归**，新夹具本来就没有旧期望可比）：' +
                   (($extra | Select-Object -First 6) -join ', '))
 }
-if ($diff.Count -gt 0) {
-    $handbook += ('存量 ' + $diff.Count + ' 份发码真的变了（哈希不同）：逐行看过差异，确认是你这次改动想要的形状再登记')
+if ($diffHard.Count -gt 0) {
+    $handbook += ('存量 ' + $diffHard.Count + ' 份 hermetic 输入的发码真的变了（哈希不同）：逐行看过差异，确认是你这次改动想要的形状再登记')
+}
+if ($diffEnv.Count -gt 0) {
+    $handbook += ('另有 ' + $diffEnv.Count + ' 份 env 档输入（读本机注册表）与期望不同 —— 不参与判定；`-Bless` 会一并登记')
 }
 if ($missing.Count -gt 0) {
     $handbook += ('登记里有、这次清单里没有的 ' + $missing.Count + ' 份：' + (($missing | Select-Object -First 6) -join ', ') +

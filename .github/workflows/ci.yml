@@ -316,11 +316,64 @@ jobs:
           name: c3-exe
           path: .build/
 
-      - name: Hash the emitted C of every corpus input
+      # 缓存键取**这枚二进制自己的 sha256**（不是 src 的哈希代理）：发码形状只由「哪台 C3.exe +
+      # 哪份输入」决定，用代理键会有“代理没覆盖到、于是复用了旧哈希”的风险。
+      - name: Read C3.exe sha256 (cache key)
+        id: exe
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/emit_manifest.ps1 -Out emit-manifest.txt
-          if ($LASTEXITCODE -ne 0) { throw "emit_manifest.ps1 failed" }
+          $h = (Get-FileHash .build/C3.exe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "C3.exe sha256=$h"
+          "sha=$h" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # 只改 tests/ 的那类提交（加一枚夹具）exe 一个字节没变 ⇒ 1133 份里几乎全命中，
+      # 只算新增/改动的那几份；exe 变了则全 miss（那一刀真改发码，本来就该全算）。
+      # 命中与否只影响「算不算」，不影响「判不判」—— 清单仍然全量生成、逐行比对。
+      - name: Restore emitted-C hash cache
+        uses: actions/cache@v4
+        with:
+          path: .build/emit-cache.json
+          key: emit-hashes-${{ steps.exe.outputs.sha }}
+          restore-keys: |
+            emit-hashes-
+
+      - name: Hash the emitted C of every corpus input
+        id: emit
+        run: |
+          # ① 自动登记（账 §11.302）：提交信息里带 [bless-emit] 时，这一格自己把改动写进期望清单，
+          # 并在 step summary 里列出动了哪几行 —— 人不用再本机跑 23 分钟全语料、再补一个提交。
+          # 决定权仍在人手里：不写这个 trailer 就还是红。
+          $msg = (git log -1 --pretty=%B) -join "`n"
+          $bless = $msg -match '\[bless-emit\]'
+          "bless=$($bless.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host ("bless-emit=" + $bless)
+          $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/emit_manifest.ps1',
+                    '-Out', 'emit-manifest.txt', '-Throttle', '4', '-CacheFile', '.build/emit-cache.json')
+          if ($bless) { $argv += '-Bless' }
+          & pwsh @argv 2>&1 | Tee-Object -FilePath emit-gate.log | ForEach-Object { Write-Host $_ }
+          $rc = $LASTEXITCODE
+          if ($env:GITHUB_STEP_SUMMARY) {
+            '' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '### 形状门读数' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Get-Content emit-gate.log -Tail 40 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+          if ($rc -ne 0) { throw "emit_manifest.ps1 failed (rc=$rc)" }
           Get-Content emit-manifest.txt | Select-Object -First 3 | ForEach-Object { Write-Host $_ }
+
+      # [skip ci] 不是偷懒：这次提交只改期望清单这一份夹具，重跑 23 个 job 只会把同一个答案再算一遍。
+      - name: Push the blessed manifest back (only with [bless-emit])
+        if: steps.emit.outputs.bless == 'true' && github.event_name == 'push'
+        run: |
+          if (-not (git status --porcelain emit-manifest.expected.txt)) {
+            Write-Host "bless: 期望清单没有变化，不推送"
+            exit 0
+          }
+          git config user.name  "c3-shape-oracle"
+          git config user.email "c3-shape-oracle@users.noreply.github.com"
+          git add emit-manifest.expected.txt
+          git commit -m "登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
 
       - name: Upload emit manifest
         if: always()
