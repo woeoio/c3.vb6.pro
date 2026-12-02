@@ -318,6 +318,12 @@ int32_t vb6_UC_ControlsEnumNext(void* enumPtr, void* outV) {
 // Font 对象 (stdole.StdFont 最小实现)
 // ============================================================
 
+/* 账 R9: 「八档改了 → 作废 hFont 缓存」这一问只许住一位主人。
+   第三百五十五刀的字体析构也要作废缓存 —— 不抄第二遍 DeleteObject, 两处都走这一枚。 */
+static void vb6_uc_fontDropCache(vb6_ComIface_Font* f) {
+    if (f && f->hFontCache) { DeleteObject((HFONT)f->hFontCache); f->hFontCache = NULL; }
+}
+
 void* vb6_UC_NewFont(void) {
     vb6_UCFontRec* fr = (vb6_UCFontRec*)malloc(sizeof(vb6_UCFontRec));
     if (!fr) return NULL;
@@ -387,7 +393,7 @@ int32_t vb6_UC_FontRelease(void* p) {
     }
     if (r->font) {
         vb6_ComIface_Font* f = (vb6_ComIface_Font*)r->font;
-        if (f->hFontCache) DeleteObject((HFONT)f->hFontCache);
+        vb6_uc_fontDropCache(f);
         if (f->Name) vb6_BSTR_Free(f->Name);
         free(f);
     }
@@ -613,7 +619,7 @@ static void* vb6_uc_fontEnsureHFont(vb6_ComIface_Font* f) {
     HFONT h;
     if (!f) return NULL;
     if (f->hFontCache && vb6_uc_fontSigSame(f)) return f->hFontCache;
-    if (f->hFontCache) { DeleteObject((HFONT)f->hFontCache); f->hFontCache = NULL; }
+    if (f->hFontCache) { vb6_uc_fontDropCache(f); }
     /* DEFAULT_QUALITY: 与 vb6rtl_com.c 那条 Font.hFont (quality=0) 及 VB6 的 StdFont 同口径。
        Fix 434: 这一格 (IFont.hFont) 的磅→像素是**截断** (K276: 8.75pt@120dpi 参考答 -14),
        与 Fix 432 给 UC 宿主窗口的 MulDiv 半值向上是两条创建路径, 故传 roundHalf=0。 */
