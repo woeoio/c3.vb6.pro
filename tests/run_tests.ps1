@@ -15553,6 +15553,20 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         "B317Main-DONE")
     Test-Vbp 'b317_prop_let_longptr' "$Tests\b317_prop_let_longptr\B317Res.vbp" $b317Needles -ExpectExitCode 0
     Test-Vbp 'b317_prop_let_longptr_x86' "$Tests\b317_prop_let_longptr\B317Res.vbp" $b317Needles -Arch "x86" -ExpectExitCode 0
+    # 账 #305 §11.300 (第三百二十刀): With 块里的前导点成员 + 负数首参。
+    #   With c: .Add -10
+    # 前导点成员在 AST 里是 WithMemberExpr, 而语句级「负数首参折叠」只认
+    # MemberAccessExpr ⇒ 整句发成 (vb6_ComGetIntProp(with, L"Add") - 10);
+    # ⇒ 运行期 438 / 静默少一行 (Charts2020 ucChartArea、filterList 实测)。
+    $b319Needles = @(
+        "B319-1=-10",
+        "B319-2=-15",
+        "B319-3=7",
+        "B319-COUNT=3",
+        "B319-4=-3",
+        "B319Main-DONE")
+    Test-Vbp 'b319_with_neg_first_arg' "$Tests\b319_with_neg_first_arg\B319Res.vbp" $b319Needles -ExpectExitCode 0
+    Test-Vbp 'b319_with_neg_first_arg_x86' "$Tests\b319_with_neg_first_arg\B319Res.vbp" $b319Needles -Arch "x86" -ExpectExitCode 0
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
