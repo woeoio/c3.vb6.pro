@@ -21092,3 +21092,53 @@ lvFilter.ListItems.Add 0, 0, "x"
 | `uc:2323`、`uc:4957` | C2440 `vb6_VARIANT → BSTR`（`Open` 路径 / 事件 `String` 实参） |
 | `uc:2352` | C2440 `BSTR → const vb6_VARIANT`（无型 `Const msg`） |
 
+## §11.293（第三百一十二刀）：For Each 的集合已是对象指针 —— 统一判据
+
+### 对象
+
+同一个 filterList（x86）。这一刀治的是 "集合表达式已经是一枚对象指针，却被再包一层
+`vb6_VariantToObjectVal`" 这一族：
+
+```vb
+For Each li In currentLV.ListItems      ' ucFilterList.ctl:367
+For Each li In lvFilter.ListItems       ' Form1.frm
+```
+
+旧发码两种：
+
+```c
+vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ComGetProp(<void*>)))      /* C2440 */
+vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ucFilterList_prop_get_ListItems(...)))
+```
+
+`vb6_VariantToObjectVal` 收的是**整只 vb6_VARIANT**，拿 `void*` 喂就是 C2440。
+
+### 修法
+
+`cgen_state.inc` 新增 `isObjectReturningCallText293` —— "这枚表达式已经是对象指针"
+的**唯一一处判据**：
+
+- `vb6_ComGetObjectProp(` / `vb6_ComCallObject(` / `vb6_ComGetProp(`
+  （最后一档在集合站改走**同参的 `vb6_ComGetObjectProp`**，因为它原来的返回值是 VARIANT*）；
+- `vb6_<模块>_prop_get_<名>(...)`，但按**属性名**排掉宿主伪对象
+  `extender` / `parent` / `ambient` / `usercontrol` / `controls` / `parentcontrols`。
+
+`cgen_control.cpp` 的 For Each 集合站改成向它提问：是对象指针就原样传，否则才包
+`vb6_VariantToObjectVal`。
+
+### 验收
+
+- filterList x86：C 错误 **9 → 7**（`ucFilterList.c:2409` 与 `Form1.c:361` 两条 C2440 消失）。
+- CI `46792291372` success（commit `9901bf12`）。
+
+### 仍开着（filterList 剩 7 个 C 错误）
+
+| 处 | 形状 |
+| --- | --- |
+| `uc:1731` | `currentLV(...).Count` —— `.ListItems` 中途丢失（C2224 + `vb6_CStr` 实参太少 C2198） |
+| `uc:1954/1981` | C2440 `void* → vb6_VARIANT`：实参打包站的 `vb6_VariantToObjectVal(vb6_ComCallObject(...))` |
+| `uc:2323` | C2440 `vb6_VARIANT → BSTR`：`vb6_Open((*path), …)`（`path` 无形参类型） |
+| `uc:2352` | C2440 `BSTR → const vb6_VARIANT`：无型 `Const msg = <串>` |
+| `uc:4957` | C2440 `vb6_VARIANT → BSTR`：事件派发实参（声明是 `ByVal … As String`） |
+
+
