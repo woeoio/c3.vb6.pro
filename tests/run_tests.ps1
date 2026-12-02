@@ -11486,6 +11486,19 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-VbpBuild "ucSlider_2022" "$Tests\ucSlider_2022\Proyecto1.vbp" -Arch "x86" `
         -PixelAssert @("guisample\ucslider_px.ps1")
 
+    # 第351格 (2026-12-02): ucSlider_2022 的 Declare/句柄变量完成 LongPtr 移植，x64 首次
+    # 能在**同一份源码**上启动并拖动。修前 x64 两道必崩 (map 回查 + C3_CRASH_TRACE 取证):
+    #   ① vb6_ucSlider_UserControl_Initialize -> modIOleInPlaceActiveObject_InitIPAO 里
+    #      `m_IPAO = VarPtr(m_IOleInPlaceActiveObject)` 存进 Long ⇒ 错误 6 Overflow (exit=6);
+    #   ② 同一处改 LongPtr 后又撞 0xC000041D: ReadProperties 的 `GdipImageRotateFlip hImgKnob`
+    #      拿到被截断的 32 位句柄 (AV write 0xffffffffe00a1f0c); 拖动时又在 LabelPlus_Draw 的
+    #      GdipFillPath/GdipAddPathString 上重复一次 (RoundRectangle/CreateBrushTexture 的返回值
+    #      与 mString/Name 形参仍是 Long)。
+    # 判据与 x86 共用一份像素脚本, 读数应与真 VB6 对齐:
+    #   A1.bg≈0.899 / A2.knobPngBlue≈1135 / B.slider4PureBlack=0 / D.dragGreen 1781→1781 top=256
+    Test-VbpBuild "ucSlider_2022_x64" "$Tests\ucSlider_2022\Proyecto1.vbp" -Arch "x64" `
+        -PixelAssert @("guisample\ucslider_px.ps1")
+
     # GifcontrolSource (2026-11-15 入册): 老 GIF 用户控件示例（ucGIF.ctl 74KB + 7 张 gif + 属性页）。
     # 它是全树十几处 "账 (prjNewAniGif …)" 的**真实来源**：`With ucGIF1 : .Move` 的 UC 成员发码、
     # `ListIndex = 6` 赋值的 Click 语义、GetMapMode/SetMapMode 的 DI 桩、定长串 → BSTR 的换算、
