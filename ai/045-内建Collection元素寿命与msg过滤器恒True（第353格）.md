@@ -20,6 +20,10 @@
   stderr 0 行。
 - **GA**：run `46935511805`（head `3a16211e`）**22/22 success**。
 - **提交**：`3a16211e`（RTL 一处，13 行）。
+- **A/B 回证**：把 `2ac0ae8c` 的 Collection 版 `clsSubClass.cls` 放回夹具副本、用修好的 RTL 重编：
+  `px A1.bg=0.899 A2=1135 B=0 D=1781->1781 top=256 PASS`，
+  `wheel green_before=0 green_after=1179 alive=True PASS` ⇒ 老的 `Err` 写法本身没错，
+  错的是元素寿命；`ai/044` 的“真因未收敛”据此改判。
 
 ## 复现（最小探针）
 
