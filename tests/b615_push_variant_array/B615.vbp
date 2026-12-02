@@ -1,0 +1,4 @@
+Type=Exe
+Module=B615Main; B615Main.bas
+Startup="Sub Main"
+ExeName32="B615.exe"

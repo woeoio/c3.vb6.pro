@@ -1382,6 +1382,14 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
     hr = CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER,
                           &IID_IDispatch, (void**)&pDisp);
     if (FAILED(hr)) { vb6_ComFailCreate(hr, clsidStr); return NULL; }
+    /* fix fl-rs-typename: 按 CLSID 建出来的前期绑定对象也要登记**类名**，否则
+     * `TypeName(rs)` 落到 vb6_TypeName 的「外部 IDispatch」那一档答 "Object"，
+     * 而 VB6 答的是 coclass 名（`Dim rs As New Recordset` → "Recordset"，
+     * 语料 filterList 的 ucFilterList.LoadRecordset 正是拿这句当类型门：
+     * `If TypeName(rs) <> "Recordset" Then Alert ... : Exit Function`）。
+     * 登记口径与 CreateObject 那条腿完全相同（vb6_ComRememberProgID 取最后一个
+     * '.' 之后那一段），这里交进来的 className 本来就是 VB 类名。 */
+    vb6_ComRememberProgID((void*)pDisp, className);
     return (void*)pDisp;
 }
 

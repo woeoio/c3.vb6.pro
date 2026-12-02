@@ -283,6 +283,27 @@ static void memSetObj(VARIANT* o, void* iface) {
 // 参数里取整数 (下标)。自己写而不用外部 helper: 这里只吃"整数族 + 数字串"。
 static int32_t memVariantToI4(VARIANT* v) {
     if (!v) return 0;
+    // filterList 刀: **BYREF 档**。参数化属性的下标在 MSComctlLib 的类型库里是 ByRef
+    // (`SubItems(ByVal Index)` 之外那一族)，发码侧于是包成 vb6_ComPackIntegerRef(&i)
+    // = VT_BYREF|VT_I2。旧口径落到 default 答 0 ⇒ `SubItems(i) = …` 的 `if (sub >= 1)`
+    // 永远不成立 ⇒ 整列静默空白 (实测 filterList 的 id 列, 而 t(1) 里确实是 21/55/66)。
+    if (v->vt & VT_BYREF) {
+        switch (v->vt & VT_TYPEMASK) {
+        case VT_I2:   return v->piVal   ? (int32_t)*v->piVal   : 0;
+        case VT_I4:   return v->plVal   ? (int32_t)*v->plVal   : 0;
+        case VT_UI2:  return v->puiVal  ? (int32_t)*v->puiVal  : 0;
+        case VT_UI4:  return v->pulVal  ? (int32_t)*v->pulVal  : 0;
+        case VT_UI1:  return v->pbVal   ? (int32_t)*v->pbVal   : 0;
+        case VT_I1:   return v->pcVal   ? (int32_t)*v->pcVal   : 0;
+        case VT_I8:   return v->pllVal  ? (int32_t)*v->pllVal  : 0;
+        case VT_R8:   return v->pdblVal ? (int32_t)*v->pdblVal : 0;
+        case VT_R4:   return v->pfltVal ? (int32_t)*v->pfltVal : 0;
+        case VT_BOOL: return (v->pboolVal && *v->pboolVal == VARIANT_TRUE) ? -1 : 0;
+        case VT_BSTR: return (v->pbstrVal && *v->pbstrVal)
+                             ? (int32_t)wcstol(*v->pbstrVal, NULL, 10) : 0;
+        default: return 0;
+        }
+    }
     switch (v->vt) {
     case VT_I4: case VT_INT: case VT_UI4: case VT_UINT: return (int32_t)v->lVal;
     case VT_I2: return (int32_t)v->iVal;
@@ -430,10 +451,60 @@ static int32_t memArgIsMissing(VARIANT* v) {
     return (!v || v->vt == VT_ERROR || v->vt == VT_EMPTY);
 }
 
+static const wchar_t* memArgStr(VARIANT* v);
+
+/* 数值→文本: 按 VB6 CStr 的口径 (整数值不带小数点, 其余去掉尾零)。 */
+static const wchar_t* memFmtReal(wchar_t* buf, double d, int digits) {
+    if (d == (double)(long long)d && d > -1e15 && d < 1e15) {
+        _snwprintf(buf, 319, L"%lld", (long long)d);
+        return buf;
+    }
+    wchar_t fmt[16];
+    _snwprintf(fmt, 15, L"%%.%dg", digits);
+    _snwprintf(buf, 319, fmt, d);
+    return buf;
+}
+
 static const wchar_t* memArgStr(VARIANT* v) {
     if (!v) return NULL;
     if (v->vt == VT_BSTR) return v->bstrVal;
-    return NULL;
+    /* filterList 刀: **非串档的文本赋值**。`itm.SubItems(1) = 21` 在 VB6 里就是文本 "21"
+     * (Text 属性一律按 CStr 口径收)。旧口径只认 VT_BSTR, 其余档返 NULL ⇒
+     * SetItemSub 拿到空串 ⇒ filterList 的 id 列整列空白, 而 t(1) 里确实是 21/55/66。
+     * ⚠ 这里**不能**用 oleaut32 的 VariantChangeType 兜底: 实测 `Set li.Tag = Me`
+     * (VT_DISPATCH 递进一个 String 形参) 在 OLE 内部直接 0xC0000005 (filterList
+     * Form1 演示刀, verify24)。改成自己按标签转, 认不出的档一律返 NULL (调用点当空串)。 */
+    static wchar_t conv[320];
+    conv[0] = 0;
+    VARTYPE t = (VARTYPE)(v->vt & VT_TYPEMASK);
+    if (v->vt & VT_BYREF) {
+        switch (t) {
+        case VT_BSTR:  return v->pbstrVal ? *v->pbstrVal : NULL;
+        case VT_VARIANT: return v->pvarVal ? memArgStr(v->pvarVal) : NULL;
+        case VT_I2:    if (!v->piVal)  return NULL; _snwprintf(conv, 319, L"%d",  (int)*v->piVal);  return conv;
+        case VT_I4:    if (!v->plVal)  return NULL; _snwprintf(conv, 319, L"%d",  (int)*v->plVal);  return conv;
+        case VT_I8:    if (!v->pllVal) return NULL; _snwprintf(conv, 319, L"%lld", (long long)*v->pllVal); return conv;
+        case VT_UI1:   if (!v->pbVal)  return NULL; _snwprintf(conv, 319, L"%u",  (unsigned)*v->pbVal);  return conv;
+        case VT_UI2:   if (!v->puiVal) return NULL; _snwprintf(conv, 319, L"%u",  (unsigned)*v->puiVal); return conv;
+        case VT_UI4:   if (!v->pulVal) return NULL; _snwprintf(conv, 319, L"%u",  (unsigned)*v->pulVal); return conv;
+        case VT_R4:    if (!v->pfltVal) return NULL; return memFmtReal(conv, (double)*v->pfltVal, 7);
+        case VT_R8:    if (!v->pdblVal) return NULL; return memFmtReal(conv, *v->pdblVal, 15);
+        case VT_BOOL:  if (!v->pboolVal) return NULL; return (*v->pboolVal ? L"True" : L"False");
+        default: return NULL;
+        }
+    }
+    switch (t) {
+    case VT_I2:   _snwprintf(conv, 319, L"%d", (int)v->iVal);  return conv;
+    case VT_I4:   _snwprintf(conv, 319, L"%d", (int)v->lVal);  return conv;
+    case VT_I8:   _snwprintf(conv, 319, L"%lld", (long long)v->llVal); return conv;
+    case VT_UI1:  _snwprintf(conv, 319, L"%u", (unsigned)v->bVal);  return conv;
+    case VT_UI2:  _snwprintf(conv, 319, L"%u", (unsigned)v->uiVal); return conv;
+    case VT_UI4:  _snwprintf(conv, 319, L"%u", (unsigned)v->ulVal); return conv;
+    case VT_R4:   return memFmtReal(conv, (double)v->fltVal, 7);
+    case VT_R8:   return memFmtReal(conv, v->dblVal, 15);
+    case VT_BOOL: return (v->boolVal ? L"True" : L"False");
+    default: return NULL;
+    }
 }
 
 // 实参当成"下标或 Key"解析。

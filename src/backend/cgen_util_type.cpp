@@ -3049,11 +3049,42 @@ std::string CCodeGen::narrowCheckAssign(Expr* target, Expr* value,
 std::string CCodeGen::variantSlotElemRead(const std::string& slotArg,
                                           const std::vector<ExprPtr>& positional) {
     std::vector<std::string> idxs;
+    std::vector<std::string> rawIdxs;
+    bool anyAmbiguousIdx = false;
     for (const auto& e : positional) {
         if (!e) continue;
         emitExpr(*e);
+        // filterList 刀: 先留一份**未转档**的原文 + 问一次静态档。
+        // VB6 的数组下标只能是数值 ⇒ 实参里出现 String（字面量/已知串）就肯定不是下标，
+        // 而是「对象当集合用」的**默认成员调用**: `rs("name")` = `rs.Fields("name")`
+        //   (Field 对象) → 作为值用再取它的默认属性 `.Value`。
+        // 下标档是 Variant/Unknown 时**静态也分不出** (filterList 的 x 就是 Variant,
+        // 装的是 "name") ⇒ 交运行期判档出口 vb6_VariantSlotIndexGet。
+        // 旧口径一律发 vb6_VariantArrayGet(槽, vb6_VariantToLong(x)): "name" 被转成 0
+        // 而槽里装的是对象 ⇒ 抛错误 9; filterList 的 LoadRecordset 整圈被
+        // On Error Resume Next 吞掉 ⇒ 列头有了、行数恒为 0。
+        std::string rawText = lastExpr_;
+        rawIdxs.push_back(rawText);
+        const Vb6Type idxT = inferExprType(*e);
+        if (idxT == Vb6Type::String || idxT == Vb6Type::Variant || idxT == Vb6Type::Unknown)
+            anyAmbiguousIdx = true;
         // Fix 084o: 索引为 Variant 时转 Long (这些出口的形参都是 int32_t)
         idxs.push_back(toLongIfVariant(std::move(lastExpr_), e.get()));
+    }
+    if (anyAmbiguousIdx && !rawIdxs.empty()) {
+        // 两条并行: args（ComPackValue 打包，默认成员调用用）+ idxs（转 Long，数组用）。
+        // 实参原文可能是 BSTR / 变量 / 字面量 —— ComPackValue 只吃 VARIANT 那一档，
+        // 所以先过 vb6_VariantFromValue。判档与两条路的收尾都在 RTL 那一处。
+        std::string packed;
+        std::string longs;
+        for (size_t k = 0; k < rawIdxs.size(); k++) {
+            if (k) { packed += ", "; longs += ", "; }
+            packed += "vb6_ComPackValue(vb6_VariantFromValue(" + rawIdxs[k] + "))";
+            longs  += idxs[k];
+        }
+        return std::string("vb6_VariantSlotIndexGet(") + slotArg + ", "
+               + std::to_string(rawIdxs.size())
+               + ", (void*[]){" + packed + "}, (int32_t[]){" + longs + "})";
     }
     if (idxs.size() <= 1) {
         return "vb6_VariantArrayGet(" + slotArg + ", " + (idxs.empty()
@@ -3085,6 +3116,10 @@ const SlotElemForms kSlotElemForms[] = {
 } // namespace
 
 bool CCodeGen::isVariantSlotElemRead(const std::string& text) const {
+    // filterList 刀: 运行期判档读也算「槽元素读」—— 它按值交回 vb6_VARIANT, 与上表
+    // 那两枚同形。不建 add/set 兄弟 (写路径没有对象默认成员这一说), 所以不往表里添。
+    if (text.compare(0, std::char_traits<char>::length("vb6_VariantSlotIndexGet("),
+                     "vb6_VariantSlotIndexGet(") == 0) return true;
     for (const auto& f : kSlotElemForms)
         if (text.compare(0, std::char_traits<char>::length(f.get), f.get) == 0) return true;
     return false;

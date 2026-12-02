@@ -7372,6 +7372,22 @@ if ($Category -in @("all", "run", "vbp")) {
         'o_Tags'
     )
 
+    # filterList 刀 (第 349 格): 无型数组回写 (push 家族) / 按 CLSID 建对象的 TypeName /
+    # 对象变量递进无型 ByRef 形参。三枚的真 VB6 读数见各夹具头注释。
+    $b615Needles = @("615-a=2|0|11,22,33", "615-b=1|a,b|String", "615-c=1|x|42|Integer",
+                     "615-d=0|after-erase")
+    Test-Vbp 'b615_push_variant_array' "$Tests\b615_push_variant_array\B615.vbp" $b615Needles
+    Test-Vbp 'b615_push_variant_array_x86' "$Tests\b615_push_variant_array\B615.vbp" $b615Needles -Arch "x86"
+
+    $b616Needles = @("616-a=Dictionary", "616-b=Dictionary|1", "616-c=Nothing", "616-d=Dictionary|9")
+    Test-Vbp 'b616_typename_newobject' "$Tests\b616_typename_newobject\B616.vbp" $b616Needles
+    Test-Vbp 'b616_typename_newobject_x86' "$Tests\b616_typename_newobject\B616.vbp" $b616Needles -Arch "x86"
+
+    $b617Needles = @("617-in-vt=9|tn=Dictionary", "617-a=1|7", "617-b=2|2|7",
+                     "617-untyped-vt=9|tn=Dictionary", "617-c=Dictionary")
+    Test-Vbp 'b617_object_byref_variant' "$Tests\b617_object_byref_variant\B617.vbp" $b617Needles
+    Test-Vbp 'b617_object_byref_variant_x86' "$Tests\b617_object_byref_variant\B617.vbp" $b617Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

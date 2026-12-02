@@ -245,6 +245,16 @@ static inline vb6_VARIANT vb6_VariantArray(void* _arr) {
     v.vt = (vb6_vartype)vb6_SaVtOfArrayPtr(_arr); v.parray = (struct vb6_SafeArray1D*)_arr; return v;
 }
 
+/* 账 §B161 补 (filterList 刀): ByRef Variant 数组实参的**回写**口。
+
+   VB6 里 `Sub push(ary, Value)` 里的 `ReDim Preserve ary(...)` 改的就是调用方那一枚
+   （filterList 源码原话：this modifies parent ary object）。C 侧装箱走的是
+   vb6_VariantArrayCopy（深拷副本），被调方 ReDim 的是**副本** —— 调用行之后必须把
+   副本里的描述符交回调用方槽，否则调用方的数组永不长大（实测 filterList：列头空、0 行）。
+   交回即转移所有权：旧描述符若与新的不是同一枚就销毁（副本档恒不是），
+   被调方把数组 Erase 掉时 fresh 为 NULL，调用方槽也跟着置空 —— 与 VB6 同口径。 */
+void vb6_VariantArrayWriteBack(vb6_VARIANT* v, struct vb6_SafeArray1D** slot);
+
 // Fix 024: Variant containing a Byte (VT_UI1)
 static inline vb6_VARIANT vb6_VariantByte(uint8_t val) {
     vb6_VARIANT v; memset(&v, 0, sizeof(v));
@@ -466,6 +476,13 @@ void vb6_VariantArraySet(vb6_VARIANT* v, int32_t index, vb6_VARIANT val);
 // 上下界与错误 9 由 vb6rtl_array.h 那唯一一枚 vb6_SaNdElemPtr 管。
 vb6_VARIANT vb6_VariantArrayGetND(vb6_VARIANT* v, int32_t rank, ...);
 void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...);
+// filterList 刀: 「槽(下标…)」的运行期判档读 —— 槽是**对象**时按 VB6 语义走
+// 默认成员调用 + 默认属性值 (`rs("name")`)，否则走上面的数组读。
+// 只在**下标档不是数值**（Variant / Unknown）时由 variantSlotElemRead 发出。
+// argc/idxs 两条并行: idxs 是转成 Long 的那一份 (数组用), args_void 是打包的
+// ComPackValue 数组 (默认成员调用用) —— 同一组实参的两副面孔。
+vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_void,
+                                    const int32_t* idxs);
 // Fix 084f: Variant 数组嵌套索引按值版本 — vGateway(lIdx)(0) 中内层
 // vb6_VariantArrayGet(&vGateway, lIdx) 返回 vb6_VARIANT 值(非左值无法取地址),
 // 此函数按值接收后再按索引取元素, 替代非法的 (vb6_VARIANT){...} 复合字面量.

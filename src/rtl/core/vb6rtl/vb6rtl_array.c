@@ -132,6 +132,59 @@ vb6_SafeArray1D* vb6_SafeArrayReDim1D(vb6_safearray_elemtype elemType,
     return arr;
 }
 
+/* filterList 刀: Variant 目标的 ReDim 保留档。
+   VB6 里 ReDim 改不了数组的**元素类型** —— `Sub push(ary, v)` 的 `ReDim ary(0)` 在
+   ary 持着调用方的 String() 时仍是 String()。C 侧旧口径写死 vb6_sa_variant，
+   调用方（`Dim f() As String`）拿回去之后按 BSTR 步长读到的就是别的槽。
+   旧描述符由本函数销毁，调用方不要再 Destroy 一次 (与旧的非 preserve 那发等价)。 */
+vb6_SafeArray1D* vb6_SafeArrayReDim1D_Keep(vb6_SafeArray1D* arr,
+    int32_t lBound, int32_t uBound) {
+    vb6_safearray_elemtype t = arr ? arr->elemType : vb6_sa_variant;
+    if (t == vb6_sa_udt) t = vb6_sa_variant;  /* UDT 尺寸只在描述符里, 这条路不接 */
+    vb6_SafeArray1D* fresh = vb6_SafeArrayReDim1D(t, lBound, uBound);
+    if (arr && arr != fresh) vb6_SafeArrayDestroy1D(arr);
+    return fresh;
+}
+
+/* filterList 刀: Variant 目标的 ReDim —— 元素档认三处:
+     ① 描述符在 → 问描述符 (权威)
+     ② 描述符不在但**标签**带着元素码 → 问标签 (`Dim f() As String` 未分配时，
+        调用点用 vb6_VariantArrayTyped 装箱，VT_BSTR 就在标签里)
+     ③ 都没有 → variant 兜底 (旧口径)
+   VB6 不允许 ReDim 改掉数组的元素类型，而旧口径对 Variant 目标写死 variant：
+   filterList 的 `Sub push(ary, v)` 于是把调用方的 String() 变成 Variant()，
+   调用方 `For Each x In f` 按 BSTR 步长读 → AV 0x4。
+   `ReDim` 与 `ReDim Preserve` 共用这一份判定；标签一律按元素档重打。 */
+static vb6_safearray_elemtype vb6_SaElemTypeOfVariantTarget(vb6_VARIANT* v, vb6_SafeArray1D* arr) {
+    if (arr) return arr->elemType;
+    if (v && ((uint16_t)v->vt & (uint16_t)vb6_vtArray)) {
+        VARTYPE e = (VARTYPE)((uint16_t)v->vt & ~(uint16_t)vb6_vtArray);
+        if (e != VT_EMPTY) return vb6_SaElemTypeFromVt(e);
+    }
+    return vb6_sa_variant;
+}
+
+void vb6_VariantArrayReDimPreserve(vb6_VARIANT* v, int32_t lBound, int32_t uBound) {
+    if (!v) return;
+    vb6_SafeArray1D* arr = ((uint16_t)v->vt & (uint16_t)vb6_vtArray) ? v->parray : NULL;
+    vb6_safearray_elemtype t = vb6_SaElemTypeOfVariantTarget(v, arr);
+    if (t == vb6_sa_udt) t = vb6_sa_variant;
+    arr = vb6_SafeArrayReDimPreserve1D_T(t, arr, lBound, uBound);
+    v->vt = (vb6_vartype)((uint16_t)vb6_vtArray | (uint16_t)vb6_SaVtFromElemType(t));
+    v->parray = arr;
+}
+
+void vb6_VariantArrayReDim(vb6_VARIANT* v, int32_t lBound, int32_t uBound) {
+    if (!v) return;
+    vb6_SafeArray1D* arr = ((uint16_t)v->vt & (uint16_t)vb6_vtArray) ? v->parray : NULL;
+    vb6_safearray_elemtype t = vb6_SaElemTypeOfVariantTarget(v, arr);
+    if (t == vb6_sa_udt) t = vb6_sa_variant;
+    vb6_SafeArray1D* fresh = vb6_SafeArrayReDim1D(t, lBound, uBound);
+    if (arr && arr != fresh) vb6_SafeArrayDestroy1D(arr);
+    v->vt = (vb6_vartype)((uint16_t)vb6_vtArray | (uint16_t)vb6_SaVtFromElemType(t));
+    v->parray = fresh;
+}
+
 // §11.232 (第二百五十刀): 定长串数组的出厂值。元素是 BSTR 槽, 初值 = N 个 NUL
 // (与标量 vb6_BSTR_FixedSTR 同一口径, 真机 P363 C1: Len=5 / Asc=0)。data 是 calloc
 // 出来的, 槽里本来是 NULL, 所以这里直接写, 不需要先 free。
@@ -189,6 +242,12 @@ vb6_SafeArray1D* vb6_SafeArrayReDimPreserve1D_T(vb6_safearray_elemtype elemType,
     // vb6_sa_elem_size 会返回 0 → calloc(n, 0) 拿到一个**非空但零长**的指针,
     // 后续按 VB6_SA_AT(UDT,…) 写入就是纯堆越界。回落 variant (只多分配不少分配)。
     if (elemType == vb6_sa_udt) elemType = vb6_sa_variant;
+
+    // 保留档 (filterList 刀): 「Variant 目标」那一格交进来的哨兵 —— 按载体里已经
+    // 躺着的那一档重建。VB6 不允许 ReDim 改掉数组的元素类型, 旧口径写死 variant
+    // 会把调用方的 String() 变成 Variant() (实测 push 回写后 `For Each x In f`
+    // 按 BSTR 步长读 → AV 0x4)。arr 为空 (首次 ReDim) 仍按 variant。
+    if (elemType == vb6_sa_keep) elemType = arr ? arr->elemType : vb6_sa_variant;
 
     // 首次 ReDim (arr == NULL): 按**调用方给的**元素类型建, 不再猜。
     if (!arr) return vb6_SafeArrayReDim1D(elemType, newLBound, newUBound);
@@ -393,6 +452,29 @@ vb6_VARIANT vb6_VariantArrayCopy(void* _arr) {
         if (c) _arr = c;
     }
     return vb6_VariantArray(_arr);
+}
+
+/* 账 §B161 补 (filterList 刀): ByRef Variant 数组实参的**回写**。
+
+   场景: `Private Sub push(ary, Value)` 里 `ReDim Preserve ary(...)` / `ary(UBound) = Value`
+   —— VB6 改的就是调用方那一枚数组（filterList 源码原话：this modifies parent ary object）。
+   C 侧实参站把数组装成临时 Variant 时走上面的 vb6_VariantArrayCopy（深拷副本），
+   被调方 ReDim 的是**副本**，所以调用行之后必须把副本交回调用方槽；
+   否则调用方那一格永远不长（实测：push f 后 UBound(f) 报 9，filterList 列头空、0 行）。
+
+   所有权: 交回即转移 —— 返回后 Variant 清成 Empty（随后的 vb6_VariantClear 是空操作）；
+   调用方旧描述符与新的不是同一枚就销毁（深拷档恒成立）；被调方把数组 Erase 掉时
+   fresh 为 NULL，调用方槽也跟着置空（与 VB6 同口径）。 */
+void vb6_VariantArrayWriteBack(vb6_VARIANT* v, struct vb6_SafeArray1D** slot) {
+    if (!slot) return;
+    struct vb6_SafeArray1D* fresh = NULL;
+    if (v) {
+        if ((uint16_t)v->vt & (uint16_t)vb6_vtArray) fresh = v->parray;
+        v->vt = (vb6_vartype)vb6_vtEmpty;
+        v->parray = NULL;
+    }
+    if (*slot && *slot != fresh) vb6_SafeArrayDestroy1D(*slot);
+    *slot = fresh;
 }
 
 /* 账 §11.180 (第一百九十七刀): **带类型的装箱口**。参差只在**描述符不在**那一支:

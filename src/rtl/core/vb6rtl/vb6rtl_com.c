@@ -576,6 +576,39 @@ void* vb6_VariantToObject(vb6_VARIANT* v) {
     return NULL;
 }
 
+/* filterList 刀: `槽(下标…)` 的**运行期判档**入口。
+   VB6 里这枚槽既可能是数组、也可能是对象 —— `rs("name")` 的 VB6 语义是
+   「默认成员带实参调一次 (Fields("name") → Field 对象) → 作为值用再取它的默认属性
+   (.Value)」。静态分不出来: filterList 的 `For Each x In f: push t, rs(x)` 里 x 是
+   Variant, 装的是 "name" 还是数字要跑起来才知道。旧口径一律发数组读
+   (vb6_VariantArrayGet(槽, vb6_VariantToLong(x))) ⇒ "name" 被转成 0、槽里是对象
+   ⇒ 抛错误 9, 外层 On Error Resume Next 吞掉 ⇒ 列头有、行数恒为 0。
+   判据只看运行期: ① 槽是对象 ⇒ 默认成员调用 + 默认值;
+                   ② 否则 ⇒ 既有数组读 (1 枚 Get / 2+ 枚 GetND)。
+   发码侧只在**下标档不是数值** (Variant / Unknown) 时走这一枚 —— 数值下标逐字节不动。 */
+vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_void,
+                                    const int32_t* idxs) {
+    if (!v) return vb6_VariantEmpty();
+    void* obj = vb6_VariantToObject(v);
+    if (obj) {
+        return vb6_VariantFromComResult(
+            vb6_ComGetDefaultValue(vb6_ComCallObjectDefault(obj, args_void, argc)));
+    }
+    if (argc <= 1) return vb6_VariantArrayGet(v, argc == 1 ? idxs[0] : 0);
+    /* 多维: GetND 是变参出口, 这里按秩数展开 (VB6 上限 60, 实语料里 2~4 占绝大多数;
+       超出 8 维回落一维口径, 不猜)。 */
+    switch (argc) {
+        case 2: return vb6_VariantArrayGetND(v, 2, idxs[0], idxs[1]);
+        case 3: return vb6_VariantArrayGetND(v, 3, idxs[0], idxs[1], idxs[2]);
+        case 4: return vb6_VariantArrayGetND(v, 4, idxs[0], idxs[1], idxs[2], idxs[3]);
+        case 5: return vb6_VariantArrayGetND(v, 5, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4]);
+        case 6: return vb6_VariantArrayGetND(v, 6, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], idxs[5]);
+        case 7: return vb6_VariantArrayGetND(v, 7, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], idxs[5], idxs[6]);
+        case 8: return vb6_VariantArrayGetND(v, 8, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], idxs[5], idxs[6], idxs[7]);
+        default: return vb6_VariantArrayGet(v, idxs[0]);
+    }
+}
+
 /* P3 缺口① (§D 已修复条): `Set <对象> = <整只 VARIANT 里是 SafeArray>` —— VB6 实测 424
  * Object required (见 .build/vb6base/READINGS.md P1 表 T2/T4/T9)。
  * 判据只看**运行期** vt 的阵列位, 所以 `Set x = <普通 Variant>` 的既有行为一字不动;

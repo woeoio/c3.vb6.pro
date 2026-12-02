@@ -31,7 +31,13 @@ typedef enum vb6_safearray_elemtype {
     vb6_sa_ptr   = 9,   // void* (对象引用)
     vb6_sa_currency = 10, // int64_t (VB6 Currency: value*10000)
     vb6_sa_udt    = 11,   // UDT (elemSize set externally)
-    vb6_sa_date   = 12,   // double (OLE 日期序列号) —— 与 vb6_sa_double 同宽同布局, 只差标签
+    vb6_sa_date   = 12,   /* double (OLE 日期序列号) —— 与 vb6_sa_double 同宽同布局, 只差标签 */
+    /* ReDim 的**保留档** 哨兵: 「按载体里已经躺着的那一档元素类型重建」。
+       只给「目标是 Variant / 无类型形参」那一格用 —— VB6 不允许 ReDim 改掉数组的
+       元素类型, 而 C 侧旧口径对 Variant 目标写死 vb6_sa_variant, 于是
+       `Sub push(ary, v)` 里 `ReDim Preserve ary(...)` 把调用方的 String() 变成
+       Variant() ⇒ 调用方 `For Each x In f` 按 BSTR 步长读 → 读到别的槽 (实测 AV 0x4)。 */
+    vb6_sa_keep   = 13,
 } vb6_safearray_elemtype;
 
 // 一维数组描述符 (VB6绝大多数用例是一维)
@@ -163,6 +169,20 @@ vb6_SafeArray1D* vb6_SafeArrayReDim1D(vb6_safearray_elemtype elemType,
 // UDT版ReDim: elemSize由调用方提供 (用于UDT动态数组)
 vb6_SafeArray1D* vb6_SafeArrayReDim1D_Udt(int32_t elemSize,
     int32_t lBound, int32_t uBound);
+
+// ReDim (不保留数据) 的**保留档**: 按 arr 现有的元素类型重建, arr 为空时按 variant。
+// 给「目标是无类型 Variant 形参 / Variant 变量」那一格用 —— VB6 不允许 ReDim 改掉
+// 数组的元素类型（`Sub push(ary, v)` 里 `ReDim ary(0)` 仍得把调用方的 String() 留住）。
+// 旧载体由本函数内部销毁，调用方**不要**再 Destroy 一次。
+vb6_SafeArray1D* vb6_SafeArrayReDim1D_Keep(vb6_SafeArray1D* arr,
+    int32_t lBound, int32_t uBound);
+
+// filterList 刀: Variant 目标的 ReDim / ReDim Preserve —— 元素档认「描述符 → 标签 → variant」。
+// 发码侧对「目标是 Variant 变量 / 无类型形参」那一格改走这两枚；旧形状
+// `v = vb6_VariantFromValue(...)` 在载体未分配时把声明档丢了（`Dim f() As String` →
+// Variant()），回写之后调用方按 BSTR 步长读 → AV 0x4。
+void vb6_VariantArrayReDimPreserve(vb6_VARIANT* v, int32_t lBound, int32_t uBound);
+void vb6_VariantArrayReDim(vb6_VARIANT* v, int32_t lBound, int32_t uBound);
 
 // ReDim Preserve: 保留原有数据, 调整大小。
 // ⚠ elemType 形参不是冗余 —— 它决定**元素步长**, 而步长是运行期唯一的真相来源。
