@@ -21256,3 +21256,105 @@ vb6_VariantToObjectVal(vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_lvFilter,
 - `rebless_emit_manifest.ps1` 干跑：1131 行逐行相同（哈希不同 0 / 缺席 0 / 多出 0）——
   §11.295~§11.298 四刀对全语料是**零漂移**，不必登记。
 
+
+## §11.299（第三百一十九刀）`.ctl` 设计面的 ListView 真建窗 + ListItem 成员补齐
+
+filterList 的 52 条 C 错误清零之后，表格仍然**不显示**：`.frm` 上的控件是真控，`.ctl`
+设计面上的 ListView 却只在 `emitFormFramework` 那条路登记过，`.ctl` 自带的初始化路
+（`emitDesignerControlDecls`）没登记 `listViewVars_`，于是 `lv.ColumnHeaders` /
+`lv.ListItems` 全部落到 C29-7 的退化支，产物里没有任何一条建列/建行的调用。
+
+改三处：
+
+1. `uc_host.c` + `vb6forms_controls.h`：新增 `vb6_UC_CreateDesignListView(...)`，与
+   `vb6_CreateControl` 同口径建 `SysListView32`，并把 View / GridLines / FullRowSelect /
+   MultiSelect / CheckBoxes / HideColumnHeaders / AllowColumnReorder / LabelEdit 一次灌完。
+2. `cgen_form.cpp` `emitDesignerControlDecls`：`listViewVars_` 递归登记（`.ctl` 路也登记）。
+3. `cgen_state.inc` `isObjectReturningCallText293`：认 `vb6_ListView_ListItems(` /
+   `vb6_ListView_ColumnHeaders(` 前缀 —— 它们交的是 `void*` 集合对象，再包
+   `VariantToObjectVal` 就是 C2440。
+
+成员对象（`vb6forms_memberobj.c`）按 Key/SubItems 同口径补齐：
+
+- `kListItemNames` 加 `Tag / ListSubItems / ForeColor`；新增 `VB6_MEMK_LISTSUBITEM 9`、
+  `VB6_MEMCK_LISTSUBITEMS 7`。
+- `Vb6MemObj / Vb6MemColl / Vb6MemEnum` 各加 `index2`（子条目→行下标），
+  `kListSubItemNames` = `Text / Index / Key / ForeColor / Bold / ToolTipText`。
+- `memCollCount / memEnumNew / memCollAdd / memCollRemove / memCollClear` 全体加 `index2`。
+- `Clear / Remove` **必须自己落 case**：default 支是 ImageList，会把 HWND 当实例写坏堆。
+
+`Vb6LVItem` 同时加 `foreColor / subFore / subForeCap`，配套
+`GetItemTag/SetItemTag`、`GetItemForeColor/SetItemForeColor`、
+`GetItemSubForeColor/SetItemSubForeColor`、`AddSubItem`、`ClearItemSubs`、`RemoveItemSub`。
+**ForeColor 存得住读得回，暂不画**（comctl32 要 `NM_CUSTOMDRAW`，与 Button.Width 同一条
+「请求值≠实测值」取舍）。
+
+### 验收
+
+- filterList x86：`SysListView32 vis=True items=13 cols=5`，截图 5 列表格 + 13 行。
+- 形状门：1131 行逐行相同（零漂移）。
+
+## §11.300（第三百二十刀）`With` 块里的前导点成员：`-N` 只能是调用的负数首参
+
+`.temp/k346/uc1`（ucChartArea）报运行期 **438**：`With c: .Add -10` 被语句级
+「负数首参折叠」判据漏掉 —— 那条判据只认 `MemberAccessExpr`，而 `With` 块里的 `.Add`
+是 `WithMemberExpr`，语义等价、判据不认，于是发出
+`(vb6_ComGetIntProp(with,L"Add") - 10);`：先把 `Add` 当属性读（对象没有这个属性 ⇒ 438），
+再减 10。
+
+改：`parser_stmt_assign.cpp` 三处折叠判据统一加 `ASTNodeKind::WithMemberExpr`。
+
+### 验收
+
+- 新夹具 `tests/b319_with_neg_first_arg/`（x64 + x86 双列进 `run_tests.ps1`）：
+  `B319-1=-10 / -2=-15 / -3=7 / COUNT=3 / -4=-3 / DONE` 全过。
+- ucChartArea 修后 `rc=0`、`alive=True title=Form1`（681×487 截图）；此前 438 + 空白窗。
+- `check_uc_scale_units.ps1` 落戳 11 → 12（§11.299 新增第六条 `CreateDesign*` 路）。
+
+## §11.301（第三百二十一~二十四刀）dev 分支 GA 三处红灯收口
+
+`dev` 最近一次 GA 是红的，逐格归因：
+
+### 一、`statusbar_panel_hm`：inline `memSetI4(out, p->index)` 6 → 7
+
+第 7 处是 §11.299 的 `ListSubItem`。它按位置活着（行下标在 `index2`、子列下标在 `index`），
+**没有可问的 getter**，报自己的下标就是正确答案 —— 与「又抄了一份 Panel.Index」不是一回事。
+本机 PASS（inline=7）。
+
+### 二、形状门：新夹具 2 行 + 存量 1 行
+
+- `tests/b319_with_neg_first_arg/` 两行（`B319Main.bas` / `B319Res.vbp`）登记；
+  纯 `.bas/.vbp` 不读机器状态，且同一次复算里 1131 行存量逐行相同，只报这 2 行
+  「新增未登记」，故哈希取自本机复算。`check_manifest_coverage` 现在
+  inputs=1133 / registered=1133 / sets equal。
+- `2020/ucChartArea/Proyecto1.vbp` 1 行**真变了**：同一份 `.vbp` 里 `Form1.frm:53/64`
+  正是 `.Add -10` / `.Add -15`，旧形状 `(vb6_ComGetIntProp(with,L"Add") - 10)`，
+  新形状「调用 + 负数首参」—— 就是 §11.300 想要的形状。按 CI 那台二进制自己交回的清单
+  登记（`rebless -Bless`：数据行 1133 / 改写 1 / 新增 0 / 退场 0，复算全绿）。
+- 本机复算另有 7 行差异（`b132_typedcom_local_scope`、`ctrlmscomm`、
+  `TeeChartChartDisplay`、`guisample` ×3、`ucChartArea`）：前六个都引用了
+  **本机注册表里的类型库**，发码随机器变；这些行一律不动，清单的权威是 CI 那台。
+
+### 三、`extender_global_census`：先修「看不见」，再修「内存炸弹」
+
+CI 上这条门只回显 `Emitting 12 ...`，原因被 host 表挤出了包装器的前 6 行。改成
+**先攒后发、失败时 violations 在最前**之后，第二次跑就看见了真话：
+
+```
+FAIL tests\photodemon\PhotoDemon.vbp : emitted 0 bytes (rc=-1073741819)
+```
+
+`0xC0000005`，本机同族表现是涨到 6GB+ 后 `bad allocation`。`tests/photodemon/` 是
+**第三方工程的 vendored 副本**（`emit_manifest.ps1` 里本来就按同一口径排除了它），
+整包 `--emit-c` 要 ~9.45GB，塞进 compile 作业的 `[STATIC]` 门里既是内存炸弹，
+对判据（发码里不许有裸 Extender 全局）又毫无增益。于是按同口径排除；去掉后仍是
+11 个 host，正向对照（channel 计数 > 0）照样成立。PhotoDemon 的发码问题走专用分支
+`probe/photodemon-emit`，不在本机、也不在这枚门里陪跑。
+
+### 验收
+
+- CI `46818876975`（head `14df9a26`）：**23/23 全绿**（Build / Baseline / 形状门 /
+  compile ×2 / vbp ×12 / bas ×2 / gui / syntax / asm / smoke）。
+- 提交链：`66f44191`（§11.299）→ `e383d95a`（§11.300）→ `a1ae1a3f`（落戳）→
+  `c05a1c7c`（三处红灯：statusbar + b319 登记 + 门输出顺序）→ `14df9a26`（ucChartArea
+  登记 + PhotoDemon 退出该门）。
