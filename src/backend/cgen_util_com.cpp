@@ -288,21 +288,34 @@ std::string CCodeGen::variantReceiverToObject(const std::string& objExpr) const 
     // 只认「裸名字」与它的两种 deref 形态 (`(*x)` = ByRef 形参读值, `me->x` = 类成员)。
     // 其余都是已经算好的对象表达式 (vb6_ComCallObject(...) 那一族), 那里没有槽要解。
     std::string name = objExpr;
+    bool viaMe = false;
     if (name.size() > 4 && name.compare(0, 2, "(*") == 0 && name.back() == ')')
         name = name.substr(2, name.size() - 3);
-    if (name.rfind("me->", 0) == 0) name = name.substr(4);
+    if (name.rfind("me->", 0) == 0) { name = name.substr(4); viaMe = true; }
     const std::string low = Symbol::toLower(name);
     if (low.empty() || !(std::isalpha((unsigned char)low[0]) || low[0] == '_')) return objExpr;
     for (char ch : low)
         if (!(std::isalnum((unsigned char)ch) || ch == '_')) return objExpr;
 
-    // 槽身份以**符号表里的 VB 类型**为准 (形参/局部/模块级同一把尺), 发码簿记
-    // (knownVariantVars_) 是补强 —— 两者任一说是 Variant 就包。
-    bool isVar = knownVariantVars_.count(low) > 0;
-    if (!isVar) {
-        const Symbol* s = symTab_.lookup(low);
-        if (!s) s = symTab_.lookupModule(low);
-        if (s && s->kind == SymbolKind::Variable && s->type == Vb6Type::Variant) isVar = true;
+    bool isVar = false;
+    const Symbol* s = viaMe ? symTab_.lookupModule(low) : symTab_.lookup(low);
+    if (!s) s = symTab_.lookupModule(low);
+    if (!s) s = symTab_.lookup(low);
+    if (s) {
+        // 槽身份只认**符号表里的 VB 类型**, 且必须不是「有类型名的槽」:
+        // `As IK3138` / `As K165Iface` 这类接口（或类）视槽在 C 侧是
+        // vb6_ivref_<I>* / 结构体, 包成 Variant 取对象就是 C2440/C2223。
+        // k3138 (`Private m_iv As IK3138`) 与 k165 (`Dim mv As K165Iface`) 都是
+        // 撞名/簿记里的扁名字表把它们当成了 Variant。
+        const bool typedSlot = !s->variableTypeName.empty() || !s->srcTypeName.empty();
+        const bool sameModule = s->sourceModule.empty() || moduleName_.empty()
+                             || Symbol::toLower(s->sourceModule) == Symbol::toLower(moduleName_);
+        if (s->kind == SymbolKind::Variable && s->type == Vb6Type::Variant
+            && !typedSlot && sameModule)
+            isVar = true;
+    } else {
+        // 符号表里查不到才退回发码簿记 (knownVariantVars_ 是扁平名字表, 只能当补强)。
+        isVar = knownVariantVars_.count(low) > 0;
     }
     if (!isVar) return objExpr;
     return "vb6_VariantToObjectVal(" + objExpr + ")";
