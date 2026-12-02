@@ -11484,7 +11484,7 @@ if ($Category -in @("all", "run", "vbp")) {
     #   旧 C3 产物(HEAD): A1.bg=0.349  A2.knobPngBlue=0     B.slider4PureBlack=4641 => FAIL
     # 对应三处差异: Picture1 内 UC 背景被刷成窗体底色 / 旋钮没画 .frx PNG / ucSlider1(4) 多一条黑条。
     Test-VbpBuild "ucSlider_2022" "$Tests\ucSlider_2022\Proyecto1.vbp" -Arch "x86" `
-        -PixelAssert @("guisample\ucslider_px.ps1")
+        -PixelAssert @("guisample\ucslider_px.ps1", "guisample\ucslider_wheel.ps1")
 
     # 第351格 (2026-12-02): ucSlider_2022 的 Declare/句柄变量完成 LongPtr 移植，x64 首次
     # 能在**同一份源码**上启动并拖动。修前 x64 两道必崩 (map 回查 + C3_CRASH_TRACE 取证):
@@ -11497,7 +11497,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # 判据与 x86 共用一份像素脚本, 读数应与真 VB6 对齐:
     #   A1.bg≈0.899 / A2.knobPngBlue≈1135 / B.slider4PureBlack=0 / D.dragGreen 1781→1781 top=256
     Test-VbpBuild "ucSlider_2022_x64" "$Tests\ucSlider_2022\Proyecto1.vbp" -Arch "x64" `
-        -PixelAssert @("guisample\ucslider_px.ps1")
+        -PixelAssert @("guisample\ucslider_px.ps1", "guisample\ucslider_wheel.ps1")
 
     # GifcontrolSource (2026-11-15 入册): 老 GIF 用户控件示例（ucGIF.ctl 74KB + 7 张 gif + 属性页）。
     # 它是全树十几处 "账 (prjNewAniGif …)" 的**真实来源**：`With ucGIF1 : .Move` 的 UC 成员发码、

@@ -253,19 +253,13 @@ End Sub
 
 
 Private Sub Form_Load()
-    ' clsSubClass 是 Paul Caton 的「自造 thunk」子类化: 它把一串 32 位机器码
-    ' (push ebp / mov ebx,imm32 / call [ebx+off] …) 写进 VirtualAlloc 的可执行页, 再把
-    ' 那段 thunk 的地址交给 SetWindowLong(GWL_WNDPROC)。这套手法在 x64 上无从移植 ——
-    ' 机器码本身是 32 位的, 且需要 vtable/栈帧的 32 位布局, 改 Long 为 LongPtr 也救不回来。
-    ' 因此 x64 编译直接跳过子类化 (只失去 Form/Picture1 的滚轮滚动转发); VB6 里 Win64
-    ' 未定义 = 0, 走原来的完整路径, 行为不变。
-#If Win64 = 0 Then
+    ' 子类化走 modSubclass 里的 comctl32 SetWindowSubclass (#410/#412/#413):
+    ' 32/64 位同一条路径, 不再有 32 位机器码 thunk, 也不需要 #If Win64 分支。
     Set cSubClass = New clsSubClass
     cSubClass.ssc_Subclass Me.hwnd
     cSubClass.ssc_AddMsg Me.hwnd, WM_MOUSEWHEEL, MSG_AFTER
     cSubClass.ssc_Subclass Picture1.hwnd
     cSubClass.ssc_AddMsg Picture1.hwnd, WM_MOUSEWHEEL, MSG_AFTER
-#End If
 End Sub
 
 Private Sub Form_MouseMove(Button As Integer, Shift As Integer, X As Single, Y As Single)

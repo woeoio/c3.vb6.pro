@@ -7,6 +7,7 @@ UserControl=LabelPlus.ctl
 PropertyPage=PropPagLP.pag
 Class=clsSubClass; clsSubClass.cls
 Module=modIOleInPlaceActiveObject; modIOleInPlaceActiveObject.bas
+Module=modSubclass; modSubclass.bas
 ResFile32="PD_icons.RES"
 Startup="Form1"
 HelpFile=""
