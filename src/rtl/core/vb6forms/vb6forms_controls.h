@@ -354,6 +354,9 @@ int32_t vb6_Host_Call(void* obj, const wchar_t* name, int32_t argc,
 // argv 与 vb6_Host_Call 同一形: vb6_VARIANT* 数组 (顺序参数)。
 void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv);
 void* vb6_UC_NewFont(void);
+/* 第三百五十五刀 (§B164): 独立字体的引用计数与析构。Release 返 1 = 这一发把它拆了。 */
+int32_t vb6_UC_FontAddRef(void* p);
+int32_t vb6_UC_FontRelease(void* p);
 /* 第一百一十七刀 (§11.99): 「这枚控件自己的字体」的晚绑定代理。
    与 vb6_UC_NewFont 的差别只有一处: 造完把八档用 vb6_Get/SetControlFont* 那六位主人
    的**读**侧填成控件现值, 并记下 owner（HWND）。此后:

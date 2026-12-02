@@ -1498,6 +1498,19 @@ void vb6_ReleaseObject(void** objPtr) {
         }
     }
 
+    /* 第三百五十五刀 (§B164 字体回收): 字体那一档同一个形状 —— 先问身份再放手。
+       改前它落到下面那条 Fix 191 判据上 (字体首字段是 BSTR, 不是 vtable), 只清指针
+       ⇒ 每枚独立字体漏一只 rec + 一只八档结构体。 */
+    {
+        extern int32_t vb6_uc_isFont(const void* p2);
+        extern int32_t vb6_UC_FontRelease(void* p2);
+        if (vb6_uc_isFont(*objPtr)) {
+            vb6_UC_FontRelease(*objPtr);
+            *objPtr = NULL;
+            return;
+        }
+    }
+
     /* Fix 191: 只有真是 COM 对象才谈得上 Release。VB6 里 `Set .OriginalIOleIPAO = Me`
      * 存的是接口的 COM 身份, 而生成码把类实例 `me` 直接塞进了接口字段, 于是
      * `Set ... = Nothing` 走到这里就是对 `me` 解引用 lpVtbl (VBFlexGridDemo 左键
@@ -1535,6 +1548,12 @@ void vb6_ComAddRefDispatch(void* p) {
         extern int32_t vb6_uc_isColl(const void* p2);
         extern void vb6_Collection_AddRef(void* p2);
         if (vb6_uc_isColl(p)) { vb6_Collection_AddRef(p); return; }
+    }
+    /* 与 vb6_ReleaseObject 的字体分支成对 (同一个判据, 同一枚出口)。 */
+    {
+        extern int32_t vb6_uc_isFont(const void* p3);
+        extern int32_t vb6_UC_FontAddRef(void* p3);
+        if (vb6_uc_isFont(p)) { vb6_UC_FontAddRef(p); return; }
     }
     if (!vb6_ComIsDispatchable(p)) return;
     IUnknown* pUnk = (IUnknown*)p;

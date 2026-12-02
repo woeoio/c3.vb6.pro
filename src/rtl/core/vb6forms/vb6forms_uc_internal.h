@@ -224,6 +224,10 @@ typedef struct vb6_UCFontRec {
        PropertyBag 里那枚)。有主人时读写都回落到 vb6_Get/SetControlFont* 那六位既有主人,
        于是 `.Font.Size` 读回控件设计期字号、写回落盘到窗口。 */
     void*  owner;
+    /* 第三百五十五刀 (§B164 字体回收): 独立字体 (owner == NULL) 的引用计数。
+       New 时 1; `Set b = a` 那一发 `vb6_ComAddRefDispatch` 加、`vb6_ReleaseObject` 减。
+       控件代理 (owner != NULL) 不加不减 —— 它的寿命由窗口环管, 与改前一字不差。 */
+    int32_t refs;
 } vb6_UCFontRec;
 
 
