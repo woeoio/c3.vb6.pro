@@ -1216,6 +1216,38 @@
         return false;
     }
 
+    // 账 §11.293: 这段文本是不是「返回对象的调用」。
+    //
+    // For Each 的集合、实参打包等站都需要区分「这枚表达式已经是对象指针」与
+    // 「这枚表达式是 VARIANT/值」—— 拿 void* 喂 `vb6_VariantToObjectVal` 就是 C2440。
+    // ⚠ 宿主伪对象要按**属性名**排（`Extender`/`Parent`/`Ambient`/`UserControl` …）：
+    // 它们的访问器也长成 `vb6_<具体UC名>_prop_get_Extender(`，按模块名前缀拦不住。
+    bool isObjectReturningCallText293(const std::string& expr) const {
+        if (expr.empty() || expr.back() != ')') return false;
+        if (expr.rfind("vb6_ComGetObjectProp(", 0) == 0
+            || expr.rfind("vb6_ComCallObject(", 0) == 0) return true;
+        if (expr.rfind("vb6_ComGetProp(", 0) == 0) return true;
+        if (expr.rfind("vb6_", 0) != 0) return false;
+        const size_t pg = expr.find("_prop_get_");
+        if (pg == std::string::npos) return false;
+        const size_t nameBegin = pg + 10;   // strlen("_prop_get_")
+        size_t nameEnd = nameBegin;
+        while (nameEnd < expr.size()
+               && (isalnum((unsigned char)expr[nameEnd]) || expr[nameEnd] == '_')) {
+            ++nameEnd;
+        }
+        std::string prop = expr.substr(nameBegin, nameEnd - nameBegin);
+        for (char& ch : prop) ch = (char)tolower((unsigned char)ch);
+        static const char* kHostPseudo293[] = {
+            "extender", "parent", "ambient", "usercontrol",
+            "controls", "parentcontrols",
+        };
+        for (const char* p : kHostPseudo293) {
+            if (prop == p) return false;
+        }
+        return true;
+    }
+
     // <vbeclipse> 账 #299 第二十一刀: "这枚成员集合的创建式是什么" —— 唯一一处答案。
     // 这张表以前在**三处**各写一遍 (resolveComValue / resolveComMarkerForPack /
     // cgen_expr_call_com_bind 的默认成员下标那一段)，而且每一处各缺几族: Panels 三处全缺

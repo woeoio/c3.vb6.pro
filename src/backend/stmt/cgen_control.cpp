@@ -487,10 +487,18 @@ void CCodeGen::visit(ForEachStmt& node) {
                 // 实测 filterList：`For Each li In lv.ListItems` ⇒
                 //   vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ComGetObjectProp(lv, L"ListItems")))
                 // 共 19 处。
-                const bool alreadyObjPtr = collExpr.rfind("vb6_ComGetObjectProp(", 0) == 0
-                                        || collExpr.rfind("vb6_ComCallObject(", 0) == 0;
-                collExpr = alreadyObjPtr ? collExpr
-                                         : "vb6_VariantToObjectVal(" + collExpr + ")";
+                // 账 §11.293: 集合表达式已经是**对象指针**时不能再套 VariantToObjectVal。
+                // 判据统一走 isObjectReturningCallText293（按属性名排宿主伪对象；
+                // `vb6_ComGetProp(` 改走同参的 `vb6_ComGetObjectProp(`）。
+                // 实测 filterList：`For Each li In currentLV.ListItems` /
+                //   `For Each li In lvFilter.ListItems` ⇒ C2440（void* → vb6_VARIANT）。
+                const bool isComGetProp293 = collExpr.rfind("vb6_ComGetProp(", 0) == 0;
+                if (isComGetProp293) {
+                    collExpr = "vb6_ComGetObjectProp" + collExpr.substr(strlen("vb6_ComGetProp"));
+                }
+                collExpr = isObjectReturningCallText293(collExpr)
+                             ? collExpr
+                             : "vb6_VariantToObjectVal(" + collExpr + ")";
             }
         }
         if (collIsProjectClass247) {
