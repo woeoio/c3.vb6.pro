@@ -417,6 +417,13 @@ std::string CCodeGen::wrapConstArgForByRef(const std::string& argVal, Vb6Type pa
         }
     }
     if (isStringConstIdent(argVal)) {
+        /* filterList 刀: String 形参收到一枚**按值交回的 vb6_VARIANT**（槽元素读 /
+         * 运行期判档读）时不能按字面量直接初始化 BSTR —— 实测 VBFlexGridDemo x86:
+         * `(&(BSTR){vb6_VariantSlotIndexGet(...)})` 就是 C2440（VBFlexGrid.c:12106）。
+         * 走 RTL 的 Variant→BSTR 那一条，语义也正是 VB6 的 CStr 口径。 */
+        if (isVariantSlotElemRead(argVal)) {
+            return "(&(BSTR){vb6_VariantToString(" + argVal + ")})";
+        }
         return "(&(BSTR){" + argVal + "})";
     }
     std::string cType = mapType(paramVb6Type);

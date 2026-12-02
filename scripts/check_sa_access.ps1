@@ -381,13 +381,14 @@ foreach ($f in $beFiles) {
         if ($line.Contains("vb6_sa_variant")) { $saVariant += ($f.Name + ":" + $ln) }
     }
 }
-if ($saVariant.Count -ne 3) {
+if ($saVariant.Count -ne 2) {
     $bad += ("A9 src/backend 非注释里的 vb6_sa_variant 字面量 = " + $saVariant.Count +
-             " (恰好 3: 分档表 Variant 档 + default 档 + Variant 槽的 Preserve) -> " + ($saVariant -join " | "))
+             " (恰好 2: 分档表 Variant 档 + default 档; 第349刀起 Variant 槽的 Preserve 不再由后端写死档, " +
+             "改发 vb6_VariantArrayReDim[Preserve] 由 RTL 认档) -> " + ($saVariant -join " | "))
 }
 $slotKeep = 0
 foreach ($s in $saVariant) { if ($s.StartsWith("cgen_redim.cpp")) { $slotKeep++ } }
-if ($slotKeep -ne 1) { $bad += ("A9 Variant 槽那枚刻意写死的档不在 cgen_redim.cpp 里了 = " + $slotKeep + " (要求 1)") }
+if ($slotKeep -ne 0) { $bad += ("A9 Variant 槽的 Preserve 又在后端写死档了 = " + $slotKeep + " (要求 0: 第349刀起由 vb6_VariantArrayReDim[Preserve] 统一认档)") }
 
 # A10: 多维描述符装箱的投影方向
 $boxCast = 0; $castBox = 0
@@ -518,8 +519,12 @@ $vtfDef  = @([regex]::Matches($vC, '(?m)^int32_t\s+vb6_SaVtFromElemType\s*\(')).
 $vtfAll  = @([regex]::Matches($vH + $vC + $vCom, 'vb6_SaVtFromElemType\s*\(')).Count
 if ($vtfDecl -ne 1) { $bad += ("A17 vb6_SaVtFromElemType 的声明(array.h) = " + $vtfDecl + " (恰好 1；0 = 表还在但没人能问)") }
 if ($vtfDef -ne 1)  { $bad += ("A17 vb6_SaVtFromElemType 的定义(array.c) = " + $vtfDef + " (恰好 1；>1 = 第二张档表)") }
-if ($vtfAll - $vtfDecl - $vtfDef -ne 5) {
-    $bad += ("A17 问这张表的地方 = " + ($vtfAll - $vtfDecl - $vtfDef) + " 处 (恰好 5：UDT 字节装箱 1 + COM 进口 1 + 认载体出口 2 + 出站白名单 1；少一处 = 那一位又自己折一档。第五十三刀 §B142 把 COM 那**两条进口**并成一枚核，所以 6 -> 5 —— 是少了一张手抄表，不是少了一次问)")
+# 账 #611 第349刀：filterList 刀的 Variant 槽 ReDim/ReDimPreserve 两个运行期入口
+# (vb6_VariantArrayReDim / vb6_VariantArrayReDimPreserve) 建完描述符要按元素档重打标签，
+# 所以又问同一张表两次：5 -> 7。这是“同一张表多一位消费者”，不是第二张档表
+#（档表定义仍必须恰好 1）。
+if ($vtfAll - $vtfDecl - $vtfDef -ne 7) {
+    $bad += ("A17 问这张表的地方 = " + ($vtfAll - $vtfDecl - $vtfDef) + " 处 (恰好 7：UDT 字节装箱 1 + COM 进口 1 + 认载体出口 2 + 出站白名单 1 + Variant 槽 ReDim/Preserve 重打标签 2；少一处 = 那一位又自己折一档)")
 }
 
 $vtPackDecl = @([regex]::Matches($vVar, '(?m)^int32_t\s+vb6_SaVtOfArrayPtr\s*\(')).Count
@@ -543,11 +548,13 @@ $stiDef  = @([regex]::Matches($vC, '(?m)^vb6_safearray_elemtype\s+vb6_SaElemType
 $stiAll  = @([regex]::Matches($vH + $vC + $vCom, 'vb6_SaElemTypeFromVt\s*\(')).Count
 if ($stiDecl -ne 1) { $bad += ("A17 vb6_SaElemTypeFromVt 的声明(array.h) = " + $stiDecl + " (恰好 1；0 = 反向表还在但没人能问)") }
 if ($stiDef -ne 1)  { $bad += ("A17 vb6_SaElemTypeFromVt 的定义(array.c) = " + $stiDef + " (恰好 1；>1 = 第二张反向表)") }
-# 账 #611 第349刀: 多维入站唯一出口 vb6_ComNDArrayIntoSlot 也要把 OLE 元素档换成 C3
+# 账 #611 第349刀：多维入站唯一出口 vb6_ComNDArrayIntoSlot 也要把 OLE 元素档换成 C3
 # elemtype, 于是 2 -> 3。这不是「又有人自己抄了一份元素 switch」(那一格由下面
 # $stiHand 单独钉着, 仍须为 0) —— 多的是**问同一张表**的一次, 正是 A17 要的收口。
-if ($stiAll - $stiDecl - $stiDef -ne 3) {
-    $bad += ("A17 问反向表的地方 = " + ($stiAll - $stiDecl - $stiDef) + " 处 (恰好 3：COM 进口那一枚核 1 + 入站那一臂 (§B162) 1 + 账 #611 第349刀 ND 入站唯一出口 1；第五十三刀 §B142 把两条进口并成一枚核所以 3 -> 2。再多一处 = 又有人自己抄了一份元素 switch)")
+# filterList 刀：Variant 槽 ReDim 那一支要认回「标签里的元素档」(vb6_SaElemTypeOfVariantTarget
+# 的②档 —— 描述符不在时从 VT_ARRAY|VT_xxx 标签反推), 再 +1 => 4。同样是问表，不是抄表。
+if ($stiAll - $stiDecl - $stiDef -ne 4) {
+    $bad += ("A17 问反向表的地方 = " + ($stiAll - $stiDecl - $stiDef) + " 处 (恰好 4：COM 进口那一枚核 1 + 入站那一臂 (§B162) 1 + ND 入站唯一出口 1 + Variant 槽从标签反推元素档 1；再多一处 = 又有人自己抄了一份元素 switch)")
 }
 $stiHand = @([regex]::Matches($vCom, 'case\s+VT_BSTR\s*:\s*et\s*=')).Count
 if ($stiHand -ne 0) { $bad += ("A17 手抄的元素 switch (case VT_BSTR: et =) = " + $stiHand + " 处 (要求 0：第五十刀把它并进反向表；回来就是两份答案)") }
@@ -653,8 +660,8 @@ $a18DefI  = $a18Txt.IndexOf('const bool arrArg92y')
 $a18BoxI  = $a18Txt.IndexOf('if (arrArg92y) {')
 if ($a18Sw -lt 0 -or $a18DefI -lt 0 -or $a18BoxI -lt 0) { $bad += ("A18 那三行锚点找不到 (switch=" + $a18Sw + " def=" + $a18DefI + " box=" + $a18BoxI + ") —— 分档那条 switch 或这一问被改形了") }
 if ($a18Decl -ne 1) { $bad += ("A18 arrArg92y 的定义 = " + $a18Decl + " (恰好 1；0 = 装箱那一档又没人问了)") }
-if ($a18All - $a18Decl -ne 1) {
-    $bad += ("A18 arrArg92y 的使用 = " + ($a18All - $a18Decl) + " 处 (恰好 1：那条 if；多一处 = 判据又搬回 switch 里面，或抄了第二份)")
+if ($a18All - $a18Decl -ne 2) {
+    $bad += ("A18 arrArg92y 的使用 = " + ($a18All - $a18Decl) + " 处 (恰好 2：那条 if + filterList 刀新增的「按数组载体取声明元素档」——它们问的是同一个谓词，不是第二份判据)")
 }
 if ($a18Known -ne 1) { $bad += ("A18 出口里问数组表 knownArrays_ 的地方 = " + $a18Known + " 处 (恰好 1，且必须住在 isArrayCarrierArgName 里；0 = 判据换成了别的表，2 = 又抄了一份)") }
 if ($a18AuthDef -ne 1) { $bad += ("A18 那条唯一出口的定义 = " + $a18AuthDef + " (恰好 1)") }
@@ -668,7 +675,7 @@ elseif ($a18AsnQ -gt $a18AsnT) {
 }
 elseif ($a18ComQ -gt $a18ComV) { $bad += "A18 COM 实参的数组那一问排到了已知变量型那串之后 —— 模块级数组会先被 knownLongVars_/knownBstrVars_ 折成标量档（实测交出去是 3/Long、8/String）" }
 if ($a18Temp -ne 1) { $bad += ("A18 临时量前缀 _vb6_arrarg_ = " + $a18Temp + " 处 (恰好 1)") }
-if ($a18Raw -ne 2) { $bad += ("A18 arrRaw92y (装箱吃的那枚原样名) = " + $a18Raw + " 处 (恰好 2：定义 + 装箱表达式；1 = 装箱又去吃分档之后的 argVal)") }
+if ($a18Raw -ne 3) { $bad += ("A18 arrRaw92y (装箱吃的那枚原样名) = " + $a18Raw + " 处 (恰好 3：定义 + 装箱表达式 + filterList 刀的回写目标 `&arrRaw92y`；回写必须写回调用方那枚变量，不能写回 argVal 之后的形态)") }
 if ($a18K48 -ne 0) { $bad += ("A18 第四十八刀那条住在 switch 里的 argIsArr92y = " + $a18K48 + " 处 (要求 0：同一问不许住两处，而且它在 default 里打不到模块级数组)") }
 if ($a18Sw -ge 0 -and $a18DefI -ge 0 -and ($a18DefI -gt $a18Sw)) { $bad += "A18 「是不是数组」那一问跑到分档 switch 之后了 —— 模块级数组会先被按元素档分箱（§B161 的现场）" }
 if ($a18Sw -ge 0 -and $a18BoxI -ge 0 -and ($a18BoxI -lt $a18Sw)) { $bad += "A18 数组装箱那条跑到分档 switch 之前了 —— 它得覆盖分档那一趟的结果" }
