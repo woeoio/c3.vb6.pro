@@ -21358,3 +21358,80 @@ FAIL tests\photodemon\PhotoDemon.vbp : emitted 0 bytes (rc=-1073741819)
 - 提交链：`66f44191`（§11.299）→ `e383d95a`（§11.300）→ `a1ae1a3f`（落戳）→
   `c05a1c7c`（三处红灯：statusbar + b319 登记 + 门输出顺序）→ `14df9a26`（ucChartArea
   登记 + PhotoDemon 退出该门）。
+
+## §11.302（第三百二十五~二十七刀）形状门拆成三件事：自动登记 / 语料分档 / 并行缓存
+
+### 为什么动它
+
+这道门（1133 份输入的 `--emit-c` 逐行哈希 vs checked-in 清单）确实抓到过真东西：B147 那次
+「浮点→窄整型取整 + 范围检查」整块丢失，编译 rc=0、程序照跑、三枚夹具 53/53 全过、两台同形，
+**只有清单的行哈希动了**；§56.25 那次 `Extender.Move` / `Drag/ZOrder` 少发 `_has_` 也是它先报的。
+但它的成本一直压在错的地方：判据一条没错，坏在**它同时干三件事，却让每件事都付全量代价**。
+
+拆开之后：回归哨兵留（hermetic 硬判），变更审阅归工具（语义列 + diff），覆盖率台账本来就独立
+（`check_manifest_coverage.ps1`）。
+
+### ① 自动登记（`[bless-emit]`，独占一行）
+
+提交信息里有**单独一行** `[bless-emit]` 时，manifest 作业自己 `-Bless`、把期望清单推回当前分支，
+并把「动了哪几行」写进 step summary。人在本机不必再跑全语料、也不必补第二个提交；不写这一行就还是红。
+
+**实测踩到的坑（已修，注释留在 workflow 里）**：判据一开始写成 `-match '\[bless-emit\]'` ——
+「文本里出现」。于是本机制自己的提交信息在行文里引用了这个记号，同一次推送就把自己 bless 了
+（CI 日志 `bless-emit=True`，而作者并没有要登记）。改成 `(?m)^\s*\[bless-emit\]\s*$`。
+这就是本仓一直在防的形状：判据一旦退化成「文本里出现」，它就不再是人的决定。
+
+### ② 语料分档：hermetic 硬判 / env 只报不判
+
+`emit_manifest.ps1` 写 `# env=<path> :: <原因>` 注脚（`#` 行不参与数据行判定），判据三条：
+
+- `.vbp` 带 `Reference=*\G{<LIBID>}`，**但 `{00020430-…}`（OLE Automation / stdole2）除外** ——
+  它 137 份工程里都有、版本随系统镜像固定；把它算成 env 等于把这道门停摆。
+  除它之外每个 LIBID 只出现 1-2 次（DAO 3.51 / WinHTTP / VBMANLIB / FgzOutTlb…），全是真·本机依赖。
+- `.vbp` 带 `Object={…}; *.OCX`（ActiveX 控件，同样查注册表）。
+- 输入或它列出的模块里有 `CreateObject("<ProgID>")` / `GetObject("<ProgID>")`。
+  `b132_typedcom_local_scope` 就是这一族：`.vbp` 里一个 Reference/Object 都没有，
+  发码却随本机 `Scripting.Dictionary` 的类型库版本变（本机比 CI 多 19 字节）。
+
+读数：**hermetic=1045 / env=88**。本机对 CI 的 6 行噪声（b132 + MsComm + TeeChart + guisample×3）
+全部落进 env；而 `2020/ucChartArea` 那种真形状变化仍在硬判档 —— 分档没有把判据泡软。
+
+比较端同步改判「这一行变没变」只看**语义两列**（ascii256 + rc）：sha256/bytes 里掺着
+「编译 C3.exe 的那台工具链」的编码差（GBK / UTF-8，账 #267），原先整行比会把换 MSVC 也判红。
+`-Bless` 遇到「语义相同、只是编码差」的行**保留旧行不重写** —— 换工具链不再把 1133 行刷成「改写」。
+
+顺手修掉一个会直接破坏分档的解析缺陷：行的键原来取「最后一个空格之后」，而语料里有
+`tests/Charts 2020/…` 这种带空格的路径 ⇒ 前缀被当成字段丢掉（键退化成 `2020/ucChartArea/…`），
+env 名单与行键对不上就永远匹配不到。改成按 `bytes=<数字> <路径>` 定位。
+
+### ④ 并行 + 缓存
+
+- `-Throttle N`：1133 份串行就是那 4 分钟的全部来源。本机实测 **1369s → 269s**（N=4），
+  CI 传 4。CI 那台 4 vCPU / 16GB，Charts 那几份单体占几百 MB，8 路会顶到 3-4GB。
+- `-CacheFile`：键 =（C3.exe sha256，输入自身 + `.vbp` 列出模块的摘要）。只改 `tests/` 时
+  exe 没变 ⇒ 几乎全命中（实测 **269s → 77s**）；exe 变了则全 miss（那一刀真改发码，本来就该全算）。
+  交叉验证：冷跑与缓存跑的数据行 **1133/1133 逐字节相同**。
+  CI 侧缓存键直接取这枚二进制的 sha256，**不用 src 哈希代理** —— 代理漏覆盖就会复用旧读数。
+  probe 分支那跑实测 `reused=1129 recomputed=4`（只重算 4 份 samples），跨分支也命中。
+- **没有做「作业级路径跳过」**：那等于在某些提交上少跑一道验证，与本仓「没跑 CI ≠ 绿」的口径冲突。
+  真省时间的是并行与缓存，两者都仍是全量生成、逐行比对。
+
+### 另一个实测坑：`Start-Process -PassThru` 拿不到退出码
+
+并行实现首版用 `Start-Process ... -PassThru` 后读 `.ExitCode`，在 `-RedirectStandardOutput` 下
+**恒为空**（进程已退、句柄已放，PS 5.1 拿不到；`WaitForExit()` 也救不回来）。
+后果不是小错：整张清单 `rc=` 全空，比较端把 **1133 行全判成「发码变了」**。
+改用 `[System.Diagnostics.Process]::Start` + 标准输出流（`ReadToEndAsync`），`WaitForExit()` 之后
+`ExitCode` 稳定；顺带省掉 1133 次临时文件读写。输出按 Latin-1 逐字节解码，与旧的「读文件字节」口径一致。
+
+### 验收
+
+- 合成用例 4 枚（A 无回归含 env+编码差 / B hermetic 真变 / C 新增未登记 / D `-Bless` 不吃编码差）
+  全部按预期：A、D 绿；B、C 红的理由分别是「发码变了」与「行集合变了」。
+- 本机全语料：1133 行 / 相同 1127 / 硬判 0 / env 6 / 编码差 0 → PASS；`check_manifest_coverage` 仍 equal。
+- CI `46824455885`（dispatch，head `555e5e4c`）：**23/23 全绿**。
+- CI `46825634726`（dev，head `3f122e4b`）：全绿，且日志 `bless-emit=False` —— 行文引用不再触发（负控）。
+- CI `46827285327`（一次性分支 `probe/bless-e2e`）：`bless-emit=True` → `已登记 … 改写 1` →
+  作业自己推回提交 `7efd72f7`（作者 `c3-shape-oracle`，`[skip ci]`），被故意改坏的 acc_main 行
+  恢复成真哈希；`reused=1129 recomputed=4`。**这是正控**：推回权限（GITHUB_TOKEN + 非保护分支）真跑通过。
+  测完即删分支（`github` / `origin` 两处都删）。
