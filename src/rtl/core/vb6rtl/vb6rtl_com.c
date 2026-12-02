@@ -490,8 +490,10 @@ vb6_VARIANT vb6_VariantFromComResult(void* variant_ptr) {
         return empty;
     }
     vb6_VARIANT result = vb6_ComVariantIntoSlot(pv, 1);
+    if (getenv("C3_SLOT_TRACE")) fprintf(stderr, "[SLOT3] into-slot ok vt=%d\n", (int)result.vt);
     VariantClear(pv);  // 清理原始VARIANT (BSTR/pdispVal 已转移的那几格是 NULL)
     free(pv);
+    if (getenv("C3_SLOT_TRACE")) fprintf(stderr, "[SLOT4] free ok vt=%d\n", (int)result.vt);
     return result;
 }
 
@@ -586,13 +588,20 @@ void* vb6_VariantToObject(vb6_VARIANT* v) {
    判据只看运行期: ① 槽是对象 ⇒ 默认成员调用 + 默认值;
                    ② 否则 ⇒ 既有数组读 (1 枚 Get / 2+ 枚 GetND)。
    发码侧只在**下标档不是数值** (Variant / Unknown) 时走这一枚 —— 数值下标逐字节不动。 */
+/* 本 TU 不 include vb6com.h（两模块不互相 include 头），那一支的声明就地 extern。
+   **非写不可**：缺原型在 C 里是「隐式 int」，64 位返回值会被截成低 32 位 ——
+   后面那句 vb6_VariantFromComResult 拿到一枚截断指针，IntoSlot 读到的 vt 是垃圾，
+   default 那一支又把它当数组指针去 ChangeType ⇒ av read 0xC0000005（第350格实测）。 */
+extern void* vb6_ComCallDefaultVariant(void* disp, void* args, int32_t argc);
 vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_void,
                                     const int32_t* idxs) {
     if (!v) return vb6_VariantEmpty();
     void* obj = vb6_VariantToObject(v);
     if (obj) {
+        /* 账 042: 值调用 —— 默认成员常返回标量 (Item/Fields)，
+         * 不能借 ComCallObjectDefault 那一档只认对象的出口。 */
         return vb6_VariantFromComResult(
-            vb6_ComGetDefaultValue(vb6_ComCallObjectDefault(obj, args_void, argc)));
+            vb6_ComCallDefaultVariant(obj, args_void, argc));
     }
     if (argc <= 1) return vb6_VariantArrayGet(v, argc == 1 ? idxs[0] : 0);
     /* 多维: GetND 是变参出口, 这里按秩数展开 (VB6 上限 60, 实语料里 2~4 占绝大多数;

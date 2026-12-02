@@ -284,12 +284,38 @@ std::string CCodeGen::hoistComRecvTemp(const std::string& objExpr) {
     return tmp;
 }
 
+std::string CCodeGen::variantReceiverToObject(const std::string& objExpr) const {
+    // 只认「裸名字」与它的两种 deref 形态 (`(*x)` = ByRef 形参读值, `me->x` = 类成员)。
+    // 其余都是已经算好的对象表达式 (vb6_ComCallObject(...) 那一族), 那里没有槽要解。
+    std::string name = objExpr;
+    if (name.size() > 4 && name.compare(0, 2, "(*") == 0 && name.back() == ')')
+        name = name.substr(2, name.size() - 3);
+    if (name.rfind("me->", 0) == 0) name = name.substr(4);
+    const std::string low = Symbol::toLower(name);
+    if (low.empty() || !(std::isalpha((unsigned char)low[0]) || low[0] == '_')) return objExpr;
+    for (char ch : low)
+        if (!(std::isalnum((unsigned char)ch) || ch == '_')) return objExpr;
+
+    // 槽身份以**符号表里的 VB 类型**为准 (形参/局部/模块级同一把尺), 发码簿记
+    // (knownVariantVars_) 是补强 —— 两者任一说是 Variant 就包。
+    bool isVar = knownVariantVars_.count(low) > 0;
+    if (!isVar) {
+        const Symbol* s = symTab_.lookup(low);
+        if (!s) s = symTab_.lookupModule(low);
+        if (s && s->kind == SymbolKind::Variable && s->type == Vb6Type::Variant) isVar = true;
+    }
+    if (!isVar) return objExpr;
+    return "vb6_VariantToObjectVal(" + objExpr + ")";
+}
+
 std::string CCodeGen::resolveComValue(const std::string& unpackType) {
     // P24-07: 早期绑定 — 利用签名returnType选择正确的解包函数
     if (!isComMarker_) return lastExpr_;
 
     std::string objExpr = std::move(comObjExpr_);
     std::string memberName = std::move(comMemberName_);
+    // 账 042: Variant 槽当接收者时先取对象指针 (口径见 variantReceiverToObject)。
+    objExpr = variantReceiverToObject(objExpr);
 
     // 空 memberName = 「对象值已就绪」标记 (自类型过程调用作链中接收者:
     // frmMain.RibbonBar().FindTab(...) 的内层)。没有成员要解 —— 直接把对象
@@ -1803,6 +1829,11 @@ std::string CCodeGen::resolveComMarkerForPack(const std::string& packFnHint) {
     isComMarker_ = false;
     std::string objExpr = std::move(comObjExpr_);
     std::string memName = std::move(comMemberName_);
+
+    // 账 042 (RS3 探针): Variant 槽当接收者 —— 先取对象指针, 否则下面每个出口
+    // (ComGetObjectProp / ComCallObject / ComGetProp / ComCall) 收的都是 IDispatch*
+    // 而我们给的是整只 vb6_VARIANT → C2172。口径唯一来源: variantReceiverToObject。
+    objExpr = variantReceiverToObject(objExpr);
 
     // P20-44: **DataObject 形参**成员在参数打包路径也要拦 —— Debug.Print 的实参
     // 打包走的就是这里 (resolveComValue 只管"取值语句"那条路)。形参 `As <类型>`

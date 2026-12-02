@@ -696,7 +696,10 @@ void CCodeGen::visit(CallStmt& node) {
                 }
             }
             // 无括号的COM方法调用: obj.Method → vb6_ComCall(obj, L"Method", NULL, 0)
-            callExpr = "vb6_ComCall(" + comObjExpr_ + ", L\"" + comMemberName_ + "\", NULL, 0)";
+            // 账 042 (RS3): 接收者是 Variant 槽 (`rs.MoveNext` 的 `(*rs)`) 时先取对象指针,
+            // 否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172。口径同 variantReceiverToObject。
+            callExpr = "vb6_ComCall(" + variantReceiverToObject(comObjExpr_) + ", L\""
+                     + comMemberName_ + "\", NULL, 0)";
             comObjExpr_.clear();
             comMemberName_.clear();
         } else if (callExpr == "0") {

@@ -1128,6 +1128,12 @@
     // 旧名只是既有站点的投影, 判据各只有一份 (定义见 cgen_util_type.cpp)。
     bool isVariantType(const Expr* e) const;
     bool isVariantSlot(const std::string& text, const Expr* ast) const;
+    // 账 042: COM 接收者位置的 Variant 槽 → 对象指针。
+    // `(*rs)` / `rs` / `me->x` 是整只 vb6_VARIANT, 而 vb6_ComGetObjectProp /
+    // ComCallObject / ComGetProp / ComCall 收的是 IDispatch* (void*) —— 直接发就是
+    // C2172「实参不是指针」(filterList 的 `rs.Fields.Count` / `rs.EOF` 整条链)。
+    // 答非空 = 要套的 `vb6_VariantToObjectVal(...)` 整串; 原样返回 = 不动。
+    std::string variantReceiverToObject(const std::string& objExpr) const;
     // 账 #305 §B219 (第七十一刀): 「这发 Len/Trim/LTrim/RTrim/UCase/LCase 要不要改道到
     // 变体位」的唯一判据 —— 发码站 (cgen_expr_call_arg_variant.inc) 与类型 oracle
     // (inferExprTypeImpl 的 IndexOrCallExpr 分支) **共用**同一条: 两边要么同时改道、要么

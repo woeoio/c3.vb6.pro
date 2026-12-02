@@ -7396,6 +7396,16 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b618_paramarray_foreach' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles
     Test-Vbp 'b618_paramarray_foreach_x86' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles -Arch "x86"
 
+    # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
+    # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
+    # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换
+    # vb6_VariantToObjectVal(槽)。另钉 RTL 侧 `槽(参数)` 的对象支: 默认成员常
+    # 返回标量 (Item/Fields), 借 ComCallObjectDefault 只认对象 ⇒ 静默空值。
+    $b619Needles = @("619-a=1", "619-b=True", "619-c=1", "619-d=2",
+                      "619-e=0", "619-f=0", "619-g=1", "619-h=7")
+    Test-Vbp 'b619_variant_recv_com' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles
+    Test-Vbp 'b619_variant_recv_com_x86' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

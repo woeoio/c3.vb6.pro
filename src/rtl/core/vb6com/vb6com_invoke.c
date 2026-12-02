@@ -1670,6 +1670,26 @@ void* vb6_ComGetDefaultValue(void* disp) {
     return vb6_ComCallByDispid(disp, (int32_t)DISPID_VALUE, NULL, 0);
 }
 
+/* 账 042: 默认成员的**带实参值调用** —— `v(k)` 里 v 持对象的那一支。
+ * 与 vb6_ComGetDefaultValue 两处不同: 吃实参, 而且返回的是堆上 VARIANT* 原样
+ * (不预先解成对象)。
+ * 为什么必须另开一枚: `vb6_VariantSlotIndexGet` 原先借 ComCallObjectDefault 走 ——
+ * 而那一位只答「调用结果**本身是对象**」那一档, Dictionary.Item / Fields(i) 这种
+ * 返回标量的默认成员一律答 NULL; 再套一次 GetDefaultValue (那次是**无参**
+ * DISPID_VALUE) 就交回空 —— 读数空串、Err=0, 静默错值 (b619 的 619-c/b619-h)。 */
+void* vb6_ComCallDefaultVariant(void* disp, void* args, int32_t argc) {
+    if (!disp) return NULL;
+    DISPID d = DISPID_UNKNOWN;
+    /* 与 vb6_ComCallObjectDefault 同一道 dispid 归约: 宿主对象与不可派发者
+     * 不碰 vtable; 有默认成员就用它, 没有就按名问 Item, 再不行落 DISPID_VALUE。 */
+    if (!vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
+        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
+        if (hasDefault != 1) d = vb6_getDispid((IDispatch*)disp, L"Item");
+    }
+    if (d == DISPID_UNKNOWN) d = DISPID_VALUE;
+    return vb6_ComCallByDispid(disp, (int32_t)d, args, argc);
+}
+
 void* vb6_ComGetProp(void* disp, const wchar_t* propName) {
     /* C30-8: 菜单项代理令牌 (跨窗体 `Main.Menu_X.Prop`)。菜单项不是 IDispatch,
      * 交给晚绑定会拿 (HMENU,id) 当 IDispatch* 解引用 ⇒ 必崩。令牌由生成码的
