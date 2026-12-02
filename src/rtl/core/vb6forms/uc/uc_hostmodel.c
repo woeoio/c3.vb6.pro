@@ -59,17 +59,6 @@ void vb6_HostObj_Register(void* hwnd, const char* name, const char* vbTypeName,
         }
         return;
     }
-    /* 第三百五十六刀: 登记表是静态数组、上限 VB6_UC_MAX_OBJ, 而普通窗体/控件的
-       记录**没有**回收点 (vb6_uc_releaseHost 只跟 UC 宿主的 WM_DESTROY 走)。表满后
-       这里直接 return, 取 `.Font` 的调用就落进 getprop 的「裸窗口」分支 —— 每次读
-       现造一枚代理, 谁也不放手。实测两万轮 Load(Form2)/Unload: 读 .Font 的 18,904KB,
-       只读 Caption 的 14,700KB ⇒ ≈210B/轮。登记前先把已销毁窗口的记录扫掉, 连它的
-       fontProxy 一起归还 (脚本自己 `Set` 拿走的那份由 vb6_UC_FontAddRef 计数, 不受影响)。 */
-    for (int32_t i = vb6_ucHoCount - 1; i >= 0; i--) {
-        if (vb6_ucHo[i].hwnd && IsWindow((HWND)vb6_ucHo[i].hwnd)) continue;
-        if (vb6_ucHo[i].fontProxy) vb6_UC_FontRelease(vb6_ucHo[i].fontProxy);
-        vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount];
-    }
     if (vb6_ucHoCount >= VB6_UC_MAX_OBJ) return;
     vb6_HostObjRec* h = &vb6_ucHo[vb6_ucHoCount++];
     memset(h, 0, sizeof(*h));

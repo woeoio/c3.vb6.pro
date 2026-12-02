@@ -233,12 +233,6 @@ void vb6_uc_releaseHost(void* hwnd) {
     if (!hwnd) return;
     for (int32_t i = 0; i < vb6_ucHoCount; i++) {
         if (vb6_ucHo[i].hwnd == hwnd) {
-            /* 第 356 格: 记录的代理随记录一起放手 (改前只摘记录, 代理与 rec 留在
-               vb6_ucFonts 里, owner 指向已销毁的窗口)。 */
-            if (vb6_ucHo[i].fontProxy) {
-                vb6_UC_FontRelease(vb6_ucHo[i].fontProxy);
-                vb6_ucHo[i].fontProxy = NULL;
-            }
             vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount];
             break;
         }
@@ -378,16 +372,17 @@ static vb6_UCFontRec* vb6_uc_fontRecOf(void* p) {
 /* 第三百五十五刀 (§B164 字体回收): 独立字体 (owner == NULL) 的计数与析构。
    加/减点只有两处 —— vb6_ComAddRefDispatch 与 vb6_ReleaseObject 的字体分支, 与
    `Set b = a` / `Set f = Nothing` 那两条发码一一对应。
-   owner != NULL 的控件代理同样计数 (第 356 格): 记录创建时持 1 份, 记录被摘时
-   归还那一份 (vb6_uc_releaseHost / 登记表回收)。改前它们既不计数也不归还 ——
-   每次 Load/Unload 只要读过 `.Font` 就漏一枚代理。
+   owner != NULL 的控件代理不加不减也不拆: 交付出去的是**借来的**指针, 接收链路
+   (DispView / 临时 VARIANT) 可能对它 Release 一次 —— 计数会让记录那一份被提前放掉
+   (第 357 格实测: `Label1.Font.Size = 14` 写不进, 再读出空; `isFont` 由 1 变 0)。
+   它们的寿命仍由窗口环与 vb6_Get/SetControlFont* 六位主人管。
    vb6_UserControl_FontObj 是静态单例, 永远不拆。
    改前没有任何回收点: 每枚 `New StdFont` + `Set = Nothing` 漏一枚 rec + 一枚字体
    结构体 (实测 x86 两万轮 / 四万轮线性增长, ~204B/枚)。 */
 int32_t vb6_UC_FontAddRef(void* p) {
     if (!p || p == (void*)&vb6_UserControl_FontObj) return 0;
     vb6_UCFontRec* r = vb6_uc_fontRecOf(p);
-    if (!r) return 0;
+    if (!r || r->owner) return 0;   /* 控件代理照旧借用, 不计数 */
     return ++r->refs;
 }
 
@@ -395,7 +390,7 @@ int32_t vb6_UC_FontAddRef(void* p) {
 int32_t vb6_UC_FontRelease(void* p) {
     if (!p || p == (void*)&vb6_UserControl_FontObj) return 0;
     vb6_UCFontRec* r = vb6_uc_fontRecOf(p);
-    if (!r) return 0;
+    if (!r || r->owner) return 0;   /* 控件代理: 借用语义, 不拆 */
     if (--r->refs > 0) return 0;
     /* 先摘表再 free: vb6_uc_isFont / vb6_uc_fontOf 都是扫这张表答的, 留着就是悬垂答案。 */
     for (vb6_UCFontRec** pp = &vb6_ucFonts; *pp; pp = &(*pp)->next) {
