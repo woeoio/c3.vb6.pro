@@ -21034,3 +21034,61 @@ UC 侧菜单根本身就是 popup，owner 用 `vb6_UC_HwndOf(me)`。
 §11.289/290 已 revert（`65d47359` / `72259293`），重做时必须换判据：
 **不能按发码文本前缀认定对象**，要查符号表声明类型，且先排除宿主伪对象
 （`Extender`/`Ambient`/`UserControl`/`Parent`）—— 这是那两刀在 CI 上打红 10 份语料的根因。
+
+## §11.292（第三百一十一刀）：返回对象的调用上取成员 —— 晚绑定，且按属性名排伪对象
+
+### 对象
+
+同一个 filterList（x86）。这一刀只治一族形状：**接收者本身是一枚返回对象的调用**。
+
+```vb
+lvFilter.ListItems.Clear          ' Form1.frm
+lvFilter.ListItems.Add 0, 0, "x"
+```
+
+旧发码：`vb6_ucFilterList_prop_get_ListItems(...).Clear` —— 在 `void*` 上取 C 结构成员
+⇒ C2224（左侧必须具有结构/联合类型）×2。正确语义是「取回那枚对象，再在它上面晚绑定调用」。
+
+### 修法
+
+`cgen_expr_member_class_fallback.inc` 的通用兜底前插一条判据
+`receiverCallReturnsObject291(obj)`：
+
+- `vb6_ComGetObjectProp(` / `vb6_ComCallObject(` 两档 COM 取对象；
+- 或 `vb6_<模块>_prop_get_<名>(...)`（工程类 / UC 属性读，C 侧返回 `void*`）。
+
+命中后立 COM 标记（`comObjExpr_ = obj`，**不再多套一层 `(void*)` 强转**），成员交给
+语句级 `vb6_ComCall` / `vb6_ComSetProp` 站。
+
+### 两处踩过的坑（都是 §11.289 的原死因）
+
+1. **排除表必须按属性名，不能按模块名前缀**。CI `46785067795` 上 `tests/ucTreeView` 变红：
+   `Extender.Parent.RunMode` 的接收者是 `vb6_ucScrollbar_prop_get_Extender(...)` ——
+   模块名是**具体 UC 名**（`vb6_ucScrollbar_`），写成 `vb6_UC_` 的前缀表根本拦不住，
+   于是它被当成 COM，`vb6_Ambient_UserMode` 被改成 TrackPopupMenu 式晚绑定链。
+   改：从 `_prop_get_` 之后取属性名，排除
+   `extender` / `parent` / `ambient` / `usercontrol` / `controls` / `parentcontrols`。
+2. **不要给已经返回 `void*` 的调用再套强转**。`2020/ucChartBar` 里
+   `ucChartBar1(i).Font.Size = …` 的接收者是 `vb6_ucChartBar_prop_get_Font(...)`，
+   多套 `(void*)(...)` 就改动了 4 行发码文本（`vb6_ComSetProp((void*)(…))`）。
+   去掉强转后，剩下的唯一差异只是赋值站尾注释
+   `/* COM SetProp through prop_get_ object (Pattern C-tail) */` → `/* COM SetProp */`
+   —— 语义相同的纯注释，已稢 `-Bless` 登记（1 行）。
+
+### 验收
+
+- filterList x86：C 错误 **11 → 9**（Form1 的 `.Clear` / `.Add` 两条 C2224 消失）。
+- 本地对比 ucTreeView 发码：改前/改后 **逐行相同**（diff=0）。
+- 发码清单：CI 交回的清单与期望只差 `2020/ucChartBar` 一份（且只差尾注释），
+  `-Bless` 后复算 1131 行逐行相同。
+- CI `46789970846` success（commits `35027fe4` + `4cfe992c` + 登记 `39f44370`）。
+
+### 仍开着（filterList 剩 9 个 C 错误）
+
+| 处 | 形状 |
+| --- | --- |
+| `ucFilterList.c:1731` | `currentLV(...).Count` —— `.ListItems` 中途不见了，`.Count` 落在调用结果上（C2224 + `vb6_CStr` 实参太少 C2198） |
+| `Form1.c:361`、`uc:1954/1981/2409` | C2440 `void * → vb6_VARIANT`（For Each / 实参打包站） |
+| `uc:2323`、`uc:4957` | C2440 `vb6_VARIANT → BSTR`（`Open` 路径 / 事件 `String` 实参） |
+| `uc:2352` | C2440 `BSTR → const vb6_VARIANT`（无型 `Const msg`） |
+
