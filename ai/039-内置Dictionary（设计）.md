@@ -20951,3 +20951,86 @@ VB6 默认 ByRef，`Property Let IconMain(lIcon As LongPtr)` 的 C 形参就是 
 同轮未动：cTaskDialog 按钮**字体**与 VB6 的差异（用户已确认对话框本体手动检查没问题，
 只差按钮字体；未定位，疑在字体属性写路径 / `WM_SETFONT` 处理）。
 「指针宽度标量 → ByRef 形参」已在 §11.287 收口，本轮无新增。
+
+## §11.291（第三百一十刀）：UserControl 弹出菜单建模 —— MenuInit + PopupMenu 派发
+
+### 对象
+
+同一个 `C:\Users\Administrator\Downloads\Compressed\filterList\Project1.vbp`（x86）。
+上一刀剩下的 18 个 C 错误里，**菜单族 9 个**（写 6 + 对象名 2 + `PopupMenu` 1）
+这一刀一并收口 —— 它们不是三件独立的事，而是「C3 里根本没有 UC 弹岀菜单的模型」。
+
+### 根因
+
+窗体的菜单挂在菜单栏上，`GetMenu(hwnd)` 就有一座棵树，写属性只需一条 `HMENU + 命令 ID`。
+但 **VB6 的 UserControl 菜单不在任何菜单栏上** —— 它只存在两种姿态：
+
+1. 设计期属性写（`mnuHideSel.Checked = x`、`mnuResults.Caption = …`）；
+2. 运行时用 `PopupMenu mnuTools` 自己在鼠标位置弹出。
+
+C3 旧口径把两者都当窗体菜单处理：属性写退化成裸 `vb6_hwnd_<名>`（C2198 参数太少），
+`PopupMenu X` 完全没实现（发成 `PopupMenu(mnuPopup);` / `PopupMenu(me->mnuTools);`
+⇒ C2065 / C2039）。
+
+### 修法
+
+**数据模型（每顶层菜单一枚 popup HMENU）** —— `cgen_form.cpp` 在发 `ucHostInit` 前面
+先扫 `frmDesc.formControl` 的 Menu 子树，得到三张表（都在 `cgen_state.inc`）：
+
+- `knownMenuItemRootExpr_`：小写菜单项名 → 它所属的 HMENU 表达式；
+- `knownMenuRootExpr_`：本模块的菜单根（UC＝第一个顶层菜单槽，窗体＝`GetMenu(hwnd)`）；
+- `knownMenuContainerItems_`：顶层容器（小写）→ `[(命令 ID, 菜单项名)]`，供派发。
+
+编号与 `emitMenuItem` 同一口径（分隔符不占号，从 1000 起），否则写属性和派发就会错位。
+生成 `static void vb6_<ctl>_MenuInit(void* inst)`：每个有子项的顶层菜单
+`CreatePopupMenu()` + 逐子项 `AppendMenuW` + 回写设计期槽`vb6_hwnd_<名>`；
+`ucHostInit` 里每实例调一次（在 `UserControl_Initialize` 之前）。
+⚠ 不能把**容器自身**交给 `emitMenuItem` —— 它会再为容器建一枚 popup 并 Append 到自己身上，
+生成两行同名的 `HMENU hPopup_x = CreatePopupMenu();`（C2374）。应逐个追加 `tm->children`。
+
+**属性写** —— `makeCtrlHwndArg` 的 Menu 分支改成三级回退：逐项登记 → 模块根 → 旧口径
+`GetMenu(knownMenuFormHwnd_)`，再按 `knownMenuIds_`（正 ID）或 `knownMenuPopupPos_`（`-1-pos`）发。
+容器自身没有命令 ID，登记成 0（RTL 那侧 `DeleteMenu(h,0)` 是空操作）。
+
+**RTL** —— `vb6forms_menuproxy.c` 新增 `vb6_MenuTrackPopup(hMenu, ownerHwnd, x, y)`：
+`SetForegroundWindow` → `TrackPopupMenu(TPM_RETURNCMD …)` → `PostMessageW(WM_NULL)`；
+x/y<0 用 `GetCursorPos`；返回命令 ID，0＝用户取消。
+`vb6forms_widget_prop.c` 的 `vb6_Get/SetMenu{Caption,Checked,Enabled,Visible}` 全部支持
+`menuId < 0`：按位置 `UINT(-1-menuId)` + `MF_BYPOSITION`（Caption 走 `ModifyMenuW` +
+`MF_POPUP` + 子菜单句柄），`Visible` 对负 id 静默忽略（没有「隐藏弹出菜单」这回事）。
+
+**`PopupMenu` 语句**（`cgen_call.cpp` 开头新分支）—— 注意 `CallStmt` 只有 `callee`,
+实参数在 `IndexOrCallExpr.positional` 里。发：
+
+```c
+{  /* PopupMenu mnuTools */
+    int _pm37 = vb6_MenuTrackPopup((void*)(vb6_hwnd_mnuTools), vb6_UC_HwndOf((void*)me), -1, -1);
+    if (_pm37) { switch (_pm37) { case 1000: …; break; default: break; } }
+}
+```
+
+窗体侧取 `GetSubMenu(GetMenu(hwnd), <顶层位置>)`，owner 用 `vb6_hwnd_<Form>`；
+UC 侧菜单根本身就是 popup，owner 用 `vb6_UC_HwndOf(me)`。
+派发 case **只给真有处理器的项**（`symTab_.lookupModule(项名 + "_Click")` 查得到）——
+`mnuDistinctStats`（源码里注释掉了）与 `mnuResults`（没写处理器）就不占号。
+
+### 验收
+
+- filterList x86：C 错误 **18 → 11**，菜单族 9 个全部消失；生成的
+  `ucFilterList.c` 里 `vb6_SetMenuChecked(vb6_hwnd_mnuTools, 1010, …)` 与 MenuInit 的
+  `AppendMenuW(…, 1010, L"Hide Selection")` 同号，`PopupMenu` 的 `switch` 落到
+  `vb6_ucFilterList_mnuHideSel_Click`。
+- 发码清单 rebless 干跑：1131 行逐行相同（语料里没有带菜单的 `.ctl`，窗体侧形状未变）。
+- CI `46783103306` success（commit `c4bf782d`）。
+
+### 仍开着（filterList 剩 11 个 C 错误，均非菜单）
+
+| 族 | 处数 | 形状 |
+| --- | --- | --- |
+| 链式成员 | 3 | `Form1.c:349/386` `prop_get_ListItems(...).Clear/.Add`（C2224） |
+| 链式成员 | 2 | `ucFilterList.c:1731` `currentLV(...).Count`（C2224+C2198） |
+| 类型档 | 6 | C2440 ×6：对象实参 / 无型 `Const` / `Open` 的 Variant 路径 / 事件 `String` 实参 |
+
+§11.289/290 已 revert（`65d47359` / `72259293`），重做时必须换判据：
+**不能按发码文本前缀认定对象**，要查符号表声明类型，且先排除宿主伪对象
+（`Extender`/`Ambient`/`UserControl`/`Parent`）—— 这是那两刀在 CI 上打红 10 份语料的根因。
