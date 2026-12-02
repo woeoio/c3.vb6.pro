@@ -10,6 +10,93 @@ namespace vb6c3 {
 // --- cgen_call.cpp: 调用与数组语句生成 (Call / ReDim / Erase) ---
 
 void CCodeGen::visit(CallStmt& node) {
+    // 账 §11.291: VB 的 `PopupMenu <菜单>[, flags][, X][, Y][, bold]` 语句。
+    //
+    // 以前它只是一枚“未识别的调用” —— 发成 `PopupMenu(mnuPopup);` / `PopupMenu(me->mnuTools);`
+    // （C2065 / C2039），运行期压根没有弹出。真实语义：在鼠标位置弹出该菜单，
+    // 等用户选一项，按命令 ID 调对应的 `<菜单项>_Click`（用户取消 ⇒ 什么也不发生）。
+    // RTL 侧 = vb6_MenuTrackPopup（TrackPopupMenu + TPM_RETURNCMD）；本处负责找 HMENU 与派发。
+    if (node.callee) {
+        IdentifierExpr* pmIdent291 = nullptr;
+        std::vector<ExprPtr>* pmArgs291 = nullptr;
+        if (node.callee->kind == ASTNodeKind::IdentifierExpr) {
+            pmIdent291 = static_cast<IdentifierExpr*>(node.callee.get());
+        } else if (node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& ioc291 = static_cast<IndexOrCallExpr&>(*node.callee);
+            if (ioc291.callee && ioc291.callee->kind == ASTNodeKind::IdentifierExpr) {
+                pmIdent291 = static_cast<IdentifierExpr*>(ioc291.callee.get());
+                pmArgs291 = &ioc291.positional;
+            }
+        }
+        if (pmIdent291 && Symbol::toLower(pmIdent291->name) == "popupmenu"
+            && pmArgs291 && !pmArgs291->empty()) {
+        const ASTNode* a0 = (*pmArgs291)[0].get();
+        std::string menuName;
+        if (a0 && a0->kind == ASTNodeKind::IdentifierExpr) {
+            menuName = static_cast<const IdentifierExpr&>(*a0).name;
+        } else if (a0 && a0->kind == ASTNodeKind::MemberAccessExpr) {
+            menuName = static_cast<const MemberAccessExpr&>(*a0).memberName;
+        }
+        const std::string menuLower = Symbol::toLower(menuName);
+        std::string rootExpr;
+        if (!menuLower.empty()) {
+            auto itRoot = knownMenuItemRootExpr_.find(menuLower);
+            if (itRoot != knownMenuItemRootExpr_.end()) rootExpr = itRoot->second;
+            else if (!knownMenuRootExpr_.empty()) rootExpr = knownMenuRootExpr_;
+        }
+        if (!rootExpr.empty()) {
+            std::string popupTarget;
+            std::string ownerExpr;
+            if (isDesignerModule_) {
+                // UserControl: 菜单根本就是一枚 popup HMENU（MenuInit 建好的设计期槽）。
+                popupTarget = "(void*)(" + rootExpr + ")";
+                ownerExpr = "vb6_UC_HwndOf((void*)me)";
+            } else {
+                // 窗体: 菜单栏里的 MF_POPUP 项，按位置取子菜单。
+                int pos = 0;
+                auto posIt = knownMenuPopupPos_.find(menuLower);
+                if (posIt != knownMenuPopupPos_.end()) pos = posIt->second;
+                popupTarget = "(void*)GetSubMenu((HMENU)(" + rootExpr + "), " + std::to_string(pos) + ")";
+                ownerExpr = "(void*)" + knownMenuFormHwnd_;
+            }
+            const std::string idVar = "_pm" + std::to_string(tempCounter_++);
+            c_.emitLine("{  /* PopupMenu " + menuName + " */");
+            c_.indent();
+            c_.emitLine("int " + idVar + " = vb6_MenuTrackPopup(" + popupTarget + ", "
+                        + ownerExpr + ", -1, -1);");
+            c_.emitLine("if (" + idVar + ") {");
+            c_.indent();
+            auto itItems = knownMenuContainerItems_.find(menuLower);
+            if (itItems != knownMenuContainerItems_.end() && !itItems->second.empty()) {
+                c_.emitLine("switch (" + idVar + ") {");
+                c_.indent();
+                for (const auto& pr : itItems->second) {
+                    const std::string& itemName = pr.second;
+                    if (!symTab_.lookupModule(itemName + "_Click")) continue;
+                    c_.emitLine("case " + std::to_string(pr.first) + ":");
+                    c_.indent();
+                    if (isDesignerModule_) {
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
+                                    + "_Click((vb6_cls_" + cIdent(moduleName_) + "*)me);");
+                    } else {
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
+                                    + "_Click();");
+                    }
+                    c_.emitLine("break;");
+                    c_.dedent();
+                }
+                c_.emitLine("default: break;");
+                c_.dedent();
+                c_.emitLine("}");
+            }
+            c_.dedent();
+            c_.emitLine("}");
+            c_.dedent();
+            c_.emitLine("}");
+            return;
+        }
+        }
+    }
     if (node.callee) {
         // Fix <vbeclipse>: 无括号语句式 `Parent.<方法>` (ucSplitBar.ctl:138
         // `Parent.Refresh`) 的 callee 是**裸 MemberAccessExpr** (无实参的 paren-less

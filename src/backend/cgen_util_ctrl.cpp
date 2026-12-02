@@ -2697,9 +2697,27 @@ std::string CCodeGen::makeCtrlHwndArg(const std::string& ctrlNameLower, FrmContr
         return "vb6_com_" + cIdent(n0);
     }
     if (ctrlType == FrmControlType::Menu) {
-        auto menuIt = knownMenuIds_.find(ctrlNameLower);
-        if (menuIt != knownMenuIds_.end()) {
-            return "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + "), " + std::to_string(menuIt->second);
+        // 账 §11.291: 菜单项所在的运行期 HMENU 优先问**逐项登记**（UserControl 的设计期
+        // 弹出菜单槽），再退到模块根，最后才是旧口径（窗体菜单栏）。容器弹出菜单
+        // （MF_POPUP，无命令 id）用负数编码位置（-1-pos），与 vb6forms_menuproxy.c 同源。
+        std::string rootExpr291;
+        auto itRoot291 = knownMenuItemRootExpr_.find(ctrlNameLower);
+        if (itRoot291 != knownMenuItemRootExpr_.end()) {
+            rootExpr291 = itRoot291->second;
+        } else if (!knownMenuRootExpr_.empty()) {
+            rootExpr291 = knownMenuRootExpr_;
+        } else if (!knownMenuFormHwnd_.empty()) {
+            rootExpr291 = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
+        }
+        if (!rootExpr291.empty()) {
+            auto menuIt = knownMenuIds_.find(ctrlNameLower);
+            if (menuIt != knownMenuIds_.end()) {
+                return rootExpr291 + ", " + std::to_string(menuIt->second);
+            }
+            auto popIt = knownMenuPopupPos_.find(ctrlNameLower);
+            if (popIt != knownMenuPopupPos_.end()) {
+                return rootExpr291 + ", " + std::to_string(-1 - popIt->second);
+            }
         }
     }
     auto origIt = knownFormControlOriginalNames_.find(ctrlNameLower);
@@ -2721,7 +2739,9 @@ std::string CCodeGen::ctrlArrWriteCalleeArgs(const std::string& writeFn,
         std::string idExpr = (itBase != knownMenuArrayBaseIds_.end())
             ? std::to_string(itBase->second) + " + (" + idxArg + ")"
             : idxArg;
-        return "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + "), " + idExpr;
+        std::string rootExpr292 = knownMenuRootExpr_;
+        if (rootExpr292.empty()) rootExpr292 = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
+        return rootExpr292 + ", " + idExpr;
     }
     return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
 }

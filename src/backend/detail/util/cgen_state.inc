@@ -832,6 +832,19 @@
     // (-(pos+1))，见 vb6forms_menuproxy.c。
     std::unordered_map<std::string, int> knownMenuPopupPos_;
 
+    // 账 §11.291: 菜单项所在的**运行期菜单句柄 C 表达式**（小写菜单名 → HMENU 表达式）。
+    // 窗体：`(void*)GetMenu((HWND)vb6_hwnd_Form1)`；UserControl：顶层弹出菜单的设计期槽
+    // （`vb6_hwnd_mnuTools`，由 `vb6_<ctl>_MenuInit` 填成真 HMENU）。
+    // 之前只有窗体一套口径（knownMenuFormHwnd_ + GetMenu），UserControl 的菜单既没有 id
+    // 表也没有 HMENU ⇒ `vb6_SetMenuChecked(vb6_hwnd_mnuToggleMulti, x)` 参数太少（C2198）。
+    std::unordered_map<std::string, std::string> knownMenuItemRootExpr_;
+    // 当前模块的菜单根（窗体菜单栏 / UC 的默认弹出菜单）；没登记到项时嘅默认值。
+    std::string knownMenuRootExpr_;
+    // 账 §11.291: 顶层容器 → 其子树里的 (命令 ID, 菜单项名) 列表，供 `PopupMenu X` 的
+    // TrackPopupMenu 返回值派发 (`case 1003: vb6_ucX_mnuY_Click(me); break;`)。
+    std::unordered_map<std::string,
+        std::vector<std::pair<int, std::string>>> knownMenuContainerItems_;
+
     // 第一百九十二刀 (§11.175): 本模块**过程名 → 该过程自身是否含 On Error/Resume**。
     //   赋值站的「right值逃逸」判据要用它: 一个自身没有 On Error 的过程里 raise 必然往外爬
     //   (真机 D1/D5/D7/D8/D11/D13 都是「目标不动 + Err 留号」), 而自带处理器的那一类

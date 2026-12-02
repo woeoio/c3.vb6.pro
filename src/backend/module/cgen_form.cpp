@@ -341,6 +341,85 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             }
             c_.emitLine("}");
         }
+        // 账 §11.291: UserControl 的**设计期菜单**（.ctl 里的 `Begin VB.Menu ...`）。
+        // VB6 里 UC 的菜单不挂在任何菜单栏上，只能靠 `PopupMenu mnuTools` 弹出；
+        // RTL 侧因此按“每个顶层菜单一枚 popup HMENU”建模：
+        //   · 建树/持有 —— `vb6_<ctl>_MenuInit` 把每个顶层菜单建成 HMENU 写进它的
+        //     设计期槽（`vb6_hwnd_mnuTools`），ucHostInit 里调一次（每实例一份）；
+        //   · 属性写 —— 子项发 `vb6_SetMenu*((void*)vb6_hwnd_mnuTools, <id>, v)`；
+        //     容器自身没有命令 id，登记成 0（RTL 那侧 DeleteMenu(h,0) ＝ 空操作）。
+        // 子项 id 与 `emitMenuItem` 同一编号口径（从 1000 起，分隔符不占号）。
+        bool ucMenuBuilt291 = false;
+        {
+            knownMenuItemRootExpr_.clear();
+            knownMenuRootExpr_.clear();
+            knownMenuContainerItems_.clear();
+            auto capOf291 = [](const FrmControl& c) -> std::string {
+                std::string cap = c.controlName;
+                auto capIt = c.properties.find("Caption");
+                if (capIt != c.properties.end() && capIt->second.type == FrmValueType::String) {
+                    std::string raw = capIt->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                        cap = raw.substr(1, raw.size() - 2);
+                    }
+                }
+                return cap;
+            };
+            std::function<void(const FrmControl&, int&, const std::string&, const std::string&)>
+                collect291 = [&](const FrmControl& parent, int& mid,
+                                 const std::string& rootExpr, const std::string& containerLower) {
+                    for (const auto& child : parent.children) {
+                        if (capOf291(child) == "-") continue;   // 分隔符不占号
+                        const std::string cl = Symbol::toLower(child.controlName);
+                        knownMenuItemRootExpr_[cl] = rootExpr;
+                        if (!child.children.empty()) {
+                            collect291(child, mid, rootExpr, containerLower);
+                        } else {
+                            knownMenuIds_[cl] = mid;
+                            knownMenuContainerItems_[containerLower].push_back({mid, child.controlName});
+                            mid++;
+                        }
+                    }
+                };
+            std::vector<const FrmControl*> topMenus291;
+            int mid291 = 1000;
+            for (const auto& ctrlM : frmDesc.formControl.children) {
+                if (ctrlM.controlType != FrmControlType::Menu) continue;
+                const std::string cl = Symbol::toLower(ctrlM.controlName);
+                const std::string slotExpr = "vb6_hwnd_" + cIdent(ctrlM.controlName);
+                knownMenuItemRootExpr_[cl] = slotExpr;
+                knownMenuIds_[cl] = 0;      // 容器：无命令 id（写属性＝空操作）
+                if (knownMenuRootExpr_.empty()) knownMenuRootExpr_ = slotExpr;
+                collect291(ctrlM, mid291, slotExpr, cl);
+                topMenus291.push_back(&ctrlM);
+            }
+            bool anyTop291 = false;
+            for (const FrmControl* tm : topMenus291) {
+                if (!tm->children.empty()) { anyTop291 = true; break; }
+            }
+            if (anyTop291) {
+                ucMenuBuilt291 = true;
+                c_.emitLine("static void vb6_" + ctl + "_MenuInit(void* inst) {");
+                c_.emitLine("    vb6_cls_" + ctl + "* me = (vb6_cls_" + ctl + "*)inst;");
+                int emitId291 = 1000;
+                for (const FrmControl* tm : topMenus291) {
+                    if (tm->children.empty()) continue;
+                    const std::string pv = "hPopup_" + cIdent(tm->controlName);
+                    c_.emitLine("    {");
+                    c_.emitLine("    HMENU " + pv + " = CreatePopupMenu();");
+                    // ⚠ 不能把容器自身交给 emitMenuItem —— 它会再为容器建一枚 popup
+                    // 并 AppendMenu 到自己身上（C2374：同名变量重定义）。容器只是个
+                    // 空 popup，直接逐个追加它的子项。
+                    for (const auto& ch291 : tm->children) {
+                        emitMenuItem(pv, ch291, emitId291);
+                    }
+                    c_.emitLine("    vb6_hwnd_" + cIdent(tm->controlName)
+                                + " = (void*)" + pv + ";");
+                    c_.emitLine("    }");
+                }
+                c_.emitLine("}");
+            }
+        }
         c_.emitLine("static void vb6_" + ctl + "_ucHostInit(void* me) {");
         // Fix <vbeclipse> 2026-10-12 (账 #257 第十二层): 入口消费"跳过 InitProperties"标志。
         // 必须放在**函数第一句**(设计子控件创建之前): 标志是给"本实例"的, 而本函数随后
@@ -429,6 +508,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 madeKids.push_back(&child);
             }
         }
+        if (ucMenuBuilt291) c_.emitLine("    vb6_" + ctl + "_MenuInit(me);");
         if (hasInit) c_.emitLine("    vb6_" + ctl + "_UserControl_Initialize((vb6_cls_" + ctl + "*)me);");
         // Fix <vbeclipse> 第十二层: 由窗体创建方(带 bag 的加载路径)决定是否跳过 —— 见 uc_host.c。
         if (hasInitProps) {
