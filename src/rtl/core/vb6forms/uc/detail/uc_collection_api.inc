@@ -219,8 +219,19 @@ static void vb6_coll_itemCopy(const vb6_VARIANT* src, vb6_VARIANT* out) {
     vb6_VariantValueCopy(out, src);   /* 账 #305 §B165: 与 vb6_coll_push 同一枚出口 */
     /* 取回的那一格自己持有一份 (见下方 Item 注释): 掌管道随后按同一口径放掉,
        所以对象档必须在这里加引用, 否则放掉的是集合自己那一份。 */
-    if (out->vt == vb6_vtDispatch && out->pdispVal && vb6_ComObject_IsVb6Wrapper(out->pdispVal))
-        vb6_ComAddRefDispatch(out->pdispVal);
+    if (out->vt == vb6_vtDispatch && out->pdispVal) {
+        /* 第 353 格: 元素常常是**宿主包装器** (`vb6_ComObject_IsVb6Wrapper` 不认),
+           而调用方经 `vb6_ComUnpackObject` 拿到的是**解包后的裸 Collection**, 随后
+           `Set` 退出时由 `vb6_ReleaseObject` 释放。原先只给包装器加引用 ⇒ 裸载体
+           从未计数却被释放 (实测内层表在第二次使用前就没了, 过滤器对任何消息都答 True)。 */
+        extern void* vb6_UC_UnwrapHost(void* obj);
+        void* host = vb6_UC_UnwrapHost(out->pdispVal);
+        if (host && vb6_uc_isColl(host)) {
+            vb6_Collection_AddRef(host);
+        } else if (vb6_ComObject_IsVb6Wrapper(out->pdispVal)) {
+            vb6_ComAddRefDispatch(out->pdispVal);
+        }
+    }
 }
 
 void vb6_Collection_Item(void* coll, int32_t idx1, void* outV) {
