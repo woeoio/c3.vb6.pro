@@ -21180,3 +21180,79 @@ vb6_VariantToObjectVal(vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_lvFilter,
 
 
 
+
+## §11.295（第三百一十四刀）`Open` 的路径是变异槽时先字符串化
+
+`cgen_file_io.cpp` 的 `visit(OpenStmt&)` 只按"路径是 BSTR 字面量"发码，`ucFilterList.ctl:806`
+的 `Open path For Output As #1`（`path` 无形参类型 ⇒ 变异槽）落成 `vb6_Open((*path), …)`
+⇒ C2440 `vb6_VARIANT → BSTR`（`uc:2323`）。
+
+改：`isVariantSlot(pathName, nullptr) || isVariantType(node.pathName.get())` 成立时包一层
+`vb6_VariantToString`（与 RTL 的 `vb6_Open(const wchar_t*)` 同口径）。
+
+### 验收
+
+- filterList x86：C 错误 **5 → 3**。
+
+## §11.296（第三百一十五刀）无类型 `Const` 的值是串拼接时按 BSTR 声明
+
+`ucFilterList.ctl:816` 的 `Const msg = "…" & "…"`：`ConstDecl` 的类型推断只认字面量，
+拼接结果落成"无类型" ⇒ 声明成 `vb6_VARIANT`，赋值站喂 `BSTR` ⇒ C2440
+（`uc:2352`，`BSTR → const vb6_VARIANT`）。
+
+改：`cgen_localdecl.cpp` 的 `ConstDecl` 推断补一条 `BinaryOp::Concat ⇒ cType = "BSTR"`
+（VB6 里 `&` 的静态结果类型就是 String）。
+
+### 验收
+
+- filterList x86：C 错误 **3 → 2**。
+- CI `46796096086` success（commit `a9c7601f`）。
+
+## §11.297（第三百一十六刀）事件形参是 String 而实参是变异槽时先字符串化
+
+`ucFilterList.ctl` 的 `RaiseEvent OnCustomFilter(cf, …)`：事件形参表里那一格声明 `ByVal … As String`，
+而 `cf` 在发码时是无型局部（`cf` 只在 `Dim cf` 处出现，静态类型推不出来）⇒ 直接塞进
+`const wchar_t*` 形参 ⇒ C2440（`uc:4957`）。
+
+改：`cgen_com_events.cpp` 的 RaiseEvent 实参站，`pCType == "BSTR"` 且
+`isVariantSlot(argVal, node.args[i].get()) || inferExprType(*node.args[i]) == Vb6Type::Variant`
+⇒ 包 `vb6_VariantToString`。**必须把 AST 交进判据**：`cf` 是无型局部，只看发码文本判不出。
+
+### 验收
+
+- filterList x86：C 错误 **2 → 1**，`ucFilterList.c:4957` 消失。
+
+## §11.298（第三百一十七刀）「对象已就绪」的链式标记 + 属性读的 `prop_get_` 命名
+
+`ucFilterList.ctl:664` `Label1.ToolTipText = currentLV.ListItems.Count` 是最后一条，
+但病根是两处：
+
+1. **命名**：`Property Get currentLV() As ListView` 作接收者时走 `Fix 235c/245` 那两条
+   「返回 typelib 类的无参调用」分支，拼名一律用 `cProcName(objSym->name)`，而
+   `stSymF235` 先问 `Function` 再问 `PropertyGet` —— 属性走到这里就丢掉 `prop_get_` 段，
+   产物里是一个没人定义的 `vb6_ucFilterList_currentLV`（编译期看不出来，全绿后到
+   LNK2019 才现形）。
+2. **链式标记**：该接收者交回时 COM 标记的成员名是**空**（既有约定「对象值已就绪」，
+   内层调用本身就交回对象指针），而 `cgen_expr_member_generic_access.inc` 的前缀名单
+   （`vb6_ListView_*` / `vb6_ComCallObject(` / `CreateObject(` …）认不出零参属性读这一形
+   ⇒ `.ListItems` 整层消失，`.Count` 落成 `obj.Count`（C2224 + `vb6_CStr` 实参太少 C2198）。
+
+改：
+
+- 命名只改命名：`objSym->kind == PropertyGet` ⇒ `prop_get_<名>`（Fix 235c / Fix 245 两处），
+  语义不动。
+- `generic_access` 里先记一笔「内层标记是空成员名」，`resolveComValue` 之后若确实如此，
+  直接以当前成员重挂标记（对象已就绪，不需要任何前缀名单）。诊断钩子 `C3_DBG_ST` 的
+  `[ST-GEN-READY]` 一行就是这条路的读数。
+
+同一刀把 §11.292/293 的判据 `isObjectReturningCallText293` 也接到那张前缀表的 `if` 尾部
+（按**属性名**排伪对象，不按发码文本前缀猜），与 For Each / 实参站共用一处口径。
+
+### 验收
+
+- filterList x86：C 错误 **1 → 0**，`c3-error.log` 不再生成，产出
+  `Project1.exe`（832512 字节）。这是 filterList 从 52 条 C 错误降到 0 的收口刀。
+- CI `46797674020` success（commit `af0d415e`）。
+- `rebless_emit_manifest.ps1` 干跑：1131 行逐行相同（哈希不同 0 / 缺席 0 / 多出 0）——
+  §11.295~§11.298 四刀对全语料是**零漂移**，不必登记。
+
