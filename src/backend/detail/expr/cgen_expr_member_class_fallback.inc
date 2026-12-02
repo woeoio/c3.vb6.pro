@@ -18,13 +18,24 @@
         if (o.rfind("vb6_ComGetObjectProp(", 0) == 0
             || o.rfind("vb6_ComCallObject(", 0) == 0) return true;
         if (o.rfind("vb6_", 0) != 0) return false;
-        if (o.find("_prop_get_") == std::string::npos) return false;
-        static const char* kHostPseudo291[] = {
-            "vb6_Ambient_", "vb6_Extender_", "vb6_UserControl_", "vb6_UC_",
-            "vb6_Parent_", "vb6_Forms_", "vb6_Screen_", "vb6_App_",
+        const size_t pg = o.find("_prop_get_");
+        if (pg == std::string::npos) return false;
+        // 属性名（`_prop_get_` 之后到 `(` 之前）才是判据所在：
+        //   `vb6_ucScrollbar_prop_get_Extender(...)` 才是宿主伪对象访问器，
+        //   按模块名前缀排除会漏（模块名是具体 UC 名，不叫 vb6_UC_）。
+        const size_t nameBegin = pg + 10;   // strlen("_prop_get_")
+        size_t nameEnd = nameBegin;
+        while (nameEnd < o.size()
+               && (isalnum((unsigned char)o[nameEnd]) || o[nameEnd] == '_')) {
+            ++nameEnd;
+        }
+        const std::string prop = Symbol::toLower(o.substr(nameBegin, nameEnd - nameBegin));
+        static const char* kHostPseudoProps291[] = {
+            "extender", "parent", "ambient", "usercontrol",
+            "controls", "parentcontrols",
         };
-        for (const char* p : kHostPseudo291) {
-            if (o.rfind(p, 0) == 0) return false;
+        for (const char* p : kHostPseudoProps291) {
+            if (prop == p) return false;
         }
         return true;
     };
@@ -484,7 +495,7 @@
                 // `Extender`/`Ambient`/`UserControl`/`Parent` 的访问器也叫 `vb6_…_prop_get_`，
                 // 把它们当 COM 会改掉 10 份存量语料）。receiverCallReturnsObject291 负责
                 // 排除那一族。
-                comObjExpr_ = "(void*)(" + obj + ")";
+                comObjExpr_ = obj;
                 comMemberName_ = node.memberName;
                 isComMarker_ = true;
                 isEarlyBoundCom_ = false;
