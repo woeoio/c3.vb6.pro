@@ -21141,4 +21141,42 @@ vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ucFilterList_prop_get_ListItems(...)
 | `uc:2352` | C2440 `BSTR → const vb6_VARIANT`：无型 `Const msg = <串>` |
 | `uc:4957` | C2440 `vb6_VARIANT → BSTR`：事件派发实参（声明是 `ByVal … As String`） |
 
+## §11.294（第三百一十三刀）：实参/接收者已是对象指针时不再套 VariantToObjectVal
+
+### 对象
+
+同一个 filterList（x86）。同一刀里的两处站共用 `isObjectReturningCallText293`：
+
+1. **COM 成员访问的接收者判据**（`cgen_expr_call_arg_emit.inc` 的 `isVariantSlot(objExpr, nullptr)`）：
+   对象指针被当成“变异槽”再包一层。
+2. **ByRef 具体类型实参站的 `cType == void*` 分支**：同一族。
+
+实测：`getMainListItemFor(lvFilter.ListItems(i))` 的实参发成
+
+```c
+vb6_VariantToObjectVal(vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_lvFilter, L"ListItems"), NULL, …, 1))
+```
+
+`vb6_VariantToObjectVal` 收的是**整只 vb6_VARIANT**，喂 `void*` 就是 C2440。
+
+### 验收
+
+- filterList x86：C 错误 **7 → 5**（`ucFilterList.c:1954/1981` 两条 C2440 消失）。
+- CI `46794127812` success（commit `b150c7b1`）。
+
+### 仍开着（filterList 剩 5 个 C 错误）
+
+| 处 | 形状 |
+| --- | --- |
+| `uc:1731` | `currentLV(...).Count` —— `.ListItems` 那一层没有落成对象，外层 `.Count` 变结构体成员（C2224 + `vb6_CStr` 实参太少 C2198） |
+| `uc:2323` | C2440 `vb6_VARIANT → BSTR`：`vb6_Open((*path), …)`（`path` 无形参类型） |
+| `uc:2352` | C2440 `BSTR → const vb6_VARIANT`：无型 `Const msg = <串>` |
+| `uc:4957` | C2440 `vb6_VARIANT → BSTR`：事件派发实参（声明是 `ByVal … As String`） |
+
+诊断记录（用既有的 `C3_DBG_ST` 钩子跑 filterList）：`ListItems` 的 COM 标记在
+`vb6_hwnd_lv` / `vb6_hwnd_lvFilter` 那些宿主槽上都能成立；只有 `currentLV(...)`
+（**属性读的调用结果**作接收者）那一支没打印出标记 —— 说明卡在
+`resolveComValue` 认不认这枚接收者，不是外层 `.Count` 的读法。
+
+
 
