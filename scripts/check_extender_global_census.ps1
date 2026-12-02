@@ -106,7 +106,11 @@ $env:TMP  = $c3Temp
 
 $totalChan = 0
 $totalPseudo = 0
-Write-Host ("Emitting " + $hosts.Count + " Extender-touching host input(s) out of " + $vbps.Count + " .vbp...")
+# 账 §11.300 补: 本脚本的输出**先攒后发**, 且失败时先发 violations —— run_tests.ps1 的
+# [STATIC] 包装器在 FAIL 时只回显前 6 行, 而这里原来把 violations 放在整张 host 表之后,
+# 于是 CI 日志里只剩一行 “Emitting 12 ...”, 真正的原因（哪个 host / 哪条判据）永远看不到。
+$report = @()
+$report += ("Emitting " + $hosts.Count + " Extender-touching host input(s) out of " + $vbps.Count + " .vbp...")
 foreach ($h in ($hosts | Sort-Object)) {
     $rel = $h.Substring($Root.Length + 1)
     $out = Join-Path $tmpDir (($rel -replace '[\\/]', '_') + ".c")
@@ -144,7 +148,7 @@ foreach ($h in ($hosts | Sort-Object)) {
     if ($c -gt 0) { $mech += ("channel x" + $c) }
     if ($u -gt 0) { $mech += ("UserControl_Extender x" + $u) }
     if ($mech.Count -eq 0) { $mech += @("none(this project emits no Extender access)") }
-    Write-Host ("  {0,-44} globals={1,-3} {2}" -f $rel, $g.Count, ($mech -join "  "))
+    $report += ("  {0,-44} globals={1,-3} {2}" -f $rel, $g.Count, ($mech -join "  "))
 }
 
 # ---------------------------------------------------------------- 4. 阳性对照
@@ -154,17 +158,20 @@ if ($totalChan -le 0) {
 }
 
 if ($loose.Count -gt 0) {
-    Write-Host ("  note: " + $loose.Count + " Extender-touching file(s) belong to no .vbp (loose fixtures, not compiled hosts): " + ($loose -join ", "))
+    $report += ("  note: " + $loose.Count + " Extender-touching file(s) belong to no .vbp (loose fixtures, not compiled hosts): " + ($loose -join ", "))
 }
-Write-Host ("  channel calls across all emitted C = " + $totalChan + " (positive control)")
-Write-Host ("  UserControl_Extender sites = " + $totalPseudo + "  <- the SECOND mechanism, still a global, not fixed by 3b (report only)")
+$report += ("  channel calls across all emitted C = " + $totalChan + " (positive control)")
+$report += ("  UserControl_Extender sites = " + $totalPseudo + "  <- the SECOND mechanism, still a global, not fixed by 3b (report only)")
 
 if (-not $KeepEmitted) { Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue }
-else { Write-Host ("  emitted C kept in " + $tmpDir) }
+else { $report += ("  emitted C kept in " + $tmpDir) }
 
 if ($bad.Count -gt 0) {
+    # 先发 violations（头 6 行就能看到原因），host 表跟在后面供对照。
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) }
+    foreach ($r in $report) { Write-Host $r }
     exit 1
 }
+foreach ($r in $report) { Write-Host $r }
 Write-Host ("PASS (" + $names.Count + " Extender globals absent from every emitted C; positive control satisfied)")
 exit 0

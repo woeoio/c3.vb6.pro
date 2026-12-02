@@ -1166,6 +1166,11 @@ sha256=2d11893763b29d9197b8d688d29d4b4db91d6e249b5617711befde1dd0c65d49 ascii256
 sha256=2112a815075bfba82d3bc8ccceb9fc479f92d3a8744595f40df389b4f212f458 ascii256=fb41d201dc296fb3645a10de404772d3cca622f10312d19de27db105beb8bd56 rc=0 bytes=6844 tests/b316_vba_submodule_const/B316Res.vbp
 sha256=1e2df2697dd6f8ddd388a2b0581f78e28ffb824fe66fc67b87d4927f49e4804e ascii256=62645ee94c44a695ef29c5d0b5c2665ede62f4d7914b1547ac018cdef0c71a48 rc=0 bytes=7323 tests/b317_prop_let_longptr/B317Main.bas
 sha256=93a5776de5d7c72a1b33a7f0c8adb481a40228c02693e49888ff3e575f1a963f ascii256=502b339399ef3bc02d5dcbf51fc2b99c3344913920bbf8b92f37497b49da73a0 rc=0 bytes=13049 tests/b317_prop_let_longptr/B317Res.vbp
+# 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
+#   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
+#   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
+sha256=90955b673b7d3b773781d2eabfc4c13ac26c411436b9decb322ba31e0b226a25 ascii256=2dd1b9dd684a39c79396c94429e52ca0f17e6c11c36b67066eb13f18e5edada9 rc=0 bytes=4311 tests/b319_with_neg_first_arg/B319Main.bas
+sha256=517778d00eccd1e8c6b20674e7ce81c51e9e256730f3e701997d804fd3e46bde ascii256=2dd1b9dd684a39c79396c94429e52ca0f17e6c11c36b67066eb13f18e5edada9 rc=0 bytes=4468 tests/b319_with_neg_first_arg/B319Res.vbp
 # 账 #305 SB222（第二百三十刀）：tests/b230_arrout 是数组形参**出站回写**那两格的夹具（两台各一条真跑）；
 # 新增两份输入的哈希取自本机复算 —— 本刀 534 行逐行零移动（RTL 头不进 --emit-c），所以没等门上的数。
 # 账 #305 SB223（第二百三十三刀）：tests/b231_byrefparam 是 ByRef 标量回写那两格的夹具（两台各一条真跑）；
