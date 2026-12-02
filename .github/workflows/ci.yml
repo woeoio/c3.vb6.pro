@@ -339,11 +339,13 @@ jobs:
       - name: Hash the emitted C of every corpus input
         id: emit
         run: |
-          # ① 自动登记（账 §11.302）：提交信息里带 [bless-emit] 时，这一格自己把改动写进期望清单，
-          # 并在 step summary 里列出动了哪几行 —— 人不用再本机跑 23 分钟全语料、再补一个提交。
-          # 决定权仍在人手里：不写这个 trailer 就还是红。
+          # ① 自动登记（账 §11.302）：提交信息里**单独一行** `[bless-emit]` 时，这一格自己把改动写进
+          # 期望清单，并在 step summary 里列出动了哪几行 —— 人不用再本机跑全语料、再补一个提交。
+          # 决定权仍在人手里：不写这一行就还是红。
+          # ⚠ 必须是「独占一行」，不能是「文本里出现」——实测：本机制的提交信息自身在行文里引用了
+          #   这个记号，于是同一次推送就把自己 bless 了（日志里 bless-emit=True，而作者并没打算登记）。
           $msg = (git log -1 --pretty=%B) -join "`n"
-          $bless = $msg -match '\[bless-emit\]'
+          $bless = $msg -match '(?m)^\s*\[bless-emit\]\s*$'
           "bless=$($bless.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host ("bless-emit=" + $bless)
           $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/emit_manifest.ps1',
