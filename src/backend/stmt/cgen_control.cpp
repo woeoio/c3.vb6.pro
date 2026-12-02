@@ -233,6 +233,19 @@ void CCodeGen::visit(ForEachStmt& node) {
         }
     }
 
+    // Fix <filterList 启动卡 15 秒>: ParamArray 形参的 For Each **必须**走数组迭代路径。
+    // 此前 isPA092q 那段只在 `if (isCollArray)` 里生效, 而 ParamArray 既不在 knownArrays_
+    // 也不在符号表 (形参 isArray=false) ⇒ isCollArray 恒为 false → 掉进 COM 枚举分支, 发成
+    // `vb6_ForEach_InitVariant(&subItems)` (SAFEARRAY** 被当 VARIANT* 读) → 枚举不终止。
+    // 实测 ucFilterList.AddItem 的 `For Each si In subItems` 把 ListItem 写到 32767 个子项,
+    // 启动白屏 15 秒 (账 042)。
+    if (isPA092q && !isCollArray) {
+        auto& paIdent042 = static_cast<IdentifierExpr&>(*node.collection);
+        isCollArray = true;
+        collArrName = cIdent(paIdent042.name);
+        collElemType = Vb6Type::Variant;
+    }
+
     std::string var = cIdent(node.varName);
     int tmpIdx = tempCounter_++;
     // 账 #305 §11.109 (第一百二十七刀): 循环变量每一轮由循环自己写 (元素那一枚归容器/迭代器),

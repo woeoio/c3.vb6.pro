@@ -7388,6 +7388,14 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b617_object_byref_variant' "$Tests\b617_object_byref_variant\B617.vbp" $b617Needles
     Test-Vbp 'b617_object_byref_variant_x86' "$Tests\b617_object_byref_variant\B617.vbp" $b617Needles -Arch "x86"
 
+    # 账 042: ParamArray 形参的 For Each 必须走数组迭代路径。发成 COM 枚举时
+    # (`vb6_ForEach_InitVariant(&pa)` 把 SAFEARRAY** 当 VARIANT*) 循环不终止 ——
+    # ucFilterList.AddItem 写到 32767 个子项, 启动白屏 15 秒。四档读数盖住
+    # 「多实参 / 少实参 / 零实参 (UBound=-1) / 循环体自增下标」。
+    $b618Needles = @("618-a=3|[1][2][3]", "618-b=2|[x][y]", "618-c=0|", "618-d=3|0=p;1=q;2=r;")
+    Test-Vbp 'b618_paramarray_foreach' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles
+    Test-Vbp 'b618_paramarray_foreach_x86' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
