@@ -107,7 +107,10 @@
                 std::string ojLower = Symbol::toLower(ojTrim);
                 if (knownVariantVars_.count(ojLower)) {
                     objExpr = "vb6_VariantToObject(&" + objExpr + ")";
-                } else if (isVariantSlot(objExpr, nullptr)) {  // P1.3: ast 不可得 (objExpr 为成员/局部缓存)
+                } else if (isVariantSlot(objExpr, nullptr)
+                           && !isObjectReturningCallText293(objExpr)) {  // P1.3: ast 不可得 (objExpr 为成员/局部缓存)
+                    // 账 §11.294: 接收者已经是**对象指针**（ComCallObject / ComGetObjectProp /
+                    // 返回对象的调用）时不能再套 VariantToObjectVal —— 那收的是整只 vb6_VARIANT。
                     objExpr = "vb6_VariantToObjectVal(" + objExpr + ")";
                 }
             }
@@ -1968,7 +1971,12 @@
                                        || cType == "vb6_SafeArray1D**") {
                                 argVal = "vb6_VariantToSafeArray1D(" + argVal + ")";
                             } else if (cType == "void*") {
-                                argVal = "vb6_VariantToObjectVal(" + argVal + ")";
+                                // 账 §11.294: 同上 —— 对象实参 expr 本身是对象指针时不包。
+                                // 实测 filterList：`getMainListItemFor(lvFilter.ListItems(i))`
+                                //   ⇒ vb6_VariantToObjectVal(vb6_ComCallObject(...)) C2440 ×2。
+                                if (!isObjectReturningCallText293(argVal)) {
+                                    argVal = "vb6_VariantToObjectVal(" + argVal + ")";
+                                }
                             }
                         }
                         // Fix 027b: 同样加外层括号防止预处理器把复合字面量 `{a, b}` 内的逗号算成宏实参分隔符.
