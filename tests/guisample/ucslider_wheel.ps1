@@ -12,7 +12,8 @@
 # 退出码：0 = PASS；1 = FAIL 或前置条件不满足（本脚本不提供 SKIP）。
 param(
     [Parameter(Mandatory=$true)][string]$Exe,
-    [string]$OutDir = ""
+    [string]$OutDir = "",
+    [int]$Sec = 10
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,7 +48,8 @@ function Count-TrackGreen([System.Drawing.Bitmap]$bmp) {
 $proc = Start-Process -FilePath $Exe -PassThru
 try {
     $hwnd = [IntPtr]::Zero
-    for ($i = 0; $i -lt 30 -and $hwnd -eq [IntPtr]::Zero; $i++) {
+    $deadline = (Get-Date).AddSeconds($Sec)
+    while ((Get-Date) -lt $deadline -and $hwnd -eq [IntPtr]::Zero) {
         Start-Sleep -Milliseconds 300
         $proc.Refresh()
         $hwnd = $proc.MainWindowHandle

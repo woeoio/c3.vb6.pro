@@ -47,8 +47,8 @@ Private Declare Sub CopyMemory Lib "Kernel32.dll" Alias "RtlMoveMemory" ( _
                     ByRef Destination As Any, ByRef Source As Any, ByVal length As Long)
 
 Private m_hwnds  As Collection      ' 已子类化的 hWnd (键 = "h" & Hex)
-Private m_before As Collection      ' hWnd -> Collection(uMsg) 原过程之前回调
-Private m_after  As Collection      ' hWnd -> Collection(uMsg) 原过程之后回调
+Private m_before As Collection      ' hWnd -> "|uMsg|uMsg|" 原过程之前回调
+Private m_after  As Collection      ' hWnd -> "|uMsg|uMsg|" 原过程之后回调
 
 Private Sub Class_Terminate()
 
@@ -180,72 +180,61 @@ Private Function HasKey(ByVal col As Collection, ByVal k As String) As Boolean
 
 End Function
 
-Private Function TableFor(ByVal col As Collection, ByVal k As String) As Collection
-
-    Dim t As Collection
-
-    On Error Resume Next
-    Set t = col(k)
-    On Error GoTo 0
-
-    If t Is Nothing Then
-        Set t = New Collection
-        col.Add t, k
-    End If
-
-    Set TableFor = t
-
-End Function
-
 Private Sub AddMsgTo(ByVal col As Collection, ByVal h As LongPtr, ByVal uMsg As Long)
 
-    Dim t As Collection
+    Dim s As String
 
-    Set t = TableFor(col, KeyOf(h))
-
-    On Error Resume Next
-    t.Add uMsg, "m" & uMsg
-    On Error GoTo 0
+    s = MsgList(col, h)
+    If InStr(1, s, "|" & uMsg & "|") = 0 Then s = s & uMsg & "|"
+    SetMsgList col, h, s
 
 End Sub
 
 Private Sub DelMsgFrom(ByVal col As Collection, ByVal h As LongPtr, ByVal uMsg As Long)
 
-    Dim t As Collection
-
     If col Is Nothing Then Exit Sub
 
-    On Error Resume Next
-    Set t = col(KeyOf(h))
-    On Error GoTo 0
-
-    If t Is Nothing Then Exit Sub
-
-    On Error Resume Next
-    t.Remove "m" & uMsg
-    On Error GoTo 0
+    SetMsgList col, h, Replace(MsgList(col, h), "|" & uMsg & "|", "|")
 
 End Sub
 
 Private Function InTable(ByVal col As Collection, ByVal h As LongPtr, ByVal uMsg As Long) As Boolean
 
-    Dim t As Collection
-    Dim v As Variant
-
     If col Is Nothing Then Exit Function
 
-    On Error Resume Next
-    Set t = col(KeyOf(h))
-    On Error GoTo 0
-
-    If t Is Nothing Then Exit Function
-
-    On Error Resume Next
-    v = t("m" & uMsg)
-    InTable = (Err.Number = 0)
-    On Error GoTo 0
+    ' 原写法 `v = t("m" & uMsg)` + `(Err.Number = 0)` 在真 VB6 里成立 (缺键抛 5),
+    ' 但类模块里对 Collection 的默认成员调用在 C3 走晚绑定: 缺键不写 Err ⇒ 恒 True
+    ' ⇒ 每条窗口消息都发一次 WindowProc 事件 (实测 x86 启动十条消息即 0xC000041D,
+    ' 像素门 pre-drag 轨道绿 2045)。改成字符串表 + InStr, 不依赖错误状态也不枚举。
+    InTable = (InStr(1, MsgList(col, h), "|" & uMsg & "|") > 0)
 
 End Function
+
+' 表的读写都走这两个助手: 缺键返回 "|" (不是错误), 写回前先删旧键。
+Private Function MsgList(ByVal col As Collection, ByVal h As LongPtr) As String
+
+    Dim v As Variant
+
+    If col Is Nothing Then MsgList = "|": Exit Function
+
+    On Error Resume Next
+    v = col(KeyOf(h))
+    On Error GoTo 0
+
+    If IsEmpty(v) Then MsgList = "|": Exit Function
+    If IsNull(v) Then MsgList = "|": Exit Function
+    MsgList = CStr(v)
+
+End Function
+
+Private Sub SetMsgList(ByVal col As Collection, ByVal h As LongPtr, ByVal s As String)
+
+    On Error Resume Next
+    col.Remove KeyOf(h)
+    On Error GoTo 0
+    col.Add s, KeyOf(h)
+
+End Sub
 
 ' 事件参数沿用原来的 4 字节 Long (VB6 兼容), 于是把指针宽度值截到低 32 位。
 ' 用 CopyMemory 而不是 CLng(): 后者在 x64 上遇到高位置 1 的 wParam (滚轮向下就是)
