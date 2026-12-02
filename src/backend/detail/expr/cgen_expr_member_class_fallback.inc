@@ -7,6 +7,27 @@
     // 的 MemberAccessExpr 形态拆解, 而调用点在下方 class_fallback 的通用兜底。
     // `View.View.hWnd` 的 node.object = MemberAccessExpr(View, `View`) ⇒ 宿主类
     // 走 inferClassTypeOfExpr(它的 object) = "View", 成员名 = "View"。
+    // 账 §11.291: 接收者文本是“返回对象的调用”时，成员必须晚绑定。
+    //
+    // 形状判据：`vb6_ComGetObjectProp(` / `vb6_ComCallObject(` 两档 COM 取对象，
+    // 或 `vb6_<模块>_prop_get_<名>(...)`（工程类 / UC 属性读，C 侧返回 void*）。
+    // ⚠ **必须先排除宿主伪对象**（`Extender`/`Ambient`/`UserControl`/`Parent` 访问器
+    // 也长成 `vb6_…_prop_get_…`，晚绑定会把 10 份存量语料的发码文本改掉）。
+    auto receiverCallReturnsObject291 = [](const std::string& o) -> bool {
+        if (o.empty() || o.back() != ')') return false;
+        if (o.rfind("vb6_ComGetObjectProp(", 0) == 0
+            || o.rfind("vb6_ComCallObject(", 0) == 0) return true;
+        if (o.rfind("vb6_", 0) != 0) return false;
+        if (o.find("_prop_get_") == std::string::npos) return false;
+        static const char* kHostPseudo291[] = {
+            "vb6_Ambient_", "vb6_Extender_", "vb6_UserControl_", "vb6_UC_",
+            "vb6_Parent_", "vb6_Forms_", "vb6_Screen_", "vb6_App_",
+        };
+        for (const char* p : kHostPseudo291) {
+            if (o.rfind(p, 0) == 0) return false;
+        }
+        return true;
+    };
     // ⚠ node.object 是 ExprPtr (智能指针), 不是裸指针 —— lambda 形参用 ExprPtr。
     auto objIsAsObjectMemberV8 = [this](const ExprPtr& objAst) -> bool {
         if (!objAst) return false;
@@ -449,6 +470,21 @@
                 // `F().hWnd` 真机/旧形是 `vb6_GetControlHwnd(F())`（CI form_value_hwnd）。
                 // 左值语境与调用被调方不接：前者要的是目标不是读，后者走 `vb6_ComCall` 站。
                 comObjExpr_ = "(void*)vb6_ObjectRequireSet((void*)(" + obj + "))";
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = obj;
+            } else if (receiverCallReturnsObject291(obj)) {
+                // 账 §11.291/§11.29x: 接收者是一枚**返回对象的调用** —— 工程类 / UC 的
+                // `vb6_<模块>_prop_get_<名>(...)` 返回 void*，成员在上面不可能有 C 结构。
+                // 实测 filterList：`lvFilter.ListItems.Clear` / `...ListItems.Add 0,0,"x"`
+                // 此前发 `vb6_X_prop_get_ListItems(...).Clear` ⇒ C2224。
+                // ⚠ 判据**不能**只看发码文本前缀（§11.289/290 的教训：宿主伪对象
+                // `Extender`/`Ambient`/`UserControl`/`Parent` 的访问器也叫 `vb6_…_prop_get_`，
+                // 把它们当 COM 会改掉 10 份存量语料）。receiverCallReturnsObject291 负责
+                // 排除那一族。
+                comObjExpr_ = "(void*)(" + obj + ")";
                 comMemberName_ = node.memberName;
                 isComMarker_ = true;
                 isEarlyBoundCom_ = false;
