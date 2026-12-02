@@ -454,32 +454,7 @@
                 isEarlyBoundCom_ = false;
                 earlyBoundSym_ = nullptr;
                 lastExpr_ = obj;
-            } else if (!obj.empty() &&
-                       (obj.rfind("vb6_ComGetObjectProp(", 0) == 0
-                        || obj.rfind("vb6_ComCallObject(", 0) == 0
-                        || (obj.rfind("vb6_", 0) == 0
-                            && obj.find("_prop_get_") != std::string::npos
-                            && obj.back() == ')'))) {
-                // 账 §11.289: 接收者是一枚**返回对象的调用**（工程类/UC 的
-                // `vb6_X_prop_get_Y(...)` 返回 void*、COM 的 ComGetObjectProp /
-                // ComCallObject），而成员解不出 —— 这是晚绑定方法/属性，不能再拼
-                // `obj.member` 结构体文本。实测 filterList
-                //   `lvFilter.ListItems.Clear` / `...ListItems.Add 0,0,"x"`
-                // ⇒ C2224（左侧必须具有结构/联合类型）。标记交给语句级
-                // `vb6_ComCall(obj, L"<成员>", args, n)` 站。
-                comObjExpr_ = "(void*)(" + obj + ")";
-                comMemberName_ = node.memberName;
-                isComMarker_ = true;
-                isEarlyBoundCom_ = false;
-                earlyBoundSym_ = nullptr;
-                lastExpr_ = obj;
             } else {
-                if (std::getenv("C3_DBG289")) {
-                    std::fprintf(stderr, "[CF289] member=%s obj=%s clsAst=%s ty=%d\n",
-                                 node.memberName.c_str(),
-                                 obj.substr(0, 80).c_str(), clsFromAst.c_str(),
-                                 (int)inferExprType(*node.object));
-                }
                 lastExpr_ = obj + "." + cIdent(node.memberName);
             }
         } else {
