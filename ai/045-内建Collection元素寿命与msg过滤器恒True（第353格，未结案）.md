@@ -95,3 +95,12 @@ FIELD-hit=True
   （本次把 `[CALL]` 打到 stdout，才看清 `FIELD-hit=True` 是查已释放内存得来的）；
 - 插桩只改 RTL 文本时，`build.bat` 只重编 RC + 链接（RTL 是 RCDATA 资源），
   夹具要用 `C3_NO_OBJCACHE=1` 重编才能拿到新运行时。
+
+## 附：本轮又排除的一条（2026-12-02 收尾）
+
+`vb6_ComUnpackObject`（`vb6com_pack.c:348`）只做宿主包装器解包并直接返回指针，
+**既不 `VariantClear` 也不 `free`**；清+free 与只 free 分别是 `vb6_ComVarClear` /
+`vb6_ComVarFree` 两个独立出口。所以"`Set t = …` 取引用时多放了一枚"不在这里。
+下一轮应从**谁清了 `vb6_ComCallByDispid` 返回的那枚堆 VARIANT** 入手：
+`vb6_ReleaseObject` 三次调用的归属（旧 `t` / 结果清理 / 帧还原中的临时）一旦分开，
+多出来的那一枚就能指认。
