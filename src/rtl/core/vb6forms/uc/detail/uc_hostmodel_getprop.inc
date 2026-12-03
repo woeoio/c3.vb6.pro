@@ -339,7 +339,7 @@
                       : (_wcsicmp(name, L"FontItalic") == 0)        ? vb6_GetControlFontItalic(win)
                       : (_wcsicmp(name, L"FontUnderline") == 0)     ? vb6_GetControlFontUnderline(win)
                       :                                               vb6_GetControlFontStrikethrough(win);
-            vb6_ho_setVariantLong(out, v ? -1 : 0);
+            vb6_ho_setVariantBool(out, v);
             return 1;
         }
     }

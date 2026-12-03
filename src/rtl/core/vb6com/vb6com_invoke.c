@@ -1127,7 +1127,22 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
             switch (kind) {
                 case 0: res->vt = VT_BSTR; res->bstrVal = SysAllocString(*(BSTR*)fp); break;
                 case 1: res->vt = VT_R4;   res->fltVal = *(float*)fp; break;
-                case 2: res->vt = VT_I2;   res->iVal = *(int16_t*)fp; break;
+                /* 第三百六十四刀: 四个布尔成员交 **VT_BOOL**, 不交 VT_I2。
+                   病: `TypeName(Label1.Font.Bold)` 答 "Integer"、`Debug.Print "b=" & Label1.Font.Bold`
+                   印 0（真 VB6 是 "Boolean" / False）。类型档是值本身的一部分，交 I2 就丢了。
+                   Charset / Weight 也是 int16 字段，但它们真是整数档，仍走 VT_I2。 */
+                case 2:
+                    if (propName && (_wcsicmp(propName, L"Bold") == 0
+                                     || _wcsicmp(propName, L"Italic") == 0
+                                     || _wcsicmp(propName, L"Underline") == 0
+                                     || _wcsicmp(propName, L"Strikethrough") == 0)) {
+                        res->vt = VT_BOOL;
+                        res->boolVal = *(int16_t*)fp ? VARIANT_TRUE : VARIANT_FALSE;
+                    } else {
+                        res->vt = VT_I2;
+                        res->iVal = *(int16_t*)fp;
+                    }
+                    break;
                 /* 账 #305 第二百七十六刀 kind 5 = 句柄: 按**指针宽度**取, 交 VT_I8。
                    落进 default 的 int32 那档就是 x64 上把 GDI 句柄砍掉高 32 位
                    (与 Fix 296 给 Extender 对象成员立的同一条规矩); 而 VB6 的

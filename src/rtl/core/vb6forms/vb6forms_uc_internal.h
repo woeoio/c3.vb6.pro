@@ -360,6 +360,8 @@ int32_t vb6_UC_ControlsRemove(void* coll, void* obj, const wchar_t* name);
 // --- 变体工具（uc_hostmodel.c 定义，uc_collection.c 依赖 setVariantEmpty）---
 void vb6_ho_setVariantEmpty(vb6_VARIANT* out);
 void vb6_ho_setVariantLong(vb6_VARIANT* out, int32_t v);
+/* 第三百六十四刀: Boolean 档（字体四个成员与 vb6com_invoke.c 那一路同答）。 */
+void vb6_ho_setVariantBool(vb6_VARIANT* out, int32_t v);
 void vb6_ho_setVariantBstr(vb6_VARIANT* out, BSTR s);
 void vb6_ho_setVariantDouble(vb6_VARIANT* out, double v);
 void vb6_ho_setVariantDispatch(vb6_VARIANT* out, void* p);

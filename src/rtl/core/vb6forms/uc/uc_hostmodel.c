@@ -183,6 +183,16 @@ void vb6_ho_setVariantLong(vb6_VARIANT* out, int32_t v) {
     out->lVal = v;
 }
 
+/* 第三百六十四刀: Boolean 档 —— 与上面那枚差在**型别**。
+ * 字体那四个成员（Bold / Italic / Underline / Strikethrough）在 VB6 里是 Boolean,
+ * 宿主侧跟 vb6com_invoke.c 那一路必须同答: 交 I4 时 `TypeName` 答 "Long"、
+ * `"b=" & x` 印 -1。 */
+void vb6_ho_setVariantBool(vb6_VARIANT* out, int32_t v) {
+    memset(out, 0, sizeof(*out));
+    out->vt = vb6_vtBoolean;
+    out->boolVal = v ? -1 : 0;
+}
+
 /* 账 #305 第二百七十六刀: 句柄那一档 —— 与上面那枚差在**宽度**。
  * VB6 的 IFont.hFont 在类型库里标的是 Long, 而语料一律把它交给 As LongPtr 的形参
  * (靶工程 Common.bas:231 那份 PtrSafe 声明), x64 上按 int32 交就是把 GDI 句柄砍掉
