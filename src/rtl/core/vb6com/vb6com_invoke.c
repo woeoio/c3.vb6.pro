@@ -1149,7 +1149,18 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
                    IFont.hFont 虽在类型库里标 Long, 语料一律把它交给 As LongPtr 的
                    形参 (Common.bas:231 那份 PtrSafe 声明), 所以交 VT_I8 才是应答。 */
                 case 5: res->vt = VT_I8;   res->llVal = (LONG_PTR)*(void**)fp; break;
-                default: res->vt = VT_I4;  res->lVal = *(int32_t*)fp; break;
+                /* 第三百六十七刀: Weight 在 VB6 里是 IFont.Weight (Short) —— TCP `TypeName`
+                   答 "Integer"。存储仍是 int32（八档结构体那一格），只把交出档改成 I2。 */
+                default:
+                    if (propName && (_wcsicmp(propName, L"Weight") == 0
+                                     || _wcsicmp(propName, L"Charset") == 0)) {
+                        res->vt = VT_I2;
+                        res->iVal = (int16_t)*(int32_t*)fp;
+                    } else {
+                        res->vt = VT_I4;
+                        res->lVal = *(int32_t*)fp;
+                    }
+                    break;
             }
         }
         return (void*)res;

@@ -447,8 +447,16 @@ void vb6_UC_FontCommit(void* p, const wchar_t* name) {
     else if (_wcsicmp(name, L"Italic") == 0)        vb6_SetControlFontItalic(hwnd, f->Italic);
     else if (_wcsicmp(name, L"Underline") == 0)     vb6_SetControlFontUnderline(hwnd, f->Underline);
     else if (_wcsicmp(name, L"Strikethrough") == 0) vb6_SetControlFontStrikethrough(hwnd, f->Strikethrough);
-    else /* Weight / Charset: 没有单档 setter，把八档整块发一次 */
+    else { /* Weight / Charset: 没有单档 setter，把八档整块发一次 */
+        /* 第三百六十七刀: Weight 与 Bold 共用 LOGFONT 的 lfWeight, 先把手头两格对齐再发。
+           病 (探针 `.temp/probe_fontwc`): `Font.Weight = 700` 后再 `= 400`, 读回仍是 700 ——
+           因为 `vb6_uc_fontLogFontImpl` 的口径是 `f->Bold ? 700 : (f->Weight ? f->Weight : 400)`,
+           而 700 已经把 Bold 刷成 1, 于是 400 永远被 Bold 遮住。VB6 里两者是同一个 lfWeight 的两面:
+           写 Weight 就是写 lfWeight, Bold 只是 `>= 700` 的读数。 */
+        if (_wcsicmp(name, L"Weight") == 0)      f->Bold = (f->Weight >= 700) ? -1 : 0;
+        else if (_wcsicmp(name, L"Bold") == 0)  f->Weight = f->Bold ? 700 : 400;
         vb6_UC_ApplyFontToWindow(hwnd, f);
+    }
 }
 
 void* vb6_UC_NewFontForWindow(void* hwnd) {
