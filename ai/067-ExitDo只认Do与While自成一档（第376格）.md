@@ -68,8 +68,10 @@ Print #f, "done " & i
 - 探针：`start / w1 / done 2`，与真机逐字相同，`r.txt` 只有三行（不再增长）。
 - demo：重新构建成功；点 DragRowCol → 弹框 → 注入 Alt+左键拖动后
   `exited=False`、`IsHungAppWindow=False`、主窗口仍 visible（修前这一段会卡死在
-  `WaitMessage`）。**视觉上的"行/列换了位置"我这边注入的坐标没能稳定命中行头
-  （前后截图差异只有光标级变化），需要真机手拖复验**。
+  `WaitMessage`）。我这边注入的 Alt+左键拖动能确认进程不再卡死，但合成坐标没能稳定命中行头，
+  视觉上的「行/列换了位置」交给用户手拖复验。
+- **用户手拖复验（2026-12-03）：拖拽行列正常了。** 即本节所述两处病象
+  （拖不动、点完进程卡住/退不掉）均已消失。
 - 门禁：`check_condition_truth_authority` PASS、`check_com_latebind_guard` PASS、
   `check_variant_i8_coverage` PASS；GA `47075934139`（`a0c413ba`）**23/23 success**。
 
