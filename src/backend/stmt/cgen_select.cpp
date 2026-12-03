@@ -139,6 +139,24 @@ void CCodeGen::visit(SelectCaseStmt& node) {
         }
         if (dateLabelPresent) break;
     }
+    /* 第三百七十刀: 主语晚绑定 + 标签里有**浮点**档。
+       病 (探针 `.temp/probe_selfloat`): `Select Case Label1.Font.Size`（=8.25）与 `Case 8.25`
+       —— 真机 VB6 命中；C3 发成 `int32_t _vb6_select_0 = vb6_ComGetIntProp(_rrv1, L"Size");`
+       再 `_vb6_select_0 == 8.25` ⇒ 8 与 8.25 比，**永不命中**。
+       VB6 的 Select Case 主语与标签按数值提升比，主语静态类型看不出来（晚绑定答 Variant）时
+       就按 Double 读：整数主语进 Double 与同一个整数的浮点标签仍然命中（1 vs 1.0），不会改变读数。 */
+    bool floatLabelPresent370 = false;
+    for (auto& cc370 : node.cases) {
+        for (auto& v370 : cc370->values) {
+            if (v370.value && TypeSystem::isFloat(inferExprType(*v370.value))) { floatLabelPresent370 = true; break; }
+            if (v370.toValue && TypeSystem::isFloat(inferExprType(*v370.toValue))) { floatLabelPresent370 = true; break; }
+        }
+        if (floatLabelPresent370) break;
+    }
+    if (!isStringSelect && !isFloatSelect && !isDateSelect && floatLabelPresent370
+        && (testType == Vb6Type::Variant || testType == Vb6Type::Object)) {
+        isFloatSelect = true;
+    }
     if (!isStringSelect && !isFloatSelect && !isDateSelect && !dateBuiltinSubj196
         && testType == Vb6Type::Variant
         && labelClass == SelectCaseLabelClass::AllString) {
