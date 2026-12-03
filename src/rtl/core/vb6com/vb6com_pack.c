@@ -276,10 +276,19 @@ wchar_t* vb6_ComUnpackBSTR(void* variant) {
             return NULL;
         }
     }
-    /* 第三百七十一刀: 对象读成串 —— 真机 `s = Label1.Font` 答字体默认成员 "MS Sans Serif"（err 0）,
-       我们这条链拿不到默认成员（字体代理没有 IDispatch vtable，VariantChangeType 只会去解
-       伪对象，探针 `.temp/p_obj2str` 实测 0xC0000005）。至少不许崩：交空串、不报错。 */
-    if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) return NULL;
+    /* 第三百七十四刀: 对象读成串 —— VB6 的 StdFont 默认成员就是 Name。真机 `.temp/probe_three`：
+       `s = Label1.Font` 答 "MS Sans Serif"（err 0），`Select Case Label1.Font` 的 `Case "MS Sans Serif"`
+       也命中。字体代理的**首字段就是 BSTR Name**（见 vb6_ComIface_Font 的定义），所以这里按它答。
+       其余伪对象没有默认成员可问，仍交 NULL（不崩、不报错）。 */
+    if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) {
+        void* o374 = (pv->vt == VT_DISPATCH) ? (void*)pv->pdispVal : (void*)pv->punkVal;
+        extern int32_t vb6_UC_IsFont(const void*);
+        if (o374 && vb6_UC_IsFont(o374)) {
+            const wchar_t* nm374 = *(const wchar_t* const*)o374;   /* 首字段 BSTR Name */
+            return nm374 ? SysAllocString(nm374) : NULL;
+        }
+        return NULL;
+    }
     // 尝试变体转换
     if (pv->vt != VT_EMPTY && pv->vt != VT_NULL) {
         VARIANT vBstr;

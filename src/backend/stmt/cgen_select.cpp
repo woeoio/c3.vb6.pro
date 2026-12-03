@@ -61,7 +61,23 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             }
         }
     }
-    bool isStringSelect = TypeSystem::isString(testType);
+    /* 第三百七十四刀: 主语是**字体代理**（`.Font` / `XxxFont`）—— VB6 的 StdFont 有默认成员
+       Name：`Select Case Label1.Font: Case "MS Sans Serif"` **命中**、数值标签不命中且 Err=0
+       （真机 `.temp/probe_three` 读数）。以前主语按 Long 读（伪对象 → 13），比较两边型也对不上。
+       这里只改**主语静态类型**这一格（折成 String），承载翻转仍只走下面那唯一一处形状
+       —— select_carrier_authority R2 钉的仍是它（那一处翻转仍只有 1 个站点）。 */
+    bool fontSubj374 = false;
+    if (node.testExpr
+        && (node.testExpr->kind == ASTNodeKind::MemberAccessExpr
+            || node.testExpr->kind == ASTNodeKind::WithMemberExpr)) {
+        const std::string& mn374 = (node.testExpr->kind == ASTNodeKind::MemberAccessExpr)
+            ? static_cast<const MemberAccessExpr&>(*node.testExpr).memberName
+            : static_cast<const WithMemberExpr&>(*node.testExpr).memberName;
+        const std::string ml374 = Symbol::toLower(mn374);
+        fontSubj374 = (ml374 == "font")
+                   || (ml374.size() > 4 && ml374.compare(ml374.size() - 4, 4, "font") == 0);
+    }
+    bool isStringSelect = TypeSystem::isString(testType) || fontSubj374;
     bool isFloatSelect = TypeSystem::isFloat(testType);
     // §11.190 (第二百零七刀): Date 主语的 Select Case —— 承载档必须是 **double**。
     // 改前落 int32_t 档 (`double d` 被截成 36xxx), 再把标签当 BSTR 去 `==`:
