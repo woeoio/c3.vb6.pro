@@ -85,8 +85,10 @@
                 comMemberName_.clear();
                 const std::string args = obj + ", L\"" + mem + "\")";
                 if (isCond) {
-                    /* 条件位只要真值: IntProp 回来的是 VB6 那套 -1/0。 */
-                    val = "vb6_ComGetIntProp(" + args;
+                    /* 第三百六十八刀: 条件位不按猜测的标量类型取码 —— 晚绑定读回来的是**值**本身,
+                       是对象 (Font) 还是 BSTR (Caption) 只有运行时知道。交 vb6_IIfCondVar 按值分档:
+                       对象 → 13/91, 字符串 → 整串解析, Null → 假。 */
+                    val = "vb6_IIfCondVar(vb6_ComGetProp(" + args + ")";
                     return;
                 }
                 switch (inferExprType(*arg)) {
@@ -104,6 +106,38 @@
             emitExpr(*node.positional[0]);
             std::string cond = std::move(lastExpr_);
             iifTakeComArg(cond, node.positional[0].get(), true);
+            /* 第三百六十八刀: IIf 的条件形参是 `Expression As Boolean` —— 按静态类型分档转,
+               与 If/While 的真假站不同。真机表 (.temp/probe_iifobj): 对象 13 / Nothing 91 /
+               "123" 真 / "L" 13 / Null 假。见 vb6rtl_com.c 里 vb6_IIfCondObj/Str 的注释。 */
+            {
+                const Vb6Type condType = inferExprType(*node.positional[0]);
+                if (condType == Vb6Type::String) {
+                    cond = "vb6_IIfCondStr(" + cond + ")";
+                } else if (condType == Vb6Type::Object || condType == Vb6Type::DataObject) {
+                    cond = "vb6_IIfCondObj((void*)(intptr_t)(" + cond + "))";
+                } else if (node.positional[0]->kind == ASTNodeKind::LiteralExpr) {
+                    /* Nothing 字面量: 收到 Boolean 形参时是 91, 不是假。 */
+                    auto& le368 = static_cast<LiteralExpr&>(*node.positional[0]);
+                    if (le368.literalKind == LiteralKind::Nothing) {
+                        cond = "vb6_IIfCondObj((void*)NULL)";
+                    }
+                } else if (node.positional[0]->kind == ASTNodeKind::MemberAccessExpr) {
+                    /* 窗体控件属性读: 读法本身决定档 —— 文本类那几枚交 BSTR, 其余仍按 `!= 0`。 */
+                    auto& me368 = static_cast<MemberAccessExpr&>(*node.positional[0]);
+                    if (me368.object && me368.object->kind == ASTNodeKind::IdentifierExpr) {
+                        IdentifierExpr& oid368 = static_cast<IdentifierExpr&>(*me368.object);
+                        std::string ol368 = Symbol::toLower(oid368.name);
+                        auto itc368 = knownFormControls_.find(ol368);
+                        if (itc368 != knownFormControls_.end()) {
+                            const std::string rf368 = getControlPropReadFn(itc368->second, me368.memberName);
+                            if (rf368 == "vb6_GetControlText" || rf368 == "vb6_GetSelText"
+                                || rf368 == "vb6_MaskEd_GetText" || rf368 == "vb6_MaskEd_GetClipText") {
+                                cond = "vb6_IIfCondStr(" + cond + ")";
+                            }
+                        }
+                    }
+                }
+            }
             // VB6 True=-1, C needs explicit !=0
             //
             // §11.256 (第二百七十四刀): 条件位与 If/Do 同一口径 —— **Null 当假**。

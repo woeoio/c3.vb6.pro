@@ -510,6 +510,79 @@ int16_t vb6_ComResultToBool(void* variant_ptr) {
     return r;
 }
 
+/* 第三百六十八刀: IIf 的条件形参在 VB6 里是 `Expression As Boolean` —— 按**静态类型**转换,
+ * 不是 If/While 那套真假站。真机 (.temp/probe_iifobj, VB6Mini) 量到的表:
+ *   IIf(Label1,1,2) / IIf(Label1.Font,1,2) / IIf(Label1.Caption,1,2)  → 错误 13
+ *   IIf(Nothing,1,2)                                                  → 错误 91
+ *   IIf("123",1,2) / IIf("True",1,2)                                  → 1 (真)
+ *   IIf(Null,1,2)                                                     → 2 (假, §11.256)
+ *   IIf(5,1,2)                                                        → 1
+ * §11.276 那条「对象进真假站 → True + 91/450」只属于 If/While, 两者档不同, 不能共用
+ * vb6_VariantToBool。
+ *
+ * 对象位: 空 → 91, 非空 → 13 (VB6 没有从对象到 Boolean 的隐式转换)。
+ * 注意裸控件那一声 (`IIf(Label1,…)`) 在发码里已经是默认属性读 (一支 wchar_t*), 非空 ⇒ 13,
+ * 与真机同答; 只是理由不同 (真机是拒绝对象, 这里是拒绝非数值字符串), 读数一致。 */
+int16_t vb6_IIfCondObj(void* p) {
+    if (!p) {
+        vb6_RaiseError(91, SysAllocString(L"Object variable or With block variable not set"));
+        return 0;
+    }
+    vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
+    return 0;
+}
+
+/* 字符串位: "True"/"False" 按文本, 其余按整串数值解析; 解析不了就是 13 (不是静默的 0)。 */
+int16_t vb6_IIfCondStr(const wchar_t* s) {
+    wchar_t* endp = NULL;
+    double d = 0.0;
+    if (!s || !s[0]) {
+        vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
+        return 0;
+    }
+    if (_wcsicmp(s, L"true") == 0)  return -1;
+    if (_wcsicmp(s, L"false") == 0) return 0;
+    d = wcstod(s, &endp);
+    while (endp && (*endp == L' ' || *endp == L'\t')) endp++;
+    if (endp && endp != s && *endp == 0) return d != 0.0 ? -1 : 0;
+    vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
+    return 0;
+}
+
+/* 晚绑定属性读 (堆上 VARIANT) 当 IIf 条件: 按**值的类型**分档, 口径同上表。
+ * Font 这一类属性答的是对象 ⇒ 13 (不是一个数字); Caption 一类答 BSTR ⇒ 整串解析。 */
+int16_t vb6_IIfCondVar(void* variant_ptr) {
+    vb6_VARIANT v = vb6_VariantFromComResult(variant_ptr);
+    int16_t r = 0;
+    switch ((vb6_vartype)v.vt) {
+        case vb6_vtDispatch:
+            if (v.pdispVal) vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
+            else            vb6_RaiseError(91, SysAllocString(L"Object variable or With block variable not set"));
+            break;
+        case vb6_vtBSTR: {
+            const wchar_t* s = v.bstrVal;
+            wchar_t* endp = NULL;
+            double d = 0.0;
+            if (!s || !s[0]) { vb6_RaiseError(13, SysAllocString(L"Type mismatch")); break; }
+            if (_wcsicmp(s, L"true") == 0)  { r = -1; break; }
+            if (_wcsicmp(s, L"false") == 0) { r = 0;  break; }
+            d = wcstod(s, &endp);
+            while (endp && (*endp == L' ' || *endp == L'\t')) endp++;
+            if (endp && endp != s && *endp == 0) r = d != 0.0 ? -1 : 0;
+            else vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
+            break; }
+        case vb6_vtNull:   /* §11.256 P283: Null 当假 */
+        case vb6_vtEmpty:
+            r = 0;
+            break;
+        default:
+            r = vb6_VariantToBool(v);
+            break;
+    }
+    vb6_VariantClear(&v);
+    return r;
+}
+
 // 账 #305 第二百四十七刀: 晚绑定调用的结果当 `Not` 的操作数用 —— 与上面同一族, 一次办完
 //   「解引用 + 收回那枚堆块 + 按 VB 的档取值」。从前发码把指针本身截成 int32 再取反
 //   (`~(int32_t)(vb6_ComCall(...))`) = 恒非零: `If Not <缺席键>` 答对纯属巧合, 而
