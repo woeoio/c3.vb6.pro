@@ -6,6 +6,33 @@
     // 在emitExpr左侧前, 先检查target是否为MemberAccessExpr且成员是Property
     if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
         auto& maExpr = static_cast<MemberAccessExpr&>(*node.target);
+        // 第384格 (VBMAN ActiveX DLL): `CurLang.Index = 0` —— 左侧对象是本类的
+        // **Property Get 且返回 UDT**（与读侧 Fix 086 同形）。VB6 里这枚字段属于
+        // 那只 UDT 的**副本**，不会派发到别的类的 Let 访问器；而 lookupModuleByKind
+        // 会全局命中 cTimer.Index（外部符号，isExternal）⇒ 生成
+        // vb6_cTimer_prop_let_Index(vb6_cLang_prop_get_CurLang(me), ...) → C2440。
+        // 取影子写：先把 Get 的结果落到临时副本，再写字段 —— 读值仍来自 Get，
+        // 写落在副本（副作用为零），与本仓库对只读属性写的一贯口径一致。
+        if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr && isClassModule_) {
+            auto& objId384 = static_cast<IdentifierExpr&>(*maExpr.object);
+            Symbol* pget384 = symTab_.lookupModule(objId384.name);
+            if (pget384 && pget384->kind == SymbolKind::PropertyGet
+                && !pget384->variableTypeName.empty()) {
+                Symbol* udt384 = lookupDotted(pget384->variableTypeName);
+                if (udt384 && udt384->kind == SymbolKind::UserDefinedType) {
+                    emitExpr(*maExpr.object);
+                    std::string recv384 = std::move(lastExpr_);
+                    emitExpr(*node.value);
+                    std::string val384 = std::move(lastExpr_);
+                    const std::string tmp384 = "_vb6_udtw" + std::to_string(tempCounter_++);
+                    c_.emitLine("{ " + std::string("vb6_type_") + cIdent(udt384->name) + " "
+                                + tmp384 + " = " + recv384 + "; "
+                                + tmp384 + "." + cIdent(maExpr.memberName) + " = "
+                                + val384 + "; (void)" + tmp384 + "; }  /* UDT 副本写 */");
+                    return;
+                }
+            }
+        }
         // 查找Property Let符号
         auto* propLetSym = symTab_.lookupModuleByKind(maExpr.memberName, SymbolKind::PropertyLet);
         if (!propLetSym) {

@@ -143,6 +143,10 @@ struct SymbolPayload {
     // --- 类成员表 (Fix 015/016/033/091a/092m/092p/099, tB B08a) ---
     std::vector<std::string> memberNames;              // 类成员名称列表(方法+属性+事件)
     std::unordered_map<std::string, std::string> memberReturnTypes;   // Fix 015
+    // 第384格: 返回**数组**的成员（`Function ToArray() As Byte()`）单独一张表。
+    // memberReturnTypes 只收 SimpleTypeRef，数组返回是 ArrayTypeRef，硬塞进去会让
+    // isObjectishEx / 类型归一化的老读者见到 "()" 尾巴而改道，所以另开一份名字表。
+    std::unordered_set<std::string> memberArrayReturnNames;
     std::unordered_map<std::string, ProcKind> memberProcKinds;        // Fix 016
     std::unordered_map<std::string, std::vector<ParameterInfo>> memberParams;  // Fix 033
     std::unordered_map<std::string, std::string> memberFieldTypes;    // Fix 092m

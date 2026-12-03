@@ -275,6 +275,7 @@ vb6_VariantNumSameKind|0	0		0	open	VARIANT
 vb6_VariantPackBorrow|0	0	handoff-to-plain:vb6_ComPackArrayOut	0	open	VARIANT
 vb6_VariantRequireScalar|0	0		0	open	VARIANT
 vb6_VariantSetCopyChecked|0	1	ret	0	open	VARIANT
+vb6_VariantSlotIndexSet|4	1	store	0	open	VARIANT
 vb6_VariantString|0	1	store	0	open	BSTR
 vb6_VariantToBool|0	1	store	0	open	VARIANT
 vb6_VariantToByteArray|0	0	handoff-reads:vb6_StringToByteArray	0	open	VARIANT
@@ -503,6 +504,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [alias] vb6_VariantObjectBorrowed VARIANT
 [alias] vb6_VariantObjectTransfer VARIANT
 [alias] vb6_VariantSetCopyChecked VARIANT
+[alias] vb6_VariantSlotIndexGet VARIANT
 [alias] vb6_VariantString VARIANT
 # --- 消费轴（账 #463 §B164 研究新增）：消费者**自己放掉**自己的形参的那几格 ---
 # 字段: 出口名|形参序号 <TAB> 条件性(0/1) <TAB> 放掉它的调用 <TAB> 形参名

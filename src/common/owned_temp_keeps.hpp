@@ -103,6 +103,10 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_SendKeys",         0, '1', "write" },
         { "vb6_VariantArrayGetVal",0, '1', "write" },
         { "vb6_VariantArraySet",  2, '1', "write" },
+        // 第384格: 运行期下标槽写 (`v(i) = ...`) 的写出口 —— 末位形参是**按值交进来的
+        // Variant**，函数自己落进目标槽（vb6_VariantArraySet / ArraySetND 会拷值），
+        // 调用方**不许**再放它 ⇒ 例外行 + owned(VARIANT)，与上面 VariantArraySet 同形。
+        { "vb6_VariantSlotIndexSet", 4, '1', "store" },
         { "vb6_VariantAssign",    1, '1', "write" },
         // §11.254 (第二百七十二刀): 比较站的「按值交进来的 Variant」——实参由函数**接管**
         // （自己 vb6_VariantClear），派生侧看到 `&形参` 给 '1'/'write'。

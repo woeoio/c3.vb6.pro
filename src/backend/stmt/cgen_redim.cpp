@@ -167,7 +167,12 @@ void CCodeGen::visit(ReDimStmt& node) {
         isComMarker_ = false;
         emitExpr(e);
         if (isComMarker_) resolveComValue("Long");
-        return std::move(lastExpr_);
+        // 第384格 (VBMAN ActiveX DLL): 界表达式是 **Variant 运算结果** 时必须转 Long。
+        // `ReDim Preserve baBuffer(0 To maxLen - 1)`（maxLen 是 Optional Variant）发成
+        // `vb6_VarSubV((*maxLen), vb6_VariantInt(1))` —— 整只 VARIANT 交给
+        // `vb6_SafeArrayReDimPreserve1D_T(..., int32_t newUBound)` ⇒ C2440
+        // （cTlsReMaster.c:498 实测）。数值档非 Variant 时逐字节不动（判据问 AST）。
+        return toLongIfVariant(std::move(lastExpr_), &e);
     };
 
     int dimCount = (int)node.dimensions.size();

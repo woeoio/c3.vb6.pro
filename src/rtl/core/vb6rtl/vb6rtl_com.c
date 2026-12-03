@@ -691,6 +691,36 @@ vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_voi
     }
 }
 
+/* 第384格 (VBMAN ActiveX DLL): 上面那枚判档读的**写侧**。
+   撞见的形态 (mdTlsNative.bas SplitOrReindex):
+       vResult(vTemp(lIdx)) = vTemp(lIdx + 1)
+   `vResult` 是 ReDim 出来的 Variant 数组、下标是 Variant 元素 —— 发码侧走运行期判档读
+   (vb6_VariantSlotIndexGet)，赋值那一站没人接：生成 `…Get(...) = 值` ⇒ C2106
+   「左操作数必须为左值」（ToolsTlsThunks.c:9578/9582 实测）。
+   本函数与 Get 同形，末尾多一枚值：槽是数组就走一维/多维的 Set（与 `A(i) = v` 同一条
+   元素写语义）；槽是对象时**写不了** —— 默认成员的 Set 需要成员名/dispid，而判档读那一路
+   本来就是为了「静态分不出下标还是成员名」才存在的，这里按 VB6 报 438（不静默丢掉）。 */
+void vb6_VariantSlotIndexSet(vb6_VARIANT* v, int32_t argc, void* args_void,
+                             const int32_t* idxs, vb6_VARIANT val) {
+    extern void vb6_RaiseError(int32_t errNum, BSTR description);
+    if (!v) return;
+    if (vb6_VariantToObject(v)) {
+        vb6_RaiseError(438, vb6_BSTR_FromStr(L"Object doesn't support this property or method"));
+        return;
+    }
+    if (argc <= 1) { vb6_VariantArraySet(v, argc == 1 ? idxs[0] : 0, val); return; }
+    switch (argc) {
+        case 2: vb6_VariantArraySetND(v, 2, idxs[0], idxs[1], val); return;
+        case 3: vb6_VariantArraySetND(v, 3, idxs[0], idxs[1], idxs[2], val); return;
+        case 4: vb6_VariantArraySetND(v, 4, idxs[0], idxs[1], idxs[2], idxs[3], val); return;
+        case 5: vb6_VariantArraySetND(v, 5, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], val); return;
+        case 6: vb6_VariantArraySetND(v, 6, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], idxs[5], val); return;
+        case 7: vb6_VariantArraySetND(v, 7, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], idxs[5], idxs[6], val); return;
+        case 8: vb6_VariantArraySetND(v, 8, idxs[0], idxs[1], idxs[2], idxs[3], idxs[4], idxs[5], idxs[6], idxs[7], val); return;
+        default: vb6_VariantArraySet(v, idxs[0], val); return;
+    }
+}
+
 /* P3 缺口① (§D 已修复条): `Set <对象> = <整只 VARIANT 里是 SafeArray>` —— VB6 实测 424
  * Object required (见 .build/vb6base/READINGS.md P1 表 T2/T4/T9)。
  * 判据只看**运行期** vt 的阵列位, 所以 `Set x = <普通 Variant>` 的既有行为一字不动;

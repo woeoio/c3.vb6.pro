@@ -7480,6 +7480,18 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b626_setnothing_qualopt' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles
     Test-Vbp 'b626_setnothing_qualopt_x86' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles -Arch "x86"
 
+    # 第384格 (VBMAN ActiveX DLL): 四档「运行期才定形」的槽
+    # ① `v(i) = v(i + 1)` —— 运行期下标的 Variant 槽读转写 (vb6_VariantSlotIndexSet);
+    # ② `ReDim ba(0 To bound - 1)` —— 边界是 Variant 算术 (vb6_VarSubV 整只 VARIANT);
+    # ③ `For Each x In v` —— v 是裸 Variant 变量, 不是内建 Collection;
+    # ④ `got = o.ToArray` (工程类方法 `As Byte()`) —— 值已是 SafeArray1D*, 不再套
+    #    VariantToByteArray (类符号的 memberArrayReturnNames 认声明)。
+    # 真机读数 (.temp\b627ref, VB6Mini /run 写文件) 与 C3 x64/x86 逐字相同。
+    $b627Needles = @("B627A=20/30/30", "B627B=2/65", "B627C=3/66", "B627D=80",
+        "B627E=2/13", "B627-DONE")
+    Test-Vbp 'b627_slot_array_ops' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles
+    Test-Vbp 'b627_slot_array_ops_x86' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

@@ -3137,6 +3137,20 @@ std::string CCodeGen::variantSlotElemAddrRead(const std::string& text) const {
 
 bool CCodeGen::variantSlotAssignLine(const std::string& target, const std::string& boxedValue,
                                      std::string& outLine) const {
+    // 第384格 (VBMAN ActiveX DLL): 运行期判档读（下标档是 Variant/Unknown）没有"取址"
+    // 兄弟，但写侧有 vb6_VariantSlotIndexSet —— 形参表就是 Get 的四枚 + 末尾值。
+    // 改前这一形落到 raw 赋值：`vb6_VariantSlotIndexGet(...) = 值` ⇒ C2106
+    // （ToolsTlsThunks.c:9578/9582 实测）。只认已发出的文本，数值下标那一档逐字节不动。
+    static const char* kSlotIndexGet384 = "vb6_VariantSlotIndexGet(";
+    static const char* kSlotIndexSet384 = "vb6_VariantSlotIndexSet(";
+    const size_t nIdx384 = std::char_traits<char>::length(kSlotIndexGet384);
+    if (target.compare(0, nIdx384, kSlotIndexGet384) == 0) {
+        if (target.size() <= nIdx384 || target.back() != ')') return false;
+        outLine = std::string(kSlotIndexSet384)
+                  + target.substr(nIdx384, target.size() - nIdx384 - 1)
+                  + ", " + boxedValue + ")";
+        return true;
+    }
     for (const auto& f : kSlotElemForms) {
         const size_t n = std::char_traits<char>::length(f.get);
         if (target.compare(0, n, f.get) != 0) continue;

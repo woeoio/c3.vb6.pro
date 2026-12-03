@@ -674,7 +674,45 @@
                 std::string in;
                 if (innerOf("vb6_VariantToByteArray", cv, in)
                     || innerOf("vb6_VariantToSafeArray1D", cv, in)) {
-                    return isSafeArrayCarrier(in) ? in : cv;
+                    // 第384格 (VBMAN ActiveX DLL): 右侧是**工程内方法/属性且声明返回数组**
+                    // （`As Byte()`）时，已发出的 C 就是 vb6_SafeArray1D* ——
+                    // isSafeArrayCarrier 那张表只认 RTL 出口，认不出工程方法的 C 名，
+                    // 于是又被套一层解包 ⇒ C2440（cWebSocketClient.c:726 /
+                    // cWebSocketServerClient.c:165 实测）。判据问**声明**：类符号的
+                    // memberReturnTypes 尾名带 "()"，或 memberArrayReturnNames 里有这个名字
+                    // （ArrayTypeRef 返回单独记名，见 semantic_analyzer）。
+                    auto valueDeclaredArray384 = [&](const ASTNode* e384) -> bool {
+                        if (!e384 || e384->kind != ASTNodeKind::MemberAccessExpr) return false;
+                        auto& ma384 = static_cast<const MemberAccessExpr&>(*e384);
+                        const std::string cls384 = inferClassTypeOfExpr(*ma384.object);
+                        if (cls384.empty()) return false;
+                        const std::string clsLower384 = Symbol::toLower(cls384);
+                        const std::string memLower384 = Symbol::toLower(ma384.memberName);
+                        const Symbol* cs384 = nullptr;
+                        const Symbol* csCom384 = nullptr;
+                        for (const auto& [ck384, csym384] : symTab_.moduleScope()->symbols()) {
+                            if (!csym384) continue;
+                            if (csym384->kind != SymbolKind::Class
+                                && csym384->kind != SymbolKind::ComClass) continue;
+                            // 第384格: 同一个名字可能同时有**工程类**与**类型库 ComClass** 两份
+                            // 符号。成员表在工程类那份上 —— 先记 Class 版，ComClass 只做兜底。
+                            const bool match384 = csym384->isExternal
+                                ? (Symbol::toLower(csym384->sourceModule) == clsLower384)
+                                : (Symbol::toLower(csym384->name) == clsLower384);
+                            if (!match384) continue;
+                            if (csym384->kind == SymbolKind::Class) { cs384 = csym384.get(); break; }
+                            if (!csCom384) csCom384 = csym384.get();
+                        }
+                        if (!cs384) cs384 = csCom384;
+                        if (!cs384) return false;
+                        if (cs384->P().memberArrayReturnNames.count(memLower384)) return true;
+                        auto it384 = cs384->P().memberReturnTypes.find(memLower384);
+                        if (it384 == cs384->P().memberReturnTypes.end()) return false;
+                        const std::string& r384 = it384->second;
+                        return r384.size() > 2 && r384.compare(r384.size() - 2, 2, "()") == 0;
+                    };
+                    return (isSafeArrayCarrier(in) || valueDeclaredArray384(node.value.get()))
+                               ? in : cv;
                 }
                 if (innerOf("vb6_VariantToLong", cv, in)) {
                     return hasPrefix(in, {"vb6_ComCallInt(", "vb6_ComGetIntProp(",

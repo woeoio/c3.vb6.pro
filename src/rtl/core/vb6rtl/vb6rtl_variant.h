@@ -483,6 +483,11 @@ void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...);
 // ComPackValue 数组 (默认成员调用用) —— 同一组实参的两副面孔。
 vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_void,
                                     const int32_t* idxs);
+// 第384格 (VBMAN ActiveX DLL): 同一枚槽的**写侧**。发码只在「赋值目标是
+// vb6_VariantSlotIndexGet(...)」时出现（下标档是 Variant/Unknown 的运行期判档路），
+// 形参表 = Get 的四枚 + 末尾值。对象档没有静态成员名可交，按 VB6 报 438。
+void vb6_VariantSlotIndexSet(vb6_VARIANT* v, int32_t argc, void* args_void,
+                             const int32_t* idxs, vb6_VARIANT val);
 // Fix 084f: Variant 数组嵌套索引按值版本 — vGateway(lIdx)(0) 中内层
 // vb6_VariantArrayGet(&vGateway, lIdx) 返回 vb6_VARIANT 值(非左值无法取地址),
 // 此函数按值接收后再按索引取元素, 替代非法的 (vb6_VARIANT){...} 复合字面量.
