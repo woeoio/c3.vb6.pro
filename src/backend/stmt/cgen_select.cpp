@@ -45,6 +45,22 @@ CCodeGen::SelectCaseLabelClass CCodeGen::selectCaseLabelClass(SelectCaseStmt& no
 void CCodeGen::visit(SelectCaseStmt& node) {
     // 推断测试表达式的类型
     Vb6Type testType = inferExprType(*node.testExpr);
+    /* 第三百六十九刀: `Select Case Label1` —— 裸控件名作主语时 inferExprType 答的不是 String,
+       旧路于是落 int32_t 承载，而标签是串 ⇒ 发成 `int32_t == vb6_BSTR_FromStr(L"L")`，恒假。
+       真机 VB6: 裸控件按默认属性 .Caption 参与比较，`Select Case Label1: Case "L"` ⇒ 命中。
+       这里只把**主语的静态类型**折成 String（判据只问 ctrlDefaultPropOf 那一个既有出口），
+       承载档翻转仍只走下面那唯一一处形状（select_carrier_authority R2 钉的就是它）。 */
+    if (node.testExpr && node.testExpr->kind == ASTNodeKind::IdentifierExpr) {
+        const auto& sid369 = static_cast<const IdentifierExpr&>(*node.testExpr);
+        const std::string sl369 = Symbol::toLower(sid369.name);
+        if (!knownLocalVars_.count(sl369)) {
+            CtrlDefaultProp fold369 = ctrlDefaultPropOf(sl369);
+            if (fold369.folds && !fold369.isWithEvents
+                && TypeSystem::isString(fold369.valueType)) {
+                testType = Vb6Type::String;
+            }
+        }
+    }
     bool isStringSelect = TypeSystem::isString(testType);
     bool isFloatSelect = TypeSystem::isFloat(testType);
     // §11.190 (第二百零七刀): Date 主语的 Select Case —— 承载档必须是 **double**。
@@ -127,23 +143,6 @@ void CCodeGen::visit(SelectCaseStmt& node) {
         && testType == Vb6Type::Variant
         && labelClass == SelectCaseLabelClass::AllString) {
         isStringSelect = true;
-    }
-    /* 第三百六十九刀: `Select Case Label1` —— 裸控件名作主语时 inferExprType 不答 String
-       (实测这里既不是 Variant 也不是 String)，旧路于是落 int32_t 承载，而标签是串 ⇒
-       发成 `int32_t == vb6_BSTR_FromStr(L"L")`，**恒假**。真机 VB6: 裸控件按默认属性 .Caption
-       参与比较，`Select Case Label1: Case "L"` ⇒ 命中。
-       判据只问一个既有出口：ctrlDefaultPropOf(裸名) 折出的默认属性是否为串档。 */
-    if (!isStringSelect && node.testExpr
-        && node.testExpr->kind == ASTNodeKind::IdentifierExpr) {
-        const auto& sid369 = static_cast<const IdentifierExpr&>(*node.testExpr);
-        const std::string sl369 = Symbol::toLower(sid369.name);
-        if (!knownLocalVars_.count(sl369)) {
-            CtrlDefaultProp fold369 = ctrlDefaultPropOf(sl369);
-            if (fold369.folds && !fold369.isWithEvents
-                && TypeSystem::isString(fold369.valueType)) {
-                isStringSelect = true;
-            }
-        }
     }
     // 账 #305 第324刀 = 311/319 留下的最后那一档（账 #606）：标签里有**整枚 Variant 槽**时，
     // 三条整档承载（串承载 / 浮点承载 / Long 解包）没有一条成立 —— 它们都把主语折成一个
