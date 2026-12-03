@@ -286,6 +286,29 @@ void CCodeGen::visit(CallStmt& node) {
                                     if (dbgView.empty())
                                         dbgView = ivrefViewGetterReadExpr(comObjExpr_, comMemberName_, dbgLate);
                                     std::string comPropCall = dbgView.empty() ? dbgLate : std::move(dbgView);
+                                    /* 第三百六十二刀: `Debug.Print ctl.Font.Size` —— 直接量窗口,
+                                       不造字体代理。
+                                       病: 代理挂在宿主记录上, 记录回收时没人敢 free（交付的是借用
+                                       指针）⇒ 每轮 `Load/Unload` 漏 ≈210B。探针 `.temp/probe_ho/p2`
+                                       两万轮 18,992 KB, 而同工程改成赋值读（走另一条直发）只 14,672 KB。
+                                       这里只接管 Size: 它是“量字”循环的绝对主力, 且
+                                       `vb6_GetControlFontSize` 与代理由同一批主人给值
+                                       (第 361 格已验: 同一 hwnd 上两路都是 8.25)。
+                                       Name/Bold 等仍走原路 —— 它们的数据形状（BSTR 所有权 /
+                                       Boolean 文本）另有一套口径, 不在这一刀里改。 */
+                                    {
+                                        static const char kFO[] = "vb6_ComGetObjectProp(";
+                                        const size_t kFL = sizeof(kFO) - 1;
+                                        if (comObjExpr_.compare(0, kFL, kFO) == 0) {
+                                            const size_t comma = comObjExpr_.find(", L\"Font\"", kFL);
+                                            if (comma != std::string::npos && comma > kFL
+                                                && Symbol::toLower(comMemberName_) == "size") {
+                                                std::string hwnd = comObjExpr_.substr(kFL, comma - kFL);
+                                                comPropCall = "vb6_CStr(vb6_VariantFromValue((double)"
+                                                              "vb6_GetControlFontSize(" + hwnd + ")))";
+                                            }
+                                        }
+                                    }
                                     c_.emitLine("{");
                                     c_.indent();
                                     c_.emitLine("wchar_t* _dbg_com_bstr = " + comPropCall + ";");
