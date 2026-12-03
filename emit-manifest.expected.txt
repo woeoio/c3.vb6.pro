@@ -1197,6 +1197,8 @@ sha256=05fa789b8d8ea8128c295edb0c87e74c8465a8092ebd8181e5a96fbb21f6e53c ascii256
 sha256=907f7b9c458cbc086c37f6bb4597ffb2f092a398ab58ffefec473c4904c0440c ascii256=698d2bdd699f1361f553268815b6ac46b11aab15f00c036fe3105d5926a1a79f rc=0 bytes=1525 tests/b626_setnothing_qualopt/B626Common.bas
 sha256=570e6df3f01f074e1b349e2326cc1b1cd585c6a005e7f972efb14fe88355b121 ascii256=16e59bd8a967c48dcc5dd9d9dc1df2d2118c8dc0ab8bb6531cea76baac3edddf rc=0 bytes=5278 tests/b627_slot_array_ops/B627.bas
 sha256=d8e6606357b08cd6751f99ebbc77f9c71f0db5a169520a2b6df93aef81ddd96c ascii256=dfd14feb0e259b81113306e04bbc816f0c4883c2e681094a9dbe2925bbaa4e3f rc=0 bytes=9645 tests/b627_slot_array_ops/B627.vbp
+sha256=276ee73cb9b94062b0c0cf911265611a11ed8e1484486e27d935e1aa5d7b20cf ascii256=56aa76f914a7406af4c5735cf527a59fdbc141effdb1d46cb35967240afe989b rc=0 bytes=3987 tests/b628_setitem_borrow/B628.bas
+sha256=b478be1e5b950c5810b5be456c3d6b78051977b966849de02857ac4a11b665b1 ascii256=45aec6ed361fd1e59532d0768cb4ecf85ae393f656eb06a0246e0eec818de6eb rc=0 bytes=8455 tests/b628_setitem_borrow/B628.vbp
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
