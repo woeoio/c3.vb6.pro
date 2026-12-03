@@ -1289,6 +1289,12 @@
             }
             if (innerIsChainedObj) {
                 std::string innerObj = funcPart + "(" + classMethodObjArg + ")";
+                // 第382格 (VBMAN ActiveX DLL): 被拆开的 callee 本身就是一枚 **VARIANT 值**
+                // (`vb6_VariantFromComResult(ComCall(...))`) 时，外层默认成员调用的首槽要的是
+                // 对象指针 —— 同一句唯一出口 variantReceiverToObject 把它换成
+                // vb6_VariantToObjectVal(…)，否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172
+                // (cLang/cAliyunCaptcha/Demo 实测 4 处：`json.Root("Result")("VerifyCode")` 族)。
+                innerObj = variantReceiverToObject(innerObj);
                 // Fix 242b: 项目类集合索引 —— 内层 `_prop_get_` 返回项目类 (C 侧
                 // vb6_cls_<Coll>*) 时, 外层 (idx) 是该项目类集合默认成员 Item 的索引,
                 // 必须发 vb6_<Coll>_prop_get_Item(<coll>, <idx>) 直接拿元素类指针。

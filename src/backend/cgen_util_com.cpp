@@ -285,6 +285,15 @@ std::string CCodeGen::hoistComRecvTemp(const std::string& objExpr) {
 }
 
 std::string CCodeGen::variantReceiverToObject(const std::string& objExpr) const {
+    // 第382格 (VBMAN ActiveX DLL): 接收者文本本身就是一枚 **VARIANT 值** ——
+    // `vb6_VariantFromComResult(vb6_ComGetProp(...))` 这一族链式读（`Dic(k).Item("Entry").Item(v)`
+    // 的外层）。下面那套判据只认**槽**（裸名 / me->x / (*x)），算好的值到这里原样返回，
+    // 于是 `vb6_ComCall(<整只 VARIANT>, ...)` → C2172「实参不是指针」(VBMAN 实测 10 条)。
+    // 值已经算好，只差取对象那一层；口径仍是唯一出口 vb6_VariantToObjectVal。
+    if (objExpr.rfind("vb6_VariantFromComResult(", 0) == 0
+        || objExpr.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+        return "vb6_VariantToObjectVal(" + objExpr + ")";
+    }
     // 只认「裸名字」与它的两种 deref 形态 (`(*x)` = ByRef 形参读值, `me->x` = 类成员)。
     // 其余都是已经算好的对象表达式 (vb6_ComCallObject(...) 那一族), 那里没有槽要解。
     std::string name = objExpr;
@@ -1793,6 +1802,14 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
     if (isVariantSlot(expr, nullptr) && (packFn == "vb6_ComPackDouble" || packFn == "vb6_ComPackInt"  // P1.3: ast 不可得 (expr 为形参)
                                  || packFn == "vb6_ComPackBool" || packFn == "vb6_ComPackBSTR")) {
         return "vb6_ComPackValue(" + expr + ")";
+    }
+    // 第382格 (VBMAN ActiveX DLL): 对象位收到一枚 **VARIANT 值** 时先取对象指针 ——
+    // `vb6_ComPackObject` 的首参是 `void*`, 整只 `vb6_VARIANT` 递过去就是 C2172
+    // 「实参不是指针」(cCsv.c:110 实测: `Columns.Add , , , HeadTitleWidth(ii)`,
+    // 而 `HeadTitleWidth(ii)` 是工程类 Property Get 交回的 Variant)。
+    // 判据问既有唯一出口 isVariantSlot —— 不另立名单; 只接手“对象位”这一档。
+    if (packFn == "vb6_ComPackObject" && (isVarValue || isVariantSlot(expr, nullptr))) {
+        return "vb6_ComPackObject(vb6_VariantToObjectVal(" + expr + "))";
     }
     if (!isVarValue) return packFn + "(" + expr + ")";
     if (packFn == "vb6_ComPackDouble") return "vb6_ComPackDouble(vb6_VariantToDouble(" + expr + "))";

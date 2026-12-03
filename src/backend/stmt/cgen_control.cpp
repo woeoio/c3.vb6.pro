@@ -522,6 +522,23 @@ void CCodeGen::visit(ForEachStmt& node) {
                 collExpr = "(void*)" + newEnumFn247 + "(" + collExpr + ")";
             }
         }
+        // 第382格 (VBMAN ActiveX DLL): 集合表达式是一枚**现造的 VARIANT 值**
+        // (`Dic(k).Keys` 这族晚绑定读交回 `vb6_VariantFromComResult(ComGetProp(...))`)
+        // 时，ForEach 要的是一枚可枚举的 Value：
+        //   · 直接发给 vb6_ForEach_Init ⇔ C2172（实参不是指针，cIni/cLang 实测两处）；
+        //   · 包 `vb6_VariantToObjectVal(...)` 会把“变体数组”那一档丢掉 ——
+        //     `Dictionary.Keys()` 交回的正是一枚 SafeArray，VB6 就是逐个元素遍历。
+        // 正确出口是 vb6_ForEach_InitVariant(&tmp)（按 vt 判阵列/对象）；右值取不了址，
+        // 先在**循环作用域**落一枚临时量（不能用语句级回收：语句末清掉就把枚举器持有的
+        // 数组本体带走了），循环结束、Release 之后再清。
+        std::string feCollTmpVar382;
+        if (collExpr.rfind("vb6_VariantFromComResult(", 0) == 0
+            || collExpr.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+            feCollTmpVar382 = "_fe_coll_" + std::to_string(tmpIdx);
+            c_.emitLine("vb6_VARIANT " + feCollTmpVar382 + " = " + collExpr + ";");
+            collExpr = "&" + feCollTmpVar382;
+            feInitFn = "vb6_ForEach_InitVariant";
+        }
         c_.emitLine("void* " + enumVar + " = " + feInitFn + "(" + collExpr + ");");
         c_.emitLine("VARIANT " + feVar + ";");
         c_.emitLine("if (" + enumVar + ") {");
@@ -602,6 +619,8 @@ void CCodeGen::visit(ForEachStmt& node) {
         c_.dedent();
         c_.emitLine("}");
         c_.emitLine("vb6_ForEach_Release(" + enumVar + ");");
+        if (!feCollTmpVar382.empty())
+            c_.emitLine("vb6_VariantClear(&" + feCollTmpVar382 + ");");
         c_.dedent();
         c_.emitLine("}");
         c_.dedent();

@@ -7452,6 +7452,19 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b624_udt_field_namelash' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles
     Test-Vbp 'b624_udt_field_namelash_x86' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles -Arch "x86"
 
+    # 第382格: **Variant 载体**上的一族晚绑定形状（VBMAN ActiveX DLL 实测 C2172 ×15）。
+    #   A1 `bag(1).Remove 7`：默认成员交回 Variant 的**方法调用** —— 以前拆成
+    #      「读属性 Remove + 默认成员 Item 索引」，既 C2172 又跑成另一种调用。
+    #   A2 `For Each k In bag(1).Keys`：晚绑定读交回的变体数组 —— 以前把整只
+    #      vb6_VARIANT 递给 vb6_ForEach_Init（实参不是指针），正确出口是循环作用域
+    #      临时量 + vb6_ForEach_InitVariant。
+    #   A3/A4：对象位收到一枚 Variant 值（以前 vb6_ComPackObject 收整只 VARIANT）。
+    # 三针读数都与本机真 VB6（VB6Mini /make 出的 exe）逐字相同。
+    $b625Needles = @("C3ProbeB625-A1=alpha|7", "C3ProbeB625-A2=[alpha|7][k2]",
+        "C3ProbeB625-A3=alpha|7", "C3ProbeB625-A4=True", "C3ProbeB625-DONE")
+    Test-Vbp 'b625_variant_carrier_call' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles
+    Test-Vbp 'b625_variant_carrier_call_x86' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

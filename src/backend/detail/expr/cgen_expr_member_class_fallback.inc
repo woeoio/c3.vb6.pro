@@ -426,6 +426,19 @@
                 // "项目类默认成员" 的既有出口), 于是外层就不能再当结构体字段,
                 // 否则同一表达式里一半是 COM 一半是结构体 (整族 135+53 处)。
                 if (isVariantCarrierExpr(obj)) {
+                    // 第382格 (VBMAN ActiveX DLL): 本节点是**外层调用的 callee** 时不发属性读 ——
+                    // `Dic(k).Remove v` 的 `Remove` 是晚绑定的**方法名**, 把它当属性读
+                    // 再加一层 "Item" 索引是两条错 (C2172 + 语义)。立晚绑定标记, 实参
+                    // 由外层 IndexOrCall/CallStmt 交给 com_bind 那一发 ComCall。
+                    if (asCallCallee_) {
+                        comObjExpr_ = "vb6_VariantToObjectVal(" + obj + ")";
+                        comMemberName_ = node.memberName;
+                        isComMarker_ = true;
+                        isEarlyBoundCom_ = false;
+                        earlyBoundSym_ = nullptr;
+                        lastExpr_ = obj;
+                        return;
+                    }
                     lastExpr_ = lateBoundReadOnVariantCarrier(obj, node.memberName);
                     return;
                 }
@@ -469,6 +482,17 @@
                 // List.* 属函数返回对象型Variant, rfind 兜底 variantPrefixes 表缺失项.
                 // Fix 219: 表达式形状挪进 lateBoundReadOnVariantCarrier —— 上面
                 // clsFromAst 分支的同一个形状要与这里逐字一致, 不能再各写一遍。
+                // 第382格: 作外层 callee 的成员是晚绑定**方法名**（不是属性读）——
+                // `Dic(k).Remove v` 以前发成「读属性 Remove 再索引 Item」⇒ C2172。
+                if (asCallCallee_) {
+                    comObjExpr_ = "vb6_VariantToObjectVal(" + obj + ")";
+                    comMemberName_ = node.memberName;
+                    isComMarker_ = true;
+                    isEarlyBoundCom_ = false;
+                    earlyBoundSym_ = nullptr;
+                    lastExpr_ = obj;
+                    return;
+                }
                 lastExpr_ = lateBoundReadOnVariantCarrier(obj, node.memberName);
             } else if (receiverIsFormValue090(node.object, obj)) {
                 // Fix 091y: 窗体值上的属性读 → 与 `FormMain.hWnd` 正例同一条出口。
