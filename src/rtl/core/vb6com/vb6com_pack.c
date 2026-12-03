@@ -276,6 +276,10 @@ wchar_t* vb6_ComUnpackBSTR(void* variant) {
             return NULL;
         }
     }
+    /* 第三百七十一刀: 对象读成串 —— 真机 `s = Label1.Font` 答字体默认成员 "MS Sans Serif"（err 0）,
+       我们这条链拿不到默认成员（字体代理没有 IDispatch vtable，VariantChangeType 只会去解
+       伪对象，探针 `.temp/p_obj2str` 实测 0xC0000005）。至少不许崩：交空串、不报错。 */
+    if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) return NULL;
     // 尝试变体转换
     if (pv->vt != VT_EMPTY && pv->vt != VT_NULL) {
         VARIANT vBstr;
@@ -308,6 +312,15 @@ int32_t vb6_ComUnpackInt(void* variant) {
     if (pv->vt == VT_UI4) return (int32_t)pv->lVal;
     if (pv->vt == VT_I8)  return (int32_t)pv->llVal;
     if (pv->vt == VT_UI8) return (int32_t)pv->llVal;
+    /* 第三百七十一刀: 对象当数值读 —— 真机 `x = Label1.Font` 报 13（x 保 0）。
+       这里以前落 VariantChangeType(dispatch → I4)：伪对象（字体代理，首字段是 BSTR）
+       没有 vtable，换算失败后 vb6_ComVarClear 又按 VT_DISPATCH 释放 ⇒ AV
+       （探针 `.temp/p_obj2long`：0xC0000005 @ GetProp 'Font'，AV EXECUTE target=0x66）。 */
+    if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) {
+        extern void vb6_ErrRaiseNumber(int32_t);
+        vb6_ErrRaiseNumber(13);
+        return 0;
+    }
     // 尝试变体转换
     if (pv->vt != VT_EMPTY && pv->vt != VT_NULL) {
         VARIANT vInt;
@@ -333,6 +346,12 @@ double vb6_ComUnpackDouble(void* variant) {
     if (pv->vt == VT_UI4) return (double)pv->ulVal;
     if (pv->vt == VT_I8)  return (double)pv->llVal;
     if (pv->vt == VT_UI8) return (double)pv->ullVal;
+    /* 第三百七十一刀: 同 vb6_ComUnpackInt —— 对象读成 Double 也是 13（真机量到 d2=0, err=13）。 */
+    if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) {
+        extern void vb6_ErrRaiseNumber(int32_t);
+        vb6_ErrRaiseNumber(13);
+        return 0.0;
+    }
     // 尝试变体转换
     if (pv->vt != VT_EMPTY && pv->vt != VT_NULL) {
         VARIANT vDbl;
@@ -369,6 +388,14 @@ void* vb6_ComUnpackObject(void* variant) {
 void vb6_ComVarClear(void* variant) {
     if (!variant) return;
     VARIANT* pv = (VARIANT*)variant;
+    /* 第三百七十一刀: 宿主伪对象（字体代理等）装在 VT_DISPATCH/VT_UNKNOWN 里，但首字段是 BSTR,
+       既没有 vtable 也没有引用计数 —— 交给 VariantClear 会按 pdispVal->lpVtbl->Release 跳野地址
+       （探针 `.temp/p_obj2long`：AV EXECUTE target=0x66，栈顶就在 GetProp 'Font' 之后）。
+       判据用全仓那一份 vb6_ComIsDispatchable，不另立第二份。 */
+    if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) {
+        void* p = (pv->vt == VT_DISPATCH) ? (void*)pv->pdispVal : (void*)pv->punkVal;
+        if (p && !vb6_ComIsDispatchable(p)) VariantInit(pv);
+    }
     VariantClear(pv);
     free(pv);
 }
