@@ -233,6 +233,37 @@
                 c_.emitLine(target + " = NULL;  /* Set Nothing (tB Interface 值) */");
                 return;
             }
+            // 第383格 (VBMAN ActiveX DLL): `Set <集合元素> = Nothing` 的目标文本是一发
+            // **属性 Get 调用** —— `vb6_Dictionary_prop_get_Item(me->Connections, k)`。
+            // VB6 语义是「调同名**属性 Set 访问器**、交 Nothing」，不是对 Get 交回的临时量
+            // 取址放手。旧路落到下面的复合字面量包装，发成
+            //   vb6_ReleaseObject((void**)(&(void*){<VARIANT>}))
+            // —— `(void*){vb6_VARIANT}` 用结构体初始化 ⇒ C2440「无法从 vb6_VARIANT 转换为
+            // void*」，`&` 的操数也不是左值 ⇒ C2102（cDataBase 109 / cSSE 118,736 /
+            // cHttpServerSvr 540 / cHttpServerRouter 36 实测）。
+            // 改写交给既有主人 tryRewriteCOMLvalue 的 Pattern C/D2（prop_get_ → prop_set_），
+            // 值实参 NULL 即 VB6 的 Nothing；只在**该类确有 Set 访问器**时接手，读-only 属性
+            // 保持原路（不铸一枚不存在的 setter）。
+            {
+                const size_t pgp383 = target.find("_prop_get_");
+                if (pgp383 != std::string::npos && target.rfind("vb6_", 0) == 0) {
+                    const size_t op383 = target.find('(', pgp383);
+                    if (op383 != std::string::npos) {
+                        const std::string cls383 = target.substr(4, pgp383 - 4);
+                        const std::string mem383 = target.substr(pgp383 + 10,
+                                                                 op383 - (pgp383 + 10));
+                        std::vector<ParameterInfo> wsig383;
+                        if (!cls383.empty() && !mem383.empty()
+                            && findClassMemberWriteParams(cls383, mem383,
+                                                          /*isSet=*/true, wsig383)
+                            && !wsig383.empty()
+                            && tryRewriteCOMLvalue(target, "NULL", nullptr,
+                                                   /*isSet=*/true)) {
+                            return;
+                        }
+                    }
+                }
+            }
             // Fix 084aa: Set dict(key) = Nothing 的目标是 vb6_ComCall(...) 函数调用,
             // 对调用结果取址 &vb6_ComCall(...) → C2102. 检测"以标识符开头+含("的
             // 函数调用形态, 改用 (&(void*){...}) 复合字面量包装 (仅释放引用).

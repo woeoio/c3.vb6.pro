@@ -7465,6 +7465,21 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b625_variant_carrier_call' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles
     Test-Vbp 'b625_variant_carrier_call_x86' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles -Arch "x86"
 
+    # ai/074 (第383格, VBMAN ActiveX DLL): Set 语句目标的三种非左值形态 + 类字段 As New
+    # + 与类成员同名的标准模块过程被限定调用。真机读数 (.temp\b626vb6, VB6Mini /run):
+    #   2 / common-given / common-missing / 1 / 2 / 1/1 / DONE —— C3 x64/x86 逐字相同。
+    # ① `Set bag(k) = Nothing` 目标文本是 `vb6_<cls>_prop_get_<P>(...)` → 改写
+    #    prop_set_(..., NULL)（Pattern C/D2），Sets 从 1 涨到 2。
+    # ② 晚绑定成员当左值 `Set d.Item("k") = d` 目标是
+    #    `vb6_VariantFromComResult(vb6_ComCall(...))` → 剥壳后落 ComSetPropArg。
+    # ③ 类模块字段 `Private m_Col As New Collection` 不进模块初始化函数（那里没有 me）。
+    # ④ 类里同名 `Version` 不许顶掉 `B626Common.Version` 的形参表 —— Optional 的
+    #    `_has_HostApp` 尾标记要发；形参是对象时按 `HostApp Is Nothing` 判缺席。
+    $b626Needles = @("B626E=2", "B626C=common-given", "B626D=common-missing",
+        "B626A=1", "B626B=2", "B626F=1/1", "B626-DONE")
+    Test-Vbp 'b626_setnothing_qualopt' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles
+    Test-Vbp 'b626_setnothing_qualopt_x86' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

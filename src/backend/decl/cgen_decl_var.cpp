@@ -390,8 +390,20 @@ void CCodeGen::visit(VariableDecl& node) {
                     // C30-9: 建对象表达式交 comNewObjectExpr 三档分流 —— 带 coclass CLSID 的
                     // 走 vb6_NewObjectClsid（本机 32 位视图里 ADODB 的 ProgID 没注册，
                     // 按 ProgID 查会 340「没有注册类」，conn 恒 NULL ⇒ 登录必失败）。
-                    moduleInitStmts_.push_back("if (!" + cName + ") " + cName
-                        + " = " + comNewObjectExpr(comSym) + ";  /* As New 模块级实例化 */");
+                    //
+                    // 第383格 (VBMAN ActiveX DLL): **类模块**的字段不进模块初始化函数。
+                    // 那一函数没有 `me`，而类字段的 C 名是 `me->Inst` 以外的**裸名**根本
+                    // 不存在 ⇒ C2065「Inst: 未声明的标识符」（cToolsFso 223 / cToolsStream 378
+                    // / cAesCBC 90 / cJson 618 / cDataBase 3205 实测五处，全是
+                    // `Private Inst As New FileSystemObject` 这一形）。
+                    // 类字段的惰性实例化另有主人：使用点 cgen_expr_ident_symbol.inc 的
+                    // knownNewVars_ 守卫会发 `if (!me->Inst) me->Inst = …`，与 Dim As New
+                    // 的 VB6 语义（首次使用才建）反而更贴近。
+                    // 模块（.bas）那一档维持原样：Fix 218c 的理由只对跨模块 Public 变量成立。
+                    if (!isClassModule_) {
+                        moduleInitStmts_.push_back("if (!" + cName + ") " + cName
+                            + " = " + comNewObjectExpr(comSym) + ";  /* As New 模块级实例化 */");
+                    }
                 }
             }
             // P13.23: ComClass WithEvents -> knownWithEventsVars_

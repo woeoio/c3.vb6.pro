@@ -207,6 +207,36 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                                    Expr* valueExpr, bool isSet) {
     if (target.empty()) return false;
 
+    // 第383格 (VBMAN ActiveX DLL): 晚绑定 Set 的左值文本被包了一层
+    // `vb6_VariantFromComResult(...)`，于是下面 Pattern A/C/D2 的前缀判据全部落空，
+    // 兜到「取引用 + 退旧值」三步，对**调用结果**取址赋值 ⇒
+    //   C2102「& 要求左值」+ C2440「void* → vb6_VARIANT」
+    // （cHttpServerRouter.c:36 实测：`Set Dic(N).Item(RouteName) = Item`）。
+    // Pattern A 本来就是为这一形写的（「Set dict.Item(k) = v」），只需把这层
+    // 纯传递的装箱包装剥掉；内层文本原样下传，其余判据一字不改。
+    {
+        static const std::string kWrap383 = "vb6_VariantFromComResult(";
+        if (target.rfind(kWrap383, 0) == 0 && target.back() == ')') {
+            int depth383 = 0;
+            size_t end383 = std::string::npos;
+            for (size_t i383 = kWrap383.size() - 1; i383 < target.size(); i383++) {
+                if (target[i383] == '(') depth383++;
+                else if (target[i383] == ')') {
+                    depth383--;
+                    if (depth383 == 0) { end383 = i383; break; }
+                }
+            }
+            if (end383 == target.size() - 1) {
+                const std::string inner383 = target.substr(
+                    kWrap383.size(), target.size() - kWrap383.size() - 1);
+                if (inner383.rfind("vb6_ComCall(", 0) == 0
+                    || inner383.rfind("vb6_ComCallByDispid(", 0) == 0) {
+                    return tryRewriteCOMLvalue(inner383, value, valueExpr, isSet);
+                }
+            }
+        }
+    }
+
     // 工具 lambda: 在 target 中查找首个顶层括号 (跳过嵌套括号), 返回 '(' 与 ')'
     // 的位置; 找不到返回 npos.
     auto findCallParens = [](const std::string& s, size_t startAt) -> std::pair<size_t, size_t> {
