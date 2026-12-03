@@ -75,13 +75,25 @@ Print #f, "done " & i
 - 门禁：`check_condition_truth_authority` PASS、`check_com_latebind_guard` PASS、
   `check_variant_i8_coverage` PASS；GA `47075934139`（`a0c413ba`）**23/23 success**。
 
-## 六、构建坑（本刀踩到）
+## 六、构建坑（本刀踩到，已写回 MEMORY.md）
 
-`ExitKind` 是枚举，改值序后**必须全量重编**：`.build` 里 `vb6c3-cgen.dir` /
-`vb6c3-core.dir`（以及 `pre\.build` 下同名两份）的 `cmake_pch.hxx` 都要顶时间戳，
-`src\driver\*.cpp` 也要顶——只顶一处时旧 TU 仍按旧枚举解释 `exitKind`，
-`Exit Sub`（旧值 2）会被新代码读成 `While`（新值 2），生成一串
-`break; /* fallback: no matching loop in stack */`，C2043 非法 break，整工程编译失败。
+PCH 是**提速手段**（`CMakeLists.txt` 原话：`the single biggest lever on incremental build time`），
+代价是 `.inc` 与头里的枚举/类布局改动不会让旧 TU 重编。本刀改了 `ExitKind` 的值序：
+
+- **真正的两个 PCH 主人**是 `vb6c3-cgen.dir` 与 `vb6c3-core.dir`；exe 目标 `c3` **没有** PCH，
+  所以 `c3.dir` 并不存在。旧笔记写它，`Get-Item` 报错后 `vb6c3-core` 那颗根本没被顶；
+- 于是 libcore 的 parser 按旧枚举交出 `Exit Sub`（值 2），libcgen 的发码按新枚举读成 `While`
+  （值 2），生成 `break; /* fallback: no matching loop in stack */` → `C2043 非法 break`；
+- 正确做法（枚举/结构/`.inc` 改动通用）：
+
+```powershell
+Get-ChildItem '.build' -Recurse -Filter cmake_pch.hxx | ForEach-Object { $_.LastWriteTime = Get-Date }
+Get-ChildItem 'src\driver' -Recurse -Filter '*.cpp' | ForEach-Object { $_.LastWriteTime = Get-Date }
+cmd /c build.bat
+```
+
+验收：日志以 `[1/N] ... cmake_pch.cxx.obj` 开头（改枚举 N≈128，只改 `.inc` 约 50），
+结尾 `Linking CXX executable C3.exe`。兜底 `build.bat --clean`。
 
 ## 七、提交
 
