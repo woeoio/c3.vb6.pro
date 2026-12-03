@@ -77,8 +77,12 @@ Common.Version(HostApp)         ' ④ 类里也有同名 Version；限定调用�
 ## 账
 
 - 夹具 census：475 个 / 入册 466 / 基线挂账 9 / 两头不靠 0。
-- `tests/run_tests.ps1 -Category compile`：PASS=161 FAIL=1 SKIP=0 TOTAL=162（见下）。
-- GA：见提交与 CI 记录。
+- `tests/run_tests.ps1 -Category compile`：PASS=161 FAIL=1 SKIP=0 TOTAL=162 ——
+  唯一的红是 `manifest_coverage`（新夹具 3 份输入未登记，不是发码回归：1160 行里
+  相同 1156 / 硬判 0）。
+- GA `47169756154`（`dd497871`）只红 `Tests (compile #1)`（同一个 manifest 门）；
+  CI 按 `[bless-emit]` 自己把清单写回 `ci/emit-manifest`，本地用它的清单 bless
+  （新增 3 行、改写 0 行）落成 `d245b639`；GA `47172871275`（`70d159d0`）**23/23 全绿**。
 
 ## 顺带记下（未开刀）
 
