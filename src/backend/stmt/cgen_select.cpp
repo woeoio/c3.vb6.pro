@@ -635,8 +635,31 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 return txt;
             };
 
-            const bool nilSide258b = isNilV257(cv.value.get()) || isNilV257(cv.toValue.get());
-            if (nilSide258b) {
+            // 第378格 (VBMAN ActiveX DLL): 定型主语上的 `Case IIf(...)`。IIf 两支档
+            // 不一致时发成变体箱 `vb6_IIfVariant(...)`（语义上正确: VB6 答「被选中
+            // 那一支自己的子类型」），但这条链把它与 int32_t 主语直接做 `==` ⇒
+            // `error C2088: “==”: 对于 struct 非法`（VBMAN 实测 14 条）。
+            // 折回主语标量档。两条边界**不折**:
+            //   * 串主语 —— 两支是串时 IIf 走的是 IIfBSTR，不落到变体箱；
+            //   * 任一支是 Null 字面量 —— 真机是「不命中」，折成 0 会误命中。
+            auto iifScalar378 = [&](Expr* lbl, const std::string& txt) -> std::string {
+                if (txt.rfind("vb6_IIfVariant(", 0) != 0) return txt;
+                if (isStringSelect) return txt;
+                if (lbl && lbl->kind == ASTNodeKind::IndexOrCallExpr) {
+                    const auto& ic378 = static_cast<const IndexOrCallExpr&>(*lbl);
+                    auto nullLit378 = [](Expr* a) -> bool {
+                        return a && a->kind == ASTNodeKind::LiteralExpr
+                            && static_cast<const LiteralExpr&>(*a).literalKind == LiteralKind::Null;
+                    };
+                    if (ic378.positional.size() == 3
+                        && (nullLit378(ic378.positional[1].get())
+                            || nullLit378(ic378.positional[2].get()))) return txt;
+                }
+                if (isFloatSelect) return "vb6_VariantToDouble(" + txt + ")";
+                return "vb6_VariantToLong(" + txt + ")";
+            };
+
+            const bool nilSide258b = isNilV257(cv.value.get()) || isNilV257(cv.toValue.get());            if (nilSide258b) {
                 // §11.258 (第二百七十六刀): 串/浮点/整数承载的那条链上遇到含 Null 的标签 ——
                 // 能走到这里的只有**串/浮点**主语（Variant 主语会被 nilLabel256 拉去
                 // 整枚承载那一支），真机 P289 C5/C6 与 P290 D2 都是 `94` 且进该支：条件恒真、
@@ -659,9 +682,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                         cond = std::string(optionCompareText_ ? "vb6_StrCmpT(" : "vb6_StrCmpL(") + tempVar + ", " + strLabel193(cv.value.get(), rightVal) + ") " + mapBinaryOp(cv.relOp) + " 0";
                     } else if (isFloatSelect) {
                         // Fix 136: Single 语义 — Case 侧也按 float 求值
-                        cond = "(float)" + tempVar + " " + mapBinaryOp(cv.relOp) + " (float)(" + rightVal + ")";
+                        cond = "(float)" + tempVar + " " + mapBinaryOp(cv.relOp) + " (float)(" + iifScalar378(cv.value.get(), rightVal) + ")";
                     } else {
-                        cond = tempVar + " " + mapBinaryOp(cv.relOp) + " " + rightVal;
+                        cond = tempVar + " " + mapBinaryOp(cv.relOp) + " " + iifScalar378(cv.value.get(), rightVal);
                     }
                 } else {
                     // Case Is (无比较符) → 非零/非空
@@ -686,9 +709,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                            + (optionCompareText_ ? "vb6_StrCmpT(" : "vb6_StrCmpL(") + tempVar + ", " + strLabel193(cv.toValue.get(), hi) + ") <= 0";
                 } else if (isFloatSelect) {
                     // Fix 136: Single 语义范围比较
-                    cond = "(float)" + tempVar + " >= (float)(" + lo + ") && (float)" + tempVar + " <= (float)(" + hi + ")";
+                    cond = "(float)" + tempVar + " >= (float)(" + iifScalar378(cv.value.get(), lo) + ") && (float)" + tempVar + " <= (float)(" + iifScalar378(cv.toValue.get(), hi) + ")";
                 } else {
-                    cond = tempVar + " >= " + lo + " && " + tempVar + " <= " + hi;
+                    cond = tempVar + " >= " + iifScalar378(cv.value.get(), lo) + " && " + tempVar + " <= " + iifScalar378(cv.toValue.get(), hi);
                 }
             } else {
                 // 精确匹配
@@ -699,9 +722,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                     cond = std::string(optionCompareText_ ? "vb6_StrCmpT(" : "vb6_StrCmpL(") + tempVar + ", " + strLabel193(cv.value.get(), lastExpr_) + ") == 0";
                 } else if (isFloatSelect) {
                     // Fix 136: Single 语义精确匹配
-                    cond = "(float)" + tempVar + " == (float)(" + lastExpr_ + ")";
+                    cond = "(float)" + tempVar + " == (float)(" + iifScalar378(cv.value.get(), lastExpr_) + ")";
                 } else {
-                    cond = tempVar + " == " + lastExpr_;
+                    cond = tempVar + " == " + iifScalar378(cv.value.get(), lastExpr_);
                 }
             }
 

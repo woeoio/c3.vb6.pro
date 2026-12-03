@@ -7417,6 +7417,15 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b620_clsfield_shadow' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles
     Test-Vbp 'b620_clsfield_shadow_x86' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles -Arch "x86"
 
+    # 第378格: 定型主语上的 `Case IIf(...)`。IIf 两支档不一致 (Long 常量 vs Integer
+    # 字面量) 时发的是变体箱 vb6_IIfVariant —— 修前直接与 int32_t 主语 `==`,
+    # `error C2088: “==”: 对于 struct 非法` (VBMAN 实测 14 条)。
+    # 针脚 = 真 VB6 /run 读数: hit / miss / hit / ge / out。
+    $b621Needles = @("C3ProbeB621-A1=hit", "C3ProbeB621-A2=miss", "C3ProbeB621-A3=hit",
+                      "C3ProbeB621-A4=ge", "C3ProbeB621-A5=out")
+    Test-Vbp 'b621_select_iif' "$Tests\b621_select_iif\B621.vbp" $b621Needles
+    Test-Vbp 'b621_select_iif_x86' "$Tests\b621_select_iif\B621.vbp" $b621Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
