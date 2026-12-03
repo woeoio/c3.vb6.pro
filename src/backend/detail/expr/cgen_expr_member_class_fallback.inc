@@ -195,7 +195,16 @@
                 trailingLower = objLower.substr(start, endPos - start);
             }
             if (!trailingLower.empty()) {
-                auto itTrailing = knownClassVars_.find(trailingLower);
+                // 第381格 (VBMAN ActiveX DLL): 接收者是 **UDT 值** 时, 尾段是 UDT 字段名,
+                // 不是同名变量。`uFile.Data.dwFileAttributes` 的尾名 "data" 撞上工程里
+                // `Data As Dictionary` 的类变量 ⇒ 字段被发成 `uFile.Data->dwFileAttributes`
+                // = C2232 (左侧是 struct; VBMAN 实测 19 条)。与下面 knownTypedComVars_
+                // 那站的「obj 含 '.' 就跳过尾名匹配」同一条口径, 只是这里改问权威的
+                // inferUdtTypeOfExpr。问不到 UDT 的发码逐字节不变。
+                const bool recvIsUdt381 =
+                    node.object && !inferUdtTypeOfExpr(*node.object).empty();
+                auto itTrailing = recvIsUdt381 ? knownClassVars_.end()
+                                               : knownClassVars_.find(trailingLower);
                 if (itTrailing != knownClassVars_.end()) {
                     itClassVar = itTrailing;
                 }

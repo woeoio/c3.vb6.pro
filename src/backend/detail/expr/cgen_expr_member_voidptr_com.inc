@@ -144,6 +144,16 @@
             lastExpr_ = lateBoundReadOnVariantCarrier(objExpr, node.memberName);
             return;
         }
+        // 第381格 (VBMAN ActiveX DLL): 接收者是 **UDT 值**时，字段就长在结构体里。
+        // `uFile.Data.dwFileAttributes` 的内层 `uFile.Data` 是一枚内嵌 UDT 字段
+        // (WIN32_FIND_DATA)，这条兜底拼 `->` ⇒ C2232「左操作数是 struct，要用 .」
+        // (VBMAN cZipArchive 实测 19 条)。判据问既有主人 inferUdtTypeOfExpr —— 与
+        // class_fallback 那站「含 '.' 的链交给 Fix 088c」同一口径；问不到 UDT 的路径
+        // 发码逐字节不变。
+        if (node.object && !inferUdtTypeOfExpr(*node.object).empty()) {
+            lastExpr_ = objExpr + "." + cIdent(node.memberName);
+            return;
+        }
         lastExpr_ = objExpr + "->" + cIdent(node.memberName);
         return;
     }

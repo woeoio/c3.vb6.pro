@@ -7444,6 +7444,14 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b623_bstr_slot_latecom' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles
     Test-Vbp 'b623_bstr_slot_latecom_x86' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles -Arch "x86"
 
+    # 第381格: 嵌套 UDT 字段名与工程级类变量**撞名**。`o.Data.v` 的尾名 "data" 被
+    # 尾部标识符回退认成 `Public Data As Collection` 那枚类变量 ⇒ 字段发成
+    # `o.Data->v` (左操作数是 struct) = C2232 (VBMAN cZipArchive 实测 19 条)。
+    # 接收者是 UDT 值时不做尾名回退。两针各自读一侧: A1 走 UDT 字段, A2 走同名类变量。
+    $b624Needles = @("C3ProbeB624-A1=47", "C3ProbeB624-A2=1", "C3ProbeB624-DONE")
+    Test-Vbp 'b624_udt_field_namelash' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles
+    Test-Vbp 'b624_udt_field_namelash_x86' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
