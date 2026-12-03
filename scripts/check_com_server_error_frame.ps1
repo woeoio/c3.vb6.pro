@@ -32,6 +32,12 @@
 #       账 C30-9 把建对象补成**两条出口**（按名 / 按 typelib CLSID），后者自己带两条失败腿
 #       （CLSIDFromString / CoCreateInstance）⇒ 这一格从 1 def + 3 legs 长成 1 def + 5 legs，
 #       同时钉「新两腿住在 vb6_NewObjectClsid 里」与「运行时自带的类（StdFont/…）排在 CLSID 之前」。
+#       第三百七十五刀（第 375 格）再长一次：`vb6_GetObject` 原先失败只往 stderr 打一行就交 NULL，
+#       Err 仍是 0 —— 调用方那句 `If Err.Number > 0 Then CreateObject ...` 永远不成立
+#       （VBFlexGridDemo 的 Excel 导出卡在「连接失败」一支；真机同句答 429，探针 .temp/probe_excel）。
+#       它的三条失败腿（CLSIDFromProgID / GetActiveObject 或 IPersistFile::Load / QueryInterface）
+#       与建对象那五腿是**同一个错误框**，所以计数 6 → 9，并同批钉「三条腿都住在 vb6_GetObject 里」。
+#       只改数字是把尺子拧松：这里同时要求 GetObject 体内恰好 3 处、且都用 `hr, progId` 这两个实参。
 #
 # 用法: powershell -File scripts\check_com_server_error_frame.ps1 [-Root <目录>]   (PASS ⇒ exit 0)
 # 负控在 src 的副本上跑(-Root)，共享工作树一格不动。
@@ -223,8 +229,10 @@ if ($failCreateDefs -ne 1) { $fail += "R6 vb6_ComFailCreate definitions = $failC
 # C30-9 改数：4 处 → 6 处。真形状多了第三条建对象出口（vb6_NewObjectClsid，按 typelib
 # CLSID 直连 CoCreateInstance，为 ADODB 补的那一条），它自己也有两条失败腿: CLSIDFromString
 # 失败 / CoCreateInstance 失败。两条都必须走同一枚 vb6_ComFailCreate（429/340 的分档主人）。
+# 第 375 格再改数：6 处 → 9 处 —— GetObject 的三条失败腿也要走同一枚出口（否则 Err 停在 0，
+# 调用方的 CreateObject 兜底分支永不成立）。
 # 只改数字是把尺子拧松；所以下面同时钉「新那两腿住在哪个函数里」与「类名那一问排在 CLSID 之前」。
-if ($failCreateCalls -ne 6) { $fail += "R6 vb6_ComFailCreate mentions in vb6com.c = $failCreateCalls (want 6: 1 def + 3 legs of CreateObject + 2 legs of NewObjectClsid)" }
+if ($failCreateCalls -ne 9) { $fail += "R6 vb6_ComFailCreate mentions in vb6com.c = $failCreateCalls (want 9: 1 def + 3 legs of CreateObject + 2 legs of NewObjectClsid + 3 legs of GetObject)" }
 $novBody = Get-Body $com '^void\* vb6_NewObjectClsid'
 if ($novBody.Count -lt 5) {
     $fail += "R6 vb6_NewObjectClsid body not found in vb6com.c - the CLSID leg (C30-9) lost its failure frame"
@@ -242,6 +250,16 @@ if ($novBody.Count -lt 5) {
         $fail += 'R6 vb6_NewObjectClsid stopped asking vb6_NewVb6RuntimeClass first - `New StdFont` 会拿到 oleaut32 的真字体, 而 IFont 的 hFont/Clone 是 vtable 成员 ⇒ 晚绑定 not found (tests/combyref271 实测 K271/K276 八行据全变 False + 两条 [C3_LATEBIND_MISS])'
     } elseif ($iClsid -lt 0 -or -not ($iBuiltin -lt $iClsid)) {
         $fail += ("R6 ordering in vb6_NewObjectClsid = runtime-class:" + $iBuiltin + " CLSIDFromString:" + $iClsid + " (want runtime-class < CLSID) - 内建名那一问必须先答")
+    }
+}
+# 第 375 格：GetObject 三腿都住在 vb6_GetObject 里，且都以 (hr, progId) 交回。
+$getBody = Get-Body $com '^void\* vb6_GetObject'
+if ($getBody.Count -lt 5) {
+    $fail += 'R6 vb6_GetObject body not found in vb6com.c'
+} else {
+    $nGet = Count-In $getBody 'vb6_ComFailCreate(hr, progId);'
+    if ($nGet -ne 3) {
+        $fail += "R6 failure legs inside vb6_GetObject = $nGet (want 3: CLSIDFromProgID / GetActiveObject-or-Load / QueryInterface) - 少一枚就是某条腿静默交回 NULL 且 Err 停在 0"
     }
 }
 $blanket429 = ([regex]::Matches($comCode, 'vb6_RaiseError\s*\(\s*429')).Count
