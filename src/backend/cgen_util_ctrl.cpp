@@ -3108,6 +3108,22 @@ void CCodeGen::emitVariantSlotStore(const std::string& target, const std::string
 void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
                                  std::string value, const std::string& fixedLen,
                                  bool udtFixedField) {
+    // 第380格 (VBMAN ActiveX DLL): **读口已经交回 BSTR**。晚绑定的 String 取值按目标档
+    // 发成 `vb6_ComCallBSTR(...)` / `vb6_ComGetStringProp(...)`（返回 wchar_t*），
+    // 而「目标可能是 Null」那道闸把右值原样当整只 Variant 交给严格出口 ——
+    // 那枚形参是 vb6_VARIANT，wchar_t* 进不去 ⇒ `error C2440`
+    // （VBMAN cCollection 的 `KeyArray(i - 1) = m_Keys.Item(i)` 实测 4 条）。
+    // 这枚 BSTR 由 UnpackBSTR 现造、所有权在我们手里 ⇒ AssignMove
+    // （与 §11.223「自有临时串」同一口径），不是借来再拷。定长串另有一道 fit，不在此列。
+    // 收在**数组元素**这一形：变量/字段目标今天的发码已被形状针钉住，不一并挪。
+    if (fixedLen.empty()
+        && (target.find("VB6_SA_AT(BSTR,") != std::string::npos
+            || target.find("VB6_SA_ND_AT2(BSTR,") != std::string::npos)
+        && (value.compare(0, 16, "vb6_ComCallBSTR(") == 0
+            || value.compare(0, 20, "vb6_ComGetStringProp(") == 0)) {
+        c_.emitLine("vb6_BSTR_AssignMove(&" + target + ", " + value + ");");
+        return;
+    }
     // §11.255 (第二百七十三刀): 右值是「Null 可传播」的比较/逻辑表达式 —— 真机 P280
     //   S3 `s = (x = "")` / S4 `s = (Trim(Null) = "")` ⇒ 目标一字不动(KEEP) + 94; 改前
     //   先折成 "True" 再写。94 在 AssignFromVariant 里 raise, 语句中断 ⇒ 目标自然不写。

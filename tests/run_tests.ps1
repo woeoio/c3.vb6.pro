@@ -7434,6 +7434,16 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b622_variant_unwrap' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles
     Test-Vbp 'b622_variant_unwrap_x86' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles -Arch "x86"
 
+    # 第380格: String 数组元素收到**晚绑定读交回的 BSTR**。读口已按目标档发成
+    # `vb6_ComCallBSTR(...)` (返回 wchar_t*、Unpack 现造、所有权在调用方)，
+    # 而「右值可能是 Null」那道闸把它当整只 Variant 交给 `vb6_BSTR_AssignFromVariant`
+    # —— 那枚形参要 vb6_VARIANT ⇒ C2440 (VBMAN cCollection 实测 4 条)。
+    # 读口既然已经交回 BSTR, 写侧就只该是 AssignMove。
+    # A1 = 类字段 `m_Keys As New Collection` 逐项读进 String 数组再拼回。
+    $b623Needles = @("C3ProbeB623-A1=alpha|beta", "C3ProbeB623-DONE")
+    Test-Vbp 'b623_bstr_slot_latecom' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles
+    Test-Vbp 'b623_bstr_slot_latecom_x86' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
