@@ -389,7 +389,7 @@ void vb6_ComVarClear(void* variant) {
     if (!variant) return;
     VARIANT* pv = (VARIANT*)variant;
     /* 第三百七十一刀: 宿主伪对象（字体代理等）装在 VT_DISPATCH/VT_UNKNOWN 里，但首字段是 BSTR,
-       既没有 vtable 也没有引用计数 —— 交给 VariantClear 会按 pdispVal->lpVtbl->Release 跳野地址
+       既没有 vtable，也不带计数 —— 交给 VariantClear 会按 pdispVal->lpVtbl->Release 跳野地址
        （探针 `.temp/p_obj2long`：AV EXECUTE target=0x66，栈顶就在 GetProp 'Font' 之后）。
        判据用全仓那一份 vb6_ComIsDispatchable，不另立第二份。 */
     if (pv->vt == VT_DISPATCH || pv->vt == VT_UNKNOWN) {
