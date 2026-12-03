@@ -104,6 +104,9 @@ $exempt = @{
     #   Currency/Date/Boolean/BSTR/Empty/Null）；I8/I1/UI2 三档真 VB6 的 Variant 造不出来。
     #   落 default = vb6_VariantDouble(d)，而 d 已经是 vb6_VariantConvNum 的权威换算结果。
     "vb6_VariantNumSameKind" = "Int/Fix/Round 的载体保档只覆盖 P298/P300 的十几档 oracle；I8/I1/UI2 落 default = vb6_VariantConvNum 的权威换算再装 Double（不是静默交 0），保 LongLong 档无 oracle"
+    # 第三百六十八刀: IIf 条件位那枚出口（对象 13/91、字符串整串解析）。I8/I1/UI2 落 default =
+    #   vb6_VariantToBool，它自己就是 must 里答这几档的权威主人 ⇒ 这里只是转问，不保子类型。
+    "vb6_IIfCondVar" = "IIf 条件只要真值（不保子类型）：I8/I1/UI2 落 default = vb6_VariantToBool 的权威换算（它在本文件 must 里答这几档），不是静默交 0"
 }
 
 # Decimal 这一档（§B143）：同一张表要答两档，所以名单也列两份。
@@ -143,6 +146,9 @@ $decExempt = @{
     "vb6_VarNotV" = "Not(Variant) 的保档只覆盖 U 段 C 那批；Decimal 落 default = vb6_CLng(vb6_VariantToDouble) 位非 ⇒ 答 Long，96 位精度要保得先有 oracle"
     # §11.207 (第二百二十四刀): Int/Fix/Round 的载体保档 —— Decimal 无 oracle，落 default 答 Double。
     "vb6_VariantNumSameKind" = "Int/Fix/Round 的保档只覆盖 P298/P300 那批（Decimal 不在其中）；Decimal 落 default = vb6_VariantConvNum 换算后装 Double，96 位精度要保得先有 oracle"
+    # 第三百六十八刀: IIf 条件位 —— Decimal 落 default = vb6_VariantToBool（must 里答 Decimal），
+    #   条件只要真值，不保 96 位精度。
+    "vb6_IIfCondVar" = "IIf 条件只要真值：Decimal 落 default = vb6_VariantToBool 的权威换算（它在 decMust 里），96 位精度对真假判断无意义"
 }
 
 # ai/032 §6.9: 小整型两档（VT_I1 / VT_UI2）—— 同一张表要答的第四、五档，名单也各列一份。
@@ -174,6 +180,8 @@ $smExempt = @{
     "vb6_VarNotV"         = "Not(Variant)：SByte/UInteger 两档是 C3 扩展，真 VB6 无对应 oracle；default 按数值取位非交 Long"
     # §11.207 (第二百二十四刀): Int/Fix/Round 的载体保档 —— 同 Abs 那一格的口径。
     "vb6_VariantNumSameKind" = "Int/Fix/Round 的载体保档：SByte/UInteger 两档是 C3 扩展，真 VB6 无对应 oracle；default 按 vb6_VariantConvNum 换算交 Double"
+    # 第三百六十八刀: IIf 条件位 —— 两档落 default = vb6_VariantToBool（must 里答这两档）。
+    "vb6_IIfCondVar"        = "IIf 条件只要真值：SByte/UInteger 落 default = vb6_VariantToBool 的权威换算（must 里答这两档），不是静默交 0"
 }
 
 $fnRe     = [regex]'^[A-Za-z_][A-Za-z0-9_ \*]*?([A-Za-z_][A-Za-z0-9_]*)\s*\([^;]*\)\s*\{\s*$'
