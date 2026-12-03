@@ -7406,6 +7406,17 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b619_variant_recv_com' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles
     Test-Vbp 'b619_variant_recv_com_x86' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles -Arch "x86"
 
+    # 第377格: 类模块的 `Public <名> As New <类>` 字段与标准模块的 `Public <名>`
+    # 全局变量**撞名**时, 裸名必须解析到标准模块那一枚 (类字段在别的模块里不是全局名)。
+    # 修前: 跨模块注入表按裸名去重、类字段版可能当上代表 ⇒ 消费模块发裸名却无人
+    # 声明, 定义方 .h 又被 include 瘦身裁掉 ⇒ C2065 (VBMAN 实测 200 条)。
+    # 两侧都读: 标准模块直接读 (A1/A3) 与类模块成员函数读 (A2/A4);
+    # B620Other.cls 的同名字段只用来制造撞名, 不参与运行期断言。
+    $b620Needles = @("C3ProbeB620-A1=7", "C3ProbeB620-A2=7",
+                     "C3ProbeB620-A3=9", "C3ProbeB620-A4=9", "C3ProbeB620-DONE")
+    Test-Vbp 'b620_clsfield_shadow' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles
+    Test-Vbp 'b620_clsfield_shadow_x86' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
