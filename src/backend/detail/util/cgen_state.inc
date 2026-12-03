@@ -113,6 +113,10 @@
         // 返 As Object 的零参过程)。是 ⇒ 体内每一次晚绑定读的接收者先过 vb6_ObjectRequireSet
         // （Nothing ⇒ 91，真机 P338 M08）。闸必须在**读**那一句，不能在 With 入口。
         bool objSlotSubject = false;
+        // 第三百七十三刀: 窗体模块里的 `With Me` —— 体内 `.Proc` 是本窗体自有的 Sub/Function，
+        // 与 `Me.Proc` 同一枚名字出口。没有这一位就只能落宿主 COM 调用（探针
+        // `.temp/probe_subarg2` 的 b3：`vb6_ComCall(_vb6_with_3, L"P1", …)` ⇒ 438）。
+        bool selfFormSubject = false;
     };
     std::vector<WithObjInfo> withObjectInfoStack_;
     bool suppressDefaultProp_ = false;  // P17.1: With对象表达式时抑制默认属性读取

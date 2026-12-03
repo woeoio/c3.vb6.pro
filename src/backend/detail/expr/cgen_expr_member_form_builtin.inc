@@ -47,7 +47,19 @@
     // 注: form HWND 不是真正的 IDispatch*, 第 3 档是编译 stub (使 MSVC 接受代码); 真正的
     // 运行时正确性需要为 Form 实现专门的 IDispatch 或在 RTL 中添加专用 Form-属性
     // 辅助函数 (vb6_GetFormScaleWidth / vb6_MoveForm 等) — 留待后续 fix.
-    if (node.object && node.object->kind == ASTNodeKind::MeExpr && isFormModule_ && !knownFormName_.empty()) {
+    // 第三百七十三刀: `Form1.P1 (...)` —— 窗体自己的名字就是本窗体默认实例，
+    // 与 `Me.P1` 同一个语义（VB6 里 `Form1.X` 与 `Me.X` 等价）。这里只把判据放宽，
+    // 下面整段（控件槽 / 自有 Sub·Function / 窗口属性 / COM 兜底）原样共用。
+    bool selfFormObj373 = node.object && node.object->kind == ASTNodeKind::MeExpr;
+    if (!selfFormObj373 && node.object
+        && node.object->kind == ASTNodeKind::IdentifierExpr
+        && !isClassModule_) {
+        auto& sfId373 = static_cast<IdentifierExpr&>(*node.object);
+        selfFormObj373 = Symbol::toLower(sfId373.name) == Symbol::toLower(moduleName_)
+                      || (!knownFormName_.empty()
+                          && Symbol::toLower(sfId373.name) == Symbol::toLower(knownFormName_));
+    }
+    if (selfFormObj373 && isFormModule_ && !knownFormName_.empty()) {
         // 构造 form 的 HWND C 表达式: vb6_hwnd_<FormName> (保持原始大小写)
         std::string formHwnd;
         auto itOrig = knownFormControlOriginalNames_.find(knownFormName_);

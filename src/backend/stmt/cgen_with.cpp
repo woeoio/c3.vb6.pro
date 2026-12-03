@@ -35,6 +35,13 @@ void CCodeGen::visit(WithStmt& node) {
             tempType = "vb6_cls_" + withInfo.className + "*";
             withInfo.ctrlOrigName = withInfo.className;
         }
+        // 第三百七十三刀: **窗体模块**里的 `With Me` —— 主体就是本窗体默认实例。
+        // 体内 `.Proc` 是本窗体自有的 Sub/Function（与 `Me.Proc` 同一枚名字出口），
+        // 不能当宿主属性去问 HWND（那一路答 438）。只立这一位标记，kind/tempType 不动：
+        // `.Caption` / `.ScaleWidth` 这些还得走原来的窗口属性与 COM 兜底。
+        if (node.object->kind == ASTNodeKind::MeExpr && isFormModule_) {
+            withInfo.selfFormSubject = true;
+        }
         // --- Fix 086: 方法调用链对象推断 (With .Sql(...) / With obj.Method(...)) ---
         // With 对象是 IndexOrCallExpr/MemberAccessExpr/WithMemberExpr (方法调用链) 时,
         // 用 inferClassTypeOfExpr 推断返回类. 此前 `With .Sql(...)` 解析为

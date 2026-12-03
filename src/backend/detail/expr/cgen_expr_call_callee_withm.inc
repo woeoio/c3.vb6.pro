@@ -298,6 +298,24 @@
     emitExpr(*node.callee);
     asCallCallee_ = savedAsCallCallee;
     std::string callee = std::move(lastExpr_);
+    // 第三百七十三刀: `With Me`（窗体模块）体内的 `.Proc` —— 本窗体自有的 Sub/Function。
+    // 上面那一发把接收者当宿主 COM 成员解（comObjExpr_ = _vb6_with_N, memberName = Proc），
+    // 宿主表里没有用户过程 ⇒ 438（探针 `.temp/probe_subarg2` 的 b3）。
+    // 这里换回与 `Me.Proc` 同一枚名字出口（cgen_expr_member_form_builtin.inc 那一段同源），
+    // 实参由下游按函数形参表打包。
+    if (isComMarker_ && node.callee && node.callee->kind == ASTNodeKind::WithMemberExpr
+        && !withObjectInfoStack_.empty() && withObjectInfoStack_.back().selfFormSubject) {
+        Symbol* p373 = symTab_.lookupModule(comMemberName_);
+        if (p373 && !p373->isExternal
+            && (p373->sourceModule.empty()
+                || Symbol::toLower(p373->sourceModule) == Symbol::toLower(moduleName_))
+            && (p373->kind == SymbolKind::Sub || p373->kind == SymbolKind::Function)) {
+            callee = cProcName(p373->name, p373->access);
+            isComMarker_ = false;
+            comObjExpr_.clear();
+            comMemberName_.clear();
+        }
+    }
 
     // Bug #3 fix: 清除COM Picture标志 — 每次新的IndexOrCallExpr重置
     // 后续根据被调用函数的返回类型重新设置
