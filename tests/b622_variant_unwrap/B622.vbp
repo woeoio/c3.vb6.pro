@@ -1,0 +1,6 @@
+Type=Exe
+Name="B622App"
+Module=B622; B622.bas
+Class=B622Buf; B622Buf.cls
+Startup="Sub Main"
+ExeName32="B622.exe"

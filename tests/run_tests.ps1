@@ -7426,6 +7426,14 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b621_select_iif' "$Tests\b621_select_iif\B621.vbp" $b621Needles
     Test-Vbp 'b621_select_iif_x86' "$Tests\b621_select_iif\B621.vbp" $b621Needles -Arch "x86"
 
+    # 第379格: **双重解包**。右侧已是具体 C 档 (`vb6_ComCallInt` → int32_t,
+    # `vb6_ComCallByteArray` → SafeArray1D*) 时，再套 `vb6_VariantToX(...)` 就是 C2440
+    # (VBMAN 实测 16 条)。A1/A2 是真机可跑的两形; `CompileProbe379` 只编不跑，
+    # 守晚绑定的 ComCallByteArray/ComCallInt 形 (运行期还卡在 dispatch 的数组返回编组)。
+    $b622Needles = @("C3ProbeB622-A1=42", "C3ProbeB622-A2=3,4", "C3ProbeB622-DONE")
+    Test-Vbp 'b622_variant_unwrap' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles
+    Test-Vbp 'b622_variant_unwrap_x86' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

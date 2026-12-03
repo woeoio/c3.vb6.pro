@@ -653,6 +653,38 @@
             // 检查目标类型
             std::string convertedValue = value;
             bool udtFieldIsArray114 = false;
+            // 第379格 (VBMAN ActiveX DLL): **双重解包**。右侧已经是具体 C 档时，
+            // 再套一层 `vb6_VariantToX(...)` 就编不过 —— 实测三形（VBMAN 共 18 条）:
+            //   vb6_VariantToByteArray(vb6_ComCallByteArray(...))   SafeArray1D* → VARIANT
+            //   vb6_VariantToLong(vb6_ComCallInt(...))              int32_t → VARIANT
+            //   vb6_VariantToSafeArray1D(vb6_cByteBuffer_ToArray(...))
+            // 载体那一问只问既有主人 isSafeArrayCarrier（不另开清单）。
+            auto stripDoubleUnwrap378 = [&](const std::string& cv) -> std::string {
+                auto innerOf = [](const char* fn, const std::string& s, std::string& out) -> bool {
+                    std::string pre = std::string(fn) + "(";
+                    if (s.size() <= pre.size() || s.rfind(pre, 0) != 0) return false;
+                    if (s.back() != ')') return false;
+                    out = s.substr(pre.size(), s.size() - pre.size() - 1);
+                    return true;
+                };
+                auto hasPrefix = [](const std::string& s, std::initializer_list<const char*> ps) -> bool {
+                    for (const char* p : ps) if (s.rfind(p, 0) == 0) return true;
+                    return false;
+                };
+                std::string in;
+                if (innerOf("vb6_VariantToByteArray", cv, in)
+                    || innerOf("vb6_VariantToSafeArray1D", cv, in)) {
+                    return isSafeArrayCarrier(in) ? in : cv;
+                }
+                if (innerOf("vb6_VariantToLong", cv, in)) {
+                    return hasPrefix(in, {"vb6_ComCallInt(", "vb6_ComGetIntProp(",
+                                        "vb6_ChkLong(", "vb6_ComCallBool("}) ? in : cv;
+                }
+                if (innerOf("vb6_VariantToDouble", cv, in)) {
+                    return hasPrefix(in, {"vb6_ComCallDouble("}) ? in : cv;
+                }
+                return cv;
+            };
             if (target.find("VB6_SA_AT(BSTR,") != std::string::npos
                 || target.find("VB6_SA_ND_AT2(BSTR,") != std::string::npos) {
                 convertedValue = "vb6_CStrStrict(" + value + ")";
@@ -824,6 +856,8 @@
                 }
                 }
             }
+            // 第379格: 整体数组深拷贝之前先剥掉「右侧已是具体档」的多余解包。
+            convertedValue = stripDoubleUnwrap378(convertedValue);
             // Fix 170: 整体数组目标 (`A() = expr`) 右侧若非新建载体则深拷贝, 不制造别名
             if (tgtIsWholeArray170)
                 convertedValue = wrapWholeArrayAssign(target, convertedValue, node.target.get());
