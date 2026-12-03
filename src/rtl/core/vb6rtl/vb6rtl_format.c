@@ -109,8 +109,39 @@ void vb6_fmtLocaleLongTime(const SYSTEMTIME* st, wchar_t* out, size_t cap) {
 //   本体都不需要, 出口的形参跟着少一条。
 // 两条旧答案一起作废: Fix 175 留在 conv.c 的 1e-9 在 500 毫秒那一档答带时间; vb6rtl_system.c 那条
 //   「零头 != 0」在午夜前一毫秒那一档答带时间 —— 引擎两处都答「只给日期」。
-void vb6_fmtLocaleGeneralDate(const SYSTEMTIME* st, wchar_t* out, size_t cap) {
+// §11.201 (第二百一十八刀): 「日期部分是否为零」的判据 —— 只在**四入到簿之后**问。
+// 真机 P275: `CDate(0.9999999)` 与 `CDate(-0.9999999)` 都是 "1899/12/31"（时间四入到
+// 24:00 就整整进一天，零日不再是零日）；而 `CDate(0.0000001)` 仍是 "0:00:00"。
+// 模型: 整数位 = 向零截断；小数位 = |serial - 整数位|；小数四入到 86400 就 i += 1。
+// 注意进位方向恒为 +1（负数也如此），否则 -0.9999999 会算成 1899/12/29。
+int vb6_fmtDatePartIsZero(double serial) {
+    double ip = (double)(int64_t)serial;   // 向零截断
+    double fpart = serial - ip;
+    if (fpart < 0) fpart = -fpart;
+    if ((int64_t)(fpart * 86400.0 + 0.5) >= 86400) ip += 1.0;
+    return ip == 0.0;
+}
+
+void vb6_fmtLocaleGeneralDate(const SYSTEMTIME* st, double serial, wchar_t* out, size_t cap) {
     size_t n;
+    // §11.198 (第二百一十五刀): **日期部分为零** —— VB6 的序列 0..1（= 1899-12-30）那一档
+    // 只给时间。真机 P269: `CStr(CDate(0))` = "0:00:00" / `CDate(0.5)` = "12:00:00" /
+    // `Format(CDate(0.5), "General Date")` 同形；C3 改前拼成 "1899/12/30 12:00:00"。
+    // 判据用序列而不是 SYSTEMTIME: 序列 0..1 映射出的年月日与真日期 1899-12-30 不可区分，
+    // 而负数（P269 E5 `CDate(-1)` = "1899/12/29"）真机仍给日期 ⇒ 只认 [0,1) 这半开区间。
+    // §11.199 (第二百一十六刀): 判据是**整数部分为零**（向零截断），不是 [0,1)。
+    // 真机 P271: `CStr(CDate(-0.5))` = "12:00:00"、`CDate(-0.25)` = "6:00:00"（
+    // 截断后整数部分是 0）
+    // 而 `CDate(-1.5)` = "1899/12/29 12:00:00"（整数部分 -1，仍给日期）。上一刀按
+    // [0,1) 写，负数那一半在 P269 里没取样 —— 本刀把窗口改成 (−1,1)。
+    // §11.201 (第二百一十八刀): 这一问还得**跟着四入走** —— `CDate(±0.9999999)` 的
+    // 时间四入到 24:00 就进位到 1899-12-31，不再是零日（真机 P275）。判据收进
+    // vb6_fmtDatePartIsZero, `Print #` 那一站问同一句。
+    if (vb6_fmtDatePartIsZero(serial)) {
+        if (out && cap) out[0] = 0;
+        vb6_fmtLocaleLongTime(st, out, cap);
+        return;
+    }
     vb6_fmtLocaleShortDate(st, out, cap);
     if (st->wHour == 0 && st->wMinute == 0 && st->wSecond == 0) return;
     n = wcslen(out);
@@ -134,7 +165,7 @@ static BSTR vb6_fmtNamedDateTime(double serial, BSTR fmt) {
     buf[0] = 0;
     switch (kind) {
         case 1:  // general date = 短日期，四入后当日时分秒全零就不加时间段 (第一百零一刀)
-            vb6_fmtLocaleGeneralDate(&st, buf, 128);
+            vb6_fmtLocaleGeneralDate(&st, serial, buf, 128);
             break;
         case 2: {  // medium date —— locale 相关: zh-CN = yy-MM-dd (参考图 "26-12-14"),
                    // 西文 = d-mmm-yy ("28-Dec-26")。按用户主语言分流。
@@ -207,6 +238,41 @@ static int vb6_fmtIsDateFormat(BSTR fmt, int allowWQT) {
     int n = fmt ? SysStringLen(fmt) : 0;
     if (n <= 0) return 0;
     if (vb6_fmtIsNamedFormat(fmt)) return 0;   // 命名格式走既有分支
+
+    // === §11.168 (第一百八十五刀): 数值值这一档先判「谁先出现」===
+    // 真机读数 (.temp/k184p/P200~P203): 一个数值占位符 (0/#) 出现在字母**之前**时，
+    // 整串就是数值格式，后面的字母全部是字面量:
+    //   Format(1234, "#### Byte")  -> "1234 Byt"    (尾部 e 是指数记号，被吞)
+    //   Format(1234, "#,# bytes") -> "1,234 bytes"
+    //   Format(1234, "0 KB")      -> "1024 KB"
+    //   Format(1234, "#,##0 Settings") -> "1,234 Settings"
+    //   Format(1234, "0 AM")      -> "1234 AM"    (上午/下午记号也不算)
+    //   Format(1234, "0.00 d")    -> "1234.00 d"
+    // 反过来字母先出现就走了日期档:
+    //   Format(1234, "dd 0")      -> "18 0"      Format(1234, "dd0") -> "180"
+    //   Format(1234, "yyyy 0")    -> "1903 0"     Format(1234, "hh:mm 0") -> "00:00 0"
+    // 唯一的强信号: 冒号 —— 真机 Format(1234, "00:00") = "12:34"、"0 0:0" = "12 3:4"，
+    // 即使 0 先出现也走时间档。
+    if (!allowWQT) {
+        int firstNum = -1, firstStrong = -1, hasColon = 0;
+        int iq0 = 0;
+        for (int i = 0; i < n; i++) {
+            wchar_t c = fmt[i];
+            if (c == L'"') { iq0 = !iq0; continue; }
+            if (iq0) continue;
+            if (c == L'\\') { i++; continue; }
+            if (c == L':') hasColon = 1;
+            if ((c == L'0' || c == L'#') && firstNum < 0) firstNum = i;
+            if (firstStrong >= 0) continue;
+            wchar_t lc0 = towlower(c);
+            if (lc0 == L'y' || lc0 == L'd' || lc0 == L'h'
+                || lc0 == L'm' || lc0 == L's' || lc0 == L'n') firstStrong = i;
+            else if (vb6_fmtAmPmLenAt(fmt, i, n) != 0) firstStrong = i;
+        }
+        if (hasColon) return 1;
+        if (firstNum >= 0 && (firstStrong < 0 || firstNum < firstStrong)) return 0;
+    }
+
     if (vb6_fmtHasAmPm(fmt)) return 1;   // 上午/下午记号也是日期习惯—— 一枚「A/P」串也得进日期分支 (账 #426)
     int hasY = 0, hasD = 0, hasH = 0, hasM = 0, hasS = 0, hasN = 0;
     for (int i = 0; i < n; i++) {
@@ -221,6 +287,8 @@ static int vb6_fmtIsDateFormat(BSTR fmt, int allowWQT) {
     }
     if (hasY || hasD || hasH || hasS || hasN || hasM) return 1;
     // 数值占位符闸: 串里出现 0 或 # 就是数值档的写法, 数值臂那条不许被新令牌拖进日期臂。
+    // (§11.168 之后这一闸已在上面「谁先出现」那道之后，保留作为 allowWQT=1 与
+    //  字母先出现那两路的兜底)
     if (!allowWQT) {
         for (int i = 0; i < n; i++)
             if (fmt[i] == L'0' || fmt[i] == L'#') return 0;

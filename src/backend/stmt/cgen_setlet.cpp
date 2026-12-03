@@ -46,6 +46,11 @@ void CCodeGen::visit(SetStmt& node) {
 
 void CCodeGen::visit(LetStmt& node) {
     if (!node.target || !node.value) return;
+    if (exprCanRaiseDirect(node.value.get())) {
+        AssignmentStmt guarded(node.loc, std::move(node.target), std::move(node.value));
+        visit(guarded);
+        return;
+    }
 
     // P7.5+P7.6: 控件属性写入 (Let语句)
     if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
@@ -345,9 +350,11 @@ void CCodeGen::visit(LetStmt& node) {
                     }
                 }
             }
-            c_.emitLine(target + " = " + convertedValue + ";  /* Let */");
+            c_.emitLine(target + " = " + currencyAssignWrap(node.target.get(), convertedValue,
+                                                            node.value.get()) + ";  /* Let */");
         } else {
-            c_.emitLine(target + " = " + value + ";  /* Let */");
+            c_.emitLine(target + " = " + currencyAssignWrap(node.target.get(), value,
+                                                            node.value.get()) + ";  /* Let */");
         }
     }
 }
@@ -369,7 +376,9 @@ void CCodeGen::visit(MidStmt& node) {
     // vb6_VARIANT) → 需 vb6_VariantToString 转 BSTR, 否则 vb6_MidSet 第4参数
     // 类型不匹配触发 C2440.
     if (isVariantSlot(valueVar, node.value.get())) {
-        valueVar = "vb6_VariantToString(" + valueVar + ")";
+        // §11.231 (第二百四十九刀): 真机 F6 `Mid(s,1)=Null变量` ⇒ **94**。
+        // vb6_VariantToString 对 Null 静默给空串；严格站才与真机同号。
+        valueVar = "vb6_CStrStrict(" + valueVar + ")";
     }
     // Emit target variable address
     // 左值求值期间关掉虚表派发 (ai/022 B08e-4 站点⑭: Pattern C/D2 要对这段文本做
@@ -379,7 +388,21 @@ void CCodeGen::visit(MidStmt& node) {
     emitExpr(*node.target);
     suppressVirtDispatch_ = savedVirtLhs;
     std::string targetVar = std::move(lastExpr_);
-    c_.emitLine("vb6_MidSet(&" + targetVar + ", " + startVar + ", " + lenVar + ", " + valueVar + ");");
+    // §11.230 (第二百四十八刀): 真机 P359 —— hasLen 必须显式传（旧口径用 len=0 兼表
+    // 「省略」与「显式 0」，M5 `Mid(s,2,0)="z"` 因此被当成省略、错误地改了串）。
+    const char* hasLenLit = node.hasLength ? "1" : "0";
+    // Variant 目标（真机 M13: Null ⇒ 94；M14: "" ⇒ 5）走地址正确的 MidSetV，
+    // 否则 `&v` 会被当成 BSTR* 写坏 VARIANT（改前 M13/M14 根本不打印）。
+    const bool targetIsVariant230 =
+        (node.target->kind == ASTNodeKind::IdentifierExpr ||
+         node.target->kind == ASTNodeKind::MemberAccessExpr ||
+         node.target->kind == ASTNodeKind::WithMemberExpr) &&
+        inferExprType(*node.target) == Vb6Type::Variant;
+    if (targetIsVariant230) {
+        c_.emitLine("vb6_MidSetV(&" + targetVar + ", " + startVar + ", " + lenVar + ", " + hasLenLit + ", " + valueVar + ");");
+    } else {
+        c_.emitLine("vb6_MidSet(&" + targetVar + ", " + startVar + ", " + lenVar + ", " + hasLenLit + ", " + valueVar + ");");
+    }
 }
 
 

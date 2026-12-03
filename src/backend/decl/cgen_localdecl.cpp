@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -99,6 +99,15 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
             if (!var.dimensions.empty()) {
                 Vb6Type elemType = resolveArrayElemType(var.asType.get());
                 std::string saElemType = mapSaElemType(elemType);
+                // §11.232 (第二百五十刀): 定长串数组 (`Dim a(1 To 2) As String * 5`) 的元素宽度。
+                // 元素档已是 String (resolveArrayElemType), 这里把**出厂值**按定长串口径铺
+                // (创建口 vb6_SafeArrayCreate1D/ND_FixedStr 逐格填 N 个 NUL, 真机 P363 C1)。
+                // 宽度表达式同时登记到 fixedStrArrayElemLen_, 赋值站与 Len/LSet 靠它收口。
+                std::string fsFillLen;
+                if (var.asType && var.asType->kind == ASTNodeKind::FixedStringTypeRef) {
+                    emitExpr(*static_cast<FixedStringTypeRef&>(*var.asType).length);
+                    fsFillLen = lastExpr_;
+                }
                 // Bug4-Fix: UDT数组
                 std::string udtCType = resolveArrayUdtElemCType(var.asType.get());
                 bool isUdtArr = !udtCType.empty();
@@ -125,6 +134,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     std::string initCode;
                     if (isUdtArr) {
                         initCode = "vb6_SafeArrayReDim1D_Udt((int32_t)sizeof(" + udtCType + "), " + lBound + ", " + uBound + ")";
+                    } else if (!fsFillLen.empty()) {
+                        initCode = "vb6_SafeArrayCreate1D_FixedStr(" + lBound + ", " + uBound + ", " + fsFillLen + ")";
                     } else {
                         initCode = "vb6_SafeArrayCreate1D(" + saElemType + ", " + lBound + ", " + uBound + ")";
                     }
@@ -147,17 +158,20 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     }
                     c_.dedent();
                     c_.emitLine("};");
-                    emitArrayCarrierDecl(
-                        arrayCarrierCType(var), cName,
-                        "vb6_SafeArrayCreateND(" + saElemType + ", " +
-                            std::to_string(dimCount) + ", " + boundsVar + ")",
-                        wantsStaticLocalStorage(var), declaredInPrelude);
+                    std::string initNd = !fsFillLen.empty()
+                        ? ("vb6_SafeArrayCreateND_FixedStr(" + std::to_string(dimCount) + ", " + boundsVar
+                           + ", " + fsFillLen + ")")
+                        : ("vb6_SafeArrayCreateND(" + saElemType + ", " + std::to_string(dimCount)
+                           + ", " + boundsVar + ")");
+                    emitArrayCarrierDecl(arrayCarrierCType(var), cName, initNd,
+                                         wantsStaticLocalStorage(var), declaredInPrelude);
                 }
 
                 // 注册到已知数组集合 (lower 已在分支头上算好)
                 knownArrays_.insert(lower);
                 arrayElemTypes_[lower] = elemType;
                 arrayDimCounts_[lower] = dimCount;
+                if (!fsFillLen.empty()) fixedStrArrayElemLen_[lower] = fsFillLen;  // §11.232
                 if (elemType == Vb6Type::Byte) knownByteArrayVars_.insert(lower);
                 // Fix 055: 注册UDT数组元素C类型
                 {
@@ -319,6 +333,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 }
                 if (!isProjectClassVar) {
                     knownObjectVars_.insert(lower);
+                    // §11.280: 本过程 Object 表只收字面声明为 `Object` 的槽（枚举/未知类型在 C 侧
+                    // 同样是 void*，但它们在二元运算里是整数，不是对象值站）。
+                    if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                        std::string tn280 = static_cast<SimpleTypeRef&>(*var.asType).name;
+                        std::transform(tn280.begin(), tn280.end(), tn280.begin(), ::tolower);
+                        if (tn280 == "object") procObjectVars_.insert(lower);
+                    }
                     // 账 #305 §11.109 (第一百二十七刀): 腿④ 的第四档 —— 局部泛对象槽在正常
                     // 出口放手。修前这一格不在 slotsToRelease_ 里 (只有接口 / 工程类 / 载体),
                     // 于是 `Dim o As Object` 握着的包装器与它那一枚类引用一起漏掉
@@ -408,6 +429,10 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 // inferExprType 只会回 Double → Print/拼接走 vb6_CStrDbl → 打出序列号。
                 if (resolveArrayElemType(var.asType.get()) == Vb6Type::Date)
                     knownDateVars_.insert(lower);
+                // §11.158 第一百七十五刀: `Dim c As Currency` 在 C 层同为 double,
+                // 另登记才能让赋值站认出「定点 4 位」(currencyAssignWrap)。
+                if (resolveArrayElemType(var.asType.get()) == Vb6Type::Currency)
+                    knownCurrencyVars_.insert(lower);
             }
 
             // 记录类类型变量名, 默认值用NULL
@@ -737,8 +762,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
             // 比较式除外 (后者少见, 维持原 Variant 行为不变).
             if (!con.asType && con.value) {
                 bool numeric110k = false;
+                bool stringConcat291 = false;
                 if (con.value->kind == ASTNodeKind::BinaryExpr) {
                     auto& be110k = static_cast<BinaryExpr&>(*con.value);
+                    // 账 §11.296: 无类型常量的值是**串拼接** (`&`) 时，VB6 的类型是 String ——
+                    // C 侧再发 `const vb6_VARIANT msg = <BSTR>` 就是 C2440。
+                    // 实测 filterList `ucFilterList.ctl:816 Const msg = "…" & "…"`。
+                    stringConcat291 = (be110k.op == BinaryOp::Concat);
                     numeric110k = (be110k.op != BinaryOp::Concat
                                    && be110k.op != BinaryOp::Eq && be110k.op != BinaryOp::Neq
                                    && be110k.op != BinaryOp::Lt && be110k.op != BinaryOp::Gt
@@ -748,6 +778,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     numeric110k = true;
                 }
                 if (numeric110k) cType = "double";
+                else if (stringConcat291) cType = "BSTR";
             }
             std::string cName = cIdent(con.name);
             // Fix 010r-12c: Register local constant to knownLocalVars_

@@ -84,6 +84,37 @@ int32_t vb6_MenuProxyDecode(void* p, void** hMenu, int32_t* id) {
     return 0;
 }
 
+/* 账 §11.291: VB 的 `PopupMenu X` 语句。
+ *
+ * 语义（VB6 手册）：在鼠标位置（或 x/y）弹出一个**弹出菜单**，等用户选一项，
+ * 返回该命令 ID；用户按 Esc / 点外面 ⇒ 返回 0（VB6 不触发任何 Click）。
+ *
+ * 为什么必须 SetForegroundWindow：TrackPopupMenu 的已知 Win32 行为 —— 不先把
+ * 宿主提到前台，菜单会在用户点别处时消失不掉（
+ * https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-trackpopupmenu
+ * 的 Remarks 第一条）。VB6 内部也是这么做的。
+ *
+ * x < 0 或 y < 0 ⇒ 用当前鼠标位置（与 VB6 缺省一致；Codegen 发 -1,-1）。
+ */
+int32_t vb6_MenuTrackPopup(void* hMenu, void* ownerHwnd, int32_t x, int32_t y) {
+    POINT pt;
+    UINT cmd;
+    if (!hMenu || !ownerHwnd) return 0;
+    if (x < 0 || y < 0) {
+        if (!GetCursorPos(&pt)) return 0;
+    } else {
+        pt.x = (LONG)x;
+        pt.y = (LONG)y;
+    }
+    SetForegroundWindow((HWND)ownerHwnd);
+    cmd = TrackPopupMenu((HMENU)hMenu,
+                         TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+                         pt.x, pt.y, 0, (HWND)ownerHwnd, NULL);
+    /* TrackPopupMenu 的已知怪癖：不发 WM_NULL 时菜单有时会残留（同上 Remarks）。 */
+    PostMessageW((HWND)ownerHwnd, WM_NULL, 0, 0);
+    return (int32_t)cmd;
+}
+
 /* 写属性。value_void 是 vb6_ComPack* 出来的 VARIANT*。返回 1 = 已处理。
  * id > 0 → 命令 ID (叶子菜单项), 走 vb6_SetMenu* 家族;
  * id < 0 → 顶层弹出菜单, 位置 = -1-id, 只能按 MF_BYPOSITION 操作

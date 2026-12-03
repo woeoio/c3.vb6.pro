@@ -1,0 +1,4 @@
+Type=Exe
+Module=B619Main; B619Main.bas
+Startup="Sub Main"
+ExeName32="B619.exe"

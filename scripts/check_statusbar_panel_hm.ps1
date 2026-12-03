@@ -368,11 +368,13 @@ if (([regex]::Matches($hdTxt, 'vb6_StatusBar_Panels\(void\* hwnd\)')).Count -ne 
 if (([regex]::Matches($moTxt, 'VB6_MEMCK_PANELS\)\s+idx = vb6_StatusBar_GetPanelIndexByKey')).Count -ne 1) {
     $viol += 'R6-ITEM-BY-KEY memColl Item must answer the PANELS key form (else Panels("k") = Nothing)'
 }
-# #300 那格留下的第三份答案不许回到面板这一族：inline `p->index` 全仓现存 6 处（别的族），
-# 面板那一处已改成问 getter。这个数只许降不许升。
+# #300 那格留下的第三份答案不许回到面板这一族：inline `p->index` 全仓现存 7 处（别的族），
+# 面板那一处已改成问 getter。这个数只许降不许升 —— 惟一的例外是 §11.299(己) 的
+# ListSubItem：它是**按位置活着的成员对象**（行下标在 index2、子列下标在 index），
+# 没有可问的 getter，报自己的下标就是正确答案，所以第 7 处不属于“又抄了一份面板的答案”。
 $inline = ([regex]::Matches($moTxt, 'memSetI4\(out, p->index\);')).Count
-if ($inline -gt 6) {
-    $viol += ('R6-THIRD-ANSWER inline p->index answers grew beyond the 6 that exist: ' + $inline)
+if ($inline -gt 7) {
+    $viol += ('R6-THIRD-ANSWER inline p->index answers grew beyond the 7 that exist: ' + $inline)
 }
 if (([regex]::Matches($moTxt, 'memSetI4\(out, vb6_StatusBar_GetPanelIndex\(p->owner, p->index\)\);')).Count -ne 1) {
     $viol += 'R6-INDEX-AUTHORITY Panel.Index must ask the one getter exactly once'

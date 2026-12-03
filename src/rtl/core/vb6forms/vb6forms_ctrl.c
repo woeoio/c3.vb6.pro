@@ -640,6 +640,36 @@ void vb6_ControlFontStore(HWND hw, HFONT hFont) {
     SetPropW(hw, L"VB6_CtrlFont", (HANDLE)hFont);
 }
 
+/* 第三百六十三刀: 控件窗口销毁时把它那张字体收回来。
+   探针 `.temp/probe_ctlid/p15`（20000 轮 Load/Unload 同一个窗体）:
+     i=2000 fs=8.25   i=5000 fs=9   i=20000 fs=9
+   两条读路（.FontSize 与 .Font.Size）**一起**翻成 9、Caption 仍对 ⇒ 不是两套语义, 是窗口上
+   那枚字真的变成了系统 9pt: 每轮建窗造一份 HFONT（刻意不共享，见 vb6forms.c 那段），
+   而删除只发生在 vb6_SetControlFontFromLogFont（换字体）这一站 ⇒ GDI 字体句柄每轮漏一枚,
+   几千轮后 CreateFontIndirectW 失败, vb6_Vb6DefaultGuiFont 退回
+   GetStockObject(DEFAULT_GUI_FONT)=Segoe UI 9pt。
+   时点选在窗体 WM_DESTROY（vb6_Forms_Unregister 那一句）: 此时子窗口**还在**
+   （DestroyWindow 先给父发 WM_DESTROY、后灭子窗），Form_Unload 也已经跑完 —— 删在
+   它之前会让卸载代码里读字体拿到已销毁句柄。 */
+static BOOL CALLBACK vb6_ucFontReleaseCb(HWND hw, LPARAM lp) {
+    (void)lp;
+    HFONT h = (HFONT)GetPropW(hw, L"VB6_CtrlFont");
+    if (getenv("C3_FONT_RELEASE_TRACE"))
+        fprintf(stderr, "[FONT_REL] hw=%p font=%p\n", (void*)hw, (void*)h);
+    if (h && GetObjectType(h) == OBJ_FONT) DeleteObject(h);
+    RemovePropW(hw, L"VB6_CtrlFont");
+    return TRUE;
+}
+
+void vb6_ControlFontsReleaseTree(void* rootHwnd) {
+    HWND root = (HWND)rootHwnd;
+    if (!root) return;
+    if (getenv("C3_FONT_RELEASE_TRACE"))
+        fprintf(stderr, "[FONT_REL] tree root=%p\n", rootHwnd);
+    vb6_ucFontReleaseCb(root, 0);
+    EnumChildWindows(root, vb6_ucFontReleaseCb, 0);
+}
+
 // Helper: get LOGFONT from control's current font
 static int vb6_GetControlLogFont(void* hwnd, LOGFONTW* plf) {
     if (!hwnd || !plf) return 0;

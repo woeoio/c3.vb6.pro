@@ -305,6 +305,8 @@
                                 if (ctW55 == "int8_t" || ctW55 == "uint8_t" || ctW55 == "int16_t"
                                     || ctW55 == "uint16_t" || ctW55 == "int32_t"
                                     || ctW55 == "uint32_t" || ctW55 == "int64_t"
+                                    || ctW55 == "uint64_t" || ctW55 == "intptr_t"
+                                    || ctW55 == "uintptr_t"
                                     || ctW55 == "LONG") {
                                     valExpr = "vb6_VariantToLong(" + valExpr + ")";
                                 } else if (ctW55 == "double" || ctW55 == "float") {
@@ -313,9 +315,16 @@
                             }
                             if (!lastP091n.isByVal && !lastP091n.isParamArray) {
                                 const std::string ctW = mapType(lastP091n.type);
+                                // 账 §11.287: 这个白名单漏了指针宽度那一档 ⇒
+                                // `Property Let Ptr(ByRef v As LongPtr)` 的实参裸发值，
+                                // 而 C 形参是 `intptr_t*`，被调方一解引用就是 AV。
+                                // 实测夹具 tests/b317_prop_let_longptr：
+                                // `o.Ptr = q` → prop_let_Ptr(o, q) 立刻 0xC0000005。
                                 if (ctW == "int8_t" || ctW == "uint8_t" || ctW == "int16_t"
                                     || ctW == "uint16_t" || ctW == "int32_t" || ctW == "uint32_t"
-                                    || ctW == "int64_t" || ctW == "float" || ctW == "double") {
+                                    || ctW == "int64_t" || ctW == "uint64_t"
+                                    || ctW == "intptr_t" || ctW == "uintptr_t"
+                                    || ctW == "float" || ctW == "double") {
                                     valExpr = "&(" + ctW + "){(" + ctW + ")(" + valExpr + ")}";
                                 }
                             }
@@ -596,7 +605,18 @@
                 if (!writeFnLv.empty()) {
                     emitExpr(*node.value);
                     std::string valExprLv = controlPropValueExpr(writeFnLv, lastExpr_, *node.value);
-                    c_.emitLine(writeFnLv + "((void*)" + tempVar + ", " + valExprLv + ");  /* With ListView slot prop write */");
+                    // 账 §11.289: 接收者是**设计期控件名**时不能裸发（那两个名字只
+                    // 在“形参/局部持有 ListView”那一档才是 HWND 值）。实测
+                    // filterList\ucFilterList.ctl:1759 `lv.Top = 0`（lv 是 .ctl 上的
+                    // MSComctlLib.ListView）⇒ `vb6_SetControlTop((void*)lv, 0)`，
+                    // `lv` 在 C 里没有任何定义 ⇒ C2065。这里按控件名折宏。
+                    std::string lvRecv = tempVar;
+                    const std::string lvRecvLower = Symbol::toLower(tempVar);
+                    auto itLvCtl = knownFormControls_.find(lvRecvLower);
+                    if (itLvCtl != knownFormControls_.end()) {
+                        lvRecv = makeCtrlHwndArg(lvRecvLower, itLvCtl->second);
+                    }
+                    c_.emitLine(writeFnLv + "((void*)" + lvRecv + ", " + valExprLv + ");  /* With ListView slot prop write */");
                     return;
                 }
             }

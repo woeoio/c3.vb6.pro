@@ -88,14 +88,15 @@ foreach ($f299 in $files299) {
     $nStamp299 += ([regex]::Matches($t299, "vb6_GeomOwnerStamp\(")).Count
     $nAuth299 += ([regex]::Matches($t299, "vb6_GeomAuthoredOwner\(")).Count
 }
-# uc_host.c: 1 定义 + 4 枚 CreateDesign* + CreateDesignUserControl = 6;
-# vb6forms.c / ctrlarr / webview / uc_host_create.inc 各 1 处落戳 = 4; window.h 1 声明 ⇒ 11
-if ($nStamp299 -ne 11) {
-    $viol += ("geom-owner stamps = " + $nStamp299 + " (want 11: 1 定义 + 1 声明 + 9 处创建落戳)")
+# uc_host.c: 1 定义 + 5 枚 CreateDesign* (含 §11.299 新增的 CreateDesignListView)
+#           + CreateDesignUserControl = 7;
+# vb6forms.c / ctrlarr / webview / uc_host_create.inc 各 1 处落戳 = 4; window.h 1 声明 ⇒ 12
+if ($nStamp299 -ne 12) {
+    $viol += ("geom-owner stamps = " + $nStamp299 + " (want 12: 1 定义 + 1 声明 + 10 处创建落戳)")
 }
 # 「.frm 那一族该跳过 UC 宿主层」也只许一位主人: 1 定义 (uc_host.c) + 4 个 .frm 落点
 # (vb6forms.c / ctrlarr / webview / uc_host_create.inc) + 1 声明 (window.h) = 6。
-# `.ctl` 设计面那五枚 CreateDesign* 不许调它 —— 那一路按精确容器直戳。
+# `.ctl` 设计面那六枚 CreateDesign* 不许调它 —— 那一路按精确容器直戳。
 if ($nAuth299 -ne 6) {
     $viol += ("geom-authored-owner 主人 = " + $nAuth299 + " (want 6: 1 定义 + 4 个 .frm 落点 + 1 声明)")
 }

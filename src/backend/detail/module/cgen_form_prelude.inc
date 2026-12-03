@@ -60,6 +60,10 @@
         };
         int collId = 1000;
         knownMenuFormHwnd_ = "vb6_hwnd_" + cIdent(formName);
+        // 账 §11.291: 菜单项所在的 HMENU 表达式统一到一处（窗体＝菜单栏；UC＝顶层弹出菜单槽）。
+        knownMenuRootExpr_ = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
+        knownMenuItemRootExpr_.clear();
+        knownMenuContainerItems_.clear();
         // C30-8: 顶层菜单项在菜单栏里的位置 (0-based) —— 顶层弹出菜单只能按位置
         // 操作 (MF_POPUP 项没有命令 ID)。与 cgen_form_frame_menu.inc 的建菜单循环
         // 同一个枚举顺序: 每个 Menu 子项 (叶子/弹出/分隔符) 都占一个位置。
@@ -74,6 +78,40 @@
         }
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::Menu) collectMenuIds(ctrl, collId);
+        }
+        // 账 §11.291: `PopupMenu mnuPopup` 需要知道“这个容器子树里有哪些命令 ID”，
+        // 才能在 TrackPopupMenu 返回后派发到对应的 Click 处理器。按同一编号口径再走一遍。
+        {
+            auto capOf291f = [](const FrmControl& c) -> std::string {
+                std::string cap = c.controlName;
+                auto capIt = c.properties.find("Caption");
+                if (capIt != c.properties.end() && capIt->second.type == FrmValueType::String) {
+                    std::string raw = capIt->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                        cap = raw.substr(1, raw.size() - 2);
+                    }
+                }
+                return cap;
+            };
+            std::function<void(const FrmControl&, int&, const std::string&)> walk291f =
+                [&](const FrmControl& parent, int& mid, const std::string& containerLower) {
+                    for (const auto& child : parent.children) {
+                        if (capOf291f(child) == "-") continue;
+                        if (!child.children.empty()) {
+                            walk291f(child, mid, containerLower);
+                        } else {
+                            knownMenuContainerItems_[containerLower].push_back({mid, child.controlName});
+                            mid++;
+                        }
+                    }
+                };
+            int walkId291f = 1000;
+            for (const auto& ctrl : frmDesc.formControl.children) {
+                if (ctrl.controlType != FrmControlType::Menu) continue;
+                const std::string clf = Symbol::toLower(ctrl.controlName);
+                knownMenuItemRootExpr_[clf] = knownMenuRootExpr_;
+                walk291f(ctrl, walkId291f, clf);
+            }
         }
     }
 

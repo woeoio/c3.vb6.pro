@@ -1,0 +1,5 @@
+Type=Exe
+Module=B302Main; B302Main.bas
+Startup="Sub Main"
+ExeName32="B302Res.exe"
+Name="B302Res"

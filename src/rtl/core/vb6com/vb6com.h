@@ -253,6 +253,10 @@ void* vb6_ComCallObjectDefault(void* disp, void* args, int32_t argc);
  * `CStr(obj)` 这类「对象当标量用」的唯一出口。返回堆上 VARIANT，
  * 由调用方交 vb6_VariantFromComResult 吃掉；NULL = 无默认成员。 */
 void* vb6_ComGetDefaultValue(void* disp);
+/* 账 042: 默认成员的**带实参**值调用 (返回堆上 VARIANT*，交 vb6_VariantFromComResult
+ * 吃掉；NULL = 无默认成员)。`v(k)` 里 v 持对象的那一支用它 ——
+ * ComCallObjectDefault 只答「结果是对象」，标量默认成员 (Item/Fields) 会静默空。 */
+void* vb6_ComCallDefaultVariant(void* disp, void* args, int32_t argc);
 // COM方法调用→BSTR (内部UnpackBSTR+VarClear)
 wchar_t* vb6_ComCallBSTR(void* disp, const wchar_t* methodName,
                          void* args, int32_t argc);

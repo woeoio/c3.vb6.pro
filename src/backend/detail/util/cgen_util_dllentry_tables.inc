@@ -46,6 +46,19 @@
 
                         // COM convention: Property Get/Let/Set share the same DISPID
             std::string lowerBareName = Symbol::toLower(bareName);
+            // §11.285（续，第三百零三刀）: 工程类的**默认成员**（`Attribute <M>.VB_UserMemId = 0`）
+            // 在 COM 侧就是 DISPID_VALUE(0)。driver 已经从属性行扫出「类名 → 默认成员」那张表
+            // （§611），这里只把那一行列成 0。真机 P343 K01 / P342 G01：`As Object` 持有的
+            // 工程类实例带默认成员时，`v = dObj` 取回的是默认成员的值（42），而不是 438。
+            // 忘了这一行时 Invoke(0) 线性匹配落空 ⇒ DISP_E_MEMBERNOTFOUND ⇒ 438。
+            bool isDefaultMember285 = false;
+            if (classDefaultMembers_) {
+                auto itDef285 = classDefaultMembers_->find(Symbol::toLower(cc.moduleName));
+                if (itDef285 != classDefaultMembers_->end()
+                    && Symbol::toLower(itDef285->second) == lowerBareName) {
+                    isDefaultMember285 = true;
+                }
+            }
             // M29: dispid优先取自methodSym->comDispid (driver TypeLib阶段回写), 保证dll_entry.c与TypeLib dispid一致
             //      COM convention: Property Get/Let/Set共享同一dispid (driver已确保同名Property变体共享同一comDispid)
             int dispid = 0;
@@ -66,6 +79,10 @@
             } else {
                 dispid = nextDispid++;
                 dispIdMap[lowerBareName] = dispid;
+            }
+            if (isDefaultMember285) {
+                dispid = 0;                    /* DISPID_VALUE: 默认成员 */
+                dispIdMap[lowerBareName] = 0;
             }
 std::string wideName = "L\"" + bareName + "\"";
 

@@ -570,6 +570,29 @@
         // comUnpackForPack 的说明) —— 不拆则 vb6_ComPackValue(void*) 会把堆 VARIANT
         // 当 IDispatch 去 AddRef ⇒ AV。
         valExpr = comUnpackForPack(packFn, valExpr);
+        // §11.283 (第三百零一刀): 写语境的 91 收口 —— 真机 P339 E18/E19:
+        //   nObj.P = 1        ⇒ **91**（接收者 Nothing）
+        //   nObj.P = Boom()   ⇒ **5**（**右值先求值**，右值出错后整条语句作废，不是 91）
+        // 所以必须是「先算右值，再看接收者」这个次序。旧形直接把接收者递给
+        // vb6_ComSetProp ⇒ 两句都静默（E18 err=0）。只对**裸静态对象变量**接闸
+        // （别的接收者形态会重复求值，未量）。
+        {
+            const std::string lowW283 = Symbol::toLower(objExpr);
+            const bool bare283 = !lowW283.empty()
+                && lowW283.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")
+                       == std::string::npos;
+            // 宿主伪对象（控件/窗体句柄）不是「可能没设」的那种变量：它们的句柄建好就在，
+            // 接闸只改形状不改行为，还会把 tv/tb 两枚 EMITC-SHAPE 针顶红 —— 排除。
+            if (bare283 && knownObjectVars_.count(lowW283)
+                && !knownFormControls_.count(lowW283) && !hostPseudoIsObject(lowW283)) {
+                c_.emitLine("{ const int32_t _ew = vb6_ErrSerial(); void* _wv = " + packFn +
+                             "(" + valExpr + "); if (!(void*)" + objExpr +
+                             ") { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else"
+                             " if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)" + objExpr +
+                             ", L\"" + memberName + "\", _wv); }  /* COM SetProp (对象接收者 91 闸) */");
+                return;
+            }
+        }
         c_.emitLine("vb6_ComSetProp(" + objExpr + ", L\"" + memberName + "\", " +
                      packFn + "(" + valExpr + "));  /* COM SetProp */");
         return;

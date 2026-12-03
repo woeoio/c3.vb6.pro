@@ -304,6 +304,10 @@
         isComMarker_ = false;  // 消费标记
         std::string objExpr = std::move(comObjExpr_);
         std::string memberName = std::move(comMemberName_);
+        // 账 042 (RS3): Variant 槽当接收者 —— 先取对象指针。否则 `rs.Fields(i)` /
+        // `rs.MoveNext` 发成 vb6_ComCallObject/Call((*rs), …) ⇒ C2172。
+        // 口径唯一来源 variantReceiverToObject (与 resolveComValue 同一句)。
+        objExpr = variantReceiverToObject(objExpr);
         // 第一百一十四刀 (§11.96): 接收者尾巴就是这个名字 ⇒ 这个名字是**字段名**,
         // 不是方法名 (Fix 110t 给 With-UDT 对象字段设的标记: objExpr 已是字段值,
         // memberName 只是记着它是哪个字段)。VB6 里 `With h(0): .Prop(1)` = 「取字段

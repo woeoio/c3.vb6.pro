@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include "semantics/interface_sig.hpp"  // ifaceLower (Fix <vbeclipse>: 接口桩槽键)
 #include <algorithm>
 #include <cctype>
@@ -55,6 +55,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     knownDoubleVars_.clear();
     knownSingleVars_.clear();
     knownDateVars_.clear();   // Fix 175
+    knownCurrencyVars_.clear();   // §11.158 第一百七十五刀
     knownBoolVars_.clear();     // ai/022 W1
     knownByteVars_.clear();     // 账 #123
     knownIntVars_.clear();       // ai/009 5.10
@@ -63,9 +64,11 @@ void CCodeGen::visit(PropertyDecl& node) {
     knownLongVars_.clear();
     knownLongPtrVars_.clear();  // Bug #2 fix: 也清空LongPtr集合
     knownVariantVars_.clear();
+    procObjectVars_.clear();  // §11.280: 本过程 Object 变量/形参表 —— 与变体表同点清
     // M22-fix: 只清空UDT变量map(旧条目会冲突), set类型不清空(WithEvents等模块级条目需跨过程保留)
     knownUdtVars_.clear();
     knownFixedStringLen_.clear();
+    fixedStrArrayElemLen_.clear();  // §11.232: 局部定长串数组的元素宽度（过程级）
     // Fix 010o: 清空局部变量集合
     knownLocalVars_.clear();
     procNonArrayLocalVars_.clear();
@@ -100,6 +103,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     knownBstrVars_.insert(classBstrMembers_.begin(), classBstrMembers_.end());
     // 账 #118: 同 cgen_decl_func.cpp —— 模块级定长串跨过程恢复。
     knownFixedStringLen_.insert(moduleFixedStringLen_.begin(), moduleFixedStringLen_.end());
+    fixedStrArrayElemLen_.insert(moduleFixedStrArrayElemLen_.begin(), moduleFixedStrArrayElemLen_.end());  // §11.232
     knownDoubleVars_.insert(classDoubleMembers_.begin(), classDoubleMembers_.end());
     knownLongVars_.insert(classLongMembers_.begin(), classLongMembers_.end());
     // 账 #305 §B183: Integer 类字段的窄档名单也要在过程入口恢复一份，否则裸名成员左值问「有多窄」只查到放宽档。
@@ -192,6 +196,8 @@ void CCodeGen::visit(PropertyDecl& node) {
                 // Fix 175: Date 形参额外登记 —— C 层 Date/Double 同型, 只按
                 // C 类型串分派会让 inferExprType 看不见 Date (打出序列号)。
                 if (paramType == Vb6Type::Date) knownDateVars_.insert(pLower);
+                // §11.158 第一百七十五刀: Currency 形参同属 double 承载, 需另登记。
+                if (paramType == Vb6Type::Currency) knownCurrencyVars_.insert(pLower);
             }
             else if (paramType == Vb6Type::Long || paramType == Vb6Type::Integer || paramType == Vb6Type::Boolean
                      || paramType == Vb6Type::Byte) {
@@ -248,6 +254,13 @@ void CCodeGen::visit(PropertyDecl& node) {
                 std::string paramCType = mapTypeRef(p->asType.get());
                 if (paramCType == "void*") {
                     knownObjectVars_.insert(pLower);
+            // §11.280: 只收**字面声明为 Object** 的形参 —— 枚举/未知类型在 C 侧同样是 `void*`,
+            // 但它们参与二元运算时是整数（`nTheme = xtpAppearance...`），不是对象值站。
+            if (p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {
+                std::string tn280 = static_cast<SimpleTypeRef&>(*p->asType).name;
+                std::transform(tn280.begin(), tn280.end(), tn280.begin(), ::tolower);
+                if (tn280 == "object") procObjectVars_.insert(pLower);
+            }
                 }
                 // Bug #2 fix: Enum等未知类型参数, C类型为int32_t时注册为Long
                 else if (paramCType == "int32_t" || paramCType == "int16_t" || paramCType == "VBABOOL") {
@@ -290,6 +303,8 @@ void CCodeGen::visit(PropertyDecl& node) {
 
         // P12.3: 恢复调用者的错误处理状态
     if (hasOnError_) {
+        // §11.249: 离开 handler 而未 Resume ⇒ 清 Err（真机 P255 D1/D3）。
+        c_.emitLine("vb6_ErrLeaveHandler();");
         c_.emitLine("vb6_RestoreErrState();");
     }
 
@@ -412,6 +427,8 @@ void CCodeGen::visit(PropertyDecl& node) {
         c_.emitLine("vb6_proc_exit:;");
     }
     if (hasOnError_) {
+        // §11.249: 同上 —— Property 的第二处出口也要先结 handler 再恢复调用方状态。
+        c_.emitLine("vb6_ErrLeaveHandler();");
         c_.emitLine("vb6_RestoreErrState();");
     }
 

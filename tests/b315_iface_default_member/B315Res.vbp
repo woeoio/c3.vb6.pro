@@ -1,0 +1,6 @@
+Type=Exe
+Module=B315Main; B315Main.bas
+Class=IFoo; IFoo.cls
+Class=CFoo; CFoo.cls
+Class=CArr; CArr.cls
+Startup="B315Main"

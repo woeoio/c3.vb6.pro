@@ -108,7 +108,7 @@
             // = C2440, Charts 2020 两台实测)。所以只有 Len 族这一格认: 直接问 nullFamilyVExitCName
             // (它自带「WithMemberExpr 只认 UDT/类字段且档位= Variant」那一条), 问到了就是
             // 变体槽 —— 不改道的话这里会把整只 VARIANT 递给 vb6_Len(BSTR) = 同一个 C2440。
-            const std::string vexit72 = nullFamilyVExitCName(node);
+            const std::string vexit72 = (i == 0) ? nullFamilyVExitCName(node) : std::string();
             if (!vexit72.empty()) argIsVariant = true;
             // Fix 113i: 形参是**具体类型** (String/数值) 而实参是**裸 COM 结果**
             // (vb6_ComCall / vb6_ComCallByDispid / vb6_ComGetProp 返回 void*,
@@ -131,6 +131,33 @@
                     || (argVal.compare(0, 20, "vb6_ComCallByDispid(") == 0)
                     || (argVal.compare(0, 15, "vb6_ComGetProp(") == 0);
                 if (argIsComRes113i) argIsVariant = true;
+            }
+            // §11.246 (第二百六十四刀): 数组槽形参收到**标量**实参（字面量 / 非数组变量）。
+            // 真机 Join("abc",",") / Join(5,",") 是运行期 13；裸值传进 SafeArray1D* 形参
+            // 就是把 BSTR/整数当指针解引用（VB3043 原来拦的就是这一形，但它把合法语句也拦死）。
+            // 包成 Variant 再提取 ⇒ NULL ⇒ 13。UBound/LBound 用严格提取（真机 U1..U4 = 13）。
+            if (paramIsArray && !argIsVariant && !argIsVariantArr
+                && !isSafeArrayCarrier(argVal) && i < node.positional.size()) {
+                bool scalarArg246 = false;
+                Expr* a246 = node.positional[i].get();
+                if (a246->kind == ASTNodeKind::LiteralExpr) {
+                    scalarArg246 = true;
+                } else if (a246->kind == ASTNodeKind::IdentifierExpr) {
+                    Symbol* s246 = symTab_.lookup(static_cast<IdentifierExpr&>(*a246).name);
+                    if (s246 && !s246->isArray) scalarArg246 = true;
+                }
+                if (scalarArg246) {
+                    const char* extract246 =
+                        (callee == "vb6_UBound" || callee == "vb6_LBound")
+                            ? "vb6_VariantToSafeArray1DStrict"
+                            // §11.251 (第二百六十九刀): Join 对标量/字面量实参的口径也是 13
+                            //   （真机 b269 J03 `Join("abc",",")` / J19 `Join(vbNull,",")`），
+                            //   但不能用上面那枚宽松提取（它交 NULL，vb6_Join 现在把 NULL 当
+                            //   「未分配动态数组」答 "" —— b274 K2/K3 那一档）。
+                            : (callee == "vb6_Join" ? "vb6_VariantToSafeArray1DJoin"
+                                                    : "vb6_VariantToSafeArray1D");
+                    argVal = std::string(extract246) + "(vb6_VariantFromValue(" + argVal + "))";
+                }
             }
             if (argIsVariant || argIsVariantArr) {
                 // Fix 090c1: 实参顶层是 COM 结果 (void* 承载 Variant) 且判为
@@ -183,14 +210,28 @@
                     //   真数组但未分配不走这一站 (首参是载体不是槽), 仍旧 9 (口径未动)。
                     if (callee == "vb6_UBound" || callee == "vb6_LBound") {
                         argVal = "vb6_VariantToSafeArray1DStrict(" + argVal + ")";
+                    } else if (callee == "vb6_Join") {
+                        // §11.251 (第二百六十九刀): Join 的变体实参站自成一枚 —— 非数组 ⇒ 13
+                        //   (真机 b269 J01..J04/J19)，而真数组未分配 ⇒ NULL 交给 vb6_Join 答 ""
+                        //   (b274 K2/K3)。宽松版把两者都交 NULL，RTL 里就分不出来了。
+                        argVal = "vb6_VariantToSafeArray1DJoin(" + argVal + ")";
                     } else {
                         argVal = "vb6_VariantToSafeArray1D(" + argVal + ")";
                     }
                 } else if (paramBase == Vb6Type::Long || paramBase == Vb6Type::Integer
                            || paramBase == Vb6Type::Byte || paramBase == Vb6Type::Boolean) {
-                    // Fix 092q: Long/Integer/Byte/Boolean ByVal 形参接收 Variant →
-                    // vb6_VariantToLong (int32 提取).
-                    argVal = "vb6_VariantToLong(" + argVal + ")";
+                    const std::string vexitNumeric = (i == 0) ? nullFamilyVExitCName(node) : std::string();
+                    if (!vexitNumeric.empty()) {
+                        callee = vexitNumeric;
+                    } else if (callee == "vb6_String" && i == 1) {
+                        // §11.266 (第二百八十四刀): String(n, charCode) 的 charCode 位收变体时
+                        // 要的是**字符**不是数值。真机 P305: 变体串 "x" ⇒ 120（首字符，
+                        // 而不是 VariantToLong 的 0）、变体空串 ⇒ 5、Null ⇒ 94、Empty ⇒ 0、
+                        // 数值变体按 CInt 收（65.9 ⇒ 66）。判据全在 vb6_VariantCharCode 一处。
+                        argVal = "vb6_VariantCharCode(" + argVal + ")";
+                    } else {
+                        argVal = "vb6_VariantToLong(" + argVal + ")";
+                    }
                 } else if (paramBase == Vb6Type::LongPtr || paramBase == Vb6Type::ULong) {
                     // Fix 092r (Charts 2020 x64): LongPtr/ULong ByVal 形参接收 Variant
                     // 实参 (如 GetTextSize 里 Dim hFont 无类型 = Variant, 存 GDI+ Font
@@ -372,6 +413,13 @@
                     kind176 = "vb6_VARIANT";
                 }
                 rtParamType = kind176.empty() ? getRuntimeParamCType(callee, i) : kind176;
+                if (callee == "vb6_InStrV") {
+                    const size_t needle = builtinNoParamTableDispatchSlot(
+                        "vb6_InStr", node.positional.size(), first176);
+                    rtParamType = (needle != SIZE_MAX
+                                   && (i == needle || i + 1 == needle))
+                                      ? "vb6_VARIANT" : "int32_t";
+                }
                 // 账 #305 §B180 (第六十九刀): 这一位要不要**收整枚槽**（= 不解包），一处问句
                 // 两站同归 —— 这里撤回解包，`builtin_fixup` 那一站照着同一问句把 callee 换成
                 // 收槽的出口 `vb6_StrPtrVar`。撤掉的病形是 `vb6_StrPtr(vb6_VariantToString(v))`：
@@ -383,6 +431,18 @@
                     && builtinWantsRawSlotFromVariant(callee, node.positional.size(), i,
                                                       *node.positional[i])) {
                     rtParamType = "vb6_VARIANT";
+                }
+                if (callee == "vb6_InStrV" && rtParamType == "vb6_VARIANT") {
+                    if (node.positional[i]
+                        && (node.positional[i]->kind == ASTNodeKind::MemberAccessExpr
+                            || node.positional[i]->kind == ASTNodeKind::WithMemberExpr)
+                        && inferExprType(*node.positional[i]) == Vb6Type::String) {
+                        const std::string wrapped = wrapToBSTR(argVal, *node.positional[i]);
+                        if (!wrapped.empty()) argVal = wrapped;
+                    }
+                    if (!isVariantSlot(argVal, node.positional[i].get())) {
+                        argVal = boxToVariant(node.positional[i].get(), argVal);
+                    }
                 }
             }
             if (!rtParamType.empty() && rtParamType != "vb6_VARIANT"
@@ -584,6 +644,14 @@
                             const std::string vexit91 = nullFamilyVExitCName(node);
                             if (!vexit91.empty()) {
                                 callee = vexit91;
+                            } else if (callee == "vb6_Format" && i == 1
+                                       && node.positional[i]
+                                       && nullGuardBoxV255(node.positional[i].get(), argVal)
+                                              == "vb6_VariantNull()") {
+                                // §11.262 (第二百八十刀): format 串位收 Null ⇒ **94**（真机 P296 C2/C3），
+                                // 宽松口会把它折成空串再当「无格式串」走默认转换（答 "5"）。
+                                // 只认 Null 字面量；其余档逐字不变。
+                                argVal = "vb6_CStrStrict(" + argVal + ")";
                             } else {
                                 argVal = "vb6_VariantToString(" + argVal + ")";
                             }
@@ -756,9 +824,35 @@
         // 第一百零二刀 (§11.80): 首枚命中之前的实参（含命中那枚）逐枚提升成临时量，
         // 每枚求值前比一次序号 —— 真机 I1（gN=0）/ I2（gN=1）量的就是这个顺序。
         // 地址实参 (&x) 求值无副作用也不会报错，直接留在调用里。
-        if (!stmtCallArgSerial_.empty() && (int)i <= stmtCallArgFirstLate_
+        // 第一百九十一刀 (§11.174): 上界改取**最后一枚可 raise** 的实参 (stmtCallArgLastRaise_),
+        // 并且**简单左值**的 ByRef 实参不提升 —— 它本来就是地址 (`&x`), 提升成临时量会把
+        // 被调方的写回丢到 `_agN` 上。但 ByRef 里那些**复合表达式**(晚绑定读 / 调用 /
+        // 复合字面量)仍要提升: 不提升就等于把它们挪到守卫**内**的调用里, raise 之后
+        // 调用照进 (b250 那格就是这个形状 —— 跳过提升会把神谕里"已修"的那行打回"病形").
+        bool simpleByRefLvalue = false;
+        if (isByRef && i < node.positional.size() && node.positional[i]) {
+            // 只认**裸变量**。成员访问不在此列: `o.NoSuchProperty` 晚绑定读也是
+            // MemberAccessExpr, 它**会 raise** —— 当成左值跳过提升, 就会把守卫里的
+            // "raise 即不进入" 打回病形 (b250 那格正是如此)。
+            simpleByRefLvalue = (node.positional[i]->kind == ASTNodeKind::IdentifierExpr);
+        }
+        if (!stmtCallArgSerial_.empty() && (int)i <= stmtCallArgLastRaise_
             && argNestDepth_ == 1
+            && !simpleByRefLvalue
             && !(argVal.size() > 1 && argVal[0] == '&')) {
+            // 第一百九十一刀 (§11.174): 值已经被转成指针/句柄的实参（`ByVal … As Any` /
+            // `LongPtr` / 接口视图）不许再套 Variant 聚合提升 —— 那会写出
+            // `vb6_VARIANT _asX = (void*)…` = C2440（VBFlexGrid MainForm 的
+            // `OleCreatePropertyFrame … Pages.pElems` 实测，x86 编译红）。
+            const bool argIsPointerish =
+                   (argVal.size() >= 6 && argVal.compare(0, 6, "(void*") == 0)
+                || (argVal.size() >= 10 && argVal.compare(0, 10, "(intptr_t)") == 0)
+                || (argVal.size() >= 9 && argVal.compare(0, 9, "(vb6_ivr") == 0);
+            // 已经是地址的实参（`&x` 的括号形 `(&(float){…})`）不能提进**值**临时量：
+            // `float _ag = (&(float){…})` 是 C2440（Charts 2020 Form2 实测）。
+            // Variant 聚合那一臂不在此列 —— 它提的是 `vb6_VariantCopy(&_agN, …)`。
+            const bool argIsAddrLiteral =
+                   (argVal.size() >= 2 && argVal.compare(0, 2, "(&") == 0);
             std::string gtyp102 = "int32_t";
             if (i < calleeParams.size()) {
                 gtyp102 = mapType(calleeParams[i].type);
@@ -766,7 +860,7 @@
                 gtyp102 = mapType(inferExprType(*node.positional[i]));
             }
             // 落不到标量/串/对象类型的（Variant / UDT）不提升，留着当登记缺口。
-            if (gtyp102 != "vb6_VARIANT") {
+            if (gtyp102 != "vb6_VARIANT" && !argIsAddrLiteral) {
                 if (!stmtCallArgEmitted_) {
                     c_.emitLine("const int32_t " + stmtCallArgSerial_ + " = vb6_ErrSerial();");
                     stmtCallArgEmitted_ = true;
@@ -777,7 +871,14 @@
                             + gtmp102 + " = " + argVal + "; }");
                 argVal = gtmp102;
             } else if (i < node.positional.size() && node.positional[i]
-                       && mapType(inferExprType(*node.positional[i])) == "vb6_VARIANT") {
+                       && mapType(inferExprType(*node.positional[i])) == "vb6_VARIANT"
+                       // 第一百九十一刀 (§11.174): 聚合体提升**只留给晚绑定读**。
+                       // 只是"会 raise"的实参（调用 / New / 算术）如果也走这一臂，
+                       // 接口视图那种实参 (`vb6_argtmp_vb6_ivref_*`，C 类型是指针)
+                       // 就会被写成 `vb6_VARIANT _asX = <指针>` —— C2440，
+                       // 被调方收的也不是 Variant (b448 实测就是这个)。
+                       && exprHasLateBoundComRead(node.positional[i].get())
+                       && !argIsPointerish) {
                 // 判据用**实参自身**的 C 类型，不是形参声明的类型：内建调用的形参表会答
                 // Variant（如 `ObjPtr(CurrControl)` 那一槽），而实参本身是 `void*` /
                 // `vb6_cls_X*` —— 拿它初始化 vb6_VARIANT 就是 C2440，被调方要的也不是
@@ -810,6 +911,14 @@
                 stmtCallArgVarTemps_.push_back(gtmp102);
                 argVal = isByRef ? ("&" + gtmp102) : gtmp102;
             }
+        }
+        // 账 #305 §11.160 (第一百七十七刀): ByVal Currency 形参在调用点就折到 4 位。
+        // 出口只此一位 (currencyByValArgWrap): 与赋值站 §11.158 一样只问 RTL 的 vb6_CCur。
+        if (!isByRef && !calleeIsBuiltin && !calleeIsDeclare && !calleeParamIsArray
+            && i < calleeParams.size()) {
+            argVal = currencyByValArgWrap(
+                i < node.positional.size() ? node.positional[i].get() : nullptr,
+                argVal, calleeParams[i].type, calleeParams[i].isByVal);
         }
         args.push_back(std::move(argVal));
     }

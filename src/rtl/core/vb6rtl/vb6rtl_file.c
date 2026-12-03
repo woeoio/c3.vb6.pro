@@ -505,15 +505,29 @@ BSTR vb6_FileDateText(double v, int32_t mode) {
     if (mode == 1) {
         SYSTEMTIME st;
         if (!VariantTimeToSystemTime(v, &st)) return vb6_BSTR_FromStr(L"#1899-12-30 00:00:00#");
+        // §11.200 (第二百一十七刀): Write # 的时间部分为零就**整段不写**。真机 P273
+        // (p273w.txt): CDate(0) → "#1899-12-30#"、CDate(1) → "#1899-12-31#"、
+        // CDate(0.0000001) → "#1899-12-30#"; 而 0.5 仍是 "#1899-12-30 12:00:00#"、
+        // -1.5 是 "#1899-12-29 12:00:00#"。改前一律带上 " 00:00:00"。
+        if (st.wHour == 0 && st.wMinute == 0 && st.wSecond == 0) {
+            swprintf(wbuf, 96, L"#%04d-%02d-%02d#", st.wYear, st.wMonth, st.wDay);
+            return vb6_BSTR_FromStr(wbuf);
+        }
         swprintf(wbuf, 96, L"#%04d-%02d-%02d %02d:%02d:%02d#",
                  st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         return vb6_BSTR_FromStr(wbuf);
     }
-    // P21 实测修正: 序列值在 [0,1) (只有时间部分) 时 VB6 只输出 "H:MM:SS ",
-    // 不带 1899/12/30; 实测 "15:04:05 " 与 "0:00:00 " (小时不补零)。负序列是
-    // 1899-12-30 之前的日期, 仍按日期输出, 故条件必须 >= 0 且 < 1。
-    if (v >= 0.0 && v < 1.0) {
-        int32_t sec = (int32_t)(v * 86400.0 + 0.5);
+    // P21 实测修正: 序列值在 (−1,1)（只有时间部分，向零截断后整数位为 0）时 VB6
+    // 只输出 "H:MM:SS "，不带 1899/12/30 —— 实测 "15:04:05 " 与 "0:00:00 "（小时不补零）。
+    // §11.199 (第二百一十六刀): 窗口从 [0,1) 改成 (−1,1) —— 真机 P271 N8
+    // `Print #f, CDate(-0.5)` 给 "12:00:00 "（只给时间）；N2 的 -1.5 仍带日期。
+    // 负数的时间分量取**绝对值**（OLE 日期对负数就是「日期 = 向零截断 + 时间 = |小数|"）：
+    // 真机 -0.5 → 12:00:00、-0.25 → 6:00:00。
+    // §11.201 (第二百一十八刀): 判据改问 vb6_fmtDatePartIsZero —— 四入到 24:00 就整整
+    // 进一天，`Print #f, CDate(0.9999999)` 真机给 "1899/12/31 "（不是 "23:59:59 "）。
+    if (vb6_fmtDatePartIsZero(v)) {
+        double frac = v < 0 ? -v : v;
+        int32_t sec = (int32_t)(frac * 86400.0 + 0.5);
         if (sec >= 86400) sec = 86399;
         swprintf(wbuf, 96, L"%d:%02d:%02d ", sec / 3600, (sec / 60) % 60, sec % 60);
         return vb6_BSTR_FromStr(wbuf);

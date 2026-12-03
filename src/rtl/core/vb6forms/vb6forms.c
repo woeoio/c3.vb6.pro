@@ -1738,7 +1738,26 @@ int32_t vb6_InvokeFormResize(void* hwnd) {
     return 1;
 }
 
+/* 启动分段计时: C3_TIME_TRACE=1 时按段打 `[TM] <段> +<毫秒>` 到 stderr。
+ * 用它区分「窗口出现前」与「ShowForm 内部」两段: 实测 filterList 的 15 秒白屏
+ * 全部落在 showform-in **之前** (建控件/UserControl_Initialize), 而 ShowForm 自身 60ms 量级。
+ * 零开销: 未设环境变量时只多一次 GetEnvironmentVariableW。 */
+static void vb6_timeMark(const char* tag) {
+    if (GetEnvironmentVariableW(L"C3_TIME_TRACE", NULL, 0) == 0) return;
+    static LARGE_INTEGER f0, c0;
+    static int init = 0;
+    LARGE_INTEGER c;
+    QueryPerformanceFrequency(&f0);
+    QueryPerformanceCounter(&c);
+    if (!init) { c0 = c; init = 1; }
+    fprintf(stderr, "[TM] %-18s +%8.1fms (tick=%lu)\n", tag,
+            (double)(c.QuadPart - c0.QuadPart) * 1000.0 / (double)f0.QuadPart,
+            (unsigned long)GetTickCount());
+    fflush(stderr);
+}
+
 void vb6_ShowForm(void* hwnd, int modal) {
+    vb6_timeMark("showform-in");
     vb6_installCrashTrace();
     if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
         wchar_t cap[160] = {0};
@@ -1771,6 +1790,7 @@ void vb6_ShowForm(void* hwnd, int modal) {
      * 在延迟 Form_Load 派发完(= Form_Load 已经跑过)之后、窗口可见之前补发。
      * 实测 Form4 'Drag & Drop': 不补发时 UC 的 Update 停在空树, 整窗空白。 */
     vb6_UC_FirePendingShows(hwnd);
+    vb6_timeMark("after-formload");
 
     /* 账 §56.44: VB6 语义 —— Form_Resize 在 **Form_Load 之后、首次绘制之前** 跑一次
        (窗体从"没有尺寸"到"设计尺寸"的那一次)。C3 这一侧把"该跑 Form_Resize"完全挂在
@@ -1805,6 +1825,7 @@ void vb6_ShowForm(void* hwnd, int modal) {
 
     ShowWindow((HWND)hwnd, SW_SHOWDEFAULT);
     UpdateWindow((HWND)hwnd);
+    vb6_timeMark("shown");
 
     /* 账 (MDI 布局刀): 设计期 WindowState 在上屏**之后**落地 (MDI 子窗必须如此;
      * 晚绑定的 `c.Show` 经宿主模型直接走这里, 绕过 cgen 的 Show 尾巴)。 */

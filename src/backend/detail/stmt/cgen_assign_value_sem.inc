@@ -179,7 +179,45 @@
         // (§B 族早就在用的那一枚: 裸读是它的特例, 不会漏掉第一百零六刀那一形)。
         // 槽形 (数组元素 / UDT 字段 / 解引用) 不能浅搬 —— 那是**借来**的存储:
         // 一律 vb6_VariantAssign (Clear + 深拷贝), 再把临时量自己放掉 (它自有才放)。
-        if (node.value && exprHasLateBoundComRead(node.value.get())) {
+        // §11.284 (第三百零二刀): Variant 目标 + 右值是**非标识符**的对象值槽
+        // （类 Property Get / 零参过程 / 数组元素 / UDT 字段）—— 真机 P340 G09–G16：
+        //   一律 **91**（Nothing）/ **450**（活对象），而且目标被**清成 Empty**
+        //   （G13 预置 v=7 也变空，vt=0）；`Set v = …` 那一档才是 vt=9 + err=0。
+        // 裸对象变量那一形（`v = lObj`）本轮没量，不接（仍落下面既有的那几支）。
+        // 目标那一格也量了（G13/G14）：v 预置 7，报 91/450 之后是 **vt=0 (Empty)** ——
+        // 即这一站是「先清目标、再取值」；而 `v = Boom()` / `v = Abs(lObj)`（G17–G19）
+        // 是 **vt=2[7] 保持**。所以只有本支先清一次；裸标识符目标才接（槽形未量）。
+        const bool plainTgt284 = !target.empty()
+            && target.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
+        // §11.285（续）: 槽形目标与裸变量**同站**（真机 P345 十格）：
+        //   a(1)=nObj ⇒ 91 / a(1)=lObj ⇒ 450 / a(1)=Nothing ⇒ 先清成 vt=0 再 91，
+        //   u.v（UDT 的 Variant 字段）/ b.P（类字段）/ With 成员全部同一读数。
+        // §11.285 (第三百零三刀): Variant 目标 + 右值是**裸对象变量**（`v = lObj`）。
+        // 真机 P341/P343/P344/P345（VB6Mini）二十四格：
+        //   v=7 + nObj(Nothing) ⇒ **91、目标保持 7**（G01/K07）
+        //   v=7 + lObj(活对象)  ⇒ **450、目标保持 7**（G02/K04）
+        //   工程类实例无默认成员（宿主伪对象）⇒ **438、目标保持**（P344 Q01）
+        //   有默认成员的活对象 ⇒ 目标换成默认值、err=0（K01 的 42）
+        //   `v = Nothing` 字面量 ⇒ 目标**先清**成 Empty 再报 91（G09）
+        // 这与 §11.284 的 Property Get 槽相反（那一站 Raise 前先清目标），
+        // 发码唯一出口是 emitObjectBareVariant285（With 块也走它）。
+        if (emitObjectBareVariant285(target, node.value.get(), value)) {
+            /* 已发码 */
+        } else if (plainTgt284 && node.value && node.value->kind != ASTNodeKind::IdentifierExpr
+            && isObjectValueSlot(node.value.get(), value)) {
+            c_.emitLine("vb6_VariantClear(&" + target + "); " + target
+                        + " = vb6_ObjectScalarVariant((void*)(" + value + "));");
+        } else if (node.value && (exprHasLateBoundComRead(node.value.get())
+                           // §11.214 (第二百三十一刀): 不止晚绑定读 —— 真机 .temp/k225p/P325
+                           // W1..W8/W10 量的是一句更宽的话：右值**任何**一次 raise
+                           // （94 转换 / 13 类型不符 / 11 除零）都把语句整条中止，
+                           // Variant 目标一个字都不写（十格全是 [keep]）。改前这一支只认
+                           // 晚绑定读，其余落到 emitVariantSlotAssign 直接盖写（实测 `[]`）。
+                           // 判据用既有的宽谓词 exprCanRaiseStmt（§11.174 第一百九十一刀）:
+                           // 树里只要有一枚调用或可能除零的算符就当可能 raise —— 宽一点只多
+                           // 一枚临时量，窄一点就是错的读数。
+                           || exprCanRaiseVariantStore(node.value.get()))) {
             const std::string gv107 = "_e" + std::to_string(stmtAbortSeq_++);
             const std::string tv107 = "_vs" + std::to_string(tempCounter_++);  // _av is taken by scalar temps (cgen_assign.cpp:32), so use a fresh prefix
             const bool owns107 = variantRhsOwnsValue(node.value.get(), value);
@@ -193,17 +231,20 @@
                           << std::endl;
             c_.emitLine("const int32_t " + gv107 + " = vb6_ErrSerial();");
             c_.emitLine("vb6_VARIANT " + tv107 + " = vb6_VariantEmpty();");
-            c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { " + tv107 + " = "
+            // §11.246 (第二百六十四刀): 闸口从「序号动过没有」改成「这枚序号有没有人接过」
+            // （vb6_ErrSame）。右值里被调方自己 On Error 接住的 raise 也把序号推走，
+            // 旧问法会把「真机要赋值」的这一句跳掉（与 §11.245 三处同一条账）。
+            c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { " + tv107 + " = "
                         + wrapVariantValue(node.value.get(), value) + "; }");
             if (slot107) {
-                c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { vb6_VariantAssign(&"
+                c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { vb6_VariantAssign(&"
                             + target + ", " + tv107 + "); }");
                 if (owns107) c_.emitLine("vb6_VariantClear(&" + tv107 + ");");
             } else if (owns107) {
-                c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { vb6_VariantClear(&" + target
+                c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { vb6_VariantClear(&" + target
                             + "); " + target + " = " + tv107 + "; }");
             } else {
-                c_.emitLine("if (" + gv107 + " == vb6_ErrSerial()) { vb6_VariantAssign(&" + target
+                c_.emitLine("if (vb6_ErrSame(" + gv107 + ")) { vb6_VariantAssign(&" + target
                             + ", " + tv107 + "); }");
             }
         } else {
@@ -341,9 +382,90 @@
                 tgtDt = tgtDt.substr(2, tgtDt.size() - 3);
             }
             std::transform(tgtDt.begin(), tgtDt.end(), tgtDt.begin(), ::tolower);
-            if (knownDateVars_.count(tgtDt)
-                && inferExprType(*node.value) == Vb6Type::String) {
+            bool dateTarget183 = knownDateVars_.count(tgtDt) != 0;
+            // §11.183 (第二百刀): 数组元素形 —— `q(0) = "2021-03-04"` 的左值是
+            // `VB6_SA_AT(double, q, 0)`, 而名字表 knownDateVars_ 里只有裸名/字段,
+            // 于是整条 Date 腿不 firing ⇒ 裸 BSTR 赋给 double ⇒ cl C2440 (无 exe)。
+            // 按声明那张表 arrayElemTypes_ (与 §11.180/§11.181 同一份) 认出「Date
+            // 数组的一枚元素」。
+            //
+            // §11.184 (第二百零一刀): 上一刀只认一维单下标, 多维那形留着当欠账 ——
+            // `VB6_SA_ND_AT2/AT3/ATN(double, …)` 的左值同样是 double 槽, 秩不是这一问
+            // 的判据。真机 `.temp/k201p/p242.txt` (VB6Mini /make) 六条读数逐字: 静态
+            // 2D/3D 元素与 ReDim 出来的 2D 元素都答 44259/44687/45115 err=0, 非法文本
+            // 抛 13 且保住旧值。故这里按「秩 ≥ 1 且声明是 Date 数组」认, 不再按秩分叉
+            // (秩只影响 emitExpr 发哪个宏, 与本腿无关)。仍然只认裸标识符 callee ——
+            // 数组 UDT 成员那一形 (me->m.arr(i)) 没有现成的元素声明查询, 留债不着色。
+            if (!dateTarget183 && node.target
+                && node.target->kind == ASTNodeKind::IndexOrCallExpr) {
+                const auto& ic183 = static_cast<const IndexOrCallExpr&>(*node.target);
+                if (ic183.callee && !ic183.positional.empty()) {
+                    if (ic183.callee->kind == ASTNodeKind::IdentifierExpr) {
+                        auto it183 = arrayElemTypes_.find(Symbol::toLower(
+                            static_cast<const IdentifierExpr&>(*ic183.callee).name));
+                        if (it183 != arrayElemTypes_.end() && it183->second == Vb6Type::Date)
+                            dateTarget183 = true;
+                    } else if (ic183.callee->kind == ASTNodeKind::MemberAccessExpr
+                               || ic183.callee->kind == ASTNodeKind::WithMemberExpr) {
+                        // §11.187 (第二百零四刀): UDT 成员数组那一形 —— `u.dt(0) = "2021-03-04"`
+                        // 的左值是 VB6_SA_AT(double, u.dt, 0), 但 callee 是成员访问而非裸名,
+                        // 上一刀只认 IdentifierExpr ⇒ 仍然裸 BSTR 进 double ⇒ C2440 (真机
+                        // `.temp/k204p/p244.txt` 八条里 U1..U6 六处)。元素档不新开表: 问
+                        // inferUdtFieldVb6Type (与数组元素 Boolean=Boolean / Currency=Currency
+                        // 那两问同一份), 它同时告诉这格是不是数组本体。秩不参与判据 (同 §11.184)。
+                        bool isArr187 = false;
+                        if (inferUdtFieldVb6Type(ic183.callee.get(), &isArr187) == Vb6Type::Date
+                            && isArr187)
+                            dateTarget183 = true;
+                    }
+                }
+            }
+            if (dateTarget183 && inferExprType(*node.value) == Vb6Type::String) {
                 c_.emitLine(target + " = vb6_DateVal(" + value + ");");
+                return;
+            }
+            // §11.188 (第二百零五刀): 同一条 Date 腿、右值是 **Variant** 那一档。
+            // 真机 `.temp/k205p/p245.txt` 六条读数: 装文本日期答 44259 (err=0)、装数字答 45000、
+            // 装 "abc" 抛 13 并保住旧值、装 Date 答 44259、装 Empty 答 0、装 Null 抛 94 并保住旧值。
+            // 改前一律 `vb6_VariantToDouble(v)`（它只认数值档）: 文本 "2021-03-04" 被当数字
+            // 剥前缀答 **2021**、"abc" 与 Null 静默答 0 且 Err=0 —— 三条都是**错读数而不报错**。
+            // `vb6_CDate(vb6_VARIANT)` 正是这一档的既有唯一出口 (BSTR→vb6_DateVal、Null→94、
+            // Empty→0、Date/数值→数值), 不新写转换、也不动 RTL。
+            // 只认能**确知是 vb6_VARIANT 载体**的三种形: 裸标识符、裸名被调/下标
+            // (Variant 返回值函数在 C 侧就是 `vb6_FText()`，Variant 数组元素是
+            // `VB6_SA_AT(vb6_VARIANT, v, 0)`)，以及已经是 vb6_VARIANT 的表达式。
+            // 语义上还必须是 Variant —— 两条都满足才接 CDate，任一条不够都不猜。
+            // §11.189 (第二百零六刀): 第二形是这次补的 —— 真机 `.temp/k206p/p246.txt` 九条读数与
+            // 局部变量那一组**逐档相同** (44259 / 45000 / 13 保旧值 / 94 保旧值 / Empty→0)。
+            bool valueIsVariant188 = false;
+            if (dateTarget183 && node.value && inferExprType(*node.value) == Vb6Type::Variant) {
+                bool shapeOk188 = cExprIsVariantCarrier(value);
+                if (!shapeOk188 && node.value->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string vid188 = static_cast<const IdentifierExpr&>(*node.value).name;
+                    std::transform(vid188.begin(), vid188.end(), vid188.begin(), ::tolower);
+                    shapeOk188 = knownVariantVars_.count(vid188) != 0;
+                } else if (!shapeOk188 && node.value->kind == ASTNodeKind::IndexOrCallExpr) {
+                    const auto& ic188 = static_cast<const IndexOrCallExpr&>(*node.value);
+                    if (ic188.callee && ic188.callee->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string cn188 = static_cast<const IdentifierExpr&>(*ic188.callee).name;
+                        std::transform(cn188.begin(), cn188.end(), cn188.begin(), ::tolower);
+                        auto ae188 = arrayElemTypes_.find(cn188);
+                        if (knownVariantVars_.count(cn188) != 0) {
+                            shapeOk188 = true;                    // Variant 变量 / Variant 数组的元素
+                        } else if (ae188 != arrayElemTypes_.end()) {
+                            shapeOk188 = false;                   // 已知数组且元素档不是 Variant (如 Date 数组) ⇒ 不是载体
+                        } else {
+                            // 不是已知数组 ⇒ 这是函数调用。但返回 Variant 的**函数名**并不在
+                            // knownVariantVars_ 里 (那张表记的是返回槽), 所以这里只靠语义答的
+                            // Variant + 前面那条 inferExprType 门。真机实测: FText() → vb6_FText() 是 vb6_VARIANT。
+                            shapeOk188 = true;
+                        }
+                    }
+                }
+                valueIsVariant188 = shapeOk188;
+            }
+            if (dateTarget183 && valueIsVariant188) {
+                c_.emitLine(target + " = vb6_CDate(" + value + ");");
                 return;
             }
         }
@@ -462,6 +584,43 @@
                 return;
             }
             // 目标类型未知 (void*/对象等) → 不动, 维持原赋值路径.
+        }
+        // §11.255 (第二百七十三刀): 标量目标 + 「右值可能是 Null」的比较/逻辑表达式。
+        //   真机 P280/P282 读数: `b = (Trim(Null) = "")` / `b = (x = "")` /
+        //   `n = (x = "")` / `s = (Trim(Null) = "")` / `cc = Null` 一律 94 且
+        //   **目标一字不动**; 改前右值被折成裸 int 直接落目标 (True / -1 / 0)。
+        //   做法: 先把右值装进 Variant (比较站/逻辑站那两枚既有守卫), 再走
+        //   「Variant ⇒ 标量」那一族严格出口 —— 94 时语句中断, 目标自然不写。
+        //   注: 这一支只接「目标档已知」的七个标量族; 其余(UDT/对象/未知)原样落回。
+        if (!valueIsVariant && node.target) {
+            std::string box255 = nullGuardBoxV255(node.value.get(), value);
+            if (!box255.empty()) {
+                const Vb6Type t255 = inferExprType(*node.target);
+                const std::string n255 = "_null255_" + std::to_string(tempCounter_++);
+                std::string store255;
+                if (t255 == Vb6Type::Boolean) {
+                    store255 = "vb6_Bool_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::Double) {
+                    store255 = "vb6_Dbl_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::Currency) {
+                    store255 = "vb6_Cur_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::String) {
+                    store255 = "vb6_BSTR_AssignFromVariant(&" + target + ", " + n255 + ")";
+                } else if (t255 == Vb6Type::Single) {
+                    store255 = target + " = (float)vb6_DblStrict(" + n255 + ")";
+                } else if (t255 == Vb6Type::Date) {
+                    store255 = target + " = vb6_DblStrict(" + n255 + ")";
+                } else if (t255 == Vb6Type::Long || t255 == Vb6Type::Integer
+                           || t255 == Vb6Type::Byte || t255 == Vb6Type::LongPtr
+                           || t255 == Vb6Type::ULong) {
+                    store255 = target + " = vb6_VariantToLong(" + n255 + ")";
+                }
+                if (!store255.empty()) {
+                    c_.emitLine("{ vb6_VARIANT " + n255 + " = " + box255 + ";");
+                    c_.emitLine("  " + store255 + "; }");
+                    return;
+                }
+            }
         }
         if (valueIsVariant) {
             // 账 #305 §11.139 (第一百五十七刀): **读口已经交回标量** 时不再拆箱。

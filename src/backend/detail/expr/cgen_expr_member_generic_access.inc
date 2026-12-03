@@ -48,10 +48,25 @@
             }
         }
         // object是COM属性访问, 解析为对象值
+        // 账 §11.298: 先记一笔：内层留下的是**空成员名**标记 —— 那是既有约定
+        // 「对象值已就绪」（内层调用本身就交回对象指针），它不靠任何前缀名单。
+        const bool objReady298 = comMemberName_.empty();
         resolveComValue("Object");
         // 检查resolveComValue后的结果是否是对象表达式 (ComCallObject/ComGetObjectProp)
         // 如果是, 说明这是一个链式COM对象访问, 设置新的COM标记
         std::string objExpr = lastExpr_;
+        if (objReady298) {
+            // 账 §11.298: `currentLV.ListItems.Count` 的第一层 `currentLV` 交回的正是
+            // `vb6_ucFilterList_currentLV((void*)me)`（零参属性读，名字里没有
+            // `_prop_get_`），前面那几张前缀表都认不出。对象已就绪就直挂当前成员，
+            // 否则 `.ListItems` 整层消失、`.Count` 落成 `obj.Count`（C2224）。
+            comObjExpr_ = objExpr;
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            lastExpr_ = objExpr;
+            if (std::getenv("C3_DBG_ST")) std::cerr << "[ST-GEN-READY] chain marker " << node.memberName << std::endl;
+            return;
+        }
         // 检测是否是COM对象表达式 (由ComCallObject/ComGetObjectProp返回的void*)
         // 这些都是void*类型, 可以作为COM对象继续访问成员
         if (objExpr.find("vb6_ComCallObject(") == 0 ||
@@ -79,7 +94,13 @@
             // 账 #299: `StatusBar1.Panels` 的真 IDispatch 集合同理 —— 这一族的名单在三处
         // (这里两处 + cgen_state.inc 的 isControlCollectionExpr)，漏一处就拼出
         // `vb6_StatusBar_Panels(…).Count` → cl C2224。哨兵 check_statusbar_panels_authority 钉三处同值。
-            objExpr.find("vb6_StatusBar_Panels(") == 0) {
+            objExpr.find("vb6_StatusBar_Panels(") == 0 ||
+            // 账 §11.298: **返回对象的调用**（工程类 / UC 的属性读，C 侧 void*）也是链中
+            // 接收者。`currentLV.ListItems.Count` 的第一层 `currentLV` 交回的正是
+            // `vb6_ucFilterList_currentLV((void*)me)`；不认它就掉到 `obj.Count`
+            // 结构体文本（C2224 + vb6_CStr 实参太少）。
+            // 判据与 §11.292/§11.293 同一处（isObjectReturningCallText293，按属性名排伪对象）。
+            isObjectReturningCallText293(objExpr)) {
             // 链式COM: 设置COM标记, objExpr是中间对象表达式
             comObjExpr_ = objExpr;
             comMemberName_ = node.memberName;

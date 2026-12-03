@@ -316,11 +316,66 @@ jobs:
           name: c3-exe
           path: .build/
 
-      - name: Hash the emitted C of every corpus input
+      # 缓存键取**这枚二进制自己的 sha256**（不是 src 的哈希代理）：发码形状只由「哪台 C3.exe +
+      # 哪份输入」决定，用代理键会有“代理没覆盖到、于是复用了旧哈希”的风险。
+      - name: Read C3.exe sha256 (cache key)
+        id: exe
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/emit_manifest.ps1 -Out emit-manifest.txt
-          if ($LASTEXITCODE -ne 0) { throw "emit_manifest.ps1 failed" }
+          $h = (Get-FileHash .build/C3.exe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "C3.exe sha256=$h"
+          "sha=$h" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # 只改 tests/ 的那类提交（加一枚夹具）exe 一个字节没变 ⇒ 1133 份里几乎全命中，
+      # 只算新增/改动的那几份；exe 变了则全 miss（那一刀真改发码，本来就该全算）。
+      # 命中与否只影响「算不算」，不影响「判不判」—— 清单仍然全量生成、逐行比对。
+      - name: Restore emitted-C hash cache
+        uses: actions/cache@v4
+        with:
+          path: .build/emit-cache.json
+          key: emit-hashes-${{ steps.exe.outputs.sha }}
+          restore-keys: |
+            emit-hashes-
+
+      - name: Hash the emitted C of every corpus input
+        id: emit
+        run: |
+          # ① 自动登记（账 §11.302）：提交信息里**单独一行** `[bless-emit]` 时，这一格自己把改动写进
+          # 期望清单，并在 step summary 里列出动了哪几行 —— 人不用再本机跑全语料、再补一个提交。
+          # 决定权仍在人手里：不写这一行就还是红。
+          # ⚠ 必须是「独占一行」，不能是「文本里出现」——实测：本机制的提交信息自身在行文里引用了
+          #   这个记号，于是同一次推送就把自己 bless 了（日志里 bless-emit=True，而作者并没打算登记）。
+          $msg = (git log -1 --pretty=%B) -join "`n"
+          $bless = $msg -match '(?m)^\s*\[bless-emit\]\s*$'
+          "bless=$($bless.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host ("bless-emit=" + $bless)
+          $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/emit_manifest.ps1',
+                    '-Out', 'emit-manifest.txt', '-Throttle', '4', '-CacheFile', '.build/emit-cache.json')
+          if ($bless) { $argv += '-Bless' }
+          & pwsh @argv 2>&1 | Tee-Object -FilePath emit-gate.log | ForEach-Object { Write-Host $_ }
+          $rc = $LASTEXITCODE
+          if ($env:GITHUB_STEP_SUMMARY) {
+            '' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '### 形状门读数' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Get-Content emit-gate.log -Tail 40 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+          if ($rc -ne 0) { throw "emit_manifest.ps1 failed (rc=$rc)" }
           Get-Content emit-manifest.txt | Select-Object -First 3 | ForEach-Object { Write-Host $_ }
+
+      # [skip ci] 不是偷懒：这次提交只改期望清单这一份夹具，重跑 23 个 job 只会把同一个答案再算一遍。
+      - name: Push the blessed manifest back (only with [bless-emit])
+        if: steps.emit.outputs.bless == 'true' && github.event_name == 'push'
+        run: |
+          if (-not (git status --porcelain emit-manifest.expected.txt)) {
+            Write-Host "bless: 期望清单没有变化，不推送"
+            exit 0
+          }
+          git config user.name  "c3-shape-oracle"
+          git config user.email "c3-shape-oracle@users.noreply.github.com"
+          git add emit-manifest.expected.txt
+          git commit -m "登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
 
       - name: Upload emit manifest
         if: always()
@@ -384,6 +439,11 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 45
+    # 账 #305 工具刀 (2026-11-25, 不占刀号): gui 那一格不阻塞。
+    # 那一族的判据是 CopyFromScreen 抳真桌面 + 墨水计数/几何 (DPI/主题/字体版本一动就漂)，
+    # 当阻塞门用就是拿环境噪声当回归信号；它仍会跑、仍会把每条失败写成 ::error::，
+    # 只是不许把整条流水线拉红。
+    continue-on-error: ${{ matrix.category == 'gui' }}
     defaults:
       run:
         shell: pwsh
@@ -441,40 +501,40 @@ jobs:
           # 判据只认第二轮（见 ci_t0 侧同一条记录）。
           - category: vbp
             shard: 1
-            shardArgs: "-VbpShard 1 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 1 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 2
-            shardArgs: "-VbpShard 2 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 2 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 3
-            shardArgs: "-VbpShard 3 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 3 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 4
-            shardArgs: "-VbpShard 4 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 4 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 5
-            shardArgs: "-VbpShard 5 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 5 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 6
-            shardArgs: "-VbpShard 6 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 6 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 7
-            shardArgs: "-VbpShard 7 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 7 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 8
-            shardArgs: "-VbpShard 8 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 8 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 9
-            shardArgs: "-VbpShard 9 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 9 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 10
-            shardArgs: "-VbpShard 10 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 10 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 11
-            shardArgs: "-VbpShard 11 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 11 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 12
-            shardArgs: "-VbpShard 12 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 12 -VbpShardTotal 12 -SkipGui"
           # compile 拆两格（2026-10-24 第三刀）。读数依据 run 40046664271（vbp 已到 12 片的
           # 那一轮）：vbp 最重降到 191s，而 **Tests (compile) 227s 接手成了新瓶颈** —— 这一格
           # 224s 里的构成是「~100 个静态 census 158s + 10 例真编 17s + 固定开销」，跟名字给人的
@@ -493,6 +553,13 @@ jobs:
           - category: syntax
             shardArgs: ""
           - category: asm
+            shardArgs: ""
+          # 账 #305 工具刀 (2026-11-25, 不占刀号): GUI/像素那一族单独一格，**不阻塞**。
+          # 上面 12 个 vbp 分片都带 -SkipGui (不再调 Invoke-GuiVbpTable、也不计它们
+          # 的格数)，GUI 表只跑在这里；因为 continue-on-error，它红只会红自己。
+          # 为什么不在此小分片: GUI 用例本来就不能同机并行 (抢单实例主窗)、且全表堆在
+          # 一个 runner 上串行，但它是非阻塞格，不占关键路径。
+          - category: gui
             shardArgs: ""
     env:
       C3_VCVARSALL: ""

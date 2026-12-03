@@ -186,6 +186,16 @@
                 && !knownLocalVars_.count(objLower)
                 && !(currentProc_ && Symbol::toLower(currentProc_->name) == objLower)) {
                 objSym = stSymF235;
+                // 账 §11.298: 这个符号可能是 **Property Get** (`Property Get currentLV() As
+                // ListView`) —— 它的 C 实体叫 `vb6_<类>_prop_get_<名>`, 不是
+                // `vb6_<类>_<名>`。两处拼名 (Fix 235c / Fix 245) 过去一律用
+                // `cProcName(objSym->name)`, 而 stSymF235 先问 Function 再问
+                // PropertyGet —— 属性走到这里就丢掉 `prop_get_` 段, 产物里是一个
+                // 没人定义的 `vb6_ucFilterList_currentLV` ⇒ LNK2019 (filterList 实测:
+                // `currentLV.ListItems.Count` 两处)。命名只在这里修, 语义不改。
+                const std::string fnName235 =
+                    (objSym->kind == SymbolKind::PropertyGet)
+                        ? ("prop_get_" + objSym->name) : objSym->name;
                 const Symbol* fnClsSym = symTab_.lookup(objSym->variableTypeName);
                 if (fnClsSym && fnClsSym->kind == SymbolKind::ComClass) {
                     // 返回 **typelib 类** 的无参函数作接收者 (frmMain 的
@@ -201,7 +211,7 @@
                     std::string fnMod235c = objSym->isExternal ? objSym->sourceModule
                                           : moduleName_;
                     std::string fnRecv235c = isClassModule_ ? "((void*)me)" : "()";
-                    std::string fnCall235c = cProcName(objSym->name, objSym->access,
+                    std::string fnCall235c = cProcName(fnName235, objSym->access,
                                                        fnMod235c) + fnRecv235c;
                     comObjExpr_ = fnCall235c;
                     comMemberName_ = inMemberObjectEmit_ ? std::string() : node.memberName;
@@ -228,7 +238,7 @@
                     std::string fnMod245 = objSym->isExternal ? objSym->sourceModule
                                          : (isClassModule_ ? moduleName_ : std::string());
                     if (!fnMod245.empty()) {
-                        std::string fnCall245 = cProcName(objSym->name, objSym->access, fnMod245)
+                        std::string fnCall245 = cProcName(fnName235, objSym->access, fnMod245)
                                               + "((void*)me)";
                         lastExpr_ = "vb6_VariantFromComResult(vb6_ComGetProp(" + fnCall245
                                   + ", L\"" + escapeWideCString(node.memberName) + "\"))";

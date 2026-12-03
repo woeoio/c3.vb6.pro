@@ -359,15 +359,21 @@ void SemanticAnalyzer::visit(DictionaryAccessExpr& node) {
 void SemanticAnalyzer::visit(IndexOrCallExpr& node) {
     // VB3043 (<vbeclipse>, 用户在真 VB6 里实测确认): 数组槽实参必须是**数组表达式**。
     // `UBound(vbNull)` 在 VB6 是编译期错误 (提示缺少数组), 不是某个返回值。C3 此前把常量
-    // 折成整数塞进 vb6_UBound/vb6_Join 的 SafeArray1D* 形参 —— 编译绿、运行期解引用地址 1
-    // → 0xC0000005 (实测 UBound(vbNull) 与 Join(vbNull, ",") 两条)。
+    // 折成整数塞进 vb6_UBound 的 SafeArray1D* 形参 —— 编译绿、运行期解引用地址 1
+    // → 0xC0000005 (实测 UBound(vbNull) 这条)。
     // 只拦"字面量 / 常量"这一形 (VB6 里数组不可能是常量), 变量与属性实参一律放过,
-    // 避免误伤既有工程。数组槽 = 注册为 Variant|Array 的那三个首参 (builtin_funcs.inc)。
+    // 避免误伤既有工程。数组槽 = 注册为 Variant|Array 的那几个首参 (builtin_funcs.inc)。
+    //
+    // §11.246 (第二百六十四刀): **Join 从这张名单里拿掉了** —— 真机实测 (P407/P411)
+    // `Join("abc", ",")` / `Join(5, ",")` / `Join(Null, ",")` 全都**编译通过**、运行期报 13,
+    // 而 `UBound("abc")` / `UBound(5)` / `LBound("abc")` 才是编译期语法错误。
+    // 旧名单把 Join 一起拦了, 等于把一条合法语句判死。
     if (pass_ == 2 && node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr &&
         !node.positional.empty()) {
         std::string fnName = static_cast<IdentifierExpr&>(*node.callee).name;
         std::string fnLower = Symbol::toLower(fnName);
-        if (fnLower == "ubound" || fnLower == "lbound" || fnLower == "join") {
+        // Join 不在名单里: 它的源可以是任意标量表达式, 由运行期报 13（§11.246）。
+        if (fnLower == "ubound" || fnLower == "lbound") {
             Expr* a0 = node.positional[0].get();
             bool constNotArray = (a0->kind == ASTNodeKind::LiteralExpr);
             std::string a0Name;

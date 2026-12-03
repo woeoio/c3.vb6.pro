@@ -202,7 +202,20 @@
                 const bool vcFld = (!vcArr && !vcVar && target.rfind("me->", 0) == 0
                     && classVariantFields_.count(vcLower) > 0);
                 if (vcArr || vcVar || vcFld) {
-                    c_.emitLine("vb6_VariantClear(&" + target + ");  /* Set Nothing (Variant 容器) */");
+                    // §11.275 (第二百九十三刀): 不再只清成 Empty —— 真机 P323 A2/A8/A9 三形
+                    // （裸槽 / 数组元素 / UDT 的 Variant 成员）都是 VT=9、IsEmpty=False；
+                    // 只清空会让 VarType 答 0、`Error v` 答 5（应为 91）。
+                    c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                ");  /* Set Nothing (Variant 容器, §11.275) */");
+                    return;
+                }
+                // §11.275: UDT 里声明为 Variant 的成员 (`Set u.v = Nothing`) —— 真机 P323 A9
+                // 与真槽同数（VT=9）。改前落到下面的 vb6_ReleaseObject((void**)&u.v):
+                // 拿 VARIANT 首 8 字节当 vtable 用。字段类型只问 inferUdtFieldVb6Type 那一位主人。
+                if (!vcArr && !vcVar && !vcFld
+                    && inferUdtFieldVb6Type(node.target.get(), nullptr) == Vb6Type::Variant) {
+                    c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
                     return;
                 }
             }
@@ -772,6 +785,22 @@
             if (!vSetViewR4.empty()) {
                 c_.emitLine(vSetViewR4 + ";  /* Property Set (视图直槽) */");
                 if (!rcvDrop.empty()) c_.emitLine(rcvDrop);
+                return;
+            }
+        }
+        // §11.283 (第三百零一刀): `Set nObj.P = lObj` ⇒ **91**（真机 P339 E20）。
+        // 与 Let 那条同一口径：右值先算（落临时量），接收者是**裸静态对象变量**时
+        // 才接闸；链上取回的那枚 (§11.131) 已落 _rcvN，不在此列。
+        {
+            const std::string lowS283 = Symbol::toLower(objCall);
+            const bool bareS283 = !rcvOwnedChain && !lowS283.empty()
+                && lowS283.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")
+                       == std::string::npos;
+            if (bareS283 && knownObjectVars_.count(lowS283)
+                && !knownFormControls_.count(lowS283) && !hostPseudoIsObject(lowS283)) {
+                c_.emitLine("{ void* _wv = (void*)" + value + "; if (!(void*)" + objCall +
+                            ") vb6_ErrRaiseNumber(91); else vb6_ComSetRef((void*)" + objCall +
+                            ", L\"" + memberName + "\", _wv); }  /* COM SetRef (对象接收者 91 闸) */");
                 return;
             }
         }

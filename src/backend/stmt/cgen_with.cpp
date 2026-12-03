@@ -749,6 +749,10 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
 
     suppressDefaultProp_ = prevSuppress;
 
+    // §11.282 (第三百刀): 上面那条入口闸只登记「这一帧的主体是 Object 槽」，真正报 91 的是
+    // 体内 `comObjExpr_ = tempVar;` 那两站（读的那一句）—— 入口报会把目标写坏。
+    // （这一段是本刀第一版的入口闸，已废：保留说明供后来者别再往入口放。）
+
     // 账 #299 (§B130) 第二十五刀: 这一路以前**从不消费**那枚 COM 标记。
     // `With SB1.Panels` 的 emitExpr 把接收者留在宿主槽上、把成员名挂在标记里，于是两件事同时发生:
     //   ① 体内每一档成员按"不是集合"去问 (实测 `.Count` 交 0)；
@@ -1034,6 +1038,16 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
         }
     }
 
+    // §11.282 (第三百刀): `With <静态 Object 槽>` —— 体内每一次晚绑定**读**的接收者
+    // 都要先过「已设」闸（Nothing ⇒ 91）。真机 P338 M08：`With nObj: n = .Count` ⇒ n=7 + 91。
+    // 闸**不能在 With 入口**发：入口那句不在体内语句的错误快照内，实测目标被写成 0（真机留 7）。
+    // 注意：withInfo 在 839 行已**拷贝**入栈，这里必须改栈顶那一帧（改局部副本没用）。
+    if (tempType == "void*" && node.object
+        && isObjectValueSlot(node.object.get(), std::string())
+        && !withObjectInfoStack_.empty()) {
+        withObjectInfoStack_.back().objSlotSubject = true;
+    }
+
     withObjectVars_.push_back(tempVar);
 
     // 账 #305 新账 #471 站D′: 临时量自己也登记进那张名册 —— 体内成员的两位主人
@@ -1210,10 +1224,11 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
         (withOwnedCarrier133 || withFnRetCarrier136 || withComProp145
          || !withClassCarrier135.empty())) {
         int ptTail140 = resumePointCounter_++;
-        c_.emitLine("vb6_err_resume_point = " + std::to_string(ptTail140) + ";");
-        c_.emitLine("vb6_err_resume_next_point = " + std::to_string(ptTail140 + 1) + ";");
+        // 与 cgen_stmt.cpp 同口径: 标签在前, 推进在后 —— 跳进来时不能跳过推进。
         c_.emitLine("vb6_resume_" + std::to_string(ptTail140) +
                     ":;  /* §11.119 八.3: 块尾补点 (Resume Next 从体内末句回来时先跑完放手) */");
+        c_.emitLine("vb6_err_resume_point = " + std::to_string(ptTail140) + ";");
+        c_.emitLine("vb6_err_resume_next_point = " + std::to_string(ptTail140 + 1) + ";");
         dispatchPoints_.push_back(ptTail140);
     }
     // 块尾放手 (VB6 的 With 临时量活到 End With)。`vb6_ReleaseObject` 自己把槽置空,

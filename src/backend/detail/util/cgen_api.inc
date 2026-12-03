@@ -179,6 +179,8 @@
     void visit(MidStmt& node) override;  // P18-A
     void visit(OnErrorStmt& node) override;
     void visit(ResumeStmt& node) override;
+    // §11.249: Resume 的「无未结异常 ⇒ 报 20」门口（声明与 cgen_jumps.cpp 里的定义配对）
+    void emitResumeNoErrorGate249();
     void visit(ErrorStmt& node) override;
     void visit(ExitStmt& node) override;
     void visit(CallStmt& node) override;
@@ -315,19 +317,57 @@
     void setClassDefaultMembers(const std::unordered_map<std::string, std::string>* m) {
         classDefaultMembers_ = m;
     }
+    // §11.285 续: 「默认成员带必填参数」的类/接口名单（小写名）。
+    void setClassDefaultMemberNeedsArgs(const std::unordered_set<std::string>* s) {
+        classDefaultMemberNeedsArgs_ = s;
+    }
     // 变量是不是「有默认成员的工程类实例」; 是则返回默认成员原名, 否则空串。
-    // 只认 knownClassVars_ (Dim x As <工程类>), 不碰 COM 变量/数组 — 那两族各有主人。
+    // 只认 knownClassVars_ (Dim x As <工程类>)、knownIfaceVars_ 与 knownIvrefVars_
+    // （接口视图）—— 真机 P347 I01 证明接口自己的 VB_UserMemId=0 同样参与 `f(args)` 解析。
     std::string classDefaultMemberOf(const std::string& varLower) const {
         if (!classDefaultMembers_ || varLower.empty()) return std::string();
+        std::string clsName;
         auto itCls = knownClassVars_.find(varLower);
-        if (itCls == knownClassVars_.end()) return std::string();
-        auto it = classDefaultMembers_->find(Symbol::toLower(itCls->second));
+        if (itCls != knownClassVars_.end()) {
+            clsName = itCls->second;
+        } else {
+            auto itIface = knownIfaceVars_.find(varLower);
+            if (itIface != knownIfaceVars_.end()) {
+                clsName = itIface->second;
+            } else {
+                auto itIv = knownIvrefVars_.find(varLower);
+                if (itIv == knownIvrefVars_.end()) return std::string();
+                clsName = itIv->second;
+            }
+        }
+        auto it = classDefaultMembers_->find(Symbol::toLower(clsName));
         return it == classDefaultMembers_->end() ? std::string() : it->second;
+    }
+    // §11.285 续: 该变量的默认成员是不是**带必填参数**（裸读 `v = obj` ⇒ 449）。
+    bool defaultMemberNeedsArgsOf(const std::string& varLower) const {
+        if (!classDefaultMemberNeedsArgs_ || varLower.empty()) return false;
+        std::string clsName;
+        auto itCls = knownClassVars_.find(varLower);
+        if (itCls != knownClassVars_.end()) {
+            clsName = itCls->second;
+        } else {
+            auto itIface = knownIfaceVars_.find(varLower);
+            if (itIface != knownIfaceVars_.end()) {
+                clsName = itIface->second;
+            } else {
+                auto itIv = knownIvrefVars_.find(varLower);
+                if (itIv == knownIvrefVars_.end()) return false;
+                clsName = itIv->second;
+            }
+        }
+        return classDefaultMemberNeedsArgs_->count(Symbol::toLower(clsName)) > 0;
     }
     // 账 #305 第320刀 (账 #592): 工程标题（.vbp 的 Title，空则 Name），driver 在模块循环前
     // 算好注入。入口点把它播种给 RTL 的 `vb6_SetAppTitle` —— App.Title 与 MsgBox 默认题头
     // 都只问那一格（见 vb6rtl_system.c 的所有权注释）。
     void setProjectTitle(std::string t) { projectTitle_ = std::move(t); }
+    // §11.217: Err.Source 的种子（.vbp 的 Name=）。与 setProjectTitle 同一个入口模板里播种。
+    void setProjectName(std::string n) { projectName_ = std::move(n); }
     // 账 #305 §B187 第二腿: 注入"在运行期 coclass 描述表里占一行"的类名名单 (小写)。
     void setProjectCoclassNames(const std::unordered_set<std::string>* s) {
         projCoclassNames_ = s;

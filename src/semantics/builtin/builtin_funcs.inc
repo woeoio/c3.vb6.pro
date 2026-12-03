@@ -89,8 +89,10 @@
     addBuiltinFuncWithParams("Split", Vb6Type::Variant,
         {{"expr", Vb6Type::String, true, false}, {"delimiter", Vb6Type::String, true, true},
          {"limit", Vb6Type::Long, true, true}, {"compare", Vb6Type::Long, true, true}});
+    // §11.246 (第二百六十四刀): 分隔符改成 **Variant** —— 真机把"源形状"判在"分隔符转换"之前
+    // (Join(二维, Null) = 5、Join(空数组, Null) = ""), 旧形在调用点就把 Null 转成串 ⇒ 94。
     addBuiltinFuncWithParams("Join", Vb6Type::String,
-        {{"arr", kVariantArray, true, false}, {"delimiter", Vb6Type::String, true, true}});
+        {{"arr", kVariantArray, true, false}, {"delimiter", Vb6Type::Variant, true, true}});
     addBuiltinFuncWithParams("StrComp", Vb6Type::Long,
         {{"s1", Vb6Type::String, true, false}, {"s2", Vb6Type::String, true, false},
          {"compare", Vb6Type::Long, true, true}});

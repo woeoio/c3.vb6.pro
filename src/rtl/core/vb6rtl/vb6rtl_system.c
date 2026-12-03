@@ -97,7 +97,7 @@ BSTR vb6_FormatDateTime(double dateSerial, int32_t namedFormat) {
         GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, NULL, buf, 256);
         break;
     case 0: // vbGeneralDate
-        vb6_fmtLocaleGeneralDate(&st, buf, 256);
+        vb6_fmtLocaleGeneralDate(&st, dateSerial, buf, 256);
         break;
     default:
         // 越界档位：运行期报 err 5（§B210 ②）。这一格**不许**回落到 general date ——
@@ -698,6 +698,9 @@ void vb6_Forms_Register(void* hwnd_, const char* name) {
 }
 void vb6_Forms_Unregister(void* hwnd_) {
     HWND hwnd = (HWND)hwnd_;
+    /* 第三百六十三刀: 窗体 WM_DESTROY 这一站回收整棵树的控件字体（子窗口此时还没灭）。
+       放在摘列表**之前**且不依赖命中列表: 非启动窗体 / 未登记的窗口也要收。 */
+    vb6_ControlFontsReleaseTree(hwnd_);
     for (int i = 0; i < g_formCount; i++) {
         if (g_formList[i] == hwnd) {
             g_formList[i] = g_formList[--g_formCount];

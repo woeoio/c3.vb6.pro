@@ -233,6 +233,19 @@ void CCodeGen::visit(ForEachStmt& node) {
         }
     }
 
+    // Fix <filterList 启动卡 15 秒>: ParamArray 形参的 For Each **必须**走数组迭代路径。
+    // 此前 isPA092q 那段只在 `if (isCollArray)` 里生效, 而 ParamArray 既不在 knownArrays_
+    // 也不在符号表 (形参 isArray=false) ⇒ isCollArray 恒为 false → 掉进 COM 枚举分支, 发成
+    // `vb6_ForEach_InitVariant(&subItems)` (SAFEARRAY** 被当 VARIANT* 读) → 枚举不终止。
+    // 实测 ucFilterList.AddItem 的 `For Each si In subItems` 把 ListItem 写到 32767 个子项,
+    // 启动白屏 15 秒 (账 042)。
+    if (isPA092q && !isCollArray) {
+        auto& paIdent042 = static_cast<IdentifierExpr&>(*node.collection);
+        isCollArray = true;
+        collArrName = cIdent(paIdent042.name);
+        collElemType = Vb6Type::Variant;
+    }
+
     std::string var = cIdent(node.varName);
     int tmpIdx = tempCounter_++;
     // 账 #305 §11.109 (第一百二十七刀): 循环变量每一轮由循环自己写 (元素那一枚归容器/迭代器),
@@ -330,8 +343,12 @@ void CCodeGen::visit(ForEachStmt& node) {
             // §B164 站②: VB 数组元素 —— VB6_SA_AT 是裸读，交出去的是**数组自己**那只
             // BSTR(借用)，故按「右值不持有」走 Clear+深拷贝。第五十四刀那台在此既不清旧值
             // 也不复制，于是两种半句各缺一半: 漏一只 BSTR，或把数组的串 free 掉。
-            emitVariantSlotStore(varAcc, "vb6_VariantFromValue(VB6_SA_AT(" + elemCType + ", "
-                                 + arrRef091f + ", " + idxVar + "))", false);
+            // 账 §11.181 (第一百九十八刀): Date 数组的元素在 C 侧是 double，_Generic 只能答
+            // VT_R8；真机 P234 的 C10（For Each）答 vt=7 / "Date" ⇒ 换成带标签那一枚。
+            const std::string feElem198 = (collElemType == Vb6Type::Date)
+                ? ("vb6_VariantDate(VB6_SA_AT(" + elemCType + ", " + arrRef091f + ", " + idxVar + "))")
+                : ("vb6_VariantFromValue(VB6_SA_AT(" + elemCType + ", " + arrRef091f + ", " + idxVar + "))");
+            emitVariantSlotStore(varAcc, feElem198, false);
         } else {
             c_.emitLine(varAcc + " = VB6_SA_AT(" + elemCType + ", " + arrRef091f + ", " + idxVar + ");");
         }
@@ -477,7 +494,24 @@ void CCodeGen::visit(ForEachStmt& node) {
                 feInitFn = "vb6_ForEach_InitVariant";
                 collExpr = "&" + collExpr;
             } else {
-                collExpr = "vb6_VariantToObjectVal(" + collExpr + ")";
+                // 账 §11.289: 集合表达式本身已经是**对象指针**（COM 对象属性读 /
+                // 晚绑定调用返回的对象）时不能再套 VariantToObjectVal —— 它收的是
+                // 整只 vb6_VARIANT，拿 void* 喂就是 C2440。
+                // 实测 filterList：`For Each li In lv.ListItems` ⇒
+                //   vb6_ForEach_Init(vb6_VariantToObjectVal(vb6_ComGetObjectProp(lv, L"ListItems")))
+                // 共 19 处。
+                // 账 §11.293: 集合表达式已经是**对象指针**时不能再套 VariantToObjectVal。
+                // 判据统一走 isObjectReturningCallText293（按属性名排宿主伪对象；
+                // `vb6_ComGetProp(` 改走同参的 `vb6_ComGetObjectProp(`）。
+                // 实测 filterList：`For Each li In currentLV.ListItems` /
+                //   `For Each li In lvFilter.ListItems` ⇒ C2440（void* → vb6_VARIANT）。
+                const bool isComGetProp293 = collExpr.rfind("vb6_ComGetProp(", 0) == 0;
+                if (isComGetProp293) {
+                    collExpr = "vb6_ComGetObjectProp" + collExpr.substr(strlen("vb6_ComGetProp"));
+                }
+                collExpr = isObjectReturningCallText293(collExpr)
+                             ? collExpr
+                             : "vb6_VariantToObjectVal(" + collExpr + ")";
             }
         }
         if (collIsProjectClass247) {

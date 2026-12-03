@@ -1,0 +1,3 @@
+Type=Exe
+Module=B316Main; B316Main.bas
+Startup="B316Main"

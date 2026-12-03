@@ -354,6 +354,9 @@ int32_t vb6_Host_Call(void* obj, const wchar_t* name, int32_t argc,
 // argv 与 vb6_Host_Call 同一形: vb6_VARIANT* 数组 (顺序参数)。
 void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv);
 void* vb6_UC_NewFont(void);
+/* 第三百五十五刀 (§B164): 独立字体的引用计数与析构。Release 返 1 = 这一发把它拆了。 */
+int32_t vb6_UC_FontAddRef(void* p);
+int32_t vb6_UC_FontRelease(void* p);
 /* 第一百一十七刀 (§11.99): 「这枚控件自己的字体」的晚绑定代理。
    与 vb6_UC_NewFont 的差别只有一处: 造完把八档用 vb6_Get/SetControlFont* 那六位主人
    的**读**侧填成控件现值, 并记下 owner（HWND）。此后:
@@ -395,6 +398,13 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
 // `ToolTip` setter 对 NULL 写属性直接 0xC0000005。详见 uc_host.c 里同号注释。
 void* vb6_UC_CreateDesignLabel(int32_t left, int32_t top, int32_t width, int32_t height);
 void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t height);
+// 账 §11.299: 设计器子控件 MSComctlLib.ListView → SysListView32 子窗。
+// 没有这一条时 `.ctl` 设计面上的 ListView 恒 NULL（表格整块空白、ColumnHeaders/ListItems
+// 全落在空句柄上），与 `vb6_ListView_Init` 同口径灌设计期属性。
+void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 int32_t view, int32_t gridLines, int32_t fullRowSelect,
+                                 int32_t multiSelect, int32_t checkBoxes, int32_t hideHeaders,
+                                 int32_t allowColReorder, int32_t labelEdit);
 // Fix <vbeclipse>: 设计器子控件里"工程内 UserControl" → 宿主子窗 (复用 HostCreate, 可递归);
 // typeName 非已登记 UC 时返回 NULL (第三方 OCX 子控件走这条, 与不建等价)。
 void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,

@@ -126,6 +126,12 @@ void vb6_SetControlFontUnderline(void* hwnd, int underline);
 int vb6_GetControlFontStrikethrough(void* hwnd);
 void vb6_SetControlFontStrikethrough(void* hwnd, int strike);
 
+/* 第三百六十三刀: 窗口销毁时回收「我们给它存的那张」字体。
+   每枚控件建窗时都造一份自己的 HFONT（不能共享，见 vb6forms.c 那段注释），
+   而删除只发生在「换字体」那一站 ⇒ 反复 Load/Unload 每轮漏一枚 GDI 字体句柄，
+   几千轮后 CreateFontIndirectW 失败 → 退回 stock DEFAULT_GUI_FONT（Segoe UI 9pt）。 */
+void vb6_ControlFontsReleaseTree(void* rootHwnd);
+
 // P13.2: ForeColor/BackColor (all visible controls)
 // getter/setter 存的、读的恒是 **VB6 Long 原值** (0x00BBGGRR；系统色 = 0x80000000|n 的
 // 32 位负值)，本对出口**不做翻译** —— VB 代码读回必须仍是那个负值。

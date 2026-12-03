@@ -455,9 +455,9 @@
                     std::cerr << "[VSET109] slot tgt=" << target << std::endl;
                 c_.emitLine("const int32_t " + gv109 + " = vb6_ErrSerial();");
                 c_.emitLine("vb6_VARIANT " + tv109 + " = vb6_VariantEmpty();");
-                c_.emitLine("if (" + gv109 + " == vb6_ErrSerial()) { " + tv109 + " = " + value
+                c_.emitLine("if (vb6_ErrSame(" + gv109 + ")) { " + tv109 + " = " + value
                             + "; }");
-                c_.emitLine("if (" + gv109 + " == vb6_ErrSerial()) { vb6_VariantAssign(&" + target
+                c_.emitLine("if (vb6_ErrSame(" + gv109 + ")) { vb6_VariantAssign(&" + target
                             + ", " + tv109 + "); }");
                 if (owns109) c_.emitLine("vb6_VariantClear(&" + tv109 + ");");
             } else {
@@ -514,9 +514,9 @@
                         std::cerr << "[VSET110] class field tgt=" << target << std::endl;
                     c_.emitLine("const int32_t " + gv110 + " = vb6_ErrSerial();");
                     c_.emitLine("vb6_VARIANT " + tv110 + " = vb6_VariantEmpty();");
-                    c_.emitLine("if (" + gv110 + " == vb6_ErrSerial()) { " + tv110 + " = "
+                    c_.emitLine("if (vb6_ErrSame(" + gv110 + ")) { " + tv110 + " = "
                                 + value + "; }");
-                    c_.emitLine("if (" + gv110 + " == vb6_ErrSerial()) { vb6_VariantClear(&"
+                    c_.emitLine("if (vb6_ErrSame(" + gv110 + ")) { vb6_VariantClear(&"
                                 + target + "); " + target + " = " + tv110 + "; }");
                 } else {
                     emitVariantSlotStore(target, value,
@@ -529,9 +529,9 @@
                 const std::string tv108 = "_vs" + std::to_string(tempCounter_++);
                 c_.emitLine("const int32_t " + gv108 + " = vb6_ErrSerial();");
                 c_.emitLine("vb6_VARIANT " + tv108 + " = vb6_VariantEmpty();");
-                c_.emitLine("if (" + gv108 + " == vb6_ErrSerial()) { " + tv108 + " = " + value
+                c_.emitLine("if (vb6_ErrSame(" + gv108 + ")) { " + tv108 + " = " + value
                             + "; }");
-                c_.emitLine("if (" + gv108 + " == vb6_ErrSerial()) { vb6_VariantClear(&" + target
+                c_.emitLine("if (vb6_ErrSame(" + gv108 + ")) { vb6_VariantClear(&" + target
                             + "); " + target + " = " + tv108 + "; }");
             } else {
                 c_.emitLine(target + " = " + value + ";  /* Set */");

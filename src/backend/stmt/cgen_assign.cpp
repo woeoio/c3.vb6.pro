@@ -32,13 +32,15 @@ void CCodeGen::emitGuardedStore(const std::string& line) {
             const std::string tmp = "_av" + std::to_string(stmtAbortSeq_);
             // 右值**先算**，但只在本语句还没 raise 时算 —— 否则 `Asc(<Null>)` 的上游 94
             // 会被 Asc 自己那句 5 盖掉（第七十八刀撤回的正是这个）。
-            c_.emitLine(stmtAbortTmpType_ + " " + tmp + " = (" + stmtAbortGuard_ + " == vb6_ErrSerial()) ? ("
+            // §11.245 (第二百六十三刀): 守卫问 vb6_ErrSame —— 「序号没动」或「这一号已被某帧接住」。
+            // 只比序号会把 callee 里被 Resume Next 吃掉的错误也当成「本语句 raise 过」（真机 P405 A2）。
+            c_.emitLine(stmtAbortTmpType_ + " " + tmp + " = (vb6_ErrSame(" + stmtAbortGuard_ + ")) ? ("
                         + rhs + ") : (" + stmtAbortTmpType_ + ")0;");
-            c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) " + tgt + " = " + tmp + ";");
+            c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) " + tgt + " = " + tmp + ";");
             return;
         }
     }
-    c_.emitLine("if (" + stmtAbortGuard_ + " == vb6_ErrSerial()) " + line);
+    c_.emitLine("if (vb6_ErrSame(" + stmtAbortGuard_ + ")) " + line);
 }
 
 namespace {
@@ -61,9 +63,10 @@ bool divRaises85(const BinaryExpr& b) {
 }
 
 // C30-11 第八十三刀 (§B227 续) / 第八十五刀: 右值表达式树里有没有「**本语句内直接 raise**」的东西。
-// 两族：
+// 三族：
 //   ① Asc/AscB/AscW —— 空串直接 vb6_ErrRaiseNumber(5)（第八十三刀）;
-//   ② `/` `\` `Mod` —— 除数为 0 时 vb6_Div/vb6_IntDiv/vb6_DivMod 直接报 11（第八十五刀）。
+//   ② `/` `\` `Mod` —— 除数为 0 时 vb6_Div/vb6_IntDiv/vb6_DivMod 直接报 11（第八十五刀）;
+//   ③ Replace —— start < 1 或 count < -1 时直接报 5（§11.248）。
 // 共性是它们都 raise 在**本语句自己的求值里**，不会被哪个被调方内部用 `On Error Resume Next`
 // 吞掉，所以「序号一变 = 真中止」对它们成立。
 // 不要再放宽成「任何嵌套调用」（见调用点注）：那一版把「被调方内部已处理的错误」也当成
@@ -87,6 +90,16 @@ bool raiseInTree85(const Expr* e) {
                 // 第八十七刀: 起点 < 1 就报 5 的三枚查找族（真机 InStr(0,…) /
                 // InStrRev(…,0) 都是 5，且目标不动）。
                 if (n == "instr" || n == "instrb" || n == "instrrev") return true;
+                // §11.269 (第二百八十七刀): 实参一非数/非法日期就 raise 的「转换型」内建。
+                // 真机 P310/P311：`Str("abc")` / `Year("abc")` / `DateAdd("d","x",…)` 都是 13 且
+                // 目标一个字不动；这一类以前不在名单里 ⇒ Variant 目标被“先清后写”抹成空值。
+                if (n == "str" || n == "str$" || n == "year" || n == "month" || n == "day"
+                    || n == "hour" || n == "minute" || n == "second" || n == "weekday"
+                    || n == "dateadd" || n == "datediff" || n == "dateserial"
+                    || n == "datevalue" || n == "timevalue" || n == "datepart"
+                    || n == "weekdayname" || n == "monthname") return true;
+                // §11.248: Replace 的 start < 1 或 count < -1 直接报 5，目标不动。
+                if (n == "replace") return true;
             }
             if (raiseInTree85(c.callee.get())) return true;
             for (const auto& a : c.positional) if (raiseInTree85(a.get())) return true;
@@ -121,6 +134,10 @@ bool raiseInTree85(const Expr* e) {
 }
 } // namespace
 
+bool CCodeGen::exprCanRaiseDirect(Expr* e) const {
+    return raiseInTree85(e);
+}
+
 void CCodeGen::visit(AssignmentStmt& node) {
     // C29-3: Let 赋值期间成员对象要取默认属性 (见 memObjLetScalar_ 的说明)。
     // `Set` 语句走 visit(SetStmt&)，不受影响。
@@ -138,6 +155,7 @@ void CCodeGen::visit(AssignmentStmt& node) {
             g->stmtAbortGuard_.clear();
             g->stmtAbortTmp_ = false;
             g->stmtAbortTmpType_.clear();
+            g->variantGuard_.clear();
             g->nullFamIntTarget_ = false;
             g->nullFamDblTarget_ = false;
             g->lateBstrCom99_ = false;
@@ -146,6 +164,7 @@ void CCodeGen::visit(AssignmentStmt& node) {
     stmtAbortGuard_.clear();
     stmtAbortTmp_ = false;
     stmtAbortTmpType_.clear();
+    variantGuard_.clear();
     nullFamIntTarget_ = false;
     nullFamDblTarget_ = false;
     lateBstrCom99_ = false;
@@ -173,7 +192,8 @@ void CCodeGen::visit(AssignmentStmt& node) {
         // 或运算符），第七十九/八十一刀那条顶层判据一律不 fire ⇒ 目标被写成 0（真机：5 + 目标不动）。
         // 第八十五刀: 树里出现 `/` `\` `Mod` 同理 —— 除零报 11 之后 RTL 交回 0，目标照样被写。
         const bool raiseInRhs85 =
-            (tgtInt79 || tgtT79 == Vb6Type::String) && raiseInTree85(node.value.get());
+            (tgtInt79 || tgtT79 == Vb6Type::String || tgtT79 == Vb6Type::Variant)
+            && raiseInTree85(node.value.get());
         if ((tgt79179 || tgtDbl97) && node.value && node.value->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& call79 = static_cast<IndexOrCallExpr&>(*node.value);
             // 第八十一刀: Asc/AscB/AscW 自己会在**空串**上报 5 —— 那条路不靠变体转换，
@@ -212,6 +232,24 @@ void CCodeGen::visit(AssignmentStmt& node) {
                     // 只给整型标量目标发（BSTR 目标那一半由串档自己发临时量，见
                     // 第八十三刀的 emitBstrSlotStore）。
                     if (tgtInt79) {
+                        stmtAbortTmp_ = true;
+                        stmtAbortTmpType_ = mapType(tgtT79);
+                    }
+                }
+                // §11.279 (第二百九十七刀): 七枚「静态 Object 实参」站 —— Abs/Int/Fix/Sgn/
+                // Hex/Oct/LenB。真机 P331 十一格（目标预置非零 d=7 / s="Z" / n=7 / v=7）：
+                // 报 91（Nothing）或 450（活对象）之后**目标一个字都不写**（全都还是 7 / "Z"），
+                // 连 Variant 目标那一格（B11 `v = 7: v = Abs(lObj)`）也停在 `vt=2[7]`。
+                // 值站本身在 BuiltinPre 里已改道到 vb6_ObjectScalarDouble/Long/Str（答 0 / 空串），
+                // 所以**守卫必须在这里开** —— 否则目标会被写成那枚 0。
+                if ((cn79 == "abs" || cn79 == "int" || cn79 == "fix" || cn79 == "sgn"
+                     || cn79 == "hex" || cn79 == "oct" || cn79 == "lenb")
+                    && call79.positional.size() == 1 && call79.positional[0]
+                    && (tgtInt79 || tgtDbl97 || tgtT79 == Vb6Type::String
+                        || tgtT79 == Vb6Type::Variant)
+                    && isStaticObjectVarExpr(call79.positional[0].get())) {
+                    mayRaise79 = true;
+                    if (tgtInt79 || tgtDbl97) {
                         stmtAbortTmp_ = true;
                         stmtAbortTmpType_ = mapType(tgtT79);
                     }
@@ -312,9 +350,62 @@ void CCodeGen::visit(AssignmentStmt& node) {
                 stmtAbortTmpType_ = mapType(tgtT79);
             }
         }
+        // 第一百九十二刀 (§11.175): 右值里**直接调用了自身没有 On Error 的工程过程** ——
+        // 那次 raise 必然爬出被调方, 调用方这条语句随即被中止 (真机 .temp/k192p/P218.bas:
+        // D1 x=-1 / D5 x=-1 / D7 arr0=-1 / D8 mPub=-1 / D11 x=-1 / D13 x=-1, Err 留 11)。
+        // 反例是同一张表里的 D2 (被调方 On Error Resume Next 吞掉但不清 Err ⇒ x=5) 与
+        // D10 (被调方自带 GoTo 处理器 ⇒ x=3): 它们的序号**也**变了, 所以只靠序号一变就
+        // 中止的老判据会把这两格写错 —— 这一刀的区别全部落在「被调方有没有处理器」上,
+        // 由 procHasErrHandler_ 静态给出。
+        // 目标档只开到整型/Double/String: 这三档的守卫与临时量机制已在 (第七十九/八十四/
+        // 八十五刀); Variant 目标的临时量要另造 (`(VARIANT)0` 不是合法初始化), 留作 backlog。
+        if ((tgtInt79 || tgtDbl97 || tgtT79 == Vb6Type::String) && node.value
+            && exprCallsUnprotectedProc(node.value.get())) {
+            mayRaise79 = true;
+            if (tgtInt79 || tgtDbl97) {
+                stmtAbortTmp_ = true;
+                stmtAbortTmpType_ = mapType(tgtT79);
+            }
+        }
+        // §11.280 (第二百九十八刀): 右值里有「**静态 Object 参与二元运算**」那一形 ——
+        // `n = o + 1` / `d = o * 2` / `s = o & "x"` / `v = o * 2`。
+        // 真机 P333 十四格：`nObj` ⇒ 91、`lObj` ⇒ 450，且**目标一个字都不写**
+        // （n=7 / d=7 / s="Z" / v=vt=2[7] / b=True 全部原样）。
+        // 值站改道在 cgen_expr_binary.cpp（发码能跑），中止由这一道序号守卫兜。
+        if (node.value
+            && (tgtInt79 || tgtDbl97 || tgtT79 == Vb6Type::String
+                || tgtT79 == Vb6Type::Variant)) {
+            std::function<bool(const Expr*)> hasObj280 = [&](const Expr* e) -> bool {
+                if (!e) return false;
+                // 与发码站同一条正向证据：名表里确实登记成 Object 的才接。
+                auto isObj280 = [&](const Expr* o) -> bool {
+                    return isObjectValueSlot(o);
+                };
+                if (e->kind == ASTNodeKind::BinaryExpr) {
+                    const auto& b280 = static_cast<const BinaryExpr&>(*e);
+                    if (b280.op != BinaryOp::Is
+                        && (isObj280(b280.left.get()) || isObj280(b280.right.get()))) {
+                        return true;
+                    }
+                    return hasObj280(b280.left.get()) || hasObj280(b280.right.get());
+                }
+                return false;
+            };
+            if (hasObj280(node.value.get())) {
+                mayRaise79 = true;
+                if (tgtInt79 || tgtDbl97) {
+                    stmtAbortTmp_ = true;
+                    stmtAbortTmpType_ = mapType(tgtT79);
+                }
+            }
+        }
         if (mayRaise79) {            const std::string gv79 = "_e" + std::to_string(stmtAbortSeq_++);
             c_.emitLine("const int32_t " + gv79 + " = vb6_ErrSerial();");
             stmtAbortGuard_ = gv79;
+            // §11.269 (第二百八十七刀): Variant 目标也要一道守卫 —— 真机 P311 M05/M06/M12:
+            //   v = Year("abc") / v = Str("abc") / v = DateAdd("d","x",…) ⇒ 13、**目标是上一枚值**；
+            // 旧形是 `vb6_VariantClear(&v); v = rhs;`，一 raise 就把目标清空。
+            if (tgtT79 == Vb6Type::Variant) variantGuard_ = stmtAbortGuard_;
         }
     }
 
@@ -334,6 +425,15 @@ void CCodeGen::visit(AssignmentStmt& node) {
     // 改前这里把读取侧的折算当左值: `vb6_App_EXEName() = vb6_BSTR_FromStr(L"...")` ⇒ C2106,
     // 整棵工程编不过。读写各一处出口: 写落 vb6_SetAppTitle (RTL 自持一份副本, 借入不交出),
     // 读走 vb6_App_Title。局部同名变量优先 (VB6 里局部遮蔽内建名), 与读取侧同一判据。
+    // §11.218 (第二百三十五刀): 「右值按 BSTR 交给 setter」只有一位主人 —— `App.Title` 与
+    // `Err.Source` / `Err.Description` 三处写面共用这一枚。两处各抄一遍的话，
+    // `check_app_title_authority` 的 R7 会把它数成两处出口（实测：那次 CI 红在 R7 = 2）。
+    // 数值/串的折算仍只走 wrapToBSTR（既有口径）。
+    auto emitBSTRValue = [&]() -> std::string {
+        emitExpr(*node.value);
+        return wrapToBSTR(std::move(lastExpr_), *node.value);
+    };
+
     if (node.target && node.target->kind == ASTNodeKind::MemberAccessExpr) {
         auto& maAt = static_cast<MemberAccessExpr&>(*node.target);
         if (maAt.object && maAt.object->kind == ASTNodeKind::IdentifierExpr) {
@@ -341,9 +441,40 @@ void CCodeGen::visit(AssignmentStmt& node) {
                 static_cast<IdentifierExpr&>(*maAt.object).name);
             const std::string memAt = Symbol::toLower(maAt.memberName);
             if (objAt == "app" && memAt == "title" && !knownLocalVars_.count(objAt)) {
-                emitExpr(*node.value);
-                std::string rhsAt = wrapToBSTR(std::move(lastExpr_), *node.value);
+                std::string rhsAt = emitBSTRValue();
                 c_.emitLine("vb6_SetAppTitle(" + rhsAt + ");");
+                memObjLetScalar_ = savedLetScalar;
+                return;
+            }
+            // §11.218 (第二百三十五刀): `Err.Source = v` / `Err.Description = v`。
+            // 真机 .temp/k226p/p330.txt 的 A1/A4/A5/A7/A10: 赋值只动那一格文本，`Err.Number` 不动；
+            // `Err.Clear` 才把两格一起清掉。以前这里把读取侧的折算当左值：
+            // `vb6_ErrSource() = ...` ⇒ error C2106（探针的两段就是这么报的）。读写各一处出口，
+            // 写落 RTL 的两枚 setter（各自拷一份真 BSTR，理由见 vb6rtl.c 的所有权注释）。
+            if ((objAt == "err" || objAt == "lasterror") &&
+                (memAt == "source" || memAt == "description") &&
+                !knownLocalVars_.count(objAt)) {
+                std::string rhsErr = emitBSTRValue();
+                c_.emitLine(std::string("vb6_ErrSet") +
+                            (memAt == "source" ? "Source" : "Description") +
+                            "(" + rhsErr + ");");
+                memObjLetScalar_ = savedLetScalar;
+                return;
+            }
+            // §11.219 (第二百三十六刀): `Err.HelpFile = v` / `Err.HelpContext = v`。
+            // 真机 .temp/k227p/P331 的 B1/B6/B8: 赋值只动那一格文本/数，`Err.Number` 不动；
+            // 真机 B7 显式赋空串/0 就是空串/0（与 A7 同口径）。
+            if ((objAt == "err" || objAt == "lasterror") && memAt == "helpfile" &&
+                !knownLocalVars_.count(objAt)) {
+                std::string rhsHf = emitBSTRValue();
+                c_.emitLine("vb6_ErrSetHelpFile(" + rhsHf + ");");
+                memObjLetScalar_ = savedLetScalar;
+                return;
+            }
+            if ((objAt == "err" || objAt == "lasterror") && memAt == "helpcontext" &&
+                !knownLocalVars_.count(objAt)) {
+                emitExpr(*node.value);
+                c_.emitLine("vb6_ErrSetHelpContext((int32_t)(" + lastExpr_ + "));");
                 memObjLetScalar_ = savedLetScalar;
                 return;
             }

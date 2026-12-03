@@ -1,0 +1,5 @@
+Type=Exe
+Module=B288Main; B288Main.bas
+Startup="Sub Main"
+ExeName32="B288Res.exe"
+Name="B288Res"

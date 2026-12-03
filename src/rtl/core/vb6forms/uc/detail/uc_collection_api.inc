@@ -6,6 +6,24 @@
 // (Vb6HostWrap / 裸 HWND) 的寿命由宿主环管，按 COM 协议再计数会双份
 // (czUI 的 GUI 门禁实测: 加计数后 exit 0xC000041D + latebind-miss 0/3)。
 extern int32_t vb6_ComObject_IsVb6Wrapper(void* v);   /* vb6comserver_obj.c */
+extern int32_t vb6_UC_IsHostWrap(void* obj);          /* uc_hostmodel.c */
+
+/* 账 #305 §11.110 (第三百五十四刀): 宿主包装器那一档的**放手口**。
+   集合里的对象元素是 vb6_ComPackObject 现包的一枚 Vb6HostWrap; 那一发引用在宿主
+   分岔里是**移交**给接收方的 (vb6_ComDropPackedHostArgs 只 free 结构体、不清内容,
+   见 vb6com_invoke.c 的注), 所以集合放手时得自己 Release 到 0 —— HW_Release 顺带
+   把 ownsTarget 那一份载体引用还给内层集合。
+   改前这一档没人放: 每枚 Add/Remove 漏一枚 Vb6HostWrap(约 3.1KB, 内含 24x64 名字表)
+   + 一份内层 Collection 的载体引用 (实测 x86 两万轮 Add/Remove: 峰值工作集
+   6144KB -> 73204KB, 增量正好 3.4KB/轮)。工程类包装器 (vb6_ComObject) 仍走
+   vb6_ReleaseObject, 与 vb6_ComAddRefDispatch 那一对配平, 两档不能混。 */
+static void vb6_coll_dropHostWrap(vb6_VARIANT* v) {
+    if (!v || v->vt != vb6_vtDispatch || !v->pdispVal) return;
+    if (!vb6_UC_IsHostWrap((void*)v->pdispVal)) return;
+    IDispatch* d = (IDispatch*)v->pdispVal;
+    v->pdispVal = NULL;          /* 先摘指针再放: 释放链里若回看这一格不会二次进 */
+    d->lpVtbl->Release(d);
+}
 
 void* vb6_Collection_New(void) {
     vb6_CollRec* c = (vb6_CollRec*)calloc(1, sizeof(vb6_CollRec));
@@ -38,9 +56,13 @@ int32_t vb6_Collection_Release(void* p) {
     for (int32_t i = 0; items && i < c->count; i++) {
         vb6_VARIANT* v = &items[i];
         vb6_VariantValueFree(v);
-        if (v->vt == vb6_vtDispatch && v->pdispVal && vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
-            vb6_ReleaseObject(&v->pdispVal);
-            v->pdispVal = NULL;
+        if (v->vt == vb6_vtDispatch && v->pdispVal) {
+            if (vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
+                vb6_ReleaseObject(&v->pdispVal);
+                v->pdispVal = NULL;
+            } else {
+                vb6_coll_dropHostWrap(v);   /* 第 354 格: 宿主包装器那一档 */
+            }
         }
         if (c->keys && c->keys[i]) { SysFreeString(c->keys[i]); c->keys[i] = NULL; }
     }
@@ -188,10 +210,15 @@ void vb6_Collection_Remove(void* coll, int32_t idx1) {
     vb6_VARIANT* items = (vb6_VARIANT*)c->items;
     vb6_VARIANT* v = &items[idx1 - 1];
     vb6_VariantValueFree(v);   /* 账 #305 §B165: 释放口径与 vb6_coll_push 同源(对象档照旧不动) */
-    /* 与 coll_push 的 AddRef 配对: 集合自己那一份引用在这里放掉。 */
-    if (v->vt == vb6_vtDispatch && v->pdispVal && vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
-        vb6_ReleaseObject(&v->pdispVal);
-        v->pdispVal = NULL;
+    /* 与 coll_push 的 AddRef 配对: 集合自己那一份引用在这里放掉。
+       第 354 格: 宿主包装器那一档同样要放 (打包方言里那枚引用是移交给集合的)。 */
+    if (v->vt == vb6_vtDispatch && v->pdispVal) {
+        if (vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
+            vb6_ReleaseObject(&v->pdispVal);
+            v->pdispVal = NULL;
+        } else {
+            vb6_coll_dropHostWrap(v);
+        }
     }
     if (c->keys) {
         if (c->keys[idx1 - 1]) SysFreeString(c->keys[idx1 - 1]);
@@ -219,8 +246,19 @@ static void vb6_coll_itemCopy(const vb6_VARIANT* src, vb6_VARIANT* out) {
     vb6_VariantValueCopy(out, src);   /* 账 #305 §B165: 与 vb6_coll_push 同一枚出口 */
     /* 取回的那一格自己持有一份 (见下方 Item 注释): 掌管道随后按同一口径放掉,
        所以对象档必须在这里加引用, 否则放掉的是集合自己那一份。 */
-    if (out->vt == vb6_vtDispatch && out->pdispVal && vb6_ComObject_IsVb6Wrapper(out->pdispVal))
-        vb6_ComAddRefDispatch(out->pdispVal);
+    if (out->vt == vb6_vtDispatch && out->pdispVal) {
+        /* 第 353 格: 元素常常是**宿主包装器** (`vb6_ComObject_IsVb6Wrapper` 不认),
+           而调用方经 `vb6_ComUnpackObject` 拿到的是**解包后的裸 Collection**, 随后
+           `Set` 退出时由 `vb6_ReleaseObject` 释放。原先只给包装器加引用 ⇒ 裸载体
+           从未计数却被释放 (实测内层表在第二次使用前就没了, 过滤器对任何消息都答 True)。 */
+        extern void* vb6_UC_UnwrapHost(void* obj);
+        void* host = vb6_UC_UnwrapHost(out->pdispVal);
+        if (host && vb6_uc_isColl(host)) {
+            vb6_Collection_AddRef(host);
+        } else if (vb6_ComObject_IsVb6Wrapper(out->pdispVal)) {
+            vb6_ComAddRefDispatch(out->pdispVal);
+        }
+    }
 }
 
 void vb6_Collection_Item(void* coll, int32_t idx1, void* outV) {

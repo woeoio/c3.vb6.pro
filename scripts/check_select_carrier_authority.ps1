@@ -30,7 +30,11 @@
 #   R6  混合档那一支（第319刀）：承载档的临时量类型恰 1 处写 vb6_VARIANT；标签装箱只许走
 #       wrapVariantValue 那一次调用（文件里不许另开打包器：quoted 的 VariantLong/VariantString/
 #       VariantDouble 各 0）；四条比较出口（VarCmpEq/Ge/Le + 动态 "vb6_VarCmp"+ 与
-#       VariantToBool）各 1；决策只问主人的 Mixed 档一次，而 wantVariantCarrier 三处
+#       VariantToBool）各 1；第二百九十刀 (§11.272) 把承载档改成「主语静态类型是 Variant
+#       ⇒ 一律整枚承载」—— 真机 P314 实测：Variant 主语运行期为 Null 时，定型标签
+#       （1 / Is > 1 / 1 To 5 / 1,2）一个都不命中、直接 Case Else 且 **Err=0**，旧的
+#       `int32_t t = vb6_VariantToLong(x)` 会先抛 94；于是决策那一句从「问主人的 Mixed 档」
+#       换成 `|| testType == Vb6Type::Variant)` 恰 1 处，而 wantVariantCarrier 三处
 #       （声明 + resolveComValue 那条岔口 + isVariantSelect 那道闸）—— 少一处 = 某一半没接上。
 #
 # 用法: powershell -File scripts\check_select_carrier_authority.ps1 [-Root <alt tree>]   (PASS = exit 0)
@@ -84,7 +88,9 @@ if ($allN -ne 3) { $bad += ('R1 bare-name census across src = ' + $allN + ' (wan
 # ---- R2: 翻串档那一发的形状 ----
 $flipN = @([regex]::Matches($select, 'isStringSelect\s*=\s*true')).Count
 if ($flipN -ne 1) { $bad += ('R2 the carrier flip isStringSelect = true = ' + $flipN + ' (want exactly 1)') }
-$guard = [regex]::Match($select, '(?s)if \(!isStringSelect && !isFloatSelect && testType == Vb6Type::Variant\s*\r?\n\s*&& labelClass == SelectCaseLabelClass::AllString\) \{\s*\r?\n\s*isStringSelect = true;')
+# §11.195: 主语是 Date 数组元素/UDT 成员时 inferExprType 答 Variant, 这一闸必须让路 (!\)。
+# §11.196: 日期内建主语也要让路 (!\)。
+$guard = [regex]::Match($select, '(?s)if \(!isStringSelect && !isFloatSelect && !isDateSelect && !dateBuiltinSubj196\s*\r?\n\s*&& testType == Vb6Type::Variant\s*\r?\n\s*&& labelClass == SelectCaseLabelClass::AllString\) \{\s*\r?\n\s*isStringSelect = true;')
 if (-not $guard.Success) {
     $bad += 'R2 flip is not inside the single if that asks BOTH testType == Vb6Type::Variant AND the label authority (AllString) (want that exact guard)'
 }
@@ -147,17 +153,18 @@ foreach ($fn in @('vb6_VarCmpEq(', 'vb6_VarCmpGe(', 'vb6_VarCmpLe(', 'vb6_VarCmp
     $hardN += @([regex]::Matches($select, [regex]::Escape($fn))).Count
 }
 $boolN = @([regex]::Matches($select, '"vb6_VariantToBool\("')).Count
-$mixDecN = @([regex]::Matches($select, 'labelClass == SelectCaseLabelClass::Mixed')).Count
+$varCarN = @([regex]::Matches($select, '\(subjIsVariantSlot \|\| subjVarStorage\) && testType == Vb6Type::Variant')).Count
 $wantN = @([regex]::Matches($select, 'wantVariantCarrier')).Count
 if ($carrierN -ne 1) { $bad += ('R6 mixed carrier type tempType = "vb6_VARIANT" = ' + $carrierN + ' (want exactly 1)') }
 if ($packCallN -ne 1) { $bad += ('R6 label packer wrapVariantValue(ast, expr) = ' + $packCallN + ' (want exactly 1: one reuse of the shared packer)') }
 if ($handPackN -ne 0) { $bad += ('R6 cgen_select.cpp hand-rolls a Variant packer (quoted VariantLong/String/Double = ' + $handPackN + '; want 0 - reuse wrapVariantValue)') }
 if ($hardN -ne 0) { $bad += ('R6 hard-coded binary cmp names in the carrier arm = ' + $hardN + ' (want 0: 走 cmpPrefix 那一处)') }
 if ($selN -ne 1) { $bad += ('R6 "vb6_VarSelCmp" prefix literal = ' + $selN + ' (want exactly 1: typed-label arm)') }
-if ($fallN -ne 1) { $bad += ('R6 "vb6_VarCmp" prefix literal = ' + $fallN + ' (want exactly 1: Variant-slot label arm)') }
+# §11.192: 第二枚 = Date 标签那一支（A7/A8 真机读数：文本按日期静默解析、Null 不命中且不报错）。
+if ($fallN -ne 3) { $bad += ('R6 "vb6_VarCmp" prefix literal = ' + $fallN + ' (want exactly 3: Variant-slot label arm + Date label arm + §11.256 Null-capable subject/label arm)') }
 if ($prefixN -ne 4) { $bad += ('R6 cmpPrefix( use sites = ' + $prefixN + ' (want exactly 4: Case Is / range low / range high / exact))') }
 if ($boolN -ne 1) { $bad += ('R6 quoted vb6_VariantToBool( emit = ' + $boolN + ' (want exactly 1: the bare Case Is arm)') }
-if ($mixDecN -ne 1) { $bad += ('R6 the carrier decision asks SelectCaseLabelClass::Mixed = ' + $mixDecN + ' times (want exactly 1)') }
+if ($varCarN -ne 1) { $bad += ('R6 the carrier decision asks (subjIsVariantSlot || subjVarStorage) && testType == Vb6Type::Variant = ' + $varCarN + ' times (want exactly 1: 第二百九十刀 真 Variant 槽 + 第二百九十一刀 函数返回值/数组元素/UDT 成员三形)') }
 if ($wantN -ne 3) { $bad += ('R6 wantVariantCarrier sites = ' + $wantN + ' (want exactly 3: declaration + resolveComValue branch + isVariantSelect gate)') }
 
 # ---- R7: 第324刀（账 #606）= 标签本身就是整枚 Variant 槽那一档 ----
@@ -166,7 +173,8 @@ if ($wantN -ne 3) { $bad += ('R6 wantVariantCarrier sites = ' + $wantN + ' (want
 $slotOutN  = @([regex]::Matches($select, 'bool\* outSlotLabel')).Count
 $slotDecN  = @([regex]::Matches($helpers, 'bool\* outSlotLabel')).Count
 $slotFlipN = @([regex]::Matches($select, 'if \(slotLabel\) \{ isStringSelect = false; isFloatSelect = false; \}')).Count
-$slotGateN = @([regex]::Matches($select, 'isVariantSelect = wantVariantCarrier && \(testIsVariant \|\| slotLabel\)')).Count
+# §11.196: 第三个准入是日期内建主语 (|| dateBuiltinSubj196) —— 它同样走整枚槽。
+$slotGateN = @([regex]::Matches($select, 'isVariantSelect0 = wantVariantCarrier[\s\S]{0,160}?slotLabel')).Count
 $slotBoxN  = @([regex]::Matches($select, 'wrapVariantValue\(node\.testExpr\.get\(\), testVar\)')).Count
 $slotOwnN  = @([regex]::Matches($select, 'subjectBoxOwned')).Count
 if ($slotOutN -ne 1) { $bad += ('R7 outSlotLabel in the master definition = ' + $slotOutN + ' (want exactly 1)') }
@@ -174,7 +182,7 @@ if ($slotDecN -ne 1) { $bad += ('R7 outSlotLabel in the header declaration = ' +
 if ($slotFlipN -ne 1) { $bad += ('R7 slot-label carrier flip = ' + $slotFlipN + ' (want exactly 1; 0 = 又回到拿标量去比结构体那发 C2088)') }
 if ($slotGateN -ne 1) { $bad += ('R7 isVariantSelect gate admits the slot-label arm = ' + $slotGateN + ' (want exactly 1)') }
 if ($slotBoxN -ne 1) { $bad += ('R7 subject boxing goes through wrapVariantValue = ' + $slotBoxN + ' (want exactly 1; 0 或 >1 = 又开了一台装箱机)') }
-if ($slotOwnN -ne 3) { $bad += ('R7 subjectBoxOwned sites = ' + $slotOwnN + ' (want exactly 3: 声明 + 问主人 + 链尾收)') }
+if ($slotOwnN -ne 3) { $bad += ('R7 subjectBoxOwned sites = ' + $slotOwnN + ' (want exactly 3: 声明 + 问主人 + 链尾收；第二百九十一刀 的调用形走 wrapVariantValue 同一支，不另开所有权)') }
 
 if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host ('FAIL ' + $_) }

@@ -71,6 +71,13 @@ void CCodeGen::visit(OpenStmt& node) {
     // C:   vb6_Open(pathname, mode, access, filenumber)
     emitExpr(*node.pathName);
     std::string pathName = std::move(lastExpr_);
+    // 账 §11.295: `Open <无形参类型> For …` —— 无形参在 C 侧是整只 vb6_VARIANT
+    // （发成 `(*path)`），直接喂 vb6_Open(BSTR) 就是 C2440。判据走既有两问：
+    // 文本是变异槽，或 AST 推出来是 Variant；命中就先字符串化。
+    // 实测 filterList `ucFilterList.ctl:806 Open path For Output As #1`。
+    if (isVariantSlot(pathName, nullptr) || isVariantType(node.pathName.get())) {
+        pathName = "vb6_VariantToString(" + pathName + ")";
+    }
 
     // OpenMode → 数值: Input=1, Output=2, Random=4, Append=8, Binary=16
     int32_t modeVal = 1;

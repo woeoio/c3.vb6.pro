@@ -110,7 +110,19 @@
         if (knownObjectVars_.count(objLower) && !knownClassVars_.count(objLower)
             && !knownUdtVars_.count(objLower) && !knownVariantVars_.count(objLower)) {
             emitExpr(*node.object);
-            comObjExpr_ = lastExpr_;       // 保存对象表达式
+            std::string rcv282 = lastExpr_;   // 保存对象表达式
+            // §11.282 (第三百刀): 静态 Object 变量的**成员读** —— 真机 P334 E02/E09：
+            //   `Abs(nObj.Count)` / `nObj.Count + 1`（nObj = Nothing）⇒ **91**，
+            //   `n` / `d` 一个字都不写；E01/E10/E11 里活对象的 `.Count` 读得干净。
+            // 改前接收者裸发 ⇒ `vb6_ComGetProp(0, L"Count")` 静默答空（本仓答 0、Err=0）。
+            // 闸只判「设没设」，活对象照常放行（450 是值站那一族的账，成员读不是值站）。
+            // 只接**读**语境：左值语境（`o.P = x` / `Set o.P = x`，suppressVirtDispatch_
+            // 为真）不接 —— 那一族的接收者与右值谁先求值没量过（C 实参求值次序未定），
+            // 而本刀的实测面只是成员读（P338 M01–M11）。写语境保持旧形，另开一刀再量。
+            if (!suppressVirtDispatch_ && isStaticObjectVarExact(node.object.get(), rcv282)) {
+                rcv282 = "(void*)vb6_ObjectRequireSet((void*)(" + rcv282 + "))";
+            }
+            comObjExpr_ = rcv282;
             comMemberName_ = node.memberName;  // 保存成员名
             isComMarker_ = true;           // 标记为COM调用
             // lastExpr_设为对象表达式(可用作值), 具体调度由上层决定

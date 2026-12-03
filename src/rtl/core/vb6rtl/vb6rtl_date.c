@@ -228,15 +228,18 @@ static vb6_date_interval vb6_parse_interval(BSTR interval) {
 
 double vb6_DateAdd(BSTR interval, double number, double date) {
     vb6_date_interval di = vb6_parse_interval(interval);
-    int32_t datePart = (int32_t)date;
-    double timePart = date - (double)datePart;
-    if (timePart < 0) { timePart += 1.0; datePart--; }
-    
+    // §11.202 (第二百一十九刀): 两半必须问**同一句** —— vb6_split_serial 会把「四入到
+    // 24:00」的进位同时落到日期与时间两半上（44259.9999999 ⇒ 2021-03-05 + 0 秒）。
+    // 改前这里用裸 `(int32_t)date` 配 vb6_SecondsOfDay：时间那半已归零进位、日期那半
+    // 还是 3/4，于是 DateAdd("s",1,…) 给出 2021/3/4 0:00:01（真机 P278 A1/A2/A3 = 3/5）。
+    int32_t datePart = 0;
+    int32_t sod = 0;
+    vb6_split_serial(date, &datePart, &sod);
+
     int32_t y, m, d;
     vb6_serial_to_date(datePart, &y, &m, &d);
     // 账 #419 (§B193): 这三行原本各抄一份截断 —— DateAdd 是「改完之后还要写回去」的那一站，
     // 截断掉的那一秒会**永久留在结果里** (DateAdd("d", 1, #2026/1/1 14:30#) 少一分钟)。
-    int32_t sod = vb6_SecondsOfDay(date);
     int32_t hh = sod / 3600;
     int32_t mm = (sod / 60) % 60;
     int32_t ss = sod % 60;
@@ -331,7 +334,9 @@ int64_t vb6_DateDiff(BSTR interval, double date1, double date2, int32_t firstDay
           interval && vb6_BSTR_Len(interval) >= 1 && (interval[0] == L'w' || interval[0] == L'W')
           && !(vb6_BSTR_Len(interval) >= 2 && (interval[1] == L'w' || interval[1] == L'W'));
 
-      int32_t d1 = (int32_t)date1, d2 = (int32_t)date2;
+      // §11.203 (第二百二十刀): 「哪一天」这一问也要跟着四入走 —— `t = CDate(44259.9999999)`
+      // 真机是 2021-03-05（P280），而裸截断给 3/4。DateDiff("d", t, CDate(44260)) 真机 0。
+      int32_t d1 = vb6_serial_day_half(date1), d2 = vb6_serial_day_half(date2);
 
       // ② "w": 整段七天，trunc 向零，与 firstDayOfWeek **无关** —— 先答，两条形参都不看。
       if (ivIsW423) {
@@ -443,7 +448,9 @@ int32_t vb6_WeekOfYear(int32_t serial, int32_t fdow, int32_t fwoy) {
 
 int32_t vb6_DatePart(BSTR interval, double date, int32_t firstDayOfWeek, int32_t firstWeekOfYear) {
     vb6_date_interval di = vb6_parse_interval(interval);
-    int32_t d = (int32_t)date;
+    // §11.203: 与 DateAdd/DateDiff 同一句 —— 进位到 24:00 的序列按「进完那一天」算。
+    // 真机 P280: DatePart("d", CDate(44259.9999999)) = 5（改前 4）。
+    int32_t d = vb6_serial_day_half(date);
     
     switch (di) {
         case vb6_di_year: {
@@ -498,7 +505,9 @@ int32_t vb6_Weekday(double date, int32_t firstDayOfWeek) {
        firstDayOfWeek: 1=vbSunday(default), 2=vbMonday, ..., 7=vbSaturday
        Return: 1-based relative to firstDayOfWeek.
        For default (vbSunday=1): Sunday=1, Monday=2, ..., Saturday=7 */
-    int32_t d = (int32_t)date;
+    // §11.203 (第二百二十刀): 星期也问同一句 —— 真机 P282: Weekday(CDate(44259.9999999)) = 6
+    // （3/5 星期五），裸截断给 5（3/4 星期四）；Weekday(CDate(-0.9999999)) = 1（1899-12-31 周日）。
+    int32_t d = vb6_serial_day_half(date);
     /* 1899-12-30 (serial 0) was a Saturday */
     int32_t wd = (d % 7 + 7) % 7;  /* 0=Sat,1=Sun,2=Mon,3=Tue,4=Wed,5=Thu,6=Fri */
     /* Convert to Sunday=1,Monday=2,...,Saturday=7 */
@@ -543,6 +552,17 @@ double vb6_DateVal(BSTR s) {
     DATE d = 0.0;
     if (vb6_TryDateFromStr(s, &d)) return d;
     return vb6_NumVal(s);
+}
+
+// §11.191 (第二百零八刀): Variant 比较里「日期 vs 文本」那一档要的是**静默**解析 ——
+// 真机 `.temp/k208p/p249.txt` 的 Z4 (`d > "abc"`) 答假且 **Err=0**，与类型化 String 那档
+// 报 13 不同。所以这条腿不复用 vb6_DateVal/vb6_DateParse (它们会报 13)，只把
+// “解开了没有”交给调用方：解不开就返回 0，让比较答假。
+int32_t vb6_TryDateValQuiet(BSTR s, double* out) {
+    DATE d = 0.0;
+    if (!vb6_TryDateFromStr(s, &d)) return 0;
+    if (out) *out = d;
+    return -1;
 }
 
 // 账 #418 (§B192): IsDate 那一问要的是「这串文本像不像日期」= 上面那条站点的**成功本身**，

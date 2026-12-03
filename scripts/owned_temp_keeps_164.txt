@@ -5,6 +5,9 @@
 # gate=closed = **不进提名面**（注册表那一族：CI 红未归因 ⇒ 停机）
 # 用户过程与晚绑定 COM 不在表里（不是具名出口）⇒ 按规则归 U，见 check_owned_temp_keeps.ps1
 vb6_AbsV|0	1	ret	0	open	VARIANT
+vb6_AmpStr|0	0	handoff-reads:vb6_CStr	0	open	VARIANT
+vb6_AmpVar|0	1	store	0	open	VARIANT
+vb6_AmpVar|1	0	handoff-reads:vb6_AmpStr	0	open	VARIANT
 vb6_AppActivate|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_ArraySetBSTR|2	0	handoff-reads:vb6_BSTR_FromBSTR	0	open	BSTR
 vb6_ArraySetVariant|2	1	write	0	open	VARIANT
@@ -42,7 +45,7 @@ vb6_ComPackVariant|0	0	handoff-reads:vb6_VariantPackBorrow	0	open	VARIANT
 vb6_Console_Write|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Console_WriteLine|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_CSByteBSTR|0	0	handoff-to-plain:vb6_CSByte	0	open	BSTR
-vb6_CStr|0	0	handoff-reads:vb6_Format	0	open	VARIANT
+vb6_CStr|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
 vb6_CStrDateFromBSTR|0	0	handoff-to-plain:vb6_CStrDate	0	open	BSTR
 vb6_CStrDblFromBSTR|0	0	handoff-to-plain:vb6_CStrDbl	0	open	BSTR
 vb6_CStrDblFromVariant|0	0	handoff-to-plain:vb6_CStrDbl	0	open	VARIANT
@@ -53,7 +56,9 @@ vb6_CStrULongLongFromVariant|0	0		0	open	VARIANT
 vb6_CUIntBSTR|0	0	handoff-to-plain:vb6_CUInt	0	open	BSTR
 vb6_CULngBSTR|0	0	handoff-to-plain:vb6_CULng	0	open	BSTR
 vb6_CULngLngBSTR|0	0	handoff-to-plain:vb6_CULngLng	0	open	BSTR
+vb6_Cur_AssignFromVariant|1	0	handoff-reads:vb6_Dbl_AssignFromBSTR	0	open	VARIANT
 vb6_CurDir|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_CurFromVariantV|0	0	handoff-reads:vb6_Dbl_AssignFromBSTR	0	open	VARIANT
 vb6_DateAdd|0	0	handoff-reads:vb6_parse_interval	0	open	BSTR
 vb6_DateCanParse|0	0	handoff-reads:vb6_TryDateFromStr	0	open	BSTR
 vb6_DateDiff|0	0	handoff-reads:vb6_parse_interval	0	open	BSTR
@@ -78,8 +83,17 @@ vb6_DeleteSetting|1	0	handoff-reads:vb6_RegBuildKey	0	closed	BSTR
 vb6_DeleteSetting|2	0		0	closed	BSTR
 vb6_Dir|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Environ|0	0		0	open	BSTR
+vb6_ErrorStmtStr|0	0	handoff-to-plain:vb6_ErrorStmt	0	open	BSTR
+vb6_ErrorStmtVar|0	0	handoff-to-plain:vb6_ErrorStmt	0	open	VARIANT
 vb6_ErrRaise|1	1	store	0	open	BSTR
 vb6_ErrRaise|2	1	store	0	open	BSTR
+vb6_ErrRaiseEx|1	1	store	0	open	BSTR
+vb6_ErrRaiseEx|2	1	store	0	open	BSTR
+vb6_ErrRaiseEx|3	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_ErrSetDescription|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_ErrSetHelpFile|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_ErrSetSource|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_ErrSourceIsInternal|0	0		0	open	BSTR
 vb6_FileCopy|0	0	handoff-reads:vb6_path_from	U	open	BSTR
 vb6_FileCopy|1	0	handoff-reads:vb6_path_from	U	open	BSTR
 vb6_FileDateTime|0	0		0	open	BSTR
@@ -89,7 +103,7 @@ vb6_Filter|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_FixedStrAssign|2	0	handoff-reads:vb6_BSTR_ToANSI_cap	0	open	BSTR
 vb6_FixedStrAssignFree|2	0	handoff-reads:vb6_FixedStrAssign	0	open	BSTR
 vb6_FixedStrAssignFromVariant|2	0	handoff-reads:vb6_CStr	0	open	VARIANT
-vb6_FixV|0	0	handoff-to-plain:vb6_VariantDouble	0	open	VARIANT
+vb6_FixV|0	0	handoff-reads:vb6_VariantNumSameKind	0	open	VARIANT
 vb6_Format|0	0		0	open	VARIANT
 vb6_Format|1	0		0	open	BSTR
 vb6_GetAllSettings|0	0	handoff-reads:vb6_RegBuildKey	0	closed	BSTR
@@ -99,6 +113,7 @@ vb6_GetSetting|0	0	handoff-reads:vb6_RegBuildKey	0	closed	BSTR
 vb6_GetSetting|1	0	handoff-reads:vb6_RegBuildKey	0	closed	BSTR
 vb6_GetSetting|2	0		0	closed	BSTR
 vb6_GetSetting|3	0		0	closed	BSTR
+vb6_HexSlot|0	0	handoff-to-plain:vb6_HexW	0	open	VARIANT
 vb6_HexV|0	1	store	0	open	VARIANT
 vb6_ho_setVariantBstr|1	1	store	0	open	BSTR
 vb6_IIfBSTR|1	0	handoff-reads:vb6_BSTR_Free	0	open	BSTR
@@ -115,11 +130,13 @@ vb6_InStrC|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_InStrC|2	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_InStrRev|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_InStrRev|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_InStrV|1	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
+vb6_InStrV|2	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
 vb6_InStrVar|1	0	handoff-reads:vb6_InStrC	0	open	BSTR
 vb6_InStrVar|2	0	handoff-reads:vb6_VariantToString	0	open	VARIANT
 vb6_InStrVarC|1	0	handoff-reads:vb6_InStrC	0	open	BSTR
 vb6_InStrVarC|2	0	handoff-reads:vb6_VariantToString	0	open	VARIANT
-vb6_IntV|0	0	handoff-to-plain:vb6_VariantDouble	0	open	VARIANT
+vb6_IntV|0	0	handoff-reads:vb6_VariantNumSameKind	0	open	VARIANT
 vb6_IsArray|0	0		0	open	VARIANT
 vb6_IsDate|0	0	handoff-reads:vb6_DateCanParse	0	open	VARIANT
 vb6_IsEmpty|0	0		0	open	VARIANT
@@ -128,21 +145,26 @@ vb6_IsNull|0	0		0	open	VARIANT
 vb6_IsNumeric|0	0	handoff-reads:vb6_IsNumericText	0	open	VARIANT
 vb6_IsNumericText|0	0	handoff-reads:vb6_NumTryParse	0	open	BSTR
 vb6_IsObject|0	0		0	open	VARIANT
-vb6_Join|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_Join|1	0		0	open	VARIANT
 vb6_Kill|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_LCase_str|0	0	handoff-reads:vb6_LCase	0	open	BSTR
 vb6_LCase|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LCaseV|0	1	store	0	open	VARIANT
 vb6_Left|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LeftB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_LeftV|0	1	store	0	open	VARIANT
 vb6_Len|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LenB_BSTR|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_LenBV|0	0	handoff-reads:vb6_VariantToString	0	open	VARIANT
 vb6_LenV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
 vb6_Like|0	0	handoff-reads:vb6_LikeC	0	open	BSTR
 vb6_Like|1	0	handoff-reads:vb6_LikeC	0	open	BSTR
-vb6_LikeC|0	0		0	open	BSTR
-vb6_LikeC|1	0		0	open	BSTR
+vb6_LikeC|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_LikeC|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_LikeNullV|0	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
+vb6_LikeNullV|1	0	handoff-reads:vb6_CStrStrict	0	open	VARIANT
+vb6_LikeX|0	0	handoff-reads:vb6_LikeC	0	open	BSTR
+vb6_LikeX|1	0	handoff-reads:vb6_LikeC	0	open	BSTR
 vb6_LoadPictureEx|0	0		0	open	BSTR
 vb6_LoadResData|0	1	write	0	open	VARIANT
 vb6_LoadResData|1	1	write	0	open	VARIANT
@@ -157,7 +179,9 @@ vb6_LTrimV|0	1	store	0	open	VARIANT
 vb6_LTrimVar|0	0	handoff-reads:vb6_LTrim	0	open	VARIANT
 vb6_Mid|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_MidB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
-vb6_MidSet|3	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_MidSet|4	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_MidSetV|4	0	handoff-reads:vb6_MidSet	0	open	BSTR
+vb6_MidV|0	1	store	0	open	VARIANT
 vb6_MkDir|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_MsgBox|0	0		0	open	BSTR
 vb6_MsgBox|2	0		0	open	BSTR
@@ -167,6 +191,7 @@ vb6_Name|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_Name|1	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_NumTryParse|0	0		0	open	BSTR
 vb6_NumVal|0	0	handoff-reads:vb6_NumTryParse	0	open	BSTR
+vb6_OctSlot|0	0	handoff-to-plain:vb6_OctW	0	open	VARIANT
 vb6_OctV|0	1	store	0	open	VARIANT
 vb6_Open|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_PA_SetBSTR|2	0		0	open	BSTR
@@ -174,12 +199,14 @@ vb6_Print|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Printer_Print|0	0		0	open	BSTR
 vb6_PrintText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RaiseError|1	1	store	0	open	BSTR
-vb6_Replace|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_Replace|0	0	handoff-reads:vb6_BSTR_FromBSTR	0	open	BSTR
 vb6_Replace|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Replace|2	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Right|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RightB|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_RightV|0	1	store	0	open	VARIANT
 vb6_RmDir|0	0	handoff-reads:vb6_path_from	0	open	BSTR
+vb6_RoundV|0	0	handoff-reads:vb6_VariantNumSameKind	0	open	VARIANT
 vb6_RSet|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RTrim|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_RTrimV|0	1	store	0	open	VARIANT
@@ -195,12 +222,16 @@ vb6_Split|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Split|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_StrComp|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_StrComp|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_StrCompV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
+vb6_StrCompV|1	0		0	open	BSTR
 vb6_StrConv|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_StrConvToByteArray|0	0	handoff-reads:vb6_StringToByteArray	0	open	BSTR
 vb6_StringToByteArray|0	0		0	open	BSTR
 vb6_StrPtr|0	0		0	open	BSTR
 vb6_StrPtrVar|0	0	handoff-reads:vb6_StrPtr	0	open	VARIANT
 vb6_StrReverse|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_StrStr|0	0	handoff-reads:vb6_NumVal	0	open	BSTR
+vb6_StrV|0	1	store	0	open	VARIANT
 vb6_TextFind|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TextFind|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TextFindRev|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -211,6 +242,7 @@ vb6_TimeSet|0	0		0	open	BSTR
 vb6_TimeValue|0	0	handoff-reads:vb6_DateParse	0	open	BSTR
 vb6_Trim|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_TrimV|0	1	store	0	open	VARIANT
+vb6_TryDateValQuiet|0	0	handoff-reads:vb6_TryDateFromStr	0	open	BSTR
 vb6_TypeName|0	0	handoff-to-plain:vb6_Host_TypeNameOf	0	open	VARIANT
 vb6_UCase_str|0	0	handoff-reads:vb6_UCase	0	open	BSTR
 vb6_UCase|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -223,7 +255,7 @@ vb6_UserControl_ScaleXV|0	0	handoff-to-plain:vb6_UserControl_ScaleXRaw	0	open	VA
 vb6_UserControl_ScaleYV|0	0	handoff-to-plain:vb6_UserControl_ScaleYRaw	0	open	VARIANT
 vb6_UserControl_TextHeight|0	0	handoff-reads:vb6_uc_measureText	0	open	BSTR
 vb6_UserControl_TextWidth|0	0	handoff-reads:vb6_uc_measureText	0	open	BSTR
-vb6_Val|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_Val|0	0	handoff-reads:vb6_BSTR_Len;local-copy	0	open	BSTR
 vb6_VarAddV|0	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarAddV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarConcatNullV|2	0	handoff-reads:vb6_BSTR_Free	0	open	BSTR
@@ -235,21 +267,28 @@ vb6_VarDivV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VariantArrayGetVal|0	1	write	0	open	VARIANT
 vb6_VariantArraySet|2	1	write	0	open	VARIANT
 vb6_VariantAssign|1	1	write	0	open	VARIANT
+vb6_VariantCharCode|0	0	handoff-reads:vb6_AscW	0	open	VARIANT
 vb6_VariantConvNum|0	0	handoff-reads:vb6_NumVal	0	open	VARIANT
 vb6_VariantIdentity|0	1	ret	0	open	VARIANT
+vb6_VariantLetOK|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
+vb6_VariantNumSameKind|0	0		0	open	VARIANT
 vb6_VariantPackBorrow|0	0	handoff-to-plain:vb6_ComPackArrayOut	0	open	VARIANT
+vb6_VariantRequireScalar|0	0		0	open	VARIANT
 vb6_VariantSetCopyChecked|0	1	ret	0	open	VARIANT
 vb6_VariantString|0	1	store	0	open	BSTR
 vb6_VariantToBool|0	1	store	0	open	VARIANT
 vb6_VariantToByteArray|0	0	handoff-reads:vb6_StringToByteArray	0	open	VARIANT
-vb6_VariantToDouble|0	0	handoff-reads:vb6_Val	0	open	VARIANT
+vb6_VariantToDouble|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
 vb6_VariantToLong|0	1	store	0	open	VARIANT
 vb6_VariantToLongPtr|0	1	write	0	open	VARIANT
 vb6_VariantToObjectVal|0	0		0	open	VARIANT
 vb6_VariantToObjectValChecked|0	0	handoff-reads:vb6_VariantToObjectVal	0	open	VARIANT
 vb6_VariantToSafeArray1D|0	0		0	open	VARIANT
+vb6_VariantToSafeArray1DJoin|0	0		0	open	VARIANT
 vb6_VariantToSafeArray1DStrict|0	0		0	open	VARIANT
 vb6_VariantToString|0	0	handoff-reads:vb6_CStr	0	open	VARIANT
+vb6_VarLogicNullVB|1	1	write	0	open	VARIANT
+vb6_VarLogicNullVB|2	1	write	0	open	VARIANT
 vb6_VarMulV|0	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarMulV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarNegV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
@@ -257,14 +296,20 @@ vb6_VarNotV|0	0	handoff-to-plain:vb6_VariantLong	0	open	VARIANT
 vb6_VarSubV|0	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarSubV|1	0	handoff-reads:vb6_VarArith	0	open	VARIANT
 vb6_VarType|0	0		0	open	VARIANT
+vb6_VCmpNullVSlotVal|1	1	write	0	open	VARIANT
+vb6_VCmpNullVVal|0	1	write	0	open	VARIANT
+vb6_VCmpNullVVal2|0	1	write	0	open	VARIANT
+vb6_VCmpNullVVal2|1	1	write	0	open	VARIANT
 vb6_Write|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 # --- 借用轴（返回侧）：这一枚出口交出去的指针是借来的，不归调用方所有 ⇒ 不许放它 ---
 [borrow] vb6_ErrDescription
+[borrow] vb6_ErrHelpFile
 [borrow] vb6_ErrSource
 [borrow] vb6_ho_variantToBstr
 # --- 返回侧所有权：owned = 这一枚交出去的是**新造且归调用方所有**（调用方可以放它）---
 [own] vb6_AbsV VARIANT
+[own] vb6_AmpStr BSTR
 [own] vb6_App_EXEName BSTR
 [own] vb6_App_HelpFile BSTR
 [own] vb6_App_Path BSTR
@@ -311,6 +356,8 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_DecimalToBSTR BSTR
 [own] vb6_Dir BSTR
 [own] vb6_Environ BSTR
+[own] vb6_ErrDefaultDescription BSTR
+[own] vb6_ErrorFunc BSTR
 [own] vb6_FileBoolText BSTR
 [own] vb6_FileDateText BSTR
 [own] vb6_FileLongText BSTR
@@ -324,9 +371,16 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_FormatPercent BSTR
 [own] vb6_GetSetting BSTR
 [own] vb6_Hex BSTR
+[own] vb6_HexByte BSTR
+[own] vb6_HexInt BSTR
+[own] vb6_HexLng64 BSTR
+[own] vb6_HexLngPtr BSTR
+[own] vb6_HexSlot BSTR
+[own] vb6_HexW BSTR
 [own] vb6_InputB BSTR
 [own] vb6_InputBox BSTR
 [own] vb6_InputString BSTR
+[own] vb6_InStrV VARIANT
 [own] vb6_IntV VARIANT
 [own] vb6_Join BSTR
 [own] vb6_LCase BSTR
@@ -335,6 +389,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_LeftB BSTR
 [own] vb6_LenBV VARIANT
 [own] vb6_LenV VARIANT
+[own] vb6_LikeNullV VARIANT
 [own] vb6_LineInput BSTR
 [own] vb6_LoadResString VARIANT
 [own] vb6_LSet BSTR
@@ -345,7 +400,15 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_MidB BSTR
 [own] vb6_MonthName BSTR
 [own] vb6_NumToBSTRDefault BSTR
+[own] vb6_ObjectScalarStr BSTR
+[own] vb6_ObjectScalarVariant VARIANT
 [own] vb6_Oct BSTR
+[own] vb6_OctByte BSTR
+[own] vb6_OctInt BSTR
+[own] vb6_OctLng64 BSTR
+[own] vb6_OctLngPtr BSTR
+[own] vb6_OctSlot BSTR
+[own] vb6_OctW BSTR
 [own] vb6_PA_GetBSTR BSTR
 [own] vb6_Partition BSTR
 [own] vb6_Printer_DeviceName BSTR
@@ -353,18 +416,21 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_Replace BSTR
 [own] vb6_Right BSTR
 [own] vb6_RightB BSTR
+[own] vb6_RoundV VARIANT
 [own] vb6_RSet BSTR
 [own] vb6_RTrim BSTR
 [own] vb6_Space BSTR
 [own] vb6_Spc BSTR
 [own] vb6_Str BSTR
 [own] vb6_StrBool BSTR
+[own] vb6_StrCompV VARIANT
 [own] vb6_StrConv BSTR
 [own] vb6_StrConvFromByteArray BSTR
 [own] vb6_StrDbl BSTR
 [own] vb6_String BSTR
 [own] vb6_StrReverse BSTR
 [own] vb6_StrSng BSTR
+[own] vb6_StrStr BSTR
 [own] vb6_Tab BSTR
 [own] vb6_Trim BSTR
 [own] vb6_TypeName BSTR
@@ -385,6 +451,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_VariantLongLong VARIANT
 [own] vb6_VariantMissing VARIANT
 [own] vb6_VariantNull VARIANT
+[own] vb6_VariantNumSameKind VARIANT
 [own] vb6_VariantSByte VARIANT
 [own] vb6_VariantSingle VARIANT
 [own] vb6_VariantToString BSTR
@@ -392,30 +459,40 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_VariantULong VARIANT
 [own] vb6_VariantULongLong VARIANT
 [own] vb6_VarLogicNullV VARIANT
+[own] vb6_VarLogicNullVB VARIANT
 [own] vb6_VarMulV VARIANT
 [own] vb6_VarNegV VARIANT
 [own] vb6_VarNotV VARIANT
 [own] vb6_VarSubV VARIANT
 [own] vb6_VCmpNullV VARIANT
+[own] vb6_VCmpNullVSlotVal VARIANT
+[own] vb6_VCmpNullVVal VARIANT
+[own] vb6_VCmpNullVVal2 VARIANT
 [own] vb6_WeekdayName BSTR
 # --- 返回侧所有权：alias = 交出去的是**别名**（指着调用方的内存或一个全局）⇒ 不许放它 ---
 [alias] vb6_CDec VARIANT
 [alias] vb6_ErrDescription BSTR
+[alias] vb6_ErrHelpFile BSTR
 [alias] vb6_ErrSource BSTR
 [alias] vb6_HexV VARIANT
 [alias] vb6_IIfBSTR BSTR
 [alias] vb6_IIfVariant VARIANT
 [alias] vb6_LCaseV VARIANT
+[alias] vb6_LeftV VARIANT
 [alias] vb6_LoadResData VARIANT
 [alias] vb6_LoadResPicture VARIANT
 [alias] vb6_LTrimV VARIANT
+[alias] vb6_MidV VARIANT
 [alias] vb6_OctV VARIANT
+[alias] vb6_RightV VARIANT
 [alias] vb6_RTrimV VARIANT
+[alias] vb6_StrV VARIANT
 [alias] vb6_TrimV VARIANT
 [alias] vb6_UCaseV VARIANT
 [alias] vb6_VarConcatNullV VARIANT
 [alias] vb6_VarConcatNullVV VARIANT
 [alias] vb6_VariantArray VARIANT
+[alias] vb6_VariantArrayCopy VARIANT
 [alias] vb6_VariantArrayGet VARIANT
 [alias] vb6_VariantArrayGetND VARIANT
 [alias] vb6_VariantArrayGetVal VARIANT
@@ -423,6 +500,8 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [alias] vb6_VariantFromStackVARIANT VARIANT
 [alias] vb6_VariantIdentity VARIANT
 [alias] vb6_VariantObject VARIANT
+[alias] vb6_VariantObjectBorrowed VARIANT
+[alias] vb6_VariantObjectTransfer VARIANT
 [alias] vb6_VariantSetCopyChecked VARIANT
 [alias] vb6_VariantString VARIANT
 # --- 消费轴（账 #463 §B164 研究新增）：消费者**自己放掉**自己的形参的那几格 ---
@@ -436,8 +515,12 @@ vb6_IIfBSTR|1	1	vb6_BSTR_Free	truepart
 vb6_IIfBSTR|2	1	vb6_BSTR_Free	falsepart
 vb6_IIfVariant|1	1	vb6_VariantClear	truepart
 vb6_IIfVariant|2	1	vb6_VariantClear	falsepart
+vb6_LikeX|0	1	vb6_BSTR_Free	source
+vb6_LikeX|1	1	vb6_BSTR_Free	pattern
 vb6_LSetFree|0	0	vb6_BSTR_Free	str
+vb6_MidSetV|0	0	vb6_VariantClear	target
 vb6_StrFromNumText|0	0	SysFreeString	num
 vb6_VarConcatNullV|2	0	vb6_BSTR_Free	sa
 vb6_VarConcatNullV|3	0	vb6_BSTR_Free	sb
 vb6_VariantAssign|0	0	vb6_VariantClear	dst
+vb6_VariantSetNothing|0	0	vb6_VariantClear	v

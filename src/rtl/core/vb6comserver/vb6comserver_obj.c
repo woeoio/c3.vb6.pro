@@ -284,6 +284,9 @@ static HRESULT STDMETHODCALLTYPE ComObj_GetIDsOfNames(vb6_ComObject* self, REFII
     return (cNames > 0 && rgDispId[0] != DISPID_UNKNOWN) ? S_OK : DISP_E_UNKNOWNNAME;
 }
 
+/* 前向声明：默认成员登记面的反查（定义在本文件后面的 §11.285 续 那一段）。 */
+const wchar_t* vb6_ClassDefaultMemberOf(void* obj);
+
 static HRESULT STDMETHODCALLTYPE ComObj_Invoke(vb6_ComObject* self, DISPID dispIdMember, 
     REFIID riid, LCID lcid, WORD wFlags, DISPPARAMS* pDispParams, 
     VARIANT* pVarResult, EXCEPINFO* pExcepInfo, UINT* puArgErr)
@@ -317,6 +320,23 @@ static HRESULT STDMETHODCALLTYPE ComObj_Invoke(vb6_ComObject* self, DISPID dispI
         }
     }
     if (!method && putFallback) method = putFallback;
+    /* §11.285 续: 晚绑定 `o(args)` 那一形走的是 DISPID_VALUE(0)。工程类实例的
+     * 成员表按 driver 分的 dispid 登记，默认成员不一定拿到 0（EXE 不发 coclass 表），
+     * 所以 dispid 对不上时按登记面给出的默认成员名再找一次。真机 P347 I06：
+     * `v = o(2)`（o 里是带参默认成员的具名类）答 3[20]；接口实现类（I04）里
+     * 类本身没有这个成员名 ⇒ 仍是不命中 ⇒ 438。 */
+    if (!method && dispIdMember == 0) {
+        const wchar_t* defNm285 = vb6_ClassDefaultMemberOf((void*)self);
+        if (defNm285 && defNm285[0]) {
+            for (int i = 0; i < self->desc->methodCount; i++) {
+                if (self->desc->methods[i].name
+                    && wcscmp(self->desc->methods[i].name, defNm285) == 0) {
+                    method = &self->desc->methods[i];
+                    break;
+                }
+            }
+        }
+    }
     // Fallback: if no invkind match, try first dispid match (put 方向不再借用读臂)
     if (!method && !(wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF))) {
         for (int i = 0; i < self->desc->methodCount; i++) {
@@ -783,6 +803,47 @@ const vb6_CoClassDesc* vb6_FindProjectClassDesc(const void* inst) {
     if (!inst) return NULL;
     for (i = 0; i < vb6_ProjClassScanLimit(); i++)
         if (g_vb6_projClass[i].inst == inst) return g_vb6_projClass[i].desc;
+    return NULL;
+}
+
+/* §11.285（续，第三百零三刀）: 工程类的「默认成员」登记面。
+ * 宿主工程类实例没有 IDispatch 的 DISPID_VALUE 通道（EXE 也不发 coclass 方法表），
+ * 而真机（P342 G01 / P343 K01）对 `As Object` 持有的**带默认成员**的工程类实例，
+ * `v = dObj` 取回的是默认成员的值（42）、err=0。
+ * 入口点按 driver 扫出的 classDefaultMembers 表逐条登记（类名 → 成员原名），
+ * vb6_ClassDefaultMemberOf 再用实例反查（宿主登记表里已存了实例 → 描述符）。 */
+#define VB6_CLSDEF_MAX 64
+static struct { char cls[64]; wchar_t member[128]; } g_clsDefaultMember[VB6_CLSDEF_MAX];
+static int g_clsDefaultMemberCount = 0;
+
+void vb6_RegisterClassDefaultMember(const char* cls, const wchar_t* member) {
+    if (!cls || !cls[0] || !member || !member[0]) return;
+    if (g_clsDefaultMemberCount >= VB6_CLSDEF_MAX) return;
+    /* 重复登记（多入口模板 / 同一类名）就地覆盖，不占第二行。 */
+    for (int i = 0; i < g_clsDefaultMemberCount; i++) {
+        if (_stricmp(g_clsDefaultMember[i].cls, cls) == 0) {
+            wcsncpy_s(g_clsDefaultMember[i].member, 128, member, _TRUNCATE);
+            return;
+        }
+    }
+    strncpy_s(g_clsDefaultMember[g_clsDefaultMemberCount].cls, 64, cls, _TRUNCATE);
+    wcsncpy_s(g_clsDefaultMember[g_clsDefaultMemberCount].member, 128, member, _TRUNCATE);
+    g_clsDefaultMemberCount++;
+}
+
+/* 实例 → 默认成员名；答 NULL = 不是工程类实例 / 该类没有默认成员。
+ * 只认本 RTL 的 ComObject 包装器（`As Object` 那一档拿到的是它，不是类实例）——
+ * 静态类变量带默认成员的读取在发码侧就解析成 getter，不经过这里。 */
+const wchar_t* vb6_ClassDefaultMemberOf(void* obj) {
+    const vb6_CoClassDesc* d;
+    if (!obj) return NULL;
+    if (!vb6_ComObject_GetInstance(obj)) return NULL;   /* 非本 RTL 包装器 ⇒ 不认 */
+    d = ((vb6_ComObject*)obj)->desc;
+    if (!d || !d->classVariable) return NULL;
+    for (int i = 0; i < g_clsDefaultMemberCount; i++) {
+        if (_stricmp(g_clsDefaultMember[i].cls, d->classVariable) == 0)
+            return g_clsDefaultMember[i].member;
+    }
     return NULL;
 }
 

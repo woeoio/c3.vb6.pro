@@ -40,9 +40,13 @@ if ($nTagDef -ne 1) { $bad += ("R1 tagger definitions = " + $nTagDef + " (want 1
 # 五个 tag site 都是同一类（从 CreateObject 返回的对象），不是漏改：
 # 内置对象的 TypeName 也必须答 "Dictionary"/"RegExp"/"FileSystemObject"，与真组件一致。
 # 判据跟着事实改，但只改这两条计数，R2..R5 不动。
+# 【第 349 刀】第六个 tag site：vb6_NewObjectClsid（`Dim rs As New Recordset` 那条腿，
+# 按 CLSID 建对象）也要登记类名 —— filterList 的 `If TypeName(rs) <> "Recordset"` 是类型门，
+# 答 "Object" 时整条加载静默退出。这一处交的是 VB 类名（className 形参），不再是 ProgID 尾段。
+# 判据：1 定义 + 6 tag site = 7。
 $nTagUse = @([regex]::Matches($com, 'vb6_ComRememberProgID\s*\(')).Count
-if ($nTagUse -ne 6) {
-    $bad += ("R1 CreateObject tag sites = " + ($nTagUse - 1) + " (want 5: 内置 RegExp + 内置 Dictionary + 内置 FileSystemObject + local ComLib + CoCreateInstance)")
+if ($nTagUse -ne 7) {
+    $bad += ("R1 CreateObject tag sites = " + ($nTagUse - 1) + " (want 6: 内置 RegExp + 内置 Dictionary + 内置 FileSystemObject + local ComLib + CoCreateInstance + NewObjectClsid)")
 }
 # ---- R2: the ProgID's last segment (the coclass name), not the whole ProgID ----
 if (-not $com.Contains("wcsrchr(progId, L'.')")) {

@@ -155,6 +155,10 @@ void CCodeGen::visit(MemberAccessExpr& node) {
     c3StatSplit(18, _c3sMem);   // mGen
 #include "backend/detail/expr/cgen_expr_member_voidptr_com.inc"
     c3StatSplit(19, _c3sMem);   // mVoid
+    // §11.282 (第三百刀): 对象**槽**（数组元素 `a(0)` / 返 `As Object` 的零参过程 `F()`）
+    // 上的晚绑定成员读 —— 接在 class_fallback 的 else-if 链里（`receiverIsFormValue090`
+    // 之后），因为「接收者静态类型是窗体」那条专档（`GetOwnerForm().hWnd` ⇒
+    // `vb6_GetControlHwnd(...)`）就在链上：抢先接就是 CI 的 form_value_hwnd 红。
 #include "backend/detail/expr/cgen_expr_member_class_fallback.inc"
 }
 

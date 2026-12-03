@@ -339,7 +339,9 @@ void CCodeGen::visit(WithMemberExpr& node) {
             }
         }
         // .Property → 设置COM标记，让下游(IndexOrCallExpr/AssignmentStmt)处理
-        comObjExpr_ = tempVar;
+        // §11.282 (第三百刀): 主体是 Object 槽时接收者先过「已设」闸（Nothing ⇒ 91）。
+        comObjExpr_ = info.objSlotSubject
+            ? "(void*)vb6_ObjectRequireSet((void*)(" + tempVar + "))" : tempVar;
         comMemberName_ = node.memberName;
         isComMarker_ = true;
         isEarlyBoundCom_ = false;
@@ -489,7 +491,8 @@ void CCodeGen::visit(WithMemberExpr& node) {
         // .Y of BSTR-结构体类型). 与 WithObjKind::COMObject case (line ~3362)
         // 行为一致 — 走 COM marker 通道让 resolveComValue("Object") 在链式
         // 外层自然展开为 vb6_ComGetObjectProp.
-        comObjExpr_ = tempVar;
+        comObjExpr_ = info.objSlotSubject
+            ? "(void*)vb6_ObjectRequireSet((void*)(" + tempVar + "))" : tempVar;
         comMemberName_ = node.memberName;
         isComMarker_ = true;
         isEarlyBoundCom_ = false;
@@ -505,10 +508,10 @@ void CCodeGen::visit(WithMemberExpr& node) {
             if (memLower == "description") { lastExpr_ = "vb6_ErrDescription()"; return; }
             if (memLower == "source")      { lastExpr_ = "vb6_ErrSource()";      return; }
             if (memLower == "lastdllerror") { lastExpr_ = "vb6_ErrLastDllError()";       return; }
-            if (memLower == "helpfile")    { lastExpr_ = "(BSTR)0";              return; }
-            if (memLower == "helpcontext") { lastExpr_ = "0";                    return; }
+            if (memLower == "helpfile")    { lastExpr_ = "vb6_ErrHelpFile()";    return; }
+            if (memLower == "helpcontext") { lastExpr_ = "vb6_ErrHelpContext()"; return; }
             if (memLower == "clear")       { lastExpr_ = "vb6_ErrClear()";       return; }
-            if (memLower == "raise")       { lastExpr_ = "vb6_ErrRaise";         return; }
+            if (memLower == "raise")       { lastExpr_ = "vb6_ErrRaiseEx";       return; }
         }
         // Fallback: unknown builtin member
         lastExpr_ = "/* With " + bn + "." + node.memberName + " */ 0";

@@ -1,0 +1,5 @@
+Type=Exe
+Module=B298Main; B298Main.bas
+Startup="Sub Main"
+ExeName32="B298Res.exe"
+Name="B298Res"

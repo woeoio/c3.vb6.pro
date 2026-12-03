@@ -5,7 +5,7 @@
     std::vector<bool> actuallyPassedParams;
 
     // P14.3.3: 命名参数位置展开 - 按参数名映射到正确位置
-    if (!node.named.empty() && !calleeParams.empty()) {
+    if (!node.named.empty() && !calleeParams.empty() && callee != "vb6_Replace") {
         // Build name->index map from callee params (case-insensitive)
         std::unordered_map<std::string, size_t> paramMap;
         for (size_t i = 0; i < calleeParams.size(); i++) {
@@ -217,6 +217,14 @@
                     && cParamClassPtrType(calleeParams[pi]).empty()) {
                     // 同 arg_emit 那一处: 装箱只走 boxToVariant 这一权威 (见该处注释)
                     argVal = boxToVariant(named.value.get(), argVal);
+                }
+                // 账 #305 §11.160 (第一百七十七刀): 具名实参走同一位出口
+                // (ByVal Currency 形参在调用点折数)。applyByRef 已给它加过 &，
+                // 那形 isByVal=false ⇒ 出口原样退回。
+                if (pi < calleeParams.size()) {
+                    argVal = currencyByValArgWrap(named.value.get(), argVal,
+                                                  calleeParams[pi].type,
+                                                  calleeParams[pi].isByVal);
                 }
                 if (pi < orderedArgs.size()) {
                     orderedArgs[pi] = std::move(argVal);

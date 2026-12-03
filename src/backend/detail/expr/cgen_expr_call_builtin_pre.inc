@@ -1,4 +1,4 @@
-// cgen_expr_call_builtin_pre.inc - visit(IndexOrCallExpr&) 函数体片段：内置函数前置拦截（IIf / VarPtr / TypeName(Me) / Choose / Array / IsMissing / Len）
+﻿// cgen_expr_call_builtin_pre.inc - visit(IndexOrCallExpr&) 函数体片段：内置函数前置拦截（IIf / VarPtr / TypeName(Me) / Choose / Array / IsMissing / Len）
 // 由 src/backend/expr/cgen_expr_call.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 300~620 行，逐行未改。
 
@@ -31,6 +31,33 @@
         }
     }
 
+    // §11.223 (第二百四十一刀): `Error(n)` —— 这一段自己把整个调用发完（与上面 If/IIf 同形）。
+    // 为什么不在 fixup 里改装 args：`Error` 在语义层没有符号，参数表空 ⇒ 走到 fixup 时
+    // args 已被清空，改不到那一格（实测：改写没生效）。
+    // 号按 VB6 的 CLng 语义收（真机 .temp/k231p/P340/P343/P345/P346）：
+    //   Variant → vb6_CLngV（Null 报 94、"abc" 报 13、Empty = 0）；
+    //   String  → vb6_CLngBSTR（"" 也报 13）；
+    //   数值档 → vb6_CLng((double)(x))（银行家舍入：11.6→12 / 0.5→0）。
+    // ⚠ 不能一把棱用 `vb6_CLng(x)` 宏：BSTR 在 C 里是 `wchar_t*`，_Generic 只看指针类型，
+    // 落到 default 把地址当号 ⇒ `Error("abc")` 报 6 而不是 13（实测过）。
+    if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
+        && node.positional.size() == 1) {
+        auto& identErr = static_cast<IdentifierExpr&>(*node.callee);
+        std::string errLower = identErr.name;
+        std::transform(errLower.begin(), errLower.end(), errLower.begin(), ::tolower);
+        if (errLower == "error") {
+            emitExpr(*node.positional[0]);
+            std::string errArg = std::move(lastExpr_);
+            switch (inferExprType(*node.positional[0])) {
+                case Vb6Type::Variant: errArg = "vb6_CLngV(" + errArg + ")"; break;
+                case Vb6Type::String:  errArg = "vb6_CLngBSTR(" + errArg + ")"; break;
+                default:               errArg = "vb6_CLng((double)(" + errArg + "))"; break;
+            }
+            lastExpr_ = "vb6_ErrorFunc(" + errArg + ")";
+            return;
+        }
+    }
+
     // P14.2.4: IIf特殊处理 - 调用类型化RTL函数(函数调用语义确保两个分支都求值,符合VB6规范)
     if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr && node.positional.size() == 3) {
         auto& ident = static_cast<IdentifierExpr&>(*node.callee);
@@ -40,7 +67,22 @@
             emitExpr(*node.positional[0]);
             std::string cond = std::move(lastExpr_);
             // VB6 True=-1, C needs explicit !=0
-            cond = "((" + cond + ") != 0)";
+            //
+            // §11.256 (第二百七十四刀): 条件位与 If/Do 同一口径 —— **Null 当假**。
+            // 真机 P283（`.temp/k256p`）: `IIf(Null,1,2)` / `IIf((Trim(Null)=""),1,2)` /
+            // `IIf(x,1,2)`（x=Null）全答 **2**；旧形把 Variant 当裸标量比 `struct != 0`
+            // （实测 4 条 C2088 编不过），命中的那一支也错成真支。
+            // 判据只问两枚既有入口：§11.255 的装箱（Null 字面量 / 比较站 / 逻辑站）与
+            // §11.255 的条件位（Variant 槽）。都不命中才落回原来的 `!= 0`（逐字节不变）。
+            {
+                const std::string condBox = nullGuardBoxV255(node.positional[0].get(), cond);
+                if (!condBox.empty()) {
+                    cond = "vb6_VariantToBool(" + condBox + ")";
+                } else {
+                    const std::string condTruth = conditionTruthExpr(cond, node.positional[0].get());
+                    cond = (condTruth == cond) ? ("((" + cond + ") != 0)") : condTruth;
+                }
+            }
             emitExpr(*node.positional[1]);
             std::string trueVal = std::move(lastExpr_);
             emitExpr(*node.positional[2]);
@@ -101,7 +143,14 @@
                 const bool iifBstrAny = isBstrResult(trueVal) || isBstrResult(falseVal);
                 const bool iifNarrowDiff =
                     isNarrowIntExpr(node.positional[1].get()) != isNarrowIntExpr(node.positional[2].get());
-                if (!iifBstrAny && (iifNarrowDiff || iifIsNullLit(1) || iifIsNullLit(2))) {
+                // §11.257 (第二百七十五刀): 任一支是 **Boolean** 也要走 Variant 那一形 ——
+                // 真机 P286 读数：`IIf(1, True, False)` = Boolean True、`IIf(1, True, 1)` = True，
+                // 而 Long 那一形把 Boolean 压成 -1（打出来是 "-1"）。
+                // 口径与上面那一段同一句：「IIf 答被选中那一支自己的子类型」。
+                const bool iifBoolAny =
+                    (node.positional[1] && inferExprType(*node.positional[1]) == Vb6Type::Boolean)
+                    || (node.positional[2] && inferExprType(*node.positional[2]) == Vb6Type::Boolean);
+                if (!iifBstrAny && (iifNarrowDiff || iifBoolAny || iifIsNullLit(1) || iifIsNullLit(2))) {
                     lastExpr_ = "vb6_IIfVariant(" + cond + ", "
                         + wrapVariantValue(node.positional[1].get(), trueVal) + ", "
                         + wrapVariantValue(node.positional[2].get(), falseVal) + ")";
@@ -646,6 +695,32 @@
         }
     }
 
+    // §11.279 (第二百九十七刀): Abs / Int / Fix / Sgn / Hex / Oct / LenB(静态 Object) ——
+    // 真机 P330 十三格：Nothing ⇒ **91**、活对象 ⇒ **450**，值交回空档
+    // （Abs/Int/Fix/Sgn/LenB 答 0，Hex/Oct 答**空串**）。旧形把 void* 当
+    // double/long/BSTR 用：Abs/Int/Fix 是 C2440（无法从 void* 转为 double），
+    // LenB 是 C2036（void 大小未知）—— 本机实测 K330 就是这两串红。
+    //
+    // ⚠ 这一块必须排在 `if (lenLower == "len")` 那层**外面**（它管的不止 Len）。
+    if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
+        && node.named.empty() && node.positional.size() == 1 && node.positional[0]) {
+        auto& ni279 = static_cast<IdentifierExpr&>(*node.callee);
+        std::string fn279 = ni279.name;
+        std::transform(fn279.begin(), fn279.end(), fn279.begin(), ::tolower);
+        const char* st279 = (fn279 == "abs" || fn279 == "int" || fn279 == "fix")
+                                ? "vb6_ObjectScalarDouble((void*)("
+                            : (fn279 == "sgn" || fn279 == "lenb")
+                                ? "vb6_ObjectScalarLong((void*)("
+                            : (fn279 == "hex" || fn279 == "oct")
+                                ? "vb6_ObjectScalarStr((void*)("
+                                : nullptr;
+        if (st279 && isObjectValueSlot(node.positional[0].get())) {
+            emitExpr(*node.positional[0]);
+            lastExpr_ = std::string(st279) + lastExpr_ + "))";
+            return;
+        }
+    }
+
     // Fix 038: Len(udt) → sizeof(udt) — VB6 Len on UDT returns size in bytes.
     // vb6_Len is declared as int32_t vb6_Len(BSTR), so passing a UDT causes C2440.
     // Must intercept BEFORE callee mapping to vb6_Len.
@@ -667,6 +742,15 @@
                     return;
                 }
             }
+            // §11.277 (第二百九十五刀): Len(静态 Object) —— 真机 P326 G06/G07：Nothing ⇒ 91、
+            // 活对象 ⇒ 450，长度交回 0。旧形把对象指针当 BSTR 读长度（1207963776 那种垃圾）。
+            // 判据与转换函数那一站同一句：按名表认 Object（inferExprType 对静态 Object 变量
+            // 答的不是 Object，所以这里不能问类型）。
+            if (isObjectValueSlot(node.positional[0].get())) {
+                emitExpr(*node.positional[0]);
+                lastExpr_ = "vb6_ObjectScalarLen((void*)(" + lastExpr_ + "))";
+                return;
+            }
             // VB6 口径 (真 VB6 实测): Len 的实参不是 String 就必须**能落到变量上** ——
             // 非 String 的 Len 取的是"存储宽度", 字面量没有存储宽度可言, 真 VB6 直接
             // 编译错误 "Variable required - can't assign to this expression"
@@ -674,7 +758,12 @@
             // 此前 C3 静默把它字符串化再数字符 (Len(1234)=4 纯属巧合, Len(234.5)=5)。
             if (node.positional[0]->kind == ASTNodeKind::LiteralExpr) {
                 auto& lit44 = static_cast<LiteralExpr&>(*node.positional[0]);
-                if (lit44.literalKind != LiteralKind::String) {
+                // §11.259 (第二百七十七刀): `Null` 不是「数值/日期字面量」——
+                // 真机 `n = Len(Null)` 是 **Null / Err 0**（P292 F1；Len 收到 Variant 按 String
+                // 看的那条口径，见 vb6_LenV）。以前这一行把它当「没有存储宽度的字面量」
+                // 硬报 VB4001 ⇒ 合法语句编译不过。
+                if (lit44.literalKind != LiteralKind::String
+                    && lit44.literalKind != LiteralKind::Null) {
                     // 复用既有的 CodeGenUnsupportedFeature (4001): 不新增诊断号位。
                     diag_.error(DiagnosticID::CodeGenUnsupportedFeature, node.positional[0]->loc,
                         "Len argument must be a variable or a String expression; "

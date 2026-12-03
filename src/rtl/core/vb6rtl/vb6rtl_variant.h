@@ -203,12 +203,12 @@ static inline vb6_VARIANT vb6_VariantDate(double val) {
 // 夹具 tests/dict_native 的 d121: ccur=5, 真组件 6)。这一档按 VB6 的 10000 倍定点
 // 换回 VT_CY —— 口径与 COM 实参那一站 (vb6com_pack.c 的 vb6_ComPackCur) 同一份,
 // 读取端 (ToDouble/ToLong/CStr/Format/比较/COM 包与拆) 本来就有 vtCurrency 臂。
-// 不用 llround 是为了本头不引入 <math.h>: 生成码到处 include 它。
+// 定标口径只有一位主人: vb6rtl_base.h 的 vb6_CurrencyScale (§11.159)。改前这里自己写了
+// `(int64_t)(scaled +/- 0.5)`, 与 vb6_CCur / vb6_ComPackCur 一样舍的是乘积 —— 三个站各写一遍。
 static inline vb6_VARIANT vb6_VariantCur(double val) {
     vb6_VARIANT v; memset(&v, 0, sizeof(v));
-    const double scaled = val * 10000.0;
     v.vt = vb6_vtCurrency;
-    v.cyVal = (int64_t)(scaled < 0 ? scaled - 0.5 : scaled + 0.5);
+    v.cyVal = vb6_CurrencyScale(val);
     return v;
 }
 
@@ -229,10 +229,31 @@ static inline vb6_VARIANT vb6_VariantBool(int16_t val) {
 // 为什么声明在本文件、定义在 vb6rtl_array.c: 伞头里 variant.h 排在 array.h **之前**（那边的
 // vb6_VariantFromUdtBytes 注释记着这条顺序），这里看不见 elemtype 枚举与两套描述符。
 int32_t vb6_SaVtOfArrayPtr(const void* arr);
+/* 账 §11.179 (第一百九十六刀): 装箱口。1D → 深拷一份副本 (带 OWNED 标记, 随 Variant 销毁);
+   ND / 真 SAFEARRAY → 照旧借用。声明在本文件、定义在 vb6rtl_array.c, 与上面那枚同一个理由。 */
+vb6_VARIANT vb6_VariantArrayCopy(void* _arr);
+/* 账 §11.180 (第一百九十七刀): 带元素档的装箱口 —— 描述符不在 (ReDim 之前的动态数组 /
+   Erase 之后) 时按**声明**那一档写标签。参差与上面那一枚同住 vb6rtl_array.c。 */
+vb6_VARIANT vb6_VariantArrayTyped(void* _arr, int32_t elemEnum);
+/* 账 §11.182 (第一百九十九刀): 同一形, 但**不深拷** —— 描述符在时按借用 (vb6_VariantArray,
+   与上一枚之前每一站的旧行为一字相同), 不在时按声明那一档写标签。给九枚**只读谓词**的
+   实参站 (VarType/TypeName/IsArray/…) 用: 那些形参是按值 vb6_VARIANT, 谁也不会 Clear,
+   深拷出来的副本会漏 (同一理由见 vb6_VariantBorrowFromValue 那段话)。 */
+vb6_VARIANT vb6_VariantArrayBorrowTyped(void* _arr, int32_t elemEnum);
 static inline vb6_VARIANT vb6_VariantArray(void* _arr) {
     vb6_VARIANT v; memset(&v, 0, sizeof(v));
     v.vt = (vb6_vartype)vb6_SaVtOfArrayPtr(_arr); v.parray = (struct vb6_SafeArray1D*)_arr; return v;
 }
+
+/* 账 §B161 补 (filterList 刀): ByRef Variant 数组实参的**回写**口。
+
+   VB6 里 `Sub push(ary, Value)` 里的 `ReDim Preserve ary(...)` 改的就是调用方那一枚
+   （filterList 源码原话：this modifies parent ary object）。C 侧装箱走的是
+   vb6_VariantArrayCopy（深拷副本），被调方 ReDim 的是**副本** —— 调用行之后必须把
+   副本里的描述符交回调用方槽，否则调用方的数组永不长大（实测 filterList：列头空、0 行）。
+   交回即转移所有权：旧描述符若与新的不是同一枚就销毁（副本档恒不是），
+   被调方把数组 Erase 掉时 fresh 为 NULL，调用方槽也跟着置空 —— 与 VB6 同口径。 */
+void vb6_VariantArrayWriteBack(vb6_VARIANT* v, struct vb6_SafeArray1D** slot);
 
 // Fix 024: Variant containing a Byte (VT_UI1)
 static inline vb6_VARIANT vb6_VariantByte(uint8_t val) {
@@ -357,7 +378,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     float:                vb6_VariantSingle, \
     double:               vb6_VariantDouble, \
     wchar_t*:             vb6_VariantString, \
-    struct vb6_SafeArray1D*: vb6_VariantArray, \
+    struct vb6_SafeArray1D*: vb6_VariantArrayCopy, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
     vb6_VARIANT:          vb6_VariantIdentity, \
@@ -380,7 +401,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     float:                vb6_VariantSingle, \
     double:               vb6_VariantDouble, \
     wchar_t*:             vb6_VariantString, \
-    struct vb6_SafeArray1D*: vb6_VariantArray, \
+    struct vb6_SafeArray1D*: vb6_VariantArrayCopy, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
     vb6_VARIANT:          vb6_VariantIdentity, \
@@ -455,6 +476,13 @@ void vb6_VariantArraySet(vb6_VARIANT* v, int32_t index, vb6_VARIANT val);
 // 上下界与错误 9 由 vb6rtl_array.h 那唯一一枚 vb6_SaNdElemPtr 管。
 vb6_VARIANT vb6_VariantArrayGetND(vb6_VARIANT* v, int32_t rank, ...);
 void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...);
+// filterList 刀: 「槽(下标…)」的运行期判档读 —— 槽是**对象**时按 VB6 语义走
+// 默认成员调用 + 默认属性值 (`rs("name")`)，否则走上面的数组读。
+// 只在**下标档不是数值**（Variant / Unknown）时由 variantSlotElemRead 发出。
+// argc/idxs 两条并行: idxs 是转成 Long 的那一份 (数组用), args_void 是打包的
+// ComPackValue 数组 (默认成员调用用) —— 同一组实参的两副面孔。
+vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_void,
+                                    const int32_t* idxs);
 // Fix 084f: Variant 数组嵌套索引按值版本 — vGateway(lIdx)(0) 中内层
 // vb6_VariantArrayGet(&vGateway, lIdx) 返回 vb6_VARIANT 值(非左值无法取地址),
 // 此函数按值接收后再按索引取元素, 替代非法的 (vb6_VARIANT){...} 复合字面量.
@@ -581,6 +609,12 @@ vb6_VARIANT vb6_VarNotV(vb6_VARIANT a);
 // C30-11 第六十五刀: 比较符的 Null 传播 —— 任一侧槽是 Null ⇒ 整枚 Null；
 // 否则就是已算好的布尔结果（VB6 True = -1）。读数 .temp/null/oracle_ops.vbs O5..O10。
 vb6_VARIANT vb6_VCmpNullV(vb6_VARIANT* a, vb6_VARIANT* b, int32_t cond);
+// §11.254 (第二百七十二刀): 同一站，但操作数是**按值交进来的 Variant 调用结果**
+// （`Trim(Null)` / `Len(Trim(x))` 那一族，没有槽可指）。读数 .temp/k254p P277 C1/C2/C4/C6。
+// 三形：单值 / 槽 + 值 / 双值。实参由函数**接管**（自己 Clear）。
+vb6_VARIANT vb6_VCmpNullVVal(vb6_VARIANT a, int32_t cond);
+vb6_VARIANT vb6_VCmpNullVSlotVal(vb6_VARIANT* a, vb6_VARIANT b, int32_t cond);
+vb6_VARIANT vb6_VCmpNullVVal2(vb6_VARIANT a, vb6_VARIANT b, int32_t cond);
 // C30-11 第六十六刀: `&` 的双 Null 折叠 —— 两侧槽都是 Null ⇒ Null，否则就是正常拼接。
 // 读数 .temp/null/oracle_ops3.vbs R1/R4..R6/R10/R12（只有两侧同时 Null 才折）。
 vb6_VARIANT vb6_VarConcatNullV(vb6_VARIANT* a, vb6_VARIANT* b, BSTR sa, BSTR sb);
@@ -590,6 +624,14 @@ vb6_VARIANT vb6_VarConcatNullVV(vb6_VARIANT a, vb6_VARIANT b);
 
 vb6_VARIANT vb6_VarLogicNullV(int32_t op, vb6_VARIANT* a, vb6_VARIANT* b,
                               int32_t litBits, int32_t mask, int32_t litType);
+/* §11.257 (第二百七十五刀): 同一张真值表的**按值**入口。
+   操作数是「比较结果 / Null 字面量 / 装箱过的字面量」时没有槽可指
+   （`(Trim(Null) = "") Or True`），而 rvalue 取不到地址 —— 于是整枚传入。
+   ⚠ 本出口**不碰所有权**（两枚实参只读：调用方交的可能是槽的浅拷贝）。
+   Null 那一半的分派仍归 vb6_VarLogicNullV 一处；这里只补「两侧都不是 Null 时
+   结果档跟操作数走」这一条（真机 P283: `(Trim(Null)="") Or True` 交回的是
+   Boolean True，不是 Long -1）。 */
+vb6_VARIANT vb6_VarLogicNullVB(int32_t op, vb6_VARIANT a, vb6_VARIANT b);
 vb6_VARIANT vb6_VarSubV(vb6_VARIANT a, vb6_VARIANT b);
 vb6_VARIANT vb6_VarMulV(vb6_VARIANT a, vb6_VARIANT b);
 vb6_VARIANT vb6_VarDivV(vb6_VARIANT a, vb6_VARIANT b);
@@ -600,6 +642,10 @@ struct vb6_SafeArray1D* vb6_VariantToSafeArray1D(vb6_VARIANT v);
 // (含 Null / Empty / 标量) 一律抛 13 Type mismatch (真 VB6 IDE 读数), 与上面那枚
 // 宽松版 (返回 NULL) 分家, 因为宽松版还被 Byte()/Filter 的探测路径共用。
 struct vb6_SafeArray1D* vb6_VariantToSafeArray1DStrict(vb6_VARIANT v);
+// §11.251 (第二百六十九刀): Join 的变体实参站 —— 不是数组（Null / Empty / 标量）⇒ 13；
+//   真数组但未分配（vt 带阵列位、parray 为 NULL）⇒ 交回 NULL，由 vb6_Join 答 ""（真机
+//   b269 J01..J04/J19 = 13 vs b274 K2/K3 = ""/0：两件事在**实参形状**上就分得开）。
+struct vb6_SafeArray1D* vb6_VariantToSafeArray1DJoin(vb6_VARIANT v);
 // Fix 140: Variant → Byte() 数组. Variant 持数组时返回其 parray; 持 BSTR 时
 // 按 VB6 语义把字符串转成字节数组 (vb6_StringToByteArray). 用于 Byte() 字段
 // 从字符串 Variant 赋值 (LabelPlus.ctl `m_Caption = .ReadProperty("Caption", ...)`
@@ -621,6 +667,21 @@ int32_t vb6_VariantIsNothingChecked(vb6_VARIANT* v);
 
 // P8.4: Variant清理(释放内含BSTR等资源)
 void vb6_VariantClear(vb6_VARIANT* v);
+// §11.275 (第二百九十三刀): `Set <Variant> = Nothing` —— 真机 P323 读数：真槽 / 数组元素 /
+// UDT 的 Variant 成员三形都是 `VarType=9`、`IsEmpty=False`、`IsObject=True`、`v Is Nothing`=True、
+// `TypeName`="Nothing"、`Error v` ⇒ 91。改前这里只发 vb6_VariantClear，于是落 Empty
+// （`VarType=0`、IsEmpty=True），下游 `Error v` 答 5 而不是 91。
+// 口径：先放旧载体，再写成「vtDispatch + 空指针」—— 不取引用（Nothing 没有对象）。
+void vb6_VariantSetNothing(vb6_VARIANT* v);
+// §11.276 (第二百九十四刀): 对象值进**标量站** —— 真机 P325 十七格：Nothing ⇒ **91**、
+// 活对象 ⇒ **450**，且值仍交回空档（0 / "" / False）。IsObject / VarType / TypeName /
+// IsEmpty / IsNull / IsNothing 属于「问身份」而非「取值」，**不**走这一间。
+void vb6_VariantRequireScalar(vb6_VARIANT v);
+// §11.278 (第二百九十六刀): `Let v2 = v` 的**读值闸**。真机 P327 K07/K08/K09：
+//   右值持有对象时（Nothing ⇒ 91 / 活对象 ⇒ 450），目标槽**一个字都不写**
+//   （三格都是 v2 仍是 7）。只给 Let（值语义）那一族用：`Set v = o` 走
+//   vb6_VariantAssign，不过这一间。答 1 = 可以写，0 = 已报错、别写。
+int  vb6_VariantLetOK(vb6_VARIANT v);
 // P8.4: Variant深拷贝(复制BSTR)
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src);
 // Fix <vbeclipse> rev16: Variant **槽位赋值**(接管语义) —— 先释放 dst 旧内容, 再把

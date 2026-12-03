@@ -270,6 +270,15 @@
                 lastExpr_ = extReadFn + "(" + extFormHwnd + ")  /* external form prop */";
                 return;
             }
+            // 第三百五十八刀: `Form1.Font` —— 窗体外的窗体字体。VB6 里 Form 的 Font 是
+            // StdFont 对象; 控件那一侧早已发 vb6_ComGetObjectProp(hwnd, L"Font") 拿到
+            // 字体代理 (链上的 .Size/.Name 由 ComGetProp 的字体臂应答), 但窗体这张白名单
+            // 里没有 Font —— 发码退化成裸 `Font.Size` (实测 M1.c: `vb6_CStr(... Font.Size)`
+            // → C2065 "Font": 未声明的标识符, 工程直接编不过)。并进同一条对象出口即可。
+            if (memLower == "font") {
+                lastExpr_ = "vb6_ComGetObjectProp(" + extFormHwnd + ", L\"Font\")  /* external form font */";
+                return;
+            }
             // 账 #305 第三百三十一刀: MDIForm 的 ActiveForm (活动子窗体, 对象型内建
             // 属性) —— 与 Me.ActiveForm 同格发 COM 成员读; generic_access 白名单
             // (vb6_ComGetObjectProp( 前缀) 接管 .RefreshColors 等续链。
@@ -562,7 +571,8 @@
             // 不认这条就落 COM 晚绑定 `vb6_ComGetProp((*lv), L"hWnd")` —— 拿
             // vb6_ComIface_IListView* 当 IDispatch 用 (extlist CStopWatch/LVSortK 实测:
             // hWnd 读到 Empty ⇒ 后续 SendMessage 全打 0)。
-            if (listViewSlotVars_.count(objLower)) {
+            if (listViewSlotVars_.count(objLower)
+                && !knownFormControls_.count(objLower)) {
                 std::string readFnLv = getControlPropReadFn(FrmControlType::ListView, node.memberName);
                 if (!readFnLv.empty()) {
                     // 形参/局部 `lv As ListView` 在 C 侧是 `vb6_ComIface_IListView**`

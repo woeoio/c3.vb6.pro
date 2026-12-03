@@ -42,8 +42,18 @@ int32_t vb6_AscW(BSTR s) {
 }
 
 BSTR vb6_ChrW(int32_t code) {
-    wchar_t buf[2] = { (wchar_t)code, L'\0' };
-    return vb6_BSTR_FromStr(buf);
+    // §11.267 (第二百八十五刀): ChrW 是**码位口径**，合法域 -32768..65535；
+    // twinBASIC 读数：ChrW(-1) = U+FFFF（在域内，不报错）、ChrW(65536) ⇒ Err 5。
+    // ChrW(0) 与 Chr(0) 一样是**长度 1** 的字符串 —— 走 vb6_BSTR_FromStr 会被 wcslen 砍成 0。
+    if (code < -32768 || code > 65535) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(5);
+        return vb6_BSTR_Empty();
+    }
+    BSTR r = SysAllocStringLen(NULL, 1);
+    if (!r) return vb6_BSTR_Empty();
+    r[0] = (wchar_t)code;
+    r[1] = L'\0';
+    return r;
 }
 
 int32_t vb6_AscB(BSTR s) {
@@ -53,12 +63,32 @@ int32_t vb6_AscB(BSTR s) {
         vb6_ErrRaiseNumber(5);
         return 0;
     }
+    // §11.268 (第二百八十六刀): `s[0] & 0xFF` 这一形**经两个参照实现逐格证实**，
+    // 它不是「ANSI 首字节」，而是「宽字符的低字节」：
+    //   AscB(Chr(255))  = 0xF8F5 & 0xFF = 245   （VB6Mini B02 / TB B02 同）
+    //   AscB("€")       = 0x20AC & 0xFF = 172   （B03 / B03 同）
+    //   AscB("中")      = 0x4E2D & 0xFF = 45    （B04 / B04 同）
+    // 所以本函数**不改**；改了反而不对。
     return (int32_t)(s[0] & 0xFF);  // Low byte of first character
 }
 
 BSTR vb6_ChrB(int32_t code) {
-    wchar_t buf[2] = { (wchar_t)(code & 0xFF), L'\0' };
-    return vb6_BSTR_FromStr(buf);
+    // §11.268 (第二百八十六刀): `ChrB` 的真机结果是**字节串**（byte string）：
+    //   VB6Mini: ChrB(255) / ChrB(0) / ChrB(65) 的 Len 都是 **0**，但 AscB(ChrB(255)) = 255
+    //            （字节在，只是 String 层的 Len 看不见）；ChrB(321/-1/70000/256) ⇒ Err **6**。
+    //   twinBASIC: 同样四格 Err 6，ChrB 返回值是乱码（它这一族本身不健全）。
+    // C3 的 String 是 UTF-16、没有字节串这一层，所以 ChrB(n) 落成**一个字符**：
+    //   0..255 与 Chr 同口径（CP_ACP 映射），越界档跟随两个参照实现报 **6**（不是 Chr 的 5）。
+    // 残留差异（已写明，不粉饰）：ChrB(255) 在 C3 是 Len 1 而参照是 Len 0 —— 字节串无法表达。
+    if (code < 0 || code > 255) {
+        if (!vb6_ArgConvertFailed()) vb6_ErrRaiseNumber(6);
+        return vb6_BSTR_Empty();
+    }
+    BSTR r = SysAllocStringLen(NULL, 1);
+    if (!r) return vb6_BSTR_Empty();
+    r[0] = vb6_AcpByteToWchar((unsigned char)code);
+    r[1] = L'\0';
+    return r;
 }
 
 double vb6_Timer(void) {
@@ -73,6 +103,21 @@ BSTR vb6_StrConv(BSTR text, int32_t conversion, int32_t localeID) {
     int32_t len = vb6_BSTR_Len(text);
     if (len == 0) return vb6_BSTR_Empty();
 
+    /* 账 #305 §11.173 (第一百九十刀): 档位校验先于一切。
+       TB 读数 (.temp/k189p/TB_StrConv.bas):
+         X1  StrConv("abc", vbUnicode + vbUpperCase) -> ERR 5
+         X3  StrConv("abc", 999)                     -> ERR 5
+       规则: 只认 0..255 那位域; vbUnicode 与 vbFromUnicode 不许同时出现;
+       字节重解释两档不许与大小写档同用。改前 999 被 `& 0x3C` 拆成 vbWide+vbHiragana
+       走了 LCMapStringEx, 交出全角串 (真机是 ERR 5) —— 那是位域截得太松。
+       注: 值那半边仍是旧的 (raise 之后调用方照样拿到空串), 归 §11.173 在册第一條. */
+    int32_t caseBits = conversion & 3;
+    int32_t byteBits = conversion & 0xC0;
+    if ((conversion & ~0xFF) != 0 || byteBits == 0xC0 || (byteBits && caseBits)) {
+        vb6_ErrRaiseNumber(5);
+        return vb6_BSTR_Empty();
+    }
+
     /* vbUpperCase=1, vbLowerCase=2, vbProperCase=3 - simple wchar transforms */
     if (conversion == 1 || conversion == 2 || conversion == 3) {
         wchar_t* buf = (wchar_t*)malloc((len + 1) * sizeof(wchar_t));
@@ -80,15 +125,15 @@ BSTR vb6_StrConv(BSTR text, int32_t conversion, int32_t localeID) {
         memcpy(buf, text, len * sizeof(wchar_t));
         buf[len] = L'\0';
         if (conversion == 1) {
-            for (int i = 0; i < len; i++) buf[i] = towupper(buf[i]);
+            for (int i = 0; i < len; i++) buf[i] = vb6_FoldUpper(buf[i]);
         } else if (conversion == 2) {
-            for (int i = 0; i < len; i++) buf[i] = towlower(buf[i]);
+            for (int i = 0; i < len; i++) buf[i] = vb6_FoldLower(buf[i]);
         } else { /* vbProperCase */
             int capNext = 1;
             for (int i = 0; i < len; i++) {
                 if (iswspace(buf[i])) { capNext = 1; }
-                else if (capNext) { buf[i] = towupper(buf[i]); capNext = 0; }
-                else { buf[i] = towlower(buf[i]); }
+                else if (capNext) { buf[i] = vb6_FoldUpper(buf[i]); capNext = 0; }
+                else { buf[i] = vb6_FoldLower(buf[i]); }
             }
         }
         BSTR result = vb6_BSTR_FromStr(buf);
@@ -111,7 +156,7 @@ BSTR vb6_StrConv(BSTR text, int32_t conversion, int32_t localeID) {
         if (conversion & 8)  mapFlags |= 0x00400000; /* LCMAP_HALFWIDTH */
         if (conversion & 16) mapFlags |= 0x00200000; /* LCMAP_KATAKANA */
         if (conversion & 32) mapFlags |= 0x00100000; /* LCMAP_HIRAGANA */
-        if (mapFlags == 0) goto strconv_unicode;
+        if (mapFlags == 0) return SysAllocStringLen(text, len);
 
         /* Determine locale name from localeID */
         wchar_t localeName[85];
@@ -142,8 +187,40 @@ BSTR vb6_StrConv(BSTR text, int32_t conversion, int32_t localeID) {
         return result;
     }
 
-strconv_unicode:
-    /* vbUnicode=64, vbFromUnicode=128: no-op (internal strings are already Unicode) */
+    /* 账 #305 §11.173 (第一百九十刀): vbUnicode=64 —— 把 BSTR 的 UTF-16LE 字节缓冲
+       当 ANSI (CP_ACP) 字节流重解释。TB 读数 S1: StrConv("ABC", vbUnicode) 是
+       "A\0B\0C\0" (len 6) —— 正是 A 的 ACP 解码把 ASCII 尾部那个 00 也转成了 U+0000。 */
+    if (byteBits == 0x40) {
+        int32_t nBytes = len * 2;
+        int need = MultiByteToWideChar(CP_ACP, 0, (const char*)text, (int)nBytes, NULL, 0);
+        if (need <= 0) return SysAllocStringLen(text, len);
+        BSTR out = SysAllocStringLen(NULL, (UINT)need);
+        if (!out) return vb6_BSTR_Empty();
+        MultiByteToWideChar(CP_ACP, 0, (const char*)text, (int)nBytes, out, need);
+        return out;
+    }
+
+    /* vbFromUnicode=128 —— 反向: 先窄化成 ACP 字节, 再把字节流当 UTF-16LE 重解释。
+       TB 读数 S2: StrConv("ABC", vbFromUnicode) 的 Len 是 1, 内容是 0x4241 ('A','B'
+       两个字节) —— 宽字符数取 **floor(字节数/2)**。尾巴那半个字节在 TB 里藏在字节串的
+       隐式长度里 (所以 S6 的双重往返还能把那枚 'C' 捞回来), C3 的 String 没有那个字段,
+       那两个格归 §11.173 在册第二條。 */
+    if (byteBits == 0x80) {
+        int need = WideCharToMultiByte(CP_ACP, 0, text, (int)len, NULL, 0, NULL, NULL);
+        if (need <= 0) return vb6_BSTR_Empty();
+        char* buf = (char*)malloc((size_t)need + 2);
+        if (!buf) return vb6_BSTR_Empty();
+        WideCharToMultiByte(CP_ACP, 0, text, (int)len, buf, need, NULL, NULL);
+        memset(buf + need, 0, 2);
+        int32_t wcount = (int32_t)(need / 2);
+        BSTR out = SysAllocStringLen(NULL, (UINT)wcount);
+        if (!out) { free(buf); return vb6_BSTR_Empty(); }
+        if (wcount > 0) memcpy(out, buf, (size_t)wcount * sizeof(wchar_t));
+        free(buf);
+        return out;
+    }
+
+    /* conversion == 0 与其余未列档: 原样 (TB 读数 C4: StrConv("abc", 0) = "abc") */
     (void)localeID;
     return SysAllocStringLen(text, len);
 }
@@ -337,9 +414,9 @@ static BSTR vb6_SA_ReadJoinStrAt(struct vb6_SafeArray1D* arr, int32_t index, int
         v = *(vb6_VARIANT*)slot;
         if (v.vt == vb6_vtEmpty) return vb6_BSTR_Empty();
         if (v.vt == vb6_vtBSTR) return v.bstrVal ? v.bstrVal : vb6_BSTR_Empty();
-        if (v.vt == vb6_vtNull) {  /* 实测 J09: Null 元素 → 13 */
-            vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
-                         vb6_BSTR_FromStr(L"Type mismatch"));
+        if (v.vt == vb6_vtNull) {  /* §11.246: 真机 P407 K2/K3 ⇒ 94（旧读数 J09 的 13 是 VBScript 口径） */
+            vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Invalid use of Null"));
             return NULL;
         }
         if (v.vt & vb6_vtArray) {  /* 实测 J22: 元素又是数组 → 13 */
@@ -364,6 +441,8 @@ static BSTR vb6_SA_ReadJoinStrAt(struct vb6_SafeArray1D* arr, int32_t index, int
             case vb6_sa_single:   v.vt = vb6_vtSingle;   v.fltVal = *(float*)slot; break;
             case vb6_sa_double:   v.vt = vb6_vtDouble;   v.dblVal = *(double*)slot; break;
             case vb6_sa_currency: v.vt = vb6_vtCurrency; v.cyVal = *(int64_t*)slot; break;
+            /* 账 §11.181: Date 元素以前落 default → 13 / 空串; 真机按日期文本输出 */
+            case vb6_sa_date:     v.vt = vb6_vtDate;     v.dblVal = *(double*)slot; break;
             default:
                 vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
                              vb6_BSTR_FromStr(L"Type mismatch"));
@@ -397,11 +476,26 @@ static BSTR vb6_SA_ReadFilterText(struct vb6_SafeArray1D* arr, int32_t index,
         v = *(vb6_VARIANT*)slot;
         if (v.vt == vb6_vtEmpty) return vb6_BSTR_Empty();
         if (v.vt == vb6_vtBSTR) return v.bstrVal ? v.bstrVal : vb6_BSTR_Empty();
-        // 实测 F13: Null / 数组 / 对象元素都不报错，只是"没有可比较文本"
-        if (v.vt == vb6_vtNull || (v.vt & vb6_vtArray) ||
-            v.vt == vb6_vtDispatch || v.vt == VT_UNKNOWN) {
+        // §11.246: 真机 P408 K16/K17 + P409 L5/L7 ⇒ Null 元素是 94（旧注释 F13 的“不报错”
+        // 是 VBScript 口径）；元素本身是数组 ⇒ 13（P411 N8）。对象元素未量，仍按“无文本”。
+        if (v.vt == vb6_vtNull) {
+            vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Invalid use of Null"));
+            return NULL;
+        }
+        if (v.vt & vb6_vtArray) {
+            vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Type mismatch"));
+            return NULL;
+        }
+        if (v.vt == vb6_vtDispatch || v.vt == VT_UNKNOWN) {
+            // §11.251 (第二百六十九刀): 对象元素 ⇒ **450**（真机 P262 O1:
+            //   `Filter(Array(New Collection, "a"), "a")` 报 450，目标不动）。
+            //   旧形静默当"无文本"、只把 "a" 过滤出来（读数 UB=0|[a]/0）。
             if (hasText) *hasText = 0;
-            return vb6_BSTR_Empty();
+            vb6_ErrRaise(450, vb6_BSTR_FromStr(L"VBA.Information"),
+                         vb6_BSTR_FromStr(L"Wrong number of arguments or invalid property assignment"));
+            return NULL;
         }
     } else {
         switch (arr->elemType) {
@@ -412,6 +506,7 @@ static BSTR vb6_SA_ReadFilterText(struct vb6_SafeArray1D* arr, int32_t index,
             case vb6_sa_single:   v.vt = vb6_vtSingle;   v.fltVal = *(float*)slot; break;
             case vb6_sa_double:   v.vt = vb6_vtDouble;   v.dblVal = *(double*)slot; break;
             case vb6_sa_currency: v.vt = vb6_vtCurrency; v.cyVal = *(int64_t*)slot; break;
+            case vb6_sa_date:     v.vt = vb6_vtDate;     v.dblVal = *(double*)slot; break;  /* 账 §11.181 */
             default:
                 if (hasText) *hasText = 0;
                 return vb6_BSTR_Empty();
@@ -435,6 +530,7 @@ static void vb6_SA_ReadVariantAt(struct vb6_SafeArray1D* arr, int32_t index, vb6
         case vb6_sa_single:   out->vt = vb6_vtSingle;   out->fltVal = *(float*)slot; break;
         case vb6_sa_double:   out->vt = vb6_vtDouble;   out->dblVal = *(double*)slot; break;
         case vb6_sa_currency: out->vt = vb6_vtCurrency; out->cyVal = *(int64_t*)slot; break;
+        case vb6_sa_date:     out->vt = vb6_vtDate;     out->dblVal = *(double*)slot; break;  /* 账 §11.181 */
         default: out->vt = vb6_vtEmpty; break;
     }
 }
@@ -463,10 +559,10 @@ static int vb6_FilterSourceUsable(struct vb6_SafeArray1D* source) {
 
 struct vb6_SafeArray1D* vb6_Filter(struct vb6_SafeArray1D* source, BSTR match, int32_t include, int32_t compare) {
     if (!vb6_FilterSourceUsable(source)) {
-        // 读数 F11: Filter(5, "x") → 13。
-        // F14（源是 Null ⇒ 94）到不了这儿：Null 在 vb6_VariantToSafeArray1D 里也化成 NULL，
-        // 两种源在本函数里分不开 —— 要修得动"Variant → 数组"那一站，与 Join(Null)=94 同一格
-        // （ai/039 §11.35 遗留 1）。宁可抛 13 也不返回 NULL：旧写法返回 NULL 后调用点直接崩
+        // 非数组 / 标量源 ⇒ 13（真机 P407 F11 Filter(5,"x") / F1/F2/F9）。
+        // §11.246: Null 源**也是 13**（真机 P408 K7..K9），不是旧注释里猜的 94 ——
+        // 94 只出现在 Null 匹配串（P407 F4）与 Null 元素（K16/K17）上，那两档各自有出口。
+        // 宁可抛 13 也不返回 NULL：旧写法返回 NULL 后调用点直接崩
         // （实测 F11 之后进程退出码 1）。
         vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
                      vb6_BSTR_FromStr(L"Type mismatch"));
@@ -476,6 +572,27 @@ struct vb6_SafeArray1D* vb6_Filter(struct vb6_SafeArray1D* source, BSTR match, i
     // Array("a","b") 这种 Variant 数组 (槽是 16 字节 vb6_VARIANT)。旧代码无条件按
     // BSTR* 取槽, 对 Variant 数组就把 VARIANT 的前 8 字节当指针用 → 垃圾 → 崩溃。
     // 命中判定走共用查找核 vb6_TextFind ⇒ vbTextCompare 时大小写不敏感。
+    // §11.246 (第二百六十四刀): 元素口径 —— Null 元素 ⇒ 94、数组元素 ⇒ 13
+    // （真机 P408 K16/K17、P409 L5/L7、P411 N8）；旧注释 F13 说的"不报错"是 VBScript 口径。
+    // 匹配串是 Null 时 **先于** 源形状报 94（真机 P409 L6）—— 那条由调用点的强转先发。
+    if (source->cDims != 1) {
+        // §11.246: 多维源 ⇒ 13（真机 P408 K18；旧形静默返回空数组）。
+        vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Type mismatch"));
+        return NULL;  /* 不可达 */
+    }
+    // §11.251 (第二百六十九刀): 源的元素类型只认 String()/Variant()。
+    //   真机 P264 A9: `Dim la(2) As Long` 的 `Filter(la, "1")` ⇒ **13**，目标不动；
+    //   旧形把 Long 元素按 CStr 判命中，静默交出 [1] —— 真机根本不看内容。
+    //   注意与 Join 的门不同号：同一枚 Long() 源，Join 报 5（P263 K1）、Filter 报 13。
+    //   返回空 1D 数组而不是 NULL: `On Error Resume Next` 下 vb6_ErrRaise 只记号不跳转
+    //   （见 vb6_VariantToSafeArray1DStrict 那段注释），NULL 会让 `UBound(Filter(...))` 再报 9
+    //   把 13 盖掉。
+    if (source->elemType != vb6_sa_bstr && source->elemType != vb6_sa_variant) {
+        vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Type mismatch"));
+        return vb6_SafeArrayCreate1D(vb6_sa_variant, 0, -1);
+    }
     int32_t wantInclude = (include != 0) ? 1 : 0;  // VB6 的 True = -1, 按非零归一
     int32_t matchIsEmpty = (match != NULL && vb6_BSTR_Len(match) == 0);  // 实测 F8: 空匹配串 ⇒ 全命中
     /* First pass: count matching elements */
@@ -725,10 +842,85 @@ static void vb6_fmtGroupThousands(wchar_t* buf, int32_t groupDigits) {
 // 注: FormatCurrency 的 `¥`(U+00A5) 前缀**本来就没坏** —— 曾经看到的 "гд" 是终端
 // 误解码: 936 下 vb6_ConWriteHandle 正确写出 GBK 双字节 A3A4(即全角"￥"),
 // 65001 下写出 UTF-8 C2A5; 码点探针实测 BSTR 内首字符恒为 U+00A5。别当 bug 修。
+// §11.170 (第一百八十七刀): FormatNumber / FormatCurrency / FormatPercent 的进位是**十进制**
+// 半值远离零, 不是 C 运行库 %.*f 的二进制「五成双」。真机读数 (.temp/k187p/P207/P208):
+//   FormatNumber(1.005, 2) = "1.01"   (二进制展开是 1.00499… ⇒ %.*f 给 1.00)
+//   FormatNumber(2.675, 2) = "2.68"   FormatNumber(0.145, 2) = "0.15"
+//   FormatNumber(9.995, 2) = "10.00"  (要连进位)   -9.995 ⇒ "-10.00"
+//   FormatNumber(0.5, 0) = "1"        FormatNumber(2.5, 0) = "3"      (远离零, 不是成双)
+//   FormatNumber(1.0049999, 2) = "1.00"  (不减成 1.01 ⇒ 先归到 15 位有效数字的十进制文本)
+//   FormatNumber(0.4999999999999999, 0) = "1"  (15 位十进制 = 0.5 ⇒ 半值进)
+//   FormatNumber(1E+15, 2) = "1,000,000,000,000,000.00" (不走科学记数)
+// 所以先拿 %.15g 的十进制文本 (科学形/超 15 位有效数字回到 %.*f, 真机那两档也是全位展开),
+// 再在文本上做十进制进位。
+static void vb6_fmtRoundDecimalText(wchar_t* s, int digits) {
+    wchar_t buf[192];
+    int neg = 0;
+    const wchar_t* p = s;
+    if (*p == L'-') { neg = 1; p++; }
+    wchar_t intd[64]; int il = 0;
+    while (*p >= L'0' && *p <= L'9' && il < 60) intd[il++] = *p++;
+    intd[il] = L'\0';
+    wchar_t frd[96]; int fl = 0;
+    if (*p == L'.') {
+        p++;
+        while (*p >= L'0' && *p <= L'9' && fl < 90) frd[fl++] = *p++;
+    }
+    frd[fl] = L'\0';
+    int up = 0;
+    if (digits >= 0 && digits < fl) {
+        wchar_t d = frd[digits];
+        if (d > L'5') up = 1;
+        else if (d == L'5') up = 1;   // 半值也进 (away from zero); 1.0049… 那格由 15 位文本区分
+    }
+    wchar_t comb[192]; int cl = 0;
+    if (il == 0) comb[cl++] = L'0';
+    else for (int i = 0; i < il; i++) comb[cl++] = intd[i];
+    int cut = cl;
+    for (int i = 0; i < digits; i++) comb[cl++] = (i < fl) ? frd[i] : L'0';
+    comb[cl] = L'\0';
+    if (up) {
+        int i = cl - 1;
+        for (;;) {
+            if (comb[i] == L'9') { comb[i] = L'0'; }
+            else { comb[i] = (wchar_t)(comb[i] + 1); break; }
+            if (i == 0) {
+                memmove(comb + 1, comb, (wcslen(comb) + 1) * sizeof(wchar_t));
+                comb[0] = L'1'; cl++; cut++;
+                break;
+            }
+            i--;
+        }
+    }
+    int o = 0;
+    if (neg) buf[o++] = L'-';
+    for (int i = 0; i < cut; i++) buf[o++] = comb[i];
+    if (digits > 0) {
+        buf[o++] = L'.';
+        for (int i = cut; i < cl; i++) buf[o++] = comb[i];
+    }
+    buf[o] = L'\0';
+    wcscpy(s, buf);
+}
+
+// 定型到 digits 位小数; 十万以上 / 超 15 位有效数字那一档回 %.*f (与真机同形)。
+// §11.171: 非 static —— `Format` 数值格式串的定点进位也走这一枚 (同一个十进制口径)。
+void vb6_fmtFixedText(double v, int digits, wchar_t* out, int cap) {
+    wchar_t t[128];
+    swprintf(t, 128, L"%.15g", v);
+    int sci = 0;
+    for (const wchar_t* p = t; *p; p++) if (*p == L'E' || *p == L'e') { sci = 1; break; }
+    if (!sci) {
+        vb6_fmtRoundDecimalText(t, digits);
+        if ((int)wcslen(t) < cap) { wcscpy(out, t); return; }
+    }
+    swprintf(out, (size_t)cap, L"%.*f", digits, v);
+}
+
 BSTR vb6_FormatCurrency(double value, int32_t numDigits, int32_t incLeading, int32_t useParens, int32_t groupDigits) {
     if (numDigits < 0) numDigits = 2;
     wchar_t numBuf[96];
-    swprintf(numBuf, 96, L"%.*f", (int)numDigits, value);
+    vb6_fmtFixedText(value, (int)numDigits, numBuf, 96);   // §11.170
     // §B213: 这一位改前是 `(void)incLeading; (void)groupDigits` **两个一起丢掉**。
     //   两枚都在括号/符号**之前**定形 —— 千分位必须先插好，否则 `(`/`¥` 会被当成一位数字数错。
     vb6_fmtDropLeadingZero(numBuf, incLeading);      // §B213
@@ -762,7 +954,7 @@ BSTR vb6_FormatCurrency(double value, int32_t numDigits, int32_t incLeading, int
 BSTR vb6_FormatNumber(double value, int32_t numDigits, int32_t incLeading, int32_t useParens, int32_t groupDigits) {
     if (numDigits < 0) numDigits = 2;
     wchar_t numBuf[96];
-    swprintf(numBuf, 96, L"%.*f", (int)numDigits, value);
+    vb6_fmtFixedText(value, (int)numDigits, numBuf, 96);   // §11.170
     // §B213: 这一位改前是 `(void)incLeading` 直接丢掉 ⇒ `FormatNumber(0.5,2,False)` 交 `0.50`，
     //   运行期是 `.50`。千分位那一枚改前是**手写的一遍**（含负号回填那套 memmove），现在也一并
     //   走同一位主人：负号交给 `vb6_fmtDropLeadingZero` / `vb6_fmtGroupThousands` 各自处理。
@@ -774,8 +966,9 @@ BSTR vb6_FormatNumber(double value, int32_t numDigits, int32_t incLeading, int32
 BSTR vb6_FormatPercent(double value, int32_t numDigits, int32_t incLeading, int32_t useParens, int32_t groupDigits) {
     if (numDigits < 0) numDigits = 2;
     wchar_t buf[96];
-    /* 百分比: 值 ×100 再加 '%' —— 用 %.*f 直接成型, 不套用二次格式串 */
-    swprintf(buf, 96, L"%.*f%%", (int)numDigits, value * 100.0);
+    /* 百分比: 值 ×100 再加 '%' —— 先按十进制定型 (§11.170), 再手接 '%' */
+    vb6_fmtFixedText(value * 100.0, (int)numDigits, buf, 92);
+    wcscat(buf, L"%");
     // §B213: 改前 `(void)incLeading` 且 groupDigits 压根没接（运行期 `1,234.50%` / `.50%` 两格
     //   都交不出来）。⚠ buf 里带着 '%'，所以两位主人必须都按「数字跑」而不是「到 '.' 为止」来看。
     vb6_fmtDropLeadingZero(buf, incLeading);          // §B213
@@ -791,6 +984,16 @@ BSTR vb6_FormatPercent(double value, int32_t numDigits, int32_t incLeading, int3
 vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t compare) {
     // <vbeclipse>: compare 此前被 (void) 丢掉 ⇒ Split(s, "x", -1, vbTextCompare)
     // 只按二进制切。分隔符扫描改走 vb6_TextMatchAt (二进制形逐字不变)。
+    // §11.244 (第二百六十二刀): 真机 P398/P400/P402 ——
+    //   limit < -1 ⇒ Err 5（来源是工程名, 描述 "Invalid procedure call or argument"）；
+    //   limit = 0 ⇒ **空数组**（LBound 0 / UBound -1），不是"按 -1 处理"；
+    //   分隔符是空串 ⇒ **不切**（整体一个元素；`Split("", "")` 是 [""]）；
+    //   表达式是空串且分隔符非空 ⇒ **空数组**（不是 [""]）。
+    //   旧写法这三处都与真机相反：limit=0 当 -1、空分隔符按字符拆、空表达式给 [""]。
+    if (limit < -1) {
+        vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return NULL;   /* 不可达: 有帧时 longjmp, 无帧时 ExitProcess */
+    }
     if (!expr) expr = vb6_BSTR_Empty();
     // Default delimiter is space " " when NULL is passed
     BSTR defaultDelim = NULL;
@@ -798,82 +1001,130 @@ vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t com
         defaultDelim = vb6_BSTR_FromStr(L" ");
         delimiter = defaultDelim;
     }
-    if (limit == 0) limit = -1;
-    
+
     int32_t exprLen = vb6_BSTR_Len(expr);
     int32_t delimLen = vb6_BSTR_Len(delimiter);
-    
-    // Empty string -> single empty element
-    if (exprLen == 0) {
-        vb6_SafeArray1D* arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, 0);
-        if (arr) VB6_SA_AT(BSTR, arr, 0) = vb6_BSTR_Empty();
+
+    vb6_SafeArray1D* arr = NULL;
+    if (delimLen == 0) {
+        // 空分隔符**优先**于 limit：不切，整体一个元素
+        // （`Split("abc", "")` = ["abc"]、`Split("abc", "", 0)` = ["abc"]、`Split("", "")` = [""]）
+        // 第二百九十刀 (§11.272): 真机 P316 —— 这一档按**ANSI 长度**取串，首个 NUL 之后整段丢掉：
+        //   `Split("a\0b", "")` ⇒ ["a"]、`Split("ab\0cd", "")` ⇒ ["ab"]、`Split("\0b", "")` ⇒ [""]、
+        //   连 Join 回去也只剩 "a"。非空分隔符那一档**不**截（`Split("a\0b", ",")` 仍是一个带 NUL 的元素），
+        //   Replace 空模式同样不截（P315 N04）。
+        int32_t ansiLen = 0;
+        while (ansiLen < exprLen && expr[ansiLen] != L'\0') ansiLen++;
+        arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, 0);
+        if (arr) VB6_SA_AT(BSTR, arr, 0) = SysAllocStringLen(expr, ansiLen);
+        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
         return arr;
     }
-    
+    if (limit == 0 || exprLen == 0) {
+        // 空数组：零元素（`Split("")`、`Split("", ",", 2)`、`Split("a,b,c", ",", 0)`）
+        arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, -1);
+        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+        return arr;
+    }
+
     // Count substrings
     int32_t count = 1;
-    if (delimLen > 0) {
-        for (int32_t i = 0; i <= exprLen - delimLen; ) {
-            if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
-                count++;
-                i += delimLen;
-                if (limit > 0 && count >= limit) break;
-            } else {
-                i++;
-            }
+    for (int32_t i = 0; i <= exprLen - delimLen; ) {
+        if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
+            count++;
+            i += delimLen;
+            if (limit > 0 && count >= limit) break;
+        } else {
+            i++;
         }
-    } else {
-        // Empty delimiter: split each character
-        count = exprLen;
     }
     if (limit > 0 && count > limit) count = limit;
-    
+
     // Create array
-    vb6_SafeArray1D* arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, count - 1);
-    if (!arr) return NULL;
-    
+    arr = vb6_SafeArrayCreate1D(vb6_sa_bstr, 0, count - 1);
+    if (!arr) {
+        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+        return NULL;
+    }
+
     // Populate elements
     int32_t idx = 0, start = 0;
-    if (delimLen > 0) {
-        for (int32_t i = 0; i <= exprLen - delimLen && idx < count - 1; ) {
-            if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
-                int32_t len = i - start;
-                VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, len);
-                idx++;
-                start = i + delimLen;
-                i += delimLen;
-            } else {
-                i++;
-            }
-        }
-        // Last element
-        VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, exprLen - start);
-    } else {
-        // Empty delimiter: each character as element
-        for (int32_t i = 0; i < count; i++) {
-            VB6_SA_AT(BSTR, arr, i) = SysAllocStringLen(expr + i, 1);
+    for (int32_t i = 0; i <= exprLen - delimLen && idx < count - 1; ) {
+        if (vb6_TextMatchAt(expr, i, delimiter, compare)) {
+            int32_t len = i - start;
+            VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, len);
+            idx++;
+            start = i + delimLen;
+            i += delimLen;
+        } else {
+            i++;
         }
     }
-    
+    // Last element
+    VB6_SA_AT(BSTR, arr, idx) = SysAllocStringLen(expr + start, exprLen - start);
+
     if (defaultDelim) vb6_BSTR_Free(defaultDelim);
     return arr;
 }
 
-BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter) {
-    BSTR defaultDelim = NULL;
-    if (!delimiter) { defaultDelim = vb6_BSTR_FromStr(L" "); delimiter = defaultDelim; }
-
-    // 非数组 / 多维 → 13（实测 J19 Join(5)、J20 Join(二维)、N1 Join(Empty)、N3 Join("abc")
-    // 都是 13；旧写法落进 arr->count<=0 分支静默返回空串，等于把错当成对）。
-    if (!arr || arr->cDims != 1) {
-        if (defaultDelim) vb6_BSTR_Free(defaultDelim);
-        vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
-                     vb6_BSTR_FromStr(L"Type mismatch"));
+// §11.246 (第二百六十四刀): 分隔符收 Variant —— 真机把"源形状"判在"分隔符转换"之前:
+//   Join(5/"abc"/Null/Empty, Null)      ⇒ 13   (源先判, P411 N1..N3)
+//   Join(二维/三维, Null)                ⇒ 5     (源先判, P409 L4)
+//   Join(Array(), Null)                  ⇒ ""    (空数组先判, P409 L3)
+//   Join(Array("a","b"), Null)          ⇒ 94    (P407 K1)
+//   Join(Array("a",Null))                ⇒ 94    (P407 K2/K3)
+// 旧形在调用点就把 Null 转成串 ⇒ 永远 94, 前三条全错。
+BSTR vb6_Join(vb6_SafeArray1D* arr, vb6_VARIANT delimiterArg) {
+    // §11.251 (第二百六十九刀): 描述符为 NULL = **未分配的动态数组** ⇒ ""（无错）。
+    //   真机 P263 K2/K3: `Dim es() As String` / `Dim ev() As Variant` 直接 Join 都是 ""/0；
+    //   旧形把这枚 NULL 当"非数组"报 13。非数组的**标量实参**（`Join(5, ",")`）在 VB6 里
+    //   编译期就过不去（语义站已拦），到不了这里；`Join(Null, ",")` = 94 由变体站的提取器答
+    //   （P263 之外的老读数 J01/J19），也不走这一支。
+    if (!arr) return vb6_BSTR_Empty();
+    // §11.251: 元素类型只认 String()/Variant() —— 真机 P263 K1 `Join(la, "-")`（la 是
+    //   Long()）报 **5 Invalid procedure call or argument**，目标不动；`Array(1,2,3)` 那种
+    //   Variant 数组才按 CStr 转（K5 = 1-2-3/0）。旧形对类型化数组逐个 CStr ⇒ 静默 1-2-3。
+    if (arr->cDims == 1 && arr->elemType != vb6_sa_variant && arr->elemType != vb6_sa_bstr) {
+        vb6_ErrRaise(5, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return vb6_BSTR_Empty();
+    }
+    // 多维源 ⇒ 5（真机 P408 K4/K5: 二维/三维都是 5；旧形报 13）。
+    if (arr->cDims != 1) {
+        vb6_ErrRaise(5, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
         return NULL;  /* 不可达 */
     }
-    if (arr->count <= 0) { if (defaultDelim) vb6_BSTR_Free(defaultDelim); return vb6_BSTR_Empty(); }
+    // 空数组先于分隔符（真机 L3）: Join(Array(), Null) = ""。
+    if (arr->count <= 0) return vb6_BSTR_Empty();
 
-    int32_t delimLen = vb6_BSTR_Len(delimiter);
+    // 分隔符一栏: 省略(vb6_VariantMissing) ⇒ 一个空格; Null ⇒ 94; 其余按 CStr 转
+    // (Empty ⇒ ""、数值/布尔 ⇒ 文本 —— 真机 P410 M1..M5)。
+    BSTR delimB = NULL;
+    int32_t ownedDelim = 0;
+    if (delimiterArg.vt == vb6_vtError && (uint32_t)delimiterArg.lVal == 0x80020004u) {
+        delimB = vb6_BSTR_FromStr(L" ");
+        ownedDelim = 1;
+    } else if (delimiterArg.vt == vb6_vtNull) {
+        vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Information"),
+                     vb6_BSTR_FromStr(L"Invalid use of Null"));
+        return NULL;  /* 不可达 */
+    } else if (delimiterArg.vt == vb6_vtBSTR) {
+        delimB = delimiterArg.bstrVal ? delimiterArg.bstrVal : vb6_BSTR_Empty();
+    } else if (delimiterArg.vt == vb6_vtEmpty) {
+        delimB = vb6_BSTR_Empty();
+    } else if (delimiterArg.vt == vb6_vtDispatch && delimiterArg.pdispVal == NULL) {
+        // §11.276 (第二百九十四刀): 发码侧把 `vbNullString` 这枚**空 BSTR**装箱成
+        // `vb6_VariantFromValue(NULL)`，落到这里时是一枚指针空的 VT_DISPATCH。真机
+        // b274 K7 `Join(sa, vbNullString)` = `abc`/0 —— 空针就当空分隔符；非空对象
+        // 仍照旧走 vb6_CStr 那一档（450）。
+        delimB = vb6_BSTR_Empty();
+    } else {
+        delimB = vb6_CStr(delimiterArg);
+        ownedDelim = 1;
+    }
+
+    int32_t delimLen = vb6_BSTR_Len(delimB);
 
     // 元素→文本走 vb6_SA_ReadJoinStrAt（VB6 口径: 全类型按 CStr 转）。
     // 旧写法只有 BSTR/Empty 能过，`Join(Array(1,2,3),"|")` 直接抛 13 —— 真引擎给 1|2|3
@@ -891,7 +1142,7 @@ BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter) {
             wchar_t* grown = (wchar_t*)realloc(buf, (size_t)ncap * sizeof(wchar_t));
             if (!grown) {
                 free(buf);
-                if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+                if (ownedDelim) vb6_BSTR_Free(delimB);
                 return vb6_BSTR_Empty();
             }
             buf = grown;
@@ -900,14 +1151,14 @@ BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter) {
         if (elemLen > 0) { memcpy(buf + pos, elem, (size_t)elemLen * sizeof(wchar_t)); pos += elemLen; }
         if (owned) vb6_BSTR_Free(elem);
         if (i < arr->count - 1 && delimLen > 0) {
-            memcpy(buf + pos, delimiter, (size_t)delimLen * sizeof(wchar_t));
+            memcpy(buf + pos, delimB, (size_t)delimLen * sizeof(wchar_t));
             pos += delimLen;
         }
     }
-    if (!buf) { if (defaultDelim) vb6_BSTR_Free(defaultDelim); return vb6_BSTR_Empty(); }
+    if (!buf) { if (ownedDelim) vb6_BSTR_Free(delimB); return vb6_BSTR_Empty(); }
     BSTR result = SysAllocStringLen(buf, (UINT)pos);
     free(buf);
-    if (defaultDelim) vb6_BSTR_Free(defaultDelim);
+    if (ownedDelim) vb6_BSTR_Free(delimB);
     return result;
 }
 

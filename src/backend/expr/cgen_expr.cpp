@@ -237,6 +237,13 @@ void CCodeGen::visit(UnaryExpr& node) {
 
     switch (node.op) {
         case UnaryOp::Negate:
+            // §11.280 (第二百九十八刀): `-<静态 Object>` —— 真机 P333 C13：`n = 7: n = -lObj`
+            // ⇒ **450** 且目标仍是 7。旧形是 `(-lObj)` ⇒ C2171（`-` 对 `void*` 非法）。
+            // 正向证据与二元站同一条：名表里确实登记成 Object 的才接。
+            if (node.operand && isObjectValueSlot(node.operand.get(), operand)) {
+                lastExpr_ = "(-vb6_ObjectScalarDouble((void*)(" + operand + ")))";
+                break;
+            }
             // Fix 067: vb6_ComGetObjectProp 返回 void*, 不能直接取反
             if (operand.find("vb6_ComGetObjectProp(") == 0) {
                 lastExpr_ = "(-(intptr_t)(" + operand + "))";
@@ -284,6 +291,17 @@ void CCodeGen::visit(UnaryExpr& node) {
             if (cExprIsBareComResult(operand)) {
                 lastExpr_ = "vb6_ComResultToNot(" + operand + ")";
                 break;
+            }
+            // §11.257 (第二百七十五刀): `Not <Null 能力操作数>` —— 真机 P283 G7
+            // `Not (Trim(Null) = "")` 交回 **Null**（以前落到下面的 `!= 0 ? 0 : -1` ⇒ False）。
+            // `vb6_VarNotV` 就是 VB6 的 Not(Variant)（Boolean 取逻辑非、Null 原样），共用它
+            // 而不是再造一形：三值表只有一份主人，也不往发码里塞占位空盒。
+            if (node.operand) {
+                std::string notBox257 = nullGuardBoxV255(node.operand.get(), operand);
+                if (!notBox257.empty()) {
+                    lastExpr_ = "vb6_VarNotV(" + notBox257 + ")";
+                    break;
+                }
             }
             // Not False = True(-1). 理由见 exprYieldsVbBoolean() 注释.
             if (node.operand && exprYieldsVbBoolean(*node.operand)) {

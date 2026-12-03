@@ -383,6 +383,17 @@ void*   vb6_ListView_GetItemText(void* hwnd, int32_t idx);
 void    vb6_ListView_SetItemText(void* hwnd, int32_t idx, void* bstr);
 void*   vb6_ListView_GetItemKey(void* hwnd, int32_t idx);
 void    vb6_ListView_SetItemKey(void* hwnd, int32_t idx, void* bstr);
+// 账 §11.299(丁): ListItem.Tag (条目里早就有 tag 字段, 缺的只是读写入口)
+void*   vb6_ListView_GetItemTag(void* hwnd, int32_t idx);
+void    vb6_ListView_SetItemTag(void* hwnd, int32_t idx, void* bstr);
+// 账 §11.299(戊): 条目/子条目颜色 + ListSubItems.Add (存得住、读得回; 暂不画)
+int32_t vb6_ListView_GetItemForeColor(void* hwnd, int32_t idx);
+void    vb6_ListView_SetItemForeColor(void* hwnd, int32_t idx, int32_t rgb);
+int32_t vb6_ListView_GetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub);
+void    vb6_ListView_SetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub, int32_t rgb);
+int32_t vb6_ListView_AddSubItem(void* hwnd, int32_t idx, void* textBstr);
+void    vb6_ListView_ClearItemSubs(void* hwnd, int32_t idx);
+void    vb6_ListView_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub);
 int32_t vb6_ListView_GetItemIndexByKey(void* hwnd, void* keyBstr);
 void*   vb6_ListView_GetItemSub(void* hwnd, int32_t idx, int32_t sub);
 void    vb6_ListView_SetItemSub(void* hwnd, int32_t idx, int32_t sub, void* bstr);

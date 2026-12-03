@@ -181,15 +181,21 @@ void CCodeGen::visit(ReDimStmt& node) {
         if (dim.upper) uBound = emitRedimBound(*dim.upper);
 
         if (node.preserve) {
-            // Fix 084a: Variant 数组 ReDim Preserve — 实参提取 SafeArray, 结果包装回 Variant
+            // filterList 刀: 「目标是 Variant 变量 / 无类型形参」那一格改走运行时入口
+            // vb6_VariantArrayReDimPreserve —— 元素档认「描述符 → 标签 → variant」。
+            // 旧形状 `v = vb6_VariantFromValue(ReDim_T(vb6_sa_keep, …))` 有两个盲区:
+            //   ① 载体未分配 (首次 ReDim) 时 keep 只能回落 variant;
+            //   ② 声明档 String 只活在调用点的装箱标签里, 编译期常量看不见它。
+            // 两处叠加 → `Dim f() As String` 被重建成 Variant(), 回写后调用方
+            // `For Each x In f` 按 BSTR 步长读 → AV 0x4 (filterList 实测)。
+            // 现口径: 标签里带着 VT_BSTR 就算数, VB6 也是这么认的 (ReDim 不改元素类型)。
+            if (isVariantArrayVar(cName) && !isUdtArray) {
+                c_.emitLine("vb6_VariantArrayReDimPreserve(&" + cName + ", " + lBound + ", " + uBound
+                    + ");  /* Variant 目标 Preserve: 元素档认描述符/标签 */");
+            } else {
             std::string callArg = cName;
             std::string assignVal;
-            if (isVariantArrayVar(cName)) {
-                callArg = "vb6_VariantToSafeArray1D(" + cName + ")";
-                // 显式传 vb6_sa_variant (Fix rev3): 这是本分支的**权威**类型 ——
-                // 不传就得靠运行时猜, 而猜错的后果是槽位步长错位(见 else 支注释)。
-                assignVal = "vb6_VariantFromValue(vb6_SafeArrayReDimPreserve1D_T(vb6_sa_variant, " + callArg + ", " + lBound + ", " + uBound + "))";
-            } else if (isUdtArray) {
+            if (isUdtArray) {
                 // Bug4-Fix Udt Preserve: 传入 UDT 元素尺寸, 避免 NULL 初值回落 4 字节导致越界
                 assignVal = "vb6_SafeArrayReDimPreserve1D_Udt((int32_t)sizeof(" + udtCType + "), " + callArg + ", " + lBound + ", " + uBound + ")";
             } else {
@@ -211,6 +217,7 @@ void CCodeGen::visit(ReDimStmt& node) {
                     : ("vb6_SafeArrayReDimPreserve1D_Tr(" + saElemType + ", " + callArg + ", " + lBound + ", " + uBound + ", " + clsPreserve + "_Release)");
             }
             c_.emitLine(cName + " = " + assignVal + ";");
+            }
         } else {
             // Fix 084a: Variant 数组非 preserve ReDim — 先销毁提取出的 SafeArray, 再包装新数组回 Variant
             std::string destroyArg = cName;
@@ -219,6 +226,14 @@ void CCodeGen::visit(ReDimStmt& node) {
             // 换掉 ⇒ 旧元素那一枚引用没人放手 = 漏。销毁之前问一处 (认不出 = 一声不出)。
             // Preserve 那一支**不吃**: 元素是被搬走的, 不是被丢的 (丢尾那一档随 RTL 出口另议)。
             emitClassArrayElemHandback(cName, node.varName);
+            // filterList 刀: Variant 目标走运行时入口 vb6_VariantArrayReDim ——
+            // 旧描述符的销毁收进 RTL 里 (先取元素档再销毁), 标签按元素档重打。
+            // 旧口径 `_Keep(VariantToSafeArray1D(v), …)` 对未分配的 carrier 只能回落
+            // variant —— 与 Preserve 那一支同源, 同一个 AV 0x4。
+            if (isVariantArrayVar(cName) && !isUdtArray) {
+                c_.emitLine("vb6_VariantArrayReDim(&" + cName + ", " + lBound + ", " + uBound
+                    + ");  /* Variant 目标: 元素档认描述符/标签 */");
+            } else {
             c_.emitLine("vb6_SafeArrayDestroy1D(" + destroyArg + ");");
             std::string newVal;
             if (isUdtArray) {
@@ -229,6 +244,7 @@ void CCodeGen::visit(ReDimStmt& node) {
             }
             if (isVariantArrayVar(cName)) newVal = "vb6_VariantFromValue(" + newVal + ")";
             c_.emitLine(cName + " = " + newVal + ";");
+            }
         }
     } else {
         // P8.1: 多维 ReDim

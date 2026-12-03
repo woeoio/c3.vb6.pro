@@ -55,6 +55,19 @@
                     && args[0].back() == ')') {
                     std::string inner = args[0].substr(pl, args[0].size() - pl - 1);
                     if (isVariantSlot(inner, firstArg.get())) firstArgIsSlot = true;
+                    // §11.255 (第二百七十三刀): `Null` 那一格 —— 真机 P282 C3x `cc = Null`
+                    //   ⇒ 目标仍 2.5 + 94; 这条剥包装的闸以前只认**槽**, Null 字面量落回
+                    //   宽松路 (VariantToDouble 折 0、不报错) ⇒ 0/err0。剥回后走 CCurV,
+                    //   它在 Null 上报 94 (与 CCur(Null) 同口径)。
+                    else if (inner == "vb6_VariantNull()") {
+                        args[0] = inner;
+                        argList.clear();
+                        for (size_t ai = 0; ai < args.size(); ai++) {
+                            if (ai > 0) argList += ", ";
+                            argList += args[ai];
+                        }
+                        firstArgIsSlot = true;
+                    }
                 }
             }
             if (!firstArgIsVariant) firstArgIsVariant = firstArgIsSlot;
@@ -147,6 +160,26 @@
             hoistOwnedTempSlot(args[0], callee, 0, std::string());
             // 账 #416: 两位主人各问各的 —— 数值族问 vb6_NumVal, CBool 问 vb6_BoolVal。
             args[0] = std::string(convIsBool ? "vb6_BoolVal(" : "vb6_NumVal(") + args[0] + ")";
+            argList.clear();
+            for (size_t i = 0; i < args.size(); i++) {
+                if (i > 0) argList += ", ";
+                argList += args[i];
+            }
+        }
+        // §11.277 (第二百九十五刀): 静态 Object 实参进数值转换站 —— 真机 P326 十五格：
+        // Nothing（空针）⇒ **91**、活对象 ⇒ **450**，值交回空档（0 / False）。
+        // 旧形把对象指针沿 `void* → double` 直接交进去（`vb6_CDbl(o)` 实测 C2440），
+        // 或者经 vb6_CLngFromPtr 截成地址低半（C13 读数 -799091808）。
+        // 这个判据只认**静态档是 Object** 的实参 —— 句柄那一族（`CLng(hWnd)`）在 C3 里
+        // 不是 Object 而是 Long/Ptr，因此 CLngFromPtr 那条老路一字不动。
+        if (!args.empty() && node.positional[0]
+            && isStaticObjectVarExpr(node.positional[0].get(), args[0])) {
+            const char* objFn = (callee == "vb6_CBool") ? "vb6_ObjectScalarBool"
+                : (callee == "vb6_CDbl" || callee == "vb6_CSng" || callee == "vb6_CCur")
+                    ? "vb6_ObjectScalarDouble"
+                    : "vb6_ObjectScalarLong";
+            callee = objFn;
+            args[0] = "(void*)(" + args[0] + ")";
             argList.clear();
             for (size_t i = 0; i < args.size(); i++) {
                 if (i > 0) argList += ", ";

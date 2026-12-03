@@ -59,6 +59,18 @@ void vb6_HostObj_Register(void* hwnd, const char* name, const char* vbTypeName,
         }
         return;
     }
+    /* 第三百五十九刀: 表满**之后**再回收已销毁窗口的记录, 而不是每次登记都扫。
+       只认「非零且 IsWindow 为假」的 hwnd —— 0 值那些是尚未实体化的窗体记录, 动了
+       就会让后续 `.Font` 读到 NULL (第三百五十七刀试过一刀切 IsWindow, 实测 disp=0)。
+       病根: 普通窗体/控件的记录没有回收点, 512 格被历次 Load/Unload 的死窗口占满
+       之后, 新控件不再入库 ⇒ TypeName 退成 "Control"、.Name 读到空串。 */
+    if (vb6_ucHoCount >= VB6_UC_MAX_OBJ) {
+        for (int32_t i = vb6_ucHoCount - 1; i >= 0; i--) {
+            void* h = vb6_ucHo[i].hwnd;
+            if (!h || IsWindow((HWND)h)) continue;
+            vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount];
+        }
+    }
     if (vb6_ucHoCount >= VB6_UC_MAX_OBJ) return;
     vb6_HostObjRec* h = &vb6_ucHo[vb6_ucHoCount++];
     memset(h, 0, sizeof(*h));

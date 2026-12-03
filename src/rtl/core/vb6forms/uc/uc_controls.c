@@ -232,7 +232,10 @@ void* vb6_UC_ControlsItemObjByName(void* coll, const wchar_t* name) {
 void vb6_uc_releaseHost(void* hwnd) {
     if (!hwnd) return;
     for (int32_t i = 0; i < vb6_ucHoCount; i++) {
-        if (vb6_ucHo[i].hwnd == hwnd) { vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount]; break; }
+        if (vb6_ucHo[i].hwnd == hwnd) {
+            vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount];
+            break;
+        }
     }
     for (int32_t i = 0; i < vb6_ucRecCount; i++) {
         if ((void*)vb6_ucRecs[i].hwnd == hwnd) {
@@ -318,6 +321,12 @@ int32_t vb6_UC_ControlsEnumNext(void* enumPtr, void* outV) {
 // Font 对象 (stdole.StdFont 最小实现)
 // ============================================================
 
+/* 账 R9: 「八档改了 → 作废 hFont 缓存」这一问只许住一位主人。
+   第三百五十五刀的字体析构也要作废缓存 —— 不抄第二遍 DeleteObject, 两处都走这一枚。 */
+static void vb6_uc_fontDropCache(vb6_ComIface_Font* f) {
+    if (f && f->hFontCache) { DeleteObject((HFONT)f->hFontCache); f->hFontCache = NULL; }
+}
+
 void* vb6_UC_NewFont(void) {
     vb6_UCFontRec* fr = (vb6_UCFontRec*)malloc(sizeof(vb6_UCFontRec));
     if (!fr) return NULL;
@@ -330,6 +339,7 @@ void* vb6_UC_NewFont(void) {
     fr->tag = VB6_UC_FONT_TAG;
     fr->font = f;
     fr->owner = NULL;
+    fr->refs = 1;          /* 第三百五十五刀: 创建者持的那一份 */
     fr->next = vb6_ucFonts;
     vb6_ucFonts = fr;
     return f; // 与 cgen 的 vb6_ComIface_Font* 直接字段访问保持一致
@@ -357,6 +367,43 @@ static vb6_UCFontRec* vb6_uc_fontRecOf(void* p) {
     for (vb6_UCFontRec* r = vb6_ucFonts; r; r = r->next)
         if (p == r->font || p == r) return r;
     return NULL;
+}
+
+/* 第三百五十五刀 (§B164 字体回收): 独立字体 (owner == NULL) 的计数与析构。
+   加/减点只有两处 —— vb6_ComAddRefDispatch 与 vb6_ReleaseObject 的字体分支, 与
+   `Set b = a` / `Set f = Nothing` 那两条发码一一对应。
+   owner != NULL 的控件代理不加不减也不拆: 交付出去的是**借来的**指针, 接收链路
+   (DispView / 临时 VARIANT) 可能对它 Release 一次 —— 计数会让记录那一份被提前放掉
+   (第 357 格实测: `Label1.Font.Size = 14` 写不进, 再读出空; `isFont` 由 1 变 0)。
+   它们的寿命仍由窗口环与 vb6_Get/SetControlFont* 六位主人管。
+   vb6_UserControl_FontObj 是静态单例, 永远不拆。
+   改前没有任何回收点: 每枚 `New StdFont` + `Set = Nothing` 漏一枚 rec + 一枚字体
+   结构体 (实测 x86 两万轮 / 四万轮线性增长, ~204B/枚)。 */
+int32_t vb6_UC_FontAddRef(void* p) {
+    if (!p || p == (void*)&vb6_UserControl_FontObj) return 0;
+    vb6_UCFontRec* r = vb6_uc_fontRecOf(p);
+    if (!r || r->owner) return 0;   /* 控件代理照旧借用, 不计数 */
+    return ++r->refs;
+}
+
+/* 返 1 = 这一发把字体拆了 (调用方据此知道指针已失效)。 */
+int32_t vb6_UC_FontRelease(void* p) {
+    if (!p || p == (void*)&vb6_UserControl_FontObj) return 0;
+    vb6_UCFontRec* r = vb6_uc_fontRecOf(p);
+    if (!r || r->owner) return 0;   /* 控件代理: 借用语义, 不拆 */
+    if (--r->refs > 0) return 0;
+    /* 先摘表再 free: vb6_uc_isFont / vb6_uc_fontOf 都是扫这张表答的, 留着就是悬垂答案。 */
+    for (vb6_UCFontRec** pp = &vb6_ucFonts; *pp; pp = &(*pp)->next) {
+        if (*pp == r) { *pp = r->next; break; }
+    }
+    if (r->font) {
+        vb6_ComIface_Font* f = (vb6_ComIface_Font*)r->font;
+        vb6_uc_fontDropCache(f);
+        if (f->Name) vb6_BSTR_Free(f->Name);
+        free(f);
+    }
+    free(r);
+    return 1;
 }
 
 void* vb6_UC_FontOwner(void* p) {
@@ -577,7 +624,7 @@ static void* vb6_uc_fontEnsureHFont(vb6_ComIface_Font* f) {
     HFONT h;
     if (!f) return NULL;
     if (f->hFontCache && vb6_uc_fontSigSame(f)) return f->hFontCache;
-    if (f->hFontCache) { DeleteObject((HFONT)f->hFontCache); f->hFontCache = NULL; }
+    if (f->hFontCache) { vb6_uc_fontDropCache(f); }
     /* DEFAULT_QUALITY: 与 vb6rtl_com.c 那条 Font.hFont (quality=0) 及 VB6 的 StdFont 同口径。
        Fix 434: 这一格 (IFont.hFont) 的磅→像素是**截断** (K276: 8.75pt@120dpi 参考答 -14),
        与 Fix 432 给 UC 宿主窗口的 MulDiv 半值向上是两条创建路径, 故传 roundHalf=0。 */

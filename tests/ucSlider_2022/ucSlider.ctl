@@ -23,6 +23,14 @@ Attribute VB_Creatable = True
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 Option Explicit
+' ----==== LongPtr 兼容垫片 (x64 移植) ====----
+' VB6 没有 LongPtr, 这里用一个 32 位 Enum 顶上同名类型 (与原来的 Long 等价);
+' VBA7 / C3 (预定义 VBA7=True) 下整块被预处理掉, 用的是内建指针宽度类型。
+#If VBA7 = 0 Then
+Enum LongPtr
+    [_]
+End Enum
+#End If
 '----------------------------------
 'Module Name: ucSlider
 'Autor: Leandro Ascierto
@@ -30,63 +38,63 @@ Option Explicit
 'Date: 24/01/2022
 'Version 1.0.0
 '----------------------------------
-Private Declare Function DrawFocusRect Lib "user32.dll" (ByVal HDC As Long, ByRef lpRect As RECT) As Long
+Private Declare Function DrawFocusRect Lib "user32.dll" (ByVal HDC As LongPtr, ByRef lpRect As RECT) As Long
 Private Declare Sub CopyMemory Lib "Kernel32.dll" Alias "RtlMoveMemory" (ByRef Destination As Any, ByRef Source As Any, ByVal length As Long)
 Private Declare Function MulDiv Lib "Kernel32.dll" (ByVal nNumber As Long, ByVal nNumerator As Long, ByVal nDenominator As Long) As Long
-Private Declare Function WindowFromPoint Lib "user32.dll" (ByVal xPoint As Long, ByVal yPoint As Long) As Long
+Private Declare Function WindowFromPoint Lib "user32.dll" (ByVal xPoint As Long, ByVal yPoint As Long) As LongPtr
 Private Declare Function GetCursorPos Lib "user32" (lpPoint As POINTAPI) As Long
 Private Declare Function PtInRect Lib "user32.dll" (ByRef lpRect As RECT, ByVal X As Long, ByVal Y As Long) As Long
-Private Declare Function ScreenToClient Lib "user32.dll" (ByVal hwnd As Long, ByRef lpPoint As POINTAPI) As Long
-Private Declare Function SendMessage Lib "user32.dll" Alias "SendMessageA" (ByVal hwnd As Long, ByVal wMsg As Long, ByVal wParam As Long, ByRef lParam As Any) As Long
-Private Declare Function LoadCursor Lib "user32" Alias "LoadCursorA" (ByVal hInstance As Long, ByVal lpCursorName As Long) As Long
-Private Declare Function DestroyCursor Lib "user32" (ByVal hCursor As Long) As Long
-Private Declare Function SetCursor Lib "user32.dll" (ByVal hCursor As Long) As Long
-Private Declare Function GetDC Lib "user32.dll" (ByVal hwnd As Long) As Long
-Private Declare Function ReleaseDC Lib "user32.dll" (ByVal hwnd As Long, ByVal HDC As Long) As Long
-Private Declare Function VarPtrArray Lib "msvbvm60.dll" Alias "VarPtr" (ptr() As Any) As Long
+Private Declare Function ScreenToClient Lib "user32.dll" (ByVal hwnd As LongPtr, ByRef lpPoint As POINTAPI) As Long
+Private Declare Function SendMessage Lib "user32.dll" Alias "SendMessageA" (ByVal hwnd As LongPtr, ByVal wMsg As Long, ByVal wParam As LongPtr, ByRef lParam As Any) As LongPtr
+Private Declare Function LoadCursor Lib "user32" Alias "LoadCursorA" (ByVal hInstance As LongPtr, ByVal lpCursorName As LongPtr) As LongPtr
+Private Declare Function DestroyCursor Lib "user32" (ByVal hCursor As LongPtr) As LongPtr
+Private Declare Function SetCursor Lib "user32.dll" (ByVal hCursor As LongPtr) As LongPtr
+Private Declare Function GetDC Lib "user32.dll" (ByVal hwnd As LongPtr) As LongPtr
+Private Declare Function ReleaseDC Lib "user32.dll" (ByVal hwnd As LongPtr, ByVal HDC As LongPtr) As Long
+Private Declare Function VarPtrArray Lib "msvbvm60.dll" Alias "VarPtr" (ptr() As Any) As LongPtr
 Private Declare Function OleCreatePictureIndirect Lib "olepro32.dll" (PicDesc As PicBmp, RefIID As Any, ByVal fPictureOwnsHandle As Long, ipic As IPicture) As Long
-Private Declare Function GetDeviceCaps Lib "gdi32" (ByVal HDC As Long, ByVal nIndex As Long) As Long
-Private Declare Function OleTranslateColor Lib "Oleaut32.dll" (ByVal lOleColor As Long, ByVal lHPalette As Long, ByVal lColorRef As Long) As Long
+Private Declare Function GetDeviceCaps Lib "gdi32" (ByVal HDC As LongPtr, ByVal nIndex As Long) As Long
+Private Declare Function OleTranslateColor Lib "Oleaut32.dll" (ByVal lOleColor As Long, ByVal lHPalette As LongPtr, ByVal lColorRef As LongPtr) As Long
 Private Declare Sub CreateStreamOnHGlobal Lib "Ole32.dll" (ByRef hGlobal As Any, ByVal fDeleteOnRelease As Long, ByRef ppstm As Any)
-Private Declare Sub GdiplusShutdown Lib "gdiplus" (ByVal token As Long)
-Private Declare Function GdiplusStartup Lib "gdiplus" (token As Long, inputbuf As GDIPlusStartupInput, Optional ByVal outputbuf As Long = 0) As Long
-Private Declare Function GdipLoadImageFromStream Lib "gdiplus" (ByVal Stream As Any, ByRef Image As Long) As Long
-Private Declare Function GdipDisposeImage Lib "gdiplus" (ByVal Image As Long) As Long
-Private Declare Function GdipCreateFromHDC Lib "gdiplus" (ByVal HDC As Long, hGraphics As Long) As Long
-Private Declare Function GdipDeleteGraphics Lib "gdiplus" (ByVal hGraphics As Long) As Long
-Private Declare Function GdipDrawImageRectI Lib "GdiPlus.dll" (ByVal mGraphics As Long, ByVal mImage As Long, ByVal mX As Long, ByVal mY As Long, ByVal mWidth As Long, ByVal mHeight As Long) As Long
-Private Declare Function GdipImageRotateFlip Lib "gdiplus" (ByVal Image As Long, ByVal rfType As RotateFlipType) As Long
-Private Declare Function GdipSetSmoothingMode Lib "gdiplus" (ByVal graphics As Long, ByVal SmoothingMd As Long) As Long
-Private Declare Function GdipCreateSolidFill Lib "gdiplus" (ByVal ARGB As Long, ByRef Brush As Long) As Long
-Private Declare Function GdipDeleteBrush Lib "gdiplus" (ByVal Brush As Long) As Long
-Private Declare Function GdipCreatePen1 Lib "GdiPlus.dll" (ByVal mColor As Long, ByVal mWidth As Single, ByVal mUnit As Long, ByRef mPen As Long) As Long
-Private Declare Function GdipCreatePath Lib "GdiPlus.dll" (ByRef mBrushMode As Long, ByRef mPath As Long) As Long
-Private Declare Function GdipDeletePath Lib "GdiPlus.dll" (ByVal mPath As Long) As Long
-Private Declare Function GdipDrawPath Lib "GdiPlus.dll" (ByVal mGraphics As Long, ByVal mPen As Long, ByVal mPath As Long) As Long
-Private Declare Function GdipFillPath Lib "GdiPlus.dll" (ByVal mGraphics As Long, ByVal mBrush As Long, ByVal mPath As Long) As Long
-Private Declare Function GdipAddPathArcI Lib "GdiPlus.dll" (ByVal mPath As Long, ByVal mX As Long, ByVal mY As Long, ByVal mWidth As Long, ByVal mHeight As Long, ByVal mStartAngle As Single, ByVal mSweepAngle As Single) As Long
-Private Declare Function GdipClosePathFigure Lib "GdiPlus.dll" (ByVal mPath As Long) As Long
-Private Declare Function GdipAddPathRectangleI Lib "GdiPlus.dll" (ByVal mPath As Long, ByVal mX As Long, ByVal mY As Long, ByVal mWidth As Long, ByVal mHeight As Long) As Long
-Private Declare Function GdipDeletePen Lib "GdiPlus.dll" (ByVal mPen As Long) As Long
-Private Declare Function GdipGetImageHeight Lib "GdiPlus.dll" (ByVal mImage As Long, ByRef mHeight As Long) As Long
-Private Declare Function GdipGetImageWidth Lib "GdiPlus.dll" (ByVal mImage As Long, ByRef mWidth As Long) As Long
-Private Declare Function GdipMeasureString Lib "GdiPlus.dll" (ByVal mGraphics As Long, ByVal mString As Long, ByVal mLength As Long, ByVal mFont As Long, ByRef mLayoutRect As RectF, ByVal mStringFormat As Long, ByRef mBoundingBox As RectF, ByRef mCodepointsFitted As Long, ByRef mLinesFilled As Long) As Long
-Private Declare Function GdipCreateFont Lib "GdiPlus.dll" (ByVal mFontFamily As Long, ByVal mEmSize As Single, ByVal mStyle As Long, ByVal mUnit As Long, ByRef mFont As Long) As Long
-Private Declare Function GdipDeleteFont Lib "GdiPlus.dll" (ByVal mFont As Long) As Long
-Private Declare Function GdipDrawString Lib "GdiPlus.dll" (ByVal mGraphics As Long, ByVal mString As Long, ByVal mLength As Long, ByVal mFont As Long, ByRef mLayoutRect As RectF, ByVal mStringFormat As Long, ByVal mBrush As Long) As Long
-Private Declare Function GdipCreateFontFamilyFromName Lib "gdiplus" (ByVal Name As Long, ByVal fontCollection As Long, fontFamily As Long) As Long
-Private Declare Function GdipDeleteFontFamily Lib "gdiplus" (ByVal fontFamily As Long) As Long
-Private Declare Function GdipGetGenericFontFamilySansSerif Lib "GdiPlus.dll" (ByRef mNativeFamily As Long) As Long
-Private Declare Function GdipCreateStringFormat Lib "gdiplus" (ByVal formatAttributes As Long, ByVal language As Integer, StringFormat As Long) As Long
-'Private Declare Function GdipSetStringFormatFlags Lib "GdiPlus.dll" (ByVal mFormat As Long, ByVal mFlags As StringFormatFlags) As Long
-Private Declare Function GdipSetStringFormatAlign Lib "gdiplus" (ByVal StringFormat As Long, ByVal Align As StringAlignment) As Long
-Private Declare Function GdipSetStringFormatLineAlign Lib "GdiPlus.dll" (ByVal mFormat As Long, ByVal mAlign As StringAlignment) As Long
-Private Declare Function GdipDeleteStringFormat Lib "GdiPlus.dll" (ByVal mFormat As Long) As Long
-Private Declare Function GdipCreateLineBrushFromRectI Lib "GdiPlus.dll" (ByRef mRect As RectL, ByVal mColor1 As Long, ByVal mColor2 As Long, ByVal mMode As LinearGradientMode, ByVal mWrapMode As WrapMode, ByRef mLineGradient As Long) As Long
-Private Declare Function GdipSetPathGradientCenterColor Lib "GdiPlus.dll" (ByVal mBrush As Long, ByVal mColors As Long) As Long
-Private Declare Function GdipSetPathGradientSurroundColorsWithCount Lib "GdiPlus.dll" (ByVal mBrush As Long, ByRef mColor As Long, ByRef mCount As Long) As Long
-Private Declare Function GdipCreatePathGradientFromPath Lib "GdiPlus.dll" (ByVal mPath As Long, ByRef mPolyGradient As Long) As Long
-Private Declare Function GdipDrawLine Lib "GdiPlus.dll" (ByVal mGraphics As Long, ByVal mPen As Long, ByVal mX1 As Single, ByVal mY1 As Single, ByVal mX2 As Single, ByVal mY2 As Single) As Long
+Private Declare Sub GdiplusShutdown Lib "gdiplus" (ByVal token As LongPtr)
+Private Declare Function GdiplusStartup Lib "gdiplus" (token As LongPtr, inputbuf As GDIPlusStartupInput, Optional ByVal outputbuf As LongPtr = 0) As Long
+Private Declare Function GdipLoadImageFromStream Lib "gdiplus" (ByVal Stream As Any, ByRef Image As LongPtr) As Long
+Private Declare Function GdipDisposeImage Lib "gdiplus" (ByVal Image As LongPtr) As Long
+Private Declare Function GdipCreateFromHDC Lib "gdiplus" (ByVal HDC As LongPtr, hGraphics As LongPtr) As Long
+Private Declare Function GdipDeleteGraphics Lib "gdiplus" (ByVal hGraphics As LongPtr) As Long
+Private Declare Function GdipDrawImageRectI Lib "GdiPlus.dll" (ByVal mGraphics As LongPtr, ByVal mImage As LongPtr, ByVal mX As Long, ByVal mY As Long, ByVal mWidth As Long, ByVal mHeight As Long) As Long
+Private Declare Function GdipImageRotateFlip Lib "gdiplus" (ByVal Image As LongPtr, ByVal rfType As RotateFlipType) As Long
+Private Declare Function GdipSetSmoothingMode Lib "gdiplus" (ByVal graphics As LongPtr, ByVal SmoothingMd As Long) As Long
+Private Declare Function GdipCreateSolidFill Lib "gdiplus" (ByVal ARGB As Long, ByRef Brush As LongPtr) As Long
+Private Declare Function GdipDeleteBrush Lib "gdiplus" (ByVal Brush As LongPtr) As Long
+Private Declare Function GdipCreatePen1 Lib "GdiPlus.dll" (ByVal mColor As Long, ByVal mWidth As Single, ByVal mUnit As Long, ByRef mPen As LongPtr) As Long
+Private Declare Function GdipCreatePath Lib "GdiPlus.dll" (ByRef mBrushMode As Long, ByRef mPath As LongPtr) As Long
+Private Declare Function GdipDeletePath Lib "GdiPlus.dll" (ByVal mPath As LongPtr) As Long
+Private Declare Function GdipDrawPath Lib "GdiPlus.dll" (ByVal mGraphics As LongPtr, ByVal mPen As LongPtr, ByVal mPath As LongPtr) As Long
+Private Declare Function GdipFillPath Lib "GdiPlus.dll" (ByVal mGraphics As LongPtr, ByVal mBrush As LongPtr, ByVal mPath As LongPtr) As Long
+Private Declare Function GdipAddPathArcI Lib "GdiPlus.dll" (ByVal mPath As LongPtr, ByVal mX As Long, ByVal mY As Long, ByVal mWidth As Long, ByVal mHeight As Long, ByVal mStartAngle As Single, ByVal mSweepAngle As Single) As Long
+Private Declare Function GdipClosePathFigure Lib "GdiPlus.dll" (ByVal mPath As LongPtr) As Long
+Private Declare Function GdipAddPathRectangleI Lib "GdiPlus.dll" (ByVal mPath As LongPtr, ByVal mX As Long, ByVal mY As Long, ByVal mWidth As Long, ByVal mHeight As Long) As Long
+Private Declare Function GdipDeletePen Lib "GdiPlus.dll" (ByVal mPen As LongPtr) As Long
+Private Declare Function GdipGetImageHeight Lib "GdiPlus.dll" (ByVal mImage As LongPtr, ByRef mHeight As Long) As Long
+Private Declare Function GdipGetImageWidth Lib "GdiPlus.dll" (ByVal mImage As LongPtr, ByRef mWidth As Long) As Long
+Private Declare Function GdipMeasureString Lib "GdiPlus.dll" (ByVal mGraphics As LongPtr, ByVal mString As LongPtr, ByVal mLength As Long, ByVal mFont As LongPtr, ByRef mLayoutRect As RectF, ByVal mStringFormat As LongPtr, ByRef mBoundingBox As RectF, ByRef mCodepointsFitted As Long, ByRef mLinesFilled As Long) As Long
+Private Declare Function GdipCreateFont Lib "GdiPlus.dll" (ByVal mFontFamily As LongPtr, ByVal mEmSize As Single, ByVal mStyle As Long, ByVal mUnit As Long, ByRef mFont As LongPtr) As Long
+Private Declare Function GdipDeleteFont Lib "GdiPlus.dll" (ByVal mFont As LongPtr) As Long
+Private Declare Function GdipDrawString Lib "GdiPlus.dll" (ByVal mGraphics As LongPtr, ByVal mString As LongPtr, ByVal mLength As Long, ByVal mFont As LongPtr, ByRef mLayoutRect As RectF, ByVal mStringFormat As LongPtr, ByVal mBrush As LongPtr) As Long
+Private Declare Function GdipCreateFontFamilyFromName Lib "gdiplus" (ByVal Name As LongPtr, ByVal fontCollection As LongPtr, fontFamily As LongPtr) As Long
+Private Declare Function GdipDeleteFontFamily Lib "gdiplus" (ByVal fontFamily As LongPtr) As Long
+Private Declare Function GdipGetGenericFontFamilySansSerif Lib "GdiPlus.dll" (ByRef mNativeFamily As LongPtr) As Long
+Private Declare Function GdipCreateStringFormat Lib "gdiplus" (ByVal formatAttributes As Long, ByVal language As Integer, StringFormat As LongPtr) As Long
+'Private Declare Function GdipSetStringFormatFlags Lib "GdiPlus.dll" (ByVal mFormat As LongPtr, ByVal mFlags As StringFormatFlags) As Long
+Private Declare Function GdipSetStringFormatAlign Lib "gdiplus" (ByVal StringFormat As LongPtr, ByVal Align As StringAlignment) As Long
+Private Declare Function GdipSetStringFormatLineAlign Lib "GdiPlus.dll" (ByVal mFormat As LongPtr, ByVal mAlign As StringAlignment) As Long
+Private Declare Function GdipDeleteStringFormat Lib "GdiPlus.dll" (ByVal mFormat As LongPtr) As Long
+Private Declare Function GdipCreateLineBrushFromRectI Lib "GdiPlus.dll" (ByRef mRect As RectL, ByVal mColor1 As Long, ByVal mColor2 As Long, ByVal mMode As LinearGradientMode, ByVal mWrapMode As WrapMode, ByRef mLineGradient As LongPtr) As Long
+Private Declare Function GdipSetPathGradientCenterColor Lib "GdiPlus.dll" (ByVal mBrush As LongPtr, ByVal mColors As Long) As Long
+Private Declare Function GdipSetPathGradientSurroundColorsWithCount Lib "GdiPlus.dll" (ByVal mBrush As LongPtr, ByRef mColor As Long, ByRef mCount As Long) As Long
+Private Declare Function GdipCreatePathGradientFromPath Lib "GdiPlus.dll" (ByVal mPath As LongPtr, ByRef mPolyGradient As LongPtr) As Long
+Private Declare Function GdipDrawLine Lib "GdiPlus.dll" (ByVal mGraphics As LongPtr, ByVal mPen As LongPtr, ByVal mX1 As Single, ByVal mY1 As Single, ByVal mX2 As Single, ByVal mY2 As Single) As Long
 Private Declare Function GetAsyncKeyState Lib "user32" (ByVal vKey As Long) As Integer
 
 Private Type RectF
@@ -99,8 +107,8 @@ End Type
 Private Type PicBmp
     Size As Long
     type As Long
-    hBmp As Long
-    hPal As Long
+    hBmp As LongPtr
+    hPal As LongPtr
     Reserved As Long
 End Type
 
@@ -120,7 +128,7 @@ End Type
 
 Private Type GDIPlusStartupInput
     GdiPlusVersion              As Long
-    DebugEventCallback          As Long
+    DebugEventCallback          As LongPtr
     SuppressBackgroundThread    As Long
     SuppressExternalCodecs      As Long
 End Type
@@ -263,16 +271,16 @@ Private Const SmoothingModeAntiAlias    As Long = 4
 Dim mFocus As Boolean
 Dim nScale As Long
 Dim m_Enter As Boolean
-Dim c_lhWnd As Long
+Dim c_lhWnd As LongPtr
 Dim m_PT As POINTAPI
 Dim m_Left As Long
 Dim m_Top As Long
 Dim bIntercept As Boolean
 Dim m_Over As Boolean
-Dim hCur As Long
-Dim GdipToken As Long
+Dim hCur As LongPtr
+Dim GdipToken As LongPtr
 Dim ArrImgKnob() As Byte
-Dim hImgKnob As Long
+Dim hImgKnob As LongPtr
 Dim PosDif As Long
 Dim m_GradientStyle As Boolean
 Dim m_TrackSize As Long
@@ -518,10 +526,10 @@ End Property
 
 
 Public Sub Draw()
-    Dim hGraphics As Long
-    Dim hPath As Long
-    Dim hBrush As Long
-    Dim hPen As Long
+    Dim hGraphics As LongPtr
+    Dim hPath As LongPtr
+    Dim hBrush As LongPtr
+    Dim hPen As LongPtr
     Dim W As Long, H As Long, T As Long, L As Long
     Dim Color1 As Long
     Dim Color2 As Long
@@ -926,14 +934,14 @@ Public Sub Draw()
 End Sub
 
 
-Private Function DrawText(ByVal hGraphics As Long, ByVal text As String, ByVal X As Long, ByVal Y As Long, ByVal Width As Long, ByVal Height As Long, ByVal oFont As StdFont, ByVal lForeColor As OLE_COLOR, Optional ByVal ColorOpacity As Integer = 100, Optional HAlign As CaptionAlignmentH, Optional VAlign As CaptionAlignmentV, Optional bWordWrap As Boolean) As Long
-    Dim hBrush As Long
-    Dim hFontFamily As Long
-    Dim hFormat As Long
+Private Function DrawText(ByVal hGraphics As LongPtr, ByVal text As String, ByVal X As Long, ByVal Y As Long, ByVal Width As Long, ByVal Height As Long, ByVal oFont As StdFont, ByVal lForeColor As OLE_COLOR, Optional ByVal ColorOpacity As Integer = 100, Optional HAlign As CaptionAlignmentH, Optional VAlign As CaptionAlignmentV, Optional bWordWrap As Boolean) As Long
+    Dim hBrush As LongPtr
+    Dim hFontFamily As LongPtr
+    Dim hFormat As LongPtr
     Dim layoutRect As RectF
     Dim lFontSize As Long
     Dim lFontStyle As GDIPLUS_FONTSTYLE
-    Dim hFont As Long
+    Dim hFont As LongPtr
 
     If GdipCreateFontFamilyFromName(StrPtr(oFont.Name), 0, hFontFamily) Then
         If GdipGetGenericFontFamilySansSerif(hFontFamily) Then Exit Function
@@ -1016,8 +1024,8 @@ Private Sub UserControl_Initialize()
     modIOleInPlaceActiveObject.InitIPAO
 End Sub
 
-Private Function CreateRoundPath(ByVal Left As Long, ByVal Top As Long, ByVal Width As Long, ByVal Height As Long, ByVal Radius As Single) As Long
-    Dim hPath As Long
+Private Function CreateRoundPath(ByVal Left As Long, ByVal Top As Long, ByVal Width As Long, ByVal Height As Long, ByVal Radius As Single) As LongPtr
+    Dim hPath As LongPtr
     If GdipCreatePath(&H0, hPath) = 0& Then
     
         If Radius > Width / 2 Then Radius = Width / 2
@@ -1108,7 +1116,7 @@ Public Property Let TicksSmallHiden(ByVal New_Value As Boolean)
 End Property
 
 Public Function GetWindowsDPI() As Double
-    Dim HDC As Long, LPX  As Double
+    Dim HDC As LongPtr, LPX  As Double
     HDC = GetDC(0)
     LPX = CDbl(GetDeviceCaps(HDC, LOGPIXELSX))
     ReleaseDC 0, HDC
@@ -1156,7 +1164,7 @@ Private Sub UserControl_HitTest(X As Single, Y As Single, HitResult As Integer)
     If UserControl.Enabled Then
         If Ambient.UserMode Then
             Dim pt As POINTAPI
-            Dim lHwnd As Long
+            Dim lHwnd As LongPtr
             GetCursorPos pt
             lHwnd = WindowFromPoint(pt.X, pt.Y)
             
@@ -1358,7 +1366,7 @@ Private Function ConvertColor(ByVal Color As Long, ByVal Opacity As Long) As Lon
 End Function
 
 
-Private Function LoadImageFromStream(ByRef bvData() As Byte, ByRef hImage As Long) As Boolean
+Private Function LoadImageFromStream(ByRef bvData() As Byte, ByRef hImage As LongPtr) As Boolean
     On Local Error GoTo LoadImageFromStream_Error
     
     Dim IStream     As IUnknown
@@ -1376,7 +1384,7 @@ Private Function LoadImageFromStream(ByRef bvData() As Byte, ByRef hImage As Lon
 LoadImageFromStream_Error:
 End Function
 
-Private Function IsArrayDim(ByVal lpArray As Long) As Boolean
+Private Function IsArrayDim(ByVal lpArray As LongPtr) As Boolean
     Dim lAddress As Long
     Call CopyMemory(lAddress, ByVal lpArray, &H4)
     IsArrayDim = Not (lAddress = 0)

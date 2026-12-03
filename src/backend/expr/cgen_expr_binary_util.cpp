@@ -16,6 +16,8 @@ namespace vb6c3 {
 static const char* kBstrReturningCalls[] = {
     "vb6_BSTR_",            // vb6_BSTR_FromStr / vb6_BSTR_Empty / vb6_BSTR_Concat ... 全族
     "vb6_CStr",             // vb6_CStr / vb6_CStrLong / vb6_CStrDbl / vb6_CStrBool ...
+    // §11.225: `&` 的 Null 侧折算（BSTR 返回），否则会被再套一层 CStr。
+    "vb6_AmpStr(",
     "vb6_ChrW(", "vb6_Chr(",
     "vb6_Mid(", "vb6_Left(", "vb6_Right(", "vb6_LTrim(", "vb6_RTrim(", "vb6_Trim(",
     "vb6_UCase(", "vb6_LCase(",
@@ -91,6 +93,122 @@ bool CCodeGen::isScalarImplicitStr159(Vb6Type t) {
         case Vb6Type::Currency:  return true;
         default:                 return false;
     }
+}
+
+bool CCodeGen::concatOperandCanBeNull(const Expr& e) const {
+    if (e.kind == ASTNodeKind::LiteralExpr) {
+        const auto& lit = static_cast<const LiteralExpr&>(e);
+        // 只有 Null 字面量能是 Null。Empty（以及数值/串/日期）永远不是 Null。
+        return lit.literalKind == LiteralKind::Null;
+    }
+    // 其余只认**真声明成 Variant** 的那几形。猜错代价不对称:
+    //   · 把「未必是 Null」当成能 Null ⇒ 串走 AmpStr，静态档也跟着变 Variant ⇒
+    //     控件属性 getter 那类「inferExprType 回退 Variant」的表达式整片改道（实测
+    //     tests/ctrlsstab 的 TabCaption/TabToolTipText 四条检查点全丢，值成了空串）；
+    //   · 把真 Variant 当成不能 Null ⇒ 只是维持改前的旧口径（94），不新增错值。
+    // 所以这里宁可窄: 只收声明过的那几形，inferExprType 的 Variant 回退不参与判断。
+    if (e.kind == ASTNodeKind::IdentifierExpr) {
+        const auto& id = static_cast<const IdentifierExpr&>(e);
+        std::string lower = id.name;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        if (knownBstrVars_.count(lower)) return false;
+        if (knownVariantVars_.count(lower)) return true;
+        const Symbol* sym = symTab_.lookup(id.name);
+        return sym && sym->type == Vb6Type::Variant;
+    }
+    // 成员读: 只认工程里声明成 Variant 的成员 (与赋值站 classVariantMembers_ 同源)。
+    if (e.kind == ASTNodeKind::MemberAccessExpr) {
+        const auto& ma = static_cast<const MemberAccessExpr&>(e);
+        std::string lower = ma.memberName;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        if (classVariantMembers_.count(lower)) return true;
+        // §11.228 (第二百四十六刀): UDT 成员声明成 Variant 也算（真机 P358 F3/F4:
+        // `u.V = Null` 时 `"x" & u.V` ⇒ "x"、两侧都是 Null 时结果 Null）。
+        return inferUdtFieldVb6Type(&e) == Vb6Type::Variant;
+    }
+    // §11.228: `With .V` —— 与成员读同一条类型表（只认 UDT 那一支）。
+    if (e.kind == ASTNodeKind::WithMemberExpr) {
+        return inferUdtFieldVb6Type(&e) == Vb6Type::Variant;
+    }
+    // 调用/索引: 只认「callee 声明返回 Variant」的那一形 (`f()` / `Property Get f() As Variant`)。
+    if (e.kind == ASTNodeKind::IndexOrCallExpr) {
+        const auto& call = static_cast<const IndexOrCallExpr&>(e);
+        if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+            const auto& cid = static_cast<const IdentifierExpr&>(*call.callee);
+            // §11.228: 数组元素 —— 数组声明成 Variant() 时元素能是 Null
+            // （真机 P358 F5/F6: 两侧都是 Null 元素 ⇒ Variant 目标 IsNull=True、String 目标 94）。
+            auto itArr228 = arrayElemTypes_.find(Symbol::toLower(cid.name));
+            if (itArr228 != arrayElemTypes_.end() && itArr228->second == Vb6Type::Variant)
+                return true;
+            const Symbol* sym = symTab_.lookup(cid.name);
+            if (sym && (sym->kind == SymbolKind::Function
+                        || sym->kind == SymbolKind::PropertyGet)) {
+                return sym->type == Vb6Type::Variant;
+            }
+        }
+        return false;
+    }
+    // 拼接链的那一壳: `(v & w) & x` —— 结果能不能是 Null 只在**两侧都能**时成立，
+    // 与 inferExprType 对 Concat 的那条回答同源（真机 .temp/k233p: (nv & nv & nv) 仍是 Null；
+    // 不接这一句时 tests/test_joinfilter 的 JF-nullcat3/4/4g 三格从 True 翻成 False）。
+    if (e.kind == ASTNodeKind::BinaryExpr) {
+        const auto& bin = static_cast<const BinaryExpr&>(e);
+        if (bin.op != BinaryOp::Concat) return false;
+        return concatOperandCanBeNull(*bin.left) && concatOperandCanBeNull(*bin.right);
+    }
+    return false;
+}
+
+bool CCodeGen::addNeedsVarArith226(const Expr& e) const {
+    // §11.226 (第二百四十四刀): `+` 与 Null/Empty 的口径 —— 与 `&` 相反，`+` 是
+    // **Null 传播**（真机 .temp/k233p/P355）:
+    //   "x" + Null ⇒ 94（String 目标，目标不变）; v = "x" + Null ⇒ IsNull=True;
+    //   v = 1 + Null / Null + 1 / Null + "" ⇒ Null; n = v + w（两侧 Null）⇒ 94 且 n 不变;
+    //   "x" + Empty ⇒ "x"; 1 + Empty ⇒ 1; Empty + Empty ⇒ 0。
+    // 判据 = **任一侧能是 Null**（Null 字面量 / 声明成 Variant）**或任一侧是 Empty 字面量**。
+    // 这两种形整式交 vb6_VarAddV（oleaut32 的 VarAdd = VB6 的 Variant 加法引擎），
+    // 发码站与 inferExprType 共用这一枚 —— 一处答「发 VarAdd」，一处答「结果是 Variant」。
+    if (e.kind != ASTNodeKind::BinaryExpr) return false;
+    const auto& bin = static_cast<const BinaryExpr&>(e);
+    if (bin.op != BinaryOp::Add) return false;
+    auto isEmptyLit226 = [](const Expr& x) {
+        return x.kind == ASTNodeKind::LiteralExpr
+            && static_cast<const LiteralExpr&>(x).literalKind == LiteralKind::Empty;
+    };
+    return concatOperandCanBeNull(*bin.left) || concatOperandCanBeNull(*bin.right)
+        || isEmptyLit226(*bin.left) || isEmptyLit226(*bin.right);
+}
+
+std::string CCodeGen::concatOperandToBSTR(const std::string& expr, Expr& node) {
+    // Empty 不是 Null，但它在 `&` 里恒当**空串**（真机 B6 `Empty & Empty` ⇒ ""，
+    // A2 `"x" & Empty` ⇒ "x"）。改前这一格落 wrapToBSTR 的数值臂 ⇒
+    // vb6_CStrLong(vb6_VariantEmpty()) ⇒ 打成 "x0"。
+    if (node.kind == ASTNodeKind::LiteralExpr
+        && static_cast<LiteralExpr&>(node).literalKind == LiteralKind::Empty) {
+        return "vb6_AmpStr(vb6_VariantEmpty())";
+    }
+    if (!concatOperandCanBeNull(node)) return wrapToBSTR(expr, node);
+    // COM 后期绑定读数回来的**不是** vb6_VARIANT 本体（vb6_ComCall / vb6_ComGetProp 交的是
+    // `void*` 指向的 VARIANT，vb6_ComCallObject 交的是 IDispatch*）—— 直接套
+    // VariantFromValue 会把指针当值。与 wrapToBSTR 那几支同口径先折成 vb6_VARIANT。
+    if (expr.compare(0, 18, "vb6_VariantFromComResult(") == 0) return "vb6_AmpStr(" + expr + ")";
+    if (expr.compare(0, 12, "vb6_ComCall(") == 0
+        || expr.compare(0, 20, "vb6_ComCallByDispid(") == 0
+        || expr.compare(0, 15, "vb6_ComGetProp(") == 0) {
+        return "vb6_AmpStr(vb6_VariantFromComResult(" + expr + "))";
+    }
+    if (expr.compare(0, 18, "vb6_ComCallObject(") == 0) {
+        return "vb6_AmpStr(vb6_VariantFromComResult(vb6_ComGetDefaultValue(" + expr + ")))";
+    }
+    // 字面量 Null / 真 Variant 槽: 折成 vb6_AmpStr（Null⇒NULL、Empty⇒""、其余 CStr）。
+    // 已是 vb6_VARIANT 的表达式原样进；其余（未知符号回退的）用 VariantFromValue 包一层
+    // —— 与 wrapToBSTR 的 Variant 臂同一个包法（_Generic 按 C 实参类型分派）。
+    if (expr.compare(0, 12, "vb6_AmpStr(") == 0) return expr;
+    if (expr.compare(0, 11, "vb6_Variant") == 0 || expr.compare(0, 11, "vb6_AmpVar(") == 0
+        || isVariantSlotElemRead(expr)) {
+        return "vb6_AmpStr(" + expr + ")";
+    }
+    return "vb6_AmpStr(vb6_VariantFromValue(" + expr + "))";
 }
 
 std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {

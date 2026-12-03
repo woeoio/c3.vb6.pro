@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 // vb6rtl_array.h - SAFEARRAY（一维 / 多维）与错误状态栈
 // 由 vb6rtl.h 伞头 include；生成代码不要直接 include 本文件
 #include "vb6rtl_base.h"
@@ -31,6 +31,13 @@ typedef enum vb6_safearray_elemtype {
     vb6_sa_ptr   = 9,   // void* (对象引用)
     vb6_sa_currency = 10, // int64_t (VB6 Currency: value*10000)
     vb6_sa_udt    = 11,   // UDT (elemSize set externally)
+    vb6_sa_date   = 12,   /* double (OLE 日期序列号) —— 与 vb6_sa_double 同宽同布局, 只差标签 */
+    /* ReDim 的**保留档** 哨兵: 「按载体里已经躺着的那一档元素类型重建」。
+       只给「目标是 Variant / 无类型形参」那一格用 —— VB6 不允许 ReDim 改掉数组的
+       元素类型, 而 C 侧旧口径对 Variant 目标写死 vb6_sa_variant, 于是
+       `Sub push(ary, v)` 里 `ReDim Preserve ary(...)` 把调用方的 String() 变成
+       Variant() ⇒ 调用方 `For Each x In f` 按 BSTR 步长读 → 读到别的槽 (实测 AV 0x4)。 */
+    vb6_sa_keep   = 13,
 } vb6_safearray_elemtype;
 
 // 一维数组描述符 (VB6绝大多数用例是一维)
@@ -72,7 +79,17 @@ typedef struct vb6_SafeArray1D {
 // 1D 描述符的 fFeatures 标记。真实 SAFEARRAY 的 fFeatures 是 FADF_* 位集，这里借它
 // 放一枚 C3 标记：既让 `vb6_SaIs1D` 能把 1D 描述符与 `vb6_SafeArrayND`
 // (首字段 dimCount = 2..16，offset 2 恒 0) 区分开，又让 `.fFeatures` 保持非零。
+/* 账 §11.179 (第一百九十六刀): 这一槽现在有**两个**值, 都表示「这是 C3 的 1D 描述符」,
+   差异只在谁负责销毁 ——
+     VB6_SA1D_FFEATURES        借用档: 描述符另有主人 (静态数组的载体、control array、COM 归化那一枚),
+                               Variant 只是替人拿着, 清空时**不许** free。
+     VB6_SA1D_FFEATURES_OWNED  私有副本: `v = <数组>` 装箱时由 vb6_SaClone1D 造出来, 所有权在
+                               那枚 Variant 手里, vb6_VariantClear/覆盖时随它一起销毁。
+   真机 (P230) 的每一档都答「副本」: 写槽不影响源 (M1 slot=99/src=11), 写源不影响槽
+   (M2 src=55/slot=11), Variant→Variant 各自独立 (M3 r1=11/r2=77), 源被 ReDim 后槽的
+   界与值都留在旧的那一份 (M6 src_ub=9/slot_ub=2/slot0=11)。共用一枚描述符就一条都做不到。 */
 #define VB6_SA1D_FFEATURES 0xA1D1u
+#define VB6_SA1D_FFEATURES_OWNED 0xA1D2u
 
 // ⚠ 注意 offset 8 的 `elemType` 占的是 SAFEARRAY.cLocks 的位置。oleaut32 的
 // SafeArrayLock/Unlock 会把 cLocks 当计数器加减 —— 对 C3 描述符调用它就会篡改
@@ -106,19 +123,44 @@ static inline void vb6_Sa1DInit(vb6_SafeArray1D* arr) {
     arr->fFeatures = (uint16_t)VB6_SA1D_FFEATURES;
 }
 
+/* 这两枚标记是不是「我们自己的描述符」？ —— 判「真 SAFEARRAY」的地方不许再跟某一个
+   具体值比, 否则私有副本会被当成外来 SAFEARRAY (见 vb6rtl_com.c 的 vb6_SaSlotIsRealSafeArray)。 */
+static inline int vb6_SaFfIsOurs(uint16_t ff) {
+    return ff == (uint16_t)VB6_SA1D_FFEATURES || ff == (uint16_t)VB6_SA1D_FFEATURES_OWNED;
+}
+
 // 这是不是 C3 的 1D 描述符？(ND 描述符首 WORD 是 dimCount = 2..16，offset 2 恒 0)
 static inline int vb6_SaIs1D(const void* p) {
     const vb6_SafeArray1D* a = (const vb6_SafeArray1D*)p;
-    return a != NULL && a->cDims == 1 && a->fFeatures == (uint16_t)VB6_SA1D_FFEATURES;
+    return a != NULL && a->cDims == 1 && vb6_SaFfIsOurs(a->fFeatures);
 }
+
+// 这一枚 1D 描述符是不是「谁都不欠」的私有副本 (Variant 装箱时造的, 销毁权在持有者手里)？
+static inline int vb6_SaIs1DOwned(const void* p) {
+    const vb6_SafeArray1D* a = (const vb6_SafeArray1D*)p;
+    return a != NULL && a->cDims == 1 && a->fFeatures == (uint16_t)VB6_SA1D_FFEATURES_OWNED;
+}
+
+/* 1D 描述符的**深副本** (第一百九十六刀): 新描述符 + 新数据块 + 逐元素独立所有权
+   (BSTR 另分配一只; Variant 元素走 vb6_VariantCopy)。新的那一枚带 OWNED 标记,
+   由持有者销毁。源为 NULL 时答 NULL。 */
+vb6_SafeArray1D* vb6_SaClone1D(const vb6_SafeArray1D* src);
 
 // P14.2.3: 字符串数组函数
 vb6_SafeArray1D* vb6_Split(BSTR expr, BSTR delimiter, int32_t limit, int32_t compare);
-BSTR vb6_Join(vb6_SafeArray1D* arr, BSTR delimiter);
+// §11.246 (第二百六十四刀): 分隔符是 Variant —— 真机把源形状判在分隔符转换之前。
+BSTR vb6_Join(vb6_SafeArray1D* arr, vb6_VARIANT delimiter);
 
 // 创建一维静态数组
 vb6_SafeArray1D* vb6_SafeArrayCreate1D(vb6_safearray_elemtype elemType,
     int32_t lBound, int32_t uBound);
+
+// §11.232 (第二百五十刀): 定长串数组 (`Dim a(1 To 2) As String * N`) 的创建。
+// 元素存储仍是 BSTR 槽 (与模块级 `Private g As String * N` 同一模型), 但**出厂值**要按
+// 定长串的口径给: N 个 NUL, 不是空串 —— 真机 .temp/k233p/P363 C1 未赋值元素读出
+// `Len=5 / Asc=0 / VarType=8`, C2 `a(1) = ""` 为 False (NUL 补位不等于空格补位)。
+// 赋值站的收口 (短补空格/长截右) 在发码侧, 这里只负责初值就位。
+vb6_SafeArray1D* vb6_SafeArrayCreate1D_FixedStr(int32_t lBound, int32_t uBound, int32_t n);
 
 // 创建一维动态数组 (ReDim)
 vb6_SafeArray1D* vb6_SafeArrayReDim1D(vb6_safearray_elemtype elemType,
@@ -127,6 +169,20 @@ vb6_SafeArray1D* vb6_SafeArrayReDim1D(vb6_safearray_elemtype elemType,
 // UDT版ReDim: elemSize由调用方提供 (用于UDT动态数组)
 vb6_SafeArray1D* vb6_SafeArrayReDim1D_Udt(int32_t elemSize,
     int32_t lBound, int32_t uBound);
+
+// ReDim (不保留数据) 的**保留档**: 按 arr 现有的元素类型重建, arr 为空时按 variant。
+// 给「目标是无类型 Variant 形参 / Variant 变量」那一格用 —— VB6 不允许 ReDim 改掉
+// 数组的元素类型（`Sub push(ary, v)` 里 `ReDim ary(0)` 仍得把调用方的 String() 留住）。
+// 旧载体由本函数内部销毁，调用方**不要**再 Destroy 一次。
+vb6_SafeArray1D* vb6_SafeArrayReDim1D_Keep(vb6_SafeArray1D* arr,
+    int32_t lBound, int32_t uBound);
+
+// filterList 刀: Variant 目标的 ReDim / ReDim Preserve —— 元素档认「描述符 → 标签 → variant」。
+// 发码侧对「目标是 Variant 变量 / 无类型形参」那一格改走这两枚；旧形状
+// `v = vb6_VariantFromValue(...)` 在载体未分配时把声明档丢了（`Dim f() As String` →
+// Variant()），回写之后调用方按 BSTR 步长读 → AV 0x4。
+void vb6_VariantArrayReDimPreserve(vb6_VARIANT* v, int32_t lBound, int32_t uBound);
+void vb6_VariantArrayReDim(vb6_VARIANT* v, int32_t lBound, int32_t uBound);
 
 // ReDim Preserve: 保留原有数据, 调整大小。
 // ⚠ elemType 形参不是冗余 —— 它决定**元素步长**, 而步长是运行期唯一的真相来源。
@@ -247,6 +303,9 @@ typedef struct vb6_SafeArrayND {
 
 vb6_SafeArrayND* vb6_SafeArrayCreateND(vb6_safearray_elemtype elemType,
     int32_t dimCount, vb6_SafeArrayBound bounds[]);
+// §11.232: 多维定长串数组的创建 (元素初值 = N 个 NUL)。声明位置必须在 vb6_SafeArrayBound /
+// vb6_SafeArrayND 的 typedef 之后 —— 放到上面 1D 那一批会 C2081 (形参里的名字不合法)。
+vb6_SafeArrayND* vb6_SafeArrayCreateND_FixedStr(int32_t dimCount, vb6_SafeArrayBound bounds[], int32_t n);
 void vb6_SafeArrayDestroyND(vb6_SafeArrayND* arr);
 // 账 #305 §B218 (甲) 腿⑤ 第五格 (第一百四十九刀): 上面 1D 那位 vb6_SA_ReleaseElements 的**多维兄弟** ——
 // 元素是本工程类裸实例 (vb6_sa_ptr) 的 ND 载体在销毁前逐枚交回。步进口径与 vb6_SafeArrayDestroyND 里
@@ -450,9 +509,42 @@ int32_t vb6_ErrLastDllError(void);
 void vb6_ErrSetLastDllError(int32_t code);
 void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description);
 void vb6_ErrRaiseNumber(int32_t errNum);
+// §11.271 (第二百八十九刀): `Error n` **语句**的出口（与 `Error(n)` 函数是两道号门）：
+// 真机 P313 E01..E10 —— 号先按 VB6 的 CLng 取整（5.6→6、5.4→5），0/负数/>65535 一律改报 5，
+// 其余照号报，描述走默认表（3000 这种未登记的给 "Application-defined or object-defined error"）。
+void vb6_ErrorStmt(double nArg);
+// §11.273 (第二百九十一刀): `Error <文本>` / `Error <Variant>` 两形（真机 P318 T01..T15、
+// P318B W01..W16）：文本走**严格**数值解析（“5”→5、“ 5 ”→5、“1e3”→1000、“1,000”→1000、
+// “&H10”→16；“5abc” / “$5” / “5%” / 空串 / 全空格 ⇒ 13），Variant(Null) ⇒ 94；两形解析出头一个
+// 数之后与 `Error 5.6` 同一条号门（CLng 银行家取整、0/负/>65535 改报 5）。
+void vb6_ErrorStmtStr(BSTR s);
+void vb6_ErrorStmtVar(vb6_VARIANT v);
+// §11.274 (第二百九十二刀): `Error <对象>` —— 活对象 ⇒ 450、Nothing ⇒ 91（真机 P319 X06/X07、
+// P319B R6..R8、P321 A4/A6）。`Error <Variant 装对象>` 同一口径，由 vb6_ErrorStmtVar 里那支担。
+void vb6_ErrorStmtObj(void* pObj);
+// §11.217 (第二百三十四刀): Err.Source 的运行期真值 = 工程名（.vbp 的 Name=）。
+// 生成的入口点在 vb6_Init 之后播种；单文件编译不播种 ⇒ 旧口径（空串）。
+void vb6_SetErrSourceSeed(const wchar_t* name);
+int vb6_ErrSourceIsInternal(BSTR src);
+BSTR vb6_ErrDefaultDescription(int32_t errNum);
+BSTR vb6_ErrorFunc(int32_t n);   // §11.223: `Error(n)` 函数面（与默认表同一位主人，但号门与负号规则不同）
+// §11.218 (第二百三十五刀): `Err.Source = v` / `Err.Description = v` 的写面（只动那一格，
+// `Err.Number` 不动；存一份真 BSTR）。
+void vb6_ErrSetSource(BSTR value);
+void vb6_ErrSetDescription(BSTR value);
+// §11.219 (第二百三十六刀): HelpFile / HelpContext 的读写两面 + 五参 Raise。
+BSTR vb6_ErrHelpFile(void);
+int32_t vb6_ErrHelpContext(void);
+void vb6_ErrSetHelpFile(BSTR value);
+void vb6_ErrSetHelpContext(int32_t value);
+void vb6_ErrRaiseEx(int32_t errNum, BSTR source, BSTR description, BSTR helpFile, int32_t helpContext);
 // C30-11 第七十九刀 (§B227): 错误序号 —— 每次 vb6_ErrRaise 自增。赋值站用它判
 // 断「本语句里 raise 过吗」：变了就不写目标（VB6 的语句级中止）。
 int32_t vb6_ErrSerial(void);
+// §11.245 (第二百六十三刀): 「这个序号上的错误已被某一帧接住」的水位线与语句守卫谓词。
+//   见 vb6rtl.c 的同名注释（真机 P405：callee 吃掉错误后调用方语句照常完成）。
+void vb6_ErrMarkHandled(void);
+int32_t vb6_ErrSame(int32_t mark);
 
 // C30-11 第一百零一刀 (§11.79): 条件位的晚绑定读报错 ⇒ **按真走**。
 // 真机读数 (.temp/k93/vb6probe H 段): 单行 If / 多行 If 块 / ElseIf / Do While 的条件里
@@ -490,6 +582,16 @@ extern int32_t vb6_err_resume_point;    // 出错语句resume点索引
 extern int32_t vb6_err_resume_next_point;   // 出错下一句resume点索引
 extern int32_t vb6_err_dispatch;        // dispatch switch变量
 extern int32_t vb6_err_in_handler;      // 当前在On Error GoTo处理器中
+// §11.249 (第二百六十七刀): 「此刻有一枚未结的异常」—— `Resume` / `Resume Next` 的合法性判据。
+//   真机 .temp/k249p P252..P254：没这枚状态时 `Resume` 报 20（被当前设置接住就继续）；
+//   `Err.Clear` **不**结束它（C1 格照样 resume），只有 `On Error GoTo -1` / `GoTo 0` / `Resume` 结它。
+extern int32_t vb6_err_active;
+// §11.249: `On Error GoTo -1` —— 清 Err + 结束当前异常态；`On Error` 的设置（GoTo 标签 /
+//   Resume Next）一概不动：真机 B1 格结束异常后再 raise 依旧进**同一个** handler。
+void vb6_ErrGoToMinus1(void);
+// §11.249: 过程出口（`Exit Sub/Function/Property` 与掉出末尾）前的「离开 handler」收尾：
+//   在 handler 里退出去 ⇒ 那枚错误算了结、清 Err（真机 .temp/k249p P255 的 D1/D2/D3）。
+void vb6_ErrLeaveHandler(void);
 
 // P12.3: On Error嵌套 — 保存/恢复调用者的错误处理状态
 #define VB6_ERR_STACK_SIZE 8
