@@ -147,6 +147,10 @@
     // 同名局部变量 (如 cColl 的 Dim A As New cCollection vs JsonStr 的
     // Const A) 残留 knownNewVars_ → const 变量被注入 auto-instantiate (C2166).
     std::unordered_map<std::string, std::string> moduleNewVars_;
+// 第377格: 外部 `Public ... As New` 变量属哪个标准模块 —— 只在**真正发码**那一处用。
+// 这档符号在消费模块里查不到 (foundSym==null, 走 knownNewVars_ 兑底), 发的是裸名,
+// 定义方 .h 若不进本 TU 就是 C2065; 记下归属供 noteExternalModule 登记。
+std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // Fix 090v-com: 前期绑定COM变量C类型 (小写key → 如 "vb6_ComIface_IChilkatJsonObject*"),
     // 供 Dim As New 守卫把 vb6_NewObject 的 void* 正确转型到类型化接口指针.
     std::unordered_map<std::string, std::string> knownTypedComVarCType_;

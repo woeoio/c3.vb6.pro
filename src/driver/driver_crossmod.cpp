@@ -211,6 +211,21 @@ bool Driver::runCrossModuleResolution() {
                          && existing->udtMembers.empty() && !sym->udtMembers.empty()) {
                     globalPublicSyms[sKey] = {i, sym};
                 }
+                // 第377格: 类模块的 `Public <名> As New <类>` 字段与标准模块的
+                // `Public <名>` 全局变量撞名时, 裸名只能解析到**标准模块**那枚 ——
+                // 类字段在别的模块里根本不是全局名 (只能 obj.名)。先到先得会让
+                // 类字段版当上代表 (遍历序不固定), 消费模块于是发裸名却没人声明
+                // 它, 定义方 .h 也被 include 瘦身裁掉 → C2065。实测 VBMAN:
+                // Tools.bas 的 ToolsUtf8 被 cVBMAN.cls 同名字段顶掉, 200 条 C2065。
+                else if (sym->kind == SymbolKind::Variable
+                         && existing->kind == SymbolKind::Variable) {
+                    size_t curIdx = itExisting->second.first;
+                    bool curIsClass = modules_[curIdx]->isClassModule;
+                    bool newIsClass = modules_[i]->isClassModule;
+                    if (curIsClass && !newIsClass) {
+                        globalPublicSyms[sKey] = {i, sym};
+                    }
+                }
                 // Fix 095: 过程符号撞名 — 类版已在, 标准 .bas 版到来时切换
                 else if ((sym->kind == SymbolKind::Sub || sym->kind == SymbolKind::Function)
                          && (existing->kind == SymbolKind::Sub || existing->kind == SymbolKind::Function)) {

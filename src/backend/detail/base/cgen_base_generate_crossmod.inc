@@ -23,6 +23,8 @@
                 // 注册进 moduleNewVars_ 后过程入口带入 knownNewVars_, 生成 if (!X) X = ... 守卫.
                 if (sym->isNewVar) {
                     moduleNewVars_[varLower] = cIdent(clsSym->name);
+                    // 第377格: 记下归属模块 —— 消费侧 foundSym 为空时靠它保住定义方 .h。
+                    if (!sym->sourceModule.empty()) moduleNewVarOwners_[varLower] = sym->sourceModule;
                 }
             }
             // Fix 089: 外部 Object 模块级变量 → 对应 COM 跟踪集合,
@@ -37,7 +39,10 @@
                     if (!projClsXm.empty()) {
                         knownClassVars_[varLower] = projClsXm;
                         moduleClassVars_[varLower] = projClsXm;
-                        if (sym->isNewVar) moduleNewVars_[varLower] = cIdent(projClsXm);
+                        if (sym->isNewVar) {
+                            moduleNewVars_[varLower] = cIdent(projClsXm);
+                            if (!sym->sourceModule.empty()) moduleNewVarOwners_[varLower] = sym->sourceModule;  // 第377格
+                        }
                     } else {
                         knownTypedComVars_[varLower] = clsSym;
                     }

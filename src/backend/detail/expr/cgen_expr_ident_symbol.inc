@@ -93,6 +93,15 @@
     // 用户变量/常量 (非参数、非函数)
     if (foundSym && (foundSym->kind == SymbolKind::Variable
                   || foundSym->kind == SymbolKind::Constant)) {
+        // 账 §56.52 补漏 (第377格): 跨模块 Public 变量/常量发的是**裸名**, 它的声明
+        // 只在本模块 .h 里 include 了定义方 .h 时才可见。原先只有过程引用经 cProcName
+        // 登记外部模块, 变量引用一个都不登记 ⇒ include 瘦身按 usedExternalModules_
+        // 裁时把定义方头裁掉, 裸名立刻 C2065 (VBMAN: cHttpServer.cls 的
+        // `ToolsUtf8.Decode(...)`, Tools.h 被裁, 200 条 C2065)。
+        // 这里在**发码那一刻**登记归属模块, 与 cProcName 同一口径。
+        if (foundSym->isExternal && !foundSym->sourceModule.empty()) {
+            noteExternalModule(foundSym->sourceModule);
+        }
         // Fix 017: 数值常量 (内置 vbMethod=2/vbDirectory=16, 或用户 Public Const,
         // 或跨模块注入的 EnumMember-as-Constant) 直接输出数值, 避免发出裸标识符
         // (C 代码中无对应 #define → C2065).
@@ -236,6 +245,12 @@
     if (!foundSym) {
         auto itNew = knownNewVars_.find(lower);
         if (itNew != knownNewVars_.end()) {
+            // 第377格: foundSym 为空但它是跨模块 `Public ... As New` 变量 ——
+            // 发的是裸名, 定义方的 .h 必须进本 TU。登记归属模块给 include 瘦身。
+            {
+                auto itOwn = moduleNewVarOwners_.find(lower);
+                if (itOwn != moduleNewVarOwners_.end()) noteExternalModule(itOwn->second);
+            }
             {
             std::string newExpr;
             auto itCom = knownTypedComVars_.find(lower);
