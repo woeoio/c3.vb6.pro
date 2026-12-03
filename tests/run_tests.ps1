@@ -7492,6 +7492,16 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b627_slot_array_ops' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles
     Test-Vbp 'b627_slot_array_ops_x86' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles -Arch "x86"
 
+    # 第385格 (VBMAN ActiveX DLL): `Set d.Item("k") = <工程类实例>` —— Pattern A 那一站
+    # 不管 Set/Let 都走 comPackExpr, Set 的对象值被发成 `vb6_ComPackValue(o)` (裸
+    # `vb6_cls_X*` 当 VT_DISPATCH 原样递出) ⇒ 对端 AddRef 时把结构体首字段当 vtable,
+    # 0xC0000005。改走 packArgValue 的**借用打包** (vb6_ComPackVB6InstanceBorrowed,
+    # 与 `d.Add "x", o` 同一条)。真机读数 (.temp\b628ref, VB6Mini /run 写文件) 与
+    # C3 x64/x86 逐字相同。
+    $b628Needles = @("B628A=alpha", "B628B=alpha", "B628C=alpha", "B628-DONE")
+    Test-Vbp 'b628_setitem_borrow' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles
+    Test-Vbp 'b628_setitem_borrow_x86' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

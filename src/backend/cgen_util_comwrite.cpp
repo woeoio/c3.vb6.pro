@@ -343,8 +343,16 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                                                  parens.second - parens.first - 1);
             std::string packFn = valueExpr ? comPackExpr(*valueExpr) : "vb6_ComPackVariant";
             std::string tag = isSet ? "Set" : "Let";
-            c_.emitLine("vb6_ComSetPropArg(" + callArgs + ", " + packFn + "(" + value +
-                        "));  /* COM Item assignment (Pattern A, " + tag + ") */");
+            // 第385格: Set 进对象位（`Set d.Item("k") = o`）的值必须按**对象**打包。
+            // 此前不管 Set/Let 都走 comPackExpr，工程类实例交 `vb6_ComPackValue(o)` ——
+            // 裸 `vb6_cls_X*` 被当 VT_DISPATCH 原样递出，对端 AddRef 时把结构体首字段
+            // `__comObj` 当 vtable ⇒ 0xC0000005（探针实测）. 改走 packArgValue 那条
+            // **借用打包**出口（`vb6_ComPackVB6InstanceBorrowed`，与 `d.Add "x", o` 同一条）。
+            const std::string packed = valueExpr
+                ? packArgValue(isSet ? "vb6_ComPackObject" : packFn, value, valueExpr)
+                : (packFn + "(" + value + ")");
+            c_.emitLine("vb6_ComSetPropArg(" + callArgs + ", " + packed +
+                        ");  /* COM Item assignment (Pattern A, " + tag + ") */");
             return true;
         }
     }
