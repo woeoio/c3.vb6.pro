@@ -1428,6 +1428,11 @@ void* vb6_GetObject(const wchar_t* pathName, const wchar_t* progId) {
     if (FAILED(hr)) {
         fwprintf(stderr, L"vb6_GetObject: CLSIDFromProgID(\"%ls\") failed: 0x%08lX\n",
                  progId, (unsigned long)hr);
+        /* 第三百七十五刀: VB6 的 GetObject 失败要**报错**（真机 `GetObject(, "Excel.Application")`
+           在 Excel 未运行时答 429；见 .temp/probe_excel）。旧路只往 stderr 打一行就交 NULL，
+           Err 仍是 0 —— 调用方那句 `If Err.Number > 0 Then CreateObject ...` 就永远不走，
+           VBFlexGridDemo 的导出于是卡在「连接失败」那一支。 */
+        vb6_ComFailCreate(hr, progId);
         return NULL;
     }
 
@@ -1457,6 +1462,7 @@ void* vb6_GetObject(const wchar_t* pathName, const wchar_t* progId) {
     if (FAILED(hr) || !pUnk) {
         fwprintf(stderr, L"vb6_GetObject: failed for \"%ls\": 0x%08lX\n",
                  progId, (unsigned long)hr);
+        vb6_ComFailCreate(hr, progId);   /* 第三百七十五刀: 同上，失败要落 Err（真机 429） */
         return NULL;
     }
 
@@ -1467,6 +1473,7 @@ void* vb6_GetObject(const wchar_t* pathName, const wchar_t* progId) {
     if (FAILED(hr)) {
         fwprintf(stderr, L"vb6_GetObject: QueryInterface IDispatch failed: 0x%08lX\n",
                  (unsigned long)hr);
+        vb6_ComFailCreate(hr, progId);   /* 第三百七十五刀: 同上 */
         return NULL;
     }
 
