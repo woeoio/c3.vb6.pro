@@ -314,6 +314,35 @@
         GetWindowTextW((HWND)obj, wbuf, 511);
         vb6_ho_setVariantBstr(out, vb6_BSTR_FromStr(wbuf)); return 1;
     }
+    /* 第三百六十一刀: 交叉窗体读字体标量 —— `Form2.Label1.FontSize` 以前整条落 438。
+       探针 `.temp/probe_fontx/f2`（Form1 里 `Load Form2` 后读 `Form2.Label1.FontSize`）:
+         `[C3_HOST_438 #1] site=GetProp name="FontSize" obj=0016052C isWin=1 cls=Static parent=VB6_Form_Form2`
+       宿主 GetProp 表里只有 `Font` 对象那一档, 没有这四+两个标量 ⇒ 调用方当“没这个成员”。
+       答案与静态路径 (`ctl.FontSize`) 是同一批主人 (vb6_GetControlFont*), 不另立第二份。 */
+    if (_wcsicmp(name, L"FontSize") == 0 || _wcsicmp(name, L"FontName") == 0
+        || _wcsicmp(name, L"FontBold") == 0 || _wcsicmp(name, L"FontItalic") == 0
+        || _wcsicmp(name, L"FontUnderline") == 0 || _wcsicmp(name, L"FontStrikethrough") == 0) {
+        void* win = IsWindow((HWND)obj) ? obj : (h ? h->hwnd : NULL);
+        if (!win) { vb6_ho_setVariantEmpty(out); return 1; }
+        if (_wcsicmp(name, L"FontSize") == 0) {
+            vb6_ho_setVariantDouble(out, (double)vb6_GetControlFontSize(win)); return 1;
+        }
+        if (_wcsicmp(name, L"FontName") == 0) {
+            /* 这位主人交回的是一枚**新** BSTR (uc_controls.c 的 SyncFromOwner 直接接管并
+               在替换时 SysFreeString 旧的), 所以所有权随 Variant 交出去。 */
+            BSTR nm = (BSTR)vb6_GetControlFontName(win);
+            if (nm) { vb6_ho_setVariantBstr(out, nm); return 1; }
+            vb6_ho_setVariantEmpty(out); return 1;
+        }
+        {
+            int32_t v = (_wcsicmp(name, L"FontBold") == 0)          ? vb6_GetControlFontBold(win)
+                      : (_wcsicmp(name, L"FontItalic") == 0)        ? vb6_GetControlFontItalic(win)
+                      : (_wcsicmp(name, L"FontUnderline") == 0)     ? vb6_GetControlFontUnderline(win)
+                      :                                               vb6_GetControlFontStrikethrough(win);
+            vb6_ho_setVariantLong(out, v ? -1 : 0);
+            return 1;
+        }
+    }
     // 字体属性 (Font / TitleFont / *Font) → 返回 Font 代理
     {
         size_t ln = wcslen(name);

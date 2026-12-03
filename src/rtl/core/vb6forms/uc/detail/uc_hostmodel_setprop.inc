@@ -39,6 +39,29 @@
         vb6_ComIface_Font* f = vb6_uc_fontOf(fobj);
         if (f) { vb6_UC_ApplyFontToHostWindow((void*)obj, f); return 1; }
     }
+    /* 第三百六十一刀（写侧）: 交叉窗体写字体标量 —— `Form2.Label1.FontSize = 14`
+       以前落 `[C3_HOST_MEMBER_MISS] site=SetProp name="FontSize"`, 值**不落盘**
+       (探针 `.temp/probe_fontx/f3`: set14 后读回仍是 8.25, 而 `Font.Size = 20` 能落)。
+       四个布尔走同一批主人, `FontName` 一份 BSTR。Weight/Charset 没有单档 setter,
+       维持 `Font` 对象那条 (整块发一次)。 */
+    if (_wcsicmp(name, L"FontSize") == 0 || _wcsicmp(name, L"FontName") == 0
+        || _wcsicmp(name, L"FontBold") == 0 || _wcsicmp(name, L"FontItalic") == 0
+        || _wcsicmp(name, L"FontUnderline") == 0 || _wcsicmp(name, L"FontStrikethrough") == 0) {
+        if (_wcsicmp(name, L"FontSize") == 0) {
+            vb6_SetControlFontSize((void*)obj, (float)vb6_ho_variantToDouble(v)); return 1;
+        }
+        if (_wcsicmp(name, L"FontName") == 0) {
+            vb6_SetControlFontName((void*)obj, vb6_ho_variantToBstr(v)); return 1;
+        }
+        {
+            int16_t on = (int16_t)(vb6_ho_variantToLong(v) ? -1 : 0);
+            if (_wcsicmp(name, L"FontBold") == 0)               vb6_SetControlFontBold((void*)obj, on);
+            else if (_wcsicmp(name, L"FontItalic") == 0)        vb6_SetControlFontItalic((void*)obj, on);
+            else if (_wcsicmp(name, L"FontUnderline") == 0)     vb6_SetControlFontUnderline((void*)obj, on);
+            else                                                 vb6_SetControlFontStrikethrough((void*)obj, on);
+            return 1;
+        }
+    }
     if (_wcsicmp(name, L"Caption") == 0 || _wcsicmp(name, L"Text") == 0) {
         BSTR s = vb6_ho_variantToBstr(v);
         if (s) SetWindowTextW((HWND)obj, s);
