@@ -64,8 +64,46 @@
         std::string iifLower = ident.name;
         std::transform(iifLower.begin(), iifLower.end(), iifLower.begin(), ::tolower);
         if (iifLower == "iif") {
+            /* 第三百六十五刀: 实参是 COM 属性链（`Label1.Font.Bold` / `Label1.Visible`）时,
+               `emitExpr` 只留下 comObjExpr_ / comMemberName_ 两个线索, lastExpr_ **不是值**
+               （值的落定本来由消费者调用 resolveComValue 完成）。IIf 以前不当下消费, 于是整句
+               退化成“接收者成员本身”:
+                 探针 `.temp/probe_iif/p1`
+                   IIf(Label1.Font.Bold, 1, 0)  → False   （应为 1）
+                   x = IIf(Label1.Font.Bold, 11, 22) → 0（应为 11）
+                   IIf(Label1.Font.Bold, "ta","fa") → False（应为 "ta"）
+               这里**不走** resolveComValue: 那条会 hoistComRecvTemp 往表达式中间插声明。
+               只按线索直接拼一个读口调用, 口径与它那几档函数名一致。 */
+            auto iifTakeComArg = [&](std::string& val, Expr* arg, bool isCond) {
+                if (!isComMarker_) return;
+                isComMarker_ = false;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                std::string obj = std::move(comObjExpr_);
+                std::string mem = std::move(comMemberName_);
+                comObjExpr_.clear();
+                comMemberName_.clear();
+                const std::string args = obj + ", L\"" + mem + "\")";
+                if (isCond) {
+                    /* 条件位只要真值: IntProp 回来的是 VB6 那套 -1/0。 */
+                    val = "vb6_ComGetIntProp(" + args;
+                    return;
+                }
+                switch (inferExprType(*arg)) {
+                    case Vb6Type::String:
+                        val = "vb6_ComGetStringProp(" + args; break;
+                    case Vb6Type::Single: case Vb6Type::Double:
+                    case Vb6Type::Currency: case Vb6Type::Date:
+                        val = "vb6_ComGetDoubleProp(" + args; break;
+                    case Vb6Type::Object: case Vb6Type::DataObject:
+                        val = "vb6_ComGetObjectProp(" + args; break;
+                    default:
+                        val = "vb6_ComGetIntProp(" + args; break;
+                }
+            };
             emitExpr(*node.positional[0]);
             std::string cond = std::move(lastExpr_);
+            iifTakeComArg(cond, node.positional[0].get(), true);
             // VB6 True=-1, C needs explicit !=0
             //
             // §11.256 (第二百七十四刀): 条件位与 If/Do 同一口径 —— **Null 当假**。
@@ -85,8 +123,10 @@
             }
             emitExpr(*node.positional[1]);
             std::string trueVal = std::move(lastExpr_);
+            iifTakeComArg(trueVal, node.positional[1].get(), false);
             emitExpr(*node.positional[2]);
             std::string falseVal = std::move(lastExpr_);
+            iifTakeComArg(falseVal, node.positional[2].get(), false);
             // Type dispatch: BSTR > double > long
             auto isBstrResult = [&](const std::string& e) -> bool {
                 if (e.compare(0, 8, "vb6_BSTR") == 0) return true;
