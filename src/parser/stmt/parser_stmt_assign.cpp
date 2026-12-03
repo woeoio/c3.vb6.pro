@@ -669,7 +669,16 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                     innerLeafDebugPrint110y = toLower(innerObj110y.name) == "debug"
                         && toLower(innerMa110y.memberName) == "print";
                 }
-                if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y) {
+                if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y
+                    /* 第三百七十二刀: 语句**行尾**也得折叠 —— 成员调用这一支以前只认逗号。
+                       病 (探针 `.temp/probe_subarg2`): `Me.P1 (2 + 3) \ 2` / `With Me: .P1 (2 + 3) \ 2`
+                       真机答 2（后缀属于**实参**），C3 却发
+                       `vb6_IntDiv(vb6_P1(...), 2);` ⇒ void 参与除法（PD
+                       `pdCBZ.cls:295` 那 4 条 C2095/C2198 就是这个形）。
+                       语句级没有表达式语句，所以 "调用结果参与运算" 这一档只能是实参继续写下去。 */
+                    || cur_.kind == TokenKind::NewLine || cur_.kind == TokenKind::Colon
+                    || cur_.kind == TokenKind::EndOfFile || cur_.kind == TokenKind::Else
+                    || cur_.kind == TokenKind::ElseIf) {
                     calleeOverride110y = std::move(inner.callee);
                     ExprPtr innerArg = std::move(inner.positional[0]);
                     *leafSlot = std::move(innerArg);
