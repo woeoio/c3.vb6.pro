@@ -7502,6 +7502,16 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b628_setitem_borrow' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles
     Test-Vbp 'b628_setitem_borrow_x86' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles -Arch "x86"
 
+    # 第386格 (VBMAN ActiveX DLL): `Set d.Item("k") = New X` —— comPackExpr 已答出按类
+    # 生成的 `vb6_ComPack_X(实例)`（经 __comObj 包装 + 移交销毁权，返回值就是堆
+    # VARIANT*）；第385格的"Set 一律换 ComPackObject"把它当打包器名字再套一层，
+    # 把裸实例指针当 IDispatch 递出去 ⇒ 同一处 0xC0000005（探针 P2）。修法：
+    # `vb6_ComPack_<类>` 这一族原样直发。顺带钉住早期绑定 Dictionary 的 Item 写与
+    # 默认成员写 `d("k")`。真机读数 (.temp\b629ref) 与 C3 x64/x86 逐字相同。
+    $b629Needles = @("B629A=B", "B629B=A", "B629C=A", "B629D=A", "B629-DONE")
+    Test-Vbp 'b629_setitem_new_instance' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles
+    Test-Vbp 'b629_setitem_new_instance_x86' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

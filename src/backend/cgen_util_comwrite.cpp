@@ -343,13 +343,25 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                                                  parens.second - parens.first - 1);
             std::string packFn = valueExpr ? comPackExpr(*valueExpr) : "vb6_ComPackVariant";
             std::string tag = isSet ? "Set" : "Let";
+            // 第386格: 按类生成的完整打包调用（`vb6_ComPack_<类>(实例)`）不能被当成
+            // "打包器名字" 再套一层 —— 它自己就交回堆 VARIANT*（见 cgen_com.cpp
+            // emitClassFactory），与 vb6_ComPackValue/Variant/Object 那一族同名不同义。
+            const bool classFactoryPack385 = packFn.rfind("vb6_ComPack_", 0) == 0;
             // 第385格: Set 进对象位（`Set d.Item("k") = o`）的值必须按**对象**打包。
             // 此前不管 Set/Let 都走 comPackExpr，工程类实例交 `vb6_ComPackValue(o)` ——
             // 裸 `vb6_cls_X*` 被当 VT_DISPATCH 原样递出，对端 AddRef 时把结构体首字段
             // `__comObj` 当 vtable ⇒ 0xC0000005（探针实测）. 改走 packArgValue 那条
             // **借用打包**出口（`vb6_ComPackVB6InstanceBorrowed`，与 `d.Add "x", o` 同一条）。
+            // 第386格: `Set d.Item("k") = New X` 是**另一种**对象值 —— comPackExpr 已经
+            // 答出按类生成的 `vb6_ComPack_X(...)`（经 __comObj 包装成真 IDispatch，且
+            // 把实例销毁权一起交给 VARIANT）。它的返回值就是本函数要的那枚堆 VARIANT*,
+            // 再套一层 ComPackObject 等于把**裸实例指针**当 IDispatch 递出去 ⇒ 同一处 AV
+            // （探针 P2 实测）。所以只对"单值打包器"换档：`vb6_ComPack_<类>` 这一族
+            // （`vb6_ComPack_` 前缀，下划线紧跟 Pack）原样直发。
             const std::string packed = valueExpr
-                ? packArgValue(isSet ? "vb6_ComPackObject" : packFn, value, valueExpr)
+                ? packArgValue(classFactoryPack385 ? packFn
+                                                   : (isSet ? "vb6_ComPackObject" : packFn),
+                               value, valueExpr)
                 : (packFn + "(" + value + ")");
             c_.emitLine("vb6_ComSetPropArg(" + callArgs + ", " + packed +
                         ");  /* COM Item assignment (Pattern A, " + tag + ") */");
