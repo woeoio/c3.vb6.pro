@@ -62,7 +62,7 @@ enum class LiteralKind : uint8_t {
 
 // 语句块类型
 enum class ExitKind : uint8_t {
-    Do, For, Sub, Function, Property,
+    Do, For, While, Sub, Function, Property,
 };
 
 // On Error 处理类型

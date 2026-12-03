@@ -321,14 +321,22 @@ void CCodeGen::visit(ExitStmt& node) {
     };
     switch (node.exitKind) {
         case ExitKind::Do:
-        case ExitKind::For: {
+        case ExitKind::For:
+        case ExitKind::While: {
             // P14.3.2: 从循环栈查找匹配的跳出标签
+            // 第三百七十六刀: While 现在自成一档（不再冒充 Do），所以外层 Do 里的
+            // `Exit Do` 找得到真正的 Do；反之，若栈里根本没有同档帧（真机在无 Do 的
+            // While 里写 Exit Do 是编译错，我们不拒），就退回**最内层任何一环**，
+            // 与旧行为一致，不让这类语料从“能跑”变成“没反应”。
             std::string targetLabel;
             for (int i = (int)loopStack_.size() - 1; i >= 0; --i) {
                 if (loopStack_[i].kind == node.exitKind) {
                     targetLabel = loopStack_[i].exitLabel;
                     break;
                 }
+            }
+            if (targetLabel.empty() && !loopStack_.empty()) {
+                targetLabel = loopStack_.back().exitLabel;  /* 第三百七十六刀: 退最内层 */
             }
             if (!targetLabel.empty()) {
                 c_.emitLine("goto " + targetLabel + ";");
