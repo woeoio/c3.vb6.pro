@@ -185,7 +185,10 @@ void SemanticAnalyzer::visit(EnumDecl& node) {
             SymbolKind::EnumType, node.name,
             Vb6Type::Long, node.loc, node.access
         );
-        symTab_.define(std::move(sym));
+        // 第397格: 记下成员清单供 ActiveX DLL 的 TypeLib 发 TKIND_ENUM 用。
+        // define 失败 = 同键已有符号(重定义), 此时 unique_ptr 已被销毁, 不能再挂清单。
+        Symbol* enumSym = sym.get();
+        if (!symTab_.define(std::move(sym))) enumSym = nullptr;
 
         // 注册Enum成员为常量
         int64_t nextValue = 0;
@@ -214,6 +217,12 @@ void SemanticAnalyzer::visit(EnumDecl& node) {
             // 方括号, 引用侧裸名查不到该符号 ⇒ 静默退化成隐式 Variant 变量 (ucTreeView
             // ucScrollbar.c:2619 实证)。两种形态都登记, 值相同。
             const std::string rawName = member->name;
+            if (enumSym) {
+                // 类型库里的名字不带方括号转义 (`[sGoogle]` → `sGoogle`)。
+                enumSym->enumMemberNames.push_back(
+                    (rawName.size() >= 2 && rawName.front() == '[' && rawName.back() == ']')
+                        ? rawName.substr(1, rawName.size() - 2) : rawName);
+            }
             if (rawName.size() >= 2 && rawName.front() == '[' && rawName.back() == ']') {
                 const int64_t value = memberSym->constIntValue;
                 auto alias = std::make_unique<Symbol>(

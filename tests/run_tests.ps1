@@ -11889,6 +11889,10 @@ Test-Vbp 'b636_with_asnew_field_x86' "$Tests\b636_with_asnew_field\B636.vbp" $b6
         "FUNC 1 memid=2 name=get_Got invkind=2 funckind=purevirtual callconv=stdcall oVft=16 cParams=0 ret=0x0003") @(
         "oVft=24",
         "oVft=32") "x86"
+    # 第397格: ActiveX DLL 的 TypeLib 必须暴露 Public Enum（类模块 + 标准模块），
+    # 且导出面必须恰好是 VB6 那 4 个（DllMain 不进 .def）。
+    Test-DllEnumExports "b637_dll_enum_exports_x86" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x86"
+    Test-DllEnumExports "b637_dll_enum_exports_x64" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x64"
     # ai/022 B14: the DLL product finally gets a real caller. TestAXDLL.Calc is the legacy
     # face (Public members exist, so IDispatch must answer); cc_dll's CImpl only satisfies a
     # modern interface, so its IDispatch member surface must be EMPTY (B13c ruling (b)).

@@ -985,7 +985,9 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
             defFile << "    DllCanUnloadNow\n";
             defFile << "    DllRegisterServer\n";
             defFile << "    DllUnregisterServer\n";
-            defFile << "    DllMain\n";
+            // 第397格: 真 VB6 的 ActiveX DLL 只导出 COM 需要的这 4 个函数。
+            // DllMain 由 CRT 的 _DllMainCRTStartup 调, 不是导出面; 写进 .def 会让
+            // dumpbin /exports 多出一项, 与 VB6 产物对不上。
             defFile.close();
             msvcOpts.defFile = defPath;
             if (options.verbose) {

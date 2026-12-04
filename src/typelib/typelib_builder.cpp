@@ -17,6 +17,16 @@
 
 namespace vb6c3 {
 
+#ifdef _WIN32
+// 第397格: 枚举成员的 VARDESC + VARIANT 一块堆分配。ICreateTypeInfo::AddVarDesc
+// 期间（到 SaveAllChanges 为止）这些指针必须一直有效；栈上对象逐次复用会写出坏库。
+struct EnumVarBlock {
+    VARDESC vd;
+    VARIANT var;
+};
+#endif
+
+
 // ============================================================
 // 工具函数
 // ============================================================
@@ -93,6 +103,10 @@ TypeLibBuilder::~TypeLibBuilder() {
         delete[] static_cast<TYPEDESC*>(p);
     }
     vtableInnerAllocs_.clear();
+    for (void* p : enumVarAllocs_) {
+        delete static_cast<EnumVarBlock*>(p);
+    }
+    enumVarAllocs_.clear();
     if (libOpen_) {
         CoUninitialize();
     }
@@ -346,6 +360,84 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
     return true;
 #else
     (void)name; (void)iidStr; (void)methods;
+    lastError_ = "Not supported on this platform";
+    return false;
+#endif
+}
+
+// ============================================================
+// 第397格: 添加枚举 (TKIND_ENUM)
+// ============================================================
+// 真 VB6 的 ActiveX DLL 类型库会把工程内 Public Enum 发成独立类型，对象浏览器里
+// 与 coclass 并列可见。C3 此前只发 coclass/dispinterface，枚举全部丢失。
+// 形状按 stdole2.tlb 里 MIDL 的枚举实测：VAR_CONST + VT_I4，MEMBERID 以
+// 0x40000000 为基递增（名字表按 memid 索引，GetDocumentation(memid) 靠它取成员名）。
+
+bool TypeLibBuilder::addEnum(const std::string& name,
+                             const std::vector<EnumMemberInfo>& members) {
+#ifdef _WIN32
+    if (!pCreateLib_) {
+        lastError_ = "beginLib() not called";
+        return false;
+    }
+
+    auto* pCTL = static_cast<ICreateTypeLib2*>(pCreateLib_);
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, nullptr, 0);
+    std::vector<WCHAR> wName(wlen);
+    MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, wName.data(), wlen);
+
+    ICreateTypeInfo* pCTI = nullptr;
+    HRESULT hr = pCTL->CreateTypeInfo(wName.data(), TKIND_ENUM, &pCTI);
+    if (FAILED(hr) || !pCTI) {
+        lastError_ = "CreateTypeInfo(enum) failed for " + name + ": 0x" + std::to_string(hr);
+        return false;
+    }
+
+    for (size_t i = 0; i < members.size(); i++) {
+        auto* blk = new EnumVarBlock{};
+        blk->var.vt = VT_I4;
+        blk->var.lVal = members[i].value;
+
+        blk->vd.memid = (MEMBERID)(0x40000000u + (unsigned)i);
+        blk->vd.elemdescVar.tdesc.vt = VT_I4;
+        blk->vd.wVarFlags = 0;
+        blk->vd.varkind = VAR_CONST;
+        blk->vd.lpvarValue = &blk->var;
+
+        hr = pCTI->AddVarDesc((UINT)i, &blk->vd);
+        if (FAILED(hr)) {
+            delete blk;
+            pCTI->Release();
+            lastError_ = "AddVarDesc failed for " + name + "." + members[i].name
+                + ": 0x" + std::to_string(hr);
+            return false;
+        }
+        enumVarAllocs_.push_back(blk);
+
+        int mwlen = MultiByteToWideChar(CP_UTF8, 0, members[i].name.c_str(), -1, nullptr, 0);
+        std::vector<WCHAR> wMName(mwlen);
+        MultiByteToWideChar(CP_UTF8, 0, members[i].name.c_str(), -1, wMName.data(), mwlen);
+        hr = pCTI->SetVarName((UINT)i, wMName.data());
+        if (FAILED(hr)) {
+            pCTI->Release();
+            lastError_ = "SetVarName failed for " + name + "." + members[i].name
+                + ": 0x" + std::to_string(hr);
+            return false;
+        }
+    }
+
+    hr = pCTI->LayOut();
+    if (FAILED(hr)) {
+        pCTI->Release();
+        lastError_ = "LayOut failed for enum " + name + ": 0x" + std::to_string(hr);
+        return false;
+    }
+
+    pCTI->Release();
+    return true;
+#else
+    (void)name; (void)members;
     lastError_ = "Not supported on this platform";
     return false;
 #endif

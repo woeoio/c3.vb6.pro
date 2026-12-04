@@ -91,6 +91,33 @@
                     }
                     return nullptr;
                 };
+                // 第397格: Public Enum → TKIND_ENUM。真 VB6 的 ActiveX DLL 类型库把工程内
+                // Public Enum 与 coclass 并列暴露（对象浏览器里看得到）；此前 C3 一个都没发。
+                // 只收宿主表里的本地非内建符号：引用类型库注入的 EnumType 是 builtin，
+                // 跨模块注入的是 isExternal，两者都不能再发一遍。
+                std::set<std::string> processedEnums;
+                for (auto* symTab : allSymTabs) {
+                    auto* modScope = symTab->moduleScope();
+                    if (!modScope) continue;
+                    for (auto& [ekey, esym] : modScope->symbols()) {
+                        if (!esym || esym->kind != SymbolKind::EnumType) continue;
+                        if (esym->isExternal || esym->isBuiltin) continue;
+                        if (esym->access == AccessLevel::Private) continue;
+                        if (esym->enumMemberNames.empty()) continue;
+                        if (!processedEnums.insert(Symbol::toLower(esym->name)).second) continue;
+                        std::vector<TypeLibBuilder::EnumMemberInfo> enumMembers;
+                        for (const auto& mname : esym->enumMemberNames) {
+                            Symbol* ms = modScope->lookupLocalByKind(mname, SymbolKind::EnumMember);
+                            enumMembers.push_back({mname,
+                                (ms && ms->hasConstValue) ? (int32_t)ms->constIntValue : 0});
+                        }
+                        if (!tlbBuilder.addEnum(esym->name, enumMembers)) {
+                            std::cerr << "C3: TypeLib addEnum failed for " << esym->name
+                                      << ": " << tlbBuilder.lastError() << std::endl;
+                        }
+                    }
+                }
+
                 for (auto* symTab : allSymTabs) {
                     // 遍历模块级作用域中的符号, 找出 Public Class (ActiveX DLL 的 coclass)
                     auto* modScope = symTab->moduleScope();

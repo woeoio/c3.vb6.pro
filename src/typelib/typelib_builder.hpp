@@ -70,6 +70,18 @@ public:
                           const std::string& iidStr,
                           const std::vector<MethodInfo>& methods);
 
+    /// 第397格: 添加枚举 (TKIND_ENUM)
+    /// 真 VB6 会把它工程内的 Public Enum 发进 ActiveX DLL 的类型库（对象浏览器里
+    /// 与 coclass 并列可见），成员是 VAR_CONST + VT_I4。
+    /// @param name    枚举类型名
+    /// @param members 成员名/值，声明顺序
+    /// @return true=成功
+    struct EnumMemberInfo {
+        std::string name;
+        int32_t value = 0;
+    };
+    bool addEnum(const std::string& name, const std::vector<EnumMemberInfo>& members);
+
     /// 添加 coclass
     /// @param name           类名 (如 "Calc")
     /// @param clsidStr       CLSID, 空则自动生成
@@ -132,6 +144,11 @@ private:
     // 读回 (SaveAllChanges 时), 所以不能挂在栈上的局部 vector 里; 类型库接口这里
     // 刻意不引 Windows 头, 用 void* 存 TYPEDESC 数组, 由 .cpp 负责 new[]/delete[]。
     std::vector<void*> vtableInnerAllocs_;
+
+    // 第397格: 枚举成员的 VARDESC + VARIANT（EnumVarBlock）堆分配。
+    // ICreateTypeInfo::AddVarDesc 的 lpvarValue 在 SaveAllChanges 时才会被读回
+    // （与上面 vtableInnerAllocs_ 同理），所以不能挂在栈上；由析构函数释放。
+    std::vector<void*> enumVarAllocs_;
 
 };
 

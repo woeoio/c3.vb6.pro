@@ -331,6 +331,10 @@ struct Symbol {
     // --- P6.5 事件相关 ---
     bool isWithEvents = false;                         // 变量是否声明为WithEvents
     std::vector<std::string> eventNames;               // 类声明的事件名列表(仅Class)
+    // 第397格: 本 Enum 的成员名 (声明顺序, 已去掉方括号转义)。ActiveX DLL 的 TypeLib
+    // 要把工程内的 Public Enum 发成 TKIND_ENUM；成员值不在这里存 —— pass 2 会按模块
+    // 级 Const 重算并回写成员符号, TypeLib 阶段按名回符号表读 constIntValue 才是终值。
+    std::vector<std::string> enumMemberNames;
     // 账 #305 第二百五十六刀: 与 eventNames **同序同长** —— 每一位事件形参要不要按地址递。
     // 答案由 src/common/event_param_abi.hpp 那一位主人在这里算一次 (声明里显式 ByRef 且不是
     // 数组形参 ⇒ 是出参)。消费方 = 回调 typedef / 窗体 thunk / 模块级包装器的声明与实现 /
