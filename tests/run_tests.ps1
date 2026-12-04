@@ -7554,7 +7554,7 @@ $b636Needles = @("B636A=[1]","B636B=[2]","B636C=[3]","B636D=[5]","B636E=[4]","B6
 Test-Vbp 'b636_with_asnew_field' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles
 Test-Vbp 'b636_with_asnew_field_x86' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles -Arch "x86"
 
-$b638Needles = @("B638A=[11]","B638B=[22]","B638C=[44]","B638D=[33]","B638E=[55]","B638F=[0]","B638G=[66]","B638H=[0]","B638I=[1]","B638J=[99]","B638K=[1]","B638-DONE")
+$b638Needles = @("B638A=[11]","B638B=[22]","B638C=[44]","B638D=[33]","B638E=[55]","B638F=[0]","B638G=[66]","B638H=[0]","B638I=[1]","B638L=[1]","B638J=[99]","B638K=[1]","B638-DONE")
 Test-Vbp 'b638_with_receiver_asnew' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles
 Test-Vbp 'b638_with_receiver_asnew_x86' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

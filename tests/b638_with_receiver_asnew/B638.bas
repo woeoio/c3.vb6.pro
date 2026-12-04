@@ -60,6 +60,9 @@ Sub Main()
         Debug.Print "B638I=[" & .Count & "]"
     End With
 
+    ' L (第400格续): 普通右值读点也必须惰性构造 —— 不经过 With 接收者那一道。
+    Debug.Print "B638L=[" & h.Dic.Count & "]"
+
     ' J/K: With New still owns its carrier and releases it at End With
     With New B638Thing
         .X = 99

@@ -1661,7 +1661,7 @@ bool CCodeGen::comVbTypeForPackFn(const std::string& packFn, Vb6Type& out) {
 // driver_crossmod.cpp Fix 177b 块. 返回空串 = 未被遮蔽, 调用方走原 vb6_NewObject.
 // 生成的 vb6_ComPack_<类>(vb6_cls_<类>_New()) 返回 void* (堆上 VARIANT*,
 // VT_DISPATCH), 与 vb6_NewObject 的返回表示一致, 下游晚绑定路径零改动.
-std::string CCodeGen::comNewExprFor(const Symbol* comSym) {
+std::string CCodeGen::comNewExprFor(const Symbol* comSym) const {
     if (!comSym) return "";
     // Fix <vbeclipse>-2: 本工程有同名类模块 ⇒ New 出来的必须是**原生**
     // vb6_cls_<工程类>_New(), 与 mapTypeRef 现在对该类型名返回的 vb6_cls_* 变量
@@ -1693,7 +1693,7 @@ std::string CCodeGen::comNewExprFor(const Symbol* comSym) {
 // `Font.hFont`/`Font.Clone` 是 IFont 的 vtable 成员 ⇒ 晚绑定 not found ⇒ K271/K276 八行判据
 // 全变 False，多出两条 [C3_LATEBIND_MISS]。类名取源码里那个（comSym->name），
 // 因为内建模型是**按名字**登记的一张表（vb6_NewVb6RuntimeClass）。
-std::string CCodeGen::comNewObjectExpr(const Symbol* comSym) {
+std::string CCodeGen::comNewObjectExpr(const Symbol* comSym) const {
     if (!comSym) return "";
     std::string projExpr = comNewExprFor(comSym);
     if (!projExpr.empty()) return projExpr;

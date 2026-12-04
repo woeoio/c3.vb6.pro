@@ -1458,14 +1458,14 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // Scripting.Dictionary), ProgID 仍解析到引用库的实现 → 拿到的对象缺少工程类
     // 自有成员 → DISP_E_MEMBERNOTFOUND. 此时改为直接创建工程类实例, 再经
     // vb6_ComPackVB6InstanceRaw 包装成真 IDispatch (与 ExeComBridge 03 同一通路).
-    std::string comNewExprFor(const Symbol* comSym);
+    std::string comNewExprFor(const Symbol* comSym) const;
 
     // C30-9: `As New <COM 类>` 的建对象表达式（优先级：工程类实现 > coclass CLSID > ProgID）。
     // 为什么要中间那一档：实测本机 32 位视图里 `ADODB.Connection(.6.0)` / `ADODB.Recordset`
     // 的 **ProgID 压根没注册**，只有 CLSID 与 msado15.dll；VB6 因为拿 typelib 的 CLSID
     // 直接 CoCreateInstance 所以能登，我方按 ProgID 查 ⇒ CLSIDFromProgID 失败
     // ⇒ 未处理错误 #340（探针 loginprobe 实测 rc=340）⇒ conn 恒 NULL。
-    std::string comNewObjectExpr(const Symbol* comSym);
+    std::string comNewObjectExpr(const Symbol* comSym) const;
 
     // P25: 解析COM标记为类型化属性取值, 用于COM调用参数打包
     // 当isComMarker_为true时调用, 根据packFnHint选择ComGetObjectProp/GetIntProp/GetStringProp等

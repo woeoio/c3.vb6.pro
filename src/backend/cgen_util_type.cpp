@@ -1277,6 +1277,23 @@ std::string CCodeGen::classFieldReadExpr(const std::string& objC, const std::str
             return "(" + base + " ? " + base + " : (" + base + " = " + made + "))"
                  + "  /* " + markerLabel + " ." + memberName + " As New auto */";
         }
+        // 第400格续: 外部 COM 的 As New 字段同样在**每个右值读点**惰性构造。
+        // 工程类那张表（classFieldNewTarget）管不到外部 COM；这里问第398格那张
+        // 「类 → COM 字段 → COM 类型名」表，建对象仍交 comNewObjectExpr 三档。
+        const std::string comType = classComNewFieldTarget(clsName, memberName);
+        if (!comType.empty()) {
+            const Symbol* comSym = symTab_.lookupModule(comType);
+            if (!comSym) comSym = lookupModuleDotted(comType);
+            if (comSym) {
+                const std::string made = comNewObjectExpr(comSym);
+                if (!made.empty()) {
+                    const std::string cond =
+                        "(" + base + " ? " + base + " : (" + base + " = " + made + "))";
+                    return cond + "  /* " + markerLabel + " ." + memberName
+                         + " As New COM auto voidptr */";
+                }
+            }
+        }
     }
     if (isVoidPtr) {
         return base + "  /* " + markerLabel + " ." + memberName + " field voidptr */";
