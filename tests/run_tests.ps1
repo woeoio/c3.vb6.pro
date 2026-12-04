@@ -11897,6 +11897,9 @@ Test-Vbp 'b638_with_receiver_asnew_x86' "$Tests\b638_with_receiver_asnew\B638.vb
     # 且导出面必须恰好是 VB6 那 4 个（DllMain 不进 .def）。
     Test-DllEnumExports "b637_dll_enum_exports_x86" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x86"
     Test-DllEnumExports "b637_dll_enum_exports_x64" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x64"
+    # 第399格: 枚举参与方法签名必须发 VT_USERDEFINED + hreftype（能解析回枚举名）。
+    Test-DllEnumSignature "b639_dll_enum_signature_x86" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x86"
+    Test-DllEnumSignature "b639_dll_enum_signature_x64" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x64"
     # ai/022 B14: the DLL product finally gets a real caller. TestAXDLL.Calc is the legacy
     # face (Public members exist, so IDispatch must answer); cc_dll's CImpl only satisfies a
     # modern interface, so its IDispatch member surface must be EMPTY (B13c ruling (b)).

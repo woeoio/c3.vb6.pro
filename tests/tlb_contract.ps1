@@ -193,3 +193,71 @@ function Test-DllEnumExports {
         foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray }
     }
 }
+
+# ============================================================
+# 第399格: 枚举参与方法签名的类型保真
+# ============================================================
+# 397 只把枚举类型本身发进库；签名里用枚举时仍是 VT_I4（早绑定客户端读成 Long）。
+# 本闸钉住：形参与返回值都必须是 VT_USERDEFINED(0x001D)，而且 hreftype 经
+# GetRefTypeInfo 能解析回枚举名 EState（tlb_slots 的 printTd 已加名字）。
+# 同一夹具里同时含 Function 与 Property Get，两条路径都过才绿。
+function Test-DllEnumSignature {
+    param(
+        [string]$Name,
+        [string]$VbpFile,
+        [string]$TlbName,
+        [string]$Arch = "x86"
+    )
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [DLL-ENUM-SIG] $Name ... "
+
+    $c3args = @($VbpFile, "--output-dir", $OutDir, "--arch", $Arch, "--keep-for-debug")
+    $out = & $C3 @c3args 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $script:fail++
+        Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { Write-Host (($out | Out-String) -replace '\s+', ' ') }
+        return
+    }
+
+    $outText = ($out | Out-String)
+    $genDir = ""
+    $at = $outText.IndexOf("intermediates kept at: ")
+    if ($at -ge 0) { $genDir = $outText.Substring($at + 23).Trim() }
+    $tlbPath = ""
+    if ($genDir) { $tlbPath = Join-Path $genDir "$TlbName.tlb" }
+
+    $detail = @()
+    $reader = Get-TlbSlotsExe $Arch
+    if (-not $tlbPath -or -not (Test-Path $tlbPath)) {
+        $detail += "no tlb (genDir='$genDir')"
+    } elseif (-not $reader) {
+        $detail += "no reader $Arch"
+    } else {
+        $flat = (((& $reader $tlbPath) | Out-String) -replace '\s+', ' ')
+        foreach ($n in @("kind=enum name=EState",
+                         "FUNC 0 memid=1 name=EchoState",
+                         "ret=0x001D(EState)",
+                         "PARAM 0 flags=0x0001 vt=0x001D(EState)",
+                         "FUNC 1 memid=2 name=CurrentState",
+                         "ret=0x001D(EState)")) {
+            if (-not $flat.Contains($n)) { $detail += "missing: $n" }
+        }
+        # 回退档（未保真）必须不出现：两个函数的返回/形参都是枚举。
+        foreach ($a in @("ret=0x0003", "vt=0x0003")) {
+            if ($flat.Contains($a)) { $detail += "unexpected: $a" }
+        }
+    }
+
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (enum in signatures = VT_USERDEFINED)" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        if ($Verbose) { foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray } }
+        else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
+        if ($flat) { Write-Host ("        " + $flat.Trim()) -ForegroundColor DarkGray }
+    }
+}
