@@ -14,7 +14,7 @@ C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX D
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47433955368` = 23/23**（提交 `28f37480`，类型表 274/274 与真 VB6 逐项相同） |
+| 最近全绿 GA | **`47438935481` = 23/23**（提交 `b797fc1f`，含第 401 格 COM 右值读点与 manifest 重签） |
 | 代码提交 | `f8bf9205`（397）、`703d8277`（398）、`e038e1fd`（399：枚举签名保真） |
 | 夹具/闸 | `d20c3805`（`b639_dll_enum_signature` + `Test-DllEnumSignature`） |
 | 宿主覆盖 | `2ba3630e`（`run_host.bas` +3 条读数，`ok=6→9`）；`1eb483d6`（`tests/vbman_e2e.ps1`） |
@@ -184,8 +184,8 @@ create2=OK           ok=9                 end
    274/274 与真 VB6 逐项相同（coclass 97 / dispinterface 117 / enum 55 / record 5）。
 3. **默认可见性的 `Enum`**：VBMAN 源码里没有裸 `Enum`，这份产物仍答不了；需要专门夹具
    或真 VB6 环境。
-4. **外部 COM As New 字段的普通右值读点**：398 只补了 `With` 接收者；`x = h.Dic`
-   这类普通读点仍无惰性构造（`classNewFieldMap` 只收工程类字段）。
+4. **~~外部 COM As New 字段的普通右值读点~~**：第 401 格已结案（`46983752` 代码、
+   `b797fc1f` manifest），`x = h.Dic` / `h.Dic.Count` 现在每个读点惰性构造。
 5. **VBMAN 行为覆盖面**：`cVBMAN` 有 ~35 个 `Public Xxx As New cXxx` 成员，
    可逐个读写，把宿主 `ok` 从 9 往上推（每条断言都要真读数，不许"能跑就算"）。
 6. **b633 的第二路 `C633B`**：第 391 格落地时被移除，备注「独立缺陷」，需重开探针确认。
