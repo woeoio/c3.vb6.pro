@@ -139,6 +139,12 @@ bool CCodeGen::exprCanRaiseDirect(Expr* e) const {
 }
 
 void CCodeGen::visit(AssignmentStmt& node) {
+    // 第392格: 赋值语句的目标侧同属**左值求值** —— 期间关掉 As New 惰性实例化。
+    struct MemberLvalueScopeAssign {
+        CCodeGen* g; bool saved;
+        explicit MemberLvalueScopeAssign(CCodeGen* p) : g(p), saved(p->memberLvalue_) { p->memberLvalue_ = true; }
+        ~MemberLvalueScopeAssign() { g->memberLvalue_ = saved; }
+    } memberLvalueScopeAssign_{this};
     // C29-3: Let 赋值期间成员对象要取默认属性 (见 memObjLetScalar_ 的说明)。
     // `Set` 语句走 visit(SetStmt&)，不受影响。
     bool savedLetScalar = memObjLetScalar_;

@@ -135,7 +135,7 @@
                单级 `DestNode->Childs` 走 class_fallback 那站已带尾注 (Form4.c:390 正例)。 */
             lastExpr_ = classFieldReadExpr(objExpr, fieldCls, node.memberName,
                                            classFieldIsComPtr(fieldCls, node.memberName),
-                                           "class var");
+                                           "class var", /*lazyAsNew=*/true);
             return;
         }
         // 字段类型推断失败 → 按结构体数据字段访问

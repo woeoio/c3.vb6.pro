@@ -464,6 +464,21 @@
         if (f == it->second.end()) f = it->second.find("m_" + mem);
         return f == it->second.end() ? Vb6Type::Unknown : f->second;
     }
+    // 「类 <className> 的 As New 字段 <memberName> 的目标工程类名」—— 第392格。
+    // 交回空串 = 表里没有这个名字（不是 `Public x As New <工程类>`，或目标不是工程类）。
+    // 与 classFieldKind 同一把尺子：原名 / m_ 前缀两种拼法都查。
+    std::string classFieldNewTarget(const std::string& className,
+                                    const std::string& memberName) const {
+        if (!classNewFieldMap_ || className.empty() || memberName.empty()) {
+            return std::string();
+        }
+        auto it = classNewFieldMap_->find(Symbol::toLower(className));
+        if (it == classNewFieldMap_->end()) return std::string();
+        const std::string mem = Symbol::toLower(memberName);
+        auto f = it->second.find(mem);
+        if (f == it->second.end()) f = it->second.find("m_" + mem);
+        return f == it->second.end() ? std::string() : f->second;
+    }
     // 三个投影都问上面那一处, 站点不许各自抄 find (§B168 装箱那一档 / §B169 深拷贝那一档 /
     // §B169 With 站那一站的"是数据字段"那一问)。
     bool classFieldIsVariantSlot(const std::string& className,

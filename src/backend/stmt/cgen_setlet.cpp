@@ -40,6 +40,12 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
 }
 
 void CCodeGen::visit(SetStmt& node) {
+    // 第392格: Set 的目标侧是**左值求值** —— 期间关掉 As New 惰性实例化（三元不是左值）。
+    struct MemberLvalueScope {
+        CCodeGen* g; bool saved;
+        explicit MemberLvalueScope(CCodeGen* p) : g(p), saved(p->memberLvalue_) { p->memberLvalue_ = true; }
+        ~MemberLvalueScope() { g->memberLvalue_ = saved; }
+    } memberLvalueScope_{this};
 #include "backend/detail/stmt/cgen_setlet_set_prop.inc"
 #include "backend/detail/stmt/cgen_setlet_set_rhs.inc"
 }

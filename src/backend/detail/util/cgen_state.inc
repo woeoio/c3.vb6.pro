@@ -920,6 +920,10 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 第九十九刀 (§11.77): 同上那一形但目标是**动态 String**（BSTR 槽）—— 真机 F6 是
     // 「438 + 目标不动」。BSTR 目标不能套标量那套临时量（所有权要转手），改由
     // vb6_BSTR_AssignMoveIfOk 一枚出口收口：序号变了就放掉交回的串、目标不写。
+    // 第392格: **成员左值求值中**（`Set o.F = x` / `o.F = x` 的目标侧）。
+    // classFieldReadExpr 的 As New 惰性实例化只能发右值：三元不是左值，
+    // 而目标侧要的就是 `&o->F` / `o->F = …`（VBMAN cWinsock.c(679) 实测 C2102/C2106）。
+    bool memberLvalue_ = false;
     bool lateBstrCom99_ = false;
     // 第一百零二刀 (§11.80): 语句位置的调用实参 —— 真机 I 族量到「命中即整句中止」:
     // I1 `Call GTouch2(o.Bad, GFn())` = gHit=0 gN=0（坏实参之后那枚根本没求值）,

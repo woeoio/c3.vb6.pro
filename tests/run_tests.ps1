@@ -7547,6 +7547,9 @@ if ($Category -in @("all", "run", "vbp")) {
 $b634Needles = @("B634A=[True]","B634B=[True]","B634C=[True]","B634D=[len=0]","B634E=[True]","B634F=[True]","B634G=[False]","B634H=[True]","B634I=[True]","B634J=Yes","B634-DONE")
 Test-Vbp 'b634_byref_string_compare' "$Tests\b634_byref_string_compare\B634.vbp" $b634Needles
 Test-Vbp 'b634_byref_string_compare_x86' "$Tests\b634_byref_string_compare\B634.vbp" $b634Needles -Arch "x86"
+$b635Needles = @("B635A=[[x]]","B635B=[[y]]","B635C=[[z]]","B635D=[[w]]","B635E=[7]","B635F=[[v]]","B635-DONE")
+Test-Vbp 'b635_asnew_field_rvalue' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles
+Test-Vbp 'b635_asnew_field_rvalue_x86' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles -Arch "x86"
 
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。

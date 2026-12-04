@@ -338,7 +338,7 @@
                 //   classFieldReadExpr —— 尾注里的档位 (` variant` 那一个词, §B171) 与
                 //   字段名规范化 (Fix 092p) 从此只有一个作者, 站点只递"是不是 voidptr"。
                 lastExpr_ = classFieldReadExpr(obj090, itClassVar->second, node.memberName,
-                                               isVoidPtr, "class var");
+                                               isVoidPtr, "class var", /*lazyAsNew=*/true);
             }
         // Fix 089b: trailing 变量名匹配在 obj 含 '.' 时跳过 — obj 是 UDT/属性字段链
         // (如 uFile.Data) 时, 尾段 "data" 是字段名而非变量名. 若外部 COM 变量恰好
@@ -457,7 +457,7 @@
                 lastExpr_ = classFieldReadExpr(obj, clsFromAst, node.memberName,
                                                classFieldIsComPtr(clsFromAst,
                                                                   node.memberName),
-                                               "class var");
+                                               "class var", /*lazyAsNew=*/true);
                 return;
             }
             // Fix 085: 更深嵌套的 UDT 链末端字段访问 (Fix 031 只覆盖直接 UDT 变量).

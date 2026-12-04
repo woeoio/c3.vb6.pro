@@ -1257,14 +1257,27 @@ bool CCodeGen::cmpOperandMayTakeAddr(const std::string& c, Expr* ast) const {
 // 档位与 voidptr 都仍由 §B169 那张表回答: 本函数只是把那张表的答案**投影**成 C 文本。
 std::string CCodeGen::classFieldReadExpr(const std::string& objC, const std::string& clsName,
                                          const std::string& memberName, bool isVoidPtr,
-                                         const std::string& markerLabel) const {
+                                         const std::string& markerLabel,
+                                         bool lazyAsNew) const {
     // Fix 092p 的口径留在这一处: VB6 大小写不敏感, 源码拼写要规范化回声明名, 否则
     // `...->socket` (声明 Socket) 是 C2039。
     const std::string base = objC + "->" + cIdent(canonicalClassFieldName(clsName, memberName));
     // 第392格回归：这个函数**同时充当左值**（`Set o.F = x` 要用 `&o->F` 放旧值、再写回），
-    // 所以它只能发“裸字段读”。三元 `(p->F ? p->F : (p->F = …))` 不是左值，VBMAN 的
-    // cWinsock.c 实测直接 C2102 / C2106。As New 惰性实例化若要接线，必须走**右值专用**
-    // 的出口或语句前置，不得写在这里（详见 ai/084）。
+    // 所以默认只发“裸字段读”，三元 `(p->F ? p->F : (p->F = …))` 不是左值（VBMAN 的
+    // cWinsock.c 实测直接 C2102 / C2106）。As New 惰性实例化只允许在**右值专用**的
+    // 调用点打开 lazyAsNew —— 那三个站点（class_fallback ×2 / voidptr_com ×1）只读不写。
+    // 左值路径（Set 目标）必须保持默认 false。
+    if (lazyAsNew && !memberLvalue_) {
+        const std::string tgt = classFieldNewTarget(clsName, memberName);
+        if (!tgt.empty()) {
+            const std::string tId = cIdent(tgt);
+            const std::string made = isVoidPtr
+                ? "(void*)vb6_cls_" + tId + "_New()"
+                : "(struct vb6_cls_" + tId + "*)vb6_cls_" + tId + "_New()";
+            return "(" + base + " ? " + base + " : (" + base + " = " + made + "))"
+                 + "  /* " + markerLabel + " ." + memberName + " As New auto */";
+        }
+    }
     if (isVoidPtr) {
         return base + "  /* " + markerLabel + " ." + memberName + " field voidptr */";
     }

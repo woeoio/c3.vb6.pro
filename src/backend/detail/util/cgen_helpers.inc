@@ -1049,7 +1049,8 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // InStr(h.PV, …) 把整只 vb6_VARIANT 递给 BSTR 形参 = C2440, 两台都没 exe。
     std::string classFieldReadExpr(const std::string& objC, const std::string& clsName,
                                    const std::string& memberName, bool isVoidPtr,
-                                   const std::string& markerLabel) const;
+                                   const std::string& markerLabel,
+                                   bool lazyAsNew = false) const;
 
     // 账 #305 §B174 (第六十五刀): 「数值实参交进 VB 的字符串形参 ⇒ 按 VB6 的隐式 CStr 折」这一条
     // 规则的三个问句, 各一处答案, 站点只有一位 (Fix 175, cgen_expr_call_arg_emit.inc):
