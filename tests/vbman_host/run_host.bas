@@ -48,6 +48,24 @@ Sub Main()
         Debug.Print "vbman-host:version=FAIL"
     End If
 
+    ' --- 394 probe: ToolsStr.IsEmptyEx / TrimEx 实际返回值 ---
+    On Error Resume Next
+    Err.Clear
+    Debug.Print "e1:empty10=["; vm.ToolsStr.IsEmptyEx(""); "] err="; Err.Number
+    Err.Clear
+    Debug.Print "e2:emptyXx=["; vm.ToolsStr.IsEmptyEx("x"); "] err="; Err.Number
+    Err.Clear
+    Debug.Print "e3:emptySp=["; vm.ToolsStr.IsEmptyEx(" "); "] err="; Err.Number
+    Err.Clear
+    Debug.Print "e4:trim10len="; Len(vm.ToolsStr.TrimEx("")); " err="; Err.Number
+    Err.Clear
+    Debug.Print "e5:trimSpLen="; Len(vm.ToolsStr.TrimEx("  ")); " err="; Err.Number
+    Err.Clear
+    Dim b As Boolean
+    b = vm.ToolsStr.IsEmptyEx("")
+    Debug.Print "e6:isBool="; (TypeName(b) = "Boolean"); " val="; b; " err="; Err.Number
+    On Error GoTo 0
+
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.
     Dim vm2 As Object
     Set vm2 = CreateObject("VBMANLIB.cVBMAN")

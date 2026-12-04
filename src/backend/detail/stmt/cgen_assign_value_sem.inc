@@ -338,6 +338,14 @@
         // `dItem As Variant` 读进 String 变量 ⇒ 整只 vb6_VARIANT 交给 BSTR 形参)。
         // AST 那一半 (isDefinitelyVariantExpr) 本来就答得对, 只是没被问到 ——
         // node.value 就在手边, 不是「拿不到」 (旧注解那句 P1.3 判词不成立于本站)。
+        // 第394格: 晚绑定**对象**出口用在**标量/字符串目标**上 —— 它只交 IDispatch*，
+        // 方法实际答标量时恒 NULL。实测宿主 `b = vm.ToolsStr.IsEmptyEx("")`（VB6 声明
+        // As Boolean）落成 `int16_t b = <void*>` —— 指针截断成 0（答 False）。
+        // 目标不是对象档时先换主 VARIANT 出口，拆箱照下面的路走。
+        if (node.target && inferExprType(*node.target) != Vb6Type::Object) {
+            std::string v394 = comCallObjectToVariant(value);
+            if (!v394.empty()) value = v394;
+        }
         bool valueIsVariant = isVariantSlot(value, node.value.get());
         if (!valueIsVariant && node.value && node.value->kind == ASTNodeKind::IdentifierExpr) {
             auto& id = static_cast<IdentifierExpr&>(*node.value);

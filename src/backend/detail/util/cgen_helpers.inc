@@ -958,6 +958,11 @@
     //   按位置 0 的严格前缀认, 不剥外层括号 —— 剥了就分不清「一整发裸调用」和「(裸调用 & 裸调用)」
     //   那种已经折过的式子, 后者交进真值出口会把整只式子当槽读。
     bool cExprIsBareComResult(const std::string& cExpr) const;
+// 第394格: 对象出口 `vb6_ComCallObject(...)` 只交 IDispatch* —— 方法实际答标量时
+// (实测 cToolsStr.IsEmptyEx 答 VT_BOOL) 它恒交 NULL。用在**标量上下文**时换主 VARIANT
+// 出口：两者形参完全同形 (disp, name, args, argc)，只换函数名，尾巴逐字不动。
+// 换不了（不是这个前缀）返回空串。
+std::string comCallObjectToVariant(const std::string& cExpr) const;
 
     // 账 #305 第二百四十四刀: 「把这条 C 表达式折成 VB6 的真值测试」的唯一主人 —— 条件那一族
     //   七站 (If / ElseIf / Do While / Do Until / Loop While / Loop Until / While Wend) 都问它。

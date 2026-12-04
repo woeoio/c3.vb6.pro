@@ -408,6 +408,14 @@ void CCodeGen::visit(CallStmt& node) {
                                     // C30-11 后记: 前期绑定 Boolean 方法返回 (-1/0 int32) ——
                                     // VB6 打 True/False, 不是 -1/0。
                                     c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrBool(" + val + "));");
+                                } else if (!comCallObjectToVariant(val).empty()) {
+                                    // 第394格: `Debug.Print ...; o.Prop.M()" —— Prop 是晚绑定属性
+                                    // GET 时方法出口是 ComCallObject（IDispatch*）。方法实际答
+                                    // 标量时它恒答 NULL，落下面那支会把指针当整数打（实测答 0）。
+                                    // 换主 VARIANT 出口，与 cExprIsBareComResult 那一支同一読法。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_VariantToString("
+                                                "vb6_VariantFromComResult("
+                                                + comCallObjectToVariant(val) + ")));");
                                 } else {
                                     // 整数/布尔值, 用DebugWriteLong输出
                                     c_.emitLine("vb6_DebugWriteLong((int32_t)(" + val + "));");
