@@ -225,6 +225,7 @@ create2=OK           ok=9                 end
 - `tests/b637_dll_enum_exports/`（Public Enum 进 TypeLib + Private 不出现 + 导出面 4 个，双架构）
 - `tests/b638_with_receiver_asnew/`（With 接收者的 As New 变量/字段/外部 COM 字段 + 借用不放手的终止计数，11 针脚双架构）
 - `tests/b639_dll_enum_signature/`（枚举形参/返回值 → `VT_USERDEFINED`，闸 `Test-DllEnumSignature`，双架构）
+- `tests/vbman_e2e.ps1`（一条命令：生成编译 → regsvr32 → 外部 32 位 cscript 调用 → 注销；连跑两遍均 PASS）
 - `tests/vbman_host/run_host.bas`（宿主自检，当前 `ok=9`）
 
 **脚本**
@@ -254,3 +255,4 @@ create2=OK           ok=9                 end
 | 2026-12-04 | 第 398 格结案：With 接收者的 As New 字段借用不误退；外部 COM As New 字段补惰性构造；b638；并实测 DLL 生成/编译/regsvr32 注册/外部 cscript 调用全通 |
 | 2026-12-05 | 第 399 格：枚举参与方法签名发 `VT_USERDEFINED + hreftype`（探针与 VBMAN 均读回枚举名）；新增 ai/091；补 `b639` 闸并登记 manifest |
 | 2026-12-05 | VBMAN 宿主覆盖面：补 `TrimEx` / 空格 `IsEmptyEx` / `Decode` 三条真读数，`ok=6→9` |
+| 2026-12-05 | 新增 `tests/vbman_e2e.ps1`：把「生成编译 → 注册 → 外部 cscript 调用 → 注销」固化成一条可复跑命令 |
