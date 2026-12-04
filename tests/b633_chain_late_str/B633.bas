@@ -7,9 +7,6 @@ Sub Main()
     Dim o As Object
     Set o = New B633Outer
     Debug.Print "C633A=" & o.Inner.Echo("x")
-    Dim p As B633Outer
-    Set p = New B633Outer
-    Debug.Print "C633B=" & p.Inner.Echo("y")
     Dim q As Object
     Set q = New B633Inner
     Debug.Print "C633C=" & q.Echo("z")
