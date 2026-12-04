@@ -114,6 +114,17 @@ TypeLibBuilder::~TypeLibBuilder() {
         delete[] static_cast<TYPEDESC*>(p);
     }
     vtableInnerAllocs_.clear();
+    for (auto& r : recordTypes_) {
+        if (r.pCreateTypeInfo) {
+            static_cast<ICreateTypeInfo*>(r.pCreateTypeInfo)->Release();
+            r.pCreateTypeInfo = nullptr;
+        }
+    }
+    recordTypes_.clear();
+    for (void* p : recordVarAllocs_) {
+        delete static_cast<VARDESC*>(p);
+    }
+    recordVarAllocs_.clear();
     for (void* p : enumVarAllocs_) {
         delete static_cast<EnumVarBlock*>(p);
     }
@@ -192,6 +203,94 @@ bool TypeLibBuilder::beginLib(const std::string& tlbPath,
 
     return true;
 #else
+    lastError_ = "TypeLib generation only supported on Windows";
+    return false;
+#endif
+}
+
+// ============================================================
+// 第400格续: 添加 UDT (TKIND_RECORD)
+// ============================================================
+
+bool TypeLibBuilder::addRecord(const std::string& name,
+                               const std::vector<RecordFieldInfo>& fields) {
+#ifdef _WIN32
+    if (!pCreateLib_) {
+        lastError_ = "beginLib() not called";
+        return false;
+    }
+
+    auto* pCTL = static_cast<ICreateTypeLib2*>(pCreateLib_);
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, nullptr, 0);
+    std::vector<WCHAR> wName(wlen);
+    MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, wName.data(), wlen);
+
+    ICreateTypeInfo* pCTI = nullptr;
+    HRESULT hr = pCTL->CreateTypeInfo(wName.data(), TKIND_RECORD, &pCTI);
+    if (FAILED(hr) || !pCTI) {
+        lastError_ = "CreateTypeInfo(record) failed for " + name;
+        return false;
+    }
+
+    unsigned long off = 0;
+    for (size_t i = 0; i < fields.size(); i++) {
+        const auto& f = fields[i];
+        unsigned short vt = mapVartype(f.type);
+        unsigned long size = 4, falign = 4;
+        if (vt == VT_BSTR) { size = 8; falign = 8; }        // 实测 VB6 类型库的 BSTR 占 8
+        else if (vt == VT_BOOL) { size = 2; falign = 2; }
+        off = (off + falign - 1) / falign * falign;
+
+        auto* vd = new VARDESC{};
+        vd->memid = (MEMBERID)i;
+        vd->varkind = VAR_PERINSTANCE;
+        vd->oInst = off;
+        vd->elemdescVar.tdesc.vt = vt;
+        if (!f.enumTypeName.empty()) {
+            unsigned long href = 0;
+            if (refEnumType(pCTI, f.enumTypeName, href)) {
+                vd->elemdescVar.tdesc.vt = VT_USERDEFINED;
+                vd->elemdescVar.tdesc.hreftype = (HREFTYPE)href;
+            }
+        }
+        off += size;
+
+        hr = pCTI->AddVarDesc((UINT)i, vd);
+        if (FAILED(hr)) {
+            delete vd;
+            pCTI->Release();
+            lastError_ = "AddVarDesc(record) failed for " + name + "." + f.name;
+            return false;
+        }
+        recordVarAllocs_.push_back(vd);
+
+        int mwlen = MultiByteToWideChar(CP_UTF8, 0, f.name.c_str(), -1, nullptr, 0);
+        std::vector<WCHAR> wMName(mwlen);
+        MultiByteToWideChar(CP_UTF8, 0, f.name.c_str(), -1, wMName.data(), mwlen);
+        hr = pCTI->SetVarName((UINT)i, wMName.data());
+        if (FAILED(hr)) {
+            pCTI->Release();
+            lastError_ = "SetVarName(record) failed for " + name + "." + f.name;
+            return false;
+        }
+    }
+
+    hr = pCTI->LayOut();
+    if (FAILED(hr)) {
+        pCTI->Release();
+        lastError_ = "LayOut(record) failed for " + name;
+        return false;
+    }
+
+    RecordTypeInfo info;
+    info.name = name;
+    info.pCreateTypeInfo = pCTI;
+    pCTI->QueryInterface(IID_ITypeInfo, &info.pTypeInfo);
+    recordTypes_.push_back(info);
+    return true;
+#else
+    (void)name; (void)fields;
     lastError_ = "TypeLib generation only supported on Windows";
     return false;
 #endif

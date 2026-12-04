@@ -49,10 +49,10 @@
         // 判据: 收集“暴露类模块公开成员签名里的类型名”, 命中该集合的本地 Public Enum
         // 才进库。第399格的签名保真也读同一张集合, 避免 hreftype 指向没发出的枚举。
         std::set<std::string> emittedEnumNames;
+        std::set<std::string> exposedClassModules;
         std::set<std::string> hiddenClassModules;   // VB_Exposed=False 的类模块
         {
             std::set<std::string> reachable;
-            std::set<std::string> exposedClassModules;
             auto collectType = [&](const ASTNode* tr, auto&& self) -> void {
                 if (!tr) return;
                 if (tr->kind == ASTNodeKind::SimpleTypeRef) {
@@ -240,10 +240,47 @@
                     }
                 }
 
+                // 第400格续: UDT 记录。真 VB6 把暴露类里的 Public Type 发成 TKIND_RECORD,
+                // 字段布局按 BSTR=8/Long=4/Boolean=2/枚举=4 (与 VBMAN.dll 的 5 个 record 实测一致)。
+                {
+                    TypeSystem& ts = lastAnalyzer->typeSystem();
+                    for (auto& mod : modules_) {
+                        if (!mod || !mod->isClassModule) continue;
+                        if (!exposedClassModules.count(Symbol::toLower(mod->moduleName))) continue;
+                        for (auto& d : mod->declarations) {
+                            if (!d || d->kind != ASTNodeKind::TypeDecl) continue;
+                            const auto& td = static_cast<const TypeDecl&>(*d);
+                            if (td.access == AccessLevel::Private) continue;
+                            if (td.members.empty()) continue;
+                            std::vector<TypeLibBuilder::RecordFieldInfo> fields;
+                            for (auto& tm : td.members) {
+                                if (!tm) continue;
+                                TypeLibBuilder::RecordFieldInfo fi;
+                                fi.name = tm->name;
+                                if (tm->type && tm->type->kind == ASTNodeKind::SimpleTypeRef) {
+                                    const auto& st = static_cast<const SimpleTypeRef&>(*tm->type);
+                                    fi.type = ts.resolveTypeName(st.name);
+                                    if (emittedEnumNames.count(Symbol::toLower(st.name))) {
+                                        fi.enumTypeName = st.name;
+                                    }
+                                }
+                                fields.push_back(std::move(fi));
+                            }
+                            if (!tlbBuilder.addRecord(td.name, fields)) {
+                                std::cerr << "C3: TypeLib addRecord failed for " << td.name
+                                          << ": " << tlbBuilder.lastError() << std::endl;
+                            }
+                        }
+                    }
+                }
+
                 for (auto* symTab : allSymTabs) {
                     // 遍历模块级作用域中的符号, 找出 Public Class (ActiveX DLL 的 coclass)
                     auto* modScope = symTab->moduleScope();
                     if (!modScope) continue;
+                    // 第400格: 真 VB6 不把 VB_Exposed=False 的类发进类型库 ——
+                    // 这类类仍参与工程内部 New/发码, 只是没有 COM 可见面。
+                    if (hiddenClassModules.count(Symbol::toLower(symTab->moduleName()))) continue;
                     // 第400格: 真 VB6 不把 VB_Exposed=False 的类发进类型库 ——
                     // 这类类仍参与工程内部 New/发码, 只是没有 COM 可见面。
                     if (hiddenClassModules.count(Symbol::toLower(symTab->moduleName()))) continue;

@@ -84,6 +84,16 @@ public:
     };
     bool addEnum(const std::string& name, const std::vector<EnumMemberInfo>& members);
 
+    /// 第400格续: 添加 UDT (TKIND_RECORD)。字段按 VB6/win64 口径排布:
+    /// BSTR 占 8、Long 4、Boolean 2、枚举 4, 每字段按自身宽度对齐, 结构尾按 8 对齐。
+    /// 实测 archive\vbman\VBMAN.dll 的 5 个 record 全部符合这套布局。
+    struct RecordFieldInfo {
+        std::string name;
+        Vb6Type type = Vb6Type::Variant;
+        std::string enumTypeName;   // 非空 = VT_USERDEFINED + hreftype
+    };
+    bool addRecord(const std::string& name, const std::vector<RecordFieldInfo>& fields);
+
     /// 添加 coclass
     /// @param name           类名 (如 "Calc")
     /// @param clsidStr       CLSID, 空则自动生成
@@ -150,6 +160,15 @@ private:
         void* pCreateTypeInfo = nullptr; // ICreateTypeInfo* (NOT released until endLib)
     };
     std::vector<EnumTypeInfo> enumTypes_;
+
+    // 第400格续: UDT 记录同样要活到 SaveAllChanges() 之后。
+    struct RecordTypeInfo {
+        std::string name;
+        void* pTypeInfo = nullptr;
+        void* pCreateTypeInfo = nullptr;
+    };
+    std::vector<RecordTypeInfo> recordTypes_;
+    std::vector<void*> recordVarAllocs_;
 
     // 第399格: 取枚举的 HREFTYPE（在 owner 这张 TypeInfo 的引用表里登记）。
     // 必须用返回值区分成功/失败：首个登记的 href 合法值就是 0，不能拿 0 当哨兵。

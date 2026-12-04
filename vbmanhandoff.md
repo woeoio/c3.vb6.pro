@@ -180,8 +180,8 @@ create2=OK           ok=9                 end
 
 ## 6. 下一步候选（优先级从上到下）
 
-1. **UDT record 类型**：真 VB6 的 VBMAN 有 5 个 `TKIND_RECORD`，C3 未发；类型总数
-   现已 269（coclass/dispinterface/enum 与 VB6 逐项相同），补上这 5 个即 274。
+1. **裸 `Enum` 的默认可见性**：VBMAN 源码里没有裸 `Enum`；record 已补齐，VBMAN 类型表
+   274/274 与真 VB6 逐项相同（coclass 97 / dispinterface 117 / enum 55 / record 5）。
 3. **默认可见性的 `Enum`**：VBMAN 源码里没有裸 `Enum`，这份产物仍答不了；需要专门夹具
    或真 VB6 环境。
 4. **外部 COM As New 字段的普通右值读点**：398 只补了 `With` 接收者；`x = h.Dic`
