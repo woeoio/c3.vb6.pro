@@ -53,6 +53,12 @@
     //     另格账 §B118) / 项目类·COM·未知对象名 (void* 或类指针, Fix 090bx 那批) /
     //     UDT (vb6_type_x) / 查不到符号的名字。
     std::unordered_map<std::string, std::unordered_map<std::string, Vb6Type>> classFieldKindMap;
+    // 第392格: 同一趟扫描另运一份「类 → As New 字段 → 目标工程类名」。
+    // 只收 `Public x As New <工程内类>`: VB6 的 As New 在**任何读点**惰性构造,
+    // 而 C3 以前只把它写在 COM 属性 getter 里 ⇒ 直读 `p->F` 拿到 NULL。
+    // 目标必须真是工程类 (SymbolKind::Class 且非控件模块), 外部 COM 类的 As New
+    // 走另一条构造 (vb6_NewObject(L"ProgID")), 不在本表。
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> classNewFieldMap;
     // 账 #476 §B190: 同一趟扫描、同一个来源 (VariableDecl), 另运一份**动态数组成员**的声明
     // 语法 (只运 `As <T>` 的 AST + 秩, 不运档位 —— 档位到 C 元素类型的映射在发码层那一枚
     // 出口里做, 与发射类结构体字段同一枚)。上面那张表刻意不收数组字段, 而 `clsreg_` 在无
@@ -102,6 +108,19 @@
             }
             const Vb6Type bucket = classFieldBucket(
                 var, analyzers_[i]->typeSystem(), analyzers_[i]->symbolTable());
+            if (var.isNew && var.access == AccessLevel::Public && var.asType
+                && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                std::string nTarget = static_cast<const SimpleTypeRef*>(var.asType.get())->name;
+                size_t nDot = nTarget.find_last_of('.');
+                if (nDot != std::string::npos) nTarget = nTarget.substr(nDot + 1);
+                Symbol* nSym = analyzers_[i]->symbolTable().lookupModule(nTarget);
+                if (nSym && nSym->kind == SymbolKind::Class && !nSym->isInterface
+                    && !controlModuleNames.count(Symbol::toLower(nSym->name))) {
+                    const std::string oLowerNew = Symbol::toLower(var.name);
+                    classNewFieldMap[Symbol::toLower(module->moduleName)][oLowerNew] = nSym->name;
+                    classNewFieldMap[Symbol::toLower(module->moduleName)]["m_" + oLowerNew] = nSym->name;
+                }
+            }
             if (bucket == Vb6Type::Unknown) continue;
             std::string oLower = Symbol::toLower(var.name);
             kindByName[oLower] = bucket;

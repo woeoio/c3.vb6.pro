@@ -437,6 +437,10 @@
     void setClassFieldKindMap(const std::unordered_map<std::string, std::unordered_map<std::string, Vb6Type>>* m) {
         classFieldKindMap_ = m;
     }
+    // 第392格: 「类 → As New 字段 → 目标类名」表 —— 与上面那张同形、同一个建表趟。
+    void setClassNewFieldMap(const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* m) {
+        classNewFieldMap_ = m;
+    }
     // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (driver 同一次扫描另运一份)。
     // ⚠ 与上面那张表的分工: 那张刻意**不收数组字段** (数组元素的赋值是另一格账), 而
     // `clsreg_` 在无继承的工程里根本不建表 ⇒ 类字段那一腿只有这一份来源。

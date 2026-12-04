@@ -7541,7 +7541,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # 第391格: 链式晚绑定 `o.Prop.Method(...)` —— 接收者 inline 是属性 GET 时,
     # 返回值曾按对象出档 (vb6_ComCallObject) 而方法答 BSTR (C3_COM_TRACE: vt=8)
     # ⇒ 解成 NULL ⇒ 静默空串。现在 String 上下文改按 VARIANT 收再转串。
-    $b633Needles = @("C633A=[x]", "C633C=[z]", "C633-DONE")
+    $b633Needles = @("C633A=[x]", "C633B=[y]", "C633C=[z]", "C633-DONE")
     Test-Vbp 'b633_chain_late_str' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles
     Test-Vbp 'b633_chain_late_str_x86' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles -Arch "x86"
 
