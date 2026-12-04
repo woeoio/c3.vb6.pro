@@ -51,9 +51,14 @@ x86/x64，句柄/指针在 x64 上是 64 位，按 Long 截断会丢高 32 位**
 
 ## 顺带记下（未开刀）
 
-- **`Print #` / `Debug.Print` 直递数字时的前后空格**：真机 `Debug.Print "G="; 5` 给 `G= 5 `
-  （前后各一个空格），C3 给 `5`。这是全局的 Print 排版档，不是 `App` 独有；本刀不用夹具去凑
-  它（夹具改用拼串取值，`G=[5]` 两台相同），单列在册等有读数面时再开。
+- **`Print #` 的直递数字排版已经与真机逐字相同（本格复查）。** 探针 `.temp\q390` 用 15 行
+  覆盖 Integer/Long/Double/Boolean/String/Variant/Empty/字面量/负数/多分量，真机与 C3
+  完全相同：正数前后各一空格（`[A 5 ]`）、负数只补尾空格（`[H-3 ]`）、Boolean 无空格
+  （`[DTrue]`）、Empty 不出字、多个数字之间双空格（`[M 3  4 ]`）。
+- **仍然没读数的是 `Debug.Print` 的数字排版。** 第387~389 格夹具里的 `Debug.Print ...; 5`
+  给的是 `5` 而不是 ` 5 `；真机那一侧只能用 `Print #` 写盘取证（VB6Mini 的 Immediate 窗口
+  拿不到文——试过 EnumChildWindows + WM_GETTEXT，IDE 处于设计态、输出不落可读控件）。
+  没有真机读数就不动它：夹具一律用拼串取值（`"[" & x & "]"`），避开这一档。
 - **`hInstance` 的真实值在 x64 上仍是截断到 `VT_I4`**（第387格在册）：档位现在是 `LongPtr`，
   但 `vb6_App_hInstance()` 交给 Variant/COM 时是 `intptr_t`；若经晚绑定把它装箱成 `VT_I4`，
   高位仍会丢。今天没有语料把它当句柄传给 API；真要用时走 `LongPtr` 档即可，不需要新折法。
