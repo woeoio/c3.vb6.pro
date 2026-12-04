@@ -725,6 +725,12 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                         memLower == "legalcopyright" || memLower == "legaltrademarks" ||
                         memLower == "comments") return Vb6Type::String;
                     if (memLower == "previnstance") return Vb6Type::Boolean;
+                    // 第389格: 版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**
+                    // （真机 TypeName 读数 A/B/C=Integer、D=Long）。不登记时它们答 Unknown，
+                    // `TypeName(App.Major)` 会经 VariantFromValue(int32) 答 Long。
+                    if (memLower == "major" || memLower == "minor" ||
+                        memLower == "revision") return Vb6Type::Integer;
+                    if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::Long;
                 }
             }
             // 账 #159: 限定形态的宿主伪成员 (<UserControl|PropertyPage|Extender|

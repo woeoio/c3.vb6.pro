@@ -1,0 +1,24 @@
+Attribute VB_Name = "B632"
+Option Explicit
+
+' ?389?: App ?????? VB6 ?? **Integer**?hInstance ? **Long**?
+' ???? (.temp\q389???????????)?
+'   TypeName ?? = Integer / hInstance = Long??? Print ? Integer ??????G=" 5 "??
+' ?? C3 ????????TypeName ? VariantFromValue(int32) ? Long?
+Sub Main()
+    Debug.Print "B632A=" & TypeName(App.Major)
+    Debug.Print "B632B=" & TypeName(App.Minor)
+    Debug.Print "B632C=" & TypeName(App.Revision)
+    Debug.Print "B632D=" & TypeName(App.hInstance)
+
+    Debug.Print "B632E=" & App.Major
+    Dim i As Integer
+    i = App.Major
+    Debug.Print "B632F=" & i
+
+    ' ?? Print?Integer ?????????? G=" 5 "?????????
+    Debug.Print "B632G="; App.Minor
+    Debug.Print "B632H=" & (App.Revision + 1)
+
+    Debug.Print "B632-DONE"
+End Sub

@@ -7530,6 +7530,14 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b631_app_previnstance' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles
     Test-Vbp 'b631_app_previnstance_x86' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles -Arch "x86"
 
+    # 第389格: App 的版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**。
+    # 修前没登记它们的档 ⇒ TypeName 经 VariantFromValue(int32) 答 Long。
+    # 真机 (.temp\b632ref) 与 C3 x64/x86 逐字相同。
+    $b632Needles = @("B632A=Integer", "B632B=Integer", "B632C=Integer", "B632D=Long",
+        "B632E=2", "B632F=2", "B632G=[5]", "B632H=8", "B632-DONE")
+    Test-Vbp 'b632_app_version_type' "$Tests\b632_app_version_type\B632.vbp" $b632Needles
+    Test-Vbp 'b632_app_version_type_x86' "$Tests\b632_app_version_type\B632.vbp" $b632Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
