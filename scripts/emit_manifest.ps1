@@ -57,6 +57,10 @@ $inputs = Get-ChildItem -Path (Join-Path $Root "tests") -Recurse -File |
     Where-Object { $_.Extension -match '^\.(vbp|bas)$' } |
     Where-Object { $_.FullName -notmatch '\\(bin|obj|output)\\' } |
     Where-Object { $_.FullName -notmatch '\\tests\\photodemon\\' } |
+    # tests/_vb6ref_run/ 是跑批的**生成目录**（`run_vbman_test.ps1 -KeepWork` 留下的拷件），
+    # 既不入库也不属于语料；不排掉的话，本机算一次就会把这几行 bless 进期望清单，
+    # 而 CI 上没有这些文件 ⇒ K1 「登记了不存在的输入」。第391格实测。
+    Where-Object { $_.FullName -notmatch '\\tests\\_vb6ref_run\\' } |
     Sort-Object FullName
 if ($ListInputs) {
     foreach ($it in $inputs) {
