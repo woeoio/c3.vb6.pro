@@ -5,36 +5,33 @@ Option Explicit
 ' ?? C3 ??? int32 ?????? "0"?CStr ? "-1"?TypeName ? "Long"?
 ' ?????????????? True?CreateMutexW ??????????
 ' ??????? B/C/D/E/F ???
-' ???? (.temp\q388 res.txt, VB6Mini /run)???? False/0?TypeName=Boolean?
+' ???? (.temp\b631ref, ??????? Print #f ??????)???
+' B631A=False B631B=False B631C=False B631D=0 B631E=False B631F=True
+' B631G=Boolean B631H=False B631-DONE?
 Sub Main()
-    Dim f As Integer
-    f = FreeFile
-    Open App.Path & "\res.txt" For Output As #f
-
     ' ? ?? / CStr ?? ? Boolean ?????True/False??? 0/-1?
-    Print #f, "B631A=" & App.PrevInstance
-    Print #f, "B631B=" & CStr(App.PrevInstance)
+    Debug.Print "B631A=" & App.PrevInstance
+    Debug.Print "B631B=" & CStr(App.PrevInstance)
 
     ' ? ?? Boolean / Integer ?????
     Dim b As Boolean
     b = App.PrevInstance
-    Print #f, "B631C=" & b
+    Debug.Print "B631C=" & b
     Dim i As Integer
     i = App.PrevInstance
-    Print #f, "B631D=" & i
+    Debug.Print "B631D=" & i
 
     ' ? ???????
     If App.PrevInstance Then
-        Print #f, "B631E=True"
+        Debug.Print "B631E=True"
     Else
-        Print #f, "B631E=False"
+        Debug.Print "B631E=False"
     End If
-    Print #f, "B631F=" & (App.PrevInstance = False)
+    Debug.Print "B631F=" & (App.PrevInstance = False)
 
     ' ? ?????? Print????????????????????
-    Print #f, "B631G=" & TypeName(App.PrevInstance)
-    Print #f, "B631H="; App.PrevInstance
+    Debug.Print "B631G=" & TypeName(App.PrevInstance)
+    Debug.Print "B631H="; App.PrevInstance
 
-    Print #f, "B631-DONE"
-    Close #f
+    Debug.Print "B631-DONE"
 End Sub
