@@ -843,6 +843,35 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
 
     // Fix 092o: 目标表达式已生成完毕 (期间保持外层栈顶), 现在把本帧 withInfo 入栈 —
     // body 内的 .成员 解析与下方的 Menu 判定都依赖它.
+    //
+    // 第398格: `With <对象>.<外部 COM 类 As New 字段>` —— 字段成员的**接收者读点**。
+    // 工程类字段的 As New 已由第392/396格的 lazyAsNew 三元覆盖 (读点自带构造),
+    // 外部 COM 字段不在 classNewFieldMap_ 里 ⇒ 这里发的是裸取值:
+    //   void* _vb6_with_N = (void*)h->Dic   /* Dic As New Dictionary */
+    // 拿到 NULL, 体内每一档属性都落 not found / 424。VB6 的 As New 在**每个读点**
+    // 惰性构造, 所以这一站补一次守卫; 建对象表达式仍交 comNewObjectExpr (CLSID/ProgID 三档)。
+    // 含 `?` 的读点 = 工程类那条三元, 已经是自己的构造, 不重复补。
+    if (withInfo.kind == WithObjKind::COMObject && tempType == "void*"
+        && node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& memComNew = static_cast<MemberAccessExpr&>(*node.object);
+        const std::string hostComNew = memComNew.object
+            ? inferClassTypeOfExpr(*memComNew.object) : std::string();
+        const std::string comType = hostComNew.empty() ? std::string()
+            : classComNewFieldTarget(hostComNew, memComNew.memberName);
+        if (!comType.empty() && lastExpr_.find('?') == std::string::npos) {
+            std::string lv = lastExpr_;
+            const size_t cmt = lv.find("  /*");
+            if (cmt != std::string::npos) lv = lv.substr(0, cmt);
+            while (!lv.empty() && (lv.back() == ' ' || lv.back() == '\t')) lv.pop_back();
+            if (lv.rfind("(void*)", 0) == 0) lv = lv.substr(7);
+            const Symbol* comSymComNew = symTab_.lookupModule(comType);
+            if (!comSymComNew) comSymComNew = lookupModuleDotted(comType);
+            if (comSymComNew && !lv.empty()) {
+                c_.emitLine("if (!" + lv + ") " + lv + " = " + comNewObjectExpr(comSymComNew)
+                    + ";  /* 第398格: With 接收者 As New 外部 COM 字段的惰性构造 */");
+            }
+        }
+    }
     withObjectInfoStack_.push_back(withInfo);
 
     if (!withObjectInfoStack_.empty() && withObjectInfoStack_.back().kind == WithObjKind::FormControl && withObjectInfoStack_.back().ctrlType == FrmControlType::Menu) {  // P20-36
@@ -1145,7 +1174,16 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
             // 对象**字段**那一形发的是裸取值 (`gBox->Bare`), 不带 cast 也没有 `_prop_get_`,
             // 天然落在门外 —— 拿别人的字段去退就是错退 (夹具 B 路是反面证人)。
             const bool isNew135 =
-                lastExpr_.find("vb6_cls_" + clsBody135 + "_New()") != std::string::npos;
+                lastExpr_.find("vb6_cls_" + clsBody135 + "_New()") != std::string::npos
+                // 第398格: 借来的载体不许放手。396 把 As New **字段**的右值读点发成
+                //   (vb6_cls_X*)(h->F ? h->F : (h->F = (void*)vb6_cls_X_New()))
+                // 这一形里同样含 `vb6_cls_X_New()`，旧判据 find() 一命中就当成
+                // "With New <工程类> 自己造的载体"，块尾 `vb6_cls_X_Release` 退掉的是
+                // **字段主人**那一枚 —— 字段指针留成悬空。夹具 b638 实测：
+                // `With h.Inner` 块尾放手后，紧随的 `With .Inner` 读到已释放内存
+                // （[N] 应 66，实测 93）。条件式 `?` 就是"借用"的记号：
+                // With New 的发码是 `(vb6_cls_X*)(vb6_cls_X_New())`，没有 `?`。
+                && lastExpr_.find('?') == std::string::npos;
             const bool isPropGet143 =
                 lastExpr_.find("_prop_get_") != std::string::npos &&
                 lastExpr_.find('(') != std::string::npos &&

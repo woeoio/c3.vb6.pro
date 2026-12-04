@@ -441,6 +441,10 @@
     void setClassNewFieldMap(const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* m) {
         classNewFieldMap_ = m;
     }
+    // 第398格: 「类 → 外部 COM 类 As New 字段 → COM 类型名」表 (同一趟扫描)。
+    void setClassComNewFieldMap(const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* m) {
+        classComNewFieldMap_ = m;
+    }
     // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (driver 同一次扫描另运一份)。
     // ⚠ 与上面那张表的分工: 那张刻意**不收数组字段** (数组元素的赋值是另一格账), 而
     // `clsreg_` 在无继承的工程里根本不建表 ⇒ 类字段那一腿只有这一份来源。
@@ -474,6 +478,20 @@
         }
         auto it = classNewFieldMap_->find(Symbol::toLower(className));
         if (it == classNewFieldMap_->end()) return std::string();
+        const std::string mem = Symbol::toLower(memberName);
+        auto f = it->second.find(mem);
+        if (f == it->second.end()) f = it->second.find("m_" + mem);
+        return f == it->second.end() ? std::string() : f->second;
+    }
+    // 第398格: 「类 <className> 的外部 COM As New 字段 <memberName> 的 COM 类型名」——
+    // 交回空串 = 表里没有这个名字（不是 `As New <外部 COM 类>` 字段）。
+    std::string classComNewFieldTarget(const std::string& className,
+                                       const std::string& memberName) const {
+        if (!classComNewFieldMap_ || className.empty() || memberName.empty()) {
+            return std::string();
+        }
+        auto it = classComNewFieldMap_->find(Symbol::toLower(className));
+        if (it == classComNewFieldMap_->end()) return std::string();
         const std::string mem = Symbol::toLower(memberName);
         auto f = it->second.find(mem);
         if (f == it->second.end()) f = it->second.find("m_" + mem);

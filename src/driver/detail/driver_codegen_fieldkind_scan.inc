@@ -59,6 +59,12 @@
     // 目标必须真是工程类 (SymbolKind::Class 且非控件模块), 外部 COM 类的 As New
     // 走另一条构造 (vb6_NewObject(L"ProgID")), 不在本表。
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>> classNewFieldMap;
+    // 第398格: 同一趟扫描另运一份「类 → 外部 COM 类 As New 字段 → COM 类型名」。
+    // 上面那张表只收工程类 —— `Public Inst As New ADODB.Stream` / `As New Dictionary`
+    // 这类**外部 COM** 字段的读点因此仍是裸取值（`h->Dic` = NULL），
+    // `With h.Dic` 的临时量拿到 NULL、体内每一档属性全部落 not found。
+    // 本表只记类型名，建对象表达式在发码层仍交 comNewObjectExpr (CLSID/ProgID 三档)。
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> classComNewFieldMap;
     // 账 #476 §B190: 同一趟扫描、同一个来源 (VariableDecl), 另运一份**动态数组成员**的声明
     // 语法 (只运 `As <T>` 的 AST + 秩, 不运档位 —— 档位到 C 元素类型的映射在发码层那一枚
     // 出口里做, 与发射类结构体字段同一枚)。上面那张表刻意不收数组字段, 而 `clsreg_` 在无
@@ -119,6 +125,11 @@
                     const std::string oLowerNew = Symbol::toLower(var.name);
                     classNewFieldMap[Symbol::toLower(module->moduleName)][oLowerNew] = nSym->name;
                     classNewFieldMap[Symbol::toLower(module->moduleName)]["m_" + oLowerNew] = nSym->name;
+                } else if (nSym && nSym->kind == SymbolKind::ComClass) {
+                    // 第398格: 外部 COM 类的 As New 字段（见 classComNewFieldMap 注释）。
+                    const std::string oLowerCom = Symbol::toLower(var.name);
+                    classComNewFieldMap[Symbol::toLower(module->moduleName)][oLowerCom] = nSym->name;
+                    classComNewFieldMap[Symbol::toLower(module->moduleName)]["m_" + oLowerCom] = nSym->name;
                 }
             }
             if (bucket == Vb6Type::Unknown) continue;

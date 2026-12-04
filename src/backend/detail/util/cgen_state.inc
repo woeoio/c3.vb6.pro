@@ -358,6 +358,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // (cgen_com.cpp 的 field_get_*), 直读 `p->F` 拿到 NULL ⇒ `p.F.M("x")` 接收者为空。
     const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>*
         classNewFieldMap_ = nullptr;
+    // 第398格: 「类 → 外部 COM 类 As New 字段 → COM 类型名」表 (与上面那张同一趟扫描)。
+    // 上面那张只收工程类; 外部 COM 字段 (`As New ADODB.Stream` / `As New Dictionary`)
+    // 的 With 接收者读点没有惰性构造, `_vb6_with_N = (void*)h->F` 拿到 NULL。
+    const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>*
+        classComNewFieldMap_ = nullptr;
     // 账 #305 §B168 (第五十九刀) + §B169 (第六十刀): 工程级「类 → (标量数据字段 → 声明档)」表
     // — driver 预扫描。key: 小写类名, value: 小写字段名 (原名 + "m_" 前缀两种拼法都在) → Vb6Type。
     // 用途: 回答「`<对象>.<字段>` 这个左值到底属于哪一档」—— 只有三档用得着:
