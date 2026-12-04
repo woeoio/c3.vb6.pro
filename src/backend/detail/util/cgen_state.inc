@@ -1594,6 +1594,13 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 不是 IDE 里那两个 "VBA.*" 占位符。与 App.Title 同一条闸：单文件编译为空 ⇒ 不发播种行。
     std::string projectName_;
 
+    // 第387格 (VBMAN ActiveX DLL): App 作为**真对象**后，版本号与信息串也得有运行期真值。
+    // 以前 `App.Major/Minor/Revision` 在发码侧硬编码 0，`Set x = App` 发 `(void*)0`。
+    // 缺省与 VB6 同：1.0.0 / 全空串 ⇒ 仅在非缺省时播种（存量语料零发码漂移）。
+    int32_t appMajor_ = 1, appMinor_ = 0, appRevision_ = 0;
+    std::string appCompany_, appProduct_, appFileDesc_;
+    std::string appCopyright_, appTrademarks_, appComments_;
+
     // CoClass 身份 (tB, ai/022 B13b): stage 2.7 Pass E 求出的唯一出口 (coclassIds_)。
     // 只有 generateDllEntry 读它 —— 产品里的 CLSID / 默认接口 IID / 组名 ProgID 一律
     // 从这里取，prelude 里那两枚 lambda 退成"读不到块的类"的兜底路径。

@@ -32,6 +32,10 @@
         // 账 #305 第330刀 (账 #605): App.Title 的种子按 Exe 同一条闸递进来 (appTitleSeed 只此一家)。
         dllCgen.setProjectTitle(appTitleSeed());
         dllCgen.setProjectName(vbpProjectName_);
+        // 第387格: DLL 入口同一条闸 —— App.Major 族与信息串（VBMAN 的 Common.Version 走这条）。
+        dllCgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
+        dllCgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
+                                  verLegalCopyright_, verLegalTrademarks_, verComments_);
         // Collect all symbol tables for cross-module Property lookup
         std::vector<SymbolTable*> allSymTabs;
         for (auto& analyzer : analyzers_) {

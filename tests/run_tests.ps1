@@ -7512,6 +7512,16 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b629_setitem_new_instance' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles
     Test-Vbp 'b629_setitem_new_instance_x86' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles -Arch "x86"
 
+    # 第387格 (VBMAN ActiveX DLL): `Set HostApp = App` 之后 `HostApp.Major` —— 裸 App 以前
+    # 发 `(void*)0`，变量拿到 Nothing，晚绑定读当场 91（VBMAN 的 Common.Version 就是这一形，
+    # tests\run_vbman_test.ps1 的宿主读到这里就整个进程退出）。修法：App 给真单例 IDispatch，
+    # 版本三档与信息串由入口点按 .vbp 播种（缺省 1.0.0 / 空串 ⇒ 存量产物零漂移）。
+    # 真机读数 (.temp\b630ref, VB6Mini /run 写文件) 与 C3 x64/x86 逐字相同。
+    $b630Needles = @("B630V=2.5.7", "B630CN=ACME", "B630TN=App", "B630ISN=False",
+        "B630OV=2.5.7", "B630OP=True", "B630PI=True", "B630-DONE")
+    Test-Vbp 'b630_app_object' "$Tests\b630_app_object\B630.vbp" $b630Needles
+    Test-Vbp 'b630_app_object_x86' "$Tests\b630_app_object\B630.vbp" $b630Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

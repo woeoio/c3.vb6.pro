@@ -161,9 +161,20 @@
             // 账 #305 第320刀 (账 #592): App.Title 是 .vbp 的 Title（VB6 里运行期还可写），
             // 不是 EXE 名。真值住在 RTL 那一格 `vb6_SetAppTitle`（入口点按本工程标题播种）。
             if (memLower == "title") { lastExpr_ = "vb6_App_Title()"; return; }
-            if (memLower == "major") { lastExpr_ = "0"; return; }
-            if (memLower == "minor") { lastExpr_ = "0"; return; }
-            if (memLower == "revision") { lastExpr_ = "0"; return; }
+            // 第387格: 版本三档以前硬编码 `0` —— 真机读的是 .vbp 的 MajorVer/MinorVer/RevisionVer
+            // (VB6Mini 实测 MajorVer=1/MinorVer=2/RevisionVer=3 ⇒ 1.2.3)。改问运行期那一格（入口点播种）。
+            if (memLower == "major") { lastExpr_ = "vb6_App_Major()"; return; }
+            if (memLower == "minor") { lastExpr_ = "vb6_App_Minor()"; return; }
+            if (memLower == "revision") { lastExpr_ = "vb6_App_Revision()"; return; }
+            // 第387格: App 的信息串族 —— 以前没有任何出口, 落到 `(void*)0.CompanyName`
+            // = C2059「数字上的错误后缀」(VBMAN 的 Common 里只有 Version/Path，但同族语料会踩)。
+            if (memLower == "logpath") { lastExpr_ = "vb6_App_LogPath()"; return; }
+            if (memLower == "companyname") { lastExpr_ = "vb6_App_CompanyName()"; return; }
+            if (memLower == "productname") { lastExpr_ = "vb6_App_ProductName()"; return; }
+            if (memLower == "filedescription") { lastExpr_ = "vb6_App_FileDescription()"; return; }
+            if (memLower == "legalcopyright") { lastExpr_ = "vb6_App_LegalCopyright()"; return; }
+            if (memLower == "legaltrademarks") { lastExpr_ = "vb6_App_LegalTrademarks()"; return; }
+            if (memLower == "comments") { lastExpr_ = "vb6_App_Comments()"; return; }
             // Fix 056b: App.ThreadID - 当前线程ID (windows.h 已包含)
             if (memLower == "threadid") { lastExpr_ = "(int32_t)GetCurrentThreadId()"; return; }
             // Fix 086: 补齐 App.LogMode / App.LogEvent (ToolsIDE/clsSubClass 引用)

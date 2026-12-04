@@ -136,6 +136,10 @@
         // exe 名, 编译产物要与参考运行的持久化状态同键才能表现一致。
         cgen.setProjectTitle(appTitleSeed());
         cgen.setProjectName(vbpProjectName_);
+        // 第387格: App 作为真对象后，版本与信息串从 .vbp 递进去（入口点播种）。
+        cgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
+        cgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
+                               verLegalCopyright_, verLegalTrademarks_, verComments_);
         cgen.setStartupObject(startupObject);      // Fix 142: 启动对象 (入口点归属模块)
         cgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086: 跨模块常量内联
         cgen.setDesignerFiles(&frmFiles_);  // Fix 112: 工程内 UserControl 设计器描述

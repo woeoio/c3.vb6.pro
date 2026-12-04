@@ -86,6 +86,23 @@
     if (!projectTitle_.empty()) {
         entry.emitLine("vb6_SetAppTitle(L\"" + escapeWideCString(projectTitle_)
                     + "\");  /* 账 #592/#605: App.Title = .vbp 的 Title */");
+        // 第387格: ActiveX DLL 里的 `Set HostApp = App` + `HostApp.Major` 是 VBMAN 的活路径 ——
+        // 版本三档/信息串同一位播种（与本块同一道闸: 种子为空一行不发）。
+        if (appMajor_ != 1 || appMinor_ != 0 || appRevision_ != 0) {
+            entry.emitLine("vb6_SetAppVersion(" + std::to_string(appMajor_) + ", "
+                        + std::to_string(appMinor_) + ", " + std::to_string(appRevision_)
+                        + ");  /* 第387格: App.Major 族 = .vbp 的 MajorVer 族 */");
+        }
+        if (!appCompany_.empty() || !appProduct_.empty() || !appFileDesc_.empty()
+            || !appCopyright_.empty() || !appTrademarks_.empty() || !appComments_.empty()) {
+            entry.emitLine("vb6_SetAppInfo(L\"" + escapeWideCString(appCompany_) + "\", L\""
+                        + escapeWideCString(appProduct_) + "\", L\""
+                        + escapeWideCString(appFileDesc_) + "\", L\""
+                        + escapeWideCString(appCopyright_) + "\", L\""
+                        + escapeWideCString(appTrademarks_) + "\", L\""
+                        + escapeWideCString(appComments_)
+                        + "\");  /* 第387格: App.CompanyName 族 = .vbp 的 Version* */");
+        }
     }
     entry.dedent();
     entry.emitLine("} else if (fdwReason == DLL_PROCESS_DETACH) {");

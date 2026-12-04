@@ -21,6 +21,25 @@
                 if (projectTitle_.empty()) return;
                 c_.emitLine("vb6_SetAppTitle(L\"" + escapeWideCString(projectTitle_)
                             + "\");  /* 账 #592: App.Title = .vbp 的 Title */");
+                // 第387格: 版本三档与信息串族同一位播种（App 现在是真对象）。
+                // 缺省 1.0.0 / 全空 ⇒ 一行不发，存量产物零漂移；
+                // 与本 lambda 同一道闸：单文件编译（无 .vbp）一行不发。
+                if (appMajor_ != 1 || appMinor_ != 0 || appRevision_ != 0) {
+                    c_.emitLine("vb6_SetAppVersion(" + std::to_string(appMajor_) + ", "
+                                + std::to_string(appMinor_) + ", "
+                                + std::to_string(appRevision_)
+                                + ");  /* 第387格: App.Major/Minor/Revision = .vbp 的 MajorVer 族 */");
+                }
+                if (!appCompany_.empty() || !appProduct_.empty() || !appFileDesc_.empty()
+                    || !appCopyright_.empty() || !appTrademarks_.empty() || !appComments_.empty()) {
+                    c_.emitLine("vb6_SetAppInfo(L\"" + escapeWideCString(appCompany_) + "\", L\""
+                                + escapeWideCString(appProduct_) + "\", L\""
+                                + escapeWideCString(appFileDesc_) + "\", L\""
+                                + escapeWideCString(appCopyright_) + "\", L\""
+                                + escapeWideCString(appTrademarks_) + "\", L\""
+                                + escapeWideCString(appComments_)
+                                + "\");  /* 第387格: App.CompanyName 族 = .vbp 的 Version* */");
+                }
             };
             // §11.217 (第二百三十四刀): Err.Source 的运行期真值。真机 .temp/k225p/P329 的 E7/E9:
             // `n = CLng(v)`（13）与 `d = 1 / 0`（11）之后 `Err.Source` 都是 **工程名**（"P329"），

@@ -554,6 +554,28 @@ const wchar_t* vb6_AppTitleBorrow(void);   // 内部: MsgBox 默认题头 (借�
 // 所以两架构都出不了错 —— 但它是 §B202 那条规则该抓而没抓到的活样本, 补上以自证规则问对了问题。
 int32_t vb6_App_PrevInstance(void); // App.PrevInstance - 本程序的另一个实例是否在跑
 
+// 账 第387格 (VBMAN ActiveX DLL): 裸 `App` 作为**值**（`Set HostApp = App`）以前发
+// `(void*)0` —— 变量拿到的是一枚 Nothing，随后 `HostApp.Major` 当场 91。
+// VB6 里 App 是真对象（TypeName 答 "App"，`App Is Nothing` 是 False），属性读取
+// 既能静态折叠（App.Path → vb6_App_Path()），也能晚绑定（经这个对象）。
+// 本族 = 那枚对象的运行期真值 + 单例 IDispatch。
+// 版本号与信息串只住这一格：入口点按 .vbp 播种（缺省 1.0.0 / 空串，与 VB6 默认同）。
+void vb6_SetAppVersion(int32_t major, int32_t minor, int32_t revision);
+void vb6_SetAppInfo(const wchar_t* company, const wchar_t* product,
+                    const wchar_t* fileDescription, const wchar_t* legalCopyright,
+                    const wchar_t* legalTrademarks, const wchar_t* comments);
+int32_t vb6_App_Major(void);
+int32_t vb6_App_Minor(void);
+int32_t vb6_App_Revision(void);
+BSTR vb6_App_LogPath(void);        // VB6Mini 实测为空串（同机读数 LP=[]）
+BSTR vb6_App_CompanyName(void);
+BSTR vb6_App_ProductName(void);
+BSTR vb6_App_FileDescription(void);
+BSTR vb6_App_LegalCopyright(void);
+BSTR vb6_App_LegalTrademarks(void);
+BSTR vb6_App_Comments(void);
+void* vb6_App_Object(void);        // 裸 App 的值：进程级单例 IDispatch（引用计数只记不释放）
+
 // P18-C: Clipboard 对象
 void   vb6_Clipboard_SetText(BSTR text);
 BSTR   vb6_Clipboard_GetText(void);

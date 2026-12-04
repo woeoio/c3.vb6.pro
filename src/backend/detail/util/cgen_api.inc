@@ -368,6 +368,22 @@
     void setProjectTitle(std::string t) { projectTitle_ = std::move(t); }
     // §11.217: Err.Source 的种子（.vbp 的 Name=）。与 setProjectTitle 同一个入口模板里播种。
     void setProjectName(std::string n) { projectName_ = std::move(n); }
+    // 第387格: .vbp 的 MajorVer/MinorVer/RevisionVer —— 入口点播种给 RTL（App.Major 族与
+    // `Set x = App` 后的晚绑定读取都问那一格）。缺省 1.0.0 = VB6 默认。
+    void setProjectAppVersion(int major, int minor, int revision) {
+        appMajor_ = major; appMinor_ = minor; appRevision_ = revision;
+    }
+    // 第387格: .vbp 的 Version* 信息族（App.CompanyName/ProductName/FileDescription/
+    // LegalCopyright/LegalTrademarks/Comments）。空串不播种。
+    void setProjectAppInfo(std::string company, std::string product, std::string fileDesc,
+                           std::string copyright, std::string trademarks, std::string comments) {
+        appCompany_ = std::move(company);
+        appProduct_ = std::move(product);
+        appFileDesc_ = std::move(fileDesc);
+        appCopyright_ = std::move(copyright);
+        appTrademarks_ = std::move(trademarks);
+        appComments_ = std::move(comments);
+    }
     // 账 #305 §B187 第二腿: 注入"在运行期 coclass 描述表里占一行"的类名名单 (小写)。
     void setProjectCoclassNames(const std::unordered_set<std::string>* s) {
         projCoclassNames_ = s;

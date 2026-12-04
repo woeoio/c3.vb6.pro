@@ -992,6 +992,10 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
      * 清单 .build/k93_nothing_sites.txt) ⇒ 恒不等就是走错那一支, 不是外观。
      * 只吃这一格: VT_EMPTY 照旧答 "Empty" (同一台实测那一臂 42051 已经对, 别顺手动它)。 */
     if (v.vt == vb6_vtDispatch && !v.pdispVal) return vb6_BSTR_FromStr(L"Nothing");
+    /* 第387格: `TypeName(App)` —— VB6 答 "App"（VB6Mini 实测 TN=App）。App 自此有真对象
+     * （vb6rtl_system.c 的单例），但它是运行期自带模型，没有类名登记表可问，所以在这里认。 */
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_App_Object())
+        return vb6_BSTR_FromStr(L"App");
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font) 返回 VB6 类型名 */
     if (v.vt == vb6_vtDispatch && v.pdispVal) {
         const wchar_t* hostName = vb6_Host_TypeNameOf(v.pdispVal);
