@@ -14,12 +14,12 @@ C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX D
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47409783459` = 23/23**（提交 `2ba3630e`，含 `b639` 闸与宿主 `ok=9`） |
+| 最近全绿 GA | **`47415682910` = 23/23**（提交 `1eb483d6`，含端到端脚本） |
 | 代码提交 | `f8bf9205`（397）、`703d8277`（398）、`e038e1fd`（399：枚举签名保真） |
 | 夹具/闸 | `d20c3805`（`b639_dll_enum_signature` + `Test-DllEnumSignature`） |
-| 宿主覆盖 | `2ba3630e`（`run_host.bas` +3 条读数，`ok=6→9`） |
+| 宿主覆盖 | `2ba3630e`（`run_host.bas` +3 条读数，`ok=6→9`）；`1eb483d6`（`tests/vbman_e2e.ps1`） |
 | 登记提交 | `91c3ffea`（397 manifest）、`931da769`（398 manifest）、`77392879`（399 b639） |
-| HEAD | `2ba3630e`（文档随后） |
+| HEAD | `1eb483d6`（文档随后） |
 | 分支 / 远端 | `dev` / `github` = `fxl447098457/c3test`（**只推 github**） |
 
 ---
