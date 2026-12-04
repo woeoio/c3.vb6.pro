@@ -261,9 +261,16 @@ inline bool ownedTempExitIsBorrowed(const char* exitName) {
 inline const char* const* ownedTempOwnedReturnExits() {
     static const char* const kOwned[] = {
         // >>> GENERATED-OWNED-EXITS <<<（推导结果见 scripts/owned_temp_keeps_164.txt 的 [own] 节；哨兵 K13 双向对账）
+        "vb6_App_Comments",
+        "vb6_App_CompanyName",
         "vb6_App_EXEName",
+        "vb6_App_FileDescription",
         "vb6_App_HelpFile",
+        "vb6_App_LegalCopyright",
+        "vb6_App_LegalTrademarks",
+        "vb6_App_LogPath",
         "vb6_App_Path",
+        "vb6_App_ProductName",
         "vb6_App_Title",
         "vb6_BSTR_Concat",
         "vb6_BSTR_ConcatFree",

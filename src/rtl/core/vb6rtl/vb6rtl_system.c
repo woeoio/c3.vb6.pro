@@ -386,13 +386,16 @@ int32_t vb6_App_Minor(void)    { return g_appMinor; }
 int32_t vb6_App_Revision(void) { return g_appRevision; }
 BSTR vb6_App_LogPath(void)     { return vb6_BSTR_FromStr(L""); }
 
-static BSTR app_copyBstr(BSTR v) { return vb6_BSTR_FromStr(v ? v : L""); }
-BSTR vb6_App_CompanyName(void)      { return app_copyBstr(g_appCompany); }
-BSTR vb6_App_ProductName(void)      { return app_copyBstr(g_appProduct); }
-BSTR vb6_App_FileDescription(void)  { return app_copyBstr(g_appFileDesc); }
-BSTR vb6_App_LegalCopyright(void)   { return app_copyBstr(g_appCopyright); }
-BSTR vb6_App_LegalTrademarks(void)  { return app_copyBstr(g_appTrademarks); }
-BSTR vb6_App_Comments(void)         { return app_copyBstr(g_appComments); }
+// 第387格: 六枚信息串的返回侧所有权 —— 每枚都新造一份（vb6_BSTR_FromStr），归调用方所有。
+// 这里刻意**不**包一层 `app_copyBstr` 小助手：keeps 哨兵的所有权推导只认函数体里的
+// mint 调用（`vb6_BSTR_FromStr`/`Concat` 那一族），隔一层就推导不出 owned ⇒ 发码侧不会回收
+// （每读一次漏一枚 BSTR），而 name 直接写在 return 里就没有这层盲区。
+BSTR vb6_App_CompanyName(void)      { return vb6_BSTR_FromStr(g_appCompany ? g_appCompany : L""); }
+BSTR vb6_App_ProductName(void)      { return vb6_BSTR_FromStr(g_appProduct ? g_appProduct : L""); }
+BSTR vb6_App_FileDescription(void)  { return vb6_BSTR_FromStr(g_appFileDesc ? g_appFileDesc : L""); }
+BSTR vb6_App_LegalCopyright(void)   { return vb6_BSTR_FromStr(g_appCopyright ? g_appCopyright : L""); }
+BSTR vb6_App_LegalTrademarks(void)  { return vb6_BSTR_FromStr(g_appTrademarks ? g_appTrademarks : L""); }
+BSTR vb6_App_Comments(void)         { return vb6_BSTR_FromStr(g_appComments ? g_appComments : L""); }
 
 // ---- 单例 IDispatch ----
 // 只答属性读（GetIDsOfNames + Invoke/DISPATCH_PROPERTYGET）。引用计数只记不释放：

@@ -311,9 +311,16 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 # --- 返回侧所有权：owned = 这一枚交出去的是**新造且归调用方所有**（调用方可以放它）---
 [own] vb6_AbsV VARIANT
 [own] vb6_AmpStr BSTR
+[own] vb6_App_Comments BSTR
+[own] vb6_App_CompanyName BSTR
 [own] vb6_App_EXEName BSTR
+[own] vb6_App_FileDescription BSTR
 [own] vb6_App_HelpFile BSTR
+[own] vb6_App_LegalCopyright BSTR
+[own] vb6_App_LegalTrademarks BSTR
+[own] vb6_App_LogPath BSTR
 [own] vb6_App_Path BSTR
+[own] vb6_App_ProductName BSTR
 [own] vb6_App_Title BSTR
 [own] vb6_BSTR_Concat BSTR
 [own] vb6_BSTR_ConcatFree BSTR
