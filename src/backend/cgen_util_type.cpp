@@ -1261,24 +1261,10 @@ std::string CCodeGen::classFieldReadExpr(const std::string& objC, const std::str
     // Fix 092p 的口径留在这一处: VB6 大小写不敏感, 源码拼写要规范化回声明名, 否则
     // `...->socket` (声明 Socket) 是 C2039。
     const std::string base = objC + "->" + cIdent(canonicalClassFieldName(clsName, memberName));
-    // 第392格: `Public x As New <工程内类>` 的**直读**要在读点惰性构造 —— VB6 的 As New
-    // 不是“声明时构造”，而是“任何读点发现空就构造”。C3 以前只把它写在 COM 属性 getter
-    // (vb6_cls_<C>_field_get_<F>)，直读 `p->F` 拿到 NULL ⇒ `p.F.M("x")` 接收者为空、静默失败。
-    // 入口只有这一处 (classFieldReadExpr 是「类字段读发出去」的唯一出口)。
-    if (classNewFieldMap_) {
-        auto itCls = classNewFieldMap_->find(Symbol::toLower(clsName));
-        if (itCls != classNewFieldMap_->end()) {
-            auto itFld = itCls->second.find(Symbol::toLower(memberName));
-            if (itFld != itCls->second.end()) {
-                const std::string asNewCall =
-                    "(void*)vb6_cls_" + cIdent(itFld->second) + "_New()";
-                // 保留尾注里的 ` field voidptr ` —— 下游有按尾注认「对象字段」的判据
-                // (cgen_helpers.inc 与 cgen_setlet_set_rhs.inc)，丢了会把链式 COM 判据带偏。
-                return "(" + base + " ? " + base + " : (" + base + " = " + asNewCall + "))  /* "
-                     + markerLabel + " ." + memberName + " field voidptr asnew */";
-            }
-        }
-    }
+    // 第392格回归：这个函数**同时充当左值**（`Set o.F = x` 要用 `&o->F` 放旧值、再写回），
+    // 所以它只能发“裸字段读”。三元 `(p->F ? p->F : (p->F = …))` 不是左值，VBMAN 的
+    // cWinsock.c 实测直接 C2102 / C2106。As New 惰性实例化若要接线，必须走**右值专用**
+    // 的出口或语句前置，不得写在这里（详见 ai/084）。
     if (isVoidPtr) {
         return base + "  /* " + markerLabel + " ." + memberName + " field voidptr */";
     }

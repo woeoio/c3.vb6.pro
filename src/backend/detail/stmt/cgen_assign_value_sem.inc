@@ -143,6 +143,16 @@
     const bool targetIsVariant =
         variantSlotTargetOf(node.target.get(), target, targetIsUdtVariantField232);
     if (targetIsBstr) {
+        // 第393格: 链式晚绑定调用落到 String 槽 —— `v = o.Prop.Method(...)` 发的是
+        // `vb6_BSTR_AssignMoveIfOk(&v, vb6_ComCallObject(...))`；而方法答的可能是 BSTR
+        // （C3_COM_TRACE: vt=8），对象出口把它解成 NULL ⇒ 赋值结果静默为空串。
+        // 第391格已在**字符串取值总口**接过这一形（拼串/CStr），本处补上**赋值站**：
+        // 目标槽已知是 String，两个出口参数形状相同 (obj, name, args[], argc)，只换出口。
+        // 长度："vb6_ComCallObject(" = 18；"vb6_ComGetObjectProp(" = 21。
+        if (value.compare(0, 18, "vb6_ComCallObject(") == 0
+            && value.compare(18, 21, "vb6_ComGetObjectProp(") == 0) {
+            value = "vb6_ComCallBSTR(" + value.substr(18);
+        }
         // 账 #305 §B169: 这一问只住 emitBstrSlotStore 一处 (With 块那一站共用同一枚)。
         // 账 #118 续: 定长串目标是 UDT 字段 (char[N]) 还是裸变量 (BSTR 模型) 要分开。
         const bool fixedTgtIsUdtField = !fixedLenTarget.empty() && node.target
