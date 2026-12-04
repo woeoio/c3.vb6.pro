@@ -91,6 +91,31 @@ Sub Main()
     Else
         Debug.Print "vbman-host:b64rt=FAIL0 v=["; v; "] err="; Err.Number
     End If
+
+    ' --- 第399格附加: 更多成员的真实读数（把 ok 从 6 往上推）---
+    Err.Clear
+    v = vm.ToolsStr.TrimEx("  x  ")
+    If Err.Number = 0 And v = "x" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:trim=OK"
+    Else
+        Debug.Print "vbman-host:trim=FAIL0 v=["; v; "] err="; Err.Number
+    End If
+    Err.Clear
+    If vm.ToolsStr.IsEmptyEx(" ") Then
+        ok = ok + 1
+        Debug.Print "vbman-host:stremptysp=OK"
+    Else
+        Debug.Print "vbman-host:stremptysp=FAIL0"
+    End If
+    Err.Clear
+    v = vm.ToolsBase64.Decode("YWJj")
+    If Err.Number = 0 And v = "abc" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:b64dec=OK"
+    Else
+        Debug.Print "vbman-host:b64dec=FAIL0 v=["; v; "] err="; Err.Number
+    End If
     On Error GoTo 0
 
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.
