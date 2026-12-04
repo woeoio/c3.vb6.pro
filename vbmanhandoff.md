@@ -180,13 +180,17 @@ create2=OK           ok=9                 end
 
 ## 6. 下一步候选（优先级从上到下）
 
-1. **默认可见性的 `Enum`**：397 把没写 `Public`/`Private` 的枚举按 Public 发出，
-   需要用真 VB6 产物确认这一档。
-2. **外部 COM As New 字段的普通右值读点**：398 只补了 `With` 接收者；`x = h.Dic`
+1. **`VB_Exposed = False` 的 coclass / dispinterface**：第 400 格已把枚举按暴露口径收敛
+   （VBMAN 55/55，与真 VB6 逐名相同），但同一张表还没接到类上：C3 仍比 VB6 多 8 个
+   coclass（105 vs 97）、12 个 dispinterface（129 vs 117）。下一刀在这里。
+2. **UDT record 类型**：真 VB6 的 VBMAN 有 5 个 `TKIND_RECORD`，C3 未发。
+3. **默认可见性的 `Enum`**：VBMAN 源码里没有裸 `Enum`，这份产物仍答不了；需要专门夹具
+   或真 VB6 环境。
+4. **外部 COM As New 字段的普通右值读点**：398 只补了 `With` 接收者；`x = h.Dic`
    这类普通读点仍无惰性构造（`classNewFieldMap` 只收工程类字段）。
-3. **VBMAN 行为覆盖面**：`cVBMAN` 有 ~35 个 `Public Xxx As New cXxx` 成员，
-   可逐个读写，把宿主 `ok` 从 6 往上推（每条断言都要真读数，不许"能跑就算"）。
-4. **b633 的第二路 `C633B`**：第 391 格落地时被移除，备注「独立缺陷」，需重开探针确认。
+5. **VBMAN 行为覆盖面**：`cVBMAN` 有 ~35 个 `Public Xxx As New cXxx` 成员，
+   可逐个读写，把宿主 `ok` 从 9 往上推（每条断言都要真读数，不许"能跑就算"）。
+6. **b633 的第二路 `C633B`**：第 391 格落地时被移除，备注「独立缺陷」，需重开探针确认。
 
 ---
 
@@ -201,7 +205,8 @@ create2=OK           ok=9                 end
 - `ai/088-With站与右值读点的AsNew惰性实例化（第396格）.md`
 - `ai/089-ActiveX DLL类型库暴露Public Enum与导出面收成4个（第397格）.md`
 - `ai/090-With接收者的AsNew字段与外部COM惰性构造（第398格）.md`
-- `ai/091-枚举参与方法签名的类型保真（第399格）.md` ← 最新
+- `ai/091-枚举参与方法签名的类型保真（第399格）.md`
+- `ai/092-类型库枚举按VB6暴露口径收敛（第400格）.md` ← 最新
 
 **代码**
 - `src/backend/expr/cgen_expr_binary_util.cpp`：`comCallObjectToVariant`、`wrapToBSTR`、`concatOperandToBSTR`

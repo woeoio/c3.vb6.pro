@@ -41,6 +41,102 @@
         for (auto& analyzer : analyzers_) {
             allSymTabs.push_back(&analyzer->symbolTable());
         }
+        // 第400格: 真 VB6 的类型库只暴露“从已暴露类的公开面可达”的枚举。
+        // 实证 archive\vbman\VBMAN.dll: C3 原有 69 个 Public Enum, VB6 只发 55 个 ——
+        //   * VB_Exposed=False 类里的枚举 (cAsyncSocket/cTlsSocket/... 的 Ucs* 等) 不发;
+        //   * 只被标准模块公开过程引用的枚举 (EnumLangMap/QRCodegen*) 也不发;
+        //   * 被 VB_Exposed=True 类成员签名引用的 (EnumSessionStorageType 等) 才发。
+        // 判据: 收集“暴露类模块公开成员签名里的类型名”, 命中该集合的本地 Public Enum
+        // 才进库。第399格的签名保真也读同一张集合, 避免 hreftype 指向没发出的枚举。
+        std::set<std::string> emittedEnumNames;
+        {
+            std::set<std::string> reachable;
+            std::set<std::string> exposedClassModules;
+            auto collectType = [&](const ASTNode* tr, auto&& self) -> void {
+                if (!tr) return;
+                if (tr->kind == ASTNodeKind::SimpleTypeRef) {
+                    reachable.insert(Symbol::toLower(static_cast<const SimpleTypeRef*>(tr)->name));
+                } else if (tr->kind == ASTNodeKind::ArrayTypeRef) {
+                    self(static_cast<const ArrayTypeRef*>(tr)->elementType.get(), self);
+                }
+            };
+            auto memberVisible = [](AccessLevel a) {
+                return a != AccessLevel::Private && a != AccessLevel::Friend;
+            };
+            for (auto& mod : modules_) {
+                if (!mod || !mod->isClassModule) continue;
+                bool exposed = true;   // 没有折叠属性的历史夹具维持原口径
+                for (auto& cc : mod->coclasses) {
+                    if (!cc || !cc->foldedFromAttributes()) continue;
+                    for (auto& a : cc->attributes) {
+                        if (a.hasNum && Symbol::toLower(a.name) == "vb_exposed") {
+                            exposed = a.numValue != 0;
+                        }
+                    }
+                }
+                if (!exposed) continue;
+                exposedClassModules.insert(Symbol::toLower(mod->moduleName));
+                for (auto& d : mod->declarations) {
+                    if (!d) continue;
+                    switch (d->kind) {
+                    case ASTNodeKind::SubDecl: {
+                        const auto& x = static_cast<const SubDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::FunctionDecl: {
+                        const auto& x = static_cast<const FunctionDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        collectType(x.returnType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::PropertyDecl: {
+                        const auto& x = static_cast<const PropertyDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        collectType(x.returnType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::EventDecl: {
+                        const auto& x = static_cast<const EventDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::VariableDecl: {
+                        const auto& x = static_cast<const VariableDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        collectType(x.asType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::ConstDecl: {
+                        const auto& x = static_cast<const ConstDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        collectType(x.asType.get(), collectType);
+                        break;
+                    }
+                    default: break;
+                    }
+                }
+            }
+            for (auto* st_ : allSymTabs) {
+                auto* ms = st_ ? st_->moduleScope() : nullptr;
+                if (!ms) continue;
+                for (auto& [ekey, esym] : ms->symbols()) {
+                    if (!esym || esym->kind != SymbolKind::EnumType) continue;
+                    if (esym->isExternal || esym->isBuiltin) continue;
+                    if (esym->access == AccessLevel::Private) continue;
+                    // 类模块: 类暴露 → 枚举全发 (即使没有任何签名引用);
+                    // 标准模块: 只发被暴露类公开面引用到的。
+                    const bool inExposedClass = exposedClassModules.count(
+                        Symbol::toLower(st_ ? st_->moduleName() : std::string())) != 0;
+                    if (!inExposedClass && !reachable.count(Symbol::toLower(esym->name))) continue;
+                    emittedEnumNames.insert(Symbol::toLower(esym->name));
+                }
+            }
+        }
         // 第399格: 方法签名里的枚举保真。只认本工程自己会发 TKIND_ENUM 的那族
         // （本地、非外部、非内建、非 Private）；命中返回声明名，否则回退 VT_I4。
         // 用同一张 allSymTabs 查，避免跨模块/外部注入的同名 Enum 误命中。
@@ -57,6 +153,7 @@
                 if (es->kind != SymbolKind::EnumType) continue;
                 if (es->isExternal || es->isBuiltin) continue;
                 if (es->access == AccessLevel::Private) continue;
+                if (!emittedEnumNames.count(key)) continue;   // 第400格: 不在发库集合里就不保真
                 return es->name;
             }
             return {};
@@ -123,6 +220,7 @@
                         if (!esym || esym->kind != SymbolKind::EnumType) continue;
                         if (esym->isExternal || esym->isBuiltin) continue;
                         if (esym->access == AccessLevel::Private) continue;
+                        if (!emittedEnumNames.count(Symbol::toLower(esym->name))) continue;   // 第400格
                         if (esym->enumMemberNames.empty()) continue;
                         if (!processedEnums.insert(Symbol::toLower(esym->name)).second) continue;
                         std::vector<TypeLibBuilder::EnumMemberInfo> enumMembers;

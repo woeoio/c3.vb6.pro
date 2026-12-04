@@ -629,6 +629,11 @@ public:
     // 模块级作用域
     Scope* moduleScope() const { return moduleScope_; }
 
+    // 所属模块名 (SemanticAnalyzer::analyze 写入)。类型库发库口按模块名查
+    // "这个类/枚举所在模块是否暴露" (第400格)。
+    const std::string& moduleName() const { return moduleName_; }
+    void setModuleName(std::string n) { moduleName_ = std::move(n); }
+
     // 共享符号层 (非拥有, 只读): 模块作用域的查找回退。
     // 只解决"同一批类型库符号被每模块各造一份"的重复; analyzers_ 自有符号仍各存各的。
     void setSharedScope(const Scope* s) {
@@ -724,6 +729,7 @@ public:
 
 private:
     Diagnostics& diag_;
+    std::string moduleName_;
     Scope* moduleScope_;
     Scope* current_;
     std::vector<std::unique_ptr<Scope>> scopes_;

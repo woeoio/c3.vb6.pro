@@ -28,6 +28,7 @@ bool SemanticAnalyzer::analyze(Module& module) {
     if (module.isClassModule && !module.classTypeParams.empty()) return true;
 
     currentModule_ = &module;
+    symTab_.setModuleName(module.moduleName);
 
     // 注册内置对象、函数和常量
     registerBuiltins();
