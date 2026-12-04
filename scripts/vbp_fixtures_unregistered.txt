@@ -17,5 +17,4 @@ guisample\vb6ref\src\vs2015\GUISample.vbp       # 刻意不列: 同上 (vs2015 �
 pd_qualproc\qualproc.vbp                        # 刻意不列: 判据在 Test-CodegenNote (跨模块同名过程发码形状钉子), 不在整工程编译面
 pd_udtelem_clsfld\udtelem.vbp                   # 刻意不列: 同上 (UDT 元素成员形的 codegen 钉子)
 photodemon\PhotoDemon.vbp                       # 别处已覆盖: CI 的 PhotoDemon x86 full build / emit probe 两条 workflow (账 §0 连带入库那批)
-b633_chain_late_str\B633.vbp   # 391 在册未修: 链式晚绑定接收者取错 + As New 字段直读不实例化
 

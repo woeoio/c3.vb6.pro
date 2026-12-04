@@ -240,6 +240,13 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
     // 所有权: vb6_ComGetDefaultValue 交回堆上 VARIANT (可能 NULL ⇒ FromComResult 认),
     // FromComResult 吃掉那枚堆块, VariantToString = vb6_CStr = vb6_Format 现造新 BSTR。
     if (expr.compare(0, 18, "vb6_ComCallObject(") == 0) {
+        // 第391格: 链式晚绑定 (`o.Prop.Method(...)`, 接收者是 inline 属性 GET) 的返回值
+        // 未必是对象 —— 实测 B633Inner.Echo 答 BSTR (COM_TRACE: vt=8), 对象出口把它解成
+        // NULL, 再走默认成员就是空串。接收者是 ComGetObjectProp 的，按 VARIANT 收再转串。
+        if (expr.compare(18, 21, "vb6_ComGetObjectProp(") == 0) {
+            return "vb6_CStrStrict(vb6_VariantFromComResult(vb6_ComCall("
+                   + expr.substr(18) + "))";
+        }
         return "vb6_CStrStrict(vb6_VariantFromComResult(vb6_ComGetDefaultValue("
                + expr + ")))";
     }

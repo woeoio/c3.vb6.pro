@@ -7538,6 +7538,13 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b632_app_version_type' "$Tests\b632_app_version_type\B632.vbp" $b632Needles
     Test-Vbp 'b632_app_version_type_x86' "$Tests\b632_app_version_type\B632.vbp" $b632Needles -Arch "x86"
 
+    # 第391格: 链式晚绑定 `o.Prop.Method(...)` —— 接收者 inline 是属性 GET 时,
+    # 返回值曾按对象出档 (vb6_ComCallObject) 而方法答 BSTR (C3_COM_TRACE: vt=8)
+    # ⇒ 解成 NULL ⇒ 静默空串。现在 String 上下文改按 VARIANT 收再转串。
+    $b633Needles = @("C633A=[x]", "C633C=[z]", "C633-DONE")
+    Test-Vbp 'b633_chain_late_str' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles
+    Test-Vbp 'b633_chain_late_str_x86' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
