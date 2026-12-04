@@ -180,10 +180,8 @@ create2=OK           ok=9                 end
 
 ## 6. 下一步候选（优先级从上到下）
 
-1. **`VB_Exposed = False` 的 coclass / dispinterface**：第 400 格已把枚举按暴露口径收敛
-   （VBMAN 55/55，与真 VB6 逐名相同），但同一张表还没接到类上：C3 仍比 VB6 多 8 个
-   coclass（105 vs 97）、12 个 dispinterface（129 vs 117）。下一刀在这里。
-2. **UDT record 类型**：真 VB6 的 VBMAN 有 5 个 `TKIND_RECORD`，C3 未发。
+1. **UDT record 类型**：真 VB6 的 VBMAN 有 5 个 `TKIND_RECORD`，C3 未发；类型总数
+   现已 269（coclass/dispinterface/enum 与 VB6 逐项相同），补上这 5 个即 274。
 3. **默认可见性的 `Enum`**：VBMAN 源码里没有裸 `Enum`，这份产物仍答不了；需要专门夹具
    或真 VB6 环境。
 4. **外部 COM As New 字段的普通右值读点**：398 只补了 `With` 接收者；`x = h.Dic`

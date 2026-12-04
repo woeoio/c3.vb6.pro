@@ -49,6 +49,7 @@
         // 判据: 收集“暴露类模块公开成员签名里的类型名”, 命中该集合的本地 Public Enum
         // 才进库。第399格的签名保真也读同一张集合, 避免 hreftype 指向没发出的枚举。
         std::set<std::string> emittedEnumNames;
+        std::set<std::string> hiddenClassModules;   // VB_Exposed=False 的类模块
         {
             std::set<std::string> reachable;
             std::set<std::string> exposedClassModules;
@@ -74,7 +75,10 @@
                         }
                     }
                 }
-                if (!exposed) continue;
+                if (!exposed) {
+                    hiddenClassModules.insert(Symbol::toLower(mod->moduleName));
+                    continue;
+                }
                 exposedClassModules.insert(Symbol::toLower(mod->moduleName));
                 for (auto& d : mod->declarations) {
                     if (!d) continue;
@@ -240,6 +244,9 @@
                     // 遍历模块级作用域中的符号, 找出 Public Class (ActiveX DLL 的 coclass)
                     auto* modScope = symTab->moduleScope();
                     if (!modScope) continue;
+                    // 第400格: 真 VB6 不把 VB_Exposed=False 的类发进类型库 ——
+                    // 这类类仍参与工程内部 New/发码, 只是没有 COM 可见面。
+                    if (hiddenClassModules.count(Symbol::toLower(symTab->moduleName()))) continue;
                     for (auto& [key, symPtr] : modScope->symbols()) {
                         if (!symPtr || symPtr->kind != SymbolKind::Class) continue;
                         // 跳过跨模块注入的外部类副本 (isExternal=true), 只处理宿主表中的本地类,
