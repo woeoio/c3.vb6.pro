@@ -124,7 +124,11 @@
                 // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
             const bool savedVirtLhs = suppressVirtDispatch_;
             suppressVirtDispatch_ = true;
+            // 第396格: 左值档只罩目标表达式 (As New 的三元不是左值); 之后的右值读点照旧惰性。
+            const bool savedMemberLvalue = memberLvalue_;
+            memberLvalue_ = true;
             emitExpr(*node.target);
+            memberLvalue_ = savedMemberLvalue;
             suppressVirtDispatch_ = savedVirtLhs;
             std::string target = std::move(lastExpr_);
 
@@ -714,7 +718,11 @@
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: 同上 —— 右值读点不再被目标期的左值档连坐。
+    const bool savedMemberLvalue = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalue;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
 

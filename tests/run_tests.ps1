@@ -7550,7 +7550,9 @@ Test-Vbp 'b634_byref_string_compare_x86' "$Tests\b634_byref_string_compare\B634.
 $b635Needles = @("B635A=[[x]]","B635B=[[y]]","B635C=[[z]]","B635D=[[w]]","B635E=[7]","B635F=[[v]]","B635-DONE")
 Test-Vbp 'b635_asnew_field_rvalue' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles
 Test-Vbp 'b635_asnew_field_rvalue_x86' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles -Arch "x86"
-
+$b636Needles = @("B636A=[1]","B636B=[2]","B636C=[3]","B636D=[5]","B636E=[4]","B636F=[1]","B636G=[1]","B636H=[1]","B636-DONE")
+Test-Vbp 'b636_with_asnew_field' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles
+Test-Vbp 'b636_with_asnew_field_x86' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

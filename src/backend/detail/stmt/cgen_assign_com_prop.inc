@@ -474,7 +474,12 @@
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: 只有这一小段是左值求值 —— As New 惰性实例化的三元不是左值, 目标期必须让位;
+    //   右值 (本行之后 emit 的 value) 照旧按读点惰性实例化。
+    const bool savedMemberLvalue = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalue;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
     wholeArrayLvalue_ = false;

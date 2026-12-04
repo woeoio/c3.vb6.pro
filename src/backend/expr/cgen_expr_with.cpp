@@ -442,8 +442,12 @@ void CCodeGen::visit(WithMemberExpr& node) {
             // (此时tempVar类型为 vb6_cls_<className>*, ->访问正确编译)
             // 账 #305 §B171 (第六十二刀) → §B172 (第六十三刀): 尾注由唯一出口 classFieldReadExpr
             //   拼 (档位词 + 字段名规范化 Fix 092p 都在那一处), 这一站只递自己的标签 "With class"。
+            // 第396格: With 体内 `.F` 的**读**与 `o.F` 同一个口径 —— As New 字段在这里也要惰性
+            //   实例化 (VBMAN 宿主的 With 块读数曾经拿到 NULL)。左值方向由 classFieldReadExpr
+            //   内部的 memberLvalue_ 让位: `Set .F = x` 的目标期仍发裸字段, 三元不是左值。
             lastExpr_ = classFieldReadExpr(tempVar, info.className, node.memberName,
-                                           /*isVoidPtr=*/false, "With class");
+                                           /*isVoidPtr=*/false, "With class",
+                                           /*lazyAsNew=*/true);
             return;
         }
 
