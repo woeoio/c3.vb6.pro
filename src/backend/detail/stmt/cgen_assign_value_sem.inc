@@ -155,8 +155,15 @@
         if (lateBstrCom99_ && fixedLenTarget.empty() && !fixedTgtIsUdtField) {
             lateBstrCom99_ = false;
             const std::string sv99 = "_e" + std::to_string(stmtAbortSeq_++);
+            // 第395格: 链式晚绑定的方法实际答 BSTR（实测 ToolsBase64.Encode 答 "YWJj"）——
+            // 对象出口只交 IDispatch*，直接进 BSTR 落点就是空串。字符串目标改走字符串总口，
+            // 与 wrapToBSTR 里链式那一支同一读法。
+            std::string v395 = value;
+            if (const std::string obj395 = comCallObjectToVariant(v395); !obj395.empty()) {
+                v395 = "vb6_CStrStrict(vb6_VariantFromComResult(" + obj395 + "))";
+            }
             c_.emitLine("const int32_t " + sv99 + " = vb6_ErrSerial();");
-            c_.emitLine("vb6_BSTR_AssignMoveIfOk(&" + target + ", " + value + ", " + sv99 + ");");
+            c_.emitLine("vb6_BSTR_AssignMoveIfOk(&" + target + ", " + v395 + ", " + sv99 + ");");
         } else {
             lateBstrCom99_ = false;
             emitBstrSlotStore(target, node.value.get(), value, fixedLenTarget, fixedTgtIsUdtField);

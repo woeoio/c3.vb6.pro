@@ -1811,6 +1811,15 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
     if (packFn == "vb6_ComPackObject" && (isVarValue || isVariantSlot(expr, nullptr))) {
         return "vb6_ComPackObject(vb6_VariantToObjectVal(" + expr + "))";
     }
+    // 第395格: 晚绑定**对象出口**当实参 —— 方法实际答 BSTR 时它交 NULL。实测
+    // `Decode(Encode("hello"))`: 内层 Encode 在实参位交 NULL ⇒ Decode 收空串 ⇒ 13。
+    // 只接手通用值槽 (ComPackValue): 它本来就是「整只值交给对端」那一档，换成主
+    // VARIANT 出口后由 _Generic 的 vb6_VARIANT 分支原样递给对方。对象位 (ComPackObject)
+    // 不在此列 —— 那里对象出口本身是对的。
+    if (packFn == "vb6_ComPackValue") {
+        const std::string v395 = comCallObjectToVariant(expr);
+        if (!v395.empty()) return "vb6_ComPackValue(vb6_VariantFromComResult(" + v395 + "))";
+    }
     if (!isVarValue) return packFn + "(" + expr + ")";
     if (packFn == "vb6_ComPackDouble") return "vb6_ComPackDouble(vb6_VariantToDouble(" + expr + "))";
     if (packFn == "vb6_ComPackInt")    return "vb6_ComPackInt(vb6_VariantToLong(" + expr + "))";

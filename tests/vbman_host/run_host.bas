@@ -66,6 +66,33 @@ Sub Main()
     Debug.Print "e6:isBool="; (TypeName(b) = "Boolean"); " val="; b; " err="; Err.Number
     On Error GoTo 0
 
+    ' --- 395 probe: late-bound BSTR assignment (the 393 open item) ---
+    On Error Resume Next
+    Err.Clear
+    v = vm.ToolsBase64.Encode("abc")
+    If Err.Number = 0 And v = "YWJj" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:b64=OK"
+    Else
+        Debug.Print "vbman-host:b64=FAIL0 v=["; v; "] err="; Err.Number
+    End If
+    Err.Clear
+    If vm.ToolsStr.IsEmptyEx("") Then
+        ok = ok + 1
+        Debug.Print "vbman-host:strempty=OK"
+    Else
+        Debug.Print "vbman-host:strempty=FAIL0"
+    End If
+    Err.Clear
+    v = vm.ToolsBase64.Decode(vm.ToolsBase64.Encode("hello"))
+    If Err.Number = 0 And v = "hello" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:b64rt=OK"
+    Else
+        Debug.Print "vbman-host:b64rt=FAIL0 v=["; v; "] err="; Err.Number
+    End If
+    On Error GoTo 0
+
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.
     Dim vm2 As Object
     Set vm2 = CreateObject("VBMANLIB.cVBMAN")
