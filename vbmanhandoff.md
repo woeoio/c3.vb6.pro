@@ -1,7 +1,7 @@
 # vbmanhandoff —— VBMAN / C3 进度交接
 
 > 用途：新会话开工前先读这一份，不用回翻长会话。
-> 最后更新：2026-12-04（第 392 格结案后）
+> 最后更新：2026-12-04（第 396 格结案后）
 
 ---
 
@@ -10,13 +10,13 @@
 C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX DLL）**：
 目标是由 C3 构建出可注册、可被外部工程晚绑定调用的 32 位 ActiveX DLL。
 
-最近三格（394 / 395 / 392 重开）都已结案，`dev` 最近一次全绿：
+最近四格（394 / 395 / 392 重开 / 396）都已结案，`dev` 最近一次全绿：
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47322201492` = 23/23**（提交 `c70b218a`） |
-| 代码提交 | `36a0aec3`（第392格修复）、`c70b218a`（manifest 登记）、`0b52ad21`（文档） |
-| HEAD | `0b52ad21`（纯文档，其 GA 未核对，预期不影响判据） |
+| 最近全绿 GA | **`47335892692` = 23/23**（提交 `0bfee988`） |
+| 代码提交 | `72f14005`（第396格修复 + 夹具）、`0bfee988`（doc + manifest 登记） |
+| HEAD | `0bfee988`（含 `fa70d68b` 的 ai/088 文档） |
 | 分支 / 远端 | `dev` / `github` = `fxl447098457/c3test`（**只推 github**） |
 
 ---
@@ -134,6 +134,7 @@ pwsh scripts\rebless_emit_manifest.ps1 -Bless   # 从 CI 回传的 ci/emit-manif
 | 393 | 赋值站 `ComCallBSTR` 换出口 | **作废**：其病由 394/395 的通用出口消化 |
 | 394 | 对象出口在标量/真假/赋值位换主 VARIANT 出口 | 结案 `cc3e3899`；夹具 `b634_byref_string_compare`；doc `ai/085` |
 | 395 | 字符串赋值站 + 实参打包同样换出口 | 结案 `2ff50fd0`；doc `ai/086` |
+| 396 | **With 站 + 右值读点的 As New 惰性实例化** | 结案 `72f14005`；夹具 `b636_with_asnew_field`；doc `ai/088`；GA `47335892692` |
 
 ### 392 的设计要点（后续最容易被踩）
 
@@ -175,8 +176,8 @@ create2=OK           ok=6                 end
 
 ## 6. 下一步候选（优先级从上到下）
 
-1. **`With` 站的 As New**：`cgen_expr_with.cpp:445` 仍传 `lazyAsNew=false`。
-   需要判断 `With o : x = .Inner`（右值）与 `With o : Set .Inner = x`（左值）。
+1. **`With o` 的接收者本身是 As New 变量**：`_vb6_with_0 = o` 仍是裸读；
+   396 只处理了 `.F` 那一侧。
 2. **`Private` / 外部 COM 类的 As New 字段**：`classNewFieldMap` 只收
    `Public x As New <工程内类>`，其余走各自原路径，未验证。
 3. **VBMAN 行为覆盖面**：`cVBMAN` 有 ~35 个 `Public Xxx As New cXxx` 成员，
@@ -193,7 +194,8 @@ create2=OK           ok=6                 end
 - `ai/084-AsNew字段直读的惰性实例化（第392格，进行中）.md`（含作废说明，历史价值）
 - `ai/085-晚绑定对象出口在标量上下文换主VARIANT出口（第394格）.md`
 - `ai/086-字符串赋值站与实参站的晚绑定结果出口（第395格）.md`
-- `ai/087-AsNew字段在右值读点惰性实例化（第392格重开结案）.md` ← 最新
+- `ai/087-AsNew字段在右值读点惰性实例化（第392格重开结案）.md`
+- `ai/088-With站与右值读点的AsNew惰性实例化（第396格）.md` ← 最新
 
 **代码**
 - `src/backend/expr/cgen_expr_binary_util.cpp`：`comCallObjectToVariant`、`wrapToBSTR`、`concatOperandToBSTR`
@@ -203,12 +205,13 @@ create2=OK           ok=6                 end
 - `src/backend/detail/util/cgen_api.inc`：`classFieldKind` / `classFieldNewTarget`
 - `src/backend/detail/expr/cgen_expr_member_class_fallback.inc`、`cgen_expr_member_voidptr_com.inc`
 - `src/driver/detail/driver_codegen_fieldkind_scan.inc`：`classNewFieldMap` 建表
-- `src/backend/stmt/cgen_setlet.cpp`、`cgen_assign.cpp`：`memberLvalue_` RAII
+- `src/backend/stmt/cgen_setlet.cpp`、`cgen_assign.cpp`：`memberLvalue_` 只在目标表达式前后置位
 
 **夹具**
 - `tests/b633_chain_late_str/`（链式晚绑定字符串）
 - `tests/b634_byref_string_compare/`（ByRef String + Optional 自调用 + 比 `""`）
 - `tests/b635_asnew_field_rvalue/`（As New 右值惰性实例化，7 针脚，双架构）
+- `tests/b636_with_asnew_field/`（With 站 + 右值读点，8 针脚，双架构）
 - `tests/vbman_host/run_host.bas`（宿主自检，当前 12 条读数 / `ok=6`）
 
 **脚本**
@@ -222,8 +225,8 @@ create2=OK           ok=6                 end
 ## 8. 新会话开场句（可直接粘贴）
 
 > 继续 `C:\Users\Administrator\Documents\c3.vb6.pro` 的 C3 刀工作。先读 `vbmanhandoff.md`。
-> 上一格是第 392 格（As New 右值惰性实例化，已结案，GA `47322201492` 23/23，HEAD `0b52ad21`）。
-> 下一刀做 `With` 站的 As New 左值/右值判定；探针放 `.temp/`，改完先编
+> 上一格是第 396 格（With 站 + 右值读点的 As New，已结案，GA `47335892692` 23/23，HEAD `0bfee988`）。
+> 下一刀可做 `With o` 接收者本身是 As New 变量；探针放 `.temp/`，改完先编
 > `archive\vbman\src\VBMAN.vbp` 验证，再落夹具、登记 manifest、推 `github dev`。
 
 ---
@@ -233,3 +236,4 @@ create2=OK           ok=6                 end
 | 日期 | 变更 |
 |---|---|
 | 2026-12-04 | 建立本文件：第 392 格结案后的完整交接（环境 / 流程 / 约束 / 已完成 / 下一步 / 文件） |
+| 2026-12-04 | 第 396 格结案：With 站 lazyAsNew=true；左值档下移到目标表达式；新增 b636 夹具与 ai/088 |
