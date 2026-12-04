@@ -81,7 +81,7 @@ DeclPtr Parser::parseDeclaration() {
             return d;
         }
         case TokenKind::Enum: {
-            auto d = parseEnumDecl(AccessLevel::Default);
+            auto d = parseEnumDecl(AccessLevel::Default, false);
             if (d) {
                 d->packingAlignment = pendingPackingAlign_;
                 pendingPackingAlign_ = 0;
@@ -150,7 +150,7 @@ DeclPtr Parser::parseDeclaration() {
                     return d;
                 }
                 case TokenKind::Enum: {
-                    auto d = parseEnumDecl(access);
+                    auto d = parseEnumDecl(access, true);
                     if (d) {
                         d->packingAlignment = pendingPackingAlign_;
                         pendingPackingAlign_ = 0;
@@ -562,7 +562,7 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
 // Enum 声明
 // ============================================================
 
-std::unique_ptr<EnumDecl> Parser::parseEnumDecl(AccessLevel access) {
+std::unique_ptr<EnumDecl> Parser::parseEnumDecl(AccessLevel access, bool accessExplicit) {
     auto loc = currentLoc();
     advance(); // consume 'Enum'
     auto nameTok = expectName("expected Enum name");
@@ -592,6 +592,7 @@ std::unique_ptr<EnumDecl> Parser::parseEnumDecl(AccessLevel access) {
            "expected 'End Enum'");
 
     auto d = std::make_unique<EnumDecl>(loc, access, nameTok.text, std::move(members));
+    d->accessExplicit = accessExplicit;
     return d;
 }
 

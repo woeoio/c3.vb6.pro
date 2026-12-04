@@ -181,6 +181,14 @@ void SemanticAnalyzer::visit(TypeMember& node) {
 
 void SemanticAnalyzer::visit(EnumDecl& node) {
     if (pass_ == 1) {
+        // 第402格: 裸 Enum 的默认访问级别随模块类型走 —— 真 VB6 实测:
+        //   .cls 裸 Enum 进类型库 (Public);
+        //   .bas 裸 Enum 被当 Private, 作为 Public 过程返回类型时直接报
+        //   “Private Enum 和用户定义类型不能作为参数、公共过程的返回类型…”。
+        if (!node.accessExplicit) {
+            node.access = (currentModule_ && currentModule_->isClassModule)
+                ? AccessLevel::Public : AccessLevel::Private;
+        }
         auto sym = std::make_unique<Symbol>(
             SymbolKind::EnumType, node.name,
             Vb6Type::Long, node.loc, node.access

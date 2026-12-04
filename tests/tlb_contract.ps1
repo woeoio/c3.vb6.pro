@@ -154,7 +154,7 @@ function Test-DllEnumExports {
             if (-not $flat.Contains($n)) { $detail += "missing: $n" }
         }
         foreach ($a in @("name=ProbeHidden", "name=phSecret",
-                         "name=HiddenFlags", "name=hfX")) {
+                         "name=HiddenFlags", "name=hfX", "name=BareHidden", "name=bhA")) {
             if ($flat.Contains($a)) { $detail += "unexpected: $a" }
         }
     }

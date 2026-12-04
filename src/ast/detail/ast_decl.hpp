@@ -200,6 +200,9 @@ public:
         : Decl(ASTNodeKind::EnumDecl, loc),
           access(acc), name(std::move(n)), members(std::move(m)) {}
     int packingAlignment = 0;
+    // 第402格: 是否显式写了 Public/Private。`AccessLevel::Default` 是 Public 的别名,
+    // 单看 access 分不出裸 Enum 与显式 Public; 默认访问级别又要随模块类型走。
+    bool accessExplicit = false;
 };
 
 // Declare 声明: Declare [PtrSafe] Sub/Function name Lib "lib" [Alias "alias"] (params)
