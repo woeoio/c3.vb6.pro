@@ -1,7 +1,7 @@
 # vbmanhandoff —— VBMAN / C3 进度交接
 
 > 用途：新会话开工前先读这一份，不用回翻长会话。
-> 最后更新：2026-12-04（第 396 格结案后）
+> 最后更新：2026-12-04（第 397 格结案后）
 
 ---
 
@@ -10,13 +10,13 @@
 C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX DLL）**：
 目标是由 C3 构建出可注册、可被外部工程晚绑定调用的 32 位 ActiveX DLL。
 
-最近四格（394 / 395 / 392 重开 / 396）都已结案，`dev` 最近一次全绿：
+最近五格（394 / 395 / 392 重开 / 396 / 397）都已结案，`dev` 最近一次全绿：
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47335892692` = 23/23**（提交 `0bfee988`） |
-| 代码提交 | `72f14005`（第396格修复 + 夹具）、`0bfee988`（doc + manifest 登记） |
-| HEAD | `0bfee988`（含 `fa70d68b` 的 ai/088 文档） |
+| 最近全绿 GA | **`47349132735` = 23/23**（提交 `91c3ffea`） |
+| 代码提交 | `f8bf9205`（第397格：枚举进 TypeLib + 导出面 4 个 + 夹具 b637）、`91c3ffea`（manifest 登记） |
+| HEAD | 上一次代码提交 `91c3ffea`；`ai/089` 与本文件见随后一次纯文档提交 |
 | 分支 / 远端 | `dev` / `github` = `fxl447098457/c3test`（**只推 github**） |
 
 ---
@@ -125,7 +125,7 @@ pwsh scripts\rebless_emit_manifest.ps1 -Bless   # 从 CI 回传的 ci/emit-manif
 
 ---
 
-## 4. 最近完成的刀（391–395、392 重开）
+## 4. 最近完成的刀（391–397）
 
 | 格 | 内容 | 状态 / 证据 |
 |---|---|---|
@@ -135,6 +135,7 @@ pwsh scripts\rebless_emit_manifest.ps1 -Bless   # 从 CI 回传的 ci/emit-manif
 | 394 | 对象出口在标量/真假/赋值位换主 VARIANT 出口 | 结案 `cc3e3899`；夹具 `b634_byref_string_compare`；doc `ai/085` |
 | 395 | 字符串赋值站 + 实参打包同样换出口 | 结案 `2ff50fd0`；doc `ai/086` |
 | 396 | **With 站 + 右值读点的 As New 惰性实例化** | 结案 `72f14005`；夹具 `b636_with_asnew_field`；doc `ai/088`；GA `47335892692` |
+| 397 | **ActiveX DLL 类型库暴露 Public Enum；导出面收成 VB6 的 4 个** | 结案 `f8bf9205` / 登记 `91c3ffea`；夹具 `b637_dll_enum_exports`；doc `ai/089`；GA `47349132735` |
 
 ### 392 的设计要点（后续最容易被踩）
 
@@ -176,7 +177,11 @@ create2=OK           ok=6                 end
 
 ## 6. 下一步候选（优先级从上到下）
 
-1. **`With o` 的接收者本身是 As New 变量**：`_vb6_with_0 = o` 仍是裸读；
+1. **枚举参与方法签名的类型保真**：397 只把枚举类型本身发进库；形参/返回值仍是
+   `VT_I4`，没有 `VT_USERDEFINED + hreftype` 指回枚举类型。
+2. **默认可见性的 `Enum`**：397 把没写 `Public`/`Private` 的枚举按 Public 发出，
+   需要用真 VB6 产物确认这一档。
+3. **`With o` 的接收者本身是 As New 变量**：`_vb6_with_0 = o` 仍是裸读；
    396 只处理了 `.F` 那一侧。
 2. **`Private` / 外部 COM 类的 As New 字段**：`classNewFieldMap` 只收
    `Public x As New <工程内类>`，其余走各自原路径，未验证。
@@ -195,7 +200,8 @@ create2=OK           ok=6                 end
 - `ai/085-晚绑定对象出口在标量上下文换主VARIANT出口（第394格）.md`
 - `ai/086-字符串赋值站与实参站的晚绑定结果出口（第395格）.md`
 - `ai/087-AsNew字段在右值读点惰性实例化（第392格重开结案）.md`
-- `ai/088-With站与右值读点的AsNew惰性实例化（第396格）.md` ← 最新
+- `ai/088-With站与右值读点的AsNew惰性实例化（第396格）.md`
+- `ai/089-ActiveX DLL类型库暴露Public Enum与导出面收成4个（第397格）.md` ← 最新
 
 **代码**
 - `src/backend/expr/cgen_expr_binary_util.cpp`：`comCallObjectToVariant`、`wrapToBSTR`、`concatOperandToBSTR`
@@ -206,12 +212,17 @@ create2=OK           ok=6                 end
 - `src/backend/detail/expr/cgen_expr_member_class_fallback.inc`、`cgen_expr_member_voidptr_com.inc`
 - `src/driver/detail/driver_codegen_fieldkind_scan.inc`：`classNewFieldMap` 建表
 - `src/backend/stmt/cgen_setlet.cpp`、`cgen_assign.cpp`：`memberLvalue_` 只在目标表达式前后置位
+- `src/typelib/typelib_builder.cpp` / `.hpp`：`addEnum`（`TKIND_ENUM` + `VAR_CONST + VT_I4`）
+- `src/driver/detail/driver_codegen_dll_typelib.inc`：扫 Public Enum 并接线 `addEnum`
+- `src/semantics/symbol_table.hpp`：`Symbol::enumMemberNames`
+- `src/driver/driver_link.cpp`：`activex_dll.def` 只留 4 个 COM 导出
 
 **夹具**
 - `tests/b633_chain_late_str/`（链式晚绑定字符串）
 - `tests/b634_byref_string_compare/`（ByRef String + Optional 自调用 + 比 `""`）
 - `tests/b635_asnew_field_rvalue/`（As New 右值惰性实例化，7 针脚，双架构）
 - `tests/b636_with_asnew_field/`（With 站 + 右值读点，8 针脚，双架构）
+- `tests/b637_dll_enum_exports/`（Public Enum 进 TypeLib + Private 不出现 + 导出面 4 个，双架构）
 - `tests/vbman_host/run_host.bas`（宿主自检，当前 12 条读数 / `ok=6`）
 
 **脚本**
@@ -225,9 +236,10 @@ create2=OK           ok=6                 end
 ## 8. 新会话开场句（可直接粘贴）
 
 > 继续 `C:\Users\Administrator\Documents\c3.vb6.pro` 的 C3 刀工作。先读 `vbmanhandoff.md`。
-> 上一格是第 396 格（With 站 + 右值读点的 As New，已结案，GA `47335892692` 23/23，HEAD `0bfee988`）。
-> 下一刀可做 `With o` 接收者本身是 As New 变量；探针放 `.temp/`，改完先编
-> `archive\vbman\src\VBMAN.vbp` 验证，再落夹具、登记 manifest、推 `github dev`。
+> 上一格是第 397 格（ActiveX DLL 类型库暴露 Public Enum + 导出面 4 个，已结案，
+> GA `47349132735` 23/23，HEAD `91c3ffea`）。
+> 下一刀可做「枚举参与方法签名的类型保真」或「默认可见性的 Enum」；探针放 `.temp/`，
+> 改完先编 `archive\vbman\src\VBMAN.vbp` 验证，再落夹具、登记 manifest、推 `github dev`。
 
 ---
 
@@ -237,3 +249,4 @@ create2=OK           ok=6                 end
 |---|---|
 | 2026-12-04 | 建立本文件：第 392 格结案后的完整交接（环境 / 流程 / 约束 / 已完成 / 下一步 / 文件） |
 | 2026-12-04 | 第 396 格结案：With 站 lazyAsNew=true；左值档下移到目标表达式；新增 b636 夹具与 ai/088 |
+| 2026-12-04 | 第 397 格结案：Public Enum 发 `TKIND_ENUM`（VBMAN 69 个）；`.def` 去掉 `DllMain`；新增 b637 夹具与 ai/089 |
