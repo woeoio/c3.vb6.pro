@@ -715,6 +715,16 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
                     if (memLower == "title" || memLower == "exename" ||
                         memLower == "path" || memLower == "helpfile") return Vb6Type::String;
+                    // 第387/388格: 信息串六枚与 LogPath 也是 BSTR 出口（与 Title 同形折叠）。
+                    // 不登记它们的话, `Print #f, App.CompanyName` 这种**直递**形会把 BSTR
+                    // 指针当数值截断（拼接形因为走 VariantFromValue 看不见）；
+                    // PrevInstance 在 VB6 里是 Boolean —— 第388格实测：拼串答 False、
+                    // CStr 答 False、Integer 赋值答 0、TypeName 答 Boolean。
+                    if (memLower == "logpath" || memLower == "companyname" ||
+                        memLower == "productname" || memLower == "filedescription" ||
+                        memLower == "legalcopyright" || memLower == "legaltrademarks" ||
+                        memLower == "comments") return Vb6Type::String;
+                    if (memLower == "previnstance") return Vb6Type::Boolean;
                 }
             }
             // 账 #159: 限定形态的宿主伪成员 (<UserControl|PropertyPage|Extender|

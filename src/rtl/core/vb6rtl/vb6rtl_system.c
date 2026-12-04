@@ -323,20 +323,29 @@ intptr_t vb6_App_hInstance(void) {
  * (VB6 的默认单实例机制兼容语义; 互斥体句柄随进程退出自动释放.)
  */
 int32_t vb6_App_PrevInstance(void) {
+    /* 第388格: 同一进程里第二次 CreateMutexW 同名也会报 ERROR_ALREADY_EXISTS（句柄没关，
+     * 它认的是「这个互斥体已存在」而不是「另一个进程在跑」）⇒ 必须在**第一次**算完就缓存。
+     * 探针 .temp\q388 修前：A=False（第一次问）但 B/C/D/E/F 全答 True —— 真机七行全 False/0。 */
+    static int32_t s_prev = -1;
+    if (s_prev >= 0) return s_prev;
     wchar_t buf[1024];
     DWORD len = GetModuleFileNameW(NULL, buf, 1024);
-    if (len == 0) return 0;
+    if (len == 0) { s_prev = 0; return s_prev; }
     wchar_t* fname = buf;
     for (DWORD i = 0; i < len; i++) {
         if (buf[i] == L'\\' || buf[i] == L'/') fname = &buf[i+1];
     }
     wchar_t mutexName[1100];
     wsprintfW(mutexName, L"VB6_C3_SingleInstance_%s", fname);
+    /* 第388格: CreateMutexW **不清** last-error —— 首实例时 GetLastErrorW 还是上一个 API
+     * 留下的值（VB6 运行时里恰好常是 ERROR_ALREADY_EXISTS 的前一次调用）⇒ 首次运行误报
+     * True（探针 .temp\q388：真机 A=False / C3 A=0 但 C=True）。必须先清成 0。 */
+    SetLastError(0);
     HANDLE hMutex = CreateMutexW(NULL, TRUE, mutexName);
-    if (!hMutex) return 0;
+    if (!hMutex) { s_prev = 0; return s_prev; }
     DWORD err = GetLastError();
-    if (err == ERROR_ALREADY_EXISTS) return -1;  /* VB6 True */
-    return 0;
+    s_prev = (err == ERROR_ALREADY_EXISTS) ? -1 : 0;  /* VB6 True = -1 */
+    return s_prev;
 }
 
 /* App.HelpFile: 编译产物无 App COM 对象 → 返回空帮助文件名 (VB6默认同EXE名.hlp,

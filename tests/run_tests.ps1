@@ -7522,6 +7522,14 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b630_app_object' "$Tests\b630_app_object\B630.vbp" $b630Needles
     Test-Vbp 'b630_app_object_x86' "$Tests\b630_app_object\B630.vbp" $b630Needles -Arch "x86"
 
+    # 第388格: `App.PrevInstance` 是 **Boolean**（不是 int32）。修前拼串答 "0"、CStr 答 "-1"、
+    # TypeName 答 "Long"；且同一进程里第二次问会误答 True（同名互斥体已存在）⇒ 首实例上的
+    # B/C/D/E/F 全反。真机 (.temp\b631ref / .temp\q388) 与 C3 x64/x86 逐字相同。
+    $b631Needles = @("B631A=False", "B631B=False", "B631C=False", "B631D=0",
+        "B631E=False", "B631F=True", "B631G=Boolean", "B631H=False", "B631-DONE")
+    Test-Vbp 'b631_app_previnstance' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles
+    Test-Vbp 'b631_app_previnstance_x86' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles -Arch "x86"
+
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
