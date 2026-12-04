@@ -1,7 +1,7 @@
 # vbmanhandoff —— VBMAN / C3 进度交接
 
 > 用途：新会话开工前先读这一份，不用回翻长会话。
-> 最后更新：2026-12-04（第 398 格结案后）
+> 最后更新：2026-12-05（第 399 格代码已推，等 GA）
 
 ---
 
@@ -10,14 +10,14 @@
 C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX DLL）**：
 目标是由 C3 构建出可注册、可被外部工程晚绑定调用的 32 位 ActiveX DLL。
 
-最近六格（394 / 395 / 392 重开 / 396 / 397 / 398）都已结案，`dev` 最近一次全绿：
+最近七格（394 / 395 / 392 重开 / 396 / 397 / 398 / 399）都已结案（399 待 GA 确认）：
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47365960354` = 23/23**（提交 `931da769`） |
-| 代码提交 | `f8bf9205`（397：枚举进 TypeLib + 导出面 4 个 + b637）、`703d8277`（398：With 接收者 As New 修正 + b638） |
+| 最近全绿 GA | `47365960354` = 23/23（提交 `931da769`）；399 的运行 `47388106229` 待确认 |
+| 代码提交 | `f8bf9205`（397）、`703d8277`（398）、`e038e1fd`（399：枚举签名保真） |
 | 登记提交 | `91c3ffea`（397 manifest）、`931da769`（398 manifest） |
-| HEAD | 代码 `931da769`；`ai/090` 与本文件见随后一次纯文档提交 |
+| HEAD | `e038e1fd`（代码）；`ai/091` 与本文件见随后一次纯文档提交 |
 | 分支 / 远端 | `dev` / `github` = `fxl447098457/c3test`（**只推 github**） |
 
 ---
@@ -178,8 +178,9 @@ create2=OK           ok=6                 end
 
 ## 6. 下一步候选（优先级从上到下）
 
-1. **枚举参与方法签名的类型保真**：397 只把枚举类型本身发进库；形参/返回值仍是
-   `VT_I4`，没有 `VT_USERDEFINED + hreftype` 指回枚举类型。
+1. **给第 399 格补独立夹具**：现在只有 `.temp` 探针 + VBMAN 实测；应落成
+   `b639_dll_enum_signature`（枚举形参/返回值 → `VT_USERDEFINED`，且 `GetRefTypeInfo`
+   能解析回枚举名）并登记 manifest。
 2. **默认可见性的 `Enum`**：397 把没写 `Public`/`Private` 的枚举按 Public 发出，
    需要用真 VB6 产物确认这一档。
 3. **外部 COM As New 字段的普通右值读点**：398 只补了 `With` 接收者；`x = h.Dic`
@@ -200,7 +201,8 @@ create2=OK           ok=6                 end
 - `ai/087-AsNew字段在右值读点惰性实例化（第392格重开结案）.md`
 - `ai/088-With站与右值读点的AsNew惰性实例化（第396格）.md`
 - `ai/089-ActiveX DLL类型库暴露Public Enum与导出面收成4个（第397格）.md`
-- `ai/090-With接收者的AsNew字段与外部COM惰性构造（第398格）.md` ← 最新
+- `ai/090-With接收者的AsNew字段与外部COM惰性构造（第398格）.md`
+- `ai/091-枚举参与方法签名的类型保真（第399格）.md` ← 最新
 
 **代码**
 - `src/backend/expr/cgen_expr_binary_util.cpp`：`comCallObjectToVariant`、`wrapToBSTR`、`concatOperandToBSTR`
@@ -236,8 +238,7 @@ create2=OK           ok=6                 end
 ## 8. 新会话开场句（可直接粘贴）
 
 > 继续 `C:\Users\Administrator\Documents\c3.vb6.pro` 的 C3 刀工作。先读 `vbmanhandoff.md`。
-> 上一格是第 398 格（With 接收者的 As New 字段借用不误退 + 外部 COM 字段惰性构造，已结案，
-> 代码 `703d8277` / 登记 `931da769`）。
+> 上一格是第 399 格（枚举参与方法签名的类型保真，代码 `e038e1fd`）。
 > 下一刀可做「枚举参与方法签名的类型保真」或「默认可见性的 Enum」；探针放 `.temp/`，
 > 改完先编 `archive\vbman\src\VBMAN.vbp` 验证，再落夹具、登记 manifest、推 `github dev`。
 
@@ -251,3 +252,4 @@ create2=OK           ok=6                 end
 | 2026-12-04 | 第 396 格结案：With 站 lazyAsNew=true；左值档下移到目标表达式；新增 b636 夹具与 ai/088 |
 | 2026-12-04 | 第 397 格结案：Public Enum 发 `TKIND_ENUM`（VBMAN 69 个）；`.def` 去掉 `DllMain`；新增 b637 夹具与 ai/089 |
 | 2026-12-04 | 第 398 格结案：With 接收者的 As New 字段借用不误退；外部 COM As New 字段补惰性构造；b638；并实测 DLL 生成/编译/regsvr32 注册/外部 cscript 调用全通 |
+| 2026-12-05 | 第 399 格：枚举参与方法签名发 `VT_USERDEFINED + hreftype`（探针与 VBMAN 均读回枚举名）；新增 ai/091 |
