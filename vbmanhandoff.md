@@ -14,12 +14,12 @@ C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX D
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47394187075` = 23/23**（提交 `77392879`，含 `b639` 闸） |
+| 最近全绿 GA | **`47409783459` = 23/23**（提交 `2ba3630e`，含 `b639` 闸与宿主 `ok=9`） |
 | 代码提交 | `f8bf9205`（397）、`703d8277`（398）、`e038e1fd`（399：枚举签名保真） |
 | 夹具/闸 | `d20c3805`（`b639_dll_enum_signature` + `Test-DllEnumSignature`） |
+| 宿主覆盖 | `2ba3630e`（`run_host.bas` +3 条读数，`ok=6→9`） |
 | 登记提交 | `91c3ffea`（397 manifest）、`931da769`（398 manifest）、`77392879`（399 b639） |
-| 文档提交 | `74abe700`（`ai/091` + 本文件）；`b639` 说明见随后一次纯文档提交 |
-| HEAD | `77392879`（含 manifest）；文档随后 |
+| HEAD | `2ba3630e`（文档随后） |
 | 分支 / 远端 | `dev` / `github` = `fxl447098457/c3test`（**只推 github**） |
 
 ---
@@ -34,7 +34,7 @@ C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX D
 | `C3_VCVARSALL` | `…\VC\Auxiliary\Build\vcvarsall.bat`（跑 `run_tests.ps1` 才需要） |
 | VB6Mini | `C:\Program Files (x86)\VB6Mini\bin\VB6.EXE`（探针 `/make`，读数落文件） |
 | GH CLI | `D:\Program Files\GitHub CLI\gh.exe`，调用前设：<br>`$env:LOCALAPPDATA='C:\Users\Administrator\AppData\Local'; $env:APPDATA='C:\Users\Administrator\AppData\Roaming'` |
-| VBMAN 宿主 | `tests\run_vbman_test.ps1`，`-Arch x86 -KeepWork`；默认期望 `vbman-host:ok=6` |
+| VBMAN 宿主 | `tests\run_vbman_test.ps1`，`-Arch x86 -KeepWork`；默认期望 `vbman-host:ok=9` |
 
 ---
 
@@ -171,7 +171,7 @@ create=OK            version=OK
 e1 empty10=[True]    e2 emptyXx=[False]   e3 emptySp=[True]
 e4 trim10len=0       e5 trimSpLen=0       e6 isBool=True val=True
 b64=OK               strempty=OK          b64rt=OK
-create2=OK           ok=6                 end
+create2=OK           ok=9                 end
 ```
 
 `b64` = `ToolsBase64.Encode("abc") = "YWJj"`；`b64rt` = `Decode(Encode("hello")) = "hello"`。
@@ -225,7 +225,7 @@ create2=OK           ok=6                 end
 - `tests/b637_dll_enum_exports/`（Public Enum 进 TypeLib + Private 不出现 + 导出面 4 个，双架构）
 - `tests/b638_with_receiver_asnew/`（With 接收者的 As New 变量/字段/外部 COM 字段 + 借用不放手的终止计数，11 针脚双架构）
 - `tests/b639_dll_enum_signature/`（枚举形参/返回值 → `VT_USERDEFINED`，闸 `Test-DllEnumSignature`，双架构）
-- `tests/vbman_host/run_host.bas`（宿主自检，当前 12 条读数 / `ok=6`）
+- `tests/vbman_host/run_host.bas`（宿主自检，当前 `ok=9`）
 
 **脚本**
 - `scripts/check_condition_truth_authority.ps1`（哨兵门禁）
@@ -253,3 +253,4 @@ create2=OK           ok=6                 end
 | 2026-12-04 | 第 397 格结案：Public Enum 发 `TKIND_ENUM`（VBMAN 69 个）；`.def` 去掉 `DllMain`；新增 b637 夹具与 ai/089 |
 | 2026-12-04 | 第 398 格结案：With 接收者的 As New 字段借用不误退；外部 COM As New 字段补惰性构造；b638；并实测 DLL 生成/编译/regsvr32 注册/外部 cscript 调用全通 |
 | 2026-12-05 | 第 399 格：枚举参与方法签名发 `VT_USERDEFINED + hreftype`（探针与 VBMAN 均读回枚举名）；新增 ai/091；补 `b639` 闸并登记 manifest |
+| 2026-12-05 | VBMAN 宿主覆盖面：补 `TrimEx` / 空格 `IsEmptyEx` / `Decode` 三条真读数，`ok=6→9` |
