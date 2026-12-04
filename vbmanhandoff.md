@@ -14,7 +14,7 @@ C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX D
 
 | 项 | 值 |
 |---|---|
-| 最近全绿 GA | **`47415682910` = 23/23**（提交 `1eb483d6`，含端到端脚本） |
+| 最近全绿 GA | **`47425346814` = 23/23**（提交 `b755bde1`，含第 400 格枚举收敛与 manifest 重签） |
 | 代码提交 | `f8bf9205`（397）、`703d8277`（398）、`e038e1fd`（399：枚举签名保真） |
 | 夹具/闸 | `d20c3805`（`b639_dll_enum_signature` + `Test-DllEnumSignature`） |
 | 宿主覆盖 | `2ba3630e`（`run_host.bas` +3 条读数，`ok=6→9`）；`1eb483d6`（`tests/vbman_e2e.ps1`） |
