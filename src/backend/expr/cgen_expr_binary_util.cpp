@@ -211,6 +211,19 @@ std::string CCodeGen::concatOperandToBSTR(const std::string& expr, Expr& node) {
     return "vb6_AmpStr(vb6_VariantFromValue(" + expr + "))";
 }
 
+std::string CCodeGen::comCallObjectToVariant(const std::string& cExpr) const {
+    // 第394格: 晚绑定对象出口只交 IDispatch*。实测 cToolsStr.IsEmptyEx（VB6 声明 As Boolean）
+    // 在 C3 构建的 DLL 里方法体完全正确（生成的 C 与 EXE 跑通的那份逐字相同），却在对象
+    // 出口上答 NULL —— 于是宿主 `Debug.Print ...; o.M("")` 打成指针低 32 位，
+    // `If o.M("") = True` 也恒假。标量上下文改走主 VARIANT 出口。
+    // 住在本文件而不是 cgen_util_type.cpp: 那里是 condition_truth_authority 的哨兵区，
+    // 名单只许有 cExprIsBareComResult 一份。
+    static const char kObj[] = "vb6_ComCallObject(";
+    const size_t n = sizeof(kObj) - 1;
+    if (cExpr.compare(0, n, kObj) == 0) return "vb6_ComCall(" + cExpr.substr(n);
+    return std::string();
+}
+
 std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
     // 账 #118 续: UDT 定长串字段 (`Type T: f As String * N` 的 `r.f`) 的 C 类型
     // 是 char[N] (VB6 ABI 内联 ANSI), 进 BSTR 上下文必须换算。裸定长串变量仍是

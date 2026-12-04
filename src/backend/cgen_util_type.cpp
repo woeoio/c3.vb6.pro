@@ -1578,16 +1578,9 @@ bool CCodeGen::cExprIsBareComResult(const std::string& cExpr) const {
     return false;
 }
 
-std::string CCodeGen::comCallObjectToVariant(const std::string& cExpr) const {
-    // 第394格: 晚绑定对象出口只交 IDispatch*。实测 cToolsStr.IsEmptyEx（VB6 声明 As Boolean）
-    // 在 C3 构建的 DLL 里方法体完全正确（生成的 C 与 EXE 跑通的那份逐字相同），却在
-    // `vb6_ComCallObject` 出口上答 NULL —— 于是宿主 `Debug.Print ...; o.M("")` 打成
-    // 指针低 32 位，`If o.M("") = True` 也恒假。标量上下文改走主 VARIANT 出口。
-    static const char kObj[] = "vb6_ComCallObject(";
-    const size_t n = sizeof(kObj) - 1;
-    if (cExpr.compare(0, n, kObj) == 0) return "vb6_ComCall(" + cExpr.substr(n);
-    return std::string();
-}
+// 第394格: 对象出口与标量站的换算主人搬到了 cgen_expr_binary_util.cpp
+// (本文件是 condition_truth_authority 的哨兵区: 名单只许住在 cExprIsBareComResult 那里,
+//  再写一份就是第二百四十六刀撤掉的那类事故之源)。
 
 // 账 #305 第二百四十四刀: 「把这条 C 表达式折成 VB6 的真值测试」的唯一主人。
 //   落地前只有装箱那一站 (boxToVariant) 认得「裸晚绑定调用」这一档; 条件那一族问的是
@@ -1753,6 +1746,7 @@ std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) c
     if (cExprIsBareComResult(cExpr)) return "vb6_ComResultToBool(" + cExpr + ")";
     // 第394格: 对象出口问真值 —— 对象出口对**标量返回**恒答 NULL（⇒ 假）。VB6 问的是方法
     // 的返回值，不是「拿没拿到对象」，所以这一档必须换主 VARIANT 出口再折真值。
+    // (换算主人: cgen_expr_binary_util.cpp 的 comCallObjectToVariant)
     if (const std::string v394 = comCallObjectToVariant(cExpr); !v394.empty()) {
         return "vb6_ComResultToBool(" + v394 + ")";
     }
