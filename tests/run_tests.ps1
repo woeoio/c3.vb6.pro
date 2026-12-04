@@ -7533,7 +7533,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # 第389格: App 的版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**。
     # 修前没登记它们的档 ⇒ TypeName 经 VariantFromValue(int32) 答 Long。
     # 真机 (.temp\b632ref) 与 C3 x64/x86 逐字相同。
-    $b632Needles = @("B632A=Integer", "B632B=Integer", "B632C=Integer", "B632D=Long",
+    $b632Needles = @("B632A=Integer", "B632B=Integer", "B632C=Integer", "B632D=True",
         "B632E=2", "B632F=2", "B632G=[5]", "B632H=8", "B632-DONE")
     Test-Vbp 'b632_app_version_type' "$Tests\b632_app_version_type\B632.vbp" $b632Needles
     Test-Vbp 'b632_app_version_type_x86' "$Tests\b632_app_version_type\B632.vbp" $b632Needles -Arch "x86"

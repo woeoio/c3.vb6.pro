@@ -730,7 +730,10 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     // `TypeName(App.Major)` 会经 VariantFromValue(int32) 答 Long。
                     if (memLower == "major" || memLower == "minor" ||
                         memLower == "revision") return Vb6Type::Integer;
-                    if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::Long;
+                    // 句柄档：**LongPtr**，不是 Long。VB6 是 32 位，但 C3 要同时出 x86/x64；
+                    // x64 上的句柄/指针是 64 位，按 Long 截断会丢高ز 32 位。
+                    // （TypeName 因此会随架构变，夹具不断言这一点。）
+                    if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::LongPtr;
                 }
             }
             // 账 #159: 限定形态的宿主伪成员 (<UserControl|PropertyPage|Extender|
