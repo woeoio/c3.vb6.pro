@@ -90,6 +90,10 @@ struct ParameterInfo {
     // 直接 C2440（实测 cc_demo/itf_via/cls_inh/modulemethod 一系全在这一条上）。
     // 与 MemberInfo::typeRefName 同思路：类型名要跟着符号走, 不要在下游客串里再造一遍。
     std::string typeRefName;
+    // 第399格: 形参声明类型若是工程内 Enum, 这里记枚举名 (仅供 TypeLib 发
+    // VT_USERDEFINED + hreftype; 空 = 不是枚举/没解析到)。不能复用 typeRefName:
+    // 那张表也装类名/接口名, 消费侧只看"是不是枚举"。
+    std::string enumTypeName;
     bool isByVal = false;
     bool isOptional = false;
     bool isParamArray = false;

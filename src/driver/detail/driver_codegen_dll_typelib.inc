@@ -41,6 +41,26 @@
         for (auto& analyzer : analyzers_) {
             allSymTabs.push_back(&analyzer->symbolTable());
         }
+        // 第399格: 方法签名里的枚举保真。只认本工程自己会发 TKIND_ENUM 的那族
+        // （本地、非外部、非内建、非 Private）；命中返回声明名，否则回退 VT_I4。
+        // 用同一张 allSymTabs 查，避免跨模块/外部注入的同名 Enum 误命中。
+        auto projectEnumName = [&](const std::string& nm) -> std::string {
+            if (nm.empty()) return {};
+            const std::string key = Symbol::toLower(nm);
+            for (auto* st_ : allSymTabs) {
+                if (!st_) continue;
+                auto* ms = st_->moduleScope();
+                if (!ms) continue;
+                auto it = ms->symbols().find(key);
+                if (it == ms->symbols().end() || !it->second) continue;
+                Symbol* es = it->second.get();
+                if (es->kind != SymbolKind::EnumType) continue;
+                if (es->isExternal || es->isBuiltin) continue;
+                if (es->access == AccessLevel::Private) continue;
+                return es->name;
+            }
+            return {};
+        };
         // P6.8: 注入VBP指定的CLSID到类符号
         for (auto& [key, sym] : lastAnalyzer->symbolTable().moduleScope()->symbols()) {
             if (sym->kind == SymbolKind::Class && !sym->isInterface) {
@@ -190,6 +210,10 @@
                                                 const FunctionDecl& d = static_cast<const FunctionDecl&>(*sig);
                                                 base = d.name;
                                                 mi.returnType = tlTypeOf(d.returnType.get());
+                                                // 第399格: 返回类型是工程枚举 → 类型库保留枚举
+                                                if (auto* stRef = dynamic_cast<const SimpleTypeRef*>(d.returnType.get())) {
+                                                    mi.returnEnumTypeName = projectEnumName(stRef->name);
+                                                }
                                                 ps = &d.params;
                                                 break;
                                             }
@@ -201,6 +225,11 @@
                                                 isPutRef = d.propKind == ProcKind::PropertySet;
                                                 mi.returnType = isGet ? tlTypeOf(d.returnType.get())
                                                                       : Vb6Type::Void;
+                                                if (isGet) {
+                                                    if (auto* stRef = dynamic_cast<const SimpleTypeRef*>(d.returnType.get())) {
+                                                        mi.returnEnumTypeName = projectEnumName(stRef->name);
+                                                    }
+                                                }
                                                 ps = &d.params;
                                                 break;
                                             }
@@ -229,6 +258,8 @@
                                                 ParameterInfo pi;
                                                 pi.name = p->name;
                                                 pi.type = tlTypeOf(p->asType.get());
+                                                // 第399格: 公告的形参类型名就是枚举 → 类型库发 VT_USERDEFINED
+                                                pi.enumTypeName = projectEnumName(pi.typeRefName);
                                                 pi.isByVal = p->isByVal;
                                                 pi.isOptional = p->isOptional;
                                                 pi.isParamArray = p->isParamArray;
@@ -329,6 +360,15 @@
                                 mi.isPropertyGet = mr.isGet;
                                 mi.isPropertyPut = mr.isPut;
                                 mi.isPropertyPutRef = mr.isPutRef;
+                                // 第399格: Property Get 的返回类型名在 Class 符号的
+                                // memberReturnTypes 里（Function 的返回值同理由该表覆盖）。
+                                if (mr.isGet || mr.sym->kind == SymbolKind::Function) {
+                                    auto rit = clsSym.P().memberReturnTypes.find(
+                                        Symbol::toLower(mr.sym->name));
+                                    if (rit != clsSym.P().memberReturnTypes.end()) {
+                                        mi.returnEnumTypeName = projectEnumName(rit->second);
+                                    }
+                                }
                                 // Property Get/Let/Set with same name share DISPID
                                 bool foundExistingDispid = false;
                                 for (const auto& existing : methods) {
@@ -344,7 +384,10 @@
                                 // M29: 回写dispid到method symbol, 供cgen生成dll_entry.c方法表使用, 确保TypeLib与dll_entry.c dispid一致
                                 mr.sym->comDispid = mi.dispid;
                                 for (auto& param : mr.sym->P().params) {
-                                    mi.params.push_back(param);
+                                    ParameterInfo pcopy = param;
+                                    // 第399格: 形参声明类型是工程枚举 → 类型库保真
+                                    pcopy.enumTypeName = projectEnumName(pcopy.typeRefName);
+                                    mi.params.push_back(pcopy);
                                 }
                                 methods.push_back(mi);
                             }

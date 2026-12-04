@@ -64,6 +64,8 @@ public:
         bool isPropertyPut = false;             // Property Let
         bool isPropertyPutRef = false;          // Property Set
         std::vector<ParameterInfo> params;      // 参数列表
+        // 第399格: 返回类型若是工程内 Enum, 记枚举名 → VT_USERDEFINED + hreftype
+        std::string returnEnumTypeName;
     };
 
     bool addDispInterface(const std::string& name,
@@ -139,6 +141,20 @@ private:
         int32_t index = -1;              // TypeLib 内序号
     };
     std::vector<InterfaceInfo> interfaces_;
+
+    // 第399格: 已建的枚举类型。ICreateTypeInfo::AddRefTypeInfo 要一枚活着的
+    // ITypeInfo*，所以枚举建完不能立刻 Release；由 endLib()/析构统一释放。
+    struct EnumTypeInfo {
+        std::string name;                // 小写键
+        void* pTypeInfo = nullptr;       // ITypeInfo* (QI 自 pCreateTypeInfo)
+        void* pCreateTypeInfo = nullptr; // ICreateTypeInfo* (NOT released until endLib)
+    };
+    std::vector<EnumTypeInfo> enumTypes_;
+
+    // 第399格: 取枚举的 HREFTYPE（在 owner 这张 TypeInfo 的引用表里登记）。
+    // 必须用返回值区分成功/失败：首个登记的 href 合法值就是 0，不能拿 0 当哨兵。
+    bool refEnumType(void* ownerCreateTypeInfo, const std::string& enumName,
+                     unsigned long& outHref);
 
     // vtable 接口 ByRef 形参的 VT_PTR 链内层 TYPEDESC。AddFuncDesc 之后它仍可能被
     // 读回 (SaveAllChanges 时), 所以不能挂在栈上的局部 vector 里; 类型库接口这里

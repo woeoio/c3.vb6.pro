@@ -99,6 +99,17 @@ TypeLibBuilder::~TypeLibBuilder() {
             iface.pTypeInfo = nullptr;
         }
     }
+    for (auto& e : enumTypes_) {
+        if (e.pCreateTypeInfo) {
+            static_cast<ICreateTypeInfo*>(e.pCreateTypeInfo)->Release();
+            e.pCreateTypeInfo = nullptr;
+        }
+        if (e.pTypeInfo) {
+            static_cast<ITypeInfo*>(e.pTypeInfo)->Release();
+            e.pTypeInfo = nullptr;
+        }
+    }
+    enumTypes_.clear();
     for (void* p : vtableInnerAllocs_) {
         delete[] static_cast<TYPEDESC*>(p);
     }
@@ -248,7 +259,15 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
         if (m.isPropertyPut || m.isPropertyPutRef) {
             fd.elemdescFunc.tdesc.vt = VT_VOID;
         } else {
-            fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            unsigned long retHref = 0;
+            if (!m.returnEnumTypeName.empty() &&
+                refEnumType(pCTI, m.returnEnumTypeName, retHref)) {
+                // 第399格: 工程内枚举返回 → VT_USERDEFINED + hreftype
+                fd.elemdescFunc.tdesc.vt = VT_USERDEFINED;
+                fd.elemdescFunc.tdesc.hreftype = (HREFTYPE)retHref;
+            } else {
+                fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            }
         }
 
         // 设置 INVOKE_KIND
@@ -268,6 +287,14 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
             paramDescs.resize(m.params.size());
             for (size_t p = 0; p < m.params.size(); p++) {
                 paramDescs[p].tdesc.vt = mapVartype(m.params[p].type);
+                // 第399格: 枚举形参 → VT_USERDEFINED + hreftype（先试登记，失败回退）
+                if (!m.params[p].enumTypeName.empty()) {
+                    unsigned long href = 0;
+                    if (refEnumType(pCTI, m.params[p].enumTypeName, href)) {
+                        paramDescs[p].tdesc.vt = VT_USERDEFINED;
+                        paramDescs[p].tdesc.hreftype = (HREFTYPE)href;
+                    }
+                }
                 paramDescs[p].idldesc.dwReserved = 0;
                 // ByVal 传值, ByRef 传指针
                 if (m.params[p].isByVal) {
@@ -434,13 +461,48 @@ bool TypeLibBuilder::addEnum(const std::string& name,
         return false;
     }
 
-    pCTI->Release();
+    // 第399格: 留住 ITypeInfo 供方法签名引用（AddRefTypeInfo 要一枚活着的 ITypeInfo）。
+    // QI 失败只影响“枚举签名保真”，枚举本体照样发；此时释放 pCTI，按旧路径继续。
+    ITypeInfo* pTI = nullptr;
+    if (SUCCEEDED(pCTI->QueryInterface(IID_ITypeInfo, (void**)&pTI)) && pTI) {
+        enumTypes_.push_back({Symbol::toLower(name), pTI, pCTI});
+    } else {
+        pCTI->Release();
+    }
     return true;
 #else
     (void)name; (void)members;
     lastError_ = "Not supported on this platform";
     return false;
 #endif
+}
+
+// ============================================================
+// 第399格: 枚举类型在引用方 TypeInfo 里的 HREFTYPE
+// ============================================================
+// 探针（.temp/hrefprobe）实测：ICreateTypeInfo 在 LayOut 之后 QI ITypeInfo 成功，
+// AddRefTypeInfo 返回的 href 读回后 GetRefTypeInfo 能解析回枚举名。
+// 找不到/登记失败返回 0，调用侧回退到原 VT_I4（宁可不保真，不出坏库）。
+
+bool TypeLibBuilder::refEnumType(void* ownerCreateTypeInfo,
+                                  const std::string& enumName,
+                                  unsigned long& outHref) {
+    outHref = 0;
+#ifdef _WIN32
+    if (!ownerCreateTypeInfo || enumName.empty()) return false;
+    const std::string key = Symbol::toLower(enumName);
+    for (auto& e : enumTypes_) {
+        if (e.name != key || !e.pTypeInfo) continue;
+        HREFTYPE href = 0;
+        HRESULT hr = static_cast<ICreateTypeInfo*>(ownerCreateTypeInfo)->AddRefTypeInfo(
+            static_cast<ITypeInfo*>(e.pTypeInfo), &href);
+        if (SUCCEEDED(hr)) { outHref = (unsigned long)href; return true; }
+        break;
+    }
+#else
+    (void)ownerCreateTypeInfo; (void)enumName; (void)outHref;
+#endif
+    return false;
 }
 
 // ============================================================
@@ -517,7 +579,14 @@ bool TypeLibBuilder::addVtableInterface(const std::string& name,
         if (m.isPropertyPut || m.isPropertyPutRef) {
             fd.elemdescFunc.tdesc.vt = VT_VOID;
         } else {
-            fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            unsigned long retHref = 0;
+            if (!m.returnEnumTypeName.empty() &&
+                refEnumType(pCTI, m.returnEnumTypeName, retHref)) {
+                fd.elemdescFunc.tdesc.vt = VT_USERDEFINED;
+                fd.elemdescFunc.tdesc.hreftype = (HREFTYPE)retHref;
+            } else {
+                fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            }
         }
 
         if (m.isPropertyGet) {
@@ -540,6 +609,14 @@ bool TypeLibBuilder::addVtableInterface(const std::string& name,
                 innerDescs[p].lptdesc = nullptr;
                 innerDescs[p].lpadesc = nullptr;
                 innerDescs[p].hreftype = 0;
+                // 第399格: 枚举形参 → VT_USERDEFINED + hreftype（套在 VT_PTR 内层也一样）
+                if (!m.params[p].enumTypeName.empty()) {
+                    unsigned long href = 0;
+                    if (refEnumType(pCTI, m.params[p].enumTypeName, href)) {
+                        innerDescs[p].vt = VT_USERDEFINED;
+                        innerDescs[p].hreftype = (HREFTYPE)href;
+                    }
+                }
                 if (m.params[p].isByVal || m.params[p].isParamArray) {
                     paramDescs[p].tdesc.vt = innerDescs[p].vt;
                     paramDescs[p].paramdesc.wParamFlags = PARAMFLAG_FIN;
