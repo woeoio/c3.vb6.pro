@@ -1217,6 +1217,9 @@ sha256=9b2ba0b32a1a6f3ed445cdc6f710790fa92f0155ca29e71fd44db9f8e90e4818 ascii256
 sha256=9126e5725f1de44ecbaebec895eb048be290d7a4f09e486337d7bcb1a97679b4 ascii256=1d186faefafc3654ca4102e198a066b6e4cc64e80ba4e1651c002864b4af538c rc=0 bytes=15129 tests/b636_with_asnew_field/B636.vbp
 sha256=570fabc913a1c02b9a686d1215f887acecf2b84f0f1ec99ec0602a8926b06290 ascii256=6f4d5268dddd3753859c6c0c848112fe9fb4912716b00ff7db8f8f5030e83f35 rc=0 bytes=5822 tests/b637_dll_enum_exports/EnumShape.vbp
 sha256=353a20ed1b484c15827704f4c87b0e3132a19ec695e4e05797a239ef73af0c52 ascii256=b005dc77d12071d0ec29909ef37bd58ab05ef5398157dd0aa03d79caad0ed876 rc=0 bytes=1640 tests/b637_dll_enum_exports/MProbe.bas
+sha256=6f34f9e0595944f835a11bf096cf9bc0c13b9b9e3a6eb93781811dda240125b9 ascii256=c80e0e02a6fd9ab7006d40840591b9abf2820f5cf15b34883f5a13bf5fcaebe2 rc=0 bytes=5579 tests/b638_with_receiver_asnew/B638.bas
+sha256=1eae19d4caa3d020981c65a964b21f313c9c67ccd846f2b9ac5b41dad3b3ea34 ascii256=9a8e1349f34197ae8d0b4e65ca19ad1e788770c5c9ade6745448638d689bf23f rc=0 bytes=22364 tests/b638_with_receiver_asnew/B638.vbp
+sha256=b19be3d5c8d73b449714681b590ae82f0880c59572021fb37817c0d20df59aaa ascii256=2303b415862add3be5de4b9b19890903d2327d6f354de69dea14fd934e689c9c rc=0 bytes=1217 tests/b638_with_receiver_asnew/B638Shared.bas
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
