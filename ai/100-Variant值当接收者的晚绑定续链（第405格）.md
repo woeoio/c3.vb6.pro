@@ -93,16 +93,17 @@ B645-DONE
   - 新增「物化 VBMAN.dll 到 demo 期望的各深度路径」——上游各工程相对深度不统一
     （3/4/5 级、`vbman-demo\vbman`、`demos\_bin\DLL`、写死 `C:\VBMANLIB` 两处）；
   - 新增「编译全部 demo（矩阵, 基线比对）」步，结果进 `GITHUB_STEP_SUMMARY`；
-  - Helloworld 的 HTTP 环回断言标 `continue-on-error`：`Start 800` 返回成功但端口
-    不监听，属 VBMAN 运行期缺口（另开格），不阻塞每日编译矩阵。
+  - Helloworld 的 HTTP 环回断言保留为**阻塞**断言：CI（47518474958）实测 49 工程矩阵全绿的同时，环回拿到 `hello vbman`。
 
 本机基线（gitcode vbman `8afc2b0` + 本格 C3，x86）：**49 工程 / 通过 35 / 已知失败 14**。
+CI 基线（run `47518474958`，同一提交）：**49 工程 / 通过 37 / 已知失败 12 / 回归 0 / 基线过期 0**
+（`Database`、`SSE2` 在 CI 环境转绿，已从基线移除）。
 `Helloworld`、`HelloworldExe`、`HttpServer\RouteParams`、`StatisticsDashboard`、
 `LuosiRecord`、`Multiprocessor2` 等此前 C2039 的工程全部转绿。
 
 ## 6. 未闭合
 
-- Helloworld 运行期 HTTP 不监听（`Start 800` 假成功）——非本格范围，已从「阻塞」降为
-  「取证但不判红」。
-- 基线里 14 个工程对应的编译缺口（`Access`/`ListView1` 未声明、`vb6_AddItemAt`
+- 基线里 12 个工程对应的编译缺口（`Access`/`ListView1` 未声明、`vb6_AddItemAt`
   实参、`vb6_FileAttr` 参数过多、`LNK2019 _main` 等）留作后续格。
+- 本机会话里的 `Start 800` 假成功（端口不监听）未在 CI 复现：CI `47518474958` 的
+  Helloworld 环回断言实际通过，故该步保持阻塞。
