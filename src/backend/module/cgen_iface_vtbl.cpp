@@ -1175,24 +1175,58 @@ std::string CCodeGen::ivrefVtableCall(const std::string& ifaceName, const std::s
     if (!v) return std::string();
     const std::string slot = ivSlotKeyForMember(*v, member);
     if (slot.empty()) return std::string();
+    // 形态参数表问一次 (Optional 尾标记与 ByRef 取地址共用这一份)。
+    const std::vector<std::unique_ptr<ParameterDecl>>* ps = nullptr;
+    for (const IfaceSlotView& s : v->slots) {
+        if (s.key == slot && s.sig) {
+            ps = ivParamsOf(*const_cast<Decl*>(s.sig));
+            break;
+        }
+    }
+    // 账 §56.58: ByRef 形参必须收地址。本站的实参文本由 emitExpr 直接产出 (裸变量 /
+    // `me->field` / `(*x)`)，不像普通调用那样再过 `cgen_expr_call_arg_emit.inc` 的
+    // `isByRef` 那一档 —— 于是 `m_List.DoIt "x", childCancel` 把 `int16_t` 值当
+    // `int16_t*` 递出去，thunk 写 `*Cancel` 直接 AV (b651 实测 0xC0000005)。
+    // 只给这三形可寻址左值补 `&`；临时量 / 字面量维持原样 (另册)。
+    auto addrOfLvalue = [](const std::string& t) -> std::string {
+        auto ident = [](const std::string& s) -> bool {
+            if (s.empty()) return false;
+            if (!(std::isalpha(static_cast<unsigned char>(s[0])) || s[0] == '_')) return false;
+            for (char ch : s) {
+                if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_')) return false;
+            }
+            return true;
+        };
+        if (ident(t)) return "&(" + t + ")";
+        static const std::string meField = "me->";
+        if (t.size() > meField.size() && t.compare(0, meField.size(), meField) == 0
+            && ident(t.substr(meField.size())))
+            return "&(" + t + ")";
+        if (t.size() > 4 && t.compare(0, 2, "(*") == 0 && t.back() == ')'
+            && ident(t.substr(2, t.size() - 3)))
+            return "&(" + t + ")";
+        return t;
+    };
     std::string call = recv + "->vt->" + cIdent(slot) + "(" + recv;
-    for (const std::string& a : args) call += ", " + a;
+    for (size_t i = 0; i < args.size(); ++i) {
+        std::string a = args[i];
+        if (ps && i < ps->size() && !(*ps)[i]->isByVal && !(*ps)[i]->isParamArray) {
+            a = addrOfLvalue(a);
+        }
+        call += ", " + a;
+    }
     // 账 §56.57（C2198 族）: 接口槽的函数指针类型由 ivParamDecls 铸 —— Optional 形参
     // 在后面追加 `int _has_<name>`（cgen_iface_vtbl.cpp:313），thunk 也按同一序转发
     // （ivForwardArgs）。调用点只传了显式实参 ⇒ "function through pointer: too few
     // arguments"（PhotoDemon pdMRUManager.c 83/132/217 的 BeforeListLoad/BeforeListSave/
     // BeforeFileAdded 三条，均 Optional ByRef Cancel）。这里按同一序补尾标记：
     // 写了实参 = 1（与 opt_pad 的判定同口径），省略 = 0。
-    for (const IfaceSlotView& s : v->slots) {
-        if (s.key != slot || !s.sig) continue;
-        auto* ps = ivParamsOf(*const_cast<Decl*>(s.sig));
-        if (!ps) break;
+    if (ps) {
         for (size_t i = 0; i < ps->size(); ++i) {
             auto& p = (*ps)[i];
             if (!p->isOptional || p->isParamArray) continue;
             call += std::string(", ") + ((i < args.size()) ? "1" : "0");
         }
-        break;
     }
     call += ")";
     return call;

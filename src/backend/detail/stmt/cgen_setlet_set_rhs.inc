@@ -619,7 +619,14 @@
                 const bool nil231 = (value == "NULL");
                 const bool new231 = !nil231 && value.find("_New(") != std::string::npos;
                 const bool cls231 = !nil231 && !new231 && knownClassVars_.count(vLow231) != 0;
-                if (new231 || cls231) {
+                // 账 §56.58：右值本身就是**同一接口**的视图薄指针（形参 / 函数返回 / 局部视图），
+                // 它的 C 类型已经是 vb6_ivref_<I>*。当作类实例再取 `&(x)->__iv_IOpt` 会算到
+                // 视图结构体上（cl C2039：vb6_ivref_IOpt 没有 __iv_IOpt 成员）。原样写槽 =
+                // 槽持有自己那一份引用（AddRef / 退旧由 emitIvrefRefSet 统一做）。
+                const std::string ivRhs231 = node.value ? ifaceViewOfExpr(*node.value) : std::string();
+                if (!ivRhs231.empty() && ivRhs231 == clsOfSlot) {
+                    emitIvrefRefSet(target, clsOfSlot, value, false);
+                } else if (new231 || cls231) {
                     // 账 #305 第二百零四刀: 这一发形状挪给唯一主人 ivrefInstanceViewExpr
                     // (与实参站那一条腿同一个答案) —— 逐字节相同，只是不再在站点里现拼。
                     emitIvrefRefSet(target, clsOfSlot,

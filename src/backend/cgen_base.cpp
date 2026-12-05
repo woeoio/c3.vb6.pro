@@ -387,14 +387,19 @@ void CCodeGen::trimCrossModuleIncludes() {
     //   标识符) ⇒ 少了那个头就是 C2065; 而枚举 (vb6_enum_<Type>_<Member>) 与类
     //   (vb6_cls_<Class>) 的名字**不带模块名**, 上面那路按模块名认不到 ⇒ 这里按
     //   符号自己的名字认。
-    //   (UDT 不在此列: 账 §G1 让每个 .h 自带需要的 UDT 定义块, 且定义块自带
-    //    #ifndef VB6_TYPE_<X>_DEFINED ⇒ 重复包含也不会 C2011。)
+    //   (UDT 的定义块带 #ifndef VB6_TYPE_<X>_DEFINED ⇒ 重复包含不会 C2011；但**不能**
+    //    因为「每个 .h 都能自带」就假设它已经带上 —— 只有出现在该 .h 自身原型里的 UDT
+    //    才会被带过去。正文里用到的 UDT (数组元素访问 VB6_SA_AT / sizeof / Fix 178 深拷贝
+    //    助手) 不在任何原型里 ⇒ 那个 .h 是裸的。此时若把头裁掉，`vb6_type_<X>` 在本 TU
+    //    不可见：cl 19.29 把 `vb6_type_X*` 判成语法错误 C2059 (PhotoDemon
+    //    dialog_AutosaveWarning.c 的 7 条全在此)。⇒ 正文出现过类型 token 就必须留头。)
     if (auto* ms = symTab_.moduleScope()) {
         for (const auto& kv : ms->symbols()) {
             const Symbol* sym = kv.second.get();
             if (!sym || !sym->isExternal || sym->sourceModule.empty()) continue;
             if (sym->kind != SymbolKind::Variable && sym->kind != SymbolKind::Constant &&
-                sym->kind != SymbolKind::EnumType && sym->kind != SymbolKind::Class) continue;
+                sym->kind != SymbolKind::EnumType && sym->kind != SymbolKind::Class &&
+                sym->kind != SymbolKind::UserDefinedType) continue;
             const std::string owner = Symbol::toLower(sym->sourceModule);
             if (needed.count(owner)) continue;
             if (sym->name.empty()) continue;
@@ -408,6 +413,10 @@ void CCodeGen::trimCrossModuleIncludes() {
             } else if (sym->kind == SymbolKind::EnumType) {
                 // 枚举成员发成 vb6_enum_<Type>_<Member> —— **类型名**嵌在长标识符里。
                 hit = components.count(bare) > 0;
+            } else if (sym->kind == SymbolKind::UserDefinedType) {
+                // UDT 发成 vb6_type_<Name> (深拷贝助手 / VB6_SA_AT / sizeof) ⇒ 按整个
+                // token 认。只在正文出现、原型里没有的跨模块 UDT 全靠这一条留住定义方 .h。
+                hit = tokens.count("vb6_type_" + bare) > 0;
             } else {
                 // 类/接口: 名字**不带模块名**, 且嵌在一堆形态里 ——
                 //   vb6_cls_<C>_<member> / vb6_iv_thin_of_<C> / vb6_ivref_<I> /

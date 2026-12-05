@@ -1,0 +1,5 @@
+Type=Exe
+Form=XUdtForm.frm
+Module=B654Main; B654Main.bas
+Module=B654Udt; B654Udt.bas
+Startup="Sub Main"

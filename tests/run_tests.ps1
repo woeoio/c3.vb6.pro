@@ -3073,6 +3073,19 @@ function Test-ClassRefcountAuthority {
         $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-UdtOwnerInclude {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] udt_owner_include ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_udt_owner_include.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-IfaceViewAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] iface_view_authority ... "
@@ -7630,12 +7643,19 @@ $b649Needles = @("OPT=True","B649-DONE")
 Test-Vbp 'b649_optional_has_flags' "$Tests\b649_optional_has_flags\B649.vbp" $b649Needles
 $b650Needles = @("UC=False","B650-DONE")
 Test-Vbp 'b650_uc_optional_has' "$Tests\b650_uc_optional_has\B650.vbp" $b650Needles
-$b651Needles = @("B651-DONE")
+$b651Needles = @("B651-RUN=True")
 Test-Vbp 'b651_iface_optional' "$Tests\b651_iface_optional\B651.vbp" $b651Needles
 $b652Needles = @("B652-DONE")
 Test-Vbp 'b652_strptr_arith' "$Tests\b652_strptr_arith\B652.vbp" $b652Needles
 $b653Needles = @("B653-ABS=3.5","B653-DONE")
 Test-Vbp 'b653_ctrl_default_abs' "$Tests\b653_ctrl_default_abs\B653.vbp" $b653Needles
+# 账 §56.58: C2059 族（PhotoDemon dialog_AutosaveWarning.c 的 7 条）——
+# 跨模块 UDT（Type 在 .bas、窗体持其数组、ByRef 数组形参拷出）在 .c 正文里用
+# `vb6_type_X`（VB6_SA_AT / sizeof / Fix 178 深拷贝助手），但 trimCrossModuleIncludes
+# 只按 Variable/Constant/Enum/Class 的形态认引用 ⇒ 定义方 .h 被裁掉 ⇒ 类型不可见。
+$b654Needles = @("B654-NAME=f","B654-DONE")
+Test-Vbp 'b654_udtarr_formcopy' "$Tests\b654_udtarr_formcopy\B654.vbp" $b654Needles
+Test-Vbp 'b654_udtarr_formcopy_x86' "$Tests\b654_udtarr_formcopy\B654.vbp" $b654Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
@@ -17339,6 +17359,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-LegacySlotKeyOwners }
     if (Enter-StaticShard) { Test-BoxTempReclaim }
     if (Enter-StaticShard) { Test-IfaceViewAuthority }
+    if (Enter-StaticShard) { Test-UdtOwnerInclude }
     if (Enter-StaticShard) { Test-DispInboundArgvtAuthority }
     if (Enter-StaticShard) { Test-ClassFieldReleaseOrder }
     if (Enter-StaticShard) { Test-SaDestroyRankAware }

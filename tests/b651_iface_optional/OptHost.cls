@@ -16,6 +16,12 @@ Public Sub Attach(ByVal x As OptImpl)
     Set m_List = x
 End Sub
 
+' 账 §56.57 缺口①：`Set 接口槽 = 接口形参` —— x 的 C 类型是 vb6_ivref_IOpt*，
+' 但 Set 右值那条腿把它当类实例，发成 `&((vb6_cls_IOpt*)x)->__iv_IOpt` ⇒ C2039。
+Public Sub AttachIface(ByVal x As IOpt)
+    Set m_List = x
+End Sub
+
 ' 账 §56.57（C2198 族）：接口槽的函数指针类型带 `int _has_Cancel` 尾参
 ' （ivParamDecls），thunk 也按同一序转发；调用点不补尾标记 ⇒
 ' "function through pointer: too few arguments"。
