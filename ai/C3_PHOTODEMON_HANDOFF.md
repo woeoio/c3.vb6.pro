@@ -7568,4 +7568,67 @@ b651 `BUILD_EXIT=0` / `B651-RUN=True`；`-Category syntax` PASS=229 FAIL=0；
   `UDT→BSTR` 2（`Fonts.c` 1095 / `PDMath.c` 639）、`SafeArray1D*→VARIANT` 1
   （`pdSpriteSheet` 371）、`int↔VARIANT` 2（`cFileDialogVista` 1256/1261）。
   先做最小语料，别直接改 PD。
+## §56.59 C2440 桶 A/B/C 收口（跨窗体控件数组默认成员 / 字符串除法 / LenB 整枚 UDT）（2026-12-06）
+
+**边界**：先收 `pd_build.codes.txt` 里能确定根因的三桶；`pdSpriteSheet` 371
+（`SafeArray1D*→VARIANT`）与 `cFileDialogVista` 1256/1261（`int↔VARIANT`）留待
+新 CI 读数复核 —— 本机单文件发码已看到 `pdSpriteSheet` 那条是
+`VB6_SA_AT(vb6_VARIANT, ...)`，可能是旧读数（该日志早于 `887b7692`）。
+
+### 一、桶 A：跨窗体 / Me 控件数组元素的默认成员
+
+- 形状：`toolpanel_Selections.tudSel(i)`（`pdSelection.cls`，UC `pdSpinner` 的
+  `VB_UserMemId = 0` 默认成员）。内层 member 访问先拼成零参访问器
+  `vb6_form_ctrl_<F>_<C>()`，外层 `IndexOrCall` 再补下标 ⇒ 整个表达式仍是 `void*`。
+  读 → `void*→float/double`；写 → `double→void*`（`pdSelection.c` 8 条）；
+  `pdCommandBar.c` 的 `void*≠double` 同根。
+- 修法（不新增发码面，保持 `check_uc_default_member.ps1` 的“唯一出口”计数）：
+  - `ctrlDefaultPropOf` 仍是唯一判定出口；新增可选的 `ctrlDefaultScopeForm_`
+    临时候选作用域（显式窗体限定优先），并抽出 `ctrlDefaultPropForSpec` 共用
+    `findUcDefaultMember` / `ucDefaultReadPlan` 那一段。
+  - 读腿并入 `cgen_expr_call.cpp` 原有的控件数组分支：裸名 `arr(i)` 与
+    `Form.Ctrl(i)` / `Me.Ctrl(i)` 共用同一个 `ctrlDefaultReadExpr` 调用。
+  - 写腿并入 `cgen_assign_stmt_special.inc` 原有 Fix 110b 分支：内建默认属性走
+    `getControlPropWriteFn`，UC 默认成员走同一个 `emitUcDefaultPropLet`。
+  - 对象上下文不变：`Set` 右值（`cgen_setlet.cpp`）、`With` 目标（`cgen_with.cpp`）
+    对跨窗体控件数组元素也置 `suppressDefaultProp_`；成员链
+    （`Form.Ctrl(i).Value` / `.IsValid(...)`）用 `inMemberObjectEmit_` 挡在读腿外，
+    仍是裸访问器。
+
+### 二、桶 B：`/` 的 String 操作数
+
+- 形状：`CLng(CStr(g) / 39.0625)`（`pdPalette.bas` 两张调色板初始化）。
+  旧发码 `vb6_Num_Div((double)(vb6_CStrLong(g)), ...)` ⇒ `BSTR→double` C2440。
+- 修法：`cgen_expr_binary.cpp` 的 Div 分支对静态类型为 `String` 的操作数套
+  `vb6_NumVal(...)`（VB6 严格数值解析）；Variant 仍走 `toDoubleIfVariant`。
+
+### 三、桶 C：`LenB(<整枚 UDT>)`
+
+- 形状：`LenB(dstOutlineMetrics)` / `LenB(srcRectF1)`，实参是 **ByRef UDT 形参**，
+  发码文本为 `(*x)`。`cgen_expr_call_conv_varargs_lenb.inc` 的精确名/字段基名匹配
+  都落空，落进 `vb6_LenB` 的 `_Generic` 宏 ⇒ struct→BSTR C2440。
+- 修法：在该文件里用 `inferUdtTypeOfExpr` 认整枚 UDT，发
+  `(int32_t)sizeof(vb6_type_X)`；标量/字符串字段它答空，不抢 `LenB(String)` 的
+  字节长度语义。
+
+### 四、夹具与读数
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b655_xform_ucarr_default`（新，x64+x86） | 标准模块内 `XArrForm.ud(i)` 读 / 写 / `<>`；`ud` 是 UC 控件数组 | `B655-COUNT=2`、`B655-SUM=6.5`、`B655-CMP=ok`、`B655-DONE` |
+| `b656_lenb_div_string`（新，x64+x86） | `CStr(g) / 39.0625`；`LenB(ByRef r As RECTF)` | `B656-DIV=3`、`B656-LENB=16`、`B656-DONE` |
+
+本机读数：两夹具 x64/x86 均 `EXIT=0` 且运行断言全中；`-Category syntax`
+PASS=229 FAIL=0；`scripts/check_uc_default_member.ps1` PASS（读/写出口计数仍为
+2/2、`foldCA.isUcDefault` 仍 1 处）。
+
+### 五、提交与待办
+
+- `4a5b6a68` 本轮代码 + 夹具（已双推 origin/github dev）。
+- `emit-manifest`：本轮新增 b655/b656 两份语料、且桶 A 会改它们（及 PD 夹具若
+  有跨窗体控件数组）的发码形状；**仍未 bless**，等用户确认后
+  `scripts/rebless_emit_manifest.ps1 -Bless` 或 CI `[bless-emit]`。
+- 下一刀：拿 4a5b6a68 的新 CI 读数复核剩余 C2440（`pdSpriteSheet` 371、
+  `cFileDialogVista` 1256/1261），已消的归档，未消的继续分桶；别在本机整编 PD。
+
 
