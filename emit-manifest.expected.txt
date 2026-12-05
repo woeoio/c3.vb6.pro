@@ -1773,3 +1773,4 @@ sha256=2edd419d245e2424ecaf5a84531a9f17e4ae919ad87f6ec732700c53e1d95051 ascii256
 #   已按 CI run 46512936082 的 emit-manifest 工件改写 —— 这 7 份的发码本来就随机器变（本机 14.29 与 CI 那台字节差
 #   guisample 30KB 级），本机 A/B 看不出改动而 CI 看得出，只能吃 CI 的数；其余 3 行（b132/ctrlmscomm/TeeChart）那一趟未动，保留原值。
 # 2026-12-05: C2440 桶 D-G 收口后重登记（b654-b660 首次登记；b250_vararg_guard_shape 已恢复原形）。
+# 2026-12-05: C2296 桶（裸标识符 + 负数首参）首次登记 b661_bare_neg_first_arg。
