@@ -5053,6 +5053,17 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "test_m5" "$Tests\test_m5.bas"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
+    # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
+    # `rnd` 全部归数组; 把整枚数组交给 Debug.Print 是运行期 13 (整句中止), 不是把载体
+    # 指针按元素档打印 (修前 C2440 / 指针当 BSTR 读); 别的过程里的 `rnd` 仍走内置 Rnd。
+    # 判据: bounds=1 / sum=5.2 (元素与上下界) + after err=13 (13 号且语句后能继续) +
+    # builtin-inrange=True (遮蔽只在本过程) + 末尾 DONE 行。
+    Add-BasTest "test_rnd_shadow" "$Tests\test_rnd_shadow.bas" @(
+        "bounds=1",
+        "sum=5.2",
+        "after err=13",
+        "builtin-inrange=True",
+        "=== Rnd Shadow Tests PASSED ===")
     # 第一百一十二刀 (§11.94): 模块级 UDT 初始化 —— 零初始化语义（Variant=Empty / String="" /
     # Long=0、嵌套同形）与模块级槽的 438 守卫（UDTMOD-6 与真机 probe111 Q2 逐字一致）。
     Add-BasTest "test_udtmod" "$Tests\test_udtmod.bas" @(

@@ -270,6 +270,19 @@ void CCodeGen::visit(CallStmt& node) {
                             };
 
                             for (size_t j = 0; j < call.positional.size(); j++) {
+                                // `Debug.Print <数组名>` 是 VB6 的**运行期 13 号** (Type mismatch):
+                                // 数组名/`A()` 整体引用在标量上下文里不求值, 真机打
+                                // "Run-time error '13': Type mismatch" 后整句中止 (没有 On Error 时)。
+                                // 以前这里按**元素档**继续往下走 (rnd 这类与内置同名的数组尤其明显) ——
+                                // `Debug.Print rnd` 发成 DebugWriteDouble((double)(rnd)), 载体指针
+                                // 转 double 直接 C2440; 元素是 String 时则是把指针当 BSTR 读。
+                                // 判据用 isWholeArrayRef (与整枚数组赋值同一主人), 不新起名单。
+                                // 整句中止: 直接 return, 后续实参不求值、末尾的换行也不发 (与
+                                // On Error Resume Next 下 VB6 的"语句中止但不退出"同形)。
+                                if (isWholeArrayRef(call.positional[j].get())) {
+                                    c_.emitLine("vb6_RaiseError(13, vb6_BSTR_FromStr(L\"Type mismatch\"));");
+                                    return;
+                                }
                                 emitExpr(*call.positional[j]);
                                 std::string val = std::move(lastExpr_);
 
