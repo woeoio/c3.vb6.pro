@@ -503,6 +503,32 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
             // 函数调用: 返回函数返回类型
             auto& call = static_cast<IndexOrCallExpr&>(expr);
 
+            // 账 §56.59（C2440 桶 F）: 控件数组元素的档位 = 该控件的**默认成员**档。
+            // 通用控件默认按 Text（String）答，而工程内 UC 的 VB_UserMemId=0 默认成员
+            // 可以是数值（PhotoDemon pdSpinner.Value ⇒ Double）：读发码按默认成员交
+            // double，实参站却按 String 直通 ⇒ BSTR 形参收到裸 double = C2440
+            // （FormCustomFilter.c 1209/1213）。String/Variant/Unknown 保持原判。
+            // 这里只问 ctrlDefaultPropForSpec（规格档），不走 ctrlDefaultPropOf ——
+            // 后者是发码站的**唯一消费者**，判据 A7 钉着它的调用面，类型推断不新增。
+            if (call.callee && !call.positional.empty()
+                && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string caLow = Symbol::toLower(
+                    static_cast<IdentifierExpr&>(*call.callee).name);
+                auto itFC = knownFormControls_.find(caLow);
+                if (itFC != knownFormControls_.end()) {
+                    std::string tnFC;
+                    auto itTN = knownFormControlTypeNames_.find(caLow);
+                    if (itTN != knownFormControlTypeNames_.end()) tnFC = itTN->second;
+                    const CtrlDefaultProp fcCA = ctrlDefaultPropForSpec(itFC->second, tnFC);
+                    if (fcCA.folds
+                        && fcCA.valueType != Vb6Type::Unknown
+                        && fcCA.valueType != Vb6Type::Variant
+                        && fcCA.valueType != Vb6Type::String) {
+                        return fcCA.valueType;
+                    }
+                }
+            }
+
             // §11.157 (第一百七十四刀): Boolean 数组元素读 = Boolean。
             // 声明侧那一问在 arrayElemIsDeclaredBoolean 一处 (表 = arrayElemTypes_ /
             // inferUdtFieldVb6Type)。答 Boolean 之后: 拼串站走 vb6_CStrBool
