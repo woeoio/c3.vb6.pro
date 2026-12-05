@@ -59,7 +59,11 @@ if ($BaselinePath -ne "" -and (Test-Path $BaselinePath)) {
 }
 $knownFailures = @{}
 if ($baseline -and $baseline.knownFailures) {
-    foreach ($k in $baseline.knownFailures) { $knownFailures[[string]$k] = $true }
+    foreach ($k in $baseline.knownFailures) {
+        # 基线用正斜杠写（跨平台可读），脚本内部 rel 是反斜杠 —— 这里归一，
+        # 否则 ContainsKey 恒假、基线全部被当成“已消失”。
+        $knownFailures[([string]$k -replace '/', '\')] = $true
+    }
 }
 
 $results = New-Object System.Collections.Generic.List[object]
