@@ -87,8 +87,8 @@ if ($hb -and $hb.IndexOf('vbman-host:typedarr=OK') -lt 0) {
 }
 if ($null -eq $rt) {
     $bad += "R0 缺文件: tests/run_vbman_test.ps1"
-} elseif ($rt.IndexOf('vbman-host:ok=18') -lt 0) {
-    $bad += "R5b run_vbman_test.ps1 默认期望不是 vbman-host:ok=18"
+} elseif ($rt.IndexOf('vbman-host:ok=20') -lt 0) {
+    $bad += "R5b run_vbman_test.ps1 默认期望不是 vbman-host:ok=20"
 }
 
 # --- R6/R7: typed-array 接收站 ---

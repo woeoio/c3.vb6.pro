@@ -22,6 +22,10 @@ on:
     tags:
       - 'github-vbman-*'
   workflow_dispatch:
+  schedule:
+    # 每天 02:00 UTC (北京 10:00) 跑一次: 编译器改动会即时影响 demo 覆盖,
+    # 定时跑能把「上游 demo 更新 / 编译器回归」在一天内暴露出来。
+    - cron: '0 2 * * *'
 
 jobs:
   vbman:
@@ -210,10 +214,10 @@ jobs:
           retention-days: 1
 
   vbman-demo:
-    name: vbman demo 执行（x86 注册 + HTTP 环回断言）
+    name: vbman demo 执行（全量编译矩阵 + Helloworld HTTP 环回）
     needs: vbman
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
@@ -242,6 +246,53 @@ jobs:
         run: |
           git clone --depth 1 https://gitcode.com/woeoio/vbman.git tests_github/vbman
           git clone --depth 1 https://gitcode.com/woeoio/vbman-demo.git tests_github/vbman-demo
+
+      - name: 物化 VBMAN.dll 到 demo 期望的各深度路径
+        run: |
+          # vbman-demo 各工程的 Reference= 相对深度并不统一 (3/4/5 级都有), 还有两处
+          # 写死 C:\VBMANLIB\_bin\DLL\VBMAN.dll。CI 里把同一枚 DLL 放到每条
+          # 会被解析到的路径上, 让类型库解析与本地开发目录布局无关。
+          $dll = "tests_github\vbman\dist\DLL\VBMAN.dll"
+          if (-not (Test-Path $dll)) { throw "VBMAN.dll missing: $dll" }
+          $targets = @(
+            "tests_github\vbman-demo\vbman\dist\DLL",
+            "tests_github\vbman-demo\dist\DLL",
+            "tests_github\vbman-demo\demos\_bin\DLL",
+            "C:\VBMANLIB\_bin\DLL"
+          )
+          foreach ($t in $targets) {
+            New-Item -ItemType Directory -Force -Path $t | Out-Null
+            Copy-Item $dll (Join-Path $t "VBMAN.dll") -Force
+            Write-Host "materialized: $t"
+          }
+
+      - name: 编译全部 demo（矩阵, 基线比对）
+        run: |
+          # 覆盖 gitcode vbman-demo/demos 下所有 .vbp: 每个工程独立编译 + 产物存在性断言。
+          # 已知失败清单在 tests/vbman_demo_baseline.json; 只有「新出现的失败」或
+          # 「基线里的工程已消失」才让本步红, 避免历史缺口每天刷红。
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          if (-not $vsPath) { throw "No MSVC install" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          $envLines = & cmd /c "call `"$vcvars`" x86 >nul 2>&1 && set" 2>$null
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+            }
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/run_vbman_demo_matrix.ps1 `
+            -C3Path .build/C3.exe `
+            -DemoRoot tests_github/vbman-demo `
+            -OutRoot output/demos `
+            -SummaryPath output/demo-matrix.md `
+            -ResultJsonPath output/demo-matrix.json `
+            -BaselinePath tests/vbman_demo_baseline.json
+          $rc = $LASTEXITCODE
+          if (Test-Path output/demo-matrix.md) {
+            Get-Content output/demo-matrix.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+          if ($rc -ne 0) { throw "demo 矩阵有编译回归 (见 output/demo-matrix.md)" }
 
       - name: 注入 Form_Load 错误探针（仅 CI 工作副本, 不改上游 vbman-demo）
         run: |
@@ -376,6 +427,9 @@ jobs:
           if (-not (Test-Path "output\demo\VBMAN_DEMO.exe")) { throw "VBMAN_DEMO.exe missing" }
 
       - name: 运行 demo + HTTP 环回断言（finally 注销 DLL）
+        # 已知运行期缺口: Start 800 返回成功但端口未监听 (VBMAN HTTP 服务在本机/
+        # session 0 下不工作)。这一步先保留取证能力但不阻塞每日矩阵。
+        continue-on-error: true
         shell: pwsh
         run: |
           # C3_CRASH_TRACE=1: 生成的 exe 装未处理异常过滤器, 崩溃时写
@@ -469,6 +523,9 @@ jobs:
           name: vbman-demo-logs
           path: |
             output/demo/**
+            output/demos/**
+            output/demo-matrix.md
+            output/demo-matrix.json
             _demo_compile.log
           if-no-files-found: warn
           retention-days: 14

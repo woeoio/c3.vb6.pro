@@ -220,6 +220,29 @@ Sub Main()
     Else
         Debug.Print "vbman-host:typedarr=FAIL0 ub="; UBound(tb); " err="; Err.Number
     End If
+    ' --- 405 probe: byte-array in + byte-array out, Variant-array inbound ---
+    Err.Clear
+    Dim enc() As Byte
+    Dim rt() As Byte
+    enc = vm.Utf8.Encode("abc")
+    rt = vm.Utf8.DecodeToByteArray(enc)
+    If Err.Number = 0 And UBound(rt) = 2 And rt(0) = 97 And rt(2) = 99 Then
+        ok = ok + 1
+        Debug.Print "vbman-host:roundtrip=OK"
+    Else
+        Debug.Print "vbman-host:roundtrip=FAIL0 ub="; UBound(rt); " err="; Err.Number
+    End If
+    Err.Clear
+    Dim varr(2) As Variant
+    varr(0) = 1: varr(1) = 2: varr(2) = 3
+    Dim vlen As Long
+    vlen = vm.ToolsArray.GetArrayLength(varr)
+    If Err.Number = 0 And vlen = 3 Then
+        ok = ok + 1
+        Debug.Print "vbman-host:vararray=OK"
+    Else
+        Debug.Print "vbman-host:vararray=FAIL0 len="; vlen; " err="; Err.Number
+    End If
     On Error GoTo 0
 
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.

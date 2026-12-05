@@ -74,8 +74,8 @@ if ($null -eq $hb) {
 $rt = Read-AllText $runner
 if ($null -eq $rt) {
     $bad += "R0 缺文件: tests/run_vbman_test.ps1"
-} elseif ($rt.IndexOf('vbman-host:ok=18') -lt 0) {
-    $bad += "R4b run_vbman_test.ps1 默认期望不是 vbman-host:ok=18"
+} elseif ($rt.IndexOf('vbman-host:ok=20') -lt 0) {
+    $bad += "R4b run_vbman_test.ps1 默认期望不是 vbman-host:ok=20"
 }
 
 if ($bad.Count -gt 0) {

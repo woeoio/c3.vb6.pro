@@ -67,6 +67,22 @@
             if (std::getenv("C3_DBG_ST")) std::cerr << "[ST-GEN-READY] chain marker " << node.memberName << std::endl;
             return;
         }
+        // 第405格 (VBMAN demo): resolve 出来的接收者是**一枚算好的 VARIANT 值** ——
+        // `ctx.Request` 的公有对象字段在类型库里是 `VT_VARIANT`（cHttpServerContext
+        // 实测），于是这一层交回整只 Variant；不在这里立 marker，下一层就落
+        // `obj.Member` 结构体文本 ⇒ C2039「不是 vb6_VARIANT 的成员」。
+        // Variant 当接收者一律走运行期晚绑定（与 variantReceiverToObject 同一句）。
+        if (objExpr.rfind("vb6_VariantFromComResult(", 0) == 0
+            || objExpr.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+            comObjExpr_ = variantReceiverToObject(objExpr);
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            lastExpr_ = comObjExpr_;
+            if (std::getenv("C3_DBG_ST")) std::cerr << "[ST-GEN-VAR] chain marker " << node.memberName << std::endl;
+            return;
+        }
         // 检测是否是COM对象表达式 (由ComCallObject/ComGetObjectProp返回的void*)
         // 这些都是void*类型, 可以作为COM对象继续访问成员
         if (objExpr.find("vb6_ComCallObject(") == 0 ||
@@ -204,6 +220,24 @@
         isComMarker_ = true;
         lastExpr_ = "vb6_VariantFromComResult(vb6_ComGetProp(" + comObjExpr_
                   + ", L\"" + node.memberName + "\"))";
+        return;
+    }
+
+    // 第405格 (VBMAN demo): 接收者本身就是一枚**算好的 VARIANT 值** ——
+    // `vb6_VariantFromComResult(<晚绑定属性读>)`。VB6 的公有对象字段在类型库里是
+    // `VT_VARIANT` 属性(cHttpServerContext.Request/Response 实测)，于是
+    // `ctx.Request.QueryString("id")` 的内层读交回整只 Variant；外层成员访问落到
+    // 结构体文本 `obj.Member` ⇒ C2039「不是 vb6_VARIANT 的成员」。
+    // Variant 当接收者一律是运行期晚绑定(与 variantReceiverToObject 同一句)，
+    // 这里按真对象立 marker，由消费站把属性/方法发成 ComGetProp/ComCall。
+    if (obj.rfind("vb6_VariantFromComResult(", 0) == 0
+        || obj.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+        comObjExpr_ = variantReceiverToObject(obj);
+        comMemberName_ = node.memberName;
+        isComMarker_ = true;
+        isEarlyBoundCom_ = false;
+        earlyBoundSym_ = nullptr;
+        lastExpr_ = comObjExpr_;
         return;
     }
 

@@ -7604,6 +7604,10 @@ Test-Vbp 'b642_qualified_type_shadow_x86' "$Tests\b642_qualified_type_shadow\B64
 $b643Needles = @("B643-1=True","B643-2=True","B643-3=True","B643-4=False","B643-5=False","B643-6=False","B643-7=False","B643-8=True","B643-9=False","B643-10=True","B643-11=False","B643-12=False","B643-13=True","B643-14=False","B643-DONE")
 Test-Vbp 'b643_variant_string_num_compare' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles
 Test-Vbp 'b643_variant_string_num_compare_x86' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles -Arch "x86"
+
+$b645Needles = @("B645-1=1","B645-2=Dictionary","B645-3=2","B645-4=1","B645-DONE")
+Test-Vbp 'b645_variant_member_chain' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles
+Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
