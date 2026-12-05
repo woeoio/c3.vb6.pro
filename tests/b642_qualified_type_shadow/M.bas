@@ -18,4 +18,10 @@ Sub Main()
     q.Mode = 0
     q.AddOne "x"
     Debug.Print "b642:q=["; q.Count2(); "]"
+
+    ' VBA.vbCr 是 String 常量 (Chr(13)); 若被内联成整数 13, Replace 的 BSTR 形参
+    ' 会把 13 当指针解引用 -> 0xC0000005.
+    Dim r As String
+    r = VBA.Replace("a" & VBA.vbCr & "b", VBA.vbCr, "|")
+    Debug.Print "b642:vbcr=["; r; "]"
 End Sub

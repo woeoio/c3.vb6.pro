@@ -304,7 +304,13 @@
                                 && vbaMathMemberNames().count(_memLower) != 0);
         if (_objLower == "vba" || _objLower == "vba5" || isVbaMath) {
             static const std::unordered_map<std::string, std::string> vbaConsts = {
-                {"vbcr", "13"}, {"vblf", "10"}, {"vbtab", "9"},
+                // 第403格附: vbCr/vbLf/vbTab 在 VB6 里是 **String** 常量 (Chr(13/10/9)),
+                // 不是整数。此前内联成 13/10/9, 一进 `VBA.Replace(s, VBA.vbCr, "")`
+                // 就变成把整数当 BSTR 解引用 -> 0xC0000005 (VBMAN cJson.Decode)。
+                // 与裸名 vbCr 的口径 (cgen_expr_ident_dispatch.inc) 对齐。
+                {"vbcr", "vb6_BSTR_FromStr(L\"\\r\")"},
+                {"vblf", "vb6_BSTR_FromStr(L\"\\n\")"},
+                {"vbtab", "vb6_BSTR_FromStr(L\"\\t\")"},
                 {"vbnullchar", "vb6_BSTR_FromStrN(L\"\\000\", 1)"}, {"vbnullstring", "vb6_BSTR_FromStr(L\"\")"},
                 {"vbcrif", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
                 {"vbnewline", "vb6_BSTR_FromStr(L\"\\r\\n\")"},

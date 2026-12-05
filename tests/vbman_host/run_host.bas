@@ -138,6 +138,26 @@ Sub Main()
     Else
         Debug.Print "vbman-host:ceil=FAIL0 v=["; cur; "] err="; Err.Number
     End If
+    Err.Clear
+    Dim rep As String
+    ' 第403格附: VBA.vbCr/vbLf/vbTab 是 String 常量, 不能内联成 13/10/9 —— 否则
+    ' 传给 Replace 的 BSTR 形参就是把整数当指针解引用 (0xC0000005)。
+    rep = VBA.Replace("a" & VBA.vbCr & "b", VBA.vbCr, "|")
+    If Err.Number = 0 And rep = "a|b" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:vbcr=OK"
+    Else
+        Debug.Print "vbman-host:vbcr=FAIL0 v=["; rep; "] err="; Err.Number
+    End If
+    Err.Clear
+    Dim jj As Object
+    Set jj = vm.Json.Decode("{""a"":42}")
+    If Err.Number = 0 And CStr(jj.RootItem.Item("a")) = "42" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:json=OK"
+    Else
+        Debug.Print "vbman-host:json=FAIL0 err="; Err.Number; " v=["; jj.RootItem.Item("a"); "]"
+    End If
     On Error GoTo 0
 
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.
