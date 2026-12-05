@@ -606,8 +606,6 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
 }
 
-static void* vb6_ComCallByDispidRcv(void* disp, int32_t dispid,
-                                    void* args_void, int32_t argc);
 static DISPID vb6_ComDefaultDispid(void* disp);
 
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
@@ -616,6 +614,16 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
                             void* args_void, int32_t argc) {
     VARIANT** args = (VARIANT**)args_void;
     vb6_ComTraceRcv("ComCall", disp, methodName);
+    /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变)。
+       护栏必须排在**体内第一条 return 之前** (scripts/check_com_latebind_guard.ps1 的 R1):
+       名字 NULL 的默认成员调用同样要在这道门里响亮, 否则 NULL 接收者永远静默. */
+    if (vb6_ComLateBindIsMiss(disp)) {
+        vb6_ComLateBindMiss(L"ComCall", methodName, disp);
+        /* 已在这一档记过一次账: 默认成员档就地收场, 不再交给 ByDispid 重复计数
+           (那一站自己也有一处护栏). */
+        if (!methodName) return NULL;
+    }
+    if (!disp) return NULL;
     /* 账 (Outlook2013 启动 0xC0000005): 名字交 NULL = **默认成员调用** `coll(idx)`。
        cgen 对宿主控件槽的未知集合成员走通用兜底 —— `vb6_ComCallObject(recv, NULL, …)`
        见 cgen_expr_call_com_bind.inc 的 axSlot 兜底; 这套调用一旦落在**值语境**
@@ -626,16 +634,11 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
        Columns 的默认成员叫 Column 不叫 Item, 恰好走通用兜底)。
        口径与 vb6_ComCallObjectDefault 完全一致 (同一位主人 vb6_ComDefaultDispid):
        有 0 号成员直发 DISPID_VALUE, 没有才按名 "Item" 找, 宿主对象交 ByDispid 的
-       L"Item" 分派; 这里只把返回值换成交给调用方的 VARIANT*。放在 miss 计数之前,
-       让 ByDispid 那一站做唯一的计数, 不重复记账。 */
+       L"Item" 分派; 这里只把返回值换成交给调用方的 VARIANT*。
+       走公开出口 (含 DispViewIn/Out): 与对象语境那一档同一层视图切换. */
     if (!methodName) {
-        return vb6_ComCallByDispidRcv(disp, (int32_t)vb6_ComDefaultDispid(disp), args_void, argc);
+        return vb6_ComCallByDispid(disp, (int32_t)vb6_ComDefaultDispid(disp), args_void, argc);
     }
-    /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变) */
-    if (vb6_ComLateBindIsMiss(disp)) {
-        vb6_ComLateBindMiss(L"ComCall", methodName, disp);
-    }
-    if (!disp) return NULL;
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font 代理) 不是 IDispatch,
      * 直接解引用 lpVtbl 会 AV. 用 Win32 语义的宿主分派应答. */
     if (vb6_Host_IsHostObject(disp)) {
