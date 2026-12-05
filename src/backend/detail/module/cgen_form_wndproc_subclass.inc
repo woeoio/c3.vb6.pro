@@ -324,6 +324,29 @@
                                "(int16_t)((INT_PTR)GetPropW(hwnd, L\"VB6_CtrlArrIndex\") - 1); "
                              + fn + "(" + arg + "); }";
                     }
+                    // 账 §56.57（C2198 族）: **非数组**控件也可能声明带形参的
+                    // MouseEnter/MouseLeave（PhotoDemon 的 picPreview/picInputArrows
+                    // 一律 4 参 Button/Shift/x/y）。旧兜底无条件发零参
+                    //   extern void fn(); fn();
+                    // ⇒ C2198。这里按处理器**真实形参表**发声明与零值实参；
+                    // 这些事件没有可传的坐标，零值是 VB6 语义（未触发鼠标状态）。
+                    if (evSym && !evSym->P().params.empty()) {
+                        std::string decl377, args377;
+                        for (const auto& p : evSym->P().params) {
+                            const std::string base377 = mapType(p.type);
+                            const std::string pt = (!p.isByVal && !p.isParamArray)
+                                                    ? base377 + "*" : base377;
+                            if (!decl377.empty()) { decl377 += ", "; args377 += ", "; }
+                            decl377 += pt;
+                            if (p.isByVal || p.isParamArray) {
+                                args377 += "(" + pt + "){0}";
+                            } else {
+                                args377 += "&(" + base377 + "){0}";
+                            }
+                        }
+                        return "{ extern void " + fn + "(" + decl377 + "); "
+                               + fn + "(" + args377 + "); }";
+                    }
                     return "{ extern void " + fn + "(); " + fn + "(); }";
                 };
                 if (info.hasMouseEnter) {

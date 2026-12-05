@@ -7615,6 +7615,21 @@ Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.
 $b646Needles = @("B646-1=2","B646-COUNT=1","B646Main-DONE")
 Test-Vbp 'b646_with_paren_binop' "$Tests\b646_with_paren_binop\B646.vbp" $b646Needles
 Test-Vbp 'b646_with_paren_binop_x86' "$Tests\b646_with_paren_binop\B646.vbp" $b646Needles -Arch "x86"
+
+# 账 §56.57: C2198 族（PhotoDemon 43 条）的三条缺参路径，每条一个真编译+真跑的夹具：
+#   b647 跨窗体控件数组整体成员 `Form.Ctrl.Count`（内层外部控件臂拼成零参访问器）
+#   b648 非数组控件的 MouseEnter/MouseLeave 带 4 参处理器（派发兜底发零参）
+#   b649 窗体 → 标准模块的 Optional 无括号语句调用（裸键命中本模块同名零参过程）
+#   b650 工程内 UserControl 对私有 Optional 过程的零参值引用（缺 `_has_` 尾标记）
+$b647Needles = @("B647-COUNT=3","B647-DONE")
+Test-Vbp 'b647_xform_arr_count' "$Tests\b647_xform_arr_count\B647.vbp" $b647Needles
+Test-Vbp 'b647_xform_arr_count_x86' "$Tests\b647_xform_arr_count\B647.vbp" $b647Needles -Arch "x86"
+$b648Needles = @("B648-DONE")
+Test-Vbp 'b648_ctrl_mouseleave_params' "$Tests\b648_ctrl_mouseleave_params\B648.vbp" $b648Needles
+$b649Needles = @("OPT=True","B649-DONE")
+Test-Vbp 'b649_optional_has_flags' "$Tests\b649_optional_has_flags\B649.vbp" $b649Needles
+$b650Needles = @("UC=False","B650-DONE")
+Test-Vbp 'b650_uc_optional_has' "$Tests\b650_uc_optional_has\B650.vbp" $b650Needles
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
