@@ -7742,5 +7742,43 @@ PASS=229 FAIL=0；`scripts/check_uc_default_member.ps1` PASS（读/写出口计�
 - `0cc4e741` / `8257f188` 登记触发（前者空提交未命中路径过滤，未起 run）。
 - `d6ec68a7` CI 回推的期望清单；本地与 gitcode 已同步。
 
+## §56.62 C2296 桶归零：裸标识符 + 负数首参的语句级无括号调用（2026-12-05）
+
+### 一、根因
+
+PD x86 全量构建的 13 处 C2296 / 11 TU 全是同一形：
+
+```vb
+UpdateHoveredIndex -100, -100, True      ' 同类私有方法 / 同模块 Sub
+ScrollStripByWheel -1 * scrollAmount, x, y
+```
+
+语句级负数首参折叠（`negFirstArgCollapse`）原先只认 `MemberAccessExpr` / `WithMemberExpr`，
+裸标识符 (`IdentifierExpr`) 落空 ⇒ 整句被绑成 `(fn - 100)(...)`，函数指针减整数 ⇒ C2296。
+语句级没有"减法语句"，裸标识符后跟 `-` 只能是该调用的负数首参。
+
+### 二、修法与夹具
+
+- `parser_stmt_assign.cpp` 的折叠判据补上 `IdentifierExpr`；赋值右侧的真减法不经过该路径。
+- 新夹具 `tests/b661_bare_neg_first_arg/`（`ModBareNeg.bas` + `BareObj.cls`），
+  `Test-CodegenNote "bare_neg_first_arg"` 正面钉 5 条调用形状、反面钉 4 条"函数指针减整数"。
+
+### 三、读数
+
+- 本机 `-Category syntax`：PASS=230 FAIL=0（新增 1 例）。
+- `check_g4_neg_first_arg.ps1`：PASS。
+- PD x86 全量构建 run 47568813828（probe/pd-ae99dad9）：**C2296 = 0**；
+  剩余 C2106×4 / C2102×4 / C2223×3 / C2036×2 / C2197×1（共 14 条，原 27）。
+- 主 GA run 47568611952：仅 manifest + compile #1 红；存量发码变化 0，新增 1 行。
+- 登记 `ef5aaeb7`；验证 run 47570477292（workflow_dispatch）**全绿**（22/22）。
+
+### 四、提交
+
+- `ae99dad9` 解析器修复 + b661 夹具。
+- `74806062` / `ef5aaeb7` 登记触发与 CI 回推的期望清单。
+- 下一刀：C2106×4（`pd8bf.c` 2、`UserControls.c` 2，左值站）。
+
+
+
 
 
