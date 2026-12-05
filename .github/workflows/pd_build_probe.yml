@@ -143,7 +143,11 @@ jobs:
           if ($src) {
             Write-Host "keep generated C from $($src.FullName)"
             New-Item -ItemType Directory -Force .build\pd_c | Out-Null
-            foreach ($f in @('pdString.c','dialog_ExportJP2.c','pdMRUManager.c')) {
+            foreach ($f in @('pdString.c','dialog_ExportJP2.c','pdMRUManager.c',
+                             'dialog_AutosaveWarning.c',
+                             'pdSelection.c','Drawing.c','Evaluator.c','pdCompositor.c',
+                             'pdPalette.c','pdDictionary.c','TextSupport.c','pdTextRenderer.c',
+                             'pdLayerList.c','FormLevels.c','Tools_Crop.c','Tools_Fill.c')) {
               Copy-Item (Join-Path $src.FullName $f) .build\pd_c\ -ErrorAction SilentlyContinue
             }
             Get-ChildItem .build\pd_c | Select-Object Name,Length | Format-Table -AutoSize
