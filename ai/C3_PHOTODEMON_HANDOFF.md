@@ -7430,3 +7430,79 @@ C2440 形状桶（31 = 下列之和）：
 `pd_build.meta` 的 `C_FILES=0 / OBJ_FILES=0` 是**工件口径**：发码与 obj 落在
 `Temp\\C3C\\<session>`，不在 `.build/pd_full`，不代表没编译（`c3-error.log` 有 77k 行）。
 探针临时分支 `probe/crash-trace` 只用于取证，可删。
+
+## §56.57 C2198 族收口（43 → 0）
+
+**边界**：只修 C2198 及其直接级联；不碰 C2440/C2059 的其余形状。
+**口径**：PhotoDemon x86 全量构建（`pd_build_probe.yml`，probe head `f293ca3c` =
+dev `e0d0e25f` + 探针 workflow），`c3-error.log` 里 `error C2198` 计数。
+
+### 一、读数
+
+| 指标 | 改前（head `af0aee2b`） | 改后（head `f293ca3c`） |
+|---|---|---|
+| C2198 | 43 | **0** |
+| 全部 error | 149 | **72** |
+| cl/link 结果 | 无 exe | 无 exe（Verdict 红，构建本身跑到尾） |
+
+改后残差桶（`c3-error.log` 计数）：C2440 30、C2059 7、C2223 3、C2036 2，
+C2198 / C2039 均为 0。C2059 全部是 `syntax error: ')'`，集中在 `dialog_*`，
+是下一族的入口（先做小语料，别直接改）。
+
+### 二、43 条的逐族归因与修法
+
+| 族 | 条数 | 形状 | 修法（文件） |
+|---|---|---|---|
+| 跨窗体控件数组整体成员 | 29 | `FormMain.MnuRecentFileList.Count`、`toolpanel_Selections.tudSel.Count` | 内层外部控件臂无条件拼 `vb6_form_ctrl_X()`，而数组访问器原型是 `(int32_t)`。给每个控件数组铸 `vb6_form_ctrl_count_<Form>_<Ctrl>()`（`cgen_form_ctrl_registry.inc`），在**外层成员**拦截 `count` 改走它（`cgen_expr_member.cpp`） |
+| 非数组控件 MouseEnter/Leave 带 4 参 | 6 | `picPreview_MouseLeave(Button,Shift,x,y)` | 派发兜底只发 `extern void fn(); fn();`。改为按**真实形参表**发 extern 与零值实参（`cgen_form_wndproc_subclass.inc`） |
+| 窗体→标准模块 Optional 语句调用 | 1 | `Menus.UpdateAgainstCurrentTheme`（本模块另有同名零参过程） | 裸键 `lookupModule(member)` 命中本模块同名零参过程 ⇒ calleeParams 空 ⇒ 缺省值/`_has_` 全不补。语句调用先问模块限定二级键 `lookupQualifiedProc`（`cgen_call.cpp`） |
+| UserControl 内 Optional 零参值引用 | 1 | `If (... Or (Not CanIRaiseAnAcceleratorEvent))` | 裸引用的 `((void*)me)` 路径不补 Optional。`cgen_expr_ident_builtin.inc` 按形参表补缺省值与 `_has_` 尾标记 |
+| 接口槽 Optional `_has_` | 3 | `m_MRUList.BeforeListLoad Me, cancel`（`Optional ByRef Cancel`） | 槽函数指针类型带 `int _has_Cancel`、thunk 也转发，但调用点不补。`ivrefVtableCall` 按同一序补尾标记（`cgen_iface_vtbl.cpp`） |
+| Ptr 函数参与算术 | 2 | `(StrPtr - StrPtr) \ 2` | `vb6_StrPtr` 的 C 返回是 `void*`，裸发 `int32 - void*` 是 C2113，MSVC 恢复时把外层报成 C2198。算术站把 LongPtr 侧折 `(intptr_t)`（`cgen_expr_binary.cpp`） |
+| 控件默认成员折标量后再套对象包装 | 1 | `Abs(sltQuality)` → `vb6_ObjectScalarDouble((void*)(vb6_ComGetDoubleProp(...)))` | `Abs/Int/Fix` 的 §11.279 对象分支在读口已折成标量时仍套 `(void*)` ⇒ C2440 + 级联 C2198。标量 COM 读改走 `vb6_Abs/Int/Fix`（`cgen_expr_call_builtin_pre.inc`） |
+
+### 三、夹具（全部真编译 + 真跑，已登记 `tests/run_tests.ps1`）
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b647_xform_arr_count` | 跨窗体控件数组 `Count`（x64 + x86） | `B647-COUNT=3`（Load 后三枚） |
+| `b648_ctrl_mouseleave_params` | 非数组 4 参 MouseEnter/Leave 派发 | `B648-DONE` |
+| `b649_optional_has_flags` | 窗体→模块 Optional 无括号调用（含同名零参干扰） | `OPT=True` |
+| `b650_uc_optional_has` | `.ctl` 内零参 Optional 值引用 | `UC=False` |
+| `b651_iface_optional` | 接口槽 Optional `_has_` | `B651-DONE`（编译为主） |
+| `b652_strptr_arith` | `StrPtr` 参与 `\` | `B652-DONE`（编译为主） |
+| `b653_ctrl_default_abs` | 控件默认成员 + `Abs` | `B653-ABS=3.5` |
+
+本机 `-Category syntax` PASS=229 FAIL=0。
+
+### 四、发码清单
+
+`emit-manifest.expected.txt` 已按 CI 清单 bless（head `68471a2a`，`[skip ci]`）：
+新增 14 份输入（b647~b653 的 vbp/bas）、改写 23 份存量、退场 0、缺席 0。
+复算 `check_manifest_coverage` K1..K3 绿；env 档 107 份按既有口径不参与判定。
+改写全部落在本次五类形状（Count / 派发 / Optional / Ptr / Abs）的可解释范围内。
+
+### 五、顺带发现（未修，记账）
+
+- `Set <接口槽> = <接口形参>`（如 `Set m_List = x`，x As IOpt）会发
+  `&((vb6_cls_IOpt*)x)->__iv_IOpt` —— x 实际是 `vb6_ivref_IOpt*` ⇒ C2039。
+  b651 夹具为此把入参改成具体实现类。**今天 PD 里 C2039 计数为 0**（未触发），
+  但这是潜伏缺口；修法应让 `ifaceViewOfExpr` 认同接口形参（B06a 那条路）。
+- 探针 workflow 已加失败取证步：把 `pdString.c / dialog_ExportJP2.c /
+  pdMRUManager.c` 捞进 `photodemon-full-build-logs`，后续查发码不用再猜行号。
+
+### 六、提交与状态
+
+- `e4c057ee` 四条主路（Count / 派发 / Optional 两路）+ 5 夹具
+- `4eeee33b` 接口槽 `_has_` + b651
+- `e0d0e25f` Ptr 算术 + Abs 标量读 + b652/b653
+- `68471a2a` 发码清单登记（`[skip ci]`）
+- `51347519` / `20a8e478` 控件数组 Count 访问器改走权威出口
+  `ctrlArrayMetaMemberExpr`：`check_ctrl_array_members` 的 A1 哨兵禁止在权威文件外
+  手拼 `vb6_CtrlArr_GetCount(`；访问器体去掉说明性注释后与已登记文本**逐字一致**，
+  因此清单无需再改，PD 发码与 `e0d0e25f` 字节相同。本机该哨兵 PASS。
+- 双远端 dev 同点；`probe/photodemon-emit` 已同步 `dev` 并多一个诊断 workflow 提交。
+- 最终验证：CI run `47540219234`（head `20a8e478`）**23 个 job 全绿**
+  （含形状门/清单覆盖、syntax、vbp 六片、gui）。
+- 本机硬规则不变：不整工程跑 PhotoDemon；开建前空闲内存 > 8 GB。
+

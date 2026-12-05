@@ -202,6 +202,14 @@
                 // `vb6_form_ctrl_count_<Form>_<Ctrl>()`，体内读本窗体自己的 CtrlArr 载体，
                 // 与同模块 `ctrlArrayMetaMemberExpr` 的语义完全一致。
                 std::string cntAcc = "vb6_form_ctrl_count_" + cIdent(formName) + "_" + cIdent(ctrl.controlName);
+                // 权威口径仍只问 ctrlArrayMetaMemberExpr；去掉它附带的说明性注释，
+                // 让访问器体与既有登记文本逐字一致（改了注释也是发码哈希变化）。
+                auto cntBody = [&]() {
+                    std::string e = ctrlArrayMetaMemberExpr(ctrl.controlName, "count");
+                    auto p = e.find("  /*");
+                    if (p != std::string::npos) e.erase(p);
+                    return e;
+                };
                 if (ctrl.index < 0) {
                     h_.emitLine("void* " + acc + "(void);");
                     h_.emitLine("void* " + alias + "(void);");
@@ -241,8 +249,8 @@
                         c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_MenuProxyMake((void*)GetMenu((HWND)vb6_form_hwnd_"
                                   + cIdent(formName) + "()), " + menuBaseId + " + idx); }");
                         c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
-                        c_.emitLine("int32_t " + cntAcc + "(void) { return vb6_CtrlArr_GetCount(&vb6_arr_"
-                                  + cIdent(ctrl.controlName) + "); }");
+                        c_.emitLine("int32_t " + cntAcc + "(void) { return "
+                                  + cntBody() + "; }");
                         for (const auto& child : ctrl.children) accRec(child);
                         return;
                     }
@@ -253,8 +261,8 @@
                     c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_CtrlArr_GetAt(&vb6_arr_"
                               + cIdent(ctrl.controlName) + ", idx); }");
                     c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
-                    c_.emitLine("int32_t " + cntAcc + "(void) { return vb6_CtrlArr_GetCount(&vb6_arr_"
-                              + cIdent(ctrl.controlName) + "); }");
+                    c_.emitLine("int32_t " + cntAcc + "(void) { return "
+                              + cntBody() + "; }");
                 }
             }
             for (const auto& child : ctrl.children) accRec(child);
