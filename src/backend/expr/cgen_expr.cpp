@@ -393,7 +393,7 @@ void CCodeGen::visit(NewExpr& node) {
     // 修好后命中 ComClass 分支, 用类型库 ProgIDFromCLSID 反查到的真实 ProgID.
     // 与 cgen_with.cpp 的 NewExpr 处理 (lookupModuleDotted) 及声明路径
     // (cgen_decl_var.cpp:198 knownTypedComVars_ 注册) 保持一致.
-    auto* clsSym = lookupModuleDotted(node.className);
+    auto* clsSym = lookupTypeQualified(node.className);
     if (clsSym && clsSym->kind == SymbolKind::Class) {
         // 本工程类: 调用类工厂函数。
         // ai/084c: 带实参 → _NewParams(实参) (语义层已按 ctorParams_ 校验元数,
@@ -418,11 +418,23 @@ void CCodeGen::visit(NewExpr& node) {
         // P24-11: COM early-bound class: use real ProgID from TypeLib, not the raw class name
         std::string progId = clsSym->comProgId.empty() ? node.className : clsSym->comProgId;
         // Fix 177b: coclass 被本工程同名类遮蔽时, 创建点改走工程类工厂 + IDispatch 包装
-        std::string projNew = comNewExprFor(clsSym);
-        if (!projNew.empty()) {
-            lastExpr_ = projNew;
+        // 第403格: 但**显式限定名** (`New Scripting.Dictionary`) 不能这样改 —— 它的语义
+        // 就是外部类型库对象; 同名工程类只是名字撞车。否则 comNewExprFor 又按类名
+        // 折回工程类工厂 -> `New Scripting.Dictionary` 无限递归。
+        if (node.className.find('.') != std::string::npos) {
+            if (!clsSym->comClsidStr.empty()) {
+                lastExpr_ = "(void*)vb6_NewObjectClsid(L\"" + clsSym->comClsidStr +
+                            "\", L\"" + clsSym->name + "\")";
+            } else {
+                lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+            }
         } else {
-            lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+            std::string projNew = comNewExprFor(clsSym);
+            if (!projNew.empty()) {
+                lastExpr_ = projNew;
+            } else {
+                lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+            }
         }
     } else {
         // Fix <vbeclipse>: 名字在本模块符号表里既不是 Class 也不是 ComClass —— 最常见的

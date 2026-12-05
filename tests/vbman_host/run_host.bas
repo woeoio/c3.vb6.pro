@@ -116,6 +116,28 @@ Sub Main()
     Else
         Debug.Print "vbman-host:b64dec=FAIL0 v=["; v; "] err="; Err.Number
     End If
+    ' --- 第402格附加: cVBMAN 的 As New 字段逐个真读数（把 ok 从 9 往上推）---
+    On Error Resume Next
+    Err.Clear
+    vm.Collection.Add "a"
+    vm.Collection.Add "b"
+    Dim n As Long
+    n = vm.Collection.Count()
+    If Err.Number = 0 And n = 2 Then
+        ok = ok + 1
+        Debug.Print "vbman-host:collcount=OK"
+    Else
+        Debug.Print "vbman-host:collcount=FAIL0 n="; n; " err="; Err.Number
+    End If
+    Err.Clear
+    Dim cur As Currency
+    cur = vm.ToolsMath.Ceil(1.2)
+    If Err.Number = 0 And cur = 2 Then
+        ok = ok + 1
+        Debug.Print "vbman-host:ceil=OK"
+    Else
+        Debug.Print "vbman-host:ceil=FAIL0 v=["; cur; "] err="; Err.Number
+    End If
     On Error GoTo 0
 
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.

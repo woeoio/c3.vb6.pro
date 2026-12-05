@@ -172,7 +172,7 @@ void CCodeGen::visit(VariableDecl& node) {
     // 检查是否是类类型变量 → 注册到 knownClassVars_
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
-        auto* clsSym = lookupModuleDotted(simple.name);
+        auto* clsSym = lookupTypeQualified(simple.name);
         if (clsSym && clsSym->kind == SymbolKind::Class) {
             std::string lower = node.name;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -280,6 +280,9 @@ void CCodeGen::visit(VariableDecl& node) {
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef && cType == "void*") {
         auto& shadowed = static_cast<SimpleTypeRef&>(*node.asType);
         std::string projCls = projectClassNameOf(shadowed.name);
+        // 第403格: 限定名 (`Scripting.Dictionary`) 即使塌成 void* 也不能被同名工程类
+        // 抢回 —— 它指的是类型库对象, 登记的应是 typed COM 档, 不是 vb6_cls_ 工厂。
+        if (shadowed.name.find('.') != std::string::npos) projCls.clear();
         if (!projCls.empty() &&
             knownClassVars_.find(Symbol::toLower(node.name)) == knownClassVars_.end() &&
             knownIfaceVars_.find(Symbol::toLower(node.name)) == knownIfaceVars_.end()) {
@@ -347,7 +350,7 @@ void CCodeGen::visit(VariableDecl& node) {
     // P6.3: 检查是否是前期绑定COM变量 → 注册到 knownTypedComVars_
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
-        auto* comSym = lookupModuleDotted(simple.name);
+        auto* comSym = lookupTypeQualified(simple.name);
         if (comSym && (comSym->kind == SymbolKind::ComClass || comSym->kind == SymbolKind::ComInterface)) {
             std::string lower = node.name;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -356,7 +359,12 @@ void CCodeGen::visit(VariableDecl& node) {
             // Folder / ScrRun 的 Dictionary 注进每个模块, 且 isExternal=false ——
             // 若登记进 knownTypedComVars_ 就会把原生 vb6_cls_<Name>* 当 IDispatch
             // 解 vtable (ucPerspective CreateFolder 的 `With Folder.Views` → 0xC0000005).
-            const std::string projClsVar = projectClassNameOf(simple.name);
+            // 第403格: 显式限定名 (`Scripting.Dictionary`) 已经由 lookupTypeQualified
+            // 解析到外部 ComClass, 不能再被 projectClassNameOf 的短名折返抢回工程类,
+            // 否则 As New 守卫发 vb6_cls_Dictionary_New() (非 IDispatch) -> 运行期
+            // "notdispatchable" / 0xC0000005。裸名仍保持工程类优先。
+            const std::string projClsVar = (simple.name.find('.') == std::string::npos)
+                ? projectClassNameOf(simple.name) : std::string();
             if (!projClsVar.empty()) {
                 knownClassVars_[lower] = projClsVar;
                 moduleClassVars_[lower] = projClsVar;
@@ -374,6 +382,14 @@ void CCodeGen::visit(VariableDecl& node) {
             if (node.isNew && comSym->kind == SymbolKind::ComClass) {
                 knownNewVars_[lower] = cIdent(comSym->name);  // Fix 090v reg2
                 moduleNewVars_[lower] = cIdent(comSym->name);  // Fix 090v
+                // 第403格: 限定名 (`As New Scripting.Dictionary`) —— comNewObjectExpr
+                // 会按裸类名折回工程类; 这里改登真实 ProgID, 守卫先查 ProgID 档,
+                // 直接 vb6_NewObject("Scripting.Dictionary")。
+                if (simple.name.find('.') != std::string::npos) {
+                    const std::string pid = comSym->comProgId.empty() ? simple.name : comSym->comProgId;
+                    knownNewProgIdVars_[lower] = pid;
+                    moduleNewProgIdVars_[lower] = pid;
+                }
                 // Fix 218c-decl-new (江西省医保药品查询系统 实测登录不了): 模块级
                 // `Public conn As New ADODB.Connection` 的惰性实例化守卫只在
                 // **使用点**发 (cgen_expr_ident_symbol.inc:217), 而声明模块里根本

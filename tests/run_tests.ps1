@@ -7557,6 +7557,10 @@ Test-Vbp 'b636_with_asnew_field_x86' "$Tests\b636_with_asnew_field\B636.vbp" $b6
 $b638Needles = @("B638A=[11]","B638B=[22]","B638C=[44]","B638D=[33]","B638E=[55]","B638F=[0]","B638G=[66]","B638H=[0]","B638I=[1]","B638L=[1]","B638J=[99]","B638K=[1]","B638-DONE")
 Test-Vbp 'b638_with_receiver_asnew' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles
 Test-Vbp 'b638_with_receiver_asnew_x86' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles -Arch "x86"
+
+$b642Needles = @("b642:d=[42]","b642:j=[0]","b642:q=[1]")
+Test-Vbp 'b642_qualified_type_shadow' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles
+Test-Vbp 'b642_qualified_type_shadow_x86' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

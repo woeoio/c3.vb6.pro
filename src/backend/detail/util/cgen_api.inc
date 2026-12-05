@@ -273,6 +273,23 @@
         }
         return sym;
     }
+    // 第403格: 限定名 (`Scripting.Dictionary`) 解析 —— 短名被本工程同名类遮蔽时，
+    // 限定名在 VB6 里仍指向类型库；裸名 `Dictionary` 仍保持“工程类优先”。
+    // 只用于**类型名**解析（声明类型 / New）；过程名等不走这里。
+    Symbol* lookupTypeQualified(const std::string& name) const {
+        auto* sym = lookupModuleDotted(name);
+        size_t dot = name.find('.');
+        if (dot != std::string::npos && sym && sym->kind == SymbolKind::Class) {
+            const Scope* sh = symTab_.sharedScope();
+            if (auto* ext = sh ? sh->peek(Symbol::toLower(name.substr(dot + 1))) : nullptr) {
+                if (ext->kind == SymbolKind::ComClass ||
+                    ext->kind == SymbolKind::ComInterface) {
+                    return ext;
+                }
+            }
+        }
+        return sym;
+    }
     Symbol* lookupDotted(const std::string& name) const {
         auto* sym = symTab_.lookup(name);
         if (!sym) {
