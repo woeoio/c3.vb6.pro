@@ -9,7 +9,10 @@
 #   R3     收尾那一站只把指针放回槽（回写/回收归适配器 §B222/§B162）。
 #   R4     Byte 比较两档：vb6_VarToDouble_internal 与 vb6_VarIsNumber 必须有 VT_UI1。
 #          改前 Byte 在比较面被抹成 0.0 ⇒ `b1 <> b2` 对任何两个 Byte 都答 False。
-#   R5     宿主读数仍在：run_host.bas 有 findbyte 针脚，run_vbman_test.ps1 默认 ok=17。
+#   R5     宿主读数仍在：run_host.bas 有 findbyte / typedarr 针脚，run_vbman_test.ps1 默认 ok=18。
+#   R6     typed-array 接收站：发码对 `vb6_ComCall` 一族必须走 vb6_ArrayAssignFromComResult，
+#          不许再把 `void*`（堆上 VARIANT*）交给 vb6_ArrayAssign1D 的第二形参。
+#   R7     RTL 里那枚出口的声明与定义都在。
 #
 # 退出码：0 全过；1 有红（每条红打一行，带期望/实际）。
 
@@ -79,15 +82,42 @@ if ($null -eq $hb) {
     $bad += "R5a run_host.bas 缺 findbyte=OK 针脚"
 }
 $rt = Read-AllText $runner
+if ($hb -and $hb.IndexOf('vbman-host:typedarr=OK') -lt 0) {
+    $bad += "R5c run_host.bas 缺 typedarr=OK 针脚"
+}
 if ($null -eq $rt) {
     $bad += "R0 缺文件: tests/run_vbman_test.ps1"
-} elseif ($rt.IndexOf('vbman-host:ok=17') -lt 0) {
-    $bad += "R5b run_vbman_test.ps1 默认期望不是 vbman-host:ok=17"
+} elseif ($rt.IndexOf('vbman-host:ok=18') -lt 0) {
+    $bad += "R5b run_vbman_test.ps1 默认期望不是 vbman-host:ok=18"
+}
+
+# --- R6/R7: typed-array 接收站 ---
+$typeCpp = Join-Path $Root "src\backend\cgen_util_type.cpp"
+$tc = Read-AllText $typeCpp
+if ($null -eq $tc) {
+    $bad += "R0 缺文件: src/backend/cgen_util_type.cpp"
+} else {
+    if ($tc.IndexOf('vb6_ArrayAssignFromComResult(') -lt 0) {
+        $bad += "R6a wrapWholeArrayAssign 缺 com 结果出口（会退回把 VARIANT* 当描述符读）"
+    }
+    foreach ($p in @('vb6_ComCall(', 'vb6_ComGetProp(', 'vb6_ComCallByDispid(')) {
+        if ($tc.IndexOf('"' + $p + '"') -lt 0) {
+            $bad += "R6b 发码的 com 生产者名单缺 $p"
+        }
+    }
+}
+$arrH = Read-AllText (Join-Path $Root "src\rtl\core\vb6rtl\vb6rtl_array.h")
+$comC = Read-AllText (Join-Path $Root "src\rtl\core\vb6rtl\vb6rtl_com.c")
+if ($null -eq $arrH -or $arrH.IndexOf('vb6_ArrayAssignFromComResult') -lt 0) {
+    $bad += "R7a vb6rtl_array.h 缺 vb6_ArrayAssignFromComResult 声明"
+}
+if ($null -eq $comC -or $comC.IndexOf('vb6_SafeArray1D* vb6_ArrayAssignFromComResult(') -lt 0) {
+    $bad += "R7b vb6rtl_com.c 缺 vb6_ArrayAssignFromComResult 定义"
 }
 
 if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host ("  " + $_) }
     exit 1
 }
-Write-Host "  dll_array_param_dispatch: R1-R5 全过"
+Write-Host "  dll_array_param_dispatch: R1-R7 全过"
 exit 0

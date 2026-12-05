@@ -497,6 +497,24 @@ vb6_VARIANT vb6_VariantFromComResult(void* variant_ptr) {
     return result;
 }
 
+/* 第404格: `dst() = <晚绑定调用>` 的唯一出口。
+ * 为什么需要: 调用方拿到的是堆上 `VARIANT*` (`vb6_ComCall` 等原型都是 `void*`),
+ * 而整体数组赋值站 (`vb6_ArrayAssign1D`) 的第二形参是 `vb6_SafeArray1D*` ——
+ * `void*` 隐式转换把 VARIANT 头当描述符读 (实测 UBound 答 1162694472)。
+ * 口径: 先用 §B144 唯一出口吃成槽 (数组档此时是我们的描述符副本, 归本蛋),
+ * 数组档 → 深拷贝进 dst (Fix 170; dst 非 NULL 时旧载体由它退掉), 其余档
+ * (Empty/Null/非数组) 保持 dst 不动; 最后清槽 (数组那格已摘空, 不双放)。 */
+vb6_SafeArray1D* vb6_ArrayAssignFromComResult(vb6_SafeArray1D* dst, void* variant_ptr) {
+    vb6_VARIANT src = vb6_VariantFromComResult(variant_ptr);
+    vb6_SafeArray1D* res = dst;
+    if ((src.vt & vb6_vtArray) && src.parray) {
+        res = vb6_ArrayAssign1D(dst, src.parray);
+        src.parray = NULL;   /* 副本归 res; 那枚入站描述符留在 src 让 Clear 回收 */
+    }
+    vb6_VariantClear(&src);
+    return res;
+}
+
 // 账 #305 第二百四十四刀: 「这发晚绑定调用的结果当 VB6 的真值」—— 三件事一次办完:
 //   一是走 vb6_VariantToBool 那一位既有的口径主人按档读回真值 (Empty/0/False 为假);
 //   二是消耗参数带来的那一枚堆上 VARIANT —— vb6_VariantFromComResult 的契约就是吃掉所有权

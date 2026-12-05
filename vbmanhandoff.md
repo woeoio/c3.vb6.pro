@@ -263,4 +263,4 @@ create2=OK           ok=9                 end
 | 2026-12-05 | 第403格附2：Variant/字符串×数值比较按 VB6 隐式转数（`b643` 11 条真机读数） |
 | 2026-12-05 | 第403格附3：ActiveX DLL 数组返回值按 VT_ARRAY 导出 + 值语境晚绑定走主 VARIANT 出口（`utf8=OK`，`ok=14`） |
 | 2026-12-05 | 新增 `tests/vbman_e2e.ps1`：把「生成编译 → 注册 → 外部 cscript 调用 → 注销」固化成一条可复跑命令 |
-| 2026-12-05 | 第404格：DLL 桩数组形参取槽不重转 + `unsigned char*` 装箱档 + Byte 比较补 `VT_UI1`（`findbyte=OK`，`ok=17`）；新增 `check_dll_array_param_dispatch.ps1` |
+| 2026-12-05 | 第404格：DLL 桩数组形参取槽不重转 + `unsigned char*` 装箱档 + Byte 比较补 `VT_UI1`（`findbyte=OK`、`typedarr=OK`，`ok=18`）；接收方向补 `vb6_ArrayAssignFromComResult`；新增 `check_dll_array_param_dispatch.ps1`（R1-R7） |

@@ -74,7 +74,7 @@ param(
     [string]$LibDll = "",                 # 直接用现成 DLL (跳过编译); 跑对照基线用, 架构须匹配 -Arch
     [string]$HostVbp = "",                # 宿主工程 vbp
     [string]$WorkRoot = "",               # 工作目录
-    [string[]]$Expect = @("vbman-host:ok=17"),  # 宿主 stdout 必须全部命中的正则 (空数组 = 只判崩溃)
+    [string[]]$Expect = @("vbman-host:ok=18"),  # 宿主 stdout 必须全部命中的正则 (空数组 = 只判崩溃)
     [int]$BuildTimeoutSec = 1800,         # 单次编译超时 (vbman 129 模块, 放宽)
     [int]$RunTimeoutSec = 60,             # 宿主运行超时
     [switch]$BuildOnly,                   # 只编译, 不注册不运行

@@ -211,6 +211,15 @@ Sub Main()
     Else
         Debug.Print "vbman-host:sha256=FAIL0 len="; Len(v); " err="; Err.Number
     End If
+    Err.Clear
+    Dim tb() As Byte
+    tb = vm.ToolsArray.StringToByteArray("xyz")
+    If Err.Number = 0 And UBound(tb) = 2 And tb(0) = 120 And tb(2) = 122 Then
+        ok = ok + 1
+        Debug.Print "vbman-host:typedarr=OK"
+    Else
+        Debug.Print "vbman-host:typedarr=FAIL0 ub="; UBound(tb); " err="; Err.Number
+    End If
     On Error GoTo 0
 
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.

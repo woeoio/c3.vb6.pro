@@ -226,6 +226,14 @@ void vb6_EraseArrayVar(vb6_SafeArray1D** parr);
 // Fix 170: 整体数组赋值 `A() = B()` —— 深拷贝 src 为新载体返回, 原 dst 销毁
 vb6_SafeArray1D* vb6_ArrayAssign1D(vb6_SafeArray1D* dst, vb6_SafeArray1D* src);
 
+/* 第404格: `dst() = <晚绑定调用>` 那一档 —— COM 交回的是**堆上 VARIANT***
+   (`vb6_ComCall` / `vb6_ComGetProp` 的 C 原型都是 `void*`)。改前发码把它直接交给
+   `vb6_ArrayAssign1D(dst, src)` 的第二形参 (`vb6_SafeArray1D*`), `void*` 隐式转换
+   把 VARIANT 头当描述符读 (`elemSize` 落在保留位、`uBound` 落到堆尾) ⇒ UBound 答
+   394496 那类垃圾。本出口先吃成槽 (vt/parray 由唯一转换站定), 数组档再深拷贝进 dst,
+   最后 clear 那枚临时槽。 */
+vb6_SafeArray1D* vb6_ArrayAssignFromComResult(vb6_SafeArray1D* dst, void* variant_ptr);
+
 // Fix 178: 元素是「含所有权成员的 UDT」(vb6_sa_udt) 时, memcpy 之后每个槽位仍指向
 // src 的元素 → 各行别名到同一份存储。cb(dstElem, srcElem) 负责把 src 元素深拷贝进
 // dst 元素 (dst 元素此刻是 src 的位拷贝, 其中指针归 src 所有, 不得释放)。

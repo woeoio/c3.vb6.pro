@@ -123,27 +123,56 @@ unsigned char*: vb6_VariantByteArraySlot,   /* 四张表（FromValue / Borrowed 
 - `vb6_VarIsNumber` 的数字名单是「是不是数」的权威名单，漏档会让字符串/数值次序判据
   把 Byte 当字符串侧（本格顺手补上）。
 
-## 5. 未闭合（下一格的入口）
+## 5. 附：接收方向 `dst() = <晚绑定调用>` 也已收口
 
-同一枚最小工程里还有一条**接收**方向的读数不对，本格没动：
-
-```
-b = vm.Utf8.Encode("abc")      ' Dim b() As Byte
-Debug.Print UBound(b)          ' 实测 0（期望 2）
-```
-
-生成码（`--keep-for-debug`）：
+本格原来留了一条未闭合：`Dim b() As Byte : b = vm.Utf8.Encode("abc")` 的 `UBound(b)`
+答 0（后续读数变成 1162694472、`Join` 直接崩），而 VBMAN 宿主的 `arrconv` 同形状却 OK。
+继续查下去，根因是**发码把两种指针混用了**：
 
 ```c
-b = vb6_ArrayAssign1D(NULL, vb6_ComCall(vb6_ComGetObjectProp(vm, L"Utf8"),
-                                        L"Encode", ..., 1));
+b = vb6_ArrayAssign1D(NULL, vb6_ComCall(...));   /* 改前 */
 ```
 
-`vb6_ComCall` 的 C 原型返回 `void*`（实际是堆上 `VARIANT*`），而
-`vb6_ArrayAssign1D` 的第二形参是 `vb6_SafeArray1D*` —— `void*` 隐式转换把
-**VARIANT 头**当描述符读，`count` 落在 VARIANT 的 `wReserved1/wReserved2` 一带 ⇒ 0。
-对照组 `arrconv`（`ba = vm.ToolsArray.StringToByteArray("abc")`）在 VBMAN 宿主里
-是 **OK** 的，同一形状一好一坏 —— 需要下一格把「服务端返回档（`Encode` 的
-`vb6_ret = b` 交的是动态描述符）」与「客户端 typed-array 赋值站」两处分别定住，
-再决定是补一个 `vb6_ArrayAssignFromComResult(...)` 出口，还是让发码在数组目标档
-先过 `vb6_VariantFromComResult` 再取 `parray`（所有权随之转移）。
+`vb6_ComCall` 一族（`ComCall` / `ComCallByDispid` / `ComGetProp` / `ComGetPropArg` /
+`ComCallDefaultVariant` / `ComCallObjectDefault`）的 C 原型都返回 `void*`，实际是**堆上
+`VARIANT*`**；而 `vb6_ArrayAssign1D` 的第二形参是 `vb6_SafeArray1D*`。`void*` 的隐式
+转换把 VARIANT 头当描述符读：`elemSize` 落在保留位、`uBound` 读到堆尾 —— 于是
+`UBound` 答 0 或 1162694472 这类垃圾。VBMAN 那边"碰巧对"是堆邻接字节凑出了 2。
+
+修法：整体数组赋值站（`wrapWholeArrayAssign`）认出右侧是上面那几个生产者时，改发唯一出口
+
+```c
+b = vb6_ArrayAssignFromComResult(NULL, vb6_ComCall(...));
+```
+
+RTL 新增（声明在 `vb6rtl_array.h`，定义在 `vb6rtl_com.c`）：
+
+```c
+vb6_SafeArray1D* vb6_ArrayAssignFromComResult(vb6_SafeArray1D* dst, void* variant_ptr) {
+    vb6_VARIANT src = vb6_VariantFromComResult(variant_ptr);   /* 吃成槽, parray 是我们的描述符副本 */
+    vb6_SafeArray1D* res = dst;
+    if ((src.vt & vb6_vtArray) && src.parray) {
+        res = vb6_ArrayAssign1D(dst, src.parray);   /* Fix 170 深拷贝, dst 旧载体照旧退掉 */
+        src.parray = NULL;                           /* 副本归 res, 入站描述符留给 Clear */
+    }
+    vb6_VariantClear(&src);
+    return res;
+}
+```
+
+读数：
+
+| 位置 | 改前 | 改后 |
+| --- | --- | --- |
+| 最小工程 `UBound(b)` | 0 / 1162694472 | **2**（元素 97,98,99） |
+| VBMAN 宿主 `typedarr`（新针脚） | — | **OK**（`StringToByteArray("xyz")` → ub=2、120、122） |
+| VBMAN 宿主总条数 | `ok=17` | **`ok=18`** |
+
+静态哨兵同步加了 R5c（`typedarr=OK` 针脚）、R6（发码必须走
+`vb6_ArrayAssignFromComResult`，且 com 生产者名单里 `ComCall/ComGetProp/ComCallByDispid`
+都在）、R7（RTL 声明与定义都在）；`check_dll_array_return.ps1` 的默认期望改成 `ok=18`。
+
+口径（写给后来的人）：`vb6_ComCall` 的返回值**永远先过 `vb6_VariantFromComResult`
+（或本格的 `vb6_ArrayAssignFromComResult`）再用**。任何把它的 `void*` 直接当
+`vb6_SafeArray1D*` / `BSTR` / 对象指针的写法都是同一类病；`void*` 的隐式转换不会拦，
+编译器也不会报错。
