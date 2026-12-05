@@ -7713,4 +7713,34 @@ PASS=229 FAIL=0；`scripts/check_uc_default_member.ps1` PASS（读/写出口计�
   C2102 的取址站、C2223 的 UDT 成员、C2036 的 void* sizeof、C2197 的调用元数），
   按同样「小语料 → 修 → 夹具 → 本机 syntax → CI」推进。
 
+## §56.61 dev GA 转绿：b250 形状针回修 + emit-manifest 重登记（2026-12-05）
+
+### 一、红灯归因（run 47557959490 / 47563907100）
+
+三个红 job 收成两条根因：
+
+1. `Emit manifest (shape oracle)` 与 `[STATIC] manifest_coverage`：b654–b660 共 15 份新语料
+   未登记；桶 D–G 使 15 份存量 hermetic 语料发码形状变化（预期修复，逐项归因见 §56.60）。
+2. `Tests (vbp #3)`：`[EMITC-SHAPE] b250_vararg_guard_shape` 丢针 —— 桶 E 的
+   `isVariantSlot` 收紧把 ByRef 聚合体 `(&(vb6_VARIANT){...})` 也挡掉了（C 值是整枚槽的地址，
+   不是标量）。聚合体形态放行；算术/比较实参仍不提升，C2440 的收紧不动。
+   本机复核 b250 的 7 条 needle / 2 条 absent 全中。
+
+### 二、重登记
+
+- 空提交不触发 push 路径过滤（`ci.yml` 的 `paths` 白名单），改为在
+  `emit-manifest.expected.txt` 末尾加一条注脚作为触发载体。
+- run 47566017463（push，`8257f188`）`bless-emit=true`，CI 回推
+  `d6ec68a7 登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]`。
+- 读数：期望 1212 / 实得 1227 行 / 相同 1114 / 发码变了 21（硬判 15 / env 6）/
+  仅编码差 77 / 缺席 0 / 多出 15。
+- 验证：run 47566395927（workflow_dispatch，`d6ec68a7`）**全绿**（22 个 job success）。
+
+### 三、提交
+
+- `b776fb49` 保留 ByRef Variant 聚合体的提升臂（b250 形状针回归）。
+- `0cc4e741` / `8257f188` 登记触发（前者空提交未命中路径过滤，未起 run）。
+- `d6ec68a7` CI 回推的期望清单；本地与 gitcode 已同步。
+
+
 
