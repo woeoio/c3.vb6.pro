@@ -133,6 +133,24 @@ jobs:
           }
           Write-Host "build exit=$code peakTree=${peakTree}MB"
 
+      - name: Keep generated C for the few failing TUs
+        if: always()
+        run: |
+          # C3 把发码文件放在 %TEMP%\C3C\<pid>\，失败时保留。只捞诊断要用到的少数 TU，
+          # 不整目录上传（几百个 .c，artifact 会爆）。
+          $src = Get-ChildItem (Join-Path $env:TEMP 'C3C') -Directory -ErrorAction SilentlyContinue |
+                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($src) {
+            Write-Host "keep generated C from $($src.FullName)"
+            New-Item -ItemType Directory -Force .build\pd_c | Out-Null
+            foreach ($f in @('pdString.c','dialog_ExportJP2.c','pdMRUManager.c')) {
+              Copy-Item (Join-Path $src.FullName $f) .build\pd_c\ -ErrorAction SilentlyContinue
+            }
+            Get-ChildItem .build\pd_c | Select-Object Name,Length | Format-Table -AutoSize
+          } else {
+            Write-Host "no C3C temp dir found"
+          }
+
       - name: Classify cl/link diagnostics
         if: always()
         run: |
@@ -213,6 +231,7 @@ jobs:
             .build/pd_build.codes.txt
             .build/pd_full/c3-error.log
             .build/pd_full/*.c
+            .build/pd_c/*.c
           if-no-files-found: warn
           retention-days: 7
 
