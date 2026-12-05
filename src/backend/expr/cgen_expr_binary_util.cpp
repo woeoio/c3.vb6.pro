@@ -499,8 +499,16 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
     }
     if (writeFn == "vb6_SetControlEnabled" || writeFn == "vb6_SetControlVisible") {
         const std::string modProcPrefix = "vb6_" + cIdent(moduleName_) + "_";
-        if (inferExprType(valueNode) == Vb6Type::Variant
-            && valExpr.compare(0, modProcPrefix.size(), modProcPrefix) == 0) {
+        // 账 (Outlook2013 frmProperties.frm:253): Boolean 档控件属性写
+        // (`cmbEndTime.Visible = IIf(chkAllDayEvent.Value = 1, False, True)`) 的右值
+        // 现在会发成 vb6_IIfVariant —— 两支含 Boolean 时 IIf 按 VB6 口径交「被选中
+        // 那一支自己的子类型」(第二百七十五刀), 整只 vb6_VARIANT 裸递给 int 形参 ⇒
+        // C2440。判据交给 isVariantSlot (名单由 RTL 声明派生, 含 vb6_IIfVariant),
+        // 不拿 inferExprType 猜: 它对 vb6_IIfLong 也答 Variant, 折 Bool 反而 C2440
+        // (frmEditEvent:465 的旧账)。本模块用户过程那一档单独留着 (预扫描可能没登记)。
+        if (isVariantSlot(valExpr, nullptr)
+            || (inferExprType(valueNode) == Vb6Type::Variant
+                && valExpr.compare(0, modProcPrefix.size(), modProcPrefix) == 0)) {
             return "vb6_VariantToBool(" + valExpr + ")";
         }
     }

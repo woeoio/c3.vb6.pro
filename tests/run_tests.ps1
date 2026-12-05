@@ -17694,6 +17694,13 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ControlLine((void*)vb6_hwnd_picA, (int32_t)0, (int32_t)1, (double)6, (double)6, (int32_t)0, (int32_t)1, (double)16, (double)16, (int32_t)1, (int32_t)BF, (int32_t)0)") @(
         "vb6_ComGetObjectProp(vb6_hwnd_picA, L" + [char]34 + "Line" + [char]34 + ")",
         "vb6_ComPackValue(BF)", "vb6_ComPackValue(B)")
+    # 账 (Outlook2013 frmProperties.frm:253 / frmEditEvent.c:484): Boolean 档控件属性写
+    # `lbl.Visible = IIf(chk.Value = 1, False, True)` —— IIf 两支含 Boolean 时按 VB6 口径
+    # 交「被选中那支自己的子类型」⇒ 发 vb6_IIfVariant (整只 vb6_VARIANT); Visible/Enabled
+    # 的形参是 int, 必须先过 vb6_VariantToBool, 否则 C2440。改前这里是裸 IIfVariant。
+    Test-CodegenNote "vis_iif_bool_arg" @("$Tests\visiif\VisIif.frm") @(
+        "vb6_SetControlVisible(vb6_hwnd_lblEndTime, vb6_VariantToBool(vb6_IIfVariant(") @(
+        "vb6_SetControlVisible(vb6_hwnd_lblEndTime, vb6_IIfVariant(")
     # <vbeclipse> 账 #217 第二刀: 文档隐式对象 (UserControl / PropertyPage / Extender / Ambient)
     # 与全局库前缀 VBA 现在语义层也认识 (判据 = Module::docKind 一处写、两处读)。两份真工程的
     # 发码语料实测: VB3001 全仓 2934→158 (grid 499→19、Charts 主工程 499→34)，而宿主符号一个没动
