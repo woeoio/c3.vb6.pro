@@ -1,0 +1,3 @@
+Type=Exe
+Module=B652Use; B652Use.bas
+Startup="Sub Main"
