@@ -53,8 +53,8 @@ VB6 里它们本来就是 **String**（`Chr(13)` 那族），`vbCrLf` 一直是�
   - `run_vbman_test.ps1 -Arch x86 -Expect 'vbman-host:ok=13'` PASS，`ok=11 → 13`。
 - 夹具 `tests/b642_qualified_type_shadow` 增补 `b642:vbcr=[a|b]`，随同一工程进常规套件。
 
-## 6. 顺带发现（未修）
+## 6. 顺带发现
 
-VBMAN 宿主里 `jj.RootItem.Item("a") = 42` 判 **False**（值打印出来是 `42`）。VB6 语义
-`"42" = 42` 为 True（字符串与数值比较按数值），C3 这里按文本比。本条断言暂改为
-`CStr(...) = "42"`，只钉解析结果；Variant 字符串×数值比较是另一格。
+`jj.RootItem.Item("a") = 42` 曾判 False。直接 Variant/字符串×数值的比较口径已由
+`ai/097` 修正；宿主这一形仍是晚绑定 COM 返回值被包成 `VT_DISPATCH`，走不到字符串档，
+断言暂用 `CStr(...) = "42"`，另格。

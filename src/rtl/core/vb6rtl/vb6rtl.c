@@ -1476,6 +1476,33 @@ static int32_t vb6_VarIsNumber(vb6_VARIANT* v) {
 }
 
 /* 返回 a 相对 b 的次序: -1 / 0 / 1。六个比较出口共用这一份, 不留第二条口径。 */
+/* 第403格附2: 字符串能否**完整**转成数 (VB6 二元比较的隐式转换口径).
+   真机 (VB6Mini /make, .temp/vcmp6) 实测:
+     "42" = 42  → True     "42.0" = 42 → True     " 42 " = 42 → True
+     "abc" = 42 → False    "42abc" = 42 → False    "" = 0 → False
+     "abc" > 42 → True     "abc" < 42 → False
+   即: 能完整转数就按数值比, 否则才退回「数值 < 字符串」。允许首尾空白与
+   正负号/小数/指数; 首字符必须是数字/符号/小数点, 且必须整串吃完。 */
+static int vb6_TryNumValQuiet(const wchar_t* s, double* out) {
+    if (!s) return 0;
+    const wchar_t* p = s;
+    while (*p == L' ' || *p == L'\t' || *p == L'\r' || *p == L'\n') ++p;
+    const wchar_t* e = p + wcslen(p);
+    while (e > p && (e[-1] == L' ' || e[-1] == L'\t' || e[-1] == L'\r' || e[-1] == L'\n')) --e;
+    size_t n = (size_t)(e - p);
+    if (n == 0 || n >= 64) return 0;
+    wchar_t buf[64];
+    memcpy(buf, p, n * sizeof(wchar_t));
+    buf[n] = 0;
+    if (!(buf[0] == L'+' || buf[0] == L'-' || buf[0] == L'.' ||
+          (buf[0] >= L'0' && buf[0] <= L'9'))) return 0;
+    wchar_t* endp = NULL;
+    double v = wcstod(buf, &endp);
+    if (!endp || *endp != 0) return 0;
+    if (out) *out = v;
+    return 1;
+}
+
 static int vb6_VarCmpOrder(vb6_VARIANT* a, vb6_VARIANT* b) {
     /* §11.191 (第二百零八刀): 两处补档, 都来自真机 `.temp/k208p/p249.txt`:
        · **Null 参与比较** —— VB6 的结果是 Null, 六个出口全假 (Z5: `d > Null` 答 0、Err=0)。
@@ -1513,8 +1540,22 @@ static int vb6_VarCmpOrder(vb6_VARIANT* a, vb6_VARIANT* b) {
         int c = wcscmp(L"", sb);
         return c < 0 ? -1 : (c > 0 ? 1 : 0);
     }
-    if (as && vb6_VarIsNumber(b)) return 1;   /* 数值 < 字符串 */
-    if (bs && vb6_VarIsNumber(a)) return -1;    double da = vb6_VarToDouble_internal(a);
+    if (as && vb6_VarIsNumber(b)) {
+        double dv = 0.0;   /* 第403格附2: 可转数的字符串按数值比 */
+        if (vb6_TryNumValQuiet(a->bstrVal, &dv)) {
+            double db = vb6_VarToDouble_internal(b);
+            return dv < db ? -1 : (dv > db ? 1 : 0);
+        }
+        return 1;   /* 不可转数: 数值 < 字符串 */
+    }
+    if (bs && vb6_VarIsNumber(a)) {
+        double dv = 0.0;
+        if (vb6_TryNumValQuiet(b->bstrVal, &dv)) {
+            double da = vb6_VarToDouble_internal(a);
+            return da < dv ? -1 : (da > dv ? 1 : 0);
+        }
+        return -1;
+    }    double da = vb6_VarToDouble_internal(a);
     double db = vb6_VarToDouble_internal(b);
     return da < db ? -1 : (da > db ? 1 : 0);
 }
