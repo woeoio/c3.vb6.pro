@@ -158,6 +158,19 @@ Sub Main()
     Else
         Debug.Print "vbman-host:json=FAIL0 err="; Err.Number; " v=["; jj.RootItem.Item("a"); "]"
     End If
+    Err.Clear
+    Dim va As Variant
+    va = vm.ToolsUtf8.Encode("abc")
+    If Err.Number = 0 And IsArray(va) Then
+        If UBound(va) = 2 And Join(va, ",") = "97,98,99" Then
+            ok = ok + 1
+            Debug.Print "vbman-host:utf8=OK"
+        Else
+            Debug.Print "vbman-host:utf8=FAIL1 tn="; TypeName(va); " ub="; UBound(va)
+        End If
+    Else
+        Debug.Print "vbman-host:utf8=FAIL0 err="; Err.Number; " tn="; TypeName(va)
+    End If
     On Error GoTo 0
 
     ' Second instance: exercises Class_Initialize / Class_Terminate twice.

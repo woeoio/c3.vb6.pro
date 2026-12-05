@@ -4886,6 +4886,14 @@ std::string CCodeGen::wrapVariantValue(ASTNode* valueNode, const std::string& cE
     // vb6_VariantFromComResult(vb6_ComCall(...))) 会被 switch 抢先包装
     // 成 vb6_VariantLong(vb6_VARIANT) → C2440 (cHttpServerResponse File
     // 内 fileSize = fileInfo.Size, fileSize As Variant).
+    // 第403格附3: 多级晚绑定链 (`o.Prop.Method(...)`) 走的是**对象出口**
+    // vb6_ComCallObject, 对非对象结果 (Byte()/String/BSTR) 答 NULL ——
+    // 实测 `v = vm.Utf8.Encode("abc")` 落成 Nothing (真机是 Variant()/"abc")。
+    // 值语境要的是主 VARIANT 出口, 与第391/395格 BSTR 那一支同一读法:
+    // vb6_ComCall 交回堆上 VARIANT* (所有权归调用方), 正好由 FromComResult 收下。
+    if (cExpr.rfind("vb6_ComCallObject(", 0) == 0) {
+        return "vb6_VariantFromComResult(vb6_ComCall(" + cExpr.substr(18) + ")";
+    }
     if (isVariantSlot(cExpr, nullptr)) {  // P1.3: ast 不可得 (cExpr 为形参)
         return cExpr;
     }
@@ -5170,6 +5178,10 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
         bool comRes = (cExpr.compare(cs, 12, "vb6_ComCall(") == 0)
                    || (cExpr.compare(cs, 20, "vb6_ComCallByDispid(") == 0)
                    || (cExpr.compare(cs, 15, "vb6_ComGetProp(") == 0);
+        // 第403格附3: 对象出口的多级晚绑定调用在值位也换成主 VARIANT 出口
+        // (对象出口对 Byte()/String 结果答 NULL; 见 wrapVariantValue 同一条注释)。
+        if (cExpr.compare(cs, 18, "vb6_ComCallObject(") == 0)
+            return "vb6_VariantFromComResult(vb6_ComCall(" + cExpr.substr(cs + 18) + ")";
         if (comRes) return "vb6_VariantFromComResult(" + cExpr + ")";
     }
     // C30-11 后记: 前期绑定 COM 方法的 Boolean 返回 (vb6_ComCallBool) —— 同一发调用、

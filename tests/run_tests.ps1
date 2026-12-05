@@ -1611,7 +1611,21 @@ function Test-IntSuffixSites {
         $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
     }
 }
-# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
+# 第403格附3: ActiveX DLL 的数组返回值 dispatch 桩 (真 VB6 客户端实测: 改前 TypeName 答 Long).
+# 判据在 scripts/check_dll_array_return.ps1 (R1/R2 桩顺序, R3 两个值语境换乘站, R4 宿主读数).
+function Test-DllArrayReturnCensus {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dll_array_return ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_dll_array_return.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
 # 这一族的病三面：读折成 EXE 名、写发成 `vb6_App_EXEName() = ...`（cl C2106 整棵工程编不过）、
 # MsgBox 省略题头递空串 ⇒ 必须有静态哨兵把「只有一个主人」钉住（见脚本头 R1~R9）。
 function Test-AppTitleAuthority {
@@ -17157,6 +17171,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-IntLiteralShape }
     if (Enter-StaticShard) { Test-IntSuffixSites }
     if (Enter-StaticShard) { Test-RadixTierSites }
+    if (Enter-StaticShard) { Test-DllArrayReturnCensus }
     if (Enter-StaticShard) { Test-AppTitleAuthority }
     if (Enter-StaticShard) { Test-SelectLabelOwner }
     if (Enter-StaticShard) { Test-ScaleModeWriters }

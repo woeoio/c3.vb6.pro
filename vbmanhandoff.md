@@ -34,7 +34,7 @@ C3（VB6 → C 编译器）正在攻坚 **`archive\vbman`（真实 VB6 ActiveX D
 | `C3_VCVARSALL` | `…\VC\Auxiliary\Build\vcvarsall.bat`（跑 `run_tests.ps1` 才需要） |
 | VB6Mini | `C:\Program Files (x86)\VB6Mini\bin\VB6.EXE`（探针 `/make`，读数落文件） |
 | GH CLI | `D:\Program Files\GitHub CLI\gh.exe`，调用前设：<br>`$env:LOCALAPPDATA='C:\Users\Administrator\AppData\Local'; $env:APPDATA='C:\Users\Administrator\AppData\Roaming'` |
-| VBMAN 宿主 | `tests\run_vbman_test.ps1`，`-Arch x86 -KeepWork`；默认期望 `vbman-host:ok=13` |
+| VBMAN 宿主 | `tests\run_vbman_test.ps1`，`-Arch x86 -KeepWork`；默认期望 `vbman-host:ok=14` |
 
 ---
 
@@ -231,7 +231,7 @@ create2=OK           ok=9                 end
 - `tests/b638_with_receiver_asnew/`（With 接收者的 As New 变量/字段/外部 COM 字段 + 借用不放手的终止计数，11 针脚双架构）
 - `tests/b639_dll_enum_signature/`（枚举形参/返回值 → `VT_USERDEFINED`，闸 `Test-DllEnumSignature`，双架构）
 - `tests/vbman_e2e.ps1`（一条命令：生成编译 → regsvr32 → 外部 32 位 cscript 调用 → 注销；连跑两遍均 PASS）
-- `tests/vbman_host/run_host.bas`（宿主自检，当前 `ok=13`）
+- `tests/vbman_host/run_host.bas`（宿主自检，当前 `ok=14`）
 
 **脚本**
 - `scripts/check_condition_truth_authority.ps1`（哨兵门禁）
@@ -261,4 +261,5 @@ create2=OK           ok=9                 end
 | 2026-12-05 | 第 399 格：枚举参与方法签名发 `VT_USERDEFINED + hreftype`（探针与 VBMAN 均读回枚举名）；新增 ai/091；补 `b639` 闸并登记 manifest |
 | 2026-12-05 | VBMAN 宿主覆盖面：补 `TrimEx` / 空格 `IsEmptyEx` / `Decode` 三条真读数，`ok=6→9`；第403格再补 `Collection.Count` / `ToolsMath.Ceil`，`ok=9→11`；第403格附补 `VBA.vbCr` 的 `Replace` 与 `cJson.Decode`，`ok=11→13` |
 | 2026-12-05 | 第403格附2：Variant/字符串×数值比较按 VB6 隐式转数（`b643` 11 条真机读数） |
+| 2026-12-05 | 第403格附3：ActiveX DLL 数组返回值按 VT_ARRAY 导出 + 值语境晚绑定走主 VARIANT 出口（`utf8=OK`，`ok=14`） |
 | 2026-12-05 | 新增 `tests/vbman_e2e.ps1`：把「生成编译 → 注册 → 外部 cscript 调用 → 注销」固化成一条可复跑命令 |

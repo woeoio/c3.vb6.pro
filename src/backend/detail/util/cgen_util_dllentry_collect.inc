@@ -575,8 +575,20 @@
                 } else {
                     entry.emitLine(retType + " _r = " + procName + "(" + callArgs + ");");
                 }
+                /* 第403格附3: 返回声明是**数组**（`As Byte()` / `As String()` …）。
+                 * 以前落进最后的 else: `vt = VT_I4; lVal = (int32_t)(intptr_t)_r` ——
+                 * 描述符指针当整数交出去。实测 (真 VB6 客户端调 C3 编的 DLL):
+                 *   `v = o.Encode("abc")` → TypeName 答 "Long"、IsArray=False。
+                 * 返回值是**本函数交出来的**描述符（所有权已随 return 转移），直接装进
+                 * Variant: vb6_VariantArray 按描述符写 vt=VT_ARRAY|元素码, parray 接管。 */
+                const bool retIsArray =
+                    (static_cast<uint16_t>(methodSym->type)
+                     & static_cast<uint16_t>(Vb6Type::Array)) != 0;
                 if (!retClsInst.empty()) {
                     entry.emitLine("memcpy(result, &_r, sizeof(vb6_VARIANT));");
+                } else if (retIsArray) {
+                    entry.emitLine("vb6_VARIANT _rv = vb6_VariantArray((void*)_r);");
+                    entry.emitLine("memcpy(result, &_rv, sizeof(vb6_VARIANT));");
                 } else if (methodSym->type == Vb6Type::Long || methodSym->type == Vb6Type::Integer ||
                     methodSym->type == Vb6Type::Byte) {
                     entry.emitLine("((VARIANT*)result)->vt = VT_I4; ((VARIANT*)result)->lVal = (int32_t)_r;");
