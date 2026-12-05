@@ -1,4 +1,4 @@
-# check_udt_owner_include.ps1 - §56.58: 跨模块 UDT 的定义方 .h 必须留在用到它的 TU 里
+﻿# check_udt_owner_include.ps1 - §56.58: 跨模块 UDT 的定义方 .h 必须留在用到它的 TU 里
 #
 # 病灶 (PhotoDemon dialog_AutosaveWarning.c 的 7 条 C2059): `Type AutosaveXML` 声明在
 # AutosaveEngine.bas，窗体持其数组并在正文里用 `vb6_type_AutosaveXML`

@@ -2987,7 +2987,6 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropForSpec(
     r.ctrlType = ctrlType;
     r.prop = prop;
     r.readFn = std::move(readFn);
-    r.valueType = defaultPropType(ctrlType);
     return r;
 }
 
@@ -3016,7 +3015,12 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) 
         if (itTN != knownFormControlTypeNames_.end()) typeName = itTN->second;
     }
     r = ctrlDefaultPropForSpec(it->second, typeName);
-    if (r.folds) r.isWithEvents = isWE;
+    if (r.folds) {
+        r.isWithEvents = isWE;
+        // 内建默认属性的装箱口径仍由这一处决定（UC 那一档 valueType 在 forSpec 里按
+        // 默认成员声明类型给，不能覆盖）。
+        if (!r.isUcDefault) r.valueType = defaultPropType(it->second);
+    }
     return r;
 }
 
