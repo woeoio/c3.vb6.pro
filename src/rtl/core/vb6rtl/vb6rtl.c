@@ -1540,22 +1540,11 @@ static int vb6_VarCmpOrder(vb6_VARIANT* a, vb6_VARIANT* b) {
         int c = wcscmp(L"", sb);
         return c < 0 ? -1 : (c > 0 ? 1 : 0);
     }
-    if (as && vb6_VarIsNumber(b)) {
-        double dv = 0.0;   /* 第403格附2: 可转数的字符串按数值比 */
-        if (vb6_TryNumValQuiet(a->bstrVal, &dv)) {
-            double db = vb6_VarToDouble_internal(b);
-            return dv < db ? -1 : (dv > db ? 1 : 0);
-        }
-        return 1;   /* 不可转数: 数值 < 字符串 */
-    }
-    if (bs && vb6_VarIsNumber(a)) {
-        double dv = 0.0;
-        if (vb6_TryNumValQuiet(b->bstrVal, &dv)) {
-            double da = vb6_VarToDouble_internal(a);
-            return da < dv ? -1 : (da > dv ? 1 : 0);
-        }
-        return -1;
-    }    double da = vb6_VarToDouble_internal(a);
+    /* Variant × Variant 档: 数值恒小于字符串 (真机: v="0": n=0: v=n → False)。
+       注意与下面 vb6_VarCmpLong* 的 Variant × 标量档不同, 后者按数值比。 */
+    if (as && vb6_VarIsNumber(b)) return 1;
+    if (bs && vb6_VarIsNumber(a)) return -1;
+    double da = vb6_VarToDouble_internal(a);
     double db = vb6_VarToDouble_internal(b);
     return da < db ? -1 : (da > db ? 1 : 0);
 }
@@ -1596,12 +1585,30 @@ int32_t vb6_VarSelCmpLe(vb6_VARIANT* a, vb6_VARIANT* b) { return vb6_VarSelOrder
 int32_t vb6_VarSelCmpGe(vb6_VARIANT* a, vb6_VARIANT* b) { return vb6_VarSelOrderTyped(a, b) >= 0 ? -1 : 0; }
 
 // Variant vs Long (常见场景: If v > 0 Then)
-int32_t vb6_VarCmpLongEq(vb6_VARIANT* a, int32_t b) { vb6_VARIANT vb; memset(&vb, 0, sizeof(vb)); vb.vt = (vb6_vartype)VT_I4; vb.lVal = b; return vb6_VarCmpEq(a, &vb); }
-int32_t vb6_VarCmpLongNe(vb6_VARIANT* a, int32_t b) { vb6_VARIANT vb; memset(&vb, 0, sizeof(vb)); vb.vt = (vb6_vartype)VT_I4; vb.lVal = b; return vb6_VarCmpNe(a, &vb); }
-int32_t vb6_VarCmpLongLt(vb6_VARIANT* a, int32_t b) { vb6_VARIANT vb; memset(&vb, 0, sizeof(vb)); vb.vt = (vb6_vartype)VT_I4; vb.lVal = b; return vb6_VarCmpLt(a, &vb); }
-int32_t vb6_VarCmpLongGt(vb6_VARIANT* a, int32_t b) { vb6_VARIANT vb; memset(&vb, 0, sizeof(vb)); vb.vt = (vb6_vartype)VT_I4; vb.lVal = b; return vb6_VarCmpGt(a, &vb); }
-int32_t vb6_VarCmpLongLe(vb6_VARIANT* a, int32_t b) { vb6_VARIANT vb; memset(&vb, 0, sizeof(vb)); vb.vt = (vb6_vartype)VT_I4; vb.lVal = b; return vb6_VarCmpLe(a, &vb); }
-int32_t vb6_VarCmpLongGe(vb6_VARIANT* a, int32_t b) { vb6_VARIANT vb; memset(&vb, 0, sizeof(vb)); vb.vt = (vb6_vartype)VT_I4; vb.lVal = b; return vb6_VarCmpGe(a, &vb); }
+/* 第403格附2: Variant × **标量** 与 Variant × Variant 是两条口径 —— 真机 (VB6Mini
+   /make, .temp/vcmp6/out3.txt) 实测:
+     Dim v, n:  v = "0": n = 0
+     v = n  → False   (两边都是 Variant: 数值 < 字符串)
+     v = 0  → True    (右侧标量: 字符串能完整转数就按数值比)
+     v = "42": v = 42 → True;  v = " 42 " → True;  v = "42.0" → True
+     "abc"/""/"42abc" 转不了数 → 退回「数值 < 字符串」("abc" > 42 为真)
+   Null 仍是无序 (六个出口全假)。 */
+static int vb6_VarCmpScalarOrder(vb6_VARIANT* a, double b) {
+    if (a && a->vt == (vb6_vartype)VT_NULL) return 2;
+    if (vb6_VarIsString(a)) {
+        double av = 0.0;
+        if (!vb6_TryNumValQuiet(a->bstrVal, &av)) return 1;  /* 数值 < 字符串 */
+        return av < b ? -1 : (av > b ? 1 : 0);
+    }
+    double da = vb6_VarToDouble_internal(a);
+    return da < b ? -1 : (da > b ? 1 : 0);
+}
+int32_t vb6_VarCmpLongEq(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return o == 0 ? -1 : 0; }
+int32_t vb6_VarCmpLongNe(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return (o == 0 || o == 2) ? 0 : -1; }
+int32_t vb6_VarCmpLongLt(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return o == -1 ? -1 : 0; }
+int32_t vb6_VarCmpLongGt(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return o == 1 ? -1 : 0; }
+int32_t vb6_VarCmpLongLe(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return (o == -1 || o == 0) ? -1 : 0; }
+int32_t vb6_VarCmpLongGe(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return (o == 0 || o == 1) ? -1 : 0; }
 
 
 void vb6_RaiseError(int32_t errNum, BSTR description) {

@@ -9,6 +9,7 @@ Option Explicit
 ' 修前 C3 对这七条统一按「数值恒小于字符串」判, 前三条静默错成 False.
 Sub Main()
     Dim v As Variant
+    Dim n As Variant
     Dim s As String
     On Error Resume Next
 
@@ -34,5 +35,13 @@ Sub Main()
     Debug.Print "B643-10="; CStr(s = 42)
     s = "abc"
     Debug.Print "B643-11="; CStr(s = 42)
+    ' Variant × Variant 是另一条口径: 数值恒小于字符串 (真机 v="42": n=42: v=n → False)
+    n = 42
+    v = "42"
+    Debug.Print "B643-12="; CStr(v = n)
+    Debug.Print "B643-13="; CStr(v > n)
+    n = 0
+    v = "0"
+    Debug.Print "B643-14="; CStr(v = n)
     Debug.Print "B643-DONE"
 End Sub

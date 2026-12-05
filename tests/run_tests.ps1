@@ -7562,7 +7562,7 @@ $b642Needles = @("b642:d=[42]","b642:j=[0]","b642:q=[1]","b642:vbcr=[a|b]")
 Test-Vbp 'b642_qualified_type_shadow' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles
 Test-Vbp 'b642_qualified_type_shadow_x86' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles -Arch "x86"
 
-$b643Needles = @("B643-1=True","B643-2=True","B643-3=True","B643-4=False","B643-5=False","B643-6=False","B643-7=False","B643-8=True","B643-9=False","B643-10=True","B643-11=False","B643-DONE")
+$b643Needles = @("B643-1=True","B643-2=True","B643-3=True","B643-4=False","B643-5=False","B643-6=False","B643-7=False","B643-8=True","B643-9=False","B643-10=True","B643-11=False","B643-12=False","B643-13=True","B643-14=False","B643-DONE")
 Test-Vbp 'b643_variant_string_num_compare' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles
 Test-Vbp 'b643_variant_string_num_compare_x86' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
@@ -10614,7 +10614,7 @@ Test-Vbp 'b643_variant_string_num_compare_x86' "$Tests\b643_variant_string_num_c
     if (Test-Path "$Tests\varcmp_strnum\vcs.vbp") {
         $varCmpExpected = @("VCS-sgt0=True", "VCS-slt0=False", "VCS-seq0=False",
             "VCS-sne0=True", "VCS-sge0=True", "VCS-sle0=False", "VCS-str1lt2=False",
-            "VCS-str10gt9=True", "VCS-n0lts=True", "VCS-long-gt=True", "VCS-long-eq=False",
+            "VCS-str10gt9=True", "VCS-n0lts=True", "VCS-long-gt=True", "VCS-long-eq=True",
             "VCS-long-lt=True", "VCS-empty-eq0=True", "VCS-empty-eqs=False",
             "VCS-empty-lts=True", "VCS-DONE")
         Test-Vbp "varcmp_strnum" "$Tests\varcmp_strnum\vcs.vbp" $varCmpExpected
