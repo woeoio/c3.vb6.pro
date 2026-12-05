@@ -422,9 +422,16 @@ void CCodeGen::visit(NewExpr& node) {
         // 就是外部类型库对象; 同名工程类只是名字撞车。否则 comNewExprFor 又按类名
         // 折回工程类工厂 -> `New Scripting.Dictionary` 无限递归。
         if (node.className.find('.') != std::string::npos) {
-            if (!clsSym->comClsidStr.empty()) {
-                lastExpr_ = "(void*)vb6_NewObjectClsid(L\"" + clsSym->comClsidStr +
-                            "\", L\"" + clsSym->name + "\")";
+            // 只在**确有同名工程类**时绕开折返; 无冲突时保持原发码 (ProgID),
+            // 避免无谓的形状漂移 (tests/dict_native/NewBind.bas)。
+            std::string projNew = comNewExprFor(clsSym);
+            if (!projNew.empty()) {
+                if (!clsSym->comClsidStr.empty()) {
+                    lastExpr_ = "(void*)vb6_NewObjectClsid(L\"" + clsSym->comClsidStr +
+                                "\", L\"" + clsSym->name + "\")";
+                } else {
+                    lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+                }
             } else {
                 lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
             }
