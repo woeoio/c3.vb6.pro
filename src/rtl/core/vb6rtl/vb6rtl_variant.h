@@ -240,6 +240,11 @@ vb6_VARIANT vb6_VariantArrayTyped(void* _arr, int32_t elemEnum);
    实参站 (VarType/TypeName/IsArray/…) 用: 那些形参是按值 vb6_VARIANT, 谁也不会 Clear,
    深拷出来的副本会漏 (同一理由见 vb6_VariantBorrowFromValue 那段话)。 */
 vb6_VARIANT vb6_VariantArrayBorrowTyped(void* _arr, int32_t elemEnum);
+/* 第404格: `Byte()` 当晚绑定实参的装箱口。Byte() 的 C 载体是 `uint8_t*`，而上面那张
+   _Generic 只列了 `struct vb6_SafeArray1D*` —— `uint8_t*` 落 default = 按 Object 装箱
+   (vt=VT_DISPATCH, 指针被当 IDispatch 解引用)。描述符在就按描述符写标签,
+   不在 (未分配 / Erase 之后) 按声明写 `vtArray|VT_UI1`。 */
+vb6_VARIANT vb6_VariantByteArraySlot(void* _arr);
 static inline vb6_VARIANT vb6_VariantArray(void* _arr) {
     vb6_VARIANT v; memset(&v, 0, sizeof(v));
     v.vt = (vb6_vartype)vb6_SaVtOfArrayPtr(_arr); v.parray = (struct vb6_SafeArray1D*)_arr; return v;
@@ -381,6 +386,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArrayCopy, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObject \
 )((x))
@@ -404,6 +410,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArrayCopy, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObject \
 )((x))
@@ -434,6 +441,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArray, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObjectBorrowed \
 )((x))
@@ -457,6 +465,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArray, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObjectBorrowed \
 )((x))

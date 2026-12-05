@@ -515,6 +515,14 @@ vb6_VARIANT vb6_VariantArrayBorrowTyped(void* _arr, int32_t elemEnum) {
     return v;
 }
 
+// 第404格: `Byte()` 晚绑定实参的装箱口 (见 vb6rtl_variant.h 的声明)。
+// 描述符在 → 与 vb6_SafeArray1D* 同一档的标签; 不在 (ReDim 之前 / Erase 之后) →
+// 按声明写 vtArray|VT_UI1, 与真机 P238 的空白描述符那一档同形。
+vb6_VARIANT vb6_VariantByteArraySlot(void* _arr) {
+    return _arr ? vb6_VariantArray(_arr)
+                : vb6_VariantArrayBorrowTyped(NULL, vb6_sa_byte);
+}
+
 // 账 #305 §B218 (甲) 腿⑤ 数组档 (第一百四十刀): 见 vb6rtl_array.h 的注释。
 // 逐元素放手时先把槽清空: 被放手那枚的 Class_Terminate 若回头写这一格
 // (`Set holder.mKids(i) = Nothing`), 清过的槽不会被退第二遍。

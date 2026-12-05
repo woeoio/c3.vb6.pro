@@ -7,7 +7,7 @@
 #   R3     生成器值语境的“对象出口 → 主 VARIANT 出口”换乘两个站都在：
 #          wrapVariantValue（赋 Variant）与 boxToVariant（实参）—— 漏一站就是
 #          `v = o.Prop.Method(...)` 与 `f(o.Prop.Method(...))` 两种答案。
-#   R4     宿主/VBMAN e2e 的读数仍在：run_host.bas 有 utf8=OK 针脚，默认期望 ok=14。
+#   R4     宿主/VBMAN e2e 的读数仍在：run_host.bas 有 utf8=OK 针脚，默认期望 ok=17。
 #
 # 退出码：0 全过；1 有红（每条红打一行，带期望/实际）。
 
@@ -74,8 +74,8 @@ if ($null -eq $hb) {
 $rt = Read-AllText $runner
 if ($null -eq $rt) {
     $bad += "R0 缺文件: tests/run_vbman_test.ps1"
-} elseif ($rt.IndexOf('vbman-host:ok=14') -lt 0) {
-    $bad += "R4b run_vbman_test.ps1 默认期望不是 vbman-host:ok=14"
+} elseif ($rt.IndexOf('vbman-host:ok=17') -lt 0) {
+    $bad += "R4b run_vbman_test.ps1 默认期望不是 vbman-host:ok=17"
 }
 
 if ($bad.Count -gt 0) {

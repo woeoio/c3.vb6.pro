@@ -1625,7 +1625,21 @@ function Test-DllArrayReturnCensus {
         Write-Host "FAIL" -ForegroundColor Red
         $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
     }
-}# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
+# 第404格: ActiveX DLL 的数组形参 dispatch 桩（取槽不重转 + 收尾只放指针）+ Byte 比较两档。
+# 判据在 scripts/check_dll_array_param_dispatch.ps1 (R1/R2/R3 桩三站, R4 VT_UI1 两档, R5 宿主读数).
+function Test-DllArrayParamCensus {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dll_array_param ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_dll_array_param_dispatch.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}}# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
 # 这一族的病三面：读折成 EXE 名、写发成 `vb6_App_EXEName() = ...`（cl C2106 整棵工程编不过）、
 # MsgBox 省略题头递空串 ⇒ 必须有静态哨兵把「只有一个主人」钉住（见脚本头 R1~R9）。
 function Test-AppTitleAuthority {
@@ -17172,6 +17186,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-IntSuffixSites }
     if (Enter-StaticShard) { Test-RadixTierSites }
     if (Enter-StaticShard) { Test-DllArrayReturnCensus }
+if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-AppTitleAuthority }
     if (Enter-StaticShard) { Test-SelectLabelOwner }
     if (Enter-StaticShard) { Test-ScaleModeWriters }

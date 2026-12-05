@@ -1,4 +1,4 @@
-Attribute VB_Name = "run_host"
+﻿Attribute VB_Name = "run_host"
 ' ===========================================================================
 ' run_host.bas - vbman runtime smoke host
 '
@@ -170,6 +170,46 @@ Sub Main()
         End If
     Else
         Debug.Print "vbman-host:utf8=FAIL0 err="; Err.Number; " tn="; TypeName(va)
+    End If
+
+    ' --- 404 probe: array return (arrconv), ByRef byte-array args (findbyte), SHA-256 (sha256) ---
+    Err.Clear
+    Dim ba() As Byte
+    Dim kw() As Byte
+    ba = vm.ToolsArray.StringToByteArray("abc")
+    If Err.Number = 0 And IsArray(ba) Then
+        If UBound(ba) = 2 And Join(ba, ",") = "97,98,99" Then
+            ok = ok + 1
+            Debug.Print "vbman-host:arrconv=OK"
+        Else
+            Debug.Print "vbman-host:arrconv=FAIL1 ub="; UBound(ba)
+        End If
+    Else
+        Debug.Print "vbman-host:arrconv=FAIL0 err="; Err.Number; " tn="; TypeName(ba)
+    End If
+    Err.Clear
+    Dim sba() As Byte
+    Dim skw() As Byte
+    ReDim sba(5)
+    sba(0) = 97: sba(1) = 98: sba(2) = 99
+    sba(3) = 120: sba(4) = 121: sba(5) = 122
+    ReDim skw(2)
+    skw(0) = 120: skw(1) = 121: skw(2) = 122
+    Dim pos As Long
+    pos = vm.ToolsArray.FindByteArray(sba, skw)
+    If Err.Number = 0 And pos = 3 Then
+        ok = ok + 1
+        Debug.Print "vbman-host:findbyte=OK"
+    Else
+        Debug.Print "vbman-host:findbyte=FAIL0 pos="; pos; " err="; Err.Number
+    End If
+    Err.Clear
+    v = vm.Hash.ComputeHash("abc")
+    If Err.Number = 0 And v = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD" Then
+        ok = ok + 1
+        Debug.Print "vbman-host:sha256=OK"
+    Else
+        Debug.Print "vbman-host:sha256=FAIL0 len="; Len(v); " err="; Err.Number
     End If
     On Error GoTo 0
 

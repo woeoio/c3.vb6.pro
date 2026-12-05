@@ -244,7 +244,7 @@ create2=OK           ok=9                 end
 ## 8. 新会话开场句（可直接粘贴）
 
 > 继续 `C:\Users\Administrator\Documents\c3.vb6.pro` 的 C3 刀工作。先读 `vbmanhandoff.md`。
-> 上一格是第 399 格（枚举参与方法签名的类型保真，代码 `e038e1fd`）。
+> 上一格是第 404 格（`Byte()` 数组形参的晚绑定往返 + Byte 比较的 VT_UI1 档，见 `ai/099`）。
 > 下一刀可做「枚举参与方法签名的类型保真」或「默认可见性的 Enum」；探针放 `.temp/`，
 > 改完先编 `archive\vbman\src\VBMAN.vbp` 验证，再落夹具、登记 manifest、推 `github dev`。
 
@@ -263,3 +263,4 @@ create2=OK           ok=9                 end
 | 2026-12-05 | 第403格附2：Variant/字符串×数值比较按 VB6 隐式转数（`b643` 11 条真机读数） |
 | 2026-12-05 | 第403格附3：ActiveX DLL 数组返回值按 VT_ARRAY 导出 + 值语境晚绑定走主 VARIANT 出口（`utf8=OK`，`ok=14`） |
 | 2026-12-05 | 新增 `tests/vbman_e2e.ps1`：把「生成编译 → 注册 → 外部 cscript 调用 → 注销」固化成一条可复跑命令 |
+| 2026-12-05 | 第404格：DLL 桩数组形参取槽不重转 + `unsigned char*` 装箱档 + Byte 比较补 `VT_UI1`（`findbyte=OK`，`ok=17`）；新增 `check_dll_array_param_dispatch.ps1` |

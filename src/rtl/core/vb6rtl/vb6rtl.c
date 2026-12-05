@@ -1412,6 +1412,10 @@ static double vb6_VarToDouble_internal(vb6_VARIANT* v) {
         case (vb6_vartype)VT_I8: return (double)v->llVal;
         /* ai/032 §6.6: 无符号两档同格 —— 缺档同样把整档抹成 0.0 (VT_I8/VT_DECIMAL 同款坑)。 */
         case (vb6_vartype)VT_I1:  return (double)v->sbVal;   /* ai/032 §6.9 */
+        /* 第404格: Byte (VT_UI1=17) 以前两张表都没有档 —— 比较面把它抹成 0.0,
+         * 于是 `b1 <> b2` 对任何两个 Byte 都答 False(实测 FindByteArray 恒答 0:
+         * 'a' vs 'x' 判等)。装箱口 vb6_VariantByte 用的正是这一档。 */
+        case (vb6_vartype)VT_UI1: return (double)v->bVal;
         case (vb6_vartype)VT_UI2: return (double)v->usVal;   /* ai/032 §6.9 */
         case (vb6_vartype)VT_UI4: return (double)v->ulVal;
         case (vb6_vartype)VT_UI8: return (double)v->ullVal;
@@ -1465,6 +1469,7 @@ static int32_t vb6_VarIsNumber(vb6_VARIANT* v) {
         case (vb6_vartype)VT_I1: case (vb6_vartype)VT_I2:
         case (vb6_vartype)VT_I4: case (vb6_vartype)VT_I8:
         case (vb6_vartype)VT_UI2: case (vb6_vartype)VT_UI4:
+        case (vb6_vartype)VT_UI1:
         case (vb6_vartype)VT_UI8:
         case (vb6_vartype)VT_R4: case (vb6_vartype)VT_R8:
         case (vb6_vartype)VT_BOOL: case (vb6_vartype)VT_DECIMAL:
