@@ -746,9 +746,24 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
         return;
     }
 
+    // 账 §56.59: 跨窗体 / Me 窗体的控件数组元素作 With 目标 —— 与同一模块的控件数组
+    // （上面的 FormControl 支）同口径：交出控件本身，不折默认成员。
+    bool withCtrlArrX = false;
+    if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& wcX = static_cast<IndexOrCallExpr&>(*node.object);
+        if (wcX.callee && wcX.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& wmX = static_cast<MemberAccessExpr&>(*wcX.callee);
+            const std::string wfX = wmX.object ? formNameOfRefExpr(*wmX.object) : std::string();
+            if (!wfX.empty()) {
+                withCtrlArrX = ctrlArrayElemDefaultProp(wfX, wmX.memberName).folds;
+            }
+        }
+    }
+
     // P17.1: 抑制With对象表达式的默认属性解析
     bool prevSuppress = suppressDefaultProp_;
-    if (withInfo.kind == WithObjKind::FormControl || withInfo.kind == WithObjKind::WithEventsCtrl) {
+    if (withInfo.kind == WithObjKind::FormControl || withInfo.kind == WithObjKind::WithEventsCtrl
+        || withCtrlArrX) {
         suppressDefaultProp_ = true;
     }
 

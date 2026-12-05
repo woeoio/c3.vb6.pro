@@ -7656,6 +7656,16 @@ Test-Vbp 'b653_ctrl_default_abs' "$Tests\b653_ctrl_default_abs\B653.vbp" $b653Ne
 $b654Needles = @("B654-NAME=f","B654-DONE")
 Test-Vbp 'b654_udtarr_formcopy' "$Tests\b654_udtarr_formcopy\B654.vbp" $b654Needles
 Test-Vbp 'b654_udtarr_formcopy_x86' "$Tests\b654_udtarr_formcopy\B654.vbp" $b654Needles -Arch "x86"
+# 账 §56.59: C2440 桶 A（PhotoDemon pdSelection.c 8 条、pdCommandBar.c 3 条）——
+# 跨窗体控件数组元素 `Form.Ctrl(i)` 在值/左值上下文里就是该 UC 的默认成员。
+# 旧发码内层拼零参访问器、外层补下标，仍是 void* ⇒ 读 void*→Double、写 Double→void*。
+$b655Needles = @("B655-COUNT=2","B655-SUM=6.5","B655-CMP=ok","B655-DONE")
+Test-Vbp 'b655_xform_ucarr_default' "$Tests\b655_xform_ucarr_default\B655.vbp" $b655Needles
+Test-Vbp 'b655_xform_ucarr_default_x86' "$Tests\b655_xform_ucarr_default\B655.vbp" $b655Needles -Arch "x86"
+# 账 §56.59: C2440 桶 B（字符串操作数参与 `/`）+ 桶 C（LenB 整枚 UDT 形参）。
+$b656Needles = @("B656-DIV=3","B656-LENB=16","B656-DONE")
+Test-Vbp 'b656_lenb_div_string' "$Tests\b656_lenb_div_string\B656.vbp" $b656Needles
+Test-Vbp 'b656_lenb_div_string_x86' "$Tests\b656_lenb_div_string\B656.vbp" $b656Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

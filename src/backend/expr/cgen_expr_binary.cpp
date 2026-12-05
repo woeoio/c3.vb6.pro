@@ -492,8 +492,18 @@ void CCodeGen::visit(BinaryExpr& node) {
         // 此前只有字面量 0 除数走 vb6_Num_Div, 变量除数仍落裸 C 除法得 inf
         // (vb6_Num_Div 的注释里记为"运行期语义缺口")。既然统一走 helper,
         // 常量折叠 C2124 也顺带消失, 无条件走即可。
-        lastExpr_ = "vb6_Num_Div((double)(" + toDoubleIfVariant(left, node.left.get())
-                  + "), (double)(" + toDoubleIfVariant(right, node.right.get()) + "))";
+        // 账 §56.59（C2440 桶 B）: 操作数静态类型是 **String** 时先按 VB6 严格数值
+        // 解析 (vb6_NumVal)，否则 `(double)(BSTR)` 直接 C2440
+        // (PhotoDemon pdPalette.c 600/730: `CLng(CStr(g) / 39.0625)`)。
+        auto divOperand = [&](const std::string& cExpr, Expr* astExpr) -> std::string {
+            std::string folded = toDoubleIfVariant(cExpr, astExpr);
+            if (folded == cExpr && astExpr && inferExprType(*astExpr) == Vb6Type::String) {
+                return "vb6_NumVal(" + cExpr + ")";
+            }
+            return folded;
+        };
+        lastExpr_ = "vb6_Num_Div((double)(" + divOperand(left, node.left.get())
+                  + "), (double)(" + divOperand(right, node.right.get()) + "))";
         return;
     }
 

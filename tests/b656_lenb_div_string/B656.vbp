@@ -1,0 +1,4 @@
+Type=Exe
+Name="B656"
+Module=B656; B656.bas
+Startup="Sub Main"

@@ -120,6 +120,9 @@
     };
     std::vector<WithObjInfo> withObjectInfoStack_;
     bool suppressDefaultProp_ = false;  // P17.1: With对象表达式时抑制默认属性读取
+    // 账 §56.59: 跨窗体 / Me 窗体控件数组元素折默认成员时，临时把查询指向该窗体
+    // （ctrlDefaultPropOf 仍是唯一判定出口；调用点只在取/写两处设-清）。
+    std::string ctrlDefaultScopeForm_;
 
     // P14.3.1: Dim As New自动实例化变量集合 (小写key → 类名C标识)
     std::unordered_map<std::string, std::string> knownNewVars_;

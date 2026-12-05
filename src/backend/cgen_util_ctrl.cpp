@@ -2955,25 +2955,15 @@ static bool ucDefaultReadPlan(const std::string& typeLower, std::string& readFn,
 // 两边问同一个 suppressDefaultProp_，所以「发的是值」与「按什么型装箱」不可能各说一遍。
 // ============================================================
 
-CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) const {
+CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropForSpec(
+        FrmControlType ctrlType, const std::string& ctrlTypeName) const {
     CtrlDefaultProp r;
-    if (suppressDefaultProp_) return r;   // With 块 / 对象形参那一档：交出的是控件本身（HWND）
-
-    auto it = knownFormControls_.find(lower);
-    bool isWE = false;
-    if (it == knownFormControls_.end()) {
-        it = knownWithEventsCtrlVars_.find(lower);   // P20-31: WithEvents 控件变量同一档语义
-        if (it == knownWithEventsCtrlVars_.end()) return r;
-        isWE = true;
-    }
-    const char* prop = getDefaultPropertyName(it->second);
+    const char* prop = getDefaultPropertyName(ctrlType);
     if (!prop) {
         // 账 §42: 工程内 UserControl 的默认成员。`getDefaultPropertyName` 只认 13 个内置
         // FrmControlType，工程内 UC 一律 Unknown ⇒ 这里回落到 `.ctl` 的 VB_UserMemId = 0。
-        if (isWE) return r;                       // WithEvents 变量不会指向工程内 UC
-        auto itTN = knownFormControlTypeNames_.find(lower);
-        if (itTN == knownFormControlTypeNames_.end()) return r;
-        const FrmFile* ucSpec = findUserControlSpec(itTN->second);
+        if (ctrlTypeName.empty()) return r;
+        const FrmFile* ucSpec = findUserControlSpec(ctrlTypeName);
         if (!ucSpec) return r;
         std::string ucProp, ucType;
         if (!findUcDefaultMember(ucSpec->codeSection, ucProp, ucType)) return r;
@@ -2982,7 +2972,7 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) 
         std::string castTo;
         if (!ucDefaultReadPlan(ucType, readFn, vt, castTo)) return r;
         r.folds = true;
-        r.ctrlType = it->second;
+        r.ctrlType = ctrlType;
         r.isUcDefault = true;
         r.propName = std::move(ucProp);
         r.readFn = std::move(readFn);
@@ -2991,15 +2981,69 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) 
         r.valueType = vt;
         return r;
     }
-    std::string readFn = getControlPropReadFn(it->second, prop);
+    std::string readFn = getControlPropReadFn(ctrlType, prop);
     if (readFn.empty()) return r;        // 没有读函数 ⇒ 发码那条路本来就不会折
     r.folds = true;
-    r.isWithEvents = isWE;
-    r.ctrlType = it->second;
+    r.ctrlType = ctrlType;
     r.prop = prop;
     r.readFn = std::move(readFn);
-    r.valueType = defaultPropType(it->second);
+    r.valueType = defaultPropType(ctrlType);
     return r;
+}
+
+CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) const {
+    CtrlDefaultProp r;
+    if (suppressDefaultProp_) return r;   // With 块 / 对象形参那一档：交出的是控件本身（HWND）
+
+    // 账 §56.59: 跨窗体 / Me 窗体的控件数组元素 —— 调用点临时把查询指向该窗体。
+    // 显式窗体限定优先于本模块同名控件（两个窗体常有同名控件）。
+    if (!ctrlDefaultScopeForm_.empty()) {
+        const FrmControl* fcScope = findExternalFormControl(ctrlDefaultScopeForm_, lower);
+        if (fcScope) {
+            return ctrlDefaultPropForSpec(fcScope->controlType, fcScope->controlTypeName);
+        }
+    }
+    auto it = knownFormControls_.find(lower);
+    bool isWE = false;
+    if (it == knownFormControls_.end()) {
+        it = knownWithEventsCtrlVars_.find(lower);   // P20-31: WithEvents 控件变量同一档语义
+        if (it == knownWithEventsCtrlVars_.end()) return r;
+        isWE = true;
+    }
+    std::string typeName;
+    if (!isWE) {
+        auto itTN = knownFormControlTypeNames_.find(lower);
+        if (itTN != knownFormControlTypeNames_.end()) typeName = itTN->second;
+    }
+    r = ctrlDefaultPropForSpec(it->second, typeName);
+    if (r.folds) r.isWithEvents = isWE;
+    return r;
+}
+
+// 账 §56.59（C2440 桶 A）: 跨窗体 / Me 窗体的控件数组元素 `Form.Ctrl(i)`。
+// 内层 `Form.Ctrl` 在 form_builtin 的外部控件臂被拼成零参访问器，外层追加下标后
+// 仍是 `void*`；赋给 Double / 与 Double 比较即 C2440（PhotoDemon pdSelection.c
+// 8 条、pdCommandBar.c 3 条）。判定仍只走 ctrlDefaultPropForSpec 这一条权威。
+CCodeGen::CtrlDefaultProp CCodeGen::ctrlArrayElemDefaultProp(
+        const std::string& formName, const std::string& ctrlName) const {
+    const FrmControl* fc = findExternalFormControl(formName, ctrlName);
+    if (!fc || fc->index < 0) return CtrlDefaultProp{};
+    return ctrlDefaultPropForSpec(fc->controlType, fc->controlTypeName);
+}
+
+// 账 §56.59: `Form` / `Me` / `As <窗体>` 变量 → 窗体名（控件访问器与默认成员折叠共用）。
+std::string CCodeGen::formNameOfRefExpr(const Expr& e) const {
+    if (e.kind == ASTNodeKind::MeExpr) {
+        if (!isFormModule_) return std::string();
+        return knownFormName_.empty() ? moduleName_ : knownFormName_;
+    }
+    if (e.kind != ASTNodeKind::IdentifierExpr) return std::string();
+    const auto& id = static_cast<const IdentifierExpr&>(e);
+    const std::string lower = Symbol::toLower(id.name);
+    if (knownFormModuleNames_.count(lower)) return id.name;
+    auto it = knownFormTypeVars_.find(lower);
+    if (it != knownFormTypeVars_.end()) return it->second;
+    return std::string();
 }
 
 // 账 §42 续（F1）: 默认成员的读数/写值两条发码腿收成这一对，消费点只有两档接收者：

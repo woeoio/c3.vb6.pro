@@ -1,0 +1,6 @@
+Type=Exe
+Name="B655"
+UserControl=B655NumUc.ctl
+Form=XArrForm.frm
+Module=B655Use; B655Use.bas
+Startup="Sub Main"

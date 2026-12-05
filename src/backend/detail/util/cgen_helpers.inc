@@ -1428,6 +1428,15 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
         }
     };
     CtrlDefaultProp ctrlDefaultPropOf(const std::string& lower) const;
+    // 账 §56.59: 从一枚**控件描述**（可以是别的窗体的控件）问默认成员 —— 与
+    // ctrlDefaultPropOf 共用同一段判定/读数表，只是接收者不是本模块的裸控件名。
+    CtrlDefaultProp ctrlDefaultPropForSpec(FrmControlType ctrlType,
+                                           const std::string& ctrlTypeName) const;
+    // 跨窗体 / Me 窗体控件数组元素 → 默认成员。folds=false = 不是控件数组或无可折成员。
+    CtrlDefaultProp ctrlArrayElemDefaultProp(const std::string& formName,
+                                             const std::string& ctrlName) const;
+    // 把 `Form` / `Me` / `As <窗体>` 变量解析成窗体名；空 = 不是窗体引用。
+    std::string formNameOfRefExpr(const Expr& e) const;
 
     // 账 §42 续（F1 控件数组元素）: UC 默认成员的**读数表达式** —— 接收者由调用方给
     // （裸名 = 句柄，控件数组元素 = vb6_CtrlArr_GetAt(...)）；折不折、属性名、收口前缀

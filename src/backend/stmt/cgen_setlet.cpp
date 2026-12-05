@@ -31,6 +31,13 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
         if (idxSet.callee && idxSet.callee->kind == ASTNodeKind::IdentifierExpr) {
             auto& idSet = static_cast<IdentifierExpr&>(*idxSet.callee);
             ctrlArrElem = knownControlArrays_.count(Symbol::toLower(idSet.name)) > 0;
+        } else if (idxSet.callee && idxSet.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            // 账 §56.59: 跨窗体 / Me 窗体的控件数组元素同属对象引用那一档。
+            auto& maSet = static_cast<MemberAccessExpr&>(*idxSet.callee);
+            const std::string formSet = maSet.object ? formNameOfRefExpr(*maSet.object)
+                                                     : std::string();
+            ctrlArrElem = !formSet.empty()
+                && ctrlArrayElemDefaultProp(formSet, maSet.memberName).folds;
         }
     }
     const bool savedSuppress = suppressDefaultProp_;
