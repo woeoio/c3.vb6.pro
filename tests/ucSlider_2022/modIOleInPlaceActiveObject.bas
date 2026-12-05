@@ -1,6 +1,16 @@
 Attribute VB_Name = "modIOleInPlaceActiveObject"
 Option Explicit
 
+' ----==== LongPtr 兼容垫片 (x64 移植) ====----
+' VB6 里没有 LongPtr；VBA7 起才是内建类型。这里借 VB6 允许「把 32 位 Enum 当声明类型」
+' 这一点顶上: VBA7 未定义时枚举名 LongPtr 就是 32 位整数, 与原来的 Long 逐个字节等价;
+' VBA7 / C3 (预定义 VBA7=True) 下整块被预处理掉, 用的是内建指针宽度类型。
+#If VBA7 = 0 Then
+Enum LongPtr
+    [_]
+End Enum
+#End If
+
 ' ----==== Const ====----
 Private Const S_OK As Long = &H0&
 Private Const S_FALSE As Long = &H1&
@@ -14,6 +24,13 @@ Private Const OLEIVERB_UIACTIVATE As Long = &HFFFFFFFC
 Private Const IID_IOleObject As String = "{00000112-0000-0000-c000-000000000046}"
 Private Const IID_IOleInPlaceSite As String = "{00000119-0000-0000-c000-000000000046}"
 Private Const IID_IOleInPlaceActiveObject As String = "{00000117-0000-0000-c000-000000000046}"
+
+' 这一模块是「把指针当整数存」的典型 VB6 手法 (vtable 手搓 + VarPtr/ObjPtr + DispCallFunc)。
+' 32 位下 Long 恰好等于指针宽度，64 位下就是截断 + run-time error 6 Overflow
+' (实测崩点: InitIPAO 里 `m_IPAO = VarPtr(m_IOleInPlaceActiveObject)`)。
+' 移植口径: 凡**装指针/句柄/函数地址**的位置用 LongPtr，凡**计数/HRESULT/位域**保持 Long。
+' 结构体里与 Win32 对齐的那几个 (MSG.hwnd/wParam/lParam、OLEINPLACEFRAMEINFO.hwndFrame/haccel)
+' 也必须跟着改 —— 它们在 x64 上本来就是 8 字节，用 Long 会把后续字段整体读错位。
 
 Private Enum vtb_Interfaces
 
@@ -48,10 +65,10 @@ Private Type RECT
 End Type
 
 Private Type MSG
-    hwnd As Long
+    hwnd As LongPtr
     message As Long
-    wParam As Long
-    lParam As Long
+    wParam As LongPtr
+    lParam As LongPtr
     time As Long
     pt As POINT
     lPrivate As Long
@@ -60,8 +77,8 @@ End Type
 Private Type OLEINPLACEFRAMEINFO
     cb As Long
     fMDIApp As Long
-    hwndFrame As Long
-    haccel As Long
+    hwndFrame As LongPtr
+    haccel As LongPtr
     cAccelEntries As Long
 End Type
 
@@ -73,32 +90,32 @@ Private Type GUID
 End Type
 
 Private Type tIOleInPlaceActiveObject
-    pVTable As Long
+    pVTable As LongPtr
 End Type
 
 Private Type tIOleInPlaceActiveObjectVTable
-    VTable(0 To 9) As Long
+    VTable(0 To 9) As LongPtr
 End Type
 
 ' ----==== Ole32.dll ====----
 Private Declare Sub CoTaskMemFree Lib "Ole32.dll" ( _
-                    ByVal hMem As Long)
+                    ByVal hMem As LongPtr)
 
 Private Declare Function StringFromCLSID Lib "Ole32.dll" ( _
                          ByRef pCLSID As GUID, _
-                         ByRef lpszProgID As Long) As Long
+                         ByRef lpszProgID As LongPtr) As Long
 
 Private Declare Function CLSIDFromString Lib "Ole32.dll" ( _
-                         ByVal pstring As Long, _
+                         ByVal pstring As LongPtr, _
                          ByRef pCLSID As GUID) As Long
 
 ' ----==== User32.dll ====----
 Private Declare Function SendMessageLong Lib "user32.dll" _
                          Alias "SendMessageA" ( _
-                         ByVal hwnd As Long, _
+                         ByVal hwnd As LongPtr, _
                          ByVal wMsg As Long, _
-                         ByVal wParam As Long, _
-                         ByRef lParam As Long) As Long
+                         ByVal wParam As LongPtr, _
+                         ByRef lParam As LongPtr) As LongPtr
 
 ' ----==== Kernel32.dll ====----
 Private Declare Sub CopyMemory Lib "Kernel32.dll" _
@@ -108,29 +125,29 @@ Private Declare Sub CopyMemory Lib "Kernel32.dll" _
                     ByVal length As Long)
 
 Private Declare Function lstrlenW Lib "Kernel32.dll" ( _
-                         ByVal lpString As Long) As Long
+                         ByVal lpString As LongPtr) As Long
 
 ' ----==== Oleaut32.dll Deklarationen ====----
 Private Declare Function DispCallFunc Lib "Oleaut32.dll" ( _
-                         ByVal pvInstance As Long, _
+                         ByVal pvInstance As LongPtr, _
                          ByVal oVft As Long, _
                          ByVal cc As Long, _
                          ByVal vtReturn As VbVarType, _
                          ByVal cActuals As Long, _
-                         ByVal prgvt As Long, _
-                         ByVal prgpvarg As Long, _
+                         ByVal prgvt As LongPtr, _
+                         ByVal prgpvarg As LongPtr, _
                          ByRef pvargResult As Variant) As Long
 
 
 ' ----==== Variablen ====----
-Private m_IPAO As Long
+Private m_IPAO As LongPtr
 Private m_RefCount As Long
 Private m_IOleInPlaceActiveObject As tIOleInPlaceActiveObject
 Private m_IOleInPlaceActiveObjectVTable As tIOleInPlaceActiveObjectVTable
 
 Public Sub InitIPAO()
 
-    If m_IPAO = 0& Then
+    If m_IPAO = 0 Then
 
         ' ----==== Interface IOleInPlaceActiveObject  ====----
         With m_IOleInPlaceActiveObjectVTable
@@ -164,11 +181,11 @@ End Sub
 
 Public Function SetIPAO(Ctrl As Object)
 
-    Dim pIOleObject As Long
-    Dim pIOleClientSite As Long
-    Dim pIOleInPlaceSite As Long
-    Dim pIOleInPlaceFrame As Long
-    Dim pIOleInPlaceUIWindow As Long
+    Dim pIOleObject As LongPtr
+    Dim pIOleClientSite As LongPtr
+    Dim pIOleInPlaceSite As LongPtr
+    Dim pIOleInPlaceFrame As LongPtr
+    Dim pIOleInPlaceUIWindow As LongPtr
     Dim rcPos As RECT
     Dim rcClip As RECT
     Dim uFrameInfo As OLEINPLACEFRAMEINFO
@@ -185,7 +202,7 @@ Public Function SetIPAO(Ctrl As Object)
                     VarPtr(pIOleInPlaceFrame), VarPtr(pIOleInPlaceUIWindow), _
                     VarPtr(rcPos), VarPtr(rcClip), VarPtr(uFrameInfo)) = S_OK Then
                 
-                    If pIOleInPlaceFrame <> 0& Then
+                    If pIOleInPlaceFrame <> 0 Then
                     
                         If Invoke(pIOleInPlaceFrame, SetActiveObject, _
                             m_IPAO, 0&) = S_OK Then
@@ -196,7 +213,7 @@ Public Function SetIPAO(Ctrl As Object)
                         
                     End If
             
-                    If pIOleInPlaceUIWindow <> 0& Then
+                    If pIOleInPlaceUIWindow <> 0 Then
                     
                         If Invoke(pIOleInPlaceUIWindow, SetActiveObject, _
                             m_IPAO, 0&) = S_OK Then
@@ -232,9 +249,9 @@ Public Function SetIPAO(Ctrl As Object)
 End Function
 
 ' ----==== Interface IUnknown ====----
-Private Function QueryInterface_(ByVal this As Long, _
+Private Function QueryInterface_(ByVal this As LongPtr, _
                                  ByRef riid As GUID, _
-                                 ByRef pvObj As Long) As Long
+                                 ByRef pvObj As LongPtr) As Long
 
     Dim lRet As Long
     
@@ -250,7 +267,7 @@ Private Function QueryInterface_(ByVal this As Long, _
 
     Case Else
         
-        pvObj = 0&
+        pvObj = 0
         
         lRet = E_NOINTERFACE
     
@@ -260,7 +277,7 @@ Private Function QueryInterface_(ByVal this As Long, _
 
 End Function
 
-Private Function AddRef_(ByVal this As Long) As Long
+Private Function AddRef_(ByVal this As LongPtr) As Long
 
     m_RefCount = m_RefCount + 1
 
@@ -268,13 +285,15 @@ Private Function AddRef_(ByVal this As Long) As Long
 
 End Function
 
-Private Function Release_(ByVal this As Long) As Long
+Private Function Release_(ByVal this As LongPtr) As Long
     
     m_RefCount = m_RefCount - 1
 
     If m_RefCount = 0 Then
         
-        Call CopyMemory(m_IPAO, 0&, 4)
+        ' 原版是 CopyMemory m_IPAO, 0&, 4 —— 4 是 32 位下的指针宽度。
+        ' 移植后直接按指针置零 (等价、且不会只清半只槽)。
+        m_IPAO = 0
         
     End If
     
@@ -283,18 +302,18 @@ Private Function Release_(ByVal this As Long) As Long
 End Function
 
 ' ----==== Interface IOleWindow ====----
-Private Function GetWindow_(ByVal this As Long, _
-                            ByRef phwnd As Long) As Long
+Private Function GetWindow_(ByVal this As LongPtr, _
+                            ByRef phwnd As LongPtr) As Long
 
 End Function
 
-Private Function ContextSensitiveHelp_(ByVal this As Long, _
+Private Function ContextSensitiveHelp_(ByVal this As LongPtr, _
                                        ByVal fEnterMode As Long) As Long
 
 End Function
 
 ' ----==== Interface IOleInPlaceActiveObject ====----
-Private Function TranslateAccelerator_(ByVal this As Long, _
+Private Function TranslateAccelerator_(ByVal this As LongPtr, _
                                        ByRef lpMsg As MSG) As Long
     Select Case lpMsg.message
     
@@ -323,34 +342,34 @@ Private Function TranslateAccelerator_(ByVal this As Long, _
 
 End Function
 
-Private Function OnFrameWindowActivate_(ByVal this As Long, _
+Private Function OnFrameWindowActivate_(ByVal this As LongPtr, _
                                         ByVal fActivate As Long) As Long
 
 End Function
 
-Private Function OnDocWindowActivate_(ByVal this As Long, _
+Private Function OnDocWindowActivate_(ByVal this As LongPtr, _
                                       ByVal fActivate As Long) As Long
 
 End Function
 
-Private Function ResizeBorder_(ByVal this As Long, _
+Private Function ResizeBorder_(ByVal this As LongPtr, _
                                prcBorder As RECT, _
-                               ByVal puiWindow As Long, _
+                               ByVal puiWindow As LongPtr, _
                                ByVal fFrameWindow As Long) As Long
 
 End Function
 
-Private Function EnableModeless_(ByVal this As Long, _
+Private Function EnableModeless_(ByVal this As LongPtr, _
                                  ByVal fEnable As Long) As Long
 
 End Function
 
 ' ----============================================----
-Private Function Invoke(ByVal pInterface As Long, _
+Private Function Invoke(ByVal pInterface As LongPtr, _
                         ByVal eInterfaceFunction As vtb_Interfaces, _
                         ParamArray arrParam()) As Variant
 
-    If pInterface <> 0& Then
+    If pInterface <> 0 Then
         
         Invoke = OleInvoke(pInterface, eInterfaceFunction, arrParam)
 
@@ -358,16 +377,23 @@ Private Function Invoke(ByVal pInterface As Long, _
 
 End Function
 
-Private Sub Release(ByRef pInterface As Long)
+' vtable 偏移 = 序号 × 指针宽度。原版写死 `* 4`（32 位口径），x64 上 vtable 槽是
+' 8 字节 —— 照旧发就把第 idx 项读成别的函数（实测 0xC000041D 用户回调致命异常）。
+Private Function VtblOff(ByVal idx As Long) As Long
+    Dim p As LongPtr
+    VtblOff = idx * LenB(p)
+End Function
+
+Private Sub Release(ByRef pInterface As LongPtr)
 
     Dim varRet As Variant
 
-    If pInterface <> 0& Then
+    If pInterface <> 0 Then
 
-        If DispCallFunc(pInterface, IID_Release, CC_STDCALL, _
+        If DispCallFunc(pInterface, VtblOff(2), CC_STDCALL, _
             vbLong, 0&, 0&, 0&, varRet) = S_OK Then
 
-            pInterface = 0&
+            pInterface = 0
 
         End If
 
@@ -375,7 +401,7 @@ Private Sub Release(ByRef pInterface As Long)
 
 End Sub
 
-Private Function OleInvoke(ByVal pInterface As Long, _
+Private Function OleInvoke(ByVal pInterface As LongPtr, _
                            ByVal lngCmd As Long, _
                            ParamArray arrParam()) As Variant
     
@@ -384,10 +410,10 @@ Private Function OleInvoke(ByVal pInterface As Long, _
     Dim lngCount As Long
     Dim varRet As Variant
     Dim varParam As Variant
-    Dim olePtr(10) As Long
+    Dim olePtr(10) As LongPtr
     Dim oleTyp(10) As Integer
 
-    If pInterface <> 0& Then
+    If pInterface <> 0 Then
 
         If UBound(arrParam) >= 0 Then
 
@@ -406,7 +432,7 @@ Private Function OleInvoke(ByVal pInterface As Long, _
 
         End If
 
-        lngRet = DispCallFunc(pInterface, lngCmd * 4, CC_STDCALL, vbLong, _
+        lngRet = DispCallFunc(pInterface, VtblOff(lngCmd), CC_STDCALL, vbLong, _
             lngItem, VarPtr(oleTyp(0)), VarPtr(olePtr(0)), varRet)
             
         If lngRet <> S_OK Then
@@ -423,13 +449,13 @@ Private Function OleInvoke(ByVal pInterface As Long, _
 
 End Function
 
-Private Function ProcPtr(ByVal ptr As Long) As Long
+Private Function ProcPtr(ByVal ptr As LongPtr) As LongPtr
 
     ProcPtr = ptr
 
 End Function
 
-Private Function StrPtr2Str(ByVal lpStrPointer As Long) As String
+Private Function StrPtr2Str(ByVal lpStrPointer As LongPtr) As String
 
     Dim lLen As Long
     Dim bBuffer() As Byte
@@ -459,12 +485,10 @@ End Function
 
 Private Function Guid2Str(ByRef tguid As GUID) As String
 
-    Dim lGuid As Long
+    Dim lGuid As LongPtr
     
     Call StringFromCLSID(tguid, lGuid)
 
     Guid2Str = StrPtr2Str(lGuid)
 
 End Function
-
-

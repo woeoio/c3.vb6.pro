@@ -130,6 +130,7 @@
         case OnErrorKind::GoToLabel:  os_ << " GoTo " << node.labelName; break;
         case OnErrorKind::ResumeNext: os_ << " Resume Next"; break;
         case OnErrorKind::GoToZero:   os_ << " GoTo 0"; break;
+        case OnErrorKind::GoToMinus1: os_ << " GoTo -1"; break;
         }
         os_ << "\n";
     }

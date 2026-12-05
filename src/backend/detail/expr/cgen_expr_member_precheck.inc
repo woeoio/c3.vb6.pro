@@ -243,9 +243,26 @@
         _objName214 = static_cast<IdentifierExpr&>(*node.object).name;
     } else if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
         auto& _mid214 = static_cast<MemberAccessExpr&>(*node.object);
-        if (_mid214.object && _mid214.object->kind == ASTNodeKind::IdentifierExpr &&
-            Symbol::toLower(_mid214.memberName) == "interaction") {
-            _objName214 = static_cast<IdentifierExpr&>(*_mid214.object).name;
+        if (_mid214.object && _mid214.object->kind == ASTNodeKind::IdentifierExpr) {
+            // VBA 类型库的子模块名（VB6 把内建函数分装在 Interaction / DateTime /
+            // Strings / Conversion / Information / Math / Financial 之下，三种写法
+            // `Day(x)` / `VBA.Day(x)` / `VBA.DateTime.Day(x)` 都能编译）。
+            // 前两段折成前段 `VBA`，外层成员就落回下面同一条 VBA 通路。
+            // 修复前只认 interaction：cTaskDialog 里 31 处 `VBA.DateTime.Day(dt)`
+            // 全发成 `vb6_VBA_DateTime.Day(...)`（rtl 无 vb6_VBA_DateTime ⇒ C2065）。
+            static const std::unordered_set<std::string> vbaSubModules214 = {
+                "interaction", "datetime", "strings", "conversion",
+                "information", "math", "financial", "constants"
+            };
+            const std::string _base214 =
+                static_cast<IdentifierExpr&>(*_mid214.object).name;
+            std::string _baseLower214 = _base214;
+            std::transform(_baseLower214.begin(), _baseLower214.end(),
+                           _baseLower214.begin(), ::tolower);
+            if ((_baseLower214 == "vba" || _baseLower214 == "vba5")
+                && vbaSubModules214.count(Symbol::toLower(_mid214.memberName))) {
+                _objName214 = _base214;
+            }
         }
     }
     if (!_objName214.empty()) {
@@ -261,10 +278,10 @@
             if (_memLower == "description") { lastExpr_ = "vb6_ErrDescription()"; return; }
             if (_memLower == "source")      { lastExpr_ = "vb6_ErrSource()";      return; }
             if (_memLower == "lastdllerror") { lastExpr_ = "vb6_ErrLastDllError()"; return; }
-            if (_memLower == "helpfile")    { lastExpr_ = "(BSTR)0";              return; }
-            if (_memLower == "helpcontext") { lastExpr_ = "0";                    return; }
+            if (_memLower == "helpfile")    { lastExpr_ = "vb6_ErrHelpFile()";    return; }
+            if (_memLower == "helpcontext") { lastExpr_ = "vb6_ErrHelpContext()"; return; }
             if (_memLower == "clear")       { lastExpr_ = "vb6_ErrClear()";       return; }
-            if (_memLower == "raise")       { lastExpr_ = "vb6_ErrRaise";         return; }
+            if (_memLower == "raise")       { lastExpr_ = "vb6_ErrRaiseEx";    return; }
         }
 
         // ai/022 B09: `MyBase.<成员>` = 显式基调用 (去虚化, 直调基类会跑的那一份实现)。
@@ -287,7 +304,13 @@
                                 && vbaMathMemberNames().count(_memLower) != 0);
         if (_objLower == "vba" || _objLower == "vba5" || isVbaMath) {
             static const std::unordered_map<std::string, std::string> vbaConsts = {
-                {"vbcr", "13"}, {"vblf", "10"}, {"vbtab", "9"},
+                // 第403格附: vbCr/vbLf/vbTab 在 VB6 里是 **String** 常量 (Chr(13/10/9)),
+                // 不是整数。此前内联成 13/10/9, 一进 `VBA.Replace(s, VBA.vbCr, "")`
+                // 就变成把整数当 BSTR 解引用 -> 0xC0000005 (VBMAN cJson.Decode)。
+                // 与裸名 vbCr 的口径 (cgen_expr_ident_dispatch.inc) 对齐。
+                {"vbcr", "vb6_BSTR_FromStr(L\"\\r\")"},
+                {"vblf", "vb6_BSTR_FromStr(L\"\\n\")"},
+                {"vbtab", "vb6_BSTR_FromStr(L\"\\t\")"},
                 {"vbnullchar", "vb6_BSTR_FromStrN(L\"\\000\", 1)"}, {"vbnullstring", "vb6_BSTR_FromStr(L\"\")"},
                 {"vbcrif", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
                 {"vbnewline", "vb6_BSTR_FromStr(L\"\\r\\n\")"},

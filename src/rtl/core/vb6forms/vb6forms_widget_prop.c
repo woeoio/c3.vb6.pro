@@ -80,15 +80,19 @@ void vb6_SetMenuCaption(void* menuHandle, int menuId, void* bstrCaption) {
     mii.cbSize = sizeof(mii);
     mii.fMask = MIIM_STRING;
     mii.dwTypeData = (BSTR)bstrCaption;
-    SetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii);
-    // Redraw menu bar
-    HWND hwndOwner = NULL;
-    if (menuHandle) {
-        MENUBARINFO mbi;
-        mbi.cbSize = sizeof(mbi);
-        // Try to find the owner window - not easily available from HMENU
-        // Just let the next paint refresh it
+    // 账 §11.291: menuId < 0 ⇒ 顶层弹出菜单，按**位置**改；必须带 MF_POPUP + 子菜单句柄，
+    // 否则 SetMenuItemInfoW 会把原来的子菜单一起改没（同 vb6forms_menuproxy.c 的口径）。
+    if (menuId < 0) {
+        UINT pos = (UINT)(-1 - menuId);
+        HMENU sub = GetSubMenu((HMENU)menuHandle, (int)pos);
+        if (sub) {
+            ModifyMenuW((HMENU)menuHandle, pos,
+                        MF_BYPOSITION | MF_POPUP | MF_STRING,
+                        (UINT_PTR)sub, (LPCWSTR)bstrCaption);
+        }
+        return;
     }
+    SetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii);
 }
 
 int32_t vb6_GetMenuChecked(void* menuHandle, int menuId) {
@@ -97,12 +101,19 @@ int32_t vb6_GetMenuChecked(void* menuHandle, int menuId) {
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
     mii.fMask = MIIM_STATE;
-    if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii)) return 0;
+    if (menuId < 0) {
+        if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)(-1 - menuId), TRUE, &mii)) return 0;
+    } else if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii)) return 0;
     return (mii.fState & MFS_CHECKED) ? -1 : 0;
 }
 
 void vb6_SetMenuChecked(void* menuHandle, int menuId, int32_t val) {
     if (!menuHandle) return;
+    if (menuId < 0) {
+        CheckMenuItem((HMENU)menuHandle, (UINT)(-1 - menuId),
+                      MF_BYPOSITION | (val ? MF_CHECKED : MF_UNCHECKED));
+        return;
+    }
     CheckMenuItem((HMENU)menuHandle, (UINT)menuId, val ? MF_CHECKED : MF_UNCHECKED);
 }
 
@@ -112,12 +123,19 @@ int32_t vb6_GetMenuEnabled(void* menuHandle, int menuId) {
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
     mii.fMask = MIIM_STATE;
-    if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii)) return -1;
+    if (menuId < 0) {
+        if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)(-1 - menuId), TRUE, &mii)) return -1;
+    } else if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii)) return -1;
     return (mii.fState & MFS_DISABLED) ? 0 : -1;
 }
 
 void vb6_SetMenuEnabled(void* menuHandle, int menuId, int32_t val) {
     if (!menuHandle) return;
+    if (menuId < 0) {
+        EnableMenuItem((HMENU)menuHandle, (UINT)(-1 - menuId),
+                       MF_BYPOSITION | (val ? MF_ENABLED : (MF_DISABLED | MF_GRAYED)));
+        return;
+    }
     EnableMenuItem((HMENU)menuHandle, (UINT)menuId, val ? MF_ENABLED : (MF_DISABLED | MF_GRAYED));
 }
 
@@ -127,12 +145,17 @@ int32_t vb6_GetMenuVisible(void* menuHandle, int menuId) {
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
     mii.fMask = MIIM_STATE;
-    if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii)) return -1;
+    if (menuId < 0) {
+        if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)(-1 - menuId), TRUE, &mii)) return -1;
+    } else if (!GetMenuItemInfoW((HMENU)menuHandle, (UINT)menuId, FALSE, &mii)) return -1;
     return (mii.fState & MFS_DEFAULT) ? 0 : -1;  // Use MS_HIDEMENU concept
 }
 
 void vb6_SetMenuVisible(void* menuHandle, int menuId, int32_t val) {
     if (!menuHandle) return;
+    // 账 §11.291: 顶层弹出菜单（menuId < 0）的 Visible 在 Win32 里没有可靠 API
+    // （必须重建菜单栏）。与 vb6forms_menuproxy.c 同一口径：不接，默默忽略。
+    if (menuId < 0) return;
     // Win32 doesn't have a native "hide menu item" - we remove/insert
     // For simplicity, use MF_BYCOMMAND with DeleteMenu/InsertMenu
     // But that's too destructive. Store visibility as property.

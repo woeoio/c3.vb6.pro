@@ -39,9 +39,11 @@
         CCodeGen comEntryCgen(*diag_, lastAnalyzer->symbolTable(), lastAnalyzer->typeSystem(),
                               &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
         comEntryCgen.setFormModuleNames(formModuleNames);  // Fix 086
+        comEntryCgen.setControlModuleNames(controlModuleNames);  // §B217: 装箱行不能收 .ctl
         comEntryCgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086
         comEntryCgen.setDesignerFiles(&frmFiles_);  // Fix 112
         comEntryCgen.setStaticModuleVarNames(&dupModuleVarNames);  // Fix 093b: 撞名模块级变量转 static
+        comEntryCgen.setShadowModuleVarNames(&shadowModuleVarNames);  // 富贵竹 FIX-004: 非 Public 副本影子名+宏
         comEntryCgen.setInterfaceImplementers(&ifaceImplementersMap);  // P6.4+: 接口唯一实现类映射
         comEntryCgen.setInterfaceAllImplementers(&ifaceAllImplementersMap);  // Fix <vbeclipse>: 接口全部实现类 (桩分派用)
         comEntryCgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例

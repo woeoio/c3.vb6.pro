@@ -506,7 +506,12 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     // 但在单行 If 内, colon 是语句分隔符 (If x Then a: b: c)
     if (inSingleLineIf_ == 0 && canBeName(cur_.kind) && next_.kind == TokenKind::Colon) {
         auto nameTok = advance();  // consume label name
-        advance();                 // consume ':'
+        // 账 §11.288: **冒号留给块级 expectEndOfStatement 收**。VB6 允许标签后面
+        // 直接跟语句 (`init: ReDim ary(0): ary(0) = Value`)，而 expectEndOfStatement
+        // 对 Colon 的处理就是「吃掉冒号（连续多个也吃）再继续」，所以把冒号留在
+        // cur_ 上，调用方就能接着把同一行的语句解析下去；这里自己吃掉冒号会让
+        // 紧跟在后面的 `ReDim`/赋值落在「语句已结束」的检查面上 ⇒ VB2003。
+        // 实测 filterList\ucFilterList.ctl:2086 (`init:     ReDim ary(0): ary(0) = Value`)。
         return std::make_unique<LabelStmt>(loc, nameTok.text);
     }
 
@@ -516,7 +521,7 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     // 语义层的标签存在性比对也是纯字符串, 所以只补这一处识别即可。
     if (inSingleLineIf_ == 0 && cur_.kind == TokenKind::IntegerLiteral) {
         auto numTok = advance();  // consume 行号
-        if (cur_.kind == TokenKind::Colon) advance();  // 可选冒号
+        // 冒号同样留给 expectEndOfStatement（理由同上一条标签）。
         return std::make_unique<LabelStmt>(loc, numTok.text);
     }
 
@@ -646,7 +651,8 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
         }
         if ((*leafSlot)->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& inner = static_cast<IndexOrCallExpr&>(**leafSlot);
-            if (inner.callee && inner.callee->kind == ASTNodeKind::MemberAccessExpr
+            if (inner.callee && (inner.callee->kind == ASTNodeKind::MemberAccessExpr
+                                 || inner.callee->kind == ASTNodeKind::WithMemberExpr)
                 && inner.named.empty() && inner.positional.size() == 1) {
                 // Fix 110y2: 语句级 Debug.Print (expr1) & (expr2) — 首参括号被
                 // 表达式解析器当成带括号调用 (Debug.Print((expr1))), 于是整句成为
@@ -663,7 +669,16 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                     innerLeafDebugPrint110y = toLower(innerObj110y.name) == "debug"
                         && toLower(innerMa110y.memberName) == "print";
                 }
-                if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y) {
+                if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y
+                    /* 第三百七十二刀: 语句**行尾**也得折叠 —— 成员调用这一支以前只认逗号。
+                       病 (探针 `.temp/probe_subarg2`): `Me.P1 (2 + 3) \ 2` / `With Me: .P1 (2 + 3) \ 2`
+                       真机答 2（后缀属于**实参**），C3 却发
+                       `vb6_IntDiv(vb6_P1(...), 2);` ⇒ void 参与除法（PD
+                       `pdCBZ.cls:295` 那 4 条 C2095/C2198 就是这个形）。
+                       语句级没有表达式语句，所以 "调用结果参与运算" 这一档只能是实参继续写下去。 */
+                    || cur_.kind == TokenKind::NewLine || cur_.kind == TokenKind::Colon
+                    || cur_.kind == TokenKind::EndOfFile || cur_.kind == TokenKind::Else
+                    || cur_.kind == TokenKind::ElseIf) {
                     calleeOverride110y = std::move(inner.callee);
                     ExprPtr innerArg = std::move(inner.positional[0]);
                     *leafSlot = std::move(innerArg);
@@ -672,8 +687,23 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 }
             }
         }
+        // 账 #611 (JSonFast/JSonWrite.cls): 这一格还必须在**语句结束符**上折叠。
+        //     If m_Pos + (lLen * 6&) + 4& >= m_Cap Then EnsureCapacity (lLen * 6&) + 4&
+        // Then 分支到行尾就结束, 后面没有逗号续实参 ⇒ 原判据 `cur_ == Comma` 落空,
+        // 整个 BinaryExpr 被当成 CallStmt.callee 发成
+        //     (vb6_JSonWrite_EnsureCapacity(me, (lLen * 6L)) + 4L);
+        // void 返回值参与加法 ⇒ MSVC error C2186 (JSonWrite.c 4 处)。
+        // VB6 语句级没有"表达式语句", 所以 `f (a) + b` 只能是"以 (a)+b 为唯一实参的调用";
+        // 单独成句的 `f (a)` 其 expr 不是 BinaryExpr, 天然不进本分支, 不受影响。
+        // 单行 If 的 Then 分支还可能以 Else/ElseIf 收尾 (Fix 151), 一并计入, 并与
+        // 下方 791 行收口条件同源 —— 折叠出来却不收口会掉回畸形 CallStmt。
+        const bool atStmtEnd110y = cur_.kind == TokenKind::NewLine
+                                || cur_.kind == TokenKind::Colon
+                                || cur_.kind == TokenKind::EndOfFile
+                                || cur_.kind == TokenKind::Else
+                                || cur_.kind == TokenKind::ElseIf;
         if ((*leafSlot)->kind == ASTNodeKind::IndexOrCallExpr
-            && cur_.kind == TokenKind::Comma) {
+            && (cur_.kind == TokenKind::Comma || atStmtEnd110y)) {
             // C3-SENTINEL(np-call-firstarg-binop): 语句级无括号调用, 首参是**括号组 + 二元运算**,
             // 且被调方是裸标识符 (不是 obj.Member):
             //     fHSVtoRGB (x - trackRadius) / hueSpread, 1, 1, tmpR, tmpG, tmpB
@@ -722,7 +752,8 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
         // 折叠会改成按引用, 语义不同)。
         if (nbParen.callee
             && (nbParen.callee->kind == ASTNodeKind::IdentifierExpr
-                || nbParen.callee->kind == ASTNodeKind::MemberAccessExpr)
+                || nbParen.callee->kind == ASTNodeKind::MemberAccessExpr
+                || nbParen.callee->kind == ASTNodeKind::WithMemberExpr)
             && nbParen.named.empty() && nbParen.positional.size() == 1 && !argAddressable) {
             calleeOverride110y = std::move(nbParen.callee);
             leadingArg110y = std::move(nbParen.positional[0]);
@@ -746,7 +777,14 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
             aboveMA = leafSlot;
             leafSlot = &static_cast<BinaryExpr&>(**leafSlot).left;
         }
-        if (aboveMA && (*leafSlot)->kind == ASTNodeKind::MemberAccessExpr) {
+        if (aboveMA
+            && ((*leafSlot)->kind == ASTNodeKind::MemberAccessExpr
+                // 账 §11.300(第三百二十刀): With 块内的前导点成员 (`With c: .Add -10`)
+                // 在 AST 里是 **WithMemberExpr**, 不是 MemberAccessExpr —— 旧判据只认后者,
+                // 于是 `.Add -10` / `.Add -15` 整句落空, 发成
+                // `(vb6_ComGetIntProp(with, L"Add") - 10);` ⇒ 运行期 438。
+                // 语句级规则与显式接收者 (.Add 换成 c.Add) 完全同源: 减法结果不能被调用。
+                || (*leafSlot)->kind == ASTNodeKind::WithMemberExpr)) {
             auto& binNeg = static_cast<BinaryExpr&>(**aboveMA);
             // C3-SENTINEL(g4-neg-first-arg): 语句级 `obj.M -<数值表达式>, ...` 的折叠点。
             // §B93: 右操作数**不只字面数** —— PhotoDemon `baseArrow.AddTriangle
@@ -790,7 +828,8 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     // leadingArg110y 作为首参再继续吃 `, arg...`)。
     if (leadingArg110y
         && (cur_.kind == TokenKind::NewLine || cur_.kind == TokenKind::Colon
-            || cur_.kind == TokenKind::EndOfFile)) {
+            || cur_.kind == TokenKind::EndOfFile
+            || cur_.kind == TokenKind::Else || cur_.kind == TokenKind::ElseIf)) {
         auto call = std::make_unique<IndexOrCallExpr>(loc, std::move(calleeOverride110y));
         call->positional.push_back(std::move(leadingArg110y));
         return std::make_unique<CallStmt>(loc, std::move(call));

@@ -252,7 +252,43 @@ static void vb6_ComDropPackedArgs(VARIANT** a, int32_t argc) {
     }
 }
 
+/* 账 #305 §11.110 (第一百二十八刀): 单枚打包实参的**唯一**放手口。
+ * 与上面那把同源: 内容问 VariantClear, 结构体才 free。修前这里是裸 free
+ * (宿主分岔 / 早退 / 属性 put 三族), 打包那一枚引用与 BSTR 就跟着结构体一起丢了。 */
+static void vb6_ComDropPackedOne(void* pv) {
+    VARIANT* v = (VARIANT*)pv;
+    if (!v) return;
+    if (!(v->vt & VT_BYREF)) VariantClear(v);
+    free(v);
+}
+
+/* 账 #305 §11.110 (第一百二十八刀补): 宿主分岔那一族**不能**清内容。
+ * 宿主模型 (uc_collection 的 vb6_coll_push 等) 存的是「借来的那枚指针」——
+ * 只有 VB6 工程类包装器 (vb6_ComObject_IsVb6Wrapper) 会 vb6_ComAddRefDispatch,
+ * 宿主包装器 (Vb6HostWrap, vb6_ComPackObject 里 vb6_UC_WrapHostObject 现造的那一枚)
+ * 一格引用都不加。修前这里裸 free 结构体, 包装器本人留着 ⇒ 集合读回还能用;
+ * 第一版把这一岔也接上 VariantClear, 集合手里那枚当场 free, gc 夹具 GC18/GC19
+ * (With collC(iC) : .Width = 1234) 12 发 notdispatchable (disp 是已释放的包装器)。
+ * 口径: 宿主包装器这一档只 free 结构体, 内容留在原处 —— 与 uc_collection 那条
+ * 「集合自己持有一份引用」尚未补上 AddRef/Release 相对; 那一格在册 (§11.110 边界)。 */
+static void vb6_ComDropPackedHostArgs(VARIANT** a, int32_t argc) {
+    extern int32_t vb6_UC_IsHostWrap(void* obj);
+    if (!a) return;
+    for (int32_t i = 0; i < argc; i++) {
+        VARIANT* v = a[i];
+        if (!v) continue;
+        if (v->vt == VT_DISPATCH && v->pdispVal && vb6_UC_IsHostWrap((void*)v->pdispVal)) {
+            free(v);
+            continue;
+        }
+        vb6_ComDropPackedOne(v);
+    }
+}
+
 static DISPID vb6_getDispid(IDispatch* pDisp, const wchar_t* name) {
+    // NULL 名字是「默认成员」的写法（见 vb6_ComSetPropArgRcv 的默认成员分支）。
+    // 这里必须当场挡掉：下面的缓存遍历用 wcscmp(..., name)，NULL 会读 0x0（曾经就是这样 AV 的）。
+    if (!name) return DISPID_UNKNOWN;
     // 先查缓存
     for (int32_t i = 0; i < vb6_dispid_cache_count; i++) {
         if (vb6_dispid_cache[i].obj == (void*)pDisp &&
@@ -453,14 +489,70 @@ static WORD vb6_ComFlagsFor(IDispatch* pDisp, DISPID dispid, int32_t argc) {
     return fl ? fl : dflt;
 }
 
+/* 账 #305 §11.146 (第一百六十四刀): Byte / Currency / Date 三档的**降值**。
+ * 与 BSTR 那一臂同一条口径: 引用形只对我们自己的服务端有意义 (那里的
+ * vb6_VariantBorrowIntoSlot / vb6_ByRefScalarWriteBack 会给回写)，外部对端要的是值。
+ * 实测踩到的那一格: tests/dict_native 的 `Dict.Exists key` 收到 VT_DATE|BYREF 后
+ * 判等变成 false (oracle 那侧是 VT_DATE 值，答 true) —— 不是本刀想要的形状。
+ * 只降这三档: I4/I2/R4/R8/BOOL 的引用形是 §B224 之后的老路径，不在这里动。 */
+static int vb6_ComDemoteNewRef(VARIANT* a) {
+    if (!a) return 0;
+    switch (a->vt & ~VT_BYREF) {
+        case VT_UI1:  if (a->vt != (VT_BYREF | VT_UI1) || !a->pbVal) return 0;
+                      { BYTE v = *a->pbVal; a->vt = VT_UI1; a->bVal = v; } return 1;
+        case VT_CY:   if (a->vt != (VT_BYREF | VT_CY) || !a->pcyVal) return 0;
+                      { CY v = *a->pcyVal; a->vt = VT_CY; a->cyVal = v; } return 1;
+        case VT_DATE: if (a->vt != (VT_BYREF | VT_DATE) || !a->pdate) return 0;
+                      { DATE v = *a->pdate; a->vt = VT_DATE; a->date = v; } return 1;
+        default: return 0;
+    }
+}
+
 static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, int32_t argc) {
     if (!pDisp || !args || argc <= 0) return;
     int widen = 0;
-    for (int32_t i = 0; i < argc; i++)
-        if (args[i] && (args[i]->vt == VT_R8 || args[i]->vt == VT_R4)) { widen = 1; break; }
-    if (!widen) return;                       /* 没有浮点实参 ⇒ 这条路径零代价 */
+    int bstrRef = 0;   /* 账 #305 §11.143: 有没有 VT_BYREF|VT_BSTR 实参 */
+    int newRef = 0;    /* 账 #305 §11.146: 有没有 VT_BYREF|VT_UI1 / VT_CY / VT_DATE 实参 */
+    for (int32_t i = 0; i < argc; i++) {
+        if (!args[i]) continue;
+        if (args[i]->vt == VT_R8 || args[i]->vt == VT_R4) widen = 1;
+        else if (args[i]->vt == (VT_BYREF | VT_BSTR)) bstrRef = 1;
+        else if (args[i]->vt == (VT_BYREF | VT_UI1) || args[i]->vt == (VT_BYREF | VT_CY)
+                 || args[i]->vt == (VT_BYREF | VT_DATE)) newRef = 1;
+    }
+    if (!widen && !bstrRef && !newRef) return; /* 没有需要问签名的实参 ⇒ 这条路径零代价 */
     ITypeInfo* ti = vb6_ComTypeInfoOf(pDisp);
-    if (!ti) return;
+    /* 账 #305 §11.143 (第一百六十一刀): 字符串按引用发是 VB6 晚绑定的口径 —— 只有
+     * **我们自己的工程类服务端** (没有 ITypeInfo 的那一类, 换算/回写在 vb6comserver 与
+     * vb6_ByRefScalarWriteBack) 会把它当成回写槽。对端没有 ITypeInfo 又不是我们那族包装器时
+     * 一律降成值副 —— 与一百六十一刀之前同形: 外部 OCX 的 IDispatch 不一定给 GetTypeInfo
+     * (MSSTDFMT.PropertyBag 就是这一形), 递引用给它是 13/AV, 不是退回。
+     */
+    if (!ti) {
+        /* 「对端是不是我们自己的工程类服务端」两形都认: 客户端手里的包装器 (IsVb6Wrapper),
+         * 以及传到这里时已经被剥壳的裸类实例 (工程类的登记表, 只查表不解引用)。
+         * 后者是实测踩到的那一格 —— .temp/k162 的第一版只问包装器, 传进来的是裸实例 ⇒
+         * 把自己的服务端当成外部 OCX 降成值, S1 当场退回 "hi"。 */
+        int ownServer = vb6_ComObject_IsVb6Wrapper(pDisp);
+        if (!ownServer) {
+            extern const void* vb6_FindProjectClassDescRaw(const void* inst);
+            ownServer = (vb6_FindProjectClassDescRaw(pDisp) != NULL);
+        }
+        if (bstrRef && !ownServer) {
+            for (int32_t i = 0; i < argc; i++) {
+                VARIANT* a = args[i];
+                if (!a || a->vt != (VT_BYREF | VT_BSTR) || !a->pbstrVal) continue;
+                BSTR copy = SysAllocString(*a->pbstrVal);
+                a->vt = VT_BSTR;
+                a->bstrVal = copy;   /* 结构体是我们自己的，直接改成值形；收尾那圈会退它 */
+            }
+        }
+        /* §11.146: Byte / Currency / Date 同理 —— 不是我们自己的服务端就不许递引用。 */
+        if (newRef && !ownServer) {
+            for (int32_t i = 0; i < argc; i++) vb6_ComDemoteNewRef(args[i]);
+        }
+        return;
+    }
     TYPEATTR* ta = NULL;
     if (FAILED(ti->lpVtbl->GetTypeAttr(ti, &ta)) || !ta) return;
     for (UINT f = 0; f < ta->cFuncs; f++) {
@@ -478,7 +570,25 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
             int k = (int)(fd->cParams - argc + i);
             if (k < 0 || k >= (int)fd->cParams) continue;
             VARIANT* a = args[i];
-            if (!a || (a->vt != VT_R8 && a->vt != VT_R4)) continue;
+            if (!a) continue;
+            /* §11.143: 引用串 ⇄ 声明档 —— 问同一张形参表 (下标口径与上面那条相同)。 */
+            if (bstrRef && a->vt == (VT_BYREF | VT_BSTR)) {
+                const ELEMDESC* ed = &fd->lprgelemdescParam[k];
+                if ((ed->paramdesc.wParamFlags & PARAMFLAG_FOUT) == 0 && a->pbstrVal) {
+                    BSTR copy = SysAllocString(*a->pbstrVal);
+                    a->vt = VT_BSTR;
+                    a->bstrVal = copy;   /* 结构体是我们自己的，直接改成值形；收尾那圈会退它 */
+                }
+                continue;
+            }
+            /* §11.146: Byte / Currency / Date —— 同一格: 声明了 FOUT 才保留引用。 */
+            if (newRef && (a->vt == (VT_BYREF | VT_UI1) || a->vt == (VT_BYREF | VT_CY)
+                           || a->vt == (VT_BYREF | VT_DATE))) {
+                const ELEMDESC* ed = &fd->lprgelemdescParam[k];
+                if ((ed->paramdesc.wParamFlags & PARAMFLAG_FOUT) == 0) vb6_ComDemoteNewRef(a);
+                continue;
+            }
+            if (!widen || (a->vt != VT_R8 && a->vt != VT_R4)) continue;
             int want = vb6_ComIntParamVt(ti, &fd->lprgelemdescParam[k].tdesc);
             if (!want) continue;
             VARIANT tmp;
@@ -496,25 +606,45 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
 }
 
+static DISPID vb6_ComDefaultDispid(void* disp);
+
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
 // args_void: VARIANT*[] (指向已分配VARIANT的指针数组), 每个元素由vb6_ComPackXxx分配
 static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
                             void* args_void, int32_t argc) {
     VARIANT** args = (VARIANT**)args_void;
     vb6_ComTraceRcv("ComCall", disp, methodName);
-    /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变) */
+    /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变)。
+       护栏必须排在**体内第一条 return 之前** (scripts/check_com_latebind_guard.ps1 的 R1):
+       名字 NULL 的默认成员调用同样要在这道门里响亮, 否则 NULL 接收者永远静默. */
     if (vb6_ComLateBindIsMiss(disp)) {
         vb6_ComLateBindMiss(L"ComCall", methodName, disp);
+        /* 已在这一档记过一次账: 默认成员档就地收场, 不再交给 ByDispid 重复计数
+           (那一站自己也有一处护栏). */
+        if (!methodName) return NULL;
     }
     if (!disp) return NULL;
+    /* 账 (Outlook2013 启动 0xC0000005): 名字交 NULL = **默认成员调用** `coll(idx)`。
+       cgen 对宿主控件槽的未知集合成员走通用兜底 —— `vb6_ComCallObject(recv, NULL, …)`
+       见 cgen_expr_call_com_bind.inc 的 axSlot 兜底; 这套调用一旦落在**值语境**
+       (实参装箱 / 赋值站), comValueTwinForObjectReadExpr 就把它孪生改写成
+       `vb6_ComCall(recv, NULL, …)`。以前这一站没有 NULL 档: 真 IDispatch 接收者会先
+       撞在下面 AddRef/Release 的 `wcscmp(methodName, …)` 上读 0x0 ⇒ 启动即 AV
+       (frmInbox:331 `GroupsOrder.Add wndReportControl.Columns(COLUMN_FROM)`,
+       Columns 的默认成员叫 Column 不叫 Item, 恰好走通用兜底)。
+       口径与 vb6_ComCallObjectDefault 完全一致 (同一位主人 vb6_ComDefaultDispid):
+       有 0 号成员直发 DISPID_VALUE, 没有才按名 "Item" 找, 宿主对象交 ByDispid 的
+       L"Item" 分派; 这里只把返回值换成交给调用方的 VARIANT*。
+       走公开出口 (含 DispViewIn/Out): 与对象语境那一档同一层视图切换. */
+    if (!methodName) {
+        return vb6_ComCallByDispid(disp, (int32_t)vb6_ComDefaultDispid(disp), args_void, argc);
+    }
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font 代理) 不是 IDispatch,
      * 直接解引用 lpVtbl 会 AV. 用 Win32 语义的宿主分派应答. */
     if (vb6_Host_IsHostObject(disp)) {
         char hout[64];   /* vb6_VARIANT (vb6com 单元用 Windows VARIANT, 不见 vb6_VARIANT 类型) */
         int32_t hhandled = vb6_Host_Call(disp, methodName, argc, args_void, hout);
-        if (args) {
-            for (int32_t hi = 0; hi < argc; hi++) { if (args[hi]) free(args[hi]); }
-        }
+        vb6_ComDropPackedHostArgs(args, argc);
         /* 账 (438 语义刀): -1 = 宿主模型没有这个成员 (uc_hostmodel_call.inc 末尾)。
            `v = Me.rtfText` 这类读在 cgen 里发的是 **Call** 站 (不是 GetProp),
            以前这里无条件答 Empty ⇒ 夹具里 Err.Number 读到 0、反向用例走不到错误分支。
@@ -603,9 +733,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         LONG n191 = isAddRef191 ? (LONG)pUnk191->lpVtbl->AddRef(pUnk191)
                                : (LONG)pUnk191->lpVtbl->Release(pUnk191);
         VARIANT** uargs191 = (VARIANT**)args_void;
-        if (uargs191) {
-            for (int32_t ui = 0; ui < argc; ui++) { if (uargs191[ui]) free(uargs191[ui]); }
-        }
+        vb6_ComDropPackedArgs(uargs191, argc);
         VARIANT* ures191 = (VARIANT*)calloc(1, sizeof(VARIANT));
         VariantInit(ures191);
         ures191->vt = VT_I4;
@@ -656,7 +784,18 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         VariantClear(&defv336);
         vb6_ComDropPackedArgs(args, argc);   /* 账 #305 第二百八十九刀: 早退之前清点来路 */
         fwprintf(stderr, L"vb6_ComCall: method \"%ls\" not found\n", methodName);
-        return NULL;
+        /* C30-11 第八刀（H7 读数）: 真接收者（真 IDispatch、真没有这名成员）上，
+           VB 引擎的 Err.Number = **438**，而不是 0。以前这里只打一行 stderr 就 NULL 回去，
+           夹具里 `On Error Resume Next` 之后读到 0，反向用例走不到 438 分支。
+           与宿主模型 438 那把刀同口径: 抛完仍交一枚空 VARIANT（不能交 NULL，
+           链尾访问会 AV），并立起「刚抛过 438」的标记吸收链尾那一次 miss。 */
+        g_com_438_dangling = 1;
+        vb6_RaiseError(438, SysAllocString(L"Object doesn't support this property or method"));
+        {
+            VARIANT* empty438 = (VARIANT*)calloc(1, sizeof(VARIANT));
+            if (empty438) VariantInit(empty438);
+            return (void*)empty438;
+        }
     }
 
     /* 收窄必须发生在抄进 DISPPARAMS 之前 —— dp.rgvarg 是逐枚 VARIANT 的**值拷贝**,
@@ -842,16 +981,26 @@ static int vb6_ComHasDefaultMemid(IDispatch* pDisp) {
     return has;
 }
 
+/* 账 (Outlook2013 启动崩): 「默认成员该发哪个 DISPID」的唯一主人 ——
+ * vb6_ComCallObjectDefault (对象语境) 与 vb6_ComCall 的 NULL 名档 (值语境) 共用。
+ * 口径: 宿主对象不碰 vtable (交给 ByDispid 的 L"Item" 分派); 真 IDispatch 有 0 号
+ * 成员就直发; 没有则先试名字 "Item" (RTL 伪集合只登记名字), 再落回 DISPID_VALUE。 */
+static DISPID vb6_ComDefaultDispid(void* disp) {
+    if (disp && !vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
+        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
+        if (hasDefault != 1) {
+            DISPID d = vb6_getDispid((IDispatch*)disp, L"Item");
+            if (d != DISPID_UNKNOWN) return d;
+        }
+    }
+    return (DISPID)DISPID_VALUE;
+}
+
 static void* vb6_ComCallObjectDefaultRcv(void* disp, void* args_void, int32_t argc) {
     if (!disp) return NULL;
-    DISPID d = DISPID_UNKNOWN;
     /* 宿主对象 (窗体/控件槽/Controls 集合) 不是真 IDispatch: 交给 vb6_ComCallByDispid
      * 的宿主分派 (它内部转 vb6_ComCall(…, L"Item", …)), 这里不碰 vtable。 */
-    if (!vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
-        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
-        if (hasDefault != 1) d = vb6_getDispid((IDispatch*)disp, L"Item");
-    }
-    if (d == DISPID_UNKNOWN) d = DISPID_VALUE;
+    DISPID d = vb6_ComDefaultDispid(disp);
 
     VARIANT* pv = (VARIANT*)vb6_ComCallByDispid(disp, (int32_t)d, args_void, argc);
     if (!pv) return NULL;
@@ -1010,14 +1159,40 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
             switch (kind) {
                 case 0: res->vt = VT_BSTR; res->bstrVal = SysAllocString(*(BSTR*)fp); break;
                 case 1: res->vt = VT_R4;   res->fltVal = *(float*)fp; break;
-                case 2: res->vt = VT_I2;   res->iVal = *(int16_t*)fp; break;
+                /* 第三百六十四刀: 四个布尔成员交 **VT_BOOL**, 不交 VT_I2。
+                   病: `TypeName(Label1.Font.Bold)` 答 "Integer"、`Debug.Print "b=" & Label1.Font.Bold`
+                   印 0（真 VB6 是 "Boolean" / False）。类型档是值本身的一部分，交 I2 就丢了。
+                   Charset / Weight 也是 int16 字段，但它们真是整数档，仍走 VT_I2。 */
+                case 2:
+                    if (propName && (_wcsicmp(propName, L"Bold") == 0
+                                     || _wcsicmp(propName, L"Italic") == 0
+                                     || _wcsicmp(propName, L"Underline") == 0
+                                     || _wcsicmp(propName, L"Strikethrough") == 0)) {
+                        res->vt = VT_BOOL;
+                        res->boolVal = *(int16_t*)fp ? VARIANT_TRUE : VARIANT_FALSE;
+                    } else {
+                        res->vt = VT_I2;
+                        res->iVal = *(int16_t*)fp;
+                    }
+                    break;
                 /* 账 #305 第二百七十六刀 kind 5 = 句柄: 按**指针宽度**取, 交 VT_I8。
                    落进 default 的 int32 那档就是 x64 上把 GDI 句柄砍掉高 32 位
                    (与 Fix 296 给 Extender 对象成员立的同一条规矩); 而 VB6 的
                    IFont.hFont 虽在类型库里标 Long, 语料一律把它交给 As LongPtr 的
                    形参 (Common.bas:231 那份 PtrSafe 声明), 所以交 VT_I8 才是应答。 */
                 case 5: res->vt = VT_I8;   res->llVal = (LONG_PTR)*(void**)fp; break;
-                default: res->vt = VT_I4;  res->lVal = *(int32_t*)fp; break;
+                /* 第三百六十七刀: Weight 在 VB6 里是 IFont.Weight (Short) —— TCP `TypeName`
+                   答 "Integer"。存储仍是 int32（八档结构体那一格），只把交出档改成 I2。 */
+                default:
+                    if (propName && (_wcsicmp(propName, L"Weight") == 0
+                                     || _wcsicmp(propName, L"Charset") == 0)) {
+                        res->vt = VT_I2;
+                        res->iVal = (int16_t)*(int32_t*)fp;
+                    } else {
+                        res->vt = VT_I4;
+                        res->lVal = *(int32_t*)fp;
+                    }
+                    break;
             }
         }
         return (void*)res;
@@ -1083,6 +1258,14 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
     DISPID dispid = vb6_getDispid(pDisp, propName);
     if (dispid == DISPID_UNKNOWN) {
         fwprintf(stderr, L"vb6_ComGetProp: property \"%ls\" not found\n", propName);
+        /* C30-11 第九十八刀 (a): 真 IDispatch 上没有这名成员 —— VB 引擎 Err.Number = **438**
+           （真机读数 .temp/k93/vb6probe F3 `n = o.NoSuchProperty` ⇒ -1/438）。以前这里只打
+           一行 stderr 就 NULL 回去，Err.Number 读到 0。与第八刀（vb6_ComCall 的 miss）同口径：
+           抛 438、交空值让 Resume Next 继续，并立起「刚抛过 438」的标记吸收链尾那一次 miss。 */
+        if (vb6_ComIsDispatchable(disp)) {   /* 第九十八刀: 只对真 IDispatch 报 438 */
+            g_com_438_dangling = 1;
+            vb6_RaiseError(438, SysAllocString(L"Object doesn't support this property or method"));
+        }
         return NULL;
     }
 
@@ -1135,6 +1318,11 @@ static void* vb6_ComGetPropArgRcv(void* disp, const wchar_t* propName,
     if (dispid == DISPID_UNKNOWN) {
         vb6_ComDropPackedArgs(args, argc);   /* 账 #305 第二百八十九刀 */
         fwprintf(stderr, L"vb6_ComGetPropArg: property \"%ls\" not found\n", propName);
+        /* C30-11 第九十八刀 (a): 同 vb6_ComGetProp —— 438，不是静默 NULL。 */
+        if (vb6_ComIsDispatchable(disp)) {   /* 第九十八刀: 只对真 IDispatch 报 438 */
+            g_com_438_dangling = 1;
+            vb6_RaiseError(438, SysAllocString(L"Object doesn't support this property or method"));
+        }
         return NULL;
     }
 
@@ -1223,6 +1411,10 @@ static void vb6_ComSetPropRcv(void* disp, const wchar_t* propName, void* value_v
                 case 5: break;
                 default: *(int32_t*)fp = (int32_t)vb6_VariantToDouble(v); break;
             }
+            /* 第一百一十七刀 (§11.99): 写进代理不算完 —— 有主人就交回控件字体的那六位
+               setter（WM_SETFONT 落盘 + 存字），否则 `.Font.Size = x` 只改了一枚孤儿。
+               hFont 是派生只读量（case 5 不写），不提交。 */
+            if (kind != 5) vb6_UC_FontCommit(disp, propName);
         }
         free(value_void);
         return;
@@ -1283,6 +1475,13 @@ static void vb6_ComSetPropRcv(void* disp, const wchar_t* propName, void* value_v
     if (dispid == DISPID_UNKNOWN) {
         free(value_void);
         fwprintf(stderr, L"vb6_ComSetProp: property \"%ls\" not found\n", propName);
+        /* C30-11 第九十八刀 (a): 真机 F5 `o.NoSuchProperty = 5` ⇒ err=438（以前静默吞掉）。
+           只对**真 IDispatch** 报：Object 槽里装的不是 IDispatch（账 #412 那档）时
+            VB6 那边本来有对象，C3 报 438 会把能跑的工程打崩（CI: b190_object_formal_scope）。 */
+        if (vb6_ComIsDispatchable(disp)) {
+            g_com_438_dangling = 1;
+            vb6_RaiseError(438, SysAllocString(L"Object doesn't support this property or method"));
+        }
         return;
     }
 
@@ -1323,13 +1522,24 @@ static void vb6_ComSetPropArgRcv(void* disp, const wchar_t* propName, void** arg
     if (vb6_ComLateBindIsMiss(disp)) {
         vb6_ComLateBindMiss(L"ComSetPropArg", propName, disp);
     }
-    if (!disp) { free(value_void); return; }
+    if (!disp) { vb6_ComDropPackedOne(value_void); return; }
     IDispatch* pDisp = (IDispatch*)disp;
 
-    DISPID dispid = vb6_getDispid(pDisp, propName);
+    // Fix <default-put-null>: 参数化默认成员赋值 `d("k") = v` 的代码生成把成员名发成 NULL
+    // （cgen_util_comwrite.cpp L196 的 defMemLit25），而真语义就是 DISPID_VALUE(0)：
+    // 默认成员不能按名字查（各库叫法不一）。以前 NULL 直接进 vb6_getDispid → 缓存 wcscmp
+    // 读 0x0 → 0xC0000005；现在 NULL/空名一律当场用 DISPID_VALUE。
+    // 实测（.temp/dict/MinPut.bas）：修前 S2 处 AV，修后 err=0 且 count/get 都对得上 cscript。
+    DISPID dispid = (!propName || !propName[0]) ? DISPID_VALUE : vb6_getDispid(pDisp, propName);
     if (dispid == DISPID_UNKNOWN) {
-        free(value_void);
-        fwprintf(stderr, L"vb6_ComSetPropArg: property \"%ls\" not found\n", propName);
+        vb6_ComDropPackedOne(value_void);
+        fwprintf(stderr, L"vb6_ComSetPropArg: property \"%ls\" not found\n",
+                 propName ? propName : L"(default)");
+        /* C30-11 第九十八刀 (a): 同 vb6_ComSetProp —— 438，不是静默丢（仅真 IDispatch）。 */
+        if (vb6_ComIsDispatchable(disp)) {
+            g_com_438_dangling = 1;
+            vb6_RaiseError(438, SysAllocString(L"Object doesn't support this property or method"));
+        }
         return;
     }
 
@@ -1356,9 +1566,15 @@ static void vb6_ComSetPropArgRcv(void* disp, const wchar_t* propName, void** arg
 
     HRESULT hr = vb6_ComInvoke(pDisp, dispid, DISPATCH_PROPERTYPUT, &dp, NULL, &excep, &argErr);
 
-    /* 清理: 释放索引参数的堆VARIANT和索引数组, 以及value */
-    for (int32_t i = 0; i < argc; i++) free(args[i]);
+    /* 清理: 值那一枚的内容在 rgvarg[0] (浅拷贝), 索引在 rgvarg[1..] ——
+       内容一概问 VariantClear, 结构体才 free (账 #305 §11.110 第一百二十八刀: 修前这里
+       只 free 结构体, 每一次 `d.Item(k) = 对象` 都漏一枚引用与一枚 BSTR)。 */
+    for (int32_t i = 0; i < totalArgs; i++) {
+        if (rgvarg[i].vt & VT_BYREF) continue;
+        VariantClear(&rgvarg[i]);
+    }
     free(rgvarg);
+    vb6_ComDropPackedArgs((VARIANT**)args, argc);
     free(value_void);
 
     if (FAILED(hr)) {
@@ -1380,24 +1596,33 @@ static void vb6_ComSetRefRcv(void* disp, const wchar_t* propName, void* objRef) 
     // 先把 objRef 包成 VT_DISPATCH 的 Win VARIANT, 转成 vb6_VARIANT 交给 Host_SetProp,
     // 后者落到 vb6_UC_OwnPropSet 的名字桥 (uc_hostmodel_setprop.inc)。
     /* 账 (Outlook2013 左面板 VisualTheme): 控件窗口 → 控件 IDispatch (只换控件自有成员) */
-    { void* ocxRcv = vb6_ComOcxRcvOf(disp, propName); if (ocxRcv) disp = ocxRcv; }
+    // Fix <default-put-null>: 同 vb6_ComSetPropArgRcv —— 默认成员写参引用时成员名为 NULL。
+    // 宿主/OCX 那两条分支需要名字，用 L"Item" 当默认成员名（与取值腿 vb6_ComCallObjectDefaultRcv
+    // 的旧口径一致）；真 IDispatch 则直接走 DISPID_VALUE，不按名字查。
+    const wchar_t* dispName = (propName && propName[0]) ? propName : L"Item";
+    { void* ocxRcv = vb6_ComOcxRcvOf(disp, dispName); if (ocxRcv) disp = ocxRcv; }
     if (vb6_Host_IsHostObject(disp)) {
         if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
-            fprintf(stderr, "[C3_COM] SetRef '%ls' rcv=%p -> HOST\n", propName, disp);
+            fprintf(stderr, "[C3_COM] SetRef '%ls' rcv=%p -> HOST\n", dispName, disp);
             fflush(stderr);
         }
         VARIANT winObj; VariantInit(&winObj);
         winObj.vt = VT_DISPATCH; winObj.pdispVal = (IDispatch*)objRef;
         char hin[64];
         vb6_Host_FromWinVariant(&winObj, hin);
-        vb6_Host_SetPropRef(disp, propName, hin);
+        vb6_Host_SetPropRef(disp, dispName, hin);
         vb6_Host_ClearVariant(hin);
         return;
     }
 
-    DISPID dispid = vb6_getDispid(pDisp, propName);
+    DISPID dispid = (!propName || !propName[0]) ? DISPID_VALUE : vb6_getDispid(pDisp, dispName);
     if (dispid == DISPID_UNKNOWN) {
-        fwprintf(stderr, L"vb6_ComSetRef: property \"%ls\" not found\n", propName);
+        fwprintf(stderr, L"vb6_ComSetRef: property \"%ls\" not found\n", dispName);
+        /* C30-11 第九十八刀 (a): Set 形同 Let —— 438，不是静默丢（仅真 IDispatch）。 */
+        if (vb6_ComIsDispatchable(disp)) {
+            g_com_438_dangling = 1;
+            vb6_RaiseError(438, SysAllocString(L"Object doesn't support this property or method"));
+        }
         return;
     }
 
@@ -1484,7 +1709,55 @@ void* vb6_ComCallObjectDefault(void* disp, void* args_void, int32_t argc) {
     return r;
 }
 
+/* C30-9: 「对象当标量用」—— VB6 取它的**默认成员** (DISPID_VALUE)。
+ * 与隔壁 vb6_ComCallObjectDefault 的分工就看返回值形态：
+ *   那一枚要的是**对象** (结果解包成 IDispatch，非对象档还会 ChangeType 硬套)，
+ *   这一枚要的是**值** (`Trim(rst.Fields(1))` / `CStr(obj)` 这类标量语境)。
+ * 为什么不能复用 vb6_ComCallObjectDefault: ADODB.Field 的默认成员 Value 是 BSTR，
+ * 经它会被 VariantChangeType 拧成 IDispatch —— 值当场没了。
+ * 返回堆上 VARIANT (契约同 vb6_ComCallByDispid：调用方交
+ * vb6_VariantFromComResult 吃掉)，NULL = 没有默认成员 / 不是真 IDispatch。 */
+void* vb6_ComGetDefaultValue(void* disp) {
+    if (!disp) return NULL;
+    /* 宿主伪对象 (窗体/控件槽) 没有 IDispatch 默认成员这一说：强行 Invoke(0)
+     * 会落到宿主分派里被当成 `obj(…)` 调 Item，语义不对。 */
+    if (vb6_Host_IsHostObject(disp)) return NULL;
+    /* 与 Fix 191 同一道门：接收者不是真 COM 对象时 `pDisp->lpVtbl->Invoke`
+     * 就是野指针解引用，整个进程会被一枚坏接收者带走。 */
+    if (!vb6_ComIsDispatchable(disp)) return NULL;
+    return vb6_ComCallByDispid(disp, (int32_t)DISPID_VALUE, NULL, 0);
+}
+
+/* 账 042: 默认成员的**带实参值调用** —— `v(k)` 里 v 持对象的那一支。
+ * 与 vb6_ComGetDefaultValue 两处不同: 吃实参, 而且返回的是堆上 VARIANT* 原样
+ * (不预先解成对象)。
+ * 为什么必须另开一枚: `vb6_VariantSlotIndexGet` 原先借 ComCallObjectDefault 走 ——
+ * 而那一位只答「调用结果**本身是对象**」那一档, Dictionary.Item / Fields(i) 这种
+ * 返回标量的默认成员一律答 NULL; 再套一次 GetDefaultValue (那次是**无参**
+ * DISPID_VALUE) 就交回空 —— 读数空串、Err=0, 静默错值 (b619 的 619-c/b619-h)。 */
+void* vb6_ComCallDefaultVariant(void* disp, void* args, int32_t argc) {
+    if (!disp) return NULL;
+    DISPID d = DISPID_UNKNOWN;
+    /* 与 vb6_ComCallObjectDefault 同一道 dispid 归约: 宿主对象与不可派发者
+     * 不碰 vtable; 有默认成员就用它, 没有就按名问 Item, 再不行落 DISPID_VALUE。 */
+    if (!vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
+        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
+        if (hasDefault != 1) d = vb6_getDispid((IDispatch*)disp, L"Item");
+    }
+    if (d == DISPID_UNKNOWN) d = DISPID_VALUE;
+    return vb6_ComCallByDispid(disp, (int32_t)d, args, argc);
+}
+
 void* vb6_ComGetProp(void* disp, const wchar_t* propName) {
+    /* C30-8: 菜单项代理令牌 (跨窗体 `Main.Menu_X.Prop`)。菜单项不是 IDispatch,
+     * 交给晚绑定会拿 (HMENU,id) 当 IDispatch* 解引用 ⇒ 必崩。令牌由生成码的
+     * vb6_form_ctrl_<F>_<Name>() 发 (见 vb6forms_menuproxy.c 文件头)。 */
+    {
+        void* mh = NULL; int32_t mid = 0;
+        extern int32_t vb6_MenuProxyDecode(void* p, void** hMenu, int32_t* id);
+        extern void* vb6_MenuProxyGetProp(void* hMenu, int32_t id, const wchar_t* propName);
+        if (vb6_MenuProxyDecode(disp, &mh, &mid)) return vb6_MenuProxyGetProp(mh, mid, propName);
+    }
     void* owned = NULL;
     void* r = vb6_ComGetPropRcv(vb6_ComDispViewIn(disp, &owned), propName);
     vb6_ComDispViewOut(owned);
@@ -1500,6 +1773,18 @@ void* vb6_ComGetPropArg(void* disp, const wchar_t* propName,
 }
 
 void vb6_ComSetProp(void* disp, const wchar_t* propName, void* value_void) {
+    /* C30-8: 菜单项代理令牌 —— `Main.Menu_Edit.Enabled = False` 这种跨窗体菜单写
+     * 落到这里 (cgen 对跨模块成员一律走晚绑定)。Enabled/Checked/Visible/Caption
+     * 四个属性由 vb6_MenuProxySetProp 换算成 vb6_SetMenu*; 其余属性名不接,
+     * 继续原有 COM 路径 (那时 disp 不是令牌, 不会误判)。 */
+    {
+        void* mh = NULL; int32_t mid = 0;
+        extern int32_t vb6_MenuProxyDecode(void* p, void** hMenu, int32_t* id);
+        extern int32_t vb6_MenuProxySetProp(void* hMenu, int32_t id, const wchar_t* propName, void* value_void);
+        if (vb6_MenuProxyDecode(disp, &mh, &mid)) {
+            if (vb6_MenuProxySetProp(mh, mid, propName, value_void)) return;
+        }
+    }
     void* owned = NULL;
     vb6_ComSetPropRcv(vb6_ComDispViewIn(disp, &owned), propName, value_void);
     vb6_ComDispViewOut(owned);

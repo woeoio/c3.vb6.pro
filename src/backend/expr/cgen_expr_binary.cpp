@@ -78,7 +78,18 @@ void CCodeGen::visit(BinaryExpr& node) {
             return "BSTR";
         }
         if (inferExprType(*sib) == Vb6Type::String) return "BSTR";
-        return "Long";
+        // C30-11 后记（遗留问题②）: 关系比较的对侧是**数值**时，这一侧按 Double 解封。
+        // 读数（真 VB 引擎 VBScript 作参照，宿主同一套 oleaut32 晚绑定）:
+        //   drv.TotalSize -> VarType=5 (R8), CStr=254467371008
+        //   drv.TotalSize > 0  => True      drv.TotalSize = 0  => False
+        // C3 之前这两行是 False / True —— 因为默认按 "Long" 解封，发的是
+        //   vb6_ComGetIntProp(drv, L"TotalSize") > 0
+        // 而 ComGetIntProp 内部是 VariantChangeType(VT_R8 -> VT_I4)，254 GB 截成 int32 后
+        // 落回 0（本机读数 A5/A7 就是这个形状）。VB6 的拓宽规则是 R8 胜过 I2/Long，
+        // 所以未知成员类型的关系比较按 Double 问，不再猜整数。
+        // 不受影响的两族: ① 算术运算（上面 `!isCmp88` 那句仍答 "Long"，P24-02 口径不变）;
+        // ② 早绑定成员（comGetterExpr 按 typelib 签名选 getter，根本走不到这里）。
+        return "Double";
     };
     // 账 #464 §B164: 拼接站那条判据读的是**左操作数的发码文本**（"左文本里含
     // vb6_BSTR_Concat 子串" ⇒ 发 vb6_BSTR_ConcatFree，而 ConcatFree 会放掉左操作数）
@@ -111,12 +122,54 @@ void CCodeGen::visit(BinaryExpr& node) {
        左边或右边都接住; 换道在类型合并/装箱**之前**, 下面那一整套按类型收口的逻辑照旧。 */
     left = extenderMemberReadExpr(left);
     right = extenderMemberReadExpr(right);
+    // §11.280 (第二百九十八刀): 二元算术/比较/拼接站里的**静态 Object 操作数** ——
+    // 真机 P333 十四格：`nObj`(Nothing) ⇒ **91**、`lObj`(活) ⇒ **450**，且**目标一个字都不写**
+    // （n=7 / d=7 / s="Z" / v=vt=2[7] / b=True 全部原样）。
+    // 旧形把 `void*` 直接塞进算术：`vb6_ChkLong((nObj + 1))` ⇒ C2036、`(lObj * 2)` ⇒ C2296、
+    // `vb6_Num_Div((double)(lObj), …)` ⇒ C2440（本机 K333 十四格就是这么红的）。
+    // 这里只换**值站**（报错后答 0 / 空串）；「目标不动」由赋值站的守卫兜（cgen_assign.cpp）。
+    // `Is` / `IsNot` 是对象同一性比较，两个操作数都必须是裸指针 ⇒ 一律不换。
+    if (node.op != BinaryOp::Is) {
+        const bool concat280 = node.op == BinaryOp::Concat;
+        // §11.280: 再加一道**正向证据** —— 名表里确实登记成 Object 的那一枚。
+        // 只靠 isStaticObjectVarExpr 时，类模块里的同名参数会被误判：
+        // `ucScrollbar.ctl` 的 `Property Let Value(ByVal New_Value As Long)` 被发成
+        // `vb6_ObjectScalarDouble((void*)(New_Value))`（把 Long 强转成指针）。
+        auto wrap280 = [&](const ExprPtr& e, std::string& txt) {
+            // §11.281: 裸变量、Object 数组元素 `a(i)`、返 Object 的过程调用 `F()` 都接。
+            if (!e || !isObjectValueSlot(e.get(), txt)) return;
+            txt = concat280
+                      ? ("vb6_ObjectScalarStr((void*)(" + txt + "))")
+                      : ("vb6_ObjectScalarDouble((void*)(" + txt + "))");
+        };
+        wrap280(node.left, left);
+        wrap280(node.right, right);
+    }
     // 字符串连接运算: VB6 & → vb6_BSTR_Concat / vb6_BSTR_ConcatFree
     // 嵌套Concat时用ConcatFree释放中间临时BSTR，避免内存泄漏
     // M22: 非BSTR操作数自动包装为BSTR (int→vb6_CStr(vb6_CLng(x)), double→vb6_CStr(vb6_CDbl(x)))
     if (node.op == BinaryOp::Concat) {
-        left = wrapToBSTR(left, *node.left);
-        right = wrapToBSTR(right, *node.right);
+        // §11.225 (第二百四十三刀): VB6 的 `&` 是唯一让 Null 走过去的串运算。
+        // 真机 .temp/k233p/P350/P352/P353 的四条口径:
+        //   ① 一侧 Null ⇒ 当空串 ("x" & Null ⇒ "x", err=0; Len(v & "") ⇒ 0);
+        //      改前这一侧走 wrapToBSTR ⇒ vb6_CStrLong(vb6_VariantNull()) ⇒ 94;
+        //   ② Empty ⇒ 空串 ("x" & Empty ⇒ "x"; 改前打成 "x0");
+        //   ③ **两侧都 Null ⇒ Null** (v = v & w ⇒ IsNull=True; String 目标 ⇒ 94);
+        //   ④ 其余数字/布尔/日期照 CStr ("x" & 1.5 ⇒ "x1.5", "x" & True ⇒ "xTrue")。
+        // 选哪一条只看**静态能不能是 Null** (字面量 Null / 静态档 Variant)，不看文本前缀。
+        const bool lNull225 = concatOperandCanBeNull(*node.left);
+        const bool rNull225 = concatOperandCanBeNull(*node.right);
+        if (lNull225 && rNull225) {
+            // ③ 结果可以是 Null ⇒ 交回 Variant（94 由 String 目标自己报，运算符不 raise）。
+            std::string a225 = (left.compare(0, 11, "vb6_Variant") == 0)
+                                   ? left : "vb6_VariantFromValue(" + left + ")";
+            std::string b225 = (right.compare(0, 11, "vb6_Variant") == 0)
+                                   ? right : "vb6_VariantFromValue(" + right + ")";
+            lastExpr_ = "vb6_AmpVar(" + a225 + ", " + b225 + ")";
+            return;
+        }
+        left = concatOperandToBSTR(left, *node.left);
+        right = concatOperandToBSTR(right, *node.right);
         // 账 #464 §B164 回收刀: **右操作数**若是「整枚就是一个 mint 调用」, 提成具名临时量,
         // 语句末按档收回（拼接站这一族是漏面里最大的一支: 右操作数没人放）。
         // 为什么只动右操作数: ① 左操作数的**发码文本**被下面那条「含 vb6_BSTR_Concat 子串」的
@@ -143,6 +196,22 @@ void CCodeGen::visit(BinaryExpr& node) {
         } else {
             lastExpr_ = "vb6_BSTR_Concat(" + left + ", " + right + ")";
         }
+        return;
+    }
+
+    // §11.226 (第二百四十四刀): `+` 是 **Null 传播**（与 `&` 相反）。只要任一侧能是
+    // Null（Null 字面量 / 声明成 Variant）或任一侧是 Empty 字面量，整式交 vb6_VarAddV。
+    // 必须放在下面 113g 之前：那一站只认 String 侧，对 Null 侧会发成
+    // `(double)(vb6_VariantNull())` ⇒ C2440，或把 BSTR 交给数值目标。
+    // 判据只有一枚（addNeedsVarArith226），inferExprType 问的是同一枚。
+    if (addNeedsVarArith226(node)) {
+        auto box226 = [&](const std::string& cExpr, Expr* ast) -> std::string {
+            if (cExpr.compare(0, 11, "vb6_Variant") == 0) return cExpr;
+            if (isVariantSlot(cExpr, ast)) return cExpr;
+            return "vb6_VariantFromValue(" + cExpr + ")";
+        };
+        lastExpr_ = "vb6_VarAddV(" + box226(left, node.left.get()) + ", "
+                  + box226(right, node.right.get()) + ")";
         return;
     }
 
@@ -180,6 +249,13 @@ void CCodeGen::visit(BinaryExpr& node) {
                             || isBstrCExpr113g(left));
         bool rightStr113g = (inferExprType(*node.right) == Vb6Type::String
                              || isBstrCExpr113g(right));
+        // 账 #305 §11.140 (第一百五十八刀): 这一侧**已经交回裸标量**时不是串。
+        // 撞见的形态 (`.temp/k159/p1`, `Property Get S() As String` = "101"):
+        //     n = o.S + 1  →  vb6_CStrDbl(vb6_Val(vb6_ComGetIntProp(o, L"S")) + 1)
+        // → `vb6_Val` 收 BSTR，拿到的是 int32 被当指针解 ⇒ **运行期 0xC0000005**。
+        // 读口按目标档已经把 S 折成数了，这里再把它当串读一遍就是把同一件事做两遍。
+        if (leftStr113g && isScalarComReadText(left)) leftStr113g = false;
+        if (rightStr113g && isScalarComReadText(right)) rightStr113g = false;
         bool leftNum113g = isNumericType113g(inferExprType(*node.left));
         bool rightNum113g = isNumericType113g(inferExprType(*node.right));
         bool mixStrNum113g =
@@ -188,8 +264,18 @@ void CCodeGen::visit(BinaryExpr& node) {
         if (mixStrNum113g) {
             std::string strSide = leftStr113g ? left : right;
             std::string numSide = leftStr113g ? right : left;
-            lastExpr_ = "vb6_CStrDbl(vb6_Val(" + strSide + ") + (double)("
-                      + numSide + "))";
+            // §11.227 (第二百四十五刀): String 与数值的 `+` 是**数值加法**（真机
+            // .temp/k233p/P355full E13–E17: "1" + 2 ⇒ 3、n = "1" + 2 ⇒ 3、
+            // s = "1" + 2 ⇒ "3"、"x" + 1.5 ⇒ **13**），不是「把串当 0 的 CStrDbl」。
+            // 改前这一站发 vb6_CStrDbl(vb6_Val(串) + 数) ⇒ 数值目标把 BSTR 指针交给
+            // vb6_ChkLong（运行期 6）、Variant 目标直接 C2440。
+            // 整式交 vb6_VarAddV：串侧装 BSTR 后由 oleaut32 解析（非数字交 13），
+            // 数值侧的档由 VarAdd 自己定 —— 与 VB6 同一个引擎。
+            auto box227 = [&](const std::string& cExpr) -> std::string {
+                if (cExpr.compare(0, 11, "vb6_Variant") == 0) return cExpr;
+                return "vb6_VariantFromValue(" + cExpr + ")";
+            };
+            lastExpr_ = "vb6_VarAddV(" + box227(strSide) + ", " + box227(numSide) + ")";
             return;
         }
     }
@@ -291,10 +377,31 @@ void CCodeGen::visit(BinaryExpr& node) {
                           + asUnsignedOperand(left,  *node.left,  "uint32_t") + ", "
                           + asUnsignedOperand(right, *node.right, "uint32_t") + ")";
                 return;
-            default:
-                lastExpr_ = "vb6_IntDiv(" + toLongIfVariant(left, node.left.get())
-                          + ", " + toLongIfVariant(right, node.right.get()) + ")";
+            default: {
+                // C30-10 第四十七刀: `\` 的操作数先按 VB 的**取整**口径折成整型。
+                // 真 VB6 SG09 `7.9! \ 2` = 4/Long —— 7.9 先舍到 8（不是截成 7）。
+                // C 的 `(int32_t)` 是向零截断，两者差一格；vb6_FltToLng 内部走 round()。
+                // ⚠ `Mod` 同属这一族但**没量过**（本刀不加，台账里开着），
+                //   不拿未量的口径搭车。
+                auto roundFloatOperand = [&](std::string& c, const Expr* a) {
+                    Vb6Type t = inferExprType(const_cast<Expr&>(*a));
+                    if (t == Vb6Type::Single || t == Vb6Type::Double ||
+                        t == Vb6Type::Currency || t == Vb6Type::Decimal)
+                        c = "vb6_FltToLng(" + c + ")";
+                };
+                std::string lStr = toLongIfVariant(left, node.left.get());
+                std::string rStr = toLongIfVariant(right, node.right.get());
+                roundFloatOperand(lStr, node.left.get());
+                roundFloatOperand(rStr, node.right.get());
+                std::string core = "vb6_IntDiv(" + lStr + ", " + rStr + ")";
+                // C30-10 第四十六刀: 两操作数都是 Integer 档 ⇒ 结果也是 Integer
+                // （真 VB6 F11 `7 \ 2` = 2/Integer）。除法本身仍走既有出口（零除/
+                // 舍入口径不变），外面只套一次 16 位越界检查。
+                if (isNarrowIntExpr(node.left.get()) && isNarrowIntExpr(node.right.get()))
+                    core = "vb6_ChkInt(" + core + ")";
+                lastExpr_ = core;
                 return;
+            }
         }
     }
 
@@ -326,8 +433,14 @@ void CCodeGen::visit(BinaryExpr& node) {
     // 装箱: 已经是 Variant 的直接交出去，其余按 vb6_VariantFromValue 的 _Generic 造一枚槽
     // （它自带 vb6_VARIANT 那档的恒等臂，所以两头都不用知道对方是什么）。
     auto boxVariant86 = [&](const std::string& cExpr, const Expr* astExpr) -> std::string {
-        return isVariantOperand86(cExpr, astExpr)
-                   ? cExpr : "vb6_VariantFromValue(" + cExpr + ")";
+        if (isVariantOperand86(cExpr, astExpr)) return cExpr;
+        // C30-10 第四十六刀: Integer 档的实参进 Variant 算术要装 **VT_I2**，否则
+        // `vb6_VariantFromValue` 的 _Generic 把 int 装成 VT_I4 ⇒ VarAdd 升格成 Long
+        // （真 VB6 F20 `v + 0`（v 装 Integer）= 2/Integer）。与 wrapVariantValue /
+        // boxToVariant 同一柄尺（isNarrowIntExpr）。
+        if (isNarrowIntExpr(astExpr))
+            return "vb6_VariantInt((int16_t)(" + cExpr + "))";
+        return "vb6_VariantFromValue(" + cExpr + ")";
     };
     // 账 #305 §B147: **改道那一问**吃「AST ∪ 文本」，而上面的 isVariantOperand86 刻意维持
     // 「文本 ∪ 已知变量」不变 —— 它还供着 Fix 086 那条提取 (vb6_VariantToLong(...))，那一档
@@ -336,6 +449,10 @@ void CCodeGen::visit(BinaryExpr& node) {
     // 超集 ⇒「oracle 答 Variant」必然蕴含「改道接走了、交出的是整只槽」，§B147 那一族
     // (oracle 说是槽、发码给裸标量 ⇒ 消费点既不提取也不取整) 就此按构造消失。
     auto routeOperand86 = [&](const std::string& cExpr, const Expr* astExpr) -> bool {
+        // 账 #305 §11.139: 读口已经交回裸标量 (ComGetInt/Double/LongPtrProp) ⇒ 不进
+        // Variant 算术改道。改前这里按 AST 的声明档 (Variant) 改道，却用
+        // `vb6_VariantFromValue(<int32_t>)` 装箱 ⇒ C2440（整份工程编不过）。
+        if (isScalarComReadText(cExpr)) return false;
         return isVariantOperand86(cExpr, astExpr) || isVariantType(astExpr);
     };
 
@@ -435,13 +552,48 @@ void CCodeGen::visit(BinaryExpr& node) {
 
     // Like运算: VB6 Like → vb6_Like
     if (node.op == BinaryOp::Like) {
+        // §11.262 (第二百八十刀): 任一侧可能是 Null（Null 字面量 / Variant 槽 / 同族 V 出口）
+        // ⇒ 走 vb6_LikeNullV（Null 进 Null 出）。真机 P296 A1/A2/A3 = `Null/0`；
+        // 非 Null 路径（A4/A10）仍走下面既有的 vb6_Like / vb6_LikeX，一字未动。
+        // 判据与类型 oracle 共用 likeOperandMayNull 一处；另一侧若不是槽就按 CStr 口径装箱
+        // （`1 Like Null` 的 1 也要按真值档进 VARIANT）。
+        if (likeOperandMayNull(node.left.get()) || likeOperandMayNull(node.right.get())) {
+            auto likeBoxSide = [&](Expr* e, const std::string& txt) -> std::string {
+                if (likeOperandMayNull(e)) return txt;
+                return "vb6_VariantFromValue(" + wrapToBSTR(txt, *e) + ")";
+            };
+            const std::string lb = likeBoxSide(node.left.get(), left);
+            const std::string rb = likeBoxSide(node.right.get(), right);
+            lastExpr_ = "vb6_LikeNullV(" + lb + ", " + rb + ", "
+                        + (optionCompareText_ ? "1" : "0") + ")";
+            return;
+        }
         // 账 §56.40: 两个形参都是 BSTR —— Variant 操作数整只 vb6_VARIANT 结构体
         // 递进去 = C2440 (PhotoDemon Evaluator.c 474:
         // vb6_Like(vb6_Evaluator_Eval(l), vb6_Evaluator_Eval(r)))。按上下文拆箱。
         // <vbeclipse>: Option Compare Text 模块里 Like 的大小写与字符区间都按文本形
+        // §11.236 (第二百五十四刀): 非字符串操作数要按 CStr 折成串再比 —— 真机 P375:
+        // `1 Like "1"` True、`True Like "True"` True、`"1" Like 1` True。
+        // 旧发码把 int/Boolean 直接交给 BSTR 形参 (运行期 0xC0000005)。
+        std::string ls = toStringIfVariant(left, node.left.get());
+        std::string rs = toStringIfVariant(right, node.right.get());
+        // toStringIfVariant 改写过 = 它现造了一枚 BSTR (Variant → VariantToString)；
+        // 那枚本来就归本站, 不能再交给 wrapToBSTR 折二遍。
+        const bool lFresh = (ls != left);
+        const bool rFresh = (rs != right);
+        std::string lw = lFresh ? ls : wrapToBSTR(ls, *node.left);
+        std::string rw = rFresh ? rs : wrapToBSTR(rs, *node.right);
+        const bool ownL = lFresh || (lw != ls);
+        const bool ownR = rFresh || (rw != rs);
+        if (ownL || ownR) {
+            // 现造的临时串交给 vb6_LikeX 收 (每次调用漏一枚就不是可接受的形状)。
+            lastExpr_ = std::string("vb6_LikeX(") + lw + ", " + rw + ", "
+                        + (optionCompareText_ ? "1" : "0") + ", "
+                        + (ownL ? "1" : "0") + ", " + (ownR ? "1" : "0") + ")";
+            return;
+        }
         lastExpr_ = std::string("vb6_Like") + (optionCompareText_ ? "C" : "")
-                    + "(" + toStringIfVariant(left, node.left.get())
-                    + ", " + toStringIfVariant(right, node.right.get())
+                    + "(" + ls + ", " + rs
                     + (optionCompareText_ ? ", 1" : "") + ")";
         return;
     }
@@ -452,6 +604,51 @@ void CCodeGen::visit(BinaryExpr& node) {
         node.op == BinaryOp::Le || node.op == BinaryOp::Ge) {
         Vb6Type lt = inferExprType(*node.left);
         Vb6Type rt = inferExprType(*node.right);
+        // §11.190 (第二百零七刀): Date 与 String 相比 —— VB6 把**文本折成日期序列**再比数值。
+        // 改前两侧都被 wrapToBSTR 折成字符串, 发成 vb6_StrCmp(vb6_CStrDate(d), "…"): 比的
+        // 是**格式化后的文本**, 于是真机 `.temp/k207p/p248.txt` 的 Y2 (相等) 答 0、Y3 (小于)
+        // 答 0、Y7 (与当天正午比) 答 1 —— 三条静默错值 (Y1/Y4 只是 lexicographic 恰好对)。
+        // 文本侧用 vb6_DateVal (账 #417 的唯一日期解析入口, 解析不了就抛 13), 数值侧原样。
+        bool lDate190 = (lt == Vb6Type::Date);
+        bool rDate190 = (rt == Vb6Type::Date);
+        // 「这格是 Date 吗」不能只问 inferExprType: 数组元素 (`q(0)`) 那一形答 Variant,
+        // 于是一条腿漏掉 (真机 Y3 改前/改后都答 0)。元素档仍然只问既有那两张表:
+        // 裸名数组问 arrayElemTypes_, UDT 成员问 inferUdtFieldVb6Type (它同时给 isArray)。
+        auto isDateOperand190 = [&](Expr* e) -> bool {
+            if (!e) return false;
+            if (inferExprType(*e) == Vb6Type::Date) return true;
+            if (e->kind == ASTNodeKind::IndexOrCallExpr) {
+                const auto& ic = static_cast<const IndexOrCallExpr&>(*e);
+                if (ic.callee && ic.callee->kind == ASTNodeKind::IdentifierExpr) {
+                    auto it = arrayElemTypes_.find(Symbol::toLower(
+                        static_cast<const IdentifierExpr&>(*ic.callee).name));
+                    return it != arrayElemTypes_.end() && it->second == Vb6Type::Date;
+                }
+                if (ic.callee && (ic.callee->kind == ASTNodeKind::MemberAccessExpr
+                                  || ic.callee->kind == ASTNodeKind::WithMemberExpr)) {
+                    bool isArr190 = false;
+                    return inferUdtFieldVb6Type(ic.callee.get(), &isArr190) == Vb6Type::Date
+                           && isArr190;
+                }
+                return false;
+            }
+            if (e->kind == ASTNodeKind::MemberAccessExpr
+                || e->kind == ASTNodeKind::WithMemberExpr) {
+                bool isArr190 = false;
+                return inferUdtFieldVb6Type(e, &isArr190) == Vb6Type::Date && !isArr190;
+            }
+            return false;
+        };
+        if (!lDate190) lDate190 = isDateOperand190(node.left.get());
+        if (!rDate190) rDate190 = isDateOperand190(node.right.get());
+        bool lStr190 = (lt == Vb6Type::String);
+        bool rStr190 = (rt == Vb6Type::String);
+        if ((lDate190 && rStr190) || (lStr190 && rDate190)) {
+            std::string dl190 = lStr190 ? ("vb6_DateVal(" + left + ")") : left;
+            std::string dr190 = rStr190 ? ("vb6_DateVal(" + right + ")") : right;
+            lastExpr_ = "(-((" + dl190 + ") " + mapBinaryOp(node.op) + " (" + dr190 + ")))";
+            return;
+        }
         if (lt == Vb6Type::String || rt == Vb6Type::String) {
             // 两侧都需要是BSTR: 非BSTR端用wrapToBSTR转换
             if (lt != Vb6Type::String) left = wrapToBSTR(left, *node.left);
@@ -468,7 +665,10 @@ void CCodeGen::visit(BinaryExpr& node) {
             }
             // <vbeclipse>: 本模块 Option Compare Text ⇒ 走恒文本入口 vb6_StrCmpT
             // (VB6 的比较模式是按模块的编译期属性, 不能靠进程唯一的全局)
-            lastExpr_ = "(-(vb6_StrCmp" + std::string(optionCompareText_ ? "T" : "")
+            // §11.233 (第二百五十一刀): 二元那一档改走 vb6_StrCmpL —— 按真实长度比,
+            // 内嵌 NUL 不当串尾 (真机 P364b: `"a" = "a" & Chr$(0)` False)。
+            // Text 那一档维持 vb6_StrCmpT (NUL 下的文本口径未量, 不顺手改)。
+            lastExpr_ = "(-(vb6_StrCmp" + std::string(optionCompareText_ ? "T" : "L")
                         + "(" + left + ", " + right + ") " + cmpOp + "))";
             return;
         }
@@ -891,7 +1091,7 @@ void CCodeGen::visit(BinaryExpr& node) {
             // vb6_VariantFromValue 包装 —— 它按"值指针"解释 void* 得 VT_EMPTY,
             // 使 `If coll.Item(i) <= 0` 恒真 (TreeMaps 所有值被判 <=0 而写成 0.0001,
             // 蓝色梯度消失)。COM 结果必须走 vb6_VariantFromComResult 解引用。
-            auto wrapOperand132 = [&](const std::string& e) -> std::string {
+            auto wrapOperand132 = [&](const std::string& e, Expr* ast) -> std::string {
                 if ((e.find("vb6_ComCall(") != std::string::npos
                      || e.find("vb6_ComCallByDispid(") != std::string::npos)
                     && e.find("vb6_VariantFromComResult(") == std::string::npos)
@@ -899,6 +1099,10 @@ void CCodeGen::visit(BinaryExpr& node) {
                 if (e.find("vb6_VariantFromComResult(") != std::string::npos
                     || e.find("vb6_VariantFromValue(") != std::string::npos)
                     return e;
+                // §11.191 (第二百零八刀): Date 侧必须装成 **VT_DATE**。旧法用 FromValue(_Generic)
+                // 把 double 装成 VT_R8, RTL 就按「数值恒小于字符串」比 ⇒ 真机 Z1/Z2/Z8 全反。
+                if (ast && inferExprType(*ast) == Vb6Type::Date)
+                    return "vb6_VariantDate(" + e + ")";
                 return "vb6_VariantFromValue(" + e + ")";
             };
             // 账 #238: 取址之前还要问"这个名字是不是 vb6_VARIANT 那份存储" —— 判据在一处
@@ -906,10 +1110,10 @@ void CCodeGen::visit(BinaryExpr& node) {
             // 的地址当 vb6_VARIANT* 递进 RTL 会按 VARIANT 布局读一个 8 字节标量。
             std::string leftAddr = (isLvalue(left) && cmpOperandMayTakeAddr(left, node.left.get()))
                 ? ("&" + left)
-                : ([&]{ std::string tmp = "_vcmp_" + std::to_string(vcmpCounter_++); c_.emitLine("vb6_VARIANT " + tmp + " = " + wrapOperand132(left) + ";"); return "&" + tmp; }());
+                : ([&]{ std::string tmp = "_vcmp_" + std::to_string(vcmpCounter_++); c_.emitLine("vb6_VARIANT " + tmp + " = " + wrapOperand132(left, node.left.get()) + ";"); return "&" + tmp; }());
             std::string rightAddr = (isLvalue(right) && cmpOperandMayTakeAddr(right, node.right.get()))
                 ? ("&" + right)
-                : ([&]{ std::string tmp = "_vcmp_" + std::to_string(vcmpCounter_++); c_.emitLine("vb6_VARIANT " + tmp + " = " + wrapOperand132(right) + ";"); return "&" + tmp; }());
+                : ([&]{ std::string tmp = "_vcmp_" + std::to_string(vcmpCounter_++); c_.emitLine("vb6_VARIANT " + tmp + " = " + wrapOperand132(right, node.right.get()) + ";"); return "&" + tmp; }());
             lastExpr_ = "(vb6_VarCmp" + cmpFn + "(" + leftAddr + ", " + rightAddr + "))";
             return;
         }
@@ -1161,13 +1365,19 @@ void CCodeGen::visit(BinaryExpr& node) {
                           + asUnsignedOperand(left,  *node.left,  "uint32_t") + ", "
                           + asUnsignedOperand(right, *node.right, "uint32_t") + ")";
                 return;
-            default:
+            default: {
                 // 账 §56.40: (int32_t)(x) 对 vb6_VARIANT 结构体是 C2440
                 // (PhotoDemon Evaluator.c 494: (int32_t)(vb6_Evaluator_Eval(l))) ——
                 // 按上下文拆箱, 与整除那一路 (Fix 084o) 同一枚 toLongIfVariant。
-                lastExpr_ = "vb6_Num_Mod(" + toLongIfVariant(left, node.left.get())
+                std::string core = "vb6_Num_Mod(" + toLongIfVariant(left, node.left.get())
                           + ", " + toLongIfVariant(right, node.right.get()) + ")";
+                // C30-10 第四十六刀: 与 `\` 同一条 —— 两侧 Integer 档 ⇒ 结果 Integer
+                // （真 VB6 F12 `7 Mod 2` = 2/Integer）。
+                if (isNarrowIntExpr(node.left.get()) && isNarrowIntExpr(node.right.get()))
+                    core = "vb6_ChkInt(" + core + ")";
+                lastExpr_ = core;
                 return;
+            }
         }
     }
 
@@ -1191,6 +1401,36 @@ void CCodeGen::visit(BinaryExpr& node) {
     };
     if (relOps092v.count(op)) {
         lastExpr_ = "(-(" + left + " " + op + " " + right + "))";
+    } else if ((node.op == BinaryOp::Add || node.op == BinaryOp::Sub
+                || node.op == BinaryOp::Mul)
+               && isNarrowIntExpr(node.left.get()) && isNarrowIntExpr(node.right.get())) {
+        // C30-10 第四十六刀: VB6 的 Integer ⊕ Integer 仍是 **Integer**，而且**每一步**
+        // 越界即错误 6（真 VB6 F05 30000+30000 / F07 200*200 / F08 30000*2 / F19 同 F05）。
+        // C 侧 int16 参与运算会被提成 int ⇒ 结果悄悄变 Long，`(int16_t)` 硬截又会静默回卷；
+        // 这里显式抬到 int32 算（int16×int16 ≤ 2^30，中间量不会先溢出），再交
+        // vb6_ChkInt 收回 16 位 ——— vb6_OvfChk 越界就 vb6_RaiseError(6)。
+        lastExpr_ = "vb6_ChkInt((int32_t)(" + left + ") " + op + " (int32_t)(" + right + "))";
+    } else if ((node.op == BinaryOp::Add || node.op == BinaryOp::Sub
+                || node.op == BinaryOp::Mul || node.op == BinaryOp::Div)
+               && inferExprType(node) == Vb6Type::Single) {
+        // C30-10 第四十七刀: Single 档的**每一步**都在 32 位浮点里做。真 VB6 读数：
+        //   SG15 `16777216! + 1!` = 1.677722E+07（仍是 16777216，24 位尾数已溢）
+        //   SG16 `1.1! * 3` = 3.3（Single 的 7 位有效数字，不是 3.3000000000000003）
+        // C 侧裸发会把两侧提成 double（整数操作数也提），多出来的尾数就是与 VB6 的差。
+        // 两侧都显式落回 float，结果再收一次 —— 与 vb6_CStrSingle / VT_R4 装籍同一档。
+        lastExpr_ = "(float)((float)(" + left + ") " + op + " (float)(" + right + "))";
+    } else if ((node.op == BinaryOp::Add || node.op == BinaryOp::Sub
+                || node.op == BinaryOp::Mul)
+               && inferExprType(node) == Vb6Type::Currency) {
+        // 账 #305 §11.163 (第一百八十刀): VB6 的 Currency 中间量**每一步都圈**到 4 位。
+        // 真机 P183 (.temp/k180p):
+        //   T4 `(c + 0.00004) * 2`  -> 20.247   （不圈中间量我们发 20.2471）
+        //   T8 `c + 0.00004 + 0.00004` -> 10.1235（我们发 10.1236）
+        // 而 Double 段的链不圈 (T1/T3/T5/T6 两边相同)。所以判据只看**本节点的结果类型**:
+        // 只有 inferExprType(node)==Currency 的 + - * 才套一次 vb6_CCur; Div/Pow 恒
+        // Double, 不进这一支。折数仍只问 RTL 那一位主人 (不手写 round)。
+        // 嵌套时内层先圈, 外层再圈 —— 与 VB6 逐步圈的可观察结果一致 (幂等)。
+        lastExpr_ = "vb6_CCur((" + left + " " + op + " " + right + "))";
     } else {
         lastExpr_ = "(" + left + " " + op + " " + right + ")";
     }

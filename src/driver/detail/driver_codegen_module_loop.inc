@@ -135,6 +135,11 @@
         // 参考二进制 (Codejock GUISample.exe) 的 SaveSetting(App.Title, ...) 键就是
         // exe 名, 编译产物要与参考运行的持久化状态同键才能表现一致。
         cgen.setProjectTitle(appTitleSeed());
+        cgen.setProjectName(vbpProjectName_);
+        // 第387格: App 作为真对象后，版本与信息串从 .vbp 递进去（入口点播种）。
+        cgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
+        cgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
+                               verLegalCopyright_, verLegalTrademarks_, verComments_);
         cgen.setStartupObject(startupObject);      // Fix 142: 启动对象 (入口点归属模块)
         cgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086: 跨模块常量内联
         cgen.setDesignerFiles(&frmFiles_);  // Fix 112: 工程内 UserControl 设计器描述
@@ -146,11 +151,15 @@
         cgen.setComMode(options.comMode);
         cgen.setComManifest(options.comManifest);
         cgen.setStaticModuleVarNames(&dupModuleVarNames);  // Fix 093b: 撞名模块级变量转 static
+        cgen.setShadowModuleVarNames(&shadowModuleVarNames);  // 富贵竹 FIX-004: 非 Public 副本影子名+宏
         cgen.setInterfaceImplementers(&ifaceImplementersMap);  // P6.4+: 接口唯一实现类映射
         cgen.setInterfaceAllImplementers(&ifaceAllImplementersMap);  // Fix <vbeclipse>: 接口全部实现类 (桩分派用)
         cgen.setLegacyIfaceShapes(&legacyIfaceShapeMap);  // 账 #305 新账 #464: legacy 接口槽表的形状归接口自己定
         cgen.setClassChainRegistry(&classes_);  // tB 类继承 (B07b): stage 2.8 只读链登记表
         cgen.setProjectClassNames(&projectClassNames);  // 工程级类名表 (不受同名成员遮蔽)
+        cgen.setClassDefaultMembers(&classDefaultMembers);  // 账 #611: 工程类 VB_UserMemId=0 默认成员
+        // §11.285 续: 带必填参数的默认成员名单 —— 裸读 `v = obj` 那一站答 449。
+        cgen.setClassDefaultMemberNeedsArgs(&classDefaultMemberNeedsArgs);
         cgen.setProjectCoclassNames(&projectCoclassNames);  // 账 #305 §B187: 装箱腿问"这类在 coclass 表里有没有一行"
         cgen.setProjectImplementedNames(&projectImplementedNames);  // 账 #305 §B189 第二档: 接口视图那一族不许按声明档折 TypeName
         cgen.setInterfaceRegistry(&ifaces_);  // tB Interface 契约 (B04): stage 2.7 只读登记表
@@ -158,6 +167,8 @@
         cgen.setViaRegistry(&vias_);          // tB 委托式实现 (B10): stage 2.7 Pass D 裁决表
         cgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
         cgen.setClassFieldKindMap(&classFieldKindMap);  // 账 #305 §B168/§B169: 工程级「类 → 标量字段 → 声明档」表
+        cgen.setClassNewFieldMap(&classNewFieldMap);   // 第392格: 「类 → As New 字段 → 目标类名」表 (字段直读的惰性实例化)
+        cgen.setClassComNewFieldMap(&classComNewFieldMap);  // 第398格: 「类 → 外部 COM As New 字段 → COM 类型名」表 (With 接收者惰性构造)
         cgen.setClassMemberArrayMap(&classMemberArrayMap);  // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (只运语法, 档位在出口里映射)
         cgen.setTargetArch(options.arch);            // ai/vb-asm-extension-spec: Asm 块仅 x64
         // 账 §56.52: 裁剪的判据**不再**由 driver 用 AST 扫描提供 —— 那份名单漏类型引用

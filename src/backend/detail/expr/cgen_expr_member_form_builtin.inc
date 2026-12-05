@@ -47,7 +47,19 @@
     // 注: form HWND 不是真正的 IDispatch*, 第 3 档是编译 stub (使 MSVC 接受代码); 真正的
     // 运行时正确性需要为 Form 实现专门的 IDispatch 或在 RTL 中添加专用 Form-属性
     // 辅助函数 (vb6_GetFormScaleWidth / vb6_MoveForm 等) — 留待后续 fix.
-    if (node.object && node.object->kind == ASTNodeKind::MeExpr && isFormModule_ && !knownFormName_.empty()) {
+    // 第三百七十三刀: `Form1.P1 (...)` —— 窗体自己的名字就是本窗体默认实例，
+    // 与 `Me.P1` 同一个语义（VB6 里 `Form1.X` 与 `Me.X` 等价）。这里只把判据放宽，
+    // 下面整段（控件槽 / 自有 Sub·Function / 窗口属性 / COM 兜底）原样共用。
+    bool selfFormObj373 = node.object && node.object->kind == ASTNodeKind::MeExpr;
+    if (!selfFormObj373 && node.object
+        && node.object->kind == ASTNodeKind::IdentifierExpr
+        && !isClassModule_) {
+        auto& sfId373 = static_cast<IdentifierExpr&>(*node.object);
+        selfFormObj373 = Symbol::toLower(sfId373.name) == Symbol::toLower(moduleName_)
+                      || (!knownFormName_.empty()
+                          && Symbol::toLower(sfId373.name) == Symbol::toLower(knownFormName_));
+    }
+    if (selfFormObj373 && isFormModule_ && !knownFormName_.empty()) {
         // 构造 form 的 HWND C 表达式: vb6_hwnd_<FormName> (保持原始大小写)
         std::string formHwnd;
         auto itOrig = knownFormControlOriginalNames_.find(knownFormName_);
@@ -149,9 +161,20 @@
             // 账 #305 第320刀 (账 #592): App.Title 是 .vbp 的 Title（VB6 里运行期还可写），
             // 不是 EXE 名。真值住在 RTL 那一格 `vb6_SetAppTitle`（入口点按本工程标题播种）。
             if (memLower == "title") { lastExpr_ = "vb6_App_Title()"; return; }
-            if (memLower == "major") { lastExpr_ = "0"; return; }
-            if (memLower == "minor") { lastExpr_ = "0"; return; }
-            if (memLower == "revision") { lastExpr_ = "0"; return; }
+            // 第387格: 版本三档以前硬编码 `0` —— 真机读的是 .vbp 的 MajorVer/MinorVer/RevisionVer
+            // (VB6Mini 实测 MajorVer=1/MinorVer=2/RevisionVer=3 ⇒ 1.2.3)。改问运行期那一格（入口点播种）。
+            if (memLower == "major") { lastExpr_ = "vb6_App_Major()"; return; }
+            if (memLower == "minor") { lastExpr_ = "vb6_App_Minor()"; return; }
+            if (memLower == "revision") { lastExpr_ = "vb6_App_Revision()"; return; }
+            // 第387格: App 的信息串族 —— 以前没有任何出口, 落到 `(void*)0.CompanyName`
+            // = C2059「数字上的错误后缀」(VBMAN 的 Common 里只有 Version/Path，但同族语料会踩)。
+            if (memLower == "logpath") { lastExpr_ = "vb6_App_LogPath()"; return; }
+            if (memLower == "companyname") { lastExpr_ = "vb6_App_CompanyName()"; return; }
+            if (memLower == "productname") { lastExpr_ = "vb6_App_ProductName()"; return; }
+            if (memLower == "filedescription") { lastExpr_ = "vb6_App_FileDescription()"; return; }
+            if (memLower == "legalcopyright") { lastExpr_ = "vb6_App_LegalCopyright()"; return; }
+            if (memLower == "legaltrademarks") { lastExpr_ = "vb6_App_LegalTrademarks()"; return; }
+            if (memLower == "comments") { lastExpr_ = "vb6_App_Comments()"; return; }
             // Fix 056b: App.ThreadID - 当前线程ID (windows.h 已包含)
             if (memLower == "threadid") { lastExpr_ = "(int32_t)GetCurrentThreadId()"; return; }
             // Fix 086: 补齐 App.LogMode / App.LogEvent (ToolsIDE/clsSubClass 引用)
@@ -268,6 +291,15 @@
             std::string extReadFn = getControlPropReadFn(FrmControlType::Form, node.memberName);
             if (!extReadFn.empty()) {
                 lastExpr_ = extReadFn + "(" + extFormHwnd + ")  /* external form prop */";
+                return;
+            }
+            // 第三百五十八刀: `Form1.Font` —— 窗体外的窗体字体。VB6 里 Form 的 Font 是
+            // StdFont 对象; 控件那一侧早已发 vb6_ComGetObjectProp(hwnd, L"Font") 拿到
+            // 字体代理 (链上的 .Size/.Name 由 ComGetProp 的字体臂应答), 但窗体这张白名单
+            // 里没有 Font —— 发码退化成裸 `Font.Size` (实测 M1.c: `vb6_CStr(... Font.Size)`
+            // → C2065 "Font": 未声明的标识符, 工程直接编不过)。并进同一条对象出口即可。
+            if (memLower == "font") {
+                lastExpr_ = "vb6_ComGetObjectProp(" + extFormHwnd + ", L\"Font\")  /* external form font */";
                 return;
             }
             // 账 #305 第三百三十一刀: MDIForm 的 ActiveForm (活动子窗体, 对象型内建
@@ -562,10 +594,17 @@
             // 不认这条就落 COM 晚绑定 `vb6_ComGetProp((*lv), L"hWnd")` —— 拿
             // vb6_ComIface_IListView* 当 IDispatch 用 (extlist CStopWatch/LVSortK 实测:
             // hWnd 读到 Empty ⇒ 后续 SendMessage 全打 0)。
-            if (listViewSlotVars_.count(objLower)) {
+            if (listViewSlotVars_.count(objLower)
+                && !knownFormControls_.count(objLower)) {
                 std::string readFnLv = getControlPropReadFn(FrmControlType::ListView, node.memberName);
                 if (!readFnLv.empty()) {
-                    lastExpr_ = readFnLv + "((void*)" + objLower + ")  /* ListView slot param */";
+                    // 形参/局部 `lv As ListView` 在 C 侧是 `vb6_ComIface_IListView**`
+                    // (调用点传的是 `&vb6_hwnd_ListView1` —— **槽地址**, 不是 HWND)。
+                    // 早先直接交 `(void*)lv` 会让 vb6_GetControlHwnd 拿到槽地址、
+                    // IsWindow/OcxHost 双失败 → 回 NULL, SendMessage(NULL,…) 静默无效
+                    // (LVStyles 的 FullRowSelect/GridLines 勾选全部不生效就是这个)。
+                    // 解引用一次拿到的才是槽里的那个句柄/控件对象。
+                    lastExpr_ = readFnLv + "((void*)(*(void**)" + objLower + "))  /* ListView slot param */";
                     return;
                 }
             }

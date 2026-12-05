@@ -79,19 +79,21 @@ Public Sub Main()
     Debug.Print "N2-twoarg-long=" & InStr(hay, nLong)
     Debug.Print "N5-start-lit=" & InStr(2, hay, 7)
     Debug.Print "N6-start-long=" & InStr(2, hay, nLong)
-    Debug.Print "N13-cmp-long=" & InStr(hay, nLong, vbTextCompare)
+    ' §11.263 (第二百八十一刀): 这里是三参形，首参 hay 是串 ⇒ 真机 P299 说它是 Start 位
+    ' （CLng(hay) = 13），所以显式写 1 才是「文本比」那一形。
+    Debug.Print "N13-cmp-long=" & InStr(1, hay, nLong, vbTextCompare)
     Debug.Print "N14-start-cmp-long=" & InStr(2, hay, nLong, vbTextCompare)
 
     ' Variant needles: the raw half, and the values must not move either way.
     Debug.Print "N3-twoarg-varstr=" & InStr(hay, vStr)
     Debug.Print "N4-twoarg-varnum=" & InStr(hay, vNum)
     Debug.Print "N7-start-varstr=" & InStr(2, hay, vStr)
-    Debug.Print "N8-cmp-varstr=" & InStr(hay, vStr, vbTextCompare)
+    Debug.Print "N8-cmp-varstr=" & InStr(1, hay, vStr, vbTextCompare)
     Debug.Print "N10-start-cmp-varstr=" & InStr(2, hay, vStr, vbTextCompare)
 
     ' witnesses that the answers are not just "anything non-zero"
     Debug.Print "N15-miss=" & InStr(hay, vMiss)
-    Debug.Print "N16-bin-vs-text=" & InStr(hay2, "def") & "|" & InStr(hay2, "def", vbTextCompare)
+    Debug.Print "N16-bin-vs-text=" & InStr(hay2, "def") & "|" & InStr(1, hay2, "def", vbTextCompare)
 
     ' leak windows: 20000 calls with a Variant needle minus the same loop with a String
     ' needle. The shipped compiler measured 753664 bytes there (38 B per call); the fix

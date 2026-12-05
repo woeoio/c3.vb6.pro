@@ -36,7 +36,14 @@ param(
     # ai/030 T30-B(本地先行): 传了这个开关, 套件里每次**真实构建**才带 --incremental。
     # 不传时 @IncArg 是空数组, 命令行逐字不变 (空数组 splat 的透明性单独验过: 输出与退出码都不动)。
     # 默认路径 = 今天的默认路径。
-    [switch]$Incremental
+    [switch]$Incremental,
+    # 账 #305 工具刀 (2026-11-25, 不占刀号): GUI/像素用例从**阻塞门**里拿出来。
+    # 那一族靠 CopyFromScreen 抳真桌面 (拿不到就 SKIP)、跟单实例主窗互抢、
+    # 判据是墨水计数/几何 (DPI/主题/字体版本一动就漂) —— 当阻塞门用就是拿环境
+    # 噪声当回归信号。传了这个开关: vbp 分片里不再调 Invoke-GuiVbpTable,
+    # 也不再计 GUI 用例的格数; 它们跑在 CI 的 gui 那只**不阻塞**的 job 里
+    # (-Category gui)。本地默认路径不变 (不传 = 照旧跑)。
+    [switch]$SkipGui
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -265,6 +272,17 @@ if ($StaticShardTotal -gt 1) {
 # (中文/日文/韩文/英文四语种; 覆盖 WriteConsoleW 那条与“控制台代码页”那条字节路)。
 . (Join-Path $PSScriptRoot "console_enc.ps1")
 
+# === ODBC 驱动是否注册 ===
+# Adodc / DataGrid 夹具（C30-5）的底座是 ACE（Microsoft Access Database Engine），
+# 它是一个**外装的** ODBC 驱动，GitHub runner 上一般没有。缺失时真实现场是
+# `AD3-open=0` + 碰 `Recordset` 抛 438（不是产品回归）⇒ SKIP，不许降级成 PASS。
+# 视图与 Test-ComRegistered 同口径：32 位程序读 WOW6432Node。
+function Test-OdbcDriver {
+    param([string]$Name, [string]$Arch = "")
+    $view = if ($Arch -eq "x86") { "WOW6432Node\" } else { "" }
+    return (Test-Path -Path ("HKLM:\SOFTWARE\" + $view + "ODBC\ODBCINST.INI\" + $Name))
+}
+
 # === COM 测试前: 检查相关 COM 组件是否已注册 ===
 # 仅当所需的 COM 组件已注册时, 才执行对应的 COM 测试 (例如 VBMANLIB)
 # 若所需 COM 组件缺失: 相关用例 SKIP 而非 FAIL
@@ -306,6 +324,118 @@ function Test-DiStubCensus {
     }
 }
 
+# === 静态对表: di 桩签名 ↔ C3 的 Declare→C 映射 (账 #610 第342刀) ===
+# 判据在 scripts/check_di_stub_boolean_map.ps1。为什么要这道:
+#   di 桩定义与 C3 生成的 extern 原型**分处两个翻译单元** ⇒ 链接期不检查类型 ⇒
+#   签名不一致时既不报错也不红, 只是 x86 stdcall 下参数宽度错位 (行为错, 运行时才炸)。
+#   本刀补的 vb6_di_AttachThreadInput / vb6_di_IsIconic 正好踩在这条缝上:
+#   上游 FIX-006 文档给的是 intptr_t 全形, 本项目 C3 实际生成 int16_t (Boolean 档)。
+# 解释器口径同 Test-DiStubCensus: 优先 pwsh, 没有就退回 Windows PowerShell, 不许自废。
+function Test-DiStubBooleanMap {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] di_stub_boolean_map ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_di_stub_boolean_map.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+# === 静态对表 + 两腿 emit: 内建 Scripting 签名表 (C30-11 第十二刀) ===
+# 判据在 scripts/check_builtin_com_sigs.ps1。为什么要这道:
+#   内建表只在「这台机器没有 scrrun 类型库」时生效。签名差一档（Boolean 写成 Long）
+#   不会让任何静态检查红，只会让无库的机器发出另一发调用（ComCallBool ⇄ ComCallInt），
+#   运行期表现为 VarType/CStr 与有库时不同。所以除了数成员，还要拿一份探针
+#   在「默认」与 C3_TEST_NO_SCRRUN_TLB=1 两种编译下逐字节对 emit。
+function Test-BuiltinComSigs {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] builtin_com_sigs ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_builtin_com_sigs.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+# === 静态对表: ByVal String 副本的释放闭环 (账 #610 第343刀) ===
+# 判据在 scripts/check_byval_str_copy.ps1。为什么要这道:
+#   副本释放是**运行期**行为 (堆), 形状门 (只哈希 --emit-c 的 stdout) 看不见;
+#   而「出口释放带不带判等」「两轮发还是单轮发」「Function 侧有没有误 free」
+#   这几格形状门一个字都不管 ⇒ 必须有静态哨兵逐字钉住。
+#   ⚠ Function 侧零回归这一格**必须按过程作用域**判 (切函数体) —— 同一份产物里
+#   Sub 侧必然有那枚副本变量, 整文件 grep 判会恒红。
+# 解释器口径同 Test-DiStubCensus: 优先 pwsh, 没有就退回 Windows PowerShell, 不许自废。
+function Test-ByValStrCopy {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] byval_str_copy ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_byval_str_copy.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+# === 静态对表: VT_ARRAY|VT_VARIANT 入站档 (账 #610 第344刀) ===
+# 判据在 scripts/check_var_arr_inbound.ps1。为什么要这道:
+#   形状门只哈希 --emit-c 的 stdout => **RTL 内部**改了什么它一个字都不管;
+#   这一刀改的正是 RTL 内部 (逐枚深拷贝那一支) => 没有静态哨兵就只剩真 COM 客户端
+#   在场时才有证人。哨兵是兜底: 有人把逐枚那一支删掉/改回 memcpy => 立刻红。
+# 解释器口径同 Test-DiStubCensus: 优先 pwsh, 没有就退回 Windows PowerShell, 不许自废。
+function Test-VarArrInbound {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] var_arr_inbound ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_var_arr_inbound.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+# === 静态对表: MouseEnter/MouseLeave 数组档派发与定义侧同源 (账 #610 第345刀) ===
+# 判据在 scripts/check_mouse_enter_index.ps1。为什么要这道:
+#   形状门只哈希 --emit-c 的 stdout => 看得见"发码变了", 看不见"定义与派发是否自洽"。
+#   本刀修的正是自洽性 (定义 int16_t* INDEX vs 派发 int16_t 值) => 只有逐字钉住派发形态才抓得到。
+# 解释器口径同 Test-DiStubCensus: 优先 pwsh, 没有就退回 Windows PowerShell, 不许自废。
+function Test-MouseEnterIndex {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] mouse_enter_index ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_mouse_enter_index.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 # === 静态对表: .vbp 夹具 census (每个夹具都必须入册) ===
 # 判据与基线都在 scripts/check_vbp_fixture_census.ps1 + scripts/vbp_fixtures_unregistered.txt。
 # 由来 (2026-10-06, 与上面那条 di_stubs_census 是同一件事的两面):
@@ -437,15 +567,25 @@ function Get-RunBudgetSec {
 # 值 = 精确条数 (不是开关: 多一条少一条都红 —— 「负控必须恰好响一次」本身就是判据)。
 $LateBindMissAllow = @{
     'B446' = 1        # tests/b446_latebind —— 负控: Nothing 接收者必须恰好响一次
-    # 下面三行是**已知缺口**的精确条数 (不是「可以随便漏」的白名单) ——
+    # 下面那一行（B190）是**已知缺口**的精确条数 (不是「可以随便漏」的白名单) ——
     # 每一行都要写清是哪个缺口、哪几处、为什么这一刀不修。
     # 条数一变就红 ⇒ 逼着人回来改数字并说明 (门 #40495973903 四条红的归因)。
-    # 账 #412: 工程类实例经 As Object 形参 => 无 IDispatch (kind=notdispatchable)。
-    # 4 处缺口, 每处各响两行 (DispView 那一档 + ComGetProp 那一档) ⇒ 精确 8 行。
-    # 旧值 4 是「缺口处数」, 后来 RTL 把接收者视图那半也打了标记, 行数翻倍而表没跟。
-    'B190' = 8
-    'czFormDemo' = 3 # 控件的 Font 伪对象还没实现 => txtEmbed.Font 为空 (kind=null)
-    'Proyecto1' = 67 # VB6 内建运行时对象没有 IDispatch 包器: 45 x Collection.Add + 22 x StdFont.Size (kind=null)
+    # 第一百一十八刀 (§B217): B190 8 -> 0（条目删掉 = 期望恰 0）。
+    # 旧读数 8 = 4 处缺口 × 2 行（DispView + ComGetProp）：`As Object` 形参收工程类实例时
+    # 发的是裸 `vb6_cls_B190A*`，vb6_ComIsDispatchable 判否 ⇒ kind=notdispatchable。
+    # 本刀把「可装箱」与「可对外创建」拆成两条判据（Symbol::isLateBindClass），
+    # 缺省 Instancing 的类也占一行 desc（progId 空 ⇒ 不注册），装箱腿这才敢包。
+    # 本机 x86 实测：8 -> 0；同一产物 12 个探针值全部落成
+    # P3/P4 A1、P9/P10 A-label、P6 Nothing、P7/P8/P11/P12 B190A/B190B。
+    # 同族 9 个夹具（b168..b173/b183/b184/b190_memberarray）本机也全绿、miss=0。
+    # 第一百一十六刀 (§11.98): Proyecto1 23 -> 0 / czFormDemo 3 -> 0（条目删掉 = 期望恰 0）。
+    # 两条旧读数的原形（都是宿主 Font 臂恒交 Empty，接收者 NULL）：
+    #   Proyecto1 23 条 = site=ComGetProp  name="Size"  disp=0  —— Charts2020/ClsResizer.cls:107
+    #                    `CallByName(oCtrl, "Font", VbGet).Size`
+    #   czFormDemo 3 条 = site=ComSetProp name="Name"/"Size"/"Bold" disp=0 —— txtEmbed.Font
+    # 本机 x86 同一产物、同样跑 8~10 秒实测：旧编译 23 / 3，新编译 0 / 0。
+    # 旧的 67 -> 23（第一百一十四刀）也跟着这轮出完：45 x Collection.Add 已在 §11.96 真落地。
+    # 当天 CI 实测读数 (Charts2020.err): miss=23 且 name 分组只有 "Size" 一项, 一个 Add 也没有。
     # GUISample 本机验收 (-Category guisample, 不入 CI 判据) 实测基线。
     # 旧值 3: ① CommandBars.EnableGroups ② 全局 Workspace.Flags ③ CommandBars.RefreshColors。
     # 2026-11-04 TabWorkspace 那条接通后 (ShowTabWorkspace 返回真对象, 不再是 Nothing),
@@ -767,17 +907,87 @@ $script:GuiCases = @(
     @{ Name = "ctrlsstab";        Vbp = "$Tests\ctrlsstab\CtrlSSTab.vbp"; Mode = "self";
        WindowTitle = "CtrlSSTab"; Needles = $guiTsNeedles },
     # TeeChart Pro v5 官方示例 (厂商源码已复制进 tests\TeeChartChartDisplay, 不依赖本机安装路径)。
-    # OCX 是 32 位 ⇒ 整工程只能 --arch x86 (出 x64 产物会链不上 32 位 OCX)。
-    # 示例无 timer 自退, 窗口起来后由 harness 关; 数据用 Delphi Random 填充 ⇒ 判据只能钉结构
-    # (标题中心/图例框/轴线行), 见 PixelAssert 脚本头部录制的真 VB6 对照读数。
-    # 商业 OCX 不入库 (tests\TeeChartChartDisplay\*.ocx 走 .gitignore): CI 缺资产时只有
-    # RequiresFiles 这一道 SKIP; FailIfAssetPresentAndLoadFails 保证"资产齐了却起不来"
-    # 判红而不是被下面的组件加载失败兜底 SKIP 吞掉。
+    # C30-10 第十九刀：TeeChart.TChart 已是内置控件，**不再加载 TeeChart5.ocx** ——
+    # 以前靠 RequiresFiles 把“CI 缺商业 OCX”做成 SKIP（本地有 OCX 才跑），现在两边都真跑。
+    # Arch 仍钉 x86：不是 OCX 要 32 位，而是这条判据的参照读数（514x539 / 498x500 / 401x257）
+    # 录自 x86 真 VB6 产物，位宽不符说明没按夹具约定编译。
     @{ Name = "TeeChartChartDisplay"; Vbp = "$Tests\TeeChartChartDisplay\DisplayProject.vbp";
        Arch = "x86"; Mode = "close"; WindowTitle = "Chart appearance"; HoldWindowMs = 2000;
-       MinChildWindows = 8; RequiresFiles = @("TeeChart5.ocx");
-       FailIfAssetPresentAndLoadFails = $true;
+       MinChildWindows = 8;
        PixelAssert = @("guisample\teechart_display_px.ps1") },
+    # C30-10 内置版的像素判据：夹具客户区与真 VB6 参照同几何（401x257），
+    # 比对同一组结构读数（标题中心 / 图例框 / 上前轴线行），读数见 tc_px.ps1 头部。
+    # 内置实现没有 32 位约束，x64 也照跑。
+    @{ Name = "ctrlteechart_px"; Vbp = "$Tests\ctrlteechart\TcPxApp.vbp"; Mode = "close";
+       WindowTitle = "TChart px"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_px.ps1") },
+    # C30-10 第二十刀：勾选框那批属性以前只存不画，勾了一个个都没反应。
+    # 夹具把渐变（红→蓝）/ 外框关 / 四壁关 / 2D 一次设成非默认值，判据量：
+    # (2,2) 红、(2,254) 蓝、绘图区右侧不再是墙灰。读数见 tc_fx_px.ps1 头部。
+    @{ Name = "ctrlteechart_fx_px"; Vbp = "$Tests\ctrlteechart\TcFxApp.vbp"; Mode = "close";
+       WindowTitle = "TChart fx"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_fx_fx.ps1") },
+    # 同一批：背板 Brush=vbGreen 必须真刷绿，LeftWall.Visible=False 必须整面消失
+    # （3D 下左壁那道斜带不能还在）。读数见 tc_fx_px.ps1 头部。
+    @{ Name = "ctrlteechart_fxwalls_px"; Vbp = "$Tests\ctrlteechart\TcFx2App.vbp"; Mode = "close";
+       WindowTitle = "TChart walls"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_fx_walls.ps1") },
+    # C30-10 饼图掰开判据：四等份扇区、只掰第 0 块 18px ⇒ 它的可见半径 ≈ r+18，
+    # 其余三块 ≈ r（读数见 tc_pie_px.ps1 头部）。这同时挡住了“GDI Pie 扫反方向”那个坑：
+    # 扫反时最后一块颜色会吃掉大半个圆，第 0 块的可见半径会畸变成 270° 补集。
+    @{ Name = "ctrlteechart_pie_px"; Vbp = "$Tests\ctrlteechart\TcPieApp.vbp"; Mode = "close";
+       WindowTitle = "TChart pie"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_pie_px.ps1") },
+    # C30-10 3D 判据：View3D 打开后柱形要真按深度画 —— 侧面右缘比正面右缘多 12px、
+    # 顶面上缘比柱顶高 12px（深度常量当尺子）。读数见 tc_3d_px.ps1 头部。
+    @{ Name = "ctrlteechart_3d_px"; Vbp = "$Tests\ctrlteechart\Tc3dApp.vbp"; Mode = "close";
+       WindowTitle = "TChart 3d"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_3d_px.ps1") },
+    # C30-10 透视判据：View3D+Perspective 时三根柱子的侧面色带宽成梯度（左厚右薄），
+    # 平行投影下三根一样宽 —— 只看一根柱子分不出“透视没做”和“深度常量改了”。
+    @{ Name = "ctrlteechart_persp_px"; Vbp = "$Tests\ctrlteechart\TcPerspApp.vbp"; Mode = "close";
+       WindowTitle = "TChart persp"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_persp_px.ps1") },
+    # C30-10 四壁判据：3D 下应当出现左壁 + 背板（墙色灰 192）。判据量墙的包络，
+    # 不量像素总数：最左=plot.left、最右=plot.right+12、最上=plot.top-12。
+    @{ Name = "ctrlteechart_wall_px"; Vbp = "$Tests\ctrlteechart\TcWallApp.vbp"; Mode = "close";
+       WindowTitle = "TChart walls"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_wall_px.ps1") },
+    # C30-10 面积 3D 带判据：3D 下整块面积向后上平移 12px 再画一遍（暗色）堆成“带”。
+    # 量两闸的相对位置（上缘差、顶行起点差）而不是面积，只中一条就说明画歪了。
+    @{ Name = "ctrlteechart_area3d_px"; Vbp = "$Tests\ctrlteechart\TcArea3dApp.vbp"; Mode = "close";
+       WindowTitle = "TChart area3d"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_area3d_px.ps1") },
+    # C30-10 点系列 3D 判据：每个点先画暗色偏移圆（+4,-4）再压正面圆，成一枚扁墩。
+    # 点径只有 3px，所以厚度按点径定（4px），不跟柱形的 12px。
+    @{ Name = "ctrlteechart_point3d_px"; Vbp = "$Tests\ctrlteechart\TcPoint3dApp.vbp"; Mode = "close";
+       WindowTitle = "TChart point3d"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_point3d_px.ps1") },
+    # C30-10 导出判据：Form_Load 里真存 JPEG + 真拷剪贴板。判据回头看两样东西——
+    # 文件要能解码且柱色还在，剪贴板要有 CF_BITMAP 且尺寸/像素对得上。
+    @{ Name = "ctrlteechart_export_px"; Vbp = "$Tests\ctrlteechart\TcExportApp.vbp"; Mode = "close";
+       WindowTitle = "TChart export"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_export_px.ps1") },
+    # C30-10 横向柱 + As* 切面判据：AddSeries 2 以前落到 default 成了折线（不报错、但图是错的）。
+    # 判据量横柱的包络 + x=40 竖扫出的窄带数/厚度，顺带核对切面读回值。
+    @{ Name = "ctrlteechart_hbar_px"; Vbp = "$Tests\ctrlteechart\TcHbarApp.vbp"; Mode = "close";
+       WindowTitle = "TChart hbar"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_hbar_px.ps1") },
+    # C30-10 三种新图表类型 + 不支持类型的报错口径（同一个探针，-Mode 分派）：
+    #   gantt：三条横带、包络 28..302；bubble：最大圆直径 24±6；
+    #   donut：圆心 = Panel 底色（有洞）、半径 70 处有环；badtype：Err.Number=5、Count=0。
+    @{ Name = "ctrlteechart_gantt_px"; Vbp = "$Tests\ctrlteechart\TcGanttApp.vbp"; Mode = "close";
+       WindowTitle = "TChart gantt"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_gantt_px.ps1") },
+    @{ Name = "ctrlteechart_bubble_px"; Vbp = "$Tests\ctrlteechart\TcBubbleApp.vbp"; Mode = "close";
+       WindowTitle = "TChart bubble"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_bubble_px.ps1") },
+    @{ Name = "ctrlteechart_donut_px"; Vbp = "$Tests\ctrlteechart\TcDonutApp.vbp"; Mode = "close";
+       WindowTitle = "TChart donut"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_donut_px.ps1") },
+    @{ Name = "ctrlteechart_badtype"; Vbp = "$Tests\ctrlteechart\TcBadTypeApp.vbp"; Mode = "close";
+       WindowTitle = "TChart badtype"; HoldWindowMs = 2000; MinChildWindows = 1;
+       PixelAssert = @("ctrlteechart\tc_badtype_px.ps1") },
     # VB6 用户控件工程 (ucSegmentedControl.ctl 900 行, 5 个窗体实例 + 属性页)。
     # 参考产物是真 VB6 编出的 SegmentedControl.exe: 窗口 766x558 / 客户区 751x520,
     # 12 个可见 UC 实例的 rect 全等于 Form1.frm 的设计期 twips/15。UC 在真 VB6 里是
@@ -857,6 +1067,9 @@ function Update-WinSample {
 function Test-GuiVbpCase {
     param([hashtable]$Case)
     $name = [string]$Case.Name
+    # 账 #305 工具刀 (2026-11-25, 不占刀号): -SkipGui 时整族交回 (连格数也不计) ——
+    # 它们跑在 CI 的 gui 那只非阻塞 job 里 (-Category gui)。
+    if ($SkipGui) { return }
     $group = ""
     if ($Case.ContainsKey("ShardGroup")) { $group = [string]$Case.ShardGroup }
     # vbp 分片: 本片不跑这例 —— 闸门必须在任何副作用之前 (建目录/起进程)。
@@ -1398,7 +1611,35 @@ function Test-IntSuffixSites {
         $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
     }
 }
-# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
+# 第403格附3: ActiveX DLL 的数组返回值 dispatch 桩 (真 VB6 客户端实测: 改前 TypeName 答 Long).
+# 判据在 scripts/check_dll_array_return.ps1 (R1/R2 桩顺序, R3 两个值语境换乘站, R4 宿主读数).
+function Test-DllArrayReturnCensus {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dll_array_return ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_dll_array_return.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
+    }
+# 第404格: ActiveX DLL 的数组形参 dispatch 桩（取槽不重转 + 收尾只放指针）+ Byte 比较两档。
+# 判据在 scripts/check_dll_array_param_dispatch.ps1 (R1/R2/R3 桩三站, R4 VT_UI1 两档, R5 宿主读数).
+function Test-DllArrayParamCensus {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dll_array_param ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_dll_array_param_dispatch.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}}# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
 # 这一族的病三面：读折成 EXE 名、写发成 `vb6_App_EXEName() = ...`（cl C2106 整棵工程编不过）、
 # MsgBox 省略题头递空串 ⇒ 必须有静态哨兵把「只有一个主人」钉住（见脚本头 R1~R9）。
 function Test-AppTitleAuthority {
@@ -2037,6 +2278,77 @@ function Test-UcDefaultMember {
     }
 }
 
+function Test-OnErrorGotoZero {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] onerror_goto_zero ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_onerror_goto_zero.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-CreatedObjectTypeName {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] created_object_typename ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_created_object_typename.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-ByRefVariantElemArg {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] byref_variant_elem_arg ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_byref_variant_elem_arg.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-ArrayLiteralVariants {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] array_literal_variants ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_array_literal_variants.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-NDVariantComRoundTrip {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] nd_variant_com_roundtrip ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_nd_variant_com_roundtrip.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+
 function Test-UdtCallretNoparens {
     $script:total++
     Write-Host -NoNewline "  [STATIC] udt_callret_noparens ... "
@@ -2465,6 +2777,22 @@ function Test-ImplicitCstrStation {
     }
 }
 
+function Test-CurrencyRoundStation {
+    # 账 #305 §11.158 (第一百七十五刀): Currency 是定点 4 位 —— 赋值站圈数只许问
+    # RTL 的 vb6_CCur 一位主人, Assignment 与 Let 两站共用一枚出口。
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] currency_round_station ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_currency_round_station.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-ParamArrayReclaim {
     $script:total++
     Write-Host -NoNewline "  [STATIC] paramarray_reclaim ... "
@@ -2535,6 +2863,38 @@ function Test-EventHandlerNames {
     }
 }
 
+function Test-DiagMessageText {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] diag_message_text ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_diag_message_text.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# 富贵竹 FIX-011/012 (账 #610 第341刀): [out] VARIANT 出参通路的形状哨兵。
+# 这条不能靠形状门 —— 形状门只哈希 --emit-c 的 stdout, 看不见**头文件里有没有
+# 原型**; 而生成码只 include "vb6com.h", vb6_ComVariantOuts 若缺声明就是 C4013
+# 隐式声明 (返回 int 截断指针, x64 崩雷; GA 的 cl 19.51 还会把后续 argcount
+# 判成 C2172/C2197/C2198/C2224)。首轮真编译实测出现过 (ModProbe.c(19) C4013)。
+function Test-ComVariantOutRef {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] com_variant_out_ref ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_com_variant_out_ref.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-UcInstanceExit {
     $script:total++
     Write-Host -NoNewline "  [STATIC] uc_instance_exit ... "
@@ -3580,6 +3940,12 @@ function Test-Vbp {
     if ($LASTEXITCODE -ne 0) {
         $script:fail++
         Write-Host "FAIL (compile)" -ForegroundColor Red
+        # 账 #612: 编译失败时把编译器自己的最后几行贴出来 —— 否则 CI 上只看得到
+        # 「FAIL (compile)」一个词，本地又复现不了（本机编得过、CI 红），无从下手。
+        # 只加日志，不改判据。
+        if ($compileResult) {
+            $compileResult | Select-Object -Last 8 | ForEach-Object { Write-Host ("    " + $_) }
+        }
         if ($Verbose) { Write-Host ($compileResult | Out-String) }
         return
     }
@@ -3768,11 +4134,34 @@ function Test-SyntaxMulti {
 # Codegen-stage probes (ai/022 B08e-6): diagnostics raised while C is being emitted never
 # reach --syntax-only (driver_compile.cpp returns before codegen), and a full build would
 # pay for cl.exe + link. `--emit-c` runs the whole front end plus codegen and stops there.
+# 账 #491 (§11.174 收尾): `--emit-c` 的 stdout 是 C3 自己写的 UTF-8, 而 PS5.1 的
+# [Console]::OutputEncoding 默认是 OEM 代码页 (中文机器 = 936) ⇒ 含中文注释的针脚在
+# CI (PS5.1) 与本机 (pwsh 7, 默认 UTF-8) 判据不一致: 同一份产物一边“在”、一边“不在”，
+# 而红的是**判据**不是产物 (k3100 那一轮就吃过这个: 本机 5 红 / CI 3 红)。
+# 口径统一在这里: 抓 --emit-c 时把解码口顶成 UTF-8, 抓完还原 —— cl.exe 那一路的诊断
+# 仍按原代码页解, 不被牵连。
+function Invoke-C3EmitC {
+    param([string]$ArgumentLine)
+    $prevConsole = $null
+    $prevOutEnc = $OutputEncoding
+    try { $prevConsole = [Console]::OutputEncoding } catch { }
+    try {
+        try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+        $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        $out = & cmd /c ('"' + $C3 + '" ' + $ArgumentLine + ' 2>&1')
+        $script:lastC3Exit = $LASTEXITCODE
+    } finally {
+        if ($null -ne $prevConsole) { try { [Console]::OutputEncoding = $prevConsole } catch { } }
+        $OutputEncoding = $prevOutEnc
+    }
+    return $out
+}
+
 function Invoke-CodegenProj {
     param([array]$Sources)
     $argList = (($Sources | ForEach-Object { '"' + $_ + '"' }) -join ' ')
-    $out = & cmd /c ('"' + $C3 + '" ' + $argList + ' --emit-c 2>&1')
-    $script:codegenProjExit = $LASTEXITCODE
+    $out = Invoke-C3EmitC ($argList + ' --emit-c')
+    $script:codegenProjExit = $script:lastC3Exit
     return (($out | Out-String) -replace '\s+', ' ')
 }
 
@@ -3845,8 +4234,8 @@ function Test-EmitcShape {
     $script:total++
     Write-Host -NoNewline "  [EMITC-SHAPE] $Name ... "
     $argList = (($Sources | ForEach-Object { '"' + $_ + '"' }) -join ' ')
-    $out = & cmd /c ('"' + $C3 + '" ' + $argList + ' --emit-c 2>&1')
-    $code = $LASTEXITCODE
+    $out = Invoke-C3EmitC ($argList + ' --emit-c')
+    $code = $script:lastC3Exit
     $raw = ($out | Out-String)
     $bad = @($Needles | Where-Object { -not $raw.Contains($_) })
     $odd = 0
@@ -3885,8 +4274,8 @@ function Test-EmitcAbsent {
     $script:total++
     Write-Host -NoNewline "  [EMITC-ABSENT] $Name ... "
     $argList = (($Sources | ForEach-Object { '"' + $_ + '"' }) -join ' ')
-    $out = & cmd /c ('"' + $C3 + '"' + ' ' + $argList + ' --emit-c 2>&1')
-    $code = $LASTEXITCODE
+    $out = Invoke-C3EmitC ($argList + ' --emit-c')
+    $code = $script:lastC3Exit
     $raw = ($out | Out-String)
     $hit = @($Needles | Where-Object { $raw.Contains($_) })
     if ($code -eq 0 -and $hit.Count -eq 0) {
@@ -4062,6 +4451,10 @@ function Test-Syntax {
 # 仍是一格不多 (RTL 的编译档与用户 -O 解耦) 而用户码必须多占一格 (键确实跟着优化档走)、
 # 三臂产物跑起来 stdout 逐字相同 (命中不改产物 —— 这条才是"敢默认开"的前提)。
 # 本机实测：冷编 24.5 s / 全命中 2.9 s / 换 -O 2 6.5 s / 换架构 x86 24.6 s。
+# objcache .inc 依赖跟踪 (本刀): 三臂还各读一个 frag=<n> —— 本轮纳入键的**函数体片段**
+# (.inc) 数。只收 .h 时这个字段根本不打印 (= -1) ⇒ 该判据直接红。三臂值必须一致且 >0，
+# 配合下面原有的「第二次全命中」一起钉住两条: ① .inc 真的进了键; ② 没有把不稳定的东西
+# 塞进键导致每次都全 miss。FIX-010 前三轮 CI 红、本机全绿的真因就是 .inc 没进键。
 function Test-ObjCache {
     param([string]$Name, [string]$Source)
     # vbp 分片: 本片不跑这例 —— 闸门必须在任何副作用之前 (建目录/起进程)。
@@ -4071,6 +4464,7 @@ function Test-ObjCache {
     $reasons = @()
     $outs = @('', '', '')
     $rtl = @('', '', ''); $usr = @('', '', '')
+    $frags = @(-1, -1, -1)
     $stem = [System.IO.Path]::GetFileNameWithoutExtension($Source)
 
     $sandbox = Join-Path $OutDir ("{0}_store" -f $Name)
@@ -4094,6 +4488,8 @@ function Test-ObjCache {
             if (-not $m.Success) { $reasons += ("build{0} 没读到 OBJCACHE 读数" -f $i); continue }
             $rtl[$i] = ('{0}/{1}' -f [int]$m.Groups[1].Value, [int]$m.Groups[2].Value)
             $usr[$i] = ('{0}/{1}' -f [int]$m.Groups[3].Value, [int]$m.Groups[4].Value)
+            $fm = [regex]::Match($log, 'frag=(\d+)')
+            if ($fm.Success) { $frags[$i] = [int]$fm.Groups[1].Value }
             $exe = Join-Path $dir ($stem + '.exe')
             if (-not (Test-Path $exe)) { $reasons += ("build{0} 无 exe" -f $i); continue }
             $run = Invoke-TestExe -ExePath $exe -WorkDir $dir -Name ("{0}run{1}" -f $Name, $i)
@@ -4125,6 +4521,9 @@ function Test-ObjCache {
     if ($reasons.Count -eq 0) {
         if ($a.Count -ne 2 -or [int]$a[1] -le 0) { $reasons += 'RTL 计数读不到 (读数形状变了?)' }
         elseif ([int]$a[0] -ne 0) { $reasons += ("空 store 第一次竟命中 {0}" -f $rtl[0]) }
+        elseif ($frags[0] -le 0 -or $frags[0] -ne $frags[1] -or $frags[1] -ne $frags[2]) {
+            $reasons += ("frag 读数 {0}/{1}/{2} 异常 (期望 >0 且三臂一致: .inc 没进键?)" -f $frags[0], $frags[1], $frags[2])
+        }
         elseif ($rtl[1] -ne ('{0}/{0}' -f $a[1])) { $reasons += ("第二次没全命中: {0}" -f $rtl[1]) }
         elseif ($rtl[2] -ne $rtl[1]) { $reasons += ("-O 2 之后 RTL 变了: {0} (解耦破了)" -f $rtl[2]) }
         elseif ([int](@($usr[2].Split('/'))[0]) -ne 0) { $reasons += ("-O 2 竟复用了 /O0 的用户码 obj: {0}" -f $usr[2]) }
@@ -4138,7 +4537,7 @@ function Test-ObjCache {
     } else {
         $script:fail++
         Write-Host ("FAIL: " + ($reasons -join ' | ')) -ForegroundColor Red
-        if ($Verbose) { Write-Host ("  rtl=" + ($rtl -join ' ') + " user=" + ($usr -join ' ')) }
+        if ($Verbose) { Write-Host ("  rtl=" + ($rtl -join ' ') + " user=" + ($usr -join ' ') + " frag=" + ($frags -join '/')) }
     }
 }
 
@@ -4654,11 +5053,54 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "test_m5" "$Tests\test_m5.bas"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
+    # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
+    # `rnd` 全部归数组; 把整枚数组交给 Debug.Print 是运行期 13 (整句中止), 不是把载体
+    # 指针按元素档打印 (修前 C2440 / 指针当 BSTR 读); 别的过程里的 `rnd` 仍走内置 Rnd。
+    # 判据: bounds=1 / sum=5.2 (元素与上下界) + after err=13 (13 号且语句后能继续) +
+    # builtin-inrange=True (遮蔽只在本过程) + 末尾 DONE 行。
+    Add-BasTest "test_rnd_shadow" "$Tests\test_rnd_shadow.bas" @(
+        "bounds=1",
+        "sum=5.2",
+        "after err=13",
+        "builtin-inrange=True",
+        "=== Rnd Shadow Tests PASSED ===")
+    # 第一百一十二刀 (§11.94): 模块级 UDT 初始化 —— 零初始化语义（Variant=Empty / String="" /
+    # Long=0、嵌套同形）与模块级槽的 438 守卫（UDTMOD-6 与真机 probe111 Q2 逐字一致）。
+    Add-BasTest "test_udtmod" "$Tests\test_udtmod.bas" @(
+        "UDTMOD-1 VarType=0 IsEmpty=True IsNull=False",
+        "UDTMOD-2 uv.f=7 VarType=2",
+        "UDTMOD-3 nst.inner.f=[] nst.s=[] nst.n=0",
+        "UDTMOD-4 x|abc|42",
+        "UDTMOD-5 IsEmpty(pv.f)=True",
+        "UDTMOD-6 v=111 err=438",
+        "UDTMOD-7 isobj=True err=0",
+        "UDTMOD-DONE")
+    # 第一百一十三刀 (§11.95): 内建 Collection 的未知名成员 —— 真机 probe112 P3 = 438 且不写目标。
+    # 修前宿主模型对 Collection 任何未知成员 `return 1`（答了但没答），438 收口走不到。
+    Add-BasTest "test_collmiss" "$Tests\test_collmiss.bas" @(
+        "CM-1 count=1",
+        "CM-2 item=5",
+        "CM-3 v=[111] err=438",
+        "CM-4 count=1 err=0",
+        "CM-5 v=[222] err=438",
+        "COLLMISS-DONE")
+    # 第一百一十五刀 (§11.97): Collection 的**调用臂** —— Count / 空名默认成员 / 未知名 438。
+    # 真机 probe113: Q2 v=[1] err=0 VarType=3 / Q2b v=[5] err=0 / Q2c v=[111] err=438。
+    Add-BasTest "test_collcall" "$Tests\test_collcall.bas" @(
+        "CC-1 count v=[1] VarType=3",
+        "CC-2 item v=[5]",
+        "CC-3 v=[111] err=438",
+        "CC-4 count=1 err=0",
+        "CC-5 withitem=[7] count=1",
+        "CC-6 stmt err=438",
+        "COLLCALL-DONE")
     # <vbeclipse>: Array() 空数组那一形 (UBound=-1/LBound=0/For Each 零次) 与"未分配 →
     # 运行时错误 9"两形; 读数全取自真实输出。常量实参那形见 arr_n01_ubound_vbnull。
     Add-BasTest "test_arr_empty" "$Tests\test_arr_empty.bas" @("EA-ub=-1", "EA-lb=0", "EA-n=0", "EA-isarr=True", "EA-join=[", "EA-fe=0", "EA-vub=-1", "EA-3ub=2", "EA-e2=9", "EA-rb-lb=1", "EA-rb-ub=3", "EA-err=9", "EA-ea-nullread=9", "EA-ea-nullwrite=9",
         "EA-ea-in=20/30/50", "EA-ea-above=9", "EA-ea-below=9", "EA-ea-udt-in=11/22/0/0",
-        "EA-ea-udt=9", "EA-ea-before=8", "EA-ea-erase=9", "EA-ea-loop=100", "EA-DONE")
+        "EA-ea-udt=9", "EA-ea-before=8", "EA-ea-erase=9", "EA-ea-loop=100",
+        "UB-null=13", "UB-lnull=13", "UB-empty=13", "UB-scalar=13",
+        "UB-arr=3/0", "UB-larr=1/0", "UB-unalloc=9", "EA-DONE")
     # <vbeclipse> 账 #214: 多维数组的**元素**访问收成一处带检查的出口 —— 越界 / 未分配一律错误 9
     # (以前: 二维越界静默拿到隔壁那格、二维未分配读 NULL->data 当场 AV、4 秩连"在范围内"都崩 ——
     #  发码那一条把实参拼成 (int[]){i0, i1} 只塞了两个下标却按实际秩数交出去)。NA-in / NA-dyn-in 是范围内的负控。
@@ -4670,9 +5112,12 @@ if ($Category -in @("all", "run", "bas")) {
     # VT_BOOL (真工程里 MainForm 的 Render(hdc Or 0, ...) 就是这一条)。两头钉：数值档按数答
     # (BF-or/xor/and/not/eqv/imp/byte*/int-not/dblnot)，两侧都是 Boolean 时**仍**是 Boolean
     # (BF-bool-or / BF-bool-and / BF-boolbox)，条件位照旧当真假用 (BF-cond) —— 拦反向错。
+    # C30-10 第五十三刀: `BF-byte-not` 从 -86 改成 **170** —— `Not <Byte>` 在真 VB6 里是
+    # **Byte 档的 8 位取反**（采集器 U 的 N03 `Not CByte(200)` = 17/Byte 55；200=0xC8 取反
+    # 0x37=55），不是 Integer 档的 -86。by1=85(0x55) ⇒ 0xAA = 170。
     $bitsNeedles = @("BF-or-lit=51", "BF-or-var=51", "BF-xor=17", "BF-and=34", "BF-not=-6",
         "BF-int-or=3", "BF-mixed=-1", "BF-cstr=51", "BF-left=51", "BF-byte-and=80",
-        "BF-byte-or=95", "BF-byte-not=-86", "BF-int-not=-2", "BF-dblnot=-3", "BF-eqv=-7",
+        "BF-byte-or=95", "BF-byte-not=170", "BF-int-not=-2", "BF-dblnot=-3", "BF-eqv=-7",
         "BF-imp=-5", "BF-assigned=51", "BF-bool-or=True", "BF-bool-and=False", "BF-boolbox=False",
         "BF-cond=hit", "BF-boolcond=miss", "BF-sum=85", "BF-DONE")
     Add-BasTest "test_bitops" "$Tests\test_bitops.bas" $bitsNeedles
@@ -4958,8 +5403,10 @@ if ($Category -in @("all", "run", "bas")) {
     # Dim 自己手写一遍展开(那份副本漏了 WithEvents 与「后缀即类型」)，Const/Static/体级 Public 把
     # MultiDecl 原样交给语义层(switch 不认) ⇒ 一枚名字都不登记、每条使用一条 VB3001(真工程一片 276 条)，
     # 而 `Dim a&, b&` 第二枚落回 Variant 是**真值差**(BD-empty 改前 3/0)。BD-* 其余六条是护栏(改前改后同)。
+    # 第三十二刀改口: `vA = 1` 这一枚 Variant 在真 VB6 里装的是 Integer(VT_I2) 而不是 Long ——
+    # BD-variant 以前记的是 C3 的旧答案(整数一律按 I4 装箱), 现在读 Integer。其余七格逐字未动。
     $bdNeedles = @("BD-dim=9", "BD-suffix=Long/Long/15", "BD-empty=3/3", "BD-const=345",
-        "BD-static=33", "BD-arr=13/2/3", "BD-variant=Long/String/1", "BD-DONE")
+        "BD-static=33", "BD-arr=13/2/3", "BD-variant=Integer/String/1", "BD-DONE")
     Add-BasTest "test_bodydecl" "$Tests\test_bodydecl.bas" $bdNeedles
     Add-BasTest "test_bodydecl_x86" "$Tests\test_bodydecl.bas" $bdNeedles -Arch "x86"
     # <vbeclipse> 账 #217 第一刀: `Case Is > 2` 里的 Is 不是标识符。改前 parser 造一枚
@@ -5018,7 +5465,17 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "test_rtl_naked_changed_x86" "$Tests\test_rtl_naked_changed.bas" $nc219Needles -Arch "x86"
     # <vbeclipse>: Join/Filter 的数组槽 (Variant 数组曾按 BSTR* 读 → 段错误; Filter 的
     # VB6 可选参曾不补 → C2198/C2440 编不过)。含 1-based 源数组、零命中空数组、非字符串元素 → 13。
-    Add-BasTest "test_joinfilter" "$Tests\test_joinfilter.bas" @("JF-var=[abc|xyz|abd]", "JF-var-def=[abc xyz abd]", "JF-str=[abc|xyz|abd]", "JF-f-lb=0 ub=1", "JF-f=[abc|abd]", "JF-none-ub=-1", "JF-excl-ub=0", "JF-excl=[xyz]", "JF-err=13", "JF-DONE")
+    Add-BasTest "test_joinfilter" "$Tests\test_joinfilter.bas" @("JF-var=[abc|xyz|abd]", "JF-var-def=[abc xyz abd]", "JF-str=[abc|xyz|abd]", "JF-f-lb=0 ub=1", "JF-f=[abc|abd]", "JF-none-ub=-1", "JF-excl-ub=0", "JF-excl=[xyz]", "JF-num=[1,2,3]", "JF-mix=[1.5,2.25,True,]", "JF-byte=[65-66]", "JF-cy=[1.2345,2]", "JF-null-err=94", "JF-nonarr-err=13", "JF-2d-err=5", "JF-fnum=2/2/1|21", "JF-fmix=2/2,8/1|x1", "JF-fempty=2/0", "JF-fnull=1/94", "JF-nullasc=94", "JF-nulldelim=94", "JF-nullsplit=94", "JF-nullrep=94", "JF-nullcint=94", "JF-nullclng=94", "JF-nullchr=94", "JF-nullmid=94", "JF-nullccur=94", "JF-ccur25=2.5/0", "JF-nullabs=True/0", "JF-nullint=True/0", "JF-nullfix=True/0", "JF-nullhex=True/0", "JF-nulloct=True/0", "JF-hex255=FF/0",
+"JF-cmpeq=True/0", "JF-cmpne=True/0", "JF-cmplt=True/0", "JF-cmpeqeq=True/0", "JF-cmpempty=False/True/0", "JF-cmpstr=False/True/0",
+"JF-nullcat=True/0", "JF-nullcatone=False/a/0", "JF-nullcatcstr=94", "JF-nullcmpcstr=94",
+"JF-nullortrue=False/True/0", "JF-nullorfalse=True/0", "JF-nullandfalse=False/False/0", "JF-nullandtrue=True/0", "JF-cmplogic=False/True/0",
+"JF-nullor5=False/5/Integer/0", "JF-nulland0=False/0/Integer/0", "JF-nullor0=True/0", "JF-nulland5=True/0",
+"JF-nullxor=True/0", "JF-nullxor2=True/0", "JF-nulleqv=True/0", "JF-nulleqv2=True/0",
+"JF-nullimp5=False/5/Integer/0", "JF-nullimptrue=False/True/Boolean/0", "JF-nullimpfalse=True/0",
+"JF-nullimpnot=False/-6/Integer/0", "JF-notimptrue=False/True/Boolean/0", "JF-notimpnull=True/0",
+"JF-nullorneg=False/-1/Integer/0",
+"JF-nullcat3=True/0", "JF-nullcat4=True/0", "JF-nullcat4g=True/0", "JF-nullcat3b=False/1/String/0", "JF-cintempty=0/0", "JF-nullplus=True/0", "JF-concat-ok=xy/0", "JF-isnull=True/0",
+"JF-lenv-null=True/0", "JF-trimv-null=True/0", "JF-ltrimv-null=True/0", "JF-rtrimv-null=True/0", "JF-ucasev-null=True/0", "JF-lcasev-null=True/0", "JF-lenv-tn=Null/0", "JF-trimv-str=[ab]/0", "JF-ucasev-str=[  AB  ]/0", "JF-lenv-str=6/0", "JF-lenv-empty=0/0", "JF-trimv-empty=[]/0", "JF-lenv-long=94", "JF-DONE")
     # <vbeclipse>: 内置函数 VB6 合法最小实参形 (Format(x)/Filter(a,x)/GetAttr/SetAttr) 的
     # 编译面护栏 —— 价值在"整条用例能编过", needle 只取 locale 无关读数
     # (AR-fmt2 走小数点, 随区域设置变, 故不入 needle)。
@@ -5131,9 +5588,11 @@ if ($Category -in @("all", "run", "bas")) {
     # 读回 2066035336255469780997 那一类数 —— B165-two 钉的就是「两枚 Decimal 各拿一份」。
     # B165-arr 是刻意不收的那一形(数组归 §B159/§B161), 读数与改前同为 0|Empty = 反面证人;
     # B165-str / B165-long / B165-rem 是「别把串那档与释放侧的收支改坏」的证人。
+    # 第三十二刀改口: `Dim l As Variant: l = 42` 那枚槽在真 VB6 里是 Integer(VT_I2), 旧读数 3
+    # 是「整数一律 I4」的旧答案。这一格仍是「整数那档别坏」的证人, 只是答案换成 2。
     $b165Needles = @("B165-box=14|Decimal|5", "B165-coll=14|Decimal|5", "B165-two=5/7",
         "B165-fe-1=14|Decimal|5", "B165-fe-2=14|Decimal|7", "B165-str=8|String|abc",
-        "B165-long=3|42", "B165-rem=3/7/42",
+        "B165-long=2|42", "B165-rem=3/7/42",
         "B165-elem=5/7", "B165-whole=5/7/5",
         "B165-arr=0|Empty", "B165-DONE")
     Add-BasTest "test_host_decimal" "$Tests\test_host_decimal.bas" $b165Needles
@@ -5158,9 +5617,13 @@ if ($Category -in @("all", "run", "bas")) {
     # 发码形状针: 这一对行就是那枚出口的产物, 缺任何一行都是有人把「先清再搬」这个决定又改回一份。
     Test-EmitcShape "b164_slot_store_shape" @("$Tests\test_fe_slot_leak.bas") @(
         'vb6_VariantClear(&e);',
-        'e = vb6_VariantFromStackVARIANT(&_fe_var_0);',
-        'vb6_VariantAssign(&e, vb6_VariantFromValue(VB6_SA_AT(BSTR, gArr, _fe_i5)));',
-        'vb6_VariantAssign(&keep, vb6_VariantFromValue(e));'
+        'e = vb6_VariantFromStackVARIANT(&_fe_var_',   # §11.103: 下标是临时量计数器, 全局 Set 站点占号后会移 (实测 _fe_var_0 -> _fe_var_2)
+        'vb6_VariantAssign(&e, vb6_VariantFromValue(VB6_SA_AT(BSTR, gArr, _fe_i6)));',
+        # §11.278 (第二百九十六刀): Let 值拷贝现在先过读值闸 —— 右值先收进一枚
+        # 具名临时量 _vlN，闸答 1 才搬。旧形 `vb6_VariantAssign(&keep,
+        # vb6_VariantFromValue(e));` 已不存在（临时量下标是全工程计数器，只能钉前缀）。
+        'if (vb6_VariantLetOK(_vl',
+        'vb6_VariantAssign(&keep, _vl'
     )
     # 账 #305 §B164 形⑤ 站③ (第一百八十四刀): 显式 `Let <变体> = …`。目标是不是 Variant 槽
     # 原先只有 AssignmentStmt 问 (六条判据内联), LetStmt 那一站从不问 ⇒ 非变体右值三形
@@ -5193,11 +5656,15 @@ if ($Category -in @("all", "run", "bas")) {
         'x->vt->putref_owner(x, NULL);',
         'x->vt->put_item(x, 3, vb6_BSTR_FromStr(L"a"));',
         'vb6_BSTR_Assign(&s, x->vt->get_item(x, 3));',
-        'o = _vb6_with_0->vt->get_owner(_vb6_with_0);',
         'vb6_ivref_IK2947* vb6_ret_OwnView = 0;',
         'vb6_ret_OwnView = ((me) ? &(me)->__iv_IK2947 : NULL);',
-        'vb6_ivref_IK2947* _vb6_with_1 = vb6_mdl2947_MakeI()',
-        'vb6_ivref_IK2947* _vb6_with_2 = vb6_H2947_prop_get_OwnView(h)',
+        # §11.103 (第一百二十一刀): Set 兜底改成三步后占了一个临时量号 ⇒ 视图 With 那几枚
+        # _vb6_with_N / __iv* 的**序号**整体后移, 而变量名后面的形状一字未改。钉形状, 不钉序号。
+        'vb6_ivref_IK2947* _vb6_with_',
+        '= vb6_mdl2947_MakeI()  /* With object ref (视图值拷贝) */;',
+        '= vb6_H2947_prop_get_OwnView(h)  /* With object ref (视图值拷贝) */;',
+        '->vt->get_owner(_vb6_with_',
+        'vb6_ReleaseObject((void**)&o); o = _vref',
         'vb6_ret_ViaMe = __ivrecv',
         'vb6_ivref_IK2947* __ivrecv',
         '->vt->has(__ivrecv'
@@ -5221,7 +5688,8 @@ if ($Category -in @("all", "run", "bas")) {
     )
     Test-EmitcShape "let_variant_slot_shape" @("$Tests\test_let_variant_slot.bas") @(
         'gv = vb6_VariantString(vb6_BSTR_FromStr(L"abc"));',
-        'vb6_VariantAssign(&gv, vb6_VariantFromValue(v));',
+        # §11.278: 同上 —— 右值收进 _vlN 再过闸
+        'vb6_VariantAssign(&gv, _vl',
         'vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, ga, 1), vb6_VariantString(vb6_BSTR_FromStr(L"arr")));'
     )
     # 账 #305 §B166 (第五十六刀): 一枚 ParamArray 往返的两半回收各接上一枚出口 —— 调用点现造的
@@ -5268,10 +5736,14 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_VariantAssign(&sA, vb6_VariantString(rec.Name));',
         'vb6_VariantAssign(&sA, vb6_VariantFromValue(VB6_SA_AT(BSTR, strArr, 0)));',
         'vb6_VariantAssign(&sA, vb6_VariantString(VB6_SA_AT(BSTR, gStrArr, 0)));',
+        # §11.278: 只有「右值是变体变量标识符」那一形过闸（sB = sA 就是它）
+        'if (vb6_VariantLetOK(_vl',
+        'vb6_VariantAssign(&sB, _vl',
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
         'vb6_VariantAssign(&sB, vb6_VariantString(vb6_ErrSource()));',
-        'sA = vb6_VariantString(vb6_Left(s, 3));',
+        # §11.252: Left 进 Variant 槽的 raise 集 ⇒ 这枚 mint 现在裹在语句守卫里（_vs0 是那枚临时）。
+        '= vb6_VariantString(vb6_Left(s, 3));',
         'sA = vb6_VariantString(vb6_BSTR_FromStr(L"lit"));'
     )
     # 反面证人: 现造的串不许被多拷一次(那正是 §B164 形① 的漏) —— 两枚 mint 一旦被拖进 Assign 就红。
@@ -5289,12 +5761,14 @@ if ($Category -in @("all", "run", "bas")) {
         "$Tests\b168_cvf\B168Holder.cls", "$Tests\b168_cvf\B168Main.bas") @(
         # 借来的串存储 → 深拷贝 (§B167 那一枚 oracle 在本形上生效)
         'vb6_VariantAssign(&h->PV  /* class var .PV field variant */, vb6_VariantString(s));',
-        # 槽到槽 → 深拷贝 (不许多共用一只 BSTR)
-        'vb6_VariantAssign(&h->PV  /* class var .PV field variant */, vb6_VariantFromValue(w));',
+        # 槽到槽 → 深拷贝 (不许多共用一只 BSTR)。§11.278: 先过读值闸（_vlN）
+        'vb6_VariantAssign(&h->PV  /* class var .PV field variant */, _vl',
         # 类内 Me.<字段> = ByRef Variant 形参 → 同一问同一答案
-        'vb6_VariantAssign(&me->PV  /* class var .PV field variant */, vb6_VariantFromValue((*v)));',
+        'vb6_VariantAssign(&me->PV  /* class var .PV field variant */, _vl',
         # 现造的整数/字面量串 → 清 + 搬, 不多拷一次
-        'h->PV  /* class var .PV field variant */ = vb6_VariantLong(7);',
+        # 第三十二刀（标量宽度）: 字面量 7 在真 VB6 里是 Integer ⇒ 装箱交 VT_I2, 这一针跟着
+        # 换形 (旧形 vb6_VariantLong(7) 是「一律按 I4 装」那个旧答案, 别再抄回来)。
+        'h->PV  /* class var .PV field variant */ = vb6_VariantInt((int16_t)(7));',
         'h->PW  /* class var .PW field variant */ = vb6_VariantString(vb6_BSTR_FromStr(L"noclause"));',
         # §B169 (第六十刀) 之后这一档不再是负控: 同类的 String 字段现在也认得了,
         # 交的是 BSTR 那一枚出口 (自有字面量 = 接管 + 旧值有人放); 剩下的负控只有 Long 字段
@@ -5323,7 +5797,7 @@ if ($Category -in @("all", "run", "bas")) {
         # 形① With 那一站: 同一张表答完三档, 各交各的唯一出口
         'vb6_BSTR_Assign(&_vb6_with_0->PS, w);',
         'vb6_VariantClear(&_vb6_with_0->PV);',
-        '_vb6_with_0->PV = vb6_VariantLong(5);',
+        '_vb6_with_0->PV = vb6_VariantInt((int16_t)(5));',   # 同上: 字面量 5 = Integer(VT_I2)
         '_vb6_with_0->PL = 9;  /* With class field write */',
         '_vb6_with_0->PK = 1;  /* With class field write */'
     )
@@ -5344,11 +5818,13 @@ if ($Category -in @("all", "run", "bas")) {
         "$Tests\b170_mrt\B170Main.bas", "$Tests\b170_mrt\B170Holder.cls",
                  "$Tests\b170_mrt\B170Holder2.cls") @(
         # 撞名的 Variant 字段读 → 槽档; With 那一站同一个答案; Long 字段走数值档; String 字段裸读
-        'vb6_CStr(vb6_VariantFromValue(h->PV  /* class var .PV field variant */))',
-        'vb6_CStr(vb6_VariantFromValue(_vb6_with_0->PV  /* With class .PV field variant */))',
+        # §11.215 (第二百三十二刀): 整只槽的 CStr 现在统一走 vb6_CStrStrict（Null ⇒ 94），
+        # 槽档判定本身一字未变 —— 这里钉的仍是「哪一格交给槽档」。
+        'vb6_CStrStrict(h->PV  /* class var .PV field variant */)',
+        'vb6_CStrStrict(_vb6_with_0->PV  /* With class .PV field variant */)',
         'vb6_CStrLong(h->Command  /* class var .Command field */)',
         'vb6_Len(k->PV  /* class var .PV field */)',
-        'vb6_CStr(vb6_VariantFromValue(h->PZ  /* class var .PZ field variant */))'
+        'vb6_CStrStrict(h->PZ  /* class var .PZ field variant */)'
     )
     Test-EmitcAbsent "b170_member_read_lesion" @(
         "$Tests\b170_mrt\B170Main.bas", "$Tests\b170_mrt\B170Holder.cls",
@@ -5376,8 +5852,17 @@ if ($Category -in @("all", "run", "bas")) {
         # 账 #464 §B164: 那一格 (Len 的实参) 现在是**一枚具名带权临时量** ——
         # 转换本身 (vb6_VariantToString) 没变, 只是它落进了临时量的声明里, 语句末按档收回。
         # ⇒ 钉的形状从「内联」改成「声明 + 引用」两枚 (档 = BSTR ⇒ 收回用 vb6_BSTR_Free)。
-        'BSTR _own_1 = vb6_VariantToString(h->PV  /* class var .PV field variant */);',
-        'vb6_CStrLong(vb6_Len(_own_1))',
+        # §11.259 (第二百七十七刀): Left 的串实参现在改道取子串一族的变体位
+        # ⇒ 不再造那枚 _own_1 = vb6_CStrStrict(h->PV) 串临时量，整只槽原样进 vb6_LeftV
+        # （Null 进 Null 出）。_own_N 的编号因此也随之前移一位。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LeftV(h->PV  /* class var .PV field variant */, 4)))',
+        # 第七十一刀 (账 #305 §B219): Len 的整只变体槽实参改道 vb6_LenV —— 这一格不再造
+        # 串临时量, 消费形状变成 CStr(VariantFromValue(LenV(...))); 那枚 _own_1 现在归 Left。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LenV(h->PV  /* class var .PV field variant */)))',
+        # 第七十二刀 (账 #305 §B220): `With h` 体内的 `Len(.PZ)` 以前不走改道 —— 发出来是
+        # `vb6_Len(_vb6_with_0->PZ)` (整只 VARIANT 进 BSTR 形参) = cl C2440, 改前就没 exe。
+        # 现在与 h->PV 同一形状, 同时**不再造**那枚 `_own_2` 串临时量。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LenV(_vb6_with_0->PZ  /* With class .PZ field variant */)))',
         'vb6_B171Main_EchoBack((&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=h->PS  /* class var .PS field */}))'
     )
     Test-EmitcAbsent 'b171_class_slot_arg_lesion' @(
@@ -5395,13 +5880,13 @@ if ($Category -in @("all", "run", "bas")) {
     # 第六枚是证人: 同类的 String 字段 (PS) 不带 variant 词, 裸 BSTR 直送, 一字未动。
     Test-EmitcShape 'b172_param_slot_read_shape' @(
         "$Tests\b172_paramslot\B172Main.bas", "$Tests\b172_paramslot\B172Holder.cls") @(
-        'vb6_InStr(1, vb6_VariantToString((*h)->PV  /* class var .PV field variant */)',
-        'vb6_InStr(1, vb6_VariantToString((*h)->PZ  /* class var .PZ field variant */)',
-        'vb6_Replace(vb6_VariantToString((*h)->PV  /* class var .PV field variant */)',
-        'vb6_InStr(1, vb6_VariantToString((*h)->PN  /* class var .PN field variant */)',
-        'vb6_InStr(1, vb6_VariantToString(_vb6_with_0->PZ  /* With class .PZ field variant */)',
+        'vb6_InStrV(1, (*h)->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_InStrV(1, (*h)->PZ  /* class var .PZ field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_Replace(vb6_CStrStrict((*h)->PV  /* class var .PV field variant */)',
+        'vb6_InStrV(1, (*h)->PN  /* class var .PN field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"7")), 0)',
+        'vb6_InStrV(1, _vb6_with_0->PZ  /* With class .PZ field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         'vb6_InStr(1, (*h)->PS  /* class var .PS field */,',
-        'vb6_InStr(1, vb6_VariantToString(h->PV  /* class var .PV field variant */)'
+        'vb6_InStrV(1, h->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)'
     )
     Test-EmitcAbsent 'b172_param_slot_read_lesion' @(
         "$Tests\b172_paramslot\B172Main.bas", "$Tests\b172_paramslot\B172Holder.cls") @(
@@ -5421,18 +5906,23 @@ if ($Category -in @("all", "run", "bas")) {
     # 的答案一字未动; 第 7 枚 = String 变量必须继续裸送 (不许二次包装)。
     Test-EmitcShape 'b173_udt_slot_arg_shape' @(
         "$Tests\b173_udtarg\B173Main.bas", "$Tests\b173_udtarg\B173Holder.cls") @(
-        'vb6_InStr(1, vb6_VariantToString(u.UV), vb6_BSTR_FromStr(L"t"))',
-        'vb6_InStr(1, vb6_VariantToString(u.UV), vb6_BSTR_FromStr(L"7"))',
-        'vb6_InStr(1, vb6_VariantToString((*h)->PV  /* class var .PV field variant */)',
-        'vb6_InStr(1, vb6_VariantToString(m_h->PV  /* class var .PV field variant */)',
+        'vb6_InStrV(1, u.UV, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_InStrV(1, u.UV, vb6_VariantFromValue(vb6_BSTR_FromStr(L"7")), 0)',
+        'vb6_InStrV(1, (*h)->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
+        'vb6_InStrV(1, m_h->PV  /* class var .PV field variant */, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         'vb6_InStr(1, vb6_VariantToString(VB6_SA_AT(vb6_VARIANT, a, 1))',
         # 账 #464 §B164: 这两格 (Len 的实参 / needle 位的字面量) 现在是**具名带权临时量** ——
         # 转换与字面量本身没变, 只是落进了临时量的声明里, 语句末按档收回 ⇒ 钉的形状改成
         # 「声明 + 引用」两枚 (档 = BSTR ⇒ 收回用 vb6_BSTR_Free)。
-        'BSTR _own_1 = vb6_VariantToString(u.UV);',
-        'vb6_CStrLong(vb6_Len(_own_1))',
-        'BSTR _own_4 = vb6_BSTR_FromStr(L"t");',
-        'vb6_InStr(1, s, _own_4)'
+        'BSTR _own_1 = vb6_CStrStrict(u.UV);',
+        # 第七十一刀 (账 #305 §B219): Len(u.UV) 走 vb6_LenV, 少造一枚串临时量 ⇒
+        # 后面两枚 needle 的 _own_N 编号前移一位 (4 → 3)。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LenV(u.UV)))',
+        # §11.259 (第二百七十七刀): Left 改道 vb6_LeftV（不再造串临时量）⇒ 这一格的
+        # needle 临时量编号 3 → 2；LeftV 那一形也在这里钉住。
+        'vb6_CStr(vb6_VariantFromValue(vb6_LeftV(u.UV, 2)))',
+        'BSTR _own_2 = vb6_BSTR_FromStr(L"t");',
+        'vb6_InStr(1, s, _own_2)'
     )
     Test-EmitcAbsent 'b173_udt_slot_arg_lesion' @(
         "$Tests\b173_udtarg\B173Main.bas", "$Tests\b173_udtarg\B173Holder.cls") @(
@@ -5456,15 +5946,16 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_InStr(1, vb6_CStrLong(n), vb6_BSTR_FromStr(L"1"))',
         'vb6_InStr(1, vb6_CStrDbl(d), vb6_BSTR_FromStr(L"5"))',
         'vb6_InStr(1, vb6_CStrBool(b), vb6_BSTR_FromStr(L"-1"))',
-        'vb6_InStr(1, vb6_VariantToString(u.UV), vb6_BSTR_FromStr(L"t"))',
+        'vb6_InStrV(1, u.UV, vb6_VariantFromValue(vb6_BSTR_FromStr(L"t")), 0)',
         # 账 #464 §B164: 这两格 (Left 的实参 / needle 位的字面量) 现在是**具名带权临时量** ——
         # 转换与字面量本身没变, 只是落进了临时量的声明里, 语句末按档收回 ⇒ 钉的形状改成
         # 「声明 + 引用」两枚 (档 = BSTR ⇒ 收回用 vb6_BSTR_Free)。
-        'BSTR _own_6 = vb6_CStrULong(q);',
-        'vb6_Left(_own_6, 10)',
-        'BSTR _own_7 = vb6_BSTR_FromStr(L"t");',
-        'vb6_InStr(2, s, _own_7)',
-        '(int32_t)sizeof(n)',
+        # 第七十一刀 (账 #305 §B219): 前面 Len 改道后少造一枚串临时量 ⇒ 这两组编号前移一位。
+        'BSTR _own_5 = vb6_CStrULong(q);',
+        'vb6_Left(_own_5, 10)',
+        'BSTR _own_6 = vb6_BSTR_FromStr(L"t");',
+        'vb6_InStr(2, s, _own_6)',
+        '(int16_t)sizeof(n)',
         '(int32_t)sizeof(vb6_type_U74)'
     )
     Test-EmitcAbsent 'b174_num_str_arg_lesion' @(
@@ -5489,7 +5980,7 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_SaveSetting(NB_APP, vb6_BSTR_FromStr(L"Sec"), sKey, vb6_CStrLong(nSet))',
         'vb6_SaveSetting(NB_APP, vb6_CStrLong(nSec), sKey, vb6_CStrLong(nLen))',
         'vb6_GetAllSettings(NB_APP, vb6_CStrLong(nSec))',
-        'vb6_DeleteSetting(NB_APP, vb6_CStrLong(nSec), sKey)',
+        'vb6_DeleteSetting(_ag1, _ag2, sKey)',
         'vb6_Format(vb6_VariantDouble(1234.567), vb6_CStrLong(nForm)',
         # 第 9/10 枚 = 同一句问句的**反面**: 省略掉的标题位不许折 (真语料 ppProgressCircular.pag:351
         # `InputBox("...", , 100)` —— 占位 0 折成 "0" 就把「没写标题」变成了标题 "0")。
@@ -5569,12 +6060,17 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_SetAttr(vb6_VariantToString(vName), vb6_VariantToLong(vAttr))',
         # 账 #464 §B164: 那一格 (SavePicture 的实参) 现在是**一枚具名带权临时量** ——
         # 转换本身没变, 只是它落进了临时量的声明里, 语句末按档收回。
-        'BSTR _own_5 = vb6_VariantToString(vName);',
-        'vb6_SavePicture(pic, _own_5)',
-        'vb6_InStr(vb6_VariantToLong(vS3), w1, vNeedle)',
-        'vb6_InStrC(vb6_VariantToLong(vS3), w1, vb6_BSTR_FromStr(L"7"), vb6_VariantToLong(vCmp))',
-        'vb6_InStr(vb6_VariantToLong(vS4), s1, vb6_BSTR_FromStr(L"7"))',
-        'vb6_InStr(1, vb6_VariantToString(vKey), vb6_BSTR_FromStr(L"text"))'
+        # §11.263: 同一过程里前面多了两枚 `_own_clng_N` ⇒ 这一枚的号从 _own_5 挪到 _own_9
+        #   (号是共享计数器, 只挪位不变形)。
+        'BSTR _own_9 = vb6_VariantToString(vName);',
+        'vb6_SavePicture(pic, _own_9)',
+        # §11.263: Start 位折 CLng 现在提成一条语句 (start 本就最左求值 ⇒ 次序不变),
+        #   实参表里因此没有「调用」⇒ §B164 的 gate ④ 仍能提名 needle 的现造串。
+        'const int32_t _own_clng_10 = vb6_CLng(vS3);',
+        'vb6_InStrV(_own_clng_10, vb6_VariantFromValue(w1), vNeedle, 0)',
+        'vb6_InStrC(_own_clng_11, w1, vb6_BSTR_FromStr(L"7"), vb6_VariantToLong(vCmp))',
+        'vb6_InStr(_own_clng_1, s1, _own_2)',
+        'vb6_InStrV(1, vKey, vb6_VariantFromValue(vb6_BSTR_FromStr(L"text")), 0)'
     )
     # 反针七枚：前四枚 = 病形本身（Variant 裸交进 BSTR 位 / 串交进数值位 / 指针位被解包），
     # 第 5 枚钉「不许二次折」（六十五刀在 argtype 那站量到的双层折不许在这一站重演），
@@ -5607,14 +6103,13 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "b176_var_slot" "$Tests\b176_var_slot.bas" $bv176Needles
     Add-BasTest "b176_var_slot_x86" "$Tests\b176_var_slot.bas" $bv176Needles -Arch "x86"
     # <vbeclipse> 账 #305 §B177（第六十八刀）：InStr 的 needle 位**一位两答** —— 数值实参要折成串
-    # (VB6 隐式 CStr)，而 Variant 实参要**裸交**：`vb6_InStr` / `vb6_InStrC` 是按 needle 分派的
-    # _Generic 宏，Variant 那一臂 `vb6_InStrVar` 自己解包**并 free**（`vb6rtl_string.c:235-247`）。
+    # (VB6 隐式 CStr)，Variant 实参要保留整只槽。§11.261 起后者改走 vb6_InStrV（Null 传播），
+    # 数值那一半仍由 Fix 175 折成 BSTR；位号仍只由 builtinNoParamTableDispatchSlot 一处给出。
     # 六十七刀把这一位在「写了 start」的两形答成空，于是**数值那一半跟着掉了**：`InStr(2, s, 7)`
     # 发裸 int 进 `wchar_t*`，cl 不报，两台跑到那行都崩（实测修前 x64 与 x86 都停在 N5 那行、
-    # 只剩前四行输出；六十六刀那台答 4）。反过来两参形与「串首三参形」又多折一层：20000 次
+    # 只剩前四行输出；六十六刀那台答 4）。两参形与「串首三参形」早期还多折一层：20000 次
     # `InStr(hay, vStr)` 比同形状的 String 实参多 753664 字节（两台修前 753664、修后 0）。
-    # 修法 = 位号只在一处数（`builtinNoParamTableDispatchSlot`），「第 pos 位要什么档」与
-    # 「这一位的 Variant 可不可以不折」都是它的投影 ⇒ 两答同源、站点数不增加。
+    # 位号只在一处数（`builtinNoParamTableDispatchSlot`），档位与 Variant 是否保留都是它的投影。
     $b177Needles = @("N1-twoarg-lit=4", "N2-twoarg-long=4", "N5-start-lit=4", "N6-start-long=4",
         "N13-cmp-long=4", "N14-start-cmp-long=4", "N3-twoarg-varstr=4", "N4-twoarg-varnum=4",
         "N7-start-varstr=4", "N8-cmp-varstr=4", "N10-start-cmp-varstr=4", "N15-miss=0",
@@ -5622,8 +6117,8 @@ if ($Category -in @("all", "run", "bas")) {
         "C3ProbeB177-DONE")
     Add-BasTest "b177_instr_needle" "$Tests\b177_instr_needle.bas" $b177Needles
     Add-BasTest "b177_instr_needle_x86" "$Tests\b177_instr_needle.bas" $b177Needles -Arch "x86"
-    # 发码针：六枚数值折算（两形不写 start、两形写 start、两形带 compare）+ 五枚 Variant **裸交**
-    # + 一枚 haystack 位照旧解包（宏不按那一维分派 ⇒ 那一位的折是必须的，别跟着改）。
+    # 发码针：六枚数值折算（两形不写 start、两形写 start、两形带 compare）+ 五枚 Variant 走 InStrV
+    # + 一枚 haystack 位为 Variant 时也走 InStrV，最后一枚保留普通 InStr 的数值 needle 对照。
     Test-EmitcShape 'b177_instr_needle_shape' @(
         "$Tests\b177_instr_needle.bas") @(
         # 账 #464 §B164: needle 位 / haystack 位上**现造**的那些带权临时量现在都**提了名**
@@ -5642,11 +6137,15 @@ if ($Category -in @("all", "run", "bas")) {
         'vb6_InStrC(1, hay, _own_5, 1)',
         'BSTR _own_6 = vb6_CStrLong(nLong);',
         'vb6_InStrC(2, hay, _own_6, 1)',
-        'vb6_InStr(1, hay, vStr)',
-        'vb6_InStrC(1, hay, vStr, 1)',
-        'vb6_InStrC(wNum, wHay, wVar, vb6_VariantToLong(wCmp))',
-        'BSTR _own_9 = vb6_VariantToString(wVar);',
-        'vb6_InStr(1, _own_9, wHay)',
+        'vb6_InStrV(1, vb6_VariantFromValue(hay), vStr, 0)',
+        'vb6_InStrV(1, vb6_VariantFromValue(hay), vStr, 1)',
+        # §11.263: w 族那两条三参形换了个读法 —— `InStr(wHay, wVar, wCmp)` 的首参 wHay 是
+        #   Start 位 (不是 String1), 所以它先被提成 `_own_clng_N` 再当起点用; needle 那枚
+        #   `_own_9` 因为共享号计数器随后挪到 `_own_10` (形状未变, 只挪位)。
+        'const int32_t _own_clng_9 = vb6_CLng(wHay);',
+        'vb6_InStrV(_own_clng_9, wVar, wCmp, 0)',
+        'vb6_InStrV(wNum, vb6_VariantFromValue(wHay), wVar, vb6_VariantToLong(wCmp))',
+        'vb6_InStrV(1, wVar, vb6_VariantFromValue(wHay), 0)',
         'BSTR _own_10 = vb6_CStrLong(7);',
         'vb6_InStr(wNum, wHay, _own_10)'
     )
@@ -5671,11 +6170,15 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "b594_variantselect" "$Tests\b594_variantselect.bas" $b594Needles
     Add-BasTest "b594_variantselect_x86" "$Tests\b594_variantselect.bas" $b594Needles -Arch "x86"
     # 发码针：三种返回档（String / 数值 / Private）都进同一枚 Variant 解包出口。
+    # 第二百九十一刀 (§11.273)：主语是**返回 Variant 的用户函数**那一档已改为整枚承载
+    #（真机 P317A 五格：Null ⇒ 不命中且 Err=0），所以数值那一路从
+    # `int32_t … = vb6_VariantToLong(vb6_NPick())` 变成 `vb6_VARIANT … = vb6_NPick();` + VarSelCmp 链；
+    # 两枚字符串返回档（`BSTR … = vb6_VariantToString(...)`）一字未动。
     Test-EmitcShape 'b594_variantselect_shape' @(
         "$Tests\b594_variantselect.bas") @(
         'BSTR _vb6_select_0 = vb6_VariantToString(vb6_VPick());',
-        'int32_t _vb6_select_1 = vb6_VariantToLong(vb6_NPick());',
-        'BSTR _vb6_select_2 = vb6_VariantToString(vb6_PPick());'
+        'vb6_VARIANT _vb6_select_1 = vb6_NPick();',
+        'BSTR _vb6_select_3 = vb6_VariantToString(vb6_PPick());'
     )
     # 反针：病形本体 = 三枚裸调用赋值（修复前那台的产物逐枚对得上这里）。
     Test-EmitcAbsent 'b594_variantselect_lesion' @(
@@ -5858,7 +6361,9 @@ if ($Category -in @("all", "run", "bas")) {
     Test-EmitcShape 'b182_intformal_shape' @(
         "$Tests\b182_intformal.bas") @(
         '(*fi) = vb6_ChkInt(40000)',
-        'fv = vb6_ChkInt((fv + 1))',
+        # C30-10 第四十六刀: `fv + 1` 两侧都是 Integer 档 ⇒ 发码逐步套 vb6_ChkInt（越界错误 6），
+        # 而赋值那一层的闸不再重套一次（同一个检查只做一遍）。
+        'fv = vb6_ChkInt((int32_t)(fv) + (int32_t)(1))',
         'li = vb6_ChkInt(40000)',
         'gi = vb6_ChkInt(40000)',
         '(*lg) = 40000'
@@ -6032,15 +6537,18 @@ if ($Category -in @("all", "run", "bas")) {
         "R16-keep=a11/a12/a13", "R16-keep2=b21/b22/b23", "R16-new=| ub2=6",
         # 第四十六刀（§B155 格①②）把上面三枚 *-label-* 从 8204/"Variant" 翻成声明那一档
         # （读数 .build/k46run_both.txt，两台 42 行逐行相同）。R17 一族是新针：一张表每一档
-        # 都要有人读，没人读的那一档下次改表时没人拦。R17-date 交 8197/"Double()"（枚举里
-        # 压根没有 Date 档）、R17-udt 与 R17-undim 回落 8204/"Variant()" —— 这三格刻意不
-        # 假装对，记在 §B159。R17-boxed 是「标签与描述符必须同一张表」的那枚证人。
+        # 都要有人读，没人读的那一档下次改表时没人拦。R17-date 交 8199/"Date()"（§11.181
+        # 第一百九十八刀 补了 vb6_sa_date 那一档）、R17-udt 回落 8204/"Variant()" —— 这一格
+        # 刻意不假装对，记在 §B159。R17-boxed 是「标签与描述符必须同一张表」的那枚证人。
+        # R17-undim（§11.182 第一百九十九刀）：未分配的 String 数组以前走谓词实参站，答
+        # 8204/"Variant()"；现在按声明档答 8200/"String()"（真机 P238 的 L3 与 P237 的 L1/L2，
+        # 两架构逐行相同）。
         "R17-bool-vt=8203 tn=Boolean()", "R17-byte-vt=8209 tn=Byte()",
         "R17-int-vt=8194 tn=Integer()", "R17-long-vt=8195 tn=Long()",
         "R17-sing-vt=8196 tn=Single()", "R17-dbl-vt=8197 tn=Double()",
-        "R17-cur-vt=8198 tn=Currency()", "R17-date-vt=8197 tn=Double()",
+        "R17-cur-vt=8198 tn=Currency()", "R17-date-vt=8199 tn=Date()",
         "R17-obj-vt=8201 tn=Object()", "R17-udt-vt=8204 tn=Variant()",
-        "R17-boxed-vt=8195 tn=Long() cell=4242", "R17-boxw=4242", "R17-undim-vt=8204 tn=Variant()",
+        "R17-boxed-vt=8195 tn=Long() cell=4242", "R17-boxw=99", "R17-undim-vt=8200 tn=String()",
         "RE-DONE")
     Add-BasTest "test_redim_elem" "$Tests\test_redim_elem.bas" $reNeedles
     Add-BasTest "test_redim_elem_x86" "$Tests\test_redim_elem.bas" $reNeedles -Arch "x86"
@@ -6165,10 +6673,9 @@ if ($Category -in @("all", "run", "bas")) {
         # --- P5.5 数据类型兼容性测试 ---
     Write-Host "--- Compat Tests (P5.5) ---" -ForegroundColor Yellow
 
-    # Fix 195: Replace 必须返回**完整**结果。原实现无条件用手工 malloc + 字符数长度
-    # 前缀构造结果 BSTR, 而 Windows 下 vb6_BSTR_Len 走 SysStringLen (前缀是字节数) ——
-    # 任何替换成功的结果都被截成一半 (Replace("abc","b","") 得 "a" 而非 "ac"),
-    # 且该内存会被 SysFreeString 释放 → 堆损坏。start>1 时还漏了前缀字符。
+    # Replace 回归: 结果是完整 BSTR，且 start 之前的字符不属于返回值。
+    # 原实现用手工 malloc + 字符数长度前缀构造结果，成功替换会被截成一半并破坏堆；
+    # R9 同时钉住 VB6 的后缀语义（start=2 得 "bb"，不是 "abb"）。
     Add-BasTest "test_replace" "$Tests\test_replace.bas" @(
         "R1=OK", "R2=OK", "R3=OK", "R4=OK", "R5=OK",
         "R6=OK", "R7=OK", "R8=OK", "R9=OK", "R10=OK", "REPLACE-DONE")
@@ -6246,7 +6753,30 @@ if ($Category -in @("all", "run", "bas")) {
     # 3/"Long"（描述符指针被折进标量档），现在与 ml 同形 8195/"Long()"。两条负控都跑过：
     # 把那条秩数护栏从 <= 1 改成 <= 0（等于关掉这一问）⇒ 这一条退回 3/"Long"；
     # 把这一问挪到那张 inferExprType 表之后 ⇒ 哨兵 A18 新加的「赋值站顺序」那条报红。
-    Add-BasTest "test_com_latebound" "$Tests\test_com_latebound.bas" @("LB-1:OK", "LB-2:OK", "LB-3:OK", "LB-4:OK", "LB-5:OK", "P24-10b: 5/5", "VB-b159-ml=8195/Long()/3/7002", "VB-b159-mb=8209/Byte()/2/66", "VB-b159-mx=8195/Long()/3/7022", "VB-b159-bl=8203/Boolean()/1/True", "VB-b159-sg=8196/Single()/1/1.25", "VB-b159-loc=8195/Long()/1/7100", "VB-b159-mu=0/Empty/-1(e9)", "VB-b159-ms=0/Empty/-1(e9)", "VB-b159-va=8195/Long()/3/7002")
+    Add-BasTest "test_com_latebound" "$Tests\test_com_latebound.bas" @("LB-1:OK", "LB-2:OK", "LB-3:OK", "LB-4:OK", "LB-5:OK", "P24-10b: 5/5", "VB-b159-ml=8195/Long()/3/7002", "VB-b159-mb=8209/Byte()/2/66", "VB-b159-mx=8195/Long()/3/7022", "VB-b159-bl=8203/Boolean()/1/True", "VB-b159-sg=8196/Single()/1/1.25", "VB-b159-loc=8195/Long()/1/7100", "VB-b159-mu=0/Empty(e13)(e13)", "VB-b159-ms=0/Empty(e13)(e13)", "VB-b159-va=8195/Long()/3/7002")
+    # 账 #611: `On Error GoTo 0` 只关本过程 —— 之后的 Err.Raise 必须落到调用方的
+    # On Error GoTo label。修前 C3 清的是全局 jmp 标志, 外层 setjmp 一并作废 ⇒
+    # vb6_ErrRaise 走 "Unhandled error" → ExitProcess (JSonFast 第 5 按钮一点就死)。
+    Add-BasTest "jsonfast_onerror_goto_zero" "$Tests\jsonfast_611\OnErrorGotoZero.bas" @("A=no-error", "B=caught=5011")
+    # 账 #611: VB6 TypeName(CreateObject("Scripting.Dictionary")) 答 "Dictionary"。
+    # 修前一律答 "Object" ⇒ JSonWrite.Serialize 抛 5020 (JSonFast 第 7 按钮)。
+    Add-BasTest "jsonfast_created_typename" "$Tests\jsonfast_611\CreatedObjectTypeName.bas" @("tn=Dictionary", "item=v")
+    # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
+    # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
+    # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204
+    # (修前一律压成 VT_BSTR ⇒ 全 vt8)。读数取自真 VB6 口径。
+    Add-BasTest "jsonfast_variant_slot_elem" "$Tests\jsonfast_611\VariantSlotElement.bas" @("ub=2 d2=", "vt11 | vt8 | vt8204")
+    # 账 #611 第348刀: Array() 元素档保真 —— 非 Long/Double/BSTR 的字面量与嵌套 Array()
+    # 原本一律压成 SetLong (VT_I4), Nothing/嵌套数组还把指针塞进 int32 形参。
+    # 读数来自真 VB6 口径: bool=11 / null=1 / empty=0 / nothing=9 / nested=8204 / date=7;
+    # 末尾三枚是零回归护栏 (普通 Long/BSTR/Double 元素档必须逐字不动)。
+    Add-BasTest "jsonfast_array_literal_variants" "$Tests\jsonfast_611\ArrayLiteralVariants.bas" @("AL-bt=11", "AL-bf=11", "AL-null=1", "AL-empty=0", "AL-nothing=9", "AL-nested=8204", "AL-nested-val=2", "AL-long=2", "AL-date=7", "AL-i4=2", "AL-bstr=8", "AL-r8=5", "AL-obj=9", "AL-obj-is=True", "AL-nothing-is=True", "AL-byte=17", "AL-cy=6", "AL-sng=4", "AL-date2=7", "AL-DONE")
+    # 账 #611 第349刀: 多维数组经真外部 COM (Scripting.Dictionary) 往返。修前出站
+    # vb6_ComPackArrayOut 的 ND 支只收 blittable 元素档, vb6_sa_variant 直接 return
+    # => VT_EMPTY; 入站两条臂又只认 cDims==1。读数: 2D 维界/列主序/混合元素档、
+    # 3D 秩数泛化; 首尾两枚是 1D 与 2D Long (既有 blittable memcpy 支) 零回归护栏。
+    Add-BasTest "jsonfast_nd_variant_com_roundtrip" "$Tests\jsonfast_611\NDVariantComRoundTrip.bas" @("NC-1d=8204/1", "NC-vt=8204", "NC-b1=0/1", "NC-b2=0/2", "NC-e00=k1", "NC-e10=v1", "NC-e01=2/42", "NC-e11=11", "NC-e02=1", "NC-e12=v3", "NC-3vt=8204", "NC-3b3=0/1", "NC-3e=ah", "NC-lvt=8195", "NC-le=44", "NC-DONE")
+
     Add-BasTest "test_com_optional" "$Tests\test_com_optional.bas" @("OP-1:OK", "OP-4:OK", "P24-11: 4/4")
     # 账 #245/§B94 的行为针（夹具 tests/test_com_variant_prop.bas）。类型库属性 Get 的返回档落在
     # mapType 的「未知」桶（这里是 VARIANT）时，唯一合法读法是 Variant 兜底 —— 不许按右值上下文猜成
@@ -6256,11 +6786,13 @@ if ($Category -in @("all", "run", "bas")) {
     # 打包那条）。s1 与 s2 只差变量名 —— 两支必须交回同一个读数：拼法不选档。
     Test-EmitcShape "cvp_emitc_variant_fallback" @("$Tests\test_com_variant_prop.bas") @(
         'v = vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"));',
-        'vb6_BSTR_Assign(&s1, vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"))));',
-        'vb6_BSTR_Assign(&s2, vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp(at, L"value"))));',
+        # 第七十三刀 (§B221): 这两格从宽松口改到**严格出口** —— Variant 右值进 String 槽时
+        # Null 在 VB6 里是 94 且目标不变, 不再先折成 vb6_VariantToString("")
+        'vb6_BSTR_AssignFromVariant(&s1, vb6_VariantFromComResult(vb6_ComGetProp(at, L"value")));',
+        'vb6_BSTR_AssignFromVariant(&s2, vb6_VariantFromComResult(vb6_ComGetProp(at, L"value")));',
         # 账 #464 §B164: 那一格 (Len 的实参) 现在是**一枚具名带权临时量** ——
         # 转换本身没变, 只是它落进了临时量的声明里, 语句末按档收回。
-        'BSTR _own_1 = vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp(at, L"value")));',
+        'BSTR _own_1 = vb6_CStrStrict(vb6_VariantFromComResult(vb6_ComGetProp(at, L"value")));',
         'n = vb6_Len(_own_1);'
     )
     # 两面钉：证人（同一次读取里 nodeName 是真 BSTR 档，必须仍走 GetStringProp）+ 反面 —— 一旦有人
@@ -6806,7 +7338,276 @@ if ($Category -in @("all", "run", "vbp")) {
     $vbpSw = [Diagnostics.Stopwatch]::StartNew()
 
     Test-Vbp "test_class" "$Tests\test_class.vbp" @("3", "0")
+    # 账 #612 (第350刀): 类实例的一维动态数组成员从类外 ReDim / ReDim Preserve / Erase ——
+    #   改前目标左值被 cIdent 折成从没声明的 o_Digits / n_Digits / mo_Digits / o_Tags
+    #   (修复前那台 12×C2065、无 exe; 反面针在场数 9/2/2/2 → 0/0/0/0), 改后问同一位主人
+    #   classFieldReadExpr, 档位与秩问 resolveMemberArrayDecl (与分配侧/访问侧同一枚出口)。
+    #   读数取自真跑工件 .local/k613/b612fix_run.log; 两枚对照组 (模块级数组 / UDT 成员数组)
+    #   钉「没改过头」, 两枚 VarType 同值 8195 = 类成员与模块级同档。
+    $b612Needles = @("612-redim=[400]", "612-preserve=[400]", "612-preserve-new=[600]",
+                     "612-erase-reuse=[77]", "612-tags=[T612]", "612-formal=[50]",
+                     "612-sum=[50]", "612-module=[33]", "612-vartype=[8195]",
+                     "612-with=[55]", "612-ctl-mod=[77]", "612-ctl-vartype=[8195]",
+                     "612-ctl-udt=[88]", "612-DONE")
+    Test-Vbp 'b612_redim_clsmem' "$Tests\b612_redim_clsmem\B612.vbp" $b612Needles
+    Test-Vbp 'b612_redim_clsmem_x86' "$Tests\b612_redim_clsmem\B612.vbp" $b612Needles -Arch "x86"
+    # 账 #613 (第351刀): With 块里 `ReDim .Member` 的元素档 —— 修前回落 variant:
+    #   ① 元素档错 ⇒ 分配 24 字节一步、访问按声明档走 (元素是 UDT 那一族 ⇒ **越界写**)
+    #   ② 整数组读进 Variant 的 VarType 答 8204 (vbArray|vbVariant) 而不是 8195 (vbArray|vbLong)
+    # 修法 = 点号链 (With 成员 / 类实例 owner / UDT owner) 收成一枚出口 resolveDottedMemberDecl,
+    #   它问 resolveMemberArrayDecl (成员表的唯一主人) ⇒ 分配侧与访问侧从此同档 (§B190 的口径)。
+    # 负控 = git archive HEAD 冷编那台对**同一份夹具**重发 ⇒ with-cls-vt 答 8204 (与期望 8195 不符)。
+    # 三枚对照组钉「没改过头」: 模块级数组 / 第350刀那一档的类外 ReDim / UDT owner 的 With 成员。
+    $b613Needles = @("613-ctl-mod=[8195]", "613-with-cls=[7]", "613-with-cls-vt=[8195]",
+                     "613-with-udt=[5]",
+                     "613-udtelem=[111,222,333,444,555,666,777,888]",
+                     "613-plain-cls-vt=[8195]", "613-DONE")
+    Test-Vbp 'b613_with_redim' "$Tests\b613_with_redim\B613.vbp" $b613Needles
+    Test-Vbp 'b613_with_redim_x86' "$Tests\b613_with_redim\B613.vbp" $b613Needles -Arch "x86"
+    Test-EmitcShape 'b613_with_redim_flavour' @("$Tests\b613_with_redim\B613.vbp") @(
+        '_vb6_with_0->L = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 3);',
+        '_vb6_with_1->Items = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 2);',
+        '_vb6_with_2->Big = vb6_SafeArrayReDim1D_Udt((int32_t)sizeof(vb6_type_TBig), 1, 2);',
+        'o->L  /* class var .L field */ = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 4);'
+    )
+    Test-EmitcAbsent 'b613_with_redim_no_variant_flavour' @("$Tests\b613_with_redim\B613.vbp") @(
+        '_vb6_with_0->L = vb6_SafeArrayReDim1D(vb6_sa_variant, 1, 3);',
+        '_vb6_with_1->Items = vb6_SafeArrayReDim1D(vb6_sa_variant, 1, 2);',
+        '_vb6_with_2->Big = vb6_SafeArrayReDim1D(vb6_sa_variant, 1, 2);'
+    # 账 #614 (第352刀): 台账 §B190 剩下的两格 ——
+    #   ① 多维**类成员**的元素访问 `o.M2(1, 2)`: 修前那一臂只接一维 ⇒ 落底层通用路,
+    #      发成 `o->M2(1, 2)` = **调用 vb6_SafeArray1D* 这个指针** ⇒ cl C2064, 整台 exe 编不出来
+    #      (UDT owner 那一臂早走 udtDynMemberIndex ⇒ VB6_SA_ND_AT2, 是对照组)。
+    #   ② UDT 成员的**整数组读** `w = h.Items` 的装箱档: 修前落进 inferExprType 那张表, 它答的是
+    #      **元素**档 (Long) ⇒ 发 `vb6_VariantLong(h.Items)` = 指针截进 int32 ⇒ cl C2444/C2440、无 exe。
+    # 负控 = git archive HEAD 冷编那台对**同一份夹具**重发 ⇒ 2 × C2064 + 1 × C2440、无 exe。
+    # 三枚对照组钉「没改过头」: UDT owner 的多维 / 类实例的整数组读 / 模块级数组。
+    $b614Needles = @("614-cls-nd=[42]", "614-udt-nd=[43]", "614-udt-arr-vt=[8195]",
+                     "614-cls-arr-vt=[8195]", "614-cls-1d=[45]", "614-ctl-mod=[8195]",
+                     "614-DONE")
+    Test-Vbp 'b614_nd_member' "$Tests\b614_nd_member\B614.vbp" $b614Needles
+    Test-Vbp 'b614_nd_member_x86' "$Tests\b614_nd_member\B614.vbp" $b614Needles -Arch "x86"
+    Test-EmitcShape 'b614_nd_member_shapes' @("$Tests\b614_nd_member\B614.vbp") @(
+        'VB6_SA_ND_AT2(int32_t, (vb6_SafeArrayND*)o->M2  /* class var .M2 field */, 1, 2) = 42;',
+        'w = vb6_VariantFromValue(h.Items);'
+    )
+    Test-EmitcAbsent 'b614_nd_member_no_broken_shapes' @("$Tests\b614_nd_member\B614.vbp") @(
+        'o->M2  /* class var .M2 field */(1, 2) = 42;',
+        'w = vb6_VariantLong(h.Items);'
+    )
+    )
+    Test-EmitcShape 'b612_redim_clsmem_lvalue' @("$Tests\b612_redim_clsmem\B612.vbp") @(
+        'o->Digits  /* class var .Digits field */ = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 4);',
+        'vb6_SafeArrayReDimPreserve1D_T(vb6_sa_long, o->Digits  /* class var .Digits field */, 1, 6);',
+        'vb6_EraseArrayVar(&o->Digits  /* class var .Digits field */);',
+        'n->Digits  /* class var .Digits field */ = vb6_SafeArrayReDim1D(vb6_sa_long, 1, k);',
+        'mo->Digits  /* class var .Digits field */ = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 3);',
+        'o->Tags  /* class var .Tags field */ = vb6_SafeArrayReDim1D(vb6_sa_bstr, 1, 2);'
+    )
+    Test-EmitcAbsent 'b612_redim_clsmem_no_folded_name' @("$Tests\b612_redim_clsmem\B612.vbp") @(
+        'o_Digits',
+        'n_Digits',
+        'mo_Digits',
+        'o_Tags'
+    )
 
+    # filterList 刀 (第 349 格): 无型数组回写 (push 家族) / 按 CLSID 建对象的 TypeName /
+    # 对象变量递进无型 ByRef 形参。三枚的真 VB6 读数见各夹具头注释。
+    $b615Needles = @("615-a=2|0|11,22,33", "615-b=1|a,b|String", "615-c=1|x|42|Integer",
+                     "615-d=0|after-erase")
+    Test-Vbp 'b615_push_variant_array' "$Tests\b615_push_variant_array\B615.vbp" $b615Needles
+    Test-Vbp 'b615_push_variant_array_x86' "$Tests\b615_push_variant_array\B615.vbp" $b615Needles -Arch "x86"
+
+    $b616Needles = @("616-a=Dictionary", "616-b=Dictionary|1", "616-c=Nothing", "616-d=Dictionary|9")
+    Test-Vbp 'b616_typename_newobject' "$Tests\b616_typename_newobject\B616.vbp" $b616Needles
+    Test-Vbp 'b616_typename_newobject_x86' "$Tests\b616_typename_newobject\B616.vbp" $b616Needles -Arch "x86"
+
+    $b617Needles = @("617-in-vt=9|tn=Dictionary", "617-a=1|7", "617-b=2|2|7",
+                     "617-untyped-vt=9|tn=Dictionary", "617-c=Dictionary")
+    Test-Vbp 'b617_object_byref_variant' "$Tests\b617_object_byref_variant\B617.vbp" $b617Needles
+    Test-Vbp 'b617_object_byref_variant_x86' "$Tests\b617_object_byref_variant\B617.vbp" $b617Needles -Arch "x86"
+
+    # 账 042: ParamArray 形参的 For Each 必须走数组迭代路径。发成 COM 枚举时
+    # (`vb6_ForEach_InitVariant(&pa)` 把 SAFEARRAY** 当 VARIANT*) 循环不终止 ——
+    # ucFilterList.AddItem 写到 32767 个子项, 启动白屏 15 秒。四档读数盖住
+    # 「多实参 / 少实参 / 零实参 (UBound=-1) / 循环体自增下标」。
+    $b618Needles = @("618-a=3|[1][2][3]", "618-b=2|[x][y]", "618-c=0|", "618-d=3|0=p;1=q;2=r;")
+    Test-Vbp 'b618_paramarray_foreach' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles
+    Test-Vbp 'b618_paramarray_foreach_x86' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles -Arch "x86"
+
+    # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
+    # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
+    # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换
+    # vb6_VariantToObjectVal(槽)。另钉 RTL 侧 `槽(参数)` 的对象支: 默认成员常
+    # 返回标量 (Item/Fields), 借 ComCallObjectDefault 只认对象 ⇒ 静默空值。
+    $b619Needles = @("619-a=1", "619-b=True", "619-c=1", "619-d=2",
+                      "619-e=0", "619-f=0", "619-g=1", "619-h=7")
+    Test-Vbp 'b619_variant_recv_com' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles
+    Test-Vbp 'b619_variant_recv_com_x86' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles -Arch "x86"
+
+    # 第377格: 类模块的 `Public <名> As New <类>` 字段与标准模块的 `Public <名>`
+    # 全局变量**撞名**时, 裸名必须解析到标准模块那一枚 (类字段在别的模块里不是全局名)。
+    # 修前: 跨模块注入表按裸名去重、类字段版可能当上代表 ⇒ 消费模块发裸名却无人
+    # 声明, 定义方 .h 又被 include 瘦身裁掉 ⇒ C2065 (VBMAN 实测 200 条)。
+    # 两侧都读: 标准模块直接读 (A1/A3) 与类模块成员函数读 (A2/A4);
+    # B620Other.cls 的同名字段只用来制造撞名, 不参与运行期断言。
+    $b620Needles = @("C3ProbeB620-A1=7", "C3ProbeB620-A2=7",
+                     "C3ProbeB620-A3=9", "C3ProbeB620-A4=9", "C3ProbeB620-DONE")
+    Test-Vbp 'b620_clsfield_shadow' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles
+    Test-Vbp 'b620_clsfield_shadow_x86' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles -Arch "x86"
+
+    # 第378格: 定型主语上的 `Case IIf(...)`。IIf 两支档不一致 (Long 常量 vs Integer
+    # 字面量) 时发的是变体箱 vb6_IIfVariant —— 修前直接与 int32_t 主语 `==`,
+    # `error C2088: “==”: 对于 struct 非法` (VBMAN 实测 14 条)。
+    # 针脚 = 真 VB6 /run 读数: hit / miss / hit / ge / out。
+    $b621Needles = @("C3ProbeB621-A1=hit", "C3ProbeB621-A2=miss", "C3ProbeB621-A3=hit",
+                      "C3ProbeB621-A4=ge", "C3ProbeB621-A5=out")
+    Test-Vbp 'b621_select_iif' "$Tests\b621_select_iif\B621.vbp" $b621Needles
+    Test-Vbp 'b621_select_iif_x86' "$Tests\b621_select_iif\B621.vbp" $b621Needles -Arch "x86"
+
+    # 第379格: **双重解包**。右侧已是具体 C 档 (`vb6_ComCallInt` → int32_t,
+    # `vb6_ComCallByteArray` → SafeArray1D*) 时，再套 `vb6_VariantToX(...)` 就是 C2440
+    # (VBMAN 实测 16 条)。A1/A2 是真机可跑的两形; `CompileProbe379` 只编不跑，
+    # 守晚绑定的 ComCallByteArray/ComCallInt 形 (运行期还卡在 dispatch 的数组返回编组)。
+    $b622Needles = @("C3ProbeB622-A1=42", "C3ProbeB622-A2=3,4", "C3ProbeB622-DONE")
+    Test-Vbp 'b622_variant_unwrap' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles
+    Test-Vbp 'b622_variant_unwrap_x86' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles -Arch "x86"
+
+    # 第380格: String 数组元素收到**晚绑定读交回的 BSTR**。读口已按目标档发成
+    # `vb6_ComCallBSTR(...)` (返回 wchar_t*、Unpack 现造、所有权在调用方)，
+    # 而「右值可能是 Null」那道闸把它当整只 Variant 交给 `vb6_BSTR_AssignFromVariant`
+    # —— 那枚形参要 vb6_VARIANT ⇒ C2440 (VBMAN cCollection 实测 4 条)。
+    # 读口既然已经交回 BSTR, 写侧就只该是 AssignMove。
+    # A1 = 类字段 `m_Keys As New Collection` 逐项读进 String 数组再拼回。
+    $b623Needles = @("C3ProbeB623-A1=alpha|beta", "C3ProbeB623-DONE")
+    Test-Vbp 'b623_bstr_slot_latecom' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles
+    Test-Vbp 'b623_bstr_slot_latecom_x86' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles -Arch "x86"
+
+    # 第381格: 嵌套 UDT 字段名与工程级类变量**撞名**。`o.Data.v` 的尾名 "data" 被
+    # 尾部标识符回退认成 `Public Data As Collection` 那枚类变量 ⇒ 字段发成
+    # `o.Data->v` (左操作数是 struct) = C2232 (VBMAN cZipArchive 实测 19 条)。
+    # 接收者是 UDT 值时不做尾名回退。两针各自读一侧: A1 走 UDT 字段, A2 走同名类变量。
+    $b624Needles = @("C3ProbeB624-A1=47", "C3ProbeB624-A2=1", "C3ProbeB624-DONE")
+    Test-Vbp 'b624_udt_field_namelash' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles
+    Test-Vbp 'b624_udt_field_namelash_x86' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles -Arch "x86"
+
+    # 第382格: **Variant 载体**上的一族晚绑定形状（VBMAN ActiveX DLL 实测 C2172 ×15）。
+    #   A1 `bag(1).Remove 7`：默认成员交回 Variant 的**方法调用** —— 以前拆成
+    #      「读属性 Remove + 默认成员 Item 索引」，既 C2172 又跑成另一种调用。
+    #   A2 `For Each k In bag(1).Keys`：晚绑定读交回的变体数组 —— 以前把整只
+    #      vb6_VARIANT 递给 vb6_ForEach_Init（实参不是指针），正确出口是循环作用域
+    #      临时量 + vb6_ForEach_InitVariant。
+    #   A3/A4：对象位收到一枚 Variant 值（以前 vb6_ComPackObject 收整只 VARIANT）。
+    # 三针读数都与本机真 VB6（VB6Mini /make 出的 exe）逐字相同。
+    $b625Needles = @("C3ProbeB625-A1=alpha|7", "C3ProbeB625-A2=[alpha|7][k2]",
+        "C3ProbeB625-A3=alpha|7", "C3ProbeB625-A4=True", "C3ProbeB625-DONE")
+    Test-Vbp 'b625_variant_carrier_call' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles
+    Test-Vbp 'b625_variant_carrier_call_x86' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles -Arch "x86"
+
+    # ai/074 (第383格, VBMAN ActiveX DLL): Set 语句目标的三种非左值形态 + 类字段 As New
+    # + 与类成员同名的标准模块过程被限定调用。真机读数 (.temp\b626vb6, VB6Mini /run):
+    #   2 / common-given / common-missing / 1 / 2 / 1/1 / DONE —— C3 x64/x86 逐字相同。
+    # ① `Set bag(k) = Nothing` 目标文本是 `vb6_<cls>_prop_get_<P>(...)` → 改写
+    #    prop_set_(..., NULL)（Pattern C/D2），Sets 从 1 涨到 2。
+    # ② 晚绑定成员当左值 `Set d.Item("k") = d` 目标是
+    #    `vb6_VariantFromComResult(vb6_ComCall(...))` → 剥壳后落 ComSetPropArg。
+    # ③ 类模块字段 `Private m_Col As New Collection` 不进模块初始化函数（那里没有 me）。
+    # ④ 类里同名 `Version` 不许顶掉 `B626Common.Version` 的形参表 —— Optional 的
+    #    `_has_HostApp` 尾标记要发；形参是对象时按 `HostApp Is Nothing` 判缺席。
+    $b626Needles = @("B626E=2", "B626C=common-given", "B626D=common-missing",
+        "B626A=1", "B626B=2", "B626F=1/1", "B626-DONE")
+    Test-Vbp 'b626_setnothing_qualopt' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles
+    Test-Vbp 'b626_setnothing_qualopt_x86' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles -Arch "x86"
+
+    # 第384格 (VBMAN ActiveX DLL): 四档「运行期才定形」的槽
+    # ① `v(i) = v(i + 1)` —— 运行期下标的 Variant 槽读转写 (vb6_VariantSlotIndexSet);
+    # ② `ReDim ba(0 To bound - 1)` —— 边界是 Variant 算术 (vb6_VarSubV 整只 VARIANT);
+    # ③ `For Each x In v` —— v 是裸 Variant 变量, 不是内建 Collection;
+    # ④ `got = o.ToArray` (工程类方法 `As Byte()`) —— 值已是 SafeArray1D*, 不再套
+    #    VariantToByteArray (类符号的 memberArrayReturnNames 认声明)。
+    # 真机读数 (.temp\b627ref, VB6Mini /run 写文件) 与 C3 x64/x86 逐字相同。
+    $b627Needles = @("B627A=20/30/30", "B627B=2/65", "B627C=3/66", "B627D=80",
+        "B627E=2/13", "B627-DONE")
+    Test-Vbp 'b627_slot_array_ops' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles
+    Test-Vbp 'b627_slot_array_ops_x86' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles -Arch "x86"
+
+    # 第385格 (VBMAN ActiveX DLL): `Set d.Item("k") = <工程类实例>` —— Pattern A 那一站
+    # 不管 Set/Let 都走 comPackExpr, Set 的对象值被发成 `vb6_ComPackValue(o)` (裸
+    # `vb6_cls_X*` 当 VT_DISPATCH 原样递出) ⇒ 对端 AddRef 时把结构体首字段当 vtable,
+    # 0xC0000005。改走 packArgValue 的**借用打包** (vb6_ComPackVB6InstanceBorrowed,
+    # 与 `d.Add "x", o` 同一条)。真机读数 (.temp\b628ref, VB6Mini /run 写文件) 与
+    # C3 x64/x86 逐字相同。
+    $b628Needles = @("B628A=alpha", "B628B=alpha", "B628C=alpha", "B628-DONE")
+    Test-Vbp 'b628_setitem_borrow' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles
+    Test-Vbp 'b628_setitem_borrow_x86' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles -Arch "x86"
+
+    # 第386格 (VBMAN ActiveX DLL): `Set d.Item("k") = New X` —— comPackExpr 已答出按类
+    # 生成的 `vb6_ComPack_X(实例)`（经 __comObj 包装 + 移交销毁权，返回值就是堆
+    # VARIANT*）；第385格的"Set 一律换 ComPackObject"把它当打包器名字再套一层，
+    # 把裸实例指针当 IDispatch 递出去 ⇒ 同一处 0xC0000005（探针 P2）。修法：
+    # `vb6_ComPack_<类>` 这一族原样直发。顺带钉住早期绑定 Dictionary 的 Item 写与
+    # 默认成员写 `d("k")`。真机读数 (.temp\b629ref) 与 C3 x64/x86 逐字相同。
+    $b629Needles = @("B629A=B", "B629B=A", "B629C=A", "B629D=A", "B629-DONE")
+    Test-Vbp 'b629_setitem_new_instance' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles
+    Test-Vbp 'b629_setitem_new_instance_x86' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles -Arch "x86"
+
+    # 第387格 (VBMAN ActiveX DLL): `Set HostApp = App` 之后 `HostApp.Major` —— 裸 App 以前
+    # 发 `(void*)0`，变量拿到 Nothing，晚绑定读当场 91（VBMAN 的 Common.Version 就是这一形，
+    # tests\run_vbman_test.ps1 的宿主读到这里就整个进程退出）。修法：App 给真单例 IDispatch，
+    # 版本三档与信息串由入口点按 .vbp 播种（缺省 1.0.0 / 空串 ⇒ 存量产物零漂移）。
+    # 真机读数 (.temp\b630ref, VB6Mini /run 写文件) 与 C3 x64/x86 逐字相同。
+    $b630Needles = @("B630V=2.5.7", "B630CN=ACME", "B630TN=App", "B630ISN=False",
+        "B630OV=2.5.7", "B630OP=True", "B630PI=True", "B630-DONE")
+    Test-Vbp 'b630_app_object' "$Tests\b630_app_object\B630.vbp" $b630Needles
+    Test-Vbp 'b630_app_object_x86' "$Tests\b630_app_object\B630.vbp" $b630Needles -Arch "x86"
+
+    # 第388格: `App.PrevInstance` 是 **Boolean**（不是 int32）。修前拼串答 "0"、CStr 答 "-1"、
+    # TypeName 答 "Long"；且同一进程里第二次问会误答 True（同名互斥体已存在）⇒ 首实例上的
+    # B/C/D/E/F 全反。真机 (.temp\b631ref / .temp\q388) 与 C3 x64/x86 逐字相同。
+    $b631Needles = @("B631A=False", "B631B=False", "B631C=False", "B631D=0",
+        "B631E=False", "B631F=True", "B631G=Boolean", "B631H=False", "B631-DONE")
+    Test-Vbp 'b631_app_previnstance' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles
+    Test-Vbp 'b631_app_previnstance_x86' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles -Arch "x86"
+
+    # 第389格: App 的版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**。
+    # 修前没登记它们的档 ⇒ TypeName 经 VariantFromValue(int32) 答 Long。
+    # 真机 (.temp\b632ref) 与 C3 x64/x86 逐字相同。
+    $b632Needles = @("B632A=Integer", "B632B=Integer", "B632C=Integer", "B632D=True",
+        "B632E=2", "B632F=2", "B632G=[5]", "B632H=8", "B632-DONE")
+    Test-Vbp 'b632_app_version_type' "$Tests\b632_app_version_type\B632.vbp" $b632Needles
+    Test-Vbp 'b632_app_version_type_x86' "$Tests\b632_app_version_type\B632.vbp" $b632Needles -Arch "x86"
+
+    # 第391格: 链式晚绑定 `o.Prop.Method(...)` —— 接收者 inline 是属性 GET 时,
+    # 返回值曾按对象出档 (vb6_ComCallObject) 而方法答 BSTR (C3_COM_TRACE: vt=8)
+    # ⇒ 解成 NULL ⇒ 静默空串。现在 String 上下文改按 VARIANT 收再转串。
+    $b633Needles = @("C633A=[x]", "C633C=[z]", "C633-DONE")
+    Test-Vbp 'b633_chain_late_str' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles
+    Test-Vbp 'b633_chain_late_str_x86' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles -Arch "x86"
+$b634Needles = @("B634A=[True]","B634B=[True]","B634C=[True]","B634D=[len=0]","B634E=[True]","B634F=[True]","B634G=[False]","B634H=[True]","B634I=[True]","B634J=Yes","B634-DONE")
+Test-Vbp 'b634_byref_string_compare' "$Tests\b634_byref_string_compare\B634.vbp" $b634Needles
+Test-Vbp 'b634_byref_string_compare_x86' "$Tests\b634_byref_string_compare\B634.vbp" $b634Needles -Arch "x86"
+$b635Needles = @("B635A=[[x]]","B635B=[[y]]","B635C=[[z]]","B635D=[[w]]","B635E=[7]","B635F=[[v]]","B635-DONE")
+Test-Vbp 'b635_asnew_field_rvalue' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles
+Test-Vbp 'b635_asnew_field_rvalue_x86' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles -Arch "x86"
+$b636Needles = @("B636A=[1]","B636B=[2]","B636C=[3]","B636D=[5]","B636E=[4]","B636F=[1]","B636G=[1]","B636H=[1]","B636-DONE")
+Test-Vbp 'b636_with_asnew_field' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles
+Test-Vbp 'b636_with_asnew_field_x86' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles -Arch "x86"
+
+$b638Needles = @("B638A=[11]","B638B=[22]","B638C=[44]","B638D=[33]","B638E=[55]","B638F=[0]","B638G=[66]","B638H=[0]","B638I=[1]","B638L=[1]","B638J=[99]","B638K=[1]","B638-DONE")
+Test-Vbp 'b638_with_receiver_asnew' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles
+Test-Vbp 'b638_with_receiver_asnew_x86' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles -Arch "x86"
+
+$b642Needles = @("b642:d=[42]","b642:j=[0]","b642:q=[1]","b642:vbcr=[a|b]")
+Test-Vbp 'b642_qualified_type_shadow' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles
+Test-Vbp 'b642_qualified_type_shadow_x86' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles -Arch "x86"
+
+$b643Needles = @("B643-1=True","B643-2=True","B643-3=True","B643-4=False","B643-5=False","B643-6=False","B643-7=False","B643-8=True","B643-9=False","B643-10=True","B643-11=False","B643-12=False","B643-13=True","B643-14=False","B643-DONE")
+Test-Vbp 'b643_variant_string_num_compare' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles
+Test-Vbp 'b643_variant_string_num_compare_x86' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles -Arch "x86"
+
+$b645Needles = @("B645-1=1","B645-2=Dictionary","B645-3=2","B645-4=1","B645-DONE")
+Test-Vbp 'b645_variant_member_chain' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles
+Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
@@ -7003,15 +7804,15 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-EmitcAbsent "tw_emitc_vkup_bare" @("$Tests\tabwalk\TabWalkApp.vbp") @(', VK_UP, 40)')
     Test-EmitcShape "tw_emitc_cparent" @("$Tests\tabwalk\TabWalkApp.vbp") @(
         '1409286151L, 65536L,',           # 顶层 Frame（Frame1 与 optFrame 两处）
-        '1417675278L, 65536L,',           # 顶层 PictureBox（账 #164：这一串已不含 WS_TABSTOP）
-        '1350566414L, 65536L,',           # 容器里的 PictureBox（picDeep）—— 第二条创建路同口径
+        '1417675534L, 65536L,',           # 顶层 PictureBox（#164 不含 WS_TABSTOP；FIX-010 补 SS_NOTIFY）
+        '1350566670L, 65536L,',           # 容器里的 PictureBox（picDeep）—— 第二条创建路同口径
         '1342177287L, 65536L,'            # 容器里的容器 —— 第二条创建路也给了这一位
     )
     Test-EmitcAbsent "tw_emitc_notplain" @("$Tests\tabwalk\TabWalkApp.vbp") @(
         '1342259200L, 65536L,',           # 容器里的普通按钮不该挂这一位
         '1409368064L, 65536L,',           # 顶层按钮同样不该挂
-        '1417740814L, 65536L,',           # 账 #164: 顶层 PictureBox 又立回 WS_TABSTOP
-        '1350631950L, 65536L,'            # 容器里那枚又立回来（第二条创建路）
+        '1417741070L, 65536L,',           # 账 #164: 顶层 PictureBox 又立回 WS_TABSTOP（FIX-010 口径）
+        '1350632206L, 65536L,'            # 容器里那枚又立回来（第二条创建路）
     )
     # 账 #166: 这条用例**本身就是那条红的固化** —— 工程文件叫 `NameProbe.vbp`，而产物叫
     # `RenamedProbe.exe`（`.vbp` 里 `ExeName32="RenamedProbe.exe"`，故意与文件名不同、还带后缀）。
@@ -7097,6 +7898,13 @@ if ($Category -in @("all", "run", "vbp")) {
                     "BF-in=1/1", "BF-intx=1/1", "BF-both=Y", "BF-noclick=Y", "BF-each=Y")
     Test-Vbp "btnfocus" "$Tests\btnfocus\BfApp.vbp" $bfNeedles
     Test-Vbp "btnfocus_x86" "$Tests\btnfocus\BfApp.vbp" $bfNeedles -Arch "x86"
+    # 账 #612: 枚举成员引用**模块级 Const** 时必须真求值。回落成声明序号时
+    # 这里会是 ENUM=0/1/1, 连带 LVStyles 的 FullRowSelect(32) 被当成 GridLines(1)
+    # → 勾 HighlightRow 后整行选中永不生效。
+    $lvFrameNeedles = @("LVFRAME-DONE", "ENUM=32/8/40", "ENUM.X=32/8/40", "CB=0",
+                        "AFTER_BMCLICK chk=1", "AFTER_PROG chk=1", "CMDIN", "CMDOUT")
+    Test-Vbp "lvframecb" "$Tests\lvframecb\LvFrame.vbp" $lvFrameNeedles
+    Test-Vbp "lvframecb_x86" "$Tests\lvframecb\LvFrame.vbp" $lvFrameNeedles -Arch "x86"
     Test-EmitcShape "bf_emitc_bothroads" @("$Tests\btnfocus\BfApp.vbp") @(
         'if (id == 106 && code == 6) { extern void vb6_cmdA_GotFocus();',
         'if (id == 200 && code == 6) { extern void vb6_cmdIn_GotFocus();',
@@ -7206,17 +8014,33 @@ if ($Category -in @("all", "run", "vbp")) {
         # 变成 tvwFirst)、以及"下标/Key 都发同一条 Item"。
         'vb6_ComCallObject(vb6_TreeView_Nodes((void*)vb6_hwnd_tv1), L"Item", (void*[]){vb6_ComPackInt(2)}, 1)',
         'L"Add", (void*[]){vb6_ComPackMissing(), vb6_ComPackMissing(), vb6_ComPackBSTR(vb6_BSTR_FromStr(L"a"))',
-        'vb6_ComSetProp(ndA, L"Checked", vb6_ComPackBool((-1)))',
+        # §11.283: 写着走带闸形（右值先算，接收者 Nothing ⇒ 91），针随形。
+        'void* _wv = vb6_ComPackBool((-1)); if (!(void*)ndA) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)ndA, L"Checked", _wv);',
         # C29-8c: 派发面的三条针 —— Sim 助手发的是 RTL 直调 (不是 COM 派发)、WM_NOTIFY 分支
         # 按码值 + hwndFrom 双条件建、展开/折回靠 action 三态分流 (999 = 认不出，两边都不接)。
         'vb6_TreeView_SimNodeClick((void*)vb6_hwnd_tv1, 2);',
         'if (pNM42->code == -451 && (void*)pNM42->hwndFrom == vb6_hwnd_tv1) {',
         'vb6_TreeView_NotifyExpanded((void*)lParam) == -1',
         # 账 #88: 比较上下文里字符串成员必须按 BSTR 解包 (TV35 那条链式形态)。
-        'vb6_CStr(vb6_VariantFromValue(vb6_ComGetStringProp(vb6_ComCallObject(vb6_TreeView_Nodes(',
-        # 同一条判据的选择性那一半: 数值成员 (Index) 照旧走 int 档 —— 这条在修复前后都在,
+        # 账 #305 §11.132: 接收者（ Nodes(i) 交回的那一枚）现在落成 `_rrvN` 再递一层，
+        # 语句末收回 —— 文本不再是嵌套调用；这两条钉的是「接收者=临时量」与它的来源。
+        'void* _rrv',
+        '= vb6_ComCallObject(vb6_TreeView_Nodes((void*)vb6_hwnd_tv1), L"Item", (void*[]){vb6_ComPackInt(2)}, 1);',
+        # 账 #305 §11.137 (第一百五十六刀): 字符串成员在**比较**上下文里的形状换成了
+        # `vb6_StrCmp(vb6_ComGetStringProp(_rrv…)` —— 以前是先把已验证的 BSTR 重新包成
+        # VARIANT 再 `vb6_CStr(...)` 折回串 (`vb6_CStr(vb6_VariantFromValue(...))`)。
+        # 现在 `vb6_ComGetStringProp(` 登记在 isBstrReturningCall 那张表里，直通给 StrCmp：
+        # 值仍是 RTL 内部 VariantChangeType(…, VT_BSTR) 的产物，一次多余的折叠没有了。
+        # §11.233 (第二百五十一刀): 二元比较改名 vb6_StrCmpL —— 按真实长度逐字符比
+        # (不再 wcscmp 截到内嵌 NUL)。形状针跟着换成 `L` 的入口，比较那一站没有别的变化。
+        'vb6_StrCmpL(vb6_ComGetStringProp(_rrv',
+        # 同一条判据的选择性那一半: 数值成员走**数值档**，不许被改成 BSTR 档 ——
         # 它的作用是挡住"为了修字符串把两档一起改成 BSTR"那种反向过度修正。
-        'vb6_ComGetIntProp(vb6_ComCallObject(vb6_TreeView_Nodes((void*)vb6_hwnd_tv1), L"Item", (void*[]){vb6_ComPackInt(2)}, 1), L"Index")',
+        # C30-11 后记（遗留问题②）: 关系比较的晚绑定属性改按 Double 解封 ——
+        # 真引擎读数 `drv.TotalSize > 0` = True（TypeName=Double/VarType=5），
+        # 旧口径发 IntProp 会把 254 GB 截成 0 答 False。所以这里钉的是 DoubleProp，
+        # int 档不再出现于关系比较（算术运算仍按 Long，未变）。
+        'vb6_ComGetDoubleProp(_rrv',
         'vb6_CStrBool(vb6_TreeView_GetCheckBoxes('
     )
     Test-EmitcAbsent "tv_emitc_no_com_fallback" @("$Tests\ctrltreeview\TvfApp.vbp") @(
@@ -7437,6 +8261,283 @@ if ($Category -in @("all", "run", "vbp")) {
                      "SQ1-dt=Arial/20", "SQ2-child-dt=20", "SQ3-real=Y")
     Test-Vbp "ctrlslider" "$Tests\ctrlslider\SlidApp.vbp" $slidNeedles
     Test-Vbp "ctrlslider_x86" "$Tests\ctrlslider\SlidApp.vbp" $slidNeedles -Arch "x86"
+
+    # ---- C30-UD-a / UD-b: UpDown（原生 msctls_updown32 复刻）----
+    # UD-a 钉属性面（值面四条 + 行为面四条 + 越界钳位 + 类型）；UD-b 把事件面接上：
+    # 夹具用 `SimDelta(格数)` 造一条**真** UDN_DELTAPOS 递到父窗，所以 UE* 那几行钉的
+    # 不只是值，而是「认来源 → 分流 → 调用」整段派发有没有把三个处理器真调到
+    # （处理器缺一枚，cgen 那条 -722 的 arm 根本不会生成）。UB* 钉 buddy 文本联动：
+    # ud3 是设计期挂的 buddy（BuddyControl="txtB" + SyncBuddy=-1），写值那一路与
+    # SimDelta 那一路各钉一次。
+    # UD5 是这一批最贵的一条：改之前 `alignment` 被 form_pseudo 那张通用表抢去，
+    # 读回 0/2 这种根本不是我们答的数；同时那些通用写路径还会拿旧样式重写 GWL_STYLE，
+    # 把刚立上的 UDS_WRAP 抹掉（UD10 第一格就是那条红的证人）。两处都补了排除。
+    $udNeedles = @(
+        "UD1-range=5/25", "UD2-value=10", "UD3-inc=3",
+        "UD4-wrap=False/True", "UD5-align=1/0", "UD6-ori=0/1",
+        "UD7-clampmax=25", "UD8-clampmin=5",
+        "UD9-rt=7/4/12", "UD10-rtstyle=True/0/1",
+        "UD11-sync=True/False", "UD12-type=Long/3",
+        # UD-b: 事件面（值 + 三个计数）。UE5 一次两格：iDelta 的大小不进处理器（VB6 那三条
+        # 本来就不带参数）只进值，所以上计数从 1 涨到 2、值 10→16。
+        "UE1-up=13", "UE2-cnt=1/0/1",
+        "UE3-dn=10", "UE4-cnt=1/1/2",
+        "UE5-two=16", "UE6-cnt=2/1/3",
+        # UD-c：同一串合成通知里的两条时间线。Change 处理器里读到的必须是**新值**（16），
+        # UpClick 里读到的必须是**旧值**（10）—— 前者改之前是 10（真实业务代码会差一格）。
+        "UE7-chgval=16", "UE8-upval=10",
+        # UD-b: buddy 文本联动（设计期 buddy + UDS_SETBUDDYINT）。
+        "UB1-buddy=20", "UB2-buddy=25/25",
+        "UPDOWN-DONE")
+    Test-Vbp "ctrlupdown" "$Tests\ctrlupdown\UpApp.vbp" $udNeedles
+    Test-Vbp "ctrlupdown_x86" "$Tests\ctrlupdown\UpApp.vbp" $udNeedles -Arch "x86"
+    # 发码形状：窗口类 + Init 参数序（-999 哨兵）+ 设计期那两枚各发一次 Init。
+    # 这三条不跑界面，因此在大批量回归里最便宜 —— 大批量一律放 GA，本地只跑单点。
+    Test-EmitcShape "ud_emitc_native" @("$Tests\ctrlupdown\UpApp.vbp") @(
+        '"msctls_updown32", "",',
+        'vb6_UpDown_Init((void*)vb6_hwnd_ud1, 5L, 25L, 10L, 3L, -999, -999, -999, -999, NULL);',
+        'vb6_UpDown_Init((void*)vb6_hwnd_ud2, -999, -999, -999, -999, -1L, 0L, 1L, -999, NULL);',
+        # UD-b: buddy 在 .frm 里写的是**名字**，cgen 折成那枚控件的句柄槽 —— 所以这一针
+        # 同时钉住「名字→槽」的折法与参数序（buddy 是第 9 枚实参）。
+        'vb6_UpDown_Init((void*)vb6_hwnd_ud3, 0L, 50L, -999, 5L, -999, -999, -999, -1L, (void*)vb6_hwnd_txtB);',
+        'vb6_UpDown_SimDelta((void*)vb6_hwnd_ud1, 1)',
+        # 事件号的形状门: **-722** 不是 -721。UDN_FIRST = 0U-721U、UDN_DELTAPOS = UDN_FIRST-1;
+        # 第一版两边都写成 -721 所以合成判据全绿, 真鼠标点击才露(值变、事件不到)。
+        # 这一针钉的就是“比对的号”本身 —— 右侧那个句柄名证明它落在 ud1 的 arm 上。
+        'pNM42->code == -722 && (void*)pNM42->hwndFrom == vb6_hwnd_ud1',
+        'vb6_UpDown_SetAlignment(vb6_hwnd_ud1, 0);')
+
+    # ---- C30-4: MSComm（Win32 串口 API + 读线程）----
+    # 本机无串口硬件 ⇒ 用 C3 的测试钩子 C3_MSCOMM_DEVICE=\\.\NUL 走“开-写-计数-EOF-关”这一路。
+    # 钩子只给夹具用（不是 VB6 API），也只在“\\.\COM<n> 打不开”时才会被看到 —— 这一行同时
+    # 证明“主路径是 \\.\COM<n>”（真串口机器上把钩子去掉照样跑）。
+    # 判据刻意全是 ASCII：Debug.Print 出去的是 GBK 控制台字节，中文 needle 换个 locale 必红。
+    $msNeedles = @(
+        'MC1-prop=1|9600,N,8,1|0',    # 设计期属性回读（CommPort / Settings / InputLen）
+        'MC2-open=True',              # PortOpen=True 真开了句柄
+        'MC3-tx=2',                   # Output="AT" 真写出 2 字节（TxTotal 是 C3 证人）
+        'MC4-in=0|0',                 # 没回包：InBufferCount=0、Input 空串
+        'MC5-ev=7',                   # NUL 读到 0 字节 ⇒ comEvEOF(7)
+        'MC6-cnt=True',               # OnComm 至少到过一次（事件面接上了）
+        'MC7-close=False',            # PortOpen=False 真关
+        'MC8-reopen=True',            # 关掉再开：句柄/线程没漏
+        'MC9-tx2=5',                  # 累计：2 + 3 = 5
+        # C30-4b 五项扩展：超时 / 任意设备名 / 端口枚举 / 二进制 / 运行期信号线
+        'MC10-close2=False',          # 改设备名前先关（开着改无效，与 CommPort 同口径）
+        'MC11-dev=True',              # CommDevice 属性往返（不经环境变量钩子）
+        'MC12-reopen=True|True',      # 用 CommDevice 重开；PortCount 不炸
+        'MC13-to=20|2000',            # ReadIntervalTimeout 往返；WriteTimeout 默认值
+        'MC14-bin=8',                  # OutputBytes 每字节一个字符：5 + 3
+        'MC15-inb=0',                  # InputBytes 空缓冲 → 空串
+        'MC16-ports=True',            # PortList 形状（空串或以 COM 开头）
+        'MS-DONE')
+    $env:C3_MSCOMM_DEVICE = '\.\NUL'
+    try {
+        Test-Vbp "ctrlmscomm" "$Tests\ctrlmscomm\MsCommApp.vbp" $msNeedles -ExpectExitCode 0
+        Test-Vbp "ctrlmscomm_x86" "$Tests\ctrlmscomm\MsCommApp.vbp" $msNeedles -Arch "x86" -ExpectExitCode 0
+    } finally {
+        Remove-Item Env:\C3_MSCOMM_DEVICE -ErrorAction SilentlyContinue
+    }
+
+    # ---- C30-5: Adodc + DataGrid（ACE 底座）----
+    # 底座 = Microsoft Access Database Engine：本机实测 ACE 的 **ODBC** 驱动（Access/Text）64 位正常，
+    # 而 ACE 的 OLEDB 路径在 adodb Recordset.Open 上报 0x80040154（Office C2R 虚拟注册，见
+    # vb6forms_adodc.c 文件头）。32 位没有 ACE ∷ 靠 RequiresCom 打 SKIP。
+    # 数据：ACE Text 驱动读 tests\ctrlado\data\people.csv。夹具优先读环境变量 C3_ADO_DATA
+    # （绝对路径，下面给），不依赖“拷到输出目录”那一步；拷一份只是兑底 —— 有人手工跑 exe 时
+    # App.Path\data 那条也能用。
+    $adoData = Join-Path $OutDir "data"
+    if (-not (Test-Path $adoData)) { New-Item -ItemType Directory -Force $adoData | Out-Null }
+    Copy-Item "$Tests\ctrlado\data\people.csv" $adoData -Force
+    $adoSrc = Join-Path $Tests "ctrlado\data"
+    $adoNeedles = @(
+        'AD1-conn=True',              # ConnectionString 原样回读（含 ACE.OLEDB）
+        'AD2-src=True',               # RecordSource 回读
+        'AD3-open=-1',                # Refresh 真开（VB6 的 True 是 -1）
+        'AD4-rows=3',                 # Recordset.RecordCount（memberobj 晚绑定链）
+        'AD5-grid=3|3',               # DataGrid 绑定后的 RowCount|ColCount
+        'AD6-cell=Alice',             # 第 1 行第 2 列（ORDER BY id ⇒ 1|Alice|Eng）
+        'AD7-cell=Sales',             # 第 3 行第 3 列
+        'AD8-rs=Alice',               # Recordset.Fields("name").Value
+        'AD9-filter=1',               # 换 RecordSource 再 Refresh ⇒ 真重开
+        'AD10-grid2=1|3',             # DataGrid.ReBind 跟着换
+        'AD11-val=Bob',               # 过滤后只剩 Ops 那条
+        'AD-DONE')
+    # 驱动闸：ACE 是外装组件。本机装了 ⇒ 真跑；GA runner 没装 ⇒ SKIP（见 Test-OdbcDriver 注释）。
+    $aceText = 'Microsoft Access Text Driver (*.txt, *.csv)'
+    $env:C3_ADO_DATA = $adoSrc
+    try {
+        if (Test-OdbcDriver $aceText) {
+            Test-Vbp "ctrlado" "$Tests\ctrlado\ADoApp.vbp" $adoNeedles -ExpectExitCode 0
+        } else {
+            $script:total++
+            $script:skip++
+            Write-Host "  [VBP] ctrlado ... SKIP (未安装 ACE ODBC Text 驱动)" -ForegroundColor Yellow
+        }
+        if (Test-OdbcDriver $aceText "x86") {
+            Test-Vbp "ctrlado_x86" "$Tests\ctrlado\ADoApp.vbp" $adoNeedles -Arch "x86" `
+                -RequiresCom "Microsoft.ACE.OLEDB.12.0" -ExpectExitCode 0
+        } else {
+            $script:total++
+            $script:skip++
+            Write-Host "  [VBP] ctrlado_x86 ... SKIP (32 位视图未安装 ACE ODBC Text 驱动)" -ForegroundColor Yellow
+        }
+    } finally {
+        Remove-Item Env:\C3_ADO_DATA -ErrorAction SilentlyContinue
+    }
+
+    # ---- C30-6: MSHFlexGrid / MSFlexGrid（字符串矩阵表格）----
+    # 与 C30-5 的 DataGrid 分界：DataGrid 是记录集的视图（底座 ACE，没装就 SKIP），
+    # 而本控件的数据就在 Rows×Cols 单元格里（TextMatrix 直接读写）⇒ **不依赖 ACE/ODBC**，
+    # GA runner 上也是真跑。判据全部 ASCII。
+    $mfgNeedles = @(
+        'FG1-shape=6|3|1|1',        # 设计期 Rows/Cols/FixedRows/FixedCols
+        'FG2-tm=Alice',             # TextMatrix(r,c) 写→读（两参索引属性）
+        'FG3-grow=8|Alice',         # 改 Rows 必须保留内容
+        'FG4-text=2,2|Qty7',        # Row/Col/Text（当前格）
+        'FG5-add=Bob|Sales',        # AddItem 按 Tab 拆列
+        'FG6-col=2400|1',           # ColWidth(i)/ColAlignment(i)
+        'FG7-sort=a1|c3',           # Sort 是属性（写 1 立即按当前列排）
+        'FG8-arr=a1',               # TextArray(i) 线性下标
+        'FG9-clear=6|0',            # Clear 只清内容
+        'FG10-cs=1|1',              # ClearStructure 收回冻结区
+        'FG11-misc=1|3|-1|False',   # GridLines|ScrollBars|MouseRow|Editable
+        'FG12-fmt=True',            # FormatString 设计期回读
+        'FG13-rm=4|keep3',          # RemoveItem 真删行
+        'FG14-cols=5|keep1',        # 改 Cols 保留内容
+        'FG-DONE'
+    )
+    Test-Vbp "ctrlmshflexgrid" "$Tests\ctrlmshflexgrid\MfgApp.vbp" $mfgNeedles -ExpectExitCode 0
+
+    # C30-10: 内置 TeeChart（不加载 TeeChart5.ocx）。
+    # 本刀验的是「控件建得出窗口 + 画得出一遍 + 成员链路通」：RTL 的 C3_TCHART_TRACE
+    # 在 WM_PAINT 里往 stderr 打 [TCHART] paint=N series=M；TC-SERIES=1 则是
+    # `TChart1.AddSeries 5` 经通用晚绑定链（ComGetObjectProp → 方法对象 → Invoke）
+    # 真落到图表状态上的读数（SeriesCount 读回 1）。
+    # ⚠ 两档架构都跑：OCX 只有 32 位，x64 这条是内置实现独有的一面（宿主路线下链不上）。
+    $tcChartNeedles = @("TC-BUILTIN-START", "TC-WIDTH=3600",
+                        "TC-HEADER0LEN=21", "TC-DESIGNSER=2", "TC-SER0TYPE=1",
+                        "TC-SER0COLOR=255", "TC-SER1COLOR=32768", "TC-SERIES=3",
+                        "TC-FOREACH=3", "TC-MARKS=0", "TC-MARKS2=-1", "TC-PEN=16711680",
+                        "TC-BRUSH=197121", "TC-SLICE=15", "TC-ROT=0",
+                        "TC-ED=ok", "TC-PR=793", "TC-EX=ok", "TC-ZM=0",
+                        "TC-PANEL=15790335", "TC-HEADERLEN=4", "TC-AXTITLELEN=2",
+                        "TC-MARGINR=12")
+    Test-Vbp "ctrlteechart" "$Tests\ctrlteechart\TcApp.vbp" $tcChartNeedles -ExpectExitCode 0
+    Test-Vbp "ctrlteechart_x86" "$Tests\ctrlteechart\TcApp.vbp" $tcChartNeedles -Arch "x86" -ExpectExitCode 0
+    Test-Vbp "ctrlmshflexgrid_x86" "$Tests\ctrlmshflexgrid\MfgApp.vbp" $mfgNeedles -Arch "x86" -ExpectExitCode 0    # 发码形状：窗口类是 RTL 自注册的 VB6_MSCOMM（不是 OCX 宿主）、设计期 Init 一把带齐、
+    # 事件是“注册回调”那一形（没有 WM_COMMAND 那条路可走）。
+    Test-EmitcShape "ms_emitc_native" @("$Tests\ctrlmscomm\MsCommApp.vbp") @(
+        '"VB6_MSCOMM", "",',
+        'vb6_RegisterMsCommClass((void*)hInstance);',
+        'vb6_MsComm_Create((void*)vb6_hwnd_MSComm1);',
+        'vb6_MsComm_SetSettings((void*)vb6_hwnd_MSComm1, L"9600,N,8,1");',
+        'vb6_MsComm_SetEventHandler((void*)vb6_hwnd_MSComm1, 0, (void*)vb6_MSComm1_OnComm); }')
+
+    # ---- C30-3: MaskEdBox（原生 EDIT + RTL 掩码引擎）----
+    # 这一件钉的是**每一种掩码字符**至少一条断言（计划书 C30-3 那一格的口径）：
+    #   MK1  Text 带固定符 / ClipText 只数字 / Mask 原样回读
+    #   MK2  非法字符不落盘（字母进不了数字位）
+    #   MK3  固定符（括号 / 空格 / 连字符）与可选位 9
+    #   MK4  >  强制大写      MK5  <  强制小写
+    #   MK6  ?  可选字母（收不了的字符继续找后面的输入位）
+    #   MK7  #  接受正负号    MK8  \  转义固定符
+    #   MK9  &  任意字符必填  MK10 PromptChar / MK11 PromptInclude
+    #   MK12 ClipText 赋值回灌成带格式的 Text；MK13 SelStart/SelLength/SelText（显示坐标）
+    # 判据刻意全是 ASCII：Debug.Print 出去的是 GBK 控制台字节，中文 needle 换个 locale 必红。
+    $mkNeedles = @(
+        "MK1-date=31/12/2025|31122025|00/00/0000",
+        "MK2-bad=12/34/____|1234",
+        "MK3-phone=(010) 123-4567",
+        "MK4-upper=ABC-123456",
+        "MK5-lower=ab",
+        "MK6-opt=_5",
+        "MK7-sign=+7",
+        "MK8-esc=A7",
+        "MK9-any=a#",
+        "MK10-prompt=**",
+        "MK11-noincl=|0",
+        "MK12-clip=01/01/2026",
+        "MK13-sel=31|0",
+        # MK14 = Change 事件面：MaskEdBox 是 EDIT 类窗口，EN_CHANGE(768) 走 WM_COMMAND。
+        # 计数在 mDate 被反复赋值后必然 > 0；漏登枚举/派发两处表时这一行是 False。
+        "MK14-chg=True",
+        "MASKED-DONE")
+    Test-Vbp "ctrlmaskedbox" "$Tests\ctrlmaskedbox\MaskApp.vbp" $mkNeedles -ExpectExitCode 0
+    Test-Vbp "ctrlmaskedbox_x86" "$Tests\ctrlmaskedbox\MaskApp.vbp" $mkNeedles -Arch "x86" -ExpectExitCode 0
+    # 发码形状：窗口类是 Win32 的 EDIT（不是 OCX 宿主）、设计期 Init 一把带齐四参、
+    # Text 读写都走掩码引擎（直接 GetWindowText 拿到的是带提示符的显示串）。
+    Test-EmitcShape "mk_emitc_native" @("$Tests\ctrlmaskedbox\MaskApp.vbp") @(
+        '"EDIT", "",',
+        'vb6_MaskEd_Init((void*)vb6_hwnd_mDate, (void*)L"00/00/0000", (void*)L"_", 1, NULL);',
+        'vb6_MaskEd_SetText(vb6_hwnd_mDate, vb6_BSTR_FromStr(L"31122025"));',
+        'vb6_MaskEd_GetClipText(vb6_hwnd_mDate)  /* ctrl prop read */')
+
+    # ---- C30-2: TabStrip（原生 SysTabControl32 复刻）----
+    # 这一件钉三面：
+    #   ① Tabs 集合（Add/Remove/Clear、1 基下标、Key 与 Caption 回读）——TS1..TS6/TS10；
+    #   ② 类型与几何面（Count/Index 是 Long、Caption 是 String；Client* 是**页区**不是整窗）
+    #      ——TS7/TS8；
+    #   ③ 三条行为位（MultiRow/HotTracking/ShowTips）的运行期回读 ——TS9。
+    # 不钉事件：TabStrip.Click 走通用子类（WM_LBUTTONUP），要真鼠标 —— 那一面在
+    # tools/tabstrip_manual + .build/probe/verify_tab.ps1，读数见 README。
+    # 判据刻意全是 ASCII：Debug.Print 出去的是 GBK 控制台字节，中文 needle 换个 locale 必红。
+    # TS3/TS5/TS6 因此钉“相等”（True/False）+ 长度，而不是“出现过”。
+    $tsNeedles = @(
+        "TS1-tabs=3", "TS2-sel=1",
+        "TS3-cap=True/True/True", "TS3-len=2/2/2",
+        "TS4-key=k1",
+        "TS5-add=4/True",
+        "TS6-rm=3/True/True",
+        "TS7-type=Long/String",
+        "TS8-client=300x176",
+        "TS9-flags=False/True/True",
+        # C30-2 收尾三面（不补全就无法按 VB 语法跑）：
+        #   TS11/TS12 = 集合链**当内建函数实参 / 子过程实参**（改前 438）；
+        #   TS13/TS14/TS15 = 写侧 Caption/Key/Image/Selected/SelectedItem.Index；
+        #   TS16/TS17 = Remove 的选中项语义（删前面的不跳页、删当前的选下一位）。
+        "TS11-arg=3/1", "TS12-sub=1",
+        "TS13-wcap=True/True/0",
+        "TS14-wsel=2/2", "TS15-selset=1",
+        "TS16-rmkeep=2/2/True", "TS17-rmcur=1/1",
+        # 控件数组元素上的链式读/写（句柄走 vb6_CtrlArr_GetAt）+ ToolTipText 往返
+        "TS18-arr=1/True/True", "TS19-tip=True/True",
+        "TS10-clear=0/0",
+        "TABSTRIP-DONE")
+    # ExpectExitCode 0 是这一批的硬刑：TS10 第一版就死在 438 —— 输出前九行全在、
+    # 只少最后两行，光看 needle 会以为是“少一行”。退出码第 438 那一下才是一耳光的。
+    Test-Vbp "ctrltabstrip" "$Tests\ctrltabstrip\TabApp.vbp" $tsNeedles -ExpectExitCode 0
+    Test-Vbp "ctrltabstrip_x86" "$Tests\ctrltabstrip\TabApp.vbp" $tsNeedles -Arch "x86" -ExpectExitCode 0
+    Test-EmitcShape "ts_emitc_native" @("$Tests\ctrltabstrip\TabApp.vbp") @(
+        '"SysTabControl32", "",',
+        'vb6_TabStrip_Init((void*)vb6_hwnd_TabStrip1, 0, 1, 1);',
+        # Add 的八枚形参序：(hwnd, index, key, cap, image, hasIdx, hasKey, hasImg)。
+        # 第一格 `0, …, -1, 0, 1, 0` 就是「index 与 image 省略」的编码，不是“默认值 0”。
+        'vb6_TabStrip_TabsAdd((void*)vb6_hwnd_TabStrip1, 0, (void*)(vb6_BSTR_FromStr(L"k1")), (void*)(vb6_BSTR_FromStr(L"\u5E38\u89C4")), -1, 0, 1, 0);',
+        'vb6_TabStrip_TabsRemove((void*)vb6_hwnd_TabStrip1, (int32_t)(2));',
+        # 无实参的 Tabs.Clear 走**语句码头**（cgen_call.cpp），不是表达式码头 ——
+        # 这一针钉的就是“那条码头真的接上了”否则钉会回到 vb6_ComCall(…, L"Clear")
+        'vb6_TabStrip_TabsClear((void*)vb6_hwnd_TabStrip1);',
+        'vb6_TabStrip_GetSelectedIndex((void*)vb6_hwnd_TabStrip1)')
+    # C30-2 收尾：链当实参 + 写侧五形（改前这两族分别是 438 与静默无效）。
+    # 读侧这一针钉「子过程实参」那条路：形参位直接是 RTL 调用，没有任何
+    # vb6_ComGetProp / vb6_ComCallObject 残渣。
+    Test-EmitcShape "ts_emitc_chainarg" @("$Tests\ctrltabstrip\TabApp.vbp") @(
+        'vb6_ShowIdx(vb6_TabStrip_GetSelectedIndex((void*)vb6_hwnd_TabStrip1));',
+        'vb6_CStrLong(vb6_TabStrip_TabsCount((void*)vb6_hwnd_TabStrip1))',
+        # 写侧：三枚 Set + Selected 那道真值门（False 不发，VB6 没有“全不选”状态）。
+        'vb6_TabStrip_SetTabCaption((void*)vb6_hwnd_TabStrip1, ((int32_t)(1)), (void*)(vb6_BSTR_FromStr(L"\u65391")));',
+        'vb6_TabStrip_SetTabKey((void*)vb6_hwnd_TabStrip1, ((int32_t)(1)), (void*)(vb6_BSTR_FromStr(L"kk1")));',
+        'vb6_TabStrip_SetTabImage((void*)vb6_hwnd_TabStrip1, ((int32_t)(1)), (int32_t)(0));',
+        'vb6_TabStrip_SetSelectedIndex((void*)vb6_hwnd_TabStrip1, (int32_t)(1));  /* TabStrip.SelectedItem.Index */')
+    # C30-2 收尾之二：控件数组元素（句柄 = vb6_CtrlArr_GetAt）+ ToolTipText 往返。
+    # 这两针钉的是“方法调用那条**文本**通道也认数组元素”—— 它曾经只认 vb6_hwnd_
+    # ⇒ arrTab(0).Tabs.Add 直接发成 vb6_ComCall(HWND, …) → 真跑 438。
+    Test-EmitcShape "ts_emitc_arr" @("$Tests\ctrltabstrip\TabApp.vbp") @(
+        'vb6_TabStrip_TabsAdd((void*)vb6_CtrlArr_GetAt(&vb6_arr_arrTab, 0), 0, (void*)(vb6_BSTR_FromStr(L"a0")), (void*)(vb6_BSTR_FromStr(L"A0")), -1, 0, 1, 0);',
+        'vb6_TabStrip_SetTabCaption((void*)vb6_CtrlArr_GetAt(&vb6_arr_arrTab, 1), ((int32_t)(1)), (void*)(vb6_BSTR_FromStr(L"B1")));',
+        'vb6_TabStrip_SetTabToolTipText((void*)vb6_CtrlArr_GetAt(&vb6_arr_arrTab, 1), ((int32_t)(2)), (void*)(vb6_BSTR_FromStr(L"tip2")));',
+        'vb6_BSTR_Assign(&c1, vb6_TabStrip_GetTabToolTipText((void*)vb6_CtrlArr_GetAt(&vb6_arr_arrTab, 1), ((int32_t)(2))));')
     # 账 #468 §B164: 拼接站**自己**放掉左操作数（那一枚左操作数是「整枚就是一个 owned BSTR 档的 mint」
     #   ⇒ 那一站的发法从 Concat 变成 ConcatFree：值一个字没变，只是那一枚终于有人放了）⇒ 这几针随刀改钉。
     Test-EmitcShape "sl_emitc_native" @("$Tests\ctrlslider\SlidApp.vbp") @(
@@ -7617,18 +8718,18 @@ if ($Category -in @("all", "run", "vbp")) {
         # 账 #465 §B164: MsgBox 那一格现造的带权临时量现在**提了名**（BSTR _own_N = ...; 实参换成
         # _own_N; 语句末按档收回）—— 转换本身（vb6_CStrLong / vb6_CStrDbl / vb6_CStrBool）没变，
         # 只是落进了临时量的声明里 ⇒ 钉的形状改成「声明 + 引用」两枚。
-        'BSTR _own_2 = vb6_CStrLong(vb6_Len(_own_1));',   # Len 整数值 (int32_t)
+        'if (_eg0 == vb6_ErrSerial()) { _ag1 = vb6_CStrLong(vb6_Len(_own_1)); }',   # Len 整数值: 实参可 raise ⇒ 先提 _ag1
+        'vb6_MsgBox1(_ag1)',
+        'BSTR _own_2 = vb6_CStrLong(n);',         # 整值变量
         'vb6_MsgBox1(_own_2)',
-        'BSTR _own_3 = vb6_CStrLong(n);',         # 整值变量
+        'BSTR _own_3 = vb6_CStrLong(123);',       # 整值字面量
         'vb6_MsgBox1(_own_3)',
-        'BSTR _own_4 = vb6_CStrLong(123);',       # 整值字面量
+        'BSTR _own_4 = vb6_CStrLong((n + 1));',   # 整值表达式
         'vb6_MsgBox1(_own_4)',
-        'BSTR _own_5 = vb6_CStrLong((n + 1));',   # 整值表达式
+        'BSTR _own_5 = vb6_CStrDbl(d);',          # 浮点
         'vb6_MsgBox1(_own_5)',
-        'BSTR _own_6 = vb6_CStrDbl(d);',          # 浮点
+        'BSTR _own_6 = vb6_CStrBool(b);',         # 布尔
         'vb6_MsgBox1(_own_6)',
-        'BSTR _own_7 = vb6_CStrBool(b);',         # 布尔
-        'vb6_MsgBox1(_own_7)',
         'vb6_MsgBox1(s)'                        # 标识符: 保持原样, 不多包装
     )
     Test-EmitcAbsent "mb_emitc_no_bare_num" @("$Tests\msgbox_num.bas") @(
@@ -7648,7 +8749,7 @@ if ($Category -in @("all", "run", "vbp")) {
         'vb6_MsgBox(s, sty, ttl, NULL, 0)',       # 三参 → 补到五参
         'vb6_MsgBox(s, sty, ttl, hlp, 0)',        # 四参 → 补到五参
         'vb6_MsgBox(s, sty, ttl, hlp, ctx)',      # 五参 → 原样
-        'BSTR _own_8 = vb6_VariantToString(v);'   # helpfile 位是 Variant ⇒ 走转换, 不裸进 BSTR 槽
+        'BSTR _own_7 = vb6_VariantToString(v);'   # helpfile 位是 Variant ⇒ 走转换, 不裸进 BSTR 槽
     )
     Test-EmitcAbsent "mb_emitc_no_overpass" @("$Tests\msgbox_num.bas") @(
         'vb6_MsgBox(s, sty, NULL)',        # 改前: 两参只补到三参
@@ -7656,6 +8757,317 @@ if ($Category -in @("all", "run", "vbp")) {
         'vb6_MsgBox(s, sty, ttl, hlp)',    # 改前: 四枚实参进三参原型 = 多递
         'vb6_MsgBox(s, sty, ttl, v, ctx)'  # 改前: Variant 裸进 BSTR 槽
     )
+    # 富贵竹合并 FIX-002: Lexer 的 isAlpha/isAlphaNumeric 只认 ASCII, UTF-8 中文标识符
+    #   首字节落进 default 分支 ⇒ VB1005「意外字符」(最小夹具修前 60 个错)。
+    #   钉两枚: 中文过程名能进 vb6_Main 的调用点 + 中文串字面量按 Unicode 转义落地。
+    Test-EmitcShape "fgz_fix002_cn_ident" @("$Tests\fgz_fix002\fgz_cn_ident.bas") @(
+        'void vb6_Main(void)',
+        '\u4E2D\u6587\u503C'
+    )
+    # 富贵竹合并 FIX-003: expectEndOfStatement 只消费第一个冒号, `A = 1:: B = 2`
+    #   的第二个冒号残留给 parseStatement 命中 default ⇒ VB2002 (修前 2 个错)。
+    #   正例钉「两条赋值都落地」, 负控钉「单冒号语义不变」。
+    Test-EmitcShape "fgz_fix003_colon_empty_stmt" @("$Tests\fgz_fix003\fgz_colon.bas") @(
+        'vb6_BSTR_AssignMove(&Ms, vb6_BSTR_FromStr(L""));',
+        'Ms_Save = (-9999);'
+    )
+    Test-EmitcShape "fgz_fix003_colon_control" @("$Tests\fgz_fix003\fgz_colon_control.bas") @(
+        'void vb6_Main(void)'
+    )
+    # 富贵竹合并 ICE-001: .frm 属性里的 frx 引用名是 UTF-8 窄串, 直接喂给
+    #   path::operator/(std::string) 被 MSVC STL 按 ACP(936) 解释, 中文序列非法 ⇒
+    #   filesystem_error 无人接 ⇒ 编译器 ICE。修法是走 utf8ToPath 转宽路径再拼。
+    #   夹具用文档点名的「创」(E5 88 9B, 88 不是合法 CP936 trail byte) 作文件名。
+    Test-EmitcShape "fgz_ice001_frx_utf8_name" @("$Tests\fgz_ice001\FgzIce001.vbp") @(
+        '#include <stdint.h>',
+        'vb6_mod_FrmCnU_init'
+    )
+    # 富贵竹合并 FIX-007: frx 图片数组是 C 文件作用域 const, 默认外链接全局符号
+    #   (刻意不用 static —— 见 bytesToHexArray 注释, 否则会被每个 include .h 的 TU
+    #   各物化一份)。旧命名只带控件名, 两个窗体各放一个同名 Image1 就发两份
+    #   vb6_frx_pic_Image1 定义 ⇒ LNK2005。夹具 = 双窗体 + 同名 Image1 + 合法 frx
+    #   Picture, 钉两枚带窗体名前缀的定义/引用; 反面钉旧裸名连声明都不许残留。
+    Test-EmitcShape "fgz_fix007_frx_form_prefix" @("$Tests\fgz_fix007\FgzFrx7.vbp") @(
+        'vb6_frx_pic_FrxFormA_Image1',
+        'vb6_frx_pic_FrxFormB_Image1'
+    )
+    Test-EmitcAbsent "fgz_fix007_frx_no_bare_name" @("$Tests\fgz_fix007\FgzFrx7.vbp") @(
+        'vb6_frx_pic_Image1[]',
+        'vb6_frx_pic_Image1_size'
+    )
+    # 富贵竹合并 FIX-010: PictureBox / Image 建的是 STATIC 类窗口，不带 SS_NOTIFY 时
+    #   在 WM_NCHITTEST 上答 HTTRANSPARENT，鼠标消息交给父窗口 ⇒ 挂在控件上的子类化
+    #   WndProc 一条 WM_LBUTTONDOWN/UP 都收不到。两张样式表（顶层 ctrl_style_apply.inc
+    #   与容器子控件的 cgen_util_ctrl.cpp::controlTypeStyleBits）必须同口径，故正例
+    #   覆盖两条创建路，反面钉三枚旧裸常量。
+    #   注: 富贵竹原补丁还把设计期颜色发射搬进 emitDesignerStyleProps，本分支已由
+    #   「两条创建路各发一份」解决（容器内 Label 的 design BackColor 实测在），照搬
+    #   只会重复发码 ⇒ 只移植样式位与 Timer 晚绑定两半。
+    Test-EmitcShape "fgz_fix010_picture_ssnotify" @("$Tests\fgz_fix010\FgzFix010.vbp") @(
+        '1417675534L, 65536L,',    # 顶层 PictureBox（picTop / picBox 两处）
+        '1409286926L, 0L,',        # 顶层 Image（imgTop）
+        '1342178062L'              # 容器子控件 Image（imgIn，第二条创建路）
+    )
+    Test-EmitcAbsent "fgz_fix010_no_old_style" @("$Tests\fgz_fix010\FgzFix010.vbp") @(
+        '1417675278L',
+        '1409286670L',
+        '1342177806L'
+    )
+    # FIX-010 后半: Timer 的晚绑定 Enabled / Interval。裸名 `Timer1.Enabled = True`
+    #   如今直接发 vb6_SetTimerEnabled，测不到 RTL；夹具用 Object 变量强制
+    #   vb6_ComSetProp(t, L"Enabled"/L"Interval") → vb6_Host_SetProp。
+    # §11.283: 裸对象变量的写走带闸形（右值先算，接收者 Nothing ⇒ 91）—— 两条针随形。
+    Test-EmitcShape "fgz_fix010_timer_latebound" @("$Tests\fgz_fix010\FgzFix010.vbp") @(
+        'void* _wv = vb6_ComPackInt(50); if (!(void*)t) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)t, L"Interval", _wv);',
+        'void* _wv = vb6_ComPackBool((-1)); if (!(void*)t) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)t, L"Enabled", _wv);'
+    )
+    # 运行判据（能红）: 钉「晚绑定写入能读回」这一对，不经过消息循环。
+    #   t.Interval=50 / t.Enabled=False 走 vb6_ComSetProp → vb6_Host_SetProp 的
+    #   VB6_TIMER 分派 → vb6_SetTimerInterval / vb6_SetTimerEnabled（写窗口属性）；
+    #   裸名 Timer1.Interval / Timer1.Enabled 读侧读的正是那两枚属性。
+    #   A/B 实测（同一枚 C3.exe，只换 RTL 分派）:
+    #     修前 F10-IVAL=0  F10-EN0=True  （且报 C3_HOST_MEMBER_MISS site=SetProp
+    #                                     name="Interval" cls=VB6_TIMER）
+    #     修后 F10-IVAL=50 F10-EN0=False
+    #   ⚠ 不用 F10-TICKS=3 当 GA 判据：CI 上生成的 Timer 事件不投递（loaded=1 ticks=0），
+    #   而同一枚 CI 构建的 C3.exe 拿到本机跑就是 F10-TICKS=3。
+    #   历史：前三轮 GA 这两针恒读修前值 (IVAL=0/EN0=True)，真因是 CI 带 -Incremental 而
+    #   objcache 的 collectLocalIncludes 只收 .h 结尾的本地 include ⇒ 函数体片段
+    #   uc_hostmodel_setprop.inc 不进键 ⇒ 复用旧 uc_hostmodel.obj。当时在此处临时
+    #   $IncArg = @() 关增量绕过；objcache 依赖跟踪修好后 guard 已撤，两针重新与 CI 其余
+    #   用例同走 -Incremental，本身就是「.inc 进键」的运行期回归针（另见 Test-ObjCache 的
+    #   frag 读数判据）。同源三坑：ninja 不跟踪函数体 .inc、富贵竹 T4 要 touch cgen_form.cpp、
+    #   objcache 不认 .inc —— 前两条属构建系统，第三条已在编译器侧修好。
+    Test-Vbp "fgz_fix010_timer_run" "$Tests\fgz_fix010\FgzFix010.vbp" @("F10-IVAL=50", "F10-EN0=False")
+    Test-Vbp "fgz_fix010_timer_run_x86" "$Tests\fgz_fix010\FgzFix010.vbp" @("F10-IVAL=50", "F10-EN0=False") -Arch "x86"
+    # 富贵竹 FIX-009 R2: 控件数组事件下标改走运行时窗口属性 (VB6_CtrlArrIndex,
+    # 存 si+1); MouseMove 按处理器形参数决定 4/5 实参; 容器子控件数组逐元素装卸。
+    # 旧发码的 WM_DESTROY 引用未声明的 vb6_hwnd_<数组名> ⇒ C2065, 由下面的
+    # Test-VbpBuild 真编译针钉住。R1 (容器不答 WM_CTLCOLORSTATIC) 当前 dev 已由
+    # vb6forms_picture_prop.c:686 修好、T2 (GA_ROOT 转发) 会打回另一会话的
+    # TeeChart 活线 ⇒ 两者都不移植。labPlain 是非数组逐字不变的护栏。
+    Test-EmitcShape "fgz_fix009_array_runtime_index" @("$Tests\fgz_fix009\FgzFix009.vbp") @(
+        'SetPropW((HWND)vb6_sub_hwnd, L"VB6_CtrlArrIndex", (HANDLE)(INT_PTR)(vb6_si + 1))',
+        'int16_t vb6_evindex = (int16_t)((INT_PTR)GetPropW(hwnd, L"VB6_CtrlArrIndex") - 1);',
+        'vb6_lblItem_MouseMove(&vb6_evindex, &vb6_button, &vb6_shift, &vb6_x, &vb6_y); }',
+        'if (vb6_sub_hwnd) vb6_RemoveControlSubclass(vb6_sub_hwnd); } }'
+    )
+    Test-EmitcAbsent "fgz_fix009_no_compiletime_index" @("$Tests\fgz_fix009\FgzFix009.vbp") @(
+        'int16_t vb6_evindex = 0;',
+        'vb6_InstallControlSubclass((void*)vb6_CtrlArr_GetAt(&vb6_arr_lblItem, 0),',
+        'vb6_RemoveControlSubclass((void*)vb6_hwnd_lblItem);',
+        'extern void vb6_lblItem_MouseMove(int16_t*, int16_t*, float*, float*);'
+    )
+    Test-EmitcShape "fgz_fix009_nonarray_guard" @("$Tests\fgz_fix009\FgzFix009.vbp") @(
+        'extern void vb6_labPlain_MouseMove(int16_t*, int16_t*, float*, float*);',
+        'if (msg == WM_LBUTTONUP) { extern void vb6_labPlain_Click(); vb6_labPlain_Click(); }'
+    )
+    Test-VbpBuild "fgz_fix009_array_build" "$Tests\fgz_fix009\FgzFix009.vbp"
+    # C30-10 内置正则引擎夹具：判据是**文本 diff**（tests\regexp_native\run_compare.ps1
+    # 拿 cscript 跑的真 VBScript.RegExp 逐行对），不进像素/窗口体系；这里只钉"编得过"。
+    # 它的第二个作用是 RTL 整体编译面探针 —— RTL 里一个 .c 编不过（比如 CL 版本差异下的
+    # 宏/隐式声明），就是所有用户工程全线红，而 C3.exe 自己的构建与 smoke 依然是绿的。
+    Test-VbpBuild "regexp_native_build" "$Tests\regexp_native\ReApp.vbp"
+    # 富贵竹 FIX-009 §7: 剩下六条转发臂的数组 Index 与 evCallMouseMove 同口径补齐。
+    # 判据 = 数组控件 + 处理器首形参名 Index + 形参数够数组版完整签名；
+    # 命中时首参传运行时下标 (安装侧 SetPropW(si+1) 读回 -1)。
+    # _DblClick 单形参既可能是数组 Index、也可能是非数组 UC/OCX 的 Cancel 出参，
+    # 所以必须按首形参名分开；labPlain 六臂是非数组逐字不变的护栏。
+    Test-EmitcShape "fgz_fix009_s7_array_index_arms" @("$Tests\fgz_fix009\FgzFix009.vbp") @(
+        'extern void vb6_lblItem_MouseDown(int16_t*, int16_t*, int16_t*, float*, float*); vb6_lblItem_MouseDown(&vb6_evindex, &vb6_button, &vb6_shift, &vb6_x, &vb6_y); }',
+        'extern void vb6_lblItem_MouseUp(int16_t*, int16_t*, int16_t*, float*, float*); vb6_lblItem_MouseUp(&vb6_evindex, &vb6_button, &vb6_shift, &vb6_x, &vb6_y); }',
+        'extern void vb6_lblItem_KeyPress(int16_t*, int16_t*); vb6_lblItem_KeyPress(&vb6_evindex, &vb6_keyascii); }',
+        'extern void vb6_lblItem_KeyDown(int16_t*, int16_t*, int16_t*); vb6_lblItem_KeyDown(&vb6_evindex, &vb6_keycode, &vb6_shift); }',
+        'extern void vb6_lblItem_KeyUp(int16_t*, int16_t*, int16_t*); vb6_lblItem_KeyUp(&vb6_evindex, &vb6_keycode, &vb6_shift); }',
+        'int16_t vb6_evindex = (int16_t)((INT_PTR)GetPropW(hwnd, L"VB6_CtrlArrIndex") - 1); extern void vb6_lblItem_DblClick(int16_t*);',
+        'vb6_lblItem_DblClick(&vb6_evindex); }'
+    )
+    Test-EmitcAbsent "fgz_fix009_s7_no_old_arms" @("$Tests\fgz_fix009\FgzFix009.vbp") @(
+        'vb6_lblItem_MouseDown(&vb6_button,',
+        'vb6_lblItem_MouseUp(&vb6_button,',
+        'vb6_lblItem_KeyPress(&vb6_keyascii); }',
+        'vb6_lblItem_KeyDown(&vb6_keycode,',
+        'vb6_lblItem_KeyUp(&vb6_keycode,',
+        'vb6_lblItem_DblClick(&vb6_dblcancel)',
+        'vb6_labPlain_MouseDown(&vb6_evindex,',
+        'vb6_labPlain_DblClick(&vb6_evindex'
+    )
+    Test-EmitcShape "fgz_fix009_s7_nonarray_guard" @("$Tests\fgz_fix009\FgzFix009.vbp") @(
+        'extern void vb6_labPlain_MouseDown(int16_t*, int16_t*, float*, float*); vb6_labPlain_MouseDown(&vb6_button, &vb6_shift, &vb6_x, &vb6_y); }',
+        'extern void vb6_labPlain_MouseUp(int16_t*, int16_t*, float*, float*); vb6_labPlain_MouseUp(&vb6_button, &vb6_shift, &vb6_x, &vb6_y); }',
+        'extern void vb6_labPlain_KeyPress(int16_t*); vb6_labPlain_KeyPress(&vb6_keyascii); }',
+        'extern void vb6_labPlain_KeyDown(int16_t*, int16_t*); vb6_labPlain_KeyDown(&vb6_keycode, &vb6_shift); }',
+        'extern void vb6_labPlain_KeyUp(int16_t*, int16_t*); vb6_labPlain_KeyUp(&vb6_keycode, &vb6_shift); }',
+        'if (msg == WM_LBUTTONDBLCLK) { extern void vb6_labPlain_DblClick(); vb6_labPlain_DblClick(); }'
+    )
+    # 富贵竹 FIX-004 (账 #610 第340刀): 模块级裸 Dim 改落 AccessLevel::Implicit (= 模块私有)。
+    # 修前撞名统计不分 access, 「ModG 的 Public gShared + FrmMain 的 Dim gShared」把唯一
+    # 真全局连坐成 static 且无 extern ⇒ ModU 裸名引用 C2065 (本地探针
+    # .local/fgz-probes/fix004 实锤)。判据三面:
+    #   ① 形状正面: 真 .bas 全局发 extern (ModG.h 段) + 窗体 Dim 副本走影子名宏;
+    #   ② 形状反面: 双真 Public 撞名 (ModP/ModQ 的 gDuo) 仍各自 static —— Fix 093b 原意图
+    #      (防 LNK2005) 不回退, 两枚定义行都在;
+    #   ③ 运行针: F4-GLOBAL=41 (跨模块裸名读真全局) / F4-SHADOW=99 (窗体私有副本不被
+    #      全局污染) / F4-LOCAL=5 (局部同名遮蔽且不 #undef 影子宏) / F4-DUO=7 (093b 护栏)。
+    Test-EmitcShape "fgz_fix004_public_extern_shadow_macro" @("$Tests\fgz_fix004\FgzFix004.vbp") @(
+        'extern int32_t gShared;',
+        '#define gShared vb6_shadow_gShared__FrmMain',
+        'static int32_t gDuo = 0;'
+    )
+    Test-Vbp "fgz_fix004_run" "$Tests\fgz_fix004\FgzFix004.vbp" @("F4-GLOBAL=41", "F4-SHADOW=99", "F4-LOCAL=5", "F4-DUO=7")
+    Test-Vbp "fgz_fix004_run_x86" "$Tests\fgz_fix004\FgzFix004.vbp" @("F4-GLOBAL=41", "F4-SHADOW=99", "F4-LOCAL=5", "F4-DUO=7") -Arch "x86"
+    # 富贵竹 FIX-006 末节 + FIX-005a (账 #610 第342刀): di 桩两枚 (AttachThreadInput /
+    # IsIconic) + 后期绑定默认成员的解包防回归。
+    #
+    # ① di 桩两枚 (上游 FIX-006 §6 末节: "链接报 vb6_di_AttachThreadInput、
+    #    vb6_di_IsIconic 未解析")。di 桩是**声明式**的 —— C3 把用户的
+    #    `Declare ... Lib "user32"` 名字动态拼成 `vb6_di_<name>`, 静态清单扫不出来,
+    #    只有真链一次才以 LNK2019 现形 ⇒ 判据 = **能链出 exe**。
+    #    修前实测(本机): LNK2019 vb6_di_AttachThreadInput / vb6_di_IsIconic + LNK1120。
+    # ② 形状针钉住 C3 侧生成头的**逐字原型**: Boolean 档是 int16_t
+    #    (src/backend/cgen_base_type.cpp 的 Boolean 档), **不是**上游 FIX-006 文档给的
+    #    intptr_t 全形 —— 照抄上游会让桩与生成头分处两个 TU 而链接期不查类型,
+    #    x86 stdcall 下第三个参数的栈槽宽度对不上。scripts/check_di_stub_boolean_map.ps1
+    #    钉住"两侧逐字一致"(C3 映射变了就红)。
+    Test-EmitcShape "fgz_fix006di_extern_stubs" @("$Tests\fgz_fix006di\FgzFix006Di.vbp") @(
+        'extern int16_t __stdcall vb6_di_AttachThreadInput(intptr_t idAttach, intptr_t idAttachTo, int16_t fAttach);',
+        'extern int16_t __stdcall vb6_di_IsIconic(intptr_t hWnd);'
+    )
+    Test-VbpBuild "fgz_fix006di_build" "$Tests\fgz_fix006di\FgzFix006Di.vbp"
+    Test-Vbp "fgz_fix006di_run" "$Tests\fgz_fix006di\FgzFix006Di.vbp" @("DI-OK")
+    Test-Vbp "fgz_fix006di_run_x86" "$Tests\fgz_fix006di\FgzFix006Di.vbp" @("DI-OK") -Arch "x86"
+    # ③ 后期绑定默认成员 (DISPID_VALUE) 的结果赋给标量槽, **必须**先拆箱:
+    #    `v = d("k")` (d 是 As Object) ⇒ vb6_ComCallByDispid 交回的是堆上 VARIANT*,
+    #    不拆就 void* 直接进 int32_t/BSTR 形参 ⇒ C2440。
+    #    ⚠ 这一格本地**本来就走另一条正确的路**(赋值站那张内联名单在当前路径上是死代码,
+    #    调用点早已被包过) ⇒ 本针是**防回归**, 不是修前红; 上游 FIX-005a 那族
+    #    (名单长度写错 ⇒ 恒假) 在本地度量 697 份语料后确认无暴露面 ⇒ 按"无判据不改"不修。
+    # 第七十七刀 (§B225) 换掉第三条针: String 槽那一支不再发 `vb6_VariantToString(...)`
+    # (那一步把 Null 提前折成空串, 真机 W6 是 94 且目标不变), 改建 `vb6_BSTR_AssignFromVariant`。
+    # 针的意思不变: 默认成员的结果**必须先拆成整只变体**再落槽, 不许拿 void* 直拼。
+    Test-EmitcShape "fgz_fix005a_default_member_unwrapped" @("$Tests\fgz_fix005a\FgzFix005a.vbp") @(
+        'vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComCallByDispid(',
+        'vb6_VariantToDouble(vb6_VariantFromComResult(vb6_ComCallByDispid(',
+        'vb6_BSTR_AssignFromVariant(&s, vb6_VariantFromComResult(vb6_ComCallByDispid('
+    )
+    Test-Vbp "fgz_fix005a_run" "$Tests\fgz_fix005a\FgzFix005a.vbp" @("DICT-L=7", "DICT-S=hello", "DICT-X=2.5")
+    Test-Vbp "fgz_fix005a_run_x86" "$Tests\fgz_fix005a\FgzFix005a.vbp" @("DICT-L=7", "DICT-S=hello", "DICT-X=2.5") -Arch "x86"
+    # 富贵竹 FIX-012 续 (账 #610 第343刀): ByVal String 形参的**副本泄漏**。
+    # 修前: 第341刀让被调方先拷副本 (VB6 语义: 被调方拿到自己的副本), 但副本
+    # **在过程退出时不释放** ⇒ 每调用泄一枚 BSTR (本地量化探针 .temp/tools/
+    # probe_343.c 实测: 修前每调用净漏 1.000 枚 ⇒ 20 万次 ≈ 6 MB)。
+    # 修法: 副本**另立一个变量** (vb6_byvalcopy_<形参>), 形参指向它; 过程出口
+    # (统一出口段, 标签**之后** ⇒ Exit Sub 的 goto 也走到) 只在「形参仍是那枚
+    # 副本」时才 free ⇒ 体里赋值过的形参自动跳过 ⇒ 不双重释放。
+    # 形状针钉住三处逐字形态 (形状门只看 stdout, 跑不出堆 ⇒ 必须有形状针兜底)。
+    Test-EmitcShape "fgz_fix013_byval_copy_var" @("$Tests\fgz_fix013\FgzFix013.vbp") @(
+        'BSTR vb6_byvalcopy_s = vb6_BSTR_FromBSTR(s);  /* FIX-012: ByVal 串副本 */',
+        's = vb6_byvalcopy_s;  /* FIX-012: 形参指向自己的副本 */'
+    )
+    # 出口释放: 必须带**判等** (无条件 free 会双释放 —— 体里赋值时副本已被 free 过)。
+    Test-EmitcShape "fgz_fix013_exit_conditional_free" @("$Tests\fgz_fix013\FgzFix013.vbp") @(
+        'if (s == vb6_byvalcopy_s) { vb6_BSTR_Free(s); }  /* FIX-012: 副本释放 */'
+    )
+    # 反面针: 出口**不得**出现无条件 free 的形态 (双释放)。
+    Test-EmitcAbsent "fgz_fix013_exit_no_unconditional_free" @("$Tests\fgz_fix013\FgzFix013.vbp") @(
+        'vb6_BSTR_Free(s);  /* FIX-012: 副本释放 */'
+    )
+    # Exit Sub 那一档: goto 落在标签上 ⇒ 标签**之后**的释放段仍执行 ⇒
+    # 副本仍被释放 (若释放段被挪到标签之前, 这一档就会漏)。
+    Test-EmitcShape "fgz_fix013_exit_sub_label_order" @("$Tests\fgz_fix013\FgzFix013.vbp") @(
+        "    vb6_proc_exit:;`r`n    if (s == vb6_byvalcopy_s) { vb6_BSTR_Free(s); }  /* FIX-012: 副本释放 */"
+    )
+    # Function 侧**零回归**: 返回值可能就是该形参 ⇒ 本刀不发 free。
+    # ⚠ 这一格**不能**用整文件 grep 判: 同一份产物里 Sub 侧**必须**有那枚副本变量,
+    #   整文件找它必然命中 ⇒ 恒红 (假阳性)。按**过程作用域**判 ⇒ 落在
+    #   scripts/check_byval_str_copy.ps1 的 R5 (切函数体后 Function 体内不得有
+    #   副本变量 / 不得有 vb6_BSTR_Free)。
+    Test-VbpBuild "fgz_fix013_build" "$Tests\fgz_fix013\FgzFix013.vbp"
+    Test-Vbp "fgz_fix013_run" "$Tests\fgz_fix013\FgzFix013.vbp" @("LEAK13-OK=hello")
+    Test-Vbp "fgz_fix013_run_x86" "$Tests\fgz_fix013\FgzFix013.vbp" @("LEAK13-OK=hello") -Arch "x86"
+    # 账 #610 第345刀: MouseEnter / MouseLeave 的**数组档**派发必须与处理器的定义侧同源。
+    # 修前 (ucSlider_2022 本机实测):
+    #   定义 static void vb6_ucSlider1_MouseEnter(int16_t* INDEX);            <- ByRef 指针
+    #   派发 { extern void vb6_ucSlider1_MouseEnter(int16_t); ..._MouseEnter(3); }  <- 传值 + 编译期常量
+    # 两种形参表 => MSVC 只给 C4133 警告、链接照过 => **运行期**把整数 3 当指针解引用 => 崩。
+    # 修后: 派发按第一形参的真实 ByVal/ByRef 递 (ByRef => 传址), 且下标从
+    # GetPropW(hwnd, "VB6_CtrlArrIndex") - 1 读**运行时**值 (不再是设计期常量 40 个 Label 答 39)。
+    # ⚠ 处理器名带 Form 前缀 (vb6_Form1_xxx) —— .vbp 工程里 Form 模块的过程都带前缀;
+    #   单文件 .frm emit 没有这层前缀 (那是**另一条**路径, 门禁语料里没有 .frm)。
+    # ⚠ 反面针必须**整段**钉: 产物里另有 6 行 `evtThunk_..._MouseEnter_N(...)` (UC 事件
+    #   thunk, 编译期元素号) 与旧派发形态**同形** ⇒ 只钉 `..._MouseEnter(3);` 会误命中它们。
+    Test-EmitcShape "fgz_ucslider_mouseenter_index_dispatch" @("$Tests\ucSlider_2022\Proyecto1.vbp") @(
+        'static void vb6_Form1_ucSlider1_MouseEnter(int16_t INDEX);',
+        'extern void vb6_Form1_ucSlider1_MouseEnter(int16_t);',
+        'vb6_Form1_ucSlider1_MouseEnter(vb6_evindex);',
+        'GetPropW(hwnd, L"VB6_CtrlArrIndex") - 1'
+    )
+    Test-EmitcAbsent "fgz_ucslider_mouseenter_index_lesion" @("$Tests\ucSlider_2022\Proyecto1.vbp") @(
+        'extern void vb6_Form1_ucSlider1_MouseEnter(int16_t); vb6_Form1_ucSlider1_MouseEnter(3);',
+        'vb6_Form1_ucSlider1_MouseEnter(int16_t* INDEX);'
+    )
+    # 富贵竹 FIX-012 (账 #610 第341刀): ByVal 串形参先进函数先拷副本。修前 C 签名
+    # BSTR p 别名调用方的串, 体里 vb6_BSTR_Assign/AssignMove 先 free 旧值 = 把调用
+    # 方的串放了 → 悬垂 (上游实测 AddText 画出 "*Model_Space")。运行针修前实测红:
+    # 被调方 free "AAA"(12B) 后, 同桶下一笔分配按释放序复用 ⇒ S=Q1; 修后副本语义
+    # ⇒ S=AAA。形状针钉序言行 (运行针若在 CI 堆上侥幸绿, 形状针兜底)。
+    Test-EmitcShape "fgz_fix012_byval_str_copy" @("$Tests\fgz_fix012\FgzFix012.vbp") @(
+        's = vb6_BSTR_FromBSTR(s);'
+    )
+    # 零回归对照: ByRef 串形参**不**拷副本 (ByRef 语义本就是别名, 拷了就断链)。
+    # 判据按**签名**分辨, 不能拿 `'s = vb6_BSTR_FromBSTR(s);'` 当反面针 ——
+    # ByVal 那处形参名也叫 s, 那枚串两边都出现 ⇒ 那样写会恒红 (真阳性但无意义)。
+    # ByRef 的 C 签名是**指针形** `BSTR* s`, 序言**不得**有副本行。
+    # ⚠ 生成 C 是 **CRLF** 行尾 ⇒ 跨行 needle 用双引号串 + `r`n 转义
+    #   (单引号串里 `n 是字面量, 不是换行)。
+    Test-EmitcAbsent "fgz_fix012_byref_str_no_copy" @("$Tests\fgz_fix012\FgzFix012.vbp") @(
+        "void vb6_ModMain_ByRefEat(BSTR* s) {`r`n    s = vb6_BSTR_FromBSTR(s);"
+    )
+    # 正向: ByRef 那处必须是指针形签名 (写回链路还在)。
+    Test-EmitcShape "fgz_fix012_byref_str_ptr_form" @("$Tests\fgz_fix012\FgzFix012.vbp") @(
+        'void vb6_ModMain_ByRefEat(BSTR* s)'
+    )
+    Test-Vbp "fgz_fix012_run" "$Tests\fgz_fix012\FgzFix012.vbp" @("S=AAA", "R=BBB!")
+    Test-Vbp "fgz_fix012_run_x86" "$Tests\fgz_fix012\FgzFix012.vbp" @("S=AAA", "R=BBB!") -Arch "x86"
+    # 富贵竹 FIX-011 (账 #610 第341刀): [out] Variant 出参按引用打包 + 收尾归一化。
+    # 修前 comByRefArgExpr 对 knownVariantVars_ 直接放弃 → 按值 vb6_ComPackValue →
+    # 服务端写副本, 调用方 MinPt/MaxPt 仍是 Empty (GetBoundingBox/GetXData 一族
+    # 92 处同根因; 上游语料 "多段线只画到第 3 个点位")。探针类型库 FgzOutTlb.tlb
+    # (MIDL 自 FgzOutTlb.odl 造, 入库先例 OLEGuids.tlb): 一枚 [in,out] VARIANT* 方法。
+    # 判据 = 上游 §6.3 的目标形状逐字; RTL 往返 (真 SAFEARRAY→描述符→递出前换回,
+    # 含服务端 VariantClear 不炸描述符) 由 .local/fgz-probes/fix011/rtl_probe.c
+    # 两轮 ALL GREEN 证 (本地探针, CI 无该 COM 服务, 不做运行判据)。
+    Test-EmitcShape "fgz_fix011_variant_out_ref" @("$Tests\fgz_fix011\FgzFix011.vbp") @(
+        'vb6_ComVariantOuts(vb6_ComCallObject(b, L"GetBox", (void*[]){vb6_ComPackVariantRef(&MinPt), vb6_ComPackVariantRef(&MaxPt)}, 2), 2, &MinPt, &MaxPt)',
+        'vb6_ComVariantOuts(vb6_ComCallObject(b, L"GetScalar", (void*[]){vb6_ComPackVariantRef(&V)}, 1), 1, &V)'
+    )
+    # 零回归对照: 标量五档 ByRef 打包器必须**一字未动** (修前修后发码只差 2 行,
+    # 这五处逐字节相同)。修前 comByRefArgExpr 的档位表是 Long/Integer/Boolean/
+    # Single/Double —— FIX-011 只补了第六档 (Variant), 前五档不许动。
+    Test-EmitcShape "fgz_fix011_scalar_byref_unchanged" @("$Tests\fgz_fix011\FgzFix011.vbp") @(
+        'vb6_ComPackIntRef(&nL)',
+        'vb6_ComPackIntegerRef(&nI)',
+        'vb6_ComPackBoolRef(&bB)',
+        'vb6_ComPackSingleRef(&nS)',
+        'vb6_ComPackDoubleRef(&nD)'
+    )
+    # 反面针: 标量那五处**不得**被 vb6_ComVariantOuts 包住 (VariantRef 档专属)。
+    Test-EmitcAbsent "fgz_fix011_scalar_not_variantouts" @("$Tests\fgz_fix011\FgzFix011.vbp") @(
+        'vb6_ComVariantOuts(vb6_ComCallInt(b, L"PutLong"'
+    )
+    # PARAMFLAG 对照臂 (账 #610 第341刀): 纯 [in] 形参**不得**被递成可写。
+    # 链路: wParamFlags -> ComParamDir(In/Out/InOut/RetVal) [typelib_parser_desc.cpp:319]
+    #        -> pi.isByVal = (direction == In) [driver_semantics.cpp 五处]
+    # => [in] ⇒ isByVal=true ⇒ 不进按引用档 ⇒ 按值打包, 且**不**被 ComVariantOuts 包住。
+    # (纯入参被递成 VT_BYREF|VT_VARIANT = 服务端往调用方纯入参槽里写东西 = 静默破坏。)
+    Test-EmitcShape "fgz_fix011_in_param_by_value" @("$Tests\fgz_fix011\FgzFix011.vbp") @(
+        'vb6_ComCallInt(b, L"GetInOnly", (void*[]){vb6_ComPackValue(Vin)}, 1)'
+    )
+    # 反面针: [in] 那条调用点上**不得**出现按引用打包/收尾。
+    Test-EmitcAbsent "fgz_fix011_in_param_not_byref" @("$Tests\fgz_fix011\FgzFix011.vbp") @(
+        'L"GetInOnly", (void*[]){vb6_ComPackVariantRef('
+    )
+    Test-VbpBuild "fgz_fix011_build" "$Tests\fgz_fix011\FgzFix011.vbp"
     # 账 #305 §B224 第二半 (第二百三十九刀): 晚绑定实参按引用打包。
     # 真 VB6 对带型变量递 VT_BYREF|T (ai/probes bool_string B4: `Dim o As Object` + `o.Bump(x)` ⇒ x=11);
     # 这里钉五档 Ref 取址 (Long/Integer/Single/Double/Boolean 各按 C 存储宽度选标签)，
@@ -7663,27 +9075,28 @@ if ($Category -in @("all", "run", "vbp")) {
     # 账 #305 第二百四十一刀 (甲): 折叠内置那一族的 named 实参按**名字**落位 (VB6 的命名实参绑形参名)。
     # 判据取真语料里唯一成规模的那一发 Err.Raise Number:= + Description:= —— 改前文案交进 RTL 的第 2 档
     # (source)、Err.Description 留空 (第二百四十刀 A1 的真跑证人)；书写序反着写则两档互换 (ERR-9 那一发)。
+    # §11.219 (第二百三十六刀): 出口名换成五参的 vb6_ErrRaiseEx, 后两档由表补缺省 ((BSTR)0 / 0)。
     Test-EmitcShape "b241_named_arg_slot" @("$Tests\test_err_obj.bas") @(
-        'vb6_ErrRaise(7001, (BSTR)0, vb6_BSTR_FromStr(L"DESC7"))',   # 跳过 source 那一档 = 补它的缺省档
-        'vb6_ErrRaise(7003, vb6_BSTR_FromStr(L"SRC9"), vb6_BSTR_FromStr(L"DESC9"))',  # 书写序与声明序相反也要归位
-        'vb6_ErrRaise(7002, vb6_BSTR_FromStr(L"SRC8"), vb6_BSTR_FromStr(L"DESC8"))'   # 按声明序写: 不许被这刀改坏
+        'vb6_ErrRaiseEx(7001, (BSTR)0, vb6_BSTR_FromStr(L"DESC7"), (BSTR)0, 0)',   # 跳过 source 那一档 = 补它的缺省档
+        'vb6_ErrRaiseEx(7003, vb6_BSTR_FromStr(L"SRC9"), vb6_BSTR_FromStr(L"DESC9"), (BSTR)0, 0)',  # 书写序与声明序相反也要归位
+        'vb6_ErrRaiseEx(7002, vb6_BSTR_FromStr(L"SRC8"), vb6_BSTR_FromStr(L"DESC8"), (BSTR)0, 0)'   # 按声明序写: 不许被这刀改坏
     )
     Test-EmitcAbsent "b241_named_arg_lesion" @("$Tests\test_err_obj.bas") @(
-        'vb6_ErrRaise(7001, vb6_BSTR_FromStr(L"DESC7"), (BSTR)0)',   # 改前: 按书写序把文案塞进 source
-        'vb6_ErrRaise(7003, vb6_BSTR_FromStr(L"DESC9"), vb6_BSTR_FromStr(L"SRC9"))'   # 改前: 两档整个互换
+        'vb6_ErrRaiseEx(7001, vb6_BSTR_FromStr(L"DESC7"), (BSTR)0,',   # 改前: 按书写序把文案塞进 source
+        'vb6_ErrRaiseEx(7003, vb6_BSTR_FromStr(L"DESC9"), vb6_BSTR_FromStr(L"SRC9"),'   # 改前: 两档整个互换
     )
     # 账 #305 第二百四十四刀: 「把一条 C 表达式折成 VB6 的真值」收成唯一主人 conditionTruthExpr。
     # 改前裸 `If <晚绑定调用> Then` 发成 if (vb6_ComCall(...)) —— 测的是堆上 VARIANT 的指针 => 恒真
     # (真语料按产物 82 处 / 27 份文件, 最响的一族是 Do While Not rs.EOF = 死循环; 读数见第二百四十三刀)。
     # 七站各一枚正针: If / ElseIf / Do While / Do Until / Loop While / Loop Until / While Wend。
     Test-EmitcShape "b244_cond_truth_shape" @("$Tests\test_late_cond.bas") @(
-        'if (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-IF"))}, 1))) {',
-        'if (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-ELSEIF"))}, 1))) {',
-        'if (!(vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOWHILE"))}, 1)))) goto vb6_loop_exit_0;',
-        'if (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOUNTIL"))}, 1))) goto vb6_loop_exit_4;',
-        '} while (vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPWHILE"))}, 1)));',
-        '} while (!(vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPUNTIL"))}, 1))));',
-        'if (!(vb6_ComResultToBool(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-WHILE"))}, 1)))) goto vb6_loop_exit_10;'
+        'if (vb6_CondIfErr(_c0, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-IF"))}, 1))))) {',
+        'if (vb6_CondIfErr(_c4, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-ELSEIF"))}, 1))))) {',
+        'if (!(vb6_CondIfErr(_c5, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOWHILE"))}, 1)))))) goto vb6_loop_exit_0;',
+        'if (vb6_CondIfNoErr(_c7, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-DOUNTIL"))}, 1))))) goto vb6_loop_exit_4;',
+        'if (!(vb6_CondIfNoErr(_c8, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPWHILE"))}, 1)))))) break;',
+        'if (vb6_CondIfErr(_c11, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-LOOPUNTIL"))}, 1))))) break;',
+        'if (!(vb6_CondIfErr(_c12, (vb6_ComResultToBool(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-WHILE"))}, 1)))))) goto vb6_loop_exit_10;'
     )
     # 反面针: 改前那七形一形都不许再出现 (同一枚夹具、同一台编译器)。
     Test-EmitcAbsent "b244_cond_truth_lesion" @("$Tests\test_late_cond.bas") @(
@@ -7701,11 +9114,194 @@ if ($Category -in @("all", "run", "vbp")) {
     # 46 处 / 20 份文件, 是 82 处里最大一族; 最响的书写式就是 `Do While Not rs.EOF`)。
     # 现在真值位与值位同走 vb6_ComResultToNot (解引用 + 按档取值 + 收回那枚堆块)。
     Test-EmitcShape "b247_not_fold_shape" @("$Tests\test_late_cond.bas") @(
-        'if (vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-NOT"))}, 1))) {',
-        'if (vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1))) {',
-        'x = vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)));',
-        'x = vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-VAL"))}, 1)));',
-        'if (!(vb6_ComResultToNot(vb6_ComCall(d, L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))) goto vb6_loop_exit_12;'
+        'if (vb6_CondIfErr(_c2, (vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-NOT"))}, 1))))) {',
+        'if (vb6_CondIfErr(_c13, (vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1))))) {',
+        # 第一百刀 (§11.78): `x = Not d.Exists(...)` 是**值位置**的晚绑定读 —— 真机 G1/G2/G3/G6
+        # 都是「整句中止」，所以这两句现在套上守卫+临时量。钉的是**折叠那一截**（仍走
+        # vb6_ComResultToNot + vb6_ChkLong）与时状那一截（`? (<折叠>) : (int32_t)0;`），
+        # 不钉 _e/_av 的序号（那两枚会随同文件的其他语句漂）。
+        '? (vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))) : (int32_t)0;',
+        '? (vb6_ChkLong(vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"K-VAL"))}, 1)))) : (int32_t)0;',
+        'if (!(vb6_CondIfErr(_c16, (vb6_ComResultToNot(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d)), L"Exists", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"A"))}, 1)))))) goto vb6_loop_exit_12;'
+    )
+    # 第一百零二刀 (§11.80): 实参位上的归来绑定缺成员读。真机 I 族量到「命中即整句中止」:
+    # I1 `Call GTouch2(o.Bad, GFn())` = gHit=0 gN=0（坏实参之后的不再求值）,
+    # I2 `Call GTouch2(GFn(), o.Bad)` = gHit=0 gN=1（前面的照常求值）. C 的实参求值顺序
+    # **未定义**（MSVC 从右向左），所以得逐枚提升成临时量 + 每枚求值前比一次序号，
+    # 调用本身包在同一个守卫里。下面钉的就是这个形。
+    # 第一百零五刀 (§11.83): 聚合体（Variant）实参位。真机 K 族与 Long 槽（I 族）同一条规则:
+    # K1 gHit=0 / K2 gN=1 gHit=0 / K5 gHit=0 —— 命中即整句中止。聚合体不能 `= 0` 起手，
+    # 但 C 里 `vb6_VARIANT` 是可声明的: Empty 起手 + 深拷贝 + 调用后 Clear。
+    Test-EmitcShape "b250_vararg_guard_shape" @("$Tests\test_late_vararg.bas") @(
+        'if (_eg0 == vb6_ErrSerial()) { vb6_VARIANT _as2 = vb6_VariantFromValue(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); vb6_VariantCopy(&_ag1, &_as2); }',
+        'vb6_GVar(_ag1);',
+        'vb6_VariantClear(&_ag1);',
+        'if (_eg3 == vb6_ErrSerial()) { _ag4 = vb6_GFn(); }',
+        'vb6_GVar2(_ag4, _ag5);',
+        'if (_eg7 == vb6_ErrSerial()) { vb6_VariantCopy(&_ag8, (&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")))})); }',
+        'vb6_GVarRef(&_ag8);'
+    )
+    # 反面针: 修复前那两形原样（来自未接提升时的逐字发射，不是照形推的）。
+    Test-EmitcAbsent "b250_vararg_guard_lesion" @("$Tests\test_late_vararg.bas") @(
+        'vb6_GVar(vb6_VariantFromValue(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))));',
+        'vb6_GVarRef((&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty")))}));'
+    )
+    # 第一百零六刀 (§11.84): Variant 槽的**赋值位** —— 真机 K4 `v = 111 : v = o.NoSuchProperty`
+    # 答 `v=111` / `err=438`（目标一个字都不写）。守卫机制原先只认 Int/Double/String 目标，
+    # Variant 目标直接发 `v = vb6_VariantFromComResult(...)` ⇒ 438 之后照样把值写进 v。
+    # 形：序号先抓、右值进 `_av`（Empty 起手）、同一枚序号决定写不写；控制格（Count/Item）钉住
+    # “正常赋值不许被守卫挡掉”。
+    Test-EmitcShape "b251_varslot_guard_shape" @("$Tests\test_late_varslot.bas") @(
+        'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty", NULL, 0)); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&v); v = _vs0; }',
+        'if (vb6_ErrSame(_e1)) { _vs1 = vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(o)), L"Count", NULL, 0)); }',
+        'if (vb6_ErrSame(_e3)) { vb6_VariantClear(&v); v = _vs3; }'
+    )
+    # 反面针：修复前那一形（逐字取自未接守卫时的发射）。
+    Test-EmitcAbsent "b251_varslot_guard_lesion" @("$Tests\test_late_varslot.bas") @(
+        'v = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0));'
+    )
+    # 第一百零七刀 (§11.85): 真机 L6/L7/L8/L9 —— 表达式**内部**的晚绑定读、Variant
+    # 数组元素目标、UDT 的 Variant 字段目标, 也都是「目标一个字都不写」(111/438)。
+    # 形: 判据换成 exprHasLateBoundComRead; 槽形 (数组元素/UDT 字段/解引用) 一律
+    # vb6_VariantAssign (Clear + 深拷贝) 再把临时量自己放掉 (它自有才放)。
+    Test-EmitcShape "b252_varslot2_shape" @("$Tests\test_late_varslot2.bas") @(
+        'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue((1 + vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); }',
+        'if (vb6_ErrSame(_e2)) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs10); }',
+        'vb6_VariantClear(&_vs10);',
+        'if (vb6_ErrSame(_e3)) { vb6_VariantAssign(&uv.f, _vs15); }',
+        'vb6_VariantClear(&_vs15);',
+        'if (vb6_ErrSame(_e4)) { vb6_VariantClear(&v); v = _vs20; }'
+    )
+    # 反面针: 修复前那一形 (表达式内部/数组元素目标都直接写目标)。
+    Test-EmitcAbsent "b252_varslot2_lesion" @("$Tests\test_late_varslot2.bas") @(
+        'v = vb6_VariantFromValue((1 + vb6_ComGetIntProp(o, L"NoSuchProperty")));',
+        'vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), vb6_VariantFromValue(vb6_ComGetStringProp(o, L"NoSuchProperty")));'
+    )
+    # 第一百零八刀 (§11.87): 真机 M2 `Set v = o.NoSuchProperty` 与 M4（ByRef Variant 形参做目标，
+    # C 里是 `(*w)`）也都是 111 / 438 —— 目标一个字都不写。
+    # M2 补在 Set 站（裸变量目标）；M4 的根因是 lateBoundComReadExpr 只认 knownLocalVars_，
+    # 形参 `ByVal o As Object` 不在那张表里 ⇒ 守卫没接上，目标被清空。
+    Test-EmitcShape "b253_setvar_shape" @("$Tests\test_late_setvar.bas") @(
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty", NULL, 0)); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantAssign(&(*w), _vs0); }',
+        'vb6_VariantClear(&_vs0);',
+        'if (vb6_ErrSame(_e1)) { _vs5 = vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e1)) { vb6_VariantClear(&v); v = _vs5; }'
+    )
+    # 反面针: 修复前那两形（Set 直接写目标 / ByRef 形参目标被清后裸赋）。
+    Test-EmitcAbsent "b253_setvar_lesion" @("$Tests\test_late_setvar.bas") @(
+        'v = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty"));  /* Set */',
+        '(*w) = vb6_VariantFromComResult(vb6_ComCall(o, L"NoSuchProperty", NULL, 0));'
+    )
+    # 第一百零九刀 (§11.89): 真机 N1 `Set va(0) = o.NoSuchProperty` ⇒ `va(0)=111` / 438。
+    # Set 到 Variant 数组元素以前直接发 `vb6_VariantAssign(&<slot>, <boxed>);  /* Set */`，
+    # 438 之后照样把槽清成空。槽仍走 VariantAssign（深拷贝），临时量自有才收回。
+    Test-EmitcShape "b254_setslot_shape" @("$Tests\test_late_setslot.bas") @(
+        'vb6_VARIANT _vs0 = vb6_VariantEmpty();',
+        'if (vb6_ErrSame(_e0)) { _vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), _vs0); }',
+        'vb6_VariantClear(&_vs0);'
+    )
+    # 反面针: 修复前那一形（Set 直接写数组元素）。
+    Test-EmitcAbsent "b254_setslot_lesion" @("$Tests\test_late_setslot.bas") @(
+        'vb6_VariantAssign(&VB6_SA_AT(vb6_VARIANT, va, 0), vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty")));  /* Set */'
+    )
+    # 第一百一十刀 (§11.91): 真机 P 族 —— Set 到**工程类 Variant 字段槽**。
+    #   P1 `Set c.f = o.NoSuchProperty`（类外, C: c->f）  = c.f=111 err=438
+    #   P2 `Set f = o.NoSuchProperty`（类内, C: me->f）  = c.f=111 err=438
+    #   P3/P4 控制格 = isobj=True err=0
+    # 类外那一形带尾注 `/* class var .f field variant */`，以前没被认成 Variant 容器 ⇒
+    # 不装箱（C2440）。类内那一形以前装箱但不守卫、也不退旧值。
+    $setclsExpected = @(
+        "P1-lateoutside c.f=111 err=438",
+        "P2-lateinside c.f=111 err=438",
+        "P3-ctloutside isobj=True err=0",
+        "P4-ctlinside isobj=True err=0",
+        "P-DONE")
+    Test-Vbp "setcls" "$Tests\setcls\SetCls.vbp" $setclsExpected
+    Test-Vbp "setcls_x86" "$Tests\setcls\SetCls.vbp" $setclsExpected -Arch "x86"
+    Test-EmitcShape "b255_setclsslot_shape" @("$Tests\setcls\SetCls.vbp") @(
+        'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&c->f  /* class var .f field variant */); c->f  /* class var .f field variant */ = _vs0; }',
+        '_vs0 = vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
+        'if (vb6_ErrSame(_e0)) { vb6_VariantClear(&me->f); me->f = _vs0; }',
+        'vb6_VariantClear(&me->f);',
+        'c->f  /* class var .f field variant */ = vb6_VariantFromValue(o);',
+        'me->f = vb6_VariantFromValue(o);'
+    )
+    # 反面针: 修复前那两形（类外目标不装箱裸写 / 类内装箱但不守卫）。
+    Test-EmitcAbsent "b255_setclsslot_lesion" @("$Tests\setcls\SetCls.vbp") @(
+        'field variant */ = vb6_ComGetObjectProp(o, L"NoSuchProperty");',
+        'me->f = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty"));'
+    )
+    # 第一百一十一刀 (§11.93): 真机 Q 族 —— Set 的目标还剩两形:
+    #   Q1 `Set w = …`（ByRef Variant 形参, C `(*w)`）      = v=111 err=438
+    #   Q3 `With uv: Set .f = …`（UDT Variant 字段）        = uv.f=111 err=438
+    # 旧判据把「含 ( 或 ->」的目标一律排到裸赋那条路: Q3 槽被清、Q1 连装箱都没有 (C2440)。
+    Test-EmitcShape "b256_setslot2_shape" @("$Tests\test_late_setslot2.bas") @(
+        'vb6_VariantClear(&(*w)); (*w) = _vs',
+        '->f); _vb6_with_',
+        '_vb6_with_',
+        '= vb6_VariantFromValue(vb6_ComGetObjectProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")); }',
+        'vb6_VariantClear(&uv.f); uv.f = _vs',
+        '(*w) = vb6_VariantFromValue(o);  /* Set */',
+        '->f = vb6_VariantFromValue(o);  /* Set */'
+    )
+    # 反面针: 修复前那两形（解引用槽不装箱裸写 / With 字段裸赋、438 后清空）。
+    Test-EmitcAbsent "b256_setslot2_lesion" @("$Tests\test_late_setslot2.bas") @(
+        '(*w) = vb6_ComGetObjectProp(o, L"NoSuchProperty");',
+        '->f = vb6_VariantFromValue(vb6_ComGetObjectProp(o, L"NoSuchProperty"));'
+    )
+    # 第一百一十二刀 (§11.94): 模块级 UDT 变量的静态初始化
+    # `Public uv As UV`（UV 含 Variant 成员）原先发 `vb6_type_UV uv = 0;` —— 结构体不能用
+    # `= 0` 初始化, cl 直接 C2074, 整个工程编不过。根因: UDT 判定只问 lookupDotted, 而
+    # `Public Type` 只登记在**模块作用域**。修法: 模块作用域兜底 + `vb6_type_` 前缀兜底。
+    Test-EmitcShape "b257_udtmod_shape" @("$Tests\test_udtmod.bas") @(
+        'vb6_type_UV uv = {0};',
+        'vb6_type_Nest nst = {0};',
+        'vb6_type_UV pv = {0};',
+        'vb6_VariantClear(&uv.f); uv.f = _vs'
+    )
+    # 反面针: 修前三行（Public / 嵌套 / Private 三形）都是 `= 0`。
+    Test-EmitcAbsent "b257_udtmod_lesion" @("$Tests\test_udtmod.bas") @(
+        'vb6_type_UV uv = 0;',
+        'vb6_type_Nest nst = 0;',
+        'vb6_type_UV pv = 0;'
+    )
+    # 第一百零四刀 (§11.82): 裸成员做循环条件 —— 与 If / Do While 同一收口
+    # (`if (isComMarker_) resolveComValue("Int")`)。没收口时 COM 取值标记会悬到
+    # 循环体首条语句上收尾：`gN = gN + 1` 被改写成 `o.NoSuchProperty = gN + 1`，
+    # 读变写、那条语句消失。量到的四站形如下（真机 J9/J10 = 4 / 1，err=438）。
+    Test-EmitcShape "b248_bare_cond_shape" @("$Tests\test_late_barecond.bas") @(
+        'if (vb6_CondIfNoErr(_c0, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")))) goto vb6_loop_exit_0;',
+        'if (!(vb6_CondIfErr(_c1, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))))) goto vb6_loop_exit_2;',
+        'if (vb6_CondIfErr(_c2, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty")))) break;',
+        'if (!(vb6_CondIfNoErr(_c3, (vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))))) break;'
+    )
+    # 反面针: 修复前那五行原样（同一夹具、同一台编译器，只差这一臂）。
+    # 这五行是从**撤掉修复的构建**逐字取回的，不是照形推的。
+    Test-EmitcAbsent "b248_bare_cond_lesion" @("$Tests\test_late_barecond.bas") @(
+        'if (vb6_CondIfNoErr(_c0, (o))) goto vb6_loop_exit_0;',
+        'if (!(vb6_CondIfErr(_c1, (o)))) goto vb6_loop_exit_2;',
+        'if (vb6_CondIfErr(_c2, (o))) break;',
+        'if (!(vb6_CondIfNoErr(_c3, (o)))) break;',
+        'vb6_ComSetProp(o, L"NoSuchProperty", vb6_ComPackInt((gN + 1)));  /* COM SetProp */'
+    )
+    Test-EmitcShape "b102_late_arg_guard_shape" @("$Tests\test_late_arg.bas") @(
+        'const int32_t _eg0 = vb6_ErrSerial();',
+        'if (_eg0 == vb6_ErrSerial()) { _ag1 = vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); }',
+        'vb6_GTouch(_ag1);',
+        'if (_eg2 == vb6_ErrSerial()) { _ag3 = vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp((void*)vb6_ObjectRequireSet((void*)(o)), L"NoSuchProperty"))); }',
+        'if (_eg2 == vb6_ErrSerial()) { _ag4 = vb6_GFn(); }',
+        'vb6_GTouch2(_ag3, _ag4);'
+    )
+    # 反面针: 修复前那三行原样（实参直接内联、报错后照旧把 0 喂给被调）
+    Test-EmitcAbsent "b102_late_arg_lesion" @("$Tests\test_late_arg.bas") @(
+        'vb6_GTouch(vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))));',
+        'vb6_GTouch2(vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))), vb6_GFn());',
+        'vb6_GTouch2(vb6_GFn(), vb6_VariantToLong(vb6_VariantFromComResult(vb6_ComGetProp(o, L"NoSuchProperty"))));'
     )
     # 反面针: 修复前那五行原样 (同一枚夹具、同一台编译器, 只差这一臂 —— 读数 12/16 也是这一发量的)。
     Test-EmitcAbsent "b247_not_fold_lesion" @("$Tests\test_late_cond.bas") @(
@@ -7769,9 +9365,9 @@ if ($Category -in @("all", "run", "vbp")) {
         'vb6_CStrLong(vb6_Len(gS))',                    # 模块级 String：字符数
         'vb6_CStrLong(vb6_Len(gE))',                    # 模块级空串：0
         'vb6_CStrLong(vb6_Len(lS))',                    # 局部 String
-        'vb6_CStrLong(((int32_t)sizeof(gL))))',         # Long：存储宽度
-        'vb6_CStrLong(((int32_t)sizeof(gI))))',         # Integer：存储宽度
-        'vb6_CStrLong(((int32_t)sizeof(gB))))'          # Byte：存储宽度(LEN-BYTE 那条崩溃的反证)
+        'vb6_CStrLong(((int16_t)sizeof(gL))))',         # Long：存储宽度（第八十刀：档收成 Integer）
+        'vb6_CStrLong(((int16_t)sizeof(gI))))',         # Integer：存储宽度
+        'vb6_CStrLong(((int16_t)sizeof(gB))))'          # Byte：存储宽度(LEN-BYTE 那条崩溃的反证)
     )
     Test-EmitcAbsent "len_emitc_no_ptr_width" @("$Tests\test_len_width.bas") @(
         '((int32_t)sizeof(gS))',                        # 修复前的形状：x64 读 8、x86 读 4
@@ -7819,9 +9415,19 @@ if ($Category -in @("all", "run", "vbp")) {
     #   136 行那条循环体 (Left 的自有临时) / 定长串 String$ / ByRef 形参解引用目标
     #   / 借用侧 (变量赋给变量) 必须**留在**深拷贝 —— 它错了就是悬垂, 不是泄漏。
     Test-EmitcShape "strleak_emitc_move" @("$Tests\test_str_leak.bas") @(
-        'vb6_BSTR_AssignMove(&s, vb6_Left(gBig, 64));',
-        'vb6_BSTR_AssignMove(&t, vb6_String((*n), 67));',
-        'vb6_BSTR_AssignMove(&(*o), vb6_MakeTag((&(int32_t){3})));',
+        # 第八十六刀: Left 进了守卫白名单 ⇒ 这行变成“先算进 BSTR 临时量、再移动”，
+        # 针拆两截：取值那一行原样在场 + 目标吃临时量。
+        '? (vb6_Left(gBig, 64)) : NULL;',
+        'vb6_BSTR_AssignMove(&s, _av',
+        # §11.266 (第二百八十四刀): charCode 位现在过 vb6_CInt（真机 P305 的 65.9 ⇒ 66 / 70000 ⇒ 6），
+        # 所以这条本来钉 `..., 67)` 的针跟着换成收窄后的形状；左边 (`*n`) 原样不动。
+        'vb6_BSTR_AssignMove(&t, vb6_String((*n), ((int32_t)vb6_CInt((double)(67)))));',
+        # 第一百九十二刀 (§11.175): MakeTag 自身没有 On Error ⇒ 这行进了语句级守卫
+        # （目标吃临时量: 先算进 _avN, 序号没变才移动、变了就释放 —— 真机 D1 那族）。
+        # 钉“守卫后仍走移动”这个形状，不钉 _avN 的编号（它随 stmtAbortSeq_ 走）。
+        # 第二百六十三刀 (§11.245): 守卫改问 vb6_ErrSame（callee 里被接住的错误不算本语句 raise），
+        # 形状不变，只是判据那一截换了名字 —— 针跟着换，仍不钉 _avN 的编号。
+        'if (vb6_ErrSame(_e0)) vb6_BSTR_AssignMove(&(*o), _av',
         'vb6_BSTR_Assign(&d, s);'
     )
     Test-EmitcAbsent "strleak_emitc_no_move_borrowed" @("$Tests\test_str_leak.bas") @(
@@ -8179,7 +9785,8 @@ if ($Category -in @("all", "run", "vbp")) {
         # 第二条还钉住「省略的实参要发成 Missing 而不是 0」—— 0 会被当成插到第 1 格前面。
         'vb6_ComCallObject(vb6_Toolbar_Buttons((void*)vb6_hwnd_tb1), L"Item", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"save"))}, 1)',
         'vb6_ComCallObject(vb6_Toolbar_Buttons((void*)vb6_hwnd_tb1), L"Add", (void*[]){vb6_ComPackMissing(), vb6_ComPackBSTR(vb6_BSTR_FromStr(L"cut"))',
-        'vb6_ComSetProp(b1, L"Enabled", vb6_ComPackBool(0))',
+        # §11.283: 同上 —— 针随带闸形。
+        'void* _wv = vb6_ComPackBool(0); if (!(void*)b1) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)b1, L"Enabled", _wv);',
         # C29-5c: 两条按钮事件各钉一条发码形状 —— 第一条是 WM_COMMAND 那一路按 lParam 认
         # 来源、按 id 取按钮；第二条是 WM_NOTIFY 那一路的 TBN_DROPDOWN 分支；第三条钉 Sim
         # 走的是 RTL 直调 (不是"取属性 + Item"那条被吞成静默空转的路，见 8c 的教训)。
@@ -8607,7 +10214,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # 所以它自己就是那道闸的编译级反面证人（实测：闸摘掉 ⇒ NEW-BUILD-RC=1）。
     Test-EmitcShape "ga_emitc_handle_value_compare" @("$Tests\geomarr\GeomArr.vbp") @(
         '-(vb6_GetControlHwnd(vb6_CtrlArr_GetAt(&vb6_arr_arrA, 0)) != vb6_GetControlHwnd(vb6_CtrlArr_GetAt(&vb6_arr_arrA, 1)))',
-        'vb6_CStr(vb6_VariantFromValue(vb6_VariantFromComResult(vb6_ComGetProp(vb6_hwnd_soloT, L"hDC"))))')
+        'vb6_CStrStrict(vb6_VariantFromComResult(vb6_ComGetProp(vb6_hwnd_soloT, L"hDC")))')
     Test-EmitcAbsent "ga_emitc_handle_not_object_box" @("$Tests\geomarr\GeomArr.vbp") @(
         'vb6_VariantFromValue(vb6_GetControlHwnd(vb6_CtrlArr_GetAt(&vb6_arr_arrA, 0)))',
         'vb6_VariantFromValue(vb6_GetControlHwnd(vb6_CtrlArr_GetAt(&vb6_arr_arrA, 1)))')
@@ -8938,9 +10545,20 @@ if ($Category -in @("all", "run", "vbp")) {
     # 每条固定三条断言: 窗口确认起来过 (采样) / 检查点齐全 / 退出码 0。
     # 七个历史用例的参数原样搬进表: Charts2020 的绘制缓冲(>=40色)、czUI/FlexGrid/NewTab
     # 的 x86 位数、NewTab 的 NewTab01.ocx 依赖都在那条目里声明; 新增用例只加一行。
-    Invoke-GuiVbpTable
+    # 账 #305 工具刀 (2026-11-25, 不占刀号): CI 的 vbp 分片带 -SkipGui —— 这一族改住
+    # gui 那只（continue-on-error）不阻塞 job，本地不传开关时照旧全跑。
+    if (-not $SkipGui) { Invoke-GuiVbpTable }
     # 第328刀: 窗体图标落在**产物的资源目录**里 —— 判据只能真链接之后读 .rsrc。
     Test-FormIconResources
+    # 账 #305 工具刀 (2026-11-25): -SkipGui 时 GUI 表没跑，而下面这条资源判据要的
+    # BalloonTooltips.exe 原本是那张表建出来的（同组 -ShardGroup "balloon" 就是为这个
+    # 接续写的）。被修圆：自己建一份，**判据不打折** —— 这一条只读产物字节，不涉
+    # 起窗/抓屏。CI 头一轮就是这么红的（run 45596651256 / Tests (vbp #3): no exe）。
+    if ($SkipGui) {
+        $btDir = Join-Path $OutDir "BalloonTooltips"
+        New-Item -ItemType Directory -Force -Path $btDir | Out-Null
+        $null = & cmd /c ('"' + $C3 + '" "' + $Tests + '\BalloonTooltips\prjBalloonTooltips.vbp" --output-dir "' + $btDir + '" 2>&1')
+    }
     Test-ProductManifest "balloon_manifest_is_user_supplied" "$OutDir\BalloonTooltips\BalloonTooltips.exe" 1 "dpiAware" -ShardGroup "balloon"
     # axcontrolsadd: 运行期 Me.Controls.Add 免注册创建第三方 OCX 控件 (NewTabCtl.NewTab), 验证
     # Object= 免注册表在运行时路径被查询 (regfree hit); OCX 在工程目录, 由 harness 复制到 exe 旁,
@@ -9039,7 +10657,7 @@ if ($Category -in @("all", "run", "vbp")) {
     if (Test-Path "$Tests\varcmp_strnum\vcs.vbp") {
         $varCmpExpected = @("VCS-sgt0=True", "VCS-slt0=False", "VCS-seq0=False",
             "VCS-sne0=True", "VCS-sge0=True", "VCS-sle0=False", "VCS-str1lt2=False",
-            "VCS-str10gt9=True", "VCS-n0lts=True", "VCS-long-gt=True", "VCS-long-eq=False",
+            "VCS-str10gt9=True", "VCS-n0lts=True", "VCS-long-gt=True", "VCS-long-eq=True",
             "VCS-long-lt=True", "VCS-empty-eq0=True", "VCS-empty-eqs=False",
             "VCS-empty-lts=True", "VCS-DONE")
         Test-Vbp "varcmp_strnum" "$Tests\varcmp_strnum\vcs.vbp" $varCmpExpected
@@ -9121,7 +10739,7 @@ if ($Category -in @("all", "run", "vbp")) {
     #   B169-1        跨对象写 String 字段 = 借来的源 → 必须自己那份 (改源头不许改字段)
     #   B169-2        连着写两次: 新值赢 + 旧值有人回收
     #   B169-3        类内 Me.<字段> = String 形参 (BASE 编得过的浅存别名那一形, 见 .build/k59_wit1.txt 同族)
-    #   B169-4/5      With 块四档各一枚: String / Long / Variant(VarType=3) / 枚举(按 Long 入表)
+    #   B169-4/5      With 块四档各一枚: String / Long / Variant(VarType=2 —— 字面量 5 是 Integer) / 枚举(按 Long 入表)
     # 夹子里刻意**没有**类内 `With Me` 写字段那形 —— 那一站现在解析成 COMObject, 发的是
     # vb6_ComSetProp(me, L"PS", ...) 而字段没有 dispid ⇒ 运行期一声 property not found 就丢了,
     # 那是另一格 (台账 §B169 形③), 不许把它的答案写进本夹子的期望里。
@@ -9129,7 +10747,7 @@ if ($Category -in @("all", "run", "vbp")) {
         "B169-1=aaa|3",
         "B169-2=ddd|3",
         "B169-3=eee|0|0|0|fff",
-        "B169-4=ggg|9|3|1",
+        "B169-4=ggg|9|2|1",
         "B169-5=ggg|9|1",
         "B169-DONE")
     Test-Vbp "b169_class_field_store" "$Tests\b169_cfw\B169.vbp" $b169Expected
@@ -9359,9 +10977,9 @@ if ($Category -in @("all", "run", "vbp")) {
         'vb6_ivref_IK174* vb6_ivref_IK174_from_class(void* instance, const char* className);',
         'if (_stricmp(className, "K174Alpha") == 0) return (vb6_ivref_IK174*)vb6_iv_thin_of_K174Alpha(instance);',
         'if (_stricmp(className, "K174Beta") == 0) return (vb6_ivref_IK174*)vb6_iv_thin_of_K174Beta(instance);',
-        'void* _vb6_fe_box_0 = vb6_ComUnpackObject(&_fe_var_0);',
-        'const char* _vb6_fe_name_0 = vb6_ComObject_ClassNameA(_vb6_fe_box_0);',
-        'o = vb6_ivref_IK174_from_class(_vb6_fe_name_0 ? vb6_ComObject_GetInstance(_vb6_fe_box_0) : (void*)0, _vb6_fe_name_0);',
+        'void* _vb6_fe_box_3 = vb6_ComUnpackObject(&_fe_var_3);',
+        'const char* _vb6_fe_name_3 = vb6_ComObject_ClassNameA(_vb6_fe_box_3);',
+        'o = vb6_ivref_IK174_from_class(_vb6_fe_name_3 ? vb6_ComObject_GetInstance(_vb6_fe_box_3) : (void*)0, _vb6_fe_name_3);',
         'if (o) o->vt->AddRef(o);')
     Test-EmitcAbsent "k174_vieweach_variant_store_gone" @("$Tests\k174_vieweach\K174.vbp") @(
         'o = vb6_VariantFromStackVARIANT(&_fe_var_0);',
@@ -9443,7 +11061,10 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-EmitcShape "k3060_set_variant_shape" @("$Tests\k3060_setvariant\K3060.vbp") @(
         'vb6_VARIANT leak = vb6_VariantEmpty();',
         'leak = vb6_VariantFromValue(vb6_',
-        'bt = vb6_CByte(vb6_NumVal(_own_'
+        # 第八十六刀: `bt = CByte("&H" & Mid(...))` 的右值里有 Mid ⇒ 现在走整型临时量形，
+        # 针拆两截：取值那一行原样在场 + 目标吃临时量。
+        '? (vb6_CByte(vb6_NumVal(_own_',
+        ') bt = _av'
     )
     Test-EmitcAbsent "k3060_set_variant_lesion" @("$Tests\k3060_setvariant\K3060.vbp") @(
         '= leak;',
@@ -9472,17 +11093,17 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-EmitcShape "k3100_ivref_arg_shape" @("$Tests\k3100_ivref_arg\K3100.vbp") @(
         'vb6_mdl3100_Take(&vb6_argtmp_vb6_ivref_IK3100_',
         'vb6_mdl3100_TakeVal((vb6_ivref_IK3100*)&((c)->__iv_IK3100));',
-        'vb6_argtmp_vb6_ivref_IK3100_1 = ((c) ? &(c)->__iv_IK3100 : NULL);',
-        'vb6_argtmp_vb6_ivref_IK3100_3 = ((n) ? &(n)->__iv_IK3100 : NULL);',
+        'vb6_argtmp_vb6_ivref_IK3100_2 = ((c) ? &(c)->__iv_IK3100 : NULL);',
+        'vb6_argtmp_vb6_ivref_IK3100_4 = ((n) ? &(n)->__iv_IK3100 : NULL);',
         'if (vb6_argtmp_vb6_ivref_IK3100_2) vb6_argtmp_vb6_ivref_IK3100_2->vt->AddRef(vb6_argtmp_vb6_ivref_IK3100_2);',
-        'vb6_argtmp_vb6_ivref_IK3100_4 = &((vb6_cls_H3100_New()))->__iv_IK3100;'
+        'vb6_argtmp_vb6_ivref_IK3100_6 = &((vb6_cls_H3100_New()))->__iv_IK3100;'
     )
     Test-EmitcAbsent "k3100_ivref_arg_lesion" @("$Tests\k3100_ivref_arg\K3100.vbp") @(
         '(vb6_ivref_IK3100*)&((&vb6_argtmp_',
-        'vb6_ivref_IK3100* vb6_argtmp_vb6_ivref_IK3100_1 = c;',
-        'vb6_ivref_IK3100* vb6_argtmp_vb6_ivref_IK3100_3 = n;',
-        'vb6_ivref_IK3100* vb6_argtmp_vb6_ivref_IK3100_4 = (vb6_cls_H3100_New());',
-        'if (vb6_argtmp_vb6_ivref_IK3100_4) vb6_argtmp_vb6_ivref_IK3100_4->vt->AddRef'
+        'vb6_ivref_IK3100* vb6_argtmp_vb6_ivref_IK3100_2 = c;',
+        'vb6_ivref_IK3100* vb6_argtmp_vb6_ivref_IK3100_4 = n;',
+        'vb6_ivref_IK3100* vb6_argtmp_vb6_ivref_IK3100_6 = (vb6_cls_H3100_New());',
+        'if (vb6_argtmp_vb6_ivref_IK3100_6) vb6_argtmp_vb6_ivref_IK3100_6->vt->AddRef'
     )
 
     # 账 #305 第二百零三刀: 槽的**声明档**是新式接口视图 (vb6_ivref_<I>*) 时, Set 那两站
@@ -9799,9 +11420,10 @@ if ($Category -in @("all", "run", "vbp")) {
     # 发码那一半，两头都钉：正面三条（三种接收者各一条 + With 外那条证人形），
     # 反面三条正是 BASE 上原地发出去的那三句（BASE 的 emit 实测过：两条 ComPackValue(d1) + 一条 ComPackValue(source)）。
     Test-EmitcShape "cw_emitc_with_member_read_resolved" @("$Tests\comwith\WithCopy.vbp") @(
-        'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall(d1, L"CompareMode", NULL, 0))));  /* With COM SetProp */',
-        'vb6_ComSetProp(_vb6_with_4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall(source, L"CompareMode", NULL, 0))));  /* With COM SetProp */',
-        'vb6_ComSetProp(d4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall(d1, L"CompareMode", NULL, 0))));  /* COM SetProp */')
+        'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))));  /* With COM SetProp */',
+        'vb6_ComSetProp(_vb6_with_4, L"CompareMode", vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(source)), L"CompareMode", NULL, 0))));  /* With COM SetProp */',
+        # §11.283: 裸对象变量的写走带闸形（右值先算）—— 针随形。
+        'void* _wv = vb6_ComPackValue(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(d1)), L"CompareMode", NULL, 0))); if (!(void*)d4) { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)d4, L"CompareMode", _wv);')
     Test-EmitcAbsent "cw_emitc_with_object_over_value" @("$Tests\comwith\WithCopy.vbp") @(
         'vb6_ComSetProp(_vb6_with_0, L"CompareMode", vb6_ComPackValue(d1));  /* With COM SetProp */',
         'vb6_ComSetProp(_vb6_with_1, L"CompareMode", vb6_ComPackValue(d1));  /* With COM SetProp */',
@@ -9827,9 +11449,11 @@ if ($Category -in @("all", "run", "vbp")) {
     # 发码两头: 正面三条 (泛对象槽 / Variant 槽 / typed 控件变量那枚证人形 = P16 撤后的同一串),
     # 反面两条正是 BASE (`aeb883a9` 那台) 原地发出去的默认属性形。
     Test-EmitcShape "so_emitc_set_rhs_is_object" @("$Tests\setobj\SetObj.vbp") @(
-        'o = vb6_hwnd_Text1;  /* Set */',
+        '(void*)(vb6_hwnd_Text1); vb6_ComAddRefDispatch(',
+        'vb6_ReleaseObject((void**)&o); o = _vref',
         'v = vb6_VariantFromValue(vb6_hwnd_Check1);  /* Set */',
-        'cmdW = vb6_hwnd_Command1;  /* Set */')
+        '(void*)(vb6_hwnd_Command1); vb6_ComAddRefDispatch(',
+        'vb6_ReleaseObject((void**)&cmdW); cmdW = _vref')
     Test-EmitcAbsent "so_emitc_default_prop_in_set" @("$Tests\setobj\SetObj.vbp") @(
         'o = vb6_GetControlText(vb6_hwnd_Text1)  /* default prop: .Text */;  /* Set */',
         'v = vb6_VariantFromValue(vb6_GetCheckValue(vb6_hwnd_Check1)  /* default prop: .Value */);  /* Set */')
@@ -9863,7 +11487,8 @@ if ($Category -in @("all", "run", "vbp")) {
         'vb6_ComGetStringProp((void*)vb6_UC_ParentObject(), L"Name")',
         'vb6_ComGetStringProp((void*)vb6_UC_ParentObject(), L"Caption")',
         'vb6_ComGetIntProp((void*)vb6_UC_ParentObject(), L"BackColor")',
-        'vb6_ComGetStringProp(vb6_ComGetObjectProp(vb6_hwnd_Label1, L"Parent"), L"Name")')
+        '= vb6_ComGetObjectProp(vb6_hwnd_Label1, L"Parent");',
+        'vb6_ComGetStringProp(_rrv')
     Test-EmitcAbsent "pd_parentsem_emitc_absent" @("$Tests\pd_parentsem\PdParentSem.vbp") @(
         "vb6_Parent_Name", "vb6_Parent_Caption", "vb6_Parent_BackColor")
 
@@ -10008,7 +11633,7 @@ if ($Category -in @("all", "run", "vbp")) {
     # VT_ARRAY|VT_UI1 当 BSTR 解 (实测 UBound=6619168, 元素读全错) => 树图标全灭
     # ("THE IMAGE ... DON'T EXIST")。旧产物必红。
     Test-EmitcShape "uctreeview_urlpic_responsebody" @("$Tests\ucTreeView\Proyecto1.vbp") @(
-        'DataArr = vb6_ArrayAssign1D(DataArr, vb6_VariantToByteArray(vb6_VariantFromComResult(vb6_ComCall(oXMLHTTP, L"responseBody", NULL, 0))));'
+        'DataArr = vb6_ArrayAssign1D(DataArr, vb6_VariantToByteArray(vb6_VariantFromComResult(vb6_ComCall((void*)vb6_ObjectRequireSet((void*)(oXMLHTTP)), L"responseBody", NULL, 0))));'
     )
 
     # 账 #418 (2026-11-07): Declare 的 ByVal String 实参必须编组成 ANSI (Variant 来源也算)。
@@ -10061,7 +11686,49 @@ if ($Category -in @("all", "run", "vbp")) {
     #   旧 C3 产物(HEAD): A1.bg=0.349  A2.knobPngBlue=0     B.slider4PureBlack=4641 => FAIL
     # 对应三处差异: Picture1 内 UC 背景被刷成窗体底色 / 旋钮没画 .frx PNG / ucSlider1(4) 多一条黑条。
     Test-VbpBuild "ucSlider_2022" "$Tests\ucSlider_2022\Proyecto1.vbp" -Arch "x86" `
-        -PixelAssert @("guisample\ucslider_px.ps1")
+        -PixelAssert @("guisample\ucslider_px.ps1", "guisample\ucslider_wheel.ps1")
+
+    # 第351格 (2026-12-02): ucSlider_2022 的 Declare/句柄变量完成 LongPtr 移植，x64 首次
+    # 能在**同一份源码**上启动并拖动。修前 x64 两道必崩 (map 回查 + C3_CRASH_TRACE 取证):
+    #   ① vb6_ucSlider_UserControl_Initialize -> modIOleInPlaceActiveObject_InitIPAO 里
+    #      `m_IPAO = VarPtr(m_IOleInPlaceActiveObject)` 存进 Long ⇒ 错误 6 Overflow (exit=6);
+    #   ② 同一处改 LongPtr 后又撞 0xC000041D: ReadProperties 的 `GdipImageRotateFlip hImgKnob`
+    #      拿到被截断的 32 位句柄 (AV write 0xffffffffe00a1f0c); 拖动时又在 LabelPlus_Draw 的
+    #      GdipFillPath/GdipAddPathString 上重复一次 (RoundRectangle/CreateBrushTexture 的返回值
+    #      与 mString/Name 形参仍是 Long)。
+    # 判据与 x86 共用一份像素脚本, 读数应与真 VB6 对齐:
+    #   A1.bg≈0.899 / A2.knobPngBlue≈1135 / B.slider4PureBlack=0 / D.dragGreen 1781→1781 top=256
+    Test-VbpBuild "ucSlider_2022_x64" "$Tests\ucSlider_2022\Proyecto1.vbp" -Arch "x64" `
+        -PixelAssert @("guisample\ucslider_px.ps1", "guisample\ucslider_wheel.ps1")
+
+    # GifcontrolSource (2026-11-15 入册): 老 GIF 用户控件示例（ucGIF.ctl 74KB + 7 张 gif + 属性页）。
+    # 它是全树十几处 "账 (prjNewAniGif …)" 的**真实来源**：`With ucGIF1 : .Move` 的 UC 成员发码、
+    # `ListIndex = 6` 赋值的 Click 语义、GetMapMode/SetMapMode 的 DI 桩、定长串 → BSTR 的换算、
+    # `ucGIF1.gifMinFrameDelay = Val(...)` 的属性写，都是在这个工程上被真实踩出来的。
+    # 以前它一直在 tests\ 里却**不在任何清单**里 ⇒ 编不编得过门禁不知道（与 dbgdlg 那条同源）。
+    #
+    # 外部 OCX 依赖交底（本轮实测，非推断）：.vbp 里两行引用 COMDLG32.OCX 与 DAO350.DLL，
+    # 但**代码零引用**（全工程搜不到 CommonDialog / DAO / Recordset）；CommonDialog 有原生复刻，
+    # DAO350 只是类型库路径缺失 → 只出 VB4001 警告、rc 照 0。emit-c 实测：
+    #   vb6_OcxHost_Create = 0、CoCreateInstance = 0（只有一条 Fix 143d 的 vb6_OcxHost_PaintAll，
+    #   那是每个窗体的通用重绘入口，不是 OCX 宿主）⇒ **不靠注册表、不靠 CoCreateInstance**。
+    #
+    # 只编不跑：GUI 工程、无 Timer、无自退出（Form_Load 只在缺 gif 时 Unload Me），
+    # 拿它跑得靠人点；而它的像素面已被 ucSlider/ucTreeView 那几条覆盖。所以两档：
+    #   ① 整工程 x64 + x86 编得过（不许退回编不过）；
+    #   ② 形状钉子 —— UC 方法/属性表真来自 .ctl 编译，且**不许**冒出 OCX 宿主。
+    Test-VbpBuild "gifcontrol"     "$Tests\GifcontrolSource\prjNewAniGif.vbp"
+    Test-VbpBuild "gifcontrol_x86" "$Tests\GifcontrolSource\prjNewAniGif.vbp" -Arch "x86"
+    Test-EmitcShape "gifcontrol_uc_native" @("$Tests\GifcontrolSource\prjNewAniGif.vbp") @(
+        'void vb6_ucGIF_UnloadGIF(vb6_cls_ucGIF* me);',
+        '{ L"gifMinFrameDelay", vb6_ucGIF_ucPropGet_gifMinFrameDelay, NULL, NULL },',
+        'vb6_ucGIF_LoadGIF((void*)me, gifFileName);'
+    )
+    # 反证：这个工程里一行 OCX 宿主都不允许出现（出现了就说明某个控件掉了回落路）。
+    Test-EmitcAbsent "gifcontrol_no_ocx_host" @("$Tests\GifcontrolSource\prjNewAniGif.vbp") @(
+        'vb6_OcxHost_Create(',
+        'CoCreateInstance('
+    )
 
     # <vbeclipse> 回归夹子 (dbgdlg) 2026-10-06: 「Alias 名与 VB 名相同」这条路上**真调用**过
     # DI 包装的那一份夹具 —— 只要求"编得过、链得出 exe"，不跑 (它是 GUI 工程，跑起来要人点)。
@@ -10277,6 +11944,13 @@ if ($Category -in @("all", "run", "vbp")) {
         "FUNC 1 memid=2 name=get_Got invkind=2 funckind=purevirtual callconv=stdcall oVft=16 cParams=0 ret=0x0003") @(
         "oVft=24",
         "oVft=32") "x86"
+    # 第397格: ActiveX DLL 的 TypeLib 必须暴露 Public Enum（类模块 + 标准模块），
+    # 且导出面必须恰好是 VB6 那 4 个（DllMain 不进 .def）。
+    Test-DllEnumExports "b637_dll_enum_exports_x86" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x86"
+    Test-DllEnumExports "b637_dll_enum_exports_x64" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x64"
+    # 第399格: 枚举参与方法签名必须发 VT_USERDEFINED + hreftype（能解析回枚举名）。
+    Test-DllEnumSignature "b639_dll_enum_signature_x86" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x86"
+    Test-DllEnumSignature "b639_dll_enum_signature_x64" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x64"
     # ai/022 B14: the DLL product finally gets a real caller. TestAXDLL.Calc is the legacy
     # face (Public members exist, so IDispatch must answer); cc_dll's CImpl only satisfies a
     # modern interface, so its IDispatch member surface must be EMPTY (B13c ruling (b)).
@@ -10413,6 +12087,10 @@ if ($Category -in @("all", "run", "vbp")) {
     # 「Null→Long」钉报错且客户端活到 DONE; Absent 那一枚钉的是改前的**静默错**(hr=0 交回垃圾) ——
     # 只比 hr 就等于把「换不动」漏成一格没人看。
     # EchoLng ← VT_BOOL / VT_EMPTY 那两发是改前**侥幸对**的档位, 原样钉住 = 这刀没把对的答案改坏;
+    # 账 #305 §11.141 (第一百五十九刀): **EchoBool 那两发改口了** —— 改前 Boolean 形参的
+    # 入站归一化借 VT_I4 就地透传，`EchoBool:i` 答 40 / `EchoBool:s` 答 12（把 CBool 那一步
+    # 跳过了）；真 VB6 里「数值/字符串 → Boolean 形参」是一次 CBool 换算，所以两发都答 **-1**。
+    # 现在 cDispatchArgVt 给 VT_BOOL，读臂读 boolVal 折成 -1/0（tests/b160_late_bool_arg）。
     # EchoVar 那两发钉 Variant 形参没被换算(VarType 照原标签答 3/8), 就是表里 VB6_ARGVT_SKIP 的证人。
     # 账 #305 §B224 (第二百三十八刀): EchoStr ← VT_BOOL 改前答 <-1> (Automation 的 VarBstrFromBool),
     # 而真 VB6 6.0 服务端实测答 [True]/[False] (ai/probes/bool_string A1/A2, 用户那台跑出来的) ——
@@ -10442,8 +12120,8 @@ if ($Category -in @("all", "run", "vbp")) {
         "VTARG=EchoDbl:s giving=BSTR(12) hr=0x00000000 vt=5 val=12.0000",
         "VTARG=EchoDbl:r giving=VT_R8 hr=0x00000000 vt=5 val=12.7500",
         "VTARG=EchoBool:b giving=VT_BOOL hr=0x00000000 vt=3 val=-1",
-        "VTARG=EchoBool:i giving=VT_I4 hr=0x00000000 vt=3 val=40",
-        "VTARG=EchoBool:s giving=BSTR(12) hr=0x00000000 vt=3 val=12",
+        "VTARG=EchoBool:i giving=VT_I4 hr=0x00000000 vt=3 val=-1",
+        "VTARG=EchoBool:s giving=BSTR(12) hr=0x00000000 vt=3 val=-1",
         "VTARG=EchoVar:i giving=VT_I4 hr=0x00000000 vt=3 val=3",
         "VTARG=EchoVar:x giving=BSTR(abc) hr=0x00000000 vt=3 val=8",
         "VTARG=SumTwo:i,s giving=VT_I4+BSTR(12) hr=0x00000000 vt=8 val=<12:40> len=5",
@@ -10482,8 +12160,8 @@ if ($Category -in @("all", "run", "vbp")) {
         "VTARG=EchoDbl:s giving=BSTR(12) hr=0x00000000 vt=5 val=12.0000",
         "VTARG=EchoDbl:r giving=VT_R8 hr=0x00000000 vt=5 val=12.7500",
         "VTARG=EchoBool:b giving=VT_BOOL hr=0x00000000 vt=3 val=-1",
-        "VTARG=EchoBool:i giving=VT_I4 hr=0x00000000 vt=3 val=40",
-        "VTARG=EchoBool:s giving=BSTR(12) hr=0x00000000 vt=3 val=12",
+        "VTARG=EchoBool:i giving=VT_I4 hr=0x00000000 vt=3 val=-1",
+        "VTARG=EchoBool:s giving=BSTR(12) hr=0x00000000 vt=3 val=-1",
         "VTARG=EchoVar:i giving=VT_I4 hr=0x00000000 vt=3 val=3",
         "VTARG=EchoVar:x giving=BSTR(abc) hr=0x00000000 vt=3 val=8",
         "VTARG=SumTwo:i,s giving=VT_I4+BSTR(12) hr=0x00000000 vt=8 val=<12:40> len=5",
@@ -10571,6 +12249,26 @@ if ($Category -in @("all", "run", "vbp")) {
         "DONE") @() `
         -Tail @("ARRARG=Fill:4", "ARRARGV=Fill:4") -Arch "x86"
 
+    # 账 #610 第344刀 (GetXData 的 VT_ARRAY|VT_VARIANT 元素档): 服务端**入站**那一格
+    # (vb6_VariantBorrowIntoSlot -> vb6_VariantArrayIntoSlot) 以前把整枚数组丢成 Empty ——
+    # VARIANT 元素不能整块 memcpy, 落在 blittable 白名单之外 (上游 FIX-011 §5 记着:
+    # 「GetXData 的 XDataValue 元素档是 VT_VARIANT ... 仍会转成 Empty」)。
+    # 修前实测 (本机): 服务端读 UBound(v) 直接抛异常 ⇒ hr=0x80020009 / ans=EMPTY。
+    # 修后: 逐枚深拷贝进来 ⇒ 四枚元素 (BSTR/I4/R8/BOOL) 全部读得出真值。
+    # 探针臂 ARRVAR= 递一个真 SAFEARRAY(VARIANT) (tests/tools/disp_probe.c 的 call_arrvar),
+    # 服务端把读到的拼成串交回来 —— 那串就是证人。
+    Test-DispatchInvoke "fgz_fix014_vararr_inbound" "$Tests\fgz_fix014\FgzFix014.vbp" "FgzFix014" `
+        "{44445555-6666-7777-8888-9999AAAA0144}" @(
+        "ARRVAR=TakeVarArr mode=plain hr=0x00000000 ans=n=4;t0=String;v0=FGZ-STR;t1=Long;v1=4242;t2=Double;v2=2.5;t3=Boolean;v3=True",
+        "ARRVAR=TakeVarArr mode=byref hr=0x00000000 ans=n=4;t0=String;v0=FGZ-STR;t1=Long;v1=4242;t2=Double;v2=2.5;t3=Boolean;v3=True",
+        "DONE") @() `
+        -Tail @("ARRVAR=TakeVarArr", "ARRVAR=TakeVarArr:b")
+    Test-DispatchInvoke "fgz_fix014_vararr_inbound_x86" "$Tests\fgz_fix014\FgzFix014.vbp" "FgzFix014" `
+        "{44445555-6666-7777-8888-9999AAAA0144}" @(
+        "ARRVAR=TakeVarArr mode=plain hr=0x00000000 ans=n=4;t0=String;v0=FGZ-STR;t1=Long;v1=4242;t2=Double;v2=2.5;t3=Boolean;v3=True",
+        "ARRVAR=TakeVarArr mode=byref hr=0x00000000 ans=n=4;t0=String;v0=FGZ-STR;t1=Long;v1=4242;t2=Double;v2=2.5;t3=Boolean;v3=True",
+        "DONE") @() `
+        -Tail @("ARRVAR=TakeVarArr", "ARRVAR=TakeVarArr:b") -Arch "x86"
     # 账 #305 SB223 (第二百三十三刀): ByRef **标量**形参的两半 —— 入槽按 pointee 拷值(体里读对) + 调用后
     # 按 pointee 的类型写回(客户读对)。改前: 客户端递 VT_BYREF|VT_I4 时体里读到的**是指针**(实测 ret 是
     # 指针低 32 位 + 1), 且客户变量一字未动。两条臂同在一趟里互为证人: BYREFARG 要 11/11(读对+写回),
@@ -10754,9 +12452,18 @@ if ($Category -in @("all", "run", "vbp")) {
     # 一枚 As 工程类 (要折)、一枚 As Variant (不许折)。这一双钉的就是"按名那张类表会跨过程漏"
     # —— 实物 = 本刀护栏那台 A/B 上唯一一处真语料移动 (VBFlexGrid.ctl 的 `ByVal Value As Variant`
     # 被另一过程同名的 `As IVBFlexDataSource` 折成了常量, `TypeName(Value) = "ImageList"` 变恒假)。
+    # 第八十三刀: String 目标的守卫改成「先算进临时量 BSTR _avN、再按序号决定写不写」⇒ 右值那一行
+    # 从 `AssignMove(&目标, <右值>)` 变成 `BSTR _avN = (<守卫>) ? (<右值>) : NULL;`。针拆两截钉同一件事:
+    # ① 右值原样在场 (不许折成常量 —— 这就是本条用例的靶子); ② 目标吃的是那枚临时量。
+    # 第一百二十四刀 (§11.106): 只读谓词的实参已改按**借用档**装箱 (不必要的 AddRef 漏引用),
+    # 形状从 `vb6_VariantFromValue(Value)` 变成 `vb6_VariantBorrowFromValue(Value)`。本条用例
+    # 钉的是「不许折成常量」那一面 (不是装箱函数名), 故按实测换名 —— 证据: `.temp/k124/ab`
+    # 四份夹具把借用档改回原名后与基线产物逐字节相同。
     Test-EmitcShape "b189_gate_same_name_slot_pair" @("$Tests\b189_gate\B189g.vbp") @(
-        'AssignMove(&vb6_ret_F4, (((Value) != NULL) ? vb6_BSTR_FromStr(L"B189Impl") : vb6_BSTR_FromStr(L"Nothing")))',
-        'AssignMove(&vb6_ret_F3, vb6_TypeName(')
+        '? ((((Value) != NULL) ? vb6_BSTR_FromStr(L"B189Impl") : vb6_BSTR_FromStr(L"Nothing"))) : NULL;',
+        'vb6_BSTR_AssignMove(&vb6_ret_F4, _av',
+        '? (vb6_TypeName(vb6_VariantBorrowFromValue(Value))) : NULL;',
+        'vb6_BSTR_AssignMove(&vb6_ret_F3, _av')
 
     # 账 #305 #408 (第八十九刀第五试): 按名那张类表 (knownClassVars_) 全程不清空, 于是**上一过程**
     # 里 `ByVal Item As <工程类>` 登记的 "item" 会替**本过程**那枚 `ByVal Item As Object` 答题。两形病灶
@@ -10768,15 +12475,19 @@ if ($Category -in @("all", "run", "vbp")) {
     # moduleClassVars_ 那份**模块级**快照每张过程入口恢复一次, 否则后面过程里同名模块级类变量的原生
     # 字段读会跟着掉 (P5 与上面那枚 Thing->Alpha 针钉的就是这一条)。
     Test-EmitcShape "b190_object_formal_goes_late" @("$Tests\b190_scope\B190.vbp") @(
-        'vb6_BSTR_Assign(&vb6_ret_ShadowParam, vb6_ComGetStringProp(Item, L"Alpha"));',
-        'vb6_BSTR_Assign(&vb6_ret_UsesObj, vb6_ComGetStringProp(Thing, L"Alpha"));',
+        'vb6_BSTR_AssignMoveIfOk(&vb6_ret_ShadowParam, vb6_ComGetStringProp((void*)vb6_ObjectRequireSet((void*)(Item)), L"Alpha"), _e',
+        'vb6_BSTR_AssignMoveIfOk(&vb6_ret_UsesObj, vb6_ComGetStringProp((void*)vb6_ObjectRequireSet((void*)(Thing)), L"Alpha"), _e',
         'vb6_BSTR_Assign(&vb6_ret_UsesModuleVar, Thing->Alpha  /* class var .Alpha field */);')
     Test-EmitcAbsent "b190_object_formal_keeps_no_stale_class_answer" @("$Tests\b190_scope\B190.vbp") @(
         'vb6_ret_ShadowParam, Item->Alpha',
         'vb6_ret_UsesObj, Thing->Alpha',
         '(((Thing) != NULL) ? vb6_BSTR_FromStr(L"B190A")')
+    # 第八十三刀: 同上 —— 右值挪进临时量行, 针改成「这枚形参的 TypeName 仍在运行期算」+「目标吃临时量」。
+    # 第一百二十四刀 (§11.106): 同上, 装箱函数名按实测换成借用档 (物体档那一枚 AddRef
+    # 原先无主 —— TypeName 那条链的 D2 term=0 就出在这里)。
     Test-EmitcShape "b190_typename_of_object_formal_stays_runtime" @("$Tests\b190_scope\B190.vbp") @(
-        'vb6_BSTR_AssignMove(&vb6_ret_TnShadow, vb6_TypeName(')
+        '? (vb6_TypeName(vb6_VariantBorrowFromValue(vb6_VariantBorrowFromValue(Thing)))) : NULL;',
+        'vb6_BSTR_AssignMove(&vb6_ret_TnShadow, _av')
     # 两台真跑只钉 VB6 也答得出的那五条: P1/P2 = 类形参照旧早绑定 (负条件, 否决不许过界),
     # P5 = 模块级同名变量没被撤走, P6 = 折叠那一支的 NULL 头, DONE = 进程活着。
     # P3/P4/P7-P12 今天交空串与 "Object" —— 那不是本刀的靶子, 是 #412 (Type=Exe 工程里 Set 工程实例
@@ -10786,6 +12497,3332 @@ if ($Category -in @("all", "run", "vbp")) {
                      "C3ProbeB190-DONE")
     Test-Vbp 'b190_object_formal_scope' "$Tests\b190_scope\B190.vbp" $b190Needles
     Test-Vbp 'b190_object_formal_scope_x86' "$Tests\b190_scope\B190.vbp" $b190Needles -Arch "x86"
+
+    # 账 #305 #412 (第一百二十五刀): `Type=Exe` 工程里 `Set <工程类实例>` 进 **Object 槽**
+    # 这一条以前在册为缺口 (「从不发包器 ⇒ Object 那一路的晚绑定调用全落空」)。
+    # 第一百二十二〜一百二十四刀把装箱站/包装器归属/谓词实参收拾完之后, 它已经不是缺口了:
+    # 本夹具在两条架构上都读到 P1/P3=类名 (包器身上问了类名), P2=22 / P4=23 (晚绑定 Set+Get
+    # 真进了实例), P5/P6 证明拆掉 Object 槽那一枚不影响 typed 变量那一枚 (借用型包装器),
+    # TERM=23 只在最后一枚 `Set a = Nothing` 之后打一次。
+    # 探针来历: `.temp/k125` (VJ x86 / B412 x86+x64 六臂读数逐字相同)。
+    $b412Needles = @("C3ProbeB412-P1=B412Item", "C3ProbeB412-P2=22",
+                     "C3ProbeB412-P3=B412Item", "C3ProbeB412-P4=23",
+                     "C3ProbeB412-P5=23", "C3ProbeB412-P6=23",
+                     "C3ProbeB412-TERM=23", "C3ProbeB412-DONE")
+    Test-Vbp 'b412_objslot_latebind' "$Tests\b412_objslot\B412ObjSlot.vbp" $b412Needles
+    Test-Vbp 'b412_objslot_latebind_x86' "$Tests\b412_objslot\B412ObjSlot.vbp" $b412Needles -Arch "x86"
+
+    # 账 #305 §11.108 (第一百二十六刀): 标准模块的 `Public gObj As Object` 跨模块那一臂。
+    # 本刀在跨模块登记站加了一条闸 (类模块的 Public 字段不进 knownObjectVars_),
+    # 这夹具钉的是闸的**上限**: 标准模块的 Object 全局仍然要进晚绑定集合, 消费模块里
+    # `gObj.Seed = 8` 发 vb6_ComSetProp / 读回 8, 不许因为是闸就一并放过。
+    $b126Needles = @("C3ProbeB126-A1=B126Item", "C3ProbeB126-A2=8", "C3ProbeB126-DONE")
+    Test-Vbp 'b126_crossmod_objglobal' "$Tests\b126_crossmod_objglobal\B126ObjGlobal.vbp" $b126Needles
+    Test-Vbp 'b126_crossmod_objglobal_x86' "$Tests\b126_crossmod_objglobal\B126ObjGlobal.vbp" $b126Needles -Arch "x86"
+
+    # 账 #305 §11.109 (第一百二十七刀): 腿④ 的第四档 —— 局部泛对象槽 (`Dim o As Object`)。
+    # 修前这一格压根不在 slotsToRelease_ 里: 过程里现造现丢, 包装器与它握着的那一枚类引用一起漏,
+    # 循环三次一枚 Terminate 不打。修后甲=3 / 丙再 +1 = 4; 乙是反面证人 (For Each 循环变量
+    # 每一轮由循环自己写, 出口不许退) ⇒ 容器里那一枚还活着。
+    $b127Needles = @("C3ProbeB127-A1-terms=3", "C3ProbeB127-A2-live=B127Item",
+                     "C3ProbeB127-A3-terms=4", "C3ProbeB127-DONE")
+    Test-Vbp 'b127_objlocal_scope_exit' "$Tests\b127_objlocal_scope\B127ObjLocal.vbp" $b127Needles
+    Test-Vbp 'b127_objlocal_scope_exit_x86' "$Tests\b127_objlocal_scope\B127ObjLocal.vbp" $b127Needles -Arch "x86"
+    # 发码两面: 正 = 出口那一发真在 (泛对象档专属注释); 反面 = `oEach` 那一格不许有。
+    Test-EmitcShape 'b127_objlocal_exit_release_shape' @(
+        "$Tests\b127_objlocal_scope\B127ObjLocal.vbp") @(
+        'vb6_ReleaseObject((void**)&o);  /* 账 #305 (甲) 腿④ 泛对象档: scope-exit release')
+    Test-EmitcAbsent 'b127_each_loop_var_never_gets_exit_release' @(
+        "$Tests\b127_objlocal_scope\B127ObjLocal.vbp") @(
+        'vb6_ReleaseObject((void**)&oEach)')
+
+    # 账 #305 §11.110 (第一百二十八刀): 晚绑定实参打包后的「内容」放手。
+    # 打包函交出的是堆上自造的 VARIANT: 结构体 free 之前内容得问 VariantClear。
+    # 修前宿主对象那一岔 (内建 Collection 走 vb6_Host_Call) 与 vb6_ComSetPropArg 两处
+    # 只 free 结构体 ⇒ 每发实参漏一枚引用, 元素到 Remove 也退不到 0。
+    # 甲 = 宿主那岔 (Collection.Add + Remove), 乙 = 真 IDispatch 那岔 (d("k") = o + Remove)。
+    $b128Needles = @("C3ProbeB128-A1-terms=1", "C3ProbeB128-A2-terms=2", "C3ProbeB128-DONE")
+    Test-Vbp 'b128_argpack_release' "$Tests\b128_argpack_release\B128ArgPack.vbp" $b128Needles
+    Test-Vbp 'b128_argpack_release_x86' "$Tests\b128_argpack_release\B128ArgPack.vbp" $b128Needles -Arch "x86"
+    # 账 #305 §11.111 (第一百二十九刀): 内建 Collection 的**载体寿命**。
+    # 载体是 calloc 的一枚指针, 而 Set 那对出口 (vb6_ComAddRefDispatch / vb6_ReleaseObject)
+    # 都先问 vb6_ComIsDispatchable —— 宿主对象一律不可分派 ⇒ 两个出口双双空跑。
+    # 修前三条岔的 terms 全 0 (载体既不拆、元素也不出厂)。
+    #   A1 = Set Nothing 两枚元素一起出厂; A2 = 重新赋值丢掉旧载体 (1) + 末了 Nothing (1);
+    #   B  = 两枚槽指同一枚载体 —— 反面证人: 退掉一枚槽不许拆, 最后一枚槽才拆。
+    #   C  = 集合套集合: 包进包装器的那一份引用护着载体, inner 置 Nothing 后仍可用。
+    $b129Needles = @(
+        "B129-A-count=2", "B129-A1-terms=2", "B129-A2-terms=4",
+        "B129-B-alive=1", "B129-B-terms=5",
+        "B129-C-inner=1", "B129-DONE")
+    Test-Vbp 'b129_coll_carrier_lifetime' "$Tests\b129_coll_lifetime\B129Coll.vbp" $b129Needles
+    Test-Vbp 'b129_coll_carrier_lifetime_x86' "$Tests\b129_coll_lifetime\B129Coll.vbp" $b129Needles -Arch "x86"
+
+# 账 #305 §11.112（第一百三十刀）：腿④ 宿主类局部档 —— `Dim c As New Collection` 出作用域那一句。
+# 反面证人两条：从字段借来的局部（出口只退自己那一份）、Static 槽（跨调用活着，不许放手）。
+$b130Needles = @(
+"B130-E1-count=1", "B130-E2-terms=1",
+"B130-A1-count=1", "B130-A2-field=1",
+"B130-S1-count=1", "B130-S2-terms=1",
+"B130-DONE")
+Test-Vbp 'b130_hostlocal_scope' "$Tests\b130_hostlocal_scope\B130Scope.vbp" $b130Needles
+Test-Vbp 'b130_hostlocal_scope_x86' "$Tests\b130_hostlocal_scope\B130Scope.vbp" $b130Needles -Arch "x86"
+
+# 账 #305 §11.113（第一百三十一刀）：腿④ 宿主类局部档第二格 —— `Dim dc As Dictionary` 出作用域那一句。
+# 三条反面证人：从字段借的局部、Static 槽、局部交给字段之后不许把字段手里的东西带走。
+$b131Needles = @(
+"B131-E1-count=1", "B131-E2-terms=1",
+"B131-A1-count=1", "B131-A2-field=1",
+"B131-S1-count=1", "B131-O1-alive=1", "B131-Z-terms=3",
+"B131-DONE")
+Test-Vbp 'b131_dict_local_scope' "$Tests\b131_dict_local_scope\B131Dict.vbp" $b131Needles
+Test-Vbp 'b131_dict_local_scope_x86' "$Tests\b131_dict_local_scope\B131Dict.vbp" $b131Needles -Arch "x86"
+
+# 账 #305 §11.114（第一百三十二刀）：腿④ 第三档 —— 类型化 COM 接口局部（`vb6_ComIface_I<X>*`）
+# 出作用域那一句。三条反面证人：从字段借、Static 槽、局部交给字段；另加一枚真外部服务器 (scrrun)。
+$b132Needles = @(
+"B132-A1-count=1", "B132-A2-terms=1",
+"B132-C1-count=1", "B132-C2-terms=2",
+"B132-F1-count=1", "B132-F2-field=1",
+"B132-S1-count=1", "B132-S2-terms=2",
+"B132-K1-alive=1", "B132-Z-terms=4",
+"B132-X1-name=win.ini", "B132-DONE")
+Test-Vbp 'b132_typedcom_local_scope' "$Tests\b132_typedcom_local_scope\B132Typed.vbp" $b132Needles
+Test-Vbp 'b132_typedcom_local_scope_x86' "$Tests\b132_typedcom_local_scope\B132Typed.vbp" $b132Needles -Arch "x86"
+
+# 账 #305 §11.115（第一百三十三刀）：`With` 自己造的那一枚载体（`With New Collection` /
+# `With CreateObject(...)`）在 `End With` 放手。三条反面证人：字段借的、局部借的、工程类 `New`（在册）。
+$b133Needles = @(
+"B133-A1-count=1", "B133-A2-terms=1",
+"B133-B1-count=1", "B133-B2-terms=2",
+"B133-C1-count=1", "B133-C2-terms=2",
+"B133-D1-count=2", "B133-D2-terms=2",
+"B133-E1-tag=11", "B133-E2-terms=3",
+"B133-Z-terms=3", "B133-DONE")
+Test-Vbp 'b133_with_carrier_scope' "$Tests\b133_with_carrier_scope\B133Carr.vbp" $b133Needles
+Test-Vbp 'b133_with_carrier_scope_x86' "$Tests\b133_with_carrier_scope\B133Carr.vbp" $b133Needles -Arch "x86"
+
+# 账 #305 §11.116（第一百三十四刀）：`With New …` 体内 `Exit Sub/Function` 那几条 goto 口
+# 先把本块自己造的那一枚放手。反面证人：With <字段> 里 Exit（借用型，不许退）+ 嵌套两层。
+$b134Needles = @(
+"B134-A1-count=1", "B134-A2-terms=1",
+"B134-F1-count=1", "B134-F2-terms=2",
+"B134-G1-count=1", "B134-G2-terms=2",
+"B134-H1=7", "B134-H2-terms=3",
+"B134-I2-terms=5", "B134-Z-terms=5", "B134-DONE")
+Test-Vbp 'b134_with_exit_scope' "$Tests\b134_with_exit_scope\B134Carr.vbp" $b134Needles
+Test-Vbp 'b134_with_exit_scope_x86' "$Tests\b134_with_exit_scope\B134Carr.vbp" $b134Needles -Arch "x86"
+
+# 账 #305 §11.117（第一百三十五刀）：`With New <工程类>` 的载体在块尾 / Exit 出块时放手
+# （类自己的 vb6_cls_X_Release 那一档）。反面证人：字段借来的实例、局部借来的实例 + Exit。
+$b135Needles = @(
+"B135-A1-tag=11", "B135-A2-terms=1",
+"B135-B1-tag=22", "B135-B2-terms=2",
+"B135-C1-tag=33", "B135-C2-terms=2",
+"B135-E1-tag=44", "B135-E2-terms=2",
+"B135-Z-terms=2", "B135-D1-field=44", "B135-DONE")
+Test-Vbp 'b135_with_class_carrier' "$Tests\b135_with_class_carrier\B135Carr.vbp" $b135Needles
+Test-Vbp 'b135_with_class_carrier_x86' "$Tests\b135_with_class_carrier\B135Carr.vbp" $b135Needles -Arch "x86"
+
+# 账 #305 §11.118（第一百三十六刀）：`With <工程函数>()` 的载体在块尾 / Exit 出块时放手。
+# 被调方的返回槽被腿④ 排除在出口放手之外 ⇒ 那一枚引用是交回给调用方的，With 临时量是它的主人。
+# 反面证人：字段借来的集合、局部借来的集合（借来的一枚一枚都不能退）。
+$b136Needles = @(
+"B136-A1-count=1", "B136-A2-terms=1",
+"B136-B1-count=1", "B136-B2-terms=2",
+"B136-C1-count=2", "B136-C2-terms=2",
+"B136-D1-count=3", "B136-D2-terms=2",
+"B136-Z-terms=2", "B136-DONE")
+Test-Vbp 'b136_fnret_carrier' "$Tests\b136_fnret_carrier\B136Fn.vbp" $b136Needles
+Test-Vbp 'b136_fnret_carrier_x86' "$Tests\b136_fnret_carrier\B136Fn.vbp" $b136Needles -Arch "x86"
+
+# 账 #305 §11.120（第一百三十八刀）：`Resume Next` 在块内的落点位置——回到出错语句的下一条，
+# 与嵌套深浅无关（以前只有过程顶层发 resume 点，块内 `Resume Next` 落到块尾之后，
+# 块内剩下的语句与块尾那句放手一并被跳过）。
+# A 路原先是 §11.119 的在册边界（handler 里一句 Resume 都没有）；§11.119 落码后由落点名册
+# 关掉（A2 0 -> 1），B/C 两路的累计数随之上移。
+$b137Needles = @(
+"B137-A1-count=1", "B137-A2-terms=1",
+"B137-B1-count=1", "B137-B1b-after-error", "B137-B2-terms=2",
+"B137-C1-count=1", "B137-C1c-after-error", "B137-C2-terms=3",
+"B137-Z-terms=3", "B137-DONE")
+Test-Vbp 'b137_resume_in_block' "$Tests\b137_resume_in_block\B137Res.vbp" $b137Needles
+Test-Vbp 'b137_resume_in_block_x86' "$Tests\b137_resume_in_block\B137Res.vbp" $b137Needles -Arch "x86"
+
+# 账 #305 §11.119（第一百三十九刀）：错误落点的活载体名册 —— 只在"本过程一句 Resume 都没有"时
+# 启用（那种 handler 回不到块内，落点可以逐枚放掉）。
+# C 路是反面证人：借来的（模块字段）那一枚落点一枚都不许动，handler 里仍能读 gColl.Count。
+$b138Needles = @(
+"B138-A1-count=1", "B138-A2-terms=1",
+"B138-B1-count=1", "B138-B2-terms=2",
+"B138-C1-count=2", "B138-C2-count=2", "B138-C3-terms=2",
+"B138-D2-terms=4",
+"B138-E1-count=1", "B138-E2-terms=5",
+"B138-Z-terms=5", "B138-Z-count=2", "B138-DONE")
+Test-Vbp 'b138_handler_landing' "$Tests\b138_handler_landing\B138Res.vbp" $b138Needles
+Test-Vbp 'b138_handler_landing_x86' "$Tests\b138_handler_landing\B138Res.vbp" $b138Needles -Arch "x86"
+
+# 账 #305 §11.119 八.3（第一百四十刀）：出错语句是块内**最后一条** + handler Resume Next。
+# 修前落点落到块外，块尾那句放手被跨过（A2/B2 = 0）；补点必须落在放手**之前**，
+# 否则 Resume Next 跳过去时把清理一起跳过。C 路对照（末句之后还有一句）不动；
+# D 路反面证人：借来的那一枚块尾没有清理可跳，handler 里仍能读 gColl.Count。
+$b139Needles = @(
+"B139-A2-terms=1", "B139-B2-terms=2",
+"B139-C1-after-error", "B139-C2-terms=3",
+"B139-D2-count=2",
+"B139-Z-terms=3", "B139-Z-count=2", "B139-DONE")
+Test-Vbp 'b139_blocktail_resume' "$Tests\b139_blocktail_resume\B139Res.vbp" $b139Needles
+Test-Vbp 'b139_blocktail_resume_x86' "$Tests\b139_blocktail_resume\B139Res.vbp" $b139Needles -Arch "x86"
+
+# 账 #305 §11.116 五（第一百四十一刀）：`GoTo` 跳出 With 块时，本块自己造的载体要先退。
+# 跳出去之后块尾那句放手永远跑不到。C 路对照（标签就在本块体内）一枚都不退；
+# E 路反面证人：借来的那一枚不许动。
+$b140Needles = @(
+"B140-A2-terms=1", "B140-B2-terms=3",
+"B140-C1-terms=3", "B140-C2-terms=4",
+"B140-D2-terms=5", "B140-E2-count=2",
+"B140-Z-terms=5", "B140-Z-count=2", "B140-DONE")
+Test-Vbp 'b140_goto_out_with' "$Tests\b140_goto_out_with\B140Res.vbp" $b140Needles
+Test-Vbp 'b140_goto_out_with_x86' "$Tests\b140_goto_out_with\B140Res.vbp" $b140Needles -Arch "x86"
+
+# 账 #305 §11.119 四.4（第一百四十二刀）：工程类载体进错误落点名册 ——
+# 名册槽里只有 `void**`，落点分不出类名，所以登记时把类自己的 `vb6_cls_X_Release`
+# 地址一并存进 `_vb6_ownRel[k]`。C 路反面证人：借来的那一帧不进名册。
+$b141Needles = @(
+"B141-A1-terms=1", "B141-B1-terms=3",
+"B141-C1-count=2", "B141-D1-terms=5",
+"B141-Z-terms=5", "B141-Z-count=2", "B141-DONE")
+Test-Vbp 'b141_roster_class' "$Tests\b141_roster_class\B141Res.vbp" $b141Needles
+Test-Vbp 'b141_roster_class_x86' "$Tests\b141_roster_class\B141Res.vbp" $b141Needles -Arch "x86"
+
+# 账 #305 §11.124（第一百四十三刀）：`With <对象>.<Property Get>` 交回的那一枚也归 With。
+# B 路反面证人：对象**字段**（`With gBox.Bare`）只是借，块尾一枚不许退，之后还要读得出来。
+$b142Needles = @(
+"B142-A2-terms=1", "B142-B2-tag=2",
+"B142-C1-terms=2", "B142-D1-terms=3",
+"B142-Z-terms=3", "B142-DONE")
+Test-Vbp 'b142_propget_with' "$Tests\b142_propget_with\B142Res.vbp" $b142Needles
+Test-Vbp 'b142_propget_with_x86' "$Tests\b142_propget_with\B142Res.vbp" $b142Needles -Arch "x86"
+
+# 账 #305 §11.126（第一百四十五刀）：`With <晚绑定对象>.<属性>` 交回的引用归 With。
+# 前置：第一百四十四刀先把桥的账量清楚（一次读数多交两枚），本刀把桥对平（适配器转移 +
+# 服务端清 tmpRet），一次读数恰好交出 1 枚 —— 四口这才有可判红的读数。
+# B 路反面证人：交回的是模块级共用实例，退自己那一枚之后它必须还活着（B2-terms 不前移）。
+$b144Needles = @(
+"B144-A2-terms=1", "B144-B2-tag=8", "B144-B2-terms=1",
+"B144-C1-terms=2", "B144-D1-terms=3", "B144-E1-terms=4",
+"B144-Z-terms=4", "B144-Z-tag=8", "B144-DONE")
+Test-Vbp 'b144_late_with_prop' "$Tests\b144_late_with_prop\B144Res.vbp" $b144Needles
+Test-Vbp 'b144_late_with_prop_x86' "$Tests\b144_late_with_prop\B144Res.vbp" $b144Needles -Arch "x86"
+
+# 账 #305 §11.127（第一百四十六刀）：`Set x = <晚绑定对象>.<属性>` 交回的引用归槽。
+# 桥在 §11.126 已对平 ⇒ 一次读数恰好交出 1 枚；setlet 站那一步多余的 claim 撤掉之后:
+#   A 新造实例: Set Nothing 后恰好 Terminate 一次
+#   B 反面证人: 交回模块级共用实例, 退读数那一枚之后它仍活 (tag=7, terms 不增)
+#   C 反方向的证人: `Set d = c` 是裸槽拷贝 (那一枚 claim 必须留着) ⇒ Set c = Nothing 之后
+#     实例仍活 (C1-alive=0), 直到 Set d = Nothing 才 Terminate (C2-terms=1)
+$b146Needles = @(
+"B146-A1-terms=1", "B146-B1-tag=7", "B146-B2-terms=0",
+"B146-C1-alive=0", "B146-C2-terms=1",
+"B146-Z-terms=2", "B146-Z-made=3", "B146-DONE")
+Test-Vbp 'b146_set_late_prop' "$Tests\b146_set_late_prop\B146Res.vbp" $b146Needles
+Test-Vbp 'b146_set_late_prop_x86' "$Tests\b146_set_late_prop\B146Res.vbp" $b146Needles -Arch "x86"
+
+# 账 #305 §11.128（第一百四十七刀）：`Set <晚绑定对象>.<属性> = <对象>` 的写口。
+# 改前 Get/Set 各拿一枚 dispid + 服务端 PUTREF 撞不上 `wFlags & PUT` ⇒ 写静默无效。
+#   W1/W2: 写进去之后 gHold 持有, 清 gHold 才 Terminate
+#   W3: 同一槽覆写两次, 清空之后恰好 2
+#   W4: 写 Nothing 不取引用
+#   R1..R3: 同名 Let/Get、普通 Sub、带参 Function 三条反而证人
+#   R4/R5: 写进去的再用 Get 读回 (那一枚归调用方, 见 §11.127)
+$b147Needles = @(
+"B147-W0-made=1", "B147-W1-terms=0", "B147-W2-terms=1",
+"B147-W3-terms=2", "B147-W4-terms=2",
+"B147-R1-num=41", "B147-R2-num=42", "B147-R3-tag=0",
+"B147-R4-terms=2", "B147-R5-terms=2",
+"B147-Z-made=3", "B147-DONE")
+Test-Vbp 'b147_setref_putref' "$Tests\b147_setref_putref\B147Res.vbp" $b147Needles
+Test-Vbp 'b147_setref_putref_x86' "$Tests\b147_setref_putref\B147Res.vbp" $b147Needles -Arch "x86"
+
+# 账 #305 §11.129（第一百四十八刀）：服务端 getter 适配器的**本类返回**那一档。
+# 改前 `Property Get Self As B148Box`（返回类型 = 所在类自己）被当整数交出去（VT_I4, 指针截断）。
+#   A2: 本类返回交回的就是那枚对象（改前 = Nothing）
+#   A3: 清 s 之后 o 仍可用（交回的那一枚归调用方, 见 §11.126）
+#   B2/B3: 异类返回是对照组, 收放照样对得上
+#   C2/C3: As Object 返回同样坏（改前也是 VT_I4）, 且交回的确实是写进去那一枚
+#   Z:  box 那一格停在 0 = 在册的那一枚残留（`Set Self = Me` 在返回槽上 claim 的, 另一把尺）
+$b148Needles = @(
+"B148-A2-self-tag=5", "B148-A3-tag=6",
+"B148-B2-fresh-tag=11", "B148-B3-item-terms=1",
+"B148-C2-held-tag=77", "B148-C3-item-terms=2",
+"B148-Z-box-terms=0", "B148-Z-item-made=2", "B148-Z-item-terms=2", "B148-DONE")
+Test-Vbp 'b148_selfcls_return' "$Tests\b148_selfcls_return\B148Res.vbp" $b148Needles
+Test-Vbp 'b148_selfcls_return_x86' "$Tests\b148_selfcls_return\B148Res.vbp" $b148Needles -Arch "x86"
+
+# 账 #305 §11.130（第一百四十九刀）：`Set <晚绑定 o>.<Child>.<Prop> = <对象>` 的两槽串位。
+# 改前发码 `prop_set_<P>(o, vb6_ComGetObjectProp(o, L"Child"))` —— 接收者写成裸 o、值写成 o.Child；
+# 首读就 438（量具实测）。改后 `vb6_ComSetRef(vb6_ComGetObjectProp(o, L"Child"), L"Held", it)`。
+#   A1: 根对象自己的 Held 仍是空（没写到根上）
+#   A2/A3: 子对象上写的确实是 it 那一枚（改 h.Tag 后 it.Tag 跟着变）
+#   Z:  box = 2（根 + 子都 Terminate）。本夹具里的嵌套读链 `Set h1 = o.Child.Held` 由 §11.132
+#       对平，所以这一行从 1 变 2；item 那枚由 §11.133 对平（0→1）
+$b149Needles = @(
+"B149-A1-root-held=empty", "B149-A2-child-held=B149Item", "B149-A3-tag=9",
+"B149-C1-item-terms=0", "B149-Z-box-terms=2", "B149-Z-item-made=1",
+"B149-Z-item-terms=1", "B149-DONE")
+Test-Vbp 'b149_chain_write' "$Tests\b149_chain_write\B149Res.vbp" $b149Needles
+Test-Vbp 'b149_chain_write_x86' "$Tests\b149_chain_write\B149Res.vbp" $b149Needles -Arch "x86"
+
+# 账 #305 §11.131（第一百五十刀）：链写**接收者**那一枚临时引用。
+# 改前 `vb6_ComSetRef(vb6_ComGetObjectProp(p, L"Child"), …)` —— 取回来的那一枚没人放，
+# 中间那枚对象永不 Terminate（box-terms 1）；改后落 _rcvN、派发完即放（box-terms 2）。
+#   A2: 写进去的确实是 it 那一枚
+#   Z : 根 + 子都 Terminate = 2；Z-item 也 Terminate（§11.133: As Object 字段出厂放手）
+$b150Needles = @(
+"B150-A2-held-tag=9", "B150-C1-item-terms=0", "B150-Z-box-terms=2",
+"B150-Z-item-made=1", "B150-Z-item-terms=1", "B150-DONE")
+Test-Vbp 'b150_chain_recv_ref' "$Tests\b150_chain_recv_ref\B150Res.vbp" $b150Needles
+Test-Vbp 'b150_chain_recv_ref_x86' "$Tests\b150_chain_recv_ref\B150Res.vbp" $b150Needles -Arch "x86"
+
+# 账 #305 §11.132（第一百五十一刀）：链读**接收者**那一枚临时引用。
+# 改前 `vb6_ComGetIntProp(vb6_ComGetObjectProp(p, L"Child"), L"Tag")` —— 接收者那枚没人放，
+# 每多一层链漏一枚（box-terms 1）；改后接收者落 _rrvN、语句末放（box-terms 3）。
+#   A2/B1: 嵌套对象读 / 嵌套标量读的值都对
+#   C1: 两层链 `p.Child.Child.Tag` 的值
+#   Z : 根 + 两级子对象都 Terminate = 3（改前 1）；Z-item 也 Terminate（§11.133）
+$b151Needles = @(
+"B151-A2-held-tag=7", "B151-B1-child-tag=99", "B151-C1-two-level-tag=99",
+"B151-Y-box-made=3", "B151-Z-box-terms=3", "B151-Z-item-made=1",
+"B151-Z-item-terms=1", "B151-DONE")
+Test-Vbp 'b151_chain_read_ref' "$Tests\b151_chain_read_ref\B151Res.vbp" $b151Needles
+Test-Vbp 'b151_chain_read_ref_x86' "$Tests\b151_chain_read_ref\B151Res.vbp" $b151Needles -Arch "x86"
+
+# 账 #305 §11.133（第一百五十二刀）：`As Object` 字段出厂那一枚引用。
+# 改前 `_Destroy` 只放类类型字段（`if (me->mChild) vb6_cls_X_Release(...)`），`As Object`
+# 那一格整支不出现 ⇒ 字段里握着的实例永不走 Class_Terminate（改前 Z-items=0）。
+#   A1: 写进字段、放掉局部变量之后仍被字段握着 = 0
+#   Z : 放掉持有者之后 item Terminate = 1（改前 0）—— 本刀的判据
+#   B1/B2: 裸实例 (Me) 进字段后出厂放手只清指针（Fix 191 判据），不崩
+$b152Needles = @(
+"B152-A1-items=0", "B152-A2-held-tag=7", "B152-Z-items=1",
+"B152-B1-self-nothing=False", "B152-B2-ok", "B152-DONE")
+Test-Vbp 'b152_object_field_teardown' "$Tests\b152_object_field_teardown\B152Res.vbp" $b152Needles
+Test-Vbp 'b152_object_field_teardown_x86' "$Tests\b152_object_field_teardown\B152Res.vbp" $b152Needles -Arch "x86"
+
+# 账 #305 §11.134（第一百五十三刀）：`As Variant` 字段的两站 —— 读出去那一枚要取引用,
+# 出厂那一站要清槽。
+# 改前: `V = mV` 发 `Clear + vb6_VariantFromValue(me->mV)`，而 `vb6_VariantFromValue` 对
+# vb6_VARIANT 是 identity **浅拷贝** ⇒ 返回槽与字段**共用**同一个对象，
+# `Set got = h.V` 之后 `Set got = Nothing` 就把字段还握着的那枚实例拆了（悬垂）。
+#   A1: 写进槽、放掉局部变量后 item 仍被槽握着 = 0
+#   A2: 槽里读得回
+#   A3: 读回并放掉那一枚之后 item **仍然活著** = 0（改前 1 ← 本刀的判据之一）
+#   Z : 放掉持有者 ⇒ 出厂清槽 ⇒ item Terminate = 1（改前就是 0 枚，因为早已被拆）
+#   B : 槽里放标量/串，出厂清槽不许把它们弄坏（1 / 4）
+#   C1: 两枚持有者各握一枚 ⇒ A(1) + C(1) = 2（改前 1：C 那一枚漏）
+$b153Needles = @(
+"B153-A1-terms=0", "B153-A2-held-tag=5", "B153-A3-terms=0", "B153-Z-terms=1",
+"B153-B1-len=1", "B153-B2-len=4", "B153-C1-terms=2", "B153-DONE")
+Test-Vbp 'b153_variant_field_teardown' "$Tests\b153_variant_field_teardown\B153Res.vbp" $b153Needles
+Test-Vbp 'b153_variant_field_teardown_x86' "$Tests\b153_variant_field_teardown\B153Res.vbp" $b153Needles -Arch "x86"
+# 账 #305 §11.135 (第一百五十四刀): 晚绑定属性写口的工程类实参。
+# 调用点递的是**裸实例** (`vb6_ComSetRef(o, L"Item", it)`), 而 COM 适配器剥壳问的是
+# `vb6_ComObject_GetInstance`（只认包装器, 其余答 NULL）⇒ 服务端形参收到 Nothing,
+# 属性写静默丢掉整枚对象。改后问 `vb6_ComObject_UnboxVb6Instance`（非包装器原样交回）。
+#   A: 早绑定写口对照（两条路径都必须存住）
+#   B1/B2: 晚绑定 `Set o.Item = it` 之后 `ItemIsNothing=False` 且读回 11（改前 True / -1）
+#   C1/C2: 放掉调用方那一枚后盒子还握着（False / 11）
+#   Z: 盒子放手 ⇒ 字段出厂放手 ⇒ item Terminate = 1（改前也 1: 那一枚从没进过盒子）
+$b154Needles = @(
+"B154-A1-nothing=False", "B154-A2-held=11", "B154-B1-nothing=False", "B154-B2-held=11",
+"B154-C1-nothing=False", "B154-C2-held=11", "B154-Z-terms=1", "B154-Z-made=1", "B154-DONE")
+Test-Vbp 'b154_late_prop_set' "$Tests\b154_late_prop_set\B154Res.vbp" $b154Needles
+Test-Vbp 'b154_late_prop_set_x86' "$Tests\b154_late_prop_set\B154Res.vbp" $b154Needles -Arch "x86"
+# 账 #305 §11.136 (第一百五十五刀): `Set <工程类>.Prop = Nothing` 必须调 setter 传 NULL。
+# 改前发成 `vb6_ReleaseObject((void**)(&(void*){vb6_B155Box_prop_get_Item(box)}))` ——
+# 拿 getter 的返回值 (借来的槽指针, 没 AddRef) 去 Release: 属性没清空 + 多算一次引用。
+#   P1: 置空后 ItemIsNothing=True (改前 False) ← 判据
+#   P2: 晚绑定置空经 COM 派发 (对照, 两档都 True)
+#   P3: 置空后再写还能存住 11
+#   P4: 放掉调用方那一枚后盒子还握着 (False)
+#   Z: 盒子放手 ⇒ item Terminate=1 (改前 0: 置空那一站把引用算坏了)
+$b155Needles = @(
+"B155-P1-held=11", "B155-P1-cleared=True", "B155-P2-cleared=True", "B155-P3-held=11",
+"B155-P4-nothing=False", "B155-Z-terms=1", "B155-Z-made=1", "B155-DONE")
+Test-Vbp 'b155_prop_set_nothing' "$Tests\b155_prop_set_nothing\B155Res.vbp" $b155Needles
+Test-Vbp 'b155_prop_set_nothing_x86' "$Tests\b155_prop_set_nothing\B155Res.vbp" $b155Needles -Arch "x86"
+# 账 #305 §11.137 (第一百五十六刀): 晚绑定读带类型的属性，已验证过的 BSTR 出口不许再套 CStr。
+# `o.Held`（Property Get Held() As Long，o 是 Object）在**拼串/裸值**那一格发成
+#   vb6_CStrLong(vb6_ComGetStringProp(o, L"Held"))
+# —— 把 BSTR 指针当 int32_t（改前 x64 打 128849432、x86 打 14248540）。
+#   Q1: 赋给 Long → ComGetIntProp（本来就对）
+#   Q2: 参与算术 → ComGetIntProp
+#   Q3: 与字面量比 → 对
+#   Q4: 赋给 String 的 String 属性 → ComGetStringProp 直通
+#   Q5: 拼串里的裸值 → 改前垃圾指针、改后 11 ← 判据
+$b156Needles = @(
+"B156-Q1=11", "B156-Q2=12", "B156-Q3=eq", "B156-Q4=hi", "B156-Q5=11", "B156-DONE")
+Test-Vbp 'b156_late_typed_prop_read' "$Tests\b156_late_typed_prop_read\B156Res.vbp" $b156Needles
+Test-Vbp 'b156_late_typed_prop_read_x86' "$Tests\b156_late_typed_prop_read\B156Res.vbp" $b156Needles -Arch "x86"
+# 账 #305 §11.139 (第一百五十七刀): 声明为 Variant 的成员晚绑定读，按 VARIANT 读（保留真实 VT）。
+# 改前 `n = o.V`（V 是 Property Get V() As Variant）发成
+#   vb6_ChkLong(vb6_VariantToLong(vb6_ComGetIntProp(o, L"V")))
+# —— 目标侧按 Variant 套 VariantToLong，读口却按目标档发 int ⇒ **C2440 编不过**。
+#   L1/L2/L3: 读进 Long / 参与算术 / CStr —— 改前整份工程编不过
+#   L4: 属性里揣着串时按 VB6 隐式转换取数 (42)
+#   L5: 读进 Variant 的型别必须是服务端那一档 (8 = VT_BSTR) 且值对
+$b158Needles = @(
+"B158-L1=11", "B158-L2=12", "B158-L3=11", "B158-L4=42", "B158-L5=8/42", "B158-DONE")
+Test-Vbp 'b158_late_variant_prop_read' "$Tests\b158_late_variant_prop_read\B158Res.vbp" $b158Needles
+Test-Vbp 'b158_late_variant_prop_read_x86' "$Tests\b158_late_variant_prop_read\B158Res.vbp" $b158Needles -Arch "x86"
+# 账 #305 §11.140 (第一百五十八刀): 成员声明为浮点/串档时，读口不与 consumer 各说一套。
+# 改前三笔真账（B159Box: S As String = "101" / D As Double = 1.5）：
+#   `d = o.S`  → `vb6_Dbl_AssignFromBSTR(&d, vb6_ComGetDoubleProp(...))` = **C2440**
+#   `n = o.S + 1` → `vb6_CStrDbl(vb6_Val(vb6_ComGetIntProp(...)) + 1)` = **运行期 AV**
+#   `n = o.D`  → `FltToLng(ComGetIntProp(...))` 先被 ChangeType 截断 = 1（VB6 要 2）
+$b159Needles = @(
+"B159-S1=101", "B159-S2=102", "B159-S3=101", "B159-S4=1.5", "B159-S5=2",
+"B159-S6=8/101", "B159-S7=77", "B159-Z-terms=1", "B159-DONE")
+Test-Vbp 'b159_late_decl_typed_read' "$Tests\b159_late_decl_typed_read\B159Res.vbp" $b159Needles
+Test-Vbp 'b159_late_decl_typed_read_x86' "$Tests\b159_late_decl_typed_read\B159Res.vbp" $b159Needles -Arch "x86"
+# 账 #305 §11.141 (第一百五十九刀): 晚绑定写进 Boolean 形参要有 CBool 那一步换算。
+# 改前 `o.B = 7` 借 VT_I4 就地透传 ⇒ m_B 真的存 7，`n = box.B` 答 7（真 VB6 是 -1）。
+#   W1~W4/W7/W8: 数值→Double、数值→String、串→Double、Double→Integer (2.5→2)、
+#                串→Integer、Variant→Integer (9.75→10)
+#   W5/W6: 数值→Boolean 存成 True、读回 Boolean 转 Long = -1
+$b160Needles = @(
+"B160-W1=2", "B160-W2=2", "B160-W3=3.5", "B160-W4=2", "B160-W5=True",
+"B160-W6=-1", "B160-W7=42", "B160-W8=10", "B160-Z=2/3.5", "B160-DONE")
+Test-Vbp 'b160_late_bool_arg' "$Tests\b160_late_bool_arg\B160Res.vbp" $b160Needles
+Test-Vbp 'b160_late_bool_arg_x86' "$Tests\b160_late_bool_arg\B160Res.vbp" $b160Needles -Arch "x86"
+# 账 #305 §11.142 (第一百六十刀): 窄整型形参的入站收窄要有溢出语义。
+# 改前 Integer/Byte 借 VT_I4 就地透传 ⇒ `o.I = 40000` 静默存成 -25536（真 VB6 报错误 6且目标不变）。
+$b161Needles = @(
+"B161-I1=ok 4000", "B161-I2=err6 val=4000", "B161-I3=err6 val=4000",
+"B161-Y1=ok 200", "B161-Y2=err6 val=200", "B161-L1=ok 2000000000", "B161-DONE")
+Test-Vbp 'b161_narrow_arg_overflow' "$Tests\b161_narrow_arg_overflow\B161Res.vbp" $b161Needles
+Test-Vbp 'b161_narrow_arg_overflow_x86' "$Tests\b161_narrow_arg_overflow\B161Res.vbp" $b161Needles -Arch "x86"
+# 账 #305 §11.143 (第一百六十一刀): ByRef String 形参的出站回写 —— 改前按值打包，体里的赋值
+# 落在我们的副本上，调用方变量原样不动（"hi" 而不是 "hi-ok"）。S4 是 ByVal 对照（不许回写），
+# S5 是体里不改（串必须完好），S6 是空串进，S7 是同一夹具里数值那六档的对照。
+$b162Needles = @(
+"B162-S1=5/hi-ok", "B162-S2=3/new", "B162-S3=0/[]", "B162-S4=4/keep",
+"B162-S5=4/loop", "B162-S6=3/-ok", "B162-S7=42", "B162-DONE")
+Test-Vbp 'b162_byref_string_arg' "$Tests\b162_byref_string_arg\B162Res.vbp" $b162Needles
+Test-Vbp 'b162_byref_string_arg_x86' "$Tests\b162_byref_string_arg\B162Res.vbp" $b162Needles -Arch "x86"
+# 账 #305 §11.144 (第一百六十二刀): 引用形不只裸标识符 —— 数组元素 / 类字段 / With 成员。
+# A6 是属性读（不可取址，仍按值 —— 在册），A8 是同一个元素连发两次（回写后槽仍是能用的串）。
+$b163Needles = @(
+"B163-A1=la-ok", "B163-A2=ma-ok", "B163-A3=new", "B163-A4=fs-ok",
+"B163-A5=ws-ok", "B163-A6=pt", "B163-A7=mg-ok", "B163-A8=tw-ok-ok", "B163-DONE")
+Test-Vbp 'b163_byref_addr' "$Tests\b163_byref_addr\B163Res.vbp" $b163Needles
+Test-Vbp 'b163_byref_addr_x86' "$Tests\b163_byref_addr\B163Res.vbp" $b163Needles -Arch "x86"
+# 账 #305 §11.145 (第一百六十三刀): 数值五档 / Boolean 的引用形也认数组元素与类字段。
+# N12 是 Byte（无 UI1 那一档，仍按值）、N13 是属性读（不可取址，仍按值），两条都是在册的负对照；
+# N10/N11 是要分清 `int16_t` 既是 Integer 也是 Boolean 的那两格（档靠声明表）。
+$b164Needles = @(
+"B164-N1=11", "B164-N2=21", "B164-N3=31", "B164-N4=41", "B164-N5=51",
+"B164-N6=61", "B164-N7=71.5", "B164-N8=81.5", "B164-N9=90.5",
+"B164-N10=True", "B164-N11=True", "B164-N12=7", "B164-N13=6", "B164-N14=2", "B164-DONE")
+Test-Vbp 'b164_byref_numeric_addr' "$Tests\b164_byref_numeric_addr\B164Res.vbp" $b164Needles
+Test-Vbp 'b164_byref_numeric_addr_x86' "$Tests\b164_byref_numeric_addr\B164Res.vbp" $b164Needles -Arch "x86"
+
+# 账 #305 §11.146 (第一百六十四刀): Byte / Currency / Date 三档的引用形。
+# C1 是货币**数组元素** —— 在册欠项 (标量 double 值语义 vs 元素 int64 存法)，仍按值。
+# 账 #305 §11.153 (第一百七十一刀): C2/C3 现在打出真值 (21.25/31.25) —— 改前 Currency 的
+# 类字段/模块级变量在拼串里走 vb6_CStrLong 被截成 21/31。C1 (数组元素) 仍截 —— 表示不一致
+# 那一格在册。
+$b165Needles = @(
+"B165-Y1=7", "B165-Y2=7", "B165-Y3=7",
+"B165-C1=10", "B165-C2=21.25", "B165-C3=31.25",
+"B165-T1=ok", "B165-T2=ok", "B165-T3=ok",
+"B165-Y4=7", "B165-DONE")
+Test-Vbp 'b165_byref_byte_cur_date' "$Tests\b165_byref_byte_cur_date\B165Res.vbp" $b165Needles
+Test-Vbp 'b165_byref_byte_cur_date_x86' "$Tests\b165_byref_byte_cur_date\B165Res.vbp" $b165Needles -Arch "x86"
+
+# 账 #305 §11.147 (第一百六十五刀): 属性读当 ByRef 实参的读-改-写。
+# 真 VB6 不递属性本身 (没地址)，而是「拷临时量 → 递地址 → 回来经 Let 写回」。
+# P1/P2 = 同一格连发两次 (每次都该在**已经写回**的值上再走一步)；
+# P8 / Q3 从第一百六十七刀 (§11.149) 起是正例了: String 属性也走读-改-写。
+$b166Needles = @(
+"B166-P1=41", "B166-P2=42", "B166-P3=21", "B166-P4=31.5",
+"B166-P5=7", "B166-P6=True", "B166-P7=2020,1,3",
+"B166-P8=abcd", "B166-P9=xyz",
+"B166-Q1=41", "B166-Q2=31.5", "B166-Q3=abcd", "B166-DONE")
+Test-Vbp 'b166_prop_byref' "$Tests\b166_prop_byref\B166Res.vbp" $b166Needles
+Test-Vbp 'b166_prop_byref_x86' "$Tests\b166_prop_byref\B166Res.vbp" $b166Needles -Arch "x86"
+
+# 账 #305 §11.150 (第一百六十八刀): 带索引的属性读当 ByRef 实参 —— 读-改-写。
+# S1/S2 单索引 (早绑定 / 晚绑定接收者)、S3 两个索引实参、S4 String 档带索引、
+# S5 索引本身是表达式。
+$b168Needles = @(
+"B168-S1=11", "B168-S2=12", "B168-S3=1002",
+"B168-S4=ab!", "B168-S5=31", "B168-DONE")
+Test-Vbp 'b168_indexed_prop_byref' "$Tests\b168_indexed_prop_byref\B168Res.vbp" $b168Needles
+Test-Vbp 'b168_indexed_prop_byref_x86' "$Tests\b168_indexed_prop_byref\B168Res.vbp" $b168Needles -Arch "x86"
+
+# 账 #305 §11.151 (第一百六十九刀): With 块里的属性读 (改前一个都不成立)。
+# W2 = 型不一致那一格，§11.152 (第一百七十刀) 之后也换算写回了 ⇒ 41（本刀之前是 40）。
+$b169Needles = @(
+"B169-W1=41", "B169-W2=41", "B169-W3=41",
+"B169-W4=ab!", "B169-W5=11", "B169-DONE")
+Test-Vbp 'b169_with_prop_byref' "$Tests\b169_with_prop_byref\B169Res.vbp" $b169Needles
+Test-Vbp 'b169_with_prop_byref_x86' "$Tests\b169_with_prop_byref\B169Res.vbp" $b169Needles -Arch "x86"
+
+# 账 #305 §11.152 (第一百七十刀): 型不一致那一格的换算 (临时量按形参 C 型造 + 两向换算)。
+# T6 用 3.7 而不是 3.2: 把「取整」与「截断」分开 (vb6_FltToLng 折 4 ⇒ 5; 截断会得 4)。
+# T7 是 Currency 证人 (本刀仍按值); 用比较串而不拼值 —— Currency 属性的拼串格式化
+# 另有一个旧病 (按 Long 发, 丢小数), 在册。
+$b170Needles = @(
+"B170-T1=41", "B170-T2=8", "B170-T3=21", "B170-T4=21",
+"B170-T5=2.5", "B170-T6=5", "B170-T7=unchanged", "B170-DONE")
+Test-Vbp 'b170_prop_byref_narrow' "$Tests\b170_prop_byref_narrow\B170Res.vbp" $b170Needles
+Test-Vbp 'b170_prop_byref_narrow_x86' "$Tests\b170_prop_byref_narrow\B170Res.vbp" $b170Needles -Arch "x86"
+
+# 账 #305 §11.153 (第一百七十一刀): Currency 属性在拼串里的格式化。改前只 Q3/Q6 (双精度/局部变量)
+# 是对的, Q1/Q2/Q4/Q5/Q7 全把小数截掉 (CStrLong)。
+$b171Needles = @(
+"B171-Q1=10.5", "B171-Q2=11.5", "B171-Q3=10.5", "B171-Q4=20.25",
+"B171-Q5=11.5", "B171-Q6=7.25", "B171-Q7=11.5", "B171-DONE")
+Test-Vbp 'b171_currency_prop_str' "$Tests\b171_currency_prop_str\B171Res.vbp" $b171Needles
+Test-Vbp 'b171_currency_prop_str_x86' "$Tests\b171_currency_prop_str\B171Res.vbp" $b171Needles -Arch "x86"
+
+# 账 #305 §11.155 (第一百七十二刀): String 与数值之间的隐式换算。
+# 1-4 是赋值站 (以前发 `vb6_ChkLong(<BSTR>)`, 实测 Error 6); 5-6 是属性读交 String 形参
+# (以前发 `BSTR _pb = ((BSTR)(get_N(b)))`, 体里一拼串就 0xC0000005); 7-8 是同档对照。
+$b175Needles = @(
+"B175-1=12", "B175-2=34", "B175-3=200", "B175-4=1.5",
+"B175-5=70", "B175-6=1.55", "B175-7=15", "B175-8=4", "B175-DONE")
+Test-Vbp 'b175_str_num_conv' "$Tests\b175_str_num_conv\B175Res.vbp" $b175Needles
+Test-Vbp 'b175_str_num_conv_x86' "$Tests\b175_str_num_conv\B175Res.vbp" $b175Needles -Arch "x86"
+
+# 账 #305 §11.156 (第一百七十三刀): String 属性读当**数值** ByRef 实参。
+# 改前这一格落到兜底复合字面量 (`(&(int32_t){prop_get_S1(b)})`), 写回全丢;
+# 改后两枚临时量 + 写回现造 BSTR。T1/T2/T3/T4 = Long/Integer/Double/Byte 形参,
+# T5 是同档对照。
+$b176Needles = @(
+"B176-1=13", "B176-2=41", "B176-3=3", "B176-4=11", "B176-5=12", "B176-DONE")
+Test-Vbp 'b176_str_prop_num_arg' "$Tests\b176_str_prop_num_arg\B176Res.vbp" $b176Needles
+Test-Vbp 'b176_str_prop_num_arg_x86' "$Tests\b176_str_prop_num_arg\B176Res.vbp" $b176Needles -Arch "x86"
+
+# 账 #305 §11.157 (第一百七十四刀): Boolean 数组元素在拼串里的档位。
+# 改前元素读答 Variant ⇒ 装箱成 int16 ⇒ 打 "-1"; VB6 打 "True"/"False"。
+# B177-2 是同一件事的另一形 (元素 And True); B177-4 是反向证人 (数值上下文仍是 -1)。
+$b177Needles = @(
+"B177-1=True", "B177-2=True", "B177-3=False", "B177-4=-1",
+"B177-5=True", "B177-6=False", "B177-DONE")
+Test-Vbp 'b177_bool_arr_str' "$Tests\b177_bool_arr_str\B177Res.vbp" $b177Needles
+Test-Vbp 'b177_bool_arr_str_x86' "$Tests\b177_bool_arr_str\B177Res.vbp" $b177Needles -Arch "x86"
+
+# 账 #305 §11.158 (第一百七十五刀): Currency 是定点 4 位 —— 赋值站圈掉第 5 位起。
+# 改前直接存原值 `c = 10.123456` 打 10.123456, VB6 存 10.1235。
+# 覆盖五处声明站 (局部/模块级/形参/UDT 字段/类属性) + Function 返回 + 显式 Let;
+# B178-11 是反向证人 (Double 目标不圈)。
+$b178Needles = @(
+"B178-1=10.1235", "B178-2=-1.2346", "B178-3=2.5", "B178-4=0",
+"B178-5=10.1235", "B178-6=10.1235", "B178-7=10.1235", "B178-8=10.1235",
+"B178-9=10.1235", "B178-10=10.1235", "B178-11=10.123456", "B178-DONE")
+Test-Vbp 'b178_currency_round' "$Tests\b178_currency_round\B178Res.vbp" $b178Needles
+Test-Vbp 'b178_currency_round_x86' "$Tests\b178_currency_round\B178Res.vbp" $b178Needles -Arch "x86"
+
+# 账 #305 §11.159 (第一百七十六刀): Currency 折数不许**两次舍入**。
+# 改前 vb6_CCur 是 round(v*10000.0)/10000.0 —— 乘积先被舍进 double，探针
+# .temp/k176/p1 量到六格恰好落在「乘积= .5」上，于是各偏一个单位；A7 那格真值
+# 本来就在半分之上，两边相同。读数取真 VB6 的立即窗口，用 CStr(CLng(c*10000))
+# 钉成整数（不经过区域设置的小数点）。
+$b179Needles = @(
+"B179-1=101235", "B179-2=-12346", "B179-3=25000", "B179-4=0",
+"B179-5=30000", "B179-6=10001", "B179-7=1", "B179-8=20000",
+"B179-9=10002", "B179-10=-30000", "B179-11=12346", "B179-12=20002",
+"B179-13=40000", "B179-DONE")
+Test-Vbp 'b179_currency_tie' "$Tests\b179_currency_tie\B179Res.vbp" $b179Needles
+Test-Vbp 'b179_currency_tie_x86' "$Tests\b179_currency_tie\B179Res.vbp" $b179Needles -Arch "x86"
+
+# 账 #305 §11.160 (第一百七十七刀): ByVal Currency 形参在**调用点**就折 4 位。
+# 探针 .temp/k177p 是真 VB6 编成 exe 后写出的 19 行读数; 两列都要钉 ——
+# 第一列 CStr(CLng(x*10000)) 会被 CLng 的四舍五入遮住 (A1 改前也是 12346),
+# 第二列 CStr(x) 才露尾巴 (改前 A1 打 1.234567, B2 打 10.123456)。
+$b180Needles = @(
+"A1=12346 | 1.2346", "A2=12345 | 1.2345", "A3=12346 | 1.2346", "A4=1 | 0.0001",
+"A5=30000 | 3", "A6=-12346 | -1.2346", "B1=12346 | 1.2346", "B2=101235 | 10.1235",
+"C1=12345 | 1.2345", "C2=12346 | 1.2346", "D1=12346 | 1.2346", "D2=12346 | 1.2346",
+"E1=12346 | 1.2346", "E2=12345 | 1.2345", "F1=12346 | 1.2346", "F2=30000 | 3",
+"G1=420000 | 42", "G2=70000 | 7", "H1=12346 | 1.2346", "PROBE-DONE")
+Test-Vbp 'b180_currency_byval' "$Tests\b180_currency_byval\B180Res.vbp" $b180Needles
+Test-Vbp 'b180_currency_byval_x86' "$Tests\b180_currency_byval\B180Res.vbp" $b180Needles -Arch "x86"
+
+# 账 #305 §11.161 (第一百七十八刀): Currency 变量的身份是 VT_CY(6)。
+# 探针 .temp/k178p 是真 VB6 编成 exe 后写出的读数; 四列 = VarType|TypeName|CStr|n。
+# P6/P7/P8 是反向证人 (Double 必须仍 VT_R8), P9 钉 Integer 字面量, P11 钉
+# TypeName(c)/VarType(c) 直问也要答 Currency。
+$b181Needles = @(
+"P1=6|Currency|10.1235|101235", "P2=6|Currency|10.1235|101235",
+"P3=6|Currency|10.1235|101235", "P6=5|Double|10.1235|101235",
+"P7=5|Double|10.1235|101235", "P8=5|Double|1.5|15000",
+"P9=2|Integer|1|10000", "P11=Currency|6",
+"P12=6|Currency|10.1235|101235", "P13=6|Currency|5.4321|54321",
+"P14=6|Currency|5.4321|54321", "B181-DONE")
+Test-Vbp 'b181_currency_variant' "$Tests\b181_currency_variant\B181Res.vbp" $b181Needles
+Test-Vbp 'b181_currency_variant_x86' "$Tests\b181_currency_variant\B181Res.vbp" $b181Needles -Arch "x86"
+
+# 账 #305 §11.162 (第一百七十九刀): Currency 参与算术后的身份。
+# 真机 .temp/k179p 的读数是不对称的: + - 吸收一切数值 (Currency 6);
+# * 遇 Single/Double 就在浮点里算 (Double 5, 且不圈); / 恒 Double。
+# A8/B2/E2/E3 是浮点侧的值证人 (不许被顺手圈成 4 位)。
+$b182Needles = @(
+"A1=6|Currency|10.1235|101235", "A2=6|Currency|10.1235|101235",
+"A3=6|Currency|10.1235|101235", "A4=5|Double|10.1235|101235",
+"A5=6|Currency|-10.1235|-101235", "A6=6|Currency|20.247|202470",
+"A7=6|Currency|10.1235|101235", "A8=5|Double|15.18525|151852",
+"A9=5|Double|15.18525|151852", "A10=6|Currency|10.6235|106235",
+"B1=6|Currency|20.247|202470", "B2=5|Double|102.48525225|1024853",
+"B3=6|Currency|20.247|202470", "C1=6|Currency|101235|1012350000",
+"D1=6|Currency|10.1235|101235", "E1=5|Double|3.3745|33745",
+"E2=5|Double|10.12451235|101245", "E3=5|Double|20.2490247|202490",
+"V1=6|Currency", "V2=6|Currency", "B182-DONE")
+Test-Vbp 'b182_currency_arith' "$Tests\b182_currency_arith\B182Res.vbp" $b182Needles
+Test-Vbp 'b182_currency_arith_x86' "$Tests\b182_currency_arith\B182Res.vbp" $b182Needles -Arch "x86"
+
+# 账 #305 §11.163 (第一百八十刀): Currency 中间量每一步都圈。
+# T4/T8 是判据格 (改前 20.2471 / 10.1236); T1/T3/T5/T6 是 Double 段的反向证人。
+$b183Needles = @(
+"T1=5|Double|20.2490247|202490", "T2=6|Currency|10.1235|101235",
+"T3=5|Double|10.124006175|101240", "T4=6|Currency|20.247|202470",
+"T5=5|Double|10.12451235|101245", "T6=5|Double|10.1235|101235",
+"T7=6|Currency|20.249|202490", "T8=6|Currency|10.1235|101235",
+"B183-DONE")
+Test-Vbp 'b183_currency_step' "$Tests\b183_currency_step\B183Res.vbp" $b183Needles
+Test-Vbp 'b183_currency_step_x86' "$Tests\b183_currency_step\B183Res.vbp" $b183Needles -Arch "x86"
+
+# 账 #305 §11.164 (第一百八十一刀): Currency 数组元素存 double（与标量同口径）。
+# 真机 .temp/k181p 读数: 元素读/写都是 6 Currency 且写入即圈; ByRef 传元素能真接上。
+# A5 钉未赋值元素=0 Currency; A7 钉 ReDim 动态数组。
+$b184Needles = @(
+"A1=6|Currency|10.1235|101235", "A2=6|Currency",
+"A3=6|Currency|10.1235|101235", "A4=6|Currency|11.1235|111235",
+"A5=6|Currency|0|0", "D1=11.1235",
+"A6=6|Currency|11.1235|111235", "A7=6|Currency|10.1235|101235",
+"B184-DONE")
+Test-Vbp 'b184_currency_array' "$Tests\b184_currency_array\B184Res.vbp" $b184Needles
+Test-Vbp 'b184_currency_array_x86' "$Tests\b184_currency_array\B184Res.vbp" $b184Needles -Arch "x86"
+
+# 账 #305 §11.165 (第一百八十二刀): Currency 的值域闸门与溢出 Err 6。
+# 真机 .temp/k182p (P190.bas): E1/E2 报 6，E3 清后为 0；N1/N2/N3/N5/N6 值域内逐字相同。
+$b185Needles = @(
+"N1=0|1234567.8912", "N2=0|-1234567.8912",
+"N3=0|1000000000000", "N5=0|123456789.1234",
+"N6=0|10.1235",
+"E1=6", "E2=6", "E3=0",
+"B185-DONE")
+Test-Vbp 'b185_currency_overflow' "$Tests\b185_currency_overflow\B185Res.vbp" $b185Needles
+Test-Vbp 'b185_currency_overflow_x86' "$Tests\b185_currency_overflow\B185Res.vbp" $b185Needles -Arch "x86"
+
+# 账 #305 §11.166 (第一百八十三刀): Currency 经 Abs/Int/Fix/Round 保持 Currency。
+# 真机 .temp/k183p (P192.bas) 逐格; M5/M13/M14 是 Sgn/整除/Mod 的反向证人 (Integer/Long),
+# M15 (^) 仍 Double —— 三枚钉住「不把*所有*数值结果都当 Currency」。
+$b191Needles = @(
+"M1=6|Currency|10.1235|101235", "M2=6|Currency|10|100000",
+"M3=6|Currency|10|100000", "M4=6|Currency|10.12|101200",
+"M5=2|Integer|1|10000", "M8=6|Currency|-10.1235|-101235",
+"M6=6|Currency|10.1235|101235", "M7=6|Currency|-11|-110000",
+"M9=6|Currency|-10|-100000", "M10=6|Currency|-10.12|-101200",
+"M11=6|Currency|10|100000", "M12=6|Currency|10.1235|101235",
+"M13=3|Long|5|50000", "M14=3|Long|1|10000",
+"M15=5|Double|102.48525225|1024853",
+"B191-DONE")
+Test-Vbp 'b191_currency_math' "$Tests\b191_currency_math\B191Res.vbp" $b191Needles
+Test-Vbp 'b191_currency_math_x86' "$Tests\b191_currency_math\B191Res.vbp" $b191Needles -Arch "x86"
+
+# 账 #305 §11.167 (第一百八十四刀): Format 数值段里的字面量 / 负号段 / 零段 / Percent 分组。
+# 真机 .temp/k184p (P197.bas) 逐格。H9 (零段) 与 H15 (#.##) 是本刀两枚边角证人。
+$b192Needles = @(
+"H1=[(1234.57)]", "H2=[-1234.57]", "H3=[(1234.57)]",
+"H4=[1234.57x]", "H5=[1234.57-]", "H6=[-1234.57-]",
+"H7=[#1234.57]", "H8=[1234.57]", "H9=[zero]",
+"H10=[123456.78%]", "H11=[-123456.78%]", "H12=[12.50%]",
+"H13=[1234.57]", "H14=[1.50]", "H15=[.5]", "H16=[1.0]",
+"B192-DONE")
+Test-Vbp 'b192_format_literal' "$Tests\b192_format_literal\B192Res.vbp" $b192Needles
+Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b192Needles -Arch "x86"
+
+    # 账 #305 §11.168 (第一百八十五刀): 「数值 + 单位文本」——谁先进格式串, 谁赢。
+    # 真机 .temp/k184p (P200/P201/P202/P203.bas) 逐格。语料那族裸写单位 (#,##0 Twip /
+    # Settings / T0 / #### Byte / #,# bytes / 0 KB) 改前全被日期臂拿去交乱码。
+    # U16..U20 是反向证人: 字母先出现、或串里有冒号时, 日期档的既有读法不许动。
+    $b193Needles = @(
+    "U1=[1234 Byt]", "U2=[1,234 bytes]", "U3=[1,234 Twip]",
+    "U4=[1024 KB]", "U5=[1,234 Settings]", "U6=[1234 AM]",
+    "U7=[1234 A/P]", "U8=[1234.00 d]", "U9=[1234 mm]",
+    "U10=[1234 Bytes]", "U11=[1234 ]", "U12=[1234 e]",
+    "U13=[1234e]", "U14=[1234 ttttt]", "U15=[1234 ww]",
+    "U16=[18 0]", "U17=[180]", "U18=[1903 0]",
+    "U19=[00:00]", "U20=[05]",
+    "B193-DONE")
+    Test-Vbp 'b193_numeric_unit_text' "$Tests\b193_numeric_unit_text\B193Res.vbp" $b193Needles
+    Test-Vbp 'b193_numeric_unit_text_x86' "$Tests\b193_numeric_unit_text\B193Res.vbp" $b193Needles -Arch "x86"
+
+    # 账 #305 §11.169 (第一百八十六刀): 整数区多组占位符 —— 数字按组分配。
+    # 真机 .temp/k186p (P204.bas + P199 L16 + P203 R10 + P200 N14) 逐格。
+    # 口径 = 整串先插千分位 + 右往左按容量切组 + 最左组吸收余数 + 空组按 0/# 补位。
+    # G18 (分段不是分组) 与 G20 (0 之后的 A/P 只是字面量) 是反向证人。
+    $b194Needles = @(
+    "G1=[123 4]", "G2=[12 34]", "G3=[123 4]", "G4=[1 234]",
+    "G5=[123 4]", "G6=[12 34]", "G7=[1,23 4]", "G8=[0 1,234]",
+    "G9=[123 4]", "G10=[12 34]", "G15=[00 12]", "G16=[1 2]",
+    "G17=[0 0]", "G18=[1234]", "G19=[123 / 4]", "G20=[123 A/P 4]",
+    "G21=[1,23 h 4 m]",
+    "B194-DONE")
+    Test-Vbp 'b194_multi_int_group' "$Tests\b194_multi_int_group\B194Res.vbp" $b194Needles
+    Test-Vbp 'b194_multi_int_group_x86' "$Tests\b194_multi_int_group\B194Res.vbp" $b194Needles -Arch "x86"
+
+    # 账 #305 §11.170 (第一百八十七刀): 三家的十进制半值进位 (远离零)。
+    # 真机 .temp/k187p (P205~P208) 逐格。R1/R2/R3/R11 是「十进制文本」那四枚 (%.*f 交不出来),
+    # R4/R10 是反向证人 (1.0049999 不得减成 1.01、0.4999999999999999 必须进成 1),
+    # B 那一族钉大数/小数不转科学记数, C1 只钉货币那一档的形状 (符号随区域设置)。
+    $b195Needles = @(
+    "D1=[1]", "D2=[2]", "D3=[3]", "D4=[4]", "D5=[-1]", "D6=[-2]",
+    "D7=[0.1]", "D8=[0.2]", "D9=[0.3]", "D10=[0.13]", "D11=[50%]", "D13=[1,235]",
+    "R1=[1.01]", "R2=[2.68]", "R3=[0.15]", "R4=[1.00]", "R5=[3]", "R6=[1,234.57]",
+    "R7=[0.5%]", "R8=[1.5%]", "R9=[-0.1]", "R10=[1]", "R11=[1.001]", "R12=[1]",
+    "R13=[2]",
+    "B1=[1,000,000,000,000,000.00]", "B2=[100,000,000,000,000,000,000.00]",
+    "B3=[123,456,789,012,346]", "B4=[0]", "B5=[0.00]", "B6=[0.00]",
+    "B7=[1,234,567,891]", "B8=[1]", "B9=[10.00]", "B10=[-10.00]",
+    "B11=[0.00]", "B12=[123]",
+    "F1=[1,234.57]", "F2=[1,234.6]", "F3=[1,234.567]", "F4=[1,234.57]",
+    "F5=[1234.57]", "F6=[1]", "F7=[-1,234.57]", "C1=[1]",
+    "B195-DONE")
+    Test-Vbp 'b195_format_round_decimal' "$Tests\b195_format_round_decimal\B195Res.vbp" $b195Needles
+    Test-Vbp 'b195_format_round_decimal_x86' "$Tests\b195_format_round_decimal\B195Res.vbp" $b195Needles -Arch "x86"
+
+    # 账 #305 §11.171 (第一百八十八刀): `Format` 数值格式串的定点进位 —— 与三家 FormatNumber 同一条十进制口径。
+    # 改前 4 格错：F1/F2/F6 是二进制进位在下半值一侧，F9 是「15 位十进制先归再判半」；
+    # F8/F10 是反向证人（不得被十进制进位误伤），F11 是「改前撞对」的那一格，
+    # F14/F18 钉 `#` 占位符与百分比区不能因换成型链而变形。
+    $b196Needles = @(
+    "F1=[1.01]", "F2=[10.00]", "F3=[1]", "F4=[3]", "F5=[2]", "F6=[-1.01]", "F7=[-1]",
+    "F8=[1.00]", "F9=[1]", "F10=[0.1]", "F11=[2.68]", "F12=[1234.57]", "F13=[1.001]",
+    "F14=[.5]", "F15=[2.5]", "F16=[0.001]", "F17=[1000.00]", "F18=[50%]",
+    "B196-DONE")
+    Test-Vbp 'b196_format_string_round' "$Tests\b196_format_string_round\B196Res.vbp" $b196Needles
+    Test-Vbp 'b196_format_string_round_x86' "$Tests\b196_format_string_round\B196Res.vbp" $b196Needles -Arch "x86"
+    # 账 #305 §11.172 (第一百八十九刀): IsNumeric / IsDate 的文本判定 + 整只变体槽各档。
+    # 改前只有 E1/V1 两格错（IsNumeric(Empty) 落 default 答 False，真机 True）；
+    # 其余 63 格是「已经对了」的证人 —— 本刀改的是 switch 里那一档，不是重写判定面，
+    # 所以这 63 格的逐字相同就是「没有误伤」的证据。
+    # ⚠ 第二版撤掉 N14 IsNumeric("$1")：货币符号跟机器 locale 走（本机 zh-CN ¥ 答 False，
+    #   CI en-US $ 答 True），真值不唯一，不能进跨机夹具（§11.172 在册第二条）。
+    $b197Needles = @(
+    "N1=[True]",
+    "N2=[True]",
+    "N3=[True]",
+    "N4=[True]",
+    "N5=[True]",
+    "N6=[True]",
+    "N7=[True]",
+    "N8=[True]",
+    "N9=[True]",
+    "N10=[True]",
+    "N11=[True]",
+    "N12=[True]",
+    "N13=[True]",
+    "N15=[False]",
+    "N16=[False]",
+    "N17=[False]",
+    "N18=[False]",
+    "N19=[False]",
+    "N20=[True]",
+    "N21=[True]",
+    "N22=[False]",
+    "N23=[True]",
+    "N24=[True]",
+    "N25=[True]",
+    "N26=[True]",
+    "N27=[True]",
+    "N28=[False]",
+    "N29=[False]",
+    "N30=[False]",
+    "D1=[True]",
+    "D2=[True]",
+    "D3=[True]",
+    "D4=[False]",
+    "D5=[False]",
+    "D6=[False]",
+    "D7=[True]",
+    "D8=[True]",
+    "D9=[False]",
+    "D10=[False]",
+    "D11=[False]",
+    "D12=[True]",
+    "E1=[True]",
+    "E2=[False]",
+    "E3=[False]",
+    "E4=[False]",
+    "E5=[True]",
+    "E6=[True]",
+    "E7=[True]",
+    "E8=[False]",
+    "E9=[True]",
+    "E10=[True]",
+    "E11=[True]",
+    "E12=[True]",
+    "E13=[True]",
+    "E14=[False]",
+    "E15=[True]",
+    "E16=[False]",
+    "V1=[True]",
+    "V2=[False]",
+    "V3=[False]",
+    "V4=[False]",
+    "V5=[True]",
+    "V6=[False]",
+    "V7=[True]",
+    "V8=[False]",
+    "B197-DONE")
+    Test-Vbp 'b197_ispred_variant' "$Tests\b197_ispred_variant\B197Res.vbp" $b197Needles
+    Test-Vbp 'b197_ispred_variant_x86' "$Tests\b197_ispred_variant\B197Res.vbp" $b197Needles -Arch "x86"
+    # 账 #305 §11.173 (第一百九十刀): StrConv 的档位语义。判据以 TwinBASIC 为准
+    # (.temp/k189p/TB_StrConv.bas; C3 的 String 是 Unicode, 字节重解释那两档跟 VB 的
+    # ANSI 语义有真实差异; VB6Mini 在这两档上自相矛盾)。改前三档全错:
+    #   vbUnicode / vbFromUnicode 是 no-op; 999 被 and 0x3C 拆成 vbWide+vbHiragana
+    #   交出全角串; vbUnicode + vbUpperCase 既不报错也不折大小写。
+    # 钉 18 格 + DONE。S6 (TB 字节串的隐式奇数字节)、S7 的逐字符码点 (跟代码页走)、
+    # X1/X3/X4 的值那半边 (要等语句中止闸) 不钉, 理由都写在 §11.173 在册。
+    $b198Needles = @(
+    "S1=[len 6 :65,0,66,0,67,0,]",
+    "S2=[len 1 :16961,]",
+    "S3=[6]",
+    "S4=[0]",
+    "S5=[0]",
+    "S7L=[2]",
+    "S8=[len 0 :]",
+    "S9=[2]",
+    "S10=[0]",
+    "C1=[len 3 :65,66,67,]",
+    "C2=[len 3 :97,98,99,]",
+    "C3=[len 11 :72,101,108,108,111,32,87,111,114,108,100,]",
+    "C4=[len 3 :97,98,99,]",
+    "C5=[len 7 :65,98,99,32,68,101,102,]",
+    "X1E=[5]",
+    "X2=[0]",
+    "X3E=[5]",
+    "X5=[len 0 :]",
+    "L1=[len 3 :65,66,67,]",
+    "B198-DONE")
+    Test-Vbp 'b198_strconv_bytes' "$Tests\b198_strconv_bytes\B198Res.vbp" $b198Needles
+    Test-Vbp 'b198_strconv_bytes_x86' "$Tests\b198_strconv_bytes\B198Res.vbp" $b198Needles -Arch "x86"
+    # 账 #305 §11.174 (第一百九十一刀): 语句位置调用的实参中止面。判据是真机
+    # (.temp/k191p/P217.bas 的 A7/A8 两格, 读数 p217.txt; 本夹具的四格另有自己的
+    # 真机读数 b199.txt, VB6Mini 与 C3 x64/x86 逐格一致)。
+    # 改前: 实参守卫只在「实参含晚绑定 COM 读」时开闸 —— `Take2 FEscape(), LogTag(2)`
+    # 两个实参都求值且被调方进去了 (B1 改前 1002, 真机 0)。
+    # B3 是 ByRef 不提升那条纪律的哨兵: 提升临时量会把写回丢到 _agN 上。
+    $b199Needles = @(
+    "B1=[0,11]",
+    "B2=[1,11]",
+    "B3=[8,3,0]",
+    "B4=[5,0,11]",
+    "B199-DONE")
+    Test-Vbp 'b199_stmt_arg_abort' "$Tests\b199_stmt_arg_abort\B199Res.vbp" $b199Needles
+    Test-Vbp 'b199_stmt_arg_abort_x86' "$Tests\b199_stmt_arg_abort\B199Res.vbp" $b199Needles -Arch "x86"
+    # §11.175 第一百九十二刀: 赋值站的语句级中止。右值里直接调用了**自身没有 On Error** 的
+    # 工程过程时 raise 必然爬出被调方 ⇒ 目标那一步不写 (真机 .temp/k192p/P219.bas, 读数 p219.txt)。
+    # F2/F7 是反例哨兵: 被调方自带 Resume Next / GoTo 处理器时序号同样会变, 但语句照常完成、
+    # 目标该写 —— 只靠「序号变了就中止」会把这两格写错, 所以判据落在「被调方有没有处理器」上。
+    $b200Needles = @(
+    "F1 n=-1 err=11",
+    "F2 n=5 err=11",
+    "F3 n=-1 err=11",
+    "F4 mPub=-1 err=11",
+    "F6 n=-1 err=11",
+    "F7 n=3 err=0",
+    "F8 n=-1 err=11",
+    "F9 d=-1 err=11",
+    "F10 n=0 err=11")
+    Test-Vbp 'b200_assign_abort' "$Tests\b200_assign_abort\B200Res.vbp" $b200Needles
+    Test-Vbp 'b200_assign_abort_x86' "$Tests\b200_assign_abort\B200Res.vbp" $b200Needles -Arch "x86"
+    # §11.176 第一百九十三刀: Resume Next 的作用面收回到**过程级**。
+    # raise 一发生，被调方的剩余语句与调用方这条语句都不再执行，控制流落到最近的
+    # Resume Next 帧、从「出错语句的下一条」继续；隐式 resume **不清 Err**（G1 err=11）。
+    # G2 是反例哨兵: 被调方自带 Resume Next 时它自己那条语句中止、后面的 hits+1 照跑。
+    $b201Needles = @(
+    "G1 call_escape: hits=0 err=11",
+    "G2 call_swallow: hits=1 err=0",
+    "G3 assign_escape: n=0 hits=0 err=11",
+    "G4 two_hop: n=0 hits=10 err=11",
+    "G5 next_stmt: n=0 hits=1 err=11",
+    "G6 last_stmt: hits=1 err=11")
+    Test-Vbp 'b201_resume_scope' "$Tests\b201_resume_scope\B201Res.vbp" $b201Needles
+    Test-Vbp 'b201_resume_scope_x86' "$Tests\b201_resume_scope\B201Res.vbp" $b201Needles -Arch "x86"
+    # §11.177 第一百九十四刀: 一维 Variant 下标的错误档。
+    # 槽不是数组（Empty / Long / Null / String / Boolean）→ 13；数组没分配 / 越界（上下同）→ 9；
+    # 界内照常取值；读侧 vb6_VariantArrayGet 与写侧 vb6_VariantArraySet 同一口径，
+    # 二维 vb6_VariantArrayGetND 也是 13 / 9。真机: .temp/k194p/p223.txt / p224.txt / p225.txt。
+    # 不钉 raise 之后目标槽的内含 —— 真机保持原值、本仓仍写 Empty（192 刀的 Variant 目标缺口）。
+    $b202Needles = @(
+    "V1 empty-err=13",
+    "V2 long-err=13",
+    "V3 null-err=13",
+    "V4 string-err=13",
+    "V5 bool-err=13",
+    "V6 inrange=7",
+    "V6 inrange-err=0",
+    "V7 oob_hi-err=9",
+    "V8 oob_lo-err=9",
+    "V9 longarr=11",
+    "V10 unalloc-err=9",
+    "V11 arrayfn=22",
+    "V12 set_empty-err=13",
+    "V13 set_oob-err=9",
+    "V14 ubound_empty=0-err=13",
+    "V15 lbound_empty=0-err=13",
+    "V16 empty2d-err=13",
+    "V17 inrange2d=31",
+    "V18 oob2d-err=9",
+    "V19 hits=1-err=13")
+    Test-Vbp 'b202_variant_subscript' "$Tests\b202_variant_subscript\B202Res.vbp" $b202Needles
+    Test-Vbp 'b202_variant_subscript_x86' "$Tests\b202_variant_subscript\B202Res.vbp" $b202Needles -Arch "x86"
+    # §11.178 第一百九十五刀: Variant 里**有类型**数组元素的写侧（改前整段静默丢弃）。
+    # 按元素档转换: Long←99 / "42" / 1.9→2；String←77→"77" / "new"；Boolean←2→True；
+    # Double←3；Currency←1.23456→1.2346；Byte←300 ⇒ 6 且元素不动；Integer←40000 ⇒ 6；
+    # Long←Null ⇒ 94；String←Null ⇒ 94；Long←"abc" ⇒ 13；越界仍 9。
+    # 真机: .temp/k195p/p226.txt / p227.txt。不钉「源数组变不变」（本仓这条装箱仍共用）。
+    $b203Needles = @(
+    "T1 long_set99-err=0",
+    "T1 long_after=99-err=0",
+    "T2 variant_set99-err=0",
+    "T2 variant_after=99-err=0",
+    "T3 str_set77-err=0",
+    "T3 str_after=77-err=0",
+    "T4 str_setnew-err=0",
+    "T4 str_after=new-err=0",
+    "T5 bool_set2-err=0",
+    "T5 bool_after=True-err=0",
+    "T6 dbl_set3-err=0",
+    "T6 dbl_after=3-err=0",
+    "T7 long_setnumstr-err=0",
+    "T7 long_after=42-err=0",
+    "T8 long_round-err=0",
+    "T8 long_after=2-err=0",
+    "T9 oob-err=9",
+    "T10 byte300-err=6",
+    "T10 byte_after=1-err=0",
+    "T11 byte200-err=0",
+    "T11 byte_after=200-err=0",
+    "T12 int40000-err=6",
+    "T12 int_after=1-err=0",
+    "T13 cy-err=0",
+    "T13 cy_after=1.2346-err=0",
+    "T14 long_null-err=94",
+    "T14 long_after=5-err=0",
+    "T15 long_empty-err=0",
+    "T15 long_after=0-err=0",
+    "T16 str_null-err=94",
+    "T16 str_after=z-err=0",
+    "T17 long_abc-err=13",
+    "T17 long_after=12-err=0")
+    Test-Vbp 'b203_typed_elem_write' "$Tests\b203_typed_elem_write\B203Res.vbp" $b203Needles
+    Test-Vbp 'b203_typed_elem_write_x86' "$Tests\b203_typed_elem_write\B203Res.vbp" $b203Needles -Arch "x86"
+    # §11.179 第一百九十六刀: 数组装进 Variant 是**副本**（改前共用一枚描述符）。
+    # 真机读数: .temp/k196p/p230.txt。T1 写槽源不动 / T2 写源槽不动 / T3 Variant→Variant 各持一份 /
+    # T4 Variant() 数组逐元素另拷 / T5 String() 数组 BSTR 另分配 / T6 源被 ReDim 后槽留旧界旧值 /
+    # T7 槽换档后标签跟着换 / T8 界与身份照旧。背账: 未分配数组装箱的 VarType（真机 8195，本仓 8204）。
+    $b204Needles = @(
+    "T1 slot=99 src=11",
+    "T2 src=55 slot=11",
+    "T3 r1=11 r2=77",
+    "T4 slot=88 src=7",
+    "T5 slot=bb src=aa",
+    "T6 src_ub=9 slot_ub=2 slot0=11",
+    "T7 vt=8200 tn=String()",
+    "T8 isarr=True vt=8195 lb=0 ub=2")
+    Test-Vbp 'b204_variant_array_copy' "$Tests\b204_variant_array_copy\B204Res.vbp" $b204Needles
+    Test-Vbp 'b204_variant_array_copy_x86' "$Tests\b204_variant_array_copy\B204Res.vbp" $b204Needles -Arch "x86"
+    # §11.180 第一百九十七刀: **未分配**数组（`Dim x()` 未 ReDim / Erase 之后）装进 Variant。
+    # 真机 .temp/k197p/p233.txt: 标签按**声明**那一档（Long 8195 / String 8200 / Double 8197 /
+    # Currency 8198 / Boolean 8203 / Byte 8209 / Variant 8204 / Object 8201），UBound/LBound 抛 9；
+    # Erase 之后同形；装箱后 ReDim 源，槽的标签与界不变。
+    # 刻意不钉: Date()（真机 8199/"Date()"，本仓 8197/"Double()"，§B159）与 Object() 的 UBound
+    # （真机 -1 且不报错，本仓 9）。
+    $b205Needles = @(
+    "T1 long vt=8195 isarr=True tn=Long() ub=9 lb=9",
+    "T2 str vt=8200 tn=String() ub=9",
+    "T3 dbl vt=8197 tn=Double() ub=9",
+    "T4 cur vt=8198 tn=Currency() ub=9",
+    "T5 bool vt=8203 tn=Boolean() ub=9",
+    "T6 byte vt=8209 tn=Byte() ub=9",
+    "T7 variant vt=8204 tn=Variant() ub=9",
+    "T8 object vt=8201 tn=Object()",
+    "T9 erased vt=8195 tn=Long() ub=9",
+    "T10 srcredim vt=8195 isarr=True ub=9",
+    "T11 overwrite vt=2 val=5")
+    Test-Vbp 'b205_unalloc_array_box' "$Tests\b205_unalloc_array_box\B205Res.vbp" $b205Needles
+    Test-Vbp 'b205_unalloc_array_box_x86' "$Tests\b205_unalloc_array_box\B205Res.vbp" $b205Needles -Arch "x86"
+    # §11.181 第一百九十八刀: **Date 元素档**。元素枚举里补 vb6_sa_date（与 vb6_sa_double
+    # 同宽同布局，只差标签），于是 VarType 8199 / TypeName "Date()" / 元素 7 / "Date" 全对上。
+    # 真机 .temp/k198p/p234.txt 与夹具同一批读数（D1..D13 逐行相同）。
+    # 刻意不钉两格（见 §11.181 第五节）: Erase 之后 VarType/TypeName 走「谓词实参」那一站，
+    # 仍答 8204/"Variant()"（.temp/k198p/p236.txt）；String→Date 隐式转换（.temp/k198p/p235.txt）。
+    $b206Needles = @(
+    "D1 unalloc vt=8199 isarr=True tn=Date()",
+    "D2 alloc vt=8199 tn=Date() lb=0 ub=2",
+    "D3 elem vt=7 tn=Date dbl=43832.6278356481",
+    "D4 num vt=7 tn=Date dbl=45000.5",
+    "D5 box vt=7 tn=Date dbl=45000.5",
+    "D6 arr vt=8199 tn=Date() isarr=True lb=0 ub=2",
+    "D7 aftererase vt=8199 tn=Date() ub=2",
+    "D8 literal vt=7 tn=Date dbl=44259",
+    "D9 each vt=7 tn=Date",
+    "D10 scalar vt=7 tn=Date dbl=36525.9999884259",
+    "D11 back vt=7 tn=Date dbl=38020.2125810185",
+    "D12 pres vt=8199 tn=Date() ub=3 dbl=39606",
+    "D13 tovar dbl=39606")
+    Test-Vbp 'b206_date_elem_array' "$Tests\b206_date_elem_array\B206Res.vbp" $b206Needles
+    Test-Vbp 'b206_date_elem_array_x86' "$Tests\b206_date_elem_array\B206Res.vbp" $b206Needles -Arch "x86"
+    # §11.182 第一百九十九刀: **谓词实参站**的数组标签。
+    # 九枚只读谓词 (VarType/TypeName/IsArray/…) 的实参站以前对裸数组名落 _Generic 的 C 指针
+    # 一档, 未分配/Erase 之后一律答 8204/"Variant()"; 模块级 Date 数组更糟 —— 发
+    # vb6_VariantDate(md) (C2440, 编不过)。改法是装箱站接一枚「带档但不深拷」的借用口。
+    # 真机 .temp/k199p/p238.txt (局部/模块级 × Long/Date/String/Byte/Variant, 一维)
+    # 与 p238b.txt (多维) 同批读数, 逐行相同。
+    # 刻意不钉: Erase 之后**多维**的 UBound/LBound (C3 答 0/err=0, 真机抛 9 —— 不经装箱站)。
+    $b207Needles = @(
+    "L1 vt=8195 tn=Long() isa=True err=0",
+    "L2 vt=8199 tn=Date() isa=True err=0",
+    "L3 vt=8200 tn=String() isa=True err=0",
+    "L4 vt=8209 tn=Byte() isa=True err=0",
+    "L5 vt=8204 tn=Variant() isa=True err=0",
+    "M1 vt=8195 tn=Long() isa=True err=0",
+    "M2 vt=8199 tn=Date() isa=True err=0",
+    "M3 vt=8200 tn=String() isa=True err=0",
+    "M4 vt=8195 tn=Long() isa=True err=0",
+    "M5 vt=8204 tn=Variant() isa=True err=0",
+    "E1 vt=8195 tn=Long() isa=True err=0",
+    "E1 ub err=9",
+    "E2 vt=8195 tn=Long() isa=True err=0",
+    "A1 vt=8195 tn=Long() isa=True err=0",
+    "A1 ub=1 err=0",
+    "N1 vt=8195 tn=Long() isa=True err=0",
+    "N2 vt=8199 tn=Date() isa=True err=0",
+    "N3 vt=8200 tn=String() isa=True err=0",
+    "N4 vt=8195 tn=Long() isa=True err=0",
+    "N5 vt=8195 tn=Long() isa=True err=0")
+    Test-Vbp 'b207_pred_array_tag' "$Tests\b207_pred_array_tag\B207Res.vbp" $b207Needles
+    Test-Vbp 'b207_pred_array_tag_x86' "$Tests\b207_pred_array_tag\B207Res.vbp" $b207Needles -Arch "x86"
+    # §11.183 第二百刀: **多维数组的 UBound/LBound** —— 载体与维号同一套错误口径。
+    # 真机 .temp/k200p/p239.txt（VB6Mini /make）：未分配 / Erase 之后的多维数组、维号越界
+    # （3 / 0 / -1）、以及 1D 上的 dim≠1 一律抛 9。改前 C3 这 19 行全部 err=0。
+    # 顺带修掉一处发码错配：同一过程里出现过 UBound(b,2) 时，scanNDArraysInExpr 按名字
+    # 把同名的 1D 数组也发成 ND 版；改后 ND 入口先认 1D 描述符（按自己的秩答）。
+    $b208Needles = @(
+    "N1 ub err=9",
+    "N1 lb err=9",
+    "N1 ub2 err=9",
+    "N2 ub1=2 err=0",
+    "N2 lb1=1 err=0",
+    "N2 ub2=3 err=0",
+    "N2 lb2=1 err=0",
+    "N2 ub0d=2 err=0",
+    "N3 ub3 err=9",
+    "N3 lb3 err=9",
+    "N3 ub0 err=9",
+    "N3 ubm1 err=9",
+    "N4 ub err=9",
+    "N4 lb err=9",
+    "N4 ub2 err=9",
+    "N5 ub=4 err=0",
+    "N5 ub2 err=9",
+    "N5 lb2 err=9",
+    "N5 ub0 err=9")
+    Test-Vbp 'b208_nd_bounds' "$Tests\b208_nd_bounds\B208Res.vbp" $b208Needles
+    Test-Vbp 'b208_nd_bounds_x86' "$Tests\b208_nd_bounds\B208Res.vbp" $b208Needles -Arch "x86"
+    # §11.186 第二百零三刀: **纯时间形日期字面量** `#h:mm:ss AM/PM#`。
+    # 真机 .temp/k202p/p247.txt（11 行）。改前 C3 在**词法**就把 `#12:00:00 PM#`
+    # 当成文件号 `#12` 切下去（判据只认 `/` 与 `-`），后头那串成为垃圾 token。
+    # 解析侧 foldDateLiteralToOADate 本就支持纯时间形，缺的只是词法那一格。
+    $b210Needles = @(
+    "T1 isdate=True err=0",
+    "T2 fmt=12:00:00 err=0",
+    "T3 cdbl=0.5 err=0",
+    "T4 fmt=13:05:00 err=0",
+    "T5 fmt=00:30:00 err=0",
+    "T6 fmt=23:59:59 err=0",
+    "T7 datepart=1899-12-30 err=0",
+    "T8 cmp=True err=0",
+    "T9 cdate=12:00:00 err=0",
+    "T10 cdbl=0 err=0",
+    "T11 fmt=13:02:03 err=0")
+    Test-Vbp 'b210_time_literal' "$Tests\b210_time_literal\B210Res.vbp" $b210Needles
+    Test-Vbp 'b210_time_literal_x86' "$Tests\b210_time_literal\B210Res.vbp" $b210Needles -Arch "x86"
+    # §11.183 第二百刀: String→Date 的隐式转换 (赋值站)。
+    # 真机 `.temp/k200p/p241.txt` (VB6Mini /make) 八行逐字：字面量 / 数组元素 / String 变量 /
+    # 元素取变量 / CDate 五条都答 44259 err=0；非法文本两条保住旧值 45000 并抛 13。
+    # 修前数组元素那一形发裸 BSTR 进 double 槽 (cl C2440, 无 exe)，三种形态还各报一条假 VB3003。
+    $b208Needles = @(
+    "S1 d=44259 err=0",
+    "S2 d=44259 err=0",
+    "S3 d=44259 err=0",
+    "S4 d=44259 err=0",
+    "S5 d=44259 err=0",
+    "S6 d=45000 err=13",
+    "S7 d=45000 err=13",
+    "S8 vt=7 tn=Date")
+    Test-Vbp 'b208_string_to_date' "$Tests\b208_string_to_date\B208Res.vbp" $b208Needles
+    Test-Vbp 'b208_string_to_date_x86' "$Tests\b208_string_to_date\B208Res.vbp" $b208Needles -Arch "x86"
+    # §11.184 第二百零一刀: Date 元素的身份与**秩**无关 (多维那一形)。
+    # 真机 .temp/k201p/p242.txt + p243.txt (VB6Mini /make): 2D/3D 静态元素与 ReDim 出来的
+    # 2D 元素都按日期折算 (44259/44687/45115 err=0)，非法文本抛 13 保住旧值 (45000 / 0)；
+    # VarType 四档 (标量/1D动态/1D静态/2D静态) 全答 7/Date。
+    # 修前多维那一形发裸 BSTR 进 double 槽 (cl C2440, 无 exe)，装箱那站答 5/Double。
+    $b209Needles = @(
+    "S1 d=44259 err=0",
+    "S2 d=44259 err=0",
+    "S3 d=44687 err=0",
+    "S4 d=45115 err=0",
+    "S5 d=45000 err=13",
+    "S6 d=0 err=13",
+    "T1 scalar vt=7 tn=Date",
+    "T2 1d-dyn vt=7 tn=Date",
+    "T3 1d-sta vt=7 tn=Date",
+    "T4 2d-sta vt=7 tn=Date")
+    Test-Vbp 'b209_nd_date_elem' "$Tests\b209_nd_date_elem\B209Res.vbp" $b209Needles
+    Test-Vbp 'b209_nd_date_elem_x86' "$Tests\b209_nd_date_elem\B209Res.vbp" $b209Needles -Arch "x86"
+    # §11.187 第二百零四刀: Date 数组住在 UDT 里那一形 (`u.dt(0) = "2021-03-04"`)。
+    # 真机 .temp/k204p/p244.txt (VB6Mini /make) 八行: 1D/2D 成员元素都按日期折算
+    # (44259/44259/44687/44259 err=0)、非法文本抛 13 保住旧值 (45000 / 0)、
+    # VarType 两档全答 7/Date。修前六个赋值点全是裸 BSTR 进 double 槽 (cl C2440, 无 exe)。
+    $b211Needles = @(
+    "U1 d=44259 err=0",
+    "U2 d=44259 err=0",
+    "U3 d=44687 err=0",
+    "U4 d=44259 err=0",
+    "U5 d=45000 err=13",
+    "U6 d=0 err=13",
+    "U7 vt=7 tn=Date",
+    "U8 vt=7 tn=Date")
+    Test-Vbp 'b211_udt_date_elem' "$Tests\b211_udt_date_elem\B211Res.vbp" $b211Needles
+    Test-Vbp 'b211_udt_date_elem_x86' "$Tests\b211_udt_date_elem\B211Res.vbp" $b211Needles -Arch "x86"
+    # §11.188 第二百零五刀: 右值是 **Variant** 的 Date 赋值站。
+    # 真机 .temp/k205p/p245.txt (VB6Mini /make) 九行: 装文本日期答 44259、装数字答 45000、
+    # 装 "abc" 抛 13 保住旧值 (45000)、装 Date 答 44259 且 vt=7、装 Empty 答 0、
+    # 装 Null 抛 94 保住旧值。改前一律 vb6_VariantToDouble: 文本被当数字答 2021，
+    # "abc" 与 Null 静默答 0 且 Err=0 —— 错读数而不报错。
+    $b212Needles = @(
+    "V1 d=44259 err=0",
+    "V2 d=44259 err=0",
+    "V3 d=45000 err=0",
+    "V4 d=45000 err=0",
+    "V5 d=45000 err=13",
+    "V6 d=45000 err=13",
+    "V7 d=44259 err=0 vt=7",
+    "V8 d=0 err=0",
+    "V9 d=45000 err=94")
+    Test-Vbp 'b212_variant_to_date' "$Tests\b212_variant_to_date\B212Res.vbp" $b212Needles
+    Test-Vbp 'b212_variant_to_date_x86' "$Tests\b212_variant_to_date\B212Res.vbp" $b212Needles -Arch "x86"
+    # §11.189 第二百零六刀: Variant 右值还有第二个载体形 —— 调用的返回值。
+    # 真机 .temp/k206p/p246.txt 九行与局部变量那一组逐档相同; 改前一律 vb6_VariantToDouble(调用):
+    # 文本日期答 2021、"abc" 与 Null 静默答 0 且 Err=0。
+    $b213Needles = @(
+    "W1 d=44259 err=0",
+    "W2 d=44259 err=0",
+    "W3 d=45000 err=0",
+    "W4 d=45000 err=13",
+    "W5 d=45000 err=13",
+    "W6 d=44259 err=0",
+    "W7 d=0 err=0",
+    "W8 d=45000 err=94",
+    "W9 vt=8 tn=String")
+    Test-Vbp 'b213_variant_call_to_date' "$Tests\b213_variant_call_to_date\B213Res.vbp" $b213Needles
+    Test-Vbp 'b213_variant_call_to_date_x86' "$Tests\b213_variant_call_to_date\B213Res.vbp" $b213Needles -Arch "x86"
+    # §11.190 第二百零七刀: Date 与 String 相比 —— 折成日期序列比数值, 不比格式化文本。
+    # 真机 .temp/k207p/p248.txt 七行; 改前 Y2/Y3 答 0、Y7 答 1、Y5 不报错、Y6 主语被截成 int32_t。
+    $b214Needles = @(
+    "Y1 gt=1 err=0",
+    "Y2 eq=1 err=0",
+    "Y3 lt=1 err=0",
+    "Y4 rev=1 err=0",
+    "Y5 bad=1 err=13",
+    "Y6 sel=1 err=0",
+    "Y7 time=0 err=0")
+    Test-Vbp 'b214_date_string_compare' "$Tests\b214_date_string_compare\B214Res.vbp" $b214Needles
+    Test-Vbp 'b214_date_string_compare_x86' "$Tests\b214_date_string_compare\B214Res.vbp" $b214Needles -Arch "x86"
+    # §11.191 第二百零八刀: Date 与 Variant 相比 —— 文本按日期解、Null 参与则全假。
+    # 真机 .temp/k208p/p249.txt 八行; 改前 Date 被装成 VT_R8 ⇒ Z1/Z2/Z8 答 0, Null 按 0 解包 ⇒ Z5 答 1。
+    $b215Needles = @(
+    "Z1 gt=1 err=0",
+    "Z2 eq=1 err=0",
+    "Z3 num=0 err=0",
+    "Z4 bad=0 err=0",
+    "Z5 null=0 err=0",
+    "Z6 empty=1 err=0",
+    "Z7 elem=1 err=0",
+    "Z8 rev=1 err=0")
+    Test-Vbp 'b215_date_variant_compare' "$Tests\b215_date_variant_compare\B215Res.vbp" $b215Needles
+    Test-Vbp 'b215_date_variant_compare_x86' "$Tests\b215_date_variant_compare\B215Res.vbp" $b215Needles -Arch "x86"
+    # §11.192 第二百零九刀: Select Case 的标签是 Variant 槽（主语 Date）/ 主语是 Variant 槽（标签日期字面量）。
+    # 真机 .temp/k209p/p250.txt + p251.txt 十三行; 改前主语被截成 int32_t / Variant 主语走 ToLong。
+    $b216Needles = @(
+    "A1 hit err=0",
+    "A2 else err=0",
+    "A3 hit err=13",
+    "A4 hit err=94",
+    "A5 hit err=0",
+    "A6 hit err=0",
+    "A7 hit err=0",
+    "A8 else err=0",
+    "B1 hit err=0",
+    "B2 else err=0",
+    "B3 hit err=0",
+    "B4 else err=0",
+    "B5 hit err=0")
+    Test-Vbp 'b216_select_variant_label_date' "$Tests\b216_select_variant_label_date\B216Res.vbp" $b216Needles
+    Test-Vbp 'b216_select_variant_label_date_x86' "$Tests\b216_select_variant_label_date\B216Res.vbp" $b216Needles -Arch "x86"
+    # §11.193 第二百一十刀: Select Case 的串主语 × Date 标签 —— 标签先折成 VB6 短日期文本再按串比。
+    # 真机 .temp/k210p/p252.txt + p253.txt 十一行; 改前根本编不过 (vb6_StrCmp(BSTR, 44259.0))。
+    $b217Needles = @(
+    "S1 else err=0",
+    "S4 else err=0",
+    "S6 else err=0",
+    "T1 hit err=0",
+    "T2 else err=0",
+    "T3 hit err=0",
+    "T4 hit err=0",
+    "T5 else err=0",
+    "U1 hit err=0",
+    "U2 else err=0",
+    "U3 else err=0",
+    "U4 else err=0")
+    Test-Vbp 'b217_string_select_date_label' "$Tests\b217_string_select_date_label\B217Res.vbp" $b217Needles
+    Test-Vbp 'b217_string_select_date_label_x86' "$Tests\b217_string_select_date_label\B217Res.vbp" $b217Needles -Arch "x86"
+    # §11.194 第二百一十一刀: Option Compare Text 与 Date 标签共存 —— C3 本来就对, 入账守形。
+    # 真机 .temp/k211p/p256.txt 五行。
+    $b218Needles = @(
+    "V1 hit err=0",
+    "V2 else err=0",
+    "V3 hit err=0",
+    "V4 hit err=0",
+    "V5 else err=0")
+    Test-Vbp 'b218_octext_date_label' "$Tests\b218_octext_date_label\B218Res.vbp" $b218Needles
+    Test-Vbp 'b218_octext_date_label_x86' "$Tests\b218_octext_date_label\B218Res.vbp" $b218Needles -Arch "x86"
+    # §11.195 第二百一十二刀: Select Case 的**主语**是 Date 数组元素 / UDT 成员。
+    # 真机 .temp/k212p/p259.txt 五行; 改前 inferExprType 答 Variant ⇒ 走串承载 ⇒ C2440。
+    $b219Needles = @(
+    "E1 hit err=0",
+    "E2 hit err=0",
+    "E3 hit err=0",
+    "E4 hit err=0",
+    "E5 hit err=0")
+    Test-Vbp 'b219_date_subject_elem' "$Tests\b219_date_subject_elem\B219Res.vbp" $b219Needles
+    Test-Vbp 'b219_date_subject_elem_x86' "$Tests\b219_date_subject_elem\B219Res.vbp" $b219Needles -Arch "x86"
+    # §11.196 第二百一十三刀: Select Case 的主语是日期内建 (Now/Date/DateSerial/DateValue/...)。
+    # 真机 .temp/k213p/p260.txt + p261.txt + p262.txt 十四行 (H4 因 CStr(Now) 另欠，不钉)。
+    $b220Needles = @(
+    "F1 hit err=0",
+    "F2 hit err=0",
+    "F3 hit err=0",
+    "F4 hit err=0",
+    "G1 hit err=0",
+    "G2 hit err=0",
+    "G3 hit err=0",
+    "G4 else err=0",
+    "G5 hit err=0",
+    "H1 else err=0",
+    "H2 hit err=0",
+    "H3 hit err=0",
+    "H5 hit err=0",
+    "H6 hit err=0")
+    Test-Vbp 'b220_date_builtin_subject' "$Tests\b220_date_builtin_subject\B220Res.vbp" $b220Needles
+    Test-Vbp 'b220_date_builtin_subject_x86' "$Tests\b220_date_builtin_subject\B220Res.vbp" $b220Needles -Arch "x86"
+    # §11.197 第二百一十四刀: CStr(零参日期内建) 交短日期/时间**文本**而不是裸序列号。
+    # 真机 .temp/k214p/P267.bas -> p267.txt 十二格全 True; 改前 CStr(Now) 发成
+    # vb6_CStr(vb6_VariantFromValue(vb6_Now())) (VT_R8) ⇒ 打出 "46353.4325925926"。
+    # 只钉区域无关格 (含 "/" 与 ":" / CDate 可解析 / 往返同一瞬时 / 长度), 不钉文本。
+    $b221Needles = @(
+    "W1 len=True",
+    "W2 slash=True",
+    "W3 colon=True",
+    "W4 isdate=True",
+    "W5 str=True",
+    "W6 round=True",
+    "X1 isdate=True",
+    "X2 len=True",
+    "X3 nocolon=True",
+    "Y1 colon=True",
+    "Y2 len=True",
+    "Y3 diff=True")
+    Test-Vbp 'b221_cstr_now_date' "$Tests\b221_cstr_now_date\B221Res.vbp" $b221Needles
+    Test-Vbp 'b221_cstr_now_date_x86' "$Tests\b221_cstr_now_date\B221Res.vbp" $b221Needles -Arch "x86"
+    # §11.198 第二百一十五刀: general date 的文本形状 —— 日期部分为零 (序列 0..1) 只给时间,
+    # 时间部分为零只给日期。真机 .temp/k215p/P270.bas -> p270.txt 二十一格全 True;
+    # 改前 CStr(TimeSerial(12,30,0)) 打 "1899/12/30 12:30:00" (P268 的 D3/D5)。
+    # 同样只钉区域无关格 (含 "/" / 含 ":" / IsDate / VarType / 长度)。
+    $b222Needles = @(
+    "A1 colon=True",
+    "A2 noslash=True",
+    "A3 isdate=True",
+    "A4 len=True",
+    "B1 slash=True",
+    "B2 nocolon=True",
+    "C1 noslash=True",
+    "C2 colon=True",
+    "C3 len=True",
+    "D1 slash=True",
+    "D2 nocolon=True",
+    "E1 noslash=True",
+    "E2 colon=True",
+    "G1 slash=True",
+    "G2 nocolon=True",
+    "H1 noslash=True",
+    "H2 colon=True",
+    "K1 slash=True",
+    "K2 nocolon=True",
+    "V1 vt=True",
+    "V2 vt=True")
+    Test-Vbp 'b222_time_general_date' "$Tests\b222_time_general_date\B222Res.vbp" $b222Needles
+    Test-Vbp 'b222_time_general_date_x86' "$Tests\b222_time_general_date\B222Res.vbp" $b222Needles -Arch "x86"
+    # §11.199 第二百一十六刀: 「日期部分为零」的窗口是 (−1,1)（向零截断为 0），不是 [0,1)；
+    # Print # 那一站 (vb6_FileDateText) 有自己的一份同规则窗口。真机 .temp/k216p/P272.bas ->
+    # p272.txt 十七格全 True; 改前 CStr(CDate(-0.5)) 打 "1899/12/30 12:00:00" (P271 的 N1/N3/N8)。
+    $b223Needles = @(
+    "A1 noslash=True",
+    "A2 colon=True",
+    "A3 noslash=True",
+    "A4 colon=True",
+    "A5 noslash=True",
+    "B1 slash=True",
+    "B2 colon=True",
+    "C1 slash=True",
+    "C2 colon=True",
+    "C3 noslash=True",
+    "D1 slash=True",
+    "D2 nocolon=True",
+    "E1 slash=True",
+    "F1 colon=True",
+    "G1 noslash=True",
+    "G2 slash=True",
+    "G3 colon=True")
+    Test-Vbp 'b223_negative_serial_text' "$Tests\b223_negative_serial_text\B223Res.vbp" $b223Needles
+    Test-Vbp 'b223_negative_serial_text_x86' "$Tests\b223_negative_serial_text\B223Res.vbp" $b223Needles -Arch "x86"
+    # §11.200 第二百一十七刀: Write # 的 #...# 文本 —— 时间部分为零就整段不写。
+    # 真机 .temp/k217p/P273.bas -> p273w.txt / P274.bas -> p274.txt 十四格全 True;
+    # 改前 CDate(0) 写成 "#1899-12-30 00:00:00#" (无谓的 " 00:00:00")。
+    # Write # 是 ISO 形状, 格本身与区域无关 (只钉含 ":" / 长度 / 两端 #)。
+    $b224Needles = @(
+    "A1 nocolon=True",
+    "A2 len=True",
+    "A3 hash=True",
+    "B1 colon=True",
+    "B2 len=True",
+    "B3 hash=True",
+    "C1 nocolon=True",
+    "C2 len=True",
+    "D1 colon=True",
+    "D2 hash=True",
+    "E1 nocolon=True",
+    "E2 len=True",
+    "F1 noslash=True",
+    "F2 colon=True")
+    Test-Vbp 'b224_write_date_time_zero' "$Tests\b224_write_date_time_zero\B224Res.vbp" $b224Needles
+    Test-Vbp 'b224_write_date_time_zero_x86' "$Tests\b224_write_date_time_zero\B224Res.vbp" $b224Needles -Arch "x86"
+    # §11.201 第二百一十八刀: 零日判据跟着四入走 —— 时间四入到 24:00 就进位一天。
+    # 真机 .temp/k218p/P275.bas -> p275{p,w,c}.txt / P276.bas -> p276.txt 二十格全 True;
+    # 改前 CStr(CDate(±0.9999999)) 给 "0:00:00"、Print # 给 "23:59:59 "。
+    $b225Needles = @(
+    "C1 slash=True",
+    "C2 nocolon=True",
+    "C3 slash=True",
+    "C4 noslash=True",
+    "C5 colon=True",
+    "C6 noslash=True",
+    "G1 slash=True",
+    "G2 nocolon=True",
+    "G3 slash=True",
+    "G4 nocolon=True",
+    "P1 noslash=True",
+    "P2 colon=True",
+    "P3 slash=True",
+    "P4 nocolon=True",
+    "P5 slash=True",
+    "W1 nocolon=True",
+    "W2 len=True",
+    "W3 nocolon=True",
+    "W4 colon=True",
+    "W5 len=True")
+    Test-Vbp 'b225_boundary_carry' "$Tests\b225_boundary_carry\B225Res.vbp" $b225Needles
+    Test-Vbp 'b225_boundary_carry_x86' "$Tests\b225_boundary_carry\B225Res.vbp" $b225Needles -Arch "x86"
+    # §11.202 第二百一十九刀: DateAdd 的日期半与时间半必须问同一句 splitter。
+    # 真机 .temp/k219p/P277.bas / P278.bas / P279.bas 全格一致; 改前
+    # DateAdd("s",1,CDate(44259.9999999)) 给 2021/3/4 0:00:01 (少一整天)。
+    # 格都是整数读数 + 含 "/" / 含 ":", 与区域无关。
+    $b226Needles = @(
+    "D1 day=5",
+    "D2 hour=0",
+    "A1 day=5",
+    "A2 hour=0",
+    "A3 sec=1",
+    "A4 day=31",
+    "A5 sec=1",
+    "A6 sec=59",
+    "A7 day=4",
+    "A8 sec=0",
+    "A9 min=1",
+    "B1 day=5",
+    "B2 sec=1",
+    "B3 year=1899",
+    "B4 day=30",
+    "B5 sec=1",
+    "C1 slash=True",
+    "C2 colon=True",
+    "C3 slash=True")
+    Test-Vbp 'b226_dateadd_carry' "$Tests\b226_dateadd_carry\B226Res.vbp" $b226Needles
+    Test-Vbp 'b226_dateadd_carry_x86' "$Tests\b226_dateadd_carry\B226Res.vbp" $b226Needles -Arch "x86"
+    # §11.203 第二百二十刀: DateDiff / DatePart 的「哪一天」走同一句 splitter。
+    # 真机 .temp/k220p/P280.bas -> p280.txt / P281.bas -> p281.txt 二十格全同;
+    # 改前 DateDiff("d",…)=1、DatePart("d",…)=4（裸截断落在前一天）。
+    $b227Needles = @(
+    "A1 day=6",
+    "A2 month=4",
+    "A3 day=5",
+    "A4 year=2022",
+    "A5 hour=23",
+    "A6 min=59",
+    "B1 diff=0",
+    "B2 diff=0",
+    "B3 diff=0",
+    "B4 diff=0",
+    "B5 diff=0",
+    "C1 d=5",
+    "C2 h=0",
+    "C3 n=0",
+    "C4 s=0",
+    "C5 m=3",
+    "C6 y=2021",
+    "D1 slash=True",
+    "D2 nocolon=True",
+    "E1 wd=6",
+    "E2 wd=5",
+    "E3 wd=1",
+    "E4 wd=6")
+    Test-Vbp 'b227_part_diff_carry' "$Tests\b227_part_diff_carry\B227Res.vbp" $b227Needles
+    Test-Vbp 'b227_part_diff_carry_x86' "$Tests\b227_part_diff_carry\B227Res.vbp" $b227Needles -Arch "x86"
+    # §11.204 第二百二十一刀: Int/Fix 在 Date 实参上保持 Date 身份。
+    # 真机 .temp/k221p/P283/P284/P285/P286 全格一致; 改前 VarType(Int(t))=5、
+    # CStr(Int(t))="44259"、IsDate(Int(t))=False。
+    $b228Needles = @(
+    "F1=7",
+    "F2=7",
+    "F3=5",
+    "F4=7",
+    "G1 slash=True",
+    "G2 nocolon=True",
+    "G3 day=29",
+    "G4 day=29",
+    "G5 day=28",
+    "H1=[2]",
+    "H2=[-3]",
+    "H3=[-2]",
+    "H4=[44259]",
+    "H5 slash=True",
+    "I1=True",
+    "I2=False",
+    "J1=4",
+    "J2=0",
+    "K1 slash=True",
+    "K2 nocolon=True",
+    "K3=[88518]",
+    "K4 colon=True")
+    Test-Vbp 'b228_int_fix_date' "$Tests\b228_int_fix_date\B228Res.vbp" $b228Needles
+    Test-Vbp 'b228_int_fix_date_x86' "$Tests\b228_int_fix_date\B228Res.vbp" $b228Needles -Arch "x86"
+    # §11.205 第二百二十二刀: Abs / Round 也保持 Date 身份。
+    # 真机 .temp/k222p/P288 / P289 全格一致; 改前 VarType(Abs(t))=5、CStr(Round(t,0))="44260"。
+    $b229Needles = @(
+    "E1=7",
+    "E2=7",
+    "E3=7",
+    "E4=7",
+    "E5=5",
+    "E6=5",
+    "F1 slash=True",
+    "F2 colon=True",
+    "F3 slash=True",
+    "F4 nocolon=True",
+    "F5=5",
+    "F6=12",
+    "F7=[2.5]",
+    "G1=3",
+    "G2=[44260]",
+    "G3=6",
+    "G4 err=6")
+    Test-Vbp 'b229_abs_round_date' "$Tests\b229_abs_round_date\B229Res.vbp" $b229Needles
+    Test-Vbp 'b229_abs_round_date_x86' "$Tests\b229_abs_round_date\B229Res.vbp" $b229Needles -Arch "x86"
+    # §11.206 第二百二十三刀: Round 半到偶（银行家四入）+ numdecimalplaces 0..22。
+    # 真机 .temp/k223p/P296 全格一致; 改前是 C 的 round()（半值向外）+ 无位域门。
+    $b230Needles = @(
+    "R1=[0]",
+    "R2=[2]",
+    "R3=[4]",
+    "R4=[0] len=1",
+    "R5=[-2]",
+    "R6=[0.12]",
+    "R7=[0.38]",
+    "R8=[2.68]",
+    "R9=[1]",
+    "RA=[1.234]",
+    "RB=[0]",
+    "RC=[0.2]",
+    "RD=[1236]",
+    "RE=[3]",
+    "RF=[2]",
+    "RG=[2]",
+    "S1 err=5",
+    "S2 err=5",
+    "S3 err=0 v=[1.5]")
+    Test-Vbp 'b230_round_banker' "$Tests\b230_round_banker\B230Res.vbp" $b230Needles
+    Test-Vbp 'b230_round_banker_x86' "$Tests\b230_round_banker\B230Res.vbp" $b230Needles -Arch "x86"
+    # §11.207 第二百二十四刀: Abs/Int/Fix/Round 的返回子类型 = 实参子类型。
+    # 真机 .temp/k224p/P298/P300/P302 全格一致。变体载体那一列只钉 Int/Fix
+    # （Round 的载体出口是下一刀的账，本轮不钉）。
+    $b231Needles = @(
+    "S1=2346175",
+    "S2=2346175",
+    "S3=2346175",
+    "S4=2346175",
+    "T1=222",
+    "T2=[-1]",
+    "U1=77",
+    "V1=33",
+    "V2=1717",
+    "V3=22",
+    "V4=11",
+    "V5=44",
+    "W1=[-5][-5]",
+    "W2=[70000][2]")
+    Test-Vbp 'b231_num_kind' "$Tests\b231_num_kind\B231Res.vbp" $b231Needles
+    Test-Vbp 'b231_num_kind_x86' "$Tests\b231_num_kind\B231Res.vbp" $b231Needles -Arch "x86"
+    # §11.208 第二百二十五刀: Round 的**变体载体**出口（Round(v) 保载体子类型）。
+    # 真机 .temp/k224p/P298(vI..vN) / P300(V1..V7 第三列) / P304 全格一致。
+    $b232Needles = @(
+    "N1=2/3",
+    "N2=3/70000",
+    "N3=4/2",
+    "N4=6/2",
+    "N5=17/7",
+    "N6=7/5",
+    "N7=2/-1",
+    "N8=2/0",
+    "N9=True/1",
+    "M1=2/2/2.5",
+    "M2=0",
+    "M3=2.68",
+    "M4=5/3",
+    "M5=-5/-5",
+    "K1=236")
+    Test-Vbp 'b232_round_carrier' "$Tests\b232_round_carrier\B232Res.vbp" $b232Needles
+    Test-Vbp 'b232_round_carrier_x86' "$Tests\b232_round_carrier\B232Res.vbp" $b232Needles -Arch "x86"
+    # §11.209 第二百二十六刀: Hex/Oct 的实参收窄 = CLng 那一档（先四入后进制 + 越界报 6）。
+    # 真机 .temp/k225p/P305/P306/P307 全格一致。
+    $b233Needles = @(
+    "H1=ACE4",
+    "H3=ACE4",
+    "H5=ACE0",
+    "H7=2",
+    "H8=2",
+    "H10=4",
+    "H11=FFFFFFFE",
+    "H12=2",
+    "H13=2",
+    "H15=ACE4",
+    "H16=2",
+    "H17=2",
+    "H18=10",
+    "H19=0",
+    "H20=True",
+    "H21=FFFFFFFE",
+    "H22=FFFFFFFF",
+    "H23=7FFFFFFF",
+    "O1=126344",
+    "O2=126343",
+    "O6=37777777776",
+    "O9=126340",
+    "Y1=6/x",
+    "Y2=6/x",
+    "Y3=6/x",
+    "Y4=0/80000000")
+    Test-Vbp 'b233_hex_oct_narrow' "$Tests\b233_hex_oct_narrow\B233Res.vbp" $b233Needles
+    Test-Vbp 'b233_hex_oct_narrow_x86' "$Tests\b233_hex_oct_narrow\B233Res.vbp" $b233Needles -Arch "x86"
+    # §11.210 第二百二十七刀: Hex/Oct 的**答案宽度**跟载体档走（Byte 2 位 / Integer 4 位 / 其余 8 位）。
+    # 真机 .temp/k225p/P308/P309/P310 全格一致。
+    $b234Needles = @(
+    "W1=FF FFFF FFFFFFFF FFFF",
+    "W2=377 177777 37777777777 177777",
+    "W3=10 10 10",
+    "W4=0 0 0",
+    "W5=80 8000 80000000",
+    "W6=200 100000 20000000000",
+    "W7=FFFE FF FFFFFFFE",
+    "V1=2/FFFF",
+    "V2=17/FF",
+    "V3=3/FFFFFFFF",
+    "V4=11/FFFF",
+    "V5=177777",
+    "V6=377",
+    "V7=37777777777",
+    "V8=2 5",
+    "V9=FFFFFFFF 7",
+    "V10=FFFFFFFF 4",
+    "L1=1 9C40",
+    "L2=1 116100")
+    Test-Vbp 'b234_hex_oct_width' "$Tests\b234_hex_oct_width\B234Res.vbp" $b234Needles
+    Test-Vbp 'b234_hex_oct_width_x86' "$Tests\b234_hex_oct_width\B234Res.vbp" $b234Needles -Arch "x86"
+    # §11.211 第二百二十八刀: Sgn 没有变体位 —— Null ⇒ 94、文本非数值 ⇒ 13。
+    # 真机 .temp/k225p/P313/P314/P315 全格一致。
+    $b235Needles = @(
+    "G1=-99/94",
+    "G2=-99/94",
+    "G3=-99/94",
+    "G4=-99/94",
+    "G5=-99/13",
+    "G6=-99/13",
+    "G7=1/0",
+    "G8=-99/13",
+    "G9=-99/94",
+    "G10=1/0",
+    "G11=-1/0",
+    "N1=TrueTrueTrue",
+    "N2=0000",
+    "N3=-101/0")
+    Test-Vbp 'b235_sgn_null_gate' "$Tests\b235_sgn_null_gate\B235Res.vbp" $b235Needles
+    Test-Vbp 'b235_sgn_null_gate_x86' "$Tests\b235_sgn_null_gate\B235Res.vbp" $b235Needles -Arch "x86"
+    # §11.212 第二百二十九刀: 整枚数组进 Hex/Oct 的实参位 ⇒ 13，目标一字不动。
+    # 真机 .temp/k225p/P322 十二格逐行相同（x64 / x86）。
+    $b236Needles = @(
+    "H1=[keep]/13",
+    "H2=[keep]/13",
+    "H3=[keep]/13",
+    "H4=[keep]/13",
+    "H5=[keep]/13",
+    "H6=[FFFFFFFB]/0",
+    "H7=[FF]/0",
+    "H8=[keep]/13",
+    "H9=[keep]/13",
+    "H10=[177773]/0",
+    "H11=[FF]/0",
+    "H12=[FFFFFFFB]/0")
+    Test-Vbp 'b236_hex_oct_array_arg' "$Tests\b236_hex_oct_array_arg\B236Res.vbp" $b236Needles
+    Test-Vbp 'b236_hex_oct_array_arg_x86' "$Tests\b236_hex_oct_array_arg\B236Res.vbp" $b236Needles -Arch "x86"
+    # §11.213 第二百三十刀: Abs/Int/Fix 的整只槽实参在非变体面上一律严格
+    # （Null ⇒ 94、文本非数值 ⇒ 13），变体面仍保 Null。真机 .temp/k225p/P324 十八格。
+    $b237Needles = @(
+    "S1=[keep]/13",
+    "S2=[keep]/13",
+    "S3=[2.5]/0",
+    "S4=[keep]/94",
+    "S5=[0]/0",
+    "T1=[keep]/13",
+    "T2=[keep]/13",
+    "T3=[keep]/94",
+    "T4=[-2]/0",
+    "U1=[keep]/13",
+    "U2=[keep]/13",
+    "U3=[2.5]/0",
+    "U4=[keep]/94",
+    "V1=[keep]/13",
+    "V2=[keep]/13",
+    "V3=[n=2.5]/0",
+    "W1=[]/0/True",
+    "X1=[keep]/13")
+    Test-Vbp 'b237_abs_string_face' "$Tests\b237_abs_string_face\B237Res.vbp" $b237Needles
+    Test-Vbp 'b237_abs_string_face_x86' "$Tests\b237_abs_string_face\B237Res.vbp" $b237Needles -Arch "x86"
+    # §11.214 第二百三十一刀: 右值里一次 raise ⇒ 语句整条中止，Variant 目标一个字不写。
+    # 真机 .temp/k225p/P326 十四格逐行相同（x64 / x86）。
+    $b238Needles = @(
+    "Q1=[keep]/94/False",
+    "Q2=[keep]/13/False",
+    "Q3=[keep]/13/False",
+    "Q4=[keep]/13/False",
+    "Q5=[keep]/11/False",
+    "Q6=[keep]/13/False",
+    "Q7=[]/0/True",
+    "Q8=[keep]/13/False",
+    "Q9=[]/0/True",
+    "Q10=[2.5]/0/False",
+    "Q11=[keep]/94",
+    "Q12=[keep]/13",
+    "Q13=[keep]/11",
+    "Q14=[-99]/13")
+    Test-Vbp 'b238_variant_store_abort' "$Tests\b238_variant_store_abort\B238Res.vbp" $b238Needles
+    Test-Vbp 'b238_variant_store_abort_x86' "$Tests\b238_variant_store_abort\B238Res.vbp" $b238Needles -Arch "x86"
+    # §11.215 第二百三十二刀: CStr(<整只 Variant 槽>) 的 Null 面 —— 不论消费者是谁都是 94。
+    # 真机 .temp/k225p/P327（十七格）：V1/V5 变体目标 keep/94、D1/D4 Double 目标 -99/94、
+    # N1 Long 目标 -99/94、C1 拼接进 String keep/94、C2 Len 实参 keep/94、C3 拼接进变体
+    # keep/94；Empty/文本/数值那一批照旧（V2/V3/V4/D2/D3/N2/N3/S2）。
+    $b239Needles = @(
+    "V1=[keep]/94/False",
+    "V2=[]/0/False",
+    "V3=[x]/0",
+    "V4=[1.5]/0",
+    "V5=[keep]/94",
+    "D1=[-99]/94",
+    "D2=[-99]/13",
+    "D3=[2.5]/0",
+    "D4=[-99]/94",
+    "S1=[keep]/94",
+    "S2=[]/0",
+    "N1=[-99]/94",
+    "N2=[-99]/13",
+    "N3=[7]/0",
+    "C1=[keep]/94",
+    "C2=[keep]/94",
+    "C3=[keep]/94")
+    Test-Vbp 'b239_cstr_null_face' "$Tests\b239_cstr_null_face\B239Res.vbp" $b239Needles
+    Test-Vbp 'b239_cstr_null_face_x86' "$Tests\b239_cstr_null_face\B239Res.vbp" $b239Needles -Arch "x86"
+    # §11.216 第二百三十三刀: Hex/Oct 收到「文字档」的整只 Variant 槽。
+    # 真机 .temp/k225p/P328（十四格）：H1 "x" ⇒ keep/13、H3 "" ⇒ keep/13、H2 "12" ⇒ C、
+    # O2 "9" ⇒ 11、H4/L2 Null ⇒ Null（不报错）；S1/N1/C1 三个消费者也跟着 13。
+    $b240Needles = @(
+    "H1=[keep]/13/False",
+    "H2=[C]/0",
+    "H3=[keep]/13",
+    "H4=[]/0/True",
+    "H5=[D]/0",
+    "H6=[FFFF]/0",
+    "O1=[keep]/13",
+    "O2=[11]/0",
+    "S1=[keep]/13",
+    "N1=[-99]/13",
+    "N2=[-99]/13",
+    "C1=[keep]/13",
+    "L1=[keep]/13",
+    "L2=[]/0/True")
+    Test-Vbp 'b240_hex_oct_text' "$Tests\b240_hex_oct_text\B240Res.vbp" $b240Needles
+    Test-Vbp 'b240_hex_oct_text_x86' "$Tests\b240_hex_oct_text\B240Res.vbp" $b240Needles -Arch "x86"
+    # §11.217 第二百三十四刀: Err.Source / Err.Description 的「空串面」与「运行期 raise 面」。
+    # 真机 .temp/k225p/p329.txt（十格）：无错误时两者皆空；用户 Err.Raise 的源与描述原样保留；
+    # 运行期 13/11 的 Source 是**工程名**（真机 "P329"，本夹具 "B241Res"）、
+    # Description 是 "Type mismatch"/"Division by zero"。改前 C3 两格都是空串（raise 站点没源）。
+    $b241Needles = @(
+    "E1=[]/0",
+    "E2=[]/0",
+    "E3=[mySrc]/[myDesc]/5",
+    "E4=[]/[]/0",
+    "E7=13/[B241Res]/[Type mismatch]",
+    "E8=[]/[]/0",
+    "E9=11/[B241Res]/[Division by zero]",
+    "E10=0/0/0")
+    Test-Vbp 'b241_err_source_desc' "$Tests\b241_err_source_desc\B241Res.vbp" $b241Needles
+    Test-Vbp 'b241_err_source_desc_x86' "$Tests\b241_err_source_desc\B241Res.vbp" $b241Needles -Arch "x86"
+    # §11.218 第二百三十五刀: `Err.Source = v` / `Err.Description = v` 的写面。
+    # 真机 .temp/k226p/p330.txt（十格）：赋值只动那一格文本、Number 不动；
+    # `Err.Raise 5`（省掉源与描述）**不清格**（A2/A9），只有 `Err.Clear` 才清。
+    # 改前这两句整份工程编不过（error C2106: '=' 左操作数必须为左值）。
+    $b242Needles = @(
+    "A1=[s1]/[d1]/0",
+    "A2=[s1]/[d1]/5",
+    "A3=[]/[]/0",
+    "A4=[]/[only desc]/0",
+    "A5=[only src]/[]/0",
+    "A6=[over]/[rd]/5",
+    "A7=[]/[]/0",
+    "A8=13/[B242Res]/[after13]",
+    "A9=[B242Res]/[x]/5",
+    "A10=[ss]/[dd]/0")
+    Test-Vbp 'b242_err_assign' "$Tests\b242_err_assign\B242Res.vbp" $b242Needles
+    Test-Vbp 'b242_err_assign_x86' "$Tests\b242_err_assign\B242Res.vbp" $b242Needles -Arch "x86"
+    # §11.219 第二百三十六刀: `Err.HelpFile` / `Err.HelpContext` 读写两面 + 五参 `Err.Raise`。
+    # 真机 .temp/k227p/p331.txt（九格）：赋值能存能读、Number 不动；`Err.Raise` 缺参保留两格；
+    # `Err.Raise 5,"s1","d1","hf",7` 的两格照设（改前被截成三参 ⇒ 空串/0）。
+    $b243Needles = @(
+    "B1=[h1]/42/0",
+    "B2=[h1]/42/5",
+    "B3=[]/0/0",
+    "B4=[hf]/7/5/[s1]/[d1]",
+    "B5=[]/0/0",
+    "B6=[]/9/0",
+    "B7=[]/0/0",
+    "B8=13/[]/3",
+    "B9=[]/0/0")
+    Test-Vbp 'b243_err_help' "$Tests\b243_err_help\B243Res.vbp" $b243Needles
+    Test-Vbp 'b243_err_help_x86' "$Tests\b243_err_help\B243Res.vbp" $b243Needles -Arch "x86"
+    # §11.220 第二百三十七刀: Hex/Oct 的第四阶 —— 64 位载体 (LongLong / ULongLong)。
+    # VB6 没有 LongLong，读数由 twinBASIC 台出 (.temp/k228p/tbhex, 0.15.1047):
+    # Hex(CLngLng(-1)) = 16 位 / Oct 22 位；正值不补零；负值掩到 64 位；变体槽装 I8 时同值。
+    $b244Needles = @(
+    "L1=FFFFFFFFFFFFFFFF/1777777777777777777777/len=16",
+    "L2=0/0/len=1",
+    "L3=10/20/len=2",
+    "L4=80000000/20000000000/len=8",
+    "L5=100000000/40000000000/len=9",
+    "L6=FFFFFFFF00000000/1777777777740000000000/len=16",
+    "L9=FFFFFFFF/37777777777",
+    "L10=FFFF/177777",
+    "L11=FFFFFFFFFFFFFFFF/1777777777777777777777",
+    "L12=100000000/40000000000",
+    "L13=FFFFFFFFFFFFFFFF/1777777777777777777777",
+    "L14=12345678/2215053170",
+    "L15=100000000/40000000000",
+    "L16=FFFFFFFFFFFFFFFF/1777777777777777777777")
+    Test-Vbp 'b244_hex_oct_longlong' "$Tests\b244_hex_oct_longlong\B244Res.vbp" $b244Needles
+    Test-Vbp 'b244_hex_oct_longlong_x86' "$Tests\b244_hex_oct_longlong\B244Res.vbp" $b244Needles -Arch "x86"
+    # §11.221 第二百三十八刀: Hex/Oct 的第五阶 —— 指针宽载体 (LongPtr)。
+    # 判据 twinBASIC 两边各量一遍 (.temp/k229p/tbptr, 0.15.1047):
+    #   win64 (LenB=8): 16 位 / Oct 22 位; win32 (LenB=4): 8 位 / Oct 11 位。
+    # 位数 = 载体宽度 ⇒ 这两套针按架构分开；P2/P3/P5/P6/P8/P9 两架构同值。
+    $b245x64 = @(
+    "P1=FFFFFFFFFFFFFFFF/1777777777777777777777/lenb=8",
+    "P2=10/20",
+    "P3=12345678/2215053170",
+    "P4=FFFFFFFFFFFFFFFF/1777777777777777777777",
+    "P5=FFFFFFFFFFFFFFFF/len=16",
+    "P6=12345678/2215053170",
+    "P7=FFFFFFFFFFFFFFFF/1777777777777777777777",
+    "P8=FFFFFFFF/37777777777",
+    "P9=FFFF/177777")
+    $b245x86 = @(
+    "P1=FFFFFFFF/37777777777/lenb=4",
+    "P2=10/20",
+    "P3=12345678/2215053170",
+    "P4=FFFFFFFF/37777777777",
+    "P5=FFFFFFFFFFFFFFFF/len=16",
+    "P6=12345678/2215053170",
+    "P7=FFFFFFFF/37777777777",
+    "P8=FFFFFFFF/37777777777",
+    "P9=FFFF/177777")
+    Test-Vbp 'b245_hex_oct_longptr' "$Tests\b245_hex_oct_longptr\B245Res.vbp" $b245x64
+    Test-Vbp 'b245_hex_oct_longptr_x86' "$Tests\b245_hex_oct_longptr\B245Res.vbp" $b245x86 -Arch "x86"
+    # §11.222 第二百四十刀: Err.Description 的默认表（11 枚 → 87 枚 + 三条边缘）。
+    # 真机一键扫 .temp/k230p/P335: 1..4000 里只有 87 个号不是兑底句；
+    # P336/P337: 9999 兑底、-1 Automation error、0 与 65536 改报 5；P338: 非法号不动 help 两格。
+    $b246Needles = @(
+    "D1=3/Return without GoSub",
+    "D2=28/Out of stack space",
+    "D3=53/File not found",
+    "D4=91/Object variable or With block variable not set",
+    "D5=424/Object required",
+    "D6=481/Invalid picture",
+    "D7=746/Replacements too long",
+    "D8=9999/Application-defined or object-defined error",
+    "D9=-1/Automation error",
+    "D10=-1/d3/s3",
+    "D11=9999/[]",
+    "D12=5/Invalid procedure call or argument/hf=hf0/hc=77/src=B246Res",
+    "D13=5/Invalid procedure call or argument/hf=hf1/hc=88/src=B246Res")
+    Test-Vbp 'b246_err_default_desc' "$Tests\b246_err_default_desc\B246Res.vbp" $b246Needles
+    Test-Vbp 'b246_err_default_desc_x86' "$Tests\b246_err_default_desc\B246Res.vbp" $b246Needles -Arch "x86"
+    # §11.223 第二百四十一刀: `Error(n)` 函数面（与 Err.Raise 的默认描述同表，但号门/负号不同）。
+    # 真机 twin .temp/k231p/P347（同一份夹具源码改 Print #f）逐格对照；两架构同值。
+    $b247Needles = @(
+    "E1=[Division by zero]",
+    "E2=[Application-defined or object-defined error]",
+    "E3=[]/len=0",
+    "E4=[Application-defined or object-defined error]",
+    "E5=[Type mismatch]",
+    "E6=num=6/[Overflow]/s=[]",
+    "E7=[Application-defined or object-defined error]/num=0",
+    "E8=num=13/[Type mismatch]",
+    "E9=num=94/[Invalid use of Null]",
+    "E10=[Application-defined or object-defined error]/[Division by zero]/num=0",
+    "E11=[Invalid procedure call or argument]/[Invalid procedure call or argument]",
+    "E12=[]/num=0/[Type mismatch]")
+    Test-Vbp 'b247_err_function' "$Tests\b247_err_function\B247Res.vbp" $b247Needles
+    Test-Vbp 'b247_err_function_x86' "$Tests\b247_err_function\B247Res.vbp" $b247Needles -Arch "x86"
+    # §11.224 第二百四十二刀: vbNullString 的空指针语义沿赋值/返回/形参/变体槽保真。
+    # 针脚取自同一份源码的 VB6 孪生 .temp/k232p/P349（只把 Debug.Print 换成 Print #f）。
+    $b248Needles = @(
+    "N1=True/0/0",
+    "N2=False",
+    "N3=True/0",
+    "N4=[x]/False",
+    "N5=True/1",
+    "N6=True/False",
+    "N7=True/False",
+    "N8=True",
+    "N9=8/True",
+    "N10=8/False",
+    "N11=True",
+    "N12=False/0",
+    "N13=False",
+    "N14=False",
+    "N15=False")
+    Test-Vbp 'b248_null_bstr_face' "$Tests\b248_null_bstr_face\B248Res.vbp" $b248Needles
+    Test-Vbp 'b248_null_bstr_face_x86' "$Tests\b248_null_bstr_face\B248Res.vbp" $b248Needles -Arch "x86"
+    # §11.225 第二百四十三刀: `&` 与 Null/Empty 的口径（一侧 Null 当空串、Empty 当空串、
+    # 两侧都 Null ⇒ Null）。针脚取自同一份源码的 VB6 孪生 .temp/k233p/P354。
+    $b249Needles = @(
+    "D1=0/[x]",
+    "D2=0/[xy]",
+    "D3=0/[x]",
+    "D4=0/[]",
+    "D5=0/True",
+    "D6=0/False/8/[x]",
+    "D7=0/False",
+    "D8=94/[Invalid use of Null]",
+    "D9=94/[Invalid use of Null]",
+    "D10=0/[1]",
+    "D11=0/[x1.5]",
+    "D12=0/[xTrue]",
+    "D13=0/False/[3.5]",
+    "D14=0/False/[True]",
+    "D15=0/[x]",
+    "D16=0/[x]",
+    "D17=0/0",
+    "D18=0/[x]",
+    "D19=0/[ab]",
+    "D20=0/True",
+    "D21=0/False/[x]")
+    Test-Vbp 'b249_amp_null_face' "$Tests\b249_amp_null_face\B249Res.vbp" $b249Needles
+    Test-Vbp 'b249_amp_null_face_x86' "$Tests\b249_amp_null_face\B249Res.vbp" $b249Needles -Arch "x86"
+    # §11.226 第二百四十四刀: `+` 与 Null/Empty 的口径（与 `&` 相反，`+` 是 Null 传播：
+    # 任一侧 Null ⇒ 结果 Null；String/Long 目标 94 且目标不变、Variant 目标 IsNull=True）。
+    # 针脚取自同一份源码的 VB6 孪生 .temp/k233p/P355（夹具工程 B250Res）。
+    $b250Needles = @(
+    "E1|num=94|[Invalid use of Null]|s=[]",
+    "E2|num=94|s=[]",
+    "E3|num=0|isnull=True",
+    "E4|num=0|isnull=True",
+    "E5|num=0|isnull=True",
+    "E6|num=0|isnull=True",
+    "E7|num=0|isnull=True",
+    "E8|num=0|isnull=False|[x]",
+    "E9|num=0|[1]",
+    "E10|num=0|[0]",
+    "E11|num=0|n=1",
+    "E12|num=0|s=[x]",
+    "E13|num=0|[12]",
+    "E14|num=0|[3]",
+    "E15|num=0|n=3",
+    "E16|num=0|s=[3]",
+    "E17|num=13|[Type mismatch]",
+    "E18|num=94|n=3",
+    "E19|num=94|[Invalid use of Null]",
+    "E20|num=0|n=2")
+    Test-Vbp 'b250_add_null_face' "$Tests\b250_add_null_face\B250Res.vbp" $b250Needles
+    Test-Vbp 'b250_add_null_face_x86' "$Tests\b250_add_null_face\B250Res.vbp" $b250Needles -Arch "x86"
+    # §11.228 第二百四十八刀: `&` 里 Null 的数组元素 / UDT 成员 / With 成员。
+    # 真机 .temp/k233p/P358：一侧 Null 当空串（F1–F4）、两侧都 Null ⇒ Null（F5 True / F6 94）。
+    $b251Needles = @(
+    "F1|num=0|[x]",
+    "F2|num=0|[y]",
+    "F3|num=0|[x]",
+    "F4|num=0|[x]",
+    "F5|num=0|isnull=True",
+    "F6|num=94|[Invalid use of Null]",
+    "F7|num=0|[xa]",
+    "F8|num=0|[xb]")
+    Test-Vbp 'b251_amp_null_member' "$Tests\b251_amp_null_member\B251Res.vbp" $b251Needles
+    Test-Vbp 'b251_amp_null_member_x86' "$Tests\b251_amp_null_member\B251Res.vbp" $b251Needles -Arch "x86"
+    # §11.229 第二百四十七刀: `On Error GoTo 0` 也清 Err（真机 P357 9 格）。
+    # 连带修好：Resume Next 不得跳过紧跟其后的 `On Error ...` 语句（真机 BCS 的 a=0）。
+    $b252Needles = @(
+    "A1|num=5|[Invalid procedure call or argument]|src=B252Res",
+    "A2|num=0|[]|src=",
+    "A3|num=0",
+    "A4|num=6",
+    "A5|num=0",
+    "A6|num=7",
+    "A7|num=0",
+    "B2|num=5|[Invalid procedure call or argument]",
+    "B1|num=0")
+    Test-Vbp 'b252_onerror_goto0' "$Tests\b252_onerror_goto0\B252Res.vbp" $b252Needles
+    Test-Vbp 'b252_onerror_goto0_x86' "$Tests\b252_onerror_goto0\B252Res.vbp" $b252Needles -Arch "x86"
+    # §11.230 第二百四十八刀: Mid 语句的边角（真机 P359 14 格）。
+    $b253Needles = @(
+    "M1|num=5|[]",
+    "M2|num=5|[]",
+    "M3|num=5|[]",
+    "M4|num=0|[abc]",
+    "M5|num=0|[abc]",
+    "M6|num=5|[abc]",
+    "M7|num=5|[abc]",
+    "M8|num=5|[abc]",
+    "M9|num=0|[azc]",
+    "M10|num=0|[azc]",
+    "M11|num=5|[abc]",
+    "M12|num=5|[abc]",
+    "M13|num=94|isnull=True|vt=1",
+    "M14|num=5|[]|vt=8")
+    Test-Vbp 'b253_mid_stmt_edges' "$Tests\b253_mid_stmt_edges\B253Res.vbp" $b253Needles
+    Test-Vbp 'b253_mid_stmt_edges_x86' "$Tests\b253_mid_stmt_edges\B253Res.vbp" $b253Needles -Arch "x86"
+    # §11.231 第二百四十九刀: Mid 余下边角（定长串 / Empty / Null 替换串 / 长度不一致 / Mid$）。
+    $b254Needles = @(
+    "F2|num=0|[azcde]|len=5",
+    "F3|num=0|[abcde]",
+    "F4|num=0|[abcz ]",
+    "F5|num=5|isempty=False|vt=8",
+    "F6|num=94|[abc]",
+    "F7|num=0|[abc]",
+    "F8|num=0|[abx]",
+    "F9|num=0|[axc]",
+    "F10|num=0|[azc]")
+    Test-Vbp 'b254_mid_stmt_edges2' "$Tests\b254_mid_stmt_edges2\B254Res.vbp" $b254Needles
+    Test-Vbp 'b254_mid_stmt_edges2_x86' "$Tests\b254_mid_stmt_edges2\B254Res.vbp" $b254Needles -Arch "x86"
+    # §11.232 第二百五十刀: 定长串的各条赋值路径 (局部/模块级/UDT 字段/一维二维数组元素)
+    # 与收口 (短补空格、长截右)、Empty/Null 右值、未赋值元素 = N 个 NUL。
+    $b255Needles = @(
+    "A1|[abcde]|len=5|num=0",
+    "A2|[ab   ]|len=5|cat=[ab   x]",
+    "A3|[     ]|len=5",
+    "A4|[123  ]|len=5|num=0",
+    "A5|[12.7 ]|len=5",
+    "A6|[True ]|len=5",
+    "A7|[     ]|len=5|num=0",
+    "A8|[abc  ]|len=5|num=94",
+    "A9|[abcde]|len=5|num=0",
+    "A10|[ab   ]|len=5",
+    "A11|[     ]|len=5|num=0",
+    "A12|[abc  ]|len=5|num=94",
+    "A13|fy=[abc]|len=3",
+    "A14|len=5|[abcde]",
+    "A15|[abcde]|len=5|num=0",
+    "A16|[ZZZZZ]|len=5",
+    "A17|[abcde]|len=5",
+    "A18|[abcde]|len=5|num=0",
+    "A19|[ab   ]|len=5",
+    "A20|[     ]|len=5",
+    "A21|[     ]|len=5|num=0",
+    "A22|[abc  ]|len=5|num=94",
+    "A23|[123  ]|len=5",
+    "A24|[azc  ]|len=5|num=0",
+    "A25|[abcde]|len=5",
+    "A26|[abcde]|len=5|num=0",
+    "A27|[ab   ]|len=5",
+    "A28|len=5|asc=0|vt=8",
+    "A29|isempty=False|catlen=5",
+    "A30|[abc  ]|len=5|num=94",
+    "A31|[     ]|len=5|num=0",
+    "A32|[abcd]|len=4|num=0",
+    "A33|[ab  ]|len=4",
+    "A34|[abcd]|len=4|num=0",
+    "A35|[ab  ]|len=4",
+    "A36|lb=1|ub=2|lb2=1|ub2=2")
+    Test-Vbp 'b255_fixedstr_array' "$Tests\b255_fixedstr_array\B255Res.vbp" $b255Needles
+    Test-Vbp 'b255_fixedstr_array_x86' "$Tests\b255_fixedstr_array\B255Res.vbp" $b255Needles -Arch "x86"
+    # §11.233 第二百五十一刀: 字符串二元比较与 Select Case 的 VB6 口径 —— 按真实长度比而不是
+    # wcscmp 截到 NUL（不补空格；NUL 是普通字符）。真机 P364b / P365 / P366 / P367。
+    $b256Needles = @(
+    "C1|False",
+    "C2|False",
+    "C3|False",
+    "C4|False",
+    "C5|False",
+    "C6|1",
+    "C7|True",
+    "C8|False",
+    "C9|True",
+    "C10|False",
+    "C11|-1",
+    "C12|False",
+    "C13|False",
+    "C14|True",
+    "C15|True",
+    "C16|False",
+    "C17|False",
+    "C18|False|len=2",
+    "C19|False|False",
+    "C20|True|True",
+    "C21|False",
+    "D1|pad=MISS",
+    "D3|emptyVsNul=MISS",
+    "D4|range=HIT",
+    "D5|varNul=MISS",
+    "D6|varPad=MISS")
+    Test-Vbp 'b256_strcmp_nul' "$Tests\b256_strcmp_nul\B256Res.vbp" $b256Needles
+    Test-Vbp 'b256_strcmp_nul_x86' "$Tests\b256_strcmp_nul\B256Res.vbp" $b256Needles -Arch "x86"
+    # §11.234 第二百五十二刀: Option Compare Text 档的同一族口径 —— 与 Binary 不同：内嵌 NUL
+    # **剔掉**再比（`"a" = "a" & Chr$(0)` True），但一侧长度 0 而另一侧非 0 一律不等；
+    # 空格依旧不补。真机 P368 / P369。
+    $b257Needles = @(
+    "T1|True",
+    "T2|False",
+    "T3|True",
+    "T4|False",
+    "T5|True",
+    "T6|True",
+    "T7|0",
+    "T8|-1",
+    "T9|0",
+    "T10|1",
+    "T11|True",
+    "T12|False",
+    "T13|False",
+    "T14|varNul=HIT",
+    "T15|varPad=MISS",
+    "U1|True",
+    "U2|False",
+    "U3|False",
+    "U4|True",
+    "U5|False",
+    "U6|True",
+    "U7|False",
+    "U8|-1",
+    "U9|1",
+    "U10|False",
+    "U11|True",
+    "U12|2",
+    "U13|False",
+    "U14|False")
+    Test-Vbp 'b257_text_cmp_nul' "$Tests\b257_text_cmp_nul\B257Res.vbp" $b257Needles
+    Test-Vbp 'b257_text_cmp_nul_x86' "$Tests\b257_text_cmp_nul\B257Res.vbp" $b257Needles -Arch "x86"
+    # §11.235 第二百五十三刀: 搜索面遇内嵌 NUL —— InStr/InStrRev 不截断、Like 的 `?` `#` `*`
+    # `[...]` 都把 NUL 当普通字符（源串与模式两侧都算）；空 haystack/needle 老口径不变。
+    # 真机 P370 / P371。
+    $b258Needles = @(
+    "V1|1",
+    "V2|2",
+    "V3|3",
+    "V4|0",
+    "V5|3",
+    "V6|2",
+    "V7|3",
+    "V8|False",
+    "V9|True",
+    "V10|1",
+    "V11|0",
+    "V12|3",
+    "V13|1",
+    "V14|3",
+    "V15|2",
+    "W1|True",
+    "W2|False",
+    "W3|True",
+    "W4|True",
+    "W5|True",
+    "W6|False",
+    "W7|False",
+    "W8|True",
+    "W9|True",
+    "W10|True",
+    "W11|False",
+    "W12|True",
+    "W13|True")
+    Test-Vbp 'b258_search_nul' "$Tests\b258_search_nul\B258Res.vbp" $b258Needles
+    Test-Vbp 'b258_search_nul_x86' "$Tests\b258_search_nul\B258Res.vbp" $b258Needles -Arch "x86"
+    # §11.236 第二百五十四刀: Like / Is 的优先级 = 比较档（与 `=` 同档, 比 `&` 松），
+    # 且非字符串操作数按 CStr 折串（`1 Like "1"`）。真机 P373 / P374 / P375。
+    $b259Needles = @(
+    "Y1|False",
+    "Y2|True",
+    "Y3|True",
+    "Y4|11",
+    "Y5|True",
+    "Y6|True",
+    "Y7|True",
+    "Y8|11",
+    "Y9|11",
+    "Z1|True",
+    "Z2|11",
+    "Z3|11",
+    "Z4|True",
+    "N1|True",
+    "N2|True",
+    "N3|True",
+    "N4|False",
+    "N5|True",
+    "N6|True",
+    "N7|True",
+    "N8|11")
+    Test-Vbp 'b259_prec_like' "$Tests\b259_prec_like\B259Res.vbp" $b259Needles
+    Test-Vbp 'b259_prec_like_x86' "$Tests\b259_prec_like\B259Res.vbp" $b259Needles -Arch "x86"
+    # §11.237 第二百五十五刀: 搜索面的文本档 —— 文本档里 NUL **不剔**（位置照实报），
+    # 只折叠大小写；binary 档（compare=0）仍区分大小写。真机 P376。
+    $b260Needles = @(
+    "K1|2",
+    "K2|1",
+    "K3|2",
+    "K4|1",
+    "K5|0",
+    "K6|2",
+    "K7|3",
+    "K8|2",
+    "K9|0",
+    "K10|3",
+    "K11|2",
+    "K12|4",
+    "K13|0",
+    "K14|1")
+    Test-Vbp 'b260_search_text_nul' "$Tests\b260_search_text_nul\B260Res.vbp" $b260Needles
+    Test-Vbp 'b260_search_text_nul_x86' "$Tests\b260_search_text_nul\B260Res.vbp" $b260Needles -Arch "x86"
+    # §11.238 第二百五十六刀: Replace / Split / Filter 与内嵌 NUL。
+    # 二进制档**没命中时必须原样返回整串**（R2/B4/B5/B11/B13）—— 这一格曾把结果按 NUL 截断。
+    $b261Needles = @(
+    "R1|a~X",
+    "R2|a~B",
+    "R3|aX",
+    "R4|aX",
+    "R5|a~~X",
+    "R6|AXC",
+    "R7|ABC",
+    "B3|3",
+    "B4|a~B",
+    "B5|a~B",
+    "B6|a~X~B",
+    "B7|a~X~B",
+    "B8|~~",
+    "B9|3",
+    "B11|a~",
+    "B12|~",
+    "B13|3",
+    "S1|2|1|1",
+    "S2|2|",
+    "S3|1|3",
+    "S4|2|b~c",
+    "F1|2",
+    "F2|1",
+    "F3|1",
+    "F4|a~B",
+    "F5|2")
+    Test-Vbp 'b261_replace_nul' "$Tests\b261_replace_nul\B261Res.vbp" $b261Needles
+    Test-Vbp 'b261_replace_nul_x86' "$Tests\b261_replace_nul\B261Res.vbp" $b261Needles -Arch "x86"
+    # §11.239 第二百五十七刀: Like 的 `*` 跨中段 NUL 的回溯（含空串与 `*`、`?` 命中 NUL）。
+    $b262Needles = @(
+    "T1|True",
+    "T2|True",
+    "T3|True",
+    "T4|True",
+    "T5|True",
+    "T6|True",
+    "T7|True",
+    "T8|False",
+    "T9|True",
+    "T10|True",
+    "T11|True",
+    "T12|False",
+    "T13|True",
+    "T14|True",
+    "T15|True",
+    "T16|True",
+    "T17|True",
+    "T18|True")
+    Test-Vbp 'b262_like_star_nul' "$Tests\b262_like_star_nul\B262Res.vbp" $b262Needles
+    Test-Vbp 'b262_like_star_nul_x86' "$Tests\b262_like_star_nul\B262Res.vbp" $b262Needles -Arch "x86"
+    # §11.240 第二百五十八刀: Is 与逻辑运算混用（比较档高于逻辑档、布尔与数值位运算）。
+    $b263Needles = @(
+    "U1|True",
+    "U2|False",
+    "U3|True",
+    "U4|True",
+    "U5|False",
+    "U6|False",
+    "U7|True",
+    "U8|False",
+    "U9|False",
+    "U10|True",
+    "U11|True",
+    "U12|False",
+    "U13|True",
+    "U14|True",
+    "U15|False",
+    "U16|False",
+    "U17|1",
+    "U18|0",
+    "U19|False",
+    "U20|big")
+    Test-Vbp 'b263_is_logical' "$Tests\b263_is_logical\B263Res.vbp" $b263Needles
+    Test-Vbp 'b263_is_logical_x86' "$Tests\b263_is_logical\B263Res.vbp" $b263Needles -Arch "x86"
+    # §11.241 第二百五十九刀: Like 的字符组面（`]` 的两种身份、组内 NUL、文本档折叠）。
+    $b264Needles = @(
+    "K1|True",
+    "K2|False",
+    "K3|True",
+    "K4|True",
+    "K5|False",
+    "K6|True",
+    "K7|True",
+    "K8|False",
+    "K9|True",
+    "K10|False",
+    "K11|True",
+    "K12|False",
+    "K13|True",
+    "K14|False",
+    "K15|True",
+    "K16|True",
+    "K17|True",
+    "M1|False",
+    "M2|False",
+    "M3|False",
+    "M4|False",
+    "M5|False",
+    "M6|True",
+    "M7|True",
+    "M8|False",
+    "M9|False",
+    "M10|False",
+    "M11|False",
+    "M12|False",
+    "M13|False",
+    "M14|False",
+    "L1|True",
+    "L2|True",
+    "L3|False",
+    "L4|False",
+    "L5|True",
+    "L6|False",
+    "L7|True",
+    "L8|True",
+    "L9|True",
+    "L10|True",
+    "L11|False",
+    "L12|False",
+    "L13|True",
+    "L14|False")
+    Test-Vbp 'b264_like_groups' "$Tests\b264_like_groups\B264Res.vbp" $b264Needles
+    Test-Vbp 'b264_like_groups_x86' "$Tests\b264_like_groups\B264Res.vbp" $b264Needles -Arch "x86"
+# §11.242 (第二百六十刀): Like 的退化区间与不可解析模式 —— 真机 P388/P389/P390/P391/P392/P394/P393。
+    # ① 组尾/组首的 `-` 是字面成员（[a-] = {a,-}、[-a] = {-,a}）；② 反向区间 [c-a] / [a-9] / [a--]
+    # 与未闭合组 [abc / [a- / [! 都是 **Err 93**（抛点在组被求值那刻：前面失配或输入已尽不抛；
+    # 取反组已命中时先答 False —— R1/X1 = False、R2/X2 = E93）；③ 空组 `[]` 零宽（P1/P2 = True），
+    # 取反的空组 `[!]` 谁也不匹配。文本档 T1..T8 由 B265Text 自己的 LKT 在 Option Compare Text 下求值。
+    $b265Needles = @(
+        "A1|T", "A2|T", "A3|F", "B1|T", "B2|F", "B3|F", "C1|F", "C2|T",
+        "D1|T", "D2|T", "D3|F", "E1|T", "E2|F",
+        "F1|E93", "F2|E93", "F3|E93", "F4|E93",
+        "G1|E93", "G2|E93", "G3|E93",
+        "H1|T", "H2|T", "H3|F",
+        "I1|T", "I2|T", "I3|T", "I4|F",
+        "J1|F", "J2|F", "J3|T",
+        "K1|T", "K2|T", "K3|F",
+        "L1|E93", "L2|E93", "L3|E93",
+        "M1|T", "M2|F",
+        "N1|F", "N2|F", "N3|T", "N4|T",
+        "O1|E93", "O2|F", "O3|T", "O4|T",
+        "P1|T", "P2|T", "P3|F", "P4|F",
+        "Q1|F", "Q2|F",
+        "R1|F", "R2|F", "R3|F",
+        "S1|F", "S2|F", "S3|F",
+        "U1|93|Invalid pattern string", "U2|93|Invalid pattern string",
+        "T1|T", "T2|T", "T3|E93", "T4|E93", "T5|F", "T6|F", "T7|F", "T8|F")
+    Test-Vbp 'b265_like_ranges' "$Tests\b265_like_ranges\B265Res.vbp" $b265Needles
+    Test-Vbp 'b265_like_ranges_x86' "$Tests\b265_like_ranges\B265Res.vbp" $b265Needles -Arch "x86"
+    # 账 §11.243 (第二百六十一刀): 字符组**内部**的 `?` / `*` / `#` 是字面成员（不是通配符）。
+    # 真机 P395 (37 格) / P396 (31 格) / P397 (文本档 14 格)：NUL 那几格是决定性读数
+    # （`Chr$(0) Like "[?]"` = False —— 若当通配符就是 True）；端点是通配符字符的区间按字符码比
+    # （`[#-?]` = 0x23..0x3F、`[?-a]` = 0x3F..0x61），反向的 `[a-?]` 仍 Err 93；
+    # 组内多个 `-` 左到右读（`[a-c-e]` = {a..c, -, e}）。文本档 W1..W14 由 B266Text 自己的 LKT 求值。
+    $b266Needles = @(
+        "A1|T", "A2|F", "A3|F", "A4|T", "A5|T", "A6|F", "A7|T", "B1|T",
+        "B2|F", "B3|F", "B4|F", "B5|T", "C1|T", "C2|F", "C3|F", "C4|F",
+        "C5|T", "C6|T", "D1|T", "D2|F", "D3|F", "D4|T", "D5|F", "D6|E93",
+        "E1|T", "E2|F", "E3|F", "E4|F", "E5|T", "E6|F", "E7|T", "F1|T",
+        "F2|T", "F3|F", "F4|F", "F5|T", "F6|T", "G1|T", "G2|T", "G3|T",
+        "G4|T", "G5|F", "H1|T", "H2|T", "H3|F", "H4|T", "H5|T", "H6|F",
+        "I1|T", "I2|F", "I3|T", "I4|T", "I5|T", "I6|F", "I7|E93", "I8|E93",
+        "J1|E93", "J2|E93", "J3|T", "J4|T", "J5|F", "J6|E93", "K1|T", "K2|F",
+        "K3|F", "K4|T", "K5|T", "K6|F", "W1|T", "W2|F", "W3|F", "W4|T",
+        "W5|F", "W6|T", "W7|F", "W8|T", "W9|F", "W10|E93", "W11|T", "W12|T",
+        "W13|T", "W14|F")
+    Test-Vbp 'b266_like_group_wild' "$Tests\b266_like_group_wild\B266Res.vbp" $b266Needles
+    Test-Vbp 'b266_like_group_wild_x86' "$Tests\b266_like_group_wild\B266Res.vbp" $b266Needles -Arch "x86"
+    # 账 §11.244 (第二百六十二刀): Split 的边界参数（真机 P398 34 格 / P400 15 格 / P402 4 格）。
+    # ① limit < -1 ⇒ Err 5（来源 = 工程名）；② limit = 0 ⇒ **空数组**（UB=-1）；
+    # ③ 空分隔符不切、且**优先于 limit**（Split("abc","",0) = ["abc"]）；
+    # ④ 空表达式 + 非空分隔符 ⇒ 空数组；⑤ Null（表达式或分隔符）⇒ Err 94；
+    # ⑥ compare 参数真的生效。夹具一律 `Debug.Print "…" & helper(…)` 形状（见账 §11.245）。
+    $b267Needles = @(
+        "A1|UB=2|LB=0|[a]|[b]|[c]", "A2|UB=2|LB=0|[a]|[b]|[c]", "A3|UB=-1|LB=0", "A4|UB=0|LB=0|[a,b,c]", "A5|UB=1|LB=0|[a]|[b,c]", "A6|UB=2|LB=0|[a]|[b]|[c]", "A7|UB=2|LB=0|[a]|[b]|[c]", "A8|E5",
+        "B1|UB=-1|LB=0", "B2|UB=0|LB=0|[abc]", "B3|UB=0|LB=0|[]", "B4|UB=0|LB=0|[a,b]", "C1|UB=1|LB=0|[]|[]", "C2|UB=2|LB=0|[a]|[]|[b]", "C3|UB=2|LB=0|[a]|[b]|[]", "C4|UB=3|LB=0|[]|[]|[]|[]",
+        "D1|E94", "D2|UB=-1|LB=0", "D3|UB=0|LB=0|[a,b]", "D4|E94", "E1|UB=0|LB=0|[aXbXc]", "E2|UB=2|LB=0|[a]|[b]|[c]", "E3|UB=1|LB=0|[a]|[b]", "G1|[a-b-c]",
+        "G2|[]", "L1|E5", "L2|E5", "L3|E5", "M1|UB=-1|LB=0", "M2|UB=-1|LB=0", "M3|UB=-1|LB=0", "M4|UB=0|LB=0|[]",
+        "P1|UB=0|LB=0|[a]", "P2|UB=0|LB=0|[a]", "P3|UB=-1|LB=0", "Q1|UB=0|LB=0|[abc]", "Q2|UB=0|LB=0|[abc]", "Q3|UB=0|LB=0|[abc]", "S1|5|B267Res|Invalid procedure call or argument", "S2|0|UB=-1")
+    Test-Vbp 'b267_split_edges' "$Tests\b267_split_edges\B267Res.vbp" $b267Needles
+    Test-Vbp 'b267_split_edges_x86' "$Tests\b267_split_edges\B267Res.vbp" $b267Needles -Arch "x86"
+    # C30-11 §11.245 (第二百六十三刀): 错误帧口径 —— callee 里被 On Error Resume Next 接住的错误
+    # 不算调用方那条语句 raise: r = H(Null) 照常赋值、Print 照印; callee 自己那条语句仍中止。
+    # 真机 22 格 (.temp/k245p 的 P405 / P406)。
+    $b268Needles = @(
+        "A1|E94", "A2|E94", "A3|E94", "A4|3", "A5|T", "A6|E94", "A7|E94",
+        "B1|E94", "B2|E94", "B3|E94", "C1|UB=1", "C2|UB=1", "C3|E94", "C4|94",
+        "D1|after-1-94", "D2|after-1-94", "D4|cont-1-94", "D5|7|13", "D6|8|11",
+        "D7|E94|UB=1", "D8|E94|E94", "D9|OLD|13")
+    Test-Vbp 'b268_err_resume_shapes' "$Tests\b268_err_resume_shapes\B268Res.vbp" $b268Needles
+    Test-Vbp 'b268_err_resume_shapes_x86' "$Tests\b268_err_resume_shapes\B268Res.vbp" $b268Needles -Arch "x86"
+    # C30-11 §11.246 (第二百六十四刀): Join/Filter 的源、分隔符、元素三档。
+    # 真机 31 格 (.temp/k246p P407..P412)。
+    $b269Needles = @(
+        "J01=/13", "J02=/13", "J03=/13", "J04=/13", "J05=/0", "J06=ab/0", "J07=1|2|3/0", "J08=a b/0",
+        "J09=a,/0", "J10=/94", "J11=/0", "J12=a5b/0", "J13=ab/0", "J14=/94", "J15=/94", "J16=/13",
+        "J17=/5", "J18=/5", "U01=0/13", "U02=0/13",
+        "F01=/13", "F02=/13", "F03=/94", "F04=/94", "F05=/94", "F06=UB=0|LB=0|[1]/0",
+        "F07=UB=1|LB=0|[a]|[b]/0", "F08=UB=0|LB=0|[ab]/0", "F09=/13", "F10=/94", "F11=/13", "J19=/13")
+    Test-Vbp 'b269_join_filter_null' "$Tests\b269_join_filter_null\B269Res.vbp" $b269Needles
+    Test-Vbp 'b269_join_filter_null_x86' "$Tests\b269_join_filter_null\B269Res.vbp" $b269Needles -Arch "x86"
+    # §11.247: Replace 只返回 start 起的后缀；省略 count 仍为 -1。
+    $b270Needles = @(
+        "R01=aaa/0", "R02=aa/0", "R03=/0", "R04=a~B|3/0", "R05=aa/0", "R06=bb/0",
+        "R07=X|1/0", "R08=X|1/0", "R09=XB|2/0", "R10=B|1/0", "R11=AbA/0", "R12=bb/0",
+        "R13=bb/0", "R14=aaa/0", "R15=AbA/0", "R16=bbb/0", "R17=baa/0", "R18=AbA/0", "R19=bb/0")
+    Test-Vbp 'b270_replace_start_defaults' "$Tests\b270_replace_start_defaults\B270Res.vbp" $b270Needles
+    Test-Vbp 'b270_replace_start_defaults_x86' "$Tests\b270_replace_start_defaults\B270Res.vbp" $b270Needles -Arch "x86"
+    # §11.248: Replace 的 start < 1 / count < -1 报 5，赋值目标不动。
+    $b271Needles = @(
+        "A1=KEEP/5", "A2=KEEP/5", "A3=KEEP/5", "A4=KEEP/5", "A5=KEEP/5", "A6=KEEP/5",
+        "V1=KEEP/5", "V2=KEEP/5", "L1=KEEP/5", "L2=KEEP/5", "N1=/0", "N2=/0", "N3=aaa/0", "N4=bbb/0", "L3=bb/0", "L4=aaa/0")
+    Test-Vbp 'b271_replace_invalid_args' "$Tests\b271_replace_invalid_args\B271Res.vbp" $b271Needles
+    Test-Vbp 'b271_replace_invalid_args_x86' "$Tests\b271_replace_invalid_args\B271Res.vbp" $b271Needles -Arch "x86"
+    # §11.249: On Error GoTo -1 清 Err + 结异常态；没有未结异常时 Resume 报 20。
+    $b272Needles = @(
+        "G1a=5", "G1b=0", "G1c=swallowed/7", "G1d=0", "E1=reenter/2/9", "E1 done=0",
+        "E2=resume/20", "E2 done=0", "E3=resume/20", "E3 done=0", "E4=in/5", "E4 done=0",
+        "E5 done=0", "E6=resumed", "E6 done=20", "E7=in/7", "E7 done=7")
+    Test-Vbp 'b272_err_goto_minus1' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles
+    Test-Vbp 'b272_err_goto_minus1_x86' "$Tests\b272_err_goto_minus1\B272Res.vbp" $b272Needles -Arch "x86"
+    # §11.250: Option Compare Text 的搜索面/大小写面/Like 面折非 ASCII；比较面仍走 CompareStringW 区域语言序。
+    $b273Needles = @(
+        "K1=0", "K2=True", "K3=-1/1", "K4=0", "K5=0", "K6=2", "K7=0", "K8=2", "K9=1",
+        "K10=0", "K11=True", "K12=True", "K13=196/228", "K14=223", "K15=65/97",
+        "K16=True/True", "K17=1/True", "K18=done")
+    Test-Vbp 'b273_text_fold_nonascii' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles
+    Test-Vbp 'b273_text_fold_nonascii_x86' "$Tests\b273_text_fold_nonascii\B273Res.vbp" $b273Needles -Arch "x86"
+    # §11.251: Join/Filter 的源元素类型门（Join 类型化数组 5、Filter 同源 13）、
+    # 未分配动态数组 Join = ""、Null 元素 94、对象元素 450，且 raise 时目标不动。
+    $b274Needles = @(
+        "K1=SENT/5", "K2=/0", "K3=/0", "K4=SENT/94", "K5=1-2-3/0",
+        "K6=a b c/0", "K7=abc/0", "K8=notarray/13", "K9=notarray/450", "K10=a-b-c/0")
+    Test-Vbp 'b274_join_filter_types' "$Tests\b274_join_filter_types\B274Res.vbp" $b274Needles
+    Test-Vbp 'b274_join_filter_types_x86' "$Tests\b274_join_filter_types\B274Res.vbp" $b274Needles -Arch "x86"
+    # §11.252 (第二百七十刀): InStr/InStrRev 的空针交回查找起点、Mid 省略与显式负数之分、
+    # String/Space 的负计数报 5，且任何一格 raise 时目标一个字都不写（Variant/String/Long 三档）。
+    $b275Needles = @(
+        "N1=4/0", "N2=5/0", "N3=SENT/94", "N4=SENT/94", "N5=SENT/94", "N6=0/0", "N7=0/0",
+        "N8=0/0", "N9=2/0", "N10=[SENT]/5", "N11=[SENT]/5", "N12=[]/0", "N13=[SENT]/5",
+        "N14=[SENT]/5", "N15=2/0/0", "N17=SENT/94",
+        "X1=[SENT]/5", "X2=[]/0", "X3=[SENT]/5", "X4=[SENT]/5", "X5=[]/0", "X6=[]/0",
+        "X7=SENT/5", "X8=SENT/5", "X10=[SENT]/5", "X11=[SENT]/5", "X12=SENT/5",
+        "Y1=[KEEP]/5", "Y2=[KEEP]/5", "Y3=[KEEP]/5", "Y4=[KEEP]/5", "Y5=[]/0", "Y6=99/5", "Y7=[KEEP]/94")
+    Test-Vbp 'b275_arg_edges' "$Tests\b275_arg_edges\B275Res.vbp" $b275Needles
+    Test-Vbp 'b275_arg_edges_x86' "$Tests\b275_arg_edges\B275Res.vbp" $b275Needles -Arch "x86"
+    # §11.253 (第二百七十一刀): Val 的整数字面量档（裸 & 八进制、mod 2^32 有符号、>64 位报 6）
+    # 与 D 指数；Trim/LTrim/RTrim/UCase/LCase 对 Null 字面量「Null 进 Null 出」；Len 吃同族 V 出口。
+    $b276Needles = @(
+        "V1=12.5/0", "V2=16/0", "V3=15/0", "V4=15/0",
+        "V5=-3.5/0", "V6=1000/0", "V7=0/0", "V8=0/0",
+        "V9=SENT/94", "V10=0/0", "V11=0/0", "V12=12/0",
+        "V13=7/0", "V14=0/0", "V15=-1/0", "V16=1000/0",
+        "V17=0.5/0", "V18=5/0", "V19=1/0", "V20=1.2/0",
+        "S1=[ 5]/0", "S2=[-5]/0", "S3=[ .5]/0", "S4=[ 1E+15]/0",
+        "S5=[ 0]/0", "R1=[cba]/0", "R2=[]/0", "R3=[SENT]/94",
+        "I1=2/0", "I2=2/0", "I3=4/0", "I4=0/0",
+        "Z1=[NULL]/0", "Z2=[]/0", "A1=0/0", "A2=0/0",
+        "A3=0/0", "A4=1/0", "A5=2147483647/0", "A6=-2147483648/0",
+        "A7=0/0", "A8=0/0", "A9=15/0", "A10=16/0",
+        "B1=150/0", "B2=1000/0", "B3=1/0", "B4=1/0",
+        "B5=2/0", "B6=0/0", "B7=12/0", "B8=7/0",
+        "B9=0/0", "B10=0/0", "T1=[NULL]/0", "T2=[NULL]/0",
+        "T3=[NULL]/0", "T4=[]/0", "T5=[NULL]/0", "T6=[NULL]/0",
+        "T7=[a]/0", "C1=1/0", "C2=1.5/0", "W1=[KEEP]/94",
+        "W2=[KEEP]/94", "W3=[KEEP]/94", "W4=[]/0", "W5=[NULL]/0",
+        "W6=[a]/0", "W7=True/0", "W10=255/0", "W11=16/0",
+        "W12=-1/0", "W13=150/0", "W14=0/0", "M1=-1/0",
+        "M2=1/0", "M3=-1/0", "M4=SENT/6", "M5=SENT/6",
+        "M7=NULL/0", "M8=NULL/0", "M9=NULL/0")
+    Test-Vbp 'b276_val_text' "$Tests\b276_val_text\B276Res.vbp" $b276Needles
+    Test-Vbp 'b276_val_text_x86' "$Tests\b276_val_text\B276Res.vbp" $b276Needles -Arch "x86"
+    # §11.254 (第二百七十二刀): 比较站吃「Variant 调用结果」时的 Null 传播
+    # （`(Trim(Null) = "")` / `(x = Trim(Null))` / `(x = Null)` 一律 Null；String 目标仍 94）。
+    $b277Needles = @(
+        "C1=NULL/0", "C2=NULL/0", "C3=NULL/0", "C4=NULL/0",
+        "C5=NULL/0", "C6=NULL/0", "C7=NULL/0", "C8=NULL/0",
+        "C9=NULL/0", "C10=True/0", "C11=NULL/0", "C12=True/0",
+        "C13=NULL/0", "C14=NULL/0", "C15=NULL/0", "S1=KEEP/94",
+        "I2=F/0", "I3=F/0", "I4=T/0", "S2=KEEP/94",
+        "V2=NULL/0", "V3=NULL/0", "V4=NULL/0", "E1=NULL/0",
+        "E2=NULL/0", "E3=NULL/0", "E4=NULL/0", "W1=NULL/0")
+    Test-Vbp 'b277_cmp_null_call' "$Tests\b277_cmp_null_call\B277Res.vbp" $b277Needles
+    Test-Vbp 'b277_cmp_null_call_x86' "$Tests\b277_cmp_null_call\B277Res.vbp" $b277Needles -Arch "x86"
+    # §11.255 (第二百七十三刀): Null 进「标量目标 / 条件位」—— 标量目标收 Null 可传播的
+    #   比较/逻辑右值 ⇒ 94 且目标一字不动；条件位把 Null 当假。真机对照 .temp/k255p/P280+P282。
+    $b278Needles = @(
+        "B1=True/94", "B2=True/94", "B3=True/94", "L1=99/94",
+        "L2=99/94", "L3=99/94", "M1=7/94", "M3=7/94",
+        "Y1=7/94", "Y3=7/94", "D1=1.5/94", "D3=1.5/94",
+        "C1=2.5/94", "S3=KEEP/94", "S4=KEEP/94", "S5=KEEP/94",
+        "F1=F/0", "F2=F/0", "F3=0/0", "F4=E/0",
+        "F5=0/0", "R1=NULL/0", "R2=SENT/94", "R3=SENT/94",
+        "R4=SENT/94", "R5=True/0", "R6=1/0", "R7=Null/0")
+    Test-Vbp 'b278_null_scalar' "$Tests\b278_null_scalar\B278Res.vbp" $b278Needles
+    Test-Vbp 'b278_null_scalar_x86' "$Tests\b278_null_scalar\B278Res.vbp" $b278Needles -Arch "x86"
+    # 账 §11.256 (第二百七十四刀): Null 落到「分支选择」的两处消费者 —— IIf 的条件位与
+    # Select Case 的主语/标签。真机读数 (.temp/k256p 的 P283/P284/P285)：
+    #   ① Select Case (Trim(Null)="") / (x="") / Null 三形**全落 Case Else**；
+    #   ② IIf 的条件是 Null/Variant ⇒ 当假(2)；两支各自物化(IIf(True,Null,2) ⇒ Null)。
+    # S 族是零回归护栏（非 Null 的 Select Case / IIf 逐字照旧）。
+    $b279Needles = @(
+        "A1|E|0", "A2|E|0", "A3|E|0",
+        "H1|2|0", "H2|2|0", "H3|2|0", "H4|2|0", "H5|False|0", "H6|NULL|0",
+        "S1|2|0", "S2|a|0", "S3|2|0", "S4|10|0", "S5|hit|0", "S6|miss|0")
+    Test-Vbp 'b279_null_branch' "$Tests\b279_null_branch\B279Res.vbp" $b279Needles
+    Test-Vbp 'b279_null_branch_x86' "$Tests\b279_null_branch\B279Res.vbp" $b279Needles -Arch "x86"
+    # 账 §11.257 (第二百七十五刀): 三值逻辑 + `Case Null` 的 94 + IIf 答被选中那一支的子类型。
+    # 真机读数 (.temp/k257p 的 P287/P288，VB6Mini)：
+    #   G: Or 有真则真、And 有假则假、Xor 任一 Null 即 Null、Not Null = Null；
+    #   A4/R6..R10: 定型主语 + `Case Null` ⇒ **进该支且 Err=94**；R6 是多值标签；
+    #   R3/R4/R5: 主语是 Null 或 Variant ⇒ 落 Case Else、Err=0（不抛）；
+    #   T: IIf 交回**被选中那一支自己的子类型**（Boolean 不许压成 -1）。
+    $b280Needles = @(
+        "A4|N|94",
+        "G1|True|0", "G2|NULL|0", "G3|NULL|0", "G4|False|0", "G5|NULL|0",
+        "G6|NULL|0", "G7|NULL|0", "G8|True|0", "G9|NULL|0", "G10|NULL|0",
+        "T1|True|0", "T2|False|0", "T3|True|0", "T4|-1|0", "T5|T|0", "T6|5|0",
+        "T7|1|0", "T8|True|0", "T9|2|0", "T10|True|0", "T11|True|0", "T12|True|0",
+        "R1|hit|0", "R2|hit|0", "R3|E|0", "R4|E|0", "R5|E|0",
+        "R6|hit|94", "R7|N|94", "R8|N|94", "R9|N|94", "R10|N|94")
+    Test-Vbp 'b280_three_value_logic' "$Tests\b280_three_value_logic\B280Res.vbp" $b280Needles
+    Test-Vbp 'b280_three_value_logic_x86' "$Tests\b280_three_value_logic\B280Res.vbp" $b280Needles -Arch "x86"
+    # 账 §11.258 (第二百七十六刀): Null 标签不止裸 `Case Null` —— `Case Is <op> Null` 与
+    #   `Case a To Null` 在**定型**主语上同样「进该支且 Err=94」（真机 .temp/k258p 的 P289/P290）。
+    #   主语是 Null 或 Variant 时仍一动不动（C7/C9 的 `E/0`）；先命中的支获胜（D5 取 `Case 2`）。
+    $b281Needles = @(
+        "C1|is|94", "C2|is|94", "C3|hit|94", "C4|hit|94", "C5|is|94",
+        "C6|is|94", "C7|E|0", "C8|is|94", "C9|E|0", "C10|is|94",
+        "D1|is|94", "D2|hit|94", "D3|hit|94", "D4|is|94", "D5|2|0")
+    Test-Vbp 'b281_null_is_label' "$Tests\b281_null_is_label\B281Res.vbp" $b281Needles
+    Test-Vbp 'b281_null_is_label_x86' "$Tests\b281_null_is_label\B281Res.vbp" $b281Needles -Arch "x86"
+    # 账 §11.259 (第二百七十七刀): Null 进字符串函数族 —— 「Null 进 Null 出」那一派
+    #   (Len / Left / Right / Mid) 与「94 那一派」(Replace / InStrRev / Chr / AscW / CStr / Split)。
+    #   真机 .temp/k259p 的 P291/P292/P294：L1..M4 是 Null/0，M3 的起点位仍是 94，
+    #   P1/V1/C1/A1/S1/SP1 是 94，D 组非 Null 路径一字不动（G5 = Integer:-1）。
+    $b282Needles = @(
+        "L1|N|0", "L2|N|0", "L3|N|0", "R1|N|0", "M1|N|0", "M2|N|0", "M3|E|94",
+        "M4|N|0", "L4|N|0", "T1|N|0", "U2|N|0", "P1|E|94", "V1|E|94", "C1|E|94",
+        "A1|E|94", "S1|E|94", "SP1|err=94|isarr=False", "G1|String:ab|0", "G5|Integer:-1|0")
+    Test-Vbp 'b282_null_str_family' "$Tests\b282_null_str_family\B282Res.vbp" $b282Needles
+    Test-Vbp 'b282_null_str_family_x86' "$Tests\b282_null_str_family\B282Res.vbp" $b282Needles -Arch "x86"
+    # §11.260: Str/StrComp 的首参 Null 字面量走 Null 进 Null 出；StrReverse(Null)
+    # 真机是 Empty/94，仍走原路作回归。非 Null 路径作对照。
+    $b283Needles = @(
+        "N1|N|0", "N2|E|94", "N3|N|0",
+        "G1|String: 5|0", "G2|String:cba|0", "G3|Integer:-1|0")
+    Test-Vbp 'b283_null_str_conv' "$Tests\b283_null_str_conv\B283Res.vbp" $b283Needles
+    Test-Vbp 'b283_null_str_conv_x86' "$Tests\b283_null_str_conv\B283Res.vbp" $b283Needles -Arch "x86"
+    # §11.261: InStr 的两枚字符串位收到 Null 字面量/Variant 槽时走 Null 进 Null 出；
+    # start/compare 仍是数值档（Null => 94），窄 Long 目标报错且不动，条件/比较/算术按 Null 传播。
+    $b284Needles = @(
+        "N1|N|0", "N2|N|0", "N3|N|0", "N4|N|0", "N5|N|0", "N6|N|0",
+        "X1|E|94", "X2|E|94",
+        "S1|N|0", "S2|N|0", "S3|N|0", "S4|N|0", "S5|N|0", "S6|N|0",
+        "C1|99|94", "C2|F|0", "C3|N|0", "C4|N|0", "C5|N|0", "C6|N|0",
+        "G1|Long:2|0", "G2|Long:3|0", "G3|Long:3|0")
+    Test-Vbp 'b284_instr_null' "$Tests\b284_instr_null\B284Res.vbp" $b284Needles
+    Test-Vbp 'b284_instr_null_x86' "$Tests\b284_instr_null\B284Res.vbp" $b284Needles -Arch "x86"
+    # §11.262 (第二百八十刀): Like 的 Null 传播（Null/0、Boolean 目标 94、条件位当假、
+    # Not/And 后仍是 Null）、Format 的 Null 两形（值位 Null ⇒ 空串/0，format 位 Null ⇒ 94，
+    # 串值 + 纯数值格式原样交回）、Str(变体槽) 按子类型出字。
+    # 真机 .temp/k260p/real/p296.txt + .temp/k262p/real2/p297.txt 逐行对过。
+    # 欠格（**故意不在本夹具**）：InStr 三参形的首参位置规则 —— 真机 `InStr("ab", Null, 1)` /
+    #   `InStr("ab", "b", Null)` 都是 **13**（首参按 start 位解），C3 仍按 (s1,s2,compare) 错位。
+    #   那一格与 Null 传播无关，留在账里另开一刀。
+    $b285Needles = @(
+        "A1|N|0", "A2|N|0", "A3|False|94", "A4|F|0", "A5|N|0", "A6|N|0",
+        "A7|Boolean:True|0",
+        "C1|String:|0", "C2|E|94", "C3|E|94", "C4|String:|0", "C5|String:abc|0",
+        "C6|String:5|0", "C7|String:5|0", "C8|String:|0",
+        "D5|N|0", "D6|String: 5|0", "D7|String: 1.5|0", "D8|String: 0|0",
+        "D9|String:True|0",
+        "E1|F|0", "E2|F|0", "E3|F|0", "E4|N|0")
+    Test-Vbp 'b285_null_like_format' "$Tests\b285_null_like_format\B285Res.vbp" $b285Needles
+    Test-Vbp 'b285_null_like_format_x86' "$Tests\b285_null_like_format\B285Res.vbp" $b285Needles -Arch "x86"
+    # §11.262 的发码形状针（--emit-c 逐行读数，两台同形）：
+    #   前两枚 = Like 的两侧各交整只 VARIANT 进 vb6_LikeNullV（不是把 Null 先折成空串）；
+    #   第三枚 = Boolean 目标改走严格赋值站（真机 94 且目标不动）；
+    #   第四枚 = `And True` 交同表的按值入口（三值逻辑 ⇒ Null）；
+    #   第五枚 = Str(变体槽) 改道到 vb6_StrV；第六枚 = 比较站认得这枚出口（Str(Null)="" ⇒ False）。
+    # §11.269 起，Variant 目标的 Str 多了一道语句级中止守卫（真机 P311 M06：`v = Str("abc")` ⇒ 13、
+    #   目标不动）—— 形状从 `v = vb6_StrV(v2);` 变成「先算入临时量、再按序号搬入」两句，
+    #   本针相应改钉那两句（临时量名带计数，故钉不带编号的固定段）。
+    Test-EmitcShape 'b285_like_null_shape' @(
+        "$Tests\b285_null_like_format\B285Main.bas") @(
+        'v = vb6_LikeNullV(vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), vb6_VariantNull(), 0);',
+        'v = vb6_LikeNullV(vb6_VariantNull(), vb6_VariantFromValue(vb6_BSTR_FromStr(L"a")), 0);',
+        'vb6_Bool_AssignFromVariant(&b, vb6_LikeNullV(',
+        'vb6_VarLogicNullVB(1, vb6_LikeNullV(',
+        '= vb6_StrV(v2);',
+        'vb6_VariantClear(&v); v = _vs',
+        'vb6_VCmpNullVVal(vb6_StrV(vb6_VariantNull()),'
+    )
+    # 反针：Null 不许在到达出口前被宽松口折成空串（那会把 Null/0 变成 False/0）。
+    Test-EmitcAbsent 'b285_like_null_lesion' @(
+        "$Tests\b285_null_like_format\B285Main.bas") @(
+        'vb6_LikeNullV(vb6_VariantToString(',
+        'vb6_Like(vb6_VariantToString('
+    )
+    # §11.263 (第二百八十一刀): InStr 的位置权威。24 格读数全部是真机 P299
+    # (.temp/k263p/real/p299.txt) 原句搬过来的 —— 三参形恒为 (Start, String1, String2)：
+    #   首参是串 ⇒ 先折 CLng ⇒ 13 (B03/B13/B22)；Start 位 = CLng 口径
+    #   (数值串收 B17、非数值串 13、Null 94 B07、Empty 5 B10、0/负数 5 B16/B19、
+    #    超出长度 0 B20、1.9 取整 B18)；String1/String2 为 Null 照旧出 Null (B06/B08)；
+    #   compare 位只认 0/1，其余 5 (B21)、Null 94 (B09)。
+    $b286Needles = @(
+        "B01|Long:2|0", "B02|Long:2|0", "B03|E|13", "B04|E|13", "B05|E|13",
+        "B06|N|0", "B07|E|94", "B08|N|0", "B09|E|94", "B10|E|5",
+        "B11|Long:2|0", "B12|Long:2|0", "B13|E|13", "B14|E|13", "B15|Long:2|0",
+        "B16|E|5", "B17|Long:2|0", "B18|Long:2|0", "B19|E|5", "B20|Long:0|0",
+        "B21|E|5", "B22|E|13", "B23|E|5", "B24|Long:3|0", "B286-DONE")
+    Test-Vbp 'b286_instr_position' "$Tests\b286_instr_position\B286Res.vbp" $b286Needles
+    Test-Vbp 'b286_instr_position_x86' "$Tests\b286_instr_position\B286Res.vbp" $b286Needles -Arch "x86"
+    # §11.263 的发码形状针：
+    #   前两枚 = 需要折档的 Start 提成一条独立语句 (start 本就最左求值 ⇒ 次序不变)，
+    #            这样实参表里没有“调用”，§B164 的 gate ④ 还能提名 needle 的现造串；
+    #   第三枚 = 四参形走 vb6_InStrC，compare 位原样交下去 (不再被截掉)；
+    #   第四枚 = 整型 Start 不包任何转换 (b177 的 `_own_N` 形状因此不变)。
+    Test-EmitcShape 'b286_instr_position_shape' @(
+        "$Tests\b286_instr_position\B286Main.bas") @(
+        'const int32_t _own_clng_',
+        '= vb6_CLng(vb6_BSTR_FromStr(L"abc"));',
+        'vb6_InStrC(2, vb6_BSTR_FromStr(L"abab"), vb6_BSTR_FromStr(L"B"), 1)',
+        'vb6_InStr(2, vb6_CStrLong(1234), vb6_CStrLong(3))'
+    )
+    # 反针：Start 位绝不能收下一枚裸串（那就是“首参是串 ⇒ 按 (s1,s2,cmp) 重排”的老痐），
+    #   也不能再出现「行内 vb6_CLng(」包 Start 的形状 (提不成语句的只剩条件里那几处)。
+    Test-EmitcAbsent 'b286_instr_position_lesion' @(
+        "$Tests\b286_instr_position\B286Main.bas") @(
+        'vb6_InStr(vb6_BSTR_FromStr(',
+        'vb6_InStrC(vb6_BSTR_FromStr(',
+        'vb6_InStrV(vb6_BSTR_FromStr('
+    )
+    # §11.264 (第二百八十二刀): Str 的串槽 / Boolean 槽。27 格读数全部是真机 P300
+    # (.temp/k264p/real/p300.txt) 原句搬过来的：
+    #   串槽 = 严格数值解析（vb6_NumVal 的 oleaut32 口径）："5" ⇒ " 5"、"5.5" ⇒ " 5.5"、
+    #     " 5 " ⇒ " 5"、" -5 " ⇒ "-5"、"1e3" ⇒ " 1000"、"&H10" ⇒ " 16"；
+    #     非数值串 / 空串 / 纯空格 / 尾部垃圾 ⇒ **13** 且目标变量不动；
+    #   Boolean 槽 = "True"/"False"（无前导空格）；Null ⇒ Null；Empty ⇒ " 0"。
+    $b287Needles = @(
+        "S01|String: 5|0", "S02|String: 5.5|0", "S03|String: 5|0", "S04|E|13",
+        "S05|E|13", "S06|E|13", "S07|String: 1000|0", "S08|String: 16|0",
+        "S09|String:True|0", "S10|N|0", "S11|String: 0|0", "S12|String: 5|0",
+        "S13|E|13", "S14|String: 123|0", "S15|String:-123|0", "S16|String: 1.5|0",
+        "S17|String: 5|0", "S18|E|13", "S19|String: 5|0", "S20|String:-5|0",
+        "S21|String: 5|0", "S22|E|13", "S23|String: 5|0", "S24|String:-.5|0",
+        "S25|String:False|0", "S26|String:True|0", "S27|String:False|0", "B287-DONE")
+    Test-Vbp 'b287_str_string_slot' "$Tests\b287_str_string_slot\B287Res.vbp" $b287Needles
+    Test-Vbp 'b287_str_string_slot_x86' "$Tests\b287_str_string_slot\B287Res.vbp" $b287Needles -Arch "x86"
+    # §11.264 的发码形状针：
+    #   前两枚 = 串槽改道到收串的出口（字面量那形先被 §B164 提名成临时串，变量形直接借）；
+    #   第三四枚 = Boolean 槽走 vb6_StrBool（True/False 两头）；
+    #   第五枚 = 整数槽与浮点槽的旧出口一字未动（证人）。
+    Test-EmitcShape 'b287_str_string_slot_shape' @(
+        "$Tests\b287_str_string_slot\B287Main.bas") @(
+        'vb6_StrStr(_own_1)',
+        'vb6_StrStr(s)',
+        'vb6_StrBool((-1))',
+        'vb6_StrBool(0)',
+        'vb6_StrDbl(1.5)'
+    )
+    # 反针：串槽不许落回 `vb6_Str(int32_t)`（BSTR 是指针，与 int32_t 同宽 ⇒ 静默把地址当号），
+    #   也不许回到 vb6_Val 的宽松口径（vb6_VariantToDouble 对非数值串静默给 0）。
+    Test-EmitcAbsent 'b287_str_string_slot_lesion' @(
+        "$Tests\b287_str_string_slot\B287Main.bas") @(
+        'vb6_Str(_own_',
+        'vb6_StrStr(vb6_VariantToDouble(',
+        'vb6_StrStr(vb6_CStr('
+    )
+    # §11.265 (第二百八十三刀): 内置函数的**数值槽**收到 String 实参。25 格读数全部是真机
+    # P301/P302/P303/P304 (.temp/k265p/real/p304.txt) 原句搬过来的：
+    #   串实参 = CLng 那一档严格解析（vb6_NumVal 的 oleaut32 口径）：
+    #     Space("3")/Space(" 3 ") = 3 空格、Space("-1") = **5**、Space("abc") = **13**；
+    #     Chr("65") = "A"、Chr("abc") = 13；Hex("255") = "FF"、Oct("8") = "10"、Hex("abc") = 13；
+    #     Mid("abcdef","2") = "bcdef"、Left("abc","2") = "ab"；
+    #   浮点实参按半到偶收窄 —— Space(2.7) = 3 空格（旧形 C 截断答 2）；
+    #   Variant 串同值（既有那一臂）；Null ⇒ 94、Empty ⇒ 0 那一档照旧。
+    # 病形：BSTR 与 int32_t 同宽，裸交进形参 = 把串指针低位当号（Space(s) 于是去申请
+    # 十亿个字符，P302 那一轮真的写出了 2.16GB 的单行文件）。
+    $b288Needles = @(
+        "N01|String:[   ]|0", "N02|String:[   ]|0", "N03|E|13", "N04|E|5",
+        "N05|String:[   ]|0", "N06|String:[A]|0", "N07|E|13", "N08|String:[FF]|0",
+        "N09|String:[10]|0", "N10|E|13", "N11|String:[bcdef]|0", "N12|String:[ab]|0",
+        "N13|String:[xxx]|0", "N14|String:[   ]|0", "N15|String:[A]|0", "N16|String:[FF]|0",
+        "N17|E|94", "N18|E|94", "N19|String:[]|0", "N20|String:[   ]|0",
+        "N21|String:[A]|0", "N22|String:[FF]|0", "N23|Double:5|0", "N24|Long:6|0",
+        "N25|Boolean:True|0", "B288-DONE")
+    Test-Vbp 'b288_builtin_numeric_string_slot' "$Tests\b288_builtin_numeric_string_slot\B288Res.vbp" $b288Needles
+    Test-Vbp 'b288_builtin_numeric_string_slot_x86' "$Tests\b288_builtin_numeric_string_slot\B288Res.vbp" $b288Needles -Arch "x86"
+    # §11.265 的发码形状针：
+    #   前二枚 = Space/Chr 的串槽过完 vb6_NumVal 再收窄（变量形，P302 C14 的崩溃格）；
+    #   第三枚 = Hex 的串槽（§11.209 那一站，**一层**折算 —— 两站都开就是双层 numval）；
+    #   第四枚 = 浮点槽按 CLng 收窄（Space(2.7)）；第五枚 = Mid 的起始槽。
+    Test-EmitcShape 'b288_builtin_numeric_string_slot_shape' @(
+        "$Tests\b288_builtin_numeric_string_slot\B288Main.bas") @(
+        'vb6_Space(vb6_CLng(vb6_NumVal(s)))',
+        'vb6_Chr(vb6_CLng(vb6_NumVal(s)))',
+        'vb6_Hex(vb6_CLng(vb6_NumVal(s)))',
+        'vb6_Space(vb6_CLng(2.7000000000000002))',
+        'vb6_Mid(vb6_BSTR_FromStr(L"abcdef"), vb6_CLng(vb6_NumVal('
+    )
+    # 反针：串槽不许落回裸交（`vb6_Space(s)` / `vb6_Chr(s)` = BSTR 指针当 int32_t 号），
+    #   也不许双层折算（`vb6_NumVal(vb6_CLng(` 实测 AV：内层已是 int32_t）。
+    Test-EmitcAbsent 'b288_builtin_numeric_string_slot_lesion' @(
+        "$Tests\b288_builtin_numeric_string_slot\B288Main.bas") @(
+        'vb6_Space(s)',
+        'vb6_Chr(s)',
+        'vb6_NumVal(vb6_CLng(',
+        'vb6_NumVal(2.7000000000000002)'
+    )
+    # §11.266 (第二百八十四刀): `String(n, charCode)` 的 charCode 位 —— 这一位要的是**字符**
+    # 不是数值。读数来自真机 P305 (.temp/k266p/real/p305.txt)：
+    #   变体串取首字符（S09 "x" ⇒ 120）、变体空串 ⇒ 5（S12）、Null ⇒ 94（S13）、Empty ⇒ 0（S20）；
+    #   数值按 CInt 半到偶（S06 65.9 ⇒ 66）、越界 ⇒ 6（S22 70000）；静态串 "65" ⇒ 54（S14）。
+    # 病形：变体档走通用 `vb6_VariantToLong` —— 它对非数值串静默答 0（S09 于是 3 个 NUL），
+    #   静态浮点档裸交 int32_t 形参 ⇒ C 截断（S06 答 65 而不是 66）。
+    $b289Needles = @(
+        "S01|len=3 code=120|0", "S02|ZZZ|5", "S03|ZZZ|94", "S04|len=3 code=0|0",
+        "S05|len=3 code=65|0", "S06|len=3 code=66|0", "S07|len=3 code=65|0",
+        "S09|len=3 code=120|0", "S10|len=3 code=65|0", "S11|len=3 code=66|0",
+        "S12|ZZZ|5", "S13|ZZZ|94", "S14|len=3 code=54|0", "S15|len=3 code=0|0",
+        "S16|ZZZ|5", "S17|len=0|0", "S18|len=3 code=65|0", "S19|len=3 code=121|0",
+        "S20|len=3 code=0|0", "S22|ZZZ|6", "S23|len=3 code=65|0", "S24|len=10 code=0|0",
+        "B289-DONE")
+    Test-Vbp 'b289_string_char_code_slot' "$Tests\b289_string_char_code_slot\B289Res.vbp" $b289Needles
+    Test-Vbp 'b289_string_char_code_slot_x86' "$Tests\b289_string_char_code_slot\B289Res.vbp" $b289Needles -Arch "x86"
+    # 形状针：静态串取首字符 / 变体档走 vb6_VariantCharCode / 静态浮点档过 vb6_CInt。
+    Test-EmitcShape 'b289_string_char_code_slot_shape' @(
+        "$Tests\b289_string_char_code_slot\B289Main.bas") @(
+        'vb6_String(3, vb6_AscW(vb6_BSTR_FromStr(L"xyz")))',
+        'vb6_String(3, vb6_VariantCharCode(vs))',
+        'vb6_String(3, ((int32_t)vb6_CInt((double)(65.900000000000006))))',
+        'vb6_String(10, ((int32_t)vb6_CInt((double)(0))))'
+    )
+    # 反针：变体档不许落回通用数值站，静态浮点/越界字面量不许裸交。
+    Test-EmitcAbsent 'b289_string_char_code_slot_lesion' @(
+        "$Tests\b289_string_char_code_slot\B289Main.bas") @(
+        'vb6_String(3, vb6_VariantToLong(vs))',
+        'vb6_String(3, 65.900000000000006)',
+        'vb6_String(3, 70000)',
+        'vb6_String(1((int32_t)vb6_CInt('
+    )
+    # §11.267 (第二百八十五刀): Chr / ChrW / Asc / AscW 的**代码页分工**。
+    # 判据族 = ANSI 代码页（按 MEMORY 走 twinBASIC，BETA 1049，本机 ACP=936）：
+    #   Chr 经 CP_ACP（本机 Chr(128)=€、Chr(255)=U+F8F5、Chr(165)='?'）、ChrW 直给码位；
+    #   Asc 回 CP_ACP 字节（Asc(Chr(255))=255）、AscW 回宽字符码。
+    # 夹具只钉**与代码页无关**的格；128..255 的具体码位随 ACP 变，只钉 len。
+    # 越界档（Chr(300)/Chr(-1)/Chr(65536)/String(3,300)/String(3,-1)）按手册 0..255 域收 Err 5 ——
+    #   TB 与 VB6Mini 都不报（TB 按字节拆成 2 字符），这一档是本刀按手册定的口径，账里写明三家分歧。
+    $b290Needles = @(
+        "C01|Chr(65)=A|0", "C02|Chr(0)len=1|0", "C03|Chr(255)len=1|0",
+        "C04|Chr(128)len=1|0", "C05|Chr(165)len=1|0",
+        "C06|Chr(300)err|5", "C07|Chr(-1)err|5", "C08|Chr(65536)err|5",
+        "C09|ChrW(128)code=128|0", "C10|ChrW(255)code=255|0",
+        "C11|ChrW(65536)err|5", "C12|ChrW(-1)eq65535=True|0", "C13|ChrW(0)len=1|0",
+        "C14|String(3,65)=AAA|0", "C15|String(3,0)len=3|0", "C16|String(3,255)len=3|0",
+        "C17|String(3,300)err|5", "C18|String(3,-1)err|5",
+        "C19|Asc(Chr(255))=255|0", "C20|Asc(A)=65|0", "C21|AscW(ChrW(255))=255|0",
+        "C22|Asc(Chr(128))=128|0", "B290-DONE")
+    Test-Vbp 'b290_chr_ansi_codepage' "$Tests\b290_chr_ansi_codepage\B290Res.vbp" $b290Needles
+    Test-Vbp 'b290_chr_ansi_codepage_x86' "$Tests\b290_chr_ansi_codepage\B290Res.vbp" $b290Needles -Arch "x86"
+    # 形状针：越界/代码页那档交给 RTL 判（发码处只传原值），String 的 charCode 仍过 vb6_CInt。
+    Test-EmitcShape 'b290_chr_ansi_codepage_shape' @(
+        "$Tests\b290_chr_ansi_codepage\B290Main.bas") @(
+        'vb6_Chr(300)',
+        'vb6_Chr(255)',
+        'vb6_ChrW(128)',
+        'vb6_ChrW(65536)',
+        'vb6_String(3, ((int32_t)vb6_CInt((double)(255))))'
+    )
+    # 反针：Chr 不许被改道成 ChrW（码位口径），String 的 charCode 不许裸交。
+    Test-EmitcAbsent 'b290_chr_ansi_codepage_lesion' @(
+        "$Tests\b290_chr_ansi_codepage\B290Main.bas") @(
+        'vb6_ChrW(65)',
+        'vb6_String(3, 255)'
+    )
+    # §11.268 (第二百八十六刀): AscB / ChrB 的字节串口径。
+    # AscB 取的是**宽字符低字节**（不是 ANSI 首字节）—— 两个参照实现逐格相同：
+    #   AscB(Chr(255))=245、AscB("€")=172、AscB("中")=45、AscB(Chr(129))=63。
+    # ChrB 在参照里是**字节串**（Len 0），C3 的 String 是 UTF-16、没有这一层：
+    #   0..255 落成一个字符（与 Chr 同口径 CP_ACP），越界报 **6**（不是 Chr 的 5，两边参照同报 6）。
+    # 夹具只钉与代码页无关的格（ChrW(…& 0xFF) 天然便携、ChrB(65)="A" 亦然）。
+    $b291Needles = @(
+        "C01|AscB(A)=65|0", "C02|AscB(ABC)=65|0", "C03|AscB(empty)err|5",
+        "C04|ChrB(65)=A|0", "C05|Len(ChrB(65))=1|0", "C06|AscB(ChrB(65))=65|0",
+        "C07|ChrB(300)err|6", "C08|ChrB(-1)err|6", "C09|ChrB(256)err|6",
+        "C10|ChrB(70000)err|6", "C11|ChrB(0)len=1|0", "C12|AscB(Chr(65))=65|0",
+        "C13|AscW(zhong)=20013|0", "C14|AscB(zhong)=45|0", "C15|AscB(euro)=172|0",
+        "C16|AscB(ffff)=255|0", "B291-DONE")
+    Test-Vbp 'b291_ascb_chrb_bytes' "$Tests\b291_ascb_chrb_bytes\B291Res.vbp" $b291Needles
+    Test-Vbp 'b291_ascb_chrb_bytes_x86' "$Tests\b291_ascb_chrb_bytes\B291Res.vbp" $b291Needles -Arch "x86"
+    # 形状针：越界那档交给 RTL 判（发码处直传原值）；反针：AscB 不许被改道成 AscW。
+    Test-EmitcShape 'b291_ascb_chrb_bytes_shape' @(
+        "$Tests\b291_ascb_chrb_bytes\B291Main.bas") @(
+        'vb6_ChrB(65)',
+        'vb6_ChrB(300)',
+        'vb6_AscB('
+    )
+    Test-EmitcAbsent 'b291_ascb_chrb_bytes_lesion' @(
+        "$Tests\b291_ascb_chrb_bytes\B291Main.bas") @(
+        'vb6_AscW(vb6_ChrB('
+    )
+    # §11.269 (第二百八十七刀): InStr 的实参位置 —— 三参形 = (start, s1, s2)。
+    # 真机 P310: InStr("abc","c",1) / ("ab",Null,1) / ("ab","b",Null) / ("abc","b",1) 都是 13；
+    #   (2,"abc","bc")=2、(1,"abc","b",1)=2、起点 0=True(-1) 都是 5、起点 2.7 ⇒ 3。
+    $b292Needles = @(
+        "N01|InStr(abc,c,1)=0|13", "N02|InStr(ab,Null,1)=0|13", "N03|InStr(ab,b,Null)=0|13",
+        "N04|InStr(2,abc,bc)=2|0", "N05|InStr(1,abc,b,1)=2|0", "N06|InStr(abc,b)=2|0",
+        "N07|InStr(abc,b,1)=0|13", "N08|InStr(0,abc,b)=0|5", "N09|InStr(2,abc,a)=0|0",
+        "N10|InStr(abc,empty)=1|0", "N11|InStr(empty,a)=0|0", "N12|InStr(True,abc,b)=0|5",
+        "N13|InStr(2.7,abc,c)=3|0", "N14|InStr(3,abc,c,0)=3|0", "B292-DONE")
+    Test-Vbp 'b292_instr_arg_position' "$Tests\b292_instr_arg_position\B292Res.vbp" $b292Needles
+    Test-Vbp 'b292_instr_arg_position_x86' "$Tests\b292_instr_arg_position\B292Res.vbp" $b292Needles -Arch "x86"
+
+    # §11.269: **Variant 目标**上的中止形状 —— raise 之后目标保持原值。
+    # 真机 P311 16 格全是「目标一个字不动」；本刀修的是 Str/Year/DateAdd 三位（旧发码先 Clear 再赋值）。
+    # Chr(-1) 不在此列（§11.267 已写明的三家分歧）。
+    $b293Needles = @(
+        "M01|v=Asc(empty)=[ZZZ]|5", "M03|v=CStr(Null)=[ZZZ]|94", "M04|v=CLng(abc)=[ZZZ]|13",
+        "M05|v=Year(abc)=[ZZZ]|13", "M06|v=Str(abc)=[ZZZ]|13", "M08|v=Mid(abc,0)=[ZZZ]|5",
+        "M09|v=InStr(abc,c,1)=[0]|13", "M10|v=Abs(abc)=[ZZZ]|13", "M11|v=Format(abc,0)=[abc]|0",
+        "M12|v=DateAdd(x)=[ZZZ]|13", "M13|v=UBound(5)=[ZZZ]|13", "M14|v=Val(abc)=[0]|0",
+        "M15|v=Left(abc,-1)=[ZZZ]|5", "M16|v=CInt(300000)=[ZZZ]|6", "M17|v=CDbl(abc)=[ZZZ]|13",
+        "M18|v=AscW(empty)=[ZZZ]|5", "B293-DONE")
+    Test-Vbp 'b293_variant_abort_shape' "$Tests\b293_variant_abort_shape\B293Res.vbp" $b293Needles
+    Test-Vbp 'b293_variant_abort_shape_x86' "$Tests\b293_variant_abort_shape\B293Res.vbp" $b293Needles -Arch "x86"
+
+    # §11.270: Str 的串槽 / Val 的数值槽 / Hex·Oct 的宽度 —— 值已逐格相同，本处钉读数。
+    $b294Needles = @(
+        "S01|Str(abc)=[ZZZ]|13", "S02|Str(12str)=[ 12]|0", "S03|Str(12pad)=[ 12]|0",
+        "S04|Str(12)=[ 12]|0", "S05|Str(True)=[True]|0", "S06|Str(emptystr)=[ZZZ]|13",
+        "S07|Str(1e2str)=[ 100]|0", "S08|Str(1.5)=[ 1.5]|0",
+        "V01|Val(123)=123|0", "V02|Val(True)=0|0", "V03|Val(1.5)=1.5|0",
+        "V04|Val(Null)=[ZZZ]|94", "V05|Val(Empty)=0|0", "V06|Val(12.5)=12.5|0",
+        "H01|Hex(1.5)=[2]|0", "H02|Hex(-1)=[FFFF]|0", "H03|Hex(CLng(-1))=[FFFFFFFF]|0",
+        "H04|Hex(True)=[FFFF]|0", "H05|Oct(1.5)=[2]|0", "B294-DONE")
+    Test-Vbp 'b294_str_val_hex_width' "$Tests\b294_str_val_hex_width\B294Res.vbp" $b294Needles
+    Test-Vbp 'b294_str_val_hex_width_x86' "$Tests\b294_str_val_hex_width\B294Res.vbp" $b294Needles -Arch "x86"
+    # §11.271 (第二百八十九刀): `Err.Source` / `Err.Description` 的口径全表（真机 .temp/k269p/fix/b295main.txt，
+    # 工程名 B295Res ⇒ 运行期错误的 Source 是工程名；省略的实参档沿用旧值/补工程名，
+    # 而 `vbNullString` / 显式 `""` 是「给了空��」⇒ 保留空）。
+    $b295Needles = @(
+        "N01|CLng(abc)|13|[B295Res]|[Type mismatch]",
+        "N02|CStr(Null)|94|[B295Res]|[Invalid use of Null]",
+        "N03|CInt(300000)|6|[B295Res]|[Overflow]",
+        "N04|a(5)|9|[B295Res]|[Subscript out of range]",
+        "N05|1/0|11|[B295Res]|[Division by zero]",
+        "N06|Mid(abc,0)|5|[B295Res]|[Invalid procedure call or argument]",
+        "N07|1+abc|13|[B295Res]|[Type mismatch]",
+        "N08|Raise 5|5|[B295Res]|[Invalid procedure call or argument]",
+        "N09|Raise 5,S,D|5|[MySrc]|[MyDesc]",
+        "N10|Raise 5,,D2|5|[B295Res]|[D2]",
+        "N11|Raise 5,S3|5|[S3]|[Invalid procedure call or argument]",
+        "N12|Raise 5,,|5|[]|[]",
+        "N13|Raise 0|5|[B295Res]|[Invalid procedure call or argument]",
+        "N14|Raise 65536|5|[B295Res]|[Invalid procedure call or argument]",
+        "N15|Raise -1|-1|[B295Res]|[Automation error]",
+        "N16|Raise -1,S,D|-1|[NegSrc]|[NegDesc]",
+        "N17|assign s1/d1|0|[s1]|[d1]",
+        "N18|after Clear|0|[]|[]",
+        "N19|Raise5,Raise13|13|[B295Res]|[Invalid procedure call or argument]",
+        "N20|Raise5SD,Raise13|13|[S]|[D]",
+        "N21|CLng,Raise5|5|[B295Res]|[Type mismatch]",
+        "N22|Error 5|5|[B295Res]|[Invalid procedure call or argument]",
+        "N23|after Resume Next|20|[B295Res]|[Resume without error]")
+    Test-Vbp 'b295_err_source_desc' "$Tests\b295_err_source_desc\B295Res.vbp" $b295Needles
+    Test-Vbp 'b295_err_source_desc_x86' "$Tests\b295_err_source_desc\B295Res.vbp" $b295Needles -Arch "x86"
+    # §11.271: `Error n` **语句**的号门（与 `Error(n)` 函数两道门）—— 0/负数/>65535 ⇒ 5；
+    # 5.6 ⇒ 6（CLng 银行家舍入）、5.4 ⇒ 5；3000 ⇒ 兜底描述句。
+    $b296Needles = @(
+        "E01|Error 5|5|[B296Res]|[Invalid procedure call or argument]",
+        "E02|Error 0|5|[B296Res]|[Invalid procedure call or argument]",
+        "E03|Error 65536|5|[B296Res]|[Invalid procedure call or argument]",
+        "E04|Error -1|5|[B296Res]|[Invalid procedure call or argument]",
+        "E05|Error 5.6|6|[B296Res]|[Overflow]",
+        "E06|Error 5.4|5|[B296Res]|[Invalid procedure call or argument]",
+        "E07|Error 3|3|[B296Res]|[Return without GoSub]",
+        "E08|Error 20|20|[B296Res]|[Resume without error]",
+        "E09|Error 94|94|[B296Res]|[Invalid use of Null]",
+        "E10|Error 3000|3000|[B296Res]|[Application-defined or object-defined error]",
+        "E11|Raise 5,,,,7|5|[B296Res]|[Invalid procedure call or argument]",
+        "E12|Raise 5,NullStr,D2|5|[]|[D2]",
+        "E13|Raise 5,Empty,D3|5|[]|[D3]",
+        "E14|Raise 5,S,,,9|5|[S]|[Invalid procedure call or argument]",
+        "E15|13SD then 5|5|[OldSrc]|[OldDesc]",
+        "E16|13SD,Clear,5|5|[B296Res]|[Invalid procedure call or argument]",
+        "B296-DONE")
+    Test-Vbp 'b296_error_stmt_gate' "$Tests\b296_error_stmt_gate\B296Res.vbp" $b296Needles
+    Test-Vbp 'b296_error_stmt_gate_x86' "$Tests\b296_error_stmt_gate\B296Res.vbp" $b296Needles -Arch "x86"
+    # §11.272: Select Case 的 Null 标签 / Null 主语 —— 主语是 Variant 且运行期为 Null 时，
+    # 定型标签（1 / Is > 1 / 1 To 5 / 1,2）一个都不命中、直接 Case Else，且 Err=0；
+    # 只有 Case Else 的 Select 也要能编过（旧发码发悬空 `} else {` ⇒ cl C2181）。
+    $b297Needles = @(
+        "S01|Null vs 1|[else]|0",
+        "S02|Null vs Is>1|[else]|0",
+        "S03|Null vs Case Null|[else]|0",
+        "S04|1 vs Case Null|[else]|0",
+        "S05|Null vs 1 To 5|[else]|0",
+        "S06|Null vs Is = Null|[else]|0",
+        "S07|Null vs Is <> Null|[else]|0",
+        "S08|Null vs Null To 5|[else]|0",
+        "S09|Null vs 5 To Null|[else]|0",
+        "S10|Null vs Else only|[else]|0",
+        "S11|Empty vs Case Null|[else]|0",
+        "S12|emptystr vs Case Null|[else]|0",
+        "S13|Null vs a|[else]|0",
+        "S14|Null vs Is > Null|[else]|0",
+        "S15|Null vs 1,Null|[else]|0",
+        "S16|Null vs 1,2|[else]|0",
+        "S17|Null vs 1/Null/Else|[else]|0",
+        "S18|3 vs Null/2To4|[range]|0",
+        "B297-DONE")
+    Test-Vbp 'b297_select_null_variant' "$Tests\b297_select_null_variant\B297Res.vbp" $b297Needles
+    Test-Vbp 'b297_select_null_variant_x86' "$Tests\b297_select_null_variant\B297Res.vbp" $b297Needles -Arch "x86"
+    # §11.272: Replace / Split 的 NUL 边界 —— Chr(0) 是合法字符；唯一例外是 **空分隔符**
+    # 那一档按 ANSI 长度取串（`Split("a\0b","")` ⇒ ["a"]、`Split("\0","")` ⇒ [""]）。
+    $b298Needles = @(
+        "N01|Rep a0b 0->X|{61 58 62}|0",
+        "N02|Rep a0b 0->|{61 62}|0",
+        "N03|Rep 00 0->X|{58 58}|0",
+        "N04|Rep a0b `"->-|{61 00 62}|0",
+        "N05|Rep abc 0->X|{61 62 63}|0",
+        "N06|Rep 0 0->X|{58}|0",
+        "N07|Split a0b by 0|ub=1;{61};{62}|0",
+        "N08|Split 0 by 0|ub=1;{};{}|0",
+        "N09|Split a0b by 0 lim2|ub=1;{61};{62}|0",
+        "N10|Split a0b by 0 text|ub=1;{61};{62}|0",
+        "N11|Split a0b by `"|ub=0;{61}|0",
+        "N12|InStr a0b 0|2|0",
+        "N13|InStr text a0b 0|2|0",
+        "N14|Len after del 0|2|0",
+        "N15|Mid 2,1|{00}|0",
+        "N16|Rep start3|{62 58 63}|0",
+        "N17|Rep count2|{62 62}|0",
+        "N18|Rep 0->`" start1 cnt-1|{61 62}|0",
+        "N19|Split ll0 by 0|ub=2;{61};{};{62}|0",
+        "N20|Join 0|{61 2B 62}|0",
+        "N21|Rep 0 mid|{61 00 63}|0",
+        "N22|Split 0 delim empty|ub=0;{}|0",
+        "N23|Filter|0|0",
+        "M01|Split abc empty|ub=0;{61 62 63}|0",
+        "M02|Split a0b empty|ub=0;{61}|0",
+        "M03|Split a0 empty|ub=0;{61}|0",
+        "M04|Split 0b empty|ub=0;{}|0",
+        "M05|Split ab0cd empty|ub=0;{61 62}|0",
+        "M06|Split 0 empty|ub=0;{}|0",
+        "M07|Split empty empty|ub=0;{}|0",
+        "M08|Split a0b comma|ub=0;{61 00 62}|0",
+        "M09|Split a,b0c comma|ub=1;{61};{62 00 63}|0",
+        "M10|Join split empty|{61}|0",
+        "M11|Replace empty pat|{61 00 62}|0",
+        "M12|Len after split|1|0",
+        "B298-DONE")
+    Test-Vbp 'b298_split_replace_nul' "$Tests\b298_split_replace_nul\B298Res.vbp" $b298Needles
+    Test-Vbp 'b298_split_replace_nul_x86' "$Tests\b298_split_replace_nul\B298Res.vbp" $b298Needles -Arch "x86"
+    # §11.273 (第二百九十一刀): Select Case 的 Variant 主语 —— 函数返回值 / 数组元素 / UDT 成员
+    # 三形与真槽同口径（Null ⇒ 任何标签不命中且 Err=0；Empty 照 0 命中）。真机 P317A/P317B 十四格。
+    $b299Needles = @(
+        "U00|slot Null vs 1|[else]|0",
+        "U01|func Null vs 1|[else]|0",
+        "U02|func Null vs Is>1|[else]|0",
+        "U03|func 2 vs 2|[two]|0",
+        "U04|func Empty vs 0|[zero]|0",
+        "U05|func Null else only|[else]|0",
+        "U06|elem Null vs 1|[else]|0",
+        "U07|elem 2 vs Is>1|[gt]|0",
+        "U08|elem Null else only|[else]|0",
+        "U09|elem Null vs Case Null|[else]|0",
+        "U10|udt Null vs 1|[else]|0",
+        "U11|udt 3 vs 1,2|[else]|0",
+        "U12|udt Null else only|[else]|0",
+        "U13|udt 4 vs 2 To 5|[range]|0",
+        "B299-DONE")
+    Test-Vbp 'b299_select_variant_subject' "$Tests\b299_select_variant_subject\B299Res.vbp" $b299Needles
+    Test-Vbp 'b299_select_variant_subject_x86' "$Tests\b299_select_variant_subject\B299Res.vbp" $b299Needles -Arch "x86"
+    # §11.273 第二半: Error 语句收 文本 / Variant 实参 —— 文本走严格数值解析（13 档不进号门），
+    # Variant(Null) ⇒ 94，解析出数后与 `Error n` 同一条号门。真机 P318/P318B 三十一格。
+    $b300Needles = @(
+        "T01|Error 5|5|[Invalid procedure call or argument]",
+        "T02|Error s(5)|5|[Invalid procedure call or argument]",
+        "T03|Error s(abc)|13|[Type mismatch]",
+        "T04|Error v(str5)|5|[Invalid procedure call or argument]",
+        "T05|Error v(abc)|13|[Type mismatch]",
+        "T06|Error v(5)|5|[Invalid procedure call or argument]",
+        "T07|Error v(5.6)|6|[Overflow]",
+        "T08|Error v(Null)|94|[Invalid use of Null]",
+        "T09|Error v(Empty)|5|[Invalid procedure call or argument]",
+        "T10|Error v(True)|5|[Invalid procedure call or argument]",
+        "T11|Error v(300)|300|[Application-defined or object-defined error]",
+        "T12|Error v(str300)|300|[Application-defined or object-defined error]",
+        "T13|Error v(str5.6)|6|[Overflow]",
+        "T14|Error v(emptystr)|13|[Type mismatch]",
+        "T15|Error s( 5 )|5|[Invalid procedure call or argument]",
+        "W01|5abc|13|[Type mismatch]",
+        "W02|1e3|1000|[Application-defined or object-defined error]",
+        "W03|1,000|1000|[Application-defined or object-defined error]",
+        "W05|5%|13|[Type mismatch]",
+        "W06| -5 |5|[Invalid procedure call or argument]",
+        "W07|&H10|16|[Expression too complex]",
+        "W08|spaces|13|[Type mismatch]",
+        "W09|+7|7|[Out of memory]",
+        "W10|v 0|5|[Invalid procedure call or argument]",
+        "W11|v -1|5|[Invalid procedure call or argument]",
+        "W12|v 65535|65535|[Application-defined or object-defined error]",
+        "W13|v 65536|5|[Invalid procedure call or argument]",
+        "W14|v 5.4|5|[Invalid procedure call or argument]",
+        "W15|v 2.5|2|[Application-defined or object-defined error]",
+        "W16|v 3.5|4|[Application-defined or object-defined error]",
+        "B300-DONE")
+    Test-Vbp 'b300_error_stmt_arg' "$Tests\b300_error_stmt_arg\B300Res.vbp" $b300Needles
+    Test-Vbp 'b300_error_stmt_arg_x86' "$Tests\b300_error_stmt_arg\B300Res.vbp" $b300Needles -Arch "x86"
+    # §11.274 第二半: Error 语句收**对象**实参 —— 活对象 ⇒ 450、Nothing ⇒ 91，两档都不进号门。
+    # 真机 P319 X06/X07、P319B R6..R8、P321 A4/A6、P322 五格。
+    $b301Needles = @(
+        "O01|live object vs Error|450|[Wrong number of arguments or invalid property assignment]",
+        "O02|live object again (no state)|450|[Wrong number of arguments or invalid property assignment]",
+        "O03|VarType(v)=9",
+        "O04|Variant(obj) vs Error|450|[Wrong number of arguments or invalid property assignment]",
+        "O05|object Nothing vs Error|91|[Object variable or With block variable not set]",
+        "B301-DONE")
+    Test-Vbp 'b301_error_obj_arg' "$Tests\b301_error_obj_arg\B301Res.vbp" $b301Needles
+    Test-Vbp 'b301_error_obj_arg_x86' "$Tests\b301_error_obj_arg\B301Res.vbp" $b301Needles -Arch "x86"
+    # §11.274 第一半: 三形 Variant 主语的 `Case Null` / `Case Is = Null` / `Case Null To 5` ——
+    # 真机 P320 九格全部不命中（落 Case Else、Err=0），带 On Error GoTo 的处理器一次也不进；
+    # 非 Null 的 5 对 `Case Null` 同样不命中（V1）。
+    $b302Needles = @(
+        "F1|func Null vs Case Null|[else]|0",
+        "F2|func Null vs 1/Null|[else]|0",
+        "F3|func Null vs Is = Null|[else]|0",
+        "F4|func Null vs Null To 5|[else]|0",
+        "E1|elem Null vs Case Null|[else]|0",
+        "E2|elem Null vs Is = Null|[else]|0",
+        "U1|udt Null vs Case Null|[else]|0",
+        "U2|udt Null vs Null To 5|[else]|0",
+        "V1|func 5 vs Case Null|[else]|0",
+        "B302-DONE")
+    Test-Vbp 'b302_case_null_shapes' "$Tests\b302_case_null_shapes\B302Res.vbp" $b302Needles
+    Test-Vbp 'b302_case_null_shapes_x86' "$Tests\b302_case_null_shapes\B302Res.vbp" $b302Needles -Arch "x86"
+    # §11.275 第二百九十三刀: `Set <Variant> = Nothing` 的表示 —— 真机 P323 十一格：
+    # 真槽 / 数组元素 / UDT 的 Variant 成员三形都是 VT=9、IsEmpty=False、IsObject=True、
+    # `v Is Nothing`=True、TypeName="Nothing"；`Error v` ⇒ 91（改前只清成 Empty ⇒ 0 / 5）。
+    $b303Needles = @(
+        "A1|fresh|VT=0|IsEmpty=True|IsObject=False",
+        "A2|Nothing|VT=9|IsEmpty=False|IsNull=False|IsObject=True",
+        "A3|Nothing Is Nothing -> True",
+        "A4|TypeName -> Nothing|0|[]",
+        "A5|Error Nothing|91|[Object variable or With block variable not set]",
+        "A6|live again|VT=9|IsNothing=False|Collection",
+        "A7|Nothing again|VT=9|IsNothing=True",
+        "A8|array elem Nothing|VT=9|IsEmpty=False",
+        "A9|udt member Nothing|VT=9|IsEmpty=False",
+        "A10|TypeName live|Collection|0|[]",
+        "A11|object nothing -> True",
+        "B303-DONE")
+    Test-Vbp 'b303_set_variant_nothing' "$Tests\b303_set_variant_nothing\B303Res.vbp" $b303Needles
+    Test-Vbp 'b303_set_variant_nothing_x86' "$Tests\b303_set_variant_nothing\B303Res.vbp" $b303Needles -Arch "x86"
+    # §11.276 第二百九十四刀: Nothing / 活对象进「取值」站 —— 真机 P325 十七格（本夹具收 14 格）：
+    # Nothing ⇒ 91（`&` 那一站是 13）、活对象 ⇒ 450，值仍是空档；问身份的几枚不报错。
+    $b304Needles = @(
+        "C01|s=CStr(Nothing)|s=[]|91|[Object variable or With block variable not set]",
+        "C02|n=CLng(Nothing)|n=0|91|[Object variable or With block variable not set]",
+        "C03|d=CDbl(Nothing)|d=0|91|[Object variable or With block variable not set]",
+        "C04|b=CBool(Nothing)|b=False|91|[Object variable or With block variable not set]",
+        "C05|s=x & Nothing|s=[]|13|[Type mismatch]",
+        "C06|s=Nothing & x|s=[]|13|[Type mismatch]",
+        "C07|n=Len(Nothing)|n=0|91|[Object variable or With block variable not set]",
+        "C08|If Nothing Then|x=1|91|[Object variable or With block variable not set]",
+        "C09|Select Case Nothing|x=9|91|[Object variable or With block variable not set]",
+        "C11|IsObject(Nothing)|b=True|0|[]",
+        "C12|s=CStr(live obj)|s=[]|450|[Wrong number of arguments or invalid property assignment]",
+        "C14|s=x & live obj|s=[]|450|[Wrong number of arguments or invalid property assignment]",
+        "C17|IsObject(live obj)|b=True|0|[]",
+        "B304-DONE")
+    Test-Vbp 'b304_obj_scalar_stations' "$Tests\b304_obj_scalar_stations\B304Res.vbp" $b304Needles
+    Test-Vbp 'b304_obj_scalar_stations_x86' "$Tests\b304_obj_scalar_stations\B304Res.vbp" $b304Needles -Arch "x86"
+    # §11.277 第二百九十五刀: **静态 Object 变量**进取值站 —— 真机 P326 十五格（本夹具收 13 格）：
+    # Nothing（空针）⇒ 91、活对象 ⇒ 450，值仍是空档（0 / False）；`If obj` 两档都走真。
+    $b305Needles = @(
+        "G01|CLng(nObj)|n=0|91|[Object variable or With block variable not set]",
+        "G02|CLng(lObj)|n=0|450|[Wrong number of arguments or invalid property assignment]",
+        "G03|CDbl(lObj)|d=0|450|[Wrong number of arguments or invalid property assignment]",
+        "G04|CBool(nObj)|b=False|91|[Object variable or With block variable not set]",
+        "G05|CBool(lObj)|b=False|450|[Wrong number of arguments or invalid property assignment]",
+        "G06|Len(nObj)|n=0|91|[Object variable or With block variable not set]",
+        "G07|Len(lObj)|n=0|450|[Wrong number of arguments or invalid property assignment]",
+        "G08|If nObj Then|x=1|91|[Object variable or With block variable not set]",
+        "G09|If lObj Then|x=1|450|[Wrong number of arguments or invalid property assignment]",
+        "G15|IsObject(nObj)|b=True|0|[]",
+        "G16|IsObject(lObj)|b=True|0|[]",
+        "B305-DONE")
+    Test-Vbp 'b305_obj_scalar_stations' "$Tests\b305_obj_scalar_stations\B305Res.vbp" $b305Needles
+    Test-Vbp 'b305_obj_scalar_stations_x86' "$Tests\b305_obj_scalar_stations\B305Res.vbp" $b305Needles -Arch "x86"
+    # §11.278 第二百九十六刀: `Let v2 = v` 的读值闸（第二百九十四刀「仍开着」C10）——
+    # 真机 P327 十格：右值持对象时 Nothing ⇒ 91 / 活对象 ⇒ 450，且**目标槽一个字都不写**
+    # （K07/K08/K09 都是预置 7 报错后仍是 7）；普通值照旧拷贝不报错。
+    $b306Needles = @(
+        "K01|v2=v (Nothing)|vt=0[]|err=91|[Object variable or With block variable not set]",
+        "K02|v2=v (live)|vt=0[]|err=450|[Wrong number of arguments or invalid property assignment]",
+        "K03|v2=v (5)|vt=2[5]|err=0|[]",
+        'K04|v2=v ("abc")|vt=8[abc]|err=0|[]',
+        "K05|v2=v (Empty)|vt=0[]|err=0|[]",
+        "K06|v2=v (Null)|vt=1[]|err=0|[]",
+        "K07|v2=7 then v2=v (Nothing)|vt=2[7]|err=91|[Object variable or With block variable not set]",
+        "K08|v2=7 then v2=v (live)|vt=2[7]|err=450|[Wrong number of arguments or invalid property assignment]",
+        "K09|Let v2=v (Nothing)|vt=2[7]|err=91|[Object variable or With block variable not set]",
+        "K10|amp (Nothing)|vt=0[]|err=13|[Type mismatch]",
+        "B306-DONE")
+    Test-Vbp 'b306_variant_let_copy' "$Tests\b306_variant_let_copy\B306Res.vbp" $b306Needles
+    Test-Vbp 'b306_variant_let_copy_x86' "$Tests\b306_variant_let_copy\B306Res.vbp" $b306Needles -Arch "x86"
+    # §11.279 (第二百九十七刀): 静态 Object 进 Abs/Int/Fix/Sgn/Hex/Oct/LenB 七个值站。
+    # 真机 P330 (值) + P331 (目标预置 d=7 / s="Z" / n=7 / v=7, 报错后目标**一个字不写**)。
+    # 注意: 含双引号的针脚一律用**单引号字符串** —— 本文件里凡是用反斜杠转义引号，整个脚本会解析失败。
+    $b307Needles = @(
+        "B01|Abs(nObj)|d=7|91|[Object variable or With block variable not set]",
+        "B02|Abs(lObj)|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        'B03|Hex(nObj)|s=[Z]|91|[Object variable or With block variable not set]',
+        'B04|Hex(lObj)|s=[Z]|450|[Wrong number of arguments or invalid property assignment]',
+        'B05|Oct(lObj)|s=[Z]|450|[Wrong number of arguments or invalid property assignment]',
+        "B06|LenB(nObj)|n=7|91|[Object variable or With block variable not set]",
+        "B07|LenB(lObj)|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B08|Sgn(lObj)|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B09|Int(nObj)|d=7|91|[Object variable or With block variable not set]",
+        "B10|Fix(lObj)|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B11|v=7 then v=Abs(lObj)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "B307-DONE")
+    Test-Vbp 'b307_object_value_stations' "$Tests\b307_object_value_stations\B307Res.vbp" $b307Needles
+    Test-Vbp 'b307_object_value_stations_x86' "$Tests\b307_object_value_stations\B307Res.vbp" $b307Needles -Arch "x86"
+    # §11.280 (第二百九十八刀): 二元算术站的静态 Object 操作数 (+ - * / \ Mod ^, 一元 -, 比较, &)。
+    # 真机 P333 十四格（目标预置 7 / "Z" / v=7 / b=True）: 91/450 + 目标一个字都不写。
+    $b308Needles = @(
+        "C01|nObj + 1|n=7|91|[Object variable or With block variable not set]",
+        "C02|lObj + 1|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C03|1 + lObj|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C04|lObj * 2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C05|nObj * 2|d=7|91|[Object variable or With block variable not set]",
+        "C06|lObj - 1|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C07|lObj / 2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C08|lObj \\ 2|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C09|lObj Mod 2|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C10|lObj ^ 2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        'C11|nObj & x|s=[Z]|91|[Object variable or With block variable not set]',
+        "C12|v=7 then lObj*2|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "C13|-lObj|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "C14|lObj = 1|b=True|450|[Wrong number of arguments or invalid property assignment]",
+        "B308-DONE")
+    Test-Vbp 'b308_object_binary_arith' "$Tests\b308_object_binary_arith\B308Res.vbp" $b308Needles
+    Test-Vbp 'b308_object_binary_arith_x86' "$Tests\b308_object_binary_arith\B308Res.vbp" $b308Needles -Arch "x86"
+    # §11.281 (第二百九十九刀): 对象值站的**槽** —— Object 数组元素 `a(0)` 与返 Object 的过程 `F()`。
+    # 真机 P337 二十格: 前 10 格元素复位成 Nothing ⇒ 91、后 10 格元素/返回槽是活 Collection ⇒ 450,
+    # 目标一律一个字都不写 (n=7 / d=7 / s="Z" / v=vt=2[7] / b=True)。
+    $b309Needles = @(
+        "G01|-a(0) nothing|n=7|91|[Object variable or With block variable not set]",
+        'G02|a(0)&x nothing|s=[Z]|91|[Object variable or With block variable not set]',
+        "G03|LenB(a(0)) nothing|n=7|91|[Object variable or With block variable not set]",
+        "G04|Sgn(a(0)) nothing|n=7|91|[Object variable or With block variable not set]",
+        'G05|Hex(a(0)) nothing|s=[Z]|91|[Object variable or With block variable not set]',
+        "G06|-GetObj() nothing|n=7|91|[Object variable or With block variable not set]",
+        "G07|a(0) = 1 nothing|b=True|91|[Object variable or With block variable not set]",
+        "G08|a(0)*2 nothing|d=7|91|[Object variable or With block variable not set]",
+        "G09|v=a(0)+2 nothing|vt=2[7]|91|[Object variable or With block variable not set]",
+        "G10|Abs(a(0)) nothing|n=7|91|[Object variable or With block variable not set]",
+        "L01|a(0)+1 live|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L02|GetLive()+1|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L03|-GetLive() live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        'L04|GetLive()&x|s=[Z]|450|[Wrong number of arguments or invalid property assignment]',
+        "L05|LenB(a(0)) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L06|GetLive() = 1|b=True|450|[Wrong number of arguments or invalid property assignment]",
+        "L07|v=a(0)+2 live|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "L08|Abs(GetLive()) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L09|Fix(a(0)) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "L10|GetLive()/2|d=7|450|[Wrong number of arguments or invalid property assignment]",
+        "B309Main-DONE")
+    Test-Vbp 'b309_object_slot_stations' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles
+    Test-Vbp 'b309_object_slot_stations_x86' "$Tests\b309_object_slot_stations\B309Res.vbp" $b309Needles -Arch "x86"
+    # §11.282 (第三百刀): 晚绑定**成员读**遇 Nothing。真机 P338 十九格:
+    # 裸 Object / 模块级 Object / With / 方法 / 槽上的 `.Count` 一律 91、目标一个字不写;
+    # 活 Collection 那一半无错 (n=0 / s="0" / vt=3[0] / b=False)。
+    $b310Needles = @(
+        "M01|n=nObj.Count|n=7|91|[Object variable or With block variable not set]",
+        'M02|s=nObj.Count|s=[Z]|91|[Object variable or With block variable not set]',
+        "M03|v=nObj.Count|vt=2[7]|91|[Object variable or With block variable not set]",
+        "M04|b=nObj.Count|b=True|91|[Object variable or With block variable not set]",
+        "M05|Take nObj.Count|n=7|91|[Object variable or With block variable not set]",
+        "M06|If nObj.Count|n=1|91|[Object variable or With block variable not set]",
+        "M07|n=gObj.Count module|n=7|91|[Object variable or With block variable not set]",
+        "M08|With nObj n=.Count|n=7|91|[Object variable or With block variable not set]",
+        "M09|n=nObj.Item(1)|n=7|91|[Object variable or With block variable not set]",
+        "M10|n=a(0).Count nothing|n=7|91|[Object variable or With block variable not set]",
+        "M11|n=GetObj().Count|n=7|91|[Object variable or With block variable not set]",
+        "M12|n=lObj.Count live|n=0|0|[]",
+        'M13|s=lObj.Count live|s=[0]|0|[]',
+        "M14|v=lObj.Count live|vt=3[0]|0|[]",
+        "M15|b=lObj.Count live|b=False|0|[]",
+        "M16|Take lObj.Count live|n=7|0|[]",
+        "M17|If lObj.Count live|n=7|0|[]",
+        "M18|With lObj n=.Count|n=0|0|[]",
+        "M19|n=a(0).Count live|n=0|0|[]",
+        "B310Main-DONE")
+    Test-Vbp 'b310_object_member_read' "$Tests\b310_object_member_read\B310Res.vbp" $b310Needles
+    Test-Vbp 'b310_object_member_read_x86' "$Tests\b310_object_member_read\B310Res.vbp" $b310Needles -Arch "x86"
+    # §11.283 (第三百零一刀): 对象进变体/UDT 槽后的各站 + 写语境 91 + 空 With。
+    # 真机 P339 二十格 —— 变体装活 Collection: Abs/+/& 答 438 (没有默认成员), Nothing 13;
+    # Len 例外 (450/91); UDT 的 Object 字段 91/450; nObj.P=1 答 91, 右值先错保右值 (5);
+    # 空 With 体不碰接收者。
+    $b311Needles = @(
+        "X01|Abs(v) obj|n=7|438|[Object doesn't support this property or method]",
+        "X02|Abs(v) Nothing|n=7|13|[Type mismatch]",
+        "X03|v+1 obj|n=7|438|[Object doesn't support this property or method]",
+        "X04|Len(v) obj|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X05|v&x obj|s=[Z]|438|[Object doesn't support this property or method]",
+        "X06|Abs(u.o) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X07|Abs(u.o) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X08|Set x=nObj.Count|xNull=True|91|[Object variable or With block variable not set]",
+        "X09|dt=nObj.Count|kept=True|91|[Object variable or With block variable not set]",
+        "X10|c=nObj.Count|kept=True|91|[Object variable or With block variable not set]",
+        "X11|With empty|n=7|0|[]",
+        "X12|With assign|n=1|0|[]",
+        "X13|With read|n=7|91|[Object variable or With block variable not set]",
+        "X14|n=nObj.Count|n=7|91|[Object variable or With block variable not set]",
+        "X15|Nothing+1|n=7|13|[Type mismatch]",
+        "X16|Len(v) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X17|Nothing&x|s=[Z]|13|[Type mismatch]",
+        "X18|nObj.P=1|91|[Object variable or With block variable not set]",
+        "X19|nObj.P=Boom|5|[Invalid procedure call or argument]",
+        "X20|Set nObj.P=lObj|91|[Object variable or With block variable not set]",
+        "B311Main-DONE")
+    Test-Vbp 'b311_object_variant_slot' "$Tests\b311_object_variant_slot\B311Res.vbp" $b311Needles
+    Test-Vbp 'b311_object_variant_slot_x86' "$Tests\b311_object_variant_slot\B311Res.vbp" $b311Needles -Arch "x86"
+    # §11.284 (第三百零二刀): 类实例 **Property Get 返回槽**（`c.Prop` 声明 As Object）。
+    # 真机 P340 十九格 —— Abs/Len/&/+ 四站 91/450 且目标一字不写；Variant 目标不带 Set
+    # 时 91/450 且目标被清成 Empty（vt=0），带 Set 才是 vt=9 + err=0；`v = Boom()` /
+    # `v = Abs(lObj)` 那一族保持旧值。
+    $b312Needles = @(
+        "X01|Abs(c.Prop) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X02|Abs(c.Prop) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X03|Len(c.Prop) Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X04|Len(c.Prop) live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X05|c.Prop&x Nothing|s=[Z]|91|[Object variable or With block variable not set]",
+        "X06|c.Prop&x live|s=[Z]|450|[Wrong number of arguments or invalid property assignment]",
+        "X07|c.Prop+1 Nothing|n=7|91|[Object variable or With block variable not set]",
+        "X08|c.Prop+1 live|n=7|450|[Wrong number of arguments or invalid property assignment]",
+        "X09|v=c.Prop Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "X10|v=c.Prop live|vt=0|450|[Wrong number of arguments or invalid property assignment]",
+        "X11|Set v=c.Prop Nothing|vt=9|0|[]",
+        "X12|Set v=c.Prop live|vt=9|0|[]",
+        "X13|v=7 v=c.Prop Nothing|vt=0[]|91|[Object variable or With block variable not set]",
+        "X14|v=7 v=c.Prop live|vt=0[]|450|[Wrong number of arguments or invalid property assignment]",
+        "X15|v=7 v=GetObj() Nothing|vt=0[]|91|[Object variable or With block variable not set]",
+        "X16|v=7 v=GetLive() live|vt=0[]|450|[Wrong number of arguments or invalid property assignment]",
+        "X17|v=7 v=Boom()|vt=2[7]|5|[Invalid procedure call or argument]",
+        "X18|v=7 v=Abs(lObj)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X19|v=7 v=Int(lObj)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "B312Main-DONE")
+    Test-Vbp 'b312_propget_object_slot' "$Tests\b312_propget_object_slot\B312Res.vbp" $b312Needles
+    Test-Vbp 'b312_propget_object_slot_x86' "$Tests\b312_propget_object_slot\B312Res.vbp" $b312Needles -Arch "x86"
+    # §11.285 (第三百零三刀): **裸对象变量**进 Variant（`v = lObj`，不带 Set）。
+    # 真机 P341/P343/P344 十四格 —— Nothing ⇒ 91、活对象 ⇒ 450、工程类实例无默认成员 ⇒ 438,
+    # 三档**目标都保持**（v=7 仍是 2[7]）；`v = Nothing` 字面量相反（先清成 vt=0 再 91）；
+    # 带 Set 才是 vt=9 + err=0。
+    $b313Needles = @(
+        "X01|v=7 v=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "X02|v=7 v=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X03|v=Empty v=nObj|vt=0|91|[Object variable or With block variable not set]",
+        "X04|v=Empty v=lObj|vt=0|450|[Wrong number of arguments or invalid property assignment]",
+        "X05|v=7 Set v=nObj|vt=9|0|[]",
+        "X06|v=7 Set v=lObj|vt=9|0|[]",
+        "X07|v=7 v=Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "X08|v=S v=lObj|vt=8[S]|450|[Wrong number of arguments or invalid property assignment]",
+        "X09|lObj.Count after raises|n=0|0|[]",
+        "X10|v=7 v=c(As Collection)|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "X11|v=7 v=tObj(As B313Cls)|vt=2[7]|438|[Object doesn't support this property or method]",
+        "X12|v=7 v=oObj(As Object,class no default)|vt=2[7]|438|[对象不支持此属性或方法]",
+        "X13|Set v=tObj|IsObject=True TypeName=B313Cls|0|[]",
+        "X14|Set v=oObj|IsObject=True TypeName=B313Cls|0|[]",
+        "B313Main-DONE")
+    Test-Vbp 'b313_bare_object_var' "$Tests\b313_bare_object_var\B313Res.vbp" $b313Needles
+    Test-Vbp 'b313_bare_object_var_x86' "$Tests\b313_bare_object_var\B313Res.vbp" $b313Needles -Arch "x86"
+    # §11.285（续，第三百零三刀）: 槽形目标 + 默认成员两站。
+    # 真机 P345（十个槽形格）与 P342/P344/P346（默认成员格）：
+    #   槽形目标与裸变量同一站（91/450、目标保持、`= Nothing` 先清再 91）；
+    #   有默认成员的工程类实例取回默认值（Long ⇒ 3[42]、String ⇒ 8[DEF]），
+    #   `As Object` 那一档同样成立；没有默认成员一律 438 且目标不动。
+    # Set 那两格只问 IsObject/TypeName —— VB6Mini 的 VarType 对装对象的 Variant 答 3（不是 9）。
+    $b314Needles = @(
+        "S01|a(1)=7 a(1)=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S02|a(1)=7 a(1)=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S03|u.v=7 u.v=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S04|u.v=7 u.v=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S05|b.P=7 b.P=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S06|b.P=7 b.P=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S07|With u .v=7 .v=lObj|vt=2[7]|450|[Wrong number of arguments or invalid property assignment]",
+        "S08|With b .P=7 .P=nObj|vt=2[7]|91|[Object variable or With block variable not set]",
+        "S09|a(1)=7 a(1)=Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "S10|u.v=7 u.v=Nothing|vt=0|91|[Object variable or With block variable not set]",
+        "T01|v=7 v=t(As B314Def default)|vt=3[42]|0|[]",
+        "T02|a(1)=7 a(1)=t|vt=3[42]|0|[]",
+        "T03|u.v=7 u.v=t|vt=3[42]|0|[]",
+        "T04|b.P=7 b.P=t|vt=3[42]|0|[]",
+        "T05|With b .P=7 .P=t|vt=3[42]|0|[]",
+        "T06|v=7 v=s(As B314DefS default)|vt=8[DEF]|0|[]",
+        "T07|v=7 v=c(As B314Plain no default)|vt=2[7]|438|[Object doesn't support this property or method]",
+        "T09|u.v=7 u.v=s(String default)|vt=8[DEF]|0|[]",
+        "T10|a(1)=7 a(1)=c(no default)|vt=2[7]|438|[Object doesn't support this property or method]",
+        "D01|v=7 v=dObj(As Object,Long default)|vt=3[42]|0|[]",
+        "D02|v=7 v=sObj(As Object,String default)|vt=8[DEF]|0|[]",
+        "D03|Set v=dObj|IsObject=True TypeName=B314Def|0|[]",
+        "D04|Set v=t|IsObject=True TypeName=B314Def|0|[]",
+        "B314Main-DONE")
+    Test-Vbp 'b314_slot_default_member' "$Tests\b314_slot_default_member\B314Res.vbp" $b314Needles
+    Test-Vbp 'b314_slot_default_member_x86' "$Tests\b314_slot_default_member\B314Res.vbp" $b314Needles -Arch "x86"
+    # §11.285 续二（第三百零四刀）: 接口自己的默认成员（IFoo 上 Attribute Item.VB_UserMemId = 0，
+    # CFoo 的 IFoo_Item）+ 带参数的默认成员（CArr.Item(i)）。真机 P347 十格：
+    #   c(2)=20 / c(1)=10 / 裸读 `v = c` ⇒ 449 且目标不动 / c(3)=30；
+    #   f(1)=10 / f(2)=20 / 裸读 `v = f` ⇒ 449 且目标不动 / f.Name=CFoo；
+    #   `v = o(1)`（o 里是接口实现类）⇒ 438、vt=0；`v = o(2)`（具名类带参默认）⇒ 3[20]。
+    # 438 那一格只比号码：宿主 COM 映射给的描述随系统语言变。
+    $b315Needles = @(
+        "A01|v=c(2) named-class default-with-arg|vt=3[20]|0|[]",
+        "A02|n=c(1)|n=10|0|[]",
+        "A03|v=7 v=c(bare, parameterized default)|vt=2[7]|449|[Argument not optional]",
+        "A04|c(3)=30|0|[]",
+        "I01|v=f(1) interface-default|vt=3[10]|0|[]",
+        "I02|n=f(2)|n=20|0|[]",
+        "I03|v=7 v=f(bare interface)|vt=2[7]|449|[Argument not optional]",
+        "I05|f.Name|s=[CFoo]|0|[]",
+        "I04|v=o(1) late-bound interface-default|vt=0|438",
+        "I06|v=o(2) late-bound named class|vt=3[20]|0|[]")
+    Test-Vbp 'b315_iface_default_member' "$Tests\b315_iface_default_member\B315Res.vbp" $b315Needles
+    Test-Vbp 'b315_iface_default_member_x86' "$Tests\b315_iface_default_member\B315Res.vbp" $b315Needles -Arch "x86"
+    # §11.286（第三百零五刀）: 编真工程 cTaskDialog 挖出的两个发码洞。
+    #   A) `VBA.DateTime.Day(dt)` 三段路径（VBA / DateTime / Day）—— 旧码只折
+    #      `VBA.Interaction.*`，其余子模块掉宿主伪对象 ⇒ `vb6_VBA_DateTime.Day(...)` C2065。
+    #   B) `Const B = (A + 1)` 兄弟 Const 链 —— A 不在符号表的 hasConstValue 里 ⇒
+    #      回退 Variant 算式 ⇒ VARIANT 结构 ⇒ `Select Case NM.code` 比结构 C2088/C2440。
+    # 真机 P348 四格，x64/x86 逐行相同。
+    $b316Needles = @(
+        "A01|VBA.DateTime.*|2024/3/5 7:8:9|0",
+        "A02|VBA.Strings.Mid/VBA.Conversion.CInt|bcd|42|0",
+        "A03|Select Case sibling-const chain|hit|0",
+        "A04|const arithmetic|999|0",
+        "B316Main-DONE")
+    Test-Vbp 'b316_vba_submodule_const' "$Tests\b316_vba_submodule_const\B316Res.vbp" $b316Needles
+    Test-Vbp 'b316_vba_submodule_const_x86' "$Tests\b316_vba_submodule_const\B316Res.vbp" $b316Needles -Arch "x86"
+    # 账 §11.287 (第三百零六刀): **ByRef LongPtr 属性写的临时物化**。
+    # 真工程 cTaskDialog.vbp 点击任一按钮当场 0xC0000005：
+    #   cTaskDialog.cls:1559/1587 `Property Let ParenthWnd(hWnd As LongPtr)` /
+    #   `Property Let IconMain(lIcon As LongPtr)` ⇒ C 形参是 `intptr_t*`，
+    #   而两处发码器都把**值**裸发（`prop_let_IconMain(_vb6_with_0, -3)`）⇒
+    #   被调方 `me->m_Icon = (*lIcon);` 拿 -3 当地址解引用。
+    #   ① `packLetValueArg` 的标量表没有 LongPtr 臂（With 那一站）；
+    #   ② 非 With 那一站的 `ctW` 白名单同样漏指针宽度（`o.Ptr = q`）。
+    # 金标：期望值按 VB 语义手推（值原样进出、无转换），x64/x86 逐字相同佐证。
+    # 没有真机读数是因为 **VB6Mini 是 VB6 口径，不认 LongPtr**：.cls 里一出现
+    # `As LongPtr`，/make 就报「用户定义的类型未定义」（最小类复验：同一 .cls 换回
+    # `As Long` 即 exit=0 出 exe，换回 `As LongPtr` 即 exit=1）。
+    # 注意：**不是**「VB6Mini 编不了类模块」—— 类模块它能编（同一次复验 exit=0）。
+    $b317Needles = @(
+        "A01|direct ByRef LongPtr|12345|True",
+        "A02|with literal -3 (crash shape)|987654321|-3|7",
+        "A03|method ByRef LongPtr|12345|0",
+        "A04|read-modify-write|987654322|0",
+        "B317Main-DONE")
+    Test-Vbp 'b317_prop_let_longptr' "$Tests\b317_prop_let_longptr\B317Res.vbp" $b317Needles -ExpectExitCode 0
+    Test-Vbp 'b317_prop_let_longptr_x86' "$Tests\b317_prop_let_longptr\B317Res.vbp" $b317Needles -Arch "x86" -ExpectExitCode 0
+    # 账 #305 §11.300 (第三百二十刀): With 块里的前导点成员 + 负数首参。
+    #   With c: .Add -10
+    # 前导点成员在 AST 里是 WithMemberExpr, 而语句级「负数首参折叠」只认
+    # MemberAccessExpr ⇒ 整句发成 (vb6_ComGetIntProp(with, L"Add") - 10);
+    # ⇒ 运行期 438 / 静默少一行 (Charts2020 ucChartArea、filterList 实测)。
+    $b319Needles = @(
+        "B319-1=-10",
+        "B319-2=-15",
+        "B319-3=7",
+        "B319-COUNT=3",
+        "B319-4=-3",
+        "B319Main-DONE")
+    Test-Vbp 'b319_with_neg_first_arg' "$Tests\b319_with_neg_first_arg\B319Res.vbp" $b319Needles -ExpectExitCode 0
+    Test-Vbp 'b319_with_neg_first_arg_x86' "$Tests\b319_with_neg_first_arg\B319Res.vbp" $b319Needles -Arch "x86" -ExpectExitCode 0
     # 账 #305 §B190 (第一百九十刀): 类实例成员的动态数组与访问形状检查。
     # 验证: 类成员 Long 静态数组 (声明 Long) 的访问形状与模块级 Long 数组。
     # 目标确认 MG=8204 / MC=8204 (mod-vs-class VT 一致), x64 同形,
@@ -10822,21 +15859,30 @@ if ($Category -in @("all", "run", "vbp")) {
                      "A3-moduleNew-tn=B216Impl late=42", "A4-fnResult-tn=B216Impl late=42",
                      "V1-variant-inlineNew-vt=9 tn=B216Impl late=42",
                      "V2-variant-classVar-vt=9 tn=B216Impl late=42",
-                     "N1-plain-inlineNew-tn=Object isNothing=False",
-                     "N2-plain-moduleNew-tn=Object isNothing=False",
-                     "N3-plain-variant-tn=Object", "B216-DONE")
+                     "N1-plain-inlineNew-tn=B216Plain isNothing=False",
+                     "N2-plain-moduleNew-tn=B216Plain isNothing=False",
+                     "N3-plain-variant-tn=B216Plain", "B216-DONE")
     Test-Vbp 'b216_slot_arm_answers' "$Tests\b216_slot\B216d.vbp" $b216Needles
     Test-Vbp 'b216_slot_arm_answers_x86' "$Tests\b216_slot\B216d.vbp" $b216Needles -Arch "x86"
-    # 发码针 (同一问只许从唯一发码处出): 四形 + Variant 两形都问那一位主人, 而且
-    # 表外那一枚类**一口都不许问表** —— 问到了就是有人在归一之外又发了一枚空壳包器。
+    # 发码针 (同一问只许从唯一发码处出): 四形 + Variant 两形都问那一位主人。
+    # §11.100 (第一百一十八刀): 缺省 Instancing 的 B216Plain 也进表 (registerable=false,
+    # progId/clsid 空), 所以它的三形**同样要走这一位主人** —— 读数从 Object 变成类名，
+    # 与 VB6 TypeName 一致。
     Test-EmitcShape 'b216_slot_stations_ask_one_owner' @("$Tests\b216_slot\B216d.vbp") @(
-        'vo1 = (void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Impl"), (void*)vb6_cls_B216Impl_New());',
-        'vo4 = (void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Impl"), (void*)vb6_Main_MakeImpl());',
+        '(void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Impl"), (void*)vb6_cls_B216Impl_New())',
+        '(void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Impl"), (void*)vb6_Main_MakeImpl())',
+        'vb6_ReleaseObject((void**)&vo1); vo1 = _vref',
+        'vb6_ReleaseObject((void**)&vo4); vo4 = _vref',
         'v1 = vb6_VariantFromValue((void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Impl"), (void*)vb6_cls_B216Impl_New()));',
-        'v2 = vb6_VariantFromValue((void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Impl"), (void*)a));')
-    Test-EmitcAbsent 'b216_slot_keeps_no_bare_box_and_no_empty_desc_ask' @("$Tests\b216_slot\B216d.vbp") @(
+        'v2 = vb6_VariantFromValue((void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Impl"), (void*)a));',
+        '(void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Plain"), (void*)vb6_cls_B216Plain_New())',
+        '(void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Plain"), (void*)mP)',
+        'vb6_ReleaseObject((void**)&po1); po1 = _vref',
+        'vb6_ReleaseObject((void**)&po2); po2 = _vref',
+        'pv = vb6_VariantFromValue((void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Plain"), (void*)vb6_cls_B216Plain_New()));')
+    Test-EmitcAbsent 'b216_slot_never_boxes_bare_instance' @("$Tests\b216_slot\B216d.vbp") @(
         'vb6_VariantFromValue((vb6_cls_B216Impl',
-        'vb6_FindCoClassDesc("B216Plain")',
+        'vb6_VariantFromValue((vb6_cls_B216Plain',
         '((void)(a), (void*)0)')
     # 账 #305 §B217 (第一百二十一刀): ByRef Variant 实参那一站每次调用取走**两枚**引用 —— 站点自己
     # 问 `vb6_ComObject_From*Instance` 取一枚, 装箱那一臂 `vb6_VariantObject` 又 AddRef 一枚
@@ -10895,7 +15941,7 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-EmitcShape 'b448_iface_view_consumers' @("$Tests\b448_iface_ret\B448.vbp") @(
         'vb6_iv_iid_IB448',
         '->vt->twice(',
-        'vb6_Main_TakeByVal(vb6_argtmp_vb6_ivref_IB448_4);',
+        'vb6_Main_TakeByVal(vb6_argtmp_vb6_ivref_IB448_9);',
         # 账 #305 §B218 (甲) 第一百四十四刀 (形A): W24 那一格的实参 c24 是本过程的局部工程类变量 =
         #   **持有自己那一枚引用**的槽 ⇒ 地址原样交出，被调方那发 Set 当场落回调用者这一格并退旧。
         #   编号从 5 移到 4 = 这一站从此不铸临时量 (tempCounter_ 少切一刀)，站点顺序一字未动。
@@ -10925,8 +15971,8 @@ if ($Category -in @("all", "run", "vbp")) {
     #   W24 = 同一枚借来的实例分别走 ByVal 与 ByRef: hits=2 / term=1 两台修前后一字相同 = 反面证人;
     #   W25 = 视图那一档 (与 P3 同形) 四枚移交视图 term=0 → 4。两台 (x64 / x86) 读数一字相同。
     Test-EmitcShape 'b448_arg_station_returns_transferred_ref' @("$Tests\b448_iface_ret\B448.vbp") @(
-        'if (vb6_argtmp_vb6_cls_CB448_0) vb6_cls_CB448_Release(vb6_argtmp_vb6_cls_CB448_0);  /* 账 #305 (甲) 腿⑤: 实参那一站交回 */',
-        'if (vb6_argtmp_vb6_ivref_IB448_4) vb6_argtmp_vb6_ivref_IB448_4->vt->Release(vb6_argtmp_vb6_ivref_IB448_4);  /* 账 #305 (甲) 腿⑤: 实参那一站交回 */')
+        'if (vb6_argtmp_vb6_cls_CB448_1) vb6_cls_CB448_Release(vb6_argtmp_vb6_cls_CB448_1);  /* 账 #305 (甲) 腿⑤: 实参那一站交回 */',
+        'if (vb6_argtmp_vb6_ivref_IB448_9) vb6_argtmp_vb6_ivref_IB448_9->vt->Release(vb6_argtmp_vb6_ivref_IB448_9);  /* 账 #305 (甲) 腿⑤: 实参那一站交回 */')
     Test-EmitcAbsent 'b448_arg_station_never_returns_a_borrowed_instance' @(
         "$Tests\b448_iface_ret\B448.vbp") @(
         'if (c24) vb6_cls_CB448_Release(c24);  /* 账 #305 (甲) 腿⑤',
@@ -11158,7 +16204,7 @@ if ($Category -in @("all", "run", "vbp")) {
         "$Tests\b445_refcount\B445.vbp") @(
         '{  /* 账 #305 (甲) 腿②″: Set 泛对象槽 vb6_ret_HandOff38 */',
         'vb6_ComAddRefDispatch((void*)vb6_ret_HandOff38);',
-        'vb6_ret_PassThru39 = l39;  /* Set */')
+        'vb6_ReleaseObject((void**)&vb6_ret_PassThru39); vb6_ret_PassThru39 = _vref')
     Test-EmitcAbsent 'b445_late_return_slot_never_bare_writes_or_claims_a_local' @(
         "$Tests\b445_refcount\B445.vbp") @(
         'vb6_ret_HandOff38 = mSlot38;  /* Set */',
@@ -12104,6 +17150,33 @@ if ($VbpShardTotal -gt 1) {
     Write-Host ""
 }
 
+# === 文本对照: 内置正则引擎（C30-10） vs 真组件 / Python re ===
+# 不把「能编」当「跑了」: 这两条是真的把两侧都跑起来再逐行 diff。
+#   退出码契约（由测试脚本自己给）: 0=PASS, 2=SKIP（本机缺 cscript 的 VBScript 引擎/缺 python）, 其它=FAIL。
+#   SKIP 会进汇总行的 skip 计数，不算 PASS —— 但也不为此把判据降成「只编不跑」。
+function Test-TextCompare {
+    param([string]$Name, [string]$ScriptFile, [string]$SubDir = "regexp_native")
+    $script:total++
+    Write-Host -NoNewline ("  [TEXT] {0} ... " -f $Name)
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path $Tests $SubDir) $ScriptFile) -C3 $C3 2>&1
+    $code = $LASTEXITCODE
+    $line = @($out | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^(PASS|FAIL|SKIP) ' } | Select-Object -First 1)
+    if ($code -eq 0) {
+        $script:pass++
+        Write-Host ("PASS  " + $line) -ForegroundColor Green
+    } elseif ($code -eq 2) {
+        $script:skip++
+        Write-Host (("SKIP  " + $line)) -ForegroundColor Yellow
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host ("    " + $_) }
+    }
+}
+
 if ($Category -in @("all", "compile")) {
     # --- 静态对表: DI 桩 census (只许增, 不许静默减) ---
     # 见 scripts/check_di_stubs.ps1 头注释: 重生成 di 桩是按"跑它那次会话的引用面"发桩的,
@@ -12112,6 +17185,11 @@ if ($Category -in @("all", "compile")) {
     # 这里改成每次 compile 段都静态对一遍基线 (不编译、不跑程序)。
     Write-Host "--- Static Checks ---" -ForegroundColor Yellow
     if (Enter-StaticShard) { Test-DiStubCensus }
+    if (Enter-StaticShard) { Test-DiStubBooleanMap }
+    if (Enter-StaticShard) { Test-BuiltinComSigs }
+    if (Enter-StaticShard) { Test-ByValStrCopy }
+    if (Enter-StaticShard) { Test-MouseEnterIndex }
+    if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
     if (Enter-StaticShard) { Test-UcScaleUnitsCensus }
     if (Enter-StaticShard) { Test-FormIconCensus }
@@ -12122,6 +17200,8 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-IntLiteralShape }
     if (Enter-StaticShard) { Test-IntSuffixSites }
     if (Enter-StaticShard) { Test-RadixTierSites }
+    if (Enter-StaticShard) { Test-DllArrayReturnCensus }
+if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-AppTitleAuthority }
     if (Enter-StaticShard) { Test-SelectLabelOwner }
     if (Enter-StaticShard) { Test-ScaleModeWriters }
@@ -12172,12 +17252,22 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-M3BuiltinOptDefaults }
     if (Enter-StaticShard) { Test-NpCallFirstArgBinop }
     if (Enter-StaticShard) { Test-UcDefaultMember }
+    if (Enter-StaticShard) { Test-OnErrorGotoZero }
+    if (Enter-StaticShard) { Test-CreatedObjectTypeName }
+    if (Enter-StaticShard) { Test-ByRefVariantElemArg }
     if (Enter-StaticShard) { Test-UdtCallretNoparens }
     if (Enter-StaticShard) { Test-VariantUnbox }
     if (Enter-StaticShard) { Test-CtrlPropTypeAuthority }
     if (Enter-StaticShard) { Test-FormDrawState }
     if (Enter-StaticShard) { Test-ComPropTypeAuthority }
     if (Enter-StaticShard) { Test-ComSigCollisionPolicy }
+    # --- 文本对照 (C30-10): 真跑两侧再 diff，不是静态查表 ---
+    if (Enter-StaticShard) { Test-TextCompare "regexp_native" "run_compare.ps1" }
+    if (Enter-StaticShard) { Test-TextCompare "regexp_ext" "run_ext_compare.ps1" }
+    # 夹具登记（census 要 run_tests.ps1 里出现字面路径）：tests\dict_native\DictApp.vbp
+    # 同上（C30-10 第三十刀）：tests\dict_native\NewBind.vbp
+    if (Enter-StaticShard) { Test-TextCompare "dict_native" "run_compare.ps1" "dict_native" }
+    if (Enter-StaticShard) { Test-TextCompare "newbinding" "run_newbinding.ps1" "dict_native" }
     if (Enter-StaticShard) { Test-BuiltinConstAuthority }
     if (Enter-StaticShard) { Test-TestHelperIntegrity }
     if (Enter-StaticShard) { Test-ModuleOrderAuthority }
@@ -12203,6 +17293,8 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ParamArrayReclaim }
     if (Enter-StaticShard) { Test-BstrBorrowSlot }
     if (Enter-StaticShard) { Test-EventHandlerNames }
+    if (Enter-StaticShard) { Test-DiagMessageText }
+    if (Enter-StaticShard) { Test-ComVariantOutRef }
     if (Enter-StaticShard) { Test-UcInstanceExit }
     if (Enter-StaticShard) { Test-StaticSentinelRegistration }
     if (Enter-StaticShard) { Test-QuitPumpInvariant }
@@ -12226,11 +17318,14 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ByRefScalarWriteBack }
     if (Enter-StaticShard) { Test-VariantToStringAuthority }
     if (Enter-StaticShard) { Test-ByRefArgPackAuthority }
+    if (Enter-StaticShard) { Test-CurrencyRoundStation }
     if (Enter-StaticShard) { Test-ConditionTruthAuthority }
     if (Enter-StaticShard) { Test-SelectCarrierAuthority }
     if (Enter-StaticShard) { Test-EventParamAbiAuthority }
     if (Enter-StaticShard) { Test-ComValueTwinAuthority }
     if (Enter-StaticShard) { Test-ByRefElementAddressAuthority }
+    if (Enter-StaticShard) { Test-ArrayLiteralVariants }
+    if (Enter-StaticShard) { Test-NDVariantComRoundTrip }
     if (Enter-StaticShard) { Test-ClsidSyncAllCopies }
     if (Enter-StaticShard) { Test-OwnedTempKeeps }
     if (Enter-StaticShard) { Test-OwnedTempSemantics }
@@ -12384,7 +17479,9 @@ if ($Category -in @("all", "syntax")) {
     Test-SyntaxFailMulti "itf_n39_inherits_coclass" @("$Tests\itf_neg\n39_coclass_as_base.bas", "$Tests\itf_neg\n39_coclass_as_base_der.cls") "which is a CoClass block"
     # <vbeclipse>: `UBound(vbNull)` 首参是 VarType 常量 —— 真 VB6 编译期就拒 (提示缺少数组)。
     if (Test-Path "$Tests\arr_neg\n01_ubound_vbnull.bas") { Test-SyntaxFail "arr_n01_ubound_vbnull" "$Tests\arr_neg\n01_ubound_vbnull.bas" "VB3043" }
-    if (Test-Path "$Tests\arr_neg\n02_join_vbnull.bas") { Test-SyntaxFail "arr_n02_join_vbnull" "$Tests\arr_neg\n02_join_vbnull.bas" "VB3043" }
+    # 第二百六十四刀 §11.246 反向订正: `Join(vbNull, ",")` 真 VB6 编得过（运行期 13）。旧口径把它当
+    # VB3043 编译期拒 —— 那是拿 UBound 的规矩套 Join。负例只剩 UBound 那一枚, Join 换成编译正例。
+    if (Test-Path "$Tests\arr_pos\p01_join_vbnull.bas") { Test-Syntax "arr_p01_join_vbnull" "$Tests\arr_pos\p01_join_vbnull.bas" }
     # Positive guard (ai/022 B02): a class satisfying a new-style contract (
     # Extends-inherited slot + property tri-slot keys) must stay silent.
     if (Test-Path "$Tests\itf_pos\p01_contract_ok.cls") { Test-Syntax "itf_p01_contract_ok" "$Tests\itf_pos\p01_contract_ok.cls" }
@@ -12601,6 +17698,26 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ControlLine((void*)vb6_hwnd_picA, (int32_t)0, (int32_t)1, (double)6, (double)6, (int32_t)0, (int32_t)1, (double)16, (double)16, (int32_t)1, (int32_t)BF, (int32_t)0)") @(
         "vb6_ComGetObjectProp(vb6_hwnd_picA, L" + [char]34 + "Line" + [char]34 + ")",
         "vb6_ComPackValue(BF)", "vb6_ComPackValue(B)")
+    # 账 (Outlook2013 启动崩溃): `.frm` 控件类型名 `<库>.<CoClass>` 的短名被工程内同名
+    # Public 成员遮蔽时, 类型名解析必须「类型库优先」(lookupControlComClass)。
+    # 旧行为 (lookupDotted 第二跳命中那枚 Property) 两处一起坏:
+    #   ① 控件不创建 —— vb6_hwnd_Tab1 恒 NULL (真工程里 frmPaneCalendar 的
+    #      `DatePicker.AttachToCalendar frmInbox.wndCalendarControl` 把 NULL 交给 OCX,
+    #      0xC0000005);
+    #   ② 有实参的方法语句误发成「取属性 + 默认成员」—— 运行期 449。
+    # 夹具用仓库自带 NewTab01.ocx (NewTabCtl.NewTab) + ShadowNames.bas 的同名 Public
+    # Property 复现遮蔽; 两条 Needle 分别钉创建与方法形状, Absent 钉旧形状不许回来。
+    Test-CodegenNote "ctrl_typename_shadow" @("$Tests\axcontrolsadd\TnameShadow.vbp") @(
+        "vb6_hwnd_Tab1 = vb6_OcxHost_Create(",
+        "vb6_ComCall(vb6_hwnd_Tab1, L" + [char]34 + "ControlSetTab" + [char]34 + ")") @(
+        "vb6_ComGetObjectProp(vb6_hwnd_Tab1, L" + [char]34 + "ControlSetTab" + [char]34 + ")")
+    # 账 (Outlook2013 frmProperties.frm:253 / frmEditEvent.c:484): Boolean 档控件属性写
+    # `lbl.Visible = IIf(chk.Value = 1, False, True)` —— IIf 两支含 Boolean 时按 VB6 口径
+    # 交「被选中那支自己的子类型」⇒ 发 vb6_IIfVariant (整只 vb6_VARIANT); Visible/Enabled
+    # 的形参是 int, 必须先过 vb6_VariantToBool, 否则 C2440。改前这里是裸 IIfVariant。
+    Test-CodegenNote "vis_iif_bool_arg" @("$Tests\visiif\VisIif.frm") @(
+        "vb6_SetControlVisible(vb6_hwnd_lblEndTime, vb6_VariantToBool(vb6_IIfVariant(") @(
+        "vb6_SetControlVisible(vb6_hwnd_lblEndTime, vb6_IIfVariant(")
     # <vbeclipse> 账 #217 第二刀: 文档隐式对象 (UserControl / PropertyPage / Extender / Ambient)
     # 与全局库前缀 VBA 现在语义层也认识 (判据 = Module::docKind 一处写、两处读)。两份真工程的
     # 发码语料实测: VB3001 全仓 2934→158 (grid 499→19、Charts 主工程 499→34)，而宿主符号一个没动
@@ -12708,9 +17825,12 @@ if ($Category -in @("all", "syntax")) {
     # 物化的 Variant 比较时，物化语句落在 `}` 之前、do 体内，而 C 的 `} while (expr)`
     # 那颗 expr 已出块作用域 ⇒ 声明的 `_vcmp_N` 在条件里看不见。
     # 正面钉新形状（条件进体内 + `} while (1);`），反面钉旧坏形状不出现。
+    #   §11.255 起条件位的比较还多一层 Null 守卫（`if (!(vb6_VariantToBool(vb6_VCmpNullV(`），
+    #   物化那一句照样在体内 —— 判据仍钉「条件在体内 + while(1)」，反面多钉一条不变量在 while 里。
     Test-CodegenNote "pd_post_test_loop_vcmp" @(
         "$Tests\pd_loopcond\p01_post_test_vcmp.bas") @(
-        "if (!((vb6_VarCmp", "} while (1);") @("} while (vb6_VarCmp")
+        "if (!(vb6_VariantToBool(vb6_VCmpNullV(&_vcmp_0", "vb6_VarCmpLongGt(&_vcmp_0, n)",
+        "} while (1);") @("} while (vb6_VarCmp", "} while (vb6_VariantToBool")
     # §45 (C2065 族②): 类模块内 `Private Type` 的动态数组, `LenB(arr(i).串字段)`
     # 必须问 BSTR 的字节长度 (落 vb6_LenB), 且整枚元素的 sizeof 必须带 vb6_type_ 前缀。
     Test-CodegenNote "pd_udt_field_lenb" @(
@@ -12724,8 +17844,8 @@ if ($Category -in @("all", "syntax")) {
     # 正面钉「直接调用 + §42 UC 实参站」, 反面钉旧坏形状。
     Test-CodegenNote "pd_me_own_proc" @(
         "$Tests\pd_meform\MeForm.frm", "$Tests\pd_meform\pdFxPreviewCtl.ctl") @(
-        "vb6_MeForm_ApplySepiaEffect(vb6_MeForm_GetLocalParamString(), (-1), &vb6_argtmp_vb6_cls_pdFxPreviewCtl_0, 1, 1);",
-        "vb6_argtmp_vb6_cls_pdFxPreviewCtl_0 = (vb6_cls_pdFxPreviewCtl*)vb6_UC_InstanceOf(vb6_hwnd_pdFxPreview);") @(
+        "vb6_MeForm_ApplySepiaEffect(_ag1, (-1), &vb6_argtmp_vb6_cls_pdFxPreviewCtl_2, 1, 1);",
+        "vb6_argtmp_vb6_cls_pdFxPreviewCtl_2 = (vb6_cls_pdFxPreviewCtl*)vb6_UC_InstanceOf(vb6_hwnd_pdFxPreview);") @(
         "vb6_ComPackObject(pdFxPreview)", 'L"ApplySepiaEffect"), NULL')
     # C2197 主族 (整编 68 条, Compression.bas:348 `Plugin_libdeflate.GetDefaultCompressionLevel()`):
     # `Mod.Proc(...)` 的形参表**不许借本模块的同名过程** —— 限定符不是本模块时按裸名
@@ -12783,8 +17903,8 @@ if ($Category -in @("all", "syntax")) {
     Test-CodegenNote "udt_ret_byref_class_method" @(
         "$Tests\udtret_byref\URetMod.bas", "$Tests\udtret_byref\UBrush.cls",
         "$Tests\udtret_byref\UPath.cls") @(
-        "vb6_type_URect _vb6_anytmp0 = vb6_UPath_GetRect(p);",
-        "vb6_UBrush_SetRect(b, (void*)&_vb6_anytmp0);") @(
+        "vb6_type_URect _vb6_anytmp1 = vb6_UPath_GetRect(p);",
+        "vb6_UBrush_SetRect(b, (void*)&_vb6_anytmp1);") @(
         "intptr_t _vb6_anytmp0 = (intptr_t)(vb6_UPath_GetRect(p))")
     # C2440/C2172/C2083 §56.31 (整编 pdGIF/pdPNG/pdRecentFiles/pdImageStrip 共 110 条):
     # `Set m_allFrames(i).frameDIB = …` 的目标是 `VB6_SA_AT(<UDT>, …).<类字段>`。
@@ -13286,7 +18406,9 @@ if ($Category -in @("all", "syntax")) {
     # 紧接着那条对照针证明**真内置站点没有被顺带改掉**：没有 Declare 的
     # `GetObject(, "Excel.Application")` 必须继续走 vb6_GetObject。
     Test-CodegenNote "declare_shadows_builtin" @("$Tests\test_declare_shadows_builtin.bas") @(
-        "vb6_lwa_GetObjectA(0L, ((int32_t)sizeof(bmp)), (void*)&(bmp))") @(
+        # 第九十六刀：`Len(<整枚 UDT>)` 已按真机口径折成常量（Σ成员，定长串按 N），
+        # BITMAP 全是有宽成员 ⇒ 24（= 原来的 sizeof(bmp)，数值不变，只是不再写 sizeof）。
+        "vb6_lwa_GetObjectA(0L, ((int32_t)24), (void*)&(bmp))") @(
         "vb6_GetObject(")
     Test-CodegenNote "getobject_builtin_kept" @("$Tests\test_p24_04b\test_getobject.bas") @(
         "vb6_GetObject(0L, ")
@@ -13305,7 +18427,10 @@ if ($Category -in @("all", "syntax")) {
         "l = vb6_ChkLong(vb6_FltToLng(vb6_Num_Div((double)(7), (double)(2))));",
         "i = vb6_ChkInt(vb6_FltToLng(6.7300000000000004));",
         "r.Px = vb6_ChkLong(vb6_FltToLng(6.7300000000000004));",
-        "r.Pi = vb6_ChkInt(vb6_FltToLng(vb6_Num_Div((double)(((4 * 1) + 3)), (double)(4))));",
+        # C30-10 第四十六刀: 这条里的 `(4 * 1) + 3` 两侧都是 Integer 档 ⇒ 发码改成
+        # 每一步 `vb6_ChkInt(...)`（VB6 的 Integer ⊕ Integer 仍是 Integer、越界即错误 6）。
+        # 钉的是**取整出口没变**（`vb6_FltToLng` / `vb6_ChkInt` 那层原样），只跟发码形状。
+        "r.Pi = vb6_ChkInt(vb6_FltToLng(vb6_Num_Div((double)(vb6_ChkInt((int32_t)(vb6_ChkInt((int32_t)(4) * (int32_t)(1))) + (int32_t)(3))), (double)(4))));",
         "r.Pb = vb6_ChkByte(vb6_FltToLng(6.7300000000000004));",
         "VB6_SA_AT(int32_t, arr, 0) = vb6_ChkLong(vb6_FltToLng(6.7300000000000004));",
         "VB6_SA_AT(uint8_t, bArr, 1) = vb6_ChkByte(vb6_FltToLng(6.7300000000000004));",
@@ -13522,14 +18647,21 @@ if ($Category -in @("all", "syntax")) {
     # 裸 (int32_t)() 强转 / 没拆箱的 Like 操作数。
     Test-CodegenNote "variant_unbox_shapes" @("$Tests\pd_variant_unbox\VbUdtField.cls",
                                               "$Tests\pd_variant_unbox\VbVariantOps.cls") @(
-        "vb6_BSTR_Assign(&s, vb6_VariantToString(VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem))",
-        "vb6_BSTR_Assign(&vb6_ret_ReadToReturnString, vb6_VariantToString(VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem))",
-        "d = vb6_VariantToDouble(VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem);",
+        # 第七十三刀 (§B221): 同一格改走严格出口 (Variant 右值 ⇒ .Null 报 94 且目标不变)
+        "vb6_BSTR_AssignFromVariant(&s, VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem)",
+        "vb6_BSTR_AssignFromVariant(&vb6_ret_ReadToReturnString, VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem)",
+        # 第七十六刀 (§B224): Double 目标改走「Null ⇒ 94 且目标不变」的严格出口
+        "vb6_Dbl_AssignFromVariant(&d, VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem);",
         "l = vb6_ChkLong(vb6_VariantToLong(VB6_SA_AT(vb6_type_VbEntry, me->m_Entries, 0).dItem));",
-        "vb6_Like(vb6_VariantToString(",
+        # §11.262 (第二百八十刀): Variant 操作数的 Like 改走 Null 感知入口 —— 拆箱（CStr 宽口径）
+        # 从发码站搬进了 RTL 的 vb6_LikeNullV，所以这一针从 `vb6_LikeX(vb6_VariantToString(`
+        # 换成新形状。旧针在 b19aa8d5 首跑就红（[CODEGEN-NOTE] variant_unbox_shapes missing）；
+        # 口径没改宽：Absent 里「裸 vb6_Like( + 未拆箱操作数」仍然钉着（vb6_LikeNullV 收的是
+        # vb6_VARIANT，自己调 vb6_CStrStrict，C2440 族不会回来）。
+        "vb6_LikeNullV(vb6_VbVariantOps_GetS(",
         "vb6_Num_Mod(vb6_VariantToLong(",
         "vb6_Pow(vb6_VariantToDouble(",
-        "vb6_PA_SetLong(_pa_0, 0, vb6_VariantToLong(") @(
+        "vb6_PA_SetLong(_pa_1, 0, vb6_VariantToLong(") @(
         "vb6_BSTR_Assign(&s, VB6_SA_AT(",
         "vb6_Num_Mod((int32_t)(",
         "vb6_Like(vb6_VbVariantOps_GetS(")

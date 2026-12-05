@@ -12,7 +12,10 @@
         || callee == "vb6_CULng" || callee == "vb6_CULngLng"
         || callee == "vb6_CLngLng"
         // twinBASIC 形 CLngPtr 同路 (RTL vb6_CLngPtr* 已在头里备齐三档)
-        || callee == "vb6_CLngPtr") {
+        || callee == "vb6_CLngPtr"
+        // C30-11 第六十三刀（续）: CCur 同族 —— 以前不在本闸里，于是 `CCur(Null)` 发成
+        // vb6_CCur(vb6_VariantToDouble(v))，Null 在提取时已丢，静默给 0（真值 94）。
+        || callee == "vb6_CCur") {
         // 账 #416: Boolean 那一档问的是另一句话 ("True"/"False" 是话, 不是数) —— 桥的名字
         // 要在下面 V 后缀改写之前按 VB 函数认, 不能等 callee 被换掉之后再猜。
         const bool convIsBool = (callee == "vb6_CBool");
@@ -41,13 +44,30 @@
             //  Form3/Form5 字重 400, 真 VB6 700)。这里把 double 包装剥回去, 让内层整只槽
             // 走 V 后缀 (下面的 extractPrefixes 会按同一口径收尾)。只对 Boolean 那一档做 ——
             // 数值族问的是另一句话, 不在本条改动范围。
-            if (!firstArgIsSlot && callee == "vb6_CBool" && !args.empty()) {
+            // C30-11 第六十三刀（续）: `CCur` 同款 —— 它的实参也在上游被包成
+            // vb6_VariantToDouble(...)，所以 firstArgIsSlot 为 false、上下的 V 后缀映射不生效，
+            // CCur(Null) 就静默给 0（读数 oracle_num.vbs 要 94）。把同一枚包装剥回去即可。
+            if (!firstArgIsSlot && (callee == "vb6_CBool" || callee == "vb6_CCur")
+                && !args.empty()) {
                 static const char* kVarToDbl = "vb6_VariantToDouble(";
                 size_t pl = strlen(kVarToDbl);
                 if (args[0].size() > pl && args[0].compare(0, pl, kVarToDbl) == 0
                     && args[0].back() == ')') {
                     std::string inner = args[0].substr(pl, args[0].size() - pl - 1);
                     if (isVariantSlot(inner, firstArg.get())) firstArgIsSlot = true;
+                    // §11.255 (第二百七十三刀): `Null` 那一格 —— 真机 P282 C3x `cc = Null`
+                    //   ⇒ 目标仍 2.5 + 94; 这条剥包装的闸以前只认**槽**, Null 字面量落回
+                    //   宽松路 (VariantToDouble 折 0、不报错) ⇒ 0/err0。剥回后走 CCurV,
+                    //   它在 Null 上报 94 (与 CCur(Null) 同口径)。
+                    else if (inner == "vb6_VariantNull()") {
+                        args[0] = inner;
+                        argList.clear();
+                        for (size_t ai = 0; ai < args.size(); ai++) {
+                            if (ai > 0) argList += ", ";
+                            argList += args[ai];
+                        }
+                        firstArgIsSlot = true;
+                    }
                 }
             }
             if (!firstArgIsVariant) firstArgIsVariant = firstArgIsSlot;
@@ -68,6 +88,10 @@
             else if (callee == "vb6_CByte") callee = "vb6_CByteV";
             else if (callee == "vb6_CSng") callee = "vb6_CSngV";
             else if (callee == "vb6_CBool") callee = "vb6_CBoolV";
+            // C30-11 第六十三刀: CCur 以前没进这张表 —— `CCur(Null)` 发成
+            // vb6_CCur(vb6_VariantToDouble(v))，Null 在这里已经变成 0（读数 oracle_num.vbs
+            // 要 94）。CCurV 走 vb6_VariantConvNum，与 CInt/CLng 同口径。
+            else if (callee == "vb6_CCur")  callee = "vb6_CCurV";
             // ai/032: 四档无符号/窄整型同上
             else if (callee == "vb6_CSByte")   callee = "vb6_CSByteV";
             else if (callee == "vb6_CUInt")    callee = "vb6_CUIntV";
@@ -136,6 +160,26 @@
             hoistOwnedTempSlot(args[0], callee, 0, std::string());
             // 账 #416: 两位主人各问各的 —— 数值族问 vb6_NumVal, CBool 问 vb6_BoolVal。
             args[0] = std::string(convIsBool ? "vb6_BoolVal(" : "vb6_NumVal(") + args[0] + ")";
+            argList.clear();
+            for (size_t i = 0; i < args.size(); i++) {
+                if (i > 0) argList += ", ";
+                argList += args[i];
+            }
+        }
+        // §11.277 (第二百九十五刀): 静态 Object 实参进数值转换站 —— 真机 P326 十五格：
+        // Nothing（空针）⇒ **91**、活对象 ⇒ **450**，值交回空档（0 / False）。
+        // 旧形把对象指针沿 `void* → double` 直接交进去（`vb6_CDbl(o)` 实测 C2440），
+        // 或者经 vb6_CLngFromPtr 截成地址低半（C13 读数 -799091808）。
+        // 这个判据只认**静态档是 Object** 的实参 —— 句柄那一族（`CLng(hWnd)`）在 C3 里
+        // 不是 Object 而是 Long/Ptr，因此 CLngFromPtr 那条老路一字不动。
+        if (!args.empty() && node.positional[0]
+            && isStaticObjectVarExpr(node.positional[0].get(), args[0])) {
+            const char* objFn = (callee == "vb6_CBool") ? "vb6_ObjectScalarBool"
+                : (callee == "vb6_CDbl" || callee == "vb6_CSng" || callee == "vb6_CCur")
+                    ? "vb6_ObjectScalarDouble"
+                    : "vb6_ObjectScalarLong";
+            callee = objFn;
+            args[0] = "(void*)(" + args[0] + ")";
             argList.clear();
             for (size_t i = 0; i < args.size(); i++) {
                 if (i > 0) argList += ", ";

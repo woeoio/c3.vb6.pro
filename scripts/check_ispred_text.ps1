@@ -51,7 +51,9 @@ $r2can = N '^int32_t vb6_DateCanParse\(BSTR s\) \{' $D
 $r2try = N 'vb6_TryDateFromStr\(' $D
 $r2raise = N $RAISE $D
 if ($r2can -ne 1) { $fail += ('R2 vb6_DateCanParse definition = ' + $r2can + ' (want 1)') }
-if ($r2try -ne 4) { $fail += ('R2 vb6_TryDateFromStr sites = ' + $r2try + ' (want 4 = def + three owners)') }
+# §11.191 第二百零八刀: 第四位消费方 = vb6_TryDateValQuiet (Variant 比较的静默解析)。
+# VarDateFromStr 仍只 1 处 —— 多的是消费方, 不是第二个解析站点。
+if ($r2try -ne 5) { $fail += ('R2 vb6_TryDateFromStr sites = ' + $r2try + ' (want 5 = def + four owners)') }
 if ($r2raise -ne 1) { $fail += ('R2 raise-13 outlets in date.c = ' + $r2raise + ' (want 1: the predicate must not raise)') }
 # R3
 $r3num = N 'return vb6_IsNumericText\(v\.bstrVal\);' $C
@@ -72,6 +74,13 @@ $r5cells = N 'b418_ispred_text' $T
 $r5sent = N 'check_ispred_text\.ps1' $T
 if ($r5cells -ne 2) { $fail += ('R5 b418 run cells = ' + $r5cells + ' (want 2 = x64 + x86)') }
 if ($r5sent -ne 1) { $fail += ('R5 this sentinel is not registered in run_tests.ps1 = ' + $r5sent + ' (want 1)') }
+
+# R6 (账 #305 §11.172, 第一百八十九刀): IsNumeric 的 Empty 档 —— 真机 P215 E1/V1 两格都是 True，
+# 而 switch 以前落到 default 答 False。这里钉两件: 那一档仍在、且夹具 b197 两台都登记。
+$r6empty = N 'case vb6_vtEmpty:\s*\r?\n\s*return -1;' $C
+if ($r6empty -ne 1) { $fail += ('R6 IsNumeric 的 VT_EMPTY 臂 = ' + $r6empty + ' (want 1)') }
+$r6cells = N "Test-Vbp 'b197_ispred_variant" $T
+if ($r6cells -ne 2) { $fail += ('R6 b197 run cells = ' + $r6cells + ' (want 2 = x64 + x86)') }
 
 if ($fail.Count -gt 0) {
     foreach ($m in $fail) { Write-Host ('FAIL ' + $m) }

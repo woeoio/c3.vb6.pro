@@ -339,7 +339,9 @@ void CCodeGen::visit(WithMemberExpr& node) {
             }
         }
         // .Property → 设置COM标记，让下游(IndexOrCallExpr/AssignmentStmt)处理
-        comObjExpr_ = tempVar;
+        // §11.282 (第三百刀): 主体是 Object 槽时接收者先过「已设」闸（Nothing ⇒ 91）。
+        comObjExpr_ = info.objSlotSubject
+            ? "(void*)vb6_ObjectRequireSet((void*)(" + tempVar + "))" : tempVar;
         comMemberName_ = node.memberName;
         isComMarker_ = true;
         isEarlyBoundCom_ = false;
@@ -440,8 +442,12 @@ void CCodeGen::visit(WithMemberExpr& node) {
             // (此时tempVar类型为 vb6_cls_<className>*, ->访问正确编译)
             // 账 #305 §B171 (第六十二刀) → §B172 (第六十三刀): 尾注由唯一出口 classFieldReadExpr
             //   拼 (档位词 + 字段名规范化 Fix 092p 都在那一处), 这一站只递自己的标签 "With class"。
+            // 第396格: With 体内 `.F` 的**读**与 `o.F` 同一个口径 —— As New 字段在这里也要惰性
+            //   实例化 (VBMAN 宿主的 With 块读数曾经拿到 NULL)。左值方向由 classFieldReadExpr
+            //   内部的 memberLvalue_ 让位: `Set .F = x` 的目标期仍发裸字段, 三元不是左值。
             lastExpr_ = classFieldReadExpr(tempVar, info.className, node.memberName,
-                                           /*isVoidPtr=*/false, "With class");
+                                           /*isVoidPtr=*/false, "With class",
+                                           /*lazyAsNew=*/true);
             return;
         }
 
@@ -450,7 +456,16 @@ void CCodeGen::visit(WithMemberExpr& node) {
         if (!memSym) {
             memSym = symTab_.lookup(node.memberName);
         }
-        if (memSym) {
+        // Fix 218b: 内置函数名**不是** With 接收者的成员。
+        // 实测 (江西省医保药品查询系统 frmmedicmanage.frm:607):
+        //   With Adodc1.Recordset
+        //       If Not .EOF And Not .BOF Then
+        // `.BOF` 不是内置名 ⇒ 落到下方 COM marker ⇒ vb6_ComGetIntProp(rs, L"BOF")。
+        // 而 `.EOF` 撞上内置函数 eof(filenumber) —— 符号表里它就一条带形参表的
+        // Function 符号 ⇒ 这一支把 With 临时变量当实参，发成
+        // vb6_frmmedicmanage_EOF(_vb6_with_0) ⇒ LNK2019 (模块里没有这个函数)。
+        // VB6 的 `.X` 永远不是“本模块过程 X 带动当前对象”, 所以 builtin 符号一律跳过。
+        if (memSym && !memSym->isBuiltin) {
             if (memSym->kind == SymbolKind::PropertyGet || memSym->kind == SymbolKind::PropertyLet
                 || memSym->kind == SymbolKind::PropertySet || memSym->kind == SymbolKind::Sub
                 || memSym->kind == SymbolKind::Function) {
@@ -480,7 +495,8 @@ void CCodeGen::visit(WithMemberExpr& node) {
         // .Y of BSTR-结构体类型). 与 WithObjKind::COMObject case (line ~3362)
         // 行为一致 — 走 COM marker 通道让 resolveComValue("Object") 在链式
         // 外层自然展开为 vb6_ComGetObjectProp.
-        comObjExpr_ = tempVar;
+        comObjExpr_ = info.objSlotSubject
+            ? "(void*)vb6_ObjectRequireSet((void*)(" + tempVar + "))" : tempVar;
         comMemberName_ = node.memberName;
         isComMarker_ = true;
         isEarlyBoundCom_ = false;
@@ -496,10 +512,10 @@ void CCodeGen::visit(WithMemberExpr& node) {
             if (memLower == "description") { lastExpr_ = "vb6_ErrDescription()"; return; }
             if (memLower == "source")      { lastExpr_ = "vb6_ErrSource()";      return; }
             if (memLower == "lastdllerror") { lastExpr_ = "vb6_ErrLastDllError()";       return; }
-            if (memLower == "helpfile")    { lastExpr_ = "(BSTR)0";              return; }
-            if (memLower == "helpcontext") { lastExpr_ = "0";                    return; }
+            if (memLower == "helpfile")    { lastExpr_ = "vb6_ErrHelpFile()";    return; }
+            if (memLower == "helpcontext") { lastExpr_ = "vb6_ErrHelpContext()"; return; }
             if (memLower == "clear")       { lastExpr_ = "vb6_ErrClear()";       return; }
-            if (memLower == "raise")       { lastExpr_ = "vb6_ErrRaise";         return; }
+            if (memLower == "raise")       { lastExpr_ = "vb6_ErrRaiseEx";       return; }
         }
         // Fallback: unknown builtin member
         lastExpr_ = "/* With " + bn + "." + node.memberName + " */ 0";

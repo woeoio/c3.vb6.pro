@@ -85,13 +85,18 @@
 # COM 就是错档）。TypeName 那边压根没有数组分支，8204 落 default 答 "Variant"。
 #   A17 新表 vb6_SaVtFromElemType 声明 1 / 定义 1 / 调用恰好 5（array.h 的 UDT 字节装箱 1 + com.c 那
 #       条进口 2 + array.c 自己那枚认载体的出口 2 + 出站白名单 1，第五十刀）；反向表 vb6_SaElemTypeFromVt
-#       声明 1 / 定义 1 / 调用恰好 3（com.c 那两条 VT_ARRAY 进口 + §B162 入站那一臂），手抄的元素 switch 回到 0 处；认载体那一问 vb6_SaVtOfArrayPtr 声明 1 / 定义 1 /
+#       声明 1 / 定义 1 / 调用恰好 3（第五十三刀 §B142 把两条进口并成一枚核后是 2：COM 进口那一枚核 +
+#       §B162 入站那一臂；账 #611 第349刀的 ND 入站唯一出口 vb6_ComNDArrayIntoSlot 又问同一张表一次 ⇒ 3），
+#       手抄的元素 switch 回到 0 处；认载体那一问 vb6_SaVtOfArrayPtr 声明 1 / 定义 1 /
 #       调用恰好 2（装箱 + GetAllSettings）；写死的 vb6_vtArray|vb6_vtVariant 恰好 2 且**只能在**
 #       vb6_SaVtOfArrayPtr 的两条兜底里（NULL 与认不出载体）；旧的三元折档形状 `vb6_vtArray | (baseVt`
 #       恰好 0。TypeName 那一张标量名单只许一份：`case vb6_vtEmpty:` 在 vb6rtl_conv.c 恰好 1，
 #   A19（§B159 第五十刀）出站那一半：白名单 vb6_ComSaVtOut 里批准的每一档，反向表必须认得（否则
 #       写进去真数组、读回来是别家档 = 半程往返，第五十刀的 Byte 那一档就是这么现形的）；真数组
-#       只许一处造（vb6_ComPackArrayOut 定义 1 / 调用 2 —— 第三十刀起多了一位消费者：数组形参的出站回写），数组那一问在 PackBorrow 的 switch 之前 1 处；
+#       只许一处造（vb6_ComPackArrayOut 定义 1 / 调用 3 —— 第三十刀起多了一位消费者：
+#       数组形参的出站回写；第四十一刀起又多一位：账 #610 第341刀 富贵竹 FIX-012 的
+#       出参槽换真 SAFEARRAY（vb6_VariantComSlotToRealArray，**复用**这枚出口）），
+#       数组那一问在 PackBorrow 的 switch 之前 1 处；
 #       入站那一臂同样只许一处认（vb6_VariantArrayIntoSlot 定义 1 / 调用 1），它造的 descriptor
 #       只许一处收（vb6_VariantSlotRelease 在服务端 free 槽阵列之前调一次）。
 #       抽出来的 vb6_TypeNameScalar 定义 1 / 调用恰好 2（数组那一支 + 标量那一条）。
@@ -305,7 +310,7 @@ foreach ($f in $beFiles) {
         # 从前那个 900 字上限会在加了几行之后就量不到 arrayElemTypes_ (假红)。
         $blk = [regex]::Match($txt, 'Vb6Type\s+CCodeGen::resolveReDimElemType[\s\S]*?\r?\n\}')
         if ($blk.Value -match 'resolveArrayElemType\(\s*typeRef\s*\)' -and $blk.Value -match 'arrayElemTypes_\.find') { $rdBodyBoth++ }
-        if ($blk.Value -match 'resolveUdtMemberElemInfo\s*\(') { $rdBodyMember++ }
+        if ($blk.Value -match 'resolveDottedMemberDecl\s*\(') { $rdBodyDotted++ }
     }
 }
 if ($rdDef -ne 1) { $bad += ("A8 resolveReDimElemType 定义 = " + $rdDef + " (要求 1；两处定义 = 第二份答案)") }
@@ -313,7 +318,7 @@ if ($rdDecl -ne 1) { $bad += ("A8 resolveReDimElemType 声明(cgen_helpers.inc) 
 if ($rdCall -lt 1) { $bad += "A8 cgen_redim.cpp 不再调 resolveReDimElemType（ReDim 的元素档又回到只问 As 子句）" }
 if ($rdAsOnly -ne 0) { $bad += ("A8 cgen_redim.cpp 里「声明处只问 As」的老形状 = " + $rdAsOnly + " 处 (要求 0；那正是本刀改掉的那一行)") }
 if ($rdDef -eq 1 -and $rdBodyBoth -ne 1) { $bad += "A8 resolveReDimElemType 的体里没同时问 As 子句与 arrayElemTypes_（只剩一头 = 修前的形状）" }
-if ($rdDef -eq 1 -and $rdBodyMember -ne 1) { $bad += "A8 resolveReDimElemType 不再问点号链 UDT 成员（成员动态数组的元素档又回落 Variant ⇒ 账 #475 的 16/4 字节步长错位回来）" }
+if ($rdDef -eq 1 -and $rdBodyDotted -ne 1) { $bad += "A8 resolveReDimElemType 不再问点号链那一枚出口 resolveDottedMemberDecl（With 成员 / 类实例 owner / UDT owner 的元素档又回落 Variant ⇒ 账 #475/§B190 的 16/4 字节步长错位回来）" }
 
 # A20: UDT 成员动态数组的元素档只许一位主人 (账 #475 §B220, 第一百七十九刀)
 # 修前: `ReDim t.Items(1 To 3)` 走裸名回退, 分配 vb6_sa_variant, 访问 Pattern B 按
@@ -329,9 +334,40 @@ foreach ($f in $beFiles) {
         if ($t -match '\bresolveUdtMemberElemInfo\s*\(' -and $t -notmatch '^bool\s+(CCodeGen::)?resolveUdtMemberElemInfo') { $memAll++ }
     }
 }
-if ($memAll -ne 2) { $bad += ("A20 resolveUdtMemberElemInfo 调用点 = " + $memAll + " (恰 2: cgen_expr_array.cpp 点号链 + cgen_redim.cpp 复杂目标转调)") }
+if ($memAll -ne 1) { $bad += ("A20 resolveUdtMemberElemInfo 调用点 = " + $memAll + " (恰 1: cgen_redim.cpp 复杂目标转调 —— 点号链那一处已搬进 resolveDottedMemberDecl)") }
 if ($memDecl -ne 1) { $bad += ("A20 resolveUdtMemberElemInfo 的声明(cgen_helpers.inc) = " + $memDecl + " (恰好 1；0 = 点号链那一头又问不到成员表)") }
 if ($memDef -ne 1)  { $bad += ("A20 resolveUdtMemberElemInfo 的定义(cgen_redim.cpp) = " + $memDef + " (恰好 1；>1 = 第二份成员循环)") }
+
+# A20b (账 #613 第351刀): 「点号链目标那枚成员的声明档」收进**一枚新出口**
+# resolveDottedMemberDecl (With 成员 / 工程类实例 owner / UDT 变量 owner 三种走同一条),
+# 它直接问 resolveMemberArrayDecl —— 那张成员表的唯一主人。
+# 为什么单开这一格: 修前分配侧 (ReDim) 只认「按最后一个 . 切 owner/member」那一腿, 而
+#   ① With 成员的键是 ".member" (dot == 0) ⇒ 整条不 firing ⇒ 元素档回落 Variant;
+#   ② 类实例 owner 的 UDT 元素档没答案 ⇒ 分配按 variant 24 字节一步、访问按 sizeof(UDT) ⇒ 越界写。
+$dottedDef = 0; $dottedDecl = 0; $dottedOwner = 0; $withDef = 0; $withDecl = 0; $withOwner = 0
+foreach ($f in $beFiles) {
+    $txt = [System.IO.File]::ReadAllText($f.FullName)
+    foreach ($line in (Lines $f.FullName)) {
+        $t = $line.Trim()
+        if ($t.StartsWith("//")) { continue }
+        if ($f.Name -eq "cgen_helpers.inc" -and $t -match '^bool\s+resolveDottedMemberDecl\s*\(') { $dottedDecl++ }
+        if ($f.Name -eq "cgen_expr_array.cpp" -and $t -match '^bool\s+CCodeGen::resolveDottedMemberDecl\s*\(') { $dottedDef++ }
+        if ($f.Name -eq "cgen_helpers.inc" -and $t -match '^bool\s+resolveWithMemberArrayDecl\s*\(') { $withDecl++ }
+        if ($f.Name -eq "cgen_expr_array.cpp" -and $t -match '^bool\s+CCodeGen::resolveWithMemberArrayDecl\s*\(') { $withDef++ }
+    }
+    if ($f.Name -eq "cgen_expr_array.cpp") {
+        $blkD = [regex]::Match($txt, 'bool\s+CCodeGen::resolveDottedMemberDecl[\s\S]*?\r?\n\}')
+        $dottedOwner += [regex]::Matches($blkD.Value, 'resolveMemberArrayDecl\s*\(').Count
+        $blkW = [regex]::Match($txt, 'bool\s+CCodeGen::resolveWithMemberArrayDecl[\s\S]*?\r?\n\}')
+        $withOwner += [regex]::Matches($blkW.Value, 'resolveMemberArrayDecl\s*\(').Count
+    }
+}
+if ($dottedDef -ne 1) { $bad += ("A20b resolveDottedMemberDecl 的定义(cgen_expr_array.cpp) = " + $dottedDef + " (恰好 1；0 = 点号链那一问又散回各处)") }
+if ($dottedDecl -ne 1) { $bad += ("A20b resolveDottedMemberDecl 的声明(cgen_helpers.inc) = " + $dottedDecl + " (恰好 1)") }
+if ($dottedOwner -ne 2) { $bad += ("A20b resolveDottedMemberDecl 的体里问 resolveMemberArrayDecl = " + $dottedOwner + " 处 (恰好 2: UDT owner + 工程类 owner；少一处 = 那一族又回落)") }
+if ($withDef -ne 1) { $bad += ("A20b resolveWithMemberArrayDecl 的定义(cgen_expr_array.cpp) = " + $withDef + " (恰好 1)") }
+if ($withDecl -ne 1) { $bad += ("A20b resolveWithMemberArrayDecl 的声明(cgen_helpers.inc) = " + $withDecl + " (恰好 1)") }
+if ($withOwner -ne 2) { $bad += ("A20b resolveWithMemberArrayDecl 的体里问 resolveMemberArrayDecl = " + $withOwner + " 处 (恰好 2: UDT owner + 工程类 owner)") }
 
 
 # A9: 字面量兜底档的名单恰好三条
@@ -345,13 +381,14 @@ foreach ($f in $beFiles) {
         if ($line.Contains("vb6_sa_variant")) { $saVariant += ($f.Name + ":" + $ln) }
     }
 }
-if ($saVariant.Count -ne 3) {
+if ($saVariant.Count -ne 2) {
     $bad += ("A9 src/backend 非注释里的 vb6_sa_variant 字面量 = " + $saVariant.Count +
-             " (恰好 3: 分档表 Variant 档 + default 档 + Variant 槽的 Preserve) -> " + ($saVariant -join " | "))
+             " (恰好 2: 分档表 Variant 档 + default 档; 第349刀起 Variant 槽的 Preserve 不再由后端写死档, " +
+             "改发 vb6_VariantArrayReDim[Preserve] 由 RTL 认档) -> " + ($saVariant -join " | "))
 }
 $slotKeep = 0
 foreach ($s in $saVariant) { if ($s.StartsWith("cgen_redim.cpp")) { $slotKeep++ } }
-if ($slotKeep -ne 1) { $bad += ("A9 Variant 槽那枚刻意写死的档不在 cgen_redim.cpp 里了 = " + $slotKeep + " (要求 1)") }
+if ($slotKeep -ne 0) { $bad += ("A9 Variant 槽的 Preserve 又在后端写死档了 = " + $slotKeep + " (要求 0: 第349刀起由 vb6_VariantArrayReDim[Preserve] 统一认档)") }
 
 # A10: 多维描述符装箱的投影方向
 $boxCast = 0; $castBox = 0
@@ -482,8 +519,12 @@ $vtfDef  = @([regex]::Matches($vC, '(?m)^int32_t\s+vb6_SaVtFromElemType\s*\(')).
 $vtfAll  = @([regex]::Matches($vH + $vC + $vCom, 'vb6_SaVtFromElemType\s*\(')).Count
 if ($vtfDecl -ne 1) { $bad += ("A17 vb6_SaVtFromElemType 的声明(array.h) = " + $vtfDecl + " (恰好 1；0 = 表还在但没人能问)") }
 if ($vtfDef -ne 1)  { $bad += ("A17 vb6_SaVtFromElemType 的定义(array.c) = " + $vtfDef + " (恰好 1；>1 = 第二张档表)") }
-if ($vtfAll - $vtfDecl - $vtfDef -ne 5) {
-    $bad += ("A17 问这张表的地方 = " + ($vtfAll - $vtfDecl - $vtfDef) + " 处 (恰好 5：UDT 字节装箱 1 + COM 进口 1 + 认载体出口 2 + 出站白名单 1；少一处 = 那一位又自己折一档。第五十三刀 §B142 把 COM 那**两条进口**并成一枚核，所以 6 -> 5 —— 是少了一张手抄表，不是少了一次问)")
+# 账 #611 第349刀：filterList 刀的 Variant 槽 ReDim/ReDimPreserve 两个运行期入口
+# (vb6_VariantArrayReDim / vb6_VariantArrayReDimPreserve) 建完描述符要按元素档重打标签，
+# 所以又问同一张表两次：5 -> 7。这是“同一张表多一位消费者”，不是第二张档表
+#（档表定义仍必须恰好 1）。
+if ($vtfAll - $vtfDecl - $vtfDef -ne 7) {
+    $bad += ("A17 问这张表的地方 = " + ($vtfAll - $vtfDecl - $vtfDef) + " 处 (恰好 7：UDT 字节装箱 1 + COM 进口 1 + 认载体出口 2 + 出站白名单 1 + Variant 槽 ReDim/Preserve 重打标签 2；少一处 = 那一位又自己折一档)")
 }
 
 $vtPackDecl = @([regex]::Matches($vVar, '(?m)^int32_t\s+vb6_SaVtOfArrayPtr\s*\(')).Count
@@ -507,13 +548,30 @@ $stiDef  = @([regex]::Matches($vC, '(?m)^vb6_safearray_elemtype\s+vb6_SaElemType
 $stiAll  = @([regex]::Matches($vH + $vC + $vCom, 'vb6_SaElemTypeFromVt\s*\(')).Count
 if ($stiDecl -ne 1) { $bad += ("A17 vb6_SaElemTypeFromVt 的声明(array.h) = " + $stiDecl + " (恰好 1；0 = 反向表还在但没人能问)") }
 if ($stiDef -ne 1)  { $bad += ("A17 vb6_SaElemTypeFromVt 的定义(array.c) = " + $stiDef + " (恰好 1；>1 = 第二张反向表)") }
-if ($stiAll - $stiDecl - $stiDef -ne 2) {
-    $bad += ("A17 问反向表的地方 = " + ($stiAll - $stiDecl - $stiDef) + " 处 (恰好 2：COM 进口那一枚核 1 + 入站那一臂 (§B162) 1；第五十三刀 §B142 把 com.c 那两条进口并成一枚核，所以 3 -> 2。多一处 = 又有人自己抄了一份元素 switch)")
+# 账 #611 第349刀：多维入站唯一出口 vb6_ComNDArrayIntoSlot 也要把 OLE 元素档换成 C3
+# elemtype, 于是 2 -> 3。这不是「又有人自己抄了一份元素 switch」(那一格由下面
+# $stiHand 单独钉着, 仍须为 0) —— 多的是**问同一张表**的一次, 正是 A17 要的收口。
+# filterList 刀：Variant 槽 ReDim 那一支要认回「标签里的元素档」(vb6_SaElemTypeOfVariantTarget
+# 的②档 —— 描述符不在时从 VT_ARRAY|VT_xxx 标签反推), 再 +1 => 4。同样是问表，不是抄表。
+if ($stiAll - $stiDecl - $stiDef -ne 4) {
+    $bad += ("A17 问反向表的地方 = " + ($stiAll - $stiDecl - $stiDef) + " 处 (恰好 4：COM 进口那一枚核 1 + 入站那一臂 (§B162) 1 + ND 入站唯一出口 1 + Variant 槽从标签反推元素档 1；再多一处 = 又有人自己抄了一份元素 switch)")
 }
 $stiHand = @([regex]::Matches($vCom, 'case\s+VT_BSTR\s*:\s*et\s*=')).Count
 if ($stiHand -ne 0) { $bad += ("A17 手抄的元素 switch (case VT_BSTR: et =) = " + $stiHand + " 处 (要求 0：第五十刀把它并进反向表；回来就是两份答案)") }
 
-$tnEmpty = @([regex]::Matches($vConv, 'case\s+vb6_vtEmpty\s*:')).Count
+# 账 #305 §11.172 (第一百八十九刀): 这一条必须**只看 TypeName 那张名单自己的函数体**。
+# 以前是全文件数 `case vb6_vtEmpty:`, 只因当时全文件只有 TypeName 一处写它;
+# 而 §11.172 让 vtEmpty 进 `vb6_IsNumeric` 的数值族 (**合法的第二处** —— 同一个值被两个
+# 不相干的问题各问一次), 全文件计数就把那处算成「名单被抄了两份」。
+# 判据的本意是「TypeName 的名单只许一份」, 所以把窗口收到 `vb6_TypeNameScalar` 的函数体。
+$tnBody = ''
+$tnStart = $vConv.IndexOf('vb6_TypeNameScalar(')
+if ($tnStart -ge 0) {
+    $tnEnd = $vConv.IndexOf("`n}", $tnStart)
+    if ($tnEnd -gt $tnStart) { $tnBody = $vConv.Substring($tnStart, $tnEnd - $tnStart) }
+}
+if ($tnBody -eq '') { $bad += 'A17 找不到 vb6_TypeNameScalar 的函数体 (计数窗口失效)' }
+$tnEmpty = @([regex]::Matches($tnBody, 'case\s+vb6_vtEmpty\s*:')).Count
 $tnScalarDef = @([regex]::Matches($vConv, '(?m)^static const wchar_t\*\s+vb6_TypeNameScalar\s*\(')).Count
 $tnScalarAll = @([regex]::Matches($vConv, 'vb6_TypeNameScalar\s*\(')).Count
 if ($tnEmpty -ne 1) { $bad += ("A17 TypeName 的标量名单里 case vb6_vtEmpty: = " + $tnEmpty + " 处 (恰好 1；2 = 名单被抄了两份，改一档就会漏另一档)") }
@@ -537,7 +595,14 @@ foreach ($w in $whitelist) {
 $packDef = @([regex]::Matches($vCom, '(?m)^static void\s+vb6_ComPackArrayOut\s*\(')).Count
 $packAll = @([regex]::Matches($vCom, 'vb6_ComPackArrayOut\s*\(')).Count
 if ($packDef -ne 1) { $bad += ("A19 造真数组那枚出口的定义 = " + $packDef + " (恰好 1)") }
-if ($packAll - $packDef -ne 2) { $bad += ("A19 调用它的地方 = " + ($packAll - $packDef) + " 处 (恰好 2：PackBorrow 的数组那一臂 + 数组形参的出站回写；再多 = 第三个人也开始现造真数组)") }
+# 消费者数 2 -> 3 (账 #610 第341刀 / 富贵竹 FIX-012): 第三个消费者是
+#   vb6_VariantComSlotToRealArray —— 「[out] Variant 出参槽在**下一次递回服务端前**
+#   把 C3 一维描述符换回真 SAFEARRAY」那一步 (上游 FIX-012 §4 第3 条明确要求
+#   复用 vb6_ComPackArrayOut, 不许另造一处真数组)。
+# ⚠ 这条判据的**意图**是「真数组只许一处造 (vb6_ComPackArrayOut), 不许第二个人
+#   自己现造」—— 第三个消费者**正是复用那枚出口**, 意图未被破坏; 变的是消费者
+#   计数, 不是出口数 ($packDef 仍恰好 1)。故这里更新计数口径, 不是放宽阈值。
+if ($packAll - $packDef -ne 3) { $bad += ("A19 调用它的地方 = " + ($packAll - $packDef) + " 处 (恰好 3：PackBorrow 的数组那一臂 + 数组形参的出站回写 + FIX-012 出参槽换真 SAFEARRAY；再多 = 第四个人也开始现造真数组)") }
 # P3 缺口 (2026-11-04): 同一文件里新增了 vb6_VariantToObjectValChecked / vb6_VariantSetCopyChecked
 # 两枚出口, 它们也按 `if (v.vt & vb6_vtArray)` 问阵列位（形态与 PackBorrow 那一问逐字相同）。
 # 本判据问的是「**PackBorrow 里**恰好一问」⇒ 先把函数体切出来再数, 否则新出口会把计数
@@ -574,8 +639,10 @@ $a18Txt = Strip-LineCmt ([System.IO.File]::ReadAllText((Join-Path $beDir 'detail
 $a18ComTxt = Strip-LineCmt ([System.IO.File]::ReadAllText((Join-Path $beDir 'cgen_util_com.cpp')))
 $a18Decl = @([regex]::Matches($beAll, '(?m)const bool\s+arrArg92y\s*=')).Count
 $a18All  = @([regex]::Matches($beAll, 'arrArg92y')).Count
-# 第五十刀: 那一问本身搬进了唯一出口 isArrayCarrierArgName —— 判据改成「定义 1 / 声明 1 / 两个消费者」,
+# 第五十刀: 那一问本身搬进了唯一出口 isArrayCarrierArgName —— 判据改成「定义 1 / 声明 1 / 四个消费者」,
 #   而「这张表在哪儿被问」(knownArrays_.count(lowerName)) 仍然恰好 1 处, 就住在那条出口里。
+# 第一百九十九刀 (§11.182): 第五位消费者 = 装箱站 boxToVariant 的裸数组名那一臂 (谓词实参站),
+#   同一枚出口、同一张 knownArrays_, 不新开一问 —— 所以预期数从 4 变成 5。
 $a18Known = @([regex]::Matches($beAll, 'knownArrays_\s*\.\s*count\s*\(\s*lowerName')).Count
 $a18AuthDef = @([regex]::Matches($beAll, '(?m)^bool CCodeGen::isArrayCarrierArgName\s*\(')).Count
 $a18AuthAll = @([regex]::Matches($beAll, 'isArrayCarrierArgName\s*\(')).Count
@@ -593,12 +660,12 @@ $a18DefI  = $a18Txt.IndexOf('const bool arrArg92y')
 $a18BoxI  = $a18Txt.IndexOf('if (arrArg92y) {')
 if ($a18Sw -lt 0 -or $a18DefI -lt 0 -or $a18BoxI -lt 0) { $bad += ("A18 那三行锚点找不到 (switch=" + $a18Sw + " def=" + $a18DefI + " box=" + $a18BoxI + ") —— 分档那条 switch 或这一问被改形了") }
 if ($a18Decl -ne 1) { $bad += ("A18 arrArg92y 的定义 = " + $a18Decl + " (恰好 1；0 = 装箱那一档又没人问了)") }
-if ($a18All - $a18Decl -ne 1) {
-    $bad += ("A18 arrArg92y 的使用 = " + ($a18All - $a18Decl) + " 处 (恰好 1：那条 if；多一处 = 判据又搬回 switch 里面，或抄了第二份)")
+if ($a18All - $a18Decl -ne 2) {
+    $bad += ("A18 arrArg92y 的使用 = " + ($a18All - $a18Decl) + " 处 (恰好 2：那条 if + filterList 刀新增的「按数组载体取声明元素档」——它们问的是同一个谓词，不是第二份判据)")
 }
 if ($a18Known -ne 1) { $bad += ("A18 出口里问数组表 knownArrays_ 的地方 = " + $a18Known + " 处 (恰好 1，且必须住在 isArrayCarrierArgName 里；0 = 判据换成了别的表，2 = 又抄了一份)") }
 if ($a18AuthDef -ne 1) { $bad += ("A18 那条唯一出口的定义 = " + $a18AuthDef + " (恰好 1)") }
-if ($a18AuthAll - $a18AuthDef - $a18AuthDecl -ne 4) { $bad += ("A18 问那条出口的地方 = " + ($a18AuthAll - $a18AuthDef - $a18AuthDecl) + " 处 (恰好 4：ByRef Variant 实参 + COM 实参打包 + 第二百三十九刀的 comByRefArgExpr（数组载体不许取址）；少一处 = 有一个消费者又开始自己答)") }
+if ($a18AuthAll - $a18AuthDef - $a18AuthDecl -ne 5) { $bad += ("A18 问那条出口的地方 = " + ($a18AuthAll - $a18AuthDef - $a18AuthDecl) + " 处 (恰好 5：ByRef Variant 实参 + COM 实参打包 + 第二百三十九刀的 comByRefArgExpr（数组载体不许取址）+ 赋值站 wrapVariantValue + 第一百九十九刀的谓词实参站 boxToVariant；少一处 = 有一个消费者又开始自己答)") }
 if ($a18ComQ -lt 0 -or $a18ComV -lt 0) { $bad += "A18 COM 打包那一格的锚点找不到（数组那一问或 knownVariantVars_ 那条链被改形了）" }
 if ($a18AsnQ -lt 0 -or $a18AsnT -lt 0) {
     $bad += ("A18 赋值站（wrapVariantValue）那两行锚点找不到 (asn=" + $a18AsnQ + " tbl=" + $a18AsnT + ") —— 第五十一刀那一问或那张类型表被改形了")
@@ -608,7 +675,7 @@ elseif ($a18AsnQ -gt $a18AsnT) {
 }
 elseif ($a18ComQ -gt $a18ComV) { $bad += "A18 COM 实参的数组那一问排到了已知变量型那串之后 —— 模块级数组会先被 knownLongVars_/knownBstrVars_ 折成标量档（实测交出去是 3/Long、8/String）" }
 if ($a18Temp -ne 1) { $bad += ("A18 临时量前缀 _vb6_arrarg_ = " + $a18Temp + " 处 (恰好 1)") }
-if ($a18Raw -ne 2) { $bad += ("A18 arrRaw92y (装箱吃的那枚原样名) = " + $a18Raw + " 处 (恰好 2：定义 + 装箱表达式；1 = 装箱又去吃分档之后的 argVal)") }
+if ($a18Raw -ne 3) { $bad += ("A18 arrRaw92y (装箱吃的那枚原样名) = " + $a18Raw + " 处 (恰好 3：定义 + 装箱表达式 + filterList 刀的回写目标 `&arrRaw92y`；回写必须写回调用方那枚变量，不能写回 argVal 之后的形态)") }
 if ($a18K48 -ne 0) { $bad += ("A18 第四十八刀那条住在 switch 里的 argIsArr92y = " + $a18K48 + " 处 (要求 0：同一问不许住两处，而且它在 default 里打不到模块级数组)") }
 if ($a18Sw -ge 0 -and $a18DefI -ge 0 -and ($a18DefI -gt $a18Sw)) { $bad += "A18 「是不是数组」那一问跑到分档 switch 之后了 —— 模块级数组会先被按元素档分箱（§B161 的现场）" }
 if ($a18Sw -ge 0 -and $a18BoxI -ge 0 -and ($a18BoxI -lt $a18Sw)) { $bad += "A18 数组装箱那条跑到分档 switch 之前了 —— 它得覆盖分档那一趟的结果" }

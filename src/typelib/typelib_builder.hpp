@@ -64,11 +64,35 @@ public:
         bool isPropertyPut = false;             // Property Let
         bool isPropertyPutRef = false;          // Property Set
         std::vector<ParameterInfo> params;      // 参数列表
+        // 第399格: 返回类型若是工程内 Enum, 记枚举名 → VT_USERDEFINED + hreftype
+        std::string returnEnumTypeName;
     };
 
     bool addDispInterface(const std::string& name,
                           const std::string& iidStr,
                           const std::vector<MethodInfo>& methods);
+
+    /// 第397格: 添加枚举 (TKIND_ENUM)
+    /// 真 VB6 会把它工程内的 Public Enum 发进 ActiveX DLL 的类型库（对象浏览器里
+    /// 与 coclass 并列可见），成员是 VAR_CONST + VT_I4。
+    /// @param name    枚举类型名
+    /// @param members 成员名/值，声明顺序
+    /// @return true=成功
+    struct EnumMemberInfo {
+        std::string name;
+        int32_t value = 0;
+    };
+    bool addEnum(const std::string& name, const std::vector<EnumMemberInfo>& members);
+
+    /// 第400格续: 添加 UDT (TKIND_RECORD)。字段按 VB6/win64 口径排布:
+    /// BSTR 占 8、Long 4、Boolean 2、枚举 4, 每字段按自身宽度对齐, 结构尾按 8 对齐。
+    /// 实测 archive\vbman\VBMAN.dll 的 5 个 record 全部符合这套布局。
+    struct RecordFieldInfo {
+        std::string name;
+        Vb6Type type = Vb6Type::Variant;
+        std::string enumTypeName;   // 非空 = VT_USERDEFINED + hreftype
+    };
+    bool addRecord(const std::string& name, const std::vector<RecordFieldInfo>& fields);
 
     /// 添加 coclass
     /// @param name           类名 (如 "Calc")
@@ -128,10 +152,38 @@ private:
     };
     std::vector<InterfaceInfo> interfaces_;
 
+    // 第399格: 已建的枚举类型。ICreateTypeInfo::AddRefTypeInfo 要一枚活着的
+    // ITypeInfo*，所以枚举建完不能立刻 Release；由 endLib()/析构统一释放。
+    struct EnumTypeInfo {
+        std::string name;                // 小写键
+        void* pTypeInfo = nullptr;       // ITypeInfo* (QI 自 pCreateTypeInfo)
+        void* pCreateTypeInfo = nullptr; // ICreateTypeInfo* (NOT released until endLib)
+    };
+    std::vector<EnumTypeInfo> enumTypes_;
+
+    // 第400格续: UDT 记录同样要活到 SaveAllChanges() 之后。
+    struct RecordTypeInfo {
+        std::string name;
+        void* pTypeInfo = nullptr;
+        void* pCreateTypeInfo = nullptr;
+    };
+    std::vector<RecordTypeInfo> recordTypes_;
+    std::vector<void*> recordVarAllocs_;
+
+    // 第399格: 取枚举的 HREFTYPE（在 owner 这张 TypeInfo 的引用表里登记）。
+    // 必须用返回值区分成功/失败：首个登记的 href 合法值就是 0，不能拿 0 当哨兵。
+    bool refEnumType(void* ownerCreateTypeInfo, const std::string& enumName,
+                     unsigned long& outHref);
+
     // vtable 接口 ByRef 形参的 VT_PTR 链内层 TYPEDESC。AddFuncDesc 之后它仍可能被
     // 读回 (SaveAllChanges 时), 所以不能挂在栈上的局部 vector 里; 类型库接口这里
     // 刻意不引 Windows 头, 用 void* 存 TYPEDESC 数组, 由 .cpp 负责 new[]/delete[]。
     std::vector<void*> vtableInnerAllocs_;
+
+    // 第397格: 枚举成员的 VARDESC + VARIANT（EnumVarBlock）堆分配。
+    // ICreateTypeInfo::AddVarDesc 的 lpvarValue 在 SaveAllChanges 时才会被读回
+    // （与上面 vtableInnerAllocs_ 同理），所以不能挂在栈上；由析构函数释放。
+    std::vector<void*> enumVarAllocs_;
 
 };
 

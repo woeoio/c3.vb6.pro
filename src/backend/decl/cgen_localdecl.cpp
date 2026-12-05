@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -99,6 +99,15 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
             if (!var.dimensions.empty()) {
                 Vb6Type elemType = resolveArrayElemType(var.asType.get());
                 std::string saElemType = mapSaElemType(elemType);
+                // §11.232 (第二百五十刀): 定长串数组 (`Dim a(1 To 2) As String * 5`) 的元素宽度。
+                // 元素档已是 String (resolveArrayElemType), 这里把**出厂值**按定长串口径铺
+                // (创建口 vb6_SafeArrayCreate1D/ND_FixedStr 逐格填 N 个 NUL, 真机 P363 C1)。
+                // 宽度表达式同时登记到 fixedStrArrayElemLen_, 赋值站与 Len/LSet 靠它收口。
+                std::string fsFillLen;
+                if (var.asType && var.asType->kind == ASTNodeKind::FixedStringTypeRef) {
+                    emitExpr(*static_cast<FixedStringTypeRef&>(*var.asType).length);
+                    fsFillLen = lastExpr_;
+                }
                 // Bug4-Fix: UDT数组
                 std::string udtCType = resolveArrayUdtElemCType(var.asType.get());
                 bool isUdtArr = !udtCType.empty();
@@ -125,6 +134,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     std::string initCode;
                     if (isUdtArr) {
                         initCode = "vb6_SafeArrayReDim1D_Udt((int32_t)sizeof(" + udtCType + "), " + lBound + ", " + uBound + ")";
+                    } else if (!fsFillLen.empty()) {
+                        initCode = "vb6_SafeArrayCreate1D_FixedStr(" + lBound + ", " + uBound + ", " + fsFillLen + ")";
                     } else {
                         initCode = "vb6_SafeArrayCreate1D(" + saElemType + ", " + lBound + ", " + uBound + ")";
                     }
@@ -147,17 +158,20 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     }
                     c_.dedent();
                     c_.emitLine("};");
-                    emitArrayCarrierDecl(
-                        arrayCarrierCType(var), cName,
-                        "vb6_SafeArrayCreateND(" + saElemType + ", " +
-                            std::to_string(dimCount) + ", " + boundsVar + ")",
-                        wantsStaticLocalStorage(var), declaredInPrelude);
+                    std::string initNd = !fsFillLen.empty()
+                        ? ("vb6_SafeArrayCreateND_FixedStr(" + std::to_string(dimCount) + ", " + boundsVar
+                           + ", " + fsFillLen + ")")
+                        : ("vb6_SafeArrayCreateND(" + saElemType + ", " + std::to_string(dimCount)
+                           + ", " + boundsVar + ")");
+                    emitArrayCarrierDecl(arrayCarrierCType(var), cName, initNd,
+                                         wantsStaticLocalStorage(var), declaredInPrelude);
                 }
 
                 // 注册到已知数组集合 (lower 已在分支头上算好)
                 knownArrays_.insert(lower);
                 arrayElemTypes_[lower] = elemType;
                 arrayDimCounts_[lower] = dimCount;
+                if (!fsFillLen.empty()) fixedStrArrayElemLen_[lower] = fsFillLen;  // §11.232
                 if (elemType == Vb6Type::Byte) knownByteArrayVars_.insert(lower);
                 // Fix 055: 注册UDT数组元素C类型
                 {
@@ -185,7 +199,10 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 // Fix 084aa: #undef 防宏污染 — 模块常量被生成 #define 宏 (如 cStartUp 的
                 // #define K (vb6_BSTR_FromStr(...))), 同名局部变量声明会被宏展开破坏.
                 // 局部变量总是遮蔽模块常量, #undef 是安全且正确的.
-                c_.emitLine("#undef " + cName);
+                // 富贵竹 FIX-004: 影子名宏 (模块级非 Public 撞名副本) 不能 #undef ——
+                // 否则本 TU 之后的模块级裸名引用失去换绑 → C2065。同名局部用块作用域
+                // 遮蔽影子名, C 合法且正是 VB6「局部 Dim 遮蔽模块级 Dim」语义。
+                if (!isShadowForcedVarName(var.name)) c_.emitLine("#undef " + cName);
                 // Fix 092w: Dim arr() As Byte = <初始化表达式> — twinbasic 兼容.
                 // 动态数组初值来自字符串/StrConv 时改用字节数组 helper 生成内容,
                 // 否则保持 NULL 待 ReDim/赋值.
@@ -311,11 +328,43 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 bool isProjectClassVar = false;
                 if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
                     auto& st = static_cast<SimpleTypeRef&>(*var.asType);
-                    auto* clsSym = lookupModuleDotted(st.name);
+                    auto* clsSym = lookupTypeQualified(st.name);
                     if (clsSym && clsSym->kind == SymbolKind::Class) isProjectClassVar = true;
                 }
                 if (!isProjectClassVar) {
                     knownObjectVars_.insert(lower);
+                    // §11.280: 本过程 Object 表只收字面声明为 `Object` 的槽（枚举/未知类型在 C 侧
+                    // 同样是 void*，但它们在二元运算里是整数，不是对象值站）。
+                    if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                        std::string tn280 = static_cast<SimpleTypeRef&>(*var.asType).name;
+                        std::transform(tn280.begin(), tn280.end(), tn280.begin(), ::tolower);
+                        if (tn280 == "object") procObjectVars_.insert(lower);
+                    }
+                    // 账 #305 §11.109 (第一百二十七刀): 腿④ 的第四档 —— 局部泛对象槽在正常
+                    // 出口放手。修前这一格不在 slotsToRelease_ 里 (只有接口 / 工程类 / 载体),
+                    // 于是 `Dim o As Object` 握着的包装器与它那一枚类引用一起漏掉
+                    // (实测: 过程里现造现丢, 循环三次一枚 Terminate 都不打)。
+                    // 只认声明名就是 `Object` 的那一档 (窗体/控件/类实例另有主人); Static
+                    // 那一格跨调用活着 (C 侧 static 存储), 出口放手 = 下次进来读已释放块。
+                    bool isPlainObject = false;
+                    bool isHostClassLocal = false;
+                    if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                        const std::string declName = Symbol::toLower(
+                            static_cast<SimpleTypeRef&>(*var.asType).name);
+                        isPlainObject = (declName == "object");
+                        /* 账 #305 §11.112 (第一百三十刀): 腿④ 扩到**宿主类局部** ——
+                           内建 Collection 的载体从第一百二十九刀起自己计数 (New 时 1,
+                           Set 那对出口一问), 但出口那一句 `vb6_ReleaseObject` 只发给
+                           `As Object` ⇒ `Dim c As New Collection` 出作用域仍不退,
+                           载体与元素一起漏 (实测 .temp/k129 A2 = 0)。
+                           只收这两个名字: 它们的 C 侧槽是 void*、且是我们自己实现的宿主类
+                           (Dictionary 是**类型化接口** vb6_ComIface_IDictionary*, 不走这一
+                           臂, 在册下一刀)。 */
+                        isHostClassLocal = (declName == "collection");
+                    }
+                    if ((isPlainObject || isHostClassLocal) && !var.isStatic && !inStaticProc_ && !var.isWithEvents) {
+                        trackLateObjSlotForRelease(cIdent(var.name));
+                    }
                 }
             }
 
@@ -345,6 +394,24 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     knownTypedComVars_[lower] = comSym;
                     // 从后期绑定集合中移除 (优先前期绑定)
                     knownObjectVars_.erase(lower);
+                    // 账 #305 §11.113 (第一百三十一刀) / §11.114 (第一百三十二刀): 腿④ 宿主类
+                    // 局部档第二格 —— 类型化 COM 接口槽 (`vb6_ComIface_I<X>*`), 不经过上面
+                    // void* 那条臂 (§11.112 那一格只收到 Collection)。
+                    //
+                    // 第一百三十一刀只收了内建 Dictionary 一个名字; 本刀放开到**所有类型化 COM
+                    // 接口 / ComClass 局部**: 三条赋值路 (`Set x = New …`、`Set x = CreateObject(…)`、
+                    // `Set x = <字段/对象途径>` 与调用返回) 在发码里都是**取所有权或 AddRef**
+                    // (实测 .temp/k132: New 发 vb6_NewObject、CreateObject 发 vb6_ComCreateTyped、
+                    // 字段取发 vb6_ComAddRefDispatch), 所以出口放手成对。
+                    // 出口那一发与泛对象档同一形状 (vb6_ReleaseObject((void**)&x)): Set 那一站
+                    // 退旧值用的就是它, 实参类型对得上; 真是 IDispatch 才 Release
+                    // (vb6_ComIsDispatchable 那一问把关)。
+                    // 同一条闸: Static / Static Sub 里那一格跨调用活着, 出口放手 = 下次进来读已释放块。
+                    // 在册例外 (与泛对象档同一条边界): 这一格的**地址**交给外部 Declare 那一格 ——
+                    // 写它的一站在计数系统外面, 出口那发就是无对价的退。
+                    if (!var.isStatic && !inStaticProc_ && !var.isWithEvents) {
+                        trackLateObjSlotForRelease(cIdent(var.name));
+                    }
                     }
                 }
             }
@@ -362,6 +429,10 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 // inferExprType 只会回 Double → Print/拼接走 vb6_CStrDbl → 打出序列号。
                 if (resolveArrayElemType(var.asType.get()) == Vb6Type::Date)
                     knownDateVars_.insert(lower);
+                // §11.158 第一百七十五刀: `Dim c As Currency` 在 C 层同为 double,
+                // 另登记才能让赋值站认出「定点 4 位」(currencyAssignWrap)。
+                if (resolveArrayElemType(var.asType.get()) == Vb6Type::Currency)
+                    knownCurrencyVars_.insert(lower);
             }
 
             // 记录类类型变量名, 默认值用NULL
@@ -434,6 +505,20 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                         std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
                         knownNewVars_[lower] = "Collection";
                     }
+                }
+                // C30-10 第三十刀: `Dim x As New <外部 ProgID>`（如 VBScript.RegExp）。
+                // 局部声明这条路上，带点的未解析名字既不是 Class/工程类，也不是
+                // ComClass/Collection/窗体 ⇒ 以前**一条惰性实例化都不发**（实测 --emit-c：
+                // 只有 `void* r = NULL;`，随后 Pattern/Test 全打 [C3_LATEBIND_MISS]）。
+                // 按 VB6 `New <ProgID>` 语义登记成 ProgID 档，守卫处发 vb6_NewObject。
+                if (var.isNew && simple.name.find('.') != std::string::npos
+                    && (!clsSym || (clsSym->kind != SymbolKind::Class
+                                    && clsSym->kind != SymbolKind::ComClass
+                                    && clsSym->kind != SymbolKind::ComInterface))) {
+                    std::string lower = var.name;
+                    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                    knownNewVars_[lower] = simple.name;
+                    knownNewProgIdVars_[lower] = simple.name;
                 }
                 // Fix <vbeclipse> rev27: `Dim X As New <窗体名>` —— 窗体**也**要自动实例化。
                 //
@@ -568,7 +653,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
 
             if (var.initializer) {
                 // Fix 084aa: #undef 防宏污染 (见 P8.1 动态数组处注释)
-                c_.emitLine("#undef " + cName);
+                // 富贵竹 FIX-004: 影子名宏命中时跳过 (见 P8.1 动态数组处的注)
+                if (!isShadowForcedVarName(var.name)) c_.emitLine("#undef " + cName);
                 emitExpr(*var.initializer);
                 c_.emitLine(storageClass + cType + " " + cName + " = " + lastExpr_ + ";");
             } else {
@@ -606,7 +692,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     if (initVal == "vb6_BSTR_Empty()") initVal = "NULL";
                 }
                 // Fix 084aa: #undef 防宏污染 (见 P8.1 动态数组处注释)
-                c_.emitLine("#undef " + cName);
+                // 富贵竹 FIX-004: 影子名宏命中时跳过 (见 P8.1 动态数组处的注)
+                if (!isShadowForcedVarName(var.name)) c_.emitLine("#undef " + cName);
                 c_.emitLine(storageClass + cType + " " + cName + " = " + initVal + ";");
                 // Fix <vbeclipse> rev27: `Dim X As New <窗体名>` 在**声明处**实例化。
                 //
@@ -675,8 +762,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
             // 比较式除外 (后者少见, 维持原 Variant 行为不变).
             if (!con.asType && con.value) {
                 bool numeric110k = false;
+                bool stringConcat291 = false;
                 if (con.value->kind == ASTNodeKind::BinaryExpr) {
                     auto& be110k = static_cast<BinaryExpr&>(*con.value);
+                    // 账 §11.296: 无类型常量的值是**串拼接** (`&`) 时，VB6 的类型是 String ——
+                    // C 侧再发 `const vb6_VARIANT msg = <BSTR>` 就是 C2440。
+                    // 实测 filterList `ucFilterList.ctl:816 Const msg = "…" & "…"`。
+                    stringConcat291 = (be110k.op == BinaryOp::Concat);
                     numeric110k = (be110k.op != BinaryOp::Concat
                                    && be110k.op != BinaryOp::Eq && be110k.op != BinaryOp::Neq
                                    && be110k.op != BinaryOp::Lt && be110k.op != BinaryOp::Gt
@@ -686,6 +778,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     numeric110k = true;
                 }
                 if (numeric110k) cType = "double";
+                else if (stringConcat291) cType = "BSTR";
             }
             std::string cName = cIdent(con.name);
             // Fix 010r-12c: Register local constant to knownLocalVars_
@@ -693,6 +786,21 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 std::string lower = con.name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
                 knownLocalVars_.insert(lower);
+            }
+            // C30-10 第三十四刀: 局部 Const 的 Integer 档 —— 口径与 cgen_decl.cpp 的模块级
+            // 那一支同源 (同一枚 isNarrowIntExpr 主人，不在这里重算)。
+            {
+                bool narrowConstLocal = false;
+                if (con.asType) {
+                    narrowConstLocal = (resolveArrayElemType(con.asType.get()) == Vb6Type::Integer);
+                } else if (con.value) {
+                    narrowConstLocal = isNarrowIntExpr(con.value.get());
+                }
+                if (narrowConstLocal) {
+                    std::string lower = con.name;
+                    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                    knownIntConsts_.insert(lower);
+                }
             }
             // Fix 049: Register local constant to type-specific known*Vars_ sets.
             // Same logic as Dim (cgen_decl.cpp:749-767). Without this, inferExprType
@@ -739,7 +847,9 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 // 都是 windows.h 中的 #define, 否则 `const int32_t WHITE_BRUSH = 0;`
                 // 会被宏展开为 `const int32_t 0 = 0;` 引发 C2106).
                 // #undef 对没有定义为宏的名字是空操作, 无副作用.
-                c_.emitLine("#undef " + cName);
+                // 富贵竹 FIX-004: 影子名宏命中时跳过 (否则本 TU 之后的模块级裸名
+                // 引用失去换绑 → C2065; 同名局部 Const 用块作用域遮蔽影子名)。
+                if (!isShadowForcedVarName(con.name)) c_.emitLine("#undef " + cName);
                 c_.emitLine("const " + cType + " " + cName + " = " + lastExpr_ + ";");
             }
             break;

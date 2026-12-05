@@ -448,6 +448,13 @@ void vb6_SetControlHeight(void* hwnd, int height) {
 // 单位 twips (与 Left/Top/Width/Height 属性一致); mask 位 1=Left 2=Top
 // 4=Width 8=Height, 未给的参数保持当前值。子控件用父客户区坐标,
 // 顶层窗口 (Form) 用屏幕坐标 —— 与对应属性 setter 的坐标空间一致。
+// 账 (prjNewAniGif `With ucGIF1 : .Move …`): `.ctl` 类自己没有 Move ⇒ 它是容器的
+// Extender 方法, 生成侧发成 `vb6_UCInstMove(hwnd, l, t, w, h)` (五个实参, 四个位置全给)。
+// 口径与 vb6_ControlMove 完全一致, mask 固定 15。
+void vb6_UCInstMove(void* hwnd, double L, double T, double W, double H) {
+    vb6_ControlMove(hwnd, L, T, W, H, 15);
+}
+
 void vb6_ControlMove(void* hwnd, double L, double T, double W, double H, int mask) {
     void* ctlObj = hwnd;   /* OCX 控件对象 (若实参是控件而非 HWND); 见下面的 SyncRects */
     hwnd = vb6_CtlWin(hwnd);
@@ -631,6 +638,36 @@ HFONT vb6_ControlFont(HWND hw) {
 void vb6_ControlFontStore(HWND hw, HFONT hFont) {
     if (!hw || !hFont) return;
     SetPropW(hw, L"VB6_CtrlFont", (HANDLE)hFont);
+}
+
+/* 第三百六十三刀: 控件窗口销毁时把它那张字体收回来。
+   探针 `.temp/probe_ctlid/p15`（20000 轮 Load/Unload 同一个窗体）:
+     i=2000 fs=8.25   i=5000 fs=9   i=20000 fs=9
+   两条读路（.FontSize 与 .Font.Size）**一起**翻成 9、Caption 仍对 ⇒ 不是两套语义, 是窗口上
+   那枚字真的变成了系统 9pt: 每轮建窗造一份 HFONT（刻意不共享，见 vb6forms.c 那段），
+   而删除只发生在 vb6_SetControlFontFromLogFont（换字体）这一站 ⇒ GDI 字体句柄每轮漏一枚,
+   几千轮后 CreateFontIndirectW 失败, vb6_Vb6DefaultGuiFont 退回
+   GetStockObject(DEFAULT_GUI_FONT)=Segoe UI 9pt。
+   时点选在窗体 WM_DESTROY（vb6_Forms_Unregister 那一句）: 此时子窗口**还在**
+   （DestroyWindow 先给父发 WM_DESTROY、后灭子窗），Form_Unload 也已经跑完 —— 删在
+   它之前会让卸载代码里读字体拿到已销毁句柄。 */
+static BOOL CALLBACK vb6_ucFontReleaseCb(HWND hw, LPARAM lp) {
+    (void)lp;
+    HFONT h = (HFONT)GetPropW(hw, L"VB6_CtrlFont");
+    if (getenv("C3_FONT_RELEASE_TRACE"))
+        fprintf(stderr, "[FONT_REL] hw=%p font=%p\n", (void*)hw, (void*)h);
+    if (h && GetObjectType(h) == OBJ_FONT) DeleteObject(h);
+    RemovePropW(hw, L"VB6_CtrlFont");
+    return TRUE;
+}
+
+void vb6_ControlFontsReleaseTree(void* rootHwnd) {
+    HWND root = (HWND)rootHwnd;
+    if (!root) return;
+    if (getenv("C3_FONT_RELEASE_TRACE"))
+        fprintf(stderr, "[FONT_REL] tree root=%p\n", rootHwnd);
+    vb6_ucFontReleaseCb(root, 0);
+    EnumChildWindows(root, vb6_ucFontReleaseCb, 0);
 }
 
 // Helper: get LOGFONT from control's current font

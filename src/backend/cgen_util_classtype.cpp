@@ -1427,6 +1427,31 @@ bool CCodeGen::udtFieldIsBstrInCTarget(const std::string& target) const {
 
 // ---- 账 #118: 定长串 (String * N) 的长度查询 ----
 // 见 cgen_helpers.inc 的声明注释。返回非空 = 是定长串, 值即长度表达式。
+//
+// C30-11 第九十六刀: Len/LenB(<整枚 UDT>) 的声明布局求和。
+//
+// 真机读数 (.temp/k93/vb6probe/RealMachineProbe.bas):
+//   A7  Len({String*5})       = 5    A8  LenB = 10
+//   A9  Len({String*5, Long}) = 9    A10 LenB = 16
+// 规则: Len = Σ成员 Len（定长串按 N 字符、数值按字节）；
+//       LenB = Σ成员 LenB（定长串按 2N）、成员之间按 align（上限 4）对齐、**尾部不补齐**
+//       ⇒ {String*5}: 10（不是 12）；{String*5, Long}: 10 →对齐 12 + 4 = 16。
+// 认不出的成员在 visit(TypeDecl&) 里就把整枚挡在表外 ⇒ 这里返回 false，调用方退回 sizeof。
+bool CCodeGen::udtLayoutSum(const std::string& ctype,
+                             int64_t& lenOut, int64_t& lenBOut) const {
+    auto it = udtLayout_.find(ctype);
+    if (it == udtLayout_.end()) return false;
+    int64_t len = 0, off = 0;
+    for (const auto& m : it->second) {
+        len += m.len;
+        if (m.align > 1) off = ((off + m.align - 1) / m.align) * m.align;
+        off += m.lenB;
+    }
+    lenOut = len;
+    lenBOut = off;
+    return true;
+}
+
 std::string CCodeGen::fixedStrLenOfExpr(const ASTNode& expr,
                                         const std::string& altCName) const {
     // ① 裸标识符: 模块级变量 / 局部 / 形参 / 返回值槽
@@ -1455,6 +1480,40 @@ std::string CCodeGen::fixedStrLenOfExpr(const ASTNode& expr,
         if (mit == uit->second.end()) return "";
         return mit->second;
     }
+    // ③ With 块成员: `.f` (WithMemberExpr) —— 对象是 With 临时指针, 其类型由
+    //    knownUdtVars_ 按临时名查到 (与 visit(WithMemberExpr&) 的 Unknown 档同一把尺),
+    //    再查该 UDT 的定长字段表。
+    //    不认这一档的后果 (prjNewAniGif 实测): `With tmpProps: .Version = ReadGifFile(6, True)`
+    //    发成 vb6_BSTR_AssignMove(&with->Version, ...) —— 把 BSTR 指针写进 6 字节内联数组,
+    //    紧接着的 `LCase(.Version) <> "gif89a"` 又把 char[6] 当 BSTR 读 ⇒ 版本校验永远失败,
+    //    GoTo ExitReadRoutine ⇒ gifFrameCount=0 (GIF 不显示)。
+    if (expr.kind == ASTNodeKind::WithMemberExpr) {
+        if (withObjectVars_.empty()) return "";
+        auto& wmFs = static_cast<const WithMemberExpr&>(expr);
+        auto vit = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+        if (vit == knownUdtVars_.end()) return "";
+        auto uit = udtFixedStrFieldLen_.find(vit->second);
+        if (uit == udtFixedStrFieldLen_.end()) return "";
+        auto mit = uit->second.find(Symbol::toLower(wmFs.memberName));
+        if (mit == uit->second.end()) return "";
+        return mit->second;
+    }
+    // ④ §11.232 (第二百五十刀): 定长串**数组元素** `a(1)` / `b(1,2)` —— 基名在
+    //    fixedStrArrayElemLen_ 里 (数组声明处登记, 模块级那份跨过程恢复)。
+    //    不认这一档的后果 (真机 P362 B10/B11): `a(1) = "abcdefgh"` 原样存 8 个字符、
+    //    `a(2) = "ab"` 不补空格 —— 元素被当成普通动态串槽。
+    //    只认「基名 + 下标」这一形: 函数调用 `F(1)` 的 callee 也是标识符, 但它不会在
+    //    这张表里 (表只由 Dim/Private 的数组声明填), 所以不需要再区分调用/下标。
+    if (expr.kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& icFs = static_cast<const IndexOrCallExpr&>(expr);
+        if (icFs.callee && icFs.callee->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string baseFs = Symbol::toLower(
+                static_cast<const IdentifierExpr&>(*icFs.callee).name);
+            auto itFs = fixedStrArrayElemLen_.find(baseFs);
+            if (itFs != fixedStrArrayElemLen_.end()) return itFs->second;
+        }
+        return "";
+    }
     return "";
 }
 
@@ -1475,7 +1534,27 @@ std::string CCodeGen::appendUdtObjFieldMarker(const std::string& objExpr,
 
 
 // Fix 084o: 需要 int32_t 上下文中的 Variant 表达式 → vb6_VariantToLong 包装
+//
+// 账 #305 §11.139 (第一百五十七刀): “读口已经交回标量”的那三档只在这里定义一次。
+bool CCodeGen::isScalarComReadText(const std::string& cExpr) {
+    return cExpr.compare(0, 18, "vb6_ComGetIntProp(") == 0
+        || cExpr.compare(0, 21, "vb6_ComGetDoubleProp(") == 0
+        || cExpr.compare(0, 23, "vb6_ComGetLongPtrProp(") == 0;
+}
+
 std::string CCodeGen::toLongIfVariant(const std::string& cExpr, const Expr* astExpr) {
+    // 账 #305 §11.139 (第一百五十七刀): **读口已经交回标量** 时不再套 VariantToLong。
+    //
+    // 撞见的形态 (`.temp/k158/p1`, 工程类 `Property Get V() As Variant`):
+    //     n = o.V   →   vb6_ChkLong(vb6_VariantToLong(vb6_ComGetIntProp(o, L"V")))
+    //     → **C2440**: int32_t 转不成 vb6_VARIANT（整份工程编不过）。
+    // 两站各说一套: 读口按目标档发出的是 `int32_t` 那一发（它内部已经做过
+    // VariantChangeType + VarClear），而这一问按 AST 的**声明档**（Variant）
+    // 又套了一层拆箱 —— 那一层要的入参是 vb6_VARIANT。
+    // 判据只看**已经发出来的那一段文本**（与 §11.137 同一条纪律：信发生过的事，
+    // 不信对它的描述），因此对今天能编译的表达式零影响：能走到这里的
+    // `vb6_ComGetIntProp(` 以前一律是 C2440。
+    if (isScalarComReadText(cExpr)) return cExpr;
     // 无类型 COM 属性读 (vb6_ComGetProp) 的静态 C 类型是 void* (指向 VARIANT)，
     // 参与算术/整除前必须先按 VB6 语义取值 (与 unwrapBareComCall108 同口径)。
     if (cExpr.compare(0, 15, "vb6_ComGetProp(") == 0)
@@ -1531,6 +1610,9 @@ std::string CCodeGen::toDoubleIfVariant(const std::string& cExpr, const Expr* as
 // **原样**递进去 ⇒ 整只 vb6_VARIANT 结构体交给 BSTR 形参 ⇒ C2440
 // (PhotoDemon Evaluator.c 474: vb6_Like(vb6_Evaluator_Eval(l), vb6_Evaluator_Eval(r)))。
 std::string CCodeGen::toStringIfVariant(const std::string& cExpr, const Expr* astExpr) {
+    // 第六十二刀: `Like` 这一站**不纳入严格口径**。VB6 的 `Null Like "a"` 结果是 Null
+    // （不是 94），而本刀所有读数都没量过 Like；没读数的格子不许顺手收紧，
+    // 否则就是拿一个错换另一个错。故这里保持原宽松出口。
     if (cExpr.compare(0, 15, "vb6_ComGetProp(") == 0)
         return "vb6_VariantToString(vb6_VariantFromComResult(" + cExpr + "))";
     if (isVariantSlot(cExpr, astExpr)) return "vb6_VariantToString(" + cExpr + ")";
@@ -1769,6 +1851,20 @@ std::string CCodeGen::emitUdtCopyBlock() const {
                        "      if (_o && _o != s->" + fn + ") vb6_SafeArrayDestroy1D(_o);\n"
                        "    }\n";
                 continue;
+            }
+            {
+                // 账 (prjNewAniGif ucGIF): UDT 定长串字段 (`Type T: Version As String * 6`)
+                // 的 C ABI 是内联 `char[6]`, **不是** BSTR。平米深拷会发
+                // `d->Version = SysAllocString(s->Version)` ⇒ C2106 (char[6] 不可赋值)。
+                // 定长串没有所有权, 拷字节就是全部语义 (源侧已按 N 右补空格)。
+                auto fsIt = udtFixedStrFieldLen_.find(udtCType);
+                if (fsIt != udtFixedStrFieldLen_.end()) {
+                    auto fIt = fsIt->second.find(Symbol::toLower(mi.name));
+                    if (fIt != fsIt->second.end() && !fIt->second.empty()) {
+                        out += "    memcpy(d->" + fn + ", s->" + fn + ", " + fIt->second + ");\n";
+                        continue;
+                    }
+                }
             }
             if (bt == Vb6Type::String) {
                 out += "    { BSTR _o = d->" + fn + "; d->" + fn

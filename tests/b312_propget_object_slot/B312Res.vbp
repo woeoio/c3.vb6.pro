@@ -1,0 +1,6 @@
+Type=Exe
+Module=B312Main; B312Main.bas
+Class=B312Cls; B312Cls.cls
+Startup="Sub Main"
+ExeName32="B312Res.exe"
+Name="B312Res"

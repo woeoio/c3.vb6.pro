@@ -21,6 +21,47 @@
                 if (projectTitle_.empty()) return;
                 c_.emitLine("vb6_SetAppTitle(L\"" + escapeWideCString(projectTitle_)
                             + "\");  /* 账 #592: App.Title = .vbp 的 Title */");
+                // 第387格: 版本三档与信息串族同一位播种（App 现在是真对象）。
+                // 缺省 1.0.0 / 全空 ⇒ 一行不发，存量产物零漂移；
+                // 与本 lambda 同一道闸：单文件编译（无 .vbp）一行不发。
+                if (appMajor_ != 1 || appMinor_ != 0 || appRevision_ != 0) {
+                    c_.emitLine("vb6_SetAppVersion(" + std::to_string(appMajor_) + ", "
+                                + std::to_string(appMinor_) + ", "
+                                + std::to_string(appRevision_)
+                                + ");  /* 第387格: App.Major/Minor/Revision = .vbp 的 MajorVer 族 */");
+                }
+                if (!appCompany_.empty() || !appProduct_.empty() || !appFileDesc_.empty()
+                    || !appCopyright_.empty() || !appTrademarks_.empty() || !appComments_.empty()) {
+                    c_.emitLine("vb6_SetAppInfo(L\"" + escapeWideCString(appCompany_) + "\", L\""
+                                + escapeWideCString(appProduct_) + "\", L\""
+                                + escapeWideCString(appFileDesc_) + "\", L\""
+                                + escapeWideCString(appCopyright_) + "\", L\""
+                                + escapeWideCString(appTrademarks_) + "\", L\""
+                                + escapeWideCString(appComments_)
+                                + "\");  /* 第387格: App.CompanyName 族 = .vbp 的 Version* */");
+                }
+            };
+            // §11.217 (第二百三十四刀): Err.Source 的运行期真值。真机 .temp/k225p/P329 的 E7/E9:
+            // `n = CLng(v)`（13）与 `d = 1 / 0`（11）之后 `Err.Source` 都是 **工程名**（"P329"），
+            // 不是 VB IDE 里那种 "VBA.Information"/"VBA.Conversion" —— 那两个串是 C3 内部给
+            // 自己看的占位符。与 App.Title 同一条闸：只在知道工程名时播种，单文件编译一行不发
+            // （行为与改动前一致，读取侧仍退空串）。
+            auto emitErrSourceSeed = [&]() {
+                const std::string seed = !projectName_.empty() ? projectName_ : projectTitle_;
+                if (!seed.empty()) {
+                    c_.emitLine("vb6_SetErrSourceSeed(L\"" + escapeWideCString(seed)
+                                + "\");  /* §11.217: Err.Source = 工程名 */");
+                }
+                // §11.285（续，第三百零三刀）: 工程类默认成员登记 —— 与 Err.Source 同一个
+                // 「入口点一次性播种」位。EXE 的工程类实例没有 DISPID_VALUE 通道，
+                // `As Object` 持有的带默认成员实例靠这张表取值（真机 P342 G01 的 42）。
+                if (classDefaultMembers_ && !classDefaultMembers_->empty()) {
+                    for (const auto& kvDef : *classDefaultMembers_) {
+                        c_.emitLine("vb6_RegisterClassDefaultMember(\"" + kvDef.first
+                                    + "\", L\"" + escapeWideCString(kvDef.second)
+                                    + "\");  /* §11.285: 工程类默认成员 */");
+                    }
+                }
             };
             bool hasMain = false;
             // 2026-11-04 免注册 COM: -ComMode 注入。只在显式给旗时发一行，未给时**一行不发**
@@ -138,6 +179,7 @@
             emitOcxRefReg();
             c_.emitLine("vb6_Init();");
             emitAppTitleInit();
+            emitErrSourceSeed();
             if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
             // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
             emitExtInits();
@@ -155,6 +197,7 @@
             emitOcxRefReg();
             c_.emitLine("vb6_Init();");
             emitAppTitleInit();
+            emitErrSourceSeed();
             if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
             // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
             emitExtInits();
@@ -182,6 +225,7 @@
             emitOcxRefReg();
                 c_.emitLine("vb6_Init();");
                 emitAppTitleInit();
+                emitErrSourceSeed();
                 // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
                 emitExtInits();
                 if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
@@ -199,6 +243,7 @@
             emitOcxRefReg();
             c_.emitLine("vb6_Init();");
             emitAppTitleInit();
+            emitErrSourceSeed();
             if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
             // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
             emitExtInits();
@@ -222,6 +267,7 @@
             emitOcxRefReg();
                 c_.emitLine("vb6_Init();");
                 emitAppTitleInit();
+                emitErrSourceSeed();
                 if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
                 // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
                 emitExtInits();

@@ -16,7 +16,20 @@
     }
     if (vb6_uc_isColl(obj)) {   // Fix 112c: RTL Collection
         if (_wcsicmp(name, L"Count") == 0) { vb6_ho_setVariantLong(out, vb6_Collection_Count(obj)); return 1; }
-        return 1;
+        /* 第一百一十三刀 (§11.95): 真机 probe112「P3 `Set v = col.NoSuchProperty`」= `v=[111] err=438`，
+           本机这一格本该回 **-1**（= 成员不存在，由 vb6_ComGetPropRcv 的 `hgot < 0` 那条收口抛 438）。
+           实测切不动：改成 -1 之后 Charts2020 的 GUI 格当场红（exit=438）。根因不在这一格，而在
+           生成码：`With <UDT>: .Prop.Add …`（`Prop As Collection`）当前发成
+              vb6_ComCall(vb6_ComGetObjectProp(_vb6_with_N->Prop, L"Prop"), L"Add", …)
+           —— 多出来的一层 `ComGetObjectProp(……, L"Prop")` 拿 Collection 问它自己叫不叫 Prop。
+           以前这一层被这里的宽容吞掉（接收者变 NULL，那一串 Add 全是空转），§11.95 让它报 438 之后
+           就变成进程级错误。即：**这一格是那处发错误的勒索对象**（冤）—— 先把发错误修好
+           （第一百一十四刀，复现器 `.temp/k113/wuc2.bas`，五行），再把这里改回 -1。 */
+        /* 第一百一十四刀已把发错误修好（With-UDT 对象字段不再多解一层; `.Prop.Add args` 走
+           晚绑定 ComCall; `.Prop(args)` 名字交空走默认成员）。本格照真机回 **-1**。
+           谁要是再看到 Charts2020 这类 GUI 格冒 438, 先查发码侧是不是又拼出了
+           `vb6_ComGetObjectProp(<字段>, L"<字段名>")` 这种「拿对象问它自己叫不叫自己」。 */
+        return -1;
     }
     if (vb6_uc_isFont(obj)) {
         /* 账 #305 第二百七十六刀: 认得就答、认不出**先报数** —— 第二百七十三刀给方法
@@ -301,13 +314,62 @@
         GetWindowTextW((HWND)obj, wbuf, 511);
         vb6_ho_setVariantBstr(out, vb6_BSTR_FromStr(wbuf)); return 1;
     }
+    /* 第三百六十一刀: 交叉窗体读字体标量 —— `Form2.Label1.FontSize` 以前整条落 438。
+       探针 `.temp/probe_fontx/f2`（Form1 里 `Load Form2` 后读 `Form2.Label1.FontSize`）:
+         `[C3_HOST_438 #1] site=GetProp name="FontSize" obj=0016052C isWin=1 cls=Static parent=VB6_Form_Form2`
+       宿主 GetProp 表里只有 `Font` 对象那一档, 没有这四+两个标量 ⇒ 调用方当“没这个成员”。
+       答案与静态路径 (`ctl.FontSize`) 是同一批主人 (vb6_GetControlFont*), 不另立第二份。 */
+    if (_wcsicmp(name, L"FontSize") == 0 || _wcsicmp(name, L"FontName") == 0
+        || _wcsicmp(name, L"FontBold") == 0 || _wcsicmp(name, L"FontItalic") == 0
+        || _wcsicmp(name, L"FontUnderline") == 0 || _wcsicmp(name, L"FontStrikethrough") == 0) {
+        void* win = IsWindow((HWND)obj) ? obj : (h ? h->hwnd : NULL);
+        if (!win) { vb6_ho_setVariantEmpty(out); return 1; }
+        if (_wcsicmp(name, L"FontSize") == 0) {
+            vb6_ho_setVariantDouble(out, (double)vb6_GetControlFontSize(win)); return 1;
+        }
+        if (_wcsicmp(name, L"FontName") == 0) {
+            /* 这位主人交回的是一枚**新** BSTR (uc_controls.c 的 SyncFromOwner 直接接管并
+               在替换时 SysFreeString 旧的), 所以所有权随 Variant 交出去。 */
+            BSTR nm = (BSTR)vb6_GetControlFontName(win);
+            if (nm) { vb6_ho_setVariantBstr(out, nm); return 1; }
+            vb6_ho_setVariantEmpty(out); return 1;
+        }
+        {
+            int32_t v = (_wcsicmp(name, L"FontBold") == 0)          ? vb6_GetControlFontBold(win)
+                      : (_wcsicmp(name, L"FontItalic") == 0)        ? vb6_GetControlFontItalic(win)
+                      : (_wcsicmp(name, L"FontUnderline") == 0)     ? vb6_GetControlFontUnderline(win)
+                      :                                               vb6_GetControlFontStrikethrough(win);
+            vb6_ho_setVariantBool(out, v);
+            return 1;
+        }
+    }
     // 字体属性 (Font / TitleFont / *Font) → 返回 Font 代理
     {
         size_t ln = wcslen(name);
         if (_wcsicmp(name, L"Font") == 0 ||
             (ln > 4 && _wcsicmp(name + ln - 4, L"Font") == 0)) {
-            vb6_UCFontRec* fr = (vb6_UCFontRec*)vb6_UC_NewFont();
-            vb6_ho_setVariantDispatch(out, fr); return 1;
+            /* 第一百一十六刀 (§11.98): 这一格以前走 vb6_ho_setVariantDispatch ⇒ 恒 Empty
+               (那个出口的契约是「交 Empty 走 Nothing 分支」, 防 VariantClear 对伪对象调
+               Release)。于是 `CallByName(oCtrl, "Font", VbGet).Size` 的接收者是 NULL。
+               字体代理与 Controls.Item 那族一样是**宿主伪对象**: 交 VT_DISPATCH 裸指针是
+               安全的 —— vb6_ReleaseObject / vb6_ComAddRefDispatch 只用
+               vb6_ComIsDispatchable 判据, 首字段是 BSTR 的伪对象一律跳过。
+               第一百一十七刀 (§11.99): 不再现造一枚默认档孤儿 —— 每个宿主对象只发一枚
+               (存在登记记录的 fontProxy), owner 交给 vb6_Get/SetControlFont* 那六位主人:
+               读回控件设计期字号, 写回落盘到窗口。
+               见 uc_controls.c 的 vb6_UC_NewFontForWindow / FontSyncFromOwner / FontCommit。 */
+            if (h) {
+                if (!h->fontProxy) {
+                    void* win = IsWindow((HWND)obj) ? obj : h->hwnd;
+                    h->fontProxy = win ? vb6_UC_NewFontForWindow(win) : vb6_UC_NewFont();
+                }
+                if (h->fontProxy) { vb6_ho_setVariantObject(out, h->fontProxy); return 1; }
+            }
+            {   /* 没有登记记录的裸窗口：照旧答一枚（没有挂载点就不缓存） */
+                void* win = IsWindow((HWND)obj) ? obj : NULL;
+                void* fp = win ? vb6_UC_NewFontForWindow(win) : vb6_UC_NewFont();
+                if (fp) { vb6_ho_setVariantObject(out, fp); return 1; }
+            }
         }
     }
     // Fix <vbeclipse> rev18: 内建成员都没命中 → 试**本 UserControl 的自有 Property**
@@ -327,5 +389,11 @@
        `.SelLength` 落成 [C3_LATEBIND_MISS] (GUISample 实测 274 条噪声)。
        这里改答 **-1 = 成员不存在**: 宿主模型的出口按 VB6 语义抛 error 438, 由
        `On Error Resume Next` 吞掉。已知成员仍走上面的 return 1 (行为不变)。 */
+    /* C30-10: 内置 TChart 的成员面（Series 集合 / Series / AddSeries）。
+       认不出返回 0 ⇒ 继续往下走原来的 438 分支，别的控件行为不变。 */
+    {
+        extern int32_t vb6_TChart_HostGetProp(void*, const wchar_t*, void*);
+        if (vb6_TChart_HostGetProp(obj, name, out)) return 1;
+    }
     vb6_ho_report438(L"GetProp", name, obj);
     return -1;   // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

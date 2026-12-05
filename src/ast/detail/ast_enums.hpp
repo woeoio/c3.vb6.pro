@@ -62,7 +62,7 @@ enum class LiteralKind : uint8_t {
 
 // 语句块类型
 enum class ExitKind : uint8_t {
-    Do, For, Sub, Function, Property,
+    Do, For, While, Sub, Function, Property,
 };
 
 // On Error 处理类型
@@ -70,6 +70,9 @@ enum class OnErrorKind : uint8_t {
     GoToLabel,     // On Error GoTo label
     ResumeNext,    // On Error Resume Next
     GoToZero,      // On Error GoTo 0 (关闭错误处理)
+    // §11.249 (第二百六十七刀): `On Error GoTo -1` —— 只结束「当前异常活动」态并清 Err,
+    // `On Error` 的设置（GoTo 标签 / Resume Next）**不动**。真机读数 .temp/k249p P252..P254。
+    GoToMinus1,
 };
 
 // Do Loop 变体

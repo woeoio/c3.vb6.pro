@@ -135,13 +135,23 @@
                单级 `DestNode->Childs` 走 class_fallback 那站已带尾注 (Form4.c:390 正例)。 */
             lastExpr_ = classFieldReadExpr(objExpr, fieldCls, node.memberName,
                                            classFieldIsComPtr(fieldCls, node.memberName),
-                                           "class var");
+                                           "class var", /*lazyAsNew=*/true);
             return;
         }
         // 字段类型推断失败 → 按结构体数据字段访问
         // Fix 229: 同上 —— 这一档比上面更"兜底", 更可能撞上 VARIANT 值接收者。
         if (isVariantCarrierExpr(objExpr)) {
             lastExpr_ = lateBoundReadOnVariantCarrier(objExpr, node.memberName);
+            return;
+        }
+        // 第381格 (VBMAN ActiveX DLL): 接收者是 **UDT 值**时，字段就长在结构体里。
+        // `uFile.Data.dwFileAttributes` 的内层 `uFile.Data` 是一枚内嵌 UDT 字段
+        // (WIN32_FIND_DATA)，这条兜底拼 `->` ⇒ C2232「左操作数是 struct，要用 .」
+        // (VBMAN cZipArchive 实测 19 条)。判据问既有主人 inferUdtTypeOfExpr —— 与
+        // class_fallback 那站「含 '.' 的链交给 Fix 088c」同一口径；问不到 UDT 的路径
+        // 发码逐字节不变。
+        if (node.object && !inferUdtTypeOfExpr(*node.object).empty()) {
+            lastExpr_ = objExpr + "." + cIdent(node.memberName);
             return;
         }
         lastExpr_ = objExpr + "->" + cIdent(node.memberName);

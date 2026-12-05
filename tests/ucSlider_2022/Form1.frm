@@ -253,6 +253,8 @@ End Sub
 
 
 Private Sub Form_Load()
+    ' 子类化走 modSubclass 里的 comctl32 SetWindowSubclass (#410/#412/#413):
+    ' 32/64 位同一条路径, 不再有 32 位机器码 thunk, 也不需要 #If Win64 分支。
     Set cSubClass = New clsSubClass
     cSubClass.ssc_Subclass Me.hwnd
     cSubClass.ssc_AddMsg Me.hwnd, WM_MOUSEWHEEL, MSG_AFTER

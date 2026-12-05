@@ -90,6 +90,10 @@ struct ParameterInfo {
     // 直接 C2440（实测 cc_demo/itf_via/cls_inh/modulemethod 一系全在这一条上）。
     // 与 MemberInfo::typeRefName 同思路：类型名要跟着符号走, 不要在下游客串里再造一遍。
     std::string typeRefName;
+    // 第399格: 形参声明类型若是工程内 Enum, 这里记枚举名 (仅供 TypeLib 发
+    // VT_USERDEFINED + hreftype; 空 = 不是枚举/没解析到)。不能复用 typeRefName:
+    // 那张表也装类名/接口名, 消费侧只看"是不是枚举"。
+    std::string enumTypeName;
     bool isByVal = false;
     bool isOptional = false;
     bool isParamArray = false;
@@ -143,6 +147,10 @@ struct SymbolPayload {
     // --- 类成员表 (Fix 015/016/033/091a/092m/092p/099, tB B08a) ---
     std::vector<std::string> memberNames;              // 类成员名称列表(方法+属性+事件)
     std::unordered_map<std::string, std::string> memberReturnTypes;   // Fix 015
+    // 第384格: 返回**数组**的成员（`Function ToArray() As Byte()`）单独一张表。
+    // memberReturnTypes 只收 SimpleTypeRef，数组返回是 ArrayTypeRef，硬塞进去会让
+    // isObjectishEx / 类型归一化的老读者见到 "()" 尾巴而改道，所以另开一份名字表。
+    std::unordered_set<std::string> memberArrayReturnNames;
     std::unordered_map<std::string, ProcKind> memberProcKinds;        // Fix 016
     std::unordered_map<std::string, std::vector<ParameterInfo>> memberParams;  // Fix 033
     std::unordered_map<std::string, std::string> memberFieldTypes;    // Fix 092m
@@ -327,6 +335,10 @@ struct Symbol {
     // --- P6.5 事件相关 ---
     bool isWithEvents = false;                         // 变量是否声明为WithEvents
     std::vector<std::string> eventNames;               // 类声明的事件名列表(仅Class)
+    // 第397格: 本 Enum 的成员名 (声明顺序, 已去掉方括号转义)。ActiveX DLL 的 TypeLib
+    // 要把工程内的 Public Enum 发成 TKIND_ENUM；成员值不在这里存 —— pass 2 会按模块
+    // 级 Const 重算并回写成员符号, TypeLib 阶段按名回符号表读 constIntValue 才是终值。
+    std::vector<std::string> enumMemberNames;
     // 账 #305 第二百五十六刀: 与 eventNames **同序同长** —— 每一位事件形参要不要按地址递。
     // 答案由 src/common/event_param_abi.hpp 那一位主人在这里算一次 (声明里显式 ByRef 且不是
     // 数组形参 ⇒ 是出参)。消费方 = 回调 typedef / 窗体 thunk / 模块级包装器的声明与实现 /
@@ -451,6 +463,19 @@ struct Symbol {
         return kind == SymbolKind::Class && !isInterface
             && (instancing == VBInstancing::MultiUse
                 || instancing == VBInstancing::SingleUse);
+    }
+
+    // 账 #305 §B217 (第一百一十八刀): 「这枚类能不能被**装箱成 IDispatch**」——
+    // 与 isCoClassTableEntry（能不能对外 CoCreate）是**两条**判据，不能共用。
+    // VB6 里私有工程类（缺省 Instancing）同样是 COM 对象：`As Object` 形参收得下、
+    // 晚绑定读得动成员，只是不对外注册。实现上描述表多一行（progId/clsid 交空
+    // ⇒ 注册循环与 ClassFactory 跳过），但装箱腿（boxIntoLateSlot）必须先问这里，
+    // 否则 B190 那一族（`ShadowParam(a)` / `Set mOA = a`）把裸 `vb6_cls_*` 交给
+    // void* 槽，vb6_ComIsDispatchable 判否 ⇒ kind=notdispatchable 的全链静默 miss。
+    // 现状读数：tests 下 423 份 .cls 里 405 带 MultiUse/SingleUse、18 份缺省
+    // （b168..b190 那族），真语料按 §B187 的普查全部带 Instancing。
+    bool isLateBindClass() const {
+        return kind == SymbolKind::Class && !isInterface;
     }
 
     // 存储键: Property Get/Let/Set加后缀区分同名共存, Event也加后缀, 其他用lowerName
@@ -604,6 +629,11 @@ public:
     // 模块级作用域
     Scope* moduleScope() const { return moduleScope_; }
 
+    // 所属模块名 (SemanticAnalyzer::analyze 写入)。类型库发库口按模块名查
+    // "这个类/枚举所在模块是否暴露" (第400格)。
+    const std::string& moduleName() const { return moduleName_; }
+    void setModuleName(std::string n) { moduleName_ = std::move(n); }
+
     // 共享符号层 (非拥有, 只读): 模块作用域的查找回退。
     // 只解决"同一批类型库符号被每模块各造一份"的重复; analyzers_ 自有符号仍各存各的。
     void setSharedScope(const Scope* s) {
@@ -699,6 +729,7 @@ public:
 
 private:
     Diagnostics& diag_;
+    std::string moduleName_;
     Scope* moduleScope_;
     Scope* current_;
     std::vector<std::unique_ptr<Scope>> scopes_;

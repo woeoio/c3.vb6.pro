@@ -19,6 +19,15 @@ void CCodeGen::visit(VariableDecl& node) {
     if (!node.dimensions.empty()) {
         Vb6Type elemType = resolveArrayElemType(node.asType.get());
         std::string saElemType = mapSaElemType(elemType);
+        // §11.232 (第二百五十刀): 模块级定长串数组 (`Private ga(1 To 2) As String * 4`)。
+        // 元素宽 N 的表达式在**声明处**求一次 (与模块级定长串标量同一口径), 创建口用
+        // *_FixedStr 逐格铺 N 个 NUL; 同时登记到 fixedStrArrayElemLen_ (过程入口随
+        // moduleFixedStrArrayElemLen_ 恢复)。
+        std::string fsFillLen;
+        if (!trackOnly_ && node.asType && node.asType->kind == ASTNodeKind::FixedStringTypeRef) {
+            emitExpr(*static_cast<FixedStringTypeRef&>(*node.asType).length);
+            fsFillLen = lastExpr_;
+        }
         // A UDT element must be allocated with its real element size.
         // resolveArrayElemType folds an unknown type name to Variant, so the old
         // `vb6_SafeArrayCreate1D(vb6_sa_variant, ...)` handed out 16-byte slots
@@ -44,7 +53,9 @@ void CCodeGen::visit(VariableDecl& node) {
             if (dim.lower) { emitExpr(*dim.lower); lBound = std::move(lastExpr_); }
             if (dim.upper) { emitExpr(*dim.upper); uBound = std::move(lastExpr_); }
             std::string initCode = udtCType.empty()
-                ? ("vb6_SafeArrayCreate1D(" + saElemType + ", " + lBound + ", " + uBound + ")")
+                ? (!fsFillLen.empty()
+                    ? ("vb6_SafeArrayCreate1D_FixedStr(" + lBound + ", " + uBound + ", " + fsFillLen + ")")
+                    : ("vb6_SafeArrayCreate1D(" + saElemType + ", " + lBound + ", " + uBound + ")"))
                 : ("vb6_SafeArrayReDim1D_Udt((int32_t)sizeof(" + udtCType + "), " + lBound + ", " + uBound + ")");
             // Fix 054: C语言文件作用域变量必须用常量表达式初始化 (C2099)
             // 改为先声明为NULL, 再在模块初始化函数中赋值
@@ -52,6 +63,7 @@ void CCodeGen::visit(VariableDecl& node) {
                 c_.emitLine(cType + " " + cName + " = NULL;");
                 moduleInitStmts_.push_back(cName + " = " + initCode + ";");
             } else {
+                emitShadowMacroIfAny(node);  // 富贵竹 FIX-004: 影子名宏先于定义
                 c_.emitLine("static " + cType + " " + cName + " = NULL;");
                 moduleInitStmts_.push_back(cName + " = " + initCode + ";");
             }
@@ -73,13 +85,16 @@ void CCodeGen::visit(VariableDecl& node) {
             c_.dedent();
             c_.emitLine("};");
             std::string initCode = udtCType.empty()
-                ? ("vb6_SafeArrayCreateND(" + saElemType + ", " + std::to_string(dimCount) + ", " + boundsVar + ")")
+                ? (!fsFillLen.empty()
+                    ? ("vb6_SafeArrayCreateND_FixedStr(" + std::to_string(dimCount) + ", " + boundsVar + ", " + fsFillLen + ")")
+                    : ("vb6_SafeArrayCreateND(" + saElemType + ", " + std::to_string(dimCount) + ", " + boundsVar + ")"))
                 : ("vb6_SafeArrayReDimND_Udt((int32_t)sizeof(" + udtCType + "), " + std::to_string(dimCount) + ", " + boundsVar + ")");
             // Fix 054: C语言文件作用域变量必须用常量表达式初始化 (C2099)
             if (isPublicModuleDecl(node)) {
                 c_.emitLine(cType + " " + cName + " = NULL;");
                 moduleInitStmts_.push_back(cName + " = " + initCode + ";");
             } else {
+                emitShadowMacroIfAny(node);  // 富贵竹 FIX-004: 影子名宏先于定义
                 c_.emitLine("static " + cType + " " + cName + " = NULL;");
                 moduleInitStmts_.push_back(cName + " = " + initCode + ";");
             }
@@ -92,6 +107,8 @@ void CCodeGen::visit(VariableDecl& node) {
         knownArrays_.insert(lower);
         arrayElemTypes_[lower] = elemType;
         arrayDimCounts_[lower] = dimCount;
+        if (!fsFillLen.empty()) fixedStrArrayElemLen_[lower] = fsFillLen;  // §11.232
+        if (!fsFillLen.empty()) moduleFixedStrArrayElemLen_[lower] = fsFillLen;  // §11.232: 跨过程恢复用
         // Fix 062: Byte 数组变量注册
         if (elemType == Vb6Type::Byte) knownByteArrayVars_.insert(lower);
         // Fix 055: 注册UDT数组元素C类型
@@ -116,6 +133,7 @@ void CCodeGen::visit(VariableDecl& node) {
             h_.emitLine("extern " + cType + " " + cName + ";");
             c_.emitLine(cType + " " + cName + " = NULL;");
         } else {
+            emitShadowMacroIfAny(node);  // 富贵竹 FIX-004: 影子名宏先于定义
             c_.emitLine("static " + cType + " " + cName + " = NULL;");
         }
         // Fix 092w: Dim arr() As Byte = <初始化表达式> (twinbasic 兼容) — 文件作用域
@@ -154,7 +172,7 @@ void CCodeGen::visit(VariableDecl& node) {
     // 检查是否是类类型变量 → 注册到 knownClassVars_
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
-        auto* clsSym = lookupModuleDotted(simple.name);
+        auto* clsSym = lookupTypeQualified(simple.name);
         if (clsSym && clsSym->kind == SymbolKind::Class) {
             std::string lower = node.name;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -190,6 +208,21 @@ void CCodeGen::visit(VariableDecl& node) {
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
                 knownNewVars_[lower] = "Collection";
                 moduleNewVars_[lower] = "Collection";
+            } else {
+                // C30-10 第三十刀: 模块/类级的 `Dim x As New <外部 ProgID>`
+                // （如 `Public g As New VBScript.RegExp`）—— 与局部那一支同口径：
+                // 带点的未解析名字按 VB6 `New <ProgID>` 登记，守卫处发 vb6_NewObject。
+                bool resolved30 = (clsSym && (clsSym->kind == SymbolKind::Class ||
+                                              clsSym->kind == SymbolKind::ComClass ||
+                                              clsSym->kind == SymbolKind::ComInterface));
+                if (!resolved30 && simple.name.find('.') != std::string::npos) {
+                    std::string lower = node.name;
+                    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                    knownNewVars_[lower] = simple.name;
+                    moduleNewVars_[lower] = simple.name;
+                    knownNewProgIdVars_[lower] = simple.name;
+                    moduleNewProgIdVars_[lower] = simple.name;
+                }
             }
         }
     }
@@ -247,6 +280,9 @@ void CCodeGen::visit(VariableDecl& node) {
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef && cType == "void*") {
         auto& shadowed = static_cast<SimpleTypeRef&>(*node.asType);
         std::string projCls = projectClassNameOf(shadowed.name);
+        // 第403格: 限定名 (`Scripting.Dictionary`) 即使塌成 void* 也不能被同名工程类
+        // 抢回 —— 它指的是类型库对象, 登记的应是 typed COM 档, 不是 vb6_cls_ 工厂。
+        if (shadowed.name.find('.') != std::string::npos) projCls.clear();
         if (!projCls.empty() &&
             knownClassVars_.find(Symbol::toLower(node.name)) == knownClassVars_.end() &&
             knownIfaceVars_.find(Symbol::toLower(node.name)) == knownIfaceVars_.end()) {
@@ -314,7 +350,7 @@ void CCodeGen::visit(VariableDecl& node) {
     // P6.3: 检查是否是前期绑定COM变量 → 注册到 knownTypedComVars_
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
-        auto* comSym = lookupModuleDotted(simple.name);
+        auto* comSym = lookupTypeQualified(simple.name);
         if (comSym && (comSym->kind == SymbolKind::ComClass || comSym->kind == SymbolKind::ComInterface)) {
             std::string lower = node.name;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -323,7 +359,12 @@ void CCodeGen::visit(VariableDecl& node) {
             // Folder / ScrRun 的 Dictionary 注进每个模块, 且 isExternal=false ——
             // 若登记进 knownTypedComVars_ 就会把原生 vb6_cls_<Name>* 当 IDispatch
             // 解 vtable (ucPerspective CreateFolder 的 `With Folder.Views` → 0xC0000005).
-            const std::string projClsVar = projectClassNameOf(simple.name);
+            // 第403格: 显式限定名 (`Scripting.Dictionary`) 已经由 lookupTypeQualified
+            // 解析到外部 ComClass, 不能再被 projectClassNameOf 的短名折返抢回工程类,
+            // 否则 As New 守卫发 vb6_cls_Dictionary_New() (非 IDispatch) -> 运行期
+            // "notdispatchable" / 0xC0000005。裸名仍保持工程类优先。
+            const std::string projClsVar = (simple.name.find('.') == std::string::npos)
+                ? projectClassNameOf(simple.name) : std::string();
             if (!projClsVar.empty()) {
                 knownClassVars_[lower] = projClsVar;
                 moduleClassVars_[lower] = projClsVar;
@@ -341,6 +382,45 @@ void CCodeGen::visit(VariableDecl& node) {
             if (node.isNew && comSym->kind == SymbolKind::ComClass) {
                 knownNewVars_[lower] = cIdent(comSym->name);  // Fix 090v reg2
                 moduleNewVars_[lower] = cIdent(comSym->name);  // Fix 090v
+                // 第403格: 限定名 (`As New Scripting.Dictionary`) —— comNewObjectExpr
+                // 会按裸类名折回工程类; 这里改登真实 ProgID, 守卫先查 ProgID 档,
+                // 直接 vb6_NewObject("Scripting.Dictionary")。
+                if (simple.name.find('.') != std::string::npos) {
+                    const std::string pid = comSym->comProgId.empty() ? simple.name : comSym->comProgId;
+                    knownNewProgIdVars_[lower] = pid;
+                    moduleNewProgIdVars_[lower] = pid;
+                }
+                // Fix 218c-decl-new (江西省医保药品查询系统 实测登录不了): 模块级
+                // `Public conn As New ADODB.Connection` 的惰性实例化守卫只在
+                // **使用点**发 (cgen_expr_ident_symbol.inc:217), 而声明模块里根本
+                // 没人用 conn —— 用它在 frmlogin.frm, 那里的 cgen 是另一个
+                // CCodeGen 实例, 不认识 Module1 的 knownNewVars_.
+                // 结果: conn 恒 NULL ⇒ frmlogin 的 conn.Open / rs.Open 全在空对象上
+                // 调 COM ⇒ 登录永远失败 (VB6 里正常)。
+                // 修法: 在**声明模块的模块初始化函数**里建好 (vb6_mod_<X>_init 由
+                // 入口点对所有模块逐个调用), 各模块的使用点就能直接拿到活对象。
+                // 语义代价: VB6 是首次使用时创建, 这里是进程启动后即创建 —— 对
+                // `As New` + 立即使用的写法等价。
+                {
+                    // void* → 具体接口指针在 C 里是隐式转换, 不需要转型。
+                    // C30-9: 建对象表达式交 comNewObjectExpr 三档分流 —— 带 coclass CLSID 的
+                    // 走 vb6_NewObjectClsid（本机 32 位视图里 ADODB 的 ProgID 没注册，
+                    // 按 ProgID 查会 340「没有注册类」，conn 恒 NULL ⇒ 登录必失败）。
+                    //
+                    // 第383格 (VBMAN ActiveX DLL): **类模块**的字段不进模块初始化函数。
+                    // 那一函数没有 `me`，而类字段的 C 名是 `me->Inst` 以外的**裸名**根本
+                    // 不存在 ⇒ C2065「Inst: 未声明的标识符」（cToolsFso 223 / cToolsStream 378
+                    // / cAesCBC 90 / cJson 618 / cDataBase 3205 实测五处，全是
+                    // `Private Inst As New FileSystemObject` 这一形）。
+                    // 类字段的惰性实例化另有主人：使用点 cgen_expr_ident_symbol.inc 的
+                    // knownNewVars_ 守卫会发 `if (!me->Inst) me->Inst = …`，与 Dim As New
+                    // 的 VB6 语义（首次使用才建）反而更贴近。
+                    // 模块（.bas）那一档维持原样：Fix 218c 的理由只对跨模块 Public 变量成立。
+                    if (!isClassModule_) {
+                        moduleInitStmts_.push_back("if (!" + cName + ") " + cName
+                            + " = " + comNewObjectExpr(comSym) + ";  /* As New 模块级实例化 */");
+                    }
+                }
             }
             // P13.23: ComClass WithEvents -> knownWithEventsVars_
             if (node.isWithEvents && comSym->kind == SymbolKind::ComClass && comSym->comHasSourceIface) {
@@ -409,6 +489,9 @@ void CCodeGen::visit(VariableDecl& node) {
         // inferExprType 认成 Date (口径同 cgen_localdecl.cpp 的 Dim 分支)。
         if (resolveArrayElemType(node.asType.get()) == Vb6Type::Date)
             knownDateVars_.insert(lower);
+        // §11.158 第一百七十五刀: 模块级 `Private c As Currency` 同 double 型, 另登记。
+        if (resolveArrayElemType(node.asType.get()) == Vb6Type::Currency)
+            knownCurrencyVars_.insert(lower);
     } else if (cType == "BSTR") {
         std::string lower = node.name;
         std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -480,6 +563,7 @@ void CCodeGen::visit(VariableDecl& node) {
         if (isPublicModuleDecl(node)) {
             c_.emitLine(cType + " " + cName + " = " + lastExpr_ + ";");
         } else {
+            emitShadowMacroIfAny(node);  // 富贵竹 FIX-004: 影子名宏先于定义
             c_.emitLine("static " + cType + " " + cName + " = " + lastExpr_ + ";");
         }
     } else {
@@ -489,6 +573,11 @@ void CCodeGen::visit(VariableDecl& node) {
         if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
             auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
             auto* sym = lookupDotted(simple.name);
+            // 第一百一十二刀 (§11.94): `Public Type UV … End Type` 只登记在**模块作用域**，
+            // 名字查不到就退到 defaultValue(Unknown) = `0` —— 而 C 里它是 `vb6_type_UV`
+            // （结构体），`vb6_type_UV uv = 0;` 直接 C2074。两处兜底：先补模块作用域这一问，
+            // 再用 C 类型名兜底（`vb6_type_` 前缀 = 结构体，这个结论不依赖符号表）。
+            if (!sym) sym = lookupModuleDotted(simple.name);
             isUdtType = (sym && sym->kind == SymbolKind::UserDefinedType);
             isEnumType = (sym && sym->kind == SymbolKind::EnumType);  // Fix 010q
         }
@@ -497,7 +586,7 @@ void CCodeGen::visit(VariableDecl& node) {
             initVal = "NULL";
         } else if (isVb6IfaceType) {
             initVal = "{0}";  // P6.4: 接口引用 = {vtbl=NULL, obj=NULL}
-        } else if (isUdtType) {
+        } else if (isUdtType || cType.rfind("vb6_type_", 0) == 0) {
             initVal = "{0}";
         } else if (isEnumType) {  // Fix 010q
             initVal = "0";
@@ -531,6 +620,7 @@ void CCodeGen::visit(VariableDecl& node) {
         if (isPublicModuleDecl(node)) {
             c_.emitLine(cType + " " + cName + " = " + initVal + ";");
         } else {
+            emitShadowMacroIfAny(node);  // 富贵竹 FIX-004: 影子名宏先于定义
             c_.emitLine("static " + cType + " " + cName + " = " + initVal + ";");
         }
     }

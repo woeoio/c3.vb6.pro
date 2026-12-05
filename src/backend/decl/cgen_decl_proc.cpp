@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -62,6 +62,7 @@ void CCodeGen::visit(SubDecl& node) {
     clearProcArrayTracking();
     ansiTempsToFree_.clear();
     ansiOutParams_.clear();
+    byValStrCopies_.clear();  // 账 #610 第343刀: ByVal 串副本登记表 (过程入口清一次)
     slotsToRelease_.clear();  // tB Interface B05 / 账 #305 §B218 (甲) 腿④
     // 账 #305 §B218 (甲) 第一百五十六刀: 「这档局部数组的载体能不能在出口销毁」在过程入口
     // 一次答完 (登记表在发尾之前没人再问), 登记口只照结论决定要不要发那一发销毁。
@@ -72,21 +73,27 @@ void CCodeGen::visit(SubDecl& node) {
     knownDoubleVars_.clear();
     knownSingleVars_.clear();
     knownDateVars_.clear();   // Fix 175
+    knownCurrencyVars_.clear();   // §11.158 第一百七十五刀
     knownBoolVars_.clear();     // ai/022 W1
     knownByteVars_.clear();     // 账 #123
     knownIntVars_.clear();       // ai/009 5.10
+    knownIntConsts_.clear();     // C30-10 第三十四刀: Const 的 Integer 档名单 (per-过程)
     knownNarrowIntVars_.clear(); // ai/032: SByte/UInteger/ULong/ULongLong 专属表
     knownLongVars_.clear();
     knownLongPtrVars_.clear();  // Bug #2 fix: 也清空LongPtr集合
     knownVariantVars_.clear();
+    procObjectVars_.clear();  // §11.280: 本过程 Object 变量/形参表 —— 与变体表同点清
     // M22-fix: 只清空UDT变量map(旧条目会冲突), set类型不清空(WithEvents等模块级条目需跨过程保留)
     knownUdtVars_.clear();
     knownFixedStringLen_.clear();
+    fixedStrArrayElemLen_.clear();  // §11.232: 局部定长串数组的元素宽度（过程级）
     // Fix 010o: 清空局部变量集合
     knownLocalVars_.clear();
     procNonArrayLocalVars_.clear();
     knownNewVars_.clear();
-    knownNewVars_.insert(moduleNewVars_.begin(), moduleNewVars_.end());  // Fix 090v
+    knownNewVars_.insert(moduleNewVars_.begin(), moduleNewVars_.end());
+    // C30-10 第三十刀: 模块/类级的 As New <外部 ProgID> 惰性表同样带进过程作用域。
+    knownNewProgIdVars_.insert(moduleNewProgIdVars_.begin(), moduleNewProgIdVars_.end());  // Fix 090v
     // Fix 091m: 回灌模块级 Variant 变量 (knownVariantVars_ 已被 clear)
     knownVariantVars_.insert(moduleVariantVars_.begin(), moduleVariantVars_.end());
     knownByRefParams_.clear();  // Fix 081g
@@ -114,10 +121,13 @@ void CCodeGen::visit(SubDecl& node) {
     knownBstrVars_.insert(classBstrMembers_.begin(), classBstrMembers_.end());
     // 账 #118: 同 cgen_decl_func.cpp —— 模块级定长串跨过程恢复 (窗体/类模块过程走本文件)。
     knownFixedStringLen_.insert(moduleFixedStringLen_.begin(), moduleFixedStringLen_.end());
+    fixedStrArrayElemLen_.insert(moduleFixedStrArrayElemLen_.begin(), moduleFixedStrArrayElemLen_.end());  // §11.232
     knownDoubleVars_.insert(classDoubleMembers_.begin(), classDoubleMembers_.end());
     knownLongVars_.insert(classLongMembers_.begin(), classLongMembers_.end());
     // 账 #305 §B183: Integer 类字段的窄档名单也要在过程入口恢复一份，否则裸名成员左值问「有多窄」只查到放宽档。
     knownIntVars_.insert(classIntMembers_.begin(), classIntMembers_.end());
+    // C30-10 第三十四刀: 模块级 Const 的 Integer 档回灌 (clear 之后必须重新种上)
+    knownIntConsts_.insert(moduleIntConsts_.begin(), moduleIntConsts_.end());
     // Fix 010n: 恢复类模块UDT成员变量 (knownUdtVars_被clear后需要从classUdtMembers_恢复)
     knownUdtVars_.insert(classUdtMembers_.begin(), classUdtMembers_.end());
     // Fix 010n (扩展): 恢复普通模块模块级UDT变量 (同 classUdtMembers_ 机制)
@@ -226,6 +236,8 @@ void CCodeGen::visit(SubDecl& node) {
                 // Fix 175: Date 形参额外登记 —— C 层 Date/Double 同型, 只按
                 // C 类型串分派会让 inferExprType 看不见 Date (打出序列号)。
                 if (paramType == Vb6Type::Date) knownDateVars_.insert(pLower);
+                // §11.158 第一百七十五刀: Currency 形参同属 double 承载, 需另登记。
+                if (paramType == Vb6Type::Currency) knownCurrencyVars_.insert(pLower);
             }
             else if (paramType == Vb6Type::Long || paramType == Vb6Type::Integer || paramType == Vb6Type::Boolean
                      || paramType == Vb6Type::Byte) {
@@ -282,6 +294,13 @@ void CCodeGen::visit(SubDecl& node) {
                 std::string paramCType = mapTypeRef(p->asType.get());
                 if (paramCType == "void*") {
                     knownObjectVars_.insert(pLower);
+            // §11.280: 只收**字面声明为 Object** 的形参 —— 枚举/未知类型在 C 侧同样是 `void*`,
+            // 但它们参与二元运算时是整数（`nTheme = xtpAppearance...`），不是对象值站。
+            if (p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {
+                std::string tn280 = static_cast<SimpleTypeRef&>(*p->asType).name;
+                std::transform(tn280.begin(), tn280.end(), tn280.begin(), ::tolower);
+                if (tn280 == "object") procObjectVars_.insert(pLower);
+            }
                 }
                 // Bug #2 fix: Enum等未知类型参数, C类型为int32_t时注册为Long
                 else if (paramCType == "int32_t" || paramCType == "int16_t" || paramCType == "VBABOOL") {
@@ -322,6 +341,38 @@ void CCodeGen::visit(SubDecl& node) {
             if (elemType == Vb6Type::Byte) knownByteArrayVars_.insert(pLower);
             knownLocalVars_.insert(pLower);
         }
+    }
+
+
+    // 富贵竹 FIX-012 (账 #610 第341刀): ByVal 串形参先进函数先拷副本 ——
+    // VB6 语义是「被调方拿到自己的副本」; 此前 C 签名 BSTR p 直接别名调用方的串,
+    // 体里任何一次赋值 (vb6_BSTR_Assign/AssignMove 都先 free 旧值) 就把调用方的串
+    // 放了 → 悬垂读出别的堆内容 (上游实测 AddText 画出 "*Model_Space")。
+    // 凡 ByVal String 形参一律拷, 不依赖「体里有没有赋值」的人工判断。
+    // 账 #610 第343刀: 副本不再挂在形参身上, 而是**另立一个副本变量**, 形参指向它 ——
+    //   出口 (统一出口段, 标签之后 ⇒ Exit Sub 的 goto 也走到) 只在「形参仍是那枚副本」
+    //   时才 free: 体里 vb6_BSTR_Assign(p, …) 先 free 旧值 ⇒ p 已不是副本 ⇒ 跳过 ⇒
+    //   不二次释放; ByRef 传出后被改写同理 ⇒ 跳过。副本不再每次调用泄一枚。
+    //   Function 侧不登记 (返回值可能就是该形参 ⇒ free 它会让返回值悬垂) ⇒ 另开一格。
+    //   定长串 (String*N) 形参不在此列。
+    //
+    //   C89 约束: 副本变量是**带初始化的声明**, 必须落在块首 (任何语句之前)。
+    //   ⇒ 这里分两轮: 第一轮只发声明, 第二轮才发「形参指向副本」的赋值语句。
+    //   否则第二个 ByVal String 形参的声明会夹在第一个形参的赋值语句之后
+    //   ⇒ C2275/C2065 之类。变量名带形参名 ⇒ 多个形参互不撞名。
+    std::vector<std::pair<std::string, std::string>> copies343;  // (形参名, 副本变量名)
+    for (auto& p012 : node.params) {
+        if (!p012->isByVal || !p012->asType
+            || p012->asType->kind != ASTNodeKind::SimpleTypeRef) continue;
+        if (Symbol::toLower(static_cast<SimpleTypeRef&>(*p012->asType).name) != "string") continue;
+        std::string pn012 = cIdent(p012->name);
+        std::string copyVar012 = "vb6_byvalcopy_" + pn012;
+        c_.emitLine("BSTR " + copyVar012 + " = vb6_BSTR_FromBSTR(" + pn012 + ");  /* FIX-012: ByVal 串副本 */");
+        copies343.push_back({pn012, copyVar012});
+    }
+    for (auto& cp343 : copies343) {
+        c_.emitLine(cp343.first + " = " + cp343.second + ";  /* FIX-012: 形参指向自己的副本 */");
+        byValStrCopies_.push_back(cp343);
     }
 
     // VB6 Static Sub: 过程内所有局部变量都是static
@@ -383,18 +434,39 @@ void CCodeGen::visit(SubDecl& node) {
     hasOnError_ = hasOnErrorInStmts(node.body);
     // P14.1.2: 检测Resume/Resume Next
     hasResume_ = hasResumeInStmts(node.body);
+    // 第一百九十三刀 (§11.176): 同 cgen_decl_func —— Resume Next 也发 resume 点与 dispatch。
+    hasResumeNext_ = hasResumeNextInStmts(node.body);
     inProtectedBlock_ = false;
     resumePointCounter_ = 0;
     dispatchPoints_.clear();
     currentErrorHandlerLabel_.clear();
     procExitLabelUsed_ = false;
+    // 账 #305 §11.119 (第一百三十九刀): 活载体名册的启用判据 —— 本过程**一句 `Resume` 都没有**。
+    // 那种 handler 无论如何回不到块内, 错误落点就可以把已登记的载体逐枚放掉 (有 `Resume` 的
+    // 一律不动: 宁少退不多退)。槽数取过程体里 With 条的条数 (上界, 见 countWithStmts)。
+    hoistOwnN_ = (!hasResume_ && hasOnError_) ? countWithStmts(node.body) : 0;
+    hoistOwnActive_ = (hoistOwnN_ > 0);
+    hoistOwnNext_ = 0;
+    // §11.116 五 (第一百四十一刀): 先扫一遍过程体, 记下每个标签定义处的 With 层深。
+    labelWithDepth_.clear();
+    collectLabelWithDepth(node.body, 0, labelWithDepth_);
     if (hasOnError_) {
         c_.emitLine("jmp_buf vb6_local_err_jmp;");
-        if (hasResume_) {
+        errFrameReady_ = true;   // 第一百九十三刀: 同 cgen_decl_func
+        if (hasResume_ || hasResumeNext_) {
             c_.emitLine("int32_t vb6_err_resume_point = 0;");
             c_.emitLine("int32_t vb6_err_resume_next_point = 0;");
         }
         c_.emitLine("vb6_SaveErrState();");
+        if (hoistOwnActive_) {
+            // 名册放在过程顶层 (setjmp 之前): 落点读到的每个槽都必须是确定的 —— 未登记的是 0。
+            c_.emitLine("void** _vb6_own[" + std::to_string(hoistOwnN_) +
+                        "] = {0};  /* 账 #305 §11.119: 活载体名册 */");
+            // 第一百四十二刀: 工程类那一档的槽存的是 `vb6_cls_X` 实例, 落点分不出类名 ——
+            // 登记时把类自己的 Release 地址也存进来, 这个数组就是那一列。
+            c_.emitLine("unsigned long (*_vb6_ownRel[" + std::to_string(hoistOwnN_) +
+                        "])(void*) = {0};  /* 账 #305 §11.119 四.4: 每槽的放手函数 */");
+        }
     }
 
     // 生成过程体 (P14.1.2: 传入hasResume_以启用resume点生成)
@@ -435,6 +507,8 @@ void CCodeGen::visit(SubDecl& node) {
 
         // P12.3: 恢复调用者的错误处理状态
     if (hasOnError_) {
+        // §11.249: 离开 handler 而未 Resume ⇒ 清 Err（真机 P255 D1/D2）。
+        c_.emitLine("vb6_ErrLeaveHandler();");
         c_.emitLine("vb6_RestoreErrState();");
     }
 
@@ -444,6 +518,17 @@ void CCodeGen::visit(SubDecl& node) {
     }
     ansiTempsToFree_.clear();
     ansiOutParams_.clear();
+
+    // 账 #610 第343刀: ByVal String 形参的**副本**在统一出口释放 (收掉「每调用泄一枚串」)。
+    //   位置在 vb6_proc_exit 标签**之后** ⇒ Exit Sub 的 goto 也走到这一段 (标签之前发
+    //   的话, goto 会跳过它 ⇒ 那条路径仍在漏)。
+    //   只在「形参仍是那枚副本」时才 free: 体里 vb6_BSTR_Assign(p, …) 先 free 旧值
+    //   ⇒ p 已不是副本 ⇒ 跳过 ⇒ 不二次释放; ByRef 传出后被改写同理 ⇒ 跳过。
+    //   副本变量只是地址比较用, 不解引用 ⇒ 即使它已被释放也只是悬垂指针, 安全。
+    for (auto& bc343 : byValStrCopies_) {
+        c_.emitLine("if (" + bc343.first + " == " + bc343.second + ") { vb6_BSTR_Free(" + bc343.first + "); }  /* FIX-012: 副本释放 */");
+    }
+    byValStrCopies_.clear();
 
     // 账 #305 §B166 (第五十六刀): 本次调用现造的 ParamArray 数组在统一出口销毁(口径见那枚出口)。
     // Exit Sub 那条形同 M22 的 ANSI 临时量, 走不到这一行。
@@ -457,7 +542,7 @@ void CCodeGen::visit(SubDecl& node) {
     c_.emitLine("return;");
 
     // P14.1.2: Resume dispatch switch - 仅通过goto可达
-    if (hasResume_ && !dispatchPoints_.empty()) {
+    if (!dispatchPoints_.empty()) {
         c_.emitLine("vb6_err_dispatch_switch:;");
         c_.emitLine("switch(vb6_err_dispatch) {");
         c_.indent();
@@ -479,6 +564,8 @@ void CCodeGen::visit(SubDecl& node) {
     hasGoSub_ = false;
     hasOnError_ = false;
     hasResume_ = false;
+    hasResumeNext_ = false;
+    errFrameReady_ = false;
     inProtectedBlock_ = false;
     dispatchPoints_.clear();
     currentErrorHandlerLabel_.clear();

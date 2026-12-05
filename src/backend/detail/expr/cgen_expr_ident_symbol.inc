@@ -93,6 +93,15 @@
     // 用户变量/常量 (非参数、非函数)
     if (foundSym && (foundSym->kind == SymbolKind::Variable
                   || foundSym->kind == SymbolKind::Constant)) {
+        // 账 §56.52 补漏 (第377格): 跨模块 Public 变量/常量发的是**裸名**, 它的声明
+        // 只在本模块 .h 里 include 了定义方 .h 时才可见。原先只有过程引用经 cProcName
+        // 登记外部模块, 变量引用一个都不登记 ⇒ include 瘦身按 usedExternalModules_
+        // 裁时把定义方头裁掉, 裸名立刻 C2065 (VBMAN: cHttpServer.cls 的
+        // `ToolsUtf8.Decode(...)`, Tools.h 被裁, 200 条 C2065)。
+        // 这里在**发码那一刻**登记归属模块, 与 cProcName 同一口径。
+        if (foundSym->isExternal && !foundSym->sourceModule.empty()) {
+            noteExternalModule(foundSym->sourceModule);
+        }
         // Fix 017: 数值常量 (内置 vbMethod=2/vbDirectory=16, 或用户 Public Const,
         // 或跨模块注入的 EnumMember-as-Constant) 直接输出数值, 避免发出裸标识符
         // (C 代码中无对应 #define → C2065).
@@ -169,12 +178,14 @@
                     {
                 std::string newExpr;
                 auto itCom = knownTypedComVars_.find(lower);
-                if (itCom != knownTypedComVars_.end()) {
-                    newExpr = comNewExprFor(itCom->second);  // Fix 177b: 遮蔽→工程类工厂+IDispatch包装
-                    if (newExpr.empty()) {
-                        const std::string& _progId = itCom->second->comProgId.empty() ? itCom->second->name : itCom->second->comProgId;
-                        newExpr = "(void*)vb6_NewObject(L\"" + _progId + "\")";
-                    }
+                // C30-10 第三十刀: 外部 ProgID 档（未解析的 `Dim x As New VBScript.RegExp`）——
+                // 它没有 vb6_cls_ 工厂，也没有 typelib 符号，只能按 ProgID 建（这就是 VB6 的 New <ProgID>）。
+                auto itPid30 = knownNewProgIdVars_.find(lower);
+                if (itPid30 != knownNewProgIdVars_.end()) {
+                    newExpr = "(void*)vb6_NewObject(L\"" + itPid30->second + "\")";
+                } else if (itCom != knownTypedComVars_.end()) {
+                    // C30-9: 三档分流（工程类实现 > coclass CLSID > ProgID），见 comNewObjectExpr。
+                    newExpr = comNewObjectExpr(itCom->second);
                 } else {
                     newExpr = "vb6_cls_" + itNewM->second + "_New()";
                 }
@@ -192,18 +203,24 @@
             {
             std::string newExpr;
             auto itCom = knownTypedComVars_.find(lower);
-            if (itCom != knownTypedComVars_.end()) {
-                newExpr = comNewExprFor(itCom->second);  // Fix 177b: 遮蔽→工程类工厂+IDispatch包装; 未遮蔽→空串
-                if (newExpr.empty()) {
-                    const std::string& _progId = itCom->second->comProgId.empty() ? itCom->second->name : itCom->second->comProgId;
-                    newExpr = "(void*)vb6_NewObject(L\"" + _progId + "\")";
-                }
+            // C30-10 第三十刀: 外部 ProgID 档（未解析的 `Dim x As New VBScript.RegExp`）——
+            // 它没有 vb6_cls_ 工厂，也没有 typelib 符号，只能按 ProgID 建（这就是 VB6 的 New <ProgID>）。
+            auto itPid30 = knownNewProgIdVars_.find(lower);
+            if (itPid30 != knownNewProgIdVars_.end()) {
+                newExpr = "(void*)vb6_NewObject(L\"" + itPid30->second + "\")";
+            } else if (itCom != knownTypedComVars_.end()) {
+                // C30-9: 三档分流（工程类实现 > coclass CLSID > ProgID），见 comNewObjectExpr。
+                newExpr = comNewObjectExpr(itCom->second);
                 // Fix 090v-com: 类型化COM接口指针 (vb6_ComIface_X*) 转型:
-                // vb6_NewObject 返回 void*, 直接赋给类型化指针在 C 下是约束违例 → 编译失败.
+                // 旧写法把尾部 * 剥掉再转 ⇒ `(vb6_ComIface__Connection)(void*)…` 把**指针
+                // 硬转成结构体值**，MSVC C2440。实测 (C30-9 探针 loginprobe)：模块级
+                // `Public conn As New ADODB.Connection` 在本模块内被使用时 3 处全报
+                // (Module1.c 15/19/47)。C 里 void* → T* 本就是隐式转换（同文件局部变量
+                // `rs` 一直这么发），故指针档不转型；非指针的按值档保留原行为。
                 if (knownTypedComVarCType_.count(lower)) {
-                    std::string _t = knownTypedComVarCType_[lower];
-                    if (!_t.empty() && _t.back() == '*') _t.pop_back();
-                    if (_t.find("vb6_ComIface_") != std::string::npos) newExpr = "(" + _t + ")" + newExpr;
+                    const std::string& _t = knownTypedComVarCType_[lower];
+                    if (!_t.empty() && _t.back() != '*' && _t.find("vb6_ComIface_") != std::string::npos)
+                        newExpr = "(" + _t + ")" + newExpr;
                 }
             } else {
                 newExpr = "vb6_cls_" + itNew->second + "_New()";
@@ -228,21 +245,33 @@
     if (!foundSym) {
         auto itNew = knownNewVars_.find(lower);
         if (itNew != knownNewVars_.end()) {
+            // 第377格: foundSym 为空但它是跨模块 `Public ... As New` 变量 ——
+            // 发的是裸名, 定义方的 .h 必须进本 TU。登记归属模块给 include 瘦身。
+            {
+                auto itOwn = moduleNewVarOwners_.find(lower);
+                if (itOwn != moduleNewVarOwners_.end()) noteExternalModule(itOwn->second);
+            }
             {
             std::string newExpr;
             auto itCom = knownTypedComVars_.find(lower);
-            if (itCom != knownTypedComVars_.end()) {
-                newExpr = comNewExprFor(itCom->second);  // Fix 177b: 遮蔽→工程类工厂+IDispatch包装; 未遮蔽→空串
-                if (newExpr.empty()) {
-                    const std::string& _progId = itCom->second->comProgId.empty() ? itCom->second->name : itCom->second->comProgId;
-                    newExpr = "(void*)vb6_NewObject(L\"" + _progId + "\")";
-                }
+            // C30-10 第三十刀: 外部 ProgID 档（未解析的 `Dim x As New VBScript.RegExp`）——
+            // 它没有 vb6_cls_ 工厂，也没有 typelib 符号，只能按 ProgID 建（这就是 VB6 的 New <ProgID>）。
+            auto itPid30 = knownNewProgIdVars_.find(lower);
+            if (itPid30 != knownNewProgIdVars_.end()) {
+                newExpr = "(void*)vb6_NewObject(L\"" + itPid30->second + "\")";
+            } else if (itCom != knownTypedComVars_.end()) {
+                // C30-9: 三档分流（工程类实现 > coclass CLSID > ProgID），见 comNewObjectExpr。
+                newExpr = comNewObjectExpr(itCom->second);
                 // Fix 090v-com: 类型化COM接口指针 (vb6_ComIface_X*) 转型:
-                // vb6_NewObject 返回 void*, 直接赋给类型化指针在 C 下是约束违例 → 编译失败.
+                // 旧写法把尾部 * 剥掉再转 ⇒ `(vb6_ComIface__Connection)(void*)…` 把**指针
+                // 硬转成结构体值**，MSVC C2440。实测 (C30-9 探针 loginprobe)：模块级
+                // `Public conn As New ADODB.Connection` 在本模块内被使用时 3 处全报
+                // (Module1.c 15/19/47)。C 里 void* → T* 本就是隐式转换（同文件局部变量
+                // `rs` 一直这么发），故指针档不转型；非指针的按值档保留原行为。
                 if (knownTypedComVarCType_.count(lower)) {
-                    std::string _t = knownTypedComVarCType_[lower];
-                    if (!_t.empty() && _t.back() == '*') _t.pop_back();
-                    if (_t.find("vb6_ComIface_") != std::string::npos) newExpr = "(" + _t + ")" + newExpr;
+                    const std::string& _t = knownTypedComVarCType_[lower];
+                    if (!_t.empty() && _t.back() != '*' && _t.find("vb6_ComIface_") != std::string::npos)
+                        newExpr = "(" + _t + ")" + newExpr;
                 }
             } else {
                 newExpr = "vb6_cls_" + itNew->second + "_New()";

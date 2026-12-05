@@ -17,6 +17,16 @@
 
 namespace vb6c3 {
 
+#ifdef _WIN32
+// 第397格: 枚举成员的 VARDESC + VARIANT 一块堆分配。ICreateTypeInfo::AddVarDesc
+// 期间（到 SaveAllChanges 为止）这些指针必须一直有效；栈上对象逐次复用会写出坏库。
+struct EnumVarBlock {
+    VARDESC vd;
+    VARIANT var;
+};
+#endif
+
+
 // ============================================================
 // 工具函数
 // ============================================================
@@ -89,10 +99,36 @@ TypeLibBuilder::~TypeLibBuilder() {
             iface.pTypeInfo = nullptr;
         }
     }
+    for (auto& e : enumTypes_) {
+        if (e.pCreateTypeInfo) {
+            static_cast<ICreateTypeInfo*>(e.pCreateTypeInfo)->Release();
+            e.pCreateTypeInfo = nullptr;
+        }
+        if (e.pTypeInfo) {
+            static_cast<ITypeInfo*>(e.pTypeInfo)->Release();
+            e.pTypeInfo = nullptr;
+        }
+    }
+    enumTypes_.clear();
     for (void* p : vtableInnerAllocs_) {
         delete[] static_cast<TYPEDESC*>(p);
     }
     vtableInnerAllocs_.clear();
+    for (auto& r : recordTypes_) {
+        if (r.pCreateTypeInfo) {
+            static_cast<ICreateTypeInfo*>(r.pCreateTypeInfo)->Release();
+            r.pCreateTypeInfo = nullptr;
+        }
+    }
+    recordTypes_.clear();
+    for (void* p : recordVarAllocs_) {
+        delete static_cast<VARDESC*>(p);
+    }
+    recordVarAllocs_.clear();
+    for (void* p : enumVarAllocs_) {
+        delete static_cast<EnumVarBlock*>(p);
+    }
+    enumVarAllocs_.clear();
     if (libOpen_) {
         CoUninitialize();
     }
@@ -173,6 +209,94 @@ bool TypeLibBuilder::beginLib(const std::string& tlbPath,
 }
 
 // ============================================================
+// 第400格续: 添加 UDT (TKIND_RECORD)
+// ============================================================
+
+bool TypeLibBuilder::addRecord(const std::string& name,
+                               const std::vector<RecordFieldInfo>& fields) {
+#ifdef _WIN32
+    if (!pCreateLib_) {
+        lastError_ = "beginLib() not called";
+        return false;
+    }
+
+    auto* pCTL = static_cast<ICreateTypeLib2*>(pCreateLib_);
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, nullptr, 0);
+    std::vector<WCHAR> wName(wlen);
+    MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, wName.data(), wlen);
+
+    ICreateTypeInfo* pCTI = nullptr;
+    HRESULT hr = pCTL->CreateTypeInfo(wName.data(), TKIND_RECORD, &pCTI);
+    if (FAILED(hr) || !pCTI) {
+        lastError_ = "CreateTypeInfo(record) failed for " + name;
+        return false;
+    }
+
+    unsigned long off = 0;
+    for (size_t i = 0; i < fields.size(); i++) {
+        const auto& f = fields[i];
+        unsigned short vt = mapVartype(f.type);
+        unsigned long size = 4, falign = 4;
+        if (vt == VT_BSTR) { size = 8; falign = 8; }        // 实测 VB6 类型库的 BSTR 占 8
+        else if (vt == VT_BOOL) { size = 2; falign = 2; }
+        off = (off + falign - 1) / falign * falign;
+
+        auto* vd = new VARDESC{};
+        vd->memid = (MEMBERID)i;
+        vd->varkind = VAR_PERINSTANCE;
+        vd->oInst = off;
+        vd->elemdescVar.tdesc.vt = vt;
+        if (!f.enumTypeName.empty()) {
+            unsigned long href = 0;
+            if (refEnumType(pCTI, f.enumTypeName, href)) {
+                vd->elemdescVar.tdesc.vt = VT_USERDEFINED;
+                vd->elemdescVar.tdesc.hreftype = (HREFTYPE)href;
+            }
+        }
+        off += size;
+
+        hr = pCTI->AddVarDesc((UINT)i, vd);
+        if (FAILED(hr)) {
+            delete vd;
+            pCTI->Release();
+            lastError_ = "AddVarDesc(record) failed for " + name + "." + f.name;
+            return false;
+        }
+        recordVarAllocs_.push_back(vd);
+
+        int mwlen = MultiByteToWideChar(CP_UTF8, 0, f.name.c_str(), -1, nullptr, 0);
+        std::vector<WCHAR> wMName(mwlen);
+        MultiByteToWideChar(CP_UTF8, 0, f.name.c_str(), -1, wMName.data(), mwlen);
+        hr = pCTI->SetVarName((UINT)i, wMName.data());
+        if (FAILED(hr)) {
+            pCTI->Release();
+            lastError_ = "SetVarName(record) failed for " + name + "." + f.name;
+            return false;
+        }
+    }
+
+    hr = pCTI->LayOut();
+    if (FAILED(hr)) {
+        pCTI->Release();
+        lastError_ = "LayOut(record) failed for " + name;
+        return false;
+    }
+
+    RecordTypeInfo info;
+    info.name = name;
+    info.pCreateTypeInfo = pCTI;
+    pCTI->QueryInterface(IID_ITypeInfo, &info.pTypeInfo);
+    recordTypes_.push_back(info);
+    return true;
+#else
+    (void)name; (void)fields;
+    lastError_ = "TypeLib generation only supported on Windows";
+    return false;
+#endif
+}
+
+// ============================================================
 // 添加 dispinterface
 // ============================================================
 
@@ -234,7 +358,15 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
         if (m.isPropertyPut || m.isPropertyPutRef) {
             fd.elemdescFunc.tdesc.vt = VT_VOID;
         } else {
-            fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            unsigned long retHref = 0;
+            if (!m.returnEnumTypeName.empty() &&
+                refEnumType(pCTI, m.returnEnumTypeName, retHref)) {
+                // 第399格: 工程内枚举返回 → VT_USERDEFINED + hreftype
+                fd.elemdescFunc.tdesc.vt = VT_USERDEFINED;
+                fd.elemdescFunc.tdesc.hreftype = (HREFTYPE)retHref;
+            } else {
+                fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            }
         }
 
         // 设置 INVOKE_KIND
@@ -254,6 +386,14 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
             paramDescs.resize(m.params.size());
             for (size_t p = 0; p < m.params.size(); p++) {
                 paramDescs[p].tdesc.vt = mapVartype(m.params[p].type);
+                // 第399格: 枚举形参 → VT_USERDEFINED + hreftype（先试登记，失败回退）
+                if (!m.params[p].enumTypeName.empty()) {
+                    unsigned long href = 0;
+                    if (refEnumType(pCTI, m.params[p].enumTypeName, href)) {
+                        paramDescs[p].tdesc.vt = VT_USERDEFINED;
+                        paramDescs[p].tdesc.hreftype = (HREFTYPE)href;
+                    }
+                }
                 paramDescs[p].idldesc.dwReserved = 0;
                 // ByVal 传值, ByRef 传指针
                 if (m.params[p].isByVal) {
@@ -352,6 +492,119 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
 }
 
 // ============================================================
+// 第397格: 添加枚举 (TKIND_ENUM)
+// ============================================================
+// 真 VB6 的 ActiveX DLL 类型库会把工程内 Public Enum 发成独立类型，对象浏览器里
+// 与 coclass 并列可见。C3 此前只发 coclass/dispinterface，枚举全部丢失。
+// 形状按 stdole2.tlb 里 MIDL 的枚举实测：VAR_CONST + VT_I4，MEMBERID 以
+// 0x40000000 为基递增（名字表按 memid 索引，GetDocumentation(memid) 靠它取成员名）。
+
+bool TypeLibBuilder::addEnum(const std::string& name,
+                             const std::vector<EnumMemberInfo>& members) {
+#ifdef _WIN32
+    if (!pCreateLib_) {
+        lastError_ = "beginLib() not called";
+        return false;
+    }
+
+    auto* pCTL = static_cast<ICreateTypeLib2*>(pCreateLib_);
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, nullptr, 0);
+    std::vector<WCHAR> wName(wlen);
+    MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, wName.data(), wlen);
+
+    ICreateTypeInfo* pCTI = nullptr;
+    HRESULT hr = pCTL->CreateTypeInfo(wName.data(), TKIND_ENUM, &pCTI);
+    if (FAILED(hr) || !pCTI) {
+        lastError_ = "CreateTypeInfo(enum) failed for " + name + ": 0x" + std::to_string(hr);
+        return false;
+    }
+
+    for (size_t i = 0; i < members.size(); i++) {
+        auto* blk = new EnumVarBlock{};
+        blk->var.vt = VT_I4;
+        blk->var.lVal = members[i].value;
+
+        blk->vd.memid = (MEMBERID)(0x40000000u + (unsigned)i);
+        blk->vd.elemdescVar.tdesc.vt = VT_I4;
+        blk->vd.wVarFlags = 0;
+        blk->vd.varkind = VAR_CONST;
+        blk->vd.lpvarValue = &blk->var;
+
+        hr = pCTI->AddVarDesc((UINT)i, &blk->vd);
+        if (FAILED(hr)) {
+            delete blk;
+            pCTI->Release();
+            lastError_ = "AddVarDesc failed for " + name + "." + members[i].name
+                + ": 0x" + std::to_string(hr);
+            return false;
+        }
+        enumVarAllocs_.push_back(blk);
+
+        int mwlen = MultiByteToWideChar(CP_UTF8, 0, members[i].name.c_str(), -1, nullptr, 0);
+        std::vector<WCHAR> wMName(mwlen);
+        MultiByteToWideChar(CP_UTF8, 0, members[i].name.c_str(), -1, wMName.data(), mwlen);
+        hr = pCTI->SetVarName((UINT)i, wMName.data());
+        if (FAILED(hr)) {
+            pCTI->Release();
+            lastError_ = "SetVarName failed for " + name + "." + members[i].name
+                + ": 0x" + std::to_string(hr);
+            return false;
+        }
+    }
+
+    hr = pCTI->LayOut();
+    if (FAILED(hr)) {
+        pCTI->Release();
+        lastError_ = "LayOut failed for enum " + name + ": 0x" + std::to_string(hr);
+        return false;
+    }
+
+    // 第399格: 留住 ITypeInfo 供方法签名引用（AddRefTypeInfo 要一枚活着的 ITypeInfo）。
+    // QI 失败只影响“枚举签名保真”，枚举本体照样发；此时释放 pCTI，按旧路径继续。
+    ITypeInfo* pTI = nullptr;
+    if (SUCCEEDED(pCTI->QueryInterface(IID_ITypeInfo, (void**)&pTI)) && pTI) {
+        enumTypes_.push_back({Symbol::toLower(name), pTI, pCTI});
+    } else {
+        pCTI->Release();
+    }
+    return true;
+#else
+    (void)name; (void)members;
+    lastError_ = "Not supported on this platform";
+    return false;
+#endif
+}
+
+// ============================================================
+// 第399格: 枚举类型在引用方 TypeInfo 里的 HREFTYPE
+// ============================================================
+// 探针（.temp/hrefprobe）实测：ICreateTypeInfo 在 LayOut 之后 QI ITypeInfo 成功，
+// AddRefTypeInfo 返回的 href 读回后 GetRefTypeInfo 能解析回枚举名。
+// 找不到/登记失败返回 0，调用侧回退到原 VT_I4（宁可不保真，不出坏库）。
+
+bool TypeLibBuilder::refEnumType(void* ownerCreateTypeInfo,
+                                  const std::string& enumName,
+                                  unsigned long& outHref) {
+    outHref = 0;
+#ifdef _WIN32
+    if (!ownerCreateTypeInfo || enumName.empty()) return false;
+    const std::string key = Symbol::toLower(enumName);
+    for (auto& e : enumTypes_) {
+        if (e.name != key || !e.pTypeInfo) continue;
+        HREFTYPE href = 0;
+        HRESULT hr = static_cast<ICreateTypeInfo*>(ownerCreateTypeInfo)->AddRefTypeInfo(
+            static_cast<ITypeInfo*>(e.pTypeInfo), &href);
+        if (SUCCEEDED(hr)) { outHref = (unsigned long)href; return true; }
+        break;
+    }
+#else
+    (void)ownerCreateTypeInfo; (void)enumName; (void)outHref;
+#endif
+    return false;
+}
+
+// ============================================================
 // ai/022 B15/B16: 添加真接口 (TKIND_INTERFACE) + 契约成员
 // ============================================================
 // 与 addDispInterface 的差别是 kind / funckind / 槽偏移三样：这一档的 GUID 就是 QI 认的
@@ -425,7 +678,14 @@ bool TypeLibBuilder::addVtableInterface(const std::string& name,
         if (m.isPropertyPut || m.isPropertyPutRef) {
             fd.elemdescFunc.tdesc.vt = VT_VOID;
         } else {
-            fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            unsigned long retHref = 0;
+            if (!m.returnEnumTypeName.empty() &&
+                refEnumType(pCTI, m.returnEnumTypeName, retHref)) {
+                fd.elemdescFunc.tdesc.vt = VT_USERDEFINED;
+                fd.elemdescFunc.tdesc.hreftype = (HREFTYPE)retHref;
+            } else {
+                fd.elemdescFunc.tdesc.vt = mapVartype(m.returnType);
+            }
         }
 
         if (m.isPropertyGet) {
@@ -448,6 +708,14 @@ bool TypeLibBuilder::addVtableInterface(const std::string& name,
                 innerDescs[p].lptdesc = nullptr;
                 innerDescs[p].lpadesc = nullptr;
                 innerDescs[p].hreftype = 0;
+                // 第399格: 枚举形参 → VT_USERDEFINED + hreftype（套在 VT_PTR 内层也一样）
+                if (!m.params[p].enumTypeName.empty()) {
+                    unsigned long href = 0;
+                    if (refEnumType(pCTI, m.params[p].enumTypeName, href)) {
+                        innerDescs[p].vt = VT_USERDEFINED;
+                        innerDescs[p].hreftype = (HREFTYPE)href;
+                    }
+                }
                 if (m.params[p].isByVal || m.params[p].isParamArray) {
                     paramDescs[p].tdesc.vt = innerDescs[p].vt;
                     paramDescs[p].paramdesc.wParamFlags = PARAMFLAG_FIN;

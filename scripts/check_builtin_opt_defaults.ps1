@@ -168,16 +168,28 @@ $notPadding = @{
     'vb6_UBound'         = '首参可能是 ParamArray / Variant 载体: 会改 callee 名与实参本体。它那一档 "补 dimension=1" 与表同口径但**刻意不收进表** —— PA 那支把 argList 重建成一枚实参, 表再补第二档就是 C2197'
     'vb6_LBound'         = '同上'
     'vb6_InStr'          = '双形态 (start 在前 / 字符串在前) 要**重排**实参并按 compare 换 callee = vb6_InStrC'
+    'vb6_InStrV'         = '§11.261: 双形态重排并补 start/compare 默认值，按 VB 位号整串重建 argList；不是第二份补档表'
     'vb6_InStrB'         = '与 InStr 同一段'
-    'vb6_ErrRaise'       = '反向那一格: VB6 最多 5 参而 RTL 只吃 3 参 ⇒ 截断'
+    # 账 #305 第二百三十六刀 (§11.219): Err.Raise 不再在发码侧截断 —— 读侧那两处折叠直接给
+    #   callee = vb6_ErrRaiseEx，五档的缺省全由 kOD_ErrRaise 那张表补。此名册中对应的一条随之撤除
+    #   （段没了就不该再留一条永不会命中的理由；否则名册就成了一份自己跟自己对话的清单）。
     'vb6_StrConv'        = '首参是已知 Byte 数组时改 callee = vb6_StrConvFromByteArray'
     'vb6_StrPtr'         = '首参是已知 Byte 数组时改 callee = vb6_SafeArrayDataPtr'
+    # C30-10 第四十九刀 (2026-11-17): Str$(Single) 改 callee = vb6_StrSng。vb6_Str 的形参是
+    #   int32_t，浮点实参在 C 侧就被截断 —— 真 VB6 探针 H 读数: Str$(1.5!) = " 1.5"、
+    #   Str$(0.00001!) = " .00001"、Str$(-1.5!) = "-1.5"。按**静态类型**分出口，不补缺省档。
+    'vb6_Str'            = '按静态类型分出口 (第五十六刀铺全): Single→vb6_StrSng、Double/Currency→vb6_StrDbl、Boolean→vb6_StrBool; 均不补缺省档'
+    # C30-10 第五十刀 (2026-11-17): Abs(Single) 改 callee = vb6_AbsSng。VB6 的 Abs 返回
+    #   实参那一档 —— 真探针 SG11 `Abs(1.5!)` = VarType 4 / Single（旧站按 double 装 VT_R8）。
+    #   同族的 Abs(Byte/Boolean/Empty/Date/Variant) 各档是另一刀，不在此处。
+    'vb6_Abs'            = '静态类型是 Single 时改 callee = vb6_AbsSng (Abs 返回实参那一档)'
     # 账 #305 第二百四十刀 (fbc26f64, 2026-11-09): 裸 `Randomize` 走**缺参分支** ——
     #   真 VB6 是 rtcRandomize 拿 Timer 播种 (走 vb6_RandomizeTimer), 不是 `Randomize 0`。
     #   这一段改的是 callee 名 + 清空实参, **不补档** ⇒ 它不进那张表, 但按 R7 必须在这里写理由。
     #   (表里那一行 `kOD_Randomize = { "0.0" }` 留给**带参**的 `Randomize 5` —— 那一形
     #    命中不到本段, 仍走表。少一名 = 名册过期, R7 立刻红。)
     'vb6_Randomize'      = '裸 `Randomize` (args 空) 改 callee = vb6_RandomizeTimer 并清空实参 (真 VB6 走 Timer 播种, 不是 Randomize 0); 不补档'
+    'vb6_Replace'        = '§11.247: omittedArgs 只把占位槽换回 kOD_Replace 的默认值，再按 args 重建 argList；不是第二份补档答案'
 }
 
 $viol = @()
@@ -256,7 +268,7 @@ foreach ($nm in @($notPadding.Keys | Sort-Object)) {
 }
 
 # R9 的另外三条: 登记数钉死 (加一族要连带补手册依据与判据, 不许顺手放宽)
-$namedWant = 1
+$namedWant = 2
 if ($nameRows.Count -ne $namedWant) {
     Write-Host ('FAIL R9: 登记了 VB 形参名的行有 ' + $nameRows.Count + ' 行, 钉死的是 ' + $namedWant + ' 行 —— 新增一族要连带三件: 手册或类型库依据 + 该族的按名落位判据 + 这里的档数')
     exit 1

@@ -1,0 +1,9 @@
+Type=Exe
+Name="B620App"
+Module=B620ModA; B620ModA.bas
+Module=B620Main; B620Main.bas
+Class=B620Box; B620Box.cls
+Class=B620Other; B620Other.cls
+Class=B620User; B620User.cls
+Startup="Sub Main"
+ExeName32="B620.exe"

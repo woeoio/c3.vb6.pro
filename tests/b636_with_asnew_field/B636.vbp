@@ -1,0 +1,9 @@
+Type=Exe
+Module=B636; B636.bas
+Class=B636Outer; B636Outer.cls
+Class=B636Inner; B636Inner.cls
+Startup="Sub Main"
+ExeName32=B636.exe
+Name="B636Proj"
+CompilationType=0
+OptimizationType=0

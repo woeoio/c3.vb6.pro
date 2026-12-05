@@ -7,6 +7,38 @@
     // 的 MemberAccessExpr 形态拆解, 而调用点在下方 class_fallback 的通用兜底。
     // `View.View.hWnd` 的 node.object = MemberAccessExpr(View, `View`) ⇒ 宿主类
     // 走 inferClassTypeOfExpr(它的 object) = "View", 成员名 = "View"。
+    // 账 §11.291: 接收者文本是“返回对象的调用”时，成员必须晚绑定。
+    //
+    // 形状判据：`vb6_ComGetObjectProp(` / `vb6_ComCallObject(` 两档 COM 取对象，
+    // 或 `vb6_<模块>_prop_get_<名>(...)`（工程类 / UC 属性读，C 侧返回 void*）。
+    // ⚠ **必须先排除宿主伪对象**（`Extender`/`Ambient`/`UserControl`/`Parent` 访问器
+    // 也长成 `vb6_…_prop_get_…`，晚绑定会把 10 份存量语料的发码文本改掉）。
+    auto receiverCallReturnsObject291 = [](const std::string& o) -> bool {
+        if (o.empty() || o.back() != ')') return false;
+        if (o.rfind("vb6_ComGetObjectProp(", 0) == 0
+            || o.rfind("vb6_ComCallObject(", 0) == 0) return true;
+        if (o.rfind("vb6_", 0) != 0) return false;
+        const size_t pg = o.find("_prop_get_");
+        if (pg == std::string::npos) return false;
+        // 属性名（`_prop_get_` 之后到 `(` 之前）才是判据所在：
+        //   `vb6_ucScrollbar_prop_get_Extender(...)` 才是宿主伪对象访问器，
+        //   按模块名前缀排除会漏（模块名是具体 UC 名，不叫 vb6_UC_）。
+        const size_t nameBegin = pg + 10;   // strlen("_prop_get_")
+        size_t nameEnd = nameBegin;
+        while (nameEnd < o.size()
+               && (isalnum((unsigned char)o[nameEnd]) || o[nameEnd] == '_')) {
+            ++nameEnd;
+        }
+        const std::string prop = Symbol::toLower(o.substr(nameBegin, nameEnd - nameBegin));
+        static const char* kHostPseudoProps291[] = {
+            "extender", "parent", "ambient", "usercontrol",
+            "controls", "parentcontrols",
+        };
+        for (const char* p : kHostPseudoProps291) {
+            if (prop == p) return false;
+        }
+        return true;
+    };
     // ⚠ node.object 是 ExprPtr (智能指针), 不是裸指针 —— lambda 形参用 ExprPtr。
     auto objIsAsObjectMemberV8 = [this](const ExprPtr& objAst) -> bool {
         if (!objAst) return false;
@@ -163,7 +195,16 @@
                 trailingLower = objLower.substr(start, endPos - start);
             }
             if (!trailingLower.empty()) {
-                auto itTrailing = knownClassVars_.find(trailingLower);
+                // 第381格 (VBMAN ActiveX DLL): 接收者是 **UDT 值** 时, 尾段是 UDT 字段名,
+                // 不是同名变量。`uFile.Data.dwFileAttributes` 的尾名 "data" 撞上工程里
+                // `Data As Dictionary` 的类变量 ⇒ 字段被发成 `uFile.Data->dwFileAttributes`
+                // = C2232 (左侧是 struct; VBMAN 实测 19 条)。与下面 knownTypedComVars_
+                // 那站的「obj 含 '.' 就跳过尾名匹配」同一条口径, 只是这里改问权威的
+                // inferUdtTypeOfExpr。问不到 UDT 的发码逐字节不变。
+                const bool recvIsUdt381 =
+                    node.object && !inferUdtTypeOfExpr(*node.object).empty();
+                auto itTrailing = recvIsUdt381 ? knownClassVars_.end()
+                                               : knownClassVars_.find(trailingLower);
                 if (itTrailing != knownClassVars_.end()) {
                     itClassVar = itTrailing;
                 }
@@ -297,7 +338,7 @@
                 //   classFieldReadExpr —— 尾注里的档位 (` variant` 那一个词, §B171) 与
                 //   字段名规范化 (Fix 092p) 从此只有一个作者, 站点只递"是不是 voidptr"。
                 lastExpr_ = classFieldReadExpr(obj090, itClassVar->second, node.memberName,
-                                               isVoidPtr, "class var");
+                                               isVoidPtr, "class var", /*lazyAsNew=*/true);
             }
         // Fix 089b: trailing 变量名匹配在 obj 含 '.' 时跳过 — obj 是 UDT/属性字段链
         // (如 uFile.Data) 时, 尾段 "data" 是字段名而非变量名. 若外部 COM 变量恰好
@@ -385,6 +426,19 @@
                 // "项目类默认成员" 的既有出口), 于是外层就不能再当结构体字段,
                 // 否则同一表达式里一半是 COM 一半是结构体 (整族 135+53 处)。
                 if (isVariantCarrierExpr(obj)) {
+                    // 第382格 (VBMAN ActiveX DLL): 本节点是**外层调用的 callee** 时不发属性读 ——
+                    // `Dic(k).Remove v` 的 `Remove` 是晚绑定的**方法名**, 把它当属性读
+                    // 再加一层 "Item" 索引是两条错 (C2172 + 语义)。立晚绑定标记, 实参
+                    // 由外层 IndexOrCall/CallStmt 交给 com_bind 那一发 ComCall。
+                    if (asCallCallee_) {
+                        comObjExpr_ = "vb6_VariantToObjectVal(" + obj + ")";
+                        comMemberName_ = node.memberName;
+                        isComMarker_ = true;
+                        isEarlyBoundCom_ = false;
+                        earlyBoundSym_ = nullptr;
+                        lastExpr_ = obj;
+                        return;
+                    }
                     lastExpr_ = lateBoundReadOnVariantCarrier(obj, node.memberName);
                     return;
                 }
@@ -403,7 +457,7 @@
                 lastExpr_ = classFieldReadExpr(obj, clsFromAst, node.memberName,
                                                classFieldIsComPtr(clsFromAst,
                                                                   node.memberName),
-                                               "class var");
+                                               "class var", /*lazyAsNew=*/true);
                 return;
             }
             // Fix 085: 更深嵌套的 UDT 链末端字段访问 (Fix 031 只覆盖直接 UDT 变量).
@@ -428,6 +482,17 @@
                 // List.* 属函数返回对象型Variant, rfind 兜底 variantPrefixes 表缺失项.
                 // Fix 219: 表达式形状挪进 lateBoundReadOnVariantCarrier —— 上面
                 // clsFromAst 分支的同一个形状要与这里逐字一致, 不能再各写一遍。
+                // 第382格: 作外层 callee 的成员是晚绑定**方法名**（不是属性读）——
+                // `Dic(k).Remove v` 以前发成「读属性 Remove 再索引 Item」⇒ C2172。
+                if (asCallCallee_) {
+                    comObjExpr_ = "vb6_VariantToObjectVal(" + obj + ")";
+                    comMemberName_ = node.memberName;
+                    isComMarker_ = true;
+                    isEarlyBoundCom_ = false;
+                    earlyBoundSym_ = nullptr;
+                    lastExpr_ = obj;
+                    return;
+                }
                 lastExpr_ = lateBoundReadOnVariantCarrier(obj, node.memberName);
             } else if (receiverIsFormValue090(node.object, obj)) {
                 // Fix 091y: 窗体值上的属性读 → 与 `FormMain.hWnd` 正例同一条出口。
@@ -438,6 +503,37 @@
                 } else {
                     lastExpr_ = obj + "." + cIdent(node.memberName);
                 }
+            } else if (!asCallCallee_ && !suppressVirtDispatch_
+                       && isObjectValueSlot(node.object.get(), obj)) {
+                // §11.282 (第三百刀): 对象**槽**（数组元素 `a(0)` / 返 `As Object` 的零参过程
+                // `F()`）上的晚绑定成员读。真机 P338 M10/M11：这两形对 Nothing 同样报 **91**
+                // （目标不动），M19 活 Collection 读得 0。改前它们落到本链最后一条
+                // `obj + "." + member`，发出 `VB6_SA_AT(void*, a, 0).Count` /
+                // `vb6_GetObj().Count` ⇒ **C2224**（左侧必须具有结构/联合类型）。
+                // 位置必须在 receiverIsFormValue090 **之后**：`Function F() As Form` 的
+                // `F().hWnd` 真机/旧形是 `vb6_GetControlHwnd(F())`（CI form_value_hwnd）。
+                // 左值语境与调用被调方不接：前者要的是目标不是读，后者走 `vb6_ComCall` 站。
+                comObjExpr_ = "(void*)vb6_ObjectRequireSet((void*)(" + obj + "))";
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = obj;
+            } else if (receiverCallReturnsObject291(obj)) {
+                // 账 §11.291/§11.29x: 接收者是一枚**返回对象的调用** —— 工程类 / UC 的
+                // `vb6_<模块>_prop_get_<名>(...)` 返回 void*，成员在上面不可能有 C 结构。
+                // 实测 filterList：`lvFilter.ListItems.Clear` / `...ListItems.Add 0,0,"x"`
+                // 此前发 `vb6_X_prop_get_ListItems(...).Clear` ⇒ C2224。
+                // ⚠ 判据**不能**只看发码文本前缀（§11.289/290 的教训：宿主伪对象
+                // `Extender`/`Ambient`/`UserControl`/`Parent` 的访问器也叫 `vb6_…_prop_get_`，
+                // 把它们当 COM 会改掉 10 份存量语料）。receiverCallReturnsObject291 负责
+                // 排除那一族。
+                comObjExpr_ = obj;
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = obj;
             } else {
                 lastExpr_ = obj + "." + cIdent(node.memberName);
             }

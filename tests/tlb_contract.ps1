@@ -104,3 +104,160 @@ function Test-TlbIfaceContract {
         Write-Host ("        " + $flat.Trim()) -ForegroundColor DarkGray
     }
 }
+
+# ============================================================
+# 第397格: ActiveX DLL 的「枚举进库 + 导出面 4 个」读数
+# ============================================================
+# 用户实测两处与 VB6 不一致:
+#   ① 生成的 VBMAN.dll 在 COM 浏览器里看得到 coclass, 却一个枚举都没有;
+#   ② dumpbin /exports 比 VB6 多一项 DllMain（VB6 只有 COM 需要的 4 个）。
+# 本函数把两处钉在同一枚小夹具上: TypeLib 必须出现 Public Enum（类模块 + 标准模块各一）,
+# Private Enum 必须不在; 导出表必须逐个等于那 4 个名字（多一个 DllMain 也红）。
+function Test-DllEnumExports {
+    param(
+        [string]$Name,
+        [string]$VbpFile,
+        [string]$TlbName,
+        [string]$DllName,
+        [string]$Arch = "x86"
+    )
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [DLL-ENUM] $Name ... "
+
+    $c3args = @($VbpFile, "--output-dir", $OutDir, "--arch", $Arch, "--keep-for-debug")
+    $out = & $C3 @c3args 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $script:fail++
+        Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { Write-Host (($out | Out-String) -replace '\s+', ' ') }
+        return
+    }
+
+    $outText = ($out | Out-String)
+    $genDir = ""
+    $at = $outText.IndexOf("intermediates kept at: ")
+    if ($at -ge 0) { $genDir = $outText.Substring($at + 23).Trim() }
+    $tlbPath = ""
+    if ($genDir) { $tlbPath = Join-Path $genDir "$TlbName.tlb" }
+
+    $detail = @()
+    $probe = Get-TlbProbeExe
+    if (-not $tlbPath -or -not (Test-Path $tlbPath)) {
+        $detail += "no tlb (genDir='$genDir')"
+    } elseif (-not $probe) {
+        $detail += "no tlbprobe"
+    } else {
+        $flat = (((& $probe $tlbPath) | Out-String) -replace '\s+', ' ')
+        foreach ($n in @("kind=enum name=ProbeMode", "name=pmSecond value=2",
+                         "kind=enum name=ProbeFlags", "name=pfB value=4")) {
+            if (-not $flat.Contains($n)) { $detail += "missing: $n" }
+        }
+        foreach ($a in @("name=ProbeHidden", "name=phSecret",
+                         "name=HiddenFlags", "name=hfX", "name=BareHidden", "name=bhA")) {
+            if ($flat.Contains($a)) { $detail += "unexpected: $a" }
+        }
+    }
+
+    # 导出面: VB6 的 ActiveX DLL 只有 4 个 COM 导出, DllMain 不进 .def。
+    $dllPath = Join-Path $OutDir "$DllName.dll"
+    $dumpbin = Join-Path $msvc.BinX64 "dumpbin.exe"
+    if (-not (Test-Path $dumpbin)) {
+        $cmd = Get-Command dumpbin.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $dumpbin = $cmd.Source }
+    }
+    if (-not (Test-Path $dllPath)) {
+        $detail += "no dll: $dllPath"
+    } elseif (-not (Test-Path $dumpbin)) {
+        $detail += "no dumpbin"
+    } else {
+        $names = @()
+        foreach ($ln in (& $dumpbin /exports $dllPath 2>$null)) {
+            if ($ln -match '^\s*\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]{8}\s+(\S+)\s*$') {
+                $names += $matches[1]
+            }
+        }
+        $want = @("DllCanUnloadNow", "DllGetClassObject", "DllRegisterServer", "DllUnregisterServer")
+        $missingExp = @($want | Where-Object { $names -notcontains $_ })
+        $extraExp   = @($names | Where-Object { $want -notcontains $_ })
+        if ($missingExp.Count -gt 0) { $detail += "exports missing: $($missingExp -join ',')" }
+        if ($extraExp.Count -gt 0)   { $detail += "exports extra: $($extraExp -join ',')" }
+    }
+
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (TypeLib enums + 4 COM exports)" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray }
+    }
+}
+
+# ============================================================
+# 第399格: 枚举参与方法签名的类型保真
+# ============================================================
+# 397 只把枚举类型本身发进库；签名里用枚举时仍是 VT_I4（早绑定客户端读成 Long）。
+# 本闸钉住：形参与返回值都必须是 VT_USERDEFINED(0x001D)，而且 hreftype 经
+# GetRefTypeInfo 能解析回枚举名 EState（tlb_slots 的 printTd 已加名字）。
+# 同一夹具里同时含 Function 与 Property Get，两条路径都过才绿。
+function Test-DllEnumSignature {
+    param(
+        [string]$Name,
+        [string]$VbpFile,
+        [string]$TlbName,
+        [string]$Arch = "x86"
+    )
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [DLL-ENUM-SIG] $Name ... "
+
+    $c3args = @($VbpFile, "--output-dir", $OutDir, "--arch", $Arch, "--keep-for-debug")
+    $out = & $C3 @c3args 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $script:fail++
+        Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { Write-Host (($out | Out-String) -replace '\s+', ' ') }
+        return
+    }
+
+    $outText = ($out | Out-String)
+    $genDir = ""
+    $at = $outText.IndexOf("intermediates kept at: ")
+    if ($at -ge 0) { $genDir = $outText.Substring($at + 23).Trim() }
+    $tlbPath = ""
+    if ($genDir) { $tlbPath = Join-Path $genDir "$TlbName.tlb" }
+
+    $detail = @()
+    $reader = Get-TlbSlotsExe $Arch
+    if (-not $tlbPath -or -not (Test-Path $tlbPath)) {
+        $detail += "no tlb (genDir='$genDir')"
+    } elseif (-not $reader) {
+        $detail += "no reader $Arch"
+    } else {
+        $flat = (((& $reader $tlbPath) | Out-String) -replace '\s+', ' ')
+        foreach ($n in @("kind=enum name=EState",
+                         "FUNC 0 memid=1 name=EchoState",
+                         "ret=0x001D(EState)",
+                         "PARAM 0 flags=0x0001 vt=0x001D(EState)",
+                         "FUNC 1 memid=2 name=CurrentState",
+                         "ret=0x001D(EState)")) {
+            if (-not $flat.Contains($n)) { $detail += "missing: $n" }
+        }
+        # 回退档（未保真）必须不出现：两个函数的返回/形参都是枚举。
+        foreach ($a in @("ret=0x0003", "vt=0x0003")) {
+            if ($flat.Contains($a)) { $detail += "unexpected: $a" }
+        }
+    }
+
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (enum in signatures = VT_USERDEFINED)" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        if ($Verbose) { foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray } }
+        else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
+        if ($flat) { Write-Host ("        " + $flat.Trim()) -ForegroundColor DarkGray }
+    }
+}

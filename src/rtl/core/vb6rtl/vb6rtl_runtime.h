@@ -11,6 +11,12 @@ extern "C" {
 // 运行时初始化/退出
 // ============================================================
 
+/* C30-9: 启动窗体销毁时的「请求退出」（生成码 cgen_form_wndproc_dispatch.inc 的
+ * Fix 144 支调它代替旧的 PostQuitMessage）。与 WM_QUIT 的区别只有一条：**可以撤销** ——
+ * 同一事件里紧跟着 `Main.Show` 会走 vb6_Forms_Register() 把它清掉，泵顶每轮重问
+ * vb6_Forms_QuitPending()（实现见 vb6rtl_system.c）。 */
+void vb6_Forms_RequestQuit(void);
+
 // ============================================================
 // ParamArray runtime support (P14.1.5)
 // ============================================================
@@ -43,11 +49,15 @@ void vb6_Beep(void);
 
 // P18-C: Option Compare (Text/Binary)
 extern int g_vb6_optionCompareText;  // 0=Binary(default), 1=Text
-int vb6_StrCmp(const wchar_t* a, const wchar_t* b);  // respects Option Compare
-// <vbeclipse>: Option Compare 是**按模块**的编译期属性, 所以 codegen 在 Text 模块里
+int vb6_StrCmp(const wchar_t* a, const wchar_t* b);  // respects Option Compare// <vbeclipse>: Option Compare 是**按模块**的编译期属性, 所以 codegen 在 Text 模块里
 // 直接把字符串比较改发到这条恒文本入口 (而不是靠进程唯一的全局去切语义)。
 int vb6_StrCmpT(const wchar_t* a, const wchar_t* b);  // 恒 vbTextCompare 口径
 
+// §11.233 (第二百五十一刀): **二元比较**的 VB6 口径 —— 比到两侧的真实长度, 前缀相同则长者大。
+// wcscmp 遇内嵌 NUL 就截断, 于是 `"a" = "a" & Chr$(0)` / `"" = Chr$(0)` 这类全答 True;
+// 真机 P364b: C3/C4/C5 = False、C7 (`"a" < "a "`) = True、C11 (`StrComp("a","a ",0)`) = -1。
+// 入参仍是 BSTR（发码侧两侧都已折成串）, 长度取 BSTR 头。
+int vb6_StrCmpL(const wchar_t* a, const wchar_t* b);
 // Fix 048: Missing runtime functions that were generating C4013 warnings
 
 // vb6_SA_Destroy — generic SafeArray destroyer (used by COM class destructor codegen)

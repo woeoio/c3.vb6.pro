@@ -59,7 +59,12 @@ bool Lexer::match(char expected) {
 }
 
 bool Lexer::isAlpha(char c) const {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    // FGZ-FIX-002: VB6 标识符可含中文字符。SourceBuffer 已把源码统一转成 UTF-8,
+    // 中文是多字节序列; 这里只认首字节 (0xC2-0xFD), continuation byte 交给
+    // isAlphaNumeric 承接, advance() 逐字节走完整条序列。
+    auto uc = static_cast<unsigned char>(c);
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+           (uc >= 0xC2 && uc <= 0xFD);
 }
 
 bool Lexer::isDigit(char c) const {
@@ -79,7 +84,10 @@ bool Lexer::isBinDigit(char c) const {
 }
 
 bool Lexer::isAlphaNumeric(char c) const {
-    return isAlpha(c) || isDigit(c);
+    // FGZ-FIX-002: UTF-8 continuation byte (0x80-0xBF) 也是标识符的一部分。
+    auto uc = static_cast<unsigned char>(c);
+    if (isAlpha(c) || isDigit(c)) return true;
+    return uc >= 0x80;
 }
 
 bool Lexer::isWhitespace(char c) const {
@@ -209,7 +217,11 @@ Token Lexer::scanToken() {
             offset_ = saveOff;
             column_ = saveCol;
 
-            if (afterDigits == '/' || afterDigits == '-') {
+            // 账 §11.186（第二百零三刀）: 纯时间形日期字面量 `#h:mm:ss AM/PM#` 的分隔符是 `:`
+            //   —— 旧判据只认 `/` 与 `-`, 于是 `#12:00:00 PM#` 被当成文件号 `#12` 切下去,
+            //   后面那串 `:00:00 PM#` 全成了垃圾 token (实测 P246: VB2002/VB2003/VB2004 连报)。
+            //   文件号 `#1` 后面只会跟 `,` / `)` / 换行, 不会是 `:`, 两条路不撞。
+            if (afterDigits == '/' || afterDigits == '-' || afterDigits == ':') {
                 // 日期字面量: 回退 # 由scanDateLiteral处理
                 offset_--;
                 column_--;

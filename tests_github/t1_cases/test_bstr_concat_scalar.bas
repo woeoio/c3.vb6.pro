@@ -53,8 +53,11 @@ Sub Main()
     Close #h
 
     ' stdout markers for run_tests.ps1
+    ' §11.229: 真机里 On Error GoTo 0 也清 Err ⇒ a=0。T1 是自包含副本 (2026-09-20 cp 自
+    ' tests\ 目录), 语义一刀改了针脚就得两边一起改 —— 2026-11-29 schedule 红
+    ' (46206459533, t1 shard 6/6 两条) 正是这份漏改的旧针脚 a=5。
     Dim okAll As Boolean
-    okAll = InStr(s, "a=5") > 0
+    okAll = InStr(s, "a=0") > 0
     okAll = okAll And InStr(s, "b=4") > 0
     okAll = okAll And InStr(s, "c=2.5") > 0
     okAll = okAll And InStr(s, "d=3") > 0

@@ -78,11 +78,57 @@
                     }
                 }
             }
+            // 账 #305 §11.136 (第一百五十五刀): `Set <工程类>.Prop = Nothing` —— 置空也是**写**。
+            // 改前这里直接落到下面 `emitExpr(*node.target)` + 对求值结果 Release 的通用路：
+            //   Set box.Item = Nothing
+            //     → vb6_ReleaseObject((void**)(&(void*){vb6_B154Box_prop_get_Item(box)}))
+            // 拿 **getter** 的返回值去 Release —— `prop_set_Item` 一次都没调，属性根本没被清空
+            // (实测 .temp/k154/p1: `B0-cleared=False` 一直是 False)。
+            // Fix 056b 那条改写只认 `prop_set_`/`prop_let_` 前缀，而 emitExpr 给属性左值
+            // 发的是 `prop_get_Item(box)` ⇒ 前缀对不上。
+            // 判据只问**符号**（与上面 Set 值那一支同一张表），不问文本；接收者那几道闸
+            // (窗体控件 / 宿主伪对象 / UDT / 晚绑定) 与那一支同源，命中才发 setter。
+            if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& maN = static_cast<MemberAccessExpr&>(*node.target);
+                Symbol* psN = symTab_.lookupModuleByKind(maN.memberName, SymbolKind::PropertySet);
+                if (psN && maN.object) {
+                    const std::string objClsN = inferClassTypeOfExpr(*maN.object);
+                    bool okN = !objClsN.empty();
+                    // 墓碑接收者不是工程类 (同一道闸: 控件 / 宿主伪对象 / UDT 链)
+                    if (okN && maN.object->kind == ASTNodeKind::IdentifierExpr) {
+                        const std::string oidN = Symbol::toLower(
+                            static_cast<IdentifierExpr&>(*maN.object).name);
+                        if (knownFormControls_.count(oidN) || hostPseudoIsObject(oidN)) okN = false;
+                    }
+                    if (okN && !inferUdtTypeOfExpr(*maN.object).empty()) okN = false;
+                    // 外部同名符号: 只有属性确实属于接收者那个类才直发
+                    if (okN && psN->isExternal
+                        && Symbol::toLower(psN->sourceModule) != Symbol::toLower(objClsN))
+                        okN = false;
+                    if (okN) {
+                        const bool savedVirtN = suppressVirtDispatch_;
+                        suppressVirtDispatch_ = true;
+                        emitExpr(*maN.object);
+                        suppressVirtDispatch_ = savedVirtN;
+                        std::string objN = std::move(lastExpr_);
+                        if (isComMarker_) objN = resolveComValue("Object");
+                        const std::string fnN =
+                            cProcName("prop_set_" + maN.memberName, psN->access, objClsN);
+                        c_.emitLine(fnN + "(" + objN +
+                                    ", NULL);  /* Set Nothing (property setter) */");
+                        return;
+                    }
+                }
+            }
             // 左值求值期间关掉虚表派发 (ai/022 B08e-4 站点⑭: Pattern C/D2 要对这段文本做
                 // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
             const bool savedVirtLhs = suppressVirtDispatch_;
             suppressVirtDispatch_ = true;
+            // 第396格: 左值档只罩目标表达式 (As New 的三元不是左值); 之后的右值读点照旧惰性。
+            const bool savedMemberLvalue = memberLvalue_;
+            memberLvalue_ = true;
             emitExpr(*node.target);
+            memberLvalue_ = savedMemberLvalue;
             suppressVirtDispatch_ = savedVirtLhs;
             std::string target = std::move(lastExpr_);
 
@@ -160,7 +206,20 @@
                 const bool vcFld = (!vcArr && !vcVar && target.rfind("me->", 0) == 0
                     && classVariantFields_.count(vcLower) > 0);
                 if (vcArr || vcVar || vcFld) {
-                    c_.emitLine("vb6_VariantClear(&" + target + ");  /* Set Nothing (Variant 容器) */");
+                    // §11.275 (第二百九十三刀): 不再只清成 Empty —— 真机 P323 A2/A8/A9 三形
+                    // （裸槽 / 数组元素 / UDT 的 Variant 成员）都是 VT=9、IsEmpty=False；
+                    // 只清空会让 VarType 答 0、`Error v` 答 5（应为 91）。
+                    c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                ");  /* Set Nothing (Variant 容器, §11.275) */");
+                    return;
+                }
+                // §11.275: UDT 里声明为 Variant 的成员 (`Set u.v = Nothing`) —— 真机 P323 A9
+                // 与真槽同数（VT=9）。改前落到下面的 vb6_ReleaseObject((void**)&u.v):
+                // 拿 VARIANT 首 8 字节当 vtable 用。字段类型只问 inferUdtFieldVb6Type 那一位主人。
+                if (!vcArr && !vcVar && !vcFld
+                    && inferUdtFieldVb6Type(node.target.get(), nullptr) == Vb6Type::Variant) {
+                    c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
                     return;
                 }
             }
@@ -177,6 +236,37 @@
                 c_.emitLine("if (" + target + ") " + target + "->vt->Release(" + target + ");");
                 c_.emitLine(target + " = NULL;  /* Set Nothing (tB Interface 值) */");
                 return;
+            }
+            // 第383格 (VBMAN ActiveX DLL): `Set <集合元素> = Nothing` 的目标文本是一发
+            // **属性 Get 调用** —— `vb6_Dictionary_prop_get_Item(me->Connections, k)`。
+            // VB6 语义是「调同名**属性 Set 访问器**、交 Nothing」，不是对 Get 交回的临时量
+            // 取址放手。旧路落到下面的复合字面量包装，发成
+            //   vb6_ReleaseObject((void**)(&(void*){<VARIANT>}))
+            // —— `(void*){vb6_VARIANT}` 用结构体初始化 ⇒ C2440「无法从 vb6_VARIANT 转换为
+            // void*」，`&` 的操数也不是左值 ⇒ C2102（cDataBase 109 / cSSE 118,736 /
+            // cHttpServerSvr 540 / cHttpServerRouter 36 实测）。
+            // 改写交给既有主人 tryRewriteCOMLvalue 的 Pattern C/D2（prop_get_ → prop_set_），
+            // 值实参 NULL 即 VB6 的 Nothing；只在**该类确有 Set 访问器**时接手，读-only 属性
+            // 保持原路（不铸一枚不存在的 setter）。
+            {
+                const size_t pgp383 = target.find("_prop_get_");
+                if (pgp383 != std::string::npos && target.rfind("vb6_", 0) == 0) {
+                    const size_t op383 = target.find('(', pgp383);
+                    if (op383 != std::string::npos) {
+                        const std::string cls383 = target.substr(4, pgp383 - 4);
+                        const std::string mem383 = target.substr(pgp383 + 10,
+                                                                 op383 - (pgp383 + 10));
+                        std::vector<ParameterInfo> wsig383;
+                        if (!cls383.empty() && !mem383.empty()
+                            && findClassMemberWriteParams(cls383, mem383,
+                                                          /*isSet=*/true, wsig383)
+                            && !wsig383.empty()
+                            && tryRewriteCOMLvalue(target, "NULL", nullptr,
+                                                   /*isSet=*/true)) {
+                            return;
+                        }
+                    }
+                }
             }
             // Fix 084aa: Set dict(key) = Nothing 的目标是 vb6_ComCall(...) 函数调用,
             // 对调用结果取址 &vb6_ComCall(...) → C2102. 检测"以标识符开头+含("的
@@ -426,15 +516,25 @@
             // 后两者在 knownObjectVars_ 里也有登记, 但它们有静态类面 (Fix 160-E 那条
             // `vb6_UC_InstanceOf` 直发) 必须保留。
             bool _lateBoundRecv = false;
-            if (_objClass.empty() && _ma.object
-                && _ma.object->kind == ASTNodeKind::IdentifierExpr) {
-                const std::string _oidLB = Symbol::toLower(
-                    static_cast<IdentifierExpr&>(*_ma.object).name);
-                const bool _isCtrlLB = knownFormControls_.count(_oidLB) > 0
-                    || knownUserControlCtrlVars_.count(_oidLB) > 0;
-                _lateBoundRecv = !_isCtrlLB
-                    && (procObjectFormals_.count(_oidLB) || knownVariantVars_.count(_oidLB)
-                        || knownObjectVars_.count(_oidLB));
+            if (_objClass.empty() && _ma.object) {
+                /* 账 #305 §11.130 (第一百四十九刀): 接收者不限于**裸标识符** ——
+                 * `Set <晚绑定 o>.<Child>.<Prop> = it` 的接收者是一条成员链，根才是晚绑定的
+                 * 那枚 `o`。原先只认 IdentifierExpr ⇒ 链式接收者漏网 ⇒ 走下面早绑定直呼，
+                 * 把运行期从 `o.Child` 取回的 IDispatch* 当 `vb6_cls_<Cls>*` 递进去。
+                 * 判据改成：沿 MemberAccess 一路走到根，问同一张晚绑定表。 */
+                const ASTNode* _recvRoot = _ma.object.get();
+                while (_recvRoot && _recvRoot->kind == ASTNodeKind::MemberAccessExpr) {
+                    _recvRoot = static_cast<const MemberAccessExpr&>(*_recvRoot).object.get();
+                }
+                if (_recvRoot && _recvRoot->kind == ASTNodeKind::IdentifierExpr) {
+                    const std::string _oidLB = Symbol::toLower(
+                        static_cast<const IdentifierExpr&>(*_recvRoot).name);
+                    const bool _isCtrlLB = knownFormControls_.count(_oidLB) > 0
+                        || knownUserControlCtrlVars_.count(_oidLB) > 0;
+                    _lateBoundRecv = !_isCtrlLB
+                        && (procObjectFormals_.count(_oidLB) || knownVariantVars_.count(_oidLB)
+                            || knownObjectVars_.count(_oidLB));
+                }
             }
             // Fix 084g-2: 外部注入的跨类属性符号 — 对象类型无法从符号表推断
             // (cgen阶段访问不到过程作用域局部变量) 时, 由外部符号提供 sourceModule.
@@ -455,6 +555,14 @@
                 std::string _fn = cProcName(_verb + _ma.memberName, _psSym->access, _src);
                 emitExpr(*_ma.object);
                 std::string _objE = std::move(lastExpr_);
+                /* 账 #305 §11.130 (第一百四十九刀): 接收者自身是**晚绑定成员读** (`o.Child`) 时,
+                 * emitExpr 只交出基础对象并把成员名挂在 comMemberName_ 上，不消费就漏进下一次
+                 * 求值 —— 实测值槽因此拿到 `vb6_ComGetObjectProp(o, L"Child")`，而接收者只剩裸
+                 * `o`：两槽双双串位（`Set o.Child.Held = it` → `prop_set_Held(o, GetObjectProp(o,
+                 * "Child"))`）。这里就地把它交成完整的对象表达式。 */
+                if (isComMarker_) {
+                    _objE = resolveComValue("Object");
+                }
                 // Fix 160-E: 与 cgen_assign_com_prop.inc:249-266 (Fix 152c) 同一条规则,
                 // 但 Set/Let 属性写分支此前**没有**套用。放在窗体上的 UserControl 实例
                 // (VBFlexGrid1) 裸 emitExpr 只发出控件名, C 里无此声明 → C2065:
@@ -592,6 +700,12 @@
         }
     }
 
+    // C30-2: TabStrip 集合链写 —— 与 AssignmentStmt 那条同源（两枚码头都要接，
+    // 缺一头就是“Let 能写、Set 不能写”这种只有客户端写 `Set` 时才露的洞）。
+    if (tryEmitTabStripChainWrite(node.target.get(), node.value.get())) {
+        return;
+    }
+
     // Fix 090ae: 链式 COM 默认属性索引写 (P25b helper) — SetStmt 原先缺失该分支,
     // Set Data(Line)(Col) = Dat 的 LHS 被 emitExpr 按链式读生成
     // vb6_VariantFromComResult(vb6_ComCall(...)) = value (非左值) → C2440.
@@ -604,7 +718,11 @@
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: 同上 —— 右值读点不再被目标期的左值档连坐。
+    const bool savedMemberLvalue = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalue;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
 
@@ -674,23 +792,59 @@
             value = "vb6_VariantToObjectVal(" + value + ")";
         }
     }
+        /* 账 #305 §11.131 (第一百五十刀): 接收者是从**链上取回**的一枚引用
+         * (`vb6_ComGetObjectProp` 交回来就归调用方, §11.126) —— 这一站只拿它递一次派发,
+         * 没人放 ⇒ 每发链写漏一枚, 中间那枚对象永不 Terminate。
+         * 实测 (.temp/k150/p2, 累计 Terminate): A 只取一次又放回 = 2 (干净);
+         * B 走一发链写 = 3 (多一枚)。落成临时量、派发完即放。
+         * 不占 tempCounter_: 名字用独立的 _rcvN 序, 存量形状零移动 (§11.103 同一条理由)。 */
+        const bool rcvOwnedChain = objExpr.rfind("vb6_ComGetObjectProp(", 0) == 0
+            || objExpr.rfind("vb6_ComCallObject(", 0) == 0;
+        std::string rcvTmp;
+        if (rcvOwnedChain) {
+            rcvTmp = "_rcv" + std::to_string(setRefRecvSeq_++);
+            c_.emitLine("void* " + rcvTmp + " = " + objExpr
+                        + ";  /* 链上中间那一枚 (§11.131) */");
+        }
+        const std::string objCall = rcvOwnedChain ? rcvTmp : objExpr;
+        const std::string rcvDrop = rcvOwnedChain
+            ? ("vb6_ReleaseObject((void**)&" + rcvTmp + ");") : std::string();
         // 第一百八十五刀: 同一枚写读者 (putref_ 档), 与 Let 那条同一口径。
         const std::string vSetView = legacyViewSetterCallExpr(
-            objExpr, memberName, value, "void*", ProcKind::PropertySet);
+            objCall, memberName, value, "void*", ProcKind::PropertySet);
         if (!vSetView.empty()) {
             c_.emitLine(vSetView + ";  /* Property Set (视图直槽) */");
+            if (!rcvDrop.empty()) c_.emitLine(rcvDrop);
             return;
         }
         // 账 #305 (R4 收口): With 载体是新式视图时同一问 (临时量已登记 knownIvrefVars_)。
         {
             const std::string vSetViewR4 = ivrefViewSetterCallExpr(
-                objExpr, memberName, value, ProcKind::PropertySet, {}, node.value.get());
+                objCall, memberName, value, ProcKind::PropertySet, {}, node.value.get());
             if (!vSetViewR4.empty()) {
                 c_.emitLine(vSetViewR4 + ";  /* Property Set (视图直槽) */");
+                if (!rcvDrop.empty()) c_.emitLine(rcvDrop);
                 return;
             }
         }
-        c_.emitLine("vb6_ComSetRef(" + objExpr + ", L\"" + memberName + "\", " + value + ");  /* COM SetRef */");
+        // §11.283 (第三百零一刀): `Set nObj.P = lObj` ⇒ **91**（真机 P339 E20）。
+        // 与 Let 那条同一口径：右值先算（落临时量），接收者是**裸静态对象变量**时
+        // 才接闸；链上取回的那枚 (§11.131) 已落 _rcvN，不在此列。
+        {
+            const std::string lowS283 = Symbol::toLower(objCall);
+            const bool bareS283 = !rcvOwnedChain && !lowS283.empty()
+                && lowS283.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")
+                       == std::string::npos;
+            if (bareS283 && knownObjectVars_.count(lowS283)
+                && !knownFormControls_.count(lowS283) && !hostPseudoIsObject(lowS283)) {
+                c_.emitLine("{ void* _wv = (void*)" + value + "; if (!(void*)" + objCall +
+                            ") vb6_ErrRaiseNumber(91); else vb6_ComSetRef((void*)" + objCall +
+                            ", L\"" + memberName + "\", _wv); }  /* COM SetRef (对象接收者 91 闸) */");
+                return;
+            }
+        }
+        c_.emitLine("vb6_ComSetRef(" + objCall + ", L\"" + memberName + "\", " + value + ");  /* COM SetRef */");
+        if (!rcvDrop.empty()) c_.emitLine(rcvDrop);
         return;
     }
 

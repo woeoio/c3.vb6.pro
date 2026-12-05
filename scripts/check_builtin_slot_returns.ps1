@@ -213,6 +213,168 @@ if (-not $defM.Success) {
     }
 }
 
+# ---- R13: Format 数值段的字面量/零段/前导 0 与 Percent 分组 (§11.167 第一百八十四刀) ----
+# 判据 (真机 P197): H1/H3/H4/H5/H6/H7 的字面量必须出现; H9 零段只打字面量;
+# H15 `#.##` 的 0.5 = `.5`; H10/H11 Percent 不带千分位。
+$tailSrc = $null
+$tailPath = Join-Path $Root 'src/rtl/core/vb6rtl/detail/vb6rtl_format_numeric_tail.inc'
+if (Test-Path -LiteralPath $tailPath) { $tailSrc = Get-Content -LiteralPath $tailPath -Raw -Encoding UTF8 }
+if ($null -eq $tailSrc) { $viol += 'R13 找不到 Format 数值尾部片段' }
+else {
+    if ($tailSrc -notmatch '§11\.167') { $viol += 'R13 字面量拼装没有登记 (§11.167 段标缺)' }
+    foreach ($t in @('prefix', 'suffix', 'dropLeadZero', 'lastPh')) {
+        if ($tailSrc -notmatch [regex]::Escape($t)) { $viol += ('R13 拼装缺 ' + $t) }
+    }
+    if ($tailSrc -match 'int dotEmitted') { $viol += 'R13 旧的「不定位字面量」那段还在 (dotEmitted 是它的标记)' }
+}
+$parsePath = Join-Path $Root 'src/rtl/core/vb6rtl/detail/vb6rtl_format_parse.inc'
+$parseSrc = $null
+if (Test-Path -LiteralPath $parsePath) { $parseSrc = Get-Content -LiteralPath $parsePath -Raw -Encoding UTF8 }
+if ($null -eq $parseSrc) { $viol += 'R13 找不到 Format 解析片段' }
+else {
+    if ($parseSrc -notmatch 'vb6_FormatPercent\(numVal, 2, -1, 0, 0\)') {
+        $viol += 'R13 Percent 命名格式必须不带千分位 (groupDigits=0)'
+    }
+}
+$runSrcFmt = Join-Path $Root 'tests/run_tests.ps1'
+if (Test-Path -LiteralPath $runSrcFmt) {
+    $runTxt = Get-Content -LiteralPath $runSrcFmt -Raw -Encoding UTF8
+    $fmtCells = ([regex]::Matches($runTxt, "Test-Vbp 'b192_format_literal")).Count
+    if ($fmtCells -ne 2) { $viol += ('R13 b192 夹具格数 = ' + $fmtCells + ', 要 2 (x64 + x86)') }
+    $fmtMain = Join-Path $Root 'tests/b192_format_literal/B192Main.bas'
+    if (-not (Test-Path -LiteralPath $fmtMain)) { $viol += 'R13 夹具 B192Main.bas 不在' }
+    else {
+        $fmtTxt = Get-Content -LiteralPath $fmtMain -Raw -Encoding UTF8
+        foreach ($w in @('H9', 'H15')) {
+            if ($fmtTxt -notmatch ('"' + $w + '"')) { $viol += ('R13 夹具缺证人 ' + $w) }
+        }
+    }
+}
+
+# ---- R14: 「谁先进格式串, 谁赢」与区末 e 记号 (§11.168 第一百八十五刀) ----
+# 判据 (真机 P200~P203): 0/# 先出现 ⇒ 数值档 (字母全是字面量); 字母先出现或串里有冒号
+# ⇒ 日期档 (反向证人 U16..U20)。另: 区末那枚 e/E 算指数记号 (U1 = "1234 Byt")。
+$fmtCPath = Join-Path $Root 'src/rtl/core/vb6rtl/vb6rtl_format.c'
+$fmtC = $null
+if (Test-Path -LiteralPath $fmtCPath) { $fmtC = Get-Content -LiteralPath $fmtCPath -Raw -Encoding UTF8 }
+if ($null -eq $fmtC) { $viol += 'R14 找不到 vb6rtl_format.c' }
+else {
+    if ($fmtC -notmatch '§11\.168') { $viol += 'R14 「谁先出现」那道没有登记 (§11.168 段标缺)' }
+    foreach ($t in @('firstNum', 'firstStrong', 'hasColon')) {
+        if ($fmtC -notmatch $t) { $viol += ('R14 判别缺 ' + $t) }
+    }
+    if ($fmtC -notmatch 'if \(firstNum >= 0 && \(firstStrong < 0 \|\| firstNum < firstStrong\)\) return 0;') {
+        $viol += 'R14 数值优先的判据丢了 (0/# 先出现时未回 0)'
+    }
+}
+if ($null -ne $tailSrc) {
+    if ($tailSrc -notmatch "§11\.168") { $viol += 'R14 区末 e 记号没有登记 (§11.168 段标缺)' }
+    if ($tailSrc -notmatch "i == secLen - 1") { $viol += 'R14 区末 e/E 记号的判据丢了' }
+}
+if (Test-Path -LiteralPath $runSrcFmt) {
+    $unitCells = ([regex]::Matches($runTxt, "Test-Vbp 'b193_numeric_unit_text")).Count
+    if ($unitCells -ne 2) { $viol += ('R14 b193 夹具格数 = ' + $unitCells + ', 要 2 (x64 + x86)') }
+    $unitMain = Join-Path $Root 'tests/b193_numeric_unit_text/B193Main.bas'
+    if (-not (Test-Path -LiteralPath $unitMain)) { $viol += 'R14 夹具 B193Main.bas 不在' }
+    else {
+        $unitTxt = Get-Content -LiteralPath $unitMain -Raw -Encoding UTF8
+        foreach ($w in @('U1', 'U16', 'U19')) {
+            if ($unitTxt -notmatch ('"' + $w + '"')) { $viol += ('R14 夹具缺证人 ' + $w) }
+        }
+    }
+}
+
+# ---- R15: 整数区多组占位符的数字分配 (§11.169 第一百八十六刀) ----
+# 判据 (真机 P204): 整串先插千分位、右往左按容量切组、最左组吸收余数、空组按 0/# 补位;
+# 只在没有小数点时启用。G18/G20 是反向证人。
+if ($null -ne $tailSrc) {
+    if ($tailSrc -notmatch '§11\.169') { $viol += 'R15 多组分配没有登记 (§11.169 段标缺)' }
+    foreach ($t in @('gCap', 'gZero', 'gsrc', 'slStart', 'slEnd')) {
+        if ($tailSrc -notmatch $t) { $viol += ('R15 多组分配缺 ' + $t) }
+    }
+    if ($tailSrc -notmatch 'if \(dotPos < 0\)') { $viol += 'R15 多组分配必须限定在无小数点那一族' }
+    if ($tailSrc -notmatch 'if \(ng >= 2') { $viol += 'R15 多组分配的入口判据丢了' }
+}
+if (Test-Path -LiteralPath $runSrcFmt) {
+    $grpCells = ([regex]::Matches($runTxt, "Test-Vbp 'b194_multi_int_group")).Count
+    if ($grpCells -ne 2) { $viol += ('R15 b194 夹具格数 = ' + $grpCells + ', 要 2 (x64 + x86)') }
+    $grpMain = Join-Path $Root 'tests/b194_multi_int_group/B194Main.bas'
+    if (-not (Test-Path -LiteralPath $grpMain)) { $viol += 'R15 夹具 B194Main.bas 不在' }
+    else {
+        $grpTxt = Get-Content -LiteralPath $grpMain -Raw -Encoding UTF8
+        foreach ($w in @('G7', 'G8', 'G21')) {
+            if ($grpTxt -notmatch ('"' + $w + '"')) { $viol += ('R15 夹具缺证人 ' + $w) }
+        }
+    }
+}
+
+# ---- R16: FormatNumber / FormatCurrency / FormatPercent 的十进制半值进位 (§11.170) ----
+# 判据 (真机 P207/P208): 不能回到 C 运行库的 %.*f (二进制五成双), 必须走十进制文本进位。
+$cmpPath = Join-Path $Root 'src/rtl/core/vb6rtl/vb6rtl_compat.c'
+$cmpSrc = $null
+if (Test-Path -LiteralPath $cmpPath) { $cmpSrc = Get-Content -LiteralPath $cmpPath -Raw -Encoding UTF8 }
+if ($null -eq $cmpSrc) { $viol += 'R16 找不到 vb6rtl_compat.c' }
+else {
+    if ($cmpSrc -notmatch '§11\.170') { $viol += 'R16 十进制定型没有登记 (§11.170 段标缺)' }
+    foreach ($t in @('vb6_fmtRoundDecimalText', 'vb6_fmtFixedText', '%.15g')) {
+        if ($cmpSrc -notmatch [regex]::Escape($t)) { $viol += ('R16 定型链缺 ' + $t) }
+    }
+    foreach ($fn in @('vb6_FormatCurrency', 'vb6_FormatNumber', 'vb6_FormatPercent')) {
+        $body = [regex]::Match($cmpSrc, ('BSTR ' + $fn + '\([\s\S]{0,1500}')).Value
+        if ($body -eq '') { $viol += ('R16 找不到 ' + $fn) }
+        elseif ($body -notmatch 'vb6_fmtFixedText') { $viol += ($fn + ' 没走十进制定型') }
+    }
+}
+if (Test-Path -LiteralPath $runSrcFmt) {
+    $rndCells = ([regex]::Matches($runTxt, "Test-Vbp 'b195_format_round_decimal")).Count
+    if ($rndCells -ne 2) { $viol += ('R16 b195 夹具格数 = ' + $rndCells + ', 要 2 (x64 + x86)') }
+    $rndMain = Join-Path $Root 'tests/b195_format_round_decimal/B195Main.bas'
+    if (-not (Test-Path -LiteralPath $rndMain)) { $viol += 'R16 夹具 B195Main.bas 不在' }
+    else {
+        $rndTxt = Get-Content -LiteralPath $rndMain -Raw -Encoding UTF8
+        foreach ($w in @('R1', 'R4', 'R10', 'B9')) {
+            if ($rndTxt -notmatch ('"' + $w + '"')) { $viol += ('R16 夹具缺证人 ' + $w) }
+        }
+    }
+}
+
+# ---- R17: `Format` 数值格式串的定点进位也走同一条十进制链 (§11.171) ----
+# 判据 (真机 P212 18 格): 定点分支不得回到 `round(scaleVal * factor) / factor` 或裸 `%.*f`,
+# 必须调 §11.170 的 vb6_fmtFixedText; 且该函数是**跨编译单元**的权威, 必须在 vb6rtl_builtin.h 里声明。
+$fmtBody = Join-Path $Root 'src/rtl/core/vb6rtl/detail/vb6rtl_format_numeric_body.inc'
+if (-not (Test-Path -LiteralPath $fmtBody)) { $viol += 'R17 找不到 vb6rtl_format_numeric_body.inc' }
+else {
+    $fbTxt = Get-Content -LiteralPath $fmtBody -Raw -Encoding UTF8
+    if ($fbTxt -notmatch '§11\.171') { $viol += 'R17 定点进位没有登记 (§11.171 段标缺)' }
+    # 反向判据只能看**代码**: 段内的注释本身就会写到旧写法 round(scaleVal*factor)，
+    # 不剥行注释会把自己钉死 (§B145 同一条课)。
+    $fbCode = [regex]::Replace($fbTxt, '(?m)//.*$', ' ')
+    if ($fbCode -notmatch 'vb6_fmtFixedText\s*\(\s*scaleVal') { $viol += 'R17 定点分支没走 vb6_fmtFixedText' }
+    if ($fbCode -match 'round\s*\(\s*scaleVal\s*\*\s*factor') { $viol += 'R17 定点分支又回到 double 进位 round(scaleVal*factor)' }
+    if ($fbCode -match 'roundedVal\s*=\s*round') { $viol += 'R17 旧 roundedVal 路径又回来' }
+}
+$biHdr = Join-Path $Root 'src/rtl/core/vb6rtl/vb6rtl_builtin.h'
+if (-not (Test-Path -LiteralPath $biHdr)) { $viol += 'R17 找不到 vb6rtl_builtin.h' }
+else {
+    $bhTxt = Get-Content -LiteralPath $biHdr -Raw -Encoding UTF8
+    if ($bhTxt -notmatch 'void\s+vb6_fmtFixedText\s*\(') { $viol += 'R17 定型出口没在 vb6rtl_builtin.h 里声明' }
+}
+if ($cmpSrc -and ($cmpSrc -match 'static\s+void\s+vb6_fmtFixedText')) {
+    $viol += 'R17 vb6_fmtFixedText 又改回 static (Format 那边就调不到)'
+}
+if (Test-Path -LiteralPath $runSrcFmt) {
+    $fsCells = ([regex]::Matches($runTxt, "Test-Vbp 'b196_format_string_round")).Count
+    if ($fsCells -ne 2) { $viol += ('R17 b196 夹具格数 = ' + $fsCells + ', 要 2 (x64 + x86)') }
+    $fsMain = Join-Path $Root 'tests/b196_format_string_round/B196Main.bas'
+    if (-not (Test-Path -LiteralPath $fsMain)) { $viol += 'R17 夹具 B196Main.bas 不在' }
+    else {
+        $fsTxt = Get-Content -LiteralPath $fsMain -Raw -Encoding UTF8
+        foreach ($w in @('F1', 'F8', 'F9', 'F11')) {
+            if ($fsTxt -notmatch ('"' + $w + '"')) { $viol += ('R17 夹具缺证人 ' + $w) }
+        }
+    }
+}
+
 Write-Host ('census: table=' + $tableNames.Count + ' rtlSlot=' + $rtlSlot.Keys.Count +
             ' rtlPtr=' + $rtlPtr.Keys.Count + ' rtlMacro=' + $rtlMacro.Keys.Count +
             ' emittedNames=' + $emitted.Keys.Count +
@@ -224,5 +386,6 @@ if ($viol.Count -gt 0) {
     Write-Host ('FAIL builtin_slot_returns: ' + $viol.Count + ' 条违规 —— 修法是把表与 RTL 对账 (补名/撤名), 不是往白名单里加名字; 真要走例外请连带写清理由并重跑 §B146 那把 400 份 A/B')
     exit 1
 }
-Write-Host 'PASS builtin_slot_returns (R1..R12)'
+Write-Host 'PASS builtin_slot_returns (R1..R17)'
 exit 0
+

@@ -18,9 +18,15 @@ Sub Main()
     sPing = gObj.Ping()
     Debug.Print "B446-ping=" & sPing
 
+    ' §11.282 (第三百刀): 静态 Object 变量上的成员调用现在先过 vb6_ObjectRequireSet
+    ' （Nothing ⇒ 91），与真机 P338 M09 同档 —— 所以这一发**不再**进晚绑定、不落 miss。
+    ' 负控改由变体槽承担：Empty 变体经 vb6_VariantToObject 交回 NULL，仍走进
+    ' vb6_ComCall(NULL, …) ⇒ 恰好 1 声 miss（护栏本身仍然被证明能响）。
     Dim z As Object
     On Error Resume Next
     z.Ping()
+    Dim vz As Variant
+    vz.Ping()
     On Error GoTo 0
     Debug.Print "B446-DONE"
 End Sub

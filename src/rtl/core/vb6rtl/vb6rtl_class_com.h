@@ -128,6 +128,9 @@ void* vb6_ComCall(void* disp, const wchar_t* methodName,
 void* vb6_ComCallByDispid(void* disp, int32_t dispid,
                          void* args, int32_t argc);
 void* vb6_ComGetProp(void* disp, const wchar_t* propName);
+/* C30-9: 默认成员**值** (DISPID_VALUE)。生成码与 RTL 各 include 一份头 —— 这份给
+ * vb6rtl_format.c 的 vb6_Format 用 (对象当标量 ⇒ 取默认成员，以前交空串)。 */
+void* vb6_ComGetDefaultValue(void* disp);
 void vb6_ComSetProp(void* disp, const wchar_t* propName, void* value);
 void vb6_ComSetPropArg(void* disp, const wchar_t* propName, void** args, int32_t argc, void* value);
 void vb6_ComSetRef(void* disp, const wchar_t* propName, void* objRef);
@@ -170,6 +173,9 @@ wchar_t* vb6_ComCallBSTR(void* disp, const wchar_t* methodName,
                          void* args, int32_t argc);
 int32_t vb6_ComCallInt(void* disp, const wchar_t* methodName,
                        void* args, int32_t argc);
+// C30-11 后记: COM方法调用→VB6 Boolean (-1/0; 与 ComCallInt 同一发调用, 只为分档)
+int32_t vb6_ComCallBool(void* disp, const wchar_t* methodName,
+                        void* args, int32_t argc);
 double vb6_ComCallDouble(void* disp, const wchar_t* methodName,
                          void* args, int32_t argc);
 // Fix 140: COM调用结果→Byte() 数组. 结果持 BSTR 时按 VB6 语义转字节数组
@@ -191,6 +197,12 @@ vb6_VARIANT vb6_VariantFromComResult(void* variant_ptr);
 // Do Until / Loop While / Loop Until / While Wend 那七站)。交回来的是堆上一枚 VARIANT 的
 // 指针 —— 按档读回真值, 连那一枚堆块一起收回; 从前发码把指针本身当条件, 恒真。
 int16_t vb6_ComResultToBool(void* variant_ptr);
+// 第三百六十八刀: IIf 的条件位 —— VB6 的 `Expression As Boolean` 按静态类型转, 不是 If/While
+// 的真假站。对象 → 13 (空对象 91), 字符串 → "True"/"False"/整串数值, 其余 13。
+// 真机表见 vb6rtl_com.c 实现处注释。
+int16_t vb6_IIfCondObj(void* p);
+int16_t vb6_IIfCondStr(const wchar_t* s);
+int16_t vb6_IIfCondVar(void* variant_ptr);
 // 账 #305 第二百四十七刀: 晚绑定调用的结果当 `Not` 的操作数用 (真值位与值位共用这一枚)。
 // 从前发码把指针截成 int32 再取反 = 恒非零 ⇒ 「在场的键」那一头全答反。
 int32_t vb6_ComResultToNot(void* variant_ptr);

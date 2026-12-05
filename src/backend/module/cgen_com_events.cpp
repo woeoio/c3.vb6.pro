@@ -197,6 +197,16 @@ void CCodeGen::visit(RaiseEventStmt& node) {
             if (pCType == "vb6_VARIANT") {
                 argVal = "vb6_VariantFromValue(" + argVal + ")";
             }
+            // 账 §11.297: 事件形参声明为 String (C 侧 BSTR) 而实参是一枚**变异槽**时，
+            // 要先字符串化 —— vb6_VARIANT 直接喂 BSTR 形参就是 C2440。
+            // 实测 filterList `ucFilterList.ctl:1669 RaiseEvent OnCustomFilter(cf, txtFilter)`
+            // （事件声明 `ByVal prefix As String, ByVal fullFilter As String`，cf 是无型局部）。
+            else if (pCType == "BSTR"
+                     && (isVariantSlot(argVal, node.args[i].get())
+                         || inferExprType(*node.args[i]) == Vb6Type::Variant)) {
+                // ⚠ 必须把 AST 一起交上去：`cf` 这种**无型局部/形参**在发码文本上看不出是槽。
+                argVal = "vb6_VariantToString(" + argVal + ")";
+            }
             // Fix 228: 事件形参声明为**项目类** (Fix 084k 的口径: mapTypeRef → vb6_cls_X*,
             // 回调 typedef 用真实类指针) 而实参在 C 层是 **VARIANT 值** (后期绑定属性读 /
             // 集合 .Item(i) 的结果, 形如 vb6_VariantFromComResult(vb6_ComCall(…, L"Item", …)))

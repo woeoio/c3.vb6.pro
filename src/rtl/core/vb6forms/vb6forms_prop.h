@@ -90,6 +90,9 @@ void vb6_GeomCacheWrite(void* hwnd, int slot, int value, int32_t mode);
 int  vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, int fallback);
 // Fix 162a: obj.Move l[,t[,w[,h]]] —— twips 进; mask 位 1=L 2=T 4=W 8=H, 缺失位不变
 void vb6_ControlMove(void* hwnd, double l, double t, double w, double h, int mask);
+// 账 (prjNewAniGif): 工程内 UserControl **实例** 作 `With` 目标时的 `.Move`
+// (容器 Extender 方法, .ctl 类里没有) —— 四个位置参数全给, 内部按 mask=15 落地。
+void vb6_UCInstMove(void* hwnd, double l, double t, double w, double h);
 // `obj.ZOrder [position]` —— 控件/窗体语言级方法, 0=置顶(缺省) 1=置底。
 // 与 vb6_FormZOrder 同一口径 (SetWindowPos, 不激活/不移动/不改尺寸); 入参可以是
 // OCX 控件对象 (vb6_hwnd_<name>), 内部换回该控件在窗体里的顶层代表窗。
@@ -122,6 +125,12 @@ void vb6_SetControlFontUnderline(void* hwnd, int underline);
 // FontStrikethrough
 int vb6_GetControlFontStrikethrough(void* hwnd);
 void vb6_SetControlFontStrikethrough(void* hwnd, int strike);
+
+/* 第三百六十三刀: 窗口销毁时回收「我们给它存的那张」字体。
+   每枚控件建窗时都造一份自己的 HFONT（不能共享，见 vb6forms.c 那段注释），
+   而删除只发生在「换字体」那一站 ⇒ 反复 Load/Unload 每轮漏一枚 GDI 字体句柄，
+   几千轮后 CreateFontIndirectW 失败 → 退回 stock DEFAULT_GUI_FONT（Segoe UI 9pt）。 */
+void vb6_ControlFontsReleaseTree(void* rootHwnd);
 
 // P13.2: ForeColor/BackColor (all visible controls)
 // getter/setter 存的、读的恒是 **VB6 Long 原值** (0x00BBGGRR；系统色 = 0x80000000|n 的

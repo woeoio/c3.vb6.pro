@@ -103,6 +103,12 @@
     void emitVariantSlotAssign(const std::string& target, Expr* rhs,
                                const std::string& value, bool udtFieldSlot);
 
+    // §11.285 (第三百零三刀，续): 裸对象变量 / `Nothing` 字面量进 Variant 槽的**唯一出口** ——
+    // 直接赋值那一站与 With 块的类字段槽（cgen_assign_prop_write.inc:923）共用它。
+    // 答 true = 已发码（vb6_ObjectBareVariant）；false = 不是这一形，调用方走原路。
+    bool emitObjectBareVariant285(const std::string& target, const Expr* rhs,
+                                  const std::string& value);
+
     // 账 #305 §B164 形⑤ 站③ (第一百八十四刀): 「这一发赋值的目标是不是一枚 Variant 槽」——
     // AssignmentStmt 与 LetStmt 两站共用这一位主人 (原先只在 AssignmentStmt 里内联了一份)。
     // 判据依序 = 裸名/本模块类成员表 / 目标标识符名 / `VB6_SA_*(vb6_VARIANT, …)` 下标宏 /
@@ -166,7 +172,16 @@
     // 逐字节回退到 vb6_VariantFromValue(原样) —— 非布尔路径的生成码不变.
     // expr 允许为 nullptr (该位置没有 AST 实参, 如命名实参) → 按原样装箱.
     std::string boxToVariant(Expr* expr, const std::string& cExpr) const;
-
+    // 账 §11.181 (第一百九十八刀): Date 数组的**元素**装进 Variant —— 元素在 C 侧是 double,
+    // _Generic 只能答 VT_R8; 这一问按声明档把标签补成 VT_DATE。认不出就交空串。
+    std::string dateElemVariantBox(const Expr* expr, const std::string& cExpr) const;
+    // C30-10 第三十二刀: 「这枚节点在 VB6 里是 Integer 档 (VarType 2)」——与装箱权威
+    // boxToVariant 同一份判据 (字面量 / `As Integer` 变量两形)。两位调用者:
+    // wrapVariantValue 的 `case Long` (它不能把这档抢去装 VT_I4) 与 boxToVariant 自己。
+    bool isNarrowIntExpr(const Expr* e) const;
+    // C30-10 第三十五刀: 「这枚**内置函数**在 VB6 里返回 Integer、而 C 侧一个 int32_t」那条问。
+    // 数据在 cgen_builtin_return_type_table.inc 的 builtinReturnsVbInteger（只喂装箱站）。
+    bool builtinReturnsVbIntegerName(const std::string& name) const;
     // VB6标识符 → C全局函数名
     // 本模块: vb6_<ProcName>
     // 跨模块(外部): vb6_<ModuleName>_<ProcName>
@@ -378,6 +393,12 @@
     void trackIvrefLocalForRelease(const std::string& cName);  // B05: 登记局部接口变量
     // 账 #305 §B218 (甲) 腿④: 工程类那一档的登记入口 + 两档共用的那条夹
     void trackClassSlotForRelease(const std::string& cName, const std::string& clsName);
+    // 账 #305 §11.109 (第一百二十七刀): 腿④ 的第四档 —— 局部 `As Object` (C 侧 void*)。
+    // 出口那一发是 vb6_ReleaseObject((void**)&x): 包装器/真 IDispatch 退一轮, 裸工程实例
+    // 与 HWND 由 Fix 191 那道判据拦下 (只清槽)。循环变量 (For Each) 与地址交出去过的那
+    // 两格由 dropLateObjSlotRelease 撤登 (无对价的退)。
+    void trackLateObjSlotForRelease(const std::string& cName);
+    void dropLateObjSlotRelease(const std::string& expr);
     // 账 #305 §B218 (甲) 腿④ 第二道夹: 这一格的地址交给了外部 Declare ⇒ 出口不放手 (只撤类档)。
     void dropClassSlotRelease(const std::string& expr);
     // 第一百五十二刀: arrayName 非空 = 第三档「数组载体」(clsName 那一格空着不用)。
@@ -579,6 +600,19 @@
     // M22: 将非BSTR表达式包装为BSTR (用于字符串连接运算)
     std::string wrapToBSTR(const std::string& expr, Expr& node);
 
+    // §11.225 (第二百四十三刀): `&` 的操作数「能不能是 Null」。
+    // 只认两位主人: LiteralKind::Null 字面量、静态档 Variant（排除 knownBstrVars_ ——
+    // 那是 inferExprType 对未知符号的回退，不是真的 Variant）。Empty 不是 Null：
+    // 它在 `&` 里恒当空串，永远不会让结果变 Null（真机 B6 `Empty & Empty` ⇒ ""）。
+    bool concatOperandCanBeNull(const Expr& e) const;
+    // §11.225: 能是 Null 的那一侧的折算文本 —— 走 vb6_AmpStr（Null⇒NULL、Empty⇒""），
+    // 不走过 wrapToBSTR：后者对 Null 是 94（String 形参口径），`&` 恰好相反。
+    std::string concatOperandToBSTR(const std::string& expr, Expr& node);
+
+    // §11.226 (第二百四十四刀): `+` 是否会走 Variant 加法出口 (vb6_VarAddV)。
+    // 唯一主人：发码站 (cgen_expr_binary.cpp) 与 inferExprType 各问一次，两边同源。
+    bool addNeedsVarArith226(const Expr& e) const;
+
     // B11 第三批: Print # / Write # 的**单项文本**出口 (按真 VB6 实测字节)。
     // writeMode=false → " " + CStr + " " (Print #); true → Str 去前导 0/空格 (Write #)。
     // 返回的 C 表达式是 BSTR; 类型判不准时回退旧数值路径 (vb6_Str(int32_t))。
@@ -702,6 +736,8 @@
     // C29-SL-h: Slider 的创建样式位（TBS_AUTOTICKS / TBS_VERT / TickStyle 那三位）。
     // 顶层与容器子控件两条创建路各自都要它，所以单独一处折算、两处调用（账 #83）。
     long sliderStyleBits(const FrmControl& ctrl) const;
+    // C30-UD-a: UpDown 的创建样式位（UDS_*），同样两条创建路共用。
+    long updownStyleBits(const FrmControl& ctrl) const;
 
     // C29-SL-l（账 #143）: 控件的**零实参方法**（`SetFocus` / Slider 的 `ClearSel` 这一族）。
     // 一形带括号（走表达式路）、一形不带（走语句路），两条码头都调这两个函数，
@@ -766,6 +802,9 @@
     // Frame 内读回 0/100/0/1/20/0 = 原生默认档）。抽出来两条创建路共用，hwndExpr 由调用方给
     // （顶层那趟自己算槽、子控件那趟用 childHwndRead）。
     void emitSliderDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr);
+    // C30-UD-a: UpDown 的设计期值面（Min/Max/Value/Increment/Wrap/Alignment/Orientation/
+    // SyncBuddy/BuddyControl）—— 与 Slider 同一条口径，两条创建路调同一个出口。
+    void emitUpDownDesignTimeInit(const FrmControl& ctrl, const std::string& hwndExpr);
 
     // VB6 PictureBox/Image 的 STATIC 控件不显示 Caption (标题在创建时应清空)。
     bool controlTypeClearsCaption(const FrmControl& ctrl) const;
@@ -827,6 +866,10 @@
     // ai/030 续 (§性能): 上面那枚是按节点缓存的薄包装, 真身在这里。缓存 epoch 由
     // bumpInferEpoch 推进 (过程入口 / emitStmtList 的语句边界), 见 cgen_util_type.cpp。
     Vb6Type inferExprTypeImpl(Expr& expr) const;
+    // 账 #305 §11.157 (第一百七十四刀): 数组元素读的**声明元素档**只问 Boolean 这一格
+    // (拼串站要用它把 VB6 的 "True"/"False" 保住)。证据与窄化站同源:
+    // arrayElemTypes_ / inferUdtFieldVb6Type —— 不新开第二张表。
+    bool arrayElemIsDeclaredBoolean(const IndexOrCallExpr& call) const;
     static void bumpInferEpoch();
 
     // 账 #305 第311刀: 「一条 Select Case 的 Case 标签落在哪一档」的**唯一**回答处
@@ -846,6 +889,21 @@
     // 只在右值类型**可能**超出目标范围时套; 同宽/更窄的右值套上去是恒真的噪声。
     // 目标的窄整型档由下面那条出口答 (账 #261 起不再是"只认裸标识符")。
     std::string narrowCheckAssign(Expr* target, Expr* value, const std::string& cValue) const;
+    // 账 #305 §11.158 (第一百七十五刀): Currency 赋值圈的**唯一**出口。
+    // Assignment 与 Let 两条语句站共用它 (VB6 的 Currency 是定点 4 位, C3 用 double 承载)。
+    std::string currencyAssignWrap(Expr* target, const std::string& cValue,
+                                   const Expr* rhs = nullptr) const;
+    // 账 #305 §11.160 (第一百七十七刀): **ByVal Currency 形参**的调用点折数出口。
+    // VB6 把实参交给 ByVal Currency 形参时先折到 4 位 (探针 .temp/k177p 的 A1..A6 /
+    // B1/B2/E1: 真 VB6 交 1.2346, 改前我们交 1.234567)。只圈 ByVal 那一形 ——
+    // ByRef 交的是地址, 折数发生在被调方的赋值站 (H1 两边相同)。
+    std::string currencyByValArgWrap(Expr* arg, const std::string& cValue,
+                                     Vb6Type paramType, bool isByVal) const;
+    // 账 #305 §11.161 (第一百七十八刀): **Currency 变量的身份**在装箱站的唯一出口。
+    // VB6 里 `Dim c As Currency: v = c` 得到 VT_CY(6)，而 Currency 在 C 侧就是 double，
+    // inferExprType/_Generic 都只能答 VT_R8(5)。判据只问 knownCurrencyVars_（与赋值站、
+    // 实参折数站同一张表）；不认成员/数组元素/运算结果（各自在册）。
+    std::string currencyVariantBox(Expr* expr, const std::string& cExpr) const;
 
     // 账 #261 (§B77②): 「这枚左值是哪档窄整型」的**唯一**回答处 —— 标量标识符、
     // UDT 字段 (含 With 成员、数组元素身上的字段)、本模块数组的元素三形都问这里。
@@ -900,12 +958,75 @@
     //   按位置 0 的严格前缀认, 不剥外层括号 —— 剥了就分不清「一整发裸调用」和「(裸调用 & 裸调用)」
     //   那种已经折过的式子, 后者交进真值出口会把整只式子当槽读。
     bool cExprIsBareComResult(const std::string& cExpr) const;
+// 第394格: 对象出口 `vb6_ComCallObject(...)` 只交 IDispatch* —— 方法实际答标量时
+// (实测 cToolsStr.IsEmptyEx 答 VT_BOOL) 它恒交 NULL。用在**标量上下文**时换主 VARIANT
+// 出口：两者形参完全同形 (disp, name, args, argc)，只换函数名，尾巴逐字不动。
+// 换不了（不是这个前缀）返回空串。
+std::string comCallObjectToVariant(const std::string& cExpr) const;
 
     // 账 #305 第二百四十四刀: 「把这条 C 表达式折成 VB6 的真值测试」的唯一主人 —— 条件那一族
     //   七站 (If / ElseIf / Do While / Do Until / Loop While / Loop Until / While Wend) 都问它。
     //   裸晚绑定调用走 vb6_ComResultToBool; 整只槽走 vb6_VariantToBool (Fix 090ag 那条老答案,
     //   逐字沿用); 其余原样交回。
     std::string conditionTruthExpr(const std::string& cExpr, Expr* cond) const;
+
+    // §11.277 (第二百九十五刀): 「这枚表达式是不是**静态 Object 变量**」的唯一判据。
+    //   三道否决（都是实测撞过的）：变体槽/布尔/字符串三张 per-过程 表先否决；
+    //   文本必须是这个变量本身（`If Err Then` 的 cond 文本是 `vb6_ErrNumber()`，
+    //   按名字认会把它当对象站）；最后先问符号表类型（`Vb6Type::Object`），
+    //   查不到声明才退回名表。
+    bool isStaticObjectVarExpr(const Expr* e, const std::string& cExpr = std::string()) const;
+    // §11.280 (第二百九十八刀): 同一道判据的**严格版** —— 本作用域（当前过程）先问，
+    // 命中就以它为准（`New_Value As Long` 这类同名参数立刻否决），不命中才问模块级。
+    // 带类型 COM 变量（knownTypedComVars_）不算 —— 那一族在语料里大量出现，没量过。
+    bool isStaticObjectVarExact(const Expr* e, const std::string& cExpr = std::string()) const;
+    // §11.281 (第二百九十九刀): 对象值站的**非裸变量**槽 —— 真机 P334 的三种形：
+    //   ① `Abs(a(0))`，a 是 `Dim a(1) As Object`：Nothing ⇒ 91、活 ⇒ 450，目标不动；
+    //   ② `Abs(GetObj())`，过程返 `As Object`：同上两档；
+    //   ③ 裸变量本身（§11.279/§11.280 已接）。
+    // `o.Count` 那一形**不在这里**：成员读先走 COM 取值，读回的 Variant 再进 Abs
+    //（真机 E01 `Abs(lObj.Count)` = 0 且无错）。
+    bool isObjectValueSlot(const Expr* e, const std::string& cExpr = std::string()) const;
+
+    // §11.255 (第二百七十三刀): 「这枚右值是不是**可能为 Null** 的比较/逻辑表达式」的
+    //   唯一装箱入口。命中则交回 vb6_VARIANT 表达式（比较站/逻辑站那两枚既有守卫），
+    //   否则空串 —— 调用方原样发码。只问守卫，不另立第二份判据。
+    std::string nullGuardBoxV255(const ASTNode* valueNode, const std::string& cExpr) const;
+
+    // 第一百零一刀 (§11.79): 「这一枚节点本身是不是晚绑定成员读/调用」—— 判据与第九十八/
+    //   九十九/一百刀同一枚：接收者按**链根**判（晚绑定 Object 变量），排除控件数组 /
+    //   伪宿主 / Me / 同工程函数名。条件位那一族（If / ElseIf / Do While / While Wend）问它。
+    bool lateBoundComReadExpr(Expr* e) const;
+    // 同一判据的**树**版：这棵表达式里有没有任何一枚晚绑定成员读。
+    bool exprHasLateBoundComRead(Expr* e) const;
+    // 第一百九十一刀 (§11.174): 「这枚表达式求值时可能 raise」—— 语句位置调用的实参
+    //   守卫开闸判据。第一百零二刀只认晚绑定 COM 读，普通过程调用 / 内建 / 除零没有
+    //   开闸，于是真机 A7/A8 的「坏实参之后不求值、被调方不进入」在 C3 里不成立。
+    //   判据取**保守的宽**：树里有调用（用户过程 / 内建 / 方法 / 下标）或除零算符即真。
+    bool exprCanRaiseStmt(Expr* e) const;
+    // §11.248: 右值树里是否有本语句直接 raise 的内建/算符；显式 Let 复用同一守卫。
+    bool exprCanRaiseDirect(Expr* e) const;
+    // 第二百三十一刀 (§11.214): 「变体目标这一句的右值可能 raise」—— 比 exprCanRaiseStmt
+    //   宽一档：任何算术算符（Add/Sub/Mul 也算）在**整只变体槽**参与时都会先做数值提取，
+    //   而那次提取会 raise（真机 .temp/k225p/P325 W7: `w = v + 1`，v="x" ⇒ 13 且目标不动）。
+    //   只给「Variant 目标赋值」那一站用；语句实参那一族仍走 exprCanRaiseStmt，
+    //   两者不合并（合并会把第一百九十一刀已量的格重新洗一遍）。
+    bool exprCanRaiseVariantStore(Expr* e) const;
+    // 第一百九十二刀 (§11.175): 赋值站的「右值里有一次**必然爬出被调方**的 raise 调用」。
+    //   与 exprCanRaiseStmt 的区别 = 被调方自带 On Error 与否（真机 D2/D10 两个反例）。
+    bool exprCallsUnprotectedProc(Expr* e) const;
+    // 第一百九十三刀 (§11.176): 过程体里有没有 `On Error Resume Next`。
+    bool hasResumeNextInStmts(StmtList& stmts) const;
+    // 第一百九十二刀: 建 procHasErrHandler_（本模块过程 → 是否自带 On Error）。
+    void scanProcErrHandlers(Module& module);
+    // 第一百零一刀 (§11.79): 条件位收口 —— 条件里含晚绑定读时，先发一行序号捕获，
+    // 再把条件表达式折成 vb6_CondIfErr(<序号>, (<cond>))：求完序号变了就按真。
+    // 真机 H1–H5: 单行 If / 多行 If 块 / ElseIf / Do While 的条件报 438 之后那一支都执行。
+    // 不含晚绑定读的条件**逐字节不变**（直接交回 cExpr）。
+    std::string guardCondLateRead(const std::string& cExpr, Expr* cond);
+    // 第一百零三刀 (§11.81): 取反站 / 后测站的条件守卫 —— 报错 ⇒ 条件按假
+    // （真机 J 族：前测不进退出、后测两站出循环）。
+    std::string guardCondLateReadNoErr(const std::string& cExpr, Expr* cond);
 
     // 账 #305 §B171 (第六十二刀): 「这一枚 C 文本是不是**类字段里那枚 Variant 槽的读**」——
     // cExprIsVariant 的一条来源, 单独成一枚是因为它是**唯一可寻址**的那一档: 装箱站对
@@ -928,7 +1049,8 @@
     // InStr(h.PV, …) 把整只 vb6_VARIANT 递给 BSTR 形参 = C2440, 两台都没 exe。
     std::string classFieldReadExpr(const std::string& objC, const std::string& clsName,
                                    const std::string& memberName, bool isVoidPtr,
-                                   const std::string& markerLabel) const;
+                                   const std::string& markerLabel,
+                                   bool lazyAsNew = false) const;
 
     // 账 #305 §B174 (第六十五刀): 「数值实参交进 VB 的字符串形参 ⇒ 按 VB6 的隐式 CStr 折」这一条
     // 规则的三个问句, 各一处答案, 站点只有一位 (Fix 175, cgen_expr_call_arg_emit.inc):
@@ -1012,6 +1134,23 @@
     // 旧名只是既有站点的投影, 判据各只有一份 (定义见 cgen_util_type.cpp)。
     bool isVariantType(const Expr* e) const;
     bool isVariantSlot(const std::string& text, const Expr* ast) const;
+    // 账 042: COM 接收者位置的 Variant 槽 → 对象指针。
+    // `(*rs)` / `rs` / `me->x` 是整只 vb6_VARIANT, 而 vb6_ComGetObjectProp /
+    // ComCallObject / ComGetProp / ComCall 收的是 IDispatch* (void*) —— 直接发就是
+    // C2172「实参不是指针」(filterList 的 `rs.Fields.Count` / `rs.EOF` 整条链)。
+    // 答非空 = 要套的 `vb6_VariantToObjectVal(...)` 整串; 原样返回 = 不动。
+    std::string variantReceiverToObject(const std::string& objExpr) const;
+    // 账 #305 §B219 (第七十一刀): 「这发 Len/Trim/LTrim/RTrim/UCase/LCase 要不要改道到
+    // 变体位」的唯一判据 —— 发码站 (cgen_expr_call_arg_variant.inc) 与类型 oracle
+    // (inferExprTypeImpl 的 IndexOrCallExpr 分支) **共用**同一条: 两边要么同时改道、要么
+    // 同时不改。不同步的代价是 C2440 或静默错值 (账 §B147 那条方向性教训)。
+    // 答非空 = 该发的 C 名 (vb6_LenV 等); 空 = 不改道。
+    std::string nullFamilyVExitCName(const IndexOrCallExpr& call) const;
+    // §11.262 (第二百八十刀): `Like` 的操作数里「可能是 Null」的那一枚。
+    //   真机 P296: A1/A2/A3 三形 `Null/0`；A6/A7 落条件位当假、A5 落 Boolean 目标报 94、
+    //   A8 的 `Not (...)` 仍是 Null。判据只这一处，发码站 (cgen_expr_binary.cpp 的 Like 那一支)
+    //   与类型 oracle (inferExprType 的 BinaryExpr 分支) 共用 —— 两边不同步就是 C2440 或静默错值。
+    bool likeOperandMayNull(const Expr* e) const;
     bool isSafeArrayCarrier(const std::string& text) const;
 
     // <vbeclipse>: 装箱权威用它判断"这个 C 表达式顶层已经是 vb6_VARIANT 了"。
@@ -1151,6 +1290,11 @@
     // 用于在函数调用参数生成时插入类型转换 (VARIANT→具体, 具体→VARIANT).
     static std::string getRuntimeParamCType(const std::string& funcName, size_t paramIdx);
 
+    // §11.265 (第二百八十三刀): 「串实参交进**数值**形参」的唯一折算站。
+    // 两位主人共用: ① 工程内过程 (Fix 431); ② 内置函数的数值槽 (本刀)。
+    // 返回 true = 已改写 argVal; allowDate=false 时 Date 档不动 (日期位另有 §B207 那一站)。
+    bool stringArgToNumericBridge(Vb6Type formal, std::string& argVal, bool allowDate) const;
+
     // ---- AST辅助 ----
     // 检测语句列表中是否包含GoSubStmt
     bool hasGoSubInStmts(StmtList& stmts) const;
@@ -1158,6 +1302,11 @@
     bool hasOnErrorInStmts(StmtList& stmts) const;
     // P14.1.2: 检测语句列表中是否包含Resume/Resume Next
     bool hasResumeInStmts(StmtList& stmts) const;
+    // 账 #305 §11.119 (第一百三十九刀): 活载体名册的槽数上界 (= 过程体里 With 语句条数, 递归)。
+    int countWithStmts(StmtList& stmts) const;
+    // §11.116 五 (第一百四十一刀): 标签 → With 层深 (见 cgen_util_scan.cpp 里的实现)。
+    void collectLabelWithDepth(StmtList& stmts, int depth,
+                               std::unordered_map<std::string, int>& out);
     // Bug #1 fix (082h): 预扫描语句中的UBound/LBound(arr,N>1)收集ND数组名
     void scanNDArraysInStmts(StmtList& stmts);
     void scanNDArraysInExpr(Expr& expr);
@@ -1206,6 +1355,12 @@
     // Fix 093b: 跨模块同名模块级变量集合(小写), 本体归 driver 所有
     const std::unordered_set<std::string>* staticModuleVarNames_ = nullptr;
 
+    // 富贵竹 FIX-004 (账 #610 第340刀): 跨模块同名模块级变量集合(小写, **不分 access**),
+    // 本体归 driver 所有。命中且本模块的副本非 Public 时, 定义改用影子名并补一条
+    // #define 宏把本模块全部裸名引用换绑到自家副本 (VB6「模块内 Dim 遮蔽全局」语义),
+    // 同时避开本 TU include 进来的 extern 声明与自家 static 定义的 C2370/C2369。
+    const std::unordered_set<std::string>* shadowModuleVarNames_ = nullptr;
+
     // Fix 093b: WithEvents 事件包装函数名 (带模块前缀).
     // 不同模块里的同名 WithEvents 变量 (如各处的 m_ListenSocket / m_socket) 会生成
     // 同名包装函数 → LNK2005; 包装函数只在本模块内使用 (sink 是 Set 处的函数内
@@ -1224,7 +1379,26 @@
 
     // 账 #305 §B224 第二半 (第二百三十九刀): 「这枚实参该不该按引用发」(空 = 按值)。
     // 口径见实现处注释: 简单 lvalue + 数值/布尔五档, 按 C 存储宽度选 VT_BYREF|<型>。
-    std::string comByRefArgExpr(Expr& expr, const std::string& argText);
+    // allowVariantRef: 富贵竹 FIX-011 (账 #610 第341刀) —— 只在早绑定已知签名且
+    // 该形参非 ByVal 的调用点开启; 晚绑定无签名一路保持按值 (保守, 不把入参变可写)。
+    // packFn: 账 #305 §11.144 (第一百六十二刀) —— 调用点已经把这块实参的打包器算出来了，
+    // 成员访问那一形只能靠它说话（发射文本里只有字段名、没有型）。
+    std::string comByRefArgExpr(Expr& expr, const std::string& argText,
+                                bool allowVariantRef = false);
+    // 账 #305 §11.147/§11.148: 「属性读当 ByRef 实参」的读-改-写 —— 唯一一位主人。
+    // 成立就往两条登记道里写 (addPending = 调用前拷临时量 / addPostLine = 调用后经 Let 写回)，
+    // 交回临时量名与属性型；不成立交回 false，调用点维持原形。
+    // 晚绑定实参 (comByRefArgExpr) 与早绑定实参 (复合字面量那一族) 问同一句。
+    bool comPropReadWriteArg(Expr& expr, const std::string& argText,
+                             Vb6Type& outVt, std::string& outVar,
+                             const std::string& wantCType = std::string(),
+                             Vb6Type wantVt = Vb6Type::Unknown);
+    // 账 #305 §11.156 (第一百七十三刀): 形参的**声明档**也递进来 —— `int16_t` 盖着
+    // Integer 与 Boolean (CStr 结果一个 "12" 一个 "True")、`double` 盖着 Date 与 Currency。
+    // 晚绑定调用点答 Unknown ⇒ 那一格不开 (本刀只接早绑定)。
+    // 账 #305 §11.145 (第一百六十三刀): 「这枚 VB 型该按哪个 *Ref 打包器发」(空 = 没有那档，按值)。
+    // 裸标识符 / 数组元素 / 类字段 三处共用它 —— 配对表只住 cgen_util_com.cpp 一处。
+    std::string comByRefPackFnForVbType(Vb6Type vt) const;
 
     // 账 #256: 「这枚裸控件名会不会被折成默认属性读数、折出来是什么 VB 型」只此一处回答。
     // 两个消费点共用它：标识符发码那条路拿 readFn/prop/ctrlType 去发 `readFn(句柄)`，
@@ -1284,7 +1458,14 @@
     // Scripting.Dictionary), ProgID 仍解析到引用库的实现 → 拿到的对象缺少工程类
     // 自有成员 → DISP_E_MEMBERNOTFOUND. 此时改为直接创建工程类实例, 再经
     // vb6_ComPackVB6InstanceRaw 包装成真 IDispatch (与 ExeComBridge 03 同一通路).
-    std::string comNewExprFor(const Symbol* comSym);
+    std::string comNewExprFor(const Symbol* comSym) const;
+
+    // C30-9: `As New <COM 类>` 的建对象表达式（优先级：工程类实现 > coclass CLSID > ProgID）。
+    // 为什么要中间那一档：实测本机 32 位视图里 `ADODB.Connection(.6.0)` / `ADODB.Recordset`
+    // 的 **ProgID 压根没注册**，只有 CLSID 与 msado15.dll；VB6 因为拿 typelib 的 CLSID
+    // 直接 CoCreateInstance 所以能登，我方按 ProgID 查 ⇒ CLSIDFromProgID 失败
+    // ⇒ 未处理错误 #340（探针 loginprobe 实测 rc=340）⇒ conn 恒 NULL。
+    std::string comNewObjectExpr(const Symbol* comSym) const;
 
     // P25: 解析COM标记为类型化属性取值, 用于COM调用参数打包
     // 当isComMarker_为true时调用, 根据packFnHint选择ComGetObjectProp/GetIntProp/GetStringProp等
@@ -1339,10 +1520,26 @@
     };
     ComSigView comSigViewOf(const Symbol* comSym, const std::string& memberName) const;
 
+    // C30-11 后记: 「这枚 COM 成员的返回类型是不是 Boolean」—— 只问返回类型的那一粒，
+    // 不把签名/形参交出去。**_这里也只是转调 comSigViewOf**（C4 口径：comMethods
+    // 只许那一个出口读，静态普查 check_com_prop_type_authority.ps1 把这条钉死）。
+    // inferExprType 那一站要它: 以前前期绑定的 Boolean 返回一律答 Variant ⇒ 装箱成
+    // VT_I4(-1)、CStr 答 "-1"，而 VB6 是 Variant(Boolean)、答 "True"。
+    bool comMemberReturnsBoolean(const Symbol* comSym, const std::string& memberName) const;
+
     // 属性 getter 的类型化解包表达式（哨兵 C3 的口径）：非确认的 getter ⇒ 返回空串，调用方
     // 保留自己的晚绑定路；类型未知 ⇒ 交回原生 VARIANT，绝不按上下文猜一档。
     std::string comGetterExpr(const ComSigView& sv, const std::string& objExpr,
                               const std::string& memberName) const;
+
+    // 账 #305 §11.132（第一百五十一刀）：链读**接收者**那一枚临时引用。
+    // `vb6_ComGetObjectProp(x, L"Child")` 交回的那一枚归调用方（§11.126），而被当接收者
+    // 再递一层时没人放 ⇒ 每多一层链漏一枚，中间那枚对象永不 Terminate。
+    // 这一段返回**可当接收者用**的表达式：是自有链读交回的那一枚 ⇒ 落成 `_rrvN` 并登记
+    // 语句末收回（档 3）；其余（命名变量 / 视图结构体 / 宿主伪对象 / 控件 HWND ...）原样交回。
+    // 判据与四道闸都写在定义上；**必须在所有 recognizer 都问过之后**才调 —— 提了名就把
+    // 文本里的 `L"Tabs"` / `vb6_hwnd_X` 这些线索带走了。
+    std::string hoistComRecvTemp(const std::string& objExpr);
 
     // 上面那一条的 switch 本体，**按返回类型**答（账 #305 #474: 站F 那位读者要问的就是这一问，
     // 第二处不许再抄一份档位表）。未知档 ⇒ 交回原生 VARIANT 那一发，与 comGetterExpr 同一答案。
@@ -1527,6 +1724,43 @@
     // AssignmentStmt/SetStmt 均调用 (090ae: SetStmt 原先缺失该分支 → LHS 被
     // emitExpr 生成值语义 vb6_VariantFromComResult(...) = ... → C2440).
     // 返回值: 若已识别并 emit, 返回 true; 否则 false (让调用者继续 fallback).
+    // ---- C30-2: TabStrip 集合链的**唯一判形**（读 / 写 / 类型三面共用）----
+    //
+    // 为什么要一个判形而不是三处各写一遍：读侧有三个互不相干的消费面
+    // （赋值语句 → resolveComValue、拼串/比较 → resolveComMarkerForPack、
+    //  内建函数与子过程实参 → 谁也不经过），写侧又与这三面无关，类型推断还得
+    // 单独答题。实测改前：`CStr(TabStrip1.SelectedItem.Index)` 与
+    // `ShowPage TabStrip1.SelectedItem.Index` 这两形一条 resolver 都不经过，直接
+    // 发成 `vb6_ComGetProp(vb6_ComGetObjectProp(hwnd, L"SelectedItem"), L"Index")`
+    // ⇒ Run-time error 438；写侧五形全部落 `vb6_ComSetProp(…)`（假 IDispatch，静默无效）。
+    // 把形状认在 AST 上、只认一张表（knownFormControls_ 里登记为 TabStrip 的控件）
+    // ⇒ 三面不可能给出两个答案。
+    //
+    // 认形范围：
+    //   <ctrl>.Tabs.<m>          (sub="tabs", idxArg=nullptr, 只认 m=count)
+    //   <ctrl>.Tabs(a).<m>       (sub="tabs", idxArg=a)
+    //   <ctrl>.SelectedItem.<m>  (sub="selecteditem")
+    // 不认：控件数组元素（`TabsArr(0).Tabs(1).Caption`）—— 句柄槽不是标量，交回旧路。
+    struct TabChainView {
+        std::string ctrl;       // 控件源码名（用于 cIdent 出 vb6_hwnd_<名>）
+        std::string sub;        // "tabs" / "selecteditem"
+        std::string member;     // 末尾成员（小写）
+        Expr* idxArg = nullptr; // Tabs 的下标实参（可空）
+        // 控件数组元素形态（`TabsArr(0).Tabs(1).Caption`）时非空：元素下标实参。
+        // 存非 const 指针是因为读出/写入两腿都要 emitExpr 这个下标；AST 在所有调用点
+        // 本来就可改（visit(MemberAccessExpr&) 给的就是非 const 节点），故两处 const_cast
+        // 是“形状查询是只读的、但引用的是可变树”，不是写穿。
+        Expr* arrIdx = nullptr;
+    };
+    bool tabStripChainViewOf(const Expr* nodeExpr, TabChainView& v) const;
+    // 句柄文本：单枚 = `vb6_hwnd_<名>`；控件数组元素 = `vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)`。
+    // 读 / 写两条腿共用这一个出口（数组下标会 emit，故非 const）。
+    std::string tabStripHwndTextOf(TabChainView& v);
+    // 读：命中返回 true 并给出发码文本（已经是 RTL 调用，不再带 COM 标记）。
+    bool tabStripChainReadExpr(const Expr* nodeExpr, std::string& out);
+    // 写：命中就当场 emit 并返回 true（调用方 return）。
+    bool tryEmitTabStripChainWrite(Expr* targetNode, Expr* valueNode);
+
     bool tryEmitChainedComWrite(Expr* targetNode, Expr* valueNode);
 
     // Fix 011r-1: 类实例成员调用解析辅助
@@ -1541,6 +1775,14 @@
     // 返回空串表示该类中无对应方法/属性, 调用者应视为数据字段访问 (obj->member)
     std::string resolveClassMemberCall(const std::string& className,
                                        const std::string& memberName) const;
+
+    // 账 #611: `obj(args)` (obj 是有 VB_UserMemId=0 默认成员的工程类实例) 的等价
+    // callee `obj.<DefaultMember>`; 不适用则返回 nullptr。
+    // ⚠ 只**造一个新的 callee**, 不 move 原节点的任何成员 —— 同一枚 IndexOrCallExpr
+    // 会被 emitExpr 访问多次 (实参预发射 / 正式发射), 掏空它必然在
+    // cgen_expr_call_callee_withm.inc:269 对空 callee 解引用 ⇒ C0000005。
+    // 调用方拿返回值**原地替换** node.callee 即可复用显式 `.Item` 的全部读写路径。
+    ExprPtr makeClassDefaultMemberCallee(const IndexOrCallExpr& node) const;
 
     // Fix 033: 类感知方法/属性参数查找 (类符号 + memberParams 表的精确解析).
     // IndexOrCallExpr calleeParams 解析: 按 className 查找指定类的方法/属性参数表,
@@ -1779,6 +2021,16 @@
     // 空 = 真 Variant 槽, 非空 = 声明过具体类型 (Object/接口/类/UDT)。
     std::string udtFieldTypeRefNameOfTarget(const ASTNode* target) const;
 
+    // 账 #305 §11.139 (第一百五十七刀): 这段 C 文本是不是**已经交回标量**的晚绑定读?
+    //
+    // 晚绑定读口是按**目标档**发码的 (`o.V` 进 Long 目标 ⇒ vb6_ComGetIntProp，RTL 内已做
+    // VariantChangeType + VarClear，C 类型就是 int32_t)。而各种 consumer 站按**声明档**
+    // (属性声明是 Variant) 再套一层拆箱 —— 那一层的入参要的是 vb6_VARIANT ⇒ C2440。
+    // 判据只认**已经发出来的那一段文本** (与 §11.137 同一条纪律: 信发生过的事，
+    // 不信对它的描述)，且只列数值三档: 能命中这里的以前一律是 C2440，
+    // 故对今天能编译的表达式零影响。
+    static bool isScalarComReadText(const std::string& cExpr);
+
     // Fix 084o: 若 C 表达式为 Variant (字符串级检测或已知 Variant 变量), 返回
     // vb6_VariantToLong(...) 包装, 否则原样返回. 用于需要 int32_t 的上下文:
     // 整除运算符 \ 的操作数、vb6_VariantArrayGet/GetVal 的索引、For 循环 Variant
@@ -1843,6 +2095,30 @@
                                const std::string& ownerClassName,
                                const std::string& memberName,
                                MemberArrayDecl& out) const;
+    // 账 #613 (第351刀): 「With 块里那枚动态数组成员的声明档」—— owner 解析的一枚出口。
+    // 访问侧 (cgen_expr_call_callee_withm.inc) 早就有这一问 (UDT 臂 knownUdtVars_[With 临时量]
+    // → 类臂 info.className → knownClassVars_[With 临时量]), 而**分配侧**压根没有: With 成员的
+    // 键是 ".member" ⇒ 那条「按最后一个 . 切 owner/member」的腿要求 dot > 0 ⇒ 不 firing ⇒
+    // 元素档回落 Variant ⇒ 分配 16/24 字节一步、访问按声明档走 (UDT/类实例元素 ⇒ 越界写)。
+    struct WithMemberOwner {
+        bool ok = false;
+        bool ownerIsUdt = false; // **owner** 是不是 UDT (别与 decl.isUdt —— 元素是不是 UDT —— 混)
+        std::string ownerCType;   // UDT → vb6_type_X;  工程类 → 类名
+        MemberArrayDecl decl;     // 那一枚成员的声明档 (只认**动态**数组)
+    };
+    bool resolveWithMemberArrayDecl(const std::string& memberName, WithMemberOwner& out) const;
+    // 账 #613 (第351刀): 「点号链目标那枚成员的声明档」——**分配侧与访问侧共用的那一问**。
+    // 三种 owner 走同一条: ① With 成员 (键以 '.' 开头) ② 工程类实例 (o.member)
+    // ③ UDT 变量 (t.member)。今天分配侧只有 ②③ 的一半（元素档），**UDT 元素档那一格没有** ⇒
+    // `ReDim o.Big(1 To 2)` (Big() As TBig) 分配按 variant 24 字节一步、访问按 sizeof(TBig)
+    // 64 字节走 ⇒ **越界写**（With 成员那一族更狠：元素档与步长两格都落空）。
+    struct DottedMemberInfo {
+        bool ok = false;
+        bool ownerIsUdt = false;  // **owner** 是不是 UDT (元素那一档是 decl.isUdt)
+        std::string ownerCType;   // UDT → vb6_type_X;  工程类 → 类名
+        MemberArrayDecl decl;     // 那一枚成员的声明档 (只认**动态**数组)
+    };
+    bool resolveDottedMemberDecl(const std::string& lowerVar, DottedMemberInfo& out) const;
     std::string mapSaElemCType(Vb6Type type) const;
     // 从ArrayTypeRef或asType获取元素Vb6Type
     Vb6Type resolveArrayElemType(ASTNode* typeRef) const;
@@ -1918,3 +2194,7 @@
     // 递归版 (stack 防自引用); needVoidPtrWrapper 的传递闭包在 emitUdtCopyBlock 里重算。
     bool udtHasOwnedMembersR(const std::string& udtCType,
                              std::vector<std::string>& stack) const;
+    // C30-11 第六十七刀: Or/And 的 Null 真值表守卫（变体上下文两站共用）。
+    // 是成员（不是自由函数）只为一件事: 字面量那侧要问 inferExprType 才知道是不是 Boolean ——
+    // VB6 里 Null Or True 是 Boolean True，而 C 的 (int32_t)((-1)) 分不出 Boolean 与整数。
+    std::string cgNullGuardLogicV(const ASTNode* node, const std::string& cExpr) const;

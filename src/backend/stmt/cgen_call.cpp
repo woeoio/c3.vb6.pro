@@ -10,6 +10,93 @@ namespace vb6c3 {
 // --- cgen_call.cpp: 调用与数组语句生成 (Call / ReDim / Erase) ---
 
 void CCodeGen::visit(CallStmt& node) {
+    // 账 §11.291: VB 的 `PopupMenu <菜单>[, flags][, X][, Y][, bold]` 语句。
+    //
+    // 以前它只是一枚“未识别的调用” —— 发成 `PopupMenu(mnuPopup);` / `PopupMenu(me->mnuTools);`
+    // （C2065 / C2039），运行期压根没有弹出。真实语义：在鼠标位置弹出该菜单，
+    // 等用户选一项，按命令 ID 调对应的 `<菜单项>_Click`（用户取消 ⇒ 什么也不发生）。
+    // RTL 侧 = vb6_MenuTrackPopup（TrackPopupMenu + TPM_RETURNCMD）；本处负责找 HMENU 与派发。
+    if (node.callee) {
+        IdentifierExpr* pmIdent291 = nullptr;
+        std::vector<ExprPtr>* pmArgs291 = nullptr;
+        if (node.callee->kind == ASTNodeKind::IdentifierExpr) {
+            pmIdent291 = static_cast<IdentifierExpr*>(node.callee.get());
+        } else if (node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& ioc291 = static_cast<IndexOrCallExpr&>(*node.callee);
+            if (ioc291.callee && ioc291.callee->kind == ASTNodeKind::IdentifierExpr) {
+                pmIdent291 = static_cast<IdentifierExpr*>(ioc291.callee.get());
+                pmArgs291 = &ioc291.positional;
+            }
+        }
+        if (pmIdent291 && Symbol::toLower(pmIdent291->name) == "popupmenu"
+            && pmArgs291 && !pmArgs291->empty()) {
+        const ASTNode* a0 = (*pmArgs291)[0].get();
+        std::string menuName;
+        if (a0 && a0->kind == ASTNodeKind::IdentifierExpr) {
+            menuName = static_cast<const IdentifierExpr&>(*a0).name;
+        } else if (a0 && a0->kind == ASTNodeKind::MemberAccessExpr) {
+            menuName = static_cast<const MemberAccessExpr&>(*a0).memberName;
+        }
+        const std::string menuLower = Symbol::toLower(menuName);
+        std::string rootExpr;
+        if (!menuLower.empty()) {
+            auto itRoot = knownMenuItemRootExpr_.find(menuLower);
+            if (itRoot != knownMenuItemRootExpr_.end()) rootExpr = itRoot->second;
+            else if (!knownMenuRootExpr_.empty()) rootExpr = knownMenuRootExpr_;
+        }
+        if (!rootExpr.empty()) {
+            std::string popupTarget;
+            std::string ownerExpr;
+            if (isDesignerModule_) {
+                // UserControl: 菜单根本就是一枚 popup HMENU（MenuInit 建好的设计期槽）。
+                popupTarget = "(void*)(" + rootExpr + ")";
+                ownerExpr = "vb6_UC_HwndOf((void*)me)";
+            } else {
+                // 窗体: 菜单栏里的 MF_POPUP 项，按位置取子菜单。
+                int pos = 0;
+                auto posIt = knownMenuPopupPos_.find(menuLower);
+                if (posIt != knownMenuPopupPos_.end()) pos = posIt->second;
+                popupTarget = "(void*)GetSubMenu((HMENU)(" + rootExpr + "), " + std::to_string(pos) + ")";
+                ownerExpr = "(void*)" + knownMenuFormHwnd_;
+            }
+            const std::string idVar = "_pm" + std::to_string(tempCounter_++);
+            c_.emitLine("{  /* PopupMenu " + menuName + " */");
+            c_.indent();
+            c_.emitLine("int " + idVar + " = vb6_MenuTrackPopup(" + popupTarget + ", "
+                        + ownerExpr + ", -1, -1);");
+            c_.emitLine("if (" + idVar + ") {");
+            c_.indent();
+            auto itItems = knownMenuContainerItems_.find(menuLower);
+            if (itItems != knownMenuContainerItems_.end() && !itItems->second.empty()) {
+                c_.emitLine("switch (" + idVar + ") {");
+                c_.indent();
+                for (const auto& pr : itItems->second) {
+                    const std::string& itemName = pr.second;
+                    if (!symTab_.lookupModule(itemName + "_Click")) continue;
+                    c_.emitLine("case " + std::to_string(pr.first) + ":");
+                    c_.indent();
+                    if (isDesignerModule_) {
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
+                                    + "_Click((vb6_cls_" + cIdent(moduleName_) + "*)me);");
+                    } else {
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
+                                    + "_Click();");
+                    }
+                    c_.emitLine("break;");
+                    c_.dedent();
+                }
+                c_.emitLine("default: break;");
+                c_.dedent();
+                c_.emitLine("}");
+            }
+            c_.dedent();
+            c_.emitLine("}");
+            c_.dedent();
+            c_.emitLine("}");
+            return;
+        }
+        }
+    }
     if (node.callee) {
         // Fix <vbeclipse>: 无括号语句式 `Parent.<方法>` (ucSplitBar.ctl:138
         // `Parent.Refresh`) 的 callee 是**裸 MemberAccessExpr** (无实参的 paren-less
@@ -183,6 +270,19 @@ void CCodeGen::visit(CallStmt& node) {
                             };
 
                             for (size_t j = 0; j < call.positional.size(); j++) {
+                                // `Debug.Print <数组名>` 是 VB6 的**运行期 13 号** (Type mismatch):
+                                // 数组名/`A()` 整体引用在标量上下文里不求值, 真机打
+                                // "Run-time error '13': Type mismatch" 后整句中止 (没有 On Error 时)。
+                                // 以前这里按**元素档**继续往下走 (rnd 这类与内置同名的数组尤其明显) ——
+                                // `Debug.Print rnd` 发成 DebugWriteDouble((double)(rnd)), 载体指针
+                                // 转 double 直接 C2440; 元素是 String 时则是把指针当 BSTR 读。
+                                // 判据用 isWholeArrayRef (与整枚数组赋值同一主人), 不新起名单。
+                                // 整句中止: 直接 return, 后续实参不求值、末尾的换行也不发 (与
+                                // On Error Resume Next 下 VB6 的"语句中止但不退出"同形)。
+                                if (isWholeArrayRef(call.positional[j].get())) {
+                                    c_.emitLine("vb6_RaiseError(13, vb6_BSTR_FromStr(L\"Type mismatch\"));");
+                                    return;
+                                }
                                 emitExpr(*call.positional[j]);
                                 std::string val = std::move(lastExpr_);
 
@@ -199,6 +299,29 @@ void CCodeGen::visit(CallStmt& node) {
                                     if (dbgView.empty())
                                         dbgView = ivrefViewGetterReadExpr(comObjExpr_, comMemberName_, dbgLate);
                                     std::string comPropCall = dbgView.empty() ? dbgLate : std::move(dbgView);
+                                    /* 第三百六十二刀: `Debug.Print ctl.Font.Size` —— 直接量窗口,
+                                       不造字体代理。
+                                       病: 代理挂在宿主记录上, 记录回收时没人敢 free（交付的是借用
+                                       指针）⇒ 每轮 `Load/Unload` 漏 ≈210B。探针 `.temp/probe_ho/p2`
+                                       两万轮 18,992 KB, 而同工程改成赋值读（走另一条直发）只 14,672 KB。
+                                       这里只接管 Size: 它是“量字”循环的绝对主力, 且
+                                       `vb6_GetControlFontSize` 与代理由同一批主人给值
+                                       (第 361 格已验: 同一 hwnd 上两路都是 8.25)。
+                                       Name/Bold 等仍走原路 —— 它们的数据形状（BSTR 所有权 /
+                                       Boolean 文本）另有一套口径, 不在这一刀里改。 */
+                                    {
+                                        static const char kFO[] = "vb6_ComGetObjectProp(";
+                                        const size_t kFL = sizeof(kFO) - 1;
+                                        if (comObjExpr_.compare(0, kFL, kFO) == 0) {
+                                            const size_t comma = comObjExpr_.find(", L\"Font\"", kFL);
+                                            if (comma != std::string::npos && comma > kFL
+                                                && Symbol::toLower(comMemberName_) == "size") {
+                                                std::string hwnd = comObjExpr_.substr(kFL, comma - kFL);
+                                                comPropCall = "vb6_CStr(vb6_VariantFromValue((double)"
+                                                              "vb6_GetControlFontSize(" + hwnd + ")))";
+                                            }
+                                        }
+                                    }
                                     c_.emitLine("{");
                                     c_.indent();
                                     c_.emitLine("wchar_t* _dbg_com_bstr = " + comPropCall + ";");
@@ -287,6 +410,25 @@ void CCodeGen::visit(CallStmt& node) {
                                     // 改前 LongLong 局部不在任何 known 表里 (类型答 Variant),
                                     // 于是这条路也走不到; 登记之后必须补上这一档。
                                     c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrLongLong(" + val + "));");
+                                } else if (cExprIsBareComResult(val)) {
+                                    // C30-11 后记: `Debug.Print "标签"; <晚绑定调用>; "]"` ——
+                                    // 裸晚绑定出口交回的是**堆上 VARIANT\*** (void*), 以前落进
+                                    // DebugWriteLong((int32_t)(...)) 把那个指针当整数打
+                                    // (实测打出 1503978576 这种地址), VB6 打的是值的字符串形。
+                                    // 同一份源码里 `"标签"; v; "]"` (v 是 Variant 变量) 一直是对的。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_VariantToString(vb6_VariantFromComResult(" + val + ")));");
+                                } else if (val.compare(0, 17, "vb6_ComCallBool(") == 0) {
+                                    // C30-11 后记: 前期绑定 Boolean 方法返回 (-1/0 int32) ——
+                                    // VB6 打 True/False, 不是 -1/0。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrBool(" + val + "));");
+                                } else if (!comCallObjectToVariant(val).empty()) {
+                                    // 第394格: `Debug.Print ...; o.Prop.M()" —— Prop 是晚绑定属性
+                                    // GET 时方法出口是 ComCallObject（IDispatch*）。方法实际答
+                                    // 标量时它恒答 NULL，落下面那支会把指针当整数打（实测答 0）。
+                                    // 换主 VARIANT 出口，与 cExprIsBareComResult 那一支同一読法。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_VariantToString("
+                                                "vb6_VariantFromComResult("
+                                                + comCallObjectToVariant(val) + ")));");
                                 } else {
                                     // 整数/布尔值, 用DebugWriteLong输出
                                     c_.emitLine("vb6_DebugWriteLong((int32_t)(" + val + "));");
@@ -306,11 +448,82 @@ void CCodeGen::visit(CallStmt& node) {
         // Fix 015: 标记 callee 上下文, 让 visit(MemberAccessExpr) 的 Fix 015 路径
         // 把链式对象参数通过 pendingChainObj_ 交付, 而不是直接合成 func(wrappedObj)
         // (那样会让下面的 bare-call 判定 callExpr.find('(') != npos 错过 padding).
+        // 第一百零二刀 (§11.80): 语句位置的调用实参。真机 I 族（I1 gN=0 / I2 gN=1）
+        // 量到「命中即整句中止」—— 坏实参之后的不再求值、之前的照常求值、调用跳过。
+        // 逐实参提升 + 每次求值前比序号可同时满足两条；由 CallArgScope102 统一收尾。
+        struct CallArgScope102 {
+            CCodeGen* g;
+            ~CallArgScope102() {
+                g->stmtCallArgSerial_.clear();
+                g->stmtCallArgEmitted_ = false;
+                g->stmtCallArgLastRaise_ = -1;
+                g->stmtCallArgVarTemps_.clear();
+                g->comPropWrites_.clear();
+                g->comPropWriteWindow_ = false;
+            }
+        } callArgScope102_{this};
+        // 第一百九十一刀 (§11.174): 开闸条件从「实参含晚绑定 COM 读」放宽到「实参可能 raise」。
+        // 真机 A7/A8 (.temp/k191p/P217.bas) 量的口径与 §11.80 的 I 族同一条: 坏实参之后的
+        // 实参不求值、之前的恰好求值一次、被调方不进入 —— 只是暴雷源不限于晚绑定读。
+        // 改前 `Take2 FEscape(), LogTag(2)` 两个实参都求值且被调方进去了 (hits=1002 vs 真机 0)。
+        if (node.callee && node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& c102 = static_cast<IndexOrCallExpr&>(*node.callee);
+            int last102 = -1;
+            for (size_t i102 = 0; i102 < c102.positional.size(); i102++) {
+                if (c102.positional[i102]
+                    && (exprHasLateBoundComRead(c102.positional[i102].get())
+                        || exprCanRaiseStmt(c102.positional[i102].get()))) {
+                    last102 = (int)i102;
+                }
+            }
+            if (last102 >= 0) {
+                stmtCallArgLastRaise_ = last102;
+                stmtCallArgSerial_ = "_eg" + std::to_string(tempCounter_++);
+            }
+        }
         pendingChainObj_.clear();
         bool savedAsCallCallee = asCallCallee_;
+        // 账 #305 §11.147/§11.148: 只有语句位置这棵被调方表达式树里，属性读当 ByRef
+        // 实参才登记读-改-写（下面那条尾巴有“调用前/调用后”两个位置）。
+        comPropWriteWindow_ = true;
         asCallCallee_ = true;
         emitExpr(*node.callee);
+        comPropWriteWindow_ = false;
         asCallCallee_ = savedAsCallCallee;
+        // 第一百一十四刀 (§11.96): 语句位置的 `With <UDT>: .ObjField.Method args`。
+        // 外层成员访问 (cgen_expr_member_generic_access.inc 的 ST-GEN3 支) 把接收者交成
+        // 「已解好的对象字段 + 方法名」的标记; 语句路这里不许再拼 `field.Method(args)`
+        // —— 那是 C 结构体方法调用形 (编不过 / 语义全错; 实测 `.Prop.Add 1, "k"`
+        // 被拼成 `_vb6_with_0->Prop.Add(1, _own_1)`)。直接发晚绑定 ComCall。
+        if (isComMarker_ && !comMemberName_.empty() && node.callee
+            && node.callee->kind == ASTNodeKind::IndexOrCallExpr
+            && !static_cast<IndexOrCallExpr&>(*node.callee).positional.empty()) {
+            auto& call114 = static_cast<IndexOrCallExpr&>(*node.callee);
+            const std::string objSt114 = comObjExpr_;
+            const std::string memSt114 = comMemberName_;
+            isComMarker_ = false;
+            comObjExpr_.clear();
+            comMemberName_.clear();
+            std::vector<std::string> packed114;
+            for (size_t i114 = 0; i114 < call114.positional.size(); i114++) {
+                const std::string packFn114 = comPackExpr(*call114.positional[i114]);
+                emitExpr(*call114.positional[i114]);
+                { std::string r114 = resolveComMarkerForPack(packFn114);
+                  if (!r114.empty()) lastExpr_ = r114; }
+                packed114.push_back(packArgValue(packFn114, lastExpr_, call114.positional[i114].get()));
+            }
+            std::string arr114 = packed114.empty() ? std::string("NULL") : std::string("(void*[]){");
+            for (size_t i114 = 0; i114 < packed114.size(); i114++) {
+                if (i114 > 0) arr114 += ", ";
+                arr114 += packed114[i114];
+            }
+            if (!packed114.empty()) arr114 += "}";
+            c_.emitLine("vb6_ComVarFree((void*)vb6_ComCall((void*)" + objSt114 + ", L\""
+                        + escapeWideCString(memSt114) + "\", " + arr114 + ", "
+                        + std::to_string(packed114.size())
+                        + "));  /* With UDT 对象字段方法 (晚绑定) */");
+            return;
+        }
         // 语句级调用: 确保表达式被求值(即使是void调用)
         // 如果结果是函数名(不含括号), 自动添加()调用
         std::string callExpr = lastExpr_;
@@ -380,6 +593,25 @@ void CCodeGen::visit(CallStmt& node) {
                 comMemberName_.clear();
                 c_.emitLine(fnSb + "((void*)" + sbHwnd + ");");
                 return;
+            }
+            // C30-2: 同款 —— `TabStrip1.Tabs.Clear` **无实参**，也在这条语句路收尾。
+            // 带实参的 Add/Remove 走 cgen_expr_call_com_bind.inc 那一条；只挂一头就棳回
+            // `vb6_ComCall(vb6_ComGetObjectProp(…, L"Tabs"), L"Clear", NULL, 0)`
+            // —— 拿 HWND 当 IDispatch，编得过、跑起来真弹 438
+            // （tests/ctrltabstrip 的 TS10 就是那条红的证人：exit=438，TS10-clear 一行未出）。
+            {
+                // 句柄文本两种接收者都认（单枚 / 控件数组元素）—— 与 Add/Remove 同一条出口
+                std::string tsHwnd = tabStripHwndTextOfExpr(comObjExpr_);
+                std::string mTs = Symbol::toLower(comMemberName_);
+                std::string fnTs = tsHwnd != ""
+                    ? controlZeroArgMethod(FrmControlType::TabStrip, mTs) : std::string();
+                if (!fnTs.empty()) {
+                    comObjExpr_.clear();
+                    comMemberName_.clear();
+                    c_.emitLine(fnTs + "((void*)" + tsHwnd + ");"
+                                "  /* TabStrip.Tabs." + mTs + " (原生 tab 控件) */");
+                    return;
+                }
             }
             // D6 / C29-9: 无括号的 `CommonDialog1.ShowOpen` —— 与 List1.Clear 同一条
             // 语句路。不接这里的话会落到下面 `vb6_ComCall(dl1, L"ShowOpen")`：既编不过
@@ -508,7 +740,10 @@ void CCodeGen::visit(CallStmt& node) {
                 }
             }
             // 无括号的COM方法调用: obj.Method → vb6_ComCall(obj, L"Method", NULL, 0)
-            callExpr = "vb6_ComCall(" + comObjExpr_ + ", L\"" + comMemberName_ + "\", NULL, 0)";
+            // 账 042 (RS3): 接收者是 Variant 槽 (`rs.MoveNext` 的 `(*rs)`) 时先取对象指针,
+            // 否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172。口径同 variantReceiverToObject。
+            callExpr = "vb6_ComCall(" + variantReceiverToObject(comObjExpr_) + ", L\""
+                     + comMemberName_ + "\", NULL, 0)";
             comObjExpr_.clear();
             comMemberName_.clear();
         } else if (callExpr == "0") {
@@ -850,6 +1085,56 @@ void CCodeGen::visit(CallStmt& node) {
             }
         }
 
+        // C30-5: Adodc / DataGrid 的方法**不是 COM 方法**（这两枚是 C3 自己实现的控件），
+        // 但 `Adodc1.Refresh` 这类无参调用走到这里时已经被拼成
+        // `vb6_ComCall(vb6_hwnd_X, L"Refresh", NULL, 0)` —— 在 HWND 上做 IDispatch 调用，
+        // 实测后果：一声不响（Adodc 的 Opened=0 / 行数=0；DataGrid 不重画）。
+        // 只就地换这三个名字，且**控件类对得上**才换；其余原样放行。
+        {
+            const std::string kHd = "vb6_ComCall(vb6_hwnd_";
+            if (callExpr.compare(0, kHd.size(), kHd) == 0) {
+                size_t nameEnd = callExpr.find(", L\"", kHd.size());
+                if (nameEnd != std::string::npos) {
+                    size_t methStart = nameEnd + 4;                 // 跳过 `, L"`
+                    size_t methEnd = callExpr.find('"', methStart);
+                    if (methEnd != std::string::npos) {
+                        std::string ctrlNm = callExpr.substr(kHd.size(), nameEnd - kHd.size());
+                        std::string meth = callExpr.substr(methStart, methEnd - methStart);
+                        std::string ctrlLow = ctrlNm;
+                        std::transform(ctrlLow.begin(), ctrlLow.end(), ctrlLow.begin(), ::tolower);
+                        auto ctIt = knownFormControls_.find(ctrlLow);
+                        if (ctIt != knownFormControls_.end()) {
+                            std::string rtlFn;
+                            if (ctIt->second == FrmControlType::Adodc && meth == "Refresh")
+                                rtlFn = "(void)vb6_Adodc_Refresh";
+                            else if (ctIt->second == FrmControlType::DataGrid) {
+                                if (meth == "Refresh")            rtlFn = "vb6_DataGrid_Refresh";
+                                else if (meth == "ReBind")        rtlFn = "vb6_DataGrid_ReBind";
+                                else if (meth == "ClearSelRows")   rtlFn = "vb6_DataGrid_ClearSelRows";
+                            }
+                            // C30-6: MSHFlexGrid —— 同样的三条无参方法（Clear/ClearStructure 也是
+                            // 语句形态，VB6 里不写括号）。
+                            else if (ctIt->second == FrmControlType::MshFlexGrid) {
+                                if (meth == "Refresh")          rtlFn = "vb6_MshFlexGrid_Refresh";
+                                else if (meth == "Clear")        rtlFn = "vb6_MshFlexGrid_Clear";
+                                else if (meth == "ClearStructure") rtlFn = "vb6_MshFlexGrid_ClearStructure";
+                            }
+                            if (!rtlFn.empty()) {
+                                callExpr = rtlFn + "((void*)vb6_hwnd_" + ctrlNm + ")";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        const bool guard102 = !stmtCallArgSerial_.empty() && stmtCallArgEmitted_;
+        // 账 #305 §11.147: 读那一半 —— 临时量在调用前起手（先把属性值拷出来，再递它的地址）。
+        for (auto& pw147 : comPropWrites_) c_.emitLine(pw147.decl);
+        if (guard102) {
+            // §11.245 (第二百六十三刀): 守卫问 vb6_ErrSame —— callee 里被接住的错误不算本语句 raise。
+            c_.emitLine("if (vb6_ErrSame(" + stmtCallArgSerial_ + ")) {");
+        }
         if (callExpr.find("vb6_ComCall(") == 0
             || callExpr.find("vb6_ComCallByDispid(") == 0) {
             // ComCall返回可能含对象的VARIANT*, 用VarFree避免Release对象
@@ -858,6 +1143,23 @@ void CCodeGen::visit(CallStmt& node) {
             c_.emitLine("vb6_ComVarClear((void*)" + callExpr + ");  /* COM prop get, discard result */");
         } else {
             c_.emitLine(callExpr + ";");
+        }
+        // 账 #305 §11.147: 写回那一半 —— 调用回来经 Let 写回。放在守卫**里**：
+        // 「命中即整句中止」时调用被跳过，属性也不该变。
+        for (auto& pw147w : comPropWrites_) c_.emitLine(pw147w.setter);
+        if (guard102) {
+            c_.emitLine("}");
+        }
+        // 账 #305 §11.149 (第一百六十七刀): String 那一档临时量的归还。
+        // 放在守卫**外**: 守卫没放行时调用被跳过, 临时量里仍是 prop_get 新分配的那枚串,
+        // 更得退。标量五档没有这一行。
+        for (auto& pw149 : comPropWrites_) {
+            if (!pw149.release.empty()) c_.emitLine(pw149.release);
+        }
+        // 第一百零五刀 (§11.83): 聚合实参临时量的归还。守卫没放行时它仍是空的，
+        // vb6_VariantClear 对空值是一次空转，故无条件发。
+        for (size_t i105 = 0; i105 < stmtCallArgVarTemps_.size(); i105++) {
+            c_.emitLine("vb6_VariantClear(&" + stmtCallArgVarTemps_[i105] + ");");
         }
 
         // M22: ANSI临时变量释放由emitStmtList统一处理, 此处不再单独清理

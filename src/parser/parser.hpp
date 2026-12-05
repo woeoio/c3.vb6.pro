@@ -137,7 +137,7 @@ private:
     DeclPtr tryParseStaticProcDecl(AccessLevel access, ProcVirt virt);
     std::unique_ptr<PropertyDecl> parsePropertyDecl(AccessLevel access);
     std::unique_ptr<TypeDecl> parseTypeDecl(AccessLevel access);
-    std::unique_ptr<EnumDecl> parseEnumDecl(AccessLevel access);
+    std::unique_ptr<EnumDecl> parseEnumDecl(AccessLevel access, bool accessExplicit = false);
     // isWide = 由 `DeclareWide` 引入 (tB 兼容, ai/024): 禁用 ANSI<->Unicode 转换
     std::unique_ptr<DeclareDecl> parseDeclareDecl(AccessLevel access, bool isWide = false);
     std::unique_ptr<EventDecl> parseEventDecl(AccessLevel access);

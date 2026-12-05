@@ -1,0 +1,32 @@
+Attribute VB_Name = "B625"
+Option Explicit
+
+' ?382??Variant ??????????? / ????? For Each / ???? Variant ???
+Sub Main()
+    Dim bag As New B625Bag
+    Dim it As New B625Inner
+    Dim k As Variant
+    Dim sd As Object
+    Dim s2 As String
+
+    it.Name = "alpha"
+    bag.Add it
+
+    ' ? ??????? **Variant** ?????????????????? Remove + ?? Item??
+    bag(1).Remove 7
+    Debug.Print "C3ProbeB625-A1=" & it.Name
+
+    ' ? ??????? Variant ???? For Each??? vb6_ForEach_Init ??? VARIANT?
+    For Each k In bag(1).Keys
+        s2 = s2 & "[" & CStr(k) & "]"
+    Next
+    Debug.Print "C3ProbeB625-A2=" & s2
+
+    ' ? ??????? Variant ???? vb6_ComPackObject ??? VARIANT?
+    Set sd = CreateObject("Scripting.Dictionary")
+    sd.Add "k", bag(1)
+    Debug.Print "C3ProbeB625-A3=" & sd("k").Name
+    Debug.Print "C3ProbeB625-A4=" & CStr(sd.Exists("k"))
+
+    Debug.Print "C3ProbeB625-DONE"
+End Sub

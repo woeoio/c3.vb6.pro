@@ -17,7 +17,7 @@ std::string CCodeGen::mapSaElemType(Vb6Type type) const {
         case Vb6Type::Long:     return "vb6_sa_long";
         case Vb6Type::Single:   return "vb6_sa_single";
         case Vb6Type::Double:   return "vb6_sa_double";
-        case Vb6Type::Date:     return "vb6_sa_double";
+        case Vb6Type::Date:     return "vb6_sa_date";   // 账 §11.181: 以前并到 vb6_sa_double, 标签就丢了
         case Vb6Type::Currency: return "vb6_sa_currency";  // P1-9修复: 8-byte Currency
         case Vb6Type::String:   return "vb6_sa_bstr";
         case Vb6Type::Variant:  return "vb6_sa_variant";
@@ -43,7 +43,12 @@ std::string CCodeGen::mapSaElemCType(Vb6Type type) const {
         case Vb6Type::Date:     return "double";
         case Vb6Type::String:   return "BSTR";
         case Vb6Type::Variant:  return "vb6_VARIANT";
-        case Vb6Type::Currency: return "int64_t";
+        // 账 #305 §11.164 (第一百八十一刀): Currency 元素槽改 double —— 与标量同一口径。
+        // 旧值是 int64_t (按 VT_CY 的放大整数布局猜的)，但赋值站只发 vb6_CCur(...)
+        // 不乘 10000 ⇒ 小数直接被截 (真机 P186 vs C3 旧版: A1 10.1235 vs 10)。
+        // 改成 double 后: 写入走 vb6_CCur 圈到 4 位, 读出就是同一个值, ByRef 传元素
+        // 也能真接上 (double*); 与 COM 的 VT_CY 布局差异列在册。
+        case Vb6Type::Currency: return "double";
         case Vb6Type::Object:   return "void*";
         case Vb6Type::LongPtr:  return "intptr_t";  // Fix 191: 见 mapSaElemType 同处注释
         default:                return "vb6_VARIANT";
@@ -56,6 +61,13 @@ Vb6Type CCodeGen::resolveArrayElemType(ASTNode* typeRef) const {
         auto& arrType = static_cast<ArrayTypeRef&>(*typeRef);
         return resolveArrayElemType(arrType.elementType.get());
     }
+    // §11.232 (第二百五十刀): 定长串数组 (`Dim a(1 To 2) As String * 5`) 的元素是**串**。
+    // 旧行为落到最底下的 Variant ⇒ 元素成为 Variant 槽: `a(1) = "abcdefgh"` 原样存 8 个字符
+    // (真机 P362 B10 = `abcde`), `a(1) = "ab"` 不补空格 (B11 = `ab   `), 而且 2 维那一形
+    // 的 `Len(b(1,2))` 直接 C2440 (`vb6_Len(vb6_VARIANT)`)。
+    // 元素档改成 String 后, 存储是 BSTR 槽 (与模块级 `Private g As String * N` 同模型),
+    // 赋值站按元素宽度 N 收口 (fixedStrLenOfExpr 新增的那个分支持这一形)。
+    if (typeRef->kind == ASTNodeKind::FixedStringTypeRef) return Vb6Type::String;
     if (typeRef->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*typeRef);
         Vb6Type t = typeSys_.resolveTypeName(simple.name);
@@ -218,31 +230,105 @@ bool CCodeGen::resolveMemberArrayDecl(const std::string& ownerUdtCType,
 // (§B220 记的就是这个病, 只是它只修了 UDT 那一半)。
 // As 子句与裸变量表那两条腿不动: 前者是 VB6 语义 (写了 As 就以它为准), 后者是
 // 六条声明路填的按名表 (本格管的是"成员", 不是裸变量)。
+// 账 #613 (第351刀): 「With 块里那枚动态数组成员的声明档」—— owner 解析收成一枚出口。
+// 顺序照访问侧 (cgen_expr_call_callee_withm.inc) 实测过的那条:
+//   ① UDT owner: With 临时量在 Fix 110c 那条被登记进 knownUdtVars_ (键 = 小写临时量名)
+//   ② 工程类 owner: info.className (ClassInstance 时有) → 否则 knownClassVars_[临时量]
+// 两边都落到**同一枚出口** resolveMemberArrayDecl ⇒ 分配侧与访问侧同档。
+bool CCodeGen::resolveWithMemberArrayDecl(const std::string& memberName,
+                                           WithMemberOwner& out) const {
+    out = WithMemberOwner();
+    if (memberName.empty()) return false;
+    if (withObjectVars_.empty() || withObjectInfoStack_.empty()) return false;
+    const std::string tempVar = withObjectVars_.back();
+    const std::string tempLower = Symbol::toLower(tempVar);
+    auto itu = knownUdtVars_.find(tempLower);
+    if (itu != knownUdtVars_.end() && itu->second.rfind("vb6_type_", 0) == 0) {
+        MemberArrayDecl mad;
+        if (resolveMemberArrayDecl(itu->second, std::string(), memberName, mad) && mad.ok) {
+            out.ok = true;
+            out.ownerIsUdt = true;
+            out.ownerCType = itu->second;
+            out.decl = mad;
+            return true;
+        }
+    }
+    std::string cls = withObjectInfoStack_.back().className;
+    if (cls.empty()) {
+        auto itc = knownClassVars_.find(tempLower);
+        if (itc != knownClassVars_.end()) cls = itc->second;
+    }
+    if (!cls.empty()) {
+        MemberArrayDecl mad;
+        if (resolveMemberArrayDecl(std::string(), cls, memberName, mad) && mad.ok) {
+            out.ok = true;
+            out.ownerIsUdt = false;
+            out.ownerCType = cls;
+            out.decl = mad;
+            return true;
+        }
+    }
+    return false;
+}
+
+// 账 #613 (第351刀): 「点号链目标那枚成员的声明档」—— 分配侧与访问侧共用的那一问。
+// 三种 owner: ① With 成员 (键以 '.' 开头) ② 工程类实例 (o.member) ③ UDT 变量 (t.member)。
+// 顺序: With → UDT → 类 (与访问侧 cgen_expr_call_callee_withm.inc / member 站实测过的口径一致)。
+bool CCodeGen::resolveDottedMemberDecl(const std::string& lowerVar,
+                                        DottedMemberInfo& out) const {
+    out = DottedMemberInfo();
+    if (lowerVar.empty()) return false;
+    if (lowerVar[0] == '.') {
+        if (lowerVar.size() < 2) return false;
+        WithMemberOwner wmo;
+        if (!resolveWithMemberArrayDecl(lowerVar.substr(1), wmo)) return false;
+        out.ok = true;
+        out.ownerIsUdt = wmo.ownerIsUdt;
+        out.ownerCType = wmo.ownerCType;
+        out.decl = wmo.decl;
+        return true;
+    }
+    const size_t dot = lowerVar.rfind('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= lowerVar.size()) return false;
+    const std::string owner = lowerVar.substr(0, dot);
+    const std::string member = lowerVar.substr(dot + 1);
+    auto itu = knownUdtVars_.find(owner);
+    if (itu != knownUdtVars_.end()) {
+        MemberArrayDecl mad;
+        if (resolveMemberArrayDecl(itu->second, std::string(), member, mad) && mad.ok) {
+            out.ok = true;
+            out.ownerIsUdt = true;
+            out.ownerCType = itu->second;
+            out.decl = mad;
+            return true;
+        }
+    }
+    auto itc = knownClassVars_.find(owner);
+    if (itc != knownClassVars_.end()) {
+        MemberArrayDecl mad;
+        if (resolveMemberArrayDecl(std::string(), itc->second, member, mad) && mad.ok) {
+            out.ok = true;
+            out.ownerIsUdt = false;
+            out.ownerCType = itc->second;
+            out.decl = mad;
+            return true;
+        }
+    }
+    return false;
+}
+
 Vb6Type CCodeGen::resolveReDimElemType(const std::string& lowerVar, ASTNode* typeRef) {
     if (typeRef) return resolveArrayElemType(typeRef);
     if (!lowerVar.empty()) {
         auto it = arrayElemTypes_.find(lowerVar);
         if (it != arrayElemTypes_.end()) return it->second;
-        const size_t dot = lowerVar.rfind('.');
-        if (dot != std::string::npos && dot > 0 && dot + 1 < lowerVar.size()) {
-            const std::string owner = lowerVar.substr(0, dot);
-            const std::string member = lowerVar.substr(dot + 1);
-            // UDT 腿: 走出口 resolveUdtMemberElemInfo → resolveMemberArrayDecl (单一答案, 满足账 #475/A8)
-            auto ou = knownUdtVars_.find(owner);
-            if (ou != knownUdtVars_.end()) {
-                Vb6Type et;
-                std::string uc;
-                if (resolveUdtMemberElemInfo(ou->second, member, et, uc)) return et;
-            }
-            // 工程类腿: 直接问出口 (§B190 新增, 腿①不再绕过出口)
-            auto oc = knownClassVars_.find(owner);
-            if (oc != knownClassVars_.end()) {
-                MemberArrayDecl mad;
-                if (resolveMemberArrayDecl(std::string(), oc->second, member, mad) && mad.ok) {
-                    return mad.elemType;
-                }
-            }
-        }
+        // 账 #613 (第351刀): 点号链 (With 成员 / 类实例 owner / UDT owner) 统一问**那一枚出口** ——
+        // 分配侧与访问侧从此同档 (§B190 的口径: 三处同问同一个出口)。
+        // With 成员的键以 '.' 开头 ⇒ 底下那条「按最后一个 . 切 owner/member」的腿要求 dot > 0,
+        // 以前整条不 firing ⇒ 元素档回落 Variant ⇒ 分配按 16/24 字节一步、访问按声明档走
+        // (UDT/类实例元素 ⇒ 越界写)。
+        DottedMemberInfo dmi;
+        if (resolveDottedMemberDecl(lowerVar, dmi)) return dmi.decl.elemType;
     }
     return Vb6Type::Variant;
 }

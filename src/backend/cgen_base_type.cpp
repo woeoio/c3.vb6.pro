@@ -263,8 +263,22 @@ std::string CCodeGen::cDispatchArgVt(const ParameterInfo& p) {
     // 工程类/接口槽: 读臂取的是 pdispVal ⇒ VT_DISPATCH (与下面 Object 那一档同一个答案)。
     if (!cParamClassPtrType(p).empty()) return "VT_DISPATCH";
     const Vb6Type t = p.type;   // 刻意**不加** Array 位掩码: 与读臂那条 == 比较逐字同形
-    if (t == Vb6Type::Long || t == Vb6Type::Integer || t == Vb6Type::Byte ||
-        t == Vb6Type::Boolean) return "VT_I4";
+    // 账 #305 §11.141 (第一百五十九刀): Boolean 不再借 VT_I4 那一档。
+    // 撞见的形态 (`.temp/k160/p1`, `Property Let B(ByVal x As Boolean)`):
+    //     o.B = 7   →  服务端槽是 VT_I4 的 7 ⇒ m_B 存 7
+    //     n = box.B →   7（真 VB6 要 **-1**：CBool(7) = True）
+    // VB6 的 Boolean 真值是 -1 (与本仓 vb6_CBool 同口径)，而 "数值 → Boolean 形参"
+    // 在 VB6 里是一次 CBool 换算（非零即 -1）。借 VT_I4 就地透传等于跳过这次换算。
+    if (t == Vb6Type::Boolean) return "VT_BOOL";
+    // 账 #305 §11.142 (第一百六十刀): Integer/Byte 不再借 VT_I4 就地透传。
+    // 撞见的形态 (`.temp/k161/p1`, `Property Let I(ByVal x As Integer)`, 先置 7):
+    //     o.I = 40000  →  静默存成 **-25536**；真 VB6 报 **错误 6 Overflow** 且目标不变。
+    // 借 VT_I4 等于把那一次收窄换算整段跳过。改成 VT_I2/VT_UI1 后，换算由
+    // vb6_ComArgNormalize 做（VariantChangeType 越界答 DISP_E_OVERFLOW，客户端把它
+    // 折成 VB 6）；读臂同时改读 iVal/bVal，否则读 lVal 会读到高位的垃圾字节。
+    if (t == Vb6Type::Integer) return "VT_I2";
+    if (t == Vb6Type::Byte) return "VT_UI1";
+    if (t == Vb6Type::Long) return "VT_I4";
     if (t == Vb6Type::Double || t == Vb6Type::Single) return "VT_R8";
     if (t == Vb6Type::String) return "VT_BSTR";
     if (t == Vb6Type::Object) return "VT_DISPATCH";
@@ -725,6 +739,19 @@ std::string CCodeGen::mapTypeRef(ASTNode* typeRef) {
                 if (!ivType.empty()) return ivType;
             }
             auto* clsSym = lookupTypeSymbol(lookupName);
+            // 第403格: 限定名 (`Scripting.Dictionary`) 指向类型库, 不能被工程内同名类
+            // `Dictionary` 抢走。否则字段被声明成 vb6_cls_Dictionary*, 而 Set 进去的是
+            // 外部 COM 指针 -> 后续属性调用按工程结构体解引用 -> 0xC0000005。
+            // 裸名仍走原次序 (工程类优先, 与 VB6 "工程内声明优先于引用库" 一致)。
+            if (dotPos != std::string::npos) {
+                const Scope* sh = symTab_.sharedScope();
+                Symbol* ext = sh ? sh->peek(Symbol::toLower(typeName.substr(dotPos + 1))) : nullptr;
+                if (ext && (ext->kind == SymbolKind::ComClass ||
+                            ext->kind == SymbolKind::ComInterface) &&
+                    clsSym && clsSym->kind == SymbolKind::Class) {
+                    clsSym = ext;
+                }
+            }
             if (clsSym && clsSym->kind == SymbolKind::Class) {
                 // P6.4: 接口类 → vb6_iface_<Name> 包装类型 (非指针)
                 if (clsSym->isInterface) {
@@ -1057,6 +1084,21 @@ bool CCodeGen::tryEvalConstInt(ASTNode* expr, int64_t& result) {
         if (sym && sym->kind == SymbolKind::EnumMember) {
             result = sym->constIntValue;
             return true;
+        }
+        // §11.286: 工程内**已折叠过**的整型 Const —— 符号表对私有模块级 Const 不一定
+        // 带 hasConstValue，但发码这一层在 cgen_decl.cpp 里为可折叠的 Const 存了一份
+        // moduleIntConstValues_。cTaskDialog 的 `Private Const DTN_DATETIMECHANGE =
+        // (DTN_FIRST + 1)` 就靠这一格：DTN_FIRST 是兄弟 Const（`(H_MAX - 760&)`），
+        // 两条路都查不到它 ⇒ 回退整式发码 ⇒ `vb6_VarAddV(...)` 把 Long 常量发成
+        // VARIANT 结构 ⇒ 使用处的 `Select Case NM.code` 比结构 (C2088/C2440)。
+        {
+            std::string low = id->name;
+            for (auto& c : low) c = (char)tolower(c);
+            auto itMod = moduleIntConstValues_.find(low);
+            if (itMod != moduleIntConstValues_.end()) {
+                result = itMod->second;
+                return true;
+            }
         }
         return false;
     }

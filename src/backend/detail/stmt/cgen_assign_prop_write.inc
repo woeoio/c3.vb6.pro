@@ -6,6 +6,33 @@
     // 在emitExpr左侧前, 先检查target是否为MemberAccessExpr且成员是Property
     if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
         auto& maExpr = static_cast<MemberAccessExpr&>(*node.target);
+        // 第384格 (VBMAN ActiveX DLL): `CurLang.Index = 0` —— 左侧对象是本类的
+        // **Property Get 且返回 UDT**（与读侧 Fix 086 同形）。VB6 里这枚字段属于
+        // 那只 UDT 的**副本**，不会派发到别的类的 Let 访问器；而 lookupModuleByKind
+        // 会全局命中 cTimer.Index（外部符号，isExternal）⇒ 生成
+        // vb6_cTimer_prop_let_Index(vb6_cLang_prop_get_CurLang(me), ...) → C2440。
+        // 取影子写：先把 Get 的结果落到临时副本，再写字段 —— 读值仍来自 Get，
+        // 写落在副本（副作用为零），与本仓库对只读属性写的一贯口径一致。
+        if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr && isClassModule_) {
+            auto& objId384 = static_cast<IdentifierExpr&>(*maExpr.object);
+            Symbol* pget384 = symTab_.lookupModule(objId384.name);
+            if (pget384 && pget384->kind == SymbolKind::PropertyGet
+                && !pget384->variableTypeName.empty()) {
+                Symbol* udt384 = lookupDotted(pget384->variableTypeName);
+                if (udt384 && udt384->kind == SymbolKind::UserDefinedType) {
+                    emitExpr(*maExpr.object);
+                    std::string recv384 = std::move(lastExpr_);
+                    emitExpr(*node.value);
+                    std::string val384 = std::move(lastExpr_);
+                    const std::string tmp384 = "_vb6_udtw" + std::to_string(tempCounter_++);
+                    c_.emitLine("{ " + std::string("vb6_type_") + cIdent(udt384->name) + " "
+                                + tmp384 + " = " + recv384 + "; "
+                                + tmp384 + "." + cIdent(maExpr.memberName) + " = "
+                                + val384 + "; (void)" + tmp384 + "; }  /* UDT 副本写 */");
+                    return;
+                }
+            }
+        }
         // 查找Property Let符号
         auto* propLetSym = symTab_.lookupModuleByKind(maExpr.memberName, SymbolKind::PropertyLet);
         if (!propLetSym) {
@@ -281,6 +308,52 @@
                                0xC0000005 (启动即崩)。与上面工程类指针槽同模板: 复合字面量取址。 */
                             if (!lastP091n.isByVal && lastP091n.type == Vb6Type::String) {
                                 valExpr = "&(BSTR){" + valExpr + "}";
+                            }
+                            /* 写方向**数值形参默认 ByRef** (VB6 参数缺省 ByRef ⇒ C 形参
+                               int16_t* / int32_t* / double*), 而右值常是 `Val(...)` 这类
+                               另一档的表达式 —— 裸传即 C2440。与上面 BSTR 同模板: 复合
+                               字面量取址, 先按形参档收窄。
+                               实测 prjNewAniGif frmUCtest.frm:403
+                                 `ucGIF1.gifMinFrameDelay = Val(cboMinDelay.Text)`
+                               (Property Let gifMinFrameDelay(newDelay As Integer))
+                               ⇒ C2440 double → int16_t*。 */
+                            /* C30-10 第五十五刀: 写方向**数值形参** ← 整只 VARIANT 值。
+                               `Choose`/`Switch` 现在一律交 `vb6_VARIANT`（选中支原样 + 越界 Null，
+                               真 VB6 采集器 U 的 S 段 16 行），裸交就是 C2440 —— 语料实测：
+                               `VBFlexGrid1.Sort = VBA.Choose(...)`（MainForm.frm 567/571,
+                               `Property Let Sort(ByVal Col As Long)`）。
+                               取数口径沿用调用实参那两站（Fix 029 ByVal / 090d ByRef）的**同一个
+                               词**：整型档 `vb6_VariantToLong`、浮点档 `vb6_VariantToDouble` ——
+                               不新造名字（下游靠文本前缀认「已经取过值」）。
+                               ⚠ 必须放在下面那条 ByRef 复合字面量**之前**：先取数、再按形参档
+                               收窄取址，否则就是 `(int32_t)(<整只 VARIANT>)`。 */
+                            if (isVariantSlot(valExpr, node.value.get())) {
+                                const std::string ctW55 = mapType(lastP091n.type);
+                                if (ctW55 == "int8_t" || ctW55 == "uint8_t" || ctW55 == "int16_t"
+                                    || ctW55 == "uint16_t" || ctW55 == "int32_t"
+                                    || ctW55 == "uint32_t" || ctW55 == "int64_t"
+                                    || ctW55 == "uint64_t" || ctW55 == "intptr_t"
+                                    || ctW55 == "uintptr_t"
+                                    || ctW55 == "LONG") {
+                                    valExpr = "vb6_VariantToLong(" + valExpr + ")";
+                                } else if (ctW55 == "double" || ctW55 == "float") {
+                                    valExpr = "vb6_VariantToDouble(" + valExpr + ")";
+                                }
+                            }
+                            if (!lastP091n.isByVal && !lastP091n.isParamArray) {
+                                const std::string ctW = mapType(lastP091n.type);
+                                // 账 §11.287: 这个白名单漏了指针宽度那一档 ⇒
+                                // `Property Let Ptr(ByRef v As LongPtr)` 的实参裸发值，
+                                // 而 C 形参是 `intptr_t*`，被调方一解引用就是 AV。
+                                // 实测夹具 tests/b317_prop_let_longptr：
+                                // `o.Ptr = q` → prop_let_Ptr(o, q) 立刻 0xC0000005。
+                                if (ctW == "int8_t" || ctW == "uint8_t" || ctW == "int16_t"
+                                    || ctW == "uint16_t" || ctW == "int32_t" || ctW == "uint32_t"
+                                    || ctW == "int64_t" || ctW == "uint64_t"
+                                    || ctW == "intptr_t" || ctW == "uintptr_t"
+                                    || ctW == "float" || ctW == "double") {
+                                    valExpr = "&(" + ctW + "){(" + ctW + ")(" + valExpr + ")}";
+                                }
                             }
                         }
                         // Fix 158h: 属性 Let/Set 写方向的**入口参数** (Optional ByRef
@@ -559,7 +632,18 @@
                 if (!writeFnLv.empty()) {
                     emitExpr(*node.value);
                     std::string valExprLv = controlPropValueExpr(writeFnLv, lastExpr_, *node.value);
-                    c_.emitLine(writeFnLv + "((void*)" + tempVar + ", " + valExprLv + ");  /* With ListView slot prop write */");
+                    // 账 §11.289: 接收者是**设计期控件名**时不能裸发（那两个名字只
+                    // 在“形参/局部持有 ListView”那一档才是 HWND 值）。实测
+                    // filterList\ucFilterList.ctl:1759 `lv.Top = 0`（lv 是 .ctl 上的
+                    // MSComctlLib.ListView）⇒ `vb6_SetControlTop((void*)lv, 0)`，
+                    // `lv` 在 C 里没有任何定义 ⇒ C2065。这里按控件名折宏。
+                    std::string lvRecv = tempVar;
+                    const std::string lvRecvLower = Symbol::toLower(tempVar);
+                    auto itLvCtl = knownFormControls_.find(lvRecvLower);
+                    if (itLvCtl != knownFormControls_.end()) {
+                        lvRecv = makeCtrlHwndArg(lvRecvLower, itLvCtl->second);
+                    }
+                    c_.emitLine(writeFnLv + "((void*)" + lvRecv + ", " + valExprLv + ");  /* With ListView slot prop write */");
                     return;
                 }
             }
@@ -618,6 +702,24 @@
             return;
         }
         case WithObjKind::ClassInstance: {
+            // 账 (prjNewAniGif frmUCtest): 工程内 **UserControl 实例**作 With 目标时,
+            // `.Left/.Top/.Width/.Height/.Visible/.Enabled` 是**容器 Extender** 成员
+            // (由窗体/容器提供), `.ctl` 类自己没定义。落回类属性那一支就发
+            // `vb6_ucGIF_prop_let_Width(...)` —— 那函数只有声明没有定义 (LNK2019),
+            // 整棵工程连不出 exe。按控件属性写那一族落到 vb6_SetControl*(hwnd, v)。
+            if (!info.designerCtrlName.empty()
+                && classFieldKind(info.className, wmExpr.memberName) == Vb6Type::Unknown
+                && resolveClassMemberCall(info.className, wmExpr.memberName).empty()) {
+                const std::string wfnExt = getControlPropWriteFn(info.ctrlType,
+                                                                 wmExpr.memberName);
+                if (!wfnExt.empty()) {
+                    emitExpr(*node.value);
+                    c_.emitLine(wfnExt + "(vb6_hwnd_" + info.designerCtrlName + ", "
+                                + controlPropValueExpr(wfnExt, lastExpr_, *node.value)
+                                + ");  /* With UC Extender write */");
+                    return;
+                }
+            }
             // Fix 011r-1: 优先用 info.className 精确查找该类的 Property Let/Set
             // (原 symTab_.lookupModule 会捡错模块, 导致 Pattern A2 在 With 块赋值时出错)
             // Fix 011r-1b: VB6 case-insensitive — 类名匹配与函数名输出均用规范类名 (来自符号表)

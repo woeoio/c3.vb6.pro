@@ -271,14 +271,20 @@ static inline void vb6_FixedStrAssignFree(char* buf, int32_t cap, BSTR value) {
 }
 
 // BSTR赋值 (释放旧值, 复制新值, 防止悬垂指针和双重释放)
+// §11.224 (第二百四十二刀): **NULL 要保真**. 真机 .temp/k232p/P348:
+//   `s = vbNullString` ⇒ StrPtr(s)=0 (N1/N3), 而 `s = ""` ⇒ 非 0 (N2);
+//   函数返回 vbNullString (N6/N8)、String 形参透传 (N7)、`CStr(v)` 的变体槽 (N9)
+//   都得把 0 带过去; 反方向 `Left("abc",0)` / `Space(0)` / `Trim("")` 给的是**真空串** (N12..N16)。
+// 改前这一句把 NULL 洗成 vb6_BSTR_Empty() ⇒ 所有 NULL 源头在第一次赋值就丢干净。
 static inline void vb6_BSTR_Assign(BSTR* target, BSTR source) {
     if (target) {
-        BSTR copy = source ? vb6_BSTR_FromBSTR(source) : vb6_BSTR_Empty();
+        BSTR copy = source ? vb6_BSTR_FromBSTR(source) : NULL;
         vb6_BSTR_Free(*target);
         *target = copy;
     }
 }
 
+// 第九十九刀 (C30-11): 晚绑定成员读交回的 BSTR —— 调用已经发生（可能已报 438）。
 // BSTR连接
 BSTR vb6_BSTR_Concat(BSTR a, BSTR b);
 
@@ -299,6 +305,19 @@ static inline void vb6_BSTR_AssignMove(BSTR* target, BSTR source) {
         if (*target != source) vb6_BSTR_Free(*target);
         *target = source;
     }
+}
+
+// 第九十九刀 (C30-11 §11.77): 晚绑定成员读交回的 BSTR —— 调用已经发生（可能已报 438）。
+// 序号变了 ⇒ 语句中止：**目标一字不动**，把这枚串放掉；否则按转移所有权写入。
+// 真机读数 (.temp/k93/vb6probe F6): `s2 = o.NoSuchStringProperty` ⇒ s2 仍是 keep、err=438。
+// 改前本仓报 438 之后仍把 s2 清成 ""（错误号对了、值被清）。
+// 必顶在 vb6_BSTR_AssignMove 之后：放前面会被当隐式声明（C2371 重定义）。
+static inline void vb6_BSTR_AssignMoveIfOk(BSTR* target, BSTR source, int32_t serialBefore) {
+    if (serialBefore == vb6_ErrSerial()) {
+        vb6_BSTR_AssignMove(target, source);   /* 正常：转手写进目标 */
+        return;
+    }
+    if (source) vb6_BSTR_Free(source);         /* 语句已中止：放掉交回的串，目标一字不动 */
 }
 
 // BSTR长度 (返回字符数, 非字节数)

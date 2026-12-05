@@ -48,6 +48,11 @@ int32_t vb6_GetMenuEnabled(void* menuHandle, int menuId);
 void vb6_SetMenuEnabled(void* menuHandle, int menuId, int32_t val);
 int32_t vb6_GetMenuVisible(void* menuHandle, int menuId);
 void vb6_SetMenuVisible(void* menuHandle, int menuId, int32_t val);
+// 账 §11.291: 菜单弹出（VB 的 `PopupMenu X, [flags], [X], [Y], [bold]` 语句）。
+// 返回用户点中的命令 ID（0 = 没选），调用方按 ID 派发到 `vb6_<模块>_<菜单项>_Click`。
+// x < 0 / y < 0 表示“用当前鼠标位置”（VB6 缺省口径）。
+// `ownerHwnd` 是给 TrackPopupMenu 的宿主窗口（窗体 HWND 或 UserControl 的 HWND）。
+int32_t vb6_MenuTrackPopup(void* hMenu, void* ownerHwnd, int32_t x, int32_t y);
 // 按钮Style属性 (P20-38)
 int32_t vb6_GetButtonStyle(void* hwnd);
 void vb6_SetButtonStyle(void* hwnd, int32_t val);

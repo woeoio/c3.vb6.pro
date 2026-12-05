@@ -211,6 +211,21 @@ bool Driver::runCrossModuleResolution() {
                          && existing->udtMembers.empty() && !sym->udtMembers.empty()) {
                     globalPublicSyms[sKey] = {i, sym};
                 }
+                // 第377格: 类模块的 `Public <名> As New <类>` 字段与标准模块的
+                // `Public <名>` 全局变量撞名时, 裸名只能解析到**标准模块**那枚 ——
+                // 类字段在别的模块里根本不是全局名 (只能 obj.名)。先到先得会让
+                // 类字段版当上代表 (遍历序不固定), 消费模块于是发裸名却没人声明
+                // 它, 定义方 .h 也被 include 瘦身裁掉 → C2065。实测 VBMAN:
+                // Tools.bas 的 ToolsUtf8 被 cVBMAN.cls 同名字段顶掉, 200 条 C2065。
+                else if (sym->kind == SymbolKind::Variable
+                         && existing->kind == SymbolKind::Variable) {
+                    size_t curIdx = itExisting->second.first;
+                    bool curIsClass = modules_[curIdx]->isClassModule;
+                    bool newIsClass = modules_[i]->isClassModule;
+                    if (curIsClass && !newIsClass) {
+                        globalPublicSyms[sKey] = {i, sym};
+                    }
+                }
                 // Fix 095: 过程符号撞名 — 类版已在, 标准 .bas 版到来时切换
                 else if ((sym->kind == SymbolKind::Sub || sym->kind == SymbolKind::Function)
                          && (existing->kind == SymbolKind::Sub || existing->kind == SymbolKind::Function)) {
@@ -235,13 +250,24 @@ bool Driver::runCrossModuleResolution() {
                 // 账 #305 §56.35: 两个不同**标准模块**的同类过程撞名 —— 裸键只能留一份,
                 // 另一家的形参表/返回类型在消费模块里根本不存在。给每家各登记一份
                 // `<modLower>$x$<sKey>`, 下面单独注入; 裸键代表不变 (先到先得/上列规则)。
+                //
+                // 第383格 (VBMAN ActiveX DLL): 撞名的另一侧是**类成员**时，标准模块那一家
+                // 同样需要一份限定副本。`Common.Version(HostApp)` 写在 cVBMAN.cls 的
+                // `Version` 里 —— 裸键被类自己那枚占着（本模块不注入），形参表问不到
+                // ⇒ 实参按值读 `(*HostApp)`、`_has_HostApp` 不发 ⇒ C2198「参数太少」
+                // （cVBMAN.c:11/17 实测）。只给**标准模块**那条腿登记：类成员那条腿
+                // 维持改前（`$x$` 键不存在 = 限定查找落空，行为逐字不变）。
                 if (isProcKind(sym->kind) && isProcKind(existing->kind)
-                    && itExisting->second.first != i
-                    && !modules_[itExisting->second.first]->isClassModule
-                    && !modules_[i]->isClassModule) {
-                    qualifiedProcSyms[Symbol::toLower(moduleBaseNames[itExisting->second.first])
-                                      + "$x$" + sKey] = itExisting->second;
-                    qualifiedProcSyms[Symbol::toLower(moduleBaseNames[i]) + "$x$" + sKey] = {i, sym};
+                    && itExisting->second.first != i) {
+                    const size_t prevIdx383 = itExisting->second.first;
+                    if (!modules_[prevIdx383]->isClassModule) {
+                        qualifiedProcSyms[Symbol::toLower(moduleBaseNames[prevIdx383])
+                                          + "$x$" + sKey] = itExisting->second;
+                    }
+                    if (!modules_[i]->isClassModule) {
+                        qualifiedProcSyms[Symbol::toLower(moduleBaseNames[i]) + "$x$" + sKey]
+                            = {i, sym};
+                    }
                 }
             }
             // 窗体 Public 过程的**模块限定键表** (`<form>_<procKey>`): 裸键
@@ -353,6 +379,29 @@ bool Driver::runCrossModuleResolution() {
                 replaceBuiltinComSym = true;
             }
             if (localSym && !ovlVariantAllowed && !replaceBuiltinComSym) {
+                // 第383格 (VBMAN ActiveX DLL): 裸键被**本模块的类成员**占着时，标准模块那
+                // 一份仍要按限定键 `<modLower>$x$<key>` 落一份。
+                // `Common.Version(HostApp)` 写在 cVBMAN.cls 的 `Version` 里 —— 全工程表里
+                // 只有标准模块那枚被导出（类成员不进 getPublicSymbols），而注入这一站看到
+                // 本地同名（类成员）就 `continue`，于是消费模块里**既无形参表也无限定键**：
+                // 实参按值读成 `(*HostApp)`、`_has_HostApp` 不发 ⇒ C2198「参数太少」
+                // （cVBMAN.c:11/17 实测）。只给**非类模块**的源登记：类成员那侧不新增键，
+                // 裸键行为逐字不变（`$x$` 键永不被裸查找命中）。
+                if (isProcKind(srcSym->kind) && isProcKind(localSym->kind)
+                    && !modules_[srcIdx]->isClassModule
+                    && Symbol::toLower(moduleBaseNames[srcIdx])
+                       != Symbol::toLower(moduleBaseNames[i])) {
+                    auto qExt383 = std::make_unique<Symbol>(
+                        srcSym->kind, srcSym->name, srcSym->type,
+                        srcSym->location, srcSym->access);
+                    qExt383->isExternal = true;
+                    qExt383->sourceModule = moduleBaseNames[srcIdx];
+                    qExt383->W().params = srcSym->P().params;
+                    qExt383->variableTypeName = srcSym->variableTypeName;
+                    qExt383->access = srcSym->access;
+                    symTab.defineExternal(std::move(qExt383), false,
+                        Symbol::toLower(moduleBaseNames[srcIdx]) + "$x$" + sKey);
+                }
                 // Fix 177b: 引用类型库的同名 coclass 被本工程同名类模块遮蔽时,
                 // **不替换符号**, 只在 builtin ComClass 上记下工程实现类名.
                 // VB6 语义: 工程内定义优先于引用库 (VBMAN.vbp 定义 Class=Dictionary,

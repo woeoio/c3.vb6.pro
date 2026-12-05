@@ -28,6 +28,7 @@ bool SemanticAnalyzer::analyze(Module& module) {
     if (module.isClassModule && !module.classTypeParams.empty()) return true;
 
     currentModule_ = &module;
+    symTab_.setModuleName(module.moduleName);
 
     // 注册内置对象、函数和常量
     registerBuiltins();
@@ -89,6 +90,10 @@ bool SemanticAnalyzer::analyze(Module& module) {
                     if (f.returnType && f.returnType->kind == ASTNodeKind::SimpleTypeRef) {
                         classSym->W().memberReturnTypes[Symbol::toLower(f.name)] =
                             static_cast<SimpleTypeRef*>(f.returnType.get())->name;
+                    } else if (f.returnType && f.returnType->kind == ASTNodeKind::ArrayTypeRef) {
+                        // 第384格: `As Byte()` 这类数组返回单独记名 —— 赋值侧靠它判
+                        // "值已经是 SafeArray1D*，不用再套 VariantToByteArray"。
+                        classSym->W().memberArrayReturnNames.insert(Symbol::toLower(f.name));
                     }
                     // Fix 016: Function 写入 memberProcKinds (覆盖任意前值 — 同类内
                     // 不允许 Function 与同名 Property 共存, 故此处覆盖无冲突风险)
@@ -115,6 +120,11 @@ bool SemanticAnalyzer::analyze(Module& module) {
                         && p.returnType->kind == ASTNodeKind::SimpleTypeRef) {
                         classSym->W().memberReturnTypes[Symbol::toLower(p.name)] =
                             static_cast<SimpleTypeRef*>(p.returnType.get())->name;
+                    } else if (p.propKind == ProcKind::PropertyGet
+                               && p.returnType
+                               && p.returnType->kind == ASTNodeKind::ArrayTypeRef) {
+                        // 第384格: 同上, Property Get 的数组返回
+                        classSym->W().memberArrayReturnNames.insert(Symbol::toLower(p.name));
                     }
                     // Fix 016: 按 ProcKind 写入 memberProcKinds, 同名共存时按
                     // 读上下文优先级 Get > Function > Sub > Let > Set 选择, 即:

@@ -1,0 +1,7 @@
+Type=Exe
+Module=B314Main; B314Main.bas
+Class=B314Def; B314Def.cls
+Class=B314DefS; B314DefS.cls
+Class=B314Plain; B314Plain.cls
+Class=B314Box; B314Box.cls
+Startup="B314Main"

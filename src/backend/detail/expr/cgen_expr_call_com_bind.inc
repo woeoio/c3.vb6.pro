@@ -235,7 +235,10 @@
             if ((!clsAx || clsAx->kind != SymbolKind::ComClass) && !ctrlAx.empty()) {
                 auto itTypeAx = knownFormControlTypeNames_.find(Symbol::toLower(ctrlAx));
                 if (itTypeAx != knownFormControlTypeNames_.end()) {
-                    clsAx = lookupDotted(itTypeAx->second);
+                    // 类型库 CoClass 优先: 裸名可能被工程内同名 Public 成员遮蔽
+                    // (Outlook2013: frmTimeZone 的 Property Get CalendarControl ⇒
+                    // wndCalendarControl.SetDataProvider 误判成"取属性 + Item" ⇒ 449).
+                    clsAx = lookupControlComClass(itTypeAx->second);
                 }
             }
             if (clsAx && clsAx->kind == SymbolKind::ComClass) {
@@ -304,6 +307,24 @@
         isComMarker_ = false;  // 消费标记
         std::string objExpr = std::move(comObjExpr_);
         std::string memberName = std::move(comMemberName_);
+        // 账 042 (RS3): Variant 槽当接收者 —— 先取对象指针。否则 `rs.Fields(i)` /
+        // `rs.MoveNext` 发成 vb6_ComCallObject/Call((*rs), …) ⇒ C2172。
+        // 口径唯一来源 variantReceiverToObject (与 resolveComValue 同一句)。
+        objExpr = variantReceiverToObject(objExpr);
+        // 第一百一十四刀 (§11.96): 接收者尾巴就是这个名字 ⇒ 这个名字是**字段名**,
+        // 不是方法名 (Fix 110t 给 With-UDT 对象字段设的标记: objExpr 已是字段值,
+        // memberName 只是记着它是哪个字段)。VB6 里 `With h(0): .Prop(1)` = 「取字段
+        // 对象 + 它的默认成员」, 名字必须交空 (vb6_ComCall 见空名走 DISPID 0);
+        // 照旧发 L"Prop" 就成了拿 Collection 问它自己叫不叫 Prop (同 §11.95 那条)。
+        {
+            const std::string tailL114 = Symbol::toLower(objExpr);
+            const std::string memL114 = Symbol::toLower(memberName);
+            if (!memL114.empty() && tailL114.size() > memL114.size() + 2
+                && tailL114.compare(tailL114.size() - memL114.size() - 2,
+                                    memL114.size() + 2, "->" + memL114) == 0) {
+                memberName.clear();
+            }
+        }
         // 接收者是**已知 Variant 变量**时先取对象指针: C 侧那枚槽是 `vb6_VARIANT`
         // 结构体, 直接当 IDispatch* 交出去是 C2172 (实参不是指针) —— b216_slot 的
         // `v1.Twice(21)` 实测两发。与 arm (C) / comObjectRefFromCallExpr 同一句口径。
@@ -507,6 +528,80 @@
             }
         }
 
+        // C30-2: TabStrip 原生复刻 —— Tabs.Add / Tabs.Remove / Tabs.Clear 直接打在 RTL 上。
+        // 同 StatusBar 那条的理由：不拦就会拼成 `vb6_ComCall(vb6_ComGetObjectProp(…),
+        // L"Add", …)` —— 拿 HWND 当 IDispatch，编得过、跑起来一条标签都不出。
+        {
+            std::string tspMember = memberName;
+            std::transform(tspMember.begin(), tspMember.end(), tspMember.begin(), ::tolower);
+            std::string tspHwnd = tabStripHwndTextOfExpr(objExpr);
+            if (!tspHwnd.empty() && objExpr.find("L\"Tabs\"") != std::string::npos) {
+                if (tspMember == "add") {
+                    // Tabs.Add [index], [key], [caption], [image] —— 四个位置实参全可选。
+                    // 省略位按位置对齐（node.omittedArgs），否则 `Tabs.Add , "t1", "常规", 1`
+                    // 会把 "t1" 当 index 递进去。
+                    std::string idxTxt = "0";
+                    std::string imgTxt = "-1";
+                    std::string keyArg = "NULL";
+                    std::string capArg = "(void*)L\"\"";
+                    int hasIdx = 0, hasKey = 0, hasImg = 0;
+                    for (size_t i = 0; i < node.positional.size() && i < 4; i++) {
+                        // 省略位可能是 null 槽也可能是 omittedArgs 标记，两种都得放过：
+                        // `Tabs.Add , "t1", "常规"` 的第一位就是省略的。
+                        if (!node.positional[i]) continue;
+                        if (node.omittedArgs.count(i)) continue;
+                        emitExpr(*node.positional[i]);
+                        std::string v = lastExpr_;
+                        if (i == 0 || i == 3) {
+                            size_t pd = v.find('(');
+                            size_t rp = v.rfind(')');
+                            std::string inner = (pd != std::string::npos && rp != std::string::npos && rp > pd)
+                                ? v.substr(pd + 1, rp - pd - 1) : v;
+                            bool num = !inner.empty();
+                            for (char ch : inner) {
+                                if (!(isdigit((unsigned char)ch) || ch == '-')) { num = false; break; }
+                            }
+                            if (i == 0) { idxTxt = num ? inner : ("(int32_t)(" + v + ")"); hasIdx = 1; }
+                            else       { imgTxt = num ? inner : ("(int32_t)(" + v + ")"); hasImg = 1; }
+                        } else if (i == 1) {
+                            keyArg = "(void*)(" + v + ")"; hasKey = 1;
+                        } else {
+                            capArg = "(void*)(" + v + ")";
+                        }
+                    }
+                    lastExpr_ = "vb6_TabStrip_TabsAdd((void*)" + tspHwnd + ", " + idxTxt + ", "
+                              + keyArg + ", " + capArg + ", " + imgTxt + ", "
+                              + std::to_string(hasIdx) + ", " + std::to_string(hasKey) + ", "
+                              + std::to_string(hasImg) + ")";
+                    return;
+                }
+                if (tspMember == "remove") {
+                    std::string rmArg = "0";
+                    for (size_t i = 0; i < node.positional.size(); i++) {
+                        if (!node.positional[i]) continue;
+                        emitExpr(*node.positional[i]);
+                        rmArg = lastExpr_;
+                        break;
+                    }
+                    // VB6 的 Tabs.Remove 两种都吃：数字按下标、字串按 Key。
+                    // 字串必须走 GetTabIndexByKey —— 直接塞进 int32_t 形参是错答案。
+                    if (rmArg.find("L\"") != std::string::npos) {
+                        lastExpr_ = "vb6_TabStrip_TabsRemove((void*)" + tspHwnd
+                                  + ", vb6_TabStrip_GetTabIndexByKey((void*)" + tspHwnd
+                                  + ", (void*)(" + rmArg + ")))";
+                    } else {
+                        lastExpr_ = "vb6_TabStrip_TabsRemove((void*)" + tspHwnd
+                                  + ", (int32_t)(" + rmArg + "))";
+                    }
+                    return;
+                }
+                if (tspMember == "clear") {
+                    lastExpr_ = "vb6_TabStrip_TabsClear((void*)" + tspHwnd + ")";
+                    return;
+                }
+            }
+        }
+
         // P20-40: StatusBar 原生复刻 —— Panels.Add/Remove/Clear 直接打在 RTL 上。
         // 同样必须在通用 COM 分支**之前**拦下, 否则会拼出
         // `vb6_ComCall(vb6_ComGetObjectProp(vb6_com_X, L"Panels"), L"Add", ...)`。
@@ -688,6 +783,11 @@
             if (sv.found && hasArgs) {
                 const Symbol::ComMethodSig& sig = *sv.sig;
                 std::vector<std::string> packedArgs;
+                // 富贵竹 FIX-011 (账 #610 第341刀): [out] Variant 出参槽名册 ——
+                // 命中 vb6_ComPackVariantRef 的实参把槽记进来, 调用拼好后整包一层
+                // vb6_ComVariantOuts(call, n, &槽...) 把服务端写的真 SAFEARRAY
+                // 归一化回 C3 描述符 (晚绑定无签名那一路不登记, 维持按值)。
+                std::vector<std::string> variantOutSlots;
                 // Fix 160-com-byref: ByRef 对象出参 (Chilkat ObjectOf2/ArrayOf2 的 obj/arr 形参)。
                 // 这类形参 type=Object 且 !isByVal; 调用方必须以 void** 形式把变量地址传出,
                 // 才能接住方法写入的新对象指针 (VT_DISPATCH|VT_BYREF)。仅当实参是简单对象变量
@@ -757,8 +857,14 @@
                     // 账 #305 §B224 第二半 (第二百三十九刀): 早绑定已知签名 —— 声明是 ByRef 的
                     // 标量形参按引用发 (VT_BYREF|T)，与真 VB6 的写回语义对齐；ByVal 一律不取址。
                     if (i < sig.params.size() && !sig.params[i].isByVal) {
-                        std::string byRefArg = comByRefArgExpr(*node.positional[i], lastExpr_);
-                        if (!byRefArg.empty()) { packedArgs.push_back(byRefArg); continue; }
+                        std::string byRefArg = comByRefArgExpr(*node.positional[i], lastExpr_, true);
+                        if (!byRefArg.empty()) {
+                            // FIX-011: VariantRef 档把槽记进出参名册 (取址口径与打包内一致)
+                            if (byRefArg.rfind("vb6_ComPackVariantRef(", 0) == 0)
+                                variantOutSlots.push_back(byRefArg.substr(
+                                    22, byRefArg.size() - 23));
+                            packedArgs.push_back(byRefArg); continue;
+                        }
                     }
                     if (byRefObjectParamAt(i)
                         && node.positional[i]->kind == ASTNodeKind::IdentifierExpr
@@ -773,8 +879,14 @@
                     emitExpr(*named.value);
                     { std::string resolved = resolveComMarkerForPack(packFn); if (!resolved.empty()) lastExpr_ = resolved; }
                     if (byRefParamNamedAny(named.name)) {
-                        std::string byRefArg = comByRefArgExpr(*named.value, lastExpr_);
-                        if (!byRefArg.empty()) { packedArgs.push_back(byRefArg); continue; }
+                        std::string byRefArg = comByRefArgExpr(*named.value, lastExpr_, true);
+                        if (!byRefArg.empty()) {
+                            // FIX-011: 命名实参与位置实参同口径登记出参槽
+                            if (byRefArg.rfind("vb6_ComPackVariantRef(", 0) == 0)
+                                variantOutSlots.push_back(byRefArg.substr(
+                                    22, byRefArg.size() - 23));
+                            packedArgs.push_back(byRefArg); continue;
+                        }
                     }
                     if (byRefObjectParamNamed(named.name)
                         && named.value->kind == ASTNodeKind::IdentifierExpr
@@ -793,6 +905,19 @@
                 argsArray += "}";
                 std::string callArgs = objExpr + ", L\"" + memberName + "\", " + argsArray + ", " + std::to_string(argc);
                 lastExpr_ = comTypedCallExpr(sv, callArgs);
+                if (!variantOutSlots.empty()) {
+                    // FIX-011 收尾: 整个调用包一层 vb6_ComVariantOuts —— 第一个实参
+                    // (调用本身) 由 C 先求值, 返回值原样透传; 逐个把服务端写进出参槽的
+                    // 真 SAFEARRAY 归一化回 C3 描述符 (生成形如
+                    //   vb6_ComVariantOuts(vb6_ComCallObject(o, L"GetBoundingBox", ...),
+                    //                      2, &MinPt, &MaxPt);
+                    // )。vb6_ComPackVariantRef 递出前也反向换真 SAFEARRAY (FIX-012)。
+                    std::string outs = "vb6_ComVariantOuts(" + lastExpr_ + ", "
+                                     + std::to_string(variantOutSlots.size());
+                    for (auto& slot : variantOutSlots) outs += ", " + slot;
+                    outs += ")";
+                    lastExpr_ = outs;
+                }
                 isComMarker_ = false;
                 return;
             }
@@ -1167,6 +1292,12 @@
             }
             if (innerIsChainedObj) {
                 std::string innerObj = funcPart + "(" + classMethodObjArg + ")";
+                // 第382格 (VBMAN ActiveX DLL): 被拆开的 callee 本身就是一枚 **VARIANT 值**
+                // (`vb6_VariantFromComResult(ComCall(...))`) 时，外层默认成员调用的首槽要的是
+                // 对象指针 —— 同一句唯一出口 variantReceiverToObject 把它换成
+                // vb6_VariantToObjectVal(…)，否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172
+                // (cLang/cAliyunCaptcha/Demo 实测 4 处：`json.Root("Result")("VerifyCode")` 族)。
+                innerObj = variantReceiverToObject(innerObj);
                 // Fix 242b: 项目类集合索引 —— 内层 `_prop_get_` 返回项目类 (C 侧
                 // vb6_cls_<Coll>*) 时, 外层 (idx) 是该项目类集合默认成员 Item 的索引,
                 // 必须发 vb6_<Coll>_prop_get_Item(<coll>, <idx>) 直接拿元素类指针。

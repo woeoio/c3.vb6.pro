@@ -237,6 +237,13 @@ void CCodeGen::visit(UnaryExpr& node) {
 
     switch (node.op) {
         case UnaryOp::Negate:
+            // §11.280 (第二百九十八刀): `-<静态 Object>` —— 真机 P333 C13：`n = 7: n = -lObj`
+            // ⇒ **450** 且目标仍是 7。旧形是 `(-lObj)` ⇒ C2171（`-` 对 `void*` 非法）。
+            // 正向证据与二元站同一条：名表里确实登记成 Object 的才接。
+            if (node.operand && isObjectValueSlot(node.operand.get(), operand)) {
+                lastExpr_ = "(-vb6_ObjectScalarDouble((void*)(" + operand + ")))";
+                break;
+            }
             // Fix 067: vb6_ComGetObjectProp 返回 void*, 不能直接取反
             if (operand.find("vb6_ComGetObjectProp(") == 0) {
                 lastExpr_ = "(-(intptr_t)(" + operand + "))";
@@ -253,6 +260,23 @@ void CCodeGen::visit(UnaryExpr& node) {
                 // Fix 092r: 晚绑定 COM 属性读取结果 (vb6_VARIANT) 取负 →
                 // -(vb6_VARIANT) C2440. 先转数值再取负.
                 lastExpr_ = "(-vb6_VariantToDouble(" + operand + "))";
+            } else if (isVariantSlot(operand, node.operand.get())) {
+                // C30-10 第四十五刀: `-<Variant>` —— VB6 子类型保持（-Integer→Integer、
+                // -Long→Long、-Double→Double、-"x"→错误 13）。以前落到下面那条通用
+                // `(-operand)`，而 operand 是整只 vb6_VARIANT 结构 ⇒ C2088「- 对于 struct
+                // 非法」，用户真 VB6 日志的 E 段整整十行都因此编不过。
+                lastExpr_ = "vb6_VarNegV(" + operand + ")";
+            } else if (node.operand && inferExprType(*node.operand) == Vb6Type::String) {
+                // C30-10 第五十三刀: `- "5"` / `- "x"` —— 串操作数不能直接取负（cl C2171：
+                // `-` 对 BSTR 非法）。真 VB6 采集器 U 的读数: `-"5"` → Double -5、`-"x"` → 错误 13，
+                // 所以先按串装箱（不拷、不动所有权），交给同一条 Variant 阶梅。
+                lastExpr_ = "vb6_VarNegV(vb6_VariantString(" + operand + "))";
+            } else if (node.operand
+                       && (inferExprType(*node.operand) == Vb6Type::Byte
+                           || inferExprType(*node.operand) == Vb6Type::Boolean)) {
+                // C30-10 第五十三刀: `-CByte(5)` → **Integer** -5、`-CBool(True)` → **Integer** 1
+                // （采集器 U 的 U01/U07）。以前按操作数自己的档装箱 ⇒ 17/Byte 251 与 11/Boolean True。
+                lastExpr_ = "vb6_VariantInt((int16_t)(-(int32_t)(" + operand + ")))";
             } else {
                 lastExpr_ = "(-" + operand + ")";
             }
@@ -267,6 +291,17 @@ void CCodeGen::visit(UnaryExpr& node) {
             if (cExprIsBareComResult(operand)) {
                 lastExpr_ = "vb6_ComResultToNot(" + operand + ")";
                 break;
+            }
+            // §11.257 (第二百七十五刀): `Not <Null 能力操作数>` —— 真机 P283 G7
+            // `Not (Trim(Null) = "")` 交回 **Null**（以前落到下面的 `!= 0 ? 0 : -1` ⇒ False）。
+            // `vb6_VarNotV` 就是 VB6 的 Not(Variant)（Boolean 取逻辑非、Null 原样），共用它
+            // 而不是再造一形：三值表只有一份主人，也不往发码里塞占位空盒。
+            if (node.operand) {
+                std::string notBox257 = nullGuardBoxV255(node.operand.get(), operand);
+                if (!notBox257.empty()) {
+                    lastExpr_ = "vb6_VarNotV(" + notBox257 + ")";
+                    break;
+                }
             }
             // Not False = True(-1). 理由见 exprYieldsVbBoolean() 注释.
             if (node.operand && exprYieldsVbBoolean(*node.operand)) {
@@ -297,13 +332,34 @@ void CCodeGen::visit(UnaryExpr& node) {
                 break;
             }
             if (isVariantSlot(operand, nullptr)) {  // P1.3: ast 不可得 (operand 距 emitExpr 超 5 行)
-                lastExpr_ = "(~vb6_VariantToLong(" + operand + "))";
+                // C30-10 第五十三刀: `Not <Variant>` 走运行时阶梅（Boolean 逻辑非、Byte/Integer/Long
+                // 位非并保档、Single/Double/Currency/Date 先 CLng 再位非得 Long、Empty→Integer -1、
+                // Null 原样）—— 真 VB6 采集器 U 的 C 段 14 行读数。以前一律
+                // `(~vb6_VariantToLong(...))` ⇒ N03 答 Long -201 而 VB6 是 Byte 55。
+                lastExpr_ = "vb6_VarNotV(" + operand + ")";
+            } else if (node.operand && inferExprType(*node.operand) == Vb6Type::Byte) {
+                // C30-10 第五十三刀: `Not CByte(200)` → **Byte 55**（采集器 U 的 N03），即 8 位位非保档。
+                lastExpr_ = "vb6_VariantByte((uint8_t)(~(uint32_t)(" + operand + ") & 0xFFu))";
+            } else if (node.operand && inferExprType(*node.operand) == Vb6Type::String) {
+                // C30-10 第五十三刀: `Not "5"` → Long -6（N12）。以前落到 `~(int32_t)(BSTR)` = 把指针
+                // 按位取反（实测 -636494793）。按串装箱后交给 Variant 阶梅。
+                lastExpr_ = "vb6_VarNotV(vb6_VariantString(" + operand + "))";
+            } else if (node.operand
+                       && (inferExprType(*node.operand) == Vb6Type::Single
+                           || inferExprType(*node.operand) == Vb6Type::Double
+                           || inferExprType(*node.operand) == Vb6Type::Currency
+                           || inferExprType(*node.operand) == Vb6Type::Date)) {
+                // C30-10 第五十三刀: `Not CSng(1.5)` / `Not CDbl(1.7)` / `Not CCur(2.5)` /
+                // `Not CDate(#1/2/2000#)` 都是 **Long**，且先按 VB6 的银行家舍入取整再位非
+                // （采集器 U 的 N06/N07 = -3、N08 = -3、N09 = -36528）。
+                // 以前落到 `~(int32_t)operand` ⇒ 截断：`Not CSng(1.5)` 答 -2（VB6 是 -3）。
+                lastExpr_ = "vb6_VariantLong(~vb6_CLng((double)(" + operand + ")))";
             } else if (node.operand && node.operand->kind == ASTNodeKind::IdentifierExpr) {
                 auto& ident = static_cast<IdentifierExpr&>(*node.operand);
                 std::string lower = ident.name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
                 if (knownVariantVars_.count(lower)) {
-                    lastExpr_ = "(~vb6_VariantToLong(" + operand + "))";
+                    lastExpr_ = "vb6_VarNotV(" + operand + ")";
                 } else {
                     lastExpr_ = "(~(int32_t)(" + operand + "))";
                 }
@@ -337,7 +393,7 @@ void CCodeGen::visit(NewExpr& node) {
     // 修好后命中 ComClass 分支, 用类型库 ProgIDFromCLSID 反查到的真实 ProgID.
     // 与 cgen_with.cpp 的 NewExpr 处理 (lookupModuleDotted) 及声明路径
     // (cgen_decl_var.cpp:198 knownTypedComVars_ 注册) 保持一致.
-    auto* clsSym = lookupModuleDotted(node.className);
+    auto* clsSym = lookupTypeQualified(node.className);
     if (clsSym && clsSym->kind == SymbolKind::Class) {
         // 本工程类: 调用类工厂函数。
         // ai/084c: 带实参 → _NewParams(实参) (语义层已按 ctorParams_ 校验元数,
@@ -362,11 +418,30 @@ void CCodeGen::visit(NewExpr& node) {
         // P24-11: COM early-bound class: use real ProgID from TypeLib, not the raw class name
         std::string progId = clsSym->comProgId.empty() ? node.className : clsSym->comProgId;
         // Fix 177b: coclass 被本工程同名类遮蔽时, 创建点改走工程类工厂 + IDispatch 包装
-        std::string projNew = comNewExprFor(clsSym);
-        if (!projNew.empty()) {
-            lastExpr_ = projNew;
+        // 第403格: 但**显式限定名** (`New Scripting.Dictionary`) 不能这样改 —— 它的语义
+        // 就是外部类型库对象; 同名工程类只是名字撞车。否则 comNewExprFor 又按类名
+        // 折回工程类工厂 -> `New Scripting.Dictionary` 无限递归。
+        if (node.className.find('.') != std::string::npos) {
+            // 只在**确有同名工程类**时绕开折返; 无冲突时保持原发码 (ProgID),
+            // 避免无谓的形状漂移 (tests/dict_native/NewBind.bas)。
+            std::string projNew = comNewExprFor(clsSym);
+            if (!projNew.empty()) {
+                if (!clsSym->comClsidStr.empty()) {
+                    lastExpr_ = "(void*)vb6_NewObjectClsid(L\"" + clsSym->comClsidStr +
+                                "\", L\"" + clsSym->name + "\")";
+                } else {
+                    lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+                }
+            } else {
+                lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+            }
         } else {
-            lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+            std::string projNew = comNewExprFor(clsSym);
+            if (!projNew.empty()) {
+                lastExpr_ = projNew;
+            } else {
+                lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
+            }
         }
     } else {
         // Fix <vbeclipse>: 名字在本模块符号表里既不是 Class 也不是 ComClass —— 最常见的
@@ -524,6 +599,22 @@ void CCodeGen::visit(TypeOfExpr& node) {
         std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
         if (knownVariantVars_.count(lower)) {
             obj = "vb6_VariantToObjectVal(" + obj + ")";
+        }
+    }
+    // 账 #305 §11.103 (第一百二十一... 刀): 项目类 + 声明类**推不出**那一格。
+    // 走到这里 = 目标是项目类, 但左侧是 Object / Variant 槽 (或 ByVal Object 形参),
+    // `inferClassTypeOfExpr` 无从答声明类 ⇒ 以前落下面 `vb6_TypeOf` 的恒假桩。
+    // 实测 (尺 .temp/k121/typeprobe): `Set o = <TofC 实例>` 之后 `TypeOf o Is TofC`
+    // 答 False, 而 VB6 答 True; 同一枚对象的 `TypeName(o)` 却已经答 "TofC" ——
+    // 身份不是没有, 只是没人去问。改问**同一位主人**: vb6_TypeOfProject 只按
+    // 包装器自报类名 (vb6_ComObject_ClassNameA) 与工程类反查表 (vb6_FindProjectClassDesc)
+    // 正面命中, 其余一律 0 ⇒ 非包装器 / 外部 IDispatch 的读数与改前一字不差。
+    // 残留边界 (与 Fix 193 同向的假阴性): 真实类型是派生类、目标写基类名时仍答 False。
+    if (node.object) {
+        const Symbol* tofSymRt = lookupTypeSymbol(node.typeName);
+        if (tofSymRt && tofSymRt->kind == SymbolKind::Class) {
+            lastExpr_ = "vb6_TypeOfProject(" + obj + ", L\"" + tofSymRt->name + "\")";
+            return;
         }
     }
     lastExpr_ = "vb6_TypeOf(" + obj + ", L\"" + node.typeName + "\")";

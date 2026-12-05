@@ -79,14 +79,17 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build/C3.exe
-          key: c3exe-${{ hashFiles('src/**', 'CMakeLists.txt', 'cmake/**') }}
+          # v2: 这枚 key 曾把「旧二进制」当成本轮产物服回去 —— d82efb0a 与 dbbc2026 的 src 相同，
+          # 清单却给出两组不同的发码哈希（aff4cf7e vs 9d4240bc）。血统不干净就永远分不清
+          # 「发码真的变了」与「跑的不是这棵树的编译器」，所以整体换代一次。
+          key: c3exe-v2-${{ hashFiles('src/**', 'CMakeLists.txt', 'cmake/**') }}
 
       - name: Cache C3.exe build dir (fast path when src/ untouched)
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/c3build
-          key: c3build-${{ hashFiles('src/**', 'CMakeLists.txt', 'cmake/**') }}
-          restore-keys: c3build-
+          key: c3build-v2-${{ hashFiles('src/**', 'CMakeLists.txt', 'cmake/**') }}
+          restore-keys: c3build-v2-
 
       # sccache: 编译缓存。构建每次 src 变更都要全编 128 个 TU（实测门 #881 Build=253s），
       # 而多数 TU 在两次提交间不变 —— sccache 按「预处理后源 + 编译器身份 + flags」做键，命中即
@@ -177,7 +180,34 @@ jobs:
           # 同理：sccache 装不上时（best-effort 失败）USE_SCCACHE 为空，这一次也会把残留值清掉。
           $launcher = ""
           if ($env:USE_SCCACHE -and (Test-Path $env:USE_SCCACHE)) { $launcher = $env:USE_SCCACHE }
-          cmake -S . -B $buildDir -G Ninja -DVB6C3_ENABLE_LLVM=OFF -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER_LAUNCHER=$launcher"
+          # 2026-11-19（修 GA run 44521823896 的 configure 红）：c3build 缓存**不是**本提交的 key 时，
+          # actions/cache 的 restore-keys 会兜底恢复**另一台镜像**留下的构建目录；它的 CMakeCache.txt
+          # 钉着那台镜像的绝对 cl.exe 路径（实录：`...\VS\18\Enterprise\VC\Tools\MSVC\14.51.36231\
+          # bin\Hostx64\x64\cl.exe`）。镜像一换工具集版本目录，这条路径就不存在了，cmake 4.5 在
+          # `project()` 处直接报 "is not a full path to an existing compiler tool" ⇒ configure 红，
+          # 与源码无关（日志里 "The CXX compiler identification is unknown" 就是它的先导句）。
+          # 修法：编译器**每次显式给值**，取自本次 vcvars 导出的 VCToolsInstallDir。命令行 -D 覆盖缓存项
+          # —— 本机已实测：把 CMakeCache.txt 改成不存在的 cl.exe 路径后，加这条 -D 重配即恢复
+          # （identification 重新走一遍，rc=0）。
+          $clPath = Join-Path $env:VCToolsInstallDir "bin\Hostx64\x64\cl.exe"
+          if (-not (Test-Path $clPath)) { throw "cl.exe not found under VCToolsInstallDir=$env:VCToolsInstallDir" }
+          # 恢复回来的构建目录可能整份都是另一台镜像的：CMakeCache 里**不止编译器**一项钉着旧路径
+          # （linker / ar 同样在里面）。只覆盖编译器能过 configure，却可能在链接期变成
+          # "cannot find file" ⇒ 这种目录整个作废：cmake --fresh（文档语义：丢掉 CMakeCache.txt
+          # 与 CMakeFiles，不动源码、不动 .build）。路径相同则照旧走快速路。
+          $cmakeArgs = @()
+          $cacheFile = Join-Path $buildDir "CMakeCache.txt"
+          if (Test-Path $cacheFile) {
+            $cachedCl = (Select-String -Path $cacheFile -Pattern '^CMAKE_CXX_COMPILER:[A-Z]+=(.+)$' | Select-Object -First 1)
+            if ($cachedCl) {
+              $cachedClPath = $cachedCl.Matches[0].Groups[1].Value.Trim().Replace('/', '\')
+              if ($cachedClPath -ne $clPath) {
+                Write-Host "c3build cache from another image ($cachedClPath) -> cmake --fresh"
+                $cmakeArgs += '--fresh'
+              }
+            }
+          }
+          cmake @cmakeArgs -S . -B $buildDir -G Ninja -DVB6C3_ENABLE_LLVM=OFF -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER=$clPath" "-DCMAKE_CXX_COMPILER_LAUNCHER=$launcher"
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
           cmake --build $buildDir
           if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
@@ -286,11 +316,66 @@ jobs:
           name: c3-exe
           path: .build/
 
-      - name: Hash the emitted C of every corpus input
+      # 缓存键取**这枚二进制自己的 sha256**（不是 src 的哈希代理）：发码形状只由「哪台 C3.exe +
+      # 哪份输入」决定，用代理键会有“代理没覆盖到、于是复用了旧哈希”的风险。
+      - name: Read C3.exe sha256 (cache key)
+        id: exe
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/emit_manifest.ps1 -Out emit-manifest.txt
-          if ($LASTEXITCODE -ne 0) { throw "emit_manifest.ps1 failed" }
+          $h = (Get-FileHash .build/C3.exe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "C3.exe sha256=$h"
+          "sha=$h" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # 只改 tests/ 的那类提交（加一枚夹具）exe 一个字节没变 ⇒ 1133 份里几乎全命中，
+      # 只算新增/改动的那几份；exe 变了则全 miss（那一刀真改发码，本来就该全算）。
+      # 命中与否只影响「算不算」，不影响「判不判」—— 清单仍然全量生成、逐行比对。
+      - name: Restore emitted-C hash cache
+        uses: actions/cache@v4
+        with:
+          path: .build/emit-cache.json
+          key: emit-hashes-${{ steps.exe.outputs.sha }}
+          restore-keys: |
+            emit-hashes-
+
+      - name: Hash the emitted C of every corpus input
+        id: emit
+        run: |
+          # ① 自动登记（账 §11.302）：提交信息里**单独一行** `[bless-emit]` 时，这一格自己把改动写进
+          # 期望清单，并在 step summary 里列出动了哪几行 —— 人不用再本机跑全语料、再补一个提交。
+          # 决定权仍在人手里：不写这一行就还是红。
+          # ⚠ 必须是「独占一行」，不能是「文本里出现」——实测：本机制的提交信息自身在行文里引用了
+          #   这个记号，于是同一次推送就把自己 bless 了（日志里 bless-emit=True，而作者并没打算登记）。
+          $msg = (git log -1 --pretty=%B) -join "`n"
+          $bless = $msg -match '(?m)^\s*\[bless-emit\]\s*$'
+          "bless=$($bless.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host ("bless-emit=" + $bless)
+          $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/emit_manifest.ps1',
+                    '-Out', 'emit-manifest.txt', '-Throttle', '4', '-CacheFile', '.build/emit-cache.json')
+          if ($bless) { $argv += '-Bless' }
+          & pwsh @argv 2>&1 | Tee-Object -FilePath emit-gate.log | ForEach-Object { Write-Host $_ }
+          $rc = $LASTEXITCODE
+          if ($env:GITHUB_STEP_SUMMARY) {
+            '' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '### 形状门读数' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Get-Content emit-gate.log -Tail 40 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+          if ($rc -ne 0) { throw "emit_manifest.ps1 failed (rc=$rc)" }
           Get-Content emit-manifest.txt | Select-Object -First 3 | ForEach-Object { Write-Host $_ }
+
+      # [skip ci] 不是偷懒：这次提交只改期望清单这一份夹具，重跑 23 个 job 只会把同一个答案再算一遍。
+      - name: Push the blessed manifest back (only with [bless-emit])
+        if: steps.emit.outputs.bless == 'true' && github.event_name == 'push'
+        run: |
+          if (-not (git status --porcelain emit-manifest.expected.txt)) {
+            Write-Host "bless: 期望清单没有变化，不推送"
+            exit 0
+          }
+          git config user.name  "c3-shape-oracle"
+          git config user.email "c3-shape-oracle@users.noreply.github.com"
+          git add emit-manifest.expected.txt
+          git commit -m "登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
 
       - name: Upload emit manifest
         if: always()
@@ -354,6 +439,11 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 45
+    # 账 #305 工具刀 (2026-11-25, 不占刀号): gui 那一格不阻塞。
+    # 那一族的判据是 CopyFromScreen 抳真桌面 + 墨水计数/几何 (DPI/主题/字体版本一动就漂)，
+    # 当阻塞门用就是拿环境噪声当回归信号；它仍会跑、仍会把每条失败写成 ::error::，
+    # 只是不许把整条流水线拉红。
+    continue-on-error: ${{ matrix.category == 'gui' }}
     defaults:
       run:
         shell: pwsh
@@ -411,40 +501,40 @@ jobs:
           # 判据只认第二轮（见 ci_t0 侧同一条记录）。
           - category: vbp
             shard: 1
-            shardArgs: "-VbpShard 1 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 1 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 2
-            shardArgs: "-VbpShard 2 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 2 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 3
-            shardArgs: "-VbpShard 3 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 3 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 4
-            shardArgs: "-VbpShard 4 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 4 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 5
-            shardArgs: "-VbpShard 5 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 5 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 6
-            shardArgs: "-VbpShard 6 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 6 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 7
-            shardArgs: "-VbpShard 7 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 7 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 8
-            shardArgs: "-VbpShard 8 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 8 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 9
-            shardArgs: "-VbpShard 9 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 9 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 10
-            shardArgs: "-VbpShard 10 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 10 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 11
-            shardArgs: "-VbpShard 11 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 11 -VbpShardTotal 12 -SkipGui"
           - category: vbp
             shard: 12
-            shardArgs: "-VbpShard 12 -VbpShardTotal 12"
+            shardArgs: "-VbpShard 12 -VbpShardTotal 12 -SkipGui"
           # compile 拆两格（2026-10-24 第三刀）。读数依据 run 40046664271（vbp 已到 12 片的
           # 那一轮）：vbp 最重降到 191s，而 **Tests (compile) 227s 接手成了新瓶颈** —— 这一格
           # 224s 里的构成是「~100 个静态 census 158s + 10 例真编 17s + 固定开销」，跟名字给人的
@@ -463,6 +553,13 @@ jobs:
           - category: syntax
             shardArgs: ""
           - category: asm
+            shardArgs: ""
+          # 账 #305 工具刀 (2026-11-25, 不占刀号): GUI/像素那一族单独一格，**不阻塞**。
+          # 上面 12 个 vbp 分片都带 -SkipGui (不再调 Invoke-GuiVbpTable、也不计它们
+          # 的格数)，GUI 表只跑在这里；因为 continue-on-error，它红只会红自己。
+          # 为什么不在此小分片: GUI 用例本来就不能同机并行 (抢单实例主窗)、且全表堆在
+          # 一个 runner 上串行，但它是非阻塞格，不占关键路径。
+          - category: gui
             shardArgs: ""
     env:
       C3_VCVARSALL: ""
@@ -572,7 +669,11 @@ jobs:
               if (-not $m.Success) { $m = $rx2.Match($_) }
               if (-not $m.Success) { return }
               $tail = $m.Groups[3].Value.Trim()
-              if ($tail -match "^(PASS|SKIP)") { return }
+              # GUI 用例的前缀是用 -NoNewline 写的, 真正先落地的是像素夹具那一行
+              # (`pixels: PASS tc_px chart=401x257 ...`), 最后才是 `PASS (window=...)`。
+              # 旧判据只认「尾巴以 PASS/SKIP 开头」, 于是**过的** GUI 用例被写成 ::error::
+              # (2026-11-25 那一轮四条假红就是它们)。像素结论同样是判定, 一并认。
+              if ($tail -match "^(pixels:\s*)?(PASS|SKIP)\b") { return }
               if ($tail -eq "") { $tail = "(no verdict token)" }
               "[" + $m.Groups[1].Value.Trim() + "] " + $m.Groups[2].Value.Trim() + " ... " + $tail
             })

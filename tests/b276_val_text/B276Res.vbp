@@ -1,0 +1,5 @@
+Type=Exe
+Module=Module1; B276Main.bas
+Startup="Sub Main"
+ExeName32="B276Res.exe"
+Name="B276Res"

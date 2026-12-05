@@ -188,9 +188,10 @@
                     // Fix 086: 与 visit(MidStmt) 的 Fix 084b 一致 — Variant值
                     // (vb6_VariantArrayGet 等) 需转 BSTR, 否则 C2440
                     if (isVariantSlot(midValue, node.value.get())) {
-                        midValue = "vb6_VariantToString(" + midValue + ")";
+                        // §11.231: Null 替换串必报 94（与 visit(MidStmt) 同一条严格站）。
+                        midValue = "vb6_CStrStrict(" + midValue + ")";
                     }
-                    c_.emitLine("vb6_MidSet(&" + midTarget + ", " + midStart + ", " + midLen + ", " + midValue + ");  /* Mid$ statement */");
+                    c_.emitLine("vb6_MidSet(&" + midTarget + ", " + midStart + ", " + midLen + ", " + (call.positional.size() >= 3 ? "1" : "0") + ", " + midValue + ");  /* Mid$ statement */");
                     return;
                 }
             }
@@ -491,7 +492,8 @@
             // HWND, 走控件属性写表 (与上方 knownFormControls_ 同一口径, 只是 hwnd 实参
             // 用裸槽名而非 vb6_hwnd_ 前缀)。不认就落到后续 COM 晚绑定
             // `vb6_ComSetProp(lv, L"View", …)` —— 拿 HWND 当 IDispatch, 静默无效。
-            if (listViewSlotVars_.count(objLower)) {
+            if (listViewSlotVars_.count(objLower)
+                && !knownFormControls_.count(objLower)) {
                 std::string writeFnLv = getControlPropWriteFn(FrmControlType::ListView, maExpr.memberName);
                 if (!writeFnLv.empty()) {
                     emitExpr(*node.value);

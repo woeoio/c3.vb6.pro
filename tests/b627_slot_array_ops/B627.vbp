@@ -1,0 +1,9 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Class=B627Buf; B627Buf.cls
+Module=B627; B627.bas
+Startup="Sub Main"
+ExeName32=B627.exe
+Name="B627Proj"
+CompilationType=0
+OptimizationType=0

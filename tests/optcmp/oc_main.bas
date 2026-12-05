@@ -14,7 +14,10 @@ Public Sub Main()
     Debug.Print "OC-eq="; (a = b)
     Debug.Print "OC-lt="; (a < b)
     Debug.Print "OC-instr="; InStr(a, "ABC")
-    Debug.Print "OC-instr-exp-b="; InStr(a, "ABC", vbBinaryCompare)
+    ' §11.263: 原来是 `InStr(a, "ABC", vbBinaryCompare)`（字符串优先三参形）——
+    ' 真机 P299 钉死三参形是 (Start, String1, String2)，首参是串 ⇒ 13；改成显式 start 的
+    ' 四参形，读到的仍是二进制比的结果。
+    Debug.Print "OC-instr-exp-b="; InStr(1, a, "ABC", vbBinaryCompare)
     Debug.Print "OC-instr3="; InStr(1, a, "ABC")
     Debug.Print "OC-sc="; StrComp(a, b)
     Debug.Print "OC-rep=["; Replace("aAaA", "a", "-"); "]"

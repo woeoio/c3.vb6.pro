@@ -46,15 +46,43 @@
 
                         // COM convention: Property Get/Let/Set share the same DISPID
             std::string lowerBareName = Symbol::toLower(bareName);
+            // §11.285（续，第三百零三刀）: 工程类的**默认成员**（`Attribute <M>.VB_UserMemId = 0`）
+            // 在 COM 侧就是 DISPID_VALUE(0)。driver 已经从属性行扫出「类名 → 默认成员」那张表
+            // （§611），这里只把那一行列成 0。真机 P343 K01 / P342 G01：`As Object` 持有的
+            // 工程类实例带默认成员时，`v = dObj` 取回的是默认成员的值（42），而不是 438。
+            // 忘了这一行时 Invoke(0) 线性匹配落空 ⇒ DISP_E_MEMBERNOTFOUND ⇒ 438。
+            bool isDefaultMember285 = false;
+            if (classDefaultMembers_) {
+                auto itDef285 = classDefaultMembers_->find(Symbol::toLower(cc.moduleName));
+                if (itDef285 != classDefaultMembers_->end()
+                    && Symbol::toLower(itDef285->second) == lowerBareName) {
+                    isDefaultMember285 = true;
+                }
+            }
             // M29: dispid优先取自methodSym->comDispid (driver TypeLib阶段回写), 保证dll_entry.c与TypeLib dispid一致
             //      COM convention: Property Get/Let/Set共享同一dispid (driver已确保同名Property变体共享同一comDispid)
-            int dispid = methodSym->comDispid;
-            if (dispid == 0) {
-                // 安全fallback: 理论上不应发生 (driver TypeLib阶段已经回写comDispid) 仅防意外崩溃
+            int dispid = 0;
+            /* 账 #305 §11.128 (第一百四十七刀): 同名访问器**共用一枚 dispid**。
+             * 这里原来只把 dispid 记进 dispIdMap 却从不读它 ⇒ Get 拿了 1、Set 拿了 2;
+             * 而客户端按名查 (GetIDsOfNames) 只会拿到**第一条**同名的, 于是
+             * `Set o.Held = it` 永远打在 Get 那一格上, 写静默无效。
+             * 实测 (.temp/k147/probe 的 dll_entry 表):
+             *   { L"Held", 1, 2, ..._get_invoke } / { L"Held", 2, 8, ..._set_invoke }。
+             * 口径: 先查同名已分到的, 再取 driver 回写的, 最后才新发一枚。 */
+            auto itShare = dispIdMap.find(lowerBareName);
+            if (itShare != dispIdMap.end()) {
+                dispid = itShare->second;
+            } else if (methodSym->comDispid != 0) {
+                dispid = methodSym->comDispid;
+                dispIdMap[lowerBareName] = dispid;
+                if (dispid >= nextDispid) nextDispid = dispid + 1;
+            } else {
                 dispid = nextDispid++;
                 dispIdMap[lowerBareName] = dispid;
-            } else if (dispIdMap.find(lowerBareName) == dispIdMap.end()) {
-                dispIdMap[lowerBareName] = dispid;
+            }
+            if (isDefaultMember285) {
+                dispid = 0;                    /* DISPID_VALUE: 默认成员 */
+                dispIdMap[lowerBareName] = 0;
             }
 std::string wideName = "L\"" + bareName + "\"";
 
@@ -248,8 +276,10 @@ std::string wideName = "L\"" + bareName + "\"";
         std::string clsStruct = "vb6_cls_" + clsId;
         entry.emitLine("{");
         entry.indent();
-        entry.emitLine("\"" + rowProgId + "\",  /* progId */");
-        entry.emitLine("\"" + cc.clsidStr + "\",  /* clsidStr */");
+        /* §B217: 不可对外创建的档（registerable=false）也占一行（装箱找 desc），
+           但 progId / clsid 两格交空串 —— 注册循环见空即跳、ClassFactory 匹配不上。 */
+        entry.emitLine("\"" + (cc.registerable ? rowProgId : std::string()) + "\",  /* progId */");
+        entry.emitLine("\"" + (cc.registerable ? cc.clsidStr : std::string()) + "\",  /* clsidStr */");
         entry.emitLine("\"" + cc.moduleName + "\",  /* classVariable */");
         entry.emitLine("(void*(*)(void))" + clsStruct + "_New,  /* factoryFunc */");
         entry.emitLine("(void(*)(void*))" + clsStruct + "_Destroy,  /* destroyFunc */");
@@ -297,12 +327,17 @@ std::string wideName = "L\"" + bareName + "\"";
             entry.emitLine("NULL,  /* ifaceThinPtr (无新式接口: QI 走胖路) */");
             entry.emitLine("NULL,  /* instanceClaimRelease */");
         }
+        // 账 #305 §11.105 (第一百二十三刀): 借用型包装器的类引用归属 —— 两枚存根无条件发
+        // (每个类都有自己的 AddRef/Release, 与工厂/销毁两格同源), 于是借用型包装器
+        // 建时取一枚、拆时退一枚, 不再把 __comObj 回填当「托孤」。
+        entry.emitLine("(void*(*)(void*))" + clsStruct + "_AddRef,  /* classAddRef */");
+        entry.emitLine("(unsigned long(*)(void*))" + clsStruct + "_Release,  /* classRelease */");
         entry.dedent();
         entry.emitLine("},");
     };
     for (auto& cc : coClasses) {
         emitCoclassRow(cc, cc.progId);
-        if (!cc.groupProgId.empty()) {
+        if (cc.registerable && !cc.groupProgId.empty()) {
             emitCoclassRow(cc, cc.groupProgId);
             extraGroupRows++;
         }

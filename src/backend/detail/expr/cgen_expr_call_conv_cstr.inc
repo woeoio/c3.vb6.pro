@@ -62,12 +62,30 @@
                 else if (itNI2 == Vb6Type::ULongLong) callee = "vb6_CStrULongLong";
                 else if (itNI2 == Vb6Type::SByte
                          || itNI2 == Vb6Type::UInteger) callee = "vb6_CStrLong";
+                // §11.197 (第二百一十四刀): 上面那一排 known*Vars_ 只认**登记过的局部变量**,
+                // 裸写的零参日期内建 (Now / Date / Time) 不在任何一张表里 ⇒ 落到下面 Fix 056b
+                // 的 `vb6_CStr(vb6_VariantFromValue(vb6_Now()))` (VT_R8) ⇒ 真机打
+                // "2026/11/27 10:22:18", C3 打裸序列号 "46353.4325925926" (P264 的 N1/N2)。
+                // 档位问唯一权威 inferExprType (它对这三枚名字答 Date, 见 cgen_util_type.cpp
+                // 的 §11.197 那一问), 出口与 Fix 175 的 Date 那一臂同一个 vb6_CStrDate。
+                else if (itNI2 == Vb6Type::Date)      callee = "vb6_CStrDate";
             }
         } else {
 
 
             // 非标识符表达式: 推断类型选择CStr变体
             Vb6Type argType = inferExprType(*firstArg);
+            // C30-11 第六十六刀: CStr(<比较>) / CStr(<双槽拼接>) —— 这两形的结果**可能是 Null**，
+            // 真引擎读数 oracle_ops.vbs O16（CStr(Null="") = 94）、oracle_ops3.vbs R3
+            // （CStr(Null&Null) = 94）都是 94。先让守卫把变体位交出来，再走
+            // vb6_CStrStrict（Null ⇒ 94；其余档照旧按 Variant 格式化成字符串，
+            // 布尔仍是 True/False）。放在 String 无操作那条分支**之前**：
+            // CStr(<拼接>) 的 inferExprType 正是 String，先问这一句才能拦下。
+            if (!args.empty()) {
+                std::string g66 = cgNullGuardCmpV(firstArg.get(), args[0]);
+                if (g66.empty()) g66 = cgNullGuardConcatV(firstArg.get(), args[0]);
+                if (!g66.empty()) { lastExpr_ = "vb6_CStrStrict(" + g66 + ")"; return; }
+            }
             if (argType == Vb6Type::String) {
                 // Fix 056b: CStr(String) 是空操作 → 直接使用参数
                 // (否则生成 vb6_CStr(BSTR) → C2440: 无法从BSTR转换为vb6_VARIANT)
@@ -113,6 +131,13 @@
             // P25: COM属性取值已在args[0]中, 根据取值函数选择CStr变体或跳过
             if (!args.empty()) {
                 const std::string& a0 = args[0];
+                // C30-11 后记: 前期绑定 COM 方法的 Boolean 返回 —— 名字即类型。
+                // 落默认那条 vb6_CStr(vb6_VariantFromValue(...)) 会答 "-1" (int32 档),
+                // VB6 答 "True"/"False"。
+                if (a0.compare(0, 17, "vb6_ComCallBool(") == 0) {
+                    lastExpr_ = "vb6_CStrBool(" + a0 + ")";
+                    return;
+                }
                 if (a0.find("vb6_ComGetStringProp") == 0 || a0.find("vb6_ComCallBSTR") == 0) {
                     Vb6Type cstrArgType = inferExprType(*firstArg);
                     if (cstrArgType == Vb6Type::Date && a0.find("vb6_ComGetStringProp") == 0) {
@@ -158,6 +183,24 @@
             // (Charts 2020 柱图/面积图 Y 轴数字大 100 倍; ferock 0.10.6 同修复,
             //  此处合并为并集: 含 ComCallByDispid/ComGetObjectProp)。
             const std::string& a0 = args[0];
+            // §11.215 (第二百三十二刀): CStr(<整只 Variant 槽>) / CStr(Null) 一律走**严格**出口。
+            // 真机 .temp/k225p/P327 的十八格说的是一句话：CStr 收到 Null（不论消费者是谁）
+            // 都是 **94**，值消费得一个字不剩：
+            //   V1/V5 (变体目标) keep/94、D1/D4 (Double 目标) -99/94、N1 (Long 目标) -99/94、
+            //   C1 (拼接进 String) keep/94、C2 (Len 实参) keep/94、C3 (拼接进变体) keep/94。
+            // 改前只有 String 目标那一面（vb6_BSTR_AssignFromVariant）报 94；其余面走
+            // vb6_CStr 宽松口径（Null ⇒ ""）⇒ 号不报、值被清、或者被后一步的 13 盖掉。
+            // 判据用既有的 cExprIsVariantCarrier（槽位 / vb6_VariantFromValue(...) 包装都命中），
+            // 不另立名单: 非变体实参已在上面的类型分诊里各自进了 CStrXxx 档。
+            if (cExprIsVariantCarrier(a0)
+                // §11.215: 上面那一句只认 C 文本前缀（vb6_Variant… / me-> 一类），普通局部
+                // 变体词的名字就是它自己（`v`）—— P327 的 V1/D1/N1/C... 全是这一形，落
+                // 不进前缀表。所以再用 AST 那一问（§11.70 的同一枚判据）认一遍；数组本体
+                // 不算（isArr ⇒ false），与 §11.212 那一刀同口径。
+                || (firstArg && isDefinitelyVariantExpr(*firstArg))) {
+                lastExpr_ = "vb6_CStrStrict(" + a0 + ")";
+                return;
+            }
             bool comRes121 = (a0.compare(0, 12, "vb6_ComCall(") == 0)
                 || (a0.compare(0, 20, "vb6_ComCallByDispid(") == 0)
                 || (a0.compare(0, 15, "vb6_ComGetProp(") == 0)

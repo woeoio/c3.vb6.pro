@@ -1,0 +1,6 @@
+Type=Exe
+Form=TnameShadow.frm
+Module=ShadowNames; ShadowNames.bas
+Startup="TnameShadow"
+ExeName32=TnameShadow
+Object={D9DACE39-8348-4FC3-8BBF-9178D817C34B}#1#0;NewTab01.ocx

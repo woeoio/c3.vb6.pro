@@ -30,11 +30,29 @@
 
 // Fix 126: CCur 返回 Currency 的**值** (生成代码里 Currency 按 double 承载, 与 Date
 // 一致), 保留 4 位小数精度。放大整数 (值×10000) 只出现在 VT_CY 变体的 cyVal 里。
+//
+// 账 #305 §11.159 (第一百七十六刀): **不要两次舍入**。改前是
+//   `round(v * 10000.0) / 10000.0`
+// 乘积本身先被舍进 double —— 探针 `.temp/k176/p1` 实测 `3.00005 * 10000.0`
+// 正好落在 30000.5 上, round 再往上抬 ⇒ 3.0001; 真 VB6 交 3.0000 (A5)。
+// 同一个病在 A8/A10/A12/A13 上各偏一个单位, 而 A7 (真值本来就在半分之上的)
+// 两边相同 —— 所以这不是「取整方向变了一半」, 而是**舍的是乘积而不是原值**。
+//
+// 改法 = 拆开缩放 (整数部分精确×10000 + 小数部分唯一一次 round)，主人是
+// vb6rtl_base.h 的 vb6_CurrencyScale —— 这里只负责把定标整数除回去。
 #ifdef vb6_CCur
 #undef vb6_CCur   // vb6rtl_builtin.h 的 _Generic 宏在定义处必须关闭
 #endif
 double vb6_CCur(double v) {
-    return round(v * 10000.0) / 10000.0;
+    if (!isfinite(v)) return v;
+    // §11.165 (第一百八十二刀): 越界报 Err 6 (真机 P188 的 O2/O3)。
+    // 未装 On Error 时直接投向调用方；`On Error Resume Next` 下 vb6_RaiseError
+    // 提前返回，本函数给饱和值 —— “目标保持原值”那半句做不到（同一个已知取舍：
+    // 本项目 vb6_ChkXxx 一族都只能检查不能阻止存值，见 vb6rtl_conv.c 头的口径 (2)）。
+    if (vb6_CurrencyOverflows(v)) {
+        vb6_RaiseError(6, vb6_BSTR_FromStr(L"Overflow"));
+    }
+    return (double)vb6_CurrencyScale(v) / 10000.0;
 }
 
 long vb6_RGB(int32_t r, int32_t g, int32_t b) {
@@ -355,20 +373,46 @@ vb6_VARIANT vb6_CDec(vb6_VARIANT v) {
     return result;
 }
 
-void vb6_MidSet(BSTR* target, int32_t start, int32_t len, BSTR replacement) {
-    /* P18-A: Mid$ statement assignment — Mid$(target, start, len) = replacement */
-    /* Replaces len characters of target starting at position start (1-based) */
-    if (!target || !*target || start < 1) return;
-    int32_t tLen = vb6_BSTR_Len(*target);
-    if (start > tLen) return;
+/* §11.230 (第二百四十八刀): Mid$ 语句的边角按真机 P359 收口。
+ * 真机读数（P359，Err 逐格记）：
+ *   M1  Mid("",1)=""      ⇒ 5，目标不变      | 零长串目标一律 5（M2/M3/M14 同）
+ *   M4  Mid("abc",2)=""   ⇒ 0，"abc"        | 缺省长度 + 空替换 = 不动作
+ *   M5  Mid("abc",2,0)="z"⇒ 0，"abc"        | **显式长度 0 = 不动作、不报错**
+ *   M6  Mid("abc",0)="z"  ⇒ 5              | start < 1
+ *   M7  Mid("abc",5)="z"  ⇒ 5              | start > Len(s)
+ *   M8  Mid("abc",4)=""   ⇒ 5              | start = Len+1 也是 5（与替换串长无关）
+ *   M11 Mid("abc",-1)="z" ⇒ 5
+ *   M12 Mid("abc",2,-1)="z"⇒ 5             | **负长度 = 5 且不动作**
+ *   M10 Mid("abc",2,5)="z"⇒ "azc"          | 长度向剩余字符夹紧（不改长度）
+ * 返回值：0 = 已处理（含无动作），非 0 = 报错号（已 vb6_RaiseError，Resume Next 下返回
+ * 时调用方不能再写回目标 —— 真机的目标保持原值）。
+ * hasLen 区分「省略长度」与「显式长度 0」：早期用 len=0 兼表两者，M5 因此 错。 */
+int32_t vb6_MidSet(BSTR* target, int32_t start, int32_t len, int32_t hasLen, BSTR replacement) {
+    if (!target) return 0;
+    int32_t tLen = (*target) ? vb6_BSTR_Len(*target) : 0;
+    /* 零长串目标：无论起点/长度/替换串如何都是 5 */
+    if (tLen == 0) {
+        vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return 5;
+    }
+    if (start < 1 || start > tLen) {
+        vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return 5;
+    }
+    if (hasLen && len < 0) {
+        vb6_RaiseError(5, vb6_BSTR_FromStr(L"Invalid procedure call or argument"));
+        return 5;
+    }
+    /* 显式长度 0：不动作，也不报错（真机 M5） */
+    if (hasLen && len == 0) return 0;
     int32_t rLen = replacement ? vb6_BSTR_Len(replacement) : 0;
-    /* If len <= 0, use replacement length (VB6 behavior when length omitted) */
-    if (len <= 0) len = rLen;
+    /* 省略长度：按替换串长（到末尾夹紧） */
+    if (!hasLen) len = rLen;
     /* Clamp to available characters */
     int32_t avail = tLen - start + 1;
     if (len > avail) len = avail;
     if (len > rLen) len = rLen;
-    if (len <= 0) return;
+    if (len <= 0) return 0;
     /* Build new string: prefix + replacement[0..len-1] + suffix */
     int32_t newLen = tLen;  /* Mid$ doesn't change length, only replaces in-place */
     BSTR result = SysAllocStringLen(NULL, newLen);
@@ -384,6 +428,34 @@ void vb6_MidSet(BSTR* target, int32_t start, int32_t len, BSTR replacement) {
     /* Replace target */
     SysFreeString(*target);
     *target = result;
+    return 0;
+}
+
+/* §11.230: Variant 目标那一档 —— 真机 M13 `Mid(Null,1)="z"` ⇒ **94**（目标仍是 Null）；
+ * M14 `v = ""` ⇒ 5，v 仍是 ""。字符串档在 M1..M12 已收口，这里只负责
+ * 1) Null 先报 94；2) 拿一份工作拷贝去改，成功了才写回（失败时目标原值不动）。 */
+void vb6_MidSetV(vb6_VARIANT* target, int32_t start, int32_t len, int32_t hasLen, BSTR replacement) {
+    if (!target) return;
+    if (target->vt == VT_NULL) {
+        vb6_RaiseError(94, vb6_BSTR_FromStr(L"Invalid use of Null"));
+        return;
+    }
+    /* §11.231 (第二百四十九刀): 真机 F5 —— Variant **Empty** 目标报 5 之后，槽里变成
+     * `""`（vt=8, IsEmpty=False）：VB6 把 Empty 当串读时已经物化成空串，报错不改这一点。
+     * 物化必须放在**调用 vb6_MidSet 之前** —— 它会 vb6_RaiseError，Resume Next 下是 longjmp，
+     * 报错后的代码根本跑不到（本刀第一版就是这么漏的）。对照 M14 `v = ""` 报 5 后仍是 `""`。 */
+    if (target->vt == VT_EMPTY) {
+        vb6_VariantClear(target);
+        *target = vb6_VariantString(vb6_BSTR_FromStr(L""));
+    }
+    BSTR work = vb6_VariantToString(*target);   /* vb6_CStr: 新 BSTR, 归本函数 */
+    if (!work) work = vb6_BSTR_FromStr(L"");
+    if (vb6_MidSet(&work, start, len, hasLen, replacement) != 0) {
+        vb6_BSTR_Free(work);
+        return;                                  /* 报错已发生: 目标保持原值（Empty 已物化） */
+    }
+    vb6_VariantClear(target);
+    *target = vb6_VariantString(work);            /* 直接接管 work */
 }
 
 // ============================================================

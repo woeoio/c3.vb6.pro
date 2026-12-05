@@ -13,9 +13,11 @@
         CCodeGen dllCgen(*diag_, lastAnalyzer->symbolTable(), lastAnalyzer->typeSystem(),
                          &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
         dllCgen.setFormModuleNames(formModuleNames);  // Fix 086
+    dllCgen.setControlModuleNames(controlModuleNames);  // §B217: 装箱行不能收 .ctl（C 值是 HWND）
         dllCgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086
         dllCgen.setDesignerFiles(&frmFiles_);  // Fix 112
         dllCgen.setStaticModuleVarNames(&dupModuleVarNames);  // Fix 093b: 撞名模块级变量转 static
+        dllCgen.setShadowModuleVarNames(&shadowModuleVarNames);  // 富贵竹 FIX-004: 非 Public 副本影子名+宏
         dllCgen.setInterfaceImplementers(&ifaceImplementersMap);  // P6.4+: 接口唯一实现类映射
         dllCgen.setInterfaceAllImplementers(&ifaceAllImplementersMap);  // Fix <vbeclipse>: 接口全部实现类 (桩分派用)
         dllCgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
@@ -29,11 +31,137 @@
         dllCgen.setInterfaceRegistry(&ifaces_);
         // 账 #305 第330刀 (账 #605): App.Title 的种子按 Exe 同一条闸递进来 (appTitleSeed 只此一家)。
         dllCgen.setProjectTitle(appTitleSeed());
+        dllCgen.setProjectName(vbpProjectName_);
+        // 第387格: DLL 入口同一条闸 —— App.Major 族与信息串（VBMAN 的 Common.Version 走这条）。
+        dllCgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
+        dllCgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
+                                  verLegalCopyright_, verLegalTrademarks_, verComments_);
         // Collect all symbol tables for cross-module Property lookup
         std::vector<SymbolTable*> allSymTabs;
         for (auto& analyzer : analyzers_) {
             allSymTabs.push_back(&analyzer->symbolTable());
         }
+        // 第400格: 真 VB6 的类型库只暴露“从已暴露类的公开面可达”的枚举。
+        // 实证 archive\vbman\VBMAN.dll: C3 原有 69 个 Public Enum, VB6 只发 55 个 ——
+        //   * VB_Exposed=False 类里的枚举 (cAsyncSocket/cTlsSocket/... 的 Ucs* 等) 不发;
+        //   * 只被标准模块公开过程引用的枚举 (EnumLangMap/QRCodegen*) 也不发;
+        //   * 被 VB_Exposed=True 类成员签名引用的 (EnumSessionStorageType 等) 才发。
+        // 判据: 收集“暴露类模块公开成员签名里的类型名”, 命中该集合的本地 Public Enum
+        // 才进库。第399格的签名保真也读同一张集合, 避免 hreftype 指向没发出的枚举。
+        std::set<std::string> emittedEnumNames;
+        std::set<std::string> exposedClassModules;
+        std::set<std::string> hiddenClassModules;   // VB_Exposed=False 的类模块
+        {
+            std::set<std::string> reachable;
+            auto collectType = [&](const ASTNode* tr, auto&& self) -> void {
+                if (!tr) return;
+                if (tr->kind == ASTNodeKind::SimpleTypeRef) {
+                    reachable.insert(Symbol::toLower(static_cast<const SimpleTypeRef*>(tr)->name));
+                } else if (tr->kind == ASTNodeKind::ArrayTypeRef) {
+                    self(static_cast<const ArrayTypeRef*>(tr)->elementType.get(), self);
+                }
+            };
+            auto memberVisible = [](AccessLevel a) {
+                return a != AccessLevel::Private && a != AccessLevel::Friend;
+            };
+            for (auto& mod : modules_) {
+                if (!mod || !mod->isClassModule) continue;
+                bool exposed = true;   // 没有折叠属性的历史夹具维持原口径
+                for (auto& cc : mod->coclasses) {
+                    if (!cc || !cc->foldedFromAttributes()) continue;
+                    for (auto& a : cc->attributes) {
+                        if (a.hasNum && Symbol::toLower(a.name) == "vb_exposed") {
+                            exposed = a.numValue != 0;
+                        }
+                    }
+                }
+                if (!exposed) {
+                    hiddenClassModules.insert(Symbol::toLower(mod->moduleName));
+                    continue;
+                }
+                exposedClassModules.insert(Symbol::toLower(mod->moduleName));
+                for (auto& d : mod->declarations) {
+                    if (!d) continue;
+                    switch (d->kind) {
+                    case ASTNodeKind::SubDecl: {
+                        const auto& x = static_cast<const SubDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::FunctionDecl: {
+                        const auto& x = static_cast<const FunctionDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        collectType(x.returnType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::PropertyDecl: {
+                        const auto& x = static_cast<const PropertyDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        collectType(x.returnType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::EventDecl: {
+                        const auto& x = static_cast<const EventDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        for (auto& p : x.params) if (p) collectType(p->asType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::VariableDecl: {
+                        const auto& x = static_cast<const VariableDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        collectType(x.asType.get(), collectType);
+                        break;
+                    }
+                    case ASTNodeKind::ConstDecl: {
+                        const auto& x = static_cast<const ConstDecl&>(*d);
+                        if (!memberVisible(x.access)) break;
+                        collectType(x.asType.get(), collectType);
+                        break;
+                    }
+                    default: break;
+                    }
+                }
+            }
+            for (auto* st_ : allSymTabs) {
+                auto* ms = st_ ? st_->moduleScope() : nullptr;
+                if (!ms) continue;
+                for (auto& [ekey, esym] : ms->symbols()) {
+                    if (!esym || esym->kind != SymbolKind::EnumType) continue;
+                    if (esym->isExternal || esym->isBuiltin) continue;
+                    if (esym->access == AccessLevel::Private) continue;
+                    // 类模块: 类暴露 → 枚举全发 (即使没有任何签名引用);
+                    // 标准模块: 只发被暴露类公开面引用到的。
+                    const bool inExposedClass = exposedClassModules.count(
+                        Symbol::toLower(st_ ? st_->moduleName() : std::string())) != 0;
+                    if (!inExposedClass && !reachable.count(Symbol::toLower(esym->name))) continue;
+                    emittedEnumNames.insert(Symbol::toLower(esym->name));
+                }
+            }
+        }
+        // 第399格: 方法签名里的枚举保真。只认本工程自己会发 TKIND_ENUM 的那族
+        // （本地、非外部、非内建、非 Private）；命中返回声明名，否则回退 VT_I4。
+        // 用同一张 allSymTabs 查，避免跨模块/外部注入的同名 Enum 误命中。
+        auto projectEnumName = [&](const std::string& nm) -> std::string {
+            if (nm.empty()) return {};
+            const std::string key = Symbol::toLower(nm);
+            for (auto* st_ : allSymTabs) {
+                if (!st_) continue;
+                auto* ms = st_->moduleScope();
+                if (!ms) continue;
+                auto it = ms->symbols().find(key);
+                if (it == ms->symbols().end() || !it->second) continue;
+                Symbol* es = it->second.get();
+                if (es->kind != SymbolKind::EnumType) continue;
+                if (es->isExternal || es->isBuiltin) continue;
+                if (es->access == AccessLevel::Private) continue;
+                if (!emittedEnumNames.count(key)) continue;   // 第400格: 不在发库集合里就不保真
+                return es->name;
+            }
+            return {};
+        };
         // P6.8: 注入VBP指定的CLSID到类符号
         for (auto& [key, sym] : lastAnalyzer->symbolTable().moduleScope()->symbols()) {
             if (sym->kind == SymbolKind::Class && !sym->isInterface) {
@@ -84,10 +212,78 @@
                     }
                     return nullptr;
                 };
+                // 第397格: Public Enum → TKIND_ENUM。真 VB6 的 ActiveX DLL 类型库把工程内
+                // Public Enum 与 coclass 并列暴露（对象浏览器里看得到）；此前 C3 一个都没发。
+                // 只收宿主表里的本地非内建符号：引用类型库注入的 EnumType 是 builtin，
+                // 跨模块注入的是 isExternal，两者都不能再发一遍。
+                std::set<std::string> processedEnums;
+                for (auto* symTab : allSymTabs) {
+                    auto* modScope = symTab->moduleScope();
+                    if (!modScope) continue;
+                    for (auto& [ekey, esym] : modScope->symbols()) {
+                        if (!esym || esym->kind != SymbolKind::EnumType) continue;
+                        if (esym->isExternal || esym->isBuiltin) continue;
+                        if (esym->access == AccessLevel::Private) continue;
+                        if (!emittedEnumNames.count(Symbol::toLower(esym->name))) continue;   // 第400格
+                        if (esym->enumMemberNames.empty()) continue;
+                        if (!processedEnums.insert(Symbol::toLower(esym->name)).second) continue;
+                        std::vector<TypeLibBuilder::EnumMemberInfo> enumMembers;
+                        for (const auto& mname : esym->enumMemberNames) {
+                            Symbol* ms = modScope->lookupLocalByKind(mname, SymbolKind::EnumMember);
+                            enumMembers.push_back({mname,
+                                (ms && ms->hasConstValue) ? (int32_t)ms->constIntValue : 0});
+                        }
+                        if (!tlbBuilder.addEnum(esym->name, enumMembers)) {
+                            std::cerr << "C3: TypeLib addEnum failed for " << esym->name
+                                      << ": " << tlbBuilder.lastError() << std::endl;
+                        }
+                    }
+                }
+
+                // 第400格续: UDT 记录。真 VB6 把暴露类里的 Public Type 发成 TKIND_RECORD,
+                // 字段布局按 BSTR=8/Long=4/Boolean=2/枚举=4 (与 VBMAN.dll 的 5 个 record 实测一致)。
+                {
+                    TypeSystem& ts = lastAnalyzer->typeSystem();
+                    for (auto& mod : modules_) {
+                        if (!mod || !mod->isClassModule) continue;
+                        if (!exposedClassModules.count(Symbol::toLower(mod->moduleName))) continue;
+                        for (auto& d : mod->declarations) {
+                            if (!d || d->kind != ASTNodeKind::TypeDecl) continue;
+                            const auto& td = static_cast<const TypeDecl&>(*d);
+                            if (td.access == AccessLevel::Private) continue;
+                            if (td.members.empty()) continue;
+                            std::vector<TypeLibBuilder::RecordFieldInfo> fields;
+                            for (auto& tm : td.members) {
+                                if (!tm) continue;
+                                TypeLibBuilder::RecordFieldInfo fi;
+                                fi.name = tm->name;
+                                if (tm->type && tm->type->kind == ASTNodeKind::SimpleTypeRef) {
+                                    const auto& st = static_cast<const SimpleTypeRef&>(*tm->type);
+                                    fi.type = ts.resolveTypeName(st.name);
+                                    if (emittedEnumNames.count(Symbol::toLower(st.name))) {
+                                        fi.enumTypeName = st.name;
+                                    }
+                                }
+                                fields.push_back(std::move(fi));
+                            }
+                            if (!tlbBuilder.addRecord(td.name, fields)) {
+                                std::cerr << "C3: TypeLib addRecord failed for " << td.name
+                                          << ": " << tlbBuilder.lastError() << std::endl;
+                            }
+                        }
+                    }
+                }
+
                 for (auto* symTab : allSymTabs) {
                     // 遍历模块级作用域中的符号, 找出 Public Class (ActiveX DLL 的 coclass)
                     auto* modScope = symTab->moduleScope();
                     if (!modScope) continue;
+                    // 第400格: 真 VB6 不把 VB_Exposed=False 的类发进类型库 ——
+                    // 这类类仍参与工程内部 New/发码, 只是没有 COM 可见面。
+                    if (hiddenClassModules.count(Symbol::toLower(symTab->moduleName()))) continue;
+                    // 第400格: 真 VB6 不把 VB_Exposed=False 的类发进类型库 ——
+                    // 这类类仍参与工程内部 New/发码, 只是没有 COM 可见面。
+                    if (hiddenClassModules.count(Symbol::toLower(symTab->moduleName()))) continue;
                     for (auto& [key, symPtr] : modScope->symbols()) {
                         if (!symPtr || symPtr->kind != SymbolKind::Class) continue;
                         // 跳过跨模块注入的外部类副本 (isExternal=true), 只处理宿主表中的本地类,
@@ -156,6 +352,10 @@
                                                 const FunctionDecl& d = static_cast<const FunctionDecl&>(*sig);
                                                 base = d.name;
                                                 mi.returnType = tlTypeOf(d.returnType.get());
+                                                // 第399格: 返回类型是工程枚举 → 类型库保留枚举
+                                                if (auto* stRef = dynamic_cast<const SimpleTypeRef*>(d.returnType.get())) {
+                                                    mi.returnEnumTypeName = projectEnumName(stRef->name);
+                                                }
                                                 ps = &d.params;
                                                 break;
                                             }
@@ -167,6 +367,11 @@
                                                 isPutRef = d.propKind == ProcKind::PropertySet;
                                                 mi.returnType = isGet ? tlTypeOf(d.returnType.get())
                                                                       : Vb6Type::Void;
+                                                if (isGet) {
+                                                    if (auto* stRef = dynamic_cast<const SimpleTypeRef*>(d.returnType.get())) {
+                                                        mi.returnEnumTypeName = projectEnumName(stRef->name);
+                                                    }
+                                                }
                                                 ps = &d.params;
                                                 break;
                                             }
@@ -195,6 +400,8 @@
                                                 ParameterInfo pi;
                                                 pi.name = p->name;
                                                 pi.type = tlTypeOf(p->asType.get());
+                                                // 第399格: 公告的形参类型名就是枚举 → 类型库发 VT_USERDEFINED
+                                                pi.enumTypeName = projectEnumName(pi.typeRefName);
                                                 pi.isByVal = p->isByVal;
                                                 pi.isOptional = p->isOptional;
                                                 pi.isParamArray = p->isParamArray;
@@ -295,6 +502,15 @@
                                 mi.isPropertyGet = mr.isGet;
                                 mi.isPropertyPut = mr.isPut;
                                 mi.isPropertyPutRef = mr.isPutRef;
+                                // 第399格: Property Get 的返回类型名在 Class 符号的
+                                // memberReturnTypes 里（Function 的返回值同理由该表覆盖）。
+                                if (mr.isGet || mr.sym->kind == SymbolKind::Function) {
+                                    auto rit = clsSym.P().memberReturnTypes.find(
+                                        Symbol::toLower(mr.sym->name));
+                                    if (rit != clsSym.P().memberReturnTypes.end()) {
+                                        mi.returnEnumTypeName = projectEnumName(rit->second);
+                                    }
+                                }
                                 // Property Get/Let/Set with same name share DISPID
                                 bool foundExistingDispid = false;
                                 for (const auto& existing : methods) {
@@ -310,7 +526,10 @@
                                 // M29: 回写dispid到method symbol, 供cgen生成dll_entry.c方法表使用, 确保TypeLib与dll_entry.c dispid一致
                                 mr.sym->comDispid = mi.dispid;
                                 for (auto& param : mr.sym->P().params) {
-                                    mi.params.push_back(param);
+                                    ParameterInfo pcopy = param;
+                                    // 第399格: 形参声明类型是工程枚举 → 类型库保真
+                                    pcopy.enumTypeName = projectEnumName(pcopy.typeRefName);
+                                    mi.params.push_back(pcopy);
                                 }
                                 methods.push_back(mi);
                             }

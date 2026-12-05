@@ -20,11 +20,69 @@
             std::cerr << "[ST-GEN] marker obj=" << comObjExpr_
                       << " member=" << comMemberName_ << std::endl;
         }
+        // 第一百一十四刀 (§11.96): With 块 UDT 的**对象字段**已经解到底了。
+        // Fix 110t (cgen_expr_with.cpp) 对 `With h(i): .Prop.Add …` 设的标记是
+        // objExpr = `_vb6_with_5->Prop` (字段值本身) + memberName = "Prop" (字段名)。
+        // 也就是**对象已经在手上**, 名字只是记着它是哪个字段。这里再 resolve 一次
+        // 就成了「拿这个对象问它自己叫不叫 Prop」:
+        //   vb6_ComCall(vb6_ComGetObjectProp(_vb6_with_5->Prop, L"Prop"), L"Add", …)
+        // 以前内建 Collection 对未知名一律宽容 (return 1 + 空对象), 这层空转被吞掉了
+        // —— Charts2020 ucTreeMaps 那 60+ 条 `.Prop.Add` 其实一次都没进过集合;
+        // 第一百一十三刀让 Collection 老实回 438 之后, 它们全成了进程级错误。
+        // 判据: objExpr 的尾巴就是 memberName (字段取值的发码形), 两个条件一起认才动。
+        {
+            const std::string tailSt = Symbol::toLower(comObjExpr_);
+            const std::string memSt = Symbol::toLower(comMemberName_);
+            const bool tailIsField = !memSt.empty() && tailSt.size() > memSt.size() + 2
+                && tailSt.compare(tailSt.size() - memSt.size() - 2, memSt.size() + 2,
+                                  "->" + memSt) == 0;
+            if (tailIsField) {
+                const std::string fieldObjSt = comObjExpr_;
+                comObjExpr_ = fieldObjSt;
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                lastExpr_ = fieldObjSt;
+                if (std::getenv("C3_DBG_ST"))
+                    std::cerr << "[ST-GEN3] udt field-object chain " << node.memberName << std::endl;
+                return;
+            }
+        }
         // object是COM属性访问, 解析为对象值
+        // 账 §11.298: 先记一笔：内层留下的是**空成员名**标记 —— 那是既有约定
+        // 「对象值已就绪」（内层调用本身就交回对象指针），它不靠任何前缀名单。
+        const bool objReady298 = comMemberName_.empty();
         resolveComValue("Object");
         // 检查resolveComValue后的结果是否是对象表达式 (ComCallObject/ComGetObjectProp)
         // 如果是, 说明这是一个链式COM对象访问, 设置新的COM标记
         std::string objExpr = lastExpr_;
+        if (objReady298) {
+            // 账 §11.298: `currentLV.ListItems.Count` 的第一层 `currentLV` 交回的正是
+            // `vb6_ucFilterList_currentLV((void*)me)`（零参属性读，名字里没有
+            // `_prop_get_`），前面那几张前缀表都认不出。对象已就绪就直挂当前成员，
+            // 否则 `.ListItems` 整层消失、`.Count` 落成 `obj.Count`（C2224）。
+            comObjExpr_ = objExpr;
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            lastExpr_ = objExpr;
+            if (std::getenv("C3_DBG_ST")) std::cerr << "[ST-GEN-READY] chain marker " << node.memberName << std::endl;
+            return;
+        }
+        // 第405格 (VBMAN demo): resolve 出来的接收者是**一枚算好的 VARIANT 值** ——
+        // `ctx.Request` 的公有对象字段在类型库里是 `VT_VARIANT`（cHttpServerContext
+        // 实测），于是这一层交回整只 Variant；不在这里立 marker，下一层就落
+        // `obj.Member` 结构体文本 ⇒ C2039「不是 vb6_VARIANT 的成员」。
+        // Variant 当接收者一律走运行期晚绑定（与 variantReceiverToObject 同一句）。
+        if (objExpr.rfind("vb6_VariantFromComResult(", 0) == 0
+            || objExpr.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+            comObjExpr_ = variantReceiverToObject(objExpr);
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            lastExpr_ = comObjExpr_;
+            if (std::getenv("C3_DBG_ST")) std::cerr << "[ST-GEN-VAR] chain marker " << node.memberName << std::endl;
+            return;
+        }
         // 检测是否是COM对象表达式 (由ComCallObject/ComGetObjectProp返回的void*)
         // 这些都是void*类型, 可以作为COM对象继续访问成员
         if (objExpr.find("vb6_ComCallObject(") == 0 ||
@@ -52,7 +110,13 @@
             // 账 #299: `StatusBar1.Panels` 的真 IDispatch 集合同理 —— 这一族的名单在三处
         // (这里两处 + cgen_state.inc 的 isControlCollectionExpr)，漏一处就拼出
         // `vb6_StatusBar_Panels(…).Count` → cl C2224。哨兵 check_statusbar_panels_authority 钉三处同值。
-            objExpr.find("vb6_StatusBar_Panels(") == 0) {
+            objExpr.find("vb6_StatusBar_Panels(") == 0 ||
+            // 账 §11.298: **返回对象的调用**（工程类 / UC 的属性读，C 侧 void*）也是链中
+            // 接收者。`currentLV.ListItems.Count` 的第一层 `currentLV` 交回的正是
+            // `vb6_ucFilterList_currentLV((void*)me)`；不认它就掉到 `obj.Count`
+            // 结构体文本（C2224 + vb6_CStr 实参太少）。
+            // 判据与 §11.292/§11.293 同一处（isObjectReturningCallText293，按属性名排伪对象）。
+            isObjectReturningCallText293(objExpr)) {
             // 链式COM: 设置COM标记, objExpr是中间对象表达式
             comObjExpr_ = objExpr;
             comMemberName_ = node.memberName;
@@ -159,6 +223,24 @@
         return;
     }
 
+    // 第405格 (VBMAN demo): 接收者本身就是一枚**算好的 VARIANT 值** ——
+    // `vb6_VariantFromComResult(<晚绑定属性读>)`。VB6 的公有对象字段在类型库里是
+    // `VT_VARIANT` 属性(cHttpServerContext.Request/Response 实测)，于是
+    // `ctx.Request.QueryString("id")` 的内层读交回整只 Variant；外层成员访问落到
+    // 结构体文本 `obj.Member` ⇒ C2039「不是 vb6_VARIANT 的成员」。
+    // Variant 当接收者一律是运行期晚绑定(与 variantReceiverToObject 同一句)，
+    // 这里按真对象立 marker，由消费站把属性/方法发成 ComGetProp/ComCall。
+    if (obj.rfind("vb6_VariantFromComResult(", 0) == 0
+        || obj.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+        comObjExpr_ = variantReceiverToObject(obj);
+        comMemberName_ = node.memberName;
+        isComMarker_ = true;
+        isEarlyBoundCom_ = false;
+        earlyBoundSym_ = nullptr;
+        lastExpr_ = comObjExpr_;
+        return;
+    }
+
     // P20-44: DataObject.Files 的外层 —— `Data.Files.Count`。内层 precheck 给的
     // lastExpr_ 带尾部标记 "/* oleDD-files */", 这里消费它。
     {
@@ -200,6 +282,8 @@
         obj.find("vb6_OleCon_GetObject(") == 0 ||
         // C29-Data: `Data1.Recordset` 的真 IDispatch 同理。
         obj.find("vb6_Data_RecordsetObj(") == 0 ||
+        // C30-5: `Adodc1.Recordset`（同一个 memberobj 的 RS 族）
+        obj.find("vb6_Adodc_Recordset(") == 0 ||
         // C29-8b: `TreeView1.Nodes` 的真 IDispatch 集合同理。
         obj.find("vb6_TreeView_Nodes(") == 0 ||
         // C29-5b: `Toolbar1.Buttons` 的真 IDispatch 集合同理。

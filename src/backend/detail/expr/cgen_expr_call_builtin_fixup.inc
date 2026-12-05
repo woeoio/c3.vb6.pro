@@ -239,6 +239,25 @@
 
                 }
 
+                // 账 #611 第346刀: **Variant 槽**作首参时, 秩是**运行期**属性 ——
+                // 同一枚 ByRef Variant 形参这一趟装 1D, 下一趟可能装 2D。上面 #2 (按
+                // 调用点上写的维度常量) 与 #3 (按同一过程里别的调用登记的名字) 这两条
+                // 都是「按名字猜秩」, 对槽不成立: ND 版会把 1D 描述符当
+                // vb6_SafeArrayND 读 —— 1D 的 uBound 正好落在 ND 的
+                // bounds[0].cElements 上, 于是 UBound 交回 lBound+uBound-1
+                // (实测 Array("admin","auditor"): 1D uBound=1 ⇒ ND 算 0+1-1=0 ⇒
+                //  循环只走一枚; JSonFast #7 的 roles 只输出 "admin")。
+                // vb6_UBound/vb6_LBound 本身自带秩判别 (vb6_SaIs1D → 1D 字段, 否则
+                // 按 ND 的 dimCount 2..16 走 UBoundND/LBoundND), 所以槽这一档一律走
+                // 派发型。静态 Dim 声明 (#1) 仍然可信, 不在本条覆盖范围内。
+                if (useND && node.positional.size() >= 1 && node.positional[0]
+                    && isVariantSlot(args.empty() ? std::string() : args[0],
+                                     node.positional[0].get())) {
+
+                    useND = false;
+
+                }
+
                 if (useND) {
 
                     // 注册到过程内ND数组集合, 后续 UBound(arr,1) 也会用ND版本
@@ -324,9 +343,12 @@
         const char* const* names;   // 每档的 VB 名 (只给登记了的那一族吃 named 实参; nullptr = 不吃)
     };
     static const char* const kOD_Split[]       = { nullptr, "NULL", "-1", "%cmp%" };
-    static const char* const kOD_Join[]        = { nullptr, "NULL" };
+    // §11.246: Join 的 delimiter 是 Variant —— 省略时交 vb6_VariantMissing()（VarType 为 vbError
+    // / DISP_E_PARAMNOTFOUND），RTL 据此按“一个空格”处理；给 NULL 会被当成 Null 实参 ⇒ 94。
+    static const char* const kOD_Join[]        = { nullptr, "vb6_VariantMissing()" };
     static const char* const kOD_Filter[]      = { nullptr, nullptr, "-1", "%cmp%" };
     static const char* const kOD_Replace[]     = { nullptr, nullptr, nullptr, "1", "-1", "%cmp%" };
+    static const char* const kNames_Replace[]  = { "expression", "find", "replacewith", "start", "count", "compare" };
     static const char* const kOD_InStrRev[]    = { nullptr, nullptr, "-1", "%cmp%" };
     static const char* const kOD_StrComp[]     = { nullptr, nullptr, "%cmp%" };
     static const char* const kOD_DateDiff[]    = { nullptr, nullptr, nullptr, "1", "1" };
@@ -336,6 +358,11 @@
     static const char* const kOD_Round[]       = { nullptr, "0" };
     static const char* const kOD_Shell[]       = { nullptr, "2" };
     static const char* const kOD_AppActivate[] = { nullptr, "0" };
+    // C30-9: VB6 `SendKeys keys$[, wait]` —— wait 是 Optional，缺省 False。
+    // 真实例程实测（ADO+DataGrid 数据库全操作，5 窗体）：`SendKeys "{Home}+{End}"`
+    // 单参调用被直发进 2 参的 RTL 出口 ⇒ **cl C2198 参数太少**，整份工程编不过
+    // （同一工程共 20 处，占全部错误的 20/25）。
+    static const char* const kOD_SendKeys[]    = { nullptr, "0" };
     static const char* const kOD_GetSetting[]  = { nullptr, nullptr, nullptr, "vb6_BSTR_Empty()" };
     static const char* const kOD_InputBox[]    = { nullptr, "vb6_BSTR_Empty()", "vb6_BSTR_Empty()",
                                                    "0", "0", "vb6_BSTR_Empty()", "0" };
@@ -361,16 +388,17 @@ static const char* const kOD_Randomize[]   = { "0.0" };
 //     按 -1 走默认 ⇒ 显式 True 被吃掉（实测 FormatNumber(-1234.5678,2,True,True) 交 -1,234.57，
 //     运行期交 (1,234.57)）；按 -1 当真 ⇒ **省略档**全部变括号 = 把绝大多数正常调用一起改坏。
 //   位 1/2/4 的默认（NumDigits=-1、IncludeLeadingDigits=True、GroupDigits=True）都还是 -1。
-    static const char* const kOD_Mid[]         = { nullptr, nullptr, "-1" };
-    static const char* const kOD_MidB[]        = { nullptr, nullptr, "-1" };
+    static const char* const kOD_Mid[]         = { nullptr, nullptr, "VB6_MID_LEN_OMITTED" };
+    static const char* const kOD_MidB[]        = { nullptr, nullptr, "VB6_MID_LEN_OMITTED" };
     static const char* const kOD_StrConv[]     = { nullptr, nullptr, "0" };
     static const char* const kOD_FormatNum[]   = { nullptr, "-1", "-1", "0", "-1" };
     static const char* const kOD_ClipSet[]     = { nullptr, "0" };
-    static const char* const kOD_ErrRaise[]    = { nullptr, "(BSTR)0", "(BSTR)0" };
+    static const char* const kOD_ErrRaise[]    = { nullptr, "(BSTR)0", "(BSTR)0", "(BSTR)0", "0" };
     // 账 #305 第二百四十一刀 (甲): 这一族每档的 VB 形参名，口径取自仓里的 VB6 手册
-    // docs/vb6-manual/07-方法/Raise 方法.md —— `Raise number, source, description, ...`，
-    // 与 RTL 声明 vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) 逐档同序。
-    static const char* const kNames_ErrRaise[] = { "number", "source", "description" };
+    // docs/vb6-manual/07-方法/Raise 方法.md —— `Raise number, source, description, helpfile, helpcontext`，
+    // 与 RTL 声明 vb6_ErrRaiseEx(int32_t, BSTR, BSTR, BSTR, int32_t) 逐档同序。
+    // §11.219 (第二百三十六刀): 后两档不再截掉（真机 .temp/k227p/P331 的 B4 = [hf]/7）。
+    static const char* const kNames_ErrRaise[] = { "number", "source", "description", "helpfile", "helpcontext" };
     // §B149 格③: VB6 的 DeleteSetting 有 1/2/3 参三形, RTL 出口是 3 枚必填 BSTR。
     // 两参 = 删整节 (RTL 在 key 为空时走 RegDeleteKeyW, vb6rtl_registry.c:107), 三参 = 删一个键。
     // 一参那档 (删整个应用) 刻意**不补**: RTL 在 section 为空时直接 return, 补一个空串等于
@@ -380,9 +408,10 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_Split",           kOD_Split,       sizeof(kOD_Split) / sizeof(kOD_Split[0]),       false },
         { "vb6_Join",            kOD_Join,        sizeof(kOD_Join) / sizeof(kOD_Join[0]),         false },
         { "vb6_Filter",          kOD_Filter,      sizeof(kOD_Filter) / sizeof(kOD_Filter[0]),     false },
-        { "vb6_Replace",         kOD_Replace,     sizeof(kOD_Replace) / sizeof(kOD_Replace[0]),   false },
+        { "vb6_Replace",         kOD_Replace,     sizeof(kOD_Replace) / sizeof(kOD_Replace[0]),   false, kNames_Replace },
         { "vb6_InStrRev",        kOD_InStrRev,    sizeof(kOD_InStrRev) / sizeof(kOD_InStrRev[0]), false },
         { "vb6_StrComp",         kOD_StrComp,     sizeof(kOD_StrComp) / sizeof(kOD_StrComp[0]),   false },
+        { "vb6_StrCompV",        kOD_StrComp,     sizeof(kOD_StrComp) / sizeof(kOD_StrComp[0]),   false },
         { "vb6_DateDiff",        kOD_DateDiff,    sizeof(kOD_DateDiff) / sizeof(kOD_DateDiff[0]), false },
         { "vb6_DatePart",        kOD_DatePart,    sizeof(kOD_DatePart) / sizeof(kOD_DatePart[0]), false },
         { "vb6_Weekday",         kOD_Weekday,     sizeof(kOD_Weekday) / sizeof(kOD_Weekday[0]),   false },
@@ -390,6 +419,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_Round",           kOD_Round,       sizeof(kOD_Round) / sizeof(kOD_Round[0]),       false },
         { "vb6_Shell",           kOD_Shell,       sizeof(kOD_Shell) / sizeof(kOD_Shell[0]),       false },
         { "vb6_AppActivate",     kOD_AppActivate, sizeof(kOD_AppActivate) / sizeof(kOD_AppActivate[0]), false },
+        { "vb6_SendKeys",        kOD_SendKeys,    sizeof(kOD_SendKeys) / sizeof(kOD_SendKeys[0]),       false },
         { "vb6_GetSetting",      kOD_GetSetting,  sizeof(kOD_GetSetting) / sizeof(kOD_GetSetting[0]),   false },
         { "vb6_InputBox",        kOD_InputBox,    sizeof(kOD_InputBox) / sizeof(kOD_InputBox[0]),       false },
         { "vb6_NPer",            kOD_NPer,        sizeof(kOD_NPer) / sizeof(kOD_NPer[0]),               false },
@@ -402,6 +432,10 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_MonthName",       kOD_MonthName,   sizeof(kOD_MonthName) / sizeof(kOD_MonthName[0]),     false },
         { "vb6_WeekdayName",     kOD_WeekdayName, sizeof(kOD_WeekdayName) / sizeof(kOD_WeekdayName[0]), false },
         { "vb6_Mid",             kOD_Mid,         sizeof(kOD_Mid) / sizeof(kOD_Mid[0]),                 true  },
+        // §11.259 (第二百七十七刀): 变体位 `vb6_MidV` 与上面同一条「省略 length」口径 ——
+        // 不改名的话同一个省略档会发成 `vb6_MidV(槽, 2)`（2 实参进 3 形参 = C2198），
+        // 而它取的是 VB6_MID_LEN_OMITTED 那一条「取到结尾」的语义。
+        { "vb6_MidV",            kOD_Mid,         sizeof(kOD_Mid) / sizeof(kOD_Mid[0]),                 true  },
         { "vb6_MidB",            kOD_MidB,        sizeof(kOD_MidB) / sizeof(kOD_MidB[0]),               true  },
         { "vb6_StrConv",         kOD_StrConv,     sizeof(kOD_StrConv) / sizeof(kOD_StrConv[0]),         true  },
         { "vb6_FormatNumber",    kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
@@ -412,7 +446,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     { "vb6_FormatCurrency", kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
     { "vb6_FormatPercent",  kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
         { "vb6_Clipboard_SetData", kOD_ClipSet,   sizeof(kOD_ClipSet) / sizeof(kOD_ClipSet[0]),         true  },
-        { "vb6_ErrRaise",        kOD_ErrRaise,    sizeof(kOD_ErrRaise) / sizeof(kOD_ErrRaise[0]),       true,  kNames_ErrRaise },
+        { "vb6_ErrRaiseEx",     kOD_ErrRaise,    sizeof(kOD_ErrRaise) / sizeof(kOD_ErrRaise[0]),       true,  kNames_ErrRaise },
         { "vb6_DeleteSetting",   kOD_DelSetting,  sizeof(kOD_DelSetting) / sizeof(kOD_DelSetting[0]),   false },
     };
     for (const BuiltinOptDefault& bod : kBuiltinOptDefaults) {
@@ -425,16 +459,14 @@ static const char* const kOD_Randomize[]   = { "0.0" };
             break;
         }
         // 账 #305 第二百四十一刀 (甲): **命名实参按名字落位** —— 只吃表里登记了形参名的那一族折叠内置。
-        // VB6 的 `Foo Name:=v` 绑的是形参名，而这一族的形参表在语义层不可达：cgen_expr_call_named_args.inc
-        // 那条「没有形参信息」的兜底把 node.named 按**书写序** append ⇒ `Err.Raise Number:=5, Description:="m"`
-        // 的文案交进了 RTL 的第 2 档 = source，Err.Description 留空 (第二百四十刀 A1 的真跑证人)。
+        // VB6 的 `Foo Name:=v` 绑的是形参名；语义层没有形参信息、或已 deferred 到这张表的内置，
+        // 在 cgen_expr_call_named_args.inc 里先按书写序 append，再由这里按名字落位。
         // 名字、档数、省略档三问同住这一行 ⇒ 第二问不在别处再抄一份；认不出名字/撞档/要跳过必填档
         // 这三种情况一律**退回老路**，不猜。
-        if (bod.names && !node.named.empty() && calleeParams.empty()
-            && args.size() >= node.named.size()) {
+        if (bod.names && !node.named.empty() && args.size() >= node.named.size()) {
             const size_t nn = node.named.size();
-            const size_t np = args.size() - nn;
-            bool okPlaced = (np == node.positional.size() && np <= bod.nslots);
+            const size_t np = node.positional.size();
+            bool okPlaced = (np <= bod.nslots);
             std::vector<std::string> placed(bod.nslots);
             std::vector<bool> used(bod.nslots, false);
             for (size_t i = 0; okPlaced && i < np; i++) {
@@ -467,6 +499,55 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                 }
             }
         }
+        if (callee == "vb6_Replace") {
+            bool filledOmitted = false;
+            for (size_t oi : node.omittedArgs) {
+                if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                const char* lit = bod.slots[oi];
+                args[oi] = std::string(lit) == "%cmp%" ? cmpDefault : lit;
+                filledOmitted = true;
+            }
+            if (filledOmitted) {
+                argList.clear();
+                for (size_t k = 0; k < args.size(); k++) {
+                    if (k) argList.append(", ");
+                    argList.append(args[k]);
+                }
+            }
+        }
+        // §11.271 (第二百八十九刀): 两件事都**按表**做，不另写一份答案（R4）：
+        //   ① 中间省略档（`Err.Raise 5, , d`）从 bod.slots 取 —— 与末尾补档同一张表；
+        //      R3 已保证非空档是后缀，所以取得到的档就是有意补的那几档。
+        //   ② 显式 `vbNullString` 在那些登记为 `(BSTR)0` 的档里交 `vb6_BSTR_Empty()`：
+        //      真机 P313 E12 `Err.Raise 5, vbNullString, "D2"` 的 Source 是 **[]**（给了空串），
+        //      而省略那档（E11）才是工程名 —— 两者在 ABI 上都是 NULL，不换一下就分不开。
+        if (!node.omittedArgs.empty() || args.size() > 1) {
+            bool touchedGeneric = false;
+            for (size_t oi : node.omittedArgs) {
+                if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                // 只补「BSTR 省略档」（(BSTR)0）。其他行（如 InputBox 的中间档）表中登记的是
+                // 普通缺省值，它们一直由 arg-emit 的交占位自己管，改这里会把既有发码形状改掉。
+                if (std::string(bod.slots[oi]) != "(BSTR)0") continue;
+                const std::string v = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault : bod.slots[oi];
+                if (args[oi] == v) continue;
+                args[oi] = v;
+                touchedGeneric = true;
+            }
+            for (size_t k = 0; k < args.size() && k < bod.nslots; k++) {
+                if (node.omittedArgs.count(k)) continue;
+                if (args[k] == "NULL" && bod.slots[k] && std::string(bod.slots[k]) == "(BSTR)0") {
+                    args[k] = "vb6_BSTR_Empty()";
+                    touchedGeneric = true;
+                }
+            }
+            if (touchedGeneric) {
+                argList.clear();
+                for (size_t k = 0; k < args.size(); k++) {
+                    if (k) argList += ", ";
+                    argList += args[k];
+                }
+            }
+        }
         for (size_t i = args.size(); i < bod.nslots; i++) {
             const char* lit = bod.slots[i];
             if (!lit) break;                      // 必填档: 缺省链停住, 让 cl 的 C2198 说话
@@ -478,11 +559,6 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     }
     // <vbeclipse>: Format(expression[, format]) 的缺省 format 补在 conv_output 段
     // (那里 args[0] 装箱后会重建 argList, 在这补会被抹掉), 见 cgen_expr_call_conv_output.inc。
-
-    if (callee == "vb6_ErrRaise" && args.size() > 3) {
-        // Truncate to 3 (Err.Raise can have up to 5 VB6 args, C RTL handles 3)
-        argList = args[0] + ", " + args[1] + ", " + args[2];
-    }
 
     // Fix 092w: StrConv(Byte数组, vbUnicode) → vb6_StrConvFromByteArray
     // 反向转换: Byte() -> String. 第一实参为已知 Byte 数组变量 (vb6_SafeArray1D*)
@@ -501,6 +577,41 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
         if (knownByteArrayVars_.count(lower)) {
             callee = "vb6_StrConvFromByteArray";
+        }
+    }
+    // C30-10 第五十刀: `Abs(Single)` 走实参那一档的出口。真 VB6 SG11 `Abs(1.5!)`
+    // = VarType 4 / Single；旧站只有 `vb6_Abs(double)` ⇒ `vb6_VariantFromValue(vb6_Abs(1.5f))`
+    // 按 double 装 VT_R8（实测 5）。只在静态类型确实是 Single 时改道。
+    if (callee == "vb6_Abs" && !node.positional.empty()
+        && inferExprType(*node.positional[0]) == Vb6Type::Single) {
+        callee = "vb6_AbsSng";
+    }
+    // C30-10 第四十九刀: `Str$(Single)` 改道到浮点出口。
+    // vb6_Str 的形参是 int32_t —— 浮点实参在 C 侧就被截断（探针 H01/H10/H14 打
+    // "1"/"0"/"-2147483648"，真 VB6 是 " 1.5"/" .00001"/" 3.4E+38"）。
+    //
+    // C30-10 第五十六刀: 分流表按**静态档**铺开（真 VB6 第二轮读数）:
+    //   Single             → vb6_StrSng  (7 位)
+    //   Double / Currency   → vb6_StrDbl  (CStr 口径 + 前导空格；Currency 在 C 侧就是
+    //                         double，CStr 也走 vb6_CStrDbl，两处口径因此一致)
+    //   Boolean             → vb6_StrBool (" True"/" False")，否则被当成 int16 打 " -1"
+    //   其余整数档 (Integer/Long/Byte/SByte/UInteger/ULong) 一律留 vb6_Str(int32_t)。
+    // 只动静态档确实判得出的那几形；判不准的 (Variant 槽/UDT 字段失配) 保持 int32 旧路。
+    // §11.223 (第二百四十一刀): `Error(n)` 实参就是 VB6 的 CLng 语义（银行家舍入 / 13 / 94），
+    // 所以出口直接收 **vb6_VARIANT**（与 vb6_CStr / vb6_CCur 同形），装箱交给既有那只主人；
+    // 不再在发码侧写一把棱转换 —— 先前用 `vb6_CLng(x)` 宏时，BSTR 在 C 里是 `wchar_t*`，
+    // _Generic 落到 default 把地址当号 ⇒ `Error("abc")` 报 6 而不是 13（实测过）。
+    if (callee == "vb6_Str" && !node.positional.empty()) {
+        switch (inferExprType(*node.positional[0])) {            case Vb6Type::Single:   callee = "vb6_StrSng";  break;
+            case Vb6Type::Double:
+            case Vb6Type::Currency: callee = "vb6_StrDbl";  break;
+            case Vb6Type::Boolean:  callee = "vb6_StrBool"; break;
+            // §11.264 (第二百八十二刀): 串槽。旧写法直接落 vb6_Str(int32_t) —— BSTR 是
+            // `wchar_t*`，与 int32_t 同宽，C 侧静默把**指针**当号（真机 P300 S01 读回
+            // " 5"，改前 C3 打的是 2117656520 这种地址值）。真机口径 = 严格数值解析
+            // （vb6_NumVal：非数值串 13、&H/1e3/前后空格照收）+ Double 格式化。
+            case Vb6Type::String:   callee = "vb6_StrStr";  break;
+            default: break;
         }
     }
     // Fix 140: StrPtr(Byte数组) → 数组数据指针 (而非 SafeArray1D* 结构体指针).
@@ -536,29 +647,97 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                                           *node.positional[0])) {
         callee = "vb6_StrPtrVar";
     }
-    // InStr 的 compare 形 (<vbeclipse>, 替换 Fix 041 的"截掉第 4 参"):
-    //   InStr(s1, s2[, compare])            首参是字符串 ⇒ (s1, s2, compare)
-    //   InStr(start, s1, s2[, compare])     首参是数值   ⇒ (start, s1, s2[, compare])
-    // 旧写法把 4 参截成 3 参 ⇒ vbTextCompare 被静默丢掉; 而"字符串优先的三参形"三个实参
-    // 错接到 (start, haystack, needle) 三个槽 ⇒ needle 收到整数 1 → 解引用地址 1 崩溃
-    // (实测 InStr(s, "world", vbTextCompare) 段错误)。带 compare 的一律改发 vb6_InStrC。
-    if (callee == "vb6_InStr") {
-        bool firstIsString = false;
-        if (!node.positional.empty()) {
-            firstIsString = (inferExprType(*node.positional[0]) == Vb6Type::String);
+    // §11.263 (第二百八十一刀): InStr 的 Start 位按 VB6 的 CLng 口径折。
+    //   真机 P299 (.temp/k263p/real/p299.txt)：`InStr("2","abab","b")` = 2（数值串收）、
+    //   `InStr(w,"b",1)`（w="ab"）= 13（非数值串 Type mismatch）、`InStr(Null,"ab","b")` = 94、
+    //   `InStr(Empty,"ab","b")` = 5（Empty ⇒ 0 再撞 InStrC 的 <1 校验）、`InStr(1.9,…)` = 2（CLng 取整）。
+    //   所以这一位不能留在通用的 `vb6_VariantToLong` 上 —— 它对非数值串静默答 0（后面那步起点
+    //   校验只会报 5，13 永远出不来）；要交 `vb6_CLng` 那一族（BSTR 档 = vb6_NumVal 严格解析，
+    //   Variant 档 = vb6_VariantConvNum，Null ⇒ 94、数值串 ⇒ 值）。
+    //   裸的 `vb6_VariantToLong(<槽>)` 包装要先剥掉（括号配平），否则 vb6_CLng 只看得见那个 0。
+    // Start 位只在**真的需要折**时才碰（串 / 变体 / 浮点 / 日期 / Decimal）。
+    // 整型与布尔的 start 走 C 的隐式转换就是 CLng 的答案 —— 不动它，
+    // 这样 §B164 的提名（gate ④“别的实参不许有调用”）就照旧开，
+    // b177 的 `vb6_InStr(2, hay, _own_3)` 那些形状一字不变。
+    const Vb6Type startT = node.positional.empty()
+        ? Vb6Type::Empty
+        : (node.positional[0] ? inferExprType(*node.positional[0]) : Vb6Type::Empty);
+    const bool startNeedsClng = (startT == Vb6Type::String || startT == Vb6Type::Variant
+                                 || startT == Vb6Type::Double || startT == Vb6Type::Single
+                                 || startT == Vb6Type::Currency || startT == Vb6Type::Date
+                                 || startT == Vb6Type::Decimal);
+    auto instrStartWrap = [&](std::string list) -> std::string {
+        if (!startNeedsClng) return list;
+        // 只改 argList 的**第一个顶层实参**。不用 args[] 重建整段：argList 上已经落过
+        // §B164 的 `_own_N` 提名（现造 BSTR 的命名 + free），整段重建会把提名抹掉。
+        int depth = 0;
+        size_t cut = std::string::npos;
+        for (size_t i = 0; i < list.size(); ++i) {
+            const char ch = list[i];
+            if (ch == '(' || ch == '[' || ch == '{') { ++depth; }
+            else if (ch == ')' || ch == ']' || ch == '}') { --depth; }
+            else if (ch == ',' && depth == 0) { cut = i; break; }
         }
+        std::string first = (cut == std::string::npos) ? list : list.substr(0, cut);
+        const std::string rest = (cut == std::string::npos) ? std::string() : list.substr(cut);
+        static const std::string lax = "vb6_VariantToLong(";
+        if (first.size() > lax.size() + 1 && first.compare(0, lax.size(), lax) == 0
+            && first.back() == ')') {
+            int d = 0;
+            bool spans = true;
+            for (size_t k = lax.size() - 1; k < first.size(); ++k) {
+                if (first[k] == '(') { ++d; }
+                else if (first[k] == ')') {
+                    --d;
+                    if (d == 0 && k != first.size() - 1) { spans = false; break; }
+                }
+            }
+            if (spans) first = first.substr(lax.size(), first.size() - lax.size() - 1);
+        }
+        // 把折算提成一条**独立语句**：start 本来就在最左边求值（VB6 也先折它），
+        // 次序不变；而实参表里不再有“调用”⇒ gate ④ 还能提名别的实参的现造串
+        // （否则 `InStr(wNum, wHay, 7)` 那形的 needle 临时串就成了每次调用漏一枚）。
+        if (blockCondDepth_ == 0 && c_.indentLevel() == stmtLevel_) {
+            const std::string tmp = "_own_clng_" + std::to_string(++ownedTempCounter_);
+            c_.addPending("const int32_t " + tmp + " = vb6_CLng(" + first + ");");
+            return tmp + rest;
+        }
+        return "vb6_CLng(" + first + ")" + rest;
+    };
+    if (callee == "vb6_InStrV") {
+        if (args.size() == 2) {
+            argList = "1, " + argList + ", " + cmpDefault;
+        } else if (args.size() == 3) {
+            // §11.263 (第二百八十一刀): 三参形永远是 (Start, String1, String2)，不再按
+            // 「首参是不是 String」重排。理由与真机读数见下面 vb6_InStr 那一段。
+            argList = instrStartWrap(argList + ", " + cmpDefault);
+        } else if (args.size() == 4) {
+            argList = instrStartWrap(argList);
+        }
+    }
+    // InStr 的位置权威 (<vbeclipse> 的「字符串优先三参形」在 §11.263 撤销):
+    //   InStr(s1, s2)                        两参形，Start = 1
+    //   InStr(start, s1, s2[, compare])      三/四参形，**位置固定**，没有按类型重排
+    // 真机 P299 (.temp/k263p/real/p299.txt) 把四格错位钉死: `InStr("ab","b",1)` /
+    // `InStr("abc","c",1)` / `InStr("ab",Null,1)` / `InStr("ab","b",Null)` 全是 **13**
+    // （首参 "ab" 先按 Start 位折 CLng ⇒ Type mismatch），而旧启发式分别答 2 / 3 / Null / 94。
+    // VB6 的 InStr 四个形参全可选、位置固定，没有这一条；按值重排会让一串本该 13 的语料静默跑通。
+    if (callee == "vb6_InStr") {
         if (args.size() == 4) {
             callee = "vb6_InStrC";
-            argList = args[0] + ", " + args[1] + ", " + args[2] + ", " + args[3];
-        } else if (args.size() == 3 && firstIsString) {
+            argList = instrStartWrap(argList);
+        } else if (args.size() == 3) {
+            if (optionCompareText_) {
+                // 省略 compare ⇒ 缺省取本模块的 Option Compare。
+                callee = "vb6_InStrC";
+                argList = instrStartWrap(argList + ", " + cmpDefault);
+            } else {
+                argList = instrStartWrap(argList);
+            }
+        } else if (optionCompareText_ && args.size() == 2) {
+            // argList 此时已带前面补的 "1, "（那段只动 argList 不动 args）。
             callee = "vb6_InStrC";
-            argList = "1, " + args[0] + ", " + args[1] + ", " + args[2];
-        } else if (optionCompareText_ && (args.size() == 2 || args.size() == 3)) {
-            // 省略 compare ⇒ 缺省取本模块的 Option Compare (上面那段 2 参补 "1, "
-            // 只动 argList 不动 args, 所以这里按 args 重建)。
-            callee = "vb6_InStrC";
-            argList = (args.size() == 2 ? "1, " : "") + args[0] + ", " + args[1]
-                      + (args.size() == 2 ? "" : ", " + args[2]) + ", 1";
+            argList = argList + ", " + cmpDefault;
         }
     }
     // P14.1.4: General Optional parameter padding for user-defined functions

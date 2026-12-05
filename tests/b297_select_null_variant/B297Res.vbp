@@ -1,0 +1,5 @@
+Type=Exe
+Module=B297Main; B297Main.bas
+Startup="Sub Main"
+ExeName32="B297Res.exe"
+Name="B297Res"

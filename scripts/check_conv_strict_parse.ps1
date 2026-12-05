@@ -15,8 +15,8 @@
 #   R2  Variant 那一档改问同一句: vb6rtl_builtin.h 里 vb6_VariantConvNum 恰好 13 次
 #       (定义 1 + 十二枚数值 *V 薄壳), vb6_VariantToDouble(v) 只许剩 2 次 (定义里的非文本
 #       分支 + CBoolV 的非文本分支), CBoolV 必须走 vb6_BoolVal。
-#   R3  十枚 BSTR 入口不许留宽松: vb6rtl_conv.c 里 vb6_NumVal 恰好 10 次, 且任何
-#       vb6_*BSTR(BSTR s) 的单行体内都不许再出现 vb6_Val(。
+#   R3  十一枚 BSTR 入口不许留宽松: vb6rtl_conv.c 里 vb6_NumVal 恰好 11 次 (第二百九十一刀 的
+#       vb6_ErrorStmtStr 添了第十一枚), 且任何 vb6_*BSTR(BSTR s) 的单行体内都不许再出现 vb6_Val(。
 #   R4  发码那侧两位桥分开: cgen_expr_call_conv_numeric.inc 里 convIsBool 恰好 2 次
 #       (认档一次 + 选桥一次), 那条三元桥恰好 1 次, 而旧的「所有档共用 vb6_NumVal」那一行
 #       必须为 0 (CBool 不能拿数值的答案当自己的答案)。
@@ -63,7 +63,7 @@ if ($r2bare -ne 0) { $fail += ('R2 a *V wrapper still unwraps leniently = ' + $r
 # R3
 $r3num = N 'vb6_NumVal\(' $C
 $r3lenient = N 'vb6_C\w+BSTR\(BSTR s\)\s*\{[^\n]*vb6_Val\(' $C
-if ($r3num -ne 10) { $fail += ('R3 BSTR entries asking the strict question = ' + $r3num + ' (want 10)') }
+if ($r3num -ne 11) { $fail += ('R3 BSTR entries asking the strict question = ' + $r3num + ' (want 11)') }
 if ($r3lenient -ne 0) { $fail += ('R3 a BSTR entry is still on vb6_Val = ' + $r3lenient + ' (want 0)') }
 # R4
 $r4flag = N 'convIsBool' $G

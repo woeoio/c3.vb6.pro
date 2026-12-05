@@ -32,6 +32,29 @@
         return it == projectClassNames.end() ? std::string() : it->second;
     };
 
+    // 账 #611: 工程内 .cls 的**默认成员**表 (小写类名 → 成员原名)。
+    // 解析只许一处 (scripts/check_uc_default_member.ps1 的 R1): 整份判据收在
+    // cgen_util_ctrl.cpp 的 findClassDefaultMember, driver 这里只负责填表。
+    // ⚠ UserControl (.ctl) 一律排除 —— 它们的默认成员与控件数组元素走
+    // ctrlDefaultPropOf / ctrlDefaultReadExpr / emitUcDefaultPropLet 那一族出口,
+    // 抢进本表会把 `slt(0).Value = v` 的控件数组路径改道 (pd_ucctrlarr 实测回归)。
+    std::unordered_map<std::string, std::string> classDefaultMembers;
+    // §11.285 续: 默认成员**带必填参数**的类/接口 (小写名)。
+    // 真机 P347 A03/I03：`v = obj` 裸读带参默认成员 ⇒ 449「参数不可选」且目标不动。
+    std::unordered_set<std::string> classDefaultMemberNeedsArgs;
+    // §11.285 续: 接口模块也进这张表 —— 接口自己的 `Attribute Item.VB_UserMemId = 0`
+    // 是真机 P347 I01 `v = f(1)` 能取到 10 的唯一依据（原先这一族被整块跳过）。
+    for (const auto& mod611 : modules_) {
+        if (!mod611 || !mod611->isClassModule
+            || mod611->isUserControlDoc() || mod611->moduleName.empty()) continue;
+        std::string def611;
+        int req611 = 0;
+        if (findClassDefaultMember(*mod611, def611, &req611)) {
+            classDefaultMembers[Symbol::toLower(mod611->moduleName)] = def611;
+            if (req611 > 0) classDefaultMemberNeedsArgs.insert(Symbol::toLower(mod611->moduleName));
+        }
+    }
+
     // 账 #305 §B187 第二腿: 工程级「在运行期 coclass 描述表 (g_vb6_coclasses[]) 里占一行」
     // 的类名名单 (小写)。
     // 为什么发码期要它: 装箱腿 (cgen_setlet_set_rhs.inc) 每一句
@@ -46,12 +69,20 @@
     // EXE 与 DLL 共用这一份: com_entry.c (driver_codegen_dll_entry.inc 的 EXE 平行分支)
     // 与 dll_entry.c 发的是同一张表。
     std::unordered_set<std::string> projectCoclassNames;
+    /* §B217: UserControl (.ctl) 在 C 侧的值是 HWND，不能进装箱名单（与 collector 那头同名判断）。
+       controlModuleNames 在本片段之后才声明，这里就地问 modules_ 同一事实。 */
+    std::unordered_set<std::string> ucModuleNames217;
+    for (const auto& m217 : modules_) {
+        if (m217 && m217->isUserControlDoc() && !m217->moduleName.empty())
+            ucModuleNames217.insert(Symbol::toLower(m217->moduleName));
+    }
     for (const auto& cocAn : analyzers_) {
         if (!cocAn) continue;
         Scope* cocMs = cocAn->symbolTable().moduleScope();
         if (!cocMs) continue;
         for (const auto& cocKv : cocMs->symbols()) {
-            if (cocKv.second && cocKv.second->isCoClassTableEntry()) {
+            if (cocKv.second && cocKv.second->isLateBindClass()
+                && !ucModuleNames217.count(Symbol::toLower(cocKv.second->name))) {
                 projectCoclassNames.insert(Symbol::toLower(cocKv.second->name));
             }
         }

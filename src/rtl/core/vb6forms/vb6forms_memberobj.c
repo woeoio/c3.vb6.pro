@@ -61,6 +61,7 @@
 #define VB6_MEMK_FIELD          6   // Recordset.Fields("x") 的 Field
 #define VB6_MEMK_NODE           7   // TreeView 的 Node (C29-8b)
 #define VB6_MEMK_BUTTON         8   // Toolbar 的 Button (C29-5b)
+#define VB6_MEMK_LISTSUBITEM    9   // ListItem.ListSubItems(i) —— 账 §11.299(己)
 // 成员集合族 (Vb6MemColl)
 #define VB6_MEMCK_LISTIMAGES    1
 #define VB6_MEMCK_LISTITEMS     2
@@ -68,6 +69,7 @@
 #define VB6_MEMCK_PANELS        4
 #define VB6_MEMCK_NODES         5   // TreeView 的 Nodes (C29-8b)
 #define VB6_MEMCK_BUTTONS       6   // Toolbar 的 Buttons (C29-5b)
+#define VB6_MEMCK_LISTSUBITEMS  7   // ListItem.ListSubItems —— 账 §11.299(己)
 // (Recordset/Field 不是集合, RS.Fields 是带参 GET 直接产 Field 对象)
 
 // ===================== 实例 =====================
@@ -77,6 +79,9 @@ typedef struct Vb6MemObj {
     int32_t   kind;
     void*     owner;    // 宿主控件的 RTL 槽 (ImageList = 实例指针; ListView = HWND)
     int32_t   index;    // 1 基
+    // 账 §11.299(己): 子条目对象要两个下标 (行 + 子列)。北向那一条 (kind/index)
+    // 不动, 子条目把行存在 index2、子列存在 index。
+    int32_t   index2;
 } Vb6MemObj;
 
 typedef struct Vb6MemColl {
@@ -84,6 +89,7 @@ typedef struct Vb6MemColl {
     LONG      ref;
     int32_t   kind;
     void*     owner;
+    int32_t   index2;   // 账 §11.299(己): LISTSUBITEMS 集合所属的**行**下标
 } Vb6MemColl;
 
 // 集合的可枚举器 (IEnumVARIANT)。For Each 走的就是它。
@@ -94,6 +100,7 @@ typedef struct Vb6MemEnum {
     void*     owner;
     int32_t   total;    // 枚举开始时快照的 count
     int32_t   pos;      // 下一个要产出的 1 基下标
+    int32_t   index2;   // 账 §11.299(己): LISTSUBITEMS 枚举时跟着传的行下标
 } Vb6MemEnum;
 
 static const IDispatchVtbl g_memObjVtbl;
@@ -105,7 +112,14 @@ static const wchar_t* kListImageNames[] = { L"Key", L"Index", L"Picture", NULL }
 // ListView 的 ListItem。**没有 Icon/SmallIcon 的读**: 扁平 RTL 那层没提供取图标的入口,
 // 名字表里放进去只会"看着支持、实则答错", 所以干脆不登记 (边界写进手册)。
 static const wchar_t* kListItemNames[] = {
-    L"Key", L"Index", L"Text", L"SubItems", L"Selected", L"Checked", NULL };
+    L"Key", L"Index", L"Text", L"SubItems", L"Selected", L"Checked",
+    L"Tag", L"ListSubItems", L"ForeColor", NULL };
+//    ↑ Tag = §11.299(丁); ListSubItems/ForeColor = §11.299(己)
+// ListItem.ListSubItems —— MSComctlLib 里它是一个 **ListSubItem 集合** (与 SubItems(i)
+// 返回文本不同): `li.ListSubItems.Add , , "x"` / `For Each f In li.ListSubItems` /
+// `f.ForeColor = …` 全是它。filterList 的 CloneFast 就靠这一族做行克隆。
+static const wchar_t* kListSubItemNames[] = {
+    L"Text", L"Index", L"Key", L"ForeColor", L"Bold", L"ToolTipText", NULL };
 // ListView 的 ColumnHeader。同理不收 SubItemIndex。
 static const wchar_t* kColumnHeaderNames[] = {
     L"Key", L"Index", L"Text", L"Width", L"Alignment", NULL };
@@ -150,6 +164,16 @@ static const wchar_t* kRsFieldNames[] = {
 #define VB6_MEMD_SELECTED   5
 #define VB6_MEMD_ALIGNMENT  5   // ColumnHeader.Alignment
 #define VB6_MEMD_CHECKED    6
+#define VB6_MEMD_ITEM_TAG   7   // ListItem.Tag (kListItemNames 第 7 项)
+#define VB6_MEMD_LISTSUBS   8   // ListItem.ListSubItems
+#define VB6_MEMD_ITEM_FORE  9   // ListItem.ForeColor
+// ListSubItem (kListSubItemNames 顺序; 与 ListItem 的表不同号, 这里自己一套)
+#define VB6_MEMD_LSI_TEXT   1
+#define VB6_MEMD_LSI_INDEX  2
+#define VB6_MEMD_LSI_KEY    3
+#define VB6_MEMD_LSI_FORE   4
+#define VB6_MEMD_LSI_BOLD   5
+#define VB6_MEMD_LSI_TIP    6
 // Panel (kPanelNames 顺序: Key,Index,Text,Width,MinWidth,AutoSize,Style,ToolTipText)
 #define VB6_MEMD_MINWIDTH   5
 #define VB6_MEMD_AUTOSIZE   6
@@ -211,6 +235,7 @@ static const wchar_t* const* memObjNamesOf(int32_t kind) {
     case VB6_MEMK_PANEL:        return kPanelNames;
     case VB6_MEMK_NODE:        return kNodeNames;
     case VB6_MEMK_BUTTON:      return kButtonNames;
+    case VB6_MEMK_LISTSUBITEM: return kListSubItemNames;
     case VB6_MEMK_RS:           return kRsNames;
     case VB6_MEMK_FIELD:        return kRsFieldNames;
     default:                    return kListImageNames;
@@ -258,6 +283,27 @@ static void memSetObj(VARIANT* o, void* iface) {
 // 参数里取整数 (下标)。自己写而不用外部 helper: 这里只吃"整数族 + 数字串"。
 static int32_t memVariantToI4(VARIANT* v) {
     if (!v) return 0;
+    // filterList 刀: **BYREF 档**。参数化属性的下标在 MSComctlLib 的类型库里是 ByRef
+    // (`SubItems(ByVal Index)` 之外那一族)，发码侧于是包成 vb6_ComPackIntegerRef(&i)
+    // = VT_BYREF|VT_I2。旧口径落到 default 答 0 ⇒ `SubItems(i) = …` 的 `if (sub >= 1)`
+    // 永远不成立 ⇒ 整列静默空白 (实测 filterList 的 id 列, 而 t(1) 里确实是 21/55/66)。
+    if (v->vt & VT_BYREF) {
+        switch (v->vt & VT_TYPEMASK) {
+        case VT_I2:   return v->piVal   ? (int32_t)*v->piVal   : 0;
+        case VT_I4:   return v->plVal   ? (int32_t)*v->plVal   : 0;
+        case VT_UI2:  return v->puiVal  ? (int32_t)*v->puiVal  : 0;
+        case VT_UI4:  return v->pulVal  ? (int32_t)*v->pulVal  : 0;
+        case VT_UI1:  return v->pbVal   ? (int32_t)*v->pbVal   : 0;
+        case VT_I1:   return v->pcVal   ? (int32_t)*v->pcVal   : 0;
+        case VT_I8:   return v->pllVal  ? (int32_t)*v->pllVal  : 0;
+        case VT_R8:   return v->pdblVal ? (int32_t)*v->pdblVal : 0;
+        case VT_R4:   return v->pfltVal ? (int32_t)*v->pfltVal : 0;
+        case VT_BOOL: return (v->pboolVal && *v->pboolVal == VARIANT_TRUE) ? -1 : 0;
+        case VT_BSTR: return (v->pbstrVal && *v->pbstrVal)
+                             ? (int32_t)wcstol(*v->pbstrVal, NULL, 10) : 0;
+        default: return 0;
+        }
+    }
     switch (v->vt) {
     case VT_I4: case VT_INT: case VT_UI4: case VT_UINT: return (int32_t)v->lVal;
     case VT_I2: return (int32_t)v->iVal;
@@ -299,28 +345,30 @@ static Vb6MemColl* memCollNew(int32_t kind, void* owner) {
 }
 
 // 集合当前的元素个数 (枚举快照 + Count 共用)
-static int32_t memCollCount(int32_t kind, void* owner) {
+static int32_t memCollCount(int32_t kind, void* owner, int32_t index2) {
     switch (kind) {
     case VB6_MEMCK_LISTITEMS:     return vb6_ListView_GetItemCount(owner);
     case VB6_MEMCK_COLUMNHEADERS: return vb6_ListView_GetColumnCount(owner);
     case VB6_MEMCK_PANELS:        return vb6_StatusBar_GetPanelsCount(owner);
     case VB6_MEMCK_NODES:       return vb6_TreeView_NodeCount(owner);
     case VB6_MEMCK_BUTTONS:    return vb6_Toolbar_ButtonCount(owner);
+    case VB6_MEMCK_LISTSUBITEMS: return vb6_ListView_GetItemSubCount(owner, index2);
     default:                      return vb6_GetImageListCount(owner);
     }
 }
 
-static Vb6MemEnum* memEnumNew(int32_t kind, void* owner) {
+static Vb6MemEnum* memEnumNew(int32_t kind, void* owner, int32_t index2) {
     Vb6MemEnum* p = (Vb6MemEnum*)calloc(1, sizeof(Vb6MemEnum));
     if (!p) return NULL;
     p->lpVtbl = &g_memEnumVtbl;
     p->ref = 1;
     p->kind = kind;
     p->owner = owner;
+    p->index2 = index2;
     p->pos = 1;
     // count 在**开始枚举那一刻**快照: VB6 的 For Each 也是在进入循环时定下集合的
     // 成员 (循环体里 Remove 不会让枚举器跳过/越界)。
-    p->total = memCollCount(kind, owner);
+    p->total = memCollCount(kind, owner, index2);
     if (memTrace()) fprintf(stderr, "[MOBJ] new enum  %p kind=%d total=%d\n", (void*)p, (int)kind, (int)p->total);
     return p;
 }
@@ -403,10 +451,60 @@ static int32_t memArgIsMissing(VARIANT* v) {
     return (!v || v->vt == VT_ERROR || v->vt == VT_EMPTY);
 }
 
+static const wchar_t* memArgStr(VARIANT* v);
+
+/* 数值→文本: 按 VB6 CStr 的口径 (整数值不带小数点, 其余去掉尾零)。 */
+static const wchar_t* memFmtReal(wchar_t* buf, double d, int digits) {
+    if (d == (double)(long long)d && d > -1e15 && d < 1e15) {
+        _snwprintf(buf, 319, L"%lld", (long long)d);
+        return buf;
+    }
+    wchar_t fmt[16];
+    _snwprintf(fmt, 15, L"%%.%dg", digits);
+    _snwprintf(buf, 319, fmt, d);
+    return buf;
+}
+
 static const wchar_t* memArgStr(VARIANT* v) {
     if (!v) return NULL;
     if (v->vt == VT_BSTR) return v->bstrVal;
-    return NULL;
+    /* filterList 刀: **非串档的文本赋值**。`itm.SubItems(1) = 21` 在 VB6 里就是文本 "21"
+     * (Text 属性一律按 CStr 口径收)。旧口径只认 VT_BSTR, 其余档返 NULL ⇒
+     * SetItemSub 拿到空串 ⇒ filterList 的 id 列整列空白, 而 t(1) 里确实是 21/55/66。
+     * ⚠ 这里**不能**用 oleaut32 的 VariantChangeType 兜底: 实测 `Set li.Tag = Me`
+     * (VT_DISPATCH 递进一个 String 形参) 在 OLE 内部直接 0xC0000005 (filterList
+     * Form1 演示刀, verify24)。改成自己按标签转, 认不出的档一律返 NULL (调用点当空串)。 */
+    static wchar_t conv[320];
+    conv[0] = 0;
+    VARTYPE t = (VARTYPE)(v->vt & VT_TYPEMASK);
+    if (v->vt & VT_BYREF) {
+        switch (t) {
+        case VT_BSTR:  return v->pbstrVal ? *v->pbstrVal : NULL;
+        case VT_VARIANT: return v->pvarVal ? memArgStr(v->pvarVal) : NULL;
+        case VT_I2:    if (!v->piVal)  return NULL; _snwprintf(conv, 319, L"%d",  (int)*v->piVal);  return conv;
+        case VT_I4:    if (!v->plVal)  return NULL; _snwprintf(conv, 319, L"%d",  (int)*v->plVal);  return conv;
+        case VT_I8:    if (!v->pllVal) return NULL; _snwprintf(conv, 319, L"%lld", (long long)*v->pllVal); return conv;
+        case VT_UI1:   if (!v->pbVal)  return NULL; _snwprintf(conv, 319, L"%u",  (unsigned)*v->pbVal);  return conv;
+        case VT_UI2:   if (!v->puiVal) return NULL; _snwprintf(conv, 319, L"%u",  (unsigned)*v->puiVal); return conv;
+        case VT_UI4:   if (!v->pulVal) return NULL; _snwprintf(conv, 319, L"%u",  (unsigned)*v->pulVal); return conv;
+        case VT_R4:    if (!v->pfltVal) return NULL; return memFmtReal(conv, (double)*v->pfltVal, 7);
+        case VT_R8:    if (!v->pdblVal) return NULL; return memFmtReal(conv, *v->pdblVal, 15);
+        case VT_BOOL:  if (!v->pboolVal) return NULL; return (*v->pboolVal ? L"True" : L"False");
+        default: return NULL;
+        }
+    }
+    switch (t) {
+    case VT_I2:   _snwprintf(conv, 319, L"%d", (int)v->iVal);  return conv;
+    case VT_I4:   _snwprintf(conv, 319, L"%d", (int)v->lVal);  return conv;
+    case VT_I8:   _snwprintf(conv, 319, L"%lld", (long long)v->llVal); return conv;
+    case VT_UI1:  _snwprintf(conv, 319, L"%u", (unsigned)v->bVal);  return conv;
+    case VT_UI2:  _snwprintf(conv, 319, L"%u", (unsigned)v->uiVal); return conv;
+    case VT_UI4:  _snwprintf(conv, 319, L"%u", (unsigned)v->ulVal); return conv;
+    case VT_R4:   return memFmtReal(conv, (double)v->fltVal, 7);
+    case VT_R8:   return memFmtReal(conv, v->dblVal, 15);
+    case VT_BOOL: return (v->boolVal ? L"True" : L"False");
+    default: return NULL;
+    }
 }
 
 // 实参当成"下标或 Key"解析。
@@ -464,6 +562,48 @@ static HRESULT memInvokeListItem(Vb6MemObj* p, int dispid, VARIANT* out, DISPPAR
         return S_OK;
     case VB6_MEMD_CHECKED:
         memSetI4(out, vb6_ListView_GetItemChecked(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_ITEM_TAG:
+        memSetStr(out, (const wchar_t*)vb6_ListView_GetItemTag(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_ITEM_FORE:
+        memSetI4(out, vb6_ListView_GetItemForeColor(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_LISTSUBS: {
+        // `li.ListSubItems` —— 与 `li.SubItems(i)`(文本) 是两个东西: 这里交**集合**,
+        // 行下标存在集合的 index2 上 (见 memCollNew/子条目族)。
+        Vb6MemColl* c = memCollNew(VB6_MEMCK_LISTSUBITEMS, p->owner);
+        if (!c) return E_OUTOFMEMORY;
+        c->index2 = p->index;
+        memSetObj(out, c);
+        return S_OK;
+    }
+    default:
+        break;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+
+static HRESULT memInvokeListSubItem(Vb6MemObj* p, int dispid, VARIANT* out) {
+    switch (dispid) {
+    case VB6_MEMD_LSI_TEXT:
+        memSetStr(out, (const wchar_t*)vb6_ListView_GetItemSub(p->owner, p->index2, p->index));
+        return S_OK;
+    case VB6_MEMD_LSI_INDEX:
+        memSetI4(out, p->index);
+        return S_OK;
+    case VB6_MEMD_LSI_KEY:
+        // MSComctlLib 的 ListSubItem.Key 本层没有存储 (扁平层 sub 只存文本) —— 空串。
+        memSetStr(out, L"");
+        return S_OK;
+    case VB6_MEMD_LSI_FORE:
+        memSetI4(out, vb6_ListView_GetItemSubForeColor(p->owner, p->index2, p->index));
+        return S_OK;
+    case VB6_MEMD_LSI_BOLD:
+        memSetI4(out, 0);   // 同上: 未存储 (不假装支持, 但读回 False 不报错)
+        return S_OK;
+    case VB6_MEMD_LSI_TIP:
+        memSetStr(out, L"");
         return S_OK;
     default:
         break;
@@ -728,6 +868,12 @@ static void memObjPutProp(Vb6MemObj* p, int dispid, DISPPARAMS* dp) {
         case VB6_MEMD_KEY:
             vb6_ListView_SetItemKey(p->owner, p->index, (void*)memArgStr(v));
             break;
+        case VB6_MEMD_ITEM_TAG:
+            vb6_ListView_SetItemTag(p->owner, p->index, (void*)memArgStr(v));
+            break;
+        case VB6_MEMD_ITEM_FORE:
+            vb6_ListView_SetItemForeColor(p->owner, p->index, memVariantToI4(v));
+            break;
         case VB6_MEMD_SUBITEMS: {
             // **参数化属性的写**: `itm.SubItems(1) = "销售部"`。
             // vb6_ComSetPropArg 的布局是 rgvarg[0]=新值、rgvarg[1..]=索引(**正序**),
@@ -739,6 +885,22 @@ static void memObjPutProp(Vb6MemObj* p, int dispid, DISPPARAMS* dp) {
                 vb6_ListView_SetItemSub(p->owner, p->index, sub, (void*)memArgStr(v));
             break;
         }
+        default: break;
+        }
+        return;
+    }
+    if (p->kind == VB6_MEMK_LISTSUBITEM) {
+        switch (dispid) {
+        case VB6_MEMD_LSI_TEXT:
+            vb6_ListView_SetItemSub(p->owner, p->index2, p->index, (void*)memArgStr(v));
+            break;
+        case VB6_MEMD_LSI_FORE:
+            vb6_ListView_SetItemSubForeColor(p->owner, p->index2, p->index, memVariantToI4(v));
+            break;
+        case VB6_MEMD_LSI_BOLD:      // 未存储: 收了不报错, 但也不影响绘制
+        case VB6_MEMD_LSI_KEY:
+        case VB6_MEMD_LSI_TIP:
+            break;
         default: break;
         }
         return;
@@ -871,6 +1033,7 @@ static HRESULT STDMETHODCALLTYPE memObj_Invoke(IDispatch* This, DISPID dispid, R
     case VB6_MEMK_PANEL:        return memInvokePanel(p, (int)dispid, out);
     case VB6_MEMK_NODE:        return memInvokeNode(p, (int)dispid, out);
     case VB6_MEMK_BUTTON:      return memInvokeButton(p, (int)dispid, out);
+    case VB6_MEMK_LISTSUBITEM: return memInvokeListSubItem(p, (int)dispid, out);
     case VB6_MEMK_RS:           return memInvokeRs(p, (int)dispid, out, dp, flags);
     case VB6_MEMK_FIELD:        return memInvokeRsField(p, (int)dispid, out);
     default: break;
@@ -897,7 +1060,7 @@ static int32_t memDispatchToNodeIndex(VARIANT* v, void* owner) {
     return o->index;
 }
 
-static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outObj) {
+static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outObj, int32_t index2OfColl) {
     *outObj = NULL;
     VARIANT* a0 = memArg(dp, 0);   // index
     VARIANT* a1 = memArg(dp, 1);   // key
@@ -949,6 +1112,19 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
         *outObj = o;
         return newIdx;
     }
+    case VB6_MEMCK_LISTSUBITEMS: {
+        // ListSubItems.Add [index], [key], [text] —— 扁平层只收文本; 返回新 ListSubItem。
+        // 与 `li.SubItems(i) = ...` 同一格落地 (SetItemSub 带单格同步)。
+        const wchar_t* subText = memArgStr(a2);
+        if (memArgIsMissing(a2)) subText = memArgStr(a1);
+        int32_t newSub = vb6_ListView_AddSubItem(owner, index2OfColl, (void*)subText);
+        if (newSub <= 0) return 0;
+        Vb6MemObj* o = memObjNew(VB6_MEMK_LISTSUBITEM, owner, newSub);
+        if (!o) return 0;
+        o->index2 = index2OfColl;
+        *outObj = o;
+        return newSub;
+    }
     case VB6_MEMCK_NODES: {
         // Nodes.Add([relative], [relationship], [key], [text], [image], [selectedimage])
         // relative 可以是下标也可以是 Key (VB6 两者都收)；Key 先换成下标再往下传。
@@ -988,7 +1164,13 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
     return 0;
 }
 
-static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp) {
+static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp, int32_t index2OfColl) {
+    if (kind == VB6_MEMCK_LISTSUBITEMS) {
+        const wchar_t* dummy = NULL;
+        int32_t sub = memParseIndexOrKey(memArg(dp, 0), &dummy);
+        if (sub > 0) vb6_ListView_RemoveItemSub(owner, index2OfColl, sub);
+        return;
+    }
     const wchar_t* key = NULL;
     int32_t r = memParseIndexOrKey(memArg(dp, 0), &key);
     int32_t idx = r;
@@ -1016,8 +1198,9 @@ static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp) {
     }
 }
 
-static void memCollClear(int32_t kind, void* owner) {
+static void memCollClear(int32_t kind, void* owner, int32_t index2OfColl) {
     switch (kind) {
+    case VB6_MEMCK_LISTSUBITEMS: vb6_ListView_ClearItemSubs(owner, index2OfColl); break;
     case VB6_MEMCK_LISTITEMS:     vb6_ListView_ClearItems(owner); break;
     case VB6_MEMCK_COLUMNHEADERS: vb6_ListView_ClearColumns(owner); break;
     case VB6_MEMCK_PANELS:        vb6_StatusBar_ClearPanels(owner); break;
@@ -1034,6 +1217,7 @@ static int32_t memObjKindOfColl(int32_t collKind) {
     case VB6_MEMCK_PANELS:        return VB6_MEMK_PANEL;
     case VB6_MEMCK_NODES:       return VB6_MEMK_NODE;
     case VB6_MEMCK_BUTTONS:   return VB6_MEMK_BUTTON;
+    case VB6_MEMCK_LISTSUBITEMS: return VB6_MEMK_LISTSUBITEM;
     default:                      return VB6_MEMK_LISTIMAGE;
     }
 }
@@ -1051,7 +1235,7 @@ static HRESULT STDMETHODCALLTYPE memColl_Invoke(IDispatch* This, DISPID dispid, 
 
     // _NewEnum: 交给 For Each。硬发 -4。
     if (dispid == (DISPID)VB6_DISPID_NEWENUM || (int)dispid == VB6_MEMCD_NEWENUM) {
-        Vb6MemEnum* e = memEnumNew(p->kind, owner);
+        Vb6MemEnum* e = memEnumNew(p->kind, owner, p->index2);
         if (!e) return E_OUTOFMEMORY;
         memSetObj(out, e);
         return S_OK;
@@ -1059,7 +1243,7 @@ static HRESULT STDMETHODCALLTYPE memColl_Invoke(IDispatch* This, DISPID dispid, 
 
     switch ((int)dispid) {
     case VB6_MEMCD_COUNT:
-        memSetI4(out, memCollCount(p->kind, owner));
+        memSetI4(out, memCollCount(p->kind, owner, p->index2));
         return S_OK;
 
     case VB6_MEMCD_ITEM: {
@@ -1080,23 +1264,24 @@ static HRESULT STDMETHODCALLTYPE memColl_Invoke(IDispatch* This, DISPID dispid, 
         if (idx <= 0) { memSetEmpty(out); return S_OK; }
         Vb6MemObj* o = memObjNew(memObjKindOfColl(p->kind), owner, idx);
         if (!o) return E_OUTOFMEMORY;
+        o->index2 = p->index2;   /* 子条目集合: 行下标跟着走 (§11.299(己)) */
         memSetObj(out, o);
         return S_OK;
     }
 
     case VB6_MEMCD_ADD: {
         void* newObj = NULL;
-        memCollAdd(p->kind, owner, dp, &newObj);
+        memCollAdd(p->kind, owner, dp, &newObj, p->index2);
         if (newObj) memSetObj(out, newObj);
         return S_OK;
     }
 
     case VB6_MEMCD_REMOVE:
-        memCollRemove(p->kind, owner, dp);
+        memCollRemove(p->kind, owner, dp, p->index2);
         return S_OK;
 
     case VB6_MEMCD_CLEAR:
-        memCollClear(p->kind, owner);
+        memCollClear(p->kind, owner, p->index2);
         return S_OK;
 
     default:
@@ -1113,6 +1298,7 @@ static HRESULT STDMETHODCALLTYPE memEnum_Next(IEnumVARIANT* This, ULONG celt, VA
     while (got < celt && e->pos <= e->total) {
         Vb6MemObj* o = memObjNew(memObjKindOfColl(e->kind), e->owner, e->pos);
         if (!o) break;
+        o->index2 = e->index2;   /* 子条目枚举: 行下标跟着走 (§11.299(己)) */
         memSetObj(&rgVar[got], o);
         e->pos++;
         got++;
@@ -1136,7 +1322,7 @@ static HRESULT STDMETHODCALLTYPE memEnum_Reset(IEnumVARIANT* This) {
 static HRESULT STDMETHODCALLTYPE memEnum_Clone(IEnumVARIANT* This, IEnumVARIANT** ppEnum) {
     Vb6MemEnum* e = (Vb6MemEnum*)This;
     if (!ppEnum) return E_POINTER;
-    Vb6MemEnum* c = memEnumNew(e->kind, e->owner);
+    Vb6MemEnum* c = memEnumNew(e->kind, e->owner, e->index2);
     if (!c) return E_OUTOFMEMORY;
     c->pos = e->pos;
     c->total = e->total;

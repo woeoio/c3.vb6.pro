@@ -1,7 +1,10 @@
 ' <vbeclipse>: vbTextCompare 对表夹具。修复前实测: RTL 里 5 处 (void)compare 把
 ' compare 静默丢掉 (StrComp/Replace/Split/Filter/InStrRev 一律按二进制比), 而
-' InStr 的第 4 参被 codegen 截掉、"字符串优先的三参形" 三个实参错接到
-' (start, haystack, needle) 三槽 ⇒ needle 收到整数 1 → 解引用地址 1 → 段错误。
+' InStr 的第 4 参被 codegen 截掉。
+' §11.263 (第二百八十一刀): 原来那行写的是 `InStr(s, "world", vbTextCompare)` —— 「字符串
+' 优先的三参形」。真机 P299 把这条启发式钉死：三参形永远是 (Start, String1, String2)，
+' 首参是串就先折 CLng ⇒ **13 Type mismatch**。所以这一行改成 VB6 里合法的四参形
+' (Start 显式写 1)，读数 (TC-instr-t=7) 不变。
 ' 判据载荷全 ASCII ⇒ 结果与码页无关 (ai/029 的 ASCII 载荷纪律)。
 Option Explicit
 
@@ -9,7 +12,7 @@ Public Sub Main()
     Dim s As String
     s = "Hello World, hello WORLD"
     Debug.Print "TC-instr-b="; InStr(s, "world")
-    Debug.Print "TC-instr-t="; InStr(s, "world", vbTextCompare)
+    Debug.Print "TC-instr-t="; InStr(1, s, "world", vbTextCompare)
     Debug.Print "TC-instr4-t="; InStr(8, s, "world", vbTextCompare)
     Debug.Print "TC-instr4-b="; InStr(8, s, "world", vbBinaryCompare)
     Debug.Print "TC-revb="; InStrRev(s, "hello")

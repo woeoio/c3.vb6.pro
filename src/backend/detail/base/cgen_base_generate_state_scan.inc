@@ -3,6 +3,12 @@
 // 内容 = 原文件第 132~255 行，逐行未改。
 
 
+    // 第一百九十二刀 (§11.175): 本模块过程表的「自带 On Error 与否」。
+    //   赋值站要回答的是「这条语句的右值里那次 raise 会不会爬出去」—— 真机读数把它分成了
+    //   两族: 自身没有 On Error 的被调方 (D1) raise 必然爬出 ⇒ 目标不动; 自带处理器的
+    //   (D2/D10) 在内部就接了 ⇒ 语句照常完成、目标该写。运行期看不出这两族的区别
+    //   (vb6_ErrSerial 一视同仁), 所以在发码前先把本模块每个过程扫一遍。
+    scanProcErrHandlers(module);
     // P6.11: 类模块成员变量类型扫描 (用于方法体内的BSTR安全赋值)
     // 生成代码时类成员的C名格式为 m_Xxx (首字母大写), lowercase 后为 m_xxx
     classBstrMembers_.clear();
@@ -14,6 +20,7 @@
     classUdtMembers_.clear();  // Fix 010n
     moduleUdtMembers_.clear();  // Fix 010n (扩展): 普通模块模块级UDT变量
     moduleFixedStringLen_.clear();  // 账 #118: 模块级定长串 (类模块与普通模块都要)
+    moduleFixedStrArrayElemLen_.clear();  // §11.232: 模块级定长串数组的元素宽度
     // 账 #118: UDT 定长字段表按**本模块**重建。不 clear 的话, 上一个模块的
     // `Type Rec: f As String * 8` 会在本模块同名 UDT (哪怕字段形状不同或根本不是定长)
     // 上诈尸 —— 表键是 C 类型名, 两个模块各有自己的 `vb6_type_Rec`。
@@ -192,9 +199,16 @@
         if (lastExpr_.empty()) continue;
         std::string oLowerFs = varFs.name;
         std::transform(oLowerFs.begin(), oLowerFs.end(), oLowerFs.begin(), ::tolower);
-        moduleFixedStringLen_[oLowerFs] = lastExpr_;
         std::string mLowerFs = "m_" + varFs.name;
         std::transform(mLowerFs.begin(), mLowerFs.end(), mLowerFs.begin(), ::tolower);
+        // §11.232 (第二百五十刀): **定长串数组** (`Private ga(1 To 2) As String * 5`) 另一张表 ——
+        // 它答的是元素宽 N (`ga(1)` 的收口宽度), 不是「ga 是一只定长串标量」。
+        if (!varFs.dimensions.empty() || varFs.isDynamicArray) {
+            moduleFixedStrArrayElemLen_[oLowerFs] = lastExpr_;
+            moduleFixedStrArrayElemLen_[mLowerFs] = lastExpr_;
+            continue;
+        }
+        moduleFixedStringLen_[oLowerFs] = lastExpr_;
         moduleFixedStringLen_[mLowerFs] = lastExpr_;
     }
     // Fix 010n (扩展): 普通模块(.bas/.frm)模块级UDT变量持久化.

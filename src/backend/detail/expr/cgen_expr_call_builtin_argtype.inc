@@ -34,6 +34,40 @@
         };
         bool argsFixed108c = false;
 
+        // 账 #305 §11.106 (第一百二十四刀): 九枚**只读谓词**的实参按借用档装箱。
+        // 它们形参是按值 `vb6_VARIANT`, 而装箱站发的是 `vb6_VariantFromValue(...)` 这枚
+        // **表达式里的临时** —— 谁也不会 VivariantClear 它。对象档那一臂 (vb6_VariantObject)
+        // 按 Fix 024 必须 AddRef ⇒ 每读一次漏一枚引用 (第一百二十三刀 FProbe6 的 D2 term=0
+        // 就是这个: `Set x.A = Nothing` 只能把槽退到 1)。
+        // 判据: callee 是这九枚之一 ⇒ 把实参**最外层那几层**装箱名前缀换成借用档; 里面
+        // 的嵌套子表达式一律不动 (它们不在实参的顶层, 自有一套所有权)。
+        {
+            static const std::unordered_set<std::string> readonlyVariantPredicates124 = {
+                "vb6_TypeName", "vb6_VarType", "vb6_IsObject", "vb6_IsNull",
+                "vb6_IsEmpty", "vb6_IsArray", "vb6_IsDate", "vb6_IsError",
+                "vb6_IsNumeric",
+            };
+            if (readonlyVariantPredicates124.count(callee)) {
+                static const std::string kFrom124 = "vb6_VariantFromValue(";
+                static const std::string kTo124 = "vb6_VariantBorrowFromValue(";
+                size_t cursor124 = 0;
+                for (auto& a124 : args) {
+                    std::string b124 = a124;
+                    size_t at124 = 0;
+                    while (b124.compare(at124, kFrom124.size(), kFrom124) == 0) {
+                        b124.replace(at124, kFrom124.size(), kTo124);
+                        at124 += kTo124.size();
+                    }
+                    if (b124 == a124) continue;
+                    size_t p124 = argList.find(a124, cursor124);
+                    if (p124 == std::string::npos) continue;
+                    argList.replace(p124, a124.size(), b124);
+                    cursor124 = p124 + b124.size();
+                    a124 = b124;
+                }
+            }
+        }
+
         // argList 在更早处已按 args 拼好, 其后还有"补默认参数"分支向 argList 追加
         // (如 vb6_Replace 的 ", 1, -1, 0"). 因此不能整体重建 argList —— 只能就地把
         // 被改写的实参文本替换掉, 否则会丢掉默认参数 (曾导致 vb6_Replace 只剩 3 参).
@@ -44,6 +78,33 @@
             if (p == std::string::npos) return;
             argList.replace(p, oldVal.size(), newVal);
             searchFrom108c = p + newVal.size();
+        };
+        // §11.266 (第二百八十四刀) 踩的坑: 上面那个按**子串**找的替换器在实参文本很短时会
+        // 命中前一格里的同一个数字 —— `String(260 - Len(FileName), 0)` 的 `0` 先命中 `260`,
+        // 于是发成 `String(26((int32_t)vb6_CInt((double)(0))) - vb6_Len(...), 0)` ⇒ C2064
+        // (CI 46418285790 的 PropPagFMR.c(268) / PropPagSlider.c(90) 全是这一形)。
+        // 这一枚按**实参位号**找: 命中处的左边界必须是串首/','/'('，右边界必须是串尾/','，
+        // 才是「整只一格」。
+        auto replaceArgAt108c = [&](size_t idx, const std::string& newVal) {
+            if (idx >= args.size()) return;
+            const std::string oldVal = args[idx];
+            if (oldVal.empty()) return;
+            size_t from = 0;
+            while (true) {
+                size_t p = argList.find(oldVal, from);
+                if (p == std::string::npos) return;
+                size_t q = p;
+                while (q > 0 && argList[q - 1] == ' ') --q;
+                const bool leftOk = (q == 0) || argList[q - 1] == ',' || argList[q - 1] == '(';
+                size_t r = p + oldVal.size();
+                while (r < argList.size() && argList[r] == ' ') ++r;
+                const bool rightOk = (r >= argList.size()) || argList[r] == ',';
+                if (leftOk && rightOk) {
+                    argList.replace(p, oldVal.size(), newVal);
+                    return;
+                }
+                from = p + 1;
+            }
         };
         if (numericBuiltins108c.count(callee)) {
             for (auto& a : args) {
@@ -71,6 +132,144 @@
                         "vb6_VariantToString(vb6_VariantFromComResult(" + a + "))";
                     replaceInArgList108c(a, wrapped);
                     a = wrapped;
+                    argsFixed108c = true;
+                }
+            }
+        }
+        // §11.209 (第二百二十六刀): Hex/Oct 的实参收窄 = CLng 那一档。
+        // 真机 .temp/k225p/P305：Hex(44259.62)=ACE4 / Hex(44259.5)=ACE4 / Hex(1.5)=2 /
+        // Hex(3.5)=4 / Hex(-2.5)=FFFFFFFE / Oct 同族，即**先四入后进制**（半到偶），
+        // 越界报 6（Hex(2147483647.6) 真机直接 Error 6）。改前这里让 C 隐式截断 ⇒
+        // ACE3 / 1 / 3，且越界静默饱和。
+        // 判据 = 实参的**静态档位**（inferExprType），不是文本：只有 C 隐式转换会
+        // 走样那几档（Single/Double/Date/Currency 是浮点形，String 是 BSTR 指针）
+        // 才加一层收窄；Integer/Long/Byte/Boolean 的 C 隐式加宽与 VB6 同值，不动。
+        // 与 vb6rtl_com.c 的 `~` 那一站同口径（同一枚 vb6_CLng 主人）。
+        if ((callee == "vb6_Hex" || callee == "vb6_Oct")
+            && args.size() == 1 && !node.positional.empty() && node.positional[0]) {
+            const Vb6Type t209 = inferExprType(*node.positional[0]);
+            std::string narrowed209;
+            if (t209 == Vb6Type::String) {
+                narrowed209 = "vb6_CLng(vb6_NumVal(" + args[0] + "))";
+            } else if (t209 == Vb6Type::Single || t209 == Vb6Type::Double
+                       || t209 == Vb6Type::Date || t209 == Vb6Type::Currency) {
+                narrowed209 = "vb6_CLng(" + args[0] + ")";
+            }
+            if (!narrowed209.empty()) {
+                replaceInArgList108c(args[0], narrowed209);
+                args[0] = narrowed209;
+                argsFixed108c = true;
+            }
+            // §11.210 (第二百二十七刀): 答案宽度。真机 .temp/k225p/P308：
+            // Hex(CByte(255))="FF" / Hex(CInt(-1))="FFFF" / Hex(True)="FFFF" /
+            // Hex(CLng(-1))="FFFFFFFF"。正值不补零，所以宽度只体现在负值的二补码上。
+            // 宽度表只在 RTL 一处（vb6_HexMaskOf）——这里只选名字，不另立一张表。
+            //
+            // （1）整只变体槽那一形：字符串上下文里 `Hex(v)` 已经落成
+            //     `vb6_Hex(vb6_VariantToLong(v))`（装箱站还在后面，改不到它），
+            //     而宽度全在槽的 vt 上 ⇒ 整串换成只读一次槽的 vb6_HexSlot(v)。
+            //     判据是“这一串就是一层 VariantToLong”，不是猜来源。
+            {
+                static const std::string preV210 = "vb6_VariantToLong(";
+                const bool slotShaped = args[0].compare(0, preV210.size(), preV210) == 0
+                    && args[0].size() > preV210.size() + 1
+                    && args[0].back() == ')';
+                if (slotShaped) {
+                    // 括号配平：确认整串就是那一次提取（尾括号必须是它自己的）
+                    const size_t open210 = preV210.size() - 1;
+                    int depth210 = 0;
+                    size_t close210 = std::string::npos;
+                    for (size_t k210 = open210; k210 < args[0].size(); ++k210) {
+                        if (args[0][k210] == '(') depth210++;
+                        else if (args[0][k210] == ')') {
+                            if (--depth210 == 0) { close210 = k210; break; }
+                        }
+                    }
+                    if (close210 == args[0].size() - 1) {
+                        const std::string slot210 =
+                            args[0].substr(preV210.size(), args[0].size() - preV210.size() - 1);
+                        replaceInArgList108c(args[0], slot210);
+                        args[0] = slot210;
+                        callee = (callee == "vb6_Hex" ? "vb6_HexSlot" : "vb6_OctSlot");
+                        argsFixed108c = true;
+                    }
+                }
+            }
+            // §11.212 (第二百二十九刀): 整枚数组进 Hex/Oct 的实参位 ⇒ 13。
+        // 真机 .temp/k225p/P320/P321：`Hex(a)`/`Oct(a)`/`Hex(a())`/`Hex(b)`（String 元素）/
+        // `Hex(c)`（未 ReDim）全部是 [keep]/13（目标一字不动）；`Hex(a(1))` 仍是 FFFFFFFB。
+        // 改前本站把数组名当数值交给 vb6_Hex(double)：x64 上截的是描述符指针
+        // （P312 的 A3 打出 EA921860），错误号也没有。
+        // 判据只问 isWholeArrayRef（裸名与 `A()` 两形都算，见 cgen_util_type.cpp），
+        // 报错本体在 RTL 那一位（vb6_ArrayArgMismatch）—— 本站只换实参，不拼 ErrRaise。
+        // 必须放在宽度那一块之前：数组没有「宽度」，增宽只会把元素档误折进去。
+        if (args.size() == 1 && node.positional.size() == 1 && node.positional[0]
+            && (callee == "vb6_Hex" || callee == "vb6_Oct")
+            && isWholeArrayRef(node.positional[0].get())) {
+            const std::string oldA212 = args[0];
+            args[0] = "vb6_ArrayArgMismatch()";
+            replaceInArgList108c(oldA212, args[0]);
+            argsFixed108c = true;
+        }
+        // （2）静态档：Byte → *Byte、Integer/Boolean → *Int。
+            //     Integer 变量在 inferExprType 里答 Long（C 侧 int32 口径），
+            //     所以那一档必须问 isNarrowIntExpr 这枚既有谓词（§C30-10 第三十四/四十五刀）。
+            if ((callee == "vb6_Hex" || callee == "vb6_Oct")
+                && args[0] != "vb6_ArrayArgMismatch()") {
+                if (t209 == Vb6Type::Byte) callee += "Byte";
+                else if (t209 == Vb6Type::Integer || t209 == Vb6Type::Boolean
+                         || isNarrowIntExpr(node.positional[0].get())) callee += "Int";
+                // §11.220 (第二百三十七刀): 前三阶之后的第四阶 —— 64 位载体 (LongLong / ULongLong)。
+                // VB6 没有 LongLong（所以 Hex 在 VB6 里永远收窄到 Long：真机 .temp/k228p/p332.txt
+                // 的 C5 `Hex(CCur(922337203685477.5807))` = Error 6），这一阶的读数由 twinBASIC 台出：
+                // Hex(CLngLng(-1)) = "FFFFFFFFFFFFFFFF" (16 位) / Oct 22 位；2^32 → "100000000"。
+                // 改前 C 把 int64_t 递进 vb6_Hex(int32_t) 的形参：低 32 位静默截断
+                // （本刀探针 L1 = "FFFFFFFF"、L5 2^32 = "0"、L6 = "0"）。
+                // 宽度仍然只有一位主人（RTL 的 vb6_HexLng64 / vb6_OctLng64），这里只选名字。
+                else if (t209 == Vb6Type::LongLong || t209 == Vb6Type::ULongLong) {
+                    callee += "Lng64";
+                }
+                // §11.221 (第二百三十八刀): 第五阶 —— 指针宽载体（LongPtr）。
+                // 读数 twinBASIC (.temp/k229p/tbptr): win64 `Hex(LongPtr(-1))` = 16 位、
+                // win32 同句 = 8 位（LenB 8/4）。宽度就是 intptr_t 的宽度，所以这里不按架构分叉，
+                // 只把名字换成 `vb6_HexLngPtr` —— 那一枚自己按 sizeof(intptr_t) 接前两阶。
+                // 改前 x64 上 `Hex(p)` 落进 vb6_Hex(int32_t)：指针 8 字节、打出来 8 位（P1 = FFFFFFFF）。
+                else if (t209 == Vb6Type::LongPtr) {
+                    callee += "LngPtr";
+                }
+            }
+        }
+        // §11.213 (第二百三十刀): 这一族在**非变体消费面**上都要严格。
+        // 真机 .temp/k225p/P323（VB6Mini）：
+        //   S1/S2 `s = CStr(Abs(v))`（v=""/"x"）= [keep]/13；S3 "2.5" = [2.5]/0；
+        //   S4 `CStr(Abs(Null))` = [keep]/94；S5 Empty = [0]/0；
+        //   T1/T2 `CStr(Int(""))/CStr(Fix("x"))` = 13；T3 `CStr(Int(Null))` = 94；
+        //   U1..U3 `s = Abs(v)`（直接字符串赋值）同形；V1..V3 `s = "n=" & Abs(v)` 同形；
+        //   W1 `w = Abs(Null)`（Variant 目标）= **Null**（IsNull=True）—— 只有变体那一面保 Null。
+        // 改前这些格子全发 `vb6_Abs(vb6_VariantToDouble(v))`：Null 与文本都落 0。
+        // 处置与 §11.211 的 Sgn 同一形（整只槽 + VariantToDouble ⇒ vb6_DblStrict），
+        // 只是 Abs/Int/Fix 有 *V 出口，所以两条装箱表必须同步认新前缀
+        // （cgen_util_ctrl.cpp 的 mathNullFamilyV / boxToVariant），变体消费面才能仍拿到
+        // vb6_AbsV/IntV/FixV（否则 W1 会从 Null 变成 94）。
+        if ((callee == "vb6_Abs" || callee == "vb6_Sgn" || callee == "vb6_Int"
+             || callee == "vb6_Fix") && args.size() == 1 && !args[0].empty()) {
+            static const std::string preS211 = "vb6_VariantToDouble(";
+            if (args[0].compare(0, preS211.size(), preS211) == 0 && args[0].back() == ')') {
+                int depthS211 = 0;
+                size_t closeS211 = std::string::npos;
+                for (size_t kS211 = preS211.size() - 1; kS211 < args[0].size(); ++kS211) {
+                    if (args[0][kS211] == '(') depthS211++;
+                    else if (args[0][kS211] == ')') {
+                        if (--depthS211 == 0) { closeS211 = kS211; break; }
+                    }
+                }
+                if (closeS211 == args[0].size() - 1) {
+                    const std::string slotS211 = args[0].substr(
+                        preS211.size(), args[0].size() - preS211.size() - 1);
+                    const std::string strictS211 = "vb6_DblStrict(" + slotS211 + ")";
+                    args[0] = strictS211;
+                    replaceInArgList108c(std::string("vb6_VariantToDouble(") + slotS211 + ")",
+                                         strictS211);
                     argsFixed108c = true;
                 }
             }
@@ -114,20 +313,30 @@
                 }
             }
         }
-        // Fix (vbNullChar 一族): VB6 `String$(n, charcode)` 的 charcode **也可以是字符串** ——
-        // 取它**首字符**的码 (手册: String$(3, "A") = "AAA")。RTL 原型是
-        // vb6_String(int32_t n, int32_t charCode), 把 BSTR 直接递进去是**指针→int**:
-        // 低 32 位被当字符码 ⇒ `String$(260, vbNullChar)` 造出 260 个**垃圾宽字符**
-        // (屏上是整条 CJK 乱码)。实测 Builds/ImageCombo/ImageCombo.ctl:1400
-        // `Buffer = String$(CBEMAXSTRLEN, vbNullChar)` 是 ComCtls 控件分配缓冲的惯用写法。
-        // 改用 vb6_AscW(BSTR) 取首字符 (空串/NULL 交 0, 无 Asc 的错误副作用)。
+        // §11.266 (第二百八十四刀): `String$(n, charCode)` 的 charCode 位要的是**字符**。
+        // 真机 P305 (.temp/k266p/real/p305.txt):
+        //   S09 变体串 "x" ⇒ 120 (首字符)、S12 变体空串 ⇒ 5、S13 Null ⇒ 94、S20 Empty ⇒ 0；
+        //   S06 静态 65.9 ⇒ 66、S07 65.4 ⇒ 65（CInt 半到偶）、S22 70000 ⇒ 6（溢出 Integer）。
+        // 静态串仍走 vb6_AscW（空串 ⇒ 5，与 vb6_Asc 同口径）；静态数值档收成 vb6_CInt，
+        // 变体档在实参提取站换成 vb6_VariantCharCode（见 cgen_expr_call_arg_variant.inc）。
         if (callee == "vb6_String" && args.size() >= 2
-            && node.positional.size() >= 2 && node.positional[1]
-            && inferExprType(*node.positional[1]) == Vb6Type::String) {
-            std::string wrappedStr = "vb6_AscW(" + args[1] + ")";
-            replaceInArgList108c(args[1], wrappedStr);
-            args[1] = wrappedStr;
-            argsFixed108c = true;
+            && node.positional.size() >= 2 && node.positional[1]) {
+            const Vb6Type cc266 = inferExprType(*node.positional[1]);
+            std::string wrappedStr;
+            if (cc266 == Vb6Type::String) {
+                wrappedStr = "vb6_AscW(" + args[1] + ")";
+            } else if (cc266 == Vb6Type::Byte || cc266 == Vb6Type::Integer
+                       || cc266 == Vb6Type::Long || cc266 == Vb6Type::LongLong
+                       || cc266 == Vb6Type::Single || cc266 == Vb6Type::Double
+                       || cc266 == Vb6Type::Currency || cc266 == Vb6Type::Boolean
+                       || cc266 == Vb6Type::Date) {
+                wrappedStr = "((int32_t)vb6_CInt((double)(" + args[1] + ")))";
+            }
+            if (!wrappedStr.empty()) {
+                replaceArgAt108c(1, wrappedStr);
+                args[1] = wrappedStr;
+                argsFixed108c = true;
+            }
         }
 
         (void)argsFixed108c;
