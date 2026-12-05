@@ -78,6 +78,11 @@ void CCodeGen::visit(BinaryExpr& node) {
             return "BSTR";
         }
         if (inferExprType(*sib) == Vb6Type::String) return "BSTR";
+        // 账 §56.59（C2440 桶 A 续）: 对侧是 LongPtr（hWnd / hDC 一类句柄属性读）时，
+        // 这侧的 Object 晚绑定成员也按 LongPtr 解 —— 否则 `eControl.hWnd` 解成 Double、
+        // 与右侧 `vb6_GetControlHwnd(...)`（void*）比较即 C2440
+        // （PhotoDemon pdCommandBar.c 626/945/1394、pdRadioButton.c 389/391）。
+        if (inferExprType(*sib) == Vb6Type::LongPtr) return "LongPtr";
         // C30-11 后记（遗留问题②）: 关系比较的对侧是**数值**时，这一侧按 Double 解封。
         // 读数（真 VB 引擎 VBScript 作参照，宿主同一套 oleaut32 晚绑定）:
         //   drv.TotalSize -> VarType=5 (R8), CStr=254467371008

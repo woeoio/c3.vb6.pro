@@ -1172,7 +1172,18 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
             // lookupTypeSymbol, 带 $ty 回退与按 kind 查找) —— 与调用实参那条路
             // (cgen_expr_call_arg_emit.inc 的 inferUdtFieldVb6Type(...) == Variant)
             // 同一枚问句。先问它, 再落回原来的 inferExprType 那一格。
-            if (inferUdtFieldVb6Type(&expr) == Vb6Type::Variant) return true;
+            // 账 §56.59（C2440 桶 D）: UDT 的**变体数组字段**（`imgSpriteSheets() As Variant`
+            // 这类）档位也是 Variant，但 C 侧交回的是 `vb6_SafeArray1D*` 数组本体 —— 必须把
+            // isArray 一并交回，否则 variantOperandAST 把它当整只槽，UBound 站再套一层
+            // `vb6_VariantToSafeArray1DStrict(vb6_SafeArray1D*)` ⇒ C2440
+            // （PhotoDemon pdSpriteSheet.c 371）。第二次调用只为取 isArray 输出位
+            // （与档位同一枚出口，不另开判据）。
+            if (inferUdtFieldVb6Type(&expr) == Vb6Type::Variant) {
+                bool arr1175 = false;
+                inferUdtFieldVb6Type(&expr, &arr1175);
+                if (arr1175 && isArrOut) *isArrOut = true;
+                return true;
+            }
             if (!inferUdtTypeOfExpr(*ma.object).empty()) {
                 return inferExprType(expr) == Vb6Type::Variant;
             }

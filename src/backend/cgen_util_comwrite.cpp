@@ -807,6 +807,37 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
                     return val;
             }
         }
+        // 账 §56.59（C2440 桶 A 续）: ByRef 标量形参收到裸晚绑定结果
+        // (`vb6_ComCall(...)` / `vb6_ComGetProp(...)`，C 侧是 void* 堆 VARIANT) 时
+        // 也先按变体解箱，再取复合字面量地址。PhotoDemon pdResize.c 1061/1062、
+        // pdHyperlink.c 976：`BoolProp = .ReadProperty("...", 0)` 旧发
+        // `vb6_CBool((double)(vb6_ComCall(...)))` ⇒ void*→double C2440。
+        // String 那一档仍走上方的 wrapToBSTR 口径（不在本分支重复）。
+        const bool comResRef = val.rfind("vb6_ComCall(", 0) == 0
+            || val.rfind("vb6_ComCallByDispid(", 0) == 0
+            || val.rfind("vb6_ComGetProp(", 0) == 0;
+        if (comResRef) {
+            const std::string rvRef = "vb6_VariantFromComResult(" + val + ")";
+            switch (lastP.type) {
+                case Vb6Type::Integer:
+                    return "(&(int16_t){((int16_t)vb6_VariantToLong(" + rvRef + "))})";
+                case Vb6Type::Boolean:
+                    return "(&(int16_t){((int16_t)vb6_CBool((double)vb6_VariantToLong("
+                         + rvRef + ")))})";
+                case Vb6Type::Long:
+                    return "(&(int32_t){(vb6_VariantToLong(" + rvRef + "))})";
+                case Vb6Type::Byte:
+                    return "(&(uint8_t){((uint8_t)vb6_VariantToLong(" + rvRef + "))})";
+                case Vb6Type::Single:
+                    return "(&(float){((float)vb6_VariantToDouble(" + rvRef + "))})";
+                case Vb6Type::Double:
+                case Vb6Type::Date:
+                case Vb6Type::Currency:
+                    return "(&(double){(vb6_VariantToDouble(" + rvRef + "))})";
+                default:
+                    break;
+            }
+        }
         switch (lastP.type) {
             case Vb6Type::String:
                 if (valueExpr && isVariantSlot(val, nullptr)) {  // P1.3: ast 不可得 (val 为形参)

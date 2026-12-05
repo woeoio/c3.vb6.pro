@@ -7666,6 +7666,11 @@ Test-Vbp 'b655_xform_ucarr_default_x86' "$Tests\b655_xform_ucarr_default\B655.vb
 $b656Needles = @("B656-DIV=3","B656-LENB=16","B656-DONE")
 Test-Vbp 'b656_lenb_div_string' "$Tests\b656_lenb_div_string\B656.vbp" $b656Needles
 Test-Vbp 'b656_lenb_div_string_x86' "$Tests\b656_lenb_div_string\B656.vbp" $b656Needles -Arch "x86"
+# 账 §56.59 桶 D: UDT 的变体数组字段作 UBound/LBound 首参 —— 字段的 C 值是数组本体
+# (vb6_SafeArray1D*)，不能被当整只 Variant 槽再套 Strict 提取（PhotoDemon pdSpriteSheet.c 371）。
+Test-CodegenNote "ubound_udt_varr_field_shape" @("$Tests\b657_ubound_udt_varr\B657.vbp") @(
+    "vb6_UBound(h.Items, 1)") @(
+    "vb6_VariantToSafeArray1DStrict(h.Items")
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

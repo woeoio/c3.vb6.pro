@@ -198,7 +198,11 @@
                 // (Split/Filter/ArrayCreate...), 判定收进 cExprIsSafeArrayCarrier:
                 //   Join(Split(s, ","), "|") → C2440 (实测三条全中, 含 UBound(Split(...)))
                 bool argIsCarrier092g = isSafeArrayCarrier(argVal);
-                if (paramIsArray && !argIsPA091k && !argIsCarrier092g
+                // 账 §56.59（C2440 桶 D）: 数组本体（isArrOut，如 UDT 的变体数组字段
+                // `obj.arr` / `Me.m_Items(i).arr`）的 C 值本来就是 `vb6_SafeArray1D*`，
+                // 再套 `vb6_VariantToSafeArray1DStrict(...)`（形参 vb6_VARIANT）即 C2440
+                // （PhotoDemon pdSpriteSheet.c 371）。载体判据只认文本前缀，接不住这一形。
+                if (paramIsArray && !argIsPA091k && !argIsCarrier092g && !argIsVariantArr
                     && (paramBase == Vb6Type::Variant || paramBase == Vb6Type::Byte
                     || paramBase == Vb6Type::String || paramBase == Vb6Type::Long)) {
                     // 数组参数: 从 Variant 提取 SafeArray1D*

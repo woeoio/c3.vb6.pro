@@ -1589,6 +1589,11 @@ std::string CCodeGen::toDoubleIfVariant(const std::string& cExpr, const Expr* as
     // 同上 (Fix 156 的配套): 无类型 COM 属性读参与浮点除法时先解包成数值。
     if (cExpr.compare(0, 15, "vb6_ComGetProp(") == 0)
         return "vb6_VariantToDouble(vb6_VariantFromComResult(" + cExpr + "))";
+    // 账 §56.59（C2440 桶 A 续）: 无类型 COM **方法**调用（vb6_ComCall 返回堆
+    // VARIANT 的 void*）参与浮点运算时同样解包。PhotoDemon pdLayerList.c 334:
+    // `lbView.GetListItemHeight / 2` 旧发 `(double)(vb6_ComCall(...))` ⇒ void*→double。
+    if (cExpr.compare(0, 12, "vb6_ComCall(") == 0)
+        return "vb6_VariantToDouble(vb6_VariantFromComResult(" + cExpr + "))";
     // 账 §56.40: 与上面 toLongIfVariant 同一刀 —— 问上 AST 那一半 (astExpr 是
     // 现成形参), 不再只剩文本投影 ⇒ 「UDT 字段声明为 Variant」「函数返回
     // Variant」这一族在浮点上下文里也拆箱 (PhotoDemon Evaluator.c 514:
