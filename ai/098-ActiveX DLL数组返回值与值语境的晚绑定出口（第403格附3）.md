@@ -63,8 +63,53 @@ vb6_VariantFromComResult(vb6_ComCall(...))   // 堆上 VARIANT*，按真实 vt �
   R3 两个值语境换乘站都在、R4 宿主读数在），登记为 `[STATIC] dll_array_return`。
 - `tests/varcmp_strnum`、`tests/b643_*` 在本机仍全绿。
 
-## 5. 遗留
+## 6. 第403格附4：类型库里的数组返回（不是缺陷）
 
-- 类型库（早绑定）里 `As Byte()` 返回的类型描述未审：builder 只按
-  SimpleTypeRef → VbType 映射，数组返回很可能落 VT_VARIANT。晚绑定已可用，
-  早绑定客户端的类型保真是另一格。
+**设问**：`_cMTools.Encode` 的 `As Byte()` 在 .tlb 里 `ret=0x000C`（VT_VARIANT），
+是不是 `mapVartype(m.returnType)` 把 `Vb6Type::Array` 位吞了、早绑定客户端因此拿不到类型？
+
+**第一版改法（失败）**：给 `TypeLibBuilder` 加 `fillTypeDesc`，数组档写
+`vt = VT_ARRAY|元素码` + 外层 `lptdesc`/`lpadesc` 真链（`ARRAYDESC`，`cDims=1`），
+dispinterface 与 vtable 两条路的返回/形参都换过去。重编 C3 后用 `MiniUtf8.vbp` 造库：
+
+```
+C3: TypeLib addDispInterface failed for _cMTools: AddFuncDesc failed for Encode: 0x-2147352568
+```
+
+`0x80020008` = `DISP_E_BADVARTYPE`；后果是 `_cMTools` 直接**丢成员**（cFuncs 1→0），
+比原来的 VT_VARIANT 更糟。已整份回滚（`git checkout`，构建复验通过）。
+
+**独立探针定论**（`.temp/tlbarray/probe.cpp`、`probe2.cpp`、`probe3.cpp`，直接调
+`ICreateTypeInfo::AddFuncDesc`，VS2019 cl 编）：
+
+| 候选写法 | 返回档 | 形参档 |
+|---|---|---|
+| `VT_ARRAY\|VT_UI1` + `lpadesc`（ARRAYDESC） | 0x80020008 | 0x80020008 |
+| `VT_ARRAY\|VT_UI1` + `lptdesc`（内层 TYPEDESC） | 0x80020008 | 0x80020008 |
+| `VT_ARRAY\|VT_UI1` 裸 vt | 0x80020008 | — |
+| `VT_ARRAY\|VT_VARIANT` + `lpadesc` | 0x80020008 | — |
+| `VT_ARRAY` 裸 vt + `lpadesc` | 0x80020008 | — |
+| `VT_VARIANT\|VT_BYREF`（0x400C） | 0x80020008 | — |
+| `VT_VARIANT`（0x000C） | OK | OK |
+| `VT_BSTR`（0x0018） | OK | OK |
+
+`ARRAYDESC.rgbounds` 的 `cElements=0/1/2`、`lLbound=0/1` 都试过，不影响结果；
+`TKIND_DISPATCH + FUNC_DISPATCH` 与 `TKIND_INTERFACE + FUNC_PUREVIRTUAL` 两种形状一致。
+
+**结论**：`ICreateTypeInfo` 这条写入口对 **FUNCDESC（含返回与形参）里的 VT_ARRAY 一律**
+`DISP_E_BADVARTYPE`。VB6 自己也用同一套类型库写接口，所以 VB6 编出的库对
+`As Byte()` 返回也只能写 `VT_VARIANT` —— `ret=0x000C` 不是 C3 的缺陷，是库格式在
+这条 API 上能说的全部。真正的类型信息在**运行期**：附3 已让 dispatch 桩把返回值装箱成
+`VARIANT{vt=VT_ARRAY|VT_UI1, parray=SAFEARRAY}`，早绑定/晚绑定客户端取到的都是真数组
+（`IsArray` 为 True、`UBound=2`）。
+
+**若将来真要库面 VT_ARRAY**：只能绕过 `ICreateTypeInfo` 自己写 tlb 字节（LoadTypeLib 那边
+认），成本与收益不成立，不做。
+
+**读数留存**：回滚后同一条命令重造库，`tlb_slots.exe MiniUtf8.tlb` 给出
+`_cMTools cFuncs=1`、`Encode ret=0x000C`、`PARAM 0 vt=0x0008`，与 `0f5181d6` 一致。
+
+## 5. 遗留（附4 已收口）
+
+- 类型库（早绑定）里 `As Byte()` 返回的类型描述：**附4 查实不是缺陷**，`VT_VARIANT`
+  就是库面唯一能写下的编码，见 §6。
