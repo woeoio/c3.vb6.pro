@@ -792,7 +792,13 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 // 于是 `.Add -10` / `.Add -15` 整句落空, 发成
                 // `(vb6_ComGetIntProp(with, L"Add") - 10);` ⇒ 运行期 438。
                 // 语句级规则与显式接收者 (.Add 换成 c.Add) 完全同源: 减法结果不能被调用。
-                || (*leafSlot)->kind == ASTNodeKind::WithMemberExpr)) {
+                || (*leafSlot)->kind == ASTNodeKind::WithMemberExpr
+                // 账 §56.62（C2296 桶）: 同类/同模块的**裸标识符**调用同理 ——
+                // `UpdateHoveredIndex -100, -100, True` 被绑成
+                // `(vb6_cls_pdListSupport_UpdateHoveredIndex - 100)(...)`, 函数指针减整数
+                // ⇒ C2296（PhotoDemon 13 处 / 11 TU）。语句级没有"减法语句"，
+                // 裸标识符后跟 `-` 只能是该调用的负数首参。
+                || (*leafSlot)->kind == ASTNodeKind::IdentifierExpr)) {
             auto& binNeg = static_cast<BinaryExpr&>(**aboveMA);
             // C3-SENTINEL(g4-neg-first-arg): 语句级 `obj.M -<数值表达式>, ...` 的折叠点。
             // §B93: 右操作数**不只字面数** —— PhotoDemon `baseArrow.AddTriangle

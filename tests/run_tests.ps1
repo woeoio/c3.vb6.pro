@@ -17847,6 +17847,23 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ret_UseVal = (vb6_Mover_prop_get_Val((*o)) - 1)") @(
         "(vb6_Mover_Move((*o)) - ")
 
+    # §56.62 (C2296 桶): 语句级无括号调用 + 首参为负 + 被调方是**裸标识符**
+    # (同模块 Sub/Function、同类私有方法)。旧形状把整句绑成调用减法结果:
+    #   (vb6_cls_pdListSupport_UpdateHoveredIndex - 100)(...)  => cl C2296
+    # PhotoDemon 13 处 / 11 TU。修后与首参为正的调用逐字同形, 只是实参值带负号。
+    Test-CodegenNote "bare_neg_first_arg" @(
+        "$Tests\b661_bare_neg_first_arg\ModBareNeg.bas",
+        "$Tests\b661_bare_neg_first_arg\BareObj.cls") @(
+        "vb6_ModBareNeg_UpdateHoveredIndex((-100), (-100), (-1));",
+        "vb6_ModBareNeg_HitTest((-1));",
+        "vb6_BareObj_ResetHold((void*)me, (-100), (-100), (-1));",
+        "vb6_BareObj_Pick((void*)me, (-1));",
+        "vb6_ret_UseVal = (v - 1);") @(
+        "(vb6_ModBareNeg_UpdateHoveredIndex - ",
+        "(vb6_ModBareNeg_HitTest - ",
+        "(vb6_BareObj_ResetHold - ",
+        "(vb6_BareObj_Pick - ")
+
     # §B94 探针: 值成员被写成"带空括号"。成员读已产出完整 C 表达式, 再追 `()` 就是
     # "调用非函数" ⇒ C2064 (PhotoDemon 9 条 = options_Updates 4 + SelectionFilters 4 +
     # pdCommandBarMini 1)。正面钉三条读法尾注都不再跟 `()`, 反面钉同一批成员的普通读法
