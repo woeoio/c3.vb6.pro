@@ -241,8 +241,8 @@
                         c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_MenuProxyMake((void*)GetMenu((HWND)vb6_form_hwnd_"
                                   + cIdent(formName) + "()), " + menuBaseId + " + idx); }");
                         c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
-                        c_.emitLine("int32_t " + cntAcc + "(void) { return vb6_CtrlArr_GetCount(&vb6_arr_"
-                                  + cIdent(ctrl.controlName) + "); }");
+                        c_.emitLine("int32_t " + cntAcc + "(void) { return "
+                                  + ctrlArrayMetaMemberExpr(ctrl.controlName, "count") + "; }");
                         for (const auto& child : ctrl.children) accRec(child);
                         return;
                     }
@@ -253,8 +253,8 @@
                     c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_CtrlArr_GetAt(&vb6_arr_"
                               + cIdent(ctrl.controlName) + ", idx); }");
                     c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
-                    c_.emitLine("int32_t " + cntAcc + "(void) { return vb6_CtrlArr_GetCount(&vb6_arr_"
-                              + cIdent(ctrl.controlName) + "); }");
+                    c_.emitLine("int32_t " + cntAcc + "(void) { return "
+                              + ctrlArrayMetaMemberExpr(ctrl.controlName, "count") + "; }");
                 }
             }
             for (const auto& child : ctrl.children) accRec(child);
