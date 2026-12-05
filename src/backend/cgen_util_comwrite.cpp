@@ -378,12 +378,23 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
         "vb6_ComGetStringProp", "vb6_ComGetIntProp", "vb6_ComGetDoubleProp",
         "vb6_ComGetObjectProp", "vb6_ComGetProp"
     };
+    // 晚绑定读先被包进 VARIANT 盒: `vb6_VariantFromComResult(vb6_ComGetProp(...))`
+    // (类型未知的 COM 属性读: 见 comGetterExprForRetCType 的兜底档). 盒子同样不是
+    // 左值 —— `Variant 数组(i).Value = False` 这类晚绑定属性写会发成
+    //   vb6_VariantFromComResult(vb6_ComGetProp(...)) = ...
+    // ⇒ C2106 (UserControls.c). 剥掉盒子后按 Pattern F 改写成 ComSetProp。
+    std::string fTarget = target;
+    static const std::string kVarBox = "vb6_VariantFromComResult(";
+    while (fTarget.size() > kVarBox.size() + 1 && fTarget.compare(0, kVarBox.size(), kVarBox) == 0
+           && fTarget.back() == ')') {
+        fTarget = fTarget.substr(kVarBox.size(), fTarget.size() - kVarBox.size() - 1);
+    }
     for (const auto& fnName : comGetFns) {
-        if (target.find(fnName) == 0) {
-            auto parens = findCallParens(target, 0);
+        if (fTarget.find(fnName) == 0) {
+            auto parens = findCallParens(fTarget, 0);
             if (parens.first != std::string::npos && parens.second != std::string::npos) {
-                std::string callArgs = target.substr(parens.first + 1,
-                                                     parens.second - parens.first - 1);
+                std::string callArgs = fTarget.substr(parens.first + 1,
+                                                      parens.second - parens.first - 1);
                 // isSet=true => 对象引用语义, 用 PackObject (DISPATCH_PROPERTYPUTREF)
                 // isSet=false => Let 语义, 用 comPackExpr 推断
                 std::string packFn = isSet ? "vb6_ComPackObject"

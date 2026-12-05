@@ -169,6 +169,12 @@ void SemanticAnalyzer::visit(TypeDecl& node) {
             if (memberPtr->isArrayDynamic) {
                 mi.isArrayDynamic = true;
             }
+            // 定长串成员 (`f As String * N`): 无所有权, 深拷贝只能按字节拷。
+            // 只认标量形态; 定长串数组沿用原有的数组分支 (不在本刀范围)。
+            if (memberPtr->type && memberPtr->type->kind == ASTNodeKind::FixedStringTypeRef
+                && !memberPtr->arraySize && !memberPtr->isArrayDynamic) {
+                mi.isFixedString = true;
+            }
             sym->udtMembers.push_back(std::move(mi));
         }
         symTab_.define(std::move(sym));

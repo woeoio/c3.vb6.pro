@@ -134,8 +134,21 @@ static void fixupUserControlParentChain(std::string& line) {
             line.replace(pos, kLen + 10, "vb6_Ambient_BackColor");
             pos += 23;
         } else {
-            line.replace(pos, kLen, "vb6_UC_ParentObject()");
-            pos += 22;
+            // ByRef 实参的取址形态 (`&vb6_UserControl_Parent` / `&(...)`) 不能
+            // 直接换成函数调用 —— `&<右值>` 是 C2102. 改用复合字面量保住左值:
+            //   &vb6_UserControl_Parent   → &((void*){vb6_UC_ParentObject()})
+            //   &(vb6_UserControl_Parent) → &((void*){vb6_UC_ParentObject()})
+            // 实证 PhotoDemon: PromptNewPreset / SaveWindowLocation /
+            // ShowMetadataDialog 的 `UserControl.Parent` 形参 (pdCommandBar.c
+            // 678/838, pdCommandBarMini.c 407, pdMetadataExport.c 378).
+            const bool addrTaken =
+                (pos >= 1 && line[pos - 1] == '&')
+                || (pos >= 2 && line[pos - 2] == '&' && line[pos - 1] == '(');
+            static const char kCall[] = "vb6_UC_ParentObject()";
+            static const char kAddrLv[] = "((void*){vb6_UC_ParentObject()})";
+            const char* repl = addrTaken ? kAddrLv : kCall;
+            line.replace(pos, kLen, repl);
+            pos += std::strlen(repl);
         }
         hit = true;
     }

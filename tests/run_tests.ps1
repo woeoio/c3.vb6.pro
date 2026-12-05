@@ -17864,6 +17864,33 @@ if ($Category -in @("all", "syntax")) {
         "(vb6_BareObj_ResetHold - ",
         "(vb6_BareObj_Pick - ")
 
+    # §56.63 (C2106 桶): 跨模块 UDT 的定长串成员 (`f As String * N`) 在 C 里是
+    # 内联 char[N], 没有所有权。定长串长度以前只记在**声明模块**
+    # (udtFixedStrFieldLen_), 使用方模块的 UDT 深拷贝把成员当 BSTR:
+    #   d->Key = SysAllocString(s->Key)   // char[4] 不可赋值 => C2106
+    # PhotoDemon: pd8bf.c(12/15)、UserControls.c(1079/1085)。
+    Test-CodegenNote "udt_fixedstr_cross" @(
+        "$Tests\b662_udt_fixedstr_cross\TypesMod.bas",
+        "$Tests\b662_udt_fixedstr_cross\UseObj.cls",
+        "$Tests\b662_udt_fixedstr_cross\ModMain.bas") @(
+        "memcpy(d->Key, s->Key, sizeof(d->Key));",
+        "memcpy(d->Value, s->Value, sizeof(d->Value));",
+        "SysAllocString(s->Notes)") @(
+        "SysAllocString(s->Key)",
+        "SysAllocString(s->Value)")
+
+    # §56.63 (C2102 桶): ByRef 形参的取址形态 `&UserControl.Parent`. Parent 链在
+    # 写出前被文本改写为 vb6_UC_ParentObject() (cgen_base.cpp Fix 133u); 若原文本是
+    # `&vb6_UserControl_Parent`, 改写后就成了 `&<函数调用>` → C2102。
+    # PhotoDemon: pdCommandBar.c(678/838)、pdCommandBarMini.c(407)、
+    # pdMetadataExport.c(378) —— PromptNewPreset/SaveWindowLocation/
+    # ShowMetadataDialog 都以 ByRef 收 `UserControl.Parent`。
+    Test-CodegenNote "uc_parent_byref" @(
+        "$Tests\b663_uc_parent_byref\ParentSink.bas",
+        "$Tests\b663_uc_parent_byref\ParentUc.ctl") @(
+        "vb6_ParentSink_TakeParent(&((void*){vb6_UC_ParentObject()}));") @(
+        "vb6_ParentSink_TakeParent(&vb6_UC_ParentObject());")
+
     # §B94 探针: 值成员被写成"带空括号"。成员读已产出完整 C 表达式, 再追 `()` 就是
     # "调用非函数" ⇒ C2064 (PhotoDemon 9 条 = options_Updates 4 + SelectionFilters 4 +
     # pdCommandBarMini 1)。正面钉三条读法尾注都不再跟 `()`, 反面钉同一批成员的普通读法

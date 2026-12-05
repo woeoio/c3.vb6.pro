@@ -1690,6 +1690,9 @@ bool CCodeGen::udtHasOwnedMembersR(const std::string& udtCType,
     bool owned = false;
     for (const auto& mi : sym->udtMembers) {
         Vb6Type bt = udtBaseType(mi.type);
+        // 定长字符串成员是内联 char[N]: 没有所有权, 不当 String 处理。
+        // 跨模块时这条信息只能从符号表来 (udtFixedStrFieldLen_ 在声明模块之外为空)。
+        if (mi.isFixedString) continue;
         // 定长数组成员与动态数组成员: 载体本身/元素可能持所有权
         if (mi.isArrayDynamic) { owned = true; break; }
         if (bt == Vb6Type::String || bt == Vb6Type::Variant) { owned = true; break; }
@@ -1825,6 +1828,14 @@ std::string CCodeGen::emitUdtCopyBlock() const {
                                      ? ("vb6_type_" + cIdent(mi.typeRefName)) : "";
             bool subOwned = !subUdt.empty() && udtHasOwnedMembers(subUdt);
             bool scalarOwned = (bt == Vb6Type::String || bt == Vb6Type::Variant);
+
+            // 定长串字段的 C ABI 是内联 char[N] —— 跨模块 UDT 也要按字节拷。
+            // 旧形状只看 udtFixedStrFieldLen_ (仅声明模块有), 使用方模块落回
+            // BSTR 深拷贝 ⇒ `d->VendorId = SysAllocString(...)` 触发 C2106。
+            if (mi.isFixedString) {
+                out += "    memcpy(" + dl + ", " + sl + ", sizeof(" + dl + "));\n";
+                continue;
+            }
 
             if (mi.arraySize > 0) {
                 // 定长数组成员: 发射形态是 `T Name[...]` (账 #262 起多维也是 —— `T Name[r][c]`)，

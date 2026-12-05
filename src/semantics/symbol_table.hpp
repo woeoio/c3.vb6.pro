@@ -421,6 +421,10 @@ struct Symbol {
         // Fix 037: 动态数组标记. `memberName() As Type` 语法, arraySize=0 且 isArrayDynamic=true.
         // 用于 UDT C 结构体 emit `vb6_SafeArray1D* Member;` 并支持 obj.member(idx) → VB6_SA_AT.
         bool isArrayDynamic = false;
+        // 定长字符串成员 (`f As String * N`): C ABI 是内联 char[N], 没有所有权。
+        // 发码侧的 udtFixedStrFieldLen_ 只有**声明模块**才填得到; 使用方模块拿到的
+        // 是随符号表拷过来的这条标记, 深拷贝据此走 memcpy 而不是 BSTR (跨模块 C2106).
+        bool isFixedString = false;
     };
     std::vector<UdtMemberInfo> udtMembers;
 
