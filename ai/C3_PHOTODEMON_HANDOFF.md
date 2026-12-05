@@ -7343,3 +7343,90 @@ C3: MEM ast-release modules=539 cost=8840 ms ws=9451MB->0MB priv=9643MB->183MB
 - **不改任何发码字节**。释放只动内存, 不动产物。
 - **不放模块元数据** —— link 阶段还要用 (见 §二 的依据列)。
 - **不碰增量路径** (opt3)。
+
+## §56.56 PD 整编 0xC0000005 崩溃收口 + 修后错误面读数（2026-12-05）
+
+#### 一、现象与证据
+
+dev `b7fc656d`（第 405 格）上，PD x86 整编在**预编译后、发码前**直接崩：
+
+| run | 工作流 | 读数 |
+|---|---|---|
+| `47524225234` | full build | `BUILD_EXIT=-1073741819`（0xC0000005），2.1 s，`C_FILES=0` |
+| `47523420580` | emit probe | 同款崩溃（2.1 s，stderr 0 字节；该 workflow 无 verdict，网页显示 success） |
+| `47525233158` | crash trace（RelWithDebInfo + `C3_CRASH_TRACE=1`） | 栈落在 `Parser::parseLabelOrAssignmentOrCall`（`parser_stmt_assign.cpp:667`） |
+| `47525956053` | crash trace + 5 形最小语料 | W2/W3/W4 三形均崩、W1（`.Add -10`）与显式接收者不崩 |
+
+栈（截）：`parseLabelOrAssignmentOrCall` ← `parseStatement` ← `parseBlockUntil` ←
+`parseWithStmt` ← … ← `parseForStmt`。
+
+#### 二、根因
+
+`e383d95a`（§11.300 第三百二十刀）把 `WithMemberExpr` 也纳入了 110y 折叠的判据，但紧跟的
+Debug.Print 识别仍然无条件：
+
+```cpp
+auto& innerMa110y = static_cast<MemberAccessExpr&>(*inner.callee);   // ← WithMemberExpr 时是 UB
+if (innerMa110y.object && ...)                                      // ← 越界读，0xC0000005
+```
+
+`WithMemberExpr` 与 `MemberAccessExpr` 是**两个平级节点**（前者只有 `memberName`，没有
+`object`），不是继承关系。触发形状：With 块内「前导点成员 + 括号实参 + 二元后缀」——
+`With o: .P1 (2 + 3) \ 2` / `- 2` / `* 3` 都命中；`.Add -10` 走另一支，不崩。
+
+#### 三、修法与回归
+
+- 修（`abd7f306`）：Debug.Print 识别**只在 `callee->kind == MemberAccessExpr` 时做**；
+  With 块里的 `.Print` 是 With 成员、不是 Debug.Print，判 false 即可。折叠语义不变。
+- 夹具：`tests/b646_with_paren_binop`（`.Add (2 + 3) \ 2`，needles `B646-1=2` /
+  `B646-COUNT=1`），`tests/run_tests.ps1` 已登记 x64 + x86 两条。
+- 修后证据（`47526569463`）：PD emit 85.8 s 正常跑完；W1..W5 五形全 `EXIT=0`。
+- 形状门：新夹具 2 行由 CI 清单登记（`9ef065e3`，改写 0 / 新增 2，1198 行；
+  `check_manifest_coverage` K1..K3 本机复算绿）。
+  ⚠ 该登记提交带了 `[skip ci]`，所以 **CI 上尚未重跑形状门**；要确认就手动
+  `gh workflow run ci.yml --ref dev`。
+
+#### 四、修后错误面（run `47527086383`，head `af0aee2b`）
+
+`BUILD_EXIT=1`、`EXE_EXISTS=False`、`BUILD_SECONDS=198`，`c3-error.log` 17.1 MB。
+**149 个 error**（另有 51 787 个 warning；warning 不挡构建）：
+
+| 码 | 条数 | 备注 |
+|---|---|---|
+| C2198 | 43 | `too few arguments for call`，仍最大 |
+| C2036 | 33 | `'void *': unknown size` —— 相对 §56.38 读数**新增的桶** |
+| C2440 | 31 | 见下表 |
+| C2296 | 13 | 函数指针作左操作数（`'-'`）—— 新增桶 |
+| C2059 | 7 | 语法错 `')'`（dialog_AutosaveWarning 等） |
+| C2143 | 6 | 语法错 |
+| C2102 | 4 | |
+| C2106 | 4 | |
+| C2223 | 3 | |
+| C2113 | 2 | |
+| C2054 / C2197 / C2371 | 各 1 | |
+
+C2440 形状桶（31 = 下列之和）：
+
+| 形状 | 条数 |
+|---|---|
+| `void * → double` | 11 |
+| `void * → float` | 6 |
+| `BSTR → double` | 2 |
+| `double → BSTR` | 2 |
+| `float → void *` | 2 |
+| `int32_t → vb6_VARIANT` | 2 |
+| `double → void *` | 1 |
+| `int → vb6_VARIANT` | 1 |
+| `vb6_SafeArray1D * → vb6_VARIANT` | 1 |
+| `vb6_type_OUTLINETEXTMETRIC → BSTR` | 1 |
+| `vb6_type_RectF → BSTR` | 1 |
+| `vb6_VARIANT → int32_t` | 1 |
+
+⚠ 不可与 §56.38 的 39 条直接相减：那之后 dev 又推进了 1 416 个提交（第 383~405 格），
+错误面已换了一版；这里的「31」是**当前 HEAD 的绝对读数**。
+
+#### 五、口径提醒
+
+`pd_build.meta` 的 `C_FILES=0 / OBJ_FILES=0` 是**工件口径**：发码与 obj 落在
+`Temp\\C3C\\<session>`，不在 `.build/pd_full`，不代表没编译（`c3-error.log` 有 77k 行）。
+探针临时分支 `probe/crash-trace` 只用于取证，可删。
