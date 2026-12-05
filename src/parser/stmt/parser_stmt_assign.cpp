@@ -662,12 +662,20 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 // 折叠回实参, 以 obj.Member 作为真正的 callee, 整个二元表达式作为
                 // 无括号调用的首参 (VB6: Debug.Print (a & b) & (c & d) 打印
                 // "((a&b)&(c&d))" 一个参数).
-                auto& innerMa110y = static_cast<MemberAccessExpr&>(*inner.callee);
+                // 账 §11.300 把 WithMemberExpr 也放进了上面那条判据, 但 WithMemberExpr
+                // 与 MemberAccessExpr 是**两个平级节点** (前者只有 memberName, 没有 object)。
+                // 这里只做 Debug.Print 识别, 必须按真实类型分支 —— 无条件 static_cast
+                // 到 MemberAccessExpr 再读 .object 是越界读: `With o: .P1 (2+3) \ 2`
+                // 就是这么在 PD 整编里 0xC0000005 的 (探针 run 47525956053)。
+                // With 块里的 `.Print` 是 With 成员, 不是 Debug.Print, 判 false 即可。
                 bool innerLeafDebugPrint110y = false;
-                if (innerMa110y.object && innerMa110y.object->kind == ASTNodeKind::IdentifierExpr) {
-                    auto& innerObj110y = static_cast<IdentifierExpr&>(*innerMa110y.object);
-                    innerLeafDebugPrint110y = toLower(innerObj110y.name) == "debug"
-                        && toLower(innerMa110y.memberName) == "print";
+                if (inner.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                    auto& innerMa110y = static_cast<MemberAccessExpr&>(*inner.callee);
+                    if (innerMa110y.object && innerMa110y.object->kind == ASTNodeKind::IdentifierExpr) {
+                        auto& innerObj110y = static_cast<IdentifierExpr&>(*innerMa110y.object);
+                        innerLeafDebugPrint110y = toLower(innerObj110y.name) == "debug"
+                            && toLower(innerMa110y.memberName) == "print";
+                    }
                 }
                 if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y
                     /* 第三百七十二刀: 语句**行尾**也得折叠 —— 成员调用这一支以前只认逗号。

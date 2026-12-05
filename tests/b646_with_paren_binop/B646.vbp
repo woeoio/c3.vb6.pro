@@ -1,0 +1,3 @@
+Type=Exe
+Module=B646Main; B646Main.bas
+Startup="B646Main"
