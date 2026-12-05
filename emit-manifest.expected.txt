@@ -1775,3 +1775,4 @@ sha256=d376c31e7ff267cb4474301884b675c1b96c8b64e7837c20e745d5824936897a ascii256
 #   guisample 30KB 级），本机 A/B 看不出改动而 CI 看得出，只能吃 CI 的数；其余 3 行（b132/ctrlmscomm/TeeChart）那一趟未动，保留原值。
 # 2026-12-05: C2440 桶 D-G 收口后重登记（b654-b660 首次登记；b250_vararg_guard_shape 已恢复原形）。
 # 2026-12-05: C2296 桶（裸标识符 + 负数首参）首次登记 b661_bare_neg_first_arg。
+# 2026-12-06: C2106/C2102 收口后重登记（跨模块定长串深拷贝 + UserControl.Parent 取址）；b662/b663 首次登记。
