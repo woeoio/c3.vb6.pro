@@ -1227,6 +1227,8 @@ sha256=2ed03bb176b374fa05293b49b781d3cbfa2b9613e6c7c67c270add185fd9e2e0 ascii256
 sha256=e5c4fb9ea53015a0bb401190b2b368b6a5a37e2a95d39977a1868eba52ba6c48 ascii256=45ee3e4c2db2e1b713a5313eddbde05e8ef92d1ffdbecb0a0e96ea2461329b09 rc=0 bytes=9859 tests/b643_variant_string_num_compare/B643.vbp
 sha256=88c27e5753d81f06135d188d360ae6ff880bc43273529e1fa892d64769c42b8f ascii256=45ee3e4c2db2e1b713a5313eddbde05e8ef92d1ffdbecb0a0e96ea2461329b09 rc=0 bytes=9708 tests/b643_variant_string_num_compare/M.bas
 sha256=8839b089c1443c0b7ed0d521e61388c8028336f13de9869cc4eb9eca2423e18d ascii256=4cbac2804c307495067ae5260aa5dd51e8f28467757edea295d2de88aa2edbb8 rc=0 bytes=4140 tests/test_rnd_shadow.bas
+sha256=aed357b860659ebd84cc37a2d4213c7e6266844cd0ccd223b727523dd06aadf9 ascii256=585cca38da5d4d02a0de007f300a8966a1b8ff45a81bc5b2c4becfe0efbfa543 rc=0 bytes=1329 tests/axcontrolsadd/ShadowNames.bas
+sha256=cd93fa8c79ed73bb139ff0f1cf1e4dc4de549c3f6b696adfe61433553417ce0f ascii256=d6e08a5471adbba871ad84f9a8473f0a42b0c302f996dbcd50ed8e107d13af99 rc=0 bytes=10352 tests/axcontrolsadd/TnameShadow.vbp
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
