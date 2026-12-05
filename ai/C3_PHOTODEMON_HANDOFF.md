@@ -7778,6 +7778,63 @@ ScrollStripByWheel -1 * scrollAmount, x, y
 - `74806062` / `ef5aaeb7` 登记触发与 CI 回推的期望清单。
 - 下一刀：C2106×4（`pd8bf.c` 2、`UserControls.c` 2，左值站）。
 
+## §56.63 C2106/C2102 桶归零：定长串深拷贝 / 晚绑定属性写 / 父窗体取址（2026-12-06）
+
+### 一、归因（以 probe 工件里的真实发码为准）
+
+probe 分支上的诊断 run 47576617744 把 5 份 TU 的 `.c` 全留了下来，错误点逐字确认：
+
+- **C2106 ×2 / pd8bf.c(12,15)**：`vb6_udtcpy_PIProperty` 对 `VendorId As String * 4`、
+  `propertyKey As String * 4` 发成
+  `d->X = SysAllocString(s->X)` —— 结构体里它们是内联 `char[4]`，不可赋值。
+  根因：定长串长度只记在**声明模块**的发码映射 `udtFixedStrFieldLen_` 里；使用方模块
+  （pd8bf.c）的 UDT 深拷贝只能看到符号表里的 `String`，落回 BSTR 分支。
+- **C2106 ×2 / UserControls.c(1079,1085)**：`cmdFlyoutLock(i).Value = False`（Variant 数组
+  元素的晚绑定属性写）发成
+  `vb6_VariantFromComResult(vb6_ComGetProp(...)) = vb6_VariantBool(0)` —— 赋值左值是函数调用。
+  根因：`tryRewriteCOMLvalue` 的 Pattern F 只认以 `vb6_ComGetXxxProp(` **开头**的目标；
+  `vb6_VariantFromComResult(<那个读>)` 这层 VARIANT 盒把它挡在外面。
+- **C2102 ×4**（pdCommandBar 678/838、pdCommandBarMini 407、pdMetadataExport 378）：
+  四处都是把 `UserControl.Parent` 传给 `ByRef ... As Form` 形参
+  （PromptNewPreset / SaveWindowLocation / ShowMetadataDialog），发出
+  `&vb6_UC_ParentObject()`。根因：`fixupUserControlParentChain` 把占位符
+  `vb6_UserControl_Parent` 文本替换成函数调用 `vb6_UC_ParentObject()`，但这次替换发生在
+  `&` 后面 ⇒ `&<右值>`。
+
+### 二、修法与夹具
+
+- `UdtMemberInfo` 新增 `isFixedString`（语义层只对**标量**定长串置位，随符号表跨模块复制）；
+  - `udtHasOwnedMembersR`：定长串没有所有权，不再当 `String` 计；
+  - `emitUdtCopyBlock`：定长串成员一律 `memcpy(d->X, s->X, sizeof(d->X))`。
+- `tryRewriteCOMLvalue`：先剥掉 `vb6_VariantFromComResult(...)` 盒，再走 Pattern F →
+  `vb6_ComSetProp(..., L"Value", ...)`。
+- `fixupUserControlParentChain`：替换点紧跟 `&`（或 `&(`）时，改用复合字面量
+  `&((void*){vb6_UC_ParentObject()})`，保住左值。
+- 新夹具：
+  - `tests/b662_udt_fixedstr_cross/`（TypesMod.bas + UseObj.cls + ModMain.bas）：
+    跨模块 UDT 定长串 + 一个 `As String` 成员触发深拷贝；正面钉两条 `memcpy`，反面钉
+    `SysAllocString(s->Key/Value)`。
+  - `tests/b663_uc_parent_byref/`（ParentSink.bas + ParentUc.ctl）：
+    `TakeParent UserControl.Parent`；正面钉 `&((void*){vb6_UC_ParentObject()})`，
+    反面钉 `&vb6_UC_ParentObject()`。
+
+### 三、读数
+
+- 本机 `-Category syntax`：PASS=232 FAIL=0（新增 2 例 CodegenNote）。
+- PD x86 全量构建 run 47580923980（probe/pd-c2102-31a7db7c，含本刀）：
+  **C2106 = 0、C2102 = 0、C2296 = 0**；剩余 C2223×3 / C2036×2 / C2197×1（共 6 条，原 14）。
+- 首轮主 GA run 47579115183：Emit manifest 红（存量 78 行随定长串深拷贝改形 + 新增 3 行），
+  compile #1 仅 `manifest_coverage` 红，其余 20 个 job 绿。
+- 登记 `248f8b2c`（`[bless-emit]`）→ CI 回推 `0c56bb92`；验证 run 47580846020
+  （workflow_dispatch）**全绿**。
+
+### 四、提交
+
+- `eac6d8dc` 三处 cgen 修复 + b662/b663 夹具与两条判据。
+- `248f8b2c` / `0c56bb92` 形状门登记（新增 3 行 + 78 行改形）。
+- 下一刀：C2223×3（`PDImages.c` 364/444/457）、C2036×2（`pdNavigator.c` 719/726）、
+  C2197×1（`pdSelection.c` 787）。
+
 
 
 
