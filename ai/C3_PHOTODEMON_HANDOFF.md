@@ -7631,4 +7631,86 @@ PASS=229 FAIL=0；`scripts/check_uc_default_member.ps1` PASS（读/写出口计�
 - 下一刀：拿 4a5b6a68 的新 CI 读数复核剩余 C2440（`pdSpriteSheet` 371、
   `cFileDialogVista` 1256/1261），已消的归档，未消的继续分桶；别在本机整编 PD。
 
+## §56.60 C2440 桶 D/E/F/G 收口（PD C2440 归零）（2026-12-06）
+
+**结论**：PD x86 全量构建（run `47557980080`，commit `04ecb44a`）里 **C2440 = 0**。
+上轮 4 条（cFileDialogVista 1256/1261、FormMetadata 2568/2735）全部消；本轮新增
+的 FormCustomFilter 1209/1213 也在同一轮清掉。构建仍失败，但只剩 27 条别的族
+（C2296×13 / C2106×4 / C2102×4 / C2223×3 / C2036×2 / C2197×1），不在本刀范围。
+
+### 一、桶 D：UDT 的变体数组字段作 UBound/LBound 首参
+
+- 形状：`UBound(m_ImageCache(i).imgSpriteSheets)`。字段 C 声明是
+  `vb6_SafeArray1D*`（元素档 Variant），旧类型推断把「字段档 = Variant」原样交回，
+  UBound 站再套 `vb6_VariantToSafeArray1DStrict(vb6_SafeArray1D*)`（形参 `vb6_VARIANT`
+  按值）⇒ C2440（`pdSpriteSheet.c` 371）。
+- 修法：`isDefinitelyVariantExpr` 的 UDT 字段档把 `isArray` 输出位一并交回；
+  `arg_variant` 的数组包装臂加 `!argIsVariantArr`（数组本体的 C 值已是
+  `SafeArray1D*`，永不再套 Strict 提取）。`ctrlDefaultPropOf` 调用面未动。
+
+### 二、桶 E：晚绑定读参与算术后的实参
+
+- 形状：`_pa.SetLong(..., m_IDtoKey.Count + 100)` 一类。两处独立误判：
+  1. 聚合提升臂把「`inferExprType` 答 Variant」当成「C 值就是一只槽」，写出
+     `vb6_VARIANT _asN = (<int>)` ⇒ `initializing` C2440
+     （cFileDialogVista 1256/1261、FormMetadata 2568/2735）。
+  2. ParamArray 打包的 BSTR 判定是**文本含 `L"`**，`vb6_ComGetIntProp(o, L"Count")`
+     因此被当成 BSTR ⇒ `PA_SetBSTR(<int>)`（cFileDialogVista 958 行）。
+- 修法：聚合臂收紧为 `isVariantSlot(argVal, ast)`（只有 C 值本身是槽才提升）；
+  打包器加形状门：非 `&` 的二元表达式永不产 BSTR。
+
+### 三、桶 F：控件数组元素的默认成员档位
+
+- 形状：`TextSupport.CDblCustom(tudF(i))`（pdSpinner 的 `VB_UserMemId=0` 默认成员
+  `Value` 是 Double）。读发码交 double，实参站按通用控件默认 `Text ⇒ String`
+  直通 ⇒ BSTR 形参收裸 double（FormCustomFilter 1209/1213）。
+- 修法：`inferExprType` 的 `IndexOrCall` 分支对控件数组元素改问
+  `ctrlDefaultPropForSpec` 的规格档（枚举/数值档返回该档；String/Variant/Unknown
+  保持原判）。**不走 `ctrlDefaultPropOf`** —— 判据 A7 钉着它的调用面
+  （`check_ctrl_prop_type_authority.ps1` 保持 PASS）。
+
+### 四、桶 G：枚举型 UDT 成员作 Select 主语
+
+- 形状：`Select Case srcMetadata.DB_DataTypeStrict`（`As <工程枚举>`）。语义层把
+  未知 typeRef 折成 Variant 并留存 `typeRefName`，C 字段却是 `int32_t`；
+  `inferUdtFieldVb6Type` 原样答 Variant ⇒ 主语整枚槽承载
+  `vb6_VARIANT _vb6_select_N = <int32_t>`（FormMetadata 2568/2735）。
+- 修法：`inferUdtFieldVb6Type` 对 `Variant + typeRefName` 查符号，命中
+  `SymbolKind::EnumType` 时答 Long（与 `cgen_util_comwrite` 的枚举形参同判据）。
+
+### 五、夹具（x64 + x86，均已本机跑通）
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b657_ubound_udt_varr`（CodegenNote） | UDT 变体数组字段作 UBound 首参 | 发码含 `vb6_UBound(h.Items, 1)`，不含 `VariantToSafeArray1DStrict(h.Items` |
+| `b658_paramarray_latebind` | `d.Count + 100` 作 ByVal Variant / ParamArray 实参 | `B658-V=101`、`B658-P=101`、`B658-DONE` |
+| `b659_ctrlarr_uc_bstr` | 同窗体 UC 控件数组元素作 ByVal String 实参 | `B659-S=2.5`、`B659-DONE` |
+| `b660_enum_udt_select` | 枚举型 UDT 成员作 Select Case 主语 | `B660-PICK=B`、`B660-DONE` |
+
+本机读数：`-Category syntax` PASS=229 FAIL=0；上表四夹具 x64/x86 全中；
+`check_uc_default_member` / `check_ctrl_prop_type_authority` / `check_variant_unbox` /
+`check_select_carrier_authority` / `check_byref_element_address_authority` 等全 PASS。
+
+### 六、CI 读数轨迹（PD x86 全量）
+
+| run | commit | C2440 | 说明 |
+|---|---|---|---|
+| 47549620869 | `4a5b6a68` | 16 / 9 TU | 桶 A/B/C 后 |
+| 47553207452 | `ee7a548c` | 6 / 3 TU | 桶 D + A 续后；cFileDialogVista/FormCustomFilter/FormMetadata 剩余 |
+| 47555946774 | `8b77ea95` | 4 / 2 TU | 桶 E 后；FormCustomFilter + FormMetadata 剩余 |
+| 47557980080 | `04ecb44a` | **0** | 桶 F/G 后 |
+
+### 七、提交与待办
+
+- `887b7692` / `a8bec5cf`：记账两缺口（上轮）。
+- `ee7a548c`：桶 D + A 续（LongPtr 比较 / ComCall 解包 / ByRef 标量晚绑定）。
+- `8b77ea95`：桶 E（聚合提升 / ParamArray BSTR 形状门）。
+- `6e302f62`：桶 F（控件数组默认成员档位）。
+- `04ecb44a`：桶 G（枚举 UDT 成员 → Long）。全部已双推 origin/github dev。
+- `emit-manifest`：b655/b656/b657/b658/b659/b660 均未 bless，**等用户确认**后跑
+  `scripts/rebless_emit_manifest.ps1 -Bless` 或 CI `[bless-emit]`。
+- 下一刀：非 C2440 的 27 条（C2296 的控件默认成员作算术左值、C2106 的左值站、
+  C2102 的取址站、C2223 的 UDT 成员、C2036 的 void* sizeof、C2197 的调用元数），
+  按同样「小语料 → 修 → 夹具 → 本机 syntax → CI」推进。
+
 
