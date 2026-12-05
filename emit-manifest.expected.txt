@@ -1224,6 +1224,8 @@ sha256=75bee2655c55b5bd46a17fe984341f30f2802b25126b553b7dba202a908262a7 ascii256
 sha256=f265afcf76e8b9bfc569557dbdc13adfcab43cf121707f2404f7338f969235bb ascii256=85ad9fd034cef99ba63604e6ba91b72ad88b8b8568b477a7307d334e91d8e7c4 rc=0 bytes=1336 tests/b639_dll_enum_signature/EState.bas
 sha256=0a12d75c4e092dedc7d184a6c65eb9ad3bbe02b680929d4943269d13359632f1 ascii256=11d46c0be0631edb5e9a1c252268d508610aab899b70de5dd8bd17dd338659cf rc=0 bytes=17499 tests/b642_qualified_type_shadow/B642.vbp
 sha256=2ed03bb176b374fa05293b49b781d3cbfa2b9613e6c7c67c270add185fd9e2e0 ascii256=e460b0be1f28be4beb3c6350ba16fdb6bc0ee18c7333009a3b6aa7634bfa31ce rc=0 bytes=3756 tests/b642_qualified_type_shadow/M.bas
+sha256=2bec09bccce38303b949b048baea6ce8b2c57414dfe441fc65b85d9fc433d1f9 ascii256=24188ef2d101b65c7ca5ceb4984546716ad75be70959796bb180187075d0ae82 rc=0 bytes=8094 tests/b643_variant_string_num_compare/B643.vbp
+sha256=afdadf82404c3d35b808b06573e35ee48337fc8142e2a44bc781da8429aafa10 ascii256=24188ef2d101b65c7ca5ceb4984546716ad75be70959796bb180187075d0ae82 rc=0 bytes=7943 tests/b643_variant_string_num_compare/M.bas
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
