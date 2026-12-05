@@ -7630,6 +7630,8 @@ $b649Needles = @("OPT=True","B649-DONE")
 Test-Vbp 'b649_optional_has_flags' "$Tests\b649_optional_has_flags\B649.vbp" $b649Needles
 $b650Needles = @("UC=False","B650-DONE")
 Test-Vbp 'b650_uc_optional_has' "$Tests\b650_uc_optional_has\B650.vbp" $b650Needles
+$b651Needles = @("B651-DONE")
+Test-Vbp 'b651_iface_optional' "$Tests\b651_iface_optional\B651.vbp" $b651Needles
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
