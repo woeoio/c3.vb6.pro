@@ -7506,3 +7506,66 @@ C2198 / C2039 均为 0。C2059 全部是 `syntax error: ')'`，集中在 `dialog
   （含形状门/清单覆盖、syntax、vbp 六片、gui）。
 - 本机硬规则不变：不整工程跑 PhotoDemon；开建前空闲内存 > 8 GB。
 
+## §56.58 接口记账两缺口 + 跨模块 UDT 头（C2039 潜伏 / C2059 7 条）（2026-12-06）
+
+**边界**：只修上一节「顺带发现」记下的两块，不碰 C2440 的 30 条（下一族）。
+**口径**：本机 C3 + 真跑夹具；PD 读数沿用 `47542441070`（head `2af8bd2e`）的
+`dialog_AutosaveWarning.c` 全文与 `pd_build.codes.txt`。
+
+### 一、缺口①：`Set <接口槽> = <接口形参>`（C2039 潜伏）
+
+- 形状：`Set m_List = x`（`x As IOpt`）。`x` 的 C 类型已是 `vb6_ivref_IOpt*`，
+  但发码站把它当类实例取 `&(x)->__iv_IOpt` ⇒ `vb6_ivref_IOpt` 没有该成员 = C2039。
+- 修法：`cgen_setlet_set_rhs.inc` 覆写腿先问 `ifaceViewOfExpr(*node.value)`；
+  右值答出的接口名 == 槽的接口名 ⇒ 直接 `emitIvrefRefSet(target, clsOfSlot, value, false)`
+  （引用计数写入仍归唯一主人）。类实例那一档（`New` / 已知类变量）原样不动。
+- 顺带实测崩溃：`ivrefVtableCall` 的实参文本直接来自 `emitExpr`，不过普通调用
+  `cgen_expr_call_arg_emit.inc` 的 `isByRef` 取址档 ⇒ `int16_t` 值当 `int16_t*`
+  递给 thunk，`*Cancel` 写 = 0xC0000005（b651 真跑复现）。修法：该站按槽的真实形参表
+  给「标识符 / `me->字段` / `(*x)`」三形补 `&`；临时量/字面量维持原样（另册）。
+  同时把形参表解析提到函数头一次，Optional `_has_` 尾标记与取址共用同一份。
+
+### 二、缺口②：C2059 7 条（全在 `dialog_AutosaveWarning.c`）
+
+- 原文定位：第 7/9 行是 Fix 178 深拷贝助手的声明/定义；673/677/776/785/801 行是
+  `VB6_SA_AT(vb6_type_AutosaveXML, ...)`。该 TU 里 `vb6_type_AutosaveXML` **不可见**。
+- 根因（两层，缺一不可）：
+  1. `trimCrossModuleIncludes()` 只按 Variable/Constant/Enum/Class 的形态认引用，
+     看不见正文里的 `vb6_type_<X>`。`AutosaveXML` 声明在 `AutosaveEngine.bas`，
+     窗体的 .h 不暴露它（原型里只有 `vb6_SafeArray1D**`）⇒ 定义方 .h 被裁成
+     `void vb6_mod_..._init();` ⇒ 正文里类型不可见。
+  2. Fix 178 助手的插入点只认「紧邻的连续 include 行」，而 `.c` 里
+     `#include "vb6comserver.h"` 与跨模块 include 之间有一个空行，且裁头会留下
+     `void vb6_mod_<X>_init(void);` 夹在保留的 include 前面 ⇒ 助手仍落在 include 之前。
+- 修法：
+  - `cgen_base.cpp`：外部符号 kind 过滤加 `SymbolKind::UserDefinedType`；UDT 分支按
+    整个 token 认 `"vb6_type_" + bare` ⇒ 正文用到就保留定义方 .h。
+  - `cgen_base_generate_epilogue.inc`：插入点的 while 越过空行（`b >= eol`）与
+    裁头产物（`void vb6_mod_` 前缀）⇒ 助手落在**全部**顶部 include 之后。
+- 判据：新增 `scripts/check_udt_owner_include.ps1`（R1 kind/token 各 1 处且只住
+  `cgen_base.cpp`；R2 空行与 mod-init 跳过各 1 处且只住 epilogue）。
+  已接入 `tests/run_tests.ps1` 的 `Test-UdtOwnerInclude`（compile 静态片）。
+
+### 三、夹具（真编译 + 真跑）
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b651_iface_optional`（扩） | `AttachIface(ByVal x As IOpt)` → `Set m_List = x`；接口槽 ByRef 实参 | `B651-RUN=True` |
+| `b654_udtarr_formcopy`（新，x64 + x86） | `Type` 在 .bas、窗体持其数组、`ByRef dstArray() As UDT` 拷出、元素成员读写 | `B654-NAME=f`、`B654-DONE` |
+
+本机读数：b654 `BUILD_EXIT=0` / 运行输出 `B654-NAME=f` + `B654-DONE`；
+b651 `BUILD_EXIT=0` / `B651-RUN=True`；`-Category syntax` PASS=229 FAIL=0；
+`check_iface_view_authority` / `check_udt_owner_include` 均 PASS。
+
+### 四、提交与状态
+
+- `887b7692` 本轮代码 + 夹具 + 判据（已双推 origin/github dev）。
+- 待办：CI 出新 `emit-manifest` 后与本轮形状差对账（跨模块 UDT 的 TU 会多一行
+  `#include`；Fix 178 助手的行号会下移），经用户确认后 bless。
+- 下一族：**C2440 30 条 / 13 TU**。已从 `pd_build.codes.txt` 分桶：
+  控件数组元素默认成员折标量（`void*→float/double` 9 条 +
+  `pdCommandBar` 的 `void*≠double` 3 条）、`BSTR→double` 2（`pdPalette` 600/730）、
+  `UDT→BSTR` 2（`Fonts.c` 1095 / `PDMath.c` 639）、`SafeArray1D*→VARIANT` 1
+  （`pdSpriteSheet` 371）、`int↔VARIANT` 2（`cFileDialogVista` 1256/1261）。
+  先做最小语料，别直接改 PD。
+
