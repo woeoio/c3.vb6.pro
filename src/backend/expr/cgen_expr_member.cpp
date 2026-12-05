@@ -140,6 +140,37 @@ void CCodeGen::visit(MemberAccessExpr& node) {
             return;
         }
     }
+    // 账 §56.57（C2198 族）: 跨窗体控件数组的**整体成员** `Form.Ctrl.Count`。
+    // 内层 `Form.Ctrl` 落 form_builtin 的外部控件臂时会无条件拼成
+    //   vb6_form_ctrl_<Form>_<Ctrl>()
+    // 而控件数组访问器的原型是 (int32_t idx) ⇒ C2198 "too few arguments for call"。
+    // 同一模块内这条路早由 knownControlArrays_ 分支接住（ctrlArrayMetaMemberExpr）；
+    // 跨窗体没有等价出口，这里按窗体铸的计数访问器接（见 cgen_form_ctrl_registry.inc）。
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& innerC = static_cast<MemberAccessExpr&>(*node.object);
+        if (innerC.object && innerC.object->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string outerForm = static_cast<IdentifierExpr&>(*innerC.object).name;
+            std::string formNameC = outerForm;
+            auto itFtvC = knownFormTypeVars_.find(Symbol::toLower(outerForm));
+            if (itFtvC != knownFormTypeVars_.end())
+                formNameC = itFtvC->second;
+            const std::string formLowerC = Symbol::toLower(formNameC);
+            const std::string memLowerC = Symbol::toLower(node.memberName);
+            if (memLowerC == "count"
+                && formLowerC != Symbol::toLower(moduleName_)
+                && knownFormModuleNames_.count(formLowerC)) {
+                if (const FrmControl* extC = findExternalFormControl(
+                        formLowerC, innerC.memberName)) {
+                    if (extC->index >= 0) {
+                        lastExpr_ = "vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
+                                    + cIdent(innerC.memberName)
+                                    + "()  /* external ctrl array Count */";
+                        return;
+                    }
+                }
+            }
+        }
+    }
     std::chrono::steady_clock::time_point _c3sMem = std::chrono::steady_clock::now();
 #include "backend/detail/expr/cgen_expr_member_precheck.inc"
     c3StatSplit(13, _c3sMem);   // ai/030 续: member:precheck

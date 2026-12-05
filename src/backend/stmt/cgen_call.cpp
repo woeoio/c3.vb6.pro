@@ -839,11 +839,24 @@ void CCodeGen::visit(CallStmt& node) {
                 // (driver_crossmod 的 formQualifiedSyms)。多窗体同名过程时裸键
                 // lookupModule 命中的是注册最早那家, 缺省补齐按它算 ⇒ 实参比真正的
                 // 被调方多 (PD #9 options_*/layerpanel_* 一族 20 站 42 行)。
-                if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-                    && symTab_.moduleScope()) {
+                if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr) {
                     const std::string qFormCS = Symbol::toLower(
                         static_cast<IdentifierExpr&>(*maExpr.object).name);
-                    if (qFormCS != Symbol::toLower(moduleName_)
+                    // 账 §56.57（C2198 族）: 标准模块限定调用 `Menus.UpdateAgainstCurrentTheme`。
+                    // 裸键 lookupModule(memberName) 会先命中**本模块同名的零参过程**
+                    // （MainWindow.frm 自己也有一枚 `UpdateAgainstCurrentTheme()`），
+                    // 于是 calleeParams 空 ⇒ 一个缺省值/`_has_` 都不补 ⇒ 实参 0 个，
+                    // 而发码名仍是 Menus 的 2 参定义 ⇒ C2198。
+                    // 先问模块限定二级键（driver_crossmod 给撞名各家注入 `<mod>$x$<key>`）。
+                    if (qFormCS != Symbol::toLower(moduleName_)) {
+                        if (Symbol* qSymX = symTab_.lookupQualifiedProc(
+                                qFormCS, Symbol::toLower(maExpr.memberName))) {
+                            sym = qSymX;
+                        }
+                    }
+                    // 跨窗体语句调用 `frmX.Proc` 的旧路径（formQualifiedSyms 注入键）。
+                    if (!sym && qFormCS != Symbol::toLower(moduleName_)
+                        && symTab_.moduleScope()
                         && knownFormModuleNames_.count(qFormCS)) {
                         Symbol* qSymCS = symTab_.moduleScope()->lookupLocal(
                             qFormCS + "_" + Symbol::toLower(maExpr.memberName));
