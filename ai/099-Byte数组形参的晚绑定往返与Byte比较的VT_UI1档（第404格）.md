@@ -1,4 +1,4 @@
-# 099-Byte() 数组形参的晚绑定往返与 Byte 比较的 VT_UI1 档（第404格）
+﻿# 099-Byte() 数组形参的晚绑定往返与 Byte 比较的 VT_UI1 档（第404格）
 
 ## 1. 现象
 
@@ -122,3 +122,28 @@ unsigned char*: vb6_VariantByteArraySlot,   /* 四张表（FromValue / Borrowed 
   `vb6_VariantToLong`，那张表早就有 `vb6_vtByte`）。
 - `vb6_VarIsNumber` 的数字名单是「是不是数」的权威名单，漏档会让字符串/数值次序判据
   把 Byte 当字符串侧（本格顺手补上）。
+
+## 5. 未闭合（下一格的入口）
+
+同一枚最小工程里还有一条**接收**方向的读数不对，本格没动：
+
+```
+b = vm.Utf8.Encode("abc")      ' Dim b() As Byte
+Debug.Print UBound(b)          ' 实测 0（期望 2）
+```
+
+生成码（`--keep-for-debug`）：
+
+```c
+b = vb6_ArrayAssign1D(NULL, vb6_ComCall(vb6_ComGetObjectProp(vm, L"Utf8"),
+                                        L"Encode", ..., 1));
+```
+
+`vb6_ComCall` 的 C 原型返回 `void*`（实际是堆上 `VARIANT*`），而
+`vb6_ArrayAssign1D` 的第二形参是 `vb6_SafeArray1D*` —— `void*` 隐式转换把
+**VARIANT 头**当描述符读，`count` 落在 VARIANT 的 `wReserved1/wReserved2` 一带 ⇒ 0。
+对照组 `arrconv`（`ba = vm.ToolsArray.StringToByteArray("abc")`）在 VBMAN 宿主里
+是 **OK** 的，同一形状一好一坏 —— 需要下一格把「服务端返回档（`Encode` 的
+`vb6_ret = b` 交的是动态描述符）」与「客户端 typed-array 赋值站」两处分别定住，
+再决定是补一个 `vb6_ArrayAssignFromComResult(...)` 出口，还是让发码在数组目标档
+先过 `vb6_VariantFromComResult` 再取 `parray`（所有权随之转移）。
