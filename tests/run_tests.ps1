@@ -7683,6 +7683,11 @@ Test-Vbp 'b658_paramarray_latebind_x86' "$Tests\b658_paramarray_latebind\B658.vb
 $b659Needles = @("B659-S=2.5","B659-DONE")
 Test-Vbp 'b659_ctrlarr_uc_bstr' "$Tests\b659_ctrlarr_uc_bstr\B659.vbp" $b659Needles
 Test-Vbp 'b659_ctrlarr_uc_bstr_x86' "$Tests\b659_ctrlarr_uc_bstr\B659.vbp" $b659Needles -Arch "x86"
+# 账 §56.59 桶 G: 枚举型 UDT 成员作 Select Case 主语 —— 类型推断必须按 C 侧的 int32_t
+# （枚举）答 Long，不能按语义层的 Variant 兜底整枚槽承载（PhotoDemon FormMetadata 2568/2735）。
+$b660Needles = @("B660-PICK=B","B660-DONE")
+Test-Vbp 'b660_enum_udt_select' "$Tests\b660_enum_udt_select\B660.vbp" $b660Needles
+Test-Vbp 'b660_enum_udt_select_x86' "$Tests\b660_enum_udt_select\B660.vbp" $b660Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

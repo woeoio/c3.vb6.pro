@@ -1115,6 +1115,17 @@ Vb6Type CCodeGen::inferUdtFieldVb6Type(const ASTNode* target, bool* outIsArray) 
     for (auto& mi : udtSym->udtMembers) {
         if (Symbol::toLower(mi.name) == memLower) {
             if (outIsArray) *outIsArray = (mi.isArrayDynamic || mi.arraySize > 0);
+            // 账 §56.59（C2440 桶 G）: 枚举型成员在 C 侧是 int32_t（mapTypeRef 同口径），
+            // 但语义层把未知 typeRef 折成 Variant 并存下 typeRefName。这里若原样答
+            // Variant，Select 主语会按整枚槽承载，裸 int32_t 初始化 ⇒ C2440
+            // （PhotoDemon FormMetadata 2568/2735）。与 cgen_util_comwrite 的枚举形参
+            // 同一判据（Variant + EnumType ⇒ Long）。
+            if (mi.type == Vb6Type::Variant && !mi.typeRefName.empty()) {
+                Symbol* enumMem = symTab_.lookup(mi.typeRefName);
+                if (!enumMem) enumMem = symTab_.lookupModule(mi.typeRefName);
+                if (enumMem && enumMem->kind == SymbolKind::EnumType)
+                    return Vb6Type::Long;
+            }
             return mi.type;
         }
     }
