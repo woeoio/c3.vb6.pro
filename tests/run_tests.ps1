@@ -17694,6 +17694,19 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ControlLine((void*)vb6_hwnd_picA, (int32_t)0, (int32_t)1, (double)6, (double)6, (int32_t)0, (int32_t)1, (double)16, (double)16, (int32_t)1, (int32_t)BF, (int32_t)0)") @(
         "vb6_ComGetObjectProp(vb6_hwnd_picA, L" + [char]34 + "Line" + [char]34 + ")",
         "vb6_ComPackValue(BF)", "vb6_ComPackValue(B)")
+    # 账 (Outlook2013 启动崩溃): `.frm` 控件类型名 `<库>.<CoClass>` 的短名被工程内同名
+    # Public 成员遮蔽时, 类型名解析必须「类型库优先」(lookupControlComClass)。
+    # 旧行为 (lookupDotted 第二跳命中那枚 Property) 两处一起坏:
+    #   ① 控件不创建 —— vb6_hwnd_Tab1 恒 NULL (真工程里 frmPaneCalendar 的
+    #      `DatePicker.AttachToCalendar frmInbox.wndCalendarControl` 把 NULL 交给 OCX,
+    #      0xC0000005);
+    #   ② 有实参的方法语句误发成「取属性 + 默认成员」—— 运行期 449。
+    # 夹具用仓库自带 NewTab01.ocx (NewTabCtl.NewTab) + ShadowNames.bas 的同名 Public
+    # Property 复现遮蔽; 两条 Needle 分别钉创建与方法形状, Absent 钉旧形状不许回来。
+    Test-CodegenNote "ctrl_typename_shadow" @("$Tests\axcontrolsadd\TnameShadow.vbp") @(
+        "vb6_hwnd_Tab1 = vb6_OcxHost_Create(",
+        "vb6_ComCall(vb6_hwnd_Tab1, L" + [char]34 + "ControlSetTab" + [char]34 + ")") @(
+        "vb6_ComGetObjectProp(vb6_hwnd_Tab1, L" + [char]34 + "ControlSetTab" + [char]34 + ")")
     # 账 (Outlook2013 frmProperties.frm:253 / frmEditEvent.c:484): Boolean 档控件属性写
     # `lbl.Visible = IIf(chk.Value = 1, False, True)` —— IIf 两支含 Boolean 时按 VB6 口径
     # 交「被选中那支自己的子类型」⇒ 发 vb6_IIfVariant (整只 vb6_VARIANT); Visible/Enabled

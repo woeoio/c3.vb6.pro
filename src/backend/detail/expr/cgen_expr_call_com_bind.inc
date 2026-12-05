@@ -235,7 +235,10 @@
             if ((!clsAx || clsAx->kind != SymbolKind::ComClass) && !ctrlAx.empty()) {
                 auto itTypeAx = knownFormControlTypeNames_.find(Symbol::toLower(ctrlAx));
                 if (itTypeAx != knownFormControlTypeNames_.end()) {
-                    clsAx = lookupDotted(itTypeAx->second);
+                    // 类型库 CoClass 优先: 裸名可能被工程内同名 Public 成员遮蔽
+                    // (Outlook2013: frmTimeZone 的 Property Get CalendarControl ⇒
+                    // wndCalendarControl.SetDataProvider 误判成"取属性 + Item" ⇒ 449).
+                    clsAx = lookupControlComClass(itTypeAx->second);
                 }
             }
             if (clsAx && clsAx->kind == SymbolKind::ComClass) {

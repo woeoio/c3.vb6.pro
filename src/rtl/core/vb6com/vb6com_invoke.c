@@ -606,12 +606,31 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
 }
 
+static void* vb6_ComCallByDispidRcv(void* disp, int32_t dispid,
+                                    void* args_void, int32_t argc);
+static DISPID vb6_ComDefaultDispid(void* disp);
+
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
 // args_void: VARIANT*[] (指向已分配VARIANT的指针数组), 每个元素由vb6_ComPackXxx分配
 static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
                             void* args_void, int32_t argc) {
     VARIANT** args = (VARIANT**)args_void;
     vb6_ComTraceRcv("ComCall", disp, methodName);
+    /* 账 (Outlook2013 启动 0xC0000005): 名字交 NULL = **默认成员调用** `coll(idx)`。
+       cgen 对宿主控件槽的未知集合成员走通用兜底 —— `vb6_ComCallObject(recv, NULL, …)`
+       见 cgen_expr_call_com_bind.inc 的 axSlot 兜底; 这套调用一旦落在**值语境**
+       (实参装箱 / 赋值站), comValueTwinForObjectReadExpr 就把它孪生改写成
+       `vb6_ComCall(recv, NULL, …)`。以前这一站没有 NULL 档: 真 IDispatch 接收者会先
+       撞在下面 AddRef/Release 的 `wcscmp(methodName, …)` 上读 0x0 ⇒ 启动即 AV
+       (frmInbox:331 `GroupsOrder.Add wndReportControl.Columns(COLUMN_FROM)`,
+       Columns 的默认成员叫 Column 不叫 Item, 恰好走通用兜底)。
+       口径与 vb6_ComCallObjectDefault 完全一致 (同一位主人 vb6_ComDefaultDispid):
+       有 0 号成员直发 DISPID_VALUE, 没有才按名 "Item" 找, 宿主对象交 ByDispid 的
+       L"Item" 分派; 这里只把返回值换成交给调用方的 VARIANT*。放在 miss 计数之前,
+       让 ByDispid 那一站做唯一的计数, 不重复记账。 */
+    if (!methodName) {
+        return vb6_ComCallByDispidRcv(disp, (int32_t)vb6_ComDefaultDispid(disp), args_void, argc);
+    }
     /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变) */
     if (vb6_ComLateBindIsMiss(disp)) {
         vb6_ComLateBindMiss(L"ComCall", methodName, disp);
@@ -959,16 +978,26 @@ static int vb6_ComHasDefaultMemid(IDispatch* pDisp) {
     return has;
 }
 
+/* 账 (Outlook2013 启动崩): 「默认成员该发哪个 DISPID」的唯一主人 ——
+ * vb6_ComCallObjectDefault (对象语境) 与 vb6_ComCall 的 NULL 名档 (值语境) 共用。
+ * 口径: 宿主对象不碰 vtable (交给 ByDispid 的 L"Item" 分派); 真 IDispatch 有 0 号
+ * 成员就直发; 没有则先试名字 "Item" (RTL 伪集合只登记名字), 再落回 DISPID_VALUE。 */
+static DISPID vb6_ComDefaultDispid(void* disp) {
+    if (disp && !vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
+        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
+        if (hasDefault != 1) {
+            DISPID d = vb6_getDispid((IDispatch*)disp, L"Item");
+            if (d != DISPID_UNKNOWN) return d;
+        }
+    }
+    return (DISPID)DISPID_VALUE;
+}
+
 static void* vb6_ComCallObjectDefaultRcv(void* disp, void* args_void, int32_t argc) {
     if (!disp) return NULL;
-    DISPID d = DISPID_UNKNOWN;
     /* 宿主对象 (窗体/控件槽/Controls 集合) 不是真 IDispatch: 交给 vb6_ComCallByDispid
      * 的宿主分派 (它内部转 vb6_ComCall(…, L"Item", …)), 这里不碰 vtable。 */
-    if (!vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
-        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
-        if (hasDefault != 1) d = vb6_getDispid((IDispatch*)disp, L"Item");
-    }
-    if (d == DISPID_UNKNOWN) d = DISPID_VALUE;
+    DISPID d = vb6_ComDefaultDispid(disp);
 
     VARIANT* pv = (VARIANT*)vb6_ComCallByDispid(disp, (int32_t)d, args_void, argc);
     if (!pv) return NULL;

@@ -300,6 +300,23 @@
         }
         return sym;
     }
+    // `.frm` 控件类型名 (`Begin <库>.<CoClass>`) → 类型库 CoClass 符号.
+    // 裸名可能被**工程内同名 Public 成员**遮蔽: 跨模块注入会把它变成外部符号, 于是
+    // `lookupDotted("XtremeCalendarControl.CalendarControl")` 的第二跳拿到的是
+    // frmTimeZone 的 `Property Get CalendarControl` 而不是 coclass —— 真 OCX 控件
+    // 既不被创建 (vb6_hwnd_<名> 恒 NULL), 成员也认不出是方法 (误发"取属性 + Item" ⇒
+    // 运行期 449). `.frm` 里这个位置永远是类型库 CoClass, 所以共享类型库层优先.
+    Symbol* lookupControlComClass(const std::string& typeName) const {
+        size_t dot = typeName.find('.');
+        std::string shortName = (dot == std::string::npos)
+            ? typeName : typeName.substr(dot + 1);
+        if (const Scope* sh = symTab_.sharedScope()) {
+            Symbol* s = sh->peek(Symbol::toLower(shortName));
+            if (s && s->kind == SymbolKind::ComClass) return s;
+        }
+        Symbol* s = lookupDotted(typeName);
+        return (s && s->kind == SymbolKind::ComClass) ? s : nullptr;
+    }
 
     // P6.4+: 接口 → 唯一实现类名 映射 (小写接口名 → 实现类规范名), 由 driver 预扫描提供.
     void setInterfaceImplementers(const std::map<std::string, std::string>* m) {
