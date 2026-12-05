@@ -1757,3 +1757,4 @@ sha256=0c4d73d83448d288a77a5d406036b50bbfb3cddfb99eca576b1b9da986200d42 ascii256
 #   第二百九十刀补记：上列 10 行里 7 行（b594_variantselect、ctrlprop、GifcontrolSource、guisample x3、VBFlexGridDemo/Common）
 #   已按 CI run 46512936082 的 emit-manifest 工件改写 —— 这 7 份的发码本来就随机器变（本机 14.29 与 CI 那台字节差
 #   guisample 30KB 级），本机 A/B 看不出改动而 CI 看得出，只能吃 CI 的数；其余 3 行（b132/ctrlmscomm/TeeChart）那一趟未动，保留原值。
+# 2026-12-05: C2440 桶 D-G 收口后重登记（b654-b660 首次登记；b250_vararg_guard_shape 已恢复原形）。
