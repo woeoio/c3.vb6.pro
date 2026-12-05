@@ -1177,6 +1177,23 @@ std::string CCodeGen::ivrefVtableCall(const std::string& ifaceName, const std::s
     if (slot.empty()) return std::string();
     std::string call = recv + "->vt->" + cIdent(slot) + "(" + recv;
     for (const std::string& a : args) call += ", " + a;
+    // 账 §56.57（C2198 族）: 接口槽的函数指针类型由 ivParamDecls 铸 —— Optional 形参
+    // 在后面追加 `int _has_<name>`（cgen_iface_vtbl.cpp:313），thunk 也按同一序转发
+    // （ivForwardArgs）。调用点只传了显式实参 ⇒ "function through pointer: too few
+    // arguments"（PhotoDemon pdMRUManager.c 83/132/217 的 BeforeListLoad/BeforeListSave/
+    // BeforeFileAdded 三条，均 Optional ByRef Cancel）。这里按同一序补尾标记：
+    // 写了实参 = 1（与 opt_pad 的判定同口径），省略 = 0。
+    for (const IfaceSlotView& s : v->slots) {
+        if (s.key != slot || !s.sig) continue;
+        auto* ps = ivParamsOf(*const_cast<Decl*>(s.sig));
+        if (!ps) break;
+        for (size_t i = 0; i < ps->size(); ++i) {
+            auto& p = (*ps)[i];
+            if (!p->isOptional || p->isParamArray) continue;
+            call += std::string(", ") + ((i < args.size()) ? "1" : "0");
+        }
+        break;
+    }
     call += ")";
     return call;
 }
