@@ -7671,6 +7671,12 @@ Test-Vbp 'b656_lenb_div_string_x86' "$Tests\b656_lenb_div_string\B656.vbp" $b656
 Test-CodegenNote "ubound_udt_varr_field_shape" @("$Tests\b657_ubound_udt_varr\B657.vbp") @(
     "vb6_UBound(h.Items, 1)") @(
     "vb6_VariantToSafeArray1DStrict(h.Items")
+# 账 §56.59 桶 E: 晚绑定读参与算术后，作 ByVal Variant / ParamArray 实参 ——
+# 旧发码把「推断成 Variant」当「C 值就是槽」做聚合提升，ParamArray 打包又按文本里的
+# `L"Count"` 猜成 BSTR（PhotoDemon cFileDialogVista 1256/1261 C2440）。
+$b658Needles = @("B658-V=101","B658-P=101","B658-DONE")
+Test-Vbp 'b658_paramarray_latebind' "$Tests\b658_paramarray_latebind\B658.vbp" $b658Needles
+Test-Vbp 'b658_paramarray_latebind_x86' "$Tests\b658_paramarray_latebind\B658.vbp" $b658Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

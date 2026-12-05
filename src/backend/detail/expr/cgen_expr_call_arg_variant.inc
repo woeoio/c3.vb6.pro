@@ -882,7 +882,14 @@
                        // 就会被写成 `vb6_VARIANT _asX = <指针>` —— C2440，
                        // 被调方收的也不是 Variant (b448 实测就是这个)。
                        && exprHasLateBoundComRead(node.positional[i].get())
-                       && !argIsPointerish) {
+                       && !argIsPointerish
+                       // 账 §56.59（C2440 桶 E）: 「实参推断成 Variant」不等于「实参的 C 值
+                       // 就是一只槽」。`(o.Count + 100)` 这种算术因内含晚绑定读被测成
+                       // Variant，但 C 值仍是 int/double；聚合提升会写出
+                       // `vb6_VARIANT _asN = (<int>)` ⇒ C2440
+                       // （PhotoDemon cFileDialogVista 1256/1261、FormMetadata 2568/2735）。
+                       // 只放行 C 值本身就是槽的那一形。
+                       && isVariantSlot(argVal, node.positional[i].get())) {
                 // 判据用**实参自身**的 C 类型，不是形参声明的类型：内建调用的形参表会答
                 // Variant（如 `ObjPtr(CurrControl)` 那一槽），而实参本身是 `void*` /
                 // `vb6_cls_X*` —— 拿它初始化 vb6_VARIANT 就是 C2440，被调方要的也不是
