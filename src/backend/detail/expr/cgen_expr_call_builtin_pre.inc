@@ -790,6 +790,18 @@
                                 : nullptr;
         if (st279 && isObjectValueSlot(node.positional[0].get())) {
             emitExpr(*node.positional[0]);
+            // 账 §56.57: 控件默认成员在**读口**已经折成标量
+            // （`vb6_ComGetDoubleProp(hwnd, L"Value")`）。此时整枚实参不是对象，
+            // 再套 `(void*)` 就是 double→void* 的 C2440，外层调用还会被 MSVC
+            // 级联成 C2198（PhotoDemon dialog_ExportJP2.c:730 `Abs(sltQuality)`）。
+            // 数值三枚按普通内建收口；其余（Sgn/LenB/Hex/Oct）保持原路。
+            if (isScalarComReadText(lastExpr_)
+                && (fn279 == "abs" || fn279 == "int" || fn279 == "fix")) {
+                lastExpr_ = (fn279 == "abs" ? "vb6_Abs("
+                            : fn279 == "int" ? "vb6_Int(" : "vb6_Fix(")
+                          + lastExpr_ + ")";
+                return;
+            }
             lastExpr_ = std::string(st279) + lastExpr_ + "))";
             return;
         }

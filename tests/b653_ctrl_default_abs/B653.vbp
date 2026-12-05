@@ -1,0 +1,6 @@
+Type=Exe
+Name="B653"
+UserControl=NumUc.ctl
+Form=XAbsForm.frm
+Module=B653Use; B653Use.bas
+Startup="Sub Main"

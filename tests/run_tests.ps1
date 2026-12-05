@@ -7632,6 +7632,10 @@ $b650Needles = @("UC=False","B650-DONE")
 Test-Vbp 'b650_uc_optional_has' "$Tests\b650_uc_optional_has\B650.vbp" $b650Needles
 $b651Needles = @("B651-DONE")
 Test-Vbp 'b651_iface_optional' "$Tests\b651_iface_optional\B651.vbp" $b651Needles
+$b652Needles = @("B652-DONE")
+Test-Vbp 'b652_strptr_arith' "$Tests\b652_strptr_arith\B652.vbp" $b652Needles
+$b653Needles = @("B653-ABS=3.5","B653-DONE")
+Test-Vbp 'b653_ctrl_default_abs' "$Tests\b653_ctrl_default_abs\B653.vbp" $b653Needles
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

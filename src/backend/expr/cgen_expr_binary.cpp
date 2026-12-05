@@ -1390,6 +1390,22 @@ void CCodeGen::visit(BinaryExpr& node) {
     // 走到这里的 = 算术 `+ - *` 与关系比较 —— 两者在 C 里都是裸发运算符, 而 C 对
     // "同宽异符号"取无符号, 方向与 VB.NET 相反 (见上面那个函数的注释)。
     // 插在这一步之前: 后面只剩"取负转 Boolean(-1/0)"这一道收口。
+    // 账 §56.57: 算术站里的 LongPtr 操作数（StrPtr/ObjPtr/VarPtr/AddressOf、
+    // LongPtr 变量）在 C 侧是裸指针。`int32 - void*` 是 C2113，MSVC 恢复时还会
+    // 把外层调用级联成 C2198（PhotoDemon pdString.c:286/299:
+    //   `(StrPtr - StrPtr) \ 2` → `vb6_IntDiv((int32 - void*), 2)`）。
+    // VB6 里 Ptr 函数本来就交 Long(值) —— 算术站统一折成 intptr_t。
+    if (node.op == BinaryOp::Add || node.op == BinaryOp::Sub
+        || node.op == BinaryOp::Mul || node.op == BinaryOp::Div
+        || node.op == BinaryOp::Mod) {
+        if (inferExprType(*node.left) == Vb6Type::LongPtr
+            && left.compare(0, 10, "(intptr_t)") != 0)
+            left = "(intptr_t)(" + left + ")";
+        if (inferExprType(*node.right) == Vb6Type::LongPtr
+            && right.compare(0, 10, "(intptr_t)") != 0)
+            right = "(intptr_t)(" + right + ")";
+    }
+
     if (const char* widenC = mixedSignWidenCType(inferExprType(*node.left),
                                                 inferExprType(*node.right))) {
         left  = "((" + std::string(widenC) + ")(" + left  + "))";
