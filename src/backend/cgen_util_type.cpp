@@ -2671,19 +2671,12 @@ std::string CCodeGen::wrapWholeArrayAssign(const std::string& target,
     // 第404格: `dst() = <晚绑定调用>` —— 右侧是堆上 VARIANT* (`vb6_ComCall` 一族原型都是
     // void*), 直接交给 vb6_ArrayAssign1D 会把 VARIANT 头当描述符读 (实测 UBound 答
     // 1162694472)。改走唯一出口: 先吃成槽、数组档再深拷贝、最后清槽。
+    // 名单**不在这里抄第二份** —— 问 cExprIsBareComResult 那位主人 (condition_truth_
+    // authority 的 R3 钉死这一点)。
     {
         size_t cs = rhs.find_first_not_of(" \t\r\n");
-        static const std::vector<std::string> comVariantProducers = {
-            "vb6_ComCall(", "vb6_ComCallByDispid(", "vb6_ComGetProp(",
-            "vb6_ComGetPropArg(", "vb6_ComCallDefaultVariant(",
-            "vb6_ComCallObjectDefault(",
-        };
-        if (cs != std::string::npos) {
-            for (const auto& p : comVariantProducers) {
-                if (rhs.compare(cs, p.size(), p) == 0) {
-                    return "vb6_ArrayAssignFromComResult(" + target + ", " + rhs + ")";
-                }
-            }
+        if (cs != std::string::npos && cExprIsBareComResult(rhs.substr(cs))) {
+            return "vb6_ArrayAssignFromComResult(" + target + ", " + rhs + ")";
         }
     }
     if (targetNode && targetNode->kind == ASTNodeKind::IndexOrCallExpr) {
