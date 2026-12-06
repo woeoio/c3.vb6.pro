@@ -10,11 +10,13 @@
 #   - <SummaryPath>                Markdown 汇总 (可直接进 GITHUB_STEP_SUMMARY)
 #
 # 基线口径:
-#   BaselinePath 指向 JSON: { "knownFailures": ["demos/xxx/A.vbp", ...] }
+#   BaselinePath 指向 JSON: { "knownFailures": ["demos/xxx/A.vbp", ...],
+#                             "exclude": ["demos/xxx/B.vbp", ...] }
 #   - 不在基线里的 demo 编译失败   -> 退出码 1 (回归)
 #   - 基线里的 demo 仍然失败       -> 只记录, 不算回归
 #   - 基线里的 demo 已经不存在      -> 退出码 1 (基线过期, 需收缩基线)
 #   - 基线里的 demo 已经通过        -> 只记录 (可收缩基线), 不算失败
+#   - exclude 里的 demo 根本不编译  -> 不计入结果, 不报过期 (上游工程本身不可编译时用)
 #
 # 注意: demo 的 Reference 路径相对深度不一致 (3 级/4 级都有), 调用方需保证
 #       <DemoRoot>\..\vbman\dist\DLL\VBMAN.dll 与 <DemoRoot>\vbman\dist\DLL\VBMAN.dll
@@ -82,6 +84,22 @@ if ($baseline -and $baseline.knownFailures) {
         # 否则 ContainsKey 恒假、基线全部被当成“已消失”。
         $knownFailures[([string]$k -replace '/', '\')] = $true
     }
+}
+$excluded = @{}
+if ($baseline -and $baseline.exclude) {
+    foreach ($k in $baseline.exclude) {
+        $excluded[([string]$k -replace '/', '\')] = $true
+    }
+}
+
+if ($excluded.Count -gt 0) {
+    $before = @($vbps).Count
+    $vbps = @($vbps | Where-Object {
+            $rel = $_.FullName.Substring($demoRootFull.Length).TrimStart('\', '/') -replace '/', '\'
+            -not $excluded.ContainsKey($rel)
+        })
+    Write-Host ("排除 {0}/{1} 个不参与验证的工程: {2}" -f ($before - $vbps.Count), $before, (($excluded.Keys | Sort-Object) -join ', '))
+    if ($vbps.Count -eq 0) { throw "排除后没有剩余工程 (baseline.exclude 过大?)" }
 }
 
 $results = New-Object System.Collections.Generic.List[object]
@@ -193,7 +211,7 @@ if ($knownFailures.Count -gt 0) {
     $seen = @{}
     foreach ($r in $results) { $seen[$r.Demo] = $true }
     foreach ($k in $knownFailures.Keys) {
-        if (-not $seen.ContainsKey($k)) { $staleBaseline += $k }
+        if (-not $seen.ContainsKey($k) -and -not $excluded.ContainsKey($k)) { $staleBaseline += $k }
     }
 }
 
@@ -201,6 +219,9 @@ $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("# vbman-demo 编译矩阵")
 $lines.Add("")
 $lines.Add(("- 架构: {0};工程数: {1};通过: {2};失败: {3};回归: {4}" -f $arch, $results.Count, $passedCount, $failed.Count, $regressions.Count))
+if ($excluded.Count -gt 0) {
+    $lines.Add("- 已排除（不参与验证）: " + (($excluded.Keys | Sort-Object) -join ', '))
+}
 $lines.Add("")
 $lines.Add("| demo | 结果 | 耗时(s) | 说明 |")
 $lines.Add("|---|---|---|---|")
