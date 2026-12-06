@@ -2,13 +2,13 @@
 //
 // Win32 forwarding stubs for VB6 `Declare ... Lib "gdiplus"` (Fix 076 scheme).
 //
-// Family: gdiplus/brush   (routed by object domain, see Get-GdiplusSub)   stubs: 83
+// Family: gdiplus/brush   (routed by object domain, see Get-GdiplusSub)   stubs: 142
 //
 // Each stub reproduces C3's own generated prototype verbatim and forwards 1:1 to
 // the real flat API through a function-pointer cast (gdiplus.h is C++-only, so the
 // flat API is resolved by name at first use via the loader below).
 //
-// date: 2026-11-05 03:23
+// date: 2026-12-06 23:50
 
 #include <windows.h>
 #include <stdint.h>
@@ -20,53 +20,116 @@ static void* vb6_di_gdiplus_proc(const char* name) {
     return (mod != NULL) ? (void*)GetProcAddress(mod, name) : NULL;
 }
 
-/* GdipCreateSolidFill */
-intptr_t __stdcall vb6_di_GdipCreateSolidFill(intptr_t argb, int32_t* Brush) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateSolidFill");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(argb, Brush);
+/* GdipCreateLineBrushFromRectWithAngle */
+int32_t __stdcall vb6_di_GdipCreateLineBrushFromRectWithAngle(void* srcRect, intptr_t firstRGBA, intptr_t secondRGBA, float gradAngle, intptr_t isAngleScalable, int32_t gradientWrapMode, int32_t* dstLineGradientBrush) {
+    int32_t (WINAPI *fn)(void*, intptr_t, intptr_t, float, intptr_t, int32_t, int32_t*) = (int32_t (WINAPI *)(void*, intptr_t, intptr_t, float, intptr_t, int32_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateLineBrushFromRectWithAngle");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcRect, firstRGBA, secondRGBA, gradAngle, isAngleScalable, gradientWrapMode, dstLineGradientBrush);
 }
 
-/* GdipDeleteBrush */
-intptr_t __stdcall vb6_di_GdipDeleteBrush(intptr_t Brush) {
-    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteBrush");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Brush);
+/* GdipSetPathGradientCenterPoint */
+int32_t __stdcall vb6_di_GdipSetPathGradientCenterPoint(intptr_t hBrush, void* newCenterPoints) {
+    int32_t (WINAPI *fn)(intptr_t, void*) = (int32_t (WINAPI *)(intptr_t, void*))vb6_di_gdiplus_proc("GdipSetPathGradientCenterPoint");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, newCenterPoints);
 }
 
-/* GdipCreatePen1 */
-intptr_t __stdcall vb6_di_GdipCreatePen1(intptr_t mColor, float mWidth, intptr_t mUnit, int32_t* mPen) {
-    intptr_t (WINAPI *fn)(intptr_t, float, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, float, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreatePen1");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mColor, mWidth, mUnit, mPen);
+/* GdipSetPathGradientGammaCorrection */
+int32_t __stdcall vb6_di_GdipSetPathGradientGammaCorrection(intptr_t hBrush, intptr_t useGammaCorrection) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPathGradientGammaCorrection");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, useGammaCorrection);
 }
 
-/* GdipDeletePen */
-intptr_t __stdcall vb6_di_GdipDeletePen(intptr_t mPen) {
-    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeletePen");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mPen);
+/* GdipSetPathGradientPresetBlend */
+int32_t __stdcall vb6_di_GdipSetPathGradientPresetBlend(intptr_t hBrush, intptr_t ptrToFirstColor, intptr_t ptrToFirstPosition, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPathGradientPresetBlend");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, ptrToFirstColor, ptrToFirstPosition, numOfPoints);
 }
 
-/* GdipCreateLineBrushFromRectWithAngleI */
-intptr_t __stdcall vb6_di_GdipCreateLineBrushFromRectWithAngleI(void* mRect, intptr_t mColor1, intptr_t mColor2, float mAngle, intptr_t mIsAngleScalable, intptr_t mWrapMode, int32_t* mLineGradient) {
-    intptr_t (WINAPI *fn)(void*, intptr_t, intptr_t, float, intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(void*, intptr_t, intptr_t, float, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateLineBrushFromRectWithAngleI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mRect, mColor1, mColor2, mAngle, mIsAngleScalable, mWrapMode, mLineGradient);
+/* GdipSetPathGradientWrapMode */
+int32_t __stdcall vb6_di_GdipSetPathGradientWrapMode(intptr_t hBrush, int32_t newWrapMode) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetPathGradientWrapMode");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, newWrapMode);
 }
 
-/* GdipCreateLineBrushFromRectI (ucSlider Proyecto1.vbp) */
-intptr_t __stdcall vb6_di_GdipCreateLineBrushFromRectI(void* mRect, intptr_t mColor1, intptr_t mColor2, int32_t mMode, int32_t mWrapMode, int32_t* mLineGradient) {
-    intptr_t (WINAPI *fn)(void*, intptr_t, intptr_t, int32_t, int32_t, int32_t*) = (intptr_t (WINAPI *)(void*, intptr_t, intptr_t, int32_t, int32_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateLineBrushFromRectI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mRect, mColor1, mColor2, mMode, mWrapMode, mLineGradient);
+/* GdipSetTextureTransform */
+int32_t __stdcall vb6_di_GdipSetTextureTransform(intptr_t hBrush, intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetTextureTransform");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, hMatrix);
 }
 
-/* GdipSetPathGradientCenterColor (ucSlider Proyecto1.vbp) */
-intptr_t __stdcall vb6_di_GdipSetPathGradientCenterColor(intptr_t mBrush, intptr_t mColors) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPathGradientCenterColor");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mBrush, mColors);
+/* GdipCreateHatchBrush */
+int32_t __stdcall vb6_di_GdipCreateHatchBrush(int32_t brushHatchStyle, intptr_t brushForegroundRGBA, intptr_t brushBackgroundRGBA, int32_t* dstBrush) {
+    int32_t (WINAPI *fn)(int32_t, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(int32_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateHatchBrush");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(brushHatchStyle, brushForegroundRGBA, brushBackgroundRGBA, dstBrush);
+}
+
+/* GdipSetTextureWrapMode */
+int32_t __stdcall vb6_di_GdipSetTextureWrapMode(intptr_t hBrush, int32_t newWrapMode) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetTextureWrapMode");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, newWrapMode);
+}
+
+/* GdipSetPenColor */
+int32_t __stdcall vb6_di_GdipSetPenColor(intptr_t hPen, intptr_t pARGBColor) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPenColor");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, pARGBColor);
+}
+
+/* GdipSetPenDashArray */
+int32_t __stdcall vb6_di_GdipSetPenDashArray(intptr_t hPen, intptr_t ptrToDashArray, intptr_t numOfDashes) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPenDashArray");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, ptrToDashArray, numOfDashes);
+}
+
+/* GdipSetPenDashCap197819 */
+int32_t __stdcall vb6_di_GdipSetPenDashCap197819(intptr_t hPen, int32_t newCap) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetPenDashCap197819");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, newCap);
+}
+
+/* GdipSetPenDashOffset */
+int32_t __stdcall vb6_di_GdipSetPenDashOffset(intptr_t hPen, float newPenOffset) {
+    int32_t (WINAPI *fn)(intptr_t, float) = (int32_t (WINAPI *)(intptr_t, float))vb6_di_gdiplus_proc("GdipSetPenDashOffset");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, newPenOffset);
+}
+
+/* GdipSetPenLineCap197819 */
+int32_t __stdcall vb6_di_GdipSetPenLineCap197819(intptr_t hPen, int32_t startCap, int32_t endCap, int32_t dashCap) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t, int32_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t, int32_t, int32_t))vb6_di_gdiplus_proc("GdipSetPenLineCap197819");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, startCap, endCap, dashCap);
+}
+
+/* GdipSetPenLineJoin */
+int32_t __stdcall vb6_di_GdipSetPenLineJoin(intptr_t hPen, int32_t newLineJoin) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetPenLineJoin");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, newLineJoin);
+}
+
+/* GdipSetPenMiterLimit */
+int32_t __stdcall vb6_di_GdipSetPenMiterLimit(intptr_t hPen, float newMiterLimit) {
+    int32_t (WINAPI *fn)(intptr_t, float) = (int32_t (WINAPI *)(intptr_t, float))vb6_di_gdiplus_proc("GdipSetPenMiterLimit");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, newMiterLimit);
+}
+
+/* GdipSetPenWidth */
+int32_t __stdcall vb6_di_GdipSetPenWidth(intptr_t hPen, float penWidth) {
+    int32_t (WINAPI *fn)(intptr_t, float) = (int32_t (WINAPI *)(intptr_t, float))vb6_di_gdiplus_proc("GdipSetPenWidth");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPen, penWidth);
 }
 
 /* GdipCreateLineBrushFromRect */
@@ -74,6 +137,18 @@ intptr_t __stdcall vb6_di_GdipCreateLineBrushFromRect(void* rect, intptr_t color
     intptr_t (WINAPI *fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(void*, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateLineBrushFromRect");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(rect, color1, color2, Mode, wrapMode, lineGradient);
+}
+/* GdipCreateLineBrushFromRectI (ucSlider Proyecto1.vbp) */
+intptr_t __stdcall vb6_di_GdipCreateLineBrushFromRectI(void* mRect, intptr_t mColor1, intptr_t mColor2, int32_t mMode, int32_t mWrapMode, int32_t* mLineGradient) {
+    intptr_t (WINAPI *fn)(void*, intptr_t, intptr_t, int32_t, int32_t, int32_t*) = (intptr_t (WINAPI *)(void*, intptr_t, intptr_t, int32_t, int32_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateLineBrushFromRectI");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mRect, mColor1, mColor2, mMode, mWrapMode, mLineGradient);
+}
+/* GdipCreateLineBrushFromRectWithAngleI */
+intptr_t __stdcall vb6_di_GdipCreateLineBrushFromRectWithAngleI(void* mRect, intptr_t mColor1, intptr_t mColor2, float mAngle, intptr_t mIsAngleScalable, intptr_t mWrapMode, int32_t* mLineGradient) {
+    intptr_t (WINAPI *fn)(void*, intptr_t, intptr_t, float, intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(void*, intptr_t, intptr_t, float, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateLineBrushFromRectWithAngleI");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mRect, mColor1, mColor2, mAngle, mIsAngleScalable, mWrapMode, mLineGradient);
 }
 /* GdipCreateLineBrushI */
 intptr_t __stdcall vb6_di_GdipCreateLineBrushI(void* mPoint1, void* mPoint2, intptr_t mColor1, intptr_t mColor2, int32_t mWrapMode, intptr_t* mLineGradient) {
@@ -87,11 +162,23 @@ intptr_t __stdcall vb6_di_GdipCreatePathGradientFromPath(intptr_t mPath, int32_t
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mPath, mPolyGradient);
 }
+/* GdipCreatePen1 */
+intptr_t __stdcall vb6_di_GdipCreatePen1(intptr_t mColor, float mWidth, intptr_t mUnit, int32_t* mPen) {
+    intptr_t (WINAPI *fn)(intptr_t, float, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, float, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreatePen1");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mColor, mWidth, mUnit, mPen);
+}
 /* GdipCreatePen2 */
 intptr_t __stdcall vb6_di_GdipCreatePen2(intptr_t mBrush, float mWidth, intptr_t mUnit, int32_t* mPen) {
     intptr_t (WINAPI *fn)(intptr_t, float, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, float, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreatePen2");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mBrush, mWidth, mUnit, mPen);
+}
+/* GdipCreateSolidFill */
+intptr_t __stdcall vb6_di_GdipCreateSolidFill(intptr_t argb, int32_t* Brush) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateSolidFill");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(argb, Brush);
 }
 /* GdipCreateTexture */
 intptr_t __stdcall vb6_di_GdipCreateTexture(intptr_t mImage, intptr_t mWrapMode, int32_t* mTexture) {
@@ -99,17 +186,41 @@ intptr_t __stdcall vb6_di_GdipCreateTexture(intptr_t mImage, intptr_t mWrapMode,
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mImage, mWrapMode, mTexture);
 }
+/* GdipDeleteBrush */
+intptr_t __stdcall vb6_di_GdipDeleteBrush(intptr_t Brush) {
+    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteBrush");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Brush);
+}
+/* GdipDeletePen */
+intptr_t __stdcall vb6_di_GdipDeletePen(intptr_t mPen) {
+    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeletePen");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mPen);
+}
 /* GdipRotatePathGradientTransform */
 intptr_t __stdcall vb6_di_GdipRotatePathGradientTransform(intptr_t mBrush, float mAngle, int32_t mOrder) {
     intptr_t (WINAPI *fn)(intptr_t, float, int32_t) = (intptr_t (WINAPI *)(intptr_t, float, int32_t))vb6_di_gdiplus_proc("GdipRotatePathGradientTransform");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mBrush, mAngle, mOrder);
 }
+/* GdipSetPathGradientCenterColor (ucSlider Proyecto1.vbp) */
+intptr_t __stdcall vb6_di_GdipSetPathGradientCenterColor(intptr_t mBrush, intptr_t mColors) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPathGradientCenterColor");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mBrush, mColors);
+}
 /* GdipSetPathGradientSurroundColorsWithCount */
 intptr_t __stdcall vb6_di_GdipSetPathGradientSurroundColorsWithCount(intptr_t mBrush, int32_t* mColor, int32_t* mCount) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t*, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipSetPathGradientSurroundColorsWithCount");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mBrush, mColor, mCount);
+}
+/* GdipSetPenDashStyle — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
+intptr_t __stdcall vb6_di_GdipSetPenDashStyle(intptr_t mPen, int32_t mDashStyle) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetPenDashStyle");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mPen, mDashStyle);
 }
 /* GdipSetPenEndCap */
 intptr_t __stdcall vb6_di_GdipSetPenEndCap(intptr_t mPen, int32_t mEndCap) {
@@ -146,10 +257,4 @@ intptr_t __stdcall vb6_di_GdipTranslateTextureTransform(intptr_t mBrush, float m
     intptr_t (WINAPI *fn)(intptr_t, float, float, int32_t) = (intptr_t (WINAPI *)(intptr_t, float, float, int32_t))vb6_di_gdiplus_proc("GdipTranslateTextureTransform");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mBrush, mDx, mDy, mOrder);
-}
-/* GdipSetPenDashStyle — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
-intptr_t __stdcall vb6_di_GdipSetPenDashStyle(intptr_t mPen, int32_t mDashStyle) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetPenDashStyle");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mPen, mDashStyle);
 }

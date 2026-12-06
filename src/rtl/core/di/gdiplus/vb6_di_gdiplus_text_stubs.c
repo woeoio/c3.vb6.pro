@@ -2,14 +2,13 @@
 //
 // Win32 forwarding stubs for VB6 `Declare ... Lib "gdiplus"` (Fix 076 scheme).
 //
-// Family: gdiplus/text   (routed by object domain, see Get-GdiplusSub)   stubs: 16
+// Family: gdiplus/text   (routed by object domain, see Get-GdiplusSub)   stubs: 101
 //
 // Each stub reproduces C3's own generated prototype verbatim and forwards 1:1 to
 // the real flat API through a function-pointer cast (gdiplus.h is C++-only, so the
 // flat API is resolved by name at first use via the loader below).
 //
-// date: 2026-09-20
-// split from vb6_di_gdiplus_stubs.c with the same router as Get-GdiplusSub.
+// date: 2026-12-06 23:50
 
 #include <windows.h>
 #include <stdint.h>
@@ -21,114 +20,134 @@ static void* vb6_di_gdiplus_proc(const char* name) {
     return (mod != NULL) ? (void*)GetProcAddress(mod, name) : NULL;
 }
 
+/* GdipDeletePrivateFontCollection */
+int32_t __stdcall vb6_di_GdipDeletePrivateFontCollection(int32_t* srcFontCollection) {
+    int32_t (WINAPI *fn)(int32_t*) = (int32_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipDeletePrivateFontCollection");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcFontCollection);
+}
+
+/* GdipPrivateAddFontFile */
+int32_t __stdcall vb6_di_GdipPrivateAddFontFile(intptr_t dstFontCollection, intptr_t lSrcFilename) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipPrivateAddFontFile");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstFontCollection, lSrcFilename);
+}
+
+/* GdipGetFontCollectionFamilyCount */
+int32_t __stdcall vb6_di_GdipGetFontCollectionFamilyCount(intptr_t hFontCollection, int32_t* dstNumFound) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetFontCollectionFamilyCount");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hFontCollection, dstNumFound);
+}
+
+/* GdipGetFontCollectionFamilyList */
+int32_t __stdcall vb6_di_GdipGetFontCollectionFamilyList(intptr_t hFontCollection, intptr_t numSought, intptr_t ptrDstArrayFamilies, int32_t* dstNumActuallyFound) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetFontCollectionFamilyList");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hFontCollection, numSought, ptrDstArrayFamilies, dstNumActuallyFound);
+}
+
+/* GdipGetStringFormatFlags */
+int32_t __stdcall vb6_di_GdipGetStringFormatFlags(intptr_t srcStringFormat, int32_t* dstFlags) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetStringFormatFlags");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcStringFormat, dstFlags);
+}
+
 /* GdipAddPathString */
 intptr_t __stdcall vb6_di_GdipAddPathString(intptr_t mPath, intptr_t mString, intptr_t mLength, intptr_t mFamily, intptr_t mStyle, float mEmSize, void* mLayoutRect, intptr_t mFormat) {
     intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, float, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, float, void*, intptr_t))vb6_di_gdiplus_proc("GdipAddPathString");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mPath, mString, mLength, mFamily, mStyle, mEmSize, mLayoutRect, mFormat);
 }
-
 /* GdipCreateFont */
 intptr_t __stdcall vb6_di_GdipCreateFont(intptr_t mFontFamily, float mEmSize, intptr_t mStyle, intptr_t mUnit, int32_t* mFont) {
     intptr_t (WINAPI *fn)(intptr_t, float, intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, float, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateFont");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFontFamily, mEmSize, mStyle, mUnit, mFont);
 }
-
 /* GdipCreateFontFamilyFromName */
 intptr_t __stdcall vb6_di_GdipCreateFontFamilyFromName(intptr_t Name, intptr_t fontCollection, int32_t* fontFamily) {
     intptr_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateFontFamilyFromName");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(Name, fontCollection, fontFamily);
 }
-
 /* GdipCreateStringFormat */
 intptr_t __stdcall vb6_di_GdipCreateStringFormat(intptr_t formatAttributes, int16_t language, int32_t* StringFormat) {
     intptr_t (WINAPI *fn)(intptr_t, int16_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int16_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateStringFormat");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(formatAttributes, language, StringFormat);
 }
-
 /* GdipDeleteFont */
 intptr_t __stdcall vb6_di_GdipDeleteFont(intptr_t mFont) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteFont");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFont);
 }
-
 /* GdipDeleteFontFamily */
 intptr_t __stdcall vb6_di_GdipDeleteFontFamily(intptr_t fontFamily) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteFontFamily");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(fontFamily);
 }
-
 /* GdipDeleteStringFormat */
 intptr_t __stdcall vb6_di_GdipDeleteStringFormat(intptr_t mFormat) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteStringFormat");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFormat);
 }
-
 /* GdipDrawString */
 intptr_t __stdcall vb6_di_GdipDrawString(intptr_t mGraphics, intptr_t mString, intptr_t mLength, intptr_t mFont, void* mLayoutRect, intptr_t mStringFormat, intptr_t mBrush) {
     intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawString");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mString, mLength, mFont, mLayoutRect, mStringFormat, mBrush);
 }
-
 /* GdipGetGenericFontFamilySansSerif */
 intptr_t __stdcall vb6_di_GdipGetGenericFontFamilySansSerif(int32_t* mNativeFamily) {
     intptr_t (WINAPI *fn)(int32_t*) = (intptr_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipGetGenericFontFamilySansSerif");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mNativeFamily);
 }
-
+/* GdipGetGenericFontFamilySerif */
+intptr_t __stdcall vb6_di_GdipGetGenericFontFamilySerif(intptr_t* nativeFamily) {
+    intptr_t (WINAPI *fn)(intptr_t*) = (intptr_t (WINAPI *)(intptr_t*))vb6_di_gdiplus_proc("GdipGetGenericFontFamilySerif");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(nativeFamily);
+}
 /* GdipMeasureString */
 intptr_t __stdcall vb6_di_GdipMeasureString(intptr_t mGraphics, intptr_t mString, intptr_t mLength, intptr_t mFont, void* mLayoutRect, intptr_t mStringFormat, void* mBoundingBox, int32_t* mCodepointsFitted, int32_t* mLinesFilled) {
     intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t, void*, int32_t*, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t, void*, int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipMeasureString");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mString, mLength, mFont, mLayoutRect, mStringFormat, mBoundingBox, mCodepointsFitted, mLinesFilled);
 }
-
 /* GdipSetStringFormatAlign */
 intptr_t __stdcall vb6_di_GdipSetStringFormatAlign(intptr_t StringFormat, int32_t Align) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetStringFormatAlign");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(StringFormat, Align);
 }
-
 /* GdipSetStringFormatFlags */
 intptr_t __stdcall vb6_di_GdipSetStringFormatFlags(intptr_t mFormat, int32_t mFlags) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetStringFormatFlags");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFormat, mFlags);
 }
-
 /* GdipSetStringFormatHotkeyPrefix */
 intptr_t __stdcall vb6_di_GdipSetStringFormatHotkeyPrefix(intptr_t mFormat, int32_t mHotkeyPrefix) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetStringFormatHotkeyPrefix");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFormat, mHotkeyPrefix);
 }
-
 /* GdipSetStringFormatLineAlign */
 intptr_t __stdcall vb6_di_GdipSetStringFormatLineAlign(intptr_t mFormat, int32_t mAlign) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetStringFormatLineAlign");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFormat, mAlign);
 }
-
 /* GdipSetStringFormatTrimming */
 intptr_t __stdcall vb6_di_GdipSetStringFormatTrimming(intptr_t mFormat, int32_t mTrimming) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t) = (intptr_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetStringFormatTrimming");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mFormat, mTrimming);
-}
-
-/* GdipGetGenericFontFamilySerif */
-intptr_t __stdcall vb6_di_GdipGetGenericFontFamilySerif(intptr_t* nativeFamily) {
-    intptr_t (WINAPI *fn)(intptr_t*) = (intptr_t (WINAPI *)(intptr_t*))vb6_di_gdiplus_proc("GdipGetGenericFontFamilySerif");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(nativeFamily);
 }

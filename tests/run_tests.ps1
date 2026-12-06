@@ -7649,6 +7649,15 @@ $b673Needles = @("T1>=0:True","SLEEP-OK","ERR=48","T2>=0:True","PUB>=0:True","B6
 Test-Vbp 'b673_decl_dyn_thunk' "$Tests\b673_decl_dyn_thunk\B673.vbp" $b673Needles
 Test-Vbp 'b673_decl_dyn_thunk_x86' "$Tests\b673_decl_dyn_thunk\B673.vbp" $b673Needles -Arch "x86"
 
+# 链接期收口 B2（PD §56.65）：SDK 族的 Declare 靠 RTL 的转发桩 vb6_di_<名> 链接；PD x86 全量
+# 构建暴露 265 枚缺桩。生成器补三样：按家族补 SDK 头（tlhelp32 / icm / psapi / setupapi /
+# wininet / usp10）、unknown 族的 .lib 表、RTL 旗标下没有可用 SDK 声明的 API 改按名解析
+# （WIC 代理、被 _WIN32_IE=0x0600 挡掉的 shell API）。夹具每样各钉一枚并真调真验
+# （x64 上句柄/指针用 LongPtr 接）。修前：LNK2019 vb6_di_CreateToolhelp32Snapshot 等 31 枚。
+$b674Needles = @("SNAP:True","TEMP:True","ICM:True","PSAPI:True","SETUPDI:True","WININET:True","USP10=0","NORMALIZ=3","RTL=4","SHFOLDER:True","SHBYNAME:True","MENUBYCMD:A","MENUBYVAR:B","MENUBYPOS:B","OLE:True","OLEAUT:True","ADVAPI:True","NTOHL=67305985","B674-DONE")
+Test-Vbp 'b674_decl_sdk_stubs' "$Tests\b674_decl_sdk_stubs\B674.vbp" $b674Needles
+Test-Vbp 'b674_decl_sdk_stubs_x86' "$Tests\b674_decl_sdk_stubs\B674.vbp" $b674Needles -Arch "x86"
+
 # Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
 # （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
 $b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")

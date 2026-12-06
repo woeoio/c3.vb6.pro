@@ -2,13 +2,13 @@
 //
 // Win32 forwarding stubs for VB6 `Declare ... Lib "gdiplus"` (Fix 076 scheme).
 //
-// Family: gdiplus/path   (routed by object domain, see Get-GdiplusSub)   stubs: 91
+// Family: gdiplus/path   (routed by object domain, see Get-GdiplusSub)   stubs: 166
 //
 // Each stub reproduces C3's own generated prototype verbatim and forwards 1:1 to
 // the real flat API through a function-pointer cast (gdiplus.h is C++-only, so the
 // flat API is resolved by name at first use via the loader below).
 //
-// date: 2026-11-05 03:23
+// date: 2026-12-06 23:50
 
 #include <windows.h>
 #include <stdint.h>
@@ -20,53 +20,158 @@ static void* vb6_di_gdiplus_proc(const char* name) {
     return (mod != NULL) ? (void*)GetProcAddress(mod, name) : NULL;
 }
 
-/* GdipCreatePath */
-intptr_t __stdcall vb6_di_GdipCreatePath(int32_t* mBrushMode, int32_t* mPath) {
-    intptr_t (WINAPI *fn)(int32_t*, int32_t*) = (intptr_t (WINAPI *)(int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipCreatePath");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mBrushMode, mPath);
+/* GdipAddPathRectangle */
+int32_t __stdcall vb6_di_GdipAddPathRectangle(intptr_t hPath, float x1, float y1, float rectWidth, float rectHeight) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, float, float) = (int32_t (WINAPI *)(intptr_t, float, float, float, float))vb6_di_gdiplus_proc("GdipAddPathRectangle");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, x1, y1, rectWidth, rectHeight);
 }
 
-/* GdipDeletePath */
-intptr_t __stdcall vb6_di_GdipDeletePath(intptr_t mPath) {
-    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeletePath");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mPath);
+/* GdipAddPathEllipse */
+int32_t __stdcall vb6_di_GdipAddPathEllipse(intptr_t hPath, float x1, float y1, float rectWidth, float rectHeight) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, float, float) = (int32_t (WINAPI *)(intptr_t, float, float, float, float))vb6_di_gdiplus_proc("GdipAddPathEllipse");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, x1, y1, rectWidth, rectHeight);
 }
 
-/* GdipDrawPath */
-intptr_t __stdcall vb6_di_GdipDrawPath(intptr_t mGraphics, intptr_t mPen, intptr_t mPath) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawPath");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, mPen, mPath);
+/* GdipAddPathCurve2 */
+int32_t __stdcall vb6_di_GdipAddPathCurve2(intptr_t hPath, intptr_t ptrToFloatArray, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipAddPathCurve2");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToFloatArray, numOfPoints, curveTension);
 }
 
-/* GdipFillPath */
-intptr_t __stdcall vb6_di_GdipFillPath(intptr_t mGraphics, intptr_t mBrush, intptr_t mPath) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipFillPath");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, mBrush, mPath);
+/* GdipAddPathClosedCurve2 */
+int32_t __stdcall vb6_di_GdipAddPathClosedCurve2(intptr_t hPath, intptr_t ptrToFloatArray, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipAddPathClosedCurve2");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToFloatArray, numOfPoints, curveTension);
 }
 
-/* GdipAddPathArcI */
-intptr_t __stdcall vb6_di_GdipAddPathArcI(intptr_t mPath, intptr_t mX, intptr_t mY, intptr_t mWidth, intptr_t mHeight, float mStartAngle, float mSweepAngle) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, float, float) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, float, float))vb6_di_gdiplus_proc("GdipAddPathArcI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mPath, mX, mY, mWidth, mHeight, mStartAngle, mSweepAngle);
+/* GdipAddPathClosedCurve2I */
+int32_t __stdcall vb6_di_GdipAddPathClosedCurve2I(intptr_t hPath, intptr_t ptrToLongArray, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipAddPathClosedCurve2I");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToLongArray, numOfPoints, curveTension);
 }
 
-/* GdipAddPathLineI */
-intptr_t __stdcall vb6_di_GdipAddPathLineI(intptr_t mPath, intptr_t mX1, intptr_t mY1, intptr_t mX2, intptr_t mY2) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipAddPathLineI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mPath, mX1, mY1, mX2, mY2);
+/* GdipAddPathBezier */
+int32_t __stdcall vb6_di_GdipAddPathBezier(intptr_t hPath, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, float, float, float, float, float, float) = (int32_t (WINAPI *)(intptr_t, float, float, float, float, float, float, float, float))vb6_di_gdiplus_proc("GdipAddPathBezier");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, x1, y1, x2, y2, x3, y3, x4, y4);
 }
 
-/* GdipClosePathFigure */
-intptr_t __stdcall vb6_di_GdipClosePathFigure(intptr_t mPath) {
-    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipClosePathFigure");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mPath);
+/* GdipAddPathBeziers */
+int32_t __stdcall vb6_di_GdipAddPathBeziers(intptr_t hPath, intptr_t ptrToFloatArray, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipAddPathBeziers");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToFloatArray, numOfPoints);
+}
+
+/* GdipAddPathLine2 */
+int32_t __stdcall vb6_di_GdipAddPathLine2(intptr_t hPath, intptr_t ptrToFloatArray, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipAddPathLine2");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToFloatArray, numOfPoints);
+}
+
+/* GdipAddPathPolygonI */
+int32_t __stdcall vb6_di_GdipAddPathPolygonI(intptr_t hPath, intptr_t ptrToLongArray, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipAddPathPolygonI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToLongArray, numOfPoints);
+}
+
+/* GdipAddPathPath */
+int32_t __stdcall vb6_di_GdipAddPathPath(intptr_t hPath, intptr_t pathToAdd, intptr_t connectToPreviousPoint) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipAddPathPath");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, pathToAdd, connectToPreviousPoint);
+}
+
+/* GdipClonePath */
+int32_t __stdcall vb6_di_GdipClonePath(intptr_t srcPath, int32_t* dstPath) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipClonePath");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcPath, dstPath);
+}
+
+/* GdipGetPathFillMode */
+int32_t __stdcall vb6_di_GdipGetPathFillMode(intptr_t hPath, int32_t* dstFillRule) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetPathFillMode");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, dstFillRule);
+}
+
+/* GdipGetPathPoints */
+int32_t __stdcall vb6_di_GdipGetPathPoints(intptr_t hPath, intptr_t ptrToPointFloats, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetPathPoints");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToPointFloats, numOfPoints);
+}
+
+/* GdipGetPathTypes */
+int32_t __stdcall vb6_di_GdipGetPathTypes(intptr_t hPath, intptr_t ptrToByteArray, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetPathTypes");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, ptrToByteArray, numOfPoints);
+}
+
+/* GdipGetPathWorldBounds */
+int32_t __stdcall vb6_di_GdipGetPathWorldBounds(intptr_t hPath, void* dstBounds, intptr_t tmpTransformMatrix, intptr_t tmpPenHandle) {
+    int32_t (WINAPI *fn)(intptr_t, void*, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetPathWorldBounds");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, dstBounds, tmpTransformMatrix, tmpPenHandle);
+}
+
+/* GdipIsOutlineVisiblePathPoint */
+int32_t __stdcall vb6_di_GdipIsOutlineVisiblePathPoint(intptr_t hPath, float x, float y, intptr_t hPen, intptr_t hGraphicsOptional, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, float, float, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsOutlineVisiblePathPoint");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, x, y, hPen, hGraphicsOptional, dstResult);
+}
+
+/* GdipIsOutlineVisiblePathPointI */
+int32_t __stdcall vb6_di_GdipIsOutlineVisiblePathPointI(intptr_t hPath, intptr_t x, intptr_t y, intptr_t hPen, intptr_t hGraphicsOptional, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsOutlineVisiblePathPointI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, x, y, hPen, hGraphicsOptional, dstResult);
+}
+
+/* GdipIsVisiblePathPointI */
+int32_t __stdcall vb6_di_GdipIsVisiblePathPointI(intptr_t hPath, intptr_t x, intptr_t y, intptr_t hGraphicsOptional, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsVisiblePathPointI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, x, y, hGraphicsOptional, dstResult);
+}
+
+/* GdipSetPathFillMode */
+int32_t __stdcall vb6_di_GdipSetPathFillMode(intptr_t hPath, int32_t pathFillMode) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetPathFillMode");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, pathFillMode);
+}
+
+/* GdipStartPathFigure */
+int32_t __stdcall vb6_di_GdipStartPathFigure(intptr_t hPath) {
+    int32_t (WINAPI *fn)(intptr_t) = (int32_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipStartPathFigure");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath);
+}
+
+/* GdipWidenPath */
+int32_t __stdcall vb6_di_GdipWidenPath(intptr_t hPath, intptr_t hPen, intptr_t hTransformMatrix, float allowableError) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipWidenPath");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, hPen, hTransformMatrix, allowableError);
+}
+
+/* GdipCombineRegionPath */
+int32_t __stdcall vb6_di_GdipCombineRegionPath(intptr_t dstRegion, intptr_t srcPath, int32_t dstCombineMode) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))vb6_di_gdiplus_proc("GdipCombineRegionPath");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstRegion, srcPath, dstCombineMode);
 }
 
 /* GdipAddPathArc */
@@ -74,6 +179,12 @@ intptr_t __stdcall vb6_di_GdipAddPathArc(intptr_t path, float X, float Y, float 
     intptr_t (WINAPI *fn)(intptr_t, float, float, float, float, float, float) = (intptr_t (WINAPI *)(intptr_t, float, float, float, float, float, float))vb6_di_gdiplus_proc("GdipAddPathArc");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(path, X, Y, Width, Height, StartAngle, sweepAngle);
+}
+/* GdipAddPathArcI */
+intptr_t __stdcall vb6_di_GdipAddPathArcI(intptr_t mPath, intptr_t mX, intptr_t mY, intptr_t mWidth, intptr_t mHeight, float mStartAngle, float mSweepAngle) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, float, float) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, float, float))vb6_di_gdiplus_proc("GdipAddPathArcI");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mPath, mX, mY, mWidth, mHeight, mStartAngle, mSweepAngle);
 }
 /* GdipAddPathCurve2I */
 intptr_t __stdcall vb6_di_GdipAddPathCurve2I(intptr_t mPath, void* mPoints, intptr_t mCount, float mTension) {
@@ -105,11 +216,23 @@ intptr_t __stdcall vb6_di_GdipAddPathLine2I(intptr_t mPath, void* mPoints, intpt
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mPath, mPoints, mCount);
 }
+/* GdipAddPathLineI */
+intptr_t __stdcall vb6_di_GdipAddPathLineI(intptr_t mPath, intptr_t mX1, intptr_t mY1, intptr_t mX2, intptr_t mY2) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipAddPathLineI");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mPath, mX1, mY1, mX2, mY2);
+}
 /* GdipAddPathPie */
 intptr_t __stdcall vb6_di_GdipAddPathPie(intptr_t path, float X, float Y, float Width, float Height, float StartAngle, float sweepAngle) {
     intptr_t (WINAPI *fn)(intptr_t, float, float, float, float, float, float) = (intptr_t (WINAPI *)(intptr_t, float, float, float, float, float, float))vb6_di_gdiplus_proc("GdipAddPathPie");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(path, X, Y, Width, Height, StartAngle, sweepAngle);
+}
+/* GdipAddPathPolygon — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
+intptr_t __stdcall vb6_di_GdipAddPathPolygon(intptr_t mpath, void* mPoints, intptr_t mCount) {
+    intptr_t (WINAPI *fn)(intptr_t, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, void*, intptr_t))vb6_di_gdiplus_proc("GdipAddPathPolygon");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mpath, mPoints, mCount);
 }
 /* GdipAddPathRectangleI */
 intptr_t __stdcall vb6_di_GdipAddPathRectangleI(intptr_t mpath, intptr_t mX, intptr_t mY, intptr_t mWidth, intptr_t mHeight) {
@@ -117,11 +240,41 @@ intptr_t __stdcall vb6_di_GdipAddPathRectangleI(intptr_t mpath, intptr_t mX, int
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mpath, mX, mY, mWidth, mHeight);
 }
+/* GdipClosePathFigure */
+intptr_t __stdcall vb6_di_GdipClosePathFigure(intptr_t mPath) {
+    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipClosePathFigure");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mPath);
+}
 /* GdipClosePathFigures */
 intptr_t __stdcall vb6_di_GdipClosePathFigures(intptr_t mPath) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipClosePathFigures");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mPath);
+}
+/* GdipCreatePath */
+intptr_t __stdcall vb6_di_GdipCreatePath(int32_t* mBrushMode, int32_t* mPath) {
+    intptr_t (WINAPI *fn)(int32_t*, int32_t*) = (intptr_t (WINAPI *)(int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipCreatePath");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mBrushMode, mPath);
+}
+/* GdipDeletePath */
+intptr_t __stdcall vb6_di_GdipDeletePath(intptr_t mPath) {
+    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeletePath");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mPath);
+}
+/* GdipDrawPath */
+intptr_t __stdcall vb6_di_GdipDrawPath(intptr_t mGraphics, intptr_t mPen, intptr_t mPath) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawPath");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mGraphics, mPen, mPath);
+}
+/* GdipFillPath */
+intptr_t __stdcall vb6_di_GdipFillPath(intptr_t mGraphics, intptr_t mBrush, intptr_t mPath) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipFillPath");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mGraphics, mBrush, mPath);
 }
 /* GdipFlattenPath */
 intptr_t __stdcall vb6_di_GdipFlattenPath(intptr_t mPath, intptr_t mMatrix, float mFlatness) {
@@ -134,6 +287,12 @@ intptr_t __stdcall vb6_di_GdipGetPathLastPoint(intptr_t path, void* lastPoint) {
     intptr_t (WINAPI *fn)(intptr_t, void*) = (intptr_t (WINAPI *)(intptr_t, void*))vb6_di_gdiplus_proc("GdipGetPathLastPoint");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(path, lastPoint);
+}
+/* GdipGetPathWorldBoundsI */
+intptr_t __stdcall vb6_di_GdipGetPathWorldBoundsI(intptr_t Path, void* bounds, intptr_t matrix, intptr_t pen) {
+    intptr_t (WINAPI *fn)(intptr_t, void*, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetPathWorldBoundsI");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Path, bounds, matrix, pen);
 }
 /* GdipGetPointCount */
 intptr_t __stdcall vb6_di_GdipGetPointCount(intptr_t mPath, int32_t* mCount) {
@@ -152,18 +311,6 @@ intptr_t __stdcall vb6_di_GdipResetPath(intptr_t mPath) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipResetPath");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mPath);
-}
-/* GdipAddPathPolygon — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
-intptr_t __stdcall vb6_di_GdipAddPathPolygon(intptr_t mpath, void* mPoints, intptr_t mCount) {
-    intptr_t (WINAPI *fn)(intptr_t, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, void*, intptr_t))vb6_di_gdiplus_proc("GdipAddPathPolygon");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mpath, mPoints, mCount);
-}
-/* GdipGetPathWorldBoundsI */
-intptr_t __stdcall vb6_di_GdipGetPathWorldBoundsI(intptr_t Path, void* bounds, intptr_t matrix, intptr_t pen) {
-    intptr_t (WINAPI *fn)(intptr_t, void*, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetPathWorldBoundsI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Path, bounds, matrix, pen);
 }
 /* GdipTransformPath */
 intptr_t __stdcall vb6_di_GdipTransformPath(intptr_t Path, intptr_t matrix) {

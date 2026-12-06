@@ -3,7 +3,7 @@
 // Win32 forwarding stubs for VB6 `Declare ... Lib "x"` (Fix 076 scheme: C3 emits
 // `extern <ret> __stdcall vb6_di_<alias>(...)` and the RTL implements it).
 //
-// Family: unknown   (libs: imm32, msimg32, version, winspool, msvfw32, oledlg)   stubs: 21
+// Family: unknown   (libs: imm32, msimg32, version, winspool, msvfw32, oledlg, mscms, psapi, setupapi, wininet, usp10, normaliz, ntdll, shfolder)   stubs: 119
 //
 // Each stub reproduces C3's own generated prototype verbatim (that is the ABI the
 // caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef
@@ -12,7 +12,7 @@
 // types while preserving the register/memory passing class of every argument.
 //
 // generated from: a C3 compile session (pass -SessionDir to regenerate)
-// date: 2026-10-11 17:56
+// date: 2026-12-06 23:50
 //
 // Hand-maintained special cases stay in vb6_di_stubs.c (ordinals, msvbvm60 runtime,
 // dynamically loaded DLLs). Re-run the generator after a build exposes new symbols.
@@ -44,6 +44,11 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #include <olectl.h>
 #include <vfw.h>
 #include <oledlg.h>
+#include <icm.h>
+#include <psapi.h>
+#include <setupapi.h>
+#include <wininet.h>
+#include <usp10.h>
 /* NOTE: gdiplus.h is C++-only (class Gdiplus...). The GDI+ flat API is
  * resolved with GetProcAddress instead - see below. */
 
@@ -55,109 +60,303 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #pragma comment(lib, "winspool.lib")
 #pragma comment(lib, "msvfw32.lib")
 #pragma comment(lib, "oledlg.lib")
+#pragma comment(lib, "mscms.lib")
+#pragma comment(lib, "psapi.lib")
+#pragma comment(lib, "setupapi.lib")
+#pragma comment(lib, "wininet.lib")
+#pragma comment(lib, "usp10.lib")
+#pragma comment(lib, "normaliz.lib")
+#pragma comment(lib, "ntdll.lib")
+#pragma comment(lib, "shfolder.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-/* TransparentBlt */
-intptr_t __stdcall vb6_di_TransparentBlt(intptr_t hDestDC, intptr_t X, intptr_t Y, intptr_t nWidth, intptr_t nHeight, intptr_t hSrcDC, intptr_t XSrc, intptr_t YSrc, intptr_t nWidthSrc, intptr_t nHeightSrc, intptr_t crTransparent) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))TransparentBlt)(hDestDC, X, Y, nWidth, nHeight, hSrcDC, XSrc, YSrc, nWidthSrc, nHeightSrc, crTransparent);
+/* DllGetVersion is not declared by the SDK headers for C, so resolve it by
+ * name at first use. Must stay file-local + prototyped (see FATAL-HANDOFF). */
+static void* vb6_di_dllproc(const char* dll, const char* name) {
+    static HMODULE mod = NULL;
+    static const char* dllname = NULL;
+    if (mod != NULL && dllname != NULL && strcmp(dll, dllname) != 0) { mod = NULL; }
+    if (mod == NULL) { mod = LoadLibraryA(dll); dllname = dll; }
+    if (mod == NULL) { return NULL; }
+    return (void*)GetProcAddress(mod, name);
 }
 
-/* MCIWndRegisterClass */
-intptr_t __stdcall vb6_di_MCIWndRegisterClass() {
-    return ((intptr_t (WINAPI *)(void))MCIWndRegisterClass)();
+/* GetColorDirectoryW */
+intptr_t __stdcall vb6_di_GetColorDirectoryW(intptr_t pMachineName, intptr_t ptrToBuffer, int32_t* pdwSize) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))GetColorDirectoryW)(pMachineName, ptrToBuffer, pdwSize);
 }
 
-/* ImmIsIME */
-intptr_t __stdcall vb6_di_ImmIsIME(intptr_t hKL) {
-    return ((intptr_t (WINAPI *)(intptr_t))ImmIsIME)(hKL);
+/* NormalizeString */
+intptr_t __stdcall vb6_di_NormalizeString(int32_t normForm, intptr_t lpSrcString, intptr_t cwSrcLength, intptr_t lpDstString, intptr_t cwDstLength) {
+    return ((intptr_t (WINAPI *)(int32_t, intptr_t, intptr_t, intptr_t, intptr_t))NormalizeString)(normForm, lpSrcString, cwSrcLength, lpDstString, cwDstLength);
 }
 
-/* ImmCreateContext */
-intptr_t __stdcall vb6_di_ImmCreateContext() {
-    return ((intptr_t (WINAPI *)(void))ImmCreateContext)();
+/* RtlCompareMemory */
+intptr_t __stdcall vb6_di_RtlCompareMemory(intptr_t ptrSource1, intptr_t ptrSource2, intptr_t Length) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))RtlCompareMemory)(ptrSource1, ptrSource2, Length);
 }
 
-/* ImmDestroyContext */
-intptr_t __stdcall vb6_di_ImmDestroyContext(intptr_t hIMC) {
-    return ((intptr_t (WINAPI *)(intptr_t))ImmDestroyContext)(hIMC);
+/* GetProcessMemoryInfo */
+intptr_t __stdcall vb6_di_GetProcessMemoryInfo(intptr_t hProcess, void* ppsmemCounters, intptr_t cb) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t))GetProcessMemoryInfo)(hProcess, ppsmemCounters, cb);
 }
 
-/* ImmGetContext */
-intptr_t __stdcall vb6_di_ImmGetContext(intptr_t hWnd) {
-    return ((intptr_t (WINAPI *)(intptr_t))ImmGetContext)(hWnd);
+/* SetupDiDestroyDeviceInfoList */
+intptr_t __stdcall vb6_di_SetupDiDestroyDeviceInfoList(intptr_t hDevInfo) {
+    return ((intptr_t (WINAPI *)(intptr_t))SetupDiDestroyDeviceInfoList)(hDevInfo);
 }
 
-/* ImmReleaseContext */
-intptr_t __stdcall vb6_di_ImmReleaseContext(intptr_t hWnd, intptr_t hIMC) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ImmReleaseContext)(hWnd, hIMC);
+/* SetupDiEnumDeviceInfo */
+intptr_t __stdcall vb6_di_SetupDiEnumDeviceInfo(intptr_t hDevInfo, intptr_t iMemberIndex, intptr_t ptrDevInfoData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetupDiEnumDeviceInfo)(hDevInfo, iMemberIndex, ptrDevInfoData);
 }
 
-/* ImmGetOpenStatus */
-intptr_t __stdcall vb6_di_ImmGetOpenStatus(intptr_t hIMC) {
-    return ((intptr_t (WINAPI *)(intptr_t))ImmGetOpenStatus)(hIMC);
+/* SetupDiEnumDeviceInterfaces */
+intptr_t __stdcall vb6_di_SetupDiEnumDeviceInterfaces(intptr_t hDevInfo, intptr_t ptrDevInfoData, intptr_t ptrInterfaceClassGuid, intptr_t iMemberIndex, intptr_t ptrDstDevInterfaceData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetupDiEnumDeviceInterfaces)(hDevInfo, ptrDevInfoData, ptrInterfaceClassGuid, iMemberIndex, ptrDstDevInterfaceData);
 }
 
-/* ImmSetOpenStatus */
-intptr_t __stdcall vb6_di_ImmSetOpenStatus(intptr_t hIMC, intptr_t fOpen) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ImmSetOpenStatus)(hIMC, fOpen);
+/* SetupDiGetClassDevsW */
+intptr_t __stdcall vb6_di_SetupDiGetClassDevsW(intptr_t ptrClassGuid, intptr_t ptrStrEnumerator, intptr_t hWndParent, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SetupDiGetClassDevsW)(ptrClassGuid, ptrStrEnumerator, hWndParent, dwFlags);
 }
 
-/* ImmAssociateContext */
-intptr_t __stdcall vb6_di_ImmAssociateContext(intptr_t hWnd, intptr_t hIMC) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ImmAssociateContext)(hWnd, hIMC);
+/* SetupDiGetDeviceInterfaceDetailW */
+intptr_t __stdcall vb6_di_SetupDiGetDeviceInterfaceDetailW(intptr_t hDevInfo, intptr_t DevInterfaceData, intptr_t ptrToDevInterfaceDetailData, intptr_t DevInterfaceDetailDataSize, int32_t* dstRequiredSize, intptr_t DevInfoData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*, intptr_t))SetupDiGetDeviceInterfaceDetailW)(hDevInfo, DevInterfaceData, ptrToDevInterfaceDetailData, DevInterfaceDetailDataSize, dstRequiredSize, DevInfoData);
 }
 
-/* ImmGetConversionStatus */
-intptr_t __stdcall vb6_di_ImmGetConversionStatus(intptr_t hIMC, intptr_t lpfdwConversion, intptr_t lpfdwSentence) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImmGetConversionStatus)(hIMC, lpfdwConversion, lpfdwSentence);
+/* SetupDiOpenDevRegKey */
+intptr_t __stdcall vb6_di_SetupDiOpenDevRegKey(intptr_t hDevInfo, intptr_t ptrDevInfoData, intptr_t Scope, intptr_t HwProfile, intptr_t KeyType, intptr_t samDesired) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetupDiOpenDevRegKey)(hDevInfo, ptrDevInfoData, Scope, HwProfile, KeyType, samDesired);
 }
 
-/* ImmSetConversionStatus */
-intptr_t __stdcall vb6_di_ImmSetConversionStatus(intptr_t hIMC, intptr_t fdwConversion, intptr_t fdwSentence) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImmSetConversionStatus)(hIMC, fdwConversion, fdwSentence);
+/* SHGetFolderPathW */
+intptr_t __stdcall vb6_di_SHGetFolderPathW(intptr_t hWndOwner, int32_t nFolder, intptr_t hToken, intptr_t dwReserved, intptr_t lpszPath) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t, intptr_t, intptr_t, intptr_t))SHGetFolderPathW)(hWndOwner, nFolder, hToken, dwReserved, lpszPath);
 }
 
-/* GetFileVersionInfoW */
-intptr_t __stdcall vb6_di_GetFileVersionInfoW(intptr_t lpFileName, intptr_t dwHandle, intptr_t dwLen, intptr_t lpData) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))GetFileVersionInfoW)(lpFileName, dwHandle, dwLen, lpData);
+/* ScriptBreak */
+intptr_t __stdcall vb6_di_ScriptBreak(intptr_t ptrTopwcChars, intptr_t cChars, intptr_t ptrTopsa, intptr_t ptrTopsla) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))ScriptBreak)(ptrTopwcChars, cChars, ptrTopsa, ptrTopsla);
 }
 
-/* GetFileVersionInfoSizeW */
-intptr_t __stdcall vb6_di_GetFileVersionInfoSizeW(intptr_t lpFileName, intptr_t lpdwHandle) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetFileVersionInfoSizeW)(lpFileName, lpdwHandle);
+/* ScriptFreeCache */
+intptr_t __stdcall vb6_di_ScriptFreeCache(void* psc) {
+    return ((intptr_t (WINAPI *)(void*))ScriptFreeCache)(psc);
 }
 
-/* VerQueryValueW */
-intptr_t __stdcall vb6_di_VerQueryValueW(intptr_t lpBlock, intptr_t lpSubBlock, intptr_t* lplpBuffer, intptr_t* puLen) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t*, intptr_t*))VerQueryValueW)(lpBlock, lpSubBlock, lplpBuffer, puLen);
+/* ScriptGetFontProperties */
+intptr_t __stdcall vb6_di_ScriptGetFontProperties(intptr_t srcDC, intptr_t ptrToSCpsc, intptr_t ptrTosfp) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ScriptGetFontProperties)(srcDC, ptrToSCpsc, ptrTosfp);
 }
 
-/* DocumentPropertiesW */
-intptr_t __stdcall vb6_di_DocumentPropertiesW(intptr_t hWnd, intptr_t hPrinter, intptr_t lpszDeviceName, intptr_t lpDevModeOutput, intptr_t lpDevModeInput, intptr_t fMode) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))DocumentPropertiesW)(hWnd, hPrinter, lpszDeviceName, lpDevModeOutput, lpDevModeInput, fMode);
+/* ScriptGetGlyphABCWidth */
+intptr_t __stdcall vb6_di_ScriptGetGlyphABCWidth(intptr_t srcDC, intptr_t ptrTopscScriptCache, int16_t wGlyph, intptr_t ptrToABC) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int16_t, intptr_t))ScriptGetGlyphABCWidth)(srcDC, ptrTopscScriptCache, wGlyph, ptrToABC);
 }
 
-/* OpenPrinterW */
-intptr_t __stdcall vb6_di_OpenPrinterW(intptr_t lpszPrinterName, intptr_t* hPrinter, intptr_t lpDefault) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t*, intptr_t))OpenPrinterW)(lpszPrinterName, hPrinter, lpDefault);
+/* ScriptItemize */
+intptr_t __stdcall vb6_di_ScriptItemize(intptr_t pwcInChars, intptr_t cInChars, intptr_t cMaxItems, intptr_t ptrToScriptControl, intptr_t ptrToScriptState, intptr_t ptrToPItems, int32_t* pcItems) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))ScriptItemize)(pwcInChars, cInChars, cMaxItems, ptrToScriptControl, ptrToScriptState, ptrToPItems, pcItems);
+}
+
+/* ScriptLayout */
+intptr_t __stdcall vb6_di_ScriptLayout(intptr_t cRuns, intptr_t ptrToPBLevel, intptr_t ptrToPIVisualToLogical, intptr_t ptrToPILogicalToVisual) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))ScriptLayout)(cRuns, ptrToPBLevel, ptrToPIVisualToLogical, ptrToPILogicalToVisual);
+}
+
+/* ScriptPlace */
+intptr_t __stdcall vb6_di_ScriptPlace(intptr_t srcDC, void* psc, intptr_t ptrToIntpwGlyphs, intptr_t cGlyphs, intptr_t ptrToSVpsva, intptr_t ptrTopsa, intptr_t ptrToLngpiAdvance, intptr_t ptrTopGoffset, void* pABC) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*))ScriptPlace)(srcDC, psc, ptrToIntpwGlyphs, cGlyphs, ptrToSVpsva, ptrTopsa, ptrToLngpiAdvance, ptrTopGoffset, pABC);
+}
+
+/* ScriptShape */
+intptr_t __stdcall vb6_di_ScriptShape(intptr_t srcDC, intptr_t ptrToSCpsc, intptr_t pwcChars, intptr_t cChars, intptr_t cMaxGlyphs, intptr_t ptrToSApas, intptr_t ptrToIntpwOutGlyphs, intptr_t ptrToIntpwLogClust, intptr_t ptrToSVpsva, int32_t* pcGlyphs) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))ScriptShape)(srcDC, ptrToSCpsc, pwcChars, cChars, cMaxGlyphs, ptrToSApas, ptrToIntpwOutGlyphs, ptrToIntpwLogClust, ptrToSVpsva, pcGlyphs);
+}
+
+/* ScriptGetFontScriptTags */
+intptr_t __stdcall vb6_di_ScriptGetFontScriptTags(intptr_t srcDC, intptr_t ptrToScriptCache, intptr_t ptrToScriptAnalysis, intptr_t cMaxTags, intptr_t ptrToScriptTagsArray, intptr_t ptrToNumOfTags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))ScriptGetFontScriptTags)(srcDC, ptrToScriptCache, ptrToScriptAnalysis, cMaxTags, ptrToScriptTagsArray, ptrToNumOfTags);
+}
+
+/* IWICBitmapDecoder_GetFrameCount_Proxy */
+intptr_t __stdcall vb6_di_IWICBitmapDecoder_GetFrameCount_Proxy(void* ptrToObject, int32_t* pCount) {
+    intptr_t (WINAPI *fn)(void*, int32_t*) = (intptr_t (WINAPI *)(void*, int32_t*))vb6_di_dllproc("windowscodecs.dll", "IWICBitmapDecoder_GetFrameCount_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(ptrToObject, pCount);
+}
+
+/* IWICBitmapDecoder_GetFrame_Proxy */
+intptr_t __stdcall vb6_di_IWICBitmapDecoder_GetFrame_Proxy(void* ptrToObject, intptr_t frameIndex, void** ppIBitmapFrame) {
+    intptr_t (WINAPI *fn)(void*, intptr_t, void**) = (intptr_t (WINAPI *)(void*, intptr_t, void**))vb6_di_dllproc("windowscodecs.dll", "IWICBitmapDecoder_GetFrame_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(ptrToObject, frameIndex, ppIBitmapFrame);
+}
+
+/* IWICBitmapScaler_Initialize_Proxy */
+intptr_t __stdcall vb6_di_IWICBitmapScaler_Initialize_Proxy(void* ptrToObject, void* pISource, intptr_t uiWidth, intptr_t uiHeight, int32_t scalerMode) {
+    intptr_t (WINAPI *fn)(void*, void*, intptr_t, intptr_t, int32_t) = (intptr_t (WINAPI *)(void*, void*, intptr_t, intptr_t, int32_t))vb6_di_dllproc("windowscodecs.dll", "IWICBitmapScaler_Initialize_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(ptrToObject, pISource, uiWidth, uiHeight, scalerMode);
+}
+
+/* IWICBitmapSource_CopyPixels_Proxy */
+intptr_t __stdcall vb6_di_IWICBitmapSource_CopyPixels_Proxy(void* ptrToObject, intptr_t ptrToSrcRectL, intptr_t cbStride, intptr_t cbBufferSize, intptr_t pbBuffer) {
+    intptr_t (WINAPI *fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(void*, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_dllproc("windowscodecs.dll", "IWICBitmapSource_CopyPixels_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(ptrToObject, ptrToSrcRectL, cbStride, cbBufferSize, pbBuffer);
+}
+
+/* IWICBitmapSource_GetSize_Proxy */
+intptr_t __stdcall vb6_di_IWICBitmapSource_GetSize_Proxy(void* ptrToObject, int32_t* puiWidth, int32_t* puiHeight) {
+    intptr_t (WINAPI *fn)(void*, int32_t*, int32_t*) = (intptr_t (WINAPI *)(void*, int32_t*, int32_t*))vb6_di_dllproc("windowscodecs.dll", "IWICBitmapSource_GetSize_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(ptrToObject, puiWidth, puiHeight);
+}
+
+/* IWICFormatConverter_Initialize_Proxy */
+intptr_t __stdcall vb6_di_IWICFormatConverter_Initialize_Proxy(void* ptrToObject, void* pISource, void* dstFormat, int32_t ditherType, void* pIPalette, double alphaThresholdPercent, int32_t paletteTranslate) {
+    intptr_t (WINAPI *fn)(void*, void*, void*, int32_t, void*, double, int32_t) = (intptr_t (WINAPI *)(void*, void*, void*, int32_t, void*, double, int32_t))vb6_di_dllproc("windowscodecs.dll", "IWICFormatConverter_Initialize_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(ptrToObject, pISource, dstFormat, ditherType, pIPalette, alphaThresholdPercent, paletteTranslate);
+}
+
+/* IWICImagingFactory_CreateBitmapScaler_Proxy */
+intptr_t __stdcall vb6_di_IWICImagingFactory_CreateBitmapScaler_Proxy(void* pFactory, void** ppIBitmapScaler) {
+    intptr_t (WINAPI *fn)(void*, void**) = (intptr_t (WINAPI *)(void*, void**))vb6_di_dllproc("windowscodecs.dll", "IWICImagingFactory_CreateBitmapScaler_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pFactory, ppIBitmapScaler);
+}
+
+/* IWICImagingFactory_CreateDecoderFromFilename_Proxy */
+intptr_t __stdcall vb6_di_IWICImagingFactory_CreateDecoderFromFilename_Proxy(void* pFactory, intptr_t wzFilename, void* pguidVendor, intptr_t dwDesiredAccess, int32_t metadataOptions, void** ppIDecoder) {
+    intptr_t (WINAPI *fn)(void*, intptr_t, void*, intptr_t, int32_t, void**) = (intptr_t (WINAPI *)(void*, intptr_t, void*, intptr_t, int32_t, void**))vb6_di_dllproc("windowscodecs.dll", "IWICImagingFactory_CreateDecoderFromFilename_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pFactory, wzFilename, pguidVendor, dwDesiredAccess, metadataOptions, ppIDecoder);
+}
+
+/* IWICImagingFactory_CreateFormatConverter_Proxy */
+intptr_t __stdcall vb6_di_IWICImagingFactory_CreateFormatConverter_Proxy(void* pFactory, void** ppIFormatConverter) {
+    intptr_t (WINAPI *fn)(void*, void**) = (intptr_t (WINAPI *)(void*, void**))vb6_di_dllproc("windowscodecs.dll", "IWICImagingFactory_CreateFormatConverter_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pFactory, ppIFormatConverter);
+}
+
+/* WICCreateImagingFactory_Proxy */
+intptr_t __stdcall vb6_di_WICCreateImagingFactory_Proxy(intptr_t sdkVersion, void** ppIImagingFactory) {
+    intptr_t (WINAPI *fn)(intptr_t, void**) = (intptr_t (WINAPI *)(intptr_t, void**))vb6_di_dllproc("windowscodecs.dll", "WICCreateImagingFactory_Proxy");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(sdkVersion, ppIImagingFactory);
+}
+
+/* HttpQueryInfoW */
+intptr_t __stdcall vb6_di_HttpQueryInfoW(intptr_t hHttpRequest, intptr_t lInfoLevel, intptr_t ptrSBuffer, int32_t* lBufferLength, int32_t* lIndex) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*, int32_t*))HttpQueryInfoW)(hHttpRequest, lInfoLevel, ptrSBuffer, lBufferLength, lIndex);
+}
+
+/* InternetCloseHandle */
+intptr_t __stdcall vb6_di_InternetCloseHandle(intptr_t hInet) {
+    return ((intptr_t (WINAPI *)(intptr_t))InternetCloseHandle)(hInet);
+}
+
+/* InternetOpenW */
+intptr_t __stdcall vb6_di_InternetOpenW(intptr_t lpszAgent, intptr_t dwAccessType, intptr_t lpszProxyName, intptr_t lpszProxyBypass, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))InternetOpenW)(lpszAgent, dwAccessType, lpszProxyName, lpszProxyBypass, dwFlags);
+}
+
+/* InternetOpenUrlW */
+intptr_t __stdcall vb6_di_InternetOpenUrlW(intptr_t hInternetSession, intptr_t lpszUrl, intptr_t lpszHeaders, intptr_t dwHeadersLength, intptr_t dwFlags, intptr_t dwContext) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))InternetOpenUrlW)(hInternetSession, lpszUrl, lpszHeaders, dwHeadersLength, dwFlags, dwContext);
+}
+
+/* InternetReadFile */
+intptr_t __stdcall vb6_di_InternetReadFile(intptr_t hFile, intptr_t ptrToBuffer, intptr_t dwNumberOfBytesToRead, int32_t* lNumberOfBytesRead) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*))InternetReadFile)(hFile, ptrToBuffer, dwNumberOfBytesToRead, lNumberOfBytesRead);
 }
 
 /* ClosePrinter */
 intptr_t __stdcall vb6_di_ClosePrinter(intptr_t hPrinter) {
     return ((intptr_t (WINAPI *)(intptr_t))ClosePrinter)(hPrinter);
 }
-
+/* DocumentPropertiesW */
+intptr_t __stdcall vb6_di_DocumentPropertiesW(intptr_t hWnd, intptr_t hPrinter, intptr_t lpszDeviceName, intptr_t lpDevModeOutput, intptr_t lpDevModeInput, intptr_t fMode) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))DocumentPropertiesW)(hWnd, hPrinter, lpszDeviceName, lpDevModeOutput, lpDevModeInput, fMode);
+}
 /* GetDefaultPrinterW */
 intptr_t __stdcall vb6_di_GetDefaultPrinterW(intptr_t lpszPrinterName, int32_t* cch) {
     return ((intptr_t (WINAPI *)(intptr_t, int32_t*))GetDefaultPrinterW)(lpszPrinterName, cch);
 }
-
+/* GetFileVersionInfoSizeW */
+intptr_t __stdcall vb6_di_GetFileVersionInfoSizeW(intptr_t lpFileName, intptr_t lpdwHandle) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetFileVersionInfoSizeW)(lpFileName, lpdwHandle);
+}
+/* GetFileVersionInfoW */
+intptr_t __stdcall vb6_di_GetFileVersionInfoW(intptr_t lpFileName, intptr_t dwHandle, intptr_t dwLen, intptr_t lpData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))GetFileVersionInfoW)(lpFileName, dwHandle, dwLen, lpData);
+}
+/* ImmAssociateContext */
+intptr_t __stdcall vb6_di_ImmAssociateContext(intptr_t hWnd, intptr_t hIMC) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ImmAssociateContext)(hWnd, hIMC);
+}
+/* ImmCreateContext */
+intptr_t __stdcall vb6_di_ImmCreateContext() {
+    return ((intptr_t (WINAPI *)(void))ImmCreateContext)();
+}
+/* ImmDestroyContext */
+intptr_t __stdcall vb6_di_ImmDestroyContext(intptr_t hIMC) {
+    return ((intptr_t (WINAPI *)(intptr_t))ImmDestroyContext)(hIMC);
+}
+/* ImmGetContext */
+intptr_t __stdcall vb6_di_ImmGetContext(intptr_t hWnd) {
+    return ((intptr_t (WINAPI *)(intptr_t))ImmGetContext)(hWnd);
+}
+/* ImmGetConversionStatus */
+intptr_t __stdcall vb6_di_ImmGetConversionStatus(intptr_t hIMC, intptr_t lpfdwConversion, intptr_t lpfdwSentence) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImmGetConversionStatus)(hIMC, lpfdwConversion, lpfdwSentence);
+}
+/* ImmGetOpenStatus */
+intptr_t __stdcall vb6_di_ImmGetOpenStatus(intptr_t hIMC) {
+    return ((intptr_t (WINAPI *)(intptr_t))ImmGetOpenStatus)(hIMC);
+}
+/* ImmIsIME */
+intptr_t __stdcall vb6_di_ImmIsIME(intptr_t hKL) {
+    return ((intptr_t (WINAPI *)(intptr_t))ImmIsIME)(hKL);
+}
+/* ImmReleaseContext */
+intptr_t __stdcall vb6_di_ImmReleaseContext(intptr_t hWnd, intptr_t hIMC) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ImmReleaseContext)(hWnd, hIMC);
+}
+/* ImmSetConversionStatus */
+intptr_t __stdcall vb6_di_ImmSetConversionStatus(intptr_t hIMC, intptr_t fdwConversion, intptr_t fdwSentence) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImmSetConversionStatus)(hIMC, fdwConversion, fdwSentence);
+}
+/* ImmSetOpenStatus */
+intptr_t __stdcall vb6_di_ImmSetOpenStatus(intptr_t hIMC, intptr_t fOpen) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ImmSetOpenStatus)(hIMC, fOpen);
+}
+/* MCIWndRegisterClass */
+intptr_t __stdcall vb6_di_MCIWndRegisterClass() {
+    return ((intptr_t (WINAPI *)(void))MCIWndRegisterClass)();
+}
+/* OleUIPasteSpecialW */
+intptr_t __stdcall vb6_di_OleUIPasteSpecialW(void* pOleUIPasteSpecial) {
+    return ((intptr_t (WINAPI *)(void*))OleUIPasteSpecialW)(pOleUIPasteSpecial);
+}
+/* OpenPrinterW */
+intptr_t __stdcall vb6_di_OpenPrinterW(intptr_t lpszPrinterName, intptr_t* hPrinter, intptr_t lpDefault) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t*, intptr_t))OpenPrinterW)(lpszPrinterName, hPrinter, lpDefault);
+}
 /* SetDefaultPrinterW */
 intptr_t __stdcall vb6_di_SetDefaultPrinterW(intptr_t lpszPrinterName) {
     return ((intptr_t (WINAPI *)(intptr_t))SetDefaultPrinterW)(lpszPrinterName);
 }
-
-/* OleUIPasteSpecialW */
-intptr_t __stdcall vb6_di_OleUIPasteSpecialW(void* pOleUIPasteSpecial) {
-    return ((intptr_t (WINAPI *)(void*))OleUIPasteSpecialW)(pOleUIPasteSpecial);
+/* TransparentBlt */
+intptr_t __stdcall vb6_di_TransparentBlt(intptr_t hDestDC, intptr_t X, intptr_t Y, intptr_t nWidth, intptr_t nHeight, intptr_t hSrcDC, intptr_t XSrc, intptr_t YSrc, intptr_t nWidthSrc, intptr_t nHeightSrc, intptr_t crTransparent) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))TransparentBlt)(hDestDC, X, Y, nWidth, nHeight, hSrcDC, XSrc, YSrc, nWidthSrc, nHeightSrc, crTransparent);
+}
+/* VerQueryValueW */
+intptr_t __stdcall vb6_di_VerQueryValueW(intptr_t lpBlock, intptr_t lpSubBlock, intptr_t* lplpBuffer, intptr_t* puLen) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t*, intptr_t*))VerQueryValueW)(lpBlock, lpSubBlock, lplpBuffer, puLen);
 }
