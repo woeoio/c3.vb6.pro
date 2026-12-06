@@ -318,23 +318,15 @@ std::string CCodeGen::makeParamCType(ParameterDecl* p, bool isDeclare, bool stat
     std::string cType = mapTypeRef(p->asType.get());
     std::string cName = cIdent(p->name);
 
-    // Fix 081e: Declare函数中ByVal Long/LongPtr参数映射为intptr_t
-    // VB6 Long在Declare中常用于传句柄/指针 (ByVal hdc As Long等),
-    // VB6是32位环境,Long=4字节=指针大小; 但x64下指针8字节,int32_t不够。
-    // 将Declare中ByVal Long和ByVal LongPtr都映射为intptr_t:
-    //   x86: intptr_t=4字节, 与VB6 Long兼容
-    //   x64: intptr_t=8字节, 可容纳指针/句柄值
-    // 纯值参数(如CodePage)传入intptr_t也不影响正确性(低32位包含值)。
-    // ByRef Long参数不受影响(已映射为int32_t*,指针大小由架构决定)。
-    if (isDeclare && p->isByVal && cType == "int32_t") {
-        // 只对SimpleTypeRef中的Long/LongPtr提升为intptr_t
-        if (p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {
-            auto& simpleP = static_cast<SimpleTypeRef&>(*p->asType);
-            if (simpleP.name == "Long" || simpleP.name == "LongPtr") {
-                cType = "intptr_t";
-            }
-        }
-    }
+    // Declare 的 ByVal 形参宽度按**语言语义**定, 不按"句柄常写 Long"的习惯补宽
+    // (2026-12-07 撤销 Fix 081e 的 Long 那一半):
+    //   · ByVal Long     -> int32_t —— 与 twinBASIC / VBA7 一致, Long 恒 32 位;
+    //   · ByVal LongPtr  -> intptr_t —— mapTypeRef 本来就这么映射, 这里无须特判;
+    //   · ByRef Long     -> int32_t* —— 指针宽度由架构决定, 与 081e 之前一致。
+    // 曾经 (Fix 081e) 把 ByVal Long 也放大成 intptr_t, 让 `ByVal hWnd As Long` 这类
+    // VB6 写法在 x64 上"碰巧"拿到 8 字节。代价是 Declare 的签名不再忠实于 VB 的
+    // Long ⇒ int32_t, 同一份源码在 x86/x64 上形参宽度不同——把位宽语义藏进了编译器。
+    // 需要指针宽度就写 LongPtr (C3 的语义兼容口径: 语义照 VB6, 位宽照源码)。
 
     // Fix 010: As Any 参数 — VB6中Any仅用于Declare, ByRef/ByVal均映射为void*
     // 不额外添加ByRef指针 (void*已是"指向任意类型的指针")

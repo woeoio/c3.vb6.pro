@@ -29,7 +29,7 @@ Private Declare Function Process32FirstW Lib "kernel32" (ByVal hSnapshot As Long
 Private Declare Function Process32NextW Lib "kernel32" (ByVal hSnapshot As LongPtr, ByRef lppe As PROCESSENTRY32W) As Long
 Private Declare Function CloseHandle Lib "kernel32" (ByVal hObject As LongPtr) As Long
 Private Declare Function GetCurrentProcess Lib "kernel32" () As LongPtr
-Private Declare Function GetTempPathW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As Long) As Long
+Private Declare Function GetTempPathW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As LongPtr) As Long
 
 ' --- unknown 族：各自的头文件与 .lib ---
 Private Type PROCESS_MEMORY_COUNTERS
@@ -44,18 +44,18 @@ Private Type PROCESS_MEMORY_COUNTERS
     PagefileUsage As LongPtr
     PeakPagefileUsage As LongPtr
 End Type
-Private Declare Function GetColorDirectoryW Lib "mscms" (ByVal pMachineName As Long, ByVal pBuffer As Long, ByRef pdwSize As Long) As Long
+Private Declare Function GetColorDirectoryW Lib "mscms" (ByVal pMachineName As LongPtr, ByVal pBuffer As LongPtr, ByRef pdwSize As Long) As Long
 Private Declare Function GetProcessMemoryInfo Lib "psapi" (ByVal hProcess As LongPtr, ByRef pmc As PROCESS_MEMORY_COUNTERS, ByVal cb As Long) As Long
-Private Declare Function SetupDiGetClassDevsW Lib "setupapi" (ByVal ClassGuid As Long, ByVal Enumerator As Long, ByVal hwndParent As Long, ByVal Flags As Long) As LongPtr
+Private Declare Function SetupDiGetClassDevsW Lib "setupapi" (ByVal ClassGuid As LongPtr, ByVal Enumerator As LongPtr, ByVal hwndParent As LongPtr, ByVal Flags As Long) As LongPtr
 Private Declare Function SetupDiDestroyDeviceInfoList Lib "setupapi" (ByVal hDevInfo As LongPtr) As Long
-Private Declare Function InternetOpenW Lib "wininet" (ByVal lpszAgent As Long, ByVal dwAccessType As Long, ByVal lpszProxyName As Long, ByVal lpszProxyBypass As Long, ByVal dwFlags As Long) As LongPtr
+Private Declare Function InternetOpenW Lib "wininet" (ByVal lpszAgent As LongPtr, ByVal dwAccessType As Long, ByVal lpszProxyName As LongPtr, ByVal lpszProxyBypass As LongPtr, ByVal dwFlags As Long) As LongPtr
 Private Declare Function InternetCloseHandle Lib "wininet" (ByVal hInternet As LongPtr) As Long
-Private Declare Function ScriptFreeCache Lib "usp10" (ByRef psc As Long) As Long
-Private Declare Function NormalizeString Lib "Normaliz" (ByVal NormForm As Long, ByVal lpSrcString As Long, ByVal cwSrcLength As Long, ByVal lpDstString As Long, ByVal cwDstLength As Long) As Long
-Private Declare Function RtlCompareMemory Lib "ntdll" (ByVal Source1 As Long, ByVal Source2 As Long, ByVal Length As Long) As Long
-Private Declare Function SHGetFolderPathW Lib "shfolder" (ByVal hwndOwner As Long, ByVal nFolder As Long, ByVal hToken As Long, ByVal dwFlags As Long, ByVal lpszPath As Long) As Long
+Private Declare Function ScriptFreeCache Lib "usp10" (ByRef psc As LongPtr) As Long
+Private Declare Function NormalizeString Lib "Normaliz" (ByVal NormForm As Long, ByVal lpSrcString As LongPtr, ByVal cwSrcLength As Long, ByVal lpDstString As LongPtr, ByVal cwDstLength As Long) As Long
+Private Declare Function RtlCompareMemory Lib "ntdll" (ByVal Source1 As LongPtr, ByVal Source2 As LongPtr, ByVal Length As Long) As Long
+Private Declare Function SHGetFolderPathW Lib "shfolder" (ByVal hwndOwner As LongPtr, ByVal nFolder As Long, ByVal hToken As LongPtr, ByVal dwFlags As Long, ByVal lpszPath As LongPtr) As Long
 ' WIC 代理：SDK 头里根本没有声明（wincodec.h 只有 C++ vtable 宏）—— RTL 按名解析
-Private Declare Function IWICBitmapSource_GetSize_Proxy Lib "windowscodecs" (ByVal This As Long, ByRef puiWidth As Long, ByRef puiHeight As Long) As Long
+Private Declare Function IWICBitmapSource_GetSize_Proxy Lib "windowscodecs" (ByVal This As LongPtr, ByRef puiWidth As Long, ByRef puiHeight As Long) As Long
 
 ' --- shell 族：按名解析（shobjidl_core.h 把它们挡在 _WIN32_IE >= 0x0700 之后）---
 Private Type GUID
@@ -64,8 +64,8 @@ Private Type GUID
     Data3 As Integer
     Data4(0 To 7) As Byte
 End Type
-Private Declare Function SHCreateItemFromParsingName Lib "shell32" (ByVal pszPath As Long, ByVal pbc As Long, ByRef riid As GUID, ByRef ppv As Long) As Long
-Private Declare Function SHCreateItemFromIDList Lib "shell32" (ByVal pIDL As Long, ByRef riid As GUID, ByRef ppv As Long) As Long
+Private Declare Function SHCreateItemFromParsingName Lib "shell32" (ByVal pszPath As LongPtr, ByVal pbc As LongPtr, ByRef riid As GUID, ByRef ppv As LongPtr) As Long
+Private Declare Function SHCreateItemFromIDList Lib "shell32" (ByVal pIDL As LongPtr, ByRef riid As GUID, ByRef ppv As LongPtr) As Long
 
 ' --- user32 族：ByVal Boolean 在 C3 原型里是 int16_t，真 API 的 BOOL 是 32 位 ---
 Private Type MENUITEMINFO
@@ -83,28 +83,28 @@ Private Type MENUITEMINFO
     hbmpItem As LongPtr
 End Type
 Private Declare Function CreatePopupMenu Lib "user32" () As LongPtr
-Private Declare Function AppendMenuW Lib "user32" (ByVal hMenu As LongPtr, ByVal uFlags As Long, ByVal uIDNewItem As Long, ByVal lpNewItem As Long) As Long
+Private Declare Function AppendMenuW Lib "user32" (ByVal hMenu As LongPtr, ByVal uFlags As Long, ByVal uIDNewItem As LongPtr, ByVal lpNewItem As LongPtr) As Long
 Private Declare Function GetMenuItemInfoW Lib "user32" (ByVal hMenu As LongPtr, ByVal un As Long, ByVal fByPosition As Boolean, ByRef mii As MENUITEMINFO) As Long
 Private Declare Function GetSubMenu Lib "user32" (ByVal hMenu As LongPtr, ByVal nPos As Long) As Long
 Private Declare Function DestroyMenu Lib "user32" (ByVal hMenu As LongPtr) As Long
 
 ' --- com / net / winmm / dwmapi / gdiplus：各族都有新桩 ---
 Private Declare Function CoCreateGuid Lib "ole32" (ByRef pguid As GUID) As Long
-Private Declare Function SysAllocStringByteLen Lib "oleaut32" (ByVal lpstr As Long, ByVal len As Long) As LongPtr
+Private Declare Function SysAllocStringByteLen Lib "oleaut32" (ByVal lpstr As LongPtr, ByVal len As Long) As LongPtr
 Private Declare Sub SysFreeString Lib "oleaut32" (ByVal s As LongPtr)
-Private Declare Function OpenProcessToken Lib "advapi32" (ByVal ProcessHandle As LongPtr, ByVal DesiredAccess As Long, ByRef TokenHandle As Long) As Long
+Private Declare Function OpenProcessToken Lib "advapi32" (ByVal ProcessHandle As LongPtr, ByVal DesiredAccess As Long, ByRef TokenHandle As LongPtr) As Long
 Private Declare Function ntohl Lib "Ws2_32" (ByVal srcLong As Long) As Long
-Private Declare Function mciSendStringW Lib "winmm" (ByVal lpstrCommand As Long, ByVal lpstrReturnString As Long, ByVal uReturnLength As Long, ByVal hwndCallback As Long) As Long
+Private Declare Function mciSendStringW Lib "winmm" (ByVal lpstrCommand As LongPtr, ByVal lpstrReturnString As LongPtr, ByVal uReturnLength As Long, ByVal hwndCallback As LongPtr) As Long
 Private Declare Function DwmIsCompositionEnabled Lib "dwmapi" (ByRef pfEnabled As Long) As Long
-Private Declare Function GdipCreateFromHWND Lib "gdiplus" (ByVal hWnd As Long, ByRef Graphics As Long) As Long
-Private Declare Function GdipGetFontCollectionFamilyCount Lib "gdiplus" (ByVal hFontCollection As Long, ByRef numFound As Long) As Long
+Private Declare Function GdipCreateFromHWND Lib "gdiplus" (ByVal hWnd As LongPtr, ByRef Graphics As LongPtr) As Long
+Private Declare Function GdipGetFontCollectionFamilyCount Lib "gdiplus" (ByVal hFontCollection As LongPtr, ByRef numFound As Long) As Long
 Private Declare Function GdipGetImageEncodersSize Lib "gdiplus" (ByRef numEncoders As Long, ByRef size As Long) As Long
-Private Declare Function GdipSetPathGradientWrapMode Lib "gdiplus" (ByVal brush As Long, ByVal wrapMode As Long) As Long
-Private Declare Function GdipAddPathLine2 Lib "gdiplus" (ByVal path As Long, ByVal points As Long, ByVal count As Long) As Long
+Private Declare Function GdipSetPathGradientWrapMode Lib "gdiplus" (ByVal brush As LongPtr, ByVal wrapMode As Long) As Long
+Private Declare Function GdipAddPathLine2 Lib "gdiplus" (ByVal path As LongPtr, ByVal points As LongPtr, ByVal count As Long) As Long
 
 Public Sub Main()
     Dim r As Long, n As Long, a As Long, b As Long
-    Dim h As LongPtr
+    Dim h As LongPtr, p As LongPtr
     Dim buf As String, s As String
     Dim byPos As Boolean
     Dim pe As PROCESSENTRY32W
@@ -147,7 +147,7 @@ Public Sub Main()
 
     ' usp10.h + usp10.lib
     a = 0
-    r = ScriptFreeCache(a)
+    r = ScriptFreeCache(p)
     Debug.Print "USP10=" & r
 
     ' normaliz.lib / ntdll.lib / shfolder.lib
@@ -165,7 +165,7 @@ Public Sub Main()
 
     ' 按名解析：加载器找不到入口点时桩返回 2；真 API 对非法路径返回的是失败的 HRESULT（负数）
     s = "zz:\no\such\item"
-    r = SHCreateItemFromParsingName(StrPtr(s), 0, g, a)
+    r = SHCreateItemFromParsingName(StrPtr(s), 0, g, p)
     Debug.Print "SHBYNAME:" & (r < 0)
 
     ' user32：同一个 Boolean 参数分别走 False / 变量 / True，x86 上高 16 位不干净时
@@ -202,8 +202,8 @@ Public Sub Main()
     h = SysAllocStringByteLen(0, 5)
     SysFreeString h
     Debug.Print "OLEAUT:" & (h <> 0)
-    r = OpenProcessToken(GetCurrentProcess(), 8, a)           ' TOKEN_QUERY
-    n = CloseHandle(a)
+    r = OpenProcessToken(GetCurrentProcess(), 8, p)           ' TOKEN_QUERY
+    n = CloseHandle(p)
     Debug.Print "ADVAPI:" & (r <> 0 And n <> 0)
 
     ' net 族
@@ -217,7 +217,7 @@ End Sub
 
 ' 只钉链接、从不执行的调用（go 恒为 0）：这些 API 要么需要真实对象，要么有副作用。
 Private Sub Never(ByVal go As Long)
-    Dim a As Long, b As Long, p As Long
+    Dim a As Long, b As Long, p As LongPtr
     Dim g As GUID
     Dim pe As PROCESSENTRY32W
     If go = 0 Then Exit Sub
@@ -228,7 +228,7 @@ Private Sub Never(ByVal go As Long)
     a = mciSendStringW(0, 0, 0, 0)
     a = DwmIsCompositionEnabled(a)
     ' gdiplus 五个子文件各一枚
-    a = GdipCreateFromHWND(0, a)
+    a = GdipCreateFromHWND(0, p)
     a = GdipGetFontCollectionFamilyCount(0, a)
     a = GdipGetImageEncodersSize(a, b)
     a = GdipSetPathGradientWrapMode(0, 1)

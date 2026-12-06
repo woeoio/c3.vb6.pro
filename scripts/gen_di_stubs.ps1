@@ -237,6 +237,17 @@ foreach ($s in $order) {
             $ptype = $pt
         }
         if ($ptype -eq '') { $ptype = 'intptr_t' }
+        # 2026-12-07: the caller-side ByVal Long is now int32_t (twinBASIC / VBA7 semantics),
+        # but a stub is ONE definition shared by the whole corpus: the same API may be declared
+        # as LongPtr in another project. Narrowing the stub to int32_t would truncate that
+        # caller's 64-bit argument, and the linker never checks types - it would only crash at
+        # run time. So the stub takes the POINTER-WIDTH slot: by-value int32_t -> intptr_t.
+        #   x86: intptr_t == int32_t, decoration and stack width unchanged;
+        #   x64: 32-bit args are right-justified, so a narrow value in a wide slot is harmless
+        #        (the callee reads the low 32 bits).
+        # Only by-value int32_t: pointer params (int32_t*) and ByVal Boolean (int16_t) are not
+        # touched.
+        if ($ptype -eq 'int32_t') { $ptype = 'intptr_t' }
         # VB6 `As Boolean` (16 位) 在 C3 的原型里是 int16_t, 而 GDI+/Win32 的 BOOL 是 32 位:
         # x86 stdcall 下按 16 位传会把后面的参数整体挪 2 字节 (GdipSetImageAttributesColorMatrix
         # 实测: GDI+ 读到野的 MatrixColor 指针 -> InvalidParameter -> 色矩阵静默不生效)。
@@ -346,9 +357,12 @@ function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$
     $b += '//'
     $b += ('// Family: ' + $family + '   (libs: ' + ($libs -join ', ') + ')   stubs: ' + $stubs)
     $b += '//'
-    $b += '// Each stub reproduces C3''s own generated prototype verbatim (that is the ABI the'
-    $b += '// caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef'
-    $b += '// Long stays int32_t*) and forwards 1:1 to the real API through a function-pointer'
+    $b += '// Each stub reproduces C3''s own generated prototype''s **slot widths** and forwards'
+    $b += '// 1:1 to the real API through a function-pointer cast. ByVal Long is int32_t at the'
+    $b += '// caller (twinBASIC / VBA7 semantics) while ByRef Long stays int32_t*; a by-value'
+    $b += '// integer slot is taken as intptr_t here so that ONE definition serves both the Long'
+    $b += '// and the LongPtr spellings of the same API (x86: same width; x64: narrow values are'
+    $b += '// right-justified, so the callee only reads the low 32 bits). ByVal Single stays float.'
     $b += '// cast. The cast keeps the compiler from complaining about unrelated API parameter'
     $b += '// types while preserving the register/memory passing class of every argument.'
     $b += '//'
