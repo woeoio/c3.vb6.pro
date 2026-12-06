@@ -17891,6 +17891,7 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ParentSink_TakeParent(&((void*){vb6_UC_ParentObject()}));") @(
         "vb6_ParentSink_TakeParent(&vb6_UC_ParentObject());")
 
+    # §56.64 三条归零判据 (C2223 / C2036 / C2197) —— 形状门随之新增 2 行、改动 2 行。
     # §56.64 (C2223 桶): 类数组元素 `arr(i).Field` —— 元素槽是 void*
     # (`VB6_SA_AT(void*, arr, i)`)，字段读直接 `->` 是 C2223
     # 「left of '->' must point to struct/union」。接收者类已由
