@@ -213,9 +213,102 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  vbman-demo:
-    name: vbman demo 执行（全量编译矩阵 + Helloworld HTTP 环回）
+  # 分片: demo 编译按稳定序均分到 4 片并行。每片只编译 + 交回结果 JSON，
+  # 不做基线判定（单片看不到全局基线，判了会误报「基线过期」）。
+  vbman-demo-shard:
+    name: vbman demo 编译分片 ${{ matrix.shard }}/4
     needs: vbman
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      C3_VCVARSALL: ""
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 下载 VBMAN.dll 与 C3.exe（来自 vbman job）
+        uses: actions/download-artifact@v8
+        with:
+          name: vbman-dll
+          path: _dl/
+
+      - name: 归位产物（dll -> vbman\dist\DLL, C3.exe -> .build）
+        run: |
+          New-Item -ItemType Directory -Force -Path tests_github\vbman\dist\DLL, .build | Out-Null
+          $dll = Get-ChildItem _dl -Recurse -Filter VBMAN.dll | Select-Object -First 1
+          $exe = Get-ChildItem _dl -Recurse -Filter C3.exe | Select-Object -First 1
+          if (-not $dll -or -not $exe) { throw "artifact 内容缺失: VBMAN.dll / C3.exe" }
+          Move-Item $dll.FullName tests_github\vbman\dist\DLL\VBMAN.dll -Force
+          Move-Item $exe.FullName .build\C3.exe -Force
+
+      - name: clone vbman 与 vbman-demo（gitcode 匿名 HTTPS, 目录平级）
+        run: |
+          git clone --depth 1 https://gitcode.com/woeoio/vbman.git tests_github/vbman
+          git clone --depth 1 https://gitcode.com/woeoio/vbman-demo.git tests_github/vbman-demo
+
+      - name: 物化 VBMAN.dll 到 demo 期望的各深度路径
+        run: |
+          $dll = "tests_github\vbman\dist\DLL\VBMAN.dll"
+          if (-not (Test-Path $dll)) { throw "VBMAN.dll missing: $dll" }
+          $targets = @(
+            "tests_github\vbman-demo\vbman\dist\DLL",
+            "tests_github\vbman-demo\dist\DLL",
+            "tests_github\vbman-demo\demos\_bin\DLL",
+            "C:\VBMANLIB\_bin\DLL"
+          )
+          foreach ($t in $targets) {
+            New-Item -ItemType Directory -Force -Path $t | Out-Null
+            Copy-Item $dll (Join-Path $t "VBMAN.dll") -Force
+          }
+
+      - name: 编译本片 demo（只编译, 不做基线判定）
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          if (-not $vsPath) { throw "No MSVC install" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          $envLines = & cmd /c "call `"$vcvars`" x86 >nul 2>&1 && set" 2>$null
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+            }
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/run_vbman_demo_matrix.ps1 `
+            -C3Path .build/C3.exe `
+            -DemoRoot tests_github/vbman-demo `
+            -OutRoot output/demos `
+            -ShardIndex ${{ matrix.shard }} `
+            -ShardCount 4 `
+            -SummaryPath output/demo-matrix.shard.md `
+            -ResultJsonPath output/demo-matrix.shard.json
+          $rc = $LASTEXITCODE
+          if (Test-Path output/demo-matrix.shard.md) {
+            Get-Content output/demo-matrix.shard.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+          if ($rc -ne 0) { throw "分片 ${{ matrix.shard }} 编译过程异常 (见 output/demo-matrix.shard.md)" }
+
+      - name: 上传分片结果
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vbman-demo-shard-${{ matrix.shard }}
+          path: |
+            output/demos/**
+            output/demo-matrix.shard.md
+            output/demo-matrix.shard.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  vbman-demo:
+    name: vbman demo 汇总（基线判定 + Helloworld HTTP 环回）
+    needs: [vbman, vbman-demo-shard]
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -266,25 +359,21 @@ jobs:
             Write-Host "materialized: $t"
           }
 
-      - name: 编译全部 demo（矩阵, 基线比对）
+      - name: 下载各分片的编译结果
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vbman-demo-shard-*
+          path: output/shards
+
+      - name: 汇总各分片（矩阵, 基线比对）
         run: |
-          # 覆盖 gitcode vbman-demo/demos 下所有 .vbp: 每个工程独立编译 + 产物存在性断言。
-          # 已知失败清单在 tests/vbman_demo_baseline.json; 只有「新出现的失败」或
-          # 「基线里的工程已消失」才让本步红, 避免历史缺口每天刷红。
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
-          if (-not $vsPath) { throw "No MSVC install" }
-          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
-          $envLines = & cmd /c "call `"$vcvars`" x86 >nul 2>&1 && set" 2>$null
-          foreach ($line in $envLines) {
-            if ($line -match '^([^=]+)=(.*)$') {
-              [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
-            }
-          }
+          # 各分片已各自编译完; 这里只合并读数并做全局基线判定:
+          #   - 不在基线里的失败 / 基线里已消失的工程 -> 退出码 1
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/run_vbman_demo_matrix.ps1 `
             -C3Path .build/C3.exe `
             -DemoRoot tests_github/vbman-demo `
             -OutRoot output/demos `
+            -AggregateFrom output/shards `
             -SummaryPath output/demo-matrix.md `
             -ResultJsonPath output/demo-matrix.json `
             -BaselinePath tests/vbman_demo_baseline.json
@@ -524,6 +613,7 @@ jobs:
           path: |
             output/demo/**
             output/demos/**
+            output/shards/**
             output/demo-matrix.md
             output/demo-matrix.json
             _demo_compile.log

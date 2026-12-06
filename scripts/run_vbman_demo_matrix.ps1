@@ -29,7 +29,12 @@ param(
     [string]$ResultJsonPath = "",
     [string]$BaselinePath = "",
     [int]$TimeoutSeconds = 300,
-    [switch]$Arch64
+    [switch]$Arch64,
+    # 分片: 只编译本片 (ShardIndex in 1..ShardCount); 本片不做基线判定, 判定交给汇总 job
+    [int]$ShardIndex = 1,
+    [int]$ShardCount = 1,
+    # 汇总: 读各分片交回的 JSON, 合并后统一做基线判定 (此时不编译)
+    [string]$AggregateFrom = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +58,19 @@ $vbps = Get-ChildItem -Path $demoRootFull -Recurse -File |
 
 if (-not $vbps -or $vbps.Count -eq 0) { throw "在 $demoRootFull 下没找到任何 .vbp" }
 
+# 分片: 按**稳定序** (FullName 排序后的下标) 取模, 同一份清单在 N 片里不重不漏。
+if ($ShardCount -lt 1) { throw "ShardCount 必须 >= 1" }
+if ($ShardIndex -lt 1 -or $ShardIndex -gt $ShardCount) { throw "ShardIndex 必须在 1..ShardCount" }
+if ($ShardCount -gt 1) {
+    $allVbps = @($vbps)
+    $picked = @(for ($i = 0; $i -lt $allVbps.Count; $i++) {
+            if (($i % $ShardCount) -eq ($ShardIndex - 1)) { $allVbps[$i] }
+        })
+    $vbps = @($picked)
+    Write-Host ("分片 {0}/{1}: {2}/{3} 个工程" -f $ShardIndex, $ShardCount, $vbps.Count, $allVbps.Count)
+    if ($vbps.Count -eq 0) { throw "本片没有任何工程 (ShardCount 过大?)" }
+}
+
 $baseline = $null
 if ($BaselinePath -ne "" -and (Test-Path $BaselinePath)) {
     $baseline = Get-Content -Raw -Encoding UTF8 $BaselinePath | ConvertFrom-Json
@@ -67,8 +85,37 @@ if ($baseline -and $baseline.knownFailures) {
 }
 
 $results = New-Object System.Collections.Generic.List[object]
+if ($AggregateFrom -ne "") {
+    # 汇总模式: 只读各分片的 ResultJson, 不再编译。重复 demo 直接判错 (说明分片清单漂了)。
+    $aggRoot = Resolve-FullPath $AggregateFrom
+    if (-not (Test-Path $aggRoot)) { throw "AggregateFrom 不存在: $aggRoot" }
+    $parts = @(Get-ChildItem -Path $aggRoot -Recurse -Filter '*.json' -File | Sort-Object FullName)
+    if ($parts.Count -eq 0) { throw "AggregateFrom 下没有分片 JSON: $aggRoot" }
+    $seenDemo = @{}
+    foreach ($p in $parts) {
+        $j = Get-Content -Raw -Encoding UTF8 $p.FullName | ConvertFrom-Json
+        foreach ($r in @($j.results)) {
+            if ($null -eq $r) { continue }
+            $dn = [string]$r.demo
+            if ($seenDemo.ContainsKey($dn)) { throw ("分片之间重复的 demo: " + $dn) }
+            $seenDemo[$dn] = $true
+            $results.Add([pscustomobject]@{
+                    Demo     = $dn
+                    Passed   = [bool]$r.passed
+                    Exit     = [int]$r.exit
+                    Timeout  = [bool]$r.timeout
+                    Seconds  = [double]$r.seconds
+                    Exe      = [bool]$r.exe
+                    Baseline = [bool]$r.baseline
+                    Error    = [string]$r.error
+                }) | Out-Null
+        }
+    }
+    Write-Host ("汇总 {0} 份分片 -> {1} 个工程" -f $parts.Count, $results.Count)
+}
 $index = 0
 foreach ($vbp in $vbps) {
+    if ($AggregateFrom -ne "") { break }
     $index++
     $rel = $vbp.FullName.Substring($demoRootFull.Length).TrimStart('\', '/')
     $rel = $rel -replace '/', '\'
@@ -205,6 +252,12 @@ if ($ResultJsonPath -ne "") {
 }
 
 Write-Host ("`n通过 {0}/{1}; 失败 {2}; 回归 {3}" -f $passedCount, $results.Count, $failed.Count, $regressions.Count)
+
+# 分片 job 只负责编译与交回读数; 基线判定 (回归/过期) 只在汇总 job 做。
+if ($ShardCount -gt 1) {
+    Write-Host "分片模式: 本片不做基线判定"
+    exit 0
+}
 
 if ($regressions.Count -gt 0) {
     Write-Host "回归 demo:"
