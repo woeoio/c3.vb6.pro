@@ -1890,7 +1890,11 @@ vb6_VARIANT vb6_VariantArrayGet(vb6_VARIANT* v, int32_t index) {
      * vb6_ComVariantOuts 的调用点早已归一化, 这里兜住没走那条路站点:
      * 不归一化就会把真 SAFEARRAY 当描述符读 (魔数位当字段 = 垃圾下界)。 */
     if (vb6_SlotHasRealSafeArray(v)) vb6_VariantNormalizeComSlot(v);
-    if (!v->parray) { vb6_VariantArrayRaiseUnalloc(); return result; }
+    /* 账 §11.271 (PD 冒烟刀): 未分配数组的**占位描述符** (cDims==0, 见 vb6rtl_array.c 的
+       vb6_SaUninitPlaceholder) 与 parray==NULL 同口径: 读一格报 9。占位描述符的
+       lBound/uBound/data 全为 0, 旧判据只问 NULL 就会把 r(0) 读成「界内」 ⇒ 静默答 Empty,
+       而真机 `Dim a(): r = a: ? r(0)` 是 **9** (tests/b202_variant_subscript 的 V10)。 */
+    if (!v->parray || v->parray->cDims == 0) { vb6_VariantArrayRaiseUnalloc(); return result; }
     vb6_SafeArray1D* arr = v->parray;
     if (index < arr->lBound || index > arr->uBound) { vb6_VariantArrayRaiseOOB(); return result; }
     return vb6_VariantElemFromSlotData(arr->data, index - arr->lBound, arr->elemType);
@@ -1908,7 +1912,7 @@ vb6_VARIANT vb6_VariantArrayGetND(vb6_VARIANT* v, int32_t rank, ...) {
     if (rank < 1 || rank > 16) { vb6_VariantArrayRaiseNotArray(); return result; }
     /* 富贵竹 FIX-011 惰性兜底: 与一维那条同口径 (真 SAFEARRAY 先归一化再读)。 */
     if (vb6_SlotHasRealSafeArray(v)) vb6_VariantNormalizeComSlot(v);
-    if (!v->parray) { vb6_VariantArrayRaiseUnalloc(); return result; }
+    if (!v->parray || v->parray->cDims == 0) { vb6_VariantArrayRaiseUnalloc(); return result; }
     vb6_SafeArrayND* nd = (vb6_SafeArrayND*)v->parray;
     int32_t idx[16];
     va_list ap;
@@ -1934,7 +1938,7 @@ vb6_VARIANT vb6_VariantArrayGetND(vb6_VARIANT* v, int32_t rank, ...) {
 void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...) {
     if (!v) return;
     if (!(v->vt & vb6_vtArray)) { vb6_VariantArrayRaiseNotArray(); return; }
-    if (!v->parray) { vb6_VariantArrayRaiseUnalloc(); return; }
+    if (!v->parray || v->parray->cDims == 0) { vb6_VariantArrayRaiseUnalloc(); return; }
     if (rank < 1 || rank > 16) { vb6_VariantArrayRaiseNotArray(); return; }
     vb6_SafeArrayND* nd = (vb6_SafeArrayND*)v->parray;
     if (nd->elemType != vb6_sa_variant) return;   /* 与一维那条同口径: 只有 Variant 数组可写 */
@@ -1959,7 +1963,7 @@ void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...) {
 void vb6_VariantArraySet(vb6_VARIANT* v, int32_t index, vb6_VARIANT val) {
     if (!v) return;
     if (!(v->vt & vb6_vtArray)) { vb6_VariantArrayRaiseNotArray(); return; }
-    if (!v->parray) { vb6_VariantArrayRaiseUnalloc(); return; }
+    if (!v->parray || v->parray->cDims == 0) { vb6_VariantArrayRaiseUnalloc(); return; }
     vb6_SafeArray1D* arr = v->parray;
     if (index < arr->lBound || index > arr->uBound) { vb6_VariantArrayRaiseOOB(); return; }
     int32_t off = index - arr->lBound;
