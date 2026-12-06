@@ -860,15 +860,6 @@
             std::string gtyp102 = "int32_t";
             if (i < calleeParams.size()) {
                 gtyp102 = mapType(calleeParams[i].type);
-                // Declare 的 ByVal Long / LongPtr 形参在 extern 里是 intptr_t (Fix 081e, 与
-                // makeParamCType 同口径)。临时量若仍按 VB 的 Long 定成 int32_t, x64 上
-                // StrPtr() / VarPtr() 交来的 64 位指针在这里就被截成 32 位 —— 调用照发,
-                // API 一解引用就是访问违例 (实测 `GetTempPathW 260, StrPtr(buf)` 当语句调用)。
-                // 函数上下文的实参是内联求值, 直接管到形参类型上, 不经过这里。
-                if (calleeIsDeclare && calleeParams[i].isByVal && gtyp102 == "int32_t") {
-                    const std::string refLow = Symbol::toLower(calleeParams[i].typeRefName);
-                    if (refLow == "long" || refLow == "longptr") gtyp102 = "intptr_t";
-                }
             } else if (i < node.positional.size() && node.positional[i]) {
                 gtyp102 = mapType(inferExprType(*node.positional[i]));
             }

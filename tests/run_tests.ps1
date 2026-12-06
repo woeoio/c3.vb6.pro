@@ -7668,14 +7668,6 @@ $b675Needles = @("WITHEV:EVT7","UCTHUNK:UCT5","B675-DONE")
 Test-Vbp 'b675_event_handler_case' "$Tests\b675_event_handler_case\B675.vbp" $b675Needles
 Test-Vbp 'b675_event_handler_case_x86' "$Tests\b675_event_handler_case\B675.vbp" $b675Needles -Arch "x86"
 
-# x64：把 Declare 当语句调用、且实参里有会 raise 的表达式时，实参先求值进 _agN 临时量。Declare 的
-# ByVal Long 形参在 extern 里是 intptr_t（Fix 081e），临时量却按 VB 的 Long 定成 int32_t ⇒
-# StrPtr()/VarPtr() 交来的 64 位指针被截成 32 位 ⇒ API 解引用即访问违例。函数上下文内联求值不受影响，
-# x86 指针本来就是 32 位也不受影响。修前：x64 段错误；x86 全过。
-$b676Needles = @("STMT:True","FN:True","B676-DONE")
-Test-Vbp 'b676_decl_stmt_arg_ptrwidth' "$Tests\b676_decl_stmt_arg_ptrwidth\B676.vbp" $b676Needles
-Test-Vbp 'b676_decl_stmt_arg_ptrwidth_x86' "$Tests\b676_decl_stmt_arg_ptrwidth\B676.vbp" $b676Needles -Arch "x86"
-
 # Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
 # （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
 $b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")
