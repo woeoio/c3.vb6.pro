@@ -1,7 +1,7 @@
 # vbmanhandoff —— VBMAN / C3 进度交接
 
 > 用途：新会话开工前先读这一份，不用回翻长会话。
-> 最后更新：2026-12-06（第 406 格：裸控件 ListBox.AddItem 的 Variant 实参折 BSTR）
+> 最后更新：2026-12-06（第 407 格：FileAttr 可选参 / Currency 事件形参 / Format 的 Variant 首参）
 
 ---
 
@@ -266,3 +266,4 @@ create2=OK           ok=9                 end
 | 2026-12-05 | 第404格：DLL 桩数组形参取槽不重转 + `unsigned char*` 装箱档 + Byte 比较补 `VT_UI1`（`findbyte=OK`、`typedarr=OK`，`ok=18`）；接收方向补 `vb6_ArrayAssignFromComResult`；新增 `check_dll_array_param_dispatch.ps1`（R1-R7） |
 | 2026-12-05 | 第405格：Variant 值当接收者的晚绑定续链（`ctx.Request.QueryString` 一族 C2039）；夹具 `b645_variant_member_chain`；`scripts/run_vbman_demo_matrix.ps1` + `tests/vbman_demo_baseline.json` 把 gitcode vbman-demo 全部 49 个工程纳入 CI（每日 02:00 UTC），本机基线通过 35 |
 | 2026-12-06 | 第406格：裸控件 `List.AddItem <Variant>` 与 With 路径同口径折 BSTR（json3/json5 的 C2172）；夹具 `b646_list_additem_variant`（修前红/修后 x64·x86 绿） |
+| 2026-12-06 | 第407格：`FileAttr` 补可选参缺省、Currency/Date 事件形参走 `vb6_VariantToDouble`、`Format(<Variant 表达式>)` 不再二次装箱；夹具 `b667`/`b668`；`ZipArchive\basic` 转绿，`vbzip` 只剩链接缺桩 |

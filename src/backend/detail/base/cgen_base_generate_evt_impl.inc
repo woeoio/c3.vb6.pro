@@ -109,6 +109,12 @@
                         c_.emitLine(pName + " = (args[" + idx + "].vt == VT_BOOL) ? (V_I4(&args[" + idx + "]) != 0) : 0;");
                     } else if (evtParams[pi].type == Vb6Type::Single || evtParams[pi].type == Vb6Type::Double) {
                         c_.emitLine(pName + " = (" + pType + ")V_R8(&args[" + idx + "]);");
+                    } else if (evtParams[pi].type == Vb6Type::Currency
+                               || evtParams[pi].type == Vb6Type::Date) {
+                        // Currency/Date 在 C 侧都是 double（值语义），但事件实参是 COM VARIANT。
+                        // 落到下面 Variant 兜底会直接赋 vb6_VARIANT ⇒ C2440（无法转换为 double）。
+                        // vb6_VariantToDouble 已按 vtCurrency(/10000) / vtDate(序列值) 两档收口。
+                        c_.emitLine(pName + " = vb6_VariantToDouble(vb6_VariantFromStackVARIANT(&args[" + idx + "]));");
                     } else {
                         // Variant: 转换COM VARIANT → vb6_VARIANT (栈上, 不释放)
                         c_.emitLine(pName + " = vb6_VariantFromStackVARIANT(&args[" + idx + "]);");

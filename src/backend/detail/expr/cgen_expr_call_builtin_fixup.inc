@@ -370,6 +370,10 @@
     static const char* const kOD_IRR[]         = { nullptr, "0.1" };
     static const char* const kOD_Dir[]         = { "NULL", "0" };
     static const char* const kOD_CurDir[]      = { "NULL" };
+    // VB6 `FileAttr(filenumber[, returntype])` —— returntype 缺省 = 1 (vbFileSystem，
+    // 返回打开模式)。RTL 出口是 2 参固定签名 vb6_FileAttr(int32_t,int32_t)，
+    // 单参调用直发则 cl C2198「参数太少」(vbman-demo 的 ZipArchive\vbzip 就死在这)。
+    static const char* const kOD_FileAttr[]    = { nullptr, "1" };
     static const char* const kOD_LoadPicEx[]   = { "NULL" };
 static const char* const kOD_Rnd[]         = { "0" };        // VB6 无参 Rnd = 取下一个数
 static const char* const kOD_Randomize[]   = { "0.0" };
@@ -426,6 +430,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_IRR",             kOD_IRR,         sizeof(kOD_IRR) / sizeof(kOD_IRR[0]),                 false },
         { "vb6_Dir",             kOD_Dir,         sizeof(kOD_Dir) / sizeof(kOD_Dir[0]),                 false },
         { "vb6_CurDir",          kOD_CurDir,      sizeof(kOD_CurDir) / sizeof(kOD_CurDir[0]),           false },
+        { "vb6_FileAttr",        kOD_FileAttr,    sizeof(kOD_FileAttr) / sizeof(kOD_FileAttr[0]),     false },
         { "vb6_LoadPictureEx",   kOD_LoadPicEx,   sizeof(kOD_LoadPicEx) / sizeof(kOD_LoadPicEx[0]),     false },
         { "vb6_Rnd",             kOD_Rnd,         sizeof(kOD_Rnd) / sizeof(kOD_Rnd[0]),                 false },
         { "vb6_Randomize",       kOD_Randomize,   sizeof(kOD_Randomize) / sizeof(kOD_Randomize[0]),     false },

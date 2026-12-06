@@ -7627,6 +7627,18 @@ Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.
 # 只做真编译（窗体 GUI 不跑产物）。
 Test-Compile 'b646_list_additem_variant' "$Tests\b646_list_additem_variant\B646.vbp"
 
+# Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
+# （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
+$b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")
+Test-Vbp 'b667_format_variant_arg' "$Tests\b667_format_variant_arg\B667.vbp" $b667Needles
+Test-Vbp 'b667_format_variant_arg_x86' "$Tests\b667_format_variant_arg\B667.vbp" $b667Needles -Arch "x86"
+
+# VB6 `FileAttr(filenumber[, returntype])`：returntype 缺省 = 1（vbFileSystem）。
+# RTL 是 2 参固定签名，单参调用直发就是 cl C2198（修前 vbzip 死在这）。
+$b668Needles = @("FA1=[2]","FA2=[2]","B668-DONE")
+Test-Vbp 'b668_fileattr_default' "$Tests\b668_fileattr_default\B668.vbp" $b668Needles
+Test-Vbp 'b668_fileattr_default_x86' "$Tests\b668_fileattr_default\B668.vbp" $b668Needles -Arch "x86"
+
 # 账 §56.40: With 块里 `.Add (2 + 3) \ 2` 要按「实参 = (2+3)\2 = 2」发码。
 # 修前该形状在 parseLabelOrAssignmentOrCall 里越界读 WithMemberExpr->object ⇒
 # 0xC0000005 (PD 整编即崩, 探针 run 47525956053); 本夹具先保证不再崩, 再核对值。
