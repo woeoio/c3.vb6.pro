@@ -2182,6 +2182,10 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     //   cExprIsVariant       表达式已经是槽
     bool isArrayCarrierArgName(const std::string& lowerName,
                                const std::string& cExpr) const;
+    // 账 #305 §B161 (PD 冒烟刀): 实参文本是**本类字段数组** `me-><字段>` 且声明档是动态
+    // 数组时答 true 并带出元素档。类字段不进 knownArrays_ (结构体字段那一腿直接发 h_,
+    // 不走 visit(VariableDecl) 的注册)，故这里问 resolveMemberArrayDecl (与分配/访问同一枚出口)。
+    bool classFieldArrayArgElem(const std::string& cExpr, Vb6Type* elemOut) const;
     // 账 #305 §B164 (第二百五十三刀): ByRef 形参 ← 「形参那一档的确切数组元素」时直递那一格的地址
     // (写成 (&(元素)) 而非复合字面量副本)。答不出 = 空串 = 调用方保持原样。两位消费者 (位置实参站 /
     // 命名实参站) 问同一位主人, 判据 = 宏名 + 元素档逐字等于 mapType(形参档) + 整枚文本就是那个宏。

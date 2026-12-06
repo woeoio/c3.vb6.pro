@@ -5067,6 +5067,12 @@ if ($Category -in @("all", "run", "bas")) {
     # b667: 未初始化数组装箱成 ByRef Variant 后仍可被 VB_Hacks.IsArrayInitialized 探测
     # (parray 非空且首 4 字节为 0; 回写后数组仍可 ReDim)。PD x86 启动崩溃的真机复现。
     Add-BasTest "test_uninit_arr_variant" "$Tests\b667_uninit_arr_variant\ModBox.bas" @("init=False", "ub=1 v0=5", "init2=True")
+# b675: **类字段数组**作 ByRef Variant 实参 (PhotoDemon pdDIB.m_SuspensionBuffer 那一形)。
+# 修前 Fix 113j 按元素档装箱 ⇒ `.lVal=(int32_t)(me->m_Buf)`; x86 上 parray 槽 = 被截断的
+# 字段指针, 字段为 NULL 时就是 0 ⇒ 被调方 GetMem4(0) 直接 AV (PD 启动崩)。
+$b675Needles = @("init=False", "ub=1 v0=5", "init2=True", "B675-DONE")
+Test-Vbp 'b675_clsfield_arr_variant' "$Tests\b675_clsfield_arr_variant\b675.vbp" $b675Needles
+Test-Vbp 'b675_clsfield_arr_variant_x86' "$Tests\b675_clsfield_arr_variant\b675.vbp" $b675Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里

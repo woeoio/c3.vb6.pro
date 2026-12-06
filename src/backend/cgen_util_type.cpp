@@ -2598,6 +2598,30 @@ bool CCodeGen::isArrayCarrierArgName(const std::string& lowerName,
     return true;
 }
 
+// 账 #305 §B161 (PD 冒烟刀): 「这枚实参是不是**本类字段数组**」—— `me-><字段>` 且声明档是
+// 动态数组。为什么不能交给 isArrayCarrierArgName: 类成员的结构体字段由
+// cgen_base_generate_c_open.inc 直接从 structFieldDecls 发，**不经过** visit(VariableDecl)
+// 那段注册，所以 knownArrays_ 里根本没有它。实测 pdDIB.m_SuspensionBuffer (Private …() As Byte)
+// 作 `VBHacks.IsArrayInitialized(m_SuspensionBuffer)` 的实参时判据落空，于是装箱被按标量发成
+// `(&(vb6_VARIANT){.vt=VT_I4, .lVal=(int32_t)(me->m_SuspensionBuffer)})` —— x86 上 parray 槽
+// = 被截断的字段指针，字段为 NULL 时就是 0 ⇒ 被调方 GetMem4(0) 直接 AV (PhotoDemon 启动崩)。
+// 元素档问 resolveMemberArrayDecl (与分配侧 / 访问侧 / ReDim 同一枚出口)，不另答一份。
+bool CCodeGen::classFieldArrayArgElem(const std::string& cExpr, Vb6Type* elemOut) const {
+    static const char kMePrefix[] = "me->";
+    const size_t kMeLen = sizeof(kMePrefix) - 1;
+    if (cExpr.size() <= kMeLen || cExpr.compare(0, kMeLen, kMePrefix) != 0) return false;
+    const std::string mem = cExpr.substr(kMeLen);
+    if (mem.empty()) return false;
+    for (size_t i = 0; i < mem.size(); ++i) {
+        const unsigned char ch = (unsigned char)mem[i];
+        if (!(std::isalnum(ch) || ch == '_')) return false;   // 只要裸字段名，成员链不接
+    }
+    MemberArrayDecl mad;
+    if (!resolveMemberArrayDecl(std::string(), moduleName_, mem, mad)) return false;
+    if (elemOut) *elemOut = mad.elemType;
+    return true;
+}
+
 // 账 #305 §B164 (第二百五十三刀): 「这一枚实参文本是不是『形参那一档的确切元素左值』」收成一处。
 // `VB6_SA_AT(<T>, arr, i)` / `VB6_SA_ND_AT2(<T>, arr, i, j)` 展开就是 `(*(T*)元素指针)` ——
 // 元素**自己**是可寻址左值, 该把那一格的地址交出去。在这一问存在之前, 本仓只认「元素后面还挂

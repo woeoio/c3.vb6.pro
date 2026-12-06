@@ -1,0 +1,6 @@
+Type=Exe
+Class=ClsDib; ClsDib.cls
+Module=VBHacks; VBHacks.bas
+Startup="Sub Main"
+Name="b675_clsfield_arr_variant"
+ExeName32="b675.exe"

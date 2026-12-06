@@ -751,7 +751,32 @@
             && argVal.back() == ')') {
             Vb6Type argT113j = inferExprType(*node.positional[i]);
             std::string inner113j = argVal.substr(2, argVal.size() - 3);
-            if (argT113j == Vb6Type::String) {
+            // 账 #305 §B161 (PD 冒烟刀): 实参是**数组载体**时不能按元素档装箱。
+            // 本条 113j 原来照 inferExprType 分档，而它对**类字段数组** (`me->m_X`) 答的是
+            // Long (未知成员缺省) ⇒ 发 `.vt=VT_I4, .lVal=(int32_t)(me->m_X)`：x86 上 parray 槽
+            // (偏移 8) 就是被截断的字段指针，字段为 NULL 时是 0 ⇒ 被调方
+            // `GetMem4 VarPtr(arr)+8` 取到 0、第二次 GetMem4(0) 直接 AV。实测 PhotoDemon
+            // 启动: 0xC0000005 @ vb6_di_GetMem4 ← VBHacks_IsArrayInitialized ← pdDIB_SuspendDIB
+            // (m_SuspensionBuffer 是 Private …() As Byte)。数组走带声明元素档那一口 + 回写。
+            Vb6Type elem113j = Vb6Type::Variant;
+            std::string innerLs113j = inner113j;
+            std::transform(innerLs113j.begin(), innerLs113j.end(), innerLs113j.begin(), ::tolower);
+            std::string keyLs113j = innerLs113j;
+            if (keyLs113j.compare(0, 4, "me->") == 0) keyLs113j = keyLs113j.substr(4);
+            bool isArr113j = classFieldArrayArgElem(inner113j, &elem113j);
+            if (!isArr113j && isArrayCarrierArgName(keyLs113j, inner113j)) {
+                isArr113j = true;
+                elem113j = resolveReDimElemType(keyLs113j, nullptr);
+            }
+            if (isArr113j) {
+                std::string tmpArr113j = "_vb6_arrarg_" + std::to_string(ansiCounter_++);
+                c_.emitLine("vb6_VARIANT " + tmpArr113j + " = vb6_VariantArrayTyped("
+                            + inner113j + ", " + mapSaElemType(elem113j)
+                            + ");  /* 账 §B161: ByRef Variant 数组实参装箱 (类字段/载体) */");
+                c_.addPostLine("vb6_VariantArrayWriteBack(&" + tmpArr113j + ", &" + inner113j
+                               + ");  /* 账 §B161 补: ByRef Variant 数组实参回写 */");
+                argVal = "&" + tmpArr113j;
+            } else if (argT113j == Vb6Type::String) {
                 argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + inner113j + "})";
             } else if (argT113j == Vb6Type::Long || argT113j == Vb6Type::Integer
                        || argT113j == Vb6Type::Byte) {
