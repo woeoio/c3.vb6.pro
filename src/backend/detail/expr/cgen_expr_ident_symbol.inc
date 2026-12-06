@@ -142,13 +142,7 @@
             // "vb6_hwnd_" + 名，对 WithEvents 控件变量 (C 侧是持有 HWND 的变量本身) 与
             // ListView 槽变量 / ImageList (vb6_com_<名>) 那几档会发出 C 里不存在的名字；
             // Set 的右值现在也走这道闸，那一形的暴露面就是这几档。
-            if (suppressDefaultProp_
-                // 没有可折默认属性的设计期控件（ListView 等）：VB6 在值/实参位交的是
-                // **控件对象本身**。此前落到 Variable 分支发原名，生成 C 里就是裸
-                // `ListView1`（vbman-demo Csv\csv1 的 `ShowTo ListView1` ⇒ C2065）。
-                // 只认真控件名；App 之类内建 Object 不在此列。
-                || (knownFormControls_.count(lower)
-                    && !ctrlDefaultPropOf(lower).folds)) {
+            if (suppressDefaultProp_) {
                 lastExpr_ = ctrlObjectRefExpr(lower, cName);
                 return;
             }
@@ -167,6 +161,15 @@
                     // 读数发码收在 ctrlDefaultReadExpr（控件数组元素那一档共用同一出口）。
                     lastExpr_ = ctrlDefaultReadExpr(lower, makeCtrlHwndArg(lower, fold256.ctrlType));
                 }
+                return;
+            }
+            // 没有可折默认属性的设计期控件（ListView 等）：VB6 在值/实参位交的是
+            // **控件对象本身**。此前落到 Variable 分支发原名，生成 C 里就是裸
+            // `ListView1`（vbman-demo Csv\csv1 的 `ShowTo ListView1` ⇒ C2065）。
+            // 只认真控件名；App 之类内建 Object 不在此列。ctrlDefaultPropOf 的调用
+            // 点计数被 ctrl_prop_type_authority 哨兵钉为恰好 1 次，故复用 fold256。
+            if (knownFormControls_.count(lower) || knownWithEventsCtrlVars_.count(lower)) {
+                lastExpr_ = ctrlObjectRefExpr(lower, cName);
                 return;
             }
         }
