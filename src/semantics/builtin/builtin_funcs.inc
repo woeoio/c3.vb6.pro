@@ -198,9 +198,9 @@
     addBuiltinFunc("SetAttr", Vb6Type::Void);
     addBuiltinFuncWithParams("Seek", Vb6Type::Long, {{"filenumber", Vb6Type::Long, true, false}});
     addBuiltinFuncWithParams("FileLen", Vb6Type::Long, {{"pathname", Vb6Type::String, true, false}});
-    // FileAttr(filenumber, attribute) — 2 个 ByRefLong 参数
+    // FileAttr(filenumber[, attribute]) — attribute 是可选的（缺省 1 = vbFileSystem）
     addBuiltinFuncWithParams("FileAttr", Vb6Type::Long,
-        {{"filenumber", Vb6Type::Long, true, false}, {"attribute", Vb6Type::Long, true, false}});
+        {{"filenumber", Vb6Type::Long, true, false}, {"attribute", Vb6Type::Long, true, true}});
     addBuiltinFuncWithParams("FileDateTime", Vb6Type::Date, {{"pathname", Vb6Type::String, true, false}});
     addBuiltinFuncWithParams("Dir", Vb6Type::String,
         {{"pathname", Vb6Type::String, true, false}, {"attributes", Vb6Type::Long, true, true}});
