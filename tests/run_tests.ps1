@@ -7627,6 +7627,11 @@ Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.
 # 只做真编译（窗体 GUI 不跑产物）。
 Test-Compile 'b646_list_additem_variant' "$Tests\b646_list_additem_variant\B646.vbp"
 
+# 设计期控件没有可折默认属性时（ListView 等），裸标识符在值/实参位交的必须是控件
+# 对象本身；修前落到 Variable 分支发原名，生成 C 里就是裸 `ListView1` ⇒ C2065
+# （vbman-demo Csv\csv1 的 `ShowTo ListView1`）。只做编译（GUI 不跑）。
+Test-Compile 'b670_ctrl_no_default_prop' "$Tests\b670_ctrl_no_default_prop\B670.vbp"
+
 # Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
 # （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
 $b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")
