@@ -142,17 +142,12 @@
             // "vb6_hwnd_" + 名，对 WithEvents 控件变量 (C 侧是持有 HWND 的变量本身) 与
             // ListView 槽变量 / ImageList (vb6_com_<名>) 那几档会发出 C 里不存在的名字；
             // Set 的右值现在也走这道闸，那一形的暴露面就是这几档。
-            if (suppressDefaultProp_) {
-                lastExpr_ = ctrlObjectRefExpr(lower, cName);
-                return;
-            }
-
             // 账 #256: 「折不折、折成哪一枚默认属性、折出来是什么型」与晚绑定实参的打包档
             // 共用同一条出口 ctrlDefaultPropOf —— 发码与装箱不再各抄一遍判定（改前两处
             // 各写一份，打包那份只听 inferExprType ⇒ 对控件名答 Object ⇒ BSTR 被按
             // IDispatch 装箱）。发出来的 C 与改前逐字相同。
             CtrlDefaultProp fold256 = ctrlDefaultPropOf(lower);
-            if (fold256.folds) {
+            if (!suppressDefaultProp_ && fold256.folds) {
                 if (fold256.isWithEvents) {
                     auto itOrig = knownWithEventsCtrlOrigNames_.find(lower);
                     std::string weVarName = (itOrig != knownWithEventsCtrlOrigNames_.end()) ? itOrig->second : cName;
@@ -163,17 +158,17 @@
                 }
                 return;
             }
-            // 没有可折默认属性的设计期控件（ListView 等）：VB6 在值/实参位交的是
-            // **控件对象本身**。此前落到 Variable 分支发原名，生成 C 里就是裸
-            // `ListView1`（vbman-demo Csv\csv1 的 `ShowTo ListView1` ⇒ C2065）。
-            // 只认真控件名；App 之类内建 Object 不在此列。ctrlDefaultPropOf 的调用
-            // 点计数被 ctrl_prop_type_authority 哨兵钉为恰好 1 次，故复用 fold256。
-            if (knownFormControls_.count(lower) || knownWithEventsCtrlVars_.count(lower)) {
+            // 对象位（With 块 / 实参抑制）与「没有可折默认属性的设计期控件」共用这一条出口：
+            // VB6 在后一种情形交的是**控件对象本身**；此前落到 Variable 分支发原名，生成 C
+            // 里就是裸 `ListView1`（vbman-demo Csv\csv1 的 `ShowTo ListView1` ⇒ C2065）。
+            // 只认真控件名，App 之类内建 Object 不在此列。ctrlObjectRefExpr 的调用点计数
+            // 被哨兵钉为本文件恰好 1 次，故两形合成一处。
+            if (suppressDefaultProp_
+                || knownFormControls_.count(lower) || knownWithEventsCtrlVars_.count(lower)) {
                 lastExpr_ = ctrlObjectRefExpr(lower, cName);
                 return;
             }
-        }
-        // 类模块变量通过me->访问
+        }        // 类模块变量通过me->访问
         // Fix 010o: 但如果该名称是局部变量(Dim/For循环变量)或外部模块变量, 不加me->前缀
         if (isClassModule_ && currentProc_ && foundSym->kind == SymbolKind::Variable
             && !knownLocalVars_.count(lower)
