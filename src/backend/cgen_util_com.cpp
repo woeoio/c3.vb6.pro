@@ -1808,7 +1808,9 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
     // 「实参不是指针」(cCsv.c:110 实测: `Columns.Add , , , HeadTitleWidth(ii)`,
     // 而 `HeadTitleWidth(ii)` 是工程类 Property Get 交回的 Variant)。
     // 判据问既有唯一出口 isVariantSlot —— 不另立名单; 只接手“对象位”这一档。
-    if (packFn == "vb6_ComPackObject" && (isVarValue || isVariantSlot(expr, nullptr))) {
+    // 第413格: 带 AST 再问一次 —— `(*Dat)` (ByRef Variant 形参的解引用) 在文本上
+    // 认不出是槽, 于是 C2172「实参不是指针」(MiddleWare\client 的 cJson.c:78)。
+    if (packFn == "vb6_ComPackObject" && (isVarValue || isVariantSlot(expr, static_cast<const Expr*>(argAst)))) {
         return "vb6_ComPackObject(vb6_VariantToObjectVal(" + expr + "))";
     }
     // 第395格: 晚绑定**对象出口**当实参 —— 方法实际答 BSTR 时它交 NULL。实测

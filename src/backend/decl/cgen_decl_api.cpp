@@ -176,6 +176,13 @@ void CCodeGen::visit(DeclareDecl& node) {
     // #pragma comment(lib, ...) 会 LNK1104 "无法打开文件". 实际符号由
     // vb6_di_ 转发桩实现 (vb6_di_stubs.c), 无需导入库 → 不生成 pragma.
     if (libLower == "hhctrl.ocx") isNoImportLib = true;
+    // 第413格: `Lib "libc.dylib"` / `Lib "x.so"` —— 非 Windows 库名。本机不可能有导入库,
+    // 旧码盲拼 "libc.dylib.lib" ⇒ LNK1104。VB6 对它的语义也只是**首次调用**时 LoadLibrary,
+    // 失败报错误 48 —— 所以这里不发 pragma、不进桩生成家族, 就地发一枚每 TU 一份 (static)
+    // 的动态转发壳。
+    bool isUnixLib = false;
+    if (libLower.size() > 6 && libLower.compare(libLower.size() - 6, 6, ".dylib") == 0) isUnixLib = true;
+    if (libLower.size() > 3 && libLower.compare(libLower.size() - 3, 3, ".so") == 0) isUnixLib = true;
     // olepro32.dll 是 32 位遗留库, SDK 只在 x86 目录提供 olepro32.lib (x64 SDK 无);
     // 而 OleCreatePictureIndirect / OleLoadPicture 等实际由 oleaut32.dll 在 x86/x64 上导出,
     // 故把 olepro32 的链接映射到 oleaut32, 保证 32/64 位都能链接。
@@ -191,7 +198,7 @@ void CCodeGen::visit(DeclareDecl& node) {
     }
     // ai/024 T02: 静态路**不**发 pragma (见上方 isStaticDecl 注释之二)。
     // olepro32→oleaut32 的重映射只对动态导入库有意义, 静态路自然也不适用。
-    if (!isVb6RuntimeLib && !isNoImportLib && !isStaticDecl) {
+    if (!isVb6RuntimeLib && !isNoImportLib && !isStaticDecl && !isUnixLib) {
         c_.emitLine("#pragma comment(lib, \"" + libForLink + ".lib\")");
     }
 
@@ -322,7 +329,7 @@ void CCodeGen::visit(DeclareDecl& node) {
     // libName 已去引号、去 .dll 后缀 (见上文), 无 Lib 时为空串, 生成器按 unknown 处理。
     // ai/024 T02: 静态路不发这个标记 —— 那会让桩生成器把一个项目自带的归档当成
     // 新的 DLL 家族去产出 vb6_di_* 桩, 而静态路根本不走桩。
-    if (!isStaticDecl) {
+    if (!isStaticDecl && !isUnixLib) {
         h_.emitLine("/* vb6_di_lib: " + libName + " */");
     }
 
@@ -341,7 +348,49 @@ void CCodeGen::visit(DeclareDecl& node) {
     // extern and provide forwarding stubs in vb6rtl.c that bridge vb6_di_Xxx → real API.
     // ai/024 T02: 静态路这条 extern 就是**真实归档符号**本身, 无桩可桥 —— 引用符号
     // 由编译器按 callConv 生成 (x86 stdcall 得 `_MyAdd@16`), 与归档成员名一致即解析成功。
+    if (isUnixLib) {
+        // params 形如 "BSTR a, intptr_t b" (无参时 "void")。Declare 的类型里没有逗号嵌套,
+        // 逐段取末 token 当形参名, 余下即类型。
+        std::vector<std::string> pTypes413, pNames413;
+        if (!params.empty() && params != "void") {
+            size_t i413 = 0;
+            while (true) {
+                size_t comma413 = params.find(",", i413);
+                std::string part413 = params.substr(i413, comma413 == std::string::npos ? std::string::npos : comma413 - i413);
+                while (!part413.empty() && (part413.front() == (char)32 || part413.front() == (char)9)) part413.erase(part413.begin());
+                while (!part413.empty() && (part413.back() == (char)32 || part413.back() == (char)9)) part413.pop_back();
+                size_t sp413 = part413.find_last_of(" ");
+                pTypes413.push_back(sp413 == std::string::npos ? part413 : part413.substr(0, sp413));
+                pNames413.push_back(sp413 == std::string::npos ? "" : part413.substr(sp413 + 1));
+                if (comma413 == std::string::npos) break;
+                i413 = comma413 + 1;
+            }
+        }
+        std::string sig413, typeList413, argNames413;
+        for (size_t i413 = 0; i413 < pTypes413.size(); i413++) {
+            if (i413) { sig413 += ", "; typeList413 += ", "; argNames413 += ", "; }
+            sig413 += pTypes413[i413] + (pNames413[i413].empty() ? "" : " " + pNames413[i413]);
+            typeList413 += pTypes413[i413];
+            argNames413 += pNames413[i413];
+        }
+        if (sig413.empty()) { sig413 = "void"; typeList413 = "void"; }
+        h_.emitLine("static " + externRetType + " " + callConv + " " + cExportedIdent + "(" + sig413 + ") {");
+        h_.emitLine("    typedef " + externRetType + " (" + callConv + " *vb6_dynfn_t)(" + typeList413 + ");");
+        h_.emitLine("    static vb6_dynfn_t vb6_dynfn = 0;");
+        h_.emitLine("    if (!vb6_dynfn) {");
+        h_.emitLine("        HMODULE vb6_dynmod = LoadLibraryW(L\"" + libName + "\");");
+        h_.emitLine("        if (vb6_dynmod) vb6_dynfn = (vb6_dynfn_t)GetProcAddress(vb6_dynmod, \"" + exportedName + "\");");
+        h_.emitLine("        if (!vb6_dynfn) vb6_ErrRaise(48, (BSTR)0, (BSTR)0);");
+        h_.emitLine("    }");
+        if (externRetType == "void") {
+            h_.emitLine("    if (vb6_dynfn) vb6_dynfn(" + argNames413 + ");");
+        } else {
+            h_.emitLine("    return vb6_dynfn ? vb6_dynfn(" + argNames413 + ") : (" + externRetType + ")0;");
+        }
+        h_.emitLine("}");
+    } else {
     h_.emitLine("extern " + externRetType + " " + callConv + " " + cExportedIdent + "(" + params + ");");
+    }
 
     // === Fix <vbeclipse> 2026-10-06: Err.LastDllError 快照包装 ===
     // 必须在 extern vb6_di_X 之后 emit (包装体要调用它)。
