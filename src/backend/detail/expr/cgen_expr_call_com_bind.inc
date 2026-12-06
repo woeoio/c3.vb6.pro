@@ -1248,7 +1248,8 @@
                 // funcPart 是拆开后的裸函数名 (无括号)
                 if (funcPart == "vb6_ComCall" || funcPart == "vb6_ComCallObject"
                     || funcPart == "vb6_ComGetObjectProp"
-                    || funcPart == "vb6_VariantFromComResult") {
+                    || funcPart == "vb6_VariantFromComResult"
+                    || funcPart == "vb6_ComCallByDispid") {  // 第412格: DISPID 0 结果的链式默认成员
                     innerIsChainedObj = true;
                 } else {
                     size_t gp = funcPart.find("_prop_get_");
@@ -1331,6 +1332,23 @@
                 // 对象指针 —— 同一句唯一出口 variantReceiverToObject 把它换成
                 // vb6_VariantToObjectVal(…)，否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172
                 // (cLang/cAliyunCaptcha/Demo 实测 4 处：`json.Root("Result")("VerifyCode")` 族)。
+                // 第412格: 内层是 DISPID 0 调用 (本格的 obj(args) 出口) 时, 外层仍按
+                // DISPID 0 续链 —— 不能按名 L"Item" (cJson 的默认成员不是 Item);
+                // 也不能把外层实参并进内层参数表 (C2197 参数太多)。
+                if (funcPart == "vb6_ComCallByDispid") {
+                    std::string objRef86 = comObjectRefFromCallExpr(innerObj);
+                    std::vector<std::string> packedArgs86d;
+                    for (size_t i = 0; i < node.positional.size(); i++) {
+                        std::string packFn86d = comPackExpr(*node.positional[i]);
+                        emitExpr(*node.positional[i]);
+                        { std::string resolved86d = resolveComMarkerForPack(packFn86d); if (!resolved86d.empty()) lastExpr_ = resolved86d; }
+                        packedArgs86d.push_back(packArgValue(packFn86d, lastExpr_, node.positional[i].get()));
+                    }
+                    int32_t argc86d = (int32_t)packedArgs86d.size();
+                    std::string argsArray86d = "(void*[]){" + [&]{ std::string j; for (size_t i = 0; i < packedArgs86d.size(); i++) { if (i) j += ", "; j += packedArgs86d[i]; } return j; }() + "}";
+                    lastExpr_ = "vb6_ComCallByDispid(" + objRef86 + ", 0, " + argsArray86d + ", " + std::to_string(argc86d) + ")";
+                    return;
+                }
                 innerObj = variantReceiverToObject(innerObj);
                 // Fix 242b: 项目类集合索引 —— 内层 `_prop_get_` 返回项目类 (C 侧
                 // vb6_cls_<Coll>*) 时, 外层 (idx) 是该项目类集合默认成员 Item 的索引,
