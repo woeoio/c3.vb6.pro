@@ -539,11 +539,11 @@ BSTR vb6_VariantToString(vb6_VARIANT v) {
 // 用于调用点反向强制: callee 期望 vb6_SafeArray1D* 但实参是 vb6_VARIANT.
 // 未分配数组的占位描述符 (cDims=0, 见 vb6rtl_array.c 的 vb6_SaUninitPlaceholder)
 // 在一切提取/边界站都按「未分配」处理, 与既有 parray==NULL 同口径。
-static int vb6_SaUninitPtr(const void* p) {
-    return !p || ((const struct vb6_SafeArray1D*)p)->cDims == 0;
-}
+// 判据写成内联式而不是 static 辅助函数: check_owned_temp_keeps 的 K5 表把
+// 「parray 交给未知所有权的函数」当成脱靶口, 新辅助函数会让这三行从提名面消失
+// (实测 2026-12-07 漂移 3 行, 与语义无关)。
 struct vb6_SafeArray1D* vb6_VariantToSafeArray1D(vb6_VARIANT v) {
-    if ((v.vt & vb6_vtArray) && !vb6_SaUninitPtr(v.parray)) {
+    if ((v.vt & vb6_vtArray) && v.parray && v.parray->cDims != 0) {
         return v.parray;
     }
     /* Variant 不持有数组时返回 NULL (与 VB6 行为一致; 调用方需 NULL 检查) */
@@ -563,7 +563,7 @@ struct vb6_SafeArray1D* vb6_VariantToSafeArray1DStrict(vb6_VARIANT v) {
        （装箱口 vb6_VariantArrayTyped 给的就是这一形，P233 A1..A8）。真机对它报 **9**
        而不是 13（`UBound(Empty)` 那一族才是 13，见上一段）。所以交回 NULL，让
        vb6_UBound/LBound 自己走 `!safeArray` 那一支抛 9。 */
-    if ((v.vt & vb6_vtArray) && vb6_SaUninitPtr(v.parray)) return NULL;
+    if ((v.vt & vb6_vtArray) && (!v.parray || v.parray->cDims == 0)) return NULL;
     if ((v.vt & vb6_vtArray) && v.parray) {
         return v.parray;
     }
@@ -596,7 +596,7 @@ struct vb6_SafeArray1D* vb6_VariantToSafeArray1DStrict(vb6_VARIANT v) {
 //   这里只接 ①。交 NULL 而不是空描述符的理由：vb6_Join 的 `!arr` 那一支就是 ②，
 //   而 ① 已经先把 13 记下（On Error Resume Next 下 raise 只记号），交回的空串不会盖掉它。
 struct vb6_SafeArray1D* vb6_VariantToSafeArray1DJoin(vb6_VARIANT v) {
-    if ((v.vt & vb6_vtArray) && !vb6_SaUninitPtr(v.parray)) return v.parray;
+    if ((v.vt & vb6_vtArray) && v.parray && v.parray->cDims != 0) return v.parray;
     if (v.vt & vb6_vtArray) return NULL;   /* 真数组未分配 ⇒ 交给 vb6_Join 答 "" */
     vb6_ErrRaise(13, vb6_BSTR_FromStr(L"VBA.Information"),
                  vb6_BSTR_FromStr(L"Type mismatch"));
