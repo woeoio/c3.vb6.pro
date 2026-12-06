@@ -64,6 +64,8 @@
                 }
             };
             bool hasMain = false;
+            // 入口名按源码大小写发（Sub main() 与 Sub Main() 都是合法入口），C 符号大小写敏感。
+            std::string mainSubName = "Main";
             // 2026-11-04 免注册 COM: -ComMode 注入。只在显式给旗时发一行，未给时**一行不发**
             // ⇒ 所有既有产物的 C 文本逐字节不变（Emit manifest 585 份口径不动）。
             // 语义: direct = 既有直加载；manifest = 建 ActCtx（缺 identity/无内嵌清单即明确失败）；
@@ -130,8 +132,12 @@
         for (auto& decl : module.declarations) {
             if (decl->kind == ASTNodeKind::SubDecl) {
                 auto& sub = static_cast<SubDecl&>(*decl);
-                if (sub.name == "Main" && sub.access == AccessLevel::Public) {
+                // VB6 标识符大小写不敏感：`Startup="Sub Main"` 配 `Sub main()` 也是合法入口
+                // （vbman-demo Regedit\demo1 就是小写）；这里必须按小写比，否则 hasMain=false，
+                // 多模块工程里没有任何模块发入口 ⇒ LNK2019 _main。
+                if (Symbol::toLower(sub.name) == "main" && sub.access == AccessLevel::Public) {
                     hasMain = true;
+                    mainSubName = sub.name;
                     break;
                 }
             }
@@ -230,7 +236,7 @@
                 emitExtInits();
                 if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
                 c_.emitLine("vb6_SetAppInstance((void*)hInst);");
-                c_.emitLine(cProcName("Main", AccessLevel::Public) + "();");
+                c_.emitLine(cProcName(mainSubName, AccessLevel::Public) + "();");
                 c_.emitLine("int ret = vb6_MessageLoop();");
                 c_.emitLine("vb6_Exit();");
                 c_.emitLine("return ret;");
@@ -247,7 +253,7 @@
             if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
             // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
             emitExtInits();
-            c_.emitLine(cProcName("Main", AccessLevel::Public) + "();");
+            c_.emitLine(cProcName(mainSubName, AccessLevel::Public) + "();");
                 // Fix 167: 同上方 main 模板 — Sub Main 返回后仍要驻留 (VB6 语义)
                 c_.emitLine("if (vb6_AnyThreadWindowVisible()) vb6_MessageLoop();");
                 c_.emitLine("vb6_Exit();");

@@ -7639,6 +7639,13 @@ $b668Needles = @("FA1=[2]","FA2=[2]","B668-DONE")
 Test-Vbp 'b668_fileattr_default' "$Tests\b668_fileattr_default\B668.vbp" $b668Needles
 Test-Vbp 'b668_fileattr_default_x86' "$Tests\b668_fileattr_default\B668.vbp" $b668Needles -Arch "x86"
 
+# VB6 标识符大小写不敏感：`Startup="Sub Main"` 配 `Sub main()` 也是合法入口。
+# 修前 hasMain 按 `sub.name == "Main"` 逐字比 ⇒ 落空；多模块工程里没有任何模块
+# 发入口点 ⇒ LNK1120 _main（vbman-demo Regedit\demo1 就是这条）。
+$b669Needles = @("B669-MAIN")
+Test-Vbp 'b669_lowercase_main_entry' "$Tests\b669_lowercase_main_entry\B669.vbp" $b669Needles
+Test-Vbp 'b669_lowercase_main_entry_x86' "$Tests\b669_lowercase_main_entry\B669.vbp" $b669Needles -Arch "x86"
+
 # 账 §56.40: With 块里 `.Add (2 + 3) \ 2` 要按「实参 = (2+3)\2 = 2」发码。
 # 修前该形状在 parseLabelOrAssignmentOrCall 里越界读 WithMemberExpr->object ⇒
 # 0xC0000005 (PD 整编即崩, 探针 run 47525956053); 本夹具先保证不再崩, 再核对值。
