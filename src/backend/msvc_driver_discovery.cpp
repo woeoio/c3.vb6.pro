@@ -260,4 +260,11 @@ std::string MsvcDriver::buildVcvarsPrefix(const std::string& arch) const {
     return "";
 }
 
+void MsvcDriver::ensureTargetEnv(const std::string& arch) {
+    // buildVcvarsPrefix 首调即捕获 vcvars 并注入本进程, 其后的调用 (含第一次调 cl 之前的
+    // 那一问) 直接短路 —— 所以在这里提前问不额外花钱, 只是把"环境何时就位"挪到了发码前。
+    MsvcDriver driver;
+    driver.buildVcvarsPrefix(arch);
+}
+
 } // namespace vb6c3

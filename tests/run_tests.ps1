@@ -7633,6 +7633,13 @@ Test-Compile 'b646_list_additem_variant' "$Tests\b646_list_additem_variant\B646.
 Test-Compile 'b670_ctrl_no_default_prop' "$Tests\b670_ctrl_no_default_prop\B670.vbp"
 Test-Compile 'b671_vb_global_printer' "$Tests\b671_vb_global_printer\B671.vbp"
 
+# 链接期收口（PD x86 全量构建：LNK1104 lcms2.lib）：针对三方 DLL 的 Declare **从未被调用**，
+# 工程也必须链得出来 —— VB6 对 Declare 是首次调用才 LoadLibrary，声明本身无害。修前发码
+# 盲拼 `#pragma comment(lib, "zzNoSuchDll.lib")`，链接器在符号解析之前就停（x64/x86 均 LNK1104）。
+# 只做编译（不跑产物）。
+Test-Compile 'b672_decl_no_import_lib' "$Tests\b672_decl_no_import_lib\B672.vbp"
+Test-VbpBuild "b672_decl_no_import_lib_x86" "$Tests\b672_decl_no_import_lib\B672.vbp" -Arch "x86"
+
 # Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
 # （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
 $b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")

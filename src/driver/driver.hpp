@@ -248,6 +248,11 @@ private:
     // 静态库寻址 (ai/024, 批次 T01) —— 阶段0 收集搜索根, 阶段2.x 校验 Declare 引用。
     // 基准目录 = vbp 所在目录 (单文件模式 = 源文件所在目录); 绝不引入 cwd 基准。
     LibSearchPaths staticLibPaths_;
+    // 链接期收口: Declare 链接库的导入库可寻址性 (driver_staticlib.cpp importLibFindable)。
+    // 搜索目录首问时固化一次 (目标架构 LIB + 工程库根 + cwd), 结果按库名缓存。
+    mutable bool importLibDirsInited_ = false;
+    mutable std::vector<std::filesystem::path> importLibDirs_;
+    mutable std::unordered_map<std::string, bool> importLibFindableCache_;
     // 已解析成功的静态库: 原始 Lib 串 → 绝对路径 (T02 发码时按此组装链接输入)
     std::map<std::string, std::string> staticLibResolved_;
     // 附加静态库的原始串 (vbp 的 ExtraLib= ++ CLI 的 --extra-lib), 按书写顺序。
@@ -422,6 +427,8 @@ private:
     // 静态库引用校验 (ai/024 批次 T01): 遍历全部 Declare, 对静态形态的 Lib 串做
     // 寻址 + 后端格式匹配, 失败即报错。**本批次不发码** (T02 才接 codegen)。
     bool validateStaticLibRefs(const CompileOptions& options);
+    // 链接期收口: `<lib>.lib` 在链接搜索路径上找得到吗 (发码侧 Declare pragma 的探针)。
+    bool importLibFindable(const std::string& lib) const;
     bool runCodeGeneration(const CompileOptions& options, const std::string& outputDir);
     void writeErrorLog(const std::string& logPath, const std::string& stage);
     bool runLinker(const CompileOptions& options, const std::string& outputDir, const std::string& intermediatesDir, SessionManager& session);

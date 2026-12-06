@@ -182,6 +182,10 @@ public:
     // 同上, 但把子进程 stdout 收进 out (用于 vswhere 这类需要回读输出的命令)
     static int executeCommandCapture(const std::string& cmd, std::string& out);
 
+    // 链接期收口: 提前让**目标架构**的 MSVC 环境就位 (幂等)。driver 在发码前要问
+    // 「Declare 的导入库找得到吗」, 读的是目标架构的 LIB, 不能等到首调 cl 才有。
+    static void ensureTargetEnv(const std::string& arch);
+
 private:
     // Find cl.exe path
     std::string findClExe() const;

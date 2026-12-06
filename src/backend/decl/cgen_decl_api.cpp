@@ -33,6 +33,22 @@ void CCodeGen::registerDeclareDiTarget(const std::string& lowerName,
     diTargetStore().emplace(lowerName, cTarget);
 }
 
+// --- 链接期收口: 导入库可寻址探针 (进程级, 理由同 diTargetStore) ---
+static std::function<bool(const std::string&)>& importLibProbeStore() {
+    static std::function<bool(const std::string&)> probe;
+    return probe;
+}
+
+void CCodeGen::setImportLibProbe(std::function<bool(const std::string&)> probe) {
+    importLibProbeStore() = std::move(probe);
+}
+
+bool CCodeGen::declareImportLibFindable(const std::string& libForLink) {
+    const auto& probe = importLibProbeStore();
+    if (!probe) return true;  // 没装探针 (--emit-c): 不判「找不到」, 照发
+    return probe(libForLink);
+}
+
 
 void CCodeGen::visit(DeclareDecl& node) {
     // 外部函数声明 (Declare Sub/Function ... Lib "xxx" [Alias "yyy"] [CDecl])
@@ -199,7 +215,15 @@ void CCodeGen::visit(DeclareDecl& node) {
     // ai/024 T02: 静态路**不**发 pragma (见上方 isStaticDecl 注释之二)。
     // olepro32→oleaut32 的重映射只对动态导入库有意义, 静态路自然也不适用。
     if (!isVb6RuntimeLib && !isNoImportLib && !isStaticDecl && !isUnixLib) {
-        c_.emitLine("#pragma comment(lib, \"" + libForLink + ".lib\")");
+        // 链接期收口 (PhotoDemon x86: `LNK1104: cannot open file 'lcms2.lib'`): 这行 pragma
+        // 只在导入库**真在链接搜索路径上**时才有意义。DI 方案 (Fix 076) 下调用点引用的全是
+        // vb6_di_* —— 实现由 RTL 转发桩给, 导入库解析不了它们; 导入库唯一用得上的地方是
+        // SDK 宏抢名的调用路径, 而那条路上的库 (SDK 导入库) 一定找得到。库不在时它唯一的
+        // 作用是让链接器在符号解析**之前**就停 (LNK1104), 把后面真正的缺口全挡住。
+        // 找得到与否由 driver 探测 (与链接器同口径); --emit-c 不探测, 发码与旧版全同。
+        if (declareImportLibFindable(libForLink)) {
+            c_.emitLine("#pragma comment(lib, \"" + libForLink + ".lib\")");
+        }
     }
 
     // Fix 010a: 避免与Windows SDK (windows.h) 声明冲突

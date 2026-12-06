@@ -554,6 +554,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     static void registerDeclareDiTarget(const std::string& lowerName,
                                        const std::string& cTarget);
 
+    // 链接期收口 (PD x86: LNK1104 lcms2.lib 等): 「<名>.lib 在链接搜索路径上找得到吗」,
+    // 问的是 driver 装上的探针 (setImportLibProbe)。空 ⇒ 不探测, 发码与旧版全同。
+    // 进程级而非成员, 理由同上 (CCodeGen 逐模块实例化)。实体在 cgen_decl_api.cpp。
+    static bool declareImportLibFindable(const std::string& libForLink);
+
     // M22: ANSI临时变量待释放列表 (变量名) + 计数器
     // 在Declare ANSI函数调用前声明临时char*变量, 调用后立即FreeANSI
     std::vector<std::string> ansiTempsToFree_;

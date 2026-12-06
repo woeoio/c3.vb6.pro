@@ -51,6 +51,10 @@
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (UC 那一路的汇不接上线:
     // 那一路的包装器按值、处理器按地址, 本来就对不上, 接上线 = 把不一致接活)。
     void setControlModuleNames(const std::unordered_set<std::string>& names) { knownControlModuleNames_ = names; }
+    // 链接期收口: driver 装「<链接库名>.lib 在链接搜索路径上找得到吗」—— 动态 Declare 发不发
+    // `#pragma comment(lib, ...)` 问它 (cgen_decl_api.cpp)。空/不装 ⇒ 不探测, 照发 (旧行为);
+    // --emit-c 不装: 发码不依赖 MSVC 环境, 形状与基线全同。
+    static void setImportLibProbe(std::function<bool(const std::string&)> probe);
     // Fix 086: 各模块 Public 常量表 (小写模块名 → 小写常量名 → 整数值).
     // 本地同名过程符号会阻止跨模块常量注入 (如 cSerialPort.Sub SetDTR 与
     // modSerialPortAPI.Const SETDTR), 此表兜底内联数值.
