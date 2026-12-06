@@ -7622,6 +7622,11 @@ $b645Needles = @("B645-1=1","B645-2=Dictionary","B645-3=2","B645-4=1","B645-DONE
 Test-Vbp 'b645_variant_member_chain' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles
 Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles -Arch "x86"
 
+# 裸控件 `List1.AddItem <Variant 值>`：默认成员返回 Variant 值，直接当 void* 喂给
+# vb6_AddItemAt 会 C2172（实参不是指针: 参数 2）。修前 json3/json5 两个 demo 就死在这。
+# 只做真编译（窗体 GUI 不跑产物）。
+Test-Compile 'b646_list_additem_variant' "$Tests\b646_list_additem_variant\B646.vbp"
+
 # 账 §56.40: With 块里 `.Add (2 + 3) \ 2` 要按「实参 = (2+3)\2 = 2」发码。
 # 修前该形状在 parseLabelOrAssignmentOrCall 里越界读 WithMemberExpr->object ⇒
 # 0xC0000005 (PD 整编即崩, 探针 run 47525956053); 本夹具先保证不再崩, 再核对值。

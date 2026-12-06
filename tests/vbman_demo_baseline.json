@@ -1,12 +1,10 @@
 {
-  "_comment": "vbman-demo 全量编译矩阵的已知失败基线。CI 只对「不在本表里的失败」和「本表里已消失的工程」判红；修好一个就从这里删掉。列表来自 2026-12-05 CI 全量跑（49 工程，通过 37；Database / SSE2 在 CI 环境已转绿，故不在表内）。",
+  "_comment": "vbman-demo 全量编译矩阵的已知失败基线。CI 只对「不在本表里的失败」和「本表里已消失的工程」判红；修好一个就从这里删掉。列表来自 2026-12-05 CI 全量跑（49 工程，通过 37；Database / SSE2 在 CI 环境已转绿，故不在表内；json3 / json5 于第 406 格修复后移出）。",
   "knownFailures": [
     "demos/ApiCall/src/ApiCall.vbp",
     "demos/Csv/csv1/VBMAN_CSV.vbp",
     "demos/HttpServer/bs/bs.vbp",
     "demos/Json/vbman-json-demo2/VBMAN_DEMOS.vbp",
-    "demos/Json/vbman-json-demo3/vbman_demo_json.vbp",
-    "demos/Json/vbman-json-demo5/json1.vbp",
     "demos/MiddleWare/client/DataClient.vbp",
     "demos/Multiprocessor/sub/VBMANControllers.vbp",
     "demos/Regedit/demo1/demo1.vbp",

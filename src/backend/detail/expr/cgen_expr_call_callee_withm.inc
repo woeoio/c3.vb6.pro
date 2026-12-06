@@ -498,7 +498,10 @@
                     emitExpr(*node.positional[1]);
                     idxArg = std::move(lastExpr_);
                 }
-                c_.emitLine("vb6_AddItemAt((void*)vb6_hwnd_" + ctrlName + ", " + itemArg + ", " + idxArg + ");  /* ListBox.AddItem */");
+                std::string itemBs = itemArg;
+                if (!node.positional.empty()) itemBs = wrapToBSTR(itemArg, *node.positional[0]);
+                c_.emitLine("vb6_AddItemAt((void*)vb6_hwnd_" + ctrlName + ", "
+                          + itemBs + ", " + idxArg + ");  /* ListBox.AddItem */");
                 lastExpr_ = "0";
                 return;
             } else if (method == "removeitem") {
