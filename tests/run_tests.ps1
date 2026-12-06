@@ -7640,6 +7640,15 @@ Test-Compile 'b671_vb_global_printer' "$Tests\b671_vb_global_printer\B671.vbp"
 Test-Compile 'b672_decl_no_import_lib' "$Tests\b672_decl_no_import_lib\B672.vbp"
 Test-VbpBuild "b672_decl_no_import_lib_x86" "$Tests\b672_decl_no_import_lib\B672.vbp" -Arch "x86"
 
+# 链接期收口 B1（PD §56.65）：非 SDK 的 DLL 没有导入库，RTL 也没有它的转发桩 —— 由声明它的
+# 模块自己给 vb6_dy_<库名>_<导出名> 一份惰性转发的定义（首次调用才 LoadLibrary，与 VB6 同义）。
+# 钉四件事：调用通（绝对路径的 kernel32 拼不出可寻址的导入库）/ DLL 不存在时调用那一刻抛
+# 错误 48 / 同一导出在两个模块重复声明只发一份定义 / 模块限定名跨模块调用也链得上。
+# 修前：LNK2019 vb6_di_zzNoSuchFn。
+$b673Needles = @("T1>=0:True","SLEEP-OK","ERR=48","T2>=0:True","PUB>=0:True","B673-DONE")
+Test-Vbp 'b673_decl_dyn_thunk' "$Tests\b673_decl_dyn_thunk\B673.vbp" $b673Needles
+Test-Vbp 'b673_decl_dyn_thunk_x86' "$Tests\b673_decl_dyn_thunk\B673.vbp" $b673Needles -Arch "x86"
+
 # Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
 # （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
 $b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")

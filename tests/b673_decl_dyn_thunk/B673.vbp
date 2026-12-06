@@ -1,0 +1,8 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=Module1; Module1.bas
+Module=Module2; Module2.bas
+Module=Module3; Module3.bas
+Startup="Sub Main"
+Name="B673"
+ExeName32="B673.exe"

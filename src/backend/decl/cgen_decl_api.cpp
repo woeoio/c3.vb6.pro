@@ -49,6 +49,24 @@ bool CCodeGen::declareImportLibFindable(const std::string& libForLink) {
     return probe(libForLink);
 }
 
+// --- 链接期收口 B1: 非 SDK DLL 的惰性转发定义, 每个 vb6_dy_<库名>_<导出名> 全工程只发一份 ---
+static std::unordered_set<std::string>& dynThunkStore() {
+    static std::unordered_set<std::string> s;
+    return s;
+}
+static bool claimDynThunk(const std::string& cIdent) {
+    // first-wins: 首个声明它的模块发; 同一 Declare 在多个模块重复声明时不会各发一份 (LNK2005)
+    return dynThunkStore().insert(cIdent).second;
+}
+// C 字符串字面量转义: 导出名 / 库名里只可能撞到反斜杠和双引号
+static std::string cStringLiteral(const std::string& s) {
+    std::string out;
+    for (char c : s) {
+        if (c == '\\' || c == '"') out += '\\';
+        out += c;
+    }
+    return out;
+}
 
 void CCodeGen::visit(DeclareDecl& node) {
     // 外部函数声明 (Declare Sub/Function ... Lib "xxx" [Alias "yyy"] [CDecl])
@@ -214,16 +232,20 @@ void CCodeGen::visit(DeclareDecl& node) {
     }
     // ai/024 T02: 静态路**不**发 pragma (见上方 isStaticDecl 注释之二)。
     // olepro32→oleaut32 的重映射只对动态导入库有意义, 静态路自然也不适用。
-    if (!isVb6RuntimeLib && !isNoImportLib && !isStaticDecl && !isUnixLib) {
-        // 链接期收口 (PhotoDemon x86: `LNK1104: cannot open file 'lcms2.lib'`): 这行 pragma
-        // 只在导入库**真在链接搜索路径上**时才有意义。DI 方案 (Fix 076) 下调用点引用的全是
-        // vb6_di_* —— 实现由 RTL 转发桩给, 导入库解析不了它们; 导入库唯一用得上的地方是
-        // SDK 宏抢名的调用路径, 而那条路上的库 (SDK 导入库) 一定找得到。库不在时它唯一的
-        // 作用是让链接器在符号解析**之前**就停 (LNK1104), 把后面真正的缺口全挡住。
-        // 找得到与否由 driver 探测 (与链接器同口径); --emit-c 不探测, 发码与旧版全同。
-        if (declareImportLibFindable(libForLink)) {
-            c_.emitLine("#pragma comment(lib, \"" + libForLink + ".lib\")");
-        }
+    // 链接期收口 (PhotoDemon x86: `LNK1104: cannot open file 'lcms2.lib'`): 这行 pragma 只在
+    // 导入库**真在链接搜索路径上**时才有意义。DI 方案 (Fix 076) 下调用点引用的全是 vb6_di_* ——
+    // 实现由 RTL 转发桩给, 导入库解析不了它们; 导入库唯一用得上的地方是 SDK 宏抢名的调用
+    // 路径, 而那条路上的库 (SDK 导入库) 一定找得到。库不在时它唯一的作用是让链接器在符号
+    // 解析**之前**就停 (LNK1104), 把后面真正的缺口全挡住。找得到与否由 driver 探测 (与链接器
+    // 同口径); --emit-c 不探测, 发码与旧版全同。
+    const bool importLibFindable = isStaticDecl ? true : declareImportLibFindable(libForLink);
+    // 非 SDK 的 DLL (lcms2 / FreeImage …): 导入库不在, RTL 里也没有它的转发桩 —— 于是声明它的
+    // 模块自己给 vb6_dy_<库名>_<导出名> 一份惰性转发的定义 (见下方 isDynThunk 那一段)。RTL 另有实现
+    // 的家族 (运行时库 / isNoImportLib 名单) 不在此列: 那些桩带着手工特例, 不该被改道。
+    const bool isDynThunk = !isStaticDecl && !isUnixLib && !isVb6RuntimeLib && !isNoImportLib &&
+                            !importLibFindable;
+    if (!isVb6RuntimeLib && !isNoImportLib && !isStaticDecl && !isUnixLib && importLibFindable) {
+        c_.emitLine("#pragma comment(lib, \"" + libForLink + ".lib\")");
     }
 
     // Fix 010a: 避免与Windows SDK (windows.h) 声明冲突
@@ -270,6 +292,20 @@ void CCodeGen::visit(DeclareDecl& node) {
     // ai/024 T02: 动态路保留 `vb6_di_` 命名空间 (转发桩桥到真实 API); 静态路直接用
     // **真实导出名** —— 归档里就是这么叫的, 少一层跳转, 也少一处要生成的桩。
     std::string cExportedIdent = isStaticDecl ? sanitizedExport : ("vb6_di_" + sanitizedExport);
+    // 链接期收口 B1: 非 SDK DLL 的惰性转发定义用**独立的命名空间** vb6_dy_<库名>_<导出名>, 与
+    // RTL 的 vb6_di_* 永不相撞。不能沿用 vb6_di_<导出名>: 那个名字只看导出名 —— `Declare ...
+    // Lib "三方库" Alias "GetTickCount"` 的符号就是 vb6_di_GetTickCount, 与 RTL 里 kernel32
+    // 族的同一枚桩撞成两份定义 (LNK2005; b673 夹具修前实测)。
+    // 库名也进符号: 两个不同 DLL 各自导出同名函数、各自 Declare 一次, 是两个不同的函数 ——
+    // 只按导出名认, 后者会被并到前者的 DLL 上 (静默绑错库)。
+    // 下面的 extern / 包装 / 跨模块兜底目标 / 转发定义一律引用 cLinkIdent —— 这条 Declare
+    // 在链接期的真符号。
+    std::string dynLibTag;
+    for (char c : libName) {
+        dynLibTag += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
+    }
+    const std::string cLinkIdent = isDynThunk ? ("vb6_dy_" + dynLibTag + "_" + sanitizedExport)
+                                              : cExportedIdent;
 
     // === Fix <vbeclipse> 2026-10-06: Err.LastDllError 必须是"调用那一刻的快照" ===
     //
@@ -342,8 +378,9 @@ void CCodeGen::visit(DeclareDecl& node) {
         // 调用方模块既查不到别名、也没 include 声明模块的头 ⇒ 只能发裸 VB 名 ⇒ LNK2019
         // (江西省医保药品查询系统: HtmlHelp / 本机实测)。cExportedIdent 是
         // vb6_di_<导出名>，RTL 转发桩里有真实现 (包装函数自己也调它，符号必然在)。
+        // 非 SDK DLL (B1) 登记的是 vb6_dy_<库名>_<导出名>: 真实现在声明模块的 .c 里, 外链接。
         // first-wins: 同一 VB 名在多个模块重复声明时，发码不随模块顺序漂移。
-        CCodeGen::registerDeclareDiTarget(funcLower2, cExportedIdent);
+        CCodeGen::registerDeclareDiTarget(funcLower2, cLinkIdent);
     }
 
     // 2026-09-17: 把 Lib 家族写进生成头, 供 scripts/gen_di_stubs.ps1 按 DLL 家族
@@ -353,7 +390,10 @@ void CCodeGen::visit(DeclareDecl& node) {
     // libName 已去引号、去 .dll 后缀 (见上文), 无 Lib 时为空串, 生成器按 unknown 处理。
     // ai/024 T02: 静态路不发这个标记 —— 那会让桩生成器把一个项目自带的归档当成
     // 新的 DLL 家族去产出 vb6_di_* 桩, 而静态路根本不走桩。
-    if (!isStaticDecl && !isUnixLib) {
+    // 链接期收口 B1: 非 SDK DLL (isDynThunk) 同理不发 —— 它的转发定义由声明模块自己发
+    // (见下方), 生成器若照标记给它产桩, 会直调一个 SDK 头里不存在的名字 (C2065) 而搞坏
+    // 所有工程共享的 RTL。
+    if (!isStaticDecl && !isUnixLib && !isDynThunk) {
         h_.emitLine("/* vb6_di_lib: " + libName + " */");
     }
 
@@ -372,32 +412,30 @@ void CCodeGen::visit(DeclareDecl& node) {
     // extern and provide forwarding stubs in vb6rtl.c that bridge vb6_di_Xxx → real API.
     // ai/024 T02: 静态路这条 extern 就是**真实归档符号**本身, 无桩可桥 —— 引用符号
     // 由编译器按 callConv 生成 (x86 stdcall 得 `_MyAdd@16`), 与归档成员名一致即解析成功。
+    // params 形如 "BSTR a, intptr_t b" (无参时 "void")。Declare 的类型里没有逗号嵌套,
+    // 逐段取末 token 当形参名, 余下即类型。第413格的 unix 壳与下面的非 SDK DLL 惰性转发
+    // 定义共用这一份拆解。
+    std::string sig413, typeList413, argNames413;
+    if (!params.empty() && params != "void") {
+        size_t i413 = 0;
+        while (true) {
+            size_t comma413 = params.find(",", i413);
+            std::string part413 = params.substr(i413, comma413 == std::string::npos ? std::string::npos : comma413 - i413);
+            while (!part413.empty() && (part413.front() == (char)32 || part413.front() == (char)9)) part413.erase(part413.begin());
+            while (!part413.empty() && (part413.back() == (char)32 || part413.back() == (char)9)) part413.pop_back();
+            size_t sp413 = part413.find_last_of(" ");
+            std::string ptype413 = sp413 == std::string::npos ? part413 : part413.substr(0, sp413);
+            std::string pname413 = sp413 == std::string::npos ? "" : part413.substr(sp413 + 1);
+            if (!sig413.empty()) { sig413 += ", "; typeList413 += ", "; argNames413 += ", "; }
+            sig413 += ptype413 + (pname413.empty() ? "" : " " + pname413);
+            typeList413 += ptype413;
+            argNames413 += pname413;
+            if (comma413 == std::string::npos) break;
+            i413 = comma413 + 1;
+        }
+    }
+    if (sig413.empty()) { sig413 = "void"; typeList413 = "void"; }
     if (isUnixLib) {
-        // params 形如 "BSTR a, intptr_t b" (无参时 "void")。Declare 的类型里没有逗号嵌套,
-        // 逐段取末 token 当形参名, 余下即类型。
-        std::vector<std::string> pTypes413, pNames413;
-        if (!params.empty() && params != "void") {
-            size_t i413 = 0;
-            while (true) {
-                size_t comma413 = params.find(",", i413);
-                std::string part413 = params.substr(i413, comma413 == std::string::npos ? std::string::npos : comma413 - i413);
-                while (!part413.empty() && (part413.front() == (char)32 || part413.front() == (char)9)) part413.erase(part413.begin());
-                while (!part413.empty() && (part413.back() == (char)32 || part413.back() == (char)9)) part413.pop_back();
-                size_t sp413 = part413.find_last_of(" ");
-                pTypes413.push_back(sp413 == std::string::npos ? part413 : part413.substr(0, sp413));
-                pNames413.push_back(sp413 == std::string::npos ? "" : part413.substr(sp413 + 1));
-                if (comma413 == std::string::npos) break;
-                i413 = comma413 + 1;
-            }
-        }
-        std::string sig413, typeList413, argNames413;
-        for (size_t i413 = 0; i413 < pTypes413.size(); i413++) {
-            if (i413) { sig413 += ", "; typeList413 += ", "; argNames413 += ", "; }
-            sig413 += pTypes413[i413] + (pNames413[i413].empty() ? "" : " " + pNames413[i413]);
-            typeList413 += pTypes413[i413];
-            argNames413 += pNames413[i413];
-        }
-        if (sig413.empty()) { sig413 = "void"; typeList413 = "void"; }
         h_.emitLine("static " + externRetType + " " + callConv + " " + cExportedIdent + "(" + sig413 + ") {");
         h_.emitLine("    typedef " + externRetType + " (" + callConv + " *vb6_dynfn_t)(" + typeList413 + ");");
         h_.emitLine("    static vb6_dynfn_t vb6_dynfn = 0;");
@@ -413,7 +451,49 @@ void CCodeGen::visit(DeclareDecl& node) {
         }
         h_.emitLine("}");
     } else {
-    h_.emitLine("extern " + externRetType + " " + callConv + " " + cExportedIdent + "(" + params + ");");
+    h_.emitLine("extern " + externRetType + " " + callConv + " " + cLinkIdent + "(" + params + ");");
+    }
+    // === 链接期收口 B1: 非 SDK DLL 的惰性转发定义 ===
+    // isDynThunk 的 DLL 既没有导入库、RTL 里也没有转发桩, 上面的 extern 没人定义 ⇒ LNK2019。
+    // VB6 对 Declare 是**首次调用**才 LoadLibrary (取不到报错 48 / 找不到入口点报错 453),
+    // 所以就按这个语义: 由声明它的模块在本 .c 给一份定义。三件事让它只能发在这里、不能发
+    // 到 RTL:
+    //   · 按值返回的工程类型 (PhotoDemon: `As heif_error` / `As resvg_size`) 只有本模块点得出
+    //     名字 —— x86 上 >4 字节的结构体走隐藏指针返回, 签名差一点栈就失衡;
+    //   · 真实导出名 (含 `Alias "_foo@12"` 这类修饰名 / `#序号`) 只在这一刻还在手上,
+    //     清洗成 C 标识符之后不可逆;
+    //   · 外链接而非 static: 别的模块经 declareDiTargets 直发这个名字也链得上。
+    // 每个 vb6_dy_<库名>_<导出名> 全工程只发一份 (claimDynThunk, 首个声明它的模块发); .c 此时
+    // 已 #include 完本模块头 (extern / UDT / vb6rtl.h 的 LoadLibraryW、vb6_ErrRaise 都可见)。
+    // 失败时抛完错误返回零值 —— 结构体类型不能写 (T)0, 统一用复合字面量 (T){0}。
+    if (isDynThunk && claimDynThunk(cLinkIdent)) {
+        std::string procArg = "\"" + cStringLiteral(exportedName) + "\"";
+        if (!exportedName.empty() && exportedName[0] == '#') {
+            // 序号别名 (Alias "#644"): GetProcAddress 只认 MAKEINTRESOURCE 形式
+            std::string ordDigits;
+            for (char c : exportedName) {
+                if (std::isdigit(static_cast<unsigned char>(c))) ordDigits += c;
+            }
+            procArg = "MAKEINTRESOURCEA(" + (ordDigits.empty() ? std::string("0") : ordDigits) + ")";
+        }
+        c_.emitLine("/* 链接期收口: '" + libName + "' 不是 SDK 库 —— 没有导入库, RTL 也没有它的转发桩;");
+        c_.emitLine(" * VB6 对 Declare 是首次调用才 LoadLibrary, 由声明它的本模块给 " + cLinkIdent);
+        c_.emitLine(" * 一份惰性转发的定义 (全工程一份, 外链接)。 */");
+        c_.emitLine(externRetType + " " + callConv + " " + cLinkIdent + "(" + sig413 + ") {");
+        c_.emitLine("    static " + externRetType + " (" + callConv + " *vb6_dynfn)(" + typeList413 + ") = 0;");
+        c_.emitLine("    if (!vb6_dynfn) {");
+        c_.emitLine("        HMODULE vb6_dynmod = LoadLibraryW(L\"" + cStringLiteral(libName) + "\");");
+        c_.emitLine("        if (vb6_dynmod) vb6_dynfn = (" + externRetType + " (" + callConv + " *)(" + typeList413 + "))GetProcAddress(vb6_dynmod, " + procArg + ");");
+        c_.emitLine("        if (!vb6_dynmod) vb6_ErrRaise(48, (BSTR)0, (BSTR)0);");
+        c_.emitLine("        else if (!vb6_dynfn) vb6_ErrRaise(453, (BSTR)0, (BSTR)0);");
+        c_.emitLine("    }");
+        if (externRetType == "void") {
+            c_.emitLine("    if (vb6_dynfn) vb6_dynfn(" + argNames413 + ");");
+        } else {
+            c_.emitLine("    if (!vb6_dynfn) return (" + externRetType + "){0};");
+            c_.emitLine("    return vb6_dynfn(" + argNames413 + ");");
+        }
+        c_.emitLine("}");
     }
 
     // === Fix <vbeclipse> 2026-10-06: Err.LastDllError 快照包装 ===
@@ -438,7 +518,7 @@ void CCodeGen::visit(DeclareDecl& node) {
             }
             return out;
         };
-        std::string fwdCall = cExportedIdent + "(" + paramNamesFromList(params) + ")";
+        std::string fwdCall = cLinkIdent + "(" + paramNamesFromList(params) + ")";
         h_.emitLine("/* Fix <vbeclipse> 2026-10-06: Declare -> Err.LastDllError 快照");
         h_.emitLine(" * (调用前 SetLastError(0), 返回即 GetLastError(); VB6 语义) */");
         if (retType == "void") {
