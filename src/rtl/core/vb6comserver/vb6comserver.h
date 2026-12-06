@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 // vb6comserver.h - VB6 COM服务端运行时 (P6.6 ActiveX DLL)
 // 提供ActiveX DLL所需的基础设施:
 //   - 全局引用计数 (g_vb6_cRef + g_vb6_cServerLock)
@@ -283,6 +283,11 @@ HRESULT vb6_UnregisterCoClass(const vb6_CoClassDesc* desc);
 
 // 获取当前DLL路径 (用于注册InprocServer32)
 HRESULT vb6_GetDllPath(wchar_t* path, DWORD size);
+
+// 第414格: ActiveX EXE (Type=OleExe) —— 当前 EXE 路径 / LocalServer32 注册 / 入口
+HRESULT vb6_GetExePath(wchar_t* path, DWORD size);
+HRESULT vb6_RegisterLocalServerCoClass(const vb6_CoClassDesc* desc, const wchar_t* exePath);
+int vb6_ComExeMain(int argc, char** argv, const vb6_CoClassDesc* coclasses, int count);
 
 // P6.13: TypeLib注册辅助
 // 注册嵌入DLL资源的TypeLib到注册表

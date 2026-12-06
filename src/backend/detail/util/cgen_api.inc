@@ -125,7 +125,10 @@
     // 返回: 生成的dll_entry.c文件内容
     std::string generateDllEntry(const std::string& progId,
                                   const std::vector<SymbolTable*>& allSymTabs = {},
-                                  bool includeDllExports = true);
+                                  bool includeDllExports = true,
+                                  // 第414格: ActiveX EXE —— 生成 com_entry.c 时额外发一枚
+                                  // `main` (vb6_ComExeMain); 普通 EXE/DLL 传 false 时逐字节不变。
+                                  bool exeServerEntry = false);
 
     // 获取生成的代码
     const std::string& headerCode() const { return header_; }

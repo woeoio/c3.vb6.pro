@@ -85,6 +85,9 @@ struct CompileOptions {
 
     // ActiveX DLL (P6.6)
     bool isDll = false;                      // 编译为ActiveX DLL (而非EXE)
+    // 第414格: Type=OleExe (ActiveX EXE) —— 产物仍是 .exe, 但入口是 COM 本地服务器
+    // (注册 LocalServer32 + CoRegisterClassObject + 消息泵), 不能按普通 EXE 发 main/控制台。
+    bool isActiveXExe = false;
     std::string dllProgId;                   // DLL的ProgID前缀 (如 "MyLib")
     std::string libidStr;                    // P6.13: TypeLib的LibID (UUID格式, 空则自动生成)
 

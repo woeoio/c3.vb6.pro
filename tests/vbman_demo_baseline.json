@@ -1,7 +1,6 @@
 ﻿{
-  "_comment": "vbman-demo 全量编译矩阵的已知失败基线。CI 只对「不在本表里的失败」和「本表里已消失的工程」判红；修好一个就从这里删掉。列表来自 2026-12-06 CI 全量跑（49 工程，通过 46）；json3/json5（第406格）、ZipArchive\\basic（第407格）、ZipArchive\\vbzip（第408格）、Regedit\\demo1（第409格）、Csv\\csv1（第410格）、SSE（第411格）、Json\\vbman-json-demo2 与 ApiCall（第412格）、MiddleWare\\client（第413格）修复后移出。",
+  "_comment": "vbman-demo 全量编译矩阵的已知失败基线。CI 只对「不在本表里的失败」和「本表里已消失的工程」判红；修好一个就从这里删掉。列表来自 2026-12-06 CI 全量跑（49 工程，通过 46）；json3/json5（第406格）、ZipArchive\\basic（第407格）、ZipArchive\\vbzip（第408格）、Regedit\\demo1（第409格）、Csv\\csv1（第410格）、SSE（第411格）、Json\\vbman-json-demo2 与 ApiCall（第412格）、MiddleWare\\client（第413格）、Multiprocessor\\sub（第414格，ActiveX EXE）修复后移出。",
   "knownFailures": [
-    "demos/HttpServer/bs/bs.vbp",
-    "demos/Multiprocessor/sub/VBMANControllers.vbp"
+    "demos/HttpServer/bs/bs.vbp"
   ]
 }

@@ -6,7 +6,7 @@
     // P6.6: ActiveX DLL模式, 额外生成 dll_entry.c (包含DLL导出函数)
     // 这个文件始终由driver生成, 而不是在单个模块的.c中生成
     // 原因: DLL工程可能只有类模块而没有标准模块, emitActiveXDll()在类模块中不会被执行
-    if (options.isDll && !analyzers_.empty()) {
+    if ((options.isDll || options.isActiveXExe) && !analyzers_.empty()) {
         // 使用最后一个analyzer的符号表 (已包含跨模块符号)
         auto& lastAnalyzer = analyzers_.back();
         // Fix 023: 传入 void* 字段表 (与主 codegen 循环一致)

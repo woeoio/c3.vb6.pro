@@ -420,12 +420,18 @@ VbpProject VbpParser::parseString(const std::string& content, const std::string&
 }
 
 VbpProjectType VbpParser::parseProjectType(const std::string& value) {
-    if (value == "Exe") return VbpProjectType::StandardExe;
-    if (value == "OLE Exe") return VbpProjectType::ActiveXExe;
-    // 真 VB6 保存 ActiveX DLL 工程时写的是 "OleDll" (无空格连写), 兼容旧写法 "DLL"
-    if (value == "OleDll") return VbpProjectType::ActiveXDLL;
-    if (value == "DLL") return VbpProjectType::ActiveXDLL;
-    if (value == "Control") return VbpProjectType::ActiveXControl;
+    // 真 VB6 保存工程时两种写法都存在: ActiveX EXE 写 "OleExe" (无空格连写),
+    // ActiveX DLL 写 "OleDll"; 旧文档/手工编辑的 vbp 里也见过 "OLE Exe" / "DLL"。
+    // 判据统一: 去掉全部空白 + 转小写再比 —— 大小写与空格都不敏感。
+    std::string norm;
+    for (char c : value) {
+        if (!std::isspace((unsigned char)c))
+            norm.push_back((char)std::tolower((unsigned char)c));
+    }
+    if (norm == "exe") return VbpProjectType::StandardExe;
+    if (norm == "oleexe") return VbpProjectType::ActiveXExe;
+    if (norm == "oledll" || norm == "dll") return VbpProjectType::ActiveXDLL;
+    if (norm == "control") return VbpProjectType::ActiveXControl;
     return VbpProjectType::Unknown;
 }
 

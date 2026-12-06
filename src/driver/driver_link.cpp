@@ -850,6 +850,15 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
         std::string so165 = startupObject_;
         std::transform(so165.begin(), so165.end(), so165.begin(), ::tolower);
         msvcOpts.entryIsMain = (so165 == "sub main");
+
+    }
+
+    // 第414格: ActiveX EXE (Type=OleExe) —— 产物是 .exe, 但入口是 COM 本地服务器:
+    // 子系统必须是 WINDOWS (被 COM 启动时不能弹控制台), 入口是 com_entry.c 发的
+    // `main` (vb6_ComExeMain) ⇒ 显式 /ENTRY:mainCRTStartup (与 Sub Main 那条同一档)。
+    if (options.isActiveXExe) {
+        msvcOpts.isGui = true;
+        msvcOpts.entryIsMain = true;
     }
 
     // RTL 源码编译 (P10 恢复): 会话目录释放的 RTL .c 与生成代码一起编译,
@@ -997,7 +1006,7 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     }
 
     // P9: Embed TypeLib into DLL resource
-    if (options.isDll && !options.dllProgId.empty()) {
+    if ((options.isDll || options.isActiveXExe) && !options.dllProgId.empty()) {
         std::string tlbPath = pathToUtf8(std::filesystem::absolute(utf8ToPath(intermediatesDir + "/" + options.dllProgId + ".tlb")));
         if (existsUtf8(tlbPath)) {
             std::string absInterDir = pathToUtf8(std::filesystem::absolute(utf8ToPath(intermediatesDir)));

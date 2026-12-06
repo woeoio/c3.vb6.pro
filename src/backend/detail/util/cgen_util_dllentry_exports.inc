@@ -116,4 +116,17 @@
     entry.emitBlank();
     }  // ExeComBridge 01: end if (includeDllExports)
 
+    // 第414格: ActiveX EXE 入口。普通 EXE 的 main 由各模块入口模板发 (Sub Main/窗体),
+    // 这里只在 Type=OleExe 且工程**没有**自己的启动对象时补一枚 —— 语义全在 RTL:
+    // vb6_ComExeMain 负责 -RegServer/-UnregServer、-Embedding 的
+    // CoRegisterClassObject + 消息泵, 以及最后一个对象释放后的退出。
+    if (!includeDllExports && exeServerEntry) {
+        entry.emitLine("int main(int argc, char** argv) {");
+        entry.indent();
+        entry.emitLine("return vb6_ComExeMain(argc, argv, g_vb6_coclasses, g_vb6_coclassCount);");
+        entry.dedent();
+        entry.emitLine("}");
+        entry.emitBlank();
+    }
+
     return entry.str();
