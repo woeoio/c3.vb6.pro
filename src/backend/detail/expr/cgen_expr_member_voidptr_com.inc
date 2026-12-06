@@ -175,6 +175,20 @@
             // 内层调用返回类实例 (vb6_cls_X* 指针) → 直接作为 this 参数透传.
             std::string wrappedObj = obj;
 
+            // Fix 192b (C2223): `arr(i).Field` —— 类数组元素的 C 槽类型是 void*
+            // (`VB6_SA_AT(void*, arr, i)`)，字段读直接 `->` 编译不过 (C2223/C2232)。
+            // 接收者类已由 inferClassTypeOfExpr 推断出来, 读字段前 cast 回类指针;
+            // 方法/属性调用仍递原 void* 文本 (形参就是 void*), 形状不动。
+            std::string fieldRecv015 = wrappedObj;
+            if (node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+                const auto& ic015 = static_cast<const IndexOrCallExpr&>(*node.object);
+                if (ic015.callee && ic015.callee->kind == ASTNodeKind::IdentifierExpr
+                    && arrayClassElemTypes_.count(Symbol::toLower(
+                           static_cast<const IdentifierExpr&>(*ic015.callee).name))) {
+                    fieldRecv015 = "((vb6_cls_" + cIdent(retClassName) + "*)" + obj + ")";
+                }
+            }
+
             std::string resolvedFn =
                 resolveClassMemberCall(retClassName, node.memberName);
 
@@ -228,7 +242,7 @@
                 } else {
                     // 数据成员但被当作 callee 调用 — 罕见, 保持 wrappedObj->member 形式
                     pendingChainObj_.clear();
-                    lastExpr_ = wrappedObj + "->" + cIdent(node.memberName);
+                    lastExpr_ = fieldRecv015 + "->" + cIdent(node.memberName);
                 }
             } else {
                 if (!resolvedFn.empty()) {
@@ -289,7 +303,7 @@
                     if (isVariantCarrierExpr(wrappedObj)) {
                         lastExpr_ = lateBoundReadOnVariantCarrier(wrappedObj, node.memberName);
                     } else {
-                        lastExpr_ = wrappedObj + "->" + cIdent(node.memberName);
+                        lastExpr_ = fieldRecv015 + "->" + cIdent(node.memberName);
                     }
                 }
             }

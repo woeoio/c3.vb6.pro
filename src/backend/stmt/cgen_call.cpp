@@ -907,8 +907,10 @@ void CCodeGen::visit(CallStmt& node) {
             }
 
             // P6.6: 类模块中调用同类方法, 需要自动添加me作为第一个参数
+            // 但链式调用 (`Holder.GetA.LockIn`) 的接收者是 pendingChainObj_, 此时
+            // 再补 me 会多发一个实参 ⇒ C2197 (pdSelection.c: LockIn 2 args).
             std::string bareArgList;
-            if (isClassModule_ && currentProc_) {
+            if (isClassModule_ && currentProc_ && pendingChainObj_.empty()) {
                 std::string modPrefix = "vb6_" + cIdent(moduleName_) + "_";
                 if (callExpr.find(modPrefix) == 0) {
                     bareArgList = "(void*)me";

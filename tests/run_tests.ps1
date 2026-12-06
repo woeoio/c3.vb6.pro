@@ -17891,6 +17891,40 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ParentSink_TakeParent(&((void*){vb6_UC_ParentObject()}));") @(
         "vb6_ParentSink_TakeParent(&vb6_UC_ParentObject());")
 
+    # §56.64 (C2223 桶): 类数组元素 `arr(i).Field` —— 元素槽是 void*
+    # (`VB6_SA_AT(void*, arr, i)`)，字段读直接 `->` 是 C2223
+    # 「left of '->' must point to struct/union」。接收者类已由
+    # inferClassTypeOfExpr 推断出来, 必须先 cast 回 vb6_cls_<Cls>*。
+    # PhotoDemon: PDImages.c(364/444/457) `m_PDImages(i).imageID`。
+    Test-CodegenNote "cls_array_field_cast" @(
+        "$Tests\b664_clsarr_field\Thing.cls",
+        "$Tests\b664_clsarr_field\ModA.bas") @(
+        "((vb6_cls_Thing*)VB6_SA_AT(void*, m_Things, 0))->imageID = 7;",
+        "((vb6_cls_Thing*)VB6_SA_AT(void*, a, 0))->imageID = 8;") @(
+        "VB6_SA_AT(void*, m_Things, 0)->imageID",
+        "VB6_SA_AT(void*, a, 0)->imageID")
+
+    # §56.64 (C2036 桶): .ctl 宿主里的工程内 UserControl 子控件 (`Begin X.ucY kid`)
+    # 调用**带参方法** (`kid.GetVal(i)`) 时, 不能走「取属性 + Item 下标」档 ——
+    # 那形发 vb6_ComCallObject(...) (void* 对象), 标量上下文 C2036/C4047。
+    # PhotoDemon: pdNavigator.c(719/726) `totalTime + navInner.GetFrameTimeInMS(i)`。
+    Test-CodegenNote "uc_host_method_call" @(
+        "$Tests\b665_uc_host_method\B665Host.ctl",
+        "$Tests\b665_uc_host_method\B665Child.ctl") @(
+        "vb6_ComCall(vb6_hwnd_kid, L`"GetVal`"",
+        "vb6_ComVarFree((void*)vb6_ComCall(vb6_hwnd_kid, L`"Bump`"") @(
+        "vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_kid, L`"GetVal`")",
+        "vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_kid, L`"Bump`")")
+
+    # §56.64 (C2197 桶): 同类 Friend 方法经**链式接收者**调用 (`Holder.GetA.LockIn`)
+    # 时, P6.6 的自动 `me` 不能再生效 —— 否则 me + 接收者两枚实参 ⇒ C2197。
+    # PhotoDemon: pdSelection.c(787) `vb6_pdSelection_LockIn` 收两枚。
+    Test-CodegenNote "chain_selfcall_no_me" @(
+        "$Tests\b666_chain_selfcall\Holder.bas",
+        "$Tests\b666_chain_selfcall\ClassA.cls") @(
+        "vb6_ClassA_LockIn((void*)vb6_Holder_GetA());") @(
+        "(void*)me, (void*)vb6_Holder_GetA()")
+
     # §B94 探针: 值成员被写成"带空括号"。成员读已产出完整 C 表达式, 再追 `()` 就是
     # "调用非函数" ⇒ C2064 (PhotoDemon 9 条 = options_Updates 4 + SelectionFilters 4 +
     # pdCommandBarMini 1)。正面钉三条读法尾注都不再跟 `()`, 反面钉同一批成员的普通读法

@@ -251,6 +251,40 @@
                 }
             }
         }
+        // Fix 192c (C2036): 项目内 UserControl 子控件 (`Begin X.ucY kid`) 的方法
+        // 与 ComClass 的 invkind 同一判断 —— 知名**带参**方法不能走「取属性 + Item 下标」
+        // 档: 那一形返回 void* 对象, 标量上下文 C2036/C4047
+        // (pdNavigator.c:719/726 `totalTime + vb6_ComCallObject(...)`)。
+        // 形参表非空才认: 零参集合同名成员仍保持原「默认成员索引」通路。
+        // .frm 宿主有 knownUserControlCtrlVars_; .ctl/.pag 宿主只登记了
+        // knownFormControlTypeNames_ (emitDesignerControlDecls), 两条都要问。
+        if (!axMemberIsMethod237 && comObjExpr_.compare(0, 9, "vb6_hwnd_") == 0) {
+            std::string ucCtrl237 = comObjExpr_.substr(9);
+            const size_t ucParen237 = ucCtrl237.find('(');
+            if (ucParen237 != std::string::npos) ucCtrl237 = ucCtrl237.substr(0, ucParen237);
+            const std::string ucLower237 = Symbol::toLower(ucCtrl237);
+            std::string ucCls237;
+            auto itUc237 = knownUserControlCtrlVars_.find(ucLower237);
+            if (itUc237 != knownUserControlCtrlVars_.end()) {
+                ucCls237 = itUc237->second;
+            } else {
+                auto itTn237 = knownFormControlTypeNames_.find(ucLower237);
+                if (itTn237 != knownFormControlTypeNames_.end()) {
+                    if (const FrmFile* spec237 = findUserControlSpec(itTn237->second)) {
+                        ucCls237 = spec237->form.formName;
+                    }
+                }
+            }
+            if (!ucCls237.empty()) {
+                std::vector<ParameterInfo> ucParams237;
+                bool ucBuiltin237 = false;
+                if (findClassMemberCallParams(ucCls237, comMemberName_,
+                                              ucParams237, ucBuiltin237)
+                    && !ucBuiltin237 && !ucParams237.empty()) {
+                    axMemberIsMethod237 = true;
+                }
+            }
+        }
         if (axSlotObj && !node.positional.empty() && !axIsScaleMethod
             && !axMemberIsMethod237) {
             std::string axObjExpr = std::move(comObjExpr_);
