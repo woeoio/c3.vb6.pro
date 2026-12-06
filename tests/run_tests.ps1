@@ -7658,6 +7658,16 @@ $b674Needles = @("SNAP:True","TEMP:True","ICM:True","PSAPI:True","SETUPDI:True",
 Test-Vbp 'b674_decl_sdk_stubs' "$Tests\b674_decl_sdk_stubs\B674.vbp" $b674Needles
 Test-Vbp 'b674_decl_sdk_stubs_x86' "$Tests\b674_decl_sdk_stubs\B674.vbp" $b674Needles -Arch "x86"
 
+# 链接期收口 C（PD §56.65）：事件处理器的拼写与控件名 / WithEvents 变量名大小写不同（VB6 不区分
+# 大小写）。处理器的定义按声明拼写发，控件 thunk / WithEvents 包装器此前拿「控件名 / 变量名 +
+# 事件名」重拼调用目标 ⇒ LNK2019（PD ×13：pdButton/pdListBox 的 Click ×4、m_lastUsedSettings ×9）。
+# 夹具两条路各钉一枚并真触发：工程内 UserControl（cmdOK ↔ CmdOK_Click）+ WithEvents
+# （m_src ↔ m_Src_Ev）。内置控件走 wndproc 那一路，本来就按声明拼写引用。
+# 修前：LNK2019 vb6_Form1_cmdOK_Click / vb6_Form1_m_src_Ev（x64/x86）。
+$b675Needles = @("WITHEV:EVT7","UCTHUNK:UCT5","B675-DONE")
+Test-Vbp 'b675_event_handler_case' "$Tests\b675_event_handler_case\B675.vbp" $b675Needles
+Test-Vbp 'b675_event_handler_case_x86' "$Tests\b675_event_handler_case\B675.vbp" $b675Needles -Arch "x86"
+
 # Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
 # （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
 $b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")

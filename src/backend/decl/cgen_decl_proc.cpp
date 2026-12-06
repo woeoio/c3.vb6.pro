@@ -628,4 +628,25 @@ bool CCodeGen::prepareEventHandlerProc(Module& mod, const std::string& loweredNa
     return false;
 }
 
+// 链接期收口 C (PD §56.65): <控件>_<事件> / <变量>_<事件> 处理器在**本模块**里的声明拼写;
+// 找不到返回空串。
+// VB6 的名字不区分大小写: 控件叫 cmdOK, 处理器完全可以写成 `Private Sub CmdOK_Click()`
+// (PhotoDemon dialog_AutosaveWarning / dialog_IDEWarning / FormEdgeEnhance / FormFindEdges);
+// WithEvents 变量叫 m_lastUsedSettings, 处理器写成 m_LastUsedSettings_xxx (PhotoDemon ×9)。
+// 处理器的**定义**按声明的拼写发 (visit(SubDecl) 用的是 sub.name), 所以控件 thunk /
+// WithEvents 包装器的调用目标只能是这份拼写 —— 拿「控件名 / 变量名 + 事件名」重新拼一遍
+// 得到的是另一枚符号 (PD x86 全量构建: LNK2019 ×13)。
+// 按本模块的声明找, 不用全局 lookup: 两个窗体各有一枚同名处理器时, 全局 lookup 拿到的
+// 可能是别的模块那份拼写。
+std::string CCodeGen::handlerDeclaredName(Module& mod, const std::string& handlerName) const {
+    const std::string loweredName = Symbol::toLower(handlerName);
+    for (auto& d : mod.declarations) {
+        if (!d || d->kind != ASTNodeKind::SubDecl) continue;
+        auto& sub = static_cast<SubDecl&>(*d);
+        if (!sub.typeParams.empty()) continue;
+        if (Symbol::toLower(sub.name) == loweredName) return sub.name;
+    }
+    return std::string();
+}
+
 } // namespace vb6c3

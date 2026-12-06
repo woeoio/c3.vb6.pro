@@ -600,7 +600,14 @@ void CCodeGen::emitComVtableSinks() {
                 c_.emitLine("}");
                 continue;
             }
-            std::string procCall = cProcName(handlerName, handlerSym->access,
+            // 链接期收口 C (PD §56.65): 调用目标是处理器**声明的拼写** (见 handlerDeclaredName)。
+            // 处理器是别的模块的符号时, 本模块的声明表问不出它 —— 保持原拼法。
+            std::string declaredHandler = handlerName;
+            if (!handlerSym->isExternal && currentModule_) {
+                const std::string own = handlerDeclaredName(*currentModule_, handlerName);
+                if (!own.empty()) declaredHandler = own;
+            }
+            std::string procCall = cProcName(declaredHandler, handlerSym->access,
                                              handlerSym->isExternal ? handlerSym->sourceModule : (isClassModule_ ? moduleName_ : ""));
             if (isClassModule_) {
                 // 类模块: 处理器是类方法(带 me 形参), 需补宿主实例 (sink->handler = me)

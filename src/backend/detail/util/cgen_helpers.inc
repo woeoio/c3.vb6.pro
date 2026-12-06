@@ -243,6 +243,9 @@
     // 处理器三处同问 src/common/event_param_abi.hpp 那一位主人）
     bool prepareEventHandlerProc(Module& mod, const std::string& loweredName,
                                  const std::vector<char>& evtByAddr);
+    // 链接期收口 C: 事件处理器在**本模块**里的声明拼写 —— thunk / 包装器的调用目标只能用它
+    // (VB6 名字不区分大小写, 定义按声明拼写发)。找不到返回空串。
+    std::string handlerDeclaredName(Module& mod, const std::string& handlerName) const;
     std::string makeProcSignature(FunctionDecl& node);
 
     // ai/vb-asm-extension-spec: 过程体 = 单个 Asm 块时降级为独立 MASM 过程 (v1: x64/ml64)。

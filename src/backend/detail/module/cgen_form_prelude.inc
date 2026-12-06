@@ -313,6 +313,11 @@
                 // :40 与 :46), 所以这里翻一次, 声明与定义就同源了。
                 bool handlerHasIndex = prepareEventHandlerProc(module, handlerLower, ev.pbyaddr);
                 std::string fnOrig = cIdent(child.controlName) + "_" + cIdent(ev.name);
+                // 链接期收口 C (PD §56.65): thunk 调用的目标是处理器**声明的拼写** (见
+                // handlerDeclaredName) —— `Begin ... cmdOK` 的处理器可以写成 CmdOK_Click。
+                // thunk 自己的名字照旧 (只认控件 + 事件, 一枚控件一枚)。
+                std::string fnTarget = handlerDeclaredName(module, handlerLower);
+                fnTarget = fnTarget.empty() ? fnOrig : cIdent(fnTarget);
                 std::string frmPrefix = "vb6_" + cIdent(formName) + "_";
                 std::string thunkName = frmPrefix + "evtThunk_" + fnOrig + elemSfx;
                 // 前向声明**不在这里发** (原来这里逐元素发一份零形参的, 既与定义不同源又自己
@@ -329,7 +334,7 @@
                     callArgs += std::to_string(child.index);   // VB6: 数组元素的处理器第一形参是元素号
                 for (size_t i = 0; i < ev.ptypes.size(); i++)
                     callArgs += (callArgs.empty() ? "" : ", ") + std::string("a") + std::to_string(i);
-                c_.emitLine("static void " + thunkName + "(" + thunkSig + ") { " + frmPrefix + fnOrig + "(" + callArgs + "); }");
+                c_.emitLine("static void " + thunkName + "(" + thunkSig + ") { " + frmPrefix + fnTarget + "(" + callArgs + "); }");
                 std::string evtCbType = "vb6_evt_" + cIdent(ucShort) + "_" + cIdent(ev.name) + "_cb";
                 attachLines.push_back(sinkVar + ".on" + cIdent(ev.name) + " = (" + evtCbType + ")" + thunkName + ";");
                 ucSinkEvents_.insert(attachKey + "." + Symbol::toLower(ev.name));
