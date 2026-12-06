@@ -538,6 +538,23 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                 args[oi] = v;
                 touchedGeneric = true;
             }
+            // 账 #305 §B161 (PD 冒烟刀): **中间省略档的缺省值**对全部登记行生效 ——
+            // 以前只有 Replace 与 (BSTR)0 那两族吃这张表，其余行的中间省略直接留着 arg-emit 的
+            // 占位 (0 / 0L)。实测 PhotoDemon pdXML.WriteBlankLine 的
+            //   `InStrRev(m_xmlContents, ROOT_TAG_CLOSE, , vbBinaryCompare)`
+            // 于是发成 `vb6_InStrRev(s, tag, 0, 0)`；而 VB6 省略 Start 是 **-1** ⇒ RTL 按 start<1
+            // 抛 5 ⇒ Main 的启动错误处理器报 #5 Invalid procedure call or argument 并退出。
+            // 只改「仍停在占位字面量」的那几档 (0 / 0L / NULL)：arg-emit 已经发出别的文本的不碰。
+            for (size_t oi : node.omittedArgs) {
+                if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                if (std::string(bod.slots[oi]) == "(BSTR)0") continue;   // 上面那条已管
+                const std::string cur = args[oi];
+                if (cur != "0" && cur != "0L" && cur != "NULL") continue;
+                const std::string v = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault : bod.slots[oi];
+                if (cur == v) continue;
+                args[oi] = v;
+                touchedGeneric = true;
+            }
             for (size_t k = 0; k < args.size() && k < bod.nslots; k++) {
                 if (node.omittedArgs.count(k)) continue;
                 if (args[k] == "NULL" && bod.slots[k] && std::string(bod.slots[k]) == "(BSTR)0") {

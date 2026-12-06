@@ -5073,6 +5073,11 @@ if ($Category -in @("all", "run", "bas")) {
 $b675Needles = @("init=False", "ub=1 v0=5", "init2=True", "B675-DONE")
 Test-Vbp 'b675_clsfield_arr_variant' "$Tests\b675_clsfield_arr_variant\b675.vbp" $b675Needles
 Test-Vbp 'b675_clsfield_arr_variant_x86' "$Tests\b675_clsfield_arr_variant\b675.vbp" $b675Needles -Arch "x86"
+# b676: 内置函数**中间省略实参**按 VB6 缺省档补 (PD pdXML.WriteBlankLine 那一形:
+# `InStrRev(s, tag, , vbBinaryCompare)` 省略 Start = -1, 不是 0; 修前启动期报 #5)。
+$b676Needles = @("I1=4", "I2=2", "S1=2", "B676-DONE")
+Test-Vbp 'b676_omitted_middle_arg' "$Tests\b676_omitted_middle_arg\b676.vbp" $b676Needles
+Test-Vbp 'b676_omitted_middle_arg_x86' "$Tests\b676_omitted_middle_arg\b676.vbp" $b676Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
