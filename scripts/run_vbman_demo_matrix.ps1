@@ -99,6 +99,8 @@ if ($AggregateFrom -ne "") {
             $dn = [string]$r.demo
             if ($seenDemo.ContainsKey($dn)) { throw ("分片之间重复的 demo: " + $dn) }
             $seenDemo[$dn] = $true
+            # 基线判据以汇总侧的 baseline 为准：分片可能没收到 -BaselinePath，
+            # 它交回的 baseline 字段不可信（实测 7 条已知失败全被当成回归）。
             $results.Add([pscustomobject]@{
                     Demo     = $dn
                     Passed   = [bool]$r.passed
@@ -106,7 +108,7 @@ if ($AggregateFrom -ne "") {
                     Timeout  = [bool]$r.timeout
                     Seconds  = [double]$r.seconds
                     Exe      = [bool]$r.exe
-                    Baseline = [bool]$r.baseline
+                    Baseline = $knownFailures.ContainsKey($dn)
                     Error    = [string]$r.error
                 }) | Out-Null
         }

@@ -287,7 +287,8 @@ jobs:
             -ShardIndex ${{ matrix.shard }} `
             -ShardCount 4 `
             -SummaryPath output/demo-matrix.shard.md `
-            -ResultJsonPath output/demo-matrix.shard.json
+            -ResultJsonPath output/demo-matrix.shard.json `
+            -BaselinePath tests/vbman_demo_baseline.json
           $rc = $LASTEXITCODE
           if (Test-Path output/demo-matrix.shard.md) {
             Get-Content output/demo-matrix.shard.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
