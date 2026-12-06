@@ -268,3 +268,4 @@ create2=OK           ok=9                 end
 | 2026-12-06 | 第406格：裸控件 `List.AddItem <Variant>` 与 With 路径同口径折 BSTR（json3/json5 的 C2172）；夹具 `b646_list_additem_variant`（修前红/修后 x64·x86 绿） |
 | 2026-12-06 | 第407格：`FileAttr` 补可选参缺省、Currency/Date 事件形参走 `vb6_VariantToDouble`、`Format(<Variant 表达式>)` 不再二次装箱；夹具 `b667`/`b668`；`ZipArchive\basic` 转绿，`vbzip` 只剩链接缺桩 |
 | 2026-12-06 | 第408格：补 5 枚 `vb6_di_*` 手写桩、`vb6_CVar` 走 `vb6_VariantFromValue`、`isVariantValueText` 修正 CVar 值当 BSTR 装箱；`ZipArchive\vbzip` 由 9 条错转 rc=0 |
+| 2026-12-06 | 第415格：HttpServer\bs 经 VB6 真机确认上游不可编译（Insts.bas 未进工程等），矩阵支持 aseline.exclude 并排除该工程；VBMAN 48/48 PASS、回归 0（run 47654330287） |
