@@ -1273,6 +1273,9 @@ sha256=6b9b55b29ea7e3ca1744be036a0f5a77dde1b3ea2326d4b1eea564791a7fd1f0 ascii256
 sha256=07460f6d67a8f1b60d0c2c7940a3edbf0341f8fea6eeca61416262e585f73553 ascii256=bbc2b812af861231a359c09052505dd38e57e562423ba91e2053e15e3b21b0c3 rc=0 bytes=2768 tests/b667_format_variant_arg/B667.vbp
 sha256=c8f8fe1c42c8b3edb1f69e469bd80640606f0b8ba8976948dbfb3a936ff4c15e ascii256=6ef9fc0c5b97187e657c8c80cc03b0222bb5a5fa7945f95720936c8714127c77 rc=0 bytes=2029 tests/b668_fileattr_default/B668.bas
 sha256=90d4ff914f129cfd9dcb97645a85d57223b76f32f950206719dbad7d6efbbba1 ascii256=6ef9fc0c5b97187e657c8c80cc03b0222bb5a5fa7945f95720936c8714127c77 rc=0 bytes=2291 tests/b668_fileattr_default/B668.vbp
+sha256=3a9346acbb6f33e766a88419861b00d2419407298f6c56cd2ab280bdefea39f4 ascii256=aed7b467740129cf59068ba40927fd4253b9818dea58559d423e67497c5314d5 rc=0 bytes=3265 tests/b669_lowercase_main_entry/B669.vbp
+sha256=ba9cf24e3e496de909a9afdf4dd34fd9aabbc2dd054cd1a9e96a1a5daba89570 ascii256=35a2bf48796938944e0b225f07317245bc65a6ea65f1b48b533031028c74fb63 rc=0 bytes=1390 tests/b669_lowercase_main_entry/Module1.bas
+sha256=fe8124fad95e5e9ad2b6f0e6718e3b8cde12c24ecdf0504453867ee9a92733ae ascii256=421cbe780202b24a5e9a61fe3d392f33850918a57127b0446dd591d59322c1c4 rc=0 bytes=1394 tests/b669_lowercase_main_entry/Module2.bas
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
