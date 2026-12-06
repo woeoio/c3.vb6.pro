@@ -7835,6 +7835,56 @@ probe 分支上的诊断 run 47576617744 把 5 份 TU 的 `.c` 全留了下来�
 - 下一刀：C2223×3（`PDImages.c` 364/444/457）、C2036×2（`pdNavigator.c` 719/726）、
   C2197×1（`pdSelection.c` 787）。
 
+## §56.64 C2223/C2036/C2197 桶归零：类数组字段取址 / UC 子控件带参方法 / 链式同类调用（2026-12-06）
+
+### 一、归因（以 probe 工件里的真实发码为准）
+
+- **C2223 ×3（PDImages.c 364/444/457）**：`VB6_SA_AT(void*, m_PDImages, i)->imageID = …`。
+  根因在 `cgen_expr_member_voidptr_com.inc` 的「内层调用返回类实例」档（Fix 015）：
+  `arr(i).Field` 的接收者是类数组元素，元素槽 C 类型是 `void*`，但该档把 `obj` 原样拼
+  `->`，缺类指针 cast。类名推断本身没问题（`resolveArrayClassElemType` 已写入
+  `arrayClassElemTypes_`），缺口只在字段读这一站的取址。
+- **C2036 ×2 / C4047 ×2（pdNavigator.c 719/726）**：
+  `totalTime + vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_navInner, L"GetFrameTimeInMS"), NULL, args, 1)`。
+  根因：`axSlotObj && positional` 档把**带参方法**当成「取属性 + 默认成员下标」，交回 `void*`；
+  `navInner` 是工程内 UserControl 子控件（.ctl 宿主，只登记在 `knownFormControlTypeNames_`，
+  不在 `knownUserControlCtrlVars_`），`axMemberIsMethod237` 答不出。
+- **C2197 ×1（pdSelection.c 787）**：
+  `vb6_pdSelection_LockIn((void*)me, (void*)vb6_PDImages_GetActiveImage()->MainSelection)`。
+  P6.6 同类方法自动补 me 与链式接收者重复。
+
+### 二、修法与夹具
+
+- `cgen_expr_member_voidptr_com.inc`：新增 `fieldRecv015` —— 节点对象是
+  `IndexOrCallExpr` 且基名在 `arrayClassElemTypes_` 时，字段读接收者改写为
+  `((vb6_cls_<Cls>*)<obj>)`；方法调用仍递 `void*` 原文。
+- `cgen_expr_call_com_bind.inc`：`axMemberIsMethod237` 增补工程内 UC 子控件判定 ——
+  `vb6_hwnd_<ctl>` → `knownUserControlCtrlVars_` 或
+  `knownFormControlTypeNames_` + `findUserControlSpec`，类的方法形参表**非空**时按方法走
+  通用 `vb6_ComCall`；零参集合同名成员保持原通路。
+- `cgen_call.cpp`：P6.6 自动补 me 增加 `pendingChainObj_.empty()` 闸（链式调用接收者已由
+  `pendingChainObj_` 承担，再补 me 会多发实参）。
+- 新夹具：`tests/b664_clsarr_field/`、`tests/b665_uc_child_method/`、
+  `tests/b666_chain_sameclass_call/` + 三条 CodegenNote 正/反判据。
+
+### 三、读数
+
+- 本机 `-Category syntax`：PASS=235 FAIL=0（新增 3 例 CodegenNote）。
+- PD x86 全量构建 run 47596310336（probe/pd-c2223-7e9d821f，head 7e9d821f）：
+  **C 编译错误 = 0**（C2223 / C2036 / C2197 全归零）。日志里唯一一条 error 是链接期
+  `LNK1104: cannot open file 'lcms2.lib'` —— 探针环境缺三方静态库；此前一直止步编译，
+  本轮是第一次走到链接，与 C3 发码无关。
+- 首轮主 GA run 47596205895：仅 `compile #1` 的 `manifest_coverage` 红（存量 2 行改形 +
+  新增 2 行），其余 22 个 job 绿。
+- 登记 `c2402a0f`（`[bless-emit]`）；验证 run 47598465582（workflow_dispatch，head
+  `c2402a0f`）**全绿（23/23）**。
+
+### 四、提交
+
+- `7e9d821f` 三处 cgen 修复 + b664/b665/b666 夹具与三条判据。
+- `b407654e` / `c2402a0f` 形状门登记（新增 2 行 + 2 行改形）。
+- 下一刀：PD x86 的 C 编译错误已归零；后续只剩链接期三方库（`lcms2.lib` 等）与运行期验证。
+
 
 
 
