@@ -3,18 +3,19 @@
 '       GetMem4 VarPtr(arr) + 8, saAddress   ' 读 Variant.parray
 '       GetMem4 saAddress, saAddress         ' 当 SAFEARRAY* 读首 4 字节 (cDims)
 '   VB6 真机 (2026-12-07 探针 p_arrinit): 实参装箱后 parray **非空**, 该地址首 4 字节为 0
-'   -> 第二次 GetMem4 读 0, 不 AV; 而 msvbvm60 的 GetMem4(0) 自己会崩, 所以不能靠桩兜底。
-' 本夹具钉三件事: 不崩 / init=False / 回写后数组仍可 ReDim 使用。
+'   -> 第二次读 0, 不 AV; 而 msvbvm60 的 GetMem4(0) 自己会崩, 所以不能靠桩兜底。
+' 本夹具用 GetMemPtr (指针宽度; x86 4 / x64 8) 而不是 GetMem4 —— 后者是为了兼容
+' PD 原样的 32 位写法, 在 x64 上必然截断指针。三件事: 不崩 / init=False / 回写后仍可 ReDim。
 Option Explicit
 
 Private a() As Long
 
-Private Declare Sub GetMem4 Lib "msvbvm60" (ByVal ptrSrc As Long, ByRef dstValue As Long)
+Private Declare Sub GetMemPtr Lib "msvbvm60" (ByVal Address As LongPtr, ByRef retVal As LongPtr)
 
 Private Function IsArrayInitialized(ByRef arr As Variant) As Boolean
-    Dim saAddress As Long
-    GetMem4 VarPtr(arr) + 8, saAddress
-    GetMem4 saAddress, saAddress
+    Dim saAddress As LongPtr
+    GetMemPtr VarPtr(arr) + 8, saAddress
+    GetMemPtr saAddress, saAddress
     IsArrayInitialized = (saAddress <> 0)
     If IsArrayInitialized Then IsArrayInitialized = (UBound(arr) >= LBound(arr))
 End Function
