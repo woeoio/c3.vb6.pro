@@ -164,7 +164,8 @@
             // 只认真控件名，App 之类内建 Object 不在此列。ctrlObjectRefExpr 的调用点计数
             // 被哨兵钉为本文件恰好 1 次，故两形合成一处。
             if (suppressDefaultProp_
-                || knownFormControls_.count(lower) || knownWithEventsCtrlVars_.count(lower)) {
+                || ((knownFormControls_.count(lower) || knownWithEventsCtrlVars_.count(lower))
+                    && !knownControlArrays_.count(lower))) {
                 lastExpr_ = ctrlObjectRefExpr(lower, cName);
                 return;
             }
