@@ -9075,7 +9075,7 @@ Test-Vbp 'b660_enum_udt_select_x86' "$Tests\b660_enum_udt_select\B660.vbp" $b660
     #    x86 stdcall 下第三个参数的栈槽宽度对不上。scripts/check_di_stub_boolean_map.ps1
     #    钉住"两侧逐字一致"(C3 映射变了就红)。
     Test-EmitcShape "fgz_fix006di_extern_stubs" @("$Tests\fgz_fix006di\FgzFix006Di.vbp") @(
-        'extern int16_t __stdcall vb6_di_AttachThreadInput(intptr_t idAttach, intptr_t idAttachTo, int16_t fAttach);',
+        'extern int16_t __stdcall vb6_di_AttachThreadInput(int32_t idAttach, int32_t idAttachTo, int16_t fAttach);',
         'extern int16_t __stdcall vb6_di_IsIconic(intptr_t hWnd);'
     )
     Test-VbpBuild "fgz_fix006di_build" "$Tests\fgz_fix006di\FgzFix006Di.vbp"

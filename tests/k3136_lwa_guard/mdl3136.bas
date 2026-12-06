@@ -4,8 +4,8 @@ Option Explicit
 ' 账 #305 第一百九十八刀 族A 夹具: 同一个模块里两条 Declare 指向 kernel32 的同一枚导出
 ' (VB6 的常见写法) —— 先发那条占了 diGuard, 别名那条整块曾被预处理器吃掉, 调用点因此
 ' 指向一份不存在的 static __inline => 链接期 LNK2019。
-Private Declare Sub RtlMoveMemory Lib "kernel32" (Destination As Any, Source As Any, ByVal Length As Long)
-Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (pDest As Any, pSrc As Any, ByVal ByteLen As Long)
+Private Declare Sub RtlMoveMemory Lib "kernel32" (Destination As Any, Source As Any, ByVal Length As LongPtr)
+Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (pDest As Any, pSrc As Any, ByVal ByteLen As LongPtr)
 
 Public Sub Main()
     Dim src(3) As Byte

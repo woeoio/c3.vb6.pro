@@ -8,14 +8,14 @@ Option Explicit
 Declare Function CreateWindowEx Lib "user32" Alias "CreateWindowExA" _
     (ByVal dwExStyle As Long, ByVal lpClassName As String, ByVal lpWindowName As String, _
      ByVal dwStyle As Long, ByVal x As Long, ByVal y As Long, ByVal nWidth As Long, _
-     ByVal nHeight As Long, ByVal hWndParent As Long, ByVal hMenu As Long, _
-     ByVal hInstance As Long, ByVal lpParam As Long) As Long
+     ByVal nHeight As Long, ByVal hWndParent As LongPtr, ByVal hMenu As LongPtr, _
+     ByVal hInstance As LongPtr, ByVal lpParam As LongPtr) As LongPtr
 
 Declare Function GetModuleHandleA Lib "kernel32" (ByVal n As String) As Long
-Declare Function DestroyWindow Lib "user32" (ByVal h As Long) As Long
+Declare Function DestroyWindow Lib "user32" (ByVal h As LongPtr) As Long
 
 Public Sub Main()
-    Dim h As Long
+    Dim h As LongPtr
     h = CreateWindowEx(0, "STATIC", "hello", 0, 0, 0, 100, 50, 0, 0, 0, 0)
     Debug.Print "hwnd="; h
     ' 判据必须是稳定标记: hwnd 的绝对值因进程而异, 只断言 0/非 0。
