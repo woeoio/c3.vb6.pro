@@ -684,3 +684,32 @@ intptr_t __stdcall vb6_di_GdipCreateHBITMAPFromBitmap(intptr_t bitmap, intptr_t 
     if (!fn) return 2;   /* GdiplusNotInitialized 同档 */
     return (intptr_t)fn((void*)bitmap, (HBITMAP*)hbmReturn, (DWORD)background);
 }
+/* ---- vbman-demo ZipArchive\vbzip 暴露出的缺桩（2026-12-06 第407格附2） ----
+ * 这五枚此前没有会话用到，生成器表里就没有；按 C3 本会话交出的原型逐字补。
+ * 参数类型是调用方 ABI（ByVal Long → intptr_t / BSTR / int32_t*），转发用函数指针。 */
+intptr_t __stdcall vb6_di_DeleteFileW(intptr_t lpFileName) {
+    typedef BOOL (WINAPI* fn_t)(LPCWSTR);
+    fn_t fn = (fn_t)DeleteFileW;
+    return (intptr_t)fn((LPCWSTR)lpFileName);
+}
+intptr_t __stdcall vb6_di_OemToCharBuffA(void* lpszSrc, BSTR lpszDst, intptr_t cchDstLength) {
+    typedef BOOL (WINAPI* fn_t)(LPCSTR, LPSTR, DWORD);
+    fn_t fn = (fn_t)OemToCharBuffA;
+    return (intptr_t)fn((LPCSTR)lpszSrc, (LPSTR)lpszDst, (DWORD)cchDstLength);
+}
+intptr_t __stdcall vb6_di_CommandLineToArgvW(intptr_t lpCmdLine, int32_t* pNumArgs) {
+    typedef LPWSTR* (WINAPI* fn_t)(LPCWSTR, int*);
+    fn_t fn = (fn_t)CommandLineToArgvW;
+    return (intptr_t)fn((LPCWSTR)lpCmdLine, (int*)pNumArgs);
+}
+void __stdcall vb6_di_ExitProcess(intptr_t uExitCode) {
+    ExitProcess((UINT)uExitCode);
+}
+intptr_t __stdcall vb6_di_WriteConsoleW(intptr_t hConsoleOutput, void* lpBuffer,
+                                        intptr_t nNumberOfCharsToWrite,
+                                        int32_t* lpNumberOfCharsWritten, intptr_t lpReserved) {
+    typedef BOOL (WINAPI* fn_t)(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID);
+    fn_t fn = (fn_t)WriteConsoleW;
+    return (intptr_t)fn((HANDLE)hConsoleOutput, lpBuffer, (DWORD)nNumberOfCharsToWrite,
+                        (LPDWORD)lpNumberOfCharsWritten, (LPVOID)lpReserved);
+}

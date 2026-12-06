@@ -1173,6 +1173,8 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     //   不带括号的 "vb6_VariantArrayGet" (两处)。本刀新增多维那枚名之后, 带括号那四处
     //   对 ND 一律答 false: VarPtr 那一路退成 C2440, Set 那一路退成整条赋值被丢掉 (静默)。
     bool isVariantSlotElemRead(const std::string& text) const;
+    // 「这段 C 表达式已是一整枚 vb6_VARIANT 值」—— 只给装箱站用（含 CVar 宏出口）
+    bool isVariantValueText(const std::string& text) const;
     //   取址改写 (As Any ByRef 实参 / VarPtr(...)) —— 读、取址、写三枚名的参数形态同形
     //   (槽 [, 秩数] , 下标...), 所以改写只是换函数名。空串 = 这串文本不是槽元素读。
     std::string variantSlotElemAddrRead(const std::string& text) const;

@@ -184,6 +184,10 @@ float vb6_Rnd(double seed);
 
 // 转换函数
 int16_t vb6_CInt(double x);
+// CVar：VB6 的 CVar 就是把表达式装进 Variant —— 与唯一权威 vb6_VariantFromValue 同口径
+// （数值 / BSTR / Variant / 对象四档都已在那一枚 _Generic 里分派）。
+// 修前这张表里有 "cvar" -> vb6_CVar，RTL 却没这枚符号 ⇒ vbzip 的 LNK2019。
+#define vb6_CVar(x) vb6_VariantFromValue(x)
 int32_t vb6_CLng(double x);
 double vb6_CDbl(double x);
 BSTR vb6_CStr(vb6_VARIANT x);

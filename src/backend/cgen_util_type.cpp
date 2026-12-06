@@ -3236,6 +3236,17 @@ bool CCodeGen::isVariantSlotElemRead(const std::string& text) const {
     return false;
 }
 
+bool CCodeGen::isVariantValueText(const std::string& text) const {
+    // 「这段 C 表达式已是一整枚 vb6_VARIANT 值」—— 只给**装箱站**用（不能拿去取址）:
+    //   · 槽元素读：isVariantSlotElemRead 那一族，另有 addr 兄弟可换；
+    //   · CVar：vb6_CVar(x) 展开到 vb6_VariantFromValue(x)（vb6rtl_builtin.h），
+    //     没有任何「ElemPtr」兄弟，只存在于值语境。
+    // 修前 vbman-demo ZipArchive\vbzip 的 `pvConsoleOutput(..., CVar(A))`（A As Variant）
+    // 被当作 String 装箱成 `.bstrVal=vb6_CVar(A)` ⇒ C2440。
+    if (text.rfind("vb6_CVar(", 0) == 0) return true;
+    return isVariantSlotElemRead(text);
+}
+
 std::string CCodeGen::variantSlotElemAddrRead(const std::string& text) const {
     for (const auto& f : kSlotElemForms) {
         const size_t n = std::char_traits<char>::length(f.get);

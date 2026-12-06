@@ -1248,7 +1248,7 @@
                                 // 一整只 Variant 塞进 .bstrVal，下游按 BSTR 步长读 = 垃圾指针。
                                 // 推断说 String 是因为 `rs(x)` 这类默认成员读在无类型库时
                                 // 回落 String 档，实际交回的是 Variant，故这里认文本。
-                                if (isVariantSlotElemRead(argVal))
+                                if (isVariantValueText(argVal))
                                     argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                 else
                                     argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
@@ -1829,7 +1829,7 @@
                                 //  内部的逗号错算成宏实参分隔符 → C4002 参数过多)
                                 // filterList 刀: 槽元素读 / 运行期判档读交回的已经是**按值**
                                 // vb6_VARIANT，不能当 BSTR 装箱（一整只 Variant 塞进 .bstrVal）。
-                                if (isVariantSlotElemRead(argVal))
+                                if (isVariantValueText(argVal))
                                     argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                 else
                                     argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
@@ -1974,7 +1974,7 @@
                                     // 实测 JSonFast #7: WriteTypedArrayFallback 里
                                     //   `WriteVariantValue vArr(i)` 递归, roles/owner 交 ""、
                                     //   active 交 "True" (参考 exe 交 ["admin","auditor"] 与 true)。
-                                    if (isVariantSlotElemRead(argVal)) {
+                                    if (isVariantValueText(argVal)) {
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     } else {
                                         argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(" + argVal + ")})";
@@ -1997,7 +1997,7 @@
                                            + argVal + "))})";
                                 } else {
                                     // filterList 刀: 同上 —— 已是 vb6_VARIANT 值的表达式不能当 BSTR 装。
-                                    if (isVariantSlotElemRead(argVal))
+                                    if (isVariantValueText(argVal))
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     else
                                         argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
