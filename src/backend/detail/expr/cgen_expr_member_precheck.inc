@@ -271,6 +271,14 @@
         std::string _memLower = node.memberName;
         std::transform(_memLower.begin(), _memLower.end(), _memLower.begin(), ::tolower);
 
+        // 第411格: VB6 全局命名空间对象 `VB.<成员>`。`VB.Printer` 是 Printer 的另一写法
+        // (SSE 的 bMes.Printer: `With VB.Printer`); 不折会落 M22 兜底发 `vb6_VB_Printer`
+        // (rtl 无此名 -> C2065)。只折有 RTL 出口的两枚全局集合/对象, 其余仍走兜底。
+        if (_objLower == "vb" || _objLower == "vb6") {
+            if (_memLower == "printer")  { lastExpr_ = "vb6_Printer_Object()";      return; }
+            if (_memLower == "printers") { lastExpr_ = "vb6_Printers_Collection()"; return; }
+        }
+
         if (_objLower == "err" || _objLower == "lasterror") {
             // Fix 056b: LastError 属性返回 VBA.ErrObject (全局单例),
             // .Number/.Description/.Source 等价于 Err.Number 等.

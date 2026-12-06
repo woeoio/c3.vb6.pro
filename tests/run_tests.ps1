@@ -18131,6 +18131,10 @@ if ($Category -in @("all", "syntax")) {
         'vb6_CtrlArrToVariantArray(&_vb6_vararg_0, &vb6_arr_cmdFlyoutLock, "pdButtonToolbox");',
         "vb6_ArrVar_ThemeFlyoutControls(&_vb6_vararg_0);") @(
         "(void*)(cmdFlyoutLock)")
+    # 第411格: VB6 全局命名空间 `VB.<成员>`。SSE 的 bMes.Printer 写 `With VB.Printer`，
+    # 此前落 M22 兜底发 `vb6_VB_Printer` (rtl 无此名 -> C2065)。正面钉两枚折叠出口。
+    Test-CodegenNote "vb_global_printer" @("$Tests\b671_vb_global_printer\M.bas") @(
+        "vb6_Printer_Object()", "vb6_Printers_Collection()") @("vb6_VB_Printer")
     # C2065 族① (Units.c 的 `_pa_19.._pa_30` 12 条): `Select Case` 的 Case 标签里调
     # ParamArray 过程。标签求值要落一枚 `SAFEARRAY* _pa_N = NULL;`; 旧发码「边建条件
     # 边发 if 链」把它发进**上一条 Case 的体内** ⇒ `} else if` 行看不到它。
