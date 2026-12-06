@@ -132,6 +132,15 @@ vb6_SafeArray1D* vb6_SafeArrayReDim1D(vb6_safearray_elemtype elemType,
     return arr;
 }
 
+/* 未分配数组的占位描述符: 全 0 (cDims=0)。静态、只读 —— 释放路径必须跳过它。
+   真机 (2026-12-07 探针 p_arrinit): 未初始化数组装进 **ByRef Variant 实参** 时,
+   VarPtr(v)+8 读到**非空**指针, 该地址首 4 字节为 0 (cDims=0); 而 `v = a` 的赋值档
+   读到的是 0。VB_Hacks.IsArrayInitialized 的第二次 GetMem4 正是靠这个非空指针
+   读 0 才不 AV —— msvbvm60 的 GetMem4(0) 自己会崩, 不能靠桩兜底。 */
+static vb6_SafeArray1D g_vb6_SaUninit;
+static vb6_SafeArray1D* vb6_SaUninitPlaceholder(void) { return &g_vb6_SaUninit; }
+static int vb6_SaIsUninit(const vb6_SafeArray1D* a) { return !a || a->cDims == 0; }
+
 /* filterList 刀: Variant 目标的 ReDim 保留档。
    VB6 里 ReDim 改不了数组的**元素类型** —— `Sub push(ary, v)` 的 `ReDim ary(0)` 在
    ary 持着调用方的 String() 时仍是 String()。C 侧旧口径写死 vb6_sa_variant，
@@ -156,7 +165,7 @@ vb6_SafeArray1D* vb6_SafeArrayReDim1D_Keep(vb6_SafeArray1D* arr,
    调用方 `For Each x In f` 按 BSTR 步长读 → AV 0x4。
    `ReDim` 与 `ReDim Preserve` 共用这一份判定；标签一律按元素档重打。 */
 static vb6_safearray_elemtype vb6_SaElemTypeOfVariantTarget(vb6_VARIANT* v, vb6_SafeArray1D* arr) {
-    if (arr) return arr->elemType;
+    if (arr && arr->cDims == 1) return arr->elemType;
     if (v && ((uint16_t)v->vt & (uint16_t)vb6_vtArray)) {
         VARTYPE e = (VARTYPE)((uint16_t)v->vt & ~(uint16_t)vb6_vtArray);
         if (e != VT_EMPTY) return vb6_SaElemTypeFromVt(e);
@@ -167,6 +176,7 @@ static vb6_safearray_elemtype vb6_SaElemTypeOfVariantTarget(vb6_VARIANT* v, vb6_
 void vb6_VariantArrayReDimPreserve(vb6_VARIANT* v, int32_t lBound, int32_t uBound) {
     if (!v) return;
     vb6_SafeArray1D* arr = ((uint16_t)v->vt & (uint16_t)vb6_vtArray) ? v->parray : NULL;
+    if (vb6_SaIsUninit(arr)) arr = NULL;
     vb6_safearray_elemtype t = vb6_SaElemTypeOfVariantTarget(v, arr);
     if (t == vb6_sa_udt) t = vb6_sa_variant;
     arr = vb6_SafeArrayReDimPreserve1D_T(t, arr, lBound, uBound);
@@ -177,6 +187,7 @@ void vb6_VariantArrayReDimPreserve(vb6_VARIANT* v, int32_t lBound, int32_t uBoun
 void vb6_VariantArrayReDim(vb6_VARIANT* v, int32_t lBound, int32_t uBound) {
     if (!v) return;
     vb6_SafeArray1D* arr = ((uint16_t)v->vt & (uint16_t)vb6_vtArray) ? v->parray : NULL;
+    if (vb6_SaIsUninit(arr)) arr = NULL;
     vb6_safearray_elemtype t = vb6_SaElemTypeOfVariantTarget(v, arr);
     if (t == vb6_sa_udt) t = vb6_sa_variant;
     vb6_SafeArray1D* fresh = vb6_SafeArrayReDim1D(t, lBound, uBound);
@@ -465,6 +476,7 @@ vb6_VARIANT vb6_VariantArrayCopy(void* _arr) {
    所有权: 交回即转移 —— 返回后 Variant 清成 Empty（随后的 vb6_VariantClear 是空操作）；
    调用方旧描述符与新的不是同一枚就销毁（深拷档恒成立）；被调方把数组 Erase 掉时
    fresh 为 NULL，调用方槽也跟着置空（与 VB6 同口径）。 */
+/* 未分配数组的占位描述符与判定 (定义见 vb6_SafeArrayReDim1D_Keep 上方)。 */
 void vb6_VariantArrayWriteBack(vb6_VARIANT* v, struct vb6_SafeArray1D** slot) {
     if (!slot) return;
     struct vb6_SafeArray1D* fresh = NULL;
@@ -473,6 +485,7 @@ void vb6_VariantArrayWriteBack(vb6_VARIANT* v, struct vb6_SafeArray1D** slot) {
         v->vt = (vb6_vartype)vb6_vtEmpty;
         v->parray = NULL;
     }
+    if (vb6_SaIsUninit(fresh)) fresh = NULL;   /* 占位描述符不许交回调用方槽 */
     if (*slot && *slot != fresh) vb6_SafeArrayDestroy1D(*slot);
     *slot = fresh;
 }
@@ -503,15 +516,11 @@ vb6_VARIANT vb6_VariantArrayTyped(void* _arr, int32_t elemEnum) {
    vb6_VariantArray, NULL 交栈上空白描述符那一段 (与父函数共用一个落点)。 */
 vb6_VARIANT vb6_VariantArrayBorrowTyped(void* _arr, int32_t elemEnum) {
     if (_arr) return vb6_VariantArray(_arr);
-    vb6_SafeArray1D blank;
-    memset(&blank, 0, sizeof(blank));
-    vb6_Sa1DInit(&blank);                      /* cDims=1 + 我们的标记 */
-    blank.elemType = elemEnum;
-    blank.elemSize = vb6_SaElemSize((vb6_safearray_elemtype)elemEnum);
-    blank.lBound = 0;
-    blank.uBound = -1;                          /* 未分配: count 0、data NULL */
-    vb6_VARIANT v = vb6_VariantArray(&blank);
-    v.parray = NULL;                            /* 那个描述符在栈上, 不能拿出去 */
+    vb6_VARIANT v;
+    memset(&v, 0, sizeof(v));
+    v.vt = (vb6_vartype)((uint16_t)vb6_vtArray
+        | (uint16_t)vb6_SaVtFromElemType((vb6_safearray_elemtype)elemEnum));
+    v.parray = vb6_SaUninitPlaceholder();
     return v;
 }
 
@@ -715,7 +724,7 @@ int32_t vb6_UBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
     //                    调用点被静默放过** —— 真 VB6 会报错, 这里却吞掉。
     // 现按 VB6 语义抛 9: 有 On Error 的过程 longjmp 到它的处理器 (与 VB6 一致),
     // 没有的走 vb6_ErrRaise 的未处理路径 (报错退出, 也与 VB6 编译版一致)。
-    if (!safeArray) {
+    if (vb6_SaIsUninit(safeArray)) {
         vb6_ErrRaise(9, vb6_BSTR_FromStr(L"VBA.Information"),
                      vb6_BSTR_FromStr(L"Subscript out of range"));
         return -1;  /* 不可达: vb6_ErrRaise 必 longjmp 或 ExitProcess */
@@ -745,7 +754,7 @@ int32_t vb6_UBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
 int32_t vb6_LBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
     // 与 vb6_UBound 同族: 未分配的动态数组在 VB6 里 LBound 也是错误 9
     // (不是返回 0) —— 见 vb6_UBound rev2 的说明。
-    if (!safeArray) {
+    if (vb6_SaIsUninit(safeArray)) {
         vb6_ErrRaise(9, vb6_BSTR_FromStr(L"VBA.Information"),
                      vb6_BSTR_FromStr(L"Subscript out of range"));
         return 0;  /* 不可达 */
