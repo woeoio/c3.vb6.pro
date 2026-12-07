@@ -62,6 +62,24 @@ function FilesOf([string]$pattern) {
     }
     return @($r | Sort-Object -Unique)
 }
+# 账 §56.66: 正则版计数/取文件 —— 只给「前缀相同的两族出口要分开数」那一格用
+# (负向前瞻不属于字面量, Escape 版答不了)。
+function CountOfRx([string]$pattern) {
+    $n = 0
+    foreach ($f in $srcFiles) {
+        $t = [IO.File]::ReadAllText($f.FullName)
+        $n += ([regex]::Matches($t, $pattern)).Count
+    }
+    return $n
+}
+function FilesOfRx([string]$pattern) {
+    $r = @()
+    foreach ($f in $srcFiles) {
+        $t = [IO.File]::ReadAllText($f.FullName)
+        if (([regex]::Matches($t, $pattern)).Count -gt 0) { $r += $f.Name }
+    }
+    return @($r | Sort-Object -Unique)
+}
 
 # ① mint 那一对
 foreach ($sig in @('"_AddRef(void* instance) {', '"_Release(void* instance) {')) {
@@ -543,13 +561,24 @@ $viewBoxQFiles = @(FilesOf 'legacyViewBoxExpr')
 if ($viewBoxQFiles.Count -ne 4) {
     $fail += ("legacy view boxing question files = " + ($viewBoxQFiles -join ', ') + " (want exactly 3 files)")
 }
-$viewBoxRtl = CountOf 'vb6_VariantFromProjectInstance'
-if ($viewBoxRtl -ne 11) {
-    $fail += ("view boxing rtl 出口 sites = " + $viewBoxRtl + " (want exactly 11: RTL 声明 + 定义 + 发码串 + 生成物槽表一行 + cgen_util_type.cpp 的归因注释 + 第一百七十二刀两条注释 + R4 收口 (43528bb8) 给新式薄指针臂 ivrefViewBoxExpr 的那一发发码串 + G3 (a6a5dc04) 给 UC 方法返回工程类那一臂的发码串一条 + 那一臂的归因注释两条)")
+$viewBoxRtl = CountOfRx 'vb6_VariantFromProjectInstance(?!OrHost)'
+if ($viewBoxRtl -ne 13) {
+    $fail += ("view boxing rtl 出口 sites = " + $viewBoxRtl + " (want exactly 13: 原 11 处 + 账 §56.66 姊妹出口 vb6_VariantFromProjectInstanceOrHost 带来的两处 —— 定义体里那一句转调 + RTL 声明下方那一行归因; 两族按负向前瞻分开数, 前缀相同的另一枚出口不许混进这一族)")
 }
-$viewBoxRtlFiles = @(FilesOf 'vb6_VariantFromProjectInstance')
+$viewBoxRtlFiles = @(FilesOfRx 'vb6_VariantFromProjectInstance(?!OrHost)')
 if ($viewBoxRtlFiles.Count -ne 8) {
     $fail += ("view boxing rtl 出口 files = " + ($viewBoxRtlFiles -join ', ') + " (want exactly 8 files: RTL 声明 + 定义 + 发码串 + 生成物槽表 + cgen_util_type.cpp 归因注释 + 第一百七十二刀两条注释 + G3 (a6a5dc04) 的 UC 方法返回工程类那一臂住的那一份 cgen_form_uc_methods.inc)")
+}
+# 账 §56.66: 姊妹出口 (UC 返回对象档的装箱腿) 自己也是一位数 —— 4 处 / 4 份文件:
+# RTL 声明 + 定义 + 生成物槽表一行 + cgen UC 方法桥那一发。
+# 它长得像视图装箱族但不是 (前缀相同, 语义不同族), 所以在这里单独钉住。
+$viewBoxHostN = CountOfRx 'vb6_VariantFromProjectInstanceOrHost'
+if ($viewBoxHostN -ne 4) {
+    $fail += ("UC 返回对象档装箱出口 sites = " + $viewBoxHostN + " (want exactly 4: RTL 声明 + 定义 + 生成物槽表 + cgen_form_uc_methods.inc 那一发)")
+}
+$viewBoxHostFiles = @(FilesOfRx 'vb6_VariantFromProjectInstanceOrHost')
+if ($viewBoxHostFiles.Count -ne 4) {
+    $fail += ("UC 返回对象档装箱出口 files = " + ($viewBoxHostFiles -join ', ') + " (want exactly 4 files)")
 }
 # 新式兄弟 ivrefViewBoxExpr (薄指针臂) 本来没有任何位数普查 —— 顺手补上 (该臂的发码串 + 它住在哪几份文件)。
 $ivrefBoxQ = CountOf 'ivrefViewBoxExpr'

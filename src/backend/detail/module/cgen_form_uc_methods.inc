@@ -161,17 +161,21 @@
                就不是 Variant。实测（本仓夹具）：`Public Function Self() As B678Ret` 根本
                不在 ucMethods 表里 ⇒ 晚绑定调它一律 438；PhotoDemon 的
                `GetZoomDropDownReference() As pdDropDown` 就是这一形。
-               现在只挡**标量/字符串/日期/货币/十进制**这类必须按值拆箱的返回（它们仍落
-               晚绑定，旧行为不变）；对象档（工程类 / UC / Object）交给下面的 retBox
-               分类 + vb6_VariantFromProjectInstanceOrHost 装箱。 */
+               现在改成**正向名单**，只放行三类（它们装箱后都能交给 IDispatch 槽）：
+                 ① 无显式返回类型 / As Variant（retBox=0，旧行为）；
+                 ② `As <工程类 / 工程内 UC>`（retBox=1，projectClassNameOf 认得）；
+                 ③ `As Object` / `As Picture` / `As StdPicture` / `As Control`（retBox=2）。
+               其余一律不发 —— 尤其**数组返回**（原生是 vb6_SafeArray1D*，塞进
+               vb6_VariantObject 就是 C2440；实测 ucSlider_2022 / Charts2020 两份夹具
+               各出两处）与 UDT 返回（原生是结构体值，同理）。 */
             if (isFnPick && ps->type != Vb6Type::Variant) {
-                const std::string retGate = Symbol::toLower(ps->variableTypeName);
-                const bool scalarRet =
-                    retGate == "boolean" || retGate == "integer" || retGate == "long"
-                    || retGate == "longptr" || retGate == "byte" || retGate == "single"
-                    || retGate == "double" || retGate == "date" || retGate == "string"
-                    || retGate == "currency" || retGate == "decimal";
-                if (scalarRet) continue;
+                const std::string retGateName = ps->variableTypeName;
+                const std::string retLower = Symbol::toLower(retGateName);
+                if (ps->isArray || ps->dimCount > 0) continue;
+                const bool objectishRet =
+                    retLower == "object" || retLower == "picture"
+                    || retLower == "stdpicture" || retLower == "control";
+                if (!objectishRet && projectClassNameOf(retGateName).empty()) continue;
             }
             // G3 (PD C2440 家族第四处): 返回类型的判定**必须与原生函数的 C 签名同源**。
             //
