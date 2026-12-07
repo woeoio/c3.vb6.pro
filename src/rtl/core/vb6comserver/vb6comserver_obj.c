@@ -1043,3 +1043,19 @@ vb6_VARIANT vb6_VariantFromProjectInstance(void* instance) {
     if (!wrapper) return v;
     return vb6_VariantObject((void*)wrapper);
 }
+
+/* 账 (438 语义刀续): 工程里的返回值不一定是 .cls —— UserControl 的 Public Function
+ * 也能 `As <某 .ctl>` 交回内部控件（PhotoDemon pdCanvas.ctl:971
+ * `Public Function GetZoomDropDownReference() As pdDropDown`）。UC 实例不在 coclass
+ * 身份表里 (FindProjectClassDesc 认不出) ⇒ 上面那个口径一律交 VT_EMPTY ⇒
+ * `FormMain.MainCanvas(0).GetZoomDropDownReference` 拿回 Nothing。
+ * 这里先问工程类身份（与原函数完全一致），问不到再问**宿主对象**，用
+ * vb6_VariantObject 造一枚真 IDispatch 包装（与 vb6_ComPackObject 同一条路）。
+ * 两边都不中仍交 VT_EMPTY：非可 Dispatch 的裸指针绝不当对象装箱 (§B85 那族野 Release)。 */
+extern int32_t vb6_Host_IsHostObject(void* obj);
+vb6_VARIANT vb6_VariantFromProjectInstanceOrHost(void* instance) {
+    vb6_VARIANT v = vb6_VariantFromProjectInstance(instance);
+    if (v.vt != vb6_vtEmpty || !instance) return v;
+    if (!vb6_Host_IsHostObject(instance)) return v;
+    return vb6_VariantObject(instance);
+}

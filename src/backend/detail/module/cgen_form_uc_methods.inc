@@ -339,7 +339,15 @@
             // 装箱口径只有这两处 (vb6_VariantFromProjectInstance / vb6_VariantObject),
             // 都是 RTL 侧现成的出口, 这里不另立第三种。
             if (m.retBox == 1) {
-                c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromProjectInstance("
+                /* 账 (438 语义刀续): 工程类返回**也可能是 UserControl 实例** ——
+                   PD pdCanvas.ctl:971 `Public Function GetZoomDropDownReference() As pdDropDown`
+                   交回的是内部 pdDropDown（工程 .ctl，不是 .cls）。UC 实例不在工程类
+                   coclass 表里 (vb6_FindProjectClassDesc 认不出) ⇒ 旧口径的
+                   vb6_VariantFromProjectInstance 一律交 VT_EMPTY ⇒ 调用方拿到 Nothing
+                   (实测本仓夹具：T=Empty)。新出口先按工程类问，认不出再按**宿主对象**
+                   包一层真 IDispatch（vb6_Host_IsHostObject 的判据）；两边都认不出
+                   仍照旧交 VT_EMPTY，不冒充对象。 */
+                c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromProjectInstanceOrHost("
                             + call.substr(0, call.size() - 1) + ");");
             } else if (m.retBox == 2) {
                 c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantObject("

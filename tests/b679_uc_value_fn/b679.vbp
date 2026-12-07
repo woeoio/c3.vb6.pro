@@ -1,0 +1,6 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Form=X679Form.frm
+UserControl=X679Uc; X679Uc.ctl
+Module=ModX679; ModX679.bas
+Startup="Sub Main"

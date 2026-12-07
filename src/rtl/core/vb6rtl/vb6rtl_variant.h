@@ -477,6 +477,14 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
 // 定义不在本层 —— 身份表与 IDispatch 包装器都在 src/rtl/core/vb6comserver/vb6comserver_obj.c。
 vb6_VARIANT vb6_VariantFromProjectInstance(void* instance);
 
+/* 账 (438 语义刀续): 同上，但**认不出工程类时再按宿主对象试一次**。
+   工程里交回对象的不只有 .cls —— UserControl 的 Public Function 也能 `As <某 .ctl>`
+   返回内部控件（PhotoDemon pdCanvas.ctl:971 GetZoomDropDownReference As pdDropDown）。
+   UC 实例不在 coclass 身份表里，vb6_VariantFromProjectInstance 一律交 VT_EMPTY；
+   这一枚问不到身份就走 vb6_VariantObject 的宿主包装（真 IDispatch），两边都不中就
+   仍交 VT_EMPTY（不冒充对象）。原来的函数一字未改，其他调用点行为不变。 */
+vb6_VARIANT vb6_VariantFromProjectInstanceOrHost(void* instance);
+
 // Index into a Variant that holds an array -- returns element as vb6_VARIANT
 vb6_VARIANT vb6_VariantArrayGet(vb6_VARIANT* v, int32_t index);
 // Set element in a Variant that holds an array

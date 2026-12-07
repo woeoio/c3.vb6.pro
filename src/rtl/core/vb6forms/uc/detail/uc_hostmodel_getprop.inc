@@ -92,6 +92,15 @@
         h = vb6_ho_findInstance(obj);
         if (h) r = vb6_uc_findByInstance(h->instance);
     }
+    if (!r && !h && !IsWindow((HWND)obj)) {
+        /* 账 (438 语义刀续): UC 的 Public Function 无参取值 —— 必须排在下面那句
+           “认不出接收者就 return 0” 之前。实测 PhotoDemon 启动：
+             Main.bas:553 Zoom.PopulateZoomDropdown FormMain.MainCanvas(0).GetZoomDropDownReference
+           pdCanvas.ctl:971 `Public Function GetZoomDropDownReference() As pdDropDown`。
+           本文件以前只查 Property 表，方法只由 Call 站查 ⇒ 值语境落 438。
+           口径与 Call 站同一个出口 (vb6_UC_OwnMethodCall)，未命中照旧走下面三条。 */
+        if (vb6_UC_OwnMethodCall(obj, name, 0, NULL, out)) return 1;
+    }
     if (!r && !h && !IsWindow((HWND)obj)) return 0;
 
     int32_t scaleMode = r ? (r->desc ? r->desc->scaleMode : 1) : 1;
@@ -395,5 +404,17 @@
         extern int32_t vb6_TChart_HostGetProp(void*, const wchar_t*, void*);
         if (vb6_TChart_HostGetProp(obj, name, out)) return 1;
     }
+    /* 账 (438 语义刀续): UC 的 **Public Function 无参取值**。VB6 里 `ctrl.Foo`（Foo 是
+       .ctl 里的 Public Function 且零参）就是一次函数调用；本文件以前只查 Property 表，
+       方法只由 Call 站 (vb6_UC_OwnMethodCall 在 uc_hostmodel_call.inc) 查 ⇒ 值语境
+       一律落 438。实测 PhotoDemon 启动：
+         Main.bas:553  Zoom.PopulateZoomDropdown FormMain.MainCanvas(0).GetZoomDropDownReference
+       其中 pdCanvas.ctl:971 `Public Function GetZoomDropDownReference() As pdDropDown` ⇒
+       [C3_HOST_438 #1] site=GetProp name="GetZoomDropDownReference" …
+       ⇒ FormMain_Load 整个中止 (#438)。
+       口径与 Call 站**同一个出口** (不另立第二份)：实参个数须与声明相符（这里 argc=0），
+       未命中依旧下落到下面的 438 分支，其他控件的既有行为一字不改。 */
+    if (vb6_UC_OwnMethodCall(obj, name, 0, NULL, out)) return 1;
+    if (r && r->me && r->me != obj && vb6_UC_OwnMethodCall(r->me, name, 0, NULL, out)) return 1;
     vb6_ho_report438(L"GetProp", name, obj);
     return -1;   // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)
