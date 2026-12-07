@@ -1,0 +1,208 @@
+name: PhotoDemon x86 emit probe
+
+# 独立探针 workflow：只构建 C3 并对 tests/photodemon/PhotoDemon.vbp 跑 x86 --emit-c，
+# 把完整 stdout/stderr 作为 artifact 上交。**不参与** ci.yml 的 22 job 主链路。
+#
+# 触发方式：workflow_dispatch 手动触发为主；另加一条**仅限本探针分支**的 push 触发
+# （workflow_dispatch 要求 workflow 已存在于默认分支，而本文件只在探针分支上，
+#  因此首次用分支 push 触发；后续可用 gh workflow run 指定 ref）。
+on:
+  workflow_dispatch:
+    inputs:
+      timing:
+        description: 'C3_TIMING=1（相位计时/统计行走 stderr；会让总墙钟失真，不能与不带 TIMING 的读数混比）'
+        type: choice
+        options: ['0', '1']
+        default: '0'
+  push:
+    branches: [probe/photodemon-emit]
+    paths:
+      - '.github/workflows/pd_emit_probe.yml'
+      - 'tests/photodemon/**'
+      - 'src/**'
+
+jobs:
+  emit:
+    name: PhotoDemon x86 emit
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sanity — MSVC present
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere missing" }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          if (-not $vsPath) { throw "No MSVC C++ tools found" }
+          Write-Host "MSVC install: $vsPath"
+          cmake --version
+          ninja --version
+
+      - name: Build C3.exe from source
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          if (-not $vsPath) { throw "No MSVC install" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          $envLines = & cmd /c "call `"$vcvars`" x64 >nul 2>&1 && set" 2>$null
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+            }
+          }
+          $buildDir = Join-Path $env:RUNNER_TEMP "c3build"
+          cmake -S . -B $buildDir -G Ninja -DVB6C3_ENABLE_LLVM=OFF -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+          cmake --build $buildDir
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
+          New-Item -ItemType Directory -Force -Path .build | Out-Null
+          Copy-Item (Join-Path $buildDir "C3.exe") .build\C3.exe -Force
+          & .build\C3.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "C3.exe smoke check failed" }
+
+      - name: Run PhotoDemon emit-c (x86)
+        id: emit
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force -Path .build | Out-Null
+          # 内存采样 (只观测, 不改 emit 行为): 每 2 s 记一次 C3 工作集 + 系统空闲物理内存
+          # + stderr 已写字节数 (用于把 C3_TIMING 的相位行对回时间轴)。
+          # 数值一律取整, 避开 N1 的千位分隔符把 CSV 拆坏 (首轮基线踩过)。
+          $cwd = (Get-Location).Path
+          $os = Get-CimInstance Win32_OperatingSystem
+          "RUNNER_TOTAL_MB=$([math]::Round($os.TotalVisibleMemorySize/1KB,0))" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          # C3_TIMING=1: 相位计时/统计行走 stderr (不动 stdout, 不改进发码);
+          # 只为把内存曲线归到相位上, 诊断计数照旧按 VBxxxx 正则归总。
+          # 由 workflow_dispatch input 控制: push 触发的默认跑**不带** TIMING,
+          # 这样墙钟/stdout 可直接与基线对照; 相位归因另起一次 timing=1。
+          $timing = '${{ inputs.timing }}'
+          if ($timing -eq '1') { $env:C3_TIMING = '1' }
+          "C3_TIMING=$([bool]$env:C3_TIMING)" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          $p = Start-Process -FilePath (Join-Path $cwd '.build\C3.exe') `
+                -ArgumentList 'tests/photodemon/PhotoDemon.vbp','--arch','x86','--emit-c' `
+                -RedirectStandardOutput (Join-Path $cwd '.build\pd_emit.out') `
+                -RedirectStandardError (Join-Path $cwd '.build\pd_emit.err') `
+                -NoNewWindow -PassThru
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $samples = New-Object System.Collections.Generic.List[string]
+          $samples.Add("seconds,working_set_mb,free_phys_mb,stderr_bytes")
+          $peakWS = 0
+          while (-not $p.HasExited) {
+            Start-Sleep -Milliseconds 2000
+            try { $p.Refresh() } catch { break }
+            $freeMB = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1KB)
+            $wsMB = [int]($p.WorkingSet64/1MB)
+            if ($wsMB -gt $peakWS) { $peakWS = $wsMB }
+            $errLen = 0
+            $ei = Get-Item .build\pd_emit.err -ErrorAction SilentlyContinue
+            if ($ei) { $errLen = $ei.Length }
+            $samples.Add(("{0},{1},{2},{3}" -f [int]$sw.Elapsed.TotalSeconds, $wsMB, $freeMB, $errLen))
+          }
+          $sw.Stop()
+          $p.WaitForExit()
+          $code = $p.ExitCode
+          $samples | Set-Content -Path .build\pd_emit.mem.csv -Encoding utf8
+          "EMIT_EXIT=$code" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          "EMIT_SECONDS=$([math]::Round($sw.Elapsed.TotalSeconds,1))" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          "STDOUT_BYTES=$((Get-Item .build\pd_emit.out).Length)" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          "STDERR_LINES=$((Get-Content .build\pd_emit.err -ErrorAction SilentlyContinue).Count)" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          "PEAK_WORKING_SET_MB=$peakWS" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          $minFree = 999999
+          foreach ($l in ($samples | Select-Object -Skip 1)) { $v = [int]($l.Split(',')[2]); if ($v -lt $minFree) { $minFree = $v } }
+          if ($minFree -ne 999999) { "MIN_FREE_PHYS_MB=$minFree" | Tee-Object -FilePath .build\pd_emit.meta -Append }
+          Write-Host "emit exit=$code peak=${peakWS}MB"
+
+      - name: Classify diagnostics into job summary
+        if: always()
+        run: |
+          $err = Get-Content .build\pd_emit.err -ErrorAction SilentlyContinue
+          $diag = @($err | Select-String -Pattern '^(.*?):\s*(error|warning)\s+(VB\d+)\s*(?::|：)\s*(.*)$' | ForEach-Object {
+            [pscustomobject]@{ File = $_.Matches[0].Groups[1].Value; Kind = $_.Matches[0].Groups[2].Value; Id = $_.Matches[0].Groups[3].Value; Msg = $_.Matches[0].Groups[4].Value }
+          })
+          $ea = 'Continue'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## PhotoDemon x86 emit — diagnostics"
+          foreach ($l in (Get-Content .build\pd_emit.meta -ErrorAction SilentlyContinue)) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- $l"
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ""
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### 按诊断码归总"
+          if ($diag.Count -eq 0) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "_No error/warning lines matched._"
+          } else {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| 诊断码 | 级别 | 条数 | 首个样例 |"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| --- | --- | --- | --- |"
+            $diag | Group-Object Id | Sort-Object Count -Descending | ForEach-Object {
+              $first = $_.Group[0]
+              $sample = ("{0}({1})" -f (Split-Path $first.File -Leaf), $first.Msg) -replace '\|','\|'
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ("| {0} | {1} | {2} | {3} |" -f $_.Name, $first.Kind, $_.Count, $sample)
+            }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ""
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ("**合计**: {0} 条（error {1} / warning {2}）" -f $diag.Count, (@($diag | Where-Object Kind -eq 'error')).Count, (@($diag | Where-Object Kind -eq 'warning')).Count)
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ""
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### 前 30 条原始诊断"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+            foreach ($d in ($diag | Select-Object -First 30)) {
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ("{0}: {1} {2}: {3}" -f $d.File, $d.Kind, $d.Id, $d.Msg)
+            }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+          }
+          # 逐码计数落盘 (artifact 里可取, 不依赖 job summary 留存)。
+          $nonDiag = @($err | Where-Object { $_.Trim() -ne '' -and $_ -notmatch ':\s*(error|warning)\s+VB\d+' })
+          $lines = New-Object System.Collections.Generic.List[string]
+          $lines.Add("STDERR_TOTAL_LINES=$($err.Count)")
+          $lines.Add("DIAG_LINES=$($diag.Count)")
+          $lines.Add("NONDIAG_LINES=$($nonDiag.Count)")
+          $lines.Add("--- diag by code ---")
+          foreach ($g in ($diag | Group-Object Id | Sort-Object Count -Descending)) {
+            $lines.Add(("{0}`t{1}`t{2}" -f $g.Name, $g.Group[0].Kind, $g.Count))
+          }
+          $lines.Add("--- non-diagnostic lines by prefix ---")
+          foreach ($g in ($nonDiag | ForEach-Object { ($_ -replace '^C3:\s*','') -replace '[:\(].*$','' } | Group-Object | Sort-Object Count -Descending)) {
+            $lines.Add(("{0}`t{1}" -f $g.Name, $g.Count))
+          }
+          $lines | Set-Content -Path .build\pd_emit.codes.txt -Encoding utf8
+          $lines | ForEach-Object { Write-Host $_ }
+
+      - name: Extract call-site snippets
+        if: always()
+        run: |
+          # 账 (§56.66 续): 只看生成 C 里那几条「值语境取 UC 公有 Function」的落点。
+          # 只回传命中行 + 上下文, 不回传整份生成的 C (几十 MB, 下载/解压都吃不消)。
+          $out = '.build\pd_emit.out'
+          $pat = 'vb6_dy_PDHelper_win32_PD_heif_init|vb6_lw_PD_heif_init|PD_heif_init\s*\('
+          if (Test-Path $out) {
+            $snip = Select-String -Path $out -Pattern $pat -Context 3,3
+            "SNIPPET_HITS=$($snip.Count)" | Tee-Object -FilePath .build\pd_emit.meta -Append
+            $lines = New-Object System.Collections.Generic.List[string]
+            foreach ($m in $snip) {
+              $lines.Add(("=== line {0} ===" -f $m.LineNumber))
+              foreach ($c in $m.Context.PreContext) { $lines.Add(("  - " + $c.TrimEnd())) }
+              $lines.Add(("  > " + $m.Line.TrimEnd()))
+              foreach ($c in $m.Context.PostContext) { $lines.Add(("  + " + $c.TrimEnd())) }
+            }
+            $lines | Set-Content -Path .build\pd_emit.snippet.txt -Encoding utf8
+            $lines | Select-Object -First 200 | ForEach-Object { Write-Host $_ }
+          } else {
+            "SNIPPET_HITS=no-emit-output" | Tee-Object -FilePath .build\pd_emit.meta -Append
+          }
+      - name: Upload emit logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: photodemon-emit-logs
+          path: |
+            .build/pd_emit.out
+            .build/pd_emit.err
+            .build/pd_emit.meta
+            .build/pd_emit.mem.csv
+            .build/pd_emit.codes.txt
+            .build/pd_emit.snippet.txt
+          if-no-files-found: error
+          retention-days: 7
+
+
+
