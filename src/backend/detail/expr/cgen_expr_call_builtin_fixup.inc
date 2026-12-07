@@ -548,11 +548,16 @@ static const char* const kOD_Randomize[]   = { "0.0" };
             for (size_t oi : node.omittedArgs) {
                 if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
                 if (std::string(bod.slots[oi]) == "(BSTR)0") continue;   // 上面那条已管
+                // 只补**数值字面量**那一族（"-1" / "1" / "0"）：文本/Variant 哨兵档不碰 ——
+                // InputBox 的中间省略 Title 保持 `0L`（NULL = 用 App 标题），而不是空 BSTR；
+                // 形状证人 b175_notab_str_arg_shape 钉的就是这一格。
+                const std::string dv = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault
+                                                                           : std::string(bod.slots[oi]);
+                if (dv.empty() || dv.find_first_not_of("0123456789+-") != std::string::npos) continue;
                 const std::string cur = args[oi];
                 if (cur != "0" && cur != "0L" && cur != "NULL") continue;
-                const std::string v = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault : bod.slots[oi];
-                if (cur == v) continue;
-                args[oi] = v;
+                if (cur == dv) continue;
+                args[oi] = dv;
                 touchedGeneric = true;
             }
             for (size_t k = 0; k < args.size() && k < bod.nslots; k++) {
