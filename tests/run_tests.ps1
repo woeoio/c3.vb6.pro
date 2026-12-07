@@ -5100,6 +5100,13 @@ Test-Vbp 'b679_uc_value_fn_x86' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles 
 $b680Needles = @("B680-CHILD=7", "B680-DONE")
 Test-Vbp 'b680_uc_child_name_collision' "$Tests\b680_uc_child_name_collision\b680.vbp" $b680Needles
 Test-Vbp 'b680_uc_child_name_collision_x86' "$Tests\b680_uc_child_name_collision\b680.vbp" $b680Needles -Arch "x86"
+# b681: `.ctl` 设计面上的工程内 UC 子控件**赋值给类槽** (PhotoDemon `pdStatusBar.ctl:372`
+#   `Set GetZoomDropDownReference = cmbZoom`)。旧行为: `.ctl` 那条路 (emitDesignerControlDecls)
+#   不登 knownUserControlCtrlVars_ ⇒ 发成 `UnboxVb6Instance(vb6_hwnd_cmbZoom)`,
+#   把 HWND 当实例交给 AddRef ⇒ 运行期 0xC0000005。
+$b681Needles = @("B681=7", "B681-DONE")
+Test-Vbp 'b681_uc_child_ref_return' "$Tests\b681_uc_child_ref_return\b681.vbp" $b681Needles
+Test-Vbp 'b681_uc_child_ref_return_x86' "$Tests\b681_uc_child_ref_return\b681.vbp" $b681Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
