@@ -435,6 +435,23 @@ void CCodeGen::visit(DeclareDecl& node) {
         }
     }
     if (sig413.empty()) { sig413 = "void"; typeList413 = "void"; }
+    // 账 §56.69: **非 SDK DLL 的 UDT 返回值**必须按 VB6 的 Declare 口径发 ——
+    // 调用方给指针、被调方写进去然后只 `ret 4`，**不**在 EAX 里交回指针。
+    // 原来把这类 Declare 按 MSVC 的「结构体按值返回」发（callee 交回 EAX=隐藏指针，
+    // 调用方再 `mov ecx,[eax]` 拷回去），碰上按 VB6 口径写的互操作 DLL 就是
+    // `mov ecx,[0]` = 0xC0000005。实证 (PhotoDemon 2025.12 的 PDHelper_win32.dll,
+    // x86 32 位)：
+    //   `heif_error __stdcall f(void)`              ⇒ 崩 (EAX=0)
+    //   `void __stdcall f(heif_error* out)`         ⇒ code=0, 拿到结构体
+    // 两种 ABI 对上游完全兼容（MSVC 那个也是同一个隐藏指针、同一个 `ret 4`），
+    // 差别只在「返回后读不读 EAX」⇒ 统一按 VB6 口径发即可，不读 EAX 就不会踩。
+    // 仅限 isDynThunk：那条路的 extern / lw 包装 / 转发定义全是本模块自己发的，
+    // 改口径不会碰到共享的 DI 桩（SDK 那族继续走原样）。
+    const bool udtRetOut = isDynThunk && externRetType.rfind("vb6_type_", 0) == 0;
+    const std::string outPtrType = udtRetOut ? (externRetType + "*") : std::string();
+    const std::string outPtrParam = udtRetOut
+        ? (externRetType + "* vb6_udtOut" + ((sig413 == "void") ? "" : ", " + sig413))
+        : sig413;
     if (isUnixLib) {
         h_.emitLine("static " + externRetType + " " + callConv + " " + cExportedIdent + "(" + sig413 + ") {");
         h_.emitLine("    typedef " + externRetType + " (" + callConv + " *vb6_dynfn_t)(" + typeList413 + ");");
@@ -451,7 +468,7 @@ void CCodeGen::visit(DeclareDecl& node) {
         }
         h_.emitLine("}");
     } else {
-    h_.emitLine("extern " + externRetType + " " + callConv + " " + cLinkIdent + "(" + params + ");");
+    h_.emitLine("extern " + (udtRetOut ? std::string("void") : externRetType) + " " + callConv + " " + cLinkIdent + "(" + outPtrParam + ");");
     }
     // === 链接期收口 B1: 非 SDK DLL 的惰性转发定义 ===
     // isDynThunk 的 DLL 既没有导入库、RTL 里也没有转发桩, 上面的 extern 没人定义 ⇒ LNK2019。
@@ -479,15 +496,27 @@ void CCodeGen::visit(DeclareDecl& node) {
         c_.emitLine("/* 链接期收口: '" + libName + "' 不是 SDK 库 —— 没有导入库, RTL 也没有它的转发桩;");
         c_.emitLine(" * VB6 对 Declare 是首次调用才 LoadLibrary, 由声明它的本模块给 " + cLinkIdent);
         c_.emitLine(" * 一份惰性转发的定义 (全工程一份, 外链接)。 */");
-        c_.emitLine(externRetType + " " + callConv + " " + cLinkIdent + "(" + sig413 + ") {");
-        c_.emitLine("    static " + externRetType + " (" + callConv + " *vb6_dynfn)(" + typeList413 + ") = 0;");
+        c_.emitLine((udtRetOut ? std::string("void") : externRetType) + " " + callConv + " " + cLinkIdent + "(" + outPtrParam + ") {");
+        if (udtRetOut) {
+            c_.emitLine("    static void (" + callConv + " *vb6_dynfn)(" + externRetType + "*" + ((typeList413 == "void") ? "" : ", " + typeList413) + ") = 0;");
+        } else {
+            c_.emitLine("    static " + externRetType + " (" + callConv + " *vb6_dynfn)(" + typeList413 + ") = 0;");
+        }
         c_.emitLine("    if (!vb6_dynfn) {");
         c_.emitLine("        HMODULE vb6_dynmod = LoadLibraryW(L\"" + cStringLiteral(libName) + "\");");
-        c_.emitLine("        if (vb6_dynmod) vb6_dynfn = (" + externRetType + " (" + callConv + " *)(" + typeList413 + "))GetProcAddress(vb6_dynmod, " + procArg + ");");
+        if (udtRetOut) {
+            c_.emitLine("        if (vb6_dynmod) vb6_dynfn = (void (" + callConv + " *)(" + externRetType + "*" + ((typeList413 == "void") ? "" : ", " + typeList413) + "))GetProcAddress(vb6_dynmod, " + procArg + ");");
+        } else {
+            c_.emitLine("        if (vb6_dynmod) vb6_dynfn = (" + externRetType + " (" + callConv + " *)(" + typeList413 + "))GetProcAddress(vb6_dynmod, " + procArg + ");");
+        }
         c_.emitLine("        if (!vb6_dynmod) vb6_ErrRaise(48, (BSTR)0, (BSTR)0);");
         c_.emitLine("        else if (!vb6_dynfn) vb6_ErrRaise(453, (BSTR)0, (BSTR)0);");
         c_.emitLine("    }");
-        if (externRetType == "void") {
+        if (udtRetOut) {
+            // 账 §56.69: 失败时把零值写回调用方给的槽 —— 这才是 VB6 口径的「返回 UDT」。
+            c_.emitLine("    if (!vb6_dynfn) { *vb6_udtOut = (" + externRetType + "){0}; return; }");
+            c_.emitLine("    vb6_dynfn(vb6_udtOut" + (argNames413.empty() ? std::string() : ", " + argNames413) + ");");
+        } else if (externRetType == "void") {
             c_.emitLine("    if (vb6_dynfn) vb6_dynfn(" + argNames413 + ");");
         } else {
             c_.emitLine("    if (!vb6_dynfn) return (" + externRetType + "){0};");
@@ -518,10 +547,22 @@ void CCodeGen::visit(DeclareDecl& node) {
             }
             return out;
         };
-        std::string fwdCall = cLinkIdent + "(" + paramNamesFromList(params) + ")";
+        std::string fwdArgs = paramNamesFromList(params);
+        std::string fwdCall = udtRetOut ? (cLinkIdent + "(&_r" + (fwdArgs.empty() ? std::string() : ", " + fwdArgs) + ")")
+                                        : (cLinkIdent + "(" + fwdArgs + ")");
         h_.emitLine("/* Fix <vbeclipse> 2026-10-06: Declare -> Err.LastDllError 快照");
         h_.emitLine(" * (调用前 SetLastError(0), 返回即 GetLastError(); VB6 语义) */");
-        if (retType == "void") {
+        if (udtRetOut) {
+            // 账 §56.69: UDT 返回的 Declare —— 结构体由调用方槽收（VB6 口径），
+            // 包装里自己备一枚槽、走完 LastDllError 快照再按值交回给 C 调用点。
+            h_.emitLine("static __inline " + retType + " " + callConv + " " + callTarget + "(" + params + ") {");
+            h_.emitLine("    " + retType + " _r = {0};");
+            h_.emitLine("    SetLastError(0);");
+            h_.emitLine("    " + fwdCall + ";");
+            h_.emitLine("    vb6_ErrSetLastDllError((int32_t)GetLastError());");
+            h_.emitLine("    return _r;");
+            h_.emitLine("}");
+        } else if (retType == "void") {
             h_.emitLine("static __inline void " + callConv + " " + callTarget + "(" + params + ") {");
             h_.emitLine("    SetLastError(0);");
             h_.emitLine("    " + fwdCall + ";");

@@ -5112,6 +5112,12 @@ Test-Vbp 'b681_uc_child_ref_return_x86' "$Tests\b681_uc_child_ref_return\b681.vb
 $b682Needles = @("B682-A err=48", "B682-DONE")
 Test-Vbp 'b682_missing_dll_udt_return' "$Tests\b682_missing_dll_udt_return\b682.vbp" $b682Needles
 Test-Vbp 'b682_missing_dll_udt_return_x86' "$Tests\b682_missing_dll_udt_return\b682.vbp" $b682Needles -Arch "x86"
+# b683: 非 SDK DLL 的 `Declare ... As <UDT>` —— PhotoDemon Plugin_heif 那一形
+#   (`Declare Function PD_heif_init Lib "PDHelper_win32" () As heif_error`)。
+#   库不在时必须是 48 并被 `On Error GoTo` 接住（B683-INIT=0）。
+$b683Needles = @("B683-INIT=0", "B683-LIB=0", "B683-DONE")
+Test-Vbp 'b683_heif_like_init' "$Tests\b683_heif_like_init\b683.vbp" $b683Needles
+Test-Vbp 'b683_heif_like_init_x86' "$Tests\b683_heif_like_init\b683.vbp" $b683Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
