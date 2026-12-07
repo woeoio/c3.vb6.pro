@@ -1322,14 +1322,16 @@ sha256=ad8be36fbb2bc3e24c6d9a403b21cca8ae1cb4bdb973131b2ab6dbf1a6e90f58 ascii256
 sha256=772cda2be2253f86f973df2484735df2164bb3f0e4248a9345d0d4add6667a82 ascii256=8bec93ba1ff66519f3f48dea1bb7caac8397569aec2cde6ace0714a9b134bd2d rc=0 bytes=11793 tests/b692_udt_dynarray_class_elem/b692.vbp
 sha256=72306d3a17c16e15b4c0e0e2ae48f85d8aaff247476b0e70c48f07c49614e6ce ascii256=714ecd8b382c34eef18be1656240b072491b6202d9eb9a4c7c9f09795ebe6a2b rc=0 bytes=10039 tests/b693_declare_byref_null_guard/Mod693.bas
 sha256=c1008ccdb3ebd2f54152d3a0b3f6282bff7a59a7129ec6ecc95ee1100227d7d7 ascii256=714ecd8b382c34eef18be1656240b072491b6202d9eb9a4c7c9f09795ebe6a2b rc=0 bytes=10190 tests/b693_declare_byref_null_guard/b693.vbp
-# 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
-#   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
-#   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
-#   Emitted C under this corpus is unchanged; rows are new-input registration only.
 sha256=8d2d4c07a7b380f22c78d6379a74ad2341c71025d9e1210b5b70ce0b5c4e8682 ascii256=0dee3daac03ab0d383026d4a1408bc8ebec25e5d994d742a15499ab1dae81674 rc=0 bytes=4301 tests/b694_timer_objptr/Mod694.bas
 sha256=6f9cc8512f0a825bcad76b1e18e2a6ef6283bf9ea35dae3ecb5e14de1539de81 ascii256=1bd742508b19359b60596fcb7b02b8371281c26e8bc21d6b6382dd49bd77f7d8 rc=0 bytes=18836 tests/b694_timer_objptr/b694.vbp
 sha256=5686b674b047a2da11a42a0abcede1635b79f96e57aec8679b9b40aa6a85a9cc ascii256=a5231cc9c9ee329178f89b05186a0c18c0d69a4b05023e054d30cc7fae405162 rc=0 bytes=16722 tests/b695_uc_enum_ret/B695.vbp
 sha256=6b41a78d877725d7f823f00343f3e2c588f65416e9642d015e20d448167df427 ascii256=26c00f8f410bec68146b48062dcad70c6c20c843388ebf725de5d08f368abd86 rc=0 bytes=2174 tests/b695_uc_enum_ret/B695Use.bas
+sha256=c6848e4ae6a2cba7d97e0a28aa1de4aea780c83061ffc8cb2f5850f8707165b1 ascii256=e6f065dec1f7d2250ecbd554384ebf338fa9a4edb88425afbbb4407433e8b765 rc=0 bytes=37589 tests/b696_uc_inst_cap/B696.vbp
+sha256=33c40c81d973ebe53e68ba33d799250b436c34a937d295e99ff16ac2736b2f1c ascii256=99cf254b118a0ff1a43c253918f9f932d6b88e41114302ec4fbf24a15564380f rc=0 bytes=1776 tests/b696_uc_inst_cap/Mod696.bas
+# 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
+#   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
+#   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
+#   Emitted C under this corpus is unchanged; rows are new-input registration only.
 # 2026-12-07: tests/b688_app_logmode 鏄?`App.LogMode` 閭ｄ竴鏍肩殑鏂拌緭鍏ワ紙鐙珛 EXE 搴斾负 1锛屾鍓嶇‖缂栫爜 0锛夈€?,
 # 2026-12-07: tests/b690_form_implements = ".frm Implements I + Me as As I arg" new input;
 #   form is not a class instance, so Me must become the static thin-interface singleton.
