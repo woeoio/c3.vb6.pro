@@ -412,6 +412,14 @@ void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int3
 // typeName 非已登记 UC 时返回 NULL (第三方 OCX 子控件走这条, 与不建等价)。
 void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
                                      int32_t left, int32_t top, int32_t width, int32_t height);
+// 账 (PD 冒烟 2026-12-08): 设计面上**容器子控件内再嵌**的工程 UC (孙辈)。
+// 父窗由调用方给 (容器槽), 不能再用 vb6_UserControl_hWnd; 数组版带 index。
+void* vb6_UC_CreateDesignUserControlIn(const char* typeName, const char* ctrlName,
+                                       int32_t left, int32_t top, int32_t width, int32_t height,
+                                       void* parentHwnd);
+void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrlName,
+                                          int32_t left, int32_t top, int32_t width, int32_t height,
+                                          void* parentHwnd, int32_t index);
 // ---- czUI fix: 轻量 PropertyBag (IDispatch) ----
 // 供生成的 UserControl_ReadProperties 在运行期以 VB6 语义读取设计期持久化属性,
 // 使 .ctl 内部"读取后同步"逻辑 (如 toggle 的 m_AnimPos 与 Checked 同步) 得以执行。

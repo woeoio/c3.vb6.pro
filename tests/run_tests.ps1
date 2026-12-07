@@ -7892,6 +7892,13 @@ Test-Vbp 'b695_uc_enum_ret_x86' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles 
 $b696Needles = @("B696-COUNT=65","B696-LAST=65","B696-DONE")
 Test-Vbp 'b696_uc_inst_cap' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles
 Test-Vbp 'b696_uc_inst_cap_x86' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles -Arch "x86"
+# 设计面刀: `.ctl` 里「容器子控件内再嵌工程 UC」(孙辈) 此前只发全局槽声明、从不赋值。
+# PhotoDemon pdNavigator.pnlAnimation 的 sldFrame / pdCanvas.pnlNoImages 的 lblTitle/cmdStart
+# 全中；运行期 sldFrame.UpdateAgainstCurrentTheme → InstanceOf(NULL) → 读 NULL+0x9c
+# (冒烟 47927301050)。夹具 = B697Outer(host → leaf)，对 leaf 写读自有属性。
+$b697Needles = @("B697-GET=42","B697-DONE")
+Test-Vbp 'b697_nested_uc_design' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles
+Test-Vbp 'b697_nested_uc_design_x86' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",

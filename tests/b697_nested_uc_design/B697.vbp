@@ -1,0 +1,8 @@
+Type=Exe
+Name="B697"
+UserControl=B697Host.ctl
+UserControl=B697Leaf.ctl
+UserControl=B697Outer.ctl
+Form=B697Form.frm
+Module=Mod697; Mod697.bas
+Startup="Sub Main"

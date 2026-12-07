@@ -1011,6 +1011,37 @@ void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
     vb6_GeomOwnerStamp(hw, parent);
     return hw;
 }
+
+// 账 (PD 冒烟 2026-12-08, run 47927301050): **容器子控件内再嵌的工程 UC**。
+// `pdNavigator.pnlAnimation`(pdContainer) 里的 btnPlay/sldFrame、`pdCanvas.pnlNoImages`
+// 里的 lblTitle/cmdStart/… 都是孙辈设计子控件 —— 它们归属的是**容器**，不是当前
+// UserControl 宿主窗。父窗因此不能再用 vb6_UserControl_hWnd，必须显式传入容器槽
+// (cgen 从 ucHostInit 的递归里带上)。其余语义与 vb6_UC_CreateDesignUserControl 一致。
+// 缺这一条时句柄槽恒 NULL: `pdNavigator.ctl:436 sldFrame.UpdateAgainstCurrentTheme`
+// → vb6_UC_InstanceOf(NULL) → 方法体读 NULL+0x9c，0xC0000005。
+void* vb6_UC_CreateDesignUserControlIn(const char* typeName, const char* ctrlName,
+                                       int32_t left, int32_t top, int32_t width, int32_t height,
+                                       void* parentHwnd) {
+    HWND parent = (HWND)parentHwnd;
+    if (!parent || !typeName) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, -1);
+    vb6_GeomOwnerStamp(hw, parent);
+    return hw;
+}
+
+// 控件数组版 (btnPlay/lblTitle/cmdStart 这类 Index 0..n 的孙辈):
+// .frm 路把名字拼成 "<name>_<idx>" 并带 index 交给 HostCreate，这里同口径。
+void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrlName,
+                                          int32_t left, int32_t top, int32_t width, int32_t height,
+                                          void* parentHwnd, int32_t index) {
+    HWND parent = (HWND)parentHwnd;
+    if (!parent || !typeName) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, index);
+    vb6_GeomOwnerStamp(hw, parent);
+    return hw;
+}
 // 隐藏窗口 + 真实 SetTimer; WM_TIMER 时按 VB6_TimerEnabled/Interval 属性决定
 // 是否回调 (vb6_SetTimerEnabled/Interval 已把这些值写进窗口属性)。
 // 这让 czUI 的 toggle 滑动动画 / 全屏自动隐藏标题栏真正运转起来。

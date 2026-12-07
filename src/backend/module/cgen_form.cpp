@@ -268,6 +268,35 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         c_.emitLine("#define vb6_hwnd_" + n114
                   + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
     }
+    // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 也必须是逐实例槽。
+    // `.ctl` 设计面里「容器子控件内再嵌工程内 UC」此前只有 emitControlHandleDecls 递归发过
+    // `static void* vb6_hwnd_sldFrame = NULL;`，而 per-instance 槽宏只覆盖顶层 children
+    // ⇒ `pdNavigator.ctl:436 sldFrame.UpdateAgainstCurrentTheme` 展开成
+    // `vb6_UC_InstanceOf(NULL)` ⇒ 方法体读 `NULL+0x9c` 崩 (0xC0000005)。
+    // 只给「工程内 UC / 带点限定名」的孙辈补宏：.pag 语料的孙辈全是 VB.* 标准控件，
+    // 不受影响 ⇒ 发码零漂移。数组孙辈 (btnPlay/lblTitle/cmdStart) 走 vb6_arr_，无此宏。
+    {
+        std::function<void(const FrmControl&)> defineNestedUcSlots = [&](const FrmControl& parent) {
+            for (const auto& child : parent.children) {
+                std::string childLeaf;
+                const size_t dot1 = child.controlTypeName.rfind('.');
+                if (dot1 != std::string::npos) childLeaf = child.controlTypeName.substr(dot1 + 1);
+                std::string lower1 = child.controlName;
+                std::transform(lower1.begin(), lower1.end(), lower1.begin(), ::tolower);
+                const bool isPuc = !childLeaf.empty() && !projectClassNameOf(childLeaf).empty();
+                const bool isDottedUnknown = child.controlType == FrmControlType::Unknown
+                    && dot1 != std::string::npos;
+                if ((isPuc || isDottedUnknown) && !knownControlArrays_.count(lower1)) {
+                    std::string n1 = cIdent(child.controlName);
+                    c_.emitLine("#undef vb6_hwnd_" + n1);
+                    c_.emitLine("#define vb6_hwnd_" + n1
+                              + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+                }
+                defineNestedUcSlots(child);
+            }
+        };
+        for (const auto& child : frmDesc.formControl.children) defineNestedUcSlots(child);
+    }
     // Fix <vbeclipse> rev20: ScaleWidth/ScaleHeight 同样必须**按实例**取, 否则
     // 多实例共享进程级全局 (vb6_uc_push/pop 维护) ⇒ 子控件 Move 拿到别的实例的
     // 尺寸。ucFolder.ctl 的 `ViewArea.Move 20,20,ScaleWidth-30,ScaleHeight-30`
@@ -462,6 +491,59 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         // Timer 等暂不实例化 (相关 API 对 NULL 安全)。
         const bool noKids = getenv("C3_NO_DESIGNKIDS") != nullptr;
         std::vector<const FrmControl*> madeKids;
+        // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 的实际创建。
+        // 本循环只遍历顶层 children，而 `pdNavigator.pnlAnimation`(pdContainer) 里的
+        // btnPlay/sldFrame、`pdCanvas.pnlNoImages` 里的 lblTitle/cmdStart/… 都是孙辈：
+        // 句柄只有全局声明、从不赋值 ⇒ `sldFrame.UpdateAgainstCurrentTheme` 拿到 NULL 实例
+        // → 读 NULL+0x9c (0xC0000005)。这里按「父容器槽」逐层递归建宿主子窗 —— 父窗必须
+        // 是容器自己 (与 .frm 的 frame_menu 同口径)，不能再用 vb6_UserControl_hWnd。
+        // 数组孙辈 (Index 0..n) 走 InIdx + vb6_CtrlArr_SetAt；标准控件孙辈不补 (PD 语料
+        // 里孙辈 100% 是工程 UC，.pag 的 VB.* 孙辈保持旧行为 ⇒ 发码零漂移)。
+        std::function<void(const FrmControl&, const std::string&)> emitNestedUcKids =
+            [&](const FrmControl& kid, const std::string& parentSlot) {
+                std::string kidLeaf;
+                const size_t kidDot = kid.controlTypeName.rfind('.');
+                if (kidDot != std::string::npos) kidLeaf = kid.controlTypeName.substr(kidDot + 1);
+                const bool isPucKid = !kidLeaf.empty() && !projectClassNameOf(kidLeaf).empty();
+                if (!isPucKid) return;
+                auto kprop = [&](const char* k, int defv) -> int {
+                    auto itc = kid.properties.find(k);
+                    return itc != kid.properties.end() ? (int)itc->second.intValue : defv;
+                };
+                std::string tn = kid.controlTypeName;
+                for (char& ch : tn) { if (ch == '"' || ch == '\\') ch = ' '; }
+                std::string kidLower = kid.controlName;
+                std::transform(kidLower.begin(), kidLower.end(), kidLower.begin(), ::tolower);
+                const bool isArr = knownControlArrays_.count(kidLower) != 0;
+                const int idx = kid.index >= 0 ? kid.index : 0;
+                std::string slot;
+                if (!noKids) {
+                    const std::string args = "\"" + tn + "\", "
+                        + std::to_string(kprop("Left", 0)) + ", " + std::to_string(kprop("Top", 0)) + ", "
+                        + std::to_string(kprop("Width", 2000)) + ", " + std::to_string(kprop("Height", 1500)) + ", "
+                        + parentSlot;
+                    if (isArr) {
+                        c_.emitLine("    { void* vb6_uc_h = vb6_UC_CreateDesignUserControlInIdx("
+                            + args + ", \"" + cIdent(kid.controlName) + "_" + std::to_string(idx) + "\", "
+                            + std::to_string(idx) + ");");
+                        c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
+                            + std::to_string(idx) + ", vb6_uc_h); }");
+                        slot = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
+                             + std::to_string(idx) + ")";
+                    } else {
+                        slot = "vb6_hwnd_" + cIdent(kid.controlName);
+                        c_.emitLine("    " + slot + " = vb6_UC_CreateDesignUserControlIn("
+                            + args + ", \"" + kid.controlName + "\");");
+                    }
+                    emitDesignerStateProps(kid, slot);
+                } else if (isArr) {
+                    slot = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
+                         + std::to_string(idx) + ")";
+                } else {
+                    slot = "vb6_hwnd_" + cIdent(kid.controlName);
+                }
+                for (const auto& grand : kid.children) emitNestedUcKids(grand, slot);
+            };
         for (const auto& child : frmDesc.formControl.children) {
             auto iprop = [&](const char* k, int defv) -> int {
                 auto itc = child.properties.find(k);
@@ -495,6 +577,8 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 madeKid = true;
+                for (const auto& grand : child.children)
+                    emitNestedUcKids(grand, "vb6_hwnd_" + cIdent(child.controlName));
             } else if (!noKids && child.controlType == FrmControlType::TextBox) {
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignEdit("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
@@ -573,6 +657,8 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 madeKid = true;
+                for (const auto& grand : child.children)
+                    emitNestedUcKids(grand, "vb6_hwnd_" + cIdent(child.controlName));
             }
             // 账 #118 续: 设计面子控件的**设计期状态属性**此前整块丢弃 (只发了几何)。
             // 实测 ucTreeViewPlus.ctl: Text1 / ucScrollbar1 / ucScrollbar2 三条都写着
