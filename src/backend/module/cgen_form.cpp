@@ -455,7 +455,34 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 return itc != child.properties.end() ? (int)itc->second.intValue : defv;
             };
             bool madeKid = false;
-            if (!noKids && child.controlType == FrmControlType::TextBox) {
+            // 账 §56.67: **工程内 UC 类型的限定名**必须先按工程类判，再按控件类型判。
+            // 实证 (PhotoDemon)：`pdCanvas.ctl:188` 的设计子控件写的是
+            //   `Begin PhotoDemon.pdStatusBar StatusBar`
+            // 而 parseControlType 是按**裸名子串**分类的 ⇒ "statusbar" 命中原生
+            // StatusBar 分支 ⇒ 既不走下面那道「Unknown + 带点」的工程 UC 分支，也没有任何
+            // 原生分支认领 ⇒ 整条创建语句不发，只留下 `static void* vb6_hwnd_StatusBar = NULL;`。
+            // 运行时 pdCanvas.GetZoomDropDownReference 里那句
+            //   `vb6_ComGetObjectProp(vb6_hwnd_StatusBar, ...)`
+            // 于是拿到 NULL ⇒ 晚绑定未命中 ⇒ Nothing ⇒ 下一步 pdDropDown_SetAutomaticRedraws
+            // 读 0x54 崩 (冒烟 47754643086 的 [PDSITE-B] recv=00000000 就是这一格)。
+            // 同一形状还会误伤 pdTreeviewOD / pdSlider 这类名字：都是「工程内 .ctl 的叶子名
+            // 恰好含第三方类型子串」。判据用工程类名表 (projectClassNameOf)，与 mapTypeRef 同源。
+            const std::string childTypeLeaf = [&]() -> std::string {
+                const std::string& tn0 = child.controlTypeName;
+                const size_t dot0 = tn0.rfind('.');
+                return dot0 == std::string::npos ? std::string() : tn0.substr(dot0 + 1);
+            }();
+            const bool isProjectUcChild = !childTypeLeaf.empty()
+                && !projectClassNameOf(childTypeLeaf).empty();
+            if (!noKids && isProjectUcChild) {
+                std::string tn = child.controlTypeName;
+                for (char& ch : tn) { if (ch == '"' || ch == '\\') ch = ' '; }
+                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignUserControl("
+                    + "\"" + tn + "\", \"" + child.controlName + "\", "
+                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                madeKid = true;
+            } else if (!noKids && child.controlType == FrmControlType::TextBox) {
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignEdit("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 400)) + ");");

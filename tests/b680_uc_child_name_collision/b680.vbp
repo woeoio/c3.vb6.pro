@@ -1,0 +1,7 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Form=X680Form.frm
+UserControl=SbHost; SbHost.ctl
+UserControl=SbStatusBar; SbStatusBar.ctl
+Module=Mod680; Mod680.bas
+Startup="Sub Main"

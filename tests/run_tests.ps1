@@ -5093,6 +5093,13 @@ Test-Vbp 'b677_variant_arr_param_arg_x86' "$Tests\b677_variant_arr_param_arg\b67
 $b679Needles = @("B679-V=7", "B679-SELF-V=7", "B679-DONE")
 Test-Vbp 'b679_uc_value_fn' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles
 Test-Vbp 'b679_uc_value_fn_x86' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles -Arch "x86"
+# b680: 工程内 UC 的**叶子名**撞上第三方控件子串 (PhotoDemon `pdCanvas.ctl:188`
+#   `Begin PhotoDemon.pdStatusBar StatusBar` ← "statusbar" 命中原生 StatusBar 分类)。
+# 旧行为: 既不走「Unknown + 带点」的工程 UC 创建分支, 也没有原生分支认领 ⇒
+#   子控件整条创建语句不发, `vb6_hwnd_Bar1` 恒 NULL ⇒ pdCanvas 读 StatusBar 那一句 438。
+$b680Needles = @("B680-CHILD=7", "B680-DONE")
+Test-Vbp 'b680_uc_child_name_collision' "$Tests\b680_uc_child_name_collision\b680.vbp" $b680Needles
+Test-Vbp 'b680_uc_child_name_collision_x86' "$Tests\b680_uc_child_name_collision\b680.vbp" $b680Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
