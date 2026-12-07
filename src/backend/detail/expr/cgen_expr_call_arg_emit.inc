@@ -2109,6 +2109,21 @@
             // 见到它即「地址已按形参类型交付」; 再剥一层 `->__iv_I` 是对薄指针取成员
             // (VbEclipse ucPerspective.SetScheme 实测 C2039 + C2198)。
             && argVal.rfind("&vb6_argtmp_", 0) != 0) {
+            // §56.69: 窗体模块里 `Me` 作接口实参 —— 窗体不是类实例, 默认发码是窗口句柄
+            // (`vb6_hwnd_<Form>`); 对窗体 Implements 的接口必须换成静态薄接口单例。
+            // 实证 PhotoDemon Startup_Splash.frm:267 `VBHacks.StartSubclassing Me.hWnd, Me`:
+            // 旧码把 HWND 塞进 `As ISubclass`, 回调里 `uIdSubclass->vt` 读的就是 hWnd
+            // (冒烟 av read target=0x10236)。单例由 emitFormIfaceImplTables 发在同一 TU。
+            if (isFormModule_ && !formImplIfaces_.empty()
+                && node.positional[i]->kind == ASTNodeKind::MeExpr
+                && cTypeIvfix.find("**") == std::string::npos) {
+                const std::string ivMeName = ivrefNameOfCType(cTypeIvfix);
+                if (!ivMeName.empty()
+                    && std::find(formImplIfaces_.begin(), formImplIfaces_.end(),
+                                 Symbol::toLower(ivMeName)) != formImplIfaces_.end()) {
+                    argVal = "&vb6_ivref_" + cIdent(ivMeName) + "_for_" + cIdent(moduleName_);
+                }
+            }
             // 账 #305 §B221 (形③): 实参本身已经是视图 (`Take MakeDirect()`) ⇒ 值就是那枚
             // 薄指针，再取一次 `->__iv_<I>` 是剥第二层皮 (实测 C2039 + C2198)，所以这一问
             // 由 ifaceViewOfExpr 在闸上答一次，站点不另写判据。

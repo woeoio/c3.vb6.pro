@@ -574,6 +574,9 @@
                                     const std::string& note = "载体销毁前逐枚交回");
     std::vector<const IfaceView*> ivImplementedIfaces(Module& module);
     Decl* ivFindImplMember(Module& module, const IfaceView& v, const IfaceSlotView& slot);
+    // §56.69: 窗体模块 Implements 的**静态薄接口单例** (窗体没有实例结构体,
+    // `Me` 的默认发码是窗体 HWND —— 不能当接口指针用)。
+    void emitFormIfaceImplTables(Module& module);
     // tB 委托式实现 (ai/022 B10): 本类把接口 v 整份转交给哪个持有字段 (无则 nullptr)
     const ViaView* ivViaFor(const Module& module, const IfaceView& v);
     std::string ivSlotRetType(const Decl* sig);

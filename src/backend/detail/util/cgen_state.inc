@@ -723,6 +723,10 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 类模块标志
     bool isClassModule_ = false;
     bool isFormModule_ = false;
+    // §56.69: 当前**窗体**模块 Implements 的接口名 (小写去重)。窗体不是类, 没有 me/__iv_ 字段,
+    // 所以 `Me` 作接口实参时必须指向 emitFormIfaceImplTables 发的静态薄接口单例; 这张名单
+    // 就是那个转换点的判据 (类模块沿用 __iv_ 字段那一档, 不看它)。
+    std::vector<std::string> formImplIfaces_;
     // 账 #305 第三百三十刀: 当前窗体是否 VB.MDIForm (frmDesc.formControl.controlType)。
     // 裸 ActiveForm 只在 MDIForm 模块里合法 (MDI 活动子窗体), 用它挡普通窗体误认。
     bool currentFormIsMDI_ = false;

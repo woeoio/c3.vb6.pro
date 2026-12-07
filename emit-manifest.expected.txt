@@ -1316,6 +1316,10 @@ sha256=ea570fcfddcbb9bf7b790ba17564250289f014f72f7259f633340b3831481dad ascii256
 sha256=8d722fa638cbc4b0cf35a7e99bbef72940d2866d85fa7c28c48333c017eac0bf ascii256=e8c23dd0801b8a826c0f99de88c0c06501c1daa64ced131bba8e9c561a611567 rc=0 bytes=2612 tests/b688_app_logmode/Mod688.bas
 # 2026-12-07: tests/b688_app_logmode 鏄?`App.LogMode` 閭ｄ竴鏍肩殑鏂拌緭鍏ワ紙鐙珛 EXE 搴斾负 1锛屾鍓嶇‖缂栫爜 0锛夈€?,
   
+# 2026-12-07: tests/b690_form_implements = ".frm Implements I + Me as As I arg" new input;
+#   form is not a class instance, so Me must become the static thin-interface singleton.
+sha256=b1a14b3f557c11227adea73d5a57780f7d1bb16d2201c19e590a569748b4ad62 ascii256=a43d3fcf6a49a86f4c2875f864038e2dc1dc64fbaf4aad89b6927046e1e79397 rc=0 bytes=22311 tests/b690_form_implements/b690.vbp
+sha256=b6908442cd7c2a0b829c00aa8b53dbff347aabed0bde8d339baf0aa479c89a9e ascii256=22c5ead917c4d016704fdc0234c7e68a16c4e8e3be33df45fd02ddfde2e07673 rc=0 bytes=6494 tests/b690_form_implements/Mod690.bas
 #   tests/VBFlexGridDemo/VBFlexGridDemo.vbp 鈥斺€?涓よ€?`App.LogMode <> 0` 閭ｈ鐢?(int32_t)0 鍙?(int32_t)1銆?,
   
 # 2026-12-07: tests/b686_typeof_form（`TypeOf <窗体> Is Form` 恒假）与 tests/b687_uc_controls_lookup

@@ -946,6 +946,127 @@ void CCodeGen::emitIfaceImplTables(Module& module) {
 }
 
 // ============================================================
+// §56.69: 窗体模块的接口实现表 (静态薄接口单例)
+// ============================================================
+// 窗体在 C3 里不是类实例: 过程是静态函数, `Me` 发码为 `vb6_hwnd_<Form>` (窗口句柄)。
+// 但 VB6 允许 .frm `Implements I` 并把 `Me` 传给 `As I` 形参 (PhotoDemon
+// Startup_Splash.frm:267 `VBHacks.StartSubclassing Me.hWnd, Me`)。此时 `Me` 必须是一枚
+// **接口指针**, 否则回调里 `uIdSubclass->vt` 读到的是 HWND (冒烟实测 av read
+// target=0x10236 = 窗体的 hWnd)。
+//
+// 窗体是进程级单例 ⇒ 每个 (窗体, 接口) 发一枚 static 薄接口对象, 槽直接转调该窗体自己
+// 的 `<I>_<Slot>` 静态实现 (实现是 Private/static, 同 TU 可见)。AddRef/Release 不进
+// 引用计数 (窗体活到进程结束); QI 只认 IUnknown 与本接口。
+void CCodeGen::emitFormIfaceImplTables(Module& module) {
+    const std::vector<const IfaceView*> ifaces = ivImplementedIfaces(module);
+    if (ifaces.empty()) return;
+
+    const std::string formId = cIdent(moduleName_);
+    c_.emitBlank();
+    c_.emitLine("// === §56.69: 窗体接口单例 (" + module.moduleName +
+                " 不是类实例, Me 的接口形态 = 本单例) ===");
+
+    auto formImplName = [&](Decl& d) -> std::string {
+        if (d.kind == ASTNodeKind::SubDecl) {
+            auto& n = static_cast<SubDecl&>(d);
+            return cProcName(n.name, n.access, moduleName_);
+        }
+        if (d.kind == ASTNodeKind::FunctionDecl) {
+            auto& n = static_cast<FunctionDecl&>(d);
+            return cProcName(n.name, n.access, moduleName_);
+        }
+        if (d.kind == ASTNodeKind::PropertyDecl) {
+            auto& n = static_cast<PropertyDecl&>(d);
+            std::string prefix = "prop_let_";
+            if (n.propKind == ProcKind::PropertyGet) prefix = "prop_get_";
+            else if (n.propKind == ProcKind::PropertySet) prefix = "prop_set_";
+            return cProcName(prefix + n.name, n.access, moduleName_);
+        }
+        return std::string();
+    };
+
+    for (const IfaceView* v : ifaces) {
+        const std::string id = cIdent(v->name);
+        const std::string ref = "vb6_ivref_" + id;
+        const std::string vtbl = "vb6_ivtbl_" + id + "_for_" + formId;
+
+        // 实现函数的前置声明: 本块发在过程体**之前**, 而窗体实现定义在其后。
+        // Private/Implicit 档在窗体 .c 里是 static (与过程发码同口径), 这里必须同修饰。
+        for (const IfaceSlotView& slot : v->slots) {
+            Decl* impl = ivFindImplMember(module, *v, slot);
+            if (!impl || !slot.sig) continue;
+            AccessLevel acc = AccessLevel::Private;
+            if (impl->kind == ASTNodeKind::SubDecl) acc = static_cast<SubDecl*>(impl)->access;
+            else if (impl->kind == ASTNodeKind::FunctionDecl) acc = static_cast<FunctionDecl*>(impl)->access;
+            else if (impl->kind == ASTNodeKind::PropertyDecl) acc = static_cast<PropertyDecl*>(impl)->access;
+            const bool isStatic = (acc != AccessLevel::Public);
+            c_.emitLine(std::string(isStatic ? "static " : "") + ivSlotRetType(slot.sig) + " " +
+                        formImplName(*impl) + "(" +
+                        (ivParamDecls(*impl).empty() ? "void" : ivParamDecls(*impl).substr(2)) + ");");
+        }
+
+        // IUnknown 三件套: 进程级单例, 引用计数是常量 1。
+        c_.emitBlank();
+        c_.emitLine("static long __stdcall vb6_iunk_" + formId + "_" + id +
+                    "_QueryInterface(void* self, const void* riid, void** ppv) {");
+        c_.indent();
+        c_.emitLine("if (!ppv) return 0x80070057L;  /* E_POINTER */");
+        c_.emitLine("*ppv = NULL;");
+        c_.emitLine("if (!riid) return 0x80070057L;  /* E_POINTER */");
+        c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_IUnknown) || vb6_IidEqual(riid, vb6_iv_iid_" +
+                    id + ")) {");
+        c_.indent();
+        c_.emitLine("*ppv = self;");
+        c_.emitLine("return 0L;  /* S_OK */");
+        c_.dedent();
+        c_.emitLine("}");
+        c_.emitLine("return 0x80004002L;  /* E_NOINTERFACE: 窗体只实现本接口 */");
+        c_.dedent();
+        c_.emitLine("}");
+        c_.emitLine("static unsigned long __stdcall vb6_iunk_" + formId + "_" + id +
+                    "_AddRef(void* self) { (void)self; return 1UL; }");
+        c_.emitLine("static unsigned long __stdcall vb6_iunk_" + formId + "_" + id +
+                    "_Release(void* self) { (void)self; return 1UL; }");
+
+        std::vector<std::string> slotFns;
+        for (const IfaceSlotView& slot : v->slots) {
+            Decl* impl = ivFindImplMember(module, *v, slot);
+            if (!impl || !slot.sig) {
+                slotFns.push_back("NULL");  // 语义层已报过缺项, 这里只留占位
+                continue;
+            }
+            const std::string fn = "vb6_iimpl_" + formId + "_" + id + "_" + cIdent(slot.key);
+            slotFns.push_back(fn);
+            c_.emitBlank();
+            c_.emitLine("static " + ivSlotRetType(slot.sig) + " __stdcall " + fn + "(" + ref +
+                        "* self" + ivParamDecls(*impl) + ") {");
+            c_.indent();
+            c_.emitLine("(void)self;  /* 窗体是单例, 没有实例基址要回推 */");
+            // ivForwardArgs 带前置 ", " (类那一档要拼在 `me` 之后); 窗体没有 me, 去掉它。
+            std::string fwd = ivForwardArgs(*impl);
+            if (!fwd.empty() && fwd.size() >= 2) fwd = fwd.substr(2);
+            const std::string call = formImplName(*impl) + "(" + fwd + ")";
+            if (ivSlotRetType(slot.sig) == "void") c_.emitLine(call + ";");
+            else c_.emitLine("return " + call + ";");
+            c_.dedent();
+            c_.emitLine("}");
+        }
+
+        c_.emitBlank();
+        c_.emitLine("static const vb6_ivtbl_" + id + " " + vtbl + " = {");
+        c_.indent();
+        c_.emitLine("vb6_iunk_" + formId + "_" + id + "_QueryInterface,");
+        c_.emitLine("vb6_iunk_" + formId + "_" + id + "_AddRef,");
+        c_.emitLine("vb6_iunk_" + formId + "_" + id + "_Release,");
+        for (size_t i = 0; i < slotFns.size(); i++)
+            c_.emitLine(slotFns[i] + (i + 1 < slotFns.size() ? "," : ""));
+        c_.dedent();
+        c_.emitLine("};");
+        c_.emitLine("static " + ref + " vb6_ivref_" + id + "_for_" + formId + " = { &" + vtbl + " };");
+    }
+}
+
+// ============================================================
 // B05: 接口变量的作用域末尾释放
 // ============================================================
 

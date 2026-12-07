@@ -9,6 +9,17 @@
     externalModules_ = externalModules;  // M22: 保存外部模块集合
     isClassModule_ = module.isClassModule;
     isFormModule_ = module.isFormModule;
+    // §56.69: 窗体模块 Implements 的接口名单 (小写, 去重)。窗体没有实例结构体,
+    // `Me` 作接口实参要换成静态薄接口单例 — 名单供实参发码那一站判定。
+    formImplIfaces_.clear();
+    if (isFormModule_) {
+        for (auto& impl : module.implements) {
+            if (!impl) continue;
+            const std::string low = Symbol::toLower(impl->interfaceName);
+            if (std::find(formImplIfaces_.begin(), formImplIfaces_.end(), low) == formImplIfaces_.end())
+                formImplIfaces_.push_back(low);
+        }
+    }
     // Fix 110: .ctl/.pag 的设计期子控件模块 (非 .frm 但有设计器描述).
     // 这些模块的可见内容由代码绘制, 但 `Timer1.Interval` / `Picture1.ScaleWidth`
     // 等设计期子控件成员仍需句柄符号与控件名映射.

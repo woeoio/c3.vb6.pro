@@ -5143,6 +5143,12 @@ Test-Vbp 'b687_uc_controls_lookup_x86' "$Tests\b687_uc_controls_lookup\b687.vbp"
 $b688Needles = @("B688-LOGMODE=1", "B688-COMPILED=1", "B688-NONZERO=1", "B688-DONE")
 Test-Vbp 'b688_app_logmode' "$Tests\b688_app_logmode\b688.vbp" $b688Needles
 Test-Vbp 'b688_app_logmode_x86' "$Tests\b688_app_logmode\b688.vbp" $b688Needles -Arch "x86"
+# b690: .frm `Implements I` + `Me` 作 `As I` 实参 —— 窗体不是类实例, Me 的默认发码是
+#   窗体 HWND; 对窗体 Implements 的接口必须换成静态薄接口单例 (PD Startup_Splash.frm:267
+#   `VBHacks.StartSubclassing Me.hWnd, Me` 的形状, 旧码在回调里读 hWnd 当 vtable → AV)。
+$b690Needles = @("B690-CALL=737", "B690-SETSUB=1", "B690-SUBCLASS=737", "B690-REMOVED", "B690-DONE")
+Test-Vbp 'b690_form_implements' "$Tests\b690_form_implements\b690.vbp" $b690Needles
+Test-Vbp 'b690_form_implements_x86' "$Tests\b690_form_implements\b690.vbp" $b690Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
