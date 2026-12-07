@@ -50,7 +50,16 @@ extern "C" {
    注册序 = 模块 init 序（unordered_set，见 §B97）⇒ 哪几枚被丢随编译器二进制漂。
    128 = 一段指针表 1KB，留给更大的语料。 */
 #define VB6_UC_MAX_DESC 128
-#define VB6_UC_MAX_INST 64
+/* 账 #305 第三百七刀同族: 实例表 64 对 PhotoDemon 这类大工程**装不下**。
+   2026-12-08 PD 冒烟 (probe 41864029): 启动加载到 toolbar_Layers 时 uc trace 恰好
+   `instance.ready` 64 行，第 65 枚 `create.begin pdTitle` 后无 `window.created` ——
+   HostCreate 在 `vb6_ucRecCount >= VB6_UC_MAX_INST` 处早退交 NULL，发码侧
+   `((vb6_cls_pdTitle*)vb6_UC_InstanceOf(NULL))->events = &_sink_ttlPanel` 写 NULL+0x30
+   ⇒ 0xC0000005 (vb6_form_create_toolbar_Layers+0x1bd, 崩在加载第 3 个工具栏时)。
+   PD 启动同时存活 = MainWindow(3) + Toolbar_ToolSelect(34) + Toolbar_Layers(8) +
+   layerpanel_*(21) ≈ 72，再叠一个按需工具面板最多 +80；语料最大单窗体 84。
+   512 (= VB6_UC_MAX_OBJ 档) 给 6 倍余量，一格约 836B ⇒ 静态多约 430KB BSS。 */
+#define VB6_UC_MAX_INST 512
 /* 账 #252: 这张表现在也存「每枚标准控件的 VB 身份」(名字/类型/下标)，而登记表是**进程级**的
    —— 一份工程里所有窗体的控件都往这里挤。实测语料：VBFlexGridDemo 182 枚、Charts 2020 164 枚
    （单文件最多 73 枚），128 会**静默装不下**（vb6_HostObj_Register 满了直接 return，那几枚

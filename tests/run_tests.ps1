@@ -7885,6 +7885,13 @@ Test-Vbp 'b660_enum_udt_select_x86' "$Tests\b660_enum_udt_select\B660.vbp" $b660
 $b695Needles = @("B695-TYPE=7","B695-DONE")
 Test-Vbp 'b695_uc_enum_ret' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles
 Test-Vbp 'b695_uc_enum_ret_x86' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles -Arch "x86"
+# RTL 实例表刀: `VB6_UC_MAX_INST` 64 对大工程装不下。PhotoDemon 启动第 65 枚 UC 的
+# HostCreate 在 `vb6_ucRecCount >= VB6_UC_MAX_INST` 处交 NULL，发码侧 sink 赋值写
+# NULL+0x30 ⇒ 0xC0000005 (toolbar_Layers 创建 ttlPanel(0))。夹具 = 65 枚 UC 控件数组元素,
+# 第 65 枚读自有属性 Seq；旧上限下该元素槽为 NULL ⇒ 崩在读取处。
+$b696Needles = @("B696-COUNT=65","B696-LAST=65","B696-DONE")
+Test-Vbp 'b696_uc_inst_cap' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles
+Test-Vbp 'b696_uc_inst_cap_x86' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
