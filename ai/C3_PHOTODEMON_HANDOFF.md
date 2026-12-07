@@ -8163,4 +8163,70 @@ ConWrite → free）。
 - check_manifest_coverage K1..K3 OK（inputs=1285 [.vbp=532 .bas=753]）；
   census 532 / 入册 523 + 基线 9；check_sa_access PASS；build.bat 并行度 2 OK。
 
+## §56.72 §11.255 Null 守卫只认 vb6_VarCmp* 的实参槽（PD error 94 根因，2026-12-07）
+
+### 根因
+- PD `Modules/Strings.bas:291`：`BytesFromBase64Ex = (CryptStringToBinary(..., 0&, dwActualUsed) <> 0)`。
+  Declare 的 ByRef 出参在 C 里是 `&dwActualUsed`（int32_t*）。`collectSlotAddrs65`
+  的第二次扫描只要 `&x` 前是 `(`/`,` 就收成「Variant 槽」，不问宿主函数 ⇒ 发码
+  `vb6_VCmpNullV(&dwActualUsed, (vb6_VARIANT*)0, -(call() != 0))`。
+- `CryptStringToBinaryW` 把 pdwFlags 写成 `CRYPT_STRING_BASE64 = 1`，而
+  `vb6_VCmpNullV` 按 `vb6_VARIANT*` 读的前 2 字节 vt 恰好 = 1 = `vb6_vtNull`
+  ⇒ 比较折成 Null ⇒ Boolean 目标走 `vb6_Bool_AssignFromVariant` raise 94。
+- 旧 PD 产物里同族误判 13 处：pdPalette `&srcBytes`、pdTextRenderer
+  `&numFontFamilies`、pdDictionary `&entryKey`、pdCommandBar `&controlName` /
+  `&listOfPresets`、FormLevels `&vb6_arr_tudLevels` 等，随本修全部消失。
+
+### 改动
+- `src/backend/cgen_util_ctrl.cpp`（collectSlotAddrs65）：`&ident` 只收宿主函数为
+  `vb6_VarCmp*` 的（守卫文档写明的真槽形）；`vb6_VariantFromValue(nv)` 那一支不变。
+- `tests/b693_declare_byref_null_guard/`：复刻 PD 形状。A/B：修前 RC=False ERR=94，
+  修后 RC=True ERR=0；真 Null 传播（变量 / `Trim$(Null)`）仍是 94 且目标不动；
+  x86+x64 双绿。登记双架构；manifest +2 行新输入。
+- CI 形状门重登记 29 行：17 份 hermetic 逐行核对（删除行全部属于 `vb6_VCmpNullV`
+  守卫块，新增行是去掉误判槽后的裸表达式）+ 12 份 env 档一并登记。
+
+### 冒烟读数（run 47888493581，head c85856cc）
+- error 94 消失；30s 时进程仍活（`ALIVE_AT_30S=True`，7 窗，FormMain 已创建）。
+- 但 `c3_crash.txt`：`AV code=0xC0000005 READ 0x7FE8`，off 0x2A9C97 =
+  `_vb6_pdTimer_TimerEventArrived+0x7`（`mov eax,[ebp+8]; cmp [eax+8],0`，eax=0x7FE0）；
+  调用链 `VBHacks_StandInTimerProc+0x42` ← user32 计时器派发。⇒ §56.73。
+
+## §56.73 / §56.73b 隐藏 ThunderMain（PD pdTimer 0xC0000005@0x7FE8，2026-12-07）
+
+### 根因
+- VB6 编译产物有一个隐藏的 `ThunderRT6Main` 顶层窗（标题 = App.Title，0x0），
+  它是所有顶层窗体的 owner。PD `OS.ThunderMainHWnd()` =
+  `GetWindow(Forms(0).hWnd, GW_OWNER)`，拿不到再 FindWindowW 兜底。
+- C3 不建它 ⇒ 该值 0 ⇒ pdTimer `SetTimer(0, ObjPtr(Me), interval, proc)` 成了
+  **线程计时器**：Windows 忽略传入的 nIDEvent、改发自己配的小 ID（本次 0x7FE0），
+  TIMERPROC 第三形参（声明成类实例）拿到 0x7FE0，`TimerEventArrived` 读
+  `[this+8]` ⇒ `0xC0000005 READ 0x7FE8`。
+- 顺带：pdThunderMain 还要 Subclass 这个 hWnd 监听 WM_QUERYENDSESSION，得是真窗口。
+
+### 第一次尝试（e612532b）与其回归
+- 直接把 `vb6_EnsureThunderMain()` 当 `CreateWindowExW` 的 owner ⇒ GUI 套件全体
+  10s 找不到主窗口（BalloonTooltips / Charts2020 / czUI / …）：.NET
+  `Process.MainWindowHandle` 认主窗口的条件是「顶层 + 可见 + `GW_OWNER == 0`」，
+  真设 owner 后没有窗口满足。
+
+### 最终做法（53feabb1 = §56.73b）
+- `vb6forms.c`：懒建隐藏 `ThunderRT6Main`（WS_POPUP、0x0、标题借 App.Title）；
+  `CreateWindowExW` 仍传 NULL owner。
+- `vb6_di_GetWindow` 移入手维护的 `vb6_di_stubs.c`：真 API 回 0 且 `uCmd == GW_OWNER`
+  且目标是 C3 顶层窗体（类名 `VB6_Form_*`）时补答 ThunderMain。只影响本进程内的
+  Declare 调用；外部进程（测试 harness）看到的仍是无主窗体。
+- `tests/b694_timer_objptr/`：pdTimer 形状 + 3s watchdog。A/B：无补答时 OWNER=BAD /
+  ID≠ObjPtr / TIMEOUT；修后 OWNER=OK / IDMATCH=True / TICK=1..3 / DONE；
+  x86+x64 双绿。登记双架构；manifest +2 行新输入（RTL-only，语料发码零移动）。
+- GUI 子集本地复跑（appqquit / b638 / b647 / b654 / b686）全绿；
+  GA 47900806491 形状门绿，仅剩两项存量红（syntax、compile #2 B11 快照写者 7≠6）。
+
+### 冒烟读数（run 47904884620，head 53feabb1）
+- `ALIVE_AT_30S=True / WINDOW_COUNT=8 / DIALOG_COUNT=0`，**无 c3_crash.txt**。
+- 窗口表出现 `ThunderRT6Main [PhotoDemon]`（本修建的隐藏窗）；FormSplash 可见、
+  FormMain 已创建（vis=False，启动仍在推进）。
+- stderr 只剩既有的 `C3_HOST_MEMBER_MISS`（toolbar_Toolbox 的 BackColor / MouseIcon /
+  MousePointer / Icon）与 `C3_HOST_438 GetControlType` ×2（都被吞，未见崩）。
+
 
