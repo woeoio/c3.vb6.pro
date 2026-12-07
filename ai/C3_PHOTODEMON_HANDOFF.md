@@ -7889,3 +7889,62 @@ probe 分支上的诊断 run 47576617744 把 5 份 TU 的 `.c` 全留了下来�
 
 
 
+
+## §56.65 PD 启动期四类缺口收口：崩溃 → #5 → 空指针读 → 出窗口（2026-12-07）
+
+### 一、探针装置的两步升级
+
+- err 追踪改打 **RVA**（`addr - GetModuleHandleW(NULL)`）：ASLR 下 base 每次都不同（实测
+  0x180000 / 0x200000 / 0x350000 / 0x3F0000 四次），上一轮的 `base=猜测` 作废。改成 RVA 后
+  一次就与 `PhotoDemon.map`（VA − 0x400000）对齐。
+- 冒烟作业补 **App/ 插件目录**：PD 自检要 `PhotoDemon.exe` 旁的 `/App`（lcms2 / liblz4 / libzstd /
+  PDHelper_win32 …），语料树里只有 VB 源码。作业里下载官方 `PhotoDemon-2025.12.zip` 铺到
+  `.build/pd_full/App`；此前 `WINDOW_COUNT=7 + 「essential libraries missing」对话框` 就是缺它。
+
+### 二、四类缺口（按发现顺序）
+
+1. **启动期 0xC0000005（类字段数组当标量装箱）** —— `796d2452`。
+   `pdDIB.m_SuspensionBuffer`（Private …() As Byte）作 `VBHacks.IsArrayInitialized` 实参时，
+   Fix 113j 按 `inferExprType` 答 Long ⇒ `.lVal=(int32_t)(me->m_SuspensionBuffer)`，x86 上
+   parray 槽就是被截断的字段指针。补 `classFieldArrayArgElem`（判据走 `resolveMemberArrayDecl`），
+   夹具 `b675_clsfield_arr_variant`。
+2. **RTL 回归（占位描述符被当已分配）** —— `da4be29c`。
+   `c6f80d65` 的占位描述符让四枚 Variant 数组存取口 `r(0)` 静默答 Empty，真机是 9；补
+   `cDims==0` 判据。
+3. **#5 Invalid procedure call（中间省略实参没补缺省）** —— `142477ed`。
+   栈：`vb6_InStrRev+0x5B ← pdXML_WriteBlankLine+0x57 ← CreateNewPreferencesFile+0x97`。
+   `InStrRev(s, tag, , vbBinaryCompare)` 的 Start 省略后被发成 `0`，RTL 按 `start<1` 抛 5。
+   缺省表 `kOD_InStrRev` 一直有 `"-1"`，但只对 `Replace` 与 `(BSTR)0` 两族生效；补通用补档
+   （只动仍停在 0/0L/NULL 占位的档）。夹具 `b676_omitted_middle_arg`。
+   ⚠ 后续收窄：InputBox 中间省略的 Title 必须保持 `0L`（NULL = 用 App 标题），形状证人
+   `b175_notab_str_arg_shape` 钉这一格 —— 所以通用补档**只补数值字面量缺省**（`ac3a51ff`）。
+4. **启动期 0xC0000005（数组实参裸当 Variant 指针）** —— `77dddadd`。
+   栈（RVA）：`vb6_di_GetMem4 ← lw_GetMem4 ← VBHacks_IsArrayInitialized+0x61 ←
+   Strings_UTF8FromStrPtr+0x1C8 ← pdFSO_FileSaveAsText+0x11B ← Files_FileSaveAsText+0x50 ←
+   pdXML_WriteXMLToFile+0x1CE ← CreateNewPreferencesFile+0x1A82`。
+   `pdFSO.FileSaveAsText` 的 `Dim fileBytes() As Byte` → `UTF8FromStrPtr(ByRef dstUtf8() As Byte)`
+   → `VBHacks.IsArrayInitialized(dstUtf8)`（`ByRef arr As Variant`）发成裸 `&dstUtf8`
+   （C 形 `vb6_SafeArray1D**`），被调方按 VARIANT 解 offset 8 读到相邻栈槽 0 ⇒ `GetMem4(0)`。
+   Fix 113j 只认 `&( … )` 一形；补 `&名字` 一形（过程形参用 `(*p)` + 回写槽 `p`，局部/模块
+   数组用名字 + `&名字`）。夹具 `b677_variant_arr_param_arg`，读数与真机 VB6 **逐字相同**
+   （`EMPTYARR:9` / `ARR:n/0`，三档 × 未分配/已分配 + 回写 UBound）。
+   哨兵 `check_sa_access` A17 7→8、A18 消费者 5→6、`_vb6_arrarg_` 三处，均已登记来源。
+
+### 三、当前 PD x86 冒烟读数（run 47722426340，head 77dddadd + App/）
+
+- `ALIVE_AT_30S=True`、`WINDOW_COUNT=6`（`FormSplash` 可见、`VB6_Form_FormMain` 已建、
+  GDI+ 钩子窗口在）、`DIALOG_COUNT=0`、`STDERR_BYTES=133`、无 0xC0000005、无 #5。
+- stdout 已走到 `Initializing viewport engine...`，随后：
+  `WARNING!  FormMain_Load experienced an error: #438, Object doesn't support this property or method`
+  stderr 唯一一行：`[C3_HOST_438 #1] site=GetProp name="GetZoomDropDownReference"
+  obj=00020094 isWin=1 cls=VB6_UserControlHost parent=VB6_Form_FormMain`。
+- 另有一族非致命读数：`LoadResourceToDIB couldn't find <pd_logo_white>/<pd_logo_black>`
+  （splash 资源没进产物，属资源嵌入那一档，不挡启动）。
+
+### 四、下一刀
+
+- **#438 `GetZoomDropDownReference`**：UC 宿主上的晚绑定取属性落空（`VB6_UserControlHost`
+  在 FormMain 下，`isWin=1` ⇒ 宿主窗口已建）。先按 PD 源码找这个属性名的主人（UC 子控件带参
+  方法那一族 §56.64 的邻居），再决定是「属性没被发进 UC 的 IDispatch」还是「取属性走了宿主
+  而不是内层控件」。
+- 之后才是形状门收尾：本轮的 `b676`/`b677` 两行 + 中间省略实参改形需要一次 `[bless-emit]`。
