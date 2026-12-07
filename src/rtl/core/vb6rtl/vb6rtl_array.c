@@ -103,9 +103,6 @@ int32_t vb6_SaVtOfArrayPtr(const void* arrV) {
         return (int32_t)(vb6_vtArray | vb6_SaVtFromElemType(a1->elemType));
     }
     const vb6_SafeArrayND* nd = (const vb6_SafeArrayND*)arrV;
-    /* 外部 OLE 布局 (VarPtrArray+PutMem4 手工描述符 / 真 SAFEARRAY): elemType 槽其实是
-       cbElements, 答不出 VB6 元素档 —— 交回不猜的那一档。 */
-    if (!vb6_SaNdIsOurs(nd)) return (int32_t)(vb6_vtArray | vb6_vtVariant);
     if (nd->cDims >= 1 && nd->cDims <= 16)
         return (int32_t)(vb6_vtArray | vb6_SaVtFromElemType(nd->elemType));
     return (int32_t)(vb6_vtArray | vb6_vtVariant);
