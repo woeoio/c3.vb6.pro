@@ -1296,6 +1296,8 @@ sha256=84b169e28f5e2050bc4ff126759179d88285a1e40fec89ec72a089a49537b9d0 ascii256
 sha256=d6a755f23beb2b29c9f6a9d7976b1b0324655053f2e0b42678d2700516097ea0 ascii256=173472093f8379c3830cdeace45ab77b3942a8009c6324e615e375b6a02ac442 rc=0 bytes=2024 tests/b676_omitted_middle_arg/ModArg.bas
 sha256=e798efed2d2152515d9eef609741787a378cacdd64593888dbe34c356f173d41 ascii256=e70a79278803cf0e28c51db7d33e888300f98819fa31375d3f89ce3a2dcbb832 rc=0 bytes=7754 tests/b677_variant_arr_param_arg/b677.vbp
 sha256=010687e32e766cb217015ea217995b19b4724a03ed9db7a78d16310976fb90a8 ascii256=e70a79278803cf0e28c51db7d33e888300f98819fa31375d3f89ce3a2dcbb832 rc=0 bytes=7581 tests/b677_variant_arr_param_arg/ModBox.bas
+sha256=bcd14f934f3e0920b4c40122ccb558521d789cf76636dc8af359429cee283040 ascii256=0d65f2cee5462c5b83dbd5206776796557755566954f6d8cd3a13d216c23c6f5 rc=0 bytes=15431 tests/b679_uc_value_fn/b679.vbp
+sha256=8a2d2cfeb33a79a0fd7bb6e9f2b85306080bf7f2c3115dfe61421e7ed23f2919 ascii256=999cd3bf1f5df36dd6cb54773d6e229acc5974f1a175b39c97c539a05b611c6e rc=0 bytes=1615 tests/b679_uc_value_fn/ModX679.bas
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。
