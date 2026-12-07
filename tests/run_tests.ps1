@@ -7899,6 +7899,8 @@ Test-Vbp 'b696_uc_inst_cap_x86' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles 
 $b697Needles = @("B697-GET=42","B697-DONE")
 Test-Vbp 'b697_nested_uc_design' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles
 Test-Vbp 'b697_nested_uc_design_x86' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles -Arch "x86"
+# 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
+# 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
