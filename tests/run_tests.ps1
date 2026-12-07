@@ -5078,6 +5078,14 @@ Test-Vbp 'b675_clsfield_arr_variant_x86' "$Tests\b675_clsfield_arr_variant\b675.
 $b676Needles = @("I1=4", "I2=2", "S1=2", "B676-DONE")
 Test-Vbp 'b676_omitted_middle_arg' "$Tests\b676_omitted_middle_arg\b676.vbp" $b676Needles
 Test-Vbp 'b676_omitted_middle_arg_x86' "$Tests\b676_omitted_middle_arg\b676.vbp" $b676Needles -Arch "x86"
+# b677: 数组实参交给 `ByRef … As Variant` 形参时装箱成真数组变体 (PD 启动崩同形:
+# fileBytes() -> UTF8FromStrPtr(ByRef dstUtf8() As Byte) -> IsArrayInitialized(dstUtf8))。
+# 读数与真机 VB6 逐字相同 (EMPTYARR:9 / ARR:n/0)。
+$b677Needles = @("PARAM-UNALLOC=EMPTYARR:9", "PARAM-ALLOC=ARR:4/0", "PARAM-WRITEBACK-UB=4",
+                 "LOCAL-UNALLOC=EMPTYARR:9", "LOCAL-ALLOC=ARR:2/0",
+                 "MOD-UNALLOC=EMPTYARR:9", "MOD-ALLOC=ARR:6/0", "B677-DONE")
+Test-Vbp 'b677_variant_arr_param_arg' "$Tests\b677_variant_arr_param_arg\b677.vbp" $b677Needles
+Test-Vbp 'b677_variant_arr_param_arg_x86' "$Tests\b677_variant_arr_param_arg\b677.vbp" $b677Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里

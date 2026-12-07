@@ -1,0 +1,5 @@
+Type=Exe
+Module=ModBox; ModBox.bas
+Startup="Sub Main"
+Name="b677_variant_arr_param_arg"
+ExeName32="b677.exe"

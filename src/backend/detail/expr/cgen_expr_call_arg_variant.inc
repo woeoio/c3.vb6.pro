@@ -745,6 +745,66 @@
         // 这里按实参 VB 类型改发字段式 VARIANT 复合字面量.
         // 实参本身就是 Variant 左值时 inferExprType 返回 Variant → 不匹配任何
         // 分支, 保持原 &(x) 不变 (这是正确的, 不能破坏).
+        // 账 #305 §B162 (PD 冒烟第二刀): ByRef Variant 形参 + **数组实参**的 `&名字` 形。
+        // 113j 只认 `&( … )` 那一形；而数组实参在 ByRef 发射站走「局部指针变量」那一臂
+        // (`argVal = "&" + innerName`)，于是裸 `&b` 直接当 VARIANT* 用：被调方按
+        // `VarPtr(arr)+8` 读 offset 8，读到的是相邻栈槽/垃圾（往往是 0）。
+        // 实测 PhotoDemon 启动：pdFSO.FileSaveAsText 的 `Dim fileBytes() As Byte` →
+        // Strings.UTF8FromStrPtr(ByRef dstUtf8() As Byte) →
+        // `VBHacks.IsArrayInitialized(dstUtf8)` ⇒ 0xC0000005 @ vb6_di_GetMem4 (读 0)。
+        // 过程数组形参的 C 形是 `vb6_SafeArray1D**`，描述符是 `(*p)`、回写槽就是 `p` 本身；
+        // 局部/模块数组的 C 形是描述符指针，描述符就是名字、回写槽是 `&名字`。
+        if (isByRef && i < calleeParams.size()
+            && calleeParams[i].type == Vb6Type::Variant
+            && argVal.size() > 1 && argVal[0] == '&' && argVal[1] != '(') {
+            const std::string nmB162 = argVal.substr(1);
+            bool bareB162 = !nmB162.empty();
+            for (size_t ci = 0; bareB162 && ci < nmB162.size(); ++ci) {
+                const unsigned char ch = (unsigned char)nmB162[ci];
+                if (!(std::isalnum(ch) || ch == '_')) bareB162 = false;
+            }
+            if (bareB162) {
+                std::string nmLowerB162 = nmB162;
+                std::transform(nmLowerB162.begin(), nmLowerB162.end(), nmLowerB162.begin(), ::tolower);
+                std::string descB162, wbB162;
+                Vb6Type elemB162 = Vb6Type::Variant;
+                bool isArrB162 = false;
+                if (currentProc_) {
+                    for (const auto& pB162 : currentProc_->P().params) {
+                        std::string pnB162 = pB162.name;
+                        std::transform(pnB162.begin(), pnB162.end(), pnB162.begin(), ::tolower);
+                        if (pnB162 != nmLowerB162) continue;
+                        if ((static_cast<uint16_t>(pB162.type)
+                             & static_cast<uint16_t>(Vb6Type::Array)) != 0) {
+                            descB162 = "(*" + nmB162 + ")";
+                            wbB162 = nmB162;
+                            elemB162 = static_cast<Vb6Type>(static_cast<uint16_t>(pB162.type)
+                                & ~static_cast<uint16_t>(Vb6Type::Array));
+                            isArrB162 = true;
+                        }
+                        break;
+                    }
+                }
+                if (!isArrB162 && knownArrays_.count(nmLowerB162)) {
+                    descB162 = nmB162;
+                    wbB162 = "&" + nmB162;
+                    auto itElem = arrayElemTypes_.find(nmLowerB162);
+                    elemB162 = (itElem != arrayElemTypes_.end())
+                                   ? itElem->second
+                                   : resolveReDimElemType(nmLowerB162, nullptr);
+                    isArrB162 = true;
+                }
+                if (isArrB162) {
+                    std::string tmpB162 = "_vb6_arrarg_" + std::to_string(ansiCounter_++);
+                    c_.emitLine("vb6_VARIANT " + tmpB162 + " = vb6_VariantArrayTyped("
+                                + descB162 + ", " + mapSaElemType(elemB162)
+                                + ");  /* 账 §B162: ByRef Variant 数组实参装箱 (过程形参/数组载体) */");
+                    c_.addPostLine("vb6_VariantArrayWriteBack(&" + tmpB162 + ", " + wbB162
+                                   + ");  /* 账 §B162 补: ByRef Variant 数组实参回写 */");
+                    argVal = "&" + tmpB162;
+                }
+            }
+        }
         if (isByRef && i < calleeParams.size()
             && calleeParams[i].type == Vb6Type::Variant
             && argVal.size() > 3 && argVal.compare(0, 2, "&(") == 0
