@@ -4323,6 +4323,31 @@ static void collectSlotAddrs65(const std::string& s, std::vector<std::string>& o
     // 第二种形是 `, &y)` —— 逗号后的那一枚**没有**左括号可依托（旧写法只找 `(&`，
     // 于是「两枚槽」永远只收集到第一枚，实测 §11.254 的 `(x = Trim(Null))`）。
     // 改成看「`&` 前一个非空格字符是 `(` 或 `,`」—— 两种形都盖住。
+    //
+    // §56.72: 只收**比较站自己的实参**。以前这一扫不问宿主函数名，任何 ByRef 实参
+    // 的取址都算槽 —— 实测 PD `Strings.BytesFromBase64Ex`:
+    //     b = (CryptStringToBinary(..., 0&, dwActualUsed) <> 0)
+    // 发码把 Declare 的 ByRef 出参 `&dwActualUsed`(int32_t*) 当成槽交给
+    // `vb6_VCmpNullV`，而 CryptStringToBinary 恰好在最后一个参数里写回 flags=1
+    // ⇒ 按 vb6_VARIANT 读，vt=1=vb6_vtNull ⇒ 比较结果折成 Null ⇒ Boolean 目标
+    // 走 vb6_Bool_AssignFromVariant 报 94。宿主函数只认 `vb6_VarCmp*`（真槽族，
+    // 也是本守卫文档里写明的两种形之一）。
+    auto enclosingCallName = [&](size_t pos) -> std::string {
+        int depth = 0;
+        size_t open = std::string::npos;
+        for (size_t i = pos; i > 0; --i) {
+            const char c = s[i - 1];
+            if (c == ')') ++depth;
+            else if (c == '(') {
+                if (depth == 0) { open = i - 1; break; }
+                --depth;
+            }
+        }
+        if (open == std::string::npos) return std::string();
+        size_t nb = open;
+        while (nb > 0 && (isIdentChar(s[nb - 1]))) --nb;
+        return s.substr(nb, open - nb);
+    };
     for (size_t p = s.find('&'); p != std::string::npos; p = s.find('&', p + 1)) {
         size_t q = p + 1;
         if (q >= s.size() || !isIdentStart(s[q])) continue;
@@ -4331,6 +4356,7 @@ static void collectSlotAddrs65(const std::string& s, std::vector<std::string>& o
         if (b == 0) continue;
         const char prev = s[b - 1];
         if (prev != '(' && prev != ',') continue;
+        if (enclosingCallName(p).rfind("vb6_VarCmp", 0) != 0) continue;
         size_t e = q;
         while (e < s.size() && isIdentChar(s[e])) e++;
         pushIfNew("&" + s.substr(q, e - q));

@@ -5163,6 +5163,19 @@ Test-Vbp 'b691_fake_safearray_x86' "$Tests\b691_fake_safearray\b691.vbp" $b691Ne
 $b692Needles = @("B692-SET=41", "B692-DONE")
 Test-Vbp 'b692_udt_dynarray_class_elem' "$Tests\b692_udt_dynarray_class_elem\b692.vbp" $b692Needles
 Test-Vbp 'b692_udt_dynarray_class_elem_x86' "$Tests\b692_udt_dynarray_class_elem\b692.vbp" $b692Needles -Arch "x86"
+# b693: §11.255 Null 守卫的「槽」收集范围 —— Declare 的 ByRef 出参不算比较操作数。
+#   PD Strings.bas:291 `b = (CryptStringToBinary(..., 0&, dwActualUsed) <> 0)`:
+#   旧发码把 `&dwActualUsed`(int32_t*) 当 vb6_VARIANT* 交给 vb6_VCmpNullV, 而
+#   CryptStringToBinaryW 把 pdwFlags 写成 1 (= vb6_vtNull) ⇒ 比较折成 Null ⇒
+#   Boolean 目标走 vb6_Bool_AssignFromVariant 报 94 (PD 冒烟 EXIT_CODE=94 根因)。
+#   判据: 修后 Declare 比较 ERR=0; 真 Null 传播 (变量 / Trim$(Null)) 仍是 94 且目标不动。
+$b693Needles = @(
+    "B693-RC=True ERR=0",
+    "B693-NULLCMP=True ERR=94",
+    "B693-NULLTRIM=True ERR=94",
+    "B693-DONE")
+Test-Vbp 'b693_declare_byref_null_guard' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles
+Test-Vbp 'b693_declare_byref_null_guard_x86' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里

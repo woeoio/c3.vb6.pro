@@ -1330,6 +1330,11 @@ sha256=3fde67902010318852a0de7df3bad49a8ed7b555f1395ef54a04c62497b2e257 ascii256
 #   to the end of the whole subscript expression (Fix 085 substr otherwise eats ", idx)").
 sha256=ad8be36fbb2bc3e24c6d9a403b21cca8ae1cb4bdb973131b2ab6dbf1a6e90f58 ascii256=9417c202f6208e1b64ced40c1c4c3d6b1d3496b851632009efff6173f2f5011c rc=0 bytes=1861 tests/b692_udt_dynarray_class_elem/Mod692.bas
 sha256=772cda2be2253f86f973df2484735df2164bb3f0e4248a9345d0d4add6667a82 ascii256=8bec93ba1ff66519f3f48dea1bb7caac8397569aec2cde6ace0714a9b134bd2d rc=0 bytes=11793 tests/b692_udt_dynarray_class_elem/b692.vbp
+# 2026-12-07: tests/b693_declare_byref_null_guard (Declare ByRef out-param is not a comparison slot) new input;
+#   emit change: the §11.255 Null guard now collects slots only from vb6_VarCmp* args, so
+#   `(CryptStringToBinary(..., 0&, dwActualUsed) <> 0)` no longer becomes VCmpNullV(&dwActualUsed, ...).
+sha256=72306d3a17c16e15b4c0e0e2ae48f85d8aaff247476b0e70c48f07c49614e6ce ascii256=714ecd8b382c34eef18be1656240b072491b6202d9eb9a4c7c9f09795ebe6a2b rc=0 bytes=10039 tests/b693_declare_byref_null_guard/Mod693.bas
+sha256=c1008ccdb3ebd2f54152d3a0b3f6282bff7a59a7129ec6ecc95ee1100227d7d7 ascii256=714ecd8b382c34eef18be1656240b072491b6202d9eb9a4c7c9f09795ebe6a2b rc=0 bytes=10190 tests/b693_declare_byref_null_guard/b693.vbp
 #   tests/VBFlexGridDemo/VBFlexGridDemo.vbp 鈥斺€?涓よ€?`App.LogMode <> 0` 閭ｈ鐢?(int32_t)0 鍙?(int32_t)1銆?,
   
 # 2026-12-07: tests/b686_typeof_form（`TypeOf <窗体> Is Form` 恒假）与 tests/b687_uc_controls_lookup
