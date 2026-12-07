@@ -84,6 +84,20 @@ intptr_t __stdcall vb6_di_CreateWindowExW(intptr_t dwExStyle, intptr_t lpClassNa
 intptr_t __stdcall vb6_di_GetWindowLongW(intptr_t hWnd, intptr_t nIndex) {
     return (intptr_t)(uintptr_t)GetWindowLongW((HWND)(uintptr_t)hWnd, (int)nIndex);
 }
+/* GetWindow — §56.73. VB6 口径: 顶层窗体的 GW_OWNER 是隐藏的 ThunderMain。
+ * 只在真 API 回 NULL 时补答, 且**从不真的设 owner** —— 设了的话 .NET
+ * Process.MainWindowHandle (靠"无主 + 可见"认主窗口) 会让 GUI 套件全体找不到主窗口
+ * (实测 2026-12-07: BalloonTooltips/Charts2020/czUI/… 全部 10s 超时)。
+ * 实现在 vb6forms.c (窗口类名 VB6_Form_* 判定 + ThunderRT6Main 懒建)。 */
+extern void* vb6_Forms_GetOwnerOverride(void* hwnd);
+intptr_t __stdcall vb6_di_GetWindow(intptr_t hWnd, intptr_t wCmd) {
+    intptr_t r = (intptr_t)(uintptr_t)GetWindow((HWND)(uintptr_t)hWnd, (UINT)wCmd);
+    if (r == 0 && (int)wCmd == 4 /* GW_OWNER */) {
+        void* ov = vb6_Forms_GetOwnerOverride((void*)(uintptr_t)hWnd);
+        if (ov) return (intptr_t)(uintptr_t)ov;
+    }
+    return r;
+}
 intptr_t __stdcall vb6_di_TrackMouseEvent(intptr_t lpEventTrack) {
     return (intptr_t)TrackMouseEvent((LPTRACKMOUSEEVENT)(uintptr_t)lpEventTrack);
 }

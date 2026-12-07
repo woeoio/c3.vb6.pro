@@ -3,7 +3,7 @@
 // Win32 forwarding stubs for VB6 `Declare ... Lib "x"` (Fix 076 scheme: C3 emits
 // `extern <ret> __stdcall vb6_di_<alias>(...)` and the RTL implements it).
 //
-// Family: user32   (libs: user32, gdi32, dwmapi, comctl32, uxtheme)   stubs: 1265
+// Family: user32   (libs: user32, gdi32, dwmapi, comctl32, uxtheme)   stubs: 1264
 //
 // Each stub reproduces C3's own generated prototype verbatim (that is the ABI the
 // caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef
@@ -856,9 +856,7 @@ intptr_t __stdcall vb6_di_GetThemeTextExtent(intptr_t Theme, intptr_t hDC, intpt
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, void*))GetThemeTextExtent)(Theme, hDC, iPartId, iStateId, pszText, iCharCount, dwTextFlags, lpBoundingRect, lpExtentRect);
 }
 /* GetWindow */
-intptr_t __stdcall vb6_di_GetWindow(intptr_t hWnd, intptr_t wCmd) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindow)(hWnd, wCmd);
-}
+/* §56.73: hand-written in vb6_di_stubs.c (GW_OWNER 的 ThunderMain 口径). */
 /* GetWindowDC */
 intptr_t __stdcall vb6_di_GetWindowDC(intptr_t hWnd) {
     return ((intptr_t (WINAPI *)(intptr_t))GetWindowDC)(hWnd);

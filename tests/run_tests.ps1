@@ -5176,10 +5176,11 @@ $b693Needles = @(
     "B693-DONE")
 Test-Vbp 'b693_declare_byref_null_guard' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles
 Test-Vbp 'b693_declare_byref_null_guard_x86' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles -Arch "x86"
-# b694: 顶层窗体必须带隐藏 ThunderMain owner (VB6 同款), 否则 PD OS.ThunderMainHWnd 拿到 0。
+# b694: GetWindow(Forms(0).hWnd, GW_OWNER) 要按 VB6 口径回答隐藏 ThunderMain (API-only 补答,
+#   不真设 owner —— 真 owner 会让 .NET Process.MainWindowHandle 认不出主窗口)。
 #   pdTimer 用 SetTimer(ThunderMainHwnd, ObjPtr(Me), …): hWnd=0 时走线程计时器, Windows
 #   换发自己的小 ID, TIMERPROC 把那个整数当对象指针解 ⇒ 0xC0000005 read 0x7FE8。
-#   判据: OWNER=OK / ID=ObjPtr / 3 个 tick / DONE; 无 owner 时 OWNER=BAD + TIMEOUT。
+#   判据: OWNER=OK / ID=ObjPtr / 3 个 tick / DONE; 无补答时 OWNER=BAD + TIMEOUT。
 $b694Needles = @(
     "B694-OWNER=OK",
     "B694-IDMATCH=True",

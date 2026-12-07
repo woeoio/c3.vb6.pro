@@ -406,16 +406,20 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int borderStyle);
 
 // §56.73: VB6 编译产物的隐藏 ThunderMain 窗 (class "ThunderRT6Main", 标题 = App.Title,
-// 0x0 且不可见) 拥有**所有**顶层窗体 —— 参考 VB6 exe 的 EnumWindows 里永远有这一条。
+// 0x0 且不可见) 是所有顶层窗体的 owner —— 参考 VB6 exe 的 EnumWindows 里永远有这一条。
 // C3 之前不建它, 于是 `GetWindow(Forms(0).hWnd, GW_OWNER)` 一律回 0:
 //   · PhotoDemon `OS.ThunderMainHWnd()` 就靠这一问 (拿不到再 FindWindowW 兜底也拿不到);
 //   · 它拿到 0 之后 `SetTimer(0, ObjPtr(Me), interval, proc)` 变成**线程计时器**,
 //     Windows 把 nIDEvent 换成自己配的小 ID, 计时器回调把那个小整数当 pdTimer* 解引用
 //     ⇒ 冒烟实测 0xC0000005 read 0x7FE8 (pdTimer_TimerEventArrived+7 读 [this+8])。
 //   · PD 还会去 Subclass 这个 hWnd (pdThunderMain 监听 WM_QUERYENDSESSION) —— 真窗口才有意义。
+// ⚠ 只回答 **API 口径**, 不真的把 ThunderMain 设成 owner: 真 owner 会让
+//   .NET `Process.MainWindowHandle` (以及任何"找无主顶层窗"的探测) 找不到主窗口,
+//   GUI 套件会全体超时 —— 实测 2026-12-07。真正的 GetWindow 已回 0 时才补这一answer。
 static HWND g_vb6ThunderMain = NULL;
 
 const wchar_t* vb6_AppTitleBorrow(void);   // vb6rtl_system.c: App.Title 只读借用
+static int vb6_tabIsFormWindow(HWND hwnd); // 定义在 Tab 导航段: 类名 VB6_Form_<X>
 
 static LRESULT CALLBACK vb6_ThunderMainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hWnd, msg, wParam, lParam);
@@ -436,6 +440,15 @@ static HWND vb6_EnsureThunderMain(void) {
                                        WS_POPUP, 0, 0, 0, 0,
                                        NULL, NULL, hi, NULL);
     return g_vb6ThunderMain;
+}
+
+// vb6_di_GetWindow 在真正的 GetWindow 回 0 时问这一句 (GW_OWNER 专用):
+// 顶层窗体 → 隐藏 ThunderMain; 其余窗口/控件 → NULL (交回原值 0)。
+void* vb6_Forms_GetOwnerOverride(void* hwndV) {
+    HWND hwnd = (HWND)hwndV;
+    if (!hwnd) return NULL;
+    if (!vb6_tabIsFormWindow(hwnd)) return NULL;
+    return (void*)vb6_EnsureThunderMain();
 }
 
 void* vb6_CreateFormWindow(const char* className, const char* formName,
@@ -504,7 +517,7 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
         style,
         px, py,
         winW, winH,
-        vb6_EnsureThunderMain(),   // §56.73: 顶层窗体的 owner = 隐藏 ThunderMain (VB6 同款)
+        NULL,   // 无父窗口 (owner 由 GetWindow(GW_OWNER) 的 VB6 口径回答, 见 §56.73)
         NULL,   // 无菜单
         (HINSTANCE)hInstance,
         userData  // 传递给WM_CREATE
