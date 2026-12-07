@@ -1328,6 +1328,8 @@ sha256=c1008ccdb3ebd2f54152d3a0b3f6282bff7a59a7129ec6ecc95ee1100227d7d7 ascii256
 #   Emitted C under this corpus is unchanged; rows are new-input registration only.
 sha256=8d2d4c07a7b380f22c78d6379a74ad2341c71025d9e1210b5b70ce0b5c4e8682 ascii256=0dee3daac03ab0d383026d4a1408bc8ebec25e5d994d742a15499ab1dae81674 rc=0 bytes=4301 tests/b694_timer_objptr/Mod694.bas
 sha256=6f9cc8512f0a825bcad76b1e18e2a6ef6283bf9ea35dae3ecb5e14de1539de81 ascii256=1bd742508b19359b60596fcb7b02b8371281c26e8bc21d6b6382dd49bd77f7d8 rc=0 bytes=18836 tests/b694_timer_objptr/b694.vbp
+sha256=5686b674b047a2da11a42a0abcede1635b79f96e57aec8679b9b40aa6a85a9cc ascii256=a5231cc9c9ee329178f89b05186a0c18c0d69a4b05023e054d30cc7fae405162 rc=0 bytes=16722 tests/b695_uc_enum_ret/B695.vbp
+sha256=6b41a78d877725d7f823f00343f3e2c588f65416e9642d015e20d448167df427 ascii256=26c00f8f410bec68146b48062dcad70c6c20c843388ebf725de5d08f368abd86 rc=0 bytes=2174 tests/b695_uc_enum_ret/B695Use.bas
 # 2026-12-07: tests/b688_app_logmode 鏄?`App.LogMode` 閭ｄ竴鏍肩殑鏂拌緭鍏ワ紙鐙珛 EXE 搴斾负 1锛屾鍓嶇‖缂栫爜 0锛夈€?,
 # 2026-12-07: tests/b690_form_implements = ".frm Implements I + Me as As I arg" new input;
 #   form is not a class instance, so Me must become the static thin-interface singleton.
