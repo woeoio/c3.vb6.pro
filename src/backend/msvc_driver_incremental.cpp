@@ -65,14 +65,19 @@ std::string hashFile(const std::string& path) {
 // vb6_Host_SetProp 的函数体里包含。预处理器照样整段展开 ⇒ 内容变化必须进键。
 // 只收 .h 时: 改了 .inc 而宿主 .c 没变 → 键不变 → --incremental 复用旧 obj →
 // 链进旧函数体。这是 FIX-010 前三轮 CI 红、本机却全绿的真因 (CI 带 -Incremental)。
-// 片段内还可能再 include 别的片段/头, 故按出现顺序 BFS 展开, expanded 防环;
+// 片段内/头文件内还可能再 include 别的片段/头, 故按出现顺序 BFS 展开, expanded 防环;
 // incs 允许重复 (同一片段被包含两次), 与既有 .h 口径一致, 保持键的确定性。
+// ⚠ .h 也必须**传递**展开: 生成代码通常只直接 include "vb6rtl.h", 而真正吃进键的
+// 内联函数 (如 vb6_SaNdElemPtr) 在它 include 的 vb6rtl_array.h 里。只收直接 .h 时,
+// 改了 vb6rtl_array.h 而生成代码文本没变 → 键不变 → --incremental 复用按旧头编的 obj
+// → 内联体与 RTL .c 的新语义错配 (b209/b255 等一排 VBP 在 CI 上"输出不符", 本机
+// 无缓存则全绿)。这与上面 .inc 那一档是同一个坑, 只是隔了一层头。
 // srcDir: 生成代码目录; rtlDir: RTL 源码目录 (解包后 .c/.h/.inc 全部拍平在此)
 std::vector<std::string> collectLocalIncludes(const std::string& cPath, const std::string& srcDir,
                                               const std::string& rtlDir) {
     std::vector<std::string> incs;
-    std::vector<std::string> pending;             // 待展开的 .inc (BFS)
-    std::unordered_set<std::string> expanded;    // 已展开的 .inc, 防自包含/循环
+    std::vector<std::string> pending;             // 待展开的 .inc/.h (BFS)
+    std::unordered_set<std::string> expanded;    // 已展开者, 防自包含/循环
 
     auto resolve = [&](const std::string& name) {
         std::string p = srcDir + "/" + name;
@@ -101,7 +106,7 @@ std::vector<std::string> collectLocalIncludes(const std::string& cPath, const st
             if (!isHeader && !isFragment) continue;
             std::string p = resolve(name);
             incs.push_back(p);
-            if (isFragment && expanded.insert(p).second) pending.push_back(p);
+            if (expanded.insert(p).second) pending.push_back(p);
         }
     };
 
