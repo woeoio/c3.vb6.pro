@@ -1,0 +1,3 @@
+Type=Exe
+Module=Mod682; Mod682.bas
+Startup="Sub Main"
