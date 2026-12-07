@@ -5176,6 +5176,17 @@ $b693Needles = @(
     "B693-DONE")
 Test-Vbp 'b693_declare_byref_null_guard' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles
 Test-Vbp 'b693_declare_byref_null_guard_x86' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles -Arch "x86"
+# b694: 顶层窗体必须带隐藏 ThunderMain owner (VB6 同款), 否则 PD OS.ThunderMainHWnd 拿到 0。
+#   pdTimer 用 SetTimer(ThunderMainHwnd, ObjPtr(Me), …): hWnd=0 时走线程计时器, Windows
+#   换发自己的小 ID, TIMERPROC 把那个整数当对象指针解 ⇒ 0xC0000005 read 0x7FE8。
+#   判据: OWNER=OK / ID=ObjPtr / 3 个 tick / DONE; 无 owner 时 OWNER=BAD + TIMEOUT。
+$b694Needles = @(
+    "B694-OWNER=OK",
+    "B694-IDMATCH=True",
+    "B694-TICK=3",
+    "B694-DONE")
+Test-Vbp 'b694_timer_objptr' "$Tests\b694_timer_objptr\b694.vbp" $b694Needles
+Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
