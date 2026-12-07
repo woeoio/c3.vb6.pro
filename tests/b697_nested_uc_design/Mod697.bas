@@ -8,8 +8,8 @@ Option Explicit
 '  冒烟 run 47927301050 崩在 pdSliderStandalone_UpdateAgainstCurrentTheme+0x20)。
 Public Sub Main()
     Load B697Form
-    B697Form.outer.PutLeaf 42
-    Debug.Print "B697-GET=" & B697Form.outer.LeafVal()
+    B697Form.PutLeafValue 42
+    Debug.Print "B697-GET=" & B697Form.LeafValue()
     Debug.Print "B697-DONE"
     Unload B697Form
 End Sub

@@ -19,3 +19,13 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
 Option Explicit
+
+' 从窗体内部调 UC 是**直接类型化**调用（PD 的 layerpanel_Navigator.UpdateAgainstCurrentTheme
+' 就是这个形态）；跨模块 `Form.uc.PublicMethod` 目前会落到 host 迟绑定 (#438)，与本刀无关。
+Public Sub PutLeafValue(ByVal newValue As Long)
+    outer.PutLeaf newValue
+End Sub
+
+Public Function LeafValue() As Long
+    LeafValue = outer.LeafVal()
+End Function
