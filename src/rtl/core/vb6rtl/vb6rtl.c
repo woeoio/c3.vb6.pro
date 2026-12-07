@@ -1331,6 +1331,23 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
                         (int)fi, (void*)vb6_err_stack[fi].jmp_ptr,
                         (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
             }
+            /* 账 §56.67f: 错误栈只记 handler 帧, 看不出是**谁**抛的 (例: raise=9 落在
+             * vb6_SaElemFail, 但调用点是谁不知道)。这里沿当前栈扫一小段, 只认本 exe 镜像
+             * 范围内的值当返回地址, 打 RVA —— 只为符号化, 不改控制流。 */
+            {
+                ULONG_PTR* sp = (ULONG_PTR*)_AddressOfReturnAddress();
+                ULONG_PTR base = (ULONG_PTR)hSelfTr;
+                ULONG_PTR limit = base + (ULONG_PTR)0x8000000;  /* 128MB 上限, 只做范围闸 */
+                int32_t n, shown = 0;
+                for (n = 0; n < 96 && shown < 16; n++) {
+                    ULONG_PTR v = sp[n];
+                    if (v > base + 0x1000 && v < limit) {
+                        fprintf(stderr, "[C3_ERR_TRACE]   st[%d] rva=0x%lx\n",
+                                (int)n, (unsigned long)(v - base));
+                        shown++;
+                    }
+                }
+            }
             fflush(stderr);
         }
         // §11.249 (第二百六十七刀): 这里**不再**置 `vb6_err_in_handler` —— 这一跳的落点可能是
