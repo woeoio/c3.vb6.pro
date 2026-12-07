@@ -173,7 +173,10 @@ if ($defs.Count -ne 1) {
     $blk = [regex]::Match($h, 'static\s+inline\s+void\*\s+vb6_SaElemPtr[\s\S]{0,800}?\r?\n\}')
     if ($blk.Value -notmatch '!arr') { $bad += "A2 NULL-descriptor check is gone from the helper" }
     if ($blk.Value -notmatch 'idx\s*<\s*arr->lBound') { $bad += "A2 lower-bound compare is gone from the helper" }
-    if ($blk.Value -notmatch 'idx\s*>\s*arr->uBound') { $bad += "A2 upper-bound compare is gone from the helper" }
+    # 上界比较还在即可，但**上界的来源**放宽到 vb6_Sa1DUpperBound(arr)：VB6 惯用法
+    # `PutMem4 VarPtrArray(a()), VarPtr(sa)` 拼出来的外来描述符只有 OLE 前缀，没有 offset 24
+    # 的 uBound 扩展槽（PD Strings.StrStrBM 实测 ub 读到 1，合法 idx=2 被误判成错误 9）。
+    if ($blk.Value -notmatch 'idx\s*>\s*(?:arr->uBound|vb6_Sa1DUpperBound\s*\(\s*arr\s*\))') { $bad += "A2 upper-bound compare is gone from the helper" }
     if ($blk.Value -notmatch 'vb6_SaElemFail') { $bad += "A2 the cold-path call is gone from the helper" }
 }
 

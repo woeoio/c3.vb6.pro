@@ -786,11 +786,13 @@ static void vb6_SaElemTrace(void* arr, int32_t idx) {
     vb6_SafeArray1D* a = (vb6_SafeArray1D*)arr;
     fprintf(stderr, "[SA] elem access out of range: arr=%p idx=%d lb=%d ub=%d\n",
             (void*)a, (int)idx,
-            a ? (int)a->lBound : -999, a ? (int)a->uBound : -999);
+            a ? (int)a->lBound : -999, a ? (int)vb6_Sa1DUpperBound(a) : -999);
     if (a) {
+        /* 外来描述符没有 offset 28 的 isDynamic 扩展槽, 读它等于读隔壁内存 ⇒ 只在本 RTL
+           自己的描述符上打真值, 外来档标 -1。 */
         fprintf(stderr, "[SA]   desc: cDims=%u ff=0x%X elemType=%d elemSize=%d n=%d dyn=%d\n",
                 (unsigned)a->cDims, (unsigned)a->fFeatures, (int)a->elemType, (int)a->elemSize,
-                (int)a->count, (int)a->isDynamic);
+                (int)a->count, vb6_SaFfIsOurs(a->fFeatures) ? (int)a->isDynamic : -1);
         if (a->data) {
             const unsigned char* p = (const unsigned char*)a->data;
             fprintf(stderr, "[SA]   slots:");

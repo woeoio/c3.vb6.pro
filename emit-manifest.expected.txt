@@ -1320,6 +1320,11 @@ sha256=8d722fa638cbc4b0cf35a7e99bbef72940d2866d85fa7c28c48333c017eac0bf ascii256
 #   form is not a class instance, so Me must become the static thin-interface singleton.
 sha256=b1a14b3f557c11227adea73d5a57780f7d1bb16d2201c19e590a569748b4ad62 ascii256=a43d3fcf6a49a86f4c2875f864038e2dc1dc64fbaf4aad89b6927046e1e79397 rc=0 bytes=22311 tests/b690_form_implements/b690.vbp
 sha256=b6908442cd7c2a0b829c00aa8b53dbff347aabed0bde8d339baf0aa479c89a9e ascii256=22c5ead917c4d016704fdc0234c7e68a16c4e8e3be33df45fd02ddfde2e07673 rc=0 bytes=6494 tests/b690_form_implements/Mod690.bas
+# 2026-12-07: tests/b691_fake_safearray = "manual SAFEARRAY alias (PutMem4 VarPtrArray)" new input;
+#   the hand-built SafeArray1D UDT only carries the OLE prefix, so the C3 ub check must not read the
+#   offset-24 uBound extension slot (RTL now derives ub from cElements+lBound for foreign descriptors).
+sha256=b8270f14a8235a13c0835a04902126ec9c79b01c66d3225dcb9d0af34c776388 ascii256=d8004dce67832e72ffce06abb3aedc4fa2daec8fd0cc700e8242f6aedc6c2e19 rc=0 bytes=7692 tests/b691_fake_safearray/b691.vbp
+sha256=3fde67902010318852a0de7df3bad49a8ed7b555f1395ef54a04c62497b2e257 ascii256=d8004dce67832e72ffce06abb3aedc4fa2daec8fd0cc700e8242f6aedc6c2e19 rc=0 bytes=7541 tests/b691_fake_safearray/Mod691.bas
 #   tests/VBFlexGridDemo/VBFlexGridDemo.vbp 鈥斺€?涓よ€?`App.LogMode <> 0` 閭ｈ鐢?(int32_t)0 鍙?(int32_t)1銆?,
   
 # 2026-12-07: tests/b686_typeof_form（`TypeOf <窗体> Is Form` 恒假）与 tests/b687_uc_controls_lookup

@@ -141,6 +141,17 @@ static inline int vb6_SaIs1DOwned(const void* p) {
     return a != NULL && a->cDims == 1 && a->fFeatures == (uint16_t)VB6_SA1D_FFEATURES_OWNED;
 }
 
+/* 1D 数组的上界。C3 自有描述符用冗余字段 uBound; **外来**描述符 (VB6 惯用法
+   `PutMem4 VarPtrArray(a()), VarPtr(sa)`: 手工拼的 SafeArray1D UDT, 或 oleaut32
+   交来的真 SAFEARRAY) 只有 OLE 前缀, offset 24/28 的 uBound/isDynamic 根本不存在
+   —— 去读它等于读隔壁栈/堆的垃圾。实测 PhotoDemon Strings.StrStrBM: needleSA 只有
+   24 字节 (cElements=lenHaystack), C3 读到的 ub=1, 于是 idx=2 的合法访问被误判成
+   错误 9。外来档一律按 OLE 口径 cElements+lLbound 推上界。 */
+static inline int32_t vb6_Sa1DUpperBound(const vb6_SafeArray1D* a) {
+    if (vb6_SaFfIsOurs(a->fFeatures)) return a->uBound;
+    return a->lBound + a->count - 1;
+}
+
 /* 1D 描述符的**深副本** (第一百九十六刀): 新描述符 + 新数据块 + 逐元素独立所有权
    (BSTR 另分配一只; Variant 元素走 vb6_VariantCopy)。新的那一枚带 OWNED 标记,
    由持有者销毁。源为 NULL 时答 NULL。 */
@@ -261,7 +272,7 @@ void  vb6_SafeArrayPutElem(vb6_SafeArray1D* arr, int32_t index, void* value);
 void vb6_SaElemFail(void* arr, int32_t idx);  // 必抛 9, 不返回
 static inline void* vb6_SaElemPtr(void* arrV, int32_t idx, int32_t elemSize) {
     vb6_SafeArray1D* arr = (vb6_SafeArray1D*)arrV;
-    if (!arr || idx < arr->lBound || idx > arr->uBound) {
+    if (!arr || idx < arr->lBound || idx > vb6_Sa1DUpperBound(arr)) {
 #ifdef _WIN32
         if (getenv("C3_SA_TRACE")) {
             /* 定位用: 这里打的是**发码调用点**的绝对返回地址 (本函数在 Debug 下是独立
