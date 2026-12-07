@@ -1093,6 +1093,23 @@ void** vb6_UC_DesignSlotOf(void* inst, const char* name) {
     if (!r) r = vb6_ucCurrent;
     if (!r) return &orphan;
     void** slot = vb6_uc_designSlotIn(r, name);
+    /* 账 §56.67e 诊断: 槽名→值→值那枚宿主记录的类型, 只在 C3_UC_SLOT_TRACE 开着时写,
+     * 且只盯 "lblMessages" 这一类点名 (量小, 不拖慢启动)。用于「lblMessages 的槽里
+     * 为什么是一枚 pdScrollBar」这类问题取证。 */
+    if (name && strcmp(name, "lblMessages") == 0 && getenv("C3_UC_SLOT_TRACE")) {
+        void* v = slot ? *slot : NULL;
+        vb6_UCRec* vr = v ? vb6_uc_findByHwnd(v) : NULL;
+        FILE* f = fopen(getenv("C3_UC_SLOT_TRACE"), "a");
+        if (f) {
+            fprintf(f, "%lu slotof name=%s rec=%s recme=%p value=%p owner=%s ownerme=%p\n",
+                    (unsigned long)GetTickCount(), name,
+                    r->desc && r->desc->typeName ? r->desc->typeName : "?",
+                    r->me, v,
+                    (vr && vr->desc && vr->desc->typeName) ? vr->desc->typeName : "-",
+                    vr ? vr->me : NULL);
+            fclose(f);
+        }
+    }
     return slot ? slot : &orphan;
 }
 
