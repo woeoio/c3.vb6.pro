@@ -175,7 +175,18 @@
                 const bool objectishRet =
                     retLower == "object" || retLower == "picture"
                     || retLower == "stdpicture" || retLower == "control";
-                if (!objectishRet && projectClassNameOf(retGateName).empty()) continue;
+                // 枚举返回 (retBox=3): PD `Public Function GetControlType() As PD_ControlType`
+                // 这类**枚举**Function 必须进表 —— 旧判据按"非对象/非工程类"continue 掉,
+                // 于是宿主模型查不到它 ⇒ 晚绑定调用回 438, FormMain_Load 中止 (PD 冒烟实测)。
+                // 原生 C 类型是 int32_t (见 cgen_base_type.cpp mapTypeRef: enum → int32_t),
+                // 装箱走 vb6_VariantFromValue((int32_t)…) → VariantLong (_Generic 把 int 映射到它)。
+                // 只认 EnumType: 其它命名类型 (UDT/数组等) 仍不发 (缺席=旧行为, 不会更糟)。
+                Symbol* retEnumSym = retGateName.empty()
+                    ? nullptr : lookupTypeSymbol(retGateName);
+                const bool enumRet =
+                    retEnumSym && retEnumSym->kind == SymbolKind::EnumType;
+                if (!objectishRet && projectClassNameOf(retGateName).empty() && !enumRet)
+                    continue;
             }
             // G3 (PD C2440 家族第四处): 返回类型的判定**必须与原生函数的 C 签名同源**。
             //
@@ -208,7 +219,10 @@
                 } else if (!projectClassNameOf(retName).empty()) {
                     retBox = 1;                                  // vb6_cls_<X>* —— 工程实例
                 } else {
-                    retBox = 2;                                  // void* —— COM 对象
+                    // 枚举返回: 原生是 int32_t (mapTypeRef: enum → int32_t), 不是 void*,
+                    // 单独一档 (见上面收集判据处注释)。
+                    Symbol* enSym = lookupTypeSymbol(retName);
+                    retBox = (enSym && enSym->kind == SymbolKind::EnumType) ? 3 : 2;
                 }
             }
             // 形参全 ByVal 标量才发（判据见文件头）。上限 4 个；0 个形参同样发
@@ -371,6 +385,13 @@
                             + call.substr(0, call.size() - 1) + ");");
             } else if (m.retBox == 2) {
                 c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantObject("
+                            + call.substr(0, call.size() - 1) + ");");
+            } else if (m.retBox == 3) {
+                /* 枚举返回: 原生是 int32_t, 装成 VariantLong
+                   (vb6_VariantFromValue 的 _Generic 把 int 映射到 vb6_VariantLong,
+                    见 vb6rtl_variant.h). 显式 (int32_t) 保证 _Generic 选中 int 而非
+                    default (vb6_VariantObject) —— 后者会把整数当 IDispatch。 */
+                c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromValue((int32_t)"
                             + call.substr(0, call.size() - 1) + ");");
             } else {
                 c_.emitLine("    vb6_VARIANT retMeth = " + call);

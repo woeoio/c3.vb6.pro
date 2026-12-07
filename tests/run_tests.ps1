@@ -7877,6 +7877,14 @@ Test-Vbp 'b659_ctrlarr_uc_bstr_x86' "$Tests\b659_ctrlarr_uc_bstr\B659.vbp" $b659
 $b660Needles = @("B660-PICK=B","B660-DONE")
 Test-Vbp 'b660_enum_udt_select' "$Tests\b660_enum_udt_select\B660.vbp" $b660Needles
 Test-Vbp 'b660_enum_udt_select_x86' "$Tests\b660_enum_udt_select\B660.vbp" $b660Needles -Arch "x86"
+# 438 语义刀 (枚举返回): .ctl 的 `Public Function GetControlType() As <工程枚举>`（PD 27 份
+# .ctl 同形）在晚绑定分派（形参 As Object → vb6_ComCall → 宿主方法表）下必须命中 ucMethods
+# 表 —— 旧发码把枚举返回挡在表外 ⇒ 宿主模型回 438 ⇒ Form_Load 中断（PD 冒烟 FormMain 不显示）。
+# 新输入: B695Use.bas 定义 Public Enum B695Kind；B695Uc.ctl 的 GetControlType() 返回该枚举；
+# XEnumForm.frm 里 ucEnum.Ping 把 Me 传给 As Object 形参后晚绑定调用。预期打印枚举值 7、无 438。
+$b695Needles = @("B695-TYPE=7","B695-DONE")
+Test-Vbp 'b695_uc_enum_ret' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles
+Test-Vbp 'b695_uc_enum_ret_x86' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles -Arch "x86"
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
