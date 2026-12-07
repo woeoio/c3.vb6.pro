@@ -18098,11 +18098,18 @@ if ($Category -in @("all", "syntax")) {
     # 调用**带参方法** (`kid.GetVal(i)`) 时, 不能走「取属性 + Item 下标」档 ——
     # 那形发 vb6_ComCallObject(...) (void* 对象), 标量上下文 C2036/C4047。
     # PhotoDemon: pdNavigator.c(719/726) `totalTime + navInner.GetFrameTimeInMS(i)`。
+    # 2026-12-08: §56.68 把 .ctl 设计面的 UC 子控件登记进 knownUserControlCtrlVars_ 之后,
+    # `kid.GetVal(i)` 已升级为**工程类实例直接调用** (vb6_B665Child_GetVal + vb6_UC_InstanceOf),
+    # 比原来的 COM 晚绑定更强。旧 needle 钉的是退化形状; 现改为钉新形状, 并把原来的
+    # vb6_ComCall 晚绑定也列进反面 —— 三条晚绑定形状任一回流即红。
     Test-CodegenNote "uc_host_method_call" @(
         "$Tests\b665_uc_host_method\B665Host.ctl",
         "$Tests\b665_uc_host_method\B665Child.ctl") @(
+        "vb6_B665Child_GetVal(",
+        "vb6_B665Child_Bump(",
+        "vb6_UC_InstanceOf(vb6_hwnd_kid)") @(
         "vb6_ComCall(vb6_hwnd_kid, L`"GetVal`"",
-        "vb6_ComVarFree((void*)vb6_ComCall(vb6_hwnd_kid, L`"Bump`"") @(
+        "vb6_ComCall(vb6_hwnd_kid, L`"Bump`"",
         "vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_kid, L`"GetVal`")",
         "vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_kid, L`"Bump`")")
 

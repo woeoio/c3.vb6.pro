@@ -82,7 +82,8 @@
 #       修法两半: ① 读侧否决住在 inferClassTypeOfExpr 的标识符那一支, 且必须排在**按名的表**与#       符号表退路之前 (只挡表治不了折叠那一形 —— 表落空后那条退路会认下同名的模块级变量);#       ② 形参遮蔽那一站把表里那条 erase 掉 (治成员读那一形, 形状照仓里现成的 UDT 形参那一格)。
 #       ②要有底: 模块级那一档登记同步进 moduleClassVars_ 快照, 每张过程入口恢复一份 —— 少了这一句,
 #       被擦掉的名字在**后面**的过程里也一起没了 (P5 那枚模块级类变量的原生字段读就是这一条的针)。
-#       钉死: procObjectFormals_ 的 insert/clear = 3/3; 快照写者 6 + 恢复 3;
+#       钉死: procObjectFormals_ 的 insert/clear = 3/3; 快照写者 7 (模块级 Dim As 类 3 + 跨模块 2
+#       + UserControl 子控件 2 = .frm 设计面 1 + .ctl 设计面 1) + 恢复 3;
 #       `knownClassVars_.erase(pLower)` 恰好 6 = UDT 形参 3 + Object 形参 3 (这张表的遮蔽站点只许这两族);
 #       否决那一行必须排在 knownClassVars_.find 与 symTab_.lookup(id.name) 之前; 夹具 + 三枚发码针
 #       + 两架构真跑都在 run_tests.ps1 里。
@@ -422,7 +423,7 @@ if ($nAskSetProp -ne 1 -or $nAskCalleeParams -ne 1) {
 if ($nFormalAskTotal -ne ($nFormalVeto + $nAskSetProp + $nAskCalleeParams)) {
     $script:bad += ("B11 procObjectFormals_.count 总数 = $nFormalAskTotal, 但否决 $nFormalVeto + 读者 ($nAskSetProp + $nAskCalleeParams) 对不上 —— 有一处读者没登记在册 (新读者必须进名单, 不许悄悄多出)")
 }
-if ($nSnapWrite -ne 6) { $script:bad += ("B11 快照写者 = $nSnapWrite (要 6: 模块级 Dim As 类 3 + 跨模块 2 + UserControl 子控件 1)") }
+if ($nSnapWrite -ne 7) { $script:bad += ("B11 快照写者 = $nSnapWrite (要 7: 模块级 Dim As 类 3 + 跨模块 2 + UserControl 子控件 2 = .frm 面 1 + .ctl 设计面 1)") }
 if ($nSnapRestore -ne 3) { $script:bad += ("B11 过程入口恢复快照 = $nSnapRestore (要 3: 少了它, 形参擦的那条会在后面的过程一起没)") }
 if ($nShadowErase -ne 6) { $script:bad += ("B11 knownClassVars_.erase(pLower) = $nShadowErase (要 6: UDT 形参 3 + Object 形参 3; 这张表的遮蔽站点不许多)") }
 $ctTxt11 = Text-Of $ctRel11
