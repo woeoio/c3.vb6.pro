@@ -1308,6 +1308,13 @@ sha256=5b8ae8105ccfb1a76df50505a57276eec50c7ae79c7b13d3ccf4ebc4a0bb0532 ascii256
 sha256=32714ef25e7113425fa3272a51a75d0def0d2ae7116fc3466f4f2d58b85e2a34 ascii256=3170c42f52fa1699be25fd31ccffc4d23c5589abc3129bd98f5267472e6df74d rc=0 bytes=3998 tests/b683_heif_like_init/Mod683.bas
 sha256=cb031a5752c8bf4bf9a8201df4644bdd380c045c9775f7e7497092b038733f45 ascii256=ced5eb3e604f619191a925802d26216fa925fccf351a59b9dd6c23936165e601 rc=0 bytes=17180 tests/b684_uc_propbag_caption/b684.vbp
 sha256=09b3f40e2af3b9ec3147c580fec4b03390b7c362550674fa711f9ca7dea05af5 ascii256=4d11c1c48e7f2102d0c53d16c56464360611c9484f6f7e03a6f993de79c38530 rc=0 bytes=1609 tests/b684_uc_propbag_caption/Mod684.bas
+sha256=5806f25ce7e43450e305959b076cbb67b9b94686061018d9232f346d0b0c9ba5 ascii256=e613eade62ed04f668f99422b00191b646af98ace539f959e87dbf43ccace6a5 rc=0 bytes=9271 tests/b686_typeof_form/b686.vbp
+sha256=d7e0d2e813ae23bee009beec426c1c5f40180b87a32498ddbf69b89a16fe4ebf ascii256=10d24e8fe50a546b656fd9577efc6cb04ac5ccbf34e05e2d180ea35e6d300dc0 rc=0 bytes=2512 tests/b686_typeof_form/Mod686.bas
+sha256=db678ed9582d0086e17d4dc747d4899a58da77ce67375ab2bb87928578290a77 ascii256=d72ed15e6fed39283a4a31fc43b1a6bc23362b16d541fd080821be1cdd8340eb rc=0 bytes=17919 tests/b687_uc_controls_lookup/b687.vbp
+sha256=9265b84080bcdc64ba36e33d1756d6c9ff0186c5cb8a2e0e2a8fe9462720db95 ascii256=4b7067c2ab196a333669a5a102688fb8bea458c24413fe8a5ed851b37a27ac25 rc=0 bytes=2414 tests/b687_uc_controls_lookup/Mod687.bas
+# 2026-12-07: tests/b686_typeof_form（`TypeOf <窗体> Is Form` 恒假）与 tests/b687_uc_controls_lookup
+#   （`Form.Controls(name)` 未接）为**新输入**，没有旧期望可比；4 行哈希取自 CI run 47838568738
+#   （head=53ac2ba5）的 emit-manifest 工件，与存量 1310 行逐行对齐后只追加这 4 行，未改任何旧行。
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。

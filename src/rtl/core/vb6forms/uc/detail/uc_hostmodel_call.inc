@@ -249,8 +249,7 @@
                 vb6_ho_setVariantObject(out, found);
             return 1;
         }
-        vb6_ho_report438(L"Call", name, obj);
-        return -1;
+        /* 名字查不到: 不在这里另起一个 report438 站点, 落到下面的统一护栏 (com_latebind_guard 哨兵)。 */
     }
     vb6_ho_report438(L"Call", name, obj);
     return -1;  // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

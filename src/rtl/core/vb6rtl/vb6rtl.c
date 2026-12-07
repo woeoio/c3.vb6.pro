@@ -149,6 +149,33 @@ static LONG CALLBACK vb6_CrashTraceVEH(PEXCEPTION_POINTERS ep) {
                     ep->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
                     (unsigned long long)ep->ExceptionRecord->ExceptionInformation[1]);
         }
+        /* 账 §56.67c 诊断: 只打一条「故障指令处的寄存器 + 当前帧前四个实参」。
+         * 现场常常只差一个形参值就能分档 (例: pdLabel_prop_let_Caption 里
+         * `[ebp+8]` 是 me, 而 `me->ucSupport` 为 0 时到底是"实例没初始化"还是
+         * "拿到别的类", 只有 me 本身能说清)。只读, 不改流程。 */
+#ifdef _M_IX86
+        {
+            PCONTEXT c = ep->ContextRecord;
+            fprintf(stderr, "[C3_CRASH]   regs eip=0x%lx esp=0x%lx ebp=0x%lx eax=0x%lx ebx=0x%lx ecx=0x%lx edx=0x%lx esi=0x%lx edi=0x%lx\n",
+                    (unsigned long)c->Eip, (unsigned long)c->Esp, (unsigned long)c->Ebp,
+                    (unsigned long)c->Eax, (unsigned long)c->Ebx, (unsigned long)c->Ecx,
+                    (unsigned long)c->Edx, (unsigned long)c->Esi, (unsigned long)c->Edi);
+            __try {
+                DWORD* bp = (DWORD*)(ULONG_PTR)c->Ebp;
+                fprintf(stderr, "[C3_CRASH]   frame ret=0x%lx arg0=0x%lx arg1=0x%lx arg2=0x%lx\n",
+                        (unsigned long)bp[1], (unsigned long)bp[2],
+                        (unsigned long)bp[3], (unsigned long)bp[4]);
+            } __except (EXCEPTION_EXECUTE_HANDLER) { }
+        }
+#else
+        {
+            PCONTEXT c = ep->ContextRecord;
+            fprintf(stderr, "[C3_CRASH]   regs rip=0x%llx rsp=0x%llx rbp=0x%llx rax=0x%llx rcx=0x%llx rdx=0x%llx r8=0x%llx r9=0x%llx\n",
+                    (unsigned long long)c->Rip, (unsigned long long)c->Rsp, (unsigned long long)c->Rbp,
+                    (unsigned long long)c->Rax, (unsigned long long)c->Rcx, (unsigned long long)c->Rdx,
+                    (unsigned long long)c->R8, (unsigned long long)c->R9);
+        }
+#endif
         /* 账 #182: 帧不落在本 exe 镜像里时**照实标出来**。VEH 里 CaptureStackBackTrace
          * 拿到的是派发链自己（ntdll 若干帧 + 处理器的返回地址），旧写法把它们一律减掉
          * 本模块基址打成 "rva=0x4376..."，看着像本模块的符号、实际是隔壁 DLL 的地址。 */
