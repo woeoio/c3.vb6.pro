@@ -8220,7 +8220,7 @@ ConWrite → free）。
   ID≠ObjPtr / TIMEOUT；修后 OWNER=OK / IDMATCH=True / TICK=1..3 / DONE；
   x86+x64 双绿。登记双架构；manifest +2 行新输入（RTL-only，语料发码零移动）。
 - GUI 子集本地复跑（appqquit / b638 / b647 / b654 / b686）全绿；
-  GA 47900806491 形状门绿，仅剩两项存量红（syntax、compile #2 B11 快照写者 7≠6）。
+  GA 47900806491 形状门绿，当时仅剩两项存量红（syntax、compile #2 B11 快照写者 7≠6）。
 
 ### 冒烟读数（run 47904884620，head 53feabb1）
 - `ALIVE_AT_30S=True / WINDOW_COUNT=8 / DIALOG_COUNT=0`，**无 c3_crash.txt**。
@@ -8228,5 +8228,17 @@ ConWrite → free）。
   FormMain 已创建（vis=False，启动仍在推进）。
 - stderr 只剩既有的 `C3_HOST_MEMBER_MISS`（toolbar_Toolbox 的 BackColor / MouseIcon /
   MousePointer / Icon）与 `C3_HOST_438 GetControlType` ×2（都被吞，未见崩）。
+
+### 两项存量红收口（6672dbe5，GA 47912074886 全绿）
+- 两项都不是行为回归，是哨兵/快照期望滞后：
+  - B11 `moduleClassVars_[` 写者 6→7：第 7 处 = `cgen_form.cpp` 的 `emitDesignerControlDecls`
+    （账 §56.68 为 `.ctl` 设计面 UC 子控件登记；注释写明缺它时 `Set X = <子控件>` 会把 HWND
+    当实例，运行期 0xC0000005，夹具 b681）。常量与注释同步为
+    「模块级 3 + 跨模块 2 + UserControl 子控件 2（.frm 面 1 + .ctl 设计面 1）」。
+  - `uc_host_method_call`：§56.68 登记后 `kid.GetVal(i)` 已从 COM 晚绑定升级为工程类实例
+    直接调用（`vb6_B665Child_GetVal/Bump` + `vb6_UC_InstanceOf(vb6_hwnd_kid)`）。needle 改钉
+    新形状，并把两条 `vb6_ComCall` 晚绑定列入反面（断言加强，未放宽）。
+- GA 47912074886：Build / shape / baseline / bas / vbp / compile / syntax / smoke / asm 全绿；
+  `Tests (gui)` 非阻塞红（Charts2020 `ucdump: only 0 bmp`，抓屏类环境噪声），run 结论仍 success。
 
 
