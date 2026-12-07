@@ -1135,6 +1135,17 @@ extern int vb6_PictureIsRegistered(const void* picture);
 
 int32_t vb6_TypeOf(void* obj, const wchar_t* typeName) {
     if (!obj || !typeName) return 0;  // Nothing不匹配任何类型
+    /* `TypeOf x Is Form` —— PhotoDemon VB_Hacks.bas:238 的形状:
+         If (TypeOf Ctl.Parent Is Form) Or (TypeOf Ctl.Parent Is pdContainer) Then
+     改前这一问落到下面恒假桩 ⇒ 真窗体也进 else ⇒ `Ctl.Parent.IsChildInControlArray(Ctl)`
+     对窗体调用 ⇒ 438 (smoke 47814710509: FormMain_Load #438, 之后 AV)。
+     Form 有安全的正向判据: 宿主登记表的 isForm 位 (窗口类 VB6_Form_* 的登记点)。
+     包装器先解包 (与宿主模型同一出口), 其余类型名仍维持原口径。 */
+    if (_wcsicmp(typeName, L"Form") == 0) {
+        extern void* vb6_UC_UnwrapHost(void* obj);
+        extern int32_t vb6_HostObj_IsForm(void* hwnd);
+        return vb6_HostObj_IsForm(vb6_UC_UnwrapHost(obj)) ? -1 : 0;
+    }
     if (_wcsicmp(typeName, L"StdPicture") == 0 ||
         _wcsicmp(typeName, L"Picture") == 0 ||
         _wcsicmp(typeName, L"IPicture") == 0 ||

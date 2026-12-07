@@ -97,6 +97,13 @@ const wchar_t* vb6_HostObj_GetName(void* hwnd) {
     vb6_HostObjRec* r = vb6_ho_find(hwnd);
     return r ? r->name : L"";
 }
+/* `TypeOf x Is Form` —— 只答**正面命中**: 窗口在宿主登记表里且 isForm 位为真。
+   窗体由 vb6_Forms_Register 登记 (vb6rtl_system.c, isForm=1); 普通控件/设计子控件
+   与 UC 实例都不置这一位 ⇒ 不会把「不是窗体」说成「是」。 */
+int32_t vb6_HostObj_IsForm(void* hwnd) {
+    vb6_HostObjRec* h = vb6_ho_find(hwnd);
+    return (h && h->isForm) ? -1 : 0;
+}
 int32_t vb6_HostObj_Count(void) { return vb6_ucHoCount; }
 void* vb6_HostObj_At(int32_t i) {
     if (i < 0 || i >= vb6_ucHoCount) return NULL;

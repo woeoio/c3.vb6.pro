@@ -5124,6 +5124,13 @@ Test-Vbp 'b683_heif_like_init_x86' "$Tests\b683_heif_like_init\b683.vbp" $b683Ne
 $b684Needles = @("B684-RP=Title &A", "B684-AMP=7", "B684-DONE")
 Test-Vbp 'b684_uc_propbag_caption' "$Tests\b684_uc_propbag_caption\b684.vbp" $b684Needles
 Test-Vbp 'b684_uc_propbag_caption_x86' "$Tests\b684_uc_propbag_caption\b684.vbp" $b684Needles -Arch "x86"
+# b686: `TypeOf <窗体> Is Form`（PhotoDemon VB_Hacks.bas:238 那一形）—— 旧版 vb6_TypeOf
+#   只认 StdPicture，真窗体也答 0，于是 InControlArray 走进 else 分支、对窗体调用
+#   `IsChildInControlArray` ⇒ 438，FormMain_Load 中止（smoke 47814710509）后连锁 AV。
+#   判据走 If 分支，不依赖 CStr(Boolean) 的文本形态。
+$b686Needles = @("B686-SELF=1", "B686-PARENT=1", "B686-PARENTNAME=X686Form", "B686-DONE")
+Test-Vbp 'b686_typeof_form' "$Tests\b686_typeof_form\b686.vbp" $b686Needles
+Test-Vbp 'b686_typeof_form_x86' "$Tests\b686_typeof_form\b686.vbp" $b686Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
