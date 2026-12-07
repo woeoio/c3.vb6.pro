@@ -6,6 +6,13 @@ Option Explicit
 Sub Main()
     X679Form.Show
     Debug.Print "B679-V=" & CStr(X679Form.uc(0).ZoomIndex)
+    Dim u As X679Uc
+    Set u = X679Form.uc(0).SelfRef
+    If u Is Nothing Then
+        Debug.Print "B679-SELF=Nothing"
+    Else
+        Debug.Print "B679-SELF-V=" & CStr(u.ZoomIndex)
+    End If
     Unload X679Form
     Debug.Print "B679-DONE"
 End Sub

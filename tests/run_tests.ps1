@@ -5086,6 +5086,13 @@ $b677Needles = @("PARAM-UNALLOC=EMPTYARR:9", "PARAM-ALLOC=ARR:4/0", "PARAM-WRITE
                  "MOD-UNALLOC=EMPTYARR:9", "MOD-ALLOC=ARR:6/0", "B677-DONE")
 Test-Vbp 'b677_variant_arr_param_arg' "$Tests\b677_variant_arr_param_arg\b677.vbp" $b677Needles
 Test-Vbp 'b677_variant_arr_param_arg_x86' "$Tests\b677_variant_arr_param_arg\b677.vbp" $b677Needles -Arch "x86"
+# b679: 值语境里的 UC 公有零参 Function (PD Main.bas:553
+#   `FormMain.MainCanvas(0).GetZoomDropDownReference` → FormMain_Load #438 那一形)。
+# UC 方法桥以前只挂在 Call 站，GetProp 站只查 Property 表 ⇒ 取值语境一律 438。
+# 夹具必须先 Show：UC 宿主窗口没建出来时控件数组元素还是空槽 (那是另一档)。
+$b679Needles = @("B679-V=7", "B679-SELF-V=7", "B679-DONE")
+Test-Vbp 'b679_uc_value_fn' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles
+Test-Vbp 'b679_uc_value_fn_x86' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里

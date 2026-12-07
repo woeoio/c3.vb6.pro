@@ -156,7 +156,23 @@
             // 返回的 vb6_VARIANT 原样写进 outRet; 有显式类型的返回值要按类型装箱,
             // 不发 (缺席 = 旧行为, 不会更糟)。
             const bool isFnPick = (ps->kind == SymbolKind::Function);
-            if (isFnPick && ps->type != Vb6Type::Variant) continue;
+            /* 旧判据「有显式返回类型就不发」把**返回工程类 / 工程内 UserControl** 的公有
+               Function 也挡在表外 —— 语义层认得出 B678Ret 这类工程内 .ctl 名，`ps->type`
+               就不是 Variant。实测（本仓夹具）：`Public Function Self() As B678Ret` 根本
+               不在 ucMethods 表里 ⇒ 晚绑定调它一律 438；PhotoDemon 的
+               `GetZoomDropDownReference() As pdDropDown` 就是这一形。
+               现在只挡**标量/字符串/日期/货币/十进制**这类必须按值拆箱的返回（它们仍落
+               晚绑定，旧行为不变）；对象档（工程类 / UC / Object）交给下面的 retBox
+               分类 + vb6_VariantFromProjectInstanceOrHost 装箱。 */
+            if (isFnPick && ps->type != Vb6Type::Variant) {
+                const std::string retGate = Symbol::toLower(ps->variableTypeName);
+                const bool scalarRet =
+                    retGate == "boolean" || retGate == "integer" || retGate == "long"
+                    || retGate == "longptr" || retGate == "byte" || retGate == "single"
+                    || retGate == "double" || retGate == "date" || retGate == "string"
+                    || retGate == "currency" || retGate == "decimal";
+                if (scalarRet) continue;
+            }
             // G3 (PD C2440 家族第四处): 返回类型的判定**必须与原生函数的 C 签名同源**。
             //
             // 原生返回值的 C 形态 = mapTypeRef(声明的 `As <名>`):
