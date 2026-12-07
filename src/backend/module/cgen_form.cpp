@@ -222,6 +222,19 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             knownFormControls_[ctrlLower] = ctrl.controlType;
             knownFormControlOriginalNames_[ctrlLower] = ctrl.controlName;
             knownFormControlTypeNames_[ctrlLower] = ctrl.controlTypeName;
+            // 账 §56.68: `.ctl` 设计面上的**工程内 UC 子控件**也必须进
+            // knownUserControlCtrlVars_ —— 与 emitFormFramework 的 P7.5/P7.6 块同一口径。
+            // 缺这一格时 `Set X = <子控件>`（PhotoDemon pdStatusBar.ctl:372
+            // `Set GetZoomDropDownReference = cmbZoom` 就是这一形）会发成
+            // `UnboxVb6Instance(vb6_hwnd_cmbZoom)` —— 把 HWND 当实例交给 AddRef，
+            // 运行期 0xC0000005（本仓夹具 b681 复现：pdStatusBar 那一刀 +0x4D 崩）。
+            if (const FrmFile* ucSpec68 = findUserControlSpec(ctrl.controlTypeName)) {
+                if (!ucSpec68->form.formName.empty()) {
+                    knownUserControlCtrlVars_[ctrlLower] = ucSpec68->form.formName;
+                    knownClassVars_[ctrlLower] = ucSpec68->form.formName;
+                    moduleClassVars_[ctrlLower] = ucSpec68->form.formName;
+                }
+            }
         }
         for (const auto& child : ctrl.children) registerCtrlRec(child);
     };
