@@ -1274,6 +1274,19 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
     //   所以这里先走 longjmp（帧由发码侧的 On Error Resume Next 装好），没帧才回到旧的
     //   就地返回（比如只是一堆 RTL 内部 raise、外层还没装过帧）。
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
+        /* 账 §56.71 诊断: 这一跳一旦指向**已失效的栈帧**（某条返回路径漏了
+         * vb6_RestoreErrState），longjmp 就会跨越窗口回调边界去找目标帧，MSVC 的
+         * 展开抛 STATUS_LONGJUMP（0x80000026），内核再包成 0xC000041D ——
+         * 现场只剩 handler 自己的帧，看不出是谁在跳。C3_ERR_TRACE=1 时把
+         * 错误号、jmp 目标与当前栈深差打出来（只看，不改行为）。 */
+        if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+            char here = 0;
+            fprintf(stderr, "[C3_ERR_TRACE] raise=%d jmp=%p here=%p delta=%ld set=%d act=%d\n",
+                    (int)errNum, (void*)vb6_error_jmp_ptr, (void*)&here,
+                    (long)((char*)vb6_error_jmp_ptr - &here),
+                    (int)vb6_error_jmp_set, (int)vb6_err_jmp_active);
+            fflush(stderr);
+        }
         // §11.249 (第二百六十七刀): 这里**不再**置 `vb6_err_in_handler` —— 这一跳的落点可能是
         //   GoTo 标签的 handler（发码没点会自己置 1），也可能是 `Resume Next` 的 dispatch
         //   （那不是 handler，出来时 Err 要留着：真机 P253 B3 的 `done err=7`）。
