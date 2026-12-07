@@ -8241,4 +8241,43 @@ ConWrite → free）。
 - GA 47912074886：Build / shape / baseline / bas / vbp / compile / syntax / smoke / asm 全绿；
   `Tests (gui)` 非阻塞红（Charts2020 `ucdump: only 0 bmp`，抓屏类环境噪声），run 结论仍 success。
 
+## 会话续：枚举返回 UserControl 方法 438 修复 + 冒烟读数（2026-12-08）
+
+### 根因与修法（b54ff473 / ea674a3a，GA 47923937907 全绿）
+- PD 冒烟（probe 95d471fe）：`FormMain_Load` 末尾 `#438 Object doesn't support this
+  property or method`，stderr 两条 `[C3_HOST_438] name="GetControlType"
+  parent=VB6_Form_toolbar_Toolbox`。调用链 `NavKey.NotifyControlLoad(ByRef childObject
+  As Object)` → `pdObjectList.NotifyChildControl` → `childControl.GetControlType()` 晚绑定；
+  而 `.ctl` 的 `Public Function GetControlType() As PD_ControlType` 返回**工程枚举**。
+- `cgen_form_uc_methods.inc` 的收集判据只放行 Variant/对象/工程类返回，枚举返回被
+  `continue` 挡在 ucMethods 表外 ⇒ 宿主模型查不到 ⇒ 438 ⇒ FormMain_Load 中止。
+- 修法：新增 `retBox=3` 枚举档 —— 收集判据放行
+  `lookupTypeSymbol(name)->kind==EnumType`；retBox 在非对象/非工程类时枚举→3，否则仍 2；
+  thunk 发 `vb6_VariantFromValue((int32_t)<call>)`（枚举 C 类型是 int32_t，`_Generic`
+  映射到 `vb6_VariantLong`）。UDT/数组返回仍不发（缺席=旧行为，不会更糟）。
+- 夹具 `tests/b695_uc_enum_ret`：`.bas` 定义 `Public Enum B695Kind`；`.ctl` 的
+  `GetControlType() As B695Kind`；`.frm` 里 `ucEnum.Ping` 把 `Me` 传给 `As Object`
+  形参后晚绑定调用。判据 `B695-TYPE=7` / `B695-DONE`，x64+x86 双架构。形状门仅 +2 行
+  新输入（存量发码零移动），已登记进 `emit-manifest.expected.txt`。
+
+### 冒烟读数（run 47921643453，probe head 41864029）
+- `ALIVE_AT_120S=False / WINDOW_COUNT=0 / DIALOG_COUNT=0 / EXIT_CODE=-1073740771`；
+  `c3_crash.txt` 存在。
+- **438 已消失**：stderr 不再有 `C3_HOST_438 GetControlType`；只剩既有 4 条
+  `C3_HOST_MEMBER_MISS`（toolbar_Toolbox 的 BackColor/MouseIcon/MousePointer/Icon）。
+- FormMain_Load 不再中断，推进到加载 `toolbar_Layers` 面板；新崩点
+  `0xC0000005 write 0x30`，符号化 `vb6_form_create_toolbar_Layers +0x1bd`
+  （toolbar_Layers.obj）；栈 `FormMain_Form_Load+0x9d →
+  PDMain_ContinueLoadingProgram+0x16ec → form_create_toolbar_Layers → CreateFormWindowB`。
+- 崩前紧邻 `[C3_LATEBIND_MISS #1] site=ComCall name="IsChildInControlArray"
+  disp=0x0 kind=null`（`VB_Hacks.bas:245 Ctl.Parent.IsChildInControlArray(Ctl)`，
+  `Parent` 为空）。
+- UC trace 末行 `create.begin pdTitle me=00000000`；`Toolbar_Layers.frm` 的
+  `pdTitle ttlPanel` / `pdContainer ctlContainer` 是 **UserControl 控件数组** ⇒ 下一个
+  疑点在「窗体加载期创建 UC 控件数组元素」这条链。
+
+### 下一步
+- 定位 `vb6_form_create_toolbar_Layers+0x1bd` 对应的生成 C（需 probe 侧上传生成源码
+  或加桩），确认写 `0x30` 的空基址来自哪一枚 UC 控件数组元素。
+
 
