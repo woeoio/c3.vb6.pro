@@ -7948,3 +7948,51 @@ probe 分支上的诊断 run 47576617744 把 5 份 TU 的 `.c` 全留了下来�
   方法那一族 §56.64 的邻居），再决定是「属性没被发进 UC 的 IDispatch」还是「取属性走了宿主
   而不是内层控件」。
 - 之后才是形状门收尾：本轮的 `b676`/`b677` 两行 + 中间省略实参改形需要一次 `[bless-emit]`。
+
+## §56.66 值语境 UC 公有 Function：进桥 + 对象档返回正向名单（2026-12-07）
+
+### 这一刀解决什么
+`FormMain.MainCanvas(0).GetZoomDropDownReference`（Main.bas:553）在值语境里读 UC 的公有
+Function，运行期一律 #438；`pdCanvas.ctl:971` 的返回类型 `As pdDropDown` 又让上一刀
+（`48ca0bc6`）的「零参无显式类型」判据够不着。两处一起改：
+
+- `uc_hostmodel_getprop.inc` 的两个出口先问 `vb6_UC_OwnMethodCall`（与 Call 站同一出口），
+  认不出再按原路（438 或宿主应答）；
+- `cgen_form_uc_methods.inc` 的入表判据从「有显式返回类型就不发」改成**正向名单**：
+  无类型/Variant、`As <工程类/工程内 UC>`、`As Object/Picture/StdPicture/Control` 三类放行，
+  标量/数组/UDT 仍不发（数组返回若放行，thunk 会把 `vb6_SafeArray1D*` 塞进
+  `vb6_VariantObject` ⇒ C2440，ucSlider_2022 / Charts2020 实测）。
+- 新增 RTL 出口 `vb6_VariantFromProjectInstanceOrHost`（先问 coclass 身份，再问宿主对象，
+  都不中交 `VT_EMPTY`，不冒充对象）。
+
+### 生成物读数（CI 分支 `probe/photodemon-emit`，运行 `47745659296`）
+- `EMIT_EXIT=0` / `EMIT_SECONDS=87.3` / `STDOUT_BYTES=56506789` / `PEAK_WORKING_SET_MB=9671`
+  （16 GB runner）。本机不再跑整工程 emit：内存冲到耗尽，已全部改走这条 CI 探针。
+- 探针 workflow 新增一步「只回传命中行 + 3 行上下文」（`pd_emit.snippet.txt`，24 KB / 421 命中），
+  不必下载几十 MB 的生成 C。
+- 表里已经有 `{ L"GetZoomDropDownReference", 0, vb6_pdCanvas_ucMeth_GetZoomDropDownReference }`，
+  体是 `vb6_VariantFromProjectInstanceOrHost(vb6_pdCanvas_GetZoomDropDownReference(me))`。
+- **但调用点仍是晚绑定**：
+  `vb6_argtmp_vb6_cls_pdDropDown_16 = … vb6_ComGetProp(vb6_form_ctrl_FormMain_MainCanvas(0), L"GetZoomDropDownReference") …`
+- `pdCanvas.GetZoomDropDownReference` 自身体内也是晚绑定：
+  `vb6_ComObject_UnboxVb6Instance(vb6_ComGetObjectProp(vb6_hwnd_StatusBar, L"GetZoomDropDownReference"))`
+  —— 这个 `StatusBar` 是 `pdCanvas.ctl:188` 里那枚**设计子控件**。
+- 运行期（冒烟 `47742863531`，head `a31a0c5c`）：`ALIVE_AT_30S=False`、`WINDOW_COUNT=0`、
+  `EXIT_CODE=-1073741819`，stderr 只有
+  `[C3_LATEBIND_MISS #1] site=ComGetProp name="GetZoomDropDownReference" disp=00000000`
+  （`vb6_ComGetObjectProp` 内部就是转调 `vb6_ComGetProp`，所以这一行分不出两站），
+  崩点仍是 `_vb6_pdDropDown_SetAutomaticRedraws+0x2a`（读 `0x54`），栈
+  `FormMain_Form_Load+0x9d → PDMain_ContinueLoadingProgram+0x14c8 → Zoom_PopulateZoomDropdown+0x2b`。
+
+### 结论与下一刀
+- 「方法不在表」这一格已闭；现在的缺口是**接收者为 NULL**（`disp=00000000`）与
+  **发码仍走晚绑定**两件事叠在一起：`vb6_form_ctrl_FormMain_MainCanvas(0)` 与
+  `vb6_hwnd_StatusBar` 至少有一枚在 Form_Load 期是空的。
+- 下一刀二选一（按取证成本排序）：
+  1. 探针分支（`probe/pd-smoke-a31a0c5c`，已带 `C3_UC_TRACE` 与 `[C3_UCDESC]`/`[C3_UCDESIGN]`
+     两条 trace）再跑一次冒烟，确认设计子控件创建是否失败；
+  2. 发码把接收者为 `vb6_form_ctrl_*` / `vb6_hwnd_*` 且名字在 UC 方法表里的成员读直接接进
+     `vb6_UC_OwnMethodCall`，不再发 `vb6_ComGetProp`。
+- CI 门连带三处已收：`builtin_slot_returns`（重跑 `gen_variant_slot_prefixes.ps1`，
+  登记 OrHost）、`class_refcount_authority`（OrHost 与视图装箱族按负向前瞻分族数，
+  11→13 + 新族 4 处/4 文件）、ucSlider_2022/Charts2020 的 C2440（正向名单）。
