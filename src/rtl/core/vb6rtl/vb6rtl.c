@@ -165,6 +165,16 @@ static LONG CALLBACK vb6_CrashTraceVEH(PEXCEPTION_POINTERS ep) {
                 fprintf(stderr, "[C3_CRASH]   frame ret=0x%lx arg0=0x%lx arg1=0x%lx arg2=0x%lx\n",
                         (unsigned long)bp[1], (unsigned long)bp[2],
                         (unsigned long)bp[3], (unsigned long)bp[4]);
+                /* 再沿 [ebp] 走两级: 故障点的实参常常不是分档所需的那个
+                 * (例: GetCaptionText(me=0) 的分档要看**调用者**帧里的 pdLabel me)。 */
+                for (int lvl = 2; lvl <= 3; lvl++) {
+                    DWORD* nb = (DWORD*)(ULONG_PTR)bp[0];
+                    if (!nb || (ULONG_PTR)nb <= (ULONG_PTR)bp) break;
+                    fprintf(stderr, "[C3_CRASH]   frame%d ret=0x%lx arg0=0x%lx arg1=0x%lx arg2=0x%lx arg3=0x%lx\n",
+                            lvl, (unsigned long)nb[1], (unsigned long)nb[2],
+                            (unsigned long)nb[3], (unsigned long)nb[4], (unsigned long)nb[5]);
+                    bp = nb;
+                }
             } __except (EXCEPTION_EXECUTE_HANDLER) { }
         }
 #else
