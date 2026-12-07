@@ -1306,6 +1306,8 @@ sha256=6911c2af532fb3fc55eb881ff9e919634b479a7cc9631864ca85ebfc8b4d22cb ascii256
 sha256=8fe0acc1833df8c3e5781ee8ca411107bf7916acb5efaf9d4289eadcf874899f ascii256=66da925017d0382767068788efaaa0e05eecbbb97b5796beda6f3e26dc8db6c9 rc=0 bytes=4267 tests/b682_missing_dll_udt_return/Mod682.bas
 sha256=5b8ae8105ccfb1a76df50505a57276eec50c7ae79c7b13d3ccf4ebc4a0bb0532 ascii256=3170c42f52fa1699be25fd31ccffc4d23c5589abc3129bd98f5267472e6df74d rc=0 bytes=4149 tests/b683_heif_like_init/b683.vbp
 sha256=32714ef25e7113425fa3272a51a75d0def0d2ae7116fc3466f4f2d58b85e2a34 ascii256=3170c42f52fa1699be25fd31ccffc4d23c5589abc3129bd98f5267472e6df74d rc=0 bytes=3998 tests/b683_heif_like_init/Mod683.bas
+sha256=cb031a5752c8bf4bf9a8201df4644bdd380c045c9775f7e7497092b038733f45 ascii256=ced5eb3e604f619191a925802d26216fa925fccf351a59b9dd6c23936165e601 rc=0 bytes=17180 tests/b684_uc_propbag_caption/b684.vbp
+sha256=09b3f40e2af3b9ec3147c580fec4b03390b7c362550674fa711f9ca7dea05af5 ascii256=4d11c1c48e7f2102d0c53d16c56464360611c9484f6f7e03a6f993de79c38530 rc=0 bytes=1609 tests/b684_uc_propbag_caption/Mod684.bas
 # 账 #305 §11.300 (第三百二十刀): tests/b319_with_neg_first_arg 钉的是「With 块里的前导点成员后跟 -N 只能是调用的负数首参」
 #   那一格 (WithMemberExpr 漏出折叠判据 ⇒ 运行期 438)。新增两行哈希取自本机复算 —— 纯 .bas/.vbp 不读机器状态,
 #   且本机与 CI 在同一次复算里 1131 行存量行逐行相同, 只报这 2 行「新增未登记」。

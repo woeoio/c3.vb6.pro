@@ -5118,6 +5118,12 @@ Test-Vbp 'b682_missing_dll_udt_return_x86' "$Tests\b682_missing_dll_udt_return\b
 $b683Needles = @("B683-INIT=0", "B683-LIB=0", "B683-DONE")
 Test-Vbp 'b683_heif_like_init' "$Tests\b683_heif_like_init\b683.vbp" $b683Needles
 Test-Vbp 'b683_heif_like_init_x86' "$Tests\b683_heif_like_init\b683.vbp" $b683Needles -Arch "x86"
+# b684: 设计期属性包重放的 `Property Let Caption(ByRef s As String)`（PhotoDemon
+#   pdTitle.ctl:138 那一形）—— 旧发 `(&(BSTR){vb6_ComCall(...)})` 把堆 VARIANT
+#   当 BSTR 交给被调方，`InStr` 里 SysStringLen 读出天文数字后 memcmp 走到未映射页。
+$b684Needles = @("B684-RP=Title &A", "B684-AMP=7", "B684-DONE")
+Test-Vbp 'b684_uc_propbag_caption' "$Tests\b684_uc_propbag_caption\b684.vbp" $b684Needles
+Test-Vbp 'b684_uc_propbag_caption_x86' "$Tests\b684_uc_propbag_caption\b684.vbp" $b684Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里

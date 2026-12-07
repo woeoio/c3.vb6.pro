@@ -851,6 +851,16 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
         }
         switch (lastP.type) {
             case Vb6Type::String:
+                // 账 §56.70: ByRef String 收到**裸晚绑定结果**时，val 是堆上的 VARIANT 指针，
+                // 直接 `(&(BSTR){...})` 等于把 VARIANT 结构体当 BSTR 交给被调方 ——
+                // 被调方 SysStringLen 读结构体前 4 字节当长度（实测 0x745f000 量级），
+                // 接着 InStr 的 memcmp 逐字前进到未映射页 = 0xC0000005。
+                // 实证 (PhotoDemon pdTitle.ctl:138 `Property Let Caption(ByRef newCaption)`
+                // 体里 `InStr(1, newCaption, "&")`): 设计期属性包重放时崩在 vb6_TextFind。
+                // 先按变体解箱再交给 BSTR 槽，与标量那一档同口径。
+                if (comResRef) {
+                    return "(&(BSTR){(vb6_VariantToString(vb6_VariantFromComResult(" + val + ")))})";
+                }
                 if (valueExpr && isVariantSlot(val, nullptr)) {  // P1.3: ast 不可得 (val 为形参)
                     return "(&(BSTR){(" + wrapToBSTR(val, *valueExpr) + ")})";
                 }
