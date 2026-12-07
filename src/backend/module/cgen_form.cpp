@@ -518,22 +518,25 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 const int idx = kid.index >= 0 ? kid.index : 0;
                 std::string slot;
                 if (!noKids) {
-                    const std::string args = "\"" + tn + "\", "
-                        + std::to_string(kprop("Left", 0)) + ", " + std::to_string(kprop("Top", 0)) + ", "
-                        + std::to_string(kprop("Width", 2000)) + ", " + std::to_string(kprop("Height", 1500)) + ", "
+                    // 参数序与 RTL 原型一致: (typeName, ctrlName, left, top, width, height, parent[, index])
+                    const std::string geo = std::to_string(kprop("Left", 0)) + ", "
+                        + std::to_string(kprop("Top", 0)) + ", "
+                        + std::to_string(kprop("Width", 2000)) + ", "
+                        + std::to_string(kprop("Height", 1500)) + ", "
                         + parentSlot;
                     if (isArr) {
-                        c_.emitLine("    { void* vb6_uc_h = vb6_UC_CreateDesignUserControlInIdx("
-                            + args + ", \"" + cIdent(kid.controlName) + "_" + std::to_string(idx) + "\", "
-                            + std::to_string(idx) + ");");
+                        c_.emitLine("    { void* vb6_uc_h = vb6_UC_CreateDesignUserControlInIdx(\""
+                            + tn + "\", \"" + cIdent(kid.controlName) + "_" + std::to_string(idx) + "\", "
+                            + geo + ", " + std::to_string(idx) + ");");
                         c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
                             + std::to_string(idx) + ", vb6_uc_h); }");
                         slot = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
                              + std::to_string(idx) + ")";
                     } else {
                         slot = "vb6_hwnd_" + cIdent(kid.controlName);
-                        c_.emitLine("    " + slot + " = vb6_UC_CreateDesignUserControlIn("
-                            + args + ", \"" + kid.controlName + "\");");
+                        c_.emitLine("    " + slot + " = vb6_UC_CreateDesignUserControlIn(\""
+                            + tn + "\", \"" + kid.controlName + "\", "
+                            + geo + ");");
                     }
                     emitDesignerStateProps(kid, slot);
                 } else if (isArr) {
