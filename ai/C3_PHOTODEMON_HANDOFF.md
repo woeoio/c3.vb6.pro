@@ -7996,3 +7996,38 @@ Function，运行期一律 #438；`pdCanvas.ctl:971` 的返回类型 `As pdDropD
 - CI 门连带三处已收：`builtin_slot_returns`（重跑 `gen_variant_slot_prefixes.ps1`，
   登记 OrHost）、`class_refcount_authority`（OrHost 与视图装箱族按负向前瞻分族数，
   11→13 + 新族 4 处/4 文件）、ucSlider_2022/Charts2020 的 C2440（正向名单）。
+
+## §56.67 `TypeOf <窗体> Is Form` 恒假 + 宿主模型补 `Form.Controls(name)`（2026-12-07）
+
+### 这一刀解决什么
+smoke 47814710509/47828248676 的 PD 日志都停在
+`FormMain_Load experienced an error: #438`，随后 `Form_Resize → Interface_Message →
+pdCanvas → pdStatusBar_DisplayCanvasMessage → pdLabel_prop_let_Caption →
+vb6_pdUCSupport_GetCaptionText+0xE`（AV，read target=0x20）崩溃。照 PD 源码
+`VB_Hacks.bas:235` 的 `InControlArray` 推，两处缺陷叠在一起：
+
+1. `TypeOf <窗体> Is Form` 恒假 —— `vb6_TypeOf` 只认 StdPicture，其余一律 0。
+   于是真窗体也走进 else 臂、对窗体调 `IsChildInControlArray` ⇒ 438。
+   修：`vb6_TypeOf` 加 Form 分支，问宿主登记表的 `isForm` 位
+   （`vb6_HostObj_IsForm`，唯一判据；`vb6_Forms_Register` 置 1，普通控件/设计子
+   控件/UC 实例一律 0）。夹具 `tests/b686_typeof_form`：修前 SELF=0/PARENT=0，
+   修后双架构 1/1。
+2. 修完 1 后 438 没消失，只是换到另一臂：`Ctl.Parent.Controls(Ctl.Name)`
+   —— 宿主模型不认**带参**的 `Controls`。修：`uc_hostmodel_call.inc` 末尾 438
+   护栏前新增一臂，身份口径按 VB6 oracle：名字命中**当前 UC 上下文那一枚**时交回
+   `vb6_UserControl_Extender`（`Is Ctl` 为真 ⇒ 非数组答 False）；其余交控件宿主
+   对象；查不到按 438 语义返回 -1。夹具 `tests/b687_uc_controls_lookup`：
+   修前 x64 EXIT=438（`[C3_HOST_438] site=Call name="Controls" cls=VB6_Form_X687Form`），
+   修后双架构 `B687-UC=False / B687-FORM=False / B687-DONE`。
+   （UC 那条在修前也打印 False，但那是 `On Error Resume Next` 吞掉 438 的假绿。）
+
+### 本机读数
+- 提交 `609368fc`（TypeOf Form）→ `53ac2ba5`（Controls），双远端 dev 均快进推送。
+- `check_rtl_embedded`：138 个 RTL 资源逐字节一致（exe sha=505e4a46becb）。
+- `check_vbp_fixture_census` 529/520 + 基线 9；`check_rtl_naked_names`、
+  `check_rtl_proto_arity`（1887 对）全 PASS。纯 RTL 改动，发码形状零变化。
+
+### 暂缓项
+- 控件数组元素当 Object 传参时 `.Parent` 仍 `notdispatchable`
+  （b687 试验臂暴露：`Label2(1)` 的 `Ctl.Parent` 取不到，`InControlArray` 走
+  else 臂答 False；VB6 该答 True）。不影响本轮 PD 的非数组路径，单独定案。
