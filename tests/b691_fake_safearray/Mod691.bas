@@ -30,7 +30,7 @@ Private Const SIZEOF_PTR As Long = 4
 #End If
 
 Private Declare Function VarPtrArray Lib "msvbvm60" Alias "VarPtr" (ptr() As Any) As LongPtr
-Private Declare Sub PutMem4 Lib "msvbvm60" (ByVal ptrDst As LongPtr, ByVal newValue As LongPtr)
+Private Declare Sub PutMem4 Lib "msvbvm60" (ByVal Address As LongPtr, ByVal newValue As Long)
 Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (ByVal dstPtr As LongPtr, ByVal srcPtr As LongPtr, ByVal byteCount As LongPtr)
 
 Sub Main()
