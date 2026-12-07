@@ -223,5 +223,34 @@
         extern int32_t vb6_TChart_HostCall(void*, const wchar_t*, int32_t, void**, void*);
         if (vb6_TChart_HostCall(obj, name, argc, argv, out)) return 1;
     }
+    /* `Form.Controls(name)` / `Form.Controls(index)` —— VB6 的 Controls 默认成员就是 Item,
+       对窗体/容器**直接下标** = 按名/按序取控件。PhotoDemon VB_Hacks.bas:239 的
+         `InControlArray = Not Ctl.Parent.Controls(Ctl.Name) Is Ctl`
+       正是这一形; 改前宿主模型不认这个名字 ⇒ 438 ⇒ FormMain_Load 中止
+       (smoke 47828248676: FormMain_Load #438, 之后 Form_Resize 链上 AV)。
+       身份口径按 VB6 oracle: 名字命中**当前 UC 上下文那一枚**时交回
+       `vb6_UserControl_Extender` (与 `Ctl` 同一个对象 ⇒ `Is Ctl` 真 ⇒ 非数组);
+       控件数组里按名查回的是 0 号元素, 与当前 Extender 不同 ⇒ `Is Ctl` 假 ⇒
+       调用方接着读 `.Index` 拿到真下标 (与 VB6 实测一致)。 */
+    if (_wcsicmp(name, L"Controls") == 0 && argc >= 1 && IsWindow((HWND)obj)) {
+        vb6_UCControls tmp;
+        vb6_VARIANT* a = (vb6_VARIANT*)argv[0];
+        void* found = NULL;
+        tmp.tag = VB6_UC_CONTROLS_TAG;
+        tmp.formHwnd = obj;
+        if (a && a->vt == vb6_vtBSTR && a->bstrVal)
+            found = vb6_UC_ControlsItemByName(&tmp, a->bstrVal, -1);
+        else if (a)
+            found = vb6_UC_ControlsItem(&tmp, vb6_ho_variantToLong(a));
+        if (found) {
+            if (vb6_uc_findByHwnd(found) && found == (void*)vb6_UserControl_hWnd)
+                vb6_ho_setVariantObject(out, (void*)&vb6_UserControl_Extender);
+            else
+                vb6_ho_setVariantObject(out, found);
+            return 1;
+        }
+        vb6_ho_report438(L"Call", name, obj);
+        return -1;
+    }
     vb6_ho_report438(L"Call", name, obj);
     return -1;  // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

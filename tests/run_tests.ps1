@@ -5131,6 +5131,12 @@ Test-Vbp 'b684_uc_propbag_caption_x86' "$Tests\b684_uc_propbag_caption\b684.vbp"
 $b686Needles = @("B686-SELF=1", "B686-PARENT=1", "B686-PARENTNAME=X686Form", "B686-DONE")
 Test-Vbp 'b686_typeof_form' "$Tests\b686_typeof_form\b686.vbp" $b686Needles
 Test-Vbp 'b686_typeof_form_x86' "$Tests\b686_typeof_form\b686.vbp" $b686Needles -Arch "x86"
+# b687: `Form.Controls(name)`（PhotoDemon VB_Hacks.bas:239 的 `Controls(Ctl.Name) Is Ctl`）——
+#   改前宿主模型不认这个名字，答 438，FormMain_Load 中止（smoke 47828248676）。
+#   修后: 非数组 UC / 普通控件都答 False（与 VB6 实测一致）。
+$b687Needles = @("B687-UC=False", "B687-FORM=False", "B687-DONE")
+Test-Vbp 'b687_uc_controls_lookup' "$Tests\b687_uc_controls_lookup\b687.vbp" $b687Needles
+Test-Vbp 'b687_uc_controls_lookup_x86' "$Tests\b687_uc_controls_lookup\b687.vbp" $b687Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
