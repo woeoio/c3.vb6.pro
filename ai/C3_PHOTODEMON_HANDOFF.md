@@ -8280,4 +8280,79 @@ ConWrite → free）。
 - 定位 `vb6_form_create_toolbar_Layers+0x1bd` 对应的生成 C（需 probe 侧上传生成源码
   或加桩），确认写 `0x30` 的空基址来自哪一枚 UC 控件数组元素。
 
+## 会话续：UC 实例表 512 + .ctl 孙辈工程 UC 创建（2026-12-08）
+
+### 刀一：实例表 64 满 → HostCreate 交 NULL（794e9a0a，夹具 b696）
+- 反汇编 `vb6_form_create_toolbar_Layers+0x1bd`（RVA 0x8F022D，flat=0x400000+RVA）：
+  `mov dword ptr [eax+0x30], 0x10010d4`，eax 来自前一 call，恒 0 ⇒ `0xC0000005 write 0x30`。
+  寄存器 `eax=0`；0x10010d4 是 `_sink_ttlPanel`（+4 起是 4 个事件 thunk：
+  evtThunk_ttlPanel_Click/MouseDownCustom/MouseDrag/MouseUpCustom）。
+- 生成式 = `((vb6_cls_pdTitle*)vb6_UC_InstanceOf(hwndExpr))->events = &_sink_ttlPanel;`
+  （`cgen_form_create_controls.inc:652`；另一处在 `cgen_form_frame_menu.inc:238`）。
+- uc trace（run 47921643453/47927301050）：`instance.ready` 恰好 64 行，
+  第 65 枚 `create.begin pdTitle` 后**没有** `window.created` —— `vb6_UC_HostCreate`
+  在 `vb6_ucRecCount >= VB6_UC_MAX_INST (64)` 早退交 NULL（`uc_host_create.inc:14`）。
+- 修法：`VB6_UC_MAX_INST 64 → 512`（与 `VB6_UC_MAX_OBJ` 同档）。PD 启动同时存活
+  ≈72（MainWindow 3 + Toolbar_ToolSelect 34 + Toolbar_Layers 8 + layerpanel_* 21），
+  叠一个按需工具面板最多 +80；语料最大单窗体 84。一格约 836B ⇒ 多约 430KB BSS。
+- 夹具 `tests/b696_uc_inst_cap`：65 枚 UC 控件数组元素（旧上限的下一枚），
+  第 65 枚在窗体内部读自有属性 `Seq`；旧上限下该槽 NULL ⇒ 真跑崩。x64+x86 双登记。
+- 冒烟 47927301050：不再 `write 0x30`；trace 从 475 行涨到 597 行，越过 toolbar_Layers。
+
+### 刀二：`.ctl` 容器子控件里再嵌的工程 UC（孙辈）从不创建（6486f6a7 / 8737ecb3，夹具 b697）
+- 新崩点（run 47927301050）：`0xC0000005 read 0x9c` @
+  `vb6_pdSliderStandalone_UpdateAgainstCurrentTheme+0x20`；调用方
+  `pdNavigator_UpdateAgainstCurrentTheme+0x108` 对应 `pdNavigator.ctl:436
+  sldFrame.UpdateAgainstCurrentTheme`。栈还挂着
+  `Interface_ApplyThemeAndTranslations → ComCall → Host_Call → UC_OwnMethodCall`。
+- 根因：`.ctl` 的 `vb6_<ctl>_ucHostInit` 只遍历 `frmDesc.formControl.children`
+  **顶层**；`pdNavigator.pnlAnimation`(pdContainer) 里的 btnPlay/sldFrame、
+  `pdCanvas.pnlNoImages` 里的 lblTitle/cmdStart/… 都是**孙辈** ⇒
+  只拿到 `emitControlHandleDecls` 递归发的 `static void* vb6_hwnd_X = NULL;`，
+  per-instance 槽宏（`#define vb6_hwnd_X (*vb6_UC_DesignSlotOf(me,"X"))`）只覆盖顶层。
+  运行期 `vb6_UC_InstanceOf(NULL)` ⇒ 方法体读 NULL+0x9c。
+- 修法（`cgen_form.cpp`）：
+  1. `emitDesignerControlDecls` 把孙辈里「工程内 UC / 带点限定名」也纳入逐实例槽宏
+     （数组孙辈跳过，走 `vb6_arr_`）；
+  2. `ucHostInit` 新增递归 `emitNestedUcKids`：父窗 = **容器槽**（与 `.frm`
+     frame_menu 同口径，不用 `vb6_UserControl_hWnd`）；数组孙辈 InIdx +
+     `vb6_CtrlArr_SetAt`。标准控件孙辈不动（.pag 语料孙辈全是 VB.*）⇒ 存量零漂移。
+  RTL 新增 `vb6_UC_CreateDesignUserControlIn / ...InIdx`（显式父窗，hInst 取自父窗）。
+  静态计数 `check_uc_scale_units.ps1` 落戳 12→14。
+- 中间踩坑（8737ecb3）：第一版发射序写成 (typeName, left…, parent, ctrlName, idx)，
+  RTL 原型是 (typeName, ctrlName, left…) ⇒ ctrlName 收 Left、parent 收字符串指针，
+  `vb6_u8ToWideDup` 读 0x78 崩（run 47931279924）。已按原型修正。
+- 夹具 `tests/b697_nested_uc_design`：B697Outer(host → leaf)，leaf 是孙辈；
+  **在 B697Form 内**包一层 PutLeafValue/LeafValue 做直接类型化 UC 调用
+  （跨模块 `Form.uc.PublicMethod` 会落 host 迟绑定 #438，与本刀无关，已避开）。
+  判据 `B697-GET=42` / `B697-DONE`，x64+x86。
+
+### 冒烟读数（run 47933081590，probe = 8737ecb3）
+- `ALIVE_AT_120S=False / WINDOW_COUNT=0 / DIALOG_COUNT=0 / c3_crash.txt` 仍在；
+  uc trace 1088 行，**孙辈 UC 已实建**（pdButtonToolbox×多、pdLabel 等），
+  toolbar_Layers/layerpanel_*/Toolbar_Options 全部加载过。
+- 新崩点：`0xC0000005 write 0x10` @ `vb6_Drawing_CreateAlphaCheckerboardDIB+0x4c0`
+  （RVA 0x4149E0）。反汇编：`mov byte ptr [eax], bl`，eax=0x10（SafeArray 元素地址），
+  即 `srcImageData(x,y) = ...` 写进 pvData≈0 的**外部描述符**。
+  调用链 `PDMain_ContinueLoadingProgram+0x1b6f → FormMain_Form_Load+0x9d`。
+  `Drawing.bas:111-122`：`srcDIB.CreateBlank` → `ReDim chkLookup` →
+  `srcDIB.WrapArrayAroundDIB srcImageData, srcSA`（`pdDIB.cls:336`，
+  `PutMem4 VarPtrArray(srcArray()), VarPtr(srcSafeArray)`）。
+- 崩前 VEH 报 **heap 损坏**（`av read target=0x200000`，堆遍历帧），
+  与「Wrap 的 PutMem4 写错位置 / SafeArray2D UDT 布局」高度相关；也可能来自更早的
+  PD hack。尚未定论。
+
+### 下一步
+1. 确认 dev CI 绿：b697 双架构 + `uc_scale_units` 14 + bless 登记 b697 发码形状；
+   绿之后 dispatch 一次 `gh workflow run ci.yml --ref dev` 复核。
+2. 攻 `CreateAlphaCheckerboardDIB`：让冒烟 artifact 额外上传 PD 生成目录里的
+   `pdDIB.c` / `Drawing.c` / `pdCanvas.c`（`--keep-for-debug` 后从
+   `.build/pd_build.out` 的 intermediates 路径取），或在 RTL 给
+   `VarPtrArray`/`PutMem4` 加 trace，确认 `srcSA.pvData` 到底为何是 0
+   （CreateBlank 失败 / Wrap 未生效 / UDT 布局不符）。
+3. 复核 `VB6_UC_DESIGN_SLOTS 8` 与 pdCanvas 10 个顶层设计子控件的关系：
+   trace 证明 10 枚都建出来了，但槽上限 8 —— 需要生成 pdCanvas.c 确认
+   哪些名字真走了 `vb6_UC_DesignSlotOf`（可能是 fail-safe 路径在起作用）。
+
+
 
