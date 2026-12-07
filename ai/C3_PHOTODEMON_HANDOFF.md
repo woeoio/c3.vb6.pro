@@ -8354,5 +8354,17 @@ ConWrite → free）。
    trace 证明 10 枚都建出来了，但槽上限 8 —— 需要生成 pdCanvas.c 确认
    哪些名字真走了 `vb6_UC_DesignSlotOf`（可能是 fail-safe 路径在起作用）。
 
+### 收口（2026-12-08）
+- dev 链：794e9a0a（实例表 512）→ 6486f6a7（孙辈 UC + RTL In/InIdx + b697）→
+  8737ecb3（实参序修正）→ 69aae8c1（夹具改窗体内部调用 + census 14）→
+  0c6cab2a（merge bless）→ 43c20763（[bless-emit] 触发）→ cd2945f1（自动登记）。
+- GA **47936674698 全绿**：Build / shape（自动登记 b697 两行）/ bas / vbp 全分片 /
+  compile / syntax / asm / smoke；b696、b697 均 x64+x86 通过；
+  `uc_scale_units` 落戳 14 通过。另 47936291733 除形状门外全绿，
+  证明「夹具 + census」判据本身成立（不是靠放宽）。
+- 冒烟最新仍是 run 47933081590（probe = 8737ecb3）：`ALIVE_AT_120S=False`，
+  但已推进到 `Drawing_CreateAlphaCheckerboardDIB+0x4c0`；下一刀从这里起。
+
+
 
 
