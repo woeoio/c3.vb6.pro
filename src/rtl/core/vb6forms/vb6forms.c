@@ -1339,7 +1339,14 @@ static LONG WINAPI vb6_heapCorruptVEH(EXCEPTION_POINTERS* ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
     int isCorrupt = (code == 0xC0000374);
     int isAV = (code == 0xC0000005);
-    if (!isCorrupt && !isAV)
+    /* 账 §56.71: 第三档 —— **软件 raise**（0x8000xxxx）。PhotoDemon 启动冒烟里出现过
+     * `code=0x80000026 addr=00000000` 逃出窗口回调（内核再包成 0xC000041D），而这一档
+     * 既不是 AV 也不是堆损坏，于是旧闸整段跳过、只剩 filter 那几条回调边界帧 ——
+     * 真正抛出的那一位在哪一行根本看不见（9C760C 只是 handler 自己）。
+     * 三个已知噪声不让它进：断点 0x80000003 / 单步 0x80000004 / C++ EH 0xE06D7363。 */
+    int isRaise = ((code & 0xF0000000u) == 0x80000000u) && code != 0x80000003u
+                  && code != 0x80000004u && code != 0xE06D7363u;
+    if (!isCorrupt && !isAV && !isRaise)
         return EXCEPTION_CONTINUE_SEARCH;
     /* 账 #181: 这个出口以前无闸 —— 栈溢出时它自己会再 fault (CreateFileA/栈扫描),
      * 于是同一份递归栈被写 4 遍、真正的第一现场排在最后 ⇒ 同一个故障地址只记一次。
@@ -1357,6 +1364,10 @@ static LONG WINAPI vb6_heapCorruptVEH(EXCEPTION_POINTERS* ep) {
         if (isCorrupt)
             n = wsprintfA(buf, "=== HEAP CORRUPTION code=0xC0000374 addr=%p ===\r\n",
                           ep->ExceptionRecord->ExceptionAddress);
+        else if (isRaise)
+            n = wsprintfA(buf, "=== RAISE code=0x%08lX addr=%p nparam=%lu ===\r\n",
+                          (unsigned long)code, ep->ExceptionRecord->ExceptionAddress,
+                          (unsigned long)ep->ExceptionRecord->NumberParameters);
         else
             /* 账 #182: ExceptionInformation[0] 的 8 = **执行(DEP)**, 不是写。
              * 旧写法一律 `? "WRITE" : "READ"` 把跳飞(rip=0x1 这类)打成 "WRITE"，
@@ -1422,7 +1433,7 @@ static LONG WINAPI vb6_heapCorruptVEH(EXCEPTION_POINTERS* ep) {
                 }
             }
         }
-        if (isAV) {
+        if (isAV || isRaise) {
             /* 账 #182: 扫描目标改成**主 exe 镜像**，不再问"故障地址落在哪个模块"。
              * 旧写法在 `call` 跳飞（rip=0x1 这类）时拿不到模块句柄 ⇒ 整段栈扫描被跳过，
              * 而现场恰恰只有这一种形态需要它；且生成代码全在 exe 里，扫系统模块没有用处。 */
