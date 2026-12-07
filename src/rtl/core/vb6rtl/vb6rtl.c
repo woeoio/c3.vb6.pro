@@ -1281,10 +1281,19 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
          * 错误号、jmp 目标与当前栈深差打出来（只看，不改行为）。 */
         if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
             char here = 0;
-            fprintf(stderr, "[C3_ERR_TRACE] raise=%d jmp=%p here=%p delta=%ld set=%d act=%d\n",
+            HMODULE hSelfTr = GetModuleHandleA(NULL);
+            int32_t fi;
+            fprintf(stderr, "[C3_ERR_TRACE] raise=%d jmp=%p here=%p delta=%ld set=%d act=%d top=%d ret_rva=0x%lx\n",
                     (int)errNum, (void*)vb6_error_jmp_ptr, (void*)&here,
                     (long)((char*)vb6_error_jmp_ptr - &here),
-                    (int)vb6_error_jmp_set, (int)vb6_err_jmp_active);
+                    (int)vb6_error_jmp_set, (int)vb6_err_jmp_active,
+                    (int)vb6_err_stack_top,
+                    (unsigned long)((char*)_ReturnAddress() - (char*)hSelfTr));
+            for (fi = 0; fi < vb6_err_stack_top && fi < 8; fi++) {
+                fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] jmp=%p act=%d next=%d\n",
+                        (int)fi, (void*)vb6_err_stack[fi].jmp_ptr,
+                        (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
+            }
             fflush(stderr);
         }
         // §11.249 (第二百六十七刀): 这里**不再**置 `vb6_err_in_handler` —— 这一跳的落点可能是
