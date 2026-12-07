@@ -178,12 +178,15 @@
             // Fix 056b: App.ThreadID - 当前线程ID (windows.h 已包含)
             if (memLower == "threadid") { lastExpr_ = "(int32_t)GetCurrentThreadId()"; return; }
             // Fix 086: 补齐 App.LogMode / App.LogEvent (ToolsIDE/clsSubClass 引用)
-            // Fix 164y: LogMode 必须为 0 —— VB6 语义 0=独立EXE, 1=IDE调试,
-            // 2=IDE ActiveX. 生成的产物是独立 EXE, 此前硬编码 1 会让
-            // `If App.LogMode <> 0` 为真, 执行 IDE-only 的
-            // InitReleaseVisualStylesFixes (comctl32 v6 UAF workaround),
-            // 在消息循环中触发 COM vtable 空指针崩溃 (VBFlexGridDemo).
-            if (memLower == "logmode") { lastExpr_ = "(int32_t)0"; return; }
+            // §56.68: LogMode 必须为 1 —— VB6/MSDN 口径: IDE 里**恒为** 0 (vbLogAuto),
+            // 编译成独立 EXE 后交回工程属性那一档, 默认 1 (vbLogOff). 本仓产物就是
+            // 独立 EXE ⇒ 1.
+            // Fix 164y 当时改成 0 是为绕开 VBFlexGridDemo 的 `If App.LogMode <> 0`
+            // 分支 (TRELEASE 假 vtable hack) 崩; 但真 VB6 编出来的同一工程也走那条
+            // 分支 ⇒ 那是"应支持而没支持", 不能用谎报 LogMode 盖住. PhotoDemon 的
+            // `OS.IsProgramCompiled() = (App.LogMode = 1)` 正是被 0 骗成 IDE, 于是
+            // Form_Resize 走 `Message "Window size: ..."` 的 IDE-only 路径 (冒烟崩点).
+            if (memLower == "logmode") { lastExpr_ = "(int32_t)1"; return; }
             if (memLower == "logevent") {
                 // RTL 无 LogEvent — 转发到调试输出 (首参为消息文本, 类型参数忽略)
                 lastExpr_ = "((void(*)(BSTR,int32_t))vb6_DebugWriteBSTR)";

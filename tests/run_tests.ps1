@@ -5137,6 +5137,12 @@ Test-Vbp 'b686_typeof_form_x86' "$Tests\b686_typeof_form\b686.vbp" $b686Needles 
 $b687Needles = @("B687-UC=False", "B687-FORM=False", "B687-DONE")
 Test-Vbp 'b687_uc_controls_lookup' "$Tests\b687_uc_controls_lookup\b687.vbp" $b687Needles
 Test-Vbp 'b687_uc_controls_lookup_x86' "$Tests\b687_uc_controls_lookup\b687.vbp" $b687Needles -Arch "x86"
+# b688: `App.LogMode` —— VB6/MSDN 口径: IDE 里恒为 0, 独立 EXE 交回工程属性那一档 (默认 1)。
+#   本仓此前硬编码 0 ⇒ PhotoDemon 的 `OS.IsProgramCompiled() = (App.LogMode = 1)` 恒 False,
+#   Form_Resize 走进 `Message "Window size: ..."` 的 IDE-only 分支 (冒烟崩点)。
+$b688Needles = @("B688-LOGMODE=1", "B688-COMPILED=1", "B688-NONZERO=1", "B688-DONE")
+Test-Vbp 'b688_app_logmode' "$Tests\b688_app_logmode\b688.vbp" $b688Needles
+Test-Vbp 'b688_app_logmode_x86' "$Tests\b688_app_logmode\b688.vbp" $b688Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
