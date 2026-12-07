@@ -1,0 +1,107 @@
+name: PhotoDemon x86 smoke
+
+# 运行期冒烟探针：构建 C3 -> 整编 PhotoDemon x86 -> 启动 exe 30s，采集
+# 进程存活/退出码、顶层窗口与对话框文本（VB 运行期错误的真值来源）、stderr。
+# 只在本文件变动或手动 dispatch 时跑，不跟 dev 的 push。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [probe/pd-smoke-53feabb1]
+    paths:
+      - '.github/workflows/pd_smoke.yml'
+
+jobs:
+  smoke:
+    name: PhotoDemon x86 smoke
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build C3.exe from source
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          $envLines = & cmd /c "call `"$vcvars`" x64 >nul 2>&1 && set" 2>$null
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process") }
+          }
+          $buildDir = Join-Path $env:RUNNER_TEMP "c3build"
+          cmake -S . -B $buildDir -G Ninja -DVB6C3_ENABLE_LLVM=OFF -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+          cmake --build $buildDir
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
+          New-Item -ItemType Directory -Force -Path .build | Out-Null
+          Copy-Item (Join-Path $buildDir "C3.exe") .build\C3.exe -Force
+          & .build\C3.exe --version
+
+      - name: Full build (emit -> cl -> link, x86)
+        continue-on-error: true
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          $envLines = & cmd /c "call `"$vcvars`" x86 >nul 2>&1 && set" 2>$null
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process") }
+          }
+          New-Item -ItemType Directory -Force -Path .build\pd_full | Out-Null
+          $cwd = (Get-Location).Path
+          $env:C3_TIMING = '1'
+          $p = Start-Process -FilePath (Join-Path $cwd '.build\C3.exe') `
+                -ArgumentList 'tests/photodemon/PhotoDemon.vbp','--arch','x86','--output-dir','.build/pd_full' `
+                -RedirectStandardOutput (Join-Path $cwd '.build\pd_build.out') `
+                -RedirectStandardError (Join-Path $cwd '.build\pd_build.err') `
+                -NoNewWindow -PassThru
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          while (-not $p.HasExited) { Start-Sleep -Milliseconds 2000; try { $p.Refresh() } catch { break } }
+          $p.WaitForExit(); $code = $p.ExitCode; $sw.Stop()
+          "BUILD_EXIT=$code" | Set-Content .build\pd_build.meta -Encoding utf8
+          "BUILD_SECONDS=$([math]::Round($sw.Elapsed.TotalSeconds,1))" | Add-Content .build\pd_build.meta
+          "STDERR_LINES=$((Get-Content .build\pd_build.err -ErrorAction SilentlyContinue).Count)" | Add-Content .build\pd_build.meta
+          $exe = Get-Item .build\pd_full\PhotoDemon.exe -ErrorAction SilentlyContinue
+          if ($exe) { "EXE_EXISTS=True" | Add-Content .build\pd_build.meta; "EXE_BYTES=$($exe.Length)" | Add-Content .build\pd_build.meta }
+          else { "EXE_EXISTS=False" | Add-Content .build\pd_build.meta }
+
+      - name: Fetch PhotoDemon runtime assets (App folder)
+        continue-on-error: true
+        run: |
+          # PD 自检要求 PhotoDemon.exe 旁有 /App（插件 DLL: lcms2/liblz4/libzstd/PDHelper_win32 …）。
+          # 语料树里只有 VB 源码，没有这些二进制 ⇒ 从官方发行包取 App/ 铺到构建目录。
+          $zip = Join-Path $env:RUNNER_TEMP 'pd_release.zip'
+          Invoke-WebRequest -Uri 'https://github.com/tannerhelland/PhotoDemon/releases/download/v2025.12/PhotoDemon-2025.12.zip' -OutFile $zip
+          $dst = Join-Path $env:RUNNER_TEMP 'pd_release'
+          Expand-Archive -Path $zip -DestinationPath $dst -Force
+          $app = Get-ChildItem $dst -Recurse -Directory -Filter 'App' | Select-Object -First 1
+          if (-not $app) { throw 'App folder not found in PhotoDemon release zip' }
+          if (Test-Path .build\pd_full\App) { Remove-Item .build\pd_full\App -Recurse -Force }
+          Copy-Item $app.FullName .build\pd_full\App -Recurse -Force
+          "APP_DLLS=$((Get-ChildItem .build\pd_full\App -Recurse -Filter *.dll | Measure-Object).Count)" | Add-Content .build\pd_build.meta
+
+      - name: Smoke run (launch 30s, read windows + dialogs)
+        if: always()
+        run: pwsh -NoProfile -File scripts/pd_smoke_probe.ps1
+
+      - name: Upload smoke logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: photodemon-smoke-logs
+          path: |
+            .build/pd_build.meta
+            .build/pd_build.err
+            .build/pd_smoke.meta
+            .build/pd_smoke.err
+            .build/pd_smoke.out
+            .build/pd_uc_trace.log
+            .build/pd_slot_trace.log
+            .build/pd_full/*.map
+            .build/pd_full/PhotoDemon.exe
+          if-no-files-found: warn
+          retention-days: 14
+
