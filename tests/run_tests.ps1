@@ -5156,6 +5156,13 @@ Test-Vbp 'b690_form_implements_x86' "$Tests\b690_form_implements\b690.vbp" $b690
 $b691Needles = @("B691-E0=65", "B691-E2=67", "B691-E8=73", "B691-OOB=9", "B691-DONE")
 Test-Vbp 'b691_fake_safearray' "$Tests\b691_fake_safearray\b691.vbp" $b691Needles
 Test-Vbp 'b691_fake_safearray_x86' "$Tests\b691_fake_safearray\b691.vbp" $b691Needles -Arch "x86"
+# b692: UDT 动态数组成员、元素是工程类 (PD pdSpriteSheet.cls 的 imgSpriteSheets() As pdDIB)。
+#   语义层把跨模块 `As <类>` 落成 Variant+typeRefName, 而 ReDim 侧答 Object ⇒ 分配成
+#   指针数组、访问却按 16 字节 Variant 写 (堆越界); 且元素读永远绕过类 ⇒ 接收者晚绑定,
+#   Friend 成员 438 (PD 的 CreateFromExistingDIB)。判据: With 链与非 With 链都早绑定。
+$b692Needles = @("B692-SET=41", "B692-DONE")
+Test-Vbp 'b692_udt_dynarray_class_elem' "$Tests\b692_udt_dynarray_class_elem\b692.vbp" $b692Needles
+Test-Vbp 'b692_udt_dynarray_class_elem_x86' "$Tests\b692_udt_dynarray_class_elem\b692.vbp" $b692Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
     # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里

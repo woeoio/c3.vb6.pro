@@ -704,8 +704,19 @@
                                     // `.M(3, 3)` 与 `.M(4, 4)` 写进同一格。
                                     emitExpr(*node.callee);  // emits "obj.member"
                                     std::string fieldExpr = std::move(lastExpr_);
+                                    // §56.71: "  /* udt objfield C */" 标记必须落在**整个下标表达式**
+                                    // 末尾. udtDynMemberIndex/udtFixedMemberIndex 会把字段文本包进
+                                    // 宏实参, 标记留在里面时外层 Fix 085 的 substr(0,mkPos) 会把
+                                    // ", idx)" 一并截掉 (实测 b692: `VB6_SA_AT(void*, field)` C4003).
+                                    std::string objFieldMark571;
+                                    size_t markPos571 = fieldExpr.find("  /* udt objfield ");
+                                    if (markPos571 != std::string::npos) {
+                                        objFieldMark571 = fieldExpr.substr(markPos571);
+                                        fieldExpr.erase(markPos571);
+                                    }
                                     lastExpr_ = udtFixedMemberIndex(fieldExpr, node.positional,
                                                                     mi.arrayRank);
+                                    if (!objFieldMark571.empty()) lastExpr_ += objFieldMark571;
                                     handled = true;
                                 } else if (memIsDynArr && !node.positional.empty()) {
                                     // Pattern B: 动态数组成员 → VB6_SA_AT / VB6_SA_ND_AT2|3|N
@@ -717,8 +728,15 @@
                                     // 现在秩数由实参个数决定，出口收在 udtDynMemberIndex 一处。
                                     emitExpr(*node.callee);
                                     std::string fieldExpr = std::move(lastExpr_);
+                                    std::string objFieldMark571;
+                                    size_t markPos571 = fieldExpr.find("  /* udt objfield ");
+                                    if (markPos571 != std::string::npos) {
+                                        objFieldMark571 = fieldExpr.substr(markPos571);
+                                        fieldExpr.erase(markPos571);
+                                    }
                                     lastExpr_ = udtDynMemberIndex(mad.elemCType, fieldExpr,
                                                                   node.positional);
+                                    if (!objFieldMark571.empty()) lastExpr_ += objFieldMark571;
                                     handled = true;
                                 } else if (memIsDynArr && node.positional.empty()) {
                                     // 账 #476 §B190: 整数组读 (`v = t.Items`) —— 让字段指针原样

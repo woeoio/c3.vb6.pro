@@ -114,6 +114,49 @@ const Symbol* CCodeGen::findModuleQualifiedFunction(const ASTNode& obj) const {
     return nullptr;
 }
 
+// §56.71: **UDT 动态数组成员、元素是工程类**的下标访问 (`With m_Cache(0) ... .items(0)`
+// 或 `m_Cache(0).items(0)`) —— VB6 里这个表达式的类型就是元素类实例。
+// 此前 inferClassTypeOfExpr 对两条形态都答空:
+//   · With 尾: With 栈顶是 WithObjKind::Unknown (UDT), 上面那条只认 ClassInstance ⇒ 空;
+//   · 成员链: baseClassName (宿主) 推不出类, 走不到 UDT 那条 (387-402 只在
+//     MemberAccessExpr 那一 case 里, 不在 IndexOrCallExpr)。
+// 答空的后果不是编译错, 而是**运行时**错: 接收者落 vb6_ComCall 晚绑定, 而
+// Friend 成员不在 IDispatch 分派表 (getDispid 0x80020006) ⇒ 438。
+// 实测 PhotoDemon pdSpriteSheet.cls:238 `.imgSpriteSheets(0).CreateFromExistingDIB`
+// (Friend) —— 438 被吞后 sprite sheet 停在半初始化, 随后 error 94 / 堆损坏。
+// 判据与 inferUdtTypeOfExpr 的 904/917 两条同源: 宿主 UDT 从 With 栈顶或成员链推,
+// 成员必须经 resolveMemberArrayDecl 确认是**一维动态数组**, 元素类由 udtFieldObjCType
+// 给 (项目类字段 → `vb6_cls_<canon>*`), 与 UDT 字段发射侧同一张表。
+std::string CCodeGen::inferUdtDynArrayElemClass(const ASTNode& callee) const {
+    std::string ownerUdt, memName;
+    if (callee.kind == ASTNodeKind::WithMemberExpr) {
+        if (withObjectInfoStack_.empty() || withObjectVars_.empty()) return "";
+        // ClassInstance / COM 的 With 由既有分支处理, 这里只收 UDT 档。
+        if (withObjectInfoStack_.back().kind != WithObjKind::Unknown) return "";
+        auto it = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+        if (it == knownUdtVars_.end()) return "";
+        ownerUdt = it->second;
+        memName = static_cast<const WithMemberExpr&>(callee).memberName;
+    } else if (callee.kind == ASTNodeKind::MemberAccessExpr) {
+        auto& ma = static_cast<const MemberAccessExpr&>(callee);
+        if (!ma.object) return "";
+        ownerUdt = inferUdtTypeOfExpr(*ma.object);
+        memName = ma.memberName;
+    } else {
+        return "";
+    }
+    if (ownerUdt.empty() || memName.empty()) return "";
+    MemberArrayDecl mad;
+    if (!resolveMemberArrayDecl(ownerUdt, std::string(), memName, mad)) return "";
+    // arrayRank: UDT 成员的 () 声明在语义层常记 0 (等价一维)；>1 才是多维。
+    if (!mad.ok || !mad.isDynamic || mad.arrayRank > 1) return "";
+    const std::string fld = udtFieldObjCType(ownerUdt, Symbol::toLower(memName));
+    static const std::string kClsP = "vb6_cls_";
+    if (fld.size() <= kClsP.size() + 1 || fld.back() != '*'
+        || fld.compare(0, kClsP.size(), kClsP) != 0) return "";
+    return fld.substr(kClsP.size(), fld.size() - kClsP.size() - 1);
+}
+
 std::string CCodeGen::inferClassTypeOfExpr(const ASTNode& expr) const {
     switch (expr.kind) {
         case ASTNodeKind::IdentifierExpr: {
@@ -274,7 +317,8 @@ std::string CCodeGen::inferClassTypeOfExpr(const ASTNode& expr) const {
                 auto& wm = static_cast<const WithMemberExpr&>(*call.callee);
                 if (withObjectInfoStack_.empty()) return "";
                 const auto& winfo = withObjectInfoStack_.back();
-                if (winfo.kind != WithObjKind::ClassInstance || winfo.className.empty()) return "";
+                if (winfo.kind != WithObjKind::ClassInstance || winfo.className.empty())
+                    return inferUdtDynArrayElemClass(*call.callee);
                 const std::string wmColl242 = getClassMethodReturnType(winfo.className, wm.memberName);
                 if (wmColl242.empty()) return "";
                 // 账 #305 第二百四十八刀: `With .<集合>(i)` 与下面那条路的 `obj.<集合>(i)`
@@ -303,6 +347,11 @@ std::string CCodeGen::inferClassTypeOfExpr(const ASTNode& expr) const {
             }
             auto& ma = static_cast<const MemberAccessExpr&>(*call.callee);
             if (!ma.object) return "";
+            // §56.71: 成员链形态的 UDT 动态数组成员下标 (`m_Cache(0).items(0)`) ——
+            // 宿主 UDT 由 inferUdtTypeOfExpr 递归推，元素是项目类时表达式类型即该类。
+            // 这一臂只在这种形状上答非空，其它成员访问原样落到下面的类方法链推断。
+            if (const std::string elemCls71 = inferUdtDynArrayElemClass(*call.callee);
+                !elemCls71.empty()) return elemCls71;
             // 递归推断对象表达式的类名
             std::string baseClassName = inferClassTypeOfExpr(*ma.object);
             if (baseClassName.empty()) {

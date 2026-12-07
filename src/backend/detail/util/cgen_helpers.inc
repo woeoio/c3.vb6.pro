@@ -1877,6 +1877,12 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 用于链式调用 db.Sql(s).Exec(...) 中 .Exec 的对象表达式 (db.Sql(s)) 类型推断
     std::string inferClassTypeOfExpr(const ASTNode& expr) const;
 
+    // §56.71: UDT 动态数组成员 (元素是工程类) 的下标访问 —— `.items(0)` 在 VB6 里
+    // 就是元素类实例。宿主 UDT 从 With 栈顶 (UDT 档) 或成员链推；不是这种形状答空。
+    // 不认这条时接收者会落 vb6_ComCall 晚绑定，Friend 成员 (不在 IDispatch 分派表)
+    // 直接 438 —— PhotoDemon pdSpriteSheet.cls:238 实测。
+    std::string inferUdtDynArrayElemClass(const ASTNode& callee) const;
+
     // G3: `Mod.Fn` 形态里, Fn 是否为**模块限定、形参表为空**的 Function/PropertyGet。
     // 命中返回该符号 (moduleScope 所有, 生命周期稳定), 否则 nullptr。
     // 只有这一形才可以在值上下文补 `()` —— 带参裸引用在 VB6 里不合法, 可选参另有补默认值通路。

@@ -8031,3 +8031,136 @@ vb6_pdUCSupport_GetCaptionText+0xE`（AV，read target=0x20）崩溃。照 PD �
 - 控件数组元素当 Object 传参时 `.Parent` 仍 `notdispatchable`
   （b687 试验臂暴露：`Label2(1)` 的 `Ctl.Parent` 取不到，`InControlArray` 走
   else 臂答 False；VB6 该答 True）。不影响本轮 PD 的非数组路径，单独定案。
+
+## §56.68 `App.LogMode` 在独立 EXE 中答 1（2026-12-07）
+
+### 这一刀解决什么
+PD 的 `OS.IsProgramCompiled() = (App.LogMode = 1)`；本仓把 `App.LogMode` 硬编码成 0
+⇒ PD 全程按 IDE 分支跑：`Form_Resize` 里 `If (Not OS.IsProgramCompiled) Then
+Message "Window size: ..."`，该路径经 Interface_Message → PDDebug_LogAction →
+控制台写，CI 上是 raise=9（smoke 47847241867），本机用同一枚产物复现为
+0xC0000374 堆损坏（栈 Form_Resize → Interface_Message → PDDebug_LogAction →
+ConWrite → free）。
+
+### 根因与改动
+- VB6/MSDN：`App.LogMode` 在 IDE 里恒 0（vbLogAuto）；编译成独立 EXE 后交回工程
+  属性那一档，默认 1（vbLogOff）。本仓产物就是独立 EXE ⇒ 1。
+- Fix 164y 当年改 0 是为绕开 VBFlexGridDemo `If App.LogMode <> 0` 分支（TRELEASE
+  假 vtable hack）的崩溃；真 VB6 编出来也走那条分支，那是"应支持而没支持"，
+  不能用谎报 LogMode 盖住。
+- `cgen_expr_member_form_builtin.inc`：logmode → `(int32_t)1`。
+- `tests/b688_app_logmode/`：新输入，判据 LOGMODE=1 / COMPILED=1 / NONZERO=1 / DONE。
+- `emit-manifest.expected.txt`：2 行存量移动（VBFlexGridDemo 的 VisualStyles.bas 与
+  VBFlexGridDemo.vbp，两处 `App.LogMode <> 0` 由 0 变 1）+ 2 行新输入。
+
+### 冒烟读数（run 47855224779，head 410786b8）
+- 旧崩点（Form_Load/Resize 的 IDE 分支）消失；新崩点
+  `av read target=0x10236`（= 窗体 HWND）@ `vb6_VBHacks_SubclassProc+0x28`。
+  ⇒ 下一刀 §56.69。
+
+## §56.69 窗体 .frm `Implements I` + `Me` 作 `As I` 实参（静态薄接口单例，2026-12-07）
+
+### 根因
+- `App.LogMode=1` 后 PD 的 `OS.IsProgramCompiled()` 终于为 True，
+  `Startup_Splash.frm:267` 的 `VBHacks.StartSubclassing Me.hWnd, Me` 第一次真正执行。
+- 窗体在 C3 里不是类实例（过程是静态函数，`Me` = `vb6_hwnd_<Form>`），但 VB6 允许
+  .frm `Implements I` 且 `Me` 可作 `As I` 实参；类模块有 `__iv_<I>` 薄接口字段，
+  窗体没有 ⇒ 接口指针无从来，`SubclassProc` 把 HWND 当 vtable 读（0x10236）。
+
+### 改动
+- `cgen_iface_vtbl.cpp`：新增 `emitFormIfaceImplTables(Module&)` —— 每个
+  (窗体, 接口) 发一枚**进程级静态薄接口单例**：vtable 槽转调窗体自己的
+  `<I>_<Slot>` 静态实现（先补前置声明）；QI 只认 IUnknown/本接口，
+  AddRef/Release 恒 1（窗体活到进程结束）。
+- `cgen_base_generate_c_open.inc`：窗体分支调用（必须在过程体之前）。
+- `cgen_state.inc` / `cgen_base_generate_prologue.inc`：记当前窗体 Implements 名单。
+- `cgen_expr_call_arg_emit.inc`：形参 C 型是 `vb6_ivref_I*` 且实参是 `MeExpr`、
+  本窗体实现的接口含 I ⇒ 实参落成 `&vb6_ivref_I_for_<Form>`。
+- `tests/b690_form_implements/`：① 直接 `TakeI Me`；② 复刻 PD 的
+  `SetWindowSubclass(hWnd, AddressOf SubclassProc, ObjPtr(x), 0)` + SendMessage
+  同步回调。判据 B690-CALL=737 / SETSUB=1 / SUBCLASS=737 / REMOVED / DONE。
+
+### 冒烟与复跑读数（run 47860793840，head 68cbfa5e）
+- 子类化崩点消失。结果 `ALIVE_AT_30S=False / WINDOW_COUNT=0 / EXIT_CODE=9`，
+  stderr：`vb6_ComCall: method "CreateFromExistingDIB" not found` →
+  `Unhandled error 9: Subscript out of range`。
+- 本机同产物复跑（`C3_ERR_TRACE/C3_COM_TRACE/C3_SA_TRACE=1`）：
+  `ComCall 'CreateFromExistingDIB' rcv=04F3A248 isWin=0 host=0 cls=` →
+  `getDispid hr=0x80020006` ×4 → `defmember miss`（`Friend` 成员不在分派表，
+  438 被吞后程序继续）；随后 `[C3_FSM] MessageLoop enter`、
+  `[SA] site ret=0108C1B3`、`[SA] elem access out of range: arr=01CFF350 idx=2 lb=0 ub=1`
+  `desc: cDims=1 ff=0x0 elemType=1 elemSize=2 n=9 dyn=2`、
+  `[C3_ERR] unhandled raise 9 ... rva=0x99c886`。
+- 符号化（本机 base 0x00A90000 ⇒ rva）：site ret = `0x5FC1B3` ⇒
+  `_vb6_Strings_StrStrBM+0x5D3`（PD `Modules/Strings.bas:1171` 的 `needle(j)`）；
+  raise = `vb6_SaElemFail+0x36`。⇒ 下一刀 §56.70。
+
+## §56.70 外来 SAFEARRAY 描述符的 1D 上界（2026-12-07，提交 51539e1b）
+
+### 根因
+- PD 用 VB6 惯用法 `PutMem4 VarPtrArray(needle()), VarPtr(needleSA)` 把字符串/裸内存
+  别名为数组（Strings.bas:1130-1139；pdDIB.cls / VB_Hacks.bas 同一族）。那个
+  `SafeArray1D` UDT 只有 OLE 前缀 24 字节，**没有** C3 描述符 offset 24/28 的
+  `uBound`/`isDynamic` 扩展槽 —— VB6 的上界本来就只在 rgsabound[0] 里。
+- `vb6_SaElemPtr` 直接读 `arr->uBound` ⇒ 读到隔壁栈垃圾（实测 1），合法的 idx=2
+  被判成错误 9（`Strings.StrStrBM` 的 For 第二圈就死）。
+
+### 改动
+- `vb6rtl_array.h`：新增 `vb6_Sa1DUpperBound()` —— fFeatures 是本 RTL 的两枚标记
+  （0xA1D1/0xA1D2）用冗余 uBound；否则（手工 UDT / oleaut32 真 SAFEARRAY）按 OLE
+  口径 `lBound+count-1`。`vb6_SaElemPtr` 的上界比较改用它（C3 自有描述符行为零变化）。
+- `vb6rtl_array.c`：`vb6_SaElemTrace` 两行读数同步用推导值（外来档 isDynamic 打 -1，
+  不再越界读 offset 28）。
+- `scripts/check_sa_access.ps1`：A2 的“上界比较还在”放宽到也接受
+  `idx > vb6_Sa1DUpperBound(arr)`（意图不变）。
+- `tests/b691_fake_safearray/`：新输入，x86 走 PutMem4、x64 走 CopyMemory 整指针宽
+  （UDT 的 pvData 用 LongPtr，使两档 offset 都等于 OLE 布局）。判据
+  B691-E0=65 / E2=67 / E8=73 / OOB=9 / DONE。
+
+### 冒烟读数（run 47865605326，head 51539e1b）
+- StrStrBM 错误 9 消失。结果 `ALIVE_AT_30S=False / WINDOW_COUNT=0 / EXIT_CODE=94`，
+  stderr：`vb6_ComCall: method "CreateFromExistingDIB" not found` →
+  `Unhandled error 94: Invalid use of Null`；日志里已出现 pdStatusBar / pdCanvasView /
+  pdScrollBar / pdCanvas / pdLabel 一批控件（启动推进了一大步）。
+- 本机同产物复跑（`.temp\pd_localerr94`，C3_CRASH/ERR/COM/SA_TRACE=1）：
+  同一条 ComCall 失配（getDispid 0x80020006 ×4）后进 `[C3_FSM] MessageLoop enter`，
+  随后 `0xC0000374`（堆损坏），符号化：`vb6_pdSerialize_Reset → vb6_Trim →
+  __free_base`（堆在更早处已被踩坏）。⇒ 下一刀 §56.71。
+
+## §56.71 UDT 动态数组成员（元素=工程类）：存储、接收者推断、标记位置（2026-12-07）
+
+### 三个咬在一起的根因
+1. **存储类型错**：`Private Type T ... items() As ClsX ... End Type` 的成员在语义层
+   落成 `Variant + typeRefName`（ai/022 B08f-1 D37：跨模块 Class 符号 stage 3.5 才注入），
+   而 `ReDim .items(0)` 拿 `As ClsX` 的 AST 走 resolveArrayElemType ⇒ Object ⇒
+   分配的是 `vb6_sa_ptr` 指针数组。访问侧却按 Variant 发
+   `VB6_SA_AT(vb6_VARIANT, …)` / `vb6_VariantAssign` ⇒ 4 字节槽当 16 字节写（堆越界）。
+2. **接收者推断空**：`.items(0)`（With 尾，AST 实为 WithMemberExpr + 下标）与
+   `m_Cache(i).items(j)`（成员链）在 inferClassTypeOfExpr 都答空 ⇒ 成员调用落
+   `vb6_ComCall` 晚绑定 ⇒ Friend 成员 `getDispid 0x80020006` ⇒ 438。
+   PD `pdSpriteSheet.cls:238` `.imgSpriteSheets(0).CreateFromExistingDIB`（Friend）：
+   438 被吞 ⇒ sprite sheet 半初始化 ⇒ 后续 error 94 / 堆损坏。
+3. **标记位置错**（修好 1 之后才暴露）：`"  /* udt objfield C */"` 标记原本落在
+   字段文本末尾，Pattern A/B 把字段包进下标宏后，标记停在宏实参中间 ⇒ 外层 Fix 085
+   的 `substr(0, mkPos)` 把 `, idx)` 一起截掉 ⇒ `VB6_SA_AT(void*, field)` C4003。
+
+### 改动
+- `cgen_expr_array.cpp`（resolveMemberArrayDecl 的 fillFromUdtMember）：`mi.type ==
+  Variant && typeRefName 查得到工程 Class` ⇒ elemType=Object（与 ReDim 侧/普通类数组同档）。
+- `cgen_util_classtype.cpp`：新增 `inferUdtDynArrayElemClass()`（宿主 UDT 从 With 栈顶
+  的 Unknown 档或成员链 `inferUdtTypeOfExpr` 推；成员须是一维动态数组；元素类由
+  `udtFieldObjCType` 答），并接进 inferClassTypeOfExpr 的两条入口；声明在 cgen_helpers.inc。
+- `cgen_expr_call_callee_member.inc`：Pattern A/B 把 udt-objfield 标记挪到**整个下标
+  表达式**末尾再交外层。
+- `tests/b692_udt_dynarray_class_elem/`：新输入。With 链 `.items(0).SetValue 41`
+  （Friend，晚绑定必死）+ 非 With 链 `m_Cache(0).items(0).GetValue()`。
+  判据 B692-SET=41 / DONE，双架构全绿。
+- `run_tests.ps1` 登记双架构；`emit-manifest.expected.txt` +2 行（b692.vbp/Mod692.bas）。
+
+### 影响面与验证
+- 全语料扫描“UDT 里 `() As <工程类>` 的成员”：只有 b692 与 PD 的 pdSpriteSheet
+  （PD 不在 emit 语料）。b691 两行哈希复算不变 ⇒ 形状门只多 b692 两行。
+- check_manifest_coverage K1..K3 OK（inputs=1285 [.vbp=532 .bas=753]）；
+  census 532 / 入册 523 + 基线 9；check_sa_access PASS；build.bat 并行度 2 OK。
+
+
