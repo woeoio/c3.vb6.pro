@@ -103,7 +103,10 @@ int32_t vb6_SaVtOfArrayPtr(const void* arrV) {
         return (int32_t)(vb6_vtArray | vb6_SaVtFromElemType(a1->elemType));
     }
     const vb6_SafeArrayND* nd = (const vb6_SafeArrayND*)arrV;
-    if (nd->dimCount >= 1 && nd->dimCount <= 16)
+    /* 外部 OLE 布局 (VarPtrArray+PutMem4 手工描述符 / 真 SAFEARRAY): elemType 槽其实是
+       cbElements, 答不出 VB6 元素档 —— 交回不猜的那一档。 */
+    if (!vb6_SaNdIsOurs(nd)) return (int32_t)(vb6_vtArray | vb6_vtVariant);
+    if (nd->cDims >= 1 && nd->cDims <= 16)
         return (int32_t)(vb6_vtArray | vb6_SaVtFromElemType(nd->elemType));
     return (int32_t)(vb6_vtArray | vb6_vtVariant);
 }
@@ -730,7 +733,7 @@ int32_t vb6_UBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
         return -1;  /* 不可达: vb6_ErrRaise 必 longjmp 或 ExitProcess */
     }
     // 1D 描述符判定: cDims==1 且 fFeatures 是本 RTL 的标记 (见 vb6rtl_array.h)。
-    // ND 描述符首 WORD 是 dimCount (2..16)、offset 2 恒 0 —— 两者不会混。
+    // ND 描述符首 WORD 是 cDims (2..16) —— 两者不会混。
     if (vb6_SaIs1D(safeArray)) {
         // Confirmed 1D array
         if (dimension != 1) { vb6_ArrDimFail(); return -1; }   /* §11.183: P239 N5 ub2/lb2/ub0 = 9 */
@@ -740,11 +743,12 @@ int32_t vb6_UBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
     if (dimension > 1) {
         return vb6_UBoundND((vb6_SafeArrayND*)safeArray, dimension);
     }
-    // Fallback: check if it looks like an ND array
-    int32_t possibleDimCount = *(int32_t*)safeArray;
+    // Fallback: check if it looks like an ND array (C3 自有 / 外部 OLE 布局都认)
+    uint16_t possibleDimCount = *(const uint16_t*)safeArray;
     if (possibleDimCount >= 2 && possibleDimCount <= 16) {
         vb6_SafeArrayND* ndArr = (vb6_SafeArrayND*)safeArray;
-        if (ndArr->totalElements > 0 && ndArr->data != NULL) {
+        if ((vb6_SaNdIsOurs(ndArr) && ndArr->totalElements > 0 && ndArr->data != NULL)
+            || vb6_SaNdIsOle(ndArr)) {
             return vb6_UBoundND(ndArr, dimension);
         }
     }
@@ -767,10 +771,11 @@ int32_t vb6_LBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
     if (dimension > 1) {
         return vb6_LBoundND((vb6_SafeArrayND*)safeArray, dimension);
     }
-    int32_t possibleDimCount = *(int32_t*)safeArray;
+    uint16_t possibleDimCount = *(const uint16_t*)safeArray;
     if (possibleDimCount >= 2 && possibleDimCount <= 16) {
         vb6_SafeArrayND* ndArr = (vb6_SafeArrayND*)safeArray;
-        if (ndArr->totalElements > 0 && ndArr->data != NULL) {
+        if ((vb6_SaNdIsOurs(ndArr) && ndArr->totalElements > 0 && ndArr->data != NULL)
+            || vb6_SaNdIsOle(ndArr)) {
             return vb6_LBoundND(ndArr, dimension);
         }
     }
@@ -818,11 +823,20 @@ void vb6_SaElemFail(void* arr, int32_t idx) {
 static void vb6_SaNdElemTrace(void* arr, const int32_t* idx, int32_t rank) {
     if (!getenv("C3_SA_TRACE")) return;  // 与 vb6_UBound rev4 / vb6_SaElemFail 同一个开关
     vb6_SafeArrayND* a = (vb6_SafeArrayND*)arr;
-    fprintf(stderr, "[SA] ND elem access out of range: arr=%p rank=%d dimCount=%d",
-            (void*)a, (int)rank, a ? (int)a->dimCount : -999);
+    fprintf(stderr, "[SA] ND elem access out of range: arr=%p rank=%d dims=%d%s",
+            (void*)a, (int)rank, a ? (int)a->cDims : -999,
+            (a && !vb6_SaNdIsOurs(a)) ? " (OLE)" : "");
     for (int32_t d = 0; a && d < rank && d < 16; d++) {
-        fprintf(stderr, " d%d=%d[lb=%d n=%d]", (int)d, (int)idx[d],
-                (int)a->bounds[d].lBound, (int)a->bounds[d].cElements);
+        int32_t lb = 0, cnt = 0;
+        if (vb6_SaNdIsOurs(a)) {
+            lb = a->bounds[d].lBound;
+            cnt = a->bounds[d].cElements;
+        } else if (d < (int32_t)a->cDims) {
+            const vb6_OleSafeArrayHdr* ole = (const vb6_OleSafeArrayHdr*)arr;
+            lb = ole->rgsabound[a->cDims - 1 - d].lBound;
+            cnt = (int32_t)ole->rgsabound[a->cDims - 1 - d].cElements;
+        }
+        fprintf(stderr, " d%d=%d[lb=%d n=%d]", (int)d, (int)idx[d], (int)lb, (int)cnt);
     }
     fprintf(stderr, "\n");
     fflush(stderr);
@@ -848,7 +862,8 @@ vb6_SafeArrayND* vb6_SafeArrayCreateND(vb6_safearray_elemtype elemType,
     vb6_SafeArrayND* arr = (vb6_SafeArrayND*)calloc(1, sizeof(vb6_SafeArrayND));
     if (!arr) return NULL;
 
-    arr->dimCount = dimCount;
+    arr->cDims = (uint16_t)dimCount;
+    arr->fFeatures = (uint16_t)VB6_SA_ND_FFEATURES;
     arr->elemType = elemType;
     arr->elemSize = vb6_SaElemSize(elemType);
 
@@ -912,12 +927,12 @@ void* vb6_SafeArrayND_GetPtr(vb6_SafeArrayND* arr, ...) {
     int32_t indices[16];
     va_list ap;
     va_start(ap, arr);
-    for (int32_t d = 0; d < arr->dimCount; d++) {
+    for (int32_t d = 0; d < arr->cDims; d++) {
         indices[d] = va_arg(ap, int32_t);
     }
     va_end(ap);
 
-    int32_t offset = vb6_SafeArrayND_Offset(arr, arr->dimCount, indices);
+    int32_t offset = vb6_SafeArrayND_Offset(arr, arr->cDims, indices);
     if (offset < 0 || offset >= arr->totalElements) return NULL;
     return (char*)arr->data + offset * arr->elemSize;
 }
@@ -934,7 +949,8 @@ vb6_SafeArrayND* vb6_SafeArrayReDimND_Udt(int32_t elemSize,
     vb6_SafeArrayND* arr = (vb6_SafeArrayND*)calloc(1, sizeof(vb6_SafeArrayND));
     if (!arr) return NULL;
 
-    arr->dimCount = dimCount;
+    arr->cDims = (uint16_t)dimCount;
+    arr->fFeatures = (uint16_t)VB6_SA_ND_FFEATURES;
     arr->elemType = vb6_sa_udt;
     arr->elemSize = elemSize;
 
@@ -1012,7 +1028,7 @@ vb6_SafeArrayND* vb6_SafeArrayReDimPreserveND_Tr(vb6_safearray_elemtype elemType
     if (!newData) return arr;
 
     if (arr->data && arr->totalElements > 0) {
-        int32_t minDims = (dimCount < arr->dimCount) ? dimCount : arr->dimCount;
+        int32_t minDims = (dimCount < (int32_t)arr->cDims) ? dimCount : (int32_t)arr->cDims;
 
         int32_t copyCounts[16];
         int32_t oldCounts[16];
@@ -1066,15 +1082,15 @@ vb6_SafeArrayND* vb6_SafeArrayReDimPreserveND_Tr(vb6_safearray_elemtype elemType
             int32_t tmp = linear;
             int32_t indices[16];
             int32_t d;
-            for (d = 0; d < arr->dimCount; d++) {   /* 账 #305 §B158: 与访问侧同序 */
+            for (d = 0; d < (int32_t)arr->cDims; d++) {   /* 账 #305 §B158: 与访问侧同序 */
                 indices[d] = tmp % arr->bounds[d].cElements;
                 tmp /= arr->bounds[d].cElements;
             }
             int32_t inNewBounds = 1;
-            for (d = 0; d < arr->dimCount && d < dimCount; d++) {
+            for (d = 0; d < (int32_t)arr->cDims && d < dimCount; d++) {
                 if (indices[d] >= newBounds[d].cElements) { inNewBounds = 0; break; }
             }
-            if (arr->dimCount > dimCount) inNewBounds = 0;
+            if ((int32_t)arr->cDims > dimCount) inNewBounds = 0;
             if (!inNewBounds) {
                 if (arr->elemType == vb6_sa_bstr) {
                     BSTR* slot = (BSTR*)((char*)arr->data + linear * arr->elemSize);
@@ -1096,7 +1112,7 @@ vb6_SafeArrayND* vb6_SafeArrayReDimPreserveND_Tr(vb6_safearray_elemtype elemType
 
     if (arr->data) free(arr->data);
     arr->data = newData;
-    arr->dimCount = dimCount;
+    arr->cDims = (uint16_t)dimCount;
     arr->totalElements = newTotal;
     for (int32_t d = 0; d < dimCount; d++)
         arr->bounds[d] = newBounds[d];
@@ -1138,7 +1154,7 @@ vb6_SafeArrayND* vb6_SafeArrayReDimPreserveND_Udt(int32_t elemSize,
     if (!newData) return arr;
 
     if (arr->data && arr->totalElements > 0) {
-        int32_t minDims = (dimCount < arr->dimCount) ? dimCount : arr->dimCount;
+        int32_t minDims = (dimCount < (int32_t)arr->cDims) ? dimCount : (int32_t)arr->cDims;
 
         int32_t copyCounts[16];
         int32_t oldCounts[16];
@@ -1185,7 +1201,7 @@ vb6_SafeArrayND* vb6_SafeArrayReDimPreserveND_Udt(int32_t elemSize,
 
     if (arr->data) free(arr->data);
     arr->data = newData;
-    arr->dimCount = dimCount;
+    arr->cDims = (uint16_t)dimCount;
     arr->elemSize = elemSize;
     arr->totalElements = newTotal;
     for (int32_t d = 0; d < dimCount; d++)
@@ -1209,7 +1225,15 @@ int32_t vb6_UBoundND(vb6_SafeArrayND* arr, int32_t dimension) {
         if (dimension != 1) { vb6_ArrDimFail(); return -1; }
         return ((const vb6_SafeArray1D*)(const void*)arr)->uBound;
     }
-    if (dimension < 1 || dimension > arr->dimCount) { vb6_ArrDimFail(); return -1; }
+    if (!vb6_SaNdIsOurs(arr)) {
+        /* 外部 OLE 布局: 第 dimension 个 VB 下标 (1-based) 的界在 rgsabound[dims-dimension]。 */
+        const vb6_OleSafeArrayHdr* ole = (const vb6_OleSafeArrayHdr*)arr;
+        int32_t dims = (int32_t)ole->cDims;
+        if (dims < 2 || dims > 16 || dimension < 1 || dimension > dims) { vb6_ArrDimFail(); return -1; }
+        return ole->rgsabound[dims - dimension].lBound
+             + (int32_t)ole->rgsabound[dims - dimension].cElements - 1;
+    }
+    if (dimension < 1 || dimension > (int32_t)arr->cDims) { vb6_ArrDimFail(); return -1; }
     return arr->bounds[dimension - 1].lBound + arr->bounds[dimension - 1].cElements - 1;
 }
 
@@ -1219,7 +1243,13 @@ int32_t vb6_LBoundND(vb6_SafeArrayND* arr, int32_t dimension) {
         if (dimension != 1) { vb6_ArrDimFail(); return -1; }
         return ((const vb6_SafeArray1D*)(const void*)arr)->lBound;
     }
-    if (dimension < 1 || dimension > arr->dimCount) { vb6_ArrDimFail(); return -1; }
+    if (!vb6_SaNdIsOurs(arr)) {
+        const vb6_OleSafeArrayHdr* ole = (const vb6_OleSafeArrayHdr*)arr;
+        int32_t dims = (int32_t)ole->cDims;
+        if (dims < 2 || dims > 16 || dimension < 1 || dimension > dims) { vb6_ArrDimFail(); return -1; }
+        return ole->rgsabound[dims - dimension].lBound;
+    }
+    if (dimension < 1 || dimension > (int32_t)arr->cDims) { vb6_ArrDimFail(); return -1; }
     return arr->bounds[dimension - 1].lBound;
 }
 

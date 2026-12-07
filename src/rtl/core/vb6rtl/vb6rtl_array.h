@@ -78,7 +78,7 @@ typedef struct vb6_SafeArray1D {
 
 // 1D 描述符的 fFeatures 标记。真实 SAFEARRAY 的 fFeatures 是 FADF_* 位集，这里借它
 // 放一枚 C3 标记：既让 `vb6_SaIs1D` 能把 1D 描述符与 `vb6_SafeArrayND`
-// (首字段 dimCount = 2..16，offset 2 恒 0) 区分开，又让 `.fFeatures` 保持非零。
+// (首槽 cDims = 2..16) 区分开，又让 `.fFeatures` 保持非零。
 /* 账 §11.179 (第一百九十六刀): 这一槽现在有**两个**值, 都表示「这是 C3 的 1D 描述符」,
    差异只在谁负责销毁 ——
      VB6_SA1D_FFEATURES        借用档: 描述符另有主人 (静态数组的载体、control array、COM 归化那一枚),
@@ -129,7 +129,7 @@ static inline int vb6_SaFfIsOurs(uint16_t ff) {
     return ff == (uint16_t)VB6_SA1D_FFEATURES || ff == (uint16_t)VB6_SA1D_FFEATURES_OWNED;
 }
 
-// 这是不是 C3 的 1D 描述符？(ND 描述符首 WORD 是 dimCount = 2..16，offset 2 恒 0)
+// 这是不是 C3 的 1D 描述符？(ND 描述符首 WORD 是 cDims = 2..16)
 static inline int vb6_SaIs1D(const void* p) {
     const vb6_SafeArray1D* a = (const vb6_SafeArray1D*)p;
     return a != NULL && a->cDims == 1 && vb6_SaFfIsOurs(a->fFeatures);
@@ -311,14 +311,66 @@ typedef struct vb6_SafeArrayBound {
     int32_t cElements;
 } vb6_SafeArrayBound;
 
+/* ND 描述符首槽与 1D 同一口径: 借 OLE SAFEARRAY 的 {cDims, fFeatures} 两个 WORD,
+   让「C3 自有 ND 描述符」与「外部 OLE 布局 SAFEARRAY」在运行期可区分。
+   PhotoDemon 的 pdDIB 一族用 `PutMem4 VarPtrArray(a()), VarPtr(sa)` 把一只手工拼的
+   SafeArray2D UDT 顶到数组变量上, 之后按 VB6 语义 a(x, y) 访问 —— 那只 UDT 是
+   **OLE 布局** (cDims/fFeatures/cbElements/cLocks/pvData/rgsabound), 没有 C3 的
+   elemType/elemSize/totalElements/data。以前首字段是 int32 dimCount, PD 那只 UDT 的
+   cDims=2/fFeatures=0 恰好被读成 dimCount=2, 于是按 C3 布局把
+   rgsabound[0].cElements (=DIB 高度 16) 当成 data 指针 ⇒ 逐字节写 0x10 崩。
+   现在 fFeatures 槽放 C3 标记, 非标记者一律按 OLE 布局读。 */
+#define VB6_SA_ND_FFEATURES 0xA2D1u
+
 typedef struct vb6_SafeArrayND {
-    int32_t dimCount;
-    vb6_safearray_elemtype elemType;
-    int32_t elemSize;
-    int32_t totalElements;
-    void* data;
+    uint16_t cDims;                     /* 0  [.cDims]     2..16 */
+    uint16_t fFeatures;                 /* 2  [.fFeatures] VB6_SA_ND_FFEATURES */
+    vb6_safearray_elemtype elemType;    /* 4  */
+    int32_t elemSize;                   /* 8  */
+    int32_t totalElements;              /* 12 */
+    void* data;                         /* 16 (x86) / 16 (x64) */
     vb6_SafeArrayBound bounds[16];
 } vb6_SafeArrayND;
+
+_Static_assert(offsetof(vb6_SafeArrayND, fFeatures) == 2, "ND.fFeatures 占 OLE fFeatures 槽");
+_Static_assert(offsetof(vb6_SafeArrayND, elemType) == 4, "ND 头与 1D 一样前 4 字节对 OLE");
+
+/* 外部 SAFEARRAY 的只读视图 (oleaut32 交来的真数组 / VB6 惯用法手工拼的 UDT)。
+   偏移与 1D 描述符的 OLE 前缀逐槽对齐 (x86: pvData@12; x64: pvData@16)。
+   ⚠ rgsabound[0] 描述的是**最后一个** VB 下标: VB6 是列主序 (第一个下标变化最快),
+   换算见 vb6_SaNdOleElemPtr。PhotoDemon 的 SafeArray2D.Bounds(0)=高度(第 2 下标),
+   Bounds(1)=行字节数(第 1 下标), 正是这个口径。 */
+typedef struct vb6_OleSafeArrayBound {
+    uint32_t cElements;
+    int32_t  lBound;
+} vb6_OleSafeArrayBound;
+
+typedef struct vb6_OleSafeArrayHdr {
+    uint16_t cDims;
+    uint16_t fFeatures;
+    uint32_t cbElements;
+    uint32_t cLocks;
+    void*    pvData;
+    vb6_OleSafeArrayBound rgsabound[1];
+} vb6_OleSafeArrayHdr;
+
+_Static_assert(offsetof(vb6_OleSafeArrayHdr, pvData) == offsetof(vb6_SafeArray1D, data),
+               "OLE pvData 与 1D 描述符 data 同槽");
+_Static_assert(offsetof(vb6_OleSafeArrayHdr, rgsabound) == offsetof(vb6_SafeArray1D, count),
+               "OLE 首条 bound 与 1D 描述符 cElements 同槽");
+
+/* 这是不是 C3 自己的 ND 描述符? (fFeatures 槽带 C3 标记) */
+static inline int vb6_SaNdIsOurs(const void* p) {
+    const vb6_SafeArrayND* a = (const vb6_SafeArrayND*)p;
+    return a != NULL && a->fFeatures == (uint16_t)VB6_SA_ND_FFEATURES;
+}
+
+/* 这是不是一只可读的外部 OLE 多维 SAFEARRAY? (非 C3 标记 + 秩数合法 + 有数据区) */
+static inline int vb6_SaNdIsOle(const void* p) {
+    const vb6_OleSafeArrayHdr* h = (const vb6_OleSafeArrayHdr*)p;
+    return h != NULL && h->fFeatures != (uint16_t)VB6_SA_ND_FFEATURES
+        && h->cDims >= 2 && h->cDims <= 16 && h->pvData != NULL;
+}
 
 vb6_SafeArrayND* vb6_SafeArrayCreateND(vb6_safearray_elemtype elemType,
     int32_t dimCount, vb6_SafeArrayBound bounds[]);
@@ -410,14 +462,43 @@ static inline vb6_VARIANT vb6_VariantFromUdtBytes(const void* src, int32_t nByte
 // 现在全部秩数(1..16)都走这一个出口: 热路径逐维比上下界, 冷路径抛 9。步长仍按调用方
 // 写明的 sizeof(type) —— 与一维那一刀同一口径, 不去读描述符的 elemSize。
 void vb6_SaNdElemFail(void* arr, const int32_t* idx, int32_t rank);   // 必抛 9, 不返回
+
+/* 外部 (OLE 布局) 多维 SAFEARRAY 的第几格。rgsabound[0] 是**最后一个** VB 下标,
+   而这里的 idx[] 按 VB 源码下标顺序给 (idx[0] = 第一个下标, 变化最快) —— 所以取界
+   时把表翻过来: 第 d 个下标的界在 rgsabound[rank-1-d]。步长算术与 C3 自有描述符
+   同一套 (stride 从 1 开始, 每维乘自己的 cElements)。秩不符 / 越界 / 无数据区 ⇒ NULL。 */
+static inline void* vb6_SaNdOleElemPtr(const vb6_OleSafeArrayHdr* ole, int32_t rank,
+                                       const int32_t* idx, int32_t elemSize) {
+    int32_t dims = (int32_t)ole->cDims;
+    ptrdiff_t off = 0;
+    ptrdiff_t stride = 1;
+    if (!ole->pvData || dims < 2 || dims > 16 || rank < 1 || rank > dims) return NULL;
+    for (int32_t d = 0; d < rank; d++) {
+        const vb6_OleSafeArrayBound* b = &ole->rgsabound[dims - 1 - d];
+        int32_t lb = b->lBound;
+        int32_t cnt = (int32_t)b->cElements;
+        if (cnt < 1 || idx[d] < lb || idx[d] >= lb + cnt) return NULL;
+        off += (ptrdiff_t)(idx[d] - lb) * stride;
+        stride *= cnt;
+    }
+    return (char*)ole->pvData + off * (ptrdiff_t)elemSize;
+}
+
 static inline void* vb6_SaNdElemPtr(void* arrV, int32_t rank, const int32_t* idx,
                                     int32_t elemSize) {
     vb6_SafeArrayND* a = (vb6_SafeArrayND*)arrV;
+    /* 外部 OLE 布局 (PhotoDemon 的 VarPtrArray+PutMem4 手工描述符 / oleaut32 真数组):
+       C3 自有布局的字段语义一概不成立, 必须按 OLE 头读。 */
+    if (a && !vb6_SaNdIsOurs(a)) {
+        void* p = vb6_SaNdOleElemPtr((const vb6_OleSafeArrayHdr*)arrV, rank, idx, elemSize);
+        if (!p) vb6_SaNdElemFail(arrV, idx, rank);
+        return p;
+    }
     // 一维描述符被按多维形状用 (Fix 056 那条"声明 1D、ReDim 成 ND"的双面形) ——
     // 1D 描述符的首 WORD 现在是 SAFEARRAY.cDims == 1 (与 OLE 同布局, 见上面 struct 注释),
     // 而 ND 的 dimCount 只可能是 2..16 (发码侧 dimCount==1 必走 1D 路径), 所以下界取 2
     // 就同时认出"这不是 ND"且不必多读字段。
-    if (!a || a->dimCount < 2 || a->dimCount > 16 || rank < 1 || rank > a->dimCount) {
+    if (!a || a->cDims < 2 || a->cDims > 16 || rank < 1 || rank > a->cDims) {
         vb6_SaNdElemFail(arrV, idx, rank);
     }
     ptrdiff_t off = 0;

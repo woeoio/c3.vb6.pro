@@ -1008,8 +1008,8 @@ void vb6_VariantSlotRelease(void *slot) {
     vb6_VARIANT* s = (vb6_VARIANT*)slot;
     if (!s || !(s->vt & vb6_vtArray)) return;
     /* 账 #611 第349刀: 入站多维那一臂造的是 vb6_SafeArrayND, 两套描述符首字段
-     * 与尺寸都不同 —— 按 1D 销毁器读它会把 dimCount 当 cDims、把 elemType 当
-     * cbElements, 释放的 data 槽其实是 elemSize|totalElements 拼出来的假指针。
+     * 与尺寸都不同 —— 按 1D 销毁器读它会把 ND 头整段错位，
+     * 释放的 data 槽其实是 elemSize|totalElements 拼出来的假指针。
      * 认载体仍只问 vb6_SaIs1D 那一位主人, 不新增第三种认法。 */
     if (vb6_SaIs1D(s->parray)) {
         vb6_SafeArrayDestroy1D(s->parray);
@@ -1079,8 +1079,8 @@ static void vb6_ComPackArrayOut(const void* arrV, VARIANT* out) {
         const vb6_SafeArrayND* nd = (const vb6_SafeArrayND*)arrV;
         int64_t total = 1;
         int32_t d;
-        if (nd->dimCount < 1 || nd->dimCount > 16) return;
-        for (d = 0; d < nd->dimCount; d++) {
+        if (nd->cDims < 1 || nd->cDims > 16) return;
+        for (d = 0; d < (int32_t)nd->cDims; d++) {
             if (nd->bounds[d].cElements <= 0) return;
             rg[d].lLbound = (ULONG)nd->bounds[d].lBound;
             rg[d].cElements = (ULONG)nd->bounds[d].cElements;
@@ -1103,7 +1103,7 @@ static void vb6_ComPackArrayOut(const void* arrV, VARIANT* out) {
             VARIANT* dst;
             if (nd->elemSize != (int32_t)sizeof(vb6_VARIANT)
                 || total != nd->totalElements) return;
-            psa = SafeArrayCreate(VT_VARIANT, (ULONG)nd->dimCount, rg);
+            psa = SafeArrayCreate(VT_VARIANT, (ULONG)nd->cDims, rg);
             if (!psa) return;
             if (FAILED(SafeArrayAccessData(psa, &pvData)) || !pvData) {
                 SafeArrayDestroy(psa);
@@ -1124,7 +1124,7 @@ static void vb6_ComPackArrayOut(const void* arrV, VARIANT* out) {
         if (!vt) return;
         esz = vb6_SaElemSize(nd->elemType);
         if (nd->elemSize != esz) return;
-        rank = nd->dimCount; n = (int32_t)total; data = nd->data;
+        rank = (int32_t)nd->cDims; n = (int32_t)total; data = nd->data;
     }
     psa = SafeArrayCreate(vt, (ULONG)rank, rg);
     if (!psa) return;
@@ -1793,7 +1793,7 @@ vb6_VARIANT* vb6_VariantArrayElemPtrND(vb6_VARIANT* v, int32_t rank, ...) {
     va_start(ap, rank);
     for (int32_t d = 0; d < rank; d++) idx[d] = va_arg(ap, int32_t);
     va_end(ap);
-    if (nd->dimCount < 1 || nd->dimCount > 16) return vb6_VariantArrayElemPtr(v, idx[0]);
+    if (nd->cDims < 1 || nd->cDims > 16) return vb6_VariantArrayElemPtr(v, idx[0]);
     int32_t es = vb6_SaElemSize(nd->elemType);
     if (es <= 0 || !nd->data) { vb6_SaNdElemFail(nd, idx, rank); }
     return (vb6_VARIANT*)vb6_SaNdElemPtr(nd, rank, idx, es);
@@ -1924,7 +1924,7 @@ vb6_VARIANT vb6_VariantArrayGetND(vb6_VARIANT* v, int32_t rank, ...) {
      * 这种槽改前读的是第一个下标 (VBFlexGridDemo 的 ArrRows(iCol, iRow) 实测就是这个形,
      * 见 .build/b1274_emit_new.txt 那一行), 所以这里退回**同一枚一维出口**: 修的是真 2-D,
      * 不把已经在跑的写法换成错误 9。折叠本身是 §B151, 不在本格。 */
-    if (nd->dimCount < 1 || nd->dimCount > 16) return vb6_VariantArrayGet(v, idx[0]);
+    if (nd->cDims < 1 || nd->cDims > 16) return vb6_VariantArrayGet(v, idx[0]);
     int32_t es = (nd->elemType == vb6_sa_udt) ? nd->elemSize : vb6_SaElemSize(nd->elemType);
     if (es <= 0 || !nd->data) { vb6_SaNdElemFail(nd, idx, rank); }
     void* p = vb6_SaNdElemPtr(nd, rank, idx, es);   /* 唯一一枚带上下界检查的 ND 落点 */
@@ -1948,7 +1948,7 @@ void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...) {
     for (int32_t d = 0; d < rank; d++) idx[d] = va_arg(ap, int32_t);
     vb6_VARIANT val = va_arg(ap, vb6_VARIANT);
     va_end(ap);
-    if (nd->dimCount < 1 || nd->dimCount > 16) {
+    if (nd->cDims < 1 || nd->cDims > 16) {
         /* 同一枚兜底: 一维描述符按第一个下标写回, 与改前一维那条形 */
         vb6_VariantArraySet(v, idx[0], val);
         return;
@@ -2774,7 +2774,7 @@ int32_t vb6_IfaceSupports(void* ifacePtr, const void* iid) {
  *
  * ⚠⚠ **别写成 `!vb6_SaIs1D(parray)`** —— 那是「不是 C3 一维描述符」, 把
  *   **C3 的 ND 描述符 (二维数组)** 也算成真 SAFEARRAY: ND 描述符首字段是
- *   int32 dimCount (2..16), 读成 uint16 的 cDims != 1 ⇒ vb6_SaIs1D 判 false
+ *   首槽 cDims (2..16), 读成 uint16 的 cDims != 1 ⇒ vb6_SaIs1D 判 false
  *   ⇒ 误判 ⇒ 上面的归一化对它调 VariantClear ⇒ 把 ND 描述符当真 SAFEARRAY
  *   SafeArrayDestroy ⇒ **堆损坏**。
  *   实测 (2026-11-13 GA 43347652260): b175_num_bstr / test_registry_settings /
@@ -2787,7 +2787,7 @@ int32_t vb6_IfaceSupports(void* ifacePtr, const void* iid) {
  *     (第一百九十六刀加了第二枚标记, 所以下面两问都得到 —— 只跟 0xA1D1 比, 数组装进 Variant
  *      的私有副本会被当成外来 SAFEARRAY 去归一化, 副本当场被换掉。仍**不许**写成
  *      `!vb6_SaIs1D(parray)`: 那把 ND 描述符也判成真 SAFEARRAY ⇒ 堆损坏, 见 R6。)
- *   · C3 ND 描述符: cDims = dimCount (2..16) != 1 ⇒ 不命中 ⇒ 原样。
+ *   · C3 ND 描述符: cDims (2..16) != 1 ⇒ 不命中 ⇒ 原样。
  *   · 真 SAFEARRAY 多维: cDims >= 2 ⇒ 不命中 ⇒ 原样 (ND 档本轮不覆盖)。
  */
 int vb6_SlotHasRealSafeArray(void* pVar) {

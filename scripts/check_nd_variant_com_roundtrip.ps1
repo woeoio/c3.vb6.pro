@@ -60,7 +60,7 @@ $rel    = Slice-Between $s 'void vb6_VariantSlotRelease(void *slot) {' 'static v
 
 # ---- R1: ND variant outbound arm ----
 if ($ndOut -ne '') {
-    foreach ($needle in @('SafeArrayCreate(VT_VARIANT, (ULONG)nd->dimCount, rg)',
+    foreach ($needle in @('SafeArrayCreate(VT_VARIANT, (ULONG)nd->cDims, rg)',
                           'out->vt = (VARTYPE)(VT_ARRAY | VT_VARIANT);',
                           'out->parray = psa;')) {
         if ($ndOut.IndexOf($needle) -lt 0) { $bad += "R1 outbound arm missing $needle" }

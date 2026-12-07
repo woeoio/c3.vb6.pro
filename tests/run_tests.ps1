@@ -7899,6 +7899,17 @@ Test-Vbp 'b696_uc_inst_cap_x86' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles 
 $b697Needles = @("B697-GET=42","B697-DONE")
 Test-Vbp 'b697_nested_uc_design' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles
 Test-Vbp 'b697_nested_uc_design_x86' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles -Arch "x86"
+# b698: 手工 SAFEARRAY 的**二维**档 (b691 只覆盖一维). PhotoDemon pdDIB 用
+#   `PutMem4 VarPtrArray(img()), VarPtr(sa)` 把 SafeArray2D UDT (OLE 布局) 顶到数组变量上,
+#   再按 img(x, y) 读写 DIB 位。C3 的 vb6_SafeArrayND 不是 OLE 布局: 旧实现把 cDims=2 读成
+#   dimCount, 又把 rgsabound[0].cElements (DIB 高度 16) 当成 data 指针 ⇒ 写 0x10 崩
+#   (冒烟 47933081590 @ vb6_Drawing_CreateAlphaCheckerboardDIB+0x4c0)。
+#   判据: 元素落在 pvData + y*stride + x (第 0 下标最快), UBound/LBound 按 rgsabound 反序,
+#   真越界仍报 9。
+$b698Needles = @("B698-E19=77", "B698-E31=88", "B698-E2=0", "B698-UB=7", "B698-UB2=3",
+    "B698-LB2=0", "B698-OOB=9", "B698-DONE")
+Test-Vbp 'b698_ole_2d_safearray' "$Tests\b698_ole_2d_safearray\b698.vbp" $b698Needles
+Test-Vbp 'b698_ole_2d_safearray_x86' "$Tests\b698_ole_2d_safearray\b698.vbp" $b698Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
