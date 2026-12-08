@@ -8644,5 +8644,48 @@ ConWrite → free）。
   probe cherry-pick `b898faa9`，整编探针 run **48045495412**。
   emit 基线 `expectation-check=PASS`，**改写 0 / 新增 2** —— 本刀不动任何既有
   夹具的发码，纯增量。另：第十二刀（b705）的 dev CI **48009263832 已 success**。
+- **整编探针 48045495412 回读确认**：`C2197=0`、`C2198=0`、`C2106=13`，
+  `other_errors=13` —— 第十三刀在 PhotoDemon 上完全生效，C2106 成为**唯一**阻塞。
+  dev CI 48045437291 **success**。
+
+### 第十四刀：Me 限定控件数组元素的**属性写入**（C2106，2026-12-08）
+
+- 现场（`c3-error.log` 13 处，与 emit 逐一对上）：
+  ```
+  vb6_GetControlVisible(vb6_CtrlArr_GetAt(&vb6_arr_cmdFlyoutLock, 0)) = 0;
+  vb6_GetControlVisible(vb6_CtrlArr_GetAt(&vb6_arr_cntrPopOut, 0)) = (-1);
+  ```
+  即**把读侧 getter 当成了左值**。分布：Eraser 1093/1094/1100/1101、
+  Paintbrush 1257/1258/1264/1265、Pencil 1100/1101/1107/1108、Selections 1808。
+- **根因（读 PD 原文才定死）**：`tests/photodemon/Forms/Toolpanel_Eraser.frm:546/547/564/565`
+  写的是 **`Me.cmdFlyoutLock(0).Visible = False`** —— **Me 限定**，不是裸名。
+  写侧 P7.6（`cgen_assign_stmt_special.inc:448`）只认 `idxExpr.callee` 是
+  `IdentifierExpr`；Me 限定时 callee 是 `MemberAccessExpr` ⇒ 整条不命中 ⇒
+  落普通赋值 ⇒ getter 当左值 ⇒ C2106。
+  **与 b705（读侧）、b714（形参表推断）是同一类漏同步，这是第三条腿。**
+  注意 `cntrPopOut` 是 `PhotoDemon.pdContainer`、`cmdFlyoutLock` 是
+  `PhotoDemon.pdButtonToolbox`，都是 **UC 控件数组**（且后者嵌在前者里）。
+- 修法：写侧 P7.6 用与读侧 P7.6b **完全相同的判据**把 callee 三种形归一成
+  控件数组名（裸 `IdentifierExpr` / `MemberAccess{MeExpr, 名}` /
+  `MemberAccess{本模块窗体名, 名}`），再走原有 `knownFormControls_` +
+  `getControlPropWriteFn`；`ctrlArrWriteCalleeArgs` 的名字参数改用归一后的
+  `ctrlArrText`（原来是 `arrId.name`）。
+- 夹具 **b715**（x64+x86）：UC 控件数组 `ud` + 内建 Label 数组 `lbl`。
+  Me / 默认实例名 / 裸名三种限定的 `Caption` 写各断言一格，UC 数组 `Visible`
+  写三种形做编译覆盖。去修复版实测 **4 处 C2106**；修复后双架构全过：
+  `B715-A=U2.5 / B=Q / C=R / D=S / E=U2.5`。
+- **夹具设计注意**：窗体只 `Load` 未 `Show` 时 `vb6_GetControlVisible` 答的是
+  真实窗口可见性（恒 0），**`Visible = True` 后读回仍是 0**。所以别拿 Visible
+  读值做断言，用 Caption 这类确定性属性；Visible 写只钉编译形态。
+- **相邻缺陷（本刀未修，另立刀）**：`Me.lbl(0) = "T"`（**默认属性**写 + Me 限定，
+  走 Fix 110b 那条路）发出 `vb6_form_ctrl_x715form_lbl` —— 窗体名被**小写化**，
+  而定义是 `vb6_form_ctrl_X715Form_lbl` ⇒ **LNK2019**。
+  根源在 `formNameOfRefExpr`（`cgen_util_ctrl.cpp:3039`）对 MeExpr 返回
+  `knownFormName_`（小写），Fix 110b 拿它直接拼 `cIdent(scopeFormCA)`。
+  与 C2106 不同类（链接期 vs 编译期），已从 b715 夹具移出以保持本刀聚焦。
+- 提交与验证：dev `05370b63`（双推 origin+github），CI **48053431915**；
+  probe cherry-pick `90530b9a`，整编探针 run **48053477160**。
+  emit 基线 `expectation-check=PASS`，**改写 0**（reused=1312 / recomputed=4）
+  —— 既有夹具无一使用 Me 限定控件数组属性写，所以本刀纯增量。
 
 > AI生成
