@@ -7910,6 +7910,15 @@ $b698Needles = @("B698-E19=77", "B698-E31=88", "B698-E2=0", "B698-UB=7", "B698-U
     "B698-LB2=0", "B698-OOB=9", "B698-DONE")
 Test-Vbp 'b698_ole_2d_safearray' "$Tests\b698_ole_2d_safearray\b698.vbp" $b698Needles
 Test-Vbp 'b698_ole_2d_safearray_x86' "$Tests\b698_ole_2d_safearray\b698.vbp" $b698Needles -Arch "x86"
+# b699: UC 自有 Public 方法的**尾部 Optional 省略** (晚绑定通道). PhotoDemon FormMain_Load:
+#   `For Each eControl In FormMain.Controls: eControl.UpdateAgainstCurrentTheme hostFormhWnd`
+#   对 pdCanvas 的 2 参声明只给 1 个实参 (第 2 个 Optional), `cmdFile(i).AssignTooltip "…"`
+#   对 pdButton 的 3 参声明只给 1~2 个 ⇒ 旧桥按 md->argc == argc 硬比, 一律 438,
+#   整条 FormMain_Load 中止 (冒烟 47943362534)。判据 = 省略位落回声明缺省值。
+$b699Needles = @("B699-TRACK=7/5/def", "B699-TRACK=7/9/def", "B699-TRACK=7/9/xy",
+    "B699-T2=Hi/", "B699-Z=3", "B699-DONE")
+Test-Vbp 'b699_uc_optional_args' "$Tests\b699_uc_optional_args\B699.vbp" $b699Needles
+Test-Vbp 'b699_uc_optional_args_x86' "$Tests\b699_uc_optional_args\B699.vbp" $b699Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

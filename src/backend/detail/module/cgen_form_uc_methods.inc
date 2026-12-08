@@ -316,8 +316,9 @@
         // (ucTreeView: `With ucScrollbar1: .TrackMouseWheelOnHwndStop`)。
         c_.emitLine("    if (!me) return 0;");
         c_.emitLine("    if (argc > 0 && !argv) return 0;");
-        // 逐形参拆箱。Optional 形参: 实参没给到这一位就落 VB6 缺省值。
-        // 引擎已按 md->argc == 形参总数匹配, 所以 argv 一定够长。
+        // 逐形参拆箱。Optional 形参: 实参没给到这一位就落 Empty Variant ——
+        // 引擎 (vb6_UC_OwnMethodCall) 会把缺的尾部实参补成 Empty 再递过来,
+        // 而原生函数体按下面的 `_has_` 标记落回声明缺省值。
         for (int32_t i = 0; i < n; i++) {
             // rev31: 对象形参用 `void*` (原样转发 argv[i] 这个裸指针), 不拆 VARIANT。
             const std::string cT = (types[i] == "object")
@@ -353,14 +354,15 @@
         //     (rev31 同一笔才放开), 也就是说这条路径**从未被合法生成过** ——
         //     不是"改动引起的回归", 是新路径第一次真正跑到 optional 尾参。
         //   修法就是回到全局约定: 所有 `_has_` 追加到末尾, 顺序与形参顺序一致。
-        //   恒为 1 是对的: 引擎已按 md->argc == 形参总数匹配, 走到这里的 optional 位
-        //   是"调用方确实给了值" (缺省时引擎自己补零值并给 0 —— 见 opt_pad 的
-        //   `(i < args.size())` 判据, 那是常规调用点的口径)。
+        //   ⚠ 标记值**不再是常量 1**: 晚绑定调用点可以省略尾部 Optional (VB6 语义,
+        //   见 uc_host.c 的 vb6_UC_OwnMethodCall), 引擎把缺的位置补成 Empty 后仍按
+        //   **原实参个数**递 argc 过来 ⇒ `(argc > i)` 才是"这一位调用方给了没有"。
+        //   常规调用点 (早期绑定) 走的是 cgen 自己的默认值补齐, 不经过本 thunk。
         bool anyOpt = false;
         for (int32_t i = 0; i < n; i++) if (opt[i]) { anyOpt = true; break; }
         if (anyOpt) {
             for (int32_t i = 0; i < n; i++) {
-                if (opt[i]) call += ", 1";
+                if (opt[i]) call += ", (argc > " + std::to_string(i) + ")";
             }
         }
         call += ");";

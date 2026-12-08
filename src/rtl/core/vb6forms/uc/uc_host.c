@@ -866,7 +866,34 @@ int32_t vb6_UC_OwnMethodCall(void* obj, const wchar_t* name, int32_t argc,
          *   下一步探针: 在 `vb6_ucPerspective_CreateFolder` 入口打 `*Folder`
          *   (指针 + `m_FolderId` + `m_ActiveViewId`), 与 `Perspective.m_Folders`
          *   里各 Folder 的同一组值对照, 即可定位是"哪个实例被换掉了"。*/
-        if (md->argc != argc) return 0;   /* 实参个数对不上 ⇒ 不猜, 交回调用方 */
+        /* 账 (UC 方法桥 Optional 缺省刀): 晚绑定调用点拿不到形参表 ——
+           PD 冒烟的 `For Each eControl In Form.Controls: eControl.UpdateAgainstCurrentTheme
+           hostFormhWnd` 只发 1 个实参, 而 pdCanvas.ctl 声明的是
+             `UpdateAgainstCurrentTheme(Optional ByVal hostFormhWnd As Long = 0,
+                                        Optional ByVal forceRefresh As Boolean = False)`
+           (md->argc=2); `cmdFile(i).AssignTooltip "…"` 同理对 pdButton.ctl 的三参声明
+           (两个 Optional) 只发 1~2 个。VB6 允许省略尾部 Optional; cgen 的早期绑定
+           调用点会补默认值 + `_has_`=0, 而这一站以前按 `md->argc == argc` 硬比 ⇒
+           一律不命中 ⇒ 438 (FormMain_Load 被吞)。
+           这里替晚绑定补同一件事: 缺的尾部位置填 Empty Variant 交给 thunk,
+           **argc 保持原值** —— thunk 用 `(argc > i)` 生成 `_has_` 标记, 被省略的位
+           在原生函数体里落回声明缺省值 (cgen_decl_proc.cpp 的
+           `if (!_has_X) X = <default>;`)。实参比声明多仍不猜, 交回调用方。 */
+        if (argc > md->argc) return 0;
+        const void* argvCall[8];
+        vb6_VARIANT  padVals[8];
+        if (argc < md->argc) {
+            if (md->argc > 8) return 0;
+            for (int32_t pi = 0; pi < md->argc; pi++) {
+                if (pi < argc && argv) {
+                    argvCall[pi] = argv[pi];
+                } else {
+                    vb6_ho_setVariantEmpty(&padVals[pi]);
+                    argvCall[pi] = &padVals[pi];
+                }
+            }
+            argv = argvCall;
+        }
         /* 账 #178: **容器→控件的每一次进入都必须先把该控件的宿主上下文换进来。**
          * VB6 里控件代码不知道自己是被谁调的: UserControl.ScaleMode / .ScaleWidth /
          * .hDC / .Font / TextWidth 这些宿主成员读的是"当前控件"的状态。本文件里

@@ -1,0 +1,6 @@
+Type=Exe
+Name="B699"
+UserControl=B699Widget.ctl
+Form=B699Form.frm
+Module=Mod699; Mod699.bas
+Startup="Sub Main"
