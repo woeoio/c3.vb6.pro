@@ -9244,4 +9244,109 @@ PDMain_Main → form_load_FormMain → FormMain_Form_Load
 
 **收尾待办**：回退 probe 分支上的 `[C3_DBG_B718]` 探针（连同既有探针）。
 
+---
+
+## 第十八刀 b719：`Set <UDT 项目类对象字段> = Nothing` 不许走 Variant 容器路
+
+> 承接 b718 冒烟的新缺口：`pdDIB_CreateBlank` 的 AV read `0x49`。本刀定位到行、
+> 最小夹具坐实、修复闭环。**与 b717/b718 无关，是存量发码缺陷**，只是拆掉早退后
+> 首次跑到这条路径（启动期 UITheme 对话框）。
+
+### 一、根因（证据链完整）
+
+**语义层与 C 侧的类型落差**：`As <项目类>` 的 UDT 成员在语义层记成
+`mi.type = Variant`（类名存 `typeRefName`），C 侧却是 `vb6_cls_X*` typed 指针槽。
+Set-RHS 站（`cgen_setlet_set_rhs.inc:88-107`，ai/022 B08f-1 D37）早已按
+`udtFieldCTypeOfTarget` 否决 `vb6_cls_*`；**Set-Nothing 站漏了同款守卫**：
+`cgen_setlet_set_prop.inc` §11.275 UDT 分支只问 `inferUdtFieldVb6Type == Variant`
+就发 `vb6_VariantSetNothing(&typed槽)`。
+
+**`vb6_VariantSetNothing`（vb6rtl.c:736）对指针槽的三重破坏**：
+1. `v->vt = vb6_vtDispatch`（**=9**，vb6rtl_variant.h:25）写槽首 2 字节
+   ⇒ fresh NULL 槽变成 `0x00000009`；
+2. `v->pdispVal = NULL` 写槽 +8 ⇒ 踩坏相邻字段；
+3. `VariantClear` 把活指针低 word 当 vt ⇒ 误释放风险。
+
+**PD 现场因果链**（`tests/photodemon/Controls/pdButtonStrip.ctl`）：
+
+```
+AddItem:570      Set .btImages = Nothing   (btImages As pdDIB, fresh NULL 槽)
+                   ⇒ btImages=9, btImageHeight 被踩
+AssignImageToItem:594  If btImages Is Nothing Then Set ... = New pdDIB
+                   ⇒ 9≠NULL, 跳过 New
+:597             .btImages.CreateBlank ...
+                   ⇒ me=9, 首条实质语句读 me->m_dibWidth (偏移 0x40)
+                   ⇒ 9+0x40=0x49 ⇒ AV read 0x49
+```
+
+与崩溃头逐字吻合：`eax=0x9`（me）、`av read target=0x49`。
+`vb6_cls_pdDIB` 布局（b717 emit dump :50058）：`m_dibWidth` 恰在 `0x40`
+（`m_dibHeader` 0x18 起 40 字节）。此前「NULL-me」假设被否（NULL 应读 0x40），
+**9 这个值本身就是 vtDispatch 的签名**。
+
+发码病灶（b718 版编译器对 PD 的发码，emit dump :313322）：
+
+```c
+vb6_VariantSetNothing(&_vb6_with_1->btImages  /* udt objfield vb6_cls_pdDIB* */);
+```
+
+注释里明明写着 `udt objfield vb6_cls_pdDIB*`，却仍走了 Variant 路。
+
+### 二、修法（单一权威，不新开表）
+
+`cgen_setlet_set_prop.inc` §11.275 UDT 分支补 D37 同款否决，问**同两位既有主人**：
+
+| 问句 | 主人 | typed 槽判据 |
+|---|---|---|
+| 字段真实 C 类型 | `udtFieldCTypeOfTarget` | `vb6_cls_*` 前缀 ⇒ 工程类槽 |
+| 声明名解析 C 类型 | `udtFieldTypeRefNameOfTarget` + `cTypeForDeclaredTypeName` | 非 `vb6_VARIANT` ⇒ 接口/COM 槽 |
+
+typed 槽落空走既有腿③（`emitClassSlotRefSet`：存旧 → 清槽 → Release）。
+**不改 `inferUdtFieldVb6Type` 本体**（另有实参打包/Let 语义消费者，D37 已论证）。
+真 Variant 成员（§11.275 P323 A9）行为逐字不变。
+
+修后四形发码（夹具实测）：裸变量 / With / UDT 数组元素全部腿③，
+数组元素经 `__clsaddr` 落地址一次；`ve.v`（真 Variant）仍是 `vb6_VariantSetNothing`。
+
+### 三、夹具与验证
+
+`tests/b719_udt_setnothing/`（ModB719.bas + ClsB719.cls + b719.vbp），15 格：
+裸变量 fresh 槽 / 活对象放手 / With 块 / UDT 数组元素 / **PD 同形闸**
+（`Is Nothing` → `New` → 方法调用）/ 真 Variant 对照（VT=9 保持）/ 相邻 Long 哨兵。
+
+- **x64 / x86 真编真跑全绿**，15 格全中，两架构输出逐字一致。
+- **去修复版实测变红**（修前采集）：发码 4 处 `vb6_VariantSetNothing(&typed槽)`；
+  运行期 `B719-NULL=False`、哨兵 W/H 被踩成 0、随后 `0xC0000005`。
+- **邻近档回归**：b303（§11.275 本尊）/ b304 / b717 / b718 双夹具，
+  x64/x86 共 10 档全绿（`.temp/b719_reg.ps1`，REG_FAIL=0）。
+- 已登记 `tests/run_tests.ps1`（b718 之后）：2 条 `Test-Vbp` + `Test-EmitcShape`
+  （腿③形状 + 真 Variant 保持）+ `Test-EmitcAbsent`（三处病灶缺席）。
+
+**判据方法论对照 b718**：本刀**运行期就是主判据**（槽=9 可直接观测：
+`Is Nothing=False` + 哨兵被踩 + AV），形状断言只作确定性补强。
+b718 的教训（ABI 类缺陷运行期可能假绿）不意味着所有刀都要形状主判——
+**先验证负例真能红，再定判据层**，这一条两刀通用。
+
+### 四、提交与 GA（结果待回读）
+
+| 用途 | run | 分支 | 状态 |
+|---|---|---|---|
+| dev CI（含 `[bless-emit]`） | `48165913612` | dev @ `f02dd558` | 进行中 |
+| 整编 + 冒烟 | `48165999301` | probe @ `d3c57197` | 进行中 |
+
+提交 `f02dd558` 已双推 origin/github；probe cherry-pick `d3c57197` 已推 github。
+emit 基线走 `[bless-emit]` 自动登记（全语料 `Set <UDT 对象字段> = Nothing` 站点改写）。
+按 b718 流程教训：登记提交落地后须 `gh workflow run ci.yml --ref dev` 补跑一次才算绿。
+
+**冒烟验收判据**：`C3_HOST_438` 保持 0；`pdDIB_CreateBlank` 的 AV read 0x49 消失；
+启动前进到下一个缺口（或跑得更远）。
+
+### 挂账（沿袭 b718，未修）
+
+- probe 分支 `[C3_DBG_B718]` 探针未回退（b719 冒烟仍带着，只产 DBG 行不改行为）。
+- 含类模块工程 x86 链 msvcrt 的 `__except_handler4_common`（b719 夹具类模块无
+  On Error/Declare，两架构都过，与 b718q 同形——该挂账的触发条件比「含类必炸」更窄，
+  待另刀坐实）。
+- `Show` modal 实参被宿主模型丢掉；`Me.lbl(0)` 小写控件名 LNK2019。
+
 > AI生成
