@@ -8009,6 +8009,21 @@ $b716Needles = @("B716-A=start", "B716-B=shown", "B716-C=refreshed", "B716-D=mes
     "B716-I=N2", "B716-J=N2", "B716-K=hidden", "B716-DONE")
 Test-Vbp 'b716_form_show_method' "$Tests\b716_form_show_method\B716.vbp" $b716Needles
 Test-Vbp 'b716_form_show_method_x86' "$Tests\b716_form_show_method\B716.vbp" $b716Needles -Arch "x86"
+# b717: **标量返回**的公有 UC Function 必须进 ucMethods 表 (retBox=4)。
+#   收集闸门是正向名单 (Variant / 工程类 / Object档 / Enum), 意图是排除数组与 UDT,
+#   却顺手把普通标量也挡在表外 ⇒ 晚绑定读它必 438; 而同一枚 UC 的 Sub 在表里
+#   ⇒ 写侧通、读侧断。早期绑定 (裸名/控件数组) 走真函数调用一直是好的,
+#   原生 thunk 也一直都在 —— 缺的只是按名桥登记。
+#   PhotoDemon 现场: pdButtonToolbox.ctl:504 GetWidth() As Long,
+#   Toolbar_ToolSelect.frm:898 经 `Dim targetObject As Object` 读它 (b716 冒烟的唯一阻塞)。
+#   VTB/VTT 两格钉装箱档位: Boolean 原生 int16_t、Date 原生 double,
+#   _Generic 按原生 C 类型选档会给 VT_I2(2)/VT_R8(5), 必须显式点名 ⇒ 11 / 7。
+#   CALL 一格钉 Sub 走 Call 站不受影响。b679 夹具当年明确挂起的正是这一档。
+$b717Needles = @("B717-A=start", "B717-W=120", "B717-N=7", "B717-R=1.5", "B717-D=2.25",
+    "B717-B=True", "B717-S=hello", "B717-Y=9",
+    "B717-VTB=11", "B717-VTT=7", "B717-VTW=3", "B717-CALL=ok", "B717-DONE")
+Test-Vbp 'b717_uc_scalar_ret' "$Tests\b717_uc_scalar_ret\b717.vbp" $b717Needles
+Test-Vbp 'b717_uc_scalar_ret_x86' "$Tests\b717_uc_scalar_ret\b717.vbp" $b717Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

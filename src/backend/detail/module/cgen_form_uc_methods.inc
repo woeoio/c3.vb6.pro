@@ -47,6 +47,10 @@
         // G3: 返回槽的装箱形态 (0=原生就返回 vb6_VARIANT, 原样搬; 1=原生返回工程类
         // 裸实例指针; 2=原生返回 void* 的 COM 对象)。判据见下面 pick 段那格注释。
         int32_t     retBox = 0;
+        // b717: retBox==4（标量返回）时的 VB6 标量类型名。必须存**VB 名**而不是
+        // 从原生 C 类型反查：Boolean 与 Integer 的原生都是 int16_t，反查分不开，
+        // 而 Boolean 装箱必须走 vb6_VariantBool（_Generic 会挑成 VT_I2）。
+        std::string retVb;
         std::vector<std::string> paramVb;                     // 每形参的 VB6 标量类型名
         std::vector<std::string> paramC;                      // 每形参的 C 拆箱表达式类型
         std::vector<bool> byRef;                              // 每形参是否 ByRef (ucTreeView)
@@ -161,13 +165,25 @@
                就不是 Variant。实测（本仓夹具）：`Public Function Self() As B678Ret` 根本
                不在 ucMethods 表里 ⇒ 晚绑定调它一律 438；PhotoDemon 的
                `GetZoomDropDownReference() As pdDropDown` 就是这一形。
-               现在改成**正向名单**，只放行三类（它们装箱后都能交给 IDispatch 槽）：
+               现在改成**正向名单**，只放行以下几类：
                  ① 无显式返回类型 / As Variant（retBox=0，旧行为）；
                  ② `As <工程类 / 工程内 UC>`（retBox=1，projectClassNameOf 认得）；
-                 ③ `As Object` / `As Picture` / `As StdPicture` / `As Control`（retBox=2）。
-               其余一律不发 —— 尤其**数组返回**（原生是 vb6_SafeArray1D*，塞进
+                 ③ `As Object` / `As Picture` / `As StdPicture` / `As Control`（retBox=2）；
+                 ④ `As <Enum>`（retBox=3，b695）；
+                 ⑤ `As <标量>`（retBox=4，b717）—— vbScalarOfName 认的那九个。
+               仍不发 —— 尤其**数组返回**（原生是 vb6_SafeArray1D*，塞进
                vb6_VariantObject 就是 C2440；实测 ucSlider_2022 / Charts2020 两份夹具
-               各出两处）与 UDT 返回（原生是结构体值，同理）。 */
+               各出两处）与 UDT 返回（原生是结构体值，同理）；Currency 也不在
+               vbScalarOfName 表内（结构体，另有 ×10000 铁律那条路）。
+
+               ── b717：标量返回为什么以前进不来、现在必须进来 ──
+               旧版这份正向名单的意图是排除「数组 / UDT」，却顺手把**普通标量**也排掉了。
+               真实现场：PD pdButtonToolbox.ctl:504 `Public Function GetWidth() As Long`，
+               Toolbar_ToolSelect.frm:898 把它赋给 `Dim targetObject As Object` 再读
+               ⇒ 晚绑定 ⇒ 查宿主方法表 ⇒ 表里没这一项 ⇒ 438。
+               同一枚 UC 的 SetWidth（Sub，无返回类型）却在表里 ⇒ 写侧通、读侧断。
+               而早期绑定（裸名 / 控件数组）走真函数调用，一直是好的 ——
+               所以这不是「标量函数没实现」：原生 thunk 一直都在，只缺按名桥登记。 */
             if (isFnPick && ps->type != Vb6Type::Variant) {
                 const std::string retGateName = ps->variableTypeName;
                 const std::string retLower = Symbol::toLower(retGateName);
@@ -185,7 +201,11 @@
                     ? nullptr : lookupTypeSymbol(retGateName);
                 const bool enumRet =
                     retEnumSym && retEnumSym->kind == SymbolKind::EnumType;
-                if (!objectishRet && projectClassNameOf(retGateName).empty() && !enumRet)
+                // b717 标量返回 (retBox=4): 判据复用本文件既有的 vbScalarOfName,
+                // 与 props 侧同口径, 不另立名单。数组返回上面已拦。
+                const bool scalarRet = !vbScalarOfName(retLower).empty();
+                if (!objectishRet && projectClassNameOf(retGateName).empty() && !enumRet
+                    && !scalarRet)
                     continue;
             }
             // G3 (PD C2440 家族第四处): 返回类型的判定**必须与原生函数的 C 签名同源**。
@@ -211,6 +231,7 @@
             //   会把类结构体地址当 IDispatch 塞进 pdispVal ⇒ 之后按 vtable 解引用 0xC0000005
             //   (「假对象」, 见 vb6rtl_variant.h:290 那段)。
             int32_t retBox = 0;
+            std::string retVb717;
             if (isFnPick) {
                 const std::string retName = ps->variableTypeName;
                 const std::string retLower = Symbol::toLower(retName);
@@ -218,6 +239,12 @@
                     retBox = 0;                                  // 原生就返回 vb6_VARIANT
                 } else if (!projectClassNameOf(retName).empty()) {
                     retBox = 1;                                  // vb6_cls_<X>* —— 工程实例
+                } else if (!vbScalarOfName(retLower).empty()) {
+                    // b717: 标量返回。判据复用本文件既有的 vbScalarOfName (与 props 侧
+                    // 同口径), 不另立名单 —— 它认哪九个这里就放哪九个; Currency/UDT
+                    // 天然不在表内, 无需额外排除。
+                    retBox = 4;
+                    retVb717 = vbScalarOfName(retLower);
                 } else {
                     // 枚举返回: 原生是 int32_t (mapTypeRef: enum → int32_t), 不是 void*,
                     // 单独一档 (见上面收集判据处注释)。
@@ -277,6 +304,7 @@
             if (!ok) continue;
             pick.fn = "vb6_" + ctl + "_ucMeth_" + cIdent(ps->name);
             pick.retBox = retBox;
+            pick.retVb = retVb717;
             // 记下 Optional 位（缺省时按 VB6 默认值补）→ 编码进 thunk 名后缀不便,
             // 改为把 optional 位写成函数尾叁 `_has_<形参>` 的显式 if（见下）。
             for (size_t i = 0; i < isOpt.size(); i++) {
@@ -395,6 +423,24 @@
                     default (vb6_VariantObject) —— 后者会把整数当 IDispatch。 */
                 c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromValue((int32_t)"
                             + call.substr(0, call.size() - 1) + ");");
+            } else if (m.retBox == 4) {
+                /* b717 标量返回: 装箱一律交 vb6_VariantFromValue 的 _Generic
+                   (vb6rtl_variant.h) —— 那是值→Variant 的**单一权威**, 这里不另抄映射。
+                   只有两型必须显式点名, 因为 _Generic 按**原生 C 类型**选档、会挑错:
+                     Boolean 原生 int16_t ⇒ 落 short 档 ⇒ VT_I2, 而 VB6 要 VT_BOOL;
+                     Date    原生 double  ⇒ 落 double 档 ⇒ VT_R8, 而 VB6 要 VT_DATE。
+                   其余 (Integer/Long/LongPtr/Byte/Single/Double/String) _Generic 挑得对。 */
+                const std::string inner717 = call.substr(0, call.size() - 1);
+                if (m.retVb == "boolean") {
+                    c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantBool((int16_t)"
+                                + inner717 + ");");
+                } else if (m.retVb == "date") {
+                    c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantDate((double)"
+                                + inner717 + ");");
+                } else {
+                    c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromValue("
+                                + inner717 + ");");
+                }
             } else {
                 c_.emitLine("    vb6_VARIANT retMeth = " + call);
             }
