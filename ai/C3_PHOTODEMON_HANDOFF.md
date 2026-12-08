@@ -8947,4 +8947,105 @@ ConWrite → free）。
   根源 `formNameOfRefExpr`（`cgen_util_ctrl.cpp:3039`）对 MeExpr 返回小写
   `knownFormName_`。PD 未触发，不阻塞整编。详见第十四刀那一节。
 
+---
+
+## 第十六刀 b717：标量返回的公有 UC Function 进 ucMethods 表（retBox=4）
+
+**提交** `48a21eec`（双推 origin + github）；probe cherry-pick `4176724e`。
+
+### 根因（钉到行，无需探针）
+
+`src/backend/detail/module/cgen_form_uc_methods.inc` 的**收集闸门**是一份正向名单：
+
+| 档 | 返回类型 | retBox | 旧状态 |
+|---|---|---|---|
+| ① | 无显式类型 / `As Variant` | 0 | 放行 |
+| ② | `As <工程类 / 工程内 UC>` | 1 | 放行 |
+| ③ | `As Object/Picture/StdPicture/Control` | 2 | 放行 |
+| ④ | `As <Enum>` | 3 | 放行（b695） |
+| — | **其余一律 `continue`** | — | **标量返回全被挡在表外** |
+
+注释写的意图是排除**数组返回**与 **UDT 返回**，但正向名单顺手把普通标量也排掉了。
+`Public Function GetWidth() As Long` ⇒ 非 Variant、非工程类、非 Object 档、非 Enum
+⇒ `continue` ⇒ 不进 `ucMethods` ⇒ 晚绑定读它必 438。
+
+**这不是「标量函数没实现」**：原生 thunk `vb6_pdButtonToolbox_GetWidth` 一直都在
+（旧 dump `:318514`），早期绑定（裸名 / 控件数组）走真函数调用也一直是好的
+（`:992413`）。缺的只是**按名桥登记**。同一枚 UC 的 `SetWidth`（Sub，无返回类型）
+在表里 ⇒ **写侧通、读侧断**。
+
+`b679_uc_value_fn/X679Uc.ctl:22` 当年白纸黑字挂起的就是这一档：
+「返回标量/字符串/日期的仍不桥（需按值拆箱，属另一档，本夹具不钉）」。
+
+### 修法
+
+1. **闸门**加 `scalarRet` 判据：`!vbScalarOfName(retLower).empty()`。
+   复用本文件既有的 `vbScalarOfName`（与 props 侧同口径），**不另立名单** ——
+   它认哪九个这里就放哪九个（boolean/integer/long/longptr/byte/single/double/date/string）。
+   Currency / UDT 天然不在表内（Currency 是结构体，另有 ×10000 铁律那条路）；
+   数组返回上面 `ps->isArray || ps->dimCount > 0` 已拦。
+2. **新增 `retBox=4`**，并在 `UcMethPick` 存 `retVb`（VB 标量类型名）。
+   ⚠ 必须存 **VB 名**而不是从原生 C 类型反查：Boolean 与 Integer 的原生都是
+   `int16_t`，`vbScalarOfType` 反查分不开。
+3. **装箱**一律交 `vb6_VariantFromValue` 的 `_Generic`（`vb6rtl_variant.h:371`，
+   值→Variant 的**单一权威**），只有两型显式点名：
+
+   | 型 | 原生 C | `_Generic` 会挑 | VB6 要 | 出口 |
+   |---|---|---|---|---|
+   | Boolean | `int16_t` | short ⇒ VT_I2(2) | VT_BOOL(11) | `vb6_VariantBool` |
+   | Date | `double` | double ⇒ VT_R8(5) | VT_DATE(7) | `vb6_VariantDate` |
+
+   其余（Integer/Long/LongPtr/Byte/Single/Double/String）`_Generic` 挑得对。
+
+### 验证
+
+- 夹具 `tests/b717_uc_scalar_ret/`（b717.vbp / X717Form.frm / X717Uc.ctl / ModX717.bas），
+  **13 格**，从 b679 克隆结构。模块侧 `Dim o As Object` + `Set o = X717Form.uc(0)`
+  与 PD `Toolbar_ToolSelect.frm:879/886/898` 同形。
+  ```
+  B717-A=start / W=120 / N=7 / R=1.5 / D=2.25 / B=True / S=hello / Y=9
+  / VTB=11 / VTT=7 / VTW=3 / CALL=ok / DONE
+  ```
+  VTB/VTT 两格专钉装箱档位（防上面那两个陷阱），CALL 一格钉 Sub 走 Call 站不受影响。
+- **x64 / x86 输出逐字一致**，stderr 长度 0，exit 0。
+- **去修复版实测变红**：`git stash` 单文件 → build → 编译运行 ⇒ `EXIT=438`，
+  只到 `B717-A=start`，
+  `[C3_HOST_438 #1] site=GetProp name="GetWidth" cls=VB6_UserControlHost parent=VB6_Form_X717Form`
+  —— 与 PD 现场逐字同型。已 pop + rebuild 恢复。
+- **邻近档无回归**：b679（`B679-V=7 / SELF-V=7 / DONE`）、b695（`B695-TYPE=7 / DONE`）均 exit 0。
+- **四道哨兵 PASS**：`check_rtl_proto_arity`（1905 对签名）、`check_uc_default_member`、
+  `check_uc_instance_exit`、`check_g4_receiver_class_gate`。
+- 已登记 `tests/run_tests.ps1`（b716 之后，`$b717Needles` + 两条 Test-Vbp）。
+
+### ⚠ 本地 emit 基线未跑完（内存不足）
+
+本刀**预期改写 > 0**（语料里每个带标量返回公有 Function 的 UC 都会新增桥 thunk 与表行；
+PD 的 GetWidth/GetHeight/GetLeft/GetTop 在几十个 .ctl 里重复），与 b716 的「改写 0」不同。
+本地 `emit_manifest.ps1` 与 PD `--emit-c` 并发跑到一半 PowerShell OOM 退出，
+`emit-manifest.expected.txt` **未被写坏**（git status 已确认）。
+⇒ 改由 **CI + GA emit probe** 验证，回读后需**逐份归因改写面**。
+
+### 本轮 GA / CI
+
+| 用途 | run | 分支 |
+|---|---|---|
+| dev CI | `48072954746` | dev @ `48a21eec` |
+| emit probe（全量 C dump） | `48073009858` | probe @ `4176724e` |
+| 整编 + 冒烟 | `48073016978` | probe @ `4176724e` |
+
+**验收点**：emit probe 的 `emit.out` 里 `vb6_pdButtonToolbox_ucMethods[]` 应从 **10 项**
+变为含 `GetWidth/GetHeight/GetLeft/GetTop`；冒烟 `pd_smoke.err` 的 `C3_HOST_438`
+应不再是 `name="GetWidth"`。若仍红，按新错误再立刀。
+
+### 踩坑记（本轮新增，务必看）
+
+**`multiedit` 批量编辑匹配到了与 HEAD 不同的文本，连改坏两处**：
+把既有的枚举发射行 `c_.emitLine(...)` 换成了不存在的 `code += ...`，
+并把 pick 段的 `if (isFnPick) { const std::string retName = ps->variableTypeName; ... }`
+整段换成了臆造的 `ps->retType` 形态 ⇒ C2065 `code` / `retName` 未声明。
+**处置**：`git show HEAD:<file>` 取回真实原文再重写，最后 `git diff` 逐行核对
+「只有新增、无删除」才继续。
+⇒ **教训**：改既有 `.inc` 前先用 `git show HEAD:` 或 Read 确认当前真实文本；
+批量编辑后**必须看完整 diff**，不能只看构建是否通过。
+
 > AI生成
