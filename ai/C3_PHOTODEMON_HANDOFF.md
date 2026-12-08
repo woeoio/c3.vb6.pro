@@ -8590,8 +8590,59 @@ ConWrite → free）。
   （退出码 438）；修复后双架构全过；b655/b659 回归全过。
 - 下一刀：重跑冒烟，看 `UpdateMainLayout` 之后是否还有红。
 
+### 第十三刀：Me 限定控件数组**方法调用**的形参表推断（2026-12-08）
 
+- 起因：本地整编 PhotoDemon 内存不够，且 `pd_smoke.yml` 的 build step 是
+  `continue-on-error: true`、失败时不传完整输出，b713 的 `BUILD_EXIT=1` 无从定位。
+  新建两条 GA 探针（probe 工作树 `.temp/probe_smoke16`，推 `github`）：
+  - `.github/workflows/pd_build_probe.yml`（`d2cb9987`，补日志路径 `0c2e9960`）：
+    x86 vcvars + `Start-Process` 重定向整编，记 meta，失败 grep 后 `throw`
+    （**无 continue-on-error**），`if: always()` 上传 artifact。
+    **必须上传 `.build/pd_full/c3-error.log`** —— `pd_build.err` 只有一句
+    "编译失败 (exit code 2)"，真正的 cl 诊断全在这个 17MB 的日志里。
+  - `.github/workflows/pd_emit_probe.yml`（`cc72f8b9`）：只跑 `--emit-c`（不 cl，
+    内存压力小），`if: always()` 上传。run **48030770742** 成功（3m28s）。
+    注意 `EMIT_C_COUNT=0`（`%TEMP%\C3C` 拷贝没命中），但 **`emit.out` 是 56MB
+    全量 dump，直接 grep 它即可**。
+- b713 失败**不是 OOM**：`BUILD_SECONDS=367.5`（跑了 6 分钟才失败）、`STDERR_LINES=7765`。
+  两类 cl 错误：
+  | 错误 | 位置 | 性质 |
+  |---|---|---|
+  | C2197 `vb6_pdDropDown_AddItem` 参数太多 | `toolpanel_Crop.c` 2500/2502 等 4 处 | 本刀 |
+  | C2106 `'=': left operand must be l-value` | Eraser/Paintbrush/Pencil/Selections 共 13 处 | **写侧，未修** |
+- 根因：emit 证据 —— Crop 的 `ddGuides`（裸名）AddItem 正常 **9 实参**；
+  `Me.ddPreset(idxDropdown).AddItem` 生成 **11 实参**，`_has_` 序列错位成
+  `-1,1,1,1,0,0`（应 `1,1,1,0`）。链路：`cgen_call.cpp` Fix 254 →
+  `tryAdoptReceiverClassParams` → **`inferCallReceiverClassForParams`
+  （`cgen_util_classtype.cpp:44`）只认裸名控件数组**（`callee` 是 `IdentifierExpr`）。
+  `Me.Arr(i)` 的 callee 是 `MemberAccessExpr` ⇒ 取不到数组名 ⇒ 返回 "" ⇒
+  类感知形参表采纳失败 ⇒ 落 class-unaware `lookupModule("AddItem")` 兜底 ⇒
+  命中跨类同名方法 ⇒ 形参表错 ⇒ 多补/少补 Optional 与 `_has_`。
+  **第十二刀（b705）只打通了读侧发码出口（P7.6b），这条形参表类推断路径没同步。**
+- 修法：`inferCallReceiverClassForParams` 把 `recvNameNode` 指针逻辑改成
+  `std::string recvLower`，在 `IndexOrCallExpr` 分支新增 `MemberAccessExpr` 支，
+  用与 b705 P7.6b **同一判据**（`knownControlArrays_` 命中 + base 是 `MeExpr`
+  或 lower 为 `"me"`/`moduleName_`）取 `qa.memberName` 作数组名查
+  `knownUserControlCtrlVars_`。`check_g4_receiver_class_gate.ps1` PASS。
+- 夹具 **b714**（x64+x86）：从 b705 结构克隆而来，UC 方法改成 PD 的
+  `AddItem(String, Optional Long, Optional Boolean, Optional Long)` 形态；
+  另加一个**同名少参** `B714OtherUc.AddItem(String)`，且它在 `.vbp` 中
+  **排在前面** —— 这样 class-unaware 兜底才会错选它。
+  去修复版实测 `X714Form.c(143/154) error C2198`（兜底按 1 形参裁剪实参；
+  PD 那边因错选的类形参更多而表现为 C2197，**同源**）；修复后双架构全过：
+  `B714-A=y/2/0/99`、`B714-D=x/-1/-1/0`（VB6 `True=-1`）、`B714-F=z/3/0/0`。
+- **夹具踩坑（重要）**：手写 `.frm`/`.ctl` 时若 UC 块带 `ScaleHeight/ScaleWidth`、
+  或控件属性顺序与 b705 不同，实例创建会失败并在首次成员调用时
+  `0xC0000005`。**这不是编译器缺陷** —— 一度误判成 "ByVal String 运行期 AV"，
+  用「复制 b705 结构再改名」重建后 String+Optional 形态运行完全正常。
+  新夹具一律从既有可运行夹具克隆结构，别手写。
+  另注：`Set-Content -Encoding ASCII` 会把中文注释写成 `?`，夹具一律用 UTF-8 写。
+- 下一刀：**C2106 写侧**。`X705Form.lbl(0).Caption = "Q"` 会生成非法左值
+  `vb6_GetControlText(...) = ...`；需在 `src/backend/detail/stmt/cgen_assign_stmt_special.inc`
+  / `cgen_assign_prop_write.inc` 加与读侧对应的限定名归一。这是 PD 整编的另一道关。
+- 提交与验证：dev `d8c9aa0c`（双推 origin+github），CI **48045437291**；
+  probe cherry-pick `b898faa9`，整编探针 run **48045495412**。
+  emit 基线 `expectation-check=PASS`，**改写 0 / 新增 2** —— 本刀不动任何既有
+  夹具的发码，纯增量。另：第十二刀（b705）的 dev CI **48009263832 已 success**。
 
-
-
-
+> AI生成
