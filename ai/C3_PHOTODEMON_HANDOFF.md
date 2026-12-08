@@ -9686,4 +9686,51 @@ ALIVE_AT_120S=True   WINDOW_COUNT=7   KILLED=taskkill /T /F
 - 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
 - `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
 
+### 九、补记：修 D 的功能性佐证、首启闸门、以及一个提交信息坑
+
+**修 D 不是装饰性修复（PD 源码佐证）**：`DialogManager.bas:597-622` 的 `PromptUITheme`
+在 `dialog_UITheme.ShowDialog`（内部即 `Interface.bas:1246` 那句模态 Show）**返回之后立刻**
+读 `PromptUITheme = dialog_UITheme.DialogResult`（:617）并 `GetNewSettings`（:620）、
+`Unload`（:621）。修 D 之前 Show 静默变非模态 ⇒ 这几行会在**用户应答之前**就读结果、
+取设置、卸窗体 ⇒ 读到空 DialogResult 与旧设置（功能性错，不崩）。
+修 D 之后 Show 真阻塞，这几行的时序才与 VB6 原版一致。
+
+**那扇对话框是 PD 原版的首启提示，不是缺陷**：`MainWindow.frm:2234`
+```vb
+If (Not UserPrefs.GetPref_Boolean("Themes", "HasSeenThemeDialog", False)) Then Dialogs.PromptUITheme
+```
+闸门是 `HasSeenThemeDialog` 偏好。GA 每次都是全新工作区、无偏好文件 ⇒ 必然弹窗，
+与原版 PhotoDemon 首次运行行为一致。**所以 b720 之后「停在对话框」是正确终点，不是新病灶。**
+
+**要继续往启动深处走，两条路（范围待拍板，未动手）**：
+1. **预置偏好**：冒烟前把 `HasSeenThemeDialog=True` 写进 PD 的偏好文件（等价于「老用户再次启动」），
+   启动期直接跳过提示。改动只在冒烟脚本/资产侧，不碰编译器。
+2. **让冒烟应答对话框**：采样到 `VB6_Form_dialog_UITheme` 后送 OK/关闭（或 `WM_CLOSE`），
+   把模态路径整条走通再往下采样。能顺带验 `DialogResult` 回读与 `GetNewSettings` 时序，
+   取证价值更高，但要给冒烟加一段窗口交互逻辑。
+
+**提交信息坑（本轮新踩，已记）**：文档提交 `a2f7f5af` 的说明里为了交代纪律，
+**原样引用了 `[skip ci]` 这个字面量** ⇒ GitHub 全文扫描提交信息，据此**跳过了 push 触发的 CI**。
+处置：不改写已推历史，按 `ci.yml:16` 自己记的办法手动补跑
+`gh workflow run ci.yml --ref dev`（workflow_dispatch 不受 paths/跳过标记限制）。
+⇒ **以后要在提交信息里谈这个标记，写成「跳过标记」，不要写出方括号原形。**
+
+### 十、b720 闭环读数（权威，两枚 run 均 23/23 全绿）
+
+| run | 树 | 触发 | 结果 |
+|---|---|---|---|
+| `48186495962` | `3877295b`（b720 代码） | push | 22/23；唯一红 = compile #1 的 manifest_coverage K1（检出早于 bless，时序所致） |
+| `48188754291` | `ddeefe1a`（CI 自动登记） | workflow_dispatch | **23/23 success** |
+| `48189347071` | `a2f7f5af`（文档+归因，HEAD） | workflow_dispatch（手动补跑） | **23/23 success** |
+
+- `Emit manifest (shape oracle)`、`Tests (compile #1)`（含 manifest_coverage）、`Tests (gui)`、
+  `Tests (vbp #4/#5)` 在 HEAD 那枚全部 success ⇒ **K1 红点确认纯属时序，登记后消失**。
+- 本机静态复核同口径：`OK check_manifest_coverage: K1..K3
+  (inputs=1328 [.vbp=553 .bas=775], registered=1328, sets equal)`。
+- PD 冒烟 `48186646307` success：`ALIVE_AT_120S=True`、7 扇窗、模态对话框可见、零崩溃零 438。
+- 提交链：`3877295b`（代码）→ `ddeefe1a`（CI 登记）→ `a2f7f5af`（文档+归因）→ 本枚（GA 终值补记）。
+  两远端 origin/github 与本机 HEAD 同点。
+- **第十九刀 b720 至此闭环**：修复 + 夹具 + 双架构 + 去修复版各自变红 + 邻近档 16/16 +
+  基线登记归因 + CI 全绿 + PD 冒烟前进 + 文档双推。
+
 > AI生成
