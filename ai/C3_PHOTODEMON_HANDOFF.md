@@ -8688,4 +8688,29 @@ ConWrite → free）。
   emit 基线 `expectation-check=PASS`，**改写 0**（reused=1312 / recomputed=4）
   —— 既有夹具无一使用 Me 限定控件数组属性写，所以本刀纯增量。
 
+### 里程碑：PhotoDemon **首次整编通过**（2026-12-08）
+
+- 整编探针 **48053477160**（probe `90530b9a` = b714 + b715）**全绿**，
+  dev CI **48053431915** 亦 success。产物回读（用户下载解压到桌面 `.build`）：
+  ```
+  BUILD_EXIT=0   BUILD_SECONDS=270.9   EXE_EXISTS=True   EXE_BYTES=13164544
+  error C=0      error LNK=0          fatal=0             warning C=0
+  C2197=0        C2198=0              C2106=0
+  ```
+  `pd_build.err` 的 7760 行全是 `C3: TIMING …` 与 CoClass identity minting 信息，
+  无一条诊断。**PhotoDemon.exe 13.16 MB 首次产出。**
+- 通关路径回顾（三条腿同一类漏同步，逐条补齐）：
+  | 刀 | 腿 | 症状 |
+  |---|---|---|
+  | b705 | 读侧发码出口 P7.6b | 运行期 438 |
+  | b714 | 形参表类推断 | cl C2197 / C2198 |
+  | b715 | **写侧赋值 P7.6** | cl C2106 |
+  三处都只认裸名控件数组，Me / 默认实例名限定 (`Me.Arr(i).Member`) 的 callee 是
+  `MemberAccessExpr` 而漏掉。**以后遇到控件数组相关缺口，先查这三条腿是否都归一了。**
+- 下一步：冒烟 **48057202169**（`pd_smoke.yml`，probe 分支带 DBG 探针），
+  看启动期能走到哪。此前 b713 冒烟最后红在 `FormMain_Load #438`（已由 b705 修掉），
+  预期这次能过 `UpdateMainLayout` 往后走。
+- 冒烟全部结束后仍需回退 probe 分支的 DBG 探针（Main.bas、UserPrefs.bas、
+  VB_Hacks.bas、pdVisualThemes、pdWindowManager、scripts/pd_smoke_probe.ps1 等）。
+
 > AI生成
