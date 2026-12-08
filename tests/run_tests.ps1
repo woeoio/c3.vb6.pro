@@ -5153,7 +5153,7 @@ Test-Vbp 'b690_form_implements_x86' "$Tests\b690_form_implements\b690.vbp" $b690
 #   `PutMem4 VarPtrArray(a()), VarPtr(sa)` 惯用法)。那个 SafeArray1D UDT 只有 OLE 前缀,
 #   没有 C3 描述符 offset 24/28 的 uBound/isDynamic 扩展槽 —— 越界检查若读 uBound 会读到
 #   隔壁栈垃圾 (PD 冒烟实测 ub=1), 把合法下标 2 误判成错误 9。判据: 元素值 + 真越界仍报 9。
-$b691Needles = @("B691-E0=65", "B691-E2=67", "B691-E8=73", "B691-OOB=9", "B691-DONE")
+$b691Needles = @("B691-E0=65", "B691-E2=67", "B691-E8=73", "B691-UB=8", "B691-LB=0", "B691-LOOP=1", "B691-OOB=9", "B691-DONE")
 Test-Vbp 'b691_fake_safearray' "$Tests\b691_fake_safearray\b691.vbp" $b691Needles
 Test-Vbp 'b691_fake_safearray_x86' "$Tests\b691_fake_safearray\b691.vbp" $b691Needles -Arch "x86"
 # b692: UDT 动态数组成员、元素是工程类 (PD pdSpriteSheet.cls 的 imgSpriteSheets() As pdDIB)。

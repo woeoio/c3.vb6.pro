@@ -63,6 +63,18 @@ Sub Main()
     Debug.Print "B691-E2=" & CStr(chars(2))
     Debug.Print "B691-E8=" & CStr(chars(8))
 
+    ' 上界必须按 OLE 口径 (lBound + cElements - 1); 手工前缀没有 offset 24,
+    ' 读它是隔壁栈垃圾 —— 负数时 "For i = 0 To UBound()" 零圈侥幸, 正数时
+    ' 一直走到 cElements 那一格才被拦下 ⇒ 错误 9。
+    ' (PhotoDemon Strings.CountCharOccurrences 的 srcAsShorts 就是这一档。)
+    Debug.Print "B691-UB=" & CStr(UBound(chars))
+    Debug.Print "B691-LB=" & CStr(LBound(chars))
+    Dim hits As Long, li As Long
+    For li = 0 To UBound(chars)
+        If (chars(li) = 67) Then hits = hits + 1
+    Next li
+    Debug.Print "B691-LOOP=" & CStr(hits)
+
     Dim dummy As Integer
     Dim caught As Long
     Dim zeroPtr As LongPtr

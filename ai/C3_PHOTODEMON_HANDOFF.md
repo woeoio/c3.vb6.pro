@@ -8548,8 +8548,24 @@ ConWrite → free）。
   `llround(v*10000.0)` 是「主人之外的第二处折算」⇒ 红。改问唯一主人
   `vb6_CurrencyScale`（`vb6rtl_base.h`，整数/小数拆开、只舍一次），
   `vb6_di_stubs.c` 直接 include 该头；b703/b704 x64+x86 重跑全过，静态门 R1..R21 绿。
-- 下一刀：重跑冒烟，预期回到 `FormMain_Load` 的 `Ctl.Parent.IsChildInControlArray`
-  晚绑定 miss（438），再按探针读数修 Parent 分支。
+- 冒烟 **48000793767**（`710de8a6`，含 b704 修复）：lz4 那一格不再红；`FormMain_Load`
+  在 `UserPrefs.LoadUserSettings` 里红成 `#9`，发码点
+  `Strings.CountCharOccurrences+0x1c1`（栈：`pdXML.BasicXMLValidation` ←
+  `UserPrefs.LoadAndValidatePrefFile`）。
+- 同根第二格：`vb6_UBound`（和 1D 入口的 `vb6_UBoundND`）对**外来 1D 描述符**直接
+  `return safeArray->uBound` —— 手工拼前缀 / 真 SAFEARRAY 都没有 offset 24 这个槽。
+  `VBHacks.WrapArrayAroundPtr_Int` 把 String 顶成 Integer 数组后
+  `For i = 0 To UBound(srcAsShorts)`：旧实现答堆邻居，负数时零圈（b708 侥幸）、
+  正数时循环到 `cnt` 那一格才被 `vb6_SaElemPtr` 拦下 ⇒ 9。
+  修法：`possibleDimCount == 1` 时交 `vb6_Sa1DUpperBound`（`lBound + cElements - 1`）；
+  `vb6_SafeArrayGetPtr` / `vb6_SafeArrayPutElem` 的边界判定同口径。
+  ND（2..16 维，含未分配的自有 ND）出口不动。
+- 夹具：**b691** 扩读 `B691-UB=8` / `B691-LB=0` / `B691-LOOP=1`（`For i = 0 To UBound()`
+  里数一个 'C'），保留 `B691-OOB=9` 断言不放宽；b691/b698/b703/b704 双架构全过。
+- 下一刀：重跑冒烟。若继续前进，`FormMain_UpdateMainLayout` 里还有一格
+  `m_Toolboxes` 描述符为 NULL（`Toolboxes.LoadToolboxData` 的 ReDim 之后仍是 NULL，
+  `CalculateNewToolboxRects` 第一句就 9）——怀疑模块级 UDT 动态数组的 ReDim 没落到
+  全局槽上；冒烟读数确认后再单独立刀。
 
 
 

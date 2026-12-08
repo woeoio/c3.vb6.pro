@@ -753,12 +753,14 @@ vb6_SafeArray1D* vb6_ArrayAssign1D_Cb(vb6_SafeArray1D* dst, vb6_SafeArray1D* src
 }
 
 void* vb6_SafeArrayGetPtr(vb6_SafeArray1D* arr, int32_t index) {
-    if (!arr || index < arr->lBound || index > arr->uBound) return NULL;
+    /* 上界与 vb6_SaElemPtr / vb6_UBound 同一口径: 手工拼前缀 / 真 OLE SAFEARRAY
+       没有 offset 24 的 uBound 槽, 读它是堆邻居 (见 vb6_UBound 尾部注释)。 */
+    if (!arr || index < arr->lBound || index > vb6_Sa1DUpperBound(arr)) return NULL;
     return (char*)arr->data + (index - arr->lBound) * arr->elemSize;
 }
 
 void vb6_SafeArrayPutElem(vb6_SafeArray1D* arr, int32_t index, void* value) {
-    if (!arr || index < arr->lBound || index > arr->uBound) return;
+    if (!arr || index < arr->lBound || index > vb6_Sa1DUpperBound(arr)) return;
     void* dest = (char*)arr->data + (index - arr->lBound) * arr->elemSize;
     // BSTR: 先释放旧值, 再赋新值
     if (arr->elemType == vb6_sa_bstr) {
@@ -835,6 +837,15 @@ int32_t vb6_UBound(vb6_SafeArray1D* safeArray, int32_t dimension) {
             return vb6_UBoundND(ndArr, dimension);
         }
     }
+    /* 外来 1D 描述符 (手工拼前缀 / 真 OLE SAFEARRAY): offset 24 的 uBound 根本不存在,
+       读它是堆邻居。PhotoDemon Strings.CountCharOccurrences 用
+       `VBHacks.WrapArrayAroundPtr_Int` 把 String 顶成 Integer 数组再
+       `For i = 0 To UBound(srcAsShorts)` —— 旧实现答垃圾: 邻居是负数时循环零圈(侥幸),
+       是正数时一直走到 cnt 那一格才被 vb6_SaElemPtr 拦下 ⇒ 错误 9 (冒烟 48000793767
+       在 FormMain_UpdateMainLayout → Toolboxes.CalculateNewToolboxRects 里红)。
+       与 vb6_SaElemPtr / vb6_Sa1DUpperBound 同一口径: lBound + cElements - 1。
+       只管 1D; 2..16 维 (含未分配的自有 ND) 维持原来的出口。 */
+    if (possibleDimCount == 1) return vb6_Sa1DUpperBound(safeArray);
     return safeArray->uBound;
 }
 
@@ -1306,7 +1317,7 @@ int32_t vb6_UBoundND(vb6_SafeArrayND* arr, int32_t dimension) {
        这里按它自己的秩答: dim 必须 1，否则与真机同样 9。 */
     if (vb6_SaIs1D((const void*)arr)) {
         if (dimension != 1) { vb6_ArrDimFail(); return -1; }
-        return ((const vb6_SafeArray1D*)(const void*)arr)->uBound;
+        return vb6_Sa1DUpperBound((const vb6_SafeArray1D*)(const void*)arr);
     }
     if (!vb6_SaNdIsOurs(arr)) {
         /* 外部 OLE 布局: 第 dimension 个 VB 下标 (1-based) 的界在 rgsabound[dims-dimension]。 */
