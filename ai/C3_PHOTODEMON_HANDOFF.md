@@ -9048,4 +9048,195 @@ PD 的 GetWidth/GetHeight/GetLeft/GetTop 在几十个 .ctl 里重复），与 b7
 ⇒ **教训**：改既有 `.inc` 前先用 `git show HEAD:` 或 Read 确认当前真实文本；
 批量编辑后**必须看完整 diff**，不能只看构建是否通过。
 
+---
+
+## 第十七刀 b718：AddressOf **交出去的那一面**的调用约定（限定形收集漏洞 + CDecl 扩展）
+
+**提交** `77b9cd5a`（双推 origin + github，提交信息带独占一行的 `[bless-emit]`）；
+probe cherry-pick `8e14fab4`。
+
+### 背景：b717 拆掉早退后暴露的新阻塞
+
+b717 让 PD 的启动期 438 归零，但进程改为崩溃退出：
+`EXIT_CODE=-1073740771` = `0xC000041D`（回调内致命异常），
+底层真实异常 `[C3_CRASH] code=0xc0000005 av read target=0x102ac`，eip 在 COMCTL32。
+
+map 符号化的栈（`.temp/sym_b717.ps1`）：
+
+```
+FormMain_Form_Load → FormMain_UpdateMainLayout → Toolboxes_PositionToolbox
+  → vb6_lw_SetParent / vb6_di_SetParent → USER32/COMCTL32
+    → pdWindowManager_ISubclass_WindowMsg → VBHacks_SubclassProc
+      → DefaultSubclassProc → pdObjectList_ISubclass_WindowMsg → AV
+```
+
+DBG 探针取证（GA 冒烟 `48079943522`，1281 条输出）：
+
+| 轮次 | curParent | style | wp | 结果 |
+|---|---|---|---|---|
+| tool=0/2/1 | 0 | `0x86000000`（WS_POPUP） | 1 显示 | 全部 `PT-out ok` |
+| tool=0 重入 | 196964 | `0x56000000`（WS_CHILD\|WS_VISIBLE） | 0 隐藏 | 崩，无 PT-out |
+
+4 层子类化全部 `SUB+ ok=True`，全局 `SUB-` 只有 2 次 ⇒ **不是提前摘除**；
+`msg24` 全局 in=284 / ret=282，恰好差 2 = 最内两层没返回。
+
+触发点：`pdVisualThemes.cls:990-1005 HandleFormWMShowWindow` **只在 `wParam = 0`（隐藏）时**执行
+`EnumChildWindows hWnd, AddressOf VBHacks.StandInEnumChildWndProc, ObjPtr(Me)`
+—— 完美解释「前三次显示全过、第四次隐藏崩」。
+
+### 根因 ①：限定形 AddressOf 拿不到转发桩
+
+因果链（钉到行）：
+
+1. `parser_expr.cpp:511 parseAddressOfExpr` 只吃**一个名字 token**
+   ⇒ `AddressOf VBHacks.StandInEnumChildWndProc` 被拆成
+   `AddressOfExpr("VBHacks")` + 外层 `MemberAccessExpr("StandInEnumChildWndProc")`。
+2. 发码侧 **Fix 086**（`cgen_expr_member_precheck.inc:163-183`）把它重组回真正的函数指针，
+   并调 `addressOfTargetCName`。
+3. 但驱动侧 `AddressOfCollector`（`driver_crossmod.cpp:28`）**只看 `AddressOfExpr.funcName`，
+   拿到的是模块名** ⇒ 解析不出过程 ⇒ `addressOfCallback` 从不置位。
+4. `cgen_delegate.cpp:157 addressOfTargetCName`（单一权威）：标记为假就**回落裸 cdecl 本体**。
+5. x86 下 OS 按 stdcall 回调，cdecl 被调方不清栈 ⇒ 每次残留实参字节 ⇒ 栈错位。
+
+**最小夹具坐实**（`.temp/ao_probe/`，修前三格实测）：
+
+| 站点 | 修前交出 | 修后交出 |
+|---|---|---|
+| `.bas` 内 `AddressOf CbPlain`（无限定） | `aoThunk_…` | 同 |
+| `.bas` 内 `AddressOf ModAo.CbSelfQual`（自限定） | `vb6_ModAo_CbSelfQual` ❌ | `aoThunk_…` ✅ |
+| `.cls` 内 `AddressOf ModAo.CbQual`（跨模块） | `vb6_ModAo_CbQual` ❌ | `aoThunk_…` ✅ |
+
+⇒ **与类模块无关，只要带模块前缀就漏**。PD 里 `StandInEnumChildWndProc`（pdVisualThemes）
+与 `StandInTimerProc`（pdTimer.cls:83/85）两个桩**都不存在**；
+`Plugin_8bf.bas:212` 的自限定也没有。
+
+**修法**：`AddressOfCollector` 补 `visit(MemberAccessExpr&)`，判据与 Fix 086 同形
+（`object` 是 `AddressOfExpr`），还原成 `Mod.Proc` 后交下面既有的 qualified 那一路解析。
+**不改解析器** —— 发码侧早已适配这个 AST 形状，改解析器会牵动 Fix 086 整条路。
+
+### 根因 ②：普通过程无法声明 CDecl
+
+`CDecl` 关键字此前只有 `Declare`（`parser_decl_var.cpp:57`）与 `Delegate`（`:119`）认，
+`SubDecl`/`FunctionDecl` 连字段都没有 ⇒ qsort 一类 **cdecl 回调位**没法喂。
+
+**修法（最小爆炸半径）**：
+
+- `SubDecl`/`FunctionDecl` 加 `CallConv callingConv = CallConv::StdCall`；
+- parser 在**名字之后、参数表之前** `match(TokenKind::CDecl)`，与 Declare/Delegate 逐字同口径；
+- `ast_clone` 两处跟着复制；
+- `emitAddressOfThunkDecls`（`cgen_delegate.cpp:184`）把硬写的 `__stdcall` 换成按 `callingConv` 取。
+
+**关键设计约束**：约定**只管辖「被 AddressOf 取址时交出去的那一面」**（转发桩），
+**本体恒 `__cdecl` 不动**。若把本体改成 stdcall，内部所有 VB 调用点都要同改，爆炸半径极大。
+
+**刻意不做的事**：`emitAddressOfThunkDefs` 的段头注释文本保持原样。
+改它会把所有既有 AddressOf 工程的发码文本无谓改写一遍（emit 基线噪声），
+而每枚桩的 proto 已自带约定名，段头零信息增量。
+
+### 验证
+
+**夹具分两份**（不是设计取舍，是被下面那笔挂账逼的）：
+
+| 夹具 | 工程形状 | 覆盖档 |
+|---|---|---|
+| `tests/b718_addressof_conv/` | 无类模块 | 无限定 Function / 自限定 Function / 无限定 Sub / **CDecl Function** / **CDecl Sub** / 内部直调护栏 |
+| `tests/b718_addressof_qual_cls/` | 带类模块 | `.cls` 里跨模块限定取址的 Function 与 Sub（PD 现场同形） |
+
+真实回调位：`user32.EnumWindows`（stdcall）与 `msvcrt.qsort`（cdecl），
+**不自造函数指针** —— 栈错位由 OS/CRT 侧的调用方真实制造。
+
+- 两夹具 **x86 / x64 真编真跑全绿**（8 格 + 4 格）。
+- **去修复版分别实测变红**：
+  - 摘① → 自限定/跨模块限定的桩声明与实参位**全部消失**，裸本体形状出现；
+  - 摘② → `__cdecl aoThunk_…` 变回 `__stdcall aoThunk_…`。
+- **邻近档无回归**：`test_delegate`（委托桩 + qsort + EnumWindows，最近的邻居）、
+  b716、b717 双架构全绿；`check_addressof_thunk_sites` 哨兵 PASS（raw=0 wrapped=4）。
+- 已登记 `tests/run_tests.ps1`（b717 之后）：4 条 `Test-Vbp` + 2 条 `Test-EmitcShape` + 2 条 `Test-EmitcAbsent`。
+
+### ⚠ 判据方法论教训（本轮最重要的一条）
+
+**去修复版的运行期竟然全绿。** 实测 `EnumWindows` 的调用方对栈漂移**不敏感**
+（系统 DLL 内部在回调返回后自行恢复 ESP），所以「交裸 cdecl 本体给 stdcall 位」
+在这个 API 上**不产生可观测的运行期差异**。
+
+⇒ **本刀的主判据是 `--emit-c` 的形状断言**（确定性、双架构都能断、去修复版精确变红），
+运行期两档只作「没搞坏」的护栏；**运行期终审交给 PhotoDemon 冒烟**。
+
+⇒ 推广：**约定/ABI 类缺陷不要默认「运行期会崩」**。先验证负例真的能红，
+再决定判据落在哪一层；否则夹具全绿只是假绿。
+
+### 挂账（本轮新发现，未修）
+
+**含类模块的工程在 x86 上链 msvcrt 必炸**：
+`msvcrt.lib(chandler4gs.obj) : LNK2019 __except_handler4_common`。
+实证：同一份源码，`.vbp` 里去掉 `Class=` 那一行就链得过，加上就炸。
+`/NODEFAULTLIB:msvcrt.lib` 只加在**增量路**（`msvc_driver_incremental.cpp:444`），
+默认 cl/link 路没有；而 `#pragma comment(lib,"msvcrt.lib")` 由 `cgen_decl_api.cpp:248` 发出。
+`tests/test_delegate.bas`（单 .bas，无类）两架构都过，所以这个洞一直没被踩过。
+**与 b718 无关，另立一刀。**
+
+### 本轮 GA / CI（已回读）
+
+| 用途 | run | 分支 | 结论 |
+|---|---|---|---|
+| dev CI（含 `[bless-emit]` 自动登记） | `48091411168` | dev @ `77b9cd5a` | failure（唯一红项见下） |
+| └ Emit manifest（形状门） | 同上 | 同上 | **success**，自动登记提交 `5e9cdabc` |
+| 整编 + 冒烟 | `48091501938` | probe @ `8e14fab4` | **success** |
+
+**emit 基线改走 CI 自动登记**：本机内存不足，不再本地跑全语料。
+提交信息里独占一行的 `[bless-emit]` 让 CI 的 `emit-manifest` 作业自己 `-Bless`
+并把期望清单推回同分支（`ci.yml:342-378`）。已 ff-merge 并同步 origin。
+
+**逐份归因（已完成，1318 → 1324 行）**：
+
+| 类别 | 数 | 归因 |
+|---|---|---|
+| 新增 | 6 | b717 欠登记的 2 行（`b717.vbp` / `ModX717.bas`）+ b718 的 4 行 |
+| 退场 | 0 | — |
+| 改写 | 27 | **26 份归 b717**（UC 标量 Function 入表）；**1 份归 b718** |
+
+归因方法（可复核）：基线上一次登记在 `7d62ec91`（b716），所以这 27 行是 b717+b718 合并面。
+b718 在发码上只有两个可见效应：限定形 AddressOf 新增桩、CDecl 声明改桩约定。
+全语料递归扫 `AddressOf\s+\w+\.`：**27 份里只有 `tests/b694_timer_objptr` 命中**；
+`CDecl` 新语法在既有语料里 0 处。再用 **b718 前的编译器**（`5db6f7ea`，含 b717）
+对 4 份抽样实测对照：`B132Typed` / `MsCommApp` / `GUISample` 三份**逐字未变**，
+只有 `b694` 变了 ⇒ 其余 26 份确定归 b717。
+
+`b694` 的 b718 改写面（与 PD 的 `StandInTimerProc` 同一缺陷类）：
+
+```diff
+- SetTimer(hostHwnd, vb6_ObjPtr(me), me->m_Interval, (void*)vb6_Mod694_StandInTimerProc);
++ SetTimer(hostHwnd, vb6_ObjPtr(me), me->m_Interval, (void*)aoThunk_vb6_Mod694_StandInTimerProc);
++ void __stdcall aoThunk_vb6_Mod694_StandInTimerProc(intptr_t, int32_t, vb6_cls_Cls694Timer*, int32_t);
+```
+
+**dev CI 的唯一红项**：`[STATIC] manifest_coverage FAIL K1`（6 份新输入未登记）。
+成因是 **Tests 作业与 emit-manifest 作业并行**，Tests 跑在登记提交落地**之前**的树上。
+登记提交 `5e9cdabc` 已含这 6 行 ⇒ 在当前 head 上 dispatch 一次即应转绿。
+其余 `Results: PASS=89 FAIL=1 SKIP=0 TOTAL=90`。
+
+### PD 验收：b718 生效，启动前进到下一个缺口
+
+| 读数 | b717 时 | b718 后 |
+|---|---|---|
+| `C3_HOST_438` 计数 | 0 | **0** |
+| 退出码 | `-1073740771` = `0xC000041D` | `-1073741819` = `0xC0000005` |
+| AV 目标 | `0x102ac` | `0x49` |
+| 崩溃位置 | comctl32（子类化派发） | `pdDIB_CreateBlank` |
+
+⇒ **`Toolboxes_PositionToolbox` 的 `SetParent` 子类化崩溃已消失**，b718 在 PD 上确认生效。
+
+新阻塞栈（`.temp/sym_b718.ps1` 符号化，map 来自 run `48091501938`）：
+
+```
+PDMain_Main → form_load_FormMain → FormMain_Form_Load
+  → Dialogs_PromptUITheme → dialog_UITheme_ShowDialog
+    → pdButtonStrip_AssignImageToItem → pdDIB_CreateBlank + 0x13F → AV read 0x49
+```
+
+`av read target=0x49`（73）、`eax=0x9 ecx=0x10 esi=0x10` —— 形似把小整数当指针解引用，
+怀疑是空/未初始化的 DIB 头或图像对象。**b719 候选，尚未定位到行。**
+
+**收尾待办**：回退 probe 分支上的 `[C3_DBG_B718]` 探针（连同既有探针）。
+
 > AI生成
