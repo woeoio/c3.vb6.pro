@@ -7938,6 +7938,17 @@ Test-Vbp 'b700_uc_design_slots_x86' "$Tests\b700_uc_design_slots\B700.vbp" $b700
 $b701Needles = @("B701-PING=lblCoords_0", "B701-PING=lblCoords_1", "B701-DONE")
 Test-Vbp 'b701_uc_design_ctrl_array' "$Tests\b701_uc_design_ctrl_array\B701.vbp" $b701Needles
 Test-Vbp 'b701_uc_design_ctrl_array_x86' "$Tests\b701_uc_design_ctrl_array\B701.vbp" $b701Needles -Arch "x86"
+# b702: **模块限定 + 无括号零实参**的隐式调用 (`Mod.Fn` 带 Optional 时取默认值).
+#   旧 cgen 的"模块.函数名"值上下文分支只给**形参表为空**的函数补 `()`, 带 Optional
+#   形参的既不补括号也不补默认值 ⇒ 发出 `vb6_M702_ThemePath` 裸函数指示符, 值上下文
+#   把函数指针当 BSTR 用, 实测空串。PhotoDemon 的
+#   `fullThemePath = UserPrefs.GetThemePath & themeFilename` 因此得到空路径 →
+#   初始主题文件定位失败、pdThemeColors 整片取色失败 (冒烟 47982636404)。
+#   判据含: 类方法调用点 / 模块调用点 / 同模块自限定 (`M702.ThemePath`).
+$b702Needles = @("B702-Q0=APP\Default_Dark.xml", "B702-Q1=USER\", "B702-Q2=APP\", `
+    "B702-Q3=a-", "B702-M0=APP\", "B702-S0=APP\self", "B702-DONE")
+Test-Vbp 'b702_module_qual_optional' "$Tests\b702_module_qual_optional\B702.vbp" $b702Needles
+Test-Vbp 'b702_module_qual_optional_x86' "$Tests\b702_module_qual_optional\B702.vbp" $b702Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
