@@ -1,0 +1,6 @@
+Type=Exe
+Name="B715"
+UserControl=B715NumUc.ctl
+Form=X715Form.frm
+Module=B715Use; B715Use.bas
+Startup="Sub Main"

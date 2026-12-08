@@ -446,12 +446,31 @@
             }
         }
         // P7.6: 控件数组属性写入 ctrlArr(idx).Property = value
+        // P7.6b 写侧 (C2106 刀): 默认实例名 / Me 限定 —— `Me.cmdFlyoutLock(0).Visible = False`
+        // (PhotoDemon Toolpanel_Eraser.frm:546/547/564/565, Paintbrush/Pencil/Selections 共 13 处)。
+        // 读侧 P7.6b (b705) 与形参表推断 (b714) 都已归一这三种形, 写侧此前只认裸名 callee
+        // ⇒ 落普通赋值, 把读侧 getter 当左值:
+        //   vb6_GetControlVisible(vb6_CtrlArr_GetAt(&vb6_arr_cmdFlyoutLock, 0)) = 0;
+        // ⇒ cl C2106 '=': left operand must be l-value。VB6 里默认实例名与 Me 等价。
         if (maExpr.object && maExpr.object->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& idxExpr = static_cast<IndexOrCallExpr&>(*maExpr.object);
+            std::string ctrlArrText;   // 控件数组名 (原大小写)
             if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::IdentifierExpr) {
-                auto& arrId = static_cast<IdentifierExpr&>(*idxExpr.callee);
-                std::string arrLower = arrId.name;
-                std::transform(arrLower.begin(), arrLower.end(), arrLower.begin(), ::tolower);
+                ctrlArrText = static_cast<IdentifierExpr&>(*idxExpr.callee).name;
+            } else if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& qa = static_cast<MemberAccessExpr&>(*idxExpr.callee);
+                if (qa.object && knownControlArrays_.count(Symbol::toLower(qa.memberName))) {
+                    // `Me.Arr(i)` 的 Me 在发码侧有两种 AST 形 (MeExpr / IdentifierExpr), 都认。
+                    bool baseIsThisForm = (qa.object->kind == ASTNodeKind::MeExpr);
+                    if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                        baseIsThisForm = (baseLower == "me" || baseLower == Symbol::toLower(moduleName_));
+                    }
+                    if (baseIsThisForm) ctrlArrText = qa.memberName;
+                }
+            }
+            if (!ctrlArrText.empty()) {
+                std::string arrLower = Symbol::toLower(ctrlArrText);
                 if (knownControlArrays_.count(arrLower)) {
                     auto itCtrl = knownFormControls_.find(arrLower);
                     if (itCtrl != knownFormControls_.end()) {
@@ -480,7 +499,7 @@
                             // `Label1(0).Caption = List1.ListCount` 原先直传 int32 →
                             // 非 0 时被当指针解引用 (0xC000041D), 为 0 时静默不生效。
                             valExpr = controlPropValueExpr(writeFn, valExpr, *node.value);
-                            c_.emitLine(writeFn + "(" + ctrlArrWriteCalleeArgs(writeFn, arrId.name, idxArg) + ", " + valExpr + ");  /* Control Array Property */");
+                            c_.emitLine(writeFn + "(" + ctrlArrWriteCalleeArgs(writeFn, ctrlArrText, idxArg) + ", " + valExpr + ");  /* Control Array Property */");
                             return;
                         }
                     }

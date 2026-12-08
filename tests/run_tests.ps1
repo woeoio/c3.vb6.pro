@@ -7986,6 +7986,16 @@ $b714Needles = @("B714-A=y/2/0/99", "B714-B=2", "B714-C=L",
     "B714-D=x/-1/-1/0", "B714-E=L", "B714-F=z/3/0/0", "B714-DONE")
 Test-Vbp 'b714_me_ctrlarr_call' "$Tests\b714_me_ctrlarr_call\B714.vbp" $b714Needles
 Test-Vbp 'b714_me_ctrlarr_call_x86' "$Tests\b714_me_ctrlarr_call\B714.vbp" $b714Needles -Arch "x86"
+# b715: b705/b714 的**写侧**姊妹刀 —— Me / 默认实例名限定的控件数组元素属性写入。
+#   读侧 P7.6b (b705) 与形参表推断 (b714) 都归一了三种限定形, 写侧 P7.6 此前只认
+#   裸名 callee ⇒ `Me.cmdFlyoutLock(0).Visible = False` 落普通赋值, 把读侧 getter
+#   当左值 `vb6_GetControlVisible(vb6_CtrlArr_GetAt(...)) = 0;` ⇒ cl C2106。
+#   PhotoDemon 现场: Toolpanel_Eraser/Paintbrush/Pencil/Selections 共 13 处,
+#   是 b713 整编仅剩的阻塞 (b714 修完后 C2197/C2198 已归零)。
+$b715Needles = @("B715-A=U2.5", "B715-B=Q", "B715-C=R", "B715-D=S",
+    "B715-E=U2.5", "B715-DONE")
+Test-Vbp 'b715_ctrlarr_prop_write' "$Tests\b715_ctrlarr_prop_write\B715.vbp" $b715Needles
+Test-Vbp 'b715_ctrlarr_prop_write_x86' "$Tests\b715_ctrlarr_prop_write\B715.vbp" $b715Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
