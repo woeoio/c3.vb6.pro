@@ -8793,10 +8793,68 @@ ConWrite → free）。
   ⇒ 既有 1316 份夹具**无一**使用「窗体内建方法 + 带实参」这一形，本刀纯增量。
 - 静态门全 PASS：`g4_receiver_class_gate` / `form_pseudo_table` / `form_draw_state` /
   `com_latebind_guard` / `vbp_fixture_census`（548 个夹具，两头不靠 0）。
-- 提交与验证：dev **`7d62ec91`**（双推 origin+github），CI **48063328358**；
-  probe cherry-pick **`0584ba70`**，冒烟 run **48063410666**。
+- 提交与验证：dev **`7d62ec91`**（双推 origin+github），CI **48063328358 = success**；
+  probe cherry-pick **`0584ba70`**，冒烟 run **48063410666 = success**。
+  文档提交 `42fb1eb9`（[skip ci]，在代码 CI 起来后才推）。
 
-### 相邻缺陷（本刀未修，下一刀候选 b717）：`Show` 的 **modal 实参被宿主模型丢掉**
+### 冒烟 48063410666 回读：b716 在 PhotoDemon 上**已生效**，阻塞前进到下一处
+
+产物已下载到 `.temp/smoke_b716/`（`photodemon-smoke-logs`，6.2 MB）。
+
+- **438 现场换了**（这是 b716 生效的直接证据）：
+  | | site | name | cls |
+  |---|---|---|---|
+  | b715 冒烟 48057202169 | GetProp | `Show` | `VB6_Form_FormMain` |
+  | b716 冒烟 48063410666 | GetProp | `GetWidth` | `VB6_UserControlHost`（parent=`VB6_Form_toolbar_Toolbox`）|
+  `pd_smoke.err` 288212 字节里仍**只有 1 条** `C3_HOST_438`。
+- 启动期位置与上一跑相同（`LoadTheProgram() complete` → `Proceeding to load main
+  window` → `Registering toolbars` → `DBG wm rmt enter num=1/2/3 ub=3` 三次全过），
+  但 `FormMain.Show vbModeless` 这一句已不再报错，红点往后移到工具条重排。
+- `SMOKE_PID=1648 ALIVE_AT_120S=False WINDOW_COUNT=0 DIALOG_COUNT=0 EXIT_CODE=0`
+  —— 仍未起窗。
+- 另有 `[C3_LATEBIND_MISS #1..#N] site=ComCall name="IsChildInControlArray" disp=0`
+  大量重复（`VB_Hacks.bas` 那个函数在空对象上被调），**不是本次 438 的成因**，另账。
+
+### 第十六刀候选（b717，启动期当前唯一阻塞）：`As Object` 持有的 UC 实例，零参 Public Function 读不到
+
+- **现场已定位到行**：`tests/photodemon/Forms/Toolbar_ToolSelect.frm`
+  （注意 **文件名与 VB_Name 不同**：`Attribute VB_Name = "toolbar_Toolbox"`，
+  所以 438 里的 parent 是 `VB6_Form_toolbar_Toolbox`）。
+  ```vb
+  ' :877 ReflowButtonSet(...)
+  Dim i As Long, targetObject As Object          ' :879  ← As Object，不是具体 UC 类型
+  Set targetObject = cmdTools(i)                 ' :886  ← pdButtonToolbox **控件数组元素**
+  targetObject.SetPosition hOffset, vOffset      ' :892  ← 带参方法，这一句没报错
+  targetObject.Visible = ttlCategories(...).Value ' :895  ← 属性写，没报错
+  hOffset = hOffset + targetObject.GetWidth + …  ' :898  ← **零参 Function，438 在这里**
+  ```
+  同形还有 `:899 GetWidth`、`:901 GetHeight`，以及 `:858 PositionToolLabel` 的
+  `ByRef referenceButton As Object` → `:863 referenceButton.GetHeight`、`:865 .GetTop`。
+- **方法确实存在**：`Controls/pdButtonToolbox.ctl:504 Public Function GetWidth() As Long`
+  （`GetWidth = ucSupport.GetControlWidth`），`:512 GetHeight`，`:520 SetPosition`。
+- **兜底机制也已存在**，所以不是「没想到要兜」：
+  `src/rtl/core/vb6forms/uc/detail/uc_hostmodel_getprop.inc`
+  - `:102`（认不出接收者那一档）
+  - `:417` `if (vb6_UC_OwnMethodCall(obj, name, 0, NULL, out)) return 1;`
+  - `:418` `if (r && r->me && r->me != obj && vb6_UC_OwnMethodCall(r->me, …)) return 1;`
+  这三处是上一轮为 `Main.bas:553 …MainCanvas(0).GetZoomDropDownReference` 加的
+  （同一类：UC 零参 Public Function 在值语境被当属性读）。
+  **本次 `GetWidth` 仍然落到 `:419 vb6_ho_report438` ⇒ 说明这三发都没命中。**
+- **下一步该查什么（尚未做）**：`vb6_UC_OwnMethodCall`
+  （`src/rtl/core/vb6forms/uc/uc_host.c:832`）为什么对这枚接收者答 0。
+  接收者 `obj=00010244 isWin=1 cls=VB6_UserControlHost`，是**控件数组元素**的
+  宿主 HWND。两个方向：
+  ① 实例/句柄归属：`vb6_uc_findByHwnd` / `findByInstance` 对**数组元素**是否登记得到
+     （`Set targetObject = cmdTools(i)` 存进去的到底是哪一枚指针）；
+  ② 方法表：`pdButtonToolbox` 的自有方法表里有没有 `GetWidth`
+     （零参 Function 与带参 Sub 的登记口径是否一致 —— `SetPosition` 带参那一句是好的，
+     但它在 `As Object` 上走的是 **Call** 站，与本站不是同一条路，不能据此断定表没问题）。
+  建议先加临时探针打印 `vb6_UC_OwnMethodCall` 的 findByInstance/findByHwnd 结果与
+  方法表命中情况，**别先改代码**。
+- 与 b705/b714/b715 那三条腿**不同族**：那三条是「Me 限定控件数组」的限定形漏认，
+  这一条是「`As Object` 晚绑定 + UC 零参 Function」的宿主模型归属问题。
+
+### 相邻缺陷（未修，候选 b718）：`Show` 的 **modal 实参被宿主模型丢掉**
 
 - `vb6_ShowForm(void* hwnd, int modal)` 本身**是认 modal 的**
   （`vb6forms.c:1965` 起：禁用 owner + 本地消息循环直到窗体销毁）。
@@ -8829,10 +8887,11 @@ ConWrite → free）。
   `tests/NewTab-test/frmMain.frm:104/108/112`、`tests/modal/ModalMain.frm:173`。
   其中若有原本经宿主臂「静默 modeless」才跑过去的，改完就会**挂在模态循环里**
   （靠 `run_tests.ps1` 的单例墙钟预算兜底，但那是红不是绿）。
-  ⇒ b717 要**先逐条判明这些现场各走哪条路**，再配一个能自己终止的模态夹具
+  ⇒ b718 要**先逐条判明这些现场各走哪条路**，再配一个能自己终止的模态夹具
   （对话框侧 `Unload Me` 或 Timer 关闭），不能只改 RTL 两行就上。
 - 另：`Show` 的第二枚实参（ownerForm）目前也没用上 —— `vb6_ShowForm` 取的是
-  `GetWindow(hwnd, GW_OWNER)`。b717 一并判。
+  `GetWindow(hwnd, GW_OWNER)`。b718 一并判。
+- **优先级**：排在 b717（GetWidth）之后 —— 它不阻塞启动期，只在用户唤起输入框时显形。
 
 ### 仍挂账的相邻缺陷（前刀记录，未修）
 
