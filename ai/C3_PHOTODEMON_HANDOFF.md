@@ -8713,4 +8713,132 @@ ConWrite → free）。
 - 冒烟全部结束后仍需回退 probe 分支的 DBG 探针（Main.bas、UserPrefs.bas、
   VB_Hacks.bas、pdVisualThemes、pdWindowManager、scripts/pd_smoke_probe.ps1 等）。
 
+### 冒烟 48057202169 回读：启动期大幅前进，新阻塞是 `FormMain.Show vbModeless`
+
+整编通过后的第一次冒烟（probe `90530b9a` = b714 + b715）。产物由用户下载解压到
+桌面 `photodemon-smoke-logs`。
+
+- 启动期走到的位置（`pd_smoke.out` 418 行）：
+  `LoadTheProgram() complete` → `Proceeding to load main window` →
+  `Registering toolbars` → `DBG wm rmt enter num=1/2/3 ub=3` 三次全过 →
+  最后红在 `FormMain_Load #438`。
+- `SMOKE_PID=9444 ALIVE_AT_120S=False WINDOW_COUNT=0 DIALOG_COUNT=0 EXIT_CODE=0`
+  —— 进程已退，没有窗口起来。
+- `pd_smoke.err` 3223 行里**只有 1 条** `C3_HOST_438`：
+  ```
+  [C3_HOST_438 #1] site=GetProp name="Show" obj=... isWin=1 cls=VB6_Form_FormMain parent=-
+  ```
+  b705 修掉的那条 `name="MainCanvas"` 已消失。
+- 另有大量 `WARNING! Couldn't find image: NN` /
+  `IconsAndCursors.AddImageResourceToClsMenu failed`（资源图标缺失，未深究，不阻塞）。
+
+### 第十五刀（b716）：窗体**自身**的内建方法带实参被当集合属性读
+
+- **现场**：`tests/photodemon/Forms/MainWindow.frm:2165` 的 `FormMain.Show vbModeless`。
+- **坏发码**（本地夹具精确复现）：
+  ```c
+  vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_X716Form, L"Show"), NULL,
+                    (void*[]){vb6_ComPackInt(0)}, 1);
+  ```
+  先按**属性读**取 Show 再对它调默认成员 ⇒ 第一步 GetProp 必失败 ⇒ 438。
+- **关键对照**：同段零参的 `X716Form.Refresh` 发的是正常
+  `vb6_ComCall(vb6_hwnd_X716Form, L"Refresh", NULL, 0)`。
+  ⇒ **零参路径好、带实参路径坏**，缺口只有一半。
+- **根因（函数级）**：`cgen_expr_call_com_bind.inc:288` 那道
+  「取属性 + 默认成员下标」闸门的条件是
+  `axSlotObj && !positional.empty() && !axIsScaleMethod && !axMemberIsMethod237`。
+  其中 `axMemberIsMethod237` 只认两类方法：
+  ① ComClass 的 `invkind=METHOD`（账 #237）；② 工程内 UC 的带参成员（Fix 192c）。
+  **窗体自身既不是 ComClass 也不是 UC** ⇒ 两条都问不出 ⇒ `Show` 被当成集合属性。
+  `axSlotObj` 按 `vb6_hwnd_` 前缀认宿主槽，窗体自己的槽同样命中。
+  这与当年 `Me.ScaleX(8,3,…)` 被编成「取 ScaleX 属性 + Item 下标」（C2113×2）
+  是**同一味**，那次只硬补了 `axIsScaleMethod` 两个名字，没有把「窗体内建方法」
+  这一整类认出来。
+- **修法**：新增名表 `CCodeGen::formBuiltinIsMethod(ctrlType, memberLower)`
+  （`cgen_util_ctrl.cpp`，与 `controlZeroArgMethod` / `controlOneArgMethod` /
+  `controlScaleMethod` 同一家族；声明在 `cgen_helpers.inc`），
+  闸门加一条 `&& !axIsFormBuiltinMethod716`，接收者类别问既有的 `formCtrlSlot`。
+  修好后发 `vb6_ComCall(hwnd, L"Show", (void*[]){vb6_ComPackInt(0)}, 1)`，
+  由宿主模型调用链（`uc_hostmodel_call.inc:197`）按名应答 → `vb6_ShowForm`。
+- **名表口径（重要，别往里乱加）**：只收宿主模型真按名应答的那几枚
+  `show / hide / refresh / setfocus / move / zorder`，且**刻意排掉两族**：
+  - **画布动词**（Cls / Print / Line / PSet / Circle / Point / Scale）：唯一权威是
+    `src/common/canvas_drawing.hpp`，出口由画布码头拼，不走 COM。收进来就把它们
+    从正确出口拽到通用晚绑定上（宿主模型对 Print/Line 只 `return 1` 空实现）。
+  - **Controls**：它是**集合属性**，`Form.Controls(name)` / `(index)` 正是要走
+    「取属性 + 默认成员下标」那一档（PD `VB_Hacks.bas:239`
+    `Ctl.Parent.Controls(Ctl.Name)` 就是这一形，宿主模型另有专门应答）。
+  `Move` / `ZOrder` 在 `callee_member.inc` 已有专档（Fix 162a / n`），正常到不了
+  这道闸门；列进来是让名表与宿主模型那份名单对齐，专档缺席时也不退化成属性读。
+  `TextHeight` / `TextWidth` 本刀**未收**（它们在 `controlOneArgMethod` 有 Form 档
+  出口，收进来反而会拽到宿主模型不认的通用晚绑定上）—— 维持原状，另账。
+- **夹具 b716**（`tests/b716_form_show_method/`，x64+x86 已登记 `run_tests.ps1`）：
+  12 格全过、stderr 干净、exit 0：
+  ```
+  B716-A=start / B=shown / C=refreshed / D=meshown / E=N1 / F=N2
+  / G=zorder / H=moved / I=N2 / J=N2 / K=hidden / DONE
+  ```
+  - A–D：`X716Form.Show vbModeless` / `Me.Show vbModeless`（本刀）+ 零参 Refresh 对照
+  - E/F：用户自定义窗体过程 `Note(ByVal s As String)` 带实参，**本来就是好的**
+    （直接发 `vb6_X716Form_Note`），钉住不受影响
+  - G/H：`ZOrder 0` / `Move 120,450` 专档不回退
+  - I/J：`Controls("lbl").Caption` **集合**仍走取控件那一档（按名取 = PD 那一形）
+  - K：零参 `Hide` 对照
+- **去修复版实测变红**：`git stash` 三个源文件 → `build.bat` → 编译运行，
+  `EXIT=438`，只打到 `B716-A=start`，
+  `[C3_HOST_438 #1] site=GetProp name="Show" cls=VB6_Form_X716Form`
+  —— 与 PD 冒烟现场 `cls=VB6_Form_FormMain` 同形。
+- **emit 基线**：`expectation-check=PASS`，`reused=0 recomputed=1318`（exe 变了全量
+  重算），**改写 0 / 新增 2 / 退场 0**。新增 2 = b716 的两个输入。
+  ⇒ 既有 1316 份夹具**无一**使用「窗体内建方法 + 带实参」这一形，本刀纯增量。
+- 静态门全 PASS：`g4_receiver_class_gate` / `form_pseudo_table` / `form_draw_state` /
+  `com_latebind_guard` / `vbp_fixture_census`（548 个夹具，两头不靠 0）。
+- 提交与验证：dev **`7d62ec91`**（双推 origin+github），CI **48063328358**；
+  probe cherry-pick **`0584ba70`**，冒烟 run **48063410666**。
+
+### 相邻缺陷（本刀未修，下一刀候选 b717）：`Show` 的 **modal 实参被宿主模型丢掉**
+
+- `vb6_ShowForm(void* hwnd, int modal)` 本身**是认 modal 的**
+  （`vb6forms.c:1965` 起：禁用 owner + 本地消息循环直到窗体销毁）。
+  但宿主模型那一臂硬写 0：
+  ```c
+  /* uc_hostmodel_call.inc:197 */
+  if (_wcsicmp(name, L"Show") == 0) {
+      vb6_HostObjRec* hShowA = vb6_ho_find((void*)obj);
+      if (hShowA && hShowA->isForm) { vb6_ShowForm((void*)obj, 0); return 1; }
+      ...
+  ```
+  ⇒ 经晚绑定到达的 `Show vbModal` 会**静默变成 modeless**。
+- b716 之前这条路根本到不了（先 438 崩掉），所以这个缺口一直被掩盖；
+  b716 把实参送到宿主之后它才显形。**这是「响亮的错」换成「安静的错」，要接着修。**
+- PD 现场（`rg -i "\.Show\s+vb(Modal|Modeless)" tests/photodemon`）：
+  | 位置 | 写法 | 走哪条路 |
+  |---|---|---|
+  | `MainWindow.frm:2165` | `FormMain.Show vbModeless` | 本刀（同窗体默认实例名） |
+  | `Tools_ScreenVideo.frm:313` | `Me.Show vbModeless` | 本刀（Me） |
+  | `Dialog_InputBox.frm:118` | `Me.Show vbModal, FormMain` | **本刀 + modal 缺口** |
+  | `Interface.bas:1595/1597` | `FormWait.Show vbModal/vbModeless, ownerForm` | 跨窗体（`form_builtin.inc:285` 外部路） |
+  | `UpdateEngine.bas:557` | `FormUpdateNotify.Show vbModeless, FormMain` | 跨窗体 |
+  | `Main.bas:505` | `FormSplash.Show vbModeless` | 跨窗体 |
+  `Dialog_InputBox` 不在启动期路径上，所以**不阻塞冒烟**；但用户一旦唤起输入框，
+  modeless 会让调用方立刻往下读结果 ⇒ 读到空输入（功能性错，不崩）。
+- **为什么本刀不动它（风险已评估，别贸然改）**：把那一臂改成读 `argv[0]` 只要两行，
+  但会让**既有绿夹具**真的进模态循环。语料里 `.Show vbModal` 的现场：
+  `tests/VBFlexGridDemo/MainForm.frm:512/521/691`（`.Show vbModal, Me`，With 块）、
+  `:591`（`UserEditingForm.Show vbModal`）、
+  `tests/NewTab-test/frmMain.frm:104/108/112`、`tests/modal/ModalMain.frm:173`。
+  其中若有原本经宿主臂「静默 modeless」才跑过去的，改完就会**挂在模态循环里**
+  （靠 `run_tests.ps1` 的单例墙钟预算兜底，但那是红不是绿）。
+  ⇒ b717 要**先逐条判明这些现场各走哪条路**，再配一个能自己终止的模态夹具
+  （对话框侧 `Unload Me` 或 Timer 关闭），不能只改 RTL 两行就上。
+- 另：`Show` 的第二枚实参（ownerForm）目前也没用上 —— `vb6_ShowForm` 取的是
+  `GetWindow(hwnd, GW_OWNER)`。b717 一并判。
+
+### 仍挂账的相邻缺陷（前刀记录，未修）
+
+- **LNK2019**：`Me.lbl(0) = "T"`（**默认属性**写 + Me 限定，走 Fix 110b）发出
+  `vb6_form_ctrl_x715form_lbl`，窗体名被小写化，定义却是 `vb6_form_ctrl_X715Form_lbl`。
+  根源 `formNameOfRefExpr`（`cgen_util_ctrl.cpp:3039`）对 MeExpr 返回小写
+  `knownFormName_`。PD 未触发，不阻塞整编。详见第十四刀那一节。
+
 > AI生成
