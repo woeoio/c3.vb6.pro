@@ -347,36 +347,7 @@ intptr_t __stdcall vb6_di_SystemTimeToVariantTime(void* lpSystemTime, double* pv
 intptr_t __stdcall vb6_di_VarCmp(void* pvargLeft, void* pvargRight, intptr_t LCID, intptr_t dwFlags) {
     return ((intptr_t (WINAPI *)(void*, void*, intptr_t, intptr_t))VarCmp)(pvargLeft, pvargRight, LCID, dwFlags);
 }
-/* VarDecFromI8
- * i64In 是 Currency (ByVal) => 桩内换回原始 64 位整数。 */
-intptr_t __stdcall vb6_di_VarDecFromI8(double i64In, void* pDecOut) {
-    int64_t raw = (int64_t)(i64In * 10000.0);
-    return ((intptr_t (WINAPI *)(int64_t, void*))VarDecFromI8)(raw, pDecOut);
-}
-/* VarI8FromDec
- * i64Out 是 Currency (ByRef) => 桩内换回 double 值。 */
-intptr_t __stdcall vb6_di_VarI8FromDec(void* pDecIn, double* i64Out) {
-    int64_t raw = 0;
-    intptr_t r = ((intptr_t (WINAPI *)(void*, int64_t*))VarI8FromDec)(pDecIn, &raw);
-    *i64Out = (double)raw / 10000.0;
-    return r;
-}
-/* VarI8FromR8
- * i64Out 是 Currency (ByRef) => 桩内换回 double 值; DblIn 仍是 Double。 */
-intptr_t __stdcall vb6_di_VarI8FromR8(double DblIn, double* i64Out) {
-    int64_t raw = 0;
-    intptr_t r = ((intptr_t (WINAPI *)(double, int64_t*))VarI8FromR8)(DblIn, &raw);
-    *i64Out = (double)raw / 10000.0;
-    return r;
-}
-/* VarI8FromStr
- * i64Out 是 Currency (ByRef) => 桩内换回 double 值。 */
-intptr_t __stdcall vb6_di_VarI8FromStr(intptr_t lpStrIn, intptr_t LCID, intptr_t dwFlags, double* i64Out) {
-    int64_t raw = 0;
-    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int64_t*))VarI8FromStr)(lpStrIn, LCID, dwFlags, &raw);
-    *i64Out = (double)raw / 10000.0;
-    return r;
-}
+/* VarDecFromI8 / VarI8FromDec / VarI8FromR8 / VarI8FromStr: Currency 形参见 vb6_di_stubs.c */
 /* VariantClear */
 intptr_t __stdcall vb6_di_VariantClear(void* pvarg) {
     return ((intptr_t (WINAPI *)(void*))VariantClear)(pvarg);

@@ -99,12 +99,7 @@ intptr_t __stdcall vb6_di_SHOpenFolderAndSelectItems(intptr_t pidlFolder, intptr
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SHOpenFolderAndSelectItems)(pidlFolder, cidl, apidl, dwFlags);
 }
 
-/* StrFormatByteSizeW
- * srcSize 是 Currency (ByVal) => 原始 64 位定标整数; 桩内换成 int64 再走真 API。 */
-intptr_t __stdcall vb6_di_StrFormatByteSizeW(double srcSize, intptr_t ptrDstString, intptr_t sizeDstStringInChars) {
-    int64_t raw = (int64_t)(srcSize * 10000.0);
-    return ((intptr_t (WINAPI *)(int64_t, intptr_t, intptr_t))StrFormatByteSizeW)(raw, ptrDstString, sizeDstStringInChars);
-}
+/* StrFormatByteSizeW: Currency 形参见 vb6_di_stubs.c (手写符号, 生成器跳过) */
 
 /* PathCanonicalizeW */
 intptr_t __stdcall vb6_di_PathCanonicalizeW(intptr_t out_pszBuf, intptr_t in_pszPath) {

@@ -13,6 +13,8 @@
 #include <vfw.h>
 #include <oledlg.h>
 #include <stdint.h>
+#include <math.h>
+#include <shlwapi.h>
 
 // Use static CRT to match the generated code linkage
 #pragma comment(lib, "gdi32.lib")
@@ -20,6 +22,96 @@
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "kernel32.lib")
+
+/* ================= Currency-boundary Declare stubs =================
+ * VB6 的 Currency 形参在 Declare 边界上是**原始 64 位定标整数** (value*10000):
+ *   ByVal -> 8 字节整数按值 (x64 通用寄存器 / x86 栈槽);
+ *   ByRef -> 指向该 int64 的指针 (API 直接写原始位, 如 GetFileSizeEx)。
+ * C3 内部把 Currency 承载为 double 的**值** (Fix 126), 生成的原型是 double/double*,
+ * 所以换算只能发生在桩里: 调用点前后都是表达式, `If API(...) <> 0 Then 用变量` 这种
+ * 同句消费等不到语句末回写 (pdFSO.FileLenW_Large 实测恒返回 0 ⇒ 所有文件判零长度 ⇒
+ * PhotoDemon 主题永远加载不出来)。
+ * 这些符号由 gen_di_stubs.ps1 从本文件自动识别为"手写符号"并跳过, 重新生成桩族文件
+ * 时不会再把它们覆盖回 1:1 double 转发。 */
+static int64_t vb6_di_cur_raw(double v) { return (int64_t)llround(v * 10000.0); }
+static double vb6_di_cur_val(int64_t raw) { return (double)raw / 10000.0; }
+
+/* FileTimeToLocalFileTime: 两侧 Currency (ByRef), 入 raw/出 raw -> 值 */
+intptr_t __stdcall vb6_di_FileTimeToLocalFileTime(double* lpFileTime, double* lpLocalFileTime) {
+    int64_t rawIn = vb6_di_cur_raw(*lpFileTime);
+    int64_t rawOut = vb6_di_cur_raw(*lpLocalFileTime);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*, int64_t*))FileTimeToLocalFileTime)(&rawIn, &rawOut);
+    *lpLocalFileTime = vb6_di_cur_val(rawOut);
+    return r;
+}
+/* GetSystemTimeAsFileTime: Currency (ByRef) 出参 */
+void __stdcall vb6_di_GetSystemTimeAsFileTime(double* dstTime) {
+    int64_t raw = vb6_di_cur_raw(*dstTime);
+    ((void (WINAPI *)(int64_t*))GetSystemTimeAsFileTime)(&raw);
+    *dstTime = vb6_di_cur_val(raw);
+}
+/* QueryPerformanceCounter / Frequency: Currency (ByRef) 出参 */
+intptr_t __stdcall vb6_di_QueryPerformanceCounter(double* lpPerformanceCount) {
+    int64_t raw = vb6_di_cur_raw(*lpPerformanceCount);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceCounter)(&raw);
+    *lpPerformanceCount = vb6_di_cur_val(raw);
+    return r;
+}
+intptr_t __stdcall vb6_di_QueryPerformanceFrequency(double* lpFrequency) {
+    int64_t raw = vb6_di_cur_raw(*lpFrequency);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceFrequency)(&raw);
+    *lpFrequency = vb6_di_cur_val(raw);
+    return r;
+}
+/* GetFileSizeEx: Currency (ByRef) 出参 (LARGE_INTEGER 字节数) */
+intptr_t __stdcall vb6_di_GetFileSizeEx(intptr_t hFile, double* lpFileSize) {
+    int64_t raw = vb6_di_cur_raw(*lpFileSize);
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, int64_t*))GetFileSizeEx)(hFile, &raw);
+    *lpFileSize = vb6_di_cur_val(raw);
+    return r;
+}
+/* SetFilePointerEx: Currency (ByVal) */
+intptr_t __stdcall vb6_di_SetFilePointerEx(intptr_t hFile, double liDistanceToMove, void* lpNewFilePointer, intptr_t dwMoveMethod) {
+    int64_t raw = vb6_di_cur_raw(liDistanceToMove);
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t, void*, intptr_t))SetFilePointerEx)(hFile, raw, lpNewFilePointer, dwMoveMethod);
+}
+/* StrFormatByteSizeW: Currency (ByVal) */
+intptr_t __stdcall vb6_di_StrFormatByteSizeW(double srcSize, intptr_t ptrDstString, intptr_t sizeDstStringInChars) {
+    int64_t raw = vb6_di_cur_raw(srcSize);
+    return ((intptr_t (WINAPI *)(int64_t, intptr_t, intptr_t))StrFormatByteSizeW)(raw, ptrDstString, sizeDstStringInChars);
+}
+/* WindowFromPoint / ChildWindowFromPoint / LBItemFromPt: Currency (ByVal) 承载打包 POINT */
+intptr_t __stdcall vb6_di_WindowFromPoint(double XY) {
+    return ((intptr_t (WINAPI *)(int64_t))WindowFromPoint)(vb6_di_cur_raw(XY));
+}
+intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, double XY) {
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t))ChildWindowFromPoint)(hWndParent, vb6_di_cur_raw(XY));
+}
+intptr_t __stdcall vb6_di_LBItemFromPt(intptr_t hLB, double XY, intptr_t bAutoScroll) {
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t, intptr_t))LBItemFromPt)(hLB, vb6_di_cur_raw(XY), bAutoScroll);
+}
+/* VarDecFromI8 / VarI8FromDec / VarI8FromR8 / VarI8FromStr: Currency 即 int64 载体 */
+intptr_t __stdcall vb6_di_VarDecFromI8(double i64In, void* pDecOut) {
+    return ((intptr_t (WINAPI *)(int64_t, void*))VarDecFromI8)(vb6_di_cur_raw(i64In), pDecOut);
+}
+intptr_t __stdcall vb6_di_VarI8FromDec(void* pDecIn, double* i64Out) {
+    int64_t raw = 0;
+    intptr_t r = ((intptr_t (WINAPI *)(void*, int64_t*))VarI8FromDec)(pDecIn, &raw);
+    *i64Out = vb6_di_cur_val(raw);
+    return r;
+}
+intptr_t __stdcall vb6_di_VarI8FromR8(double DblIn, double* i64Out) {
+    int64_t raw = 0;
+    intptr_t r = ((intptr_t (WINAPI *)(double, int64_t*))VarI8FromR8)(DblIn, &raw);
+    *i64Out = vb6_di_cur_val(raw);
+    return r;
+}
+intptr_t __stdcall vb6_di_VarI8FromStr(intptr_t lpStrIn, intptr_t LCID, intptr_t dwFlags, double* i64Out) {
+    int64_t raw = 0;
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int64_t*))VarI8FromStr)(lpStrIn, LCID, dwFlags, &raw);
+    *i64Out = vb6_di_cur_val(raw);
+    return r;
+}
 
 /* GDI32 forwarding stubs */
 intptr_t __stdcall vb6_di_CreateEnhMetaFileW(intptr_t a, intptr_t b, intptr_t c, intptr_t d) {
