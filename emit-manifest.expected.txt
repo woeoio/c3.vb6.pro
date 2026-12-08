@@ -252,7 +252,7 @@ sha256=49aee0f1be3649d9439b8e5d3a057463f6254cb33a6cbe06f04bcd967271713a ascii256
 sha256=45ba7acad99b1f4aff5644792930b02d837195aefa57790a1077917b553b2231 ascii256=d05ce6558ef2b24f9ab8f649eedbe323d72203c1d3bcbf77391db0683b18790a rc=0 bytes=7282 tests/test_udt_assign.bas
 sha256=69f347bed39916ff15ca9dfcdeb6a60515522409773a50fa20e2b41552ca74cb ascii256=86697305785fb734a3f117bc533f89033720deb8fa839c830112b15d5cfb62d4 rc=0 bytes=5333 tests/k3138_iface_field/mdl3138.bas
 sha256=9927b606292e9ba9f266ad651ff2b2590348cc72b65f3258e5975253b00eed50 ascii256=3c60a804fdd6806bfd610db41a69e485b6ec557c37e4ccfd942f916642dd4332 rc=0 bytes=33778 tests/k2947_setview/K2947.vbp
-sha256=4b8b4a88f5fe5ce356f8dc947606cdbfd800c443f7e664e61efe92f8e051e70d ascii256=7ba6aa6350d0d03ed934adc28d66398a09b78b3ef411fb7401ae24f63c20c93d rc=0 bytes=2947 tests/pd_udtelem_clsfld/ElemMod.bas
+sha256=27b1e5691e70a7f7832d00e99c89d61806eb5cdb433cdac2ea89c944b5f351cf ascii256=3cded74909fae0ed8c84d5203e5920f99b870514ef06f09713d961c03b30f395 rc=0 bytes=2931 tests/pd_udtelem_clsfld/ElemMod.bas
 sha256=65ad0e8a9302eb3811562411cb63842bb734c853d4c0a5bd90082a5e3049ff7b ascii256=3d09507c637e82624902565f678c754d8c97e1dc32be09dd9bd98abea6fc0320 rc=0 bytes=8503 tests/fgz_ice001/FgzIce001.vbp
 sha256=14401e198d3ca6e93827f8f70460aae84b6cbb4674e4651d4de43e7ef0592a2f ascii256=8eaeae8af8c8049c6f7a837858e48fc9434dfa64a5af8f913147b3617aef56a2 rc=0 bytes=3011 tests/test_p613_typelib.bas
 sha256=256f5004f58f9f7eb0d109db8ca339c48376522f17fa11d547757ea0736932c0 ascii256=fb168fdb521d2c10c86443d5c74bae92e5ff7b9b3fb2bf9f8d5e932da80184fb rc=0 bytes=3490 tests/test_splitjoin.bas
@@ -494,7 +494,7 @@ sha256=9496626871a3a7cca6287514e002f27885c00f2887f9cc17c97fbf070fcb6ab9 ascii256
 sha256=d6d41ca0202ffa0ea4bd610a1d959dde3cba01232d2de1034e21129590370e10 ascii256=8cbf0296228355888f62b019a6c5eba5410c1a5f2e44a9c5d47bcba767c12261 rc=0 bytes=1643 tests/itf_pos/p10_coclass_fold_use.bas
 sha256=53c83b6bdb2aa92c97ba00fcf89d4d9447d598383be876a24ae2015960ecd30c ascii256=f65aeca002cc3727140689dcea9c10421250c9195e5a9cc1ea05cd0fe352d804 rc=0 bytes=8810 tests/b182_currency_arith/B182Main.bas
 sha256=e676820f8dbee44bc2fa7c632eb0010c72be56fe41b792bed017cbe8e2522688 ascii256=f65aeca002cc3727140689dcea9c10421250c9195e5a9cc1ea05cd0fe352d804 rc=0 bytes=8967 tests/b182_currency_arith/B182Res.vbp
-sha256=8e4903884034ac6f7ab4567c0e05895d85a3be6ec3b0c3ddf90dfc0d81e5bf5a ascii256=1e51b157bf9af72212cadb808ec0e56ba3bf1f28a016b5e1dfa69fb17eb86285 rc=0 bytes=7740 tests/pd_udtelem_clsfld/udtelem.vbp
+sha256=8414d6afbd22b41fd77d5b1e7551676b74e05c2bb82f5660edfbc7b1ff6dc9b1 ascii256=8ced908752cdbe736ddf0a51e8c0427d899605d866b4db6cf737ef2244bfff42 rc=0 bytes=8035 tests/pd_udtelem_clsfld/udtelem.vbp
 sha256=7ed5c967e73ac38c5b05186147d05239ff427dabe43ab436c7ba1c774e67553b ascii256=dfcb53b3c8988ba8757a2e507fe66aa09c2d58a715f015694c9b1aad10e41cc1 rc=0 bytes=8694 tests/k3060_setvariant/K3060.vbp
 sha256=ba7428bf8fe21e75486eddffe4797b78b37f199ca816fb047f55428bc175b301 ascii256=adbd2b7ad0ef4b4edc09700d7009b00820e842284e97cf9e035e30c1e35a8196 rc=0 bytes=9208 tests/b182_intformal.bas
 sha256=55a442900a6d7f68e70a0c6c83bf5719b3a6873eed1000d790dea3c131153a9d ascii256=8dbc8932e24d0d64ff3e7ee5ba652a21bc016f95ce198a391907f741772d8818 rc=0 bytes=10326 tests/ctrlprop/PropApp.vbp
@@ -1359,6 +1359,8 @@ sha256=55ad86f840651144241dc987915b01c5c42217d89265a3e53c0ecb75e2e6b061 ascii256
 sha256=ee84a297890b223817d84af48c16540e561b6b8e268c444ba00fba02ac74fdfd ascii256=65e3ae28ab92372a3b66018222cfeceec8cc8cd0b36fc96cd66d8188d103c8a0 rc=0 bytes=6922 tests/b718_addressof_conv/ModX718.bas
 sha256=2d9f4832a724e46796315f5790755bd2d479cc1f88518dae56777c931d415e89 ascii256=c7e985601bf452a8265372dca051079064e651e995d713870e44a4555fdeaafd rc=0 bytes=8718 tests/b718_addressof_qual_cls/b718q.vbp
 sha256=2989fe5571c2bc6d936f580b7805d648b6086c7dabb8c0279448fbdda3793b5b ascii256=6374401c2764f273f6d331defb690e0cf58b71901e38094e2c406e97ef15ee7c rc=0 bytes=3323 tests/b718_addressof_qual_cls/ModX718Q.bas
+sha256=15b985535e716b7d1a4d83110958ff581e0355a8586e2a291a0beb1265809355 ascii256=44e7ace76706ad3d0fd90c83da11573303a9348812f02a599b95cf8774c5e5bd rc=0 bytes=15399 tests/b719_udt_setnothing/b719.vbp
+sha256=831e2c12e4d7c4c32c30ae0e1a2994e3dd60a9aa4a0f37bef5780584407eb5c6 ascii256=4a26cc3e01001bfdb60976aca5d04301efc228e2b95ed79b484505c1f7517e44 rc=0 bytes=8577 tests/b719_udt_setnothing/ModB719.bas
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
@@ -1892,3 +1894,24 @@ sha256=2989fe5571c2bc6d936f580b7805d648b6086c7dabb8c0279448fbdda3793b5b ascii256
 # 2026-12-05: C2440 桶 D-G 收口后重登记（b654-b660 首次登记；b250_vararg_guard_shape 已恢复原形）。
 # 2026-12-05: C2296 桶（裸标识符 + 负数首参）首次登记 b661_bare_neg_first_arg。
 # 2026-12-06: C2106/C2102 收口后重登记（跨模块定长串深拷贝 + UserControl.Parent 取址）；b662/b663 首次登记。
+# --- b719 登记（2 行新增 / 2 行改写 / 0 退场；来源 github/ci/emit-manifest 提交 984c2617，head=f02dd558）---
+#   新增 2 行 = tests/b719_udt_setnothing/{b719.vbp,ModB719.bas}：本刀（Set <UDT 工程类对象字段> = Nothing
+#     补 D37 同款守卫）的钉子夹具，新输入本无旧期望可比，非发码回归。
+#   改写 2 行 = tests/pd_udtelem_clsfld/{ElemMod.bas,udtelem.vbp}（§56.33 的 UDT 元素类字段钉子，与本刀
+#     同族：`Set m_frames(0).DIB = Nothing`，DIB 声明为工程类 ElemObj）。本机 A/B 逐字归因
+#     （pre = f02dd558^ 单文件重编的 C3_pre.exe，post = 本刀 C3.exe，两台各对同一份输入 --emit-c）：
+#     · udtelem.vbp（整工程，槽是 vb6_cls_ElemObj*）：1 删 5 增，唯一站点由
+#       `vb6_VariantSetNothing(&VB6_SA_AT(...).DIB)` 改成账 #305 (甲) 腿③
+#       （__clsaddr 取址一次 → __clsold 存旧 → *addr=NULL → if(old) vb6_cls_ElemObj_Release(old)）。
+#       这正是本刀想要的形状：typed 槽不再被当 Variant 容器写 vt=9。
+#     · ElemMod.bas（单文件档，ElemObj.cls 不在 emit 作用域 ⇒ 槽降级为 void*、类名推断落空）：1 删 1 增，
+#       由 VariantSetNothing 落到泛对象 `vb6_ReleaseObject((void**)(&(void*){...}))`。
+#       ⚠ 该复合字面量是临时量 ⇒ 这一发在单文件档是 no-op（槽不清空），属 cgen_setlet_set_prop.inc:362-365
+#       第一百三十九刀早已落纸的**既有缺陷**（isCallTarget 把产出左值的 VB6_SA_AT( 误判为真调用），
+#       非本刀引入；单文件 .bas 档只判发码形状、不参与整编运行。另立一刀处置，已挂账。
+#   形状门读数：期望 1324 / 实得 1326 / 相同 1259 / 发码变了 2（硬判 2 / env 0）/ 仅编码差 63 / 缺席 0 / 多出 2。
+#   存量 1259 行逐行相同 ⇒ 本刀守卫的波及面恰为这 2 份同族输入，UNEXPLAINED=0。
+#   登记后复算：期望 1326 / 实得 1326 / 硬判 0 / 缺席 0 / 多出 0；check_manifest_coverage K1..K3 全过
+#   （inputs=1326 [.vbp=552 .bas=774] registered=1326 sets equal）。
+#   注：CI 那枚自动 bless 提交 a0a3ac90（4 增 2 删）因文档提交 0b941d5e 先落地而被拒推（non-fast-forward），
+#   本次按同一份 CI 清单走 scripts/rebless_emit_manifest.ps1 -Bless 手工落地，diff 与 a0a3ac90 逐字一致。
