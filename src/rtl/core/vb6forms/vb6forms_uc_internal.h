@@ -78,7 +78,15 @@ extern "C" {
 // ============================================================
 
 // UserControl 实例记录（uc_host.c 持有实例表）
-#define VB6_UC_DESIGN_SLOTS 8
+/* 账 #305 第 N 刀 (2026-12-08 PD 冒烟): 8 格**装不下** —— 不只是顶层设计孩子，
+   `emitNestedUcKids` 把「设计孩子里再 Begin 的孙辈」也按外层 `me` 记进同一张表
+   （pdCanvas.ctl 实测 10 顶层 + 9 孙辈 = 19 枚），越界后 vb6_uc_designSlotIn 返回
+   NULL、vb6_UC_DesignSlotOf 退到**唯一共享的 orphan 槽**：所有越界名字互相覆盖。
+   PD 冒烟 pdCanvas.UpdateAgainstCurrentTheme 里 `CanvasView.UpdateAgainstCurrentTheme`
+   就是这么拿到最后写入的 vScroll 句柄、按 pdCanvasView 类强转后
+   `ucSupport` 读到 0 ⇒ 0xC0000005。实测语料最大单 .ctl 19 枚（含嵌套），取 64
+   （3.4 倍余量，512 实例 ≈ 2.2MB BSS）。 */
+#define VB6_UC_DESIGN_SLOTS 64
 typedef struct Vb6UcDesignSlot { char name[64]; void* value; } Vb6UcDesignSlot;
 
 // Fix 113h: 离屏 DIB（定义在 uc_debug.c，uc_host_window.c 的 WM_PAINT 调试路径也要用）

@@ -1203,6 +1203,8 @@ int32_t vb6_UC_DesignCtrlOwner(const void* hwnd, void** outInst, const char** ou
    这句话创建期**本来就知道** (形参 hParent / 那四枚 CreateDesign* 里的 parent), 所以把它
    留住: 一处戳、一处问, 两族各有自己的答案, 也不靠名册那张 8 格的表 (语料实测 41 份 .ctl
    的顶层设计孩子 > 8 => 名册本身就装不下, 溢出那几枚静默落回现问)。
+   [2026-12-08 补] UC 设计槽位表已按 PD 实测抬到 64 格 (见 vb6forms_uc_internal.h);
+   这张 8 格表是另一件事 (容器归属名册), 仍按原样保留。
    只答「哪一窗算容器」, 不改「按哪种档」: 那一问仍在 vb6_ContainerScaleMode 里。
    顶层窗口 (窗体自己) 没有 authored 容器 => 不戳, 交回 297 那三条档。 */
 void vb6_GeomOwnerStamp(void* hwndChild, void* hwndOwner) {

@@ -7919,6 +7919,16 @@ $b699Needles = @("B699-TRACK=7/5/def", "B699-TRACK=7/9/def", "B699-TRACK=7/9/xy"
     "B699-T2=Hi/", "B699-Z=3", "B699-DONE")
 Test-Vbp 'b699_uc_optional_args' "$Tests\b699_uc_optional_args\B699.vbp" $b699Needles
 Test-Vbp 'b699_uc_optional_args_x86' "$Tests\b699_uc_optional_args\B699.vbp" $b699Needles -Arch "x86"
+# b700: UC 设计槽位表容量. PhotoDemon pdCanvas.ctl 有 10 个顶层 + 9 个孙辈设计孩子,
+#   旧表只有 8 格 ⇒ 越界名字共享同一个 orphan 槽 (最后写入者胜出).
+#   实测: `CanvasView.UpdateAgainstCurrentTheme` 拿到 vScroll 句柄、按 pdCanvasView*
+#   强转 ⇒ ucSupport 读到 0 ⇒ 0xC0000005 (冒烟 47962155065 的崩溃点).
+#   判据: 12 枚孩子各自报自己的设计器属性 (MyName), 串台时 c09/c10/c11 会打成 c12.
+$b700Needles = @("B700-PING=c01", "B700-PING=c02", "B700-PING=c03", "B700-PING=c04",
+    "B700-PING=c05", "B700-PING=c06", "B700-PING=c07", "B700-PING=c08",
+    "B700-PING=c09", "B700-PING=c10", "B700-PING=c11", "B700-PING=c12", "B700-DONE")
+Test-Vbp 'b700_uc_design_slots' "$Tests\b700_uc_design_slots\B700.vbp" $b700Needles
+Test-Vbp 'b700_uc_design_slots_x86' "$Tests\b700_uc_design_slots\B700.vbp" $b700Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
