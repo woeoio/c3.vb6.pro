@@ -8365,6 +8365,46 @@ ConWrite → free）。
 - 冒烟最新仍是 run 47933081590（probe = 8737ecb3）：`ALIVE_AT_120S=False`，
   但已推进到 `Drawing_CreateAlphaCheckerboardDIB+0x4c0`；下一刀从这里起。
 
+### 第六刀：外部 OLE 布局的多维 SAFEARRAY（2026-12-08）
+
+- 崩点：`0xC0000005 write 0x10` @ `vb6_Drawing_CreateAlphaCheckerboardDIB+0x4c0`，
+  指令 `mov byte ptr [eax], bl`、`eax=0x10`。
+- 根因（已坐实）：PD 的 `PutMem4 VarPtrArray(img()), VarPtr(sa)` 把一只手工拼的
+  `SafeArray2D` UDT 顶到数组变量上（OLE 布局：cDims/fFeatures/cbElements/cLocks/
+  pvData/rgsabound）。C3 的 `vb6_SafeArrayND` 首字段原是 int32 `dimCount`，UDT 的
+  `cDims=2 / fFeatures=0` 恰好被读成 `dimCount=2`；随后按 C3 ND 布局把
+  `rgsabound[0].cElements`（DIB 高度 16）当成 `data` 指针 ⇒ 首次写落 `0x10`。
+- 修法：ND 首槽改成 `{cDims, fFeatures=VB6_SA_ND_FFEATURES}`（结构尺寸与各字段偏移
+  逐字节不变）；非本 RTL 标记的 ND 指针一律按 OLE 头读 —— 界从 `rgsabound` 反序取
+  （`rgsabound[0]` 是最后一个 VB 下标，第 0 下标最快），地址 = `pvData + y*stride + x`；
+  元素访问 / UBound / LBound 三处分流；真越界仍抛 9。
+- 夹具 **b698**（`tests/b698_ole_2d_safearray/`，x64+x86）：复刻 PD 用法，钉元素落点、
+  UBound/LBound 反序、真越界 9；`PutMem4` 声明按官方签名 `(Address As LongPtr, Value As Long)`。
+- 顺带两处配套：
+  1. **objcache 键传递收 `.h`**（`msvc_driver_incremental.cpp`）：生成代码只直接
+     `#include "vb6rtl.h"`，内联体（`vb6_SaNdElemPtr`）在间接头 `vb6rtl_array.h` 里；
+     旧实现只 BFS 展开 `.inc`，改内联头后生成代码文本不变 ⇒ 键不变 ⇒ `--incremental`
+     复用按旧头编的 obj，与新的 RTL .c 搭配 ⇒ 一排 VBP（b209/b255/b202/b614 等）在 CI
+     上"输出不符"，本机无缓存则全绿。与 FIX-010 的 `.inc` 是同一个坑，隔了一层头。
+  2. A17 要求 `vb6_vtArray|vb6_vtVariant` 的写死兜底恰好 2 处 ⇒ `vb6_SaVtOfArrayPtr`
+     的外部 OLE 分支（第 3 处）已撤掉，TypeName 这一问不在干路。
+- CI：**47948201303 全绿**（Build / Baseline / Emit manifest / bas×2 / vbp×12 /
+  compile×2 / syntax / asm / gui / smoke）；b698 双架构通过。dev head `4eec1283`
+  （含两枚 bless 提交的 merge）；probe `33f41c69`（本刀 cherry-pick）。
+- 冒烟：run **47943362534**（probe 33f41c69）读数 `ALIVE_AT_120S=True / WINDOW_COUNT=10 /
+  DIALOG_COUNT=0`，无 `c3_crash.txt`，`VB6_Form_FormMain` 已建出（`vis=False`，
+  FormSplash 仍可见）。**`CreateAlphaCheckerboardDIB` 已越过。**
+- 下一处（不崩，被 PD 自己的错误处理吞掉）：`FormMain_Load experienced an error: #438`。
+  伴生读数：`C3_HOST_438` 两条 —— `UpdateAgainstCurrentTheme`（`VB6_UserControlHost`）、
+  `AssignTooltip`（`VB6_UserControlHost`）；`C3_LATEBIND_MISS IsChildInControlArray`
+  ×4；`C3_PACK not-dispatchable rva=0x62effe`；`C3_HOST_MEMBER_MISS` 的
+  `BackColor/MouseIcon/MousePointer/Icon`（各级 Form/UC host）；随后
+  `pdThemeColors.RetrieveColor` 取色索引越界。
+- 下一步：从 438 的三枚 host 成员起（`UpdateAgainstCurrentTheme` / `AssignTooltip` /
+  `IsChildInControlArray`），确认 UC host 的方法表投影；冒烟侧需要时打开 438 的目标名/
+  running trace，再决定是补 host 成员投影还是补 `C3_PACK` 的 dispatch 面。
+
+
 
 
 
