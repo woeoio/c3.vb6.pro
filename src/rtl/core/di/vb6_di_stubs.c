@@ -8,6 +8,7 @@
 // Fix 082f: 所有stub参数类型与C3生成的头文件声明完全一致。
 
 #include <windows.h>
+#include <commctrl.h>   /* LBItemFromPt (Currency 桩) 声明在此头 */
 #include <oleauto.h>
 #include <olectl.h>
 #include <vfw.h>
