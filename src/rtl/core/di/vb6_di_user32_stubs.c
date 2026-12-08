@@ -354,9 +354,10 @@ intptr_t __stdcall vb6_di_CallWindowProcW(intptr_t lpPrevWndFunc, intptr_t hWnd,
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))CallWindowProcW)(lpPrevWndFunc, hWnd, wMsg, wParam, lParam);
 }
 /* ChildWindowFromPoint
- * XY 在 VB6 里常以 Currency 承载打包后的 POINT (两个 32 位), Declare 边界即原始 8 字节。 */
-intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, int64_t XY) {
-    return ((intptr_t (WINAPI *)(intptr_t, int64_t))ChildWindowFromPoint)(hWndParent, XY);
+ * XY 在 VB6 里常以 Currency 承载打包后的 POINT (两个 32 位); 桩内换回原始 8 字节。 */
+intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, double XY) {
+    int64_t raw = (int64_t)(XY * 10000.0);
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t))ChildWindowFromPoint)(hWndParent, raw);
 }
 /* ClientToScreen */
 intptr_t __stdcall vb6_di_ClientToScreen(intptr_t hWnd, void* lpPoint) {
@@ -1072,9 +1073,10 @@ intptr_t __stdcall vb6_di_KillTimer(intptr_t hWnd, intptr_t nIDEvent) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))KillTimer)(hWnd, nIDEvent);
 }
 /* LBItemFromPt
- * XY 是 Currency 承载的打包 POINT => 原始 8 字节整数。 */
-intptr_t __stdcall vb6_di_LBItemFromPt(intptr_t hLB, int64_t XY, intptr_t bAutoScroll) {
-    return ((intptr_t (WINAPI *)(intptr_t, int64_t, intptr_t))LBItemFromPt)(hLB, XY, bAutoScroll);
+ * XY 是 Currency 承载的打包 POINT; 桩内换回原始 8 字节。 */
+intptr_t __stdcall vb6_di_LBItemFromPt(intptr_t hLB, double XY, intptr_t bAutoScroll) {
+    int64_t raw = (int64_t)(XY * 10000.0);
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t, intptr_t))LBItemFromPt)(hLB, raw, bAutoScroll);
 }
 /* LineTo */
 intptr_t __stdcall vb6_di_LineTo(intptr_t hDc, intptr_t x, intptr_t y) {
@@ -1508,10 +1510,11 @@ intptr_t __stdcall vb6_di_WindowFromDC(intptr_t hDC) {
     return ((intptr_t (WINAPI *)(intptr_t))WindowFromDC)(hDC);
 }
 /* WindowFromPoint
- * 形参是 ByVal XY As Currency (打包 POINT), Declare 边界即一枚 8 字节原始整数 ——
- * 改前的 two-intptr_t 形只在 x86 上碰巧等价 (4+4 = 8 字节栈), x64 会把 POINT 拆错。 */
-intptr_t __stdcall vb6_di_WindowFromPoint(int64_t XY) {
-    return ((intptr_t (WINAPI *)(int64_t))WindowFromPoint)(XY);
+ * 形参是 ByVal XY As Currency (打包 POINT): 生成端只有**一枚** double 形参 (原先这里写成
+ * two-intptr_t 只在 x86 上碰巧等价 8 字节栈)。桩内换回原始 8 字节, x64 也能走通用寄存器。 */
+intptr_t __stdcall vb6_di_WindowFromPoint(double XY) {
+    int64_t raw = (int64_t)(XY * 10000.0);
+    return ((intptr_t (WINAPI *)(int64_t))WindowFromPoint)(raw);
 }
 /* === 恢复 dev@69845a9 有、本批重生成 di 桩时丢掉的定义 ===
  * 生成器是按"那次跑它时的引用面"发桩的, 换一个会话重生成就会**静默丢掉**上一个会话

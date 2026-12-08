@@ -90,10 +90,11 @@ void __stdcall vb6_di_GetNativeSystemInfo(void* lpSystemInfo) {
 }
 
 /* GetSystemTimeAsFileTime
- * Currency 形参 (ByRef) 在 Declare 边界上是原始 64 位定标整数, 故收 int64_t*
- * (生成端的 Declare 原型同口径, 见 cgen_decl.cpp makeParamCType)。 */
-void __stdcall vb6_di_GetSystemTimeAsFileTime(int64_t* dstTime) {
-    ((void (WINAPI *)(int64_t*))GetSystemTimeAsFileTime)(dstTime);
+ * dstTime 是 Currency (ByRef) => Declare 边界上的原始 64 位定标整数 (value*10000)。 */
+void __stdcall vb6_di_GetSystemTimeAsFileTime(double* dstTime) {
+    int64_t raw = (int64_t)(*dstTime * 10000.0);
+    ((void (WINAPI *)(int64_t*))GetSystemTimeAsFileTime)(&raw);
+    *dstTime = (double)raw / 10000.0;
 }
 
 /* GetTempPathW */
@@ -152,9 +153,14 @@ intptr_t __stdcall vb6_di_FlushViewOfFile(intptr_t lpBaseAddress, intptr_t dwNum
 }
 
 /* GetFileSizeEx
- * lpFileSize 是 Currency (ByRef) => 原始 64 位定标整数 (LARGE_INTEGER 字节数)。 */
-intptr_t __stdcall vb6_di_GetFileSizeEx(intptr_t hFile, int64_t* lpFileSize) {
-    return ((intptr_t (WINAPI *)(intptr_t, int64_t*))GetFileSizeEx)(hFile, lpFileSize);
+ * lpFileSize 是 Currency (ByRef) => 原始 64 位定标整数 (LARGE_INTEGER 字节数)。
+ * 必须在这里换回 double 值: 调用方可能是 `If GetFileSizeEx(...) <> 0 Then 用 tmpVal`
+ * (pdFSO.FileLenW_Large), 语句末再回写就晚了。 */
+intptr_t __stdcall vb6_di_GetFileSizeEx(intptr_t hFile, double* lpFileSize) {
+    int64_t raw = (int64_t)(*lpFileSize * 10000.0);
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, int64_t*))GetFileSizeEx)(hFile, &raw);
+    *lpFileSize = (double)raw / 10000.0;
+    return r;
 }
 
 /* GetShortPathNameW */
@@ -321,9 +327,16 @@ intptr_t __stdcall vb6_di_EscapeCommFunction(intptr_t hFile, intptr_t dwFunc) {
 intptr_t __stdcall vb6_di_FileTimeToDosDateTime(void* lpFileTime, intptr_t lpFatDate, intptr_t lpFatTime) {
     return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t))FileTimeToDosDateTime)(lpFileTime, lpFatDate, lpFatTime);
 }
-/* FileTimeToLocalFileTime */
-intptr_t __stdcall vb6_di_FileTimeToLocalFileTime(intptr_t lpFileTime, intptr_t lpLocalFileTime) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))FileTimeToLocalFileTime)(lpFileTime, lpLocalFileTime);
+/* FileTimeToLocalFileTime
+ * 两侧 Currency 形参在 Declare 边界上是原始 64 位定标整数 (value*10000); C3 内部承载为
+ * double 的**值** (Fix 126)。换算放在桩内 —— 调用点前后都是表达式, 语句末回写赶不上
+ * `If API(...) <> 0 Then 用变量` 这种同句消费 (pdFSO.Win32ToVBTime)。 */
+intptr_t __stdcall vb6_di_FileTimeToLocalFileTime(double* lpFileTime, double* lpLocalFileTime) {
+    int64_t rawIn = (int64_t)(*lpFileTime * 10000.0);
+    int64_t rawOut = (int64_t)(*lpLocalFileTime * 10000.0);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*, int64_t*))FileTimeToLocalFileTime)(&rawIn, &rawOut);
+    *lpLocalFileTime = (double)rawOut / 10000.0;
+    return r;
 }
 /* FileTimeToSystemTime */
 intptr_t __stdcall vb6_di_FileTimeToSystemTime(intptr_t lpFileTime, intptr_t lpSystemTime) {
@@ -636,12 +649,18 @@ intptr_t __stdcall vb6_di_PurgeComm(intptr_t hFile, intptr_t dwFlags) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))PurgeComm)(hFile, dwFlags);
 }
 /* QueryPerformanceCounter */
-intptr_t __stdcall vb6_di_QueryPerformanceCounter(int64_t* lpPerformanceCount) {
-    return ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceCounter)(lpPerformanceCount);
+intptr_t __stdcall vb6_di_QueryPerformanceCounter(double* lpPerformanceCount) {
+    int64_t raw = (int64_t)(*lpPerformanceCount * 10000.0);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceCounter)(&raw);
+    *lpPerformanceCount = (double)raw / 10000.0;
+    return r;
 }
 /* QueryPerformanceFrequency */
-intptr_t __stdcall vb6_di_QueryPerformanceFrequency(int64_t* lpFrequency) {
-    return ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceFrequency)(lpFrequency);
+intptr_t __stdcall vb6_di_QueryPerformanceFrequency(double* lpFrequency) {
+    int64_t raw = (int64_t)(*lpFrequency * 10000.0);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceFrequency)(&raw);
+    *lpFrequency = (double)raw / 10000.0;
+    return r;
 }
 /* ReadFile */
 intptr_t __stdcall vb6_di_ReadFile(intptr_t hFile, intptr_t lpBuffer, intptr_t NumberOfBytesToRead, int32_t* NumberOfBytesRead, intptr_t lpOverlapped) {
@@ -708,9 +727,11 @@ intptr_t __stdcall vb6_di_SetFilePointer(intptr_t hFile, intptr_t lDistanceToMov
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SetFilePointer)(hFile, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
 }
 /* SetFilePointerEx
- * liDistanceToMove 是 Currency (ByVal) => 原始 64 位定标整数 (x64 走通用寄存器)。 */
-intptr_t __stdcall vb6_di_SetFilePointerEx(intptr_t hFile, int64_t liDistanceToMove, void* lpNewFilePointer, intptr_t dwMoveMethod) {
-    return ((intptr_t (WINAPI *)(intptr_t, int64_t, void*, intptr_t))SetFilePointerEx)(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod);
+ * liDistanceToMove 是 Currency (ByVal) => 原始 64 位定标整数; 桩内换成 int64 再走真 API,
+ * 这样 x64 也把值送进通用寄存器 (double 会进 XMM)。 */
+intptr_t __stdcall vb6_di_SetFilePointerEx(intptr_t hFile, double liDistanceToMove, void* lpNewFilePointer, intptr_t dwMoveMethod) {
+    int64_t raw = (int64_t)(liDistanceToMove * 10000.0);
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t, void*, intptr_t))SetFilePointerEx)(hFile, raw, lpNewFilePointer, dwMoveMethod);
 }
 /* SetFileTime */
 intptr_t __stdcall vb6_di_SetFileTime(intptr_t hFile, void* lpCreationTime, void* lpLastAccessTime, void* lpLastWriteTime) {

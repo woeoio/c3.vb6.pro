@@ -45,7 +45,6 @@ void CCodeGen::visit(PropertyDecl& node) {
     clearProcArrayTracking();
     ansiTempsToFree_.clear();
     ansiOutParams_.clear();
-    currencyOutParams_.clear();
     slotsToRelease_.clear();  // tB Interface B05 / 账 #305 §B218 (甲) 腿④
     // 账 #305 §B218 (甲) 第一百五十六刀: 「这档局部数组的载体能不能在出口销毁」在过程入口
     // 一次答完 (登记表在发尾之前没人再问), 登记口只照结论决定要不要发那一发销毁。
@@ -439,7 +438,6 @@ void CCodeGen::visit(PropertyDecl& node) {
     }
     ansiTempsToFree_.clear();
     ansiOutParams_.clear();
-    currencyOutParams_.clear();
 
     // 账 #305 §B166 (第五十六刀): 本次调用现造的 ParamArray 数组在统一出口销毁(口径见那枚出口)。
     // Exit Sub 那条形同 M22 的 ANSI 临时量, 走不到这一行。

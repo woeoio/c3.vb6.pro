@@ -499,9 +499,9 @@ intptr_t __stdcall vb6_di_PutMem4(intptr_t Addr, intptr_t Value) {
  *   VarPtr  #644 (mov eax,[esp+4]; ret 4) —— 与 Fix 092z-2 的序号对照一致 (无漂移)
  * 语义照 DLL 原样: 裸解引用, 不做 NULL/边界/对齐检查 (文档同款措辞), 非法地址同 VB6
  * 一样直接 AV —— 不在此处伪造保护。
- * GetMem8/PutMem8 的 8 字节载体: Declare 边界上的 Currency 就是原始 64 位整数
- *   (VB6 的 Currency 在本仓声明侧已由 makeParamCType 发成 int64_t/int64_t*), 故桩按
- *   int64_t 收/出, 用 memcpy 保位模式 —— 与文档 `Value As Currency` 的声明形 ABI 一致。
+ * GetMem8/PutMem8 的 8 字节载体: Declare 边界上的 Currency 是原始 64 位整数 (value*10000),
+ *   而 C3 内部承载为 double 的**值** (Fix 126), 故桩在边界上换算: 入参按 *10000 还原成
+ *   原始位, 出参按 /10000 换回值 (memcpy 保位模式, raw 即被搬运的 8 字节)。
  * GetMemPtr/PutMemPtr: msvbvm60.dll **不导出** (名字表 0 命中), 是 twinBASIC 扩展 ——
  *   指针宽度 (x86 4 / x64 8) 的读/写; C3 侧即 intptr_t, 声明形:
  *   GetMemPtr(ByVal Address As LongPtr, ByRef retVal As LongPtr)
@@ -517,8 +517,10 @@ void __stdcall vb6_di_GetMem2(intptr_t Address, int16_t* retVal) {
 void __stdcall vb6_di_GetMem4(intptr_t Address, int32_t* retVal) {
     *retVal = *(const int32_t*)(uintptr_t)Address;
 }
-void __stdcall vb6_di_GetMem8(intptr_t Address, int64_t* retVal) {
-    memcpy(retVal, (const void*)(uintptr_t)Address, 8);
+void __stdcall vb6_di_GetMem8(intptr_t Address, double* retVal) {
+    int64_t raw;
+    memcpy(&raw, (const void*)(uintptr_t)Address, 8);
+    *retVal = (double)raw / 10000.0;
 }
 void __stdcall vb6_di_GetMemPtr(intptr_t Address, intptr_t* retVal) {
     *retVal = *(const intptr_t*)(uintptr_t)Address;
@@ -530,8 +532,9 @@ void __stdcall vb6_di_PutMem2(intptr_t Address, int16_t Value) {
     *(int16_t*)(uintptr_t)Address = Value;
 }
 /* PutMem4 见上方 (Fix 族1, ComCtlsDemo 先加的那枚) —— 值与落点都是 4 字节, 与 #307 同语义。 */
-void __stdcall vb6_di_PutMem8(intptr_t Address, int64_t Value) {
-    memcpy((void*)(uintptr_t)Address, &Value, 8);
+void __stdcall vb6_di_PutMem8(intptr_t Address, double Value) {
+    int64_t raw = (int64_t)(Value * 10000.0);
+    memcpy((void*)(uintptr_t)Address, &raw, 8);
 }
 void __stdcall vb6_di_PutMemPtr(intptr_t Address, intptr_t Value) {
     *(intptr_t*)(uintptr_t)Address = Value;

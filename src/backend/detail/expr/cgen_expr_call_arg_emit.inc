@@ -369,43 +369,6 @@
           }
         }
 
-        // ===== Currency 形参的 Declare 边界 =====
-        // VB6 把 Declare 的 Currency 形参按**原始 64 位定标整数** (value*10000) 交付:
-        //   ByVal -> 8 字节整数按值 (x64 通用寄存器 / x86 栈槽);
-        //   ByRef -> 指向该 int64 的指针 (API 直接写原始位, 如 GetFileSizeEx)。
-        // C3 内部 Currency 承载为 double 的**值** (Fix 126), 直接传会把 IEEE 位型交给 API
-        // —— GetFileSizeEx 实测把 LARGE_INTEGER 写进 double 的位型, pdFSO.FileLenW_Large
-        // 读回 2.47e-323 ⇒ 每个文件都算零长度, PhotoDemon 主题永远加载不出来。
-        // 这里按声明档换算 (声明侧 makeParamCType 也把 Declare 的 Currency 发成 int64_t):
-        //   ByVal: scale 成 int64 直接交;
-        //   ByRef: 落一枚 int64 临时 (以当前值 scale 进去) 交地址, 语句末换回值写回原左值。
-        if (calleeIsDeclare && i < calleeParams.size()
-            && static_cast<Vb6Type>(static_cast<uint16_t>(calleeParams[i].type)
-                 & ~static_cast<uint16_t>(Vb6Type::Array)) == Vb6Type::Currency
-            && !isVariantSlot(argVal, node.positional[i].get())) {
-            const bool curByVal = calleeParams[i].isByVal
-                || node.byvalOverrides.count(i) > 0;
-            if (curByVal) {
-                argVal = "(int64_t)vb6_CurrencyScale((double)(" + argVal + "))";
-            } else {
-                const std::string curTmp = "_vb6_cur" + std::to_string(tempCounter_++);
-                c_.emitLine("int64_t " + curTmp + " = (int64_t)vb6_CurrencyScale((double)("
-                            + argVal + "));  /* Currency ByRef: 以原始 64 位定标值入参 */");
-                // 回写目标是可赋值左值时才登记 (右值在 VB6 里也收不到回写, 与 ANSI 出参同口径)。
-                std::string curTarget = argVal;
-                const size_t curCm = curTarget.find("  /*");
-                if (curCm != std::string::npos) curTarget = curTarget.substr(0, curCm);
-                if (i < node.positional.size() && node.positional[i]
-                    && isAssignableOutTarget161b(node.positional[i].get())
-                    && isCLvalueExpr161c(curTarget)) {
-                    currencyOutParams_.push_back({curTmp, curTarget});
-                }
-                argVal = "(int64_t*)&" + curTmp;
-            }
-            args.push_back(std::move(argVal));
-            continue;
-        }
-
         // Fix 175: 用户 Sub/Function/Property 的 **ByVal String 形参**收到数值/日期实参
         // (`ShowStr(d)` / `ShowStr(n)`)。VB6 按 CStr 隐式转字符串; C 侧形参是 BSTR,
         // 裸传 double → C2440, 裸传 int32_t → 只报 C4047 警告, 运行期把整数当指针

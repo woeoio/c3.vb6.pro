@@ -165,16 +165,6 @@ c_.emitLine("switch(vb6_gosub_stack[--vb6_gosub_sp]) {");
         }
         ansiTempsToFree_.clear();
 
-        // Currency 形参 (Declare 边界) 的 ByRef 出参回写: 被调方写进临时的是原始 64 位
-        // 定标整数 (value*10000), 这里换回 C3 的 Currency(double 值) 写回调用方那一格。
-        // 例: GetFileSizeEx(hFile, tmpVal) 写 raw=文件字节数 ⇒ tmpVal = raw/10000,
-        // `tmpVal * 10000` 即字节数 (pdFSO.FileLenW_Large 的既有写法)。
-        for (auto& cp : currencyOutParams_) {
-            c_.emitLine("(" + cp.second + ") = (double)(" + cp.first
-                        + ") / 10000.0;  /* Currency ByRef: 原始定标值换回 double 值 */");
-        }
-        currencyOutParams_.clear();
-
         // 账 #305 §B217 (第一百二十一刀): 收回 ByRef Variant 实参那枚临时槽**装箱多取的**
         // 那一枚引用 (发码处在 cgen_expr_call_arg_emit.inc 登记)。声明发在这条语句之前、
         // 同一层花括号里 ⇒ 在这里清正好同作用域; 层号对不上说明声明在一对已经合上的花括号里

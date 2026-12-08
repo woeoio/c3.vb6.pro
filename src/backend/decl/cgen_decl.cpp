@@ -346,21 +346,6 @@ std::string CCodeGen::makeParamCType(ParameterDecl* p, bool isDeclare, bool stat
         cType = "char*";
     }
 
-    // Currency 在 Declare 边界上是**原始 64 位定标整数** (value*10000), 不是浮点值:
-    //   ByVal Currency -> 8 字节整数按值 (x64 走通用寄存器; x86 走 8 字节栈槽);
-    //   ByRef Currency -> 指向该 int64 的指针 (API 直接写入原始位).
-    // C3 内部把 Currency 承载为 double 的**值** (Fix 126), 若声明仍用 double/double*,
-    // 被调方写回的是 IEEE 位型 (GetFileSizeEx 就是如此: pdFSO.FileLenW_Large 读到的
-    // tmpVal 是 2.47e-323, 于是所有文件都被判成零长度, PhotoDemon 的主题文件永远加载
-    // 失败), x64 上 ByVal 还会把整数送进 XMM 寄存器。故只在 **Declare** 这一口径把
-    // Currency 换成 int64_t; 调用点负责 scale/unscale (cgen_expr_call_arg_emit.inc)。
-    // 非 Declare (普通过程形参) 不动: 那些站点两侧都是 C3 自己的 double 值语义。
-    if (isDeclare && p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {
-        std::string tn = static_cast<SimpleTypeRef&>(*p->asType).name;
-        std::transform(tn.begin(), tn.end(), tn.begin(), ::tolower);
-        if (tn == "currency") cType = "int64_t";
-    }
-
     // Fix 010r-6 rev2: ByRef array parameters need vb6_SafeArray1D** (double pointer)
     // so the callee can assign a new SafeArray (e.g. ReDim) and the caller sees it.
     // ByVal array params and As Any params stay as single pointer.
