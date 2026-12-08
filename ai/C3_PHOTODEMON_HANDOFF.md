@@ -8940,6 +8940,16 @@ ConWrite → free）。
   `GetWindow(hwnd, GW_OWNER)`。b718 一并判。
 - **优先级**：排在 b717（GetWidth）之后 —— 它不阻塞启动期，只在用户唤起输入框时显形。
 
+- **已由第十九刀 b720 收掉（2026-12-08）**：宿主 `Show` 那一臂现在读 `argv[0]`
+  （`vb6_ho_variantToLong` → modality）与 `argv[1]`（vt 9/13 → `vb6_UC_UnwrapHost` → owner），
+  owner 只在「本窗尚无 GW_OWNER + 非 WS_CHILD + 确是另一扇真窗」时落 `GWLP_HWNDPARENT`，
+  再 `vb6_ShowForm(obj, showModal ? 1 : 0)`。上面担心的「既有绿夹具挂进模态循环」已逐条判明：
+  `VBFlexGridDemo/MainForm.frm:512/521/691`、`NewTab-test/frmMain.frm:104/108/112` 的
+  `.Show vbModal` **全在 Click 事件里**，不在启动路径 ⇒ GUI auto 用例（3 秒采样）到不了；
+  真正在启动期走模态的 `tests/modal/ModalMain.frm:173` 双架构 12/12 全绿。
+  另配了能自解的模态夹具 `tests/b720_form_show_owner/`（对话框侧 Timer 自动 `Unload Me`）。
+  详见下方「第十九刀 b720」。
+
 ### 仍挂账的相邻缺陷（前刀记录，未修）
 
 - **LNK2019**：`Me.lbl(0) = "T"`（**默认属性**写 + Me 限定，走 Fix 110b）发出
@@ -9503,5 +9513,177 @@ vb6_ReleaseObject((void**)(&(void*){VB6_SA_AT(vb6_type_ElemRec, m_frames, 0).DIB
 - 修法方向（另立一刀）：`relObjTarget` 在 `elemTyP140` 非空时不得套复合字面量，
   与 :366-376 那两支同口径；即「`VB6_SA_AT(` 不是调用」这一问只许有一处答案。
 - 归因证据：`.temp/b719_ab/{pre_bas.c,post_bas.c,pre_vbp.c,post_vbp.c}`。
+
+## 第十九刀 b720：模态 Show 的 owner 实参（两处同站缺陷，A+D 同刀）
+
+> 本节数字全部来自本机 x64/x86 实测与 GA 冒烟产物，命令与路径见「四、提交与 GA」。
+> 用户拍板「A+D 同刀」：两处缺陷同在 `dialogForm.Show dialogModality, FormMain`
+> 这一句的实参链上，拆开做要各跑一遍双架构 + 冒烟，且只修一处都验不出完整效果。
+
+### 一、取证（probe 分支 DBG 探针，PD 本体逐位坐实）
+
+b719 落地后 PD 前进到 `OLEAUT32.dll+0x1F9CA` 的 AV（read 0x70204，`ebx=esi=9`）。
+本轮先在 probe 分支加 `[C3_DBG_B720]` 探针（**只打 `Show` 与「VT_DISPATCH 却不是宿主
+包装器」两类**，避免日志爆量），并在 `Interface.bas` 的 `dialogForm.Show` 前后加
+`Debug.Print`。PD 冒烟读数：
+
+```
+[C3_DBG_B720] PRE-Show owner=262326 dlg=131652 modality=1     ← stdout
+[C3_DBG_B720] host-call name="Show" disp=00020244 argc=2 susp=1
+[C3_DBG_B720]   arg0 vt=3 ptr=00000000 isHostWrap=-1 isHostObj=-1
+[C3_DBG_B720]   arg1 vt=9 ptr=000400B6 isHostWrap=0 isHostObj=1
+[C3_CRASH] code=0xc0000005 ... av read target=0x400b6
+```
+
+三处逐位对上，行号因此确定：
+- `owner=262326 = 0x400B6` ＝ `edx` ＝ `av read target`；
+- `dlg=131652 = 0x20244` ＝ `disp`；`ebx=esi=9` ＝ `vt=9`；
+- **`POST-Show` 从未打印** ⇒ 病灶就是 `Modules/Interface.bas:1246`。
+
+符号化崩溃帧（`.map` + RVA）与本地最小夹具同构：
+`#4 ComDropPackedOne+0x2A`、`#5 ComDropPackedHostArgs+0x7A`、`#7 ComCall+0x2F`、
+`#9 dialog_UITheme_ShowDialog+0x7C8`、`#10 Dialogs_PromptUITheme+0xC2`、
+`#11 FormMain_Form_Load+0x408`。
+
+### 二、缺陷 A：窗体名被当裸指针打进 VARIANT（发码侧）
+
+`FormMain` 在符号表里是 **Module 不是 Variable**，也不在任何 `known*Vars_` 里，
+于是 `inferExprType` 答 Variant → `comPackExpr` 的兜底选 `vb6_ComPackValue`。
+而 `vb6_ComPackValue(x)` 是宏 `vb6_ComPackVariant(vb6_VariantFromValue((x)))`，
+发码实参却是 `vb6_form_hwnd_FormMain()` 返回的 `void*`（裸 HWND），
+`_Generic` 落 default → `vb6_VariantObject`：**vt=9 + pdispVal=裸HWND，不包宿主包装器**。
+
+到宿主分岔后 `vb6_ComDropPackedHostArgs` 只认 `vb6_UC_IsHostWrap`（只认包装器指针），
+裸 HWND 判否 → 落 `vb6_ComDropPackedOne` → `VariantClear` → OLEAUT32 拿 HWND 当
+vtable 解引用 ⇒ AV。
+
+对照：`vb6_ComPackObject` 对宿主对象会 `vb6_UC_WrapHostObject` 造真 IDispatch 包装器
+（`Vb6HostWrap`），`IsHostWrap` 才认得、只 free 结构体。同族 `ShowCustomPopup` 的
+`parentForm` 本来就是这个形状。
+
+**修法（单一权威，一处覆盖全部同形站点）**：「窗体默认实例」已有既有权威
+`knownFormModuleNames_`，已被发码站 `cgen_expr_ident_symbol.inc:59` 与
+Unload/Load 实参守卫 `cgen_expr_call_arg_variant.inc:672` 消费。晚绑定实参站统一走
+`comPackExpr`，故在其 IdentifierExpr 分支补同一判据即可，**不新造表**：
+
+```cpp
+if (knownFormModuleNames_.count(lower) && lower != knownFormName_)
+    return "vb6_ComPackObject";
+```
+
+### 三、缺陷 D：宿主模型 Show 丢实参（运行期侧，收掉 b716 挂账）
+
+`uc_hostmodel_call.inc` 的 `Show` 此前**完全无视 argc/argv**：modality 硬编码 0、
+owner 不接。邻近 `Move`/`ZOrder` 都读 argv，有现成读法。
+`vb6_ShowForm(hwnd, modal)` 已有完整模态循环，但 owner 取自 Win32 `GetWindow(GW_OWNER)`，
+而 PD 未显式设 owner、依赖 `Show modal, FormMain` 建立 ⇒ 必须同时接住 argv[0] 与 argv[1]。
+
+**修法**：argv[0] 经 `vb6_ho_variantToLong` 得 modality；argv[1] 若 vt 9/13 经
+`vb6_UC_UnwrapHost` 得 owner；**只在「本窗尚无 GW_OWNER + 非 WS_CHILD + owner 是另一扇
+真窗」时**才 `SetWindowLongPtrW(GWLP_HWNDPARENT)`（不踩 MDI/子窗语义），再
+`vb6_ShowForm(obj, showModal ? 1 : 0)`。
+
+### 四、夹具与双架构验证
+
+新夹具 `tests/b720_form_show_owner/`（4 文件）：`Form2` 带 `VB.Timer`（Interval=40）
+自动 `Unload Me`，故模态循环可自解、进程能退出；`ModB720.bas` 用
+`Private Declare IsWindowEnabled` 观测主窗禁用态。7 格 needles：
+`B720-A=start` / `OWNER0=1` / `PRE show` / `OWNER1=0` / `POST show` / `OWNER2=1` / `DONE`。
+
+- x64 与 x86 **各 7/7、EXIT=0、无崩溃**。
+- 发码由 `vb6_ComPackValue(vb6_form_hwnd_Form1())` 变为
+  `vb6_ComPackObject(vb6_form_hwnd_Form1()  /* form default instance */)`。
+
+**去修复版各自变红（实测，非推断）**：
+- **去 A**：病灶针命中 1 处；x86 `EXIT=-1073741819`，stdout 停在 `OWNER1=0`，
+  `POST show`/`OWNER2`/`DONE` 全缺席。
+- **去 D（A 在）**：**不崩**但 `OWNER1=1`（非模态、主窗未禁用），且进程永不退出
+  （TIMEOUT-KILLED）；输出顺序变为 POST/OWNER2/DONE 先于 OWNER1。
+  ⇒ 两处缺陷症状不同，**各自有独立判据**，不是同一缺陷的两个说法。
+
+**邻近档回归 16/16 全绿（REG_FAIL=0）**：b717(13格)/b718conv(9)/b718q(4)/b303(12)/
+b304(14)/**modal(12)**/b719(15)/b720(7) × x64/x86。
+其中 **`modal` 档（`ModalDlg.Show vbModal`，单参）是修 D 的关键邻近档**，双架构均 PASS
+⇒ 接实参没有破坏既有单参 Show 语义。
+
+### 五、本轮踩到的两个工程坑（已记，避免重犯）
+
+1. **`Copy-Item` 保留源文件时间戳** ⇒ 回拷修复版后 ninja 认为源码比 obj 旧、不重编，
+   A/B 对照因此失效（第一次「去 D」实测其实 A 也没进去，崩在同一站，差点误判）。
+   **回拷后必须 `(Get-Item <file>).LastWriteTime = Get-Date`**。
+2. **平台 AIGC 水印与基线 `DataRows` 冲突**：写入工具会在文件尾追加裸行 `AI生成`，
+   而 `compare_emit_manifest.ps1:27-29` 的 `DataRows` 把「非空且非 `#` 开头」一律算数据行
+   ⇒ 期望 1327/实得 1326、缺席「AI生成」、`CMP_RC=1`，**基线被破坏**。
+   处置：改成注释行 `# AI生成`（**保留署名**），且用 shell 写入而非写入工具
+   （后者会再追加一条裸行）。复算恢复 `1326/1326、硬判 0、缺席 0、多出 0`。
+
+### 六、PD 验收（冒烟 48186646307，probe ad08383e）
+
+**success，且是启动期第一次「不崩且停在真对话框上」**：
+
+```
+BUILD_EXIT=0   EXE_BYTES=13240832
+ALIVE_AT_120S=True   WINDOW_COUNT=7   KILLED=taskkill /T /F
+  WIN cls=VB6_Form_dialog_UITheme vis=True text=[  Theme and language]
+  WIN cls=VB6_Form_FormMain       vis=True text=[PhotoDemon 2026.1 alpha (build 249)]
+```
+
+- 全产物 grep `c0000005` / `C3_CRASH` / `C3_HOST_438`：**0 命中**。
+  b719 之后那个 `OLEAUT32.dll+0x1F9CA`（read 0x70204）的 AV **消失**。
+- stdout 已走到主题装载成功：`pdTheme reported: successfully loaded theme file:
+  Default_Dark.xml` → `Interface.ApplyThemeAndTranslations updated dialog_UITheme`
+  → `[C3_DBG_B720] PRE-Show owner=393324 dlg=131656 modality=1`
+  → 对话框 hwnd=131656 的 `WM_GETMINMAXINFO`（msg24）进出。
+- **`POST-Show` 未打印，这一次是正确语义**：`Show vbModal, FormMain` 现在真的进模态
+  循环、阻塞到对话框关闭为止；冒烟 120 秒采样后 taskkill，故其后语句没机会执行。
+  对照 b720 之前：同一行是「崩在 VariantClear」，现在是「停在模态对话框等人」。
+- 取证探针只记到一条 `host-call name="Show" disp=0006006C argc=1 susp=0`
+  （vt=3 的 modality 实参，`susp=0` 即**再没有「VT_DISPATCH 却不是宿主包装器」的病灶形状**）。
+  对话框那次 Show 的出口归属**没有取到直接读数**（探针在 `ComCallRcv` 宿主分岔内，
+  该次调用未留下 argc=2 的记录）；修 D 的语义由本机夹具直接坐实
+  （`OWNER1=0` 主窗被禁用 + 去 D 变 `OWNER1=1`），PD 侧只作护栏。
+  要在 PD 本体钉死出口，需在宿主 `Show` 那一臂补一枚 argc/modality/owner 探针 —— **可选，另议**。
+
+**新的前沿（不是崩溃）**：PD 首启会弹「Theme and language」模态对话框并等人应答。
+冒烟无人点击 ⇒ 永远停在这里。要继续往启动深处走，得让冒烟能应答/关掉这扇对话框
+（或判明该弹窗本身是否符合 PD 原版首启行为）。**这是下一刀的候选，范围待用户拍板。**
+
+### 七、提交与 GA
+
+- 代码提交 **`3877295b`**（含独占行 `[bless-emit]`），显式路径 add 5 项，双推 origin+github。
+- probe cherry-pick **`ad08383e`**（仅 `emit-manifest.expected.txt` 冲突，取 `--ours`），
+  推 github 触发冒烟。
+- **形状门自动登记成功**：CI `48186495962` 的 `Emit manifest (shape oracle)` 作业算出
+  b720 两行新输入并推回 dev = **`ddeefe1a`**（2 增 1 删，删的是空行；`# AI生成` 注释形保留）。
+  本机与 origin 已快进/推平到 `ddeefe1a`，两远端同点。**本机零全量 emit。**
+- dev CI `48186495962`：**22/23 success，唯一红点是 `Tests (compile #1)` 的
+  `[STATIC] manifest_coverage` K1** —— 报「2 个语料输入不在基线里：
+  `tests/b720_form_show_owner/{b720.vbp,ModB720.bas}`」。
+  **成因是时序，不是缺陷**：该作业检出的是 bless 之前的树（`3877295b`），
+  而登记提交 `ddeefe1a` 是同一 run 里稍后才推回的。与 b719 那次 non-fast-forward 同族。
+  登记落地后本机静态复核：`OK check_manifest_coverage: K1..K3
+  (inputs=1328 [.vbp=553 .bas=775], registered=1328, sets equal)`。
+  ⇒ 含登记行的新提交触发的 CI 才是权威判定（见本节末尾补记）。
+- `Tests (gui)` **success** ⇒ 旧挂账担心的 `FlexGridX86` / `NewTab` 没有被修 D 挂住。
+  静态判明：`VBFlexGridDemo/MainForm.frm:512/521/591/691` 与
+  `NewTab-test/frmMain.frm:104/108/112` 的 `.Show vbModal` **全在 Click 事件里**
+  （`Command13_Click`/`Command5_Click`/`Command19_Click`/`Command16_Click`/`Command1..3_Click`），
+  不在启动路径 ⇒ GUI auto 用例（3 秒采样）根本到不了。
+- 取证冒烟 `48178934968`（probe `ebadfa8e`）success；PD 验收冒烟 `48186646307` success。
+
+### 八、挂账
+
+- **PD 首启模态对话框挡住启动深处**（b720 之后的新前沿，非崩溃）：冒烟需要能应答/关掉
+  「Theme and language」这扇窗，否则永远停在 120 秒采样点。**下一刀候选，范围待拍板。**
+- **对话框那次 Show 的出口归属未取到 PD 侧直接读数**（见「六」）：可选在宿主 `Show` 臂
+  补一枚 argc/modality/owner 探针钉死。不阻塞 b720 结论（本机夹具已直接坐实修 D）。
+- probe 分支 `[C3_DBG_B720]` 探针未回退（`vb6com_invoke.c` +33、`Interface.bas` +2、
+  `pd_smoke_probe.ps1` +2；只产 DBG 行、不改行为），留作后续取证，待用户定夺。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（b719 归因时量到，
+  非 b719/b720 引入）：`cgen_setlet_set_prop.inc:291-307` 的 `isCallTarget` 把产出左值的
+  `VB6_SA_AT(` 误判为真调用。修法方向：`relObjTarget` 在 `elemTyP140` 非空时不得套复合
+  字面量（与 :366-376 同口径）。**另立刀**。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
 
 > AI生成

@@ -1917,4 +1917,17 @@ sha256=88f03666c5a77f2459a50a8eb836d654457f4269f6a9fa197b2cc2eaa5a9de0f ascii256
 #   （inputs=1326 [.vbp=552 .bas=774] registered=1326 sets equal）。
 #   注：CI 那枚自动 bless 提交 a0a3ac90（4 增 2 删）因文档提交 0b941d5e 先落地而被拒推（non-fast-forward），
 #   本次按同一份 CI 清单走 scripts/rebless_emit_manifest.ps1 -Bless 手工落地，diff 与 a0a3ac90 逐字一致。
+# 2026-12-08: 第十九刀 b720（模态 Show 的 owner 实参，A+D 同刀）新夹具登记 —— 2 增 0 删。
+#   新增输入 tests/b720_form_show_owner/{b720.vbp,ModB720.bas}（Form1.frm/Form2.frm 随 vbp 一起发码，
+#   不单独占行）。两处修复：
+#     · A（发码侧 cgen_util_com.cpp comPackExpr）：窗体默认实例名当晚绑定实参改交 vb6_ComPackObject，
+#       问的是既有单一权威 knownFormModuleNames_（与 cgen_expr_ident_symbol.inc:59 发码站、
+#       cgen_expr_call_arg_variant.inc:672 的 Unload/Load 守卫同一张表），不新造表。
+#     · D（运行期 uc_hostmodel_call.inc 宿主 Show）：接住 argv[0] modality 与 argv[1] owner，
+#       owner 只在「本窗尚无 GW_OWNER + 非 WS_CHILD + 确是另一扇真窗」时落 GWLP_HWNDPARENT。
+#   波及面：存量 1326 行逐行相同，只有新夹具 2 行是新增 ⇒ 修 A 的守卫没有移动任何既有输入的发码
+#   （PD 那处 `dialogForm.Show dialogModality, FormMain` 不在形状门语料里，由 probe 冒烟判）。
+#   登记后行数：1328（.vbp=553 .bas=775）。本枚数据行由 CI 48186495962 的 [bless-emit] 自动登记
+#   （提交 ddeefe1a），本机零全量 emit；本注脚只补归因，不动数据行。
+#   另：平台 AIGC 署名须置注释行（末行 `# AI生成`）—— 裸行会被 DataRows 算作数据行，破坏形状门判定。
 # AI生成
