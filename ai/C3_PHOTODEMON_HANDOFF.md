@@ -9212,8 +9212,13 @@ b718 在发码上只有两个可见效应：限定形 AddressOf 新增桩、CDec
 
 **dev CI 的唯一红项**：`[STATIC] manifest_coverage FAIL K1`（6 份新输入未登记）。
 成因是 **Tests 作业与 emit-manifest 作业并行**，Tests 跑在登记提交落地**之前**的树上。
-登记提交 `5e9cdabc` 已含这 6 行 ⇒ 在当前 head 上 dispatch 一次即应转绿。
 其余 `Results: PASS=89 FAIL=1 SKIP=0 TOTAL=90`。
+⇒ 登记提交 `5e9cdabc` 已含这 6 行，在当前 head 上 `gh workflow run ci.yml --ref dev`
+补跑一次：**run `48095100847` = success，零失败作业**。b718 全流程闭环。
+
+> 流程教训：带 `[bless-emit]` 的提交，其**同一次** CI 的 Tests 作业必然红
+> （manifest_coverage 看不到还没落地的登记）。这不是回归，
+> 但**必须在登记提交落地后补跑一次**才能声称绿 —— 「没跑 CI ≠ 绿」。
 
 ### PD 验收：b718 生效，启动前进到下一个缺口
 
