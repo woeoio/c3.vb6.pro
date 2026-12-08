@@ -1361,6 +1361,8 @@ sha256=2d9f4832a724e46796315f5790755bd2d479cc1f88518dae56777c931d415e89 ascii256
 sha256=2989fe5571c2bc6d936f580b7805d648b6086c7dabb8c0279448fbdda3793b5b ascii256=6374401c2764f273f6d331defb690e0cf58b71901e38094e2c406e97ef15ee7c rc=0 bytes=3323 tests/b718_addressof_qual_cls/ModX718Q.bas
 sha256=15b985535e716b7d1a4d83110958ff581e0355a8586e2a291a0beb1265809355 ascii256=44e7ace76706ad3d0fd90c83da11573303a9348812f02a599b95cf8774c5e5bd rc=0 bytes=15399 tests/b719_udt_setnothing/b719.vbp
 sha256=831e2c12e4d7c4c32c30ae0e1a2994e3dd60a9aa4a0f37bef5780584407eb5c6 ascii256=4a26cc3e01001bfdb60976aca5d04301efc228e2b95ed79b484505c1f7517e44 rc=0 bytes=8577 tests/b719_udt_setnothing/ModB719.bas
+sha256=7bc3b8230e7ad36de032985d983d2e4434b6a35029a292a9999ac56e36e77ccf ascii256=e58ad22db427d4d1d7e181c2f291035a6cc023e05dc7f03188905701b9ec5690 rc=0 bytes=16042 tests/b720_form_show_owner/b720.vbp
+sha256=88f03666c5a77f2459a50a8eb836d654457f4269f6a9fa197b2cc2eaa5a9de0f ascii256=3aef957a2747c3a4fcffe61e83d08a0ba083323adb0ae2ca1b6ae40d42aec863 rc=0 bytes=3261 tests/b720_form_show_owner/ModB720.bas
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
@@ -1915,5 +1917,4 @@ sha256=831e2c12e4d7c4c32c30ae0e1a2994e3dd60a9aa4a0f37bef5780584407eb5c6 ascii256
 #   （inputs=1326 [.vbp=552 .bas=774] registered=1326 sets equal）。
 #   注：CI 那枚自动 bless 提交 a0a3ac90（4 增 2 删）因文档提交 0b941d5e 先落地而被拒推（non-fast-forward），
 #   本次按同一份 CI 清单走 scripts/rebless_emit_manifest.ps1 -Bless 手工落地，diff 与 a0a3ac90 逐字一致。
-
 # AI生成
