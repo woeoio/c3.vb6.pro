@@ -1072,6 +1072,27 @@ std::string CCodeGen::comPackExpr(Expr& expr) {
                 if (vt339 == "string") return "vb6_ComPackBSTR";
             }
 
+        // 第十九刀 (b720): **窗体默认实例当晚绑定实参** —— 必须按对象打包。
+        // 发码站 (cgen_expr_ident_symbol.inc:59) 对窗体名交出的是
+        // `vb6_form_hwnd_<F>()`, 一枚**裸 HWND** (void*)。而 inferExprType 对窗体名
+        // 答 Variant (符号表里它是 Module 不是 Variable, 也不在任何 known*Vars_ 里)
+        // ⇒ 这里选 vb6_ComPackValue ⇒ 宏转 vb6_VariantFromValue 的 _Generic 落
+        // default = vb6_VariantObject ⇒ vt=VT_DISPATCH、pdispVal=裸 HWND,
+        // **不包宿主包装器**。接收者是宿主对象时 ComCallRcv 走宿主分岔, 收尾
+        // ComDropPackedHostArgs 只认 Vb6HostWrap (vb6_UC_IsHostWrap), 认不得裸 HWND
+        // ⇒ 落 ComDropPackedOne 的 VariantClear ⇒ OLEAUT32 拿 HWND 当 vtable
+        // 解引用 = 0xC0000005。
+        // 实测 PhotoDemon Interface.bas:1246 `dialogForm.Show dialogModality, FormMain`
+        // (probe 冒烟 48178934968: arg1 vt=9 ptr=000400B6 isHostWrap=0 isHostObj=1,
+        //  av read target=0x400b6 与 FormMain.hWnd 逐位相同; POST-Show 未打印)。
+        // 判据问**既有单一权威** knownFormModuleNames_ —— 与发码站、Unload/Load
+        // 实参守卫 (cgen_expr_call_arg_variant.inc:672) 同一张表, 不新造表;
+        // 守卫逐字镜像发码站 (含 lower != knownFormName_ 那一半)。
+        // 改交 vb6_ComPackObject: 它对宿主对象现造 Vb6HostWrap (真 IDispatch),
+        // 收尾认得 ⇒ 只 free 结构体, 与 ShowCustomPopup 的 parentForm 同形。
+        if (knownFormModuleNames_.count(lower) && lower != knownFormName_)
+            return "vb6_ComPackObject";
+
         // Fix 110v: knownVariantVars_ 先于 knownObjectVars_ 判定. `Dim Value As Variant`
         // 的局部变量在 For Each 语境下同时被登记进 knownObjectVars_ (旧代码把
         // For-Each 元素一律当对象), 使 Variant 变量走 vb6_ComPackObject →

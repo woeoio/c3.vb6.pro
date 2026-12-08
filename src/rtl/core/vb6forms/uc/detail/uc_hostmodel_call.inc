@@ -195,8 +195,40 @@
      * ⇒ 子窗体可见、标题可读, 但 WM_MDIGETACTIVE 恒 0、ActiveForm 静默 Empty。
      * 过窗体的 Show 一律交给 vb6_ShowForm (与生成代码 vb6_form_show_X 同一个出口)。 */
     if (_wcsicmp(name, L"Show") == 0) {
+        /* 第十九刀 (b720): Show 的 modality / owner 两枚实参以前被整段丢掉 ——
+         * modality 硬编码 0 (vbModeless)、owner 根本不接。VB6 的
+         * `Form.Show [modal] [, owner]`: modal=vbModal(1) 要进模态循环并禁用所有者,
+         * owner 决定 GW_OWNER —— vb6_ShowForm 的模态臂正是问 GetWindow(GW_OWNER)
+         * 取所有者 (vb6forms.c:1968)。PhotoDemon Interface.bas:1246
+         * `dialogForm.Show dialogModality, FormMain` 两枚都递了, 以前全丢 ⇒
+         * 模态对话框变非模态、主窗不被禁用。b716 把 `FormMain.Show vbModeless`
+         * 路由到通用 COM 调用这一站, 但这一站当时没读实参, 故两形一起在此接住。
+         * 读法与邻近 Move/ZOrder 同一位主人 (vb6_ho_variantToLong); 对象实参解包
+         * 与 setprop 的 Font 那一格同形 (vt 9/13 → vb6_UC_UnwrapHost, 对裸 HWND
+         * 原样返回, 安全)。 */
+        int32_t showModal720 = (argc >= 1 && argv[0])
+                    ? vb6_ho_variantToLong((vb6_VARIANT*)argv[0]) : 0;
+        void* showOwner720 = NULL;
+        if (argc >= 2 && argv[1]) {
+            vb6_VARIANT* ov720 = (vb6_VARIANT*)argv[1];
+            if (ov720->vt == 9 || ov720->vt == 13)
+                showOwner720 = vb6_UC_UnwrapHost((void*)ov720->pdispVal);
+        }
         vb6_HostObjRec* hShowA = vb6_ho_find((void*)obj);
-        if (hShowA && hShowA->isForm) { vb6_ShowForm((void*)obj, 0); return 1; }
+        if (hShowA && hShowA->isForm) {
+            /* owner 先落到 Win32 的 GW_OWNER, vb6_ShowForm 的模态臂才取得到。
+             * 刻意收窄: 只在本窗**尚无所有者**、不是子窗 (MDI 子窗体的父是 MDI
+             * 客户区, 改它会破坏 MDI)、且递来的确是另一扇真窗时才写 —— 不覆盖
+             * 既有所有者, 不动今天已经对的那些形。 */
+            if (showOwner720 && IsWindow((HWND)showOwner720)
+                && (HWND)showOwner720 != (HWND)obj
+                && !(GetWindowLongW((HWND)obj, GWL_STYLE) & WS_CHILD)
+                && !GetWindow((HWND)obj, GW_OWNER)) {
+                SetWindowLongPtrW((HWND)obj, GWLP_HWNDPARENT, (LONG_PTR)showOwner720);
+            }
+            vb6_ShowForm((void*)obj, showModal720 ? 1 : 0);
+            return 1;
+        }
         ShowWindow((HWND)obj, SW_SHOW); return 1;
     }
     if (_wcsicmp(name, L"Hide") == 0) { ShowWindow((HWND)obj, SW_HIDE); return 1; }

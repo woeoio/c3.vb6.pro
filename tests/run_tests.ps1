@@ -8102,6 +8102,34 @@ Test-EmitcAbsent 'b719_udt_setnothing_lesion' @("$Tests\b719_udt_setnothing\b719
     'vb6_VariantSetNothing(&_vb6_with_4->btImages',
     'vb6_VariantSetNothing(&VB6_SA_AT(vb6_type_ButtonEntry'
 )
+# 第十九刀 (b720): 窗体默认实例当晚绑定实参的装箱 + 宿主 Show 的 modality/owner。
+#   A (装箱): `dialogForm.Show dialogModality, FormMain` (PhotoDemon Interface.bas:1246)
+#      第二实参是**窗体默认实例** ⇒ 发码 vb6_form_hwnd_Form1() 一枚裸 HWND。
+#      comPackExpr 以前推 Variant (窗体名在符号表里是 Module, 不在任何 known*Vars_)
+#      ⇒ vb6_ComPackValue ⇒ 宏转 vb6_VariantFromValue 的 _Generic 落 default =
+#      vb6_VariantObject ⇒ vt=9/pdispVal=裸 HWND, **不包宿主包装器** ⇒ 宿主分岔收尾
+#      ComDropPackedHostArgs 只认 Vb6HostWrap, 认不得 ⇒ ComDropPackedOne 的 VariantClear
+#      拿 HWND 当 vtable ⇒ OLEAUT32 AV (PD 冒烟 48178934968: arg1 vt=9 ptr=000400B6
+#      isHostWrap=0 isHostObj=1, av read target=0x400b6 与 FormMain.hWnd 逐位相同)。
+#      修法: 问**既有单一权威** knownFormModuleNames_ (与发码站
+#      cgen_expr_ident_symbol.inc:59、Unload/Load 实参守卫同一张表), 改交 ComPackObject
+#      ⇒ 现造 Vb6HostWrap ⇒ 收尾只 free 结构体, 与 ShowCustomPopup 的 parentForm 同形。
+#   D (实参): 宿主 Show (uc_hostmodel_call.inc) 以前整段丢 argv —— modality 硬编码 0、
+#      owner 不接。修法: 接住 argv[0] 进模态循环、argv[1] 解包后落 GW_OWNER
+#      (只在本窗尚无所有者、非子窗、且递来的确是另一扇真窗时才写)。
+#   运行期即主判据: OWNER0=1 → OWNER1=0 (模态中主窗被禁用) → POST show (模态退出,
+#   证明既没崩也没卡死) → OWNER2=1 (恢复)。改前 A 缺失 ⇒ PRE show 之后即 AV,
+#   POST/DONE 永不出现 (x86 实测 0xC0000005, RTL 帧偏移与 PD 逐位相同)。
+$b720Needles = @("B720-A=start", "B720-OWNER0=1", "B720-PRE show", "B720-OWNER1=0",
+    "B720-POST show", "B720-OWNER2=1", "B720-DONE")
+Test-Vbp 'b720_form_show_owner' "$Tests\b720_form_show_owner\b720.vbp" $b720Needles
+Test-Vbp 'b720_form_show_owner_x86' "$Tests\b720_form_show_owner\b720.vbp" $b720Needles -Arch "x86"
+Test-EmitcShape 'b720_form_show_owner_shape' @("$Tests\b720_form_show_owner\b720.vbp") @(
+    'L"Show", (void*[]){vb6_ComPackInt((*dialogModality)), vb6_ComPackObject(vb6_form_hwnd_Form1()  /* form default instance */)}, 2)'
+)
+Test-EmitcAbsent 'b720_form_show_owner_lesion' @("$Tests\b720_form_show_owner\b720.vbp") @(
+    'vb6_ComPackValue(vb6_form_hwnd_Form1()'
+)
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
