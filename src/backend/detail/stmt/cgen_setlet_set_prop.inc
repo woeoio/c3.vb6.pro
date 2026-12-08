@@ -216,11 +216,27 @@
                 // §11.275: UDT 里声明为 Variant 的成员 (`Set u.v = Nothing`) —— 真机 P323 A9
                 // 与真槽同数（VT=9）。改前落到下面的 vb6_ReleaseObject((void**)&u.v):
                 // 拿 VARIANT 首 8 字节当 vtable 用。字段类型只问 inferUdtFieldVb6Type 那一位主人。
+                // b719: 但 `As <项目类/接口>` 的 UDT 成员在语义层**也**记成 Variant (类名靠
+                // typeRefName 保存)，C 侧却是 typed 指针槽 —— 与 Set-RHS 站 (ai/022 B08f-1 D37)
+                // 同款否决，问同两位既有主人: C 类型是 vb6_cls_* ⇒ 工程类槽；声明名解析出的
+                // C 类型不是 vb6_VARIANT ⇒ 接口/COM 槽。两者都不是 Variant 容器，落空走下面
+                // 腿③ (放手旧引用 + 清槽)。实测 PhotoDemon pdButtonStrip.AddItem
+                // `Set .btImages = Nothing` (As pdDIB) 被写成 vb6_VariantSetNothing ⇒ 往指针槽
+                // 首 2 字节写 vt=9 (vb6_vtDispatch) ⇒ 空槽变 9、+8 写踩相邻字段 ⇒ 下游
+                // `Is Nothing` 跳过 New ⇒ CreateBlank(me=9) 读 m_dibWidth 于 0x49 ⇒ AV。
                 if (!vcArr && !vcVar && !vcFld
                     && inferUdtFieldVb6Type(node.target.get(), nullptr) == Vb6Type::Variant) {
-                    c_.emitLine("vb6_VariantSetNothing(&" + target +
-                                ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
-                    return;
+                    const std::string udtFldC719 = udtFieldCTypeOfTarget(node.target.get());
+                    const std::string fldTRN719 = udtFieldTypeRefNameOfTarget(node.target.get());
+                    const bool typedSlot719 =
+                        (udtFldC719.rfind("vb6_cls_", 0) == 0)
+                        || (!fldTRN719.empty()
+                            && cTypeForDeclaredTypeName(fldTRN719) != "vb6_VARIANT");
+                    if (!typedSlot719) {
+                        c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                    ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
+                        return;
+                    }
                 }
             }
 

@@ -8071,6 +8071,37 @@ Test-EmitcAbsent 'b718_addressof_qual_cls_lesion' @("$Tests\b718_addressof_qual_
     'EnumWindows((void*)vb6_ModX718Q_CbQual, 0);',
     'EnumWindows((void*)vb6_ModX718Q_SbQual, 0);'
 )
+# b719: `Set <UDT 项目类对象字段> = Nothing` 不许走 Variant 容器路。
+#   语义层把 `As <项目类>` 的 UDT 成员记成 Variant (类名存 typeRefName)，C 侧却是
+#   vb6_cls_X* typed 指针槽。Set-Nothing 站 (cgen_setlet_set_prop.inc §11.275 UDT 分支)
+#   只问 inferUdtFieldVb6Type==Variant 就发 vb6_VariantSetNothing —— 往指针槽首 2 字节
+#   写 vt=9 (vb6_vtDispatch)、+8 写 pdispVal=NULL 踩相邻字段。
+#   PhotoDemon 现场: pdButtonStrip.AddItem `Set .btImages = Nothing` (As pdDIB) ⇒
+#   空槽变 9 ⇒ AssignImageToItem 的 `Is Nothing` 闸跳过 New ⇒ CreateBlank(me=9) 读
+#   m_dibWidth 于 9+0x40=0x49 ⇒ AV read 0x49 (冒烟 48091501938, eax=9 逐字吻合)。
+#   修法: 补 Set-RHS 站 (ai/022 B08f-1 D37) 同款守卫 —— 问同两位既有主人
+#   udtFieldCTypeOfTarget / udtFieldTypeRefNameOfTarget+cTypeForDeclaredTypeName，
+#   typed 槽落空走腿③ (放手旧引用 + 清槽)。真 Variant 成员 (§11.275 P323 A9) 行为不变。
+#   本夹具运行期即可观测 (槽=9 ⇒ Is Nothing=False + 相邻字段被踩 + 后续 AV)，
+#   与 b718 不同, 运行期就是主判据; 形状断言钉腿③与病灶缺席。
+$b719Needles = @("B719-A=start", "B719-NULL=True", "B719-W=1234", "B719-H=5678",
+    "B719-LIVE=42", "B719-REL=True", "B719-W2=1234", "B719-WITHLIVE=7",
+    "B719-WITHNULL=True", "B719-ARRNULL=True", "B719-GATE=5",
+    "B719-VARVT=9", "B719-VARNULL=True", "B719-VARN=0", "B719-DONE")
+Test-Vbp 'b719_udt_setnothing' "$Tests\b719_udt_setnothing\b719.vbp" $b719Needles
+Test-Vbp 'b719_udt_setnothing_x86' "$Tests\b719_udt_setnothing\b719.vbp" $b719Needles -Arch "x86"
+Test-EmitcShape 'b719_udt_setnothing_shape' @("$Tests\b719_udt_setnothing\b719.vbp") @(
+    'vb6_cls_ClsB719* __clsold0 = e.btImages',
+    'if (__clsold0) vb6_cls_ClsB719_Release(__clsold0);',
+    '_vb6_with_4->btImages  /* udt objfield vb6_cls_ClsB719* */ = NULL;  /* Set Nothing (项目类实例) */',
+    ') = NULL;  /* Set Nothing (项目类实例) */',
+    'vb6_VariantSetNothing(&ve.v);  /* Set Nothing (UDT Variant 成员, §11.275) */'
+)
+Test-EmitcAbsent 'b719_udt_setnothing_lesion' @("$Tests\b719_udt_setnothing\b719.vbp") @(
+    'vb6_VariantSetNothing(&e.btImages',
+    'vb6_VariantSetNothing(&_vb6_with_4->btImages',
+    'vb6_VariantSetNothing(&VB6_SA_AT(vb6_type_ButtonEntry'
+)
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
