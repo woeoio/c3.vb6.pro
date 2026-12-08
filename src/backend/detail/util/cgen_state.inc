@@ -579,6 +579,12 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 每条: { 临时char*变量名, 回写目标左值表达式, 缓冲容量表达式(可空) }。
     struct AnsiOutParam { std::string tempVar; std::string targetExpr; std::string capExpr; };
     std::vector<AnsiOutParam> ansiOutParams_;
+    // Currency 形参 (Declare 边界) 的 ByRef 出参回写登记表。
+    // Declare 的 Currency 形参在 ABI 上是 int64 原始定标值 (value*10000); C3 内部承载为
+    // double 的**值**, 故调用点先落一枚 int64 临时 (以当前值 scale 进去) 再把地址交给被调方,
+    // 语句末在这里按 raw/10000 换回 double 值写回原左值。每项: { 临时变量名, 回写目标左值 }。
+    // 与 ansiOutParams_ 同一条"编译器自己 mint 的临时量, 范围就是这条语句"的道。
+    std::vector<std::pair<std::string, std::string>> currencyOutParams_;
     // 账 #305 §B217 (第一百二十一刀): 本站为 ByRef Variant 实参 mint 的那枚具名临时槽
     // (`_vb6_vararg_<n>`) 里住着一枚**装箱自己取的引用** —— 语句末收回, 与上面
     // `ansiOutParams_`/`ansiTempsToFree_` 同一条"编译器自己 mint 的临时量, 范围就是这条语句"

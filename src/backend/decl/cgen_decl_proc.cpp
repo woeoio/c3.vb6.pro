@@ -62,6 +62,7 @@ void CCodeGen::visit(SubDecl& node) {
     clearProcArrayTracking();
     ansiTempsToFree_.clear();
     ansiOutParams_.clear();
+    currencyOutParams_.clear();
     byValStrCopies_.clear();  // 账 #610 第343刀: ByVal 串副本登记表 (过程入口清一次)
     slotsToRelease_.clear();  // tB Interface B05 / 账 #305 §B218 (甲) 腿④
     // 账 #305 §B218 (甲) 第一百五十六刀: 「这档局部数组的载体能不能在出口销毁」在过程入口
@@ -518,6 +519,7 @@ void CCodeGen::visit(SubDecl& node) {
     }
     ansiTempsToFree_.clear();
     ansiOutParams_.clear();
+    currencyOutParams_.clear();
 
     // 账 #610 第343刀: ByVal String 形参的**副本**在统一出口释放 (收掉「每调用泄一枚串」)。
     //   位置在 vb6_proc_exit 标签**之后** ⇒ Exit Sub 的 goto 也走到这一段 (标签之前发

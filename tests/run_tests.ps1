@@ -7949,6 +7949,16 @@ $b702Needles = @("B702-Q0=APP\Default_Dark.xml", "B702-Q1=USER\", "B702-Q2=APP\"
     "B702-Q3=a-", "B702-M0=APP\", "B702-S0=APP\self", "B702-DONE")
 Test-Vbp 'b702_module_qual_optional' "$Tests\b702_module_qual_optional\B702.vbp" $b702Needles
 Test-Vbp 'b702_module_qual_optional_x86' "$Tests\b702_module_qual_optional\B702.vbp" $b702Needles -Arch "x86"
+# b703: **Declare 边界的 Currency** —— VB6 交出去的是原始 64 位定标整数 (value*10000),
+#   C3 内部把 Currency 承载为 double 的**值** (Fix 126)。改前声明侧发 double/double*,
+#   GetFileSizeEx 把 LARGE_INTEGER 写进 double 的位型 ⇒ pdFSO.FileLenW_Large 的
+#   `tmpVal * 10000` 恒 0, PhotoDemon 把每个文件都判成零长度、主题文件永远加载不出来
+#   (冒烟 47985255470 的 "source file is zero-length: Default_Dark.xml")。
+#   判据四条: ByRef 出参换算 (QueryPerformanceFrequency/Counter) / 真实文件长度
+#   (GetFileSizeEx) / ByVal 原始整数 (StrFormatByteSizeW) / 语句末回写可读。
+$b703Needles = @("B703-FREQ=Y", "B703-QPC=Y", "B703-FSIZE=Y", "B703-BYVAL=Y", "B703-DONE")
+Test-Vbp 'b703_currency_decl' "$Tests\b703_currency_decl\B703.vbp" $b703Needles
+Test-Vbp 'b703_currency_decl_x86' "$Tests\b703_currency_decl\B703.vbp" $b703Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

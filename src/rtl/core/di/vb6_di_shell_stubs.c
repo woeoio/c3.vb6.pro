@@ -99,9 +99,10 @@ intptr_t __stdcall vb6_di_SHOpenFolderAndSelectItems(intptr_t pidlFolder, intptr
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SHOpenFolderAndSelectItems)(pidlFolder, cidl, apidl, dwFlags);
 }
 
-/* StrFormatByteSizeW */
-intptr_t __stdcall vb6_di_StrFormatByteSizeW(double srcSize, intptr_t ptrDstString, intptr_t sizeDstStringInChars) {
-    return ((intptr_t (WINAPI *)(double, intptr_t, intptr_t))StrFormatByteSizeW)(srcSize, ptrDstString, sizeDstStringInChars);
+/* StrFormatByteSizeW
+ * srcSize 是 Currency (ByVal) => 原始 64 位定标整数。 */
+intptr_t __stdcall vb6_di_StrFormatByteSizeW(int64_t srcSize, intptr_t ptrDstString, intptr_t sizeDstStringInChars) {
+    return ((intptr_t (WINAPI *)(int64_t, intptr_t, intptr_t))StrFormatByteSizeW)(srcSize, ptrDstString, sizeDstStringInChars);
 }
 
 /* PathCanonicalizeW */
