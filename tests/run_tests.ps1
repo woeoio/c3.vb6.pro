@@ -7996,6 +7996,19 @@ $b715Needles = @("B715-A=U2.5", "B715-B=Q", "B715-C=R", "B715-D=S",
     "B715-E=U2.5", "B715-DONE")
 Test-Vbp 'b715_ctrlarr_prop_write' "$Tests\b715_ctrlarr_prop_write\B715.vbp" $b715Needles
 Test-Vbp 'b715_ctrlarr_prop_write_x86' "$Tests\b715_ctrlarr_prop_write\B715.vbp" $b715Needles -Arch "x86"
+# b716: 窗体**自身**的内建方法带实参 (`FormMain.Show vbModeless` / `Me.Show vbModeless`)。
+#   com_bind 那道「取属性 + 默认成员下标」闸门原先只认 ComClass 的 invkind=METHOD (#237)
+#   与工程内 UC 的带参成员 (192c); 窗体自身两者都不是 ⇒ Show 被当集合属性, 发成
+#   vb6_ComCallObject(vb6_ComGetObjectProp(hwnd, L"Show"), NULL, …) ⇒ 运行期 438。
+#   零参那一路 (Refresh/Hide) positional 为空压根不进闸门, 所以只有带实参这一半红。
+#   PhotoDemon 现场: MainWindow.frm:2165, 整编通过后冒烟的启动期唯一阻塞。
+#   I/J 两格钉 Controls **集合**仍走取控件那一档 (按名取 = VB_Hacks.bas:239 那一形),
+#   G/H 两格钉 Move/ZOrder 专档不回退, E/F 两格钉用户自定义窗体过程不受影响。
+$b716Needles = @("B716-A=start", "B716-B=shown", "B716-C=refreshed", "B716-D=meshown",
+    "B716-E=N1", "B716-F=N2", "B716-G=zorder", "B716-H=moved",
+    "B716-I=N2", "B716-J=N2", "B716-K=hidden", "B716-DONE")
+Test-Vbp 'b716_form_show_method' "$Tests\b716_form_show_method\B716.vbp" $b716Needles
+Test-Vbp 'b716_form_show_method_x86' "$Tests\b716_form_show_method\B716.vbp" $b716Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

@@ -1,0 +1,5 @@
+Type=Exe
+Name="B716"
+Form=X716Form.frm
+Module=B716Use; B716Use.bas
+Startup="Sub Main"

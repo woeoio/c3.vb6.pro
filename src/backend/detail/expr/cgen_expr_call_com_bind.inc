@@ -209,6 +209,17 @@
         // vb6_ComCall(vb6_hwnd_MainForm, L"ScaleX", …))。ScaleX/ScaleY 不可能是集合。
         const std::string axMemLower = Symbol::toLower(comMemberName_);
         const bool axIsScaleMethod = (axMemLower == "scalex" || axMemLower == "scaley");
+        // 第十五刀 (b716): 窗体**自身**的内建方法带实参 (`FormMain.Show vbModeless` /
+        // `Me.Show vbModeless`) 同样不是「集合属性 + Item 下标」。axSlotObj 按 vb6_hwnd_
+        // 前缀认宿主槽, 窗体自己的槽也命中 ⇒ 与上面 ScaleX/ScaleY 当年同一味错形状:
+        //   vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_X, L"Show"), NULL, …)
+        // ⇒ 运行期 438 (site=GetProp name="Show")。零参那一路不进本闸门, 所以只有
+        // 带实参这一半红。名单与排掉的两族 (画布动词 / Controls 集合) 见 formBuiltinIsMethod。
+        FrmControlType axRecvType716 = FrmControlType::Unknown;
+        std::string axRecvHwnd716;
+        const bool axIsFormBuiltinMethod716 =
+            formCtrlSlot(comObjExpr_, axRecvType716, axRecvHwnd716)
+            && formBuiltinIsMethod(axRecvType716, axMemLower);
         // 账 (Outlook2013 frmMain:1204 `CommandBars.DoPropExchange a, b`): 成员是
         // **方法** (typelib invkind=METHOD) 时不能走"取属性 + Item 下标"档 ——
         // Codejock 的 DoPropExchange 属性读 0 实参 ⇒ DISP_E_PARAMNOTOPTIONAL
@@ -286,7 +297,7 @@
             }
         }
         if (axSlotObj && !node.positional.empty() && !axIsScaleMethod
-            && !axMemberIsMethod237) {
+            && !axMemberIsMethod237 && !axIsFormBuiltinMethod716) {
             std::string axObjExpr = std::move(comObjExpr_);
             std::string axMember = std::move(comMemberName_);
             isComMarker_ = false;

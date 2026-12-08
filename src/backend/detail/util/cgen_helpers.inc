@@ -766,6 +766,14 @@
                                    const std::string& memberLower,
                                    int* outArgc = nullptr) const;
 
+    // 第十五刀 (b716): 窗体**自身**的内建方法名表 (Show / Hide / Refresh / SetFocus /
+    // Move / ZOrder)。与上面几张表同一族, 但只答「是不是方法」这一问 —— 这几枚的出口
+    // 不在发码侧拼函数名, 而是交宿主模型的调用链 (uc_hostmodel_call.inc) 按名应答,
+    // 所以表里不需要 RTL 函数名与实参个数。用途见 cgen_expr_call_com_bind.inc 那道
+    // 「取属性 + 默认成员下标」闸门: 方法不许走那一档。
+    bool formBuiltinIsMethod(FrmControlType ctrlType,
+                             const std::string& memberLower) const;
+
     // 账 #278 §B72 第十三刀: Winsock 那一族八枚成员的名字 + 各自的实参个数（一条答案）。
     // 与上面几张表同一套规矩: 表交名字与个数，实参由码头拼。
     std::string controlWinsockMethod(const std::string& memberLower,

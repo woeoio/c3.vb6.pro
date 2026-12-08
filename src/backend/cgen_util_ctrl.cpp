@@ -2060,6 +2060,34 @@ std::string CCodeGen::controlScaleMethod(FrmControlType ctrlType,
     }
 }
 
+// 第十五刀 (b716): 窗体自身的内建**方法**名表 —— 只答「是不是方法」。
+// 起因 (PhotoDemon MainWindow.frm:2165 `FormMain.Show vbModeless`):
+// cgen_expr_call_com_bind.inc 那道「取属性 + 默认成员下标」闸门原先只认两类方法 ——
+// ComClass 的 invkind=METHOD (账 #237) 与工程内 UC 的带参成员 (Fix 192c)。窗体自身
+// 既不是 ComClass 也不是 UC ⇒ `Show` 被当成集合属性, 发成
+//   vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_FormMain, L"Show"), NULL, …)
+// 第一步在 HWND 上取名为 Show 的对象必失败 ⇒ 运行期 438
+//   ([C3_HOST_438 #1] site=GetProp name="Show" cls=VB6_Form_FormMain)。
+// 零参那一形 (Refresh / Hide) 因为 positional 为空压根不进那道闸门, 所以一直是对的 ——
+// 缺口只在**带实参**这一半, 与 ScaleX/ScaleY 当年 (axIsScaleMethod) 同一味。
+//
+// 名单口径: 只收宿主模型调用链 (src/rtl/core/vb6forms/uc/detail/uc_hostmodel_call.inc)
+// 真按名应答的那几枚, 且刻意排掉两族 ——
+//   · 画布动词 (Cls / Print / Line / PSet / Circle / Point / Scale): 它们的唯一权威是
+//     src/common/canvas_drawing.hpp, 出口由 controlCanvasMethod / 画布码头拼, 不走 COM;
+//   · Controls: 它是**集合属性**, `Form.Controls(0)` 正是要走「取属性 + 默认成员下标」
+//     那一档 (宿主模型对 Controls 另有专门应答), 收进来就把取控件那条路打断。
+// Move / ZOrder 在 callee_member.inc 已有专档 (Fix 162a / n`), 正常到不了这里; 列进来
+// 是让本表与宿主模型那份名单对齐, 专档缺席时也不会退化成属性读。
+bool CCodeGen::formBuiltinIsMethod(FrmControlType ctrlType,
+                                   const std::string& memberLower) const {
+    if (ctrlType != FrmControlType::Form && ctrlType != FrmControlType::MDIForm)
+        return false;
+    return memberLower == "show" || memberLower == "hide"
+        || memberLower == "refresh" || memberLower == "setfocus"
+        || memberLower == "move" || memberLower == "zorder";
+}
+
 // 账 #278 §B72 第十三刀: Winsock 那一族的名字表（八枚成员 → RTL 出口 + 那条出口收几枚实参）。
 // 这一族从前把「有哪些成员」与「各自叫什么」抄在两处 —— 表达式码头 (withm) 里一张 kWsKnown
 // 名单外加八条分支里的字面量，语句码头 (cgen_call) 里又手写三枚。名单与名字分家的下场就是
