@@ -7968,6 +7968,13 @@ $b704Needles = @("B704-A=4,3,0,[1][two][3.5][4]", "B704-B=1,0,0,[x]",
     "B704-C=[keep]", "B704-DONE")
 Test-Vbp 'b704_paramarray_assign' "$Tests\b704_paramarray_assign\B704.vbp" $b704Needles
 Test-Vbp 'b704_paramarray_assign_x86' "$Tests\b704_paramarray_assign\B704.vbp" $b704Needles -Arch "x86"
+# b705: **默认实例名 / Me 限定的控件数组元素** (`FormMain.MainCanvas(0).Method`)。
+#   以前只认裸名, callee 是 MemberAccessExpr ⇒ 落 COM 兜底对窗体 GetProp 问控件名 ⇒ 438
+#   (冒烟 48004847056 死在 MainWindow.frm:2538 的 `FormMain.MainCanvas(0).SetPositionAndSize`)。
+$b705Needles = @("B705-A=U2.5", "B705-B=2.5", "B705-C=L",
+    "B705-D=U3.5", "B705-E=L", "B705-DONE")
+Test-Vbp 'b705_form_qual_ctrlarr' "$Tests\b705_form_qual_ctrlarr\B705.vbp" $b705Needles
+Test-Vbp 'b705_form_qual_ctrlarr_x86' "$Tests\b705_form_qual_ctrlarr\B705.vbp" $b705Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

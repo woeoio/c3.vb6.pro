@@ -8567,6 +8567,29 @@ ConWrite → free）。
   `CalculateNewToolboxRects` 第一句就 9）——怀疑模块级 UDT 动态数组的 ReDim 没落到
   全局槽上；冒烟读数确认后再单独立刀。
 
+### 第十二刀：默认实例名 / Me 限定的控件数组元素（2026-12-08）
+
+- 冒烟 **48004847056**（`e793db9e`）：**大步前进**。设置、插件、主题、窗口管理器、
+  三个工具箱 Form_Load 与 ApplyThemeAndTranslations、选项/菜单/TabStrip/工具栏/图像
+  工具（335 个动作）、UI 图标、"LoadTheProgram() complete"、"Proceeding to load main
+  window"、`DBG wm rmt` 三次全部通过；`DBG ica` 显示 `Ctl.Parent` 已回 UC 实例
+  （`ptype=toolbar_Toolbox` 等，err=0；只有菜单项一类 `pnull=True ptype=Nothing`）。
+  最后红在 `FormMain_Load #438`。
+- 根因：`MainWindow.frm:2538` 的 `FormMain.MainCanvas(0).SetPositionAndSize ...`。
+  cgen 的控件数组拦截（`cgen_expr_member_precheck.inc` 的 P7.6）只认**裸名**
+  `MainCanvas(0)`；写成 `FormMain.MainCanvas(0)` 时 `IndexOrCallExpr.callee` 是
+  `MemberAccessExpr` ⇒ 整条落进 COM 兜底，对窗体 `GetProp "MainCanvas"` ⇒ 438
+  （`[C3_HOST_438] site=GetProp name="MainCanvas" obj=… cls=VB6_Form_FormMain`）。
+  VB6 里默认实例名与 `Me` 等价，两种写法必须同一出口。
+- 修法：P7.6 分支把 callee 的三种形都归一成"控件数组名"再走原有 `knownControlArrays_`
+  表 —— 裸 `IdentifierExpr`；`MemberAccessExpr{MeExpr, 名}`；`MemberAccessExpr{本模块
+  窗体名, 名}`（`moduleName_`）。跨窗体名不误进（`knownControlArrays_` 是逐模块的）。
+- 夹具 **b705**（x64+x86）：UC 控件数组 `ud(0)` 的 `SetVal` 调用与 `Describe()`/`Val`
+  读、内建 Label 数组 `lbl(0).Caption` 读，分别用 `X705Form.` 与 `Me.` 限定。
+  去修复版实测 x86 **原样复现** `[C3_HOST_438] site=GetProp name="ud" … cls=VB6_Form_X705Form`
+  （退出码 438）；修复后双架构全过；b655/b659 回归全过。
+- 下一刀：重跑冒烟，看 `UpdateMainLayout` 之后是否还有红。
+
 
 
 

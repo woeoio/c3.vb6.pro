@@ -408,12 +408,30 @@
 
     // P7.6: 控件数组属性读取 ctrlArr(idx).Property
     // 必须在IdentifierExpr分支前检查, 因为cmdBtn(0)的object是IndexOrCallExpr
+    // P7.6b (438 刀): 默认实例/Me 限定的控件数组 —— `FormMain.MainCanvas(0).SetPositionAndSize`
+    // (PhotoDemon MainWindow.frm:2538, 冒烟 48004847056)。以前只认**裸名** `MainCanvas(0)`;
+    // 写成 `FormMain.MainCanvas(0)` 时 callee 是 MemberAccessExpr ⇒ 落进 COM 兜底, 对窗体
+    // GetProp 问 "MainCanvas"(窗体没有这个成员) ⇒ 438。VB6 里默认实例名与 Me 完全等价。
+    // 只认**本模块**的控件数组表 (knownControlArrays_ 是逐模块的), 跨窗体名不会误进。
     if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
         auto& idxExpr = static_cast<IndexOrCallExpr&>(*node.object);
+        std::string ctrlArrText;   // 控件数组名 (原大小写)
         if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::IdentifierExpr) {
-            auto& arrIdent = static_cast<IdentifierExpr&>(*idxExpr.callee);
-            std::string arrNameLower = arrIdent.name;
-            std::transform(arrNameLower.begin(), arrNameLower.end(), arrNameLower.begin(), ::tolower);
+            ctrlArrText = static_cast<IdentifierExpr&>(*idxExpr.callee).name;
+        } else if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& qa = static_cast<MemberAccessExpr&>(*idxExpr.callee);
+            if (qa.object && knownControlArrays_.count(Symbol::toLower(qa.memberName))) {
+                // `Me.Arr(i)` 的 Me 在发码侧有两种 AST 形 (MeExpr / IdentifierExpr), 都认。
+                bool baseIsThisForm = (qa.object->kind == ASTNodeKind::MeExpr);
+                if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                    baseIsThisForm = (baseLower == "me" || baseLower == Symbol::toLower(moduleName_));
+                }
+                if (baseIsThisForm) ctrlArrText = qa.memberName;
+            }
+        }
+        if (!ctrlArrText.empty()) {
+            std::string arrNameLower = Symbol::toLower(ctrlArrText);
             if (knownControlArrays_.count(arrNameLower)) {
                 auto itCtrl = knownFormControls_.find(arrNameLower);
                 if (itCtrl != knownFormControls_.end()) {
@@ -424,7 +442,7 @@
                     } else {
                         idxArg = "0";
                     }
-                    std::string ctrlHwndArr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrIdent.name) + ", " + idxArg + ")";
+                    std::string ctrlHwndArr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrlArrText) + ", " + idxArg + ")";
                     // 账 #191: 工程内 UserControl 的**数组元素** —— 方法/属性必须与单枚控件走同一个
                     // 出口 (`emitUcInstanceMemberExpr`, Fix 112 抽出来的那一个)。以前这条路上没有它,
                     // `ucChartBar1(i).AddSerie ...` 就整条落进 COM 兜底 ⇒ 交回空值 (真工程实测)。
