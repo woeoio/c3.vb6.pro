@@ -7923,7 +7923,7 @@ Test-Vbp 'b699_uc_optional_args_x86' "$Tests\b699_uc_optional_args\B699.vbp" $b6
 #   旧表只有 8 格 ⇒ 越界名字共享同一个 orphan 槽 (最后写入者胜出).
 #   实测: `CanvasView.UpdateAgainstCurrentTheme` 拿到 vScroll 句柄、按 pdCanvasView*
 #   强转 ⇒ ucSupport 读到 0 ⇒ 0xC0000005 (冒烟 47962155065 的崩溃点).
-#   判据: 12 枚孩子各自报自己的设计器属性 (MyName), 串台时 c09/c10/c11 会打成 c12.
+#   判据: 12 枚孩子各自报自己的 `UserControl.Extender.Name`, 串台时 c09/c10/c11 会打成 c12.
 $b700Needles = @("B700-PING=c01", "B700-PING=c02", "B700-PING=c03", "B700-PING=c04",
     "B700-PING=c05", "B700-PING=c06", "B700-PING=c07", "B700-PING=c08",
     "B700-PING=c09", "B700-PING=c10", "B700-PING=c11", "B700-PING=c12", "B700-DONE")
