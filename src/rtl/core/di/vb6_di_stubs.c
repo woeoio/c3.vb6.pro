@@ -16,6 +16,10 @@
 #include <stdint.h>
 #include <math.h>
 #include <shlwapi.h>
+/* Currency 的 4 位定点缩放只许问主人 vb6_CurrencyScale (vb6rtl_base.h, 账 #305
+   §11.159; 它把整数部分与小数部分拆开, 避免「先乘再舍」的双重舍入)。
+   本文件是独立的编译单元, 直接 include 那个头即可 —— 它与生成码的 #define 冲突无关。 */
+#include "vb6rtl_base.h"
 
 // Use static CRT to match the generated code linkage
 #pragma comment(lib, "gdi32.lib")
@@ -34,7 +38,7 @@
  * PhotoDemon 主题永远加载不出来)。
  * 这些符号由 gen_di_stubs.ps1 从本文件自动识别为"手写符号"并跳过, 重新生成桩族文件
  * 时不会再把它们覆盖回 1:1 double 转发。 */
-static int64_t vb6_di_cur_raw(double v) { return (int64_t)llround(v * 10000.0); }
+static int64_t vb6_di_cur_raw(double v) { return vb6_CurrencyScale(v); }
 static double vb6_di_cur_val(int64_t raw) { return (double)raw / 10000.0; }
 
 /* FileTimeToLocalFileTime: 两侧 Currency (ByRef), 入 raw/出 raw -> 值 */

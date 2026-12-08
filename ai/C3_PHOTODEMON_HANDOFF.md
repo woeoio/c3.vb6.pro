@@ -8544,6 +8544,10 @@ ConWrite → free）。
   `B704-A=4,3,0,[1][two][3.5][4]` / `B704-B=1,0,0,[x]` / `B704-C=[keep]` / `B704-DONE`。
   去修复版实测 x86 直接 `Unhandled error 9: Subscript out of range`，修复后双架构全过；
   b691/b615/b618 回归全过。
+- 顺带修 CI 的静态门 **R11**（`check_currency_round_station.ps1`）：桩里的
+  `llround(v*10000.0)` 是「主人之外的第二处折算」⇒ 红。改问唯一主人
+  `vb6_CurrencyScale`（`vb6rtl_base.h`，整数/小数拆开、只舍一次），
+  `vb6_di_stubs.c` 直接 include 该头；b703/b704 x64+x86 重跑全过，静态门 R1..R21 绿。
 - 下一刀：重跑冒烟，预期回到 `FormMain_Load` 的 `Ctl.Parent.IsChildInControlArray`
   晚绑定 miss（438），再按探针读数修 Parent 分支。
 
