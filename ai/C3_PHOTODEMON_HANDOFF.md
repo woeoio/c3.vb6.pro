@@ -8404,6 +8404,119 @@ ConWrite → free）。
   `IsChildInControlArray`），确认 UC host 的方法表投影；冒烟侧需要时打开 438 的目标名/
   running trace，再决定是补 host 成员投影还是补 `C3_PACK` 的 dispatch 面。
 
+### 第七刀：UC 方法桥尾部 Optional 省略 + 设计槽位表 8→64（2026-12-08）
+
+- 438 两条 `C3_HOST_438`（`UpdateAgainstCurrentTheme` / `AssignTooltip`，对象 =
+  `VB6_UserControlHost`）的根因：`vb6_UC_OwnMethodCall`（`rtl/core/vb6forms/uc/uc_host.c`）
+  只接受 `argc == md->argc`。UC 自有方法带 `Optional` 时，早绑定调用点由 cgen 补缺省值 +
+  `_has_<X>` 标记；晚绑定调用点（`Control` 变量 / 枚举出来的对象）只发**实际给出的实参个数**
+  ⇒ 整条调用落空。
+  - 修法：`argc < md->argc` 时用 `argvCall[8]` 把缺位补成 Empty Variant；**argc 仍按原值**
+    交给 thunk，被省略位靠 cgen 的 `_has_<X>`（改发 `(argc > i)`）落回原生默认值
+    （`if (!_has_X) X = <默认>;`）。
+- 新崩点（同一条链的下一层）：`pdCanvas.CanvasView.UpdateAgainstCurrentTheme` 拿到的其实是
+  vScroll 的实例/句柄，`ucSupport = 0` ⇒ `vb6_pdUCSupport_ThemeUpdateRequired+0xf` AV。
+  根因：`VB6_UC_DESIGN_SLOTS` 只有 8 格，而 pdCanvas.ctl 实测 **10 个顶层 + 9 个孙辈**
+  设计孩子 = 19 枚；越界者全部退回**唯一共享 orphan 槽**，后写者覆盖先写者。
+  - 修法：8 → 64（512 实例约 2.2 MB BSS）。
+- 夹具（均 x64+x86 登记）：
+  - **b699** `tests/b699_uc_optional_args/`：`Control` 变量 + `For Each` 枚举后晚绑定调用
+    UC 自有 `Track(a, Optional b=5, Optional c="def")` / `Label2(ByRef, Optional ByRef)` /
+    `Zero(Optional a=3)`，钉住「补 Empty Variant 后仍落回声明默认值」。
+  - **b700** `tests/b700_uc_design_slots/`：Host 有 12 枚设计孩子（> 旧表 8 格），
+    逐个 `Ping`，每枚报 `UserControl.Extender.Name`；串台时 c09..c12 会打成一枚。
+- CI **47968731739 全绿**（dev `d7586c92`）：b699/b700 双架构、manifest 覆盖、census 全过
+  （`[bless-emit]` 自动登记提交 6a0d6ec0 已 merge）。
+- 冒烟：47966163594（含槽位修复）已越过 Canvas 串台；47968911486 的 meta 证明
+  `.build/pd_full/App/PhotoDemon/Themes` 确实落盘（`THEME_DIR_EXISTS=True` / `THEME_XML=10` /
+  `DEFAULT_DARK=True`）；47971578009 加主题 DBG 后读到 `exists=True`，但 PD 仍报
+  `failed to load theme file: Default_Dark.xml` ⇒ **文件能定位，但解析/落表失败**，
+  `pdThemeColors` 随之整片「invalid color index」。
+- 47971578009 的崩溃已换成 `0xC0000005` @ `vb6_pdLabel_UpdateAgainstCurrentTheme+0x20`
+  （`mov edx,[ecx+0x20]`，`ecx=0`；函数起点 0x355B80，调用方
+  `vb6_pdStatusBar_UpdateAgainstCurrentTheme+0xa05`，即
+  `lblCoordinates(0).UpdateAgainstCurrentTheme`）——见第八刀。
+
+### 第八刀：`.ctl` 设计面上的工程 UC 控件数组（2026-12-08）
+
+- 崩点：冒烟 47971578009 `0xC0000005` @ `vb6_pdLabel_UpdateAgainstCurrentTheme+0x20`
+  （`ecx=0`，读 `[ecx+0x20]`）。
+- 根因：`pdStatusBar.ctl` 设计面有工程内 UserControl 控件数组 `lblCoordinates(0..1)`。
+  声明侧对数组只发 `static vb6_CtrlArr vb6_arr_<名>`；创建侧 `ucHostInit` 对每枚元素
+  仍无条件写 `vb6_hwnd_<名>`（宏展开到**同一个**设计槽）⇒ N 枚元素互相覆盖，且从不
+  `vb6_CtrlArr_SetAt` ⇒ 运行期 `lblCoordinates(0)` 拿到 NULL ⇒ 方法体读 `NULL+0x20` 崩。
+- 修法（`cgen_form.cpp` 的 `ucHostInit`）：顶层循环识别 `knownControlArrays_`，逐元素
+  `vb6_UC_CreateDesignUserControlInIdx(...)` 后 `vb6_CtrlArr_SetAt(&vb6_arr_<名>, idx, h)`；
+  句柄表达式统一改成 `vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)`；`madeKids` 改存
+  `{控件, 实际句柄表达式}`，`emitDesignerStateProps` 用后者。
+- 夹具 **b701**（x64+x86）：`B701Host.ctl` 两枚工程 UC 设计孩子 `lblCoords(0/1)`，
+  `RunAll` 调 `lblCoords(0).Ping` / `(1).Ping`；叶子报 `UserControl.Extender.Name`；
+  needles `B701-PING=lblCoords_0` / `lblCoords_1` / `B701-DONE`。
+- CI **47976880608 全绿**（dev `113a2d25` + bless `f72d16fd`）；冒烟 47985255470 已越过该点。
+
+### 第九刀：模块限定、无括号、带 Optional 的调用（2026-12-08）
+
+- 读点：PD `UserPrefs.GetThemePath(Optional ByVal getUserThemePathInstead As Boolean = False)`，
+  `fullThemePath = UserPrefs.GetThemePath & themeFilename` 是**值上下文**里的无括号调用。
+- 根因：`cgen_expr_member_class_module.inc` 的「模块名.成员」值上下文分支（G3-E2）只给
+  **形参表为空**的 Function/PropertyGet 补 `()`；带 Optional 形参的落成
+  `vb6_<Mod>_<Fn>` 裸函数指示符 —— 值上下文把它当 BSTR ⇒ 空串。
+- 修法：G3-E2 对 Function/PropertyGet **一律补齐形参表** —— 空表补 `()`；非空按形参逐位
+  填默认值（ByVal 直填，ByRef 用 `&(CT){...}` 复合字面量），Optional 末尾补 `, 0`
+  （`_has_` 位）。callee 上下文仍由外层 `IndexOrCallExpr` 补括号与实参。
+- 夹具 **b702**（x64+x86）：`M702.ThemePath`（Optional）/ `Join2(a, Optional b="-")` /
+  `SelfQualified()`（内部 `M702.ThemePath & "self"`），钉住限定隐式/显式/括号/未限定与
+  同模块自限定；needles `B702-Q0..Q3 / M0 / S0 / B702-DONE`。
+- CI **47987011043 全绿**（dev `304897ca` + bless `8f896085`）；冒烟 47985255470 的
+  `DBGP1` 已是完整主题路径、`DBGP2=True` —— 路径定位修复生效。
+
+### 第十刀：Declare 边界的 Currency（2026-12-08）
+
+- 读点：主题文件「存在但零长度」——`pdFSO.FileLoadAsByteArray` 报
+  `source file is zero-length: ...Default_Dark.xml`（`lenOfFile=0`）。
+- 根因：`FileLenW_Large` 用 `GetFileSizeEx(hFile, tmpVal As Currency)` 再 `tmpVal*10000`
+  取字节数。VB6 的 Currency 形参在 Declare 边界上是**原始 64 位定标整数**（value*10000）：
+  ByRef 交 int64 指针、ByVal 交原始整数（x64 走通用寄存器）。C3 内部把 Currency 承载为
+  double 的**值**（Fix 126），声明侧却仍发 `double/double*` ⇒ `GetFileSizeEx` 把
+  LARGE_INTEGER 写进 double 的位型（本机探针 `C=2.47e-323`）⇒ `tmpVal*10000` 恒 0
+  ⇒ 所有文件判零长度。
+- **第一版（已撤回）**：声明侧把 Declare 的 Currency 发成 `int64_t`，调用点 mint int64
+  临时、语句末回写 `raw/10000`。b703 本地过，但 PD 的真实形状是**同句消费**：
+  `If GetFileSizeEx(h, tmpVal) <> 0 Then ... tmpVal ...` —— 语句末回写太晚，本地
+  `pdcur` 复现 `FileLenW_Large` 仍返回 0。教训：出参换算不能等到语句末。
+- **终版**：声明/调用点维持 `double` 值语义（**零 shape 变更**），换算**下沉到转发桩**：
+  - ByVal Currency：桩收 double 值 → `llround(v*10000)` 还原原始位 → 再走真 API（x64 也
+    进通用寄存器；double 会进 XMM，改前本来错价）；
+  - ByRef Currency：桩收 `double*` → scale 到 int64 临时 → 调真 API → `raw/10000`
+    写回 —— 同一条表达式内立即生效，`If API(...) <> 0 Then 用变量` 正确。
+  - 覆盖 14 枚：GetFileSizeEx / SetFilePointerEx / QueryPerformanceCounter/Frequency /
+    GetSystemTimeAsFileTime / FileTimeToLocalFileTime / StrFormatByteSizeW / GetMem8 /
+    PutMem8 / VarDecFromI8 / VarI8FromDec / VarI8FromR8 / VarI8FromStr / WindowFromPoint /
+    ChildWindowFromPoint / LBItemFromPt。全部**移入**手写 `vb6_di_stubs.c`
+    （`gen_di_stubs.ps1` 自动把该文件里的符号识别为手写并跳过，重生成桩族文件不会覆盖）。
+  - 用 `llround` 而非截断：`value*10000` 的浮点误差可能落在 N-ε，截断会 off-by-one。
+  - 动态（非桩）Declare 的 Currency 仍是旧口径：x86 栈上 8 字节位型碰巧等价，x64 ByVal
+    有已知缺口；目前 PD 的 Currency Declare 全在桩族里，留作挂账。
+- 夹具 **b703**（x64+x86）：`QueryPerformanceFrequency/Counter`（ByRef 出参换算）、
+  `GetFileSizeEx`（真实文件长度 1000..2000 字节）、`StrFormatByteSizeW`（ByVal 原始整数
+  1234 → "1.21 KB" 一类）、语句内可读回；needles `B703-FREQ/QPC/FSIZE/BYVAL/B703-DONE`。
+  本地 x64/x86 全 `Y`；VBFlexGridDemo x86 编译通过（Currency Declares 最密的夹具）。
+- emit 清单：本地 `scripts/emit_manifest.ps1 -Bless` 重算（新增 b703 两行，另 6 行随方案
+  回落）；CI 期待恢复一致。
+- 冒烟读数：
+  - 47990664381（`4719fdee`，第一版）：`EXIT=0`（不再 0xC000041D），日志里
+    **`zero-length` 全部消失**；卡在 FormMain_Load #9。
+  - 47993332207（`c8825f3e`，加 ContinueLoadingProgram/UserPrefs 面包屑）：设置引擎
+    全程通过（`DBG ups done`），`ContinueLoadingProgram` 六步全过，主题
+    `DBG init ... load=True len=25053 pdData=True` + `isTheme=True isColors=True`，
+    窗口管理器全过，`DBG ui 1..8` 全过，`LoadTheProgram() complete`（UC=118）；
+    随后 `FormMain_Load #438`（`VBHacks.InControlArray` 的 `Ctl.Parent.IsChildInControlArray`
+    晚绑定 miss：`C3_PACK not-dispatchable` + `[C3_LATEBIND_MISS] disp=00000000`），
+    并在 comctl32 子类链 AV（`av read 0x102a8`，VBHacks.SubclassProc → CallWindowProc 链）。
+  - 结论：**主题/皮肤已真正加载**；下一刀是 `Ctl.Parent` 在 UC 内层控件上回 Empty
+    （探针 `306f0198` 已打 Ctl/Parent 身份），修掉 438 后再看子类链 AV 是否随之消失。
+
+
 
 
 
