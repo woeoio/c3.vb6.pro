@@ -8840,17 +8840,64 @@ ConWrite → free）。
   这三处是上一轮为 `Main.bas:553 …MainCanvas(0).GetZoomDropDownReference` 加的
   （同一类：UC 零参 Public Function 在值语境被当属性读）。
   **本次 `GetWidth` 仍然落到 `:419 vb6_ho_report438` ⇒ 说明这三发都没命中。**
-- **下一步该查什么（尚未做）**：`vb6_UC_OwnMethodCall`
-  （`src/rtl/core/vb6forms/uc/uc_host.c:832`）为什么对这枚接收者答 0。
-  接收者 `obj=00010244 isWin=1 cls=VB6_UserControlHost`，是**控件数组元素**的
-  宿主 HWND。两个方向：
-  ① 实例/句柄归属：`vb6_uc_findByHwnd` / `findByInstance` 对**数组元素**是否登记得到
-     （`Set targetObject = cmdTools(i)` 存进去的到底是哪一枚指针）；
-  ② 方法表：`pdButtonToolbox` 的自有方法表里有没有 `GetWidth`
-     （零参 Function 与带参 Sub 的登记口径是否一致 —— `SetPosition` 带参那一句是好的，
-     但它在 `As Object` 上走的是 **Call** 站，与本站不是同一条路，不能据此断定表没问题）。
-  建议先加临时探针打印 `vb6_UC_OwnMethodCall` 的 findByInstance/findByHwnd 结果与
-  方法表命中情况，**别先改代码**。
+- **根因已钉到行（不需要探针，旧 emit dump 就是铁证）**：
+  `src/backend/detail/module/cgen_form_uc_methods.inc:171-190` 那道
+  **Function 返回类型正向名单**只放行四类：
+  | 档 | 返回类型 | retBox | 状态 |
+  |---|---|---|---|
+  | ① | 无显式类型 / `As Variant` | 0 | 放行 |
+  | ② | `As <工程类 / 工程内 UC>` | 1 | 放行 |
+  | ③ | `As Object/Picture/StdPicture/Control` | 2 | 放行 |
+  | ④ | `As <Enum>` | 3 | 放行（上一轮为 PD `GetControlType` 加的） |
+  | — | **其余一律 `continue`（:189）** | — | **标量返回全被挡在表外** |
+  `Public Function GetWidth() As Long` ⇒ `ps->type = Long ≠ Variant`、
+  retLower=`"long"` 非 objectish、非工程类、非 Enum ⇒ **:189 `continue`**
+  ⇒ 不进 `ucMethods` ⇒ 晚绑定读它必 438。
+  注释里写的意图是「排除**数组返回**与 **UDT 返回**」（那两族装箱会 C2440），
+  但正向名单顺手把**普通标量**（Long/Integer/Single/Double/Boolean/String…）
+  也一起排掉了 —— 而标量恰恰是最好装箱的一档。
+- **铁证（`.temp/pd_emit_probe_48030770742/photodemon-emit-probe/emit.out`）**：
+  - `:317869` `vb6_pdButtonToolbox_ucMethods[]` 只有 **10** 项：
+    `AssignTooltip / FlashButton / GetControlType / SetHeight / SetLeft /
+    SetPosition / SetPositionAndSize / SetTop / SetWidth / UpdateAgainstCurrentTheme`
+    —— **`GetWidth / GetHeight / GetLeft / GetTop` 一个都不在**。
+  - `:317759` `vb6_pdButtonToolbox_ucProps[]` 11 项里也没有它们（不是被挪去属性表）。
+  - 对照组：`GetControlType() As PD_ControlType`（**Enum**，零参）**在表里**
+    ⇒ 不是「零参 Function 一律不收」，是**返回类型**这一维被挡。
+  - 原生 thunk 本身是存在的：`:318514 int32_t vb6_pdButtonToolbox_GetWidth(vb6_cls_pdButtonToolbox* me)`
+    ⇒ 只缺「按名桥」那一行登记，不缺实现。
+- **两条路的发码对照（同一份 dump，说明编译器侧按设计如此，缺口在表）**：
+  ```c
+  /* 早期绑定 (裸名 / 控件数组直接访问) —— 好的, 真函数调用 */
+  vb6_pdContainer_GetHeight((vb6_cls_pdContainer*)vb6_UC_InstanceOf(
+      vb6_CtrlArr_GetAt(&vb6_arr_ctlContainer, i)))            /* :992413 */
+  vb6_pdButtonToolbox_GetWidth((vb6_cls_pdButtonToolbox*)vb6_UC_InstanceOf(
+      vb6_CtrlArr_GetAt(&vb6_arr_cmdAction, 0)))               /* :339208 */
+
+  /* 晚绑定 (As Object 变量) —— 属性读, 落宿主模型 GetProp */
+  vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(targetObject)),
+                    L"GetWidth")                               /* :996094 */
+  ```
+  `As Object` 的类型编译器无从知道，发晚绑定属性读是**对的**；
+  宿主模型 GetProp 的零参 Function 兜底（`uc_hostmodel_getprop.inc:102/417/418`）
+  也是对的、且已在位 —— 它调 `vb6_UC_OwnMethodCall`，而
+  `uc_host.c:838` 查的就是那张**缺项的表**，所以三发全空 ⇒ `:419 report438`。
+  **结论：修发码侧的名单，不要动 RTL 兜底（那三处是对的）。**
+- **下一刀（b717）该怎么做**：把标量返回放进正向名单，新增一档 retBox（或复用
+  Enum 那一档的 `vb6_VariantFromValue` 出口，它靠 `_Generic` 分派）。要点：
+  - 必须**仍然排除**数组返回（`ps->isArray || ps->dimCount > 0`，:174 已有）与 UDT 返回；
+  - `String` 返回原生是 `BSTR`，装箱口径要单独核对（`vb6_VariantFromValue` 对 BSTR
+    落哪一档），别与 Long 混为一谈；
+  - `Currency` 返回遵守铁律（`int64 = 值×10000`，走 `vb6_CurrencyScale`，不得 `llround`）；
+  - 定类型/ boxing 的权威出口要先找现成的那位主人，别在名单里另抄一份映射。
+- **⚠ 爆炸半径比 b716 大得多，动手前先跑 emit 基线看改写面**：
+  这一档放开后，**语料里每一个带标量返回公有 Function 的 UC** 都会新增桥 thunk 与
+  表行（PD 的 `GetWidth/GetHeight/GetLeft/GetTop` 在几十个 .ctl 里重复出现）。
+  b716 是「改写 0 / 新增 2」的纯增量刀，b717 预期**改写 > 0**，
+  需要逐份归因（新增桥 = 预期；既有发码形状变化 = 要查）。
+  另：新桥会改 `ucMethods` 表行数与 `methodCount`，
+  `check_rtl_proto_arity` / `check_uc_default_member` / `check_uc_instance_exit`
+  这几道哨兵可能钉着旧形状，先跑一遍再改。
 - 与 b705/b714/b715 那三条腿**不同族**：那三条是「Me 限定控件数组」的限定形漏认，
   这一条是「`As Object` 晚绑定 + UC 零参 Function」的宿主模型归属问题。
 
