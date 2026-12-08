@@ -44,18 +44,32 @@ const Symbol* CCodeGen::findModuleQualifiedNoArgFunction(const ASTNode& obj) con
 std::string CCodeGen::inferCallReceiverClassForParams(const ASTNode& obj) const {
     const std::string byClass = inferClassTypeOfExpr(obj);
     if (!byClass.empty()) return byClass;
-    const ASTNode* recvNameNode = nullptr;
+    std::string recvLower;
     if (obj.kind == ASTNodeKind::IdentifierExpr) {
-        recvNameNode = &obj;
+        recvLower = Symbol::toLower(static_cast<const IdentifierExpr&>(obj).name);
     } else if (obj.kind == ASTNodeKind::IndexOrCallExpr) {
         const auto& call = static_cast<const IndexOrCallExpr&>(obj);
         if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
-            recvNameNode = call.callee.get();
+            recvLower = Symbol::toLower(static_cast<const IdentifierExpr&>(*call.callee).name);
+        } else if (call.callee && call.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            // P7.6b 姊妹路 (与 b705 cgen_expr_member_precheck 同一判据): Me 限定控件数组
+            // `Me.Arr(i)` / 本窗体名.Arr(i)。此前只认裸名 Arr(i) (callee=IdentifierExpr)，
+            // Me.Arr(i) 的 callee 是 MemberAccessExpr ⇒ 取不到控件数组名 ⇒ 类感知形参表
+            // 采纳失败 ⇒ 落 class-unaware 兜底命中跨类同名 AddItem ⇒ 多补 Optional/_has_
+            // ⇒ C2197 (PhotoDemon Toolpanel_Crop.frm:1400 Me.ddPreset(idxDropdown).AddItem)。
+            const auto& qa = static_cast<const MemberAccessExpr&>(*call.callee);
+            if (qa.object && knownControlArrays_.count(Symbol::toLower(qa.memberName))) {
+                bool baseIsThisForm = (qa.object->kind == ASTNodeKind::MeExpr);
+                if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    const std::string baseLower =
+                        Symbol::toLower(static_cast<const IdentifierExpr&>(*qa.object).name);
+                    baseIsThisForm = (baseLower == "me" || baseLower == Symbol::toLower(moduleName_));
+                }
+                if (baseIsThisForm) recvLower = Symbol::toLower(qa.memberName);
+            }
         }
     }
-    if (!recvNameNode) return "";
-    const std::string recvLower =
-        Symbol::toLower(static_cast<const IdentifierExpr&>(*recvNameNode).name);
+    if (recvLower.empty()) return "";
     auto it = knownUserControlCtrlVars_.find(recvLower);
     if (it == knownUserControlCtrlVars_.end()) return "";
     return it->second;

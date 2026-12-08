@@ -1,0 +1,10 @@
+Type=Exe
+Name="B714"
+UserControl=B714OtherUc.ctl
+UserControl=B714DropUc.ctl
+Form=X714Form.frm
+Module=B714Use; B714Use.bas
+Startup="Sub Main"
+
+
+

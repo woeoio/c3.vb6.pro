@@ -7975,6 +7975,17 @@ $b705Needles = @("B705-A=U2.5", "B705-B=2.5", "B705-C=L",
     "B705-D=U3.5", "B705-E=L", "B705-DONE")
 Test-Vbp 'b705_form_qual_ctrlarr' "$Tests\b705_form_qual_ctrlarr\B705.vbp" $b705Needles
 Test-Vbp 'b705_form_qual_ctrlarr_x86' "$Tests\b705_form_qual_ctrlarr\B705.vbp" $b705Needles -Arch "x86"
+# b714: b705 的**方法调用形参表**姊妹刀。b705 只打通读侧发码出口,
+#   inferCallReceiverClassForParams 仍只认裸名控件数组 (callee 是 IdentifierExpr),
+#   `Me.dd(0).AddItem` 的 callee 是 MemberAccessExpr ⇒ 推断不出宿主类
+#   ⇒ tryAdoptReceiverClassParams 失败 ⇒ 落 class-unaware lookupModule 兜底,
+#   命中同名少参的另一个类 ⇒ 实参按错误形参表裁剪。
+#   PhotoDemon 现场: toolpanel_Crop.c 的 Me.ddPreset(idxDropdown).AddItem
+#   生成 11 实参 (应 9), _has_ 序列错位 ⇒ cl C2197 / C2198。
+$b714Needles = @("B714-A=y/2/0/99", "B714-B=2", "B714-C=L",
+    "B714-D=x/-1/-1/0", "B714-E=L", "B714-F=z/3/0/0", "B714-DONE")
+Test-Vbp 'b714_me_ctrlarr_call' "$Tests\b714_me_ctrlarr_call\B714.vbp" $b714Needles
+Test-Vbp 'b714_me_ctrlarr_call_x86' "$Tests\b714_me_ctrlarr_call\B714.vbp" $b714Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
