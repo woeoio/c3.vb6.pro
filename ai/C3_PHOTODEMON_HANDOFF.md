@@ -9327,19 +9327,146 @@ typed 槽落空走既有腿③（`emitClassSlotRefSet`：存旧 → 清槽 → R
 b718 的教训（ABI 类缺陷运行期可能假绿）不意味着所有刀都要形状主判——
 **先验证负例真能红，再定判据层**，这一条两刀通用。
 
-### 四、提交与 GA（结果待回读）
+### 四、提交与 GA
 
-| 用途 | run | 分支 | 状态 |
+| 用途 | run | 分支 | 结论 |
 |---|---|---|---|
-| dev CI（含 `[bless-emit]`） | `48165913612` | dev @ `f02dd558` | 进行中 |
-| 整编 + 冒烟 | `48165999301` | probe @ `d3c57197` | 进行中 |
+| dev CI（含 `[bless-emit]`） | `48165913612` | dev @ `f02dd558` | failure（2 红，见下） |
+| 整编 + 冒烟 | `48165999301` | probe @ `d3c57197` | **success** |
+| dev CI 补跑（登记已落地） | `48169273004` | dev @ `f24134a1` | **success，23 作业全绿** |
 
 提交 `f02dd558` 已双推 origin/github；probe cherry-pick `d3c57197` 已推 github。
-emit 基线走 `[bless-emit]` 自动登记（全语料 `Set <UDT 对象字段> = Nothing` 站点改写）。
-按 b718 流程教训：登记提交落地后须 `gh workflow run ci.yml --ref dev` 补跑一次才算绿。
 
-**冒烟验收判据**：`C3_HOST_438` 保持 0；`pdDIB_CreateBlank` 的 AV read 0x49 消失；
-启动前进到下一个缺口（或跑得更远）。
+#### 4.1 两红各自的成因
+
+- `Tests (compile #1)`：**预期内**。`manifest_coverage` K1 报 2 条新夹具输入未登记
+  （`tests/b719_udt_setnothing/{b719.vbp,ModB719.bas}`），其余 89 PASS。
+- `Emit manifest (shape oracle)`：**不是形状红，是登记推不回去**。
+  `-Bless` 已正确算出登记提交 `a0a3ac90`（`emit-manifest.expected.txt` 4 增 2 删），
+  但 `ci.yml:378` 的 `git push origin HEAD:dev` 撞 **non-fast-forward** 被拒：
+
+  ```
+  [dev a0a3ac90] 登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]
+   ! [rejected]  HEAD -> dev (non-fast-forward)
+  hint: the tip of your current branch is behind its remote counterpart
+  ```
+
+  成因 = **本轮把文档提交 `0b941d5e` 推在 bless 落地之前**，CI 检出的 tip 落后于远端。
+  b718 的顺序是对的：代码提交 → CI bless 推回登记 → ff-merge → **然后**才推文档。
+
+  ⚠ 两条机制约束（`ci.yml:347-368`），排障时别踩：
+  1. `[bless-emit]` 只认 **HEAD 提交信息里独占一行**，且推送步要求
+     `github.event_name == 'push'` ⇒ `gh workflow run ci.yml --ref dev` 是
+     `workflow_dispatch`，**补跑不会触发 bless**，HEAD 若是文档提交更认不出记号。
+  2. 作业日志要等**整个 run 结束**才可读（`gh run view --job <id> --log` 在进行中会拒）。
+
+#### 4.2 处置：吃 CI 自交清单手工落地（不本机跑全语料）
+
+CI 的 `Publish manifest over git` 步（`if: always()`，不判红）已把修后二进制
+（`head=f02dd558`）产出的清单推到 `github/ci/emit-manifest`，tip `984c2617`。
+走仓库自带的唯一登记通道：
+
+```
+powershell -File scripts/rebless_emit_manifest.ps1 -Bless
+```
+
+它自己 fetch + 字节原样落盘 + 核 head ancestry + 调 `compare_emit_manifest.ps1 -Bless`
+（保留头尾注脚、保持行序、只 splice 数据行）+ 登记后复算 + `check_manifest_coverage`。
+**本机零全量 emit**，符合内存约束。
+
+读数：
+
+| 阶段 | 期望 | 实得 | 相同 | 硬判 | 仅编码差 | 缺席 | 多出 |
+|---|---|---|---|---|---|---|---|
+| 登记前 | 1324 | 1326 | 1259 | 2 | 63 | 0 | 2 |
+| 登记后 | 1326 | 1326 | 1263 | **0** | 63 | **0** | **0** |
+
+`已登记：注脚 570 行（头部 37 + 末尾 533）+ 数据行 1326（改写 2 / 新增 2 / 退场 0 / 仅编码差未动 63）`
+`OK check_manifest_coverage: K1..K3 (inputs=1326 [.vbp=552 .bas=774], registered=1326, sets equal)`
+
+落地提交 `f24134a1`（25 增 2 删 = 4 数据行 + 21 行归因注脚），diff 的数据部分与
+CI 那枚 `a0a3ac90` **逐字一致**。已双推，推送自动触发补跑 `48169273004`（无需 dispatch）。
+
+#### 4.3 改写 2 行的逐份 A/B 归因
+
+改写面 = `tests/pd_udtelem_clsfld/{ElemMod.bas,udtelem.vbp}`，正是 §56.33
+「UDT 元素类字段 Set」的钉子夹具，与本刀同族（`Set m_frames(0).DIB = Nothing`，
+`DIB As ElemObj` 是工程类字段）。A/B：pre = `f02dd558^` 单文件重编的
+`.temp/b719_ab/C3_pre.exe`，post = 本刀二进制，各对同一份输入 `--emit-c`。
+
+- **`udtelem.vbp`（整工程，槽是 `vb6_cls_ElemObj*`）：1 删 5 增**，唯一站点
+
+  ```c
+  // pre（病灶）
+  vb6_VariantSetNothing(&VB6_SA_AT(vb6_type_ElemRec, m_frames, 0).DIB  /* udt objfield vb6_cls_ElemObj* */);
+  // post（账 #305 (甲) 腿③）
+  vb6_cls_ElemObj** __clsaddr5 = &(VB6_SA_AT(...).DIB);
+  vb6_cls_ElemObj*  __clsold4  = (*__clsaddr5);
+  (*__clsaddr5) = NULL;
+  if (__clsold4) vb6_cls_ElemObj_Release(__clsold4);
+  ```
+
+  这正是本刀想要的形状，与 PD 现场同一处病灶。
+- **`ElemMod.bas`（单文件档）：1 删 1 增**。`ElemObj.cls` 不在 emit 作用域 ⇒
+  槽降级为 `void*`、`inferClassTypeOfExpr` 落空 ⇒ 落到泛对象腿
+  `vb6_ReleaseObject((void**)(&(void*){...}))`。**见下面新增挂账**：该形在单文件档是
+  no-op，属既有缺陷、非本刀引入。
+
+**非回归判据**：存量 1259 行逐行相同、退场 0 ⇒ 本刀守卫的波及面恰为这 2 份同族输入，
+`UNEXPLAINED=0`。63 行仅编码差按既有口径保留 CI 侧原值，未动。
+
+#### 4.4 CI 收尾：零失败作业
+
+`48169273004` = **success，23 个作业全绿**（含 `Emit manifest (shape oracle)`、
+`Tests (compile #1)`）。本刀登记的四例在 CI 上逐例 PASS：
+
+| 例 | 分片 | 结论 |
+|---|---|---|
+| `[VBP] b719_udt_setnothing`（x64，15 格） | vbp #7 | PASS |
+| `[VBP] b719_udt_setnothing_x86`（15 格） | vbp #8 | PASS |
+| `[EMITC-SHAPE] b719_udt_setnothing_shape`（5 针） | vbp #9 | PASS |
+| `[EMITC-ABSENT] b719_udt_setnothing_lesion`（3 针） | vbp #10 | PASS |
+| `[STATIC] manifest_coverage` | compile #1 | **PASS**（b718/b719 两轮的 K1 红已收） |
+
+本机侧收尾：A/B 用的修前版二进制曾覆盖 `.build/C3.exe`，已按 HEAD 源码重编回来，
+并重跑 b719 夹具 x64 实测 **15/15 全中、RUN_RC=0**（`.temp/b719_recheck/run.out`），
+确认本机 build 树与 HEAD 一致。
+
+**流程教训（补 b718 那条）**：`[bless-emit]` 那一路是「CI 自己往 dev 推提交」，
+所以**代码提交推上去之后、bless 落地之前，本机不要再推任何提交**（文档也不行）。
+本轮抢推文档 ⇒ bless 非快进被拒 ⇒ 形状门红在「推不回去」而不是「形状不对」。
+正确顺序：代码提交（带独占行 `[bless-emit]`）→ 双推 → 等 CI 把登记推回 → ff-merge →
+再推文档（`[skip ci]`）。若已抢推，补救就是 §4.2 那条 rebless 通道，**不要**用
+`gh workflow run` 补跑（dispatch 不触发 bless）。
+
+### 五、PD 验收：b719 生效，启动前进到下一个缺口
+
+| 读数 | b718 时 | b719 后 |
+|---|---|---|
+| `C3_HOST_438` 计数 | 0 | **0** |
+| 退出码 | `0xC0000005` | `0xC0000005`（新位置） |
+| AV 目标 | `0x49` | `0x70204` |
+| 崩溃位置 | `pdDIB_CreateBlank`（exe 内） | **OLEAUT32.dll+0x1F9CA** |
+| `ShowDialog` 进度 | `+0x6BA`（AssignImageToItem） | **`+0x7C8`（ShowPDDialog）** |
+
+⇒ **`pdDIB_CreateBlank` 的 AV read 0x49 已消失**，b719 在 PD 上确认生效。
+`dialog_UITheme_ShowDialog` 从 `+0x6BA`（`AssignImageToItem`，b718 的崩溃点）前进到
+`+0x7C8`（末句 `Interface_ShowPDDialog`，emit :761006）——**按钮条图像赋值整段已通过**，
+`ApplyThemeAndTranslations` 也过了。
+
+新阻塞栈（`.temp/sym_b719.ps1` 符号化，map 来自 run `48165999301`）：
+
+```
+PDMain_Main → form_load_FormMain → FormMain_Form_Load + 0x408
+  → Dialogs_PromptUITheme + 0xC2 → dialog_UITheme_ShowDialog + 0x7C8
+    → Interface_ShowPDDialog + 0x4E3 → OLEAUT32.dll+0x1F9CA → AV read 0x70204
+```
+
+`regs eax=1 ebx=9 ecx=0 edx=0x70204 esi=9 edi=0x8d79af8`。栈扫描另见
+`ComCall / ComCallRcv / ComDropPackedHostArgs / ComDropPackedOne / ComLateBindIsPseudo /
+ComDispViewIn / Host_IsHostObject` 一族 COM 晚绑定帧。**ebx=esi=9 又是 vtDispatch 签名**，
+怀疑模态对话框 COM 交互里另一处 Variant/typed 槽混淆（与 b719 同族但不同路）。
+**b720 候选，尚未定位到行。**
 
 ### 挂账（沿袭 b718，未修）
 
@@ -9348,5 +9475,33 @@ emit 基线走 `[bless-emit]` 自动登记（全语料 `Set <UDT 对象字段> =
   On Error/Declare，两架构都过，与 b718q 同形——该挂账的触发条件比「含类必炸」更窄，
   待另刀坐实）。
 - `Show` modal 实参被宿主模型丢掉；`Me.lbl(0)` 小写控件名 LNK2019。
+
+### 新增挂账（b719 归因时量到，非本刀引入）
+
+**单文件 `.bas` 档：`Set <UDT 数组元素类字段> = Nothing` 是 no-op。**
+
+`cgen_setlet_set_prop.inc:291-307` 的 `isCallTarget` 判据是「首字符字母/下划线 +
+含 `(` + 括号前全为字母数字」，于是把 **`VB6_SA_AT(` 这一形误判为真调用** ——
+而它是 RTL 里产出**左值**的函数式宏（Fix 113f 的口径，:319-321 已写明）。
+误判 ⇒ `relObjTarget` 套上 `&(void*){...}` 复合字面量。
+
+`elemTyP140`（`classArraySlotElemType`）只在**类名推断成功**时把它救回主人腿
+（:366-376）；单文件档类模块不在作用域、`inferClassTypeOfExpr` 与 `knownClassVars_`
+双双落空 ⇒ 直落 :383 的泛对象腿，发出：
+
+```c
+vb6_ReleaseObject((void**)(&(void*){VB6_SA_AT(vb6_type_ElemRec, m_frames, 0).DIB}));
+```
+
+`&(void*){...}` 是**临时量**：`ReleaseObject` 放掉了对象、把临时量清成 NULL，
+**真槽一个字节没动** ⇒ 既不放手也不清空（对象已释放而槽仍指旧地址 = 悬垂）。
+这一形状 :362-365 已由第一百三十九刀落纸量过（「两台实测 S3b-term=0」），
+第一百四十刀只补了「类名可知」那一支，**类名不可知这一支至今未修**。
+
+- 影响面：单文件 `.bas` emit 档（只判发码形状，不参与整编运行）；整工程 `.vbp`
+  档类名可知，走腿③，**不受影响**（b719 夹具与 `pd_udtelem_clsfld` 的 vbp 均全绿）。
+- 修法方向（另立一刀）：`relObjTarget` 在 `elemTyP140` 非空时不得套复合字面量，
+  与 :366-376 那两支同口径；即「`VB6_SA_AT(` 不是调用」这一问只许有一处答案。
+- 归因证据：`.temp/b719_ab/{pre_bas.c,post_bas.c,pre_vbp.c,post_vbp.c}`。
 
 > AI生成
