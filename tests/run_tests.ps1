@@ -7959,6 +7959,15 @@ Test-Vbp 'b702_module_qual_optional_x86' "$Tests\b702_module_qual_optional\B702.
 $b703Needles = @("B703-FREQ=Y", "B703-QPC=Y", "B703-FSIZE=Y", "B703-BYVAL=Y", "B703-DONE")
 Test-Vbp 'b703_currency_decl' "$Tests\b703_currency_decl\B703.vbp" $b703Needles
 Test-Vbp 'b703_currency_decl_x86' "$Tests\b703_currency_decl\B703.vbp" $b703Needles -Arch "x86"
+# b704: **ParamArray → 局部 Variant 数组的整体赋值** (`vTemp = pa`)。
+#   pa 的 C 侧类型是 OLE SAFEARRAY* (SAFEARRAY* of VARIANT); 旧 `vb6_ArrayAssign1D`
+#   把它当 C3 描述符抄, offset 24 的 uBound 落在 1 维 SAFEARRAY 描述符之外 (堆邻居)
+#   ⇒ UBound(vTemp) 答垃圾、vTemp(0) 抛 9。PhotoDemon Plugin_lz4.CallCDeclW 正是这一句,
+#   冒烟 47996205647 在 FormMain 启动/加载左侧工具箱时红成 0xC000041D (随机, 看堆邻居)。
+$b704Needles = @("B704-A=4,3,0,[1][two][3.5][4]", "B704-B=1,0,0,[x]",
+    "B704-C=[keep]", "B704-DONE")
+Test-Vbp 'b704_paramarray_assign' "$Tests\b704_paramarray_assign\B704.vbp" $b704Needles
+Test-Vbp 'b704_paramarray_assign_x86' "$Tests\b704_paramarray_assign\B704.vbp" $b704Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

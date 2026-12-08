@@ -8516,6 +8516,37 @@ ConWrite → free）。
   - 结论：**主题/皮肤已真正加载**；下一刀是 `Ctl.Parent` 在 UC 内层控件上回 Empty
     （探针 `306f0198` 已打 Ctl/Parent 身份），修掉 438 后再看子类链 AV 是否随之消失。
 
+### 第十一刀：OLE SAFEARRAY 源的数组整体赋值（2026-12-08）
+
+- 先补第十刀的一处编译缺口：14 枚 Currency 桩搬进手写 `vb6_di_stubs.c` 后，该文件
+  没有 `commctrl.h`，`LBItemFromPt` 无声明 ⇒ RTL 的 PCH 分段编译 C2065，dev CI
+  **47993800044** 与冒烟 **47994771099**（`306f0198`）都是 `BUILD_EXIT=1`。
+  修法：`vb6_di_stubs.c` 补 `#include <commctrl.h>`；本地 b703 x64/x86 重编重跑全过。
+- 冒烟 **47996205647**（`c541a91a`，含上述修复）：构建过、主题加载过，但**提前**在
+  `DBG ui 2-loadleft`（`Load toolbar_Toolbox`）红成 `0xC000041D`：
+  `[SA] elem access out of range: arr=... idx=0 ub=-1298270732`，
+  发码点 = `Plugin_lz4.CallCDeclW+0x13e`，错误 9。
+- 根因：`vTemp = pa`（ParamArray 整体赋值）发出 `vb6_ArrayAssign1D(vTemp, pa)`。
+  `pa` 的 C 侧类型是 **OLE SAFEARRAY\***（`SAFEARRAY* of VARIANT`，`vb6_PA_Create`），
+  前端 24 字节与 C3 描述符同布局，但 **offset 24 的 `uBound` / 28 的 `isDynamic` 落在
+  1 维 OLE 描述符之外**（描述符只有 24+8 字节）——那是堆邻居。旧实现把这枚垃圾抄进
+  **自家**描述符（fFeatures 换成 0xA1D1），之后 `vTemp(0)` 被 `vb6_SaElemPtr` 的
+  `idx > uBound` 判成越界抛 9；窗口回调里没有 VB 错误处理器 ⇒ `0xC000041D`。
+  同一句在 b708（`c8825f3e`）侥幸通过，只因那台堆邻居恰好是大数 ⇒ **随机红**。
+- 修法：`vb6_ArrayAssign1D_Cb` 先认源——`fFeatures` 既不是 C3 1D 两档
+  （0xA1D1/0xA1D2）也不是 ND（0xA2D1），且 `fFeatures != 0`、`cDims == 1` 时，按
+  OLE 口径重建：`SafeArrayGetLBound/UBound/Vartype` 取界与元素档，`VT_VARIANT`
+  逐枚 `vb6_VariantCopy`（BSTR/对象各自持有），`VT_BSTR` 另配 `SysAllocString`，
+  纯值档按 `SafeArrayGetElemsize` 整块搬；`uBound` 一律 `lBound+count-1`。
+  取界失败（手工拼前缀那一档）答 NULL 退回旧路径 —— b691 的 `fFeatures=0` 不进新路。
+- 夹具 **b704**（x64+x86）：`vTemp = pa` 后取 `UBound/LBound` 与四个元素
+  （`1,"two",3.5,4`）、单实参、字符串元素深拷贝；needles
+  `B704-A=4,3,0,[1][two][3.5][4]` / `B704-B=1,0,0,[x]` / `B704-C=[keep]` / `B704-DONE`。
+  去修复版实测 x86 直接 `Unhandled error 9: Subscript out of range`，修复后双架构全过；
+  b691/b615/b618 回归全过。
+- 下一刀：重跑冒烟，预期回到 `FormMain_Load` 的 `Ctl.Parent.IsChildInControlArray`
+  晚绑定 miss（438），再按探针读数修 Parent 分支。
+
 
 
 

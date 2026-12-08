@@ -614,6 +614,84 @@ vb6_SafeArray1D* vb6_ArrayAssign1D(vb6_SafeArray1D* dst, vb6_SafeArray1D* src) {
     return vb6_ArrayAssign1D_Cb(dst, src, NULL);
 }
 
+/* 真 OLE SAFEARRAY 源的克隆 (ParamArray 形参就是这一形: `SAFEARRAY* of VARIANT`)。
+   前端 24 字节与本描述符同布局, 但 offset 24 的 uBound / 28 的 isDynamic 落在
+   1 维 SAFEARRAY 之外 (OLE 描述符只有 24 + 8 字节), 读它们是堆上的邻居数据。
+   旧实现把这枚垃圾 uBound 抄进**自家**描述符 (fFeatures 换成 0xA1D1), 之后
+   `vTemp(0)` 走 vb6_SaElemPtr 的 `idx > uBound` 判定抛错误 9。
+   实测 PhotoDemon Plugin_lz4.CallCDeclW: `vTemp = pa` (4 个实参) 之后 vTemp(0)
+   在 FormMain 启动、加载左侧工具箱时抛 9 —— 窗口回调里没有 VB 错误处理器, 变成
+   0xC000041D (FATAL_USER_CALLBACK_EXCEPTION)。另一台机上堆邻居恰好是大数, 同一句
+   侥幸通过 ⇒ 这一格是**随机**红的。
+   这里按 OLE 口径重建: 界与元素类型都问 SAFEARRAY API, Variant 元素逐枚
+   vb6_VariantCopy (与 C3 自有源同一份所有权口径)。
+   不是真 SAFEARRAY (取界失败) 时答 NULL, 由调用方退回旧路径 (手工拼前缀那一档
+   —— b691_fake_safearray / PhotoDemon Strings.StrStrBM —— fFeatures=0, 不会进来)。 */
+static vb6_SafeArray1D* vb6_ArrayCloneOle1D(vb6_SafeArray1D* dst, const void* srcV) {
+    SAFEARRAY* sa = (SAFEARRAY*)srcV;
+    LONG lb = 0, ub = -1;
+    if (FAILED(SafeArrayGetLBound(sa, 1, &lb))) return NULL;
+    if (FAILED(SafeArrayGetUBound(sa, 1, &ub))) return NULL;
+    VARTYPE vt = VT_VARIANT;
+    if (FAILED(SafeArrayGetVartype(sa, &vt))) vt = VT_VARIANT;
+    int32_t count = (ub >= lb) ? (int32_t)(ub - lb + 1) : 0;
+
+    vb6_SafeArray1D* res = (vb6_SafeArray1D*)calloc(1, sizeof(vb6_SafeArray1D));
+    if (!res) return NULL;
+    vb6_Sa1DInit(res);
+    res->isDynamic = 1;
+    res->lBound = lb;
+    res->count  = count;
+    res->uBound = (count > 0) ? (lb + count - 1) : (lb - 1);
+
+    if (vt == VT_BSTR) {
+        res->elemType = vb6_sa_bstr;
+        res->elemSize = (int32_t)sizeof(BSTR);
+        if (count > 0) res->data = calloc((size_t)count, sizeof(BSTR));
+        if (res->data) {
+            for (int32_t i = 0; i < count; i++) {
+                LONG idx = lb + i;
+                BSTR b = NULL;
+                if (SUCCEEDED(SafeArrayGetElement(sa, &idx, &b)) && b) {
+                    ((BSTR*)res->data)[i] = SysAllocString(b);
+                    SysFreeString(b);
+                }
+            }
+        }
+    } else if (vt == VT_VARIANT) {
+        res->elemType = vb6_sa_variant;
+        res->elemSize = (int32_t)sizeof(vb6_VARIANT);
+        if (count > 0) res->data = calloc((size_t)count, sizeof(vb6_VARIANT));
+        if (res->data) {
+            for (int32_t i = 0; i < count; i++) {
+                LONG idx = lb + i;
+                VARIANT tmp;
+                VariantInit(&tmp);
+                if (SUCCEEDED(SafeArrayGetElement(sa, &idx, &tmp))) {
+                    vb6_VariantCopy((vb6_VARIANT*)((char*)res->data + (size_t)i * res->elemSize),
+                                    (const vb6_VARIANT*)&tmp);
+                    VariantClear(&tmp);
+                }
+            }
+        }
+    } else {
+        /* 纯值档 (Long/Double/UDT …): 无所有权成员, 按 OLE 元素宽度整块搬。 */
+        res->elemType = vb6_sa_empty;
+        res->elemSize = (int32_t)SafeArrayGetElemsize(sa);
+        if (res->elemSize <= 0) res->elemSize = 1;
+        void* raw = NULL;
+        if (count > 0 && SUCCEEDED(SafeArrayAccessData(sa, &raw)) && raw) {
+            size_t bytes = (size_t)count * (size_t)res->elemSize;
+            res->data = malloc(bytes);
+            if (res->data) memcpy(res->data, raw, bytes);
+            SafeArrayUnaccessData(sa);
+        }
+    }
+    if (!res->data && count > 0) { free(res); return NULL; }
+    if (dst && dst != (vb6_SafeArray1D*)srcV) vb6_SafeArrayDestroy1D(dst);
+    return res;
+}
+
 // Fix 178: 见 vb6rtl_array.h 的注释 —— cb 非空时逐元素深拷贝 (vb6_sa_udt 载体)。
 vb6_SafeArray1D* vb6_ArrayAssign1D_Cb(vb6_SafeArray1D* dst, vb6_SafeArray1D* src,
                                       vb6_udt_elem_copy cb) {
@@ -622,6 +700,14 @@ vb6_SafeArray1D* vb6_ArrayAssign1D_Cb(vb6_SafeArray1D* dst, vb6_SafeArray1D* src
     // 否则 src 侧会跟着悬垂。
     int32_t sameCarrier = (dst != NULL && dst == src);
     if (src) {
+        /* 真 OLE SAFEARRAY 源: 标记既不是 C3 1D 两档, 也不是 ND 自有标记。
+           fFeatures=0 的是「手工拼前缀」那一档 (b691), 继续走旧路径。 */
+        uint16_t srcFf = (uint16_t)src->fFeatures;
+        if (srcFf != 0 && !vb6_SaFfIsOurs(srcFf)
+            && srcFf != (uint16_t)VB6_SA_ND_FFEATURES && src->cDims == 1) {
+            vb6_SafeArray1D* oleClone = vb6_ArrayCloneOle1D(dst, src);
+            if (oleClone) return oleClone;
+        }
         res = (vb6_SafeArray1D*)calloc(1, sizeof(vb6_SafeArray1D));
         if (!res) { return dst; }
         vb6_Sa1DInit(res);  /* 与 Create1D/ReDim1D_Udt 同一初始化 */
