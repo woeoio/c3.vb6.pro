@@ -29,6 +29,27 @@ public:
         // 委托形 (绑定了 Delegate 类型) 已有按委托约定生成的桩, 不动它。
         if (node.delegateTypeName.empty()) names.push_back(node.funcName);
     }
+    // b718: **模块限定**的 AddressOf (`AddressOf VBHacks.StandInEnumChildWndProc`)
+    // 在 AST 里不是单个 AddressOfExpr —— 解析器 parseAddressOfExpr 只吃一个名字
+    // token, 于是 `Mod.Proc` 被拆成 AddressOfExpr("Mod") + 外层
+    // MemberAccessExpr("Proc") (发码侧 Fix 086 在 cgen_expr_member_precheck.inc
+    // 把它重组回真正的函数指针)。
+    // 旧收集器只看 AddressOfExpr.funcName ⇒ 拿到的是**模块名**, 解析不出过程
+    // ⇒ 目标符号的 addressOfCallback 从不置位 ⇒ addressOfTargetCName 回落
+    // **裸 cdecl 本体**, 而 OS/COM 按 __stdcall 回调 ⇒ 被调方不清栈, 调用方
+    // 以为清了 ⇒ 每次回调残留实参字节, 栈错位累积 ⇒ 崩溃。
+    // PhotoDemon 现场: pdVisualThemes.HandleFormWMShowWindow 只在 wParam=0
+    // (窗口隐藏) 时 EnumChildWindows(..., AddressOf VBHacks.StandInEnumChildWndProc, ...)
+    // ⇒ 启动期 SetParent 派发 WM_SHOWWINDOW 时崩在 comctl32 (AV)。
+    // ⚠ 这一类**只有 x86 可观测** (x64 单一约定), 所以 x64 夹具永远看不见它。
+    // 判据与发码侧 Fix 086 同形: object 是 AddressOfExpr 的成员访问。
+    void visit(MemberAccessExpr& node) override {
+        if (!node.object || node.object->kind != ASTNodeKind::AddressOfExpr) return;
+        auto& ao = static_cast<AddressOfExpr&>(*node.object);
+        if (!ao.delegateTypeName.empty()) return;   // 委托形另有桩, 同上
+        // 还原成 `Mod.Proc`, 与下面 qualified 那一路同一套解析。
+        names.push_back(ao.funcName + "." + node.memberName);
+    }
 };
 } // namespace
 

@@ -8024,6 +8024,53 @@ $b717Needles = @("B717-A=start", "B717-W=120", "B717-N=7", "B717-R=1.5", "B717-D
     "B717-VTB=11", "B717-VTT=7", "B717-VTW=3", "B717-CALL=ok", "B717-DONE")
 Test-Vbp 'b717_uc_scalar_ret' "$Tests\b717_uc_scalar_ret\b717.vbp" $b717Needles
 Test-Vbp 'b717_uc_scalar_ret_x86' "$Tests\b717_uc_scalar_ret\b717.vbp" $b717Needles -Arch "x86"
+# b718: AddressOf **交出去的那一面**的调用约定 —— 缺省 __stdcall, 显式 CDecl 才 __cdecl。
+#   两个缺陷合并一刀:
+#   ① 覆盖漏洞: 解析器 parseAddressOfExpr 只吃一个名字 token ⇒ `AddressOf Mod.Proc` 在 AST
+#      里是 AddressOfExpr("Mod") + MemberAccessExpr("Proc") (发码侧 Fix 086 重组回函数指针)。
+#      驱动侧 AddressOfCollector 只读 funcName ⇒ 拿到**模块名** ⇒ addressOfCallback 从不置位
+#      ⇒ addressOfTargetCName 回落**裸 cdecl 本体**交给 stdcall 回调位。
+#      PhotoDemon 现场: pdVisualThemes.cls:998 EnumChildWindows(…, AddressOf
+#      VBHacks.StandInEnumChildWndProc, …), 只在 wParam=0 (隐藏) 那一趟走到 ⇒ 启动期崩。
+#   ② CDecl 扩展: 此前只有 Declare/Delegate 认这个关键字, 普通过程无法声明 cdecl。
+#      约定只管辖"交出去的那一份"(转发桩), 本体恒 cdecl ⇒ 内部 VB 调用点零影响。
+#   ⚠ 约定差**只有 x86 可观测** (x64 单一约定) ⇒ 主判据是 --emit-c 的形状断言 (确定性),
+#      运行期两档只作"没搞坏"的护栏: 实测 EnumWindows 的调用方对栈漂移不敏感, 去修复版
+#      运行期照样全绿 —— 真正的运行期终审在 PhotoDemon 冒烟。
+#   分家原因: 工程一旦含类模块, x86 链接就把 msvcrt.lib 拉进来撞 __except_handler4_common
+#      (另一笔账, 与本刀无关), 故 cdecl 那两档住无类工程, 跨模块限定档住带类工程。
+$b718Needles = @("B718-A=start", "B718-PLAIN=True", "B718-SELF=True", "B718-SUB=True",
+    "B718-CDECL=True", "B718-CDECLSUB=True", "B718-DIRECT=0", "B718-DIRECTSUB=True", "B718-DONE")
+Test-Vbp 'b718_addressof_conv' "$Tests\b718_addressof_conv\b718.vbp" $b718Needles
+Test-Vbp 'b718_addressof_conv_x86' "$Tests\b718_addressof_conv\b718.vbp" $b718Needles -Arch "x86"
+$b718qNeedles = @("B718Q-A=start", "B718Q-QUAL=True", "B718Q-QUALSUB=True", "B718Q-DONE")
+Test-Vbp 'b718_addressof_qual_cls' "$Tests\b718_addressof_qual_cls\b718q.vbp" $b718qNeedles
+Test-Vbp 'b718_addressof_qual_cls_x86' "$Tests\b718_addressof_qual_cls\b718q.vbp" $b718qNeedles -Arch "x86"
+# 形状判据 (本刀的真判据): 自限定/Sub 缺省档拿到 __stdcall 桩, 显式 CDecl 拿到 __cdecl 桩,
+# 且 qsort/EnumWindows 的实参位交出的确实是**桩**而不是本体。
+Test-EmitcShape 'b718_addressof_conv_shape' @("$Tests\b718_addressof_conv\b718.vbp") @(
+    'int32_t __stdcall aoThunk_vb6_CbSelfQual(intptr_t h, intptr_t l);',
+    'void __stdcall aoThunk_vb6_SbPlain(intptr_t h, intptr_t l);',
+    'int32_t __cdecl aoThunk_vb6_CbCdecl(intptr_t a, intptr_t b);',
+    'void __cdecl aoThunk_vb6_SbCdecl(intptr_t a, intptr_t b);',
+    'EnumWindows((void*)aoThunk_vb6_CbSelfQual, 0);',
+    'vb6_lwa_qsort((void*)&(VB6_SA_AT(int32_t, arr, 0)), 64, 4, (void*)aoThunk_vb6_CbCdecl);'
+)
+Test-EmitcAbsent 'b718_addressof_conv_lesion' @("$Tests\b718_addressof_conv\b718.vbp") @(
+    'EnumWindows((void*)vb6_CbSelfQual, 0);',
+    'int32_t __stdcall aoThunk_vb6_CbCdecl',
+    'void __stdcall aoThunk_vb6_SbCdecl'
+)
+Test-EmitcShape 'b718_addressof_qual_cls_shape' @("$Tests\b718_addressof_qual_cls\b718q.vbp") @(
+    'int32_t __stdcall aoThunk_vb6_ModX718Q_CbQual(intptr_t h, intptr_t l);',
+    'void __stdcall aoThunk_vb6_ModX718Q_SbQual(intptr_t h, intptr_t l);',
+    'EnumWindows((void*)aoThunk_vb6_ModX718Q_CbQual, 0);',
+    'EnumWindows((void*)aoThunk_vb6_ModX718Q_SbQual, 0);'
+)
+Test-EmitcAbsent 'b718_addressof_qual_cls_lesion' @("$Tests\b718_addressof_qual_cls\b718q.vbp") @(
+    'EnumWindows((void*)vb6_ModX718Q_CbQual, 0);',
+    'EnumWindows((void*)vb6_ModX718Q_SbQual, 0);'
+)
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

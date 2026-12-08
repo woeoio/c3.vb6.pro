@@ -159,9 +159,11 @@ std::string CCodeGen::addressOfTargetCName(const Symbol* sym, const std::string&
     return procCName;
 }
 
-// 被 AddressOf 取过址的标准模块过程 → 前向声明一枚 __stdcall 桩, 定义留到 epilogue。
+// 被 AddressOf 取过址的标准模块过程 → 前向声明一枚转发桩, 定义留到 epilogue。
 // 桩的参数表逐字复制本体 (makeProcSignature), 体内原样转调 ⇒ 只有约定不同,
 // 参数个数/宽度/顺序与本体完全一致 (与委托桩同一套拆/转发口径)。
+// b718: 桩的约定取声明上的 callingConv —— 缺省 __stdcall (VB6 AddressOf = Win32
+// 回调), 显式 `CDecl` 则 __cdecl (qsort 一类 cdecl 回调位)。本体恒 cdecl 不动。
 void CCodeGen::emitAddressOfThunkDecls(Module& module) {
     if (module.isClassModule || module.isFormModule) return;  // 成员本体带 me, 桩造不出来
     for (auto& d : module.declarations) {
@@ -181,7 +183,10 @@ void CCodeGen::emitAddressOfThunkDecls(Module& module) {
         if (!splitProcSignature(sig, &ret, &target, &params)) continue;
         if (target == addressOfThunkName(target)) continue;  // 防御: 别给桩再套桩
 
-        std::string proto = ret + " __stdcall " + addressOfThunkName(target) + params;
+        std::string proto = ret + " "
+            + ((sub ? sub->callingConv : fn->callingConv) == CallConv::CDecl
+                   ? "__cdecl" : "__stdcall")
+            + " " + addressOfThunkName(target) + params;
         bool nonStatic = (acc == AccessLevel::Public || acc == AccessLevel::Friend ||
                           acc == AccessLevel::Protected);
         std::string prefix = nonStatic ? std::string() : "static ";
@@ -197,6 +202,8 @@ void CCodeGen::emitAddressOfThunkDecls(Module& module) {
 
 void CCodeGen::emitAddressOfThunkDefs() {
     if (addressOfThunkDefs_.empty()) return;
+    // 段头文本刻意保持原样 (b718): 每枚桩的 proto 自带 __stdcall/__cdecl, 段头只是
+    // 历史标题; 改它会把所有既有 AddressOf 工程的发码文本无谓改写一遍 (emit 基线噪声)。
     c_.emitLine("// === AddressOf call thunks (generated, __stdcall) ===");
     for (auto& def : addressOfThunkDefs_) c_.emitLine(def);
     c_.emitLine("");

@@ -75,6 +75,12 @@ public:
     // parser_interface / ast_clone 三处, 加尾参要同批改三处签名; 成员默认值 + 事后赋值更小。
     // 泛型模板内的虚修饰符已在 parse 期拒绝 → 特化克隆永远不会带着它 (同 B07 的 Inherits 理由)。
     ProcVirt virt = ProcVirt::None;
+    // b718 (CDecl 扩展): `Sub Foo CDecl (…)` —— 只管辖**被 AddressOf 取址时交出去
+    // 的那一面**的调用约定, 不改本体。本体一律 __cdecl (内部 VB 调用点全按这一条),
+    // 交出去的那份由 cgen 另发转发桩, 桩的约定取这里: 缺省 StdCall (VB6 的 AddressOf
+    // 语义 = Win32 回调), 显式写 CDecl 才发 __cdecl 桩 (给 qsort 一类 cdecl 回调位)。
+    // 位置与 Declare/Delegate 的 CDecl 同口径: 名字之后、参数表之前 (单一权威)。
+    CallConv callingConv = CallConv::StdCall;
 
     SubDecl(SourceLocation loc, AccessLevel acc, std::string n,
             std::vector<std::unique_ptr<ParameterDecl>> p, StmtList b,
@@ -98,6 +104,7 @@ public:
     std::vector<std::string> typeParams;
     std::vector<ImplementsClause> implementsClauses;  // B02b, 见 SubDecl
     ProcVirt virt = ProcVirt::None;                   // B08b, 见 SubDecl
+    CallConv callingConv = CallConv::StdCall;         // b718: 见 SubDecl::callingConv
 
     FunctionDecl(SourceLocation loc, AccessLevel acc, std::string n,
                  std::vector<std::unique_ptr<ParameterDecl>> p,
