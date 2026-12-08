@@ -7929,6 +7929,15 @@ $b700Needles = @("B700-PING=c01", "B700-PING=c02", "B700-PING=c03", "B700-PING=c
     "B700-PING=c09", "B700-PING=c10", "B700-PING=c11", "B700-PING=c12", "B700-DONE")
 Test-Vbp 'b700_uc_design_slots' "$Tests\b700_uc_design_slots\B700.vbp" $b700Needles
 Test-Vbp 'b700_uc_design_slots_x86' "$Tests\b700_uc_design_slots\B700.vbp" $b700Needles -Arch "x86"
+# b701: `.ctl` 设计面上的**工程 UC 控件数组** (PhotoDemon pdStatusBar.ctl 的
+#   lblCoordinates(0..1) 同形). 声明侧对数组只发 vb6_arr_, 创建侧原先无条件写
+#   vb6_hwnd_ (按实例设计槽) 且从不 SetAt ⇒ `ctl(0)` 发成 CtrlArr_GetAt → NULL →
+#   UC_InstanceOf(NULL) = NULL → 方法体读 NULL+0x20 崩 (冒烟 47971578009 的
+#   0xC0000005 @ vb6_pdLabel_UpdateAgainstCurrentTheme+0x20, ecx=0).
+#   判据: 两枚元素各自报 "<数组名>_<Index>" (宿主模型按 r->ctrlName 回答).
+$b701Needles = @("B701-PING=lblCoords_0", "B701-PING=lblCoords_1", "B701-DONE")
+Test-Vbp 'b701_uc_design_ctrl_array' "$Tests\b701_uc_design_ctrl_array\B701.vbp" $b701Needles
+Test-Vbp 'b701_uc_design_ctrl_array_x86' "$Tests\b701_uc_design_ctrl_array\B701.vbp" $b701Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

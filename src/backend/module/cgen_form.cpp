@@ -490,7 +490,10 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         // 句柄把上一个实例的 edit 隐藏掉 (czTextBox1 空白的根因)。
         // Timer 等暂不实例化 (相关 API 对 NULL 安全)。
         const bool noKids = getenv("C3_NO_DESIGNKIDS") != nullptr;
-        std::vector<const FrmControl*> madeKids;
+        // 第二项是这枚孩子**实际的句柄表达式**: 普通孩子是 `vb6_hwnd_<名>`, 数组孩子是
+        // `vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)` —— 后者没有 vb6_hwnd_ 槽 (声明侧
+        // emitControlHandleDecls 对数组只发 vb6_arr_)。
+        std::vector<std::pair<const FrmControl*, std::string>> madeKids;
         // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 的实际创建。
         // 本循环只遍历顶层 children，而 `pdNavigator.pnlAnimation`(pdContainer) 里的
         // btnPlay/sldFrame、`pdCanvas.pnlNoImages` 里的 lblTitle/cmdStart/… 都是孙辈：
@@ -553,6 +556,9 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 return itc != child.properties.end() ? (int)itc->second.intValue : defv;
             };
             bool madeKid = false;
+            // 这枚孩子创建后**取句柄用的表达式**。默认是常规槽; 工程 UC 数组在下面分支里
+            // 改写成 CtrlArr_GetAt (数组没有 vb6_hwnd_ 槽)。
+            std::string kidHwndExpr = "vb6_hwnd_" + cIdent(child.controlName);
             // 账 §56.67: **工程内 UC 类型的限定名**必须先按工程类判，再按控件类型判。
             // 实证 (PhotoDemon)：`pdCanvas.ctl:188` 的设计子控件写的是
             //   `Begin PhotoDemon.pdStatusBar StatusBar`
@@ -575,13 +581,35 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             if (!noKids && isProjectUcChild) {
                 std::string tn = child.controlTypeName;
                 for (char& ch : tn) { if (ch == '"' || ch == '\\') ch = ' '; }
-                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignUserControl("
-                    + "\"" + tn + "\", \"" + child.controlName + "\", "
-                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
-                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                const std::string childLower = Symbol::toLower(child.controlName);
+                // 账 (PD 冒烟 2026-12-08, run 47971578009): **.ctl 设计面的工程 UC 控件数组**。
+                // 声明侧 (emitControlHandleDecls) 对数组只发 `static vb6_CtrlArr vb6_arr_<名>`,
+                // 不发 vb6_hwnd_<名>; 而这里原先无条件走 CreateDesignUserControl 并写
+                // `vb6_hwnd_<名>` (展开成按实例的设计槽) —— 同一形状的 N 枚元素互相覆盖,
+                // vb6_arr_ 一次都没 SetAt ⇒ 引用 `ctl(0)` 发成 CtrlArr_GetAt → NULL →
+                // UC_InstanceOf(NULL) → NULL → 方法体读 NULL+0x20 崩。
+                // PhotoDemon pdStatusBar.ctl 的 lblCoordinates(0..1) 就是这一形 (run 47971578009
+                // 的 0xC0000005 @ pdLabel_UpdateAgainstCurrentTheme+0x20, ecx=0)。
+                if (knownControlArrays_.count(childLower)) {
+                    const int idx = child.index >= 0 ? child.index : 0;
+                    c_.emitLine("    { void* vb6_uc_h = vb6_UC_CreateDesignUserControlInIdx(\""
+                        + tn + "\", \"" + cIdent(child.controlName) + "_" + std::to_string(idx) + "\", "
+                        + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                        + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500))
+                        + ", vb6_UserControl_hWnd, " + std::to_string(idx) + ");");
+                    c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                        + std::to_string(idx) + ", vb6_uc_h); }");
+                    kidHwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                        + std::to_string(idx) + ")";
+                } else {
+                    c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignUserControl("
+                        + "\"" + tn + "\", \"" + child.controlName + "\", "
+                        + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                        + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                }
                 madeKid = true;
                 for (const auto& grand : child.children)
-                    emitNestedUcKids(grand, "vb6_hwnd_" + cIdent(child.controlName));
+                    emitNestedUcKids(grand, kidHwndExpr);
             } else if (!noKids && child.controlType == FrmControlType::TextBox) {
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignEdit("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
@@ -671,8 +699,8 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             // 出口只有一个: 与 .frm 两条创建路共用 emitDesignerStateProps
             // (create_controls.inc:365 / ctrl_style_apply.inc:395)，不新增第二处口径。
             if (madeKid) {
-                emitDesignerStateProps(child, "vb6_hwnd_" + cIdent(child.controlName));
-                madeKids.push_back(&child);
+                emitDesignerStateProps(child, kidHwndExpr);
+                madeKids.push_back({ &child, kidHwndExpr });
             }
         }
         if (ucMenuBuilt291) c_.emitLine("    vb6_" + ctl + "_MenuInit(me);");
@@ -691,9 +719,9 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         //     根本没有 PropertyBag (bag 只给 .frm 里的实例) ⇒ 取到的永远是默认值。
         //   ⇒ 设计值只能由这里补, 且必须是最后一步。ucScrollbar2 的 Orientation=1
         //   (横向, 4095×135) 缺了会按纵向建, m_eOrientation 停在 oVertical。
-        for (const FrmControl* pc : madeKids) {
-            const FrmControl& child = *pc;
-            const std::string dh = "vb6_hwnd_" + cIdent(child.controlName);
+        for (const auto& mk : madeKids) {
+            const FrmControl& child = *mk.first;
+            const std::string& dh = mk.second;
             auto txIt = child.properties.find("Text");
             if (txIt != child.properties.end() && txIt->second.type == FrmValueType::String) {
                 // .frm 的 rawText 带外层引号, 串内双引号写作 "" (与 style_apply:664 同口径)。
