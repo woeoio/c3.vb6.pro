@@ -10,6 +10,7 @@
 //   以前这一族只住在 vb6forms.h 伞头里, uc_hostmodel.c 这一格问不到 ⇒ 宿主模型的
 //   读侧/写侧补不上一枚窗体标准属性 ⇒ 晚绑定读抛 438 (见下面两处 WindowState 臂)。
 #include "vb6forms_prop_form.h"
+#include "vb6forms_draw.h"      /* b733: vb6_Form_DrawGet/SetWidth 的声明 (DrawWidth 那一族) */
 extern void vb6_ShowForm(void* hwnd, int modal);  /* 窗体 Show 的唯一出口 (vb6forms.c) */
 
 #ifdef __cplusplus
@@ -253,6 +254,17 @@ void vb6_ho_setVariantDouble(vb6_VARIANT* out, double v) {
     memset(out, 0, sizeof(*out));
     out->vt = vb6_vtDouble;
     out->dblVal = v;
+}
+
+/* b733 (第三十二刀): Single 档 —— 与上面那枚 Double 档差在**宽度**。
+   VB6 的 Single 是 VT_R4 (VarType=4)。宿主模型答晚绑定读时用得上: CurrentX /
+   CurrentY 的 RTL 出口是 float (vb6_GetCurrentX / vb6_GetCurrentY),
+   晚绑定这一路必须答 Single 才与强类型那一路同型 —— 答 Long 就是**同一个事实
+   两个答复** (TypeName 答 "Long" vs "Single", 字符串拼接也不同)。 */
+void vb6_ho_setVariantSingle(vb6_VARIANT* out, float v) {
+    memset(out, 0, sizeof(*out));
+    out->vt = vb6_vtSingle;
+    out->fltVal = v;
 }
 
 // 账 #305 §B224: 晚绑定对**带型变量**递 VT_BYREF|<type> (见 vb6_ComPackIntRef 那一族),

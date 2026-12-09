@@ -1,4 +1,12 @@
 // c3rtl.rc - RTL runtime library embedded as resources
+// 2026-12-10 (b733 第三十二刀): 宿主模型补齐 5 个窗体标准属性 —— ScaleLeft / ScaleTop /
+//   CurrentX / CurrentY / DrawWidth 的**晚绑定读** (GetProp 站 + As Object 接收者的 Call 站)
+//   与 CurrentX / CurrentY / DrawWidth 的**晚绑定写**。RTL 侧实现本来就在
+//   (vb6_GetScaleLeft/Top、vb6_Get/SetCurrentX/Y、vb6_Form_DrawGet/SetWidth),
+//   缺的是宿主模型这一层 ⇒ 以前晚绑定读这 5 枚抛 438 (PD 现场真出现过 ScaleLeft,
+//   b727 §八 挂账点名, b732 §九 仍在列)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// (re-embed touch b733)
 // 2026-12-10 (b732 第三十一刀): vb6rtl.c 加「宿主可安装的未处理错误落点」——
 //   两个 raise 出口在「没人接住」时不再直接 ExitProcess/exit 打死宿主, 而是 longjmp
 //   回消息泵那一层由宿主处置 (默认: 报完让应用继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束)。

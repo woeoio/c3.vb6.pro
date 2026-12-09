@@ -2305,6 +2305,19 @@ function Test-HostErrLanding {
         $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-HostFormProps {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] host_form_props ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_host_form_props.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-OnErrorGotoZero {
     $script:total++
     Write-Host -NoNewline "  [STATIC] onerror_goto_zero ... "
@@ -17622,6 +17635,27 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     $b732Vb6Needles = @("B732-A=start", "B732-MAIN-RAISE")
     Test-Vbp 'b732_host_err_vb6mode' "$Tests\b732_host_err\b732.vbp" $b732Vb6Needles -Env "C3_HOST_ERR_VB6=1" -ExpectExitCode 5
     Test-Vbp 'b732_host_err_vb6mode_x86' "$Tests\b732_host_err\b732.vbp" $b732Vb6Needles -Arch "x86" -Env "C3_HOST_ERR_VB6=1" -ExpectExitCode 5
+    # 第三十二刀 (b733): 宿主模型补齐 5 个窗体标准属性的**晚绑定**读 + 3 个的晚绑定写 ——
+    #   ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth。
+    #   病根 (b727 §八 亲手挂下, b732 §九 仍在列): 这 5 枚在宿主模型三门里**一个都没有**
+    #   ⇒ 晚绑定读落末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438 (b728 探针在 PD 现场实测过
+    #   name="ScaleLeft")。b732 之后 438 不再直接杀死宿主进程 (交回宿主让应用继续),
+    #   但**功能仍然缺** —— 读到的是 438 而不是那个数。
+    #   本夹具 (tests\b733_form_props): Form_Load 里 `Me.Scale 10, 20, 100, 100` 把**用户
+    #   坐标系**挂上 ⇒ ScaleLeft/ScaleTop 的真值是 10 / 20 (不是「恒 0」那种测不出差别的
+    #   读数); 强类型那一路 (Me.ScaleLeft) 与晚绑定那一路 (局部变量 / As Object) 的读数
+    #   必须**一致** (同一个事实一个答复)。
+    #   改前: 晚绑定读抛 438 ⇒ 13 个值 needle 缺失 + stderr 有 C3_HOST_MEMBER_MISS;
+    #   改后: 26 个 needle 逐格命中, 退出码 0, stderr 无成员缺失 (-MaxHostMiss 0 钉它)。
+    $b733Needles = @(
+    "B733-STRONG-SL=10", "B733-STRONG-ST=20", "B733-STRONG-CX=0", "B733-STRONG-CY=0", "B733-STRONG-DW=1",
+    "B733-LOCAL-SL=10", "B733-LOCAL-ST=20", "B733-LOCAL-CX=0", "B733-LOCAL-CY=0", "B733-LOCAL-DW=1",
+    "B733-PIC-SL=0", "B733-PIC-DW=1",
+    "B733-GET-SL=10", "B733-GET-ST=20", "B733-GET-CX=0", "B733-GET-CY=0", "B733-GET-DW=1",
+    "B733-CALL-SL=10", "B733-CALL-ST=20", "B733-CALL-CX=0", "B733-CALL-CY=0", "B733-CALL-DW=1",
+    "B733-WRITE-CX=123", "B733-WRITE-CY=456", "B733-WRITE-DW=7", "B733-DONE")
+    Test-Vbp 'b733_form_props' "$Tests\b733_form_props\b733.vbp" $b733Needles -MaxHostMiss 0 -ExpectExitCode 0
+    Test-Vbp 'b733_form_props_x86' "$Tests\b733_form_props\b733.vbp" $b733Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
 
 
 
@@ -17994,6 +18028,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-TimeSplit }
     if (Enter-StaticShard) { Test-DatePartArms }
     if (Enter-StaticShard) { Test-HostErrLanding }
+    if (Enter-StaticShard) { Test-HostFormProps }
     Test-FormatAmPm
     if (Enter-StaticShard) { Test-EmittedDeclared }
     # 这 4 条**不包**入 Enter-StaticShard: 它们各自的检查脚本里有一条「本哨兵在 runner 里是

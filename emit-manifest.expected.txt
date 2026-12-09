@@ -1367,6 +1367,8 @@ sha256=1d6e01483b10f2931f16e4264c818bbd53ad36c1e32491f25bed518061cbd812 ascii256
 sha256=173533afa27a2e5e28ed5bd6f31f78cb734305ff1a6ae72294461436ef77f1d6 ascii256=fece80a9460e112fc14cdaee7d712a9c598f6a90a82fea274ac5a853cce1842e rc=0 bytes=3443 tests/b721_modal_hide/ModB721.bas
 sha256=cf0bd94d49ae00069c9c0e2fd0a6500e51af219a1f967ae4835fbd784e92d4c5 ascii256=d57f63bac368f92a7c0931036298db75c46ade0b4c800567e96fcd3c0629b20f rc=0 bytes=16613 tests/b732_host_err/b732.vbp
 sha256=a5f3187eedf47e3ceaeb5158089ace20d391911728e9892187a31f033b2c51f0 ascii256=c450a6f913f63b9cec87b246250c415be28c6492da295d10d9d45bf1d4e3a8dc rc=0 bytes=1416 tests/b732_host_err/ModB732.bas
+sha256=6130481df20639f72c5e56267306758b95c0a5b7bfa0ec5436353cbf1e51ec2d ascii256=9823213137583d43d59bf23308747531e1a8f747b67927b302b18c2933755137 rc=0 bytes=24279 tests/b733_form_props/b733.vbp
+sha256=14ba42c72992b7e5d75ecb2d829703351c7f7b04f6de6003fed20984a5328280 ascii256=be7c1197c04fcabf9588757cea5cf6e23fe6df3432fa601a4902b8aaa2f05c3f rc=0 bytes=8850 tests/b733_form_props/ModB733.bas
 sha256=23d021a9d768e9e1644118ed8f4ec13664900c2ee6eb8378b2b9e0731cff70de ascii256=dd31202bc000f385f709f20377fea9a1565601ba726d0429a942a17e89004840 rc=0 bytes=84868 tests/b722_uc_input/b722.vbp
 sha256=49ed63bfc07ba050ea274872661b5742cbd694ff16113dfe75293ee163c735a1 ascii256=c61c423f33bdab03c69a0bd5f934f92eb7638476f2cbb460b35102e8a6bdcf45 rc=0 bytes=16685 tests/b722_uc_input/ModB722.bas
 sha256=4300ee40a1f8fc06cd959ce3c21dfba1ed8c3c7c9ce8a02afd66adceda7be307 ascii256=55724833f8cdc8757bc70349aad7b6fd19f16a3ac47c820d24e15a2966817d32 rc=0 bytes=3902 tests/b723_errframe_skip.bas
@@ -1962,4 +1964,14 @@ sha256=404fd6efefa7d661634463240ec78ff11d62cc907f6ee90d63061518d5d0ceba ascii256
 #   波及面：git numstat 为 2 增 0 删 ⇒ 存量 1334 行逐行相同，只有新夹具 2 行是新增，本刀没有移动
 #   任何既有输入的发码形状（RTL-only，与预期一致）。
 #   登记后行数：1336（.vbp=556 .bas=780）。
+# 2026-12-10: 第三十二刀 b733（宿主模型补齐 5 个窗体标准属性的晚绑定读写）新夹具登记 —— 2 增 0 删。
+#   新增输入 tests/b733_form_props/{b733.vbp,ModB733.bas}（Form1.frm 随 vbp 一起发码，不单独占行）。
+#   本刀是 RTL-only：改的是 src/rtl/core/vb6forms/uc/detail/uc_hostmodel_{getprop,setprop,call}.inc
+#   （宿主模型三门各接 5 枚 / 3 枚）与 uc_hostmodel.c、vb6forms_uc_internal.h（新增 Single 档助手
+#   vb6_ho_setVariantSingle）—— 零发码改动。
+#   起因：这 5 枚（ScaleLeft/ScaleTop/CurrentX/CurrentY/DrawWidth）在宿主模型三门里一个都没有
+#   ⇒ 晚绑定读落末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438（b727 §八 亲手挂下，b732 §九 仍在列；
+#   b728 探针在 PD 现场实测过 name="ScaleLeft"）。改后：晚绑定读/写都答得对。
+#   波及面：存量 1336 行逐行相同（纯 RTL ⇒ 零发码改动，与预期一致），只有新夹具 2 行是新增。
+#   登记后行数：1338（.vbp=557 .bas=781）。
 # AI生成

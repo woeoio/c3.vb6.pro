@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB733; ModB733.bas
+Module=Form1; Form1.frm
+Startup="Sub Main"
+Name="B733"
+ExeName32="B733.exe"

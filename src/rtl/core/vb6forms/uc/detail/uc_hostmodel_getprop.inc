@@ -189,6 +189,32 @@
      * 读侧的权威与发码侧同一处: vb6_GetWindowState (WINDOWPLACEMENT 的 showCmd:
      * 0=vbNormal / 1=vbMinimized / 2=vbMaximized)。 */
     if (_wcsicmp(name, L"WindowState") == 0) { vb6_ho_setVariantLong(out, vb6_GetWindowState(obj)); return 1; }
+    /* 账 (b733): 窗体标准属性 **ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth**
+     * —— b727 补完 WindowState 之后**亲手挂下**的那 5 枚 (handoff b727 §八 与 b732 §九 都点了名)。
+     *
+     * 这 5 枚的 **RTL 实现早就在**: vb6forms_widget.c 的 vb6_GetScaleLeft / vb6_GetScaleTop、
+     * vb6forms_widget_prop.c 的 vb6_Get/SetCurrentX / vb6_Get/SetCurrentY、
+     * vb6forms_draw.c 的 vb6_Form_DrawGetWidth / vb6_Form_DrawSetWidth;
+     * 发码侧也早就在 src/common/form_pseudo.hpp 的 kFormPseudoRows 里登记 (formOnly 段)
+     * ⇒ **强类型**的读 (`FormMain.ScaleLeft`) 一直答得对。
+     * 缺的是**晚绑定**这一路 —— 宿主模型不认这些名字 ⇒ 落到末尾 vb6_ho_report438
+     * ⇒ 抛 VB6 原生 438。
+     *
+     * 那枚 438 在 PD 现场真出现过 (b728 探针读数: site=GetProp name="ScaleLeft"
+     * cls=VB6_Form_Form2) —— b727 §八 明确写下「这五个晚绑定读一样会抛 438
+     * ⇒ **同一族的崩随时可能再出现**」。b732 之后 438 不再直接杀死宿主进程
+     * (交回宿主让应用继续), 但**功能仍然缺** —— 读到的是 438 而不是那个数。
+     *
+     * 读侧的权威与发码侧**同一处** (kFormPseudoRows 那 5 行的 readFn), 照 b727
+     * 那一枚的先例: 宿主模型不另摆一套实现。
+     *   ScaleLeft / ScaleTop / DrawWidth 的 RTL 出口是 int32_t ⇒ 答 Long;
+     *   CurrentX / CurrentY 的 RTL 出口是 float ⇒ 答 **Single** (VT_R4),
+     *   与强类型那一路同型 (否则同一个事实两个答复)。 */
+    if (_wcsicmp(name, L"ScaleLeft") == 0) { vb6_ho_setVariantLong(out, vb6_GetScaleLeft(obj)); return 1; }
+    if (_wcsicmp(name, L"ScaleTop") == 0)  { vb6_ho_setVariantLong(out, vb6_GetScaleTop(obj));  return 1; }
+    if (_wcsicmp(name, L"CurrentX") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetCurrentX(obj)); return 1; }
+    if (_wcsicmp(name, L"CurrentY") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetCurrentY(obj)); return 1; }
+    if (_wcsicmp(name, L"DrawWidth") == 0) { vb6_ho_setVariantLong(out, vb6_Form_DrawGetWidth(obj)); return 1; }
     /* 账 #305 第三百五十一刀: TreeView / RichTextBox 的读侧与写侧同问**窗口本身**。
        ShowLines / ShowBorder 读 GWL_STYLE 的位, Appearance 读 GWL_EXSTYLE 的
        WS_EX_CLIENTEDGE, RightMargin 读 EM_GETMARGINS —— 不另存第二份表,

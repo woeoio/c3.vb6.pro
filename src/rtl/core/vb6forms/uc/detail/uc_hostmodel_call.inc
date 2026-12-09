@@ -264,6 +264,30 @@
         vb6_ho_setVariantLong(out, vb6_GetWindowState(obj));
         return 1;
     }
+    /* 账 (b733): 窗体标准属性 **ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth**
+     * —— **As Object 接收者**走的那一门 (与 b727 那一枚 WindowState 同款理由:
+     * 同一个窗体属性有**两个门** —— 接收者类型已知走 GetProp 站、As Object 走 Call 站,
+     * 两边都得答, 否则换一个写法就又 438。b727 那一枚正是栽在这条上:
+     * PD 的 `pdWindowManager.SaveWindowLocation(ByRef frmReference As Form, …)`
+     * 实参是 `UserControl.Parent` (As Object) ⇒ 形参运行期是 Object ⇒ 走 Call 站。
+     *
+     * 零参读按「取一个值」答; 带参调用不接 (这 5 枚在 VB6 里都不可带参),
+     * 仍走末尾那道 438 护栏。读侧的权威与发码侧同一处 (kFormPseudoRows 那 5 行的 readFn)。 */
+    if (_wcsicmp(name, L"ScaleLeft") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantLong(out, vb6_GetScaleLeft(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"ScaleTop") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantLong(out, vb6_GetScaleTop(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"CurrentX") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetCurrentX(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"CurrentY") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetCurrentY(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"DrawWidth") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantLong(out, vb6_Form_DrawGetWidth(obj)); return 1;
+    }
     /* 账 #305 第二百六十二刀 (丙): 走到这里 = 宿主模型**不认识**这个成员。
        以前直接 return 1 (静默答「已处理」) ⇒ 调用方拿到 Empty, 看不出漏了谁。
        现在单独报一行 [C3_HOST_438] (与真缺口另计)。

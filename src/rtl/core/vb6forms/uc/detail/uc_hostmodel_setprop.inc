@@ -121,6 +121,19 @@
      * vb6_SetWindowState 自带 MDI 那一档的处理 (子窗不能直接 ShowWindow 最大化),
      * 所以这里只交值, 不另写一套。 */
     if (_wcsicmp(name, L"WindowState") == 0) { vb6_SetWindowState(obj, vb6_ho_variantToLong(v)); return 1; }
+    /* 账 (b733): **CurrentX / CurrentY / DrawWidth** 的写侧 —— 与读侧同一处权威
+     * (vb6_SetCurrentX / vb6_SetCurrentY / vb6_Form_DrawSetWidth), 照 b727 那一枚
+     * WindowState 的先例: 读侧与写侧必须成对, 否则同一个属性「读得到、写不进」。
+     * 以前宿主模型的写侧不认这些名字 ⇒ 晚绑定写 `对象.CurrentX = 100` 静默被忽略
+     * (写侧的未知属性本来就不报 438) ⇒ **笔位 / 线宽压根没落下去**。
+     *
+     * **ScaleLeft / ScaleTop 刻意不接**: VB6 里这两枚是**运行时只读**属性
+     * (坐标系只能由 Scale 方法与 ScaleMode 那一族改), RTL 侧也确实**没有** setter
+     * ⇒ 写侧不摆一个假的 setter。账 #305 记过这个区别: 「没接」与「接错」症状不同
+     * —— 接错会伪造出一个能读回来的数, 那是更难查的一类坏法。 */
+    if (_wcsicmp(name, L"CurrentX") == 0)  { vb6_SetCurrentX(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"CurrentY") == 0)  { vb6_SetCurrentY(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"DrawWidth") == 0) { vb6_Form_DrawSetWidth(obj, vb6_ho_variantToLong(v)); return 1; }
     /* 账 #305 第三百五十一刀: RichTextBox.RightMargin (VB6 侧缇)。
        RichEdit 的 EM_SETMARGINS 以缇计右边距; 标准 Edit 没有 VB6 这一格,
        所以只认 RICHEDIT 类。同值重写也返回 1 (与样式位那批同一口径)。 */

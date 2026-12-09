@@ -381,6 +381,10 @@ void vb6_ho_setVariantLong(vb6_VARIANT* out, int32_t v);
 void vb6_ho_setVariantBool(vb6_VARIANT* out, int32_t v);
 void vb6_ho_setVariantBstr(vb6_VARIANT* out, BSTR s);
 void vb6_ho_setVariantDouble(vb6_VARIANT* out, double v);
+/* b733 (第三十二刀): Single 档 —— 晚绑定读 CurrentX / CurrentY 时与**强类型**那一路
+   同型 (vb6_GetCurrentX / vb6_GetCurrentY 的 RTL 出口是 float ⇒ 强类型侧是 Single),
+   免得同一个事实有两个答复 (强类型 Single / 晚绑定 Long)。 */
+void vb6_ho_setVariantSingle(vb6_VARIANT* out, float v);
 void vb6_ho_setVariantDispatch(vb6_VARIANT* out, void* p);
 // Fix <vbeclipse> rev14: 真 VT_DISPATCH 版本 (Controls.Item/Add 返回工程内 UC 用)
 void vb6_ho_setVariantObject(vb6_VARIANT* out, void* p);

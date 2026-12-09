@@ -1,0 +1,214 @@
+﻿#!/usr/bin/env powershell
+# check_host_form_props.ps1 - 结构哨兵: 宿主模型必须答齐 5 个窗体标准属性的**晚绑定**
+#   读 (ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth) + 3 个的**晚绑定**写
+#   (CurrentX / CurrentY / DrawWidth)。账 (b733 第三十二刀)。
+#
+# 背景 (实测): b727 补完窗体标准属性 WindowState 之后**亲手挂下**这 5 枚 —— 它们在
+#   宿主模型三门 (uc_hostmodel_getprop.inc / uc_hostmodel_setprop.inc /
+#   uc_hostmodel_call.inc) 里**一个都没有** ⇒ 晚绑定读落到末尾 vb6_ho_report438
+#   ⇒ 抛 VB6 原生 438。b728 探针在 PD 现场实测过这一枚 (name="ScaleLeft")。
+#   b732 之后 438 不再直接杀死宿主进程 (交回宿主让应用继续), 但**功能仍然缺**。
+#
+# 本哨兵钉六头:
+#   R1 读侧 (getprop 门): 5 个名字逐个有臂, 且臂里调用的**读函数**与
+#      src/common/form_pseudo.hpp 的 kFormPseudoRows 那 5 行的 readFn **逐字一致**
+#      —— 「一个事实一个答复」: 晚绑定那一路不许自摆一套实现。
+#   R2 读侧 (call 门, As Object 接收者): 同样 5 个名字逐个有臂 (零参 + IsWindow 形状)。
+#   R3 写侧 (setprop 门): CurrentX / CurrentY / DrawWidth 三枚有臂, 且调用的写函数
+#      在 RTL 头里真有其人。
+#   R4 写侧**不许**出现 ScaleLeft / ScaleTop —— VB6 里这两枚是**运行时只读**属性,
+#      RTL 侧也确实没有 setter ⇒ 写一个假的 setter 就是「接错」(账 #305 记过:
+#      「没接」与「接错」症状不同 —— 接错会伪造出一个读得回来的数)。
+#   R5 型别: CurrentX / CurrentY 的 RTL 出口是 float ⇒ 读侧必须走 **Single 档**
+#      (vb6_ho_setVariantSingle); 其余三枚的 RTL 出口是 int32_t ⇒ 走 Long 档。
+#      答错档 = 同一个事实两个答复 (强类型 Single / 晚绑定 Long ⇒ TypeName 都不同)。
+#   R6 vb6_ho_setVariantSingle 必须在 RTL 里**有声明** (vb6forms_uc_internal.h) 且
+#      **有定义** (uc_hostmodel.c), 且那枚定义的型别档是 vb6_vtSingle。
+#
+# 输出一律 ASCII (控制台是 GBK, 中文读数在重定向文件里不可 grep)。文件必须带
+# UTF-8 BOM: PS 5.1 无 BOM 时按 ANSI 读, 行尾中文字节会吃掉换行 ⇒ param() 被并进
+# 注释、参数全空、ParserError。
+# 用法: powershell -File scripts\check_host_form_props.ps1 [-Root <检出根>]   (PASS => exit 0)
+param(
+    [string]$Root = (Split-Path -Parent $PSScriptRoot)
+)
+$ErrorActionPreference = "Continue"
+
+$viol = @()
+$lat2 = [System.Text.Encoding]::GetEncoding(28591)
+
+function Read-Latin([string]$rel) {
+    $p = Join-Path $Root $rel
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    return $lat2.GetString([System.IO.File]::ReadAllBytes($p))
+}
+
+# ---------- 1) 权威表: kFormPseudoRows 里那 5 行 ----------
+$tblRel = "src\common\form_pseudo.hpp"
+$tbl = Read-Latin $tblRel
+if (-not $tbl) { Write-Host ("FAIL missing " + $tblRel); exit 1 }
+
+# 5 个名字 + 各自的写函数 (写函数的权威在 RTL 头里, 表里只有读侧的 readFn)
+$props = @(
+    @{ Name = "ScaleLeft"; Writable = $false; Setter = "" },
+    @{ Name = "ScaleTop";  Writable = $false; Setter = "" },
+    @{ Name = "CurrentX";  Writable = $true;  Setter = "vb6_SetCurrentX" },
+    @{ Name = "CurrentY";  Writable = $true;  Setter = "vb6_SetCurrentY" },
+    @{ Name = "DrawWidth"; Writable = $true;  Setter = "vb6_Form_DrawSetWidth" }
+)
+# 单档读出口 (float) —— 型别那一头 (R5) 靠它
+$singleProps = @("CurrentX", "CurrentY")
+
+# 从表里解析 readFn (门里不许再抄一份)
+$readFn = @{}
+foreach ($p in $props) {
+    $rx = '\{\s*"' + [regex]::Escape($p.Name.ToLower()) + '"\s*,\s*"([A-Za-z_]\w*)"'
+    $m = [regex]::Match($tbl, $rx)
+    if (-not $m.Success) {
+        $viol += ("TABLE-ROW-MISSING: kFormPseudoRows has no row for " + $p.Name)
+    } else {
+        $readFn[$p.Name] = $m.Groups[1].Value
+    }
+}
+
+# ---------- 2) 三个门 ----------
+$getRel = "src\rtl\core\vb6forms\uc\detail\uc_hostmodel_getprop.inc"
+$setRel = "src\rtl\core\vb6forms\uc\detail\uc_hostmodel_setprop.inc"
+$callRel = "src\rtl\core\vb6forms\uc\detail\uc_hostmodel_call.inc"
+$get = Read-Latin $getRel
+$set = Read-Latin $setRel
+$call = Read-Latin $callRel
+if (-not $get) { $viol += ("MISSING " + $getRel) }
+if (-not $set) { $viol += ("MISSING " + $setRel) }
+if (-not $call) { $viol += ("MISSING " + $callRel) }
+
+# 取「臂文本」: 从匹配那一行起, 连上后面几行 (call 门那一臂是**多行**写法:
+#   if (...) {
+#       <调用>
+#       return 1;
+#   }
+# ⇒ 只看那一行会看不见权威函数与档位助手。
+function Arm-Text([string]$text, [string]$propName) {
+    $rx = 'if\s*\(\s*_wcsicmp\(name,\s*L"' + [regex]::Escape($propName) + '"\)\s*==\s*0'
+    $lines = $text -split "`r?`n"
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match $rx) {
+            # 单行臂 (那一行自带 '}') 就只取那一行 —— 多带几行会把**相邻臂**的
+            # 权威函数与档位助手吞进来, 于是「这一臂用错了档」会被邻臂顶住而假绿
+            # (负控 NC4 实测踩到过)。多行臂连到第一个含 '}' 的行为止。
+            if ($lines[$i] -match '\}') { return $lines[$i] }
+            $sb = New-Object System.Text.StringBuilder
+            [void]$sb.Append($lines[$i])
+            for ($k = 1; $k -le 4 -and ($i + $k) -lt $lines.Count; $k++) {
+                [void]$sb.Append("`n")
+                [void]$sb.Append($lines[$i + $k])
+                if ($lines[$i + $k] -match '\}') { break }
+            }
+            return $sb.ToString()
+        }
+    }
+    return $null
+}
+
+if ($get -and $call) {
+    foreach ($p in $props) {
+        $fn = $readFn[$p.Name]
+        $want = if ($singleProps -contains $p.Name) { "vb6_ho_setVariantSingle" } else { "vb6_ho_setVariantLong" }
+        # R1 读侧 (getprop)
+        $g = Arm-Text $get $p.Name
+        if (-not $g) {
+            $viol += ("GETPROP-ARM-MISSING: no arm for " + $p.Name + " in " + $getRel)
+        } else {
+            if ($fn -and ($g -notmatch [regex]::Escape($fn + "(obj)"))) {
+                $viol += ("GETPROP-AUTHORITY: " + $p.Name + " arm must call " + $fn + "(obj) (same authority as kFormPseudoRows)")
+            }
+            if ($g -notmatch [regex]::Escape($want)) {
+                $viol += ("GETPROP-TYPE: " + $p.Name + " arm must answer with " + $want)
+            }
+        }
+        # R2 读侧 (call 站)
+        $c = Arm-Text $call $p.Name
+        if (-not $c) {
+            $viol += ("CALL-ARM-MISSING: no arm for " + $p.Name + " in " + $callRel)
+        } else {
+            if ($fn -and ($c -notmatch [regex]::Escape($fn + "(obj)"))) {
+                $viol += ("CALL-AUTHORITY: " + $p.Name + " arm must call " + $fn + "(obj)")
+            }
+            if ($c -notmatch 'argc\s*==\s*0') {
+                $viol += ("CALL-ARGC: " + $p.Name + " arm must be a zero-arg read (argc == 0)")
+            }
+            if ($c -notmatch 'IsWindow') {
+                $viol += ("CALL-ISWINDOW: " + $p.Name + " arm must check IsWindow like the sibling WindowState arm")
+            }
+            if ($c -notmatch [regex]::Escape($want)) {
+                $viol += ("CALL-TYPE: " + $p.Name + " arm must answer with " + $want)
+            }
+        }
+    }
+}
+
+# ---------- 3) 写侧 ----------
+if ($set) {
+    foreach ($p in $props) {
+        $s = Arm-Text $set $p.Name
+        if ($p.Writable) {
+            if (-not $s) {
+                $viol += ("SETPROP-ARM-MISSING: no arm for " + $p.Name + " in " + $setRel)
+            } elseif ($s -notmatch [regex]::Escape($p.Setter + "(obj")) {
+                $viol += ("SETPROP-AUTHORITY: " + $p.Name + " arm must call " + $p.Setter + "(obj...)")
+            }
+        } else {
+            # R4 只读属性不许有写臂
+            if ($s) {
+                $viol += ("SETPROP-READONLY: " + $p.Name + " is read-only at run time in VB6 - the write side must not answer it")
+            }
+        }
+    }
+}
+
+# ---------- 4) RTL 侧: 读函数与写函数都得真有其人 ----------
+$rtlHdrs = @(Get-ChildItem -Path (Join-Path $Root "src\rtl") -Recurse -Include *.h -ErrorAction SilentlyContinue |
+             ForEach-Object { $lat2.GetString([System.IO.File]::ReadAllBytes($_.FullName)) }) -join "`n"
+foreach ($p in $props) {
+    $fn = $readFn[$p.Name]
+    if ($fn -and ($rtlHdrs -notmatch ('\b' + [regex]::Escape($fn) + '\s*\('))) {
+        $viol += ("RTL-READ-MISSING: " + $fn + " is not declared in any src/rtl header")
+    }
+    if ($p.Setter -and ($rtlHdrs -notmatch ('\b' + [regex]::Escape($p.Setter) + '\s*\('))) {
+        $viol += ("RTL-WRITE-MISSING: " + $p.Setter + " is not declared in any src/rtl header")
+    }
+}
+
+# ---------- 5) R6: Single 档那枚助手: 有声明、有定义、型别档对 ----------
+$hdrRel = "src\rtl\core\vb6forms\vb6forms_uc_internal.h"
+$hdr = Read-Latin $hdrRel
+if (-not $hdr) {
+    $viol += ("MISSING " + $hdrRel)
+} elseif ($hdr -notmatch 'void\s+vb6_ho_setVariantSingle\s*\(\s*vb6_VARIANT\*\s*out\s*,\s*float\s+v\s*\)\s*;') {
+    $viol += "SINGLE-DECL-MISSING: vb6_ho_setVariantSingle(vb6_VARIANT*, float) is not declared in " + $hdrRel
+}
+$hmRel = "src\rtl\core\vb6forms\uc\uc_hostmodel.c"
+$hm = Read-Latin $hmRel
+if (-not $hm) {
+    $viol += ("MISSING " + $hmRel)
+} else {
+    $mDef = [regex]::Match($hm, 'void\s+vb6_ho_setVariantSingle\s*\(\s*vb6_VARIANT\*\s*out\s*,\s*float\s+v\s*\)\s*\{(?<body>[^}]*)\}')
+    if (-not $mDef.Success) {
+        $viol += "SINGLE-DEF-MISSING: vb6_ho_setVariantSingle has no definition in " + $hmRel
+    } elseif ($mDef.Groups['body'].Value -notmatch 'vb6_vtSingle') {
+        $viol += "SINGLE-VT: vb6_ho_setVariantSingle must answer vt = vb6_vtSingle (VT_R4) to match the float authority"
+    }
+    # DrawWidth 那一族住在 vb6forms_draw.h —— uc_hostmodel.c 必须把它带进来, 否则 C2065
+    if ($hm -notmatch '#include\s+"vb6forms_draw\.h"') {
+        $viol += "DRAW-HEADER-ABSENT: " + $hmRel + " must include vb6forms_draw.h (vb6_Form_DrawGet/SetWidth live there)"
+    }
+}
+
+# ---------- 6) 报告 ----------
+if ($viol.Count -gt 0) {
+    foreach ($v in $viol) { Write-Host ("FAIL " + $v) }
+    Write-Host ("FAIL check_host_form_props: " + $viol.Count + " violation(s)")
+    exit 1
+}
+Write-Host "OK check_host_form_props: R1..R6 (5 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; ScaleLeft/ScaleTop stay read-only)"
+exit 0
