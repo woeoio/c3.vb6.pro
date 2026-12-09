@@ -11512,4 +11512,86 @@ b723 时代「Property 只 Save 不 Restore、每次调泄漏一层」那格已�
 
 ---
 
+## 第三十刀 b731：结构法落地 —— 落点带**台账深度戳** + `pop-to-depth` + **台账自愈**（死格不再留死落点）；对真 RTL 的对照探针把「崩 / 不崩」跑成 A/B（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `fd4ded9e`，带**独占一行** `[bless-emit]`；形状门读到 `bless-emit=True` 但**没有**回推登记 —— 原因见 §六）。
+> 证据：GA dev push run `48390818790`（23/23 全绿）；PD 冒烟 run `48391297980`（分支 `probe/pd-smoke-b731`，tip `d9265648`）。
+
+### 一、这一刀接的是 b730 §五 的定调
+b730 把「运行时窥 `jmp_buf` 字节猜死活」做成代码后被 CI **否掉**（活 handler 常态 `[esp]!=eip` ⇒ 守卫误杀 ⇒ 13 个 x86 `On Error` 夹具红，run `48376143310` / PR #40）。b730 §五 定调：**正解 = 结构法**（b729 §六「次」）——装帧时把**当刻台账深度**随 `vb6_error_jmp_ptr` 一起存，raise/skip 时按记录深度 **`pop-to-depth`**，用**编译器/运行期已知的事实**做判据，不做运行时启发。
+
+本刀把定调的那一半落进代码，**并外加一条 b729/b730 都没做的行为修复：台账自愈**（§三）。
+
+### 二、落点深度戳 + `pop-to-depth`（定调的那一半）
+- **新全局** `vb6_error_jmp_depth`（`src/rtl/core/vb6rtl/vb6rtl.c:927`）：装落点那一刻的**台账深度**，与 `vb6_error_jmp_ptr` **平行**进出（Save / Restore / GoToZero 一起存一起还原 ⇒ 深度戳与落点**始终成对**，不会指到别的落点那一层）。`-1` = 未知 ⇒ 弹栈退回 b725 的值匹配兜底。
+- **`vb6_err_landing_stamp()`**（`vb6rtl.c:1066`）：装帧点写完 `vb6_error_jmp_ptr` 之后**必须**跟这一发（`vb6_error_jmp_depth = vb6_err_stack_top`）。
+- **六处装帧点全部打戳**（漏一处 ⇒ 那枚落点的深度戳是旧的 ⇒ 弹栈弹错层）：发码两处（`src/backend/stmt/cgen_jumps.cpp` 的 `On Error GoTo label` / `On Error Resume Next`）+ RTL 一处（`vb6_RunVbProtected`）+ comserver 三处（`src/rtl/core/vb6comserver/vb6comserver_obj.c` 的 `&termJmp` / `&srvJmp` / `&srvJmpC`）。
+  新增静态门 `scripts/check_errframe_landing_ledger.ps1` 用「**`vb6_error_jmp_ptr = &` 的出现次数 == `vb6_err_landing_stamp();` 的出现次数**」把这一条**钉死**（比逐处点名字更抗改写），并接进 `tests/run_tests.ps1`。
+- **弹栈改成 `pop-to-depth`**（`vb6_err_drop_skipped_frame`）：按深度戳弹到那一层 ⇒ 留在台顶上的是**落点主人自己那一格** ⇒ 它退出时弹的就是自己那格（b725「值匹配连续段」那种巧合不再是主路）。
+
+### 三、台账自愈（真正的行为修复）
+b729 §三 记的病根是：**死格留在台账里** ⇒ 位置弹栈弹**别人的**那一格 ⇒ 全局落点被还原成**一枚死落点** ⇒ 之后任何一次报错都 longjmp 进死帧 ⇒ 抛致命异常（`0xC0000029` / `0xC0000028` / `STATUS_LONGJUMP`，PD 里被内核包成 `0xC000041D`）。
+
+**自愈判据**（`vb6_err_heal_dead_cells(ULONG_PTR cur_sp)`，`vb6rtl.c:1094`）：**只用台账自己记下的事实，不窥 `jmp_buf` 的字节**（这正是 b730 栽过的地方）：
+- 每一格记着**压它那一刻的栈指针** `fr->sp`（= `_AddressOfReturnAddress()`，落在压它那个过程自己的帧里）；
+- 栈向下长 ⇒ **活着的祖先帧**的 `fr->sp` 一定**高于**当前点；反过来 `fr->sp` 低于当前点 ⇒ 那一格的主人比当前点**更深** ⇒ 它的主人早已返回 / 被 native 展开越过 ⇒ 那一格是**死格**（它的 `vb6_RestoreErrState` 永远不会再跑）；
+- 口径：返回地址是压在调用点 SP 之下的 ⇒ 调用点 SP = `fr->sp + sizeof(void*)` ⇒ 判据写成 **`fr->sp + (ULONG_PTR)sizeof(void*) >= cur_sp`**；
+- `cur_sp` **必须由调用者算好传进来**（`cur_sp = _AddressOfReturnAddress() + sizeof(void*)`）：RTL 自己的帧比当前点更深，拿它当基准会把「同深度」的死格**漏判**（第一版就是这么错的，被探针两档都崩暴露出来）；
+- 弹死格时**连同它存的那份全局状态一起还原**（落点 / 深度戳 / Resume Next / in_handler / active）⇒ 相当于撤销那个死过程留下的影响。
+
+**五处调用**：`vb6_SaveErrState`（压之前）、`vb6_RestoreErrState`（弹之前）、`vb6_ErrGoToZero`（抄调用方那一格之前）、`vb6_ErrRaise`、`vb6_RaiseError`（两个 raise 出口，跳之前）。自愈会改写全局状态 ⇒ **落点条件要重新问一遍**（自愈后可能已没有落点 ⇒ 走未处理路径）。
+
+**为什么安全**：本判据**只弹「比当前点更深」的格** —— 活着的祖先帧（含当前点自己那一格）一律满足 `fr->sp + sizeof(void*) >= cur_sp` ⇒ **一格活格都不会被误杀**；判不准的一律**留在台账里**（宁可漏弹，不可误杀）。
+
+**已知边界（务必读）**：**死格与当前点同深度时判不出**（等号按活格算，避免误杀）⇒ **漏弹而非误杀**。探针那次正是「死帧主人与报错点同层」的场景 —— 第一版基准（拿 RTL 自己的帧当基准）完全漏判，修正版（`cur_sp` 由调用者算）才判得出。
+
+### 四、对真 RTL 的对照探针：A/B 读数（`.temp/b731/`，不入库）
+探针**直接调用真 RTL**（`vb6_SaveErrState` / `vb6_err_landing_stamp` / `vb6_ErrRaise`），只把「宿主越过这一帧返回」这一步用 C 复刻出来（VB 夹具复刻不了它：那个宿主展开在 VB 侧没有对应形状，而这正是 PD 那一崩的现场形状）。
+真 RTL 源码取法：`C3.exe --keep-for-debug` 跑一次夹具 ⇒ 从驱动解包出来的 `%TEMP%\C3C\<会话>\rtl` 取那 **138 份**源码；旧档 = 同一份 RTL，但把三份改动文件换回 dev 版（`vb6rtl.c` / `vb6rtl_array.h` / `vb6comserver_obj.c` —— 少换一份就链不过，旧档只换 `vb6rtl.c` 会 LNK2019 `_vb6_err_landing_stamp`）。
+
+| 档 | 台账 / 诊断读数 | 进程怎么死 |
+|---|---|---|
+| **旧档**（改前 RTL） | `landing_from_entry id=-1 (not in the error stack)` ⇒ 落点**已不在错误栈里** ⇒ 死落点 | longjmp 进死帧 ⇒ CRT 抛 `0xC0000029` ⇒ **退出码 0xC0000029** |
+| **新档**（b731 RTL） | `heal id=1 … global_before=005BF984 global_after=00000000` ⇒ 死格被弹、落点还原成**空** | 走未处理错误路径 ⇒ `Unhandled error 5` ⇒ **退出码 5**（干净死法） |
+
+`0xC0000029` 与 b729 §四 独立探针读到的码**同族**（那里是 `0xC0000029`/`0xC0000028`；PD 里一律被内核包成未处理 `0xC000041D`）。
+
+**探针自身踩过的坑（留给下一刀）**：第一版探针在报错前用 `memset` 把那块死 `jmp_buf` 踩成 `0xAB`，结果两档都崩在 `0xC0000005`（执行到 `0xABABABAB`）——**探针自伤，与 RTL 无关**：`sizeof(jmp_buf)=64`，那块内存正好压在 `call memset` 自己那个**返回地址槽**上（崩时 `ESP = dest + 64`），memset 把自己将要 `ret` 回去的地址写成了 `0xABABABAB`。
+**不需要手动踩烂那块栈**：MSVC 的 `longjmp` 本来就会判定「目标帧已失效」⇒ 抛 `0xC0000029`。⇒ 教训：**探针里任何「写死帧那块栈」的动作，都得先确认目标区间不压着任何活的返回地址槽**。
+
+### 五、本机验到的（绿）
+- **8 道静态门 PASS**：`check_errframe_landing_ledger`（新增）、`check_onerror_goto_zero`、`check_com_server_error_frame`、`check_quit_pump_invariant`、`check_com_latebind_guard`、`check_rtl_embedded`、`check_manifest_coverage`、`check_float_to_int_round`。
+- 新门**负控**：在 src 副本里删掉发码那处打戳 ⇒ 哨兵红（`cgen_jumps.cpp has 0 landing stamps for 2 install sites`）⇒ 判据有判别力。
+- b728 的四个合成夹具（`fixture` / `fixture_host438` / `fixture_lateonerror` / `fixture_deep`，x86）build rc=0，读数 `B728-TIMER-FIRED=True` / `B728-HANDLED=438=True` 与 b731 之前**逐字一致** ⇒ 无回归；台账里能看到 b731 的 `drop`（按深度弹栈）接 `pop`（弹回自己那格、落点归零）成对出现。
+- 新门在 **PS 5.1**（`tests/run_tests.ps1` 的调用方式）下也跑通（脚本带 UTF-8 BOM）；改 `tests/run_tests.ps1` 走**字节级**插入（该文件是混合行尾，编辑工具会整篇归一化）。
+
+### 六、GA 读数
+- **dev push**：run **`48390818790`** = **success，23/23 作业全绿**（Build C3.exe / Baseline (M1) / Emit manifest (shape oracle) / Tests vbp #1..#12 / bas #1..#2 / compile #1..#2 / syntax / asm / gui / smoke）。
+- **形状门 —— 这一格要说清楚，别写成「形状没变」**：
+  - 本刀提交带**独占一行** `[bless-emit]` ⇒ 门读到 `bless-emit=True` ⇒ 门自己动手登记；登记结果是 **改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418** ⇒ **期望清单一个字节没变** ⇒ 「bless: 期望清单没有变化，不推送」⇒ **没有回推登记提交 ⇒ dev 仍是 `fd4ded9e`（三方同点）**。
+  - **但 b731 确实改了发码**：每一处 `On Error` 装帧点多发一行 `vb6_err_landing_stamp();` ⇒ 语料里 **418 / 1334** 份输入的 `sha256` 变了（例 `tests/b182_intformal.bas`：`sha256=ba7428bf… bytes=9208` → `sha256=fb59a2c8… bytes=9598`）。
+  - **门为什么看不见**：形状门判的是数据行的 **`ascii256 + rc`**（`scripts/compare_emit_manifest.ps1` 的 `SemOf`），而 `ascii256` **只哈希纯 ASCII 行**（账 #267：中文注记的字节随「编 C3.exe 的那台工具链」变 —— 14.29 按 GBK、14.52 按 UTF-8）⇒ b731 新加的那行带中文注记（`/* b731: 落点台账深度戳 */`）⇒ **整行被排除在 `ascii256` 之外** ⇒ **0 份**输入的 `ascii256` 变了 ⇒ 门判「形状没变」按它自己的口径是**事实**。
+  - **实证（本机复算 + CI 发布件）**：用 b731 的新二进制复算 `tests/b182_intformal.bas` 的发码 ⇒ `ascii256=adbd2b7a…`（与 dev 上清单那一行**逐字相同**）、`sha256=fb59a2c8… bytes=9598`（与 CI 这次发布到 `ci/emit-manifest` 分支的那份**逐字相同**）⇒ 新旧二进制的差别坐实。
+  - **记账**：dev 上期望清单的 `sha256` 列对这 418 份**已陈旧**（登记按「语义相同 ⇒ 保留旧行」的既有口径不动它们）；本次跑出来的新清单在 `ci/emit-manifest` 分支（commit `2d01b2af`）。
+  - **给下一刀的口径**：若要让形状门**看得见**这一刀，就得把那一行写成**纯 ASCII**（去掉中文注记）⇒ 门会红 ⇒ 需要登记。**本刀没有这么做**（本仓发码行带中文注记是常态，同函数内 `cgen_jumps.cpp:97/107/158/200` 同款），口径照 b730 先例「门说没变 ⇒ 免登记」；但**「发码确实变了」这件事必须写进账**。
+- **PD 冒烟**：run **`48391297980`** = success（分支 `probe/pd-smoke-b731`，tip `d9265648`，**不带**登记记号）：
+  - `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0`；`VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`；首启主题对话框被应答（`DIALOG_ANSWERED=True`，`DIALOG_STILL_VISIBLE=False`）；**产物里无 `c3_crash.txt`**；`KILLED=taskkill /T /F`（探针在 120s 末自己收尾）。
+  - **与基线逐字一致**：b727 之后的 `fff73e11` 冒烟（run `48294423675`）同样是 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0` ⇒ **本刀没把 PD 从「活着」打回「崩」，窗口数/对话框数也没变**。
+
+### 七、口径（别过度宣称）
+- 本刀证明的是：**「raise 时全局落点悬垂」这一类**从「longjmp 进死帧 ⇒ 抛致命异常」变成「自愈后走干净的未处理错误路径」。**不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- **PD 那一跑并没有走到死帧那条路**：PD 本来就没崩（b727 已摘掉那个触发器）⇒ 这一跑只证明「**无回归**」，**不证明**「本刀治好了 PD 那一崩」。治没治，看的是 §四 的对照探针。
+- 探针是**单跑对照（样本量 1）**、**合成**死帧场景，不是在 PD 现场复现的那一枚。
+- 「`0xC0000029` / `0xC000041D` 这一崩不再复现」只在**本刀覆盖的那条路径**上成立。
+- **形状门那条**：门判「形状没变」是**按它自己的口径**（`ascii256 + rc`）的实话；**但发码字节确实变了 418 份**（§六）。这两句都要写，别只写一句。
+
+### 八、挂账（沿袭 + 新增）
+- **PD 那一崩的机制**：仍未宣称（b729 §七 对账口径：死帧机制是在 probe 老基上读到的；PD 现场那次落点是活祖先帧且 EBP 链完整）。
+- **两处 raise 末尾的 `ExitProcess`**（b727 §七 记）：对 PD 消息循环是「报错即杀进程」，与死帧无关，**独立刀**处理。
+- **宿主模型**仍缺 `scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`。
+- **x86 SEH 链读数**仍欠。
+- **同深度死格判不出**（§三 边界）：若 PD 现场那一枚死格与报错点**同深度**，本刀判据会漏判 ⇒ 下一刀需要别的手段（例如把「装帧时的 SP」做成可比较的相对量，或让弹栈按深度戳**兜底重置**全局落点）。
+
+---
+
 > AI生成
