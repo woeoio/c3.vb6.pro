@@ -11482,4 +11482,37 @@ b723 时代「Property 只 Save 不 Restore、每次调泄漏一层」那格已�
 
 ---
 
+## 第二十九刀 b730 · 落「主：跳前验死帧」发码（feature 分支，未合 dev / 未推远端）· 2026-12-10
+
+**一句话状态：** b730 把 b729 §六「主：跳前验死帧」候选修法**落成发码**——在含 b727 修复的 dev 基上新建 `feature/pd-errframe-b730`，在 `vb6_ErrRaise` / `vb6_RaiseError` 两处 raise 出口的 `longjmp(*vb6_error_jmp_ptr)` **之前**加一道**不新增 SEH 作用域**的死帧判据，确死即摘落点、不跳；本机 x86/x64 `/O2` 编译通过，机制证据（ledger_probe）12/12 复跑「current 崩 / hardened 治」。**本刀只落「主」，「次（深度戳 pop-to-depth）」与「未处理路径 ExitProcess 硬伤」按 b729 的切片各另立刀，PD 真冒烟待后续。**
+
+### 一、改了哪
+- 新增 `vb6_b730_readable()`（`VirtualQuery` 判内存可读，绝不 `__try`，免得扰动被研究的那次展开）与 `vb6_b730_landing_dead()`：
+  - **x86**：saved eip 读不到 ⇒ 保守放行；saved esp 读不到 ⇒ 死；`[saved_esp] != saved_eip`（返回槽被改写）⇒ 死；`saved_esp < 当前点` ⇒ 已返回帧。
+  - **x64**：b723 存活律 `rsp_delta = saved_rsp − 当前SP`，`< 0` ⇒ 已返回/被复用帧。`in_image` 不作死判（b729 实测 `/O2` 死帧 saved-rip 仍在镜像内）。
+- 两处 raise 出口把裸 `longjmp(*vb6_error_jmp_ptr, errNum)` 改为：`vb6_b730_landing_dead()` **确死** ⇒ 清 `vb6_error_jmp_ptr/set/vb6_err_jmp_active`、**不跳**，落到下面 `resume_next` 或未处理路径；**活 / 判不准** ⇒ 照旧 `longjmp`。
+
+### 二、零回归论证（写清，别把保守放行说成已治）
+- 判据**只判「确定已死」**：活祖先帧（x86 返回槽自洽 / x64 `rsp_delta>0`）与任何读不到/判不准者**一律放行**，与改前**逐字节同行为** ⇒ 对本刀之前 34/34 邻近档与所有 `On Error` 夹具**零回归面**。
+- 只在「落点确死」这一支改变控制流：把「`longjmp` 进死帧 ⇒ `0xC000041D`（同族 `0xC0000029`/`0xC0000028`/`0x80000026`）」变为「不跳、走后续路径」。
+
+### 三、证据
+- **编译**：本机 `cl /std:c17 /O2 /MT`（MSVC 14.29）对改后 `vb6rtl.c` **x86 + x64 均通过**，产出 obj。
+- **机制**：`.temp/b729/ledger_build_run.ps1` 复跑，`{x86,x64}×{/Od,/O2,/O2 /Oy-}` 六档 × `current/hardened`：
+  current **12/12 exit=90（崩复现）**；hardened **12/12 exit=0（崩消除）**；opt 无关。x64 `/O2` 关键读数 `rsp_delta=-312 in_image=1 ⇒ 死`，与本刀 `landing_dead` 同信号。
+
+### 四、已知残留 / 边界（诚实记账）
+- **确死且无 `resume_next` ⇒ 落未处理路径 ⇒ `ExitProcess(errNum)`（`vb6rtl.c:1692`）/ `exit()`（:2101）**：对 PD 这类宿主是「报错即杀进程」。本刀**不解**——与 b729 §七 一致，「未处理路径可恢复返回」是**独立刀**；b727 的 PD 触发器（`WindowState`）已在 dev 基上摘掉，故 PD 冒烟走不到这支的先例不变。
+- **「退到最近活帧」未做**：需「次（装帧点深度戳 / 每帧存自身 landing `jmp_buf`）」把祖先帧落点记进台账，才能安全 `pop-to-depth` 后跳活帧。当前台账帧只存**调用方**旧落点（`vb6_SaveErrState` 在 cgen 写 `&local` **之前**压栈），拿不到本帧自身落点 ⇒ 深度戳须同时动 `vb6_SaveErrState/Restore` 与 `cgen_jumps.cpp` 装帧点，属发码全量改动、须走双推 + CI 形状门，**另立刀**。
+
+### 五、挂账 → b731
+1. **b731 次修法（深度戳 + `pop-to-depth`）**：装帧点随 `vb6_error_jmp_ptr` 平行记 `top` 与本帧 landing；`drop` 改按深度弹，`landing_dead` 确死后**退到最近活祖先帧**再跳（无活帧才落未处理）。需真 PD 冒烟验「崩消除且不退化成 `ExitProcess` 打死消息循环」。
+2. **未处理路径可恢复返回**：`vb6_ErrRaise` 末尾 `ExitProcess` 对宿主改成可返回的未处理错误，与「死帧拒跳」配合。
+3. **b727 §七 其余挂账**（宿主缺属性 / x86 SEH 链读数 / 发码装帧打点）保持各另立刀。
+
+### 六、落点
+本刀 commit `62a72ba7` on `feature/pd-errframe-b730`（base = dev `57fc1fbb`，含 b727 修复）。**纯发码：未合 dev、未推远端**；PD 真冒烟未跑（重活，留 b731 与次修法一起验）。下一刀：把「次（深度戳）」落进 `vb6rtl.c` + `cgen_jumps.cpp`，真 PD 验崩消除且不杀宿主。
+
+---
+
 > AI生成
