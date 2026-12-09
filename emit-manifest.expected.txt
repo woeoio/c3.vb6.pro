@@ -1932,4 +1932,18 @@ sha256=173533afa27a2e5e28ed5bd6f31f78cb734305ff1a6ae72294461436ef77f1d6 ascii256
 #   登记后行数：1328（.vbp=553 .bas=775）。本枚数据行由 CI 48186495962 的 [bless-emit] 自动登记
 #   （提交 ddeefe1a），本机零全量 emit；本注脚只补归因，不动数据行。
 #   另：平台 AIGC 署名须置注释行（末行 `# AI生成`）—— 裸行会被 DataRows 算作数据行，破坏形状门判定。
+# 2026-12-09: 第二十刀 b721（模态 Show 的隐藏出口）新夹具登记 —— 2 增 0 删。
+#   新增输入 tests/b721_modal_hide/{b721.vbp,ModB721.bas}（Form1.frm/Form2.frm 随 vbp 一起发码，
+#   不单独占行）。本刀是 RTL-only：改的是 src/rtl/core/vb6forms/vb6forms.c 的模态消息循环
+#   （:1983 一带，+18 行）—— 在 DispatchMessage 之后认「曾可见 → 变不可见」这一 transition 即 break，
+#   并带 seenVisible 守卫，使隐藏方式启动的进程保持改前行为（等到 Unload 才退出）。发码侧零改动。
+#   起因：PD 的 OK/Cancel 是 Me.Hide（Dialog_UITheme.frm:265-272），而循环唯一出口是 IsWindow
+#   （窗口被销毁）；隐藏后 GetMessage 阻塞 ⇒ Show 永不返回，DialogManager.bas:617-625 那一串
+#   （读 DialogResult / GetNewSettings / Unload / 写 HasSeenThemeDialog）永远执行不到。
+#   波及面：git numstat 为 2 增 0 删 ⇒ 存量 1328 行逐行相同，只有新夹具 2 行是新增，
+#   本刀没有移动任何既有输入的发码形状（RTL-only，与预期一致）。
+#   登记后行数：1330（.vbp=554 .bas=776）。本枚数据行由 CI 48205968258 的 [bless-emit] 自动登记
+#   （提交 9a626f00），本机零全量 emit；本注脚只补归因，不动数据行。
+#   验证：HEAD 9a626f00 的 CI 48207752641 = 23/23 success（含 compile#1 的 manifest_coverage 转绿）；
+#   check_manifest_coverage K1..K3 全过（inputs=1330 [.vbp=554 .bas=776] registered=1330 sets equal）。
 # AI生成

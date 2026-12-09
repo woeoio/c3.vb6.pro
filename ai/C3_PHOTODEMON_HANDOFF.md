@@ -9733,4 +9733,245 @@ If (Not UserPrefs.GetPref_Boolean("Themes", "HasSeenThemeDialog", False)) Then D
 - **第十九刀 b720 至此闭环**：修复 + 夹具 + 双架构 + 去修复版各自变红 + 邻近档 16/16 +
   基线登记归因 + CI 全绿 + PD 冒烟前进 + 文档双推。
 
+
+## 第二十刀 b721：模态 Show 的**隐藏出口**（PD 首启对话框点 OK 也永不返回）
+
+> b720 之后 PD 第一次「不崩且停在真对话框上」。本刀回答的是下一个问题：
+> **点了 OK 为什么还是出不来。** 答案是模态循环只认销毁、不认隐藏。
+
+### 一、取证：PD 的 OK/Cancel 是 `Me.Hide`，不是 `Unload`
+
+`Dialog_UITheme.frm:265-272`：
+```vb
+Private Sub cmdBar_CancelClick()
+    m_CmdBarAnswer = vbCancel
+    Me.Hide
+End Sub
+Private Sub cmdBar_OKClick()
+    m_CmdBarAnswer = vbOK
+    Me.Hide
+End Sub
+```
+而 `DialogManager.bas:615-625` 在 `ShowDialog` 返回后**立刻**：
+`PromptUITheme = dialog_UITheme.DialogResult`（:617）→ `GetNewSettings`（:620）→
+`Unload dialog_UITheme`（:621）→ `SetPref_Boolean "Themes","HasSeenThemeDialog",True`（:625）。
+⇒ 隐藏不退出模态循环，这一整串永远执行不到，PD 首启就永久卡在「Theme and language」。
+
+那扇对话框是**原版首启提示**，不是缺陷：`MainWindow.frm:2234`
+`If (Not UserPrefs.GetPref_Boolean("Themes","HasSeenThemeDialog",False)) Then Dialogs.PromptUITheme`。
+GA 每次都是全新工作区、无偏好文件 ⇒ 必然弹窗。
+
+### 二、根因（`vb6forms.c:1983`）
+
+```c
+while (IsWindow((HWND)hwnd) && GetMessage(&msg, NULL, 0, 0)) { ... }
+```
+唯一出口是「窗口被销毁」。`Me.Hide` 只让窗体不可见、窗口仍在 ⇒ `IsWindow` 恒真；
+而 `GetMessage` **会阻塞** —— 隐藏之后若再无消息，循环条件永远没机会重算。
+循环体内也没有任何可见性判据（逐行读过 1965-2016）。
+
+**最小实证（改前）**：夹具 `Me.Hide` 版 12 秒不退出，stdout 停在 `B721-OWNER1=0`，
+`POST show` / `HIDDEN` / `OWNER2` / `DONE` 全缺席；stderr 空、无崩溃。
+⇒ 与 b720 的「崩在 VariantClear」不同，这一次是**安静的永久阻塞**。
+
+### 三、修法（一处出口 + 一个刻意守卫）
+
+在 `DispatchMessage` **之后**认「曾可见 → 变不可见」这一 transition 即 `break`：
+```c
+int seenVisible721 = IsWindowVisible((HWND)hwnd) ? 1 : 0;   /* 循环前 */
+...
+if (IsWindowVisible((HWND)hwnd)) seenVisible721 = 1;
+else if (seenVisible721) break;
+```
+- **为什么必须在派发之后**：Hide 是在派发点击/Timer 消息时发生的；放在 while 条件里
+  会被阻塞的 `GetMessage` 挡住，永远等不到重算。
+- **为什么要 `seenVisible` 守卫**：`ShowWindow` 用的是 `SW_SHOWDEFAULT`（:1883），
+  它遵循启动信息的 `wShowWindow`。以隐藏方式启动进程时窗体压根不上屏，
+  那种情形今天的行为是等到 Unload 才退出 —— 本刀不去改它。
+- 不动 `IsWindow` 那支：Unload/销毁路径原样，b720 夹具仍走它。
+
+### 四、中途踩的坑（第一版无守卫时的假象，已记）
+
+第一版只写 `if (!IsWindowVisible(hwnd)) break;`，而我用 `Start-Process -WindowStyle Hidden`
+启动夹具 ⇒ `SW_SHOWDEFAULT` 把窗体藏了 ⇒ **模态循环在第一条消息后就 break**：
+`POST show` 提前出现、`OWNER1` 缺席、`HIDDEN=0`（窗体从未上屏）。
+开 `C3_OCX_TRACE=1` 取到直接读数：
+```
+[C3_MODAL] ShowForm hwnd=0022035E modal=1 cap='B721 dialog'
+[C3_MODAL] msg[0] 0x031F hwnd=004D0444 ... | ownerWin alive=1
+[C3_MODAL] 模态循环退出: IsWindow=1
+```
+只派发了一条消息、且 hwnd 是**主窗**而非对话框 ⇒ 提前退出坐实。
+两处处置：① 夹具改用 `-NoNewWindow`（与 `run_tests.ps1:720`、`pd_smoke_probe.ps1:46` 同一种跑法）；
+② 加 `seenVisible` 守卫，使隐藏启动保持改前行为（实测仍 TIMEOUT，未空返回）。
+
+### 五、夹具与双架构
+
+新夹具 `tests/b721_modal_hide/`（4 文件，结构承 b720）：接收者仍是 `ByRef As Form` 晚绑定形，
+故本份**同时是 b720 A/D 两处修复的累积护栏**；差别只在对话框用 `Me.Hide` 而非 `Unload Me`。
+8 格判据：`A=start` / `OWNER0=1` / `PRE show` / `OWNER1=0`（模态中主窗被禁用）/
+`POST show`（隐藏就让 Show 返回）/ `HIDDEN=0`（窗体还活着但不可见 ⇒ 走的是隐藏出口不是销毁出口）/
+`OWNER2=1`（所有者恢复）/ `DONE`。
+
+与 b720 分工：**那份守销毁出口，本份守隐藏出口**，两条出口各一份夹具。
+本刀 RTL-only、发码形状不变，故只登记运行期双架构两例（`run_tests.ps1` 挨着 b720 那组）。
+
+### 六、邻近档回归与去修复版变红（均实测）
+
+**回归 18/18 全绿（`REG_PASS=18 REG_FAIL=0`）**：b303(12格)/b304(14)/b717(13)/b718conv(9)/
+b718q(4)/**modal(12)**/b719(15)/b720(7)/**b721(8)** × x64/x86。
+`modal` 档双架构 12 格全绿 ⇒ 新增的隐藏出口没有破坏既有模态语义。
+
+**去修复版双架构各自变红**（`git show HEAD:` 取改前 RTL → 重编 C3 → 编夹具 → 跑）：
+
+| 架构 | 结果 | stdout |
+|---|---|---|
+| x64 | `TIMEOUT-KILLED`，POST=False DONE=False | 停在 `B721-OWNER1=0` |
+| x86 | `TIMEOUT-KILLED`，POST=False DONE=False | 停在 `B721-OWNER1=0` |
+
+还原修复版后重编、重跑：8/8 复绿、EXIT=0（`Copy-Item` 保留时间戳的坑已按
+`(Get-Item).LastWriteTime = Get-Date` 处置，ninja 确实重编）。
+
+### 七、冒烟侧改动（probe 分支，不碰编译器语义）
+
+`scripts/pd_smoke_probe.ps1` 此前只是干等 120 秒 ⇒ PD 永远停在首启提示上。
+新增「应答首启模态对话框」阶段（最多等 75 秒，每 3 秒枚举一次本进程顶层窗）：
+
+1. 找到可见的 `VB6_Form_dialog_*`，把**全部子窗**的类名/文本/矩形记进 meta
+   （`DIALOG_CHILDREN` / `KID` 行），便于复盘；
+2. **按几何认按钮**（不是按类名，见下）：取对话框矩形 `Bottom-120` 起的底部带内、
+   宽 30..300、高 16..80 的子窗 —— 恰为 `cmdOK`/`cmdCancel` 两枚；
+   `pdCommandBarMini` 里只有这两枚 pdButton，且 **OK 在左**（`pdCommandBarMini.ctl:411-412`），
+   故按 Left 排序取最左那枚；`cmdBar` 容器本身宽 603，被宽度上限排除；
+3. 送 `WM_LBUTTONDOWN/UP` 到其客户区中心（pdButton 经 pdUCSupport 的鼠标路径
+   `RaiseEvent Click`，`pdButton.ctl:386-387`）；
+4. 3 秒后若对话框仍可见，补一次 `VK_RETURN`（`pdButton.ctl:354` 焦点态下回车即 Click，
+   且 `pdCommandBarMini.ctl:364` 默认把焦点给 `cmdOK`）；
+5. 记 `DIALOG_STILL_VISIBLE` / `DIALOG_ANSWERED`，之后补足到 120 秒再按原样采样。
+
+选「点 OK」而不是「送 WM_CLOSE」是刻意的：WM_CLOSE 走 QueryUnload/Unload（销毁出口），
+而 PD 真实用户路径是 `Me.Hide`（隐藏出口）—— 只有点 OK 才验得到 b721 这一刀，
+也才避免 `DialogManager.bas:621` 对已卸载窗体再 Unload 一次的风险。
+
+**为什么改成几何法**：首轮冒烟（run `48206046747`，类名尾缀 `pdButton` 法）拿到
+`DIALOG_CHILDREN=12` 但 `PD_BUTTONS=0`、`DIALOG_ANSWERED=False` ——
+UC 宿主子窗的类名**统一是 `VB6_UserControlHost`**，没有 per-control 类名可认。
+首轮 12 条 `KID` 读数里底部三枚为：
+```
+KID rect=651,581,742,615   <- cmdOK      (91x34)
+KID rect=749,581,840,615   <- cmdCancel  (91x34)
+KID rect=211,573,814,622   <- cmdBar 容器 (603x49, 被宽度上限排除)
+```
+几何判据据此定下，改后重跑（probe `6901fe44`）。此坑与编译器语义无关，只属冒烟夹具。
+### 八、PD 冒烟验收：**未取得**（点击没走到 PD 的 Click 事件，不是 b721 修错）
+
+run `48207786355`（probe `6901fe44`）= success。几何法这一半是成功的：
+
+```
+DIALOG_SEEN cls=VB6_Form_dialog_UITheme text=[  Theme and language] at=6s
+DIALOG_CHILDREN=12
+PD_BUTTONS=2 band_top=510
+  BTN rect=651,581,742,615
+  BTN rect=749,581,840,615
+CLICK_OK hwnd=66294 client=46,17
+CLICK_OK_FALLBACK=VK_RETURN
+DIALOG_STILL_VISIBLE=True
+DIALOG_ANSWERED=True
+```
+
+**认的确是 cmdOK/cmdCancel**（不是别的窗）—— 与 `pdCommandBarMini.ctl:26-44` 设计期坐标逐项核对：
+cmdOK `Left=6600` twips = 440px，实测 651−211(cmdBar 左) = 440 ✓；
+cmdCancel `Left=8070` = 538px，实测 749−211 = 538 ✓；
+两枚 `Width=1365` = 91px、`Height=510` = 34px，实测 91×34 ✓。
+
+但 `DIALOG_STILL_VISIBLE=True`：点 OK 没关掉对话框，补发的 `VK_RETURN` 也没用。
+（`DIALOG_ANSWERED=True` 只表示「应答动作已执行」，**不表示对话框已关** —— 这个字段名容易误读，
+后续宜拆成 attempted / dismissed 两个读数。）
+
+终态与 b720 那轮**逐项相同**：`ALIVE_AT_120S=True`、`WINDOW_COUNT=7`、
+`dialog_UITheme` 仍 `vis=True`、`FormMain` 在、零崩溃、`C3_HOST_MEMBER_MISS` 43 条（与 b720 同数）、
+`[SA]` 5599 行、`[C3_PACK]` 12 行、`[C3_DBG_B720]` 2 行（`argc=1 susp=0`，与 b720 同）。
+⇒ PD 没有前进，也没有新崩溃。
+
+**关键推理（排除「消息没送到」）**：`SendMessage` 及时返回 —— 脚本没挂，3 秒后继续采样、
+再 2 秒后取终态。跨线程 `SendMessage` 只有在目标线程派发时才返回 ⇒ PD 主线程**确实派发了这条消息**。
+所以断点在「宿主 wndproc → PD 自己的输入链」之间，而不是消息投递。
+
+**PD 输入链（只读勘察，逐站有据）**：
+```
+pdButton.ctl:499        ucSupport.RegisterControl UserControl.hWnd, True   (UserControl_Initialize 内)
+pdUCSupport.cls:231     VBHacks.StartSubclassing m_hWnd, Me
+VB_Hacks.bas:784        SetWindowSubclass(hWnd, AddressOf SubclassProc, ObjPtr(Thing), dwRefData)  (comctl32 #410)
+VB_Hacks.bas:800        SubclassProc = uIdSubclass.WindowMsg(...)            (Implements ISubclass)
+pdInputMouse.cls:956-958  m_MouseMoveCount < 3 ⇒ RaiseEvent ClickCustom
+pdUCSupport.cls:878     RaiseEvent ClickCustom
+pdButton.ctl:387        If Me.Enabled And (Button = pdLeftButton) Then RaiseEvent Click
+pdCommandBarMini        cmdOK_Click ⇒ RaiseEvent OKClick
+Dialog_UITheme.frm:270  cmdBar_OKClick ⇒ m_CmdBarAnswer = vbOK : Me.Hide
+```
+键盘走同一条中央子类化路（`pdInputKeyboard`），**故点击与回车同时失效，与「链子在同一处断」一致**。
+
+两条排除项：
+- Click 合成**不依赖 hover / 焦点**，只看 `m_MouseMoveCount < 3`（`pdInputMouse.cls:956`）
+  ⇒ 排除「没先送 WM_MOUSEMOVE / 没先设焦点」这一类解释。
+- 机制在 map 里齐全：`aoThunk_vb6_VBHacks_SubclassProc@24`（6 参 × 4 = 24，stdcall）、
+  `vb6_VBHacks_SubclassProc`、各类 `vb6_iunk_*_ISubclass_*` thunk
+  ⇒ 不是「没发出来 / 没链上」。
+
+**两个待验疑点（b722 候选，均未坐实）**：
+1. `UserControl.hWnd` 在 Initialize 时刻交回的是不是**真 HWND**。
+   `uc_hostmodel_getprop.inc:108-109` 直接 `(int32_t)(intptr_t)obj`，前提是 obj 已归一为宿主 HWND；
+   UC 内部 `UserControl` 伪对象若交的是实例指针（`r->me`），`RegisterControl` 拿到的就是**假 hwnd**
+   —— 非 0，故不会走 `pdUCSupport.cls:286` 的警告分支，`SetWindowSubclass` 挂到无效窗上 ⇒ **静默无输入**。
+   另：窗口创建（`uc_host_create.inc:99`）在实例初始化（:140-152）**之前**，
+   故「Initialize 时窗口还没建」这一支不成立。
+2. `PDMain.IsProgramRunning()` 总闸：`pdUCSupport.cls:229/242/267/271` 与 `:296` 全靠它
+   （`:296` 若答 False 直接 `Exit Sub` ⇒ `m_MouseEvents` 压根不创建）。
+   `Main.bas:103` 早已置 True，按理为真，但**未取到运行期读数**。
+
+**取证建议（本轮未执行，待拍板）**：probe 分支加 DBG 探针记
+`RegisterControl` 收到的 hWnd、`SetWindowSubclass` 的返回值、`SubclassProc` 是否被调用；
+或本机先做最小夹具（`Implements ISubclass` + `SetWindowSubclass` + `AddressOf` + `ObjPtr` + 送 `WM_LBUTTONUP`）
+坐实到站，再决定修法。
+### 九、提交链与 GA 读数
+
+dev 提交链（本刀）：`c9799955`（代码：RTL +18、夹具 4 文件、`run_tests.ps1` +18，含独占行
+`[bless-emit]`）→ `9a626f00`（CI 自动登记 2 行）→ 本枚（文档 + 基线归因注脚）。
+显式路径 add，未碰仓里那三份不属于本刀的未跟踪文件（`.claude/`、两份 `archive/vbman/**/*.log`）。
+
+| 用途 | run | 结论 |
+|---|---|---|
+| b721 代码树 CI（`c9799955`） | `48205968258` | failure，**唯一红点** = compile#1 的 `manifest_coverage` K1（报 b721 两行未登记）—— 检出早于 bless，与 b720 同一时序成因，非真回归 |
+| b721 HEAD 权威 CI（`9a626f00`，手动 dispatch） | `48207752641` | **success，23/23 全绿**（含 `manifest_coverage` 转绿） |
+| 首轮冒烟（类名法，probe `d31645a0`） | `48206046747` | success 但 `PD_BUTTONS=0` / `DIALOG_ANSWERED=False`（识别失败，见 §七） |
+| 本轮冒烟（几何法，probe `6901fe44`） | `48207786355` | success；`PD_BUTTONS=2` 认对 cmdOK/cmdCancel，但 `DIALOG_STILL_VISIBLE=True` ⇒ **PD 侧验收未取得**，见 §八 |
+
+`check_manifest_coverage`：inputs=1330（.vbp=554 / .bas=776）registered=1330，sets equal，K1..K3 全过。
+本机 / origin（gitcode）/ github 三方 dev 同点；probe 工作树与 github 同点 `6901fe44`。
+
+**教训（本轮新踩，已记）**：提交信息正文里原样写出方括号形的跳过标记，会被 GitHub 全文扫描命中
+而跳过整次 push 触发的 CI（`a2f7f5af` 就这么被跳过）。处置：不改写已推历史，按 `ci.yml:16`
+记的办法 `gh workflow run ci.yml --ref dev` 手动补跑。以后谈这个标记一律写「跳过标记」，不写原形。
+### 十、本刀状态与挂账
+
+**编译器侧已闭环**：修复（RTL +18）+ 新夹具 8 格 + x64/x86 双架构全绿 +
+去修复版**双架构各自变红**（均 `TIMEOUT-KILLED`、stdout 停在 `OWNER1=0`）+
+邻近档回归 **18/18**（含 `modal` 档 12 格 ⇒ 既有模态语义未破）+
+基线登记 `9a626f00`（2 增 0 删，1330 行）与归因注脚 + HEAD CI `48207752641` **23/23**。
+
+**PD 侧端到端验收：挂账（未取得）**。阻塞点不在 b721 的出口判据，而在
+「合成输入进不了 PD 自己的事件链」—— 鼠标与键盘同路同失效，属**另一类问题**，
+按「每类问题单独一刀」另立 **b722 候选**，两个待验疑点见 §八。
+**不回退 b721**：夹具已在双架构坐实「隐藏即返回」，去修复版坐实「不修就永久阻塞」。
+
+挂账（沿袭，未修）：
+- probe 分支 `[C3_DBG_B720]` / `[C3_DBG_B718]` 探针未回退（只产 DBG 行、不改行为）。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op
+  （`cgen_setlet_set_prop.inc` 的 `isCallTarget` 把产出左值的 `VB6_SA_AT(` 误判为真调用）。另立刀。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- b720 遗留：对话框那次 Show 的出口归属仍无 PD 侧直接读数
+  （`[C3_DBG_B720]` 只记到一条 `argc=1 susp=0` 的 Show，疑为早绑定 Show 不经宿主模型 Call 站）。
+- 新增（本轮）：冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+
 > AI生成
