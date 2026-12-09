@@ -1560,6 +1560,157 @@ static void vb6_err_drop_skipped_frame(void* target) {
         vb6_err_stack_top--;
     }
 }
+// ============================================================
+// b732 (第三十一刀): 宿主可安装的「未处理错误」落点
+// ============================================================
+// 病根 (b727 §七 / b729 §六 / b730 §五 / b731 §八 四处点名, 一直挂着): 两个 raise
+//   出口在「没人接住」时直接 `ExitProcess(errNum)` / `exit(errNum)` ⇒ **报错即杀进程**。
+//   在 PD 那种大工程里, 宿主模型的一枚缺口 (例如晚绑定读到一个不认识的成员 ⇒ 438)
+//   就能把整个应用打死 —— 与死帧机制无关, 是**另一条独立的硬伤**。
+// 本刀的做法 (纯 RTL ⇒ 不改发码 ⇒ 发码形状不变 ⇒ 不必登记):
+//   · 宿主 (消息泵那一层) 可以装一枚「未处理错误落点」: 泵在**自己的帧里** setjmp,
+//     把这枚帧登记到台账; 泵退出时弹掉。
+//   · 两个 raise 尾巴**先把消息报完** (stderr / 对话框, 口径照旧), 再问台账:
+//     有落点 ⇒ 把这枚错误**交回宿主** (longjmp 回泵那一层), 由宿主决定处置;
+//     没有落点 ⇒ 照旧 ExitProcess / exit (口径一个字不变)。
+//   · 落点带**线程归属**: 别的线程报错时**不许**跳进本线程的栈帧 (MSVC 的 longjmp
+//     跨线程是未定义行为) ⇒ 记 tid, 比对才跳。
+//   · 落点带**台账深度**: 接住之后要把 VB 错误台账回退到装落点那一刻的深度 ——
+//     被 longjmp 跨过去的那些 On Error 帧的主人已经不在了, 留着它们下一次报错就会
+//     longjmp 进死帧 (与 b731 那条死格链同一条病根)。
+#define VB6_HOST_ERR_LANDING_MAX 8
+typedef struct vb6_HostErrLanding {
+    jmp_buf  buf;        /* 泵那一帧的 setjmp 落点 */
+    uint32_t tid;        /* 装它的线程 (跨线程不许跳) */
+    int32_t  err_depth;  /* 装它那一刻的 VB 错误台账深度 (接住后回退到这儿) */
+    int32_t  used;
+} vb6_HostErrLanding;
+
+static vb6_HostErrLanding vb6_host_err_stack[VB6_HOST_ERR_LANDING_MAX];
+static int32_t vb6_host_err_top = 0;
+
+// b732: 把 VB 错误台账回退到 depth (弹掉被 longjmp 跨过去的那几格 —— 它们的主人已经
+//   不在了), 并把全局错误状态清成「没有处理器、没有未结异常」的基线。
+//   为什么不能照 vb6_RestoreErrState 那样「从栈顶抄回来」: 那些格子的**主人已经死了**
+//   (被 longjmp 跨过去了), 抄回来的落点可能又是一枚死帧 ⇒ 下一个错误又 longjmp 进死帧。
+//   为什么台账要**配平**: 装落点那一刻就在台账里的那几格 (活着的) 的主人退出时还会各自
+//   调一次 vb6_RestoreErrState ⇒ 台账深度必须回到它们原来的数目, 否则弹出时会弹错格。
+static void vb6_err_unwind_to_depth(int32_t depth) {
+    if (depth < 0) depth = 0;
+    while (vb6_err_stack_top > depth) {
+        vb6_err_ledger("hostdrop", &vb6_err_stack[vb6_err_stack_top - 1], vb6_err_stack_top - 1,
+                       (void*)vb6_error_jmp_ptr, (void*)vb6_error_jmp_ptr, 0);
+        vb6_err_stack_top--;
+    }
+    vb6_error_jmp_ptr = NULL;
+    vb6_error_jmp_set = 0;
+    vb6_err_jmp_active = 0;
+    vb6_err_resume_next = 0;
+    vb6_err_resume_point = 0;
+    vb6_err_resume_next_point = 0;
+    vb6_err_in_handler = 0;
+    vb6_err_active = 0;
+    vb6_error_jmp_depth = -1;
+}
+
+// b732: 装一格宿主落点。**调用方 (泵) 必须在自己的帧里 setjmp(*p)** —— setjmp 只能
+//   在「将来被 longjmp 回来的那个函数」自己的帧里: 辅助函数里 setjmp 再返回是不成的
+//   (那一帧早被后续调用踩掉了, longjmp 回去读到的是垃圾)。
+//   返回 NULL = 台账满了 (8 格) ⇒ 调用方照旧派发 (不装落点, 口径不变)。
+jmp_buf* vb6_host_err_begin(void) {
+    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0)
+        fprintf(stderr, "[C3_ERR_TRACE] host_landing begin top=%d tid=%lu\n",
+                (int)vb6_host_err_top, (unsigned long)GetCurrentThreadId());
+    if (vb6_host_err_top >= VB6_HOST_ERR_LANDING_MAX) return NULL;
+    {
+        vb6_HostErrLanding* slot = &vb6_host_err_stack[vb6_host_err_top];
+        slot->used = 1;
+        slot->tid = (uint32_t)GetCurrentThreadId();
+        slot->err_depth = vb6_err_stack_top;   /* 活着的 VB 帧有多少格 */
+        vb6_host_err_top++;
+        return &slot->buf;
+    }
+}
+
+// b732: 弹掉顶上一格 (泵退出时调)。只弹**本线程**装的那一格 —— 别的线程压的不能弹。
+void vb6_host_err_end(void) {
+    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0)
+        fprintf(stderr, "[C3_ERR_TRACE] host_landing end top=%d tid=%lu\n",
+                (int)vb6_host_err_top, (unsigned long)GetCurrentThreadId());
+    if (vb6_host_err_top > 0) {
+        if (vb6_host_err_stack[vb6_host_err_top - 1].tid != (uint32_t)GetCurrentThreadId()) return;
+        vb6_host_err_top--;
+        vb6_host_err_stack[vb6_host_err_top].used = 0;
+    }
+}
+
+// b732: 本线程此刻有没有可用的落点?
+int vb6_host_err_ready(void) {
+    if (vb6_host_err_top <= 0) return 0;
+    if (!vb6_host_err_stack[vb6_host_err_top - 1].used) return 0;
+    return (vb6_host_err_stack[vb6_host_err_top - 1].tid == (uint32_t)GetCurrentThreadId()) ? 1 : 0;
+}
+
+// b732: 把这枚未处理错误**交回宿主**: longjmp 回最顶上那格落点。
+//   返回 0 = 没有可用的落点 (台账空 / 别的线程装的) ⇒ 调用方照旧结束进程。
+int vb6_host_err_jump(int32_t errNum) {
+    vb6_HostErrLanding* slot;
+    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0)
+        fprintf(stderr, "[C3_ERR_TRACE] host_landing jump top=%d tid=%lu cur=%lu\n",
+                (int)vb6_host_err_top, (unsigned long)GetCurrentThreadId(),
+                (unsigned long)GetCurrentThreadId());
+    if (vb6_host_err_top <= 0) return 0;
+    slot = &vb6_host_err_stack[vb6_host_err_top - 1];
+    if (!slot->used) return 0;
+    if (slot->tid != (uint32_t)GetCurrentThreadId()) return 0;   /* 跨线程不许跳 */
+    // 跳之前把 VB 错误台账回退到装落点那一刻的深度 (被跨过去的那些格子已经死了)。
+    vb6_err_unwind_to_depth(slot->err_depth);
+    longjmp(slot->buf, (int)errNum);
+    return 0;   /* longjmp 不返回; 这行只是让编译器满意 */
+}
+
+// b732: 宿主接住了一枚未处理错误 —— 报给用户 + 按口径决定「继续还是结束」。
+//   返回 1 = 应用应当结束进程; 0 = 应用应当继续。
+//   口径 (宿主模型): **默认让应用继续**。
+//     这一条**偏离 VB6**: 真 VB6 的编译产物遇到未处理错误会结束进程 (弹完对话框)。
+//     偏离的理由: C3 的宿主没有 IDE 那种「断下来看」的东西, 一枚运行时错误就把整个
+//     应用带走 —— 对 PD 这种大工程等于「一处宿主缺口 = 应用不可用」。
+//     想要 VB6 口径: 设 C3_HOST_ERR_VB6=1 ⇒ 报完就结束进程 (退出码 = 错误号)。
+int vb6_host_err_take(int32_t errNum) {
+    int canWrite = 0;
+    HANDLE hErr = GetStdHandle(STD_ERROR_HANDLE);
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (hErr && hErr != INVALID_HANDLE_VALUE && GetFileType(hErr) != FILE_TYPE_UNKNOWN) canWrite = 1;
+    else if (hOut && hOut != INVALID_HANDLE_VALUE && GetFileType(hOut) != FILE_TYPE_UNKNOWN) canWrite = 1;
+    // 报: stderr 可写 ⇒ 两个 raise 尾巴已经把号/描述/回溯写到那儿了 (口径照旧);
+    //       不可写 (双击起的 GUI 程序) ⇒ 那条 stderr 写不进去 ⇒ 这里弹 VB6 风格对话框。
+    if (!canWrite) {
+        wchar_t msg[512];
+        BSTR d = vb6_err.description;
+        swprintf(msg, 512, L"Run-time error '%d':\n%ls", (int)errNum,
+                 d ? (const wchar_t*)d : L"(no description)");
+        MessageBoxW(NULL, msg, L"VB6 Runtime Error", MB_ICONERROR | MB_OK);
+    }
+    // 这一枚异常在宿主这一层**了结了**: 清 Err、清「未结的异常」状态 —— 否则下一个
+    //   事件会看见一枚陈旧的 Err (VB6 口径下应用已经结束, 没有「下一个事件」;
+    //   宿主模型继续跑 ⇒ 得自己收干净)。
+    vb6_ErrClear();
+    vb6_err_active = 0;
+    vb6_err_in_handler = 0;
+    // 口径: C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束进程; 默认 ⇒ 继续。
+    //   判据**不能**用仓里常见的 `GetEnvironmentVariableA(name, NULL, 0) > 0`: 那个写法问的是
+    //   「缓冲区要多大」, 对**存在但为空**的变量返回 1 (含结尾 null 的长度) ⇒ 空串会被判成
+    //   「已设」⇒ 本机第一跑就把口径切成了 VB6 (进程照旧死, 退出码 5) —— 踩过。
+    //   这里改成**取到值再判**: 空串 = 没设; 显式 "0" = 关; 其余 = 开。
+    {
+        char buf[16];
+        DWORD n = GetEnvironmentVariableA("C3_HOST_ERR_VB6", buf, (DWORD)sizeof(buf));
+        if (n == 0) return 0;                 /* 没设 / 空值 ⇒ 默认口径 */
+        if (buf[0] == '0') return 0;         /* 显式 0 ⇒ 关 */
+        return 1;
+    }
+}
+
 
 // C3_ERR_TRACE 探针 (只看, 不改行为)。两个 raise 出口共用这一处 —— 以前只有
 // vb6_ErrRaise 那一路有探针, 而 PD 实测那次走的是 vb6_RaiseError, 于是探针
@@ -1755,6 +1906,10 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
     fwprintf(stderr, L"Unhandled error %d", (int)errNum);
     if (description) fwprintf(stderr, L": %s", description);
     fwprintf(stderr, L"\n");
+    // b732 (第三十一刀): 宿主 (消息泵那一层) 装了落点吗? ⇒ 把这枚未处理错误**交回宿主**,
+    //   由宿主处置 (默认: 报完让应用继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束进程)。
+    //   宿主没装 ⇒ 照旧 ExitProcess (口径一个字不变)。
+    if (vb6_host_err_jump(errNum)) return;
     ExitProcess(errNum);
 }
 
@@ -2154,8 +2309,15 @@ void vb6_RaiseError(int32_t errNum, BSTR description) {
                 }
             }
 #endif
-        } else {
+            // b732 (第三十一刀): 宿主 (消息泵那一层) 装了落点吗? ⇒ 这枚未处理错误
+            //   **交回宿主**: 宿主负责「报给用户」(stderr 不可写时弹 VB6 风格对话框)
+            //   与「继续还是结束」(默认继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束进程)。
+            //   位置在**回溯之后** —— 回溯必须在抛出点取, 回到泵上再取就只剩泵的帧了。
+            if (vb6_host_err_jump(errNum)) return;
+        }
+        if (!canWrite) {
             // 无处可写 (双击启动的 GUI 程序): 弹 VB6 风格错误对话框
+            //   (宿主装了落点时这一支不走 —— 对话框由宿主那一层弹; 两处都弹会弹两次)。
             wchar_t msg[512];
             swprintf(msg, 512, L"Run-time error '%d':\n%ls",
                      errNum, description ? description : L"(no description)");

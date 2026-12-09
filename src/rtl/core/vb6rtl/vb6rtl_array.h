@@ -684,6 +684,20 @@ extern int32_t vb6_error_jmp_depth;
 //   否则那枚落点的深度戳是旧的 ⇒ 弹栈会弹错层。
 void vb6_err_landing_stamp(void);
 
+// b732 (第三十一刀): **宿主可安装的「未处理错误」落点** —— 未处理错误不再直接打死宿主。
+//   宿主 = 消息泵那一层 (vb6forms.c 的主泵 / 模态泵): 泵在**自己的帧里** setjmp, 把落点
+//   登记到台账; 两个 raise 尾巴报完消息之后 longjmp 回宿主, 由宿主决定处置。
+//   · begin/end 必须成对 (泵进循环前 begin, 出循环后 end);
+//   · 落点带线程归属 ⇒ 别的线程报错不会跳进本线程的栈帧;
+//   · 落点带台账深度 ⇒ 接住之后 VB 错误台账回退到装落点那一刻的深度 (死格不许留)。
+//   · jump 在「有落点」时 longjmp 走人 (不返回), 没有落点时返回 0 (调用方照旧结束进程)。
+//   · take 由宿主调用: 报给用户 + 决定「继续(0) 还是结束(1)」。
+jmp_buf* vb6_host_err_begin(void);
+void    vb6_host_err_end(void);
+int     vb6_host_err_ready(void);
+int     vb6_host_err_jump(int32_t errNum);
+int     vb6_host_err_take(int32_t errNum);
+
 // P14.1.2: Resume恢复点跟踪
 extern int32_t vb6_err_resume_point;    // 出错语句resume点索引
 extern int32_t vb6_err_resume_next_point;   // 出错下一句resume点索引

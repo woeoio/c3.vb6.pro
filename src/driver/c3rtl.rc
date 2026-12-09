@@ -1,4 +1,10 @@
 // c3rtl.rc - RTL runtime library embedded as resources
+// 2026-12-10 (b732 第三十一刀): vb6rtl.c 加「宿主可安装的未处理错误落点」——
+//   两个 raise 出口在「没人接住」时不再直接 ExitProcess/exit 打死宿主, 而是 longjmp
+//   回消息泵那一层由宿主处置 (默认: 报完让应用继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束)。
+//   落点带线程归属 (跨线程不许跳) + 台账深度 (接住后 VB 错误台账回退, 死格不许留)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// (re-embed touch b732)
 // 2026-12-10 (b731 第三十刀): vb6rtl.c 加「落点台账深度戳 + 台账自愈 + pop-to-depth」——
 //   装帧时记下当刻台账深度 (与 vb6_error_jmp_ptr 平行), raise 前按深度弹栈 (不再按
 //   值匹配连续段); 并按「压格时的栈指针 vs 当前 SP」自愈掉主人已不在栈上的**死格**

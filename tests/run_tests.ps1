@@ -2292,6 +2292,19 @@ function Test-ErrFrameLandingLedger {
     }
 }
 
+function Test-HostErrLanding {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] host_err_landing ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_host_err_landing.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-OnErrorGotoZero {
     $script:total++
     Write-Host -NoNewline "  [STATIC] onerror_goto_zero ... "
@@ -17589,6 +17602,26 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
                       "[   ]", "[xxx]", "[cba]", "[yes]", "[B600 Title]", "[ 123 ]", "[ 3.25 ]",
                       "COUNT=22", "DONE")
     Test-Vbp 'b600_print_string_dispatch' "$Tests\b600_print_string_dispatch\B600.vbp" $b600Expected -ExpectExitCode 0
+    # 第三十一刀 (b732): 「未处理错误交回宿主」—— 两个 raise 尾巴在**没人接住**时,
+    #   不再直接 ExitProcess/exit 打死宿主, 而是 longjmp 回**消息泵那一层**由宿主处置。
+    #   病根 (b727 §七 / b729 §六 / b730 §五 / b731 §八 四处点名, 一直挂着): 对 PD 那种
+    #   大工程, 宿主模型的一枚缺口 (例如晚绑定读到一个不认识的成员 ⇒ 438) 就能把整个
+    #   应用带走 —— 与死帧机制无关, 是另一条独立的硬伤。
+    #   本夹具 (tests\b732_host_err): 主窗体的 Timer 抛一枚 Err.Raise 5 (过程里没有
+    #   On Error ⇒ 没人接住), 模态窗体再抛一枚 —— 两枚都必须**被宿主接住**:
+    #   改前 (真 VB6 口径 / 改前的 C3): 第一枚之后进程就死了 ⇒ 只有 A=start 与
+    #   MAIN-RAISE 两格, 退出码 = 5; 改后: 七格逐格命中, 退出码 0。
+    #   另一格用 C3_HOST_ERR_VB6=1 跑: 那时按 **VB6 口径** 报完就结束进程 ⇒ 退出码 = 5
+    #   且 MAIN-SURVIVED 缺席 —— 证明那个开关真的把口径切回去了 (默认是宿主模型口径:
+    #   报完让应用继续 —— 这一条**偏离** VB6, 见 handoff §二)。
+    $b732Needles = @(
+    "B732-A=start", "B732-MAIN-RAISE", "B732-MAIN-SURVIVED",
+    "B732-MODAL-RAISE", "B732-MODAL-SURVIVED", "B732-MAIN-AFTER-MODAL", "B732-DONE")
+    Test-Vbp 'b732_host_err' "$Tests\b732_host_err\b732.vbp" $b732Needles -ExpectExitCode 0
+    Test-Vbp 'b732_host_err_x86' "$Tests\b732_host_err\b732.vbp" $b732Needles -Arch "x86" -ExpectExitCode 0
+    $b732Vb6Needles = @("B732-A=start", "B732-MAIN-RAISE")
+    Test-Vbp 'b732_host_err_vb6mode' "$Tests\b732_host_err\b732.vbp" $b732Vb6Needles -Env "C3_HOST_ERR_VB6=1" -ExpectExitCode 5
+    Test-Vbp 'b732_host_err_vb6mode_x86' "$Tests\b732_host_err\b732.vbp" $b732Vb6Needles -Arch "x86" -Env "C3_HOST_ERR_VB6=1" -ExpectExitCode 5
 
 
 
@@ -17960,6 +17993,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-IsPredText }
     if (Enter-StaticShard) { Test-TimeSplit }
     if (Enter-StaticShard) { Test-DatePartArms }
+    if (Enter-StaticShard) { Test-HostErrLanding }
     Test-FormatAmPm
     if (Enter-StaticShard) { Test-EmittedDeclared }
     # 这 4 条**不包**入 Enter-StaticShard: 它们各自的检查脚本里有一条「本哨兵在 runner 里是

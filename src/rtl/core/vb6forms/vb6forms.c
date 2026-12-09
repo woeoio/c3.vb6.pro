@@ -5,6 +5,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <setjmp.h>   /* b732: 宿主落点要在泵自己的帧里 setjmp */
+#include <stdint.h>   /* b732: int32_t */
 #include <psapi.h>    /* K32GetModuleInformation (崩溃栈扫描) */
 #include <shellapi.h>
 // C29-T: timeSetEvent / TIME_PERIODIC 的声明处。这里踩过一次坑：常量手抄成 0x02（真值是 1）
@@ -1129,6 +1131,20 @@ int vb6_AnyThreadWindowVisible(void) {
 // 消息循环
 // ============================================================
 
+// b732 (第三十一刀): 长跳转跨过了事件处理器的**收尾** ⇒ RTL 里「回调正在执行」这类
+//   守卫会**留在脏状态**。
+//   实测 (b732 夹具, 主泵那一层): Timer 的 inCallback 置 1 之后, 复位那一行
+//   (`inCallback = 0`) 被 longjmp 跨过去了 ⇒ 之后**每一拍** Timer 都被当成
+//   「上一拍还没返回」丢弃 ⇒ 计时器再也不响 (进程活着, 但什么都不发生 —— 实测
+//   stdout 停在 B732-MAIN-RAISE, 泵在空转 30 秒被超时杀掉)。
+//   ⇒ 宿主接住之后必须把这些守卫擦干净。单线程 ⇒ 此刻不可能真有别的回调在跑
+//   ⇒ 全部清零是对的。
+//   审计口径 (b732): 全 RTL 只有这一处防重入守卫 (grep inCallback 只有 Timer 这一族);
+//   事件处理器自身的 On Error 帧由 vb6_err_unwind_to_depth 负责回退 (宿主接住时)。
+static void vb6_ResetDispatchGuards(void) {
+    for (int i = 0; i < g_timerCount; i++) g_timerTable[i].inCallback = 0;
+}
+
 int vb6_MessageLoop(void) {
     MSG msg;
     // czUI fix: 消息循环启动后设计器 Timer 才允许触发 (VB6 语义: Timer 事件
@@ -1150,11 +1166,41 @@ int vb6_MessageLoop(void) {
     // **必须在消息循环内 fire**: OLEDropMode 的 Register 发生在延迟的 Form_Load
     // (PostMessage 0x7FF0) 里, 循环前 g_targetCount 还是 0, 什么都 fire 不到 (实测踩过)。
     {
+        // b732 (第三十一刀): 宿主落点 —— **未处理错误不再直接打死宿主进程**。
+        //   两个 raise 尾巴报完消息之后会 longjmp 回这里 (vb6_host_err_jump),
+        //   由这一层决定「继续」还是「结束」(默认继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束)。
+        //   落点必须**在泵自己的帧里** setjmp: 辅助函数里 setjmp 再返回是不成的
+        //   (那一帧早被后续调用踩掉了, longjmp 回去读到的是垃圾)。
+        //   跨 longjmp 存活的局部量一律要 volatile (C 标准 7.13.2.1: setjmp 与 longjmp
+        //   之间被改过的非 volatile 自动变量, longjmp 之后是不确定的)。
+        extern jmp_buf* vb6_host_err_begin(void);
+        extern void    vb6_host_err_end(void);
+        extern int     vb6_host_err_take(int32_t errNum);
+        extern int32_t vb6_ErrNumber(void);
+        jmp_buf* volatile hostLanding = vb6_host_err_begin();
         wchar_t oleFlag44[8] = { 0 };
-        int oleFired44 = 0;
+        volatile int oleFired44 = 0;
         if (GetEnvironmentVariableW(L"C3_OLEDDB_TEST", oleFlag44, 8) > 0) {
             extern void vb6_oleDD_FireTestDropAtRegistered(void);
             while (!vb6_Forms_QuitPending() && GetMessage(&msg, NULL, 0, 0)) {
+                if (hostLanding && setjmp(*hostLanding) != 0) {
+                    int32_t hErr = vb6_ErrNumber();
+                    vb6_ResetDispatchGuards();   /* b732: 擦掉被 longjmp 跨过去的收尾状态 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump caught err=%d\n", (int)hErr);
+                        fflush(stderr);
+                    }
+                    if (vb6_host_err_take(hErr)) {
+                        if (hostLanding) vb6_host_err_end();
+                        ExitProcess((UINT)hErr);
+                    }
+                    ZeroMemory(&msg, sizeof(msg));   /* longjmp 后 msg 不确定 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump loop continue\n");
+                        fflush(stderr);
+                    }
+                    continue;   /* 落点继续在位 (下一轮重新 setjmp) */
+                }
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
                 if (!oleFired44) {
@@ -1175,6 +1221,24 @@ int vb6_MessageLoop(void) {
             /* 账 #163/#168：VK_TAB 由自研导航器接管（关掉 = C3_OCX_NO_TABNAV=1，退回旧行为做 A/B）。 */
             int useTabNavMain = (GetEnvironmentVariableW(L"C3_OCX_NO_TABNAV", NULL, 0) <= 0);
             while (!vb6_Forms_QuitPending() && GetMessage(&msg, NULL, 0, 0)) {
+                if (hostLanding && setjmp(*hostLanding) != 0) {
+                    int32_t hErr = vb6_ErrNumber();
+                    vb6_ResetDispatchGuards();   /* b732: 擦掉被 longjmp 跨过去的收尾状态 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump caught err=%d\n", (int)hErr);
+                        fflush(stderr);
+                    }
+                    if (vb6_host_err_take(hErr)) {
+                        if (hostLanding) vb6_host_err_end();
+                        ExitProcess((UINT)hErr);
+                    }
+                    ZeroMemory(&msg, sizeof(msg));   /* longjmp 后 msg 不确定 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump loop continue\n");
+                        fflush(stderr);
+                    }
+                    continue;   /* 落点继续在位 (下一轮重新 setjmp) */
+                }
                 // P24-Timer: WM_TIMER现在由WndProc分发, 消息循环不再拦截
                 if (useTabNavMain && vb6_TabNavKey(&msg)) continue;
                 // 账 #83(b)：主泵也接管对话框式键盘导航
@@ -1185,6 +1249,7 @@ int vb6_MessageLoop(void) {
                 }
             }
         }
+        if (hostLanding) vb6_host_err_end();
     }
     /* 泵因退出挂起而结束时 msg 没被赋值过 —— 不可把栈上垃圾当退出码交回去。 */
     if (vb6_Forms_QuitPending()) { msg.message = WM_QUIT; msg.wParam = 0; }
@@ -1974,7 +2039,7 @@ void vb6_ShowForm(void* hwnd, int modal) {
         // 本地消息循环 (直到窗体被销毁)
         MSG msg;
         int traceMsg = traceModal;
-        int msgCount = 0;
+        volatile int msgCount = 0;
         /* Fix 144b: IsDialogMessageA 会吞掉非对话框窗口的键盘/命令消息, 可用
          * C3_OCX_NO_DLGMSG=1 关闭 (对照实验/排障). */
         int useDlgMsg = (GetEnvironmentVariableW(L"C3_OCX_NO_DLGMSG", NULL, 0) <= 0);
@@ -1986,8 +2051,32 @@ void vb6_ShowForm(void* hwnd, int modal) {
          * 那种情形下今天的行为是等到 Unload 才退出, 本刀不去改它 (实测: 无守卫时隐藏启动
          * 会让 Show 立刻空返回, 对话框一次都没露过面)。仓库的 exe 跑法与 PD 冒烟都是
          * -NoNewWindow (run_tests.ps1:720 / pd_smoke_probe.ps1:46), 窗体正常上屏。 */
-        int seenVisible721 = IsWindowVisible((HWND)hwnd) ? 1 : 0;
+        // b732 (第三十一刀): 模态泵也装一枚宿主落点 —— 模态对话框里抛出来的未处理
+        //   错误同样**交回宿主**, 不再直接打死进程 (口径与主泵一致)。
+        //   落点必须**在泵自己的帧里** setjmp (辅助函数里 setjmp 再返回是不成的:
+        //   那一帧早被后续调用踩掉了, longjmp 回去读到的是垃圾)。
+        //   seenVisible721 / msgCount 跨 longjmp 存活 ⇒ 必须 volatile (C 标准 7.13.2.1)。
+        extern jmp_buf* vb6_host_err_begin(void);
+        extern void    vb6_host_err_end(void);
+        extern int     vb6_host_err_take(int32_t errNum);
+        extern int32_t vb6_ErrNumber(void);
+        jmp_buf* volatile modalLanding = vb6_host_err_begin();
+        volatile int seenVisible721 = IsWindowVisible((HWND)hwnd) ? 1 : 0;
         while (IsWindow((HWND)hwnd) && GetMessage(&msg, NULL, 0, 0)) {
+            if (modalLanding && setjmp(*modalLanding) != 0) {
+                int32_t hErr = vb6_ErrNumber();
+                vb6_ResetDispatchGuards();   /* b732: 擦掉被 longjmp 跨过去的收尾状态 */
+                if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                    fprintf(stderr, "[C3_ERR_TRACE] modal caught err=%d\n", (int)hErr);
+                    fflush(stderr);
+                }
+                if (vb6_host_err_take(hErr)) {
+                    if (modalLanding) vb6_host_err_end();
+                    ExitProcess((UINT)hErr);
+                }
+                ZeroMemory(&msg, sizeof(msg));   /* longjmp 后 msg 不确定 */
+                continue;   /* 落点继续在位 (下一轮重新 setjmp) */
+            }
             if (traceMsg && msgCount < 80) {
                 wchar_t cap[128] = {0};
                 GetWindowTextW((HWND)hwnd, cap, 128);
@@ -2019,6 +2108,7 @@ void vb6_ShowForm(void* hwnd, int modal) {
             if (msg.message == WM_QUIT && traceModal)
                 fprintf(stderr, "[C3_MODAL] 收到 WM_QUIT, 模态循环结束 (hwnd=%p)\n", hwnd);
         }
+        if (modalLanding) vb6_host_err_end();
         // 259: 模态循环也是内层泵：它的 GetMessage 若把那条 quit 抄了，Show 还回去、主循环则永久阻塞。
         vb6_RePostQuitIfTaken(&msg);
         if (traceModal)
