@@ -10985,4 +10985,190 @@ c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724/b725 �
 **⇒ 形状门为什么不需要登记**（这一格值得记）：形状门只比**数据行**的 `ascii256 + rc`，
 清单头那行 `# c3-exe sha256=…` 是**身份注脚、不参与判定** ⇒ 纯 RTL 改动（可执行文件变了、
 但发码形状没变）**不需要**登记记号；只有**改了发码**或**加了夹具**才需要。
+
+
+## 第二十五刀 b726：台账补打「调用点返回地址」（`by` / `push_by`）⇒ **谁压的 / 谁弹的直接指名**
+
+### 一、这一刀接的是哪件事
+
+b725 把「错误帧台账」立起来了（`C3_ERR_TRACE=1` 才开，只看不改行为），并用一枚
+**跨两格**的本机复现件把「弹错格」指名了。但台账里还**缺一维**：它说得清
+
+- `eip` = 这一格**所装那枚帧**的主人（saved RIP，可对 `.map` 符号化）；
+- `push_sp` = 这一格**压栈时**的栈指针（近似值，只能判深浅）；
+
+却**说不出**「**这一格是谁压的**」「**是谁弹的**」「**是谁关的闸的**」——
+缺的正是**归属**。而 PD 那一崩的病根恰恰是一个归属问题
+（哪一格被漏掉了、谁一直没还原它）。
+
+b726 把台账补成**完整审计链**：错误栈的每一次变动，都能指名是**哪个过程**干的。
+
+### 二、改法：纯 RTL，零发码改动（**⇒ 不需要登记发码形状**）
+
+关键取址：`*(void**)_AddressOfReturnAddress()` = **调用者**在那条 `call` 之后
+接着执行的那条指令的地址 ⇒ 落在**发码出来的那个 VB6 过程**里 ⇒ 可对 `.map` 符号化。
+
+| 新字段 | 含义 | 取法 |
+|---|---|---|
+| `by` / `by_rva` | **本次动作**的调用点返回地址（谁压的 / 谁弹的 / 谁关的闸） | `vb6_SaveErrState` / `vb6_RestoreErrState` / `vb6_ErrGoToZero` 各自取 `_AddressOfReturnAddress()` 解引用 |
+| `push_by` / `push_by_rva` | 这一格**被压进去时**的调用点返回地址（= 这一格的主人） | 压栈时存进 `vb6_ErrFrame.by` |
+
+- `push` 行上 `by == push_by`；`pop` / `gotozero` 行上二者**不同**
+  ⇒ 一眼看出「弹的是谁压的」。
+- 绝对地址与 **RVA（已减本 exe 基址）**同时打 ⇒ 符号化不必再自己推基址
+  （ASLR 之后绝对地址会骗人）。
+- `drop` 行 `by=0`：`drop` 是 **RTL 内部动作**（长跳转前把被跨过的格子弹干净），
+  没有发码侧调用点；被跨过的是谁 ⇒ 看这一格的 `push_by`。
+- **raise 探针的 `frame[]` 转储补 `push_by`** ⇒ 崩的那一刻就能指名
+  「错误栈上这几格各归谁」。
+
+**为什么不动发码**：`On Error GoTo 标签` 与 `Resume Next` 两族装帧都在
+`cgen_jumps.cpp:138` / `:162`，改它 ⇒ 改发码形状 ⇒ 要过形状门 ⇒ 要登记。
+而「谁压的/谁弹的」这件事**用 RTL 侧就能答**：调用点返回地址本来就是发码那一族的
+调用点。**零发码改动 ⇒ 零形状变化 ⇒ 不需要 `[bless-emit]`** ⇒ 单轮 CI。
+
+**为什么不动 RTL 侧那三处装帧点**（`vb6_RunVbProtected` + COM 三处）：
+它们装的是 **C 层的 `jmp_buf`**，saved RIP 必然落在 `vb6rtl.obj` / `vb6comserver_obj.obj` 里，
+已被 b725 的地址范围排除（PD 的死帧 `0xbef90a` 不在那两族体内）；
+动它们要改 4 道静态门的针，收益低于风险。它们在台账里的表现是
+「全局落点变了但**没有 install 行**」⇒ 一眼可辨。
+
+### 三、本机验证：夹具上就已指名到过程（不用等 PD）
+
+`tests\b725_errframe_skip2.bas`（五层跨两格）x86 跑，新台账逐字（`by_rva` 已减基址）：
+
+```
+push id=1 ... by_rva=0x11a5 push_by_rva=0x11a5   → _vb6_Main   (+0x15)
+push id=2 ... by_rva=0x1065 push_by_rva=0x1065   → _vb6_Level1 (+0x15)
+push id=3 ... by_rva=0x1118 push_by_rva=0x1118   → _vb6_Level2 (+0x8)
+push id=4 ... by_rva=0x1148 push_by_rva=0x1148   → _vb6_Level3 (+0x8)
+gotozero id=3 ... by_rva=0x1127                 → _vb6_Level2 (+0x17)   ← 关闸的那一句
+gotozero id=4 ... by_rva=0x1157                 → _vb6_Level3 (+0x17)
+drop id=4 ... by=0x0 push_by_rva=0x1148         → 被跨过的就是 Level3 压的那一格
+pop id=2 ... by_rva=0x1102 push_by_rva=0x1065   → _vb6_Level1 (+0xB2)   ← 弹的是 Level1 自己那一格
+pop id=1 ... by_rva=0x12c3                      → _vb6_Main   (+0x133)
+```
+
+⇒ **「谁压的 / 谁弹的 / 谁关的闸」三条链全部指名到 VB6 过程**，
+且「压它的」与「弹它的」在同一过程里一眼可比（`push_by` vs `by`）。
+
+### 四、PD 冒烟读数（**PD 仍崩**，但病根已指名到过程）
+
+冒烟 `48276885162`（head `e3d8a4e3`）= workflow success，**PD 仍崩**：
+`EXIT_CODE=-1073740771`（`0xC000041D`）、`c3_crash.txt` `code=0x80000026`（`STATUS_LONGJUMP`）
+—— **与上一跑逐字相同** ⇒ 本刀是**纯诊断**改动 ⇒ 对 PD 行为**零影响**
+（与 b725 的 S30 那次同口径）。
+
+台账 **8209 行**（push 4070 / pop 4066 / gotozero 72 / drop 1），与上一跑**逐项相同**；
+**缺 `by_rva` / `push_by_rva` 的行数 = 0** ⇒ 新字段全部生效。
+
+#### 四·1 四个「压过却没被弹」的格 —— 现在**指名到过程**
+
+| 格号 | 栈位 | 这一格的主人（`push_by_rva` 符号化） | 说明 |
+|---|---|---|---|
+| `id=1` | idx=0 | `_vb6_PDMain_Main (+0x15)` | 最外层，**正常**（最外层不弹） |
+| `id=160` | idx=1 | `_vb6_FormMain_Form_Load (+0x18)` | **漏还原**（同族第二例） |
+| `id=4012` | idx=2 | `_vb6_Interface_ShowPDDialog (+0x25)` | **病根那一格** |
+| `id=4070` | idx=3 | `_vb6_pdCommandBarMini_HandleOKButton (+0x15)` | 最后那次 raise 的那一格（被 `drop` 摘掉） |
+
+#### 四·2 「弹错格」对照：**0 处** ⇒ 对旧模型的一处**修正**
+
+把台账按格号配对，比「**压它的人**」与「**弹它的人**」的符号（按符号比，不按地址比）：
+
+```
+push/pop 都有的格 = 4066   同一个人压弹 = 4066   **弹错格(换了人) = 0**
+```
+
+⇒ **PD 这一跑里没有一处「弹错格」**。本机那枚跨两格夹具里的「弹错格」是**真的**，
+但 **PD 这条路径上的病根不是弹错格**，而是**漏还原**（下一格）。
+
+#### 四·3 死帧第一次出现在全局：落在**两条台账行之间**
+
+```
+#8092  push id=4012 idx=2 jmp=0077F350  by=_vb6_Interface_ShowPDDialog (+0x25)
+#8093  push id=4013 idx=3 jmp=0077F1A4  by=_vb6_PDImages_IsImageNonNull (+0x28)   ← 死帧第一次出现在全局
+```
+
+两行**之间零台账行** ⇒ 全局落点从 `0077F350` 被换成 `0077F1A4` 这一步
+**没有任何台账覆盖** ⇒ 它是**发码族装帧**干的（`cgen_jumps.cpp:138` / `:162`：
+`vb6_error_jmp_ptr = &vb6_local_err_jmp`）—— 这正是 b725 §十二·4 那条正面证据，
+本刀把它**指名到了过程**（换掉它的那一格的主人 = `ShowPDDialog`）。
+
+#### 四·4 崩点现场（raise 探针的 `frame[]` 转储现在带 `push_by`）
+
+```
+raise=438 jmp=0077F1A4 here=0077D8B7 delta=6381 set=1 act=1 top=4 ret_rva=0x9d9c60 site=vb6_RaiseError
+frame[0] id=1    jmp=00000000 eip=0x0        push_by_rva=0x3ef8a5   _vb6_PDMain_Main (+0x15)
+frame[1] id=160  jmp=0077FBB0 eip=0x12afa50  push_by_rva=0x686a98   _vb6_FormMain_Form_Load (+0x18)
+frame[2] id=4012 jmp=0077F350 eip=0x1546ad0  push_by_rva=0x50f8a5   _vb6_Interface_ShowPDDialog (+0x25)
+frame[3] id=4070 jmp=0077F1A4 eip=0x13cf90a  push_by_rva=0x34be15   _vb6_pdCommandBarMini_HandleOKButton (+0x15)
+landing_from_entry id=4070 idx=3
+landing rip=0x13cf90a rip_rva=0x50f90a rsp=0x77f0f4 rsp_delta=6176 in_image=1
+```
+
+落点 = `ShowPDDialog+0x8A`（RVA `0x50f90a`）那一枚 ⇒ 与 b724/b725 的读数**逐字同**。
+
+#### 四·5 病根（**指名**）：那一格**从未被还原**，全局落点从此再没变回活帧
+
+- `ShowPDDialog` 全程只被调**一次**（台账里 `push_by_rva=0x50f8a5` **只有 1 行**）；
+  `push id=4012` 有、**`pop id=4012` 零次** ⇒ **那一格从入口到崩溃一直留在错误栈上**。
+- 它入口时存下的全局落点是 `0077F350`；它自己装上的是 `0077F1A4`（发码族，无台账行）；
+  **出口那发还原没跑** ⇒ 全局落点**从此停在 `0077F1A4`**。
+- 而**之后每一个过程退出都把它原样写回**（它入口时存下的就是这一枚）⇒ 台账尾部逐字可见：
+  ```
+  pop id=4067 ... global_before=0077E4E8 global_after=0077F1A4   ← 还原回那枚死帧
+  ```
+  ⇒ **死帧被无限复活** ⇒ 第一次报错就 `longjmp` 进它 ⇒ 运行期判它已失效 ⇒ `STATUS_LONGJUMP`。
+- 为什么那一格摘不掉：那一跑**只有 1 次 `drop`**，且发生在最后那次致命 raise 上；
+  `drop` 的判据是「格子里的 `jmp_ptr` == 落点」，而被跨过的那些格子装的是**别的**帧
+  ⇒ **摘不掉** ⇒ 「漏还原」得以活到最后。
+
+**⇒ 一句话病根**：**`ShowPDDialog` 装上自己的落点之后，没有任何人把它还原回去**；
+错误栈上它那一格（`id=4012`）也**没人弹** ⇒ 全局落点被这枚**死帧**占住，
+此后每个过程的退出都把它**写回** ⇒ 直到 `_vb6_pdCommandBarMini_HandleOKButton`
+抛 438 撞上它 ⇒ `0xC000041D`。
+
+### 五、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `d310306d` | **纯 RTL**：`vb6_ErrFrame` 加 `by`（这一格的主人）、台账加 `by`/`by_rva`/`push_by`/`push_by_rva`、raise 探针的 `frame[]` 转储补 `push_by`（68 insertions / 8 deletions）⇒ 双推 origin + github |
+| `e3d8a4e3` | probe 分支 cherry-pick（供 PD 冒烟；提交信息**不带**登记记号，免得有第二次登记），双推 origin + github |
+| `48276774315` | CI（head `d310306d`）= **23/23 全绿**（含**形状门**：纯 RTL 不改发码形状 ⇒ 期望清单**无需登记**） |
+| `48276885162` | PD 冒烟（head `e3d8a4e3`）= workflow success，**PD 仍崩**（读数见 §四） |
+
+**⇒ 形状门为什么不需要登记**（沿袭 b725 的口径，已由本轮 CI 直接证实）：
+形状门只比**数据行**的 `ascii256 + rc`，清单头那行 `# c3-exe sha256=…` 是
+**身份注脚、不参与判定** ⇒ 纯 RTL 改动（可执行文件变了、但发码形状没变）
+**不需要**登记记号；只有**改了发码**或**加了夹具**才需要。
+
+**⇒ 本刀收口时的验证**：7 道读 `vb6rtl.c` 的静态门全过（`float_to_int_round` S1..S64、
+`onerror_goto_zero`、`com_server_error_frame`、`date_conv`、`dll_array_param_dispatch`、
+`ctrl_prop_type_authority`、`variant_to_string_authority`）+ `check_rtl_embedded.ps1` = OK
+（138 份逐字节一致，exe sha `668133f3330a`）+ 邻近档回归 **34/34，REG_FAIL=0**
++ `b725` / `b723` 两枚夹具**双架构复跑**全部 exit=0。
+
+### 六、挂账（沿袭 + 新增）
+
+- **PD 那一崩仍未闭环**（本刀只做取证，**没有**改任何行为）：冒烟仍崩在同一形态。
+  但 b726 把病根从「装帧 / 卸帧路径」**收窄到具体一格**：
+  **`ShowPDDialog` 装上落点之后没人还原、它那一格也没人弹** ⇒
+  全局落点被一枚**死帧**占住、此后每个过程的退出都把它**写回** ⇒
+  **下一次报错就 `longjmp` 进死帧 ⇒ `STATUS_LONGJUMP`（`0x80000026` / `0xC000041D`）**。
+- **修法待定（b727 立案）**，两条候选：
+  ① **发码侧持句柄**：`vb6_SaveErrState()` 返回格子号、出口按句柄还原
+     ⇒ **弹错格 / 漏还原在机制上不可能**；代价：**改发码** ⇒ 要过形状门、要登记。
+  ② **纯 RTL**：让「被跨过的格子」按**深度**（而不是按 `jmp_ptr` 相等）一次摘干净，
+     并把全局落点**还原成链条最外层那一枚活帧**；代价：判据要准 ——
+     `push_sp` 只是近似值，上一刀已把它写成「不能当唯一钥匙」⇒ 需再取证。
+- **「那一格为什么没被还原」仍欠一格回答**：候选 ① 它的**出口那发还原根本没跑**
+  （它至今没退出 / 退出路径没发还原）；候选 ② 还原跑了但被**判据**吃掉。
+  b727 必须先答这一问，再选修法。
+- **x86 的 SEH 链读数仍欠**（b724 §七 第 2 条，沿袭）。
+- **发码侧装帧仍未打点**：两处装帧（`cgen_jumps.cpp:138` / `:162`）
+  至今**没有任何台账行** ⇒ 「全局落点被换掉」这件事只能靠
+  「两条台账行之间、零行」反推（b725 §十二·4 的正面证据）。
+  本刀把「**换掉它的那一格的主人**」指名到了 `ShowPDDialog`，
+  但「**是哪一行代码把全局换掉的**」仍需发码侧打点才答得上 ⇒ 留给 b727 决定要不要动发码。
+
 > AI生成
