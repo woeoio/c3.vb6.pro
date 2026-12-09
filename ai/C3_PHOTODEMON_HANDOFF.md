@@ -11689,7 +11689,7 @@ b727 当时补的是 `WindowState` 一枚（PD 那一崩的触发器），顺手
 
 硬证据不是推的：b728 探针在 **PD 现场**读到 `[C3_HOST_438 #1] site=GetProp name="ScaleLeft" obj=… isWin=1 cls=VB6_Form_Form2`。
 
-**顺带撤掉 b732 §九 的一条挂账**：那条写「MDI 泵与 COM 服务器泵未装落点 …… MDI 泵（`vb6forms_ctrlarr.c` 的 `vb6_MDIMessageLoop`）可以照本刀补一枚」。本刀动手前先查了：**`vb6_MDIMessageLoop` 全仓无人调用** —— `git grep` 只命中它的声明（`vb6forms_mdi.h:52`）与定义（`vb6forms_ctrlarr.c:669`）两处，**没有任何调用方**（MDI 工程走的也是主泵 `vb6_MessageLoop`）⇒ 给它补落点是**补在一个死函数上**，零实际价值。⇒ **该条撤销**（本刀不补 MDI 泵）。
+**顺带撤掉 b732 §九 的一条挂账**：那条写「MDI 泵与 COM 服务器泵未装落点 …… MDI 泵（`vb6forms_ctrlarr.c` 的 `vb6_MDIMessageLoop`）可以照本刀补一枚」。本刀动手前先查了两件事：**①** `vb6_MDIMessageLoop` 全仓**无人调用** —— `git grep` 只命中它的声明（`vb6forms_mdi.h:52`）与定义（`vb6forms_ctrlarr.c:669`）两处；**②** 发码的**入口发射**（`cgen_base_generate_entry.inc`）只有 `int ret = vb6_MessageLoop();`（3 处）与 `if (vb6_AnyThreadWindowVisible()) vb6_MessageLoop();`（2 处），**没有任何一处**发射 `vb6_MDIMessageLoop` —— MDI 的特殊性只体现在 `hMDIClient`（传给 `vb6_form_show_*`）与 `ActiveForm` 那一族上 ⇒ **MDI 工程走的确实是主泵**。⇒ 给那个函数补落点是**补在一个死函数上**，零实际价值。⇒ **该条撤销**（本刀不补 MDI 泵）。
 
 ### 二、这一刀之前，那 5 枚**本来就在** —— 缺的只是宿主模型那一层
 | 层 | 状态 |
@@ -11731,8 +11731,10 @@ b727 当时补的是 `WindowState` 一枚（PD 那一崩的触发器），顺手
 
 | 档 | 退出码 | stdout | stderr |
 |---|---|---|---|
-| **旧档**（改前的 RTL） | 0 | **13 个值 needle 缺失**（只剩 `STRONG-*` 五格 + 三个标记行 + `DONE`） | `[C3_HOST_438 #N] site=Call name="ScaleLeft"` ×3、`[C3_HOST_MEMBER_MISS #1] site=SetProp name="CurrentX"` |
+| **旧档**（改前的 RTL，**x64 档**） | 0 | **26 个 needle 缺 20 个**（只剩 `STRONG-*` 五格 + 五个标记行 `LOCAL-SL` / `PIC-SL` / `GET-SL` / `CALL-SL` / `WRITE-CX` + `DONE`） | `[C3_HOST_438 #1..#4] site=Call name="ScaleLeft"`（**×4**：LOCAL / PIC / GET / CALL 四个形状）+ `[C3_HOST_MEMBER_MISS #1] site=SetProp name="CurrentX"` + `[C3_HOST_438 #5] site=Call name="CurrentX"` |
 | **新档** | 0 | **26 格逐格命中** | 空 |
+
+（**A/B 只跑了 x64 档**；新档另跑了 **x86** 一遍 ⇒ 同样 26/26 全中、退出码 0、stderr 无成员缺失。）
 
 **一条诚实的读数**：实测**四个晚绑定形状全部落 `Call` 站**（窗体模块内的局部变量、`ByVal f As Form`、`ByVal o As Object`、已知类型的 PictureBox，stderr 读数一律 `site=Call`）⇒ **GetProp 那一臂本刀没有运行时证据**，它是**防御性**的一臂（b727 的 `WindowState` 同款：两个门都答，少答一个就换一个写法又 438）。CI 里由静态门钉住它的存在与权威一致性。
 
@@ -11777,6 +11779,9 @@ b727 当时补的是 `WindowState` 一枚（PD 那一崩的触发器），顺手
 - **MDI 泵未装落点** ⇒ **撤销**（`vb6_MDIMessageLoop` 是死代码，全仓无人调用；见 §一）。
 - **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
 - **新增一条自查**：宿主模型三门每加一枚属性，都要问「发码侧那一路的权威在哪、型别是哪个」⇒ 本刀的 R1 / R5 两条就是它的机械化形式。
+- **新增一条（下一刀的候选）**：**`vb6forms_draw.c` / `vb6forms_draw.h` 不在 `CMakeLists.txt` 的 `C3RTL_EMBEDDED_FILES` 里**。那份清单只做 `OBJECT_DEPENDS`（决定**何时**重嵌 `src/rtl/**`）⇒ **单独改这两个文件不会触发重嵌**。本刀给 `uc_hostmodel.c` 加了 `#include "vb6forms_draw.h"` 这条新的 include 边 ⇒ 以后单独改那个头，嵌进 C3.exe 的会是**旧的一份**。
+  - **本刀本身没问题**：当前内嵌的那份与磁盘**逐字节一致**（`check_rtl_embedded` R1..R3：138 份 RCDATA 全对）。
+  - **失败模式是响的**（头里新增的声明没被带上 ⇒ 用户程序编译报缺声明），不是静默错值 ⇒ 留给下一刀把这两个文件补进那份清单（**只动构建，不动发码**）。
 
 ---
 
