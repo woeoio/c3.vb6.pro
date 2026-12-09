@@ -7278,13 +7278,30 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     # Level2 的 `On Error GoTo 0` 关掉自己的处理器 => 错误往外传给 Level1 (真机口径:
     # Level1 接住 => B723-MID=5)。longjmp 跨过 Level2 的栈帧 => Level2 在错误栈里压过
     # 的那一格没人弹 => Level1 退出时弹错一格 => 全局帧指针停在 Level1 自己那枚**已失效**
-    # 的 vb6_local_err_jmp 上 => 回到 Main 再报一次错就 longjmp 进死帧 => 进程硬崩。
+    # 的 vb6_error_jmp_ptr 上 => 回到 Main 再报一次错就 longjmp 进死帧 => 进程硬崩。
     # 修复后: 这一跳之前先把「被跨过的那一格」弹掉 => Main 的处理器正常接住
     # (B723-MAIN=7 + B723-DONE=1)。两台各钉一头 (x64 默认 + x86)。
     $b723Needles = @("B723-A=start", "B723-MID=5", "B723-B=level1-returned",
                      "B723-MAIN=7", "B723-DONE=1")
     Add-BasTest "b723_errframe_skip" "$Tests\b723_errframe_skip.bas" $b723Needles
     Add-BasTest "b723_errframe_skip_x86" "$Tests\b723_errframe_skip.bas" $b723Needles -Arch "x86"
+
+    # b725 (b723 续): 跨**两格**的错误栈 => 死帧留下 (b723 那刀的弹格判据
+    # 只弹得掉一格)。五层:
+    #   Main(On Error) -> Level1(On Error) -> Level2(On Error GoTo 0)
+    #     -> Level3(On Error GoTo 0) -> Level4(Err.Raise 5)
+    # Level2 与 Level3 都关掉自己的处理器 => 错误往外传到 Level1 (真机口径:
+    # Level1 接住 => B725-MID=5)。这一跳 longjmp 跨过**两个**装了帧的过程 =>
+    # 错误栈里那两格没人弹 => b723 的判据(栈顶那格 == 落点)只弹得掉一格 =>
+    # 另一格留在栈顶 => Level1 退出时弹错格 => 全局帧指针停在 Level1 自己那枚
+    # **已失效**的 vb6_error_jmp_ptr 上 => 回到 Main 再报一次错就 longjmp 进死帧
+    # => 进程硬崩 (STATUS_LONGJUMP 0x80000026 => 0xC000041D)。
+    # 修复后: 被跨过的那些格一次弹干净 => Level1 退出弹的是自己那一格 =>
+    # Main 的处理器正常接住 (B725-MAIN=7 + B725-DONE=1)。两台各钉一头。
+    $b725Needles = @("B725-A=start", "B725-MID=5", "B725-B=level1-returned",
+                     "B725-MAIN=7", "B725-DONE=1")
+    Add-BasTest "b725_errframe_skip2" "$Tests\b725_errframe_skip2.bas" $b725Needles
+    Add-BasTest "b725_errframe_skip2_x86" "$Tests\b725_errframe_skip2.bas" $b725Needles -Arch "x86"
 
     # ---- 注册表自检 (2026-09-30, 门 #233 的教训) --------------------------------
     # 为什么单开一道: `test_variant_boxing` 那条注册里 `\t` 被写成了**真 TAB**

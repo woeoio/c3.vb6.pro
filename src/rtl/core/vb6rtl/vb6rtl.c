@@ -935,13 +935,65 @@ typedef struct vb6_ErrFrame {
     int32_t resume_next_point;     // P14.1.2
     int32_t in_handler;            // P14.1.2
     int32_t active;                // §11.249: 未结异常随帧进出
+    // b725 (b723/b724 续): **帧号 + 压栈时的栈指针**。
+    //   · id: 每一格一个递增号 ⇒ 台账里能指名「弹错格」弹的是哪一格、
+    //     它是哪一次压进去的（老格子还是本过程自己那一格）。
+    //   · sp: 压这一格时的栈指针 ⇒ 与落点帧的 saved RSP 一比,
+    //     能判这格是不是「比落点更深」(= 被 longjmp 跨过去的那几格)。
+    uint32_t id;
+    ULONG_PTR sp;
 } vb6_ErrFrame;
 
 static vb6_ErrFrame vb6_err_stack[VB6_ERR_STACK_SIZE];
 static int32_t vb6_err_stack_top = 0;
+static uint32_t vb6_err_frame_seq = 0;   // b725: 帧号发号器
+
+// b725: 错误帧台账的开关。C3_ERR_TRACE=1 时开; 缓存在静态里 (进程内不变),
+// 免得在「每个带 On Error 的过程入口」这种热路径上反复问一次环境变量。
+static int vb6_err_ledger_on(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        cached = (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) ? 1 : 0;
+    }
+    return cached;
+}
+
+// b725: 解一枚 jmp_buf 里的 saved RIP / saved RSP。
+// 偏移是**实测**的 (tools/jmpbuf/jmpbuf_probe.c, 与 MSVC <setjmp.h> 的
+// _JUMP_BUFFER 一致): x64 saved Rip@0x50 / Rsp@0x10; x86 Eip@0x14 / Esp@0x10。
+// 这枚帧可能已经失效 ⇒ 读它用 __try 兜住 (读不到就报 0)。
+static void vb6_err_jmp_info(void* jb, unsigned long long* eip, unsigned long long* sp) {
+    unsigned long long e = 0, s = 0;
+    *eip = 0; *sp = 0;
+    if (!jb) return;
+    __try {
+#if defined(_M_X64)
+        e = (unsigned long long)*(const unsigned __int64*)((unsigned char*)jb + 0x50);
+        s = (unsigned long long)*(const unsigned __int64*)((unsigned char*)jb + 0x10);
+#elif defined(_M_IX86)
+        e = (unsigned long long)*(const unsigned long*)((unsigned char*)jb + 0x14);
+        s = (unsigned long long)*(const unsigned long*)((unsigned char*)jb + 0x10);
+#endif
+    } __except (EXCEPTION_EXECUTE_HANDLER) { e = 0; s = 0; }
+    *eip = e; *sp = s;
+}
+
+// b725: 台账一行。eip = 这一格装的那枚帧的 saved RIP (可对 .map 符号化 ⇒
+// 「这一格是哪个过程压的」一眼可见); sp = 压这一格时的栈指针。
+static void vb6_err_ledger(const char* what, const vb6_ErrFrame* fr, int32_t idx,
+                            void* global_before, void* global_after) {
+    unsigned long long eip = 0, sp = 0;
+    if (!vb6_err_ledger_on()) return;
+    vb6_err_jmp_info((void*)fr->jmp_ptr, &eip, &sp);
+    fprintf(stderr, "[C3_ERR_LEDGER] %s id=%u idx=%d jmp=%p eip=0x%llx sp=0x%llx global_before=%p global_after=%p\n",
+            what, (unsigned)fr->id, (int)idx, (void*)fr->jmp_ptr, eip, sp,
+            (void*)global_before, (void*)global_after);
+    fflush(stderr);
+}
 
 void vb6_SaveErrState(void) {
     if (vb6_err_stack_top < VB6_ERR_STACK_SIZE) {
+        void* gBefore = (void*)vb6_error_jmp_ptr;
         vb6_err_stack[vb6_err_stack_top].jmp_ptr = vb6_error_jmp_ptr;
         vb6_err_stack[vb6_err_stack_top].jmp_set = vb6_error_jmp_set;
         vb6_err_stack[vb6_err_stack_top].jmp_active = vb6_err_jmp_active;
@@ -950,12 +1002,18 @@ void vb6_SaveErrState(void) {
         vb6_err_stack[vb6_err_stack_top].resume_next_point = vb6_err_resume_next_point;
         vb6_err_stack[vb6_err_stack_top].in_handler = vb6_err_in_handler;
         vb6_err_stack[vb6_err_stack_top].active = vb6_err_active;
+        // b725: 帧号 + 压栈时的栈指针（_AddressOfReturnAddress() ≈ 调用点的 SP）。
+        vb6_err_stack[vb6_err_stack_top].id = ++vb6_err_frame_seq;
+        vb6_err_stack[vb6_err_stack_top].sp = (ULONG_PTR)_AddressOfReturnAddress();
+        vb6_err_ledger("push", &vb6_err_stack[vb6_err_stack_top], vb6_err_stack_top,
+                       gBefore, gBefore);
         vb6_err_stack_top++;
     }
 }
 
 void vb6_RestoreErrState(void) {
     if (vb6_err_stack_top > 0) {
+        void* gBefore = (void*)vb6_error_jmp_ptr;
         vb6_err_stack_top--;
         vb6_error_jmp_ptr = vb6_err_stack[vb6_err_stack_top].jmp_ptr;
         vb6_error_jmp_set = vb6_err_stack[vb6_err_stack_top].jmp_set;
@@ -965,6 +1023,9 @@ void vb6_RestoreErrState(void) {
         vb6_err_resume_next_point = vb6_err_stack[vb6_err_stack_top].resume_next_point;
         vb6_err_in_handler = vb6_err_stack[vb6_err_stack_top].in_handler;
         vb6_err_active = vb6_err_stack[vb6_err_stack_top].active;
+        // b725: 弹的是哪一格 ⇒ 台账里能直接看出「弹的不是本过程自己那一格」。
+        vb6_err_ledger("pop", &vb6_err_stack[vb6_err_stack_top], vb6_err_stack_top,
+                       gBefore, (void*)vb6_error_jmp_ptr);
     }
 }
 
@@ -981,6 +1042,7 @@ void vb6_RestoreErrState(void) {
 //   Windows 自带 VBScript (err0.vbs) 同一段也是 A2=0。旧注释里“GoTo 0 不清”
 //   是拿 test_bstr_concat_scalar 的旧针脚当真机读数, 已按 P357 把该夹具改成 a=0。
 void vb6_ErrGoToZero(void) {
+    void* gBefore = (void*)vb6_error_jmp_ptr;
     vb6_ErrClear();   /* §11.229: 真机 GoTo 0 之后 Err 全零 */
     vb6_err_resume_next = 0;
     vb6_err_active = 0;   /* §11.249: 关掉处理器 = 也就没有「可 Resume 的异常」了 */
@@ -993,6 +1055,11 @@ void vb6_ErrGoToZero(void) {
         vb6_err_resume_point = caller->resume_point;
         vb6_err_resume_next_point = caller->resume_next_point;
         vb6_err_in_handler = caller->in_handler;
+        // b725: **抄栈顶进全局**这一步要留痕 —— 这一格若是**老格子**(它的主人早就
+        // 返回了、它的出口被 longjmp 跨过去了), 抄进去的全局落点就是**一枚死帧**
+        // ⇒ 之后任何一次报错都 longjmp 进死帧 ⇒ STATUS_LONGJUMP ⇒ 0xC000041D。
+        vb6_err_ledger("gotozero", caller, vb6_err_stack_top - 1,
+                       gBefore, (void*)vb6_error_jmp_ptr);
     } else {
         vb6_error_jmp_ptr = NULL;
         vb6_error_jmp_set = 0;
@@ -1295,8 +1362,21 @@ BSTR vb6_ErrorFunc(int32_t n) {
 //   MidProc 退出后: 错误栈少弹一格 ⇒ 全局停在 MidProc 那枚**死帧**上
 //   第二次报错: jmp=<同一枚> delta=-48 (死) ⇒ longjmp 进死帧 ⇒ 进程崩
 static void vb6_err_drop_skipped_frame(void* target) {
-    if (vb6_err_stack_top > 0 &&
-        vb6_err_stack[vb6_err_stack_top - 1].jmp_ptr == target) {
+    // b725: **连着弹**。
+    //   b723 那版只弹**一格**（判据: 栈顶那一格装的 jmp_ptr == 落点）⇒ 跨过**两格
+    //   以上**时不成立: 被跨过的每一格装的都是**同一枚落点帧**（错误是逐级往外传
+    //   的, 每一级的活动处理器都是落点那枚）⇒ 只弹掉最上面那一格 ⇒ 另一格留在栈顶
+    //   ⇒ 落点过程退出时 vb6_RestoreErrState() 弹的是**别人的**那一格 ⇒ 全局落点被
+    //   还原成一枚**已失效**的帧 ⇒ 下一次报错 longjmp 进死帧 ⇒ STATUS_LONGJUMP。
+    //   b725 夹具实测: Level1 退出时弹掉的是 **id=3（Level2 压的那一格）**, 应弹
+    //   **id=2（Level1 自己那一格）**; 弹错之后第二个错误报上来时落点
+    //   `landing_from_entry id=-1` ⇒ 落点已经不在错误栈里 ⇒ 是一枚死帧。
+    //   ⇒ 这里改成 while: 把**连续**装着落点那枚帧的栈顶格子一次弹干净。
+    //   （落点过程自己那一格装的是它**调用方**的帧 ≠ 落点 ⇒ 不会被误弹。）
+    while (vb6_err_stack_top > 0 &&
+           vb6_err_stack[vb6_err_stack_top - 1].jmp_ptr == target) {
+        vb6_err_ledger("drop", &vb6_err_stack[vb6_err_stack_top - 1], vb6_err_stack_top - 1,
+                       (void*)target, (void*)target);
         vb6_err_stack_top--;
     }
 }
@@ -1318,9 +1398,27 @@ static void vb6_err_trace_raise(const char* site, int32_t errNum) {
                 (unsigned long)((char*)_ReturnAddress() - (char*)hSelfTr),
                 site ? site : "?");
         for (fi = 0; fi < vb6_err_stack_top && fi < 8; fi++) {
-            fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] jmp=%p act=%d next=%d\n",
-                    (int)fi, (void*)vb6_err_stack[fi].jmp_ptr,
+            unsigned long long feip = 0, fsp = 0;
+            vb6_err_jmp_info((void*)vb6_err_stack[fi].jmp_ptr, &feip, &fsp);
+            fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] id=%u jmp=%p eip=0x%llx sp=0x%llx act=%d next=%d\n",
+                    (int)fi, (unsigned)vb6_err_stack[fi].id, (void*)vb6_err_stack[fi].jmp_ptr,
+                    feip, fsp,
                     (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
+        }
+        /* b725: 这一跳的落点**出自错误栈的哪一格**? 找那格 jmp_ptr == 落点的那一格,
+         * 打出它的帧号 ⇒ 台账里能把「这一跳的落点」与「错误栈的某一格」对上号
+         * (PD 那一跑就是 frame[3] = 落点 = 一枚已失效的 ShowPDDialog 帧)。 */
+        {
+            int32_t found = -1;
+            for (fi = 0; fi < vb6_err_stack_top; fi++) {
+                if (vb6_err_stack[fi].jmp_ptr == vb6_error_jmp_ptr) { found = fi; break; }
+            }
+            if (found >= 0) {
+                fprintf(stderr, "[C3_ERR_TRACE]   landing_from_entry id=%u idx=%d\n",
+                        (unsigned)vb6_err_stack[found].id, (int)found);
+            } else {
+                fprintf(stderr, "[C3_ERR_TRACE]   landing_from_entry id=-1 (not in the error stack)\n");
+            }
         }
         /* b724 (取证): 解码**落点那枚帧**的 jmp_buf —— 打它的 saved RIP / RSP。
          *   · saved RIP 可直接对 .map 符号化 ⇒ 一眼看出那枚帧属于**哪个过程**;
