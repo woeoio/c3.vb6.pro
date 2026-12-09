@@ -8130,6 +8130,24 @@ Test-EmitcShape 'b720_form_show_owner_shape' @("$Tests\b720_form_show_owner\b720
 Test-EmitcAbsent 'b720_form_show_owner_lesion' @("$Tests\b720_form_show_owner\b720.vbp") @(
     'vb6_ComPackValue(vb6_form_hwnd_Form1()'
 )
+# 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
+#   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
+#   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
+#   DialogManager.bas:615-625 在 ShowDialog 返回后**立刻**读 DialogResult、取新设置、
+#   Unload、写 HasSeenThemeDialog 偏好。
+#   改前 vb6forms.c 的模态循环只有 `while (IsWindow(hwnd) && GetMessage(...))` 一个出口:
+#   Me.Hide 之后窗口仍在 ⇒ IsWindow 恒真, 而 GetMessage 会阻塞 ⇒ 隐藏后若再无消息,
+#   条件永远没机会重算 ⇒ Show 永不返回, PD 首启永久卡在「Theme and language」对话框。
+#   修法: 派发之后认「曾可见 → 变不可见」这一 transition 即 break; seenVisible 守卫是刻意的
+#   —— ShowWindow 用 SW_SHOWDEFAULT (:1883), 隐藏方式启动进程时窗体不上屏, 那种情形
+#   保持改前行为 (等到 Unload), 不让 Show 空返回。
+#   与 b720 分工: 那份守 Unload Me (销毁出口), 本份守 Me.Hide (隐藏出口)。
+#   本刀是 RTL-only, 发码形状不变, 故只登记运行期双架构两例 (判据 8 格, 含 HIDDEN=0:
+#   窗体还活着但不可见, 证明走的是隐藏出口而不是销毁出口)。
+$b721Needles = @("B721-A=start", "B721-OWNER0=1", "B721-PRE show", "B721-OWNER1=0",
+    "B721-POST show", "B721-HIDDEN=0", "B721-OWNER2=1", "B721-DONE")
+Test-Vbp 'b721_modal_hide' "$Tests\b721_modal_hide\b721.vbp" $b721Needles
+Test-Vbp 'b721_modal_hide_x86' "$Tests\b721_modal_hide\b721.vbp" $b721Needles -Arch "x86"
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——

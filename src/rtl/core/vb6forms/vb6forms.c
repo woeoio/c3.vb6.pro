@@ -1980,6 +1980,13 @@ void vb6_ShowForm(void* hwnd, int modal) {
         int useDlgMsg = (GetEnvironmentVariableW(L"C3_OCX_NO_DLGMSG", NULL, 0) <= 0);
         /* 账 #163/#168：模态这条也一样接管 VK_TAB（与主泵同一个开关）。 */
         int useTabNav = (GetEnvironmentVariableW(L"C3_OCX_NO_TABNAV", NULL, 0) <= 0);
+        /* 第二十刀 (b721): 只认「曾可见 → 变不可见」这一 transition, 不认「从来不可见」。
+         * 理由: 上面 ShowWindow 用的是 SW_SHOWDEFAULT (:1883), 它遵循启动信息的 wShowWindow ——
+         * 以隐藏方式启动进程时 (Start-Process -WindowStyle Hidden) 窗体压根不上屏。
+         * 那种情形下今天的行为是等到 Unload 才退出, 本刀不去改它 (实测: 无守卫时隐藏启动
+         * 会让 Show 立刻空返回, 对话框一次都没露过面)。仓库的 exe 跑法与 PD 冒烟都是
+         * -NoNewWindow (run_tests.ps1:720 / pd_smoke_probe.ps1:46), 窗体正常上屏。 */
+        int seenVisible721 = IsWindowVisible((HWND)hwnd) ? 1 : 0;
         while (IsWindow((HWND)hwnd) && GetMessage(&msg, NULL, 0, 0)) {
             if (traceMsg && msgCount < 80) {
                 wchar_t cap[128] = {0};
@@ -1998,6 +2005,17 @@ void vb6_ShowForm(void* hwnd, int modal) {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
+            /* 第二十刀 (b721): VB6 的 `Show vbModal` 在窗体**被隐藏**时就返回, 不只是被销毁。
+             * PhotoDemon 的 cmdBar_OKClick / cmdBar_CancelClick 都是 `Me.Hide`
+             * (Dialog_UITheme.frm:267/272), 而 DialogManager.bas:617 在 ShowDialog 返回后
+             * **立刻**读 DialogResult、:620 取新设置、:621 Unload —— 隐藏不退出模态循环的话,
+             * 那几行永远执行不到, PD 首启就永久卡在「Theme and language」对话框上。
+             * 判据必须放在 DispatchMessage **之后**: Hide 是在派发点击/Timer 消息时发生的,
+             * 而 while 条件里的 GetMessage 会阻塞 —— 隐藏之后若再无消息, 条件永远没机会重算
+             * (最小夹具实证: Me.Hide 版进程 12 秒不退出, stdout 停在模态中那一格)。
+             * 只加这一处出口, 不动 IsWindow 那支 (Unload/销毁路径原样, b720 夹具仍走它)。 */
+            if (IsWindowVisible((HWND)hwnd)) seenVisible721 = 1;
+            else if (seenVisible721) break;
             if (msg.message == WM_QUIT && traceModal)
                 fprintf(stderr, "[C3_MODAL] 收到 WM_QUIT, 模态循环结束 (hwnd=%p)\n", hwnd);
         }
