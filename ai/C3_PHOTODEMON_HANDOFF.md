@@ -10544,4 +10544,267 @@ longjmp 照样跳进死帧 ⇒ 照崩。
 - 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
 - `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
 
+## 第二十四刀 b725：错误帧台账 + 跨两格复现 ⇒ **弹错格指名** ⇒ 弹格改连弹（`if`→`while`）
+
+### 一、这一刀接的是哪件事
+
+b724 把 PD 那一崩的落点定性成「一枚早已返回的 `ShowPDDialog` 帧」，但**那枚死帧是怎么
+被留在全局落点上的**还没答。b724 §七 立了三条取证入口，本刀做其中两条：
+
+1. **错误帧台账**（纯诊断）：`vb6_SaveErrState()` / `vb6_RestoreErrState()` / `vb6_ErrGoToZero()`
+   三处各打「帧号 / 栈索引 / jmp_ptr / 该格所装那枚帧的 saved EIP / 抄前抄后的全局落点」。
+2. **跨两格的复现件**：b723 的夹具只覆盖「跨过一格」；本刀补「跨过两格」。
+
+第 2 条（x86 的 SEH 链读数）本刀**没做**（仍欠，见 §十一）。
+
+**本刀的结论分两半，都不打折**：台账在**本机复现件**上把「弹错格」指认了，修法有效；
+但**PD 那一崩没有因此闭环** —— 冒烟读数反而把缺口的**位置**钉死了（见 §八）。
+本刀自己还踩了一格红（S30 静态门），一并记在 §九。
+
+### 二、RTL 台账（`C3_ERR_TRACE=1` 才开；门后零开销、不改行为）
+
+`src/rtl/core/vb6rtl/vb6rtl.c`：
+
+| 改了什么 | 位置 |
+|---|---|
+| `vb6_ErrFrame` 增 `uint32_t id`（帧号）+ `ULONG_PTR sp`（**压栈时**的栈指针） | 结构体 |
+| 新增 `vb6_err_frame_seq`（帧号发号器） | 文件级 |
+| 新增 `vb6_err_ledger_on()`（开关缓存，进程内只问一次环境变量） | 文件级 |
+| 新增 `vb6_err_jmp_info()`（按**实测**偏移解 saved RIP/RSP；`__try/__except` 兜住可能已失效的帧） | 文件级 |
+| 新增 `vb6_err_ledger()`（打一行台账） | 文件级 |
+| `vb6_SaveErrState()` → `push` 行 | 压栈 |
+| `vb6_RestoreErrState()` → `pop` 行 | 弹栈 |
+| `vb6_ErrGoToZero()` → `gotozero` 行 | 抄栈顶进全局 |
+| `vb6_err_drop_skipped_frame()` → `drop` 行 | 弹格 |
+| `vb6_err_trace_raise()`：`frame[i]` 增 `id/eip/sp`，新增 `landing_from_entry` | 诊断 |
+
+台账行长这样：
+
+```
+[C3_ERR_LEDGER] push id=1 idx=0 jmp=0000000000000000 eip=0x0 sp=0x0 global_before=... global_after=...
+```
+
+**台账字段的两个口径（别读错）**：
+
+- 打印出来的 `eip` / `sp` 是**该格所装那枚帧**的 saved RIP / saved RSP（所以 `eip` 能直接对
+  `.map` 符号化 ⇒ 一眼看出「这一格装的是哪个过程的帧」）。
+- 「**压栈时**的 SP」记在结构体的 `sp` 字段里，**但本刀没有把它打出来** ⇒ 这是台账的一处
+  缺口（b726 补一行即可；结构体里已经有了）。
+- `landing_from_entry id=-1` **不等于**「落点是死帧」：落点是**全局落点**时，它本来就不在
+  错误栈里（绿版夹具的第二次 raise 就是 `id=-1`，而落点是**活帧**）。判死帧要看
+  `landing rip=0x0 in_image=0`，或 `rsp_delta` 为负。
+
+### 三、复现件（跨两格）
+
+`tests/b725_errframe_skip2.bas`：五层
+
+```
+Main(On Error GoTo MH) → Level1(On Error GoTo H1) → Level2(On Error GoTo 0)
+  → Level3(On Error GoTo 0) → Level4(Err.Raise 5)
+```
+
+Level2 与 Level3 都**关掉自己的处理器** ⇒ 错误一路往外传到 Level1 的处理器（真机 VB6 口径：
+Level1 接住 ⇒ `B725-MID=5`）⇒ 这一跳 longjmp **跨过两个装了帧的过程**。
+
+五针：`B725-A=start` / `B725-MID=5` / `B725-B=level1-returned` / `B725-MAIN=7` / `B725-DONE=1`。
+
+### 四、**台账把「弹错格」指名了**（本刀的核心读数）
+
+红版台账（x64）逐行：
+
+```
+push id=1 idx=0      ← Main（空状态）
+push id=2 idx=1      ← Level1（持有 Main 的帧）
+push id=3 idx=2      ← Level2（持有 Level1 的帧）
+gotozero id=3 idx=2
+push id=4 idx=3      ← Level3（持有 Level1 的帧）
+gotozero id=4 idx=3
+raise=5 ... landing_from_entry id=3 idx=2   ← 落点 = Level1 的帧
+drop  id=4 idx=3                            ← 只弹掉**一格**
+pop   id=3 idx=2                            ← ★ **弹错格**：Level1 退出时弹的是
+                                              Level2 那一格，不是它自己的 id=2
+raise=7 ... landing_from_entry id=-1 (not in the error stack)
+        landing rip=0x0 rip_rva=0xffff8009b6e30000 rsp=0x30
+                rsp_delta=-657322736440 in_image=0
+                                              ← 落点是**死帧** ⇒ longjmp 进死帧 ⇒ 崩
+```
+
+**⇒ 一句话**：错误栈每格存的是**调用方状态**；`vb6_SaveErrState` 压栈、`vb6_RestoreErrState`
+弹**栈顶**、`vb6_ErrGoToZero` 抄**栈顶** ⇒ 三处都只在「栈顶 = 本过程自己那一格」时正确。
+b723 的弹格修复只弹得掉**一格** ⇒ 被跨过的第二格留在栈顶 ⇒ **污染了后续的弹栈与抄栈**。
+
+### 五、修法：`vb6_err_drop_skipped_frame()` 的 `if` → `while`（连着弹）
+
+判据**不变**（栈顶那一格装的 `jmp_ptr` == 落点），只是**连着弹**。
+
+为什么连着弹是对的：
+
+- 被 longjmp 跨过的每一格装的都是**同一枚落点帧** —— `On Error GoTo 0` 把全局落点还原成
+  「本过程入口时那枚」，而入口时那枚正是**外层处理器**的帧；跨过的每一层都如此。
+- ⇒ 这些格在错误栈上是**连续的一段** ⇒ 一次弹干净即可。
+- 落点过程**自己那一格**装的是它**调用方**的帧（≠ 落点）⇒ **不会被误弹**。
+
+### 六、本机红/绿对照（同一夹具、同一台机器，两把编译器各编一次）
+
+| | 红版（`if`，单独存档 `.temp/b725/C3_red.exe`） | 绿版（`while`） |
+|---|---|---|
+| x64 exit | `0xC0000028` | **0** |
+| x86 exit | `0xC0000029` | **0** |
+| stdout | 只有前三针（`B725-MAIN` / `B725-DONE` 缺席） | **五针齐** |
+| 台账 | 只有**一条** `drop id=4`；`pop id=3`（弹错格） | **两条** `drop`（id=4、id=3）；`pop id=2`（自己那格） |
+| 第二次 raise 的落点 | `rip=0x0 in_image=0`（死帧） | `rip=0x7ff73041121a in_image=1`（活帧） |
+
+⚠ **退出码的形态要说准**：本机复现件崩在 `0xC0000028` / `0xC0000029`
+（整数除零 / 整数溢出）—— 跳进死帧后**落进了一段无关代码**，撞上某条除法指令；
+**与 PD 那一跑的 `0xC000041D`（STATUS_LONGJUMP）不是同一形态**，别混着引。
+
+### 七、一次「假失败」的教训（这一刀最该被记住的坑）
+
+「修复改了却没生效」是**假象**：改完 RTL 重建了 `C3.exe`，但**夹具 exe 根本没重编**，
+只是把旧二进制又跑了一遍 ⇒ 现象与旧版**逐字相同**（没有 `drop` 行、`pop id=3` 不变）。
+
+两条硬规矩：
+
+1. **改 RTL ⇒ 必须重编 C3.exe ⇒ 必须重编夹具 ⇒ 才能跑**。C3.exe 内嵌的是 RTL 的**源码**
+   （`src/driver/c3rtl.rc` 的 101 号 RCDATA = `vb6rtl.c` 本体），不是编译产物 ⇒ 只重链
+   `C3.exe` 不够，**目标 exe 里那份 RTL 是编译时从内嵌源码现编的**。
+2. `scripts/check_rtl_embedded.ps1`（138 份 RTL 资源逐字节比对）是这条链的守门人。
+   另有一处坑：`Copy-Item` 会把源文件 mtime 一并带过去 ⇒ ninja 判定「无需重建」⇒
+   **回填源码后必须戳一下 mtime 再 build**（本刀踩过：绿版曾被红版顶掉）。
+
+### 八、PD 冒烟读数（**PD 仍崩**，但缺口被钉死了）
+
+冒烟 `48251038506`（head `0793b0d2`）= workflow success，但 **PD 仍崩在同一形态**：
+
+```
+EXIT_CODE=-1073740771  (= 0xC000041D)
+c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724 逐字同
+```
+
+台账（`pd_smoke.err`，本次共 4070 次 push / 4066 次 pop / 72 次 gotozero / **1 次 drop**）：
+
+```
+[C3_ERR_TRACE] raise=438 jmp=019DF3C4 ... top=4 ret_rva=0x9d9c40 site=vb6_RaiseError
+[C3_ERR_TRACE]   frame[0] id=1    jmp=00000000 eip=0x0      sp=0x0
+[C3_ERR_TRACE]   frame[1] id=160  jmp=019DFDCC eip=0xb8fa50 sp=0x19dfd98
+[C3_ERR_TRACE]   frame[2] id=4012 jmp=019DF570 eip=0xe26ad0 sp=0x19df504
+[C3_ERR_TRACE]   frame[3] id=4070 jmp=019DF3C4 eip=0xcaf90a sp=0x19df314
+[C3_ERR_TRACE]   landing_from_entry id=4070 idx=3
+[C3_ERR_TRACE]   landing rip=0xcaf90a rip_rva=0x50f90a rsp=0x19df314 rsp_delta=6176 in_image=1
+[C3_ERR_LEDGER]  drop id=4070 idx=3 jmp=019DF3C4 ...
+```
+
+符号化（对**这一跑自己的** `PhotoDemon.map`）：
+
+```
+0x50f90a  ->  _vb6_Interface_ShowPDDialog (+0x8A)      ← 落点帧的主人（与 b724 逐字同）
+0x9d9c40  ->  _vb6_RaiseError (+0x70)
+0xa5b392  ->  _lj_return (+0x0)
+0x744c98  ->  _vb6_dialog_UITheme_ShowDialog (+0x7C8)
+```
+
+**⇒ 决定性的一步（b724 没能看到的）**：在整份台账里，**全局落点第一次出现那枚死帧
+`019DF3C4` 的那一行**，是
+
+```
+[C3_ERR_LEDGER] push id=4013 idx=3 jmp=019DF3C4 ... global_before=019DF3C4 global_after=019DF3C4
+```
+
+**`global_before` 就已经是死帧** ⇒ 它**不是**被台账覆盖的三条栈路径（push / pop / gotozero）
+放上去的：
+
+- 全部 72 条 `gotozero` 里，**没有一条**把全局落点设成这枚死帧；
+- 第一条「`global_before` ≠ 死帧 且 `global_after` = 死帧」的 `pop` 在**更后面**（行 13710）。
+
+⇒ 那枚死帧是**被直接装上去的** —— 走的是**发码侧的「装帧」那一行**：
+
+```
+src/backend/stmt/cgen_jumps.cpp:138 / :162
+    vb6_error_jmp_ptr = &vb6_local_err_jmp;      ← 装帧（本刀台账**没打点**这一条路径）
+    vb6_err_jmp_active = 1;
+    vb6_error_jmp_set = 1;
+```
+
+⇒ **b725 的台账把缺口钉在了「装帧 / 卸帧」这一对操作上**：`ShowPDDialog` 装了自己的帧
+（`019DF3C4`），它返回时**全局落点没有回到调用方**，那枚帧就此留在全局落点上 ⇒ 死帧。
+（同一族的另一处已修过：`cgen_decl_prop.cpp:421` 的注释记着「Property 只在中段发
+`vb6_SaveErrState()` 而从不 `RestoreErrState` ⇒ 每次调用泄漏一层 ⇒ 全局落点停在已失效的
+`vb6_local_err_jmp` 上 ⇒ 之后任何 `vb6_ErrRaise` 都 longjmp 进死帧」。)
+
+**⇒ 本刀的 `while` 修法为什么对 PD 无效**：它只在**报错那一刻**弹错误栈上的格子，
+而 PD 这次出事的是**全局落点指针本身**已经指着死帧 —— 弹栈不动指针 ⇒ 照崩。
+
+### 九、这一刀自己踩的红：S30 静态门（CI 的 `float_to_int_round`）
+
+CI 的 `Tests (compile #2)` 红了，`##[error][STATIC] float_to_int_round ... FAIL`，
+本机复跑 `scripts/check_float_to_int_round.ps1` 复现到同一句：
+
+```
+FAIL S30 vb6_ErrGoToZero must clear Err first
+```
+
+S30 的判据是**字面**形如：
+
+```powershell
+if ($rtlText230 -notmatch 'void vb6_ErrGoToZero\(void\) \{\s*vb6_ErrClear\(\);') { ... }
+```
+
+⇒ 真机口径「`On Error GoTo 0` **先清 Err**」被钉成了「`vb6_ErrClear()` 必须是本过程的
+**第一句**」。而 b725 在 `{` 之后插了 `void* gBefore = (void*)vb6_error_jmp_ptr;`
+**抢在 `vb6_ErrClear()` 前面** ⇒ 这道门红。
+
+**⇒ 这道门抓的是真东西**：它挡的是「在清 Err 之前先干别的」—— 本刀那行虽然不改行为
+（`vb6_ErrClear()` 只清 Err 那几格，不碰 `vb6_error_jmp_ptr`），但**顺序语义**是门关心的。
+
+**修法**（`ff455d55`，纯 RTL，5 insertions / 1 deletion）：把 `gBefore` 的声明挪进
+`if (vb6_err_stack_top > 0) {` 块的**首句** —— 块首声明在 C89 下合法，取值仍发生在
+「抄栈顶进全局」之前，语义一字不变。
+
+**⇒ 一条纪律**：**在带静态门的文件里插行，要先读那道门的判据**。本刀插了四行台账，
+撞上一条「首句」不变量的门；门没坏，是插的位置不对。
+
+### 十、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `faf849e2` | 台账 + 夹具 + 登记 + 弹格改连弹（193 insertions / 5 deletions），带独占行 `[bless-emit]`，双推 origin + github |
+| `0793b0d2` | probe 分支 cherry-pick（供 PD 冒烟；提交信息**不带** bless 记号，免得有第二次登记） |
+| `48250940887` | HEAD CI（head `faf849e2`）= **21/23**：红两格 = **形状门 K1**（新夹具未登记，与 b723 同流程），其余 21 格全绿（含 `Baseline (M1)` / `Tests (smoke)` / `Tests (syntax)`） |
+| `935c22cc` | 形状门**自动登记**那一行（manifest 只**加 1 行**：`tests/b725_errframe_skip2.bas`；无其他行漂移），双推 origin + github，三方同点 |
+| `48253339084` | 登记后**补跑**的 CI（head `935c22cc`）= **22/23**：红一格 = `[STATIC] float_to_int_round`（**S30**，见 §九），其余 22 格全绿 |
+| `ff455d55` | **S30 修口**（纯 RTL，不动发码 ⇒ 不再触发登记），双推 origin + github；probe 同步 `ad1019b5` |
+| `48255240883` | S30 修口后的 CI（head `ff455d55`）= **23/23 全绿**（23 个作业无一失败） |
+| `48251038506` | PD 冒烟（head `0793b0d2`）= workflow **success**，但 **PD 仍崩**：`EXIT_CODE=-1073740771`（`0xC000041D`）、`c3_crash.txt` 记 `code=0x80000026`、落点仍是 `_vb6_Interface_ShowPDDialog(+0x8A)`（与 b724 逐字同）；台账读数见 §八 |
+
+本机：邻近档回归 **34/34，REG_FAIL=0**（b675evt / b690 / b697 / b717 / b718conv / b718q /
+b303 / b304 / modal / b719 / b720 / b721 / b722 / b723 / **b725** / errsem1 / errsem2，各 × 双架构）；
+`scripts/check_rtl_embedded.ps1` = OK（138 份 RTL 资源与磁盘逐字节相同）；
+`scripts/check_float_to_int_round.ps1` = PASS（S1..S64）。
+（**口径要说准**：那 34/34 跑在 `while` 修法那版二进制上；S30 修口只把一个局部变量的声明挪了位置，
+**行为中立** —— b725 / b723 两枚夹具在修口后双架构复跑仍绿，**最终二进制**的权威门是下面那条 CI。）
+
+### 十一、挂账（沿袭 + 新增）
+
+- **PD 那一崩仍未闭环** ⇒ 立 **b726**，取证入口已由本刀钉死：**给「装帧 / 卸帧」路径打点**
+  （发码侧 `cgen_jumps.cpp` 那两行 `vb6_error_jmp_ptr = &vb6_local_err_jmp;` ⇒ 改走一个
+  RTL 函数，由 RTL 打「谁装、装的是哪枚帧、退出时有没有被还原」）。
+- **台账缺「压栈时的 SP」这一行**（结构体里已有 `sp` 字段，只是没打印）⇒ b726 补上，
+  供候选修法 **(A)「出口按 SP 认领自己那一格」**使用。
+  ⚠ 但别把它当银弹：**SP 会被兄弟调用复用**（同一段栈区先后被不同的过程用）⇒
+  「栈顶 SP == 我的 SP」在**有陈旧格子**时仍会认错 ⇒ 更稳的是**发码侧持有一枚句柄**
+  （`vb6_SaveErrState()` 返回格子号，出口按句柄还原）—— 那是**发码改动**，要过形状门。
+- 候选修法 **(C)「抄全局落点前先验活」**本刀**未做**：`vb6_ErrGoToZero()` 抄的是**栈顶**，
+  若栈顶不是本过程自己那一格（stale 格还在时就会这样），抄到的就是**别人的帧**。
+  本刀的 `while` 把 stale 格在**报错那一刻**清干净了，所以这一路暂时够用；但它是
+  「先清干净，所以暂时够用」，**不是结构上的保证**。
+- **x86 的 SEH 链读数**（b724 §七 第 2 条）本刀**没做**，仍欠。
+- `scripts/ga_dispatch_pd.ps1` 的 `-SkipProbeSync` 路径取的是**探针 worktree 的 HEAD**，
+  不是 `-Ref` 那个分支的 HEAD ⇒ 认领 run 会认错（本次手工用 `gh run list` 认领）。
+- probe 分支语料探针 `[C3_DBG_B720]` / `[C3_DBG_B718]` 未回退（`VB_Hacks.bas` / `Toolboxes.bas`，非编译器源码）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
+- `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
 > AI生成
