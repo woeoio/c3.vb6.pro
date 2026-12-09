@@ -10746,9 +10746,14 @@ c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724 逐字�
 `01B3F11C` 的 saved RIP = `0xbef90a`，对**这一跑自己的** `PhotoDemon.map`
 符号化 = `_vb6_Interface_ShowPDDialog(+0x8A)`（`Interface.obj`，RVA `0x50f880`）
 —— 那是**VB6 应用过程**的代码。而 #5（`vb6_RunVbProtected`，`vb6rtl.obj`，
-RVA `0x9da000`）与 #6~#8（COM 三处，`vb6comserver_obj.obj`，RVA `0xa4f270` 附近）
-装的那几枚帧，它们的 saved RIP **必然落在各自那个 C 对象文件里**（RTL / COM 的代码），
-**不可能**是 `0xbef90a` ⇒ 这两族是被**地址范围**排除的，不是被「没观察到」排除的。
+RVA `0x9da000`）与 #6~#8（COM 三处：`ComObj_Release` `0xa4ed20`、
+`ComObj_Invoke` `0xa4f270`、`vb6_ComObject_Create` `0xa4fd20`，全在
+`vb6comserver_obj.obj`）装的那几枚帧，它们的 saved RIP **必然落在各自那个宿主
+函数里**（`setjmp` 就在那个函数体内），**不可能**是 `0xbef90a`
+⇒ 这两族是被**地址范围**排除的，不是被「没观察到」排除的。
+（口径：把这张 map 上 `vb6rtl.obj` / `vb6comserver_obj.obj` / `vb6comserver.obj`
+的**全部 372 个符号**逐个列出来，最近的一个也在 `0xbe8eb0` —— 还是个**数据**符号
+（`$SG…`）—— 离 `0xbef90a` 差 27226 字节 ⇒ 地址范围上根本不可能重合。）
 ⇒ 只剩 #9 / #10（发码）：那两处装的是**VB6 过程自己栈上的局部 `vb6_local_err_jmp`**，
 `setjmp` 就发生在**那个过程体内** ⇒ saved RIP 正好指回那个过程
 ⇒ 与读数 `_vb6_Interface_ShowPDDialog(+0x8A)` **逐字对上**。
@@ -10954,8 +10959,10 @@ c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724/b725 �
 ```
 
 **⇒ 归属按地址钉死（不靠排除法）**：RTL 族的 `vb6_RunVbProtected` 在
-`vb6rtl.obj`（RVA `0x9da000`）、COM 族在 `vb6comserver_obj.obj`（RVA `0xa4f270` 附近）
-⇒ 这两族装的那几枚帧，saved RIP **必然落在各自那个 C 对象文件里**，
+`vb6rtl.obj`（RVA `0x9da000`）、COM 三族宿主分别在 `vb6comserver_obj.obj`
+（`ComObj_Release` `0xa4ed20` / `ComObj_Invoke` `0xa4f270` /
+`vb6_ComObject_Create` `0xa4fd20`）
+⇒ 这两族装的那几枚帧，saved RIP **必然落在各自那个宿主函数里**，
 **不可能**是 `0xbef90a` ⇒ PD 的死帧**只可能**来自**发码那一族**
 （`cgen_jumps.cpp:138` / `:162` 装的那个 VB6 过程自己栈上的 `vb6_local_err_jmp`，
 `setjmp` 就在那个过程体内 ⇒ saved RIP 指回那个过程 ⇒ 与 `+0x8A` 逐字对上）。
