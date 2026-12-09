@@ -9964,6 +9964,10 @@ dev 提交链（本刀）：`c9799955`（代码：RTL +18、夹具 4 文件、`r
 按「每类问题单独一刀」另立 **b722 候选**，两个待验疑点见 §八。
 **不回退 b721**：夹具已在双架构坐实「隐藏即返回」，去修复版坐实「不修就永久阻塞」。
 
+**补记（b722 已收，2026-12-09）**：上面那两个待验疑点**改判** —— 合成输入确实进了 PD 的
+窗口过程，断的是再往里一跳（`.ctl` 容器里「设计期子控件 → 父 UC 处理器」从未接线）。
+b722 修好后 `DIALOG_STILL_VISIBLE=False`、PD 前进到主窗创建，详见下方「第二十一刀 b722」。
+
 挂账（沿袭，未修）：
 - probe 分支 `[C3_DBG_B720]` / `[C3_DBG_B718]` 探针未回退（只产 DBG 行、不改行为）。
 - 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op
@@ -9973,5 +9977,219 @@ dev 提交链（本刀）：`c9799955`（代码：RTL +18、夹具 4 文件、`r
 - b720 遗留：对话框那次 Show 的出口归属仍无 PD 侧直接读数
   （`[C3_DBG_B720]` 只记到一条 `argc=1 susp=0` 的 Show，疑为早绑定 Show 不经宿主模型 Call 站）。
 - 新增（本轮）：冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+
+## 第二十一刀 b722：`.ctl` 容器的**事件接线缺口**（设计期子控件 → 父 UC 处理器，含孙辈）
+
+b721 修好了「模态 Show 认隐藏出口」，但 PD 首启那扇对话框**仍然关不掉**。b721 §八把
+「合成输入进不了 PD 自己的事件链」列为 b722 候选、留了两个待验疑点。本刀把那两个疑点
+**改判**：输入确实进了 PD 的窗口过程，断的是**再往里一跳** —— `.ctl` 容器里
+「设计期子控件（工程内 UC）→ 父 UC 的事件处理器」这一跳**从未接上线**。
+
+### 一、根因：事件汇只有窗体车道，`.ctl` 那一路没有对应那一份
+
+事件汇三件套（sink 结构 + thunk + 挂接）此前**只有窗体车道**发与挂：
+
+| 件 | 窗体车道（既有） | `.ctl` 车道（改前） |
+|---|---|---|
+| 解析 `Public Event` + 发 thunk | `cgen_form_prelude.inc:165-348`，只遍历 `.frm` 的**直接**子控件 | 无 |
+| 挂接点 | `cgen_form_create_controls.inc:645-653`、`cgen_form_frame_menu.inc:238` | 无 |
+| 句柄槽 / 创建 | 有 | 有（`emitDesignerControlDecls` / `ucHostInit`） |
+
+即：`.ctl` 只发句柄槽与创建，**没有汇**。于是容器设计面上的工程内 UC 子控件
+`RaiseEvent` 出来无人接，父 UC 里写好的 `<子控件>_<事件>` 处理器是**死的**。
+
+PD 因果链（逐行只读坐实）：
+
+```
+pdCommandBarMini.ctl:26   设计期子控件 cmdOK(pdButton)
+        ↓ 断在这一跳（本刀）
+pdCommandBarMini.ctl:228  CmdOK_Click 不触发
+pdCommandBarMini.ctl:243  RaiseEvent OKClick 不发
+Dialog_UITheme.frm        cmdBar_OKClick 不执行 → Me.Hide 永不发生
+DialogManager.bas:617+    DialogResult / GetNewSettings / Unload / 写偏好 整串执行不到
+```
+
+⚠ **PD 那一跳没有 `WithEvents` 声明**，靠容器自动接线 —— 所以「补 WithEvents」不是修法。
+
+### 二、为什么不走 `WithEvents` 路（禁区，已记）
+
+`cgen_setlet_set_rhs.inc:772-779` 明写：源类在 UC 车道 ⇒ **不接线**。理由是
+「包装器按值、处理器按地址」是**既有不一致**，把它接上线等于把这条不一致**接活** ⇒
+运行期拿错指针。故本刀走**窗体车道同源**：三处 ABI 都问
+`eventParamByAddress(isUserControl=true)`，与 `emitEventSink` 的 `ucLane47` 同一答案。
+
+### 三、修法（方案 A + 孙辈递归，用户拍板）
+
+**两位共用主人**（声明 `cgen_helpers.inc:249-269`，实现 `cgen_com_events.cpp` 末尾）：
+
+- `struct UcEventSpec { name, lowName, ptypes, pbyaddr }` + `parseUcPublicEvents(const FrmFile*)`
+  —— 把 prelude 那 ~100 行解析**连同账 #222/#259/#305-256 三段教训注释逐字搬移**（净 -113 行）。
+- `emitUcEventThunk(thunkName, ev, callee, leadArg, withIndex, index)`
+  —— thunk 形参表 / 实参串的**唯一发射口**。窗体车道 `leadArg=""` ⇒ **逐字不变**；
+  容器车道 `leadArg="(vb6_cls_<父>*)handler"`。
+
+**`.ctl` 车道**（`cgen_form.cpp`，插在 `ucHostInit` 那句 emitLine 之前）：
+
+- 局部 `struct UcKidAttach722{instType,sinkType,lines}` + 局部 `std::map kidAttach722`
+  —— **不新增成员表**（表只许一处）。
+- `wire722` 递归**只沿「工程内 UC」支往下走**，口径与创建那条路 `emitNestedUcKids`
+  **逐字对齐** ⇒ 不发无人挂接的死 thunk。非工程 UC 容器（VB.Frame/PictureBox）下的孙辈
+  本就没有递归创建（b697 既有边界），本刀**刻意不动**。
+- 处理器存在性问 `frmHasSubDefinition`（本模块 codeSection 小写），拼写问
+  `handlerDeclaredName`，登记 `ucEventHandlers_` / `prepareEventHandlerProc` / `ucSinkEvents_`。
+- 汇**逐子实例一份、堆上**，由子实例**既有**的 `events` / `eventsOwned` 两格持有
+  （`cgen_base_generate_c_open.inc:124-132`），`_Destroy` 只 free `eventsOwned`
+  （`cgen_com.cpp:364-366`）⇒ 出厂自动放手，**不给父 UC 结构体加字段**，
+  不动 sizeof / 形状断言。
+- 挂接 lambda `emitKidAttach722(kid, slotExpr)`：
+  `__kid722 = (vb6_cls_<子>*)vb6_UC_InstanceOf(slot)` → 若无 events 则
+  `vb6_Alloc(sizeof(vb6_events_<子>))` → `eventsOwned = events` →
+  `events->handler = (void*)me`（**父实例**）→ 逐事件 `on<E> = (cb)thunk`。尊重 `C3_NO_EVENTS`。
+- 三处调用点：`emitNestedUcKids` 内 `emitDesignerStateProps` 之后；顶层工程 UC 分支
+  `madeKid = true;` 之后（用 `kidHwndExpr`）；`Unknown + 带点` 分支之后。
+
+**不需要动 include 机制**：实测 `UcBar.h` 已经 `#include "UcProbe.h"`（dump 行 336），
+子 UC 的完整结构体 / `vb6_events_<子>` / `vb6_evt_<子>_<事件>_cb` 在父容器 TU 里**本就可见**。
+
+### 四、发码形状（改后，`.temp/b722_emit2/dump.txt`）
+
+```c
+/* 容器车道：handler 收父实例 */
+static void vb6_UcBar_evtThunk_ucProbe1_Click(void* handler, int32_t a0) {
+  vb6_UcBar_ucProbe1_Click((vb6_cls_UcBar*)handler, a0);
+}
+vb6_cls_UcProbe* __kid722 = (vb6_cls_UcProbe*)vb6_UC_InstanceOf(vb6_hwnd_ucProbe1);
+if (!__kid722->events) __kid722->events = (vb6_events_UcProbe*)vb6_Alloc(sizeof(vb6_events_UcProbe));
+__kid722->eventsOwned = __kid722->events;
+__kid722->events->handler = (void*)me;
+__kid722->events->onClick = (vb6_evt_UcProbe_Click_cb)vb6_UcBar_evtThunk_ucProbe1_Click;
+
+/* 窗体车道：逐字未变（本刀只补 .ctl 那一份） */
+static void vb6_Form1_evtThunk_ucProbe1_Click(void* handler, int32_t a0) {
+  vb6_Form1_ucProbe1_Click(a0);
+}
+static vb6_events_UcProbe _sink_ucProbe1;
+```
+
+### 五、夹具与双架构（`tests/b722_uc_input/`，9 文件 / 15 格）
+
+四臂：主窗对照 / UC 内部报的 hwnd / 真实 UC 宿主窗 / **孙辈臂**（子 UC 嵌在父 UC 里）。
+
+- 改前：**前三臂全通**而孙辈臂 `BARHITS=0`、`B722-BAR-IN` 从不出现。子控件名与处理器
+  大小写完全一致 ⇒ **不是 b675 那类拼写问题**。
+- 改后孙辈链完整：
+  `MOUSE-RAISE → SUPPORT-IN → UC-IN → BAR-IN → FORM-BARCLICK n=1 → BAR-OUT → UC-OUT → SUPPORT-OUT → MOUSE-RAISED`
+- 前三臂读数：`FORMHITS=1 / CHAIN0=0 / UCHITS=1 / CHAIN1=1 / SETSUBREAL=1 / REALHITS=1 / CHAIN2=2 / EQ=1`
+- x64/x86 **双架构全绿**，stdout 逐字一致（除 hwnd/ptr）。
+- **指针档一律 `LongPtr`**（用户指定，与 b690 `Mod690.bas:15-21` 同口径）：六个 Declare、
+  `SubclassProc` 签名、`Attach`/`Register*`/`ClsOf`/`SendClick` 形参、`g_UcHwnd`、Main 两处局部。
+  `ISubclass.cls` / `clsHook.cls` 仍 `Long`（b690 亦然）。
+- 多枚同型 UC 会互相覆盖模块级读数与钩子 ⇒ `g_UcHwnd` 加「首次为准」守卫、钩子每枚各留一份保活。
+- 数组元素当 `As ISubclass` 实参 C3 还没接（C2223/C2198），夹具用两个标量
+  `m_UcHookA/m_UcHookB` 绕过 —— **另立刀，不属 b722**。
+
+### 六、去修复版变红 + 邻近档回归（均实测）
+
+- **去修复版双架构各自变红**：临时在 `emitKidAttach722` 首行加
+  `if (getenv("C3_LESION_B722")) return;`，同一份二进制带 env 编译 ⇒
+  `BARHITS=0`、`BAR-IN` / `FORM-BARCLICK` 缺席，而**前三臂仍全绿**（lesion 精确落在本刀那一块）。
+  开关已撤净并 grep 确认无残留，编译器已重编。
+- **邻近档回归 26/26 全绿，`REG_FAIL=0`**：
+  b675evt / b690 / b697 / b717 / b718conv / b718q / b303 / b304 / modal / b719 / b720 / b721 / b722 × 双架构。
+  其中 b675evt（窗体 WithEvents + UC thunk）、b697（`.ctl` 孙辈设计面）、modal（12 格）
+  三档直接压在本刀改动的相邻面上。
+- `run_tests.ps1` 登记：`Test-Vbp` 双架构两例（15 针）+ `Test-EmitcShape` 8 针，
+  其中 **2 针专门钉住窗体车道逐字不动**。
+
+### 七、本轮踩到的工程坑（已记，避免重犯）
+
+- **本机构建**：`cmake --build .build --target C3` 错，ninja 目标名是小写 **`c3`**；
+  直接 `cmake --build` 会因**没有 MSVC env** 报 `C1083 无法打开包括文件 string/windows.h`；
+  `cmd /c scripts\build.bat` 在本会话里批处理解析被搞坏（大量 "not recognized"），不可用。
+  可用方案 `.temp/b722_mk.ps1`：手写灌 `INCLUDE/LIB/PATH/VCINSTALLDIR/VSCMD_ARG_TGT_ARCH`
+  后 `cmake --build .build --target c3`（`scripts/c3_build.ps1` 的
+  `${env:ProgramFiles(x86)}` 在本会话取到 null，vswhere 那条走不通）。
+- **看发码**：`--emit-c` 把所有模块的 .h/.c **拼在 stdout**（不落 .c 文件），
+  `--output-dir` 只留 exe/map。要按 `^// Generated by` 分段。
+- `emitDesignerControlDecls` 在 `cgen_base_generate_decl_pass.inc:46` 调用，**早于**
+  过程前向声明（step 7，:93-145）⇒ 在此调 `prepareEventHandlerProc` 能影响
+  `makeProcSignature`，与窗体车道（:40）同一前提。两个 helper 都要 `Module&`
+  （`cgen_decl_proc.cpp:609/641`）⇒ 本轮给 `emitDesignerControlDecls` **加了一枚 `Module&` 形参**。
+
+### 八、PD 冒烟验收：**取得**（对话框关掉了，PD 前进到主窗创建）
+
+冒烟 **`48221590058` = success**（probe `44a1f0f4`，几何法认 cmdOK）。关键读数：
+
+| 读数 | b721 那一跑 | 本刀 |
+|---|---|---|
+| `PD_BUTTONS` | 2 | 2 |
+| `CLICK_OK` | 有 | `hwnd=66296 client=46,17` |
+| `DIALOG_STILL_VISIBLE` | **True** | **False** |
+| `DIALOG_ANSWERED` | True（语义含混） | True |
+| 前进位置 | 停在对话框 | `FormMain` 创建（pdStatusBar / pdCanvas / pdCanvasView / pdScrollBar）+ 主题加载完成 |
+
+stdout 实证：`pdTheme reported: successfully loaded theme file: Default_Dark.xml`、
+`Interface.ApplyThemeAndTranslations updated dialog_UITheme`。
+⇒ **b721 §八 那两个待验疑点改判**：合成输入确实进了 PD 的窗口过程，断的是再往里一跳。
+
+**新阻塞（b723 候选，本刀不扩范围）**：`EXIT_CODE=-1073740771`（`0xC000041D`），
+`c3_crash.txt` 记 `code=0x80000026 addr=00000000`。用随件 `PhotoDemon.map` 把栈逐帧符号化：
+
+```
+main → PDMain_Main → form_hwnd_FormMain → form_load_FormMain → LoadForm
+  → form_wndproc_FormMain → FormMain_Form_Load → Dialogs_PromptUITheme
+  → dialog_UITheme_ShowDialog (+0x7C8) → lj_return (+0x0) → vb6_crashFilter
+```
+
+即 **ShowDialog 已经返回**（b721+b722 生效），崩在**返回路径**上。这正是账 §56.71 记过的形态
+（`vb6rtl.c:1313-1318`）：`On Error Resume Next` 的 longjmp 目标指向**已失效的栈帧**
+（某条返回路径漏了 `vb6_RestoreErrState`），longjmp 跨越窗口回调边界 ⇒ MSVC 展开抛
+`STATUS_LONGJUMP(0x80000026)`，内核再包成 `0xC000041D`。下一刀取证入口：开 `C3_ERR_TRACE=1`
+拿 raise 号 / jmp 目标 / 栈深差（`vb6rtl.c:1319-1333` 已有现成探针，只看不动行为）。
+
+### 九、提交链与 GA 读数
+
+- 代码提交 **`b75f9e61`**（15 文件，762 insertions / 118 deletions，含独占行 `[bless-emit]`），双推 origin + github。
+- **基线登记 `368f3a0f`**（形状门自交，2 增 1 改）：既有语料只 `tests/ucTreeView/Proyecto1.vbp`
+  一枚漂移（+2872 bytes）。**归因坐实**：`ucTreeViewPlus.ctl:22/42` 有两枚工程 UC 子控件
+  （`Proyecto1.ucScrollbar ucScrollbar1/2`），且 `:1354/:1361/:1365/:1370` 写了 `_Change`/`_Scroll`
+  处理器 —— 正是本刀新接上的那一跳（**顺带修好该语料的滚动条事件**）。另 2 增为本刀新夹具。
+  本机 `check_manifest_coverage` 复算绿：`inputs=1332 [.vbp=555 .bas=777], registered=1332, sets equal`。
+- **首跑 CI `48220943586` 两红**（`Tests compile #1/#2`），均**不是产品缺陷**：
+  - `[STATIC] event_param_abi_authority` 四格按**旧站点**计数而红：本刀把 prelude 那两问
+    （`eventParamByAddress` / `eventParamCDecl`）收进共用主人，于是 `cgen_com_events.cpp` 2→3 / 1→2、
+    prelude 1→0 / 1→0。这不是形状分家，恰恰是**更收一处**。处置：哨兵期望改成新站点，
+    并把「prelude 不许自己再问/再拼」**钉成 0**（从「必须有一枚」翻成「不许有」，判别力不降反升）。
+  - `[STATIC] manifest_coverage`：基线待登记（已由 `368f3a0f` 收掉）。
+- 哨兵同步提交 **`3b9832a9`** 双推 ⇒ CI `48223375121` 的 `Tests (compile #2)` **仍红**：
+  第二枚哨兵 `[STATIC] uc_array_event_sites` 三条同因（E3 thunk 定义 / E5 `mapTypeRef(&tyRefPre)` /
+  E5 `SimpleTypeRef tyRefPre(` 都从 prelude 搬进了共用主人 `:742/:744/:781`）。
+  处置同上：prelude 钉 0 + 共用主人钉 1，总数仍是 1，`kTypeMapPre` 禁令同时覆盖新家。
+  本机复跑该哨兵 PASS、compile 分片 2 全量 **PASS=79 FAIL=0**。
+- 哨兵同步(二) **`2851a23e`** 双推 ⇒ CI **`48225772423` = success，23/23 全绿**。
+  b722 三例逐例 PASS：`[VBP] b722_uc_input`、`[VBP] b722_uc_input_x86`、
+  `[EMITC-SHAPE] b722_uc_input_shape`。
+- probe 分支 cherry-pick **`44a1f0f4`**；冒烟需**手动 dispatch**
+  （`pd_smoke.yml` 只跟自身文件变动或 `workflow_dispatch`，不跟 probe 的普通 push）。
+
+### 十、本刀状态与挂账
+
+**已闭环**：修复 + 夹具 15 格 + 双架构全绿 + 去修复版双架构变红 + 邻近档 26/26 +
+基线登记 `368f3a0f` + 哨兵同步 `3b9832a9` / `2851a23e` + HEAD CI `48225772423` **23/23** +
+**PD 冒烟取得端到端验收**（对话框关掉、前进到主窗）。
+
+挂账（沿袭，未修）：
+- probe 分支 `[C3_DBG_B720]` / `[C3_DBG_B718]` 语料探针未回退
+  （在 `tests/photodemon/Modules/VB_Hacks.bas` 与 `Modules/Toolboxes.bas`，**不是编译器源码**）。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op
+  （`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。另立刀。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- **新增（本轮）**：数组元素当接口实参的 C2223/C2198（夹具已用标量绕过）。
+- **新增（本轮）**：`.ctl` 设计面里 **VB.Frame/PictureBox 等非工程 UC 容器下的孙辈仍无递归创建**
+  （b697 既有边界，本刀刻意不动）。
+- **新增（本轮，b723 候选）**：ShowDialog 返回路径上的 longjmp 失效帧（`0x80000026` → `0xC000041D`），
+  栈已符号化到 `lj_return`，取证入口 `C3_ERR_TRACE=1`。见 §八。
 
 > AI生成
