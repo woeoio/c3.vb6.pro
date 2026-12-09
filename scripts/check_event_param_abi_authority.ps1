@@ -14,10 +14,14 @@
 #
 # 规则（改坏了会红）：
 #   R1 唯一主人 src/common/event_param_abi.hpp: 两枚 inline 出口各恰好一枚。
-#   R2 问「按不按地址」的只有三站 (语义层填表 1 + emitEventSink/RaiseEvent 2 + UC prelude 1);
+#   R2 问「按不按地址」的只有三站 (语义层填表 1 + cgen_com_events.cpp 3);
 #      模块级那两站包装器**不许自己再问** —— 它们读 Symbol::eventParamByAddr 那张表。
+#      b722 起 UC prelude 那一问搬进 cgen_com_events.cpp 的 parseUcPublicEvents,
+#      窗体车道与 `.ctl` 容器车道**共用同一站** ⇒ prelude 自己不许再问 (钉 0)。
 #   R3 写形参声明文本的四处 (typedef / thunk / 模块级包装声明 / 模块级包装实现) 各一枚,
 #      且都走 eventParamCDecl —— 谁再手拼一遍 "wType + \" \" + name" 就是形状分家。
+#      b722 起 thunk 那一枚搬进 emitUcEventThunk (与 typedef 同住 cgen_com_events.cpp),
+#      故该文件 2 枚、prelude 0 枚。
 #   R4 那张表: 声明 1 处 + 语义层填 1 处 + 跨模块复制 1 处 (复制漏了 = 包装站永远读不到答案)。
 #   R5 三处发形参表的站点里 `pi.isByVal = true;` 必须为 0, `pi.isByVal = !byAddr256;` 各 1;
 #      模块级包装里 Fix 084k 那枚类形参临时地址只许挂在**按值那一臂**。
@@ -70,14 +74,14 @@ Expect 'R1 eventParamCDecl'     (Count-Pattern $hdr 'inline std::string eventPar
 
 # R2 —— 谁问「按不按地址」
 Expect 'R2 语义层填表'   (Count-Pattern $sem 'eventParamByAddress\(') 1 '整工程只算这一次'
-Expect 'R2 COM 事件两站' (Count-Pattern $cev 'eventParamByAddress\(') 2 'emitEventSink 的 typedef + visit(RaiseEventStmt) 的实参位'
-Expect 'R2 UC prelude'   (Count-Pattern $pre 'eventParamByAddress\(') 1 'thunk 那一站 (声明从 .ctl 文本里切)'
+Expect 'R2 COM 事件三站' (Count-Pattern $cev 'eventParamByAddress\(') 3 'emitEventSink 的 typedef + visit(RaiseEventStmt) 的实参位 + parseUcPublicEvents (b722 起两车道共用)'
+Expect 'R2 UC prelude 不自行再问' (Count-Pattern $pre 'eventParamByAddress\(') 0 'b722: thunk 那一站搬进共用主人 parseUcPublicEvents, prelude 只调不问'
 Expect 'R2 模块级实现不自行再问' (Count-Pattern $bod 'eventParamByAddress\(') 0 '读 Symbol::eventParamByAddr 那张表'
 Expect 'R2 模块级声明不自行再问' (Count-Pattern $dcl 'eventParamByAddress\(') 0 '读同一张表 —— 声明与定义不同形就是 C2371/C2143'
 
 # R3 —— 谁写形参声明文本
-Expect 'R3 typedef'   (Count-Pattern $cev 'eventParamCDecl\(') 1 '回调 typedef 那一处'
-Expect 'R3 thunk'     (Count-Pattern $pre 'eventParamCDecl\(') 1 '窗体 thunk 那一处'
+Expect 'R3 typedef+thunk' (Count-Pattern $cev 'eventParamCDecl\(') 2 '回调 typedef 一处 + emitUcEventThunk 一处 (b722 起窗体/容器两车道同一发射口)'
+Expect 'R3 prelude 不自行拼' (Count-Pattern $pre 'eventParamCDecl\(') 0 'b722: 窗体 thunk 那一枚已并入 emitUcEventThunk'
 Expect 'R3 模块级声明' (Count-Pattern $dcl 'eventParamCDecl\(') 1 '.h 前向声明那一处'
 Expect 'R3 模块级实现' (Count-Pattern $bod 'eventParamCDecl\(') 1 '.c 定义那一处'
 
