@@ -938,8 +938,11 @@ typedef struct vb6_ErrFrame {
     // b725 (b723/b724 续): **帧号 + 压栈时的栈指针**。
     //   · id: 每一格一个递增号 ⇒ 台账里能指名「弹错格」弹的是哪一格、
     //     它是哪一次压进去的（老格子还是本过程自己那一格）。
-    //   · sp: 压这一格时的栈指针 ⇒ 与落点帧的 saved RSP 一比,
-    //     能判这格是不是「比落点更深」(= 被 longjmp 跨过去的那几格)。
+    //   · sp: **压这一格时**的栈指针（_AddressOfReturnAddress() ≈ 调用 SaveErrState
+    //     那一刻的 SP）⇒ 与落点帧的 saved RSP 一比, 能判这格是不是「比落点更深」
+    //     (= 被 longjmp 跨过去的那几格)。
+    //     注: 它是**近似值** —— 同一调用点的兄弟调用会取到同一个值 ⇒ 不能当唯一钥匙
+    //       （候选「按 SP 认领自己那一格」因此不成立）。
     uint32_t id;
     ULONG_PTR sp;
 } vb6_ErrFrame;
@@ -978,15 +981,23 @@ static void vb6_err_jmp_info(void* jb, unsigned long long* eip, unsigned long lo
     *eip = e; *sp = s;
 }
 
-// b725: 台账一行。eip = 这一格装的那枚帧的 saved RIP (可对 .map 符号化 ⇒
-// 「这一格是哪个过程压的」一眼可见); sp = 压这一格时的栈指针。
+// b725: 台账一行。**三个 SP 别混**:
+//   eip / sp = 这一格**所装那枚帧**的 saved RIP / saved RSP (从那枚 jmp_buf 里读的)
+//              ⇒ sp 是「帧自己的」SP, 拿来跟同一次 raise 的 landing rsp 对比;
+//              eip 可对 .map 符号化 ⇒ 「这一格是哪个过程压的」一眼可见。
+//   push_sp  = **压这一格时**的栈指针 (fr->sp, 取自 _AddressOfReturnAddress(),
+//              ≈ 调用 SaveErrState 那一刻的 SP) ⇒ 拿来判「这一格压的时候栈有多深」。
+//              注: 它是**近似值** —— 同一调用点的兄弟调用会取到同一个值
+//              ⇒ 不能当唯一钥匙用 (候选「按 SP 认领自己那一格」因此不成立)。
+//   global_before / global_after = 抄全局落点 (vb6_error_jmp_ptr) 前后的两个值。
 static void vb6_err_ledger(const char* what, const vb6_ErrFrame* fr, int32_t idx,
                             void* global_before, void* global_after) {
     unsigned long long eip = 0, sp = 0;
     if (!vb6_err_ledger_on()) return;
     vb6_err_jmp_info((void*)fr->jmp_ptr, &eip, &sp);
-    fprintf(stderr, "[C3_ERR_LEDGER] %s id=%u idx=%d jmp=%p eip=0x%llx sp=0x%llx global_before=%p global_after=%p\n",
+    fprintf(stderr, "[C3_ERR_LEDGER] %s id=%u idx=%d jmp=%p eip=0x%llx sp=0x%llx push_sp=0x%llx global_before=%p global_after=%p\n",
             what, (unsigned)fr->id, (int)idx, (void*)fr->jmp_ptr, eip, sp,
+            (unsigned long long)fr->sp,
             (void*)global_before, (void*)global_after);
     fflush(stderr);
 }
