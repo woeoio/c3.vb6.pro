@@ -11675,4 +11675,109 @@ trace 读数（`C3_ERR_TRACE=1`）：`host_landing begin top=0` → `host_landin
 
 ---
 
+## 第三十二刀 b733：宿主模型补齐 5 个窗体标准属性（**晚绑定**）—— ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth 不再抛 438（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `38f99d5a`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §八）。
+> 证据：GA dev push run `48411708192`；PD 冒烟 run `48411782116`（分支 `probe/pd-smoke-b733`，tip `0f7954e9`，**不带**登记记号）。
+
+### 一、这一刀接的是哪一条挂账
+**b727 §八 亲手挂下的那一条**，b732 §九 原样带过：
+
+> **宿主模型还缺 5 个窗体标准属性**（本刀只补有硬证据的那一个）：`scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth` —— 与 `kFormPseudoRows` 的 formOnly 段逐行对过。**这五个晚绑定读一样会抛 438 ⇒ 同一族的崩随时可能再出现**，清单已备好。
+
+b727 当时补的是 `WindowState` 一枚（PD 那一崩的触发器），顺手写下这 5 枚。**b732 之后 438 不再直接杀死宿主进程**（交回宿主让应用继续，见 b732 §二），但**功能仍然缺** —— 读到的是 438 而不是那个数。本刀把**功能本身**补上。
+
+硬证据不是推的：b728 探针在 **PD 现场**读到 `[C3_HOST_438 #1] site=GetProp name="ScaleLeft" obj=… isWin=1 cls=VB6_Form_Form2`。
+
+**顺带撤掉 b732 §九 的一条挂账**：那条写「MDI 泵与 COM 服务器泵未装落点 …… MDI 泵（`vb6forms_ctrlarr.c` 的 `vb6_MDIMessageLoop`）可以照本刀补一枚」。本刀动手前先查了：**`vb6_MDIMessageLoop` 全仓无人调用** —— `git grep` 只命中它的声明（`vb6forms_mdi.h:52`）与定义（`vb6forms_ctrlarr.c:669`）两处，**没有任何调用方**（MDI 工程走的也是主泵 `vb6_MessageLoop`）⇒ 给它补落点是**补在一个死函数上**，零实际价值。⇒ **该条撤销**（本刀不补 MDI 泵）。
+
+### 二、这一刀之前，那 5 枚**本来就在** —— 缺的只是宿主模型那一层
+| 层 | 状态 |
+|---|---|
+| RTL 实现 | **全都在**：`vb6_GetScaleLeft` / `vb6_GetScaleTop`（`vb6forms_widget.c`）、`vb6_Get/SetCurrentX/Y`（`vb6forms_widget_prop.c`，按 HWND 存 `VB6_CurrentX/Y`）、`vb6_Form_DrawGet/SetWidth`（`vb6forms_draw.c`） |
+| 发码侧 | **早就在**：`src/common/form_pseudo.hpp` 的 `kFormPseudoRows` 那 5 行（formOnly 段）⇒ **强类型**的读（`Me.ScaleLeft`）一直答得对 |
+| **宿主模型三门** | **一个都没有** ⇒ 晚绑定读落到末尾 `vb6_ho_report438` ⇒ 抛 VB6 原生 438 |
+
+实测（改前）：三门全文 grep 这 5 个名字 = **0 处**（`uc_hostmodel_getprop.inc` / `uc_hostmodel_setprop.inc` / `uc_hostmodel_call.inc`）。
+
+⇒ 这一刀**不是**「补实现」，是**把已有的实现接到晚绑定那一路上**（与 b727 的 `WindowState` 同一形状）。
+
+### 三、改法（三门各接 + 一枚新助手）
+1. **读侧 getprop 门**（`site=GetProp` 那一门）：5 臂。
+2. **读侧 call 门**（`As Object` 接收者走的那一门）：5 臂（零参 + `IsWindow` 形状，照 b727 `WindowState` 那一臂）。
+3. **写侧 setprop 门**：3 臂（`CurrentX` / `CurrentY` / `DrawWidth`）。以前宿主模型的写侧不认这些名字 ⇒ 晚绑定写**静默被忽略**（写侧的未知属性本来就不报 438）⇒ 笔位 / 线宽压根没落下去。
+4. **新助手** `vb6_ho_setVariantSingle`（VT_R4，见 §四）+ 声明（`vb6forms_uc_internal.h`）+ 定义（`uc_hostmodel.c`）。
+5. `uc_hostmodel.c` 补 `#include "vb6forms_draw.h"` —— `vb6_Form_DrawGet/SetWidth` 的声明在那儿（不放 ⇒ C2065）。
+
+**口径一（权威）**：读侧用的**读函数**与发码侧 `kFormPseudoRows` 那 5 行的 `readFn` **逐字一致** ⇒ 宿主模型不另摆一套实现（仓里「一个事实一个答复」的纪律）。新门把这一层钉死：门里**从表里解析** `readFn`，不抄第二份。
+
+**口径二（只读边界）**：`ScaleLeft` / `ScaleTop` **写侧刻意不接** —— 见 §五。
+
+### 四、型别：为什么 `CurrentX` / `CurrentY` 必须答 **Single**
+- 强类型那一路 `vb6_GetCurrentX` 的 RTL 出口是 **`float`** ⇒ 强类型侧是 **Single**。
+- 晚绑定若答 Long ⇒ **同一个事实两个答复**（`TypeName` 答 `"Long"` vs `"Single"`，字符串拼接也不同）。
+- 宿主模型原本的档位助手只有 Long / Bool / LongPtr / BSTR / Double / Object / Empty —— **没有 Single 档** ⇒ 本刀补一枚 `vb6_ho_setVariantSingle`（`vt = vb6_vtSingle`，即 VT_R4）。
+- **不是照抄 `ScaleWidth` 的 Long**：`ScaleWidth` / `ScaleHeight` 在宿主模型里答 Long，是因为它们的 RTL 出口**本来就是 int32_t**。本刀按**各自 RTL 出口的类型**分档：三个 int32_t 出口答 Long，两个 float 出口答 Single。
+- 这枚助手本身也钉进门（声明 / 定义 / 型别档三头）。
+
+### 五、只读属性：`ScaleLeft` / `ScaleTop` 写侧**刻意不接**
+- VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改）。
+- RTL 侧也确实**没有** setter ⇒ 写侧不摆一个假的 setter。
+- 账 #305 记过这个区别：**「没接」与「接错」症状不同** —— 接错会伪造出一个能读回来的数，那是更难查的一类坏法。
+- ⇒ 门 R4 钉死：写侧出现 `ScaleLeft` / `ScaleTop` ⇒ 判红。
+
+### 六、本机取证（A/B + 五个形状；`.temp/b733/`，不入库）
+夹具 `tests/b733_form_props/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleLeft` / `ScaleTop` 的真值是 **10 / 20**（不是「恒 0」那种测不出差别的读数）；强类型那一路的读数作对照；写侧三枚写完立刻读回。
+
+| 档 | 退出码 | stdout | stderr |
+|---|---|---|---|
+| **旧档**（改前的 RTL） | 0 | **13 个值 needle 缺失**（只剩 `STRONG-*` 五格 + 三个标记行 + `DONE`） | `[C3_HOST_438 #N] site=Call name="ScaleLeft"` ×3、`[C3_HOST_MEMBER_MISS #1] site=SetProp name="CurrentX"` |
+| **新档** | 0 | **26 格逐格命中** | 空 |
+
+**一条诚实的读数**：实测**四个晚绑定形状全部落 `Call` 站**（窗体模块内的局部变量、`ByVal f As Form`、`ByVal o As Object`、已知类型的 PictureBox，stderr 读数一律 `site=Call`）⇒ **GetProp 那一臂本刀没有运行时证据**，它是**防御性**的一臂（b727 的 `WindowState` 同款：两个门都答，少答一个就换一个写法又 438）。CI 里由静态门钉住它的存在与权威一致性。
+
+> **顺带一条值得记的观察**：b728 那枚探针在**当时的**构建上记的是 `site=GetProp`，而今天同样的形状落 `site=Call` ⇒ **晚绑定成员读的路由在 b728 之后变过**。这恰恰说明 b727 那条「两个门都得答」不是洁癖 —— 路由会变，**两个门都答才不依赖路由**。
+
+**夹具的一个设计决定**：Timer 外面套 `On Error Resume Next` ⇒ 改前那一档**干净退出**而不是挂住等超时 —— 回归测试要**红**，不要**挂**（不兜的话，改前那一档的 438 会被 b732 的宿主落点接住 ⇒ 流程走不到 `Unload` ⇒ 进程永驻 ⇒ CI 上表现为超时而不是失败）。
+
+### 七、静态门
+- **新门** `scripts/check_host_form_props.ps1`（R1..R6，pwsh 与 **PS 5.1** 双跑通）：
+  - **R1** 读侧 getprop 门 5 个名字逐个有臂，且臂里调用的读函数与 `kFormPseudoRows` 那 5 行**逐字一致**；
+  - **R2** 读侧 call 门同样 5 个名字逐个有臂（零参 + `IsWindow`）；
+  - **R3** 写侧 3 枚有臂，写的函数在 RTL 头里真有其人；
+  - **R4** 写侧**不许**出现 `ScaleLeft` / `ScaleTop`；
+  - **R5** 型别：`CurrentX` / `CurrentY` 读侧必须走 Single 档，其余三枚走 Long 档；
+  - **R6** `vb6_ho_setVariantSingle` 有声明、有定义、型别档是 `vb6_vtSingle`，且 `uc_hostmodel.c` 带着 `vb6forms_draw.h`。
+- **负控 8 个**（副本树逐个改坏 ⇒ 哨兵逐个红）：① 读侧删掉一臂 ② call 门删掉一臂 ③ 写侧给只读的 `ScaleLeft` 接一臂 ④ 读侧 `CurrentX` 误用 Long 档 ⑤ call 门把权威函数换成别的 ⑥ 删掉 Single 档助手的定义 ⑦ 删掉 `vb6forms_draw.h` 的 include ⑧ 删掉 Single 档助手的声明；全部还原后正控绿。
+  - **负控里踩到一个真 bug**：第一版门取「臂文本」时多带了 3 行 ⇒ **相邻臂**的权威函数与档位助手被吞进来 ⇒ 「这一臂用错了档」会被邻臂顶住而**假绿**（负控 ④ 没红）⇒ 收紧成「单行臂只取那一行，多行臂连到第一个 `}` 为止」后 ④ 才红。**这一条也说明「负控才钉得住判据」不是空话。**
+- **既有门 11 道全绿**：`check_host_form_props`（新）、`check_form_draw_state`、`check_form_pseudo_table`、`check_scalemode_writers`、`check_uc_scale_units`、`check_host_pseudo_table`、`check_com_latebind_guard`、`check_manifest_coverage`（inputs=1338 / registered=1338，集合相等）、`check_vbp_fixture_census`、`check_static_sentinel_registration`（155 道全登记）、`check_rtl_embedded`（138 份 RCDATA 逐字节一致）。
+- **清单登记**：新夹具两行（`tests/b733_form_props/{b733.vbp,ModB733.bas}`）⇒ 数据行 **1338**（`.vbp=557 .bas=781`）。本刀**纯 RTL ⇒ 零发码改动** ⇒ 存量 1336 行**逐字相同**。
+  - 另核过一件会咬人的事：夹具在本地是 **LF**、CI 检出是 **CRLF** ⇒ 若发码把源码文本原样带进产物，两边的 sha256 就会不同 ⇒ 实测**两版发码产物逐字一致**（LF 版与 CRLF 版的 sha256/ascii256/bytes 全同）⇒ 登记值对得上。
+
+### 八、GA 读数
+- **dev push**：run **`48411708192`** = **23/23 全绿**（Build C3.exe / Emit manifest (shape oracle) / Baseline (M1) / Tests：compile×2、bas×2、vbp×12、asm、syntax、smoke、gui —— 全部 `success`）。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1453 inputs=1338 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀纯 RTL ⇒ 零发码改动；存量 1336 行**逐字相同**，本机登记的新夹具那 2 行与 CI 14.51 算出的**逐字一致** ⇒ 这一格是「新增 0」而不是「仅编码差未动」）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **dev 仍停在 `38f99d5a`**（三方同点 ⇒ 文档提交不必等回推）。
+- **PD 冒烟**：run **`48411782116`**（分支 `probe/pd-smoke-b733`，tip `0f7954e9`，**不带**登记记号）= **success**；读数 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0`，另有 `DIALOG_ANSWERED=True / DIALOG_CHILDREN=12 / PD_BUTTONS=2 / KILLED=taskkill /T /F`。
+  - 与 b732 基线（run `48402353758`）两份 `pd_smoke.meta` **逐行 diff**：除 `SMOKE_PID` 与 `STDERR_BYTES`（2263868 vs 2269161，trace 噪声字节数）外，只剩两处**时序 / 句柄抖动** —— 首启 `dialog_UITheme` 出现时刻 **6s（b733）vs 3s（b732）**、`CLICK_OK` 的 `hwnd` 值不同；**窗口数 / 对话框数 / 应答结果逐字一致** ⇒ **基线读数不变**。
+
+### 九、口径与挂账
+**口径（别过度宣称）**
+- 本刀证明的是：**这 5 个窗体标准属性的晚绑定读（以及 3 个的晚绑定写）不再抛 438**，读数与强类型那一路一致。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- **GetProp 那一臂没有运行时证据**（§六）—— 它是防御性的一臂。
+- 本机取证是**合成**场景（自制的夹具 + 自设的用户坐标系），**不是**在 PD 现场复现出来的；PD 现场那一枚 438 的读数来自 b728 的探针存档。
+
+**挂账（沿袭 + 新增 + 撤销）**
+- **PD 那一崩的机制**：仍未宣称。
+- **宿主模型**仍缺窗体标准属性：~~`scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`~~ ⇒ **本刀补齐** ⇒ 这条**结清**。
+  - 留一条**更小的**：宿主模型**晚绑定**这一层对 `ScaleWidth` / `ScaleHeight` 答的是 Long，而 VB6 里它们是 Single ⇒ 与本刀 §四 同一族的「一个事实两个答复」还剩这一处（**既有**行为，本刀未动）。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **长跳转出事件处理器的脏状态**：沿袭 b732 §九 的自查清单。
+- **MDI 泵未装落点** ⇒ **撤销**（`vb6_MDIMessageLoop` 是死代码，全仓无人调用；见 §一）。
+- **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
+- **新增一条自查**：宿主模型三门每加一枚属性，都要问「发码侧那一路的权威在哪、型别是哪个」⇒ 本刀的 R1 / R5 两条就是它的机械化形式。
+
+---
+
 > AI生成
