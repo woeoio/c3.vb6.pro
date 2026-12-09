@@ -10192,4 +10192,176 @@ main → PDMain_Main → form_hwnd_FormMain → form_load_FormMain → LoadForm
 - **新增（本轮，b723 候选）**：ShowDialog 返回路径上的 longjmp 失效帧（`0x80000026` → `0xC000041D`），
   栈已符号化到 `lj_return`，取证入口 `C3_ERR_TRACE=1`。见 §八。
 
+## 第二十二刀 b723：错误栈错位一格 ⇒ 死帧 longjmp（修掉一族）+ PD 那一崩仍未闭环
+
+### 一、这一刀接的是哪件事
+
+上一刀（b722）交接文档 §5.1 立的 **b723 候选**：「PD 崩在 `ShowDialog` 的返回路径上
+（`EXIT_CODE=0xC000041D`，`c3_crash.txt` 记 `code=0x80000026 addr=00000000`），
+下一刀取证入口：开 `C3_ERR_TRACE=1` 拿 raise 号 / jmp 目标 / 栈深差，
+把失效帧定位到**具体哪条返回路径**，再定修法。」
+
+本刀按这个口径走完取证与定位，**修掉了一族真缺陷**，但**PD 那一崩没有闭环** —— 见 §六。
+
+### 二、上一刀交接文档里的三处读数要改判
+
+1. **符号化链少了一层**。b722 §八 记的链是
+   `… → Dialogs_PromptUITheme → dialog_UITheme_ShowDialog (+0x7C8) → lj_return (+0x0) → vb6_crashFilter`。
+   本刀用随件 `PhotoDemon.map` 复核（自写 PE 解析 + map 二分定位，脚本 `.temp/b723_pe.ps1`）：
+   `ShowDialog+0x7C8` 处那条指令是 `call _vb6_Interface_ShowPDDialog`（目标 RVA `0x50F880`），
+   而 `_lj_return` 出自 `libvcruntime:longjmp.obj`（RVA `0xA5ADC2`）。
+   ⇒ 真正出事的那一层是 **`Interface.ShowPDDialog`**（`Interface.bas:1166`，带
+   `On Error GoTo ShowPDDialogError`）；文档那一层是 longjmp 失败后**栈被展开掉一帧**造成的错觉。
+   （换算口径：`PhotoDemon.exe` 开着 ASLR，崩在 RVA ↔ map 只能用「abs − 首选基址 `0x400000`」，
+   拿工作区实际基址去减会落到资源段。）
+2. **取证入口等于没有**。冒烟脚本 `scripts/pd_smoke_probe.ps1:42` **早就开着** `C3_ERR_TRACE=1`；
+   而 run `48221590058` 的 stderr（495052 字节；本机 `.temp/b722_smoke/pd_smoke.err`
+   与 GA 下载件 SHA256 相同 = `703A3AEC…9D389`）里 **零条** `[C3_ERR_TRACE]`。
+   原因：`vb6rtl.c` 的探针原先**只在 `vb6_ErrRaise` 一路**，而 PD 实测那次走的是
+   **另一枚 longjmp 出口 `vb6_RaiseError`** ⇒ 探针开着也抓不到现场。
+   ⇒ b723 的第一件事不是「开探针」，而是**给另一路补上探针**（并把两路共用成一处主人）。
+3. **崩前一刻的读数**（stderr 尾部最后一行）：
+   `[C3_HOST_438 #1] site=GetProp name="WindowState" obj=00020220 isWin=1 cls=VB6_Form_dialog_UITheme parent=-`
+   ⇒ 崩前的一次报错是**读宿主对象的 `WindowState` 认不出来**（VB6 的 438）。
+
+### 三、根因（先定位到行）：longjmp 跨过装了帧的中间过程 ⇒ 错误栈错位一格 ⇒ 死帧
+
+机制（本机四层夹具坐实，见 §四）：
+
+1. `On Error GoTo 0` 关掉**本过程**自己的处理器 ⇒ 此后本过程里的错误要往**调用方**的处理器传。
+2. 这一跳 longjmp **跨过了**装了帧的中间过程 ⇒ 中间过程在错误栈（`vb6_err_stack`）里
+   压过的那一格**没人弹**（它的出口被 longjmp 跳过了）。
+3. 落点过程退出时 `vb6_RestoreErrState()` 弹的是**栈顶那一格**（= 被跳过的中间过程压的那格），
+   而不是它自己那一格 ⇒ **错一格**。
+4. 于是全局 `vb6_error_jmp_ptr` 停在**落点过程自己那枚已失效的** `vb6_local_err_jmp` 上。
+5. 之后任何一次报错都 longjmp 进那枚死帧 ⇒ MSVC 抛 `STATUS_LONGJUMP(0x80000026)`
+   ⇒ 内核包成 `0xC000041D` ⇒ 崩在**看起来毫不相干**的地方。
+
+探针读数（本机复现，`C3_ERR_TRACE=1`）：
+
+```
+[C3_ERR_TRACE] raise=5 jmp=000000C5F7EFF580 here=000000C5F7EFF3F0 delta=400  set=1 act=1 top=3 site=vb6_ErrRaise
+[C3_ERR_TRACE]   frame[0] jmp=0000000000000000 act=0 next=0
+[C3_ERR_TRACE]   frame[1] jmp=000000C5F7EFF6E0 act=1 next=0      ← 外层那一格（活）
+[C3_ERR_TRACE]   frame[2] jmp=000000C5F7EFF580 act=1 next=0      ← 栈顶那一格 = 落点那枚帧
+[C3_ERR_TRACE] raise=7 jmp=000000C5F7EFF580 here=000000C5F7EFF5B0 delta=-48  set=1 act=1 top=2 site=vb6_ErrRaise
+```
+
+第二次报错时 `top` 从 3 变 2（中间过程那一格被落点过程**弹错了一格**），
+而落点 `jmp` 仍是同一枚 ⇒ `delta` 由 `+400` 变 `-48`：**落点那枚帧在当前栈深之下**
+⇒ 它的主人早已返回 ⇒ **死帧**。
+
+PD 语料里这一族形态的落点（与上面三处读数一一对上）：
+
+| 位置 | 作用 |
+|---|---|
+| `Interface.bas:1611` | `ApplyThemeAndTranslations`（b722 冒烟 stdout 里出现过这句） |
+| `Interface.bas:1637` | `On Error GoTo ControlIsNotPD` ⇒ 本过程**装了帧**（错误栈压一格） |
+| `Interface.bas:1680` | `On Error GoTo 0` ⇒ **关掉自己的处理器**（此后错误往外传） |
+| `Interface.bas:1692` | `g_WindowManager.RestoreWindowLocation dstForm` |
+| `pdWindowManager.cls:597/625` | `frmReference.WindowState` ⇒ 宿主模型不认 ⇒ **438**（正是崩前最后一行） |
+
+⇒ 438 从 `ApplyThemeAndTranslations` **往外**传 ⇒ longjmp 跨过它那枚帧 ⇒ 那一格没人弹
+⇒ 调用方退出时弹错一格 ⇒ 全局帧指针停在**已失效**的那枚帧上 ⇒ 下一次报错 longjmp 进死帧。
+
+### 四、本机复现与夹具
+
+新夹具 `tests/b723_errframe_skip.bas`（四层：`Main(On Error)` → `Level1(On Error)` →
+`Level2(On Error GoTo 0)` → `Level3(Err.Raise 5)`），登记进 `tests/run_tests.ps1`（x64 + x86 两例）。
+
+- **修复后**：x64 / x86 双架构全绿，stdout 逐字一致
+  （`B723-A=start` / `B723-MID=5` / `B723-B=level1-returned` / `B723-MAIN=7` / `B723-DONE=1`），
+  退出码 0。第二次错误由 `Main` 自己的处理器接住 —— 与真机 VB6 口径一致。
+- **去修复版**（临时开关，**已撤净**）：两架构各自崩在第二次报错上
+  （x64 `0xC0000005`、x86 `0xC0000029`），**前三针仍绿、后两针缺席** ⇒ lesion 精确。
+
+### 五、修法（RTL 一处主人，不动发码 ⇒ 发码基线逐字不动）
+
+`src/rtl/core/vb6rtl/vb6rtl.c`：
+
+1. 新增 `vb6_err_drop_skipped_frame(target)`：**报错前**看错误栈顶那一格 ——
+   若它存的 jmp 指针**正是**这一跳的落点，说明中间过程被跨过去了 ⇒ 那一格现在弹掉
+   （连它压着的 `resume_next` / `in_handler` 等状态一起丢：那个过程已经不在了，
+   那份状态本就不该再被恢复）。落点过程退出时弹的于是**自己**那一格
+   ⇒ 全局帧指针回到真正活着的祖先帧。
+2. `vb6_ErrRaise` 与 `vb6_RaiseError` **两个 raise 出口共用**同一处探针
+   `vb6_err_trace_raise()`（只看不动行为）与同一处修复；探针多打一个 `site=` 字段。
+
+**为什么不用「给每个过程记栈深」那版**：那版要改发码（过程入口多发一枚深度变量、
+handler 分支多发一句回收）⇒ 1333 份语料的发码基线全变、要做一次大 rebless。
+本刀这版**只在 RTL 里**，靠「栈顶那一格存的指针 = 落点那枚帧」这个判据直接认出被跨过的过程
+⇒ **发码逐字不动**、基线只多新夹具那一行（CI 那份清单的分类：**发码变了 0 / 缺席 0 / 多出 1**）。
+
+### 六、验证读数
+
+| 验证项 | 结果 |
+|---|---|
+| 新夹具（修复后） | x64 / x86 **全绿**，stdout 逐字一致，退出码 0 |
+| 去修复版（lesion） | 双架构各自崩在第二次报错上（x64 `0xC0000005` / x86 `0xC0000029`），**前三针仍绿、后两针缺席** ⇒ lesion 精确 |
+| 邻近档回归 | **32/32，REG_FAIL=0**（b675evt / b690 / b697 / b717 / b718conv / b718q / b303 / b304 / modal / b719 / b720 / b721 / b722 / **b723** / errsem1 / errsem2，各 × 双架构） |
+| 发码基线 | **逐字不动**（本刀只改 RTL）⇒ CI 清单分类「发码变了 0」，只多新夹具那一行；登记后 `inputs=1333 [.vbp=555 .bas=778], registered=1333, sets equal`（K1..K3 绿） |
+| HEAD CI | `48236216077`（head `fb4166e0`）**只红一格**：`[STATIC] manifest_coverage` K1（新夹具未登记，非产品缺陷）—— 两个编译作业共 156 条 `[STATIC]` 读数里 154 条 PASS（150 个不同检查名，唯一失败项就是它），其余 22 个作业全绿（全部用例绿）；基线登记后补跑 `48238342928`（head `bbc162f0`）全绿 |
+| PD 冒烟 | `48236254828` = success（**workflow** 绿），但**PD 仍崩在同一形态**：`EXIT_CODE=-1073740771`（`0xC000041D`）、`c3_crash.txt` 记 `code=0x80000026`，栈形状与 b722 那一跑逐字同（`ShowDialog+0x7C8` → `_lj_return`） |
+
+**PD 这一跑的探针读数（唯一一次 raise）**：
+
+```
+[C3_HOST_438 #1] site=GetProp name="WindowState" obj=00020220 isWin=1 cls=VB6_Form_dialog_UITheme parent=-
+[C3_ERR_TRACE] raise=438 jmp=01B3F454 here=01B3DB7F delta=6357 set=1 act=1 top=4 ret_rva=0x9d9c10 site=vb6_RaiseError
+[C3_ERR_TRACE]   frame[0] jmp=00000000 act=0 next=0
+[C3_ERR_TRACE]   frame[1] jmp=01B3FE60 act=1 next=0
+[C3_ERR_TRACE]   frame[2] jmp=01B3F600 act=1 next=0
+[C3_ERR_TRACE]   frame[3] jmp=01B3F454 act=1 next=0      ← 栈顶那格 = 落点那枚帧（⇒ 本刀的弹格修复确实生效）
+```
+
+⇒ ① 整个 PD 跑里**只有一次 raise**，就是那个 438，且走的正是此前**没有探针**的 `vb6_RaiseError`
+（改判②坐实）；② 弹格修复生效（栈顶那格 = 落点那枚帧 ⇒ 被弹掉）；
+③ 落点那枚帧在 raise 点**上方 6357 字节**（看着像个祖先帧），却仍然抛 `STATUS_LONGJUMP`
+⇒ **PD 那一崩不是「错位一格」这一族**（至少不只是），而是另一处形态。
+
+### 七、下一刀（b724）怎么取证
+
+PD 那次 longjmp 的落点**看着是祖先帧却不可达**，剩两种可能：
+
+- **(a) 那枚 jmp_buf 是陈旧的** —— 它装的是同某个过程**上一轮调用**留下的 setjmp
+  （那轮调用早已返回，帧已失效，但全局帧指针还指着它）；
+- **(b) 展开被某帧挡住** —— 落点与 raise 点之间有一帧 MSVC 展开过不去
+  （SEH / 窗口回调边界那一族）。
+
+判据（下一刀的第一件事，**本机可做，不碰 PD 全量**）：
+
+1. **实测 MSVC 的 `jmp_buf` 布局**：写一个几十行的小 C 程序，`setjmp` 之后把 `jmp_buf`
+   逐格打出来，与已知的 RSP/RIP 对齐 ⇒ 拿到「哪一格是 saved RIP / saved RSP」的**实测**口径
+   （x64 与 x86 各一份，不靠猜）。
+2. **把落点那枚帧的 saved RIP / saved RSP 打进 trace**：saved RIP 可直接对 `PhotoDemon.map`
+   符号化 ⇒ **一眼看出那枚帧属于哪个过程**；saved RSP 与当前 SP 一比 ⇒ 判它是活帧还是陈旧帧。
+   （这需要给 `vb6_err_trace_raise` 再加两行；纯诊断，不改行为。）
+3. 定位到过程与形态后再定修法（陈旧帧就把「全局帧指针」在**装帧者退出时**强制还原；
+   展开被挡就把那一跳改成不走 longjmp 的形态）。
+
+### 八、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `fb4166e0` | 修复 + 新夹具 + 登记（3 文件，155 insertions / 39 deletions，带独占行 `[bless-emit]`），双推 origin + github |
+| `a8e0dcec` | probe 分支 cherry-pick（供 PD 冒烟） |
+| `bbc162f0` | CI 形状门**自动登记**那一行（与本机手登的内容逐字相同；本地已对齐到这一份，三方同点） |
+| `48236216077` | HEAD CI（head `fb4166e0`）= **只红一格**（manifest K1：新夹具未登记），其余全绿 |
+| `48238342928` | 基线登记后补跑的 CI（head `bbc162f0`）= **全绿 23/23** |
+| `48236254828` | PD 冒烟 = workflow **success**，但 **PD 仍崩**（读数见 §六） |
+
+### 九、挂账（沿袭 + 新增）
+
+- **PD 那一崩未闭环**（见 §六/§七）⇒ 立 b724。
+- probe 分支语料探针 `[C3_DBG_B720]` / `[C3_DBG_B718]` 未回退（`VB_Hacks.bas` / `Toolboxes.bas`，非编译器源码）。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
+- `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
+- **新记一笔（引用口径）**：b722 §八/§十 引用的「账 §56.71」在 `ai/C3_PHOTODEMON_HANDOFF.md` 里
+  其实是 **UDT 动态数组**那一节；longjmp 失效帧的原始教训在 `vb6rtl.c` 的注释里
+  ⇒ 往后按**实际站点**引用，别沿用那个编号。
+
 > AI生成
