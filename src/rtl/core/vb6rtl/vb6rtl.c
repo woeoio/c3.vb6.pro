@@ -1272,6 +1272,77 @@ BSTR vb6_ErrorFunc(int32_t n) {
     return vb6_ErrDefaultDescription(n);
 }
 
+// 账 §56.71 续 (b723): **诊断**与**修复**共用的一处主人。
+//
+// · 诊断 (C3_ERR_TRACE=1): 打印 raise 号、jmp 落点、落点与当前位置的栈深差。
+//     delta < 0 ⇒ 落点那枚帧在**当前栈深之下** ⇒ 它的主人早已返回 ⇒ 死帧。
+//     (栈往上长 ⇒ 死帧的地址比当前点更小; 活着的祖先帧地址更大 ⇒ delta > 0。)
+//
+// · 修复: 这一跳若是**跨过了装了帧的中间过程**（那过程 `On Error GoTo 0`
+//     关掉了自己的处理器 ⇒ 错误往外传 ⇒ longjmp 越过它），中间过程在错误栈里
+//     压过的那一格就没人弹。落点过程退出时 `vb6_RestoreErrState()` 弹错一格
+//     ⇒ 全局 `vb6_error_jmp_ptr` 停在**已失效**的那一格上 ⇒ 之后任何一次报错
+//     都 longjmp 进死帧 ⇒ MSVC 抛 STATUS_LONGJUMP(0x80000026) ⇒ 内核包成
+//     0xC000041D（PD 实测形态: ShowDialog 返回路径上崩）。
+//     判据: 错误栈顶那一格存的 jmp 指针**正是**落点那枚帧 —— 那正是中间过程
+//     入口时全局指着的帧 ⇒ 中间过程被跨过去了 ⇒ 这一格现在弹掉（连它压着的
+//     resume_next / in_handler 等状态一起丢: 中间过程已经不在了，那份状态
+//     本来就不该再被恢复）。
+//
+// 本机复现 (夹具 .temp/b723_repro/repro.bas, 四层):
+//   Main(On Error) → MidProc(On Error) → InnerProc(On Error GoTo 0) → DeepProc(Err.Raise 5)
+//   第一次报错: jmp=<MidProc 的帧> delta=+400  (活的)
+//   MidProc 退出后: 错误栈少弹一格 ⇒ 全局停在 MidProc 那枚**死帧**上
+//   第二次报错: jmp=<同一枚> delta=-48 (死) ⇒ longjmp 进死帧 ⇒ 进程崩
+static void vb6_err_drop_skipped_frame(void* target) {
+    if (vb6_err_stack_top > 0 &&
+        vb6_err_stack[vb6_err_stack_top - 1].jmp_ptr == target) {
+        vb6_err_stack_top--;
+    }
+}
+
+// C3_ERR_TRACE 探针 (只看, 不改行为)。两个 raise 出口共用这一处 —— 以前只有
+// vb6_ErrRaise 那一路有探针, 而 PD 实测那次走的是 vb6_RaiseError, 于是探针
+// 一行未出、取证入口等于没有 (账 §56.71 记的那个「看不出是谁在跳」)。
+static void vb6_err_trace_raise(const char* site, int32_t errNum) {
+    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) <= 0) return;
+    {
+        char here = 0;
+        HMODULE hSelfTr = GetModuleHandleA(NULL);
+        int32_t fi;
+        fprintf(stderr, "[C3_ERR_TRACE] raise=%d jmp=%p here=%p delta=%ld set=%d act=%d top=%d ret_rva=0x%lx site=%s\n",
+                (int)errNum, (void*)vb6_error_jmp_ptr, (void*)&here,
+                (long)((char*)vb6_error_jmp_ptr - &here),
+                (int)vb6_error_jmp_set, (int)vb6_err_jmp_active,
+                (int)vb6_err_stack_top,
+                (unsigned long)((char*)_ReturnAddress() - (char*)hSelfTr),
+                site ? site : "?");
+        for (fi = 0; fi < vb6_err_stack_top && fi < 8; fi++) {
+            fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] jmp=%p act=%d next=%d\n",
+                    (int)fi, (void*)vb6_err_stack[fi].jmp_ptr,
+                    (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
+        }
+        /* 账 §56.67f: 错误栈只记 handler 帧, 看不出是**谁**抛的 (例: raise=9 落在
+         * vb6_SaElemFail, 但调用点是谁不知道)。这里沿当前栈扫一小段, 只认本 exe 镜像
+         * 范围内的值当返回地址, 打 RVA —— 只为符号化, 不改控制流。 */
+        {
+            ULONG_PTR* sp = (ULONG_PTR*)_AddressOfReturnAddress();
+            ULONG_PTR base = (ULONG_PTR)hSelfTr;
+            ULONG_PTR limit = base + (ULONG_PTR)0x8000000;  /* 128MB 上限, 只做范围闸 */
+            int32_t n, shown = 0;
+            for (n = 0; n < 96 && shown < 16; n++) {
+                ULONG_PTR v = sp[n];
+                if (v > base + 0x1000 && v < limit) {
+                    fprintf(stderr, "[C3_ERR_TRACE]   st[%d] rva=0x%lx\n",
+                            (int)n, (unsigned long)(v - base));
+                    shown++;
+                }
+            }
+        }
+        fflush(stderr);
+    }
+}
+
 void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
     ++vb6_err_serial;
     vb6_err.number = errNum;
@@ -1311,45 +1382,11 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
     //   所以这里先走 longjmp（帧由发码侧的 On Error Resume Next 装好），没帧才回到旧的
     //   就地返回（比如只是一堆 RTL 内部 raise、外层还没装过帧）。
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
-        /* 账 §56.71 诊断: 这一跳一旦指向**已失效的栈帧**（某条返回路径漏了
-         * vb6_RestoreErrState），longjmp 就会跨越窗口回调边界去找目标帧，MSVC 的
-         * 展开抛 STATUS_LONGJUMP（0x80000026），内核再包成 0xC000041D ——
-         * 现场只剩 handler 自己的帧，看不出是谁在跳。C3_ERR_TRACE=1 时把
-         * 错误号、jmp 目标与当前栈深差打出来（只看，不改行为）。 */
-        if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
-            char here = 0;
-            HMODULE hSelfTr = GetModuleHandleA(NULL);
-            int32_t fi;
-            fprintf(stderr, "[C3_ERR_TRACE] raise=%d jmp=%p here=%p delta=%ld set=%d act=%d top=%d ret_rva=0x%lx\n",
-                    (int)errNum, (void*)vb6_error_jmp_ptr, (void*)&here,
-                    (long)((char*)vb6_error_jmp_ptr - &here),
-                    (int)vb6_error_jmp_set, (int)vb6_err_jmp_active,
-                    (int)vb6_err_stack_top,
-                    (unsigned long)((char*)_ReturnAddress() - (char*)hSelfTr));
-            for (fi = 0; fi < vb6_err_stack_top && fi < 8; fi++) {
-                fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] jmp=%p act=%d next=%d\n",
-                        (int)fi, (void*)vb6_err_stack[fi].jmp_ptr,
-                        (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
-            }
-            /* 账 §56.67f: 错误栈只记 handler 帧, 看不出是**谁**抛的 (例: raise=9 落在
-             * vb6_SaElemFail, 但调用点是谁不知道)。这里沿当前栈扫一小段, 只认本 exe 镜像
-             * 范围内的值当返回地址, 打 RVA —— 只为符号化, 不改控制流。 */
-            {
-                ULONG_PTR* sp = (ULONG_PTR*)_AddressOfReturnAddress();
-                ULONG_PTR base = (ULONG_PTR)hSelfTr;
-                ULONG_PTR limit = base + (ULONG_PTR)0x8000000;  /* 128MB 上限, 只做范围闸 */
-                int32_t n, shown = 0;
-                for (n = 0; n < 96 && shown < 16; n++) {
-                    ULONG_PTR v = sp[n];
-                    if (v > base + 0x1000 && v < limit) {
-                        fprintf(stderr, "[C3_ERR_TRACE]   st[%d] rva=0x%lx\n",
-                                (int)n, (unsigned long)(v - base));
-                        shown++;
-                    }
-                }
-            }
-            fflush(stderr);
-        }
+        /* 账 §56.71 诊断 + b723 修复: 探针与「弹掉被跨过的那一格」都在上面那两处
+         * 主人里 (两个 raise 出口共用) —— 以前探针只有 vb6_ErrRaise 这一路,
+         * PD 实测那次走的是 vb6_RaiseError, 于是取证入口等于没有。 */
+        vb6_err_trace_raise("vb6_ErrRaise", errNum);
+        vb6_err_drop_skipped_frame(vb6_error_jmp_ptr);
         // §11.249 (第二百六十七刀): 这里**不再**置 `vb6_err_in_handler` —— 这一跳的落点可能是
         //   GoTo 标签的 handler（发码没点会自己置 1），也可能是 `Resume Next` 的 dispatch
         //   （那不是 handler，出来时 Err 要留着：真机 P253 B3 的 `done err=7`）。
@@ -1717,6 +1754,11 @@ void vb6_RaiseError(int32_t errNum, BSTR description) {
     //   真机 `r(0) = 300`（r 是 Byte() 数组）是 err 6 且**元素不动**，C3 把 44 写了进去
     //   （.temp/k195p/P227.bas 的 X1/X3）。语句级中止的判据是帧，不是 resume 标志。
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
+        /* b723: 这一路以前**没有探针** ⇒ PD 实测那次 (ShowDialog 返回路径上
+         * 0x80000026 → 0xC000041D) 走的就是这里, C3_ERR_TRACE 一行未出。
+         * 现在两个 raise 出口共用同一处探针与同一处修复。 */
+        vb6_err_trace_raise("vb6_RaiseError", errNum);
+        vb6_err_drop_skipped_frame(vb6_error_jmp_ptr);
         // §11.249: 同 vb6_ErrRaise —— in_handler 的置位归落点，不归抛出点。
         vb6_err_active = 1;
         longjmp(*vb6_error_jmp_ptr, errNum);

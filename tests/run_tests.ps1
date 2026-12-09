@@ -7272,6 +7272,20 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     Add-BasTest "test_round_banker" "$Tests\test_round_banker.bas" $b431bNeedles
     Add-BasTest "test_round_banker_x86" "$Tests\test_round_banker.bas" $b431bNeedles -Arch "x86"
 
+    # b723 (账 §56.71 续): 错误栈错位一格 => 死帧 longjmp (STATUS_LONGJUMP 0x80000026
+    # => 0xC000041D, PD 实测崩在 ShowDialog 返回路径上)。四层:
+    #   Main(On Error) -> Level1(On Error) -> Level2(On Error GoTo 0) -> Level3(Err.Raise 5)
+    # Level2 的 `On Error GoTo 0` 关掉自己的处理器 => 错误往外传给 Level1 (真机口径:
+    # Level1 接住 => B723-MID=5)。longjmp 跨过 Level2 的栈帧 => Level2 在错误栈里压过
+    # 的那一格没人弹 => Level1 退出时弹错一格 => 全局帧指针停在 Level1 自己那枚**已失效**
+    # 的 vb6_local_err_jmp 上 => 回到 Main 再报一次错就 longjmp 进死帧 => 进程硬崩。
+    # 修复后: 这一跳之前先把「被跨过的那一格」弹掉 => Main 的处理器正常接住
+    # (B723-MAIN=7 + B723-DONE=1)。两台各钉一头 (x64 默认 + x86)。
+    $b723Needles = @("B723-A=start", "B723-MID=5", "B723-B=level1-returned",
+                     "B723-MAIN=7", "B723-DONE=1")
+    Add-BasTest "b723_errframe_skip" "$Tests\b723_errframe_skip.bas" $b723Needles
+    Add-BasTest "b723_errframe_skip_x86" "$Tests\b723_errframe_skip.bas" $b723Needles -Arch "x86"
+
     # ---- 注册表自检 (2026-09-30, 门 #233 的教训) --------------------------------
     # 为什么单开一道: `test_variant_boxing` 那条注册里 `\t` 被写成了**真 TAB**
     # (`"$Tests<TAB>est_variant_boxing.bas"`), PowerShell 把它原样传给了 C3 ⇒ 门里读到
