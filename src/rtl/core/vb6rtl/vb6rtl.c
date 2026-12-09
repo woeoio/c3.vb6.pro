@@ -945,6 +945,12 @@ typedef struct vb6_ErrFrame {
     //       （候选「按 SP 认领自己那一格」因此不成立）。
     uint32_t id;
     ULONG_PTR sp;
+    // b726: **谁压的这一格** —— 压栈那一刻的调用点返回地址 (发码出来的那条
+    //   `call vb6_SaveErrState` 之后的第一条指令地址) ⇒ 落在**用户过程**的代码里
+    //   ⇒ 可对 .map 符号化 ⇒ 「这一格是哪个过程压的」一眼可见。
+    //   注: 与 sp 一样是**绝对地址** (ASLR 之后) ⇒ 符号化前要先减模块基址;
+    //     台账里另打 by_rva / push_by_rva (已减基址) 免得再自己推一遍。
+    ULONG_PTR by;
 } vb6_ErrFrame;
 
 static vb6_ErrFrame vb6_err_stack[VB6_ERR_STACK_SIZE];
@@ -981,7 +987,36 @@ static void vb6_err_jmp_info(void* jb, unsigned long long* eip, unsigned long lo
     *eip = e; *sp = s;
 }
 
-// b725: 台账一行。**三个 SP 别混**:
+// b726: 本 exe 的模块基址 —— 台账里 RVA 的口径 (ASLR 后的绝对地址 - 基址 = RVA)。
+// 缓存: 进程内不变, 且这条路径只在 C3_ERR_TRACE=1 时才走。
+static ULONG_PTR vb6_err_module_base(void) {
+    static ULONG_PTR cached = 0;
+    if (!cached) cached = (ULONG_PTR)GetModuleHandleA(NULL);
+    return cached;
+}
+
+// b726: 绝对地址 → RVA。取不到基址 / 地址不在镜像之上就报 0 (别编一个假 RVA)。
+static unsigned long long vb6_err_rva(unsigned long long abs) {
+    unsigned long long base = (unsigned long long)vb6_err_module_base();
+    if (!abs || !base || abs <= base) return 0;
+    return abs - base;
+}
+
+// b726: 解「调用点返回地址」。
+//   ra_slot 必须是**调用方在同一帧里**取的 _AddressOfReturnAddress() —— 那是
+//   「返回地址在栈上那个格子」的地址; 这里只做解引用, 拿到**调用者**在 call 之后
+//   接着执行的那条指令的地址 (⇒ 落在发码出来的那个 VB6 过程里 ⇒ 可对 .map 符号化)。
+//   若在辅助函数里自己取 _AddressOfReturnAddress(), 拿到的是**辅助函数**自己的返回
+//   地址 (指回 RTL 内部) ⇒ 没有意义 ⇒ 所以必须由调用方把那个格子传进来。
+static unsigned long long vb6_err_site_of(void* ra_slot) {
+    unsigned long long v = 0;
+    if (!ra_slot) return 0;
+    __try { v = (unsigned long long)*(void**)ra_slot; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { v = 0; }
+    return v;
+}
+
+// b726: 台账一行。**三个 SP 别混**:
 //   eip / sp = 这一格**所装那枚帧**的 saved RIP / saved RSP (从那枚 jmp_buf 里读的)
 //              ⇒ sp 是「帧自己的」SP, 拿来跟同一次 raise 的 landing rsp 对比;
 //              eip 可对 .map 符号化 ⇒ 「这一格是哪个过程压的」一眼可见。
@@ -989,15 +1024,23 @@ static void vb6_err_jmp_info(void* jb, unsigned long long* eip, unsigned long lo
 //              ≈ 调用 SaveErrState 那一刻的 SP) ⇒ 拿来判「这一格压的时候栈有多深」。
 //              注: 它是**近似值** —— 同一调用点的兄弟调用会取到同一个值
 //              ⇒ 不能当唯一钥匙用 (候选「按 SP 认领自己那一格」因此不成立)。
+//   by / by_rva = **本次动作**的调用点返回地址 (谁压的 / 谁弹的 / 谁关的闸) 与它的
+//              RVA ⇒ 台账从此是**完整审计链**: 错误栈的每一次变动都能指名是哪个过程干的。
+//   push_by / push_by_rva = 这一格**被压进去时**的调用点返回地址 (= 这一格的主人)
+//              与它的 RVA。push 行上 by == push_by; pop / gotozero 行上二者不同
+//              ⇒ 一眼看出「弹的是谁压的」。
 //   global_before / global_after = 抄全局落点 (vb6_error_jmp_ptr) 前后的两个值。
 static void vb6_err_ledger(const char* what, const vb6_ErrFrame* fr, int32_t idx,
-                            void* global_before, void* global_after) {
+                            void* global_before, void* global_after,
+                            unsigned long long by) {
     unsigned long long eip = 0, sp = 0;
     if (!vb6_err_ledger_on()) return;
     vb6_err_jmp_info((void*)fr->jmp_ptr, &eip, &sp);
-    fprintf(stderr, "[C3_ERR_LEDGER] %s id=%u idx=%d jmp=%p eip=0x%llx sp=0x%llx push_sp=0x%llx global_before=%p global_after=%p\n",
+    fprintf(stderr, "[C3_ERR_LEDGER] %s id=%u idx=%d jmp=%p eip=0x%llx sp=0x%llx push_sp=0x%llx by=0x%llx by_rva=0x%llx push_by=0x%llx push_by_rva=0x%llx global_before=%p global_after=%p\n",
             what, (unsigned)fr->id, (int)idx, (void*)fr->jmp_ptr, eip, sp,
             (unsigned long long)fr->sp,
+            by, vb6_err_rva(by),
+            (unsigned long long)fr->by, vb6_err_rva((unsigned long long)fr->by),
             (void*)global_before, (void*)global_after);
     fflush(stderr);
 }
@@ -1005,6 +1048,9 @@ static void vb6_err_ledger(const char* what, const vb6_ErrFrame* fr, int32_t idx
 void vb6_SaveErrState(void) {
     if (vb6_err_stack_top < VB6_ERR_STACK_SIZE) {
         void* gBefore = (void*)vb6_error_jmp_ptr;
+        // b726: 「谁压的这一格」= 压栈这一刻的调用点返回地址 (发码出来的那条
+        //   `call vb6_SaveErrState` 之后的地址) ⇒ 落在**用户过程**里 ⇒ 可符号化。
+        unsigned long long by = vb6_err_site_of(_AddressOfReturnAddress());
         vb6_err_stack[vb6_err_stack_top].jmp_ptr = vb6_error_jmp_ptr;
         vb6_err_stack[vb6_err_stack_top].jmp_set = vb6_error_jmp_set;
         vb6_err_stack[vb6_err_stack_top].jmp_active = vb6_err_jmp_active;
@@ -1016,8 +1062,9 @@ void vb6_SaveErrState(void) {
         // b725: 帧号 + 压栈时的栈指针（_AddressOfReturnAddress() ≈ 调用点的 SP）。
         vb6_err_stack[vb6_err_stack_top].id = ++vb6_err_frame_seq;
         vb6_err_stack[vb6_err_stack_top].sp = (ULONG_PTR)_AddressOfReturnAddress();
+        vb6_err_stack[vb6_err_stack_top].by = (ULONG_PTR)by;
         vb6_err_ledger("push", &vb6_err_stack[vb6_err_stack_top], vb6_err_stack_top,
-                       gBefore, gBefore);
+                       gBefore, gBefore, by);
         vb6_err_stack_top++;
     }
 }
@@ -1025,6 +1072,9 @@ void vb6_SaveErrState(void) {
 void vb6_RestoreErrState(void) {
     if (vb6_err_stack_top > 0) {
         void* gBefore = (void*)vb6_error_jmp_ptr;
+        // b726: 「谁弹的这一格」= 弹栈这一刻的调用点返回地址 (过程出口那发
+        //   `call vb6_RestoreErrState` 之后的地址) ⇒ 落在**用户过程**里 ⇒ 可符号化。
+        unsigned long long by = vb6_err_site_of(_AddressOfReturnAddress());
         vb6_err_stack_top--;
         vb6_error_jmp_ptr = vb6_err_stack[vb6_err_stack_top].jmp_ptr;
         vb6_error_jmp_set = vb6_err_stack[vb6_err_stack_top].jmp_set;
@@ -1036,7 +1086,7 @@ void vb6_RestoreErrState(void) {
         vb6_err_active = vb6_err_stack[vb6_err_stack_top].active;
         // b725: 弹的是哪一格 ⇒ 台账里能直接看出「弹的不是本过程自己那一格」。
         vb6_err_ledger("pop", &vb6_err_stack[vb6_err_stack_top], vb6_err_stack_top,
-                       gBefore, (void*)vb6_error_jmp_ptr);
+                       gBefore, (void*)vb6_error_jmp_ptr, by);
     }
 }
 
@@ -1063,6 +1113,9 @@ void vb6_ErrGoToZero(void) {
         //   (真机 GoTo 0 先清 Err) => 声明不许夹在 { 与 b6_ErrClear() 之间。
         //   vb6_ErrClear 只清 Err 那几格, 不碰 vb6_error_jmp_ptr => 取到的值一样。
         void* gBefore = (void*)vb6_error_jmp_ptr;
+        // b726: 「谁关的闸」= 这一句 (On Error GoTo 0) 的调用点返回地址 ⇒ 落在
+        //   **用户过程**里 ⇒ 可符号化 (指认「哪个过程把处理器关掉了」)。
+        unsigned long long by = vb6_err_site_of(_AddressOfReturnAddress());
         vb6_error_jmp_ptr = caller->jmp_ptr;
         vb6_error_jmp_set = caller->jmp_set;
         vb6_err_jmp_active = caller->jmp_active;
@@ -1074,7 +1127,7 @@ void vb6_ErrGoToZero(void) {
         // 返回了、它的出口被 longjmp 跨过去了), 抄进去的全局落点就是**一枚死帧**
         // ⇒ 之后任何一次报错都 longjmp 进死帧 ⇒ STATUS_LONGJUMP ⇒ 0xC000041D。
         vb6_err_ledger("gotozero", caller, vb6_err_stack_top - 1,
-                       gBefore, (void*)vb6_error_jmp_ptr);
+                       gBefore, (void*)vb6_error_jmp_ptr, by);
     } else {
         vb6_error_jmp_ptr = NULL;
         vb6_error_jmp_set = 0;
@@ -1390,8 +1443,10 @@ static void vb6_err_drop_skipped_frame(void* target) {
     //   （落点过程自己那一格装的是它**调用方**的帧 ≠ 落点 ⇒ 不会被误弹。）
     while (vb6_err_stack_top > 0 &&
            vb6_err_stack[vb6_err_stack_top - 1].jmp_ptr == target) {
+        // b726: drop 是 **RTL 内部动作** (长跳转前把被跨过的格子弹干净) ⇒ 没有
+        //   发码侧的调用点 ⇒ by=0; 这一格的主人在 push_by 里 (⇒ 被跨过的是谁)。
         vb6_err_ledger("drop", &vb6_err_stack[vb6_err_stack_top - 1], vb6_err_stack_top - 1,
-                       (void*)target, (void*)target);
+                       (void*)target, (void*)target, 0);
         vb6_err_stack_top--;
     }
 }
@@ -1415,9 +1470,14 @@ static void vb6_err_trace_raise(const char* site, int32_t errNum) {
         for (fi = 0; fi < vb6_err_stack_top && fi < 8; fi++) {
             unsigned long long feip = 0, fsp = 0;
             vb6_err_jmp_info((void*)vb6_err_stack[fi].jmp_ptr, &feip, &fsp);
-            fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] id=%u jmp=%p eip=0x%llx sp=0x%llx act=%d next=%d\n",
+            // b726: 补 push_by —— 这一格**是谁压的** (发码出来的那条 call 之后的
+            //   地址; 绝对地址 + 已减基址的 RVA) ⇒ 崩的那一刻就能指名「栈上这几格
+            //   各归谁」, 也就能一眼看出「死帧是被谁装上的、谁一直没还原」。
+            fprintf(stderr, "[C3_ERR_TRACE]   frame[%d] id=%u jmp=%p eip=0x%llx sp=0x%llx push_by=0x%llx push_by_rva=0x%llx act=%d next=%d\n",
                     (int)fi, (unsigned)vb6_err_stack[fi].id, (void*)vb6_err_stack[fi].jmp_ptr,
                     feip, fsp,
+                    (unsigned long long)vb6_err_stack[fi].by,
+                    vb6_err_rva((unsigned long long)vb6_err_stack[fi].by),
                     (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
         }
         /* b725: 这一跳的落点**出自错误栈的哪一格**? 找那格 jmp_ptr == 落点的那一格,
