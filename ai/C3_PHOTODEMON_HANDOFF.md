@@ -10726,22 +10726,32 @@ c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724 逐字�
 | 2 | `vb6rtl.c:1029` | 弹栈：`= vb6_err_stack[top].jmp_ptr` | **是**（`pop` 行） | 会（弹错格 ⇒ 装回一枚已失效的帧） |
 | 3 | `vb6rtl.c:1066` | `On Error GoTo 0` 抄栈顶：`= caller->jmp_ptr` | **是**（`gotozero` 行） | 会（抄到**老格子** ⇒ 死帧） |
 | 4 | `vb6rtl.c:1079` | `On Error GoTo 0` 且栈空：`= NULL` | 否（走 else 分支） | 不会（置空） |
-| 5 | `vb6rtl.c:1126` | `vb6_RunVbProtected`：`= &frame` | 否 | 会（自带帧；退出时 `RestoreErrState` 还原） |
-| 6 | `src/rtl/core/vb6comserver/vb6comserver_obj.c:178` | COM 拆解：`= &termJmp` | 否 | 会 |
-| 7 | `vb6comserver_obj.c:444` | COM 出站调用：`= &srvJmp` | 否 | 会 |
-| 8 | `vb6comserver_obj.c:565` | COM 工厂调用：`= &srvJmpC` | 否 | 会 |
-| 9 | `src/backend/stmt/cgen_jumps.cpp:138` | **发码**：`= &vb6_local_err_jmp` | 否 | **会 —— PD 走的就是这一族** |
-| 10 | `src/backend/stmt/cgen_jumps.cpp:162` | **发码**：`= &vb6_local_err_jmp` | 否 | **会 —— 同上** |
+| 5 | `vb6rtl.c:1126` | `vb6_RunVbProtected`：`= &frame` | 否 | 会（但 saved RIP 必落在 `vb6rtl.obj` ⇒ 与 PD 的死帧不符） |
+| 6 | `src/rtl/core/vb6comserver/vb6comserver_obj.c:178` | COM 拆解：`= &termJmp` | 否 | 会（saved RIP 必落在 `vb6comserver_obj.obj` ⇒ 与 PD 的死帧不符） |
+| 7 | `vb6comserver_obj.c:444` | COM 出站调用：`= &srvJmp` | 否 | 会（saved RIP 必落在 `vb6comserver_obj.obj` ⇒ 与 PD 的死帧不符） |
+| 8 | `vb6comserver_obj.c:565` | COM 工厂调用：`= &srvJmpC` | 否 | 会（saved RIP 必落在 `vb6comserver_obj.obj` ⇒ 与 PD 的死帧不符） |
+| 9 | `src/backend/stmt/cgen_jumps.cpp:138` | **发码**：`= &vb6_local_err_jmp` | 否 | **会 —— 且与 PD 死帧的 saved RIP 逐字对上** |
+| 10 | `src/backend/stmt/cgen_jumps.cpp:162` | **发码**：`= &vb6_local_err_jmp` | 否 | **会 —— 同上（发码那一族）** |
 
 按族分：**栈路径 3 处**（#2 / #3 / #4，其中 #2 #3 台账覆盖、#4 置 NULL 无害）、
 **装帧 6 处**（#5~#10，**台账一处都没打点**）、**声明初始化 1 处**（#1）。
 
 ⇒ 上文那句「**不是**被台账覆盖的三条栈路径放上去的」现在**不再只靠排除法**：
 全仓 10 处写点逐一看过，**能把死帧装上去的只有装帧族那 6 处**（#5~#10），
-而 PD 这一跑的读数指向其中的**发码那两处**（#9 / #10）—— 它们把全局落点指向
+而 PD 那一跑的**死帧只可能来自发码那两处**（#9 / #10）—— 它们把全局落点指向
 **本过程自己的局部 `vb6_local_err_jmp`**，而那个过程（`ShowPDDialog`）返回时
 **没有还原全局落点** ⇒ 那枚帧就此留在全局落点上 ⇒ 之后任何一次报错都 longjmp 进死帧。
-（#5 是 `vb6_RunVbProtected` 自带的帧、#6~#8 是 COM 族；PD 那一跑没走这两族。）
+
+**⇒ 归属是按「saved RIP 落在哪个对象文件」钉死的，不是靠猜**：PD 那枚死帧
+`01B3F11C` 的 saved RIP = `0xbef90a`，对**这一跑自己的** `PhotoDemon.map`
+符号化 = `_vb6_Interface_ShowPDDialog(+0x8A)`（`Interface.obj`，RVA `0x50f880`）
+—— 那是**VB6 应用过程**的代码。而 #5（`vb6_RunVbProtected`，`vb6rtl.obj`，
+RVA `0x9da000`）与 #6~#8（COM 三处，`vb6comserver_obj.obj`，RVA `0xa4f270` 附近）
+装的那几枚帧，它们的 saved RIP **必然落在各自那个 C 对象文件里**（RTL / COM 的代码），
+**不可能**是 `0xbef90a` ⇒ 这两族是被**地址范围**排除的，不是被「没观察到」排除的。
+⇒ 只剩 #9 / #10（发码）：那两处装的是**VB6 过程自己栈上的局部 `vb6_local_err_jmp`**，
+`setjmp` 就发生在**那个过程体内** ⇒ saved RIP 正好指回那个过程
+⇒ 与读数 `_vb6_Interface_ShowPDDialog(+0x8A)` **逐字对上**。
 
 **（更强的一层正面证据见 §十二·3：全局落点是在「两条台账行之间」被换掉的 ——
 那两行紧挨着、中间零行 ⇒ 这一换**没有任何台账覆盖** ⇒ 不再是排除法，是正面证明。）**
@@ -10888,7 +10898,7 @@ b725 §八 当时只排除了**三个**被台账覆盖的写者（`push` / `pop`
 按族：**栈路径 3 处**（#2 / #3 / #4，其中 #2 #3 台账覆盖、#4 置 NULL 无害）、
 **装帧 6 处**（#5~#10，**台账一处都没打点**）、**声明初始化 1 处**（#1）。
 
-⇒ 能把死帧装上去的**只有装帧族那 6 处**；PD 这一跑的读数指向其中的**发码那两处**
+⇒ 能把死帧装上去的**只有装帧族那 6 处**；PD 那一跑的**死帧只可能来自发码那两处**
 （#9 / #10）⇒ **b726 的取证入口可以收窄**，不必再回头猜「是不是别的写者干的」。
 
 #### 十二·3 冒烟读数（本轮探针最新 tip）—— **比 §八 更硬的一层正面证据**
@@ -10942,6 +10952,13 @@ c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724/b725 �
 0x744c98  ->  _vb6_dialog_UITheme_ShowDialog (+0x7C8)
 0x4178e2  ->  _vb6_Dialogs_PromptUITheme (+0xC2)       ← 本轮新符号出来的一层
 ```
+
+**⇒ 归属按地址钉死（不靠排除法）**：RTL 族的 `vb6_RunVbProtected` 在
+`vb6rtl.obj`（RVA `0x9da000`）、COM 族在 `vb6comserver_obj.obj`（RVA `0xa4f270` 附近）
+⇒ 这两族装的那几枚帧，saved RIP **必然落在各自那个 C 对象文件里**，
+**不可能**是 `0xbef90a` ⇒ PD 的死帧**只可能**来自**发码那一族**
+（`cgen_jumps.cpp:138` / `:162` 装的那个 VB6 过程自己栈上的 `vb6_local_err_jmp`，
+`setjmp` 就在那个过程体内 ⇒ saved RIP 指回那个过程 ⇒ 与 `+0x8A` 逐字对上）。
 
 #### 十二·4 提交链与 GA
 
