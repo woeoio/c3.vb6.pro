@@ -171,6 +171,24 @@
         vb6_ho_setVariantLong(out, (st & WS_VISIBLE) ? -1 : 0); return 1;
     }
     if (_wcsicmp(name, L"Enabled") == 0)  { vb6_ho_setVariantLong(out, IsWindowEnabled((HWND)obj) ? -1 : 0); return 1; }
+    /* 账 (b727): 窗体标准属性 **WindowState** —— 宿主模型这一格以前没有这一臂。
+     *
+     * 发码侧早就有它 (src/common/form_pseudo.hpp 的 kFormPseudoRows: windowstate →
+     * vb6_GetWindowState, formOnly), 所以**强类型**的读 (`FormMain.WindowState`) 一直
+     * 答得对; 缺的是**晚绑定**那一路 —— 宿主模型 (IDispatch/Object) 不认这个名字 ⇒
+     * 落到末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438。
+     *
+     * 那一格为什么会在 PhotoDemon 上当真: `pdWindowManager.SaveWindowLocation(ByRef
+     * frmReference As Form, …)` 的实参是 `UserControl.Parent` —— 那是 **As Object**
+     * ⇒ 形参在运行期拿到的是 Object ⇒ `frmReference.WindowState` 走晚绑定 ⇒ 438。
+     * (pdCommandBarMini.ctl:240 的 `g_WindowManager.SaveWindowLocation UserControl.Parent,
+     * False` 就是那一发。) 而 pdCommandBarMini.HandleOKButton 的 `On Error GoTo
+     * ParentUnloadedAlready` 在 .ctl:255 —— **在第 240 行那发之后** ⇒ 报错时本过程的
+     * 闸还没开 ⇒ 按 VB6 语义错误外传 ⇒ 跨出模态消息循环 ⇒ 那次冒烟就死在这里。
+     *
+     * 读侧的权威与发码侧同一处: vb6_GetWindowState (WINDOWPLACEMENT 的 showCmd:
+     * 0=vbNormal / 1=vbMinimized / 2=vbMaximized)。 */
+    if (_wcsicmp(name, L"WindowState") == 0) { vb6_ho_setVariantLong(out, vb6_GetWindowState(obj)); return 1; }
     /* 账 #305 第三百五十一刀: TreeView / RichTextBox 的读侧与写侧同问**窗口本身**。
        ShowLines / ShowBorder 读 GWL_STYLE 的位, Appearance 读 GWL_EXSTYLE 的
        WS_EX_CLIENTEDGE, RightMargin 读 EM_GETMARGINS —— 不另存第二份表,

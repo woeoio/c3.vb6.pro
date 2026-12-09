@@ -244,6 +244,26 @@
     if (_wcsicmp(name, L"Print") == 0 || _wcsicmp(name, L"Line") == 0) {
         return 1;
     }
+    /* 账 (b727): 窗体标准属性 **WindowState** —— 晚绑定**读**这一门。
+     *
+     * cgen 对**接收者类型已知**的属性读发 GetProp 站 (`vb6_ComGetProp`)，对
+     * `As Object` 接收者则发 Call 站（见 vb6com_invoke.c 的 438 语义刀注）⇒
+     * 同一个窗体属性有**两个门**，两边都得答，否则换一个写法就又 438。
+     * 本臂与 getprop 那臂同一处权威 (vb6_GetWindowState / vb6_SetWindowState)，
+     * 与发码侧 kFormPseudoRows 的 windowstate 那一行同源。
+     *
+     * PhotoDemon 现场: pdWindowManager.SaveWindowLocation(ByRef frmReference As Form)
+     * 的实参是 `UserControl.Parent`（As Object）⇒ 形参运行期是 Object ⇒
+     * `frmReference.WindowState` 走晚绑定 ⇒ 宿主模型不认这个名字 ⇒ 438 ⇒
+     * 而 pdCommandBarMini.HandleOKButton 的 `On Error GoTo ParentUnloadedAlready`
+     * 在 .ctl:255（第 240 行那发之后）⇒ 闸没开 ⇒ 错误外传 ⇒ 那次冒烟就死在这里。
+     *
+     * 零参读按「取一个值」答；带参调用（VB6 里 WindowState 不可带参）不接，
+     * 仍走末尾那道 438 护栏。 */
+    if (_wcsicmp(name, L"WindowState") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantLong(out, vb6_GetWindowState(obj));
+        return 1;
+    }
     /* 账 #305 第二百六十二刀 (丙): 走到这里 = 宿主模型**不认识**这个成员。
        以前直接 return 1 (静默答「已处理」) ⇒ 调用方拿到 Empty, 看不出漏了谁。
        现在单独报一行 [C3_HOST_438] (与真缺口另计)。

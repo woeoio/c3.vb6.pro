@@ -114,6 +114,13 @@
        PaintPicture 无处可画。 */
     if (_wcsicmp(name, L"AutoRedraw") == 0) { vb6_FormSetAutoRedraw(obj, vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"Picture") == 0) { vb6_FormSetPictureProp(obj, v); return 1; }
+    /* 账 (b727): 窗体标准属性 **WindowState** 的写侧 —— 与读侧同一处权威
+     * (vb6_SetWindowState / vb6_GetWindowState), 与发码侧 kFormPseudoRows 那一行同源。
+     * 以前宿主模型的写侧不认这个名字 ⇒ 晚绑定写 `对象.WindowState = vbMaximized` 静默
+     * 被忽略 (写侧的未知属性本来就不报 438) ⇒ 窗口状态压根没落下去。
+     * vb6_SetWindowState 自带 MDI 那一档的处理 (子窗不能直接 ShowWindow 最大化),
+     * 所以这里只交值, 不另写一套。 */
+    if (_wcsicmp(name, L"WindowState") == 0) { vb6_SetWindowState(obj, vb6_ho_variantToLong(v)); return 1; }
     /* 账 #305 第三百五十一刀: RichTextBox.RightMargin (VB6 侧缇)。
        RichEdit 的 EM_SETMARGINS 以缇计右边距; 标准 Edit 没有 VB6 这一格,
        所以只认 RICHEDIT 类。同值重写也返回 1 (与样式位那批同一口径)。 */

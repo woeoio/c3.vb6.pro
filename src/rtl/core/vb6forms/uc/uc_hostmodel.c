@@ -6,6 +6,10 @@
 #include "vb6forms_uc_internal.h"
 #include "vb6forms_prop.h"      // 账 #247: 控件几何的唯一出口 (vb6_Get/SetControlLeft|Top|Width|Height)
 #include "vb6forms_prop_ctrl.h"   // Fix 143: vb6_AddItem/RemoveItem/ClearList (原生列表 COM 晚绑定)
+// 账 (b727): 窗体属性那一档 (WindowState / KeyPreview / ControlBox …) 的唯一出口。
+//   以前这一族只住在 vb6forms.h 伞头里, uc_hostmodel.c 这一格问不到 ⇒ 宿主模型的
+//   读侧/写侧补不上一枚窗体标准属性 ⇒ 晚绑定读抛 438 (见下面两处 WindowState 臂)。
+#include "vb6forms_prop_form.h"
 extern void vb6_ShowForm(void* hwnd, int modal);  /* 窗体 Show 的唯一出口 (vb6forms.c) */
 
 #ifdef __cplusplus
