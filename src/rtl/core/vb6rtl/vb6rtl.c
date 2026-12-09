@@ -1042,12 +1042,16 @@ void vb6_RestoreErrState(void) {
 //   Windows 自带 VBScript (err0.vbs) 同一段也是 A2=0。旧注释里“GoTo 0 不清”
 //   是拿 test_bstr_concat_scalar 的旧针脚当真机读数, 已按 P357 把该夹具改成 a=0。
 void vb6_ErrGoToZero(void) {
-    void* gBefore = (void*)vb6_error_jmp_ptr;
     vb6_ErrClear();   /* §11.229: 真机 GoTo 0 之后 Err 全零 */
     vb6_err_resume_next = 0;
     vb6_err_active = 0;   /* §11.249: 关掉处理器 = 也就没有「可 Resume 的异常」了 */
     if (vb6_err_stack_top > 0) {
         const vb6_ErrFrame* caller = &vb6_err_stack[vb6_err_stack_top - 1];
+        // b725: 抄之前的全局落点。**这个声明只能待在这个块的首句** ——
+        //   S30 那道静态门要求 b6_ErrClear() 是本过程的**第一句**
+        //   (真机 GoTo 0 先清 Err) => 声明不许夹在 { 与 b6_ErrClear() 之间。
+        //   vb6_ErrClear 只清 Err 那几格, 不碰 vb6_error_jmp_ptr => 取到的值一样。
+        void* gBefore = (void*)vb6_error_jmp_ptr;
         vb6_error_jmp_ptr = caller->jmp_ptr;
         vb6_error_jmp_set = caller->jmp_set;
         vb6_err_jmp_active = caller->jmp_active;
