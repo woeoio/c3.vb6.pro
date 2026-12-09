@@ -200,14 +200,27 @@ void vb6_ApplyDesignWindowState(void* hwnd) {
     if (val > 0) vb6_SetWindowState(hwnd, val);
 }
 
-int32_t vb6_GetScaleWidth(void* hwnd) {
-    if (!hwnd) return 0;
+/* 账 (b734 第三十三刀): ScaleWidth / ScaleHeight 的**出口型别**从 int32_t 翻成 **float**。
+ *
+ * 为什么翻: VB6 里这两枚是 **Single** (同族的 ScaleLeft / ScaleTop 也是 Single ——
+ * 账 #305 存用户坐标系那一族时就已经按 float 的位图案存了)。宿主模型那一层以前答 Long、
+ * 发码那一层 (`vb6_VariantFromValue(vb6_GetScaleWidth(hwnd))`) 也答 Long (装箱口的
+ * _Generic 按 **C 类型**分派: int32_t → VT_I4/Long, float → VT_R4/Single) ⇒ 同一个事实
+ * 在 VB6 与本仓之间两个答复。b734 把**出口**翻成 float 之后, 强类型那一路的 Variant 装箱
+ * 与宿主模型那一层**同时**变成 Single ⇒ 两路同型, 且都对齐 VB6。
+ *
+ * **值一字未改**: 内部那两处截断 ((int32_t)uW / (int32_t)vb6_ScalePxToUser(...)) 原样留着
+ * ⇒ 读出来的数与改前逐位相同, 本刀只改**型别身份**。分数精度 (VB6 的 ScaleWidth 在英寸档
+ * 可以带小数) 另记挂账, 不在本刀。
+ */
+float vb6_GetScaleWidth(void* hwnd) {
+    if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
     /* 账 #305: vbUser 那一档的 ScaleWidth 是**用户设出来的跨度**, 不是从客户区像素
        倒推的 —— `Scale (0,0)-(100,100)` 之后读数必须是 100。而 vb6_ScalePxToUser 在
        mode==0 上按 1:1 像素交回客户区像素数, `Line (0,0)-(ScaleWidth, ScaleHeight)`
        这类写法会因为读数与落笔两头口径不同而画不满整窗。 */
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (int32_t)uW;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uW;
     RECT rc;
     if (GetClientRect((HWND)hwnd, &rc)) {
         /* VB6 ScaleWidth: 客户区宽度, 单位 = 该窗口自己的 ScaleMode (账 #175)。
@@ -220,23 +233,23 @@ int32_t vb6_GetScaleWidth(void* hwnd) {
                     (void*)hwnd, (int)m, (long)(rc.right - rc.left), (int)v);
             fflush(stderr);
         }
-        return v;
+        return (float)v;
     }
-    return 0;
+    return 0.0f;
 }
 
-int32_t vb6_GetScaleHeight(void* hwnd) {
-    if (!hwnd) return 0;
+float vb6_GetScaleHeight(void* hwnd) {
+    if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
     /* 同上 (账 #305): vbUser 的 ScaleHeight 是用户设的跨度, 不是客户区像素。 */
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (int32_t)uH;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uH;
     RECT rc;
     if (GetClientRect((HWND)hwnd, &rc)) {
         /* VB6 ScaleHeight: 客户区高度, 单位同上 (账 #175)。 */
-        return (int32_t)vb6_ScalePxToUser((double)(rc.bottom - rc.top),
+        return (float)(int32_t)vb6_ScalePxToUser((double)(rc.bottom - rc.top),
                                           vb6_WindowScaleModeSelf(hwnd), 1);
     }
-    return 0;
+    return 0.0f;
 }
 
 // 账 #305 那一刀的第四/第五格: ScaleLeft / ScaleTop 与 ScaleWidth / ScaleHeight 是**同一套

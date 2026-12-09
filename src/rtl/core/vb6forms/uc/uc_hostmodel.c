@@ -357,11 +357,11 @@ BSTR vb6_ho_variantToBstr(const vb6_VARIANT* v) {
     return (v->vt == vb6_vtBSTR) ? v->bstrVal : NULL;
 }
 
-static void vb6_ho_clientTwips(void* hwnd, int32_t* w, int32_t* h) {
-    RECT rc; GetClientRect((HWND)hwnd, &rc);
-    if (w) *w = vb6_XToTwipX(rc.right - rc.left);
-    if (h) *h = vb6_YToTwipY(rc.bottom - rc.top);
-}
+/* 账 (b734 第三十三刀): `vb6_ho_clientTwips` **删掉** ——
+   它是宿主模型自己摆的那套「客户区恒按缇」的值源, 改前只有 ScaleWidth / ScaleHeight
+   那一臂用它。b734 把那一臂换成与强类型**同一处**权威 (vb6_GetScaleWidth /
+   vb6_GetScaleHeight) 之后, 这一枚失去调用者 ⇒ 留着就是死代码 (未用的 static 函数
+   还会招告警)。删掉它 = 把「宿主模型不另摆一套实现」这条纪律落到字节上。 */
 
 static int32_t vb6_ho_getFontMember(void* fontProxy, const wchar_t* name, vb6_VARIANT* out) {
     vb6_ComIface_Font* f = vb6_uc_fontOf(fontProxy);

@@ -147,15 +147,23 @@
     if (_wcsicmp(name, L"Top") == 0)    { vb6_ho_setVariantLong(out, vb6_GetControlTop(obj));   return 1; }
     if (_wcsicmp(name, L"Width") == 0)  { vb6_ho_setVariantLong(out, vb6_GetControlWidth(obj)); return 1; }
     if (_wcsicmp(name, L"Height") == 0) { vb6_ho_setVariantLong(out, vb6_GetControlHeight(obj)); return 1; }
-    if (_wcsicmp(name, L"ScaleWidth") == 0 || _wcsicmp(name, L"ScaleHeight") == 0) {
-        int32_t w = 0, hh = 0;
-        vb6_ho_clientTwips(obj, &w, &hh);
-        int32_t val = (_wcsicmp(name, L"ScaleWidth") == 0) ? w : hh;
-        // ScaleWidth/ScaleHeight 需按对象自身 ScaleMode 换算
-        if (scaleMode == 3)   /* Fix 184: twips -> pixels via the shared DPI source */
-            val = (_wcsicmp(name, L"ScaleHeight") == 0) ? vb6_TwipToY(val) : vb6_TwipToX(val);
-        vb6_ho_setVariantLong(out, val); return 1;
-    }
+    /* 账 (b734 第三十三刀): 窗体标准属性 **ScaleWidth / ScaleHeight** —— 晚绑定**读**这一门。
+     *
+     * 改前这一臂是**另一套实现**: `vb6_ho_clientTwips` (恒按缇量客户区) + scaleMode==3
+     * 时再折像素 ⇒ 答 Long。两个坏处:
+     *   ① **型别**: VB6 里 ScaleWidth / ScaleHeight 是 **Single** (同族的 ScaleLeft /
+     *      ScaleTop 也是), 晚绑定答 Long ⇒ 同一个事实两个答复;
+     *   ② **值源**: 客户区缇 与发码侧那一路 (`vb6_GetScaleWidth` / `vb6_GetScaleHeight`)
+     *      不是同一处权威 ⇒ 挂了 vbUser 用户坐标系 (`Me.Scale 10,20,100,100`) 之后,
+     *      两路给**不同的数** (那一路答 90 / 80, 这一路答客户区缇)。
+     *
+     * 本刀把值源换成与强类型那一路**同一处**权威, 型别答 **Single**
+     * (`vb6_ho_setVariantSingle`), 与 VB6 对齐 (b733 §四 同一族的纪律)。
+     *
+     * 写侧**刻意不接** (见 uc_hostmodel_setprop.inc): VB6 里这两枚是运行时只读属性,
+     * RTL 侧也确实没有 setter ⇒ 不摆一个假的 setter (账 #305: 「没接」与「接错」症状不同)。 */
+    if (_wcsicmp(name, L"ScaleWidth") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetScaleWidth(obj));  return 1; }
+    if (_wcsicmp(name, L"ScaleHeight") == 0) { vb6_ho_setVariantSingle(out, vb6_GetScaleHeight(obj)); return 1; }
     // Fix <vbeclipse>: `Visible` 必须读**自身 WS_VISIBLE 位**, 不能用 IsWindowVisible。
     // IsWindowVisible 是 Win32 的**链式**语义 —— 自身可见但任一祖先不可见就返回 0。
     // 而 VB6 的 `对象.Visible` 只反映该对象自身的 Visible 属性, 与祖先无关。

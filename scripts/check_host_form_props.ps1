@@ -1,29 +1,39 @@
 ﻿#!/usr/bin/env powershell
-# check_host_form_props.ps1 - 结构哨兵: 宿主模型必须答齐 5 个窗体标准属性的**晚绑定**
-#   读 (ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth) + 3 个的**晚绑定**写
-#   (CurrentX / CurrentY / DrawWidth)。账 (b733 第三十二刀)。
+# check_host_form_props.ps1 - 结构哨兵: 宿主模型必须答齐 7 个窗体标准属性的**晚绑定**
+#   读 (ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth / ScaleWidth / ScaleHeight)
+#   + 3 个的**晚绑定**写 (CurrentX / CurrentY / DrawWidth)。
+#   账 (b733 第三十二刀 / b734 第三十三刀)。
 #
-# 背景 (实测): b727 补完窗体标准属性 WindowState 之后**亲手挂下**这 5 枚 —— 它们在
-#   宿主模型三门 (uc_hostmodel_getprop.inc / uc_hostmodel_setprop.inc /
-#   uc_hostmodel_call.inc) 里**一个都没有** ⇒ 晚绑定读落到末尾 vb6_ho_report438
-#   ⇒ 抛 VB6 原生 438。b728 探针在 PD 现场实测过这一枚 (name="ScaleLeft")。
-#   b732 之后 438 不再直接杀死宿主进程 (交回宿主让应用继续), 但**功能仍然缺**。
+# 背景 (实测):
+#   b727 补完窗体标准属性 WindowState 之后**亲手挂下**前 5 枚 —— 它们在宿主模型三门
+#   (uc_hostmodel_getprop.inc / uc_hostmodel_setprop.inc / uc_hostmodel_call.inc) 里
+#   **一个都没有** ⇒ 晚绑定读落到末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438。
+#   b733 把那 5 枚接上; b734 再把 **ScaleWidth / ScaleHeight** 两枚接上, 并把它们的
+#   **出口型别**从 int32_t 翻成 float (VB6 里这两枚是 **Single** —— 晚绑定与强类型
+#   两路于是同时答 Single, 与 VB6 对齐)。
 #
-# 本哨兵钉六头:
-#   R1 读侧 (getprop 门): 5 个名字逐个有臂, 且臂里调用的**读函数**与
-#      src/common/form_pseudo.hpp 的 kFormPseudoRows 那 5 行的 readFn **逐字一致**
+# 本哨兵钉八头:
+#   R1 读侧 (getprop 门): 7 个名字逐个有臂, 且臂里调用的**读函数**与
+#      src/common/form_pseudo.hpp 的 kFormPseudoRows 那 7 行的 readFn **逐字一致**
 #      —— 「一个事实一个答复」: 晚绑定那一路不许自摆一套实现。
-#   R2 读侧 (call 门, As Object 接收者): 同样 5 个名字逐个有臂 (零参 + IsWindow 形状)。
+#   R2 读侧 (call 门, As Object 接收者): 同样 7 个名字逐个有臂 (零参 + IsWindow 形状)。
 #   R3 写侧 (setprop 门): CurrentX / CurrentY / DrawWidth 三枚有臂, 且调用的写函数
 #      在 RTL 头里真有其人。
-#   R4 写侧**不许**出现 ScaleLeft / ScaleTop —— VB6 里这两枚是**运行时只读**属性,
-#      RTL 侧也确实没有 setter ⇒ 写一个假的 setter 就是「接错」(账 #305 记过:
-#      「没接」与「接错」症状不同 —— 接错会伪造出一个读得回来的数)。
-#   R5 型别: CurrentX / CurrentY 的 RTL 出口是 float ⇒ 读侧必须走 **Single 档**
-#      (vb6_ho_setVariantSingle); 其余三枚的 RTL 出口是 int32_t ⇒ 走 Long 档。
-#      答错档 = 同一个事实两个答复 (强类型 Single / 晚绑定 Long ⇒ TypeName 都不同)。
+#   R4 写侧**不许**出现 ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight ——
+#      VB6 里这四枚是**运行时只读**属性, RTL 侧也确实没有 setter ⇒ 写一个假的 setter
+#      就是「接错」(账 #305 记过: 「没接」与「接错」症状不同 —— 接错会伪造出一个读得
+#      回来的数)。
+#   R5 型别: **由出口型别派生** —— 读函数的 RTL 出口是 float ⇒ 读侧必须走 Single 档
+#      (vb6_ho_setVariantSingle); 出口是 int32_t ⇒ 走 Long 档。门里**不抄**一份名单:
+#      出口一改, 这一格自动跟着走 (否则「出口翻回 int32_t」会静默地造出 Long/Single
+#      的分叉 —— 答错档 = 同一个事实两个答复)。
 #   R6 vb6_ho_setVariantSingle 必须在 RTL 里**有声明** (vb6forms_uc_internal.h) 且
 #      **有定义** (uc_hostmodel.c), 且那枚定义的型别档是 vb6_vtSingle。
+#   R7 (b734): ScaleWidth / ScaleHeight 的出口**必须**是 float (vb6forms_prop_form.h)。
+#      这一条把「VB6 里它们是 Single」钉成字面 —— 出口翻回 int32_t 即判红。
+#   R8 (b734): 宿主模型**不许**再自摆那套「客户区恒按缇」的值源 (vb6_ho_clientTwips):
+#      它已从 uc_hostmodel.c 删除, 也不许以任何形式回来 (改前那一臂就是靠它 ⇒ 值源
+#      与强类型那一路不是同一处权威, 挂了用户坐标系时两路给不同的数)。
 #
 # 输出一律 ASCII (控制台是 GBK, 中文读数在重定向文件里不可 grep)。文件必须带
 # UTF-8 BOM: PS 5.1 无 BOM 时按 ANSI 读, 行尾中文字节会吃掉换行 ⇒ param() 被并进
@@ -43,21 +53,21 @@ function Read-Latin([string]$rel) {
     return $lat2.GetString([System.IO.File]::ReadAllBytes($p))
 }
 
-# ---------- 1) 权威表: kFormPseudoRows 里那 5 行 ----------
+# ---------- 1) 权威表: kFormPseudoRows 里那 7 行 ----------
 $tblRel = "src\common\form_pseudo.hpp"
 $tbl = Read-Latin $tblRel
 if (-not $tbl) { Write-Host ("FAIL missing " + $tblRel); exit 1 }
 
-# 5 个名字 + 各自的写函数 (写函数的权威在 RTL 头里, 表里只有读侧的 readFn)
+# 7 个名字 + 各自的写函数 (写函数的权威在 RTL 头里, 表里只有读侧的 readFn)
 $props = @(
-    @{ Name = "ScaleLeft"; Writable = $false; Setter = "" },
-    @{ Name = "ScaleTop";  Writable = $false; Setter = "" },
-    @{ Name = "CurrentX";  Writable = $true;  Setter = "vb6_SetCurrentX" },
-    @{ Name = "CurrentY";  Writable = $true;  Setter = "vb6_SetCurrentY" },
-    @{ Name = "DrawWidth"; Writable = $true;  Setter = "vb6_Form_DrawSetWidth" }
+    @{ Name = "ScaleLeft";   Writable = $false; Setter = "" },
+    @{ Name = "ScaleTop";    Writable = $false; Setter = "" },
+    @{ Name = "CurrentX";    Writable = $true;  Setter = "vb6_SetCurrentX" },
+    @{ Name = "CurrentY";    Writable = $true;  Setter = "vb6_SetCurrentY" },
+    @{ Name = "DrawWidth";   Writable = $true;  Setter = "vb6_Form_DrawSetWidth" },
+    @{ Name = "ScaleWidth";  Writable = $false; Setter = "" },
+    @{ Name = "ScaleHeight"; Writable = $false; Setter = "" }
 )
-# 单档读出口 (float) —— 型别那一头 (R5) 靠它
-$singleProps = @("CurrentX", "CurrentY")
 
 # 从表里解析 readFn (门里不许再抄一份)
 $readFn = @{}
@@ -110,10 +120,38 @@ function Arm-Text([string]$text, [string]$propName) {
     return $null
 }
 
+# ---------- 3) RTL 侧: 读函数的**出口型别** (R5 的依据 / R7 的落点) ----------
+$rtlHdrs = @(Get-ChildItem -Path (Join-Path $Root "src\rtl") -Recurse -Include *.h -ErrorAction SilentlyContinue |
+             ForEach-Object { $lat2.GetString([System.IO.File]::ReadAllBytes($_.FullName)) }) -join "`n"
+
+function Find-ReturnType([string]$headers, [string]$fn) {
+    if (-not $fn) { return $null }
+    $rx = '(?m)^[ \t]*(int32_t|float|double|int64_t|uint32_t|int)[ \t]+' + [regex]::Escape($fn) + '[ \t]*\('
+    $m = [regex]::Match($headers, $rx)
+    if (-not $m.Success) { return $null }
+    return $m.Groups[1].Value
+}
+
+# 出口型别 → 档位助手。出口是 float ⇒ Single; 其余 ⇒ Long。
+# **不抄名单**: 出口改了, 这一格自动跟着 (抄名单的话, 出口翻回 int32_t 就会静默
+# 造出「宿主模型答 Single / 强类型答 Long」的分叉 —— 同一个事实两个答复)。
+$wantOf = @{}
+foreach ($p in $props) {
+    $fn = $readFn[$p.Name]
+    $rt = Find-ReturnType $rtlHdrs $fn
+    if ($rt) {
+        $wantOf[$p.Name] = if ($rt -eq "float") { "vb6_ho_setVariantSingle" } else { "vb6_ho_setVariantLong" }
+    }
+}
+
 if ($get -and $call) {
     foreach ($p in $props) {
         $fn = $readFn[$p.Name]
-        $want = if ($singleProps -contains $p.Name) { "vb6_ho_setVariantSingle" } else { "vb6_ho_setVariantLong" }
+        $want = $wantOf[$p.Name]
+        if (-not $want) {
+            $viol += ("RTL-READ-MISSING: " + $fn + " is not declared in any src/rtl header (型别无从派生)")
+            continue
+        }
         # R1 读侧 (getprop)
         $g = Arm-Text $get $p.Name
         if (-not $g) {
@@ -147,7 +185,7 @@ if ($get -and $call) {
     }
 }
 
-# ---------- 3) 写侧 ----------
+# ---------- 4) 写侧 ----------
 if ($set) {
     foreach ($p in $props) {
         $s = Arm-Text $set $p.Name
@@ -166,9 +204,7 @@ if ($set) {
     }
 }
 
-# ---------- 4) RTL 侧: 读函数与写函数都得真有其人 ----------
-$rtlHdrs = @(Get-ChildItem -Path (Join-Path $Root "src\rtl") -Recurse -Include *.h -ErrorAction SilentlyContinue |
-             ForEach-Object { $lat2.GetString([System.IO.File]::ReadAllBytes($_.FullName)) }) -join "`n"
+# ---------- 5) 写函数也得真有其人 ----------
 foreach ($p in $props) {
     $fn = $readFn[$p.Name]
     if ($fn -and ($rtlHdrs -notmatch ('\b' + [regex]::Escape($fn) + '\s*\('))) {
@@ -179,7 +215,7 @@ foreach ($p in $props) {
     }
 }
 
-# ---------- 5) R6: Single 档那枚助手: 有声明、有定义、型别档对 ----------
+# ---------- 6) R6: Single 档那枚助手: 有声明、有定义、型别档对 ----------
 $hdrRel = "src\rtl\core\vb6forms\vb6forms_uc_internal.h"
 $hdr = Read-Latin $hdrRel
 if (-not $hdr) {
@@ -202,13 +238,38 @@ if (-not $hm) {
     if ($hm -notmatch '#include\s+"vb6forms_draw\.h"') {
         $viol += "DRAW-HEADER-ABSENT: " + $hmRel + " must include vb6forms_draw.h (vb6_Form_DrawGet/SetWidth live there)"
     }
+    # R8 (b734): 宿主模型不许再自摆「客户区恒按缇」那套值源
+    # 只看**代码里**的调用/定义 (符号后面跟着 '(') —— 注释里提到这个名字是**删除记录**,
+    # 不是调用 (第一版 R8 直接搜名字 ⇒ 把自己写的删除记录也判红了 ⇒ 收紧成「符号 + 左括号」)。
+    if ($hm -match 'vb6_ho_clientTwips\s*\(') {
+        $viol += "OLD-VALUE-SOURCE: " + $hmRel + " must not keep vb6_ho_clientTwips (b734 deleted it - the host model must not roll its own twips value source)"
+    }
+}
+if ($get -and ($get -match 'vb6_ho_clientTwips\s*\(')) {
+    $viol += "OLD-VALUE-SOURCE: " + $getRel + " must not call vb6_ho_clientTwips any more"
 }
 
-# ---------- 6) 报告 ----------
+# ---------- 7) R7 (b734): ScaleWidth / ScaleHeight 的出口必须是 float ----------
+$formHdrRel = "src\rtl\core\vb6forms\vb6forms_prop_form.h"
+$formHdr = Read-Latin $formHdrRel
+if (-not $formHdr) {
+    $viol += ("MISSING " + $formHdrRel)
+} else {
+    foreach ($n in @("ScaleWidth", "ScaleHeight")) {
+        $fn = $readFn[$n]
+        if (-not $fn) { continue }
+        if ($formHdr -notmatch ('(?m)^[ \t]*float[ \t]+' + [regex]::Escape($fn) + '[ \t]*\(')) {
+            $viol += ("SCALE-SIZE-TYPE: " + $n + " must be declared as float in " + $formHdrRel +
+                      " (VB6: ScaleWidth / ScaleHeight are Single - an int32_t exit boxes into a Long Variant)")
+        }
+    }
+}
+
+# ---------- 8) 报告 ----------
 if ($viol.Count -gt 0) {
     foreach ($v in $viol) { Write-Host ("FAIL " + $v) }
     Write-Host ("FAIL check_host_form_props: " + $viol.Count + " violation(s)")
     exit 1
 }
-Write-Host "OK check_host_form_props: R1..R6 (5 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; ScaleLeft/ScaleTop stay read-only)"
+Write-Host "OK check_host_form_props: R1..R8 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight stay read-only; the old twips value source is gone)"
 exit 0

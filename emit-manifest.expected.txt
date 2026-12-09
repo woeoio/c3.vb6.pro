@@ -1369,6 +1369,8 @@ sha256=cf0bd94d49ae00069c9c0e2fd0a6500e51af219a1f967ae4835fbd784e92d4c5 ascii256
 sha256=a5f3187eedf47e3ceaeb5158089ace20d391911728e9892187a31f033b2c51f0 ascii256=c450a6f913f63b9cec87b246250c415be28c6492da295d10d9d45bf1d4e3a8dc rc=0 bytes=1416 tests/b732_host_err/ModB732.bas
 sha256=6130481df20639f72c5e56267306758b95c0a5b7bfa0ec5436353cbf1e51ec2d ascii256=9823213137583d43d59bf23308747531e1a8f747b67927b302b18c2933755137 rc=0 bytes=24279 tests/b733_form_props/b733.vbp
 sha256=14ba42c72992b7e5d75ecb2d829703351c7f7b04f6de6003fed20984a5328280 ascii256=be7c1197c04fcabf9588757cea5cf6e23fe6df3432fa601a4902b8aaa2f05c3f rc=0 bytes=8850 tests/b733_form_props/ModB733.bas
+sha256=dba341c1e79e8ca0c6dc6308881342755a1b8c4bfa4f5fecc25e34ba19bb85d4 ascii256=e6339e4832cac5a491c18c392a851f2975a11f0cac757cbb55bb96fd63d8e022 rc=0 bytes=20173 tests/b734_scale_size/b734.vbp
+sha256=7c1a3b51f5d251420084755e90d7211df9bc1491b351290107623d61b7280716 ascii256=0c0fb97c462c99233348c8df2f4d9cd895e96560359ad65ae253c6f432208e65 rc=0 bytes=5748 tests/b734_scale_size/ModB734.bas
 sha256=23d021a9d768e9e1644118ed8f4ec13664900c2ee6eb8378b2b9e0731cff70de ascii256=dd31202bc000f385f709f20377fea9a1565601ba726d0429a942a17e89004840 rc=0 bytes=84868 tests/b722_uc_input/b722.vbp
 sha256=49ed63bfc07ba050ea274872661b5742cbd694ff16113dfe75293ee163c735a1 ascii256=c61c423f33bdab03c69a0bd5f934f92eb7638476f2cbb460b35102e8a6bdcf45 rc=0 bytes=16685 tests/b722_uc_input/ModB722.bas
 sha256=4300ee40a1f8fc06cd959ce3c21dfba1ed8c3c7c9ce8a02afd66adceda7be307 ascii256=55724833f8cdc8757bc70349aad7b6fd19f16a3ac47c820d24e15a2966817d32 rc=0 bytes=3902 tests/b723_errframe_skip.bas
@@ -1974,4 +1976,15 @@ sha256=404fd6efefa7d661634463240ec78ff11d62cc907f6ee90d63061518d5d0ceba ascii256
 #   b728 探针在 PD 现场实测过 name="ScaleLeft"）。改后：晚绑定读/写都答得对。
 #   波及面：存量 1336 行逐行相同（纯 RTL ⇒ 零发码改动，与预期一致），只有新夹具 2 行是新增。
 #   登记后行数：1338（.vbp=557 .bas=781）。
+# 2026-12-10: 第三十三刀 b734（宿主模型把 ScaleWidth / ScaleHeight 改答 Single）新夹具登记 —— 2 增 0 删。
+#   新增输入 tests/b734_scale_size/{b734.vbp,ModB734.bas}（Form1.frm 随 vbp 一起发码，不单独占行）。
+#   本刀是 RTL-only：改的是 src/rtl/core/vb6forms/vb6forms_widget.c 与 vb6forms_prop_form.h
+#   （vb6_GetScaleWidth / vb6_GetScaleHeight 的**出口型别** int32_t → float）与
+#   src/rtl/core/vb6forms/uc/detail/uc_hostmodel_{getprop,call}.inc（宿主模型两门各接两枚，
+#   换权威 + 答 Single）、uc_hostmodel.c（删掉旧值源 vb6_ho_clientTwips）—— 零发码改动。
+#   起因：宿主模型晚绑定这一层对 ScaleWidth / ScaleHeight 答的是 Long，而 VB6 里它们是 Single
+#   ⇒ b733 §四 同一族的「一个事实两个答复」还剩这一处（b733 §九 亲手挂下）。
+#   波及面：出口型别一翻，强类型那一路装进 Variant 也从 Long 变 Single（装箱口按 C 类型分派）
+#   ⇒ 两路同型；存量 1338 行逐行相同（纯 RTL ⇒ 零发码改动，与预期一致），只有新夹具 2 行是新增。
+#   登记后行数：1340（.vbp=558 .bas=782）。
 # AI生成

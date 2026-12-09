@@ -288,6 +288,22 @@
     if (_wcsicmp(name, L"DrawWidth") == 0 && argc == 0 && IsWindow((HWND)obj)) {
         vb6_ho_setVariantLong(out, vb6_Form_DrawGetWidth(obj)); return 1;
     }
+    /* 账 (b734 第三十三刀): 窗体标准属性 **ScaleWidth / ScaleHeight** —— **As Object
+     * 接收者**走的那一门 (与 b733 那 5 枚同款理由: 同一个窗体属性有**两个门** ——
+     * 接收者类型已知走 GetProp 站、As Object 走 Call 站, 两边都得答, 否则换一个
+     * 写法就又 438)。改前这一门**根本没有**这一臂 ⇒ 晚绑定读 `对象.ScaleWidth`
+     * 落到末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438。
+     *
+     * 权威与型别与 getprop 那一臂**逐字同款**: 问 vb6_GetScaleWidth /
+     * vb6_GetScaleHeight (强类型那一路的同一处出口), 答 **Single** (VB6 里这两枚
+     * 是 Single)。零参读按「取一个值」答; 带参调用不接 (VB6 里不可带参),
+     * 仍走末尾那道 438 护栏。 */
+    if (_wcsicmp(name, L"ScaleWidth") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetScaleWidth(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"ScaleHeight") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetScaleHeight(obj)); return 1;
+    }
     /* 账 #305 第二百六十二刀 (丙): 走到这里 = 宿主模型**不认识**这个成员。
        以前直接 return 1 (静默答「已处理」) ⇒ 调用方拿到 Empty, 看不出漏了谁。
        现在单独报一行 [C3_HOST_438] (与真缺口另计)。

@@ -17656,6 +17656,35 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B733-WRITE-CX=123", "B733-WRITE-CY=456", "B733-WRITE-DW=7", "B733-DONE")
     Test-Vbp 'b733_form_props' "$Tests\b733_form_props\b733.vbp" $b733Needles -MaxHostMiss 0 -ExpectExitCode 0
     Test-Vbp 'b733_form_props_x86' "$Tests\b733_form_props\b733.vbp" $b733Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
+    # 账 #305 第三百五十一刀同族 (b734 第三十三刀): 宿主模型的 **ScaleWidth / ScaleHeight**
+    #   改答 **Single**, 并把值源换成与强类型那一路**同一处**权威。
+    #   起因 (b733 §九 亲手挂下的那一条更小的): 宿主模型**晚绑定**这一层对 ScaleWidth /
+    #   ScaleHeight 答的是 Long, 而 VB6 里它们是 Single ⇒ 与 b733 §四 同一族的
+    #   「一个事实两个答复」还剩这一处 (既有行为, b733 未动)。
+    #   实测 (本机 b734 探针): 强类型那一路装进 Variant 也是 **Long** —— 装箱口
+    #   vb6_VariantFromValue 按 **C 类型**分派 (int32_t → VT_I4/Long, float → VT_R4/Single)
+    #   ⇒ 只改宿主模型那一臂会**新造**一个「强类型 Long / 晚绑定 Single」的分叉 ⇒
+    #   本刀把**出口型别** (`vb6_GetScaleWidth` / `vb6_GetScaleHeight`) 一并翻成 float,
+    #   两路于是同时答 Single, 且都对齐 VB6 (值一字未改)。
+    #   本夹具 (tests\b734_scale_size): Form_Load 里 `Me.Scale 10, 20, 100, 100` 把**用户
+    #   坐标系**挂上 ⇒ ScaleWidth / ScaleHeight 的真值是 **90 / 80** (跨度 = 终点 - 起点);
+    #   强类型那一路 (Me.ScaleWidth)、局部变量 / As Form / As Object 三个晚绑定形状, 以及
+    #   已知类型控件 (PictureBox) 的**值**与**型别** (TypeName) 都要一致。
+    #   写侧钉**只读边界**: 这两枚在 VB6 里运行时只读 ⇒ 晚绑定写不该落下去 ⇒ 写完读回
+    #   仍是 90 / 80 (写侧刻意不接 ⇒ 报 2 次 MEMBER_MISS ⇒ -MaxHostMiss 2 钉它)。
+    #   改前 (本机 A/B, x64 档): 26 个 needle **缺 17 个**, stderr 有 4 条
+    #   [C3_HOST_438] site=Call name="ScaleWidth", 且强类型那一路 TypeName 答 "Long";
+    #   改后: 26 个 needle 逐格命中, 退出码 0, stderr 无 438 (x64 + x86 各一遍)。
+    $b734Needles = @(
+    "B734-STRONG-SW=90", "B734-STRONG-SH=80", "B734-STRONG-SW-TYPE=Single", "B734-STRONG-SH-TYPE=Single",
+    "B734-LOCAL-START", "B734-LOCAL-SW=90", "B734-LOCAL-SW-TYPE=Single", "B734-LOCAL-SH=80", "B734-LOCAL-SH-TYPE=Single",
+    "B734-CTRL-START", "B734-CTRL-SW-TYPE=Single", "B734-CTRL-SW-POS=1",
+    "B734-GET-START", "B734-GET-SW=90", "B734-GET-SW-TYPE=Single", "B734-GET-SH=80", "B734-GET-SH-TYPE=Single",
+    "B734-CALL-START", "B734-CALL-SW=90", "B734-CALL-SW-TYPE=Single", "B734-CALL-SH=80", "B734-CALL-SH-TYPE=Single",
+    "B734-WRITE-START", "B734-WRITE-SW=90", "B734-WRITE-SH=80",
+    "B734-DONE")
+    Test-Vbp 'b734_scale_size' "$Tests\b734_scale_size\b734.vbp" $b734Needles -MaxHostMiss 2 -ExpectExitCode 0
+    Test-Vbp 'b734_scale_size_x86' "$Tests\b734_scale_size\b734.vbp" $b734Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
 
 
 
