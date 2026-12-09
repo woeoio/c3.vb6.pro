@@ -10364,4 +10364,184 @@ PD 那次 longjmp 的落点**看着是祖先帧却不可达**，剩两种可能�
   其实是 **UDT 动态数组**那一节；longjmp 失效帧的原始教训在 `vb6rtl.c` 的注释里
   ⇒ 往后按**实际站点**引用，别沿用那个编号。
 
+## 第二十三刀 b724：把 PD 那一崩的取证入口修好（jmp_buf 布局实测 + 落点帧 saved RIP/RSP 读数）
+
+### 一、这一刀接的是哪件事
+
+b723 把「错误栈错位一格 ⇒ 死帧 longjmp」这一族真缺陷修掉了，但 **PD 那一崩没有闭环**：
+探针那次只抓到**一次 raise**（438，走此前无探针的 `vb6_RaiseError`），弹格修复确实生效
+（栈顶那格 = 落点那枚帧 ⇒ 已被弹掉），而落点那枚帧**看着像个祖先帧**却仍抛
+`STATUS_LONGJUMP(0x80000026)` ⇒ 不是「错位一格」这一族。
+
+b723 §七 立的取证入口是两句：「**实测 MSVC `jmp_buf` 布局**」+「**把落点那枚帧的
+saved RIP/RSP 打进 trace**」。这一刀就做这件事 —— **先让现场可读**，再谈修法。
+
+### 二、实测 MSVC 的 jmp_buf 布局（不靠猜）
+
+新工具 `tools/jmpbuf/`（`jmpbuf_probe.c` + `build.bat` + `README.md`，纯 C、无内联汇编）：
+
+| 位宽 | `sizeof(jmp_buf)` | saved RIP | saved RSP |
+|---|---|---|---|
+| x64 | 256 字节（32 × 8） | **offset 0x50** | **offset 0x10** |
+| x86 | 64 字节（16 × 4） | **offset 0x14** | **offset 0x10** |
+
+与 MSVC `<setjmp.h>` 的 `_JUMP_BUFFER` 字段顺序完全一致
+（x64：`Frame,Rbx,**Rsp**,Rbp,Rsi,Rdi,R12..R15,**Rip**,MxCsr/FpCsr/Spare,Xmm6..Xmm15`；
+x86：`Ebp,Ebx,Edi,Esi,**Esp**,**Eip**,Registration,TryLevel,Cookie,UnwindFunc,UnwindData[6]`）。
+
+量法与两个坑（都写进 `tools/jmpbuf/README.md`）：
+
+- 锚点：`setjmp()` 之后紧接着调一个 `__declspec(noinline)` 辅助函数，它用
+  `_ReturnAddress()` 记下**自己那次 call 的返回地址** —— 该地址落在同一函数里、位于
+  setjmp 恢复地址**上方几个字节**处 ⇒ 缓冲格里「镜像内的代码地址且在其下方 64 字节内」
+  的那一格就是 saved RIP；同一帧里的局部变量地址则给出 saved RSP 那一格。
+- 坑一：**MSVC x64 不支持内联 `__asm`**（只有 x86 支持）⇒ 不能写「汇编紧跟 call 取返回地址」。
+- 坑二：**故意制造 AV 再用 `EXCEPTION_CONTINUE_EXECUTION` 兜是死循环** ——
+  那个值的意思是「回到故障指令继续执行」，同一条指令反复触发、永远出不来。
+
+### 三、RTL 探针增强（只看不改行为）
+
+`src/rtl/core/vb6rtl/vb6rtl.c` 的 `vb6_err_trace_raise()`（两个 raise 出口共用的那一处）
+增打**落点那枚帧**的读数：
+
+```
+[C3_ERR_TRACE]   landing rip=0x... rip_rva=0x... rsp=0x... rsp_delta=... in_image=0|1
+[C3_ERR_TRACE]   jb[0] off=0x00 val=0x...      ← 缓冲原始字节（x86 到 jb[8] 含 Registration/TryLevel/Cookie）
+```
+
+- `rip_rva` = saved RIP 减模块基址 ⇒ **可直接对 `PhotoDemon.map` 符号化** ⇒ 一眼看出
+  那枚帧属于**哪个过程**。
+- `rsp_delta` = 落点帧 saved RSP − 当前 SP（基准 `_AddressOfReturnAddress()`）⇒
+  栈往上长，**祖先帧**的 saved RSP **大于**当前 SP（delta > 0）。
+- `in_image` = saved RIP 落在本 exe 镜像内否。
+- 连原始字节一起打：万一布局判错，**离线还能自己挑那几格**。
+- 读**可能已失效**的帧用 `__try/__except` 兜住（死帧的缓冲可能已被踩）。
+- 全部在 `C3_ERR_TRACE=1` 门后，**不在门后零开销、不改任何行为**。
+
+### 四、本机验证
+
+- `tests/b723_errframe_skip.bas` 双架构重编重跑：stdout 逐字不变
+  （`B723-A=start / B723-MID=5 / B723-B=level1-returned / B723-MAIN=7 / B723-DONE=1`），
+  退出码 0 ⇒ 诊断增强**没改行为**。
+- 新读数自洽：x64 第一次 raise 的 `landing rip_rva=0x10aa` 与同一次 raise 的
+  `st[51] rva=0x10aa` **独立同址** ⇒ 落点帧的主人确实还在栈上（活帧）。
+- `scripts/check_rtl_embedded.ps1` = OK（138 份 RTL 资源与磁盘逐字节相同）。
+- 邻近档回归：**32/32，REG_FAIL=0**（b675evt / b690 / b697 / b717 / b718conv / b718q / b303 / b304 / modal / b719 / b720 / b721 / b722 / **b723** / errsem1 / errsem2，各 × 双架构）
+
+### 五、GA 与提交链
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `6972dcc3` | b724 取证入口（RTL 探针增强 + `tools/jmpbuf/` 实测工具），双推 origin + github |
+| `ffa09e4a` | probe 分支 cherry-pick（供 PD 冒烟） |
+| `48241588235` | HEAD CI（head `6972dcc3`）= **23/23 全绿**（23 个作业无一失败） |
+| `48241798702` | PD 冒烟（head `ffa09e4a`）= workflow **success**，但 **PD 仍崩在同一形态**（`EXIT_CODE=-1073740771` = `0xC000041D`、`c3_crash.txt` 记 `code=0x80000026`、栈形状与 b722/b723 逐字同） |
+
+### 六、PD 那一跑的落点读数（**结论：落点是一枚「已经返回」的 ShowPDDialog 帧**）
+
+```
+[C3_HOST_438 #1] site=GetProp name="WindowState" obj=0002020E isWin=1 cls=VB6_Form_dialog_UITheme
+[C3_ERR_TRACE] raise=438 jmp=0053F18C here=0053D89F delta=6381 set=1 act=1 top=4 ret_rva=0x9d9c10 site=vb6_RaiseError
+[C3_ERR_TRACE]   frame[0] jmp=00000000 act=0 next=0
+[C3_ERR_TRACE]   frame[1] jmp=0053FB94 act=1 next=0
+[C3_ERR_TRACE]   frame[2] jmp=0053F338 act=1 next=0
+[C3_ERR_TRACE]   frame[3] jmp=0053F18C act=1 next=0
+[C3_ERR_TRACE]   landing rip=0x135f90a rip_rva=0x50f90a rsp=0x53f0dc rsp_delta=6176 in_image=1
+[C3_ERR_TRACE]   jb[0] off=0x00 val=0x0053f1d0     ← saved Ebp
+[C3_ERR_TRACE]   jb[4] off=0x10 val=0x0053f0dc     ← saved Esp
+[C3_ERR_TRACE]   jb[5] off=0x14 val=0x0135f90a    ← saved Eip
+[C3_ERR_TRACE]   jb[6] off=0x18 val=0x0053fa80     ← Registration（x86 的 SEH 注册记录）
+[C3_ERR_TRACE]   jb[7] off=0x1c val=0x00000000     ← TryLevel
+[C3_ERR_TRACE]   jb[8] off=0x20 val=0x56433230     ← Cookie
+```
+
+**符号化**（对这一跑自己的 `PhotoDemon.map`）：
+
+```
+0x50f90a  ->  _vb6_Interface_ShowPDDialog (+0x8A)      ← 落点帧的主人
+0xa187cc  ->  _vb6_crashFilter@4 (+0x1BC)               ← 崩点
+0xa5aff2  ->  _lj_return (+0x0)
+0x744c98  ->  _vb6_dialog_UITheme_ShowDialog (+0x7C8)   ← 即 b722/b723 记的那一格（call ShowPDDialog 的返回地址）
+0x9d9c10  ->  _vb6_RaiseError (+0x70)                   ← raise 点
+```
+
+**⇒ 落点那枚帧属于 `Interface.ShowPDDialog`，而它不是当前这一次调用。** 源码可证：
+
+1. 这次 438 是**宿主模型不认 `WindowState`** ⇒ 它读的是 **VB6 层的属性**（`GetProp`
+   `name="WindowState"`），对象是 `dialog_UITheme` 那个表单 ⇒ 语料里唯一的读点是
+   `pdWindowManager.cls:625`（`If (frmReference.WindowState <> vbMaximized) Then`），
+   由 `Interface.bas:1692`（`g_WindowManager.RestoreWindowLocation dstForm`）调进来，
+   再由 **`Dialog_UITheme.frm:222`（`ApplyThemeAndTranslations Me`）** 发起。
+2. 而 `Dialog_UITheme.frm:225` 才是 `ShowPDDialog vbModal, Me, True` ——
+   **438 发生在它之前** ⇒ 报错那一刻，**当前这一次 `ShowPDDialog` 还没被调用过**
+   ⇒ 落点那枚 `ShowPDDialog` 帧只能来自**更早的一次调用** ⇒ **它已经返回了（死帧）**。
+3. 落点帧的 saved Esp（`0x53F0DC`）比报错点高 6176 字节、`Registration`（`0x53FA80`）
+   指向早已失效的栈区 ⇒ 「看着像祖先帧」是地址上的巧合。
+
+**⇒ 为什么全局落点会指到一枚死帧？** 关键在 `Interface.bas` 那一段：
+
+```
+1637:    On Error GoTo ControlIsNotPD
+1641:    For Each eControl In dstForm.Controls
+1677: ControlIsNotPD:              ← handler 标签在 For 循环**里面**
+1678:        If (Not ctlThemedOK) Then
+1679:            PDDebug.LogAction "WARNING!  Non-PD control found on ..."
+1680:            On Error GoTo 0    ← ***关闸***：此后本过程的错误往调用方传
+1692:    If (Not g_WindowManager Is Nothing) Then g_WindowManager.RestoreWindowLocation dstForm
+```
+
+- 循环里有个非 PD 控件 ⇒ `ctlThemedOK = False` ⇒ 走 handler ⇒ **第 1680 行 `On Error GoTo 0`**
+  ⇒ `vb6_ErrGoToZero()` 把**错误栈顶那一格**的内容抄进全局落点（`vb6_error_jmp_ptr`）。
+- 那一格（`frame[3]`）装的正是那枚**已失效的 `ShowPDDialog` 帧** ⇒ 全局落点就此指到死帧。
+- 循环结束后第 1692 行读 `WindowState` ⇒ **438** ⇒ 此时本过程已关闸 ⇒ 错误外传 ⇒
+  `longjmp` 进那枚死帧 ⇒ MSVC 的展开失败 ⇒ `STATUS_LONGJUMP(0x80000026)` ⇒ `0xC000041D`。
+
+**⇒ b723 那刀为什么没挡住**：b723 的弹格修复只在**报错那一刻**看「栈顶那格 == 落点就弹掉它」，
+弹的是**错误栈**；而这一次出事的是**全局落点指针本身**已经指着死帧 —— 弹栈不动指针 ⇒
+longjmp 照样跳进死帧 ⇒ 照崩。
+
+**⇒ 为什么 longjmp 进一枚「死帧」会抛 STATUS_LONGJUMP**：x86 的 MSVC `longjmp` 要靠帧里
+保存的 `Registration`/`TryLevel` 还原 SEH 链；死帧的那条注册记录早已不在链上 ⇒ 展开失败
+⇒ 抛 `0x80000026`。（x64 那枚帧的 `MxCsr`/Xmm 槽同样只属于那一代调用。）
+
+### 七、下一刀（b725）怎么取证
+
+现在要回答的是一句：**那枚死帧是「哪一次操作」把它留在全局落点上的？** 三条候选修法
+各有各要的证据，先把证据取出来：
+
+1. **给错误帧台账逐条打点**（纯诊断，不改行为）：`vb6_SaveErrState()`（压栈）、
+   `vb6_RestoreErrState()`（弹栈）、`vb6_ErrGoToZero()`（抄栈顶进全局）三处各打
+   「格号 / jmp_ptr / 该帧的 saved EIP（可符号化）/ 压栈时的 SP / 抄前抄后的全局落点」。
+   ⇒ 一眼看出：**哪一次弹栈弹错了格**（全局落点被还原成一枚死帧的那一刻）。
+2. **把 x86 的 SEH 链打出来**：报错点沿 `FS:[0]` 走一遍注册记录，并查落点帧保存的
+   `Registration`（本跑是 `0x53FA80`）**在不在链上** ⇒ 验证「展开失败」的直接原因。
+3. **本机复现件**：写一个四层夹具（`On Error` 的外层 → 被 longjmp 跨过的中层（**自己也装了帧**）
+   → 内层报错），复现「跨过时那格的错误栈条目没被弹掉 ⇒ 落点过程退出时弹错一格 ⇒
+   全局落点停在死帧上」这一族。b723 的夹具只覆盖了**跨过一格**的情形；这一族要覆盖
+   **跨过两格以上**（栈深差一格 ⇒ 弹格修复的判据不成立 ⇒ 死帧留下）。
+
+修法方向（拿到证据再定，别先写死）：
+
+- **(A) 弹栈弹「自己那一格」而不是「栈顶」**：错误栈每格记下压栈时的 SP ⇒ 过程出口按
+  SP 认领自己那一格 ⇒ 全局落点永远还原成一枚**活**帧。（只动 RTL 的台账，不动发码。）
+- **(B) 报错时把「被跨过的那些格」一次弹干净**：b723 那刀只弹一格（且判据是「栈顶那格的
+  jmp_ptr == 落点」）⇒ 跨过两格以上时不成立 ⇒ 死帧留下。(B) 要按**深度**弹（落点帧的
+  saved Esp 已知 ⇒ 压栈 SP 比它深的那些格都是被跨过的）。
+- **(C) 抄全局落点时先验活**：抄之前确认那枚帧还活着（saved Esp / Registration 是否还在
+  当前栈与当前 SEH 链上）⇒ 死了就跳过它、退到下一格。
+
+### 八、挂账
+
+- **PD 那一崩仍未闭环**（见 §六）⇒ 死帧怎么被留在全局落点上的，b725 取证。
+- `scripts/ga_dispatch_pd.ps1` 的 `-SkipProbeSync` 路径取的是**探针 worktree 的 HEAD**
+  （`.temp\probe_sync`），不是 `-Ref` 那个分支的 HEAD ⇒ 认领 run 时会认错
+  （本次手工用 `gh run list` 认领，run id 与 headSha 另行核对）。
+- 探针分支语料探针 `[C3_DBG_B720]` / `[C3_DBG_B718]` 未回退（`VB_Hacks.bas` / `Toolboxes.bas`，非编译器源码）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
+- `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
+
 > AI生成
