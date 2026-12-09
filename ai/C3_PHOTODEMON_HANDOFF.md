@@ -10780,8 +10780,9 @@ if ($rtlText230 -notmatch 'void vb6_ErrGoToZero\(void\) \{\s*vb6_ErrClear\(\);')
 b303 / b304 / modal / b719 / b720 / b721 / b722 / b723 / **b725** / errsem1 / errsem2，各 × 双架构）；
 `scripts/check_rtl_embedded.ps1` = OK（138 份 RTL 资源与磁盘逐字节相同）；
 `scripts/check_float_to_int_round.ps1` = PASS（S1..S64）。
-（**口径要说准**：那 34/34 跑在 `while` 修法那版二进制上；S30 修口只把一个局部变量的声明挪了位置，
-**行为中立** —— b725 / b723 两枚夹具在修口后双架构复跑仍绿，**最终二进制**的权威门是下面那条 CI。）
+（**口径**：那 34/34 在 `while` 修法那版与**最终二进制**（S30 修口后）上**各跑过一轮**，
+都是 **REG_PASS=34 / REG_FAIL=0**；S30 修口只把一个局部变量的声明挪了位置，**行为中立** ——
+b725 / b723 两枚夹具在修口后双架构复跑仍绿，权威门是下面那条 CI 23/23。）
 
 ### 十一、挂账（沿袭 + 新增）
 
