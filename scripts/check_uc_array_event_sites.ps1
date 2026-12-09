@@ -34,6 +34,8 @@ $state  = Read-Src 'src\backend\detail\util\cgen_state.inc'
 $prelude= Read-Src 'src\backend\detail\module\cgen_form_prelude.inc'
 $create = Read-Src 'src\backend\detail\module\cgen_form_create_controls.inc'
 $wndp   = Read-Src 'src\backend\detail\module\cgen_form_wndproc_subclass.inc'
+# b722: thunk 发射口与事件形参类型那两问搬进共用主人 (窗体车道与 `.ctl` 容器车道同一份)
+$cev    = Read-Src 'src\backend\module\cgen_com_events.cpp'
 
 # ---- E1: 元素键 = 一个定义 + 一条声明 + 四条调用路 ----
 $e1def = Count-Of $ctrl   'std::string CCodeGen::ctrlElemKey('
@@ -65,8 +67,13 @@ if ((Count-Of $decl 'bool CCodeGen::prepareEventHandlerProc(') -ne 1) {
 if ((Count-Of $prelude 'frmPrefix + fnOrig + "(" + sig') -ne 0) {
     $viol += 'E3: prelude 里又出现了逐元素的前向声明（旧形状，24 枚元素各发一份就是 C2084/C2198）'
 }
-if ((Count-Of $prelude 'emitLine("static void " + thunkName') -ne 1) {
-    $viol += 'E3: prelude 应只发一条 thunk 定义（逐元素命名靠 elemSfx，不靠重复发同名）'
+# b722: 那一条 thunk 定义已收进 emitUcEventThunk (cgen_com_events.cpp), 两车道共用 ⇒
+# prelude 不许再自己发 (钉 0), 共用主人里恰好一枚 (钉 1)。总数仍是 1, 判别力不降。
+if ((Count-Of $prelude 'emitLine("static void " + thunkName') -ne 0) {
+    $viol += 'E3: prelude 又自己发 thunk 定义了 (b722 起只许调 emitUcEventThunk)'
+}
+if ((Count-Of $cev 'emitLine("static void " + thunkName') -ne 1) {
+    $viol += 'E3: emitUcEventThunk 应只发一条 thunk 定义（逐元素命名靠 elemSfx，不靠重复发同名）'
 }
 
 # ---- E4: sink 供了哪一枚事件 = 一张表，两条 arm 都问它 ----
@@ -93,10 +100,18 @@ if ($e4arm -ne 1)  { $viol += ("E4: WM_LBUTTONUP 的发码 arm 应为 1 处，�
 if ((Count-Of $prelude 'kTypeMapPre') -ne 0) {
     $viol += 'E5: prelude 里又出现了第二张事件形参类型表 kTypeMapPre (须与 typedef/处理器同源)'
 }
-$e5type = Count-Of $prelude 'mapTypeRef(&tyRefPre)'
-$e5node = Count-Of $prelude 'SimpleTypeRef tyRefPre('
-if ($e5type -ne 1) { $viol += ('E5: prelude 问 mapTypeRef 的路应为 1 条，读到 ' + $e5type) }
-if ($e5node -ne 1) { $viol += ('E5: prelude 现拼 SimpleTypeRef 应为 1 处，读到 ' + $e5node) }
+# b722: 这两问随 parseUcPublicEvents 搬进 cgen_com_events.cpp ⇒ prelude 钉 0、共用主人钉 1。
+if ((Count-Of $cev 'kTypeMapPre') -ne 0) {
+    $viol += 'E5: 共用主人里出现了第二张事件形参类型表 kTypeMapPre'
+}
+$e5pre  = Count-Of $prelude 'mapTypeRef(&tyRefPre)'
+$e5pren = Count-Of $prelude 'SimpleTypeRef tyRefPre('
+$e5type = Count-Of $cev 'mapTypeRef(&tyRefPre)'
+$e5node = Count-Of $cev 'SimpleTypeRef tyRefPre('
+if ($e5pre -ne 0)  { $viol += ('E5: prelude 不许再自己问 mapTypeRef，读到 ' + $e5pre) }
+if ($e5pren -ne 0) { $viol += ('E5: prelude 不许再自己拼 SimpleTypeRef，读到 ' + $e5pren) }
+if ($e5type -ne 1) { $viol += ('E5: 共用主人问 mapTypeRef 的路应为 1 条，读到 ' + $e5type) }
+if ($e5node -ne 1) { $viol += ('E5: 共用主人现拼 SimpleTypeRef 应为 1 处，读到 ' + $e5node) }
 
 # ---- C: 账 #226 的 click 落点 —— 三份权威 + 顺序 (布局式初始化) ----
 # vb6_UserControlDesc 是**按位置**初始化式, 所以『新槽追加到末尾』不是风格问题,
