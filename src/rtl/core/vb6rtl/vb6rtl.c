@@ -1322,6 +1322,59 @@ static void vb6_err_trace_raise(const char* site, int32_t errNum) {
                     (int)fi, (void*)vb6_err_stack[fi].jmp_ptr,
                     (int)vb6_err_stack[fi].jmp_active, (int)vb6_err_stack[fi].resume_next);
         }
+        /* b724 (取证): 解码**落点那枚帧**的 jmp_buf —— 打它的 saved RIP / RSP。
+         *   · saved RIP 可直接对 .map 符号化 ⇒ 一眼看出那枚帧属于**哪个过程**;
+         *   · saved RSP 与当前 SP 一比 ⇒ 判它是**活帧**还是**陈旧帧**。
+         * 偏移是**实测**的 (tools/jmpbuf/jmpbuf_probe.c, 与 MSVC <setjmp.h> 的
+         * _JUMP_BUFFER 完全一致):
+         *   x64: saved Rip @0x50, saved Rsp @0x10 (sizeof(jmp_buf)=256)
+         *   x86: saved Eip @0x14, saved Esp @0x10 (sizeof(jmp_buf)=64)
+         * 只看不改行为; 死帧的缓冲可能已被踩 ⇒ 读它用 __try 兜住; 并且把原始
+         * 字节一并打出来 —— 万一布局判错, 离线还能自己挑那几格。
+         * rsp_delta 的基准是 _AddressOfReturnAddress() (≈ 报错点的 SP); 栈往上长,
+         * 所以祖先帧的 saved RSP **大于**当前 SP (delta>0), 往下(更深)的帧更小。 */
+        if (vb6_error_jmp_ptr) {
+            unsigned char* jb = (unsigned char*)vb6_error_jmp_ptr;
+            ULONG_PTR hereSp = (ULONG_PTR)_AddressOfReturnAddress();
+            ULONG_PTR rip = 0, rsp = 0;
+            int32_t ok = 0, wi;
+            __try {
+#if defined(_M_X64)
+                rip = (ULONG_PTR)*(const unsigned __int64*)(jb + 0x50);
+                rsp = (ULONG_PTR)*(const unsigned __int64*)(jb + 0x10);
+#elif defined(_M_IX86)
+                rip = (ULONG_PTR)*(const unsigned long*)(jb + 0x14);
+                rsp = (ULONG_PTR)*(const unsigned long*)(jb + 0x10);
+#endif
+                ok = 1;
+            } __except (EXCEPTION_EXECUTE_HANDLER) { ok = 0; }
+            if (ok) {
+                fprintf(stderr, "[C3_ERR_TRACE]   landing rip=0x%llx rip_rva=0x%llx rsp=0x%llx rsp_delta=%lld in_image=%d\n",
+                        (unsigned long long)rip,
+                        (unsigned long long)(rip - (ULONG_PTR)hSelfTr),
+                        (unsigned long long)rsp,
+                        (long long)((long long)rsp - (long long)hereSp),
+                        (int)((rip > (ULONG_PTR)hSelfTr + 0x1000) &&
+                              (rip < (ULONG_PTR)hSelfTr + (ULONG_PTR)0x8000000)));
+                for (wi = 0; wi < 12; wi++) {
+#if defined(_M_X64)
+                    unsigned __int64 v = 0;
+                    __try { v = *(const unsigned __int64*)(jb + wi * 8); }
+                    __except (EXCEPTION_EXECUTE_HANDLER) { v = 0; }
+                    fprintf(stderr, "[C3_ERR_TRACE]   jb[%d] off=0x%02x val=0x%016llx\n",
+                            (int)wi, (int)(wi * 8), (unsigned long long)v);
+#elif defined(_M_IX86)
+                    unsigned long v = 0;
+                    __try { v = *(const unsigned long*)(jb + wi * 4); }
+                    __except (EXCEPTION_EXECUTE_HANDLER) { v = 0; }
+                    fprintf(stderr, "[C3_ERR_TRACE]   jb[%d] off=0x%02x val=0x%08lx\n",
+                            (int)wi, (int)(wi * 4), (unsigned long)v);
+#endif
+                }
+            } else {
+                fprintf(stderr, "[C3_ERR_TRACE]   landing jb unreadable\n");
+            }
+        }
         /* 账 §56.67f: 错误栈只记 handler 帧, 看不出是**谁**抛的 (例: raise=9 落在
          * vb6_SaElemFail, 但调用点是谁不知道)。这里沿当前栈扫一小段, 只认本 exe 镜像
          * 范围内的值当返回地址, 打 RVA —— 只为符号化, 不改控制流。 */
