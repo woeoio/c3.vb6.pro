@@ -11482,4 +11482,34 @@ b723 时代「Property 只 Save 不 Restore、每次调泄漏一层」那格已�
 
 ---
 
+## 第二十九刀 b730：把候选修法做成实际代码刀 → CI **否掉**「运行时窥 `jmp_buf` 猜死活」这条启发式；定调**结构法**（2026-12-10）
+
+> 本刀**代码未落 dev**（被 CI 否）。下面记录的是**结果与负结论**，不是已落地的修口。
+> 证据：GitHub PR **#40** / run **`48376143310`**（`feature/pd-errframe-b730` → dev）。dev 全程 `57fc1fbb` 未动。
+
+### 一、这一刀做了什么
+按 b729 §六「主：跳前验死帧」实做**纯 RTL** 守卫（`vb6rtl.c`，+62/−2）：
+- helper `vb6_b730_landing_dead()`：`longjmp` 前跑**不新增 SEH** 的死帧判据——x86 = `saved esp` 不可读 / `[esp]!=saved eip` / `esp<当前`；x64 = b723 存活律 `rsp_delta<0`。
+- 两处 raise 出口（`vb6_ErrRaise` / `vb6_RaiseError`）：确死 ⇒ 把 `vb6_error_jmp_ptr / vb6_error_jmp_set / vb6_err_jmp_active` 清零、不跳，落到 `resume_next` / 未处理路径；活 / 判不准 ⇒ 照旧 `longjmp`。
+- 本机只有 **VS2019**（编不了 RTL 用的 `_Generic`），故**靠 CI 验**：开 PR #40 走 `pull_request→dev`（22/23 作业），**不碰 dev**。
+
+### 二、本机验到的（绿）
+5 道纯源码门 PASS：`check_onerror_goto_zero`、`check_com_server_error_frame`、`check_float_to_int_round`（含 S18/S19/S30/S47/S51）、`check_quit_pump_invariant`、`check_com_latebind_guard`。改动保持缩进、不引入列 0 `}`，函数体正则捕获不受影响。**⇒ 但源码门只保证字面结构，不保证行为**——这正是本机验不了、必须靠 CI 的那一层。
+
+### 三、CI 结果：failure，**13 个错误路径矩阵红**
+`run 48376143310 = completed/failure`：**10 success / 13 fail**。
+- 过：`Build C3.exe`（VS2022 编过 RTL）、`Emit manifest (shape oracle)`（确证**纯 RTL ⇒ 不改发码形状 ⇒ 免登记**）、`Baseline (M1)`、`Tests (smoke)`。
+- 红：vbp #1..#12 子集 + bas #1/#2，**全是 x86 的 `On Error` / raise 夹具**；点名 `b138_handler_landing_x86 ... FAIL`，vbp#5 `Results: PASS=92 FAIL=11 SKIP=3`。
+
+### 四、根因（关键负结论）
+把 b728 现场读到的 `[target_esp]==target_eip` **返回槽自洽**当成**硬门**用错了场景：在**普通活 handler** 上，`[saved esp]`（= setjmp 那一刻调用方的返回地址槽）与 `saved eip`（= setjmp 的续点）**本就不相等**——b728 那次相等/不等只是 PD 那一枚特定死帧的偶然。于是守卫**把活落点误判成死**，清零全局落点 ⇒ 已被 `On Error` 接住的错误被踢进未处理路径 ⇒ 成片输出错位。
+**⇒ 热路径里「运行时窥 `jmp_buf` 字节猜死活」是错的杠杆**：它分不清活 / 死。`rsp_delta<0` 单独看勉强可用，但 `x86 [esp]!=eip` 这条足以把大量活 handler 误杀。
+
+### 五、定调与挂账
+- **正解 = 结构法（b729 §六「次」）**：装帧时把**台账深度戳**随 `vb6_error_jmp_ptr` 一起存（经 `vb6_SaveErrState/Restore` 进出），raise/skip 时按记录深度 **`pop-to-depth`**——用编译器**已知的事实**，不做运行时启发。代价：改 `cgen_jumps.cpp:138/162` 装帧点 + `vb6_SaveErrState/Restore` ⇒ **可能触发形状门需登记** ⇒ 另立刀 **b731**（同样走 feature 分支 + CI + PD 冒烟）。
+- **真·PD 健壮性另一硬伤未解**：两处 raise 末尾对未接住错误的 `ExitProcess`（b727 §七 记）——对 PD 消息循环是「报错即杀进程」，与死帧无关，独立刀处理（改成可恢复的未处理错误返回 / 让上层消息循环接住）。
+- **本刀**：dev 上 PD 该触发器已不崩，b730 守卫**未落 dev、被否**；仅以此节固化结论 + PR/run 为证。`feature/pd-errframe-b730` 分支与 PR #40 保留为**负结果记录**。
+
+---
+
 > AI生成
