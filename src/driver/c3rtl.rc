@@ -1,4 +1,11 @@
 // c3rtl.rc - RTL runtime library embedded as resources
+// 2026-12-10 (b731 第三十刀): vb6rtl.c 加「落点台账深度戳 + 台账自愈 + pop-to-depth」——
+//   装帧时记下当刻台账深度 (与 vb6_error_jmp_ptr 平行), raise 前按深度弹栈 (不再按
+//   值匹配连续段); 并按「压格时的栈指针 vs 当前 SP」自愈掉主人已不在栈上的**死格**
+//   (那一格留在台账里 ⇒ 位置弹栈弹错格 ⇒ 全局落点变死帧 ⇒ longjmp 进死帧 ⇒
+//   STATUS_LONGJUMP 0x80000026 ⇒ 内核包成 0xC000041D)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// (re-embed touch b731)
 // 2026-11-16 (C30-10): 新增 vb6com_regexp.c（内置 VBScript.RegExp 替代）。本条只为触发 rc 重嵌。
 // (re-embed touch 170936)
 // 2026-11-14 (账 #611, JSonFast 第 5/7 按钮):

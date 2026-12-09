@@ -2278,6 +2278,20 @@ function Test-UcDefaultMember {
     }
 }
 
+function Test-ErrFrameLandingLedger {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] errframe_landing_ledger ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_errframe_landing_ledger.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-OnErrorGotoZero {
     $script:total++
     Write-Host -NoNewline "  [STATIC] onerror_goto_zero ... "
@@ -17861,6 +17875,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-NpCallFirstArgBinop }
     if (Enter-StaticShard) { Test-UcDefaultMember }
     if (Enter-StaticShard) { Test-OnErrorGotoZero }
+    if (Enter-StaticShard) { Test-ErrFrameLandingLedger }
     if (Enter-StaticShard) { Test-CreatedObjectTypeName }
     if (Enter-StaticShard) { Test-ByRefVariantElemArg }
     if (Enter-StaticShard) { Test-UdtCallretNoparens }

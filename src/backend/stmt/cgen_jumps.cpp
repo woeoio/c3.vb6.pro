@@ -139,6 +139,10 @@ void CCodeGen::visit(OnErrorStmt& node) {
             c_.emitLine("vb6_err_jmp_active = 1;");
             c_.emitLine("vb6_error_jmp_set = 1;");
             c_.emitLine("vb6_err_resume_next = 0;");  // P14.1.2: 清除Resume Next模式
+            // b731 (第三十刀): 装完落点**打戳** —— 记下「当刻台账深度」, 那一跳的弹栈
+            //   按这个深度走 (pop-to-depth), 不再靠「值匹配连续段」那种巧合
+            //   (b729 §三 / b730 §五 的定调)。漏了这一发 ⇒ 那枚落点的深度戳是旧的。
+            c_.emitLine("vb6_err_landing_stamp();  /* b731: 落点台账深度戳 */");
             // P14.1.2: 标记进入受保护区块
             if (hasResume_) {
                 inProtectedBlock_ = true;
@@ -163,6 +167,8 @@ void CCodeGen::visit(OnErrorStmt& node) {
                 c_.emitLine("vb6_error_jmp_set = 1;");
                 c_.emitLine("vb6_err_jmp_active = 1;");
                 c_.emitLine("vb6_err_resume_next = 1;");
+                // b731 (第三十刀): 装完落点**打戳** (与 GoTo 标签那一处同口径)。
+                c_.emitLine("vb6_err_landing_stamp();  /* b731: 落点台账深度戳 */");
                 c_.emitLine("if (setjmp(vb6_local_err_jmp) != 0) {");
                 c_.indent();
                 // §11.245: 同上 —— 这一号被本帧的 Resume Next 接住了，调用方语句不该被中止。

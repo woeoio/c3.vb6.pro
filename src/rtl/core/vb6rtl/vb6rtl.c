@@ -916,6 +916,15 @@ void* vb6_err_handler_label = NULL;
 #include <setjmp.h>
 jmp_buf* vb6_error_jmp_ptr = NULL;
 int32_t vb6_error_jmp_set = 0;
+// b731 (第三十刀): **落点的台账深度戳** —— 装这枚落点那一刻的台账深度。
+//   与 vb6_error_jmp_ptr **平行**进出: 装帧时打戳 (vb6_err_landing_stamp)、
+//   随 Save/Restore/GoToZero 一起存一起还原。
+//   为什么要它 (b729 §六·次 / b730 §五 的定调): 台账的弹栈原先只能按**值匹配**
+//   「栈顶那一格装的 jmp_ptr == 落点」才弹 ⇒ 弹的是一段**巧合**的连续段。
+//   有了深度戳, 「这一跳跨过去的那几格」就是**装帧时台账深度之上**的那几格 ——
+//   编译器/运行期已知的事实, 不必再猜。
+//   -1 = 未知 (手工装的落点 / 旧的发码) ⇒ 弹栈退回 b725 的值匹配兜底。
+int32_t vb6_error_jmp_depth = -1;
 
 // P14.1.2: Resume恢复点跟踪
 int32_t vb6_err_resume_point = 0;
@@ -951,6 +960,11 @@ typedef struct vb6_ErrFrame {
     //   注: 与 sp 一样是**绝对地址** (ASLR 之后) ⇒ 符号化前要先减模块基址;
     //     台账里另打 by_rva / push_by_rva (已减基址) 免得再自己推一遍。
     ULONG_PTR by;
+    // b731: 这一格存的那份全局状态里的**落点深度戳** (与 vb6_error_jmp_depth 平行)。
+    //   口径: 压这一格时, 当刻活动的那枚落点的深度戳 = **这一格自己的下标**
+    //   (压它的那个过程自己那一格的下标 + 1 = 活动落点的深度)。
+    //   ⇒ 弹栈/自愈时, 拿这一格就能把「全局落点」连同它的深度戳一起还原回去。
+    int32_t jmp_depth;
 } vb6_ErrFrame;
 
 static vb6_ErrFrame vb6_err_stack[VB6_ERR_STACK_SIZE];
@@ -1045,7 +1059,71 @@ static void vb6_err_ledger(const char* what, const vb6_ErrFrame* fr, int32_t idx
     fflush(stderr);
 }
 
+// b731 (第三十刀): **落点打戳** —— 装落点之后调一次, 把「当刻台账深度」记成这枚落点的深度戳。
+//   装帧点 (发码侧 cgen_jumps.cpp 的两处 + RTL 自己的 vb6_RunVbProtected + comserver 三处)
+//   写完 vb6_error_jmp_ptr 之后**必须**跟这一发 —— 漏了 ⇒ 那一枚落点的深度戳是旧的
+//   ⇒ 弹栈会弹错层 ⇒ check_errframe_landing_ledger.ps1 那道哨兵就是钉这一条。
+void vb6_err_landing_stamp(void) {
+    vb6_error_jmp_depth = (int32_t)vb6_err_stack_top;
+}
+
+// b731 (第三十刀): **台账自愈** —— 弹掉「主人已经不在栈上」的死格, 并把它存的那份
+//   全局状态还原回去 (= 撤销那个死过程对全局落点 / Resume Next / … 的影响)。
+//
+//   判据 (只用台账**自己记下**的事实, 不窥 jmp_buf 的字节 —— b730 的教训):
+//     每一格都记着**压它那一刻的栈指针** fr->sp (= _AddressOfReturnAddress(),
+//     落在压它那个过程自己的帧里)。栈向下长 ⇒ **活着的祖先帧**的 fr->sp 一定
+//     **高于**当前点; 反过来, fr->sp 低于当前点 ⇒ 那一格的主人比当前点**更深**
+//     ⇒ 它不是当前点的祖先 ⇒ 它的主人早已返回 / 被 native 展开越过 ⇒ 那一格是
+//     **死格** (它的 vb6_RestoreErrState 永远不会再跑)。
+//     口径: fr->sp 是「返回地址槽」的地址, 而返回地址是压在**调用点 SP 之下**的
+//     ⇒ 调用点 SP = fr->sp + sizeof(void*) ⇒ 判据写成 fr->sp + sizeof(void*) >= cur_sp。
+//
+//   cur_sp = **当前点**的栈指针 (调用本函数的那个用户代码点)。它必须由**调用者**
+//     算好传进来: RTL 自己的帧比当前点更深, 拿它当基准会把「同深度」的死格漏掉。
+//     口径: 当前点调 RTL 时压下的返回地址槽 = cur_sp - sizeof(void*)
+//     ⇒ cur_sp = _AddressOfReturnAddress() + sizeof(void*)。
+//
+//   为什么必须自愈 (b729 §三): 死格留在台账里 ⇒ 位置弹栈会弹**别人的**那一格
+//     ⇒ 全局落点被还原成一枚**死落点** ⇒ 之后任何一次报错都 longjmp 进死帧
+//     ⇒ MSVC CRT 抛 STATUS_LONGJUMP(0x80000026) ⇒ 内核包成 0xC000041D。
+//
+//   为什么安全 (b730 栽过的地方): 本判据**只弹「比当前点更深」的格** ——
+//     活着的祖先帧 (含当前点自己那一格) 一律满足 fr->sp + sizeof(void*) >= cur_sp
+//     ⇒ **一格活格都不会被误杀**; 判不准的一律**留在台账里** (宁可漏弹, 不可误杀)。
+static void vb6_err_heal_dead_cells(ULONG_PTR cur_sp) {
+    while (vb6_err_stack_top > 0) {
+        vb6_ErrFrame* fr = &vb6_err_stack[vb6_err_stack_top - 1];
+        /* 这一格的主人还在栈上 (或是当前点自己) ⇒ 活格 ⇒ 停。 */
+        if (fr->sp + (ULONG_PTR)sizeof(void*) >= cur_sp) break;
+        {
+            void* gBefore = (void*)vb6_error_jmp_ptr;
+            // b731: heal 是 **RTL 内部动作** ⇒ 没有发码侧的调用点 ⇒ by=0;
+            //   「这一格是谁的」看它自己的 push_by 就够 (那一格记着压它的人)。
+            vb6_err_stack_top--;
+            // 还原这一格存的那份全局状态 = 撤销那个死过程留下的影响。
+            vb6_error_jmp_ptr = fr->jmp_ptr;
+            vb6_error_jmp_set = fr->jmp_set;
+            vb6_err_jmp_active = fr->jmp_active;
+            vb6_err_resume_next = fr->resume_next;
+            vb6_err_resume_point = fr->resume_point;
+            vb6_err_resume_next_point = fr->resume_next_point;
+            vb6_err_in_handler = fr->in_handler;
+            vb6_err_active = fr->active;
+            // 深度戳一起还原 ⇒ 全局落点与它的深度戳始终是一对 (b731 的口径)。
+            vb6_error_jmp_depth = fr->jmp_depth;
+            vb6_err_ledger("heal", fr, vb6_err_stack_top, gBefore, (void*)vb6_error_jmp_ptr, 0);
+        }
+    }
+}
+
 void vb6_SaveErrState(void) {
+    // b731: 压之前先**自愈** —— 台账顶上若压着一格死格, 先把它清掉 (连带把全局
+    //   状态还原回那个死过程之前的样子) ⇒ 这一格压进去的是**修好之后**的全局状态,
+    //   过程出口弹回来时也就不会把一枚死落点交还给全局。
+    //   cur_sp = 本过程(调用 SaveErrState 的那个过程)调用点的栈指针
+    //   (返回地址槽 + sizeof(void*) —— 返回地址是压在调用点 SP 之下 的)。
+    vb6_err_heal_dead_cells((ULONG_PTR)_AddressOfReturnAddress() + (ULONG_PTR)sizeof(void*));
     if (vb6_err_stack_top < VB6_ERR_STACK_SIZE) {
         void* gBefore = (void*)vb6_error_jmp_ptr;
         // b726: 「谁压的这一格」= 压栈这一刻的调用点返回地址 (发码出来的那条
@@ -1063,6 +1141,8 @@ void vb6_SaveErrState(void) {
         vb6_err_stack[vb6_err_stack_top].id = ++vb6_err_frame_seq;
         vb6_err_stack[vb6_err_stack_top].sp = (ULONG_PTR)_AddressOfReturnAddress();
         vb6_err_stack[vb6_err_stack_top].by = (ULONG_PTR)by;
+        // b731: 这一格存的那份全局状态里的**落点深度戳** (与 vb6_error_jmp_depth 平行)。
+        vb6_err_stack[vb6_err_stack_top].jmp_depth = vb6_error_jmp_depth;
         vb6_err_ledger("push", &vb6_err_stack[vb6_err_stack_top], vb6_err_stack_top,
                        gBefore, gBefore, by);
         vb6_err_stack_top++;
@@ -1070,6 +1150,12 @@ void vb6_SaveErrState(void) {
 }
 
 void vb6_RestoreErrState(void) {
+    // b731: 弹之前先**自愈** —— 台上若压着死格(它的主人早已返回 / 被展开越过),
+    //   位置弹栈会弹**别人的**那一格 ⇒ 全局落点被还原成一枚死落点 ⇒ 下一次报错
+    //   longjmp 进死帧 ⇒ STATUS_LONGJUMP ⇒ 0xC000041D。先把死格清干净,
+    //   弹出来的才是本过程自己那一格。
+    //   cur_sp = 本过程调用点的栈指针 (返回地址槽 + sizeof(void*))。
+    vb6_err_heal_dead_cells((ULONG_PTR)_AddressOfReturnAddress() + (ULONG_PTR)sizeof(void*));
     if (vb6_err_stack_top > 0) {
         void* gBefore = (void*)vb6_error_jmp_ptr;
         // b726: 「谁弹的这一格」= 弹栈这一刻的调用点返回地址 (过程出口那发
@@ -1084,6 +1170,8 @@ void vb6_RestoreErrState(void) {
         vb6_err_resume_next_point = vb6_err_stack[vb6_err_stack_top].resume_next_point;
         vb6_err_in_handler = vb6_err_stack[vb6_err_stack_top].in_handler;
         vb6_err_active = vb6_err_stack[vb6_err_stack_top].active;
+        // b731: 落点深度戳与落点**成对**还原 (否则深度戳会指向别的落点那一层)。
+        vb6_error_jmp_depth = vb6_err_stack[vb6_err_stack_top].jmp_depth;
         // b725: 弹的是哪一格 ⇒ 台账里能直接看出「弹的不是本过程自己那一格」。
         vb6_err_ledger("pop", &vb6_err_stack[vb6_err_stack_top], vb6_err_stack_top,
                        gBefore, (void*)vb6_error_jmp_ptr, by);
@@ -1106,6 +1194,12 @@ void vb6_ErrGoToZero(void) {
     vb6_ErrClear();   /* §11.229: 真机 GoTo 0 之后 Err 全零 */
     vb6_err_resume_next = 0;
     vb6_err_active = 0;   /* §11.249: 关掉处理器 = 也就没有「可 Resume 的异常」了 */
+    // b731 (第三十刀): 抄调用方那一格之前先**自愈** —— 栈顶若压着死格(它的主人
+    //   早已返回 / 被展开越过), 抄进来的就是一枚**死落点** ⇒ 之后任何一次报错都
+    //   longjmp 进死帧 ⇒ STATUS_LONGJUMP ⇒ 0xC000041D。自愈之后抄到的一定是活格。
+    //   (位置: 必须在 vb6_ErrClear() 之后 —— S30 那道静态门要求它是本过程的第一句。)
+    //   cur_sp = 本过程调用点的栈指针 (返回地址槽 + sizeof(void*))。
+    vb6_err_heal_dead_cells((ULONG_PTR)_AddressOfReturnAddress() + (ULONG_PTR)sizeof(void*));
     if (vb6_err_stack_top > 0) {
         const vb6_ErrFrame* caller = &vb6_err_stack[vb6_err_stack_top - 1];
         // b725: 抄之前的全局落点。**这个声明只能待在这个块的首句** ——
@@ -1123,9 +1217,13 @@ void vb6_ErrGoToZero(void) {
         vb6_err_resume_point = caller->resume_point;
         vb6_err_resume_next_point = caller->resume_next_point;
         vb6_err_in_handler = caller->in_handler;
+        // b731: 落点深度戳与落点**成对**抄过来 (GoTo 0 关的是本过程的闸,
+        //   交还给调用方的那枚落点连同它的深度戳)。
+        vb6_error_jmp_depth = caller->jmp_depth;
         // b725: **抄栈顶进全局**这一步要留痕 —— 这一格若是**老格子**(它的主人早就
         // 返回了、它的出口被 longjmp 跨过去了), 抄进去的全局落点就是**一枚死帧**
         // ⇒ 之后任何一次报错都 longjmp 进死帧 ⇒ STATUS_LONGJUMP ⇒ 0xC000041D。
+        // b731: 自愈之后, 栈顶那一格的主人一定还在栈上 ⇒ 抄进来的落点是活的。
         vb6_err_ledger("gotozero", caller, vb6_err_stack_top - 1,
                        gBefore, (void*)vb6_error_jmp_ptr, by);
     } else {
@@ -1133,6 +1231,8 @@ void vb6_ErrGoToZero(void) {
         vb6_error_jmp_set = 0;
         vb6_err_jmp_active = 0;
         vb6_err_in_handler = 0;
+        // b731: 没有落点 ⇒ 深度戳也作废 (别留一枚旧戳骗人)。
+        vb6_error_jmp_depth = -1;
     }
 }
 
@@ -1180,6 +1280,8 @@ int32_t vb6_RunVbProtected(void (*body)(void*), void* me) {
         vb6_error_jmp_set = 1;
         vb6_err_jmp_active = 1;
         vb6_err_resume_next = 0;
+        // b731: 装落点之后**打戳** (记下当刻台账深度) ⇒ 那一跳的弹栈按深度走。
+        vb6_err_landing_stamp();
         body(me);
     }
     vb6_RestoreErrState();
@@ -1430,21 +1532,29 @@ BSTR vb6_ErrorFunc(int32_t n) {
 //   MidProc 退出后: 错误栈少弹一格 ⇒ 全局停在 MidProc 那枚**死帧**上
 //   第二次报错: jmp=<同一枚> delta=-48 (死) ⇒ longjmp 进死帧 ⇒ 进程崩
 static void vb6_err_drop_skipped_frame(void* target) {
-    // b725: **连着弹**。
-    //   b723 那版只弹**一格**（判据: 栈顶那一格装的 jmp_ptr == 落点）⇒ 跨过**两格
-    //   以上**时不成立: 被跨过的每一格装的都是**同一枚落点帧**（错误是逐级往外传
-    //   的, 每一级的活动处理器都是落点那枚）⇒ 只弹掉最上面那一格 ⇒ 另一格留在栈顶
-    //   ⇒ 落点过程退出时 vb6_RestoreErrState() 弹的是**别人的**那一格 ⇒ 全局落点被
-    //   还原成一枚**已失效**的帧 ⇒ 下一次报错 longjmp 进死帧 ⇒ STATUS_LONGJUMP。
-    //   b725 夹具实测: Level1 退出时弹掉的是 **id=3（Level2 压的那一格）**, 应弹
-    //   **id=2（Level1 自己那一格）**; 弹错之后第二个错误报上来时落点
-    //   `landing_from_entry id=-1` ⇒ 落点已经不在错误栈里 ⇒ 是一枚死帧。
-    //   ⇒ 这里改成 while: 把**连续**装着落点那枚帧的栈顶格子一次弹干净。
-    //   （落点过程自己那一格装的是它**调用方**的帧 ≠ 落点 ⇒ 不会被误弹。）
+    // b731 (第三十刀): **pop-to-depth** —— 按落点自己记下的**台账深度戳**弹到那一层,
+    //   不再按「值匹配连续段」弹。
+    //   为什么 (b729 §六·次 / b730 §五 的定调): 「这一跳跨过去的那几格」= **装落点
+    //   那一刻台账深度之上**的那几格 —— 这是已知的事实; 而值匹配要靠
+    //   「那一格存的 jmp_ptr 恰好 == 落点」这个**巧合**, 一旦不巧 (死格记的是它
+    //   **当时调用方的落点** ≠ 本次落点) 就弹不掉 ⇒ 台账从此错位 ⇒ 后面弹错格。
+    //   深度戳的口径: 装落点那一刻的台账深度 = 装它的那个过程自己那一格的下标 + 1
+    //   ⇒ 弹到那一层, 留在台顶上的是**落点主人自己那一格** ⇒ 它退出时弹的就是自己那格。
+    int32_t depth = vb6_error_jmp_depth;
+    if (depth >= 1 && depth <= vb6_err_stack_top) {
+        while (vb6_err_stack_top > depth) {
+            // b726: drop 是 **RTL 内部动作** (长跳转前把被跨过的格子弹干净) ⇒ 没有
+            //   发码侧的调用点 ⇒ by=0; 这一格的主人在 push_by 里 (⇒ 被跨过的是谁)。
+            vb6_err_ledger("drop", &vb6_err_stack[vb6_err_stack_top - 1], vb6_err_stack_top - 1,
+                           (void*)target, (void*)target, 0);
+            vb6_err_stack_top--;
+        }
+        return;
+    }
+    // b731: 深度戳不可用 (=-1: 手工装的落点 / 旧的发码) ⇒ 退回 b725 的值匹配连续段
+    //   (**兜底**, 不是主路)。
     while (vb6_err_stack_top > 0 &&
            vb6_err_stack[vb6_err_stack_top - 1].jmp_ptr == target) {
-        // b726: drop 是 **RTL 内部动作** (长跳转前把被跨过的格子弹干净) ⇒ 没有
-        //   发码侧的调用点 ⇒ by=0; 这一格的主人在 push_by 里 (⇒ 被跨过的是谁)。
         vb6_err_ledger("drop", &vb6_err_stack[vb6_err_stack_top - 1], vb6_err_stack_top - 1,
                        (void*)target, (void*)target, 0);
         vb6_err_stack_top--;
@@ -1607,11 +1717,20 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
     //   最近的 Resume Next 帧（安装者可能是调用方，不一定是 raise 发生的那一层）。
     //   所以这里先走 longjmp（帧由发码侧的 On Error Resume Next 装好），没帧才回到旧的
     //   就地返回（比如只是一堆 RTL 内部 raise、外层还没装过帧）。
+    //
+    // b731 (第三十刀): 跳之前先**自愈** —— 台账顶上压着死格时, 全局落点可能已经悬垂
+    //   (那枚死格的主人早已返回 / 被 native 展开越过, 它的 Restore 永远不会再跑)
+    //   ⇒ 这一跳会 longjmp 进一枚**死帧** ⇒ STATUS_LONGJUMP(0x80000026)
+    //   ⇒ 内核包成 0xC000041D。自愈把死格弹掉、把全局状态还原回那个死过程之前的
+    //   样子 ⇒ 落点重新是活的。自愈会改写全局状态 ⇒ 落点条件要**重新问一遍**。
+    //   cur_sp = 本过程(报错点)调用点的栈指针 (返回地址槽 + sizeof(void*))。
+    vb6_err_heal_dead_cells((ULONG_PTR)_AddressOfReturnAddress() + (ULONG_PTR)sizeof(void*));
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
         /* 账 §56.71 诊断 + b723 修复: 探针与「弹掉被跨过的那一格」都在上面那两处
          * 主人里 (两个 raise 出口共用) —— 以前探针只有 vb6_ErrRaise 这一路,
          * PD 实测那次走的是 vb6_RaiseError, 于是取证入口等于没有。 */
         vb6_err_trace_raise("vb6_ErrRaise", errNum);
+        // b731: 弹栈改成 **pop-to-depth** (按落点记下的台账深度戳), 不再按值匹配连续段。
         vb6_err_drop_skipped_frame(vb6_error_jmp_ptr);
         // §11.249 (第二百六十七刀): 这里**不再**置 `vb6_err_in_handler` —— 这一跳的落点可能是
         //   GoTo 标签的 handler（发码没点会自己置 1），也可能是 `Resume Next` 的 dispatch
@@ -1979,6 +2098,11 @@ void vb6_RaiseError(int32_t errNum, BSTR description) {
     //   （vb6_OvfChk ⇒ RaiseError(6)）在 Resume Next 下只改 Err、语句照样完成：
     //   真机 `r(0) = 300`（r 是 Byte() 数组）是 err 6 且**元素不动**，C3 把 44 写了进去
     //   （.temp/k195p/P227.bas 的 X1/X3）。语句级中止的判据是帧，不是 resume 标志。
+    // b731 (第三十刀): 与 vb6_ErrRaise 同口径 —— 跳之前先**自愈** (死格留在台账里
+    //   ⇒ 全局落点可能悬垂 ⇒ 这一跳 longjmp 进死帧 ⇒ STATUS_LONGJUMP ⇒ 0xC000041D),
+    //   弹栈改成 pop-to-depth。自愈会改写全局状态 ⇒ 落点条件要**重新问一遍**。
+    //   cur_sp = 本过程(报错点)调用点的栈指针 (返回地址槽 + sizeof(void*))。
+    vb6_err_heal_dead_cells((ULONG_PTR)_AddressOfReturnAddress() + (ULONG_PTR)sizeof(void*));
     if (vb6_err_jmp_active && vb6_error_jmp_set && vb6_error_jmp_ptr) {
         /* b723: 这一路以前**没有探针** ⇒ PD 实测那次 (ShowDialog 返回路径上
          * 0x80000026 → 0xC000041D) 走的就是这里, C3_ERR_TRACE 一行未出。

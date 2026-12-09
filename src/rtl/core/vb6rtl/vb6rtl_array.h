@@ -676,6 +676,13 @@ extern int32_t vb6_err_jmp_active;    // On Error GoTo label 标志
 extern void* vb6_err_handler_label;   // 错误跳转标签 (MVP, 暂不用)
 extern jmp_buf* vb6_error_jmp_ptr;    // 指向当前函数的局部jmp_buf (P12.3)
 extern int32_t vb6_error_jmp_set;     // setjmp 是否已设置
+// b731 (第三十刀): **落点的台账深度戳** —— 装落点那一刻的台账深度 (与 vb6_error_jmp_ptr
+//   平行)。-1 = 未知 ⇒ 弹栈退回「值匹配连续段」的兜底。
+extern int32_t vb6_error_jmp_depth;
+// b731 (第三十刀): **装落点之后打戳** —— 发码侧 (cgen_jumps.cpp 的两处) 与 RTL 自己的
+//   装帧点 (vb6_RunVbProtected / comserver 三处) 在写完 vb6_error_jmp_ptr 之后必须跟这一发,
+//   否则那枚落点的深度戳是旧的 ⇒ 弹栈会弹错层。
+void vb6_err_landing_stamp(void);
 
 // P14.1.2: Resume恢复点跟踪
 extern int32_t vb6_err_resume_point;    // 出错语句resume点索引

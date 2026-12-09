@@ -16,6 +16,9 @@ extern int32_t vb6_err_jmp_active;
 extern int32_t vb6_err_resume_next;
 extern void vb6_SaveErrState(void);
 extern void vb6_RestoreErrState(void);
+/* b731 (第三十刀): 装落点之后打戳 (记下当刻台账深度) —— 与 RTL 里那几处装帧点同口径。
+ * 定义在 vb6rtl.c (vb6com 系列不 include vb6rtl.h —— VARIANT 冲突)。 */
+extern void vb6_err_landing_stamp(void);
 extern int32_t vb6_ErrNumber(void);
 extern BSTR vb6_ErrDescription(void);   /* 借来的指针, 交出去前要自己拷一份 (见 vb6_ComFailExcep) */
 extern HRESULT vb6_ComFailExcep(EXCEPINFO* pexcep, int32_t errNum,
@@ -179,6 +182,7 @@ static ULONG STDMETHODCALLTYPE ComObj_Release(vb6_ComObject* self) {
                     vb6_error_jmp_set = 1;
                     vb6_err_jmp_active = 1;
                     vb6_err_resume_next = 0;
+                    vb6_err_landing_stamp();   /* b731: 记下这枚落点的台账深度戳 */
                     if (self->desc && self->desc->instanceClaimRelease && self->vb6Instance) {
                         self->desc->instanceClaimRelease(self->vb6Instance);
                     } else if (self->desc && self->desc->classRelease && self->vb6Instance) {
@@ -445,6 +449,7 @@ static HRESULT STDMETHODCALLTYPE ComObj_Invoke(vb6_ComObject* self, DISPID dispI
             vb6_error_jmp_set = 1;
             vb6_err_jmp_active = 1;
             vb6_err_resume_next = 0;
+            vb6_err_landing_stamp();   /* b731: 记下这枚落点的台账深度戳 */
             method->invokeFunc(self->vb6Instance, args, argc, &tmpRet);
         }
         vb6_RestoreErrState();
@@ -566,6 +571,7 @@ vb6_ComObject* vb6_ComObject_Create(const vb6_CoClassDesc* desc, HRESULT* pFailH
             vb6_error_jmp_set = 1;
             vb6_err_jmp_active = 1;
             vb6_err_resume_next = 0;
+            vb6_err_landing_stamp();   /* b731: 记下这枚落点的台账深度戳 */
             obj->vb6Instance = desc->factoryFunc();  // Call vb6_cls_<Name>_New()
         }
         vb6_RestoreErrState();
