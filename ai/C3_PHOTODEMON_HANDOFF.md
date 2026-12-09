@@ -11185,4 +11185,186 @@ landing rip=0x13cf90a rip_rva=0x50f90a rsp=0x77f0f4 rsp_delta=6176 in_image=1
   本刀把「**换掉它的那一格的主人**」指名到了 `ShowPDDialog`，
   但「**是哪一行代码把全局换掉的**」仍需发码侧打点才答得上 ⇒ 留给 b727 决定要不要动发码。
 
+
+## 第二十六刀 b727：答「那一格为什么没被还原」⇒ **不是漏还原，是它当时还活着**；病根改判为**宿主模型缺窗体标准属性 `WindowState` ⇒ 晚绑定读抛 438**
+
+### 一、这一刀要答的那一问
+
+b726 §六 挂账里唯一欠着的一格是：**`ShowPDDialog` 那一格（`id=4012`）为什么没被还原**。
+b726 当时给的两条候选是：
+
+- ① 它至今**没走到过程末尾**（模态 `dialogForm.Show` 阻塞中 ⇒ 出口还原「还没到」，不是 bug）；
+- ② 它走到了末尾但那发还原**没执行 / 没发**（⇒ 发码侧或运行时问题）。
+
+**b727 的答案是 ①**，而且把 ① 钉成了硬证据（§二）。这条答案顺带**推翻了 b726 对病根的定性**（§二末）。
+
+**本刀的落点**：把病根改判到一处**具体、可修**的地方（宿主模型缺窗体标准属性 `WindowState`
+⇒ 晚绑定读抛 438），摘掉这个触发器 ⇒ **PD 那一崩闭环**（冒烟读数见 §六：PD 活到 120 秒窗口结束、
+主窗体起来、无 `c3_crash.txt`）。但 **`STATUS_LONGJUMP` 的直接成因仍未解释** —— 不过这一跑
+顺带给出了一个**正面控制**，把「机制」这一问**收窄**了一大步（§七 第 1 条）。
+
+### 二、那一问的答案：它没有被还原，是因为它当时**还没到出口**
+
+- `ShowPDDialog` 的模态那一行（`tests/photodemon/Modules/Interface.bas:1246`
+  `dialogForm.Show dialogModality, FormMain`）在 C3 里发成 `vb6_form_show_<Form>` →
+  `vb6_ShowForm(hwnd, modal)`；`modal=1` 那一支是**嵌套消息循环**
+  （`src/rtl/core/vb6forms/vb6forms.c:1990` 的 `while (IsWindow(hwnd) && GetMessage(...))`）
+  ⇒ **它阻塞到窗体被隐藏或销毁才返回** ⇒ `ShowPDDialog` 在这一行上**一直不返回**
+  ⇒ 它那一格 `id=4012` 是**合法占用**，不是「漏还原」。
+- 台账侧的硬证据（`pd_smoke.err` 那一跑，8209 行台账的末段）：
+  - `push id=4012 idx=2 jmp=0077F350 eip=0x1546ad0 sp=0x77f2e4 push_sp=0x77f0fc by_rva=0x50f8a5`
+    ⇒ 入口那发 `call vb6_SaveErrState` 在 `_vb6_Interface_ShowPDDialog+0x25`（`.map` 符号化）。
+  - 落点那枚 jmp_buf 的 **saved ESP = `0x77f0f4`** ⇒ 与 `push_sp=0x77f0fc` **只差 8 字节**
+    ⇒ 那 8 字节就是 `call setjmp` 压下的返回地址 ⇒ **落点那枚帧就是 `ShowPDDialog` 自己那枚 setjmp**
+    （saved EIP `0x013cf90a` ⇒ `_vb6_Interface_ShowPDDialog+0x8A`）。
+  - 落点相对报错点的 `rsp_delta = +6176` ⇒ 按探针**自己**的口径
+    （`vb6rtl.c:1507-1508`：「祖先帧的 saved RSP **大于**当前 SP ⇒ delta>0」）
+    **落点是活着的祖先帧**。
+- ⇒ **对 b726 的两处更正**（必须写在这里，否则 b726 那节会一直把读者带偏）：
+  1. **「`ShowPDDialog` 装上落点之后没人还原」不成立** —— 它还没退出，出口还原「还没到」。
+     台账里「`push id=4012` 有、`pop id=4012` 零次」是**活着**的证据，不是漏还原的证据。
+  2. **「全局落点被一枚死帧占住 / 已被运行期判为失效」与读数矛盾** ——
+     那枚 jmp_buf 的 `jb[8] = 0x56433230`（MSVC 的 `"VC20"` 标记）在，
+     `saved EIP` / `saved ESP` / `EBP` 都成相，**它不是一枚被踩坏的缓冲**。
+  ⇒ **⇒ `STATUS_LONGJUMP` 的直接成因至今未解释**（进挂账，§七）。
+
+### 三、病根链：那一发 438 的四个环节（逐环取证）
+
+1. `tests/photodemon/Controls/pdCommandBarMini.ctl:240`（`HandleOKButton`）：
+   `If (Not g_WindowManager Is Nothing) Then g_WindowManager.SaveWindowLocation UserControl.Parent, False`
+2. `tests/photodemon/Classes/pdWindowManager.cls:753`：
+   `Friend Function SaveWindowLocation(ByRef frmReference As Form, Optional ...)` ——
+   实参 `UserControl.Parent` 是 **As Object** ⇒ 形参在运行期拿到的是 **Object**
+   ⇒ 体内 `frmReference.WindowState`（:796）走**晚绑定**。
+3. **宿主模型没有 `WindowState` 这一行** ⇒ `uc_hostmodel_getprop.inc` 落到末尾
+   `vb6_ho_report438(L"GetProp", name, obj)` ⇒ 抛 VB6 原生 **438**。
+   冒烟实测原文：`[C3_HOST_438 #1] site=GetProp name="WindowState" obj=0002021C isWin=1 cls=VB6_Form_dialog_UITheme parent=-`
+   （`site=GetProp` 这一条坐实了走的是**晚绑定那一门**。）
+4. `HandleOKButton` 的 `On Error GoTo ParentUnloadedAlready` 在 **.ctl:255** ——
+   **晚于**第 240 行那一发 ⇒ 报错时本过程的闸**还没开**
+   （VB6 语义：`On Error` 只有执行到那条语句才生效）⇒ 错误**外传**给调用方
+   ⇒ 目标是 `ShowPDDialog` 的 handler（那一跑的全局落点 = `ShowPDDialog` 的 setjmp，
+   `landing_from_entry id=4070 idx=3`）⇒ 那一跳要从模态消息循环里退出来
+   ⇒ `RaiseException(STATUS_LONGJUMP)` ⇒ `0xC000041D`（`c3_crash.txt code=0x80000026`）。
+
+### 四、这一刀**证伪**了两个假设（省得下一刀重走）
+
+- **假设 A：「MSVC 的 `longjmp` 跨不过消息泵」** —— **本机 C 探针证伪**
+  （`.temp/b727/pump_probe.c`，本机 MSVC 14.29，x86 + x64 双架构）：
+  `longjmp` 从 WndProc **跨过 USER32 的 `DispatchMessage` 帧**回到上层，
+  两架构都成功（`case 2/3: reached=7 OK (crossed USER32)`；对照 `case 1` 同帧自跳也正常）。
+  ⇒ **「跨泵必炸」不是机制** ⇒ 也**不必**为此去改错误传播语义
+  （那会把模态泵里的错误一律改成「未处理的错误」，`vb6_ErrRaise` 末尾是
+  `ExitProcess(errNum)` ⇒ PD 照样死，只是不再是 `STATUS_LONGJUMP`）。
+- **假设 B：「`c3_crash.txt` 的栈能指名那发 `longjmp` 的调用者」** —— **不成立**：
+  x86 上 `RtlCaptureStackBackTrace` 只能走 EBP 链，**FPO 帧会被跳过**
+  ⇒ 捕获的栈里 `vb6_RaiseError` 整段缺席 ⇒ 那份栈**不足以**指名调用者。
+  ⇒ **本刀不用那份栈推任何结论**；b726 §四里
+  「`dialog_UITheme.ShowDialog+0x7c8` 是那发 `longjmp` 的调用者」这条**撤回**。
+
+### 五、改法与本机验证
+
+- **改法**：宿主模型补一枚窗体标准属性 **`WindowState`**，三个门都答：
+  - `uc_hostmodel_getprop.inc`（读 / `site=GetProp` 这一门）→ `vb6_GetWindowState`
+  - `uc_hostmodel_setprop.inc`（写 / `site=SetProp` 这一门）→ `vb6_SetWindowState`
+  - `uc_hostmodel_call.inc`（`As Object` 接收者走的那一门）→ `vb6_GetWindowState`
+  - `uc_hostmodel.c` 补 `#include "vb6forms_prop_form.h"`（窗体属性那一族的家）
+- **权威与发码侧同源**：`src/common/form_pseudo.hpp` 的 `kFormPseudoRows` 里
+  早有 `{"windowstate", "vb6_GetWindowState", FPQ_NONE, true}`（formOnly），
+  `vb6_GetWindowState` / `vb6_SetWindowState` 也早就在 RTL 里（`vb6forms_widget.c:140/154`）
+  —— 缺的只是**晚绑定那一路**没接上。
+- **四个文件 +49/-0，纯 RTL ⇒ 零发码改动 ⇒ 发码形状不变 ⇒ 不带登记记号。**
+- **本机负控 / 正控**（`.temp/b727/ws/`，不入库；三枚读数 + 一枚负控）：
+  - 负控：一枚宿主模型**不认识**的成员 `o.ThisMemberDoesNotExist` ——
+    它**必须仍报 438**，以此证明晚绑定确实走宿主模型（不是被别的东西吞了）。
+  - 正控 ①（PD 的形状：`ByRef ... As Form` 形参）：`B727-FORM-WS`
+  - 正控 ②（`As Object` 接收者）：`B727-CALL-WS`
+  - **改前**：`B727-FORM-WS=0 ERR=438` + stderr `[C3_HOST_438] site=GetProp name="WindowState"`
+    —— **逐字就是 PD 那一发的签名**；`B727-CALL-WS=0 ERR=0`（Call 那一门本刀之前已在）。
+  - **改后**：`B727-FORM-WS=0 ERR=0`、`B727-CALL-WS=0 ERR=0`，
+    stderr 的 `C3_HOST_438` **只剩负控那一枚** ⇒ 夹具能红能绿，针脚自证。
+- **静态门 11 道全过**：`float_to_int_round`（S1..S64）、`onerror_goto_zero`、
+  `com_server_error_frame`、`date_conv`、`dll_array_param_dispatch`、
+  `ctrl_prop_type_authority`、`variant_to_string_authority`、
+  **`form_pseudo_table`**、**`host_pseudo_table`**、**`com_latebind_guard`**、
+  `check_rtl_embedded`（138 份逐字节一致，exe sha `fe2c4ecc2442`）。
+- **邻近档回归 34/34，REG_FAIL=0**（新二进制上）。
+
+### 六、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+| --- | --- |
+| `fe520f3f` | **纯 RTL**：宿主模型三个门补窗体标准属性 `WindowState`（读侧 `vb6_GetWindowState` / 写侧 `vb6_SetWindowState`）+ `uc_hostmodel.c` 补 `#include "vb6forms_prop_form.h"`（4 文件 +49/-0）⇒ 零发码改动 ⇒ 发码形状不变 ⇒ **不带登记记号** ⇒ 双推 origin + github（dev 三方同点） |
+| `845cb2b4` | probe 分支 `probe/pd-smoke-fff73e11` cherry-pick（供 PD 冒烟；提交信息**不带**登记记号）⇒ 双推 origin + github（probe 三方同点） |
+| `48294321396` | CI（head `fe520f3f`）= **23/23 全绿**（含 **`Emit manifest (shape oracle)` 形状门 success** ⇒ 纯 RTL 不改发码形状 ⇒ 期望清单**无需登记**，由本轮 CI 直接证实） |
+| `48294423675` | PD 冒烟（head `845cb2b4`）= workflow success，**PD 不再崩**（读数见下） |
+
+**PD 冒烟读数（b727 那一次）** —— **PD 那一崩闭环了**：
+
+- **`ALIVE_AT_120S=True`**（b726 那一跑是 `False`）：**PD 活到了冒烟 120 秒窗口结束**，
+  是被 harness 的 `taskkill /T /F` 收掉的，**不是崩**。
+- **`c3_crash.txt`：无**（b726 那一跑有，1021 bytes）；`STATUS_LONGJUMP` 命中 **0** 次；
+  `meta` 里**没有 `EXIT_CODE`**（因为进程不是自己退出的）。
+- **主窗体起来了**：`WIN cls=VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`
+  （b726 那一跑 `WINDOW_COUNT=0` —— 崩之前一个窗体都没剩下）。
+- 模态首启对话框照旧被应答：`DIALOG_ANSWERED=True`、`DIALOG_STILL_VISIBLE=False`、`DIALOG_COUNT=0`。
+- **触发器确实被摘掉了**：**`name="WindowState"` 的 438 = 0 条**
+  （b726 那一跑有 `[C3_HOST_438 #1] site=GetProp name="WindowState"` —— 逐字就是本刀的靶子）。
+  整跑只剩 **2 枚** `C3_HOST_438`，且都不是它：
+  `[C3_HOST_438 #1/#2] site=Call name="UpdateAgainstCurrentTheme"`
+  （`cls=VB6_Form_toolbar_Options` / `cls=VB6_Form_toolbar_Layers`，parent 都是 `VB6_Form_FormMain`）。
+- 台账 **8817 行**（push 4372 / pop 4371 / gotozero 73 / drop 1；b726 是 8209 行 / 4070 / 4066 / 72 / 1）
+  —— 行数更多，说明 **PD 跑得更深**。
+- 错误栈顶 **3 格**（`id=1` / `id=160` / `id=4365`）；**b726 那个 `id=4012`（`ShowPDDialog`）已经不在栈上**
+  ⇒ 那一格这次**正常退出了、正常还原了**（这正是本刀要的效果）。
+- 从未被 pop 的格 = **1**（b726 是 2）：`id=4365`，主人
+  `_vb6_Interface_ApplyThemeAndTranslations (+0x3F)`。
+
+### 七、挂账
+
+- **`STATUS_LONGJUMP` 的直接成因仍未解释**（本刀摘掉了它的**触发器**，但机制那一层还开着）。
+  b726 的失败形态是：落点那枚 jmp_buf 完好（`"VC20"` 标记在）、且是**活着的祖先帧**
+  （`rsp_delta=+6176`），而本机探针证明 `longjmp` 跨 USER32 帧没问题。
+  **b727 的冒烟顺带给出一个正面控制，把判别因子收窄了一大步**：
+  1. 这一跑里**也发生过一次同形态的长跳转**（`UpdateAgainstCurrentTheme` 抛 438 ⇒
+     错误外传 ⇒ 落回祖先 `_vb6_FormMain_Form_Load+0x50` 的 handler：
+     `landing_from_entry id=4365 idx=2`、`landing rip` **等于**那一格的 saved EIP、
+     `rsp_delta=+3516` 为正）—— **它成功落地、PD 继续跑** ⇒
+     **「落点是不是活帧」不构成判别因子**（b726 那个「死帧」定性到此彻底出局）。
+  2. b726 与 b727 这两次在台账层面**同形**（都跳回祖先的 `On Error` 帧、都
+     `landing rip == 那一格 saved EIP`、`rsp_delta` 都为正），**结局却相反**（崩 / 不崩）
+     ⇒ 差异**不在帧的生死**。
+  3. 唯一可测的结构差异：**b726 那一跳发生在模态嵌套消息循环的栈里**
+     （`ShowPDDialog` 当时正阻塞在 `dialogForm.Show` 的泵里 —— `id=4012` 仍在错误栈上
+     就是证据）；**b727 那一跳发生在泵外的普通调用栈上**（`FormMain_Form_Load` 启动期）。
+     ⇒ **判别因子收窄成「那一跳是否发生在嵌套泵的栈内」这一形态**，
+     **为什么炸仍然没有答案**。
+  4. 下一刀（b728）要做的**不是再摘一个触发器，而是把机制钉死**：
+     把 `.temp/b727/pump_probe.c` **升级成真实形状** ——
+     现在那个探针只证伪了「跨**一个** USER32 `DispatchMessage` 帧必炸」，
+     **没有**模拟「C3 自己那层泵帧（`vb6_ShowForm` 的 `while (IsWindow(hwnd) && GetMessage(...))`
+     循环）+ 上面挂着的 VB6 祖先 `On Error` 帧」这个真实栈形。
+     备选：raise 现场打一条**逐帧的 C 栈链**（现役 `st[]` 扫描窗口只有 384 B，
+     落在 `fprintf` 自己的栈里 ⇒ 全是 CRT 帧；`RtlCaptureStackBackTrace` 在 x86 上有损）。
+- **宿主模型还缺 5 个窗体标准属性**（本刀只补有硬证据的那一个）：
+  `scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`
+  —— 与 `kFormPseudoRows` 的 formOnly 段逐行对过（`caption`/`visible`/`enabled`/
+  `windowstate`/`scalemode`/`hdc` 都已答）。这五个晚绑定读一样会抛 438
+  ⇒ **同一族的崩随时可能再出现**，清单已备好。
+- **PD 那一崩已闭环**（本刀摘掉了触发器，冒烟读数见 §六）：PD **不再崩**，活到 120 秒窗口
+  结束，`FormMain` 起来且可见，无 `c3_crash.txt`，`STATUS_LONGJUMP` 命中 0 次。
+  **但触发器没有绝迹**：整跑还剩 2 枚 `C3_HOST_438`，换成
+  `site=Call name="UpdateAgainstCurrentTheme"`（`cls=VB6_Form_toolbar_Options` /
+  `cls=VB6_Form_toolbar_Layers`）—— 这一族**这次被祖先的 handler 接住了、没打死 PD**，
+  但**下一枚触发器随时可能换个名字再出现**。
+  另外 `vb6_Host_Error438Count` 那枚计数器在 GUISample 上量到 274 条 ⇒ 宿主模型这一族的
+  缺口是**成片**的，不是孤例。
+- **x86 的 SEH 链读数仍欠**（b724 §七 第 2 条，沿袭）。
+- **发码侧装帧仍未打点**（沿袭 b726 §六）：`cgen_jumps.cpp:138` / `:162` 两处装帧至今
+  没有任何台账行 ⇒ 「全局落点被换掉」仍只能靠「两条台账行之间、零行」反推。
+  **b727 对 b726 留的那一问（「要不要动发码」）的答复是：不动** —— 本刀证明病根那一格
+  根本不是「被换掉」造成的（它当时还活着，§二），发码侧那两处装帧**与这一崩无因果**
+  ⇒ 没有理由为它改发码形状。发码侧打点**留到下一刀答「机制」时**再说（那时若真要动，
+  一并把「装帧」这一维也打进台账）。
+
 > AI生成
