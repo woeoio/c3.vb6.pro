@@ -1451,6 +1451,51 @@ static void vb6_err_drop_skipped_frame(void* target) {
     }
 }
 
+/* b730 修法（主：跳前验落点）。全局落点 vb6_error_jmp_ptr 若指向一枚**宿主帧已返回、
+ *   栈被复用作废**的 jmp_buf（b728 现场 [target_esp] MISMATCH / EBP 不在链上；
+ *   b726/b727 的 ShowPDDialog 死帧形态），直接 longjmp 会抛 STATUS_LONGJUMP /
+ *   INVALID_UNWIND_TARGET → 内核包成 0xC000041D（本刀 ledger_probe 12/12 复现）。
+ *   这里在 longjmp 之前做一次**不新增任何 SEH 作用域**的死帧判据（读栈先 VirtualQuery
+ *   判可读，绝不 __try，免得扰动被研究的那次展开），**只判「确定已死」**才拒跳：
+ *     · x86：saved esp 读不到 / 返回槽 [esp] != saved eip / saved esp 比当前点更浅 ⇒ 死；
+ *     · x64：存活律 rsp_delta = saved rsp − 当前 SP，**负 ⇒ 已返回/被复用 ⇒ 死**
+ *            （b723 判据；in_image 不作死判，b729 实测 /O2 下死帧的 saved rip 仍在镜像内）。
+ *   活祖先帧（rsp_delta>0、返回槽自洽）与判不准者一律放行 ⇒ 与改前逐字节同行为 ⇒
+ *   对本刀之前 34/34 邻近档与所有 On Error 夹具**零回归面**。 */
+static int vb6_b730_readable(const void* p) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!p) return 0;
+    if (VirtualQuery((void*)p, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != MEM_COMMIT) return 0;
+    if (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) return 0;
+    return 1;
+}
+static int vb6_b730_landing_dead(void* jb) {
+    char probe;
+    ULONG_PTR here = (ULONG_PTR)&probe;      /* 当前 SP 的近邻代理（与旧 trace 的 &here 同口径） */
+    if (!jb) return 0;
+    {
+        unsigned char* b = (unsigned char*)jb;
+#if defined(_M_IX86)
+        ULONG_PTR esp = 0, eip = 0;
+        if (!vb6_b730_readable(b + 0x14)) return 0;                  /* saved eip 读不到 ⇒ 保守放行 */
+        eip = (ULONG_PTR)*(const unsigned long*)(b + 0x14);
+        if (vb6_b730_readable(b + 0x10)) esp = (ULONG_PTR)*(const unsigned long*)(b + 0x10);
+        if (!esp || !vb6_b730_readable((const void*)esp)) return 1;  /* saved esp 已不可读 ⇒ 死 */
+        if (*(const unsigned long*)esp != (unsigned long)eip) return 1;  /* 返回槽被改写 ⇒ 死 */
+        if (esp < here) return 1;                                     /* 比当前点更浅 ⇒ 已返回帧 */
+        return 0;
+#else
+        ULONG_PTR rsp = 0;
+        if (!vb6_b730_readable(b + 0x10)) return 0;                  /* saved rsp 读不到 ⇒ 保守放行 */
+        rsp = (ULONG_PTR)*(const unsigned __int64*)(b + 0x10);
+        if (!rsp) return 0;
+        if ((long long)((long long)rsp - (long long)here) < 0) return 1;  /* 存活律: 负 ⇒ 死 */
+        return 0;
+#endif
+    }
+}
+
 // C3_ERR_TRACE 探针 (只看, 不改行为)。两个 raise 出口共用这一处 —— 以前只有
 // vb6_ErrRaise 那一路有探针, 而 PD 实测那次走的是 vb6_RaiseError, 于是探针
 // 一行未出、取证入口等于没有 (账 §56.71 记的那个「看不出是谁在跳」)。
@@ -1617,7 +1662,15 @@ void vb6_ErrRaise(int32_t errNum, BSTR source, BSTR description) {
         //   GoTo 标签的 handler（发码没点会自己置 1），也可能是 `Resume Next` 的 dispatch
         //   （那不是 handler，出来时 Err 要留着：真机 P253 B3 的 `done err=7`）。
         vb6_err_active = 1;
-        longjmp(*vb6_error_jmp_ptr, errNum);
+        /* b730（主：跳前验落点）：确死 ⇒ 摘掉这枚死落点、不跳，落到下面的 resume_next /
+         *   未处理路径（那枚帧本就接不住这条错误）；活/判不准 ⇒ 照旧 longjmp。 */
+        if (vb6_b730_landing_dead(vb6_error_jmp_ptr)) {
+            vb6_error_jmp_ptr = NULL;
+            vb6_error_jmp_set = 0;
+            vb6_err_jmp_active = 0;
+        } else {
+            longjmp(*vb6_error_jmp_ptr, errNum);
+        }
     }
     if (vb6_err_resume_next) return;
     // 未处理错误: 显示消息并退出
@@ -1987,7 +2040,14 @@ void vb6_RaiseError(int32_t errNum, BSTR description) {
         vb6_err_drop_skipped_frame(vb6_error_jmp_ptr);
         // §11.249: 同 vb6_ErrRaise —— in_handler 的置位归落点，不归抛出点。
         vb6_err_active = 1;
-        longjmp(*vb6_error_jmp_ptr, errNum);
+        /* b730（主：跳前验落点）：同 vb6_ErrRaise —— 确死才摘，活/判不准照旧跳。 */
+        if (vb6_b730_landing_dead(vb6_error_jmp_ptr)) {
+            vb6_error_jmp_ptr = NULL;
+            vb6_error_jmp_set = 0;
+            vb6_err_jmp_active = 0;
+        } else {
+            longjmp(*vb6_error_jmp_ptr, errNum);
+        }
     }
     if (vb6_err_resume_next) {
         // On Error Resume Next: 忽略错误, 继续执行 (无帧可跳卜时才会走到这里)
