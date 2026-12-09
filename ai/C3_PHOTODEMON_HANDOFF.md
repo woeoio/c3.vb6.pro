@@ -11369,4 +11369,117 @@ b726 当时给的两条候选是：
   ⇒ 没有理由为它改发码形状。发码侧打点**留到下一刀答「机制」时**再说（那时若真要动，
   一并把「装帧」这一维也打进台账）。
 
+## 第二十七刀 b728：把 PD 那一崩的机制从「帧的生死 / 形状」推到「落点帧的**生命周期**」—— pump_probe2 全绿**证伪**泵跨帧/FPO/深栈/ABI 说；真实现场落点帧**返回槽被改写**（2026-12-09）
+
+> 本节是补记：b728 当时只出了本地产物（根目录 `C3编译器b728交接总结.html`，未跟踪）与 probe 分支的
+> 取证提交，**没进这份 MD、没双推**。现按约定补录。
+
+### 一、这一刀接的是 b727 §七 第 1 条
+b727 挂账明写：下一刀（b728）**不是再摘一个触发器，而是把机制钉死**。本刀做了两件：
+1. 把 `.temp/b727/pump_probe.c` 升级成 `pump_probe2`：**8 形状 × 双架构 × 4 优化档**，含 C3 真实栈形
+   （祖先握 `jmp_buf` + 泵在**独立函数** + 深达 300 帧 + 过程中部 `On Error` + `/O2⇒/Oy`）。
+   **注**：那 8 个探针当时**只建未跑**，运行输出从没落盘；本刀把矩阵跑全并落
+   `.temp/b728/probe2_matrix_run.txt`。
+2. 在真实 raise 现场挂一枚**不新增任何 SEH 作用域**的落点帧活性探针 `vb6_b728_probe_landing`
+   （probe 提交 `42dc7e00`，在分支 `probe/pd-smoke-b728-diag`）。
+
+### 二、pump_probe2 矩阵：全绿 ⇒ 形状 / ABI 说被证伪
+- 每一种栈形（连「祖先握 `jmp_buf` + 泵在独立函数 + 300 帧深 + 过程中部 `On Error` + `/O2 /Oy-`」）
+  在 **x86 与 x64**、`/Od /O1 /O2 /O2 /Oy-` 下**全部正常落地**（`reached=7`）。
+- ⇒ **「那一跳在泵栈内就炸」（b727 §六·2 的单跑假设）不成立**：MSVC 并不会因为跨了泵帧 / FPO 断 EBP 链 /
+  栈太深 / 调用约定，就拒绝 `longjmp`。
+
+### 三、真实现场读数（`vb6_b728_probe_landing`，零新增 SEH）
+落点 `jmp_buf` 的读数（probe 分支 PD 冒烟 `48301517252` / `48320603133`）：
+- 落点 `target_esp` **仍在栈内**、「`VC20`」签名位**还在**（不是被整片踩烂的缓冲）；
+- 但 **`[target_esp]` 返回地址槽 ≠ `target_eip`（MISMATCH，落点帧内存已被改写）**；
+- 且 **`target_ebp` 不在可走的 EBP 链上**（宿主帧常无帧指针，链在 USER32/kernel32 处断）。
+⇒ 落点是**「指针还算活、内容已作废」的旧帧**，病根改判为**「落点帧的生命周期」**：全局落点
+`vb6_error_jmp_ptr` 指向了一枚**宿主帧已返回、栈被复用作废**的旧 `jmp_buf`。强判据是**返回槽自洽性**
+（不是 b726/b727 用的 `rsp_delta` / 链可达）。
+
+### 四、PD 冒烟照旧崩 = 复现工装，不是对 b727 的回归（纠偏）
+- probe 分支 `42dc7e00` 基是**老的 `fff73e11`**、**不含 b727 的 `WindowState` 修复**，只多了诊断提交。
+  两次冒烟（`ALIVE_AT_120S=False`、`EXIT_CODE=0xC000041D`，触发器 `WindowState`/`ScaleLeft` 438）复现的是
+  **b727 之前那一崩**，**只是拿真 PD 路径喂新探针**。**b727 的「PD 那一崩已闭环」读数不受本刀影响、本刀未重跑。**
+- 避免重蹈 b726 的误读：别把 probe 分支的崩当成 b727 失效。
+
+### 五、挂账 → b729 立案
+- **b729 取证**：在每次 `setjmp` 首次返回时**快照那枚 `jmp_buf` 的返回槽**、与 raise 现场比对，把
+  「落点帧生命周期」钉到**具体那条已返回的过程**。候选判据：落点帧返回时**没把全局落点摘掉这一层**。
+- **修法候选**：持有 `On Error` handler 的帧在返回/越过时把 `vb6_error_jmp_ptr` **沿台账原子回滚**到上一格。
+- b727 §七 其余挂账（宿主模型缺 5 窗体属性、x86 SEH 链读数、发码装帧打点）**各另立刀**。
+
+---
+
+## 第二十八刀 b729：把机制跑成**确定性证据** —— 装帧点全配对（排除简单漏弹）＋ 独立探针 **12/12 复现崩**、**12/12 用「跳前验死帧」消除**（2026-12-09）
+
+> 本节同样是补记：b729 本刀纯取证，产物在根目录 `C3编译器b729交接总结.html`（未跟踪）与
+> `.temp/b729/`（`.temp` 被 gitignore）。未合 dev 代码、未改发码。
+
+### 一、这一刀做了什么（换更决定性的取证法）
+不再加 PD 侧探针，而是：（1）**逐点盘点仓库里每一处装帧 `vb6_error_jmp_ptr = &局部`**，判定有没有
+「简单漏弹」；（2）写**独立探针** `ledger_probe.c`，用**真 MSVC `setjmp`/`longjmp` + 真函数返回**，把
+「全局落点指向一枚**已返回、栈被复用**的 `jmp_buf` ⇒ 下一次 raise 直接 `longjmp` 进死帧 ⇒ 抛致命异常」
+**在 12/12 配置里确定性复现**，并验证候选修法。
+
+### 二、装帧点全部 Save/Restore 配对 ⇒ 排除「装帧点漏弹 Restore」这类简单泄漏
+| 装帧点 | 落点 jmp_buf | 配对 |
+|---|---|---|
+| `cgen_jumps.cpp:138 / 162` | 过程栈局部 `vb6_local_err_jmp` | 序发 `vb6_SaveErrState`、尾发 `vb6_RestoreErrState` |
+| `cgen_decl_proc / func / prop` | 同上（统一出口 `vb6_proc_exit`） | `Exit*` 走 `goto vb6_proc_exit`（`:353/358/365/388/400`） |
+| `vb6comserver_obj.c:178` | Class_Terminate 帧 `termJmp` | Save(174)/Restore(199) |
+| `vb6comserver_obj.c:444 / 565` | 服务帧 `srvJmp`/`srvJmpC` | Save(440/561)/Restore(450/571) |
+| `vb6rtl.c:1179 vb6_RunVbProtected` | 局部 `frame` | Save(1175)/Restore(1185) |
+b723 时代「Property 只 Save 不 Restore、每次调泄漏一层」那格已修。**⇒ PD 死帧不来自简单漏弹。**
+
+### 三、残留的精确形状：`drop_skipped_frame` 的「值匹配」自愈不了非连续去同步
+- `vb6_err_drop_skipped_frame`（`vb6rtl.c:1432`，b725 版）沿台账 **while 连续栈顶格 `jmp_ptr == 落点` 才弹**。
+  对干净的 `On Error GoTo 0` 传播是自洽的（被跨过的每级装的都是**同一枚落点**）。
+- 但 `vb6_ErrFrame` 结构**没有「装帧时的台账深度」标记**（只有 `id`/`sp`/`by`），所以只能按值匹配。
+  一旦落点悬垂的原因是**装帧帧自己的 `RestoreErrState` 没跑到**（native SEH 展开穿过编译出来的 VB 帧、
+  或宿主消息泵回调越过该帧返回），那枚死格记的是它**当时调用方的落点 ≠ 本次落点**、**不在连续段上**
+  ⇒ `drop` 一格不弹 ⇒ 下一次 raise 跳死帧。**这正是值匹配自愈不到的残留**，与 b728 现场「返回槽被踩、
+  EBP 不在链上」自洽。
+
+### 四、独立探针把机制跑出来（`.temp/b729/ledger_probe.c` · `ledger_build_run.ps1` · `ledger_probe_run.txt`）
+三阶段：① `install_dead_landing()` 在**函数栈局部** `jmp_buf` 上 `setjmp`、把 `&local` 写进全局落点、然后
+**直接返回**（模拟 epilogue 的 Restore 被越过），再 `churn_stack()` 复用那块栈坐实「内容被改写」；
+② `probe_landing()` 复刻 b728 活性判据；③ current（照今天行为**无条件 `longjmp`**）vs hardened（**跳前先验、死则拒跳**）。
+构建矩阵 x86/x64 × {`/Od`,`/O2`,`/O2 /Oy-`}，每档跑 current + hardened：
+
+| 架构 | 优化 | current | hardened |
+|---|---|---|---|
+| x86 | `/Od` `/O2` `/O2 /Oy-` | **90 崩复现**（`0xC0000029` INVALID_UNWIND_TARGET；`[target_esp]` MISMATCH） | **0 崩消除** |
+| x64 | `/Od` | **90 崩复现**（esp=0xABAB… 不可读） | **0 崩消除** |
+| x64 | `/O2` `/O2 /Oy-` | **90 崩复现**（`0xC0000028` BAD_STACK；`rsp_delta=-312`） | **0 崩消除（判死）** |
+
+- **current 12/12 复现崩**、**hardened 12/12 消除崩**；**opt 无关** ⇒ 正面复证「病根是生命周期、非形状/FPO/ABI」。
+- **异常码别写死单一值**：跳进「已返回 + 被复用」帧按复用形态抛 `0xC0000029`/`0xC0000028`；RTL 另记
+  `STATUS_LONGJUMP 0x80000026`。三者同族，PD 里一律被内核包成未处理 `0xC000041D`。
+
+### 五、跨架构稳健的死帧判据（本刀校准出来的）
+- **x86**：返回槽自洽 `[target_esp] == target_eip`，MISMATCH ⇒ 死。
+- **x64**：b723 存活律 **`rsp_delta = saved_rsp − current_rsp`**：活祖先帧 `delta>0`，**`delta<0` ⇒ 已返回/被复用 ⇒ 死**。
+  **`in_image` 是陷阱**：x64 `/O2` 下 saved-RIP 复用后**仍在镜像内**（`in_image=1`），靠 `rsp_delta=-312` 才正确判死。
+
+### 六、候选修法（探针 hardened 分支已证「能消除崩」）
+- **主（crash-hardening，廉价，复用 b728 已具备的信号）**：在 `vb6_ErrRaise`/`vb6_RaiseError` 的 `longjmp` **之前**
+  验落点（x86 返回槽自洽 / x64 `rsp_delta>0`）；判死 ⇒ **不跳**，沿台账退到最近活帧、没有就按未处理错误干净返回
+  ⇒ 把 `0xC000041D` 变成可控错误路径。**注意**：未处理路径末尾的 `ExitProcess`（b727 已记）对 PD 消息循环不可用，那一条**另立刀**。
+- **次（结构修法）**：装帧时除写全局落点外，把**当刻台账深度 `top`** 一起存（随 Save/Restore 进出，与 `vb6_error_jmp_ptr` 平行），
+  raise 判死时按记录的深度 **`pop-to-depth`** 而非「值匹配连续段」⇒ `drop` 不再依赖值巧合、能自愈非连续去同步。
+
+### 七、与 b727 的对账 + 挂账 → b730
+- **对账（务必写清，别过度归因）**：b726 在 PD 现场读到的落点是**活着的祖先帧**（`rsp_delta=+6176`）、
+  b727 §七 已据此判「差别不在帧的生死」。b729 的**死帧机制**是在 **probe 分支（老基 `fff73e11`、不含 b727 修复）的真实形态**上读到的
+  （MISMATCH / 不在链上）——它是一条**被确定性证明存在的崩类**且修法能消除它，但**不宣称它是 PD 那一崩的唯一成因**；
+  b727 遗留的「活祖先帧那一跳为何炸」仍是相邻的另一问。
+- **b730 落修法（改发码，需另立刀走双推 + CI 形状门）**：在**含 b727 修复的 dev 基**上，把 §六「主：跳前验死帧」落进
+  `vb6rtl.c` 两处 raise 出口、把「次：深度戳 + `pop-to-depth`」落进 `vb6_SaveErrState/Restore` 与 `cgen_jumps.cpp` 装帧点；
+  随后在真 PD 冒烟上验「崩消除**且**不再 `ExitProcess` 打死消息循环」。
+- **沿用挂账**：宿主模型仍缺 `scaleleft`/`scaletop`/`currentx`/`currenty`/`drawwidth`；x86 SEH 链读数仍欠；发码装帧仍未打点。
+
+---
+
 > AI生成
