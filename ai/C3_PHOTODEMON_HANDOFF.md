@@ -11594,4 +11594,85 @@ b729 §三 记的病根是：**死格留在台账里** ⇒ 位置弹栈弹**别�
 
 ---
 
+## 第三十一刀 b732：未处理错误**交回宿主**（消息泵接住）—— 两处 raise 末尾不再打死宿主进程；纯 RTL，零发码改动（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `272caf5d`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §七）。
+> 证据：GA dev push run `48402207334`；PD 冒烟 run `48402353758`（分支 `probe/pd-smoke-b732`，tip `ad22613c`，**不带**登记记号）。
+
+### 一、这一刀接的是哪一条挂账
+b727 §七 / b729 §六 / b730 §五 / b731 §八 **四处点名的是同一条**：两个 raise 尾巴在「没人接住」时直接 `ExitProcess(errNum)` / `exit(errNum)` ⇒ **报错即杀进程**。
+
+它与死帧机制**无关**（死格那条 b731 已单独治了）：只要宿主模型有一枚缺口 —— 例如晚绑定读到一个不认识的成员 ⇒ 438 —— 整个应用就被带走。对 PD 这种大工程，等于「一处宿主缺口 = 应用不可用」。
+
+b730 §五 给的候选修法原文：「**改成可恢复的未处理错误返回 / 让上层消息循环接住**」。本刀按这句落地：**落点装在消息泵那一层**，由宿主接住。
+
+### 二、口径（先说清楚：默认这一条**偏离** VB6）
+- **默认（宿主模型口径）**：未处理错误 ⇒ **先把消息报完**（stderr / 回溯 / VB6 风格对话框，口径照旧）⇒ **交回宿主** ⇒ 宿主接住 ⇒ **应用继续活**。
+- **VB6 口径**（真 VB6 的编译产物）：未处理错误 ⇒ 弹完对话框 ⇒ **应用结束**。
+- ⇒ 默认这一条**偏离** VB6。理由：C3 的宿主没有 IDE 那种「断下来看」的东西；一枚运行时错误就把整个应用带走，对 PD 这种大工程不划算。
+- **opt-out**：`C3_HOST_ERR_VB6=1` ⇒ 报完即结束进程（退出码 = 错误号），完全回到 VB6 口径。
+- **宿主没装落点时**（控制台程序 / 宿主没跑消息泵 / 泵启动之前就报错）⇒ **照旧** `ExitProcess` / `exit`，**口径一个字不变** ⇒ 存量判据（`pberr` / `b188_terminate_error_frame` 那一族「未处理错误 ⇒ 退出码 = 号」）逐字不变。
+
+### 三、机制（三件东西）
+1. **落点台账**（`src/rtl/core/vb6rtl/vb6rtl.c`）：`vb6_host_err_stack[8]`，每格记 `jmp_buf` + **线程 id** + **装落点那一刻的 VB 错误台账深度**。
+   - **线程归属**：别的线程报错时**不许**跳进本线程的栈帧（MSVC 的 `longjmp` 跨线程是未定义行为）⇒ 装的时候记 tid，跳之前比对。
+   - **台账深度**：接住之后要把 VB 错误台账**回退**到装落点那一层 —— 被 longjmp 跨过去的那些 `On Error` 帧的主人已经不在了，留着它们下一次报错就会 longjmp 进死帧（与 b731 那条死格链同一条病根）。
+2. **两个 raise 尾巴**（`vb6_ErrRaise` / `vb6_RaiseError`）：**先把消息报完** ⇒ 再问台账：有落点 ⇒ `longjmp` 回宿主；没有 ⇒ 照旧 `ExitProcess` / `exit`。
+   - `vb6_RaiseError` 的**栈回溯**留在尾巴里、**在跳之前**取（回溯必须在抛出点取；回到泵上再取就只剩泵的帧了）。
+3. **宿主模型装落点**（`src/rtl/core/vb6forms/vb6forms.c`）：**主泵**（`vb6_MessageLoop`）与**模态泵**（`vb6_ShowForm`）各装一枚。
+   - 落点必须**在泵自己的帧里** `setjmp`：辅助函数里 setjmp 再返回是不成的（那一帧早被后续调用踩掉了，longjmp 回去读到的是垃圾）。
+   - 跨 longjmp 存活的局部量一律 `volatile`（C 标准 7.13.2.1）：`hostLanding` / `modalLanding` / `seenVisible721` / `msgCount` / `oleFired44`。
+
+### 四、长跳转会留下脏状态 —— 实测踩到的那一处（这一节值得单独读）
+第一版实现里，宿主接住之后**应用活着但什么都不发生**：泵在空转，Timer 再也不响（stdout 停在 `B732-MAIN-RAISE`，30 秒超时被杀）。
+
+根因：RTL 的 Timer 有**防重入守卫** `g_timerTable[i].inCallback`（`vb6_DispatchTimer`：置 1 → 调回调 → **复位 0**），而**复位那一行被 longjmp 跨过去了** ⇒ 之后每一拍都被当成「上一拍还没返回」丢弃。
+
+⇒ 宿主接住之后必须把这类收尾状态**擦干净**（`vb6_ResetDispatchGuards()`，三个接住点各擦一次）。
+
+**审计口径**：全 RTL 只有这一处防重入守卫（`grep inCallback` 只有 Timer 这一族）；事件处理器自身的 `On Error` 帧由 §三 的台账回退负责。**这一条也钉进新静态门（R8）** —— 漏了它，症状是「进程活着但什么都不发生」，极难定位。
+
+### 五、本机取证（三档对照；`.temp/b732/`，不入库）
+夹具 `tests/b732_host_err/`：主窗体的 Timer 抛一枚 `Err.Raise 5`（过程里没有 `On Error` ⇒ 没人接住），模态窗体再抛一枚 —— 两枚都必须**被宿主接住**。
+
+| 档 | 进程 | stdout | 退出码 |
+|---|---|---|---|
+| **旧档**（dev 的 RTL） | **死** | 只有 `B732-A=start` / `B732-MAIN-RAISE` | 5 |
+| **新档**（默认） | **活** | 七格逐格命中（`…SURVIVED` / `…AFTER-MODAL` / `DONE`） | 0 |
+| **新档 + `C3_HOST_ERR_VB6=1`** | 死（**VB6 口径**） | 只有前两格 | 5 |
+
+trace 读数（`C3_ERR_TRACE=1`）：`host_landing begin top=0` → `host_landing jump top=1` → `pump caught err=5` → `pump loop continue`；模态那一枚是 `top=2`（模态泵压在主泵之上）⇒ **两层各接各的** ✓。x64 与 x86 两架构读数一致。
+
+**踩过的另一个坑（写进账，免得下一刀重踩）**：仓里常见的开关判据 `GetEnvironmentVariableA(name, NULL, 0) > 0` 问的是「缓冲区要多大」，对**存在但为空**的变量返回 1 ⇒ **空串会被判成「已设」**。本机第一跑就是这样把口径**静默切回**了 VB6（进程照旧死、退出码 5，看着像「实现没生效」）。⇒ 本刀的开关改成**取值**判：空串 = 关，显式 `0` = 关，其余 = 开。
+
+### 六、静态门
+- **新门** `scripts/check_host_err_landing.ps1`（R1..R9，带 `-Root` 负控口径）：落点台账本体 / 五个入口的头声明 / **线程归属**（装记、跳比）/ **两个尾巴都在结束进程之前交回宿主**（逐个函数体取相对位置）/ **跳之前回退台账** / **主泵与模态泵都装落点** / **跨 longjmp 的局部量必须 volatile** / **被跨过去的收尾状态必须擦**（含整行形状）/ **开关判据不许用 size-query 那条写法**。
+- **负控 5 个**（在副本树上逐个改坏，哨兵逐个红）：① 尾巴不再交回宿主（R4 红）② 跳之前不回退台账（R5 红）③ 不擦 Timer 防重入守卫（R8 红 —— 第一版判据被 `vb6_DispatchTimer` 里同名的 `inCallback = 0;` 顶住，已收紧成整行形状）④ 开关用 size-query 那条写法（R9 红）⑤ 跨 longjmp 的局部量丢了 `volatile`（R7 红）；全部还原后正控绿。
+- **既有门 8 道全绿**：`check_errframe_landing_ledger`、`check_onerror_goto_zero`、`check_com_server_error_frame`、`check_quit_pump_invariant`、`check_com_latebind_guard`、`check_rtl_embedded`、`check_float_to_int_round` + `check_manifest_coverage`（登记两行后转绿，见 §七）；另 `check_static_sentinel_registration`（新门已登记）与 `check_vbp_fixture_census`（新夹具已入册）也绿。
+- 新门在 **PS 5.1** 下同样跑通（脚本带 UTF-8 BOM）；`tests/run_tests.ps1` 是混合行尾 ⇒ 仍走**字节级**插入。
+
+### 七、GA 读数
+- **dev push**：run **`48402207334`** = **23/23 全绿**（Build C3.exe / Emit manifest / Baseline (M1) / Tests(compile×2 / bas×2 / vbp×12 / asm / syntax / smoke / gui) 全部 `success`）。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1451 inputs=1336 rc!=0=88`；自动登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀是**纯 RTL** 改动 ⇒ 零发码改动，这是预期结果）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **dev 仍停在 `272caf5d`**（origin / github / local 三方同点，无需等回推再推文档）。
+  - 顺带把 §七 的那个**形状门口径待确认**结掉：本机登记的两行（`tests/b732_host_err/b732.vbp` / `ModB732.bas`）在 CI 的 14.51 工具链下**「新增 0」** ⇒ 本机 14.29 算出的 sha256 与 CI 逐字一致，**不是**「仅编码差」那一路。
+- **PD 冒烟**：run **`48402353758`**（分支 `probe/pd-smoke-b732`，tip `ad22613c`，**不带**登记记号）= **success**；读数 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0`，另有 `DIALOG_ANSWERED=True / DIALOG_CHILDREN=12 / PD_BUTTONS=2 / KILLED=taskkill /T /F`。
+  - 与 b731 基线（run `48391297980`）两份 `pd_smoke.meta` **逐行 diff**：除 `SMOKE_PID` 与 `STDERR_BYTES`（2269161 vs 2269993，trace 噪声字节数）外，只剩两处**时序/句柄抖动** —— 首启 `dialog_UITheme` 出现时刻 **3s（b732）vs 6s（b731）**、`CLICK_OK` 的 `hwnd` 值不同；**窗口数 / 对话框数 / 应答结果逐字一致** ⇒ **基线读数不变**。
+
+### 八、口径（别过度宣称）
+- 本刀证明的是：**「没人接住的运行时错误」不再直接杀死宿主进程** —— 宿主接住之后，应用能继续把剩下的流程走完（本机夹具七格逐格命中、退出码 0）。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- **默认口径偏离 VB6**（§二）：真 VB6 的编译产物在未处理错误后会结束进程；C3 的宿主模型默认让应用继续，`C3_HOST_ERR_VB6=1` 可切回。
+- 落点**只在装了消息泵的宿主里**存在 ⇒ 控制台程序与「泵启动前」的报错**照旧打死进程**（存量判据逐字不变）。
+- 本机取证是**合成**场景（自制的 Timer 夹具），**不是**在 PD 现场复现出来的。
+
+### 九、挂账（沿袭 + 新增）
+- **PD 那一崩的机制**：仍未宣称。
+- **宿主模型**仍缺 `scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`（5 个窗体标准属性）。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **长跳转出事件处理器的脏状态**：本刀审计并只修了 Timer 防重入守卫**一处**；以后**新增**任何「回调结束后复位」型状态（COM 重入计数、画布状态位、…）都必须登记进 §四 的擦除清单 ⇒ 留给下一刀新增状态时自查。
+- **MDI 泵与 COM 服务器泵未装落点**：本刀只装了主泵与模态泵。MDI 泵（`vb6forms_ctrlarr.c` 的 `vb6_MDIMessageLoop`）可以照本刀补一枚；**COM 服务器泵**（`vb6comserver.c`）语义不同（应该把错误交回**客户端**，而不是让服务器继续）⇒ 另立刀。
+
+---
+
 > AI生成
