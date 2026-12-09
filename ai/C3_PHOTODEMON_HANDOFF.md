@@ -11303,6 +11303,8 @@ b726 当时给的两条候选是：
 
 - **`ALIVE_AT_120S=True`**（b726 那一跑是 `False`）：**PD 活到了冒烟 120 秒窗口结束**，
   是被 harness 的 `taskkill /T /F` 收掉的，**不是崩**。
+  ⇒ **只能断言「`0xC000041D` 这一崩不再复现」**；**不能据此断言 PD 完整跑通**
+  （冒烟窗口只到 120 s，之后是 harness 收的；workflow success ≠ PD 跑通）。
 - **`c3_crash.txt`：无**（b726 那一跑有，1021 bytes）；`STATUS_LONGJUMP` 命中 **0** 次；
   `meta` 里**没有 `EXIT_CODE`**（因为进程不是自己退出的）。
 - **主窗体起来了**：`WIN cls=VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`
@@ -11351,7 +11353,7 @@ b726 当时给的两条候选是：
   —— 与 `kFormPseudoRows` 的 formOnly 段逐行对过（`caption`/`visible`/`enabled`/
   `windowstate`/`scalemode`/`hdc` 都已答）。这五个晚绑定读一样会抛 438
   ⇒ **同一族的崩随时可能再出现**，清单已备好。
-- **PD 那一崩已闭环**（本刀摘掉了触发器，冒烟读数见 §六）：PD **不再崩**，活到 120 秒窗口
+- **PD 那一崩已闭环**（本刀摘掉了触发器，冒烟读数见 §六）：PD **不再崩** —— 这里**只断言「`0xC000041D` 这一崩不再复现」**，**不等于 PD 完整跑通**（冒烟窗口只到 120 s，之后是 harness 的 `taskkill` 收的）。活到 120 秒窗口
   结束，`FormMain` 起来且可见，无 `c3_crash.txt`，`STATUS_LONGJUMP` 命中 0 次。
   **但触发器没有绝迹**：整跑还剩 2 枚 `C3_HOST_438`，换成
   `site=Call name="UpdateAgainstCurrentTheme"`（`cls=VB6_Form_toolbar_Options` /
