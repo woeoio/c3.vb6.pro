@@ -246,6 +246,27 @@
     // 链接期收口 C: 事件处理器在**本模块**里的声明拼写 —— thunk / 包装器的调用目标只能用它
     // (VB6 名字不区分大小写, 定义按声明拼写发)。找不到返回空串。
     std::string handlerDeclaredName(Module& mod, const std::string& handlerName) const;
+    // 账 b722 (第二十一刀): 「一枚工程内 UC 的 Public Event 声明」只许一处解析。
+    // 这份解析原先长在 cgen_form_prelude.inc 的**窗体车道**里 (账 #222 缺 Variant/Integer 档、
+    // #259 数组形参的右括号、#305-256 按地址位, 三条教训都刻在那段注释上)。`.ctl` 容器车道
+    // 要的是同一份答案 —— 抄第二遍正是这张表历次漏档的来历, 故收成一条。
+    // 形参 C 类型问 mapTypeRef、按不按地址问 eventParamByAddress, 与 emitEventSink 的 typedef、
+    // thunk、容器侧处理器原型三处同源。
+    struct UcEventSpec {
+        std::string name;                  // 事件名 (原始拼写)
+        std::string lowName;               // 小写
+        std::vector<std::string> ptypes;   // 每一位形参的 C 类型
+        std::vector<char> pbyaddr;         // 每一位形参按不按地址递
+    };
+    std::vector<UcEventSpec> parseUcPublicEvents(const FrmFile* ucSpec);
+    // 事件 thunk 的唯一发射口: 形参表与实参串都在这里拼 (账 #305 256 的星号由主人挂)。
+    //   callee   = 目标处理器的全名 (拼写问 handlerDeclaredName)
+    //   leadArg  = 调用目标的首实参: 窗体车道空串 (窗体是单例, 处理器无 me);
+    //              .ctl 容器车道交**父实例** `(vb6_cls_<父>*)handler`
+    //   withIndex/index = 控件数组元素号那一枚形参 (账 #222)
+    void emitUcEventThunk(const std::string& thunkName, const UcEventSpec& ev,
+                          const std::string& callee, const std::string& leadArg,
+                          bool withIndex, int index);
     std::string makeProcSignature(FunctionDecl& node);
 
     // ai/vb-asm-extension-spec: 过程体 = 单个 Asm 块时降级为独立 MASM 过程 (v1: x64/ml64)。
@@ -2178,7 +2199,9 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // P6.4+: class-module default instance singleton
     void emitClassDefaultInstance(Module& module);
     // Fix 110: emit symbol support for .ctl/.pag designer sub-controls
-    void emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind);
+    // 账 b722: 多收一枚 Module& —— 容器车道的事件接线要问 prepareEventHandlerProc /
+    // handlerDeclaredName (两位都按**本模块**的声明找, 不吃全局 lookup)。
+    void emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind, Module& module);
     // Fix 110: recursively emit designer control handle/array/COM declarations
     void emitControlHandleDecls(const FrmFormDesc& frmDesc);
     // Fix 107: lookup type-category symbol (Class/UDT/Enum/COM), ignoring proc/var

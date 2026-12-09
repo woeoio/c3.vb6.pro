@@ -198,7 +198,7 @@ void CCodeGen::emitControlHandleDecls(const FrmFormDesc& frmDesc) {
 // 这里登记控件并发射句柄变量声明. 不发射窗体窗口框架: UserControl /
 // PropertyPage 对外是类, 其可见内容由代码绘制到 UserControl.hDC / hwnd,
 // 子控件句柄保持 NULL (RTL 的属性 setter 对 NULL 句柄是安全空操作).
-void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind) {
+void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind, Module& module) {
     // Fix 110f: 记录设计器种类 (.pag 为 PropertyPage, .ctl 为 UserControl),
     // 二者在宿主内建成员前缀上不同: vb6_PropertyPage_* / vb6_UserControl_*.
     // 种类读 Module::docKind (driver 按扩展名一处写入, 账 #217 第二刀) —— 以前这里从
@@ -476,6 +476,115 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 c_.emitLine("}");
             }
         }
+        // ============================================================
+        // 账 b722 (第二十一刀): `.ctl` 容器里「设计期子控件(工程内 UC) → 父 UC 处理器」的事件接线
+        // ============================================================
+        // 缺口: 事件汇此前**只有窗体车道**发与挂 —— 唯一产地 cgen_form_prelude.inc 只遍历
+        // .frm 的直接子控件, 挂接点也只有 cgen_form_create_controls.inc / cgen_form_frame_menu.inc。
+        // `.ctl` 这一路 (本函数) 只发句柄槽与创建, 没有对应那一份 ⇒ 容器设计面上的工程 UC
+        // 子控件 RaiseEvent 出来无人接 ⇒ 父 UC 的 <子控件>_<事件> 处理器是死的。
+        //   实证 (本机夹具 tests/b722_uc_input, x86): 顶层臂 UC→窗体全通;
+        //   孙辈臂 子UC→父UC 的 `B722-BAR-IN` 从不出现、BARHITS=0。子控件名与处理器大小写
+        //   完全一致, 故不是 b675 那类拼写问题, 是接线本身缺失。
+        //   PhotoDemon 因果链: pdCommandBarMini.ctl:26 的设计期子控件 cmdOK(pdButton) →
+        //   :228 CmdOK_Click 不触发 → :243 RaiseEvent OKClick 不发 →
+        //   Dialog_UITheme.cmdBar_OKClick 不执行 → Me.Hide 永不发生 → 对话框关不掉
+        //   (b721 已把「隐藏即出口」修好, 但 Hide 这一句根本执行不到)。
+        //   ⚠ PD 那一跳**没有 WithEvents 声明**, 靠容器自动接线 (与窗体上的设计期控件同一路)。
+        //
+        // 为什么不改走 WithEvents 那条路 (cgen_setlet_set_rhs.inc): 那里 §56.48 明写
+        // 「源类在 UC 车道 ⇒ 不接线」—— 包装器按值、处理器按地址是既有不一致, 接上线等于把它
+        // **接活** ⇒ 运行期拿错指针。本刀走窗体车道同源: 三处 ABI 都问 eventParamByAddress
+        // (isUserControl=true), 与 emitEventSink 的 ucLane47 同一答案。
+        //
+        // 汇的归属: **逐子实例一份、堆上**, 由子实例的 events/eventsOwned 持有, 出厂由子实例
+        // 自己的 _Destroy 放手 (cgen_com.cpp 的 §56.48 那一腿) —— 与 §56.48 甲同一形。
+        // 不用文件作用域 static 汇: 窗体是单例才可以那么做, 同一枚 .ctl 可被实例化多次
+        // (含控件数组), static 汇会让后一个实例把 handler 抢走 ⇒ 事件派发到别人身上 (串台)。
+        // 也不给父 UC 结构体加字段: 那会改 sizeof/偏移, 惊动形状断言。
+        // thunk 的 handler 收的就是**父实例** me (汇里 handler = 父实例), 处理器体里的 me->… 靠它。
+        struct UcKidAttach722 {
+            std::string instType;            // vb6_cls_<子 UC>
+            std::string sinkType;            // vb6_events_<子 UC>
+            std::vector<std::string> lines;  // on<事件> = thunk 的赋值 (以 __kid722 为子实例)
+        };
+        std::map<std::string, UcKidAttach722> kidAttach722;
+        {
+            const std::string ctlPrefix722 = "vb6_" + ctl + "_";
+            // 处理器存在性判据与窗体车道同一位主人 (frmHasSubDefinition: 行首非注释 + 名后接 '(')
+            std::string ownLowCode722;
+            if (designerFiles_) {
+                for (const auto& kvOwn : *designerFiles_) {
+                    if (Symbol::toLower(kvOwn.first) == Symbol::toLower(moduleName_)) {
+                        ownLowCode722 = Symbol::toLower(kvOwn.second.codeSection);
+                        break;
+                    }
+                }
+            }
+            // 递归口径与**创建**那条路逐字对齐 (emitNestedUcKids / 下面顶层循环): 只沿
+            // 「工程内 UC」这一支往下走。别的种类 (VB.Frame/PictureBox 等) 在 .ctl 设计面本就
+            // 还没有递归创建 (b697 的既有边界), 这里若照样发 thunk 就会发出无人挂接的死函数。
+            std::function<void(const FrmControl&)> wire722 = [&](const FrmControl& kid) {
+                std::string leaf722;
+                const size_t dot722 = kid.controlTypeName.rfind('.');
+                if (dot722 != std::string::npos) leaf722 = kid.controlTypeName.substr(dot722 + 1);
+                const bool isPuc722 = !leaf722.empty() && !projectClassNameOf(leaf722).empty();
+                if (!isPuc722) return;
+                const FrmFile* spec722 = findUserControlSpec(kid.controlTypeName);
+                if (spec722) {
+                    const auto evs722 = parseUcPublicEvents(spec722);
+                    const bool isArr722 = kid.index >= 0;
+                    const std::string sfx722 = isArr722 ? ("_" + std::to_string(kid.index)) : std::string();
+                    UcKidAttach722 att722;
+                    att722.instType = "vb6_cls_" + cIdent(leaf722);
+                    att722.sinkType = "vb6_events_" + cIdent(leaf722);
+                    bool any722 = false;
+                    for (const auto& ev722 : evs722) {
+                        const std::string hLow722 = Symbol::toLower(kid.controlName + "_" + ev722.name);
+                        if (!frmHasSubDefinition(ownLowCode722, hLow722)) continue;
+                        any722 = true;
+                        ucEventHandlers_.insert(hLow722);
+                        const bool hasIdx722 = prepareEventHandlerProc(module, hLow722, ev722.pbyaddr);
+                        const std::string fnOrig722 = cIdent(kid.controlName) + "_" + cIdent(ev722.name);
+                        // 链接期收口 C (PD §56.65): 调用目标是处理器**声明的拼写**
+                        std::string fnTarget722 = handlerDeclaredName(module, hLow722);
+                        fnTarget722 = fnTarget722.empty() ? fnOrig722 : cIdent(fnTarget722);
+                        const std::string thunk722 = ctlPrefix722 + "evtThunk_" + fnOrig722 + sfx722;
+                        emitUcEventThunk(thunk722, ev722, ctlPrefix722 + fnTarget722,
+                                         "(vb6_cls_" + ctl + "*)handler",
+                                         hasIdx722 && isArr722, kid.index);
+                        const std::string cb722 = "vb6_evt_" + cIdent(leaf722) + "_"
+                                                + cIdent(ev722.name) + "_cb";
+                        att722.lines.push_back("__kid722->events->on" + cIdent(ev722.name)
+                                               + " = (" + cb722 + ")" + thunk722 + ";");
+                        ucSinkEvents_.insert(ctrlElemKey(kid.controlName, kid.index) + "." + ev722.lowName);
+                    }
+                    if (any722) kidAttach722[ctrlElemKey(kid.controlName, kid.index)] = att722;
+                }
+                for (const auto& grand722 : kid.children) wire722(grand722);
+            };
+            for (const auto& child722 : frmDesc.formControl.children) wire722(child722);
+        }
+        // 挂接出口只有一处: 子控件**创建之后**就地接 (与窗体车道在 CreateControls 里挂同一时机)。
+        // 键与子实例类型都由上面那一处算/拼, 这里只查表 —— 不第二处拼名 (账 #222 的教训)。
+        auto emitKidAttach722 = [&](const FrmControl& kid, const std::string& slotExpr) {
+            auto it722 = kidAttach722.find(ctrlElemKey(kid.controlName, kid.index));
+            if (it722 == kidAttach722.end() || getenv("C3_NO_EVENTS")) return;
+            const auto& a722 = it722->second;
+            c_.emitLine("    { /* b722: 容器内设计期子控件的事件汇 (逐子实例一份, 归子实例所有) */");
+            c_.emitLine("      " + a722.instType + "* __kid722 = (" + a722.instType
+                        + "*)vb6_UC_InstanceOf(" + slotExpr + ");");
+            c_.emitLine("      if (__kid722) {");
+            c_.emitLine("        if (!__kid722->events) __kid722->events = (" + a722.sinkType
+                        + "*)vb6_Alloc(sizeof(" + a722.sinkType + "));");
+            c_.emitLine("        if (__kid722->events) {");
+            c_.emitLine("          __kid722->eventsOwned = __kid722->events;");
+            c_.emitLine("          __kid722->events->handler = (void*)me;  /* 处理器体里的 me->… 靠它 */");
+            for (const auto& l722 : a722.lines) c_.emitLine("          " + l722);
+            c_.emitLine("        }");
+            c_.emitLine("      }");
+            c_.emitLine("    }");
+        };
         c_.emitLine("static void vb6_" + ctl + "_ucHostInit(void* me) {");
         // Fix <vbeclipse> 2026-10-12 (账 #257 第十二层): 入口消费"跳过 InitProperties"标志。
         // 必须放在**函数第一句**(设计子控件创建之前): 标志是给"本实例"的, 而本函数随后
@@ -542,6 +651,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             + geo + ");");
                     }
                     emitDesignerStateProps(kid, slot);
+                    emitKidAttach722(kid, slot);   // 账 b722: 孙辈工程 UC 的事件同样接给本模块的 me
                 } else if (isArr) {
                     slot = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
                          + std::to_string(idx) + ")";
@@ -608,6 +718,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                         + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 }
                 madeKid = true;
+                emitKidAttach722(child, kidHwndExpr);   // 账 b722
                 for (const auto& grand : child.children)
                     emitNestedUcKids(grand, kidHwndExpr);
             } else if (!noKids && child.controlType == FrmControlType::TextBox) {
@@ -688,6 +799,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 madeKid = true;
+                emitKidAttach722(child, "vb6_hwnd_" + cIdent(child.controlName));   // 账 b722
                 for (const auto& grand : child.children)
                     emitNestedUcKids(grand, "vb6_hwnd_" + cIdent(child.controlName));
             }

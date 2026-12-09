@@ -175,108 +175,10 @@
         for (const auto& child : frmDesc.formControl.children) {
             const FrmFile* ucSpecEvt = findUserControlSpec(child.controlTypeName);
             if (!ucSpecEvt) continue;
-            // 解析 Public Event 声明
-            struct UcEvtPre {
-                std::string name;
-                std::string lowName;
-                std::vector<std::string> ptypes;
-                std::vector<char> pbyaddr;   // 账 #305 256: 每一位事件形参按不按地址递
-            };
-            std::vector<UcEvtPre> ucEventsPre;
-            {
-                std::string lowCode = Symbol::toLower(ucSpecEvt->codeSection);
-                // 形参 C 类型**不在这里另立一张表**: 回调 typedef (emitEventSink) 与容器侧处理器
-                // 原型都出自 mapTypeRef, 这里是第三处, 必须同源。账 #222 首版留着这张表,
-                // 它缺 Variant 一档 (掉 default "int32_t"), 于是门 #350 上 charts_ucTreeMaps
-                // 两档红: typedef 传 vb6_VARIANT、处理器收 vb6_VARIANT, thunk 却声明 int32_t a0
-                // = C2440 + C4024。Integer 那一档同样对不上 (表给 int32_t, mapTypeRef 给 int16_t,
-                // VBFlexGrid 三十多枚事件形参全在这一档上), 一并收掉。
-                // 类型名从 .ctl 的 `Public Event` 文本里切出来, 现拼一枚 SimpleTypeRef 喂给
-                // mapTypeRef。它顺带登记的类指针前向声明走 usedClassTypes_, 注入点在 .h 顶部
-                // (#include 之后), 所以这一趟登记也来得及。
-                size_t pos = 0;
-                while (true) {
-                    size_t e = lowCode.find("public event ", pos);
-                    if (e == std::string::npos) break;
-                    size_t nameStart = e + 13;
-                    size_t lp = lowCode.find('(', nameStart);
-                    size_t eol = lowCode.find('\n', nameStart);
-                    if (lp == std::string::npos || (eol != std::string::npos && lp > eol)) { pos = nameStart; continue; }
-                    UcEvtPre ev;
-                    ev.name = ucSpecEvt->codeSection.substr(nameStart, lp - nameStart);
-                    ev.lowName = Symbol::toLower(ev.name);
-                    size_t rp = lowCode.find(')', lp);
-                    // Fix 259: 上面那一句是**朴素**找 `)` —— 形参表里只要有数组形参
-                    // (`ByRef State() As Boolean`), 它抓到的是 **`State()` 自己的右括号**,
-                    // 于是 args 只到 `..., ByRef State(` 为止 ⇒ 少一枚形参。
-                    //   实测 ComCtlsDemo MonthView.ctl:128 / DTPicker.ctl:154
-                    //     Public Event GetDayBold(ByVal StartDate As Date, ByVal Count As Long,
-                    //                             ByRef State() As Boolean)
-                    //   ⇒ thunk 只声明/只传 2 个 (typedef 那头是 3 个: vb6_evt_*_cb
-                    //     (void*, double, int32_t, vb6_SafeArray1D*)) ⇒ C2198 ×2
-                    //     (MainForm.c 44/46)。按**括号深度**找配对的右括号。
-                    // 注: lowCode 与 codeSection 等长 (ASCII 小写化), 索引可以直接互用。
-                    {
-                        int depth259 = 0;
-                        size_t scan259 = lp;
-                        while (scan259 < lowCode.size()) {
-                            if (lowCode[scan259] == '(') depth259++;
-                            else if (lowCode[scan259] == ')') {
-                                depth259--;
-                                if (depth259 == 0) break;
-                            }
-                            scan259++;
-                        }
-                        rp = (scan259 < lowCode.size()) ? scan259 : std::string::npos;
-                    }
-                    if (rp != std::string::npos && (eol == std::string::npos || rp < eol)) {
-                        std::string args = ucSpecEvt->codeSection.substr(lp + 1, rp - lp - 1);
-                        std::string argsLow = Symbol::toLower(args);
-                        size_t pcur = 0;
-                        while (true) {
-                            size_t asPos = argsLow.find(" as ", pcur);
-                            if (asPos == std::string::npos) break;
-                            size_t tStart = asPos + 4;
-                            size_t tEnd = tStart;
-                            while (tEnd < args.size() && args[tEnd] != ',') tEnd++;
-                            std::string ty = args.substr(tStart, tEnd - tStart);
-                            while (!ty.empty() && ty.front() == ' ') ty.erase(ty.begin());
-                            while (!ty.empty() && (ty.back() == ' ' || ty.back() == '\r')) ty.pop_back();
-                            // Fix 259: 数组形参的 `()` 挂在**形参名**上 (在 `As` 之前),
-                            // 所以类型文本 (ty) 里看不见它 —— 但它决定 C 侧是 SAFEARRAY*
-                            // (typedef 那头就是这个)。截出本形参从上一个逗号到 ` as ` 的
-                            // 名字段, 见 `()` 就按 mapType 的数组档定型 (与
-                            // cgen_base_type.cpp:61-67 的 `vb6_SafeArray1D*` 同一答案)。
-                            size_t nameFrom = pcur;
-                            size_t prevComma = args.find(',', nameFrom);
-                            while (prevComma != std::string::npos && prevComma < asPos) {
-                                nameFrom = prevComma + 1;
-                                prevComma = args.find(',', nameFrom);
-                            }
-                            const std::string nameSeg = argsLow.substr(
-                                nameFrom, asPos > nameFrom ? asPos - nameFrom : 0);
-                            const bool isArrParam259 = nameSeg.find("()") != std::string::npos;
-                            // 账 #222: 与 typedef / 处理器原型同源 (见上面那段注释)。
-                            SimpleTypeRef tyRefPre(SourceLocation{}, ty);
-                            std::string cty = isArrParam259 ? std::string("vb6_SafeArray1D*")
-                                                            : mapTypeRef(&tyRefPre);
-                            ev.ptypes.push_back(cty);
-                            // 账 #305 第二百五十六刀: 这一位按不按地址，问的是同一位主人
-                            // (emitEventSink 的 typedef、thunk、处理器形参三处都问它)。
-                            // 声明是这里从 .ctl 文本里切的，所以 ByRef 那一档也从同一段文本认。
-                            ev.pbyaddr.push_back(eventParamByAddress(
-                                nameSeg.find("byref") != std::string::npos, /*isByVal=*/false,
-                                /*isUserControl=*/true, isArrParam259) ? 1 : 0);
-                            pcur = tEnd;
-                        }
-                    }
-                    bool dup = false;
-                    for (const auto& prev : ucEventsPre)
-                        if (prev.lowName == ev.lowName) { dup = true; break; }
-                    if (!dup && !ev.name.empty()) ucEventsPre.push_back(ev);
-                    pos = nameStart;
-                }
-            }
+            // 解析 Public Event 声明 —— 账 b722 (第二十一刀): 与 `.ctl` 容器车道同问一位主人
+            // (parseUcPublicEvents)。实现连同账 #222 / #259 / #305-256 的三段教训注释一起
+            // 搬去 cgen_com_events.cpp, 窗体车道这里只消费答案。
+            std::vector<UcEventSpec> ucEventsPre = parseUcPublicEvents(ucSpecEvt);
             if (ucEventsPre.empty()) continue;
             std::string ucShort = child.controlTypeName;
             size_t dotUc = ucShort.rfind('.');
@@ -322,19 +224,10 @@
                 std::string thunkName = frmPrefix + "evtThunk_" + fnOrig + elemSfx;
                 // 前向声明**不在这里发** (原来这里逐元素发一份零形参的, 既与定义不同源又自己
                 // 重复 24 遍): 模块级那一趟发的才是唯一的一份。
-                std::string thunkSig = "void* handler";
-                for (size_t i = 0; i < ev.ptypes.size(); i++) {
-                    // 账 #305 256: 按地址那一位的星号由主人挂 (与 typedef 同一句问、同一个答案)
-                    const bool byAddr256 = i < ev.pbyaddr.size() && ev.pbyaddr[i] != 0;
-                    thunkSig += ", " + eventParamCDecl(ev.ptypes[i], byAddr256,
-                                                       "a" + std::to_string(i));
-                }
-                std::string callArgs = "";
-                if (handlerHasIndex && isArrayElem)
-                    callArgs += std::to_string(child.index);   // VB6: 数组元素的处理器第一形参是元素号
-                for (size_t i = 0; i < ev.ptypes.size(); i++)
-                    callArgs += (callArgs.empty() ? "" : ", ") + std::string("a") + std::to_string(i);
-                c_.emitLine("static void " + thunkName + "(" + thunkSig + ") { " + frmPrefix + fnTarget + "(" + callArgs + "); }");
+                // 账 b722: thunk 的形参表与实参串交给唯一发射口 (emitUcEventThunk)。
+                // 窗体是单例 ⇒ 处理器无 me ⇒ 首实参空串; 元素号那一枚照旧 (账 #222)。
+                emitUcEventThunk(thunkName, ev, frmPrefix + fnTarget, std::string(),
+                                 handlerHasIndex && isArrayElem, child.index);
                 std::string evtCbType = "vb6_evt_" + cIdent(ucShort) + "_" + cIdent(ev.name) + "_cb";
                 attachLines.push_back(sinkVar + ".on" + cIdent(ev.name) + " = (" + evtCbType + ")" + thunkName + ";");
                 ucSinkEvents_.insert(attachKey + "." + Symbol::toLower(ev.name));

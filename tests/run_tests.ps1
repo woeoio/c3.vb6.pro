@@ -8148,6 +8148,41 @@ $b721Needles = @("B721-A=start", "B721-OWNER0=1", "B721-PRE show", "B721-OWNER1=
     "B721-POST show", "B721-HIDDEN=0", "B721-OWNER2=1", "B721-DONE")
 Test-Vbp 'b721_modal_hide' "$Tests\b721_modal_hide\b721.vbp" $b721Needles
 Test-Vbp 'b721_modal_hide_x86' "$Tests\b721_modal_hide\b721.vbp" $b721Needles -Arch "x86"
+# 第二十一刀 (b722): `.ctl` 容器里「设计期子控件(工程内 UC) → 父 UC 处理器」的事件接线。
+#   缺口: 事件汇此前只有**窗体车道**发与挂 (唯一产地 cgen_form_prelude.inc 只遍历 .frm 的
+#   直接子控件; 挂接点只有 create_controls / frame_menu)。`.ctl` 那一路只发句柄槽与创建,
+#   没有对应那一份 ⇒ 容器设计面上的工程 UC 子控件 RaiseEvent 出来无人接, 父 UC 的
+#   <子控件>_<事件> 处理器是死的。
+#   PhotoDemon 因果链: pdCommandBarMini.ctl:26 的设计期子控件 cmdOK(pdButton) →
+#   :228 CmdOK_Click 不触发 → :243 RaiseEvent OKClick 不发 → Dialog_UITheme.cmdBar_OKClick
+#   不执行 → Me.Hide 永不发生 → 对话框关不掉 (b721 修好了「隐藏即出口」, 但 Hide 执行不到)。
+#   ⚠ PD 那一跳没有 WithEvents 声明, 靠容器自动接线。
+#   修法走窗体车道同源 (parseUcPublicEvents / emitUcEventThunk 两位共用主人), 不走
+#   set_rhs 的 WithEvents 路 —— 那里 §56.48 明写 UC 车道不接线 (包装器按值/处理器按地址
+#   是既有不一致, 接上线等于把它接活)。汇**逐子实例一份、堆上**, 由子实例 events/eventsOwned
+#   持有并出厂放手 (§56.48 甲同形); thunk 的 handler 收父实例 me。含孙辈递归, 递归口径与
+#   创建那条路 (emitNestedUcKids) 逐字对齐。
+#   夹具四臂: 主窗对照 / UC 内部报的 hwnd / 真实 UC 宿主窗 / **孙辈臂**(子 UC 嵌在父 UC 里)。
+#   改前前三臂全通而孙辈臂 BARHITS=0、B722-BAR-IN 从不出现 (子控件名与处理器大小写完全一致,
+#   故不是 b675 那类拼写问题)。指针档一律 LongPtr (与 b690 同口径), 双架构都跑运行期判据。
+$b722Needles = @("B722-A=start", "B722-SETSUBFORM=1", "B722-SETSUBUC=1", "B722-EQ=1",
+    "B722-FORMHITS=1", "B722-CHAIN0=0", "B722-UCHITS=1", "B722-CHAIN1=1",
+    "B722-SETSUBREAL=1", "B722-REALHITS=1", "B722-CHAIN2=2",
+    "B722-BAR-IN", "B722-FORM-BARCLICK n=1", "B722-BARHITS=1", "B722-DONE")
+Test-Vbp 'b722_uc_input' "$Tests\b722_uc_input\b722.vbp" $b722Needles
+Test-Vbp 'b722_uc_input_x86' "$Tests\b722_uc_input\b722.vbp" $b722Needles -Arch "x86"
+Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
+    # 容器车道: thunk 把汇里的 handler 当**父实例**交回去 (窗体车道那枚没有 me)
+    'static void vb6_UcBar_evtThunk_ucProbe1_Click(void* handler, int32_t a0) { vb6_UcBar_ucProbe1_Click((vb6_cls_UcBar*)handler, a0); }',
+    'vb6_cls_UcProbe* __kid722 = (vb6_cls_UcProbe*)vb6_UC_InstanceOf(vb6_hwnd_ucProbe1);',
+    'if (!__kid722->events) __kid722->events = (vb6_events_UcProbe*)vb6_Alloc(sizeof(vb6_events_UcProbe));',
+    '__kid722->eventsOwned = __kid722->events;',
+    '__kid722->events->handler = (void*)me;',
+    '__kid722->events->onClick = (vb6_evt_UcProbe_Click_cb)vb6_UcBar_evtThunk_ucProbe1_Click;',
+    # 窗体车道**逐字不动** (本刀只补 .ctl 那一份, 不碰既有形状)
+    'static void vb6_Form1_evtThunk_ucProbe1_Click(void* handler, int32_t a0) { vb6_Form1_ucProbe1_Click(a0); }',
+    'static vb6_events_UcProbe _sink_ucProbe1;'
+)
 # 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
 # 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
