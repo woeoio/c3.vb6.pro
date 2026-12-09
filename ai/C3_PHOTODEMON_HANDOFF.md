@@ -11867,7 +11867,7 @@ b733 §九 同时留了一条自查：「宿主模型三门每加一枚属性，
 
 ### 八、GA 读数
 - **dev push**：run **`48420305292`** = **23/23 全绿**（Build C3.exe / Emit manifest (shape oracle) / Baseline (M1) / Tests：compile×2、bas×2、vbp×12、asm、syntax、smoke、gui —— 全部 `success`）。
-- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1455 inputs=1340 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀纯 RTL ⇒ 零发码改动；存量 1338 行**逐字相同**，本机登记的新夹具那 2 行与 CI 算出的**逐字一致** ⇒ 这一格是「新增 0」而不是「仅编码差未动」）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **dev 仍停在 `2f874654`**（三方同点 ⇒ 文档提交不必等回推）。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1455 inputs=1340 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀纯 RTL ⇒ 零发码改动；存量 1338 行**逐字相同**，本机登记的新夹具那 2 行与 CI 算出的**逐字一致** ⇒ 这一格是「新增 0」而不是「仅编码差未动」）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ CI 读的那一格（**代码提交 `2f874654`**）**逐字不变**（三方同点 ⇒ 文档提交不必等回推；其后的纯文档提交**不改任何读数**）。
 - **PD 冒烟**：run **`48420704628`**（分支 `probe/pd-smoke-b734`，tip `1b809308`，**不带**登记记号）= **success**；读数 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0 / DIALOG_ANSWERED=True / DIALOG_CHILDREN=12 / PD_BUTTONS=2`。
   - 与 b733 基线（run `48411782116`）两份 `pd_smoke.meta` **逐行 diff**：**关键读数那一段（前 32 行）逐字一致**，只有两行不同 —— `SMOKE_PID`（1756 → 1460）与 `STDERR_BYTES`（2263868 → 2252081，trace 噪声字节数）。连首启 `dialog_UITheme` 的出现时刻（`at=6s`）与 `CLICK_OK hwnd=66348 client=46,17` 都与 b733 **逐字相同**（b733 对 b732 那次还差这两处时序 / 句柄抖动 ⇒ 本刀比基线还更贴）。
   - 后面的 **120 行 stderr 尾巴**（`ERR [SA] UBound …` / `UC …` / `SLOT …`）逐行只差**指针地址与 tick 计数**（ASLR 与时序噪声）⇒ **把地址与大数字归一后逐行相同**（120/120，0 行仍不同）⇒ **基线读数不变**。
