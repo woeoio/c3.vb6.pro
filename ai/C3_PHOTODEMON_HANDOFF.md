@@ -12688,4 +12688,14 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第五十四刀 b756（行为·已落 PR#48）—— cgen 借用打包排除 `vb6_VARIANT` 槽,修 ComCtlsDemo 的 22 处 `C2172`。已合入 dev `cb495f39`（2026-12-10，三路同步）。
+
+- **根因**: ``cgen_util_com.cpp`` 的 VB6 实例借用打包(§B5: 把**裸 `vb6_cls_X*` 型对象变量**晚绑定作 COM 实参时, 用 ``vb6_ComPackVB6InstanceBorrowed(cls, expr)`` 而非会误箱的 ``ComPackObject``)。但判据只看了 ``inferClassTypeOfExpr`` 是否追出类名 —— ``Dim Item As Variant`` 被 `Set Item = <obj>` 追出类名后, `Item` 的 C 存储是 `vb6_VARIANT` 结构体, 仍被当 `void* instance` 交出 ⇒ `error C2172: actual parameter is not a pointer`。ComCtlsDemo `CbrBands.c:48` 等 22 处。
+- **修**: 借用打包条件加 `&& !knownVariantVars_.count(lower5)` —— Variant/`As Object` 槽走常规 `ComPackValue` 的 `_Generic(vb6_VARIANT 分支)`, 只有裸 typed 对象槽才借用打包。裸 typed 槽不变(仍 40 处合法 Borrowed)。
+- **验证**: ComCtlsDemo `CbrBands.c:48` 现发 `vb6_ComPackValue(Item)`; **C2172 22→0**, 总 cl 错 **42→20**; 本地 157 门仅基线 2 环境红; **CI 23/23 首轮全绿、`Emit manifest` 未变(无既有夹具走该误箱路, 无需 bless)**。
+- **ComCtlsDemo 现状(b755 登记未变)**: 仍"刻意不编"(cl 尚余 ~20 错: `C2440×9 / C2037×4 / C2059/C2065×2 / C2061/C2079/C2223`, 外加 CI 侧 `C2197×3` prop-set 实参数 与 `OLEGuids.tlb 未注册致 Implements VB3044`)。待这些类逐次修掉, 再升 `run_tests` 的 `Test-VbpBuild` 硬门禁。emit 形状已在 manifest 跟踪(改坏即抓)。
+- **后续 codegen 类线索(可各立一刀)**: `C2440`(变体/_has_ 装箱)、`C2037`(结构体先引用后定义)、`C2197`(Pattern C/D2 属性 Set 元数)、`OLEGuids.tlb` 类型库注册缺口(疑喂给多枚 Implements 掉→下游)。
+
+---
+
 > AI生成
