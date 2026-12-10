@@ -7863,6 +7863,11 @@ Test-Compile 'b671_vb_global_printer' "$Tests\b671_vb_global_printer\B671.vbp"
 Test-Compile 'b672_decl_no_import_lib' "$Tests\b672_decl_no_import_lib\B672.vbp"
 Test-VbpBuild "b672_decl_no_import_lib_x86" "$Tests\b672_decl_no_import_lib\B672.vbp" -Arch "x86"
 
+# b755: ComCtlsDemo（Krool CommonControls 参考实现, 35 UserControl/36 class/29 property page）
+# 重型 UC 语料, 作 build-only 回归: 只编译链接出 exe、不跑（其 VirtualControls demo 现会
+# 0xC000041D、且多枚 Implements OLEGuids.* 未解析 = VB3044; 运行期问题另刀追, 这里先钉"编得出"）。
+Test-VbpBuild "ComCtlsDemo_x86" "$Tests\ComCtlsDemo\ComCtlsDemo.vbp" -Arch "x86"
+
 # 链接期收口 B1（PD §56.65）：非 SDK 的 DLL 没有导入库，RTL 也没有它的转发桩 —— 由声明它的
 # 模块自己给 vb6_dy_<库名>_<导出名> 一份惰性转发的定义（首次调用才 LoadLibrary，与 VB6 同义）。
 # 钉四件事：调用通（绝对路径的 kernel32 拼不出可寻址的导入库）/ DLL 不存在时调用那一刻抛
