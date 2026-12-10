@@ -11953,7 +11953,7 @@ b733 / b734 的那两句写的是「**VB6 里这四枚是运行时只读属性**
 
 ### 六、本机取证（A/B；`.temp/b735/`，不入库）
 
-夹具 `tests/b735_scale_pos/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleLeft` / `ScaleTop` 的真值是 **10 / 20**（原点 = 起点，见 `vb6_Form_Scale`：`Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1）—— 不是「恒 0」那种测不出差别的读数。
+夹具 `tests/b735_scale_pos/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleLeft` / `ScaleTop` 的真值是 **10 / 20**（原点 = 起点，见 `vb6_Form_Scale`：`Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1）—— 不是「恒 0」那种测不出差别的读数。**（口径提醒：真 VB6 只认 `Me.Scale (10, 20)-(100, 100)` 这一种点对点写法；`Me.Scale 10, 20, 100, 100` 在真 VB6 是**编译期语法错误** ⇒ 夹具里这个写法属「C3 比 VB6 宽松」的那处分叉（§九 分叉 ①）；两边的**值**一致 —— 见本节那张对照表。）**
 
 形状**四个**（强类型 `Me.` / 窗体模块局部变量 / `ByVal f As Form` / `ByVal o As Object`）—— 比 b734 少一个：**`ScaleLeft` / `ScaleTop` 在伪表（`kFormPseudoRows`）里是 `formOnly`（窗体专属）** ⇒ 控件那一档不答 ⇒ 没有 b734 那个 PictureBox 形状。
 
