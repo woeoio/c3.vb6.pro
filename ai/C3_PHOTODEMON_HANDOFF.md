@@ -12671,4 +12671,21 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第五十三刀 b755（登记·已落 PR#47）—— ComCtlsDemo 纳入 GA + emit-manifest 跟踪(build 门禁暂缓)。已合入 dev `8bee3ecd`（2026-12-10，三路同步）。
+
+- **来由**:用户放入 `tests/ComCtlsDemo`（Krool CommonControls 参考实现,35 UserControl/36 class/29 property page/4 form,161 源文件 ~5MB）。UC 密集 + 代码重,供 #1(UC 宿主身份)与后续参考。用户选定"build 但不跑"入 GA。
+- **清理**:剥 `.err`(0B)/`.vbw`(IDE)/`.dmp`/变更日志 txt,只留源文件 + `Resources/Resources.res`(4KB)+ 本地 `OLEGuids/OLEGuids.tlb`(19KB)+ `.ctl/.ctx/.pag/.cls/.bas/.frm/.frx/.ico/.avi/.odl`。无外部 OCX(纯 UC 复刻)。
+- **实测**:
+  - **前端 emit 过**（`--emit-c` exit 0）⇒ 形状可登记跟踪。
+  - **cl build 不过**(CI 首轮 `ComCtlsDemo_x86 FAIL rc=1 exe=False`):真 bug `error C2197 vb6_CoolBar_prop_set_FBandPicture 实参过多`×3、`error C2172 vb6_ComPackVB6InstanceBorrowed 参数非指针`;外加 `TypeLib OLEGuids.tlb not registered`(VB4001)致数十枚 `Implements VB3044`、`VB3001 'Extender'/'Count' 未定义`(**正证 #1 第三层同源**)、`VB3003 Byte 隐式转换`。运行期另有 `0xC000041D`(VirtualControls demo)。
+- **落法(不作假门禁)**:
+  - `emit-manifest.expected.txt` +8 行(ComCtlsDemo `.vbp`+4 `.bas`+Common 三 `.bas` 的 sha/ascii 形状,取自 **CI emit-manifest 工件**,遵 b742 不本机伪造)⇒ GA 每次 CI 校验其发码形状,回归即抓。
+  - `scripts/vbp_fixtures_unregistered.txt` 加一条(分类"刻意不编",列明 C2197/C2172 阻塞)⇒ 过 `check_vbp_fixture_census`,CI 不红。
+  - **暂不加** `run_tests` 的 `Test-VbpBuild`(加了会因 cl 失败把 `Tests (vbp)` 弄红)。**待修 C2197/C2172 后**再升为硬 build 门禁。
+- **CI**:PR#47 首轮 `Emit manifest`+`compile#1` 红(manifest 缺 8 行)⇒ 下载 CI 工件 rebless ⇒ 复跑 **23/23 全绿**、合并 dev。
+- **副产品(喂后续)**:ComCtlsDemo 的 `VB3001 Extender/Count` 与 `C2197 属性 Set 实参`/`C2172 instance-pack 指针` 是三条**新的、可复现的 codegen 缺陷线索**,与 #1 UC 宿主/晚绑定同源,值得各立一刀;`OLEGuids.tlb 未注册致 Implements 全掉` 是又一类(类型库解析)缺口。
+- dev 三路 `8bee3ecd`。
+
+---
+
 > AI生成
