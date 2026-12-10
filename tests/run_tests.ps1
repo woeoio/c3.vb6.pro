@@ -17712,6 +17712,43 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B735-DONE")
     Test-Vbp 'b735_scale_pos' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -MaxHostMiss 2 -ExpectExitCode 0
     Test-Vbp 'b735_scale_pos_x86' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
+    # 账 (b736 第三十五刀): 这一族四个读出口上的 `(int32_t)` **去掉** ⇒ 读出来的是用户设出来
+    #   的那个**小数**, 与 VB6 一致。值源本来就是 float (vb6_SetUserScale 存 float 的位图案),
+    #   截断只发生在**出口**那一层 ⇒ 本刀只动那四行 (vb6forms_widget.c), 零发码改动。
+    #   本夹具 (tests\b736_scale_prec): Form_Load 里 `Me.Scale (10.5, 20.25)-(100.5, 100.5)`
+    #   把**用户坐标系**挂上 ⇒ 四枚的真值是 **10.5 / 20.25 / 90 / 80.25**。
+    #   **写法用真 VB6 认的那一种** (点对点) ⇒ 这一族里**第一个真 VB6 编译得过去、跑得起来**
+    #   的夹具 (b733 / b734 / b735 那三个用的 `Me.Scale 10, 20, 100, 100` 在真 VB6 是编译期
+    #   语法错误); 这组读数**由真 VB6 6.00.9782 编译探针实测背书** (同一段写法, 同一组读数)。
+    #   形状**四个** (强类型 Me. / 局部变量 / As Form / As Object) —— 值与型别两样都钉:
+    #   值必须是那个小数, 型别仍须 Single (b733 / b734 / b735 翻出来的型别不许回潮)。
+    #   写侧钉**边界**: 本仓 RTL 对这四枚仍只有**读**出口 ⇒ 两路都写不了 ⇒ 写完读回仍是
+    #   10.5 / 20.25 (报 2 次 MEMBER_MISS ⇒ -MaxHostMiss 2 钉它)。
+    #   改前 (本机 A/B, x64 档): 39 个 needle **缺 14 个** —— 缺的**全是值那一格** (12 枚四形状
+    #   的 ScaleLeft / ScaleTop / ScaleHeight + 2 枚写后读回); ScaleWidth=90 那 4 枚两边相同,
+    #   16 枚型别 needle 也全部相同 ⇒ 这刀是名副其实的**纯值精度刀**; 改后: 39 个逐格命中,
+    #   退出码 0, stderr 无 438 (x64 + x86 各一遍)。
+    $b736Needles = @(
+    "B736-STRONG-SL=10.5", "B736-STRONG-SL-TYPE=Single",
+    "B736-STRONG-ST=20.25", "B736-STRONG-ST-TYPE=Single",
+    "B736-STRONG-SW=90", "B736-STRONG-SW-TYPE=Single",
+    "B736-STRONG-SH=80.25", "B736-STRONG-SH-TYPE=Single",
+    "B736-LOCAL-START", "B736-LOCAL-SL=10.5", "B736-LOCAL-SL-TYPE=Single",
+    "B736-LOCAL-ST=20.25", "B736-LOCAL-ST-TYPE=Single",
+    "B736-LOCAL-SW=90", "B736-LOCAL-SW-TYPE=Single",
+    "B736-LOCAL-SH=80.25", "B736-LOCAL-SH-TYPE=Single",
+    "B736-GET-START", "B736-GET-SL=10.5", "B736-GET-SL-TYPE=Single",
+    "B736-GET-ST=20.25", "B736-GET-ST-TYPE=Single",
+    "B736-GET-SW=90", "B736-GET-SW-TYPE=Single",
+    "B736-GET-SH=80.25", "B736-GET-SH-TYPE=Single",
+    "B736-CALL-START", "B736-CALL-SL=10.5", "B736-CALL-SL-TYPE=Single",
+    "B736-CALL-ST=20.25", "B736-CALL-ST-TYPE=Single",
+    "B736-CALL-SW=90", "B736-CALL-SW-TYPE=Single",
+    "B736-CALL-SH=80.25", "B736-CALL-SH-TYPE=Single",
+    "B736-WRITE-START", "B736-WRITE-SL=10.5", "B736-WRITE-ST=20.25",
+    "B736-DONE")
+    Test-Vbp 'b736_scale_prec' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -MaxHostMiss 2 -ExpectExitCode 0
+    Test-Vbp 'b736_scale_prec_x86' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
 
 
 

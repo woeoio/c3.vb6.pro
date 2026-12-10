@@ -43,6 +43,15 @@
 #   R8 (b734): 宿主模型**不许**再自摆那套「客户区恒按缇」的值源 (vb6_ho_clientTwips):
 #      它已从 uc_hostmodel.c 删除, 也不许以任何形式回来 (改前那一臂就是靠它 ⇒ 值源
 #      与强类型那一路不是同一处权威, 挂了用户坐标系时两路给不同的数)。
+#   R9 (b736): 这一族四个读出口上的 **vbUser 那一档不许再截断** (出口那一句话里不许有
+#      int32_t 强转)。b733 / b734 / b735 只改**型别**, 内部那处 `(int32_t)` 原样留着 ——
+#      值源本来就是 float (vb6_SetUserScale 存 float 的位图案), 截断只发生在**出口**。
+#      b736 把它去掉 ⇒ 读出来的是用户设出来的那个**小数**。真 VB6 6.00.9782 编译探针实测:
+#      `Me.Scale (10.5, 20.25)-(100.5, 100.5)` 之后 ScaleLeft=10.5 / ScaleTop=20.25 /
+#      ScaleWidth=90 / ScaleHeight=80.25 —— 本仓改前答 10 / 20 / 90 / 80。
+#      判据只看 `vb6_UserScaleOf(` 那一句话: 客户区像素/缇那一档的
+#      `(int32_t)vb6_ScalePxToUser(...)` 原样留着 —— 那里的整数性是**值域**本身的,
+#      不是精度截断, 两回事, 不许一起判红。出口函数名**不抄名单** (同 R7, 从表里来)。
 #
 # 输出一律 ASCII (控制台是 GBK, 中文读数在重定向文件里不可 grep)。文件必须带
 # UTF-8 BOM: PS 5.1 无 BOM 时按 ANSI 读, 行尾中文字节会吃掉换行 ⇒ param() 被并进
@@ -274,11 +283,48 @@ if (-not $formHdr) {
     }
 }
 
+# ---------- 7b) R9 (b736): vbUser 那一档的读出口不许再截断 ----------
+$rtlCs = @()
+foreach ($f in (Get-ChildItem -Path (Join-Path $Root "src\rtl") -Recurse -Include *.c -ErrorAction SilentlyContinue)) {
+    $rtlCs += @{ Rel = $f.FullName.Substring($Root.Length + 1); Text = $lat2.GetString([System.IO.File]::ReadAllBytes($f.FullName)) }
+}
+foreach ($n in @("ScaleLeft", "ScaleTop", "ScaleWidth", "ScaleHeight")) {
+    $fn = $readFn[$n]
+    if (-not $fn) { continue }
+    $found = $false
+    foreach ($f in $rtlCs) {
+        $m = [regex]::Match($f.Text, '(?m)^[ \t]*(?:float|double|int32_t|int64_t)[ \t]+' + [regex]::Escape($fn) + '[ \t]*\([^)]*\)[ \t]*\{')
+        if (-not $m.Success) { continue }
+        $found = $true
+        # 函数体 = 从签名到**行首**的 '}' (嵌套的 '}' 都带缩进 ⇒ 不会提前收口)
+        $bodyEnd = $f.Text.IndexOf("`n}", $m.Index)
+        if ($bodyEnd -lt 0) { $bodyEnd = $f.Text.Length }
+        $body = $f.Text.Substring($m.Index, $bodyEnd - $m.Index)
+        $k = $body.IndexOf("vb6_UserScaleOf(")
+        if ($k -lt 0) {
+            $viol += ("SCALE-TRUNC: " + $n + " : " + $fn + " no longer asks vb6_UserScaleOf (the vbUser value source moved - this gate pins the authority too)")
+            break
+        }
+        # 只看 vb6_UserScaleOf( 那一**句话** (到下一个 ';') —— 像素/缇那一档的整数化不在其中
+        $semi = $body.IndexOf(";", $k)
+        if ($semi -lt 0) { $semi = $body.Length }
+        $stmt = $body.Substring($k, $semi - $k)
+        if ($stmt -match 'int32_t') {
+            $viol += ("SCALE-TRUNC: " + $n + " : the vbUser read of " + $fn + " truncates to int32_t (" + $stmt.Trim() +
+                      ") - VB6 keeps the fraction (ScaleLeft=10.5 / ScaleTop=20.25 / ScaleHeight=80.25)")
+        }
+        break
+    }
+    if (-not $found) {
+        $viol += ("SCALE-TRUNC: " + $n + " : cannot find the RTL definition of " + $fn + " under src\rtl")
+    }
+}
+
 # ---------- 8) 报告 ----------
 if ($viol.Count -gt 0) {
     foreach ($v in $viol) { Write-Host ("FAIL " + $v) }
     Write-Host ("FAIL check_host_form_props: " + $viol.Count + " violation(s)")
     exit 1
 }
-Write-Host "OK check_host_form_props: R1..R8 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight have no setter in the RTL; the old twips value source is gone)"
+Write-Host "OK check_host_form_props: R1..R9 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight have no setter in the RTL; the old twips value source is gone; the vbUser read of that family keeps the fraction - no int32 truncation on the exit)"
 exit 0

@@ -212,6 +212,13 @@ void vb6_ApplyDesignWindowState(void* hwnd) {
  * **值一字未改**: 内部那两处截断 ((int32_t)uW / (int32_t)vb6_ScalePxToUser(...)) 原样留着
  * ⇒ 读出来的数与改前逐位相同, 本刀只改**型别身份**。分数精度 (VB6 的 ScaleWidth 在英寸档
  * 可以带小数) 另记挂账, 不在本刀。
+ *
+ * 账 (b736 第三十五刀): 那个挂账**结掉了** —— vbUser 那一档的 `(int32_t)uW` / `(int32_t)uH`
+ * **去掉** ⇒ 读出来的是用户设出来的那个**小数**。真 VB6 6.00.9782 编译探针实测:
+ * `Me.Scale (10.5, 20.25)-(100.5, 100.5)` 之后 ScaleWidth=90 / ScaleHeight=**80.25**
+ * (本仓改前答 90 / 80 —— 差的正是那个小数)。**客户区像素/缇那一档的
+ * `(int32_t)vb6_ScalePxToUser(...)` 原样留着** —— 那里的整数性是**值域**本身的
+ * (像素与缇本来就是整数单位), 不是精度截断, 两回事。
  */
 float vb6_GetScaleWidth(void* hwnd) {
     if (!hwnd) return 0.0f;
@@ -220,7 +227,7 @@ float vb6_GetScaleWidth(void* hwnd) {
        倒推的 —— `Scale (0,0)-(100,100)` 之后读数必须是 100。而 vb6_ScalePxToUser 在
        mode==0 上按 1:1 像素交回客户区像素数, `Line (0,0)-(ScaleWidth, ScaleHeight)`
        这类写法会因为读数与落笔两头口径不同而画不满整窗。 */
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uW;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)uW;
     RECT rc;
     if (GetClientRect((HWND)hwnd, &rc)) {
         /* VB6 ScaleWidth: 客户区宽度, 单位 = 该窗口自己的 ScaleMode (账 #175)。
@@ -242,7 +249,7 @@ float vb6_GetScaleHeight(void* hwnd) {
     if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
     /* 同上 (账 #305): vbUser 的 ScaleHeight 是用户设的跨度, 不是客户区像素。 */
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uH;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)uH;
     RECT rc;
     if (GetClientRect((HWND)hwnd, &rc)) {
         /* VB6 ScaleHeight: 客户区高度, 单位同上 (账 #175)。 */
@@ -268,12 +275,19 @@ float vb6_GetScaleHeight(void* hwnd) {
  * vb6_UserScaleOf ⇒ 值早就是同一个数, 本刀只改**型别身份**。
  *
  * **值一字未改**: 内部那处截断 ((int32_t)uLeft / (int32_t)uTop) 原样留着 ⇒ 读出来的数
- * 与改前逐位相同。分数精度 (VB6 的 ScaleLeft 在英寸档可以带小数) 另记挂账, 不在本刀。 */
+ * 与改前逐位相同。分数精度 (VB6 的 ScaleLeft 在英寸档可以带小数) 另记挂账, 不在本刀。
+ *
+ * 账 (b736 第三十五刀): 那个挂账**结掉了** —— `(int32_t)uLeft` / `(int32_t)uTop`
+ * **去掉** ⇒ 读出来的是用户设出来的那个**小数**。真 VB6 6.00.9782 编译探针实测:
+ * `Me.Scale (10.5, 20.25)-(100.5, 100.5)` 之后 ScaleLeft=**10.5** / ScaleTop=**20.25**
+ * (本仓改前答 10 / 20)。**顺带修掉本仓内部的一处分叉**: vb6forms_draw.c 的落笔那一路
+ * **一直**直接用 vb6_UserScaleOf 交出来的 double (不截断) ⇒ 改前读侧答 10 而画侧用 10.5,
+ * 同一个坐标系两个数; 现在两路同数。 */
 float vb6_GetScaleLeft(void* hwnd) {
     if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
     /* vbUser 那一档的 ScaleLeft 是**用户设出来的原点**, 与 ScaleWidth 同一条口径。 */
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uLeft;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)uLeft;
     /* VB6: 没挂自定义坐标系时原点恒为 0, 与 ScaleMode 取哪一档无关 (缺省坐标系的原点就是
        客户区左上角)。这里刻意不从客户区倒推 —— 倒推只会再答一个 0, 还把"有没有挂坐标系"
        这一问的答案糊掉。 */
@@ -283,7 +297,7 @@ float vb6_GetScaleLeft(void* hwnd) {
 float vb6_GetScaleTop(void* hwnd) {
     if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uTop;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)uTop;
     return 0.0f;
 }
 

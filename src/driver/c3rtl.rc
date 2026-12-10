@@ -11,6 +11,11 @@
 //   同一处 (vb6_GetScaleLeft / vb6_GetScaleTop), 本刀只改**型别**, 值一字未改。
 // (re-embed touch b734)
 // (re-embed touch b735)
+// 2026-12-10 (b736 第三十五刀): 这一族四个读出口上的 `(int32_t)` **去掉** —— 值源本来就是
+//   float (vb6_SetUserScale 存 float 位图案), 截断只发生在出口那一层 ⇒ 读出来的是用户
+//   设出来的那个**小数** (真 VB6: ScaleLeft=10.5 / ScaleTop=20.25 / ScaleWidth=90 /
+//   ScaleHeight=80.25)。客户区像素/缇那一档的整数化原样留着 (那是值域, 不是精度)。
+// (re-embed touch b736)
 // 2026-12-10 (b733 第三十二刀): 宿主模型补齐 5 个窗体标准属性 —— ScaleLeft / ScaleTop /
 //   CurrentX / CurrentY / DrawWidth 的**晚绑定读** (GetProp 站 + As Object 接收者的 Call 站)
 //   与 CurrentX / CurrentY / DrawWidth 的**晚绑定写**。RTL 侧实现本来就在
