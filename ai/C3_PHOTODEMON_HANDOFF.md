@@ -12519,4 +12519,34 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十三刀 b744（一手复核，未改代码）：.ctl 设计期 Scale「Long」**挂账陈旧**——控件/晚绑定侧读已全答 Single；Scale 属性族（读/写/型别/精度/值上下文）两侧闭合；行为刀已见底（2026-12-10）
+
+> 本轮零代码改动;用一手代码核 + 基线 C3 实测,把 b743 推荐的「下一刀 .ctl 设计期 Scale→Single」**证伪为陈旧**,并盘点 Scale 家族收尾。
+
+### 一、一手核:.ctl「Long」没有对应代码缺口
+- `getControlPropReadFn`（读表，cgen_util_ctrl.cpp:417）**没有** PictureBox/UC 的 `scalewidth` 读项 ⇒ 控件侧 `Picture1.ScaleWidth` 不落单独 int32 出口。
+- 晚绑定 / `As Object` 侧 `ScaleWidth/ScaleHeight/ScaleLeft/ScaleTop` 读经**两处**宿主模型：`uc_hostmodel_getprop.inc`（L165/166 + L228/229）与 `uc_hostmodel_call.inc`（L304–308 + L279/282）**全部 `vb6_ho_setVariantSingle(out, vb6_GetScale…(obj))`** ⇒ 已 **Single**（b734/b735 做过）。
+- 强类型读的最终出口 `vb6_GetScaleWidth/Height/Left/Top` 返回 **float**（b736 去截断）。
+- ⇒ 「`.ctl` 设计期那一族仍是 Long」**没有对应代码**——挂账是 b734/735 之前的旧描述,本刀据一手代码核订正为**已闭合**。
+
+### 二、Scale 属性族收尾盘点（窗体 + 控件/晚绑定两侧一致）
+| 维度 | 状态 | 刀 |
+|---|---|---|
+| 读出口型别 Single | 窗体 + 控件 + 晚绑定全 Single | b733/b734/b735 |
+| vbUser 读精度（小数） | 去 (int32_t) 截断 | b736 |
+| 写侧（4 枚属性可写） | RTL setter + getControlPropWriteFn + 宿主 setprop 双路 | b741 |
+| 值上下文误用 | `v=Me.Scale`/点对点/+1/Print 全判 VB2001 | b742 |
+| 空括号 `Call Me.Scale()` | VB2001 已拒 | b737 |
+
+### 三、③′ arity 复核（承 b743）
+- 通用用户过程 arity **已实现**：`Call One(1,2)` → VB3005「需要 1-1 个实参」（含 min-max、可选参）。窄边 `Call <需参内置动词> 无括号`（`Call Me.Scale`）残留,但 `Call <零参Sub>` 无括号在 vbman 合法在用 ⇒ 须先一手把"内置动词/用户零参×有无括号"逐格测全再精细化,**优先级低**。
+
+### 四、结论 / 下阶段方向
+- **干净可落的行为刀已见底**:Scale 家族闭合、arity 大体已成、`.ctl` 挂账证伪。
+- 剩余挂账多为**取证性质**（非"改一下就能落 dev"的行为刀）:x86 SEH 链现场读数、PD 崩机制仍未宣称、COM 服务器泵语义。
+- 建议下阶段转**一手取证**（x86 报错现场逐帧 SEH 链读数 / PD 现场崩机制定位),或**等 PD 真实冒烟出现新触发器**再针对性做;不宜为"落一刀"而臆造改动或挤 PD 敏感的大周期。
+- dev 三方 `a5b59e40`(b742) → 本文档 `6a50383c`(b743) → 本 b744 复核;**零代码改动**。
+
+---
+
 > AI生成
