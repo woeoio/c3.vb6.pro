@@ -127,13 +127,18 @@
      * 以前宿主模型的写侧不认这些名字 ⇒ 晚绑定写 `对象.CurrentX = 100` 静默被忽略
      * (写侧的未知属性本来就不报 438) ⇒ **笔位 / 线宽压根没落下去**。
      *
-     * **ScaleLeft / ScaleTop 刻意不接**: VB6 里这两枚是**运行时只读**属性
-     * (坐标系只能由 Scale 方法与 ScaleMode 那一族改), RTL 侧也确实**没有** setter
-     * ⇒ 写侧不摆一个假的 setter。账 #305 记过这个区别: 「没接」与「接错」症状不同
-     * —— 接错会伪造出一个能读回来的数, 那是更难查的一类坏法。 */
+     * **ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight**: b733 曾据「VB6 里运行时只读」
+     * 刻意不接 —— 该前提在 b740 被真 VB6 6.00.9782 **分档一手实测推翻**(见 VB6_SCALE_PROBE §十一):
+     * 默认 / Twips / vbUser / Scale 之后再写 四种前置, 四枚**全是 read/write、保小数、互独立**。
+     * ⇒ b741 接上写侧, 走与读侧同一条权威 vb6_SetScale*(读-改-写 vb6_UserScaleOf, 未挂坐标系按
+     * 派生值), **不伪造** —— b733「接错比没接更糟」的告诫仍立, 故 setter 语义必须与读侧同主。 */
     if (_wcsicmp(name, L"CurrentX") == 0)  { vb6_SetCurrentX(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
     if (_wcsicmp(name, L"CurrentY") == 0)  { vb6_SetCurrentY(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
     if (_wcsicmp(name, L"DrawWidth") == 0) { vb6_Form_DrawSetWidth(obj, vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleLeft") == 0)  { vb6_SetScaleLeft(obj,  (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleTop") == 0)   { vb6_SetScaleTop(obj,   (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleWidth") == 0) { vb6_SetScaleWidth(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleHeight") == 0){ vb6_SetScaleHeight(obj,(float)vb6_ho_variantToDouble(v)); return 1; }
     /* 账 #305 第三百五十一刀: RichTextBox.RightMargin (VB6 侧缇)。
        RichEdit 的 EM_SETMARGINS 以缇计右边距; 标准 Edit 没有 VB6 这一格,
        所以只认 RICHEDIT 类。同值重写也返回 1 (与样式位那批同一口径)。 */

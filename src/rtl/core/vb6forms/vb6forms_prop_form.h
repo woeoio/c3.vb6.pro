@@ -32,6 +32,16 @@ float vb6_GetScaleHeight(void* hwnd);
 // 装进 Variant 时也答 Single (vb6_VariantFromValue 按 C 类型分派) ⇒ 强类型 / 晚绑定两路同型。
 float vb6_GetScaleLeft(void* hwnd);
 float vb6_GetScaleTop(void* hwnd);
+/* 账 (b741 第四十刀): Scale 四枚属性的**写侧**。真 VB6 6.00.9782 一手分档实测
+ * (b740 / VB6_SCALE_PROBE §十一): ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 在
+ * 默认 / Twips / vbUser / Scale 之后再写 四种前置下**全是 read/write、保留小数、互独立**
+ * ⇒ b733 那条「运行时只读」的前提**已被推翻**。setter 语义: 读当前**有效四元**(走与读侧
+ * 同一条 vb6_UserScaleOf 权威, 未挂坐标系时按派生值) → 改其中一格 → vb6_SetUserScale 存回
+ * (置 VB6_UserScaleSet)。绝不伪造 —— 接错比没接更糟 (b733 的告诫仍立)。 */
+void vb6_SetScaleLeft(void* hwnd, float v);
+void vb6_SetScaleTop(void* hwnd, float v);
+void vb6_SetScaleWidth(void* hwnd, float v);
+void vb6_SetScaleHeight(void* hwnd, float v);
 int32_t vb6_GetControlBox(void* hwnd);
 void vb6_SetControlBox(void* hwnd, int32_t val);
 int32_t vb6_GetMaxButton(void* hwnd);
