@@ -215,11 +215,18 @@
      *
      * 读侧的权威与发码侧**同一处** (kFormPseudoRows 那 5 行的 readFn), 照 b727
      * 那一枚的先例: 宿主模型不另摆一套实现。
-     *   ScaleLeft / ScaleTop / DrawWidth 的 RTL 出口是 int32_t ⇒ 答 Long;
+     *   DrawWidth 的 RTL 出口是 int32_t ⇒ 答 Long;
      *   CurrentX / CurrentY 的 RTL 出口是 float ⇒ 答 **Single** (VT_R4),
-     *   与强类型那一路同型 (否则同一个事实两个答复)。 */
-    if (_wcsicmp(name, L"ScaleLeft") == 0) { vb6_ho_setVariantLong(out, vb6_GetScaleLeft(obj)); return 1; }
-    if (_wcsicmp(name, L"ScaleTop") == 0)  { vb6_ho_setVariantLong(out, vb6_GetScaleTop(obj));  return 1; }
+     *   与强类型那一路同型 (否则同一个事实两个答复);
+     *   ScaleLeft / ScaleTop 的出口在 b735 翻成 float ⇒ 也答 **Single** (VB6 里它们是 Single)。 */
+    /* 账 (b735 第三十四刀): ScaleLeft / ScaleTop 的**出口型别**从 int32_t 翻成 float
+     * (vb6forms_widget.c / vb6forms_prop_form.h) ⇒ 强类型那一路 (`vb6_VariantFromValue`
+     * 按 C 类型分派) 装进 Variant 已是 Single ⇒ 晚绑定这一臂必须**同档**, 否则同一个
+     * 事实两个答复 (b733 §四 同一族的纪律, b734 同款)。
+     * 权威**本来就是**同一处 (vb6_GetScaleLeft / vb6_GetScaleTop —— 与强类型那一路同款),
+     * 值也早就是同一个数 ⇒ 本刀只改**型别**, 不改值。 */
+    if (_wcsicmp(name, L"ScaleLeft") == 0) { vb6_ho_setVariantSingle(out, vb6_GetScaleLeft(obj)); return 1; }
+    if (_wcsicmp(name, L"ScaleTop") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetScaleTop(obj));  return 1; }
     if (_wcsicmp(name, L"CurrentX") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetCurrentX(obj)); return 1; }
     if (_wcsicmp(name, L"CurrentY") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetCurrentY(obj)); return 1; }
     if (_wcsicmp(name, L"DrawWidth") == 0) { vb6_ho_setVariantLong(out, vb6_Form_DrawGetWidth(obj)); return 1; }

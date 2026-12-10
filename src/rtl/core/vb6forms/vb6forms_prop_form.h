@@ -27,8 +27,11 @@ float vb6_GetScaleWidth(void* hwnd);
 float vb6_GetScaleHeight(void* hwnd);
 // 账 #305 第四/第五格: 与 ScaleWidth/ScaleHeight 同一套自定义坐标系的另外两个数。
 // 读法同样问 vb6_UserScaleOf (见 vb6forms_widget.c), 没挂坐标系时恒 0 (VB6 语义)。
-int32_t vb6_GetScaleLeft(void* hwnd);
-int32_t vb6_GetScaleTop(void* hwnd);
+// 账 (b735 第三十四刀): 出口型别 int32_t → **float** —— VB6 里 ScaleLeft / ScaleTop 也是
+// Single (b734 已把同族的 ScaleWidth / ScaleHeight 翻成 float)。这一改让**强类型**那一路
+// 装进 Variant 时也答 Single (vb6_VariantFromValue 按 C 类型分派) ⇒ 强类型 / 晚绑定两路同型。
+float vb6_GetScaleLeft(void* hwnd);
+float vb6_GetScaleTop(void* hwnd);
 int32_t vb6_GetControlBox(void* hwnd);
 void vb6_SetControlBox(void* hwnd, int32_t val);
 int32_t vb6_GetMaxButton(void* hwnd);

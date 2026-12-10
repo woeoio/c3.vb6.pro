@@ -1371,6 +1371,8 @@ sha256=6130481df20639f72c5e56267306758b95c0a5b7bfa0ec5436353cbf1e51ec2d ascii256
 sha256=14ba42c72992b7e5d75ecb2d829703351c7f7b04f6de6003fed20984a5328280 ascii256=be7c1197c04fcabf9588757cea5cf6e23fe6df3432fa601a4902b8aaa2f05c3f rc=0 bytes=8850 tests/b733_form_props/ModB733.bas
 sha256=dba341c1e79e8ca0c6dc6308881342755a1b8c4bfa4f5fecc25e34ba19bb85d4 ascii256=e6339e4832cac5a491c18c392a851f2975a11f0cac757cbb55bb96fd63d8e022 rc=0 bytes=20173 tests/b734_scale_size/b734.vbp
 sha256=7c1a3b51f5d251420084755e90d7211df9bc1491b351290107623d61b7280716 ascii256=0c0fb97c462c99233348c8df2f4d9cd895e96560359ad65ae253c6f432208e65 rc=0 bytes=5748 tests/b734_scale_size/ModB734.bas
+sha256=a72744c459e12dcc582dff89dce25dc12868d17b336bc284736804479ebdf806 ascii256=b8d1ca3590af2854daefed996a7c891f7aad3f7fb00623d4eef714dd6d782cdd rc=0 bytes=18450 tests/b735_scale_pos/b735.vbp
+sha256=252ef1dd9f05a993d50a418015e0f6393b0d0b7cd6adb52a6b12eeb2588bc499 ascii256=55670e7fe2348ac9921114658a72a40e536cc4527b3aa1431c6ad33fd7625ba5 rc=0 bytes=5732 tests/b735_scale_pos/ModB735.bas
 sha256=23d021a9d768e9e1644118ed8f4ec13664900c2ee6eb8378b2b9e0731cff70de ascii256=dd31202bc000f385f709f20377fea9a1565601ba726d0429a942a17e89004840 rc=0 bytes=84868 tests/b722_uc_input/b722.vbp
 sha256=49ed63bfc07ba050ea274872661b5742cbd694ff16113dfe75293ee163c735a1 ascii256=c61c423f33bdab03c69a0bd5f934f92eb7638476f2cbb460b35102e8a6bdcf45 rc=0 bytes=16685 tests/b722_uc_input/ModB722.bas
 sha256=4300ee40a1f8fc06cd959ce3c21dfba1ed8c3c7c9ce8a02afd66adceda7be307 ascii256=55724833f8cdc8757bc70349aad7b6fd19f16a3ac47c820d24e15a2966817d32 rc=0 bytes=3902 tests/b723_errframe_skip.bas
@@ -1987,4 +1989,8 @@ sha256=404fd6efefa7d661634463240ec78ff11d62cc907f6ee90d63061518d5d0ceba ascii256
 #   波及面：出口型别一翻，强类型那一路装进 Variant 也从 Long 变 Single（装箱口按 C 类型分派）
 #   ⇒ 两路同型；存量 1338 行逐行相同（纯 RTL ⇒ 零发码改动，与预期一致），只有新夹具 2 行是新增。
 #   登记后行数：1340（.vbp=558 .bas=782）。
+# 2026-12-10: 第三十四刀 b735（宿主模型把 ScaleLeft / ScaleTop 也改答 Single）新夹具登记 —— 2 增 0 删。
+#   新增输入 tests/b735_scale_pos/{b735.vbp,ModB735.bas}（Form1.frm 随 vbp 一起发码，不单独占行）。
+#   本刀纯 RTL ⇒ 零发码改动 ⇒ 存量 1340 行逐字不变；两枚属性的出口型别 int32_t → float 只改
+#   Variant 装箱落哪一档（装箱口 vb6_VariantFromValue 按 C 类型分派），生成码文本一个字没动。
 # AI生成

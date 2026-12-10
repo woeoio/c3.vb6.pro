@@ -5,7 +5,12 @@
 //   同一处权威 (vb6_GetScaleWidth / vb6_GetScaleHeight), 并补上 As Object 接收者走的
 //   Call 那一门 (改前那一门根本没有这一臂 ⇒ 晚绑定读抛 438)。
 //   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// 2026-12-10 (b735 第三十四刀): ScaleLeft / ScaleTop 的出口型别 int32_t → **float**
+//   (VB6 里它们也是 Single —— b734 已把同族的 ScaleWidth / ScaleHeight 翻过) ⇒ 强类型那一路
+//   (vb6_VariantFromValue 按 C 类型分派) 与宿主模型那一层**同时**答 Single。权威本来就是
+//   同一处 (vb6_GetScaleLeft / vb6_GetScaleTop), 本刀只改**型别**, 值一字未改。
 // (re-embed touch b734)
+// (re-embed touch b735)
 // 2026-12-10 (b733 第三十二刀): 宿主模型补齐 5 个窗体标准属性 —— ScaleLeft / ScaleTop /
 //   CurrentX / CurrentY / DrawWidth 的**晚绑定读** (GetProp 站 + As Object 接收者的 Call 站)
 //   与 CurrentX / CurrentY / DrawWidth 的**晚绑定写**。RTL 侧实现本来就在

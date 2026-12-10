@@ -256,22 +256,35 @@ float vb6_GetScaleHeight(void* hwnd) {
 // 自定义坐标系的四个数** (`Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1),
 // 所以读法必须问同一位主人 vb6_UserScaleOf, 不能各自从客户区像素倒推 —— 倒推出来的原点恒 0,
 // `Scale (10,20)-(100,100)` 之后读到 0 就是"编得过、跑得起、读数恒 0"那一味。
-int32_t vb6_GetScaleLeft(void* hwnd) {
-    if (!hwnd) return 0;
+/* 账 (b735 第三十四刀): ScaleLeft / ScaleTop 的**出口型别**从 int32_t 翻成 **float**。
+ *
+ * 为什么翻: VB6 里这两枚也是 **Single** (b734 已把同族的 ScaleWidth / ScaleHeight 翻过
+ * —— 那一刀顺手记下「同族的 ScaleLeft / ScaleTop 也是 Single」, 就是留给本刀的)。
+ * 强类型那一路 (`vb6_VariantFromValue(vb6_GetScaleLeft(hwnd))`) 以前答 Long (装箱口的
+ * _Generic 按 **C 类型**分派: int32_t → VT_I4/Long, float → VT_R4/Single), 宿主模型那一层
+ * (晚绑定) 也答 Long ⇒ 本仓与 VB6 之间同一个事实两个答复。
+ *
+ * **权威本来就是同一处**: 这一族四个数 (Left/Top/Width/Height) 都问同一位主人
+ * vb6_UserScaleOf ⇒ 值早就是同一个数, 本刀只改**型别身份**。
+ *
+ * **值一字未改**: 内部那处截断 ((int32_t)uLeft / (int32_t)uTop) 原样留着 ⇒ 读出来的数
+ * 与改前逐位相同。分数精度 (VB6 的 ScaleLeft 在英寸档可以带小数) 另记挂账, 不在本刀。 */
+float vb6_GetScaleLeft(void* hwnd) {
+    if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
     /* vbUser 那一档的 ScaleLeft 是**用户设出来的原点**, 与 ScaleWidth 同一条口径。 */
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (int32_t)uLeft;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uLeft;
     /* VB6: 没挂自定义坐标系时原点恒为 0, 与 ScaleMode 取哪一档无关 (缺省坐标系的原点就是
        客户区左上角)。这里刻意不从客户区倒推 —— 倒推只会再答一个 0, 还把"有没有挂坐标系"
        这一问的答案糊掉。 */
-    return 0;
+    return 0.0f;
 }
 
-int32_t vb6_GetScaleTop(void* hwnd) {
-    if (!hwnd) return 0;
+float vb6_GetScaleTop(void* hwnd) {
+    if (!hwnd) return 0.0f;
     double uLeft = 0.0, uTop = 0.0, uW = 0.0, uH = 0.0;
-    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (int32_t)uTop;
-    return 0;
+    if (vb6_UserScaleOf(hwnd, &uLeft, &uTop, &uW, &uH)) return (float)(int32_t)uTop;
+    return 0.0f;
 }
 
 int32_t vb6_GetControlBox(void* hwnd) {

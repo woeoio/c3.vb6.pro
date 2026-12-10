@@ -17685,6 +17685,33 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B734-DONE")
     Test-Vbp 'b734_scale_size' "$Tests\b734_scale_size\b734.vbp" $b734Needles -MaxHostMiss 2 -ExpectExitCode 0
     Test-Vbp 'b734_scale_size_x86' "$Tests\b734_scale_size\b734.vbp" $b734Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
+    # 账 (b735 第三十四刀): 宿主模型的 **ScaleLeft / ScaleTop** 也改答 **Single** ——
+    #   出口型别 int32_t → float (vb6forms_widget.c / vb6forms_prop_form.h) ⇒ 强类型那一路
+    #   (装箱口 vb6_VariantFromValue 按 **C 类型**分派) 与宿主模型那一层 (vb6_ho_setVariantSingle)
+    #   **同时**答 Single, 与 VB6 对齐。权威**本来就是**同一处 (vb6_GetScaleLeft /
+    #   vb6_GetScaleTop —— 与强类型那一路同款), 值也早就是同一个数 ⇒ 本刀只改**型别**,
+    #   值一字未改 (内部那处截断原样留着)。
+    #   本夹具 (tests\b735_scale_pos): Form_Load 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**
+    #   挂上 ⇒ ScaleLeft / ScaleTop 的真值是 **10 / 20** (原点 = 起点, 跨度那两枚归 b734)。
+    #   形状**四个** (强类型 Me. / 局部变量 / As Form / As Object) —— ScaleLeft / ScaleTop 在伪表
+    #   (kFormPseudoRows) 里是 **formOnly** (窗体专属) ⇒ 控件那一档不答 ⇒ 没有 b734 那个
+    #   PictureBox 形状。
+    #   写侧钉**边界**: 本仓 RTL 对这四枚只有**读**出口 (坐标系是四个数一整套, 唯一那个写入口是
+    #   `Scale` 方法 ⇒ vb6_Form_Scale → vb6_SetUserScale) ⇒ **强类型与晚绑定两路都写不了**
+    #   ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路 ⇒ 写完读回仍是 10 / 20
+    #   (报 2 次 MEMBER_MISS ⇒ -MaxHostMiss 2 钉它)。
+    #   改前 (本机 A/B, x64 档): 23 个 needle **缺 8 个** —— 缺的**全是** 8 枚 TypeName 那一格
+    #   (答 "Long"), 值 10 / 20 一字不差 ⇒ 纯型别刀; 改后: 23 个 needle 逐格命中, 退出码 0,
+    #   stderr 无 438 (x64 + x86 各一遍)。
+    $b735Needles = @(
+    "B735-STRONG-SL=10", "B735-STRONG-ST=20", "B735-STRONG-SL-TYPE=Single", "B735-STRONG-ST-TYPE=Single",
+    "B735-LOCAL-START", "B735-LOCAL-SL=10", "B735-LOCAL-SL-TYPE=Single", "B735-LOCAL-ST=20", "B735-LOCAL-ST-TYPE=Single",
+    "B735-GET-START", "B735-GET-SL=10", "B735-GET-SL-TYPE=Single", "B735-GET-ST=20", "B735-GET-ST-TYPE=Single",
+    "B735-CALL-START", "B735-CALL-SL=10", "B735-CALL-SL-TYPE=Single", "B735-CALL-ST=20", "B735-CALL-ST-TYPE=Single",
+    "B735-WRITE-START", "B735-WRITE-SL=10", "B735-WRITE-ST=20",
+    "B735-DONE")
+    Test-Vbp 'b735_scale_pos' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -MaxHostMiss 2 -ExpectExitCode 0
+    Test-Vbp 'b735_scale_pos_x86' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
 
 
 

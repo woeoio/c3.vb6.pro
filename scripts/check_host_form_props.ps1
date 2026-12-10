@@ -2,7 +2,7 @@
 # check_host_form_props.ps1 - 结构哨兵: 宿主模型必须答齐 7 个窗体标准属性的**晚绑定**
 #   读 (ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth / ScaleWidth / ScaleHeight)
 #   + 3 个的**晚绑定**写 (CurrentX / CurrentY / DrawWidth)。
-#   账 (b733 第三十二刀 / b734 第三十三刀)。
+#   账 (b733 第三十二刀 / b734 第三十三刀 / b735 第三十四刀)。
 #
 # 背景 (实测):
 #   b727 补完窗体标准属性 WindowState 之后**亲手挂下**前 5 枚 —— 它们在宿主模型三门
@@ -11,6 +11,8 @@
 #   b733 把那 5 枚接上; b734 再把 **ScaleWidth / ScaleHeight** 两枚接上, 并把它们的
 #   **出口型别**从 int32_t 翻成 float (VB6 里这两枚是 **Single** —— 晚绑定与强类型
 #   两路于是同时答 Single, 与 VB6 对齐)。
+#   b735 收掉**同一族的下一格**: **ScaleLeft / ScaleTop** 的出口型别也翻成 float
+#   (VB6 里它们也是 Single) ⇒ 这一族四个数在 VB6 里全是 Single, 本仓两路现在也全是。
 #
 # 本哨兵钉八头:
 #   R1 读侧 (getprop 门): 7 个名字逐个有臂, 且臂里调用的**读函数**与
@@ -20,17 +22,23 @@
 #   R3 写侧 (setprop 门): CurrentX / CurrentY / DrawWidth 三枚有臂, 且调用的写函数
 #      在 RTL 头里真有其人。
 #   R4 写侧**不许**出现 ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight ——
-#      VB6 里这四枚是**运行时只读**属性, RTL 侧也确实没有 setter ⇒ 写一个假的 setter
-#      就是「接错」(账 #305 记过: 「没接」与「接错」症状不同 —— 接错会伪造出一个读得
-#      回来的数)。
+#      本仓 RTL 对这四枚**只有读出口**: 坐标系是四个数一整套, 唯一那个写入口是
+#      `Scale` 方法 (vb6_Form_Scale -> vb6_SetUserScale), 没有「只改一个数」的 setter
+#      => 写一个假的 setter 就是「接错」(账 #305 记过: 「没接」与「接错」症状不同 ——
+#      接错会伪造出一个读得回来的数)。
+#      (b735 订正: b733 / b734 写的「VB6 里这四枚是运行时只读属性」**不成立** ——
+#       VB6 里它们是 read/write Single。本仓**两路都**写不了 (强类型那一路的写侧表
+#       里也没有这四枚) => 晚绑定写落宿主模型那条「认不得就静默忽略」的路 => 两路
+#       同形, 不是「晚绑定漏了写侧」。VB6 与本仓在**写侧**的差是另一族的挂账。)
 #   R5 型别: **由出口型别派生** —— 读函数的 RTL 出口是 float ⇒ 读侧必须走 Single 档
 #      (vb6_ho_setVariantSingle); 出口是 int32_t ⇒ 走 Long 档。门里**不抄**一份名单:
 #      出口一改, 这一格自动跟着走 (否则「出口翻回 int32_t」会静默地造出 Long/Single
 #      的分叉 —— 答错档 = 同一个事实两个答复)。
 #   R6 vb6_ho_setVariantSingle 必须在 RTL 里**有声明** (vb6forms_uc_internal.h) 且
 #      **有定义** (uc_hostmodel.c), 且那枚定义的型别档是 vb6_vtSingle。
-#   R7 (b734): ScaleWidth / ScaleHeight 的出口**必须**是 float (vb6forms_prop_form.h)。
-#      这一条把「VB6 里它们是 Single」钉成字面 —— 出口翻回 int32_t 即判红。
+#   R7 (b734 + b735): ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 的出口**必须**
+#      是 float (vb6forms_prop_form.h)。这一条把「VB6 里这一族四个数都是 Single」钉成
+#      字面 —— 出口翻回 int32_t 即判红。
 #   R8 (b734): 宿主模型**不许**再自摆那套「客户区恒按缇」的值源 (vb6_ho_clientTwips):
 #      它已从 uc_hostmodel.c 删除, 也不许以任何形式回来 (改前那一臂就是靠它 ⇒ 值源
 #      与强类型那一路不是同一处权威, 挂了用户坐标系时两路给不同的数)。
@@ -198,7 +206,7 @@ if ($set) {
         } else {
             # R4 只读属性不许有写臂
             if ($s) {
-                $viol += ("SETPROP-READONLY: " + $p.Name + " is read-only at run time in VB6 - the write side must not answer it")
+                $viol += ("SETPROP-READONLY: " + $p.Name + " has no setter in the RTL (the Scale method writes the whole quadruple) - the write side must not answer it")
             }
         }
     }
@@ -255,12 +263,12 @@ $formHdr = Read-Latin $formHdrRel
 if (-not $formHdr) {
     $viol += ("MISSING " + $formHdrRel)
 } else {
-    foreach ($n in @("ScaleWidth", "ScaleHeight")) {
+    foreach ($n in @("ScaleLeft", "ScaleTop", "ScaleWidth", "ScaleHeight")) {
         $fn = $readFn[$n]
         if (-not $fn) { continue }
         if ($formHdr -notmatch ('(?m)^[ \t]*float[ \t]+' + [regex]::Escape($fn) + '[ \t]*\(')) {
-            $viol += ("SCALE-SIZE-TYPE: " + $n + " must be declared as float in " + $formHdrRel +
-                      " (VB6: ScaleWidth / ScaleHeight are Single - an int32_t exit boxes into a Long Variant)")
+            $viol += ("SCALE-TYPE: " + $n + " must be declared as float in " + $formHdrRel +
+                      " (VB6: the whole Scale family is Single - an int32_t exit boxes into a Long Variant)")
         }
     }
 }
@@ -271,5 +279,5 @@ if ($viol.Count -gt 0) {
     Write-Host ("FAIL check_host_form_props: " + $viol.Count + " violation(s)")
     exit 1
 }
-Write-Host "OK check_host_form_props: R1..R8 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight stay read-only; the old twips value source is gone)"
+Write-Host "OK check_host_form_props: R1..R8 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight have no setter in the RTL; the old twips value source is gone)"
 exit 0

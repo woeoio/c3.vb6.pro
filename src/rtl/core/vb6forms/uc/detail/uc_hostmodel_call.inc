@@ -273,11 +273,14 @@
      *
      * 零参读按「取一个值」答; 带参调用不接 (这 5 枚在 VB6 里都不可带参),
      * 仍走末尾那道 438 护栏。读侧的权威与发码侧同一处 (kFormPseudoRows 那 5 行的 readFn)。 */
+    /* 账 (b735 第三十四刀): ScaleLeft / ScaleTop 的**出口型别**翻成 float ⇒ 答 **Single**
+     * (与 getprop 那一臂、与强类型那一路**同档** —— 同一个事实只能有一个答复)。
+     * 权威与形状一律不动: 还是 vb6_GetScaleLeft / vb6_GetScaleTop, 零参读 + IsWindow。 */
     if (_wcsicmp(name, L"ScaleLeft") == 0 && argc == 0 && IsWindow((HWND)obj)) {
-        vb6_ho_setVariantLong(out, vb6_GetScaleLeft(obj)); return 1;
+        vb6_ho_setVariantSingle(out, vb6_GetScaleLeft(obj)); return 1;
     }
     if (_wcsicmp(name, L"ScaleTop") == 0 && argc == 0 && IsWindow((HWND)obj)) {
-        vb6_ho_setVariantLong(out, vb6_GetScaleTop(obj)); return 1;
+        vb6_ho_setVariantSingle(out, vb6_GetScaleTop(obj)); return 1;
     }
     if (_wcsicmp(name, L"CurrentX") == 0 && argc == 0 && IsWindow((HWND)obj)) {
         vb6_ho_setVariantSingle(out, vb6_GetCurrentX(obj)); return 1;
