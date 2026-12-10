@@ -12406,4 +12406,42 @@ b739 把写侧定形为「补 `vb6_SetScale*` + cgen 写路由」。动手前读
 
 ---
 
+## 第四十刀 b741：Scale 属性**写侧实现**（RTL setter + cgen 写表 + 宿主 setprop 双路成对）—— 本地全程验证通过；**代码在分支 `feature/pd-errframe-b741`，未落 dev**（待 emit-manifest bless + CI/PD）（2026-12-10）
+
+> **状态**：本刀代码 + 门 + 夹具**已完成并本机一手验证**，但**尚未落 dev**——dev 仍 `7fd13990`（b740）。代码在
+> `feature/pd-errframe-b741`（已双推 github+gitcode），**待新夹具的 emit-manifest 行经 CI 回推后 `rebless` 追加 → 开 PR → CI 23/23 + VBMAN + PD 全绿 → 才落 dev**（不盲落）。
+
+### 一、做了什么
+b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156 道门时**发现写侧不止"没接"，而是被 `check_host_form_props.ps1` 的 R4 硬编码成「Scale 写侧不得应答」（即 b733 的旧假设被写成了门）** ⇒ 本刀连门一起翻正。
+- **RTL** `vb6forms_widget_prop.c` + `vb6forms_prop_form.h`：`vb6_SetScaleLeft/Top/Width/Height(hwnd, float)` = 用现有 getter 读**当前有效四元** → 改其中一格 → `vb6_SetUserScale` 存回（置 `VB6_UserScaleSet`）。与读侧同权威，不伪造。
+- **cgen** `getControlPropWriteFn` Form 臂 += 4（`scaleleft/…` → 各自 setter），修 b739 §十 的 `vb6_GetScaleX()=v` → C2106。
+- **宿主模型** `uc_hostmodel_setprop.inc` += 4 晚绑定臂（`(float)vb6_ho_variantToDouble(v)`），并把 b733「刻意不接」注释改成本刀一手结论。
+- **门** `check_host_form_props.ps1`：R4 从「禁止 Scale 写臂」翻为「**要求** setprop 4 臂 + `getControlPropWriteFn` 4 行 + setter 真有其人（双路成对）」；pwsh7 / PS5.1 双绿。
+- **夹具** `tests/b741_scale_write`（typed `Me.ScaleX=` + 晚绑定 `As Object`），run_tests 登记 `-MaxHostMiss 0`（x64+x86）。
+
+### 二、本机一手验证（worktree 重编 C3.exe 后实跑）
+| 断言 | 值 | 含义 |
+|---|---|---|
+| STRONG-SL（写 12.75） | 12.75 | typed 写通（改前 C2106） |
+| STRONG-ST / SW（只改 Left） | 20 / 90 | **独立**（其余不动，同 VB6 §十一） |
+| STRONG-SW2（写 200.25） | 200.25 | 写 Width 通 |
+| STRONG-SL2（改 Width 后） | 12.75 | Left 保留（双向独立） |
+| CALL-ST / SH（`As Object`） | -3.5 / 100.5 | 晚绑定写通，无 438 |
+
+读数（含小数、独立性）与真 VB6 §十一 逐条吻合。`check_rtl_embedded` PASS（138 RTL 资源盘↔C3.exe 逐字节一致，重嵌成功）。**156 道门全扫：仅 2 红，均为 b737 §七 已记的环境性已知红**（`check_form_icon_resources` 要参数、`check_iface_view_authority` PS7 排序）⇒ **本刀不新增任何红**。
+
+### 三、爆炸半径（一手核）
+- **PD / vbman 无任何 Scale 属性写**（grep 证实）⇒ 启用写**不改任何既有程序发码** ⇒ 存量 emit-manifest 逐字不变、PD 冒烟应逐字节相同。`rebless` 取 CI 权威清单比对亦报「发码变了 0 / 缺席 0 / 多出 0（存量一致）」。
+
+### 四、未完成 / 落地前置（为何没落 dev）
+- **新夹具的 emit-manifest 行尚未登记**：本机 `emit_manifest.ps1 -Out` 批量 exit=4（worktree 非规范根 + 新 C3.exe 全表重算，前置未配好），**不手搓伪造哈希**。正规通道：CI 构建本分支 → 发布 `ci/emit-manifest`（含 b741 行）→ `rebless_emit_manifest.ps1 -Bless` 追加 → PR 重跑。这是**一次 CI 往返**，本机单轮跑不完整。
+- **PR**：github 已给建 PR 链接（`.../compare/dev...feature/pd-errframe-b741`），但**首跑形状门会因未登记红**（属预期的 bless 提示），需先走上面 bless 往返。故本轮**只推分支、未开 PR、未动 dev**。
+- 提交链（分支）：`a6104726` fix → `204fd9a3` gate → `848db915` fixture。
+
+### 五、挂账
+- **b741 收尾**：CI 回推 `ci/emit-manifest` → `-Bless` 追加 b741 行 → 开 PR → CI 23/23 + VBMAN + PD 全绿 → 落 dev。
+- 沿袭：①②（值上下文，b738）、③′（arity）、`.ctl` 设计期 Long（bless）、`line` 同族、x86 SEH 链读数、PD 崩机制未宣称。
+
+---
+
 > AI生成
