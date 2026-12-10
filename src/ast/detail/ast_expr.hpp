@@ -132,6 +132,11 @@ public:
     // 差别只有「相对/绝对」，发码侧看不到，只能由 parser 在**消费掉那枚 token 的那一刻**记下。
     bool canvasStep1 = false;
     bool canvasStep2 = false;
+    // 账 b737: `Call Me.Scale(a, b, c, d)` —— 真 VB6 **收它**，但把四个参数**丢掉**
+    // (一手实测: 先挂好坐标系再 Call ⇒ 读回默认 ⇒ 它等价于**复位**，不是「什么都不做」)。
+    // 本仓以前照参数**设**坐标系 ⇒ 与 VB6 **方向相反**。这一位记的是「这枚调用是某条
+    // `Call` 语句的直接被调者」⇒ 发码侧按 VB6 复位 (hasXY=0)，不照参数设。
+    bool canvasCallStmt = false;
 
     IndexOrCallExpr(SourceLocation loc, ExprPtr callee)
         : Expr(ASTNodeKind::IndexOrCallExpr, loc),

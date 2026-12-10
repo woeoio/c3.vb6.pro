@@ -105,7 +105,12 @@ std::unique_ptr<LetStmt> Parser::parseLetStmt() {
 std::unique_ptr<CallStmt> Parser::parseCallStmt() {
     auto loc = currentLoc();
     advance(); // consume 'Call'
+    // 账 b737: 这一枚被调者是 `Call` 语句的**直接目标** —— 真 VB6 里
+    // `Call Me.Scale(10, 20, 100, 100)` 收它但把参数**丢掉** (实测 ⇒ 等价于复位)
+    // ⇒ 逗号实参表在**这一位**不判红, 只在表达式语句位判红。
+    inCallStmtTarget_ = true;
     auto callee = parseExpression();
+    inCallStmtTarget_ = false;
     return std::make_unique<CallStmt>(loc, std::move(callee));
 }
 
@@ -960,6 +965,11 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
             break;
         }
 
+        // 账 b737: 无括号的逗号实参表 (`Scale 10, 20, 100, 100`) 在真 VB6 也是**语法错误**
+        // ⇒ 这一处是判据的第二个建调用点 (带括号的那一处在 parser_expr_postfix.cpp)。
+        // explicitParens=false: 这条路上「空实参表」是**裸写** (`Me.Scale`, VB6 合法),
+        // 不是 `Scale()` 那一形 ⇒ 由建调用点这个事实分, 不由判据猜。
+        checkCanvasScaleCommaArgs(call, /*twoPointForm=*/false, /*explicitParens=*/false);
         return std::make_unique<CallStmt>(loc, std::move(call));
     }
 

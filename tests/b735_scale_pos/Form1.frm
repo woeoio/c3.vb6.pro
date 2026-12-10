@@ -24,13 +24,13 @@ Attribute VB_Exposed = False
 Option Explicit
 
 ' b735 夹具 (第三十四刀) ——
-'   Form_Load 里先 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 (vbUser 那一档),
+'   Form_Load 里先 `Me.Scale (10, 20)-(100, 100)` 把**用户坐标系**挂上 (vbUser 那一档),
 '   于是 ScaleLeft / ScaleTop 的真值是 **10 / 20** (原点 = 起点, 见 vb6_Form_Scale:
 '   `Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1) —— 不是「恒 0」
 '   那种测不出差别的读数 (倒推出来的原点恒 0 正是那一味)。
-'   (注: 真 VB6 **不接受** Me.Scale 10, 20, 100, 100 这个写法 —— 编译期语法错误; 只认
-'    Me.Scale (10, 20)-(100, 100)。本夹具用的这一种**C3 收**, 且两边值一致 (10/20/90/80)
-'    ⇒ 这是 C3 比 VB6 宽松的一处分叉, 已记进 ai/VB6_SCALE_PROBE.md 的「分叉 ①」。)
+'   (注: b737 第三十六刀起本夹具用 **VB6 只认的那一种写法** `Me.Scale (10, 20)-(100, 100)`;
+'    原来那个 `Me.Scale 10, 20, 100, 100` 在真 VB6 是**编译期语法错误** (分叉 ①) ⇒
+'    b737 起本仓也判语法错误 ⇒ 本夹具一并改成合法的写法; 四个数一字未改 ⇒ **发码逐字不变**。)
 '
 '   本夹具钉两件东西, 缺一不可:
 '   ① **型别**: `TypeName(v)` 必须答 **Single** —— VB6 里 ScaleLeft / ScaleTop 是 Single。
@@ -53,7 +53,7 @@ Option Explicit
 Private gTick As Long
 
 Private Sub Form_Load()
-    Me.Scale 10, 20, 100, 100
+    Me.Scale (10, 20)-(100, 100)
     Dim v As Variant
     Debug.Print "B735-STRONG-SL=" & CStr(Me.ScaleLeft)
     Debug.Print "B735-STRONG-ST=" & CStr(Me.ScaleTop)

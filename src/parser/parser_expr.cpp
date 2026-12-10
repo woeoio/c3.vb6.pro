@@ -191,6 +191,7 @@ ExprPtr Parser::parseNullDenotation() {
             // must be followed by '('
             if (cur_.kind == TokenKind::LeftParen) {
                 advance(); // consume '('
+                ++callArgDepth_;  // 账 b737: 进出这一张实参表
                 auto call = std::make_unique<IndexOrCallExpr>(loc,
                     std::make_unique<IdentifierExpr>(loc, "Input$"));
                 // parse argument list
@@ -201,6 +202,7 @@ ExprPtr Parser::parseNullDenotation() {
                     } while (match(TokenKind::Comma));
                 }
                 expect(TokenKind::RightParen, DiagnosticID::ParseExpectedToken, "expected ')'");
+                --callArgDepth_;  // 账 b737: 离开这一张实参表
                 return call;
             }
             diag_.error(DiagnosticID::ParseExpectedExpression, loc,
@@ -241,6 +243,7 @@ ExprPtr Parser::parseNullDenotation() {
                 return nullptr;
             }
             advance();  // consume '('
+            ++callArgDepth_;  // 账 b737: 进出这一张实参表
             auto call = std::make_unique<IndexOrCallExpr>(loc,
                 std::make_unique<IdentifierExpr>(loc, "If"));
             if (cur_.kind != TokenKind::RightParen) {
@@ -251,6 +254,7 @@ ExprPtr Parser::parseNullDenotation() {
             }
             expect(TokenKind::RightParen, DiagnosticID::ParseExpectedToken,
                    "expected ')' to close If(...)");
+            --callArgDepth_;  // 账 b737: 离开这一张实参表
             return call;
         }
 

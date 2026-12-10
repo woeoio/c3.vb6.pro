@@ -30,7 +30,10 @@ Attribute VB_Exposed = False
 Option Explicit
 
 ' b733 夹具 (第三十二刀) ——
-'   Form_Load 里先 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 (vbUser 那一档),
+'   Form_Load 里先 `Me.Scale (10, 20)-(100, 100)` 把**用户坐标系**挂上 (vbUser 那一档),
+'   (b737 第三十六刀: 这里原来写的是 `Me.Scale 10, 20, 100, 100` —— 那个写法在真 VB6
+'    6.00.9782 是**编译期语法错误**, 本仓以前收它 (= 比 VB6 宽松, 分叉 ①) ⇒ b737 起
+'    改成 VB6 只认的那一种点对点写法; 四个数一字未改 ⇒ **发码逐字不变**。)
 '   于是 ScaleLeft / ScaleTop 的真值是 10 / 20 —— 不是「恒 0」那种测不出差别的读数。
 '   强类型那一路 (`Me.ScaleLeft`) 直发 RTL, 晚绑定那一路 (变量 / As Object) 走宿主模型;
 '   两条路的读数必须**一致** (同一个事实一个答复)。
@@ -40,7 +43,7 @@ Option Explicit
 Private gTick As Long
 
 Private Sub Form_Load()
-    Me.Scale 10, 20, 100, 100
+    Me.Scale (10, 20)-(100, 100)
     Debug.Print "B733-STRONG-SL=" & CStr(Me.ScaleLeft)
     Debug.Print "B733-STRONG-ST=" & CStr(Me.ScaleTop)
     Debug.Print "B733-STRONG-CX=" & CStr(Me.CurrentX)

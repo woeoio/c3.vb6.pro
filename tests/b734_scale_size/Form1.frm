@@ -30,7 +30,10 @@ Attribute VB_Exposed = False
 Option Explicit
 
 ' b734 夹具 (第三十三刀) ——
-'   Form_Load 里先 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 (vbUser 那一档),
+'   Form_Load 里先 `Me.Scale (10, 20)-(100, 100)` 把**用户坐标系**挂上 (vbUser 那一档),
+'   (b737 第三十六刀: 这里原来写的是 `Me.Scale 10, 20, 100, 100` —— 那个写法在真 VB6
+'    6.00.9782 是**编译期语法错误**, 本仓以前收它 (= 比 VB6 宽松, 分叉 ①) ⇒ b737 起
+'    改成 VB6 只认的那一种点对点写法; 四个数一字未改 ⇒ **发码逐字不变**。)
 '   于是 ScaleWidth / ScaleHeight 的真值是 **90 / 80** (跨度 = 终点 - 起点, 见
 '   vb6forms_draw.c 的 vb6_Form_Scale) —— 不是「恒 0」那种测不出差别的读数, 也
 '   不是「客户区缇」那种与用户坐标系无关的读数。
@@ -53,7 +56,7 @@ Option Explicit
 Private gTick As Long
 
 Private Sub Form_Load()
-    Me.Scale 10, 20, 100, 100
+    Me.Scale (10, 20)-(100, 100)
     Dim v As Variant
     Debug.Print "B734-STRONG-SW=" & CStr(Me.ScaleWidth)
     Debug.Print "B734-STRONG-SH=" & CStr(Me.ScaleHeight)

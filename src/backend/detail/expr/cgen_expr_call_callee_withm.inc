@@ -950,7 +950,12 @@
                 // "带坐标" 恒是 4 格、"不带" 恒是 0 格 —— Scale 没有 Line 那种"起点省略"
                 // 会与"两格 + color + style"撞车的形状, 按格数判是稳的 (不猜)。
                 std::string hx = "0", sx1 = "0", sy1 = "0", sx2 = "0", sy2 = "0";
-                if (a.size() >= 4) {
+                if (node.canvasCallStmt) {
+                    // 账 b737: 真 VB6 收 `Call Me.Scale(a, b, c, d)`，但把四个参数**丢掉**
+                    // (一手实测: 挂好坐标系再 Call ⇒ 读回默认 ⇒ 等价于**复位**)。
+                    // 本仓以前照参数**设** ⇒ 与 VB6 **方向相反**。⇒ 照 VB6 复位 (hasXY=0),
+                    // 参数一律不取。
+                } else if (a.size() >= 4) {
                     hx = "1";
                     sx1 = a[0]; sy1 = a[1]; sx2 = a[2]; sy2 = a[3];
                 }

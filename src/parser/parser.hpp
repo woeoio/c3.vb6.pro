@@ -294,6 +294,21 @@ private:
     // (`case TokenKind::Minus` 那一档)。收不动就返回 false, token 一枚不动。
     bool absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call);
 
+    // 账 b737: `scale` 这一族动词在真 VB6 只有三种合法形态, 其余都是**编译期语法错误**
+    // ⇒ 这一格是那一刀的**唯一**判据点:
+    //   ① 点对点形 `Scale (x1, y1)-(x2, y2)` —— 只在**语句位**合法 (Call 位是语法错误)
+    //   ② 裸写的零实参形 `Scale`           —— 复位 (`Scale()` 是语法错误)
+    //   ③ `Call Scale(<逗号实参表>)`       —— VB6 收它但把参数丢掉 ⇒ 等价于复位
+    // 判据只问表里那一问 (canvasVerbRejectsCommaArgs), 不自己写动词名单。
+    // 两处建调用点共用它: 带括号的 (`Scale (10,20,100,100)`) 与无括号的 (`Scale 10,20,100,100`)。
+    // twoPointForm = 「这一枚是不是点对点形」—— 由**吸收点**的返回值回答, 不按实参个数猜
+    // (猜不出来: 点对点形与逗号形的实参都是 4 格)。
+    // explicitParens = 「这一枚调用是不是**带括号**建起来的」—— 空的实参表在带括号那条路上
+    // 是 `Scale()` 那一形 (VB6 语法错误), 在无括号那条路上是**裸写** (VB6 合法) ⇒
+    // 两件事只能由**建调用点**这个事实分, 不能在判据里猜。
+    void checkCanvasScaleCommaArgs(const std::unique_ptr<IndexOrCallExpr>& call,
+                                   bool twoPointForm, bool explicitParens);
+
     // Case 值解析 (Is > 0, 1 To 10, 等变体)
     CaseClause::CaseValue parseCaseValue();
 
@@ -381,6 +396,25 @@ private:
 
     // 单行 If 上下文: >0 时禁止标签检测 (colon是语句分隔符, 非标签冒号)
     int inSingleLineIf_ = 0;
+
+    // 账 b737: 当前正在解析一条 `Call` 语句的**直接被调者** (>0 时为真)。
+    // 为什么需要它: 真 VB6 里 `Call Me.Scale(10, 20, 100, 100)` **收**这枚调用，
+    // 但把四个参数**丢掉** (一手实测 ⇒ 等价于**复位**) ⇒ 逗号实参表在 `Call` 语句位
+    // **不判红**，只在表达式语句位判红。这一位只覆盖那一条语句的被调者表达式。
+    bool inCallStmtTarget_ = false;
+
+    // 账 b737: 实参表嵌套深度 (>0 = 正在**某一张实参表**里解析实参)。
+    // 为什么需要它: `inCallStmtTarget_` 只说「在这条 Call 语句的被调者表达式里」，
+    // 却分不出「这枚 Scale 调用**就是**该 Call 的直接被调者」与「它嵌在别人的
+    // 实参表里」—— `Call Foo(Me.Scale(1, 2, 3, 4))` 是后者, 而真 VB6 对它报
+    // 「缺少函数或变量」(一手实测, 底稿 ai/VB6_SCALE_PROBE.md §四)。
+    // ⇒ 判据要**两个条件同时成立**: inCallStmtTarget_ (在 Call 的被调者表达式里)
+    //   && callArgDepth_ == 0 (不在任何实参表里) —— 后者才保证「这一枚就是那枚
+    //   直接被调者」。只留前一个条件 = 旗标开得太宽 (b737 收口前的老症状)。
+    // 纪律: 每一张**调用**实参表都要进出这一位深度 (parser_expr_postfix.cpp 一处 +
+    // parser_expr.cpp 两处: Input$ / If 三元)。少一处 = 嵌在别人实参表里的 Scale
+    // 会被当成直接被调者放过 ⇒ 又变回「比 VB6 宽松」那一族。
+    int callArgDepth_ = 0;
 
     // 安全限制: advance调用计数
     size_t advanceCount_ = 0;

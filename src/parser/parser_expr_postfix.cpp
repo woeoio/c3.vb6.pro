@@ -143,6 +143,10 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
                 // VB6 不区分数组索引和函数调用 → IndexOrCallExpr
                 auto loc = currentLoc();
                 advance(); // consume '('
+                // 账 b737: 进出这一张实参表 (深度 +1) —— 判据靠它分出
+                // 「这枚 Scale 调用**就是**该 Call 语句的直接被调者」与
+                // 「它嵌在别人的实参表里」(真 VB6 对后者报「缺少函数或变量」)。
+                ++callArgDepth_;
 
                 auto call = std::make_unique<IndexOrCallExpr>(loc, std::move(expr));
 
@@ -194,6 +198,7 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
 
                 expect(TokenKind::RightParen, DiagnosticID::ParseExpectedToken,
                        "expected ')'");
+                --callArgDepth_;  // 账 b737: 离开这一张实参表
 
                 // Fix 102: VB6 图形方法坐标语法
                 //   obj.Line (x1, y1)-(x2, y2)[, color][, BF | B | F]
@@ -238,7 +243,9 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
                         }
                     }
                 }
-                absorbCanvasLineTail(call);
+                // 账 b737: 吸收点回答「是不是点对点形」(收没收到第二点) —— 不按实参个数猜。
+                const bool twoPointForm = absorbCanvasLineTail(call);
+                checkCanvasScaleCommaArgs(call, twoPointForm, /*explicitParens=*/true);
 
                 expr = std::move(call);
                 break;
@@ -322,6 +329,58 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
 //
 // 自己判三件事, 返回"吸收了没有": 动词是这一档吗、下一枚是 `-(` 吗、收得动吗。
 // 两问的名字判据只问 isTwoPointCanvasVerb 一处 (表仍是唯一那份名单)。
+
+// 账 b737: `scale` 这一族动词在真 VB6 6.00.9782 只有三种合法形态, 其余全是**编译期错误**
+// (12 变体矩阵 + 4 支补测 + 行号平移验证, 底稿 ai/VB6_SCALE_PROBE.md §四):
+//   ① 点对点形 `Scale (x1, y1)-(x2, y2)` —— 只在**语句位**合法 (Call 位是语法错误)
+//   ② 裸写的零实参形 `Scale`           —— 复位 (`Scale()` / `Scale ()` 是语法错误)
+//   ③ `Call Scale(<逗号实参表>)`       —— VB6 收它但把四个参数**丢掉** ⇒ 等价于**复位**
+// 本仓以前 ①②③ 之外的几处都收 (= 比 VB6 宽松, 分叉 ①)。这一格是那一刀的**唯一**判据:
+//   ① 动词名只问表 (canvasVerbRejectsCommaArgs) —— 不许在 parser 里再抄一份名单;
+//   ② 「是不是点对点形」由**吸收点**的返回值回答, 不按实参个数猜;
+//   ③ 「是不是空的实参表」由**建调用点**这个事实回答 (explicitParens), 不在判据里猜;
+//   ④ `Call` 语句位**只对直接被调者**放行 (inCallStmtTarget_ && callArgDepth_ == 0)
+//      —— 嵌在别人实参表里的 (`Call Foo(Me.Scale(1,2,3,4))`) 真 VB6 是「缺少函数或变量」,
+//      放行它就是又一处「比 VB6 宽松」。
+void Parser::checkCanvasScaleCommaArgs(const std::unique_ptr<IndexOrCallExpr>& call,
+                                       bool twoPointForm, bool explicitParens) {
+    if (!call) return;
+
+    const std::string verb = canvasVerbNameOf(call->callee);
+    if (!canvasVerbRejectsCommaArgs(verb)) return;   // 名单只问表
+    if (twoPointForm) {
+        // ① 点对点形: 只在**语句位**合法。真 VB6 的 `Call Me.Scale (10, 20)-(100, 100)`
+        // 是**语法错误** (Call 位的那张括号被当成 Call 的实参表, 而 `(x1, y1)-(x2, y2)`
+        // 不是一张实参表) ⇒ Call 位判红, 语句位放行。
+        if (inCallStmtTarget_) {
+            diag_.error(DiagnosticID::ParseExpectedToken, call->loc,
+                "'Scale' in a Call statement cannot use the point-to-point form in VB6 - "
+                "'Scale (x1, y1)-(x2, y2)' is a statement form (real VB6 6.00.9782 rejects "
+                "'Call Me.Scale (10, 20)-(100, 100)' with a compile-time syntax error)");
+        }
+        return;
+    }
+    if (call->positional.empty()) {
+        // ② 零实参形: 真 VB6 只认**裸写** (`Me.Scale`), `Me.Scale()` 是语法错误。
+        // 无括号那条路上的「空实参表」是**裸写** (VB6 合法) ⇒ 不在这里问。
+        if (!explicitParens) return;
+        diag_.error(DiagnosticID::ParseExpectedToken, call->loc,
+            "'Scale()' is a syntax error in VB6 - the zero-argument form is written without "
+            "parentheses ('Scale') (real VB6 6.00.9782 rejects 'Me.Scale()' at compile time)");
+        return;
+    }
+    // ③ 逗号实参表: 真 VB6 只在**一条 Call 语句的直接被调者**这一位收它
+    // (`Call Me.Scale(10, 20, 100, 100)` 编译通过, 但把四个参数**丢掉** ⇒ 等价于**复位**),
+    // 其余位置一律编译期错误 (语句位「语法错误」/ 表达式位「缺少函数或变量」)。
+    if (inCallStmtTarget_ && callArgDepth_ == 0) {
+        // 记成语法事实, 发码侧照 VB6 复位 (canvasCallStmt), 不照参数设。
+        call->canvasCallStmt = true;
+        return;
+    }
+    diag_.error(DiagnosticID::ParseExpectedToken, call->loc,
+        "'Scale' does not take a comma-separated argument list in VB6 - use 'Scale (x1, y1)-(x2, y2)' "
+        "(real VB6 6.00.9782 rejects 'Scale 10, 20, 100, 100' with a compile-time syntax error)");
+}
 bool Parser::absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call) {
     if (!call) return false;
     if (!isTwoPointCanvasVerb(call->callee)) return false;

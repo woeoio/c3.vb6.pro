@@ -1684,6 +1684,19 @@ function Test-ScaleModeWriters {
         $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-ScaleCallSyntax {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] scale_call_syntax ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_scale_call_syntax.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-TypelibPayloadWriters {
     $script:total++
     Write-Host -NoNewline "  [STATIC] typelib_payload_writers ... "
@@ -17749,6 +17762,40 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B736-DONE")
     Test-Vbp 'b736_scale_prec' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -MaxHostMiss 2 -ExpectExitCode 0
     Test-Vbp 'b736_scale_prec_x86' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
+    # 账 (b737 第三十六刀): `Scale` 方法的**调用语法**对齐 VB6 ——
+    #   真 VB6 6.00.9782 对 `Scale` 的**逗号实参表**一律**编译期语法错误** (一手实测:
+    #   12 变体矩阵 + 行号平移验证, 底稿 ai/VB6_SCALE_PROBE.md §四): `Me.Scale 10, 20, 100, 100`
+    #   / `Me.Scale (10, 20, 100, 100)` / 变量版 / 一实参 / `Form1.Scale ...` 全都报
+    #   「编译错误, 行 N : 语法错误」, 只认点对点形 `Scale (x1,y1)-(x2,y2)` 与零实参形。
+    #   本仓以前**两处都收** (= 比 VB6 宽松, 分叉 ①) ⇒ b737 起判语法错误。
+    #   反向夹具**两枚**: ① 无括号那一形 (parser_stmt_assign.cpp 那一处建调用点)
+    #   ② 带括号那一形 (parser_expr_postfix.cpp 那一处) ⇒ 两处各钉一处, 少一枚就有一处没钉。
+    Test-VbpFail "b737_n01_scale_comma_bare"  "$Tests\b737_scale_neg1\b737n1.vbp" "does not take a comma-separated argument list"
+    Test-VbpFail "b737_n02_scale_comma_paren" "$Tests\b737_scale_neg2\b737n2.vbp" "does not take a comma-separated argument list"
+    #   反向夹具**第三枚**: 逗号实参表**嵌在别人的实参表里** (`Call Foo(Me.Scale(1, 2, 3, 4))`)
+    #   —— 真 VB6 6.00.9782 报「缺少函数或变量」⇒ 豁免只对**直接被调者**成立, 嵌进去的不算。
+    Test-VbpFail "b737_n03_scale_comma_nested" "$Tests\b737_scale_neg3\b737n3.vbp" "does not take a comma-separated argument list"
+    #   反向夹具**第四枚**: **空括号**的零实参形 `Me.Scale()` —— 真 VB6 的零实参形只认**裸写**
+    #   (`Me.Scale`), `Me.Scale()` / `Me.Scale ()` 都是编译期语法错误 (一手实测: battery2 r3 / battery14 p3)。
+    Test-VbpFail "b737_n04_scale_empty_parens" "$Tests\b737_scale_neg4\b737n4.vbp" "the zero-argument form is written without parentheses"
+    #   反向夹具**第五枚**: **点对点形出现在 Call 位** (`Call Me.Scale (10, 20)-(100, 100)`)
+    #   —— 真 VB6 报「语法错误」(一手实测: matrix8 x4 / battery14 p6): Call 位的那张括号被当成
+    #   Call 的实参表, 而 `(x1, y1)-(x2, y2)` 不是一张实参表 ⇒ 点对点形只在**语句位**合法。
+    Test-VbpFail "b737_n05_scale_call_point" "$Tests\b737_scale_neg5\b737n5.vbp" "in a Call statement cannot use the point-to-point form"
+    #   `Call Me.Scale(10, 20, 100, 100)` 那一形: 真 VB6 **收它**（编译期不报错），但把四个
+    #   参数**丢掉** ⇒ 等价于**复位**坐标系 (一手实测: 挂好坐标系再 Call ⇒ 读回 0/0/3195/1500
+    #   —— 改前那轮探针把它记成「静默无效」, 因为基线读数与复位后的读数恰好一样; b737 这一轮
+    #   把两件事分开量了 ⇒ 底稿 §四 那一行已订正)。
+    #   本仓以前照参数**设** ⇒ 与 VB6 **方向相反** ⇒ b737 起照 VB6 **复位**。
+    #   钉两件: ① Call 之前读数是 10/20/90/80（坐标系确实挂上了）;
+    #             ② Call 之后读数回到**默认** 0/0/3195/1500 ⇒ 是**复位**。
+    #             若还按参数设, ② 那四格会答 10/20/90/80 ⇒ needle 不中 ⇒ 判红。
+    $b737Needles = @(
+    "B737C-BEFORE-SL=10", "B737C-BEFORE-ST=20", "B737C-BEFORE-SW=90", "B737C-BEFORE-SH=80",
+    "B737C-AFTER-SL=0", "B737C-AFTER-ST=0", "B737C-AFTER-SW=3195", "B737C-AFTER-SH=1500",
+    "B737C-DONE")
+    Test-Vbp "b737_scale_call" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -ExpectExitCode 0
+    Test-Vbp "b737_scale_call_x86" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -Arch "x86" -ExpectExitCode 0
 
 
 
@@ -17987,6 +18034,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-AppTitleAuthority }
     if (Enter-StaticShard) { Test-SelectLabelOwner }
     if (Enter-StaticShard) { Test-ScaleModeWriters }
+    if (Enter-StaticShard) { Test-ScaleCallSyntax }
     if (Enter-StaticShard) { Test-TypelibPayloadWriters }
     if (Enter-StaticShard) { Test-TypelibScaleSentinel }
     if (Enter-StaticShard) { Test-VbpSourceExt }
