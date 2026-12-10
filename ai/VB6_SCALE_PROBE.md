@@ -95,6 +95,57 @@ End Sub
     Me.ScaleHeight = 321
     Print #mOut, "WRITE-SH-ERR=" & CStr(Err.Number) & " DESC=" & Err.Description
     On Error GoTo 0
+
+    ' 写一枚再读回（VB6 里四枚互相独立 ⇒ 只动自己那一枚）
+    v = Me.ScaleLeft
+    Print #mOut, "AFTER-SL=" & CStr(v) & " TYPE=" & TypeName(v)
+    v = Me.ScaleTop
+    Print #mOut, "AFTER-ST=" & CStr(v) & " TYPE=" & TypeName(v)
+    v = Me.ScaleWidth
+    Print #mOut, "AFTER-SW=" & CStr(v) & " TYPE=" & TypeName(v)
+    v = Me.ScaleHeight
+    Print #mOut, "AFTER-SH=" & CStr(v) & " TYPE=" & TypeName(v)
+```
+
+**值 + 写后读回（把坐标系挂上再读）** —— `Scale` 的写法要挑 VB6 **真正认**的那一种：
+
+```vb
+Private Sub Form_Load()
+    Dim mOut As Integer
+    Dim v As Variant
+
+    mOut = FreeFile
+    Open "C:\...\value_out.txt" For Output As #mOut
+
+    ' 真 VB6 只认点对点写法这一种：`Me.Scale (10, 20)-(100, 100)`
+    ' （`Me.Scale 10, 20, 100, 100` 在真 VB6 是编译期语法错误；
+    '   `Call Me.Scale(10, 20, 100, 100)` 能编译但**静默无效** —— 坐标系不动）
+    Me.Scale (10, 20)-(100, 100)
+
+    v = Me.ScaleLeft
+    Print #mOut, "SL-AFTER=" & CStr(v) & " TYPE=" & TypeName(v)
+    v = Me.ScaleTop
+    Print #mOut, "ST-AFTER=" & CStr(v) & " TYPE=" & TypeName(v)
+    v = Me.ScaleWidth
+    Print #mOut, "SW-AFTER=" & CStr(v) & " TYPE=" & TypeName(v)
+    v = Me.ScaleHeight
+    Print #mOut, "SH-AFTER=" & CStr(v) & " TYPE=" & TypeName(v)
+
+    ' 写一枚，再读回
+    On Error Resume Next
+    Err.Clear
+    Me.ScaleLeft = 123
+    Print #mOut, "W-SL-ERR=" & CStr(Err.Number) & " DESC=" & Err.Description
+    On Error GoTo 0
+    v = Me.ScaleLeft
+    Print #mOut, "SL-AFTER-WRITE=" & CStr(v)
+    v = Me.ScaleTop
+    Print #mOut, "ST-AFTER-WRITE=" & CStr(v)
+
+    Print #mOut, "DONE"
+    Close #mOut
+    Unload Me
+End Sub
 ```
 
 `.vbp`（注意 `Form=`，不是 `Module=`）：
@@ -149,7 +200,7 @@ ExeName32="M0.exe"
 | 写法 | 真 VB6 | C3 |
 |---|---|---|
 | `Me.Scale 10, 20, 100, 100` | **编译期语法错误** | 收，值 10/20/90/80 |
-| `Me.Scale (10, 20), (100, 100)` | **编译期语法错误** | 收，值 10/20/90/80 |
+| `Me.Scale (10, 20), (100, 100)` | **编译期语法错误** | **编译期语法错误**（与 VB6 一致 ✓，补测于本轮收口） |
 | `Call Me.Scale(10, 20, 100, 100)` | **能编译，但静默无效**（读数仍是 0/0/3195/1500） | 收，值 10/20/90/80 |
 | `Me.Scale (10, 20)-(100, 100)` | **收，值 10/20/90/80** | 收，值 10/20/90/80 |
 
@@ -173,7 +224,7 @@ ExeName32="M0.exe"
 
 1. **分叉 ①（调用形式的语法）**：真 VB6 **不接受** `Me.Scale 10, 20, 100, 100`
    （编译期语法错误），C3 接受且行为与 VB6 的点对点写法一致
-   ⇒ **C3 的解析比 VB6 宽松** ⇒ 本仓夹具里那个写法**真 VB6 编译不过**
+   ⇒ **C3 的解析比 VB6 宽松**（**但只在这两种写法上** —— 补测：C3 与 VB6 **一致**地拒绝 `Me.Scale (10, 20), (100, 100)`）⇒ 本仓夹具里那个写法**真 VB6 编译不过**
    （b735 夹具 `tests/b735_scale_pos/Form1.frm` 就是这一种）⇒ **另立一刀**。
 2. **分叉 ②（`Call` 形式的行为）**：真 VB6 里 `Call Me.Scale(10,20,100,100)`
    **能编译但静默无效**（不报错、坐标系不动）；C3 里它**生效** ⇒ **另立一刀**。
