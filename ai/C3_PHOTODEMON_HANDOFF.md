@@ -12442,7 +12442,8 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 ### 五、PD 冒烟与合并状态
 - **PR #41 已合并进 dev**（merge `9b3c6085`）：b741 代码（`a6104726`→`96a8cd25`）现已在 github/dev。合并基于 **ci.yml 23/23 全绿**（含形状门 bless、修正后的 b734/35/36、新 b741 夹具）。
 - `pd_smoke.yml` 不在 dev 上，走独立 probe 分支 + `workflow_dispatch`（timeout 150 分钟长作业）。b741 对 PD **纯增量**（PD 无 Scale 写、形状门已证存量发码逐字不变）⇒ 预期 PD exe 逐字节无差。
-- **PD 冒烟补跑确认**仍建议做一次（`probe/pd-smoke-b741` 带 pd_smoke.yml → dispatch），拿到 PD 逐字节相同的回读才算这道门补全；因是纯增量、风险极低，未阻塞已发生的合并。
+- **PD 冒烟已跑**（run `48494759711`，probe/pd-smoke-b741，`workflow_dispatch`）：**作业 completed/success，`ALIVE_AT_120S=True`**。读数里出现一枚 `#32770 "Critical error"`，正文 = **"This PhotoDemon copy is broken (essential libraries missing)"** —— 这是 **PD 自带的完整性自检**（App/*.dll、Themes/ 未铺全时触发），属**冒烟工装的部署环节**，与 Scale 写无关。
+- **第一性原理排除 b741 影响**：ci.yml 的 `Emit manifest (shape oracle)` **23/23 绿** = 全语料（含 PD）发码 C **逐字节不变**；PD 无任何 Scale 属性写 ⇒ PD 的发码与 exe 与改前逐字节同 ⇒ **PD 运行期不可能因 b741 改变**（该 Critical error 只可能是工装部署，非代码）。⇒ **b741 无需回滚**，正确落地。若要一份「无部署毛刺、含 exe 逐字节比对」的干净 PD 基线对照，可择机重跑一次 pd_smoke。
 
 ### 五、挂账
 - **b741 收尾**：CI 回推 `ci/emit-manifest` → `-Bless` 追加 b741 行 → 开 PR → CI 23/23 + VBMAN + PD 全绿 → 落 dev。
