@@ -248,6 +248,35 @@ foreach ($p in $props) {
     }
 }
 
+# ---------- 5b) R (b748): 窗体 paint 类属性写侧成对 (晚绑定 host setprop) ----------
+# b747 现场: C3 版 PD 起窗后 stderr 仍刷 C3_HOST_MEMBER_MISS site=SetProp BackColor/MouseIcon/
+# MousePointer/Icon (写侧落 L243 reportUnknown、值被忽略; 不崩但刷屏)。b748 把纯数值三枚接到
+# 既有 setter (与读侧 getprop L371-375 同一份 vb6forms_ctrl.c 存储, 读写成对); Icon/MouseIcon 是
+# IPictureDisp 对象属性, 本刀刻意不伪造落地 (见 setprop.inc 注释, b730「接错比没接更糟」), 仅显式
+# 收下名字、不再 reportUnknown。此门钉住这套写侧, 防被后续刀静默删回。
+if ($set) {
+    $paintWriters = @(
+        @{ Name='BackColor';    Setter='vb6_SetControlBackColor'  },
+        @{ Name='ForeColor';    Setter='vb6_SetControlForeColor'  },
+        @{ Name='MousePointer'; Setter='vb6_SetMousePointer'      }
+    )
+    foreach ($pw in $paintWriters) {
+        $s = Arm-Text $set $pw.Name
+        if (-not $s) {
+            $viol += ("PAINT-SETPROP-MISSING: no write arm for " + $pw.Name + " in " + $setRel)
+        } elseif ($s -notmatch [regex]::Escape($pw.Setter + "(")) {
+            $viol += ("PAINT-SETPROP-AUTHORITY: " + $pw.Name + " arm must call " + $pw.Setter)
+        }
+    }
+    # Icon / MouseIcon: 必须被显式收下 (认名字并 return 1, 走 kTvKnown 同一「收下暂不实现」手法),
+    # 否则又落回 reportUnknown 兜底、恢复 miss 刷屏。
+    foreach ($nm in 'Icon','MouseIcon') {
+        if (-not (Arm-Text $set $nm)) {
+            $viol += ("PAINT-SETPROP-SINK-MISSING: " + $nm + " must be explicitly accepted (return 1) in " + $setRel)
+        }
+    }
+}
+
 # ---------- 6) R6: Single 档那枚助手: 有声明、有定义、型别档对 ----------
 $hdrRel = "src\rtl\core\vb6forms\vb6forms_uc_internal.h"
 $hdr = Read-Latin $hdrRel
