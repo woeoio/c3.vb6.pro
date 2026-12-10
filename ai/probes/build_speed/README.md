@@ -28,3 +28,20 @@
 
 ## 一句话
 编译慢的主因是 **RTL 那批 .c 不走 PCH、疑似也不走 objcache，每 arch 每进程冷编 ~27s**。优化点明确（RTL PCH / objcache 覆盖），但都在脆弱的增量/PCH 机器上，须专刀 + 严格"产物不变"回归，勿盲改。
+
+
+## 决定性测量（修正上面"objcache 没兜住 rest"的错误结论）
+`--incremental`（c3_build/CI 默认）下，ucSegmentedControl x86 连编三次 `TIMING link`：**38026ms → 2100ms → 2141ms**。
+⇒ **objcache 正常工作**：warm 构建只 ~2s。我先前 3 次各 27s 是因为**手动跑 c3.exe 时漏了 `--incremental`**（objcache 关）——不是缓存 bug。**别再照"rest 没缓存"去改增量。**
+
+## 真正的（唯一）成本 = 冷构建的 RTL 无-PCH 编译
+分阶段实测（冷）：`cl:rest = 30149ms（96 TU @ 314ms/TU）`，而 `cl:grp-*`（有 PCH）仅 ~100ms/TU。即 **96 枚 RTL/自产 .c 不走 PCH、每枚重解析 windows.h+RTL 头 = 冷编 ~30s**，占总时长 ~90%。warm 靠 objcache 命中跳过。
+⇒ "感觉慢"发生在**冷环境**：全新 CI runner、新 checkout、objcache 被 prune 后、首次 x86/x64 各一遍。
+
+## 值得做的高收益项（按性价比，都在冷路径）
+1. **给 RTL rest 批加 PCH**：冷编 96 TU 从 314→~100ms/TU（省 ~20s/冷构建）。但 RTL .c include 异构（vb6rtl.c / vb6forms_*.c / vb6com_*.c 各不同）→ 需抽一份**公共 RTL 预lude 头** + `/FI /Yu`，且必须**逐字验证发码/目标不变**（PCH 一致性敏感）。属专刀。
+2. **随 C3.exe 预编好 RTL .obj 一起发**（embed per-arch RTL objects）：冷建直接复用，省掉整段 rest 编译。**收益最大**，但要管 RTL 源↔obj 版本一致（改 RTL 就重发），复杂度高。
+3. **CI 侧**：`ci.yml` 已有"Cache C3 incremental obj store"（per-job）。跨 job/新 runner 首次仍冷 → 若把 objcache 做成跨-run 持久 + 或预热（跑一次 warm-up 编译）可削首次成本。属流水线配置，非编译器。
+
+## 一句话（已修正）
+warm 构建**已经很快（~2s）**，objcache 正常。慢只发生在**冷构建的 RTL 无-PCH 段（~30s）**。要提速度就专攻冷路径：RTL 批加 PCH 或预编 RTL .obj 随 C3 发——二者都碰脆弱的增量/PCH/版本一致性，须"产物逐字不变 + 全 CI"严格验证，勿盲改。
