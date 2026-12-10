@@ -12472,8 +12472,12 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ### 三、b742 实现设计（留作专刀；按 b737 同等严谨度）
 - **判据**：给 canvas verb（`scale`）的 `IndexOrCallExpr` 记一个「**是否语句调用根**」事实,由**两趟/回填**在 `parseLabelOrAssignmentOrCall` 消歧后盖章:仅当这枚调用是整条语句的调用根(其后无 `=`、非任何二元/实参/操作数的一部分)才算合法;否则值位 ⇒ 点对点形报**语法错误**、裸/带操作数形报**必选参数**(各一条独立诊断,对齐 VB6 文案)。
-- **夹具**：值位反夹具 4 枚（`v = Me.Scale` / `v = Me.Scale (...)-(...)` / `v = Me.Scale + 1` / `Debug.Print Me.Scale`)+ 语句位正夹具（复用 b737 legal 形,证明不误伤）。
-- **门 + 验证**：扩 `check_scale_call_syntax.ps1` 或新 `check_scale_value_context.ps1`（K 规则 + 负控逐枚有牙）;**改 parser 头文件先 clean 再全量重编**（b737 §六 踩过的增量假读数坑）；`check_vbp_fixture_census` / `check_manifest_coverage` 复跑 + emit-manifest 经 CI 工件 `rebless`;**blast radius 覆盖所有值表达式 ⇒ 必须本地重编 C3 + 跑全量门（对照 b737 已知环境性红基线）+ PR 走 CI 23/23 + PD 冒烟,才落 dev**。
+- **源码级确认（本轮读 parser 得到,降低实现刀的不确定性）**：
+  1. 现有 `checkCanvasScaleCommaArgs`(`parser_expr_postfix.cpp:345`)只在**有 `(`(explicitParens)/ 点对点 / 逗号实参表**时触发;而值位 `v = Me.Scale`(**裸 verb 当值读**)是 **`MemberAccessExpr`,不是 `IndexOrCallExpr`** ⇒ 现有函数**看不到它**。实现须**另加一处**:值位里出现「callee 为 canvas verb `scale` 的 `MemberAccessExpr`」→ 报**必选参数**。
+  2. 值/语句**无法在 postfix 当场区分**(裸语句 `Me.Scale (..)-(..)` 与值位 `v=Me.Scale (..)-(..)` 走同一 postfix 路径;`canvasCallStmt` 只标 `Call` 关键字那一支)。⇒ 必须**线程一个 `inValueContext_` 旗标**:在 `parseLabelOrAssignmentOrCall` 的**赋值 RHS(L601)、复合赋值 value、Set/Let value(L83/95/102)、`Debug.Print`/Assert 操作数**等「产出值」的 `parseExpression` 调用处置真,语句调用根那一趟置假;`checkCanvasScaleCommaArgs` 读它 ⇒ 值位即报红。
+  3. **blast radius = 全部值表达式** ⇒ 任何合法 VB6 都不会把 `scale` 放值位(PictureBox/UC 的 `Scale` 是**各自**属性、非这张表的 `scale` verb)⇒ 逻辑上只误杀 VB6-非法码;但仍须**本机 clean 全量重编 + 567 夹具 census + 156 门全扫(对照 b737/b741 已知环境性红基线)+ PR CI 23/23 + PD 冒烟**才落 dev。**务必按 b741 流程:feature 分支 → CI 首跑(形状门会提示新夹具未登记)→ 取 CI `emit-manifest` 工件 `rebless` → 重跑 → 才 merge。**
+- **夹具**：值位反夹具 4 枚（`v = Me.Scale` / `v = Me.Scale (...)-(...)` / `v = Me.Scale + 1` / `Debug.Print Me.Scale`,各带独立诊断钉)+ 语句位正夹具（复用 b737 legal 形,证明不误伤）。
+- **门**：扩 `check_scale_call_syntax.ps1` 或新 `check_scale_value_context.ps1`(K 规则 + 逐枚有牙负控)。
 - 关联:③′ 调用点 arity 是**相邻但不同**的一族（`Call Me.Scale` 零实参该报必选参数 —— 与本刀值位判据不同源）,各立各刀,勿混。
 
 ### 四、挂账不变
