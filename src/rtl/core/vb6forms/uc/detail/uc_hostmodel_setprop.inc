@@ -139,6 +139,23 @@
     if (_wcsicmp(name, L"ScaleTop") == 0)   { vb6_SetScaleTop(obj,   (float)vb6_ho_variantToDouble(v)); return 1; }
     if (_wcsicmp(name, L"ScaleWidth") == 0) { vb6_SetScaleWidth(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
     if (_wcsicmp(name, L"ScaleHeight") == 0){ vb6_SetScaleHeight(obj,(float)vb6_ho_variantToDouble(v)); return 1; }
+    /* 账 (b748): 窗体/容器 paint 类标准属性 **写侧** —— 与读侧(uc_hostmodel_getprop.inc
+     * L371-375 `BackColor`/`ForeColor` 走 vb6_GetControl*Color)同一份存储、同一权威
+     * (vb6forms_ctrl.c 那对 Set/Get), 也与发码强类型路 getControlPropWriteFn 的
+     * forecolor/backcolor/mousepointer/mouseicon 四条同源。此前宿主模型写侧不认这几个名字,
+     * 晚绑定 `对象.BackColor = c` 只落 reportUnknown ⇒ 值不写 + UnknownMemberCount 刷屏
+     * (不污染运行, 但读得到写不进)。BackColor/ForeColor/MousePointer 是纯数值属性, 直接交
+     * 既有 setter(与读侧成对, 单位/换算同主)。 */
+    if (_wcsicmp(name, L"BackColor") == 0)    { vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"ForeColor") == 0)    { vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"MousePointer") == 0) { vb6_SetMousePointer((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    /* Icon / MouseIcon 是 IPictureDisp 对象属性, 正确落地要先解 picture→HICON/HCURSOR
+     * (窗体图标见 vb6forms.c:303 那条 WM_SETICON 口径)。本刀**刻意不伪造** —— 按 b730
+     * "接错比没接更糟", 与文件里 kTvKnown(收下已知、暂未实现的名字、不 reportUnknown)同一手法:
+     * 认下这两个名字、维持"忽略写"的既有语义(与改动前逐字相同), 只消掉误导性 miss 刷屏。
+     * 真正接上 picture→handle 留作后续刀。 */
+    if (_wcsicmp(name, L"Icon") == 0) return 1;
+    if (_wcsicmp(name, L"MouseIcon") == 0) return 1;
     /* 账 #305 第三百五十一刀: RichTextBox.RightMargin (VB6 侧缇)。
        RichEdit 的 EM_SETMARGINS 以缇计右边距; 标准 Edit 没有 VB6 这一格,
        所以只认 RICHEDIT 类。同值重写也返回 1 (与样式位那批同一口径)。 */
