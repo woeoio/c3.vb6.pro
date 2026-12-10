@@ -93,8 +93,11 @@ if (-not (Test-Path -LiteralPath $tablePath)) {
         $bad += ("K1 canvasVerbRejectsCommaArgs defined " + $defs + " times in the table (want exactly 1)")
     }
     $asks = Count-All 'canvasVerbRejectsCommaArgs\s*\('
-    if ($asks -ne 1) {
-        $bad += ("K1 the parser asks canvasVerbRejectsCommaArgs " + $asks + " times (want exactly 1: one judgment point)")
+    # 账 b742: 值上下文判据 (parser_expr_postfix.cpp 的 MemberAccessExpr 建点) 合法地新增
+    #   一处对同一张表的问 → 从"恰好1"放宽到"恰好2" (逗号形判 + 值位判), 名单主人仍只有一个
+    #   (src/common/canvas_drawing.hpp), parser 里仍不许写死 "scale"。多于2 = 又起了第三处判点。
+    if ($asks -ne 2) {
+        $bad += ("K1 the parser asks canvasVerbRejectsCommaArgs " + $asks + " times (want exactly 2: the comma-shape judgment + the b742 value-context judgment, both via the one-owner table)")
     }
     $lit = Count-All '"scale"'
     if ($lit -ne 0) {

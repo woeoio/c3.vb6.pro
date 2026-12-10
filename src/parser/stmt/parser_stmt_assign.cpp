@@ -43,7 +43,7 @@ bool Parser::compoundAssignOp(TokenKind kind, BinaryOp& out) const {
 // 自构造, 这里不越权决定节点种类。
 ExprPtr Parser::buildCompoundAssignValue(const ExprPtr& target, SourceLocation loc,
                                         BinaryOp op) {
-    auto value = parseExpression();
+    auto value = parseValueExpression();
     if (!value) {
         diag_.error(DiagnosticID::ParseExpectedExpression, loc,
             "复合赋值的右值为空 (cur=" +
@@ -79,7 +79,7 @@ std::unique_ptr<SetStmt> Parser::parseSetStmt() {
     // 个记号在 Let 上报"语法错"而在裸赋值上能过, 是纯陷阱。
     expect(TokenKind::Equals, DiagnosticID::ParseExpectedToken,
            "expected '=' in Set statement");
-    auto value = parseExpression();
+    auto value = parseValueExpression();
     return std::make_unique<SetStmt>(loc, std::move(target), std::move(value));
 }
 
@@ -98,7 +98,7 @@ std::unique_ptr<LetStmt> Parser::parseLetStmt() {
     }
     expect(TokenKind::Equals, DiagnosticID::ParseExpectedToken,
            "expected '=' in Let statement");
-    auto value = parseExpression();
+    auto value = parseValueExpression();
     return std::make_unique<LetStmt>(loc, std::move(target), std::move(value));
 }
 
@@ -598,7 +598,7 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
 
     // 检查是否是赋值
     if (match(TokenKind::Equals)) {
-        auto value = parseExpression();  // 右值: = 是比较, 完整解析
+        auto value = parseValueExpression();  // 右值: = 是比较, 完整解析
         if (!value) {
             diag_.error(DiagnosticID::ParseExpectedExpression, loc,
                 "赋值右值为空 (cur=" + std::string(Token::kindToString(cur_.kind)) + ")");
@@ -906,10 +906,10 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
             if (canBeName(cur_.kind) && next_.kind == TokenKind::Assign) {
                 auto nameTok = advance(); // name
                 advance(); // consume ':='
-                auto val = parseExpression();
+                auto val = parseValueExpression();
                 call->named.push_back({nameTok.text, std::move(val)});
             } else {
-                call->positional.push_back(parseExpression());
+                call->positional.push_back(parseValueExpression());
             }
         } else if (call->positional.empty() && cur_.kind == TokenKind::Comma) {
             // Fix 142: 省略首个位置实参 (Foo , x) — 保留槽位并记录索引
@@ -942,10 +942,10 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                     if (canBeName(cur_.kind) && next_.kind == TokenKind::Assign) {
                         auto nameTok = advance();
                         advance(); // ':='
-                        auto val = parseExpression();
+                        auto val = parseValueExpression();
                         call->named.push_back({nameTok.text, std::move(val)});
                     } else {
-                        call->positional.push_back(parseExpression());
+                        call->positional.push_back(parseValueExpression());
                     }
                 } else if (cur_.kind == TokenKind::Comma) {
                     // Fix 142: 省略的位置实参 (连续逗号) — 保留槽位并记录索引,
@@ -958,7 +958,7 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
             }
             // 分号后跟着表达式 -> 作为下一个参数
             if (sawSemi && canStartArg()) {
-                call->positional.push_back(parseExpression());
+                call->positional.push_back(parseValueExpression());
                 continue;
             }
             // 没有更多参数

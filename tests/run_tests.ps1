@@ -17810,6 +17810,14 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-Vbp 'b741_scale_write' "$Tests\b741_scale_write\b741.vbp" $b741Needles -MaxHostMiss 0 -ExpectExitCode 0
     Test-Vbp 'b741_scale_write_x86' "$Tests\b741_scale_write\b741.vbp" $b741Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
 
+    # 第四十一刀 (b742): Scale 方法在**值上下文** —— 真 VB6 一手 (§十一) 全部编译期错误。
+    #   四种值位写法逐枚一个反向夹具, 各带自己的针 (parser 报 "cannot be used as a value");
+    #   语句位合法形 (Me.Scale / Me.Scale (..)-(..) / Call Me.Scale(..)) 由 b737/b741 夹具继续守着, 不误伤。
+    Test-VbpFail "b742_sv_bare"  "$Tests\b742_sv_bare\b742_sv_bare.vbp"   "cannot be used as a value"
+    Test-VbpFail "b742_sv_point" "$Tests\b742_sv_point\b742_sv_point.vbp" "cannot be used as a value"
+    Test-VbpFail "b742_sv_plus"  "$Tests\b742_sv_plus\b742_sv_plus.vbp"   "cannot be used as a value"
+    Test-VbpFail "b742_sv_print" "$Tests\b742_sv_print\b742_sv_print.vbp" "cannot be used as a value"
+
 
     # 账 #305 SB186 第二头: VB 客户那一头　「口径」的唯一读数面　—— 探针是 C 客户, 它只能读 hr;
     # 「服务端自己那条错折回原号」还是「一律 429」这一问, 只有真的 VB 客户点得到。

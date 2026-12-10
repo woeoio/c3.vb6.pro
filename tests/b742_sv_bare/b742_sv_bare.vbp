@@ -1,0 +1,5 @@
+Type=Exe
+Form=Form1.frm
+Startup="Form1"
+Name="B742_SV_BARE"
+ExeName32="B742_SV_BARE.exe"
