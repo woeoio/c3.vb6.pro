@@ -12698,4 +12698,13 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第五十五刀 b757（尝试·CI 证伪后放弃，未合入）—— 记录一条**被 CI 推翻的假设**,免重走回头路（2026-12-10，dev 保持 `68cb8547` 未动）。
+
+- **假设(错)**:以为 `&(void*){0}` / `(void*)&(void*){0}` 是 MSVC 非法 C(对标量取复合字面量地址),命中即编不过,故改 `&(void*[1]){0}` 是"非法→合法"的零回归安全修。**并以为 CbrBand 的 `&(void*){0}` 是它的 cl 错源**。
+- **CI 证伪**:`Tests (gui)` 回归(ucSlider_2022 / ucSegmentedControl 两枚 InitIPAO/SetIPAO 夹具)——它们**本就编得过也跑得过**,说明 `&(void*){0}` 在 `/std:c11` 下**合法**(`(void*){0}` 是 void* 复合字面量,`&` 得 `void**`,`*p==NULL` 语义正);改形式动了它们的发码行为 → GUI 断言挂。PR#49 已 close,**未合入**。
+- **真正卡点更正**:CbrBand 的 cl 错是 **C2197**(`vb6_CoolBar_prop_set_FBandPicture` 实参 6 vs 形参 5),出在 `cgen_util_comwrite.cpp` Pattern C/D2 对 **`(..., Optional ByRef Picture, ByVal Value)` 这种"中间 Optional ByRef + 末尾 Set 值"签名**的实参装配——不是槽地址写法。那条路径**不能简化成改 `&(void*){0}`**,要动的是 argsStr 的元数/顺序(与 Value/`_has_` 的摆放)。
+- **结论**:ComCtlsDemo 的剩余类里,`&(void*){0}` 一类**不是 bug**(是合法且可用的占位);真正的下一处是 **C2197 prop-set 元数**——一个成熟、多处已被专门修过(Fix 270/rev9)的发射器,改动风险高、须逐项 CI 回归。**b756 之后不再对 ComCtlsDemo-build 做小盲改**;要么专开一刀谨慎做 C2197(带全套 CI 验回归),要么维持"emit 形状跟踪"(b755 已建)、先转别的。
+
+---
+
 > AI生成
