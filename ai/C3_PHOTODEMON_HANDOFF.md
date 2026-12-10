@@ -12289,4 +12289,41 @@ b736 §九 亲手挂下的两条，都是**同一个动词的同一族形态** �
 
 ---
 
+## 第三十七刀 b738：`Call` / `Scale` 值上下文与 arity 的一手取证 —— **关闭** b737 §九 ③（伪前提），确认 ①② 为真缺口但需「值上下文」新判据（另立 b739），新记 ③′=arity（2026-12-10）
+
+> 本刀**纯取证 / 口径订正**：**未改编译器、未改 RTL、未动发码**。证据夹具在 `.temp/b738` / `.temp/b738f`（不入库），
+> 读数用本机现有 `C3.exe`（VS2019 工具链 + RTL fragment 缓存）逐枚编译实测。dev 仅补本节 + 双推。
+
+### 一、接 b737 §九 三条新挂账，本机一手实测
+用现有 C3.exe 编 5 枚最小工程（零参 / 不带括号带实参 / 值位点对点 / 值位裸写 / Call 位零实参），逐枚记 `C3 exit`：
+
+| 夹具 | 源码形 | 真 VB6 | 本仓（本机实测） |
+|---|---|---|---|
+| `p_ok` | `Call ZeroSub` / `Call ZeroSub()`（零参） | **合法**（零参可不带括号） | **exit=0 收**（产出 POK.exe） |
+| `p_bad` | `Call AddTwo 1, 2`（不带括号带实参） | **语法错误** | **exit=1 已拒**（`VB2003 expected end of statement`） |
+| `v1` | `x = Me.Scale (10, 20)-(100, 100)`（点对点形在**值位**） | **语法错误** | exit=0 **仍收** ⇒ 真缺口 ① |
+| `v2` | `x = Me.Scale`（裸写在**值位**） | **报错** | exit=0 **仍收** ⇒ 真缺口 ② |
+| `v3` | `Call Me.Scale`（Call 位零实参，`Scale` 需参） | **必选参数** | exit=0 **仍收** ⇒ 真缺口 ③′（**arity**，非括号） |
+
+### 二、③ 的口径订正（关键 —— 关掉这条，别让下一刀踩坑）
+b737 §九 把 ③ 记成「`Call` 必须带实参表」的**一般规则** ⇒ **照做会错**，且正是 b730 那类「本机门过、真实语料红」的坑：
+- **一手语料铁证**：`archive/vbman` 里 **195 处**零参、不带括号的 `Call Foo`（`Call UpdateEndpoint` / `Call SyncColumnWidth` / `Call DisConnect` …），**PD** 亦有（`tests/photodemon/Classes/cFileDialogVista.cls:456 Call pvInitializeCustomControls`）；这些都在 **VBMAN CI 链**（`ci_vbman.yml`，dev 今日 schedule run `48325930094` success）里编过 ⇒ **真 VB6 对零参 Sub 接受 `Call Foo` 无括号**，`p_ok` 本机也证实本仓现在收、且**应当**收。
+- 真·唯一非法形 `Call <proc> <不带括号的实参>`：本机 `p_bad` 证**本仓已经拒**（`VB2003`），**不是缺口**。
+- ⇒ ③ 的**真身是 arity**（对**需要参数**的过程，`Call proc` 零实参该报「必选参数」，如 `v3 Call Me.Scale`），**不是「Call 必须带括号」**。把它做成括号规则会打断 195+ vbman + PD → CI 红。
+- **结论：关闭 b737 §九 ③** —— 拆三半：「不带括号带实参」已拒（无需做）；「零参 `Call Foo`」合法（不能收）；「需参过程的 arity」→ 下移 ③′。
+
+### 三、①② 是真缺口，但要的是「值上下文」新判据，且属另一族
+- `v1` / `v2` 证实本仓比 VB6 宽（值位上的 `Me.Scale` / 点对点形都收）。要收，需 parser 一个**「此刻在值 / 右值上下文」**的旗标（赋值 RHS、被调实参表、`Return` / 表达式操作数 …）—— b737 §九 已明说「本仓 parser 没有」，`parseCallStmt` 只有 `inCallStmtTarget_` / `callArgDepth_`（语句位方向），**值位方向没有旗标**。
+- 这是一刀 **parser 基础设施**（blast radius 覆盖所有值位，牵 `parseLabelOrAssignmentOrCall` 的赋值/调用消歧），**不是 Scale 局部** ⇒ **b739 另立**，须按 b737 规格做（K 门 + 反/正夹具 + **改头文件先 clean 再全量重编** + census + CI 23/23 + PD 冒烟），别「顺手收紧」冒进。
+
+### 四、③′ arity 缺口（新记，独立一族）
+`v3 Call Me.Scale`（Call 位、零实参、但 `Scale` 需 4 参）被本仓收 ⇒ **调用点实参个数 / 必选参没做 arity 校验**。这是「调用点实参个数对不上被调过程签名」的**一般校验族**（`Call proc` 与直调 `proc 1, 2` 同理，不止 Scale），需过程签名的 arity 数据 ⇒ **另立一刀**，与 `Scale` 无关。
+
+### 五、口径与挂账
+- 本刀**零代码改动**：无编译器 / RTL / 发码变化 ⇒ 不触发形状门 / 邻近档 / PD 的行为差异；dev 仅补本节 + 双推。
+- **关闭** b737 §九 ③（伪前提，附 195 语料 + 本机 `p_ok`/`p_bad` 一手实测）；**确认** ①② 真缺口 → 归 **b739（值上下文判据）**；**新记** ③′（Call / 直调 arity 校验）。
+- 沿袭不变：`.ctl` 设计期那族仍是 Long（bless）、`line` 同族逗号尾参、写侧 Scale「只改一个数」的 setter、x86 SEH 链读数、PD 崩机制仍未宣称。
+
+---
+
 > AI生成
