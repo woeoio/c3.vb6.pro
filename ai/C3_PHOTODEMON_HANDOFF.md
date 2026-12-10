@@ -12636,4 +12636,18 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第五十刀 b751（取证·未盲落）—— COM 泵跨进程语义:查明 C3 **已实现** ActiveX EXE 出进程服务器,但无跨进程运行期夹具,须受控多进程场景方能验证,故零代码改动（2026-12-10，dev tip `41ff2a17` 未动）。
+
+- **现状澄清（此前账把它笼统记作"未验证",本刀定位到实现其实已就位）**:
+  - driver `isActiveXExe`（`driver.hpp:88-90`，第414格）认 `Type=OleExe`（ActiveX EXE）→ 发**自注册 COM 服务器入口**,非普通 main/控制台。
+  - `src/rtl/core/vb6comserver/vb6comserver.c` 服务器主:`CoInitializeEx(NULL, COINIT_APARTMENTTHREADED)`（STA）+ 每 CoClass `CoRegisterClassObject(CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)` + **消息泵**（L313-320:`PeekMessageW(PM_REMOVE)`→WM_QUIT 早退/`Translate+DispatchMessage` 派发,退出条件 = `seen && g_vb6_cRef<=0 && g_vb6_cServerLock<=0`）。STA 封送靠窗口消息,`DispatchMessage` 即服务入站调用与回调 ⇒ 重入泵设计**成立**。
+  - `vb6_RegisterLocalServerCoClass`（L152-189）把 `HKLM\Software\Classes\CLSID\{...}\LocalServer32` 写进 **64/32 两个注册表视图**（L66-67 注:WOW64 重定向会让 64 位客户端 404 0x80040154）——WOW64 这一坑已处理。
+- **缺口 = 运行期无夹具**:全仓 `tests/*.vbp` 无一 `Type=ActiveX/OleExe`（都 `ServerSupportFiles=0`）,COM 测的多是 in-proc（`test_activex_dll`、`ComObj_Invoke` 错误帧、`test_com_client` 当外部服务器**客户端**）。⇒ 出进程激活 + 泵-在重入下的实际行为**从未跑过**。
+- **为何不盲落/盲测**:真跑需 ① 造一个 `Type=OleExe` 服务器(带一枚回调进客户端的重入方法)+ ② 注册(写 **HKLM\Software\Classes**,需提权、留注册表残留)+ ③ 客户端 `CoCreateInstance(CLSCTX_LOCAL_SERVER)` 拉起**独立进程**+ ④ 观察无死锁/交接正确。这是改系统注册表 + 多进程的现场,无人值守/单盲跑**风险不对称**(不可轻易回滚、依赖 DCOM/权限环境)⇒ 按"共享系统副作用要谨慎"原则不盲做。
+- **安全验证配方(留给有受控现场的一刀)**:server `.vbp` `Type=OleExe` + ProgID/CLSID + 一个 `Public Function PingBack(objClient) As Long` 里 `objClient.FromServer ...`(强制服务器在 STA 调用中泵消息回调客户);client `.vbp` `CreateObject`/`CoCreateInstance LOCAL_SERVER` → 调用 → 断言返回且不死锁。跑前 `server.exe /RegServer`、跑后 `/UnRegServer` 清注册表。双进程 PID 各自存活 + stderr 无泵饿死 = 通过。
+- **结论**:此项从"未拆/未知"更新为"**实现已就位(第414格),仅缺跨进程运行期夹具**;泵设计正确(DispatchMessage 服务封送),验证需受控多进程+注册表场景**非盲跑**"。dev 保持 `41ff2a17`。
+- **顺序收尾**:#1 IsChildInControlArray→b749 取证(Parent→UC 身份,待嵌套-UC 现场);#2 Icon/MouseIcon→b750 已落地无回归;#3 COM 泵跨进程→b751 取证(实现已在,待受控多进程现场)。三条"待现场"里,**唯一可纯静态推进的已做完**(#2);#1/#3 都卡在需要真实运行环境(嵌套 UC 现场 / 注册多进程现场),非单机构建可安全推进。
+
+---
+
 > AI生成
