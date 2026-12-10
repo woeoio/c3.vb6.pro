@@ -12572,4 +12572,16 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十六刀 b747（现场取证·结案）—— PD「崩机制」拆透:**不是崩溃**。真人在线,改用 CI 现产 PD exe 实跑。已确认 **当前 dev 的 C3 版 PhotoDemon 能正常起窗并运行 120s**,dev 代码零改动（tip `e8899297`，2026-12-10）。
+
+- **表层假象（`#32770 "Critical error"`）**:`tests/photodemon/Modules/Main.bas:344-389` 是 PD **主动早退**——`InitializePluginManager`+`LoadPluginGroup True` 后检查 `zstd/lz4/libdeflate/LittleCMS` 四枚核心插件是否"已启用"（`IsPluginCurrentlyEnabled`），任一未启用 ⇒ 写 `startup-failure.log`+`MsgBox vbCritical "Critical error"`+`ContinueLoadingProgram=False` 干净退出。**非崩溃**。判据路径:插件文件名 `libzstd.dll/liblz4.dll/libdeflate.dll/lcms2.dll`（`Plugin_Management.bas:234` `GetPluginFilename`），目录 `GetPluginPath = m_AppPath & "Plugins\"`、便携模式 `m_AppPath = <exeDir>\App\PhotoDemon\`（`UserPrefs.bas:435/439`、`Plugin_Management.bas:139`）。
+- **里层真凶（历史）**:同一枚 PD 跑到 `FormMain_Load` 最后一行 `C3_HOST_438 site=GetProp name="Show"` ⇒ VB err 438 ⇒ PD `On Error` 记 "experienced an error: #438" ⇒ 启动中止、进程**无声退出**（0 个 `C3_CRASH`、0 段 SEH ⇒ 非原生崩溃）。根因:窗体内建 `FormMain.Show vbModeless` 被 cgen 发成 `vb6_ComGetObjectProp(vb6_hwnd_FormMain,L"Show")`（属性读）而非方法调用（`src/backend/cgen_util_ctrl.cpp:2070-2096` 注释、`cgen_expr_call_com_bind.inc:212-217` "零参那一路不进本闸门"）。**已由 `7d62ec91`（第十五刀 b716，2026-12-08 20:47）修复**——`formBuiltinIsMethod` 收 show/hide/refresh/setfocus/move/zorder。
+- **为何 8 号 exe 仍 438**:现场首跑的 CI 产物是 build `90530b9a`（12-08 **19:49**），`is-ancestor` 证它**早于 `7d62ec91` 约 1 小时**。属陈旧产物,非当前 dev 行为。
+- **当前 dev 权威复跑**（run `48529004462`，workflow "PhotoDemon x86 smoke" `pd_smoke.yml`，探针分支=dev tip 重编，构建 `PhotoDemon.exe` 13527552B）：`BUILD_EXIT=0`、**`ALIVE_AT_120S=True`、`WINDOW_COUNT=7`、`DIALOG_COUNT=0`**、`VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`、stdout `pdTheme ... successfully loaded theme file: Default_Dark.xml`。**0 `C3_CRASH`/0 致命 err**。⇒ **PD 正常起窗运行,崩机制结案。**
+- **部署要件补记**（给以后跑烟）：光铺 `App\PhotoDemon\Plugins\` 四枚 DLL 只够越过核心插件检查；`UserPrefs.bas:448 m_ThemePath = m_AppPath & "Themes\"`——**还须铺 `App\PhotoDemon\Themes\`**（否则越过 438 后缺主题会把 `FormMain` 打进 err 9）。现成办法:pd_smoke.yml 拉 `PhotoDemon-2025.12.zip` 整目录复制 App/（含 Plugins+Themes+Languages）。本机整编 PD 会 OOM（前端 cgen 全量吃不下），必须走 CI runner 出 exe。
+- **残留（非致命，可选清）**：stderr 仅 `C3_HOST_MEMBER_MISS 43`（窗体 `SetProp BackColor×11/MouseIcon×11/MousePointer×11/Icon×10`）+ `C3_LATEBIND_MISS 12`（`IsChildInControlArray`）——PD 容错全跳过、不影响起窗与运行。要清可立一刀:宿主模型（`uc_hostmodel_setprop.inc` / `getControlPropWriteFn`）给 Form 补这 4 枚标准属性 setter + 补 `IsChildInControlArray` 晚绑定应答。属**打磨非崩因**。
+- **COM 泵跨进程语义**:本刀未触;仍是需真实多进程现场的取证项。
+
+---
+
 > AI生成
