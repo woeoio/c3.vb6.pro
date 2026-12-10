@@ -428,7 +428,7 @@
                 if (pIsArray) {
                     // 第404格: 数组形参交**描述符槽的地址**（与上面那段入站槽同一枚）。
                     provided = "(void*)&_vb6_ap" + idx;
-                    missing = "(void*)&(void*){0}";
+                    missing = "(void*)&(void*[1]){0}";
                 } else if (prm.isByVal) {
                     // 从VARIANT中提取ByVal值
                     // <vbeclipse>: 工程类形参的槽 —— 与上面 extern 那处同一个权威
@@ -527,7 +527,7 @@
                         // 当 IDispatch* → 0xC0000005 (实测 cVBMAN.Version 的
                         // Optional HostApp As Object 在 x64 崩、x86 侥幸通过).
                         provided = "(void*)&((VARIANT*)args[" + idx + "])->pdispVal";
-                        missing = "(void*)&(void*){0}";
+                        missing = "(void*)&(void*[1]){0}";
                     } else {
                         provided = "(void*)&((VARIANT*)args[" + idx + "])->lVal";
                         missing = "(void*)&(int32_t){0}";
