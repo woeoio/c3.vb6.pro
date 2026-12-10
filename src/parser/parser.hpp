@@ -416,6 +416,21 @@ private:
     // 会被当成直接被调者放过 ⇒ 又变回「比 VB6 宽松」那一族。
     int callArgDepth_ = 0;
 
+    // 账 b742: 值上下文深度 (>0 = 正在解析「被当作值使用」的表达式: 赋值 RHS / Set·Let value /
+    //   复合赋值 value / 后续 Debug.Print 实参)。canvas verb 表里的 `scale` 是 VB6 的**方法/保留字**,
+    //   绝不能当值读 —— 真 VB6 一手 (b742 探针 / §十一): `v = Me.Scale`、`v = Me.Scale (10,20)-(100,100)`、
+    //   `v = Me.Scale + 1`、`Debug.Print Me.Scale` 全是编译期错误; 而**语句位** `Me.Scale (..)-(..)` /
+    //   `Me.Scale` 合法 (b737 已对齐)。⇒ 只在值位报红, 语句位 (顶 parseExpression 不经本包装) 不误伤。
+    //   用计数 (非 bool): 值表达式里再套调用实参等嵌套仍需保持值上下文。
+    int inValueContext_ = 0;
+    // 值产出点的 parseExpression 包装: 进 → 解析 → 出 (复原)。
+    ExprPtr parseValueExpression() {
+        ++inValueContext_;
+        ExprPtr e = parseExpression();
+        --inValueContext_;
+        return e;
+    }
+
     // 安全限制: advance调用计数
     size_t advanceCount_ = 0;
     static constexpr size_t MAX_ADVANCES = 10'000'000;

@@ -127,6 +127,17 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
         }
         expr = std::make_unique<MemberAccessExpr>(
             loc, std::move(expr), memberName);
+        // 账 b742: 值上下文里读 canvas verb (`obj.Scale` / `Me.Scale`) —— 真 VB6 里 `Scale` 是
+        //   方法/保留字, 不能当值读 (§十一 / b742 探针: `v = Me.Scale`/`+1`/`Debug.Print Me.Scale`
+        //   全编译期错误)。只在值位报红 (inValueContext_>0); 语句调用根与 `Call` 位都不经
+        //   parseValueExpression ⇒ inValueContext_==0 ⇒ b737 已对齐的三种合法形不误伤。
+        //   名单仍只问那张表 (canvasVerbRejectsCommaArgs, 单一主人); 不在 parser 里写死动词名。
+        if (inValueContext_ > 0 && canvasVerbRejectsCommaArgs(canvasVerbLower(memberName))) {
+            diag_.error(DiagnosticID::ParseExpectedToken, loc,
+                "'" + memberName + "' is a VB6 method that cannot be used as a value (real VB6 "
+                "6.00.9782: 'Me." + memberName + "' in an expression => required argument / syntax "
+                "error; use the statement form 'Me." + memberName + " (x1, y1)-(x2, y2)')");
+        }
         break;
     }
 
