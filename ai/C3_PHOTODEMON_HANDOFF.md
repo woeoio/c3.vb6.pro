@@ -12451,4 +12451,34 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十一刀 b742（立案 · 一手锚定，未改代码）：`Scale` 值上下文 —— 真 VB6 定死目标错误;实现需 parser「值上下文」旗标(b737 只有语句位),blast radius 大 → 另作专刀（2026-12-10）
+
+> 本轮两件事:(1)**清理**所有陈旧 `probe/pd-smoke-*` 分支(本地 37 / github 37 / origin 19 全删,`probe/photodemon-emit` 保留;dev 三方仍 `38f054c7`,14 个本地 worktree 一并撤);(2)用真 VB6 **一手锚定** b742 的目标行为。**未改编译器 / RTL。**
+
+### 一、真 VB6 一手锚定（`VB6Mini 6.00.9782`，`/make … /out build.log`，`.temp/b742/`）
+| 形 | 真 VB6（line 报点） | 本仓现状（b738）|
+|---|---|---|
+| `v = Me.Scale`（裸, 值位） | **必选参数** | 仍收 |
+| `v = Me.Scale (10,20)-(100,100)`（点对点, 值位） | **语法错误** | 仍收 |
+| `v = Me.Scale + 1` | **必选参数** | 仍收 |
+| `Debug.Print Me.Scale` | **必选参数** | 仍收 |
+| 语句位 `Me.Scale (10,20)-(100,100)` / `Me.Scale` | **rc=0 编译通过** | 通过 ✓ |
+⇒ 目标:**值位**上 `Me.Scale` 各形判编译期错误(点对点=语法错误、裸/操作数=必选参数),**语句位保持合法** ⇒ **绝不误伤 b737 已对齐的三种合法形**。
+
+### 二、为什么不是小改（b738 的「parser 没有值上下文」在此坐实）
+- b737 在 `parseCallStmt` 有 `inCallStmtTarget_` / `callArgDepth_`（**语句位方向**）；值位方向（赋值 RHS、二元操作数、实参表、`Print` 操作数）**没有旗标**。
+- `parseLabelOrAssignmentOrCall` 是**先把整条表达式 `parseExpression()` 吃掉、再靠后面是不是 `=` 消歧**赋值/调用 ⇒ 在 `scale` 的 postfix 构造点（`parser_expr_postfix`）**当场分不清**「这条 `Me.Scale` 是语句调用根还是被当值用」。
+- 直接按「非 `inCallStmtTarget_` 即值位」判会**误伤语句位**（`Me.Scale (..)-(..)` 也是 `inCallStmtTarget_==false` 的裸语句调用）⇒ 必须引入真正的「值上下文」判据。
+
+### 三、b742 实现设计（留作专刀；按 b737 同等严谨度）
+- **判据**：给 canvas verb（`scale`）的 `IndexOrCallExpr` 记一个「**是否语句调用根**」事实,由**两趟/回填**在 `parseLabelOrAssignmentOrCall` 消歧后盖章:仅当这枚调用是整条语句的调用根(其后无 `=`、非任何二元/实参/操作数的一部分)才算合法;否则值位 ⇒ 点对点形报**语法错误**、裸/带操作数形报**必选参数**(各一条独立诊断,对齐 VB6 文案)。
+- **夹具**：值位反夹具 4 枚（`v = Me.Scale` / `v = Me.Scale (...)-(...)` / `v = Me.Scale + 1` / `Debug.Print Me.Scale`)+ 语句位正夹具（复用 b737 legal 形,证明不误伤）。
+- **门 + 验证**：扩 `check_scale_call_syntax.ps1` 或新 `check_scale_value_context.ps1`（K 规则 + 负控逐枚有牙）;**改 parser 头文件先 clean 再全量重编**（b737 §六 踩过的增量假读数坑）；`check_vbp_fixture_census` / `check_manifest_coverage` 复跑 + emit-manifest 经 CI 工件 `rebless`;**blast radius 覆盖所有值表达式 ⇒ 必须本地重编 C3 + 跑全量门（对照 b737 已知环境性红基线）+ PR 走 CI 23/23 + PD 冒烟,才落 dev**。
+- 关联:③′ 调用点 arity 是**相邻但不同**的一族（`Call Me.Scale` 零实参该报必选参数 —— 与本刀值位判据不同源）,各立各刀,勿混。
+
+### 四、挂账不变
+- ①②（本 b742 立案）；③′ arity；`.ctl` 设计期 Long（bless）；`line` 同族逗号尾参；x86 SEH 链读数；PD 崩机制未宣称。
+
+---
+
 > AI生成
