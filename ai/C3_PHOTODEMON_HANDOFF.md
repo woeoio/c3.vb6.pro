@@ -11721,7 +11721,8 @@ b727 当时补的是 `WindowState` 一枚（PD 那一崩的触发器），顺手
 - 这枚助手本身也钉进门（声明 / 定义 / 型别档三头）。
 
 ### 五、只读属性：`ScaleLeft` / `ScaleTop` 写侧**刻意不接**
-- VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改）。
+- **（b735 订正）** 原文写的是「VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改）」—— **这一句不成立**：VB6 里 `ScaleLeft` / `ScaleTop` 是 **read/write Single**（可只改一个数；`Scale` 方法只是「一次性把四个数都设上」的便捷写法）。
+- **本仓不接写侧的真实理由**（b735 补）：RTL 对这四枚**只有读出口** —— 坐标系是**四个数一整套**，唯一那个写入口是 `Scale` 方法（`vb6_Form_Scale` → `vb6_SetUserScale`）⇒ 没有「只改一个数」的 setter；发码侧写侧表里**也没有**这四枚 ⇒ **强类型那一路也写不了** ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路 ⇒ **两路同形**（都写不了），**不是**「晚绑定漏了写侧」。
 - RTL 侧也确实**没有** setter ⇒ 写侧不摆一个假的 setter。
 - 账 #305 记过这个区别：**「没接」与「接错」症状不同** —— 接错会伪造出一个能读回来的数，那是更难查的一类坏法。
 - ⇒ 门 R4 钉死：写侧出现 `ScaleLeft` / `ScaleTop` ⇒ 判红。
@@ -11834,9 +11835,9 @@ b733 §九 同时留了一条自查：「宿主模型三门每加一枚属性，
 - 宿主模型那一侧的档位助手 `vb6_ho_setVariantSingle`（VT_R4）是 b733 补的那一枚，本刀直接复用，**不新立第二份**。
 
 ### 五、只读属性：`ScaleWidth` / `ScaleHeight` 写侧**刻意不接**
-- VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改），RTL 侧也确实**没有** setter ⇒ 写侧不摆一个假的 setter（账 #305：「没接」与「接错」症状不同 —— 接错会伪造出一个能读回来的数）。
+- **（b735 订正）** 原文写的是「VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改），RTL 侧也确实**没有** setter」⇒ 前半句**不成立**（VB6 里它们是 **read/write Single**）；**真实理由**见 b733 §五 的 b735 订正：「本仓 RTL 对这四枚**只有读出口**（唯一那个写入口是 `Scale` 方法）⇒ **强类型与晚绑定两路都写不了**」⇒ 写侧不摆一个假的 setter（账 #305：「没接」与「接错」症状不同 —— 接错会伪造出一个能读回来的数）。
 - 夹具把这一条钉成**运行期读数**：写完立刻读回，**仍是 90 / 80**（值没落下去），且 stderr 出现 2 条 `[C3_HOST_MEMBER_MISS] site=SetProp name="ScaleWidth" / "ScaleHeight"` —— 那正是「写侧没接这一枚」的证据，不是缺口。
-- **诚实口径**：VB6 在运行期写一个只读属性会抛 **383**；本仓宿主模型的写侧对未知属性是**静默忽略**（它的一贯口径），本刀不扩这一族。
+- **诚实口径**：本仓宿主模型的写侧对**认不得**的属性是**静默忽略**（它的一贯口径），本刀不扩这一族。（b735 订正：原文那句「VB6 在运行期写一个只读属性会抛 **383**」跟着「只读」那个前提一起作废 —— 这四枚在 VB6 里是 read/write Single；本仓的情况是**两路都写不了**。）
 
 ### 六、本机取证（A/B + 五个形状；`.temp/b734/`，不入库）
 夹具 `tests/b734_scale_size/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleWidth` / `ScaleHeight` 的真值是 **90 / 80**（跨度 = 终点 - 起点，见 `vb6_Form_Scale`）—— 不是「恒 0」那种测不出差别的读数。五个形状：强类型（`Me.`）、窗体模块局部变量、`ByVal f As Form`、`ByVal o As Object`、已知类型控件（`Picture1`，走强类型那一路）。
@@ -11890,6 +11891,127 @@ b733 §九 同时留了一条自查：「宿主模型三门每加一枚属性，
 - **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
 - **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
 - **新增一条自查（沿用 b733 §九 的形式，机械化）**：宿主模型某一枚属性的**型别**要问两件事 —— ① **发码侧那一路的出口型别**是什么（决定 Variant 装箱落哪一档）；② **宿主模型这一臂**答哪一档。**两边必须同档**，而「同档」的判据**只能从出口派生**（抄名单的那一份迟早会漂）。
+
+---
+
+## 第三十四刀 b735：宿主模型把 **ScaleLeft / ScaleTop** 也改答 **Single**（出口型别翻成 float，值一字未改）（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `0792ffb4`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §八）。
+
+### 一、这一刀接的是哪一条挂账
+
+b734 §九 亲手挂下的**同一族的下一格**：`ScaleLeft` / `ScaleTop` 的出口**仍是 `int32_t`** ⇒ 强类型与晚绑定**两路都**答 Long，而 VB6 里它们也是 **Single** ⇒ 与 b734 同一族的「本仓 vs VB6」分叉还剩这一处。
+
+b734 那一刀把它记成「机制与本刀逐字相同 ⇒ 另立一刀」，本刀就是那一刀。
+
+### 二、动手前先量了一遍：这一刀比 b734 简单一格
+
+b734 动手前量出的是「**只改宿主模型那一臂是错的**」（强类型那一路装进 Variant 也是 Long ⇒ 只改一臂会**新造**一个分叉）。本刀量出来的是**相反**的一半：
+
+- **权威本来就是同一处**：这一族四个数（Left/Top/Width/Height）都问同一位主人 `vb6_UserScaleOf`（`vb6forms_widget.c`）⇒ **值**早就是同一个数，两路从 b733 起就同值。
+- **型别才是唯一分叉**：出口 `int32_t` ⇒ 强类型那一路装进 Variant 落 **VT_I4（Long）**（装箱口 `vb6_VariantFromValue` 的 `_Generic` 按 **C 类型**分派），晚绑定那一路走 `vb6_ho_setVariantLong` ⇒ **两路都是 Long**，而 VB6 是 Single。
+
+⇒ 本刀**只改型别**：出口翻成 `float` ⇒ 强类型那一路自动落 VT_R4（Single），晚绑定那一路改走 `vb6_ho_setVariantSingle` ⇒ **两路同型，且都对齐 VB6**。
+
+### 三、改法（只改型别，不改值）
+
+| 文件 | 改动 |
+|---|---|
+| `vb6forms_widget.c` | `vb6_GetScaleLeft` / `vb6_GetScaleTop` 出口 `int32_t` → **`float`**（内部那处截断 `(int32_t)uLeft` / `(int32_t)uTop` **原样留着** ⇒ 值一字未改） |
+| `vb6forms_prop_form.h` | 两条声明同步改成 `float` |
+| `uc_hostmodel_getprop.inc` | 两枚臂改走 `vb6_ho_setVariantSingle`（权威本来就是 `vb6_GetScaleLeft/Top`） |
+| `uc_hostmodel_call.inc` | 两枚臂同样改走 `vb6_ho_setVariantSingle` |
+| `c3rtl.rc` | 重嵌触点（RTL 以 RCDATA 内嵌 ⇒ 必须重嵌后才编进 C3.exe） |
+
+**纯 RTL ⇒ 零发码改动** ⇒ `emit-manifest.expected.txt` 存量 **1340** 行**逐字不变**（新登记的只有新夹具那 2 行）。
+
+### 四、型别：为什么动**出口**，而不是只改宿主模型那一臂
+
+与 b734 同一处机制（装箱口按 **C 类型**分派）：
+
+| 层 | 改前 | 改后 |
+|---|---|---|
+| 强类型（`Me.ScaleLeft` 装进 Variant） | Long | **Single** |
+| 晚绑定（`o.ScaleLeft`，`As Object` 接收者） | Long | **Single** |
+| 晚绑定（`f.ScaleLeft`，`As Form` 接收者） | Long | **Single** |
+| VB6 真值 | Single | Single |
+
+**值**那一面一字未改（内部截断原样留着）⇒ 本刀只改型别身份，不改读出来的数。
+
+### 五、写侧：**不接**，但 b735 订正了 b733 / b734 的**理由**
+
+b733 / b734 的那两句写的是「**VB6 里这四枚是运行时只读属性** ⇒ 写侧不摆假 setter」。本刀查了外部口径（Access/VBA 的同名属性是 "Read / write Single"；VB6 社区文档里直接用 `ctl.ScaleLeft = x1` 来设坐标系）⇒ **那句不成立**：VB6 里这四枚是 **read/write Single**。
+
+本仓**不接**写侧的真实理由是另一条：
+
+- RTL 对这四枚**只有读出口**：坐标系是**四个数一整套**，唯一那个写入口是 `Scale` 方法（`vb6forms_draw.c` 的 `vb6_Form_Scale` → `vb6_SetUserScale`）⇒ 没有「只改一个数」的 setter。
+- 发码侧的写侧表（`getControlPropWriteFn`）里**也没有**这四枚 ⇒ **强类型那一路也写不了**。
+- ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路（stderr 一次 `[C3_HOST_MEMBER_MISS] site=SetProp`）⇒ **两路同形**（都写不了），**不是**「晚绑定漏了写侧」。
+
+⇒ **VB6 与本仓在写侧仍有差**（VB6 能只改一个数）⇒ 记为 §九 的**新挂账**（要接：得新写一个「只改一个数」的 setter —— 读出另外三个再调 `vb6_SetUserScale` ⇒ 会改**值**语义 ⇒ 另立一刀）。
+
+### 六、本机取证（A/B；`.temp/b735/`，不入库）
+
+夹具 `tests/b735_scale_pos/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleLeft` / `ScaleTop` 的真值是 **10 / 20**（原点 = 起点，见 `vb6_Form_Scale`：`Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1）—— 不是「恒 0」那种测不出差别的读数。
+
+形状**四个**（强类型 `Me.` / 窗体模块局部变量 / `ByVal f As Form` / `ByVal o As Object`）—— 比 b734 少一个：**`ScaleLeft` / `ScaleTop` 在伪表（`kFormPseudoRows`）里是 `formOnly`（窗体专属）** ⇒ 控件那一档不答 ⇒ 没有 b734 那个 PictureBox 形状。
+
+| 档 | 退出码 | stdout | stderr |
+|---|---|---|---|
+| **旧档**（改前的 RTL，**x64 档**） | 0 | **23 个 needle 缺 8 个** —— 缺的**全是** 8 枚 `TypeName` 那一格（答 **"Long"**）；**值 10 / 20 一字不差**（强类型 / 局部变量 / As Form / As Object 四路都是） | **0 条 438**（b733 已把那两枚接上，改前不抛 438）+ 2 条 `[C3_HOST_MEMBER_MISS] site=SetProp`（写侧两枚） |
+| **新档** | 0 | **23 格逐格命中**（8 枚型别全答 **Single**） | 同样 2 条 `MEMBER_MISS`（写侧刻意不接），**无 438** |
+
+新档另跑了 **x86** 一遍 ⇒ 同样 23/23 全中、退出码 0、无 438。
+
+**这一刀的 A/B 与 b734 那一刀形状不同**：b734 旧档缺的是**值 + 438**（那一门根本没有这一臂），本刀旧档缺的**只有型别**（那两枚 b733 就接上了）⇒ **值那一面从一开始就是同一个数** ⇒ 本刀是名副其实的**纯型别刀**。
+
+**一条诚实的读数（本刀自己量过，不是沿用旧结论）**：把 **Call 臂那一档**改回 `Long` 重编一档 ⇒ 读数立刻分家 —— **三条晚绑定形状（局部变量 / `As Form` / `As Object`）全部变 Long**，而**强类型那一路仍是 Single**（它压根不走宿主模型，走的是发码侧那枚直调）⇒ **这三条晚绑定读确实走 Call 臂** ⇒ 本刀改的那两枚 **Call 臂有运行期证据**；**GetProp 那一臂在本刀仍无运行期证据**（它是防御性的一臂：同一个窗体属性有两个门，路由会变 —— b733 §六 记过「晚绑定成员读的路由在 b728 之后变过」），由静态门钉住它的存在与权威一致性。
+
+（b733 / b734 当时只有 438 那条线索可依 ⇒ 三个晚绑定形状落哪一站是**推**出来的；本刀把它**量**出来了 —— 顺带也钉住了「强类型那一路不走宿主模型」这件事。）
+
+### 七、静态门
+
+- **扩写** `scripts/check_host_form_props.ps1`（R1..R8，pwsh 与 **PS 5.1** 双跑通）：
+  - **R7（b735 扩写）** 从 ScaleWidth / ScaleHeight 两枚扩到**四枚**：`ScaleLeft` / `ScaleTop` / `ScaleWidth` / `ScaleHeight` 的出口**必须**是 `float` ⇒ 把「VB6 里这一族四个数都是 Single」钉成字面，出口翻回 `int32_t` 即判红；
+  - **R4 的理由措辞订正**：原来写「VB6 里这四枚是运行时只读属性」（**不成立**，见 §五）⇒ 改成「本仓 RTL 对这四枚只有读出口（唯一那个写入口是 `Scale` 方法）」。**判据行为一字未改**（只读属性仍不许有写臂）；
+  - **R5**（型别由出口派生）**自动**跟着走：出口翻成 `float` ⇒ 读侧必须走 `vb6_ho_setVariantSingle` ⇒ 不抄名单；
+  - R1..R3 / R6 / R8 一字未改。
+- **同步** `scripts/check_form_draw_state.ps1` 的 **S12**：它钉的是这两枚的**出口型别**（`int32_t`）⇒ 改成钉 `float`（出口翻回即判红）。
+- **负控 16 条**（副本树逐个改坏 ⇒ 哨兵逐个红）：b734 的 12 条 + 本刀 4 条（getprop 误用 Long 档 / call 误用 Long 档 / ScaleLeft 出口翻回 / ScaleTop 出口翻回）⇒ **逐条红，失败数 0**，还原后正控绿。
+- **既有门全量重跑**：`check_host_form_props` / `check_form_draw_state` / `check_form_pseudo_table` / `check_scalemode_writers` / `check_uc_scale_units` / `check_host_pseudo_table` / `check_com_latebind_guard` / `check_manifest_coverage`（inputs=1342 / registered=1342）/ `check_vbp_fixture_census` / `check_static_sentinel_registration` / `check_rtl_embedded`（138 份 RCDATA 逐字节一致）⇒ 全绿。
+- **155 道门全扫**（`scripts\check_*.ps1` 一道道裸跑）：**3 道红**，**逐条确认与本刀无关**：
+  ① `check_form_icon_resources` —— 那是**要参数**的门（`Exe` / `Expect`，由 `run_tests.ps1` 的 vbp 分片带参调用）⇒ 裸跑必然报「missing mandatory parameters」，不是回归；
+  ② `check_iface_view_authority` —— 它读的是 **src/backend** 那张 `ifaceViewOfExpr` 消费者名册（多了 `cgen_expr_call_callee_member.inc`），而本刀**一个字没碰 src/backend**；
+  ③ `check_typelib_scale_sentinel` —— 那是一道**内存斜率**判据（类型库符号按模块重造？本机 4.31MB/模块 > 2.0），与型别刀无关。
+  ② ③ 用 **stash 基线对照**验过：在 **dev HEAD（不含本刀任何改动）** 上**逐字相同地红** ⇒ 既有红，非本刀引入。
+
+### 八、GA 读数
+
+- **dev push**：run **`48438567105`** = **23/23 全绿**。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1457 inputs=1342 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **CI 读的那一格（代码提交 `0792ffb4`）逐字不变**。
+- **PD 冒烟**：run **`48438740958`**（分支 `probe/pd-smoke-b735`，tip `8d187a44`，**不带**登记记号）= **success**；读数与 b733 基线逐行 diff ⇒ **基线读数不变**。
+
+### 九、口径与挂账
+
+**口径（别过度宣称）**
+
+- 本刀证明的是：**`ScaleLeft` / `ScaleTop` 的强类型与晚绑定两路都答 Single**（与 VB6 对齐），且**两路的值一致**（同一处权威 `vb6_UserScaleOf`）。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称。
+- GetProp 那一臂**没有运行期证据**（§六）—— 它是防御性的一臂。
+- 本机取证是**合成**场景（自制的夹具 + 自设的用户坐标系），**不是**在 PD 现场复现出来的。
+- 本刀**只改型别身份，不改值的精度**（内部截断原样留着）。
+
+**挂账（沿袭 + 新增）**
+
+- **新增（写侧）**：VB6 里这四枚是 **read/write Single**（可只改一个数），本仓**两路都写不了** ⇒ 要接写侧，得新写一个「只改一个数」的 setter（读出另外三个再调 `vb6_SetUserScale`）⇒ 会改**值**语义 ⇒ **另立一刀**。本刀已把 b733 / b734 那句不成立的「VB6 里是只读」**订正**在案。
+- **`.ctl` 设计期那一族仍是 Long**：`vb6_UC_ScaleWidthOf`（进程级全局 `vb6_UserControl_ScaleWidth`）与 `host_pseudo.hpp` 里 UserControl / PropertyPage 那两行（`Vb6Type::Long`）。翻它会改**生成码里的那一行文本** ⇒ **会动 emit manifest 的形状** ⇒ 须单独立刀并走 bless。
+- **分数精度**：VB6 的 `ScaleLeft` 在英寸档（`ScaleMode=2`）等情形下可以带小数；本仓那处截断（`(int32_t)uLeft`）原样留着 ⇒ 本刀只改型别，**不改值的精度**。**型别归型别，精度归精度**，两件事分开做、分开记。
+- b733 §九 记的 **`C3RTL_EMBEDDED_FILES` 缺口**（`vb6forms_draw.c` / `vb6forms_draw.h` 不在那份清单里 ⇒ 单独改它不触发重嵌）**仍未补**；本刀改的 5 个文件**都在**那份清单里 ⇒ 本刀无此隐患。
+- **PD 那一崩的机制**：仍未宣称。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
+- **沿用 b734 §九 的自查（机械化）**：宿主模型某一枚属性的**型别**要问两件事 —— ① **发码侧那一路的出口型别**是什么（决定 Variant 装箱落哪一档）；② **宿主模型这一臂**答哪一档。**两边必须同档**，而「同档」的判据**只能从出口派生**（抄名单的那一份迟早会漂）。本刀 R5 + R7 就是它的机械化形式。
 
 ---
 
