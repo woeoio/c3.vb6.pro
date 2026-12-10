@@ -908,7 +908,7 @@
                void**, 函数体里 `ObjPtr(Ctrl)` 发成 `vb6_ObjPtr((*Ctrl))`, 交 0 就成了
                解引用空指针 (实测 av read 0)。交 &(void*){0} 时 (*Ctrl) == NULL ⇒
                ObjPtr 答 0 ⇒ Invoke 的 `If pInterface <> 0&` 整段跳过。 */
-            argVal = isByRef ? "&(void*){0}" : "(void*)0";
+            argVal = isByRef ? "&(void*[1]){0}" : "(void*)0";
         }
         // 第一百零二刀 (§11.80): 首枚命中之前的实参（含命中那枚）逐枚提升成临时量，
         // 每枚求值前比一次序号 —— 真机 I1（gN=0）/ I2（gN=1）量的就是这个顺序。
