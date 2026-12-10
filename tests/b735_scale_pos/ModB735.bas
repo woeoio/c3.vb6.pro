@@ -11,10 +11,12 @@ Option Explicit
 '   同一个窗体属性有**两个门**: 接收者类型已知走 GetProp 站、As Object 走 Call 站 ——
 '   两边都得答 (b733 那 5 枚与 b734 那 2 枚都已接上, 本刀只改两边的**档位**)。
 '
-'   写侧**不接**: 本仓 RTL 对这四枚只有**读**出口 (坐标系是四个数一整套, 唯一那个写
-'   入口是 `Scale` 方法 ⇒ vb6_Form_Scale → vb6_SetUserScale) ⇒ 强类型与晚绑定**两路
+'   写侧**不接**: 本仓 RTL 对这四枚只有**读**出口 (唯一那个写入口是 Scale 方法 ⇒
+'   vb6_Form_Scale → vb6_SetUserScale, 一次性把四个数一起设) ⇒ 强类型与晚绑定**两路
 '   都写不了** ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路 (报一次 MEMBER_MISS)。
-'   (VB6 里这四枚是 read/write Single ⇒ 本仓与 VB6 在**写侧**仍有差 ⇒ 另立一刀。)
+'   (VB6 里这四枚是 read/write Single —— **一手实测**: 真 VB6 6.00.9782 编译探针里
+'   四枚全部编译期通过、运行期 Err.Number=0、且各自只动自己那一枚 ⇒ 本仓与 VB6 在
+'   **写侧**仍有差 ⇒ 另立一刀。底稿见 ai/VB6_SCALE_PROBE.md。)
 
 ' ① 晚绑定读 (接收者声明成 `As Form` 但装在**变量**里 ⇒ 走 COM marker)。
 '   **这一门是 Call 臂, 不是 GetProp 臂**: 本机实测 (把宿主模型的 Call 臂那一档改回 Long

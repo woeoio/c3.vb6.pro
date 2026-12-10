@@ -28,6 +28,9 @@ Option Explicit
 '   于是 ScaleLeft / ScaleTop 的真值是 **10 / 20** (原点 = 起点, 见 vb6_Form_Scale:
 '   `Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1) —— 不是「恒 0」
 '   那种测不出差别的读数 (倒推出来的原点恒 0 正是那一味)。
+'   (注: 真 VB6 **不接受** Me.Scale 10, 20, 100, 100 这个写法 —— 编译期语法错误; 只认
+'    Me.Scale (10, 20)-(100, 100)。本夹具用的这一种**C3 收**, 且两边值一致 (10/20/90/80)
+'    ⇒ 这是 C3 比 VB6 宽松的一处分叉, 已记进 ai/VB6_SCALE_PROBE.md 的「分叉 ①」。)
 '
 '   本夹具钉两件东西, 缺一不可:
 '   ① **型别**: `TypeName(v)` 必须答 **Single** —— VB6 里 ScaleLeft / ScaleTop 是 Single。
@@ -38,10 +41,12 @@ Option Explicit
 '   ② **值**: 强类型那一路 (`Me.ScaleLeft`) 与晚绑定那一路 (局部变量 / As Form / As Object)
 '      必须给出**同一个数** —— 同一个事实一个答复 (b733 §四 同一族的纪律)。
 '
-'   写侧钉**边界**: 本仓 RTL 对这四枚只有**读**出口 —— 写进去的那一个数得连另外三个一起
-'   设 (坐标系是四个数一整套), 而 `Scale` 方法是唯一那个写入口 (vb6forms_draw.c 的
-'   vb6_Form_Scale → vb6_SetUserScale) ⇒ **强类型与晚绑定两路都写不了** ⇒ 晚绑定写落
-'   宿主模型那条「认不得就静默忽略」的路 (stderr 一次 MEMBER_MISS) ⇒ 写完读回仍是 10 / 20。
+'   写侧钉**边界**: 本仓 RTL 对这四枚只有**读**出口 —— 唯一那个写入口是 Scale 方法
+'   (vb6forms_draw.c 的 vb6_Form_Scale → vb6_SetUserScale, 一次性把四个数一起设)
+'   ⇒ **强类型与晚绑定两路都写不了** ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路
+'   (stderr 一次 MEMBER_MISS) ⇒ 写完读回仍是 10 / 20。
+'   (VB6 里这四枚是 read/write Single 且**互相独立** —— 一手实测, 见 ai/VB6_SCALE_PROBE.md;
+'    本仓写不了它们的理由是「只有读出口」, **不是**「必须一整套设」。)
 '
 '   Timer 那一下把各路读 + 写侧读回依次跑完, 最后 Unload ⇒ 进程干净退出 (退出码 0)。
 '   改前 (b735 之前): 两路 TypeName 都答 "Long" (值都是 10 / 20 —— 值本来就在同一处权威)。
