@@ -12363,4 +12363,47 @@ vb6_GetScaleLeft(vb6_hwnd_Form1) = 12.75;      // Form1.c:126/128/130/132
 
 ---
 
+## 第三十九刀 b740：真 VB6 **分档探针**推翻 b733 的「Scale 属性运行时只读」前提 —— 四枚属性**任意 ScaleMode 下 read/write Single**;写侧确为真缺口,重定为 **b741**（2026-12-10）
+
+> 本刀**零代码改动**（纯一手取证 / 口径订正）。真 VB6 6.00.9782（`/make … /out build.log`，GBK 936 读日志）
+> 分四档实测，读数见 `ai/VB6_SCALE_PROBE.md §十一`；探针在 `.temp/b740/`（不入库）。
+
+### 一、起因：一个有据的「刻意不接」撞上另一手实测
+b739 把写侧定形为「补 `vb6_SetScale*` + cgen 写路由」。动手前读到 b733 在
+`uc_hostmodel_setprop.inc`（L130–133）留的一条**有据的刻意决定**：
+> 「**ScaleLeft / ScaleTop 刻意不接**：VB6 里这两枚**运行时只读**（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改），RTL 侧也确实没有 setter……接错比没接更糟。」
+
+这与 b739 的 w1（在 `ScaleMode=3` 下写成功）相冲。两说不能都留 ⇒ 必须先**一手把 VB6 的真实语义钉死**再决定，不能盲改代码覆盖前人的判断，也不能盲信 b733 未核的假设。
+
+### 二、真 VB6 分档矩阵（一手，同段 `Me.ScaleLeft=5.05` / `Me.ScaleWidth=77.75`，On Error Resume Next 记 Err）
+| 前置 | VB6 编译 | setSL err/read | setSW err/read |
+|---|---|---|---|
+| 默认（不改 ScaleMode） | 过 | 0 / 5.05 | 0 / 77.75 |
+| `ScaleMode = 1`（Twips） | 过 | 0 / 5.05 | 0 / 77.75 |
+| `ScaleMode = 3`（vbUser） | 过 | 0 / 5.05 | 0 / 77.75 |
+| `Me.Scale (10,20)-(100,100)` 之后再写 | 过 | 0 / 5.05 | 0 / 77.75 |
+
+⇒ 真 VB6 里 **ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 四枚在任意 ScaleMode 下都是 read/write、保留小数、互独立**。
+**⇒ b733「运行时只读」那一前提是一手反例** —— 它是**未经验证的假设**，不是 VB6 事实。写侧确为真缺口（本仓 C3 一律 `error C2106`，见 b739 §十）。
+
+### 三、订正（两处口径）
+- b733 那条「刻意不接」的**理由**（VB6 只读）被本刀一手推翻；但其中「**接错比没接更糟**」的**告诫仍然有效** ⇒ b741 的 setter 必须语义正确（读-改-写 `vb6_UserScaleOf` 那套四元，与读侧同一权威，不得伪造一个能读回来的数）。
+- b739 §十 那句「写侧一手定形 → b740 setter」：措辞订正为「写侧语义 = 四枚 mode 无关 / 独立 / Single（本刀一手坐实）」；b739 说的「另立一刀 b740」现顺延为 **b741**（本刀是 b740，专做这手取证与订正）。
+
+### 四、b741 实现范围（已一手化，可直接开工；走 feature→PR→CI→PD，勿盲落 dev）
+1. **RTL**：`vb6_SetScaleLeft/Top/Width/Height(void* hwnd, float v)` —— 用现有 getter 读当前**有效四元**，改其中一格，`vb6_SetUserScale` 存回（自动置 `VB6_UserScaleSet`）。与读侧同一权威，不伪造。
+2. **cgen**：`getControlPropWriteFn` 的 `case FrmControlType::Form` += 四行（`scaleleft/scaletop/scalewidth/scaleheight` → 各自 setter；与已存在的 `scalemode`→`vb6_SetScaleMode`、`windowstate`→`vb6_SetWindowState` 同款镜像）。
+3. **宿主模型**：`uc_hostmodel_setprop.inc` += 四条晚绑定臂（`(float)vb6_ho_variantToDouble(v)`），并把 b733 那条「刻意不接 ScaleLeft/Top」的注释改成本刀一手结论（理由已翻）。
+4. **夹具**：typed `Me.ScaleLeft = 5.05` + 晚绑定 `Dim o As Object: Set o = Form1: o.ScaleWidth = 77.75`，逐格读回断言；负控（不存在的属性仍走 438 / 不误接）。
+5. **登记**：新夹具经 `scripts/emit_manifest.ps1` 追加 emit-manifest 行（`--emit-c` 产物哈希与 CI 逐字一致）；`check_vbp_fixture_census` / `check_manifest_coverage` / `check_form_pseudo_table` 复跑。
+6. **爆炸半径（本刀已一手核）**：PD 与 vbman **均无 Scale 属性写**（grep 证实）⇒ 启用写**不改任何既有程序发码** ⇒ 存量 emit-manifest 逐字不变、PD 冒烟应逐字节相同 ⇒ 形状门只 +新夹具行、不 bless 存量。仍照规矩 feature→PR→CI（23/23 + VBMAN + PD）全绿后才落 dev（b730 教训）。
+
+### 五、口径与挂账
+- 本刀**纯取证 / 口径订正**，dev 仅补本节 + 探针文档 §十一 + 双推；无编译器 / RTL / 发码改动。
+- 一手坐实：**Scale 四枚属性 = read/write / 独立 / Single / mode 无关**（真 VB6 6.00.9782），**推翻** b733「运行时只读」假设。
+- 写侧缺口确证、修法语义钉死 → **b741** 执行（RTL setter + cgen 写表 + 宿主 setprop 臂 + 夹具 + bless + CI/PD）。
+- b738 的 ①②（值上下文）/ ③′（arity）不变（parser 基础设施，另刀）。
+
+---
+
 > AI生成

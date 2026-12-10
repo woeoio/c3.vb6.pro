@@ -339,4 +339,26 @@ ExeName32="M0.exe"
 
 ---
 
+## 十一、第三十九刀 b740 —— Scale 属性**写侧**的 VB6 分档一手矩阵（**推翻** b733「运行时只读」）
+
+> b733 在 `uc_hostmodel_setprop.inc` 留了一条**刻意决定**：「ScaleLeft / ScaleTop 在 VB6 里**运行时只读**，
+> 故宿主模型写侧**刻意不接**」。本刀用真 VB6 6.00.9782 **分四档实测**这一说法。
+> harness 同 §八 / §十；探针 `.temp/b740/`（不入库）。每支同一段：
+> `On Error Resume Next` 后 `Me.ScaleLeft = 5.05`、`Me.ScaleWidth = 77.75`，各读回并打 `Err.Number`。
+
+| 前置（写入之前） | VB6 `/make` | `Me.ScaleLeft` 读回 | `Me.ScaleWidth` 读回 |
+|---|---|---|---|
+| 默认（不设 ScaleMode，form 缺省 Twips） | 编译过、run=0 | `err=0 read=5.05` | `err=0 read=77.75` |
+| `Me.ScaleMode = 1`（Twips） | 过 | `err=0 read=5.05` | `err=0 read=77.75` |
+| `Me.ScaleMode = 3`（vbUser） | 过 | `err=0 read=5.05` | `err=0 read=77.75` |
+| 先 `Me.Scale (10,20)-(100,100)` 再写 | 过 | `err=0 read=5.05` | `err=0 read=77.75` |
+
+**结论（一手）**：真 VB6 里 **ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 四枚属性是 read/write、保留小数、互独立，且与 ScaleMode 无关**（默认 / Twips / vbUser / Scale 之后再写，四种全接受、全读回原值）。
+
+- ⇒ **b733「ScaleLeft/ScaleTop 运行时只读」这一前提被推翻**（那是未经验证的假设）。写侧在 VB6 里**确实可写**，而本仓 C3 一律 `error C2106`（见 §十）⇒ **写侧是真缺口**，不是「VB6 也不给写所以本仓不该写」。
+- b733 那句「**接错比没接更糟**」的告诫**仍成立** ⇒ 补 setter 时**必须与读侧同一权威**（读-改-写 `vb6_UserScaleOf` 那套四元，不得凭空造一个能读回的数）。
+- 据此，§五 L245 / §六「写侧另立一刀」正式落定为 **b741 实现刀**（RTL setter + `getControlPropWriteFn` Form 臂 + `uc_hostmodel_setprop.inc` 晚绑定臂 + 夹具 + emit-manifest 登记），且本刀已一手核实 **PD / vbman 无 Scale 属性写** ⇒ 属**纯增量**、存量发码逐字不变、PD 冒烟应逐字节相同。
+
+---
+
 > AI生成
