@@ -12451,7 +12451,7 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
-## 第四十一刀 b742（立案 · 一手锚定，未改代码）：`Scale` 值上下文 —— 真 VB6 定死目标错误;实现需 parser「值上下文」旗标(b737 只有语句位),blast radius 大 → 另作专刀（2026-12-10）
+## 第四十一刀 b742（一手锚定 + 已实现落地 PR#42）：`Scale` 值上下文 —— parser 线程 `inValueContext_` + 值位 `Me.Scale` 报 VB2001, 真 VB6 一手定死目标错误, 语句位不误伤, 已合并 dev `0e8f59ed`（2026-12-10）
 
 > 本轮两件事:(1)**清理**所有陈旧 `probe/pd-smoke-*` 分支(本地 37 / github 37 / origin 19 全删,`probe/photodemon-emit` 保留;dev 三方仍 `38f054c7`,14 个本地 worktree 一并撤);(2)用真 VB6 **一手锚定** b742 的目标行为。**未改编译器 / RTL。**
 
@@ -12480,8 +12480,19 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **门**：扩 `check_scale_call_syntax.ps1` 或新 `check_scale_value_context.ps1`(K 规则 + 逐枚有牙负控)。
 - 关联:③′ 调用点 arity 是**相邻但不同**的一族（`Call Me.Scale` 零实参该报必选参数 —— 与本刀值位判据不同源）,各立各刀,勿混。
 
-### 四、挂账不变
-- ①②（本 b742 立案）；③′ arity；`.ctl` 设计期 Long（bless）；`line` 同族逗号尾参；x86 SEH 链读数；PD 崩机制未宣称。
+### 四、挂账
+- ~~①②（Scale 值上下文）~~ **本刀已实现落地（见 §五）**；仍挂：③′ arity；`.ctl` 设计期 Long（bless）；`line` 同族逗号尾参；x86 SEH 链读数；PD 崩机制未宣称。
+
+### 五、实现落地（本轮完成，PR #42 → 已合并进 dev `0e8f59ed`）
+- **改法**（`parser.hpp` + `parser_expr_postfix.cpp` + `parser_stmt_assign.cpp`）：
+  1. 新 `inValueContext_` 计数 + `parseValueExpression()` 包装；把**赋值 RHS / Set·Let value / 复合赋值 value（`buildCompoundAssignValue`）/ 无括号调用·`Debug.Print`/Assert 实参**这几处产出值的 `parseExpression` 换成 `parseValueExpression`。
+  2. postfix `MemberAccessExpr` 建点（`parser_expr_postfix.cpp` 的 `.` 分支）：`inValueContext_>0 && canvasVerbRejectsCommaArgs(canvasVerbLower(memberName))` → 报 **VB2001「'X' is a VB6 method that cannot be used as a value」**。名单仍只问那张表（单一主人，不写死 `"scale"`）。
+- **门**：`check_scale_call_syntax` K1 由「canvasVerbRejectsCommaArgs 恰好 1」放宽为「恰好 2」（逗号形判 + 值位判，同表）——合法的第二判点。
+- **验证**：本机 **clean 全量重编 C3.exe**；4 值位反例逐枚编译失败并带 VB2001；3 合法语句形（`Me.Scale (..)-(..)` / `Me.Scale` / `Call Me.Scale(..)`）编译通过（不误伤）；`r_scalewidth`/正常代码基线对照确认非回归。**全 156 道门**：仅 2 个 b737/b741 已记的环境性已知红（`check_form_icon_resources` 要参数、`check_iface_view_authority` PS7 排序）。
+- **CI（PR #42）= 23/23 全绿**：首轮形状门红（新夹具未登记）→ 取 CI `emit-manifest` 工件 `rebless -Bless` 追加 4 行（`inputs=registered=1356`、两集合相等、存量发码变 0）→ 重跑全绿 → 合并。
+- 4 反向夹具 `tests/b742_sv_{bare,point,plus,print}` + run_tests `Test-VbpFail` 登记（各针「cannot be used as a value」）。
+- **PD**：b742 只**新增拒绝**、不改任何既有合法发码（形状门 23/23 绿 = 全部既有输入发码逐字不变）；PD 源码无值位 `Scale`（有则 VB6 早编不过）⇒ PD 发码/exe 不变。PD 冒烟为补档性质，可择机重跑。
+- 提交链（分支→合并）：`2ed68a95` fix → `864b669b` bless → `0e8f59ed` Merge #42。
 
 ---
 
