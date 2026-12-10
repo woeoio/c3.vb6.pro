@@ -28,3 +28,22 @@ exit = 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN / fastfail)   // 崩！
 `c3_build.ps1 -Vbp probe.vbp`（x64）→ 跑出的 exe 看 stdout/stderr。
 
 保留此探针供后续一刀直接复用；勿只补 Parent 不补方法派发，那会把"静默容错"变成崩。
+## 进一步定位（b753 探针, 2026-12-10）
+把调用拆到最内层再试: `Set u = Pfrm.Out1`（u 是 UC 实例, TypeName=OuterC），随后
+`Set cc = u.cmd1`（取该 UC 的子控件）→ 直接 **`C3_HOST_438 site=GetProp name="cmd1"
+cls=VB6_UserControlHost`** 未处理崩溃。⇒ 根问题比"Extender.Parent 映射"更深一层：
+
+**`VB6_UserControlHost` 根本不经晚绑定 IDispatch 暴露 UC 的自有成员**（既不含子控件
+属性 `cmd1`，也因此 `IsChildInControlArray` 那条 OwnMethodCall 拿不到正确接收者）。
+`vb6_UC_OwnMethodCall`（`uc_host.c:832`，经 `uc_hostmodel_call.inc:131` 接入）本身逻辑完备
+（按 instance/hwnd 找 rec、按名匹配 desc->methods、Optional 补位都在），问题在**接收者对象
+形态**：PD 里 `UserControl.Extender.Parent` 内联发码直给容器对象（方法表在），而晚绑定
+Extender→容器这条路要么返 Empty（现状），要么被强塞成 VB6_UserControlHost HWND/rp->me
+后 OwnMethodCall 认不出方法 → 438 → 再叠一条 0xC0000409 fastfail。
+
+## 这不是"小步能安全落"的洞
+要正确修，需要设计 **VB6_UserControlHost（以及 UC 实例经晚绑定）如何把 authored
+members（子控件属性 + Public Function/Property/Sub）经 IDispatch::Invoke 的
+PROPGET/SET/METHOD 全量暴露**，并先复现/根除那条 fastfail（内存安全）。这动到 UC 宿主对象
+模型的晚绑定核心，回归面横跨所有晚绑定碰 UC 的工程（PD 大量如此）。⇒ 定为**需要专门设计
++ 分多轮验证的中大型一刀**，不适合在本轮继续盲试。本探针 + 本文即其起点。
