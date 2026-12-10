@@ -18,3 +18,4 @@ pd_qualproc\qualproc.vbp                        # 刻意不列: 判据在 Test-C
 pd_udtelem_clsfld\udtelem.vbp                   # 刻意不列: 同上 (UDT 元素成员形的 codegen 钉子)
 photodemon\PhotoDemon.vbp                       # 别处已覆盖: CI 的 PhotoDemon x86 full build / emit probe 两条 workflow (账 §0 连带入库那批)
 
+ComCtlsDemo\ComCtlsDemo.vbp                 # 刻意不编(build 门禁待修): 重型 35-UC 语料, cl 现报 C2197(vb6_CoolBar_prop_set_FBandPicture 实参过多)/C2172(vb6_ComPackVB6InstanceBorrowed 参数非指针)+ OLEGuids.tlb 未注册致多枚 Implements VB3044 + VB3001 Extender/Count; 已登记 emit-manifest 形状(GA 每次校验发码)作跟踪, 修好那两条 codegen 后升为 run_tests Test-VbpBuild 硬门禁
