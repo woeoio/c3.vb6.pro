@@ -12549,4 +12549,15 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十四刀 b745（一手取证·已落 PR#43）—— x86 fs:[0] SEH 注册链只读走查,补 b724/b738 记的「x86 SEH 链读数仍欠」;纯诊断、env 关零影响、行为可证不变。已合入 dev `ee649dde`（2026-12-10，三路同步 local=github=origin）。
+
+- **落点**:`src/rtl/core/vb6rtl/vb6rtl.c` 的 `vb6_err_trace_raise` 末尾(既有 st[] 线性扫描之后、`fflush(stderr)` 之前)新增一段 `#if defined(_M_IX86)` 的 SEH 注册链走查。沿 `NtTib.ExceptionList`(fs:[0],经 `__readfsdword(0)`)走单链表,每格打 `prev`/`handler`(`handler` 落本 exe 则打 RVA 供符号化)+ `seh_chain_len`。净 diff **+33 −0**(纯插入)。
+- **安全边界**:①整段已在 `C3_ERR_TRACE` 门内——env 不开 ⇒ 函数 L1718 提前 `return`,一行不出、对生产/PD 零影响,故**可证为 no-op**;②`__try` 只护住读可疑内存(与同文件既有 trace 读 jb/landing 同口径),**不在 `longjmp` 那一跳的基础上新增任何 SEH 作用域**;③不新增 VEH、不改控制流;④有界(≤48)+ 到头/走飞保护(`prev==0/0xFFFFFFFF/<=rec` 即停);⑤x64 是表式 SEH、无运行期链,故 `#ifdef _M_IX86` 不编。
+- **验证**:CI `Build C3.exe`(双架)⇒ x86 分支编译通过(`__readfsdword` 依赖的 `<intrin.h>` 已在头部包含);`Emit manifest`(形状 oracle)green——RTL 内嵌诊断不改用户 emit;全 23 门(vbp/asm/gui/syntax 全量 On Error 回归)绿;本地 156 门仅余基线 2 个环境红(`check_form_icon_resources`/`check_iface_view_authority`,与改动无关)。
+- **未跑 PD 的理由**:本刀不改行为(env 关时提前 return ⇒ PD 逐字一致由构造保证),且 CI 双架全量回归已绿;与 b741/b742 不同(那两刀改行为故跑 PD)。如仍需 belt-and-suspenders 可另起 probe 分支跑 `pd_smoke.yml`。
+- **踩坑留痕**:首版 edit 误把 trace_raise 两个收尾 `}` 与 `void vb6_ErrRaise(...) {` 签名一并删除(newString 漏补尾部上下文)。C3.exe 仍"建得过"——因 vb6rtl.c 是**内嵌资源**、建 C3.exe 时不编译它;但 `check_float_to_int_round`(S18 抓 vb6_ErrRaise 体)+ 3 个结构门立刻红,补回原 `}`/`}`/签名后转绿、diff 归零到 +33。教训:**内嵌 RTL 的源码级门是这类"编译期看不见、运行期才炸"改动的第一道闸**。
+- **下一刀候选/见底**:干净可落的行为刀见底;x86 SEH 链读数已补,取证侧剩 **PD 崩机制未拆透**、**COM 泵跨进程语义**——二者均需真实 PD/多进程现场,非单机构建可推。若要继续单机可做的,只剩把本 fs:[0] 链读数接进 `check_com_server_error_frame`/errframe 账本做**静态形状锚**(防后续回归),属守成非新证。
+
+---
+
 > AI生成
