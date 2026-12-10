@@ -12661,4 +12661,14 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第五十二刀 b754（取证·深入一层，仍未盲落）—— 把 `IsChildInControlArray` 的修复拆层验证:②已工作、①可解、但撞出**第三层 UC 宿主对象双 HWND 身份不一致**（含 fastfail 崩），故回滚零代码（dev tip `b59f61a8` 未动）。
+
+- **②证毕**（TEST A 探针）:`Set u=Me.Out1: u.EchoNum(41)`→42、`u.TouchIt`→跑,ERR=0 ⇒ UC authored 方法经 `vb6_UC_OwnMethodCall` 晚绑定**本就正常**。438 不在派发器,在接收者。
+- **①方向对**（`vb6_UC_ExtenderParentObject`,注入 `C3_UCP_TRACE`）:父链 HWND 与 `rec->hwnd` **相等**、findByHwnd 命中、Parent 解到 OuterC 实例(`TYPE=OuterC`)。b753 猜的候选(A)"HWND 不符"被**证伪**。
+- **第三层(真拦路虎)**:`par.IsChildInControlArray(Ctl)` 仍 `C3_HOST_438 site=Call obj=0x18B0650 cls=VB6_UserControlHost`,而 `0x18B0650 ≠ rec->hwnd(0x7E0596) ≠ rp->me`。⇒ **一个 UC 实例有两个 HWND**:登记在 `vb6_ucRecs[].hwnd`(父链/几何用) vs 对象 `.hWnd`(方法派发把实例解成它,0x18B0650);后者不在 rec 表→OwnMethodCall 找不回→438→`0xC0000409` fastfail(内存安全)。
+- **为何回滚**:让 `Extender.Parent` 返回容器实例后,方法派发落到"第二个 HWND",命中不到 rec 且触发 fastfail —— 把 PD 原来的"静默容错 miss"变成**崩**。违 b730,整体回滚,dev 零改动。
+- **下一步(专门重构一刀的正解)**:先厘清 UC 实例在"对象身份 ↔ 两个 HWND"上**哪个是唯一权威**（`findByHwnd`/方法派发/父链应统一认一个）,再让 `Extender.Parent` 的返回值与之对齐;并先隔离那条 fastfail。探针 `ai/probes/uc_extender_parent/` + README 三轮定位链即起点。
+
+---
+
 > AI生成
