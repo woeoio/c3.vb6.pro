@@ -12560,4 +12560,16 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十五刀 b746（守成·已落 PR#44）—— x86 `fs:[0]` SEH 注册链读数的**源码级锚门**;纯测试基础设施、不改编译器/RTL/emit。已合入 dev `4c7cc1a8`（2026-12-10，三路同步 local=github=origin）。
+
+- **动机**:b745 的 x86 SEH 链读数住在**内嵌 RTL 源码**(`vb6rtl.c`)里——建 C3.exe 时不编译它(只在夹具编译内嵌 RTL 时才编),所以一段"编译期看不见"的误删/改错**不会让 C3.exe 变红**,双架 CI 之外的路径也会放过。本刀把「这段还在、仍 x86 门控、仍在 `C3_ERR_TRACE` 早退守卫之后、仍读 fs:[0]、仍留在 `vb6_err_trace_raise` 体内」钉成一句可判红的静态源码门。
+- **落点**:新增 `scripts/check_x86_err_seh_chain.ps1`(UTF-8 BOM、`#` 头,R1..R4)+ 在 `tests/run_tests.ps1` 注册 `Test-X86ErrSehChain`(静态分片调用行)。**零改动**编译器/RTL/emit ⇒ 形状 oracle 首轮即绿、无 bless、无新夹具。
+- **判据**:R1 `__readfsdword(0)` + `seh_chain_len` 锚点在;R2 被 `#if defined(_M_IX86)`…`#endif` 包住(**行首锚定**只认真预处理器指令);R3 读数位于 `C3_ERR_TRACE … <= 0) return` 早退守卫之后(env 关可证 no-op);R4 整段留在 `trace_raise` 函数体内(函数首行→列零 `}` 边界)。
+- **自证有效**:对「删读数 / 去 x86 门控 / 去 #endif / 破坏 env 守卫」4 种篡改**各自精确判红**。修正了一处真 bug:首版 x86 门控判定用 `#\s*(if…_M_IX86|ifdef…)` 未锚行首,被 b745 注释里的字面 `#ifdef _M_IX86`(`故 #ifdef _M_IX86。`)蒙混——改 `^\s*#` 后 `ix86#` 落点从注释(相对117)纠正到真指令(相对118=行1836)。
+- **验证**:两枚元门 `static_sentinel_registration`(157 哨兵全登记)/ `test_helper_integrity`(H1..H7, 221 函数)绿;本地全量 157 门仅余基线 2 环境红;CI 23/23 首轮全绿(双架 + 形状 oracle 无 bless)。
+- **主目录红留痕**:主工作目录 `.build\C3.exe` 停在 b745 前 ⇒ `check_rtl_embedded`(盘 vs 内嵌逐字比对)/ `check_typelib_scale_sentinel`(跑该 exe)在**主目录**红;worktree 全新构建后二者转绿 ⇒ 属陈旧二进制,非本刀。**教训重申**:exe 相关门的权威结论要在**全新 worktree 构建**里下,主目录 `.build` 会滞留旧 RTL。
+- **下一刀候选/见底**:干净可落的行为刀见底;b746 把 b745 读数纳入静态形状锚,raise 路径取证侧已自持。剩 **PD 崩机制未拆透**、**COM 泵跨进程语义**——均需真实 PD/多进程现场,非单机构建可推,不宜无人值守下盲改。
+
+---
+
 > AI生成
