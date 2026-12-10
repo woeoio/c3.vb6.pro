@@ -16,7 +16,10 @@ Option Explicit
 '   都写不了** ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路 (报一次 MEMBER_MISS)。
 '   (VB6 里这四枚是 read/write Single ⇒ 本仓与 VB6 在**写侧**仍有差 ⇒ 另立一刀。)
 
-' ① GetProp 站: 接收者声明成 `As Form` 但装在**变量**里 ⇒ 走 COM marker。
+' ① 晚绑定读 (接收者声明成 `As Form` 但装在**变量**里 ⇒ 走 COM marker)。
+'   **这一门是 Call 臂, 不是 GetProp 臂**: 本机实测 (把宿主模型的 Call 臂那一档改回 Long
+'   重编一档 ⇒ 本形状的读数立刻变 Long) ⇒ 三条晚绑定读都走 Call 臂 (强类型那一路不走宿主
+'   模型, 它走发码侧那枚直调)。同一个事实两个答复的族纪律要求两门同档 ⇒ 本刀两门都改了。
 Public Sub ProbeGet(ByVal f As Form)
     Dim v As Variant
     Debug.Print "B735-GET-START"
