@@ -317,4 +317,26 @@ ExeName32="M0.exe"
 
 ---
 
+## 十、第三十八刀 b739 一手对读 —— 写侧 ground truth + 分叉③（小数精度）现状复核
+
+> harness 与 §八 同源，代码逐字相同，两侧各跑一遍：
+> VB6 侧 `.temp/b739/vbprobe.ps1`（`VB6.EXE /make … /out build.log`，GBK 936 读日志）；
+> C3 侧 `.temp/b739/c3probe.ps1`（现有 `C3.exe`，`scripts/c3_build.ps1`，跑 `<Name>.exe` 读 `Print #` 文本）。
+
+- **VB6 `w1_write_each`**（先 `Me.ScaleMode = 3`，再逐枚写、逐枚读回）：
+  `SL=12.75 ; ST=-3.5 ; SW=200.25 ; SH=100.5`
+  ⇒ 一手坐实：四枚属性 **各自可写、互相独立、保留小数**（§六 那句「写侧另立一刀」的 VB6 侧读数，以前是二手推断）。
+- **VB6 `dec_method`**（`Me.Scale (10.5, 20.25)-(110.75, 120.5)`）：
+  `SL=10.5 ; ST=20.25 ; SW=100.25 ; SH=100.25`（`SW=110.75-10.5`、`SH=120.5-20.25`）。
+- **C3 `dec_method`（同段代码）**：`SL=10.5 ; ST=20.25 ; SW=100.25 ; SH=100.25`
+  ⇒ **与真 VB6 逐字一致**。**订正**：§五 L242 / §六 分叉③ 那条「`Scale` 小数被 C3 截断（10/20）」**已陈旧** —— b736 起本仓**已保留小数**，此格现判「一致 ✓」（本文按 b739 一手实测订正；§六 分叉③ 视作**已收口**）。
+- **C3 `w1_write_each`（写侧）**：**编译失败** —— 发码 `Form1.c` 把 `Me.ScaleLeft = 12.75` 发成
+  `vb6_GetScaleLeft(vb6_hwnd_Form1) = 12.75;`（给函数返回值赋值），报
+  `error C2106: '=': left operand must be l-value`（ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight 各一条）。
+  ⇒ 写侧缺的是**「`vb6_SetScale*` setter + cgen 把宿主模型属性写路由到 setter 调用」**，
+  而**「给 getter 返回值赋值」的发码本身就是 bug**（不只是 Scale，任何被当成 read-only getter 又允许写目标的宿主成员都会 C2106）。
+  这是**改发码形状**的活 ⇒ 触发形状门（emit-manifest）登记、须走 CI 23/23 + PD 冒烟 ⇒ **另立一刀 b740**（**不要当纯 RTL 顺手做**，那是 b730 的坑）。
+
+---
+
 > AI生成
