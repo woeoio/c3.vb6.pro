@@ -1,0 +1,34 @@
+# RTL 预编 obj 内嵌 —— 实施蓝图（b759 专刀，待实现）
+
+目标：冷构建不再现编 96 枚 RTL .c（实测 `cl:rest 30s`），改为链接**随 C3.exe 内嵌的预编 RTL .lib**。warm 已由 objcache 到 ~2s，本刀专治冷路径。
+
+## RTL 源清单（= rest 批里可整体前编的固定部分）
+`src/driver/driver_link.cpp:30 addFormsSources()` 显式列（约 96 枚）：
+- vb6forms*.c、ax_*.c、uc_*.c、vb6rtl*.c、vb6com*.c、vb6_di_*_stubs.c、vb6comserver*.c。
+- 这些都随 `c3rtl.rc`（176 RCDATA，含 .c 与 .h）内嵌、`driver_compile.cpp:872 unpack-rtl` 解到 `rtlDir`、再 push 进 `sourceFiles`。
+
+## 要改的四处
+1. **C3.exe 构建期预编 RTL → per-arch .lib**
+   - 新增 CMake 步骤（或 `scripts/build_rtl_libs.ps1`，纳入 c3build）：对上面清单跑 `cl /c <flags> *.c` + `lib /OUT:c3rtl_<arch>.lib *.obj`，**x86 与 x64 各一份**。
+   - flags 必须与项目 rest 批逐字一致：`/Od /std:c11 /DUNICODE /D_UNICODE /utf-8 /D_CRT_SECURE_NO_WARNINGS /W3 /D_WIN32_IE=0x0600 /Gy` + runtime：x86 `/MT`（`C3_DEBUG_CRT` 时 `/MTd /D_DEBUG`）、`/I<rtl 头目录>`。
+   - 产物 `c3rtl_x86.lib` / `c3rtl_x64.lib` / `c3rtl_x86d.lib`(debug-CRT 变体) 作 RCDATA 加进 `c3rtl.rc`（或旁置资源 id）。
+2. **driver：命中时链接预编 lib、不再现编 RTL .c**
+   - `addFormsSources` 改为：若存在匹配 arch+CRT 的内嵌 RTL lib → 抽出到 objDir → `msvcOpts.extraLibs/lib 输入` 加上它，且**不再** push RTL .c 到 sourceFiles（只保留 driver 自产 .c 进 rest）。
+   - 仍要 unpack RTL **.h**（driver/user .c 依赖）；只省 .c 编译。
+   - 无匹配 lib（如罕见 CRT 组合）→ 回退现有"现编 RTL .c"路（保证不破）。
+3. **版本一致性**：RTL .c 源哈希必须与内嵌 .lib 对应的源一致，否则 lib 过期。
+   - 扩 `check_rtl_embedded.ps1`：除现有"磁盘 RTL .c == C3.exe 内嵌 .c"外，加"c3rtl_<arch>.lib 内对象 == 用当前 RTL 源在 CI flag 下重编的 obj"（或至少记录 lib 内嵌的 RTL 源哈希，构建时校验）。
+4. **链接序/符号**：预编 RTL lib 与 `vb6rtl_bcl.lib`、driver .c obj、用户 .obj 的先后与去重（`/DEFAULTLIB` 或显式列 .lib，避免 LNK2005 重复/LNK2019 缺符号）。
+
+## 正确性门（必须全过才落）
+- **产物逐字不变**：选代表性工程（含 PD、ComCtls、ucSegmented、一个 DLL/OCX、一个用 debug-CRT 的）在 x86+x64 上，比对"本改法产出的 .c/.obj/最终 exe" 与现路**逐字节一致**（`--emit-c` 比对 + `certutil -hashfile` 对 exe）。任何差异 = PCH/flag/链接序 不一致，停。
+- **冷建计时**：`C3_TIMING` 前后对 `cl:rest`（应从 ~30s → 秒级）。
+- 全 `check_*` 门 + CI 23/23（gui continue-on-error，红先看总结论/重跑，b757 教训）。
+
+## 风险与分步
+- 最大风险：flag/链接序 差异导致产物不同 → 用"逐字比对"当硬闸，先在一两个小工程验证再推广。
+- 分步 PR：①先加 CMake 预编 + 内嵌 lib（不改 driver，仅证明 lib 与现编 obj 逐字同）→ ②driver 条件链接（小工程验证产物一致）→ ③扩 check_rtl_embedded → ④全量 + CI + PD/ComCtls 回归。
+- 每步都可回退（driver 无匹配 lib 即回退现编），不破坏现有正确性。
+
+## 现状（本会话）
+已核查：RTL-PCH 死路（异构 include）；本 embed-lib 方案是唯一大收益项。上面是可直接开工的蓝图。**尚未动手改代码**（此改动正确性底线极高，宜在专注、可充分回归的环境落地，勿仓促半成）。
