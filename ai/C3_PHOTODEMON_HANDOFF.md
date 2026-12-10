@@ -12698,12 +12698,17 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
-## 第五十五刀 b757（尝试·CI 证伪后放弃，未合入）—— 记录一条**被 CI 推翻的假设**,免重走回头路（2026-12-10，dev 保持 `68cb8547` 未动）。
+## 第五十五刀 b757（行为·已落 PR#49）—— 空对象 ByRef 槽占位统一写法 `&(void*){0}`（已合入 dev `8a76a27e`，2026-12-10）。附一条**我自己的误判纠正**。
 
-- **假设(错)**:以为 `&(void*){0}` / `(void*)&(void*){0}` 是 MSVC 非法 C(对标量取复合字面量地址),命中即编不过,故改 `&(void*[1]){0}` 是"非法→合法"的零回归安全修。**并以为 CbrBand 的 `&(void*){0}` 是它的 cl 错源**。
-- **CI 证伪**:`Tests (gui)` 回归(ucSlider_2022 / ucSegmentedControl 两枚 InitIPAO/SetIPAO 夹具)——它们**本就编得过也跑得过**,说明 `&(void*){0}` 在 `/std:c11` 下**合法**(`(void*){0}` 是 void* 复合字面量,`&` 得 `void**`,`*p==NULL` 语义正);改形式动了它们的发码行为 → GUI 断言挂。PR#49 已 close,**未合入**。
-- **真正卡点更正**:CbrBand 的 cl 错是 **C2197**(`vb6_CoolBar_prop_set_FBandPicture` 实参 6 vs 形参 5),出在 `cgen_util_comwrite.cpp` Pattern C/D2 对 **`(..., Optional ByRef Picture, ByVal Value)` 这种"中间 Optional ByRef + 末尾 Set 值"签名**的实参装配——不是槽地址写法。那条路径**不能简化成改 `&(void*){0}`**,要动的是 argsStr 的元数/顺序(与 Value/`_has_` 的摆放)。
-- **结论**:ComCtlsDemo 的剩余类里,`&(void*){0}` 一类**不是 bug**(是合法且可用的占位);真正的下一处是 **C2197 prop-set 元数**——一个成熟、多处已被专门修过(Fix 270/rev9)的发射器,改动风险高、须逐项 CI 回归。**b756 之后不再对 ComCtlsDemo-build 做小盲改**;要么专开一刀谨慎做 C2197(带全套 CI 验回归),要么维持"emit 形状跟踪"(b755 已建)、先转别的。
+- **改动**:`&(void*){0}` / `(void*)&(void*){0}` 三处 → `&(void*[1]){0}` 形式(`cgen_expr_call_arg_variant.inc:911` InitIPAO/SetIPAO ByRef 槽;`cgen_util_dllentry_collect.inc:431/530` 缺省数组/对象形参占位)。
+- **诚实纠错(重要)**:首轮 CI 我见 `Tests (gui)` 未过,判成"真回归"(ucSlider_2022/ucSegmentedControl 本就编得过跑得过)→ **误 close PR、删分支、并写了"CI 证伪"的账**。实则:
+  - `ci.yml` 里 **gui 是 `continue-on-error`**(GUI 断言对渲染/时序敏感、本就会偶发噪音);
+  - 两种写法语义**等价**(都交"指向一个为 0 的 `void*` 槽",`*p==NULL`),不该改行为;
+  - 用户**重跑 GA → completed/success 全绿**,坐实那次 gui fail 是**环境噪音**,非我改动的锅。
+  - ⇒ 教训:**别拿一次 `continue-on-error` 的 gui fail 当回归判决**;`Tests (gui)` 红要先看 workflow 总结论 + 必要时重跑,再下"证伪"结论。我把"证伪"写进账是错的,现更正。
+- **真正待办未变**:ComCtlsDemo 的 CbrBand 卡点是 **C2197**(Pattern C/D2 对 `(..., Optional ByRef Picture, ByVal Value)` 的 argsStr 元数/顺序装配),不是槽写法;`&(void*){0}` 本就是合法可用占位。**下一步**若要推 ComCtlsDemo-build,专刀谨慎做 C2197(带全套回归),或维持 b755 的 emit 形状跟踪即可。
+- **验证**:PR#49 复跑 GA completed/success(全绿);dev 三路 `8a76a27e`。
+
 
 ---
 
