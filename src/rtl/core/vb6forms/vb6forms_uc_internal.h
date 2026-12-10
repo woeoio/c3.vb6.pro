@@ -436,6 +436,8 @@ int32_t vb6_Collection_Count(void* coll);
 void vb6_FormSetAutoRedraw(void* hwnd, int32_t val);
 void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv);
 void vb6_FormSetPictureProp(void* hwnd, const void* variant);
+void vb6_FormSetIconProp(void* hwnd, const void* variant);        /* 账 b750: Form.Icon 写 (Nothing→清) */
+void vb6_FormSetMouseIconProp(void* hwnd, const void* variant);   /* 账 b750: Form.MouseIcon 写 (Nothing→清) */
 void* vb6_FormGetImagePicture(void* hwnd);
 
 #ifdef __cplusplus

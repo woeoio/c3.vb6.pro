@@ -149,13 +149,13 @@
     if (_wcsicmp(name, L"BackColor") == 0)    { vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"ForeColor") == 0)    { vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"MousePointer") == 0) { vb6_SetMousePointer((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
-    /* Icon / MouseIcon 是 IPictureDisp 对象属性, 正确落地要先解 picture→HICON/HCURSOR
-     * (窗体图标见 vb6forms.c:303 那条 WM_SETICON 口径)。本刀**刻意不伪造** —— 按 b730
-     * "接错比没接更糟", 与文件里 kTvKnown(收下已知、暂未实现的名字、不 reportUnknown)同一手法:
-     * 认下这两个名字、维持"忽略写"的既有语义(与改动前逐字相同), 只消掉误导性 miss 刷屏。
-     * 真正接上 picture→handle 留作后续刀。 */
-    if (_wcsicmp(name, L"Icon") == 0) return 1;
-    if (_wcsicmp(name, L"MouseIcon") == 0) return 1;
+    /* 账 (b748 收下 / b750 落地): Icon / MouseIcon 是 IPictureDisp 对象属性。b748 先按
+     * kTvKnown 手法显式收下(不伪造、不 reportUnknown); b750 接上 picture->handle 真写:
+     * vb6_FormSetIconProp / vb6_FormSetMouseIconProp (vb6forms_picture_prop.c), 与
+     * vb6_FormSetPictureProp 同一 QI-临时引用+末尾 Release 所有权。Nothing -> 清(WM_SETICON
+     * NULL / vb6_SetMouseIcon NULL), 与 VB6 `Form.Icon = Nothing` 一致; 真 picture 取其 HICON。 */
+    if (_wcsicmp(name, L"Icon") == 0)     { vb6_FormSetIconProp(obj, v); return 1; }
+    if (_wcsicmp(name, L"MouseIcon") == 0){ vb6_FormSetMouseIconProp(obj, v); return 1; }
     /* 账 #305 第三百五十一刀: RichTextBox.RightMargin (VB6 侧缇)。
        RichEdit 的 EM_SETMARGINS 以缇计右边距; 标准 Edit 没有 VB6 这一格,
        所以只认 RICHEDIT 类。同值重写也返回 1 (与样式位那批同一口径)。 */
