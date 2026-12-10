@@ -1826,6 +1826,39 @@ static void vb6_err_trace_raise(const char* site, int32_t errNum) {
                 }
             }
         }
+        /* 账 b745: x86 的 fs:[0] SEH 注册链只读走查 —— b724/b738 记「x86 SEH 链读数仍欠」。
+         * CaptureStackBackTrace 只给 VEH/派发链、应用帧靠线性扫描, 都看不到 OS 真要展开的
+         * 异常登记链(SEH frame 单链表 NtTib.ExceptionList)。这里沿它走一遍, 每格打
+         * prev/handler(handler 落本 exe 则打 RVA 供符号化)。**纯只读**;整段已在 C3_ERR_TRACE
+         * 门内(env 不开⇒一行不出、对生产/PD 零影响);其内 __try 只护住读可疑内存, 与同文件
+         * 既有 trace(__try 读 jb/landing)同口径,**不在 longjmp 那一跳的基础上新增 SEH 作用域**;
+         * 不改控制流。x64 是表式 SEH、无运行期链, 故 #ifdef _M_IX86。 */
+#if defined(_M_IX86)
+        {
+            ULONG_PTR sbase = (ULONG_PTR)hSelfTr;
+            ULONG_PTR slit  = sbase + (ULONG_PTR)0x8000000;   /* 128MB 范围闸, 与上方同源 */
+            ULONG_PTR rec = 0;
+            __try { rec = (ULONG_PTR)__readfsdword(0); }      /* NtTib.ExceptionList = fs:[0] */
+            __except (EXCEPTION_EXECUTE_HANDLER) { rec = 0; }
+            int32_t si = 0;
+            while (rec && si < 48) {
+                ULONG_PTR prev = 0, handler = 0;
+                __try {
+                    prev    = *(const ULONG_PTR*)rec;
+                    handler = *(const ULONG_PTR*)(rec + sizeof(ULONG_PTR));
+                } __except (EXCEPTION_EXECUTE_HANDLER) { break; }
+                if (handler > sbase + 0x1000 && handler < slit)
+                    fprintf(stderr, "[C3_ERR_TRACE]   seh[%d] rec=0x%lx prev=0x%lx handler_rva=0x%lx\n",
+                            si, (unsigned long)rec, (unsigned long)prev, (unsigned long)(handler - sbase));
+                else
+                    fprintf(stderr, "[C3_ERR_TRACE]   seh[%d] rec=0x%lx prev=0x%lx handler=0x%lx (outside exe)\n",
+                            si, (unsigned long)rec, (unsigned long)prev, (unsigned long)handler);
+                if (prev == 0 || prev == 0xFFFFFFFF || prev <= rec) break;   /* 到头 / 防走飞 */
+                rec = prev; si++;
+            }
+            fprintf(stderr, "[C3_ERR_TRACE]   seh_chain_len=%d\n", si);
+        }
+#endif
         fflush(stderr);
     }
 }
