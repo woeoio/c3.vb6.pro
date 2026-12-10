@@ -2992,6 +2992,21 @@ function Test-ComServerErrorFrame {
     }
 }
 
+# 账 b746 (b745 守成): x86 fs:[0] SEH 注册链读数不得静默消失 —— 内嵌 RTL 源码级锚点
+function Test-X86ErrSehChain {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] x86_err_seh_chain ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_x86_err_seh_chain.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # ai/022 §B187 (第七十九刀): 工程类登记表「扫到哪儿」只许一处答 + 读者普查
 function Test-ProjClassScanBound {
     $script:total++
@@ -18190,6 +18205,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-DatePartArms }
     if (Enter-StaticShard) { Test-HostErrLanding }
     if (Enter-StaticShard) { Test-HostFormProps }
+    if (Enter-StaticShard) { Test-X86ErrSehChain }
     Test-FormatAmPm
     if (Enter-StaticShard) { Test-EmittedDeclared }
     # 这 4 条**不包**入 Enter-StaticShard: 它们各自的检查脚本里有一条「本哨兵在 runner 里是
