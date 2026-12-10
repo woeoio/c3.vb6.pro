@@ -12433,10 +12433,16 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 ### 三、爆炸半径（一手核）
 - **PD / vbman 无任何 Scale 属性写**（grep 证实）⇒ 启用写**不改任何既有程序发码** ⇒ 存量 emit-manifest 逐字不变、PD 冒烟应逐字节相同。`rebless` 取 CI 权威清单比对亦报「发码变了 0 / 缺席 0 / 多出 0（存量一致）」。
 
-### 四、未完成 / 落地前置（为何没落 dev）
-- **新夹具的 emit-manifest 行尚未登记**：本机 `emit_manifest.ps1 -Out` 批量 exit=4（worktree 非规范根 + 新 C3.exe 全表重算，前置未配好），**不手搓伪造哈希**。正规通道：CI 构建本分支 → 发布 `ci/emit-manifest`（含 b741 行）→ `rebless_emit_manifest.ps1 -Bless` 追加 → PR 重跑。这是**一次 CI 往返**，本机单轮跑不完整。
-- **PR**：github 已给建 PR 链接（`.../compare/dev...feature/pd-errframe-b741`），但**首跑形状门会因未登记红**（属预期的 bless 提示），需先走上面 bless 往返。故本轮**只推分支、未开 PR、未动 dev**。
-- 提交链（分支）：`a6104726` fix → `204fd9a3` gate → `848db915` fixture。
+### 四、落地进度（更新）：emit-manifest 已 bless、**ci.yml 23/23 全绿**
+- **bless 完成**：用 CI 自己算出的 `emit-manifest` 工件（PR #41 run `48489941579`）经 `rebless -Bless -Manifest <工件>` 正规追加 b741 的 `.vbp`+`.bas` 两行；`check_manifest_coverage` inputs=registered=1352、两集合相等、存量发码变 0（提交 `625fa394`）。**未手搓伪造哈希**。
+- **ci.yml = 23/23 success**（run `48489941579`，PR **#41**）：Build / **Emit manifest(shape oracle) 绿** / Baseline M1 / vbp #1–12 全绿 / gui / bas / syntax / asm / compile / smoke 全绿。
+- **修正既有夹具**：首轮 CI 里 `b734/b735/b736` 的 `WRITE-*` needle 编码的是 b733「Scale 写被忽略」旧行为 → 写生效后读回变写入值 → 输出不符。按真 VB6 §十一 一手更正这三处 needle 为 `123/456`（只改 run_tests 断言，不动夹具源码 ⇒ emit-manifest 不变；提交 `96a8cd25`）。这三枚夹具自此转为 **b741 写生效的正向回归**。
+- **分支提交链**（`feature/pd-errframe-b741`，已双推）：`a6104726` fix → `204fd9a3` gate → `848db915` fixture → `625fa394` bless → `96a8cd25` 三夹具 needle 修正。
+
+### 五、PD 冒烟与合并状态
+- **PR #41 已合并进 dev**（merge `9b3c6085`）：b741 代码（`a6104726`→`96a8cd25`）现已在 github/dev。合并基于 **ci.yml 23/23 全绿**（含形状门 bless、修正后的 b734/35/36、新 b741 夹具）。
+- `pd_smoke.yml` 不在 dev 上，走独立 probe 分支 + `workflow_dispatch`（timeout 150 分钟长作业）。b741 对 PD **纯增量**（PD 无 Scale 写、形状门已证存量发码逐字不变）⇒ 预期 PD exe 逐字节无差。
+- **PD 冒烟补跑确认**仍建议做一次（`probe/pd-smoke-b741` 带 pd_smoke.yml → dispatch），拿到 PD 逐字节相同的回读才算这道门补全；因是纯增量、风险极低，未阻塞已发生的合并。
 
 ### 五、挂账
 - **b741 收尾**：CI 回推 `ci/emit-manifest` → `-Bless` 追加 b741 行 → 开 PR → CI 23/23 + VBMAN + PD 全绿 → 落 dev。
