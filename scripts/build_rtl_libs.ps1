@@ -66,17 +66,26 @@ $lib = (Get-Command lib.exe -EA SilentlyContinue).Source
 if (-not $cl) { throw "cl.exe not found — run inside a 'vcvarsall $Arch' shell" }
 if (-not $lib) { throw "lib.exe not found — run inside a 'vcvarsall $Arch' shell" }
 
+# 用响应文件传参：绕开 PowerShell↔native 的引号歧义（D9024「无法识别文件类型」根因），
+# 且路径含空格也安全。flags 与源路径都进 .rsp（cl/link 原生支持 @rsp）。
+function New-Rsp($path, $lines) {
+    $enc = New-Object System.Text.UTF8Encoding($true)  # UTF-8 BOM: cl @rsp 需要
+    [System.IO.File]::WriteAllLines($path, $lines, $enc)
+}
 $objs = @()
 foreach ($s in $rtlSrcs) {
     $src = Join-Path $RtlDir $s
     if (-not (Test-Path $src)) { Write-Warning "missing $s (skip)"; continue }
     $obj = Join-Path $Out (($s -replace '\.c$','') + ".obj")
-    $objArgs = $flags + @("/c","/Fo`"$obj`"","`"$src`"")
-    & $cl /nologo @objArgs | Out-Host
+    $rsp = Join-Path $Out ("_cl_" + ($s -replace '\.c$','') + ".rsp")
+    New-Rsp $rsp (@($flags) + @("/c","/Fo`"$obj`"","`"$src`""))
+    & $cl /nologo "@$rsp" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "cl failed on $s (exit $LASTEXITCODE)" }
     $objs += $obj
 }
 $outLib = Join-Path $Out "c3rtl_$Arch$(if($DebugCrt){'d'}else{''}).lib"
-& $lib /nologo "/OUT:`"$outLib`"" @objs | Out-Host
+$libRsp = Join-Path $Out "_lib.rsp"
+New-Rsp $libRsp ((@("/OUT:`"$outLib`"") + ($objs | ForEach-Object { "`"$_`"" })))
+& $lib /nologo "@$libRsp" | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "lib failed (exit $LASTEXITCODE)" }
 Write-Host "[build_rtl_libs] OK -> $outLib  ($(($objs|Measure-Object).Count) objs)"

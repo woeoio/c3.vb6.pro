@@ -32,3 +32,9 @@
 
 ## 现状（本会话）
 已核查：RTL-PCH 死路（异构 include）；本 embed-lib 方案是唯一大收益项。上面是可直接开工的蓝图。**尚未动手改代码**（此改动正确性底线极高，宜在专注、可充分回归的环境落地，勿仓促半成）。
+
+
+## PR① 工具实测(2026-12-10)
+- `build_rtl_libs.ps1` 已跑通: x64 下把 95 枚 RTL .c 编成 c3rtl_x64.lib(3.9MB), exit 0。
+- 两个必须照做的点(踩过): ① cl/lib 经 **@rsp**(UTF-8 BOM)传参——直接 splat 带引号路径会触发 C2025? 实为 D9024「无法识别文件类型」; ② `-RtlDir` 必须是 **unpack-rtl 的真实布局**(.c + .h + **全部 .inc**, 因 uc_host.c 等 include 裸名 .inc)。真接 CMake 时直接喂 unpack 出的 rtlDir 即可。
+- 下一步(PR① 收尾/PR②): 把该 lib 的 obj 与真实构建 rest 批的 obj **逐字节比对**(证 flag 一致) → 再接 CMake 预编+内嵌 + driver 条件链接 + 扩 check_rtl_embedded + 全量/CI/PD/ComCtls 验产物逐字不变。
