@@ -12601,4 +12601,21 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十八刀 b749（取证·未盲落）—— 残留 `IsChildInControlArray`（12 枚 `C3_LATEBIND_MISS disp=0`）根因定位到 `Parent`→UC 身份，需真实嵌套-UC 现场方能安全修，故**零代码改动**（2026-12-10，dev tip `fe094f49` 未动）。
+
+- **症状**:PD 起窗 stderr 有 12 条 `[C3_LATEBIND_MISS] site=ComCall name="IsChildInControlArray" disp=00000000 kind=null`。发射点 `vb6com_invoke.c:150`（晚绑定调用,接收者 IDispatch=NULL）。
+- **唯一调用者**:`tests/photodemon/Modules/VB_Hacks.bas:235-248` `InControlArray(Ctl As Object)`：
+  - L238 分支 `If (TypeOf Ctl.Parent Is Form) Or (TypeOf Ctl.Parent Is pdContainer)` → 用 `Ctl.Parent.Controls(Ctl.Name) Is Ctl`（这条在 VB6/PD 里对 Form/pdContainer 直属子控件走,正常）。
+  - L245 Else 分支 → `Ctl.Parent.IsChildInControlArray(Ctl)`（PD 在 19 个 `pd*.ctl` UserControl 里各定义 `IsChildInControlArray = Not UserControl.Controls(name) Is ctl`,专治"控件嵌在 UserControl 里时 `Ctl.Parent.Controls` 抛 438"的绕法,见 VB_Hacks L241-243 注释）。
+- **根因（静态定位,待现场证实）**:`disp=0` = **接收者 `Ctl.Parent` 解析成空**——不是 `IsChildInControlArray` 本身缺实现（它只是 UC 上的普通 Public Function）。宿主模型 `Parent` 出口 `uc_hostmodel_getprop.inc:357-366`:
+  1. `GetParent(ctlHwnd)` 得父窗口；
+  2. `vb6_uc_findByHwnd(parentW)`（L362）匹配 `vb6_ucRecs[i].hwnd`（`uc_host.c:187`,注册于 `uc_host_create.inc:106` = UC 自己那个 WS_CHILD 窗口）；
+  3. 命中且有 `rp->me` → 返回 UC VB 对象（.IsChildInControlArray 就能解）；否则 L364-365 退化成 `GetAncestor(GA_ROOT)` 的**裸 HWND**——对嵌在 UC 里的控件,GA_ROOT 是**顶层 Form** 不是 UC ⇒ 拿裸句柄当对象 ⇒ QI 失败 ⇒ disp=0。
+- **两个候选子因（互斥,只能实测区分）**：(A) UC 记录的 `r->hwnd` ≠ 子控件 `GetParent` 返回值（嵌套 UC 里子控件父窗口是 UC 的**内层容器**而 `r->hwnd` 是 UC 外层）；(B) `rp` 命中但 `rp->me` 在调用时刻尚未绑定（延迟实例化,`cgen_state.inc:135` 惰性实例化那条）。**盲改任一都会动 `Parent` 这条被 b748 门 + PD-Parent 语义刀测过的路径,风险不对称。**
+- **安全修法（留给有现场的一刀）**：先建最小"UC 套 UC 套一控件"的 C3 夹具（走 `emitNestedUcKids`,见账 L10035/10048）复现 `disp=0`→ 打印 `GetParent` vs `r->hwnd` vs `rp->me` 三点定 A/B → A 则 `findByHwnd` 增登记 UC 内层容器 HWND（或 Parent 用 UC 的 inner HWND）,B 则确保 UC 实例 `me` 在子控件可见前已绑定 ⇒ 让 `Ctl.Parent` 稳定返回 UC 对象,`IsChildInControlArray` 自然解。**须双架回归 + PD smoke 复跑确认 12 枚 LATEBIND 归零且不回归既有 Parent 行为。**
+- **不盲落声明**:按 b730「接错比没接更糟」,本刀只定位不改码。dev 保持 `fe094f49`。
+- **剩余顺序项**:#2 Icon/MouseIcon 真接 picture→handle（自足,可先做）；#3 COM 泵跨进程语义（需多进程现场）。
+
+---
+
 > AI生成
