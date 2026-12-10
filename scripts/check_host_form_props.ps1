@@ -19,18 +19,16 @@
 #      src/common/form_pseudo.hpp 的 kFormPseudoRows 那 7 行的 readFn **逐字一致**
 #      —— 「一个事实一个答复」: 晚绑定那一路不许自摆一套实现。
 #   R2 读侧 (call 门, As Object 接收者): 同样 7 个名字逐个有臂 (零参 + IsWindow 形状)。
-#   R3 写侧 (setprop 门): CurrentX / CurrentY / DrawWidth 三枚有臂, 且调用的写函数
+#   R3 写侧 (setprop 门, 晚绑定): CurrentX / CurrentY / DrawWidth 三枚有臂, 且调用的写函数
 #      在 RTL 头里真有其人。
-#   R4 写侧**不许**出现 ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight ——
-#      本仓 RTL 对这四枚**只有读出口**: 坐标系是四个数一整套, 唯一那个写入口是
-#      `Scale` 方法 (vb6_Form_Scale -> vb6_SetUserScale), 没有「只改一个数」的 setter
-#      => 写一个假的 setter 就是「接错」(账 #305 记过: 「没接」与「接错」症状不同 ——
-#      接错会伪造出一个读得回来的数)。
-#      (b735 订正: b733 / b734 写的「VB6 里这四枚是运行时只读属性」**不成立** ——
-#       VB6 里它们是 read/write Single (证据等级: 二手口径 - Access/VBA 同名属性文档 +
-#       VB6 社区文档; 一手文档页本轮取不到 => 待一手核实)。本仓**两路都**写不了 (强类型那一路的写侧表
-#       里也没有这四枚) => 晚绑定写落宿主模型那条「认不得就静默忽略」的路 => 两路
-#       同形, 不是「晚绑定漏了写侧」。VB6 与本仓在**写侧**的差是另一族的挂账。)
+#   R4' (b741) 写侧**必须**出现 ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 四枚:
+#      晚绑定 setprop 门有臂 (同 R3), 且强类型 cgen 写表 getControlPropWriteFn 的 Form 臂
+#      把名字映射到同一 setter (两路成对, 否则 `Me.ScaleLeft = v` 会 C2106, 见 b739 §十)。
+#      setter 与读侧同一权威 (vb6_SetScale* 读-改-写 vb6_UserScaleOf, 未挂坐标系按派生值),
+#      「接错比没接更糟」的告诫仍在: 不许凭空造一个读不回来的数。
+#      (b740 一手实测 `VB6_SCALE_PROBE §十一`: VB6 里这四枚在默认/Twips/vbUser/Scale 之后再写
+#       四种前置下**全是 read/write、保小数、互独立** ⇒ b733/b735 那句「运行时只读」**不成立**,
+#       本门据此从「禁止写臂」翻成「要求写臂 + 强类型写表成对」。)
 #   R5 型别: **由出口型别派生** —— 读函数的 RTL 出口是 float ⇒ 读侧必须走 Single 档
 #      (vb6_ho_setVariantSingle); 出口是 int32_t ⇒ 走 Long 档。门里**不抄**一份名单:
 #      出口一改, 这一格自动跟着走 (否则「出口翻回 int32_t」会静默地造出 Long/Single
@@ -78,13 +76,13 @@ if (-not $tbl) { Write-Host ("FAIL missing " + $tblRel); exit 1 }
 
 # 7 个名字 + 各自的写函数 (写函数的权威在 RTL 头里, 表里只有读侧的 readFn)
 $props = @(
-    @{ Name = "ScaleLeft";   Writable = $false; Setter = "" },
-    @{ Name = "ScaleTop";    Writable = $false; Setter = "" },
+    @{ Name = "ScaleLeft";   Writable = $true;  Setter = "vb6_SetScaleLeft" },
+    @{ Name = "ScaleTop";    Writable = $true;  Setter = "vb6_SetScaleTop" },
     @{ Name = "CurrentX";    Writable = $true;  Setter = "vb6_SetCurrentX" },
     @{ Name = "CurrentY";    Writable = $true;  Setter = "vb6_SetCurrentY" },
     @{ Name = "DrawWidth";   Writable = $true;  Setter = "vb6_Form_DrawSetWidth" },
-    @{ Name = "ScaleWidth";  Writable = $false; Setter = "" },
-    @{ Name = "ScaleHeight"; Writable = $false; Setter = "" }
+    @{ Name = "ScaleWidth";  Writable = $true;  Setter = "vb6_SetScaleWidth" },
+    @{ Name = "ScaleHeight"; Writable = $true;  Setter = "vb6_SetScaleHeight" }
 )
 
 # 从表里解析 readFn (门里不许再抄一份)
@@ -106,6 +104,7 @@ $callRel = "src\rtl\core\vb6forms\uc\detail\uc_hostmodel_call.inc"
 $get = Read-Latin $getRel
 $set = Read-Latin $setRel
 $call = Read-Latin $callRel
+$cgen = Read-Latin "src\backend\cgen_util_ctrl.cpp"
 if (-not $get) { $viol += ("MISSING " + $getRel) }
 if (-not $set) { $viol += ("MISSING " + $setRel) }
 if (-not $call) { $viol += ("MISSING " + $callRel) }
@@ -214,10 +213,26 @@ if ($set) {
                 $viol += ("SETPROP-AUTHORITY: " + $p.Name + " arm must call " + $p.Setter + "(obj...)")
             }
         } else {
-            # R4 只读属性不许有写臂
-            if ($s) {
-                $viol += ("SETPROP-READONLY: " + $p.Name + " has no setter in the RTL (the Scale method writes the whole quadruple) - the write side must not answer it")
-            }
+            # R3 (b741 起): 全部 7 枚都可写。原 R4 的「Scale 写侧不得应答」是基于
+            # b733/b735「运行时只读」假设 —— 该假设已被 b740 真 VB6 分档一手实测推翻
+            # (VB6_SCALE_PROBE §十一: 四枚在默认/Twips/vbUser/Scale 之后全 read/write)。
+            # 所以这里不再判「只读」, 改由下面 [4b] 钉死强类型写表。
+        }
+    }
+}
+
+# ---------- 4b) R4' (b741): 强类型写表 getControlPropWriteFn 必须把 4 枚 Scale 写到 setter ----------
+# 晚绑定 setprop 门 (上面 R3) 只覆盖 `对象.ScaleLeft = v`; 强类型 `Me.ScaleLeft = v` 走
+# cgen 的 getControlPropWriteFn。两路都要成对, 否则「晚绑定写得了、强类型写挂 C2106」
+# (b739 §十 实测的正是强类型这一路的 C2106)。
+if ($cgen) {
+    foreach ($p in $props) {
+        if (-not $p.Writable) { continue }
+        if ($p.Name -notlike "Scale*") { continue }   # 本条专钉 b741 新接的 4 枚 Scale (Current/DrawWidth 属既有, 不在此列)
+        if ($cgen -notmatch ('propLower == "' + $p.Name.ToLower() + '"')) {
+            $viol += ("CGEN-WRITETBL-MISSING: getControlPropWriteFn must map scale prop " + $p.Name + " -> " + $p.Setter)
+        } elseif ($cgen -notmatch ('propLower == "' + $p.Name.ToLower() + '"\s*\)\s*return\s*"' + [regex]::Escape($p.Setter) + '"')) {
+            $viol += ("CGEN-WRITETBL-NAME: " + $p.Name + " arm must return exactly " + $p.Setter)
         }
     }
 }
@@ -326,5 +341,5 @@ if ($viol.Count -gt 0) {
     Write-Host ("FAIL check_host_form_props: " + $viol.Count + " violation(s)")
     exit 1
 }
-Write-Host "OK check_host_form_props: R1..R9 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); ScaleLeft/ScaleTop/ScaleWidth/ScaleHeight have no setter in the RTL; the old twips value source is gone; the vbUser read of that family keeps the fraction - no int32 truncation on the exit)"
+Write-Host "OK check_host_form_props: R1..R9 (7 form standard properties answered by the host model read/write/call gates; authority = kFormPseudoRows; type derived from the RTL exit (float => Single); all 7 writable incl the 4 Scale props (b741 - b740 first-hand VB6 refuted b733's read-only premise), both the late-bound setprop arm and the strong-type getControlPropWriteFn entry present; the old twips value source is gone; the vbUser read of that family keeps the fraction - no int32 truncation on the exit)"
 exit 0
