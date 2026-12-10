@@ -45,3 +45,24 @@
 
 ## 一句话（已修正）
 warm 构建**已经很快（~2s）**，objcache 正常。慢只发生在**冷构建的 RTL 无-PCH 段（~30s）**。要提速度就专攻冷路径：RTL 批加 PCH 或预编 RTL .obj 随 C3 发——二者都碰脆弱的增量/PCH/版本一致性，须"产物逐字不变 + 全 CI"严格验证，勿盲改。
+
+
+## RTL-PCH 方案经核查 = 死路（重要，别照它做）
+`cgen_pch.hpp` 的 PCH 正确性铁律（§56.53）: **PCH 头必须与每个 TU 自己的起始 include 块逐字一致**, 否则预编译状态≠源码状态 → 错误发码 / C2061。窗体组能共享 PCH 只因它们前缀相同(`windows.h`+`vb6forms.h`+`vb6rtl.h`)。
+实测 RTL .c **include 完全异构**:
+- `vb6rtl.c` 首 `#include "vb6rtl.h"`
+- `vb6forms.c` 首 `#include <windows.h>`
+- `vb6com.c` 首 `#include "vb6com.h"`
+- `vb6rtl_conv.c` 首 `#include "vb6rtl.h"` 再 `vb6forms.h`
+- `vb6comserver.c` 首 `#include <string.h>`
+⇒ 一份 RTL PCH 头**不可能与全部 RTL .c 的前缀逐字一致** → 直接给 rest 批 `/Yu` 会违反铁律。**要 PCH 就得先把 96 枚 RTL .c 重构成共享同一公共 prelude 头**（改动面巨大、且每文件 include 顺序被强改 = 高风险）。**放弃 RTL-PCH。**
+
+## 真正该做的 = 预编 RTL .obj 随 C3.exe 发（option 2）
+- 现状: RTL 以 **.c 源码**内嵌进 C3.exe(`c3rtl.rc` RCDATA), 每次项目构建**现编 96 枚**（冷 ~30s）。
+- 方案: 在**编 C3.exe 时**就把 RTL .c 预编成 **per-arch `.obj`/`.lib`**（此时 MSVC 可用），随 C3.exe 一起内嵌; 项目构建时直接**链接预编好的 RTL**, rest 批只留 driver 自产的少量 .c。⇒ **冷建直接省掉整段 RTL 编译（~30s → ~秒级）**, warm 再叠加 objcache。
+- 关键设计点（务必逐项验证）:
+  1. arch 双份（x86/x64）, 各自 `/MT`(x86) 等 runtime-lib 与项目链接档一致；debug-CRT(`/MTd`)分支要么也预编、要么回退现编。
+  2. RTL 源↔obj 版本绑定：改 RTL 源就必须在 C3.exe 构建里重出 obj（扩展 `check_rtl_embedded` 覆盖 obj/lib 与 RTL 源哈希一致）。
+  3. 链接顺序/符号: 预编 RTL lib 与 `vb6rtl_bcl.lib`、driver .c、用户 .obj 的先后与去重（避免 LNK 重复符号/丢符号）。
+  4. 产物逐字不变: 对多工程（含 PD/ComCtls x86+x64）比对最终 exe/.c 一致。
+- 收益: 冷构建（新 runner / 新 checkout / objcache prune 后）**从 ~30s 降到秒级**, 是这轮真正能落的大头。属**独立 build-system 专刀**, 多步 + 强回归。
