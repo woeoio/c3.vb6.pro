@@ -12584,4 +12584,21 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十七刀 b748（行为·已落 PR#45）—— 窗体 paint 类 `SetProp` 写侧成对,清掉 b747 现场残留的 43 枚 `C3_HOST_MEMBER_MISS`。已合入 dev `b1d5af08`（2026-12-10，三路同步）。
+
+- **动机**:b747 起窗现场里 PD 全程跑通,唯一运行期刷屏是 `C3_HOST_MEMBER_MISS site=SetProp`：窗体/容器 `BackColor/MousePointer/MouseIcon/Icon` 的晚绑定写落到 `uc_hostmodel.c:425` `reportUnknown` ⇒ 值被静默忽略、污染 `UnknownMemberCount`（不崩,但是脏）。读侧 `getprop L371-375` 早答 BackColor/ForeColor ⇒ 典型「读得到、写不进」,违本仓读写成对铁律。
+- **落点**（`uc_hostmodel_setprop.inc`,Scale 臂之后）:
+  - `BackColor`/`ForeColor`/`MousePointer` → 既有 setter `vb6_SetControlBackColor`/`vb6_SetControlForeColor`/`vb6_SetMousePointer`（与读侧同一份 `vb6forms_ctrl.c` 存储、与发码强类型路 `getControlPropWriteFn` L1028-1044 同源）。
+  - `Icon`/`MouseIcon` 是 `IPictureDisp` 对象属性,正解需 picture→HICON/HCURSOR（窗体图标见 `vb6forms.c:303` WM_SETICON）。**本刀刻意不伪造**（b730「接错比没接更糟」）,按文件里 `kTvKnown` 同一手法显式收下、`return 1`,维持"忽略写"的既有语义（与改前逐字相同）,只消误导 miss。picture→handle 真接留后续刀。
+- **门**:`check_host_form_props.ps1` 加 5b 段——三 setter 写臂存在且权威对（`Arm-Text $set <name>` 找 `_wcsicmp(name,L"X")==0`）+ Icon/MouseIcon 显式收下,缺一即红。纯 RTL 运行期,不动用户 emit。
+- **验证**:
+  - 最小窗体夹具:`Me.BackColor=255` 读回 **255**（改前回落 BTNFACE 15790320）、`MousePointer=2` 读回 **2** ⇒ 写落地且与读侧成对。
+  - 本地 157 门仅基线 2 环境红（⚠️ 教训:跑门**别传 `-Root <短路径>`**,`ADMINI~1` 会让按 `$PSScriptRoot` 算相对路径的门（scale_call_syntax/statusbar_panel_hm/implicit_cstr_station）路径切片错乱、误报"got 0";默认从脚本自身位置解析即对）。
+  - **CI 23/23 首轮全绿、无 bless**（PR#45）。
+  - **PD smoke 现产复跑**（run `48538044791`，dev `b1d5af08`）:PD 仍 `ALIVE_AT_120S=True/WINDOW=7/DIALOG=0/FormMain 可见`;**`C3_HOST_MEMBER_MISS 43→0`**（BackColor/MousePointer/MouseIcon 各 11→0、Icon 10→0）——残留 paint miss 全清零。
+- **残留（非崩、非本刀）**:b747 记的 12 枚 `C3_LATEBIND_MISS IsChildInControlArray` 属窗体自有成员晚绑定 CALL（另一机制,`cgen_decl_var.cpp` knownObjectVars 那条),不在本刀 SetProp 族内;要清另立一刀。`Icon/MouseIcon` 的真实 picture→handle 落地也仍待后续。
+- dev 三路 `b1d5af08`（代码 `b1d5af08`）。
+
+---
+
 > AI生成
