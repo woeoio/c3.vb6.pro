@@ -17797,6 +17797,18 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-Vbp "b737_scale_call" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -ExpectExitCode 0
     Test-Vbp "b737_scale_call_x86" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -Arch "x86" -ExpectExitCode 0
 
+    # 第四十刀 (b741): Scale 四枚属性**写侧** (typed `Me.ScaleX=` + 晚绑定 `As Object`) ——
+    #   b740 真 VB6 分档一手 (§十一) 坐实四枚任意 ScaleMode 下 read/write / 独立 / 保小数,
+    #   推翻 b733/b735「运行时只读」假设 (曾被 check_host_form_props R4 写成门)。改前 typed 写
+    #   `Me.ScaleLeft = v` 发成 vb6_GetScaleLeft(hwnd)=v ⇒ C2106, 本刀补 setter + 双路成对。
+    #   断言含**独立性**: 改 ScaleLeft 后 ScaleTop/ScaleWidth 不动 (20/90), 改 ScaleWidth 后
+    #   ScaleLeft 保留 (12.75)。读数即本机实跑 (== VB6 语义)。-MaxHostMiss 0 ⇒ 晚绑定不报 438。
+    $b741Needles = @(
+        "B741-STRONG-SL=12.75", "B741-STRONG-ST=20", "B741-STRONG-SW=90",
+        "B741-STRONG-SW2=200.25", "B741-STRONG-SL2=12.75",
+        "B741-CALL-ST=-3.5", "B741-CALL-SH=100.5", "B741-DONE")
+    Test-Vbp 'b741_scale_write' "$Tests\b741_scale_write\b741.vbp" $b741Needles -MaxHostMiss 0 -ExpectExitCode 0
+    Test-Vbp 'b741_scale_write_x86' "$Tests\b741_scale_write\b741.vbp" $b741Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
 
 
     # 账 #305 SB186 第二头: VB 客户那一头　「口径」的唯一读数面　—— 探针是 C 客户, 它只能读 hr;
