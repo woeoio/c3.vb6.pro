@@ -17694,7 +17694,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B734-CTRL-START", "B734-CTRL-SW-TYPE=Single", "B734-CTRL-SW-POS=1",
     "B734-GET-START", "B734-GET-SW=90", "B734-GET-SW-TYPE=Single", "B734-GET-SH=80", "B734-GET-SH-TYPE=Single",
     "B734-CALL-START", "B734-CALL-SW=90", "B734-CALL-SW-TYPE=Single", "B734-CALL-SH=80", "B734-CALL-SH-TYPE=Single",
-    "B734-WRITE-START", "B734-WRITE-SW=90", "B734-WRITE-SH=80",
+        "B734-WRITE-START", "B734-WRITE-SW=123", "B734-WRITE-SH=456",
     "B734-DONE")
     Test-Vbp 'b734_scale_size' "$Tests\b734_scale_size\b734.vbp" $b734Needles -MaxHostMiss 2 -ExpectExitCode 0
     Test-Vbp 'b734_scale_size_x86' "$Tests\b734_scale_size\b734.vbp" $b734Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
@@ -17721,7 +17721,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B735-LOCAL-START", "B735-LOCAL-SL=10", "B735-LOCAL-SL-TYPE=Single", "B735-LOCAL-ST=20", "B735-LOCAL-ST-TYPE=Single",
     "B735-GET-START", "B735-GET-SL=10", "B735-GET-SL-TYPE=Single", "B735-GET-ST=20", "B735-GET-ST-TYPE=Single",
     "B735-CALL-START", "B735-CALL-SL=10", "B735-CALL-SL-TYPE=Single", "B735-CALL-ST=20", "B735-CALL-ST-TYPE=Single",
-    "B735-WRITE-START", "B735-WRITE-SL=10", "B735-WRITE-ST=20",
+        "B735-WRITE-START", "B735-WRITE-SL=123", "B735-WRITE-ST=456",
     "B735-DONE")
     Test-Vbp 'b735_scale_pos' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -MaxHostMiss 2 -ExpectExitCode 0
     Test-Vbp 'b735_scale_pos_x86' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
@@ -17758,7 +17758,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     "B736-CALL-ST=20.25", "B736-CALL-ST-TYPE=Single",
     "B736-CALL-SW=90", "B736-CALL-SW-TYPE=Single",
     "B736-CALL-SH=80.25", "B736-CALL-SH-TYPE=Single",
-    "B736-WRITE-START", "B736-WRITE-SL=10.5", "B736-WRITE-ST=20.25",
+        "B736-WRITE-START", "B736-WRITE-SL=123", "B736-WRITE-ST=456",
     "B736-DONE")
     Test-Vbp 'b736_scale_prec' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -MaxHostMiss 2 -ExpectExitCode 0
     Test-Vbp 'b736_scale_prec_x86' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
@@ -17797,6 +17797,18 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-Vbp "b737_scale_call" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -ExpectExitCode 0
     Test-Vbp "b737_scale_call_x86" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -Arch "x86" -ExpectExitCode 0
 
+    # 第四十刀 (b741): Scale 四枚属性**写侧** (typed `Me.ScaleX=` + 晚绑定 `As Object`) ——
+    #   b740 真 VB6 分档一手 (§十一) 坐实四枚任意 ScaleMode 下 read/write / 独立 / 保小数,
+    #   推翻 b733/b735「运行时只读」假设 (曾被 check_host_form_props R4 写成门)。改前 typed 写
+    #   `Me.ScaleLeft = v` 发成 vb6_GetScaleLeft(hwnd)=v ⇒ C2106, 本刀补 setter + 双路成对。
+    #   断言含**独立性**: 改 ScaleLeft 后 ScaleTop/ScaleWidth 不动 (20/90), 改 ScaleWidth 后
+    #   ScaleLeft 保留 (12.75)。读数即本机实跑 (== VB6 语义)。-MaxHostMiss 0 ⇒ 晚绑定不报 438。
+    $b741Needles = @(
+        "B741-STRONG-SL=12.75", "B741-STRONG-ST=20", "B741-STRONG-SW=90",
+        "B741-STRONG-SW2=200.25", "B741-STRONG-SL2=12.75",
+        "B741-CALL-ST=-3.5", "B741-CALL-SH=100.5", "B741-DONE")
+    Test-Vbp 'b741_scale_write' "$Tests\b741_scale_write\b741.vbp" $b741Needles -MaxHostMiss 0 -ExpectExitCode 0
+    Test-Vbp 'b741_scale_write_x86' "$Tests\b741_scale_write\b741.vbp" $b741Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
 
 
     # 账 #305 SB186 第二头: VB 客户那一头　「口径」的唯一读数面　—— 探针是 C 客户, 它只能读 hr;

@@ -1121,6 +1121,13 @@ std::string CCodeGen::getControlPropWriteFn(FrmControlType ctrlType, const std::
         // 发出裸 `WindowState = 0;`（整编实测 C2065 ×4：Interface.c 2、
         // Tools_ScreenVideo.c 1、Tools_ScreenVideoPrefs.c 1）。
         if (propLower == "windowstate") return "vb6_SetWindowState";
+        // 账 (b741 第四十刀): Scale 四枚属性写侧 —— 与读侧 kFormPseudoRows 同一族,
+        // 真 VB6 一手实测任意 ScaleMode 下 read/write (§十一)。发成 setter 调用而非
+        // `vb6_GetScale*(hwnd) = v`(那会 C2106 左值错), 镜像上一行 windowstate / scalemode。
+        if (propLower == "scaleleft")  return "vb6_SetScaleLeft";
+        if (propLower == "scaletop")   return "vb6_SetScaleTop";
+        if (propLower == "scalewidth") return "vb6_SetScaleWidth";
+        if (propLower == "scaleheight") return "vb6_SetScaleHeight";
         // OLEDropMode 是窗体/控件的 VB6 属性, 但写侧从来没登记过 ⇒
         // `FormMain.OLEDropMode = vbOLEDropNone` 落 Module.var 回退, 发出裸
         // `OLEDropMode = 0;`(整编实测 C2065 ×2: Processor.c 1176/1185)。
