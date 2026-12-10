@@ -1802,7 +1802,14 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
         const bool derefByRef5 = isByRef5 && expr == "(*" + id5.name + ")";
         if ((bareIdent5 && !isByRef5) || derefByRef5) {
             const std::string cls5 = inferClassTypeOfExpr(*argAst);
-            if (!cls5.empty() && classHasCoClassDesc(cls5))
+            // 账 b756: 借用打包只适用于**裸 vb6_cls_X* 型对象槽**(`Dim h As X`)。
+            // 若槽是 Variant/`As Object`(存储是 vb6_VARIANT, 在 knownVariantVars_ 里),
+            // 即便 inferClassTypeOfExpr 从 `Set Item = …` 追出了类名, 也不能发
+            // `vb6_ComPackVB6InstanceBorrowed(cls, Item)` —— Item 是 vb6_VARIANT 结构体,
+            // 交不进 `void* instance` 形参 ⇒ 实测 ComCtlsDemo CbrBands.c:48 error C2172
+            // (actual parameter is not a pointer, 22 处)。Variant 槽走常规 ComPackObject
+            // 的 _Generic(vb6_VARIANT 分支)本就正确, 这里必须排除。
+            if (!cls5.empty() && classHasCoClassDesc(cls5) && !knownVariantVars_.count(lower5))
                 return "vb6_ComPackVB6InstanceBorrowed(\"" + cls5 + "\", " + expr + ")";
         }
     }
