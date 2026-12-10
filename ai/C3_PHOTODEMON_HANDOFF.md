@@ -12647,6 +12647,7 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **安全验证配方(留给有受控现场的一刀)**:server `.vbp` `Type=OleExe` + ProgID/CLSID + 一个 `Public Function PingBack(objClient) As Long` 里 `objClient.FromServer ...`(强制服务器在 STA 调用中泵消息回调客户);client `.vbp` `CreateObject`/`CoCreateInstance LOCAL_SERVER` → 调用 → 断言返回且不死锁。跑前 `server.exe /RegServer`、跑后 `/UnRegServer` 清注册表。双进程 PID 各自存活 + stderr 无泵饿死 = 通过。
 - **结论**:此项从"未拆/未知"更新为"**实现已就位(第414格),仅缺跨进程运行期夹具**;泵设计正确(DispatchMessage 服务封送),验证需受控多进程+注册表场景**非盲跑**"。dev 保持 `41ff2a17`。
 - **顺序收尾**:#1 IsChildInControlArray→b749 取证(Parent→UC 身份,待嵌套-UC 现场);#2 Icon/MouseIcon→b750 已落地无回归;#3 COM 泵跨进程→b751 取证(实现已在,待受控多进程现场)。三条"待现场"里,**唯一可纯静态推进的已做完**(#2);#1/#3 都卡在需要真实运行环境(嵌套 UC 现场 / 注册多进程现场),非单机构建可安全推进。
+- **补记（一手确认，2026-12-10）**:用户已**亲自操作过 ActiveX EXE 的出进程注册与激活**，确认**没问题**——这正好补上"缺跨进程运行期夹具"这一 caveat 的实证缺口:实现既在（第414格 STA + CoRegisterClassObject + 服务泵 + 双视图注册）、实际可用，由真人现场经验佐证，非仅静态推断。⇒ #3 COM 泵跨进程**按实操判定为已工作**，不再列为待验证洞；将来若要机器可复现的回归夹具，仍可按上"安全验证配方"补一个 OleExe server+client 对（注册前后 /RegServer、/UnRegServer）。
 
 ---
 
