@@ -12618,4 +12618,22 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第四十九刀 b750（行为·已落 PR#46）—— Form.Icon/MouseIcon 写侧真落地 picture→handle（接 b748 收下的后续）。已合入 dev `82e6c208`（2026-12-10，三路同步）。
+
+- **承接**:b748 把窗体 `Icon`/`MouseIcon`（`IPictureDisp` 对象属性）按 `kTvKnown` 手法**显式收下不落地**（当时为不伪造、留后续刀）。本刀补上落地。
+- **关键事实**:PD 运行期对这两枚**只赋 `Nothing`**（`Interface.bas:1624` `dstForm.MouseIcon = Nothing`、`:1628` `Set dstForm.Icon = Nothing`，尤其给非 FormMain 的 MDI 子窗清图标）——从不真塞 IPicture。故正确语义 = **清空**（Nothing→NULL），比 b748 的"忽略"更贴 VB6（MDI 子窗本该无图标，b748 忽略会留旧图标）。
+- **落点**:
+  - `vb6forms_picture_prop.c` 新增 `vb6_FormSetIconProp` / `vb6_FormSetMouseIconProp`。复用既有 `vb6_FPP_picFromVar`（Nothing/Empty→NULL，见 `L787-796`，QI IPicture 带临时引用）+ `IPicture::get_Handle`；所有权**严格照 `vb6_FormSetPictureProp`**（QI 临时引用 + 末尾 `Release`，L906），本函数不拥有 HICON。
+  - Icon：取 HICON → `WM_SETICON ICON_SMALL+ICON_BIG`（NULL=回落类默认，与 `vb6forms.c:303` init 那条同口径）。MouseIcon：真 picture 从 HICON `CopyImage(IMAGE_ICON,…)` 拷**独立** HCURSOR 交 `vb6_SetMouseIcon`（不把源 StdPicture 的 HICON 塞 GCLP_HCURSOR 致悬垂）；Nothing→NULL→清自定义光标。
+  - `uc_hostmodel_setprop.inc` 两臂由 `return 1` 换成调这两 setter（注释同步更新）。`vb6forms_uc_internal.h` 加声明。
+- **门**:`check_host_form_props.ps1` 5b 段把 `Icon`→`vb6_FormSetIconProp`、`MouseIcon`→`vb6_FormSetMouseIconProp` 升级为"写臂必须调对应 setter"（与 BackColor/ForeColor/MousePointer 同列），从 b748 的"仅显式收下"收紧。
+- **验证**:
+  - 夹具 `Set o = Me : o.Icon = Nothing : o.MouseIcon = Nothing : o.BackColor = 12345`（晚绑定）→ 全过、读回 `BACK=12345`、无崩（编译进内嵌 vb6forms_picture_prop，两架 CI 编过）。
+  - 本地 157 门仅基线 2 环境红；`check_rtl_embedded` PASS。
+  - **CI 23/23 首轮全绿、无 bless**（PR#46，纯 RTL 运行期不动 emit）。
+  - **PD smoke 现产复跑**（run `48549446463`，dev `82e6c208`）：`ALIVE_AT_120S=True/WINDOW=7/DIALOG=0/FormMain 可见`；**`SetProp Icon/MouseIcon/BackColor/MousePointer` miss 全 0**、`HOST_MEMBER_MISS total=0`、`C3_CRASH=0`、`experienced an error=0` ⇒ **真清空图标无回归**（尤其未把 MDI 子窗搞崩）。
+- **残留**:b749 已定位的 12 枚 `IsChildInControlArray`（`Ctl.Parent`→UC 身份，另一机制）仍在；#3 COM 泵跨进程未做。
+
+---
+
 > AI生成
