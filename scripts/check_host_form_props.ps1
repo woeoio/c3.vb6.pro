@@ -258,7 +258,9 @@ if ($set) {
     $paintWriters = @(
         @{ Name='BackColor';    Setter='vb6_SetControlBackColor'  },
         @{ Name='ForeColor';    Setter='vb6_SetControlForeColor'  },
-        @{ Name='MousePointer'; Setter='vb6_SetMousePointer'      }
+        @{ Name='MousePointer'; Setter='vb6_SetMousePointer'      },
+        @{ Name='Icon';         Setter='vb6_FormSetIconProp'      },
+        @{ Name='MouseIcon';    Setter='vb6_FormSetMouseIconProp' }
     )
     foreach ($pw in $paintWriters) {
         $s = Arm-Text $set $pw.Name
@@ -266,13 +268,6 @@ if ($set) {
             $viol += ("PAINT-SETPROP-MISSING: no write arm for " + $pw.Name + " in " + $setRel)
         } elseif ($s -notmatch [regex]::Escape($pw.Setter + "(")) {
             $viol += ("PAINT-SETPROP-AUTHORITY: " + $pw.Name + " arm must call " + $pw.Setter)
-        }
-    }
-    # Icon / MouseIcon: 必须被显式收下 (认名字并 return 1, 走 kTvKnown 同一「收下暂不实现」手法),
-    # 否则又落回 reportUnknown 兜底、恢复 miss 刷屏。
-    foreach ($nm in 'Icon','MouseIcon') {
-        if (-not (Arm-Text $set $nm)) {
-            $viol += ("PAINT-SETPROP-SINK-MISSING: " + $nm + " must be explicitly accepted (return 1) in " + $setRel)
         }
     }
 }
