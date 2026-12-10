@@ -12651,4 +12651,14 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 
 ---
 
+## 第五十一刀 b752（取证·复现成功、修复方向证伪一半）—— 用探针把 b749 的 `IsChildInControlArray` 洞**跑出来**了,并证伪了"只补 Parent"这条路。零代码进 dev（2026-12-10，dev tip `cc6cd492` 未动）。
+
+- **探针**:`ai/probes/uc_extender_parent/`（Form→OuterC.ctl→InnerC.ctl 嵌套,InnerC `UserControl_Initialize` 调 `ModP.InControlArray(UserControl.Extender)`,忠实复刻 PD `VB_Hacks` else 分支）。`c3_build.ps1 -Vbp probe.vbp`（x64）即可跑。
+- **基线复现（未改）**:`[ICA] PARENT_IS_NOTHING=True TYPE=Nothing`、`EXT-ICA-RES=False ERR=0`。⇒ 坐实 b749:晚绑定 `Ctl.Parent` 解析成空。**根因精确到**:`vb6_UC_ExtenderField`（`uc_controls.c:887-939`)映射了 Visible/Height/Left/Top/Container/DragIcon… **独缺 `Parent`** ⇒ `vb6com_invoke.c:1202` 的 Extender 读臂 `efp==NULL`→`VT_EMPTY`→Nothing→else 分支在空对象上调 IsChildInControlArray（PD 里记 `LATEBIND_MISS disp=0`）。注意与内联不同:`TypeName(UserControl.Extender.Parent)` 内联=**OuterC**（发码直给容器对象）,只有晚绑定这条路塌成 Empty。
+- **证伪的修法（务必别再单独做）**:给 Extender 读臂加"Parent"→解析容器 HWND→`rp->me`,确实让 `PARENT_IS_NOTHING=False TYPE=OuterC`,**但**:容器在宿主层是 `VB6_UserControlHost`,其 **UC 自有方法 `IsChildInControlArray` 没经 Call 路派发**⇒`C3_HOST_438 site=Call name="IsChildInControlArray" cls=VB6_UserControlHost`,且随后 `0xC0000409`(fastfail/栈守卫)**崩**。比原来的"静默容错"更糟 ⇒ 已**整体回滚**,不进 dev。
+- **真正的修复是两层活(留给有把握的一刀)**:①晚绑定 `Extender.Parent` 解析成**直接容器对象**（方向已被探针验证可行）;**且**②让 UC 的 Public Function/Property 在 `VB6_UserControlHost` 的 `IDispatch::Invoke(DISPATCH_METHOD)` 上**可派**（现缺,是 438 真身）+ 顺带查那条 fastfail 崩因（疑 438 抛出后链上二次调用）。只做①不做②=把可容忍变崩。探针 README 已详述。
+- **结论升级**:b749 的"候选 A/B、需现场"→ 现**已复现、根因锁定到 `vb6_UC_ExtenderField` 缺 Parent + UC 方法宿主派发缺失**两层;单补 Parent 已实测证伪。仍需一个**同时**补方法派发并验崩的完整刀,非盲落。
+
+---
+
 > AI生成
