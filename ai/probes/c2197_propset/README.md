@@ -105,3 +105,17 @@ ComCtlsDemo 提速/build 门这条线: 已把"C2197 假因"证伪、给出**真�
 
 ## 状态
 本轮 = 诊断完成: 从"C2197"→ 证伪 → 6-TU 真表 → 钉到 cgen_util_ctrl.cpp:417 + 调用点 coercion 选路不一致。dev 未改源码 (只更探针文档), 干净。执行修复需: 能真正触发的主表单上下文夹具 (前述 4 种简化形态均不触发, 需更贴近真 MainForm 的 OLE-drag handler 语境) + 改 cgen + 提交回归夹具 + 全 CI 验产物一致。留作专门一刀。
+
+
+## ★ 精确到行 + 触发条件 (2026-12-11) — 诊断收敛
+错误包裹发生在 **src/backend/detail/expr/cgen_expr_call_callee_member.inc:555** (`lastExpr_ = "vb6_VariantToLong(" + aZO + ")";`, 同 488 是 VariantToDouble 同族), 由约 476 行注释所述 **"callee 结果表达式 inferExprType 未定义 → 回落 Variant"** 触发。
+
+即: `ItemIndex(As Long) = vb6_ListBoxW_prop_get_OLEDraggedItem(...)` 里, 被调的**具体 int32 getter** 的返回类型, 在"经 `vb6_UC_InstanceOf(vb6_hwnd_ListBoxW1)` 接收的控件属性调用"上下文下 **没被 inferExprType 认到 int32, 回落成 vb6_VARIANT** ⇒ 赋给 Long 目标时套 `vb6_VariantToLong(int32)` → C2440。
+最小夹具为何不触发: 那些上下文里 inferExprType 正确认到了具体 getter 的 int32 (未回落 Variant), 故不套。⇒ 触发条件 = **让这条 callee-member 具体 getter 的类型推断回落 Variant 的特定接收/上下文** (真 MainForm 的 OLE-drag handler 语境), 需在 555 处加一次性 debug 打印 callee 文本+推断类型, 用真 ComCtlsDemo emit 复现来捕获。
+
+## 修复方案 (定向, 但影响 caller-member 转换, 需全 CI)
+让该处 `VariantToX` 包裹**仅当 callee 结果确实返回 VARIANT** 时才加; 当 callee 是**具返回类型的具体 getter** (int32/int16/BSTR/类指针) 时, 直接用它、或按具体类型转换, 不套 VariantToX。等价于修 inferExprType 对"vb6_<Cls>_prop_get_<X>"的返回类型解析 (让它不回落 Variant)。
+cluster 五处 (Long/Integer/String/Object/Double) = 同 476/488/555 一族按目标类型套 VariantToX。修 inferExprType/该处判据, 一处多半全解。
+
+## 复现配方 (下一刀首步)
+在 cgen_expr_call_callee_member.inc 555 上方加: `if(getenv("C3_DBG_UNBOX")) fprintf(stderr,"DBG unbox aZO=%s aZOty=%s\n", aZO.c_str(), <inferExprType(aZO)>);` → throwaway 重编 C3.exe → `C3_DBG_UNBOX=1 C3 ComCtlsDemo.vbp --emit-c` → 抓 OLEDraggedItem 那条, 看 aZO 的推断类型为何=Variant → 反推最小夹具 (大概率是接收者是 `vb6_UC_InstanceOf(...)` 而非普通类实例)。
