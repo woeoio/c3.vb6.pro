@@ -115,6 +115,26 @@ std::vector<std::string> collectLocalIncludes(const std::string& cPath, const st
     return incs;
 }
 
+// 编译器自身身份 —— 把 --incremental 默认开之前的正确性背手。取本进程可执行文件 (C3.exe)
+// 的**字节哈希**:
+//   - 改了编译器源码 ⇒ 重链接 ⇒ 新哈希 ⇒ store 里所有键整体 miss ⇒ 必然用新编译器重编,
+//     杜绝"改了编译器却复用旧 obj" (这是维护者要求"无缺陷才可默认开"的核心那一条)。
+//   - 同一二进制跨 run / 跨工程 / 跨 console-GUI-DLL 恒定 ⇒ 不伤命中 (与 L149"路径类不进键"
+//     不冲突 —— 这是内容身份, 不是每次都变的会话目录)。
+//   - CI 各 job 下载同一份 C3.exe 产物 ⇒ 同一哈希 ⇒ 跨 job 的 objcache 复用不受影响。
+// 测试可用 env C3_OBJCACHE_COMPILER_ID 注入不同值, 无需真重编即可验证背手是否接上。
+std::string compilerId() {
+    if (const char* e = std::getenv("C3_OBJCACHE_COMPILER_ID")) return std::string("env:") + e;
+    wchar_t buf[MAX_PATH * 4];
+    DWORD n = GetModuleFileNameW(NULL, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
+    if (n == 0 || n >= (DWORD)(sizeof(buf) / sizeof(buf[0]))) return std::string("unknown");
+    std::string path;
+    path.reserve(n);
+    for (DWORD i = 0; i < n; ++i) path += (char)(buf[i] & 0xFF);
+    std::string h = hashFile(path);
+    return h.empty() ? std::string("unknown") : (std::string("exe:") + h);
+}
+
 // === ai/030 T30-A: 内容寻址的 obj store ===
 // 与旧方案 (cacheDir + cache.txt 索引) 的三条分别：
 //  1) RTL 那一族 .c 用**固定**的一套编译档编：与用户 -O/-g 无关，且 include 路径只给
@@ -260,6 +280,7 @@ bool MsvcDriver::compileAndLinkIncremental(const MsvcDriverOptions& options) {
     std::error_code ec;
     std::filesystem::create_directories(utf8ToPath(store), ec);
     const std::string toolset = toolsetTag(cl);
+    const std::string compId = compilerId();   // 编译器身份: 重编 C3.exe ⇒ 整 store 失效 (见 compilerId 注释)
 
     // 两批: RTL 组用固定档 (跨工程共享一份), 用户码组跟着 -O/-g 走
     std::vector<std::string> reusedObjs;   // 命中的 obj = store 里的路径
@@ -283,7 +304,7 @@ bool MsvcDriver::compileAndLinkIncremental(const MsvcDriverOptions& options) {
         std::string srcHash = hashFile(src);
         std::string key = srcHash.empty()
             ? std::string()
-            : hashString(flagsKeyFor(isRtl, options) + "|" + toolset + "|" + srcHash +
+            : hashString(flagsKeyFor(isRtl, options) + "|" + toolset + "|" + compId + "|" + srcHash +
                          "|" + hashString(deps) + "|" + stem);
         std::string storePath = key.empty() ? std::string()
                                             : store + "/" + stem + "_" + key + ".obj";

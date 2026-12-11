@@ -4813,6 +4813,66 @@ function Test-ObjCacheConcurrent {
     }
 }
 
+# ai/030 §九 背手: 编译器身份进 objcache 键 —— 换了编译器 (这里用 env 注入模拟"换编译器")
+# 必须让整 store 整体失效; 用同一注入值复编再全命中; 切回默认 exe-hash 身份后, 之前那两格
+# 仍原样命中 (证明两套身份各占独立格、互不污染)。若有人把 compId 从键里删了 → 注入臂会误命中
+# → 本用例红。这是把 --incremental 默认开"改编译器绝不复用旧 obj"的那条承诺钉进回归。
+function Test-ObjCacheCompilerId {
+    param([string]$Name, [string]$Source)
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [OBJCACHE-CID] $Name ... "
+    $reasons = @()
+    $sandbox = Join-Path $OutDir ("{0}_store" -f $Name)
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox }
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    $ladSaved = $env:LOCALAPPDATA
+    $hadCid = Test-Path Env:\C3_OBJCACHE_COMPILER_ID
+    $cidSaved = $env:C3_OBJCACHE_COMPILER_ID
+    $env:LOCALAPPDATA = $sandbox
+    $rtl = @('', '', '', '', '')
+    try {
+        for ($i = 0; $i -lt 5; $i++) {
+            if ($i -eq 2 -or $i -eq 3) { $env:C3_OBJCACHE_COMPILER_ID = 'CID-TEST-B' }
+            else { Remove-Item Env:\C3_OBJCACHE_COMPILER_ID -ErrorAction SilentlyContinue }
+            $dir = Join-Path $OutDir ("{0}_{1}" -f $Name, $i)
+            if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $log = (& $C3 $Source '--output-dir' $dir '--incremental' 2>&1) | Out-String
+            if ($LASTEXITCODE -ne 0) { $reasons += ("build{0} rc={1}" -f $i, $LASTEXITCODE); continue }
+            $m = [regex]::Match($log, 'OBJCACHE rtl=(\d+)/(\d+)')
+            if (-not $m.Success) { $reasons += ("build{0} 没读到 OBJCACHE 读数" -f $i); continue }
+            $rtl[$i] = @([int]$m.Groups[1].Value, [int]$m.Groups[2].Value)
+            if (-not (Test-Path (Join-Path $dir ($Name + '.exe')))) {
+                if (-not (Test-Path (Join-Path $dir 'hello.exe'))) { $reasons += ("build{0} 无 exe" -f $i) }
+            }
+        }
+    } finally {
+        $env:LOCALAPPDATA = $ladSaved
+        if ($hadCid) { $env:C3_OBJCACHE_COMPILER_ID = $cidSaved } else { Remove-Item Env:\C3_OBJCACHE_COMPILER_ID -ErrorAction SilentlyContinue }
+    }
+    if ($reasons.Count -eq 0) {
+        if ($rtl[0].Count -ne 2 -or $rtl[1].Count -ne 2 -or $rtl[2].Count -ne 2) { $reasons += '读数缺臂' }
+        else {
+            $n = $rtl[1][1]
+            if ($n -le 0) { $reasons += 'RTL 总数异常 (分母 0)' }
+            elseif ($rtl[0][0] -ne 0) { $reasons += ("默认身份空 store 首编竟命中 {0}/{1}" -f $rtl[0][0], $rtl[0][1]) }
+            elseif ($rtl[1][0] -ne $n) { $reasons += ("默认身份第二次没全命中 {0}/{1}" -f $rtl[1][0], $rtl[1][1]) }
+            elseif ($rtl[2][0] -ne 0) { $reasons += ("换编译器身份后竟仍命中 {0}/{1} —— compId 没进键? 背手失效!" -f $rtl[2][0], $rtl[2][1]) }
+            elseif ($rtl[3][0] -ne $n) { $reasons += ("新身份第二次没全命中 {0}/{1}" -f $rtl[3][0], $rtl[3][1]) }
+            elseif ($rtl[4][0] -ne $n) { $reasons += ("切回默认身份后原格没复原命中 {0}/{1}" -f $rtl[4][0], $rtl[4][1]) }
+        }
+    }
+    if ($reasons.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host ("FAIL: " + ($reasons -join ' | ')) -ForegroundColor Red
+        if ($Verbose) { Write-Host ("  rtl=" + (($rtl | ForEach-Object { $_ -join '/' }) -join ' ')) }
+    }
+}
+
 function Test-VbpFail {
     param([string]$Name, [string]$VbpFile, [string]$Needle)
     $script:total++
@@ -8687,6 +8747,9 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     # ai/030 §九 欠账③: 并发写 store —— 两个 C3.exe 同时冷建同一空 store, 断两笔都绿、
     # store 无半写、事后暖建全命中 (默认开 --incremental 前唯一缺的证据)。
     Test-ObjCacheConcurrent "objcache_conc" "$Tests\hello.bas"
+    # ai/030 §九 背手: 编译器身份进键 —— 换编译器(env 注入模拟)整 store 必失效, 复编回全命中
+    # (默认开之前"改编译器绝不复用旧 obj"那条承诺的回归)。
+    Test-ObjCacheCompilerId "objcache_cid" "$Tests\hello.bas"
     Test-EmitcShape "cf_emitc_shape" @("$Tests\ctrlfiles\CfApp.vbp") @(
         'extern void vb6_drvList_Change(); vb6_drvList_Change();',
         'extern void vb6_dirList_Change(); vb6_dirList_Change();',
