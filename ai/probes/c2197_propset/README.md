@@ -58,3 +58,13 @@
 下一步 (专刀, 逐 bug): 从 emit 里 diff 真 MainForm.c 该段上下文定位 coercion 选择条件 → 最小 UC 复现 → 修 cgen 属性访问解包/装箱 → 每个 bug 配一条提交进回归的 Test-VbpBuild/emit 夹具 (避免"改了没测→回归不自知")。
 
 注: b771/b772/b773 三个复现夹具因不触发已删, 未入库。
+
+
+## 已用最小复现排除的假设 (2026-12-11, 均 rc=0 不触发, 别再试这些)
+1. 普通 .cls + IPictureDisp + 函数接收器 (见上)。
+2. form 上放置单 UC, `x As Long = uc.Prop`（`Public Property Get ... As Long`）→ 直接调具体 getter, 不包 VariantTo。
+3. 两个 UC 同名属性、返回类型不同 (Long vs Variant) 同表单 → 各自正确。
+4. 属性带 `Attribute P.VB_MemberFlags = "400"` + form-placed + As Long 读取 → 仍正确, 不包。
+
+⇒ MainForm:1970 的 `vb6_VariantToLong(concrete-int32-getter)` 来自其**特定 OLE-Drag 处理上下文**（同 sub 内 ItemIndex 还被 `.Item(i)`(Variant) 赋值; DataString= 比较; 控件名链式判断），不是上面任一通用形态。
+下一步技术: 不再黑盒猜复现。改为对"UC/控件属性访问返回值类型判定 + 是否套 vb6_VariantToX"那段 cgen 代码加一次性调试输出（throwaway 分支），拿真 MainForm.c:1970 触发时打印其判定输入, 定位是哪个分支把它当 Variant; 再据此起**能真正触发**的最小夹具 → 修 → 提交回归测试。
