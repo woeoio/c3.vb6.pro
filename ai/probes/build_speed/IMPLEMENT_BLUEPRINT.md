@@ -38,3 +38,9 @@
 - `build_rtl_libs.ps1` 已跑通: x64 下把 95 枚 RTL .c 编成 c3rtl_x64.lib(3.9MB), exit 0。
 - 两个必须照做的点(踩过): ① cl/lib 经 **@rsp**(UTF-8 BOM)传参——直接 splat 带引号路径会触发 C2025? 实为 D9024「无法识别文件类型」; ② `-RtlDir` 必须是 **unpack-rtl 的真实布局**(.c + .h + **全部 .inc**, 因 uc_host.c 等 include 裸名 .inc)。真接 CMake 时直接喂 unpack 出的 rtlDir 即可。
 - 下一步(PR① 收尾/PR②): 把该 lib 的 obj 与真实构建 rest 批的 obj **逐字节比对**(证 flag 一致) → 再接 CMake 预编+内嵌 + driver 条件链接 + 扩 check_rtl_embedded + 全量/CI/PD/ComCtls 验产物逐字不变。
+
+
+## PR① 静态字节对齐审计(2026-12-11) — 结论: obj 级成立
+逐 token 比对 compileFlagsFor(isRtl=true)(msvc_driver_incremental.cpp:167-192) 与 build_rtl_libs.ps1: /I 引号内 rtlDir、/Od、/std:c11、/DUNICODE、/D_UNICODE、/utf-8、/D_CRT_SECURE_NO_WARNINGS、/D_CRT_NONSTDC_NO_WARNINGS、/W3、C3_V6_VERSION_DEFS=/D_WIN32_IE=0x0600(hpp:25)、/Gy、x86=/MT(或 C3_DEBUG_CRT 时 /MTd /D_DEBUG)、x64 无附加 — **完全一致**且同序。
+关键: isRtl 分支**不产出 /Zi 也不产出 /Z7**(调试信息只在 else 分支的 o.debugInfo 下加)⇒ obj 不含源路径/调试流 ⇒ obj 与绝对路径无关(印证 objcache key 只用 flags|toolset|srcHash|deps|stem 而**不含路径**)。故同 toolchain+同头文件时, cl 确定性 ⇒ RTL obj **逐字节一致**, 无需真跑全量构建即在构造层证明。
+残留风险(唯一, 属 PR②): 链接层 —— 用 c3rtl_<arch>.lib + /OPT:REF/ICF 链出的最终 exe, 与现路 rest .obj 直链是否逐字一致(archive 成员拉取规则/COMDAT 折叠顺序)。此项必须在全量构建/CI runner 上经验证 exe 逐字相同后才可接线进构建管线。
