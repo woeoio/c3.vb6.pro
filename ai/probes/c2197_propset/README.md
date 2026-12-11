@@ -143,3 +143,22 @@ cluster 五处 (Long/Integer/String/Object/Double) = 同 476/488/555 一族按�
 
 ## ◆◆ 会话状态: 诊断完成, 代码未改
 本轮把 ComCtlsDemo build 从"C2197"一路查到真因 (UC 控件属性的 Variant 类型视图 vs 具体 getter 错配), 全程 dev 零源码改动 (只有探针文档)。执行修复 = 需 (1) 一个能真正触发的最小夹具 (b773~775 形态不够, 要贴近真 MainForm 的属性名/类型解析上下文), (2) 改 cgen_setlet/inferExprType, (3) 提交夹具为回归测试, (4) 全 CI + emit-manifest。建议作为独立专刀推进, 勿在长会话尾部仓促改 broad cgen。
+
+## ◆◆◆ 最终修复规格 (predicate chain 已钉死, 2026-12-11)
+触发链 (非前缀表、非 variantReturnFuncs —— 因 `As Long` 有 returnType):
+  cgen_setlet.cpp:312 isVariantSlot(value,ast)
+    → variantOperandAST (cgen_util_type.cpp:2208)
+      → isDefinitelyVariantExpr( MemberAccess(UC控件, prop) ) == true   ← 这里
+UC 的 `Property Get X As Long` 在 **成员/类型视图**里被判 Variant, 但 emit 的是**具体标量 getter** `int32_t vb6_<Cls>_prop_get_X` (返回类型取自声明), 两视图分歧 → 赋值套 vb6_VariantToLong(int32) → C2440。
+平行入口(若 prop.returnType 为 nullptr 才走): driver_codegen_variant_funcs.inc:36-45 的 variantReturnFuncs 登记。
+
+**单一权威修法**: UC PropertyGet 有标量声明类型时, isDefinitelyVariantExpr / variantOperandAST 对它应返回**具体类型**而非 Variant, 与发出的 prop_get_ 返回类型一致。落点优先 isDefinitelyVariantExpr 的 MemberAccess-on-UC-control 分支 (解析该类 prop_get_ 的声明返回类型); 若该处拿不到, 退到在 emit 具体 getter 时同步登记其为"非 Variant 出口"。禁造第二份名单 (遵 §B146/Fix270)。
+
+**执行清单** (独立专刀, 全 CI 预算):
+ 1. 先建**真触发夹具**: 复现 "UC 控件属性成员访问被判 Variant 但 getter 是标量" —— 关键是让该 UC 属性以控件实例放在窗体上、其类型视图走 dispatch-Variant (b773~775 未触发的差异点); 若最小夹具仍不触发, 用一次性分支插桩 isVariantSlot 三处 return-true 打印 + `--emit-c tests\ComCtlsDemo\ComCtlsDemo.vbp` (整体 emit ~3-4min, 给足 timeout, 别在 180s 截) 抓 MainForm 那条 prop_get_OLEDraggedItem 的实测判据。
+ 2. 落上面单一权威修法。
+ 3. 夹具提交为永久回归测试 (compile/vbp 门)。
+ 4. 全 CI (23 job) + emit-manifest 若形状变动则 rebless。
+ 5. 逐 TU split-compile 归零 → ComCtlsDemo 从 vbp_fixtures_unregistered.txt 提升到 Test-VbpBuild。
+ 6. 顺带清 ListView 两个独立项: vb6_ivref_ISubclass (Implements 接口 ref typedef 未 emit)、LVINSERTGROUPSORTED 未定义。
+dev 源码零改动, 仅本探针文档; 会话建议在新线程执行修复 (用户已同意另开会话)。
