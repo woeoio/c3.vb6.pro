@@ -12739,6 +12739,16 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **判定: 不把 --incremental 翻成编译器全局默认。证据**: ① `driver_link.cpp:800-801` 增量路会 `pchGroups.clear()` —— 增量路与 PCH 路是两套实现; ② `c3_build.ps1:60` 明写"编译器默认仍未动, 只在本入口显式传", PD/bas/vbp/dev.ps1/test.bat/run_t*.ps1 **已经各自显式 --incremental**; ③ 翻默认只改变"裸 C3.exe proj"与 -Incremental 关的 T 系列这些调用, 会把它们从 PCH 路切到无 PCH 的增量路 ⇒ **动到 PD 32× 赖以成立的 PCH 资产**, 风险高收益低; ④ 用户真正怕的"改编译器复用旧 obj"已被 #51 背手在增量路里根治(入口既然显式开增量, 就吃到背手)。
 - **若日后仍要全局默认开**: 前置 = 先把 PCH 接进增量路(pchGroups 在 incremental 下不清空, 另做 PCH 键), 再翻; 否则等于让裸调用丢掉 PCH。属独立设计刀。
 - **提速线现状**: 主力已发货(对象缓存 T30-A + CI 缓存 GA −37%; PD 32× PCH); 背手补齐; T30-E 实测≈0; T30-D 越界需单独拍。dev 三路 `4863136e`(背手)/ 本刀文档另推。
+## 第六十一刀 b767(PCH 并入增量路: 尝试→PR#52 判不可合并, 根因=PCH 签名代次 vs 跨会话 objcache 不兼容)
+- **动作**: 用户要"把 PCH 并入增量路再翻 --incremental 默认"。我实现 compileAndLinkIncremental 吃 pchGroups(三桶: RTL无PCH / 模块TU按组 /FI+/Yu / driver自产无PCH; 每组 PCH .obj 进链接; obj 键加 |pch 档; PCH .obj 入 store)。本机 M6Test x64/x86 cold+warm 均 rc=0、非增量与增量+PCH exe 输出逐字相同 → 看似成立, 提 PR#52。
+- **CI 红 (bas#1/#2, vbp#6/#7)**: 真错误 (artifact bas-2 urlpic_net c3-error.log): `error LNK2011: precompiled object not linked in; image may not run` + LNK1120。
+- **根因(关键认知)**: cl 的 PCH 带**每次 /Yc 生成的随机签名**(___@@_PchSym_…)。一个 /Yu 编出的 .obj 只能和**编译它时那一代 .pch 的 PCH .obj** 一起链。objcache 跨 run/跨 case 复用 ⇒ 命中的 /Yu obj(签名X) 与本会话新建/取回的 PCH .obj(可能签名Y) 对不上 ⇒ LNK2011。本地单会话 warm 恰同代没复现, CI 多 case 共享 store 才暴露。=> **把 /Yu 的组 obj 存进 objcache 跨会话复用, 本质上不安全。**
+- **处置**: PR#52 已 close + 删分支, dev 未受影响(从未 merge)。本刀纯记录 + 修本地 .build 回 dev 版。
+- **正确的 PCH+objcache 合流方案(需专刀 + PD 全量验, 别再仓促)**:
+  (b)【推荐, 最稳】组内 /Yu TU 的 obj **不进 objcache**(每轮随 PCH 现编, PCH 下很快); 只缓存 RTL(95, 冷建主成本) + 无PCH 的 driver 自产 .c。⇒ 缓存的全是非-/Yu obj(不引用 pch), 永不 LNK2011。代价: 项目模块 TU 每轮重编(PCH 加速)。**先证默认开的收益主要来自 RTL 缓存, 再评估是否值得。**
+  (a) 试 /Yc 加 /Brepro 让 PCH 签名确定化 ⇒ 同内容重编同签名 ⇒ 缓存 /Yu obj 可与重建 pch .obj 配对。需实测 /Brepro 是否真使签名确定 + PD 全量验。
+  (c) 把 .pch 本体按内容一并入缓存, 命中时取回同一代 .pch + .obj。复杂、.pch 大。
+- **默认开 --incremental 仍搁置**: 前置(PCH 合流)未安全落地, 且翻默认还会牵动 c3_build.ps1/test.bat/dev.ps1/run_t*.ps1 的 C3_NO_OBJCACHE 臂(需改成传 --no-incremental)。属后续专刀。
 
 
 ---
