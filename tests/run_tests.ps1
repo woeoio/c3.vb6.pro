@@ -307,6 +307,27 @@ function Test-ComRegistered {
 #   2026-10-06 发现: 本机没有 pwsh, 老写法 (缺 pwsh 即 SKIP) 让这条哨兵在这台机器上长期形同虚设,
 #   而 dbgdlg 的 LNK2019 恰恰就是在"以为有哨兵"的窗口里漏过去的。哨兵不许自废。
 #   check_di_stubs.ps1 只用 5.1 也有的东西 (Get-Content -Raw / HashSet / regex), 可安全下调。
+# === vcvars 环境快照缓存 守卫 (ai/030, 跨进程复用 vcvarsall 捕获) ===
+# 判据在 scripts/check_vcvars_cache.ps1: 隔离 LOCALAPPDATA + 清 VCINSTALLDIR 跑 C3.exe 两次,
+# 断 首建真捕获 + 落 .env 缓存、次建命中 "vcvars-cache HIT" 且仍出可运行 exe、
+# C3_NO_VCVARS_CACHE=1 时不命中 (退回每次真捕获)。解释器口径同 Test-DiStubCensus。
+function Test-VcvarsCache {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] vcvars_cache ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_vcvars_cache.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DiStubCensus {
     $script:total++
     Write-Host -NoNewline "  [STATIC] di_stubs_census ... "
@@ -18201,6 +18222,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-DiStubCensus }
     if (Enter-StaticShard) { Test-DiStubBooleanMap }
     if (Enter-StaticShard) { Test-BuiltinComSigs }
+    if (Enter-StaticShard) { Test-VcvarsCache }
     if (Enter-StaticShard) { Test-ByValStrCopy }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
