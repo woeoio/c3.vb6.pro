@@ -4729,6 +4729,90 @@ function Test-ObjCacheEvict {
     }
 }
 
+# ai/030 §九 欠账③: 并发写 store —— 两个 C3.exe 同时向同一**空** store 发布 obj
+# (写侧是 write-if-absent + 同目录 temp→rename)。应两笔都成功、产物都能跑且输出一致、
+# store 无零字节/半写 obj, 且事后暖建 RTL 全命中 ⇒ 竞争产出的是完整有效缓存。
+# 这是把 --incremental 默认化之前的最后一件证据 (①淘汰 ②失效负控 已在上面两个用例)。
+function Test-ObjCacheConcurrent {
+    param([string]$Name, [string]$Source)
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [OBJCACHE-CONC] $Name ... "
+    $reasons = @()
+    $stem = [System.IO.Path]::GetFileNameWithoutExtension($Source)
+    $sandbox = Join-Path $OutDir ("{0}_store" -f $Name)
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox }
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    $dirA = Join-Path $OutDir ("{0}_A" -f $Name)
+    $dirB = Join-Path $OutDir ("{0}_B" -f $Name)
+    $dirW = Join-Path $OutDir ("{0}_W" -f $Name)
+    foreach ($d in @($dirA, $dirB, $dirW)) {
+        if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+    }
+    # 从 Start-Process 分流的 stdout/stderr 两份里捞 OBJCACHE 读数 (C3 把它打到 stderr)。
+    $readOut = {
+        param($base)
+        $t = ''
+        foreach ($suf in @('_o.log', '_e.log')) {
+            $p = $base + $suf
+            if (Test-Path $p) { $one = Get-Content $p -Raw -ErrorAction SilentlyContinue; if ($one) { $t += $one } }
+        }
+        return [regex]::Match($t, 'OBJCACHE rtl=(\d+)/(\d+) user=(\d+)/(\d+)')
+    }
+    $ladSaved = $env:LOCALAPPDATA
+    $env:LOCALAPPDATA = $sandbox   # Start-Process 子进程继承父 env ⇒ 两笔写同一 store
+    try {
+        $argA = '"' + $Source + '" --output-dir "' + $dirA + '" --incremental'
+        $argB = '"' + $Source + '" --output-dir "' + $dirB + '" --incremental'
+        $argW = '"' + $Source + '" --output-dir "' + $dirW + '" --incremental'
+        $pa = Start-Process -FilePath $C3 -ArgumentList $argA -NoNewWindow -PassThru -RedirectStandardOutput ($dirA + '_o.log') -RedirectStandardError ($dirA + '_e.log')
+        $pb = Start-Process -FilePath $C3 -ArgumentList $argB -NoNewWindow -PassThru -RedirectStandardOutput ($dirB + '_o.log') -RedirectStandardError ($dirB + '_e.log')
+        $pa.WaitForExit(); $pb.WaitForExit()
+        if ($pa.ExitCode -ne 0) { $reasons += ("A rc=" + $pa.ExitCode) }
+        if ($pb.ExitCode -ne 0) { $reasons += ("B rc=" + $pb.ExitCode) }
+        $exeA = Join-Path $dirA ($stem + '.exe')
+        $exeB = Join-Path $dirB ($stem + '.exe')
+        if (-not (Test-Path $exeA)) { $reasons += 'A 无 exe' }
+        if (-not (Test-Path $exeB)) { $reasons += 'B 无 exe' }
+        $store = Join-Path (Join-Path $sandbox 'C3') 'objcache'
+        if (-not (Test-Path $store)) {
+            $reasons += 'store 不存在 (没走增量路?)'
+        } else {
+            $objs = @(Get-ChildItem $store -Filter *.obj -ErrorAction SilentlyContinue)
+            if ($objs.Count -eq 0) { $reasons += 'store 空 (没走增量?)' }
+            $bad = @($objs | Where-Object { $_.Length -eq 0 })
+            if ($bad.Count -gt 0) { $reasons += ("零字节/半写 obj " + $bad.Count + " 个") }
+        }
+        $outA = ''; $outB = ''
+        if (Test-Path $exeA) { $r = Invoke-TestExe -ExePath $exeA -WorkDir $dirA -Name ($Name + 'A'); if (-not $r.Ok) { $reasons += ('A 跑失败 ' + $r.Detail) } else { $outA = ($r.Output -join "`n") } }
+        if (Test-Path $exeB) { $r = Invoke-TestExe -ExePath $exeB -WorkDir $dirB -Name ($Name + 'B'); if (-not $r.Ok) { $reasons += ('B 跑失败 ' + $r.Detail) } else { $outB = ($r.Output -join "`n") } }
+        if (($outA -ne '') -and ($outA -ne $outB)) { $reasons += '两笔并发产物输出不一致 (竞争改了产物)' }
+        $pw = Start-Process -FilePath $C3 -ArgumentList $argW -NoNewWindow -PassThru -RedirectStandardOutput ($dirW + '_o.log') -RedirectStandardError ($dirW + '_e.log')
+        $pw.WaitForExit()
+        if ($pw.ExitCode -ne 0) { $reasons += ("warm rc=" + $pw.ExitCode) }
+        $mw = & $readOut $dirW
+        if (-not $mw.Success) { $reasons += 'warm 没读到 OBJCACHE 读数' }
+        else {
+            $rh = [int]$mw.Groups[1].Value; $rt = [int]$mw.Groups[2].Value
+            if ($rt -le 0) { $reasons += 'warm RTL 读数异常 (分母 0)' }
+            elseif ($rh -ne $rt) { $reasons += ("warm RTL 没全命中 " + $rh + '/' + $rt + ' (竞争后 store 不完整?)') }
+        }
+        $exeW = Join-Path $dirW ($stem + '.exe')
+        if (-not (Test-Path $exeW)) { $reasons += 'warm 无 exe' }
+        else { $r = Invoke-TestExe -ExePath $exeW -WorkDir $dirW -Name ($Name + 'W'); if (-not $r.Ok) { $reasons += ('warm 跑失败 ' + $r.Detail) } elseif (($outA -ne '') -and (($r.Output -join "`n") -ne $outA)) { $reasons += 'warm 产物输出与并发臂不一致' } }
+    } finally {
+        $env:LOCALAPPDATA = $ladSaved
+    }
+    if ($reasons.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host ("FAIL: " + ($reasons -join ' | ')) -ForegroundColor Red
+    }
+}
+
 function Test-VbpFail {
     param([string]$Name, [string]$VbpFile, [string]$Needle)
     $script:total++
@@ -8596,10 +8680,13 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     )
     # ai/030 T30-A: 内容寻址 obj store —— 命中/解耦/不改产物三条一起断 (用例自带隔离 store)
     Test-ObjCache "objcache" "$Tests\hello.bas"
-    # ai/030 §九 欠账①②: 默认化 --incremental 前的最后两件 —— store 淘汰 (压 1MB 上限) 与
+    # ai/030 §九 欠账①②: 默认化 --incremental 前的两件 —— store 淘汰 (压 1MB 上限) 与
     # 失效负控 (改公开面 ⇒ 自身+include 依赖者失效, RTL 不动, 复编回全命中)。
     Test-ObjCacheEvict "objcache_cap" "$Tests\hello.bas"
     Test-ObjCacheInvalidate "objcache_neg"
+    # ai/030 §九 欠账③: 并发写 store —— 两个 C3.exe 同时冷建同一空 store, 断两笔都绿、
+    # store 无半写、事后暖建全命中 (默认开 --incremental 前唯一缺的证据)。
+    Test-ObjCacheConcurrent "objcache_conc" "$Tests\hello.bas"
     Test-EmitcShape "cf_emitc_shape" @("$Tests\ctrlfiles\CfApp.vbp") @(
         'extern void vb6_drvList_Change(); vb6_drvList_Change();',
         'extern void vb6_dirList_Change(); vb6_dirList_Change();',
