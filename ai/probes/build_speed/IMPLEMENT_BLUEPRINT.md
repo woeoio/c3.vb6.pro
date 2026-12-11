@@ -44,3 +44,12 @@
 逐 token 比对 compileFlagsFor(isRtl=true)(msvc_driver_incremental.cpp:167-192) 与 build_rtl_libs.ps1: /I 引号内 rtlDir、/Od、/std:c11、/DUNICODE、/D_UNICODE、/utf-8、/D_CRT_SECURE_NO_WARNINGS、/D_CRT_NONSTDC_NO_WARNINGS、/W3、C3_V6_VERSION_DEFS=/D_WIN32_IE=0x0600(hpp:25)、/Gy、x86=/MT(或 C3_DEBUG_CRT 时 /MTd /D_DEBUG)、x64 无附加 — **完全一致**且同序。
 关键: isRtl 分支**不产出 /Zi 也不产出 /Z7**(调试信息只在 else 分支的 o.debugInfo 下加)⇒ obj 不含源路径/调试流 ⇒ obj 与绝对路径无关(印证 objcache key 只用 flags|toolset|srcHash|deps|stem 而**不含路径**)。故同 toolchain+同头文件时, cl 确定性 ⇒ RTL obj **逐字节一致**, 无需真跑全量构建即在构造层证明。
 残留风险(唯一, 属 PR②): 链接层 —— 用 c3rtl_<arch>.lib + /OPT:REF/ICF 链出的最终 exe, 与现路 rest .obj 直链是否逐字一致(archive 成员拉取规则/COMDAT 折叠顺序)。此项必须在全量构建/CI runner 上经验证 exe 逐字相同后才可接线进构建管线。
+
+## PR1 实测纠偏(2026-12-11) — 两条硬结论
+1. 已提交脚本其实是坏的: b762 的 ASCII 重写丢了括号。PowerShell 里 @(...) 内逗号优先级高于 +, 于是 /Fo 那条被拆成三段、.rsp 里分行 -> cl 拿到空 /Fo -> 0 obj -> lib LNK1181。已改为先构 incFlag / foLine / srcLine 变量再入数组。修后 powershell 5.1 直跑 x64: 95 obj、两份 lib 均成, check_ps51_joinpath 绿, 两头 ParseFile=0。教训: 别信"上次跑过", E1 抓到的正是这个。
+2. obj 逐字节可复现 = 伪目标: 同一命令跑两次, 差异只在 COFF 头 offset 4..7 的 TimeDateStamp(及极小非复现区); 换 /Fo 目录并加 /Brepro 仍差约 13 字节、大小相同 -> 是元数据(时间戳/小哈希), 非内嵌路径。故 exe 逐字节一致这条硬闸既达不到, 也非本仓真实不变量。现路 objcache 本就按 flags|toolset|srcHash|deps|stem (不含路径/时间) 跨会话复用 obj —— 服务预编 obj 与之同类。
+
+## 据此修正 PR2 的正确性闸
+- 成功标准从 exe 逐字节相同 改为 行为等价: 全 check_* 门 + CI 23/23 + emit-manifest 形状(首轮不红) + PD smoke + ComCtls 全绿(与前数十刀同一闸)。
+- 内嵌容器存 obj 原始字节即可(zip/lib 皆可, 取出即原样); 链接期把取出的 obj 放进当前 rest 批原本喂链接器的同一 obj 输入位(addFormsSources 走 opts.sourceFiles -> 松散 obj), 命中则不再把 RTL .c push 进 sourceFiles; 无匹配回退现编。
+- 计时验收: 冷建 cl:rest 应从 ~30s -> 秒级(C3_TIMING)。

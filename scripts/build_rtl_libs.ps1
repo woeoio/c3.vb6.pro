@@ -52,8 +52,12 @@ $rtlSrcs = @(
 )
 
 # Public flags, identical to compileFlagsFor(isRtl=true).
+# NOTE: in an @(...) list the comma binds tighter than '+', so every "/X" + $var + "/Y"
+# concatenation MUST be pre-built into its own variable (or parenthesized), else it splits
+# into 3 array elements and the .rsp line breaks (this silently produced 0 objs before).
+$incFlag = '/I"' + $RtlDir + '"'
 $flags = @(
-  '/I"' + $RtlDir + '"', '/Od', '/std:c11', '/DUNICODE', '/D_UNICODE', '/utf-8',
+  $incFlag, '/Od', '/std:c11', '/DUNICODE', '/D_UNICODE', '/utf-8',
   '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_WARNINGS', '/W3', '/D_WIN32_IE=0x0600', '/Gy'
 )
 if ($Arch -eq 'x86') {
@@ -80,7 +84,9 @@ foreach ($s in $rtlSrcs) {
   $stem = $s -replace '\.c$',''
   $obj = $Out + '\' + $stem + '.obj'
   $rsp = $Out + '\_cl_' + $stem + '.rsp'
-  New-Rsp $rsp (@($flags) + @('/c', '/Fo"' + $obj + '"', '"' + $src + '"'))
+  $foLine = '/Fo"' + $obj + '"'
+  $srcLine = '"' + $src + '"'
+  New-Rsp $rsp (@($flags) + @('/c', $foLine, $srcLine))
   & $cl /nologo ('@' + $rsp) | Out-Host
   if ($LASTEXITCODE -ne 0) { throw ("cl failed on " + $s + " (exit " + $LASTEXITCODE + ")") }
   $objs += $obj
