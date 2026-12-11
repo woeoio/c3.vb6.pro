@@ -83,3 +83,13 @@ MainForm:1970 的 `vb6_VariantToLong(concrete-int32-getter)` 出自 **form 上�
 
 ## 会话收尾状态
 本轮把 ComCtlsDemo 从"C2197 阻塞"纠正为"6 TU 编译错, 主因 = form-UC 控件属性结果 unbox 类型判定 (cgen_form_uc_methods.inc/props)", 已定位到代码点。实际修复 + 全 CI + 提交回归夹具留作**专门一刀**(blast radius 大, 且已近会话末, 不宜仓促改 cgen)。dev 未动, 探针已更新。
+
+
+## 精化定位 (2026-12-11 续) — 调用点"类型视图"与"调用形态"不一致
+- `cgen_form_uc_props.inc` 为 form 上放置的 UC 控件发一套**按名 VARIANT 桥** (`boxUcGetter`/`unboxUcSetter`, 见 79–107 行): 让 `控件.Prop` 走晚绑定/宿主模型时, 该属性**被当作返回/接收 VARIANT**。
+- MainForm:1970 的现象: 调用点把 `ListBoxW1.OLEDraggedItem` **按 VARIANT 定性** (于是 `ItemIndex(As Long) = vb6_VariantToLong(<该表达式>)`), 但实际**发的是具体 `int32_t vb6_ListBoxW_prop_get_OLEDraggedItem(...)`** (非返回 VARIANT 的桥 thunk `vb6_ListBoxW_ucPropGet_OLEDraggedItem`)。⇒ `vb6_VariantToLong(int32)` C2440。
+- 即 bug = 属性访问的**类型解析走桥(Variant)、代码生成走具体 getter(int32)**, 两者选了不同的门。修 = 二者必须同一来源: 若按具体 getter 发, 就按具体 getter 的返回类型做后续转换(不套 VariantTo); 若按桥发, 才用 Variant 视图。cluster 五处 (int16/BSTR/类指针/double/long) 都是这条"桥 vs 具体"错配, 一处对齐多半全解。
+- 为何我的最小夹具 (form-placed 单 UC As Long) 不触发: 该处具体 getter 与桥的选择, 取决于**控件属性名是否同时进了 ucProps 桥表 + 调用点的解析优先级**; MainForm 里 OLEDraggedItem 同名存在于多个控件/属性上下文, 解析顺序不同。下一步须**用真 MainForm 的确切上下文** (同 sub 内 ItemIndex 亦被 `.Item(i)` 赋值、DataString 比较、多控件同名) 造能触发夹具, 或直接读调用点属性访问那段 (cgen_expr call/control-property resolve) 看"选桥还是选具体 getter + 类型记哪个"。
+
+## 会话末结论
+ComCtlsDemo 提速/build 门这条线: 已把"C2197 假因"证伪、给出**真实 6-TU 错误表**、并把主因**定位到 cgen 里 UC 控件属性访问的"桥(Variant) vs 具体 getter" 选路不一致** (cgen_form_uc_props/ + 调用点属性解析)。真正动手改属 blast radius 大的 cgen 选路, 需: 真触发夹具 + 修 + 提交回归 + 全 CI。留作专门一刀。本轮 dev 未改, 全部结论已入本探针。
