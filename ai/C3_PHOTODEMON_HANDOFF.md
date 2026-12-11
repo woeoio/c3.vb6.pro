@@ -12749,6 +12749,15 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
   (a) 试 /Yc 加 /Brepro 让 PCH 签名确定化 ⇒ 同内容重编同签名 ⇒ 缓存 /Yu obj 可与重建 pch .obj 配对。需实测 /Brepro 是否真使签名确定 + PD 全量验。
   (c) 把 .pch 本体按内容一并入缓存, 命中时取回同一代 .pch + .obj。复杂、.pch 大。
 - **默认开 --incremental 仍搁置**: 前置(PCH 合流)未安全落地, 且翻默认还会牵动 c3_build.ps1/test.bat/dev.ps1/run_t*.ps1 的 C3_NO_OBJCACHE 臂(需改成传 --no-incremental)。属后续专刀。
+## 第六十三刀 b768(PCH×objcache 定论: 与 cl PCH 物理不相容, 两次尝试 #52/#53 均回退, 不合并)
+- **背景**: 用户选"把 PCH 并入增量路再翻默认", 且强调"别每轮重建 pch, 除非变动"(→ 缓存 PCH)。我据此走方案 C。
+- **两次实测都撞墙 (都不合并, dev 零改动)**:
+  - #52 (组 obj 入 objcache, 每轮 /Yc 复用): CI urlpic_net x86 → `error LNK2011: precompiled object not linked in; image may not run`。根因: /Yu obj 只与编译它那一代 PCH .obj 同链; objcache 跨会话把旧 /Yu obj 配新代 PCH ⇒ LNK2011。
+  - #53 (方案 C: .pch blob 按 genId=hashFile(.pch) 缓存, 命中拷回复用不重建; 组 obj 键带 |pchgen): CI 大面积红 (17 job, exit code 2)。本地精确复现 (store 有 .pch blob + 删组 TU obj → 热编): `error C2084: vb6_CurrencyScale/vb6_BSTR_Empty … 函数已有体`。根因: .pch 的 include-guard 状态**路径绑定**到产生它的会话临时目录, 恢复到新会话 /Yu 重编 ⇒ 内联函数二次定义。
+  - 且 `/Brepro` 实测不能让 .pch 字节确定化 (p1!=p2, C!=D 跨 run) ⇒ 方案 (a) 也死。
+- **定论**: cl 的 PCH 同时是 (1) 编译期路径绑定 + (2) 链接期签名绑定 ⇒ **与"跨会话内容寻址 objcache"物理不相容**。用户想要的"缓存 PCH + 复用 /Yu obj + 非变动不重建"三者不可能并存。这正是 `driver_link.cpp:801  if(incremental) pchGroups.clear()` 的**必然性** (非历史包袱)。唯一安全形态是每轮重建 PCH + 组 obj 每轮重编(=不缓存组 obj), 恰与"别每轮重建"矛盾。
+- **因此 --incremental 全局默认开也搁置**: 翻默认会让"非 -Incremental 的裸调用/T系列"从 PCH 路切到无 PCH 增量路 (丢 PD 32× 的 PCH); 而 PCH+objcache 又不能合流。各入口 (c3_build.ps1/test.bat/dev.ps1/run_t*.ps1) 本就显式传 --incremental, PD 走增量=无 PCH 但 RTL+全部 obj 命中(warm 快)。**改编译器复用旧 obj 的担心已被 #51 compilerId 背手根治, 不需要动默认。**
+- **收尾**: #52/#53 均已 close + 删分支; 本地 .build/C3.exe 已从 dev 重编 (无 pch 残留)。提速线到此为收工态。
 
 
 ---
