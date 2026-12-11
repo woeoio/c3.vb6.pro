@@ -38,3 +38,23 @@
 3. 小步改 + 每次过 `Tests (compile/vbp/gui)` 全回归（gui 是 continue-on-error, 红先看 workflow 总结论 + 必要时重跑, 别当判决——b757 教训）。
 4. 若既有夹具发码形状因此变化 → 从 CI emit-manifest 工件 rebless（b742）。
 5. ComCtlsDemo 修到 cl 过后, 再把它从 `vbp_fixtures_unregistered.txt` 迁到 `run_tests` 的 `Test-VbpBuild` 硬门禁。
+
+
+## CORRECTION 2026-12-11 —— C2197 是红鲱鱼; 真阻塞是 6 个 TU
+
+用当前 dev C3.exe 本地 emit-c 全量(15MB) + 逐 TU cl /c(不 OOM/不 CI)实测: ComCtlsDemo x64 编译阶段只有 6 个 TU 有硬错误, 且无 C2197 (arity 太多加号在本编译档只是 warning C4020, 非致命)。
+
+| TU | 首个硬错误 | 机制 |
+|---|---|---|
+| MainForm.c:1970 | C2440 int32→vb6_VARIANT | `ItemIndex = vb6_VariantToLong(vb6_ListBoxW_prop_get_OLEDraggedItem(...))`: OLEDraggedItem 有两入口 (具体 `int32_t prop_get_` + variant-out dispatch 包装); 调用点选了具体 int32 getter 却套 Variant 解包 → C2440。属"UC 属性访问的装箱/解包路径选择"错。 |
+| UpDown.c:2505 | C2440 vb6_VARIANT→const wchar_t* | VARIANT 结果直接赋字符串形参, 缺 unbox |
+| VListBox.c:4060 | C2440 vb6_VARIANT→int16_t | VARIANT→标量 缺 unbox |
+| LvwListItem.c:790/797 | C2440 vb6_VARIANT→vb6_cls_LvwGroup* | VARIANT→类指针 缺 unwrap |
+| PPCoolBarBands.c:425/512 | C2440 BSTR/void*→double x4 | 属性返回/实参 double 类型混淆 |
+| ListView.c/.h | C2061 `vb6_ivref_ISubclass` 未声明; C2079/C2037 `LVINSERTGROUPSORTED` | Implements 接口 ref typedef 没发 + comctl6 结构未定义 |
+
+已排除 (三次最小复现都不触发, 均 rc=0): (1) 普通 .cls+IPictureDisp+函数接收器; (2) form 上放置单 UC `x = uc.ValLong` (直接调具体 getter); (3) 两 UC 同名 OLEDraggedItem 返回类型不同 (Long vs Variant), 仍正确。⇒ 触发比"UC+Friend+函数接收器/名冲突"更窄, 需追 emit 里"UC 属性既有具体 getter 又有 variant-out 包装"时调用点 coercion 选择那段 (MainForm 的 OLE 拖放上下文 / ItemIndex 在同 With 里又被 .Item(i) (Variant) 赋值 等)。
+
+下一步 (专刀, 逐 bug): 从 emit 里 diff 真 MainForm.c 该段上下文定位 coercion 选择条件 → 最小 UC 复现 → 修 cgen 属性访问解包/装箱 → 每个 bug 配一条提交进回归的 Test-VbpBuild/emit 夹具 (避免"改了没测→回归不自知")。
+
+注: b771/b772/b773 三个复现夹具因不触发已删, 未入库。
