@@ -12768,6 +12768,15 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
   合起来: 首次冷建解包 RTL 到稳定目录 + /Yc 建库; 之后各会话命中 ⇒ 不重解包/不重建 PCH, /Yu 增量编 TU, objcache 逐文件命中, 链接含同代 PCH .obj。既满足"非变动不重建", 又根治 LNK2011/C2084。
 - **代价/收益**: 这已变成"改 unpack-rtl 定位 + 稳定 pch"的**多部件**改动 (含并发与清理), 不再是单刀; 而其收益(加速**真正冷**的首建)在很大程度上已被 objcache(跨 run 缓存 RTL+用户 obj)+CI Actions 缓存(键 hashFiles src) 覆盖 —— 热构建本就已快。
 - **处置**: 实验分支已弃(工作树回 dev `3a606eeb`, 零改动、无 pch 残留)。本地 .build/C3.exe 已重编回 dev。下一步要不要做"稳定 RTL 解包目录"(部件1), 由用户拍板: 它是让 PCH 能进增量路的**唯一**完整路径。
+## 第六十五刀 b770(提速-并行普查: /MP/扇出已在用; 落地 vcvars 环境快照跨进程缓存, PR#54 已合 dev `e52c64ec`)
+- **用户**: PCH×objcache 算了; 问还有没有并行/多核提速空间。
+- **并行普查结论**: cl 编译**已并行** —— /MP 两条链接路都在用 (buildMsvcCompileFlags msvc_driver.cpp:169 + 增量路), PD 前端已"扇出", C3 自身构建走 Ninja 并行, 回归/CI 已 bas/vbp 分片 + Actions objcache。多核 headroom 基本用尽, group+rest 多批并发在 4 核机上意义不大 (/MP 已吃满)。
+- **真正没被榨干的固定成本**: 每个新 C3.exe 进程重跑 `vcvarsall && set` (C3_TIMING 实测 capMs≈3.7~7.2s), 裸调用/单发工程每次白付。dev.ps1/test.bat 已预灌 env 躲过, 但裸 C3.exe 没有。
+- **落地(PR#54, 已 merge)**: buildVcvarsPrefix 真捕获前先查 `%LOCALAPPDATA%\C3\vcvars\<arch>_<key>.env` (key=arch|vcvarsall路径|其mtime|size, VS 升级/挪动自动失效); 命中即 injectVcvarsEnvFromSetOutput 复用**不跑 vcvarsall**; 未命中才捕获并 temp+rename 原子落盘。C3_NO_VCVARS_CACHE=1 关闭。注入的是同一份 set 输出 ⇒ 环境/产物一致。调用方已预灌 VCINSTALLDIR 时走既有早退分支, 行为不变。
+- **本机实测**: run1 捕获 capMs=4570 + 写 x64_*.env; run2/3 "vcvars-cache HIT", wall 37→3s, exe 照跑; C3_NO_VCVARS_CACHE 强制 MISS; x86 独立 key + 独立命中。
+- **守卫**: 新增 scripts/check_vcvars_cache.ps1 (隔离 LOCALAPPDATA+清 VCINSTALLDIR 跑两次 C3: 断首建捕获+落缓存、次建命中且出可运行 exe、hatch 不命中), 注册 Test-VcvarsCache (Enter-StaticShard 规范调用点) → check_static_sentinel_registration 158 哨兵全登记。CI 门 #54 全绿, [STATIC] vcvars_cache PASS + static_sentinel_registration PASS。
+- **踩坑**: 头一版把调用写成自定义 guard (`$StaticShardTotal -le 1 -or ...`), R1b 只认 `if (Enter-StaticShard) { Test-X }` 或裸调用 → 报 dead cell; 改成规范写法即过。
+- **dev 三路**: e52c64ec。提速线到此: objcache(T30-A)+CI 缓存(GA −37%)+PD 32× + #51 编译器身份背手 + 本 vcvars 快照缓存; PCH×增量不可行已定论。
 
 
 ---
