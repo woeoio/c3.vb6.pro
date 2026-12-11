@@ -119,3 +119,14 @@ cluster 五处 (Long/Integer/String/Object/Double) = 同 476/488/555 一族按�
 
 ## 复现配方 (下一刀首步)
 在 cgen_expr_call_callee_member.inc 555 上方加: `if(getenv("C3_DBG_UNBOX")) fprintf(stderr,"DBG unbox aZO=%s aZOty=%s\n", aZO.c_str(), <inferExprType(aZO)>);` → throwaway 重编 C3.exe → `C3_DBG_UNBOX=1 C3 ComCtlsDemo.vbp --emit-c` → 抓 OLEDraggedItem 那条, 看 aZO 的推断类型为何=Variant → 反推最小夹具 (大概率是接收者是 `vb6_UC_InstanceOf(...)` 而非普通类实例)。
+
+
+## ⚠ 订正上一条 "★555" (我看错了函数归属)
+上一条把收敛点写成 cgen_expr_call_callee_member.inc:555 —— 错。555 在 **ZOrder** handler 内 (`maZO.memberName=="zorder"`), 488 在 **ControlMove** handler 内, 都**不是** `ItemIndex = obj.Prop` 这条普通赋值。
+
+真正套 `vb6_VariantToLong(<property-get>)` 的是**赋值侧**目标类型转换:
+- `src/backend/cgen_setlet.cpp:334` (convertedValue = "vb6_VariantToLong(" + value + ")") 及 cgen_setlet.cpp:348/359
+- `src/backend/detail/expr/cgen_assign_value_sem.inc:752/783/801/827/869/901` (按目标标量类型套 VariantToX)
+触发前提同样是 **`isVariantSlot(value)` / `inferExprType(ast)` 把这个具体 `vb6_ListBoxW_prop_get_OLEDraggedItem(...)` 结果判成 VARIANT**。
+
+⇒ 真正的根因面 = 为什么"经 `vb6_UC_InstanceOf(vb6_hwnd_X)` 接收的 UC 控件、其具体 getter 返回类型"在这些赋值处被判成 Variant (isVariantSlot 前缀表 / inferExprType / knownVariantVars), 而最小夹具里判成 int32。下一步照旧用 `C3_DBG_UNBOX` 在 cgen_setlet/cgen_assign_value_sem 的套壳点打印 `value` 文本 + isVariantSlot 结果 + 判定来源, 用真 ComCtlsDemo emit 捕获 (夹具仍复现不出)。
