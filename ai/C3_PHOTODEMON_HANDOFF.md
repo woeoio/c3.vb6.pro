@@ -12708,6 +12708,14 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
   - ⇒ 教训:**别拿一次 `continue-on-error` 的 gui fail 当回归判决**;`Tests (gui)` 红要先看 workflow 总结论 + 必要时重跑,再下"证伪"结论。我把"证伪"写进账是错的,现更正。
 - **真正待办未变**:ComCtlsDemo 的 CbrBand 卡点是 **C2197**(Pattern C/D2 对 `(..., Optional ByRef Picture, ByVal Value)` 的 argsStr 元数/顺序装配),不是槽写法;`&(void*){0}` 本就是合法可用占位。**下一步**若要推 ComCtlsDemo-build,专刀谨慎做 C2197(带全套回归),或维持 b755 的 emit 形状跟踪即可。
 - **验证**:PR#49 复跑 GA completed/success(全绿);dev 三路 `8a76a27e`。
+## 第五十七刀 b763(提速 PR①: RTL 预编工具落地 + 修一处已提交脚本的真 bug + 纠正"字节可复现"前提)
+- **性质**: 纯构建提速探针/脚本, additive —— 只新增 scripts/build_rtl_libs.ps1 与 ai/probes/build_speed/*, **未接 CMake/driver/c3rtl.rc**, 对真实构建零影响。
+- **工具**: build_rtl_libs.ps1 按 compileFlagsFor(isRtl=true) 逐字 flags, 把 RTL 的 95 枚 .c(unpack-rtl 真实扁平布局 .c+.h+.inc, 经 @rsp 传参)预编成 per-arch c3rtl_<arch>.lib。x64 实测: 95 obj + lib(3.9MB), exit 0。
+- **PS 5.1/7 兼容(本刀起因)**: 初版无 BOM+LF+含 em-dash → 5.1 按 ANSI 读破坏引号闭合 → check_ps51_joinpath 门红 → GA Tests(compile #1) 红。改 ASCII+BOM+CRLF 修好; 并把"脚本须兼容 5.1+7"写入 AGENTS.md(第七节 脚本约定)。
+- **E1 抓到的真 bug**: ASCII 重写丢了括号。PowerShell @() 内逗号优先级高于 +, /Fo 那条被拆三段 → .rsp 分行 → cl 空 /Fo → **0 obj**(此前 dev 上的脚本其实是坏的)。修: 预构 incFlag/foLine/srcLine 变量再入数组。修后 5.1 直跑 95 obj。教训: 别信"上次跑过", 必须实测。
+- **前提纠偏**: 同命令两次 obj 仅差 COFF 头 offset 4..7 TimeDateStamp; 换 /Fo 目录并加 /Brepro 仍差约 13B/大小相同 → 元数据(时间戳/小哈希)非内嵌路径 ⇒ obj 逐字节不可复现, "exe 逐字一致"是伪目标。现路 objcache 本就按 flags|toolset|srcHash|deps|stem 跨会话复用 obj(不含路径/时间)——预编 obj 与之同类。故 **PR② 成功闸改为行为等价**: 全 check_* + CI 23/23 + emit-manifest 首轮不红 + PD smoke + ComCtls 全绿, 冷建 cl:rest 计时(~30s→秒级)。
+- **提交**: dev 链 63d4118a→df4014ca(含 0-obj bug)→e98e1919(PS5.1)→ff828aed(静态审计)→785ce1f8(AGENTS)→324d45c3(修 bug+纠偏)。dev 三路 `324d45c3`。
+- **下一步(高 blast radius, 待确认)**: PR② = CMake 预编+内嵌 obj(zip/lib, 取出即原样) + driver 命中则不把 RTL .c push 进 opts.sourceFiles、链接期把取出的 obj 注入同一 obj 输入位、无匹配回退现编 + 扩 check_rtl_embedded; 接线前不动构建管线。
 
 
 ---
