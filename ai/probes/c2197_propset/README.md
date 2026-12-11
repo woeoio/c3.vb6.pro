@@ -68,3 +68,18 @@
 
 ⇒ MainForm:1970 的 `vb6_VariantToLong(concrete-int32-getter)` 来自其**特定 OLE-Drag 处理上下文**（同 sub 内 ItemIndex 还被 `.Item(i)`(Variant) 赋值; DataString= 比较; 控件名链式判断），不是上面任一通用形态。
 下一步技术: 不再黑盒猜复现。改为对"UC/控件属性访问返回值类型判定 + 是否套 vb6_VariantToX"那段 cgen 代码加一次性调试输出（throwaway 分支），拿真 MainForm.c:1970 触发时打印其判定输入, 定位是哪个分支把它当 Variant; 再据此起**能真正触发**的最小夹具 → 修 → 提交回归测试。
+
+
+## 定位到责任代码 (2026-12-11, 白盒)
+MainForm:1970 的 `vb6_VariantToLong(concrete-int32-getter)` 出自 **form 上放置的 UC 控件**属性访问的"结果解包"路径:
+- `src/backend/cgen_form_uc_methods.inc` `unboxArg(vb, idx)`: `vb=="long"` → `vb6_VariantToLong(a)` (100–105 行); 356/357 `? unboxObject : unboxArg(types[i],i)`。
+- `src/backend/cgen_form_uc_props.inc` `unboxUcSetter(...)` (98 行起) 同族。
+即: 该路径**假定调用返回 VARIANT** 因而套 unbox; 但同一处对**具体 `int32_t prop_get_` getter** 也套了 unbox ⇒ `vb6_VariantToLong(int32)` C2440。
+这解释了为何 `Dim u As New uc` (非 form 控件路径) 不触发, 而 `vb6_UC_InstanceOf(vb6_hwnd_x)` 表单控件路径触发。
+
+## 修复方向 (需全回归; blast radius 大: 影响所有 form 上 UC 控件的属性/方法结果转换)
+在 cgen_form_uc_methods/props 里: 当被调的是**具体类型 getter**(返回 int32/int16/BSTR/类指针, 非 VARIANT) 时, 不要再套 vb6_VariantToX; 只有走 **variant-out dispatch** 包装 (返回 void 填 outV / 或返回 vb6_VARIANT) 时才 unbox。判据 = 取被调 getter 的实际返回类型 (emit 已生成), 与 unboxArg 的 vb 类型一致则直接用, 不一致(目标标量 vs 返回 Variant)才 unbox。
+每个 cluster 成员 (MainForm/UpDown/VListBox/LvwListItem/PPCoolBarBands) 应是同一处 `unboxArg/unboxUcSetter` 的返回类型判定; 修一处可能全解。**先做能真正触发的最小夹具** (form 上放置 UC + As Long/Integer/String 属性读取) 复现 → 注意: 前述单 UC form-placed 夹具 (b773) 竟未触发 ⇒ 还需带上真实上下文 (同 sub 内该目标变量还被 Variant 源赋值 / OLE 事件形参类型), 定位"何时进入 unboxArg 分支"。
+
+## 会话收尾状态
+本轮把 ComCtlsDemo 从"C2197 阻塞"纠正为"6 TU 编译错, 主因 = form-UC 控件属性结果 unbox 类型判定 (cgen_form_uc_methods.inc/props)", 已定位到代码点。实际修复 + 全 CI + 提交回归夹具留作**专门一刀**(blast radius 大, 且已近会话末, 不宜仓促改 cgen)。dev 未动, 探针已更新。
