@@ -12724,6 +12724,14 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **结论: T30-E 对 CI/无-Office 机器无可回收成本; ai/030 §2 的 0.57 vs 0.18=0.39s 是 Office 机器上 ADODB/Office 巨型 typelib 的 parse(和/或冷进程 COM init)——本机与 GA runner 都没装。** 故不实施: 盘缓存/lazy 都改默认 shape(早↔后绑定)且风险 > 收益。lazy 尤其危险(不给未显式 Reference= 的用户提前绑定 ⇒ 回归 + shape 门红)。
 - **探针线收尾**: ai/probes/build_speed/README.md 与 IMPLEMENT_BLUEPRINT.md 顶部各加 SUPERSEDED 块 —— 提速主力已发货(ai/030 T30-A objcache + CI Actions 缓存 key=hashFiles(src/**) → GA 19m→12m −37%; PD 全量 32× 见 C3_PD_BUILD_PERF_HANDOFF.md; T30-C vcvars 每进程一次已在 msvc_driver_discovery.cpp)。build_rtl_libs.ps1 保留为 additive standalone(未接管线, 编 95 obj), 属 T30-D 域, 越界需单独拍。
 - **性质**: 纯文档 + 探针状态标注, 零代码/零构建管线改动。dev 上一刀 817d5dc1。
+## 第五十九刀 b765(提速 B 的前置: 补 ai/030 §九 欠账③ 并发写 store 测试, PR#50 已合并 dev `4b3ed587`)
+- **承上**: A(T30-E)实测≈0 判不做; 提速只剩两件需维护者拍板——T30-D(越 ai/024 边界)与 --incremental 默认开。用户说"继续", 我选**先补默认开的证据缺口**(纯测试, 零产品风险), 而非擅自动默认或越界。
+- **发现**: ai/030 §186"默认开之前仍欠三件"——①淘汰(Test-ObjCacheEvict 有)②失效负控(Test-ObjCacheInvalidate 有)但 **③并发证明没有**。
+- **做法**: 新增 `Test-ObjCacheConcurrent`(tests/run_tests.ps1, 注册在 objcache 组, `-Category vbp`): $env:LOCALAPPDATA 沙箱 + Start-Process 起两个 C3.exe 同打同一空 store --incremental; 断两笔 rc=0、各自 exe 经 Invoke-TestExe 跑通且输出一致、store 无零字节 obj、事后暖建 `OBJCACHE rtl=95/95` 全命中且输出仍一致(读数从 stdout/stderr 两份合并捞——C3 把它打 stderr)。
+- **先测再改(本轮第三次奏效)**: 独立原型先跑(occ)证 rc 全 0 / 95 obj / 0 半写 / warm 95/95; 再用 harness 替身跑集成函数 PASS; 才提 PR。
+- **门**: PR#50 全 23 job success; CI 里 `[OBJCACHE] [OBJCACHE-CAP] [OBJCACHE-NEG] [OBJCACHE-CONC]` 四例全 PASS(真 runner 真并发)。merge --merge → dev `4b3ed587` 三路同。
+- **PS5.1/7**: 新代码 ASCII+BOM+CRLF, 两头 ParseFile=0, check_ps51_joinpath 绿。
+- **仍待拍板**: ③补齐后 --incremental 默认开在证据上已无缺口, 但是否改默认仍是你决定的产品事(影响裸 C3.exe); T30-D 越界另说。提速线到此已无我可自行推进的低风险项。
 
 
 ---
