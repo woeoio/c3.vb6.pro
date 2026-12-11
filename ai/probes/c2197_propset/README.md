@@ -93,3 +93,15 @@ MainForm:1970 的 `vb6_VariantToLong(concrete-int32-getter)` 出自 **form 上�
 
 ## 会话末结论
 ComCtlsDemo 提速/build 门这条线: 已把"C2197 假因"证伪、给出**真实 6-TU 错误表**、并把主因**定位到 cgen 里 UC 控件属性访问的"桥(Variant) vs 具体 getter" 选路不一致** (cgen_form_uc_props/ + 调用点属性解析)。真正动手改属 blast radius 大的 cgen 选路, 需: 真触发夹具 + 修 + 提交回归 + 全 CI。留作专门一刀。本轮 dev 未改, 全部结论已入本探针。
+
+
+## 最终机制钉死 (2026-12-11) — cgen_util_ctrl.cpp:417 getControlPropReadFn
+- 该函数对**内建控件类型** (TextBox/ListBox/Label/MaskEd…) 返回 RTL 读取函数名 (vb6_GetControlText 等), **这些函数本身返回 VARIANT/BSTR** ⇒ 调用点对内建控件属性套 `vb6_VariantToX` 是**对的**。
+- 但 **UserControl 上的自定控件** (FrmControlType 不是内建枚举) 在这 switch 里**无匹配 → 返回空** → 走另一路 (member_class_fallback / UC 属性路径), 发的是**具体强类型 getter** `vb6_ListBoxW_prop_get_OLEDraggedItem → int32_t`; 然而调用点**沿用了内建控件那套 "结果当 VARIANT → 套 VariantToX" 的转换**, 于是 `vb6_VariantToLong(int32)` C2440。
+- cluster 五处 = 同一错配 (Long→VariantToLong / Integer→VariantToLong / String→VariantToString / Object→VariantToObjectVal / Double→VariantToDouble)。
+
+## 精确修复点 (下一刀执行, blast radius: 所有 form 上的 UC 控件属性读)
+在"UC 控件属性访问"选定**具体强类型 getter** 后, 其结果**已是目标 C 类型** (int32/int16/BSTR/类指针), **不得**再套 vb6_VariantToX; 只有走内建控件 RTL 读取函数 (真返回 VARIANT) 或走桥 thunk (真返回 VARIANT) 时才 unbox。判据 = 记住"这次访问到底发的是具体 getter 还是 Variant-returning 路径", 让后续 unbox 与之一致 (与前面"桥 vs 具体"是同一处, 现已坐实具体在调用点 coercion 分支)。
+
+## 状态
+本轮 = 诊断完成: 从"C2197"→ 证伪 → 6-TU 真表 → 钉到 cgen_util_ctrl.cpp:417 + 调用点 coercion 选路不一致。dev 未改源码 (只更探针文档), 干净。执行修复需: 能真正触发的主表单上下文夹具 (前述 4 种简化形态均不触发, 需更贴近真 MainForm 的 OLE-drag handler 语境) + 改 cgen + 提交回归夹具 + 全 CI 验产物一致。留作专门一刀。
