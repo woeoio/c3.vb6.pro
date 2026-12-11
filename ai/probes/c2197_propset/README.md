@@ -130,3 +130,16 @@ cluster 五处 (Long/Integer/String/Object/Double) = 同 476/488/555 一族按�
 触发前提同样是 **`isVariantSlot(value)` / `inferExprType(ast)` 把这个具体 `vb6_ListBoxW_prop_get_OLEDraggedItem(...)` 结果判成 VARIANT**。
 
 ⇒ 真正的根因面 = 为什么"经 `vb6_UC_InstanceOf(vb6_hwnd_X)` 接收的 UC 控件、其具体 getter 返回类型"在这些赋值处被判成 Variant (isVariantSlot 前缀表 / inferExprType / knownVariantVars), 而最小夹具里判成 int32。下一步照旧用 `C3_DBG_UNBOX` 在 cgen_setlet/cgen_assign_value_sem 的套壳点打印 `value` 文本 + isVariantSlot 结果 + 判定来源, 用真 ComCtlsDemo emit 捕获 (夹具仍复现不出)。
+
+
+## ◆◆ 根因定论 (2026-12-11, 读 isVariantSlot 得)
+`cgen_setlet.cpp:312` 的 `valueIsVariant = isVariantSlot(value, ast)` 为真, 不是因为 `vb6_ListBoxW_prop_get_OLEDraggedItem(...)` 命中前缀表 (isVariantSlot cgen_util_type.cpp:1898 的前缀表只有 vb6_VariantFrom*/DispCall 等), 而是走它**下面的 AST/inferExprType 判定**: `inferExprType(MemberAccess(UC控件, Prop))` 把 **UserControl 属性按其 dispatch 视图判成 VARIANT** —— 然而同一处 emit 的是**具体标量 getter** `int32_t vb6_..._prop_get_...`。二者对不上 ⇒ 赋值套 `vb6_VariantToLong(int32)` ⇒ C2440。
+- 最小夹具 (b773/b774/b775) 不触发 = 那里的 inferExprType 把该属性判成了具体返回类型 (int32), 没走 dispatch-Variant; 差异在**控件类型如何解析 / 属性是否进 dispatch 类型视图**的上下文 (真 MainForm 把 ListBoxW1 等同类属性名用于多控件)。
+- cluster 五处 (Long/Integer/String/Object/Double) = 同一 "UC 属性 dispatch-Variant 类型视图 vs 具体标量 getter" 错配。
+
+## ◆◆ 修复方向 (明确, 但仍需全 CI + 提交回归夹具)
+让 UC 控件属性访问的**类型视图与发出的调用形态一致**: 若发的是具体 `vb6_<Cls>_prop_get_<X>` (返回 int32/int16/BSTR/类指针), `isVariantSlot`/赋值侧 `convertedValue` 不得当 VARIANT 套 `vb6_VariantToX`; 只有确实返回 VARIANT (走 dispatch/桥 `vb6_..._ucPropGet_` 或真 VB6_VARIANT 前缀) 才 unbox。落点: cgen_setlet.cpp:312 与 cgen_assign_value_sem.inc 的 valueIsVariant 判定 (或在 inferExprType 的 MemberAccess-on-UC-control 分支, 让具体 getter 返回其声明类型)。
+注意与 Fix 270/§B146/"两处名单一个权威" 纪律: 类型权威是 getter 的实际 C 返回类型 (emit 已知), 别再造第二份判据。
+
+## ◆◆ 会话状态: 诊断完成, 代码未改
+本轮把 ComCtlsDemo build 从"C2197"一路查到真因 (UC 控件属性的 Variant 类型视图 vs 具体 getter 错配), 全程 dev 零源码改动 (只有探针文档)。执行修复 = 需 (1) 一个能真正触发的最小夹具 (b773~775 形态不够, 要贴近真 MainForm 的属性名/类型解析上下文), (2) 改 cgen_setlet/inferExprType, (3) 提交夹具为回归测试, (4) 全 CI + emit-manifest。建议作为独立专刀推进, 勿在长会话尾部仓促改 broad cgen。
