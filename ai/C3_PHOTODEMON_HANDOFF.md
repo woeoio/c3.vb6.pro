@@ -12758,6 +12758,16 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **定论**: cl 的 PCH 同时是 (1) 编译期路径绑定 + (2) 链接期签名绑定 ⇒ **与"跨会话内容寻址 objcache"物理不相容**。用户想要的"缓存 PCH + 复用 /Yu obj + 非变动不重建"三者不可能并存。这正是 `driver_link.cpp:801  if(incremental) pchGroups.clear()` 的**必然性** (非历史包袱)。唯一安全形态是每轮重建 PCH + 组 obj 每轮重编(=不缓存组 obj), 恰与"别每轮重建"矛盾。
 - **因此 --incremental 全局默认开也搁置**: 翻默认会让"非 -Incremental 的裸调用/T系列"从 PCH 路切到无 PCH 增量路 (丢 PD 32× 的 PCH); 而 PCH+objcache 又不能合流。各入口 (c3_build.ps1/test.bat/dev.ps1/run_t*.ps1) 本就显式传 --incremental, PD 走增量=无 PCH 但 RTL+全部 obj 命中(warm 快)。**改编译器复用旧 obj 的担心已被 #51 compilerId 背手根治, 不需要动默认。**
 - **收尾**: #52/#53 均已 close + 删分支; 本地 .build/C3.exe 已从 dev 重编 (无 pch 残留)。提速线到此为收工态。
+## 第六十四刀 b769(PCH×objcache 再攻: 找到可解路径, 但需"RTL 解包路径也稳定"才成立; 实验分支未合)
+- **用户**: 让在工作树上继续尝试(不影响 dev)。
+- **突破(独立 cl 探针证实)**: 把 PCH (头+.pch+.obj) 放在**固定的绝对目录**(不随会话变), 然后在**另外的 cl 调用**里 /FI+/Yu+/Fp 复用同一 .pch 编新 TU → TU 编译 OK、和 PCH .obj 一起 link → **既无 C2084 也无 LNK2011, 运行正确**(probe: YC/TU1/TU2 rc0, link+run OK, 输出 t.a=1500…)。⇒ #53 的 C2084 根因就是 PCH 放在了**会话随机 objDir**。
+- **C3 里再试(本分支)仍 C2084**: 因为**PCH 的 prelude 会 #include vb6rtl.h → vb6rtl_base.h 等**, 而这些 RTL 头 C3 解包到**会话随机的 rtlDir** (C3C\\<id>)。稳定 .pch 记的是"A 会话的 rtlDir 路径"; B 会话头在另一路径 → guard 状态不符 → 内联函数二次定义。**稳定 .pch 单独不够, 还得 RTL 头的绝对路径也稳定。**
+- **真正的完整解法(2 处协同, 均不碰 dev)**:
+  1) 让 RTL 解包**内容寻址到稳定目录** (如 %LOCALAPPDATA%\\C3\\rtl\\<hash(rtl内容)>\\): 同版本 RTL ⇒ 同路径 ⇒ .pch 记录的 include 路径跨会话一致; 不同版本 ⇒ 新目录。需处理并发(只读后共享)+ 淘汰/清理。
+  2) PCH 放稳定目录 store/pch/<logicalKey>/ (本分支已做), genId=hashFile(.pch), 组 TU obj 键带 |pchgen。
+  合起来: 首次冷建解包 RTL 到稳定目录 + /Yc 建库; 之后各会话命中 ⇒ 不重解包/不重建 PCH, /Yu 增量编 TU, objcache 逐文件命中, 链接含同代 PCH .obj。既满足"非变动不重建", 又根治 LNK2011/C2084。
+- **代价/收益**: 这已变成"改 unpack-rtl 定位 + 稳定 pch"的**多部件**改动 (含并发与清理), 不再是单刀; 而其收益(加速**真正冷**的首建)在很大程度上已被 objcache(跨 run 缓存 RTL+用户 obj)+CI Actions 缓存(键 hashFiles src) 覆盖 —— 热构建本就已快。
+- **处置**: 实验分支已弃(工作树回 dev `3a606eeb`, 零改动、无 pch 残留)。本地 .build/C3.exe 已重编回 dev。下一步要不要做"稳定 RTL 解包目录"(部件1), 由用户拍板: 它是让 PCH 能进增量路的**唯一**完整路径。
 
 
 ---
