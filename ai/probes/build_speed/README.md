@@ -1,5 +1,22 @@
 # build_speed 性能探针笔记 —— cl+link 阶段固定开销定位（RTL "rest" 批无 PCH）
 
+> **STATUS: SUPERSEDED / 已废弃 — 2026-12-11。**
+> 本探针在不知 ai/030 存在时写的。**提速主力已在 dev 上发货:**
+> - T30-A (RTL 独立 flag + 内容寻址全局 objcache) 已实施 (%LOCALAPPDATA%\C3\objcache, pruneObjStore, 2GiB cap);
+> - CI (-Incremental + Actions objcache key=hashFiles(src/**)) → GA 19m19s→12m10s (-37%, #10.8 门#96);
+> - T30-C (vcvars 每进程只捕一次) 已在 msvc_driver_discovery.cpp env 缓存逻辑里;
+> - PD 全量构建 6761→211s (32×) 见 ai/C3_PD_BUILD_PERF_HANDOFF.md.
+>
+> **本探针里"T30-D 预编 RTL .obj 随 C3 发"= ai/030 §6 T30-D**：撞 ai/024 永久边界, ai/030 §8 写"要碰也得单独拍", 不是默认动作。
+> build_rtl_libs.ps1 = standalone 工具, **未被 CMake/driver/c3rtl.rc 调用**, 对构建管线零影响; 保留作 prewarm 参考。
+
+> **T30-E (auto-typelib 8 ProgID 落盘/按需) 实测 = ~0 (2026-12-11)**:
+> - 本机(CI-relevant, 无 Office/ADODB): 8 枚 ProgID registry 6.5ms + LoadTypeLibEx+count 2.6ms + full parse walk 8ms ≈ **17ms**;
+> - 实际 C3.exe --emit-c: with vs without --no-auto-typelib 差 **<1ms** (flag 确有生效, Dictionary 早/后绑定差 14 行, 但耗时同);
+> - ai/030 §2 报的 0.57 vs 0.18 = **Office 机器上的 ADODB/Excel/Word 巨型 typelib parse**, CI 机上不存在。T30-E 对 GA wall 无可回收成本。
+> - 不推荐实施: 加盘缓存或 lazy-load 改默认 shape → 风险 > ~0ms 收益。
+
+
 测量于 dev `47604931`，C3.exe 自带 `C3_TIMING=1` 阶段计时 + `TIMING link`(=cl+link 合段)。
 
 ## 现象

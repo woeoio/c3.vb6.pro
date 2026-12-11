@@ -1,4 +1,8 @@
 # RTL 预编 obj 内嵌 —— 实施蓝图（b759 专刀，待实现）
+> **SUPERSEDED / 未开工 (2026-12-11): 见同目录 README 顶部状态块。** 提速主力已由 ai/030 T30-A(objcache)+CI 缓存发货(GA -37%),
+> PD 全量 32× 见 ai/C3_PD_BUILD_PERF_HANDOFF.md。本蓝图 = ai/030 §6 **T30-D**, 撞 ai/024 永久边界、需单独拍, 尚未获授权,
+> 故 **未接 CMake/driver**。build_rtl_libs.ps1 仍 additive(编 95 obj 但无人调)。T30-E(auto-typelib)实测 ~0, 未做。**下一步: 关线或另择, 见 handoff 第五十八刀。**
+
 
 目标：冷构建不再现编 96 枚 RTL .c（实测 `cl:rest 30s`），改为链接**随 C3.exe 内嵌的预编 RTL .lib**。warm 已由 objcache 到 ~2s，本刀专治冷路径。
 

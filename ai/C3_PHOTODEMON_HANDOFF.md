@@ -12716,6 +12716,14 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **前提纠偏**: 同命令两次 obj 仅差 COFF 头 offset 4..7 TimeDateStamp; 换 /Fo 目录并加 /Brepro 仍差约 13B/大小相同 → 元数据(时间戳/小哈希)非内嵌路径 ⇒ obj 逐字节不可复现, "exe 逐字一致"是伪目标。现路 objcache 本就按 flags|toolset|srcHash|deps|stem 跨会话复用 obj(不含路径/时间)——预编 obj 与之同类。故 **PR② 成功闸改为行为等价**: 全 check_* + CI 23/23 + emit-manifest 首轮不红 + PD smoke + ComCtls 全绿, 冷建 cl:rest 计时(~30s→秒级)。
 - **提交**: dev 链 63d4118a→df4014ca(含 0-obj bug)→e98e1919(PS5.1)→ff828aed(静态审计)→785ce1f8(AGENTS)→324d45c3(修 bug+纠偏)。dev 三路 `324d45c3`。
 - **下一步(高 blast radius, 待确认)**: PR② = CMake 预编+内嵌 obj(zip/lib, 取出即原样) + driver 命中则不把 RTL .c push 进 opts.sourceFiles、链接期把取出的 obj 注入同一 obj 输入位、无匹配回退现编 + 扩 check_rtl_embedded; 接线前不动构建管线。
+## 第五十八刀 b764(提速续: 实测 T30-E=A ≈ 0 → 判不实施; 探针线整体标 superseded)
+- **起因**: 用户选了 A (T30-E, auto-typelib 8 ProgID 落盘/按需), 说"先做A吧/继续"。我遵循"先测再改"(这条本轮已两次救场: 没测就会接 PR② 那条撞边界的 revert 设计)。
+- **实测(.build/C3.exe, 本机 = CI 口径无 Office)**:
+  - flag 真生效非惰性: tlcase.bas 里 `Dim d As New Dictionary`, --emit-c 出早期绑定 `vb6_ComIface_IDictionary* d`+强类型调用; 加 --no-auto-typelib 出后期 `void* d`+vb6_ComCall —— 14 行差, 证明 auto-typelib 路径确跑。
+  - 但耗时: hello.bas 25.6 vs 25.7ms、typelib 用例 26.0 vs 25.6ms ⇒ **auto-typelib 净成本 <1ms**。独立探针量 8 枚: registry 6.5 + LoadTypeLibEx(count) 2.6 + full parseTypeLib 遍历 8 ≈ **17ms**; ADODB/Excel/Word 本机 path= 未装(快miss)。
+- **结论: T30-E 对 CI/无-Office 机器无可回收成本; ai/030 §2 的 0.57 vs 0.18=0.39s 是 Office 机器上 ADODB/Office 巨型 typelib 的 parse(和/或冷进程 COM init)——本机与 GA runner 都没装。** 故不实施: 盘缓存/lazy 都改默认 shape(早↔后绑定)且风险 > 收益。lazy 尤其危险(不给未显式 Reference= 的用户提前绑定 ⇒ 回归 + shape 门红)。
+- **探针线收尾**: ai/probes/build_speed/README.md 与 IMPLEMENT_BLUEPRINT.md 顶部各加 SUPERSEDED 块 —— 提速主力已发货(ai/030 T30-A objcache + CI Actions 缓存 key=hashFiles(src/**) → GA 19m→12m −37%; PD 全量 32× 见 C3_PD_BUILD_PERF_HANDOFF.md; T30-C vcvars 每进程一次已在 msvc_driver_discovery.cpp)。build_rtl_libs.ps1 保留为 additive standalone(未接管线, 编 95 obj), 属 T30-D 域, 越界需单独拍。
+- **性质**: 纯文档 + 探针状态标注, 零代码/零构建管线改动。dev 上一刀 817d5dc1。
 
 
 ---
