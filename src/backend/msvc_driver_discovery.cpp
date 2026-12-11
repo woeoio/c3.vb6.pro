@@ -5,6 +5,7 @@
 #include <string>
 #include <filesystem>
 #include <chrono>
+#include <fstream>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -46,6 +47,62 @@ static int injectVcvarsEnvFromSetOutput(const std::string& out) {
         n++;
     }
     return n;
+}
+
+// vcvars 环境快照缓存 (ai/030 §六 续, T30-C 之后): 跨进程复用那 ~6s 的 `vcvarsall && set` 结果。
+// 键 = arch + vcvarsall 路径 + 其 mtime/size (VS 更新 ⇒ 键变 ⇒ 重捕获)。存 %LOCALAPPDATA%\C3\vcvars。
+// 只在 vcvarsall 的绝对路径**内容一致**时安全: 缓存的是同一台机同一 VS 装出来的 env (INCLUDE/LIB/PATH),
+// VS 挪了/升了自然失效。并发首建写同一格是同样字节 (先写 temp 再同目录 rename)。env 变/要复现裸捕获:
+// 设 C3_NO_VCVARS_CACHE=1 关闭。
+static uint64_t vcFnv1a(const std::string& s) {
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+    return h;
+}
+static std::wstring vcvarsCacheDirW() {
+    wchar_t buf[1024];
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, static_cast<DWORD>(sizeof(buf) / sizeof(buf[0])));
+    if (n == 0 || n >= sizeof(buf) / sizeof(buf[0])) return std::wstring();
+    return std::wstring(buf, n) + L"\\C3\\vcvars";
+}
+static std::wstring vcvarsCacheFileW(const std::string& arch, const std::string& vcvarsPath) {
+    if (std::getenv("C3_NO_VCVARS_CACHE")) return std::wstring();
+    std::wstring dir = vcvarsCacheDirW();
+    if (dir.empty()) return std::wstring();
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(dir), ec);
+    if (ec) return std::wstring();
+    std::filesystem::path vp(vcvarsPath);            // ASCII 路径空间内; 仅用于取 mtime/size
+    auto wtime = std::filesystem::last_write_time(vp, ec);
+    if (ec) return std::wstring();
+    long long mt = static_cast<long long>(wtime.time_since_epoch().count());
+    unsigned long long sz = static_cast<unsigned long long>(std::filesystem::file_size(vp, ec));
+    if (ec) return std::wstring();
+    std::string key = arch + "|" + vcvarsPath + "|" + std::to_string(mt) + "|" + std::to_string(sz);
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(vcFnv1a(key)));
+    return dir + L"\\" + std::wstring(arch.begin(), arch.end()) + L"_" + std::wstring(hex, hex + 16) + L".env";
+}
+static bool vcvarsCacheRead(const std::wstring& file, std::string& out) {
+    std::ifstream f(file.c_str(), std::ios::binary);
+    if (!f) return false;
+    std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (data.size() < 32) return false;             // 太小 = 半写/坏档
+    out.swap(data);
+    return true;
+}
+static void vcvarsCacheWrite(const std::wstring& file, const std::string& data) {
+    if (file.empty() || data.size() < 32) return;
+    std::wstring tmp = file + L".tmp";
+    {
+        std::ofstream o(tmp.c_str(), std::ios::binary | std::ios::trunc);
+        if (!o) return;
+        o.write(data.data(), static_cast<std::streamsize>(data.size()));
+        if (!o) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::path(tmp), std::filesystem::path(file), ec);
+    if (ec) std::filesystem::remove(std::filesystem::path(tmp), ec);
 }
 
 bool MsvcDriver::isMsvcAvailable() {
@@ -236,7 +293,23 @@ std::string MsvcDriver::buildVcvarsPrefix(const std::string& arch) const {
     // Try to find vcvarsall.bat
     std::string vcvars = findVcvarsallBat();
     if (!vcvars.empty()) {
-        // T30-C: 首遍捕获 (一次 vcvarsall, 与旧行为第一遍同价) —— 之后靠注入的 env 短路。
+        // T30-C 之后: 先试跨进程缓存 (省掉这 ~6s 的 vcvarsall 捕获), 命中即注入返回。
+        std::wstring cacheFile = vcvarsCacheFileW(arch, vcvars);
+        if (!cacheFile.empty()) {
+            std::string cached;
+            if (vcvarsCacheRead(cacheFile, cached)) {
+                int n = injectVcvarsEnvFromSetOutput(cached);
+                if (n > 0) {
+                    injected = true;
+                    if (std::getenv("C3_TIMING")) {
+                        std::fprintf(stderr, "C3: TIMING vcvars-cache HIT arch=%s vars=%d\n", arch.c_str(), n);
+                        std::fflush(stderr);
+                    }
+                    return "";
+                }
+            }
+        }
+        // 未命中: 首遍真捕获 (与旧行为同价), 成功后落盘供后续进程复用。
         std::string out;
         auto t0 = std::chrono::steady_clock::now();
         int rc = executeCommandCapture("call \"" + vcvars + "\" " + arch + " >nul 2>&1 && set", out);
@@ -246,8 +319,9 @@ std::string MsvcDriver::buildVcvarsPrefix(const std::string& arch) const {
             int n = injectVcvarsEnvFromSetOutput(out);
             if (n > 0) {
                 injected = true;
+                vcvarsCacheWrite(cacheFile, out);   // 下次进程走上面的 HIT 分支
                 if (std::getenv("C3_TIMING")) {
-                    std::fprintf(stderr, "C3: TIMING vcvars-inject arch=%s vars=%d capMs=%.0f\n",
+                    std::fprintf(stderr, "C3: TIMING vcvars-inject arch=%s vars=%d capMs=%.0f (cache MISS)\n",
                                  arch.c_str(), n, capMs);
                     std::fflush(stderr);
                 }
