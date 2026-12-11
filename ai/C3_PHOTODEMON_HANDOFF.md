@@ -12732,6 +12732,13 @@ b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156
 - **门**: PR#50 全 23 job success; CI 里 `[OBJCACHE] [OBJCACHE-CAP] [OBJCACHE-NEG] [OBJCACHE-CONC]` 四例全 PASS(真 runner 真并发)。merge --merge → dev `4b3ed587` 三路同。
 - **PS5.1/7**: 新代码 ASCII+BOM+CRLF, 两头 ParseFile=0, check_ps51_joinpath 绿。
 - **仍待拍板**: ③补齐后 --incremental 默认开在证据上已无缺口, 但是否改默认仍是你决定的产品事(影响裸 C3.exe); T30-D 越界另说。提速线到此已无我可自行推进的低风险项。
+## 第六十刀 b766(objcache 编译器身份背手 PR#51 已合并 dev `4863136e`；并判定"--incremental 全局默认开"不该做)
+- **用户诉求**: 担心常改编译器源码 → objcache 复用旧 obj(没重编改过的码); 希望"完善无缺陷"后默认开 --incremental。
+- **审计结论(键已正确)**: 键 = flagsKeyFor(arch/opt/MT/版本宏) + toolset(cl+SDK) + srcHash(生成的.c) + hash(transitive .h/.inc BFS, 路径无关) + stem。改 cgen 只要动了某 TU 的 .c 或其头/片段内容 ⇒ 该 TU miss。历史两坑(.inc=FIX-010、传递.h=b209/255)已修, 且有 Test-ObjCacheInvalidate / Test-ObjCacheEvict / Test-ObjCacheConcurrent 三个负控在回归里。
+- **加了 defense-in-depth 背手(#51 已合)**: compilerId = C3.exe 自身字节哈希(GetModuleFileName+hashFile, env C3_OBJCACHE_COMPILER_ID 可注入)进键 ⇒ **只要重编 C3.exe, 整 store miss**, 不再依赖"内容哈希是否穷尽所有输入"。字节哈希(非 mtime)⇒ 同二进制跨 run/工程/CI-job 恒定不伤命中; 只有真重编失效(正是想要干净的时刻)。本机+CI 验: 默认 cold 0/95→warm 95/95, 注入换身份→0/95(bust), 切回→原格复原 95/95。Test-ObjCacheCompilerId 负控进回归 (有人删 compId 就红)。CI 门 #51 全 23 job 绿。纯键计算, 不改任何 obj/产物。
+- **判定: 不把 --incremental 翻成编译器全局默认。证据**: ① `driver_link.cpp:800-801` 增量路会 `pchGroups.clear()` —— 增量路与 PCH 路是两套实现; ② `c3_build.ps1:60` 明写"编译器默认仍未动, 只在本入口显式传", PD/bas/vbp/dev.ps1/test.bat/run_t*.ps1 **已经各自显式 --incremental**; ③ 翻默认只改变"裸 C3.exe proj"与 -Incremental 关的 T 系列这些调用, 会把它们从 PCH 路切到无 PCH 的增量路 ⇒ **动到 PD 32× 赖以成立的 PCH 资产**, 风险高收益低; ④ 用户真正怕的"改编译器复用旧 obj"已被 #51 背手在增量路里根治(入口既然显式开增量, 就吃到背手)。
+- **若日后仍要全局默认开**: 前置 = 先把 PCH 接进增量路(pchGroups 在 incremental 下不清空, 另做 PCH 键), 再翻; 否则等于让裸调用丢掉 PCH。属独立设计刀。
+- **提速线现状**: 主力已发货(对象缓存 T30-A + CI 缓存 GA −37%; PD 32× PCH); 背手补齐; T30-E 实测≈0; T30-D 越界需单独拍。dev 三路 `4863136e`(背手)/ 本刀文档另推。
 
 
 ---
