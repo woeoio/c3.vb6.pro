@@ -1,0 +1,82 @@
+# CheckBoxCombo 1.4.1 demos —— C3 编译攻坚探针
+
+来源: `C:\Users\Administrator\Downloads\Compressed\CheckBoxCombo 1.4.1`（作者 P.G.B. Prasanna / PGBSoft，2018-2019）。
+一个多选自绘 ComboBox 用户控件（`CheckBoxCombo.ctl`，~152KB，子类化父窗体 + hook + owner-draw + MONITORINFO），配两个 demo 工程。
+
+## 落位（本会话已放置，未 git 跟踪 → 不触发 vbp_fixture_census）
+- `tests/CheckBoxComboGeneral/prjCheckBoxCombo.vbp` —— General Demo（`Control/CheckBoxCombo.ctl`）
+- `tests/CheckBoxComboDatabase/prjDatabaseDemo.vbp` —— Database Demo（同一份控件 + ADODB 后期绑定 + `dbDemo.mdb`）
+- 两控件**逐字节近乎一致**（151997 vs 151996），同一前端阻塞。
+
+## 架构：必须 x86（用户明确）
+VB6 遗留：`Declare` 用 `Long` 存指针（`LoadLibrary(... lpLibFileName As Long)` + `StrPtr`、`FreeLibrary(hLibModule As Long)`、子类化 hWnd/hook 存 Long），x64 会截断。所有编译一律 `--arch x86`。
+
+## 引用路径
+- General vbp: `stdole2.tlb` 绝对 `C:\Windows\SysWOW64\stdole2.tlb`（OK）。
+- Database vbp: 相对 `..\..\..\..\..\..\Windows\SysWOW64\stdole2.tlb`，从新目录**碰巧**仍解析到该文件（深度凑巧），但脆弱 —— 加入 GA 前应规范化为绝对路径，与 General 一致，避免依赖目录深度。
+- Database 运行期（非编译）: 需 `dbDemo.mdb` + Jet/ACE OLEDB Provider（`Microsoft.Jet.OLEDB.4.0`）；ADODB.Recordset 走 `CreateObject` 后期绑定，编译期不需要 typelib。
+
+---
+
+## 阻塞 1（前端，唯一 VB 错，已最小复现 + 根因钉死）
+`CheckBoxCombo.ctl` 三个 `Public Enum` 各含成员 `[None]`（VB6 用方括号转义保留字 `None`）：
+```
+Public Enum eLTDisplayMode   : [None] / [Scrolled] / [Autosized]
+Public Enum eSortOrder       : [None] / [Alphabetical] / [InverseAlphabetical]
+Public Enum eDelimiterConcatChar : [Chr(28) - File separator] ... / [None]
+```
+C3 报 4× `VB3002 重复声明: 'none' / '[none]'`（真实行号被 C3 映射到声明区 402/412，实际枚举在 438/444/454；3 个 `[None]` → 第2、3 个撞键 → 2 次重复 × `[None]`与`None`两种登记 = 4 错）。
+
+**根因**：`semantic_analyzer_decl_type.cpp` ~207-252 把每个枚举成员按**裸名** `symTab_.define()` 进扁平表（`[None]` 与剥离括号的 `None` 各注册一次）。跨枚举同名成员在扁平表撞键 → `symbol_table.cpp:334 define 失败 → SemDuplicateDeclaration`。现有 `Fix 018`（symbol_table.cpp:143-153）只对 **`isBuiltin`** EnumMember 做 first-wins 跳过，用户枚举没走这条路。
+
+**VB6 语义**：枚举成员**按枚举作用域**隔离，`EnumA.None` 与 `EnumB.None` 是两个不同符号、可不同值；裸名引用仅在唯一时才合法。C3 目前是"全局裸名 + first-wins 值"，无法区分不同枚举的同名成员（本例都=0 恰好对，但不同值会错）。
+
+**最小复现**（旧编译器必红，做 fixture 用）:
+```vb
+Public Enum eA : [None] : [X] : End Enum
+Public Enum eB : [None] : [Y] : End Enum
+Public Enum eC : [None] : [Z] : End Enum
+' Main: a=eA.None : b=eB.None : c=eC.None
+```
+→ `error VB3002 重复声明 'none'`（×2）。`.bas` 与 UserControl `.ctl` 都触发。单枚举含 `[None]` 不触发（说明方括号转义本身 C3 支持，问题只在**跨枚举同名**）。
+
+**修复方向（= 第375刀，语料级前端作用域改动，勿在长会话尾仓促）**：
+1. 枚举成员符号按枚举分键（如 `lower(name)+"$em$"+lower(enumName)`），允许跨枚举同名共存；同时保留裸名 first-wins 别名供无限定引用（VB6 里无限定同名本应在使用点判歧义，可先宽容 first-wins，但**限定访问必须取本枚举的值**）。
+2. 后端 `cgen_expr_member_m22_module.inc` 的限定成员访问（现走扁平 `lookup(member)`）需改为按**接收者枚举类型**取对应成员值 —— 否则两个同名不同值成员会取错。
+3. 回归锁：b791 最小夹具（上面 eA/eB/eC，各 `[None]` 给不同值以同时锁"不报错"与"限定取值正确"）+ 全 emit-manifest 语料校验（枚举成员引用极普遍）。
+
+---
+
+## 阻塞 2 起（后端 cl，多刀，ComCtlsDemo 同族）
+仅在**本地临时把 3 个 `[None]` 改成唯一名 + 同步引用**绕开阻塞1后，General Demo 才进发码；随后 `--arch x86` 完整编译 → **113 条 cl 错、无 exe**（错误全在 `CheckBoxCombo.c` 101 + `frmCheckBoxComboDemo.c` 11）。按码分布：
+
+| 码 | 数 | 独特签名（去重） | 族 |
+|---|---|---|---|
+| C2065 未声明 | 71 | `vb6_ctrl_subproc_{chkSelectAll,cmdAdd,cmdClear,cmdRemove,cmdReset,cmdSelectList,optBackColor,optFont,optForeColor,optLongestTextMode,optSort}`；`vb6_hwnd_cmbComboCheckBox`；`cmbComboCheckBox`；`vb6_UserControl_Name`；`ActiveControl` | 控件/子控件/事件槽/UC 内建属性引用**发码缺符号** |
+| C2224 | 19 | `.OLEDropMode` / `.OLEDragMode` left of '.' 非结构 | 控件属性类型给成非结构（成员访问目标档错） |
+| C2440 | 9 | `void* → vb6_VARIANT`(如 1032/1535/2115/2346)；`vb6_VARIANT → int`(1373/1374/1377/1379) | 老 VARIANT↔标量/指针 coercion 族（参 353/356/358/365） |
+| C2198 实参过少 | 6 | `vb6_ChkLong`、`vb6_ReleaseObject`、`vb6_ComPackVariant` | 这些 RTL 出口的实参装配缺（参历史同类） |
+| C2106 | 3 | （布尔/对象操作数档） | 待展开 |
+| C2102 | 2 | | 待展开 |
+| C2039 | 1 | | 结构成员不存在 |
+| C2064 | 1 | | 项未作为函数调用 |
+
+**注意**：这些是**发码/后端**缺口，不是 demo 源码问题；与阻塞1（前端）分开。`vb6_ctrl_subproc_*` / `vb6_hwnd_<childCtl>` 未声明提示：UserControl 内**子控件实例/hwnd 句柄**与**控件事件子过程符号**的 codegen 没发出来（ComboBox 子控件 `cmbComboCheckBox` 是嵌在 UserControl 设计块里的），需要按 ComCtlsDemo 那套在真语料上插桩定位每条发码路径。
+
+## 建议开刀顺序（均 --arch x86）
+1. **375**：枚举 per-enum 作用域（前端，b791 夹具 + 全 GA）—— General+Database 共同的第一道门。
+2. 逐族解后端：先 C2065 控件符号（最大簇 71），再 C2224 OLEDropMode/DragMode，再 C2440/C2198。
+3. 每族照 ComCtlsDemo 五步闭环：throwaway 在位插桩 → 定位主人 → 最小 A/B 活靶夹具 → 修 → bless → 账本（账 #305 续刀）。
+4. demo 整链编过后，再决定 `vbp_fixtures_unregistered.txt` 登记 or 升 `Test-VbpBuild` 硬门（参 ComCtlsDemo 先例）；emit-manifest 加 `tests/CheckBoxCombo*/**` 各行。
+
+## 复现命令
+```powershell
+# 全量 C3 已就位 (.build\C3.exe)
+.build\C3.exe tests\CheckBoxComboGeneral\prjCheckBoxCombo.vbp --arch x86 --output-dir <out>   # 前端: 4x VB3002 [None]
+# 绕开枚举后看后端规模: 临时改三份 [None] 唯一名 + 同步引用, 再同上, 读 <out>\c3-error.log
+```
+
+## 本会话状态
+- 两 demo 已放入 tests/，**未 git add**（不脏 census）。
+- `src` 无改动；阻塞1的临时改名已回退，控制文件为原始 VB6 源。
+- 未做 bless / 未登记 GA / 未补账 —— 等第375刀及后续按闭环推进。
