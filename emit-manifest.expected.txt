@@ -1414,6 +1414,8 @@ sha256=9f10e1caf3e1c3c658a986d607d1aea4f7b8ab04049269c08dbf2ca0f6fc901e ascii256
 sha256=01415230d0ef985d7b29d14468f38bff7a04437bc11c64930a143bf02fcbe98b ascii256=5ff25c38b7f33054422a8c7f1c56508079cdf6730289085011632af284581bae rc=0 bytes=2173 tests/b786_packing_align_priv/Mod786.bas
 sha256=7373e6bfeb1b52e8b17ffbb93e46181a72e366a0d0420ff210c9b20e863fd6bf ascii256=42dfef40fdd83a61d0838d0487ad82fdbffce212f1460e783488089566a1b85f rc=0 bytes=39126 tests/b789_uc_contained_controls/B789.vbp
 sha256=98fcd27504fb4bd6de61be5199abd2403084e598a5da64a3b41a99502b6d04a4 ascii256=e23a74e91a8d8ffcb5f5defdd6f3f8704fb84ed6a84ad0a421426b14d874cef0 rc=0 bytes=1803 tests/b789_uc_contained_controls/Mod789.bas
+sha256=6c58898ec3130b3318d5248d50acda7d71cf65835b096ee9c5d3680499066cf0 ascii256=6f3519f3618aac7e5990f8371b24a2add313e4e11fbedb7b8664da0fb3d43b92 rc=0 bytes=40594 tests/b790_bag_picture_icon/B790.vbp
+sha256=33f788aa77bc75cd5276083734be8f8b8c5ef4474b32909b6f2ae73a393cff74 ascii256=cd7fba55db3b8822d7e73422601b6ce04f5ce383eb9393a44989a37e2da0e908 rc=0 bytes=2444 tests/b790_bag_picture_icon/Mod790.bas
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
