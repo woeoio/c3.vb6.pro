@@ -80,3 +80,29 @@ Public Enum eC : [None] : [Z] : End Enum
 - 两 demo 已放入 tests/，**未 git add**（不脏 census）。
 - `src` 无改动；阻塞1的临时改名已回退，控制文件为原始 VB6 源。
 - 未做 bless / 未登记 GA / 未补账 —— 等第375刀及后续按闭环推进。
+
+
+---
+
+## 第375刀 已完成 —— 枚举 per-enum 作用域（阻塞 1 修复）
+
+**修法**（4 文件，无 CCodeGen 类成员改动；但改了 `Symbol` 结构 → 跨 target 布局变更 → 必须删 `.build` 全量重建，同 354 ABI 教训）:
+- `symbol_table.cpp` `define`: 新符号是用户 `EnumMember` 且同键已有 `EnumMember` → first-wins 跳过、**不报 VB3002**（仅两边都是 EnumMember 才让位，别的 kind 重复照常报错）。
+- `symbol_table.hpp`: `Symbol` 加 `std::unordered_map<std::string,long long> enumMemberValues`（key=去括号 lower 成员名）。
+- `semantic_analyzer_decl_type.cpp` `visit(EnumDecl)`: pass1 + pass2 都把成员值写进 `enumSym->enumMemberValues`（按**本枚举**逐成员，权威值源；pass2 顺带避开扁平裸名跨枚举串值污染）。
+- `cgen_expr_member_m22_module.inc` 限定 `Enum.Member`: 先查 `objSym2->enumMemberValues[lower(member)]` 命中即内联该枚举措的值；未命中回落原扁平/`vb6_enum_Enum_member` 符号名路径（跨模块外部枚举保持旧行为）。
+
+**为什么零 emit 回归**: 现有已 bless 语料里若有跨枚举同名成员，早就在旧 C3 报 VB3002 编不过 → 不在 bless 集; 单枚举（无碰撞）时 `enumMemberValues[lower] == 扁平值 == 同一整数` → m22 内联出的数字不变。
+
+**A/B 活靶 b791**（`tests/b791_enum_scoping_dupname/`，不同值 eA/eB/eC 各含 `[None]`）:
+- 旧编译器: emit rc=1、4× `VB3002 重复声明 'none'/'[none]'`、无 exe。
+- 新编译器: emit rc=0、build rc=0、运行 `B791-PASS`（eA/None=10、eB/None=100、eC/None=0、Xa=20、Yb=200、Zc=1 全对 → 限定取值 per-enum 正确）。
+- run_tests 断言: `Test-Vbp 'b791_enum_scoping_dupname' ... 'B791-PASS'`（登记即 census 认可）。
+
+**效果**: `CheckBoxComboGeneral\prjCheckBoxCombo.vbp --arch x86 --emit-c` 现在 **rc=0（0 VB3002）**，前端阻塞清除；发码里 `vb6_enum_eLTDisplayMode_None=0 / vb6_enum_eSortOrder_None=0` per-enum 声明无冲突。
+
+## 遗留（第376刀起，后端 cl，ComCtlsDemo 同族，逐族在位插桩）
+General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`vb6_ctrl_subproc_*` / `vb6_hwnd_cmbComboCheckBox` / `vb6_UserControl_Name` 未声明）、C2224×19（OLEDropMode/DragMode 非结构）、C2440×9、C2198×6 等。
+
+## Database Demo —— 不进 GA（用户定）
+`tests/CheckBoxComboDatabase/` **不 git 跟踪、不登记 emit-manifest/census**。原因: 运行期依赖 ADODB/Jet OLEDB（`Microsoft.Jet.OLEDB.4.0` + `dbDemo.mdb`），CI runner 可能无该 provider 环境。其控件与 General 同一份（同 3× [None]），编译期阻塞与 General 一致 + modDataAccess 全 `CreateObject` 后期绑定（编译期不需要 ADO typelib）→ 编译期无独有错误面，故仅需本探针记录、不做 GA 夹具。需要时从 Downloads 源目录手动 `--emit-c`/`--output-dir` 取证。
