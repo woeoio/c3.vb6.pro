@@ -1,0 +1,4 @@
+Type=Exe
+Form=Frm792.frm
+Startup="Frm792"
+ExeName32="B792.exe"
