@@ -266,6 +266,58 @@ static int IlMaskPlausible(const uint8_t* src, uint32_t stride, const uint8_t* m
     return 1;
 }
 
+/* 账 #305 第374刀: **判型与还原都交给 oleaut32**, 不再自己重造图。
+ *
+ * 病 (StatusBar 面板图标: 应当是黄色小图标, 实际是带银灰底、不透明):
+ * 手搓那份把 StdPicture 流当成"24bpp DIB + 1bpp AND 掩码", 把掩码为 1 的格
+ * **涂成 &HC0C0C0 银灰**再包成 PICTYPE_BITMAP。于是 (a) 透明是画上去的颜色,
+ * 面板底色不是银灰时就是一个灰方块; (b) `.Type` 答 1, Common.bas 的
+ * RenderPicture 走 `.Render` (StretchBlt) 而不是 `DrawIconEx`, 掩码根本不参与。
+ *
+ * 实测 (throwaway 探针 .temp/picprobe.c / picprobe2.c, 喂 MainForm.frx 的 7 枚
+ * StdPicture 流): 把这些字节原样交给 `OleLoadPicture`, oleaut32 答
+ *   Type=3 (PICTYPE_ICON) / Handle=真 HICON (GetIconInfo: 16x16 color+mask) /
+ *   Width=423 himetric —— 与 VB6 同一份实现、同一个答案。
+ * 而且那条 HICON 直接被 `ImageList_ReplaceIcon(himl, -1, h)` 收下 (返回 0/1,
+ * GetImageCount 递增)。371 那次"图标全线丢"**不是** icon 这条路本身的问题 ——
+ * 是 DI 桩把 hImageList 也折成了 32 位 (HIMAGELIST 是 comctl32 堆指针), 见
+ * vb6_di_user32_stubs.c 的 AddIcon/ReplaceIcon (同一刀修掉)。
+ *
+ * 返回值仍是 **IPictureDisp** (与旧路径同一枚 IID): 下游 `Picture.Type` /
+ * `.Handle` / `.Width` 全是晚绑定 (`vb6_ComGetProp` → GetIDsOfNames/Invoke),
+ * 而 IID_IPicture 拿到的 vtable 不是 disp 布局 —— GetIDsOfNames 会落到
+ * get_Handle 上 (第23层踩过的类型混淆)。
+ *
+ * 失败 (不是 StdPicture 流 / 截断 / OLE 没起来) 才回落到下面的手搓路径。 */
+static void vb6_bag_ensure_ole(void) {
+    static int oleInitedBag = 0;
+    if (oleInitedBag) return;
+    if (SUCCEEDED(OleInitialize(NULL))) oleInitedBag = 1;
+    else { CoInitialize(NULL); oleInitedBag = 2; }
+}
+
+static void* vb6_bag_ole_picture(const uint8_t* lt, uint32_t n) {
+    if (!lt || n < 8) return NULL;
+    vb6_bag_ensure_ole();
+    HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)n);
+    if (!hg) return NULL;
+    void* dst = GlobalLock(hg);
+    if (!dst) { GlobalFree(hg); return NULL; }
+    memcpy(dst, lt, (size_t)n);
+    GlobalUnlock(hg);
+    IStream* st = NULL;
+    if (FAILED(CreateStreamOnHGlobal(hg, TRUE, &st)) || !st) { GlobalFree(hg); return NULL; }
+    /* IID_IPictureDisp = {7BF80981-BF32-101A-8BBB-00AA00300CAB} */
+    static const GUID local_IID_IPictureDisp =
+        {0x7BF80981, 0xBF32, 0x101A, {0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB}};
+    IPictureDisp* pic = NULL;
+    HRESULT hr = OleLoadPicture(st, 0, FALSE, &local_IID_IPictureDisp, (void**)&pic);
+    st->lpVtbl->Release(st);
+    if (FAILED(hr) || !pic) return NULL;
+    vb6_PictureRegister((void*)pic);
+    return (void*)pic;      /* 自持一枚引用, 调用方负责 */
+}
+
 /* VT_DISPATCH 项 = OLE 图片流 (StdPicture 的序列化):
  *   [CLSID StdPicture (16B)][DWORD key='lt' (0x746C)][…头部…][DIB / ICON 数据]
  * 头部各字段的语义未逐个逆向 —— 直接**扫 BITMAPINFOHEADER**
@@ -276,6 +328,20 @@ static int IlMaskPlausible(const uint8_t* src, uint32_t stride, const uint8_t* m
 static void* vb6_bag_make_picture(const uint8_t* p, uint32_t n) {
     if (n < 32) return NULL;
     if (vb6_bag_rd32(p + 16) != 0x746Cu) return NULL;      /* 'lt' 键 */
+    /* 账 #305 第374刀: 先让 oleaut32 判型 (VB6 那一份实现) —— 图标就答 icon,
+       位图就答 bitmap, 掩码/调色板/32bpp alpha 都由它还原。见上面的长注释。
+       ⚠ 流长度**只认头自己写的那一个 DWORD** (`lt` 后面 4 字节 = 图片数据字节数),
+       不信调用方给的 n: 那个 n 是 `lnext - 12 - nbytes`, 遇到头里 lnext 写坏的项
+       会远大于真实长度 —— 照它 memcpy 就是越界读 (实测 ComCtlsDemo 启动期
+       ImageList.ReadProperties 的 nested bag 上 av read 0x158e7ed7ff4)。
+       头说不通 / 截断就交回下面的手搓路径 (它按 biSizeImage 自己夹边界)。 */
+    {
+        uint32_t cb = vb6_bag_rd32(p + 20);                /* 'lt' 后面的 cbSize */
+        if (cb >= 8u && (uint64_t)cb + 8u <= (uint64_t)n - 16u) {
+            void* olePic = vb6_bag_ole_picture(p + 16, 8u + cb);
+            if (olePic) return olePic;
+        }
+    }
     const uint8_t* dib = NULL;
     for (uint32_t i = 20; i + 40 <= n; i++) {
         if (vb6_bag_rd32(p + i) != 40) continue;
@@ -426,11 +492,8 @@ static void* vb6_bag_make_picture(const uint8_t* p, uint32_t n) {
     pd.bmp.hbitmap = hbm;
     pd.bmp.hpal = NULL;
 
-    static int oleInitedBag = 0;
-    if (!oleInitedBag) {
-        if (SUCCEEDED(OleInitialize(NULL))) oleInitedBag = 1;
-        else { CoInitialize(NULL); oleInitedBag = 2; }
-    }
+    /* 第374刀: OLE 初始化收成一处 (上面 vb6_bag_ole_picture 也用它)。 */
+    vb6_bag_ensure_ole();
     /* IID_IPictureDisp = {7BF80981-BF32-101A-8BBB-00AA00300CAB}
        (与 vb6forms_picture_prop.c 同一枚本地定义; 必须用 Disp 那枚 ——
         IPicture 的 vtable 槽位与 IDispatch 不同, 下游 GetIDsOfNames 会落到

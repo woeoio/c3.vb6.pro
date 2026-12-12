@@ -1561,6 +1561,22 @@ function Test-FormIconCensus {
 # 账 #305 第373刀: SomeUC.ContainedControls 的归属窗口只许问接收者。
 # 发码侧装配在 hostPseudoRtlSymbol (全仓唯一一处), RTL 侧在 vb6_UC_ContainedControls;
 # 活靶 = tests/b789_uc_contained_controls (2 vs 1), 形状钉 = Test-CodegenNote uc_contained_controls_receiver_bound_shape。
+# 账 #305 第374刀: PropertyBag 图片项的判型只许问 oleaut32, ImageList 桩不许折 HIMAGELIST。
+# 活靶 = tests/b790_bag_picture_icon, 判据见 scripts/check_bag_picture_ole_authority.ps1。
+function Test-BagPictureOleAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] bag_picture_ole_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_bag_picture_ole_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UcContainedControlsAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] uc_contained_controls_authority ... "
@@ -8283,6 +8299,16 @@ Test-Vbp 'b789_uc_contained_controls_x86' "$Tests\b789_uc_contained_controls\B78
 Test-CodegenNote "uc_contained_controls_receiver_bound_shape" @("$Tests\b789_uc_contained_controls\B789.vbp") @(
     "vb6_UC_ContainedControls((void*)me)") @(
     "vb6_UserControl_ContainedControls")
+# b790 (账 #305 第374刀, ComCtlsDemo StatusBar 面板图标): a PropertyBag picture item must be
+# classified by oleaut32 (the implementation VB6 uses), not re-invented as a 24bpp DIB with the
+# AND mask baked in as 0xC0C0C0 silver. Old shape: .Type answered 1 -> RenderPicture took the
+# .Render (StretchBlt) branch instead of DrawIconEx, so the panel icon was an opaque grey box.
+# Second half: the DI stubs folded hImageList to 32 bits (HIMAGELIST is a comctl32 heap pointer),
+# which is why cut-371's icon path lost every ImageList icon. Fixture = the real 1564-byte
+# InitPanels bag lifted from ComCtlsDemo's MainForm.frx.
+$b790Needles = @("B790-TYPE=3","B790-HANDLE=-1","B790-IML=1","B790-TRANSP=ok","B790-DONE")
+Test-Vbp 'b790_bag_picture_icon' "$Tests\b790_bag_picture_icon\B790.vbp" $b790Needles
+Test-Vbp 'b790_bag_picture_icon_x86' "$Tests\b790_bag_picture_icon\B790.vbp" $b790Needles -Arch "x86"
 # 账 §56.59 桶 E: 晚绑定读参与算术后，作 ByVal Variant / ParamArray 实参 ——
 # 旧发码把「推断成 Variant」当「C 值就是槽」做聚合提升，ParamArray 打包又按文本里的
 # `L"Count"` 猜成 BSTR（PhotoDemon cFileDialogVista 1256/1261 C2440）。
@@ -18394,6 +18420,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-UcScaleUnitsCensus }
     if (Enter-StaticShard) { Test-FormIconCensus }
     if (Enter-StaticShard) { Test-UcContainedControlsAuthority }
+    if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }

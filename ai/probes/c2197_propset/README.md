@@ -631,3 +631,70 @@ void* vb6_UserControl_ContainedControls = (void*)&g_uc_controls_singleton;
 
 **已知边界 (不在本刀内)**: 单例的 `formHwnd` 每次取用现算, 与 `vb6_UC_ParentControls` 同形 —— 消费点都是"取到即用"。若要长期持有这枚集合指针并跨实例复用, 得另立一账 (VB6 是每实例一枚真集合)。
 **另一格 (既有, 与本刀无关)**: `.ctl` 里的**标准控件孙辈** (孙辈 = 容器子控件内再嵌的那一层) 不创建 (`emitNestedUcKids` 只补工程 UC) —— 本刀夹具因此用"内层 UC 装两枚工程 UC"而不是两枚 CommandButton。
+
+
+## 第374刀 已修复 (b790, 账 #305 第374刀) —— PropertyBag 图片项交给 oleaut32 判型; HIMAGELIST 不许折 32 位
+
+**用户读数**: ComCtlsDemo 左下 StatusBar 的面板图标应当是黄色小图标, 实际是"带灰的、且不透明"。
+
+### 根因 (两条, 第二条是 371 那次"图标全线丢"的真正原因)
+
+1. `vb6_bag_make_picture` (uc_propbag.c) 自己重造图: 把 StdPicture 流按 "24bpp DIB + 1bpp AND 掩码"
+   解出来, 把掩码为 1 的格**涂成 &HC0C0C0 银灰**再包成 `PICTYPE_BITMAP`。
+   ⇒ (a) "透明"变成画上去的颜色, 面板底色不是银灰时就是灰方块;
+      (b) `.Type` 答 1, Common.bas `RenderPicture` 走 `.Render` (StretchBlt) 而不是 `DrawIconEx`,
+          掩码根本不参与;
+      (c) 图标**自带的**银灰像素 (16 色调色板 index 7) 与烘进去的透明同色, 分不开。
+2. `vb6_di_ImageList_AddIcon` / `vb6_di_ImageList_ReplaceIcon` 把 **hImageList 也 zero-extend 成 32 位**
+   (那两条 `(uintptr_t)(uint32_t)` 是从 `AddMasked` 抄错的参数位)。HIMAGELIST 不是内核句柄,
+   是 comctl32 堆上的指针 (x64 实测 0x1F7_00D8A790) —— 截断后 `ImageList_ReplaceIcon` 对**任何**
+   icon 都返 -1。364 刀那条"句柄都在低 4GB"只对 HBITMAP/HICON 成立。
+   ⇒ 371 当时"连 IDI_APPLICATION 都拒"的结论是错的: 拒的不是图标, 是我们自己折过的清单句柄。
+
+### 判型权威 = oleaut32 (VB6 用的就是它)
+
+throwaway 探针 (`.temp/picprobe.c` / `picprobe2.c`, 喂 MainForm.frx 里 7 枚 StdPicture 流):
+
+```
+clsid@0x158 : OleLoadPicture(从 'lt' 起) -> Type=3 (PICTYPE_ICON), Handle=真 HICON
+              GetIconInfo: 16x16 color+mask;  Width=423 himetric
+              ImageList_ReplaceIcon(himl, -1, that HICON) = 0, GetImageCount=1
+```
+
+即 oleaut32 把这些块**认成图标**, 而且那枚 HICON 直接被 comctl32 收下。所以修法是把字节原样
+交给 `OleLoadPicture` (IID_IPictureDisp —— 下游 `.Type`/`.Handle`/`.Width` 都是晚绑定, 请求
+IPicture 会拿到非 disp 的 vtable), 手搓那份只留作 fallback。
+
+**流长度只认头里那个 cbSize** (`'lt'` 后面 4 字节), 不信调用方给的 n —— 那个 n 是
+`lnext - 12 - nbytes`, 遇到头里 lnext 写坏的项会远大于真实长度, 照它 memcpy 就是越界读
+(实测 ComCtlsDemo 启动期 ImageList.ReadProperties 的 nested bag 上 av read 0x158e7ed7ff4;
+栈: vb6_bag_ole_picture -> memmove)。
+
+### 判据
+
+| 面 | 旧 | 新 |
+|---|---|---|
+| `Picture.Type` | 1 (bitmap) | **3 (icon)** |
+| `ImageList_ReplaceIcon` 收不收 | 0 张 (拒) | **1 张** |
+| 洋红底上 DrawIconEx 后"还是洋红"的像素 | 256 (一枚没画) | **119** (0<n<256 = 掩码生效) |
+| StatusBar 面板底色 | 银灰方块 | 面板自己的 240,240,240 (只留图标自带银灰 29 格) |
+
+活靶 `tests/b790_bag_picture_icon` 的 XF790.frx = 从 MainForm.frx 原样搬来的 1564 字节 InitPanels bag
+(第 1 个面板的 Picture 就是那枚 16x16/4bpp 图标)。A/B 同一份夹具两台编译器:
+旧 `TYPE=1 / IML=0 / TRANSP=bad(256)`, 新 `TYPE=3 / IML=1 / TRANSP=ok(119)`。
+
+静态门 `scripts/check_bag_picture_ole_authority.ps1` ([STATIC] bag_picture_ole_authority):
+oleaut32 先于手搓 / cbSize 定长且夹边界 / IID 是 Disp / fallback 仍在 / DI 两个 ImageList 桩
+不许再折 hImageList / hIcon 的 zero-extend 仍在 / 夹具在位。
+
+### 现场读数 (ComCtlsDemo, PrintWindow 抓状态栏左侧 40x23)
+
+改后: `240,240,240 x704`(面板底色) + `255,255,0 x36`(黄) + `0,0,0 x84`(黑描边) +
+`192,192,192 x29`(图标自带银灰) —— 没有整块银灰方块了。
+
+### 已知边界 (本刀不碰)
+- `.ctl` 里跨模块的 `Private Declare` 看不见 ⇒ 发码走**隐式 int**, `ImageList_Create` 的返回值被
+  截成 32 位。夹具第一版就栽在这 (Declare 必须写进调用它的那个 .ctl, 与语料 ImageList.ctl 同口径)。
+  这是 cgen/Declare 的另一笔账, 不在本刀。
+- 值形态 `x = DeclareFn(a, pic.Handle)` 的实参**不做** VARIANT→LongPtr 拆箱 (语句形态会)。
+  语料用的都是语句形态, 故本刀不扩大。

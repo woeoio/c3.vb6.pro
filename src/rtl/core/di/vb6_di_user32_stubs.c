@@ -930,11 +930,16 @@ intptr_t __stdcall vb6_di_ImageList_Add(intptr_t hImageList, intptr_t hBmpImage,
 }
 /* ImageList_AddIcon */
 intptr_t __stdcall vb6_di_ImageList_AddIcon(intptr_t hImageList, intptr_t hIcon) {
-    hImageList = (intptr_t)(uintptr_t)(uint32_t)hImageList;
+    /* 账 #305 第374刀: **hImageList 不许折成 32 位**。HIMAGELIST 不是内核句柄
+       (364 刀那条"句柄都在低 4GB"只对 HBITMAP/HICON 成立), 它是 comctl32 堆上的
+       指针 —— x64 实测 0x1F7_00D8A790 这种值, 截断后 ImageList_ReplaceIcon 一律返 -1。
+       371 那次"加了 icon 路径之后 Toolbar/ListView/TabStrip 图标全丢"就是这一格:
+       图标本身是好的 (同一个 HICON 交给 DrawIconEx 画得出来), 折的是清单句柄。
+       hIcon 照旧 zero-extend (它是 HICON, 走 364 刀那条口径)。 */
     hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;
     /* SDK: ImageList_AddIcon(himl, hicon) 是 ImageList_ReplaceIcon(himl, -1, hicon) 的宏.
      * 旧实现调 ImageList_Add(himl, hIcon, 0) 是错的 (ImageList_Add 要 HBITMAP, 传 HICON
-     * 属未定义行为; 366 之后 IPicture 走 ICON 路径, 图标全线不显的回归由此触发). */
+     * 属未定义行为). */
     return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, -1, (HICON)hIcon);
 }
 /* ImageList_AddMasked */
@@ -984,10 +989,9 @@ intptr_t __stdcall vb6_di_ImageList_Replace(intptr_t hImageList, intptr_t ImgInd
 }
 /* ImageList_ReplaceIcon */
 intptr_t __stdcall vb6_di_ImageList_ReplaceIcon(intptr_t hImageList, intptr_t ImgIndex, intptr_t hIcon) {
-    hImageList = (intptr_t)(uintptr_t)(uint32_t)hImageList;
     hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;
     /* 旧实现调 ImageList_Replace (要两个 HBITMAP) 而非 ImageList_ReplaceIcon (要 HICON).
-     * 之前 IPicture 都走 bitmap 分支没触发; 371 之后有真 icon, 这条也一并纠正. */
+     * 第374刀: hImageList **不折 32 位** (HIMAGELIST 是 comctl32 堆指针, 见 AddIcon 上面). */
     return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, (int)ImgIndex, (HICON)hIcon);
 }
 /* ImageList_SetBkColor */
