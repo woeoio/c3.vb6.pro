@@ -106,3 +106,25 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 
 ## Database Demo —— 不进 GA（用户定）
 `tests/CheckBoxComboDatabase/` **不 git 跟踪、不登记 emit-manifest/census**。原因: 运行期依赖 ADODB/Jet OLEDB（`Microsoft.Jet.OLEDB.4.0` + `dbDemo.mdb`），CI runner 可能无该 provider 环境。其控件与 General 同一份（同 3× [None]），编译期阻塞与 General 一致 + modDataAccess 全 `CreateObject` 后期绑定（编译期不需要 ADO typelib）→ 编译期无独有错误面，故仅需本探针记录、不做 GA 夹具。需要时从 Downloads 源目录手动 `--emit-c`/`--output-dir` 取证。
+
+---
+
+## 第376刀 已完成 —— 嵌套容器控件子类化 WndProc 定义递归化 (C2065 最大簇 vb6_ctrl_subproc_*)
+
+**根因**: 定义侧 `cgen_form_wndproc_subclass.inc` 只扫"顶层 + 容器直接子控件"(1 层), 安装侧 `cgen_form_frame_menu.inc` 的 `subclassContainerChildren` 递归多层 ⇒ ≥2 层嵌套容器里需要子类化的控件 (MouseMove/KeyDown/Click/Validate handler) 被 install 引用却没定义 `vb6_ctrl_subproc_<名>` → C2065。
+
+**修法 (保序)**: 定义侧改 `buildAndPush(ctrl)` 一个构造器 + pass1 顶层 (= 原 loop A 顺序) + pass2 对每个顶层容器 `walkDesc` 递归 (先直接子 = 原 loop B、再深层)。⇒ **≤1 层既有 bless 工程发码逐字节不变**, 仅 depth≥2 追加定义。hwndVar 统一数组感知档。纯 .inc, 无结构变更 → 增量重编 cgen_form.cpp。
+
+**A/B 活靶 b792**: `tests/b792_nested_ctrl_subclass` —— Form→Frame1→Picture1→Text1 (深度3) + `Text1_MouseMove`。旧编译器 build rc=1/C2065 vb6_ctrl_subproc_Text1/无 exe; 新编译器 build rc=0/`B792-PASS`。run_tests `Test-Vbp 'b792_nested_ctrl_subclass' ... 'B792-PASS'`。
+
+**效果**: CheckBoxComboGeneral --arch x86 完整 cl **113 → 101**, `vb6_ctrl_subproc_*` C2065 归零。commit `38ae142c`。
+
+## 剩余簇 (第377刀起, 各自独立主人 —— 别再并刀)
+当前 101 cl 错:
+1. **cmbComboCheckBox ×55 (C2065)** = `Dim WithEvents cmbComboCheckBox As ComboBox` (UC 里的 **WithEvents 对象变量**, 非 design 子控件; 字段是 `me->cmbComboCheckBox`)。`WithEvents ctrl prop write` (cgen_setlet / cgen_expr_member_form_builtin / cgen_expr_ident_symbol 用 `weVarName`) 把裸名 `cmbComboCheckBox` 直接喂给 `vb6_SetControlText/GetControlText` → 未声明。要么发 `me->cmbComboCheckBox` (对象走 IDispatch), 要么给该 WithEvents 变量发句柄 `#define vb6_hwnd_cmbComboCheckBox` (它是内部某控件的 WithEvents 别名)。定 owner: `knownWithEventsCtrlOrigNames_` 填充 + weVarName 兜底档。b793 拟靶: UC 内 `Dim WithEvents x As ComboBox` + `x.Text=..`。
+2. **vb6_UserControl_Name / ActiveControl (C2065, ~5)** = UC 内建 `Me.Name` 属性 + `Parent.ActiveControl` 引用发码缺符号。
+3. **C2224 ×19 (`.OLEDropMode`/`.OLEDragMode`)** = 控件属性档被给成非结构类型 → 成员访问崩 (与 353/357 OLEDraggedItem 邻近但不同点)。
+4. **C2440 ×9 (void*↔VARIANT / VARIANT→int) + C2198 ×6 (vb6_ChkLong/ReleaseObject/ComPackVariant 实参过少) + C2106/C2102/C2039/C2064** = coercion/实参装配散点。
+
+## Database demo
+不进 GA (见上); 本地副本已从工作树移除, 源码在 `C:\Users\Administrator\Downloads\Compressed\CheckBoxCombo 1.4.1\Database Demo\Demo\`。
