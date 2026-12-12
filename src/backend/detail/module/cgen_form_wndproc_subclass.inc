@@ -49,25 +49,25 @@
         };
         std::vector<SubclassInfo> subclassCtrls;
         std::unordered_set<std::string> emitted;
-        // 账 #305 第376刀: 定义侧原来"顶层 + 容器的直接子控件"两趟手抄, 只到 **1 层**
+        // 账 #305 第376刀: 定义侧原来"顶层 + 容器的直接子控件"两趟手抄, 只覆盖 **1 层**
         // 嵌套; 而安装侧 cgen_form_frame_menu.inc 的 subclassContainerChildren 是**递归**
         // 多层 ⇒ 嵌套 ≥2 层的控件 (CheckBoxCombo demo: optLongestTextMode 在 Form→Frame1→
         // Picture1→Frame3→Picture5、cmdAdd 在 Form→Frame1→Picture4) 被 install 引用却没
-        // 生成 vb6_ctrl_subproc_<名> 定义 → C2065。改成与安装侧同口径 (容器判据
-        // controlIsContainerType 同一处), 但**保持原发射顺序** (pass1 顶层 = 原 loop A,
-        // pass2 先每个顶层容器的直接子控件 = 原 loop B、再递归其深层后代), 使 ≤1 层的既有
-        // bless 工程发码**逐字节不变**、只在真有 ≥2 层子类控件时追加定义。两段近重复的
-        // SubclassInfo 构造顺带收敛为一个 buildAndPush, hwndVar 统一走数组感知档。
-        auto buildAndPush = [&](const FrmControl& ctrl) -> void {
+        // 生成 vb6_ctrl_subproc_<名> 定义 → C2065。把**第二趟 (loop B) 改成递归**其深层后代
+        // (容器判据 controlIsContainerType 与安装侧同一处), 第一趟 (loop A, 顶层) 原样不动
+        // ⇒ ≤1 层的既有 bless 工程发码逐字节不变, 只在真有 ≥2 层子类控件时追加定义。
+        // 保留两趟各自的 SubclassInfo 内联构造 = check_uc_array_event_sites E1 数的两处
+        // sink-Click arm 站点 (合并成一趟会让该结构锁掉到 3, E1 红)。
+        // loop A: 顶层控件
+        for (const auto& ctrl : frmDesc.formControl.children) {
             std::string ctrlNameLower = ctrl.controlName;
             std::transform(ctrlNameLower.begin(), ctrlNameLower.end(), ctrlNameLower.begin(), ::tolower);
-            if (emitted.count(ctrlNameLower)) return;
+            if (emitted.count(ctrlNameLower)) continue;
             emitted.insert(ctrlNameLower);
-            // 跳过不可见控件(Timer/Menu等)和没有Win32窗口类的控件
             if (ctrl.controlType == FrmControlType::Timer ||
                 ctrl.controlType == FrmControlType::Menu ||
                 ctrl.controlType == FrmControlType::CommonDialog ||
-                ctrl.controlType == FrmControlType::WebBrowser) return;
+                ctrl.controlType == FrmControlType::WebBrowser) continue;
             SubclassInfo info;
             info.ctrlName = ctrl.controlName;
             info.ctrlType = ctrl.controlType;
@@ -77,8 +77,6 @@
             } else {
                 info.hwndVar = "vb6_hwnd_" + cIdent(ctrl.controlName);
             }
-            // C29-SL-g: 焦点只由**没有**另一条原生来源的控件走子类过程 (见
-            // controlFocusFromNativeNotify 定义处)。
             if (!controlFocusFromNativeNotify(ctrl.controlType)) {
                 info.hasGotFocus = symTab_.lookup(ctrl.controlName + "_GotFocus") != nullptr;
                 info.hasLostFocus = symTab_.lookup(ctrl.controlName + "_LostFocus") != nullptr;
@@ -93,35 +91,71 @@
             info.hasKeyDown = symTab_.lookup(ctrl.controlName + "_KeyDown") != nullptr;
             info.hasKeyUp = symTab_.lookup(ctrl.controlName + "_KeyUp") != nullptr;
             info.hasDblClick = symTab_.lookup(ctrl.controlName + "_DblClick") != nullptr;
-            // C29-SL-d / 账 #222: Click 只在无原生来源且 sink 未供时由这一档补。
             info.hasClick = !controlClickFromNativeNotify(ctrl.controlType) &&
                             !ucSinkEvents_.count(ctrlElemKey(ctrl.controlName, ctrl.index) + ".click") &&
                             symTab_.lookup(ctrl.controlName + "_Click") != nullptr;
             info.hasMouseHover = symTab_.lookup(ctrl.controlName + "_MouseHover") != nullptr;
-            // Fix 185: 控件级 _Paint 只接 PictureBox。
             info.hasPaint = (ctrl.controlType == FrmControlType::PictureBox) &&
                             (symTab_.lookup(ctrl.controlName + "_Paint") != nullptr);
-            // "装不装" 唯一判据 controlNeedsSubclass (C29-SL-n: 发 arm/装/拆共用)。
             if (controlNeedsSubclass(ctrl)) {
                 subclassCtrls.push_back(std::move(info));
             }
-        };
-        // pass 1: 顶层控件 (原 loop A 的顺序)
-        for (const auto& ctrl : frmDesc.formControl.children) {
-            buildAndPush(ctrl);
         }
-        // pass 2: 容器后代, 递归 (原 loop B 只 1 层; 深层控件此前被 install 却漏定义)
-        auto walkDesc = [&](auto&& self, const FrmControl& container) -> void {
-            for (const auto& child : container.children) {
-                buildAndPush(child);
-                if (!child.children.empty() && controlIsContainerType(child)) {
-                    self(self, child);
+        // loop B: 容器后代, **递归** (原只 1 层 → 深层控件被 install 却漏定义, 第376刀修)
+        {
+            std::function<void(const FrmControl&)> walk = [&](const FrmControl& container) -> void {
+                for (const auto& child : container.children) {
+                    std::string childNameLower = child.controlName;
+                    std::transform(childNameLower.begin(), childNameLower.end(), childNameLower.begin(), ::tolower);
+                    if (emitted.count(childNameLower)) continue;
+                    emitted.insert(childNameLower);
+                    if (child.controlType == FrmControlType::Timer ||
+                        child.controlType == FrmControlType::Menu ||
+                        child.controlType == FrmControlType::CommonDialog ||
+                        child.controlType == FrmControlType::WebBrowser) continue;
+                    SubclassInfo info;
+                    info.ctrlName = child.controlName;
+                    info.ctrlType = child.controlType;
+                    info.arrayIndex = child.index;
+                    // 与 loop A 同口径: 数组控件走 vb6_arr_ 档
+                    if (knownControlArrays_.count(childNameLower)) {
+                        info.hwndVar = "(void*)vb6_arr_" + cIdent(child.controlName) + ".hwnds[0]";
+                    } else {
+                        info.hwndVar = "vb6_hwnd_" + cIdent(child.controlName);
+                    }
+                    if (!controlFocusFromNativeNotify(child.controlType)) {
+                        info.hasGotFocus = symTab_.lookup(child.controlName + "_GotFocus") != nullptr;
+                        info.hasLostFocus = symTab_.lookup(child.controlName + "_LostFocus") != nullptr;
+                    }
+                    info.hasValidate = symTab_.lookup(child.controlName + "_Validate") != nullptr;
+                    info.hasMouseEnter = symTab_.lookup(child.controlName + "_MouseEnter") != nullptr;
+                    info.hasMouseLeave = symTab_.lookup(child.controlName + "_MouseLeave") != nullptr;
+                    info.hasMouseDown = symTab_.lookup(child.controlName + "_MouseDown") != nullptr;
+                    info.hasMouseUp = symTab_.lookup(child.controlName + "_MouseUp") != nullptr;
+                    info.hasMouseMove = symTab_.lookup(child.controlName + "_MouseMove") != nullptr;
+                    info.hasKeyPress = symTab_.lookup(child.controlName + "_KeyPress") != nullptr;
+                    info.hasKeyDown = symTab_.lookup(child.controlName + "_KeyDown") != nullptr;
+                    info.hasKeyUp = symTab_.lookup(child.controlName + "_KeyUp") != nullptr;
+                    info.hasDblClick = symTab_.lookup(child.controlName + "_DblClick") != nullptr;
+                    info.hasClick = !controlClickFromNativeNotify(child.controlType) &&
+                                    !ucSinkEvents_.count(ctrlElemKey(child.controlName, child.index) + ".click") &&
+                                    symTab_.lookup(child.controlName + "_Click") != nullptr;
+                    info.hasMouseHover = symTab_.lookup(child.controlName + "_MouseHover") != nullptr;
+                    info.hasPaint = (child.controlType == FrmControlType::PictureBox) &&
+                                    (symTab_.lookup(child.controlName + "_Paint") != nullptr);
+                    if (controlNeedsSubclass(child)) {
+                        subclassCtrls.push_back(std::move(info));
+                    }
+                    // 递归进更深的容器后代
+                    if (!child.children.empty() && controlIsContainerType(child)) {
+                        walk(child);
+                    }
                 }
-            }
-        };
-        for (const auto& ctrl : frmDesc.formControl.children) {
-            if (controlIsContainerType(ctrl)) {   // 账 #167 唯一出口 controlIsContainerType
-                walkDesc(walkDesc, ctrl);
+            };
+            for (const auto& ctrl : frmDesc.formControl.children) {
+                if (controlIsContainerType(ctrl)) {   // 账 #167 唯一出口 controlIsContainerType
+                    walk(ctrl);
+                }
             }
         }
         // 为每个需要子类化的控件生成 subclass WndProc
