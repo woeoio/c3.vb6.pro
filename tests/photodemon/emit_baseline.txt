@@ -1,0 +1,19 @@
+# PhotoDemon x86 emit regression baseline (consumed by .github/workflows/pd_emit_probe.yml "Regression gate")
+#
+# The daily scheduled probe turns RED only when PhotoDemon emit REGRESSES beyond these values.
+# Sentinel -1 = "not yet baselined" -> the gate reports current numbers but never fails,
+# so the FIRST scheduled run is always green and records the real numbers into its job summary.
+# To activate enforcement: open that known-good run's "PhotoDemon emit regression gate" summary,
+# copy its current EMIT_EXIT / error-diags / stdout_bytes into the three fields below, commit.
+#
+# After that, any later run with:
+#   error-diags  > error_count          => RED (new compile-side errors / regression)
+#   stdout_bytes < stdout_min_bytes     => RED (emit produced far less output: early crash/OOM)
+#   (emit_exit == 0 baseline) and now != 0 => RED (a previously clean emit started failing)
+# A FIX that lowers error_count or raises stdout_bytes stays GREEN (improvement, not regression).
+#
+# (PhotoDemon emit cannot be run on a dev box - it needs 6GB+ / bad allocation - so this
+#  baseline is seeded from CI, never guessed locally.)
+emit_exit = -1
+error_count = -1
+stdout_min_bytes = -1

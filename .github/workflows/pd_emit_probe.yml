@@ -164,6 +164,57 @@ jobs:
           $lines | Set-Content -Path .build\pd_emit.codes.txt -Encoding utf8
           $lines | ForEach-Object { Write-Host $_ }
 
+      - name: Regression gate (ratchet vs committed baseline)
+        if: always()
+        run: |
+          # Gate turns the job RED only when photodemon emit REGRESSES vs the committed
+          # baseline file. Sentinel -1 means "not yet baselined" -> report only, never red,
+          # so the very first scheduled run just records real numbers into the summary.
+          # Fill tests/photodemon/emit_baseline.txt from a known-good run to enforce it.
+          # (PhotoDemon emit cannot be run locally - it needs 6GB+ / bad allocation - so the
+          #  baseline is seeded from CI, never guessed.)
+          $base = 'tests/photodemon/emit_baseline.txt'
+          $meta = '.build\pd_emit.meta'
+          $codes = '.build\pd_emit.codes.txt'
+          $exit = -999
+          if (Test-Path $meta) { foreach ($l in Get-Content $meta) { if ($l -match '^EMIT_EXIT=(-?\d+)$') { $exit = [int]$matches[1] } } }
+          $stdoutBytes = -999
+          if (Test-Path $meta) { foreach ($l in Get-Content $meta) { if ($l -match '^STDOUT_BYTES=(\d+)$') { $stdoutBytes = [int]$matches[1] } } }
+          $errCnt = 0
+          if (Test-Path $codes) {
+            $inDiag = $false
+            foreach ($l in Get-Content $codes) {
+              if ($l -match '^--- diag by code ---$') { $inDiag = $true; continue }
+              if ($l -match '^--- ') { $inDiag = $false; continue }
+              if ($inDiag) { $p = $l -split "`t"; if ($p.Count -ge 3 -and $p[1] -eq 'error') { $errCnt += [int]$p[2] } }
+            }
+          }
+          $bExit = -1; $bErr = -1; $bStdout = -1
+          if (Test-Path $base) {
+            foreach ($l in Get-Content $base) {
+              if ($l -match 'emit_exit\s*=\s*(-?\d+)')     { $bExit = [int]$matches[1] }
+              if ($l -match 'error_count\s*=\s*(-?\d+)')   { $bErr = [int]$matches[1] }
+              if ($l -match 'stdout_min_bytes\s*=\s*(-?\d+)') { $bStdout = [int]$matches[1] }
+            }
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## PhotoDemon emit regression gate"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- current: EMIT_EXIT=$exit  error-diags=$errCnt  stdout_bytes=$stdoutBytes"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- baseline: emit_exit=$bExit  error_count=$bErr  stdout_min_bytes=$bStdout"
+          if ($bExit -lt 0 -and $bErr -lt 0 -and $bStdout -lt 0) {
+            Write-Host "BASELINE UNSET (all -1) -> reporting only, no red."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- **BASELINE UNSET** - reporting only. To enforce red-on-regression, set the three numbers in $base from a known-good run (use the current values above)."
+            exit 0
+          }
+          $bad = @()
+          if ($bErr -ge 0 -and $errCnt -gt $bErr) { $bad += "error-diags rose $errCnt > baseline $bErr" }
+          if ($bStdout -ge 0 -and $stdoutBytes -ge 0 -and $stdoutBytes -lt $bStdout) { $bad += "stdout shrank $stdoutBytes < baseline floor $bStdout (possible early crash)" }
+          if ($bExit -eq 0 -and $exit -ne 0) { $bad += "emit exit became non-zero ($exit), baseline was clean (0)" }
+          if ($bad.Count -gt 0) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ("- **REGRESSION**: " + ($bad -join '; '))
+            throw ("PhotoDemon emit regression vs baseline: " + ($bad -join '; '))
+          }
+          Write-Host "OK: PhotoDemon emit within baseline (err=$errCnt<=$bErr, exit=$exit vs $bExit, stdout=$stdoutBytes>=$bStdout)."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- OK: within baseline."
       - name: Extract call-site snippets
         if: always()
         run: |
