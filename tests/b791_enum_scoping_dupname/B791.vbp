@@ -1,0 +1,4 @@
+Type=Exe
+Module=Mod791; Mod791.bas
+Startup="Sub Main"
+ExeName32="B791.exe"

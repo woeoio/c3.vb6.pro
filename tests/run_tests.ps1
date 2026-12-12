@@ -8285,6 +8285,7 @@ Test-Vbp 'b781_iif_udt_string_field' "$Tests\b781_iif_udt_string_field\B781.vbp"
 Test-Vbp 'b782_nothing_variant_dispatch' 'tests\b782_nothing_variant_dispatch\B782.vbp' 'B782-PASS'
 Test-Vbp 'b783_button_style_propget' 'tests\b783_button_style_propget\B783.vbp' 'B783-PASS'
 Test-Vbp 'b786_packing_align_priv' 'tests\b786_packing_align_priv\B786.vbp' 'B786-OK'
+Test-Vbp 'b791_enum_scoping_dupname' 'tests\b791_enum_scoping_dupname\B791.vbp' 'B791-PASS'
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

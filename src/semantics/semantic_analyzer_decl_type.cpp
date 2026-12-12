@@ -231,13 +231,15 @@ void SemanticAnalyzer::visit(EnumDecl& node) {
             // 方括号, 引用侧裸名查不到该符号 ⇒ 静默退化成隐式 Variant 变量 (ucTreeView
             // ucScrollbar.c:2619 实证)。两种形态都登记, 值相同。
             const std::string rawName = member->name;
+            const bool bracketed = (rawName.size() >= 2 && rawName.front() == '[' && rawName.back() == ']');
+            const std::string bareName = bracketed ? rawName.substr(1, rawName.size() - 2) : rawName;
             if (enumSym) {
                 // 类型库里的名字不带方括号转义 (`[sGoogle]` → `sGoogle`)。
-                enumSym->enumMemberNames.push_back(
-                    (rawName.size() >= 2 && rawName.front() == '[' && rawName.back() == ']')
-                        ? rawName.substr(1, rawName.size() - 2) : rawName);
+                enumSym->enumMemberNames.push_back(bareName);
+                // 第375刀: per-enum 成员值映射 (key=lower 裸名), 供限定访问按枚举措值。
+                enumSym->enumMemberValues[Symbol::toLower(bareName)] = memberSym->constIntValue;
             }
-            if (rawName.size() >= 2 && rawName.front() == '[' && rawName.back() == ']') {
+            if (bracketed) {
                 const int64_t value = memberSym->constIntValue;
                 auto alias = std::make_unique<Symbol>(
                     SymbolKind::EnumMember, rawName.substr(1, rawName.size() - 2),
@@ -255,6 +257,10 @@ void SemanticAnalyzer::visit(EnumDecl& node) {
         // 账 #612: pass 1 时模块级 Const 不一定已进表 (声明顺序 / 子趟顺序),
         // 于是 `FullRowSelect = LVS_EX_FULLROWSELECT` 求值失败 → 回落到「上一成员+1」的
         // 序号。pass 2 符号已齐, 重算一遍直接覆写成员符号的常量值。
+        // 第375刀: 同时把 per-enum 值映射重算 (限定访问的权威来源; pass1 若因跨枚举同名
+        // 成员 first-wins 只留了首个枚举的裸名值, pass2 这里按**本枚举**逐成员覆写)。
+        Symbol* enumSym2 = symTab_.lookup(node.name);
+        if (enumSym2 && enumSym2->kind != SymbolKind::EnumType) enumSym2 = nullptr;
         int64_t nextValue = 0;
         for (auto& member : node.members) {
             if (member->value) {
@@ -263,13 +269,18 @@ void SemanticAnalyzer::visit(EnumDecl& node) {
                     nextValue = evaluated;
                 }
             }
+            const std::string raw2 = member->name;
+            const std::string bare2 = (raw2.size() >= 2 && raw2.front() == '[' && raw2.back() == ']')
+                                          ? raw2.substr(1, raw2.size() - 2) : raw2;
+            if (enumSym2) {
+                enumSym2->enumMemberValues[Symbol::toLower(bare2)] = nextValue;
+            }
             if (Symbol* s = symTab_.lookup(member->name)) {
                 s->hasConstValue = true;
                 s->constType = Vb6Type::Long;
                 s->constIntValue = nextValue;
-                const std::string raw = member->name;
-                if (raw.size() >= 2 && raw.front() == '[' && raw.back() == ']') {
-                    if (Symbol* a = symTab_.lookup(raw.substr(1, raw.size() - 2))) {
+                if (raw2.size() >= 2 && raw2.front() == '[' && raw2.back() == ']') {
+                    if (Symbol* a = symTab_.lookup(bare2)) {
                         a->hasConstValue = true;
                         a->constIntValue = nextValue;
                     }

@@ -339,6 +339,10 @@ struct Symbol {
     // 要把工程内的 Public Enum 发成 TKIND_ENUM；成员值不在这里存 —— pass 2 会按模块
     // 级 Const 重算并回写成员符号, TypeLib 阶段按名回符号表读 constIntValue 才是终值。
     std::vector<std::string> enumMemberNames;
+    // 账 #305 第375刀: 本 Enum 成员的 per-enum 值映射 (key = 去方括号转义后的 lower 成员名)。
+    // 限定访问 Enum.Member 的取值靠这张按枚举措值的表, 不再走扁平裸名 (裸名跨枚举同名会
+    // first-wins 串到别的枚举的值)。空值 = 未填 (旧路径), m22 回落到既有内联/符号名逻辑。
+    std::unordered_map<std::string, long long> enumMemberValues;
     // 账 #305 第二百五十六刀: 与 eventNames **同序同长** —— 每一位事件形参要不要按地址递。
     // 答案由 src/common/event_param_abi.hpp 那一位主人在这里算一次 (声明里显式 ByRef 且不是
     // 数组形参 ⇒ 是出参)。消费方 = 回调 typedef / 窗体 thunk / 模块级包装器的声明与实现 /
