@@ -16,11 +16,16 @@
 #
 # (PhotoDemon emit cannot be run on a dev box - it needs 6GB+ / bad allocation - so this
 #  baseline is seeded from CI, never guessed locally.)
-emit_exit = -1
-error_count = -1
-stdout_min_bytes = -1
-# build: the real cl/link x86 build (added 2026-12-13). -1 = not yet baselined -> report only.
-# Set build_exit = 0 once a scheduled run actually links PhotoDemon.exe; then any non-zero fails the job.
-# Set exe_min_bytes from a known-good exe size; a much smaller/missing exe => RED.
-build_exit = -1
-exe_min_bytes = -1
+#
+# BASELINE SOURCE: run 49029091663 (workflow_dispatch on dev, 2026-12-12, conclusion=success).
+#   observed: EMIT_EXIT=0  error-diags=0 (46x VB3003 warnings)  stdout=56748305
+#             BUILD_EXIT=0  EXE_BYTES=13513728  peak working set ~9.67GB / runner 16GB.
+# Floors are set ~10-12% below observed to tolerate benign CLSID-mint/codegen-size drift while
+# still catching an early crash (stdout shrank) or a missing/much-smaller exe.
+emit_exit = 0
+error_count = 0
+stdout_min_bytes = 50000000
+# build: the real cl/link x86 build. 0 = a clean build is required; any non-zero build_exit fails.
+# exe_min_bytes: floor below the known-good 13513728-byte PhotoDemon.exe.
+build_exit = 0
+exe_min_bytes = 12000000
