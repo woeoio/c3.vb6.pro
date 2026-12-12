@@ -10,6 +10,8 @@
 #   error-diags  > error_count          => RED (new compile-side errors / regression)
 #   stdout_bytes < stdout_min_bytes     => RED (emit produced far less output: early crash/OOM)
 #   (emit_exit == 0 baseline) and now != 0 => RED (a previously clean emit started failing)
+#   build_exit    != 0 when baseline == 0    => RED (real cl/link compile regressed)
+#   exe_bytes     < exe_min_bytes           => RED (expected exe missing or shrank)
 # A FIX that lowers error_count or raises stdout_bytes stays GREEN (improvement, not regression).
 #
 # (PhotoDemon emit cannot be run on a dev box - it needs 6GB+ / bad allocation - so this
@@ -17,3 +19,8 @@
 emit_exit = -1
 error_count = -1
 stdout_min_bytes = -1
+# build: the real cl/link x86 build (added 2026-12-13). -1 = not yet baselined -> report only.
+# Set build_exit = 0 once a scheduled run actually links PhotoDemon.exe; then any non-zero fails the job.
+# Set exe_min_bytes from a known-good exe size; a much smaller/missing exe => RED.
+build_exit = -1
+exe_min_bytes = -1

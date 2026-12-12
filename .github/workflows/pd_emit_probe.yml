@@ -164,6 +164,44 @@ jobs:
           $lines | Set-Content -Path .build\pd_emit.codes.txt -Encoding utf8
           $lines | ForEach-Object { Write-Host $_ }
 
+      - name: Run PhotoDemon build (x86 exe)
+        id: build
+        if: always()
+        continue-on-error: true
+        run: |
+          # Real cl/link x86 build. Complements --emit-c (which only checks C3's own codegen):
+          # this catches cl compile errors + LNK link errors + missing-exe outcomes.
+          # x86 ONLY (VB code limitation; do NOT switch to x64). GitHub windows-latest has ~14GB
+          # so the historically 6GB-class memory footprint should fit; a genuine OOM surfaces as
+          # a non-zero BUILD_EXIT / missing exe, which the regression gate turns RED once baselined.
+          New-Item -ItemType Directory -Force -Path .build | Out-Null
+          $cwd = (Get-Location).Path
+          $outDir = Join-Path $cwd '.build\pd_build'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          # OS-level redirection (NOT 2>&1 into the pipeline): stderr has benign cleanupOldSessions lines.
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath (Join-Path $cwd '.build\C3.exe') `
+                -ArgumentList 'tests/photodemon/PhotoDemon.vbp','--arch','x86','--output-dir',$outDir `
+                -RedirectStandardOutput (Join-Path $cwd '.build\pd_build.out') `
+                -RedirectStandardError (Join-Path $cwd '.build\pd_build.err') `
+                -NoNewWindow -PassThru
+          $sw2 = [Diagnostics.Stopwatch]::StartNew()
+          $peakWS = 0
+          while (-not $p.HasExited) {
+            Start-Sleep -Milliseconds 2000
+            try { $p.Refresh() } catch { break }
+            $wsMB = [int]($p.WorkingSet64/1MB); if ($wsMB -gt $peakWS) { $peakWS = $wsMB }
+          }
+          $p.WaitForExit()
+          $sw.Stop()
+          $code = $p.ExitCode
+          $exe = Join-Path $outDir 'PhotoDemon.exe'
+          $exeSize = if (Test-Path $exe) { (Get-Item $exe).Length } else { 0 }
+          "BUILD_EXIT=$code" | Out-File -FilePath .build\pd_build.meta -Encoding ascii
+          "BUILD_SECONDS=$([math]::Round($sw.Elapsed.TotalSeconds,1))" | Out-File -FilePath .build\pd_build.meta -Encoding ascii -Append
+          "EXE_BYTES=$exeSize" | Out-File -FilePath .build\pd_build.meta -Encoding ascii -Append
+          "PEAK_WORKING_SET_MB=$peakWS" | Out-File -FilePath .build\pd_build.meta -Encoding ascii -Append
+          Write-Host "x86 build exit=$code exe=$exeSize bytes in $([math]::Round($sw.Elapsed.TotalSeconds,1))s peakWS=${peakWS}MB"
       - name: Regression gate (ratchet vs committed baseline)
         if: always()
         run: |
@@ -175,11 +213,16 @@ jobs:
           #  baseline is seeded from CI, never guessed.)
           $base = 'tests/photodemon/emit_baseline.txt'
           $meta = '.build\pd_emit.meta'
+          $bmeta = '.build\pd_build.meta'
           $codes = '.build\pd_emit.codes.txt'
           $exit = -999
           if (Test-Path $meta) { foreach ($l in Get-Content $meta) { if ($l -match '^EMIT_EXIT=(-?\d+)$') { $exit = [int]$matches[1] } } }
           $stdoutBytes = -999
           if (Test-Path $meta) { foreach ($l in Get-Content $meta) { if ($l -match '^STDOUT_BYTES=(\d+)$') { $stdoutBytes = [int]$matches[1] } } }
+          $buildExit = -999
+          if (Test-Path $bmeta) { foreach ($l in Get-Content $bmeta) { if ($l -match '^BUILD_EXIT=(-?\d+)$') { $buildExit = [int]$matches[1] } } }
+          $exeBytes = -999
+          if (Test-Path $bmeta) { foreach ($l in Get-Content $bmeta) { if ($l -match '^EXE_BYTES=(\d+)$') { $exeBytes = [int]$matches[1] } } }
           $errCnt = 0
           if (Test-Path $codes) {
             $inDiag = $false
@@ -189,32 +232,36 @@ jobs:
               if ($inDiag) { $p = $l -split "`t"; if ($p.Count -ge 3 -and $p[1] -eq 'error') { $errCnt += [int]$p[2] } }
             }
           }
-          $bExit = -1; $bErr = -1; $bStdout = -1
+          $bExit = -1; $bErr = -1; $bStdout = -1; $bBuild = -1; $bExe = -1
           if (Test-Path $base) {
             foreach ($l in Get-Content $base) {
               if ($l -match 'emit_exit\s*=\s*(-?\d+)')     { $bExit = [int]$matches[1] }
               if ($l -match 'error_count\s*=\s*(-?\d+)')   { $bErr = [int]$matches[1] }
               if ($l -match 'stdout_min_bytes\s*=\s*(-?\d+)') { $bStdout = [int]$matches[1] }
+              if ($l -match 'build_exit\s*=\s*(-?\d+)')    { $bBuild = [int]$matches[1] }
+              if ($l -match 'exe_min_bytes\s*=\s*(-?\d+)') { $bExe = [int]$matches[1] }
             }
           }
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## PhotoDemon emit regression gate"
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- current: EMIT_EXIT=$exit  error-diags=$errCnt  stdout_bytes=$stdoutBytes"
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- baseline: emit_exit=$bExit  error_count=$bErr  stdout_min_bytes=$bStdout"
-          if ($bExit -lt 0 -and $bErr -lt 0 -and $bStdout -lt 0) {
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## PhotoDemon x86 emit regression gate"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- current: EMIT_EXIT=$exit  error-diags=$errCnt  stdout_bytes=$stdoutBytes  BUILD_EXIT=$buildExit  exe_bytes=$exeBytes"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- baseline: emit_exit=$bExit  error_count=$bErr  stdout_min_bytes=$bStdout  build_exit=$bBuild  exe_min_bytes=$bExe"
+          if ($bExit -lt 0 -and $bErr -lt 0 -and $bStdout -lt 0 -and $bBuild -lt 0 -and $bExe -lt 0) {
             Write-Host "BASELINE UNSET (all -1) -> reporting only, no red."
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- **BASELINE UNSET** - reporting only. To enforce red-on-regression, set the three numbers in $base from a known-good run (use the current values above)."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- **BASELINE UNSET** - reporting only. To enforce red-on-regression, set the numbers in $base from a known-good run (use the current values above). NOTE: x86 only (VB code limit)."
             exit 0
           }
           $bad = @()
           if ($bErr -ge 0 -and $errCnt -gt $bErr) { $bad += "error-diags rose $errCnt > baseline $bErr" }
           if ($bStdout -ge 0 -and $stdoutBytes -ge 0 -and $stdoutBytes -lt $bStdout) { $bad += "stdout shrank $stdoutBytes < baseline floor $bStdout (possible early crash)" }
           if ($bExit -eq 0 -and $exit -ne 0) { $bad += "emit exit became non-zero ($exit), baseline was clean (0)" }
+          if ($bBuild -eq 0 -and $buildExit -ne 0) { $bad += "x86 build exit became non-zero ($buildExit), baseline was clean (0)" }
+          if ($bExe -ge 0 -and $exeBytes -lt $bExe) { $bad += "exe_bytes $exeBytes < baseline floor $bExe (exe missing or shrank)" }
           if ($bad.Count -gt 0) {
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ("- **REGRESSION**: " + ($bad -join '; '))
-            throw ("PhotoDemon emit regression vs baseline: " + ($bad -join '; '))
+            throw ("PhotoDemon x86 emit/build regression vs baseline: " + ($bad -join '; '))
           }
-          Write-Host "OK: PhotoDemon emit within baseline (err=$errCnt<=$bErr, exit=$exit vs $bExit, stdout=$stdoutBytes>=$bStdout)."
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- OK: within baseline."
+          Write-Host "OK: PhotoDemon x86 within baseline (err=$errCnt<=$bErr, emit_exit=$exit vs $bExit, stdout=$stdoutBytes>=$bStdout, build_exit=$buildExit vs $bBuild, exe=$exeBytes>=$bExe)."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- OK: within baseline (x86)."
       - name: Extract call-site snippets
         if: always()
         run: |
@@ -251,6 +298,15 @@ jobs:
             .build/pd_emit.snippet.txt
           if-no-files-found: error
           retention-days: 7
-
-
-
+      - name: Upload photodemon x86 exe
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: photodemon-x86-exe
+          path: |
+            .build/pd_build/PhotoDemon.exe
+            .build/pd_build.out
+            .build/pd_build.err
+            .build/pd_build.meta
+          if-no-files-found: warn
+          retention-days: 7
