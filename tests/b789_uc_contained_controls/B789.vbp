@@ -1,0 +1,10 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Form=XF789.frm
+UserControl=Uc789Leaf; Uc789Leaf.ctl
+UserControl=Uc789Inner; Uc789Inner.ctl
+UserControl=Uc789Outer; Uc789Outer.ctl
+Class=Cls789; Cls789.cls
+Module=Mod789; Mod789.bas
+Startup="Sub Main"
+Name="B789"

@@ -600,3 +600,34 @@ void* vb6_UserControl_ContainedControls = (void*)&g_uc_controls_singleton;
 - 371 revert `make_picture icon-first` 修的是 ImageList 全线图标回归
 
 373（本条）**是新一层的接收者绑定 bug**，不是上面任何一条的重演。
+
+
+## 第373刀 已修复 (b789, 账 #305 第373刀) —— ContainedControls 绑接收者, 不再回落 vb6_ucCurrent
+
+**诊断到落地只动两处 + 一个活靶 + 一道静态门** (上一节"修向"三条全部兑现):
+
+| 半 | 文件 | 形状 |
+|---|---|---|
+| 发码 | `src/backend/cgen_util_com.cpp` `hostPseudoRtlSymbol` (全仓宿主伪成员符号的**唯一装配点**) | 表里 `UserControl/containedcontrols` 那一行改答 `vb6_UC_ContainedControls((void*)me)` —— 把**接收者**递进 RTL。其余行一字未动 |
+| RTL | `src/rtl/core/vb6forms/uc/uc_controls.c` | 新增 `void* vb6_UC_ContainedControls(void* self)`: 归属窗口 = `vb6_UC_HwndOf(self)` (实例→宿主窗口), 无窗宿主用记录里的 `parent`, **self 给不出窗口时**才回落 `vb6_ucCurrent` (与改前逐字相同的老口径)。旧全局 `vb6_UserControl_ContainedControls` 保留为兼容别名, 只是不再被发码引用 |
+| 声明 | `vb6forms_controls.h` / `vb6forms_uc_internal.h` | 生成代码经 `vb6forms.h` 伞头看见它 (缺声明 = C4013 隐式 int = x64 截断指针) |
+| 活靶 | `tests/b789_uc_contained_controls/` | Uc789Outer 里嵌 Uc789Inner (Inner 装两枚 Uc789Leaf); `Cls789.Target As Uc789Inner` + `For Each c In Target.ContainedControls` = CbrBand.Child 的原形 (early-bound 直调 `vb6_Uc789Inner_prop_get_ContainedControls(me->Target)`, 过程头把 **Outer** push 成 vb6_ucCurrent) |
+| 静态门 | `scripts/check_uc_contained_controls_authority.ps1` ([STATIC] uc_contained_controls_authority) | RTL 定义/派生/兜底形状 + 公开头声明 + 装配点唯一 + 非 RTL 代码不许再点名旧单例 + 夹具在位 |
+| 形状针 | `Test-CodegenNote uc_contained_controls_receiver_bound_shape` | 必须有 `vb6_UC_ContainedControls((void*)me)`; 不许有 `vb6_UserControl_ContainedControls` |
+
+**A/B 实证 (同一份夹具, 两台编译器, x64 与 x86 都跑)**:
+
+| 编译器 | 输出 |
+|---|---|
+| 改前 (源码 `git stash` 后重编) | `B789-INNER=1` ← 枚举到**外层**窗口的孩子 (只有 Inner1 这一枚) |
+| 改后 | `B789-INNER=2` / `B789-OWN=2` (`For Each` 直用 `UserControl.ContainedControls` 那一形也一并锁住) |
+
+**发码实测 (ComCtlsDemo, 改前→改后)**:
+- `CoolBar.c` 的 `vb6_CoolBar_prop_get_ContainedControls` 体: `vb6_ret_ContainedControls = vb6_UserControl_ContainedControls;` → `vb6_UC_ContainedControls((void*)me)`
+- `FrameW.c:2564` 的 `For Each ControlEnum In UserControl.ContainedControls` 同形改道 (同一装配点)
+- `CbrBand.c:139` 的调用点**一字未动** (`vb6_CoolBar_prop_get_ContainedControls(vb6_CbrBand_ShadowCoolBar((void*)me))`) —— 绑定发生在 getter 体内, 所以每个跨对象调用点自动拿到正确实例
+
+**为什么绑在 getter 而不是调用点**: 四份 .ctl 的 getter 体都是 `Set ContainedControls = UserControl.ContainedControls`, 而 `UserControl.<成员>` 在整个仓里只有 `hostPseudoRtlSymbol` 一个装配点 (§B120 定的)。改这一处 = 同时覆盖 getter 体与 .ctl 内直接 `For Each` 那一形, 不必给每个 `SomeUC.ContainedControls` 调用点各写一遍接收者。
+
+**已知边界 (不在本刀内)**: 单例的 `formHwnd` 每次取用现算, 与 `vb6_UC_ParentControls` 同形 —— 消费点都是"取到即用"。若要长期持有这枚集合指针并跨实例复用, 得另立一账 (VB6 是每实例一枚真集合)。
+**另一格 (既有, 与本刀无关)**: `.ctl` 里的**标准控件孙辈** (孙辈 = 容器子控件内再嵌的那一层) 不创建 (`emitNestedUcKids` 只补工程 UC) —— 本刀夹具因此用"内层 UC 装两枚工程 UC"而不是两枚 CommandButton。

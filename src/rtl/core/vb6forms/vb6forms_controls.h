@@ -491,6 +491,13 @@ void* vb6_UC_ControlsItem(void* coll, int32_t index);
 // 声明, 返回值按 int 截断, x64 下集合指针高 32 位丢失 → 0xC0000005。
 // formHwnd 留 0, 由 vb6_uc_controlsForm() 回落到"当前" UC 实例宿主窗口。
 void* vb6_UC_Controls(void);
+// 账 #305 第373刀: `SomeUC.ContainedControls` 的**接收者绑定**版本 —— self 是 UC 实例指针
+// (或宿主 HWND)。.ctl 里的 `UserControl.ContainedControls` 由 cgen 发成
+// `vb6_UC_ContainedControls((void*)me)`: 归属窗口按接收者求, 不再回落 vb6_ucCurrent
+// (跨对象取集合时后者是**调用方**的实例, 拿错窗口 ⇒ 枚举到别人的子控件)。
+// 与 vb6_UC_Controls 一样必须在此声明 —— 生成代码经 vb6forms.h 伞头看到它; 缺声明会走
+// C4013 隐式声明, 返回值按 int 截断, x64 下集合指针高 32 位丢失 → 0xC0000005。
+void* vb6_UC_ContainedControls(void* self);
 void* vb6_UC_ControlsEnumInit(void* coll);
 int32_t vb6_UC_ControlsEnumNext(void* enumPtr, void* outVariant);
 // 账 #305 第二百六十四刀: 同上一条的病, 在 ParentControls 这一枚上复发过一次 —— 它的声明

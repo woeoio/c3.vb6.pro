@@ -777,6 +777,25 @@ std::string CCodeGen::hostPseudoRtlSymbol(const std::string& pseudoObj,
     std::string objSym;
     if (!hostPseudoObjectSymbol(pseudoObj, objSym)) return std::string();
     const HostPseudoRow* r = hostPseudoFind(pseudoObj, memberName);
+    /* 账 #305 第373刀: `UserControl.ContainedControls` 是**实例绑定**的集合 —— 它答的是
+       "这一枚 UC 里装了哪些子控件", 而表里那一行的旧答复 (进程级单例) formHwnd 恒 0,
+       真正取子控件时由 vb6_uc_controlsForm 回落到 vb6_ucCurrent。
+
+       病: 四份 .ctl 的 `Property Get ContainedControls` 体都是
+       `Set ContainedControls = UserControl.ContainedControls`; 另一对象 (CbrBand, 普通 .cls)
+       调 `ShadowCoolBar.ContainedControls` 时 vb6_ucCurrent 是**调用方**的实例 ⇒ 集合按
+       别人的宿主窗口收集 ⇒ CbrBand.Child 按名找不到 Command4/CheckBoxW1 (ComCtlsDemo 两个
+       band 的子控件不显示)。探针与机制见 ai/probes/c2197_propset/README.md 第373刀。
+
+       所以这一格不走 `vb6_<对象>_<成员>` 那条契约, 而是把**接收者**递进 RTL:
+       RTL 侧 vb6_UC_ContainedControls(void* self) 从 self 派生归属窗口 (uc_controls.c),
+       self 给不出窗口时才回落 vb6_ucCurrent (与改前一字不差的老口径)。
+       `me` 的可得性: 本符号只在 .ctl/.pag 的实例方法体内被引用 —— 与同一份产物开头
+       vb6_UserControl_ScaleWidth 那批 `#define ... ((void*)me)` 同一个前提。 */
+    if (r && hostPseudoLower(r->obj) == "usercontrol"
+        && hostPseudoLower(r->name) == "containedcontrols") {
+        return "vb6_UC_ContainedControls((void*)me)";
+    }
     return "vb6_" + objSym + "_" + cIdent(r ? r->rtl : memberName);
 }
 

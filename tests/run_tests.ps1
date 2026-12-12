@@ -1558,6 +1558,23 @@ function Test-FormIconCensus {
     }
 }
 
+# 账 #305 第373刀: SomeUC.ContainedControls 的归属窗口只许问接收者。
+# 发码侧装配在 hostPseudoRtlSymbol (全仓唯一一处), RTL 侧在 vb6_UC_ContainedControls;
+# 活靶 = tests/b789_uc_contained_controls (2 vs 1), 形状钉 = Test-CodegenNote uc_contained_controls_receiver_bound_shape。
+function Test-UcContainedControlsAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_contained_controls_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_uc_contained_controls_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # 账 #305 第329+331刀 (账 #608/#609): Print # / Write # 的两问各收成一位主人 ——
 # 「这枚实参是不是 BSTR」(第329刀：闸门原先抄两份且只问局部那张表 ⇒ 模块级 String 落进兜底，
 # 文件里只剩一枚指针数) 与「该以什么形状交给出口」(第331刀：非 BSTR 那半原先自留一条 int32 兜底，
@@ -8252,6 +8269,20 @@ Test-Vbp 'b781_iif_udt_string_field' "$Tests\b781_iif_udt_string_field\B781.vbp"
 Test-Vbp 'b782_nothing_variant_dispatch' 'tests\b782_nothing_variant_dispatch\B782.vbp' 'B782-PASS'
 Test-Vbp 'b783_button_style_propget' 'tests\b783_button_style_propget\B783.vbp' 'B783-PASS'
 Test-Vbp 'b786_packing_align_priv' 'tests\b786_packing_align_priv\B786.vbp' 'B786-OK'
+# b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
+# bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
+# contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
+# type -> early-bound vb6_Uc789Inner_prop_get_ContainedControls(me->Target), a direct C call
+# whose prologue pushed the OUTER instance as vb6_ucCurrent. Before the fix the process-wide
+# singleton resolved its owner window from vb6_ucCurrent and enumerated the OUTER window
+# (1 child = Inner1); after the fix it enumerates the inner UC's own two contained controls.
+# The emit lock (Test-CodegenNote below) pins the bound call shape.
+$b789Needles = @("B789-INNER=2","B789-OWN=2","B789-DONE")
+Test-Vbp 'b789_uc_contained_controls' "$Tests\b789_uc_contained_controls\B789.vbp" $b789Needles
+Test-Vbp 'b789_uc_contained_controls_x86' "$Tests\b789_uc_contained_controls\B789.vbp" $b789Needles -Arch "x86"
+Test-CodegenNote "uc_contained_controls_receiver_bound_shape" @("$Tests\b789_uc_contained_controls\B789.vbp") @(
+    "vb6_UC_ContainedControls((void*)me)") @(
+    "vb6_UserControl_ContainedControls")
 # 账 §56.59 桶 E: 晚绑定读参与算术后，作 ByVal Variant / ParamArray 实参 ——
 # 旧发码把「推断成 Variant」当「C 值就是槽」做聚合提升，ParamArray 打包又按文本里的
 # `L"Count"` 猜成 BSTR（PhotoDemon cFileDialogVista 1256/1261 C2440）。
@@ -18362,6 +18393,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
     if (Enter-StaticShard) { Test-UcScaleUnitsCensus }
     if (Enter-StaticShard) { Test-FormIconCensus }
+    if (Enter-StaticShard) { Test-UcContainedControlsAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }

@@ -33,6 +33,10 @@ void* vb6_UC_Controls(void) { return (void*)&g_uc_controlsSingleton; }
 // 所以这里**必须**静态初始化成上面那枚单例 (取它的地址是常量表达式, 可以静态初始化),
 // 而不是 NULL —— 退化成 NULL 时 `For Each` 枚举到空集 (FrameW.ctl:1240 的
 // "找同名子控件" 会静默失配), Set 到 vb6_ret_* 再往下用也解不出东西。
+//
+// 账 #305 第373刀: 这枚**不再被发码引用** —— `UserControl.ContainedControls` 现在由
+// cgen 发成 `vb6_UC_ContainedControls((void*)me)` (接收者绑定, 见下)。保留定义是给
+// 既有产物/外部调用点的兼容别名, 行为与改前一字不差 (formHwnd=0 ⇒ 回落 vb6_ucCurrent)。
 void* vb6_UserControl_ContainedControls = (void*)&g_uc_controlsSingleton;
 
 static void* vb6_uc_controlsForm(const void* coll) {
@@ -43,6 +47,47 @@ static void* vb6_uc_controlsForm(const void* coll) {
     // 恒指向发起调用的那个控件实例, 与 VB6 "UserControl.Controls" 语义一致。
     if (!f && vb6_ucCurrent) f = (void*)vb6_ucCurrent->hwnd;
     return f;
+}
+
+/* 账 #305 第373刀: `SomeUC.ContainedControls` 的**接收者绑定** —— 跨对象取集合时,
+   归属窗口只能问接收者, 不能问"当前"。
+
+   病 (ComCtlsDemo: CoolBar1 里 Command4/CheckBoxW1 不显示): 四份 .ctl 的
+   `Public Property Get ContainedControls() As VBRUN.ContainedControls` 体都是
+   `Set ContainedControls = UserControl.ContainedControls`, 过去一律发进程级单例
+   `vb6_UserControl_ContainedControls` (formHwnd 恒 0) ⇒ 真正取子控件时
+   vb6_uc_controlsForm 回落到 vb6_ucCurrent。单例只在"发起调用的就是集合主人"时正确;
+   CbrBand.cls:129 的 `For Each ControlEnum In ShadowCoolBar.ContainedControls` 是
+   **另一个对象** (CbrBand 是普通 .cls) 拿 CoolBar 的集合, 此刻 vb6_ucCurrent 不是
+   CoolBar ⇒ 枚举到别人的子控件 (探针 ai/probes/c2197_propset/README.md 第373刀:
+   三项全空) ⇒ CbrBand.Child 按名找不到 Command4/CheckBoxW1 ⇒ 两个 band 的子控件不显示。
+
+   修法: 发码侧 (cgen 的 hostPseudoRtlSymbol, 全仓装配那一处) 把 .ctl 里的
+   `UserControl.ContainedControls` 发成 `vb6_UC_ContainedControls((void*)me)` ——
+   接收者递进来, 这里按实例求归属窗口。self 给不出窗口 (老调用点 / 建宿主前 /
+   非 UC 对象) 才回落到旧口径 vb6_ucCurrent。
+
+   ⚠ 与 vb6_UC_ParentControls 同形: 单例的 formHwnd 每次取用时现算, 消费点都是
+   "取到即用" (For Each 的 EnumInit 读一次、.Count/.Item 各读一次)。VB6 的
+   ContainedControls 是**每实例**一枚真集合; 若要长期持有这枚指针并跨实例使用,
+   得另立一账 (本刀只治"取错窗口"这一格, 不造第二套寿命)。 */
+static vb6_UCControls g_uc_containedControlsSingleton = { VB6_UC_CONTROLS_TAG, NULL };
+
+void* vb6_UC_ContainedControls(void* self) {
+    void* hw = NULL;
+    if (self) {
+        /* 工程类实例 → 宿主窗口; 已经是 HWND 的 (设计槽交回的形态) 原样用。 */
+        hw = vb6_UC_HwndOf(self);
+        if (!hw) {
+            /* 无窗宿主 (InvisibleAtRuntime): 它没有自己的窗口, 容器关系记在记录里 ——
+               与 vb6_uc_collectChildren 处理无窗子控件时问的是同一位 (rec->parent)。 */
+            vb6_UCRec* r = vb6_uc_findByInstance(self);
+            if (r && !r->hwnd) hw = (void*)r->parent;
+        }
+    }
+    if (!hw && vb6_ucCurrent) hw = (void*)vb6_ucCurrent->hwnd;   /* 接收者给不出: 旧口径 */
+    g_uc_containedControlsSingleton.formHwnd = hw;
+    return (void*)&g_uc_containedControlsSingleton;
 }
 
 // 取本集合的归属宿主窗口; 单例回落再兜底到进程级 vb6_UserControl_hWnd。
