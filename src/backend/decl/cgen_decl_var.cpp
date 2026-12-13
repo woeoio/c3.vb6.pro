@@ -439,7 +439,14 @@ void CCodeGen::visit(VariableDecl& node) {
             std::string lower16 = node.name;
             std::transform(lower16.begin(), lower16.end(), lower16.begin(), ::tolower);
             knownWithEventsCtrlVars_[lower16] = ctrlType;
-            knownWithEventsCtrlOrigNames_[lower16] = cName;  // 保留原始变量名(大小写)
+            // 账 #305 第377刀: 类模块 (UserControl/Class/Form-as-class) 里 Dim WithEvents x As <控件>
+            // 是**实例字段** (结构成员 `void* x;`), 方法体内消费必须写 `me->x`; 而 prop get/set /
+            // With / 成员读写这 9 个消费者都从本 map 取 weVarName。旧存裸名 cName ⇒ 类模块里发成
+            // vb6_SetControlText(cmbX,...) → C2065 (CheckBoxCombo demo: Dim WithEvents cmbComboCheckBox
+            // As ComboBox, Set=Controls.Add(...), cmbComboCheckBox.Text=... 共 55 处)。字段**声明**
+            // 走独立的 cName (不经本 map), 故这里只改消费名、不会污染 `void* x;` 声明。Form/模块级
+            // 全局 WithEvents 控件变量 (非类字段) 仍裸名正确 ⇒ 仅 isClassModule_ 时加 me->。
+            knownWithEventsCtrlOrigNames_[lower16] = isClassModule_ ? ("me->" + cName) : cName;  // 消费名(类字段限定 me->)
             cType = "HWND";  // 控件WithEvents变量存储HWND
             knownObjectVars_.erase(lower16);  // 移除可能的void*标记
             knownVariantVars_.erase(lower16);  // 移除可能的Variant标记

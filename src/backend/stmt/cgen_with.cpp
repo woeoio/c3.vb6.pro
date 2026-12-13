@@ -214,8 +214,13 @@ void CCodeGen::visit(WithStmt& node) {
                 withInfo.kind = WithObjKind::WithEventsCtrl;
                 withInfo.ctrlType = itWE->second;
                 auto itOrig = knownWithEventsCtrlOrigNames_.find(objNameLower);
-                withInfo.ctrlOrigName = (itOrig != knownWithEventsCtrlOrigNames_.end())
-                    ? "vb6_hwnd_" + cIdent(itOrig->second) : "vb6_hwnd_" + cIdent(objNameLower);
+                // 账 #305 第377刀: map 值现是**消费引用名** —— 类模块 = `me->x` (实例字段, 存 HWND),
+                // 已是完整引用, 直接用作 With 块句柄; form/模块级 = 裸名 (仍走 vb6_hwnd_ 句柄别名档)。
+                withInfo.ctrlOrigName = (itOrig == knownWithEventsCtrlOrigNames_.end())
+                    ? ("vb6_hwnd_" + cIdent(objNameLower))
+                    : (itOrig->second.compare(0, 4, "me->") == 0
+                           ? itOrig->second
+                           : ("vb6_hwnd_" + cIdent(itOrig->second)));
                 tempType = "HWND";
             } else {
                 // 窗体控件

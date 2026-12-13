@@ -8287,6 +8287,9 @@ Test-Vbp 'b783_button_style_propget' 'tests\b783_button_style_propget\B783.vbp' 
 Test-Vbp 'b786_packing_align_priv' 'tests\b786_packing_align_priv\B786.vbp' 'B786-OK'
 Test-Vbp 'b791_enum_scoping_dupname' 'tests\b791_enum_scoping_dupname\B791.vbp' 'B791-PASS'
 Test-Vbp 'b792_nested_ctrl_subclass' 'tests\b792_nested_ctrl_subclass\B792.vbp' 'B792-PASS'
+Test-CodegenNote "withevents_ctrl_me_ref_shape" @("$Tests\b793_withevents_ctrl_me_ref\B793.vbp") @(
+    "vb6_SetControlText(me->cmbX,", "vb6_GetControlText(me->cmbX)") @(
+    "vb6_SetControlText(cmbX,", "vb6_hwnd_me__")
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
