@@ -1,7 +1,7 @@
 ﻿# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1083 个。
+# 共 1086 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -140,6 +140,8 @@ vb6_di_CryptSignHashW
 vb6_di_CryptStringToBinaryA
 vb6_di_CryptStringToBinaryW
 vb6_di_ctd_proc
+vb6_di_cur_raw
+vb6_di_cur_val
 vb6_di_DeactivateActCtx
 vb6_di_DeferWindowPos
 vb6_di_DefSubclassProc
@@ -966,6 +968,7 @@ vb6_di_SetWindowLongW
 vb6_di_SetWindowOrgEx
 vb6_di_SetWindowPos
 vb6_di_SetWindowRgn
+vb6_di_SetWindowsHookExA
 vb6_di_SetWindowsHookExW
 vb6_di_SetWindowSubclass
 vb6_di_SetWindowTheme

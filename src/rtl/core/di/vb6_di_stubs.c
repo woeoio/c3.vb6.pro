@@ -826,3 +826,21 @@ intptr_t __stdcall vb6_di_WriteConsoleW(intptr_t hConsoleOutput, void* lpBuffer,
     return (intptr_t)fn((HANDLE)hConsoleOutput, lpBuffer, (DWORD)nNumberOfCharsToWrite,
                         (LPDWORD)lpNumberOfCharsWritten, (LPVOID)lpReserved);
 }
+/* 账 #305 第384刀: VB6 `Declare Function SetWindowsHookEx Lib "user32" Alias "SetWindowsHookExA"
+   (ByVal idHook&, ByVal lpfn&, ByVal hmod&, ByVal dwThreadId&) As Long` (CheckBoxCombo 的键盘/鼠标
+   钩子)。C3 为这枚 Declare 生成的直接引用是 `extern intptr_t __stdcall vb6_di_SetWindowsHookExA
+   (int32_t idHook, int32_t lpfn, int32_t hmod, int32_t dwThreadId)` + 一个 `vb6_lw_*` 转发器, 但当初
+   冻结 DI 桩集的 canonical 生成 session 只声明过 W 变体 (生成族文件只有 vb6_di_SetWindowsHookExW)
+   → A 无定义 → demo LNK2019。此为"canonical 全量语料 session 不含 build-gated demo"的漏网桩, 故补到
+   手写档 vb6_di_stubs.c (生成器跳过此文件, 既不重复也不被覆盖)。
+   签名**逐字对齐 C3 当前生成的原型**: 四枚 ByVal Long 形参 = int32_t (遵守 VB/TwinBASIC "Long 恒
+   32 位"语义), 返回 = intptr_t (容纳 HHOOK)。
+   ⚠ 约定注记: 旧 Fix 081e 把 Declare 里 `ByVal As Long`/`As Long` 返回值"自动加宽为 intptr_t"的约定
+   已作废 (它违反 VBA7/TwinBASIC: 句柄/指针完整性应由源码显式 `As LongPtr` 获得, 而非在 Declare 边界
+   暗中加宽 Long)。本桩不据加宽约定, 而是**照 C3 实际生成的原型签名**写, 保证 stdcall @N 与形参宽度
+   逐位吻合; 若后续按新约定调整 C3 的 Declare→C 类型映射 (Long 恒 int32_t、LongPtr=intptr_t), 生成器
+   会据新原型重出此桩, 手写档需同步。*/
+intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t idHook, int32_t lpfn, int32_t hmod, int32_t dwThreadId) {
+    return ((intptr_t (WINAPI *)(int, HOOKPROC, HINSTANCE, DWORD))SetWindowsHookExA)
+           (idHook, (HOOKPROC)(UINT_PTR)lpfn, (HINSTANCE)(UINT_PTR)hmod, (DWORD)dwThreadId);
+}

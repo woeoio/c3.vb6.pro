@@ -8338,6 +8338,12 @@ Test-CodegenNote "empty_paren_ctrl_prop_write_shape" @("$Tests\b798_empty_paren_
 Test-CodegenNote "with_ctrl_method_latebind_shape" @("$Tests\b799_with_ctrl_refresh_latebind\B799.vbp") @(
     'vb6_ComCall(_vb6_with_0, L"Refresh", NULL, 0)', 'vb6_ComCall(_vb6_with_1, L"Refresh", NULL, 0)') @(
     '_vb6_with_0.Refresh', '_vb6_with_1.Refresh')
+# b800 (账 #305 第384刀): a VB `Declare ... Alias "SetWindowsHookExA"` must reach a real vb6_di_*
+# import stub or the project fails at LINK (LNK2019), not compile -- so a Test-CodegenNote can't see
+# it. Test-VbpBuild compiles AND links the project (does NOT run it, so no hook is ever installed).
+# The canonical full-corpus DI generation session never declared the A alias (only W), so the stub was
+# missing for the build-gated CheckBoxCombo demo; it is hand-added to src/rtl/core/di/vb6_di_stubs.c.
+Test-VbpBuild "b800_di_setwindowshookexa_x86" "$Tests\b800_di_setwindowshookexa\B800.vbp" -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
