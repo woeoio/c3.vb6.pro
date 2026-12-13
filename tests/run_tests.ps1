@@ -8344,6 +8344,15 @@ Test-CodegenNote "with_ctrl_method_latebind_shape" @("$Tests\b799_with_ctrl_refr
 # The canonical full-corpus DI generation session never declared the A alias (only W), so the stub was
 # missing for the build-gated CheckBoxCombo demo; it is hand-added to src/rtl/core/di/vb6_di_stubs.c.
 Test-VbpBuild "b800_di_setwindowshookexa_x86" "$Tests\b800_di_setwindowshookexa\B800.vbp" -Arch "x86"
+# b801 (账 #305 第385刀): a UserControl's design-time VB.ListBox child (CheckBoxCombo.ctl's
+# lstListCheckBox) must be CREATED as a real child window of the UC host. Before this blade the
+# ucHostInit design-child emission loop covered TextBox/Timer/PictureBox/Label/Image/ListView/project-UC
+# but NOT ListBox -> the slot was declared (vb6_UC_DesignSlotOf) but never created (NULL) -> the UC host
+# is an empty shell (CheckBoxCombo1/2 "not shown" in the demo). Fix adds vb6_UC_CreateDesignListBox (RTL)
+# + a FrmControlType::ListBox case. Locks: UC emits vb6_UC_CreateDesignListBox; the project links (Test-VbpBuild).
+Test-CodegenNote "uc_design_child_listbox_shape" @("$Tests\b801_uc_designer_child_creation\B801.vbp") @(
+    'vb6_UC_CreateDesignListBox(') @()
+Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creation\B801.vbp" -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

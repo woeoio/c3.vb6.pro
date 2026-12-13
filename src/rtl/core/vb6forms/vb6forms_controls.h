@@ -401,6 +401,9 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
 // `ToolTip` setter 对 NULL 写属性直接 0xC0000005。详见 uc_host.c 里同号注释。
 void* vb6_UC_CreateDesignLabel(int32_t left, int32_t top, int32_t width, int32_t height);
 void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t height);
+// 账 #305 第385刀: 设计器子控件 VB.ListBox → LISTBOX 子窗 (CheckBoxCombo.ctl 的 lstListCheckBox)。
+// 此前发射循环无 ListBox 分支 ⇒ 槽恒 NULL ⇒ UC 宿主空壳。
+void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height);
 // 账 §11.299: 设计器子控件 MSComctlLib.ListView → SysListView32 子窗。
 // 没有这一条时 `.ctl` 设计面上的 ListView 恒 NULL（表格整块空白、ColumnHeaders/ListItems
 // 全落在空句柄上），与 `vb6_ListView_Init` 同口径灌设计期属性。

@@ -986,6 +986,27 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
     return img;
 }
 
+// ---- 账 #305 第385刀: 设计器子控件 VB.ListBox → 每实例一个 LISTBOX 子窗口 ----
+// ucHostInit 发射循环此前只覆盖 TextBox/Timer/PictureBox/Label/Image/ListView/工程内 UC, 没有
+// ListBox 分支 ⇒ CheckBoxCombo.ctl 设计面上的 lstListCheckBox 槽恒 NULL, UC 宿主成空壳
+// (CheckBoxCombo1/2 在 demo 里不显示)。形状与 .frm 那一路同口径 (vb6_CreateControl 建 LISTBOX),
+// 只把 parent 换成当前 UC 宿主窗。WS_VISIBLE: VB6 ListBox 默认可见 (设计器没写 Visible=0 时)。
+void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height) {
+    HWND parent = (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    HWND lst = CreateWindowExW(0, L"LISTBOX", L"",
+                               WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    if (lst) {
+        vb6_UC_ApplyFontToWindow(lst, NULL);   /* 与 Edit 同: 字体问宿主, 别自造 SimSun */
+        vb6_GeomOwnerStamp(lst, parent);        /* 账 #305 299 */
+    }
+    return lst;
+}
+
 // ---- 账 §11.299: 设计器子控件 MSComctlLib.ListView → 每实例一个 SysListView32 ----
 // 病根: `ucHostInit` 的发射循环只覆盖 TextBox/Timer/PictureBox/Label/Image/工程内 UC,
 // **ListView 一类压根没有分支** ⇒ `.ctl` 设计面上 authored 的 `lv`/`lvFilter` 恒 NULL,

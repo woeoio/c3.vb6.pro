@@ -762,6 +762,14 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 madeKid = true;
+            } else if (!noKids && child.controlType == FrmControlType::ListBox) {
+                // 账 #305 第385刀: 设计器子控件 **VB.ListBox** (CheckBoxCombo.ctl 的 lstListCheckBox)。
+                // 发射循环此前不覆盖 ListBox ⇒ 槽恒 NULL、UC 宿主空壳 (demo 里 CheckBoxCombo1/2 不显示)。
+                // 形状与 .frm 那一路 (vb6_CreateControl 建 LISTBOX) 同口径, parent 换成当前 UC 宿主。
+                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignListBox("
+                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::ListView) {
                 // 账 §11.299: 设计面 **MSComctlLib.ListView** (filterList 的 lv/lvFilter)。
                 // 循环到此为止只建过 TextBox/Timer/PictureBox/Label/Image/工程内 UC，
