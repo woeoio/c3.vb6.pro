@@ -164,3 +164,44 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 **建议**: (A) 才是对的，但要一次覆盖 prop get/set/method/Set 四类 + 运行期验证，是独立专注一刀（新会话更稳）。(B) 只是让 demo 继续往下编。二者都配 b794 A/B 活靶（UserControl + `Dim WithEvents cmbX As ComboBox` + Set=Controls.Add + `cmbX.OLEDragMode=/Locked=/Refresh/读`，旧 C2224→新通过）。
 
 **当前 demo 状态**: cl 47（C2065 5 [ActiveControl/vb6_UserControl_Name] + C2224 19 + C2440 10 + C2198 6 + 其余散点）。src 干净，未改产品码。
+
+
+---
+
+## 第378刀 实现蓝图（A 方案 = 类模块 WithEvents 标准控件变量走 COM 分派）—— 调查完全落定，待执行
+
+**根因/判别（ground truth，两处 emit 对照已坐实）**:
+- `decl_var.cpp:450-452` 有意 `cType="HWND"` + `knownObjectVars_.erase()` —— 假定 `Dim WithEvents x As <标准控件>` 存句柄。对 **Form 级 `Set x = <设计控件>`（真句柄）对**（setobj `static HWND cmdW`、test_form form 级）；对 **类模块 `Set x = Controls.Add(...)`（IDispatch 对象）错**（demo `void* cmbComboCheckBox`、b793 `Uc377.ctl`）→ 识别属性 object-as-HWND 运行期错、未识别属性 `me->x.OLEDragMode` 裸成员 C2224×19。
+- **`isClassModule_` 判别恰好干净分离**: 全语料 `Dim WithEvents x As <标准控件>` 仅 4 处 —— setobj/test_form(Form,句柄,不受门影响) + demo/b793(类模块,对象,受门影响)。类模块 → COM；Form → 句柄（不变）。
+
+**回归面**: 仅 b793（我的夹具，`Set cmbX = UserControl.Controls.Add(...)`，需把 Test-CodegenNote needle 从 `vb6_SetControlText(me->cmbX,` 更新为 COM 形）+ demo。setobj/test_form 发码零变化。
+
+**COM helper 签名**（`src/rtl/core/vb6com/vb6com.h`）:
+- `vb6_ComSetProp(void* disp, const wchar_t* name, void* packedValue)` — 属性写
+- `vb6_ComSetPropArg(void* disp, const wchar_t* name, void** args, int32_t argc, void* packedValue)` — 参数化属性写
+- `vb6_ComGetIntProp(void* disp, const wchar_t* name)` — 数值/整读
+- `vb6_ComGetObjectProp(void* disp, const wchar_t* name)` — 对象读（返回 IDispatch*）
+- `vb6_ComCallObject(void* disp, const wchar_t* method, void*[] args, int32_t argc)` — 方法/对象
+- 值装箱：`vb6_ComPackBSTR/Int/Value/Object`（复用 `controlPropValueExpr` 同款装箱口径；参照 `cgen_util_comwrite.cpp`）
+- 对象型属性 Set：`vb6_ComSetObjectProp(...)` / 参照 cgen_setlet Set 档
+
+**接收者操作数**: 用 `knownWithEventsCtrlOrigNames_` 的值（377 已给类模块加 `me->` 前缀）→ `weVarName`，确定带 `me->`，不依赖泛型路径的字段解析（避免又丢 me->）。
+
+**待门控站点（6 处，均: `witheventsCtrlObjVars_.count(lower)` 为真 → 不发句柄/裸成员，改发 COM）**:
+1. `cgen_assign_stmt_special.inc:516-528` 识别属性**写** → 改 `vb6_ComSetProp(weVarName, L"<Member>", pack(val))`
+2. `cgen_expr_member_form_builtin.inc:583-591` 识别属性**读** → 数值 `vb6_ComGetIntProp(weVarName,L"..")` / 对象 `vb6_ComGetObjectProp` / 串按现有读装箱
+3. `cgen_assign_prop_write.inc:568-590` **默认属性写** + `:616` **With 块 WithEventsCtrl 写** → COM 默认成员/参数化
+4. `cgen_setlet_set_rhs.inc:918`（Set 右值/对象属性绑定）→ 对象属性 Set 走 `vb6_ComSetObjectProp`；裸 `Set x = <obj>` 维持字段拷贝（已是对象，OK）
+5. `cgen_util_ctrl.cpp:3040-3046`（`ctrlDefaultProp` 默认属性折叠）+ `:2872`（`ctrlObjectRefExpr`）→ 类模块对象变量不按 HWND 默认折叠（交 COM 默认成员）
+6. `cgen_expr_call_arg_emit.inc:66` / `cgen_expr_ident_symbol.inc:167`（裸值/实参档位）→ 对象变量交出对象（`me->x`）非句柄
+- `cgen_with.cpp:207-219` With 检测：obj-var 的 WithObjKind 仍走 WithEventsCtrl 但块内成员经 #1/#3 门 → COM（或改 WithObjKind 为 COMObject 复用既有 COM With 路径）
+- 方法调用（`.Refresh`）：走既有 `knownObjectVars_` COM call 或成员 obj dispatch
+
+**基础编辑**:
+- `cgen_state.inc:842` 后加 `std::unordered_set<std::string> witheventsCtrlObjVars_;`
+- `decl_var.cpp:449-452`: 拆 isClassModule_ —— 真→ `witheventsCtrlObjVars_.insert(lower16)`（不改 cType、不 erase knownObjectVars_，保留泛型 COM）；假→ 维持现有 `cType="HWND"; erase`。
+- 各站点按上表加 obj-var 门改发 COM。
+
+**验证闭环（铁律）**: 全量重建 `.build/C3.exe` → demo `--emit-c` 后 `cl` 错误里 **C2224 归零**（+ 观察 object-as-HWND 识别属性一并变 COM）；**setobj/test_form `--emit-c` 发码 diff 为空**（证明门未触及 Form）；**b793 emit 变 COM**→同步 `run_tests.ps1` 的 Test-CodegenNote needle/bad；b794 新活靶（UserControl + Controls.Add + OLEDragMode/Locked/Refresh/Font 三态 get/set/method）；authority + `check_uc_array_event_sites` 结构锁不破 + PS5.1 + census → 推 GA → 从 CI manifest `rebless -Bless`（demo CHANGED + b793 CHANGED）→ 账本 `账 #305 第378刀`（CRLF 字节级追加）。
+
+**风险**: 6 站 × 4 形态 + 值装箱口径 + With/call-arg/default 交互，需多轮 emit 迭代；是近期最大表示级刀，务必每形态都 emit 验证，勿只消 C2224 就算成。
