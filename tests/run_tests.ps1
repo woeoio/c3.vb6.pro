@@ -8331,6 +8331,13 @@ Test-CodegenNote "indexed_ctrl_variant_idx_unwrap_shape" @("$Tests\b797_indexed_
 Test-CodegenNote "empty_paren_ctrl_prop_write_shape" @("$Tests\b798_empty_paren_ctrl_prop_write\B798.vbp") @(
     'vb6_SetMousePointer((void*)vb6_hwnd_List1, v)') @(
     'vb6_GetMousePointer(vb6_hwnd_List1) =')
+# b799 (账 #305 第383刀): a With block bound to a design control calling an un-tabled control METHOD
+# (.Refresh) must late-bind (vb6_ComCall on the With temp), not emit a raw struct member access.
+# Old fallback: `_vb6_with_N.Refresh()` -> C2039 (HWND__ has no member). Fix aligns With unknown-
+# member fallback with the non-With / With-Unknown-ctrlType COM-dispatch authority (non-Menu only).
+Test-CodegenNote "with_ctrl_method_latebind_shape" @("$Tests\b799_with_ctrl_refresh_latebind\B799.vbp") @(
+    'vb6_ComCall(_vb6_with_0, L"Refresh", NULL, 0)', 'vb6_ComCall(_vb6_with_1, L"Refresh", NULL, 0)') @(
+    '_vb6_with_0.Refresh', '_vb6_with_1.Refresh')
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

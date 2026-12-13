@@ -171,6 +171,23 @@ void CCodeGen::visit(WithMemberExpr& node) {
             }
             return;
         }
+        // 账 #305 第383刀: With 块里控件的**未知成员**（既不在属性读表、也不在零/一/三参方法表、
+        // 又非遗留画布动词）此前发 `tempVar.成员` 裸成员访问。HWND 是 struct 指针、没有成员
+        // → `_vb6_with_40.Refresh()` = C2039 "Refresh 不是 HWND__ 的成员"（demo With
+        // lstListCheckBox 的 .Refresh, 行 2362）。这跟上面 Unknown-ctrlType 那一格、以及非-With
+        // 侧 cgen_expr_member_form_builtin `itCtrl->second != Menu` 分支是同一件事, 权威应当一致:
+        // 打 COM 晚绑定标记, 交下一跳发 vb6_ComCall(tempVar, L"成员", …) / vb6_ComGetDispProp。
+        // Menu 例外（其成员另有 (hmenu,id) 拼法），维持原 warn+裸成员兜底。
+        if (info.ctrlType != FrmControlType::Menu) {
+            comObjExpr_ = tempVar;
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            pendingChainObj_.clear();
+            lastExpr_ = tempVar + "  /* With ctrl .Member (late-bind) */";
+            return;
+        }
         diag_.warn(DiagnosticID::CodeGenUnsupportedFeature, SourceLocation{},
             std::string("P17.1: Unknown control property '.'") + node.memberName + "' in With block");
         lastExpr_ = tempVar + "." + cIdent(node.memberName);
