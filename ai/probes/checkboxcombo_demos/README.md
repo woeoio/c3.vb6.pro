@@ -232,3 +232,44 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 **验证闭环**: 重建 C3 → demo C2065 归零（`== ActiveControl`/`vb6_UserControl_Name` 裸符消失）→ 权威扫全语料无新 C2065/C2039 → setobj/test_form/b793/b794 零回归 → 结构锁/PS5.1/census → 推 GA → rebless -Bless（demo CHANGED + b795 ADDED）→ 账 #305 第379刀。
 
 **风险**: 裸标识符兜底点要准（别误伤已知符号/其它裸名）；`vb6_UC_NameOf` 实例名来源若缺要安全回退（空串）；与 378 的对象/句柄运行期分歧已单列，不混入本刀。
+---
+
+## 第386刀已合 dev → 第387刀起点（item 已在 listbox、下拉弹窗子系统待建）
+
+**结论先行**: demo 现在**两个 CheckBoxCombo1/2 都创建+显示、CBC.exe 不崩、item 一条没丢**——只是"点下拉弹出可勾选列表"这层是第386刀明确搁置的架构活,另开本刀。
+
+### 运行时铁证（本会话实测,勿重复劳动）
+`_probe87` 起 CBC.exe → `EnumChildWindows` + `SendMessageW(h, LB_GETCOUNT=0x018B)`:
+- `L@… vis=False items=20`（FillCountryList, frm:968 `CheckBoxCombo1.AddItem arrCountryList1(i), i+1`）
+- `L@… vis=False items=10`（FillItemList, frm:990-999 `.AddItem "ItemN"`）
+→ **items 全进了各自隐藏的 `lstListCheckBox`**（`vis=False` 是 VB6 设计本意: 平时藏、点下拉才弹）。所以第387刀**不是 add 路径坏了,是"弹窗+显隐+自绘勾选框"没做**。
+- 附: C3 给原生控件注册的 Win32 类名是**单字符**（`L`=ListBox / `C`=ComboBox / `B`=Button / `S`=Static / `E`=Edit / `V`=VB6_UserControlHost）,但 `L` 收 `LB_*` 正常（LB_GETCOUNT 拿得到）——枚举判据别按标准 `LISTBOX` 全名匹配。
+
+### 第386刀落点（已在 dev,回顾用）
+- `src/rtl/core/vb6forms/uc/uc_controls.c::vb6_UC_ControlsAdd` 加 `VB.` 前缀原生分支（ComboBox→COMBOBOX/CBS_DROPDOWNLIST 等）,用 `vb6_CreateControl` 建真子窗 + `vb6_HostObj_Register`,返裸 HWND。
+- `src/backend/detail/stmt/cgen_setlet_set_prop.inc:~823` isComMarker_ SetRef 分支 emit 前补 `value = comObjectRefFromCallExpr(value)`（裸 `vb6_ComCall(...)` VARIANT* → `vb6_ComCallObject(...)` 对象指针,修 MouseIcon AV@0x9）。
+- `src/rtl/core/vb6rtl/vb6rtl_compat.c::vb6_ObjPtr` 首字 NULL **且 `vb6_uc_findByInstance` 命中（仅已登记 UC 实例）** → 交共享静态 0x800 safe-scan 区,让 VB6 self-subclasser 的 `zAddressOf` 优雅返 0（修 demo UC 自指 AV@0x1C）。**注意**: 收窄前用宽判据 `[0]==NULL` 把 b445 W11-n 从 7 打成 0（类槽 refcount 回归）——第387刀若再碰 ObjPtr 务必只对已登记 UC 实例。
+- dev commits: `850bad63`(①②) `744dc067`(③宽) `07e43917`(bless+b802) `df6adaa1`(③收窄) `9ecd7389`(b802 入库+manifest) `81d2cb74`(note 修) `fca94744`(账本 #305 第386刀)。CI: blade-386 run 49103201471 全绿、dev run 49104134698 全绿。emit-manifest 1396 行(K1..K3 齐、hermetic 等集)。
+
+### 第387刀分解（有依赖顺序,① 是地基）
+**① `Control.hWnd` host-pseudo 属性（最小、先做）**
+- 现状: UC `SethWnd`（ctl:1584-1596）`lhWndCombo=cmbComboCheckBox.hWnd` / `lhWndListBox=lstListCheckBox.hWnd` / `lhWndEditBox=FindWindowEx(cmbComboCheckBox.hWnd,0,...)` → trace 满屏 `ComGetProp "hWnd" not found`（receiver 是原生 HWND,host 模型没暴露 `hWnd` 属性）。
+- 照第380刀 `UserControl.Name` 先例: `common/host_pseudo.hpp` 加行 `{对象,"hWnd","hWnd",<整型>,HPF_*}`, `src/rtl/.../vb6forms_*.c` 给 `extern` + 定义返回该宿主窗口句柄, 同步 `scripts/check_host_pseudo_table.ps1` 行数（当前 63→64）。
+- 目标控件集: `ComboBox`/`ListBox`/`Control`/`TextBox`…（至少先盖 demo 用到的 ComboBox+ListBox+Parent）。定"裸控件变量（me->cmbX / knownFormControls_ / host 登记的 HWND）`.hWnd` → 直接交 HWND"这条判据。
+- 靶: 新建 b803 靶（或扩 b802）: UC 里 `Dim WithEvents c As ComboBox : Set c = Controls.Add("VB.ComboBox","c") : lh = c.hWnd` → emit 出真句柄取回、SetProp/FindWindowEx 不再 miss。
+
+**② 动态 Add 的 combo 的 WithEvents 事件汇**
+- `cmbComboCheckBox`（ctl:512 `Dim WithEvents ... As ComboBox`, 1554 动态 Add 取得）的 `KeyDown`(1417)/`Change`(1465)/`Click`/`DropDown` 要能回到 UC 的 `Private Sub cmbComboCheckBox_*`。`lstListCheckBox`（ctl:22 设计子窗, WithEvents 声明 514 被注释）同理要能接 `Click`(1373) 等。
+- 关联第378刀（`Dim WithEvents x As 标准控件` → 成员 handler 落泛型 COM 分派 `witheventsCtrlObjVars_`）——本刀是**反向**: 要让外部事件**进得来**（sink 建立到动态/原生控件 HWND）。查 C3 现有设计期控件 sink 机制（`vb6_UC_Sink*` / `events`/`eventsOwned` 结构,见 CheckBoxCombo.h 类定义尾部）能否覆盖 `Controls.Add` 出来的原生控件。
+
+**③ ShowDropDown/HideDropDown 弹窗 + 勾选框 owner-draw（最重、碰全语料 UC 风险最高）**
+- `ShowDropDown`(1647-1743): `GetWindowRect lhWndCombo` 定位 → `SetWindowLong .hWnd GWL_EXSTYLE WS_EX_PALETTEWINDOW|WS_EX_CLIENTEDGE` → `ShowWindow SW_SHOWNORMAL` → `.Refresh` → `SetParent .hWnd GetDesktopWindow` → `SetWindowPos HWND_TOPMOST`。`HideDropDown`(1746+) 还原。触发口: native combo 点下拉箭头需拦 `WM_COMMAND CBN_DROPDOWN`（取消 native 空列表、改弹自绘 listbox）——正是第386刀 stub 让它 bail 的 `DoSubclass`/`SetHook`/`ssc_Subclass` 族。
+- owner-draw 勾选框: combo 列表项左侧的 checkbox 位图（`bSub=0x33/0xE9` 那套方法签名扫描 + `WM_DRAWITEM`/`WM_MEASUREITEM`）。
+- 决策点: (A) 给 VB6-native-vtable 兼容层真做出来（大、动 UC 类布局）, 还是 (B) 在 C3 里换一条"不靠 VB6 内存自省"的下拉实现（拦 CBN_DROPDOWN 走正常 WM 派发, 不经 ssc_Subclass thunk 那套）。倾向 B——但 B 仍是全语料 UC self-subclasser 族的共性问题,先只做 demo 需要的最小拦法、留 hook。
+
+### 起手 checklist（新会话）
+1. `git -C . rev-parse HEAD` 确认在 dev `fca94744` 或更新; `git fetch github`。
+2. 建分支 `blade-387`。
+3. 先只做 ①（Control.hWnd host-pseudo）→ 重建 C3.exe（touch c3rtl.rc）→ b802/b803 验 `SethWnd` 不再 miss + 全 authority/census/结构锁（**check_host_pseudo_table 63→64**）→ 分支 CI 全绿 → 合 dev。
+4. ②、③ 各自独立刀、独立分支,别并一刀。
+5. 一律 `--arch x86`; 改 `src/rtl/**` 必重嵌 C3.exe; 账本 `ai/C3_FIX_HANDOFF.md` CRLF+BOM 字节级追加 `账 #305 第387刀` 起。
