@@ -307,6 +307,80 @@ void* vb6_UC_ControlsAdd(void* coll, const wchar_t* progId, const wchar_t* name)
     RECT rc; GetClientRect(parent, &rc);
     int32_t w = vb6_XToTwipX(rc.right > 0 ? rc.right : 120);
     int32_t h = vb6_YToTwipY(rc.bottom > 0 ? rc.bottom : 120);
+
+    /* 账 #305 第三百八十六刀 (动态 VB.* 原生控件): VB6 `UserControl.Controls.Add("VB.ComboBox",
+     * "cmbX")` 拿回的是**原生 ComboBox**——VB6 里 `VB.*` 前缀的 ProgId 是标准控件的直接绑定,
+     * 从不注册为 UserControl desc。本函数原先直接落 `vb6_UC_HostCreate(progU8,...)` —— 那里第一步
+     * 就是 `vb6_uc_findDesc(typeName)`, VB.ComboBox 在描述表里必然 miss → 返回 NULL → `Set cmbX =
+     * Controls.Add(...)` 静默丢; 事后 `Set cmbX.MouseIcon = PropBag.ReadProperty(...)` 里 cmbX
+     * 恒 NULL, `vb6_ComSetRef` 首行 `if (!disp) return;` 直接吃下 → 界面看不到 combo, 也不报错
+     * (与 VB6 严重不一致)。CheckBoxCombo demo `UserControl_Initialize` + `ReadProperties` 这条链
+     * 实测正是这样: 动态加的 VB.ComboBox 不显示、属性回写全丢。
+     *
+     * 这一刀把 `VB.` 前缀 (大小写不敏感) 直接映射到 Win32 类 + VB6 默认样式, 用现成的
+     * `vb6_CreateControl` 建原生子窗 (它内部 CreateWindowExW + WS_CLIPSIBLINGS 与 .frm 设计器
+     * 那一路同口径), 再 `vb6_HostObj_Register` 立进宿主登记表——`.Name`/`.TypeName` 有主人,
+     * `vb6_uc_collectChildren` 的 GetWindow(GW_CHILD) 兜底已把它带进 Controls 枚举 (行 155
+     * 之前)。返回**裸 HWND**: `vb6_Host_IsHostObject` 里 `IsWindow` 那条判据命中, 后续
+     * `Set cmbX.MouseIcon = ...` 走 vb6_ComSetRef → host 分支 → vb6_Host_SetPropRef →
+     * uc_hostmodel_setprop.inc 的 MouseIcon → vb6_FormSetMouseIconProp(obj, v) 直达。
+     *
+     * VB6 默认样式表 (对照 MSDN "VB.ComboBox.Style = 0 - DropdownList" 等):
+     *   ComboBox Style 0 → CBS_DROPDOWNLIST;  TextBox → EDIT|WS_BORDER|ES_AUTOHSCROLL;
+     *   CommandButton → BUTTON|BS_PUSHBUTTON (CreateControl 里还会自动补 BS_MULTILINE);
+     *   CheckBox → BS_AUTOCHECKBOX;  OptionButton → BS_AUTORADIOBUTTON;
+     *   ListBox → LISTBOX|WS_BORDER|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT;
+     *   Label/Frame/Image/PictureBox → STATIC/BUTTON(BS_GROUPBOX)/STATIC/STATIC 简化。
+     * 未列出的 (Shape/Line/DriveListBox/DirListBox/FileListBox/OLE/OLEContainer) 保留旧行为:
+     * 走 vb6_UC_HostCreate, 无 desc 则 NULL (不假装能建)。 */
+    if (_wcsnicmp(progId, L"VB.", 3) == 0) {
+        const wchar_t* tail = progId + 3;
+        const char* win32Cls = NULL;
+        DWORD style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
+        DWORD exStyle = 0;
+        if (!_wcsicmp(tail, L"ComboBox")) {
+            win32Cls = "COMBOBOX";
+            style |= CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"TextBox")) {
+            win32Cls = "EDIT";
+            style |= WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"CommandButton")) {
+            win32Cls = "BUTTON";
+            style |= BS_PUSHBUTTON | WS_TABSTOP;   /* BS_MULTILINE 由 vb6_CreateControl 补 */
+        } else if (!_wcsicmp(tail, L"CheckBox")) {
+            win32Cls = "BUTTON";
+            style |= BS_AUTOCHECKBOX | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"OptionButton")) {
+            win32Cls = "BUTTON";
+            style |= BS_AUTORADIOBUTTON | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"ListBox")) {
+            win32Cls = "LISTBOX";
+            style |= WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"Label")) {
+            win32Cls = "STATIC";
+            style |= SS_LEFTNOWORDWRAP | SS_NOTIFY;
+        } else if (!_wcsicmp(tail, L"Frame")) {
+            win32Cls = "BUTTON";
+            style |= BS_GROUPBOX;
+        } else if (!_wcsicmp(tail, L"Image") || !_wcsicmp(tail, L"PictureBox")) {
+            win32Cls = "STATIC";   /* 无 SS_BITMAP —— 稍后 Picture 属性写会 SetBitmapBits 上色 */
+            style |= SS_NOTIFY;
+        }
+        if (win32Cls) {
+            void* hw = vb6_CreateControl(win32Cls, nameU8,
+                                         (long)style, (long)exStyle,
+                                         0, 0, w, h, -1, parent, hInst);
+            if (hw) {
+                /* 名字尾段 ("VB.ComboBox" → "ComboBox") 与 ho 表 typeName 一致,
+                   vb6_HostObj_Register 内已 strrchr 剥点。 */
+                vb6_HostObj_Register(hw, nameU8, progU8, /*isForm=*/0, /*index=*/-1);
+                return hw;
+            }
+            return NULL;
+        }
+        /* 未列出的 VB.* 走下面原 vb6_UC_HostCreate 分支 (返回 NULL 保持旧语义)。 */
+    }
+
     void* hw = vb6_UC_HostCreate(progU8, 0, 0, w, h, parent, hInst, nameU8, -1);
     void* inst = hw ? vb6_UC_InstanceOf(hw) : NULL;
     return inst ? inst : hw;

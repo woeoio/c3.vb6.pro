@@ -820,6 +820,13 @@
         } else if (isVariantSlot(value, nullptr)) {  // P1.3: ast 不可得 (value 距 emitExpr 超 5 行)
             value = "vb6_VariantToObjectVal(" + value + ")";
         }
+        // 账 #305 第三百八十六刀: 上面两档漏了**裸 late-bound COM 调用**的右值形态 ——
+        // `Set ctl.MouseIcon = PropBag.ReadProperty(...)` 发成 `vb6_ComCall(...)` 返回
+        // VARIANT*。本分支既非 knownVariantVars_、`isVariantSlot` 也不认那串文本 ⇒ 原样
+        // 塞进 `vb6_ComSetRef` 第3参 (约定 void* = 对象指针)。RTL host 分支把该 VARIANT*
+        // 当 IDispatch* → picFromVar 读 vt 字段 (0x0009) 当 vtable → QI 取 [0x9] AV。
+        // 通用 Set 路径 (本文件 897) 早用 comObjectRefFromCallExpr 剥这层盒子；此分支同口径。
+        value = comObjectRefFromCallExpr(value);
     }
         /* 账 #305 §11.131 (第一百五十刀): 接收者是从**链上取回**的一枚引用
          * (`vb6_ComGetObjectProp` 交回来就归调用方, §11.126) —— 这一站只拿它递一次派发,
