@@ -648,6 +648,14 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
            VB6 的 UserControl 宿主对"不属于自己"的子控件通知就是原样上抛, 这里照做。
            不会误伤 UC 自己的设计期子控件: 那些由 CreateDesign* 建, 控件 id 恒 0
            (hMenu 传 NULL), 窗体派发表里没有 0 这一格。 */
+        case WM_DRAWITEM:
+            /* 账 #305 第390刀: 下拉弹窗那枚 owner-draw listbox 的通知仍落在本宿主
+             * (见 uc_combo_mirror388.c 里 vb6_UC_ComboPopupOwnerDraw390 的注释),
+             * 由弹窗模块认领后转给它自己的宿主窗口去画。 */
+            if (vb6_UC_ComboPopupOwnerDraw390(hwnd, msg, (void*)lParam)) return 0;
+            break;
+        case WM_MEASUREITEM:
+            break;
         case WM_COMMAND:
         case WM_NOTIFY: {
             HWND parent = GetParent(hwnd);

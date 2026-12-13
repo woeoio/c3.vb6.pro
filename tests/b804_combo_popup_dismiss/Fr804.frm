@@ -25,9 +25,8 @@ Option Explicit
 
 Private Declare Function SendMessage Lib "user32" Alias "SendMessageA" (ByVal hWnd As Long, ByVal wMsg As Long, ByVal wParam As Long, ByVal lParam As Long) As Long
 
-Private Const WM_ACTIVATE As Long = &H6
+Private Const WM_ACTIVATEAPP As Long = &H1C
 Private Const WM_SIZE As Long = &H5
-Private Const WA_INACTIVE As Long = 0
 Private Const SIZE_MINIMIZED As Long = 1
 
 Private Sub Form_Load()
@@ -41,8 +40,12 @@ Private Sub Form_Load()
     ' 3) one reopen call must work (combo state was reset) -> visible
     Uc8041.Open804
     r = r & " B804-REOPEN1=" & CStr(Uc8041.MirrorVisible804())
-    ' 4) form deactivated (clicked elsewhere in/out of the app) -> hidden
-    SendMessage Me.hWnd, WM_ACTIVATE, WA_INACTIVE, 0
+    ' 4) app deactivated (user switched to another application) -> hidden.
+    '    NOTE: WM_ACTIVATE(WA_INACTIVE) is deliberately NOT a dismissal channel any more:
+    '    the popup host becomes the thread's active window when the user clicks an item,
+    '    so the form receives WA_INACTIVE while still being the foreground window -- using
+    '    it would close the list on the first tick (measured, cut 390).
+    SendMessage Me.hWnd, WM_ACTIVATEAPP, 0, 0
     r = r & " B804-ACT=" & CStr(Uc8041.MirrorVisible804())
     ' 5) reopen again
     Uc8041.Open804

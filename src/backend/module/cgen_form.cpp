@@ -766,9 +766,14 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 // 账 #305 第385刀: 设计器子控件 **VB.ListBox** (CheckBoxCombo.ctl 的 lstListCheckBox)。
                 // 发射循环此前不覆盖 ListBox ⇒ 槽恒 NULL、UC 宿主空壳 (demo 里 CheckBoxCombo1/2 不显示)。
                 // 形状与 .frm 那一路 (vb6_CreateControl 建 LISTBOX) 同口径, parent 换成当前 UC 宿主。
+                // 账 #305 第390刀: 再带上两个设计期属性 —— Style (1=Checkbox, 勾选态就是
+                // LISTBOX 的 per-item selection) 与"设计期是否隐藏"(决定要不要 owner-draw:
+                // 只有隐藏的那一枚会被下拉弹窗拿去当列表, 由弹窗宿主画勾选框)。
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignListBox("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
-                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ", "
+                    + std::to_string(iprop("Style", 0)) + ", "
+                    + std::to_string(iprop("Visible", -1) == 0 ? 1 : 0) + ");");
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::ListView) {
                 // 账 §11.299: 设计面 **MSComctlLib.ListView** (filterList 的 lv/lvFilter)。

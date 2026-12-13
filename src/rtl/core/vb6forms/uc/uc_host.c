@@ -991,12 +991,27 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
 // ListBox 分支 ⇒ CheckBoxCombo.ctl 设计面上的 lstListCheckBox 槽恒 NULL, UC 宿主成空壳
 // (CheckBoxCombo1/2 在 demo 里不显示)。形状与 .frm 那一路同口径 (vb6_CreateControl 建 LISTBOX),
 // 只把 parent 换成当前 UC 宿主窗。WS_VISIBLE: VB6 ListBox 默认可见 (设计器没写 Visible=0 时)。
-void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height) {
+//
+// 账 #305 第390刀: style/hidden 两个设计期属性。
+//   style=1 (Checkbox) —— VB6 的"勾选"就是 LISTBOX 的 per-item selection (`Selected(i)`),
+//     所以必须带 `LBS_MULTIPLESEL`, 否则 LB_SETSEL 只认一项, 多选状态根本存不住;
+//   hidden=1 且 style=1 —— 这一枚注定被第389刀的下拉弹窗 SetParent 到弹窗宿主去当列表,
+//     额外给 `LBS_OWNERDRAWFIXED|LBS_HASSTRINGS` 让宿主能画"勾选框 + 文本";
+//     设计期可见的那种**不**加 owner-draw (UC 宿主收到 WM_DRAWITEM 没主人画 ⇒ 整块空白)。
+// 条目高度由弹窗在显示时 LB_SETITEMHEIGHT 定 (owner-draw 的 WM_MEASUREITEM 早在建窗时
+// 就发给 UC 宿主了, 那时没人管)。
+void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 int32_t style, int32_t hidden) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
+    DWORD dwStyle = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY;
     if (!parent) return NULL;
+    if (style == 1) {
+        dwStyle |= LBS_MULTIPLESEL;
+        if (hidden) dwStyle |= LBS_OWNERDRAWFIXED | LBS_HASSTRINGS;
+    }
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     HWND lst = CreateWindowExW(0, L"LISTBOX", L"",
-                               WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
+                               dwStyle,
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);

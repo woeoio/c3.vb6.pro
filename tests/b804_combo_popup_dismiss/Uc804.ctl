@@ -55,9 +55,13 @@ Private Sub UserControl_Initialize()
     Next i
 End Sub
 
-' The mirror is the sibling ListBox after the RTL reparents it to the desktop.
+' The mirror is the sibling ListBox after the RTL reparents it under its own popup host
+' (cut 390 added that host window so owner-draw items can be painted).
 Private Function MirrorHwnd804() As Long
-    MirrorHwnd804 = FindWindowEx(GetDesktopWindow(), 0, "ListBox", vbNullString)
+    Dim hHost As Long
+    hHost = FindWindowEx(GetDesktopWindow(), 0, "VB6_ComboPopup390", vbNullString)
+    If hHost = 0 Then Exit Function
+    MirrorHwnd804 = FindWindowEx(hHost, 0, "ListBox", vbNullString)
 End Function
 
 Public Sub Open804()

@@ -331,3 +331,63 @@ mirror style=0x54A00001 (WS_CHILD|WS_VISIBLE|...), parent=GetDesktopWindow()
   所以本刀对 mirror 内部的点击是"吞掉", 与 388 (点击也什么都不发生) 相比无回归。
 - 第390刀需要: owner-draw 勾选框 + 行命中 toggle + 把 mirror 的鼠标消息转发 (或把 `WM_COMMAND`
   转回 UC host)。
+
+
+## 第390刀 已修复 (b805, 账 #305 第390刀) —— 条目勾选框 + 点行 toggle（VB6 参考行为）
+
+**用户读数**: VB6 编译的参考 exe (`C://Users//Administrator//Desktop//curl//CBC.exe`) 里点条目会
+toggle 左侧勾选框、列表保持打开；C3 这边条目只是纯文本、点了什么都不发生。
+
+### 三个卡点（都在实测里钉住）
+
+1. **`Style=1` 从来没到过 RTL** —— `.ctl` 的 `Style = 1  'Checkbox` 没被 cgen 发出来，
+   `vb6_UC_CreateDesignListBox` 只收 (l,t,w,h)，建出来的就是普通单选 LISTBOX。
+   而 VB6 的"勾选"就是 **LISTBOX 的 per-item selection**（UC 读 `lstListCheckBox.Selected(i)`），
+   单选 listbox 存不住多个勾 ⇒ 必须 `LBS_MULTIPLESEL`。
+2. **owner-draw 的通知落在 UC 宿主** —— 给 mirror 加 `LBS_OWNERDRAWFIXED` 之后，
+   实测 `WM_DRAWITEM.hwndItem == mirror` 但消息**送进 UC 宿主窗口过程**（即使 `SetParent(mirror, host)`
+   之后 `GetParent(mirror)` 已经是弹窗宿主）。没人画 ⇒ 整块空白只剩焦点框。
+3. **点一行会把弹窗关掉** —— 两个原因，各自都修了：
+   - 弹窗宿主被点一下会成为**本线程的 active window**（`WS_EX_NOACTIVATE` 也拦不住），
+     主窗体于是收到 `WM_ACTIVATE(WA_INACTIVE)`，而系统前台窗口仍是主窗体
+     ⇒ 拿 `WA_INACTIVE` 当"切走"判据 = 点第一行就关。**该通道已撤**（改由 `WM_ACTIVATEAPP(0)`）；
+   - listbox 点完松手会 `ReleaseCapture`，ComboLBox 收到 `WM_CAPTURECHANGED(lParam=NULL)`
+     —— 那是"capture 被放掉"，不是"被别人抢走"。旧判据照收不误 ⇒ 点一行就关。
+     现在 `gain==NULL && cap==NULL` 走"收回 capture、不收起"。
+
+### 修法
+
+| 面 | 改动 |
+|---|---|
+| cgen | `cgen_form.cpp` 给 `vb6_UC_CreateDesignListBox` 多发两个设计期属性：`Style` 与 `Visible==0` |
+| RTL 建窗 | `vb6_UC_CreateDesignListBox(..., style, hidden)`：`style==1` ⇒ `LBS_MULTIPLESEL`；`style==1 && hidden` ⇒ 再给 `LBS_OWNERDRAWFIXED\|LBS_HASSTRINGS`（设计期可见的那种不加，否则 UC 宿主收到 WM_DRAWITEM 没主人画 = 空白） |
+| RTL 弹窗 | 新增弹窗宿主窗口类 `VB6_ComboPopup390`（`WS_POPUP` + `WS_EX_TOOLWINDOW\|TOPMOST\|NOACTIVATE`，owner = 顶层窗体）；mirror `SetParent` 到它；`LB_SETITEMHEIGHT(0,16)` 补条目高度（`WM_MEASUREITEM` 早在建窗时发给了 UC 宿主） |
+| RTL 绘制 | 宿主 `WM_DRAWITEM`：`LB_GETSEL` = 勾选态、`LB_GETCARETINDEX` = 高亮行，`DrawFrameControl(DFCS_BUTTONCHECK\|DFCS_CHECKED)` + `DrawText` |
+| RTL 转发 | `vb6_UC_ComboPopupOwnerDraw390`：UC 宿主收到 `WM_DRAWITEM` 且 `hwndItem` 是弹窗那枚 mirror ⇒ 转给弹窗宿主画 |
+| RTL 点击 | ComboLBox 把鼠标消息按**屏幕坐标**转给 mirror（`ClientToScreen`→`ScreenToClient`，不依赖 `GetCursorPos`，夹具可程序化驱动）；listbox 自己的多选语义完成 toggle |
+| RTL 收起 | 撤 `WM_ACTIVATE` 通道；capture 被"放掉"时收回而不是收起；其余（点外面 / capture 易主 / `WM_ACTIVATEAPP(0)` / 最小化 / 隐藏）不变 |
+
+### 判据 (活靶 tests/b805_combo_checkbox_items, 全程序化)
+
+| 场景 | 旧 (389) | 新 (390) |
+|---|---|---|
+| 开下拉 | `OPEN=0`（没有弹窗宿主） | `OPEN=1` |
+| mirror 是 owner-draw | `OD=0` | `OD=1` |
+| 点第 2 行 | `C1=0` | `C1=1`，且 `C0=0`（别的行不受影响） |
+| 再点一次 | `U1=0` | `U1=0`（toggle 掉） |
+| 点第 3 行 | `C2=0` | `C2=1` |
+| 全程列表不收起 | `STILL=0` | `STILL=1` |
+
+真鼠标复测（CBC.exe）：点箭头开 → 点第 2/4 行各自打勾、列表保持打开 → 点窗体空白收起 →
+点箭头再开（勾还在）→ 点箭头收起 → 点箭头再开，全对；进程不崩。
+
+### 已知边界（下一刀）
+
+- **UC 的 `lstListCheckBox_ItemCheck` / `_Click` 还没接上**：勾选态已经写进
+  `Selected(i)`（UC 读得到），但"点一下 → UC 事件"这条通知链没通 —— C3 目前**没有**设计期子控件
+  通知派发（`WM_COMMAND` 只上抛给窗体，UC 级处理器没有入口）。要单开一刀给 UC desc 加一个
+  `designNotify(me, ctrlName, code, item)` 槽 + cgen 发派发表，才能让 demo 的
+  "Selected Text / Count" 那几个框跟着变。
+- 滚动条：wheel 已转给 mirror；滚动条上的点击按 `HTVSCROLL` 转（未逐像素验）。
+- 设计期**可见**的 `Style=1` listbox 不画勾选框（保持今天的纯文本），避免 UC 宿主收到
+  `WM_DRAWITEM` 却没主人画。

@@ -37,7 +37,7 @@ $viol = @()
 function Read-Text([string]$rel) {
     $p = Join-Path $Root $rel
     if (-not (Test-Path $p)) { $script:viol += ("MISSING " + $rel); return "" }
-    return (Get-Content -Raw -LiteralPath $p)
+    return (Get-Content -Raw -Encoding UTF8 -LiteralPath $p)
 }
 function Count-In([string]$text, [string]$pat) {
     if (-not $text) { return 0 }

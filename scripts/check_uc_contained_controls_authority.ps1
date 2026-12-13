@@ -31,7 +31,7 @@ $viol = @()
 function Read-Text([string]$rel) {
     $p = Join-Path $Root $rel
     if (-not (Test-Path $p)) { $script:viol += ("MISSING " + $rel); return "" }
-    return (Get-Content -Raw -LiteralPath $p)
+    return (Get-Content -Raw -Encoding UTF8 -LiteralPath $p)
 }
 function Count-In([string]$text, [string]$pat) {
     if (-not $text) { return 0 }
@@ -84,7 +84,7 @@ if ($cgen) {
 $srcFiles = @(Get-ChildItem -Path (Join-Path $Root "src") -Recurse -Include *.cpp, *.inc, *.hpp, *.h |
               Where-Object { $_.FullName -notmatch '\\rtl\\' })
 foreach ($f in $srcFiles) {
-    $code = Get-Content -Raw -LiteralPath $f.FullName
+    $code = Get-Content -Raw -Encoding UTF8 -LiteralPath $f.FullName
     if (-not $code) { continue }
     $code = [regex]::Replace($code, '/\*[\s\S]*?\*/', ' ')
     $code = [regex]::Replace($code, '(?m)//.*$', ' ')

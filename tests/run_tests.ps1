@@ -8415,6 +8415,12 @@ Test-VbpBuild "b803_stdctrl_class_param_x86" "$Tests\b803_stdctrl_class_param\B8
 # Old build: OPEN=1 CAP=1 ACT=1 MIN=1 (popup stays on screen / on the desktop when minimized).
 $b804Needles = @("B804-OPEN=1","B804-CAP=0","B804-REOPEN1=1","B804-ACT=0","B804-REOPEN2=1","B804-MIN=0","B804-REOPEN3=1","B804-DONE")
 Test-Vbp 'b804_combo_popup_dismiss' "$Tests\b804_combo_popup_dismiss\B804.vbp" $b804Needles -Arch "x86"
+# b805 (账 #305 第390刀, CheckBoxCombo 下拉条目勾选框): Style=1 (Checkbox) 的设计期 ListBox
+# 建成 LBS_MULTIPLESEL (+ 隐藏时 OWNERDRAWFIXED/HASSTRINGS), 下拉镜像挂到自己的弹窗宿主
+# (VB6_ComboPopup390), 宿主用 LB_GETSEL / LB_GETCARETINDEX 画勾选框 + 文本。点一行 =
+# LB 多选 toggle (Selected(i) 翻转, 列表不收起)。旧编译器: OPEN=0 OD=0 (没有宿主 / 没有 owner-draw)。
+$b805Needles = @("B805-OPEN=1","B805-OD=1","B805-C1=1","B805-C0=0","B805-U1=0","B805-C2=1","B805-STILL=1","B805-DONE")
+Test-Vbp 'b805_combo_checkbox_items' "$Tests\b805_combo_checkbox_items\B805.vbp" $b805Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
