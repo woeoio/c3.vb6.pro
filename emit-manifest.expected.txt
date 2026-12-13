@@ -1432,6 +1432,7 @@ sha256=8d3731f962f348ff35c7185905009a710fdf45e2596797f12e65c706169488e9 ascii256
 sha256=78e9f0039c89db1e98c0a1f43064d57f53cc21de09adcd4167c242b5ee8a5f22 ascii256=f30e56a1f8ee95350b4c748ffd56b20990ef6e6097c66b55db300de2e9096387 rc=0 bytes=13811 tests/b801_uc_designer_child_creation/B801.vbp
 sha256=234b9505f3798e1f514147770498bd7b067e3811d85448dab375b1127576095b ascii256=6cfe4966f59f5816775123c307efe3ade8608694d3bedf84b6c8d2ff584530ab rc=0 bytes=15151 tests/b802_uc_dyn_add_mouseicon/B802.vbp
 sha256=5f538372b4d24485ec865623bacb1407f42d7ef919ce73ebd5fae17d64646cf1 ascii256=522e0e85b08b1ab21e81e2d54771ed3bcd010f3fd9594b1de942067086d9ffd2 rc=0 bytes=8354 tests/b803_stdctrl_class_param/B803.vbp
+sha256=9f7e09fa010b33b663f2c35bf89af0fda4f57b647192c236620f210cf0481454 ascii256=cbe82329b2fca46ae4b0fb3182ce97f202f495ebd016ec3b9b9f32ae983670d9 rc=0 bytes=24378 tests/b804_combo_popup_dismiss/B804.vbp
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
@@ -2066,3 +2067,4 @@ sha256=5f538372b4d24485ec865623bacb1407f42d7ef919ce73ebd5fae17d64646cf1 ascii256
 #   ④ 空括号零实参形 `Scale()` ⑤ Call 位的点对点形。
 #   登记后行数：1350（.vbp=566 .bas=784）。
 # AI生成
+# 2026-12-13: tests/b804_combo_popup_dismiss new input; RTL-only change (uc_combo_mirror388.c, cut 389: the dropdown mirror dismisses on outside click / capture loss / deactivate / minimize). Emitted C under this corpus is unchanged; the row is new-input registration only.
