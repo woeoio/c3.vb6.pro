@@ -113,8 +113,7 @@
                 const std::string wcTempVar = withObjectVars_.back();
                 std::string wcProp = Symbol::toLower(wcMem.memberName);
                 if (wcProp == "itemdata" || wcProp == "selected" || wcProp == "list") {
-                    emitExpr(*wcCall.positional[0]);
-                    std::string wcIdx = std::move(lastExpr_);
+                    std::string wcIdx = ctrlIndexIntArg(*wcCall.positional[0]);
                     emitExpr(*node.value);
                     // Fix 160w: RHS 为 WithMemberExpr/COM 成员时解封
                     // (.List(i)= → BSTR, .ItemData/.Selected(i)= → Long).

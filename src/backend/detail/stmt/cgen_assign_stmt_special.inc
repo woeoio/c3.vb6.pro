@@ -296,8 +296,7 @@
                             ? knownFormControlOriginalNames_[ipLower] : ipId.name;
                         std::string callIp = writeFnIp + "((void*)vb6_hwnd_" + cIdent(origIp);
                         for (auto& aIp : ipP.positional) {
-                            emitExpr(*aIp);
-                            callIp += ", " + std::move(lastExpr_);
+                            callIp += ", " + ctrlIndexIntArg(*aIp);
                         }
                         emitExpr(*node.value);
                         std::string valIp = std::move(lastExpr_);

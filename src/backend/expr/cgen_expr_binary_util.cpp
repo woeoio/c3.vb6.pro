@@ -512,6 +512,18 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
             return "vb6_VariantToBool(" + valExpr + ")";
         }
     }
+    if (writeFn == "vb6_SetSelected" || writeFn == "vb6_SetItemData") {
+        // 账 #305 第381刀: `.Selected(i) = <Variant>` / `.ItemData(i) = <Variant>` 的右值常是
+        // Variant 回值 (如 `IIf(...)` → vb6_IIfVariant)。vb6_SetSelected(hwnd,int,int selected)/
+        // vb6_SetItemData(hwnd,int,int) 收标量形参, 裸递 vb6_VARIANT → C2440 (demo 4998)。判据走
+        // isVariantSlot (名单由 RTL 声明派生, 含 vb6_IIfVariant), 与上面 Enabled/Visible 同一口径。
+        // Selected 是布尔档折 Bool; ItemData 是 Long 档折 Long。
+        if (isVariantSlot(valExpr, nullptr)) {
+            return writeFn == "vb6_SetSelected"
+                       ? ("vb6_VariantToBool(" + valExpr + ")")
+                       : ("vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))");
+        }
+    }
     return valExpr;
 
 }

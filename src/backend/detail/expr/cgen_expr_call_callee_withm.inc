@@ -167,8 +167,7 @@
             else if (memLower152 == "selected") fn152 = "vb6_GetSelected";
             else if (memLower152 == "itemdata") fn152 = "vb6_GetItemData";
             if (fn152) {
-                emitExpr(*node.positional[0]);
-                std::string idx152 = std::move(lastExpr_);
+                std::string idx152 = ctrlIndexIntArg(*node.positional[0]);
                 lastExpr_ = std::string(fn152) + "((void*)" + tempVar + ", " + idx152
                           + ")  /* With indexed ctrl prop */";
                 return;
@@ -185,8 +184,7 @@
                  * 旧口径只收 item ⇒ `AddItem "所有帧", 0` 被当成追加, 列表顺序反了。 */
                 std::string idx152 = "-1";
                 if (node.positional.size() > 1) {
-                    emitExpr(*node.positional[1]);
-                    idx152 = std::move(lastExpr_);
+                    idx152 = ctrlIndexIntArg(*node.positional[1]);
                 }
                 lastExpr_ = "vb6_AddItemAt((void*)" + tempVar + ", "
                           + wrapToBSTR(item152, *node.positional[0]) + ", " + idx152
@@ -194,8 +192,7 @@
                 return;
             }
             if (memLower152 == "removeitem") {
-                emitExpr(*node.positional[0]);
-                std::string idx152r = std::move(lastExpr_);
+                std::string idx152r = ctrlIndexIntArg(*node.positional[0]);
                 lastExpr_ = "vb6_RemoveItem((void*)" + tempVar + ", " + idx152r
                           + ")  /* With ctrl .RemoveItem */";
                 return;
@@ -276,8 +273,7 @@
                 if (fn131) {
                     std::string orig131 = knownFormControlOriginalNames_.count(mcLower131)
                         ? knownFormControlOriginalNames_[mcLower131] : mcId131.name;
-                    emitExpr(*node.positional[0]);
-                    std::string idx131 = std::move(lastExpr_);
+                    std::string idx131 = ctrlIndexIntArg(*node.positional[0]);
                     lastExpr_ = std::string(fn131) + "((void*)vb6_hwnd_" + cIdent(orig131)
                               + ", " + idx131 + ")  /* indexed ctrl prop */";
                     return;
@@ -495,8 +491,7 @@
                 /* 求值顺序与 VB 一致: 先 item 后 index (两者都可能带副作用,
                  * 如 `AddItem "帧 " & fNr, nPos`)。 */
                 if (node.positional.size() > 1) {
-                    emitExpr(*node.positional[1]);
-                    idxArg = std::move(lastExpr_);
+                    idxArg = ctrlIndexIntArg(*node.positional[1]);
                 }
                 std::string itemBs = itemArg;
                 if (!node.positional.empty()) itemBs = wrapToBSTR(itemArg, *node.positional[0]);
@@ -507,8 +502,7 @@
             } else if (method == "removeitem") {
                 std::string idxArg = "0";
                 if (!node.positional.empty()) {
-                    emitExpr(*node.positional[0]);
-                    idxArg = std::move(lastExpr_);
+                    idxArg = ctrlIndexIntArg(*node.positional[0]);
                 }
                 c_.emitLine("vb6_RemoveItem((void*)vb6_hwnd_" + ctrlName + ", " + idxArg + ");  /* ListBox.RemoveItem */");
                 lastExpr_ = "0";
@@ -524,8 +518,7 @@
                 // List(idx) property read - List1.List(0)
                 std::string idxArg = "0";
                 if (!node.positional.empty()) {
-                    emitExpr(*node.positional[0]);
-                    idxArg = std::move(lastExpr_);
+                    idxArg = ctrlIndexIntArg(*node.positional[0]);
                 }
                 lastExpr_ = "vb6_GetListItem((void*)vb6_hwnd_" + ctrlName + ", " + idxArg + ")";
                 return;

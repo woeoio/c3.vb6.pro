@@ -8315,6 +8315,15 @@ Test-CodegenNote "activecontrol_bare_fold_shape" @("$Tests\b795_activecontrol_ba
 Test-CodegenNote "uc_name_host_pseudo_shape" @("$Tests\b796_uc_name_host_pseudo\B796.vbp") @(
     'vb6_UserControl_Name') @(
     'vb6_UserControl_name')
+# b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
+# VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
+# definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
+# value via vb6_VariantToBool. Locks both: the good needles are the UNWRAPPED calls; the bad needle is
+# the pre-fix raw-variant-index shape. Real int / literal indexes stay unwrapped (zero existing change).
+Test-CodegenNote "indexed_ctrl_variant_idx_unwrap_shape" @("$Tests\b797_indexed_ctrl_variant_idx\B797.vbp") @(
+    'vb6_RemoveItem((void*)_vb6_with_0, vb6_VariantToLong(ix))',
+    'vb6_SetSelected((void*)vb6_hwnd_List1, vb6_VariantToLong(ix), vb6_VariantToBool(') @(
+    'vb6_GetSelected((void*)_vb6_with_0, ix)', 'vb6_GetListItem((void*)_vb6_with_0, ix)')
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

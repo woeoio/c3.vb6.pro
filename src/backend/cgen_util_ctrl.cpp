@@ -2879,6 +2879,16 @@ std::string CCodeGen::ctrlObjectRefExpr(const std::string& lower,
     return "vb6_hwnd_" + cNameFallback;
 }
 
+// 账 #305 第381刀: 索引式控件访问器的 index/位置实参统一解包 (见 cgen_helpers.inc 声明注释)。
+// 只在"确为 Variant 标量"时包 vb6_VariantToLong; 真 int / 字面量索引原样交出, 既有夹具零扰动。
+std::string CCodeGen::ctrlIndexIntArg(Expr& idxNode) {
+    bool arr152 = false;
+    bool isVar152 = isDefinitelyVariantExpr(idxNode, &arr152) && !arr152;
+    emitExpr(idxNode);
+    std::string e152 = std::move(lastExpr_);
+    return isVar152 ? ("vb6_VariantToLong(" + e152 + ")") : e152;
+}
+
 // ============================================================
 // 账 §42: 工程内 UserControl 的**默认成员**（只读设计器代码段，不碰解析器）
 //

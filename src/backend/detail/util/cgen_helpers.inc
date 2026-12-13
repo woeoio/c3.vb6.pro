@@ -974,6 +974,14 @@
     // isArrOut: 若不为 nullptr, 用于返回是否为 Variant() 数组类型.
     bool isDefinitelyVariantExpr(Expr& expr, bool* isArrOut = nullptr) const;
 
+    // 账 #305 第381刀: 索引式控件属性访问器 (vb6_Get/SetSelected、Get/SetListItem、Get/SetItemData、
+    // RemoveItem、AddItem 插入位) 的 index/位置形参在 RTL 是 int，但 VB6 调用侧常传 `As Variant`
+    // 索引 (如 UserControl.RemoveItem(ByVal Index_or_Item As Variant) 体内 .Selected(Index_or_Item))。
+    // 直接把 vb6_VARIANT 递进 int 形参 → C2440。此处统一发码：判定"确为 Variant 标量"
+    // (isDefinitelyVariantExpr 读声明那几张表, 不走 inferExprType 的未知回退假阳) 才包 vb6_VariantToLong;
+    // 真 int/字面量索引原样交出 → 既有夹具发码逐字节不变 (零回归)。emitExpr 副作用照旧在此发生。
+    std::string ctrlIndexIntArg(Expr& idxNode);
+
     // 账 #238: 「这个操作数能不能当 vb6_VARIANT* 取址」只有一处判据。vb6_VarCmp*(&A,&B)
     // 那四个取址点以前只看名字形状 (裸标识符就 & 取址), 于是 `Dim d As Double` 的地址被当
     // vb6_VARIANT* 递进 RTL —— 按 VARIANT 的布局读一个 8 字节标量: 答案错, 且越界读。
