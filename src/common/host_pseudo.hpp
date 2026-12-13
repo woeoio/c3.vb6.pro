@@ -105,6 +105,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "hwnd",            "hWnd",            Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "mouseicon",       "MouseIcon",       Vb6Type::Unknown,  HPF_NONE},
     {"UserControl", "mousepointer",    "MousePointer",    Vb6Type::Long,     HPF_NONE},
+    {"UserControl", "name",            "Name",            Vb6Type::String,   HPF_NONE},
     {"UserControl", "oledrag",         "OLEDrag",         Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "oledropmode",     "OLEDropMode",     Vb6Type::Long,     HPF_NONE},
     {"UserControl", "picture",         "Picture",         Vb6Type::Unknown,  HPF_NONE},

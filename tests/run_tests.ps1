@@ -8306,6 +8306,15 @@ Test-CodegenNote "withevents_ctrl_com_props_shape" @("$Tests\b794_withevents_ctr
 Test-CodegenNote "activecontrol_bare_fold_shape" @("$Tests\b795_activecontrol_bare\B795.vbp") @(
     'vb6_hwnd_Text1 == vb6_Screen_ActiveControl()') @(
     '== ActiveControl')
+# b796 (账 #305 第380刀): a UserControl reads `UserControl.Name` (and a lowercase `UserControl.name`).
+# Before this blade the kHostPseudoRows table had no "name" row -> hostPseudoRtlSymbol emitted
+# vb6_<obj>_<source-spelling> with no such RTL global -> C2065. The fix adds the name row
+# (Vb6Type::String -> BSTR) + extern/def of vb6_UserControl_Name. Locks the row's spelling
+# authority: BOTH casings must normalize to vb6_UserControl_Name (Contains is case-sensitive, so
+# the absent-needle below would catch a stray lowercase vb6_UserControl_name from the old fallback).
+Test-CodegenNote "uc_name_host_pseudo_shape" @("$Tests\b796_uc_name_host_pseudo\B796.vbp") @(
+    'vb6_UserControl_Name') @(
+    'vb6_UserControl_name')
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

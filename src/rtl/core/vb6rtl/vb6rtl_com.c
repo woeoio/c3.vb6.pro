@@ -2378,6 +2378,9 @@ void*   vb6_UserControl_Picture = NULL;
 int32_t vb6_UserControl_BackColor = 0;
 int32_t vb6_UserControl_BackStyle = 1;   // Fix 255: VB6 的 BackStyle 缺省 Opaque (1)
 int32_t vb6_UserControl_ForeColor = 0;
+// 账 #305 第380刀: UserControl.Name (仿 Fix 255 BackStyle 族)。宿主伪成员 name 行的 RTL
+// 落点; 无容器时读空 (NULL BSTR) 满足编译/链接, demo 真实标题值留待容器名运行期补。
+BSTR   vb6_UserControl_Name = NULL;
 int16_t vb6_UserControl_RightToLeft = 0;
 void*   vb6_UserControl_ParentControls = NULL;
 void*   vb6_UserControl_Controls = NULL;
