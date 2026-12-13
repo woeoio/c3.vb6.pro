@@ -8324,6 +8324,13 @@ Test-CodegenNote "indexed_ctrl_variant_idx_unwrap_shape" @("$Tests\b797_indexed_
     'vb6_RemoveItem((void*)_vb6_with_0, vb6_VariantToLong(ix))',
     'vb6_SetSelected((void*)vb6_hwnd_List1, vb6_VariantToLong(ix), vb6_VariantToBool(') @(
     'vb6_GetSelected((void*)_vb6_with_0, ix)', 'vb6_GetListItem((void*)_vb6_with_0, ix)')
+# b798 (账 #305 第382刀): a scalar control property written as an EMPTY-PAREN call in an assignment
+# target (List1.MousePointer() = v, CheckBoxCombo Property Let MousePointer) must route to the RTL
+# SETTER (vb6_SetMousePointer((void*)hwnd, v)), not the old read-as-lvalue (vb6_GetMousePointer(hwnd)
+# = v -> C2106). The fix drops the `!positional.empty()` guard in the control-prop write interception.
+Test-CodegenNote "empty_paren_ctrl_prop_write_shape" @("$Tests\b798_empty_paren_ctrl_prop_write\B798.vbp") @(
+    'vb6_SetMousePointer((void*)vb6_hwnd_List1, v)') @(
+    'vb6_GetMousePointer(vb6_hwnd_List1) =')
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

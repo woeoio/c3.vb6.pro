@@ -280,10 +280,16 @@
     // 正确形态 = RTL 里那对写函数 (getControlPropWriteFn 对 ListBox/ComboBox 已登记
     // Selected/List/ItemData 的 vb6_Set*), 首参 hwnd、中间的索引原样、末参值 ——
     // 与上面 Fix 110b 的控件数组默认属性写入同模板, 只多一层"属性名由 LHS 自己带"。
+    // 账 #305 第382刀: 放宽到**空实参**那一形 —— VB6 里把标量控件属性写成带空括号的
+    // 调用 `lstListCheckBox.MousePointer() = New_MousePointer` (CheckBoxCombo Property Let
+    // MousePointer, 行 1146)。旧门 `!positional.empty()` 把它挡在外面 ⇒ 退回"读函数当左值"
+    // 泛型路径发 `vb6_GetMousePointer(hwnd) = v` ⇒ C2106。去掉该门后: positional 为空时下面的
+    // 循环不追加索引、末尾仍接 `, val` ⇒ 正得 `vb6_SetMousePointer((void*)hwnd, val)` (二元,
+    // getControlPropWriteFn 已登记 mousepointer→vb6_SetMousePointer)。非属性方法 (`.Refresh()`)
+    // writeFn 空、依旧跳过走原路; 索引写 (`.Selected(i)=`) positional 非空、行为逐字节不变。
     if (node.target->kind == ASTNodeKind::IndexOrCallExpr) {
         auto& ipP = static_cast<IndexOrCallExpr&>(*node.target);
-        if (ipP.callee && ipP.callee->kind == ASTNodeKind::MemberAccessExpr
-            && !ipP.positional.empty()) {
+        if (ipP.callee && ipP.callee->kind == ASTNodeKind::MemberAccessExpr) {
             auto& ipMa = static_cast<MemberAccessExpr&>(*ipP.callee);
             if (ipMa.object && ipMa.object->kind == ASTNodeKind::IdentifierExpr) {
                 auto& ipId = static_cast<IdentifierExpr&>(*ipMa.object);
