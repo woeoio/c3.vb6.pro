@@ -1428,6 +1428,7 @@ sha256=754cb7d7448ed5a723507a6b0f2373aa5f655469e4105792adccb35d1e07a75e ascii256
 sha256=32f9fdd2084529325a3c48dd56978aa74a270ee11c21088dbf095569c2c11582 ascii256=b18b23ccff0cd5ef896b163e726be4a7bf5492379ef419dbbc005b432a499fef rc=0 bytes=14159 tests/b797_indexed_ctrl_variant_idx/B797.vbp
 sha256=c72691e0e52f000ebe23060d98f044800e949b997cb0cba7911c881eb009a682 ascii256=e1019e80dece93a11a650669484fec4a6c09597bfaaedb162109cc5424901384 rc=0 bytes=14454 tests/b798_empty_paren_ctrl_prop_write/B798.vbp
 sha256=0df02180bed2f5ea6a054b2a09f2ec4e793bdb90997338c5094415c16a3ca6cc ascii256=0cc9eaf2d7faa5cdc5e98e21689bf95cfd646ef198926c3be88e9bea65e34850 rc=0 bytes=14481 tests/b799_with_ctrl_refresh_latebind/B799.vbp
+sha256=8d3731f962f348ff35c7185905009a710fdf45e2596797f12e65c706169488e9 ascii256=ba1315c4133fc6deae387e3cb57ba20a2c2dcd7c777e67eab7a5e0535d00c626 rc=0 bytes=7288 tests/b800_di_setwindowshookexa/B800.vbp
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
