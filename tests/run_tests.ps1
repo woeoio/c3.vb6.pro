@@ -8353,6 +8353,34 @@ Test-VbpBuild "b800_di_setwindowshookexa_x86" "$Tests\b800_di_setwindowshookexa\
 Test-CodegenNote "uc_design_child_listbox_shape" @("$Tests\b801_uc_designer_child_creation\B801.vbp") @(
     'vb6_UC_CreateDesignListBox(') @()
 Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creation\B801.vbp" -Arch "x86"
+# b802 (账 #305 第386刀): CheckBoxCombo demo UC's runtime dynamic combo path.
+#   UserControl_Initialize: Set cmbX = UserControl.Controls.Add("VB.ComboBox","cmbX")
+#   UserControl_ReadProperties: Set cmbX.MouseIcon = PropBag.ReadProperty("MouseIcon", Nothing)
+# Two gaps in one shot:
+#   (A) Controls.Add("VB.*",...) was routed through vb6_UC_HostCreate -> vb6_uc_findDesc miss
+#       (VB.* ProgIds never have a UserControl desc) -> NULL returned -> the Set never bound a
+#       live combo handle -> the demo's combo never showed. Fix adds a `VB.` native branch in
+#       src/rtl/core/vb6forms/uc/uc_controls.c::vb6_UC_ControlsAdd that maps ComboBox/TextBox/
+#       CommandButton/CheckBox/OptionButton/ListBox/Label/Frame/Image/PictureBox to their
+#       Win32 class + VB6 default style and calls vb6_CreateControl + vb6_HostObj_Register.
+#   (B) Once cmbX is a real host object, `Set cmbX.MouseIcon = PropBag.ReadProperty("MouseIcon",
+#       Nothing)` reaches vb6_ComSetRef's isComMarker_ emission path (src/backend/detail/stmt/
+#       cgen_setlet_set_prop.inc). That path's RHS unwrap only fires for knownVariantVars_/
+#       isVariantSlot; a bare `vb6_ComCall(...)` (returning VARIANT*) slipped through and was
+#       passed to vb6_ComSetRef's `void* objRef` slot. The RTL host branch then treated the
+#       VARIANT* as an IDispatch* (winObj.pdispVal=(IDispatch*)objRef) -> picFromVar read vt=0x0009
+#       as vtable -> QI at [0x9] -> AV (read faultAddr=0x9). The general Set path already unwrapped
+#       via comObjectRefFromCallExpr at cgen_setlet_set_prop.inc:897; the isComMarker_ branch is
+#       now symmetric — same helper applied before the emit.
+# Locks: UC emits vb6_ComCallObject(...) (not vb6_ComCall(...)) for the Set-ref RHS + the project
+# links + B802.exe exits cleanly (Form_Load `Unload Me`). Blade 386 (3) also covers the follow-up
+# ObjPtr(Me) crash on the demo's own LaVolpe/Paul_Caton self-subclasser (zAddressOf first field),
+# addressed via vb6_ObjPtr's UC-only safe-scan stub in src/rtl/core/vb6rtl/vb6rtl_compat.c.
+Test-CodegenNote "uc_dyn_add_setref_unwrap" @("$Tests\b802_uc_dyn_add_mouseicon\B802.vbp") @(
+    'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCallObject(',
+    'vb6_UC_ControlsAdd(', 'vb6_CreateControl(') @(
+    'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCall(')
+Test-VbpBuild "b802_uc_dyn_add_mouseicon_x86" "$Tests\b802_uc_dyn_add_mouseicon\B802.vbp" -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
