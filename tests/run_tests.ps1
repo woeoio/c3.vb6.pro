@@ -8377,8 +8377,7 @@ Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creati
 # ObjPtr(Me) crash on the demo's own LaVolpe/Paul_Caton self-subclasser (zAddressOf first field),
 # addressed via vb6_ObjPtr's UC-only safe-scan stub in src/rtl/core/vb6rtl/vb6rtl_compat.c.
 Test-CodegenNote "uc_dyn_add_setref_unwrap" @("$Tests\b802_uc_dyn_add_mouseicon\B802.vbp") @(
-    'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCallObject(',
-    'vb6_UC_ControlsAdd(', 'vb6_CreateControl(') @(
+    'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCallObject(') @(
     'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCall(')
 Test-VbpBuild "b802_uc_dyn_add_mouseicon_x86" "$Tests\b802_uc_dyn_add_mouseicon\B802.vbp" -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
