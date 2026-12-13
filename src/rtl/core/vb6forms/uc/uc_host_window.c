@@ -657,6 +657,10 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_MEASUREITEM:
             break;
         case WM_COMMAND:
+            /* 账 #305 第391刀: 下拉镜像的 combo 自然 undrop → CBN_CLOSEUP 收我们的弹窗。
+             * 只做收起, **不吞消息** —— 紧接着仍按原逻辑上抛给窗体, VB6 UC 自己的 combo 事件照跑。 */
+            vb6_UC_ComboPopupCloseUp391((void*)hwnd, msg, (unsigned)wParam, (void*)lParam);
+            /* fall through */
         case WM_NOTIFY: {
             HWND parent = GetParent(hwnd);
             if (parent) return SendMessageW(parent, msg, wParam, lParam);

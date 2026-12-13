@@ -51,6 +51,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #endif
@@ -107,10 +108,15 @@ static vb6_ComboPopup389 g_popup389;
  * WM_MEASUREITEM / WM_DRAWITEM 只发给**直接父窗口**, 挂在桌面上的话没人画。 */
 static HWND g_popupHost390 = NULL;
 static int  g_restoring390 = 0;
+static DWORD g_armUntil391 = 0;   /* 第391刀: SetCapture 后这段时间内吃掉宿主收到的"补发/自身"down, 不误收 */
+static HHOOK g_mouseHook391 = NULL;   /* 第391刀: 弹窗开着时装线程 WH_MOUSE 钩做"点别处收起" (比 host capture 稳) */
 
 #define VB6_ITEM_HEIGHT_390 16
 
 static void vb6_uc_popupHide389(void);
+static void vb6_uc_popupClear389(int closeCombo);
+static void vb6_uc_installMouseHook391(void);
+static void vb6_uc_uninstallMouseHook391(void);
 static LRESULT CALLBACK vb6_uc_mirrorHide388(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 static LRESULT CALLBACK vb6_uc_owner389(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 static LRESULT CALLBACK vb6_uc_comboLBox389(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
@@ -179,6 +185,53 @@ static LRESULT CALLBACK vb6_uc_popupHostProc390(HWND h, UINT m, WPARAM w, LPARAM
     case WM_MOUSEACTIVATE:
         /* 点弹窗**不许**把主窗体顶掉 (顶掉就会走 WM_ACTIVATE(WA_INACTIVE) 收起)。 */
         return MA_NOACTIVATE;
+    case WM_LBUTTONDOWN:
+    case WM_NCLBUTTONDOWN: {
+        /* 第391刀: 弹窗开着时宿主持 capture。只有"新的一次按下"落在宿主外才收起;
+         * **抬起永不收起** —— 开下拉那一击的 mouse-up 仍落在箭头(宿主上方,宿主外),
+         * 若按 up 判会把刚开的弹窗立刻关掉。 */
+        HWND mirror = g_popup389.mirror;
+        if (!mirror || !IsWindow(mirror)) break;
+        RECT hr; GetClientRect(h, &hr);
+        int cx = (int)(short)LOWORD(l), cy = (int)(short)HIWORD(l);
+        int inside = (m != WM_NCLBUTTONDOWN) && cx >= 0 && cy >= 0 && cx < hr.right && cy < hr.bottom;
+        if (inside) {
+            SendMessageW(mirror, m, w, MAKELPARAM((short)cx, (short)cy));
+        } else if (GetTickCount() < g_armUntil391) {
+            /* 刚 SetCapture 的一小段窗口内, 系统可能给宿主补发 down (按钮还按着时),
+             * 或这一击本身就是"开下拉"那一击的余波 —— 一律吃掉, 不收。 */
+            
+            return 0;
+        } else {
+            
+            if (GetCapture() == h) ReleaseCapture();
+            vb6_uc_popupClear389(0);
+        }
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        HWND mirror = g_popup389.mirror;
+        if (mirror && IsWindow(mirror)) {
+            RECT hr; GetClientRect(h, &hr);
+            int cx = (int)(short)LOWORD(l), cy = (int)(short)HIWORD(l);
+            if (cx >= 0 && cy >= 0 && cx < hr.right && cy < hr.bottom)
+                SendMessageW(mirror, m, w, MAKELPARAM((short)cx, (short)cy));
+        }
+        return 0;   /* 关键: up 不收起 (见上) */
+    }
+    case WM_MOUSEMOVE: {
+        HWND mirror = g_popup389.mirror;
+        if (mirror && IsWindow(mirror) && (w & MK_LBUTTON)) {
+            RECT hr; GetClientRect(h, &hr);
+            int cx = (int)(short)LOWORD(l), cy = (int)(short)HIWORD(l);
+            if (cx >= 0 && cy >= 0 && cx < hr.right && cy < hr.bottom)
+                SendMessageW(mirror, m, w, MAKELPARAM((short)cx, (short)cy));
+        }
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        /* 我们自己 ReleaseCapture (收起时) 会送到这里, 忽略; 被别人抢走 = 该关。 */
+        break;
     case WM_ERASEBKGND:
         return 1;   /* listbox 铺满客户区, 自己擦 */
     case WM_NCDESTROY:
@@ -229,23 +282,26 @@ static void vb6_uc_relayMouse390(HWND from, HWND to, UINT m, WPARAM w, LPARAM l)
     SendMessageW(to, m, w, MAKELPARAM((short)pt.x, (short)pt.y));
 }
 
-/* 清状态 + 收起。closeCombo: 是否给 native combo 发 CB_SHOWDROPDOWN(FALSE)。
- * 开新下拉时用 0 (combo 正处在"已展开", 发 FALSE 会把刚开的那次关掉);
- * 用户点走 / 切窗口 / 最小化时用 1 (把 combo 的内部状态复位, 否则下次点箭头是"关")。 */
+/* 收起: 只藏我们的 mirror/host + 摘 owner subclass。**不**再 CB_SHOWDROPDOWN 复位 combo ——
+ * 账 #305 第391刀: native list 保持"已显示但 0×1", combo 的 dropped/capture 生命周期完全交给
+ * Win32 自己: 点别处 / 再点箭头 → combo 自然 undrop 并给 parent 发 CBN_CLOSEUP → 由
+ * vb6_UC_ComboPopupCloseUp391 收 our mirror。我们自伤 (SW_HIDE list / re-capture / 强发
+ * CB_SHOWDROPDOWN) 才是"二次展不开"的根源。closeCombo 参数保留兼容调用点, 已忽略。 */
 static void vb6_uc_popupClear389(int closeCombo) {
     HWND m  = g_popup389.mirror;
     HWND c  = g_popup389.combo;
     HWND ow = g_popup389.owner;
+    (void)closeCombo;
+    
     if (!m && !c && !ow) return;
+    vb6_uc_uninstallMouseHook391();   /* 第391刀: 收起即摘 WH_MOUSE 钩 */
     memset(&g_popup389, 0, sizeof(g_popup389));   /* 先清: 下面 SendMessage 会重入 */
-    if (closeCombo && c && IsWindow(c)) {
-        SendMessageW(c, CB_SHOWDROPDOWN, (WPARAM)FALSE, 0);
-    }
     if (m && IsWindow(m)) {
         if (GetCapture() == m) ReleaseCapture();
         ShowWindow(m, SW_HIDE);
     }
     if (g_popupHost390 && IsWindow(g_popupHost390)) {
+        if (GetCapture() == g_popupHost390) ReleaseCapture();   /* 第391刀: 收 host 的 capture */
         ShowWindow(g_popupHost390, SW_HIDE);
     }
     if (ow && IsWindow(ow) && g_removeWindowSubclass388) {
@@ -268,6 +324,56 @@ int vb6_UC_ComboPopupOwnerDraw390(void* ucHost, unsigned msg, void* lparam) {
     return 1;
 }
 
+/* 账 #305 第391刀: combo 自然 undrop (点别处 / 再点箭头 / 选完) 会给它的 parent (UC 宿主) 发
+ * WM_COMMAND + CBN_CLOSEUP, lParam = combo HWND。这是"列表已关"的唯一权威信号 —— 由 UC 宿主
+ * 在 WM_COMMAND 派发到窗体表之前先问一句: 这枚 combo 是不是正在弹我们那个下拉? 是就把我们的
+ * mirror/宿主收起 (不再依赖 ComboLBox 的 capture 时序, 所以重开永远干净)。返回 1 表示已认领
+ * (调用方仍可继续正常上抛给 VB6 UC 自己的事件处理)。 */
+int vb6_UC_ComboPopupCloseUp391(void* ucHost, unsigned msg, unsigned wparam, void* lparam) {
+    (void)ucHost;
+    if (msg != WM_COMMAND) return 0;
+    if (HIWORD(wparam) != CBN_CLOSEUP) return 0;
+    HWND combo = (HWND)lparam;
+    if (g_popup389.combo && combo == g_popup389.combo) {
+        
+        vb6_uc_popupClear389(0);
+        return 1;
+    }
+    return 0;
+}
+
+/* 第391刀: 弹窗开着时装线程级 WH_MOUSE 钩做"点别处收起"。比 host SetCapture 稳 —— 用户点表单上
+ * 别的控件时, 那控件/focus 变化会悄悄弄丢 host 的 capture, 导致 host 收不到那条 down (用户读数:
+ * "点别处列表不收")。WH_MOUSE(线程) 在本线程每条鼠标消息派发前都进来, 与焦点/capture 无关:
+ * 落点不在弹窗宿主矩形内 (mirror 铺满宿主) → 收起 + 摘钩。返回 CallNextHookEx 让点击照常送到
+ * 底下控件 (与真 combo 一致: 点别处 = 关下拉 + 那一下照常生效)。 */
+static LRESULT CALLBACK vb6_uc_mouseHook391(int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION && g_popup389.mirror && g_popupHost390) {
+        UINT mm = (UINT)w;
+        if (mm == WM_LBUTTONDOWN || mm == WM_RBUTTONDOWN || mm == WM_MBUTTONDOWN ||
+            mm == WM_NCLBUTTONDOWN || mm == WM_NCRBUTTONDOWN || mm == WM_NCMBUTTONDOWN ||
+            mm == WM_LBUTTONDBLCLK || mm == WM_NCLBUTTONDBLCLK) {
+            MSLLHOOKSTRUCT* mh = (MSLLHOOKSTRUCT*)l;
+            RECT hr;
+            if (mh && GetWindowRect(g_popupHost390, &hr)) {
+                if (!PtInRect(&hr, mh->pt)) {
+                    vb6_uc_popupHide389();
+                }
+            }
+        }
+    }
+    return CallNextHookEx(g_mouseHook391, code, w, l);
+}
+
+static void vb6_uc_installMouseHook391(void) {
+    if (g_mouseHook391) return;
+    g_mouseHook391 = SetWindowsHookExW(WH_MOUSE, vb6_uc_mouseHook391,
+                                       GetModuleHandleW(NULL), GetCurrentThreadId());
+}
+static void vb6_uc_uninstallMouseHook391(void) {
+    if (g_mouseHook391) { UnhookWindowsHookEx(g_mouseHook391); g_mouseHook391 = NULL; }
+}
+
 /* 弹出: 定位 + 显示 + 装两条收起通道。mirror 挂到自己的弹窗宿主下面 (第390刀)。 */
 static void vb6_uc_popupShow389(HWND mirror, HWND combo, HWND nativeList) {
     RECT r;
@@ -276,7 +382,8 @@ static void vb6_uc_popupShow389(HWND mirror, HWND combo, HWND nativeList) {
 
     /* WM_CTLCOLORLISTBOX 在列表重绘时会再来一次; 同一枚 mirror 已经在弹就直接返回,
      * 免得 Clear+Show 抖一下。 */
-    if (g_popup389.mirror == mirror && IsWindowVisible(mirror)) return;
+    
+    if (g_popup389.mirror == mirror && IsWindowVisible(mirror)) {  return; }
 
     vb6_uc_popupClear389(0);      /* 收上一枚, 但不动当前 combo 的展开状态 */
 
@@ -298,8 +405,21 @@ static void vb6_uc_popupShow389(HWND mirror, HWND combo, HWND nativeList) {
     if (GetParent(mirror) != host) {
         SetParent(mirror, host);
     }
+    /* ⚠ 账 #305 第391刀: 必须**先**落 g_popup389 状态再 ShowWindow/UpdateWindow。
+     * 否则下面强制重画同步触发的首帧 WM_DRAWITEM, 经 UC 宿主 → vb6_UC_ComboPopupOwnerDraw390
+     * 时判据 `dis->hwndItem != g_popup389.mirror` 因 mirror 刚被上面 popupClear389(0) 清成
+     * NULL 而**丢掉首帧** → "点开是空白、滚动一下才显示" (用户读数)。 */
+    g_popup389.mirror = mirror;
+    g_popup389.combo = combo;
+    g_popup389.nativeList = nativeList;
+
     MoveWindow(mirror, 0, 0, wpx, hpx, TRUE);
     ShowWindow(mirror, SW_SHOW);
+    /* 账 #305 第391刀 (第390刀遗留的"关闭后再次点展开不了"): 宿主窗口上一轮收起只做了
+     * ShowWindow(SW_HIDE), 重开时必须显式再 SW_SHOW 一次; 单靠下面 SetWindowPos 的
+     * SWP_SHOWWINDOW 在某些时序下 (宿主仍是 WS_VISIBLE 被系统记为不可见 / owned popup 刚被
+     * 关掉) 不生效 → 列表弹不出来。先 SW_SHOW 宿主再 SetWindowPos 定位, 稳。 */
+    ShowWindow(host, SW_SHOW);
     SetWindowPos(host, HWND_TOPMOST, r.left, r.bottom, wpx, hpx,
                  SWP_SHOWWINDOW | SWP_NOACTIVATE);
     /* 换过父窗口之后必须强制重画一次: 第一次 WM_DRAWITEM 可能还在旧父 (UC 宿主) 名下
@@ -307,9 +427,8 @@ static void vb6_uc_popupShow389(HWND mirror, HWND combo, HWND nativeList) {
     InvalidateRect(mirror, NULL, TRUE);
     UpdateWindow(mirror);
 
-    g_popup389.mirror = mirror;
-    g_popup389.combo = combo;
-    g_popup389.nativeList = nativeList;
+    /* 第391刀: 弹开后装 WH_MOUSE 线程钩做"点别处收起" (比 host capture 可靠)。 */
+    vb6_uc_installMouseHook391();
 
     /* 通道 A: native ComboLBox 才是 capture 主人 —— 用户点别处时消息全到它那里。 */
     if (nativeList && IsWindow(nativeList) && g_setWindowSubclass388 &&
@@ -373,84 +492,70 @@ static LRESULT CALLBACK vb6_uc_comboLBox389(HWND h, UINT m, WPARAM w, LPARAM l,
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN: {
-        if (g_popup389.mirror) {
+        if (!g_popup389.mirror) break;
+        {
+            /* ⚠ 账 #305 第391刀 (combo 自绘下拉最稳的收法): ComboLBox 才是 capture 主人
+             * (combo 下拉时自己 SetCapture 给它), 所以弹窗开着时的鼠标消息先到这里。判据只有一条:
+             * 点落在我们的 mirror 矩形内 → 转给 mirror 处理条目交互; 落在 mirror 外 → **原样放行给
+             * ComboLBox 的默认过程**, 让 Win32 combo 走它自己的"点到列表外 = undrop"逻辑, 它会发
+             * CBN_CLOSEUP 给 parent, 由 vb6_UC_ComboPopupCloseUp391 收 our mirror。
+             * 老代码在这里自己 popupHide389 + SetCapture 抢回 capture + CB_SHOWDROPDOWN 强复位,
+             * 把 combo 的 dropped/capture 状态机搞乱 → 二次展不开 (用户读数)。全部交给 combo。 */
             POINT pt;
             RECT rc;
             pt.x = (int)(short)LOWORD(l);
             pt.y = (int)(short)HIWORD(l);
             ClientToScreen(h, &pt);
             GetWindowRect(g_popup389.mirror, &rc);
-            if (!PtInRect(&rc, pt)) {
-                vb6_uc_popupHide389();
+            if (PtInRect(&rc, pt)) {
+                vb6_uc_relayMouse390(h, g_popup389.mirror, m, w, l);
                 return 0;
             }
-            vb6_uc_relayMouse390(h, g_popup389.mirror, m, w, l);
-            return 0;
         }
         break;
     }
     case WM_MOUSEMOVE:
-        if (g_popup389.mirror) {
-            if (w & MK_LBUTTON) vb6_uc_relayMouse390(h, g_popup389.mirror, m, w, l);
-            return 0;
+        if (g_popup389.mirror && (w & MK_LBUTTON)) {
+            POINT pt; RECT rc;
+            pt.x = (int)(short)LOWORD(l); pt.y = (int)(short)HIWORD(l);
+            ClientToScreen(h, &pt); GetWindowRect(g_popup389.mirror, &rc);
+            if (PtInRect(&rc, pt)) { vb6_uc_relayMouse390(h, g_popup389.mirror, m, w, l); return 0; }
         }
         break;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
     case WM_MBUTTONUP:
         if (g_popup389.mirror) {
-            vb6_uc_relayMouse390(h, g_popup389.mirror, m, w, l);
-            return 0;
+            POINT pt; RECT rc;
+            pt.x = (int)(short)LOWORD(l); pt.y = (int)(short)HIWORD(l);
+            ClientToScreen(h, &pt); GetWindowRect(g_popup389.mirror, &rc);
+            if (PtInRect(&rc, pt)) { vb6_uc_relayMouse390(h, g_popup389.mirror, m, w, l); return 0; }
         }
         break;
     case WM_MOUSEWHEEL:
         if (g_popup389.mirror) {
-            /* wheel 的 lParam 本来就是屏幕坐标, 直接转。 */
-            SendMessageW(g_popup389.mirror, m, w, l);
-            return 0;
+            /* wheel 的 lParam 本来就是屏幕坐标, 落在 mirror 内才转, 否则放行。 */
+            POINT pt; RECT rc;
+            pt.x = (int)(short)LOWORD(l); pt.y = (int)(short)HIWORD(l);
+            GetWindowRect(g_popup389.mirror, &rc);
+            if (PtInRect(&rc, pt)) { SendMessageW(g_popup389.mirror, m, w, l); return 0; }
         }
         break;
     case WM_NCLBUTTONDOWN: {
         if (g_popup389.mirror) {
-            /* NC 消息的 lParam 是屏幕坐标; 落在 mirror 的滚动条上就按 HTVSCROLL 转过去,
-             * 落在弹窗外面就收起。 */
-            POINT pt;
-            RECT rc;
-            pt.x = (int)(short)LOWORD(l);
-            pt.y = (int)(short)HIWORD(l);
+            POINT pt; RECT rc;
+            pt.x = (int)(short)LOWORD(l); pt.y = (int)(short)HIWORD(l);
             GetWindowRect(g_popup389.mirror, &rc);
             if (PtInRect(&rc, pt)) {
                 SendMessageW(g_popup389.mirror, WM_NCLBUTTONDOWN, HTVSCROLL, l);
-            } else {
-                vb6_uc_popupHide389();
+                return 0;
             }
-            return 0;
         }
         break;
     }
     case WM_CAPTURECHANGED:
-        if (g_popup389.mirror) {
-            /* lParam = 抢走 capture 的那枚窗口。listbox 自己抓走的 (拖动选择) 不算"点了别处";
-             * ⚠ 别只看 GetCapture(): 这条消息可能在新 capture 落定**之前**就送到, 那时
-             * GetCapture() 还是 NULL —— 照它判会把"点行"当成"点别处"直接收起。 */
-            HWND gain = (HWND)l;
-            HWND cap = GetCapture();
-            if ((gain && (gain == g_popup389.mirror || IsChild(g_popup389.mirror, gain))) ||
-                (cap && (cap == g_popup389.mirror || IsChild(g_popup389.mirror, cap)))) {
-                break;
-            }
-            /* gain==NULL && cap==NULL = capture 只是被**放掉**了 (点完一行松手), 不是被别人
-             * 抢走。这时把 capture 收回来, 别收起 —— 否则点一行就把弹窗关掉。 */
-            if (!gain && !cap) {
-                if (!g_restoring390) {
-                    g_restoring390 = 1;
-                    SetCapture(h);
-                    g_restoring390 = 0;
-                }
-                break;
-            }
-            vb6_uc_popupHide389();
-        }
+        /* 交给 combo 自己: 它 undrop 时会释放 capture 并给 parent 发 CBN_CLOSEUP,
+         * 那里才是收 our mirror 的唯一权威点。这里什么都不做 (不 re-capture / 不自收)。 */
         break;
     case WM_NCDESTROY:
         if (g_popup389.nativeList == h) g_popup389.nativeList = NULL;
@@ -474,13 +579,13 @@ static LRESULT CALLBACK vb6_uc_owner389(HWND h, UINT m, WPARAM w, LPARAM l,
      * 照它收起 = "点一行就把弹窗关掉"。真正该管的是"离开本应用"(WM_ACTIVATEAPP(0))
      * 与"点了别的窗口"(capture 易主) —— 那两条都在。 */
     case WM_ACTIVATEAPP:
-        if (!w && g_popup389.owner == h) { vb6_uc_popupHide389(); }
+        if (!w && g_popup389.owner == h) {  vb6_uc_popupHide389(); }
         break;
     case WM_SIZE:
-        if (w == SIZE_MINIMIZED && g_popup389.owner == h) { vb6_uc_popupHide389(); }
+        if (w == SIZE_MINIMIZED && g_popup389.owner == h) {  vb6_uc_popupHide389(); }
         break;
     case WM_SHOWWINDOW:
-        if (!w && g_popup389.owner == h) { vb6_uc_popupHide389(); }
+        if (!w && g_popup389.owner == h) {  vb6_uc_popupHide389(); }
         break;
     case WM_NCDESTROY:
         if (g_popup389.owner == h) g_popup389.owner = NULL;
@@ -494,42 +599,69 @@ static LRESULT CALLBACK vb6_uc_owner389(HWND h, UINT m, WPARAM w, LPARAM l,
 
 /* combo 自己收到的 WM_CTLCOLORLISTBOX: lParam 是 native ComboLBox。藏起来,
  * 找同 UC 里另一枚有 items 的 LISTBOX 顶上去弹在 combo 下方。 */
+/* 找/记忆 combo 对应的 sibling mirror listbox (VB6 设计期 sibling)。首次扫描后 SetProp 固定。 */
+static HWND vb6_uc_comboMirrorWnd(HWND h, DWORD_PTR ref) {
+    HWND mirror = (HWND)GetPropW(h, L"VB6_Mirror388");
+    if (mirror && IsWindow(mirror)) return mirror;
+    mirror = NULL;
+    HWND ucHost = (HWND)ref;
+    if (!ucHost) ucHost = GetParent(h);
+    for (HWND c = GetWindow(ucHost, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+        wchar_t cls[32] = {0};
+        GetClassNameW(c, cls, 32);
+        if (_wcsicmp(cls, L"LISTBOX") == 0 || _wcsicmp(cls, L"L") == 0) {
+            if (SendMessageW(c, LB_GETCOUNT, 0, 0) > 0) { mirror = c; break; }
+        }
+    }
+    if (mirror) {
+        SetPropW(h, L"VB6_Mirror388", (HANDLE)mirror);
+        vb6_uc_loadSubclass388();
+        if (g_setWindowSubclass388) {
+            g_setWindowSubclass388(mirror, vb6_uc_mirrorHide388, VB6_POPUP_ID_MIRROR389, 0);
+        }
+    }
+    return mirror;
+}
+
+/* ⚠ 账 #305 第391刀 (二次展不开的真正修法): 不再"骑" native combo 的 dropped 状态
+ * (combo 空列表 mouse-up 命中测试判定在列表外 → 立即自 undrop + CBN_CLOSEUP → 开完秒关,
+ * 且我们 re-capture / CB_SHOWDROPDOWN 复位把 combo 状态机彻底打乱 → 再点箭头打不开)。
+ * 改为**自己接管开关**: 吞掉 combo 的 WM_(N)LBUTTONDOWN, combo 永不进入 dropped;
+ * 我们 toggle 自家 mirror 弹窗 + SetCapture(弹窗宿主) 兜"点别处"收起。
+ * CTLCOLORLISTBOX 保留作兜底 (万一 combo 仍以别的方式下拉)。 */
 static LRESULT CALLBACK vb6_uc_comboMirror388(HWND h, UINT m, WPARAM w, LPARAM l,
                                               UINT_PTR id, DWORD_PTR ref) {
     (void)id;
-    if (m == WM_CTLCOLORLISTBOX) {
-        HWND nativeList = (HWND)l;
-        if (nativeList && IsWindow(nativeList)) {
-            /* native ComboLBox 是 Win32 combo 内部持有的窗口, 不是 VB6 控件, 直接
-             * MoveWindow+ShowWindow 收口不涉及 vb6_ControlMove 语义。 */
-            MoveWindow(nativeList, 0, 0, 0, 1, TRUE);
-            ShowWindow(nativeList, SW_HIDE);
+    if (m == WM_LBUTTONDOWN || m == WM_NCLBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_NCRBUTTONDOWN) {
+        if (g_popup389.combo == h) {
+            /* 已开 → 再点箭头/输入区 = 关。第391刀核心: **不碰 combo 的 dropped/capture 状态机**
+             * (老代码 SW_HIDE native list + re-capture ComboLBox + CB_SHOWDROPDOWN 复位, 把后续
+             * 箭头点击全吞进隐藏窗 → 二次展不开)。吞掉 combo 这一击 + 自己管开合: combo 永不进
+             * dropped ⇒ 每次点箭头都是干净 toggle, 二次三次都能开。收起时释放 host capture。 */
+            
+            if (g_popup389.mirror && GetParent(g_popup389.mirror) &&
+                GetCapture() == GetParent(g_popup389.mirror)) ReleaseCapture();
+            vb6_uc_popupClear389(0);
+            return 0;
         }
-        /* mirror 记忆: 首次找 UC sibling 后 SetProp 到 combo, 之后直接 GetProp。
-         * VB6 设计期 sibling 就是设计意图, 一次扫描固定。 */
-        HWND mirror = (HWND)GetPropW(h, L"VB6_Mirror388");
-        if (!mirror || !IsWindow(mirror)) {
-            mirror = NULL;
-            HWND ucHost = (HWND)ref;
-            if (!ucHost) ucHost = GetParent(h);
-            for (HWND c = GetWindow(ucHost, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
-                wchar_t cls[32] = {0};
-                GetClassNameW(c, cls, 32);
-                if (_wcsicmp(cls, L"LISTBOX") == 0 || _wcsicmp(cls, L"L") == 0) {
-                    if (SendMessageW(c, LB_GETCOUNT, 0, 0) > 0) { mirror = c; break; }
-                }
-            }
-            if (mirror) {
-                SetPropW(h, L"VB6_Mirror388", (HANDLE)mirror);
-                vb6_uc_loadSubclass388();
-                if (g_setWindowSubclass388) {
-                    g_setWindowSubclass388(mirror, vb6_uc_mirrorHide388, VB6_POPUP_ID_MIRROR389, 0);
-                }
-            }
-        }
+        HWND mirror = vb6_uc_comboMirrorWnd(h, ref);
+        
         if (mirror) {
-            vb6_uc_popupShow389(mirror, h, nativeList);
+            vb6_uc_popupShow389(mirror, h, NULL);
+            /* host 抓 capture → 点别处收 (click-away); 用一小段 arm 窗口吃掉"开下拉这一击"的
+             * 补发/余波 down, 避免刚弹就自杀 (第391刀二次展不开的另一半)。 */
+            HWND host = g_popup389.mirror ? GetParent(g_popup389.mirror) : NULL;
+            if (host && IsWindow(host)) {
+                g_armUntil391 = GetTickCount() + 300;
+                SetCapture(host);
+            }
         }
+        return 0;   /* 吞掉, combo 不 drop */
+    }
+    if (m == WM_CTLCOLORLISTBOX) {
+        HWND mirror = vb6_uc_comboMirrorWnd(h, ref);
+        if (mirror && g_popup389.combo != h) vb6_uc_popupShow389(mirror, h, (HWND)l);
+        return g_defSubclassProc388 ? g_defSubclassProc388(h, m, w, l) : DefWindowProcW(h, m, w, l);
     }
     if (g_defSubclassProc388) return g_defSubclassProc388(h, m, w, l);
     return DefWindowProcW(h, m, w, l);

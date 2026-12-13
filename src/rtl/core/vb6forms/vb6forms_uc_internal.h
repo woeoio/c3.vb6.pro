@@ -387,6 +387,8 @@ void vb6_UC_AttachComboMirror388(void* comboHwnd, void* ucHost);
 /* 账 #305 第390刀: owner-draw 勾选框。LBS_OWNERDRAWFIXED 的 WM_DRAWITEM 仍落在 UC 宿主,
  * 这条入口让宿主先问一句"是不是下拉弹窗那枚列表", 是就转给弹窗宿主画 (返回 1 = 已认领)。 */
 int vb6_UC_ComboPopupOwnerDraw390(void* ucHost, unsigned msg, void* lparam);
+/* 账 #305 第391刀: combo 自然 undrop 的 CBN_CLOSEUP 收起下拉镜像 (UC 宿主 WM_COMMAND 里调)。 */
+int vb6_UC_ComboPopupCloseUp391(void* ucHost, unsigned msg, unsigned wparam, void* lparam);
 int32_t vb6_UC_ControlsRemove(void* coll, void* obj, const wchar_t* name);
 
 // --- 变体工具（uc_hostmodel.c 定义，uc_collection.c 依赖 setVariantEmpty）---
