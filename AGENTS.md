@@ -18,6 +18,18 @@
 - 纯文档提交（只改 `ai/` 等说明性文件、对编译器产物零影响）推送时在提交信息里带 `[skip ci]`，不跑 GA。
 - 动了编译器源码 / 夹具 / `emit-manifest.expected.txt` 的提交照旧跑，且**先推代码提交**、等 CI 起来再推文档提交——否则后一条的 `[skip ci]` 会让整次推送都不跑。
 
+## WinAPI DI 补桩约定（必须同时兼容 32/64 位）
+
+给 VB6 `Declare ... Lib "x"` 补 `vb6_di_*` 导入桩（`src/rtl/core/di/*_stubs.c`）时：
+
+- **签名要 x86 与 x64 都成立，不能按单一架构的字节宽写死。** 判据是**逐字对齐 C3 为该 Declare 实际生成的原型**（`--emit-c`/`--keep-for-debug` 看 `*.h` 里那条 `extern <ret> __stdcall vb6_di_<name>(...)`），而不是凭记忆套类型。
+- **不要依赖已作废的 Fix 081e "Declare 里 `ByVal As Long` / `As Long` 自动加宽为 `intptr_t`"约定**（它违反 VBA/TwinBASIC：`Long` 恒 32 位，句柄/指针的 64 位完整性应由源码显式 `As LongPtr` 获得）。当前 C3 对 `ByVal Long` 形参发 `int32_t`；只有显式 `LongPtr`/`LongLong` 才是 `intptr_t`/`int64_t`。返回值宽度按真实 API（句柄类返回 `intptr_t`，纯 32 位错误码/数值按语义处理）。
+- **转发体用 MSDN 原型做函数指针 cast**，保证被调 API 的真实形参/返回宽度正确（如 `SetWindowsHookExA` → `(int, HOOKPROC, HINSTANCE, DWORD)` 返回 `HHOOK`）。
+- **落点**：生成器（`scripts/gen_di_stubs.ps1`）从 canonical 全量语料 session 的头冻结族文件 `vb6_di_<family>_stubs.c`；build-gated / 未进那次 session 的桩要补到手写档 `vb6_di_stubs.c`（生成器跳过它，不重复不覆盖）。补完跑 `pwsh scripts/check_di_stubs.ps1 -Update` 把新符号收进 `scripts/di_stubs_manifest.txt` 基线（`check_di_stubs` 是 `[STATIC]` 门）。
+- **锁**：链接期才暴露的缺口（LNK2019/LNK1120）用 `Test-VbpBuild` 夹具锁（编译+链接、不运行），别只用 `Test-CodegenNote`（那只看发码，看不见链接失败）。
+- 若日后要改 C3 的 Declare→C 加宽映射本身（全语料级），单开一刀并全量 bless + 逐个 build 门验。
+
+
 ## 脚本约定
 
 - **所有 PowerShell 脚本（`scripts/*.ps1`、CI 与本地调用的 .ps1）必须同时兼容 Windows PowerShell 5.1 与 pwsh 7。** CI 的 `check_ps51_joinpath` 门用 5.1 解析器扫每一份 .ps1；5.1 编不过 = Tests (compile #1) 直接红。
