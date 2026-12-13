@@ -739,6 +739,11 @@
 197 RCDATA "../rtl/core/di/gdiplus/vb6_di_gdiplus_path_stubs.c"
 205 RCDATA "../rtl/core/di/vb6_di_unknown_stubs.c"
 
+// 账 #305 第388刀: VB.ComboBox 自绘下拉镜像 subclass (Controls.Add 出的原生 combo
+// 拦 WM_CTLCOLORLISTBOX → 藏 ComboLBox → 弹 sibling LISTBOX 到桌面)。独立文件避开
+// check_com_latebind_guard R17 的 uc_controls.c 摆位收口约束。
+248 RCDATA "../rtl/core/vb6forms/uc/uc_combo_mirror388.c"
+
 /* objprop bridge re-embed */
 
 /* objprop bridge + timer/formload re-embed 1790903170 */

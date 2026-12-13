@@ -112,6 +112,9 @@ static void addFormsSources(MsvcDriverOptions& opts, const std::string& rtlDir) 
     opts.sourceFiles.push_back(rtlDir + "/uc_debug.c");
     // Fix 120-141 移植 (2026-09-20): PropertyBag (IDispatch) 编译单元
     opts.sourceFiles.push_back(rtlDir + "/uc_propbag.c");
+    // 账 #305 第388刀: VB.ComboBox 自绘下拉镜像 (Controls.Add 出的原生 combo 拦
+    // WM_CTLCOLORLISTBOX → 藏 ComboLBox → 弹 sibling LISTBOX 到桌面)
+    opts.sourceFiles.push_back(rtlDir + "/uc_combo_mirror388.c");
     // Fix 148: OCX 真宿主 (免注册 LoadLibrary + DllGetClassObject) —— NewTab 等第三方 32 位 OCX
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_axcontainer.c");
 }

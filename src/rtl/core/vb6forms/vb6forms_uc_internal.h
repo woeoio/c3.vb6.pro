@@ -375,6 +375,15 @@ void* vb6_UC_ControlsOwnHwnd(void* coll);
 void* vb6_UC_ControlsItemObj(void* coll, int32_t index);
 void* vb6_UC_ControlsItemObjByName(void* coll, const wchar_t* name);
 void* vb6_UC_ControlsAdd(void* coll, const wchar_t* progId, const wchar_t* name);
+
+/* 账 #305 第388刀 (VB.ComboBox 自绘下拉镜像): 给 Controls.Add("VB.ComboBox",...)
+ * 建出来的原生 combo 装一条 comctl32 subclass, 拦 native combo 的
+ * WM_CTLCOLORLISTBOX → 藏 native ComboLBox → 在同 UC parent 下找一枚有 items 的
+ * LISTBOX sibling (VB6 CheckBoxCombo 类 UC 的设计意图) → SetParent 到桌面 +
+ * SetWindowPos HWND_TOPMOST 弹在 combo 下方 + SetFocus, 焦点丢失 SW_HIDE。
+ * 独立文件 uc_combo_mirror388.c (避开 check_com_latebind_guard R17 关于 uc_controls.c
+ * 的 vb6_ControlMove 唯一收口约束, 本刀动的是原生 ComboLBox 与 top-level 弹窗)。 */
+void vb6_UC_AttachComboMirror388(void* comboHwnd, void* ucHost);
 int32_t vb6_UC_ControlsRemove(void* coll, void* obj, const wchar_t* name);
 
 // --- 变体工具（uc_hostmodel.c 定义，uc_collection.c 依赖 setVariantEmpty）---

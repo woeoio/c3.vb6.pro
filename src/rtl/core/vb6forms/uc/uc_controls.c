@@ -374,6 +374,13 @@ void* vb6_UC_ControlsAdd(void* coll, const wchar_t* progId, const wchar_t* name)
                 /* 名字尾段 ("VB.ComboBox" → "ComboBox") 与 ho 表 typeName 一致,
                    vb6_HostObj_Register 内已 strrchr 剥点。 */
                 vb6_HostObj_Register(hw, nameU8, progU8, /*isForm=*/0, /*index=*/-1);
+                /* 账 #305 第388刀: VB.ComboBox 装"自绘下拉镜像"子类, 让 CheckBoxCombo
+                   一类 UC 点 native combo 时能看到 sibling ListBox 的 items 弹出来。
+                   实现拆到 uc_combo_mirror388.c 避开 R17 uc_controls.c 摆位收口。
+                   其它 VB.* 类型不动。 */
+                if (!_wcsicmp(tail, L"ComboBox")) {
+                    vb6_UC_AttachComboMirror388(hw, parent);
+                }
                 return hw;
             }
             return NULL;

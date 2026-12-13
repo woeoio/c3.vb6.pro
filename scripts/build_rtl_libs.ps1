@@ -37,7 +37,7 @@ $rtlSrcs = @(
   'vb6forms_adodc.c','vb6forms_grid.c','vb6forms_mshflexgrid.c','vb6forms_teechart.c',
   'vb6forms_draw.c','ax_site.c','ax_site_ext.c','ax_propbag.c','ax_load.c','ax_host.c',
   'uc_host.c','uc_host_window.c','uc_hostmodel.c','uc_controls.c','uc_collection.c',
-  'uc_debug.c','uc_propbag.c','vb6forms_axcontainer.c',
+  'uc_debug.c','uc_propbag.c','uc_combo_mirror388.c','vb6forms_axcontainer.c',
   'vb6rtl.c','vb6rtl_string.c','vb6rtl_format.c','vb6rtl_conv.c','vb6rtl_misc.c',
   'vb6rtl_system.c','vb6rtl_compat.c','vb6rtl_date.c','vb6rtl_array.c','vb6rtl_file.c',
   'vb6rtl_paramarray.c','vb6rtl_financial.c','vb6rtl_com.c','vb6rtl_registry.c',
