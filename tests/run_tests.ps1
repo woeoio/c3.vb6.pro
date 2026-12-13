@@ -8298,6 +8298,14 @@ Test-CodegenNote "withevents_ctrl_me_ref_shape" @("$Tests\b793_withevents_ctrl_m
 Test-CodegenNote "withevents_ctrl_com_props_shape" @("$Tests\b794_withevents_ctrl_com_props\B794.vbp") @(
     'vb6_ComSetProp(me->c4, L"OLEDragMode"', 'vb6_ComGetIntProp(me->c4, L"OLEDragMode")', 'vb6_ComCall(me->c4, L"Refresh"') @(
     'me->c4.OLEDragMode', 'vb6_SetControlText(me->c4', 'vb6_hwnd_c4')
+# b795 (账 #305 第379刀): a UserControl body's BARE `ActiveControl` (implicit Me.ActiveControl,
+# the focused child control) must fold to the focused-control accessor vb6_Screen_ActiveControl()
+# -- not the old undeclared bare token (`== ActiveControl` -> C2065). Qualified
+# `Form.Parent.ActiveControl` (VBFlexGridDemo/ComCtlsDemo VisualStyles.bas) is a member path and
+# is intentionally unaffected. Locks the bare-identifier fold shape (pointer comparison for Is).
+Test-CodegenNote "activecontrol_bare_fold_shape" @("$Tests\b795_activecontrol_bare\B795.vbp") @(
+    'vb6_hwnd_Text1 == vb6_Screen_ActiveControl()') @(
+    '== ActiveControl')
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

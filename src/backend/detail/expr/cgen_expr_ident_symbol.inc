@@ -46,6 +46,21 @@
         }
     }
 
+    // 账 #305 第379刀: 类模块/UserControl/Form 里裸 `ActiveControl` —— VB6 隐式
+    // `Me.ActiveControl` = 当前持焦点的子控件。与上方 MDIForm 裸 ActiveForm 同一族
+    // "隐式自属性"，但它既不是声明变量 (foundSym 空)、也不走 UserControl.<成员> 那条
+    // hostPseudo (裸名没有对象限定)，此前落到未声明标识符兜底发全裸 `ActiveControl`
+    // → C2065 (CheckBoxCombo demo `If Not cmbComboCheckBox Is ActiveControl Then` ×3)。
+    // 折叠到既有焦点控件访问器 vb6_Screen_ActiveControl() (返回 void* = HWND)，与限定
+    // 成员档 cgen_expr_member_form_builtin "activecontrol" 同一权威来源；此处留指针型
+    // (HWND) 而非 int 转型版，因为该形在 `Is`→`==` 里与控件句柄作指针比较。仅当未声明
+    // 且非局部变量遮蔽时折叠，避免误伤同名局部/参数。
+    if (!foundSym && (isClassModule_ || isFormModule_) && lower == "activecontrol"
+        && !knownLocalVars_.count(lower)) {
+        lastExpr_ = "vb6_Screen_ActiveControl()";
+        return;
+    }
+
     // Fix <vbeclipse> rev27: `Dim X As New <窗体名>` 的自动实例化守卫由
     // cgen_localdecl.cpp 在**声明处**发出 (VB6 语义 = 声明即构造)。这里**不要**再发 ——
     // 窗体变量在符号表里是普通 Variable, 引用多走 MemberAccess 路径, 在此发守卫
