@@ -8380,6 +8380,17 @@ Test-CodegenNote "uc_dyn_add_setref_unwrap" @("$Tests\b802_uc_dyn_add_mouseicon\
     'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCallObject(') @(
     'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCall(')
 Test-VbpBuild "b802_uc_dyn_add_mouseicon_x86" "$Tests\b802_uc_dyn_add_mouseicon\B802.vbp" -Arch "x86"
+# b803 (blade 387, ledger 305-387): `Sub TakeLB(ByVal b As ListBox)` caller must
+# pass the control object reference (HWND via vb6_hwnd_List1), NOT the default
+# property .Text BSTR. VB6 rule: an `As <standard control class>` parameter is
+# an object slot. Semantic layer still folds `As ListBox` to Vb6Type::Variant
+# (its vb6BuiltinObjTypes set only lists Control/Form/IPicture/...), so the cgen
+# caller-arg suppression check adds a parallel name-shape recognition against
+# the standard control class list (mirrors cgen_base.cpp:controlTypeFromName).
+Test-CodegenNote "stdctrl_class_param_obj_slot_shape" @("$Tests\b803_stdctrl_class_param\B803.vbp") @(
+    'vb6_TakeLB(vb6_hwnd_List1);') @(
+    'vb6_TakeLB(vb6_GetControlText(vb6_hwnd_List1)')
+Test-VbpBuild "b803_stdctrl_class_param_x86" "$Tests\b803_stdctrl_class_param\B803.vbp" -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

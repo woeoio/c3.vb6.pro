@@ -57,9 +57,30 @@
                 static_cast<IdentifierExpr&>(*node.positional[i]).name);
             if (knownFormModuleNames_.count(formArg2113)) suppressDefaultProp_ = true;
         }
-        if (i < calleeParams.size()
-            && static_cast<Vb6Type>(static_cast<uint16_t>(calleeParams[i].type)
+        // 账 #305 第三百八十七刀: 形参是**标准控件类** (`As ListBox`/`As ComboBox`/…)
+        // 与 `As Object` 同档对象槽 —— VB6 `Sub SetScroll(ByVal lBx As ListBox)` +
+        // `Call SetScroll(lstListCheckBox)` 交出的是控件对象引用 (callee 里 `lBx.hWnd`
+        // 有主人), 不是默认属性 (.Text 的 BSTR)。语义层 `As ListBox` 未收进
+        // vb6BuiltinObjTypes (semantic_analyzer_typeref.cpp:70 只列 Control/Form/
+        // IPicture/…), 折成 Vb6Type::Variant → 原来那条 `== Object` 判据挡不住 →
+        // 实参被解成 `vb6_GetControlText(vb6_hwnd_lstListCheckBox)` 塞进 void* 形参,
+        // callee 里 `lBx.hWnd` 打到 BSTR 指针上, 宿主模型既不认窗口也不认 host
+        // → trace 满屏 `ComGetProp "hWnd" not found` (CheckBoxCombo demo b803 一路)。
+        // 判据在此处补一条: calleeParams[i].typeRefName 落在标准控件类名集合
+        // (对齐 cgen_base.cpp:controlTypeFromName 那张表; 本 .inc 是函数体片段、
+        // 无处放 forward decl, 故本地内联一份、名单一致)。语义层那张表刻意不动:
+        // 扩 vb6BuiltinObjTypes 会连带 mapTypeRef/resolveTypeRef 全线, 有遮蔽
+        // 同名工程类的风险; 本判据只在 caller 实参发射一处生效, 面最小。
+        static const std::unordered_set<std::string> kStdCtrlClassLower387 = {
+            "commandbutton","textbox","label","checkbox","optionbutton",
+            "listbox","combobox","hscrollbar","vscrollbar","frame","timer",
+            "picturebox","image","updown"
+        };
+        const bool paramObjLike387 = i < calleeParams.size() && (
+            static_cast<Vb6Type>(static_cast<uint16_t>(calleeParams[i].type)
                  & ~static_cast<uint16_t>(Vb6Type::Array)) == Vb6Type::Object
+            || kStdCtrlClassLower387.count(Symbol::toLower(calleeParams[i].typeRefName)) > 0);
+        if (paramObjLike387
             && node.positional[i] && node.positional[i]->kind == ASTNodeKind::IdentifierExpr) {
             std::string idLower = Symbol::toLower(
                 static_cast<IdentifierExpr&>(*node.positional[i]).name);
