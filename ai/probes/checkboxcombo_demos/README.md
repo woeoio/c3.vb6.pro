@@ -146,3 +146,21 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 - **C2224 ×19**: `.OLEDropMode`/`.OLEDragMode` left of '.' 非结构 (控件属性类型档给成非结构, 与 353/357 OLEDraggedItem 邻近不同点)。
 - **C2440 ×10** (void*↔VARIANT / VARIANT→int), **C2198 ×6** (vb6_ChkLong/ReleaseObject/ComPackVariant 实参过少), C2106×3/C2102×2/C2039/C2064 各散点。
 逐族在位插桩 + b79x 活靶 (五步闭环)。
+
+---
+
+## 第378刀 开局调查（C2224 OLEDrop/DragMode/Font/Locked/Refresh 19 条）—— 未动产品码，待用户定修法
+
+**精确根因（ground truth，非猜）**: `Dim WithEvents cmbComboCheckBox As ComboBox` + `Set cmbComboCheckBox = Controls.Add("VB.ComboBox",...)` —— Controls.Add 返回 **IDispatch 对象**（emit: `vb6_ComCallObject(vb6_UC_Controls(), L"Add", ...)`），存进字段 `void* cmbComboCheckBox`（=`me->cmbComboCheckBox`）。成员访问分两路:
+- **识别属性**(Text/Enabled/Width/ForeColor…): `controlPropWriteFn`(cgen_util_ctrl.cpp ~1015-1530) 命中 → `vb6_SetControlText(me->cmbX, ...)` —— 把对象指针**当 HWND**（`vb6_SetControlText` 实调 `SetWindowTextW((HWND)hwnd,...)`）→ **能编、运行期其实错**（对象指针≠HWND）。
+- **未识别属性/方法**(OLEDragMode/OLEDropMode/Font/MouseIcon/Locked/Refresh): 兜底发**裸 C 成员** `me->cmbX.OLEDragMode = v` / `me->cmbX.Refresh()` → void* 取成员 → **C2224**（19 处）。
+
+**blast radius（实测有限）**: 全语料 `Dim WithEvents x As <标准控件>` 仅 **3 处**: demo、`tests/setobj/frmSet.frm`、`tests/test_form/form_test_withevent.frm`（后两者是 Form 模块级）。design-placed 控件走 `vb6_hwnd_` 另一路（不受影响）。
+
+**两种修法（待用户选）**:
+- **(A 正确但多站点)**: 当接收者是 `knownWithEventsCtrlVars_` 的 WithEvents 控件变量时，成员 get/set/方法/Set对象属性 **统一改走 COM 分派**（`vb6_ComSetProp(me->x, L"Prop", v)` / `vb6_ComGetDispProp` / `vb6_ComCall(me->x,L"Refresh",...)`），弃用把对象当 HWND 的识别档。→ 编译 + **运行期都对**。影响 3 夹具 + demo 的 emit（CHANGED，需 bless），要全 GA + 逐个 vbp-build 门验证；且需确认 C3 运行期对 Controls.Add 回来的 VB 控件 IDispatch 能 put_/get_ 这些属性（大概率能，标准控件有 IDispatch）。
+- **(B 窄但只治标)**: 只把**未识别成员**兜底从裸 `.member` 改成 COM 分派（消除 C2224），识别属性维持句柄访问器（其运行期 object-as-HWND 问题另计）。→ demo 编译继续推进（C2224 归零），但 object/handle 混用根问题仍在，且 Text 等运行期仍可疑。
+
+**建议**: (A) 才是对的，但要一次覆盖 prop get/set/method/Set 四类 + 运行期验证，是独立专注一刀（新会话更稳）。(B) 只是让 demo 继续往下编。二者都配 b794 A/B 活靶（UserControl + `Dim WithEvents cmbX As ComboBox` + Set=Controls.Add + `cmbX.OLEDragMode=/Locked=/Refresh/读`，旧 C2224→新通过）。
+
+**当前 demo 状态**: cl 47（C2065 5 [ActiveControl/vb6_UserControl_Name] + C2224 19 + C2440 10 + C2198 6 + 其余散点）。src 干净，未改产品码。
