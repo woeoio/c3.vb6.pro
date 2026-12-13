@@ -205,3 +205,30 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 **验证闭环（铁律）**: 全量重建 `.build/C3.exe` → demo `--emit-c` 后 `cl` 错误里 **C2224 归零**（+ 观察 object-as-HWND 识别属性一并变 COM）；**setobj/test_form `--emit-c` 发码 diff 为空**（证明门未触及 Form）；**b793 emit 变 COM**→同步 `run_tests.ps1` 的 Test-CodegenNote needle/bad；b794 新活靶（UserControl + Controls.Add + OLEDragMode/Locked/Refresh/Font 三态 get/set/method）；authority + `check_uc_array_event_sites` 结构锁不破 + PS5.1 + census → 推 GA → 从 CI manifest `rebless -Bless`（demo CHANGED + b793 CHANGED）→ 账本 `账 #305 第378刀`（CRLF 字节级追加）。
 
 **风险**: 6 站 × 4 形态 + 值装箱口径 + With/call-arg/default 交互，需多轮 emit 迭代；是近期最大表示级刀，务必每形态都 emit 验证，勿只消 C2224 就算成。
+
+
+---
+
+## 第379刀 蓝图（demo 剩余 C2065×5 = ActiveControl 簇 + UserControl.Name）—— 待实现
+
+**现场（ground truth）**: demo `tests/CheckBoxComboGeneral/Control/CheckBoxCombo.ctl` 编到 C3 诊断只剩 warning，但 cl 阶段仍 exit-2，残 5 处 C2065：
+
+1. **`UserControl.Name` ×2**（行 836/915 活动，另 985/1069/1119 注释）——`MsgBox ..., vbExclamation, UserControl.Name`。走 `hostPseudoRtlSymbol`（object="UserControl", member="Name"）→ 拼 `vb6_UserControl_Name`，但 `src/rtl/core/vb6rtl/vb6rtl_userctl.h` 宿主伪全局表**无 Name**（有 ScaleWidth/Height/ScaleMode/hDC/Enabled/MousePointer/MouseIcon/OLEDropMode/Picture/BackColor/ForeColor/Font/…）→ 未声明 → C2065。
+2. **裸 `ActiveControl` ×3**（行 1490/1513/3603）——`If Not <控件> Is ActiveControl Then`。裸标识符（隐式 `Me.ActiveControl`）**不进 hostPseudo**（那是 `UserControl.<成员>` 限定访问才走）→ 落到未知裸标识符兜底 → 发全裸 `ActiveControl` → C2065。emit 形如 `vb6_hwnd_lstListCheckBox == ActiveControl`、`me->cmbComboCheckBox == ActiveControl`。
+
+**既有可复用**:
+- 限定成员 `.ActiveControl` 已处理：`cgen_expr_member_form_builtin.inc:491` → `lastExpr_ = "(int32_t)(intptr_t)vb6_Screen_ActiveControl()"`；`.ActiveForm` 同理。`vb6_Screen_ActiveControl(void)` 返回 `void*`（Active control HWND，`vb6rtl_system.c:654`）。
+- UC 实例名设施：`uc_host.c` 有 `vb6_UC_HwndOf`、`vb6_UC_DesignSlotOf(inst,name)`、design slot 带 `->name`；`vb6_UC_ScaleWidthOf/ScaleHeightOf/TextWidthOf/TextHeightOf` 家族 + c3rtl.rc 导出 + `vb6forms_uc_internal.h` 声明——镜像它们加 `vb6_UC_NameOf`。
+- UC 自属性影子宏表：`cgen_form.cpp:315-332`（`#undef/#define vb6_UserControl_ScaleWidth vb6_UC_ScaleWidthOf((void*)me)`）——只 .ctl 实例方法体（有 `me`）。
+
+**修法**:
+- **Fix-A（Name）**: 新增 RTL `BSTR vb6_UC_NameOf(void* inst)`（取实例注册名，回退类名/空 BSTR）→ 在 c3rtl.rc 导出、vb6forms_uc_internal.h 声明；cgen_form.cpp 影子表加 `extern BSTR vb6_UC_NameOf(void*); #undef vb6_UserControl_Name / #define vb6_UserControl_Name vb6_UC_NameOf((void*)me)`。使 `vb6_UserControl_Name` 引用展开为实例名调用。
+- **Fix-B（ActiveControl）**: 在**类/窗体模块裸未知标识符兜底**处（`cgen_expr_ident_symbol.inc` 未知→裸名那条，先精确定位行）识别 `lower=="activecontrol"` → `lastExpr_ = "vb6_Screen_ActiveControl()"`（void*，供 `Is`→`==` 指针比较；**不用** int 转型版，因这里左右都是指针/HWND）。仅当非已知符号时兜底，避免遮蔽同名局部/控件。
+
+**运行期留档（非本刀）**: 378 后 `cmbComboCheckBox` 是 IDispatch 对象，`me->cmbComboCheckBox == vb6_Screen_ActiveControl()`（HWND）运行期永不等；VB 真义是 `UserControl.ActiveControl` 返回**控件对象**做对象同一性比较。demo build-gated 先只消 C2065；对象型 ActiveControl 身份比较另起运行期刀。
+
+**A/B 活靶 b795**: `.ctl` 含 `MsgBox "x", vbOK, UserControl.Name` + `If Not c Is ActiveControl Then`，断言 emit `vb6_UC_NameOf` / `vb6_Screen_ActiveControl` 出现、`vb6_UserControl_Name`/裸 `ActiveControl` 不出现（Test-CodegenNote 形状锁；或 Test-Vbp 若可跑）。
+
+**验证闭环**: 重建 C3 → demo C2065 归零（`== ActiveControl`/`vb6_UserControl_Name` 裸符消失）→ 权威扫全语料无新 C2065/C2039 → setobj/test_form/b793/b794 零回归 → 结构锁/PS5.1/census → 推 GA → rebless -Bless（demo CHANGED + b795 ADDED）→ 账 #305 第379刀。
+
+**风险**: 裸标识符兜底点要准（别误伤已知符号/其它裸名）；`vb6_UC_NameOf` 实例名来源若缺要安全回退（空串）；与 378 的对象/句柄运行期分歧已单列，不混入本刀。
