@@ -296,6 +296,11 @@ static void vb6_uc_popupClear389(int closeCombo) {
     if (!m && !c && !ow) return;
     vb6_uc_uninstallMouseHook391();   /* 第391刀: 收起即摘 WH_MOUSE 钩 */
     memset(&g_popup389, 0, sizeof(g_popup389));   /* 先清: 下面 SendMessage 会重入 */
+    /* 第391刀修正: 收起时复位 native combo 的 dropped 标志。CB_SHOWDROPDOWN(TRUE) 打开的下拉
+     * 若我们不复位, combo 内部仍认为"已展开" → 下一次 CB_SHOWDROPDOWN(TRUE) 是空操作 → 不再发
+     * WM_CTLCOLORLISTBOX → 重开失效 (b804 REOPEN2/3 读数)。这里对 combo 直接发 FALSE; 它已 undrop
+     * 时是无害空操作。用 PostMessage 出栈避免在鼠标/capture 消息处理里重入 combo。 */
+    if (c && IsWindow(c)) SendMessageW(c, CB_SHOWDROPDOWN, (WPARAM)FALSE, 0);
     if (m && IsWindow(m)) {
         if (GetCapture() == m) ReleaseCapture();
         ShowWindow(m, SW_HIDE);
@@ -330,15 +335,11 @@ int vb6_UC_ComboPopupOwnerDraw390(void* ucHost, unsigned msg, void* lparam) {
  * mirror/宿主收起 (不再依赖 ComboLBox 的 capture 时序, 所以重开永远干净)。返回 1 表示已认领
  * (调用方仍可继续正常上抛给 VB6 UC 自己的事件处理)。 */
 int vb6_UC_ComboPopupCloseUp391(void* ucHost, unsigned msg, unsigned wparam, void* lparam) {
-    (void)ucHost;
-    if (msg != WM_COMMAND) return 0;
-    if (HIWORD(wparam) != CBN_CLOSEUP) return 0;
-    HWND combo = (HWND)lparam;
-    if (g_popup389.combo && combo == g_popup389.combo) {
-        
-        vb6_uc_popupClear389(0);
-        return 1;
-    }
+    (void)ucHost; (void)msg; (void)wparam; (void)lparam;
+    /* 第391刀修正: **不能**拿 CBN_CLOSEUP 当收起判据 —— mirror 是我们自己的独立窗 (挂在弹窗宿主
+     * 下), 用户点它时 native combo 会认为"焦点/鼠标离开了自己的列表"而 undrop + 发 CBN_CLOSEUP,
+     * 于是"点一行"就触发收起 → 无法连续勾选 (b805 STILL 读数)。点别处收起交给 WH_MOUSE 钩 (只认
+     * 硬件点击) + owner 通道 (切走/最小化), 二次展开交给 CB_SHOWDROPDOWN 复位 + CTLCOLOR。 */
     return 0;
 }
 
@@ -355,7 +356,12 @@ static LRESULT CALLBACK vb6_uc_mouseHook391(int code, WPARAM w, LPARAM l) {
             mm == WM_LBUTTONDBLCLK || mm == WM_NCLBUTTONDBLCLK) {
             MSLLHOOKSTRUCT* mh = (MSLLHOOKSTRUCT*)l;
             RECT hr;
-            if (mh && GetWindowRect(g_popupHost390, &hr)) {
+            /* ⚠ 第391刀修正: 忽略**注入/合成**的鼠标事件 (LLMHF_INJECTED)。WH_MOUSE(线程) 对本线程
+             * 内 SendMessage 派发的鼠标消息也会触发 —— 夹具的"点行"以及我们自己把 ComboLBox 点击
+             * 转给 mirror 的 relay 都是这种合成消息, 若照 pt 判"弹窗外"会误收 (b805 STILL 读数:
+             * 点一行列表反而关了 → 无法连续勾选)。真用户点击是硬件消息 (flags 无 INJECTED), 才走
+             * 收起判据。 */
+            if (mh && !(mh->flags & 0x00000001 /*LLMHF_INJECTED*/) && GetWindowRect(g_popupHost390, &hr)) {
                 if (!PtInRect(&hr, mh->pt)) {
                     vb6_uc_popupHide389();
                 }
@@ -554,8 +560,29 @@ static LRESULT CALLBACK vb6_uc_comboLBox389(HWND h, UINT m, WPARAM w, LPARAM l,
         break;
     }
     case WM_CAPTURECHANGED:
-        /* 交给 combo 自己: 它 undrop 时会释放 capture 并给 parent 发 CBN_CLOSEUP,
-         * 那里才是收 our mirror 的唯一权威点。这里什么都不做 (不 re-capture / 不自收)。 */
+        if (g_popup389.mirror) {
+            /* capture 主人 (ComboLBox) 的 capture 变了。判据 (第390刀沿用的权威口径):
+             *  - 被别人抢走 (点了别窗口/别程序) → 收起;
+             *  - gain==NULL && cap==NULL = 只是被**放掉** (拖动选择松手), 不是被抢 → 重新抓回
+             *    capture, **不收** (否则点一行就把列表关掉, b805 STILL 读数)。
+             * ⚠ 别只看 GetCapture(): 这条消息可能在新 capture 落定前就到, 那时 cap 还是 NULL。 */
+            HWND gain = (HWND)l;
+            HWND cap = GetCapture();
+            if ((gain && (gain == g_popup389.mirror || IsChild(g_popup389.mirror, gain))) ||
+                (cap && (cap == g_popup389.mirror || IsChild(g_popup389.mirror, cap)))) {
+                break;
+            }
+            if (!gain && !cap) {
+                if (!g_restoring390) {
+                    g_restoring390 = 1;
+                    SetCapture(h);
+                    g_restoring390 = 0;
+                }
+                break;
+            }
+            vb6_uc_popupHide389();
+            return 0;
+        }
         break;
     case WM_NCDESTROY:
         if (g_popup389.nativeList == h) g_popup389.nativeList = NULL;
@@ -579,13 +606,13 @@ static LRESULT CALLBACK vb6_uc_owner389(HWND h, UINT m, WPARAM w, LPARAM l,
      * 照它收起 = "点一行就把弹窗关掉"。真正该管的是"离开本应用"(WM_ACTIVATEAPP(0))
      * 与"点了别的窗口"(capture 易主) —— 那两条都在。 */
     case WM_ACTIVATEAPP:
-        if (!w && g_popup389.owner == h) {  vb6_uc_popupHide389(); }
+        if (!w && g_popup389.owner == h) { vb6_uc_popupHide389(); }
         break;
     case WM_SIZE:
-        if (w == SIZE_MINIMIZED && g_popup389.owner == h) {  vb6_uc_popupHide389(); }
+        if (w == SIZE_MINIMIZED && g_popup389.owner == h) { vb6_uc_popupHide389(); }
         break;
     case WM_SHOWWINDOW:
-        if (!w && g_popup389.owner == h) {  vb6_uc_popupHide389(); }
+        if (!w && g_popup389.owner == h) { vb6_uc_popupHide389(); }
         break;
     case WM_NCDESTROY:
         if (g_popup389.owner == h) g_popup389.owner = NULL;
