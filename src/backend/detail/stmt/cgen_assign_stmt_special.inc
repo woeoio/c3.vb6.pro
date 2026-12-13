@@ -513,8 +513,11 @@
             std::transform(objLower.begin(), objLower.end(), objLower.begin(), ::tolower);
             // P16: WithEvents控件属性写入
             {
+                // 账 #305 第378刀 (A): 类模块对象绑定的 WithEvents 控件变量 (Controls.Add 回来的
+                // IDispatch 对象) 不能走句柄访问器 (vb6_SetControlText 会把对象指针当 HWND, 运行期错)。
+                // 此处跳过 → 落到下方 knownObjectVars_ 泛型 COM 写 (vb6_ComSetProp)。
                 auto itWECtrl = knownWithEventsCtrlVars_.find(objLower);
-                if (itWECtrl != knownWithEventsCtrlVars_.end()) {
+                if (itWECtrl != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(objLower)) {
                     std::string writeFn = getControlPropWriteFn(itWECtrl->second, maExpr.memberName);
                     if (!writeFn.empty()) {
                         auto itOrig = knownWithEventsCtrlOrigNames_.find(objLower);

@@ -210,7 +210,7 @@ void CCodeGen::visit(WithStmt& node) {
                 withInfo.ctrlType = FrmControlType::ListView;
                 withInfo.ctrlOrigName = objNameLower;
                 tempType = "HWND";
-            } else if (itWE != knownWithEventsCtrlVars_.end()) {  // P16: WithEvents控件 (优先于普通控件)
+            } else if (itWE != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(objNameLower)) {  // P16: WithEvents控件 (优先于普通控件)
                 withInfo.kind = WithObjKind::WithEventsCtrl;
                 withInfo.ctrlType = itWE->second;
                 auto itOrig = knownWithEventsCtrlOrigNames_.find(objNameLower);

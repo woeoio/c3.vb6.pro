@@ -8288,8 +8288,16 @@ Test-Vbp 'b786_packing_align_priv' 'tests\b786_packing_align_priv\B786.vbp' 'B78
 Test-Vbp 'b791_enum_scoping_dupname' 'tests\b791_enum_scoping_dupname\B791.vbp' 'B791-PASS'
 Test-Vbp 'b792_nested_ctrl_subclass' 'tests\b792_nested_ctrl_subclass\B792.vbp' 'B792-PASS'
 Test-CodegenNote "withevents_ctrl_me_ref_shape" @("$Tests\b793_withevents_ctrl_me_ref\B793.vbp") @(
-    "vb6_SetControlText(me->cmbX,", "vb6_GetControlText(me->cmbX)") @(
-    "vb6_SetControlText(cmbX,", "vb6_hwnd_me__")
+    'vb6_ComSetProp(me->cmbX, L"Text"', 'vb6_ComGetStringProp(me->cmbX, L"Text")') @(
+    "vb6_SetControlText(cmbX,", "vb6_hwnd_me__", "vb6_SetControlText(me->cmbX")
+# b794 (账 #305 第378刀): class-module `Dim WithEvents c4 As ComboBox` bound via Controls.Add is
+# an IDispatch object, so EVERY member form (recognized Text + OLE props + method) must dispatch
+# through COM. This locks the whole old C2224 cluster: OLE write/read (vb6_ComSetProp/GetIntProp
+# L"OLEDragMode"), method (vb6_ComCall L"Refresh") -- and forbids the old raw-struct-member
+# (me->c4.OLEDragMode -> C2224) and the object-as-HWND handle accessor (vb6_SetControlText(me->c4)).
+Test-CodegenNote "withevents_ctrl_com_props_shape" @("$Tests\b794_withevents_ctrl_com_props\B794.vbp") @(
+    'vb6_ComSetProp(me->c4, L"OLEDragMode"', 'vb6_ComGetIntProp(me->c4, L"OLEDragMode")', 'vb6_ComCall(me->c4, L"Refresh"') @(
+    'me->c4.OLEDragMode', 'vb6_SetControlText(me->c4', 'vb6_hwnd_c4')
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class

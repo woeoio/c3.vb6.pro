@@ -840,6 +840,10 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     std::unordered_map<std::string, FrmControlType> knownWithEventsCtrlVars_;
     // P16: WithEvents控件变量原始名 (小写 → cIdent原名, 如"cmd" → "cmd")
     std::unordered_map<std::string, std::string> knownWithEventsCtrlOrigNames_;
+    // 账 #305 第378刀: 类模块里 `Dim WithEvents x As <标准控件>` 若经 Controls.Add 绑定，
+    // 其 C 侧值是 IDispatch 对象 (非 HWND)。此集合登记这些"对象绑定"变量，成员 get/set/
+    // 方法/Set 一律走泛型 COM 分派；Form 级 (Set=设计控件→真句柄) 不在其中，仍走句柄访问器。
+    std::unordered_set<std::string> witheventsCtrlObjVars_;
 
     // P7.5: 窗体控件名映射 (小写控件名 → FrmControlType)
     // 由emitFormFramework从FrmFormDesc填充，用于识别 ctrl.Property 的控件属性访问

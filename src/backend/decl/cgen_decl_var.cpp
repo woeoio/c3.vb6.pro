@@ -447,9 +447,19 @@ void CCodeGen::visit(VariableDecl& node) {
             // 走独立的 cName (不经本 map), 故这里只改消费名、不会污染 `void* x;` 声明。Form/模块级
             // 全局 WithEvents 控件变量 (非类字段) 仍裸名正确 ⇒ 仅 isClassModule_ 时加 me->。
             knownWithEventsCtrlOrigNames_[lower16] = isClassModule_ ? ("me->" + cName) : cName;  // 消费名(类字段限定 me->)
-            cType = "HWND";  // 控件WithEvents变量存储HWND
-            knownObjectVars_.erase(lower16);  // 移除可能的void*标记
-            knownVariantVars_.erase(lower16);  // 移除可能的Variant标记
+            if (isClassModule_) {
+                // 账 #305 第378刀 (A): 类模块 `Dim WithEvents x As <标准控件>` 若经 Controls.Add
+                // 绑定，其 C 侧值是 IDispatch 对象 (非 HWND)。成员 get/set/方法/Set 必须走泛型
+                // COM 分派 (vb6_ComSetProp/GetIntProp/GetObjectProp/CallObject)。这里不强制 HWND、
+                // 不擦 knownObjectVars_ (保留 void* 分支已登记的后期绑定档)，仅登记对象门；各成员
+                // handler 见 witheventsCtrlObjVars_ 命中即改发 COM。Form 级 `Set x = <设计控件>` 是
+                // 真句柄 → 走下方 else 的句柄访问器，setobj/test_form 发码零变化、无回归。
+                witheventsCtrlObjVars_.insert(lower16);
+            } else {
+                cType = "HWND";  // 控件WithEvents变量存储HWND
+                knownObjectVars_.erase(lower16);  // 移除可能的void*标记
+                knownVariantVars_.erase(lower16);  // 移除可能的Variant标记
+            }
         } else {
             // Fix 178: 非标准控件的 WithEvents 变量若解析为工程类 (如 cHttpServer 的
             // Private WithEvents m_oServer As cTlsReMaster), 必须保持 knownClassVars_

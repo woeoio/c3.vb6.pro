@@ -571,7 +571,7 @@
             std::string tgtLower2 = tgtId2.name;
             std::transform(tgtLower2.begin(), tgtLower2.end(), tgtLower2.begin(), ::tolower);
             auto itWECtrl = knownWithEventsCtrlVars_.find(tgtLower2);
-            if (itWECtrl != knownWithEventsCtrlVars_.end()) {
+            if (itWECtrl != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(tgtLower2)) {
                 const char* defaultProp2 = getDefaultPropertyName(itWECtrl->second);
                 if (defaultProp2) {
                     std::string writeFn2 = getControlPropWriteFn(itWECtrl->second, defaultProp2);

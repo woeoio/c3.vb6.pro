@@ -580,8 +580,9 @@
         // 情况2: ctrlArr(idx).Property (数组) → vb6_GetControlXxx(vb6_CtrlArr_GetAt(&vb6_arr_ctrl, idx))
         {
             // P16: WithEvents控件属性读取 (优先于标准控件, 因为变量名可能同名)
+            // 账 #305 第378刀 (A): 对象绑定档 (类模块 Controls.Add) 跳过句柄读, 落 knownObjectVars_ 泛型 COM 读。
             auto itWECtrl = knownWithEventsCtrlVars_.find(objLower);
-            if (itWECtrl != knownWithEventsCtrlVars_.end()) {
+            if (itWECtrl != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(objLower)) {
                 std::string readFn = getControlPropReadFn(itWECtrl->second, node.memberName);
                 if (!readFn.empty()) {
                     auto itOrig = knownWithEventsCtrlOrigNames_.find(objLower);
