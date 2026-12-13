@@ -128,3 +128,21 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 
 ## Database demo
 不进 GA (见上); 本地副本已从工作树移除, 源码在 `C:\Users\Administrator\Downloads\Compressed\CheckBoxCombo 1.4.1\Database Demo\Demo\`。
+
+---
+
+## 第377刀 已完成 —— 类模块 WithEvents 控件变量属性访问发 me-> 限定 (C2065 最大簇 cmbComboCheckBox)
+
+**根因**: `Dim WithEvents cmbComboCheckBox As ComboBox` 在 UserControl(类模块)里绑定 `Controls.Add` 动态控件, HWND 存实例字段 `me->cmbComboCheckBox`。9 个 knownWithEventsCtrlOrigNames_ 消费者(prop get/set、With 块、事件分发、成员读写)都从该 map 取 weVarName; 旧存**裸名** → 类模块方法体内 `vb6_SetControlText(cmbComboCheckBox,...)` → C2065 (55 处)。Form 里同名是文件级全局, 裸名才对。
+
+**修法**: cgen_decl_var.cpp:442 按 `isClassModule_` 存 `me->`+cName (类模块) / 裸名 (form)。字段**声明**走独立 cName (不经此 map) → 不受影响。cgen_with.cpp:217 的 With 块句柄构建: map 值已是 `me->` 前缀 → 直接用作句柄引用; 否则维持 `vb6_hwnd_` 拼接 (form/未命中档不变, 防 `vb6_hwnd_me__` 垃圾)。其余消费者把 map 值当引用直接用 → 类模块自动 me->x。
+
+**效果**: demo 完整 cl **101 → 47**, cmbComboCheckBox 裸名 C2065 55→0、无 vb6_hwnd_me__ 新垃圾。
+
+**A/B 活靶 b793** (tests/b793_withevents_ctrl_me_ref, UserControl + Dim WithEvents cmbX As ComboBox + Controls.Add + .Text=/With/.Width/读): 旧 emit bare=2/build rc=1 C2065; 新 bare=0/build rc=0。锁 `Test-CodegenNote withevents_ctrl_me_ref_shape` (needle `vb6_SetControlText(me->cmbX,`/`vb6_GetControlText(me->cmbX)`; bad `vb6_SetControlText(cmbX,`/`vb6_hwnd_me__`)。setobj/test_form 等既有 WithEvents 夹具无回归。commit `ebb7b7ae`。
+
+## 剩余 (第378刀起, demo cl 47)
+- **C2065 ×5**: `ActiveControl` (Parent.ActiveControl 引用未声明)、`vb6_UserControl_Name` (UC 内建 Name)。
+- **C2224 ×19**: `.OLEDropMode`/`.OLEDragMode` left of '.' 非结构 (控件属性类型档给成非结构, 与 353/357 OLEDraggedItem 邻近不同点)。
+- **C2440 ×10** (void*↔VARIANT / VARIANT→int), **C2198 ×6** (vb6_ChkLong/ReleaseObject/ComPackVariant 实参过少), C2106×3/C2102×2/C2039/C2064 各散点。
+逐族在位插桩 + b79x 活靶 (五步闭环)。
