@@ -1577,6 +1577,22 @@ function Test-BagPictureOleAuthority {
     }
 }
 
+# 账 #305 第389刀: VB.ComboBox 下拉镜像必须收得回去 (点别处 / 切走 / 最小化 / 捕获易主).
+# 活靶 = tests/b804_combo_popup_dismiss, 判据见 scripts/check_uc_combo_popup_dismiss_authority.ps1。
+function Test-UcComboPopupDismissAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_combo_popup_dismiss_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_uc_combo_popup_dismiss_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UcContainedControlsAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] uc_contained_controls_authority ... "
@@ -8391,6 +8407,14 @@ Test-CodegenNote "stdctrl_class_param_obj_slot_shape" @("$Tests\b803_stdctrl_cla
     'vb6_TakeLB(vb6_hwnd_List1);') @(
     'vb6_TakeLB(vb6_GetControlText(vb6_hwnd_List1)')
 Test-VbpBuild "b803_stdctrl_class_param_x86" "$Tests\b803_stdctrl_class_param\B803.vbp" -Arch "x86"
+# b804 (账 #305 第389刀, CheckBoxCombo 下拉弹窗收起): the mirror must DISMISS. 388 hooked
+# only WM_KILLFOCUS on the mirror, which never fires -- SetFocus(mirror) fails (WS_CHILD of the
+# desktop) and the real capture owner is the native ComboLBox. So: ComboLBox subclass (click
+# outside / capture loss) + top-level form subclass (WM_ACTIVATE / WM_ACTIVATEAPP /
+# WM_SIZE minimized) + CB_SHOWDROPDOWN(FALSE) so the combo's dropped flag is reset.
+# Old build: OPEN=1 CAP=1 ACT=1 MIN=1 (popup stays on screen / on the desktop when minimized).
+$b804Needles = @("B804-OPEN=1","B804-CAP=0","B804-REOPEN1=1","B804-ACT=0","B804-REOPEN2=1","B804-MIN=0","B804-REOPEN3=1","B804-DONE")
+Test-Vbp 'b804_combo_popup_dismiss' "$Tests\b804_combo_popup_dismiss\B804.vbp" $b804Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
@@ -18527,6 +18551,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-FormIconCensus }
     if (Enter-StaticShard) { Test-UcContainedControlsAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
+    if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }

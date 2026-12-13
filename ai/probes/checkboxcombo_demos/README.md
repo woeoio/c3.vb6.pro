@@ -273,3 +273,61 @@ General demo 越过前端后仍 **113 条 cl 错**（无 exe）：C2065×71（`v
 3. 先只做 ①（Control.hWnd host-pseudo）→ 重建 C3.exe（touch c3rtl.rc）→ b802/b803 验 `SethWnd` 不再 miss + 全 authority/census/结构锁（**check_host_pseudo_table 63→64**）→ 分支 CI 全绿 → 合 dev。
 4. ②、③ 各自独立刀、独立分支,别并一刀。
 5. 一律 `--arch x86`; 改 `src/rtl/**` 必重嵌 C3.exe; 账本 `ai/C3_FIX_HANDOFF.md` CRLF+BOM 字节级追加 `账 #305 第387刀` 起。
+
+
+## 第389刀 已修复 (b804, 账 #305 第389刀) —— 下拉镜像收得回去 (点别处 / 切走 / 最小化)
+
+**用户读数**: CheckBoxCombo1/2 现在显示正常、点 dropdown 能展开 items, 但点开后鼠标点别处**收不回去**;
+甚至把 exe 最小化, 下拉列表还留在桌面上。
+
+### 根因 (388 的收起通道是死的)
+
+388 只给 mirror 装了 `WM_KILLFOCUS → SW_HIDE`。实测 (GetGUIThreadInfo + 枚举):
+
+```
+打开后: active=form  focus=<原来的 Edit, 一直没变>  capture=<native ComboLBox>
+mirror style=0x54A00001 (WS_CHILD|WS_VISIBLE|...), parent=GetDesktopWindow()
+```
+
+1. **`SetFocus(mirror)` 根本没成功** —— mirror 是 `WS_CHILD` 且父窗口是桌面, 焦点仍停在原控件上
+   ⇒ 没有焦点就没有 `WM_KILLFOCUS`, 那条钩子永远不会来。
+2. **真正持有 capture 的是 native ComboLBox** —— Win32 combo 弹列表时 `SetCapture` 给自己, 而它
+   本身也是桌面的子窗口 (`parent=65548`, 被我们 0×1 + `SW_HIDE` 藏起来) ⇒ 用户点别处时鼠标消息
+   全进了那枚**隐藏的** ComboLBox, mirror 一条都收不到。
+3. 弹窗是 `HWND_TOPMOST` + 桌面子窗口 ⇒ 最小化主窗体对它没有任何影响, 它当然还挂在桌面上。
+
+### 修法 (两条真实通道 + 状态复位)
+
+| 通道 | 挂点 | 判据 |
+|---|---|---|
+| A capture 主人 | native ComboLBox 的 subclass (`vb6_uc_comboLBox389`) | `WM_LBUTTONDOWN`/`WM_NCLBUTTONDOWN` 且光标不在 mirror 矩形内 ⇒ 收起 (点里面暂时吞掉); `WM_CAPTURECHANGED` ⇒ 收起 (点了别的窗口/程序) |
+| B 顶层窗体 | `GetAncestor(combo, GA_ROOT)` 的 subclass (`vb6_uc_owner389`) | `WM_ACTIVATE(WA_INACTIVE)` / `WM_ACTIVATEAPP(0)` / `WM_SIZE(SIZE_MINIMIZED)` / `WM_SHOWWINDOW(0)` ⇒ 收起 |
+| 复位 | `vb6_uc_popupClear389(closeCombo)` | 收起时给 native combo 发 `CB_SHOWDROPDOWN(FALSE)` —— 否则 combo 内部仍是"已展开", 下次点箭头是"关", 要连点两下才出得来 |
+
+`SetFocus(mirror)` 已删 (它本来就是死路)。mirror 自己的 subclass 只留 `WM_KILLFOCUS`/`WM_CAPTURECHANGED`/
+`WM_KEYDOWN(ESC)` 兜底。
+
+### 判据 (活靶 tests/b804_combo_popup_dismiss, 全程序化, 不依赖真鼠标)
+
+| 场景 | 旧 (388) | 新 (389) |
+|---|---|---|
+| 开下拉 | `OPEN=1` | `OPEN=1` |
+| ComboLBox `WM_CAPTURECHANGED` (点别的窗口) | `CAP=1` (还挂着) | `CAP=0` |
+| 再开一次 (只发一次 CB_SHOWDROPDOWN) | `REOPEN1=1` | `REOPEN1=1` |
+| 窗体 `WM_ACTIVATE(WA_INACTIVE)` (点别处) | `ACT=1` | `ACT=0` |
+| 再开 | `REOPEN2=1` | `REOPEN2=1` |
+| 窗体 `WM_SIZE(SIZE_MINIMIZED)` (最小化) | `MIN=1` | `MIN=0` |
+| 再开 | `REOPEN3=1` | `REOPEN3=1` |
+
+真鼠标复测 (CBC.exe, SetCursorPos + mouse_event): 点箭头开 → 点窗体空白处收起 → 点箭头再开 →
+点箭头收起 → 点箭头再开, 五步全对; 最小化时 `mirror vis=False`。
+
+### 已知边界 (第390刀)
+
+- **条目还不能勾选**。VB6 参考 exe (`C://Users//Administrator//Desktop//curl//CBC.exe`) 里点条目会
+  toggle 勾选框并保持列表打开; C3 这边: ① mirror 是普通 Win32 ListBox, `Style=1`(Checkbox) 没有
+  走 `LBS_OWNERDRAWFIXED` + `WM_MEASUREITEM`/`WM_DRAWITEM` ⇒ 画不出勾选框; ② mirror 被 `SetParent`
+  到桌面后, `LBN_SELCHANGE` 发给**桌面**而不是 UC host ⇒ UC 的 `lstListCheckBox_Click` 收不到。
+  所以本刀对 mirror 内部的点击是"吞掉", 与 388 (点击也什么都不发生) 相比无回归。
+- 第390刀需要: owner-draw 勾选框 + 行命中 toggle + 把 mirror 的鼠标消息转发 (或把 `WM_COMMAND`
+  转回 UC host)。
