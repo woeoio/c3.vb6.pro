@@ -8549,6 +8549,17 @@ Test-Vbp 'b404_uc_scalex_default_args_x86' "$Tests\b404_uc_scalex_default_args\b
 $b405Needles = @("B405-V1=7","B405-V2=7","B405-OK","B405-DONE")
 Test-Vbp 'b405_indexed_proplet_variant_x64' "$Tests\b405_indexed_proplet_variant\b405.vbp" $b405Needles -Arch "x64"
 Test-Vbp 'b405_indexed_proplet_variant_x86' "$Tests\b405_indexed_proplet_variant\b405.vbp" $b405Needles -Arch "x86"
+# b406 (账 #305 第四百六刀): 簇B —— 嵌套在容器里的工程内 ImageList 型 UserControl 槽名不一致。
+# 类名含 "ImageList" 的工程内 UserControl(frm_parser_util.cpp:182)被判 FrmControlType::ImageList →
+# emitControlHandleDecls(cgen_form.cpp:172)声明为 vb6_com_<name>, emitUserControlChild(frame_menu:112)
+# 建到 vb6_com_<name>; 但 childHwndRead(frame_menu:18)对一切控件一律回 vb6_hwnd_<name>, 于是它在容器
+# (Frame/SSTab)里的自动 HostObj_Register/父窗口递归/设计期 Style·State·Font 属性全指向从未声明的
+# vb6_hwnd_<name> → C2065。病主: McListBox Hybrid frmListBox.frm 的 McImageList1(Begin ListBox.McImageList
+# 嵌在 Frame1/SSTab 内)。修: childHwndRead 与声明/创建同一判据(ImageList→vb6_com_)。原生/顶层 ImageList
+# 亦从不拥有 vb6_hwnd_ 声明 → 此改不让任何现通过项退回去。
+$b406Needles = @("B406-INIT=1","B406-NAME=MyImageList1","B406-STATE=1","B406-OK","B406-DONE")
+Test-Vbp 'b406_nested_imagelist_uc_slot_x64' "$Tests\b406_nested_imagelist_uc_slot\b406.vbp" $b406Needles -Arch "x64"
+Test-Vbp 'b406_nested_imagelist_uc_slot_x86' "$Tests\b406_nested_imagelist_uc_slot\b406.vbp" $b406Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

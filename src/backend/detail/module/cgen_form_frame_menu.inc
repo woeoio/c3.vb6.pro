@@ -15,6 +15,17 @@
             return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(c.controlName) + ", "
                  + std::to_string(c.index >= 0 ? c.index : 0) + ")";
         }
+        // 账 #305 第四百六刀: ImageList 类控件的槽是实例指针 vb6_com_<name>, 不是 HWND。
+        // 声明侧 emitControlHandleDecls (cgen_form.cpp:172) 与创建侧 emitUserControlChild
+        // (本文件 :112) 都按 `controlType == ImageList → vb6_com_` 走; 但 childHwndRead 此前
+        // 一律回 vb6_hwnd_<name>。于是**嵌套在容器(如 SSTab)里**的工程内 ImageList 型 UserControl
+        // (McListBox Hybrid 的 McImageList1: Begin ListBox.McImageList, 建到 vb6_com_McImageList1)
+        // 的 HostObj_Register(:374)/父窗口递归(:387)/设计期属性(Style/State/Font)全部指向
+        // 从未声明的 vb6_hwnd_McImageList1 → C2065。此处与声明/创建同一判据; 顶层与原生 ImageList
+        // 亦从不拥有 vb6_hwnd_ 声明, 故此改不会让任何现通过项退回去。
+        if (c.controlType == FrmControlType::ImageList) {
+            return "vb6_com_" + cIdent(c.controlName);
+        }
         return "vb6_hwnd_" + cIdent(c.controlName);
     };
 
