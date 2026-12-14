@@ -1442,6 +1442,8 @@ sha256=1577dca869489da45b4bbde91e9f25843416968e78c18c7b8acddc5dfb1d082c ascii256
 sha256=3a1337d67323e4f9b8a1a04921bcfa1500a669f6b08a66a4b273df03251095fb ascii256=44f9a77d15766e7db3daec7340edc0987d6094e87e88c3b6839162b3e8a31d93 rc=0 bytes=3149 tests/b810_uc_objptr_roundtrip/Mod810.bas
 sha256=94351c3f0185f59ed9c25f3d2c52f49711502dda9959274a50bac0cb79bfcfec ascii256=9e685a225cecbfb3cc68dfd36fa08269d6970e1a18a911366e706693f25bd538 rc=0 bytes=14905 tests/b402_uc_ambient_border_fill/b402.vbp
 sha256=ccc02cddc9cf1bd808a54ec84aa8e2699b760f258725b65a37050eab33271ac5 ascii256=7b0015993deadc593d8ff4235e232f24bf4e5f36f22e705c9a036d57d2e1e2b7 rc=0 bytes=1526 tests/b402_uc_ambient_border_fill/Mod402.bas
+sha256=21b740f822bc9b2f9943f0671f1580a1b2db5b327a10eae649824b16475ea6ab ascii256=b9a3aa3f07f0ba07bcb2078b1ad9966d3bf6fbf8d3081a590a687d9d49c5600d rc=0 bytes=14756 tests/b403_uc_mousepointer_bare/b403.vbp
+sha256=ac408bbbe1691d6a2f29d3c48c74fe9d8ca0a82f19ef8e96d6cff2c75e8f66e4 ascii256=c90ff94d4830bcec557aabeca0e26a7428de62271f7cff0b4b38ce172576eaf0 rc=0 bytes=1526 tests/b403_uc_mousepointer_bare/Mod403.bas
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
