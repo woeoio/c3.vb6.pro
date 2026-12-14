@@ -8532,6 +8532,15 @@ Test-Vbp 'b402_uc_ambient_border_fill_x86' "$Tests\b402_uc_ambient_border_fill\b
 $b403Needles = @("B403-MP=99","B403-OK","B403-DONE")
 Test-Vbp 'b403_uc_mousepointer_bare_x64' "$Tests\b403_uc_mousepointer_bare\b403.vbp" $b403Needles -Arch "x64"
 Test-Vbp 'b403_uc_mousepointer_bare_x86' "$Tests\b403_uc_mousepointer_bare\b403.vbp" $b403Needles -Arch "x86"
+# b404 (账 #305 第四百四刀): 簇A A4 —— ScaleX/ScaleY 单参裸调用补默认 from/to。McListBox.ctl:2198/2199
+# `picWidth = ScaleX(mPicture.Width)` 只给 1 参; vb6_UserControl_ScaleX/Y 是三参 _Generic 宏 → 发成
+# 1 参 → C4003(宏参数太少)+C2059。修: cgen_expr_call_builtin_fixup.inc 对 callee 以 ScaleX/ScaleY 结尾
+# 或 vb6_ScaleUnitX/Y 的调用, 缺省补 from=1(Twips) to=3(Pixels) (与窗体接收者 com_bind 那条同口径)。
+# 值为 DPI 相关, 故针只断言调用编过并跑出前缀 (B404-SX=/B404-SY=/B404-SX2=) + DONE, 不断死数字。
+# A/B: 修前编译 FAIL (C4003/C2059); 修后 x64+x86 出这些前缀。
+$b404Needles = @("B404-SX=","B404-SY=","B404-SX2=","B404-OK","B404-DONE")
+Test-Vbp 'b404_uc_scalex_default_args_x64' "$Tests\b404_uc_scalex_default_args\b404.vbp" $b404Needles -Arch "x64"
+Test-Vbp 'b404_uc_scalex_default_args_x86' "$Tests\b404_uc_scalex_default_args\b404.vbp" $b404Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

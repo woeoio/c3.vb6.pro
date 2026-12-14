@@ -20,6 +20,26 @@
         args.clear();
     }
 
+    // 账 #305 第四百四刀: 补齐 ScaleX/ScaleY 的 VB6 可选 from/to 实参。
+    // VB6 `object.ScaleX(length, [scaleFrom], [scaleTo])` —— scaleFrom/scaleTo 省略时有默认;
+    // C3 与窗体接收者那条 (cgen_expr_call_com_bind.inc: sa1="1" Twips, sa2="3" Pixels) 同口径。
+    // RTL 侧 vb6_UserControl_ScaleX/Y 是**三参** _Generic 宏; McListBox.ctl 的
+    // `picWidth = ScaleX(mPicture.Width)`(:2198/2199) 裸写只给 1 参, 落通用调用点发成
+    // `vb6_UserControl_ScaleX(<x>)` → C4003(宏参数太少)+C2059。只在缺省时补, 已显式给的
+    // from/to 原样保留。命中判定: callee 以 ScaleX/ScaleY 结尾 (覆盖 vb6_UserControl_ScaleX/Y
+    // 与窗体 vb6_Form_ScaleX 等)。刻意**不写** vb6_ScaleUnitX/Y 的字面名 —— 那是
+    // check_rtl_proto_arity 认定的单一名 (NAME-COPIED 禁在 cgen 里再抄), 且其调用点已自备三参。
+    if (callee.size() >= 6
+        && (callee.compare(callee.size() - 6, 6, "ScaleX") == 0
+            || callee.compare(callee.size() - 6, 6, "ScaleY") == 0)
+        && args.size() < 3) {
+        std::string s0 = args.size() > 0 ? args[0] : std::string("0");
+        std::string s1 = args.size() > 1 ? args[1] : std::string("1");
+        std::string s2 = args.size() > 2 ? args[2] : std::string("3");
+        argList = s0 + ", " + s1 + ", " + s2;
+        args.clear();
+    }
+
 
     // Fix <vbeclipse>: `Load <控件数组>(i)` / `Unload <控件数组>(i)` 发码接入。
     // 控件数组元素的表达式路发的是 `vb6_CtrlArr_GetAt(&vb6_arr_<名>, <idx>)`
