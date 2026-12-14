@@ -8541,6 +8541,14 @@ Test-Vbp 'b403_uc_mousepointer_bare_x86' "$Tests\b403_uc_mousepointer_bare\b403.
 $b404Needles = @("B404-SX=","B404-SY=","B404-SX2=","B404-OK","B404-DONE")
 Test-Vbp 'b404_uc_scalex_default_args_x64' "$Tests\b404_uc_scalex_default_args\b404.vbp" $b404Needles -Arch "x64"
 Test-Vbp 'b404_uc_scalex_default_args_x86' "$Tests\b404_uc_scalex_default_args\b404.vbp" $b404Needles -Arch "x86"
+# b405 (账 #305 第四百五刀): 簇C —— 索引 Property Let 的 ByVal 整数形参收 Variant 实参(混合枝 IIf)。
+# McListBox.ctl `Property Let SBValue(ByVal eBar As EFSScrollBarConstants, ByVal iValue As Long)`(:3283)
+# 在 :975/1451/1560/1603 写 `SBValue(..) = IIf(..=0, 0, m_SelItem)`: IIf 两枝 Integer(0)/Long(m_SelItem)
+# 混型 → C3 发 vb6_IIfVariant(Variant), 直塞 int32_t iValue 形参 → C2440 ×4。修: cgen_assign_com_prop.inc
+# pushArg092u 的 ByVal 整数分支 + ByRef 非左值临时量分支, isVariantSlot 时补 vb6_VariantToLong。
+$b405Needles = @("B405-V1=7","B405-V2=7","B405-OK","B405-DONE")
+Test-Vbp 'b405_indexed_proplet_variant_x64' "$Tests\b405_indexed_proplet_variant\b405.vbp" $b405Needles -Arch "x64"
+Test-Vbp 'b405_indexed_proplet_variant_x86' "$Tests\b405_indexed_proplet_variant\b405.vbp" $b405Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

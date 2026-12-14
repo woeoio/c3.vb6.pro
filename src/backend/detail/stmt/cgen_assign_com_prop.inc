@@ -219,9 +219,21 @@
                                 one092u = "&" + argExpr;
                             } else {
                                 std::string tv = tmp092u + std::to_string(slot092u++);
-                                c_.emitLine(mapType(pi.type) + " " + tv + " = " + argExpr + ";");
+                                c_.emitLine(mapType(pi.type) + " " + tv + " = "
+                                            + (isVariantSlot(argExpr, argNode)
+                                                   ? "vb6_VariantToLong(" + argExpr + ")"
+                                                   : argExpr) + ";");
                                 one092u = "&" + tv;
                             }
+                        } else if ((pi.type == Vb6Type::Long || pi.type == Vb6Type::Integer
+                                    || pi.type == Vb6Type::Byte)
+                                   && isVariantSlot(argExpr, argNode)) {
+                            // 账 #305 第四百五刀: ByVal 整数形参收一个 Variant 实参时补显式拆箱。
+                            // 索引 Property Let 的值参 (McListBox.ctl `Property Let SBValue(ByVal eBar
+                            // As EFSScrollBarConstants, ByVal iValue As Long)`, :3283) 常接 `IIf(...,0,
+                            // m_SelItem)` —— 两枝 Integer/Long 混型 → C3 发 vb6_IIfVariant (Variant),
+                            // 直塞 int32_t 形参 → C2440。与 String/Variant 分支同一门 (isVariantSlot)。
+                            one092u = "vb6_VariantToLong(" + argExpr + ")";
                         } else {
                             one092u = argExpr;
                         }
