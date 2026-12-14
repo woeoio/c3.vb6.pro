@@ -1593,6 +1593,20 @@ function Test-UcComboPopupDismissAuthority {
     }
 }
 
+function Test-FrameLabelColorAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] frame_label_color_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_frame_label_color_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UcContainedControlsAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] uc_contained_controls_authority ... "
@@ -18564,6 +18578,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-UcScaleUnitsCensus }
     if (Enter-StaticShard) { Test-FormIconCensus }
     if (Enter-StaticShard) { Test-UcContainedControlsAuthority }
+    if (Enter-StaticShard) { Test-FrameLabelColorAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }

@@ -1052,6 +1052,23 @@ LRESULT vb6_ApplyCtlColorStatic(HDC hdc, HWND child) {
     int isCheck187 = (_wcsicmp(cls187, L"Button") == 0 &&
                       (kind187 == 2 || kind187 == 3 || kind187 == 4 ||
                        kind187 == 5 || kind187 == 6 || kind187 == 9));
+    // 账 #305 第393刀: Opaque Label (BackStyle=1) 但 .frm 只写了 ForeColor、没写 BackColor ——
+    // VB6 里不透明 label 的默认底 = 容器色 (故设计器常不落 BackColor), 旧逻辑命中下面的
+    // VB6_BackColorSet 哨兵 → return 0 → DefWindowProc 黑字, **丢了 ForeColor** (症状②)。
+    // 只对**文本型 Label** 且显式设过 ForeColor 的补一发: 文字色下发、背景空刷透出父窗。
+    // ⚠ 类名口径: 窗体设计期控件 (vb6_CreateControl) 走 C3 自注册单字符类 "S"(STATIC 族),
+    //   而 UC 设计期控件 (uc_host CreateWindowEx L"STATIC") 是全名 —— 两者都接住。SS 样式位
+    //   <=2 (LEFT/CENTER/RIGHT) 把文本 label 与 SS_BITMAP 的 PictureBox/Image (同为 "S") 分开。
+    // 必须排在 isCheck187 之后 (cls187 已就绪)、VB6_BackColorSet 哨兵之前 (那哨兵会把无底色的
+    // 文本 label 挡在 return 0 之外)。
+    int isStaticText393 = (_wcsicmp(cls187, L"S") == 0 || _wcsicmp(cls187, L"Static") == 0) &&
+                          (st187 & 0x0000001FL) <= 2;
+    if (!GetPropW(child, L"VB6_BackColorSet") && !isCheck187 && isStaticText393 &&
+        GetPropW(child, L"VB6_ForeColor")) {
+        SetTextColor(hdc, vb6_ColorToColorRef(vb6_GetControlForeColor((void*)child)));
+        SetBkMode(hdc, TRANSPARENT);
+        return (LRESULT)GetStockObject(HOLLOW_BRUSH);
+    }
     // Fix 187: 只看 Set 哨兵, 不看值 — color=0 (黑) 的值属性是 NULL, 但它是合法色。
     if (!GetPropW(child, L"VB6_BackColorSet") && !isCheck187) return 0;  // 未显式设色且非复选类 → 调用方走默认绘制
     COLORREF bg = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)child));
@@ -1086,9 +1103,10 @@ LRESULT vb6_CtlColorBtnBrush(HWND child, HWND parent) {
         // 非 groupbox: CheckBox/OptionButton/命令按钮 → 透明语义 (空刷)。
         return (LRESULT)GetStockObject(HOLLOW_BRUSH);
     }
-    // groupbox: 标题底 = 父窗 BackColor (未显式设色时回落 BTNFACE = 240 灰)。
-    COLORREF bg = parent ? vb6_ColorToColorRef(vb6_GetControlBackColor((void*)parent))
-                         : GetSysColor(COLOR_BTNFACE);
+    // 账 #305 第393刀: groupbox 标题底 = **自身** BackColor (未显式设色回落 BTNFACE = 240 灰),
+    // 与 vb6forms.c::vb6_GBoxTitleBg 同口径 —— VB6 Frame 是不透明控件, 填自身色而非父窗色,
+    // 否则父窗非默认色 (如白 Form) 时会把 Frame 填白 (本刀症状①)。
+    COLORREF bg = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)child));
     HBRUSH br = (HBRUSH)GetPropW(child, L"VB6_GbCapBrush");
     if (br) {
         // 缓存命中: 若父窗底色已变, 需要重建 (色值存在 VB6_GbCapColor 上)。

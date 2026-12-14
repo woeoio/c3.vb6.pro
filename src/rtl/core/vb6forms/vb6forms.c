@@ -573,12 +573,14 @@ static int vb6_GBoxBorderStyle(HWND hwnd) {
     return v ? (int)(v - 1) : 1;
 }
 
-// Fix 162f-extlist: 取 groupbox 的标题底色 (父窗 BackColor, 未设回落 BTNFACE)。
+// Fix 162f-extlist: 取 groupbox 的标题底色。
+// 账 #305 第393刀: VB6 的 Frame 是**不透明**控件, 客户区/标题带都用**自身** BackColor 填
+// (未显式设色回落 BTNFACE, 与 VB6 默认 &H8000000F 等效)。此前取**父窗**底色 —— 父窗是默认
+// BTNFACE 时逐格相同 (旧参考 LVStyles/Inbox 都是默认窗体, 故一直没露馅), 但父窗非默认色时
+// 就把 Frame 内部填成了父窗色: 本 demo 的 Form=&H00FFFFFF 白, Frame1 无设色 → 填白, 而 VB6
+// 参考是 240 灰。改取自身色后, 默认容器下逐格与改前相同, 仅父窗非默认色时才修正为 VB6 观感。
 static COLORREF vb6_GBoxTitleBg(HWND hwnd) {
-    HWND parent = GetParent(hwnd);
-    COLORREF bg = parent ? vb6_ColorToColorRef(vb6_GetControlBackColor((void*)parent))
-                         : GetSysColor(COLOR_BTNFACE);
-    return bg;
+    return vb6_ColorToColorRef(vb6_GetControlBackColor((void*)hwnd));
 }
 
 static LRESULT CALLBACK vb6_GroupBoxSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -659,6 +661,14 @@ static LRESULT CALLBACK vb6_GroupBoxSubclassProc(HWND hwnd, UINT msg, WPARAM wp,
             }
         }
         return r;
+    }
+    if (msg == WM_CTLCOLORSTATIC) {
+        // 账 #305 第393刀: 住在 Frame 里的 Label/STATIC (lblInfo 等) 向**直接父窗**要前景/底色,
+        // 即发给本 groupbox —— 此前 groupbox 子类**从不**处理这条 (Form/PictureBox/SSTab 都有),
+        // 一路落 BUTTON 的 DefWindowProc ⇒ 设计期 ForeColor 丢失 (本 demo lblInfo 黑字, 症状②)。
+        // 与那三处共用同一个出口 vb6_ApplyCtlColorStatic; 未接管 (返 0) 时保持原生 fallthrough。
+        LRESULT br393 = vb6_ApplyCtlColorStatic((HDC)wp, (HWND)lp);
+        if (br393) return br393;
     }
     if (msg == WM_CTLCOLORBTN) {
         // Fix 162e-extlist: Frame 内的 CheckBox/OptionButton 向本 Frame 要背景刷 ——
