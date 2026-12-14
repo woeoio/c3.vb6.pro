@@ -815,13 +815,17 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     SendMessageW(hOK,     WM_SETFONT, (WPARAM)hFont, TRUE);
     SendMessageW(hCancel, WM_SETFONT, (WPARAM)hFont, TRUE);
 
-    /* 居中到 owner (无 owner 则屏幕) */
+    /* 居中到 owner (无 owner 则屏幕), 然后显示并置顶 —— 建窗时没带 WS_VISIBLE, 必须显式 ShowWindow,
+     * 否则窗口存在却隐藏 → owner 被禁用 → 主窗体阻塞但看不到对话框 (账 #305 第395刀 用户实测)。 */
     {
         int sx = 0, sy = 0, sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
         if (hOwner) { RECT ro; GetWindowRect(hOwner, &ro); sx = ro.left; sy = ro.top; sw = ro.right - ro.left; sh = ro.bottom - ro.top; }
         int x = sx + (sw - W) / 2, y = sy + (sh - H) / 2;
         if (x < 0) x = 0; if (y < 0) y = 0;
-        SetWindowPos(hDlg, HWND_TOP, x, y, 0, 0, SWP_NOSIZE);
+        ShowWindow(hDlg, SW_SHOW);
+        SetWindowPos(hDlg, HWND_TOP, x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+        BringWindowToTop(hDlg);
+        UpdateWindow(hDlg);
     }
 
     /* 预填 + 全选 + 聚焦编辑框 (VB6 InputBox 打开即编辑框有焦点、默认值选中) */
