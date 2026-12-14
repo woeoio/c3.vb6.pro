@@ -52,18 +52,21 @@ function Slice([string]$txt, [string]$from, [string]$to) {
 $misc = CodeOf (Load 'src/rtl/core/vb6rtl/vb6rtl_misc.c')
 $ibx  = Slice $misc 'static void vb6_ib_capture(' 'void vb6_VariantSetI4('
 
-# 1) 只有一位 InputBox 主人 (七参签名), 且改成了 GUI 对话框
+# 1) 只有一位 InputBox 主人 (七参签名), 且按控制台 / GUI 分模式
 Want 'I1-owner' (C 'BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_t ypos, BSTR helpfile, int32_t context) {' $misc) 1 `
     'vb6_InputBox keeps its single 7-arg owner signature (emit shape unchanged)'
-WantMin 'I1-dialog-class' (C 'VB6_IB_CLASS' $ibx) 1 'vb6_InputBox must CreateWindowEx with the self-registered dialog class'
+Want 'I1-mode-split' (C 'if (GetConsoleWindow() != NULL) {' $ibx) 1 `
+    'vb6_InputBox must dispatch on console-vs-GUI (console program keeps stdin read; GUI program pops dialog)'
+WantMin 'I1-console-path' (C 'vb6_ConReadLine' $ibx) 1 'console mode must still read a line from stdin (preserved for console-subsystem programs / CI pipe)'
+WantMin 'I1-dialog-class' (C 'VB6_IB_CLASS' $ibx) 1 'GUI mode must CreateWindowEx with the self-registered dialog class'
 Want 'I1-edit-control' (C 'L"EDIT", dTxt,' $ibx) 1 'the dialog must contain an EDIT prefilled with defaultstr'
 Want 'I1-ok-cancel' (C 'IDOK, hi, NULL' $ibx) 1 'the dialog must have an OK button'
 Want 'I1-cancel-btn' (C 'IDCANCEL, hi, NULL' $ibx) 1 'the dialog must have a Cancel button'
 
-# 2) vb6_InputBox 体内不得再走"读 stdin 控制台" (别处 Console.* 合法用, 故限定本函数)
-Want 'I2-no-console-read' (C 'vb6_ConReadLine' $ibx) 0 `
-    'vb6_InputBox must no longer read a line from stdin (that was the console stub that did nothing in a GUI)'
-Want 'I2-no-console-echo' (C 'vb6_ConWriteOutW' $ibx) 0 'vb6_InputBox must no longer echo a prompt to the console'
+# 2) 字体必须走对话框消息字体 (SystemParametersInfo), 不得再裸取 stock DEFAULT_GUI_FONT
+#    (control_dc D14 钉 src/rtl 里那句只许出现在唯一主人 vb6_Vb6DefaultGuiFont 的兜底行, 账 #305 第32刀)
+Want 'I2-sysparam-font' (C 'SPI_GETNONCLIENTMETRICS' $ibx) 1 'dialog font must come from SystemParametersInfoW(lfMessageFont)'
+Want 'I2-no-stock-font' (C 'GetStockObject(DEFAULT_GUI_FONT)' $ibx) 0 'vb6_InputBox must NOT grab the stock GUI font (would break control_dc D14 single-owner)'
 
 # 3) 危险不变量: 嵌套模态循环内不得 PostQuitMessage (会连外层主循环一起杀) —— 全文件都不该出现
 Want 'I3-no-postquitmessage' (C 'PostQuitMessage(' $misc) 0 `
@@ -85,5 +88,5 @@ if ($fail.Count -gt 0) {
     Write-Output ('FAIL check_inputbox_dialog_authority: ' + $fail.Count + ' rule(s) broken')
     exit 1
 }
-Write-Output 'PASS check_inputbox_dialog_authority: owner=1 class+ edit=1 ok=1 cancel=1 no-stdin-read=0 no-postquit=0 wake=1 loop=1 cancel-empty=1 ok-result>=1'
+Write-Output 'PASS check_inputbox_dialog_authority: owner=1 modesplit=1 console>=1 class edit=1 ok=1 cancel=1 sysfont=1 nostock=0 nopostquit=0 wake=1 loop=1'
 exit 0

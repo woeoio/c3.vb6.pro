@@ -724,6 +724,32 @@ static void vb6_ib_ensure_class(HINSTANCE hi) {
 
 BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_t ypos, BSTR helpfile, int32_t context) {
     (void)helpfile; (void)context; (void)xpos; (void)ypos;   /* VB6 里默认居中; 保留参数签名不动 */
+
+    /* 账 #305 第395刀: 控制台程序与 GUI 程序分模式 (用户明确要求把两种效果分开)。
+     *   · 有控制台 (GetConsoleWindow()!=NULL) = 控制台子系统程序 / CI 用管道喂值 → 沿用旧的
+     *     "prompt 打到控制台 + 从 stdin 读一行" 语义 (Fix 161 的管道正确解码原样保留)。
+     *   · 无控制台 (纯 GUI 子系统工程, GetConsoleWindow()==NULL) → VB6 式真模态对话框。
+     * 判据用 GetConsoleWindow 而非 _isatty: 管道重定向时 _isatty=0, 与"GUI 无 stdin"不可分,
+     * 会把 CI 里跑的控制台管道用例误判成 GUI 弹框 (模态框没人点 → 挂)。有无可分配的控制台窗口
+     * 恰好区分"控制台子系统进程" vs "窗体子系统进程"。 */
+    if (GetConsoleWindow() != NULL) {
+        if (prompt) {
+            vb6_ConWriteOutW((const wchar_t*)prompt, (int)vb6_BSTR_Len(prompt));
+            vb6_ConWriteOutW(L"\r\n", 2);
+        }
+        if (defaultstr && vb6_BSTR_Len(defaultstr) > 0) {
+            vb6_ConWriteOutW(L"[", 1);
+            vb6_ConWriteOutW((const wchar_t*)defaultstr, (int)vb6_BSTR_Len(defaultstr));
+            vb6_ConWriteOutW(L"] ", 2);
+        }
+        vb6_ConWriteOutW(L"> ", 2);
+        BSTR line = vb6_ConReadLine();
+        if (line && vb6_BSTR_Len(line) > 0) return line;
+        if (line) vb6_BSTR_Free(line);
+        if (defaultstr) return vb6_BSTR_FromStr(defaultstr);
+        return vb6_BSTR_Empty();
+    }
+
     HINSTANCE hi = GetModuleHandleW(NULL);
     vb6_ib_ensure_class(hi);
 
@@ -742,7 +768,15 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     if (!hOwner) hOwner = GetAncestor(GetForegroundWindow(), GA_ROOT);
 
     VB6_IB_CTX ctx; ZeroMemory(&ctx, sizeof(ctx));
-    HFONT hFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    /* 对话框字体: 取系统非客户区消息字体 (VB6 InputBox 用对话框字体)。刻意**不**裸取 stock 默认
+     * GUI 字体 —— 那是这台机器的 GDI 缺省, 且 control_dc 哨兵 D14 钉 src/rtl 里那句只许出现在
+     * 唯一主人 vb6_Vb6DefaultGuiFont 的兜底行 (账 #305 第32刀)。 */
+    HFONT hFont = NULL;
+    {
+        NONCLIENTMETRICSW ncm; ZeroMemory(&ncm, sizeof(ncm)); ncm.cbSize = sizeof(ncm);
+        if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0))
+            hFont = CreateFontIndirectW(&ncm.lfMessageFont);
+    }
 
     HWND hDlg = CreateWindowExW(
         WS_EX_DLGMODALFRAME,
@@ -811,6 +845,7 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
 
     if (hPrevOwner) EnableWindow(hPrevOwner, TRUE);
     DestroyWindow(hDlg);
+    if (hFont) DeleteObject(hFont);   /* 自造的对话框字体用完即弃 (WM_SETFONT 不接管所有权) */
 
     BSTR result;
     if (ctx.ok && ctx.out) result = vb6_BSTR_FromStr(ctx.out);
