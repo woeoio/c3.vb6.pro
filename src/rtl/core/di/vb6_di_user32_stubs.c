@@ -3,16 +3,19 @@
 // Win32 forwarding stubs for VB6 `Declare ... Lib "x"` (Fix 076 scheme: C3 emits
 // `extern <ret> __stdcall vb6_di_<alias>(...)` and the RTL implements it).
 //
-// Family: user32   (libs: user32, gdi32, dwmapi, comctl32, uxtheme)   stubs: 1264
+// Family: user32   (libs: user32, gdi32, dwmapi, comctl32, uxtheme)   stubs: 1383
 //
-// Each stub reproduces C3's own generated prototype verbatim (that is the ABI the
-// caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef
-// Long stays int32_t*) and forwards 1:1 to the real API through a function-pointer
+// Each stub reproduces C3's own generated prototype's **slot widths** and forwards
+// 1:1 to the real API through a function-pointer cast. ByVal Long is int32_t at the
+// caller (twinBASIC / VBA7 semantics) while ByRef Long stays int32_t*; a by-value
+// integer slot is taken as intptr_t here so that ONE definition serves both the Long
+// and the LongPtr spellings of the same API (x86: same width; x64: narrow values are
+// right-justified, so the callee only reads the low 32 bits). ByVal Single stays float.
 // cast. The cast keeps the compiler from complaining about unrelated API parameter
 // types while preserving the register/memory passing class of every argument.
 //
 // generated from: a C3 compile session (pass -SessionDir to regenerate)
-// date: 2026-12-06 23:50
+// date: 2026-12-15 06:36
 //
 // Hand-maintained special cases stay in vb6_di_stubs.c (ordinals, msvbvm60 runtime,
 // dynamically loaded DLLs). Re-run the generator after a build exposes new symbols.
@@ -67,249 +70,151 @@ static void* vb6_di_dllproc(const char* dll, const char* name) {
     return (void*)GetProcAddress(mod, name);
 }
 
-/* DwmIsCompositionEnabled */
-intptr_t __stdcall vb6_di_DwmIsCompositionEnabled(int32_t* dstEnabledBool) {
-    return ((intptr_t (WINAPI *)(int32_t*))DwmIsCompositionEnabled)(dstEnabledBool);
+/* DrawTextA */
+intptr_t __stdcall vb6_di_DrawTextA(intptr_t hDC, BSTR lpStr, intptr_t nCount, void* lpRect, intptr_t wFormat) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, void*, intptr_t))DrawTextA)(hDC, lpStr, nCount, lpRect, wFormat);
 }
 
-/* GetICMProfileW */
-intptr_t __stdcall vb6_di_GetICMProfileW(intptr_t hDC, int32_t* lpcbName, intptr_t ptrToBuffer) {
-    return ((intptr_t (WINAPI *)(intptr_t, int32_t*, intptr_t))GetICMProfileW)(hDC, lpcbName, ptrToBuffer);
+/* Rectangle */
+intptr_t __stdcall vb6_di_Rectangle(intptr_t hDC, intptr_t X1, intptr_t Y1, intptr_t X2, intptr_t Y2) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))Rectangle)(hDC, X1, Y1, X2, Y2);
 }
 
-/* GetCharABCWidthsFloatW */
-intptr_t __stdcall vb6_di_GetCharABCWidthsFloatW(intptr_t hDC, intptr_t firstCharCodePoint, intptr_t secondCharCodePoint, intptr_t ptrToABCFloatArray) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))GetCharABCWidthsFloatW)(hDC, firstCharCodePoint, secondCharCodePoint, ptrToABCFloatArray);
+/* DrawTextW */
+intptr_t __stdcall vb6_di_DrawTextW(intptr_t hDC, intptr_t lpStr, intptr_t nCount, void* lpRect, intptr_t wFormat) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*, intptr_t))DrawTextW)(hDC, lpStr, nCount, lpRect, wFormat);
 }
 
-/* GetOutlineTextMetricsW */
-intptr_t __stdcall vb6_di_GetOutlineTextMetricsW(intptr_t hDC, intptr_t cbData, intptr_t ptrToOTMStruct) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetOutlineTextMetricsW)(hDC, cbData, ptrToOTMStruct);
+/* StretchDIBits */
+intptr_t __stdcall vb6_di_StretchDIBits(intptr_t hDC, intptr_t X, intptr_t Y, intptr_t dx, intptr_t dy, intptr_t SrcX, intptr_t SrcY, intptr_t wSrcWidth, intptr_t wSrcHeight, void* lpBits, void* lpBitsInfo, intptr_t wUsage, intptr_t dwRop) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, void*, intptr_t, intptr_t))StretchDIBits)(hDC, X, Y, dx, dy, SrcX, SrcY, wSrcWidth, wSrcHeight, lpBits, lpBitsInfo, wUsage, dwRop);
 }
 
-/* AddFontResourceExW */
-intptr_t __stdcall vb6_di_AddFontResourceExW(intptr_t lFontName, intptr_t lFontCharacteristics, intptr_t lReserved) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))AddFontResourceExW)(lFontName, lFontCharacteristics, lReserved);
+/* DrawFocusRect */
+intptr_t __stdcall vb6_di_DrawFocusRect(intptr_t hDC, void* lpRect) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))DrawFocusRect)(hDC, lpRect);
 }
 
-/* RemoveFontResourceExW */
-intptr_t __stdcall vb6_di_RemoveFontResourceExW(intptr_t lFontName, intptr_t lFontCharacteristics, intptr_t lReserved) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))RemoveFontResourceExW)(lFontName, lFontCharacteristics, lReserved);
+/* GetKeyState */
+int16_t __stdcall vb6_di_GetKeyState(intptr_t nVirtKey) {
+    return ((int16_t (WINAPI *)(intptr_t))GetKeyState)(nVirtKey);
 }
 
-/* CreateDIBitmap */
-intptr_t __stdcall vb6_di_CreateDIBitmap(intptr_t hDC, void* lpInfoHeader, intptr_t dwUsage, intptr_t ptrToInitBits, intptr_t ptrToInitBitmapInfo, intptr_t wUsage) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t, intptr_t, intptr_t))CreateDIBitmap)(hDC, lpInfoHeader, dwUsage, ptrToInitBits, ptrToInitBitmapInfo, wUsage);
+/* SetRect */
+intptr_t __stdcall vb6_di_SetRect(void* lpRect, intptr_t X1, intptr_t Y1, intptr_t X2, intptr_t Y2) {
+    return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t, intptr_t, intptr_t))SetRect)(lpRect, X1, Y1, X2, Y2);
 }
 
-/* GetCurrentObject */
-intptr_t __stdcall vb6_di_GetCurrentObject(intptr_t srcDC, intptr_t srcObjectType) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetCurrentObject)(srcDC, srcObjectType);
+/* SetParent */
+intptr_t __stdcall vb6_di_SetParent(intptr_t hWndChild, intptr_t hWndNewParent) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetParent)(hWndChild, hWndNewParent);
 }
 
-/* CreatePalette */
-intptr_t __stdcall vb6_di_CreatePalette(intptr_t lpLogPalette) {
-    return ((intptr_t (WINAPI *)(intptr_t))CreatePalette)(lpLogPalette);
+/* GetDesktopWindow */
+intptr_t __stdcall vb6_di_GetDesktopWindow() {
+    return ((intptr_t (WINAPI *)(void))GetDesktopWindow)();
 }
 
-/* GetNearestPaletteIndex */
-intptr_t __stdcall vb6_di_GetNearestPaletteIndex(intptr_t hPalette, intptr_t crColor) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetNearestPaletteIndex)(hPalette, crColor);
+/* SetWindowPos */
+intptr_t __stdcall vb6_di_SetWindowPos(intptr_t Hwnd, intptr_t hWndInsertAfter, intptr_t X, intptr_t Y, intptr_t cx, intptr_t cy, intptr_t wFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetWindowPos)(Hwnd, hWndInsertAfter, X, Y, cx, cy, wFlags);
 }
 
-/* CopyEnhMetaFileW */
-intptr_t __stdcall vb6_di_CopyEnhMetaFileW(intptr_t hEmfSrc, intptr_t ptrToDstFilename) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))CopyEnhMetaFileW)(hEmfSrc, ptrToDstFilename);
+/* GetWindowRect */
+intptr_t __stdcall vb6_di_GetWindowRect(intptr_t Hwnd, void* lpRect) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))GetWindowRect)(Hwnd, lpRect);
 }
 
-/* GetGlyphOutlineW */
-intptr_t __stdcall vb6_di_GetGlyphOutlineW(intptr_t hDC, intptr_t uChar, intptr_t uFormat, void* lpgm, intptr_t cbBuffer, intptr_t ptrToBuffer, void* lpmat2) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*, intptr_t, intptr_t, void*))GetGlyphOutlineW)(hDC, uChar, uFormat, lpgm, cbBuffer, ptrToBuffer, lpmat2);
+/* SetWindowLongA */
+intptr_t __stdcall vb6_di_SetWindowLongA(intptr_t Hwnd, intptr_t nIndex, intptr_t dwNewLong) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);
 }
 
-/* SetDIBitsToDevice */
-intptr_t __stdcall vb6_di_SetDIBitsToDevice(intptr_t hDC, intptr_t x, intptr_t y, intptr_t dx, intptr_t dy, intptr_t srcX, intptr_t srcY, intptr_t nScan, intptr_t numScans, intptr_t ptrSrcBits, void* BitsInfo, intptr_t wUsage) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t))SetDIBitsToDevice)(hDC, x, y, dx, dy, srcX, srcY, nScan, numScans, ptrSrcBits, BitsInfo, wUsage);
+/* DrawIconEx */
+intptr_t __stdcall vb6_di_DrawIconEx(intptr_t hDC, intptr_t xLeft, intptr_t yTop, intptr_t hIcon, intptr_t cxWidth, intptr_t cyWidth, intptr_t istepIfAniCur, intptr_t hbrFlickerFreeDraw, intptr_t diFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))DrawIconEx)(hDC, xLeft, yTop, hIcon, cxWidth, cyWidth, istepIfAniCur, hbrFlickerFreeDraw, diFlags);
 }
 
-/* SetMenuItemInfoW */
-intptr_t __stdcall vb6_di_SetMenuItemInfoW(intptr_t hMenu, intptr_t uItem, intptr_t fByPosition, void* lpmii) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SetMenuItemInfoW)(hMenu, uItem, fByPosition, lpmii);
+/* KillTimer */
+intptr_t __stdcall vb6_di_KillTimer(intptr_t Hwnd, intptr_t nIDEvent) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))KillTimer)(Hwnd, nIDEvent);
 }
 
-/* GetMenuItemInfoW */
-intptr_t __stdcall vb6_di_GetMenuItemInfoW(intptr_t hMenu, intptr_t un, int16_t b, void* lpMenuItemInfo) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int16_t, void*))GetMenuItemInfoW)(hMenu, un, b, lpMenuItemInfo);
+/* SetTimer */
+intptr_t __stdcall vb6_di_SetTimer(intptr_t Hwnd, intptr_t nIDEvent, intptr_t uElapse, intptr_t lpTimerFunc) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SetTimer)(Hwnd, nIDEvent, uElapse, lpTimerFunc);
 }
 
-/* GetSubMenu */
-intptr_t __stdcall vb6_di_GetSubMenu(intptr_t hMenu, intptr_t nPos) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetSubMenu)(hMenu, nPos);
+/* InitializeFlatSB */
+intptr_t __stdcall vb6_di_InitializeFlatSB(intptr_t lhWnd) {
+    return ((intptr_t (WINAPI *)(intptr_t))InitializeFlatSB)(lhWnd);
 }
 
-/* GetMenuInfo */
-intptr_t __stdcall vb6_di_GetMenuInfo(intptr_t hMenu, void* LPMENUINFO) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*))GetMenuInfo)(hMenu, LPMENUINFO);
+/* SetScrollInfo */
+intptr_t __stdcall vb6_di_SetScrollInfo(intptr_t Hwnd, intptr_t n, void* lpcScrollInfo, int16_t vb6_BOOL) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, int16_t))SetScrollInfo)(Hwnd, n, lpcScrollInfo, vb6_BOOL);
 }
 
-/* DrawMenuBar */
-intptr_t __stdcall vb6_di_DrawMenuBar(intptr_t hWnd) {
-    return ((intptr_t (WINAPI *)(intptr_t))DrawMenuBar)(hWnd);
+/* GetScrollInfo */
+intptr_t __stdcall vb6_di_GetScrollInfo(intptr_t Hwnd, intptr_t n, void* LPSCROLLINFO) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))GetScrollInfo)(Hwnd, n, LPSCROLLINFO);
 }
 
-/* MapVirtualKeyW */
-intptr_t __stdcall vb6_di_MapVirtualKeyW(intptr_t uCode, intptr_t uMapType) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))MapVirtualKeyW)(uCode, uMapType);
+/* EnableScrollBar */
+intptr_t __stdcall vb6_di_EnableScrollBar(intptr_t Hwnd, intptr_t wSBflags, intptr_t wArrows) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))EnableScrollBar)(Hwnd, wSBflags, wArrows);
 }
 
-/* CreateIconIndirect */
-intptr_t __stdcall vb6_di_CreateIconIndirect(void* icoInfo) {
-    return ((intptr_t (WINAPI *)(void*))CreateIconIndirect)(icoInfo);
+/* ShowScrollBar */
+intptr_t __stdcall vb6_di_ShowScrollBar(intptr_t Hwnd, intptr_t wBar, intptr_t bShow) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ShowScrollBar)(Hwnd, wBar, bShow);
 }
 
-/* LoadImageW */
-intptr_t __stdcall vb6_di_LoadImageW(intptr_t hInst, intptr_t lpsz, intptr_t uType, intptr_t cxDesired, intptr_t cyDesired, intptr_t fuLoad) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))LoadImageW)(hInst, lpsz, uType, cxDesired, cyDesired, fuLoad);
+/* FlatSB_EnableScrollBar */
+intptr_t __stdcall vb6_di_FlatSB_EnableScrollBar(intptr_t Hwnd, intptr_t int2, intptr_t UINT3) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))FlatSB_EnableScrollBar)(Hwnd, int2, UINT3);
 }
 
-/* SetClassLongA */
-intptr_t __stdcall vb6_di_SetClassLongA(intptr_t hWnd, intptr_t nIndex, intptr_t dwNewLong) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetClassLongA)(hWnd, nIndex, dwNewLong);
+/* FlatSB_ShowScrollBar */
+intptr_t __stdcall vb6_di_FlatSB_ShowScrollBar(intptr_t Hwnd, intptr_t code, int16_t fRedraw) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int16_t))FlatSB_ShowScrollBar)(Hwnd, code, fRedraw);
 }
 
-/* GetInputState */
-intptr_t __stdcall vb6_di_GetInputState() {
-    return ((intptr_t (WINAPI *)(void))GetInputState)();
+/* FlatSB_GetScrollInfo */
+intptr_t __stdcall vb6_di_FlatSB_GetScrollInfo(intptr_t Hwnd, intptr_t code, void* LPSCROLLINFO) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))FlatSB_GetScrollInfo)(Hwnd, code, LPSCROLLINFO);
 }
 
-/* EnableMenuItem */
-intptr_t __stdcall vb6_di_EnableMenuItem(intptr_t hMenu, intptr_t uIDEnabledItem, int32_t uEnable) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t))EnableMenuItem)(hMenu, uIDEnabledItem, uEnable);
+/* FlatSB_SetScrollInfo */
+intptr_t __stdcall vb6_di_FlatSB_SetScrollInfo(intptr_t Hwnd, intptr_t code, void* LPSCROLLINFO, int16_t fRedraw) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, int16_t))FlatSB_SetScrollInfo)(Hwnd, code, LPSCROLLINFO, fRedraw);
 }
 
-/* GetMenuBarInfo */
-intptr_t __stdcall vb6_di_GetMenuBarInfo(intptr_t hWnd, intptr_t idObject, intptr_t idItem, intptr_t pMBI) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))GetMenuBarInfo)(hWnd, idObject, idItem, pMBI);
+/* FlatSB_SetScrollProp */
+intptr_t __stdcall vb6_di_FlatSB_SetScrollProp(intptr_t Hwnd, intptr_t Index, intptr_t NewValue, int16_t fRedraw) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int16_t))FlatSB_SetScrollProp)(Hwnd, Index, NewValue, fRedraw);
 }
 
-/* GetMenuState */
-int32_t __stdcall vb6_di_GetMenuState(intptr_t hMenu, intptr_t uId, int32_t uFlags) {
-    return ((int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))GetMenuState)(hMenu, uId, uFlags);
-}
-
-/* IsCharAlphaW */
-intptr_t __stdcall vb6_di_IsCharAlphaW(int16_t wChar) {
-    return ((intptr_t (WINAPI *)(int16_t))IsCharAlphaW)(wChar);
-}
-
-/* SendNotifyMessageW */
-intptr_t __stdcall vb6_di_SendNotifyMessageW(intptr_t hWnd, intptr_t wMsg, intptr_t wParam, intptr_t lParam) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SendNotifyMessageW)(hWnd, wMsg, wParam, lParam);
-}
-
-/* GetGuiResources */
-intptr_t __stdcall vb6_di_GetGuiResources(intptr_t hProcess, int32_t resourceToCheck) {
-    return ((intptr_t (WINAPI *)(intptr_t, int32_t))GetGuiResources)(hProcess, resourceToCheck);
-}
-
-/* ShowCursor */
-intptr_t __stdcall vb6_di_ShowCursor(intptr_t bShow) {
-    return ((intptr_t (WINAPI *)(intptr_t))ShowCursor)(bShow);
-}
-
-/* GetClipboardFormatNameW */
-intptr_t __stdcall vb6_di_GetClipboardFormatNameW(intptr_t wFormat, intptr_t lpStringW, intptr_t nMaxCount) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetClipboardFormatNameW)(wFormat, lpStringW, nMaxCount);
-}
-
-/* EnumClipboardFormats */
-intptr_t __stdcall vb6_di_EnumClipboardFormats(intptr_t wFormat) {
-    return ((intptr_t (WINAPI *)(intptr_t))EnumClipboardFormats)(wFormat);
-}
-
-/* CountClipboardFormats */
-intptr_t __stdcall vb6_di_CountClipboardFormats() {
-    return ((intptr_t (WINAPI *)(void))CountClipboardFormats)();
-}
-
-/* GetClipboardOwner */
-intptr_t __stdcall vb6_di_GetClipboardOwner() {
-    return ((intptr_t (WINAPI *)(void))GetClipboardOwner)();
-}
-
-/* EnumDisplayDevicesW */
-intptr_t __stdcall vb6_di_EnumDisplayDevicesW(intptr_t ptrToDeviceName, intptr_t iDevNum, void* lpDisplayDevice, intptr_t dwFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, intptr_t))EnumDisplayDevicesW)(ptrToDeviceName, iDevNum, lpDisplayDevice, dwFlags);
-}
-
-/* MonitorFromPoint */
-intptr_t __stdcall vb6_di_MonitorFromPoint(intptr_t x, intptr_t y, intptr_t dwFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))MonitorFromPoint)(x, y, dwFlags);
-}
-
-/* MonitorFromRect */
-intptr_t __stdcall vb6_di_MonitorFromRect(void* srcRect, intptr_t dwFlags) {
-    return ((intptr_t (WINAPI *)(void*, intptr_t))MonitorFromRect)(srcRect, dwFlags);
-}
-
-/* AnimateWindow */
-intptr_t __stdcall vb6_di_AnimateWindow(intptr_t hWnd, intptr_t dwTime, int32_t dwFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t))AnimateWindow)(hWnd, dwTime, dwFlags);
-}
-
-/* ToUnicode */
-intptr_t __stdcall vb6_di_ToUnicode(intptr_t wVirtKey, intptr_t wScanCode, intptr_t lpKeyState, intptr_t pwszBuff, intptr_t cchBuff, intptr_t wFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))ToUnicode)(wVirtKey, wScanCode, lpKeyState, pwszBuff, cchBuff, wFlags);
-}
-
-/* SetCursorPos */
-void __stdcall vb6_di_SetCursorPos(intptr_t newX, intptr_t newY) {
-    ((void (WINAPI *)(intptr_t, intptr_t))SetCursorPos)(newX, newY);
-}
-
-/* GetMouseMovePointsEx */
-intptr_t __stdcall vb6_di_GetMouseMovePointsEx(intptr_t sizeOfMouseMoveStruct, void* currentMouseMovePoint, intptr_t ptrToMouseMovePointArray, intptr_t numOfPointsToRetrieve, int32_t resolutionFlag) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t, int32_t))GetMouseMovePointsEx)(sizeOfMouseMoveStruct, currentMouseMovePoint, ptrToMouseMovePointArray, numOfPointsToRetrieve, resolutionFlag);
-}
-
-/* GetMessageTime */
-intptr_t __stdcall vb6_di_GetMessageTime() {
-    return ((intptr_t (WINAPI *)(void))GetMessageTime)();
-}
-
-/* IntersectRect */
-intptr_t __stdcall vb6_di_IntersectRect(intptr_t ptrDstRect, intptr_t ptrSrcRect1, intptr_t ptrSrcRect2) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))IntersectRect)(ptrDstRect, ptrSrcRect1, ptrSrcRect2);
-}
-
-/* AppendMenuW */
-intptr_t __stdcall vb6_di_AppendMenuW(intptr_t hMenu, int32_t uFlags, intptr_t uIDNewItem, intptr_t lpNewItem) {
-    return ((intptr_t (WINAPI *)(intptr_t, int32_t, intptr_t, intptr_t))AppendMenuW)(hMenu, uFlags, uIDNewItem, lpNewItem);
-}
-
-/* GetUpdateRect */
-intptr_t __stdcall vb6_di_GetUpdateRect(intptr_t targetHWnd, void* lpRect, intptr_t bErase) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t))GetUpdateRect)(targetHWnd, lpRect, bErase);
-}
-
-/* SetCoalescableTimer */
-intptr_t __stdcall vb6_di_SetCoalescableTimer(intptr_t hWnd, intptr_t nIDEvent, intptr_t uElapse, intptr_t lpTimerFunc, intptr_t uToleranceDelay) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetCoalescableTimer)(hWnd, nIDEvent, uElapse, lpTimerFunc, uToleranceDelay);
-}
-
-/* PrintWindow */
-intptr_t __stdcall vb6_di_PrintWindow(intptr_t hWnd, intptr_t hDC, intptr_t nFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))PrintWindow)(hWnd, hDC, nFlags);
-}
-
-/* GetWindowPlacement */
-intptr_t __stdcall vb6_di_GetWindowPlacement(intptr_t hWnd, void* lpWndPl) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*))GetWindowPlacement)(hWnd, lpWndPl);
+/* UninitializeFlatSB */
+intptr_t __stdcall vb6_di_UninitializeFlatSB(intptr_t Hwnd) {
+    return ((intptr_t (WINAPI *)(intptr_t))UninitializeFlatSB)(Hwnd);
 }
 
 /* AbortDoc */
 intptr_t __stdcall vb6_di_AbortDoc(intptr_t hDC) {
     return ((intptr_t (WINAPI *)(intptr_t))AbortDoc)(hDC);
+}
+/* AddFontResourceExW */
+intptr_t __stdcall vb6_di_AddFontResourceExW(intptr_t lFontName, intptr_t lFontCharacteristics, intptr_t lReserved) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))AddFontResourceExW)(lFontName, lFontCharacteristics, lReserved);
+}
+/* AnimateWindow */
+intptr_t __stdcall vb6_di_AnimateWindow(intptr_t hWnd, intptr_t dwTime, int32_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t))AnimateWindow)(hWnd, dwTime, dwFlags);
+}
+/* AppendMenuW */
+intptr_t __stdcall vb6_di_AppendMenuW(intptr_t hMenu, int32_t uFlags, intptr_t uIDNewItem, intptr_t lpNewItem) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t, intptr_t, intptr_t))AppendMenuW)(hMenu, uFlags, uIDNewItem, lpNewItem);
 }
 /* === 账 #610 第342刀（富贵竹 FIX-006 末节 LNK2019 那一族）===
  * 上游 FIX-006 原文: "编译清零后链接报 ... vb6_di_AttachThreadInput、vb6_di_IsIconic"
@@ -374,6 +279,10 @@ intptr_t __stdcall vb6_di_CloseThemeData(intptr_t Theme) {
 intptr_t __stdcall vb6_di_CombineRgn(intptr_t hRgnDest, intptr_t hRgnSrc1, intptr_t hRgnSrc2, intptr_t nCombineMode) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))CombineRgn)(hRgnDest, hRgnSrc1, hRgnSrc2, nCombineMode);
 }
+/* CopyEnhMetaFileW */
+intptr_t __stdcall vb6_di_CopyEnhMetaFileW(intptr_t hEmfSrc, intptr_t ptrToDstFilename) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))CopyEnhMetaFileW)(hEmfSrc, ptrToDstFilename);
+}
 /* CopyIcon */
 intptr_t __stdcall vb6_di_CopyIcon(intptr_t hIcon) {
     return ((intptr_t (WINAPI *)(intptr_t))CopyIcon)(hIcon);
@@ -385,6 +294,10 @@ intptr_t __stdcall vb6_di_CopyImage(intptr_t Handle, intptr_t un1, intptr_t n1, 
 /* CopyRect */
 intptr_t __stdcall vb6_di_CopyRect(void* lpDestRect, void* lpSourceRect) {
     return ((intptr_t (WINAPI *)(void*, void*))CopyRect)(lpDestRect, lpSourceRect);
+}
+/* CountClipboardFormats */
+intptr_t __stdcall vb6_di_CountClipboardFormats() {
+    return ((intptr_t (WINAPI *)(void))CountClipboardFormats)();
 }
 /* CreateAcceleratorTableW */
 intptr_t __stdcall vb6_di_CreateAcceleratorTableW(intptr_t lpAccel, intptr_t cEntries) {
@@ -414,6 +327,10 @@ intptr_t __stdcall vb6_di_CreateDCA(BSTR lpDriverName, void* lpDeviceName, void*
 intptr_t __stdcall vb6_di_CreateDCW(intptr_t lpDriverName, void* lpDeviceName, void* lpOutput, void* lpInitData) {
     return ((intptr_t (WINAPI *)(intptr_t, void*, void*, void*))CreateDCW)(lpDriverName, lpDeviceName, lpOutput, lpInitData);
 }
+/* CreateDIBitmap */
+intptr_t __stdcall vb6_di_CreateDIBitmap(intptr_t hDC, void* lpInfoHeader, intptr_t dwUsage, intptr_t ptrToInitBits, intptr_t ptrToInitBitmapInfo, intptr_t wUsage) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t, intptr_t, intptr_t))CreateDIBitmap)(hDC, lpInfoHeader, dwUsage, ptrToInitBits, ptrToInitBitmapInfo, wUsage);
+}
 /* CreateFontA */
 intptr_t __stdcall vb6_di_CreateFontA(intptr_t nHeight, intptr_t nWidth, intptr_t nEscapement, intptr_t nOrientation, intptr_t fnWeight, intptr_t fdwItalic, intptr_t fdwUnderline, intptr_t fdwStrikeOut, intptr_t fdwCharSet, intptr_t fdwOutputPrecision, intptr_t fdwClipPrecision, intptr_t fdwQuality, intptr_t fdwPitchAndFamily, BSTR lpszFace) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, BSTR))CreateFontA)(nHeight, nWidth, nEscapement, nOrientation, fnWeight, fdwItalic, fdwUnderline, fdwStrikeOut, fdwCharSet, fdwOutputPrecision, fdwClipPrecision, fdwQuality, fdwPitchAndFamily, lpszFace);
@@ -421,6 +338,14 @@ intptr_t __stdcall vb6_di_CreateFontA(intptr_t nHeight, intptr_t nWidth, intptr_
 /* CreateFontIndirectW */
 intptr_t __stdcall vb6_di_CreateFontIndirectW(void* lpLogFont) {
     return ((intptr_t (WINAPI *)(void*))CreateFontIndirectW)(lpLogFont);
+}
+/* CreateIconIndirect */
+intptr_t __stdcall vb6_di_CreateIconIndirect(void* icoInfo) {
+    return ((intptr_t (WINAPI *)(void*))CreateIconIndirect)(icoInfo);
+}
+/* CreatePalette */
+intptr_t __stdcall vb6_di_CreatePalette(intptr_t lpLogPalette) {
+    return ((intptr_t (WINAPI *)(intptr_t))CreatePalette)(lpLogPalette);
 }
 /* CreatePatternBrush */
 intptr_t __stdcall vb6_di_CreatePatternBrush(intptr_t hBitmap) {
@@ -512,17 +437,13 @@ intptr_t __stdcall vb6_di_DragDetect(intptr_t hWnd, double XY) {
 intptr_t __stdcall vb6_di_DrawEdge(intptr_t hDC, void* qRC, intptr_t Edge, intptr_t grfFlags) {
     return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t))DrawEdge)(hDC, qRC, Edge, grfFlags);
 }
-/* DrawFocusRect */
-intptr_t __stdcall vb6_di_DrawFocusRect(intptr_t hdc, void* lpRect) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*))DrawFocusRect)(hdc, lpRect);
-}
 /* DrawFrameControl */
 intptr_t __stdcall vb6_di_DrawFrameControl(intptr_t hDC, void* lpRect, intptr_t nCtlType, intptr_t nFlags) {
     return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t))DrawFrameControl)(hDC, lpRect, nCtlType, nFlags);
 }
-/* DrawIconEx */
-intptr_t __stdcall vb6_di_DrawIconEx(intptr_t hDC, intptr_t XLeft, intptr_t YTop, intptr_t hIcon, intptr_t CXWidth, intptr_t CYWidth, intptr_t istepIfAniCur, intptr_t hbrFlickerFreeDraw, intptr_t diFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))DrawIconEx)(hDC, XLeft, YTop, hIcon, CXWidth, CYWidth, istepIfAniCur, hbrFlickerFreeDraw, diFlags);
+/* DrawMenuBar */
+intptr_t __stdcall vb6_di_DrawMenuBar(intptr_t hWnd) {
+    return ((intptr_t (WINAPI *)(intptr_t))DrawMenuBar)(hWnd);
 }
 /* DrawStateW */
 intptr_t __stdcall vb6_di_DrawStateW(intptr_t hDC, intptr_t hBrush, intptr_t lpDrawStateProc, intptr_t lData, intptr_t wData, intptr_t X, intptr_t Y, intptr_t CX, intptr_t CY, intptr_t fFlags) {
@@ -531,10 +452,6 @@ intptr_t __stdcall vb6_di_DrawStateW(intptr_t hDC, intptr_t hBrush, intptr_t lpD
 /* DrawTextExW */
 intptr_t __stdcall vb6_di_DrawTextExW(intptr_t hDC, intptr_t lpchText, intptr_t nCount, void* lpRect, intptr_t uFormat, void* lpDrawTextParams) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*, intptr_t, void*))DrawTextExW)(hDC, lpchText, nCount, lpRect, uFormat, lpDrawTextParams);
-}
-/* DrawTextW */
-intptr_t __stdcall vb6_di_DrawTextW(intptr_t hdc, intptr_t lpStr, intptr_t nCount, void* lpRect, intptr_t wFormat) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*, intptr_t))DrawTextW)(hdc, lpStr, nCount, lpRect, wFormat);
 }
 /* DrawThemeBackground */
 intptr_t __stdcall vb6_di_DrawThemeBackground(intptr_t Theme, intptr_t hDC, intptr_t iPartId, intptr_t iStateId, void* pRect, void* pClipRect) {
@@ -552,6 +469,10 @@ intptr_t __stdcall vb6_di_DrawThemeText(intptr_t Theme, intptr_t hDC, intptr_t i
 intptr_t __stdcall vb6_di_DrawThemeTextEx(intptr_t Theme, intptr_t hDC, intptr_t iPartId, intptr_t iStateId, intptr_t pszText, intptr_t iCharCount, intptr_t dwTextFlags, void* lpRect, void* lpOptions) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, void*))DrawThemeTextEx)(Theme, hDC, iPartId, iStateId, pszText, iCharCount, dwTextFlags, lpRect, lpOptions);
 }
+/* DwmIsCompositionEnabled */
+intptr_t __stdcall vb6_di_DwmIsCompositionEnabled(int32_t* dstEnabledBool) {
+    return ((intptr_t (WINAPI *)(int32_t*))DwmIsCompositionEnabled)(dstEnabledBool);
+}
 /* DwmSetWindowAttribute */
 intptr_t __stdcall vb6_di_DwmSetWindowAttribute(intptr_t hWnd, intptr_t dwAttribute, int32_t* pvAttribute, intptr_t cbAttribute) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*, intptr_t))DwmSetWindowAttribute)(hWnd, dwAttribute, pvAttribute, cbAttribute);
@@ -559,6 +480,10 @@ intptr_t __stdcall vb6_di_DwmSetWindowAttribute(intptr_t hWnd, intptr_t dwAttrib
 /* EmptyClipboard */
 intptr_t __stdcall vb6_di_EmptyClipboard() {
     return ((intptr_t (WINAPI *)(void))EmptyClipboard)();
+}
+/* EnableMenuItem */
+intptr_t __stdcall vb6_di_EnableMenuItem(intptr_t hMenu, intptr_t uIDEnabledItem, int32_t uEnable) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t))EnableMenuItem)(hMenu, uIDEnabledItem, uEnable);
 }
 /* EnableWindow */
 intptr_t __stdcall vb6_di_EnableWindow(intptr_t hWnd, intptr_t fEnable) {
@@ -579,6 +504,14 @@ intptr_t __stdcall vb6_di_EndPage(intptr_t hDC) {
 /* EndPaint */
 intptr_t __stdcall vb6_di_EndPaint(intptr_t hWnd, void* lpPaint) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))EndPaint)(hWnd, lpPaint);
+}
+/* EnumClipboardFormats */
+intptr_t __stdcall vb6_di_EnumClipboardFormats(intptr_t wFormat) {
+    return ((intptr_t (WINAPI *)(intptr_t))EnumClipboardFormats)(wFormat);
+}
+/* EnumDisplayDevicesW */
+intptr_t __stdcall vb6_di_EnumDisplayDevicesW(intptr_t ptrToDeviceName, intptr_t iDevNum, void* lpDisplayDevice, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, intptr_t))EnumDisplayDevicesW)(ptrToDeviceName, iDevNum, lpDisplayDevice, dwFlags);
 }
 /* EnumFontFamiliesExW */
 intptr_t __stdcall vb6_di_EnumFontFamiliesExW(intptr_t hDC, intptr_t lpLF, intptr_t lpEnumFontFamExProc, void* lParam, intptr_t dwFlags) {
@@ -644,6 +577,10 @@ intptr_t __stdcall vb6_di_GetBkColor(intptr_t hdc) {
 intptr_t __stdcall vb6_di_GetCapture() {
     return ((intptr_t (WINAPI *)(void))GetCapture)();
 }
+/* GetCharABCWidthsFloatW */
+intptr_t __stdcall vb6_di_GetCharABCWidthsFloatW(intptr_t hDC, intptr_t firstCharCodePoint, intptr_t secondCharCodePoint, intptr_t ptrToABCFloatArray) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))GetCharABCWidthsFloatW)(hDC, firstCharCodePoint, secondCharCodePoint, ptrToABCFloatArray);
+}
 /* GetClassInfoExW */
 intptr_t __stdcall vb6_di_GetClassInfoExW(intptr_t hInstance, intptr_t lpClassName, void* lpWndClassEx) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))GetClassInfoExW)(hInstance, lpClassName, lpWndClassEx);
@@ -668,6 +605,14 @@ intptr_t __stdcall vb6_di_GetClientRect(intptr_t hWnd, void* lpRect) {
 intptr_t __stdcall vb6_di_GetClipboardData(intptr_t wFormat) {
     return ((intptr_t (WINAPI *)(intptr_t))GetClipboardData)(wFormat);
 }
+/* GetClipboardFormatNameW */
+intptr_t __stdcall vb6_di_GetClipboardFormatNameW(intptr_t wFormat, intptr_t lpStringW, intptr_t nMaxCount) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetClipboardFormatNameW)(wFormat, lpStringW, nMaxCount);
+}
+/* GetClipboardOwner */
+intptr_t __stdcall vb6_di_GetClipboardOwner() {
+    return ((intptr_t (WINAPI *)(void))GetClipboardOwner)();
+}
 /* GetClipRgn */
 intptr_t __stdcall vb6_di_GetClipRgn(intptr_t hDC, intptr_t hRgn) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetClipRgn)(hDC, hRgn);
@@ -675,6 +620,10 @@ intptr_t __stdcall vb6_di_GetClipRgn(intptr_t hDC, intptr_t hRgn) {
 /* GetComboBoxInfo */
 intptr_t __stdcall vb6_di_GetComboBoxInfo(intptr_t hWndCombo, void* CBI) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))GetComboBoxInfo)(hWndCombo, CBI);
+}
+/* GetCurrentObject */
+intptr_t __stdcall vb6_di_GetCurrentObject(intptr_t srcDC, intptr_t srcObjectType) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetCurrentObject)(srcDC, srcObjectType);
 }
 /* GetCurrentThemeName — ucScrollbar.ctl */
 intptr_t __stdcall vb6_di_GetCurrentThemeName(intptr_t pszThemeFileName, intptr_t cchMaxNameChars, intptr_t pszColorBuff, intptr_t cchMaxColorChars, intptr_t pszSizeBuff, intptr_t cchMaxSizeChars) {
@@ -700,10 +649,6 @@ intptr_t __stdcall vb6_di_GetDC(intptr_t hwnd) {
 intptr_t __stdcall vb6_di_GetDCEx(intptr_t hWnd, intptr_t hRgnClip, intptr_t fdwOptions) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetDCEx)(hWnd, hRgnClip, fdwOptions);
 }
-/* GetDesktopWindow */
-intptr_t __stdcall vb6_di_GetDesktopWindow() {
-    return ((intptr_t (WINAPI *)(void))GetDesktopWindow)();
-}
 /* GetDIBits */
 intptr_t __stdcall vb6_di_GetDIBits(intptr_t hDC, intptr_t hBmp, intptr_t nStartScan, intptr_t nNumScans, intptr_t lpBits, void* pBitmapInfo, intptr_t wUsage) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t))GetDIBits)(hDC, hBmp, nStartScan, nNumScans, lpBits, pBitmapInfo, wUsage);
@@ -720,9 +665,25 @@ intptr_t __stdcall vb6_di_GetFocus() {
 intptr_t __stdcall vb6_di_GetForegroundWindow() {
     return ((intptr_t (WINAPI *)(void))GetForegroundWindow)();
 }
+/* GetGlyphOutlineW */
+intptr_t __stdcall vb6_di_GetGlyphOutlineW(intptr_t hDC, intptr_t uChar, intptr_t uFormat, void* lpgm, intptr_t cbBuffer, intptr_t ptrToBuffer, void* lpmat2) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*, intptr_t, intptr_t, void*))GetGlyphOutlineW)(hDC, uChar, uFormat, lpgm, cbBuffer, ptrToBuffer, lpmat2);
+}
+/* GetGuiResources */
+intptr_t __stdcall vb6_di_GetGuiResources(intptr_t hProcess, int32_t resourceToCheck) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t))GetGuiResources)(hProcess, resourceToCheck);
+}
+/* GetICMProfileW */
+intptr_t __stdcall vb6_di_GetICMProfileW(intptr_t hDC, int32_t* lpcbName, intptr_t ptrToBuffer) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t*, intptr_t))GetICMProfileW)(hDC, lpcbName, ptrToBuffer);
+}
 /* GetIconInfo */
 intptr_t __stdcall vb6_di_GetIconInfo(intptr_t HIcon, void* piconinfo) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))GetIconInfo)(HIcon, piconinfo);
+}
+/* GetInputState */
+intptr_t __stdcall vb6_di_GetInputState() {
+    return ((intptr_t (WINAPI *)(void))GetInputState)();
 }
 /* GetKeyboardLayout */
 intptr_t __stdcall vb6_di_GetKeyboardLayout(intptr_t dwThreadID) {
@@ -736,10 +697,6 @@ intptr_t __stdcall vb6_di_GetKeyboardState(uint8_t* pbKeyState) {
 intptr_t __stdcall vb6_di_GetKeyNameTextW(intptr_t lParam, intptr_t lpBuffer, intptr_t nSize) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetKeyNameTextW)(lParam, lpBuffer, nSize);
 }
-/* GetKeyState */
-int16_t __stdcall vb6_di_GetKeyState(intptr_t nVirtKey) {
-    return ((int16_t (WINAPI *)(intptr_t))GetKeyState)(nVirtKey);
-}
 /* GetLayout */
 intptr_t __stdcall vb6_di_GetLayout(intptr_t hDC) {
     return ((intptr_t (WINAPI *)(intptr_t))GetLayout)(hDC);
@@ -748,17 +705,45 @@ intptr_t __stdcall vb6_di_GetLayout(intptr_t hDC) {
 intptr_t __stdcall vb6_di_GetMenu(intptr_t hWnd) {
     return ((intptr_t (WINAPI *)(intptr_t))GetMenu)(hWnd);
 }
+/* GetMenuBarInfo */
+intptr_t __stdcall vb6_di_GetMenuBarInfo(intptr_t hWnd, intptr_t idObject, intptr_t idItem, intptr_t pMBI) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))GetMenuBarInfo)(hWnd, idObject, idItem, pMBI);
+}
+/* GetMenuInfo */
+intptr_t __stdcall vb6_di_GetMenuInfo(intptr_t hMenu, void* LPMENUINFO) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))GetMenuInfo)(hMenu, LPMENUINFO);
+}
 /* GetMenuItemCount */
 intptr_t __stdcall vb6_di_GetMenuItemCount(intptr_t hMenu) {
     return ((intptr_t (WINAPI *)(intptr_t))GetMenuItemCount)(hMenu);
+}
+/* GetMenuItemInfoW */
+intptr_t __stdcall vb6_di_GetMenuItemInfoW(intptr_t hMenu, intptr_t un, int16_t b, void* lpMenuItemInfo) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int16_t, void*))GetMenuItemInfoW)(hMenu, un, b, lpMenuItemInfo);
+}
+/* GetMenuState */
+int32_t __stdcall vb6_di_GetMenuState(intptr_t hMenu, intptr_t uId, int32_t uFlags) {
+    return ((int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))GetMenuState)(hMenu, uId, uFlags);
 }
 /* GetMessagePos */
 intptr_t __stdcall vb6_di_GetMessagePos() {
     return ((intptr_t (WINAPI *)(void))GetMessagePos)();
 }
+/* GetMessageTime */
+intptr_t __stdcall vb6_di_GetMessageTime() {
+    return ((intptr_t (WINAPI *)(void))GetMessageTime)();
+}
 /* GetMonitorInfoW */
 intptr_t __stdcall vb6_di_GetMonitorInfoW(intptr_t hMonitor, void* lpMI) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))GetMonitorInfoW)(hMonitor, lpMI);
+}
+/* GetMouseMovePointsEx */
+intptr_t __stdcall vb6_di_GetMouseMovePointsEx(intptr_t sizeOfMouseMoveStruct, void* currentMouseMovePoint, intptr_t ptrToMouseMovePointArray, intptr_t numOfPointsToRetrieve, int32_t resolutionFlag) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, intptr_t, int32_t))GetMouseMovePointsEx)(sizeOfMouseMoveStruct, currentMouseMovePoint, ptrToMouseMovePointArray, numOfPointsToRetrieve, resolutionFlag);
+}
+/* GetNearestPaletteIndex */
+intptr_t __stdcall vb6_di_GetNearestPaletteIndex(intptr_t hPalette, intptr_t crColor) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetNearestPaletteIndex)(hPalette, crColor);
 }
 /* GetObjectA */
 intptr_t __stdcall vb6_di_GetObjectA(intptr_t hObject, intptr_t nCount, void* lpObject) {
@@ -771,6 +756,10 @@ intptr_t __stdcall vb6_di_GetObjectType(intptr_t hgdiobj) {
 /* GetObjectW */
 intptr_t __stdcall vb6_di_GetObjectW(intptr_t hObject, intptr_t nCount, void* lpObject) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))GetObjectW)(hObject, nCount, lpObject);
+}
+/* GetOutlineTextMetricsW */
+intptr_t __stdcall vb6_di_GetOutlineTextMetricsW(intptr_t hDC, intptr_t cbData, intptr_t ptrToOTMStruct) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetOutlineTextMetricsW)(hDC, cbData, ptrToOTMStruct);
 }
 /* GetParent */
 intptr_t __stdcall vb6_di_GetParent(intptr_t hWnd) {
@@ -788,13 +777,13 @@ intptr_t __stdcall vb6_di_GetPropA(intptr_t hWnd, BSTR lpString) {
 intptr_t __stdcall vb6_di_GetPropW(intptr_t hWnd, intptr_t lpString) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetPropW)(hWnd, lpString);
 }
-/* GetScrollInfo */
-intptr_t __stdcall vb6_di_GetScrollInfo(intptr_t hWnd, intptr_t wBar, void* lpScrollInfo) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))GetScrollInfo)(hWnd, wBar, lpScrollInfo);
-}
 /* GetScrollPos */
 intptr_t __stdcall vb6_di_GetScrollPos(intptr_t hWnd, intptr_t nBar) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetScrollPos)(hWnd, nBar);
+}
+/* GetSubMenu */
+intptr_t __stdcall vb6_di_GetSubMenu(intptr_t hMenu, intptr_t nPos) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetSubMenu)(hMenu, nPos);
 }
 /* GetSysColor */
 intptr_t __stdcall vb6_di_GetSysColor(intptr_t nIndex) {
@@ -852,6 +841,10 @@ intptr_t __stdcall vb6_di_GetThemePartSize(intptr_t Theme, intptr_t hDC, intptr_
 intptr_t __stdcall vb6_di_GetThemeTextExtent(intptr_t Theme, intptr_t hDC, intptr_t iPartId, intptr_t iStateId, intptr_t pszText, intptr_t iCharCount, intptr_t dwTextFlags, void* lpBoundingRect, void* lpExtentRect) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, void*))GetThemeTextExtent)(Theme, hDC, iPartId, iStateId, pszText, iCharCount, dwTextFlags, lpBoundingRect, lpExtentRect);
 }
+/* GetUpdateRect */
+intptr_t __stdcall vb6_di_GetUpdateRect(intptr_t targetHWnd, void* lpRect, intptr_t bErase) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t))GetUpdateRect)(targetHWnd, lpRect, bErase);
+}
 /* GetWindow */
 /* §56.73: hand-written in vb6_di_stubs.c (GW_OWNER 的 ThunderMain 口径). */
 /* GetWindowDC */
@@ -891,9 +884,9 @@ intptr_t __stdcall vb6_di_GetWindowLongA(intptr_t hWnd, intptr_t nIndex) {
 intptr_t __stdcall vb6_di_GetWindowLongPtrW(intptr_t hWnd, intptr_t nIndex) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindowLongPtrW)(hWnd, nIndex);
 }
-/* GetWindowRect */
-intptr_t __stdcall vb6_di_GetWindowRect(intptr_t hWnd, void* lpRect) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*))GetWindowRect)(hWnd, lpRect);
+/* GetWindowPlacement */
+intptr_t __stdcall vb6_di_GetWindowPlacement(intptr_t hWnd, void* lpWndPl) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))GetWindowPlacement)(hWnd, lpWndPl);
 }
 /* GetWindowRgn */
 intptr_t __stdcall vb6_di_GetWindowRgn(intptr_t hwnd, intptr_t hRgn) {
@@ -1026,6 +1019,10 @@ intptr_t __stdcall vb6_di_InsertMenuItemW(intptr_t hMenu, intptr_t uItem, intptr
 intptr_t __stdcall vb6_di_IntersectClipRect(intptr_t hDC, intptr_t X1, intptr_t Y1, intptr_t X2, intptr_t Y2) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))IntersectClipRect)(hDC, X1, Y1, X2, Y2);
 }
+/* IntersectRect */
+intptr_t __stdcall vb6_di_IntersectRect(intptr_t ptrDstRect, intptr_t ptrSrcRect1, intptr_t ptrSrcRect2) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))IntersectRect)(ptrDstRect, ptrSrcRect1, ptrSrcRect2);
+}
 /* InvalidateRect */
 intptr_t __stdcall vb6_di_InvalidateRect(intptr_t hWnd, void* lpRect, intptr_t bErase) {
     return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t))InvalidateRect)(hWnd, lpRect, bErase);
@@ -1037,6 +1034,10 @@ intptr_t __stdcall vb6_di_InvertRect(intptr_t hDC, void* lpRect) {
 /* IsAppThemed */
 intptr_t __stdcall vb6_di_IsAppThemed() {
     return ((intptr_t (WINAPI *)(void))IsAppThemed)();
+}
+/* IsCharAlphaW */
+intptr_t __stdcall vb6_di_IsCharAlphaW(int16_t wChar) {
+    return ((intptr_t (WINAPI *)(int16_t))IsCharAlphaW)(wChar);
 }
 /* IsClipboardFormatAvailable */
 intptr_t __stdcall vb6_di_IsClipboardFormatAvailable(intptr_t wFormat) {
@@ -1086,10 +1087,6 @@ intptr_t __stdcall vb6_di_IsZoomed(intptr_t hWnd) {
 intptr_t __stdcall vb6_di_keybd_event(uint8_t bVk, uint8_t bScan, intptr_t dwFlags, intptr_t dwExtraInfo) {
     return ((intptr_t (WINAPI *)(uint8_t, uint8_t, intptr_t, intptr_t))keybd_event)(bVk, bScan, dwFlags, dwExtraInfo);
 }
-/* KillTimer */
-intptr_t __stdcall vb6_di_KillTimer(intptr_t hWnd, intptr_t nIDEvent) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))KillTimer)(hWnd, nIDEvent);
-}
 /* LBItemFromPt: Currency 形参见 vb6_di_stubs.c */
 /* LineTo */
 intptr_t __stdcall vb6_di_LineTo(intptr_t hDc, intptr_t x, intptr_t y) {
@@ -1103,6 +1100,10 @@ intptr_t __stdcall vb6_di_LoadCursorA(intptr_t hInstance, intptr_t lpCursorName)
 intptr_t __stdcall vb6_di_LoadCursorW(intptr_t hInstance, void* lpCursorName) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))LoadCursorW)(hInstance, lpCursorName);
 }
+/* LoadImageW */
+intptr_t __stdcall vb6_di_LoadImageW(intptr_t hInst, intptr_t lpsz, intptr_t uType, intptr_t cxDesired, intptr_t cyDesired, intptr_t fuLoad) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))LoadImageW)(hInst, lpsz, uType, cxDesired, cyDesired, fuLoad);
+}
 /* LoadStringW */
 intptr_t __stdcall vb6_di_LoadStringW(intptr_t hInstance, intptr_t uId, intptr_t lpBuffer, intptr_t cchBufferMax) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))LoadStringW)(hInstance, uId, lpBuffer, cchBufferMax);
@@ -1115,6 +1116,10 @@ intptr_t __stdcall vb6_di_LockWindowUpdate(intptr_t hWndLock) {
 intptr_t __stdcall vb6_di_MapVirtualKeyExW(intptr_t wCode, intptr_t wMapType, intptr_t hKL) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))MapVirtualKeyExW)(wCode, wMapType, hKL);
 }
+/* MapVirtualKeyW */
+intptr_t __stdcall vb6_di_MapVirtualKeyW(intptr_t uCode, intptr_t uMapType) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))MapVirtualKeyW)(uCode, uMapType);
+}
 /* MapWindowPoints */
 intptr_t __stdcall vb6_di_MapWindowPoints(intptr_t hWndFrom, intptr_t hWndTo, void* lppt, intptr_t cPoints) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, intptr_t))MapWindowPoints)(hWndFrom, hWndTo, lppt, cPoints);
@@ -1126,6 +1131,14 @@ intptr_t __stdcall vb6_di_MessageBoxIndirectW(void* lpMsgBoxParams) {
 /* MessageBoxW */
 intptr_t __stdcall vb6_di_MessageBoxW(intptr_t hWnd, intptr_t lpText, intptr_t lpCaption, intptr_t wType) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))MessageBoxW)(hWnd, lpText, lpCaption, wType);
+}
+/* MonitorFromPoint */
+intptr_t __stdcall vb6_di_MonitorFromPoint(intptr_t x, intptr_t y, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))MonitorFromPoint)(x, y, dwFlags);
+}
+/* MonitorFromRect */
+intptr_t __stdcall vb6_di_MonitorFromRect(void* srcRect, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(void*, intptr_t))MonitorFromRect)(srcRect, dwFlags);
 }
 /* MonitorFromWindow */
 intptr_t __stdcall vb6_di_MonitorFromWindow(intptr_t hWnd, intptr_t dwFlags) {
@@ -1195,13 +1208,13 @@ intptr_t __stdcall vb6_di_PostMessageW(intptr_t hWnd, intptr_t wMsg, intptr_t wP
 void __stdcall vb6_di_PostQuitMessage(intptr_t nExitCode) {
     ((void (WINAPI *)(intptr_t))PostQuitMessage)(nExitCode);
 }
+/* PrintWindow */
+intptr_t __stdcall vb6_di_PrintWindow(intptr_t hWnd, intptr_t hDC, intptr_t nFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))PrintWindow)(hWnd, hDC, nFlags);
+}
 /* PtInRect */
 intptr_t __stdcall vb6_di_PtInRect(void* lpRect, intptr_t X, intptr_t Y) {
     return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t))PtInRect)(lpRect, X, Y);
-}
-/* Rectangle */
-intptr_t __stdcall vb6_di_Rectangle(intptr_t hDc, intptr_t X1, intptr_t Y1, intptr_t X2, intptr_t Y2) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))Rectangle)(hDc, X1, Y1, X2, Y2);
 }
 /* RedrawWindow */
 intptr_t __stdcall vb6_di_RedrawWindow(intptr_t hWnd, intptr_t lprcUpdate, intptr_t hrgnUpdate, intptr_t fuRedraw) {
@@ -1230,6 +1243,10 @@ intptr_t __stdcall vb6_di_ReleaseCapture() {
 /* ReleaseDC */
 intptr_t __stdcall vb6_di_ReleaseDC(intptr_t hwnd, intptr_t hdc) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ReleaseDC)(hwnd, hdc);
+}
+/* RemoveFontResourceExW */
+intptr_t __stdcall vb6_di_RemoveFontResourceExW(intptr_t lFontName, intptr_t lFontCharacteristics, intptr_t lReserved) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))RemoveFontResourceExW)(lFontName, lFontCharacteristics, lReserved);
 }
 /* RemovePropA */
 intptr_t __stdcall vb6_di_RemovePropA(intptr_t hWnd, BSTR lpString) {
@@ -1267,6 +1284,10 @@ intptr_t __stdcall vb6_di_SendMessageA(intptr_t hwnd, intptr_t wMsg, intptr_t wP
 intptr_t __stdcall vb6_di_SendMessageW(intptr_t hwnd, intptr_t wMsg, intptr_t wParam, void* lParam) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SendMessageW)(hwnd, wMsg, wParam, lParam);
 }
+/* SendNotifyMessageW */
+intptr_t __stdcall vb6_di_SendNotifyMessageW(intptr_t hWnd, intptr_t wMsg, intptr_t wParam, intptr_t lParam) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SendNotifyMessageW)(hWnd, wMsg, wParam, lParam);
+}
 /* SetActiveWindow */
 intptr_t __stdcall vb6_di_SetActiveWindow(intptr_t hWnd) {
     return ((intptr_t (WINAPI *)(intptr_t))SetActiveWindow)(hWnd);
@@ -1291,6 +1312,10 @@ intptr_t __stdcall vb6_di_SetCapture(intptr_t hWnd) {
 intptr_t __stdcall vb6_di_SetCaretPos(intptr_t X, intptr_t Y) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetCaretPos)(X, Y);
 }
+/* SetClassLongA */
+intptr_t __stdcall vb6_di_SetClassLongA(intptr_t hWnd, intptr_t nIndex, intptr_t dwNewLong) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetClassLongA)(hWnd, nIndex, dwNewLong);
+}
 /* SetClassLongPtrW — ComCtlsDemo Builds\VirtualCombo\VirtualComboBase.bas:51
  * (`Private Declare PtrSafe Function SetClassLongPtr Lib "user32" Alias "SetClassLongPtrW"`),
  * 只在 `#If Win64` 分支里声明并真调用 (SetClassLBoxProc: `SetClassLongPtr hWndClass,
@@ -1310,9 +1335,21 @@ intptr_t __stdcall vb6_di_SetClassLongW(intptr_t hWnd, intptr_t nIndex, intptr_t
 intptr_t __stdcall vb6_di_SetClipboardData(intptr_t wFormat, intptr_t hMem) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetClipboardData)(wFormat, hMem);
 }
+/* SetCoalescableTimer */
+intptr_t __stdcall vb6_di_SetCoalescableTimer(intptr_t hWnd, intptr_t nIDEvent, intptr_t uElapse, intptr_t lpTimerFunc, intptr_t uToleranceDelay) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetCoalescableTimer)(hWnd, nIDEvent, uElapse, lpTimerFunc, uToleranceDelay);
+}
 /* SetCursor */
 intptr_t __stdcall vb6_di_SetCursor(intptr_t hCursor) {
     return ((intptr_t (WINAPI *)(intptr_t))SetCursor)(hCursor);
+}
+/* SetCursorPos */
+void __stdcall vb6_di_SetCursorPos(intptr_t newX, intptr_t newY) {
+    ((void (WINAPI *)(intptr_t, intptr_t))SetCursorPos)(newX, newY);
+}
+/* SetDIBitsToDevice */
+intptr_t __stdcall vb6_di_SetDIBitsToDevice(intptr_t hDC, intptr_t x, intptr_t y, intptr_t dx, intptr_t dy, intptr_t srcX, intptr_t srcY, intptr_t nScan, intptr_t numScans, intptr_t ptrSrcBits, void* BitsInfo, intptr_t wUsage) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, intptr_t))SetDIBitsToDevice)(hDC, x, y, dx, dy, srcX, srcY, nScan, numScans, ptrSrcBits, BitsInfo, wUsage);
 }
 /* SetFocus */
 intptr_t __stdcall vb6_di_SetFocus(intptr_t hwnd) {
@@ -1342,9 +1379,9 @@ intptr_t __stdcall vb6_di_SetMenuInfo(intptr_t hMenu, void* MI) {
 intptr_t __stdcall vb6_di_SetMenuItemBitmaps(intptr_t hMenu, intptr_t nPosition, intptr_t wFlags, intptr_t hBitmapUnchecked, intptr_t hBitmapChecked) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetMenuItemBitmaps)(hMenu, nPosition, wFlags, hBitmapUnchecked, hBitmapChecked);
 }
-/* SetParent */
-intptr_t __stdcall vb6_di_SetParent(intptr_t hWndChild, intptr_t hWndNewParent) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetParent)(hWndChild, hWndNewParent);
+/* SetMenuItemInfoW */
+intptr_t __stdcall vb6_di_SetMenuItemInfoW(intptr_t hMenu, intptr_t uItem, intptr_t fByPosition, void* lpmii) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SetMenuItemInfoW)(hMenu, uItem, fByPosition, lpmii);
 }
 /* SetPixel */
 intptr_t __stdcall vb6_di_SetPixel(intptr_t hDC, intptr_t X, intptr_t Y, intptr_t crColor) {
@@ -1362,10 +1399,6 @@ intptr_t __stdcall vb6_di_SetPropA(intptr_t hWnd, BSTR lpString, intptr_t hData)
 intptr_t __stdcall vb6_di_SetPropW(intptr_t hWnd, intptr_t lpString, intptr_t hData) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetPropW)(hWnd, lpString, hData);
 }
-/* SetRect */
-intptr_t __stdcall vb6_di_SetRect(void* lpRect, intptr_t X1, intptr_t Y1, intptr_t X2, intptr_t Y2) {
-    return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t, intptr_t, intptr_t))SetRect)(lpRect, X1, Y1, X2, Y2);
-}
 /* SetRectEmpty — ucScrollbar.ctl；原型取自 C3 生成头（实测） */
 intptr_t __stdcall vb6_di_SetRectEmpty(void* lpRect) {
     return ((intptr_t (WINAPI *)(void*))SetRectEmpty)(lpRect);
@@ -1373,10 +1406,6 @@ intptr_t __stdcall vb6_di_SetRectEmpty(void* lpRect) {
 /* SetROP2 */
 intptr_t __stdcall vb6_di_SetROP2(intptr_t hDc, intptr_t nDrawMode) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetROP2)(hDc, nDrawMode);
-}
-/* SetScrollInfo */
-intptr_t __stdcall vb6_di_SetScrollInfo(intptr_t hWnd, intptr_t wBar, void* lpScrollInfo, intptr_t fRedraw) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, intptr_t))SetScrollInfo)(hWnd, wBar, lpScrollInfo, fRedraw);
 }
 /* SetTextAlign */
 intptr_t __stdcall vb6_di_SetTextAlign(intptr_t hdc, intptr_t wFlags) {
@@ -1386,17 +1415,9 @@ intptr_t __stdcall vb6_di_SetTextAlign(intptr_t hdc, intptr_t wFlags) {
 intptr_t __stdcall vb6_di_SetTextColor(intptr_t hdc, intptr_t crColor) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetTextColor)(hdc, crColor);
 }
-/* SetTimer */
-intptr_t __stdcall vb6_di_SetTimer(intptr_t hWnd, intptr_t nIDEvent, intptr_t uElapse, intptr_t lpTimerFunc) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SetTimer)(hWnd, nIDEvent, uElapse, lpTimerFunc);
-}
 /* SetViewportOrgEx */
 intptr_t __stdcall vb6_di_SetViewportOrgEx(intptr_t hDC, intptr_t X, intptr_t Y, void* lpPoint) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SetViewportOrgEx)(hDC, X, Y, lpPoint);
-}
-/* SetWindowLongA */
-intptr_t __stdcall vb6_di_SetWindowLongA(intptr_t hWnd, intptr_t nIndex, intptr_t dwNewLong) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(hWnd, nIndex, dwNewLong);
 }
 /* SetWindowLongPtrA */
 intptr_t __stdcall vb6_di_SetWindowLongPtrA(intptr_t hWnd, intptr_t nIndex, intptr_t dwNewLong) {
@@ -1414,10 +1435,6 @@ intptr_t __stdcall vb6_di_SetWindowLongW(intptr_t hWnd, intptr_t nIndex, intptr_
 intptr_t __stdcall vb6_di_SetWindowOrgEx(intptr_t hDC, intptr_t X, intptr_t Y, void* lpPoint) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SetWindowOrgEx)(hDC, X, Y, lpPoint);
 }
-/* SetWindowPos */
-intptr_t __stdcall vb6_di_SetWindowPos(intptr_t hWnd, intptr_t hWndInsertAfter, intptr_t X, intptr_t Y, intptr_t CX, intptr_t CY, intptr_t wFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))SetWindowPos)(hWnd, hWndInsertAfter, X, Y, CX, CY, wFlags);
-}
 /* SetWindowRgn */
 intptr_t __stdcall vb6_di_SetWindowRgn(intptr_t hWnd, intptr_t hRgn, intptr_t bRedraw) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowRgn)(hWnd, hRgn, bRedraw);
@@ -1434,6 +1451,10 @@ intptr_t __stdcall vb6_di_SetWindowSubclass(intptr_t hWnd, intptr_t pfnSubclass,
 intptr_t __stdcall vb6_di_ShowCaret(intptr_t hWnd) {
     return ((intptr_t (WINAPI *)(intptr_t))ShowCaret)(hWnd);
 }
+/* ShowCursor */
+intptr_t __stdcall vb6_di_ShowCursor(intptr_t bShow) {
+    return ((intptr_t (WINAPI *)(intptr_t))ShowCursor)(bShow);
+}
 /* ShowWindow */
 intptr_t __stdcall vb6_di_ShowWindow(intptr_t hWnd, intptr_t nCmdShow) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ShowWindow)(hWnd, nCmdShow);
@@ -1445,10 +1466,6 @@ intptr_t __stdcall vb6_di_StartDocW(intptr_t hDC, void* lpDI) {
 /* StartPage */
 intptr_t __stdcall vb6_di_StartPage(intptr_t hDC) {
     return ((intptr_t (WINAPI *)(intptr_t))StartPage)(hDC);
-}
-/* StretchDIBits */
-intptr_t __stdcall vb6_di_StretchDIBits(intptr_t hdc, intptr_t x, intptr_t y, intptr_t dWidth, intptr_t dHeight, intptr_t SrcX, intptr_t SrcY, intptr_t SrcWidth, intptr_t SrcHeight, void* lpBits, void* lpBitsInfo, intptr_t wUsage, intptr_t dwRop) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*, void*, intptr_t, intptr_t))StretchDIBits)(hdc, x, y, dWidth, dHeight, SrcX, SrcY, SrcWidth, SrcHeight, lpBits, lpBitsInfo, wUsage, dwRop);
 }
 /* SwitchToThisWindow */
 intptr_t __stdcall vb6_di_SwitchToThisWindow(intptr_t hWnd, intptr_t fAltTab) {
@@ -1473,6 +1490,10 @@ intptr_t __stdcall vb6_di_TextOutA(intptr_t hdc, intptr_t x, intptr_t y, BSTR lp
 /* TextOutW */
 intptr_t __stdcall vb6_di_TextOutW(intptr_t hDC, intptr_t X, intptr_t Y, intptr_t lpString, intptr_t nCount) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))TextOutW)(hDC, X, Y, lpString, nCount);
+}
+/* ToUnicode */
+intptr_t __stdcall vb6_di_ToUnicode(intptr_t wVirtKey, intptr_t wScanCode, intptr_t lpKeyState, intptr_t pwszBuff, intptr_t cchBuff, intptr_t wFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))ToUnicode)(wVirtKey, wScanCode, lpKeyState, pwszBuff, cchBuff, wFlags);
 }
 /* TrackPopupMenu */
 intptr_t __stdcall vb6_di_TrackPopupMenu(intptr_t hMenu, intptr_t uFlags, intptr_t x, intptr_t y, intptr_t nReserved, intptr_t hWnd, intptr_t prcRect) {

@@ -198,6 +198,24 @@ intptr_t __stdcall vb6_di_GetWindow(intptr_t hWnd, intptr_t wCmd) {
 intptr_t __stdcall vb6_di_TrackMouseEvent(intptr_t lpEventTrack) {
     return (intptr_t)TrackMouseEvent((LPTRACKMOUSEEVENT)(uintptr_t)lpEventTrack);
 }
+/* 账 #305 第四百七刀 (簇D1): McListBox.ctl:215 `Declare Function TrackMouseEventComCtl Lib
+ * "Comctl32" Alias "_TrackMouseEvent"` —— C3 把带下划线前缀的 Alias 规范成 vb6_di_vb6__TrackMouseEvent
+ * (见 cgen_decl_api.cpp), 生成器 Substring(7) 会得到不存在的 "vb6__TrackMouseEvent" 而误发坏桩
+ * (RTL 里 C2065 连累全体工程)。故此符号留手, 生成器 step-2 检测到 vb6_di_stubs.c 已定义即跳过。
+ * _TrackMouseEvent 在老 SDK 是 commctrl.h 宏、在新 SDK 由 comctl32/uxtheme 按名导出; 为避免宏/链接
+ * 歧义, 走 GetProcAddress 动态解析 (与 SetWindowTheme 同一手法), 先 comctl32 再退 user32。 */
+intptr_t __stdcall vb6_di_vb6__TrackMouseEvent(intptr_t lpEventTrack) {
+    typedef BOOL(WINAPI* fnTrackMouseEvent)(LPTRACKMOUSEEVENT);
+    static fnTrackMouseEvent pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"comctl32.dll");
+        if (!h) h = LoadLibraryW(L"comctl32.dll");
+        if (h) pfn = (fnTrackMouseEvent)GetProcAddress(h, "_TrackMouseEvent");
+        if (!pfn) pfn = TrackMouseEvent;
+    }
+    if (pfn) return (intptr_t)pfn((LPTRACKMOUSEEVENT)(uintptr_t)lpEventTrack);
+    return 0;
+}
 /* SetWindowTheme 在 uxtheme.dll (无 user32 导出), 动态解析避免引入 uxtheme.lib. */
 intptr_t __stdcall vb6_di_SetWindowTheme(intptr_t hWnd, intptr_t pszSubAppName, intptr_t pszSubIdList) {
     typedef intptr_t(WINAPI* fnSetWindowTheme)(intptr_t, intptr_t, intptr_t);

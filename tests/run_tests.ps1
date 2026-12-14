@@ -8560,6 +8560,20 @@ Test-Vbp 'b405_indexed_proplet_variant_x86' "$Tests\b405_indexed_proplet_variant
 $b406Needles = @("B406-INIT=1","B406-NAME=MyImageList1","B406-STATE=1","B406-OK","B406-DONE")
 Test-Vbp 'b406_nested_imagelist_uc_slot_x64' "$Tests\b406_nested_imagelist_uc_slot\b406.vbp" $b406Needles -Arch "x64"
 Test-Vbp 'b406_nested_imagelist_uc_slot_x86' "$Tests\b406_nested_imagelist_uc_slot\b406.vbp" $b406Needles -Arch "x86"
+# b407 (账 #305 第四百七刀): 簇D1 —— VB `Declare ... Lib "x"` 生成的 vb6_di_<alias> 转发桩缺失 → x86 LNK2019。
+# McListBox Hybrid 暴露 13 个缺失: user32 A 变体(DrawTextA / Enable / ShowScrollBar)、kernel32 A 变体
+# (经 Alias 命中的 GetVolumeInformationA / GetDriveTypeA)、comctl32 FlatSB_* 全家 (Initialize/Uninitialize/
+# Enable/Show/Get/Set/SetScrollProp)、以及 leading-underscore-alias 陷阱 vb6__TrackMouseEvent(Alias
+# "_TrackMouseEvent" → C3 规范成 vb6_di_vb6__TrackMouseEvent)。修: 12 个走 scripts\gen_di_stubs.ps1 从
+# McListBox 会话合并进 di/vb6_di_{user32,win32}_stubs.c(ABI 照抄 C3 原型: ByVal Long→intptr_t, 结构→void*,
+# 转发 cast 真 API); vb6__TrackMouseEvent 因生成器 Substring(7) 会误映射成不存在的 "vb6__TrackMouseEvent",
+# 故留手 vb6_di_stubs.c(GetProcAddress comctl32 "_TrackMouseEvent" 退 user32 TrackMouseEvent), 生成器检测
+# 到已定义自动跳过。check_di_stubs.ps1 补 di_stubs_manifest.txt(1086→1100, 缺 0)。A/B: tests/b407_declare_di_stub_link
+# 声明并调用这四种(DrawTextA DT_CALCRECT / EnableScrollBar / GetDriveType "C:\" / _TrackMouseEvent); 修前 x86
+# (源 di 桩回退) LNK2019 unresolved 链接 FAIL, 修后 x64+x86 link AND run 绿。入主 dev GA。
+$b407Needles = @("B407-DRIVE=-1","B407-LINK=-1","B407-OK","B407-DONE")
+Test-Vbp 'b407_declare_di_stub_link_x64' "$Tests\b407_declare_di_stub_link\b407.vbp" $b407Needles -Arch "x64"
+Test-Vbp 'b407_declare_di_stub_link_x86' "$Tests\b407_declare_di_stub_link\b407.vbp" $b407Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

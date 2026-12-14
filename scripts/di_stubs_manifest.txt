@@ -1,7 +1,7 @@
-﻿# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
+# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1086 个。
+# 共 1100 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -176,6 +176,7 @@ vb6_di_DrawFrameControl
 vb6_di_DrawIconEx
 vb6_di_DrawMenuBar
 vb6_di_DrawStateW
+vb6_di_DrawTextA
 vb6_di_DrawTextExW
 vb6_di_DrawTextW
 vb6_di_DrawThemeBackground
@@ -187,6 +188,7 @@ vb6_di_DwmIsCompositionEnabled
 vb6_di_DwmSetWindowAttribute
 vb6_di_EmptyClipboard
 vb6_di_EnableMenuItem
+vb6_di_EnableScrollBar
 vb6_di_EnableWindow
 vb6_di_EndDeferWindowPos
 vb6_di_EndDoc
@@ -220,6 +222,11 @@ vb6_di_FindWindowExA
 vb6_di_FindWindowExW
 vb6_di_FindWindowW
 vb6_di_FlashWindowEx
+vb6_di_FlatSB_EnableScrollBar
+vb6_di_FlatSB_GetScrollInfo
+vb6_di_FlatSB_SetScrollInfo
+vb6_di_FlatSB_SetScrollProp
+vb6_di_FlatSB_ShowScrollBar
 vb6_di_FlushViewOfFile
 vb6_di_FoldStringW
 vb6_di_FormatMessageA
@@ -515,6 +522,7 @@ vb6_di_GetDesktopWindow
 vb6_di_GetDeviceCaps
 vb6_di_GetDIBits
 vb6_di_GetDoubleClickTime
+vb6_di_GetDriveTypeA
 vb6_di_GetEnvironmentVariableW
 vb6_di_GetExitCodeProcess
 vb6_di_GetFileAttributesExW
@@ -624,6 +632,7 @@ vb6_di_GetUserNameA
 vb6_di_GetUserNameW
 vb6_di_GetVersionExA
 vb6_di_GetVersionExW
+vb6_di_GetVolumeInformationA
 vb6_di_GetVolumeInformationW
 vb6_di_GetVolumePathNameW
 vb6_di_GetWindow
@@ -685,6 +694,7 @@ vb6_di_inet_ntoa
 vb6_di_InflateRect
 vb6_di_InitCommonControls
 vb6_di_InitCommonControlsEx
+vb6_di_InitializeFlatSB
 vb6_di_InitNetworkAddressControl
 vb6_di_InsertMenuItemA
 vb6_di_InsertMenuItemW
@@ -876,6 +886,7 @@ vb6_di_RemoveWindowSubclass
 vb6_di_ReplaceFileW
 vb6_di_ReplaceTextW
 vb6_di_ResetEvent
+vb6_di_resolveVtblStub
 vb6_di_RevokeDragDrop
 vb6_di_RtlCompareMemory
 vb6_di_RtlFillMemory
@@ -990,6 +1001,7 @@ vb6_di_SHILCreateFromPath
 vb6_di_SHOpenFolderAndSelectItems
 vb6_di_ShowCaret
 vb6_di_ShowCursor
+vb6_di_ShowScrollBar
 vb6_di_ShowWindow
 vb6_di_SHParseDisplayName
 vb6_di_shutdown
@@ -1039,6 +1051,7 @@ vb6_di_TransmitCommChar
 vb6_di_TransparentBlt
 vb6_di_TzSpecificLocalTimeToSystemTime
 vb6_di_UnhookWindowsHookEx
+vb6_di_UninitializeFlatSB
 vb6_di_UnionRect
 vb6_di_UnmapViewOfFile
 vb6_di_UnregisterApplicationRestart
@@ -1059,6 +1072,7 @@ vb6_di_VarPtr
 vb6_di_vb6___vbaObjAddref
 vb6_di_vb6___vbaObjSet
 vb6_di_vb6___vbaObjSetAddref
+vb6_di_vb6__TrackMouseEvent
 vb6_di_VerQueryValueW
 vb6_di_VirtualAlloc
 vb6_di_VirtualFree
