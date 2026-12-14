@@ -757,14 +757,34 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     const wchar_t* tTxt = (title && *title) ? (const wchar_t*)title : L"Input";  /* VB6 空标题回落应用名, 这里用 "Input" */
     const wchar_t* dTxt = defaultstr ? (const wchar_t*)defaultstr : L"";
 
+    /* 对话框字体: 取系统非客户区消息字体 (VB6 InputBox 用对话框字体)。刻意**不**裸取 stock 默认
+     * GUI 字体 —— 那是这台机器的 GDI 缺省, 且 control_dc 哨兵 D14 钉 src/rtl 里那句只许出现在
+     * 唯一主人 vb6_Vb6DefaultGuiFont 的兜底行 (账 #305 第32刀)。先建字体, 好量提示文字高度。 */
+    HFONT hFont = NULL;
+    {
+        NONCLIENTMETRICSW ncm; ZeroMemory(&ncm, sizeof(ncm)); ncm.cbSize = sizeof(ncm);
+        if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0))
+            hFont = CreateFontIndirectW(&ncm.lfMessageFont);
+    }
+
     /* 布局 (像素)。VB6 InputBox 真实布局 (账 #305 第397刀, 用户对照参考截图): 提示文字在**左上多行**,
-     * OK/Cancel **竖排在右上**(OK 上 / Cancel 下, 靠右), 输入框在**底部整宽**。先算客户区尺寸, 再
-     * AdjustWindowRectEx 折算成含标题栏的窗口外框 (否则标题栏吃掉 ~31px, 底部输入框被裁)。 */
-    int lineCount = 1;
-    for (const wchar_t* s = pTxt; *s; ++s) if (*s == L'\n') lineCount++;
-    int btnW = 75, btnH = 23;
+     * OK/Cancel **竖排在右上**(OK 上 / Cancel 下, 靠右), 输入框在**底部整宽**。
+     * 提示高度用 DrawTextW(DT_CALCRECT|DT_WORDBREAK) 按字体**量出换行后的真实像素高度** —— 只数显式
+     * '\n' 会低估长提示 (demo 那句要折成好几行), 静态框不够高 → 末行字形被裁 = 输入框上方那排"黑点"
+     * (账 #305 第398刀)。再 AdjustWindowRectEx 折算含标题栏的窗口外框 (否则标题栏吃掉 ~31px, 底部输入框被裁)。 */
+    int btnW = 75, btnH = 23, pad = 8;
     int contentW = 340; if (contentW < 220) contentW = 220;
-    int promptH = 20 + lineCount * 18;          /* 提示区高度 (左列) */
+    int wPrompt = contentW - 2 * pad - btnW - 8;
+    int promptH = 18;   /* 至少一行 */
+    {
+        HDC hdc = GetDC(NULL);
+        HFONT old = (hdc && hFont) ? (HFONT)SelectObject(hdc, hFont) : NULL;
+        RECT calc = { 0, 0, wPrompt, 100000 };
+        if (hdc) DrawTextW(hdc, pTxt, -1, &calc, DT_CALCRECT | DT_WORDBREAK | DT_LEFT | DT_EDITCONTROL);
+        if (hdc && old) SelectObject(hdc, old);
+        if (hdc) ReleaseDC(NULL, hdc);
+        if (calc.bottom > promptH) promptH = calc.bottom;
+    }
     int btnStackH = btnH * 2 + 6;               /* 右上竖排两按钮 (约 52) */
     int midH = promptH > btnStackH ? promptH : btnStackH;   /* 上半区取提示与按钮列的较高者 */
     int contentH = 8 /*top*/ + midH + 8 + 22 /*edit*/ + 8 /*bottom*/;
@@ -779,15 +799,6 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     int H = wrc.bottom - wrc.top;
 
     VB6_IB_CTX ctx; ZeroMemory(&ctx, sizeof(ctx));
-    /* 对话框字体: 取系统非客户区消息字体 (VB6 InputBox 用对话框字体)。刻意**不**裸取 stock 默认
-     * GUI 字体 —— 那是这台机器的 GDI 缺省, 且 control_dc 哨兵 D14 钉 src/rtl 里那句只许出现在
-     * 唯一主人 vb6_Vb6DefaultGuiFont 的兜底行 (账 #305 第32刀)。 */
-    HFONT hFont = NULL;
-    {
-        NONCLIENTMETRICSW ncm; ZeroMemory(&ncm, sizeof(ncm)); ncm.cbSize = sizeof(ncm);
-        if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0))
-            hFont = CreateFontIndirectW(&ncm.lfMessageFont);
-    }
 
     HWND hDlg = CreateWindowExW(
         WS_EX_DLGMODALFRAME,
@@ -798,16 +809,15 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     if (!hDlg) {
         /* 建窗失败兜底: 退回返回默认值, 不崩 (与旧控制台空 EOF 行为一致) */
         if (defaultstr) return vb6_BSTR_FromStr(defaultstr);
+        if (hFont) DeleteObject(hFont);
         return vb6_BSTR_Empty();
     }
     ctx.hDlg = hDlg;
 
     RECT rcD; GetClientRect(hDlg, &rcD);
-    int pad = 8;
-    /* VB6 InputBox 真实布局 (参考截图): 提示文字**左上多行**, OK/Cancel **竖排靠右上**(OK 上 / Cancel 下),
-     * 输入框**底部整宽**。btnW/btnH 在上方尺寸块定义。 */
+    /* pad/btnW/btnH/midH 已在上方尺寸块定义 */
     int xBtn = rcD.right - pad - btnW;                    /* 右列按钮的 x */
-    int wPrompt = rcD.right - 2 * pad - btnW - 8;         /* 提示宽度 = 去掉右列按钮 */
+    wPrompt = rcD.right - 2 * pad - btnW - 8;             /* 提示宽度 = 去掉右列按钮 (按真实客户宽) */
     HWND hStatic = CreateWindowExW(0, L"STATIC", pTxt,
         WS_CHILD | WS_VISIBLE | SS_LEFT,
         pad, pad, wPrompt, midH, hDlg, NULL, hi, NULL);
