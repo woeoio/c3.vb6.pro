@@ -829,6 +829,11 @@
     // **可寻址**的左值 (外层再取地址), 不是成员调用结果; expr/ 里不再手拼 vb6_UC_InstanceOf。
     std::string ucInstanceThisPtrExpr(const std::string& clsPtr, const std::string& recvExpr);
     bool controlNeedsSubclass(const FrmControl& ctrl) const;
+    // 账 #305 第394刀: VB6 Graphical 风格的 OptionButton/CheckBox (Style=1)。原生
+    // BS_AUTORADIOBUTTON/BS_AUTOCHECKBOX 的 push 态主题画成灰钮, 从不读设计器 BackColor
+    // (CheckBoxCombo demo 的 optBackColor/optForeColor 色块全灰 = 症状③)。判据一处收口,
+    // 供 controlNeedsSubclass + 子过程发码 + 两条创建路共用; 非虚, 不改 CCodeGen 数据布局。
+    bool isGraphicalButtonCtrl(const FrmControl& ctrl) const;
 
     // C29-SL-o（账 #83 的 Slider 半边）: Slider 的**设计期值面**下发。
     // 这段原本内联在 cgen_form_ctrl_style_apply.inc（只有顶层控件走得到），容器

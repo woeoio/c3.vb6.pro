@@ -43,6 +43,7 @@
             bool hasMouseHover = false;
             bool hasValidate = false;
             bool hasPaint = false;   // Fix 185: 控件级 _Paint (PictureBox.Print/Cls 的落点)
+            bool isGraphical = false; // 账 #305 第394刀: Graphical OptionButton/CheckBox → 子类自绘色块
             FrmControlType ctrlType;
             int arrayIndex = -1;     // 控件数组索引 (-1=非数组) —— GotFocus/Click 等事件
                                      // 处理器带 Index 形参时, 转发站按它实参化
@@ -97,6 +98,7 @@
             info.hasMouseHover = symTab_.lookup(ctrl.controlName + "_MouseHover") != nullptr;
             info.hasPaint = (ctrl.controlType == FrmControlType::PictureBox) &&
                             (symTab_.lookup(ctrl.controlName + "_Paint") != nullptr);
+            info.isGraphical = isGraphicalButtonCtrl(ctrl);  // 账 #305 第394刀
             if (controlNeedsSubclass(ctrl)) {
                 subclassCtrls.push_back(std::move(info));
             }
@@ -143,6 +145,7 @@
                     info.hasMouseHover = symTab_.lookup(child.controlName + "_MouseHover") != nullptr;
                     info.hasPaint = (child.controlType == FrmControlType::PictureBox) &&
                                     (symTab_.lookup(child.controlName + "_Paint") != nullptr);
+                    info.isGraphical = isGraphicalButtonCtrl(child);  // 账 #305 第394刀
                     if (controlNeedsSubclass(child)) {
                         subclassCtrls.push_back(std::move(info));
                     }
@@ -505,6 +508,17 @@
                 c_.emitLine("return 0;");
                 c_.dedent();
                 c_.emitLine("}");
+            }
+
+            // 账 #305 第394刀: Graphical OptionButton/CheckBox 自绘 —— 原生 push 钮主题恒灰,
+            // 不读设计器 BackColor (症状③)。子类过程拦 WM_ERASEBKGND(吞掉, 免父/类刷闪一下)+
+            // WM_PAINT(单一 RTL 出口 vb6_PaintGraphicalButton 填 BackColor + 按 BM_GETCHECK 画
+            // 凸/凹仿选中态), 但**保留 BS_AUTORADIOBUTTON/BS_AUTOCHECKBOX 的原生分组与选中语义**
+            // (只换绘制不换 style 类型位, 因 BS_OWNERDRAW 与 BS_AUTORADIOBUTTON 在 4 位类型域互斥)。
+            // 只有带此位的控件发码, 无事件也会因 controlNeedsSubclass 里 isGraphicalButtonCtrl 被建子过程。
+            if (info.isGraphical) {
+                c_.emitLine("if (msg == WM_ERASEBKGND) return 1;  /* graphical button self-paints (blade 394) */");
+                c_.emitLine("if (msg == WM_PAINT) { vb6_PaintGraphicalButton(hwnd); return 0; }");
             }
 
             // WM_DESTROY: 移除子类化 + 清理ValidateCancel属性

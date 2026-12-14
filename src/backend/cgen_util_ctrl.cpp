@@ -2189,6 +2189,13 @@ std::string CCodeGen::eventHandlerFn(const std::string& ctrlName,
     return cProcName(sym->name, AccessLevel::Private);
 }
 
+bool CCodeGen::isGraphicalButtonCtrl(const FrmControl& ctrl) const {
+    if (ctrl.controlType != FrmControlType::OptionButton &&
+        ctrl.controlType != FrmControlType::CheckBox) return false;
+    auto it = ctrl.properties.find("Style");
+    return it != ctrl.properties.end() && it->second.intValue == 1;  // 1 = Graphical
+}
+
 bool CCodeGen::controlNeedsSubclass(const FrmControl& ctrl) const {
     auto has = [&](const char* ev) {
         return symTab_.lookup(ctrl.controlName + std::string(ev)) != nullptr;
@@ -2207,6 +2214,9 @@ bool CCodeGen::controlNeedsSubclass(const FrmControl& ctrl) const {
     if (ctrl.controlType == FrmControlType::PictureBox && has("_Paint")) return true;
     // 同上：`_Click` 只在没有原生 Click 来源时才由子类过程补（C29-SL-d）。
     if (!controlClickFromNativeNotify(ctrl.controlType) && has("_Click")) return true;
+    // 账 #305 第394刀: Graphical OptionButton/CheckBox 要自绘色块 + 仿选中态, 无论文本/鼠标
+    // 事件有没有都需子类化拦 WM_PAINT/WM_ERASEBKGND (原生 push 钮主题画灰, 不读 BackColor)。
+    if (isGraphicalButtonCtrl(ctrl)) return true;
     return false;
 }
 

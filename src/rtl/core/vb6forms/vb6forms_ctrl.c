@@ -1123,6 +1123,48 @@ LRESULT vb6_CtlColorBtnBrush(HWND child, HWND parent) {
 }
 
 // ============================================================
+// 账 #305 第394刀: VB6 Graphical OptionButton/CheckBox (Style=1) 的唯一自绘出口。
+// 症状 (CheckBoxCombo demo optBackColor/optForeColor 色块): 原生 BS_AUTORADIOBUTTON/
+// BS_AUTOCHECKBOX | BS_PUSHLIKE 在带 v6 清单的进程里被主题画成**灰按钮**, 从不读设计器
+// BackColor, 5 枚色块全灰 = 症状③。
+// 做法: 保留原生 style 类型位 (分组/选中/BM_GETCHECK 全靠它, BS_OWNERDRAW 与 BS_AUTORADIOBUTTON
+// 在 4 位类型域互斥所以不用), 只由**控件子类的 WM_PAINT** 调本函数把画面接管过来:
+//   · 客户区填 vb6_GetControlBackColor (vb6_SetControlBackColor 已把设计器色写进窗口属性;
+//     未设回落 BTNFACE) 经唯一翻译 vb6_ColorToColorRef (系统色 &H8000000n → GetSysColor);
+//   · 边框按选中态画: BM_GETCHECK==BST_CHECKED → EDGE_SUNKEN (按下), 否则 EDGE_RAISED
+//     —— 复刻 VB6 graphical 钮「选中=凹、未选=凸」;
+//   · 有 Caption 则用 vb6_GetControlForeColor 居中画字 (demo 色块无字, 通用工程有)。
+// 声明进 vb6forms_prop.h, 生成代码经该头可见 (与 vb6_SetControl*Color 同族出口)。
+// ============================================================
+void vb6_PaintGraphicalButton(HWND hwnd) {
+    if (!hwnd) return;
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(hwnd, &ps);
+    if (!hdc) return;
+    RECT rc; GetClientRect(hwnd, &rc);
+    COLORREF bg = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)hwnd));
+    HBRUSH fill = CreateSolidBrush(bg);
+    if (fill) { FillRect(hdc, &rc, fill); DeleteObject(fill); }
+    // 选中态: 单选钮/复选钮自绘时读自己的 check 态 (原生 BS_AUTORADIO/CHECK 仍在维护它)。
+    LRESULT chk = SendMessageW(hwnd, BM_GETCHECK, 0, 0);
+    UINT edge = (chk == BST_CHECKED) ? EDGE_SUNKEN : EDGE_RAISED;
+    DrawEdge(hdc, &rc, edge, BF_RECT);
+    // Caption 若有, 按 ForeColor 居中画 (VB6 graphical 钮可带文字)。
+    wchar_t cap[256] = { 0 };
+    int cn = GetWindowTextW(hwnd, cap, 256);
+    if (cn > 0) {
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, vb6_ColorToColorRef(vb6_GetControlForeColor((void*)hwnd)));
+        HFONT hf = vb6_ControlFont(hwnd);
+        HFONT old = hf ? (HFONT)SelectObject(hdc, hf) : NULL;
+        RECT trc = rc;
+        DrawTextW(hdc, cap, -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        if (old) SelectObject(hdc, old);
+    }
+    EndPaint(hwnd, &ps);
+}
+
+// ============================================================
 // Fix 185: 控件级绘制入口 PictureBox.Print / PictureBox.Cls
 // ============================================================
 //
