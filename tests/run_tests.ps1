@@ -1635,6 +1635,20 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-ObjPtrVtblStubAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] objptr_vtbl_stub_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_objptr_vtbl_stub_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-InputBoxDialogAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] inputbox_dialog_authority ... "
@@ -8493,6 +8507,23 @@ Test-Vbp 'b806_combo_dropdown_prompt' "$Tests\b806_combo_dropdown_prompt\B806.vb
 # fixed -> every needle below present.
 $b809Needles = @("B809-LC=2","B809-L1=[Banana]","B809-AC=3","B809-RM=2,Banana","B809-CC=0","B809-HWND-OK","B809-CBCOUNT=3","B809-CB0=[One]","B809-CBID=55","B809-DONE")
 Test-Vbp 'b809_ctrlparam_members' "$Tests\b809_ctrlparam_members\B809.vbp" $b809Needles -Arch "x86"
+# b400 (账 #305 第四百刀): vb6_ObjPtr 安全 vtable 桩在 x64 必须指针宽。#386 立桩用 uint32_t (x86 32
+# 位指针够用), 但 VTableHandle 按 PTR_SIZE(=8 on x64) 读回桩 → 高 dword 丢失 → 再 24 字节读
+# 0x00000000_xxxxxxxx → RtlMoveMemory AV → 0xC000041D (VBFlexGridDemo UserControl_Initialize,
+# 定时 GA t2/2)。夹具 = tests/b400_objptr_vtbl_stub (最小抽取的 ObjPtr(Me)->vtable 链)。
+# A/B: 修复前 x64 启动即崩 (无 B400-* 读数); 修复后 VTBL-OK/OK/DONE 齐全; x86 两态恒绿 (VB6 档)。
+$b400Needles = @("B400-VTBL-OK","B400-OK","B400-DONE")
+Test-Vbp 'b400_objptr_vtbl_stub_x64' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x64"
+Test-Vbp 'b400_objptr_vtbl_stub_x86' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x86"
+# b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
+# vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
+# `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。
+# 共享桩下 This 落在桩上(字段全 0) → WM_PAINT 的 DrawGrid 读到 hWnd/Rows/Cols=0 →
+# VBFlexGridDemo 表格无网格线、无数据。修法: 每实例一枚桩 + 三个 __vbaObj* 入口把桩还原。
+# A/B: 旧 RTL -> B810-TOKEN=0 (GET 恒 4242); 新 RTL -> TOKEN/GET 均 4242。
+$b810Needles = @("B810-TOKEN=4242","B810-GET=4242","B810-DONE")
+Test-Vbp 'b810_uc_objptr_roundtrip' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles
+Test-Vbp 'b810_uc_objptr_roundtrip_x86' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
@@ -18632,6 +18663,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-GraphicalButtonAuthority }
     if (Enter-StaticShard) { Test-InputBoxDialogAuthority }
     if (Enter-StaticShard) { Test-CtrlParamMemberAuthority }
+    if (Enter-StaticShard) { Test-ObjPtrVtblStubAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }

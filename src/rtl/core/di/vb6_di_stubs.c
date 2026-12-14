@@ -361,7 +361,21 @@ static int vb6_di_IsRealComObject(const void* p) {
     return (prot == PAGE_EXECUTE || prot == PAGE_EXECUTE_READ
             || prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY);
 }
+/* 账 #305 第四百x刀: `ObjPtr(UC 实例)` 答的是「安全 scan 桩」而不是实例本身。
+ * 反方向这一族 Declare (`__vbaObjSetAddref` / `__vbaObjAddref` / `__vbaObjSet`) 必须
+ * 把桩还原回真实实例 —— 否则 VBFlexGridBase.FlexSubclassProc 里的
+ * `FlexObjSetAddRef This, uIdSubclass` 会把 `This` 指到桩上（字段全 0），
+ * WM_PAINT → DrawGrid 读到 hWnd/Rows/Cols = 0，表格整片空白。 */
+extern int vb6_VtblStubOwner(uintptr_t p, void** out);
+
+static intptr_t vb6_di_resolveVtblStub(intptr_t p) {
+    void* real = NULL;
+    if (p && vb6_VtblStubOwner((uintptr_t)p, &real) && real) return (intptr_t)(uintptr_t)real;
+    return p;
+}
+
 intptr_t __stdcall vb6_di_vb6___vbaObjSetAddref(void* oDest, intptr_t lSrcPtr) {
+    lSrcPtr = vb6_di_resolveVtblStub(lSrcPtr);
     if (lSrcPtr && vb6_di_IsRealComObject((const void*)(uintptr_t)lSrcPtr)) {
         IUnknown* pSrc = (IUnknown*)(uintptr_t)lSrcPtr;
         pSrc->lpVtbl->AddRef(pSrc);
@@ -376,6 +390,7 @@ intptr_t __stdcall vb6_di_vb6___vbaObjSetAddref(void* oDest, intptr_t lSrcPtr) {
  * 不同, 本符号只增加引用, 不写回目标)。
  * __vbaObjSet: 把对象指针写入目标空位, 不加引用 (调用侧已接管所有权的场合)。 */
 intptr_t __stdcall vb6_di_vb6___vbaObjAddref(intptr_t lpObject) {
+    lpObject = vb6_di_resolveVtblStub(lpObject);
     if (lpObject && vb6_di_IsRealComObject((const void*)(uintptr_t)lpObject)) {
         IUnknown* pObj = (IUnknown*)(uintptr_t)lpObject;
         pObj->lpVtbl->AddRef(pObj);
@@ -383,7 +398,7 @@ intptr_t __stdcall vb6_di_vb6___vbaObjAddref(intptr_t lpObject) {
     return 0; /* S_OK */
 }
 intptr_t __stdcall vb6_di_vb6___vbaObjSet(void* Destination, intptr_t lpObject) {
-    *(void**)Destination = (void*)(uintptr_t)lpObject;
+    *(void**)Destination = (void*)(uintptr_t)vb6_di_resolveVtblStub(lpObject);
     return 0; /* S_OK */
 }
 
