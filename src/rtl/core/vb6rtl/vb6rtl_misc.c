@@ -757,15 +757,26 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     const wchar_t* tTxt = (title && *title) ? (const wchar_t*)title : L"Input";  /* VB6 空标题回落应用名, 这里用 "Input" */
     const wchar_t* dTxt = defaultstr ? (const wchar_t*)defaultstr : L"";
 
-    /* 布局 (像素): 宽随提示长度粗估, 高按提示行数 */
+    /* 布局 (像素)。VB6 InputBox 真实布局 (账 #305 第397刀, 用户对照参考截图): 提示文字在**左上多行**,
+     * OK/Cancel **竖排在右上**(OK 上 / Cancel 下, 靠右), 输入框在**底部整宽**。先算客户区尺寸, 再
+     * AdjustWindowRectEx 折算成含标题栏的窗口外框 (否则标题栏吃掉 ~31px, 底部输入框被裁)。 */
     int lineCount = 1;
     for (const wchar_t* s = pTxt; *s; ++s) if (*s == L'\n') lineCount++;
-    int W = 320; if (W < 200) W = 200;
-    int promptH = 24 + lineCount * 16;
-    int H = promptH + 14 + 24 /* edit */ + 12 + 26 /* buttons */ + 16 /* bottom margin */;
+    int btnW = 75, btnH = 23;
+    int contentW = 340; if (contentW < 220) contentW = 220;
+    int promptH = 20 + lineCount * 18;          /* 提示区高度 (左列) */
+    int btnStackH = btnH * 2 + 6;               /* 右上竖排两按钮 (约 52) */
+    int midH = promptH > btnStackH ? promptH : btnStackH;   /* 上半区取提示与按钮列的较高者 */
+    int contentH = 8 /*top*/ + midH + 8 + 22 /*edit*/ + 8 /*bottom*/;
+    DWORD dlgStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU;
 
     HWND hOwner = GetActiveWindow();
     if (!hOwner) hOwner = GetAncestor(GetForegroundWindow(), GA_ROOT);
+
+    RECT wrc = { 0, 0, contentW, contentH };
+    AdjustWindowRectEx(&wrc, dlgStyle, FALSE, WS_EX_DLGMODALFRAME);
+    int W = wrc.right - wrc.left;
+    int H = wrc.bottom - wrc.top;
 
     VB6_IB_CTX ctx; ZeroMemory(&ctx, sizeof(ctx));
     /* 对话框字体: 取系统非客户区消息字体 (VB6 InputBox 用对话框字体)。刻意**不**裸取 stock 默认
@@ -781,7 +792,7 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
     HWND hDlg = CreateWindowExW(
         WS_EX_DLGMODALFRAME,
         VB6_IB_CLASS, tTxt,
-        WS_POPUP | WS_CAPTION | WS_SYSMENU,
+        dlgStyle,
         CW_USEDEFAULT, CW_USEDEFAULT, W, H,
         hOwner, NULL, hi, &ctx);
     if (!hDlg) {
@@ -793,21 +804,24 @@ BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_
 
     RECT rcD; GetClientRect(hDlg, &rcD);
     int pad = 8;
+    /* VB6 InputBox 真实布局 (参考截图): 提示文字**左上多行**, OK/Cancel **竖排靠右上**(OK 上 / Cancel 下),
+     * 输入框**底部整宽**。btnW/btnH 在上方尺寸块定义。 */
+    int xBtn = rcD.right - pad - btnW;                    /* 右列按钮的 x */
+    int wPrompt = rcD.right - 2 * pad - btnW - 8;         /* 提示宽度 = 去掉右列按钮 */
     HWND hStatic = CreateWindowExW(0, L"STATIC", pTxt,
         WS_CHILD | WS_VISIBLE | SS_LEFT,
-        pad, pad, rcD.right - 2 * pad, promptH, hDlg, NULL, hi, NULL);
-    int yEdit = pad + promptH + 8;
+        pad, pad, wPrompt, midH, hDlg, NULL, hi, NULL);
+    HWND hOK = CreateWindowExW(0, L"BUTTON", L"OK",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+        xBtn, pad, btnW, btnH, hDlg, (HMENU)(INT_PTR)IDOK, hi, NULL);
+    HWND hCancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        xBtn, pad + btnH + 6, btnW, btnH, hDlg, (HMENU)(INT_PTR)IDCANCEL, hi, NULL);
+    int yEdit = pad + midH + 8;
     HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", dTxt,
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | ES_WANTRETURN,
         pad, yEdit, rcD.right - 2 * pad, 22, hDlg, (HMENU)(INT_PTR)VB6_IB_IDC_EDIT, hi, NULL);
     ctx.hEdit = hEdit;
-    int yBtn = yEdit + 22 + 12;
-    HWND hOK = CreateWindowExW(0, L"BUTTON", L"OK",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-        rcD.right - 2 * pad - 140, yBtn, 66, 24, hDlg, (HMENU)(INT_PTR)IDOK, hi, NULL);
-    HWND hCancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-        rcD.right - pad - 66, yBtn, 66, 24, hDlg, (HMENU)(INT_PTR)IDCANCEL, hi, NULL);
 
     /* 统一字体 (VB6 InputBox 用系统对话框字体) */
     SendMessageW(hStatic, WM_SETFONT, (WPARAM)hFont, TRUE);
