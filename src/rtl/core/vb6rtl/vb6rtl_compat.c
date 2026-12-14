@@ -712,11 +712,21 @@ void* vb6_StrPtrVar(vb6_VARIANT v) {
  * stub 只喂"扫不到"的答案, 不喂"派发到错地址"的答案。IPAO 那一族 (InitIPAO/SetIPAO) 已在
  * 发码侧走 `(void*)0` 兜底 (账 #305 第一百七十四刀), 与本次 RTL 兜底互不重叠。 */
 extern void* vb6_uc_findByInstance(const void* inst);  /* vb6forms_uc (uc_host.c) — 只比指针 */
-static uint32_t g_vb6VtblSafeStub[0x200];  /* 0x800 bytes; covers VB6 zProbe 最大 nAddr+0x7A4+0x20 */
+/* 账 #305 第四百刀 (VBFlexGridDemo x64 崩修): 元素类型从前写死 `uint32_t`。#386 立桩时只喂
+ * VB6 self-subclasser 那一族, 它按 **4 字节** memcpy 读首 dword (x86 指针本就 32 位, 装得下),
+ * 于是 x86 一切正常。但 VTableHandle.bas 那一族按 **PTR_SIZE(=8 on x64)** 读: 
+ *   `CopyMemory OriginalVTableControl, ByVal ObjPtr(Me), 8` 读出 8 字节 = [低32=桩自指截断值 |
+ *   高32=桩[1]=0] → OriginalVTableControl 高位 dword 归零 → 随后 `CopyMemory ..., ByVal
+ *   OriginalVTableControl, 3*PTR_SIZE` 从 0x00000000_xxxxxxxx 读 → 64 位进程里未映射 → AV →
+ *   回调里升级成 0xC000041D (实测 VBFlexGridDemo UserControl_Initialize, 与最小夹具 b400 同签名)。
+ * 桩槽改 **uintptr_t** (x64=8/x86=4): 首槽自指交回完整指针, 8/24 字节读全落在桩区内 (其余格 0 →
+ * zProbe/vtable 扫描照旧 miss, 与 #386 语义一致)。[0x200] 元素 ⇒ x64 区 0x1000 字节 ≥ VB6
+ * zProbe 上界 nAddr+0x7A4+0x20 与 VTableHandle 的 +10*PTR_SIZE, 覆盖不减。x86 逐字不变。 */
+static uintptr_t g_vb6VtblSafeStub[0x200];  /* 桩区 = sizeof(uintptr_t)*0x200; x64 4KB / x86 2KB */
 static int g_vb6VtblSafeStubInit = 0;
 static void vb6_initVtblSafeStub(void) {
     if (g_vb6VtblSafeStubInit) return;
-    g_vb6VtblSafeStub[0] = (uint32_t)(uintptr_t)&g_vb6VtblSafeStub[1];
+    g_vb6VtblSafeStub[0] = (uintptr_t)&g_vb6VtblSafeStub[1];
     g_vb6VtblSafeStubInit = 1;
 }
 

@@ -1635,6 +1635,20 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-ObjPtrVtblStubAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] objptr_vtbl_stub_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_objptr_vtbl_stub_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-InputBoxDialogAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] inputbox_dialog_authority ... "
@@ -8493,6 +8507,14 @@ Test-Vbp 'b806_combo_dropdown_prompt' "$Tests\b806_combo_dropdown_prompt\B806.vb
 # fixed -> every needle below present.
 $b809Needles = @("B809-LC=2","B809-L1=[Banana]","B809-AC=3","B809-RM=2,Banana","B809-CC=0","B809-HWND-OK","B809-CBCOUNT=3","B809-CB0=[One]","B809-CBID=55","B809-DONE")
 Test-Vbp 'b809_ctrlparam_members' "$Tests\b809_ctrlparam_members\B809.vbp" $b809Needles -Arch "x86"
+# b400 (账 #305 第四百刀): vb6_ObjPtr 安全 vtable 桩在 x64 必须指针宽。#386 立桩用 uint32_t (x86 32
+# 位指针够用), 但 VTableHandle 按 PTR_SIZE(=8 on x64) 读回桩 → 高 dword 丢失 → 再 24 字节读
+# 0x00000000_xxxxxxxx → RtlMoveMemory AV → 0xC000041D (VBFlexGridDemo UserControl_Initialize,
+# 定时 GA t2/2)。夹具 = tests/b400_objptr_vtbl_stub (最小抽取的 ObjPtr(Me)->vtable 链)。
+# A/B: 修复前 x64 启动即崩 (无 B400-* 读数); 修复后 VTBL-OK/OK/DONE 齐全; x86 两态恒绿 (VB6 档)。
+$b400Needles = @("B400-VTBL-OK","B400-OK","B400-DONE")
+Test-Vbp 'b400_objptr_vtbl_stub_x64' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x64"
+Test-Vbp 'b400_objptr_vtbl_stub_x86' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
@@ -18632,6 +18654,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-GraphicalButtonAuthority }
     if (Enter-StaticShard) { Test-InputBoxDialogAuthority }
     if (Enter-StaticShard) { Test-CtrlParamMemberAuthority }
+if (Enter-StaticShard) { Test-ObjPtrVtblStubAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
