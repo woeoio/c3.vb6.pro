@@ -139,6 +139,30 @@
             return;
         }
     }
+    // 账 #305 第四百三刀: .ctl/.pag 里裸写宿主伪成员 MousePointer (VB6: 裸名 = UserControl.<成员>,
+    // McListBox.ctl:1619/1621 `MousePointer = vbArrow/vbCustom` 在**非** MousePointer 属性的过程里)。
+    // 此前裸写目标不是 MemberAccess → 不进 cgen_assign_host_pseudo 的限定分支 → 落通用标识符赋值 →
+    // 发裸名 MousePointer → C2065。守卫: designer 模块 + 裸标识符 + 非当前函数 retSlot + 本模块**未**
+    // 自带 MousePointer 属性 (ComCtls 那些定义了自己的 Property Get/Let MousePointer, 裸名归其属性,
+    // 由 ownMember/retSlot 守卫排除, 不改其发码)。写走 vb6_UC_SetMousePointer (与限定写同一出口: 先写
+    // 全局 vb6_UserControl_MousePointer + 落实例 + 应用光标), 配 host_pseudo 行的 HPF_BARE 让裸读往返。
+    if (node.target->kind == ASTNodeKind::IdentifierExpr && isDesignerModule_) {
+        auto& tgtMp = static_cast<IdentifierExpr&>(*node.target);
+        const std::string tgtLowerMp = Symbol::toLower(tgtMp.name);
+        const bool isRetSlotMp = currentProc_ && Symbol::toLower(currentProc_->name) == tgtLowerMp;
+        const bool ownMemberMp =
+            symTab_.lookupModuleByKind(tgtMp.name, SymbolKind::PropertyGet) ||
+            symTab_.lookupModuleByKind(tgtMp.name, SymbolKind::PropertyLet);
+        if (tgtLowerMp == "mousepointer" && !isRetSlotMp && !ownMemberMp
+            && !knownLocalVars_.count(tgtLowerMp)) {
+            emitExpr(*node.value);
+            std::string valMp = std::move(lastExpr_);
+            if (isVariantSlot(valMp, node.value.get())) valMp = "vb6_VariantToLong(" + valMp + ")";
+            c_.emitLine("vb6_UC_SetMousePointer((int32_t)(intptr_t)" + valMp
+                        + ");  /* UserControl.MousePointer = v (bare) */");
+            return;
+        }
+    }
     // P22: Date$/Time$ statement interception (Date$ = "12-31-2025" / Time$ = "23:59:59")
     if (node.target->kind == ASTNodeKind::IdentifierExpr) {
         auto& _tgtId22 = static_cast<IdentifierExpr&>(*node.target);

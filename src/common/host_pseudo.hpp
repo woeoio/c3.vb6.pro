@@ -111,7 +111,13 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_NONE},
     {"UserControl", "hwnd",            "hWnd",            Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "mouseicon",       "MouseIcon",       Vb6Type::Unknown,  HPF_NONE},
-    {"UserControl", "mousepointer",    "MousePointer",    Vb6Type::Long,     HPF_NONE},
+    // 账 #305 第四百三刀: MousePointer 从 HPF_NONE 改 HPF_BARE —— McListBox.ctl 在**非** MousePointer
+    // 属性的过程里裸写 `MousePointer = vbArrow/vbCustom`(:1619/1621), VB6 里裸宿主伪成员 = UserControl.
+    // 同名成员。HPF_BARE 让裸**读**走 hostPseudoBareName → vb6_UserControl_MousePointer; 裸**写**由
+    // cgen_assign_stmt_special.inc 的宿主伪裸写块 → vb6_UC_SetMousePointer (它先写全局再落实例+光标,
+    // 故随后裸读能往返)。既有 ComCtls 的 `MousePointer = PropMousePointer` 全在 `Property Get
+    // MousePointer()` 内 (retSlot), 被裸写块的 isRetSlot 守卫排除, 不改其发码。
+    {"UserControl", "mousepointer",    "MousePointer",    Vb6Type::Long,     HPF_BARE},
     {"UserControl", "name",            "Name",            Vb6Type::String,   HPF_NONE},
     {"UserControl", "oledrag",         "OLEDrag",         Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "oledropmode",     "OLEDropMode",     Vb6Type::Long,     HPF_NONE},
