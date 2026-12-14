@@ -340,7 +340,14 @@ void* vb6_UC_ControlsAdd(void* coll, const wchar_t* progId, const wchar_t* name)
         DWORD exStyle = 0;
         if (!_wcsicmp(tail, L"ComboBox")) {
             win32Cls = "COMBOBOX";
-            style |= CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_TABSTOP;
+            /* 账 #305 第392刀: VB6 ComboBox 默认 Style = 0 = Dropdown (可编辑, 有 Edit 子窗),
+             * 不是 2 = DropdownList。CheckBoxCombo 的 `SethWnd` 明确 `FindWindowEx(cmb.hWnd,0,"","")`
+             * 抓第一枚子窗当 Edit 去子类化 —— 只有 CBS_DROPDOWN 才有 Edit 子窗。386 误用
+             * CBS_DROPDOWNLIST: 那没 Edit, `cmb.Text = prompt` 被系统忽略 (listbox 风格只显选中项),
+             * 所以打开时默认提示 "---Select item(s)---" / "---Select Countries---" 出不来。
+             * 用 CBS_DROPDOWN (可编辑); VB6 再靠 Locked=True 禁手输, 与真控件一致 (能显示文本不能打)。
+             * 回归锁 tests/b806_combo_dropdown_prompt (TXT 回读 = prompt + EDIT=1)。 */
+            style |= CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_TABSTOP;
         } else if (!_wcsicmp(tail, L"TextBox")) {
             win32Cls = "EDIT";
             style |= WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP;

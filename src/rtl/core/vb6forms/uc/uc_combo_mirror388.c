@@ -356,12 +356,12 @@ static LRESULT CALLBACK vb6_uc_mouseHook391(int code, WPARAM w, LPARAM l) {
             mm == WM_LBUTTONDBLCLK || mm == WM_NCLBUTTONDBLCLK) {
             MSLLHOOKSTRUCT* mh = (MSLLHOOKSTRUCT*)l;
             RECT hr;
-            /* ⚠ 第391刀修正: 忽略**注入/合成**的鼠标事件 (LLMHF_INJECTED)。WH_MOUSE(线程) 对本线程
-             * 内 SendMessage 派发的鼠标消息也会触发 —— 夹具的"点行"以及我们自己把 ComboLBox 点击
-             * 转给 mirror 的 relay 都是这种合成消息, 若照 pt 判"弹窗外"会误收 (b805 STILL 读数:
-             * 点一行列表反而关了 → 无法连续勾选)。真用户点击是硬件消息 (flags 无 INJECTED), 才走
-             * 收起判据。 */
-            if (mh && !(mh->flags & 0x00000001 /*LLMHF_INJECTED*/) && GetWindowRect(g_popupHost390, &hr)) {
+            /* 落点在弹窗宿主矩形外 = 用户点了别处 → 收起。判据只用 PtInRect, 不用
+             * LLMHF_INJECTED 过滤: 早先加"忽略注入事件"是为了护 b805 连勾, 但那是多余的 ——
+             * 点行落在 mirror(铺满宿主)矩形**内**, 本就被 PtInRect 判为"在里面"而不收, 与注入
+             * 无关。而真实用户点别处、以及某些环境(远程桌面/触摸/触控笔)会被系统标 LLMHF_INJECTED,
+             * 那道过滤反而让"点窗体不收"。去掉后: b804/b805 仍全绿, 真实/注入的别处点击都能收。 */
+            if (mh && GetWindowRect(g_popupHost390, &hr)) {
                 if (!PtInRect(&hr, mh->pt)) {
                     vb6_uc_popupHide389();
                 }

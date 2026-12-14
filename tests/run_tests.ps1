@@ -8421,6 +8421,14 @@ Test-Vbp 'b804_combo_popup_dismiss' "$Tests\b804_combo_popup_dismiss\B804.vbp" $
 # LB 多选 toggle (Selected(i) 翻转, 列表不收起)。旧编译器: OPEN=0 OD=0 (没有宿主 / 没有 owner-draw)。
 $b805Needles = @("B805-OPEN=1","B805-OD=1","B805-C1=1","B805-C0=0","B805-U1=0","B805-C2=1","B805-STILL=1","B805-DONE")
 Test-Vbp 'b805_combo_checkbox_items' "$Tests\b805_combo_checkbox_items\B805.vbp" $b805Needles -Arch "x86"
+# b806 (blade 392, ledger 305-392): dynamic VB.ComboBox default prompt text.
+# Controls.Add("VB.ComboBox") must build CBS_DROPDOWN (VB6 default Style 0, has an Edit
+# child), NOT CBS_DROPDOWNLIST -- the latter has no edit so cmb.Text = prompt is ignored
+# and the demo's "---Select item(s)---" / "---Select Countries---" never shows. b806 sets
+# the prompt and reads cmb.Text back (round-trip) + asserts an Edit child exists.
+# A/B: CBS_DROPDOWNLIST -> B806-TXT= (empty) B806-EDIT=0 ; CBS_DROPDOWN -> TXT=prompt EDIT=1.
+$b806Needles = @("B806-TXT=---PROMPT806---","B806-EDIT=1","B806-DONE")
+Test-Vbp 'b806_combo_dropdown_prompt' "$Tests\b806_combo_dropdown_prompt\B806.vbp" $b806Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
