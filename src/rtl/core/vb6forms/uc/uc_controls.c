@@ -33,6 +33,10 @@ void* vb6_UC_Controls(void) { return (void*)&g_uc_controlsSingleton; }
 // 所以这里**必须**静态初始化成上面那枚单例 (取它的地址是常量表达式, 可以静态初始化),
 // 而不是 NULL —— 退化成 NULL 时 `For Each` 枚举到空集 (FrameW.ctl:1240 的
 // "找同名子控件" 会静默失配), Set 到 vb6_ret_* 再往下用也解不出东西。
+//
+// 账 #305 第373刀: 这枚**不再被发码引用** —— `UserControl.ContainedControls` 现在由
+// cgen 发成 `vb6_UC_ContainedControls((void*)me)` (接收者绑定, 见下)。保留定义是给
+// 既有产物/外部调用点的兼容别名, 行为与改前一字不差 (formHwnd=0 ⇒ 回落 vb6_ucCurrent)。
 void* vb6_UserControl_ContainedControls = (void*)&g_uc_controlsSingleton;
 
 static void* vb6_uc_controlsForm(const void* coll) {
@@ -43,6 +47,47 @@ static void* vb6_uc_controlsForm(const void* coll) {
     // 恒指向发起调用的那个控件实例, 与 VB6 "UserControl.Controls" 语义一致。
     if (!f && vb6_ucCurrent) f = (void*)vb6_ucCurrent->hwnd;
     return f;
+}
+
+/* 账 #305 第373刀: `SomeUC.ContainedControls` 的**接收者绑定** —— 跨对象取集合时,
+   归属窗口只能问接收者, 不能问"当前"。
+
+   病 (ComCtlsDemo: CoolBar1 里 Command4/CheckBoxW1 不显示): 四份 .ctl 的
+   `Public Property Get ContainedControls() As VBRUN.ContainedControls` 体都是
+   `Set ContainedControls = UserControl.ContainedControls`, 过去一律发进程级单例
+   `vb6_UserControl_ContainedControls` (formHwnd 恒 0) ⇒ 真正取子控件时
+   vb6_uc_controlsForm 回落到 vb6_ucCurrent。单例只在"发起调用的就是集合主人"时正确;
+   CbrBand.cls:129 的 `For Each ControlEnum In ShadowCoolBar.ContainedControls` 是
+   **另一个对象** (CbrBand 是普通 .cls) 拿 CoolBar 的集合, 此刻 vb6_ucCurrent 不是
+   CoolBar ⇒ 枚举到别人的子控件 (探针 ai/probes/c2197_propset/README.md 第373刀:
+   三项全空) ⇒ CbrBand.Child 按名找不到 Command4/CheckBoxW1 ⇒ 两个 band 的子控件不显示。
+
+   修法: 发码侧 (cgen 的 hostPseudoRtlSymbol, 全仓装配那一处) 把 .ctl 里的
+   `UserControl.ContainedControls` 发成 `vb6_UC_ContainedControls((void*)me)` ——
+   接收者递进来, 这里按实例求归属窗口。self 给不出窗口 (老调用点 / 建宿主前 /
+   非 UC 对象) 才回落到旧口径 vb6_ucCurrent。
+
+   ⚠ 与 vb6_UC_ParentControls 同形: 单例的 formHwnd 每次取用时现算, 消费点都是
+   "取到即用" (For Each 的 EnumInit 读一次、.Count/.Item 各读一次)。VB6 的
+   ContainedControls 是**每实例**一枚真集合; 若要长期持有这枚指针并跨实例使用,
+   得另立一账 (本刀只治"取错窗口"这一格, 不造第二套寿命)。 */
+static vb6_UCControls g_uc_containedControlsSingleton = { VB6_UC_CONTROLS_TAG, NULL };
+
+void* vb6_UC_ContainedControls(void* self) {
+    void* hw = NULL;
+    if (self) {
+        /* 工程类实例 → 宿主窗口; 已经是 HWND 的 (设计槽交回的形态) 原样用。 */
+        hw = vb6_UC_HwndOf(self);
+        if (!hw) {
+            /* 无窗宿主 (InvisibleAtRuntime): 它没有自己的窗口, 容器关系记在记录里 ——
+               与 vb6_uc_collectChildren 处理无窗子控件时问的是同一位 (rec->parent)。 */
+            vb6_UCRec* r = vb6_uc_findByInstance(self);
+            if (r && !r->hwnd) hw = (void*)r->parent;
+        }
+    }
+    if (!hw && vb6_ucCurrent) hw = (void*)vb6_ucCurrent->hwnd;   /* 接收者给不出: 旧口径 */
+    g_uc_containedControlsSingleton.formHwnd = hw;
+    return (void*)&g_uc_containedControlsSingleton;
 }
 
 // 取本集合的归属宿主窗口; 单例回落再兜底到进程级 vb6_UserControl_hWnd。
@@ -262,6 +307,94 @@ void* vb6_UC_ControlsAdd(void* coll, const wchar_t* progId, const wchar_t* name)
     RECT rc; GetClientRect(parent, &rc);
     int32_t w = vb6_XToTwipX(rc.right > 0 ? rc.right : 120);
     int32_t h = vb6_YToTwipY(rc.bottom > 0 ? rc.bottom : 120);
+
+    /* 账 #305 第三百八十六刀 (动态 VB.* 原生控件): VB6 `UserControl.Controls.Add("VB.ComboBox",
+     * "cmbX")` 拿回的是**原生 ComboBox**——VB6 里 `VB.*` 前缀的 ProgId 是标准控件的直接绑定,
+     * 从不注册为 UserControl desc。本函数原先直接落 `vb6_UC_HostCreate(progU8,...)` —— 那里第一步
+     * 就是 `vb6_uc_findDesc(typeName)`, VB.ComboBox 在描述表里必然 miss → 返回 NULL → `Set cmbX =
+     * Controls.Add(...)` 静默丢; 事后 `Set cmbX.MouseIcon = PropBag.ReadProperty(...)` 里 cmbX
+     * 恒 NULL, `vb6_ComSetRef` 首行 `if (!disp) return;` 直接吃下 → 界面看不到 combo, 也不报错
+     * (与 VB6 严重不一致)。CheckBoxCombo demo `UserControl_Initialize` + `ReadProperties` 这条链
+     * 实测正是这样: 动态加的 VB.ComboBox 不显示、属性回写全丢。
+     *
+     * 这一刀把 `VB.` 前缀 (大小写不敏感) 直接映射到 Win32 类 + VB6 默认样式, 用现成的
+     * `vb6_CreateControl` 建原生子窗 (它内部 CreateWindowExW + WS_CLIPSIBLINGS 与 .frm 设计器
+     * 那一路同口径), 再 `vb6_HostObj_Register` 立进宿主登记表——`.Name`/`.TypeName` 有主人,
+     * `vb6_uc_collectChildren` 的 GetWindow(GW_CHILD) 兜底已把它带进 Controls 枚举 (行 155
+     * 之前)。返回**裸 HWND**: `vb6_Host_IsHostObject` 里 `IsWindow` 那条判据命中, 后续
+     * `Set cmbX.MouseIcon = ...` 走 vb6_ComSetRef → host 分支 → vb6_Host_SetPropRef →
+     * uc_hostmodel_setprop.inc 的 MouseIcon → vb6_FormSetMouseIconProp(obj, v) 直达。
+     *
+     * VB6 默认样式表 (对照 MSDN "VB.ComboBox.Style = 0 - DropdownList" 等):
+     *   ComboBox Style 0 → CBS_DROPDOWNLIST;  TextBox → EDIT|WS_BORDER|ES_AUTOHSCROLL;
+     *   CommandButton → BUTTON|BS_PUSHBUTTON (CreateControl 里还会自动补 BS_MULTILINE);
+     *   CheckBox → BS_AUTOCHECKBOX;  OptionButton → BS_AUTORADIOBUTTON;
+     *   ListBox → LISTBOX|WS_BORDER|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT;
+     *   Label/Frame/Image/PictureBox → STATIC/BUTTON(BS_GROUPBOX)/STATIC/STATIC 简化。
+     * 未列出的 (Shape/Line/DriveListBox/DirListBox/FileListBox/OLE/OLEContainer) 保留旧行为:
+     * 走 vb6_UC_HostCreate, 无 desc 则 NULL (不假装能建)。 */
+    if (_wcsnicmp(progId, L"VB.", 3) == 0) {
+        const wchar_t* tail = progId + 3;
+        const char* win32Cls = NULL;
+        DWORD style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
+        DWORD exStyle = 0;
+        if (!_wcsicmp(tail, L"ComboBox")) {
+            win32Cls = "COMBOBOX";
+            /* 账 #305 第392刀: VB6 ComboBox 默认 Style = 0 = Dropdown (可编辑, 有 Edit 子窗),
+             * 不是 2 = DropdownList。CheckBoxCombo 的 `SethWnd` 明确 `FindWindowEx(cmb.hWnd,0,"","")`
+             * 抓第一枚子窗当 Edit 去子类化 —— 只有 CBS_DROPDOWN 才有 Edit 子窗。386 误用
+             * CBS_DROPDOWNLIST: 那没 Edit, `cmb.Text = prompt` 被系统忽略 (listbox 风格只显选中项),
+             * 所以打开时默认提示 "---Select item(s)---" / "---Select Countries---" 出不来。
+             * 用 CBS_DROPDOWN (可编辑); VB6 再靠 Locked=True 禁手输, 与真控件一致 (能显示文本不能打)。
+             * 回归锁 tests/b806_combo_dropdown_prompt (TXT 回读 = prompt + EDIT=1)。 */
+            style |= CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"TextBox")) {
+            win32Cls = "EDIT";
+            style |= WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"CommandButton")) {
+            win32Cls = "BUTTON";
+            style |= BS_PUSHBUTTON | WS_TABSTOP;   /* BS_MULTILINE 由 vb6_CreateControl 补 */
+        } else if (!_wcsicmp(tail, L"CheckBox")) {
+            win32Cls = "BUTTON";
+            style |= BS_AUTOCHECKBOX | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"OptionButton")) {
+            win32Cls = "BUTTON";
+            style |= BS_AUTORADIOBUTTON | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"ListBox")) {
+            win32Cls = "LISTBOX";
+            style |= WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_TABSTOP;
+        } else if (!_wcsicmp(tail, L"Label")) {
+            win32Cls = "STATIC";
+            style |= SS_LEFTNOWORDWRAP | SS_NOTIFY;
+        } else if (!_wcsicmp(tail, L"Frame")) {
+            win32Cls = "BUTTON";
+            style |= BS_GROUPBOX;
+        } else if (!_wcsicmp(tail, L"Image") || !_wcsicmp(tail, L"PictureBox")) {
+            win32Cls = "STATIC";   /* 无 SS_BITMAP —— 稍后 Picture 属性写会 SetBitmapBits 上色 */
+            style |= SS_NOTIFY;
+        }
+        if (win32Cls) {
+            void* hw = vb6_CreateControl(win32Cls, nameU8,
+                                         (long)style, (long)exStyle,
+                                         0, 0, w, h, -1, parent, hInst);
+            if (hw) {
+                /* 名字尾段 ("VB.ComboBox" → "ComboBox") 与 ho 表 typeName 一致,
+                   vb6_HostObj_Register 内已 strrchr 剥点。 */
+                vb6_HostObj_Register(hw, nameU8, progU8, /*isForm=*/0, /*index=*/-1);
+                /* 账 #305 第388刀: VB.ComboBox 装"自绘下拉镜像"子类, 让 CheckBoxCombo
+                   一类 UC 点 native combo 时能看到 sibling ListBox 的 items 弹出来。
+                   实现拆到 uc_combo_mirror388.c 避开 R17 uc_controls.c 摆位收口。
+                   其它 VB.* 类型不动。 */
+                if (!_wcsicmp(tail, L"ComboBox")) {
+                    vb6_UC_AttachComboMirror388(hw, parent);
+                }
+                return hw;
+            }
+            return NULL;
+        }
+        /* 未列出的 VB.* 走下面原 vb6_UC_HostCreate 分支 (返回 NULL 保持旧语义)。 */
+    }
+
     void* hw = vb6_UC_HostCreate(progU8, 0, 0, w, h, parent, hInst, nameU8, -1);
     void* inst = hw ? vb6_UC_InstanceOf(hw) : NULL;
     return inst ? inst : hw;
@@ -290,9 +423,23 @@ int32_t vb6_UC_ControlsRemove(void* coll, void* obj, const wchar_t* name) {
 }
 
 // 句柄首元素存指针, 必须用 intptr_t —— x64 下按 int32_t 存会截断高 32 位 (同 Collection 枚举器)
+//
+// 账 #305 第367刀: 枚举器在 EnumInit 时**快照一次**子控件列表 (VB6 的 IEnumVARIANT 也是建
+// 枚举即定型的语义), 把 O(N²) 的 For Each 拉回 O(N)。旧实现在每次 EnumNext 里重跑
+// vb6_uc_collectChildren (遍历全局 vb6_ucHo 宿主表 + GetWindow 枚举 + OcxHost), 于是单次
+// `For Each In UserControl.ParentControls` 退化成 O(N²) —— ComCtlsDemo 里 ListView1 的 1000 项
+// 逐条填充反复进这条 For Each 族, 实测 getter 被调 30 万+ 次、整轮 ~40 秒 (VB6 近即时)。
+// 布局: e[0]=coll, e[1]=游标 index, e[2]=count, e[3..]=快照的 kids[]。单块 malloc，
+// 由 vb6_ForEach_Release 既有的 free(enumPtr) 一次性回收 (不新增第二块, 免改释放路径)。
 void* vb6_UC_ControlsEnumInit(void* coll) {
-    intptr_t* e = (intptr_t*)malloc(sizeof(intptr_t) * 2);
-    if (e) { e[0] = (intptr_t)coll; e[1] = 0; }
+    void* kids[VB6_UC_MAX_OBJ];
+    int32_t n = vb6_uc_collectChildren(vb6_uc_controlsForm(coll), kids, VB6_UC_MAX_OBJ);
+    intptr_t* e = (intptr_t*)malloc(sizeof(intptr_t) * (3 + (n > 0 ? n : 1)));
+    if (!e) return NULL;
+    e[0] = (intptr_t)coll;
+    e[1] = 0;          /* 游标 */
+    e[2] = (intptr_t)n;/* 快照长度 */
+    for (int32_t i = 0; i < n; i++) e[3 + i] = (intptr_t)kids[i];
     return e;
 }
 
@@ -300,11 +447,8 @@ int32_t vb6_UC_ControlsEnumNext(void* enumPtr, void* outV) {
     vb6_VARIANT* out = (vb6_VARIANT*)outV;
     intptr_t* e = (intptr_t*)enumPtr;
     if (!e) return 0;
-    void* coll = (void*)e[0];
-    void* kids[VB6_UC_MAX_OBJ];
-    int32_t n = vb6_uc_collectChildren(vb6_uc_controlsForm(coll), kids, VB6_UC_MAX_OBJ);
-    if (e[1] >= n) return 0;
-    void* hwnd = kids[e[1]++];
+    if (e[1] >= e[2]) return 0;
+    void* hwnd = (void*)e[3 + e[1]++];   /* 从快照读, O(1) —— 绝不再调 collectChildren */
     memset(out, 0, sizeof(*out));
     out->vt = vb6_vtDispatch;
     // Fix <vbeclipse>: 交**真 IDispatch 包装器**而非裸 HWND。`For Each ctrl In Controls`
@@ -447,8 +591,16 @@ void vb6_UC_FontCommit(void* p, const wchar_t* name) {
     else if (_wcsicmp(name, L"Italic") == 0)        vb6_SetControlFontItalic(hwnd, f->Italic);
     else if (_wcsicmp(name, L"Underline") == 0)     vb6_SetControlFontUnderline(hwnd, f->Underline);
     else if (_wcsicmp(name, L"Strikethrough") == 0) vb6_SetControlFontStrikethrough(hwnd, f->Strikethrough);
-    else /* Weight / Charset: 没有单档 setter，把八档整块发一次 */
+    else { /* Weight / Charset: 没有单档 setter，把八档整块发一次 */
+        /* 第三百六十七刀: Weight 与 Bold 共用 LOGFONT 的 lfWeight, 先把手头两格对齐再发。
+           病 (探针 `.temp/probe_fontwc`): `Font.Weight = 700` 后再 `= 400`, 读回仍是 700 ——
+           因为 `vb6_uc_fontLogFontImpl` 的口径是 `f->Bold ? 700 : (f->Weight ? f->Weight : 400)`,
+           而 700 已经把 Bold 刷成 1, 于是 400 永远被 Bold 遮住。VB6 里两者是同一个 lfWeight 的两面:
+           写 Weight 就是写 lfWeight, Bold 只是 `>= 700` 的读数。 */
+        if (_wcsicmp(name, L"Weight") == 0)      f->Bold = (f->Weight >= 700) ? -1 : 0;
+        else if (_wcsicmp(name, L"Bold") == 0)  f->Weight = f->Bold ? 700 : 400;
         vb6_UC_ApplyFontToWindow(hwnd, f);
+    }
 }
 
 void* vb6_UC_NewFontForWindow(void* hwnd) {

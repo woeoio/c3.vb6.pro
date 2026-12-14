@@ -43,24 +43,32 @@
             bool hasMouseHover = false;
             bool hasValidate = false;
             bool hasPaint = false;   // Fix 185: 控件级 _Paint (PictureBox.Print/Cls 的落点)
+            bool isGraphical = false; // 账 #305 第394刀: Graphical OptionButton/CheckBox → 子类自绘色块
             FrmControlType ctrlType;
             int arrayIndex = -1;     // 控件数组索引 (-1=非数组) —— GotFocus/Click 等事件
                                      // 处理器带 Index 形参时, 转发站按它实参化
         };
         std::vector<SubclassInfo> subclassCtrls;
         std::unordered_set<std::string> emitted;
+        // 账 #305 第376刀: 定义侧原来"顶层 + 容器的直接子控件"两趟手抄, 只覆盖 **1 层**
+        // 嵌套; 而安装侧 cgen_form_frame_menu.inc 的 subclassContainerChildren 是**递归**
+        // 多层 ⇒ 嵌套 ≥2 层的控件 (CheckBoxCombo demo: optLongestTextMode 在 Form→Frame1→
+        // Picture1→Frame3→Picture5、cmdAdd 在 Form→Frame1→Picture4) 被 install 引用却没
+        // 生成 vb6_ctrl_subproc_<名> 定义 → C2065。把**第二趟 (loop B) 改成递归**其深层后代
+        // (容器判据 controlIsContainerType 与安装侧同一处), 第一趟 (loop A, 顶层) 原样不动
+        // ⇒ ≤1 层的既有 bless 工程发码逐字节不变, 只在真有 ≥2 层子类控件时追加定义。
+        // 保留两趟各自的 SubclassInfo 内联构造 = check_uc_array_event_sites E1 数的两处
+        // sink-Click arm 站点 (合并成一趟会让该结构锁掉到 3, E1 红)。
+        // loop A: 顶层控件
         for (const auto& ctrl : frmDesc.formControl.children) {
             std::string ctrlNameLower = ctrl.controlName;
             std::transform(ctrlNameLower.begin(), ctrlNameLower.end(), ctrlNameLower.begin(), ::tolower);
             if (emitted.count(ctrlNameLower)) continue;
             emitted.insert(ctrlNameLower);
-
-            // 跳过不可见控件(Timer/Menu等)和没有Win32窗口类的控件
             if (ctrl.controlType == FrmControlType::Timer ||
                 ctrl.controlType == FrmControlType::Menu ||
                 ctrl.controlType == FrmControlType::CommonDialog ||
                 ctrl.controlType == FrmControlType::WebBrowser) continue;
-
             SubclassInfo info;
             info.ctrlName = ctrl.controlName;
             info.ctrlType = ctrl.controlType;
@@ -70,107 +78,86 @@
             } else {
                 info.hwndVar = "vb6_hwnd_" + cIdent(ctrl.controlName);
             }
-
-            // C29-SL-g: 这一档以前是**四类白名单**（PictureBox/Frame/Label/Image），与
-            // "装不装"、"拆不拆"那两份一起把剩下的所有窗口态控件 —— Slider 首当其冲，还有
-            // ListView / TreeView / DTPicker / MonthView / RichTextBox / 两个滚动条 /
-            // 文件系统三件套 —— 的 `_GotFocus` / `_LostFocus` 留在"编得过、永不触发"那一侧。
-            // 改成按"有没有另一条原生来源"排除：那六类的焦点通知由父窗的 `WM_COMMAND` 码供
-            // （EN_/CBN_/LBN_/BN_，见 controlFocusFromNativeNotify 的定义处），其余一律走
-            // 控件自己的 `WM_SETFOCUS` / `WM_KILLFOCUS` —— 同一次焦点变化只会有一处发。
             if (!controlFocusFromNativeNotify(ctrl.controlType)) {
                 info.hasGotFocus = symTab_.lookup(ctrl.controlName + "_GotFocus") != nullptr;
                 info.hasLostFocus = symTab_.lookup(ctrl.controlName + "_LostFocus") != nullptr;
             }
-            // P20-12: Validate event (all control types)
             info.hasValidate = symTab_.lookup(ctrl.controlName + "_Validate") != nullptr;
-
-            // MouseEnter/MouseLeave 总是需要子类化(TrackMouseEvent)
             info.hasMouseEnter = symTab_.lookup(ctrl.controlName + "_MouseEnter") != nullptr;
             info.hasMouseLeave = symTab_.lookup(ctrl.controlName + "_MouseLeave") != nullptr;
-            // VB6中MouseHover对应WM_MOUSEHOVER, 较少见, 暂不实现
-
-            // 控件级鼠标事件(所有控件都可以有)需要子类化
             info.hasMouseDown = symTab_.lookup(ctrl.controlName + "_MouseDown") != nullptr;
             info.hasMouseUp = symTab_.lookup(ctrl.controlName + "_MouseUp") != nullptr;
             info.hasMouseMove = symTab_.lookup(ctrl.controlName + "_MouseMove") != nullptr;
-
-            // 控件级键盘事件需要子类化
             info.hasKeyPress = symTab_.lookup(ctrl.controlName + "_KeyPress") != nullptr;
             info.hasKeyDown = symTab_.lookup(ctrl.controlName + "_KeyDown") != nullptr;
             info.hasKeyUp = symTab_.lookup(ctrl.controlName + "_KeyUp") != nullptr;
             info.hasDblClick = symTab_.lookup(ctrl.controlName + "_DblClick") != nullptr;
-            // C29-SL-d: 只有**没有原生 Click 来源**的类型才由这一档补上（排除表与逐条来源
-            // 见 controlClickFromNativeNotify 的定义处），否则同一次点击会双发。
-            // 账 #222: UC 的 Click 由事件 sink 供 (那张表由 prelude 登记), 这里不再补一条臂。
             info.hasClick = !controlClickFromNativeNotify(ctrl.controlType) &&
                             !ucSinkEvents_.count(ctrlElemKey(ctrl.controlName, ctrl.index) + ".click") &&
                             symTab_.lookup(ctrl.controlName + "_Click") != nullptr;
             info.hasMouseHover = symTab_.lookup(ctrl.controlName + "_MouseHover") != nullptr;
-            // Fix 185: 控件级 _Paint。原先整个控件家族都没有 WM_PAINT 转发，
-            // MainForm.c 里的 vb6_MainForm_Picture2_Paint 是死代码。只接 PictureBox
-            // （VB6 里有绘制表面的控件），本 demo 度量该事件仅此一处。
             info.hasPaint = (ctrl.controlType == FrmControlType::PictureBox) &&
                             (symTab_.lookup(ctrl.controlName + "_Paint") != nullptr);
-
-            // 只要有任一子类化事件需求就加入列表
-            // C29-SL-n（账 #141）: 这一趟原本自己按 info.hasXxx 汇一遍，与"装/拆"那两份各抄一遍
-            // ⇒ 抄漏的那形（`_DblClick`、`_Paint`）就变成"arm 发了、没人 install"。三份共用
-            // controlNeedsSubclass 之后，info.hasXxx 只管"发哪几条 arm"，"装不装"只有一处。
+            info.isGraphical = isGraphicalButtonCtrl(ctrl);  // 账 #305 第394刀
             if (controlNeedsSubclass(ctrl)) {
                 subclassCtrls.push_back(std::move(info));
             }
         }
-
-        // P0-5修复: 扫描容器内的子控件（账 #167: 这份「谁是容器」原本在这里手抄，
-        // 抄的是 Frame + PictureBox 两型 ⇒ SSTab 的孩子没人发子类化定义；换成唯一出口）
-        for (const auto& ctrl : frmDesc.formControl.children) {
-            if (!controlIsContainerType(ctrl)) continue;
-            // Fix 160w: PictureBox 也可作为容器 (MainForm.frm Picture2 容器内
-            // 有设置了 GotFocus/MouseDown 的子控件; 原来只扫 Frame → 子控件已
-            // 在 cgen_form_frame_menu.inc 注册 install 但这里未生成子类化定义/
-            // 转发 → MainForm.c:281 C2065 vb6_ctrl_subproc_Picture2).
-            for (const auto& child : ctrl.children) {
-                std::string childNameLower = child.controlName;
-                std::transform(childNameLower.begin(), childNameLower.end(), childNameLower.begin(), ::tolower);
-                if (emitted.count(childNameLower)) continue;
-                emitted.insert(childNameLower);
-                if (child.controlType == FrmControlType::Timer ||
-                    child.controlType == FrmControlType::Menu ||
-                    child.controlType == FrmControlType::CommonDialog ||
-                    child.controlType == FrmControlType::WebBrowser) continue;
-                SubclassInfo info;
-                info.ctrlName = child.controlName;
-                info.ctrlType = child.controlType;
-                info.arrayIndex = child.index;
-                info.hwndVar = "vb6_hwnd_" + cIdent(child.controlName);
-                // C29-SL-g: 与顶层那一趟同一口径（按"有没有另一条原生来源"排除）
-                if (!controlFocusFromNativeNotify(child.controlType)) {
-                    info.hasGotFocus = symTab_.lookup(child.controlName + "_GotFocus") != nullptr;
-                    info.hasLostFocus = symTab_.lookup(child.controlName + "_LostFocus") != nullptr;
+        // loop B: 容器后代, **递归** (原只 1 层 → 深层控件被 install 却漏定义, 第376刀修)
+        {
+            std::function<void(const FrmControl&)> walk = [&](const FrmControl& container) -> void {
+                for (const auto& child : container.children) {
+                    std::string childNameLower = child.controlName;
+                    std::transform(childNameLower.begin(), childNameLower.end(), childNameLower.begin(), ::tolower);
+                    if (emitted.count(childNameLower)) continue;
+                    emitted.insert(childNameLower);
+                    if (child.controlType == FrmControlType::Timer ||
+                        child.controlType == FrmControlType::Menu ||
+                        child.controlType == FrmControlType::CommonDialog ||
+                        child.controlType == FrmControlType::WebBrowser) continue;
+                    SubclassInfo info;
+                    info.ctrlName = child.controlName;
+                    info.ctrlType = child.controlType;
+                    info.arrayIndex = child.index;
+                    // 与 loop A 同口径: 数组控件走 vb6_arr_ 档
+                    if (knownControlArrays_.count(childNameLower)) {
+                        info.hwndVar = "(void*)vb6_arr_" + cIdent(child.controlName) + ".hwnds[0]";
+                    } else {
+                        info.hwndVar = "vb6_hwnd_" + cIdent(child.controlName);
+                    }
+                    if (!controlFocusFromNativeNotify(child.controlType)) {
+                        info.hasGotFocus = symTab_.lookup(child.controlName + "_GotFocus") != nullptr;
+                        info.hasLostFocus = symTab_.lookup(child.controlName + "_LostFocus") != nullptr;
+                    }
+                    info.hasValidate = symTab_.lookup(child.controlName + "_Validate") != nullptr;
+                    info.hasMouseEnter = symTab_.lookup(child.controlName + "_MouseEnter") != nullptr;
+                    info.hasMouseLeave = symTab_.lookup(child.controlName + "_MouseLeave") != nullptr;
+                    info.hasMouseDown = symTab_.lookup(child.controlName + "_MouseDown") != nullptr;
+                    info.hasMouseUp = symTab_.lookup(child.controlName + "_MouseUp") != nullptr;
+                    info.hasMouseMove = symTab_.lookup(child.controlName + "_MouseMove") != nullptr;
+                    info.hasKeyPress = symTab_.lookup(child.controlName + "_KeyPress") != nullptr;
+                    info.hasKeyDown = symTab_.lookup(child.controlName + "_KeyDown") != nullptr;
+                    info.hasKeyUp = symTab_.lookup(child.controlName + "_KeyUp") != nullptr;
+                    info.hasDblClick = symTab_.lookup(child.controlName + "_DblClick") != nullptr;
+                    info.hasClick = !controlClickFromNativeNotify(child.controlType) &&
+                                    !ucSinkEvents_.count(ctrlElemKey(child.controlName, child.index) + ".click") &&
+                                    symTab_.lookup(child.controlName + "_Click") != nullptr;
+                    info.hasMouseHover = symTab_.lookup(child.controlName + "_MouseHover") != nullptr;
+                    info.hasPaint = (child.controlType == FrmControlType::PictureBox) &&
+                                    (symTab_.lookup(child.controlName + "_Paint") != nullptr);
+                    info.isGraphical = isGraphicalButtonCtrl(child);  // 账 #305 第394刀
+                    if (controlNeedsSubclass(child)) {
+                        subclassCtrls.push_back(std::move(info));
+                    }
+                    // 递归进更深的容器后代
+                    if (!child.children.empty() && controlIsContainerType(child)) {
+                        walk(child);
+                    }
                 }
-                // P20-12: Validate event (all control types)
-                info.hasValidate = symTab_.lookup(child.controlName + "_Validate") != nullptr;
-                info.hasMouseEnter = symTab_.lookup(child.controlName + "_MouseEnter") != nullptr;
-                info.hasMouseLeave = symTab_.lookup(child.controlName + "_MouseLeave") != nullptr;
-                info.hasMouseDown = symTab_.lookup(child.controlName + "_MouseDown") != nullptr;
-                info.hasMouseUp = symTab_.lookup(child.controlName + "_MouseUp") != nullptr;
-                info.hasMouseMove = symTab_.lookup(child.controlName + "_MouseMove") != nullptr;
-                info.hasKeyPress = symTab_.lookup(child.controlName + "_KeyPress") != nullptr;
-                info.hasKeyDown = symTab_.lookup(child.controlName + "_KeyDown") != nullptr;
-                info.hasKeyUp = symTab_.lookup(child.controlName + "_KeyUp") != nullptr;
-                info.hasDblClick = symTab_.lookup(child.controlName + "_DblClick") != nullptr;
-                // C29-SL-d: 同顶层那一趟的口径（排除表见 controlClickFromNativeNotify）。
-                // 账 #222: 与顶层那一趟同一条判据 (sink 已供的不再补)。
-                info.hasClick = !controlClickFromNativeNotify(child.controlType) &&
-                                !ucSinkEvents_.count(ctrlElemKey(child.controlName, child.index) + ".click") &&
-                                symTab_.lookup(child.controlName + "_Click") != nullptr;
-                info.hasMouseHover = symTab_.lookup(child.controlName + "_MouseHover") != nullptr;
-                info.hasPaint = (child.controlType == FrmControlType::PictureBox) &&
-                                (symTab_.lookup(child.controlName + "_Paint") != nullptr);  // Fix 185
-                // C29-SL-n: 容器子控件这一趟与上面顶层那趟共用同一份判据（原来是第二次抄写）。
-                if (controlNeedsSubclass(child)) {
-                    subclassCtrls.push_back(std::move(info));
+            };
+            for (const auto& ctrl : frmDesc.formControl.children) {
+                if (controlIsContainerType(ctrl)) {   // 账 #167 唯一出口 controlIsContainerType
+                    walk(ctrl);
                 }
             }
         }
@@ -323,6 +310,29 @@
                         return "{ extern void " + fn + "(" + decl + "); int16_t vb6_evindex = "
                                "(int16_t)((INT_PTR)GetPropW(hwnd, L\"VB6_CtrlArrIndex\") - 1); "
                              + fn + "(" + arg + "); }";
+                    }
+                    // 账 §56.57（C2198 族）: **非数组**控件也可能声明带形参的
+                    // MouseEnter/MouseLeave（PhotoDemon 的 picPreview/picInputArrows
+                    // 一律 4 参 Button/Shift/x/y）。旧兜底无条件发零参
+                    //   extern void fn(); fn();
+                    // ⇒ C2198。这里按处理器**真实形参表**发声明与零值实参；
+                    // 这些事件没有可传的坐标，零值是 VB6 语义（未触发鼠标状态）。
+                    if (evSym && !evSym->P().params.empty()) {
+                        std::string decl377, args377;
+                        for (const auto& p : evSym->P().params) {
+                            const std::string base377 = mapType(p.type);
+                            const std::string pt = (!p.isByVal && !p.isParamArray)
+                                                    ? base377 + "*" : base377;
+                            if (!decl377.empty()) { decl377 += ", "; args377 += ", "; }
+                            decl377 += pt;
+                            if (p.isByVal || p.isParamArray) {
+                                args377 += "(" + pt + "){0}";
+                            } else {
+                                args377 += "&(" + base377 + "){0}";
+                            }
+                        }
+                        return "{ extern void " + fn + "(" + decl377 + "); "
+                               + fn + "(" + args377 + "); }";
                     }
                     return "{ extern void " + fn + "(); " + fn + "(); }";
                 };
@@ -498,6 +508,17 @@
                 c_.emitLine("return 0;");
                 c_.dedent();
                 c_.emitLine("}");
+            }
+
+            // 账 #305 第394刀: Graphical OptionButton/CheckBox 自绘 —— 原生 push 钮主题恒灰,
+            // 不读设计器 BackColor (症状③)。子类过程拦 WM_ERASEBKGND(吞掉, 免父/类刷闪一下)+
+            // WM_PAINT(单一 RTL 出口 vb6_PaintGraphicalButton 填 BackColor + 按 BM_GETCHECK 画
+            // 凸/凹仿选中态), 但**保留 BS_AUTORADIOBUTTON/BS_AUTOCHECKBOX 的原生分组与选中语义**
+            // (只换绘制不换 style 类型位, 因 BS_OWNERDRAW 与 BS_AUTORADIOBUTTON 在 4 位类型域互斥)。
+            // 只有带此位的控件发码, 无事件也会因 controlNeedsSubclass 里 isGraphicalButtonCtrl 被建子过程。
+            if (info.isGraphical) {
+                c_.emitLine("if (msg == WM_ERASEBKGND) return 1;  /* graphical button self-paints (blade 394) */");
+                c_.emitLine("if (msg == WM_PAINT) { vb6_PaintGraphicalButton(hwnd); return 0; }");
             }
 
             // WM_DESTROY: 移除子类化 + 清理ValidateCancel属性

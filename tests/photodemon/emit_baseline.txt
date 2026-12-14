@@ -1,0 +1,31 @@
+# PhotoDemon x86 emit regression baseline (consumed by .github/workflows/pd_emit_probe.yml "Regression gate")
+#
+# The daily scheduled probe turns RED only when PhotoDemon emit REGRESSES beyond these values.
+# Sentinel -1 = "not yet baselined" -> the gate reports current numbers but never fails,
+# so the FIRST scheduled run is always green and records the real numbers into its job summary.
+# To activate enforcement: open that known-good run's "PhotoDemon emit regression gate" summary,
+# copy its current EMIT_EXIT / error-diags / stdout_bytes into the three fields below, commit.
+#
+# After that, any later run with:
+#   error-diags  > error_count          => RED (new compile-side errors / regression)
+#   stdout_bytes < stdout_min_bytes     => RED (emit produced far less output: early crash/OOM)
+#   (emit_exit == 0 baseline) and now != 0 => RED (a previously clean emit started failing)
+#   build_exit    != 0 when baseline == 0    => RED (real cl/link compile regressed)
+#   exe_bytes     < exe_min_bytes           => RED (expected exe missing or shrank)
+# A FIX that lowers error_count or raises stdout_bytes stays GREEN (improvement, not regression).
+#
+# (PhotoDemon emit cannot be run on a dev box - it needs 6GB+ / bad allocation - so this
+#  baseline is seeded from CI, never guessed locally.)
+#
+# BASELINE SOURCE: run 49029091663 (workflow_dispatch on dev, 2026-12-12, conclusion=success).
+#   observed: EMIT_EXIT=0  error-diags=0 (46x VB3003 warnings)  stdout=56748305
+#             BUILD_EXIT=0  EXE_BYTES=13513728  peak working set ~9.67GB / runner 16GB.
+# Floors are set ~10-12% below observed to tolerate benign CLSID-mint/codegen-size drift while
+# still catching an early crash (stdout shrank) or a missing/much-smaller exe.
+emit_exit = 0
+error_count = 0
+stdout_min_bytes = 50000000
+# build: the real cl/link x86 build. 0 = a clean build is required; any non-zero build_exit fails.
+# exe_min_bytes: floor below the known-good 13513728-byte PhotoDemon.exe.
+build_exit = 0
+exe_min_bytes = 12000000

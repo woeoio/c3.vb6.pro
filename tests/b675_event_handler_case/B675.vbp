@@ -1,0 +1,7 @@
+Type=Exe
+Name="B675"
+UserControl=Clicker.ctl
+Form=Form1.frm
+Class=Class1; Class1.cls
+Module=Module1; Module1.bas
+Startup="Sub Main"

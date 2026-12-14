@@ -54,6 +54,38 @@ $families = @(
 $libToFamily = @{}
 foreach ($fam in $families) { foreach ($l in $fam.libs) { $libToFamily[$l] = $fam.name } }
 
+# ---------- 0a. extras a family needs beyond New-Banner's common prelude ----------
+# $familyIncludes: SDK headers whose APIs a `Declare` can name but the common prelude never
+# reaches. Without them the cast names an undeclared identifier (C2065) -- and because the di
+# files are the shared RTL, one such stub turns every project's build red.
+#   win32    tlhelp32.h   CreateToolhelp32Snapshot, Process32First(W), Process32Next(W)
+#   unknown  icm.h        GetColorDirectoryW        (mscms)
+#            psapi.h      GetProcessMemoryInfo      (psapi)
+#            setupapi.h   SetupDi*                  (setupapi)
+#            wininet.h    Internet*, HttpQueryInfoW (wininet)
+#            usp10.h      Script*                   (usp10)
+# $unknownLibs: every lib the unknown family's stubs may call. Libs with no family of their own
+# land in vb6_di_unknown_stubs.c, and that file always names the whole list (same reason as the
+# czUI note in the family loop): a carried-over stub keeps calling its API, and a default lib
+# nobody references is never pulled in.
+$familyIncludes = @{
+    'win32'   = @('tlhelp32.h')
+    'unknown' = @('icm.h', 'psapi.h', 'setupapi.h', 'wininet.h', 'usp10.h')
+}
+$unknownLibs = @('imm32', 'msimg32', 'version', 'winspool', 'msvfw32', 'oledlg',
+                 'mscms', 'psapi', 'setupapi', 'wininet', 'usp10', 'normaliz', 'ntdll', 'shfolder')
+
+# ---------- 0a2. APIs with no usable SDK declaration: resolved by name ----------
+# A stub forwards by casting the SDK's own declaration to C3's prototype. These APIs have no
+# such declaration under the RTL's compile flags, so there is nothing to cast to; they are
+# resolved by name from the DLL of the Declare instead (vb6_di_dllproc in New-Banner).
+#   DllGetVersion(Ex)              comctl32's version API is not declared for C.
+#   SHCreateItemFromParsingName    shobjidl_core.h keeps these behind _WIN32_IE >= 0x0700,
+#   SHCreateItemFromIDList         and the driver compiles the RTL with /D_WIN32_IE=0x0600.
+#   IWIC*_Proxy, WIC*_Proxy        windowscodecs' C-callable WIC proxies: no SDK header declares
+#     (windowscodecs only)         them; wincodec.h has only the C++ vtable macro of the base name.
+$noDeclApi = @('DllGetVersion', 'DllGetVersionEx', 'SHCreateItemFromParsingName', 'SHCreateItemFromIDList')
+
 # ---------- 0b. gdiplus 二级分组 (2026-09-20) ----------
 # gdiplus 家族单文件已达 110 桩/828 行, 按对象域拆 5 份输出到子目录 OutDir\gdiplus\。
 # 路由规则与对旧 vb6_di_gdiplus_stubs.c 的一次性拆分保持一致, 顺序敏感:
@@ -205,6 +237,17 @@ foreach ($s in $order) {
             $ptype = $pt
         }
         if ($ptype -eq '') { $ptype = 'intptr_t' }
+        # 2026-12-07: the caller-side ByVal Long is now int32_t (twinBASIC / VBA7 semantics),
+        # but a stub is ONE definition shared by the whole corpus: the same API may be declared
+        # as LongPtr in another project. Narrowing the stub to int32_t would truncate that
+        # caller's 64-bit argument, and the linker never checks types - it would only crash at
+        # run time. So the stub takes the POINTER-WIDTH slot: by-value int32_t -> intptr_t.
+        #   x86: intptr_t == int32_t, decoration and stack width unchanged;
+        #   x64: 32-bit args are right-justified, so a narrow value in a wide slot is harmless
+        #        (the callee reads the low 32 bits).
+        # Only by-value int32_t: pointer params (int32_t*) and ByVal Boolean (int16_t) are not
+        # touched.
+        if ($ptype -eq 'int32_t') { $ptype = 'intptr_t' }
         # VB6 `As Boolean` (16 位) 在 C3 的原型里是 int16_t, 而 GDI+/Win32 的 BOOL 是 32 位:
         # x86 stdcall 下按 16 位传会把后面的参数整体挪 2 字节 (GdipSetImageAttributesColorMatrix
         # 实测: GDI+ 读到野的 MatrixColor 指针 -> InvalidParameter -> 色矩阵静默不生效)。
@@ -239,8 +282,11 @@ foreach ($s in $order) {
     # through vb6_di_dllproc. Using a bare cast on an undeclared identifier is a C2065,
     # and the FATAL-HANDOFF note records that losing the prototyped loader truncated the
     # function pointer on x64 -> 0xC0000005. Route it through the loader instead.
+    # Same route for every API in $noDeclApi, and for the WIC proxies (see the table above).
     $runtimeName = ''
-    if ($api -eq 'DllGetVersion' -or $api -eq 'DllGetVersionEx') {
+    $byName = $noDeclApi -contains $api
+    if ($protos[$s].lib -eq 'windowscodecs' -and $api -match '_Proxy$') { $byName = $true }
+    if ($byName) {
         $runtimeName = $api
         $usedLibs[$famName]['__dllproc__'] = 1
     }
@@ -302,7 +348,7 @@ foreach ($s in $order) {
 }
 
 # ---------- 5. write one file per family ----------
-function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$stubs, [bool]$needDllProc = $false) {
+function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$stubs, [bool]$needDllProc = $false, [string[]]$extraIncludes = @()) {
     $b = @()
     $b += ('// vb6_di_' + $family + '_stubs.c - generated by scripts/gen_di_stubs.ps1')
     $b += '//'
@@ -311,9 +357,12 @@ function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$
     $b += '//'
     $b += ('// Family: ' + $family + '   (libs: ' + ($libs -join ', ') + ')   stubs: ' + $stubs)
     $b += '//'
-    $b += '// Each stub reproduces C3''s own generated prototype verbatim (that is the ABI the'
-    $b += '// caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef'
-    $b += '// Long stays int32_t*) and forwards 1:1 to the real API through a function-pointer'
+    $b += '// Each stub reproduces C3''s own generated prototype''s **slot widths** and forwards'
+    $b += '// 1:1 to the real API through a function-pointer cast. ByVal Long is int32_t at the'
+    $b += '// caller (twinBASIC / VBA7 semantics) while ByRef Long stays int32_t*; a by-value'
+    $b += '// integer slot is taken as intptr_t here so that ONE definition serves both the Long'
+    $b += '// and the LongPtr spellings of the same API (x86: same width; x64: narrow values are'
+    $b += '// right-justified, so the callee only reads the low 32 bits). ByVal Single stays float.'
     $b += '// cast. The cast keeps the compiler from complaining about unrelated API parameter'
     $b += '// types while preserving the register/memory passing class of every argument.'
     $b += '//'
@@ -355,6 +404,8 @@ function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$
     # (oledlg.h: OleUIPasteSpecialW); neither is declared by windows.h's prelude.
     $b += '#include <vfw.h>'
     $b += '#include <oledlg.h>'
+    # headers this family needs beyond the common prelude (see $familyIncludes)
+    foreach ($h in $extraIncludes) { $b += ('#include <' + $h + '>') }
     $b += '/* NOTE: gdiplus.h is C++-only (class Gdiplus...). The GDI+ flat API is'
     $b += ' * resolved with GetProcAddress instead - see below. */'
     $b += ''
@@ -382,6 +433,7 @@ function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$
         # pointer is truncated to 32 bits on x64 and fn(pdvi) jumps to garbage -> a real
         # 0xC0000005 in the byref-UDT-out path. Resolve it by name through this loader and
         # keep it file-local so regeneration can never silently drop it again.
+        # The $noDeclApi stubs and the WIC proxies take the same route through this loader.
         $b += '/* DllGetVersion is not declared by the SDK headers for C, so resolve it by'
         $b += ' * name at first use. Must stay file-local + prototyped (see FATAL-HANDOFF). */'
         $b += 'static void* vb6_di_dllproc(const char* dll, const char* name) {'
@@ -549,7 +601,9 @@ foreach ($fam in $families) {
             if ($blk -match 'vb6_di_dllproc\(') { $needDllProc = $true; break }
         }
     }
-    $content = ((New-Banner $name $libs $needDynamic ($counts[$name] + $carried.Count) $needDllProc) + $bodies[$name] + $carried) -join "`r`n"
+    $extraInc = @()
+    if ($familyIncludes.ContainsKey($name)) { $extraInc = $familyIncludes[$name] }
+    $content = ((New-Banner $name $libs $needDynamic ($counts[$name] + $carried.Count) $needDllProc $extraInc) + $bodies[$name] + $carried) -join "`r`n"
     [System.IO.File]::WriteAllText($path, $content, (New-Object System.Text.UTF8Encoding($false)))
     $written.Add($path)
     Write-Output ('  ' + $name.PadRight(9) + ' -> ' + (Split-Path $path -Leaf) +
@@ -567,7 +621,15 @@ if ($bodies['unknown'].Count -gt 0) {
     # Lib 的符号 (winspool.drv / msvfw32 / oledlg / imm32 / msimg32 / version)。
     # 之前 New-Banner 收的是空 lib 表, 导致 Imm*/TransparentBlt/VerQueryValueW 的
     # import lib 被整段丢掉 -> 这些桩反过来 LNK2019。这里显式带上它们需要的 lib。
-    $content = ((New-Banner 'unknown' @('imm32','msimg32','version','winspool','msvfw32','oledlg') $false ($counts['unknown'] + $carried.Count) $false) + $bodies['unknown'] + $carried) -join "`r`n"
+    # The unknown family resolves some of its APIs by name (WIC proxies), so it needs the
+    # loader whenever a fresh or carried-over stub calls it - same rule as the family loop.
+    $needDllProc = $usedLibs['unknown'].ContainsKey('__dllproc__')
+    if (-not $needDllProc) {
+        foreach ($blk in $carried) {
+            if ($blk -match 'vb6_di_dllproc\(') { $needDllProc = $true; break }
+        }
+    }
+    $content = ((New-Banner 'unknown' $unknownLibs $false ($counts['unknown'] + $carried.Count) $needDllProc $familyIncludes['unknown']) + $bodies['unknown'] + $carried) -join "`r`n"
     [System.IO.File]::WriteAllText($path, $content, (New-Object System.Text.UTF8Encoding($false)))
     $written.Add($path)
     Write-Output ('  unknown   -> vb6_di_unknown_stubs.c   stubs ' + $counts['unknown'] + '   !!! no vb6_di_lib marker')

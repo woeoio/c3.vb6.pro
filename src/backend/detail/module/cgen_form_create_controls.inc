@@ -1054,12 +1054,9 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                                   << std::endl;
                     }
                 }
-                Symbol* comSym143 = lookupDotted(ctrl.controlTypeName);
-                if (!comSym143 || comSym143->kind != SymbolKind::ComClass) {
-                    size_t dot143 = ctrl.controlTypeName.find('.');
-                    if (dot143 != std::string::npos)
-                        comSym143 = symTab_.lookup(ctrl.controlTypeName.substr(dot143 + 1));
-                }
+                // 类型名来自 .frm (`Begin <库>.<CoClass>`): 类型库 CoClass 优先,
+                // 否则会被工程内同名 Public 成员遮蔽 (见 lookupControlComClass 的注释).
+                Symbol* comSym143 = lookupControlComClass(ctrl.controlTypeName);
                 if (comSym143 && comSym143->kind == SymbolKind::ComClass
                     && !comSym143->comClsidStr.empty()) {
                     // Fix 143b: 控件实例化 CLSID 优先用 typelib 的 coclass GUID (它来自

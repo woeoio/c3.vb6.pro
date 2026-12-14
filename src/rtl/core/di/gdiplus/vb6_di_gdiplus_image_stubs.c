@@ -2,13 +2,13 @@
 //
 // Win32 forwarding stubs for VB6 `Declare ... Lib "gdiplus"` (Fix 076 scheme).
 //
-// Family: gdiplus/image   (routed by object domain, see Get-GdiplusSub)   stubs: 70
+// Family: gdiplus/image   (routed by object domain, see Get-GdiplusSub)   stubs: 185
 //
 // Each stub reproduces C3's own generated prototype verbatim and forwards 1:1 to
 // the real flat API through a function-pointer cast (gdiplus.h is C++-only, so the
 // flat API is resolved by name at first use via the loader below).
 //
-// date: 2026-11-05 03:23
+// date: 2026-12-06 23:50
 
 #include <windows.h>
 #include <stdint.h>
@@ -20,119 +20,144 @@ static void* vb6_di_gdiplus_proc(const char* name) {
     return (mod != NULL) ? (void*)GetProcAddress(mod, name) : NULL;
 }
 
-/* GdipLoadImageFromStream */
-intptr_t __stdcall vb6_di_GdipLoadImageFromStream(void* Stream, int32_t* Image) {
-    intptr_t (WINAPI *fn)(void*, int32_t*) = (intptr_t (WINAPI *)(void*, int32_t*))vb6_di_gdiplus_proc("GdipLoadImageFromStream");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Stream, Image);
+/* GdipCloneBitmapAreaI */
+int32_t __stdcall vb6_di_GdipCloneBitmapAreaI(intptr_t srcX, intptr_t srcY, intptr_t srcWidth, intptr_t srcHeight, int32_t newPixelFormat, intptr_t hSrcBitmap, int32_t* hDstBitmap) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCloneBitmapAreaI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcX, srcY, srcWidth, srcHeight, newPixelFormat, hSrcBitmap, hDstBitmap);
 }
 
-/* GdipCreateBitmapFromHICON */
-intptr_t __stdcall vb6_di_GdipCreateBitmapFromHICON(intptr_t mHicon, int32_t* mBitmap) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromHICON");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mHicon, mBitmap);
+/* GdipCreateBitmapFromGdiDib */
+int32_t __stdcall vb6_di_GdipCreateBitmapFromGdiDib(void* origGDIBitmapInfo, intptr_t ptrToPixels, int32_t* dstGdipBitmap) {
+    int32_t (WINAPI *fn)(void*, intptr_t, int32_t*) = (int32_t (WINAPI *)(void*, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromGdiDib");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(origGDIBitmapInfo, ptrToPixels, dstGdipBitmap);
 }
 
-/* GdipCloneImage */
-intptr_t __stdcall vb6_di_GdipCloneImage(intptr_t mImage, int32_t* mCloneImage) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCloneImage");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mImage, mCloneImage);
+/* GdipDrawImage */
+int32_t __stdcall vb6_di_GdipDrawImage(intptr_t dstGraphics, intptr_t srcImage, float x, float y) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, float, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, float, float))vb6_di_gdiplus_proc("GdipDrawImage");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, srcImage, x, y);
 }
 
-/* GdipDisposeImage */
-intptr_t __stdcall vb6_di_GdipDisposeImage(intptr_t Image) {
-    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDisposeImage");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Image);
+/* GdipDrawImageI */
+int32_t __stdcall vb6_di_GdipDrawImageI(intptr_t dstGraphics, intptr_t srcImage, intptr_t x, intptr_t y) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawImageI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, srcImage, x, y);
 }
 
-/* GdipDrawImageRectRectI */
-intptr_t __stdcall vb6_di_GdipDrawImageRectRectI(intptr_t mGraphics, intptr_t hImage, intptr_t DstX, intptr_t DstY, intptr_t DstWidth, intptr_t DstHeight, intptr_t SrcX, intptr_t SrcY, intptr_t SrcWidth, intptr_t SrcHeight, intptr_t srcUnit, intptr_t imageAttributes, intptr_t Callback, intptr_t callbackData) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawImageRectRectI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, hImage, DstX, DstY, DstWidth, DstHeight, SrcX, SrcY, SrcWidth, SrcHeight, srcUnit, imageAttributes, Callback, callbackData);
+/* GdipDrawImageRect */
+int32_t __stdcall vb6_di_GdipDrawImageRect(intptr_t dstGraphics, intptr_t srcImage, float x, float y, float dstWidth, float dstHeight) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, float, float, float, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, float, float, float, float))vb6_di_gdiplus_proc("GdipDrawImageRect");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, srcImage, x, y, dstWidth, dstHeight);
 }
 
-/* GdipDisposeImageAttributes */
-intptr_t __stdcall vb6_di_GdipDisposeImageAttributes(intptr_t imageattr) {
-    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDisposeImageAttributes");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(imageattr);
+/* GdipDrawImageRectRect */
+int32_t __stdcall vb6_di_GdipDrawImageRectRect(intptr_t dstGraphics, intptr_t srcImage, float dstX, float dstY, float dstWidth, float dstHeight, float srcX, float srcY, float srcWidth, float srcHeight, int32_t srcUnit, intptr_t newImgAttributes, intptr_t progCallbackFunction, intptr_t progCallbackData) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, float, float, float, float, float, float, float, float, int32_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, float, float, float, float, float, float, float, float, int32_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawImageRectRect");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, srcImage, dstX, dstY, dstWidth, dstHeight, srcX, srcY, srcWidth, srcHeight, srcUnit, newImgAttributes, progCallbackFunction, progCallbackData);
 }
 
-/* GdipCreateImageAttributes */
-intptr_t __stdcall vb6_di_GdipCreateImageAttributes(int32_t* imageattr) {
-    intptr_t (WINAPI *fn)(int32_t*) = (intptr_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipCreateImageAttributes");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(imageattr);
+/* GdipDrawImagePointsRect */
+int32_t __stdcall vb6_di_GdipDrawImagePointsRect(intptr_t dstGraphics, intptr_t srcImage, intptr_t ptrToPointFloats, intptr_t dstPtCount, float srcX, float srcY, float srcWidth, float srcHeight, int32_t srcUnit, intptr_t newImgAttributes, intptr_t progCallbackFunction, intptr_t progCallbackData) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float, float, float, float, int32_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float, float, float, float, int32_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawImagePointsRect");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, srcImage, ptrToPointFloats, dstPtCount, srcX, srcY, srcWidth, srcHeight, srcUnit, newImgAttributes, progCallbackFunction, progCallbackData);
 }
 
-/* GdipSetImageAttributesColorMatrix
- * EnableFlag 是 GDI+ 的 BOOL = 32 位, **不是** WORD: x86 stdcall 下按 int16_t 传会把
- * 后面 MatrixColor/MatrixGray/Flags 整体挪 2 字节, GDI+ 读到的 MatrixColor 是野指针
- * ⇒ 返回 InvalidParameter、色矩阵静默不生效。 */
-intptr_t __stdcall vb6_di_GdipSetImageAttributesColorMatrix(intptr_t imageattr, intptr_t ColorAdjust, int32_t EnableFlag, void* MatrixColor, void* MatrixGray, intptr_t Flags) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, int32_t, void*, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t, void*, void*, intptr_t))vb6_di_gdiplus_proc("GdipSetImageAttributesColorMatrix");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(imageattr, ColorAdjust, EnableFlag, MatrixColor, MatrixGray, Flags);
+/* GdipDrawImagePointsRectI */
+int32_t __stdcall vb6_di_GdipDrawImagePointsRectI(intptr_t dstGraphics, intptr_t srcImage, intptr_t ptrToPointInts, intptr_t dstPtCount, intptr_t srcX, intptr_t srcY, intptr_t srcWidth, intptr_t srcHeight, int32_t srcUnit, intptr_t newImgAttributes, intptr_t progCallbackFunction, intptr_t progCallbackData) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawImagePointsRectI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, srcImage, ptrToPointInts, dstPtCount, srcX, srcY, srcWidth, srcHeight, srcUnit, newImgAttributes, progCallbackFunction, progCallbackData);
 }
 
-/* GdipImageRotateFlip */
-intptr_t __stdcall vb6_di_GdipImageRotateFlip(intptr_t Image, intptr_t rfType) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipImageRotateFlip");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Image, rfType);
+/* GdipGetImageEncoders */
+int32_t __stdcall vb6_di_GdipGetImageEncoders(intptr_t numOfEncoders, intptr_t sizeOfEncoders, intptr_t ptrToDstEncoders) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetImageEncoders");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(numOfEncoders, sizeOfEncoders, ptrToDstEncoders);
 }
 
-/* GdipLoadImageFromFile */
-intptr_t __stdcall vb6_di_GdipLoadImageFromFile(int32_t* mFilename, int32_t* mImage) {
-    intptr_t (WINAPI *fn)(int32_t*, int32_t*) = (intptr_t (WINAPI *)(int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipLoadImageFromFile");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mFilename, mImage);
+/* GdipGetImageEncodersSize */
+int32_t __stdcall vb6_di_GdipGetImageEncodersSize(int32_t* numOfEncoders, int32_t* sizeOfEncoders) {
+    int32_t (WINAPI *fn)(int32_t*, int32_t*) = (int32_t (WINAPI *)(int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipGetImageEncodersSize");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(numOfEncoders, sizeOfEncoders);
 }
 
-/* GdipGetImageHeight */
-intptr_t __stdcall vb6_di_GdipGetImageHeight(intptr_t mImage, int32_t* mHeight) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageHeight");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mImage, mHeight);
+/* GdipGetImageHorizontalResolution */
+int32_t __stdcall vb6_di_GdipGetImageHorizontalResolution(intptr_t hImage, float* dstHResolution) {
+    int32_t (WINAPI *fn)(intptr_t, float*) = (int32_t (WINAPI *)(intptr_t, float*))vb6_di_gdiplus_proc("GdipGetImageHorizontalResolution");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, dstHResolution);
 }
 
-/* GdipGetImageWidth */
-intptr_t __stdcall vb6_di_GdipGetImageWidth(intptr_t mImage, int32_t* mWidth) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageWidth");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mImage, mWidth);
+/* GdipGetImageRawFormat */
+int32_t __stdcall vb6_di_GdipGetImageRawFormat(intptr_t hImage, intptr_t ptrToDstGuid) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetImageRawFormat");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, ptrToDstGuid);
 }
 
-/* GdipCreateBitmapFromHBITMAP */
-intptr_t __stdcall vb6_di_GdipCreateBitmapFromHBITMAP(intptr_t mHbm, intptr_t mhPal, int32_t* mBitmap) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromHBITMAP");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mHbm, mhPal, mBitmap);
+/* GdipGetImageType */
+int32_t __stdcall vb6_di_GdipGetImageType(intptr_t srcImage, int32_t* dstImageType) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageType");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcImage, dstImageType);
 }
 
-/* GdipCreateBitmapFromScan0 */
-intptr_t __stdcall vb6_di_GdipCreateBitmapFromScan0(intptr_t Width, intptr_t Height, intptr_t stride, intptr_t Format, void* Scan0, int32_t* BITMAP) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, void*, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, void*, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromScan0");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Width, Height, stride, Format, Scan0, BITMAP);
+/* GdipGetImageVerticalResolution */
+int32_t __stdcall vb6_di_GdipGetImageVerticalResolution(intptr_t hImage, float* dstVResolution) {
+    int32_t (WINAPI *fn)(intptr_t, float*) = (int32_t (WINAPI *)(intptr_t, float*))vb6_di_gdiplus_proc("GdipGetImageVerticalResolution");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, dstVResolution);
 }
 
-/* GdipGetImageGraphicsContext */
-intptr_t __stdcall vb6_di_GdipGetImageGraphicsContext(intptr_t Image, int32_t* hGraphics) {
-    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageGraphicsContext");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Image, hGraphics);
+/* GdipImageGetFrameCount */
+int32_t __stdcall vb6_di_GdipImageGetFrameCount(intptr_t hImage, intptr_t ptrToDimensionGuid, int32_t* dstCount) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipImageGetFrameCount");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, ptrToDimensionGuid, dstCount);
 }
 
-/* GdipSaveImageToStream */
-intptr_t __stdcall vb6_di_GdipSaveImageToStream(intptr_t Image, void* Stream, void* clsidEncoder, void* encoderParams) {
-    intptr_t (WINAPI *fn)(intptr_t, void*, void*, void*) = (intptr_t (WINAPI *)(intptr_t, void*, void*, void*))vb6_di_gdiplus_proc("GdipSaveImageToStream");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Image, Stream, clsidEncoder, encoderParams);
+/* GdipImageGetFrameDimensionsCount */
+int32_t __stdcall vb6_di_GdipImageGetFrameDimensionsCount(intptr_t hImage, int32_t* dstCount) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipImageGetFrameDimensionsCount");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, dstCount);
+}
+
+/* GdipImageGetFrameDimensionsList */
+int32_t __stdcall vb6_di_GdipImageGetFrameDimensionsList(intptr_t hImage, intptr_t ptrToDimensionGuids, intptr_t srcCount) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipImageGetFrameDimensionsList");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, ptrToDimensionGuids, srcCount);
+}
+
+/* GdipImageSelectActiveFrame */
+int32_t __stdcall vb6_di_GdipImageSelectActiveFrame(intptr_t hImage, intptr_t ptrToDimensionGuid, intptr_t frameIndex) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipImageSelectActiveFrame");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, ptrToDimensionGuid, frameIndex);
+}
+
+/* GdipSaveImageToFile */
+int32_t __stdcall vb6_di_GdipSaveImageToFile(intptr_t hImage, intptr_t ptrToFilename, intptr_t ptrToEncoderGUID, intptr_t ptrToEncoderParams) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSaveImageToFile");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, ptrToFilename, ptrToEncoderGUID, ptrToEncoderParams);
+}
+
+/* GdipSetImageAttributesWrapMode */
+int32_t __stdcall vb6_di_GdipSetImageAttributesWrapMode(intptr_t hImageAttributes, int32_t newWrapMode, intptr_t argbOfClampMode, intptr_t bClampMustBeZero) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, int32_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetImageAttributesWrapMode");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImageAttributes, newWrapMode, argbOfClampMode, bClampMustBeZero);
 }
 
 /* GdipBitmapGetPixel */
@@ -153,6 +178,30 @@ intptr_t __stdcall vb6_di_GdipBitmapUnlockBits(intptr_t mBitmap, void* mLockedBi
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mBitmap, mLockedBitmapData);
 }
+/* GdipCloneImage */
+intptr_t __stdcall vb6_di_GdipCloneImage(intptr_t mImage, int32_t* mCloneImage) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCloneImage");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mImage, mCloneImage);
+}
+/* GdipCreateBitmapFromHBITMAP */
+intptr_t __stdcall vb6_di_GdipCreateBitmapFromHBITMAP(intptr_t mHbm, intptr_t mhPal, int32_t* mBitmap) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromHBITMAP");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mHbm, mhPal, mBitmap);
+}
+/* GdipCreateBitmapFromHICON */
+intptr_t __stdcall vb6_di_GdipCreateBitmapFromHICON(intptr_t mHicon, int32_t* mBitmap) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromHICON");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mHicon, mBitmap);
+}
+/* GdipCreateBitmapFromScan0 */
+intptr_t __stdcall vb6_di_GdipCreateBitmapFromScan0(intptr_t Width, intptr_t Height, intptr_t stride, intptr_t Format, void* Scan0, int32_t* BITMAP) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, void*, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, void*, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromScan0");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Width, Height, stride, Format, Scan0, BITMAP);
+}
 /* GdipCreateBitmapFromStream */
 intptr_t __stdcall vb6_di_GdipCreateBitmapFromStream(intptr_t pStream, int32_t* pBitmap) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateBitmapFromStream");
@@ -165,11 +214,29 @@ intptr_t __stdcall vb6_di_GdipCreateEffect(intptr_t dwCid1, intptr_t dwCid2, int
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(dwCid1, dwCid2, dwCid3, dwCid4, Effect);
 }
+/* GdipCreateImageAttributes */
+intptr_t __stdcall vb6_di_GdipCreateImageAttributes(int32_t* imageattr) {
+    intptr_t (WINAPI *fn)(int32_t*) = (intptr_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipCreateImageAttributes");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(imageattr);
+}
 /* GdipDeleteEffect */
 intptr_t __stdcall vb6_di_GdipDeleteEffect(intptr_t Effect) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteEffect");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(Effect);
+}
+/* GdipDisposeImage */
+intptr_t __stdcall vb6_di_GdipDisposeImage(intptr_t Image) {
+    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDisposeImage");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Image);
+}
+/* GdipDisposeImageAttributes */
+intptr_t __stdcall vb6_di_GdipDisposeImageAttributes(intptr_t imageattr) {
+    intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDisposeImageAttributes");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(imageattr);
 }
 /* GdipDrawImageFX */
 intptr_t __stdcall vb6_di_GdipDrawImageFX(intptr_t graphics, intptr_t Image, void* Source, intptr_t xForm, intptr_t Effect, intptr_t imageAttributes, intptr_t srcUnit) {
@@ -183,11 +250,29 @@ intptr_t __stdcall vb6_di_GdipDrawImageRectI(intptr_t mGraphics, intptr_t mImage
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mImage, mX, mY, mWidth, mHeight);
 }
-/* GdipSetEffectParameters */
-intptr_t __stdcall vb6_di_GdipSetEffectParameters(intptr_t Effect, void* params, intptr_t Size) {
-    intptr_t (WINAPI *fn)(intptr_t, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, void*, intptr_t))vb6_di_gdiplus_proc("GdipSetEffectParameters");
+/* GdipDrawImageRectRectI */
+intptr_t __stdcall vb6_di_GdipDrawImageRectRectI(intptr_t mGraphics, intptr_t hImage, intptr_t DstX, intptr_t DstY, intptr_t DstWidth, intptr_t DstHeight, intptr_t SrcX, intptr_t SrcY, intptr_t SrcWidth, intptr_t SrcHeight, intptr_t srcUnit, intptr_t imageAttributes, intptr_t Callback, intptr_t callbackData) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawImageRectRectI");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Effect, params, Size);
+    return fn(mGraphics, hImage, DstX, DstY, DstWidth, DstHeight, SrcX, SrcY, SrcWidth, SrcHeight, srcUnit, imageAttributes, Callback, callbackData);
+}
+/* GdipGetImageDimension */
+intptr_t __stdcall vb6_di_GdipGetImageDimension(intptr_t Image, float* Width, float* Height) {
+    intptr_t (WINAPI *fn)(intptr_t, float*, float*) = (intptr_t (WINAPI *)(intptr_t, float*, float*))vb6_di_gdiplus_proc("GdipGetImageDimension");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Image, Width, Height);
+}
+/* GdipGetImageGraphicsContext */
+intptr_t __stdcall vb6_di_GdipGetImageGraphicsContext(intptr_t Image, int32_t* hGraphics) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageGraphicsContext");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Image, hGraphics);
+}
+/* GdipGetImageHeight */
+intptr_t __stdcall vb6_di_GdipGetImageHeight(intptr_t mImage, int32_t* mHeight) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageHeight");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mImage, mHeight);
 }
 /* GdipGetImagePixelFormat — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
 intptr_t __stdcall vb6_di_GdipGetImagePixelFormat(intptr_t Image, int32_t* PixelFormat) {
@@ -195,9 +280,48 @@ intptr_t __stdcall vb6_di_GdipGetImagePixelFormat(intptr_t Image, int32_t* Pixel
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(Image, PixelFormat);
 }
-/* GdipGetImageDimension */
-intptr_t __stdcall vb6_di_GdipGetImageDimension(intptr_t Image, float* Width, float* Height) {
-    intptr_t (WINAPI *fn)(intptr_t, float*, float*) = (intptr_t (WINAPI *)(intptr_t, float*, float*))vb6_di_gdiplus_proc("GdipGetImageDimension");
+/* GdipGetImageWidth */
+intptr_t __stdcall vb6_di_GdipGetImageWidth(intptr_t mImage, int32_t* mWidth) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImageWidth");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Image, Width, Height);
+    return fn(mImage, mWidth);
+}
+/* GdipImageRotateFlip */
+intptr_t __stdcall vb6_di_GdipImageRotateFlip(intptr_t Image, intptr_t rfType) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipImageRotateFlip");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Image, rfType);
+}
+/* GdipLoadImageFromFile */
+intptr_t __stdcall vb6_di_GdipLoadImageFromFile(int32_t* mFilename, int32_t* mImage) {
+    intptr_t (WINAPI *fn)(int32_t*, int32_t*) = (intptr_t (WINAPI *)(int32_t*, int32_t*))vb6_di_gdiplus_proc("GdipLoadImageFromFile");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mFilename, mImage);
+}
+/* GdipLoadImageFromStream */
+intptr_t __stdcall vb6_di_GdipLoadImageFromStream(void* Stream, int32_t* Image) {
+    intptr_t (WINAPI *fn)(void*, int32_t*) = (intptr_t (WINAPI *)(void*, int32_t*))vb6_di_gdiplus_proc("GdipLoadImageFromStream");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Stream, Image);
+}
+/* GdipSaveImageToStream */
+intptr_t __stdcall vb6_di_GdipSaveImageToStream(intptr_t Image, void* Stream, void* clsidEncoder, void* encoderParams) {
+    intptr_t (WINAPI *fn)(intptr_t, void*, void*, void*) = (intptr_t (WINAPI *)(intptr_t, void*, void*, void*))vb6_di_gdiplus_proc("GdipSaveImageToStream");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Image, Stream, clsidEncoder, encoderParams);
+}
+/* GdipSetEffectParameters */
+intptr_t __stdcall vb6_di_GdipSetEffectParameters(intptr_t Effect, void* params, intptr_t Size) {
+    intptr_t (WINAPI *fn)(intptr_t, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, void*, intptr_t))vb6_di_gdiplus_proc("GdipSetEffectParameters");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Effect, params, Size);
+}
+/* GdipSetImageAttributesColorMatrix
+ * EnableFlag 是 GDI+ 的 BOOL = 32 位, **不是** WORD: x86 stdcall 下按 int16_t 传会把
+ * 后面 MatrixColor/MatrixGray/Flags 整体挪 2 字节, GDI+ 读到的 MatrixColor 是野指针
+ * ⇒ 返回 InvalidParameter、色矩阵静默不生效。 */
+intptr_t __stdcall vb6_di_GdipSetImageAttributesColorMatrix(intptr_t imageattr, intptr_t ColorAdjust, int32_t EnableFlag, void* MatrixColor, void* MatrixGray, intptr_t Flags) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, int32_t, void*, void*, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t, void*, void*, intptr_t))vb6_di_gdiplus_proc("GdipSetImageAttributesColorMatrix");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(imageattr, ColorAdjust, EnableFlag, MatrixColor, MatrixGray, Flags);
 }

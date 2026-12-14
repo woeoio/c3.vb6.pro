@@ -207,6 +207,36 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                                    Expr* valueExpr, bool isSet) {
     if (target.empty()) return false;
 
+    // 第383格 (VBMAN ActiveX DLL): 晚绑定 Set 的左值文本被包了一层
+    // `vb6_VariantFromComResult(...)`，于是下面 Pattern A/C/D2 的前缀判据全部落空，
+    // 兜到「取引用 + 退旧值」三步，对**调用结果**取址赋值 ⇒
+    //   C2102「& 要求左值」+ C2440「void* → vb6_VARIANT」
+    // （cHttpServerRouter.c:36 实测：`Set Dic(N).Item(RouteName) = Item`）。
+    // Pattern A 本来就是为这一形写的（「Set dict.Item(k) = v」），只需把这层
+    // 纯传递的装箱包装剥掉；内层文本原样下传，其余判据一字不改。
+    {
+        static const std::string kWrap383 = "vb6_VariantFromComResult(";
+        if (target.rfind(kWrap383, 0) == 0 && target.back() == ')') {
+            int depth383 = 0;
+            size_t end383 = std::string::npos;
+            for (size_t i383 = kWrap383.size() - 1; i383 < target.size(); i383++) {
+                if (target[i383] == '(') depth383++;
+                else if (target[i383] == ')') {
+                    depth383--;
+                    if (depth383 == 0) { end383 = i383; break; }
+                }
+            }
+            if (end383 == target.size() - 1) {
+                const std::string inner383 = target.substr(
+                    kWrap383.size(), target.size() - kWrap383.size() - 1);
+                if (inner383.rfind("vb6_ComCall(", 0) == 0
+                    || inner383.rfind("vb6_ComCallByDispid(", 0) == 0) {
+                    return tryRewriteCOMLvalue(inner383, value, valueExpr, isSet);
+                }
+            }
+        }
+    }
+
     // 工具 lambda: 在 target 中查找首个顶层括号 (跳过嵌套括号), 返回 '(' 与 ')'
     // 的位置; 找不到返回 npos.
     auto findCallParens = [](const std::string& s, size_t startAt) -> std::pair<size_t, size_t> {
@@ -313,8 +343,28 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                                                  parens.second - parens.first - 1);
             std::string packFn = valueExpr ? comPackExpr(*valueExpr) : "vb6_ComPackVariant";
             std::string tag = isSet ? "Set" : "Let";
-            c_.emitLine("vb6_ComSetPropArg(" + callArgs + ", " + packFn + "(" + value +
-                        "));  /* COM Item assignment (Pattern A, " + tag + ") */");
+            // 第386格: 按类生成的完整打包调用（`vb6_ComPack_<类>(实例)`）不能被当成
+            // "打包器名字" 再套一层 —— 它自己就交回堆 VARIANT*（见 cgen_com.cpp
+            // emitClassFactory），与 vb6_ComPackValue/Variant/Object 那一族同名不同义。
+            const bool classFactoryPack385 = packFn.rfind("vb6_ComPack_", 0) == 0;
+            // 第385格: Set 进对象位（`Set d.Item("k") = o`）的值必须按**对象**打包。
+            // 此前不管 Set/Let 都走 comPackExpr，工程类实例交 `vb6_ComPackValue(o)` ——
+            // 裸 `vb6_cls_X*` 被当 VT_DISPATCH 原样递出，对端 AddRef 时把结构体首字段
+            // `__comObj` 当 vtable ⇒ 0xC0000005（探针实测）. 改走 packArgValue 那条
+            // **借用打包**出口（`vb6_ComPackVB6InstanceBorrowed`，与 `d.Add "x", o` 同一条）。
+            // 第386格: `Set d.Item("k") = New X` 是**另一种**对象值 —— comPackExpr 已经
+            // 答出按类生成的 `vb6_ComPack_X(...)`（经 __comObj 包装成真 IDispatch，且
+            // 把实例销毁权一起交给 VARIANT）。它的返回值就是本函数要的那枚堆 VARIANT*,
+            // 再套一层 ComPackObject 等于把**裸实例指针**当 IDispatch 递出去 ⇒ 同一处 AV
+            // （探针 P2 实测）。所以只对"单值打包器"换档：`vb6_ComPack_<类>` 这一族
+            // （`vb6_ComPack_` 前缀，下划线紧跟 Pack）原样直发。
+            const std::string packed = valueExpr
+                ? packArgValue(classFactoryPack385 ? packFn
+                                                   : (isSet ? "vb6_ComPackObject" : packFn),
+                               value, valueExpr)
+                : (packFn + "(" + value + ")");
+            c_.emitLine("vb6_ComSetPropArg(" + callArgs + ", " + packed +
+                        ");  /* COM Item assignment (Pattern A, " + tag + ") */");
             return true;
         }
     }
@@ -328,12 +378,23 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
         "vb6_ComGetStringProp", "vb6_ComGetIntProp", "vb6_ComGetDoubleProp",
         "vb6_ComGetObjectProp", "vb6_ComGetProp"
     };
+    // 晚绑定读先被包进 VARIANT 盒: `vb6_VariantFromComResult(vb6_ComGetProp(...))`
+    // (类型未知的 COM 属性读: 见 comGetterExprForRetCType 的兜底档). 盒子同样不是
+    // 左值 —— `Variant 数组(i).Value = False` 这类晚绑定属性写会发成
+    //   vb6_VariantFromComResult(vb6_ComGetProp(...)) = ...
+    // ⇒ C2106 (UserControls.c). 剥掉盒子后按 Pattern F 改写成 ComSetProp。
+    std::string fTarget = target;
+    static const std::string kVarBox = "vb6_VariantFromComResult(";
+    while (fTarget.size() > kVarBox.size() + 1 && fTarget.compare(0, kVarBox.size(), kVarBox) == 0
+           && fTarget.back() == ')') {
+        fTarget = fTarget.substr(kVarBox.size(), fTarget.size() - kVarBox.size() - 1);
+    }
     for (const auto& fnName : comGetFns) {
-        if (target.find(fnName) == 0) {
-            auto parens = findCallParens(target, 0);
+        if (fTarget.find(fnName) == 0) {
+            auto parens = findCallParens(fTarget, 0);
             if (parens.first != std::string::npos && parens.second != std::string::npos) {
-                std::string callArgs = target.substr(parens.first + 1,
-                                                     parens.second - parens.first - 1);
+                std::string callArgs = fTarget.substr(parens.first + 1,
+                                                      parens.second - parens.first - 1);
                 // isSet=true => 对象引用语义, 用 PackObject (DISPATCH_PROPERTYPUTREF)
                 // isSet=false => Let 语义, 用 comPackExpr 推断
                 std::string packFn = isSet ? "vb6_ComPackObject"
@@ -757,8 +818,49 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
                     return val;
             }
         }
+        // 账 §56.59（C2440 桶 A 续）: ByRef 标量形参收到裸晚绑定结果
+        // (`vb6_ComCall(...)` / `vb6_ComGetProp(...)`，C 侧是 void* 堆 VARIANT) 时
+        // 也先按变体解箱，再取复合字面量地址。PhotoDemon pdResize.c 1061/1062、
+        // pdHyperlink.c 976：`BoolProp = .ReadProperty("...", 0)` 旧发
+        // `vb6_CBool((double)(vb6_ComCall(...)))` ⇒ void*→double C2440。
+        // String 那一档仍走上方的 wrapToBSTR 口径（不在本分支重复）。
+        const bool comResRef = val.rfind("vb6_ComCall(", 0) == 0
+            || val.rfind("vb6_ComCallByDispid(", 0) == 0
+            || val.rfind("vb6_ComGetProp(", 0) == 0;
+        if (comResRef) {
+            const std::string rvRef = "vb6_VariantFromComResult(" + val + ")";
+            switch (lastP.type) {
+                case Vb6Type::Integer:
+                    return "(&(int16_t){((int16_t)vb6_VariantToLong(" + rvRef + "))})";
+                case Vb6Type::Boolean:
+                    return "(&(int16_t){((int16_t)vb6_CBool((double)vb6_VariantToLong("
+                         + rvRef + ")))})";
+                case Vb6Type::Long:
+                    return "(&(int32_t){(vb6_VariantToLong(" + rvRef + "))})";
+                case Vb6Type::Byte:
+                    return "(&(uint8_t){((uint8_t)vb6_VariantToLong(" + rvRef + "))})";
+                case Vb6Type::Single:
+                    return "(&(float){((float)vb6_VariantToDouble(" + rvRef + "))})";
+                case Vb6Type::Double:
+                case Vb6Type::Date:
+                case Vb6Type::Currency:
+                    return "(&(double){(vb6_VariantToDouble(" + rvRef + "))})";
+                default:
+                    break;
+            }
+        }
         switch (lastP.type) {
             case Vb6Type::String:
+                // 账 §56.70: ByRef String 收到**裸晚绑定结果**时，val 是堆上的 VARIANT 指针，
+                // 直接 `(&(BSTR){...})` 等于把 VARIANT 结构体当 BSTR 交给被调方 ——
+                // 被调方 SysStringLen 读结构体前 4 字节当长度（实测 0x745f000 量级），
+                // 接着 InStr 的 memcmp 逐字前进到未映射页 = 0xC0000005。
+                // 实证 (PhotoDemon pdTitle.ctl:138 `Property Let Caption(ByRef newCaption)`
+                // 体里 `InStr(1, newCaption, "&")`): 设计期属性包重放时崩在 vb6_TextFind。
+                // 先按变体解箱再交给 BSTR 槽，与标量那一档同口径。
+                if (comResRef) {
+                    return "(&(BSTR){(vb6_VariantToString(vb6_VariantFromComResult(" + val + ")))})";
+                }
                 if (valueExpr && isVariantSlot(val, nullptr)) {  // P1.3: ast 不可得 (val 为形参)
                     return "(&(BSTR){(" + wrapToBSTR(val, *valueExpr) + ")})";
                 }

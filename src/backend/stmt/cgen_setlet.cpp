@@ -31,6 +31,13 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
         if (idxSet.callee && idxSet.callee->kind == ASTNodeKind::IdentifierExpr) {
             auto& idSet = static_cast<IdentifierExpr&>(*idxSet.callee);
             ctrlArrElem = knownControlArrays_.count(Symbol::toLower(idSet.name)) > 0;
+        } else if (idxSet.callee && idxSet.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            // 账 §56.59: 跨窗体 / Me 窗体的控件数组元素同属对象引用那一档。
+            auto& maSet = static_cast<MemberAccessExpr&>(*idxSet.callee);
+            const std::string formSet = maSet.object ? formNameOfRefExpr(*maSet.object)
+                                                     : std::string();
+            ctrlArrElem = !formSet.empty()
+                && ctrlArrayElemDefaultProp(formSet, maSet.memberName).folds;
         }
     }
     const bool savedSuppress = suppressDefaultProp_;
@@ -40,6 +47,9 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
 }
 
 void CCodeGen::visit(SetStmt& node) {
+    // 第396格: 左值档下移到**目标表达式**那一小段 (见 cgen_setlet_set_prop.inc 的两处
+    // target 发射点)。语句级 RAII 会把右值读连坐成左值 —— `Set t = o.Inner` 与
+    // `Set o.A = o.B.Inner` 的右值于是拿到裸字段 (As New ⇒ NULL)。
 #include "backend/detail/stmt/cgen_setlet_set_prop.inc"
 #include "backend/detail/stmt/cgen_setlet_set_rhs.inc"
 }
@@ -240,7 +250,11 @@ void CCodeGen::visit(LetStmt& node) {
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: Let 的目标同属左值求值 —— 只在这一小段置位, 右值读点照旧惰性实例化。
+    const bool savedMemberLvalueLhs = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalueLhs;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
     emitExpr(*node.value);
@@ -385,7 +399,11 @@ void CCodeGen::visit(MidStmt& node) {
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: Mid 的目标是被取地址的槽 —— 同样是左值求值那一小段。
+    const bool savedMemberLvalueMid = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalueMid;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string targetVar = std::move(lastExpr_);
     // §11.230 (第二百四十八刀): 真机 P359 —— hasLen 必须显式传（旧口径用 len=0 兼表

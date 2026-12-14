@@ -1,0 +1,10 @@
+Type=Exe
+Module=Module1; Module1.bas
+Module=Module2; Module2.bas
+Startup="Sub Main"
+HelpFile=""
+ExeName32="B669.exe"
+Name="B669"
+MajorVer=1
+MinorVer=0
+RevisionVer=0

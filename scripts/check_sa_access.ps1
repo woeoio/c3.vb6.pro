@@ -173,7 +173,10 @@ if ($defs.Count -ne 1) {
     $blk = [regex]::Match($h, 'static\s+inline\s+void\*\s+vb6_SaElemPtr[\s\S]{0,800}?\r?\n\}')
     if ($blk.Value -notmatch '!arr') { $bad += "A2 NULL-descriptor check is gone from the helper" }
     if ($blk.Value -notmatch 'idx\s*<\s*arr->lBound') { $bad += "A2 lower-bound compare is gone from the helper" }
-    if ($blk.Value -notmatch 'idx\s*>\s*arr->uBound') { $bad += "A2 upper-bound compare is gone from the helper" }
+    # 上界比较还在即可，但**上界的来源**放宽到 vb6_Sa1DUpperBound(arr)：VB6 惯用法
+    # `PutMem4 VarPtrArray(a()), VarPtr(sa)` 拼出来的外来描述符只有 OLE 前缀，没有 offset 24
+    # 的 uBound 扩展槽（PD Strings.StrStrBM 实测 ub 读到 1，合法 idx=2 被误判成错误 9）。
+    if ($blk.Value -notmatch 'idx\s*>\s*(?:arr->uBound|vb6_Sa1DUpperBound\s*\(\s*arr\s*\))') { $bad += "A2 upper-bound compare is gone from the helper" }
     if ($blk.Value -notmatch 'vb6_SaElemFail') { $bad += "A2 the cold-path call is gone from the helper" }
 }
 
@@ -244,9 +247,9 @@ $ndDefs = @([regex]::Matches($h, 'static\s+inline\s+void\*\s+vb6_SaNdElemPtr\s*\
 if ($ndDefs.Count -ne 1) {
     $bad += ("A6 vb6_SaNdElemPtr defined " + $ndDefs.Count + " times (want 1)")
 } else {
-    $ndblk = [regex]::Match($h, 'static\s+inline\s+void\*\s+vb6_SaNdElemPtr[\s\S]{0,1200}?\r?\n\}')
+    $ndblk = [regex]::Match($h, 'static\s+inline\s+void\*\s+vb6_SaNdElemPtr[\s\S]{0,2600}?\r?\n\}')
     if ($ndblk.Value -notmatch '!a') { $bad += "A6 NULL-descriptor check is gone from the ND helper" }
-    if ($ndblk.Value -notmatch 'dimCount') { $bad += "A6 the ND helper no longer asks the shape (rank vs dimCount)" }
+    if ($ndblk.Value -notmatch 'cDims') { $bad += "A6 the ND helper no longer asks the shape (rank vs cDims)" }
     if ($ndblk.Value -notmatch 'idx\[d\]\s*<\s*lb') { $bad += "A6 lower-bound compare is gone from the ND helper" }
     if ($ndblk.Value -notmatch 'idx\[d\]\s*>=\s*lb\s*\+\s*cnt') { $bad += "A6 upper-bound compare is gone from the ND helper" }
     if ($ndblk.Value -notmatch 'vb6_SaNdElemFail') { $bad += "A6 the cold-path call is gone from the ND helper" }
@@ -523,8 +526,8 @@ if ($vtfDef -ne 1)  { $bad += ("A17 vb6_SaVtFromElemType 的定义(array.c) = " 
 # (vb6_VariantArrayReDim / vb6_VariantArrayReDimPreserve) 建完描述符要按元素档重打标签，
 # 所以又问同一张表两次：5 -> 7。这是“同一张表多一位消费者”，不是第二张档表
 #（档表定义仍必须恰好 1）。
-if ($vtfAll - $vtfDecl - $vtfDef -ne 7) {
-    $bad += ("A17 问这张表的地方 = " + ($vtfAll - $vtfDecl - $vtfDef) + " 处 (恰好 7：UDT 字节装箱 1 + COM 进口 1 + 认载体出口 2 + 出站白名单 1 + Variant 槽 ReDim/Preserve 重打标签 2；少一处 = 那一位又自己折一档)")
+if ($vtfAll - $vtfDecl - $vtfDef -ne 8) {
+    $bad += ("A17 问这张表的地方 = " + ($vtfAll - $vtfDecl - $vtfDef) + " 处 (恰好 8：UDT 字节装箱 1 + COM 进口 1 + 认载体出口 2 + 出站白名单 1 + Variant 槽 ReDim/Preserve 重打标签 2 + 未分配数组占位描述符那一档 1 (§B161: vb6_VariantArrayBorrowTyped 的 NULL 分支按声明元素档重打标签)；少一处 = 那一位又自己折一档)")
 }
 
 $vtPackDecl = @([regex]::Matches($vVar, '(?m)^int32_t\s+vb6_SaVtOfArrayPtr\s*\(')).Count
@@ -665,7 +668,7 @@ if ($a18All - $a18Decl -ne 2) {
 }
 if ($a18Known -ne 1) { $bad += ("A18 出口里问数组表 knownArrays_ 的地方 = " + $a18Known + " 处 (恰好 1，且必须住在 isArrayCarrierArgName 里；0 = 判据换成了别的表，2 = 又抄了一份)") }
 if ($a18AuthDef -ne 1) { $bad += ("A18 那条唯一出口的定义 = " + $a18AuthDef + " (恰好 1)") }
-if ($a18AuthAll - $a18AuthDef - $a18AuthDecl -ne 5) { $bad += ("A18 问那条出口的地方 = " + ($a18AuthAll - $a18AuthDef - $a18AuthDecl) + " 处 (恰好 5：ByRef Variant 实参 + COM 实参打包 + 第二百三十九刀的 comByRefArgExpr（数组载体不许取址）+ 赋值站 wrapVariantValue + 第一百九十九刀的谓词实参站 boxToVariant；少一处 = 有一个消费者又开始自己答)") }
+if ($a18AuthAll - $a18AuthDef - $a18AuthDecl -ne 6) { $bad += ("A18 问那条出口的地方 = " + ($a18AuthAll - $a18AuthDef - $a18AuthDecl) + " 处 (恰好 6：ByRef Variant 实参 + COM 实参打包 + 第二百三十九刀的 comByRefArgExpr（数组载体不许取址）+ 赋值站 wrapVariantValue + 第一百九十九刀的谓词实参站 boxToVariant + §B161 的 113j（`&( … )` / `&名字` 数组实参归一）；少一处 = 有一个消费者又开始自己答)") }
 if ($a18ComQ -lt 0 -or $a18ComV -lt 0) { $bad += "A18 COM 打包那一格的锚点找不到（数组那一问或 knownVariantVars_ 那条链被改形了）" }
 if ($a18AsnQ -lt 0 -or $a18AsnT -lt 0) {
     $bad += ("A18 赋值站（wrapVariantValue）那两行锚点找不到 (asn=" + $a18AsnQ + " tbl=" + $a18AsnT + ") —— 第五十一刀那一问或那张类型表被改形了")
@@ -674,7 +677,7 @@ elseif ($a18AsnQ -gt $a18AsnT) {
     $bad += ("A18 赋值站的数组那一问排到了 inferExprType 那张表之后 —— 模块级数组与撞内在函数名的数组会先被折成标量档（账 #305 §B163，第五十一刀）")
 }
 elseif ($a18ComQ -gt $a18ComV) { $bad += "A18 COM 实参的数组那一问排到了已知变量型那串之后 —— 模块级数组会先被 knownLongVars_/knownBstrVars_ 折成标量档（实测交出去是 3/Long、8/String）" }
-if ($a18Temp -ne 1) { $bad += ("A18 临时量前缀 _vb6_arrarg_ = " + $a18Temp + " 处 (恰好 1)") }
+if ($a18Temp -ne 3) { $bad += ("A18 临时量前缀 _vb6_arrarg_ = " + $a18Temp + " 处 (恰好 3：§B161 数组载体装箱 (092y 那一臂) + 113j 的数组载体分支 + §B162 的数组实参 `&名字` 一形。三处发的是同一枚 vb6_VariantArrayTyped/WriteBack 第三口，不是三套装箱)") }
 if ($a18Raw -ne 3) { $bad += ("A18 arrRaw92y (装箱吃的那枚原样名) = " + $a18Raw + " 处 (恰好 3：定义 + 装箱表达式 + filterList 刀的回写目标 `&arrRaw92y`；回写必须写回调用方那枚变量，不能写回 argVal 之后的形态)") }
 if ($a18K48 -ne 0) { $bad += ("A18 第四十八刀那条住在 switch 里的 argIsArr92y = " + $a18K48 + " 处 (要求 0：同一问不许住两处，而且它在 default 里打不到模块级数组)") }
 if ($a18Sw -ge 0 -and $a18DefI -ge 0 -and ($a18DefI -gt $a18Sw)) { $bad += "A18 「是不是数组」那一问跑到分档 switch 之后了 —— 模块级数组会先被按元素档分箱（§B161 的现场）" }

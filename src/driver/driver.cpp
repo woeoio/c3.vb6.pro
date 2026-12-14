@@ -73,6 +73,15 @@ Driver::~Driver() = default;
 // trimCrossModuleIncludes()。
 
 bool Driver::runCodeGeneration(const CompileOptions& options, const std::string& outputDir) {
+    // 链接期收口 (PD x86: LNK1104 lcms2.lib): 真编译时给发码侧装「这个 Lib 的导入库找得到吗」
+    // 探针 (cgen_decl_api.cpp 的 Declare pragma 问它)。目标架构的 MSVC 环境若还没就位,
+    // 这里先就位 —— 幂等, 第一次调 cl 之前本来也要做, 不额外花钱。
+    // --emit-c 不装: 发码不依赖 MSVC 环境, 形状与基线全同。
+    if (!options.emitC) {
+        MsvcDriver::ensureTargetEnv(options.arch);
+        CCodeGen::setImportLibProbe(
+            [this](const std::string& lib) { return importLibFindable(lib); });
+    }
 #include "driver/detail/driver_codegen_prelude.inc"
 #include "driver/detail/driver_codegen_voidfield_scan.inc"
 #include "driver/detail/driver_codegen_typedfield_scan.inc"

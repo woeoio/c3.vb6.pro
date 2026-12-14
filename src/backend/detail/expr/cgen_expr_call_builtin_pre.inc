@@ -64,8 +64,80 @@
         std::string iifLower = ident.name;
         std::transform(iifLower.begin(), iifLower.end(), iifLower.begin(), ::tolower);
         if (iifLower == "iif") {
+            /* 第三百六十五刀: 实参是 COM 属性链（`Label1.Font.Bold` / `Label1.Visible`）时,
+               `emitExpr` 只留下 comObjExpr_ / comMemberName_ 两个线索, lastExpr_ **不是值**
+               （值的落定本来由消费者调用 resolveComValue 完成）。IIf 以前不当下消费, 于是整句
+               退化成“接收者成员本身”:
+                 探针 `.temp/probe_iif/p1`
+                   IIf(Label1.Font.Bold, 1, 0)  → False   （应为 1）
+                   x = IIf(Label1.Font.Bold, 11, 22) → 0（应为 11）
+                   IIf(Label1.Font.Bold, "ta","fa") → False（应为 "ta"）
+               这里**不走** resolveComValue: 那条会 hoistComRecvTemp 往表达式中间插声明。
+               只按线索直接拼一个读口调用, 口径与它那几档函数名一致。 */
+            auto iifTakeComArg = [&](std::string& val, Expr* arg, bool isCond) {
+                if (!isComMarker_) return;
+                isComMarker_ = false;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                std::string obj = std::move(comObjExpr_);
+                std::string mem = std::move(comMemberName_);
+                comObjExpr_.clear();
+                comMemberName_.clear();
+                const std::string args = obj + ", L\"" + mem + "\")";
+                if (isCond) {
+                    /* 第三百六十八刀: 条件位不按猜测的标量类型取码 —— 晚绑定读回来的是**值**本身,
+                       是对象 (Font) 还是 BSTR (Caption) 只有运行时知道。交 vb6_IIfCondVar 按值分档:
+                       对象 → 13/91, 字符串 → 整串解析, Null → 假。 */
+                    val = "vb6_IIfCondVar(vb6_ComGetProp(" + args + ")";
+                    return;
+                }
+                switch (inferExprType(*arg)) {
+                    case Vb6Type::String:
+                        val = "vb6_ComGetStringProp(" + args; break;
+                    case Vb6Type::Single: case Vb6Type::Double:
+                    case Vb6Type::Currency: case Vb6Type::Date:
+                        val = "vb6_ComGetDoubleProp(" + args; break;
+                    case Vb6Type::Object: case Vb6Type::DataObject:
+                        val = "vb6_ComGetObjectProp(" + args; break;
+                    default:
+                        val = "vb6_ComGetIntProp(" + args; break;
+                }
+            };
             emitExpr(*node.positional[0]);
             std::string cond = std::move(lastExpr_);
+            iifTakeComArg(cond, node.positional[0].get(), true);
+            /* 第三百六十八刀: IIf 的条件形参是 `Expression As Boolean` —— 按静态类型分档转,
+               与 If/While 的真假站不同。真机表 (.temp/probe_iifobj): 对象 13 / Nothing 91 /
+               "123" 真 / "L" 13 / Null 假。见 vb6rtl_com.c 里 vb6_IIfCondObj/Str 的注释。 */
+            {
+                const Vb6Type condType = inferExprType(*node.positional[0]);
+                if (condType == Vb6Type::String) {
+                    cond = "vb6_IIfCondStr(" + cond + ")";
+                } else if (condType == Vb6Type::Object || condType == Vb6Type::DataObject) {
+                    cond = "vb6_IIfCondObj((void*)(intptr_t)(" + cond + "))";
+                } else if (node.positional[0]->kind == ASTNodeKind::LiteralExpr) {
+                    /* Nothing 字面量: 收到 Boolean 形参时是 91, 不是假。 */
+                    auto& le368 = static_cast<LiteralExpr&>(*node.positional[0]);
+                    if (le368.literalKind == LiteralKind::Nothing) {
+                        cond = "vb6_IIfCondObj((void*)NULL)";
+                    }
+                } else if (node.positional[0]->kind == ASTNodeKind::MemberAccessExpr) {
+                    /* 窗体控件属性读: 读法本身决定档 —— 文本类那几枚交 BSTR, 其余仍按 `!= 0`。 */
+                    auto& me368 = static_cast<MemberAccessExpr&>(*node.positional[0]);
+                    if (me368.object && me368.object->kind == ASTNodeKind::IdentifierExpr) {
+                        IdentifierExpr& oid368 = static_cast<IdentifierExpr&>(*me368.object);
+                        std::string ol368 = Symbol::toLower(oid368.name);
+                        auto itc368 = knownFormControls_.find(ol368);
+                        if (itc368 != knownFormControls_.end()) {
+                            const std::string rf368 = getControlPropReadFn(itc368->second, me368.memberName);
+                            if (rf368 == "vb6_GetControlText" || rf368 == "vb6_GetSelText"
+                                || rf368 == "vb6_MaskEd_GetText" || rf368 == "vb6_MaskEd_GetClipText") {
+                                cond = "vb6_IIfCondStr(" + cond + ")";
+                            }
+                        }
+                    }
+                }
+            }
             // VB6 True=-1, C needs explicit !=0
             //
             // §11.256 (第二百七十四刀): 条件位与 If/Do 同一口径 —— **Null 当假**。
@@ -85,8 +157,10 @@
             }
             emitExpr(*node.positional[1]);
             std::string trueVal = std::move(lastExpr_);
+            iifTakeComArg(trueVal, node.positional[1].get(), false);
             emitExpr(*node.positional[2]);
             std::string falseVal = std::move(lastExpr_);
+            iifTakeComArg(falseVal, node.positional[2].get(), false);
             // Type dispatch: BSTR > double > long
             auto isBstrResult = [&](const std::string& e) -> bool {
                 if (e.compare(0, 8, "vb6_BSTR") == 0) return true;
@@ -103,6 +177,19 @@
                 std::string low = e;
                 std::transform(low.begin(), low.end(), low.begin(), ::tolower);
                 return knownBstrVars_.count(low) > 0;
+            };
+            // 第359刀: isBstrResult 只按发码文本前缀认 BSTR, 认不出「UDT 的 String 字段读」
+            // (形如 VB6_SA_AT(vb6_type_ShadowBandStruct, ..., i).Key —— 尾随成员点, 不是
+            // VB6_SA_AT(BSTR, 那一形)。真语料 PPCoolBarBands.pag:608 `IIf(i <> CurrIndex,
+            // PropShadowBands(i).Key, vbNullString)` 两支都是 String, 却因文本没命中 BSTR
+            // 名单, 坠到下面 line 238 的 `.find('.')!=npos` (把成员点当小数点) -> IIfDouble
+            // -> BSTR/NULL 喂 double 实参 -> C2440。补一条按 AST 声明档 (inferExprType) 的
+            // String 判定, 但要求**两支都是 String** 才落 IIfBSTR; 混型 (一支 String 一支 Double,
+            // 如 ucTreeViewPlus `IIf(IsNumeric(.Text), Val(.Text), .Text)`) 留给原路, 否则 double
+            // 的 Val() 塞进 BSTR 形参 C2440。与 Fix 046/§11.257 同口径。
+            auto iifArgIsStr = [&](int idx) -> bool {
+                return idx < (int)node.positional.size() && node.positional[idx]
+                    && inferExprType(*node.positional[idx]) == Vb6Type::String;
             };
             // Fix 046: IIf Variant arg extraction — when typed IIf function
             // is selected but an arg is a Variant, extract the concrete value.
@@ -157,7 +244,8 @@
                     return;
                 }
             }
-            if (isBstrResult(trueVal) || isBstrResult(falseVal)) {
+            if (isBstrResult(trueVal) || isBstrResult(falseVal)
+                || (iifArgIsStr(1) && iifArgIsStr(2))) {
                 extractVariantArg(trueVal, 1, "vb6_VariantToString");
                 extractVariantArg(falseVal, 2, "vb6_VariantToString");
                 lastExpr_ = "vb6_IIfBSTR(" + cond + ", " + trueVal + ", " + falseVal + ")";
@@ -716,6 +804,18 @@
                                 : nullptr;
         if (st279 && isObjectValueSlot(node.positional[0].get())) {
             emitExpr(*node.positional[0]);
+            // 账 §56.57: 控件默认成员在**读口**已经折成标量
+            // （`vb6_ComGetDoubleProp(hwnd, L"Value")`）。此时整枚实参不是对象，
+            // 再套 `(void*)` 就是 double→void* 的 C2440，外层调用还会被 MSVC
+            // 级联成 C2198（PhotoDemon dialog_ExportJP2.c:730 `Abs(sltQuality)`）。
+            // 数值三枚按普通内建收口；其余（Sgn/LenB/Hex/Oct）保持原路。
+            if (isScalarComReadText(lastExpr_)
+                && (fn279 == "abs" || fn279 == "int" || fn279 == "fix")) {
+                lastExpr_ = (fn279 == "abs" ? "vb6_Abs("
+                            : fn279 == "int" ? "vb6_Int(" : "vb6_Fix(")
+                          + lastExpr_ + ")";
+                return;
+            }
             lastExpr_ = std::string(st279) + lastExpr_ + "))";
             return;
         }

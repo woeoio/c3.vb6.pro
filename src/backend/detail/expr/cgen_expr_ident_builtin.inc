@@ -148,15 +148,48 @@
                 if (!p.isOptional && !p.isParamArray) { hasRequired = true; break; }
             }
             if (!hasRequired) {
+                // 账 §56.57（C2198 族）: 全 Optional 的零参裸引用也要走补齐 ——
+                // 定义侧给 Optional 形参加了 `_has_<name>` 尾参（cgen_decl.cpp），
+                // 这里只补 `()` / `((void*)me)` 的话实参比形参少 ⇒ C2198。
+                // PhotoDemon pdAccelerator.ctl:455 的
+                //   `If (m_InFireTimerNow Or (Not CanIRaiseAnAcceleratorEvent))`
+                // 就是这一格（定义 3 参: me + ignoreActiveTimer + _has_）。
+                auto bareOptArgs = [&](bool withMe) {
+                    std::string al = withMe ? "(void*)me" : "";
+                    for (const auto& p : sym->P().params) {
+                        if (p.isParamArray) continue;   // 裸引用不传 ParamArray
+                        if (!al.empty()) al += ", ";
+                        std::string defVal = (p.hasDefaultValue && !p.defaultValueExpr.empty())
+                                             ? p.defaultValueExpr : defaultValueForParam(p);
+                        if (p.isByVal) {
+                            al += defVal;
+                        } else {
+                            std::string cType = mapType(p.type);
+                            if (p.type == Vb6Type::Variant || p.type == Vb6Type::Empty
+                                || p.type == Vb6Type::Null || p.type == Vb6Type::Object) {
+                                al += "&(" + cType + "){0}";
+                            } else {
+                                al += "&(" + cType + "){" + defVal + "}";
+                            }
+                        }
+                    }
+                    for (const auto& p : sym->P().params) {
+                        if (p.isOptional && !p.isParamArray) {
+                            if (!al.empty()) al += ", ";
+                            al += "0";   // 一枚实参都没写 ⇒ _has_ 全 0
+                        }
+                    }
+                    return al;
+                };
                 if (isClassModule_ && currentProc_) {
                     std::string modPrefix = "vb6_" + cIdent(moduleName_) + "_";
                     if (lastExpr_.find(modPrefix) == 0) {
-                        lastExpr_ += "((void*)me)";
+                        lastExpr_ += "(" + bareOptArgs(true) + ")";
                     } else {
-                        lastExpr_ += "()";
+                        lastExpr_ += "(" + bareOptArgs(false) + ")";
                     }
                 } else {
-                    lastExpr_ += "()";
+                    lastExpr_ += "(" + bareOptArgs(false) + ")";
                 }
             }
         }

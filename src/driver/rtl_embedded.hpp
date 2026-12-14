@@ -138,6 +138,7 @@ enum RtlResourceID {
     RTL_UC_DEBUG_DIB_INC                   = 191,
     RTL_UC_DEBUG_COMPOSITE_INC             = 192,
     RTL_UC_PROPBAG_C                       = 193,
+    RTL_UC_COMBO_MIRROR388_C               = 248,   // 账 #305 第388刀 VB.ComboBox 自绘下拉镜像
 
     // DI gdiplus 二级拆分 (2026-09-20): text/image/brush/path (draw 见 142)
     RTL_VB6_DI_GDIPLUS_TEXT_STUBS_C        = 194,

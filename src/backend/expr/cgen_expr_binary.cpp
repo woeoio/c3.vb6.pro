@@ -78,6 +78,11 @@ void CCodeGen::visit(BinaryExpr& node) {
             return "BSTR";
         }
         if (inferExprType(*sib) == Vb6Type::String) return "BSTR";
+        // 账 §56.59（C2440 桶 A 续）: 对侧是 LongPtr（hWnd / hDC 一类句柄属性读）时，
+        // 这侧的 Object 晚绑定成员也按 LongPtr 解 —— 否则 `eControl.hWnd` 解成 Double、
+        // 与右侧 `vb6_GetControlHwnd(...)`（void*）比较即 C2440
+        // （PhotoDemon pdCommandBar.c 626/945/1394、pdRadioButton.c 389/391）。
+        if (inferExprType(*sib) == Vb6Type::LongPtr) return "LongPtr";
         // C30-11 后记（遗留问题②）: 关系比较的对侧是**数值**时，这一侧按 Double 解封。
         // 读数（真 VB 引擎 VBScript 作参照，宿主同一套 oleaut32 晚绑定）:
         //   drv.TotalSize -> VarType=5 (R8), CStr=254467371008
@@ -492,8 +497,18 @@ void CCodeGen::visit(BinaryExpr& node) {
         // 此前只有字面量 0 除数走 vb6_Num_Div, 变量除数仍落裸 C 除法得 inf
         // (vb6_Num_Div 的注释里记为"运行期语义缺口")。既然统一走 helper,
         // 常量折叠 C2124 也顺带消失, 无条件走即可。
-        lastExpr_ = "vb6_Num_Div((double)(" + toDoubleIfVariant(left, node.left.get())
-                  + "), (double)(" + toDoubleIfVariant(right, node.right.get()) + "))";
+        // 账 §56.59（C2440 桶 B）: 操作数静态类型是 **String** 时先按 VB6 严格数值
+        // 解析 (vb6_NumVal)，否则 `(double)(BSTR)` 直接 C2440
+        // (PhotoDemon pdPalette.c 600/730: `CLng(CStr(g) / 39.0625)`)。
+        auto divOperand = [&](const std::string& cExpr, Expr* astExpr) -> std::string {
+            std::string folded = toDoubleIfVariant(cExpr, astExpr);
+            if (folded == cExpr && astExpr && inferExprType(*astExpr) == Vb6Type::String) {
+                return "vb6_NumVal(" + cExpr + ")";
+            }
+            return folded;
+        };
+        lastExpr_ = "vb6_Num_Div((double)(" + divOperand(left, node.left.get())
+                  + "), (double)(" + divOperand(right, node.right.get()) + "))";
         return;
     }
 
@@ -650,8 +665,27 @@ void CCodeGen::visit(BinaryExpr& node) {
             return;
         }
         if (lt == Vb6Type::String || rt == Vb6Type::String) {
-            // 两侧都需要是BSTR: 非BSTR端用wrapToBSTR转换
-            if (lt != Vb6Type::String) left = wrapToBSTR(left, *node.left);
+            // 两侧都需要是BSTR: 非BSTR端用wrapToBSTR转换。
+            // 账 #305 第356刀: 光问 inferExprType 不够 —— `Select Case VarType(v): Case vbString`
+            // 会把局部 Variant `v` 的推断**收窄成 String**, 但 `Left(v, 2)` 仍发**返回 VARIANT 的
+            // V-重载** `vb6_LeftV(...)` (按声明档选的)。旧判据 `lt != String` 为假 ⇒ 不 wrap ⇒
+            // `vb6_StrCmpL(vb6_LeftV(...), ...)` 把 vb6_VARIANT 递进 `const wchar_t*` ⇒ cl C2440
+            // (真 ComCtlsDemo UpDown.c:2506; 内置函数版, 与 §11.207/第二百零七刀同族)。
+            // 不能只改判据再调 wrapToBSTR: 它对 `vb6_LeftV` 会被 isBstrReturningCall 误当 BSTR
+            // 原样返回 (真产物实测)。正解 = 发码文本是 VARIANT 载体 (`cExprIsVariantCarrier`, 认
+            // vb6_LeftV/vb6_MidV 等) 时**显式** vb6_CStr (形参即 vb6_VARIANT; 对 VARIANT 载体即
+            // _Generic identity 后的 vb6_CStr(<VARIANT>)), 与 inferExprType 答 Variant 那条同形。
+            // 只在「推断 String 且发码确是 VARIANT 载体」这一窄形追加; 正常 BSTR 端 carrier=0 ⇒ 不动。
+            if (lt != Vb6Type::String) {
+                left = wrapToBSTR(left, *node.left);
+            } else if (cExprIsVariantCarrier(left)) {
+                left = "vb6_CStr(" + left + ")";
+            }
+            if (rt != Vb6Type::String) {
+                right = wrapToBSTR(right, *node.right);
+            } else if (cExprIsVariantCarrier(right)) {
+                right = "vb6_CStr(" + right + ")";
+            }
             if (rt != Vb6Type::String) right = wrapToBSTR(right, *node.right);
             std::string cmpOp;
             switch (node.op) {
@@ -1390,6 +1424,22 @@ void CCodeGen::visit(BinaryExpr& node) {
     // 走到这里的 = 算术 `+ - *` 与关系比较 —— 两者在 C 里都是裸发运算符, 而 C 对
     // "同宽异符号"取无符号, 方向与 VB.NET 相反 (见上面那个函数的注释)。
     // 插在这一步之前: 后面只剩"取负转 Boolean(-1/0)"这一道收口。
+    // 账 §56.57: 算术站里的 LongPtr 操作数（StrPtr/ObjPtr/VarPtr/AddressOf、
+    // LongPtr 变量）在 C 侧是裸指针。`int32 - void*` 是 C2113，MSVC 恢复时还会
+    // 把外层调用级联成 C2198（PhotoDemon pdString.c:286/299:
+    //   `(StrPtr - StrPtr) \ 2` → `vb6_IntDiv((int32 - void*), 2)`）。
+    // VB6 里 Ptr 函数本来就交 Long(值) —— 算术站统一折成 intptr_t。
+    if (node.op == BinaryOp::Add || node.op == BinaryOp::Sub
+        || node.op == BinaryOp::Mul || node.op == BinaryOp::Div
+        || node.op == BinaryOp::Mod) {
+        if (inferExprType(*node.left) == Vb6Type::LongPtr
+            && left.compare(0, 10, "(intptr_t)") != 0)
+            left = "(intptr_t)(" + left + ")";
+        if (inferExprType(*node.right) == Vb6Type::LongPtr
+            && right.compare(0, 10, "(intptr_t)") != 0)
+            right = "(intptr_t)(" + right + ")";
+    }
+
     if (const char* widenC = mixedSignWidenCType(inferExprType(*node.left),
                                                 inferExprType(*node.right))) {
         left  = "((" + std::string(widenC) + ")(" + left  + "))";

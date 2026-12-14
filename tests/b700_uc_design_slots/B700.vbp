@@ -1,0 +1,7 @@
+Type=Exe
+Name="B700"
+UserControl=B700Leaf.ctl
+UserControl=B700Host.ctl
+Form=B700Form.frm
+Module=Mod700; Mod700.bas
+Startup="Sub Main"

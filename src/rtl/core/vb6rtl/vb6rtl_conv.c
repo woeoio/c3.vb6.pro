@@ -992,6 +992,10 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
      * 清单 .build/k93_nothing_sites.txt) ⇒ 恒不等就是走错那一支, 不是外观。
      * 只吃这一格: VT_EMPTY 照旧答 "Empty" (同一台实测那一臂 42051 已经对, 别顺手动它)。 */
     if (v.vt == vb6_vtDispatch && !v.pdispVal) return vb6_BSTR_FromStr(L"Nothing");
+    /* 第387格: `TypeName(App)` —— VB6 答 "App"（VB6Mini 实测 TN=App）。App 自此有真对象
+     * （vb6rtl_system.c 的单例），但它是运行期自带模型，没有类名登记表可问，所以在这里认。 */
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_App_Object())
+        return vb6_BSTR_FromStr(L"App");
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font) 返回 VB6 类型名 */
     if (v.vt == vb6_vtDispatch && v.pdispVal) {
         const wchar_t* hostName = vb6_Host_TypeNameOf(v.pdispVal);
@@ -1131,6 +1135,17 @@ extern int vb6_PictureIsRegistered(const void* picture);
 
 int32_t vb6_TypeOf(void* obj, const wchar_t* typeName) {
     if (!obj || !typeName) return 0;  // Nothing不匹配任何类型
+    /* `TypeOf x Is Form` —— PhotoDemon VB_Hacks.bas:238 的形状:
+         If (TypeOf Ctl.Parent Is Form) Or (TypeOf Ctl.Parent Is pdContainer) Then
+     改前这一问落到下面恒假桩 ⇒ 真窗体也进 else ⇒ `Ctl.Parent.IsChildInControlArray(Ctl)`
+     对窗体调用 ⇒ 438 (smoke 47814710509: FormMain_Load #438, 之后 AV)。
+     Form 有安全的正向判据: 宿主登记表的 isForm 位 (窗口类 VB6_Form_* 的登记点)。
+     包装器先解包 (与宿主模型同一出口), 其余类型名仍维持原口径。 */
+    if (_wcsicmp(typeName, L"Form") == 0) {
+        extern void* vb6_UC_UnwrapHost(void* obj);
+        extern int32_t vb6_HostObj_IsForm(void* hwnd);
+        return vb6_HostObj_IsForm(vb6_UC_UnwrapHost(obj)) ? -1 : 0;
+    }
     if (_wcsicmp(typeName, L"StdPicture") == 0 ||
         _wcsicmp(typeName, L"Picture") == 0 ||
         _wcsicmp(typeName, L"IPicture") == 0 ||

@@ -50,7 +50,16 @@ extern "C" {
    注册序 = 模块 init 序（unordered_set，见 §B97）⇒ 哪几枚被丢随编译器二进制漂。
    128 = 一段指针表 1KB，留给更大的语料。 */
 #define VB6_UC_MAX_DESC 128
-#define VB6_UC_MAX_INST 64
+/* 账 #305 第三百七刀同族: 实例表 64 对 PhotoDemon 这类大工程**装不下**。
+   2026-12-08 PD 冒烟 (probe 41864029): 启动加载到 toolbar_Layers 时 uc trace 恰好
+   `instance.ready` 64 行，第 65 枚 `create.begin pdTitle` 后无 `window.created` ——
+   HostCreate 在 `vb6_ucRecCount >= VB6_UC_MAX_INST` 处早退交 NULL，发码侧
+   `((vb6_cls_pdTitle*)vb6_UC_InstanceOf(NULL))->events = &_sink_ttlPanel` 写 NULL+0x30
+   ⇒ 0xC0000005 (vb6_form_create_toolbar_Layers+0x1bd, 崩在加载第 3 个工具栏时)。
+   PD 启动同时存活 = MainWindow(3) + Toolbar_ToolSelect(34) + Toolbar_Layers(8) +
+   layerpanel_*(21) ≈ 72，再叠一个按需工具面板最多 +80；语料最大单窗体 84。
+   512 (= VB6_UC_MAX_OBJ 档) 给 6 倍余量，一格约 836B ⇒ 静态多约 430KB BSS。 */
+#define VB6_UC_MAX_INST 512
 /* 账 #252: 这张表现在也存「每枚标准控件的 VB 身份」(名字/类型/下标)，而登记表是**进程级**的
    —— 一份工程里所有窗体的控件都往这里挤。实测语料：VBFlexGridDemo 182 枚、Charts 2020 164 枚
    （单文件最多 73 枚），128 会**静默装不下**（vb6_HostObj_Register 满了直接 return，那几枚
@@ -69,7 +78,15 @@ extern "C" {
 // ============================================================
 
 // UserControl 实例记录（uc_host.c 持有实例表）
-#define VB6_UC_DESIGN_SLOTS 8
+/* 账 #305 第 N 刀 (2026-12-08 PD 冒烟): 8 格**装不下** —— 不只是顶层设计孩子，
+   `emitNestedUcKids` 把「设计孩子里再 Begin 的孙辈」也按外层 `me` 记进同一张表
+   （pdCanvas.ctl 实测 10 顶层 + 9 孙辈 = 19 枚），越界后 vb6_uc_designSlotIn 返回
+   NULL、vb6_UC_DesignSlotOf 退到**唯一共享的 orphan 槽**：所有越界名字互相覆盖。
+   PD 冒烟 pdCanvas.UpdateAgainstCurrentTheme 里 `CanvasView.UpdateAgainstCurrentTheme`
+   就是这么拿到最后写入的 vScroll 句柄、按 pdCanvasView 类强转后
+   `ucSupport` 读到 0 ⇒ 0xC0000005。实测语料最大单 .ctl 19 枚（含嵌套），取 64
+   （3.4 倍余量，512 实例 ≈ 2.2MB BSS）。 */
+#define VB6_UC_DESIGN_SLOTS 64
 typedef struct Vb6UcDesignSlot { char name[64]; void* value; } Vb6UcDesignSlot;
 
 // Fix 113h: 离屏 DIB（定义在 uc_debug.c，uc_host_window.c 的 WM_PAINT 调试路径也要用）
@@ -348,6 +365,9 @@ vb6_UCControls* vb6_uc_newControls(void* formHwnd);  // uc_controls.c
 // --- Fix <vbeclipse> rev14: Controls 集合 (Add/Item/Remove/Count) ---
 // 单例 + 归属窗口 + 对象形态查找 + 动态增删, 定义见 uc_controls.c
 void* vb6_UC_Controls(void);
+// 账 #305 第373刀: `SomeUC.ContainedControls` 的接收者绑定版本 (self = UC 实例或宿主 HWND)。
+// 发码侧见 CCodeGen::hostPseudoRtlSymbol; 归属窗口按 self 求, 给不出才回落 vb6_ucCurrent。
+void* vb6_UC_ContainedControls(void* self);
 // 账 #257: UserControl.ParentControls —— VB6 语义是**容器**(父)的控件集合, 不是本 UC 自己
 // 的子控件。单例的 formHwnd 每次取用时现算成 GetParent(当前 UC 宿主窗口)。
 void* vb6_UC_ParentControls(void);
@@ -355,13 +375,33 @@ void* vb6_UC_ControlsOwnHwnd(void* coll);
 void* vb6_UC_ControlsItemObj(void* coll, int32_t index);
 void* vb6_UC_ControlsItemObjByName(void* coll, const wchar_t* name);
 void* vb6_UC_ControlsAdd(void* coll, const wchar_t* progId, const wchar_t* name);
+
+/* 账 #305 第388刀 (VB.ComboBox 自绘下拉镜像): 给 Controls.Add("VB.ComboBox",...)
+ * 建出来的原生 combo 装一条 comctl32 subclass, 拦 native combo 的
+ * WM_CTLCOLORLISTBOX → 藏 native ComboLBox → 在同 UC parent 下找一枚有 items 的
+ * LISTBOX sibling (VB6 CheckBoxCombo 类 UC 的设计意图) → SetParent 到桌面 +
+ * SetWindowPos HWND_TOPMOST 弹在 combo 下方 + SetFocus, 焦点丢失 SW_HIDE。
+ * 独立文件 uc_combo_mirror388.c (避开 check_com_latebind_guard R17 关于 uc_controls.c
+ * 的 vb6_ControlMove 唯一收口约束, 本刀动的是原生 ComboLBox 与 top-level 弹窗)。 */
+void vb6_UC_AttachComboMirror388(void* comboHwnd, void* ucHost);
+/* 账 #305 第390刀: owner-draw 勾选框。LBS_OWNERDRAWFIXED 的 WM_DRAWITEM 仍落在 UC 宿主,
+ * 这条入口让宿主先问一句"是不是下拉弹窗那枚列表", 是就转给弹窗宿主画 (返回 1 = 已认领)。 */
+int vb6_UC_ComboPopupOwnerDraw390(void* ucHost, unsigned msg, void* lparam);
+/* 账 #305 第391刀: combo 自然 undrop 的 CBN_CLOSEUP 收起下拉镜像 (UC 宿主 WM_COMMAND 里调)。 */
+int vb6_UC_ComboPopupCloseUp391(void* ucHost, unsigned msg, unsigned wparam, void* lparam);
 int32_t vb6_UC_ControlsRemove(void* coll, void* obj, const wchar_t* name);
 
 // --- 变体工具（uc_hostmodel.c 定义，uc_collection.c 依赖 setVariantEmpty）---
 void vb6_ho_setVariantEmpty(vb6_VARIANT* out);
 void vb6_ho_setVariantLong(vb6_VARIANT* out, int32_t v);
+/* 第三百六十四刀: Boolean 档（字体四个成员与 vb6com_invoke.c 那一路同答）。 */
+void vb6_ho_setVariantBool(vb6_VARIANT* out, int32_t v);
 void vb6_ho_setVariantBstr(vb6_VARIANT* out, BSTR s);
 void vb6_ho_setVariantDouble(vb6_VARIANT* out, double v);
+/* b733 (第三十二刀): Single 档 —— 晚绑定读 CurrentX / CurrentY 时与**强类型**那一路
+   同型 (vb6_GetCurrentX / vb6_GetCurrentY 的 RTL 出口是 float ⇒ 强类型侧是 Single),
+   免得同一个事实有两个答复 (强类型 Single / 晚绑定 Long)。 */
+void vb6_ho_setVariantSingle(vb6_VARIANT* out, float v);
 void vb6_ho_setVariantDispatch(vb6_VARIANT* out, void* p);
 // Fix <vbeclipse> rev14: 真 VT_DISPATCH 版本 (Controls.Item/Add 返回工程内 UC 用)
 void vb6_ho_setVariantObject(vb6_VARIANT* out, void* p);
@@ -413,6 +453,8 @@ int32_t vb6_Collection_Count(void* coll);
 void vb6_FormSetAutoRedraw(void* hwnd, int32_t val);
 void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv);
 void vb6_FormSetPictureProp(void* hwnd, const void* variant);
+void vb6_FormSetIconProp(void* hwnd, const void* variant);        /* 账 b750: Form.Icon 写 (Nothing→清) */
+void vb6_FormSetMouseIconProp(void* hwnd, const void* variant);   /* 账 b750: Form.MouseIcon 写 (Nothing→清) */
 void* vb6_FormGetImagePicture(void* hwnd);
 
 #ifdef __cplusplus

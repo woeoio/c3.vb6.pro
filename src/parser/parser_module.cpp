@@ -172,18 +172,36 @@ void Parser::parseModuleBody(Module& mod) {
             if (cur_.kind == TokenKind::Type && pendingAlign != 0) {
                 pendingPackingAlign_ = pendingAlign;
             }
+            // tB 扩展: 也允许 [PackingAlignment(n)] Private/Public/Friend/Protected Type ...
+            // (RichTextBox.ctl 就是这个形态: #If Win64 / [PackingAlignment (4)] / #End If /
+            //  Private Type REEDITSTREAM; 缺这一支导致 VB 端 packing 属性被忽略, 生成的
+            //  C struct 采用 MSVC 默认 8-byte pack 而 Windows SDK 用 pshpack4 -> EDITSTREAM
+            //  里 lpfnCallback 落在 offset 16 而不是 12, comctl 从 offset 12 读到 padding
+            //  0xFFFFFFFFFFFFFFFF -> RichTextBox EM_STREAMIN 回调跳飞 -> __fastfail 崩溃)
+            // (peek() == cur_; peek2() == next_ — 见 src/parser/parser.cpp:118)
+            if (pendingAlign != 0 &&
+                (cur_.kind == TokenKind::Private || cur_.kind == TokenKind::Public ||
+                 cur_.kind == TokenKind::Friend || cur_.kind == TokenKind::Protected) &&
+                peek2().kind == TokenKind::Type) {
+                pendingPackingAlign_ = pendingAlign;
+            }
             if (sawAttr) {
                 if (!pendingAttrs.empty()) {
                     diag_.error(DiagnosticID::ParseUnexpectedToken, currentLoc(),
                         "Attribute line must precede an Interface or CoClass declaration");
                     skipToNextLine();
                 }
-                // 若仅是 PackingAlignment 且后面是 Type, 不继续跳过整行（由下面声明分支处理）
+                // PackingAlignment 命中 Type 或 Visibility+Type 时不 continue, 让下面声明分支处理
+                bool attrForType = (pendingAlign != 0 &&
+                    (cur_.kind == TokenKind::Type ||
+                     ((cur_.kind == TokenKind::Private || cur_.kind == TokenKind::Public ||
+                       cur_.kind == TokenKind::Friend || cur_.kind == TokenKind::Protected) &&
+                      peek2().kind == TokenKind::Type)));
                 if (!(cur_.kind == TokenKind::Type && pendingAlign != 0)) {
                     // 属性行本身已报错并越过该行? parseBracketAttrLine 跳过行了，需小心
                 }
                 // continue 逻辑：如果不是 Type，continue；如果是 Type，让下面声明分支处理
-                if (!(cur_.kind == TokenKind::Type && pendingAlign != 0)) {
+                if (!attrForType) {
                     continue;
                 }
             }

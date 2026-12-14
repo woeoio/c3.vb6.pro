@@ -211,6 +211,19 @@ std::string CCodeGen::concatOperandToBSTR(const std::string& expr, Expr& node) {
     return "vb6_AmpStr(vb6_VariantFromValue(" + expr + "))";
 }
 
+std::string CCodeGen::comCallObjectToVariant(const std::string& cExpr) const {
+    // 第394格: 晚绑定对象出口只交 IDispatch*。实测 cToolsStr.IsEmptyEx（VB6 声明 As Boolean）
+    // 在 C3 构建的 DLL 里方法体完全正确（生成的 C 与 EXE 跑通的那份逐字相同），却在对象
+    // 出口上答 NULL —— 于是宿主 `Debug.Print ...; o.M("")` 打成指针低 32 位，
+    // `If o.M("") = True` 也恒假。标量上下文改走主 VARIANT 出口。
+    // 住在本文件而不是 cgen_util_type.cpp: 那里是 condition_truth_authority 的哨兵区，
+    // 名单只许有 cExprIsBareComResult 一份。
+    static const char kObj[] = "vb6_ComCallObject(";
+    const size_t n = sizeof(kObj) - 1;
+    if (cExpr.compare(0, n, kObj) == 0) return "vb6_ComCall(" + cExpr.substr(n);
+    return std::string();
+}
+
 std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
     // 账 #118 续: UDT 定长串字段 (`Type T: f As String * N` 的 `r.f`) 的 C 类型
     // 是 char[N] (VB6 ABI 内联 ANSI), 进 BSTR 上下文必须换算。裸定长串变量仍是
@@ -240,6 +253,13 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
     // 所有权: vb6_ComGetDefaultValue 交回堆上 VARIANT (可能 NULL ⇒ FromComResult 认),
     // FromComResult 吃掉那枚堆块, VariantToString = vb6_CStr = vb6_Format 现造新 BSTR。
     if (expr.compare(0, 18, "vb6_ComCallObject(") == 0) {
+        // 第391格: 链式晚绑定 (`o.Prop.Method(...)`, 接收者是 inline 属性 GET) 的返回值
+        // 未必是对象 —— 实测 B633Inner.Echo 答 BSTR (COM_TRACE: vt=8), 对象出口把它解成
+        // NULL, 再走默认成员就是空串。接收者是 ComGetObjectProp 的，按 VARIANT 收再转串。
+        if (expr.compare(18, 21, "vb6_ComGetObjectProp(") == 0) {
+            return "vb6_CStrStrict(vb6_VariantFromComResult(vb6_ComCall("
+                   + expr.substr(18) + "))";
+        }
         return "vb6_CStrStrict(vb6_VariantFromComResult(vb6_ComGetDefaultValue("
                + expr + ")))";
     }
@@ -479,9 +499,29 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
     }
     if (writeFn == "vb6_SetControlEnabled" || writeFn == "vb6_SetControlVisible") {
         const std::string modProcPrefix = "vb6_" + cIdent(moduleName_) + "_";
-        if (inferExprType(valueNode) == Vb6Type::Variant
-            && valExpr.compare(0, modProcPrefix.size(), modProcPrefix) == 0) {
+        // 账 (Outlook2013 frmProperties.frm:253): Boolean 档控件属性写
+        // (`cmbEndTime.Visible = IIf(chkAllDayEvent.Value = 1, False, True)`) 的右值
+        // 现在会发成 vb6_IIfVariant —— 两支含 Boolean 时 IIf 按 VB6 口径交「被选中
+        // 那一支自己的子类型」(第二百七十五刀), 整只 vb6_VARIANT 裸递给 int 形参 ⇒
+        // C2440。判据交给 isVariantSlot (名单由 RTL 声明派生, 含 vb6_IIfVariant),
+        // 不拿 inferExprType 猜: 它对 vb6_IIfLong 也答 Variant, 折 Bool 反而 C2440
+        // (frmEditEvent:465 的旧账)。本模块用户过程那一档单独留着 (预扫描可能没登记)。
+        if (isVariantSlot(valExpr, nullptr)
+            || (inferExprType(valueNode) == Vb6Type::Variant
+                && valExpr.compare(0, modProcPrefix.size(), modProcPrefix) == 0)) {
             return "vb6_VariantToBool(" + valExpr + ")";
+        }
+    }
+    if (writeFn == "vb6_SetSelected" || writeFn == "vb6_SetItemData") {
+        // 账 #305 第381刀: `.Selected(i) = <Variant>` / `.ItemData(i) = <Variant>` 的右值常是
+        // Variant 回值 (如 `IIf(...)` → vb6_IIfVariant)。vb6_SetSelected(hwnd,int,int selected)/
+        // vb6_SetItemData(hwnd,int,int) 收标量形参, 裸递 vb6_VARIANT → C2440 (demo 4998)。判据走
+        // isVariantSlot (名单由 RTL 声明派生, 含 vb6_IIfVariant), 与上面 Enabled/Visible 同一口径。
+        // Selected 是布尔档折 Bool; ItemData 是 Long 档折 Long。
+        if (isVariantSlot(valExpr, nullptr)) {
+            return writeFn == "vb6_SetSelected"
+                       ? ("vb6_VariantToBool(" + valExpr + ")")
+                       : ("vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))");
         }
     }
     return valExpr;

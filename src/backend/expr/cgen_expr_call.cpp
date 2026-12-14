@@ -59,23 +59,45 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
     }
     std::chrono::steady_clock::time_point _c3sCall = std::chrono::steady_clock::now();
 #include "backend/detail/expr/cgen_expr_call_prelude.inc"
-    // ucSlider (Proyecto1.vbp): 控件数组元素作表达式 (`Set mCtlSlider = ucSlider1(INDEX)`)
-    // 不能按普通函数调用发 —— 旧行为发裸 `ucSlider1(INDEX)` ⇒ LNK2019。命中控件数组
-    // 登记表即改发同一载体 vb6_CtrlArr_GetAt(&vb6_arr_<原名>, idx) (与属性写/句柄同源)。
-    if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr) {
-        auto& idCA = static_cast<IdentifierExpr&>(*node.callee);
-        std::string caLower = Symbol::toLower(idCA.name);
-        if (knownControlArrays_.count(caLower)) {
-            std::string origCA = idCA.name;
-            auto itOCA = knownFormControlOriginalNames_.find(caLower);
-            if (itOCA != knownFormControlOriginalNames_.end()) origCA = itOCA->second;
-            std::string idxCA = "0";
-            if (!node.positional.empty()) { emitExpr(*node.positional[0]); idxCA = lastExpr_; }
-            std::string atCA = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origCA) + ", " + idxCA + ")";
-            // 账 §42 续（F1）: 值上下文里控件数组元素就是该 UC 的默认成员
-            // （`x = tudLevels(Index)` ⇒ vb6_ComGet*Prop(GetAt(...), L"Value")）。
-            // 对象上下文（Set 右值 / With）由 suppressDefaultProp_ 关掉，发回裸载体。
+    // 控件数组元素作表达式：本模块裸名 `arr(i)` 与跨窗体 / Me 的 `Form.Ctrl(i)`。
+    // 后者旧发码把内层拼成零参访问器，外层补下标后仍是 void*；赋给 Double / 与
+    // Double 比较即 C2440（PhotoDemon pdSelection.c 桶 A）。两条腿共用下面同一个
+    // ctrlDefaultReadExpr 出口，判定/读数仍只问 ctrlDefaultPropOf。
+    if (node.callee && node.named.empty()) {
+        std::string caLower;
+        std::string atCA;
+        std::string scopeFormCA;
+        if (node.callee->kind == ASTNodeKind::IdentifierExpr) {
+            auto& idCA = static_cast<IdentifierExpr&>(*node.callee);
+            caLower = Symbol::toLower(idCA.name);
+            if (knownControlArrays_.count(caLower)) {
+                std::string origCA = idCA.name;
+                auto itOCA = knownFormControlOriginalNames_.find(caLower);
+                if (itOCA != knownFormControlOriginalNames_.end()) origCA = itOCA->second;
+                std::string idxCA = "0";
+                if (!node.positional.empty()) { emitExpr(*node.positional[0]); idxCA = lastExpr_; }
+                atCA = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origCA) + ", " + idxCA + ")";
+            } else {
+                caLower.clear();
+            }
+        } else if (node.callee->kind == ASTNodeKind::MemberAccessExpr && !inMemberObjectEmit_
+                   && !node.positional.empty()) {
+            auto& maCA = static_cast<MemberAccessExpr&>(*node.callee);
+            scopeFormCA = maCA.object ? formNameOfRefExpr(*maCA.object) : std::string();
+            if (!scopeFormCA.empty()
+                && ctrlArrayElemDefaultProp(scopeFormCA, maCA.memberName).folds) {
+                caLower = Symbol::toLower(maCA.memberName);
+                std::string idxCA;
+                emitExpr(*node.positional[0]); idxCA = lastExpr_;
+                atCA = "vb6_form_ctrl_" + cIdent(scopeFormCA) + "_"
+                     + cIdent(maCA.memberName) + "(" + idxCA + ")";
+            }
+        }
+        if (!caLower.empty() && !atCA.empty()) {
+            const std::string savedScopeCA = ctrlDefaultScopeForm_;
+            if (!scopeFormCA.empty()) ctrlDefaultScopeForm_ = scopeFormCA;
             std::string foldedCA = ctrlDefaultReadExpr(caLower, atCA);
+            ctrlDefaultScopeForm_ = savedScopeCA;
             lastExpr_ = foldedCA.empty() ? atCA : foldedCA;
             return;
         }

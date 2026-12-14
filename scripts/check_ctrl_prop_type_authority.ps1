@@ -19,7 +19,7 @@
 #       call site is inside ctrlDefaultPropOf - the box a late-bound argument gets has to follow the
 #       value the emitter hands over, so the fold is the only place allowed to ask the default
 #       property's type. Asking controlPropType from there again = two tables for one question.
-#   A7 (256) ctrlDefaultPropOf = 7: definition + declaration + the consumers.  §42 pinned 5
+#   A7 (256) ctrlDefaultPropOf = 8: definition + declaration + the consumers.  §42 pinned 5
 #       (identifier emission / late-bound argument packing / the UC default-property **Let**
 #       station).  F1 (§56.37, 控件数组元素的 UC 默认成员读写) added two more, both asking the
 #       same authority instead of copying the fold:
@@ -27,6 +27,9 @@
 #           `emitUcDefaultPropLet` (write leg) sit next to the authority and ask it once each;
 #         · cgen_assign_stmt_special.inc = 2 -- the second station is the control-array element
 #           write `sltGamma(0) = 2.2` (the old code emitted a bare array-element assignment).
+#       第三百六十九刀加了第八处: cgen_select.cpp = 1 —— `Select Case <裸控件名>` 的主语要先折成
+#       默认属性档 (真机: 按 .Caption 比; 改前发 `int32_t == BSTR` 恒假)。它问的是同一个出口,
+#       没有第二张表。
 #       If any station ever grows its own decision (a copy of the table or of the cast), the
 #       per-file count changes and this sentinel names it; the totals are pinned, not relaxed.
 #   A8 (230 §B137) the table's LongPtr answer must be consumed on BOTH roads, and the numeric box
@@ -140,7 +143,8 @@ if ($foldBody -ne '') {
     }
 }
 $want7 = @{ 'cgen_util_ctrl.cpp' = 2; 'cgen_helpers.inc' = 1; 'cgen_util_com.cpp' = 1;
-            'cgen_expr_ident_symbol.inc' = 1; 'cgen_assign_stmt_special.inc' = 2 }
+            'cgen_expr_ident_symbol.inc' = 1; 'cgen_assign_stmt_special.inc' = 2;
+            'cgen_select.cpp' = 1 }
 $got7 = @{}
 foreach ($f in $files) {
     $c7 = @([regex]::Matches(([System.IO.File]::ReadAllText($f.FullName)), 'ctrlDefaultPropOf\s*\(')).Count
@@ -148,7 +152,7 @@ foreach ($f in $files) {
 }
 $tot7 = 0
 foreach ($k in $got7.Keys) { $tot7 += $got7[$k] }
-if ($tot7 -ne 7) {
+if ($tot7 -ne 8) {
     $bad += ('A7 ctrlDefaultPropOf mentioned ' + $tot7 +
              ' times (want definition + declaration + the consumers; see the header pin) -> ' +
              (($got7.Keys | ForEach-Object { $_ + '=' + $got7[$_] }) -join ' '))

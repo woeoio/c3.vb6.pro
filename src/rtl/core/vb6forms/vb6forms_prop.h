@@ -140,6 +140,10 @@ void vb6_SetControlForeColor(void* hwnd, int color);
 int vb6_GetControlBackColor(void* hwnd);
 void vb6_SetControlBackColor(void* hwnd, int color);
 
+// 账 #305 第394刀: VB6 Graphical OptionButton/CheckBox (Style=1) 的唯一自绘出口 (填 BackColor +
+// 按 BM_GETCHECK 画凸/凹仿选中态)。生成代码经控件子类的 WM_PAINT 调它 (见 cgen_form_wndproc_subclass.inc)。
+void vb6_PaintGraphicalButton(HWND hwnd);
+
 // ============================================================
 // 唯一出口: **VB6 颜色值 → 实际 COLORREF**
 //   · 系统色 `&H80000000& Or n` (n ∈ [0..30]) → GetSysColor(n)；

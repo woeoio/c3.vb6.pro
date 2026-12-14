@@ -370,6 +370,10 @@
     static const char* const kOD_IRR[]         = { nullptr, "0.1" };
     static const char* const kOD_Dir[]         = { "NULL", "0" };
     static const char* const kOD_CurDir[]      = { "NULL" };
+    // VB6 `FileAttr(filenumber[, returntype])` —— returntype 缺省 = 1 (vbFileSystem，
+    // 返回打开模式)。RTL 出口是 2 参固定签名 vb6_FileAttr(int32_t,int32_t)，
+    // 单参调用直发则 cl C2198「参数太少」(vbman-demo 的 ZipArchive\vbzip 就死在这)。
+    static const char* const kOD_FileAttr[]    = { nullptr, "1" };
     static const char* const kOD_LoadPicEx[]   = { "NULL" };
 static const char* const kOD_Rnd[]         = { "0" };        // VB6 无参 Rnd = 取下一个数
 static const char* const kOD_Randomize[]   = { "0.0" };
@@ -426,6 +430,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_IRR",             kOD_IRR,         sizeof(kOD_IRR) / sizeof(kOD_IRR[0]),                 false },
         { "vb6_Dir",             kOD_Dir,         sizeof(kOD_Dir) / sizeof(kOD_Dir[0]),                 false },
         { "vb6_CurDir",          kOD_CurDir,      sizeof(kOD_CurDir) / sizeof(kOD_CurDir[0]),           false },
+        { "vb6_FileAttr",        kOD_FileAttr,    sizeof(kOD_FileAttr) / sizeof(kOD_FileAttr[0]),     false },
         { "vb6_LoadPictureEx",   kOD_LoadPicEx,   sizeof(kOD_LoadPicEx) / sizeof(kOD_LoadPicEx[0]),     false },
         { "vb6_Rnd",             kOD_Rnd,         sizeof(kOD_Rnd) / sizeof(kOD_Rnd[0]),                 false },
         { "vb6_Randomize",       kOD_Randomize,   sizeof(kOD_Randomize) / sizeof(kOD_Randomize[0]),     false },
@@ -531,6 +536,28 @@ static const char* const kOD_Randomize[]   = { "0.0" };
                 const std::string v = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault : bod.slots[oi];
                 if (args[oi] == v) continue;
                 args[oi] = v;
+                touchedGeneric = true;
+            }
+            // 账 #305 §B161 (PD 冒烟刀): **中间省略档的缺省值**对全部登记行生效 ——
+            // 以前只有 Replace 与 (BSTR)0 那两族吃这张表，其余行的中间省略直接留着 arg-emit 的
+            // 占位 (0 / 0L)。实测 PhotoDemon pdXML.WriteBlankLine 的
+            //   `InStrRev(m_xmlContents, ROOT_TAG_CLOSE, , vbBinaryCompare)`
+            // 于是发成 `vb6_InStrRev(s, tag, 0, 0)`；而 VB6 省略 Start 是 **-1** ⇒ RTL 按 start<1
+            // 抛 5 ⇒ Main 的启动错误处理器报 #5 Invalid procedure call or argument 并退出。
+            // 只改「仍停在占位字面量」的那几档 (0 / 0L / NULL)：arg-emit 已经发出别的文本的不碰。
+            for (size_t oi : node.omittedArgs) {
+                if (oi >= args.size() || oi >= bod.nslots || !bod.slots[oi]) continue;
+                if (std::string(bod.slots[oi]) == "(BSTR)0") continue;   // 上面那条已管
+                // 只补**数值字面量**那一族（"-1" / "1" / "0"）：文本/Variant 哨兵档不碰 ——
+                // InputBox 的中间省略 Title 保持 `0L`（NULL = 用 App 标题），而不是空 BSTR；
+                // 形状证人 b175_notab_str_arg_shape 钉的就是这一格。
+                const std::string dv = std::string(bod.slots[oi]) == "%cmp%" ? cmpDefault
+                                                                           : std::string(bod.slots[oi]);
+                if (dv.empty() || dv.find_first_not_of("0123456789+-") != std::string::npos) continue;
+                const std::string cur = args[oi];
+                if (cur != "0" && cur != "0L" && cur != "NULL") continue;
+                if (cur == dv) continue;
+                args[oi] = dv;
                 touchedGeneric = true;
             }
             for (size_t k = 0; k < args.size() && k < bod.nslots; k++) {

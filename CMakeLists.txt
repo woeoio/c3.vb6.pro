@@ -371,6 +371,7 @@ ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_axcontainer.c   # Fix
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_host_window.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_hostmodel.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_controls.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_combo_mirror388.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_collection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_debug.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/uc/uc_propbag.c

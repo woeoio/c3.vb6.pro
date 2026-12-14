@@ -357,6 +357,39 @@ void vb6_ClearUserScale(void* hwnd) {
     RemovePropW((HWND)hwnd, L"VB6_UserScaleSet");
 }
 
+/* 账 (b741 第四十刀): Scale 四枚属性的写侧。见 vb6forms_prop_form.h 的注。
+ * 语义 = 读当前有效四元(与读侧同一权威 vb6_GetScale*, 未挂坐标系时按派生值/0),
+ * 改其中一格, vb6_SetUserScale 存回(自动置 VB6_UserScaleSet, 之后四枚都走存储值)。
+ * 这样「只改一个数」不影响另外三枚 —— 与真 VB6 一手读数(b740 / §十一)一致。 */
+void vb6_SetScaleLeft(void* hwnd, float v) {
+    if (!hwnd) return;
+    vb6_SetUserScale(hwnd, (double)v,
+                     (double)vb6_GetScaleTop(hwnd),
+                     (double)vb6_GetScaleWidth(hwnd),
+                     (double)vb6_GetScaleHeight(hwnd));
+}
+void vb6_SetScaleTop(void* hwnd, float v) {
+    if (!hwnd) return;
+    vb6_SetUserScale(hwnd, (double)vb6_GetScaleLeft(hwnd),
+                     (double)v,
+                     (double)vb6_GetScaleWidth(hwnd),
+                     (double)vb6_GetScaleHeight(hwnd));
+}
+void vb6_SetScaleWidth(void* hwnd, float v) {
+    if (!hwnd) return;
+    vb6_SetUserScale(hwnd, (double)vb6_GetScaleLeft(hwnd),
+                     (double)vb6_GetScaleTop(hwnd),
+                     (double)v,
+                     (double)vb6_GetScaleHeight(hwnd));
+}
+void vb6_SetScaleHeight(void* hwnd, float v) {
+    if (!hwnd) return;
+    vb6_SetUserScale(hwnd, (double)vb6_GetScaleLeft(hwnd),
+                     (double)vb6_GetScaleTop(hwnd),
+                     (double)vb6_GetScaleWidth(hwnd),
+                     (double)v);
+}
+
 float vb6_GetCurrentX(void* hwnd) {
     if (!hwnd) return 0.0f;
     HANDLE hProp = GetPropW((HWND)hwnd, L"VB6_CurrentX");

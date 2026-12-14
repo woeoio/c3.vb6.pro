@@ -45,6 +45,16 @@
         // (C2065, 声明名是 vb6_enum_EnumLogLevel_LvCustom 带 enum_ 层). 成员
         // 有常量值则内联数值 (LvCustom=5), 否则生成声明同构名.
         if (!isVarName2 && objSym2 && objSym2->kind == SymbolKind::EnumType) {
+            // 第375刀: 限定 Enum.Member 优先用**本枚举**的 per-enum 值映射取内联值。
+            // 旧路径用扁平裸名 symTab_.lookup(member) —— 跨枚举同名成员 (如三个枚举各含
+            // [None]) 会串到 first-wins 那个枚举的值 (不同值即取错)。单枚举无碰撞时
+            // enumMemberValues[lower] == 扁平值 == 同一整数, 发码不变 (emit-shape 无回归)。
+            const std::string memLower22 = Symbol::toLower(node.memberName);
+            auto itEm22 = objSym2->enumMemberValues.find(memLower22);
+            if (itEm22 != objSym2->enumMemberValues.end()) {
+                lastExpr_ = std::to_string(itEm22->second);
+                return;
+            }
             Symbol* enumMemSym = symTab_.lookup(node.memberName);
             if (enumMemSym && enumMemSym->kind == SymbolKind::EnumMember
                 && enumMemSym->hasConstValue) {

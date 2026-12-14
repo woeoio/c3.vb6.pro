@@ -197,6 +197,19 @@
                 // 定义, 不再追每一处发射点 (Outlook2013 frmMain.CommandBars 实测
                 // LNK2019, 发射点在三套链式机制深处)。
                 std::string alias = "vb6_" + cIdent(formName) + "_" + cIdent(ctrl.controlName);
+                // 账 §56.57（C2198 族）: 跨窗体 `Form.Ctrl.Count` 的计数出口。
+                // 数组元素访问器带 idx，不能拿来问 Count；这里给每个控件数组铸一枚
+                // `vb6_form_ctrl_count_<Form>_<Ctrl>()`，体内读本窗体自己的 CtrlArr 载体，
+                // 与同模块 `ctrlArrayMetaMemberExpr` 的语义完全一致。
+                std::string cntAcc = "vb6_form_ctrl_count_" + cIdent(formName) + "_" + cIdent(ctrl.controlName);
+                // 权威口径仍只问 ctrlArrayMetaMemberExpr；去掉它附带的说明性注释，
+                // 让访问器体与既有登记文本逐字一致（改了注释也是发码哈希变化）。
+                auto cntBody = [&]() {
+                    std::string e = ctrlArrayMetaMemberExpr(ctrl.controlName, "count");
+                    auto p = e.find("  /*");
+                    if (p != std::string::npos) e.erase(p);
+                    return e;
+                };
                 if (ctrl.index < 0) {
                     h_.emitLine("void* " + acc + "(void);");
                     h_.emitLine("void* " + alias + "(void);");
@@ -224,6 +237,7 @@
                     accEmitted.insert(ctrl.controlName);
                     h_.emitLine("void* " + acc + "(int32_t idx);");
                     h_.emitLine("void* " + alias + "(int32_t idx);");
+                    h_.emitLine("int32_t " + cntAcc + "(void);");
                     // 菜单控件数组: 令牌按 `基址 + idx` 现场算 (与语句级
                     // `mnuX(i).Caption` 那条 knownMenuArrayBaseIds_ 同源)。
                     if (isMenuAcc) {
@@ -235,6 +249,8 @@
                         c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_MenuProxyMake((void*)GetMenu((HWND)vb6_form_hwnd_"
                                   + cIdent(formName) + "()), " + menuBaseId + " + idx); }");
                         c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
+                        c_.emitLine("int32_t " + cntAcc + "(void) { return "
+                                  + cntBody() + "; }");
                         for (const auto& child : ctrl.children) accRec(child);
                         return;
                     }
@@ -245,6 +261,8 @@
                     c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_CtrlArr_GetAt(&vb6_arr_"
                               + cIdent(ctrl.controlName) + ", idx); }");
                     c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
+                    c_.emitLine("int32_t " + cntAcc + "(void) { return "
+                              + cntBody() + "; }");
                 }
             }
             for (const auto& child : ctrl.children) accRec(child);

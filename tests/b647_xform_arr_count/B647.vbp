@@ -1,0 +1,4 @@
+Type=Exe
+Form=XCountForm.frm
+Module=B647Use; B647Use.bas
+Startup="Sub Main"

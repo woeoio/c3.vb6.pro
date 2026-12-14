@@ -166,6 +166,7 @@ const char* exitKindToString(ExitKind k) {
     switch (k) {
     case ExitKind::Do:       return "Do";
     case ExitKind::For:      return "For";
+    case ExitKind::While:    return "While";
     case ExitKind::Sub:      return "Sub";
     case ExitKind::Function: return "Function";
     case ExitKind::Property: return "Property";

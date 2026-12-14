@@ -76,10 +76,18 @@
             default: return std::string();
         }
     };
-    auto boxUcGetter = [](const std::string& vb, const std::string& call) -> std::string {
+    auto boxUcGetter = [this](const std::string& vb, const std::string& call) -> std::string {
         if (vb == "boolean") return "vb6_VariantBool((int16_t)(" + call + "))";
         if (vb == "integer") return "vb6_VariantLong((int32_t)(" + call + "))";
-        if (vb == "long" || vb == "longptr") return "vb6_VariantLong((int32_t)(" + call + "))";
+        // 第365/366刀: `longptr` 独立走唯一主人 `boxToVariant`，与 A8 "exactly one
+        // site of numeric handle box" 对齐。传一个已经 cast 到 intptr_t 的 cExpr，
+        // 由主人按 VB6 LongPtr 语义装箱: _Generic 按 intptr_t 实宽选档 (x86 VT_I4 /
+        // x64 VT_I8)，与 vb6_ComGetLongPtrProp 的 VT_I8 主路径直接对上。
+        // 旧写法把 longptr 并进 long 装成 int32 截高 32 位，HBITMAP/HICON/HIMAGELIST
+        // 全线丢失 —— ComCtlsDemo 里 ListView/Toolbar/StatusBar/Menu/TabStrip/
+        // TreeView/ImageCombo/CoolBar 图标全不显示 (第 365 刀根因)。
+        if (vb == "longptr") return boxToVariant(nullptr, "(intptr_t)(" + call + ")");
+        if (vb == "long") return "vb6_VariantLong((int32_t)(" + call + "))";
         if (vb == "byte")    return "vb6_VariantByte((uint8_t)(" + call + "))";
         if (vb == "single")  return "vb6_VariantSingle((float)(" + call + "))";
         // ⚠ 账 #430(§B204)同族的**潜伏**孪生: `vb == "date"` 与 double 并列走
@@ -98,7 +106,10 @@
     auto unboxUcSetter = [](const std::string& vb, const std::string& V) -> std::string {
         if (vb == "boolean") return "(int16_t)vb6_VariantToBool(" + V + ")";
         if (vb == "integer") return "(int16_t)vb6_VariantToLong(" + V + ")";
-        if (vb == "long" || vb == "longptr") return "(int32_t)vb6_VariantToLong(" + V + ")";
+        // 第365刀: `longptr` 独立走 vb6_VariantToLongPtr (intptr_t 宽度对称)；
+        // `long` 仍是 int32 (VB6 语义)。
+        if (vb == "longptr") return "(intptr_t)vb6_VariantToLongPtr(" + V + ")";
+        if (vb == "long") return "(int32_t)vb6_VariantToLong(" + V + ")";
         if (vb == "byte")    return "(uint8_t)vb6_VariantToLong(" + V + ")";
         if (vb == "single")  return "(float)vb6_VariantToDouble(" + V + ")";
         if (vb == "double" || vb == "date") return "vb6_VariantToDouble(" + V + ")";

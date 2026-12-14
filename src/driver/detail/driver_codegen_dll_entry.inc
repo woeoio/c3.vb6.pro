@@ -47,13 +47,28 @@
         comEntryCgen.setInterfaceImplementers(&ifaceImplementersMap);  // P6.4+: 接口唯一实现类映射
         comEntryCgen.setInterfaceAllImplementers(&ifaceAllImplementersMap);  // Fix <vbeclipse>: 接口全部实现类 (桩分派用)
         comEntryCgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
+
+        // 第414格: ActiveX EXE —— 类型库 (刚在 typelib.inc 里建好, CLSID 来自 coclassIds_)
+        // 与 com_entry.c 的 coclass 表必须是同一组 CLSID: 客户端按类型库里的 CLSID 激活,
+        // 表里对不上就是 0x80040154 (类未注册)。普通 EXE 不注册, 保持原有 legacy mint 不变。
+        if (options.isActiveXExe) {
+            comEntryCgen.setCoClassIdentityRegistry(&coclassIds_);
+        }
         std::vector<SymbolTable*> allSymTabs;
         for (auto& analyzer : analyzers_) {
             allSymTabs.push_back(&analyzer->symbolTable());
         }
         std::string exeProgId = !projectBaseName_.empty() ? projectBaseName_
                                 : (options.dllProgId.empty() ? std::string("VB6EXE") : options.dllProgId);
-        std::string comEntryCode = comEntryCgen.generateDllEntry(exeProgId, allSymTabs, /*includeDllExports=*/false);
+        // 第414格: 只有 Type=OleExe 且**没有**启动对象时才补 COM 本地服务器入口;
+        // 有 Sub Main / 启动窗体的工程自己已经发了入口, 再补一枚会 LNK2005。
+        std::string so414 = startupObject_;
+        for (auto& ch : so414) {
+            if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32);
+        }
+        bool exeServerEntry = options.isActiveXExe && (so414.empty() || so414 == "(none)");
+        std::string comEntryCode = comEntryCgen.generateDllEntry(exeProgId, allSymTabs, /*includeDllExports=*/false,
+                                                                 exeServerEntry);
 
         std::string comEntryPath = outputDir + "/com_entry.c";
         {

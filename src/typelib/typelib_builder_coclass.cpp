@@ -185,6 +185,20 @@ bool TypeLibBuilder::endLib(const std::string& tlbPath) {
         return false;
     }
 
+    // 第399格: 枚举的 ICreateTypeInfo/ITypeInfo 必须活到 SaveAllChanges 之后。
+    // 接口的 HREFTYPE 指向它们；提前放手实测写出 TYPE_E_CANTLOADLIBRARY 坏库。
+    for (auto& e : enumTypes_) {
+        if (e.pCreateTypeInfo) {
+            static_cast<ICreateTypeInfo*>(e.pCreateTypeInfo)->Release();
+            e.pCreateTypeInfo = nullptr;
+        }
+        if (e.pTypeInfo) {
+            static_cast<ITypeInfo*>(e.pTypeInfo)->Release();
+            e.pTypeInfo = nullptr;
+        }
+    }
+    enumTypes_.clear();
+
     // 释放
     pCTL->Release();
     pCreateLib_ = nullptr;

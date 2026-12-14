@@ -1,0 +1,6 @@
+Type=Exe
+Name="B650"
+UserControl=B650Uc.ctl
+Form=XUcForm.frm
+Module=B650Use; B650Use.bas
+Startup="Sub Main"

@@ -307,6 +307,27 @@ function Test-ComRegistered {
 #   2026-10-06 发现: 本机没有 pwsh, 老写法 (缺 pwsh 即 SKIP) 让这条哨兵在这台机器上长期形同虚设,
 #   而 dbgdlg 的 LNK2019 恰恰就是在"以为有哨兵"的窗口里漏过去的。哨兵不许自废。
 #   check_di_stubs.ps1 只用 5.1 也有的东西 (Get-Content -Raw / HashSet / regex), 可安全下调。
+# === vcvars 环境快照缓存 守卫 (ai/030, 跨进程复用 vcvarsall 捕获) ===
+# 判据在 scripts/check_vcvars_cache.ps1: 隔离 LOCALAPPDATA + 清 VCINSTALLDIR 跑 C3.exe 两次,
+# 断 首建真捕获 + 落 .env 缓存、次建命中 "vcvars-cache HIT" 且仍出可运行 exe、
+# C3_NO_VCVARS_CACHE=1 时不命中 (退回每次真捕获)。解释器口径同 Test-DiStubCensus。
+function Test-VcvarsCache {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] vcvars_cache ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_vcvars_cache.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DiStubCensus {
     $script:total++
     Write-Host -NoNewline "  [STATIC] di_stubs_census ... "
@@ -1537,6 +1558,111 @@ function Test-FormIconCensus {
     }
 }
 
+# 账 #305 第373刀: SomeUC.ContainedControls 的归属窗口只许问接收者。
+# 发码侧装配在 hostPseudoRtlSymbol (全仓唯一一处), RTL 侧在 vb6_UC_ContainedControls;
+# 活靶 = tests/b789_uc_contained_controls (2 vs 1), 形状钉 = Test-CodegenNote uc_contained_controls_receiver_bound_shape。
+# 账 #305 第374刀: PropertyBag 图片项的判型只许问 oleaut32, ImageList 桩不许折 HIMAGELIST。
+# 活靶 = tests/b790_bag_picture_icon, 判据见 scripts/check_bag_picture_ole_authority.ps1。
+function Test-BagPictureOleAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] bag_picture_ole_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_bag_picture_ole_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# 账 #305 第389刀: VB.ComboBox 下拉镜像必须收得回去 (点别处 / 切走 / 最小化 / 捕获易主).
+# 活靶 = tests/b804_combo_popup_dismiss, 判据见 scripts/check_uc_combo_popup_dismiss_authority.ps1。
+function Test-UcComboPopupDismissAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_combo_popup_dismiss_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_uc_combo_popup_dismiss_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-FrameLabelColorAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] frame_label_color_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_frame_label_color_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-GraphicalButtonAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] graphical_button_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_graphical_button_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-CtrlParamMemberAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] ctrlparam_member_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_ctrlparam_member_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-InputBoxDialogAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] inputbox_dialog_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_inputbox_dialog_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-UcContainedControlsAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_contained_controls_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_uc_contained_controls_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # 账 #305 第329+331刀 (账 #608/#609): Print # / Write # 的两问各收成一位主人 ——
 # 「这枚实参是不是 BSTR」(第329刀：闸门原先抄两份且只问局部那张表 ⇒ 模块级 String 落进兜底，
 # 文件里只剩一枚指针数) 与「该以什么形状交给出口」(第331刀：非 BSTR 那半原先自留一条 int32 兜底，
@@ -1611,7 +1737,35 @@ function Test-IntSuffixSites {
         $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
     }
 }
-# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
+# 第403格附3: ActiveX DLL 的数组返回值 dispatch 桩 (真 VB6 客户端实测: 改前 TypeName 答 Long).
+# 判据在 scripts/check_dll_array_return.ps1 (R1/R2 桩顺序, R3 两个值语境换乘站, R4 宿主读数).
+function Test-DllArrayReturnCensus {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dll_array_return ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_dll_array_return.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
+    }
+# 第404格: ActiveX DLL 的数组形参 dispatch 桩（取槽不重转 + 收尾只放指针）+ Byte 比较两档。
+# 判据在 scripts/check_dll_array_param_dispatch.ps1 (R1/R2/R3 桩三站, R4 VT_UI1 两档, R5 宿主读数).
+function Test-DllArrayParamCensus {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dll_array_param ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_dll_array_param_dispatch.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}}# 账 #305 第320刀（账 #592）：App.Title 与 MsgBox 默认题头的唯一一格（RTL 那一枚 setter/getter/borrow）。
 # 这一族的病三面：读折成 EXE 名、写发成 `vb6_App_EXEName() = ...`（cl C2106 整棵工程编不过）、
 # MsgBox 省略题头递空串 ⇒ 必须有静态哨兵把「只有一个主人」钉住（见脚本头 R1~R9）。
 function Test-AppTitleAuthority {
@@ -1647,6 +1801,19 @@ function Test-ScaleModeWriters {
     $script:total++
     Write-Host -NoNewline "  [STATIC] scalemode_writers ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_scalemode_writers.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-ScaleCallSyntax {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] scale_call_syntax ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_scale_call_syntax.ps1" 2>&1
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -2250,6 +2417,46 @@ function Test-UcDefaultMember {
     }
 }
 
+function Test-ErrFrameLandingLedger {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] errframe_landing_ledger ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_errframe_landing_ledger.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-HostErrLanding {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] host_err_landing ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_host_err_landing.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-HostFormProps {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] host_form_props ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_host_form_props.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 6 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-OnErrorGotoZero {
     $script:total++
     Write-Host -NoNewline "  [STATIC] onerror_goto_zero ... "
@@ -2911,6 +3118,21 @@ function Test-ComServerErrorFrame {
     }
 }
 
+# 账 b746 (b745 守成): x86 fs:[0] SEH 注册链读数不得静默消失 —— 内嵌 RTL 源码级锚点
+function Test-X86ErrSehChain {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] x86_err_seh_chain ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_x86_err_seh_chain.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # ai/022 §B187 (第七十九刀): 工程类登记表「扫到哪儿」只许一处答 + 读者普查
 function Test-ProjClassScanBound {
     $script:total++
@@ -3036,6 +3258,19 @@ function Test-ClassRefcountAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] class_refcount_authority ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_class_refcount_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-UdtOwnerInclude {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] udt_owner_include ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_udt_owner_include.ps1" 2>&1
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -3230,6 +3465,100 @@ function Test-EventParamAbiAuthority {
     }
 }
 
+function Test-ManifestAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] manifest_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_manifest_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-ImageListHandleZeroExt {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] imagelist_handle_zeroext ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_imagelist_handle_zeroext.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-UcLongPtrBoxing {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_longptr_boxing ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_uc_longptr_boxing.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-ControlsEnumSnapshot {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] controls_enum_snapshot ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_controls_enum_snapshot.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-NextGroupIDZeroBased {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] nextgroupid_zero_based ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_nextgroupid_zero_based.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-PackingAlign {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] packing_align ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_packing_align.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-ImageListIconStubs {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] imlstub_icon ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_imlstub_icon.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-VariantToStringAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] variant_to_string_authority ... "
@@ -4620,6 +4949,150 @@ function Test-ObjCacheEvict {
     }
 }
 
+# ai/030 §九 欠账③: 并发写 store —— 两个 C3.exe 同时向同一**空** store 发布 obj
+# (写侧是 write-if-absent + 同目录 temp→rename)。应两笔都成功、产物都能跑且输出一致、
+# store 无零字节/半写 obj, 且事后暖建 RTL 全命中 ⇒ 竞争产出的是完整有效缓存。
+# 这是把 --incremental 默认化之前的最后一件证据 (①淘汰 ②失效负控 已在上面两个用例)。
+function Test-ObjCacheConcurrent {
+    param([string]$Name, [string]$Source)
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [OBJCACHE-CONC] $Name ... "
+    $reasons = @()
+    $stem = [System.IO.Path]::GetFileNameWithoutExtension($Source)
+    $sandbox = Join-Path $OutDir ("{0}_store" -f $Name)
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox }
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    $dirA = Join-Path $OutDir ("{0}_A" -f $Name)
+    $dirB = Join-Path $OutDir ("{0}_B" -f $Name)
+    $dirW = Join-Path $OutDir ("{0}_W" -f $Name)
+    foreach ($d in @($dirA, $dirB, $dirW)) {
+        if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+    }
+    # 从 Start-Process 分流的 stdout/stderr 两份里捞 OBJCACHE 读数 (C3 把它打到 stderr)。
+    $readOut = {
+        param($base)
+        $t = ''
+        foreach ($suf in @('_o.log', '_e.log')) {
+            $p = $base + $suf
+            if (Test-Path $p) { $one = Get-Content $p -Raw -ErrorAction SilentlyContinue; if ($one) { $t += $one } }
+        }
+        return [regex]::Match($t, 'OBJCACHE rtl=(\d+)/(\d+) user=(\d+)/(\d+)')
+    }
+    $ladSaved = $env:LOCALAPPDATA
+    $env:LOCALAPPDATA = $sandbox   # Start-Process 子进程继承父 env ⇒ 两笔写同一 store
+    try {
+        $argA = '"' + $Source + '" --output-dir "' + $dirA + '" --incremental'
+        $argB = '"' + $Source + '" --output-dir "' + $dirB + '" --incremental'
+        $argW = '"' + $Source + '" --output-dir "' + $dirW + '" --incremental'
+        $pa = Start-Process -FilePath $C3 -ArgumentList $argA -NoNewWindow -PassThru -RedirectStandardOutput ($dirA + '_o.log') -RedirectStandardError ($dirA + '_e.log')
+        $pb = Start-Process -FilePath $C3 -ArgumentList $argB -NoNewWindow -PassThru -RedirectStandardOutput ($dirB + '_o.log') -RedirectStandardError ($dirB + '_e.log')
+        $pa.WaitForExit(); $pb.WaitForExit()
+        if ($pa.ExitCode -ne 0) { $reasons += ("A rc=" + $pa.ExitCode) }
+        if ($pb.ExitCode -ne 0) { $reasons += ("B rc=" + $pb.ExitCode) }
+        $exeA = Join-Path $dirA ($stem + '.exe')
+        $exeB = Join-Path $dirB ($stem + '.exe')
+        if (-not (Test-Path $exeA)) { $reasons += 'A 无 exe' }
+        if (-not (Test-Path $exeB)) { $reasons += 'B 无 exe' }
+        $store = Join-Path (Join-Path $sandbox 'C3') 'objcache'
+        if (-not (Test-Path $store)) {
+            $reasons += 'store 不存在 (没走增量路?)'
+        } else {
+            $objs = @(Get-ChildItem $store -Filter *.obj -ErrorAction SilentlyContinue)
+            if ($objs.Count -eq 0) { $reasons += 'store 空 (没走增量?)' }
+            $bad = @($objs | Where-Object { $_.Length -eq 0 })
+            if ($bad.Count -gt 0) { $reasons += ("零字节/半写 obj " + $bad.Count + " 个") }
+        }
+        $outA = ''; $outB = ''
+        if (Test-Path $exeA) { $r = Invoke-TestExe -ExePath $exeA -WorkDir $dirA -Name ($Name + 'A'); if (-not $r.Ok) { $reasons += ('A 跑失败 ' + $r.Detail) } else { $outA = ($r.Output -join "`n") } }
+        if (Test-Path $exeB) { $r = Invoke-TestExe -ExePath $exeB -WorkDir $dirB -Name ($Name + 'B'); if (-not $r.Ok) { $reasons += ('B 跑失败 ' + $r.Detail) } else { $outB = ($r.Output -join "`n") } }
+        if (($outA -ne '') -and ($outA -ne $outB)) { $reasons += '两笔并发产物输出不一致 (竞争改了产物)' }
+        $pw = Start-Process -FilePath $C3 -ArgumentList $argW -NoNewWindow -PassThru -RedirectStandardOutput ($dirW + '_o.log') -RedirectStandardError ($dirW + '_e.log')
+        $pw.WaitForExit()
+        if ($pw.ExitCode -ne 0) { $reasons += ("warm rc=" + $pw.ExitCode) }
+        $mw = & $readOut $dirW
+        if (-not $mw.Success) { $reasons += 'warm 没读到 OBJCACHE 读数' }
+        else {
+            $rh = [int]$mw.Groups[1].Value; $rt = [int]$mw.Groups[2].Value
+            if ($rt -le 0) { $reasons += 'warm RTL 读数异常 (分母 0)' }
+            elseif ($rh -ne $rt) { $reasons += ("warm RTL 没全命中 " + $rh + '/' + $rt + ' (竞争后 store 不完整?)') }
+        }
+        $exeW = Join-Path $dirW ($stem + '.exe')
+        if (-not (Test-Path $exeW)) { $reasons += 'warm 无 exe' }
+        else { $r = Invoke-TestExe -ExePath $exeW -WorkDir $dirW -Name ($Name + 'W'); if (-not $r.Ok) { $reasons += ('warm 跑失败 ' + $r.Detail) } elseif (($outA -ne '') -and (($r.Output -join "`n") -ne $outA)) { $reasons += 'warm 产物输出与并发臂不一致' } }
+    } finally {
+        $env:LOCALAPPDATA = $ladSaved
+    }
+    if ($reasons.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host ("FAIL: " + ($reasons -join ' | ')) -ForegroundColor Red
+    }
+}
+
+# ai/030 §九 背手: 编译器身份进 objcache 键 —— 换了编译器 (这里用 env 注入模拟"换编译器")
+# 必须让整 store 整体失效; 用同一注入值复编再全命中; 切回默认 exe-hash 身份后, 之前那两格
+# 仍原样命中 (证明两套身份各占独立格、互不污染)。若有人把 compId 从键里删了 → 注入臂会误命中
+# → 本用例红。这是把 --incremental 默认开"改编译器绝不复用旧 obj"的那条承诺钉进回归。
+function Test-ObjCacheCompilerId {
+    param([string]$Name, [string]$Source)
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [OBJCACHE-CID] $Name ... "
+    $reasons = @()
+    $sandbox = Join-Path $OutDir ("{0}_store" -f $Name)
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox }
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    $ladSaved = $env:LOCALAPPDATA
+    $hadCid = Test-Path Env:\C3_OBJCACHE_COMPILER_ID
+    $cidSaved = $env:C3_OBJCACHE_COMPILER_ID
+    $env:LOCALAPPDATA = $sandbox
+    $rtl = @('', '', '', '', '')
+    try {
+        for ($i = 0; $i -lt 5; $i++) {
+            if ($i -eq 2 -or $i -eq 3) { $env:C3_OBJCACHE_COMPILER_ID = 'CID-TEST-B' }
+            else { Remove-Item Env:\C3_OBJCACHE_COMPILER_ID -ErrorAction SilentlyContinue }
+            $dir = Join-Path $OutDir ("{0}_{1}" -f $Name, $i)
+            if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $log = (& $C3 $Source '--output-dir' $dir '--incremental' 2>&1) | Out-String
+            if ($LASTEXITCODE -ne 0) { $reasons += ("build{0} rc={1}" -f $i, $LASTEXITCODE); continue }
+            $m = [regex]::Match($log, 'OBJCACHE rtl=(\d+)/(\d+)')
+            if (-not $m.Success) { $reasons += ("build{0} 没读到 OBJCACHE 读数" -f $i); continue }
+            $rtl[$i] = @([int]$m.Groups[1].Value, [int]$m.Groups[2].Value)
+            if (-not (Test-Path (Join-Path $dir ($Name + '.exe')))) {
+                if (-not (Test-Path (Join-Path $dir 'hello.exe'))) { $reasons += ("build{0} 无 exe" -f $i) }
+            }
+        }
+    } finally {
+        $env:LOCALAPPDATA = $ladSaved
+        if ($hadCid) { $env:C3_OBJCACHE_COMPILER_ID = $cidSaved } else { Remove-Item Env:\C3_OBJCACHE_COMPILER_ID -ErrorAction SilentlyContinue }
+    }
+    if ($reasons.Count -eq 0) {
+        if ($rtl[0].Count -ne 2 -or $rtl[1].Count -ne 2 -or $rtl[2].Count -ne 2) { $reasons += '读数缺臂' }
+        else {
+            $n = $rtl[1][1]
+            if ($n -le 0) { $reasons += 'RTL 总数异常 (分母 0)' }
+            elseif ($rtl[0][0] -ne 0) { $reasons += ("默认身份空 store 首编竟命中 {0}/{1}" -f $rtl[0][0], $rtl[0][1]) }
+            elseif ($rtl[1][0] -ne $n) { $reasons += ("默认身份第二次没全命中 {0}/{1}" -f $rtl[1][0], $rtl[1][1]) }
+            elseif ($rtl[2][0] -ne 0) { $reasons += ("换编译器身份后竟仍命中 {0}/{1} —— compId 没进键? 背手失效!" -f $rtl[2][0], $rtl[2][1]) }
+            elseif ($rtl[3][0] -ne $n) { $reasons += ("新身份第二次没全命中 {0}/{1}" -f $rtl[3][0], $rtl[3][1]) }
+            elseif ($rtl[4][0] -ne $n) { $reasons += ("切回默认身份后原格没复原命中 {0}/{1}" -f $rtl[4][0], $rtl[4][1]) }
+        }
+    }
+    if ($reasons.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host ("FAIL: " + ($reasons -join ' | ')) -ForegroundColor Red
+        if ($Verbose) { Write-Host ("  rtl=" + (($rtl | ForEach-Object { $_ -join '/' }) -join ' ')) }
+    }
+}
+
 function Test-VbpFail {
     param([string]$Name, [string]$VbpFile, [string]$Needle)
     $script:total++
@@ -5023,8 +5496,143 @@ if ($Category -in @("all", "run", "bas")) {
 
     Add-BasTest "hello" "$Tests\hello.bas"
     Add-BasTest "test_m5" "$Tests\test_m5.bas"
+    # b667: 未初始化数组装箱成 ByRef Variant 后仍可被 VB_Hacks.IsArrayInitialized 探测
+    # (parray 非空且首 4 字节为 0; 回写后数组仍可 ReDim)。PD x86 启动崩溃的真机复现。
+    Add-BasTest "test_uninit_arr_variant" "$Tests\b667_uninit_arr_variant\ModBox.bas" @("init=False", "ub=1 v0=5", "init2=True")
+# b675: **类字段数组**作 ByRef Variant 实参 (PhotoDemon pdDIB.m_SuspensionBuffer 那一形)。
+# 修前 Fix 113j 按元素档装箱 ⇒ `.lVal=(int32_t)(me->m_Buf)`; x86 上 parray 槽 = 被截断的
+# 字段指针, 字段为 NULL 时就是 0 ⇒ 被调方 GetMem4(0) 直接 AV (PD 启动崩)。
+$b675Needles = @("init=False", "ub=1 v0=5", "init2=True", "B675-DONE")
+Test-Vbp 'b675_clsfield_arr_variant' "$Tests\b675_clsfield_arr_variant\b675.vbp" $b675Needles
+Test-Vbp 'b675_clsfield_arr_variant_x86' "$Tests\b675_clsfield_arr_variant\b675.vbp" $b675Needles -Arch "x86"
+# b676: 内置函数**中间省略实参**按 VB6 缺省档补 (PD pdXML.WriteBlankLine 那一形:
+# `InStrRev(s, tag, , vbBinaryCompare)` 省略 Start = -1, 不是 0; 修前启动期报 #5)。
+$b676Needles = @("I1=4", "I2=2", "S1=2", "B676-DONE")
+Test-Vbp 'b676_omitted_middle_arg' "$Tests\b676_omitted_middle_arg\b676.vbp" $b676Needles
+Test-Vbp 'b676_omitted_middle_arg_x86' "$Tests\b676_omitted_middle_arg\b676.vbp" $b676Needles -Arch "x86"
+# b677: 数组实参交给 `ByRef … As Variant` 形参时装箱成真数组变体 (PD 启动崩同形:
+# fileBytes() -> UTF8FromStrPtr(ByRef dstUtf8() As Byte) -> IsArrayInitialized(dstUtf8))。
+# 读数与真机 VB6 逐字相同 (EMPTYARR:9 / ARR:n/0)。
+$b677Needles = @("PARAM-UNALLOC=EMPTYARR:9", "PARAM-ALLOC=ARR:4/0", "PARAM-WRITEBACK-UB=4",
+                 "LOCAL-UNALLOC=EMPTYARR:9", "LOCAL-ALLOC=ARR:2/0",
+                 "MOD-UNALLOC=EMPTYARR:9", "MOD-ALLOC=ARR:6/0", "B677-DONE")
+Test-Vbp 'b677_variant_arr_param_arg' "$Tests\b677_variant_arr_param_arg\b677.vbp" $b677Needles
+Test-Vbp 'b677_variant_arr_param_arg_x86' "$Tests\b677_variant_arr_param_arg\b677.vbp" $b677Needles -Arch "x86"
+# b679: 值语境里的 UC 公有零参 Function (PD Main.bas:553
+#   `FormMain.MainCanvas(0).GetZoomDropDownReference` → FormMain_Load #438 那一形)。
+# UC 方法桥以前只挂在 Call 站，GetProp 站只查 Property 表 ⇒ 取值语境一律 438。
+# 夹具必须先 Show：UC 宿主窗口没建出来时控件数组元素还是空槽 (那是另一档)。
+$b679Needles = @("B679-V=7", "B679-SELF-V=7", "B679-DONE")
+Test-Vbp 'b679_uc_value_fn' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles
+Test-Vbp 'b679_uc_value_fn_x86' "$Tests\b679_uc_value_fn\b679.vbp" $b679Needles -Arch "x86"
+# b680: 工程内 UC 的**叶子名**撞上第三方控件子串 (PhotoDemon `pdCanvas.ctl:188`
+#   `Begin PhotoDemon.pdStatusBar StatusBar` ← "statusbar" 命中原生 StatusBar 分类)。
+# 旧行为: 既不走「Unknown + 带点」的工程 UC 创建分支, 也没有原生分支认领 ⇒
+#   子控件整条创建语句不发, `vb6_hwnd_Bar1` 恒 NULL ⇒ pdCanvas 读 StatusBar 那一句 438。
+$b680Needles = @("B680-CHILD=7", "B680-DONE")
+Test-Vbp 'b680_uc_child_name_collision' "$Tests\b680_uc_child_name_collision\b680.vbp" $b680Needles
+Test-Vbp 'b680_uc_child_name_collision_x86' "$Tests\b680_uc_child_name_collision\b680.vbp" $b680Needles -Arch "x86"
+# b681: `.ctl` 设计面上的工程内 UC 子控件**赋值给类槽** (PhotoDemon `pdStatusBar.ctl:372`
+#   `Set GetZoomDropDownReference = cmbZoom`)。旧行为: `.ctl` 那条路 (emitDesignerControlDecls)
+#   不登 knownUserControlCtrlVars_ ⇒ 发成 `UnboxVb6Instance(vb6_hwnd_cmbZoom)`,
+#   把 HWND 当实例交给 AddRef ⇒ 运行期 0xC0000005。
+$b681Needles = @("B681=7", "B681-DONE")
+Test-Vbp 'b681_uc_child_ref_return' "$Tests\b681_uc_child_ref_return\b681.vbp" $b681Needles
+Test-Vbp 'b681_uc_child_ref_return_x86' "$Tests\b681_uc_child_ref_return\b681.vbp" $b681Needles -Arch "x86"
+# b682: 不存在的 Declare 库 + `As <UDT>` 返回 —— 首次调用 LoadLibrary 失败必须是
+#   运行期 48（VB6 口径），不是把 NULL 当函数指针调。
+$b682Needles = @("B682-A err=48", "B682-DONE")
+Test-Vbp 'b682_missing_dll_udt_return' "$Tests\b682_missing_dll_udt_return\b682.vbp" $b682Needles
+Test-Vbp 'b682_missing_dll_udt_return_x86' "$Tests\b682_missing_dll_udt_return\b682.vbp" $b682Needles -Arch "x86"
+# b683: 非 SDK DLL 的 `Declare ... As <UDT>` —— PhotoDemon Plugin_heif 那一形
+#   (`Declare Function PD_heif_init Lib "PDHelper_win32" () As heif_error`)。
+#   库不在时必须是 48 并被 `On Error GoTo` 接住（B683-INIT=0）。
+$b683Needles = @("B683-INIT=0", "B683-LIB=0", "B683-DONE")
+Test-Vbp 'b683_heif_like_init' "$Tests\b683_heif_like_init\b683.vbp" $b683Needles
+Test-Vbp 'b683_heif_like_init_x86' "$Tests\b683_heif_like_init\b683.vbp" $b683Needles -Arch "x86"
+# b684: 设计期属性包重放的 `Property Let Caption(ByRef s As String)`（PhotoDemon
+#   pdTitle.ctl:138 那一形）—— 旧发 `(&(BSTR){vb6_ComCall(...)})` 把堆 VARIANT
+#   当 BSTR 交给被调方，`InStr` 里 SysStringLen 读出天文数字后 memcmp 走到未映射页。
+$b684Needles = @("B684-RP=Title &A", "B684-AMP=7", "B684-DONE")
+Test-Vbp 'b684_uc_propbag_caption' "$Tests\b684_uc_propbag_caption\b684.vbp" $b684Needles
+Test-Vbp 'b684_uc_propbag_caption_x86' "$Tests\b684_uc_propbag_caption\b684.vbp" $b684Needles -Arch "x86"
+# b686: `TypeOf <窗体> Is Form`（PhotoDemon VB_Hacks.bas:238 那一形）—— 旧版 vb6_TypeOf
+#   只认 StdPicture，真窗体也答 0，于是 InControlArray 走进 else 分支、对窗体调用
+#   `IsChildInControlArray` ⇒ 438，FormMain_Load 中止（smoke 47814710509）后连锁 AV。
+#   判据走 If 分支，不依赖 CStr(Boolean) 的文本形态。
+$b686Needles = @("B686-SELF=1", "B686-PARENT=1", "B686-PARENTNAME=X686Form", "B686-DONE")
+Test-Vbp 'b686_typeof_form' "$Tests\b686_typeof_form\b686.vbp" $b686Needles
+Test-Vbp 'b686_typeof_form_x86' "$Tests\b686_typeof_form\b686.vbp" $b686Needles -Arch "x86"
+# b687: `Form.Controls(name)`（PhotoDemon VB_Hacks.bas:239 的 `Controls(Ctl.Name) Is Ctl`）——
+#   改前宿主模型不认这个名字，答 438，FormMain_Load 中止（smoke 47828248676）。
+#   修后: 非数组 UC / 普通控件都答 False（与 VB6 实测一致）。
+$b687Needles = @("B687-UC=False", "B687-FORM=False", "B687-DONE")
+Test-Vbp 'b687_uc_controls_lookup' "$Tests\b687_uc_controls_lookup\b687.vbp" $b687Needles
+Test-Vbp 'b687_uc_controls_lookup_x86' "$Tests\b687_uc_controls_lookup\b687.vbp" $b687Needles -Arch "x86"
+# b688: `App.LogMode` —— VB6/MSDN 口径: IDE 里恒为 0, 独立 EXE 交回工程属性那一档 (默认 1)。
+#   本仓此前硬编码 0 ⇒ PhotoDemon 的 `OS.IsProgramCompiled() = (App.LogMode = 1)` 恒 False,
+#   Form_Resize 走进 `Message "Window size: ..."` 的 IDE-only 分支 (冒烟崩点)。
+$b688Needles = @("B688-LOGMODE=1", "B688-COMPILED=1", "B688-NONZERO=1", "B688-DONE")
+Test-Vbp 'b688_app_logmode' "$Tests\b688_app_logmode\b688.vbp" $b688Needles
+Test-Vbp 'b688_app_logmode_x86' "$Tests\b688_app_logmode\b688.vbp" $b688Needles -Arch "x86"
+# b690: .frm `Implements I` + `Me` 作 `As I` 实参 —— 窗体不是类实例, Me 的默认发码是
+#   窗体 HWND; 对窗体 Implements 的接口必须换成静态薄接口单例 (PD Startup_Splash.frm:267
+#   `VBHacks.StartSubclassing Me.hWnd, Me` 的形状, 旧码在回调里读 hWnd 当 vtable → AV)。
+$b690Needles = @("B690-CALL=737", "B690-SETSUB=1", "B690-SUBCLASS=737", "B690-REMOVED", "B690-DONE")
+Test-Vbp 'b690_form_implements' "$Tests\b690_form_implements\b690.vbp" $b690Needles
+Test-Vbp 'b690_form_implements_x86' "$Tests\b690_form_implements\b690.vbp" $b690Needles -Arch "x86"
+# b691: 手工 SAFEARRAY 别名 (PD Strings.bas:1130-1150 / VB_Hacks.bas / pdDIB.cls 的
+#   `PutMem4 VarPtrArray(a()), VarPtr(sa)` 惯用法)。那个 SafeArray1D UDT 只有 OLE 前缀,
+#   没有 C3 描述符 offset 24/28 的 uBound/isDynamic 扩展槽 —— 越界检查若读 uBound 会读到
+#   隔壁栈垃圾 (PD 冒烟实测 ub=1), 把合法下标 2 误判成错误 9。判据: 元素值 + 真越界仍报 9。
+$b691Needles = @("B691-E0=65", "B691-E2=67", "B691-E8=73", "B691-UB=8", "B691-LB=0", "B691-LOOP=1", "B691-OOB=9", "B691-DONE")
+Test-Vbp 'b691_fake_safearray' "$Tests\b691_fake_safearray\b691.vbp" $b691Needles
+Test-Vbp 'b691_fake_safearray_x86' "$Tests\b691_fake_safearray\b691.vbp" $b691Needles -Arch "x86"
+# b692: UDT 动态数组成员、元素是工程类 (PD pdSpriteSheet.cls 的 imgSpriteSheets() As pdDIB)。
+#   语义层把跨模块 `As <类>` 落成 Variant+typeRefName, 而 ReDim 侧答 Object ⇒ 分配成
+#   指针数组、访问却按 16 字节 Variant 写 (堆越界); 且元素读永远绕过类 ⇒ 接收者晚绑定,
+#   Friend 成员 438 (PD 的 CreateFromExistingDIB)。判据: With 链与非 With 链都早绑定。
+$b692Needles = @("B692-SET=41", "B692-DONE")
+Test-Vbp 'b692_udt_dynarray_class_elem' "$Tests\b692_udt_dynarray_class_elem\b692.vbp" $b692Needles
+Test-Vbp 'b692_udt_dynarray_class_elem_x86' "$Tests\b692_udt_dynarray_class_elem\b692.vbp" $b692Needles -Arch "x86"
+# b693: §11.255 Null 守卫的「槽」收集范围 —— Declare 的 ByRef 出参不算比较操作数。
+#   PD Strings.bas:291 `b = (CryptStringToBinary(..., 0&, dwActualUsed) <> 0)`:
+#   旧发码把 `&dwActualUsed`(int32_t*) 当 vb6_VARIANT* 交给 vb6_VCmpNullV, 而
+#   CryptStringToBinaryW 把 pdwFlags 写成 1 (= vb6_vtNull) ⇒ 比较折成 Null ⇒
+#   Boolean 目标走 vb6_Bool_AssignFromVariant 报 94 (PD 冒烟 EXIT_CODE=94 根因)。
+#   判据: 修后 Declare 比较 ERR=0; 真 Null 传播 (变量 / Trim$(Null)) 仍是 94 且目标不动。
+$b693Needles = @(
+    "B693-RC=True ERR=0",
+    "B693-NULLCMP=True ERR=94",
+    "B693-NULLTRIM=True ERR=94",
+    "B693-DONE")
+Test-Vbp 'b693_declare_byref_null_guard' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles
+Test-Vbp 'b693_declare_byref_null_guard_x86' "$Tests\b693_declare_byref_null_guard\b693.vbp" $b693Needles -Arch "x86"
+# b694: GetWindow(Forms(0).hWnd, GW_OWNER) 要按 VB6 口径回答隐藏 ThunderMain (API-only 补答,
+#   不真设 owner —— 真 owner 会让 .NET Process.MainWindowHandle 认不出主窗口)。
+#   pdTimer 用 SetTimer(ThunderMainHwnd, ObjPtr(Me), …): hWnd=0 时走线程计时器, Windows
+#   换发自己的小 ID, TIMERPROC 把那个整数当对象指针解 ⇒ 0xC0000005 read 0x7FE8。
+#   判据: OWNER=OK / ID=ObjPtr / 3 个 tick / DONE; 无补答时 OWNER=BAD + TIMEOUT。
+$b694Needles = @(
+    "B694-OWNER=OK",
+    "B694-IDMATCH=True",
+    "B694-TICK=3",
+    "B694-DONE")
+Test-Vbp 'b694_timer_objptr' "$Tests\b694_timer_objptr\b694.vbp" $b694Needles
+Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needles -Arch "x86"
     Add-BasTest "test_rtl" "$Tests\test_rtl.bas"
     Add-BasTest "test_array" "$Tests\test_array.bas" @("wa-clone=22", "wa-ub=3", "wa-str=65", "wa-rt=65", "=== Array Tests PASSED ===")
+    # 账: 数组名顶掉同名内置函数 (VB6 真机口径)。`Dim rnd() As Single` 所在的**过程**里
+    # `rnd` 全部归数组; 把整枚数组交给 Debug.Print 是运行期 13 (整句中止), 不是把载体
+    # 指针按元素档打印 (修前 C2440 / 指针当 BSTR 读); 别的过程里的 `rnd` 仍走内置 Rnd。
+    # 判据: bounds=1 / sum=5.2 (元素与上下界) + after err=13 (13 号且语句后能继续) +
+    # builtin-inrange=True (遮蔽只在本过程) + 末尾 DONE 行。
+    Add-BasTest "test_rnd_shadow" "$Tests\test_rnd_shadow.bas" @(
+        "bounds=1",
+        "sum=5.2",
+        "after err=13",
+        "builtin-inrange=True",
+        "=== Rnd Shadow Tests PASSED ===")
     # 第一百一十二刀 (§11.94): 模块级 UDT 初始化 —— 零初始化语义（Variant=Empty / String="" /
     # Long=0、嵌套同形）与模块级槽的 438 守卫（UDTMOD-6 与真机 probe111 Q2 逐字一致）。
     Add-BasTest "test_udtmod" "$Tests\test_udtmod.bas" @(
@@ -7096,6 +7704,37 @@ if ($Category -in @("all", "run", "bas")) {
     Add-BasTest "test_round_banker" "$Tests\test_round_banker.bas" $b431bNeedles
     Add-BasTest "test_round_banker_x86" "$Tests\test_round_banker.bas" $b431bNeedles -Arch "x86"
 
+    # b723 (账 §56.71 续): 错误栈错位一格 => 死帧 longjmp (STATUS_LONGJUMP 0x80000026
+    # => 0xC000041D, PD 实测崩在 ShowDialog 返回路径上)。四层:
+    #   Main(On Error) -> Level1(On Error) -> Level2(On Error GoTo 0) -> Level3(Err.Raise 5)
+    # Level2 的 `On Error GoTo 0` 关掉自己的处理器 => 错误往外传给 Level1 (真机口径:
+    # Level1 接住 => B723-MID=5)。longjmp 跨过 Level2 的栈帧 => Level2 在错误栈里压过
+    # 的那一格没人弹 => Level1 退出时弹错一格 => 全局帧指针停在 Level1 自己那枚**已失效**
+    # 的 vb6_error_jmp_ptr 上 => 回到 Main 再报一次错就 longjmp 进死帧 => 进程硬崩。
+    # 修复后: 这一跳之前先把「被跨过的那一格」弹掉 => Main 的处理器正常接住
+    # (B723-MAIN=7 + B723-DONE=1)。两台各钉一头 (x64 默认 + x86)。
+    $b723Needles = @("B723-A=start", "B723-MID=5", "B723-B=level1-returned",
+                     "B723-MAIN=7", "B723-DONE=1")
+    Add-BasTest "b723_errframe_skip" "$Tests\b723_errframe_skip.bas" $b723Needles
+    Add-BasTest "b723_errframe_skip_x86" "$Tests\b723_errframe_skip.bas" $b723Needles -Arch "x86"
+
+    # b725 (b723 续): 跨**两格**的错误栈 => 死帧留下 (b723 那刀的弹格判据
+    # 只弹得掉一格)。五层:
+    #   Main(On Error) -> Level1(On Error) -> Level2(On Error GoTo 0)
+    #     -> Level3(On Error GoTo 0) -> Level4(Err.Raise 5)
+    # Level2 与 Level3 都关掉自己的处理器 => 错误往外传到 Level1 (真机口径:
+    # Level1 接住 => B725-MID=5)。这一跳 longjmp 跨过**两个**装了帧的过程 =>
+    # 错误栈里那两格没人弹 => b723 的判据(栈顶那格 == 落点)只弹得掉一格 =>
+    # 另一格留在栈顶 => Level1 退出时弹错格 => 全局帧指针停在 Level1 自己那枚
+    # **已失效**的 vb6_error_jmp_ptr 上 => 回到 Main 再报一次错就 longjmp 进死帧
+    # => 进程硬崩 (STATUS_LONGJUMP 0x80000026 => 0xC000041D)。
+    # 修复后: 被跨过的那些格一次弹干净 => Level1 退出弹的是自己那一格 =>
+    # Main 的处理器正常接住 (B725-MAIN=7 + B725-DONE=1)。两台各钉一头。
+    $b725Needles = @("B725-A=start", "B725-MID=5", "B725-B=level1-returned",
+                     "B725-MAIN=7", "B725-DONE=1")
+    Add-BasTest "b725_errframe_skip2" "$Tests\b725_errframe_skip2.bas" $b725Needles
+    Add-BasTest "b725_errframe_skip2_x86" "$Tests\b725_errframe_skip2.bas" $b725Needles -Arch "x86"
+
     # ---- 注册表自检 (2026-09-30, 门 #233 的教训) --------------------------------
     # 为什么单开一道: `test_variant_boxing` 那条注册里 `\t` 被写成了**真 TAB**
     # (`"$Tests<TAB>est_variant_boxing.bas"`), PowerShell 把它原样传给了 C3 ⇒ 门里读到
@@ -7406,6 +8045,803 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b619_variant_recv_com' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles
     Test-Vbp 'b619_variant_recv_com_x86' "$Tests\b619_variant_recv_com\B619.vbp" $b619Needles -Arch "x86"
 
+    # 第377格: 类模块的 `Public <名> As New <类>` 字段与标准模块的 `Public <名>`
+    # 全局变量**撞名**时, 裸名必须解析到标准模块那一枚 (类字段在别的模块里不是全局名)。
+    # 修前: 跨模块注入表按裸名去重、类字段版可能当上代表 ⇒ 消费模块发裸名却无人
+    # 声明, 定义方 .h 又被 include 瘦身裁掉 ⇒ C2065 (VBMAN 实测 200 条)。
+    # 两侧都读: 标准模块直接读 (A1/A3) 与类模块成员函数读 (A2/A4);
+    # B620Other.cls 的同名字段只用来制造撞名, 不参与运行期断言。
+    $b620Needles = @("C3ProbeB620-A1=7", "C3ProbeB620-A2=7",
+                     "C3ProbeB620-A3=9", "C3ProbeB620-A4=9", "C3ProbeB620-DONE")
+    Test-Vbp 'b620_clsfield_shadow' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles
+    Test-Vbp 'b620_clsfield_shadow_x86' "$Tests\b620_clsfield_shadow\B620.vbp" $b620Needles -Arch "x86"
+
+    # 第378格: 定型主语上的 `Case IIf(...)`。IIf 两支档不一致 (Long 常量 vs Integer
+    # 字面量) 时发的是变体箱 vb6_IIfVariant —— 修前直接与 int32_t 主语 `==`,
+    # `error C2088: “==”: 对于 struct 非法` (VBMAN 实测 14 条)。
+    # 针脚 = 真 VB6 /run 读数: hit / miss / hit / ge / out。
+    $b621Needles = @("C3ProbeB621-A1=hit", "C3ProbeB621-A2=miss", "C3ProbeB621-A3=hit",
+                      "C3ProbeB621-A4=ge", "C3ProbeB621-A5=out")
+    Test-Vbp 'b621_select_iif' "$Tests\b621_select_iif\B621.vbp" $b621Needles
+    Test-Vbp 'b621_select_iif_x86' "$Tests\b621_select_iif\B621.vbp" $b621Needles -Arch "x86"
+
+    # 第379格: **双重解包**。右侧已是具体 C 档 (`vb6_ComCallInt` → int32_t,
+    # `vb6_ComCallByteArray` → SafeArray1D*) 时，再套 `vb6_VariantToX(...)` 就是 C2440
+    # (VBMAN 实测 16 条)。A1/A2 是真机可跑的两形; `CompileProbe379` 只编不跑，
+    # 守晚绑定的 ComCallByteArray/ComCallInt 形 (运行期还卡在 dispatch 的数组返回编组)。
+    $b622Needles = @("C3ProbeB622-A1=42", "C3ProbeB622-A2=3,4", "C3ProbeB622-DONE")
+    Test-Vbp 'b622_variant_unwrap' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles
+    Test-Vbp 'b622_variant_unwrap_x86' "$Tests\b622_variant_unwrap\B622.vbp" $b622Needles -Arch "x86"
+
+    # 第380格: String 数组元素收到**晚绑定读交回的 BSTR**。读口已按目标档发成
+    # `vb6_ComCallBSTR(...)` (返回 wchar_t*、Unpack 现造、所有权在调用方)，
+    # 而「右值可能是 Null」那道闸把它当整只 Variant 交给 `vb6_BSTR_AssignFromVariant`
+    # —— 那枚形参要 vb6_VARIANT ⇒ C2440 (VBMAN cCollection 实测 4 条)。
+    # 读口既然已经交回 BSTR, 写侧就只该是 AssignMove。
+    # A1 = 类字段 `m_Keys As New Collection` 逐项读进 String 数组再拼回。
+    $b623Needles = @("C3ProbeB623-A1=alpha|beta", "C3ProbeB623-DONE")
+    Test-Vbp 'b623_bstr_slot_latecom' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles
+    Test-Vbp 'b623_bstr_slot_latecom_x86' "$Tests\b623_bstr_slot_latecom\B623.vbp" $b623Needles -Arch "x86"
+
+    # 第381格: 嵌套 UDT 字段名与工程级类变量**撞名**。`o.Data.v` 的尾名 "data" 被
+    # 尾部标识符回退认成 `Public Data As Collection` 那枚类变量 ⇒ 字段发成
+    # `o.Data->v` (左操作数是 struct) = C2232 (VBMAN cZipArchive 实测 19 条)。
+    # 接收者是 UDT 值时不做尾名回退。两针各自读一侧: A1 走 UDT 字段, A2 走同名类变量。
+    $b624Needles = @("C3ProbeB624-A1=47", "C3ProbeB624-A2=1", "C3ProbeB624-DONE")
+    Test-Vbp 'b624_udt_field_namelash' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles
+    Test-Vbp 'b624_udt_field_namelash_x86' "$Tests\b624_udt_field_namelash\B624.vbp" $b624Needles -Arch "x86"
+
+    # 第382格: **Variant 载体**上的一族晚绑定形状（VBMAN ActiveX DLL 实测 C2172 ×15）。
+    #   A1 `bag(1).Remove 7`：默认成员交回 Variant 的**方法调用** —— 以前拆成
+    #      「读属性 Remove + 默认成员 Item 索引」，既 C2172 又跑成另一种调用。
+    #   A2 `For Each k In bag(1).Keys`：晚绑定读交回的变体数组 —— 以前把整只
+    #      vb6_VARIANT 递给 vb6_ForEach_Init（实参不是指针），正确出口是循环作用域
+    #      临时量 + vb6_ForEach_InitVariant。
+    #   A3/A4：对象位收到一枚 Variant 值（以前 vb6_ComPackObject 收整只 VARIANT）。
+    # 三针读数都与本机真 VB6（VB6Mini /make 出的 exe）逐字相同。
+    $b625Needles = @("C3ProbeB625-A1=alpha|7", "C3ProbeB625-A2=[alpha|7][k2]",
+        "C3ProbeB625-A3=alpha|7", "C3ProbeB625-A4=True", "C3ProbeB625-DONE")
+    Test-Vbp 'b625_variant_carrier_call' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles
+    Test-Vbp 'b625_variant_carrier_call_x86' "$Tests\b625_variant_carrier_call\B625.vbp" $b625Needles -Arch "x86"
+
+    # ai/074 (第383格, VBMAN ActiveX DLL): Set 语句目标的三种非左值形态 + 类字段 As New
+    # + 与类成员同名的标准模块过程被限定调用。真机读数 (.temp\b626vb6, VB6Mini /run):
+    #   2 / common-given / common-missing / 1 / 2 / 1/1 / DONE —— C3 x64/x86 逐字相同。
+    # ① `Set bag(k) = Nothing` 目标文本是 `vb6_<cls>_prop_get_<P>(...)` → 改写
+    #    prop_set_(..., NULL)（Pattern C/D2），Sets 从 1 涨到 2。
+    # ② 晚绑定成员当左值 `Set d.Item("k") = d` 目标是
+    #    `vb6_VariantFromComResult(vb6_ComCall(...))` → 剥壳后落 ComSetPropArg。
+    # ③ 类模块字段 `Private m_Col As New Collection` 不进模块初始化函数（那里没有 me）。
+    # ④ 类里同名 `Version` 不许顶掉 `B626Common.Version` 的形参表 —— Optional 的
+    #    `_has_HostApp` 尾标记要发；形参是对象时按 `HostApp Is Nothing` 判缺席。
+    $b626Needles = @("B626E=2", "B626C=common-given", "B626D=common-missing",
+        "B626A=1", "B626B=2", "B626F=1/1", "B626-DONE")
+    Test-Vbp 'b626_setnothing_qualopt' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles
+    Test-Vbp 'b626_setnothing_qualopt_x86' "$Tests\b626_setnothing_qualopt\B626.vbp" $b626Needles -Arch "x86"
+
+    # 第384格 (VBMAN ActiveX DLL): 四档「运行期才定形」的槽
+    # ① `v(i) = v(i + 1)` —— 运行期下标的 Variant 槽读转写 (vb6_VariantSlotIndexSet);
+    # ② `ReDim ba(0 To bound - 1)` —— 边界是 Variant 算术 (vb6_VarSubV 整只 VARIANT);
+    # ③ `For Each x In v` —— v 是裸 Variant 变量, 不是内建 Collection;
+    # ④ `got = o.ToArray` (工程类方法 `As Byte()`) —— 值已是 SafeArray1D*, 不再套
+    #    VariantToByteArray (类符号的 memberArrayReturnNames 认声明)。
+    # 真机读数 (.temp\b627ref, VB6Mini /run 写文件) 与 C3 x64/x86 逐字相同。
+    $b627Needles = @("B627A=20/30/30", "B627B=2/65", "B627C=3/66", "B627D=80",
+        "B627E=2/13", "B627-DONE")
+    Test-Vbp 'b627_slot_array_ops' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles
+    Test-Vbp 'b627_slot_array_ops_x86' "$Tests\b627_slot_array_ops\B627.vbp" $b627Needles -Arch "x86"
+
+    # 第385格 (VBMAN ActiveX DLL): `Set d.Item("k") = <工程类实例>` —— Pattern A 那一站
+    # 不管 Set/Let 都走 comPackExpr, Set 的对象值被发成 `vb6_ComPackValue(o)` (裸
+    # `vb6_cls_X*` 当 VT_DISPATCH 原样递出) ⇒ 对端 AddRef 时把结构体首字段当 vtable,
+    # 0xC0000005。改走 packArgValue 的**借用打包** (vb6_ComPackVB6InstanceBorrowed,
+    # 与 `d.Add "x", o` 同一条)。真机读数 (.temp\b628ref, VB6Mini /run 写文件) 与
+    # C3 x64/x86 逐字相同。
+    $b628Needles = @("B628A=alpha", "B628B=alpha", "B628C=alpha", "B628-DONE")
+    Test-Vbp 'b628_setitem_borrow' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles
+    Test-Vbp 'b628_setitem_borrow_x86' "$Tests\b628_setitem_borrow\B628.vbp" $b628Needles -Arch "x86"
+
+    # 第386格 (VBMAN ActiveX DLL): `Set d.Item("k") = New X` —— comPackExpr 已答出按类
+    # 生成的 `vb6_ComPack_X(实例)`（经 __comObj 包装 + 移交销毁权，返回值就是堆
+    # VARIANT*）；第385格的"Set 一律换 ComPackObject"把它当打包器名字再套一层，
+    # 把裸实例指针当 IDispatch 递出去 ⇒ 同一处 0xC0000005（探针 P2）。修法：
+    # `vb6_ComPack_<类>` 这一族原样直发。顺带钉住早期绑定 Dictionary 的 Item 写与
+    # 默认成员写 `d("k")`。真机读数 (.temp\b629ref) 与 C3 x64/x86 逐字相同。
+    $b629Needles = @("B629A=B", "B629B=A", "B629C=A", "B629D=A", "B629-DONE")
+    Test-Vbp 'b629_setitem_new_instance' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles
+    Test-Vbp 'b629_setitem_new_instance_x86' "$Tests\b629_setitem_new_instance\B629.vbp" $b629Needles -Arch "x86"
+
+    # 第387格 (VBMAN ActiveX DLL): `Set HostApp = App` 之后 `HostApp.Major` —— 裸 App 以前
+    # 发 `(void*)0`，变量拿到 Nothing，晚绑定读当场 91（VBMAN 的 Common.Version 就是这一形，
+    # tests\run_vbman_test.ps1 的宿主读到这里就整个进程退出）。修法：App 给真单例 IDispatch，
+    # 版本三档与信息串由入口点按 .vbp 播种（缺省 1.0.0 / 空串 ⇒ 存量产物零漂移）。
+    # 真机读数 (.temp\b630ref, VB6Mini /run 写文件) 与 C3 x64/x86 逐字相同。
+    $b630Needles = @("B630V=2.5.7", "B630CN=ACME", "B630TN=App", "B630ISN=False",
+        "B630OV=2.5.7", "B630OP=True", "B630PI=True", "B630-DONE")
+    Test-Vbp 'b630_app_object' "$Tests\b630_app_object\B630.vbp" $b630Needles
+    Test-Vbp 'b630_app_object_x86' "$Tests\b630_app_object\B630.vbp" $b630Needles -Arch "x86"
+
+    # 第388格: `App.PrevInstance` 是 **Boolean**（不是 int32）。修前拼串答 "0"、CStr 答 "-1"、
+    # TypeName 答 "Long"；且同一进程里第二次问会误答 True（同名互斥体已存在）⇒ 首实例上的
+    # B/C/D/E/F 全反。真机 (.temp\b631ref / .temp\q388) 与 C3 x64/x86 逐字相同。
+    $b631Needles = @("B631A=False", "B631B=False", "B631C=False", "B631D=0",
+        "B631E=False", "B631F=True", "B631G=Boolean", "B631H=False", "B631-DONE")
+    Test-Vbp 'b631_app_previnstance' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles
+    Test-Vbp 'b631_app_previnstance_x86' "$Tests\b631_app_previnstance\B631.vbp" $b631Needles -Arch "x86"
+
+    # 第389格: App 的版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**。
+    # 修前没登记它们的档 ⇒ TypeName 经 VariantFromValue(int32) 答 Long。
+    # 真机 (.temp\b632ref) 与 C3 x64/x86 逐字相同。
+    $b632Needles = @("B632A=Integer", "B632B=Integer", "B632C=Integer", "B632D=True",
+        "B632E=2", "B632F=2", "B632G=[5]", "B632H=8", "B632-DONE")
+    Test-Vbp 'b632_app_version_type' "$Tests\b632_app_version_type\B632.vbp" $b632Needles
+    Test-Vbp 'b632_app_version_type_x86' "$Tests\b632_app_version_type\B632.vbp" $b632Needles -Arch "x86"
+
+    # 第391格: 链式晚绑定 `o.Prop.Method(...)` —— 接收者 inline 是属性 GET 时,
+    # 返回值曾按对象出档 (vb6_ComCallObject) 而方法答 BSTR (C3_COM_TRACE: vt=8)
+    # ⇒ 解成 NULL ⇒ 静默空串。现在 String 上下文改按 VARIANT 收再转串。
+    $b633Needles = @("C633A=[x]", "C633C=[z]", "C633-DONE")
+    Test-Vbp 'b633_chain_late_str' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles
+    Test-Vbp 'b633_chain_late_str_x86' "$Tests\b633_chain_late_str\B633.vbp" $b633Needles -Arch "x86"
+$b634Needles = @("B634A=[True]","B634B=[True]","B634C=[True]","B634D=[len=0]","B634E=[True]","B634F=[True]","B634G=[False]","B634H=[True]","B634I=[True]","B634J=Yes","B634-DONE")
+Test-Vbp 'b634_byref_string_compare' "$Tests\b634_byref_string_compare\B634.vbp" $b634Needles
+Test-Vbp 'b634_byref_string_compare_x86' "$Tests\b634_byref_string_compare\B634.vbp" $b634Needles -Arch "x86"
+$b635Needles = @("B635A=[[x]]","B635B=[[y]]","B635C=[[z]]","B635D=[[w]]","B635E=[7]","B635F=[[v]]","B635-DONE")
+Test-Vbp 'b635_asnew_field_rvalue' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles
+Test-Vbp 'b635_asnew_field_rvalue_x86' "$Tests\b635_asnew_field_rvalue\B635.vbp" $b635Needles -Arch "x86"
+$b636Needles = @("B636A=[1]","B636B=[2]","B636C=[3]","B636D=[5]","B636E=[4]","B636F=[1]","B636G=[1]","B636H=[1]","B636-DONE")
+Test-Vbp 'b636_with_asnew_field' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles
+Test-Vbp 'b636_with_asnew_field_x86' "$Tests\b636_with_asnew_field\B636.vbp" $b636Needles -Arch "x86"
+
+$b638Needles = @("B638A=[11]","B638B=[22]","B638C=[44]","B638D=[33]","B638E=[55]","B638F=[0]","B638G=[66]","B638H=[0]","B638I=[1]","B638L=[1]","B638J=[99]","B638K=[1]","B638-DONE")
+Test-Vbp 'b638_with_receiver_asnew' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles
+Test-Vbp 'b638_with_receiver_asnew_x86' "$Tests\b638_with_receiver_asnew\B638.vbp" $b638Needles -Arch "x86"
+
+$b642Needles = @("b642:d=[42]","b642:j=[0]","b642:q=[1]","b642:vbcr=[a|b]")
+Test-Vbp 'b642_qualified_type_shadow' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles
+Test-Vbp 'b642_qualified_type_shadow_x86' "$Tests\b642_qualified_type_shadow\B642.vbp" $b642Needles -Arch "x86"
+
+$b643Needles = @("B643-1=True","B643-2=True","B643-3=True","B643-4=False","B643-5=False","B643-6=False","B643-7=False","B643-8=True","B643-9=False","B643-10=True","B643-11=False","B643-12=False","B643-13=True","B643-14=False","B643-DONE")
+Test-Vbp 'b643_variant_string_num_compare' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles
+Test-Vbp 'b643_variant_string_num_compare_x86' "$Tests\b643_variant_string_num_compare\B643.vbp" $b643Needles -Arch "x86"
+
+$b645Needles = @("B645-1=1","B645-2=Dictionary","B645-3=2","B645-4=1","B645-DONE")
+Test-Vbp 'b645_variant_member_chain' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles
+Test-Vbp 'b645_variant_member_chain_x86' "$Tests\b645_variant_member_chain\B645.vbp" $b645Needles -Arch "x86"
+
+# 裸控件 `List1.AddItem <Variant 值>`：默认成员返回 Variant 值，直接当 void* 喂给
+# vb6_AddItemAt 会 C2172（实参不是指针: 参数 2）。修前 json3/json5 两个 demo 就死在这。
+# 只做真编译（窗体 GUI 不跑产物）。
+Test-Compile 'b646_list_additem_variant' "$Tests\b646_list_additem_variant\B646.vbp"
+
+# 设计期控件没有可折默认属性时（ListView 等），裸标识符在值/实参位交的必须是控件
+# 对象本身；修前落到 Variable 分支发原名，生成 C 里就是裸 `ListView1` ⇒ C2065
+# （vbman-demo Csv\csv1 的 `ShowTo ListView1`）。只做编译（GUI 不跑）。
+Test-Compile 'b670_ctrl_no_default_prop' "$Tests\b670_ctrl_no_default_prop\B670.vbp"
+Test-Compile 'b671_vb_global_printer' "$Tests\b671_vb_global_printer\B671.vbp"
+
+# 链接期收口（PD x86 全量构建：LNK1104 lcms2.lib）：针对三方 DLL 的 Declare **从未被调用**，
+# 工程也必须链得出来 —— VB6 对 Declare 是首次调用才 LoadLibrary，声明本身无害。修前发码
+# 盲拼 `#pragma comment(lib, "zzNoSuchDll.lib")`，链接器在符号解析之前就停（x64/x86 均 LNK1104）。
+# 只做编译（不跑产物）。
+Test-Compile 'b672_decl_no_import_lib' "$Tests\b672_decl_no_import_lib\B672.vbp"
+Test-VbpBuild "b672_decl_no_import_lib_x86" "$Tests\b672_decl_no_import_lib\B672.vbp" -Arch "x86"
+
+# 链接期收口 B1（PD §56.65）：非 SDK 的 DLL 没有导入库，RTL 也没有它的转发桩 —— 由声明它的
+# 模块自己给 vb6_dy_<库名>_<导出名> 一份惰性转发的定义（首次调用才 LoadLibrary，与 VB6 同义）。
+# 钉四件事：调用通（绝对路径的 kernel32 拼不出可寻址的导入库）/ DLL 不存在时调用那一刻抛
+# 错误 48 / 同一导出在两个模块重复声明只发一份定义 / 模块限定名跨模块调用也链得上。
+# 修前：LNK2019 vb6_di_zzNoSuchFn。
+$b673Needles = @("T1>=0:True","SLEEP-OK","ERR=48","T2>=0:True","PUB>=0:True","B673-DONE")
+Test-Vbp 'b673_decl_dyn_thunk' "$Tests\b673_decl_dyn_thunk\B673.vbp" $b673Needles
+Test-Vbp 'b673_decl_dyn_thunk_x86' "$Tests\b673_decl_dyn_thunk\B673.vbp" $b673Needles -Arch "x86"
+
+# 链接期收口 B2（PD §56.65）：SDK 族的 Declare 靠 RTL 的转发桩 vb6_di_<名> 链接；PD x86 全量
+# 构建暴露 265 枚缺桩。生成器补三样：按家族补 SDK 头（tlhelp32 / icm / psapi / setupapi /
+# wininet / usp10）、unknown 族的 .lib 表、RTL 旗标下没有可用 SDK 声明的 API 改按名解析
+# （WIC 代理、被 _WIN32_IE=0x0600 挡掉的 shell API）。夹具每样各钉一枚并真调真验
+# （x64 上句柄/指针用 LongPtr 接）。修前：LNK2019 vb6_di_CreateToolhelp32Snapshot 等 31 枚。
+$b674Needles = @("SNAP:True","TEMP:True","ICM:True","PSAPI:True","SETUPDI:True","WININET:True","USP10=0","NORMALIZ=3","RTL=4","SHFOLDER:True","SHBYNAME:True","MENUBYCMD:A","MENUBYVAR:B","MENUBYPOS:B","OLE:True","OLEAUT:True","ADVAPI:True","NTOHL=67305985","B674-DONE")
+Test-Vbp 'b674_decl_sdk_stubs' "$Tests\b674_decl_sdk_stubs\B674.vbp" $b674Needles
+Test-Vbp 'b674_decl_sdk_stubs_x86' "$Tests\b674_decl_sdk_stubs\B674.vbp" $b674Needles -Arch "x86"
+
+# 链接期收口 C（PD §56.65）：事件处理器的拼写与控件名 / WithEvents 变量名大小写不同（VB6 不区分
+# 大小写）。处理器的定义按声明拼写发，控件 thunk / WithEvents 包装器此前拿「控件名 / 变量名 +
+# 事件名」重拼调用目标 ⇒ LNK2019（PD ×13：pdButton/pdListBox 的 Click ×4、m_lastUsedSettings ×9）。
+# 夹具两条路各钉一枚并真触发：工程内 UserControl（cmdOK ↔ CmdOK_Click）+ WithEvents
+# （m_src ↔ m_Src_Ev）。内置控件走 wndproc 那一路，本来就按声明拼写引用。
+# 修前：LNK2019 vb6_Form1_cmdOK_Click / vb6_Form1_m_src_Ev（x64/x86）。
+$b675Needles = @("WITHEV:EVT7","UCTHUNK:UCT5","B675-DONE")
+Test-Vbp 'b675_event_handler_case' "$Tests\b675_event_handler_case\B675.vbp" $b675Needles
+Test-Vbp 'b675_event_handler_case_x86' "$Tests\b675_event_handler_case\B675.vbp" $b675Needles -Arch "x86"
+
+# Format 首参若本身已是 Variant（vb6_Var*V 算术出口），不能再裹 vb6_VariantDouble
+# （double→Variant 的装箱器）—— 修前 vbzip 的 Format(vInfo(4)*100/…, "0.0") 是 C2440。
+$b667Needles = @("F1=[150.0]","F2=[0.375]","F3=[6]","F4=[75.0]","B667-DONE")
+Test-Vbp 'b667_format_variant_arg' "$Tests\b667_format_variant_arg\B667.vbp" $b667Needles
+Test-Vbp 'b667_format_variant_arg_x86' "$Tests\b667_format_variant_arg\B667.vbp" $b667Needles -Arch "x86"
+
+# VB6 `FileAttr(filenumber[, returntype])`：returntype 缺省 = 1（vbFileSystem）。
+# RTL 是 2 参固定签名，单参调用直发就是 cl C2198（修前 vbzip 死在这）。
+$b668Needles = @("FA1=[2]","FA2=[2]","B668-DONE")
+Test-Vbp 'b668_fileattr_default' "$Tests\b668_fileattr_default\B668.vbp" $b668Needles
+Test-Vbp 'b668_fileattr_default_x86' "$Tests\b668_fileattr_default\B668.vbp" $b668Needles -Arch "x86"
+
+# VB6 标识符大小写不敏感：`Startup="Sub Main"` 配 `Sub main()` 也是合法入口。
+# 修前 hasMain 按 `sub.name == "Main"` 逐字比 ⇒ 落空；多模块工程里没有任何模块
+# 发入口点 ⇒ LNK1120 _main（vbman-demo Regedit\demo1 就是这条）。
+$b669Needles = @("B669-MAIN")
+Test-Vbp 'b669_lowercase_main_entry' "$Tests\b669_lowercase_main_entry\B669.vbp" $b669Needles
+Test-Vbp 'b669_lowercase_main_entry_x86' "$Tests\b669_lowercase_main_entry\B669.vbp" $b669Needles -Arch "x86"
+
+# 账 §56.40: With 块里 `.Add (2 + 3) \ 2` 要按「实参 = (2+3)\2 = 2」发码。
+# 修前该形状在 parseLabelOrAssignmentOrCall 里越界读 WithMemberExpr->object ⇒
+# 0xC0000005 (PD 整编即崩, 探针 run 47525956053); 本夹具先保证不再崩, 再核对值。
+$b646Needles = @("B646-1=2","B646-COUNT=1","B646Main-DONE")
+Test-Vbp 'b646_with_paren_binop' "$Tests\b646_with_paren_binop\B646.vbp" $b646Needles
+Test-Vbp 'b646_with_paren_binop_x86' "$Tests\b646_with_paren_binop\B646.vbp" $b646Needles -Arch "x86"
+
+# 账 §56.57: C2198 族（PhotoDemon 43 条）的三条缺参路径，每条一个真编译+真跑的夹具：
+#   b647 跨窗体控件数组整体成员 `Form.Ctrl.Count`（内层外部控件臂拼成零参访问器）
+#   b648 非数组控件的 MouseEnter/MouseLeave 带 4 参处理器（派发兜底发零参）
+#   b649 窗体 → 标准模块的 Optional 无括号语句调用（裸键命中本模块同名零参过程）
+#   b650 工程内 UserControl 对私有 Optional 过程的零参值引用（缺 `_has_` 尾标记）
+$b647Needles = @("B647-COUNT=3","B647-DONE")
+Test-Vbp 'b647_xform_arr_count' "$Tests\b647_xform_arr_count\B647.vbp" $b647Needles
+Test-Vbp 'b647_xform_arr_count_x86' "$Tests\b647_xform_arr_count\B647.vbp" $b647Needles -Arch "x86"
+$b648Needles = @("B648-DONE")
+Test-Vbp 'b648_ctrl_mouseleave_params' "$Tests\b648_ctrl_mouseleave_params\B648.vbp" $b648Needles
+$b649Needles = @("OPT=True","B649-DONE")
+Test-Vbp 'b649_optional_has_flags' "$Tests\b649_optional_has_flags\B649.vbp" $b649Needles
+$b650Needles = @("UC=False","B650-DONE")
+Test-Vbp 'b650_uc_optional_has' "$Tests\b650_uc_optional_has\B650.vbp" $b650Needles
+$b651Needles = @("B651-RUN=True")
+Test-Vbp 'b651_iface_optional' "$Tests\b651_iface_optional\B651.vbp" $b651Needles
+$b652Needles = @("B652-DONE")
+Test-Vbp 'b652_strptr_arith' "$Tests\b652_strptr_arith\B652.vbp" $b652Needles
+$b653Needles = @("B653-ABS=3.5","B653-DONE")
+Test-Vbp 'b653_ctrl_default_abs' "$Tests\b653_ctrl_default_abs\B653.vbp" $b653Needles
+# 账 §56.58: C2059 族（PhotoDemon dialog_AutosaveWarning.c 的 7 条）——
+# 跨模块 UDT（Type 在 .bas、窗体持其数组、ByRef 数组形参拷出）在 .c 正文里用
+# `vb6_type_X`（VB6_SA_AT / sizeof / Fix 178 深拷贝助手），但 trimCrossModuleIncludes
+# 只按 Variable/Constant/Enum/Class 的形态认引用 ⇒ 定义方 .h 被裁掉 ⇒ 类型不可见。
+$b654Needles = @("B654-NAME=f","B654-DONE")
+Test-Vbp 'b654_udtarr_formcopy' "$Tests\b654_udtarr_formcopy\B654.vbp" $b654Needles
+Test-Vbp 'b654_udtarr_formcopy_x86' "$Tests\b654_udtarr_formcopy\B654.vbp" $b654Needles -Arch "x86"
+# 账 §56.59: C2440 桶 A（PhotoDemon pdSelection.c 8 条、pdCommandBar.c 3 条）——
+# 跨窗体控件数组元素 `Form.Ctrl(i)` 在值/左值上下文里就是该 UC 的默认成员。
+# 旧发码内层拼零参访问器、外层补下标，仍是 void* ⇒ 读 void*→Double、写 Double→void*。
+$b655Needles = @("B655-COUNT=2","B655-SUM=6.5","B655-CMP=ok","B655-DONE")
+Test-Vbp 'b655_xform_ucarr_default' "$Tests\b655_xform_ucarr_default\B655.vbp" $b655Needles
+Test-Vbp 'b655_xform_ucarr_default_x86' "$Tests\b655_xform_ucarr_default\B655.vbp" $b655Needles -Arch "x86"
+# 账 §56.59: C2440 桶 B（字符串操作数参与 `/`）+ 桶 C（LenB 整枚 UDT 形参）。
+$b656Needles = @("B656-DIV=3","B656-LENB=16","B656-DONE")
+Test-Vbp 'b656_lenb_div_string' "$Tests\b656_lenb_div_string\B656.vbp" $b656Needles
+Test-Vbp 'b656_lenb_div_string_x86' "$Tests\b656_lenb_div_string\B656.vbp" $b656Needles -Arch "x86"
+# 账 §56.59 桶 D: UDT 的变体数组字段作 UBound/LBound 首参 —— 字段的 C 值是数组本体
+# (vb6_SafeArray1D*)，不能被当整只 Variant 槽再套 Strict 提取（PhotoDemon pdSpriteSheet.c 371）。
+Test-CodegenNote "ubound_udt_varr_field_shape" @("$Tests\b657_ubound_udt_varr\B657.vbp") @(
+    "vb6_UBound(h.Items, 1)") @(
+    "vb6_VariantToSafeArray1DStrict(h.Items")
+# b778 (ComCtlsDemo OLEDraggedItem cluster): a form-placed UserControl property whose
+# concrete getter returns int32 must NOT be inferred as Variant just because a same-named
+# class-returning property collides in the module symbol table (lookupModule by bare name).
+# Before the fix, the Let wrapped it as vb6_VariantToLong(int32) -> cl C2440.
+Test-CodegenNote "uc_prop_get_scalar_no_unbox_shape" @("$Tests\b778_uc_prop_get_scalar_no_unbox\B778.vbp") @(
+    "i = vb6_UcS_prop_get_P(") @(
+    "vb6_VariantToLong(vb6_UcS_prop_get_P")
+# b779 (ComCtlsDemo LvwListItem cluster): a class-typed Property formal (ByVal Value As X)
+# registered knownClassVars_["value"]="X". knownClassVars_ is never cleared at proc entry
+# (only moduleClassVars_ is re-inserted, which does not overwrite), so it leaked into a
+# LATER property in the same .cls that has a same-named Variant formal. The bare RHS then
+# hit emitObjectBareVariant285 and got expanded to X default member ->
+# vb6_VariantFromValue(vb6_X357_prop_get_Def(Value)) -> cl C2440. Fix 357 scrubs prior-proc
+# class formals from knownClassVars_ at proc entry.
+Test-CodegenNote "class_formal_leak_no_default_expand" @("$Tests\b779_class_formal_leak_no_default\B779.vbp") @(
+    "vb6_Holder357_prop_let_Second(") @(
+    "vb6_X357_prop_get_Def(Value)")
+# b780 (ComCtlsDemo VListBox FindVirtualItem cluster): a UC event parameter declared as a
+# CONCRETE scalar (Boolean) raised with a Variant-valued argument (VB6 IIf always returns
+# Variant). Before the fix the RaiseEvent arg was passed straight into the int16_t slot ->
+# cl C2440. Fix 358 unboxes VARIANT args to the declared scalar param type.
+Test-CodegenNote "uc_event_variant_scalar_param_shape" @("$Tests\b780_uc_event_variant_scalar_param\B780.vbp") @(
+    "vb6_VariantToBool(vb6_IIfVariant(") @(
+    "handler, x, vb6_IIfVariant(")
+# b781 (ComCtlsDemo PPCoolBarBands cluster): IIf whose selected branch is a UDT String
+# field read (text VB6_SA_AT(...).Key). isBstrResult is text-prefix-only and misses the
+# trailing member dot, so before the fix the IIf fell to the ".find"->IIfDouble branch and
+# fed a BSTR into a double param -> cl C2440. Fix 359 infers String from the AST too,
+# routing to vb6_IIfBSTR. End-to-end: compiles clean and prints the selected branch value.
+$b781Needles = @("B781-K-DONE")
+Test-Vbp 'b781_iif_udt_string_field' "$Tests\b781_iif_udt_string_field\B781.vbp" $b781Needles
+Test-Vbp 'b782_nothing_variant_dispatch' 'tests\b782_nothing_variant_dispatch\B782.vbp' 'B782-PASS'
+Test-Vbp 'b783_button_style_propget' 'tests\b783_button_style_propget\B783.vbp' 'B783-PASS'
+Test-Vbp 'b786_packing_align_priv' 'tests\b786_packing_align_priv\B786.vbp' 'B786-OK'
+Test-Vbp 'b791_enum_scoping_dupname' 'tests\b791_enum_scoping_dupname\B791.vbp' 'B791-PASS'
+Test-Vbp 'b792_nested_ctrl_subclass' 'tests\b792_nested_ctrl_subclass\B792.vbp' 'B792-PASS'
+Test-CodegenNote "withevents_ctrl_me_ref_shape" @("$Tests\b793_withevents_ctrl_me_ref\B793.vbp") @(
+    'vb6_ComSetProp(me->cmbX, L"Text"', 'vb6_ComGetStringProp(me->cmbX, L"Text")') @(
+    "vb6_SetControlText(cmbX,", "vb6_hwnd_me__", "vb6_SetControlText(me->cmbX")
+# b794 (账 #305 第378刀): class-module `Dim WithEvents c4 As ComboBox` bound via Controls.Add is
+# an IDispatch object, so EVERY member form (recognized Text + OLE props + method) must dispatch
+# through COM. This locks the whole old C2224 cluster: OLE write/read (vb6_ComSetProp/GetIntProp
+# L"OLEDragMode"), method (vb6_ComCall L"Refresh") -- and forbids the old raw-struct-member
+# (me->c4.OLEDragMode -> C2224) and the object-as-HWND handle accessor (vb6_SetControlText(me->c4)).
+Test-CodegenNote "withevents_ctrl_com_props_shape" @("$Tests\b794_withevents_ctrl_com_props\B794.vbp") @(
+    'vb6_ComSetProp(me->c4, L"OLEDragMode"', 'vb6_ComGetIntProp(me->c4, L"OLEDragMode")', 'vb6_ComCall(me->c4, L"Refresh"') @(
+    'me->c4.OLEDragMode', 'vb6_SetControlText(me->c4', 'vb6_hwnd_c4')
+# b795 (账 #305 第379刀): a UserControl body's BARE `ActiveControl` (implicit Me.ActiveControl,
+# the focused child control) must fold to the focused-control accessor vb6_Screen_ActiveControl()
+# -- not the old undeclared bare token (`== ActiveControl` -> C2065). Qualified
+# `Form.Parent.ActiveControl` (VBFlexGridDemo/ComCtlsDemo VisualStyles.bas) is a member path and
+# is intentionally unaffected. Locks the bare-identifier fold shape (pointer comparison for Is).
+Test-CodegenNote "activecontrol_bare_fold_shape" @("$Tests\b795_activecontrol_bare\B795.vbp") @(
+    'vb6_hwnd_Text1 == vb6_Screen_ActiveControl()') @(
+    '== ActiveControl')
+# b796 (账 #305 第380刀): a UserControl reads `UserControl.Name` (and a lowercase `UserControl.name`).
+# Before this blade the kHostPseudoRows table had no "name" row -> hostPseudoRtlSymbol emitted
+# vb6_<obj>_<source-spelling> with no such RTL global -> C2065. The fix adds the name row
+# (Vb6Type::String -> BSTR) + extern/def of vb6_UserControl_Name. Locks the row's spelling
+# authority: BOTH casings must normalize to vb6_UserControl_Name (Contains is case-sensitive, so
+# the absent-needle below would catch a stray lowercase vb6_UserControl_name from the old fallback).
+Test-CodegenNote "uc_name_host_pseudo_shape" @("$Tests\b796_uc_name_host_pseudo\B796.vbp") @(
+    'vb6_UserControl_Name') @(
+    'vb6_UserControl_name')
+# b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
+# VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
+# definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
+# value via vb6_VariantToBool. Locks both: the good needles are the UNWRAPPED calls; the bad needle is
+# the pre-fix raw-variant-index shape. Real int / literal indexes stay unwrapped (zero existing change).
+Test-CodegenNote "indexed_ctrl_variant_idx_unwrap_shape" @("$Tests\b797_indexed_ctrl_variant_idx\B797.vbp") @(
+    'vb6_RemoveItem((void*)_vb6_with_0, vb6_VariantToLong(ix))',
+    'vb6_SetSelected((void*)vb6_hwnd_List1, vb6_VariantToLong(ix), vb6_VariantToBool(') @(
+    'vb6_GetSelected((void*)_vb6_with_0, ix)', 'vb6_GetListItem((void*)_vb6_with_0, ix)')
+# b798 (账 #305 第382刀): a scalar control property written as an EMPTY-PAREN call in an assignment
+# target (List1.MousePointer() = v, CheckBoxCombo Property Let MousePointer) must route to the RTL
+# SETTER (vb6_SetMousePointer((void*)hwnd, v)), not the old read-as-lvalue (vb6_GetMousePointer(hwnd)
+# = v -> C2106). The fix drops the `!positional.empty()` guard in the control-prop write interception.
+Test-CodegenNote "empty_paren_ctrl_prop_write_shape" @("$Tests\b798_empty_paren_ctrl_prop_write\B798.vbp") @(
+    'vb6_SetMousePointer((void*)vb6_hwnd_List1, v)') @(
+    'vb6_GetMousePointer(vb6_hwnd_List1) =')
+# b799 (账 #305 第383刀): a With block bound to a design control calling an un-tabled control METHOD
+# (.Refresh) must late-bind (vb6_ComCall on the With temp), not emit a raw struct member access.
+# Old fallback: `_vb6_with_N.Refresh()` -> C2039 (HWND__ has no member). Fix aligns With unknown-
+# member fallback with the non-With / With-Unknown-ctrlType COM-dispatch authority (non-Menu only).
+Test-CodegenNote "with_ctrl_method_latebind_shape" @("$Tests\b799_with_ctrl_refresh_latebind\B799.vbp") @(
+    'vb6_ComCall(_vb6_with_0, L"Refresh", NULL, 0)', 'vb6_ComCall(_vb6_with_1, L"Refresh", NULL, 0)') @(
+    '_vb6_with_0.Refresh', '_vb6_with_1.Refresh')
+# b800 (账 #305 第384刀): a VB `Declare ... Alias "SetWindowsHookExA"` must reach a real vb6_di_*
+# import stub or the project fails at LINK (LNK2019), not compile -- so a Test-CodegenNote can't see
+# it. Test-VbpBuild compiles AND links the project (does NOT run it, so no hook is ever installed).
+# The canonical full-corpus DI generation session never declared the A alias (only W), so the stub was
+# missing for the build-gated CheckBoxCombo demo; it is hand-added to src/rtl/core/di/vb6_di_stubs.c.
+Test-VbpBuild "b800_di_setwindowshookexa_x86" "$Tests\b800_di_setwindowshookexa\B800.vbp" -Arch "x86"
+# b801 (账 #305 第385刀): a UserControl's design-time VB.ListBox child (CheckBoxCombo.ctl's
+# lstListCheckBox) must be CREATED as a real child window of the UC host. Before this blade the
+# ucHostInit design-child emission loop covered TextBox/Timer/PictureBox/Label/Image/ListView/project-UC
+# but NOT ListBox -> the slot was declared (vb6_UC_DesignSlotOf) but never created (NULL) -> the UC host
+# is an empty shell (CheckBoxCombo1/2 "not shown" in the demo). Fix adds vb6_UC_CreateDesignListBox (RTL)
+# + a FrmControlType::ListBox case. Locks: UC emits vb6_UC_CreateDesignListBox; the project links (Test-VbpBuild).
+Test-CodegenNote "uc_design_child_listbox_shape" @("$Tests\b801_uc_designer_child_creation\B801.vbp") @(
+    'vb6_UC_CreateDesignListBox(') @()
+Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creation\B801.vbp" -Arch "x86"
+# b802 (账 #305 第386刀): CheckBoxCombo demo UC's runtime dynamic combo path.
+#   UserControl_Initialize: Set cmbX = UserControl.Controls.Add("VB.ComboBox","cmbX")
+#   UserControl_ReadProperties: Set cmbX.MouseIcon = PropBag.ReadProperty("MouseIcon", Nothing)
+# Two gaps in one shot:
+#   (A) Controls.Add("VB.*",...) was routed through vb6_UC_HostCreate -> vb6_uc_findDesc miss
+#       (VB.* ProgIds never have a UserControl desc) -> NULL returned -> the Set never bound a
+#       live combo handle -> the demo's combo never showed. Fix adds a `VB.` native branch in
+#       src/rtl/core/vb6forms/uc/uc_controls.c::vb6_UC_ControlsAdd that maps ComboBox/TextBox/
+#       CommandButton/CheckBox/OptionButton/ListBox/Label/Frame/Image/PictureBox to their
+#       Win32 class + VB6 default style and calls vb6_CreateControl + vb6_HostObj_Register.
+#   (B) Once cmbX is a real host object, `Set cmbX.MouseIcon = PropBag.ReadProperty("MouseIcon",
+#       Nothing)` reaches vb6_ComSetRef's isComMarker_ emission path (src/backend/detail/stmt/
+#       cgen_setlet_set_prop.inc). That path's RHS unwrap only fires for knownVariantVars_/
+#       isVariantSlot; a bare `vb6_ComCall(...)` (returning VARIANT*) slipped through and was
+#       passed to vb6_ComSetRef's `void* objRef` slot. The RTL host branch then treated the
+#       VARIANT* as an IDispatch* (winObj.pdispVal=(IDispatch*)objRef) -> picFromVar read vt=0x0009
+#       as vtable -> QI at [0x9] -> AV (read faultAddr=0x9). The general Set path already unwrapped
+#       via comObjectRefFromCallExpr at cgen_setlet_set_prop.inc:897; the isComMarker_ branch is
+#       now symmetric — same helper applied before the emit.
+# Locks: UC emits vb6_ComCallObject(...) (not vb6_ComCall(...)) for the Set-ref RHS + the project
+# links + B802.exe exits cleanly (Form_Load `Unload Me`). Blade 386 (3) also covers the follow-up
+# ObjPtr(Me) crash on the demo's own LaVolpe/Paul_Caton self-subclasser (zAddressOf first field),
+# addressed via vb6_ObjPtr's UC-only safe-scan stub in src/rtl/core/vb6rtl/vb6rtl_compat.c.
+Test-CodegenNote "uc_dyn_add_setref_unwrap" @("$Tests\b802_uc_dyn_add_mouseicon\B802.vbp") @(
+    'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCallObject(') @(
+    'vb6_ComSetRef(me->cmbX, L"MouseIcon", vb6_ComCall(')
+Test-VbpBuild "b802_uc_dyn_add_mouseicon_x86" "$Tests\b802_uc_dyn_add_mouseicon\B802.vbp" -Arch "x86"
+# b803 (blade 387, ledger 305-387): `Sub TakeLB(ByVal b As ListBox)` caller must
+# pass the control object reference (HWND via vb6_hwnd_List1), NOT the default
+# property .Text BSTR. VB6 rule: an `As <standard control class>` parameter is
+# an object slot. Semantic layer still folds `As ListBox` to Vb6Type::Variant
+# (its vb6BuiltinObjTypes set only lists Control/Form/IPicture/...), so the cgen
+# caller-arg suppression check adds a parallel name-shape recognition against
+# the standard control class list (mirrors cgen_base.cpp:controlTypeFromName).
+Test-CodegenNote "stdctrl_class_param_obj_slot_shape" @("$Tests\b803_stdctrl_class_param\B803.vbp") @(
+    'vb6_TakeLB(vb6_hwnd_List1);') @(
+    'vb6_TakeLB(vb6_GetControlText(vb6_hwnd_List1)')
+Test-VbpBuild "b803_stdctrl_class_param_x86" "$Tests\b803_stdctrl_class_param\B803.vbp" -Arch "x86"
+# b804 (账 #305 第389刀, CheckBoxCombo 下拉弹窗收起): the mirror must DISMISS. 388 hooked
+# only WM_KILLFOCUS on the mirror, which never fires -- SetFocus(mirror) fails (WS_CHILD of the
+# desktop) and the real capture owner is the native ComboLBox. So: ComboLBox subclass (click
+# outside / capture loss) + top-level form subclass (WM_ACTIVATE / WM_ACTIVATEAPP /
+# WM_SIZE minimized) + CB_SHOWDROPDOWN(FALSE) so the combo's dropped flag is reset.
+# Old build: OPEN=1 CAP=1 ACT=1 MIN=1 (popup stays on screen / on the desktop when minimized).
+$b804Needles = @("B804-OPEN=1","B804-CAP=0","B804-REOPEN1=1","B804-ACT=0","B804-REOPEN2=1","B804-MIN=0","B804-REOPEN3=1","B804-DONE")
+Test-Vbp 'b804_combo_popup_dismiss' "$Tests\b804_combo_popup_dismiss\B804.vbp" $b804Needles -Arch "x86"
+# b805 (账 #305 第390刀, CheckBoxCombo 下拉条目勾选框): Style=1 (Checkbox) 的设计期 ListBox
+# 建成 LBS_MULTIPLESEL (+ 隐藏时 OWNERDRAWFIXED/HASSTRINGS), 下拉镜像挂到自己的弹窗宿主
+# (VB6_ComboPopup390), 宿主用 LB_GETSEL / LB_GETCARETINDEX 画勾选框 + 文本。点一行 =
+# LB 多选 toggle (Selected(i) 翻转, 列表不收起)。旧编译器: OPEN=0 OD=0 (没有宿主 / 没有 owner-draw)。
+$b805Needles = @("B805-OPEN=1","B805-OD=1","B805-C1=1","B805-C0=0","B805-U1=0","B805-C2=1","B805-STILL=1","B805-DONE")
+Test-Vbp 'b805_combo_checkbox_items' "$Tests\b805_combo_checkbox_items\B805.vbp" $b805Needles -Arch "x86"
+# b806 (blade 392, ledger 305-392): dynamic VB.ComboBox default prompt text.
+# Controls.Add("VB.ComboBox") must build CBS_DROPDOWN (VB6 default Style 0, has an Edit
+# child), NOT CBS_DROPDOWNLIST -- the latter has no edit so cmb.Text = prompt is ignored
+# and the demo's "---Select item(s)---" / "---Select Countries---" never shows. b806 sets
+# the prompt and reads cmb.Text back (round-trip) + asserts an Edit child exists.
+# A/B: CBS_DROPDOWNLIST -> B806-TXT= (empty) B806-EDIT=0 ; CBS_DROPDOWN -> TXT=prompt EDIT=1.
+$b806Needles = @("B806-TXT=---PROMPT806---","B806-EDIT=1","B806-DONE")
+Test-Vbp 'b806_combo_dropdown_prompt' "$Tests\b806_combo_dropdown_prompt\B806.vbp" $b806Needles -Arch "x86"
+# b809 (blade 399, ledger 305-399): members of a control passed AS a param/local (`ByVal lb As
+# ListBox` / `As ComboBox`). The declared name gives no concrete type, so member access fell to
+# generic host COM -> native ListBox HWND treated as IDispatch -> #438 / OLEAUT32 AV. Fix routes
+# .ListCount/.List(i)/.ItemData(i) read+write/.NewIndex/.Text, methods .AddItem/.RemoveItem/.Clear,
+# and .hWnd to concrete RTL accessors on the bare variable. A/B: base -> B809-* missing/app error;
+# fixed -> every needle below present.
+$b809Needles = @("B809-LC=2","B809-L1=[Banana]","B809-AC=3","B809-RM=2,Banana","B809-CC=0","B809-HWND-OK","B809-CBCOUNT=3","B809-CB0=[One]","B809-CBID=55","B809-DONE")
+Test-Vbp 'b809_ctrlparam_members' "$Tests\b809_ctrlparam_members\B809.vbp" $b809Needles -Arch "x86"
+# b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
+# bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
+# contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
+# type -> early-bound vb6_Uc789Inner_prop_get_ContainedControls(me->Target), a direct C call
+# whose prologue pushed the OUTER instance as vb6_ucCurrent. Before the fix the process-wide
+# singleton resolved its owner window from vb6_ucCurrent and enumerated the OUTER window
+# (1 child = Inner1); after the fix it enumerates the inner UC's own two contained controls.
+# The emit lock (Test-CodegenNote below) pins the bound call shape.
+$b789Needles = @("B789-INNER=2","B789-OWN=2","B789-DONE")
+Test-Vbp 'b789_uc_contained_controls' "$Tests\b789_uc_contained_controls\B789.vbp" $b789Needles
+Test-Vbp 'b789_uc_contained_controls_x86' "$Tests\b789_uc_contained_controls\B789.vbp" $b789Needles -Arch "x86"
+Test-CodegenNote "uc_contained_controls_receiver_bound_shape" @("$Tests\b789_uc_contained_controls\B789.vbp") @(
+    "vb6_UC_ContainedControls((void*)me)") @(
+    "vb6_UserControl_ContainedControls")
+# b790 (账 #305 第374刀, ComCtlsDemo StatusBar 面板图标): a PropertyBag picture item must be
+# classified by oleaut32 (the implementation VB6 uses), not re-invented as a 24bpp DIB with the
+# AND mask baked in as 0xC0C0C0 silver. Old shape: .Type answered 1 -> RenderPicture took the
+# .Render (StretchBlt) branch instead of DrawIconEx, so the panel icon was an opaque grey box.
+# Second half: the DI stubs folded hImageList to 32 bits (HIMAGELIST is a comctl32 heap pointer),
+# which is why cut-371's icon path lost every ImageList icon. Fixture = the real 1564-byte
+# InitPanels bag lifted from ComCtlsDemo's MainForm.frx.
+$b790Needles = @("B790-TYPE=3","B790-HANDLE=-1","B790-IML=1","B790-TRANSP=ok","B790-DONE")
+Test-Vbp 'b790_bag_picture_icon' "$Tests\b790_bag_picture_icon\B790.vbp" $b790Needles
+Test-Vbp 'b790_bag_picture_icon_x86' "$Tests\b790_bag_picture_icon\B790.vbp" $b790Needles -Arch "x86"
+# 账 §56.59 桶 E: 晚绑定读参与算术后，作 ByVal Variant / ParamArray 实参 ——
+# 旧发码把「推断成 Variant」当「C 值就是槽」做聚合提升，ParamArray 打包又按文本里的
+# `L"Count"` 猜成 BSTR（PhotoDemon cFileDialogVista 1256/1261 C2440）。
+$b658Needles = @("B658-V=101","B658-P=101","B658-DONE")
+Test-Vbp 'b658_paramarray_latebind' "$Tests\b658_paramarray_latebind\B658.vbp" $b658Needles
+Test-Vbp 'b658_paramarray_latebind_x86' "$Tests\b658_paramarray_latebind\B658.vbp" $b658Needles -Arch "x86"
+# 账 §56.59 桶 F: 控件数组元素作 ByVal String 实参 —— 档位必须问该控件的默认成员
+# （工程内 UC 的 VB_UserMemId=0 可以是 Double），否则按通用 Text 直通交裸 double
+# （PhotoDemon FormCustomFilter.c 1209/1213 C2440）。
+$b659Needles = @("B659-S=2.5","B659-DONE")
+Test-Vbp 'b659_ctrlarr_uc_bstr' "$Tests\b659_ctrlarr_uc_bstr\B659.vbp" $b659Needles
+Test-Vbp 'b659_ctrlarr_uc_bstr_x86' "$Tests\b659_ctrlarr_uc_bstr\B659.vbp" $b659Needles -Arch "x86"
+# 账 §56.59 桶 G: 枚举型 UDT 成员作 Select Case 主语 —— 类型推断必须按 C 侧的 int32_t
+# （枚举）答 Long，不能按语义层的 Variant 兜底整枚槽承载（PhotoDemon FormMetadata 2568/2735）。
+$b660Needles = @("B660-PICK=B","B660-DONE")
+Test-Vbp 'b660_enum_udt_select' "$Tests\b660_enum_udt_select\B660.vbp" $b660Needles
+Test-Vbp 'b660_enum_udt_select_x86' "$Tests\b660_enum_udt_select\B660.vbp" $b660Needles -Arch "x86"
+# 438 语义刀 (枚举返回): .ctl 的 `Public Function GetControlType() As <工程枚举>`（PD 27 份
+# .ctl 同形）在晚绑定分派（形参 As Object → vb6_ComCall → 宿主方法表）下必须命中 ucMethods
+# 表 —— 旧发码把枚举返回挡在表外 ⇒ 宿主模型回 438 ⇒ Form_Load 中断（PD 冒烟 FormMain 不显示）。
+# 新输入: B695Use.bas 定义 Public Enum B695Kind；B695Uc.ctl 的 GetControlType() 返回该枚举；
+# XEnumForm.frm 里 ucEnum.Ping 把 Me 传给 As Object 形参后晚绑定调用。预期打印枚举值 7、无 438。
+$b695Needles = @("B695-TYPE=7","B695-DONE")
+Test-Vbp 'b695_uc_enum_ret' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles
+Test-Vbp 'b695_uc_enum_ret_x86' "$Tests\b695_uc_enum_ret\B695.vbp" $b695Needles -Arch "x86"
+# RTL 实例表刀: `VB6_UC_MAX_INST` 64 对大工程装不下。PhotoDemon 启动第 65 枚 UC 的
+# HostCreate 在 `vb6_ucRecCount >= VB6_UC_MAX_INST` 处交 NULL，发码侧 sink 赋值写
+# NULL+0x30 ⇒ 0xC0000005 (toolbar_Layers 创建 ttlPanel(0))。夹具 = 65 枚 UC 控件数组元素,
+# 第 65 枚读自有属性 Seq；旧上限下该元素槽为 NULL ⇒ 崩在读取处。
+$b696Needles = @("B696-COUNT=65","B696-LAST=65","B696-DONE")
+Test-Vbp 'b696_uc_inst_cap' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles
+Test-Vbp 'b696_uc_inst_cap_x86' "$Tests\b696_uc_inst_cap\B696.vbp" $b696Needles -Arch "x86"
+# 设计面刀: `.ctl` 里「容器子控件内再嵌工程 UC」(孙辈) 此前只发全局槽声明、从不赋值。
+# PhotoDemon pdNavigator.pnlAnimation 的 sldFrame / pdCanvas.pnlNoImages 的 lblTitle/cmdStart
+# 全中；运行期 sldFrame.UpdateAgainstCurrentTheme → InstanceOf(NULL) → 读 NULL+0x9c
+# (冒烟 47927301050)。夹具 = B697Outer(host → leaf)，对 leaf 写读自有属性。
+$b697Needles = @("B697-GET=42","B697-DONE")
+Test-Vbp 'b697_nested_uc_design' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles
+Test-Vbp 'b697_nested_uc_design_x86' "$Tests\b697_nested_uc_design\B697.vbp" $b697Needles -Arch "x86"
+# b698: 手工 SAFEARRAY 的**二维**档 (b691 只覆盖一维). PhotoDemon pdDIB 用
+#   `PutMem4 VarPtrArray(img()), VarPtr(sa)` 把 SafeArray2D UDT (OLE 布局) 顶到数组变量上,
+#   再按 img(x, y) 读写 DIB 位。C3 的 vb6_SafeArrayND 不是 OLE 布局: 旧实现把 cDims=2 读成
+#   dimCount, 又把 rgsabound[0].cElements (DIB 高度 16) 当成 data 指针 ⇒ 写 0x10 崩
+#   (冒烟 47933081590 @ vb6_Drawing_CreateAlphaCheckerboardDIB+0x4c0)。
+#   判据: 元素落在 pvData + y*stride + x (第 0 下标最快), UBound/LBound 按 rgsabound 反序,
+#   真越界仍报 9。
+$b698Needles = @("B698-E19=77", "B698-E31=88", "B698-E2=0", "B698-UB=7", "B698-UB2=3",
+    "B698-LB2=0", "B698-OOB=9", "B698-DONE")
+Test-Vbp 'b698_ole_2d_safearray' "$Tests\b698_ole_2d_safearray\b698.vbp" $b698Needles
+Test-Vbp 'b698_ole_2d_safearray_x86' "$Tests\b698_ole_2d_safearray\b698.vbp" $b698Needles -Arch "x86"
+# b699: UC 自有 Public 方法的**尾部 Optional 省略** (晚绑定通道). PhotoDemon FormMain_Load:
+#   `For Each eControl In FormMain.Controls: eControl.UpdateAgainstCurrentTheme hostFormhWnd`
+#   对 pdCanvas 的 2 参声明只给 1 个实参 (第 2 个 Optional), `cmdFile(i).AssignTooltip "…"`
+#   对 pdButton 的 3 参声明只给 1~2 个 ⇒ 旧桥按 md->argc == argc 硬比, 一律 438,
+#   整条 FormMain_Load 中止 (冒烟 47943362534)。判据 = 省略位落回声明缺省值。
+$b699Needles = @("B699-TRACK=7/5/def", "B699-TRACK=7/9/def", "B699-TRACK=7/9/xy",
+    "B699-T2=Hi/", "B699-Z=3", "B699-DONE")
+Test-Vbp 'b699_uc_optional_args' "$Tests\b699_uc_optional_args\B699.vbp" $b699Needles
+Test-Vbp 'b699_uc_optional_args_x86' "$Tests\b699_uc_optional_args\B699.vbp" $b699Needles -Arch "x86"
+# b700: UC 设计槽位表容量. PhotoDemon pdCanvas.ctl 有 10 个顶层 + 9 个孙辈设计孩子,
+#   旧表只有 8 格 ⇒ 越界名字共享同一个 orphan 槽 (最后写入者胜出).
+#   实测: `CanvasView.UpdateAgainstCurrentTheme` 拿到 vScroll 句柄、按 pdCanvasView*
+#   强转 ⇒ ucSupport 读到 0 ⇒ 0xC0000005 (冒烟 47962155065 的崩溃点).
+#   判据: 12 枚孩子各自报自己的 `UserControl.Extender.Name`, 串台时 c09/c10/c11 会打成 c12.
+$b700Needles = @("B700-PING=c01", "B700-PING=c02", "B700-PING=c03", "B700-PING=c04",
+    "B700-PING=c05", "B700-PING=c06", "B700-PING=c07", "B700-PING=c08",
+    "B700-PING=c09", "B700-PING=c10", "B700-PING=c11", "B700-PING=c12", "B700-DONE")
+Test-Vbp 'b700_uc_design_slots' "$Tests\b700_uc_design_slots\B700.vbp" $b700Needles
+Test-Vbp 'b700_uc_design_slots_x86' "$Tests\b700_uc_design_slots\B700.vbp" $b700Needles -Arch "x86"
+# b701: `.ctl` 设计面上的**工程 UC 控件数组** (PhotoDemon pdStatusBar.ctl 的
+#   lblCoordinates(0..1) 同形). 声明侧对数组只发 vb6_arr_, 创建侧原先无条件写
+#   vb6_hwnd_ (按实例设计槽) 且从不 SetAt ⇒ `ctl(0)` 发成 CtrlArr_GetAt → NULL →
+#   UC_InstanceOf(NULL) = NULL → 方法体读 NULL+0x20 崩 (冒烟 47971578009 的
+#   0xC0000005 @ vb6_pdLabel_UpdateAgainstCurrentTheme+0x20, ecx=0).
+#   判据: 两枚元素各自报 "<数组名>_<Index>" (宿主模型按 r->ctrlName 回答).
+$b701Needles = @("B701-PING=lblCoords_0", "B701-PING=lblCoords_1", "B701-DONE")
+Test-Vbp 'b701_uc_design_ctrl_array' "$Tests\b701_uc_design_ctrl_array\B701.vbp" $b701Needles
+Test-Vbp 'b701_uc_design_ctrl_array_x86' "$Tests\b701_uc_design_ctrl_array\B701.vbp" $b701Needles -Arch "x86"
+# b702: **模块限定 + 无括号零实参**的隐式调用 (`Mod.Fn` 带 Optional 时取默认值).
+#   旧 cgen 的"模块.函数名"值上下文分支只给**形参表为空**的函数补 `()`, 带 Optional
+#   形参的既不补括号也不补默认值 ⇒ 发出 `vb6_M702_ThemePath` 裸函数指示符, 值上下文
+#   把函数指针当 BSTR 用, 实测空串。PhotoDemon 的
+#   `fullThemePath = UserPrefs.GetThemePath & themeFilename` 因此得到空路径 →
+#   初始主题文件定位失败、pdThemeColors 整片取色失败 (冒烟 47982636404)。
+#   判据含: 类方法调用点 / 模块调用点 / 同模块自限定 (`M702.ThemePath`).
+$b702Needles = @("B702-Q0=APP\Default_Dark.xml", "B702-Q1=USER\", "B702-Q2=APP\", `
+    "B702-Q3=a-", "B702-M0=APP\", "B702-S0=APP\self", "B702-DONE")
+Test-Vbp 'b702_module_qual_optional' "$Tests\b702_module_qual_optional\B702.vbp" $b702Needles
+Test-Vbp 'b702_module_qual_optional_x86' "$Tests\b702_module_qual_optional\B702.vbp" $b702Needles -Arch "x86"
+# b703: **Declare 边界的 Currency** —— VB6 交出去的是原始 64 位定标整数 (value*10000),
+#   C3 内部把 Currency 承载为 double 的**值** (Fix 126)。改前声明侧发 double/double*,
+#   GetFileSizeEx 把 LARGE_INTEGER 写进 double 的位型 ⇒ pdFSO.FileLenW_Large 的
+#   `tmpVal * 10000` 恒 0, PhotoDemon 把每个文件都判成零长度、主题文件永远加载不出来
+#   (冒烟 47985255470 的 "source file is zero-length: Default_Dark.xml")。
+#   判据四条: ByRef 出参换算 (QueryPerformanceFrequency/Counter) / 真实文件长度
+#   (GetFileSizeEx) / ByVal 原始整数 (StrFormatByteSizeW) / 语句末回写可读。
+$b703Needles = @("B703-FREQ=Y", "B703-QPC=Y", "B703-FSIZE=Y", "B703-BYVAL=Y", "B703-DONE")
+Test-Vbp 'b703_currency_decl' "$Tests\b703_currency_decl\B703.vbp" $b703Needles
+Test-Vbp 'b703_currency_decl_x86' "$Tests\b703_currency_decl\B703.vbp" $b703Needles -Arch "x86"
+# b704: **ParamArray → 局部 Variant 数组的整体赋值** (`vTemp = pa`)。
+#   pa 的 C 侧类型是 OLE SAFEARRAY* (SAFEARRAY* of VARIANT); 旧 `vb6_ArrayAssign1D`
+#   把它当 C3 描述符抄, offset 24 的 uBound 落在 1 维 SAFEARRAY 描述符之外 (堆邻居)
+#   ⇒ UBound(vTemp) 答垃圾、vTemp(0) 抛 9。PhotoDemon Plugin_lz4.CallCDeclW 正是这一句,
+#   冒烟 47996205647 在 FormMain 启动/加载左侧工具箱时红成 0xC000041D (随机, 看堆邻居)。
+$b704Needles = @("B704-A=4,3,0,[1][two][3.5][4]", "B704-B=1,0,0,[x]",
+    "B704-C=[keep]", "B704-DONE")
+Test-Vbp 'b704_paramarray_assign' "$Tests\b704_paramarray_assign\B704.vbp" $b704Needles
+Test-Vbp 'b704_paramarray_assign_x86' "$Tests\b704_paramarray_assign\B704.vbp" $b704Needles -Arch "x86"
+# b705: **默认实例名 / Me 限定的控件数组元素** (`FormMain.MainCanvas(0).Method`)。
+#   以前只认裸名, callee 是 MemberAccessExpr ⇒ 落 COM 兜底对窗体 GetProp 问控件名 ⇒ 438
+#   (冒烟 48004847056 死在 MainWindow.frm:2538 的 `FormMain.MainCanvas(0).SetPositionAndSize`)。
+$b705Needles = @("B705-A=U2.5", "B705-B=2.5", "B705-C=L",
+    "B705-D=U3.5", "B705-E=L", "B705-DONE")
+Test-Vbp 'b705_form_qual_ctrlarr' "$Tests\b705_form_qual_ctrlarr\B705.vbp" $b705Needles
+Test-Vbp 'b705_form_qual_ctrlarr_x86' "$Tests\b705_form_qual_ctrlarr\B705.vbp" $b705Needles -Arch "x86"
+# b714: b705 的**方法调用形参表**姊妹刀。b705 只打通读侧发码出口,
+#   inferCallReceiverClassForParams 仍只认裸名控件数组 (callee 是 IdentifierExpr),
+#   `Me.dd(0).AddItem` 的 callee 是 MemberAccessExpr ⇒ 推断不出宿主类
+#   ⇒ tryAdoptReceiverClassParams 失败 ⇒ 落 class-unaware lookupModule 兜底,
+#   命中同名少参的另一个类 ⇒ 实参按错误形参表裁剪。
+#   PhotoDemon 现场: toolpanel_Crop.c 的 Me.ddPreset(idxDropdown).AddItem
+#   生成 11 实参 (应 9), _has_ 序列错位 ⇒ cl C2197 / C2198。
+$b714Needles = @("B714-A=y/2/0/99", "B714-B=2", "B714-C=L",
+    "B714-D=x/-1/-1/0", "B714-E=L", "B714-F=z/3/0/0", "B714-DONE")
+Test-Vbp 'b714_me_ctrlarr_call' "$Tests\b714_me_ctrlarr_call\B714.vbp" $b714Needles
+Test-Vbp 'b714_me_ctrlarr_call_x86' "$Tests\b714_me_ctrlarr_call\B714.vbp" $b714Needles -Arch "x86"
+# b715: b705/b714 的**写侧**姊妹刀 —— Me / 默认实例名限定的控件数组元素属性写入。
+#   读侧 P7.6b (b705) 与形参表推断 (b714) 都归一了三种限定形, 写侧 P7.6 此前只认
+#   裸名 callee ⇒ `Me.cmdFlyoutLock(0).Visible = False` 落普通赋值, 把读侧 getter
+#   当左值 `vb6_GetControlVisible(vb6_CtrlArr_GetAt(...)) = 0;` ⇒ cl C2106。
+#   PhotoDemon 现场: Toolpanel_Eraser/Paintbrush/Pencil/Selections 共 13 处,
+#   是 b713 整编仅剩的阻塞 (b714 修完后 C2197/C2198 已归零)。
+$b715Needles = @("B715-A=U2.5", "B715-B=Q", "B715-C=R", "B715-D=S",
+    "B715-E=U2.5", "B715-DONE")
+Test-Vbp 'b715_ctrlarr_prop_write' "$Tests\b715_ctrlarr_prop_write\B715.vbp" $b715Needles
+Test-Vbp 'b715_ctrlarr_prop_write_x86' "$Tests\b715_ctrlarr_prop_write\B715.vbp" $b715Needles -Arch "x86"
+# b716: 窗体**自身**的内建方法带实参 (`FormMain.Show vbModeless` / `Me.Show vbModeless`)。
+#   com_bind 那道「取属性 + 默认成员下标」闸门原先只认 ComClass 的 invkind=METHOD (#237)
+#   与工程内 UC 的带参成员 (192c); 窗体自身两者都不是 ⇒ Show 被当集合属性, 发成
+#   vb6_ComCallObject(vb6_ComGetObjectProp(hwnd, L"Show"), NULL, …) ⇒ 运行期 438。
+#   零参那一路 (Refresh/Hide) positional 为空压根不进闸门, 所以只有带实参这一半红。
+#   PhotoDemon 现场: MainWindow.frm:2165, 整编通过后冒烟的启动期唯一阻塞。
+#   I/J 两格钉 Controls **集合**仍走取控件那一档 (按名取 = VB_Hacks.bas:239 那一形),
+#   G/H 两格钉 Move/ZOrder 专档不回退, E/F 两格钉用户自定义窗体过程不受影响。
+$b716Needles = @("B716-A=start", "B716-B=shown", "B716-C=refreshed", "B716-D=meshown",
+    "B716-E=N1", "B716-F=N2", "B716-G=zorder", "B716-H=moved",
+    "B716-I=N2", "B716-J=N2", "B716-K=hidden", "B716-DONE")
+Test-Vbp 'b716_form_show_method' "$Tests\b716_form_show_method\B716.vbp" $b716Needles
+Test-Vbp 'b716_form_show_method_x86' "$Tests\b716_form_show_method\B716.vbp" $b716Needles -Arch "x86"
+# b717: **标量返回**的公有 UC Function 必须进 ucMethods 表 (retBox=4)。
+#   收集闸门是正向名单 (Variant / 工程类 / Object档 / Enum), 意图是排除数组与 UDT,
+#   却顺手把普通标量也挡在表外 ⇒ 晚绑定读它必 438; 而同一枚 UC 的 Sub 在表里
+#   ⇒ 写侧通、读侧断。早期绑定 (裸名/控件数组) 走真函数调用一直是好的,
+#   原生 thunk 也一直都在 —— 缺的只是按名桥登记。
+#   PhotoDemon 现场: pdButtonToolbox.ctl:504 GetWidth() As Long,
+#   Toolbar_ToolSelect.frm:898 经 `Dim targetObject As Object` 读它 (b716 冒烟的唯一阻塞)。
+#   VTB/VTT 两格钉装箱档位: Boolean 原生 int16_t、Date 原生 double,
+#   _Generic 按原生 C 类型选档会给 VT_I2(2)/VT_R8(5), 必须显式点名 ⇒ 11 / 7。
+#   CALL 一格钉 Sub 走 Call 站不受影响。b679 夹具当年明确挂起的正是这一档。
+$b717Needles = @("B717-A=start", "B717-W=120", "B717-N=7", "B717-R=1.5", "B717-D=2.25",
+    "B717-B=True", "B717-S=hello", "B717-Y=9",
+    "B717-VTB=11", "B717-VTT=7", "B717-VTW=3", "B717-CALL=ok", "B717-DONE")
+Test-Vbp 'b717_uc_scalar_ret' "$Tests\b717_uc_scalar_ret\b717.vbp" $b717Needles
+Test-Vbp 'b717_uc_scalar_ret_x86' "$Tests\b717_uc_scalar_ret\b717.vbp" $b717Needles -Arch "x86"
+# b718: AddressOf **交出去的那一面**的调用约定 —— 缺省 __stdcall, 显式 CDecl 才 __cdecl。
+#   两个缺陷合并一刀:
+#   ① 覆盖漏洞: 解析器 parseAddressOfExpr 只吃一个名字 token ⇒ `AddressOf Mod.Proc` 在 AST
+#      里是 AddressOfExpr("Mod") + MemberAccessExpr("Proc") (发码侧 Fix 086 重组回函数指针)。
+#      驱动侧 AddressOfCollector 只读 funcName ⇒ 拿到**模块名** ⇒ addressOfCallback 从不置位
+#      ⇒ addressOfTargetCName 回落**裸 cdecl 本体**交给 stdcall 回调位。
+#      PhotoDemon 现场: pdVisualThemes.cls:998 EnumChildWindows(…, AddressOf
+#      VBHacks.StandInEnumChildWndProc, …), 只在 wParam=0 (隐藏) 那一趟走到 ⇒ 启动期崩。
+#   ② CDecl 扩展: 此前只有 Declare/Delegate 认这个关键字, 普通过程无法声明 cdecl。
+#      约定只管辖"交出去的那一份"(转发桩), 本体恒 cdecl ⇒ 内部 VB 调用点零影响。
+#   ⚠ 约定差**只有 x86 可观测** (x64 单一约定) ⇒ 主判据是 --emit-c 的形状断言 (确定性),
+#      运行期两档只作"没搞坏"的护栏: 实测 EnumWindows 的调用方对栈漂移不敏感, 去修复版
+#      运行期照样全绿 —— 真正的运行期终审在 PhotoDemon 冒烟。
+#   分家原因: 工程一旦含类模块, x86 链接就把 msvcrt.lib 拉进来撞 __except_handler4_common
+#      (另一笔账, 与本刀无关), 故 cdecl 那两档住无类工程, 跨模块限定档住带类工程。
+$b718Needles = @("B718-A=start", "B718-PLAIN=True", "B718-SELF=True", "B718-SUB=True",
+    "B718-CDECL=True", "B718-CDECLSUB=True", "B718-DIRECT=0", "B718-DIRECTSUB=True", "B718-DONE")
+Test-Vbp 'b718_addressof_conv' "$Tests\b718_addressof_conv\b718.vbp" $b718Needles
+Test-Vbp 'b718_addressof_conv_x86' "$Tests\b718_addressof_conv\b718.vbp" $b718Needles -Arch "x86"
+$b718qNeedles = @("B718Q-A=start", "B718Q-QUAL=True", "B718Q-QUALSUB=True", "B718Q-DONE")
+Test-Vbp 'b718_addressof_qual_cls' "$Tests\b718_addressof_qual_cls\b718q.vbp" $b718qNeedles
+Test-Vbp 'b718_addressof_qual_cls_x86' "$Tests\b718_addressof_qual_cls\b718q.vbp" $b718qNeedles -Arch "x86"
+# 形状判据 (本刀的真判据): 自限定/Sub 缺省档拿到 __stdcall 桩, 显式 CDecl 拿到 __cdecl 桩,
+# 且 qsort/EnumWindows 的实参位交出的确实是**桩**而不是本体。
+Test-EmitcShape 'b718_addressof_conv_shape' @("$Tests\b718_addressof_conv\b718.vbp") @(
+    'int32_t __stdcall aoThunk_vb6_CbSelfQual(intptr_t h, intptr_t l);',
+    'void __stdcall aoThunk_vb6_SbPlain(intptr_t h, intptr_t l);',
+    'int32_t __cdecl aoThunk_vb6_CbCdecl(intptr_t a, intptr_t b);',
+    'void __cdecl aoThunk_vb6_SbCdecl(intptr_t a, intptr_t b);',
+    'EnumWindows((void*)aoThunk_vb6_CbSelfQual, 0);',
+    'vb6_lwa_qsort((void*)&(VB6_SA_AT(int32_t, arr, 0)), 64, 4, (void*)aoThunk_vb6_CbCdecl);'
+)
+Test-EmitcAbsent 'b718_addressof_conv_lesion' @("$Tests\b718_addressof_conv\b718.vbp") @(
+    'EnumWindows((void*)vb6_CbSelfQual, 0);',
+    'int32_t __stdcall aoThunk_vb6_CbCdecl',
+    'void __stdcall aoThunk_vb6_SbCdecl'
+)
+Test-EmitcShape 'b718_addressof_qual_cls_shape' @("$Tests\b718_addressof_qual_cls\b718q.vbp") @(
+    'int32_t __stdcall aoThunk_vb6_ModX718Q_CbQual(intptr_t h, intptr_t l);',
+    'void __stdcall aoThunk_vb6_ModX718Q_SbQual(intptr_t h, intptr_t l);',
+    'EnumWindows((void*)aoThunk_vb6_ModX718Q_CbQual, 0);',
+    'EnumWindows((void*)aoThunk_vb6_ModX718Q_SbQual, 0);'
+)
+Test-EmitcAbsent 'b718_addressof_qual_cls_lesion' @("$Tests\b718_addressof_qual_cls\b718q.vbp") @(
+    'EnumWindows((void*)vb6_ModX718Q_CbQual, 0);',
+    'EnumWindows((void*)vb6_ModX718Q_SbQual, 0);'
+)
+# b719: `Set <UDT 项目类对象字段> = Nothing` 不许走 Variant 容器路。
+#   语义层把 `As <项目类>` 的 UDT 成员记成 Variant (类名存 typeRefName)，C 侧却是
+#   vb6_cls_X* typed 指针槽。Set-Nothing 站 (cgen_setlet_set_prop.inc §11.275 UDT 分支)
+#   只问 inferUdtFieldVb6Type==Variant 就发 vb6_VariantSetNothing —— 往指针槽首 2 字节
+#   写 vt=9 (vb6_vtDispatch)、+8 写 pdispVal=NULL 踩相邻字段。
+#   PhotoDemon 现场: pdButtonStrip.AddItem `Set .btImages = Nothing` (As pdDIB) ⇒
+#   空槽变 9 ⇒ AssignImageToItem 的 `Is Nothing` 闸跳过 New ⇒ CreateBlank(me=9) 读
+#   m_dibWidth 于 9+0x40=0x49 ⇒ AV read 0x49 (冒烟 48091501938, eax=9 逐字吻合)。
+#   修法: 补 Set-RHS 站 (ai/022 B08f-1 D37) 同款守卫 —— 问同两位既有主人
+#   udtFieldCTypeOfTarget / udtFieldTypeRefNameOfTarget+cTypeForDeclaredTypeName，
+#   typed 槽落空走腿③ (放手旧引用 + 清槽)。真 Variant 成员 (§11.275 P323 A9) 行为不变。
+#   本夹具运行期即可观测 (槽=9 ⇒ Is Nothing=False + 相邻字段被踩 + 后续 AV)，
+#   与 b718 不同, 运行期就是主判据; 形状断言钉腿③与病灶缺席。
+$b719Needles = @("B719-A=start", "B719-NULL=True", "B719-W=1234", "B719-H=5678",
+    "B719-LIVE=42", "B719-REL=True", "B719-W2=1234", "B719-WITHLIVE=7",
+    "B719-WITHNULL=True", "B719-ARRNULL=True", "B719-GATE=5",
+    "B719-VARVT=9", "B719-VARNULL=True", "B719-VARN=0", "B719-DONE")
+Test-Vbp 'b719_udt_setnothing' "$Tests\b719_udt_setnothing\b719.vbp" $b719Needles
+Test-Vbp 'b719_udt_setnothing_x86' "$Tests\b719_udt_setnothing\b719.vbp" $b719Needles -Arch "x86"
+Test-EmitcShape 'b719_udt_setnothing_shape' @("$Tests\b719_udt_setnothing\b719.vbp") @(
+    'vb6_cls_ClsB719* __clsold0 = e.btImages',
+    'if (__clsold0) vb6_cls_ClsB719_Release(__clsold0);',
+    '_vb6_with_4->btImages  /* udt objfield vb6_cls_ClsB719* */ = NULL;  /* Set Nothing (项目类实例) */',
+    ') = NULL;  /* Set Nothing (项目类实例) */',
+    'vb6_VariantSetNothing(&ve.v);  /* Set Nothing (UDT Variant 成员, §11.275) */'
+)
+Test-EmitcAbsent 'b719_udt_setnothing_lesion' @("$Tests\b719_udt_setnothing\b719.vbp") @(
+    'vb6_VariantSetNothing(&e.btImages',
+    'vb6_VariantSetNothing(&_vb6_with_4->btImages',
+    'vb6_VariantSetNothing(&VB6_SA_AT(vb6_type_ButtonEntry'
+)
+# 第十九刀 (b720): 窗体默认实例当晚绑定实参的装箱 + 宿主 Show 的 modality/owner。
+#   A (装箱): `dialogForm.Show dialogModality, FormMain` (PhotoDemon Interface.bas:1246)
+#      第二实参是**窗体默认实例** ⇒ 发码 vb6_form_hwnd_Form1() 一枚裸 HWND。
+#      comPackExpr 以前推 Variant (窗体名在符号表里是 Module, 不在任何 known*Vars_)
+#      ⇒ vb6_ComPackValue ⇒ 宏转 vb6_VariantFromValue 的 _Generic 落 default =
+#      vb6_VariantObject ⇒ vt=9/pdispVal=裸 HWND, **不包宿主包装器** ⇒ 宿主分岔收尾
+#      ComDropPackedHostArgs 只认 Vb6HostWrap, 认不得 ⇒ ComDropPackedOne 的 VariantClear
+#      拿 HWND 当 vtable ⇒ OLEAUT32 AV (PD 冒烟 48178934968: arg1 vt=9 ptr=000400B6
+#      isHostWrap=0 isHostObj=1, av read target=0x400b6 与 FormMain.hWnd 逐位相同)。
+#      修法: 问**既有单一权威** knownFormModuleNames_ (与发码站
+#      cgen_expr_ident_symbol.inc:59、Unload/Load 实参守卫同一张表), 改交 ComPackObject
+#      ⇒ 现造 Vb6HostWrap ⇒ 收尾只 free 结构体, 与 ShowCustomPopup 的 parentForm 同形。
+#   D (实参): 宿主 Show (uc_hostmodel_call.inc) 以前整段丢 argv —— modality 硬编码 0、
+#      owner 不接。修法: 接住 argv[0] 进模态循环、argv[1] 解包后落 GW_OWNER
+#      (只在本窗尚无所有者、非子窗、且递来的确是另一扇真窗时才写)。
+#   运行期即主判据: OWNER0=1 → OWNER1=0 (模态中主窗被禁用) → POST show (模态退出,
+#   证明既没崩也没卡死) → OWNER2=1 (恢复)。改前 A 缺失 ⇒ PRE show 之后即 AV,
+#   POST/DONE 永不出现 (x86 实测 0xC0000005, RTL 帧偏移与 PD 逐位相同)。
+$b720Needles = @("B720-A=start", "B720-OWNER0=1", "B720-PRE show", "B720-OWNER1=0",
+    "B720-POST show", "B720-OWNER2=1", "B720-DONE")
+Test-Vbp 'b720_form_show_owner' "$Tests\b720_form_show_owner\b720.vbp" $b720Needles
+Test-Vbp 'b720_form_show_owner_x86' "$Tests\b720_form_show_owner\b720.vbp" $b720Needles -Arch "x86"
+Test-EmitcShape 'b720_form_show_owner_shape' @("$Tests\b720_form_show_owner\b720.vbp") @(
+    'L"Show", (void*[]){vb6_ComPackInt((*dialogModality)), vb6_ComPackObject(vb6_form_hwnd_Form1()  /* form default instance */)}, 2)'
+)
+Test-EmitcAbsent 'b720_form_show_owner_lesion' @("$Tests\b720_form_show_owner\b720.vbp") @(
+    'vb6_ComPackValue(vb6_form_hwnd_Form1()'
+)
+# 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
+#   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
+#   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
+#   DialogManager.bas:615-625 在 ShowDialog 返回后**立刻**读 DialogResult、取新设置、
+#   Unload、写 HasSeenThemeDialog 偏好。
+#   改前 vb6forms.c 的模态循环只有 `while (IsWindow(hwnd) && GetMessage(...))` 一个出口:
+#   Me.Hide 之后窗口仍在 ⇒ IsWindow 恒真, 而 GetMessage 会阻塞 ⇒ 隐藏后若再无消息,
+#   条件永远没机会重算 ⇒ Show 永不返回, PD 首启永久卡在「Theme and language」对话框。
+#   修法: 派发之后认「曾可见 → 变不可见」这一 transition 即 break; seenVisible 守卫是刻意的
+#   —— ShowWindow 用 SW_SHOWDEFAULT (:1883), 隐藏方式启动进程时窗体不上屏, 那种情形
+#   保持改前行为 (等到 Unload), 不让 Show 空返回。
+#   与 b720 分工: 那份守 Unload Me (销毁出口), 本份守 Me.Hide (隐藏出口)。
+#   本刀是 RTL-only, 发码形状不变, 故只登记运行期双架构两例 (判据 8 格, 含 HIDDEN=0:
+#   窗体还活着但不可见, 证明走的是隐藏出口而不是销毁出口)。
+$b721Needles = @("B721-A=start", "B721-OWNER0=1", "B721-PRE show", "B721-OWNER1=0",
+    "B721-POST show", "B721-HIDDEN=0", "B721-OWNER2=1", "B721-DONE")
+Test-Vbp 'b721_modal_hide' "$Tests\b721_modal_hide\b721.vbp" $b721Needles
+Test-Vbp 'b721_modal_hide_x86' "$Tests\b721_modal_hide\b721.vbp" $b721Needles -Arch "x86"
+# 第二十一刀 (b722): `.ctl` 容器里「设计期子控件(工程内 UC) → 父 UC 处理器」的事件接线。
+#   缺口: 事件汇此前只有**窗体车道**发与挂 (唯一产地 cgen_form_prelude.inc 只遍历 .frm 的
+#   直接子控件; 挂接点只有 create_controls / frame_menu)。`.ctl` 那一路只发句柄槽与创建,
+#   没有对应那一份 ⇒ 容器设计面上的工程 UC 子控件 RaiseEvent 出来无人接, 父 UC 的
+#   <子控件>_<事件> 处理器是死的。
+#   PhotoDemon 因果链: pdCommandBarMini.ctl:26 的设计期子控件 cmdOK(pdButton) →
+#   :228 CmdOK_Click 不触发 → :243 RaiseEvent OKClick 不发 → Dialog_UITheme.cmdBar_OKClick
+#   不执行 → Me.Hide 永不发生 → 对话框关不掉 (b721 修好了「隐藏即出口」, 但 Hide 执行不到)。
+#   ⚠ PD 那一跳没有 WithEvents 声明, 靠容器自动接线。
+#   修法走窗体车道同源 (parseUcPublicEvents / emitUcEventThunk 两位共用主人), 不走
+#   set_rhs 的 WithEvents 路 —— 那里 §56.48 明写 UC 车道不接线 (包装器按值/处理器按地址
+#   是既有不一致, 接上线等于把它接活)。汇**逐子实例一份、堆上**, 由子实例 events/eventsOwned
+#   持有并出厂放手 (§56.48 甲同形); thunk 的 handler 收父实例 me。含孙辈递归, 递归口径与
+#   创建那条路 (emitNestedUcKids) 逐字对齐。
+#   夹具四臂: 主窗对照 / UC 内部报的 hwnd / 真实 UC 宿主窗 / **孙辈臂**(子 UC 嵌在父 UC 里)。
+#   改前前三臂全通而孙辈臂 BARHITS=0、B722-BAR-IN 从不出现 (子控件名与处理器大小写完全一致,
+#   故不是 b675 那类拼写问题)。指针档一律 LongPtr (与 b690 同口径), 双架构都跑运行期判据。
+$b722Needles = @("B722-A=start", "B722-SETSUBFORM=1", "B722-SETSUBUC=1", "B722-EQ=1",
+    "B722-FORMHITS=1", "B722-CHAIN0=0", "B722-UCHITS=1", "B722-CHAIN1=1",
+    "B722-SETSUBREAL=1", "B722-REALHITS=1", "B722-CHAIN2=2",
+    "B722-BAR-IN", "B722-FORM-BARCLICK n=1", "B722-BARHITS=1", "B722-DONE")
+Test-Vbp 'b722_uc_input' "$Tests\b722_uc_input\b722.vbp" $b722Needles
+Test-Vbp 'b722_uc_input_x86' "$Tests\b722_uc_input\b722.vbp" $b722Needles -Arch "x86"
+Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
+    # 容器车道: thunk 把汇里的 handler 当**父实例**交回去 (窗体车道那枚没有 me)
+    'static void vb6_UcBar_evtThunk_ucProbe1_Click(void* handler, int32_t a0) { vb6_UcBar_ucProbe1_Click((vb6_cls_UcBar*)handler, a0); }',
+    'vb6_cls_UcProbe* __kid722 = (vb6_cls_UcProbe*)vb6_UC_InstanceOf(vb6_hwnd_ucProbe1);',
+    'if (!__kid722->events) __kid722->events = (vb6_events_UcProbe*)vb6_Alloc(sizeof(vb6_events_UcProbe));',
+    '__kid722->eventsOwned = __kid722->events;',
+    '__kid722->events->handler = (void*)me;',
+    '__kid722->events->onClick = (vb6_evt_UcProbe_Click_cb)vb6_UcBar_evtThunk_ucProbe1_Click;',
+    # 窗体车道**逐字不动** (本刀只补 .ctl 那一份, 不碰既有形状)
+    'static void vb6_Form1_evtThunk_ucProbe1_Click(void* handler, int32_t a0) { vb6_Form1_ucProbe1_Click(a0); }',
+    'static vb6_events_UcProbe _sink_ucProbe1;'
+)
+# 注: b697 的 `.ctl` 孙辈发码形状在带 [bless-emit] 的那一跑里登记 (空提交/仅 ai/**
+# 改动不触发 paths, 所以这里挂一个真实 tests/ 变更来带动登记)。
     # ai/032 §6.9 收口: 四档类型 (ULong/UInteger/ULongLong/SByte) 的**类模块字段**位 ——
     # 字段不在 knownNarrowIntVars_, CStr/装箱/混算/整除四条路靠"权威装箱 + 读取侧全表"。
     Test-Vbp "test_uintfields" "$Tests\test_uintfields.vbp" @("UF-u=4294967295", "UF-ui=65535",
@@ -7718,10 +9154,16 @@ if ($Category -in @("all", "run", "vbp")) {
     )
     # ai/030 T30-A: 内容寻址 obj store —— 命中/解耦/不改产物三条一起断 (用例自带隔离 store)
     Test-ObjCache "objcache" "$Tests\hello.bas"
-    # ai/030 §九 欠账①②: 默认化 --incremental 前的最后两件 —— store 淘汰 (压 1MB 上限) 与
+    # ai/030 §九 欠账①②: 默认化 --incremental 前的两件 —— store 淘汰 (压 1MB 上限) 与
     # 失效负控 (改公开面 ⇒ 自身+include 依赖者失效, RTL 不动, 复编回全命中)。
     Test-ObjCacheEvict "objcache_cap" "$Tests\hello.bas"
     Test-ObjCacheInvalidate "objcache_neg"
+    # ai/030 §九 欠账③: 并发写 store —— 两个 C3.exe 同时冷建同一空 store, 断两笔都绿、
+    # store 无半写、事后暖建全命中 (默认开 --incremental 前唯一缺的证据)。
+    Test-ObjCacheConcurrent "objcache_conc" "$Tests\hello.bas"
+    # ai/030 §九 背手: 编译器身份进键 —— 换编译器(env 注入模拟)整 store 必失效, 复编回全命中
+    # (默认开之前"改编译器绝不复用旧 obj"那条承诺的回归)。
+    Test-ObjCacheCompilerId "objcache_cid" "$Tests\hello.bas"
     Test-EmitcShape "cf_emitc_shape" @("$Tests\ctrlfiles\CfApp.vbp") @(
         'extern void vb6_drvList_Change(); vb6_drvList_Change();',
         'extern void vb6_dirList_Change(); vb6_dirList_Change();',
@@ -8728,7 +10170,7 @@ if ($Category -in @("all", "run", "vbp")) {
     #    x86 stdcall 下第三个参数的栈槽宽度对不上。scripts/check_di_stub_boolean_map.ps1
     #    钉住"两侧逐字一致"(C3 映射变了就红)。
     Test-EmitcShape "fgz_fix006di_extern_stubs" @("$Tests\fgz_fix006di\FgzFix006Di.vbp") @(
-        'extern int16_t __stdcall vb6_di_AttachThreadInput(intptr_t idAttach, intptr_t idAttachTo, int16_t fAttach);',
+        'extern int16_t __stdcall vb6_di_AttachThreadInput(int32_t idAttach, int32_t idAttachTo, int16_t fAttach);',
         'extern int16_t __stdcall vb6_di_IsIconic(intptr_t hWnd);'
     )
     Test-VbpBuild "fgz_fix006di_build" "$Tests\fgz_fix006di\FgzFix006Di.vbp"
@@ -9569,9 +11011,9 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp "ctrlmanifest" "$Tests\ctrlmanifest\MfApp.vbp" $mfNeedles -ShardGroup "mfapp"
     # 主判据：这份工程的 .res 里没有清单 ⇒ 产物必须仍然带**内置那一份**（改前 BASE 编出来是 0 份）。
     # "恰好 1 份"同时挡住最坏的那种错：两份 #1 会让加载器直接报错。
-    Test-ProductManifest "ctrlmanifest_builtin" "$OutDir\MfApp.exe" 1 "Microsoft.Windows.Common-Controls" "dpiAware" -ShardGroup "mfapp"
+    Test-ProductManifest "ctrlmanifest_builtin" "$OutDir\MfApp.exe" 1 "Microsoft.Windows.Common-Controls" "compatibility.v1" -ShardGroup "mfapp"
     Test-Vbp "ctrlmanifest_x86" "$Tests\ctrlmanifest\MfApp.vbp" $mfNeedles -Arch "x86" -ShardGroup "mfapp"
-    Test-ProductManifest "ctrlmanifest_builtin_x86" "$OutDir\MfApp.exe" 1 "Microsoft.Windows.Common-Controls" "dpiAware" -ShardGroup "mfapp"
+    Test-ProductManifest "ctrlmanifest_builtin_x86" "$OutDir\MfApp.exe" 1 "Microsoft.Windows.Common-Controls" "compatibility.v1" -ShardGroup "mfapp"
     # 发码面: 设计期四条逐参数钉 (含 -999 哨兵那条没写过的控件)、创建样式那个常量、
     # 反面断这枚控件不再走 vb6_com_ 槽 / CoCreateInstance / Buttons 的 COM 兜底。
     Test-EmitcShape "tb_emitc_shape" @("$Tests\ctrltoolbar\TbApp.vbp") @(
@@ -10455,7 +11897,7 @@ if ($Category -in @("all", "run", "vbp")) {
     if (Test-Path "$Tests\varcmp_strnum\vcs.vbp") {
         $varCmpExpected = @("VCS-sgt0=True", "VCS-slt0=False", "VCS-seq0=False",
             "VCS-sne0=True", "VCS-sge0=True", "VCS-sle0=False", "VCS-str1lt2=False",
-            "VCS-str10gt9=True", "VCS-n0lts=True", "VCS-long-gt=True", "VCS-long-eq=False",
+            "VCS-str10gt9=True", "VCS-n0lts=True", "VCS-long-gt=True", "VCS-long-eq=True",
             "VCS-long-lt=True", "VCS-empty-eq0=True", "VCS-empty-eqs=False",
             "VCS-empty-lts=True", "VCS-DONE")
         Test-Vbp "varcmp_strnum" "$Tests\varcmp_strnum\vcs.vbp" $varCmpExpected
@@ -11742,6 +13184,13 @@ if ($Category -in @("all", "run", "vbp")) {
         "FUNC 1 memid=2 name=get_Got invkind=2 funckind=purevirtual callconv=stdcall oVft=16 cParams=0 ret=0x0003") @(
         "oVft=24",
         "oVft=32") "x86"
+    # 第397格: ActiveX DLL 的 TypeLib 必须暴露 Public Enum（类模块 + 标准模块），
+    # 且导出面必须恰好是 VB6 那 4 个（DllMain 不进 .def）。
+    Test-DllEnumExports "b637_dll_enum_exports_x86" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x86"
+    Test-DllEnumExports "b637_dll_enum_exports_x64" "$Tests\b637_dll_enum_exports\EnumShape.vbp" "EnumShape" "EnumShape" "x64"
+    # 第399格: 枚举参与方法签名必须发 VT_USERDEFINED + hreftype（能解析回枚举名）。
+    Test-DllEnumSignature "b639_dll_enum_signature_x86" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x86"
+    Test-DllEnumSignature "b639_dll_enum_signature_x64" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x64"
     # ai/022 B14: the DLL product finally gets a real caller. TestAXDLL.Calc is the legacy
     # face (Public members exist, so IDispatch must answer); cc_dll's CImpl only satisfies a
     # modern interface, so its IDispatch member surface must be EMPTY (B13c ruling (b)).
@@ -12253,8 +13702,13 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-EmitcShape "b189_gate_same_name_slot_pair" @("$Tests\b189_gate\B189g.vbp") @(
         '? ((((Value) != NULL) ? vb6_BSTR_FromStr(L"B189Impl") : vb6_BSTR_FromStr(L"Nothing"))) : NULL;',
         'vb6_BSTR_AssignMove(&vb6_ret_F4, _av',
-        '? (vb6_TypeName(vb6_VariantBorrowFromValue(Value))) : NULL;',
+        '? (vb6_TypeName(vb6_VariantBorrowFromValue(vb6_VariantBorrowFromValue(Value)))) : NULL;',
         'vb6_BSTR_AssignMove(&vb6_ret_F3, _av')
+    # Fix 357 (b780 line): F3 box changed single -> double vb6_VariantBorrowFromValue.
+    # The old single form was itself the leak artifact (F4 Value As B189Impl leaked into F3
+    # via knownClassVars_). After 357 scrubs the prior-proc formal at entry, F3 Value is a
+    # plain Variant slot -> double box (see cgen_expr_call_builtin_pre.inc:440-441 "inner is
+    # the Value-is-a-slot answer"). Fold needles (F4 constant / B189Iface view not folded) hold.
 
     # 账 #305 #408 (第八十九刀第五试): 按名那张类表 (knownClassVars_) 全程不清空, 于是**上一过程**
     # 里 `ByVal Item As <工程类>` 登记的 "item" 会替**本过程**那枚 `ByVal Item As Object` 答题。两形病灶
@@ -16758,7 +18212,195 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
                       "[   ]", "[xxx]", "[cba]", "[yes]", "[B600 Title]", "[ 123 ]", "[ 3.25 ]",
                       "COUNT=22", "DONE")
     Test-Vbp 'b600_print_string_dispatch' "$Tests\b600_print_string_dispatch\B600.vbp" $b600Expected -ExpectExitCode 0
+    # 第三十一刀 (b732): 「未处理错误交回宿主」—— 两个 raise 尾巴在**没人接住**时,
+    #   不再直接 ExitProcess/exit 打死宿主, 而是 longjmp 回**消息泵那一层**由宿主处置。
+    #   病根 (b727 §七 / b729 §六 / b730 §五 / b731 §八 四处点名, 一直挂着): 对 PD 那种
+    #   大工程, 宿主模型的一枚缺口 (例如晚绑定读到一个不认识的成员 ⇒ 438) 就能把整个
+    #   应用带走 —— 与死帧机制无关, 是另一条独立的硬伤。
+    #   本夹具 (tests\b732_host_err): 主窗体的 Timer 抛一枚 Err.Raise 5 (过程里没有
+    #   On Error ⇒ 没人接住), 模态窗体再抛一枚 —— 两枚都必须**被宿主接住**:
+    #   改前 (真 VB6 口径 / 改前的 C3): 第一枚之后进程就死了 ⇒ 只有 A=start 与
+    #   MAIN-RAISE 两格, 退出码 = 5; 改后: 七格逐格命中, 退出码 0。
+    #   另一格用 C3_HOST_ERR_VB6=1 跑: 那时按 **VB6 口径** 报完就结束进程 ⇒ 退出码 = 5
+    #   且 MAIN-SURVIVED 缺席 —— 证明那个开关真的把口径切回去了 (默认是宿主模型口径:
+    #   报完让应用继续 —— 这一条**偏离** VB6, 见 handoff §二)。
+    $b732Needles = @(
+    "B732-A=start", "B732-MAIN-RAISE", "B732-MAIN-SURVIVED",
+    "B732-MODAL-RAISE", "B732-MODAL-SURVIVED", "B732-MAIN-AFTER-MODAL", "B732-DONE")
+    Test-Vbp 'b732_host_err' "$Tests\b732_host_err\b732.vbp" $b732Needles -ExpectExitCode 0
+    Test-Vbp 'b732_host_err_x86' "$Tests\b732_host_err\b732.vbp" $b732Needles -Arch "x86" -ExpectExitCode 0
+    $b732Vb6Needles = @("B732-A=start", "B732-MAIN-RAISE")
+    Test-Vbp 'b732_host_err_vb6mode' "$Tests\b732_host_err\b732.vbp" $b732Vb6Needles -Env "C3_HOST_ERR_VB6=1" -ExpectExitCode 5
+    Test-Vbp 'b732_host_err_vb6mode_x86' "$Tests\b732_host_err\b732.vbp" $b732Vb6Needles -Arch "x86" -Env "C3_HOST_ERR_VB6=1" -ExpectExitCode 5
+    # 第三十二刀 (b733): 宿主模型补齐 5 个窗体标准属性的**晚绑定**读 + 3 个的晚绑定写 ——
+    #   ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth。
+    #   病根 (b727 §八 亲手挂下, b732 §九 仍在列): 这 5 枚在宿主模型三门里**一个都没有**
+    #   ⇒ 晚绑定读落末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438 (b728 探针在 PD 现场实测过
+    #   name="ScaleLeft")。b732 之后 438 不再直接杀死宿主进程 (交回宿主让应用继续),
+    #   但**功能仍然缺** —— 读到的是 438 而不是那个数。
+    #   本夹具 (tests\b733_form_props): Form_Load 里 `Me.Scale 10, 20, 100, 100` 把**用户
+    #   坐标系**挂上 ⇒ ScaleLeft/ScaleTop 的真值是 10 / 20 (不是「恒 0」那种测不出差别的
+    #   读数); 强类型那一路 (Me.ScaleLeft) 与晚绑定那一路 (局部变量 / As Object) 的读数
+    #   必须**一致** (同一个事实一个答复)。
+    #   改前: 晚绑定读抛 438 ⇒ 13 个值 needle 缺失 + stderr 有 C3_HOST_MEMBER_MISS;
+    #   改后: 26 个 needle 逐格命中, 退出码 0, stderr 无成员缺失 (-MaxHostMiss 0 钉它)。
+    $b733Needles = @(
+    "B733-STRONG-SL=10", "B733-STRONG-ST=20", "B733-STRONG-CX=0", "B733-STRONG-CY=0", "B733-STRONG-DW=1",
+    "B733-LOCAL-SL=10", "B733-LOCAL-ST=20", "B733-LOCAL-CX=0", "B733-LOCAL-CY=0", "B733-LOCAL-DW=1",
+    "B733-PIC-SL=0", "B733-PIC-DW=1",
+    "B733-GET-SL=10", "B733-GET-ST=20", "B733-GET-CX=0", "B733-GET-CY=0", "B733-GET-DW=1",
+    "B733-CALL-SL=10", "B733-CALL-ST=20", "B733-CALL-CX=0", "B733-CALL-CY=0", "B733-CALL-DW=1",
+    "B733-WRITE-CX=123", "B733-WRITE-CY=456", "B733-WRITE-DW=7", "B733-DONE")
+    Test-Vbp 'b733_form_props' "$Tests\b733_form_props\b733.vbp" $b733Needles -MaxHostMiss 0 -ExpectExitCode 0
+    Test-Vbp 'b733_form_props_x86' "$Tests\b733_form_props\b733.vbp" $b733Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
+    # 账 #305 第三百五十一刀同族 (b734 第三十三刀): 宿主模型的 **ScaleWidth / ScaleHeight**
+    #   改答 **Single**, 并把值源换成与强类型那一路**同一处**权威。
+    #   起因 (b733 §九 亲手挂下的那一条更小的): 宿主模型**晚绑定**这一层对 ScaleWidth /
+    #   ScaleHeight 答的是 Long, 而 VB6 里它们是 Single ⇒ 与 b733 §四 同一族的
+    #   「一个事实两个答复」还剩这一处 (既有行为, b733 未动)。
+    #   实测 (本机 b734 探针): 强类型那一路装进 Variant 也是 **Long** —— 装箱口
+    #   vb6_VariantFromValue 按 **C 类型**分派 (int32_t → VT_I4/Long, float → VT_R4/Single)
+    #   ⇒ 只改宿主模型那一臂会**新造**一个「强类型 Long / 晚绑定 Single」的分叉 ⇒
+    #   本刀把**出口型别** (`vb6_GetScaleWidth` / `vb6_GetScaleHeight`) 一并翻成 float,
+    #   两路于是同时答 Single, 且都对齐 VB6 (值一字未改)。
+    #   本夹具 (tests\b734_scale_size): Form_Load 里 `Me.Scale 10, 20, 100, 100` 把**用户
+    #   坐标系**挂上 ⇒ ScaleWidth / ScaleHeight 的真值是 **90 / 80** (跨度 = 终点 - 起点);
+    #   强类型那一路 (Me.ScaleWidth)、局部变量 / As Form / As Object 三个晚绑定形状, 以及
+    #   已知类型控件 (PictureBox) 的**值**与**型别** (TypeName) 都要一致。
+    #   写侧钉**只读边界**: 这两枚在 VB6 里运行时只读 ⇒ 晚绑定写不该落下去 ⇒ 写完读回
+    #   仍是 90 / 80 (写侧刻意不接 ⇒ 报 2 次 MEMBER_MISS ⇒ -MaxHostMiss 2 钉它)。
+    #   改前 (本机 A/B, x64 档): 26 个 needle **缺 17 个**, stderr 有 4 条
+    #   [C3_HOST_438] site=Call name="ScaleWidth", 且强类型那一路 TypeName 答 "Long";
+    #   改后: 26 个 needle 逐格命中, 退出码 0, stderr 无 438 (x64 + x86 各一遍)。
+    $b734Needles = @(
+    "B734-STRONG-SW=90", "B734-STRONG-SH=80", "B734-STRONG-SW-TYPE=Single", "B734-STRONG-SH-TYPE=Single",
+    "B734-LOCAL-START", "B734-LOCAL-SW=90", "B734-LOCAL-SW-TYPE=Single", "B734-LOCAL-SH=80", "B734-LOCAL-SH-TYPE=Single",
+    "B734-CTRL-START", "B734-CTRL-SW-TYPE=Single", "B734-CTRL-SW-POS=1",
+    "B734-GET-START", "B734-GET-SW=90", "B734-GET-SW-TYPE=Single", "B734-GET-SH=80", "B734-GET-SH-TYPE=Single",
+    "B734-CALL-START", "B734-CALL-SW=90", "B734-CALL-SW-TYPE=Single", "B734-CALL-SH=80", "B734-CALL-SH-TYPE=Single",
+        "B734-WRITE-START", "B734-WRITE-SW=123", "B734-WRITE-SH=456",
+    "B734-DONE")
+    Test-Vbp 'b734_scale_size' "$Tests\b734_scale_size\b734.vbp" $b734Needles -MaxHostMiss 2 -ExpectExitCode 0
+    Test-Vbp 'b734_scale_size_x86' "$Tests\b734_scale_size\b734.vbp" $b734Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
+    # 账 (b735 第三十四刀): 宿主模型的 **ScaleLeft / ScaleTop** 也改答 **Single** ——
+    #   出口型别 int32_t → float (vb6forms_widget.c / vb6forms_prop_form.h) ⇒ 强类型那一路
+    #   (装箱口 vb6_VariantFromValue 按 **C 类型**分派) 与宿主模型那一层 (vb6_ho_setVariantSingle)
+    #   **同时**答 Single, 与 VB6 对齐。权威**本来就是**同一处 (vb6_GetScaleLeft /
+    #   vb6_GetScaleTop —— 与强类型那一路同款), 值也早就是同一个数 ⇒ 本刀只改**型别**,
+    #   值一字未改 (内部那处截断原样留着)。
+    #   本夹具 (tests\b735_scale_pos): Form_Load 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**
+    #   挂上 ⇒ ScaleLeft / ScaleTop 的真值是 **10 / 20** (原点 = 起点, 跨度那两枚归 b734)。
+    #   形状**四个** (强类型 Me. / 局部变量 / As Form / As Object) —— ScaleLeft / ScaleTop 在伪表
+    #   (kFormPseudoRows) 里是 **formOnly** (窗体专属) ⇒ 控件那一档不答 ⇒ 没有 b734 那个
+    #   PictureBox 形状。
+    #   写侧钉**边界**: 本仓 RTL 对这四枚只有**读**出口 (坐标系是四个数一整套, 唯一那个写入口是
+    #   `Scale` 方法 ⇒ vb6_Form_Scale → vb6_SetUserScale) ⇒ **强类型与晚绑定两路都写不了**
+    #   ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路 ⇒ 写完读回仍是 10 / 20
+    #   (报 2 次 MEMBER_MISS ⇒ -MaxHostMiss 2 钉它)。
+    #   改前 (本机 A/B, x64 档): 23 个 needle **缺 8 个** —— 缺的**全是** 8 枚 TypeName 那一格
+    #   (答 "Long"), 值 10 / 20 一字不差 ⇒ 纯型别刀; 改后: 23 个 needle 逐格命中, 退出码 0,
+    #   stderr 无 438 (x64 + x86 各一遍)。
+    $b735Needles = @(
+    "B735-STRONG-SL=10", "B735-STRONG-ST=20", "B735-STRONG-SL-TYPE=Single", "B735-STRONG-ST-TYPE=Single",
+    "B735-LOCAL-START", "B735-LOCAL-SL=10", "B735-LOCAL-SL-TYPE=Single", "B735-LOCAL-ST=20", "B735-LOCAL-ST-TYPE=Single",
+    "B735-GET-START", "B735-GET-SL=10", "B735-GET-SL-TYPE=Single", "B735-GET-ST=20", "B735-GET-ST-TYPE=Single",
+    "B735-CALL-START", "B735-CALL-SL=10", "B735-CALL-SL-TYPE=Single", "B735-CALL-ST=20", "B735-CALL-ST-TYPE=Single",
+        "B735-WRITE-START", "B735-WRITE-SL=123", "B735-WRITE-ST=456",
+    "B735-DONE")
+    Test-Vbp 'b735_scale_pos' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -MaxHostMiss 2 -ExpectExitCode 0
+    Test-Vbp 'b735_scale_pos_x86' "$Tests\b735_scale_pos\b735.vbp" $b735Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
+    # 账 (b736 第三十五刀): 这一族四个读出口上的 `(int32_t)` **去掉** ⇒ 读出来的是用户设出来
+    #   的那个**小数**, 与 VB6 一致。值源本来就是 float (vb6_SetUserScale 存 float 的位图案),
+    #   截断只发生在**出口**那一层 ⇒ 本刀只动那四行 (vb6forms_widget.c), 零发码改动。
+    #   本夹具 (tests\b736_scale_prec): Form_Load 里 `Me.Scale (10.5, 20.25)-(100.5, 100.5)`
+    #   把**用户坐标系**挂上 ⇒ 四枚的真值是 **10.5 / 20.25 / 90 / 80.25**。
+    #   **写法用真 VB6 认的那一种** (点对点) ⇒ 这一族里**第一个真 VB6 编译得过去、跑得起来**
+    #   的夹具 (b733 / b734 / b735 那三个用的 `Me.Scale 10, 20, 100, 100` 在真 VB6 是编译期
+    #   语法错误); 这组读数**由真 VB6 6.00.9782 编译探针实测背书** (同一段写法, 同一组读数)。
+    #   形状**四个** (强类型 Me. / 局部变量 / As Form / As Object) —— 值与型别两样都钉:
+    #   值必须是那个小数, 型别仍须 Single (b733 / b734 / b735 翻出来的型别不许回潮)。
+    #   写侧钉**边界**: 本仓 RTL 对这四枚仍只有**读**出口 ⇒ 两路都写不了 ⇒ 写完读回仍是
+    #   10.5 / 20.25 (报 2 次 MEMBER_MISS ⇒ -MaxHostMiss 2 钉它)。
+    #   改前 (本机 A/B, x64 档): 39 个 needle **缺 14 个** —— 缺的**全是值那一格** (12 枚四形状
+    #   的 ScaleLeft / ScaleTop / ScaleHeight + 2 枚写后读回); ScaleWidth=90 那 4 枚两边相同,
+    #   16 枚型别 needle 也全部相同 ⇒ 这刀是名副其实的**纯值精度刀**; 改后: 39 个逐格命中,
+    #   退出码 0, stderr 无 438 (x64 + x86 各一遍)。
+    $b736Needles = @(
+    "B736-STRONG-SL=10.5", "B736-STRONG-SL-TYPE=Single",
+    "B736-STRONG-ST=20.25", "B736-STRONG-ST-TYPE=Single",
+    "B736-STRONG-SW=90", "B736-STRONG-SW-TYPE=Single",
+    "B736-STRONG-SH=80.25", "B736-STRONG-SH-TYPE=Single",
+    "B736-LOCAL-START", "B736-LOCAL-SL=10.5", "B736-LOCAL-SL-TYPE=Single",
+    "B736-LOCAL-ST=20.25", "B736-LOCAL-ST-TYPE=Single",
+    "B736-LOCAL-SW=90", "B736-LOCAL-SW-TYPE=Single",
+    "B736-LOCAL-SH=80.25", "B736-LOCAL-SH-TYPE=Single",
+    "B736-GET-START", "B736-GET-SL=10.5", "B736-GET-SL-TYPE=Single",
+    "B736-GET-ST=20.25", "B736-GET-ST-TYPE=Single",
+    "B736-GET-SW=90", "B736-GET-SW-TYPE=Single",
+    "B736-GET-SH=80.25", "B736-GET-SH-TYPE=Single",
+    "B736-CALL-START", "B736-CALL-SL=10.5", "B736-CALL-SL-TYPE=Single",
+    "B736-CALL-ST=20.25", "B736-CALL-ST-TYPE=Single",
+    "B736-CALL-SW=90", "B736-CALL-SW-TYPE=Single",
+    "B736-CALL-SH=80.25", "B736-CALL-SH-TYPE=Single",
+        "B736-WRITE-START", "B736-WRITE-SL=123", "B736-WRITE-ST=456",
+    "B736-DONE")
+    Test-Vbp 'b736_scale_prec' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -MaxHostMiss 2 -ExpectExitCode 0
+    Test-Vbp 'b736_scale_prec_x86' "$Tests\b736_scale_prec\b736.vbp" $b736Needles -Arch "x86" -MaxHostMiss 2 -ExpectExitCode 0
+    # 账 (b737 第三十六刀): `Scale` 方法的**调用语法**对齐 VB6 ——
+    #   真 VB6 6.00.9782 对 `Scale` 的**逗号实参表**一律**编译期语法错误** (一手实测:
+    #   12 变体矩阵 + 行号平移验证, 底稿 ai/VB6_SCALE_PROBE.md §四): `Me.Scale 10, 20, 100, 100`
+    #   / `Me.Scale (10, 20, 100, 100)` / 变量版 / 一实参 / `Form1.Scale ...` 全都报
+    #   「编译错误, 行 N : 语法错误」, 只认点对点形 `Scale (x1,y1)-(x2,y2)` 与零实参形。
+    #   本仓以前**两处都收** (= 比 VB6 宽松, 分叉 ①) ⇒ b737 起判语法错误。
+    #   反向夹具**两枚**: ① 无括号那一形 (parser_stmt_assign.cpp 那一处建调用点)
+    #   ② 带括号那一形 (parser_expr_postfix.cpp 那一处) ⇒ 两处各钉一处, 少一枚就有一处没钉。
+    Test-VbpFail "b737_n01_scale_comma_bare"  "$Tests\b737_scale_neg1\b737n1.vbp" "does not take a comma-separated argument list"
+    Test-VbpFail "b737_n02_scale_comma_paren" "$Tests\b737_scale_neg2\b737n2.vbp" "does not take a comma-separated argument list"
+    #   反向夹具**第三枚**: 逗号实参表**嵌在别人的实参表里** (`Call Foo(Me.Scale(1, 2, 3, 4))`)
+    #   —— 真 VB6 6.00.9782 报「缺少函数或变量」⇒ 豁免只对**直接被调者**成立, 嵌进去的不算。
+    Test-VbpFail "b737_n03_scale_comma_nested" "$Tests\b737_scale_neg3\b737n3.vbp" "does not take a comma-separated argument list"
+    #   反向夹具**第四枚**: **空括号**的零实参形 `Me.Scale()` —— 真 VB6 的零实参形只认**裸写**
+    #   (`Me.Scale`), `Me.Scale()` / `Me.Scale ()` 都是编译期语法错误 (一手实测: battery2 r3 / battery14 p3)。
+    Test-VbpFail "b737_n04_scale_empty_parens" "$Tests\b737_scale_neg4\b737n4.vbp" "the zero-argument form is written without parentheses"
+    #   反向夹具**第五枚**: **点对点形出现在 Call 位** (`Call Me.Scale (10, 20)-(100, 100)`)
+    #   —— 真 VB6 报「语法错误」(一手实测: matrix8 x4 / battery14 p6): Call 位的那张括号被当成
+    #   Call 的实参表, 而 `(x1, y1)-(x2, y2)` 不是一张实参表 ⇒ 点对点形只在**语句位**合法。
+    Test-VbpFail "b737_n05_scale_call_point" "$Tests\b737_scale_neg5\b737n5.vbp" "in a Call statement cannot use the point-to-point form"
+    #   `Call Me.Scale(10, 20, 100, 100)` 那一形: 真 VB6 **收它**（编译期不报错），但把四个
+    #   参数**丢掉** ⇒ 等价于**复位**坐标系 (一手实测: 挂好坐标系再 Call ⇒ 读回 0/0/3195/1500
+    #   —— 改前那轮探针把它记成「静默无效」, 因为基线读数与复位后的读数恰好一样; b737 这一轮
+    #   把两件事分开量了 ⇒ 底稿 §四 那一行已订正)。
+    #   本仓以前照参数**设** ⇒ 与 VB6 **方向相反** ⇒ b737 起照 VB6 **复位**。
+    #   钉两件: ① Call 之前读数是 10/20/90/80（坐标系确实挂上了）;
+    #             ② Call 之后读数回到**默认** 0/0/3195/1500 ⇒ 是**复位**。
+    #             若还按参数设, ② 那四格会答 10/20/90/80 ⇒ needle 不中 ⇒ 判红。
+    $b737Needles = @(
+    "B737C-BEFORE-SL=10", "B737C-BEFORE-ST=20", "B737C-BEFORE-SW=90", "B737C-BEFORE-SH=80",
+    "B737C-AFTER-SL=0", "B737C-AFTER-ST=0", "B737C-AFTER-SW=3195", "B737C-AFTER-SH=1500",
+    "B737C-DONE")
+    Test-Vbp "b737_scale_call" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -ExpectExitCode 0
+    Test-Vbp "b737_scale_call_x86" "$Tests\b737_scale_call\b737c.vbp" $b737Needles -Arch "x86" -ExpectExitCode 0
 
+    # 第四十刀 (b741): Scale 四枚属性**写侧** (typed `Me.ScaleX=` + 晚绑定 `As Object`) ——
+    #   b740 真 VB6 分档一手 (§十一) 坐实四枚任意 ScaleMode 下 read/write / 独立 / 保小数,
+    #   推翻 b733/b735「运行时只读」假设 (曾被 check_host_form_props R4 写成门)。改前 typed 写
+    #   `Me.ScaleLeft = v` 发成 vb6_GetScaleLeft(hwnd)=v ⇒ C2106, 本刀补 setter + 双路成对。
+    #   断言含**独立性**: 改 ScaleLeft 后 ScaleTop/ScaleWidth 不动 (20/90), 改 ScaleWidth 后
+    #   ScaleLeft 保留 (12.75)。读数即本机实跑 (== VB6 语义)。-MaxHostMiss 0 ⇒ 晚绑定不报 438。
+    $b741Needles = @(
+        "B741-STRONG-SL=12.75", "B741-STRONG-ST=20", "B741-STRONG-SW=90",
+        "B741-STRONG-SW2=200.25", "B741-STRONG-SL2=12.75",
+        "B741-CALL-ST=-3.5", "B741-CALL-SH=100.5", "B741-DONE")
+    Test-Vbp 'b741_scale_write' "$Tests\b741_scale_write\b741.vbp" $b741Needles -MaxHostMiss 0 -ExpectExitCode 0
+    Test-Vbp 'b741_scale_write_x86' "$Tests\b741_scale_write\b741.vbp" $b741Needles -Arch "x86" -MaxHostMiss 0 -ExpectExitCode 0
+
+    # 第四十一刀 (b742): Scale 方法在**值上下文** —— 真 VB6 一手 (§十一) 全部编译期错误。
+    #   四种值位写法逐枚一个反向夹具, 各带自己的针 (parser 报 "cannot be used as a value");
+    #   语句位合法形 (Me.Scale / Me.Scale (..)-(..) / Call Me.Scale(..)) 由 b737/b741 夹具继续守着, 不误伤。
+    Test-VbpFail "b742_sv_bare"  "$Tests\b742_sv_bare\b742_sv_bare.vbp"   "cannot be used as a value"
+    Test-VbpFail "b742_sv_point" "$Tests\b742_sv_point\b742_sv_point.vbp" "cannot be used as a value"
+    Test-VbpFail "b742_sv_plus"  "$Tests\b742_sv_plus\b742_sv_plus.vbp"   "cannot be used as a value"
+    Test-VbpFail "b742_sv_print" "$Tests\b742_sv_print\b742_sv_print.vbp" "cannot be used as a value"
 
 
     # 账 #305 SB186 第二头: VB 客户那一头　「口径」的唯一读数面　—— 探针是 C 客户, 它只能读 hr;
@@ -16978,12 +18620,20 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-DiStubCensus }
     if (Enter-StaticShard) { Test-DiStubBooleanMap }
     if (Enter-StaticShard) { Test-BuiltinComSigs }
+    if (Enter-StaticShard) { Test-VcvarsCache }
     if (Enter-StaticShard) { Test-ByValStrCopy }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
     if (Enter-StaticShard) { Test-UcScaleUnitsCensus }
     if (Enter-StaticShard) { Test-FormIconCensus }
+    if (Enter-StaticShard) { Test-UcContainedControlsAuthority }
+    if (Enter-StaticShard) { Test-FrameLabelColorAuthority }
+    if (Enter-StaticShard) { Test-GraphicalButtonAuthority }
+    if (Enter-StaticShard) { Test-InputBoxDialogAuthority }
+    if (Enter-StaticShard) { Test-CtrlParamMemberAuthority }
+    if (Enter-StaticShard) { Test-BagPictureOleAuthority }
+    if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }
@@ -16991,9 +18641,12 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-IntLiteralShape }
     if (Enter-StaticShard) { Test-IntSuffixSites }
     if (Enter-StaticShard) { Test-RadixTierSites }
+    if (Enter-StaticShard) { Test-DllArrayReturnCensus }
+if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-AppTitleAuthority }
     if (Enter-StaticShard) { Test-SelectLabelOwner }
     if (Enter-StaticShard) { Test-ScaleModeWriters }
+    if (Enter-StaticShard) { Test-ScaleCallSyntax }
     if (Enter-StaticShard) { Test-TypelibPayloadWriters }
     if (Enter-StaticShard) { Test-TypelibScaleSentinel }
     if (Enter-StaticShard) { Test-VbpSourceExt }
@@ -17042,6 +18695,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-NpCallFirstArgBinop }
     if (Enter-StaticShard) { Test-UcDefaultMember }
     if (Enter-StaticShard) { Test-OnErrorGotoZero }
+    if (Enter-StaticShard) { Test-ErrFrameLandingLedger }
     if (Enter-StaticShard) { Test-CreatedObjectTypeName }
     if (Enter-StaticShard) { Test-ByRefVariantElemArg }
     if (Enter-StaticShard) { Test-UdtCallretNoparens }
@@ -17100,6 +18754,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-LegacySlotKeyOwners }
     if (Enter-StaticShard) { Test-BoxTempReclaim }
     if (Enter-StaticShard) { Test-IfaceViewAuthority }
+    if (Enter-StaticShard) { Test-UdtOwnerInclude }
     if (Enter-StaticShard) { Test-DispInboundArgvtAuthority }
     if (Enter-StaticShard) { Test-ClassFieldReleaseOrder }
     if (Enter-StaticShard) { Test-SaDestroyRankAware }
@@ -17111,6 +18766,13 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ConditionTruthAuthority }
     if (Enter-StaticShard) { Test-SelectCarrierAuthority }
     if (Enter-StaticShard) { Test-EventParamAbiAuthority }
+    if (Enter-StaticShard) { Test-ManifestAuthority }
+    if (Enter-StaticShard) { Test-ImageListHandleZeroExt }
+    if (Enter-StaticShard) { Test-UcLongPtrBoxing }
+    if (Enter-StaticShard) { Test-ControlsEnumSnapshot }
+    if (Enter-StaticShard) { Test-NextGroupIDZeroBased }
+    if (Enter-StaticShard) { Test-PackingAlign }
+    if (Enter-StaticShard) { Test-ImageListIconStubs }
     if (Enter-StaticShard) { Test-ComValueTwinAuthority }
     if (Enter-StaticShard) { Test-ByRefElementAddressAuthority }
     if (Enter-StaticShard) { Test-ArrayLiteralVariants }
@@ -17125,6 +18787,9 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-IsPredText }
     if (Enter-StaticShard) { Test-TimeSplit }
     if (Enter-StaticShard) { Test-DatePartArms }
+    if (Enter-StaticShard) { Test-HostErrLanding }
+    if (Enter-StaticShard) { Test-HostFormProps }
+    if (Enter-StaticShard) { Test-X86ErrSehChain }
     Test-FormatAmPm
     if (Enter-StaticShard) { Test-EmittedDeclared }
     # 这 4 条**不包**入 Enter-StaticShard: 它们各自的检查脚本里有一条「本哨兵在 runner 里是
@@ -17487,6 +19152,26 @@ if ($Category -in @("all", "syntax")) {
         "vb6_ControlLine((void*)vb6_hwnd_picA, (int32_t)0, (int32_t)1, (double)6, (double)6, (int32_t)0, (int32_t)1, (double)16, (double)16, (int32_t)1, (int32_t)BF, (int32_t)0)") @(
         "vb6_ComGetObjectProp(vb6_hwnd_picA, L" + [char]34 + "Line" + [char]34 + ")",
         "vb6_ComPackValue(BF)", "vb6_ComPackValue(B)")
+    # 账 (Outlook2013 启动崩溃): `.frm` 控件类型名 `<库>.<CoClass>` 的短名被工程内同名
+    # Public 成员遮蔽时, 类型名解析必须「类型库优先」(lookupControlComClass)。
+    # 旧行为 (lookupDotted 第二跳命中那枚 Property) 两处一起坏:
+    #   ① 控件不创建 —— vb6_hwnd_Tab1 恒 NULL (真工程里 frmPaneCalendar 的
+    #      `DatePicker.AttachToCalendar frmInbox.wndCalendarControl` 把 NULL 交给 OCX,
+    #      0xC0000005);
+    #   ② 有实参的方法语句误发成「取属性 + 默认成员」—— 运行期 449。
+    # 夹具用仓库自带 NewTab01.ocx (NewTabCtl.NewTab) + ShadowNames.bas 的同名 Public
+    # Property 复现遮蔽; 两条 Needle 分别钉创建与方法形状, Absent 钉旧形状不许回来。
+    Test-CodegenNote "ctrl_typename_shadow" @("$Tests\axcontrolsadd\TnameShadow.vbp") @(
+        "vb6_hwnd_Tab1 = vb6_OcxHost_Create(",
+        "vb6_ComCall(vb6_hwnd_Tab1, L" + [char]34 + "ControlSetTab" + [char]34 + ")") @(
+        "vb6_ComGetObjectProp(vb6_hwnd_Tab1, L" + [char]34 + "ControlSetTab" + [char]34 + ")")
+    # 账 (Outlook2013 frmProperties.frm:253 / frmEditEvent.c:484): Boolean 档控件属性写
+    # `lbl.Visible = IIf(chk.Value = 1, False, True)` —— IIf 两支含 Boolean 时按 VB6 口径
+    # 交「被选中那支自己的子类型」⇒ 发 vb6_IIfVariant (整只 vb6_VARIANT); Visible/Enabled
+    # 的形参是 int, 必须先过 vb6_VariantToBool, 否则 C2440。改前这里是裸 IIfVariant。
+    Test-CodegenNote "vis_iif_bool_arg" @("$Tests\visiif\VisIif.frm") @(
+        "vb6_SetControlVisible(vb6_hwnd_lblEndTime, vb6_VariantToBool(vb6_IIfVariant(") @(
+        "vb6_SetControlVisible(vb6_hwnd_lblEndTime, vb6_IIfVariant(")
     # <vbeclipse> 账 #217 第二刀: 文档隐式对象 (UserControl / PropertyPage / Extender / Ambient)
     # 与全局库前缀 VBA 现在语义层也认识 (判据 = Module::docKind 一处写、两处读)。两份真工程的
     # 发码语料实测: VB3001 全仓 2934→158 (grid 499→19、Charts 主工程 499→34)，而宿主符号一个没动
@@ -17534,6 +19219,92 @@ if ($Category -in @("all", "syntax")) {
         "vb6_Mover_Move((*o), (-30), (-40))",
         "vb6_ret_UseVal = (vb6_Mover_prop_get_Val((*o)) - 1)") @(
         "(vb6_Mover_Move((*o)) - ")
+
+    # §56.62 (C2296 桶): 语句级无括号调用 + 首参为负 + 被调方是**裸标识符**
+    # (同模块 Sub/Function、同类私有方法)。旧形状把整句绑成调用减法结果:
+    #   (vb6_cls_pdListSupport_UpdateHoveredIndex - 100)(...)  => cl C2296
+    # PhotoDemon 13 处 / 11 TU。修后与首参为正的调用逐字同形, 只是实参值带负号。
+    Test-CodegenNote "bare_neg_first_arg" @(
+        "$Tests\b661_bare_neg_first_arg\ModBareNeg.bas",
+        "$Tests\b661_bare_neg_first_arg\BareObj.cls") @(
+        "vb6_ModBareNeg_UpdateHoveredIndex((-100), (-100), (-1));",
+        "vb6_ModBareNeg_HitTest((-1));",
+        "vb6_BareObj_ResetHold((void*)me, (-100), (-100), (-1));",
+        "vb6_BareObj_Pick((void*)me, (-1));",
+        "vb6_ret_UseVal = (v - 1);") @(
+        "(vb6_ModBareNeg_UpdateHoveredIndex - ",
+        "(vb6_ModBareNeg_HitTest - ",
+        "(vb6_BareObj_ResetHold - ",
+        "(vb6_BareObj_Pick - ")
+
+    # §56.63 (C2106 桶): 跨模块 UDT 的定长串成员 (`f As String * N`) 在 C 里是
+    # 内联 char[N], 没有所有权。定长串长度以前只记在**声明模块**
+    # (udtFixedStrFieldLen_), 使用方模块的 UDT 深拷贝把成员当 BSTR:
+    #   d->Key = SysAllocString(s->Key)   // char[4] 不可赋值 => C2106
+    # PhotoDemon: pd8bf.c(12/15)、UserControls.c(1079/1085)。
+    Test-CodegenNote "udt_fixedstr_cross" @(
+        "$Tests\b662_udt_fixedstr_cross\TypesMod.bas",
+        "$Tests\b662_udt_fixedstr_cross\UseObj.cls",
+        "$Tests\b662_udt_fixedstr_cross\ModMain.bas") @(
+        "memcpy(d->Key, s->Key, sizeof(d->Key));",
+        "memcpy(d->Value, s->Value, sizeof(d->Value));",
+        "SysAllocString(s->Notes)") @(
+        "SysAllocString(s->Key)",
+        "SysAllocString(s->Value)")
+
+    # §56.63 (C2102 桶): ByRef 形参的取址形态 `&UserControl.Parent`. Parent 链在
+    # 写出前被文本改写为 vb6_UC_ParentObject() (cgen_base.cpp Fix 133u); 若原文本是
+    # `&vb6_UserControl_Parent`, 改写后就成了 `&<函数调用>` → C2102。
+    # PhotoDemon: pdCommandBar.c(678/838)、pdCommandBarMini.c(407)、
+    # pdMetadataExport.c(378) —— PromptNewPreset/SaveWindowLocation/
+    # ShowMetadataDialog 都以 ByRef 收 `UserControl.Parent`。
+    Test-CodegenNote "uc_parent_byref" @(
+        "$Tests\b663_uc_parent_byref\ParentSink.bas",
+        "$Tests\b663_uc_parent_byref\ParentUc.ctl") @(
+        "vb6_ParentSink_TakeParent(&((void*){vb6_UC_ParentObject()}));") @(
+        "vb6_ParentSink_TakeParent(&vb6_UC_ParentObject());")
+
+    # §56.64 三条归零判据 (C2223 / C2036 / C2197) —— 形状门随之新增 2 行、改动 2 行。
+    # §56.64 (C2223 桶): 类数组元素 `arr(i).Field` —— 元素槽是 void*
+    # (`VB6_SA_AT(void*, arr, i)`)，字段读直接 `->` 是 C2223
+    # 「left of '->' must point to struct/union」。接收者类已由
+    # inferClassTypeOfExpr 推断出来, 必须先 cast 回 vb6_cls_<Cls>*。
+    # PhotoDemon: PDImages.c(364/444/457) `m_PDImages(i).imageID`。
+    Test-CodegenNote "cls_array_field_cast" @(
+        "$Tests\b664_clsarr_field\Thing.cls",
+        "$Tests\b664_clsarr_field\ModA.bas") @(
+        "((vb6_cls_Thing*)VB6_SA_AT(void*, m_Things, 0))->imageID = 7;",
+        "((vb6_cls_Thing*)VB6_SA_AT(void*, a, 0))->imageID = 8;") @(
+        "VB6_SA_AT(void*, m_Things, 0)->imageID",
+        "VB6_SA_AT(void*, a, 0)->imageID")
+
+    # §56.64 (C2036 桶): .ctl 宿主里的工程内 UserControl 子控件 (`Begin X.ucY kid`)
+    # 调用**带参方法** (`kid.GetVal(i)`) 时, 不能走「取属性 + Item 下标」档 ——
+    # 那形发 vb6_ComCallObject(...) (void* 对象), 标量上下文 C2036/C4047。
+    # PhotoDemon: pdNavigator.c(719/726) `totalTime + navInner.GetFrameTimeInMS(i)`。
+    # 2026-12-08: §56.68 把 .ctl 设计面的 UC 子控件登记进 knownUserControlCtrlVars_ 之后,
+    # `kid.GetVal(i)` 已升级为**工程类实例直接调用** (vb6_B665Child_GetVal + vb6_UC_InstanceOf),
+    # 比原来的 COM 晚绑定更强。旧 needle 钉的是退化形状; 现改为钉新形状, 并把原来的
+    # vb6_ComCall 晚绑定也列进反面 —— 三条晚绑定形状任一回流即红。
+    Test-CodegenNote "uc_host_method_call" @(
+        "$Tests\b665_uc_host_method\B665Host.ctl",
+        "$Tests\b665_uc_host_method\B665Child.ctl") @(
+        "vb6_B665Child_GetVal(",
+        "vb6_B665Child_Bump(",
+        "vb6_UC_InstanceOf(vb6_hwnd_kid)") @(
+        "vb6_ComCall(vb6_hwnd_kid, L`"GetVal`"",
+        "vb6_ComCall(vb6_hwnd_kid, L`"Bump`"",
+        "vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_kid, L`"GetVal`")",
+        "vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_kid, L`"Bump`")")
+
+    # §56.64 (C2197 桶): 同类 Friend 方法经**链式接收者**调用 (`Holder.GetA.LockIn`)
+    # 时, P6.6 的自动 `me` 不能再生效 —— 否则 me + 接收者两枚实参 ⇒ C2197。
+    # PhotoDemon: pdSelection.c(787) `vb6_pdSelection_LockIn` 收两枚。
+    Test-CodegenNote "chain_selfcall_no_me" @(
+        "$Tests\b666_chain_selfcall\Holder.bas",
+        "$Tests\b666_chain_selfcall\ClassA.cls") @(
+        "vb6_ClassA_LockIn((void*)vb6_Holder_GetA());") @(
+        "(void*)me, (void*)vb6_Holder_GetA()")
 
     # §B94 探针: 值成员被写成"带空括号"。成员读已产出完整 C 表达式, 再追 `()` 就是
     # "调用非函数" ⇒ C2064 (PhotoDemon 9 条 = options_Updates 4 + SelectionFilters 4 +
@@ -17711,6 +19482,10 @@ if ($Category -in @("all", "syntax")) {
         'vb6_CtrlArrToVariantArray(&_vb6_vararg_0, &vb6_arr_cmdFlyoutLock, "pdButtonToolbox");',
         "vb6_ArrVar_ThemeFlyoutControls(&_vb6_vararg_0);") @(
         "(void*)(cmdFlyoutLock)")
+    # 第411格: VB6 全局命名空间 `VB.<成员>`。SSE 的 bMes.Printer 写 `With VB.Printer`，
+    # 此前落 M22 兜底发 `vb6_VB_Printer` (rtl 无此名 -> C2065)。正面钉两枚折叠出口。
+    Test-CodegenNote "vb_global_printer" @("$Tests\b671_vb_global_printer\M.bas") @(
+        "vb6_Printer_Object()", "vb6_Printers_Collection()") @("vb6_VB_Printer")
     # C2065 族① (Units.c 的 `_pa_19.._pa_30` 12 条): `Select Case` 的 Case 标签里调
     # ParamArray 过程。标签求值要落一枚 `SAFEARRAY* _pa_N = NULL;`; 旧发码「边建条件
     # 边发 if 链」把它发进**上一条 Case 的体内** ⇒ `} else if` 行看不到它。

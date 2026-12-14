@@ -172,7 +172,7 @@ void CCodeGen::visit(VariableDecl& node) {
     // 检查是否是类类型变量 → 注册到 knownClassVars_
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
-        auto* clsSym = lookupModuleDotted(simple.name);
+        auto* clsSym = lookupTypeQualified(simple.name);
         if (clsSym && clsSym->kind == SymbolKind::Class) {
             std::string lower = node.name;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -280,6 +280,9 @@ void CCodeGen::visit(VariableDecl& node) {
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef && cType == "void*") {
         auto& shadowed = static_cast<SimpleTypeRef&>(*node.asType);
         std::string projCls = projectClassNameOf(shadowed.name);
+        // 第403格: 限定名 (`Scripting.Dictionary`) 即使塌成 void* 也不能被同名工程类
+        // 抢回 —— 它指的是类型库对象, 登记的应是 typed COM 档, 不是 vb6_cls_ 工厂。
+        if (shadowed.name.find('.') != std::string::npos) projCls.clear();
         if (!projCls.empty() &&
             knownClassVars_.find(Symbol::toLower(node.name)) == knownClassVars_.end() &&
             knownIfaceVars_.find(Symbol::toLower(node.name)) == knownIfaceVars_.end()) {
@@ -347,7 +350,7 @@ void CCodeGen::visit(VariableDecl& node) {
     // P6.3: 检查是否是前期绑定COM变量 → 注册到 knownTypedComVars_
     if (node.asType && node.asType->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*node.asType);
-        auto* comSym = lookupModuleDotted(simple.name);
+        auto* comSym = lookupTypeQualified(simple.name);
         if (comSym && (comSym->kind == SymbolKind::ComClass || comSym->kind == SymbolKind::ComInterface)) {
             std::string lower = node.name;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -356,7 +359,12 @@ void CCodeGen::visit(VariableDecl& node) {
             // Folder / ScrRun 的 Dictionary 注进每个模块, 且 isExternal=false ——
             // 若登记进 knownTypedComVars_ 就会把原生 vb6_cls_<Name>* 当 IDispatch
             // 解 vtable (ucPerspective CreateFolder 的 `With Folder.Views` → 0xC0000005).
-            const std::string projClsVar = projectClassNameOf(simple.name);
+            // 第403格: 显式限定名 (`Scripting.Dictionary`) 已经由 lookupTypeQualified
+            // 解析到外部 ComClass, 不能再被 projectClassNameOf 的短名折返抢回工程类,
+            // 否则 As New 守卫发 vb6_cls_Dictionary_New() (非 IDispatch) -> 运行期
+            // "notdispatchable" / 0xC0000005。裸名仍保持工程类优先。
+            const std::string projClsVar = (simple.name.find('.') == std::string::npos)
+                ? projectClassNameOf(simple.name) : std::string();
             if (!projClsVar.empty()) {
                 knownClassVars_[lower] = projClsVar;
                 moduleClassVars_[lower] = projClsVar;
@@ -374,6 +382,14 @@ void CCodeGen::visit(VariableDecl& node) {
             if (node.isNew && comSym->kind == SymbolKind::ComClass) {
                 knownNewVars_[lower] = cIdent(comSym->name);  // Fix 090v reg2
                 moduleNewVars_[lower] = cIdent(comSym->name);  // Fix 090v
+                // 第403格: 限定名 (`As New Scripting.Dictionary`) —— comNewObjectExpr
+                // 会按裸类名折回工程类; 这里改登真实 ProgID, 守卫先查 ProgID 档,
+                // 直接 vb6_NewObject("Scripting.Dictionary")。
+                if (simple.name.find('.') != std::string::npos) {
+                    const std::string pid = comSym->comProgId.empty() ? simple.name : comSym->comProgId;
+                    knownNewProgIdVars_[lower] = pid;
+                    moduleNewProgIdVars_[lower] = pid;
+                }
                 // Fix 218c-decl-new (江西省医保药品查询系统 实测登录不了): 模块级
                 // `Public conn As New ADODB.Connection` 的惰性实例化守卫只在
                 // **使用点**发 (cgen_expr_ident_symbol.inc:217), 而声明模块里根本
@@ -390,8 +406,20 @@ void CCodeGen::visit(VariableDecl& node) {
                     // C30-9: 建对象表达式交 comNewObjectExpr 三档分流 —— 带 coclass CLSID 的
                     // 走 vb6_NewObjectClsid（本机 32 位视图里 ADODB 的 ProgID 没注册，
                     // 按 ProgID 查会 340「没有注册类」，conn 恒 NULL ⇒ 登录必失败）。
-                    moduleInitStmts_.push_back("if (!" + cName + ") " + cName
-                        + " = " + comNewObjectExpr(comSym) + ";  /* As New 模块级实例化 */");
+                    //
+                    // 第383格 (VBMAN ActiveX DLL): **类模块**的字段不进模块初始化函数。
+                    // 那一函数没有 `me`，而类字段的 C 名是 `me->Inst` 以外的**裸名**根本
+                    // 不存在 ⇒ C2065「Inst: 未声明的标识符」（cToolsFso 223 / cToolsStream 378
+                    // / cAesCBC 90 / cJson 618 / cDataBase 3205 实测五处，全是
+                    // `Private Inst As New FileSystemObject` 这一形）。
+                    // 类字段的惰性实例化另有主人：使用点 cgen_expr_ident_symbol.inc 的
+                    // knownNewVars_ 守卫会发 `if (!me->Inst) me->Inst = …`，与 Dim As New
+                    // 的 VB6 语义（首次使用才建）反而更贴近。
+                    // 模块（.bas）那一档维持原样：Fix 218c 的理由只对跨模块 Public 变量成立。
+                    if (!isClassModule_) {
+                        moduleInitStmts_.push_back("if (!" + cName + ") " + cName
+                            + " = " + comNewObjectExpr(comSym) + ";  /* As New 模块级实例化 */");
+                    }
                 }
             }
             // P13.23: ComClass WithEvents -> knownWithEventsVars_
@@ -411,10 +439,27 @@ void CCodeGen::visit(VariableDecl& node) {
             std::string lower16 = node.name;
             std::transform(lower16.begin(), lower16.end(), lower16.begin(), ::tolower);
             knownWithEventsCtrlVars_[lower16] = ctrlType;
-            knownWithEventsCtrlOrigNames_[lower16] = cName;  // 保留原始变量名(大小写)
-            cType = "HWND";  // 控件WithEvents变量存储HWND
-            knownObjectVars_.erase(lower16);  // 移除可能的void*标记
-            knownVariantVars_.erase(lower16);  // 移除可能的Variant标记
+            // 账 #305 第377刀: 类模块 (UserControl/Class/Form-as-class) 里 Dim WithEvents x As <控件>
+            // 是**实例字段** (结构成员 `void* x;`), 方法体内消费必须写 `me->x`; 而 prop get/set /
+            // With / 成员读写这 9 个消费者都从本 map 取 weVarName。旧存裸名 cName ⇒ 类模块里发成
+            // vb6_SetControlText(cmbX,...) → C2065 (CheckBoxCombo demo: Dim WithEvents cmbComboCheckBox
+            // As ComboBox, Set=Controls.Add(...), cmbComboCheckBox.Text=... 共 55 处)。字段**声明**
+            // 走独立的 cName (不经本 map), 故这里只改消费名、不会污染 `void* x;` 声明。Form/模块级
+            // 全局 WithEvents 控件变量 (非类字段) 仍裸名正确 ⇒ 仅 isClassModule_ 时加 me->。
+            knownWithEventsCtrlOrigNames_[lower16] = isClassModule_ ? ("me->" + cName) : cName;  // 消费名(类字段限定 me->)
+            if (isClassModule_) {
+                // 账 #305 第378刀 (A): 类模块 `Dim WithEvents x As <标准控件>` 若经 Controls.Add
+                // 绑定，其 C 侧值是 IDispatch 对象 (非 HWND)。成员 get/set/方法/Set 必须走泛型
+                // COM 分派 (vb6_ComSetProp/GetIntProp/GetObjectProp/CallObject)。这里不强制 HWND、
+                // 不擦 knownObjectVars_ (保留 void* 分支已登记的后期绑定档)，仅登记对象门；各成员
+                // handler 见 witheventsCtrlObjVars_ 命中即改发 COM。Form 级 `Set x = <设计控件>` 是
+                // 真句柄 → 走下方 else 的句柄访问器，setobj/test_form 发码零变化、无回归。
+                witheventsCtrlObjVars_.insert(lower16);
+            } else {
+                cType = "HWND";  // 控件WithEvents变量存储HWND
+                knownObjectVars_.erase(lower16);  // 移除可能的void*标记
+                knownVariantVars_.erase(lower16);  // 移除可能的Variant标记
+            }
         } else {
             // Fix 178: 非标准控件的 WithEvents 变量若解析为工程类 (如 cHttpServer 的
             // Private WithEvents m_oServer As cTlsReMaster), 必须保持 knownClassVars_

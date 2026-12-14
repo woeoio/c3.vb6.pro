@@ -6,6 +6,11 @@
 #include "vb6forms_uc_internal.h"
 #include "vb6forms_prop.h"      // 账 #247: 控件几何的唯一出口 (vb6_Get/SetControlLeft|Top|Width|Height)
 #include "vb6forms_prop_ctrl.h"   // Fix 143: vb6_AddItem/RemoveItem/ClearList (原生列表 COM 晚绑定)
+// 账 (b727): 窗体属性那一档 (WindowState / KeyPreview / ControlBox …) 的唯一出口。
+//   以前这一族只住在 vb6forms.h 伞头里, uc_hostmodel.c 这一格问不到 ⇒ 宿主模型的
+//   读侧/写侧补不上一枚窗体标准属性 ⇒ 晚绑定读抛 438 (见下面两处 WindowState 臂)。
+#include "vb6forms_prop_form.h"
+#include "vb6forms_draw.h"      /* b733: vb6_Form_DrawGet/SetWidth 的声明 (DrawWidth 那一族) */
 extern void vb6_ShowForm(void* hwnd, int modal);  /* 窗体 Show 的唯一出口 (vb6forms.c) */
 
 #ifdef __cplusplus
@@ -97,6 +102,13 @@ const wchar_t* vb6_HostObj_GetName(void* hwnd) {
     vb6_HostObjRec* r = vb6_ho_find(hwnd);
     return r ? r->name : L"";
 }
+/* `TypeOf x Is Form` —— 只答**正面命中**: 窗口在宿主登记表里且 isForm 位为真。
+   窗体由 vb6_Forms_Register 登记 (vb6rtl_system.c, isForm=1); 普通控件/设计子控件
+   与 UC 实例都不置这一位 ⇒ 不会把「不是窗体」说成「是」。 */
+int32_t vb6_HostObj_IsForm(void* hwnd) {
+    vb6_HostObjRec* h = vb6_ho_find(hwnd);
+    return (h && h->isForm) ? -1 : 0;
+}
 int32_t vb6_HostObj_Count(void) { return vb6_ucHoCount; }
 void* vb6_HostObj_At(int32_t i) {
     if (i < 0 || i >= vb6_ucHoCount) return NULL;
@@ -183,6 +195,16 @@ void vb6_ho_setVariantLong(vb6_VARIANT* out, int32_t v) {
     out->lVal = v;
 }
 
+/* 第三百六十四刀: Boolean 档 —— 与上面那枚差在**型别**。
+ * 字体那四个成员（Bold / Italic / Underline / Strikethrough）在 VB6 里是 Boolean,
+ * 宿主侧跟 vb6com_invoke.c 那一路必须同答: 交 I4 时 `TypeName` 答 "Long"、
+ * `"b=" & x` 印 -1。 */
+void vb6_ho_setVariantBool(vb6_VARIANT* out, int32_t v) {
+    memset(out, 0, sizeof(*out));
+    out->vt = vb6_vtBoolean;
+    out->boolVal = v ? -1 : 0;
+}
+
 /* 账 #305 第二百七十六刀: 句柄那一档 —— 与上面那枚差在**宽度**。
  * VB6 的 IFont.hFont 在类型库里标的是 Long, 而语料一律把它交给 As LongPtr 的形参
  * (靶工程 Common.bas:231 那份 PtrSafe 声明), x64 上按 int32 交就是把 GDI 句柄砍掉
@@ -232,6 +254,17 @@ void vb6_ho_setVariantDouble(vb6_VARIANT* out, double v) {
     memset(out, 0, sizeof(*out));
     out->vt = vb6_vtDouble;
     out->dblVal = v;
+}
+
+/* b733 (第三十二刀): Single 档 —— 与上面那枚 Double 档差在**宽度**。
+   VB6 的 Single 是 VT_R4 (VarType=4)。宿主模型答晚绑定读时用得上: CurrentX /
+   CurrentY 的 RTL 出口是 float (vb6_GetCurrentX / vb6_GetCurrentY),
+   晚绑定这一路必须答 Single 才与强类型那一路同型 —— 答 Long 就是**同一个事实
+   两个答复** (TypeName 答 "Long" vs "Single", 字符串拼接也不同)。 */
+void vb6_ho_setVariantSingle(vb6_VARIANT* out, float v) {
+    memset(out, 0, sizeof(*out));
+    out->vt = vb6_vtSingle;
+    out->fltVal = v;
 }
 
 // 账 #305 §B224: 晚绑定对**带型变量**递 VT_BYREF|<type> (见 vb6_ComPackIntRef 那一族),
@@ -324,11 +357,11 @@ BSTR vb6_ho_variantToBstr(const vb6_VARIANT* v) {
     return (v->vt == vb6_vtBSTR) ? v->bstrVal : NULL;
 }
 
-static void vb6_ho_clientTwips(void* hwnd, int32_t* w, int32_t* h) {
-    RECT rc; GetClientRect((HWND)hwnd, &rc);
-    if (w) *w = vb6_XToTwipX(rc.right - rc.left);
-    if (h) *h = vb6_YToTwipY(rc.bottom - rc.top);
-}
+/* 账 (b734 第三十三刀): `vb6_ho_clientTwips` **删掉** ——
+   它是宿主模型自己摆的那套「客户区恒按缇」的值源, 改前只有 ScaleWidth / ScaleHeight
+   那一臂用它。b734 把那一臂换成与强类型**同一处**权威 (vb6_GetScaleWidth /
+   vb6_GetScaleHeight) 之后, 这一枚失去调用者 ⇒ 留着就是死代码 (未用的 static 函数
+   还会招告警)。删掉它 = 把「宿主模型不另摆一套实现」这条纪律落到字节上。 */
 
 static int32_t vb6_ho_getFontMember(void* fontProxy, const wchar_t* name, vb6_VARIANT* out) {
     vb6_ComIface_Font* f = vb6_uc_fontOf(fontProxy);

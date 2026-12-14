@@ -953,3 +953,25 @@ C3 项目自己就叫"C3"这么短的名字，编译器内部如果再注册裸 
 
 *本文档由 `C3如何处理VB6的LongLong_指针问题_20260903103058.json` 对话导出整理生成。正文引用中的 `start:end:filepath` 前缀为源码定位行号，代码块为简化示意或源码片段。*
 
+
+
+
+---
+
+## 追加记录（2026-12-13，账 #305 第384刀）：Declare 的 `Long` 加宽约定作废 + `vb6_di_*` 桩签名以"实际生成原型"为准
+
+**约定更正（重要，覆盖上文 Fix 081e 相关段落的行为解读）**：
+
+- 上文多处把 "Declare 上下文里 `ByVal As Long` 参数 / `As Long` 返回值自动加宽为 `intptr_t`"（Fix 081e）当作既定机制。**该"自动加宽"约定现已作废**：它破坏 VBA7 / TwinBASIC 的核心语义——在 VB/VBA/TwinBASIC 里 **`Long` 恒为 32 位有符号**；句柄/指针的 64 位完整性应由源码**显式**写 `As LongPtr` 获得，而不是在 Declare 边界把 `Long` 悄悄加宽。把 `Long` 当指针宽度用是"猜句柄"，与"数值/句柄由类型显式区分"的 TwinBASIC 约定相悖（本文档 Q6 已自证返回值零扩展坑、Q13 邓伟方案即"PtrSafe 声明不做 Long 提升"，都是这一方向的先声）。
+- 正确取向（待后续刀在 `src/backend/cgen_decl.cpp` `makeParamCType` 与 `src/backend/cgen_base.cpp` `mapDeclareType` 落实）：Declare 里 `ByVal As Long`/`As Long` 一律映射 **int32_t**（x86/x64 同宽，忠实 VB6 语义）；只有 `As LongPtr`/`As LongLong` 才映射 `intptr_t`/`int64_t`。届时全语料 Declare 的 `vb6_di_*` 生成原型都会随之改变（emit 面大，需单独一刀 + 全量 bless + 逐个 vbp-build 门验）。**本刀不动这套编译器映射，只记录约定作废。**
+
+**本刀实际改动（仅补一枚漏网 DI 桩，不改编译器映射）**：
+
+- 现象：CheckBoxCombo demo 链接期 LNK2019 `_vb6_di_SetWindowsHookExA@16` 未解析（被生成的 `vb6_lw_SetWindowsHookExA` 转发器引用）。根因：DI 桩集是 `scripts/gen_di_stubs.ps1` 从 canonical 全量语料 session 的生成头冻结的，而该 session 从未声明过 A 变体（生成族文件 `vb6_di_user32_stubs.c` 只有 `vb6_di_SetWindowsHookExW`）；demo 是 build-gated 夹具、不在那次 session 里 → A 桩缺失。
+- 处置：把手写桩加到 `src/rtl/core/di/vb6_di_stubs.c`（生成器跳过此文件，不重复不覆盖），并用 `check_di_stubs.ps1 -Update` 把 `vb6_di_SetWindowsHookExA` 收进 `scripts/di_stubs_manifest.txt` 基线。
+- **桩签名以 C3 实际生成的原型为准**（不据作废的加宽约定臆测宽度）：当前该 Declare 在 x86 生成的原型是
+  `extern intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t idHook, int32_t lpfn, int32_t hmod, int32_t dwThreadId);`
+  —— 四枚 ByVal Long 形参 = `int32_t`、返回 = `intptr_t`。手写桩逐字对齐之：`intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t, int32_t, int32_t, int32_t)`。此前一度改成四枚 `intptr_t`（还拿 Fix 081e 加宽论证）是**错的**：那与生成原型不符，只在 x86 因同宽侥幸没报错。
+- 待 C3 的 Declare→C 映射按新约定调整（Long 恒 int32_t）后，生成原型会统一，本手写档须同步复核。
+
+**夹具**：`tests/b800_di_setwindowshookexa`（Form 声明并调用 `SetWindowsHookEx Lib "user32" Alias "SetWindowsHookExA"`），`Test-VbpBuild` 只建不跑（不真装钩子），锁这枚桩端到端可链接；桩缺失即 LNK2019 红。

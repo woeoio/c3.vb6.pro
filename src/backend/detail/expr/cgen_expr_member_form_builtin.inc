@@ -47,7 +47,19 @@
     // 注: form HWND 不是真正的 IDispatch*, 第 3 档是编译 stub (使 MSVC 接受代码); 真正的
     // 运行时正确性需要为 Form 实现专门的 IDispatch 或在 RTL 中添加专用 Form-属性
     // 辅助函数 (vb6_GetFormScaleWidth / vb6_MoveForm 等) — 留待后续 fix.
-    if (node.object && node.object->kind == ASTNodeKind::MeExpr && isFormModule_ && !knownFormName_.empty()) {
+    // 第三百七十三刀: `Form1.P1 (...)` —— 窗体自己的名字就是本窗体默认实例，
+    // 与 `Me.P1` 同一个语义（VB6 里 `Form1.X` 与 `Me.X` 等价）。这里只把判据放宽，
+    // 下面整段（控件槽 / 自有 Sub·Function / 窗口属性 / COM 兜底）原样共用。
+    bool selfFormObj373 = node.object && node.object->kind == ASTNodeKind::MeExpr;
+    if (!selfFormObj373 && node.object
+        && node.object->kind == ASTNodeKind::IdentifierExpr
+        && !isClassModule_) {
+        auto& sfId373 = static_cast<IdentifierExpr&>(*node.object);
+        selfFormObj373 = Symbol::toLower(sfId373.name) == Symbol::toLower(moduleName_)
+                      || (!knownFormName_.empty()
+                          && Symbol::toLower(sfId373.name) == Symbol::toLower(knownFormName_));
+    }
+    if (selfFormObj373 && isFormModule_ && !knownFormName_.empty()) {
         // 构造 form 的 HWND C 表达式: vb6_hwnd_<FormName> (保持原始大小写)
         std::string formHwnd;
         auto itOrig = knownFormControlOriginalNames_.find(knownFormName_);
@@ -149,18 +161,32 @@
             // 账 #305 第320刀 (账 #592): App.Title 是 .vbp 的 Title（VB6 里运行期还可写），
             // 不是 EXE 名。真值住在 RTL 那一格 `vb6_SetAppTitle`（入口点按本工程标题播种）。
             if (memLower == "title") { lastExpr_ = "vb6_App_Title()"; return; }
-            if (memLower == "major") { lastExpr_ = "0"; return; }
-            if (memLower == "minor") { lastExpr_ = "0"; return; }
-            if (memLower == "revision") { lastExpr_ = "0"; return; }
+            // 第387格: 版本三档以前硬编码 `0` —— 真机读的是 .vbp 的 MajorVer/MinorVer/RevisionVer
+            // (VB6Mini 实测 MajorVer=1/MinorVer=2/RevisionVer=3 ⇒ 1.2.3)。改问运行期那一格（入口点播种）。
+            if (memLower == "major") { lastExpr_ = "vb6_App_Major()"; return; }
+            if (memLower == "minor") { lastExpr_ = "vb6_App_Minor()"; return; }
+            if (memLower == "revision") { lastExpr_ = "vb6_App_Revision()"; return; }
+            // 第387格: App 的信息串族 —— 以前没有任何出口, 落到 `(void*)0.CompanyName`
+            // = C2059「数字上的错误后缀」(VBMAN 的 Common 里只有 Version/Path，但同族语料会踩)。
+            if (memLower == "logpath") { lastExpr_ = "vb6_App_LogPath()"; return; }
+            if (memLower == "companyname") { lastExpr_ = "vb6_App_CompanyName()"; return; }
+            if (memLower == "productname") { lastExpr_ = "vb6_App_ProductName()"; return; }
+            if (memLower == "filedescription") { lastExpr_ = "vb6_App_FileDescription()"; return; }
+            if (memLower == "legalcopyright") { lastExpr_ = "vb6_App_LegalCopyright()"; return; }
+            if (memLower == "legaltrademarks") { lastExpr_ = "vb6_App_LegalTrademarks()"; return; }
+            if (memLower == "comments") { lastExpr_ = "vb6_App_Comments()"; return; }
             // Fix 056b: App.ThreadID - 当前线程ID (windows.h 已包含)
             if (memLower == "threadid") { lastExpr_ = "(int32_t)GetCurrentThreadId()"; return; }
             // Fix 086: 补齐 App.LogMode / App.LogEvent (ToolsIDE/clsSubClass 引用)
-            // Fix 164y: LogMode 必须为 0 —— VB6 语义 0=独立EXE, 1=IDE调试,
-            // 2=IDE ActiveX. 生成的产物是独立 EXE, 此前硬编码 1 会让
-            // `If App.LogMode <> 0` 为真, 执行 IDE-only 的
-            // InitReleaseVisualStylesFixes (comctl32 v6 UAF workaround),
-            // 在消息循环中触发 COM vtable 空指针崩溃 (VBFlexGridDemo).
-            if (memLower == "logmode") { lastExpr_ = "(int32_t)0"; return; }
+            // §56.68: LogMode 必须为 1 —— VB6/MSDN 口径: IDE 里**恒为** 0 (vbLogAuto),
+            // 编译成独立 EXE 后交回工程属性那一档, 默认 1 (vbLogOff). 本仓产物就是
+            // 独立 EXE ⇒ 1.
+            // Fix 164y 当时改成 0 是为绕开 VBFlexGridDemo 的 `If App.LogMode <> 0`
+            // 分支 (TRELEASE 假 vtable hack) 崩; 但真 VB6 编出来的同一工程也走那条
+            // 分支 ⇒ 那是"应支持而没支持", 不能用谎报 LogMode 盖住. PhotoDemon 的
+            // `OS.IsProgramCompiled() = (App.LogMode = 1)` 正是被 0 骗成 IDE, 于是
+            // Form_Resize 走 `Message "Window size: ..."` 的 IDE-only 路径 (冒烟崩点).
+            if (memLower == "logmode") { lastExpr_ = "(int32_t)1"; return; }
             if (memLower == "logevent") {
                 // RTL 无 LogEvent — 转发到调试输出 (首参为消息文本, 类型参数忽略)
                 lastExpr_ = "((void(*)(BSTR,int32_t))vb6_DebugWriteBSTR)";
@@ -554,8 +580,9 @@
         // 情况2: ctrlArr(idx).Property (数组) → vb6_GetControlXxx(vb6_CtrlArr_GetAt(&vb6_arr_ctrl, idx))
         {
             // P16: WithEvents控件属性读取 (优先于标准控件, 因为变量名可能同名)
+            // 账 #305 第378刀 (A): 对象绑定档 (类模块 Controls.Add) 跳过句柄读, 落 knownObjectVars_ 泛型 COM 读。
             auto itWECtrl = knownWithEventsCtrlVars_.find(objLower);
-            if (itWECtrl != knownWithEventsCtrlVars_.end()) {
+            if (itWECtrl != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(objLower)) {
                 std::string readFn = getControlPropReadFn(itWECtrl->second, node.memberName);
                 if (!readFn.empty()) {
                     auto itOrig = knownWithEventsCtrlOrigNames_.find(objLower);

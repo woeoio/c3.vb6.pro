@@ -1,0 +1,5 @@
+Type=Exe
+Form=Form1.frm
+Startup="Form1"
+Name="B737C"
+ExeName32="B737C.exe"

@@ -20,6 +20,10 @@
 //
 // 动态形态 (裸名 / .dll) 在这里**一路 continue**, 保证 E3 护栏: 动态路径的字节
 // 输出与基线全同 —— 本文件的存在不改变任何既有行为。
+//
+// 链接期收口 (2026-12-06, PD x86 LNK1104): 文件末尾的 importLibFindable 是给**动态**
+// Declare 用的 —— 回答「<Lib>.lib 在链接搜索路径上找得到吗」, 发码侧据此决定发不发
+// `#pragma comment(lib, ...)`。它不发码、不改上面的校验, 只是库寻址这张表的另一个读者。
 
 #include "driver/driver.hpp"
 #include "driver/coff_archive.hpp"
@@ -28,7 +32,12 @@
 #include "ast/ast.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
+
+#ifdef _WIN32
+#include <windows.h>   // 链接期收口: GetEnvironmentVariableW(L"LIB") —— 宽字符读, 见 importLibFindable
+#endif
 
 namespace vb6c3 {
 
@@ -356,6 +365,79 @@ bool Driver::validateStaticLibRefs(const CompileOptions& options) {
                   << extraLibResolved_.size() << " ExtraLib input(s)" << std::endl;
     }
     return !hadError;
+}
+
+// ---------------------------------------------------------------------------
+// 链接期收口: Declare 链接库的导入库可寻址性
+//
+// 发码侧对动态 Declare 发 `#pragma comment(lib, "<Lib>.lib")` (cgen_decl_api.cpp)。DI 方案
+// (Fix 076) 下调用点引用的全是 vb6_di_* —— 实现由 RTL 转发桩给, 导入库解析不了它们;
+// 导入库唯一用得上的地方是 SDK 宏抢名的调用路径, 而那条路上的库 (SDK 导入库) 一定找得到。
+// 库**不在**链接搜索路径上时, 这行 pragma 唯一的作用是让链接器在符号解析之前就停
+// (LNK1104), 把后面真正的缺口全挡住 —— PhotoDemon x86 全量构建实测: 日志里唯一一条
+// error 就是 `LNK1104: cannot open file 'lcms2.lib'`。
+//
+// 搜索范围与链接器对 /DEFAULTLIB 的查找同口径, 且只宽不窄 (宁多留一行没用的 pragma, 也不
+// 误删一行本来有用的): 目标架构的 LIB 环境变量 + 工程库根 (/LIBPATH) + 当前目录。
+// 一个搜索目录都说不出来 (LIB 未设、无库根) ⇒ 一律答「找得到」, 行为同旧版。
+// 只在真编译时被问 (runCodeGeneration 装探针); --emit-c 不问, 发码与基线全同。
+// ---------------------------------------------------------------------------
+bool Driver::importLibFindable(const std::string& lib) const {
+    if (!importLibDirsInited_) {
+        importLibDirsInited_ = true;
+#ifdef _WIN32
+        // 宽字符读: LIB 里有非 ASCII 路径 (VS 装在中文目录下) 时, getenv 的 ANSI 字节
+        // 经 utf8ToPath 会解错。
+        const DWORD need = GetEnvironmentVariableW(L"LIB", nullptr, 0);
+        if (need > 0) {
+            std::wstring env(need, L'\0');
+            const DWORD got = GetEnvironmentVariableW(L"LIB", &env[0], need);
+            env.resize(got);
+            size_t pos = 0;
+            while (pos <= env.size()) {
+                const size_t semi = env.find(L';', pos);
+                const std::wstring dir = env.substr(
+                    pos, (semi == std::wstring::npos) ? std::wstring::npos : semi - pos);
+                if (!dir.empty()) importLibDirs_.emplace_back(dir);
+                if (semi == std::wstring::npos) break;
+                pos = semi + 1;
+            }
+        }
+#else
+        if (const char* libEnv = std::getenv("LIB")) {
+            const std::string env(libEnv);
+            size_t pos = 0;
+            while (pos <= env.size()) {
+                const size_t semi = env.find(';', pos);
+                const std::string dir = env.substr(
+                    pos, (semi == std::string::npos) ? std::string::npos : semi - pos);
+                if (!dir.empty()) importLibDirs_.emplace_back(utf8ToPath(dir));
+                if (semi == std::string::npos) break;
+                pos = semi + 1;
+            }
+        }
+#endif
+        for (const auto& r : staticLibPaths_.roots()) importLibDirs_.emplace_back(utf8ToPath(r));
+        std::error_code cwdEc;
+        const std::filesystem::path cwd = std::filesystem::current_path(cwdEc);
+        if (!cwdEc) importLibDirs_.push_back(cwd);
+    }
+    if (importLibDirs_.empty()) return true;
+
+    const std::string key = lowerAscii(lib);
+    const auto cached = importLibFindableCache_.find(key);
+    if (cached != importLibFindableCache_.end()) return cached->second;
+
+    bool found = false;
+    std::error_code ec;
+    for (const auto& dir : importLibDirs_) {
+        if (std::filesystem::exists(dir / utf8ToPath(lib + ".lib"), ec)) {
+            found = true;
+            break;
+        }
+    }
+    importLibFindableCache_.emplace(key, found);
+    return found;
 }
 
 } // namespace vb6c3

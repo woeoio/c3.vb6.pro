@@ -111,6 +111,12 @@ void CCodeGen::visit(SubDecl& node) {
     withObjectInfoStack_.clear();
     // 账 #305 #408: 形参名册按过程重开 (上面那张表全程不清空)。
     procObjectFormals_.clear();
+    // 第357刀: 同 cgen_decl_prop/func —— knownClassVars_ 全程不清空, 上一过程的类形参会
+    // 跨过程泄漏, 让同名裸变量被误当工程类实例并展开其默认成员 (见 emitObjectBareVariant285)。
+    for (const std::string& cf357 : procClassFormals_) knownClassVars_.erase(cf357);
+    // 账 #305 第399刀: 擦掉上一过程登记的控件类型形参档 (按过程重开, 同 procClassFormals_)。
+    for (const std::string& cvf399 : ctrlVarFormals_) ctrlVarType_.erase(cvf399);
+    ctrlVarFormals_.clear();
     procClassFormals_.clear();  // 账 #305 §B218 (甲): 与上面那张同一条"按过程重开"
     // 账 #305 #408: 模块级那一档先恢复进来, 下面形参那一档的遮蔽才只吃本过程。
     knownClassVars_.insert(moduleClassVars_.begin(), moduleClassVars_.end());
@@ -222,6 +228,9 @@ void CCodeGen::visit(SubDecl& node) {
             // Fix 161f: `lv As ListView` 形参槽就是 HWND —— 同 cgen_decl_func.cpp。
             if (Symbol::toLower(simpleP.name).find("listview") != std::string::npos)
                 listViewSlotVars_.insert(pLower);
+            // 账 #305 第399刀: `As <标准控件类>` 形参 → 登记 ctrlVarType_ (成员读/索引/方法/写各点认它)。
+            { FrmControlType cvc399 = controlTypeFromName(simpleP.name);
+              if (cvc399 != FrmControlType::Unknown) { ctrlVarType_[pLower] = cvc399; ctrlVarFormals_.insert(pLower); } }
             // 注册BSTR/Double/Long类型参数到类型跟踪集合
             Vb6Type paramType = typeSys_.resolveTypeName(simpleP.name);
             if (paramType == Vb6Type::String) knownBstrVars_.insert(pLower);
@@ -626,6 +635,27 @@ bool CCodeGen::prepareEventHandlerProc(Module& mod, const std::string& loweredNa
         return hasIndex256;
     }
     return false;
+}
+
+// 链接期收口 C (PD §56.65): <控件>_<事件> / <变量>_<事件> 处理器在**本模块**里的声明拼写;
+// 找不到返回空串。
+// VB6 的名字不区分大小写: 控件叫 cmdOK, 处理器完全可以写成 `Private Sub CmdOK_Click()`
+// (PhotoDemon dialog_AutosaveWarning / dialog_IDEWarning / FormEdgeEnhance / FormFindEdges);
+// WithEvents 变量叫 m_lastUsedSettings, 处理器写成 m_LastUsedSettings_xxx (PhotoDemon ×9)。
+// 处理器的**定义**按声明的拼写发 (visit(SubDecl) 用的是 sub.name), 所以控件 thunk /
+// WithEvents 包装器的调用目标只能是这份拼写 —— 拿「控件名 / 变量名 + 事件名」重新拼一遍
+// 得到的是另一枚符号 (PD x86 全量构建: LNK2019 ×13)。
+// 按本模块的声明找, 不用全局 lookup: 两个窗体各有一枚同名处理器时, 全局 lookup 拿到的
+// 可能是别的模块那份拼写。
+std::string CCodeGen::handlerDeclaredName(Module& mod, const std::string& handlerName) const {
+    const std::string loweredName = Symbol::toLower(handlerName);
+    for (auto& d : mod.declarations) {
+        if (!d || d->kind != ASTNodeKind::SubDecl) continue;
+        auto& sub = static_cast<SubDecl&>(*d);
+        if (!sub.typeParams.empty()) continue;
+        if (Symbol::toLower(sub.name) == loweredName) return sub.name;
+    }
+    return std::string();
 }
 
 } // namespace vb6c3

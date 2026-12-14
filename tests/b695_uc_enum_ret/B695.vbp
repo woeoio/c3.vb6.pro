@@ -1,0 +1,6 @@
+Type=Exe
+Name="B695"
+UserControl=B695Uc.ctl
+Form=XEnumForm.frm
+Module=B695Use; B695Use.bas
+Startup="Sub Main"

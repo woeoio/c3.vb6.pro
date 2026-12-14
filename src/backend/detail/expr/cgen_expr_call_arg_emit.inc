@@ -57,9 +57,30 @@
                 static_cast<IdentifierExpr&>(*node.positional[i]).name);
             if (knownFormModuleNames_.count(formArg2113)) suppressDefaultProp_ = true;
         }
-        if (i < calleeParams.size()
-            && static_cast<Vb6Type>(static_cast<uint16_t>(calleeParams[i].type)
+        // 账 #305 第三百八十七刀: 形参是**标准控件类** (`As ListBox`/`As ComboBox`/…)
+        // 与 `As Object` 同档对象槽 —— VB6 `Sub SetScroll(ByVal lBx As ListBox)` +
+        // `Call SetScroll(lstListCheckBox)` 交出的是控件对象引用 (callee 里 `lBx.hWnd`
+        // 有主人), 不是默认属性 (.Text 的 BSTR)。语义层 `As ListBox` 未收进
+        // vb6BuiltinObjTypes (semantic_analyzer_typeref.cpp:70 只列 Control/Form/
+        // IPicture/…), 折成 Vb6Type::Variant → 原来那条 `== Object` 判据挡不住 →
+        // 实参被解成 `vb6_GetControlText(vb6_hwnd_lstListCheckBox)` 塞进 void* 形参,
+        // callee 里 `lBx.hWnd` 打到 BSTR 指针上, 宿主模型既不认窗口也不认 host
+        // → trace 满屏 `ComGetProp "hWnd" not found` (CheckBoxCombo demo b803 一路)。
+        // 判据在此处补一条: calleeParams[i].typeRefName 落在标准控件类名集合
+        // (对齐 cgen_base.cpp:controlTypeFromName 那张表; 本 .inc 是函数体片段、
+        // 无处放 forward decl, 故本地内联一份、名单一致)。语义层那张表刻意不动:
+        // 扩 vb6BuiltinObjTypes 会连带 mapTypeRef/resolveTypeRef 全线, 有遮蔽
+        // 同名工程类的风险; 本判据只在 caller 实参发射一处生效, 面最小。
+        static const std::unordered_set<std::string> kStdCtrlClassLower387 = {
+            "commandbutton","textbox","label","checkbox","optionbutton",
+            "listbox","combobox","hscrollbar","vscrollbar","frame","timer",
+            "picturebox","image","updown"
+        };
+        const bool paramObjLike387 = i < calleeParams.size() && (
+            static_cast<Vb6Type>(static_cast<uint16_t>(calleeParams[i].type)
                  & ~static_cast<uint16_t>(Vb6Type::Array)) == Vb6Type::Object
+            || kStdCtrlClassLower387.count(Symbol::toLower(calleeParams[i].typeRefName)) > 0);
+        if (paramObjLike387
             && node.positional[i] && node.positional[i]->kind == ASTNodeKind::IdentifierExpr) {
             std::string idLower = Symbol::toLower(
                 static_cast<IdentifierExpr&>(*node.positional[i]).name);
@@ -1248,7 +1269,7 @@
                                 // 一整只 Variant 塞进 .bstrVal，下游按 BSTR 步长读 = 垃圾指针。
                                 // 推断说 String 是因为 `rs(x)` 这类默认成员读在无类型库时
                                 // 回落 String 档，实际交回的是 Variant，故这里认文本。
-                                if (isVariantSlotElemRead(argVal))
+                                if (isVariantValueText(argVal))
                                     argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                 else
                                     argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
@@ -1829,7 +1850,7 @@
                                 //  内部的逗号错算成宏实参分隔符 → C4002 参数过多)
                                 // filterList 刀: 槽元素读 / 运行期判档读交回的已经是**按值**
                                 // vb6_VARIANT，不能当 BSTR 装箱（一整只 Variant 塞进 .bstrVal）。
-                                if (isVariantSlotElemRead(argVal))
+                                if (isVariantValueText(argVal))
                                     argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                 else
                                     argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
@@ -1974,7 +1995,7 @@
                                     // 实测 JSonFast #7: WriteTypedArrayFallback 里
                                     //   `WriteVariantValue vArr(i)` 递归, roles/owner 交 ""、
                                     //   active 交 "True" (参考 exe 交 ["admin","auditor"] 与 true)。
-                                    if (isVariantSlotElemRead(argVal)) {
+                                    if (isVariantValueText(argVal)) {
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     } else {
                                         argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(" + argVal + ")})";
@@ -1997,7 +2018,7 @@
                                            + argVal + "))})";
                                 } else {
                                     // filterList 刀: 同上 —— 已是 vb6_VARIANT 值的表达式不能当 BSTR 装。
-                                    if (isVariantSlotElemRead(argVal))
+                                    if (isVariantValueText(argVal))
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     else
                                         argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
@@ -2109,6 +2130,21 @@
             // 见到它即「地址已按形参类型交付」; 再剥一层 `->__iv_I` 是对薄指针取成员
             // (VbEclipse ucPerspective.SetScheme 实测 C2039 + C2198)。
             && argVal.rfind("&vb6_argtmp_", 0) != 0) {
+            // §56.69: 窗体模块里 `Me` 作接口实参 —— 窗体不是类实例, 默认发码是窗口句柄
+            // (`vb6_hwnd_<Form>`); 对窗体 Implements 的接口必须换成静态薄接口单例。
+            // 实证 PhotoDemon Startup_Splash.frm:267 `VBHacks.StartSubclassing Me.hWnd, Me`:
+            // 旧码把 HWND 塞进 `As ISubclass`, 回调里 `uIdSubclass->vt` 读的就是 hWnd
+            // (冒烟 av read target=0x10236)。单例由 emitFormIfaceImplTables 发在同一 TU。
+            if (isFormModule_ && !formImplIfaces_.empty()
+                && node.positional[i]->kind == ASTNodeKind::MeExpr
+                && cTypeIvfix.find("**") == std::string::npos) {
+                const std::string ivMeName = ivrefNameOfCType(cTypeIvfix);
+                if (!ivMeName.empty()
+                    && std::find(formImplIfaces_.begin(), formImplIfaces_.end(),
+                                 Symbol::toLower(ivMeName)) != formImplIfaces_.end()) {
+                    argVal = "&vb6_ivref_" + cIdent(ivMeName) + "_for_" + cIdent(moduleName_);
+                }
+            }
             // 账 #305 §B221 (形③): 实参本身已经是视图 (`Take MakeDirect()`) ⇒ 值就是那枚
             // 薄指针，再取一次 `->__iv_<I>` 是剥第二层皮 (实测 C2039 + C2198)，所以这一问
             // 由 ifaceViewOfExpr 在闸上答一次，站点不另写判据。

@@ -195,8 +195,40 @@
      * ⇒ 子窗体可见、标题可读, 但 WM_MDIGETACTIVE 恒 0、ActiveForm 静默 Empty。
      * 过窗体的 Show 一律交给 vb6_ShowForm (与生成代码 vb6_form_show_X 同一个出口)。 */
     if (_wcsicmp(name, L"Show") == 0) {
+        /* 第十九刀 (b720): Show 的 modality / owner 两枚实参以前被整段丢掉 ——
+         * modality 硬编码 0 (vbModeless)、owner 根本不接。VB6 的
+         * `Form.Show [modal] [, owner]`: modal=vbModal(1) 要进模态循环并禁用所有者,
+         * owner 决定 GW_OWNER —— vb6_ShowForm 的模态臂正是问 GetWindow(GW_OWNER)
+         * 取所有者 (vb6forms.c:1968)。PhotoDemon Interface.bas:1246
+         * `dialogForm.Show dialogModality, FormMain` 两枚都递了, 以前全丢 ⇒
+         * 模态对话框变非模态、主窗不被禁用。b716 把 `FormMain.Show vbModeless`
+         * 路由到通用 COM 调用这一站, 但这一站当时没读实参, 故两形一起在此接住。
+         * 读法与邻近 Move/ZOrder 同一位主人 (vb6_ho_variantToLong); 对象实参解包
+         * 与 setprop 的 Font 那一格同形 (vt 9/13 → vb6_UC_UnwrapHost, 对裸 HWND
+         * 原样返回, 安全)。 */
+        int32_t showModal720 = (argc >= 1 && argv[0])
+                    ? vb6_ho_variantToLong((vb6_VARIANT*)argv[0]) : 0;
+        void* showOwner720 = NULL;
+        if (argc >= 2 && argv[1]) {
+            vb6_VARIANT* ov720 = (vb6_VARIANT*)argv[1];
+            if (ov720->vt == 9 || ov720->vt == 13)
+                showOwner720 = vb6_UC_UnwrapHost((void*)ov720->pdispVal);
+        }
         vb6_HostObjRec* hShowA = vb6_ho_find((void*)obj);
-        if (hShowA && hShowA->isForm) { vb6_ShowForm((void*)obj, 0); return 1; }
+        if (hShowA && hShowA->isForm) {
+            /* owner 先落到 Win32 的 GW_OWNER, vb6_ShowForm 的模态臂才取得到。
+             * 刻意收窄: 只在本窗**尚无所有者**、不是子窗 (MDI 子窗体的父是 MDI
+             * 客户区, 改它会破坏 MDI)、且递来的确是另一扇真窗时才写 —— 不覆盖
+             * 既有所有者, 不动今天已经对的那些形。 */
+            if (showOwner720 && IsWindow((HWND)showOwner720)
+                && (HWND)showOwner720 != (HWND)obj
+                && !(GetWindowLongW((HWND)obj, GWL_STYLE) & WS_CHILD)
+                && !GetWindow((HWND)obj, GW_OWNER)) {
+                SetWindowLongPtrW((HWND)obj, GWLP_HWNDPARENT, (LONG_PTR)showOwner720);
+            }
+            vb6_ShowForm((void*)obj, showModal720 ? 1 : 0);
+            return 1;
+        }
         ShowWindow((HWND)obj, SW_SHOW); return 1;
     }
     if (_wcsicmp(name, L"Hide") == 0) { ShowWindow((HWND)obj, SW_HIDE); return 1; }
@@ -212,6 +244,69 @@
     if (_wcsicmp(name, L"Print") == 0 || _wcsicmp(name, L"Line") == 0) {
         return 1;
     }
+    /* 账 (b727): 窗体标准属性 **WindowState** —— 晚绑定**读**这一门。
+     *
+     * cgen 对**接收者类型已知**的属性读发 GetProp 站 (`vb6_ComGetProp`)，对
+     * `As Object` 接收者则发 Call 站（见 vb6com_invoke.c 的 438 语义刀注）⇒
+     * 同一个窗体属性有**两个门**，两边都得答，否则换一个写法就又 438。
+     * 本臂与 getprop 那臂同一处权威 (vb6_GetWindowState / vb6_SetWindowState)，
+     * 与发码侧 kFormPseudoRows 的 windowstate 那一行同源。
+     *
+     * PhotoDemon 现场: pdWindowManager.SaveWindowLocation(ByRef frmReference As Form)
+     * 的实参是 `UserControl.Parent`（As Object）⇒ 形参运行期是 Object ⇒
+     * `frmReference.WindowState` 走晚绑定 ⇒ 宿主模型不认这个名字 ⇒ 438 ⇒
+     * 而 pdCommandBarMini.HandleOKButton 的 `On Error GoTo ParentUnloadedAlready`
+     * 在 .ctl:255（第 240 行那发之后）⇒ 闸没开 ⇒ 错误外传 ⇒ 那次冒烟就死在这里。
+     *
+     * 零参读按「取一个值」答；带参调用（VB6 里 WindowState 不可带参）不接，
+     * 仍走末尾那道 438 护栏。 */
+    if (_wcsicmp(name, L"WindowState") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantLong(out, vb6_GetWindowState(obj));
+        return 1;
+    }
+    /* 账 (b733): 窗体标准属性 **ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth**
+     * —— **As Object 接收者**走的那一门 (与 b727 那一枚 WindowState 同款理由:
+     * 同一个窗体属性有**两个门** —— 接收者类型已知走 GetProp 站、As Object 走 Call 站,
+     * 两边都得答, 否则换一个写法就又 438。b727 那一枚正是栽在这条上:
+     * PD 的 `pdWindowManager.SaveWindowLocation(ByRef frmReference As Form, …)`
+     * 实参是 `UserControl.Parent` (As Object) ⇒ 形参运行期是 Object ⇒ 走 Call 站。
+     *
+     * 零参读按「取一个值」答; 带参调用不接 (这 5 枚在 VB6 里都不可带参),
+     * 仍走末尾那道 438 护栏。读侧的权威与发码侧同一处 (kFormPseudoRows 那 5 行的 readFn)。 */
+    /* 账 (b735 第三十四刀): ScaleLeft / ScaleTop 的**出口型别**翻成 float ⇒ 答 **Single**
+     * (与 getprop 那一臂、与强类型那一路**同档** —— 同一个事实只能有一个答复)。
+     * 权威与形状一律不动: 还是 vb6_GetScaleLeft / vb6_GetScaleTop, 零参读 + IsWindow。 */
+    if (_wcsicmp(name, L"ScaleLeft") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetScaleLeft(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"ScaleTop") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetScaleTop(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"CurrentX") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetCurrentX(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"CurrentY") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetCurrentY(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"DrawWidth") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantLong(out, vb6_Form_DrawGetWidth(obj)); return 1;
+    }
+    /* 账 (b734 第三十三刀): 窗体标准属性 **ScaleWidth / ScaleHeight** —— **As Object
+     * 接收者**走的那一门 (与 b733 那 5 枚同款理由: 同一个窗体属性有**两个门** ——
+     * 接收者类型已知走 GetProp 站、As Object 走 Call 站, 两边都得答, 否则换一个
+     * 写法就又 438)。改前这一门**根本没有**这一臂 ⇒ 晚绑定读 `对象.ScaleWidth`
+     * 落到末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438。
+     *
+     * 权威与型别与 getprop 那一臂**逐字同款**: 问 vb6_GetScaleWidth /
+     * vb6_GetScaleHeight (强类型那一路的同一处出口), 答 **Single** (VB6 里这两枚
+     * 是 Single)。零参读按「取一个值」答; 带参调用不接 (VB6 里不可带参),
+     * 仍走末尾那道 438 护栏。 */
+    if (_wcsicmp(name, L"ScaleWidth") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetScaleWidth(obj)); return 1;
+    }
+    if (_wcsicmp(name, L"ScaleHeight") == 0 && argc == 0 && IsWindow((HWND)obj)) {
+        vb6_ho_setVariantSingle(out, vb6_GetScaleHeight(obj)); return 1;
+    }
     /* 账 #305 第二百六十二刀 (丙): 走到这里 = 宿主模型**不认识**这个成员。
        以前直接 return 1 (静默答「已处理」) ⇒ 调用方拿到 Empty, 看不出漏了谁。
        现在单独报一行 [C3_HOST_438] (与真缺口另计)。
@@ -222,6 +317,34 @@
     {
         extern int32_t vb6_TChart_HostCall(void*, const wchar_t*, int32_t, void**, void*);
         if (vb6_TChart_HostCall(obj, name, argc, argv, out)) return 1;
+    }
+    /* `Form.Controls(name)` / `Form.Controls(index)` —— VB6 的 Controls 默认成员就是 Item,
+       对窗体/容器**直接下标** = 按名/按序取控件。PhotoDemon VB_Hacks.bas:239 的
+         `InControlArray = Not Ctl.Parent.Controls(Ctl.Name) Is Ctl`
+       正是这一形; 改前宿主模型不认这个名字 ⇒ 438 ⇒ FormMain_Load 中止
+       (smoke 47828248676: FormMain_Load #438, 之后 Form_Resize 链上 AV)。
+       身份口径按 VB6 oracle: 名字命中**当前 UC 上下文那一枚**时交回
+       `vb6_UserControl_Extender` (与 `Ctl` 同一个对象 ⇒ `Is Ctl` 真 ⇒ 非数组);
+       控件数组里按名查回的是 0 号元素, 与当前 Extender 不同 ⇒ `Is Ctl` 假 ⇒
+       调用方接着读 `.Index` 拿到真下标 (与 VB6 实测一致)。 */
+    if (_wcsicmp(name, L"Controls") == 0 && argc >= 1 && IsWindow((HWND)obj)) {
+        vb6_UCControls tmp;
+        vb6_VARIANT* a = (vb6_VARIANT*)argv[0];
+        void* found = NULL;
+        tmp.tag = VB6_UC_CONTROLS_TAG;
+        tmp.formHwnd = obj;
+        if (a && a->vt == vb6_vtBSTR && a->bstrVal)
+            found = vb6_UC_ControlsItemByName(&tmp, a->bstrVal, -1);
+        else if (a)
+            found = vb6_UC_ControlsItem(&tmp, vb6_ho_variantToLong(a));
+        if (found) {
+            if (vb6_uc_findByHwnd(found) && found == (void*)vb6_UserControl_hWnd)
+                vb6_ho_setVariantObject(out, (void*)&vb6_UserControl_Extender);
+            else
+                vb6_ho_setVariantObject(out, found);
+            return 1;
+        }
+        /* 名字查不到: 不在这里另起一个 report438 站点, 落到下面的统一护栏 (com_latebind_guard 哨兵)。 */
     }
     vb6_ho_report438(L"Call", name, obj);
     return -1;  // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

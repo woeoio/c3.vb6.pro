@@ -1,0 +1,13 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Reference=*\G{420B2830-E718-11CF-893D-00A0C9054228}#1.0#0#C:\Windows\SysWOW64\scrrun.dll#Microsoft Scripting Runtime
+Form=B638.bas
+Module=B638Shared; B638Shared.bas
+Class=B638Thing; B638Thing.cls
+Class=B638User; B638User.cls
+Class=B638Holder; B638Holder.cls
+Startup="Sub Main"
+ExeName32=B638.exe
+Name="B638Proj"
+CompilationType=0
+OptimizationType=0

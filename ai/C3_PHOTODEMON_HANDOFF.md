@@ -6410,10 +6410,11 @@ if (me->events) { vb6_Free(me->events); me->events = NULL; }  /* 账 §56.48: �
 
 ---
 
-## 搂56.50 淇濈暀璇彞鍏抽敭瀛楅《涓嶆帀 鈥斺€?瑁?`Randomize` 鐨勭瀛愯鍚屽悕鎴愬憳鍚冩帀锛圥D 3 鏉?C2198锛?
-### 涓€銆丳D 鐜板満
+## §56.50 保留语句关键字顶不掉 —— 裸 `Randomize` 的种子被同名成员吃掉（PD 3 条 C2198）
 
-PD 鏁寸紪锛坮un `43162821378`锛宧ead `f0adc504`锛夐偅 40 鏉￠敊璇噷锛岃繖 3 鏉℃槸鍚屼竴鏃忥細
+### 一、PD 现场
+
+PD 整编（run `43162821378`，head `f0adc504`）那 40 条错误里，这 3 条是同一族：
 
 ```
 pdPaletteChild.c(432): error C2198: 'void vb6_Randomize(double)': too few arguments for call
@@ -6421,7 +6422,8 @@ pdPaletteChild.c(433): error C2198: 'void vb6_Randomize(double)': too few argume
 pdRandomize.c(74):     error C2198: 'void vb6_Randomize(double)': too few arguments for call
 ```
 
-瀵瑰簲鐨?VB6 婧愮爜锛?
+对应的 VB6 源码：
+
 * `tests/photodemon/Classes/pdPaletteChild.cls:291-292`
   ```vb
   Randomize -1
@@ -6432,150 +6434,246 @@ pdRandomize.c(74):     error C2198: 'void vb6_Randomize(double)': too few argume
   Randomize m_Seed_Float
   ```
 
-鍙戝嚭鏉ョ殑 C 鏄?**`vb6_Randomize();`** 鈥斺€?绉嶅瓙瀹炲弬**涓€涓兘娌℃湁**銆?
-### 浜屻€佹牴鍥狅細鍚屽悕鐢ㄦ埛鎴愬憳椤舵帀浜嗗唴寤鸿鍙?
-PD 宸ョ▼閲屾伆濂芥湁涓€鏋氱敤鎴锋垚鍛樺彨 `Randomize`锛?
+发出来的 C 是 **`vb6_Randomize();`** —— 种子实参**一个都没有**。
+
+### 二、根因：同名用户成员顶掉了内建语句
+
+PD 工程里恰好有一枚用户成员叫 `Randomize`：
+
 * `tests/photodemon/Controls/pdRandomizeUI.ctl:211`  `Public Sub Randomize()`
-* `tests/photodemon/Controls/pdRandomizeUI.ctl:301`  `Me.Randomize`   鈫?鎴愬憳鍙兘杩欐牱璋?
-**VB6 璇箟**锛歚Randomize` 鏄?*淇濈暀璇彞鍏抽敭瀛?*锛堝彧鏈夎鍙ュ舰鎬侊紝娌℃湁鍑芥暟褰㈡€侊級銆傚畠鍦ㄨ鍙ヤ綅缃?**姘歌繙鏄唴寤鸿鍙?*锛屽伐绋嬮噷鍚屽悕鐨勬垚鍛橀《涓嶆帀瀹?鈥斺€?閭ｆ灇鎴愬憳鍙兘闈?*闄愬畾鎺ユ敹鑰?*璋?锛圥D 鑷繁灏辨槸杩欎箞鍐欑殑锛夈€侰3 姝ゅ墠鎶婅８鍐欑殑 `Randomize` 瑙ｆ瀽鎴愰偅鏋?0 鍙傛垚鍛橈紝浜庢槸锛?
-* **鍙戠爜灞?*锛氭嬁瀹冪殑**绌哄舰鍙傝〃**褰撹璋冩柟 鈬?涓嬫父 Fix 041b銆屽疄鍙傚浜庡舰鍙傚氨鎴柇銆嶆妸绉嶅瓙
-  瀹炲弬鍏ㄧ爫鎺?鈬?`vb6_Randomize()` 鈬?cl **C2198**銆?* **璇箟灞?*锛堝悓涓€妯″潡鏃讹級锛氭妸瀹冨綋琚皟鏂?鈬?鍋?**VB3005**銆屽弬鏁版暟閲忛敊璇? 'Randomize'
-  闇€瑕?0-0 涓弬鏁? 瀹為檯鎻愪緵 1銆嶃€?
-### 涓夈€佹湰鏈鸿礋鎺?姝ｆ帶锛堟帰閽堝湪 `.temp/probe/`锛屼笉杩涗粨搴擄級
+* `tests/photodemon/Controls/pdRandomizeUI.ctl:301`  `Me.Randomize`   ← 成员只能这样调
 
-| 鎺㈤拡 | 鍦烘櫙 | 淇墠 | 淇悗 |
+**VB6 语义**：`Randomize` 是**保留语句关键字**（只有语句形态，没有函数形态）。它在语句位置
+**永远是内建语句**，工程里同名的成员顶不掉它 —— 那枚成员只能靠**限定接收者**调
+（PD 自己就是这么写的）。C3 此前把裸写的 `Randomize` 解析成那枚 0 参成员，于是：
+
+* **发码层**：拿它的**空形参表**当被调方 ⇒ 下游 Fix 041b「实参多于形参就截断」把种子
+  实参全砍掉 ⇒ `vb6_Randomize()` ⇒ cl **C2198**。
+* **语义层**（同一模块时）：把它当被调方 ⇒ 假 **VB3005**「参数数量错误: 'Randomize'
+  需要 0-0 个参数, 实际提供 1」。
+
+### 三、本机负控/正控（探针在 `.temp/probe/`，不进仓库）
+
+| 探针 | 场景 | 修前 | 修后 |
 |---|---|---|---|
-| `rnd1` | 绫绘ā鍧楅噷 `Randomize 1234567` / `-1` / `m_Seed_Float`锛屽伐绋嬪唴**娌℃湁**鍚屽悕鎴愬憳 | `vb6_Randomize(1234567);` 鉁?| 鍚屽乏锛?*闆跺彉鍖?*锛墊
-| `rnd2` | 鍚屼笂 + VB6 绫绘枃浠跺ご锛坄VERSION 1.0 CLASS` + `Attribute VB_*`锛?| 鉁?| 鍚屽乏锛?*闆跺彉鍖?*锛墊
-| `rnd3` | **鍙︿竴妯″潡**锛?frm锛夐噷鏈?`Public Sub Randomize()` | 鉂?`vb6_Randomize();` 脳3 | 鉁?`vb6_Randomize(1234567);` 绛?|
-| `rnd4` | **鍚屼竴绫?*閲屾湁 `Public Sub Randomize()` | 鉂?璇箟灞傛姤 VB3005锛宔mit 涓 | 鉁?缂栬繃锛宍vb6_Randomize(1234567);` 绛?|
-| `rnd5` | 鍚岀被閲屾湁 `Public Sub Randomize()`锛屼笖**鍚屾椂**鏈夎８鍐欎笌 `Me.Randomize` | 锛堝悓 rnd4锛?| 鉁?瑁稿啓 鈫?`vb6_Randomize(1234567);`锛沗Me.Randomize` 鈫?`vb6_cRnd5_Randomize(me);` |
+| `rnd1` | 类模块里 `Randomize 1234567` / `-1` / `m_Seed_Float`，工程内**没有**同名成员 | `vb6_Randomize(1234567);` ✅ | 同左（**零变化**）|
+| `rnd2` | 同上 + VB6 类文件头（`VERSION 1.0 CLASS` + `Attribute VB_*`） | ✅ | 同左（**零变化**）|
+| `rnd3` | **另一模块**（.frm）里有 `Public Sub Randomize()` | ❌ `vb6_Randomize();` ×3 | ✅ `vb6_Randomize(1234567);` 等 |
+| `rnd4` | **同一类**里有 `Public Sub Randomize()` | ❌ 语义层报 VB3005，emit 中止 | ✅ 编过，`vb6_Randomize(1234567);` 等 |
+| `rnd5` | 同类里有 `Public Sub Randomize()`，且**同时**有裸写与 `Me.Randomize` | （同 rnd4） | ✅ 裸写 → `vb6_Randomize(1234567);`；`Me.Randomize` → `vb6_cRnd5_Randomize(me);` |
 
-`rnd3` = 璺ㄦā鍧楅偅涓€鍓潰瀛旓紙鎴柇锛夛紝`rnd4` = 鍚屾ā鍧楅偅涓€鍓潰瀛旓紙鍋?VB3005锛夈€?`rnd5` 鏄?*姝ｆ帶**锛氫慨鍚庝袱鏉¤矾鍚勫綊鍏朵綅 鈥斺€?**瑁稿啓姘歌繙鏄唴寤?*锛堝甫绉嶅瓙锛夛紝
-**闄愬畾鎺ユ敹鑰?*鎵嶆嬁寰楀埌鐢ㄦ埛鎴愬憳锛圴B6 璇箟锛宍Me.Randomize`锛夈€?`rnd4`/`rnd5` 杩橀『甯﹁瘉鏄庣敤鎴烽偅鏋氭垚鍛?*鐓ф牱**鏈夎嚜宸辩殑瀹氫箟锛坄vb6_cRnd4_Randomize`锛夈€?
-### 鍥涖€佷慨娉曪細鍙ｅ緞鏀惰繘涓€澶勶紝涓ゅ眰鍚岄棶
+`rnd3` = 跨模块那一副面孔（截断），`rnd4` = 同模块那一副面孔（假 VB3005）。
+`rnd5` 是**正控**：修后两条路各归其位 —— **裸写永远是内建**（带种子），
+**限定接收者**才拿得到用户成员（VB6 语义，`Me.Randomize`）。
+`rnd4`/`rnd5` 还顺带证明用户那枚成员**照样**有自己的定义（`vb6_cRnd4_Randomize`）。
 
-鏂板缓 `src/common/reserved_stmt_keyword.hpp` 鈥斺€?銆岃繖涓悕瀛楁槸涓嶆槸 VB6 淇濈暀璇彞鍏抽敭瀛椼€嶇殑
-**鍞竴鏉冨▉**锛坄isReservedStmtKeyword`锛夛紝璇箟灞備笌鍙戠爜灞傞兘闂畠锛?
-* **璇箟灞?*锛坄src/semantics/semantic_analyzer_expr.cpp` 鐨?`visit(IndexOrCallExpr&)`锛夛細
-  瑁稿悕琚皟鏂硅嫢鏄繚鐣欒鍙ュ叧閿瓧 鈬?**涓嶈В鏋愭垚鐢ㄦ埛鎴愬憳** 鈬?涓嶆姤鍋?VB3005銆?* **鍙戠爜灞?*锛坄src/backend/detail/expr/cgen_expr_call_callee_params.inc`锛夛細
-  瑁稿悕琚皟鏂硅嫢鏄繚鐣欒鍙ュ叧閿瓧 鈬?**涓嶉噰鐢ㄤ换浣曠敤鎴风鍙风殑褰㈠弬琛?* 鈬?涓嶈Е鍙戞埅鏂€?* **鍙戠爜灞?*锛坄src/backend/stmt/cgen_call.cpp`锛岃鍙ヨ矾瑁歌皟鐢ㄩ偅涓€鏍硷級锛氬悓涓€鍙ｅ緞銆?
-鍚嶅崟鍙敹**璇彞褰㈡€佺嫭鍗?*鐨勯偅鍑犳灇锛歚randomize` / `kill` / `load` / `unload`銆?**涓嶆敹**鏈夊嚱鏁板舰鎬佺殑锛歚Input` / `Seek` 鏃㈡湁璇彞褰㈡€侊紙`Input #f, x` / `Seek #1, 0`锛変篃鏈?鍑芥暟褰㈡€侊紙`Input(n, #f)` / `Seek(1)`锛夛紝瑁稿啓鎸夊嚱鏁扮悊瑙ｆ墠鏄父鎬侊紱`Rnd` / `Mid` / `Left` /
-`Right` 鏄函鍑芥暟锛屼笉鏄鍙ュ叧閿瓧銆?
-> 涓?Fix 40锛坄Left$` 琚悓鍚嶅睘鎬у姭鎸?鈬?`vb6_Left()`锛孋2198锛夊悓鏃忥細
-> **鍚嶅瓧宸茬粡瑙ｆ瀽鎴愬唴寤哄嚭鍙ｏ紝褰㈠弬琛ㄥ氨蹇呴』涓庝箣涓€鑷?*銆侳ix 40 褰撴椂鍙浣嶇粰 `Property*`锛?> 杩欎竴鍒€鎶?*淇濈暀璇彞鍏抽敭瀛?*涔熻浣嶇粰鍐呭缓 鈥斺€?渚濇嵁鏄?VB6 閲屽畠浠牴鏈笉鏄櫘閫氭爣璇嗙銆?
-### 鍥涗箣浜屻€佺涓€鐗堢殑鍓綔鐢ㄤ笌琛ュ垁锛堝埆瀛︽垜锛?
-绗竴鐗堬紙`a36dc68b`锛夋妸淇濈暀璇彞鍏抽敭瀛?*涓€寰?*鎸℃帀 鈥斺€?杩?*鍐呭缓绗﹀彿鑷繁**涔熸尅銆?鑰?`Load` / `Unload` 鍦ㄨ涔夊眰**鏈潵灏辩櫥璁版垚鍐呯疆绗﹀彿**锛岃鎸℃帀鍚?`calleeIsBuiltin`
-浠?true 缈绘垚 false 鈬?閭ｄ袱鏋氬唴寤虹殑鏃㈡湁褰㈢姸**鐞嗚涓?*浼氳窡鐫€鍙樸€?
-> **褰撴椂鐨勮鍒わ紙鐣欐。锛屽埆瀛︼級**锛氭湰鏈哄叏璇枡娓呭崟涓?CI 鏉冨▉娓呭崟宸簡 4 琛岋紝灏辨妸瀹冭鎴?> 銆岀涓€鐗堝紕鍧忎簡 `Load`/`Unload` 鐨勫舰鐘躲€嶃€?*杩欐槸璇垽 鈥斺€?閭?4 琛屾牴鏈笉鏄湰鍒€閫犳垚鐨?*
-> 锛堝綊鍥犺 搂鍥涗箣涓夛級銆?
-琛ュ垁锛坄1e338b8a`锛夛細涓夊閮芥敼鎴?*鍙尅鐢ㄦ埛绗﹀彿**锛坄!sym->isBuiltin`锛夆€斺€?**鍐呭缓绗﹀彿鑷繁鐨勭櫥璁颁竴寰嬩笉鍔?*锛涚敤鎴锋垚鍛橀偅涓€杈逛笉鍙橈紙`Randomize` 鐓ф牱璁╀綅缁欏唴寤猴級銆?琛ュ垁鍦?*鍒ゆ嵁鍙ｅ緞**涓婃槸瀵圭殑锛堥偅鎵嶆槸 VB6 璇箟锛夛紝瀹冮槻鐨勬槸銆岀涓€鐗堥偅绉嶈浼ゃ€嶏紱
-鍙槸**瀹為檯褰卞搷闈负闆?* 鈥斺€?CI 渚у墠鍚?0 diff锛埪у洓涔嬩笁锛夈€?
-> 鏁欒涓€锛?*銆屽唴寤洪《涓嶆帀鐢ㄦ埛鎴愬憳銆嶄笌銆屽唴寤鸿嚜宸辩殑鐧昏涓嶅姩銆嶆槸涓や欢浜?*銆?> 绗竴鐗堟妸涓よ€呬竴璧锋尅浜?鈬?璇激浜嗗唴寤鸿嚜宸便€傚垽鎹鍐欐竻鎸＄殑鏄?*鍝竴渚?*銆?>
-> 鏁欒浜岋細**鏈満娓呭崟涓嶆槸 CI 娓呭崟鐨勪唬鐞?*銆傛満鍣ㄧ幆澧冨樊锛堟湰鏈哄鍑烘潵鐨?.ocx銆佺郴缁?OCX 鐗堟湰锛?> 浼氬湪鏈満娓呭崟涓婄暀涓?4 琛屽亣宸紓銆傜湅鍒板樊寮傚厛褰掑洜锛屽啀涓嬪垁 鈥斺€?鍚﹀垯浼氫负浜嗕竴涓笉瀛樺湪鐨?> 鍓綔鐢ㄥ幓鏀瑰垽鎹€?
-### 鍥涗箣涓夈€侀偅 4 琛屽樊寮傜殑褰掑洜锛圕I 鏉冨▉锛?
-搂56.50 鍓嶅悗锛孋I 鑷繁鍦?`ci/emit-manifest` 鍒嗘敮涓婄暀浜嗕笁浠芥竻鍗曪紝杩炵画瀵规瘮锛?
-| 娓呭崟 commit | 瀵瑰簲鐨?dev head | 涓庡墠涓€浠界殑宸紓 |
+### 四、修法：口径收进一处，两层同问
+
+新建 `src/common/reserved_stmt_keyword.hpp` —— 「这个名字是不是 VB6 保留语句关键字」的
+**唯一权威**（`isReservedStmtKeyword`），语义层与发码层都问它：
+
+* **语义层**（`src/semantics/semantic_analyzer_expr.cpp` 的 `visit(IndexOrCallExpr&)`）：
+  裸名被调方若是保留语句关键字 ⇒ **不解析成用户成员** ⇒ 不报假 VB3005。
+* **发码层**（`src/backend/detail/expr/cgen_expr_call_callee_params.inc`）：
+  裸名被调方若是保留语句关键字 ⇒ **不采用任何用户符号的形参表** ⇒ 不触发截断。
+* **发码层**（`src/backend/stmt/cgen_call.cpp`，语句路裸调用那一格）：同一口径。
+
+名单只收**语句形态独占**的那几枚：`randomize` / `kill` / `load` / `unload`。
+**不收**有函数形态的：`Input` / `Seek` 既有语句形态（`Input #f, x` / `Seek #1, 0`）也有
+函数形态（`Input(n, #f)` / `Seek(1)`），裸写按函数理解才是常态；`Rnd` / `Mid` / `Left` /
+`Right` 是纯函数，不是语句关键字。
+
+> 与 Fix 40（`Left$` 被同名属性劫持 ⇒ `vb6_Left()`，C2198）同族：
+> **名字已经解析成内建出口，形参表就必须与之一致**。Fix 40 当时只让位给 `Property*`；
+> 这一刀把**保留语句关键字**也让位给内建 —— 依据是 VB6 里它们根本不是普通标识符。
+
+### 四之二、第一版的副作用与补刀（别学我）
+
+第一版（`a36dc68b`）把保留语句关键字**一律**挡掉 —— 连**内建符号自己**也挡。
+而 `Load` / `Unload` 在语义层**本来就登记成内置符号**，被挡掉后 `calleeIsBuiltin`
+从 true 翻成 false ⇒ 那两枚内建的既有形状**理论上**会跟着变。
+
+> **当时的误判（留档，别学）**：本机全语料清单与 CI 权威清单差了 4 行，就把它记成
+> 「第一版弄坏了 `Load`/`Unload` 的形状」。**这是误判 —— 那 4 行根本不是本刀造成的**
+> （归因见 §四之三）。
+
+补刀（`1e338b8a`）：三处都改成**只挡用户符号**（`!sym->isBuiltin`）——
+**内建符号自己的登记一律不动**；用户成员那一边不变（`Randomize` 照样让位给内建）。
+补刀在**判据口径**上是对的（那才是 VB6 语义），它防的是「第一版那种误伤」；
+只是**实际影响面为零** —— CI 侧前后 0 diff（§四之三）。
+
+> 教训一：**「内建顶不掉用户成员」与「内建自己的登记不动」是两件事**。
+> 第一版把两者一起挡了 ⇒ 误伤了内建自己。判据要写清挡的是**哪一侧**。
+>
+> 教训二：**本机清单不是 CI 清单的代理**。机器环境差（本机多出来的 .ocx、系统 OCX 版本）
+> 会在本机清单上留下 4 行假差异。看到差异先归因，再下刀 —— 否则会为了一个不存在的
+> 副作用去改判据。
+
+### 四之三、那 4 行差异的归因（CI 权威）
+
+§56.50 前后，CI 自己在 `ci/emit-manifest` 分支上留了三份清单，连续对比：
+
+| 清单 commit | 对应的 dev head | 与前一份的差异 |
 |---|---|---|
-| `965cb131` | `8a257a38`锛埪?6.50 涔嬪墠锛?| 鈥?|
-| `56e0b897` | `a36dc68b`锛堢涓€鍒€锛?| **0 琛?* |
-| `a5bfc9e9` | `1e338b8a`锛堣ˉ鍒€锛?| **0 琛?* |
+| `965cb131` | `8a257a38`（§56.50 之前） | — |
+| `56e0b897` | `a36dc68b`（第一刀） | **0 行** |
+| `a5bfc9e9` | `1e338b8a`（补刀） | **0 行** |
 
-鈬?**搂56.50 鐨勪袱鍒€瀵瑰舰鐘堕棬璇枡闆跺奖鍝?*锛堢涓€鍒€銆佽ˉ鍒€鍚勮嚜閮芥槸 0 diff锛夈€?
-鏈満娓呭崟涓?CI 娓呭崟宸殑閭?4 琛岋紙`tests/guisample/GUISample.vbp`銆?`tests/guisample/vb6ref/src/{vc6,vs2015}/GUISample.vbp`銆?`tests/TeeChartChartDisplay/DisplayProject.vbp`锛?*鏄満鍣ㄧ幆澧冨樊锛屼笌鏈垁鏃犲叧**锛?
-* 杩?4 涓?.vbp 甯?*澶栨帴鎺т欢寮曠敤**锛坄Object=` / `Reference=`锛夛細
-  `COMDLG32.OCX`銆乣TeeChart5.ocx`銆乣RICHTX32.OCX`銆乣Codejock.*.ocx`銆?  `stdole2.tlb`锛圤LE Automation锛夛紱鍙戠爜灞備細瑙ｆ瀽杩欎簺 OCX/TypeLib锛?  骞舵妸瀹冧滑**绫诲瀷澹版槑**鍐欒繘 C銆?* `TeeChart5.ocx` 涓?`tests/guisample/*.ocx`锛?02 涓級**琚?`.gitignore` 鎺掗櫎**
-  锛坄.gitignore:123` / `.gitignore:129`锛夆噿 **鏈満纾佺洏涓婃湁锛孋I 鐨勫共鍑€ checkout 娌℃湁**
-  鈬?鏈満澶氬彂涓€鍫嗙被鍨嬪０鏄庛€?* 瀹炴祴锛堟湰鏈烘嫹涓€浠?*涓嶅甫 .ocx** 鐨勫伐绋嬪啀鍙戠爜锛屽叾浣欎竴鍒囦笉鍙橈級锛?
-  | 杈撳叆 | 鏈満锛堝惈 .ocx锛?| 鏈満锛堝幓 .ocx锛?| CI |
+⇒ **§56.50 的两刀对形状门语料零影响**（第一刀、补刀各自都是 0 diff）。
+
+本机清单与 CI 清单差的那 4 行（`tests/guisample/GUISample.vbp`、
+`tests/guisample/vb6ref/src/{vc6,vs2015}/GUISample.vbp`、
+`tests/TeeChartChartDisplay/DisplayProject.vbp`）**是机器环境差，与本刀无关**：
+
+* 这 4 个 .vbp 带**外接控件引用**（`Object=` / `Reference=`）：
+  `COMDLG32.OCX`、`TeeChart5.ocx`、`RICHTX32.OCX`、`Codejock.*.ocx`、
+  `stdole2.tlb`（OLE Automation）；发码层会解析这些 OCX/TypeLib，
+  并把它们**类型声明**写进 C。
+* `TeeChart5.ocx` 与 `tests/guisample/*.ocx`（202 个）**被 `.gitignore` 排除**
+  （`.gitignore:123` / `.gitignore:129`）⇒ **本机磁盘上有，CI 的干净 checkout 没有**
+  ⇒ 本机多发一堆类型声明。
+* 实测（本机拷一份**不带 .ocx** 的工程再发码，其余一切不变）：
+
+  | 输入 | 本机（含 .ocx） | 本机（去 .ocx） | CI |
   |---|---|---|---|
   | TeeChart | 83738 | 82173 | 79801 |
   | guisample | 306989 | 282105 | 278044 |
-  | vc6 | 289564 | 289564锛堜笉鍙橈級 | 285565 |
-  | vs2015 | 288209 | 288209锛堜笉鍙橈級 | 284252 |
+  | vc6 | 289564 | 289564（不变） | 285565 |
+  | vs2015 | 288209 | 288209（不变） | 284252 |
 
-  鈬?鍘绘帀 .ocx 鍙ˉ涓婁竴閮ㄥ垎锛涘墿涓嬬殑娈嬪樊锛垀2400~4100 瀛楄妭锛夋槸**绯荤粺 OCX/TypeLib 鐨勭増鏈樊**
-  锛坄COMDLG32.OCX`銆乣stdole2.tlb`锛夛紝鍚屾牱鏄満鍣ㄧ姸鎬併€?  锛坄vc6`/`vs2015` 鐩綍閲屾湰鏉ュ氨娌℃湁 .ocx锛屽樊寮傚叏閮ㄦ潵鑷?`stdole2.tlb` 閭ｄ竴琛?`Reference=`銆傦級
-* 鈬?**杩?4 琛屾湰鏉ュ氨涓嶈鎷挎湰鏈烘竻鍗曞垽**锛涘舰鐘堕棬鐨勬潈濞佽鏁板彧鍦?CI 閭ｅ彴涓娿€?  娓呭崟琛岄娉ㄩ噴锛坄# c3-exe sha256=` / `# toolset 鈥?runner=鈥锛夊凡缁忔妸銆岃皝缂栫殑 C3銆佸摢鍙版満鍣ㄣ€嶅啓鏄庝簡銆?* 鍙︽牳锛氬叏璇枡宸ヤ綔鏍?vs HEAD blob 鐨勫瓧鑺傚璐?鈥斺€?  **raw 宸?241 涓€乶ormalized 宸?0 涓?* 鈬?閭?241 涓叏鏄?CRLF/LF锛坄core.autocrlf=true`锛夛紝
-  璇枡**鍐呭闆舵紓绉?*锛堜笉鏄湁浜烘敼浜嗗伐浣滄爲锛夈€?
-### 浜斻€佸舰鐘堕棬
+  ⇒ 去掉 .ocx 只补上一部分；剩下的残差（~2400~4100 字节）是**系统 OCX/TypeLib 的版本差**
+  （`COMDLG32.OCX`、`stdole2.tlb`），同样是机器状态。
+  （`vc6`/`vs2015` 目录里本来就没有 .ocx，差异全部来自 `stdole2.tlb` 那一行 `Reference=`。）
+* ⇒ **这 4 行本来就不该拿本机清单判**；形状门的权威读数只在 CI 那台上。
+  清单行首注释（`# c3-exe sha256=` / `# toolset … runner=…`）已经把「谁编的 C3、哪台机器」写明了。
+* 另核：全语料工作树 vs HEAD blob 的字节对账 ——
+  **raw 差 241 个、normalized 差 0 个** ⇒ 那 241 个全是 CRLF/LF（`core.autocrlf=true`），
+  语料**内容零漂移**（不是有人改了工作树）。
 
-**CI 渚у疄娴?*锛毬?6.50 鍓嶅悗涓や唤娓呭崟**閫愯鐩稿悓**锛埪у洓涔嬩笁锛夆噿 鏈垁瀵瑰舰鐘堕棬璇枡**闆跺奖鍝?*銆?
-锛堟梺璇侊細tests 璇枡閲?*娌℃湁**浠讳綍宸ョ▼澹版槑杩囧彨 `Randomize`/`Kill`/`Load`/`Unload` 鐨勬垚鍛?鈥斺€?鍏ㄨ鏂?grep 鍙湁 `tests/photodemon/Controls/pdRandomizeUI.ctl:211` 涓€澶勶紝
-鑰?photodemon 涓嶅湪褰㈢姸闂ㄨ鏂欏唴銆俫rep 涓?CI 璇绘暟浜掔浉鍗拌瘉銆傦級
+### 五、形状门
 
-PD 閭ｈ竟 `pdPaletteChild.c` / `pdRandomize.c` 涓夊浠?`vb6_Randomize();` 鍙樻垚
-`vb6_Randomize(<绉嶅瓙>);` 鈥斺€?閭ｆ槸**鏈夋剰鐨勫舰鐘跺彉鍖?*锛堟湰鏉ュ氨璇ュ甫绉嶅瓙锛夛紝闅?PD 鏁寸紪涓€璧烽獙銆?
-### 鍏€佹湰鏈哄洖褰?
+**CI 侧实测**：§56.50 前后两份清单**逐行相同**（§四之三）⇒ 本刀对形状门语料**零影响**。
+
+（旁证：tests 语料里**没有**任何工程声明过叫 `Randomize`/`Kill`/`Load`/`Unload` 的成员 ——
+全语料 grep 只有 `tests/photodemon/Controls/pdRandomizeUI.ctl:211` 一处，
+而 photodemon 不在形状门语料内。grep 与 CI 读数互相印证。）
+
+PD 那边 `pdPaletteChild.c` / `pdRandomize.c` 三处从 `vb6_Randomize();` 变成
+`vb6_Randomize(<种子>);` —— 那是**有意的形状变化**（本来就该带种子），随 PD 整编一起验。
+
+### 六、本机回归
+
 * `check_event_param_abi_authority` / `check_dochost_authority` /
-  `check_class_refcount_authority` / `check_variant_unbox` 鈬?**鍥涙潯鍏ㄧ豢**锛堢函鎵簮锛屽唴瀛樺彲蹇界暐锛夈€?* 褰㈢姸闂細鏀圭敤 **CI 渚ф竻鍗?*瀵硅处锛坄965cb131` 鈫?`56e0b897` 鈫?`a5bfc9e9`锛夆噿 **0 琛屽樊寮?*銆?  **鏈満娓呭崟瀵硅处涓嶄綔鏁?*锛堥偅 4 琛屾槸鏈哄櫒鐜宸紝瑙?搂鍥涗箣涓夛級銆?* dev 鍥炲綊 run `43182913760`锛坔ead `1e338b8a`锛夆噿 **鎭板ソ 1 绾?*锛圗mit manifest 褰㈢姸闂紝鍏朵綑鍏ㄧ豢锛夈€?* emit 鎺㈤拡 run `43182944436`锛坧robe 鍒嗘敮锛屽惈鏈垁锛夆噿 **缁?*銆?
-### 涓冦€侀『鎵嬭涓嬬殑鍙﹀涓ゅ锛堟湰鍒€**涓?*鍔紝鍙﹀紑锛?
-1. **`Rnd -1` 琚粦鎴愪腑缂€鍑忔硶**锛歚pdRandomize.cls:117` 鐨?`Rnd -1` 鍙戞垚 `(vb6_Rnd(1) - 1);`
-   鈥斺€?绉嶅瓙涓簡銆佸€间篃涓嶅锛圴B6锛歚Rnd -1` = 鐢?Timer 閲嶆挱绉嶏級銆?*涓嶆尅缂栬瘧**锛堝彧鏈変竴鏉?   warning 绾у舰鐘讹級锛屼絾璇箟鏄敊鐨勶紱璐?搂10.2 宸茶杩囥€屽亣淇€嶉偅涓€鏃忋€?2. **Sub 璋冪敤鍚庣紑杩愮畻绗?*锛歚pdCBZ.cls:295` 鐨?`.SetLayerOffsetX (maxWidth - .GetLayerWidth()) \ 2`
-   鍙戞垚 `vb6_IntDiv(vb6_pdLayer_SetLayerOffsetX(...), 2);` 鈬?`vb6_IntDiv` 鐨勫疄鍙傛槸 void
-   鈬?cl C2095 + C2198锛圥D 4 鏉★級銆傜湡 VB6 閲?`SetLayerOffsetX` 鏄?**Sub**
-   锛坄pdLayer.cls:394`锛夛紝涓嶅彲鑳藉嚭鐜板湪琛ㄨ揪寮忎腑 鈬?姝ｇ‘鐨勮В鏋愭槸**瀹炲弬** = `(maxWidth - .GetLayerWidth()) \ 2`銆?   杩欐槸**瑙ｆ瀽灞?*鐨勫垁锛岃鍏堟妸 VB6銆孲ub 璋冪敤 + 鎷彿瀹炲弬 + 鍚庣紑杩愮畻绗︺€嶇殑姝т箟瑙勫垯閽夋鍐嶅姩銆?
+  `check_class_refcount_authority` / `check_variant_unbox` ⇒ **四条全绿**（纯扫源，内存可忽略）。
+* 形状门：改用 **CI 侧清单**对账（`965cb131` → `56e0b897` → `a5bfc9e9`）⇒ **0 行差异**。
+  **本机清单对账不作数**（那 4 行是机器环境差，见 §四之三）。
+* dev 回归 run `43182913760`（head `1e338b8a`）⇒ **恰好 1 红**（Emit manifest 形状门，其余全绿）。
+* emit 探针 run `43182944436`（probe 分支，含本刀）⇒ **绿**。
+
+### 七、顺手记下的另外两处（本刀**不**动，另开）
+
+1. **`Rnd -1` 被绑成中缀减法**：`pdRandomize.cls:117` 的 `Rnd -1` 发成 `(vb6_Rnd(1) - 1);`
+   —— 种子丢了、值也不对（VB6：`Rnd -1` = 用 Timer 重播种）。**不挡编译**（只有一条
+   warning 级形状），但语义是错的；账 §10.2 已记过「假修」那一族。
+2. **Sub 调用后缀运算符**：`pdCBZ.cls:295` 的 `.SetLayerOffsetX (maxWidth - .GetLayerWidth()) \ 2`
+   发成 `vb6_IntDiv(vb6_pdLayer_SetLayerOffsetX(...), 2);` ⇒ `vb6_IntDiv` 的实参是 void
+   ⇒ cl C2095 + C2198（PD 4 条）。真 VB6 里 `SetLayerOffsetX` 是 **Sub**
+   （`pdLayer.cls:394`），不可能出现在表达式中 ⇒ 正确的解析是**实参** = `(maxWidth - .GetLayerWidth()) \ 2`。
+   这是**解析层**的刀，要先把 VB6「Sub 调用 + 括号实参 + 后缀运算符」的歧义规则钉死再动。
+
 ---
 
-## 搂56.51 PD 鏁寸紪閭?81 鍒嗛挓鑺卞湪鍝?鈥斺€?鏍瑰洜鏄€屾瘡涓?TU 閮芥妸鍏ㄥ伐绋嬬殑澶撮噸瑙ｆ瀽涓€閬嶃€嶏紙O(N虏)锛?
-> 璧峰洜锛氱敤鎴?2026-11-12 鎻愰棶銆孭D 鍦ㄧ湡 VB6 閲屽嚑鍒嗛挓缂栧畬锛孋3 瑕?2 灏忔椂锛屾晥鐜囧樊璺濆お澶с€嶃€?> 鏈妭鎶?2 灏忔椂鎷嗗紑锛屽苟缁欏嚭鏍瑰洜涓庝袱鏉′慨娉曘€?*缁撹鍏堣**锛欳3 鑷繁鐨勮浆璇戝彧鑺?**18 绉?*锛?> 閭?71 鍒嗛挓鍏ㄦ槸 **MSVC 鍦ㄧ紪璇?C3 鐨勪骇鐗?*锛岃€岄偅 71 鍒嗛挓閲?**94% 鏄噸澶嶅姵鍔?*銆?
-### 涓€銆?1 鍒嗛挓鐨勫幓鍚戯紙run `43170196536` 瀹炴祴锛宧ead `8a396431`锛?
-閫愭楠ゅ閽燂紙`gh run view --json jobs`锛夛細
+## §56.51 PD 整编那 81 分钟花在哪 —— 根因是「每个 TU 都把全工程的头重解析一遍」（O(N²)）
 
-| 姝ラ | 澧欓挓 |
+> 起因：用户 2026-11-12 提问「PD 在真 VB6 里几分钟编完，C3 要 2 小时，效率差距太大」。
+> 本节把 2 小时拆开，并给出根因与两条修法。**结论先说**：C3 自己的转译只花 **18 秒**，
+> 那 71 分钟全是 **MSVC 在编译 C3 的产物**，而那 71 分钟里 **94% 是重复劳动**。
+
+### 一、81 分钟的去向（run `43170196536` 实测，head `8a396431`）
+
+逐步骤墙钟（`gh run view --json jobs`）：
+
+| 步骤 | 墙钟 |
 |---|---|
 | Set up / checkout / Sanity | ~0.2 min |
-| **Build C3.exe from source**锛坈make + ninja锛?28 涓?TU锛?| **2.2 min** |
-| **Full build (emit 鈫?cl 鈫?link, x86)** | **81.5 min** |
+| **Build C3.exe from source**（cmake + ninja，128 个 TU） | **2.2 min** |
+| **Full build (emit → cl → link, x86)** | **81.5 min** |
 | Classify diagnostics / Upload logs / Verdict | ~0.2 min |
 
-`Full build` 鍐呴儴鍐嶆媶锛坄pd_build.meta` + `pd_build.err` 鐨?`C3: TIMING` 琛岋級锛?
+`Full build` 内部再拆（`pd_build.meta` + `pd_build.err` 的 `C3: TIMING` 行）：
+
 ```
 C3: TIMING parse                    1016 ms
 C3: TIMING typelib+prepasses         506 ms
 C3: TIMING semantic                 5435 ms
 C3: TIMING crossmod+generics+marks 11040 ms
-C3: TIMING g:<姣忎釜妯″潡>                0-3 ms 脳 539
+C3: TIMING g:<每个模块>                0-3 ms × 539
 ```
 
-鈬?**C3 鑷繁锛堣浆璇?+ 鍙戠爜锛夊叏绋?鈮?18 绉?*锛沞mit 鎺㈤拡锛坮un `43177394467`锛夌嫭绔嬫祴寰?`EMIT_SECONDS=67` / `PEAK_WORKING_SET_MB=9452`銆?
-鈬?**81.5 min = C3 鐨?18 绉?+ MSVC 鐨?~71 鍒嗛挓**銆?
-鏃跺簭閲囨牱锛坄pd_build.mem.csv`锛屾瘡 2 绉掍竴琛岋級鎶婇偅涓€娈电敾寰楀緢娓呮锛?
-| 鏃跺埢 | C3 甯搁┗ | 杩涚▼鏍?| 绌洪棽鐗╃悊鍐呭瓨 | cl 杩涚▼鏁?|
+⇒ **C3 自己（转译 + 发码）全程 ≈ 18 秒**；emit 探针（run `43177394467`）独立测得
+`EMIT_SECONDS=67` / `PEAK_WORKING_SET_MB=9452`。
+
+⇒ **81.5 min = C3 的 18 秒 + MSVC 的 ~71 分钟**。
+
+时序采样（`pd_build.mem.csv`，每 2 秒一行）把那一段画得很清楚：
+
+| 时刻 | C3 常驻 | 进程树 | 空闲物理内存 | cl 进程数 |
 |---|---|---|---|---|
 | t=2 s | 507 MB | 516 MB | 13.1 GB | 1 |
 | t=121 s | **9450 MB** | 9803 MB | 4.1 GB | 6 |
 | t=600 s | 957 MB | 1362 MB | 12.3 GB | 5 |
-| t=1200 s 璧?| 16-400 MB | 200-500 MB | **13.5 GB锛堢ǔ锛?* | **5锛堟亽瀹氾級** |
+| t=1200 s 起 | 16-400 MB | 200-500 MB | **13.5 GB（稳）** | **5（恒定）** |
 
-鈬?t鈮?00 s 璧?emit 缁撴潫锛?*浣欎笅 4287 绉掔敱 cl 鐙崰**锛沜l 杩涚▼鏁版亽涓?5锛? /MP 鐨?4 璺?+ 鐖惰繘绋嬶級锛?**绌洪棽鍐呭瓨绋冲湪 13.5 GB 鈬?涓嶆槸鍐呭瓨棰狅紝鏄函 CPU/IO**銆?
-cl 璋冪敤褰㈡€侊紙`c3-error.log` 鐨?response file锛夛細**涓€娆¤皟鐢ㄣ€?23 涓?.c**锛?flags = `/Od /std:c11 /DUNICODE /D_UNICODE /utf-8 /W3 /Gy /MP /MT`锛?**鏃?C1083銆佹棤閲嶈瘯**锛堜笉鏄€屽弽澶嶉噸缂栥€嶉偅绉嶇梾锛夈€?
-### 浜屻€佹牴鍥狅細姣忎釜 TU 閮?include 浜嗗叏宸ョ▼ ~470 涓ā鍧楀ご
+⇒ t≈600 s 起 emit 结束，**余下 4287 秒由 cl 独占**；cl 进程数恒为 5（= /MP 的 4 路 + 父进程）；
+**空闲内存稳在 13.5 GB ⇒ 不是内存颠，是纯 CPU/IO**。
 
-浠?CI 宸ヤ欢鎶?`pdSelection.h` 鐪嬪畠鐨?include 娓呭崟锛坄#include "pd2DBrush.h"` 鈥?`#include "options_Metadata.h"`锛夛細
+cl 调用形态（`c3-error.log` 的 response file）：**一次调用、623 个 .c**，
+flags = `/Od /std:c11 /DUNICODE /D_UNICODE /utf-8 /W3 /Gy /MP /MT`；
+**无 C1083、无重试**（不是「反复重编」那种病）。
 
-* **470 涓ā鍧楀ご**锛屼竴涓笉钀斤紱
-* 鍏ㄥ伐绋?**539 浠芥ā鍧楀ご鍚堣 10.4 MB**锛?* 鈬?**姣忎釜 TU 閲嶈В鏋?10.4 MB 澶存枃鏈?+ 鎵撳紑 470 娆″ご鏂囦欢**锛?* 鈬?623 涓?TU 鍚堣锛?*6.5 GB 澶存枃鏈瑙ｆ瀽銆?9 涓囨澶存枃浠舵墦寮€**銆?
-鏈満鍗?TU 瀹炴祴锛堝悓涓€鎵?flags锛宍cl /Zs` 璇硶妫€鏌ワ紝鍙噺瑙ｆ瀽閲忥級锛?
-| 琚祴 | 澧欓挓 | 璇存槑 |
+### 二、根因：每个 TU 都 include 了全工程 ~470 个模块头
+
+从 CI 工件抽 `pdSelection.h` 看它的 include 清单（`#include "pd2DBrush.h"` … `#include "options_Metadata.h"`）：
+
+* **470 个模块头**，一个不落；
+* 全工程 **539 份模块头合计 10.4 MB**；
+* ⇒ **每个 TU 重解析 10.4 MB 头文本 + 打开 470 次头文件**；
+* ⇒ 623 个 TU 合计：**6.5 GB 头文本被解析、29 万次头文件打开**。
+
+本机单 TU 实测（同一批 flags，`cl /Zs` 语法检查，只量解析量）：
+
+| 被测 | 墙钟 | 说明 |
 |---|---|---|
-| `pdSelection.c`锛堝甫閭?470 涓?include锛?| **0.94 s** | 1 鏉?C 閿欒锛堢己 `Public_Constants.h`锛屾湰鏈烘病鎶藉埌閭ｄ唤锛?|
-| `pdSelection_slim.c`锛堝幓鎺夐偅 470 涓?include锛?| 0.06 s | 102 鏉￠敊璇紙绫诲瀷娌′簡锛屽彧閲忚В鏋愰噺锛?|
+| `pdSelection.c`（带那 470 个 include） | **0.94 s** | 1 条 C 错误（缺 `Public_Constants.h`，本机没抽到那份） |
+| `pdSelection_slim.c`（去掉那 470 个 include） | 0.06 s | 102 条错误（类型没了，只量解析量） |
 
-鈬?**鍗?TU 鐨?94% 鏃堕棿鑺卞湪銆岄噸澶嶈В鏋愬叏宸ョ▼鐨勫ご銆?*銆?鏈満鐑紦瀛樻妸杩欏潡鍑犱箮鎶瑰钩锛堟墦寮€ 470 涓枃浠?鈮?0.05 s锛夛紝CI 鐨勪复鏃剁洏 + Defender 姣忔鎵撳紑閮借鎵竴閬?鈬?閭ｈ竟鍚屾牱涓€浠朵簨瑕佽吹涓€涓暟閲忕骇銆?*杩欏氨鏄€孋3 姣?VB6 鎱€嶇殑鍏ㄩ儴鏉ユ簮銆?*
+⇒ **单 TU 的 94% 时间花在「重复解析全工程的头」**。
+本机热缓存把这块几乎抹平（打开 470 个文件 ≈ 0.05 s），CI 的临时盘 + Defender 每次打开都要扫一遍
+⇒ 那边同样一件事要贵一个数量级。**这就是「C3 比 VB6 慢」的全部来源。**
 
-### 涓夈€佷袱鏉′慨娉曪紙鎸変唬浠?椋庨櫓鎺掞級
+### 三、两条修法（按代价/风险排）
 
-1. **PCH锛堥缂栬瘧澶达級鈥斺€?鍙姩 driver锛屼笉鍔ㄥ彂鐮?鈬?褰㈢姸闂ㄩ浂褰卞搷**锛堟帹鑽愬厛鍋氳繖鏉★級
-   * 鍙戠爜鍏ㄩ儴钀界洏鍚庣敓鎴?`c3_pch.h`锛圧TL 澶?+ 鍏ㄩ儴妯″潡澶达級锛岀敤 `cl /Yc` 缂栨垚 `c3_pch.pch`锛?   * 鍐嶇敤 `cl /Yu"c3_pch.h" /Fp"c3_pch.pch" /FI"c3_pch.h"` 缂栭偅 623 涓?TU 鈥斺€?     鍚勬ā鍧?.h 鐨?include guard 宸插湪 PCH 閲屽畾涔?鈬?**涓嶅啀閲嶈В鏋?*锛?   * 鈿?**`/MP` 涓?`/Yc`/`/Yu` 浜掓枼**锛坄src/backend/msvc_driver.cpp:290` 閭ｆ潯娉ㄩ噴宸茬粡鍐欑潃
-     銆?MP 涓?/GL銆?Yc銆?Yu 涓嶅吋瀹?鏈」鐩湭浣跨敤)銆嶏級鈬?骞惰搴﹁鑷繁琛ワ細鎶?TU 鍒囨垚 N 浠斤紝
-     璧?N 涓?cl 杩涚▼锛堝悇鏈夊悇鐨?`/Fo` 鐩綍锛夛紝鏈€鍚庝竴娆?link 鏀跺彛锛?   * 棰勬湡锛歝l 閭?71 min 鈬?**5-10 min**锛孭D 鏁寸紪 81 min 鈬?**12-15 min**銆?2. **鐦﹁韩 include 娓呭崟锛堝彂鐮佷晶锛?* 鈥斺€?姣忎釜妯″潡 .h 鍙?include 瀹冪湡鐢ㄥ埌鐨勬ā鍧楀ご銆?   * 鏀剁泭鏇村ぇ锛堟瘡 TU 澶存枃鏈?10.4 MB 鈬?鍑犵櫨 KB锛夛紝鑰屼笖椤哄甫娌汇€屽彂鐮佹枃浠跺法澶с€嶏紱
-   * 浣?*鏀圭殑鏄彂鐮佸舰鐘?* 鈬?褰㈢姸闂?678 琛岃閲嶇櫥璁?鈬?灞炲彟涓€鍒€锛屼唬浠烽珮銆?
-### 鍥涖€佺粨璁猴紙鏍″噯銆孋3 姣?VB6 鎱€嶈繖涓娉曪級
+1. **PCH（预编译头）—— 只动 driver，不动发码 ⇒ 形状门零影响**（推荐先做这条）
+   * 发码全部落盘后生成 `c3_pch.h`（RTL 头 + 全部模块头），用 `cl /Yc` 编成 `c3_pch.pch`；
+   * 再用 `cl /Yu"c3_pch.h" /Fp"c3_pch.pch" /FI"c3_pch.h"` 编那 623 个 TU ——
+     各模块 .h 的 include guard 已在 PCH 里定义 ⇒ **不再重解析**；
+   * ⚠ **`/MP` 与 `/Yc`/`/Yu` 互斥**（`src/backend/msvc_driver.cpp:290` 那条注释已经写着
+     「/MP 与 /GL、/Yc、/Yu 不兼容(本项目未使用)」）⇒ 并行度要自己补：把 TU 切成 N 份，
+     起 N 个 cl 进程（各有各的 `/Fo` 目录），最后一次 link 收口；
+   * 预期：cl 那 71 min ⇒ **5-10 min**，PD 整编 81 min ⇒ **12-15 min**。
+2. **瘦身 include 清单（发码侧）** —— 每个模块 .h 只 include 它真用到的模块头。
+   * 收益更大（每 TU 头文本 10.4 MB ⇒ 几百 KB），而且顺带治「发码文件巨大」；
+   * 但**改的是发码形状** ⇒ 形状门 678 行要重登记 ⇒ 属另一刀，代价高。
 
-* 鐪?VB6 閭ｅ嚑鍒嗛挓缂栫殑鏄?*涓€浠?*浜嬶紙鍘熺敓缂栬瘧鍣ㄤ竴閬嶈繃锛夛紱C3 鐨勭绾挎槸**涓や欢**锛堣浆璇?+ 璁?MSVC
-  缂栧彂鐮佸嚭鏉ョ殑 C锛夈€?* **C3 鑷繁閭ｄ欢鍙姳 18 绉?*锛圥D 590 浠芥簮鐮侊級鈥斺€?姣?VB6 鐨勭紪璇戣繕蹇竴涓噺绾с€?* 2 灏忔椂閲?**71 鍒嗛挓鏄?MSVC 鍦ㄧ紪璇?C3 鐨勪骇鐗?*锛岃€岄偅 71 鍒嗛挓閲?~94% 鏄?*鍚屼竴鎵瑰ご瑙ｆ瀽浜?623 閬?*
-  鐨勯噸澶嶅姵鍔紙杩樻湁 29 涓囨澶存枃浠舵墦寮€锛夈€?* 鈬?銆孋3 鎱€嶇殑鐡堕**涓嶅湪杞瘧渚э紝鍦?C 宸ュ叿閾句晶**锛岃€屼笖鏄彲浠ュ垹鎺夌殑閲嶅鍔冲姩銆?  绗竴鍒€锛堝彧鍔?driver 鐨?PCH锛夊氨鑳芥妸 PD 鏁寸紪浠?~81 min 鍘嬪埌 ~15 min锛屼笖**褰㈢姸闂ㄩ浂褰卞搷**銆?
+### 四、结论（校准「C3 比 VB6 慢」这个说法）
+
+* 真 VB6 那几分钟编的是**一件**事（原生编译器一遍过）；C3 的管线是**两件**（转译 + 让 MSVC
+  编发码出来的 C）。
+* **C3 自己那件只花 18 秒**（PD 590 份源码）—— 比 VB6 的编译还快一个量级。
+* 2 小时里 **71 分钟是 MSVC 在编译 C3 的产物**，而那 71 分钟里 ~94% 是**同一批头解析了 623 遍**
+  的重复劳动（还有 29 万次头文件打开）。
+* ⇒ 「C3 慢」的瓶颈**不在转译侧，在 C 工具链侧**，而且是可以删掉的重复劳动。
+  第一刀（只动 driver 的 PCH）就能把 PD 整编从 ~81 min 压到 ~15 min，且**形状门零影响**。
 
 ---
 
@@ -7245,3 +7343,5442 @@ C3: MEM ast-release modules=539 cost=8840 ms ws=9451MB->0MB priv=9643MB->183MB
 - **不改任何发码字节**。释放只动内存, 不动产物。
 - **不放模块元数据** —— link 阶段还要用 (见 §二 的依据列)。
 - **不碰增量路径** (opt3)。
+
+## §56.56 PD 整编 0xC0000005 崩溃收口 + 修后错误面读数（2026-12-05）
+
+#### 一、现象与证据
+
+dev `b7fc656d`（第 405 格）上，PD x86 整编在**预编译后、发码前**直接崩：
+
+| run | 工作流 | 读数 |
+|---|---|---|
+| `47524225234` | full build | `BUILD_EXIT=-1073741819`（0xC0000005），2.1 s，`C_FILES=0` |
+| `47523420580` | emit probe | 同款崩溃（2.1 s，stderr 0 字节；该 workflow 无 verdict，网页显示 success） |
+| `47525233158` | crash trace（RelWithDebInfo + `C3_CRASH_TRACE=1`） | 栈落在 `Parser::parseLabelOrAssignmentOrCall`（`parser_stmt_assign.cpp:667`） |
+| `47525956053` | crash trace + 5 形最小语料 | W2/W3/W4 三形均崩、W1（`.Add -10`）与显式接收者不崩 |
+
+栈（截）：`parseLabelOrAssignmentOrCall` ← `parseStatement` ← `parseBlockUntil` ←
+`parseWithStmt` ← … ← `parseForStmt`。
+
+#### 二、根因
+
+`e383d95a`（§11.300 第三百二十刀）把 `WithMemberExpr` 也纳入了 110y 折叠的判据，但紧跟的
+Debug.Print 识别仍然无条件：
+
+```cpp
+auto& innerMa110y = static_cast<MemberAccessExpr&>(*inner.callee);   // ← WithMemberExpr 时是 UB
+if (innerMa110y.object && ...)                                      // ← 越界读，0xC0000005
+```
+
+`WithMemberExpr` 与 `MemberAccessExpr` 是**两个平级节点**（前者只有 `memberName`，没有
+`object`），不是继承关系。触发形状：With 块内「前导点成员 + 括号实参 + 二元后缀」——
+`With o: .P1 (2 + 3) \ 2` / `- 2` / `* 3` 都命中；`.Add -10` 走另一支，不崩。
+
+#### 三、修法与回归
+
+- 修（`abd7f306`）：Debug.Print 识别**只在 `callee->kind == MemberAccessExpr` 时做**；
+  With 块里的 `.Print` 是 With 成员、不是 Debug.Print，判 false 即可。折叠语义不变。
+- 夹具：`tests/b646_with_paren_binop`（`.Add (2 + 3) \ 2`，needles `B646-1=2` /
+  `B646-COUNT=1`），`tests/run_tests.ps1` 已登记 x64 + x86 两条。
+- 修后证据（`47526569463`）：PD emit 85.8 s 正常跑完；W1..W5 五形全 `EXIT=0`。
+- 形状门：新夹具 2 行由 CI 清单登记（`9ef065e3`，改写 0 / 新增 2，1198 行；
+  `check_manifest_coverage` K1..K3 本机复算绿）。
+  ⚠ 该登记提交带了 `[skip ci]`，所以 **CI 上尚未重跑形状门**；要确认就手动
+  `gh workflow run ci.yml --ref dev`。
+
+#### 四、修后错误面（run `47527086383`，head `af0aee2b`）
+
+`BUILD_EXIT=1`、`EXE_EXISTS=False`、`BUILD_SECONDS=198`，`c3-error.log` 17.1 MB。
+**149 个 error**（另有 51 787 个 warning；warning 不挡构建）：
+
+| 码 | 条数 | 备注 |
+|---|---|---|
+| C2198 | 43 | `too few arguments for call`，仍最大 |
+| C2036 | 33 | `'void *': unknown size` —— 相对 §56.38 读数**新增的桶** |
+| C2440 | 31 | 见下表 |
+| C2296 | 13 | 函数指针作左操作数（`'-'`）—— 新增桶 |
+| C2059 | 7 | 语法错 `')'`（dialog_AutosaveWarning 等） |
+| C2143 | 6 | 语法错 |
+| C2102 | 4 | |
+| C2106 | 4 | |
+| C2223 | 3 | |
+| C2113 | 2 | |
+| C2054 / C2197 / C2371 | 各 1 | |
+
+C2440 形状桶（31 = 下列之和）：
+
+| 形状 | 条数 |
+|---|---|
+| `void * → double` | 11 |
+| `void * → float` | 6 |
+| `BSTR → double` | 2 |
+| `double → BSTR` | 2 |
+| `float → void *` | 2 |
+| `int32_t → vb6_VARIANT` | 2 |
+| `double → void *` | 1 |
+| `int → vb6_VARIANT` | 1 |
+| `vb6_SafeArray1D * → vb6_VARIANT` | 1 |
+| `vb6_type_OUTLINETEXTMETRIC → BSTR` | 1 |
+| `vb6_type_RectF → BSTR` | 1 |
+| `vb6_VARIANT → int32_t` | 1 |
+
+⚠ 不可与 §56.38 的 39 条直接相减：那之后 dev 又推进了 1 416 个提交（第 383~405 格），
+错误面已换了一版；这里的「31」是**当前 HEAD 的绝对读数**。
+
+#### 五、口径提醒
+
+`pd_build.meta` 的 `C_FILES=0 / OBJ_FILES=0` 是**工件口径**：发码与 obj 落在
+`Temp\\C3C\\<session>`，不在 `.build/pd_full`，不代表没编译（`c3-error.log` 有 77k 行）。
+探针临时分支 `probe/crash-trace` 只用于取证，可删。
+
+## §56.57 C2198 族收口（43 → 0）
+
+**边界**：只修 C2198 及其直接级联；不碰 C2440/C2059 的其余形状。
+**口径**：PhotoDemon x86 全量构建（`pd_build_probe.yml`，probe head `f293ca3c` =
+dev `e0d0e25f` + 探针 workflow），`c3-error.log` 里 `error C2198` 计数。
+
+### 一、读数
+
+| 指标 | 改前（head `af0aee2b`） | 改后（head `f293ca3c`） |
+|---|---|---|
+| C2198 | 43 | **0** |
+| 全部 error | 149 | **72** |
+| cl/link 结果 | 无 exe | 无 exe（Verdict 红，构建本身跑到尾） |
+
+改后残差桶（`c3-error.log` 计数）：C2440 30、C2059 7、C2223 3、C2036 2，
+C2198 / C2039 均为 0。C2059 全部是 `syntax error: ')'`，集中在 `dialog_*`，
+是下一族的入口（先做小语料，别直接改）。
+
+### 二、43 条的逐族归因与修法
+
+| 族 | 条数 | 形状 | 修法（文件） |
+|---|---|---|---|
+| 跨窗体控件数组整体成员 | 29 | `FormMain.MnuRecentFileList.Count`、`toolpanel_Selections.tudSel.Count` | 内层外部控件臂无条件拼 `vb6_form_ctrl_X()`，而数组访问器原型是 `(int32_t)`。给每个控件数组铸 `vb6_form_ctrl_count_<Form>_<Ctrl>()`（`cgen_form_ctrl_registry.inc`），在**外层成员**拦截 `count` 改走它（`cgen_expr_member.cpp`） |
+| 非数组控件 MouseEnter/Leave 带 4 参 | 6 | `picPreview_MouseLeave(Button,Shift,x,y)` | 派发兜底只发 `extern void fn(); fn();`。改为按**真实形参表**发 extern 与零值实参（`cgen_form_wndproc_subclass.inc`） |
+| 窗体→标准模块 Optional 语句调用 | 1 | `Menus.UpdateAgainstCurrentTheme`（本模块另有同名零参过程） | 裸键 `lookupModule(member)` 命中本模块同名零参过程 ⇒ calleeParams 空 ⇒ 缺省值/`_has_` 全不补。语句调用先问模块限定二级键 `lookupQualifiedProc`（`cgen_call.cpp`） |
+| UserControl 内 Optional 零参值引用 | 1 | `If (... Or (Not CanIRaiseAnAcceleratorEvent))` | 裸引用的 `((void*)me)` 路径不补 Optional。`cgen_expr_ident_builtin.inc` 按形参表补缺省值与 `_has_` 尾标记 |
+| 接口槽 Optional `_has_` | 3 | `m_MRUList.BeforeListLoad Me, cancel`（`Optional ByRef Cancel`） | 槽函数指针类型带 `int _has_Cancel`、thunk 也转发，但调用点不补。`ivrefVtableCall` 按同一序补尾标记（`cgen_iface_vtbl.cpp`） |
+| Ptr 函数参与算术 | 2 | `(StrPtr - StrPtr) \ 2` | `vb6_StrPtr` 的 C 返回是 `void*`，裸发 `int32 - void*` 是 C2113，MSVC 恢复时把外层报成 C2198。算术站把 LongPtr 侧折 `(intptr_t)`（`cgen_expr_binary.cpp`） |
+| 控件默认成员折标量后再套对象包装 | 1 | `Abs(sltQuality)` → `vb6_ObjectScalarDouble((void*)(vb6_ComGetDoubleProp(...)))` | `Abs/Int/Fix` 的 §11.279 对象分支在读口已折成标量时仍套 `(void*)` ⇒ C2440 + 级联 C2198。标量 COM 读改走 `vb6_Abs/Int/Fix`（`cgen_expr_call_builtin_pre.inc`） |
+
+### 三、夹具（全部真编译 + 真跑，已登记 `tests/run_tests.ps1`）
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b647_xform_arr_count` | 跨窗体控件数组 `Count`（x64 + x86） | `B647-COUNT=3`（Load 后三枚） |
+| `b648_ctrl_mouseleave_params` | 非数组 4 参 MouseEnter/Leave 派发 | `B648-DONE` |
+| `b649_optional_has_flags` | 窗体→模块 Optional 无括号调用（含同名零参干扰） | `OPT=True` |
+| `b650_uc_optional_has` | `.ctl` 内零参 Optional 值引用 | `UC=False` |
+| `b651_iface_optional` | 接口槽 Optional `_has_` | `B651-DONE`（编译为主） |
+| `b652_strptr_arith` | `StrPtr` 参与 `\` | `B652-DONE`（编译为主） |
+| `b653_ctrl_default_abs` | 控件默认成员 + `Abs` | `B653-ABS=3.5` |
+
+本机 `-Category syntax` PASS=229 FAIL=0。
+
+### 四、发码清单
+
+`emit-manifest.expected.txt` 已按 CI 清单 bless（head `68471a2a`，`[skip ci]`）：
+新增 14 份输入（b647~b653 的 vbp/bas）、改写 23 份存量、退场 0、缺席 0。
+复算 `check_manifest_coverage` K1..K3 绿；env 档 107 份按既有口径不参与判定。
+改写全部落在本次五类形状（Count / 派发 / Optional / Ptr / Abs）的可解释范围内。
+
+### 五、顺带发现（未修，记账）
+
+- `Set <接口槽> = <接口形参>`（如 `Set m_List = x`，x As IOpt）会发
+  `&((vb6_cls_IOpt*)x)->__iv_IOpt` —— x 实际是 `vb6_ivref_IOpt*` ⇒ C2039。
+  b651 夹具为此把入参改成具体实现类。**今天 PD 里 C2039 计数为 0**（未触发），
+  但这是潜伏缺口；修法应让 `ifaceViewOfExpr` 认同接口形参（B06a 那条路）。
+- 探针 workflow 已加失败取证步：把 `pdString.c / dialog_ExportJP2.c /
+  pdMRUManager.c` 捞进 `photodemon-full-build-logs`，后续查发码不用再猜行号。
+
+### 六、提交与状态
+
+- `e4c057ee` 四条主路（Count / 派发 / Optional 两路）+ 5 夹具
+- `4eeee33b` 接口槽 `_has_` + b651
+- `e0d0e25f` Ptr 算术 + Abs 标量读 + b652/b653
+- `68471a2a` 发码清单登记（`[skip ci]`）
+- `51347519` / `20a8e478` 控件数组 Count 访问器改走权威出口
+  `ctrlArrayMetaMemberExpr`：`check_ctrl_array_members` 的 A1 哨兵禁止在权威文件外
+  手拼 `vb6_CtrlArr_GetCount(`；访问器体去掉说明性注释后与已登记文本**逐字一致**，
+  因此清单无需再改，PD 发码与 `e0d0e25f` 字节相同。本机该哨兵 PASS。
+- 双远端 dev 同点；`probe/photodemon-emit` 已同步 `dev` 并多一个诊断 workflow 提交。
+- 最终验证：CI run `47540219234`（head `20a8e478`）**23 个 job 全绿**
+  （含形状门/清单覆盖、syntax、vbp 六片、gui）。
+- 本机硬规则不变：不整工程跑 PhotoDemon；开建前空闲内存 > 8 GB。
+
+## §56.58 接口记账两缺口 + 跨模块 UDT 头（C2039 潜伏 / C2059 7 条）（2026-12-06）
+
+**边界**：只修上一节「顺带发现」记下的两块，不碰 C2440 的 30 条（下一族）。
+**口径**：本机 C3 + 真跑夹具；PD 读数沿用 `47542441070`（head `2af8bd2e`）的
+`dialog_AutosaveWarning.c` 全文与 `pd_build.codes.txt`。
+
+### 一、缺口①：`Set <接口槽> = <接口形参>`（C2039 潜伏）
+
+- 形状：`Set m_List = x`（`x As IOpt`）。`x` 的 C 类型已是 `vb6_ivref_IOpt*`，
+  但发码站把它当类实例取 `&(x)->__iv_IOpt` ⇒ `vb6_ivref_IOpt` 没有该成员 = C2039。
+- 修法：`cgen_setlet_set_rhs.inc` 覆写腿先问 `ifaceViewOfExpr(*node.value)`；
+  右值答出的接口名 == 槽的接口名 ⇒ 直接 `emitIvrefRefSet(target, clsOfSlot, value, false)`
+  （引用计数写入仍归唯一主人）。类实例那一档（`New` / 已知类变量）原样不动。
+- 顺带实测崩溃：`ivrefVtableCall` 的实参文本直接来自 `emitExpr`，不过普通调用
+  `cgen_expr_call_arg_emit.inc` 的 `isByRef` 取址档 ⇒ `int16_t` 值当 `int16_t*`
+  递给 thunk，`*Cancel` 写 = 0xC0000005（b651 真跑复现）。修法：该站按槽的真实形参表
+  给「标识符 / `me->字段` / `(*x)`」三形补 `&`；临时量/字面量维持原样（另册）。
+  同时把形参表解析提到函数头一次，Optional `_has_` 尾标记与取址共用同一份。
+
+### 二、缺口②：C2059 7 条（全在 `dialog_AutosaveWarning.c`）
+
+- 原文定位：第 7/9 行是 Fix 178 深拷贝助手的声明/定义；673/677/776/785/801 行是
+  `VB6_SA_AT(vb6_type_AutosaveXML, ...)`。该 TU 里 `vb6_type_AutosaveXML` **不可见**。
+- 根因（两层，缺一不可）：
+  1. `trimCrossModuleIncludes()` 只按 Variable/Constant/Enum/Class 的形态认引用，
+     看不见正文里的 `vb6_type_<X>`。`AutosaveXML` 声明在 `AutosaveEngine.bas`，
+     窗体的 .h 不暴露它（原型里只有 `vb6_SafeArray1D**`）⇒ 定义方 .h 被裁成
+     `void vb6_mod_..._init();` ⇒ 正文里类型不可见。
+  2. Fix 178 助手的插入点只认「紧邻的连续 include 行」，而 `.c` 里
+     `#include "vb6comserver.h"` 与跨模块 include 之间有一个空行，且裁头会留下
+     `void vb6_mod_<X>_init(void);` 夹在保留的 include 前面 ⇒ 助手仍落在 include 之前。
+- 修法：
+  - `cgen_base.cpp`：外部符号 kind 过滤加 `SymbolKind::UserDefinedType`；UDT 分支按
+    整个 token 认 `"vb6_type_" + bare` ⇒ 正文用到就保留定义方 .h。
+  - `cgen_base_generate_epilogue.inc`：插入点的 while 越过空行（`b >= eol`）与
+    裁头产物（`void vb6_mod_` 前缀）⇒ 助手落在**全部**顶部 include 之后。
+- 判据：新增 `scripts/check_udt_owner_include.ps1`（R1 kind/token 各 1 处且只住
+  `cgen_base.cpp`；R2 空行与 mod-init 跳过各 1 处且只住 epilogue）。
+  已接入 `tests/run_tests.ps1` 的 `Test-UdtOwnerInclude`（compile 静态片）。
+
+### 三、夹具（真编译 + 真跑）
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b651_iface_optional`（扩） | `AttachIface(ByVal x As IOpt)` → `Set m_List = x`；接口槽 ByRef 实参 | `B651-RUN=True` |
+| `b654_udtarr_formcopy`（新，x64 + x86） | `Type` 在 .bas、窗体持其数组、`ByRef dstArray() As UDT` 拷出、元素成员读写 | `B654-NAME=f`、`B654-DONE` |
+
+本机读数：b654 `BUILD_EXIT=0` / 运行输出 `B654-NAME=f` + `B654-DONE`；
+b651 `BUILD_EXIT=0` / `B651-RUN=True`；`-Category syntax` PASS=229 FAIL=0；
+`check_iface_view_authority` / `check_udt_owner_include` 均 PASS。
+
+### 四、提交与状态
+
+- `887b7692` 本轮代码 + 夹具 + 判据（已双推 origin/github dev）。
+- 待办：CI 出新 `emit-manifest` 后与本轮形状差对账（跨模块 UDT 的 TU 会多一行
+  `#include`；Fix 178 助手的行号会下移），经用户确认后 bless。
+- 下一族：**C2440 30 条 / 13 TU**。已从 `pd_build.codes.txt` 分桶：
+  控件数组元素默认成员折标量（`void*→float/double` 9 条 +
+  `pdCommandBar` 的 `void*≠double` 3 条）、`BSTR→double` 2（`pdPalette` 600/730）、
+  `UDT→BSTR` 2（`Fonts.c` 1095 / `PDMath.c` 639）、`SafeArray1D*→VARIANT` 1
+  （`pdSpriteSheet` 371）、`int↔VARIANT` 2（`cFileDialogVista` 1256/1261）。
+  先做最小语料，别直接改 PD。
+## §56.59 C2440 桶 A/B/C 收口（跨窗体控件数组默认成员 / 字符串除法 / LenB 整枚 UDT）（2026-12-06）
+
+**边界**：先收 `pd_build.codes.txt` 里能确定根因的三桶；`pdSpriteSheet` 371
+（`SafeArray1D*→VARIANT`）与 `cFileDialogVista` 1256/1261（`int↔VARIANT`）留待
+新 CI 读数复核 —— 本机单文件发码已看到 `pdSpriteSheet` 那条是
+`VB6_SA_AT(vb6_VARIANT, ...)`，可能是旧读数（该日志早于 `887b7692`）。
+
+### 一、桶 A：跨窗体 / Me 控件数组元素的默认成员
+
+- 形状：`toolpanel_Selections.tudSel(i)`（`pdSelection.cls`，UC `pdSpinner` 的
+  `VB_UserMemId = 0` 默认成员）。内层 member 访问先拼成零参访问器
+  `vb6_form_ctrl_<F>_<C>()`，外层 `IndexOrCall` 再补下标 ⇒ 整个表达式仍是 `void*`。
+  读 → `void*→float/double`；写 → `double→void*`（`pdSelection.c` 8 条）；
+  `pdCommandBar.c` 的 `void*≠double` 同根。
+- 修法（不新增发码面，保持 `check_uc_default_member.ps1` 的“唯一出口”计数）：
+  - `ctrlDefaultPropOf` 仍是唯一判定出口；新增可选的 `ctrlDefaultScopeForm_`
+    临时候选作用域（显式窗体限定优先），并抽出 `ctrlDefaultPropForSpec` 共用
+    `findUcDefaultMember` / `ucDefaultReadPlan` 那一段。
+  - 读腿并入 `cgen_expr_call.cpp` 原有的控件数组分支：裸名 `arr(i)` 与
+    `Form.Ctrl(i)` / `Me.Ctrl(i)` 共用同一个 `ctrlDefaultReadExpr` 调用。
+  - 写腿并入 `cgen_assign_stmt_special.inc` 原有 Fix 110b 分支：内建默认属性走
+    `getControlPropWriteFn`，UC 默认成员走同一个 `emitUcDefaultPropLet`。
+  - 对象上下文不变：`Set` 右值（`cgen_setlet.cpp`）、`With` 目标（`cgen_with.cpp`）
+    对跨窗体控件数组元素也置 `suppressDefaultProp_`；成员链
+    （`Form.Ctrl(i).Value` / `.IsValid(...)`）用 `inMemberObjectEmit_` 挡在读腿外，
+    仍是裸访问器。
+
+### 二、桶 B：`/` 的 String 操作数
+
+- 形状：`CLng(CStr(g) / 39.0625)`（`pdPalette.bas` 两张调色板初始化）。
+  旧发码 `vb6_Num_Div((double)(vb6_CStrLong(g)), ...)` ⇒ `BSTR→double` C2440。
+- 修法：`cgen_expr_binary.cpp` 的 Div 分支对静态类型为 `String` 的操作数套
+  `vb6_NumVal(...)`（VB6 严格数值解析）；Variant 仍走 `toDoubleIfVariant`。
+
+### 三、桶 C：`LenB(<整枚 UDT>)`
+
+- 形状：`LenB(dstOutlineMetrics)` / `LenB(srcRectF1)`，实参是 **ByRef UDT 形参**，
+  发码文本为 `(*x)`。`cgen_expr_call_conv_varargs_lenb.inc` 的精确名/字段基名匹配
+  都落空，落进 `vb6_LenB` 的 `_Generic` 宏 ⇒ struct→BSTR C2440。
+- 修法：在该文件里用 `inferUdtTypeOfExpr` 认整枚 UDT，发
+  `(int32_t)sizeof(vb6_type_X)`；标量/字符串字段它答空，不抢 `LenB(String)` 的
+  字节长度语义。
+
+### 四、夹具与读数
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b655_xform_ucarr_default`（新，x64+x86） | 标准模块内 `XArrForm.ud(i)` 读 / 写 / `<>`；`ud` 是 UC 控件数组 | `B655-COUNT=2`、`B655-SUM=6.5`、`B655-CMP=ok`、`B655-DONE` |
+| `b656_lenb_div_string`（新，x64+x86） | `CStr(g) / 39.0625`；`LenB(ByRef r As RECTF)` | `B656-DIV=3`、`B656-LENB=16`、`B656-DONE` |
+
+本机读数：两夹具 x64/x86 均 `EXIT=0` 且运行断言全中；`-Category syntax`
+PASS=229 FAIL=0；`scripts/check_uc_default_member.ps1` PASS（读/写出口计数仍为
+2/2、`foldCA.isUcDefault` 仍 1 处）。
+
+### 五、提交与待办
+
+- `4a5b6a68` 本轮代码 + 夹具（已双推 origin/github dev）。
+- `emit-manifest`：本轮新增 b655/b656 两份语料、且桶 A 会改它们（及 PD 夹具若
+  有跨窗体控件数组）的发码形状；**仍未 bless**，等用户确认后
+  `scripts/rebless_emit_manifest.ps1 -Bless` 或 CI `[bless-emit]`。
+- 下一刀：拿 4a5b6a68 的新 CI 读数复核剩余 C2440（`pdSpriteSheet` 371、
+  `cFileDialogVista` 1256/1261），已消的归档，未消的继续分桶；别在本机整编 PD。
+
+## §56.60 C2440 桶 D/E/F/G 收口（PD C2440 归零）（2026-12-06）
+
+**结论**：PD x86 全量构建（run `47557980080`，commit `04ecb44a`）里 **C2440 = 0**。
+上轮 4 条（cFileDialogVista 1256/1261、FormMetadata 2568/2735）全部消；本轮新增
+的 FormCustomFilter 1209/1213 也在同一轮清掉。构建仍失败，但只剩 27 条别的族
+（C2296×13 / C2106×4 / C2102×4 / C2223×3 / C2036×2 / C2197×1），不在本刀范围。
+
+### 一、桶 D：UDT 的变体数组字段作 UBound/LBound 首参
+
+- 形状：`UBound(m_ImageCache(i).imgSpriteSheets)`。字段 C 声明是
+  `vb6_SafeArray1D*`（元素档 Variant），旧类型推断把「字段档 = Variant」原样交回，
+  UBound 站再套 `vb6_VariantToSafeArray1DStrict(vb6_SafeArray1D*)`（形参 `vb6_VARIANT`
+  按值）⇒ C2440（`pdSpriteSheet.c` 371）。
+- 修法：`isDefinitelyVariantExpr` 的 UDT 字段档把 `isArray` 输出位一并交回；
+  `arg_variant` 的数组包装臂加 `!argIsVariantArr`（数组本体的 C 值已是
+  `SafeArray1D*`，永不再套 Strict 提取）。`ctrlDefaultPropOf` 调用面未动。
+
+### 二、桶 E：晚绑定读参与算术后的实参
+
+- 形状：`_pa.SetLong(..., m_IDtoKey.Count + 100)` 一类。两处独立误判：
+  1. 聚合提升臂把「`inferExprType` 答 Variant」当成「C 值就是一只槽」，写出
+     `vb6_VARIANT _asN = (<int>)` ⇒ `initializing` C2440
+     （cFileDialogVista 1256/1261、FormMetadata 2568/2735）。
+  2. ParamArray 打包的 BSTR 判定是**文本含 `L"`**，`vb6_ComGetIntProp(o, L"Count")`
+     因此被当成 BSTR ⇒ `PA_SetBSTR(<int>)`（cFileDialogVista 958 行）。
+- 修法：聚合臂收紧为 `isVariantSlot(argVal, ast)`（只有 C 值本身是槽才提升）；
+  打包器加形状门：非 `&` 的二元表达式永不产 BSTR。
+
+### 三、桶 F：控件数组元素的默认成员档位
+
+- 形状：`TextSupport.CDblCustom(tudF(i))`（pdSpinner 的 `VB_UserMemId=0` 默认成员
+  `Value` 是 Double）。读发码交 double，实参站按通用控件默认 `Text ⇒ String`
+  直通 ⇒ BSTR 形参收裸 double（FormCustomFilter 1209/1213）。
+- 修法：`inferExprType` 的 `IndexOrCall` 分支对控件数组元素改问
+  `ctrlDefaultPropForSpec` 的规格档（枚举/数值档返回该档；String/Variant/Unknown
+  保持原判）。**不走 `ctrlDefaultPropOf`** —— 判据 A7 钉着它的调用面
+  （`check_ctrl_prop_type_authority.ps1` 保持 PASS）。
+
+### 四、桶 G：枚举型 UDT 成员作 Select 主语
+
+- 形状：`Select Case srcMetadata.DB_DataTypeStrict`（`As <工程枚举>`）。语义层把
+  未知 typeRef 折成 Variant 并留存 `typeRefName`，C 字段却是 `int32_t`；
+  `inferUdtFieldVb6Type` 原样答 Variant ⇒ 主语整枚槽承载
+  `vb6_VARIANT _vb6_select_N = <int32_t>`（FormMetadata 2568/2735）。
+- 修法：`inferUdtFieldVb6Type` 对 `Variant + typeRefName` 查符号，命中
+  `SymbolKind::EnumType` 时答 Long（与 `cgen_util_comwrite` 的枚举形参同判据）。
+
+### 五、夹具（x64 + x86，均已本机跑通）
+
+| 夹具 | 钉的形状 | 断言 |
+|---|---|---|
+| `b657_ubound_udt_varr`（CodegenNote） | UDT 变体数组字段作 UBound 首参 | 发码含 `vb6_UBound(h.Items, 1)`，不含 `VariantToSafeArray1DStrict(h.Items` |
+| `b658_paramarray_latebind` | `d.Count + 100` 作 ByVal Variant / ParamArray 实参 | `B658-V=101`、`B658-P=101`、`B658-DONE` |
+| `b659_ctrlarr_uc_bstr` | 同窗体 UC 控件数组元素作 ByVal String 实参 | `B659-S=2.5`、`B659-DONE` |
+| `b660_enum_udt_select` | 枚举型 UDT 成员作 Select Case 主语 | `B660-PICK=B`、`B660-DONE` |
+
+本机读数：`-Category syntax` PASS=229 FAIL=0；上表四夹具 x64/x86 全中；
+`check_uc_default_member` / `check_ctrl_prop_type_authority` / `check_variant_unbox` /
+`check_select_carrier_authority` / `check_byref_element_address_authority` 等全 PASS。
+
+### 六、CI 读数轨迹（PD x86 全量）
+
+| run | commit | C2440 | 说明 |
+|---|---|---|---|
+| 47549620869 | `4a5b6a68` | 16 / 9 TU | 桶 A/B/C 后 |
+| 47553207452 | `ee7a548c` | 6 / 3 TU | 桶 D + A 续后；cFileDialogVista/FormCustomFilter/FormMetadata 剩余 |
+| 47555946774 | `8b77ea95` | 4 / 2 TU | 桶 E 后；FormCustomFilter + FormMetadata 剩余 |
+| 47557980080 | `04ecb44a` | **0** | 桶 F/G 后 |
+
+### 七、提交与待办
+
+- `887b7692` / `a8bec5cf`：记账两缺口（上轮）。
+- `ee7a548c`：桶 D + A 续（LongPtr 比较 / ComCall 解包 / ByRef 标量晚绑定）。
+- `8b77ea95`：桶 E（聚合提升 / ParamArray BSTR 形状门）。
+- `6e302f62`：桶 F（控件数组默认成员档位）。
+- `04ecb44a`：桶 G（枚举 UDT 成员 → Long）。全部已双推 origin/github dev。
+- `emit-manifest`：b655/b656/b657/b658/b659/b660 均未 bless，**等用户确认**后跑
+  `scripts/rebless_emit_manifest.ps1 -Bless` 或 CI `[bless-emit]`。
+- 下一刀：非 C2440 的 27 条（C2296 的控件默认成员作算术左值、C2106 的左值站、
+  C2102 的取址站、C2223 的 UDT 成员、C2036 的 void* sizeof、C2197 的调用元数），
+  按同样「小语料 → 修 → 夹具 → 本机 syntax → CI」推进。
+
+## §56.61 dev GA 转绿：b250 形状针回修 + emit-manifest 重登记（2026-12-05）
+
+### 一、红灯归因（run 47557959490 / 47563907100）
+
+三个红 job 收成两条根因：
+
+1. `Emit manifest (shape oracle)` 与 `[STATIC] manifest_coverage`：b654–b660 共 15 份新语料
+   未登记；桶 D–G 使 15 份存量 hermetic 语料发码形状变化（预期修复，逐项归因见 §56.60）。
+2. `Tests (vbp #3)`：`[EMITC-SHAPE] b250_vararg_guard_shape` 丢针 —— 桶 E 的
+   `isVariantSlot` 收紧把 ByRef 聚合体 `(&(vb6_VARIANT){...})` 也挡掉了（C 值是整枚槽的地址，
+   不是标量）。聚合体形态放行；算术/比较实参仍不提升，C2440 的收紧不动。
+   本机复核 b250 的 7 条 needle / 2 条 absent 全中。
+
+### 二、重登记
+
+- 空提交不触发 push 路径过滤（`ci.yml` 的 `paths` 白名单），改为在
+  `emit-manifest.expected.txt` 末尾加一条注脚作为触发载体。
+- run 47566017463（push，`8257f188`）`bless-emit=true`，CI 回推
+  `d6ec68a7 登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]`。
+- 读数：期望 1212 / 实得 1227 行 / 相同 1114 / 发码变了 21（硬判 15 / env 6）/
+  仅编码差 77 / 缺席 0 / 多出 15。
+- 验证：run 47566395927（workflow_dispatch，`d6ec68a7`）**全绿**（22 个 job success）。
+
+### 三、提交
+
+- `b776fb49` 保留 ByRef Variant 聚合体的提升臂（b250 形状针回归）。
+- `0cc4e741` / `8257f188` 登记触发（前者空提交未命中路径过滤，未起 run）。
+- `d6ec68a7` CI 回推的期望清单；本地与 gitcode 已同步。
+
+## §56.62 C2296 桶归零：裸标识符 + 负数首参的语句级无括号调用（2026-12-05）
+
+### 一、根因
+
+PD x86 全量构建的 13 处 C2296 / 11 TU 全是同一形：
+
+```vb
+UpdateHoveredIndex -100, -100, True      ' 同类私有方法 / 同模块 Sub
+ScrollStripByWheel -1 * scrollAmount, x, y
+```
+
+语句级负数首参折叠（`negFirstArgCollapse`）原先只认 `MemberAccessExpr` / `WithMemberExpr`，
+裸标识符 (`IdentifierExpr`) 落空 ⇒ 整句被绑成 `(fn - 100)(...)`，函数指针减整数 ⇒ C2296。
+语句级没有"减法语句"，裸标识符后跟 `-` 只能是该调用的负数首参。
+
+### 二、修法与夹具
+
+- `parser_stmt_assign.cpp` 的折叠判据补上 `IdentifierExpr`；赋值右侧的真减法不经过该路径。
+- 新夹具 `tests/b661_bare_neg_first_arg/`（`ModBareNeg.bas` + `BareObj.cls`），
+  `Test-CodegenNote "bare_neg_first_arg"` 正面钉 5 条调用形状、反面钉 4 条"函数指针减整数"。
+
+### 三、读数
+
+- 本机 `-Category syntax`：PASS=230 FAIL=0（新增 1 例）。
+- `check_g4_neg_first_arg.ps1`：PASS。
+- PD x86 全量构建 run 47568813828（probe/pd-ae99dad9）：**C2296 = 0**；
+  剩余 C2106×4 / C2102×4 / C2223×3 / C2036×2 / C2197×1（共 14 条，原 27）。
+- 主 GA run 47568611952：仅 manifest + compile #1 红；存量发码变化 0，新增 1 行。
+- 登记 `ef5aaeb7`；验证 run 47570477292（workflow_dispatch）**全绿**（22/22）。
+
+### 四、提交
+
+- `ae99dad9` 解析器修复 + b661 夹具。
+- `74806062` / `ef5aaeb7` 登记触发与 CI 回推的期望清单。
+- 下一刀：C2106×4（`pd8bf.c` 2、`UserControls.c` 2，左值站）。
+
+## §56.63 C2106/C2102 桶归零：定长串深拷贝 / 晚绑定属性写 / 父窗体取址（2026-12-06）
+
+### 一、归因（以 probe 工件里的真实发码为准）
+
+probe 分支上的诊断 run 47576617744 把 5 份 TU 的 `.c` 全留了下来，错误点逐字确认：
+
+- **C2106 ×2 / pd8bf.c(12,15)**：`vb6_udtcpy_PIProperty` 对 `VendorId As String * 4`、
+  `propertyKey As String * 4` 发成
+  `d->X = SysAllocString(s->X)` —— 结构体里它们是内联 `char[4]`，不可赋值。
+  根因：定长串长度只记在**声明模块**的发码映射 `udtFixedStrFieldLen_` 里；使用方模块
+  （pd8bf.c）的 UDT 深拷贝只能看到符号表里的 `String`，落回 BSTR 分支。
+- **C2106 ×2 / UserControls.c(1079,1085)**：`cmdFlyoutLock(i).Value = False`（Variant 数组
+  元素的晚绑定属性写）发成
+  `vb6_VariantFromComResult(vb6_ComGetProp(...)) = vb6_VariantBool(0)` —— 赋值左值是函数调用。
+  根因：`tryRewriteCOMLvalue` 的 Pattern F 只认以 `vb6_ComGetXxxProp(` **开头**的目标；
+  `vb6_VariantFromComResult(<那个读>)` 这层 VARIANT 盒把它挡在外面。
+- **C2102 ×4**（pdCommandBar 678/838、pdCommandBarMini 407、pdMetadataExport 378）：
+  四处都是把 `UserControl.Parent` 传给 `ByRef ... As Form` 形参
+  （PromptNewPreset / SaveWindowLocation / ShowMetadataDialog），发出
+  `&vb6_UC_ParentObject()`。根因：`fixupUserControlParentChain` 把占位符
+  `vb6_UserControl_Parent` 文本替换成函数调用 `vb6_UC_ParentObject()`，但这次替换发生在
+  `&` 后面 ⇒ `&<右值>`。
+
+### 二、修法与夹具
+
+- `UdtMemberInfo` 新增 `isFixedString`（语义层只对**标量**定长串置位，随符号表跨模块复制）；
+  - `udtHasOwnedMembersR`：定长串没有所有权，不再当 `String` 计；
+  - `emitUdtCopyBlock`：定长串成员一律 `memcpy(d->X, s->X, sizeof(d->X))`。
+- `tryRewriteCOMLvalue`：先剥掉 `vb6_VariantFromComResult(...)` 盒，再走 Pattern F →
+  `vb6_ComSetProp(..., L"Value", ...)`。
+- `fixupUserControlParentChain`：替换点紧跟 `&`（或 `&(`）时，改用复合字面量
+  `&((void*){vb6_UC_ParentObject()})`，保住左值。
+- 新夹具：
+  - `tests/b662_udt_fixedstr_cross/`（TypesMod.bas + UseObj.cls + ModMain.bas）：
+    跨模块 UDT 定长串 + 一个 `As String` 成员触发深拷贝；正面钉两条 `memcpy`，反面钉
+    `SysAllocString(s->Key/Value)`。
+  - `tests/b663_uc_parent_byref/`（ParentSink.bas + ParentUc.ctl）：
+    `TakeParent UserControl.Parent`；正面钉 `&((void*){vb6_UC_ParentObject()})`，
+    反面钉 `&vb6_UC_ParentObject()`。
+
+### 三、读数
+
+- 本机 `-Category syntax`：PASS=232 FAIL=0（新增 2 例 CodegenNote）。
+- PD x86 全量构建 run 47580923980（probe/pd-c2102-31a7db7c，含本刀）：
+  **C2106 = 0、C2102 = 0、C2296 = 0**；剩余 C2223×3 / C2036×2 / C2197×1（共 6 条，原 14）。
+- 首轮主 GA run 47579115183：Emit manifest 红（存量 78 行随定长串深拷贝改形 + 新增 3 行），
+  compile #1 仅 `manifest_coverage` 红，其余 20 个 job 绿。
+- 登记 `248f8b2c`（`[bless-emit]`）→ CI 回推 `0c56bb92`；验证 run 47580846020
+  （workflow_dispatch）**全绿**。
+
+### 四、提交
+
+- `eac6d8dc` 三处 cgen 修复 + b662/b663 夹具与两条判据。
+- `248f8b2c` / `0c56bb92` 形状门登记（新增 3 行 + 78 行改形）。
+- 下一刀：C2223×3（`PDImages.c` 364/444/457）、C2036×2（`pdNavigator.c` 719/726）、
+  C2197×1（`pdSelection.c` 787）。
+
+## §56.64 C2223/C2036/C2197 桶归零：类数组字段取址 / UC 子控件带参方法 / 链式同类调用（2026-12-06）
+
+### 一、归因（以 probe 工件里的真实发码为准）
+
+- **C2223 ×3（PDImages.c 364/444/457）**：`VB6_SA_AT(void*, m_PDImages, i)->imageID = …`。
+  根因在 `cgen_expr_member_voidptr_com.inc` 的「内层调用返回类实例」档（Fix 015）：
+  `arr(i).Field` 的接收者是类数组元素，元素槽 C 类型是 `void*`，但该档把 `obj` 原样拼
+  `->`，缺类指针 cast。类名推断本身没问题（`resolveArrayClassElemType` 已写入
+  `arrayClassElemTypes_`），缺口只在字段读这一站的取址。
+- **C2036 ×2 / C4047 ×2（pdNavigator.c 719/726）**：
+  `totalTime + vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_navInner, L"GetFrameTimeInMS"), NULL, args, 1)`。
+  根因：`axSlotObj && positional` 档把**带参方法**当成「取属性 + 默认成员下标」，交回 `void*`；
+  `navInner` 是工程内 UserControl 子控件（.ctl 宿主，只登记在 `knownFormControlTypeNames_`，
+  不在 `knownUserControlCtrlVars_`），`axMemberIsMethod237` 答不出。
+- **C2197 ×1（pdSelection.c 787）**：
+  `vb6_pdSelection_LockIn((void*)me, (void*)vb6_PDImages_GetActiveImage()->MainSelection)`。
+  P6.6 同类方法自动补 me 与链式接收者重复。
+
+### 二、修法与夹具
+
+- `cgen_expr_member_voidptr_com.inc`：新增 `fieldRecv015` —— 节点对象是
+  `IndexOrCallExpr` 且基名在 `arrayClassElemTypes_` 时，字段读接收者改写为
+  `((vb6_cls_<Cls>*)<obj>)`；方法调用仍递 `void*` 原文。
+- `cgen_expr_call_com_bind.inc`：`axMemberIsMethod237` 增补工程内 UC 子控件判定 ——
+  `vb6_hwnd_<ctl>` → `knownUserControlCtrlVars_` 或
+  `knownFormControlTypeNames_` + `findUserControlSpec`，类的方法形参表**非空**时按方法走
+  通用 `vb6_ComCall`；零参集合同名成员保持原通路。
+- `cgen_call.cpp`：P6.6 自动补 me 增加 `pendingChainObj_.empty()` 闸（链式调用接收者已由
+  `pendingChainObj_` 承担，再补 me 会多发实参）。
+- 新夹具：`tests/b664_clsarr_field/`、`tests/b665_uc_child_method/`、
+  `tests/b666_chain_sameclass_call/` + 三条 CodegenNote 正/反判据。
+
+### 三、读数
+
+- 本机 `-Category syntax`：PASS=235 FAIL=0（新增 3 例 CodegenNote）。
+- PD x86 全量构建 run 47596310336（probe/pd-c2223-7e9d821f，head 7e9d821f）：
+  **C 编译错误 = 0**（C2223 / C2036 / C2197 全归零）。日志里唯一一条 error 是链接期
+  `LNK1104: cannot open file 'lcms2.lib'` —— 探针环境缺三方静态库；此前一直止步编译，
+  本轮是第一次走到链接，与 C3 发码无关。
+- 首轮主 GA run 47596205895：仅 `compile #1` 的 `manifest_coverage` 红（存量 2 行改形 +
+  新增 2 行），其余 22 个 job 绿。
+- 登记 `c2402a0f`（`[bless-emit]`）；验证 run 47598465582（workflow_dispatch，head
+  `c2402a0f`）**全绿（23/23）**。
+
+### 四、提交
+
+- `7e9d821f` 三处 cgen 修复 + b664/b665/b666 夹具与三条判据。
+- `b407654e` / `c2402a0f` 形状门登记（新增 2 行 + 2 行改形）。
+- 下一刀：PD x86 的 C 编译错误已归零；后续只剩链接期三方库（`lcms2.lib` 等）与运行期验证。
+
+
+
+
+
+
+## §56.65 PD 启动期四类缺口收口：崩溃 → #5 → 空指针读 → 出窗口（2026-12-07）
+
+### 一、探针装置的两步升级
+
+- err 追踪改打 **RVA**（`addr - GetModuleHandleW(NULL)`）：ASLR 下 base 每次都不同（实测
+  0x180000 / 0x200000 / 0x350000 / 0x3F0000 四次），上一轮的 `base=猜测` 作废。改成 RVA 后
+  一次就与 `PhotoDemon.map`（VA − 0x400000）对齐。
+- 冒烟作业补 **App/ 插件目录**：PD 自检要 `PhotoDemon.exe` 旁的 `/App`（lcms2 / liblz4 / libzstd /
+  PDHelper_win32 …），语料树里只有 VB 源码。作业里下载官方 `PhotoDemon-2025.12.zip` 铺到
+  `.build/pd_full/App`；此前 `WINDOW_COUNT=7 + 「essential libraries missing」对话框` 就是缺它。
+
+### 二、四类缺口（按发现顺序）
+
+1. **启动期 0xC0000005（类字段数组当标量装箱）** —— `796d2452`。
+   `pdDIB.m_SuspensionBuffer`（Private …() As Byte）作 `VBHacks.IsArrayInitialized` 实参时，
+   Fix 113j 按 `inferExprType` 答 Long ⇒ `.lVal=(int32_t)(me->m_SuspensionBuffer)`，x86 上
+   parray 槽就是被截断的字段指针。补 `classFieldArrayArgElem`（判据走 `resolveMemberArrayDecl`），
+   夹具 `b675_clsfield_arr_variant`。
+2. **RTL 回归（占位描述符被当已分配）** —— `da4be29c`。
+   `c6f80d65` 的占位描述符让四枚 Variant 数组存取口 `r(0)` 静默答 Empty，真机是 9；补
+   `cDims==0` 判据。
+3. **#5 Invalid procedure call（中间省略实参没补缺省）** —— `142477ed`。
+   栈：`vb6_InStrRev+0x5B ← pdXML_WriteBlankLine+0x57 ← CreateNewPreferencesFile+0x97`。
+   `InStrRev(s, tag, , vbBinaryCompare)` 的 Start 省略后被发成 `0`，RTL 按 `start<1` 抛 5。
+   缺省表 `kOD_InStrRev` 一直有 `"-1"`，但只对 `Replace` 与 `(BSTR)0` 两族生效；补通用补档
+   （只动仍停在 0/0L/NULL 占位的档）。夹具 `b676_omitted_middle_arg`。
+   ⚠ 后续收窄：InputBox 中间省略的 Title 必须保持 `0L`（NULL = 用 App 标题），形状证人
+   `b175_notab_str_arg_shape` 钉这一格 —— 所以通用补档**只补数值字面量缺省**（`ac3a51ff`）。
+4. **启动期 0xC0000005（数组实参裸当 Variant 指针）** —— `77dddadd`。
+   栈（RVA）：`vb6_di_GetMem4 ← lw_GetMem4 ← VBHacks_IsArrayInitialized+0x61 ←
+   Strings_UTF8FromStrPtr+0x1C8 ← pdFSO_FileSaveAsText+0x11B ← Files_FileSaveAsText+0x50 ←
+   pdXML_WriteXMLToFile+0x1CE ← CreateNewPreferencesFile+0x1A82`。
+   `pdFSO.FileSaveAsText` 的 `Dim fileBytes() As Byte` → `UTF8FromStrPtr(ByRef dstUtf8() As Byte)`
+   → `VBHacks.IsArrayInitialized(dstUtf8)`（`ByRef arr As Variant`）发成裸 `&dstUtf8`
+   （C 形 `vb6_SafeArray1D**`），被调方按 VARIANT 解 offset 8 读到相邻栈槽 0 ⇒ `GetMem4(0)`。
+   Fix 113j 只认 `&( … )` 一形；补 `&名字` 一形（过程形参用 `(*p)` + 回写槽 `p`，局部/模块
+   数组用名字 + `&名字`）。夹具 `b677_variant_arr_param_arg`，读数与真机 VB6 **逐字相同**
+   （`EMPTYARR:9` / `ARR:n/0`，三档 × 未分配/已分配 + 回写 UBound）。
+   哨兵 `check_sa_access` A17 7→8、A18 消费者 5→6、`_vb6_arrarg_` 三处，均已登记来源。
+
+### 三、当前 PD x86 冒烟读数（run 47722426340，head 77dddadd + App/）
+
+- `ALIVE_AT_30S=True`、`WINDOW_COUNT=6`（`FormSplash` 可见、`VB6_Form_FormMain` 已建、
+  GDI+ 钩子窗口在）、`DIALOG_COUNT=0`、`STDERR_BYTES=133`、无 0xC0000005、无 #5。
+- stdout 已走到 `Initializing viewport engine...`，随后：
+  `WARNING!  FormMain_Load experienced an error: #438, Object doesn't support this property or method`
+  stderr 唯一一行：`[C3_HOST_438 #1] site=GetProp name="GetZoomDropDownReference"
+  obj=00020094 isWin=1 cls=VB6_UserControlHost parent=VB6_Form_FormMain`。
+- 另有一族非致命读数：`LoadResourceToDIB couldn't find <pd_logo_white>/<pd_logo_black>`
+  （splash 资源没进产物，属资源嵌入那一档，不挡启动）。
+
+### 四、下一刀
+
+- **#438 `GetZoomDropDownReference`**：UC 宿主上的晚绑定取属性落空（`VB6_UserControlHost`
+  在 FormMain 下，`isWin=1` ⇒ 宿主窗口已建）。先按 PD 源码找这个属性名的主人（UC 子控件带参
+  方法那一族 §56.64 的邻居），再决定是「属性没被发进 UC 的 IDispatch」还是「取属性走了宿主
+  而不是内层控件」。
+- 之后才是形状门收尾：本轮的 `b676`/`b677` 两行 + 中间省略实参改形需要一次 `[bless-emit]`。
+
+## §56.66 值语境 UC 公有 Function：进桥 + 对象档返回正向名单（2026-12-07）
+
+### 这一刀解决什么
+`FormMain.MainCanvas(0).GetZoomDropDownReference`（Main.bas:553）在值语境里读 UC 的公有
+Function，运行期一律 #438；`pdCanvas.ctl:971` 的返回类型 `As pdDropDown` 又让上一刀
+（`48ca0bc6`）的「零参无显式类型」判据够不着。两处一起改：
+
+- `uc_hostmodel_getprop.inc` 的两个出口先问 `vb6_UC_OwnMethodCall`（与 Call 站同一出口），
+  认不出再按原路（438 或宿主应答）；
+- `cgen_form_uc_methods.inc` 的入表判据从「有显式返回类型就不发」改成**正向名单**：
+  无类型/Variant、`As <工程类/工程内 UC>`、`As Object/Picture/StdPicture/Control` 三类放行，
+  标量/数组/UDT 仍不发（数组返回若放行，thunk 会把 `vb6_SafeArray1D*` 塞进
+  `vb6_VariantObject` ⇒ C2440，ucSlider_2022 / Charts2020 实测）。
+- 新增 RTL 出口 `vb6_VariantFromProjectInstanceOrHost`（先问 coclass 身份，再问宿主对象，
+  都不中交 `VT_EMPTY`，不冒充对象）。
+
+### 生成物读数（CI 分支 `probe/photodemon-emit`，运行 `47745659296`）
+- `EMIT_EXIT=0` / `EMIT_SECONDS=87.3` / `STDOUT_BYTES=56506789` / `PEAK_WORKING_SET_MB=9671`
+  （16 GB runner）。本机不再跑整工程 emit：内存冲到耗尽，已全部改走这条 CI 探针。
+- 探针 workflow 新增一步「只回传命中行 + 3 行上下文」（`pd_emit.snippet.txt`，24 KB / 421 命中），
+  不必下载几十 MB 的生成 C。
+- 表里已经有 `{ L"GetZoomDropDownReference", 0, vb6_pdCanvas_ucMeth_GetZoomDropDownReference }`，
+  体是 `vb6_VariantFromProjectInstanceOrHost(vb6_pdCanvas_GetZoomDropDownReference(me))`。
+- **但调用点仍是晚绑定**：
+  `vb6_argtmp_vb6_cls_pdDropDown_16 = … vb6_ComGetProp(vb6_form_ctrl_FormMain_MainCanvas(0), L"GetZoomDropDownReference") …`
+- `pdCanvas.GetZoomDropDownReference` 自身体内也是晚绑定：
+  `vb6_ComObject_UnboxVb6Instance(vb6_ComGetObjectProp(vb6_hwnd_StatusBar, L"GetZoomDropDownReference"))`
+  —— 这个 `StatusBar` 是 `pdCanvas.ctl:188` 里那枚**设计子控件**。
+- 运行期（冒烟 `47742863531`，head `a31a0c5c`）：`ALIVE_AT_30S=False`、`WINDOW_COUNT=0`、
+  `EXIT_CODE=-1073741819`，stderr 只有
+  `[C3_LATEBIND_MISS #1] site=ComGetProp name="GetZoomDropDownReference" disp=00000000`
+  （`vb6_ComGetObjectProp` 内部就是转调 `vb6_ComGetProp`，所以这一行分不出两站），
+  崩点仍是 `_vb6_pdDropDown_SetAutomaticRedraws+0x2a`（读 `0x54`），栈
+  `FormMain_Form_Load+0x9d → PDMain_ContinueLoadingProgram+0x14c8 → Zoom_PopulateZoomDropdown+0x2b`。
+
+### 结论与下一刀
+- 「方法不在表」这一格已闭；现在的缺口是**接收者为 NULL**（`disp=00000000`）与
+  **发码仍走晚绑定**两件事叠在一起：`vb6_form_ctrl_FormMain_MainCanvas(0)` 与
+  `vb6_hwnd_StatusBar` 至少有一枚在 Form_Load 期是空的。
+- 下一刀二选一（按取证成本排序）：
+  1. 探针分支（`probe/pd-smoke-a31a0c5c`，已带 `C3_UC_TRACE` 与 `[C3_UCDESC]`/`[C3_UCDESIGN]`
+     两条 trace）再跑一次冒烟，确认设计子控件创建是否失败；
+  2. 发码把接收者为 `vb6_form_ctrl_*` / `vb6_hwnd_*` 且名字在 UC 方法表里的成员读直接接进
+     `vb6_UC_OwnMethodCall`，不再发 `vb6_ComGetProp`。
+- CI 门连带三处已收：`builtin_slot_returns`（重跑 `gen_variant_slot_prefixes.ps1`，
+  登记 OrHost）、`class_refcount_authority`（OrHost 与视图装箱族按负向前瞻分族数，
+  11→13 + 新族 4 处/4 文件）、ucSlider_2022/Charts2020 的 C2440（正向名单）。
+
+## §56.67 `TypeOf <窗体> Is Form` 恒假 + 宿主模型补 `Form.Controls(name)`（2026-12-07）
+
+### 这一刀解决什么
+smoke 47814710509/47828248676 的 PD 日志都停在
+`FormMain_Load experienced an error: #438`，随后 `Form_Resize → Interface_Message →
+pdCanvas → pdStatusBar_DisplayCanvasMessage → pdLabel_prop_let_Caption →
+vb6_pdUCSupport_GetCaptionText+0xE`（AV，read target=0x20）崩溃。照 PD 源码
+`VB_Hacks.bas:235` 的 `InControlArray` 推，两处缺陷叠在一起：
+
+1. `TypeOf <窗体> Is Form` 恒假 —— `vb6_TypeOf` 只认 StdPicture，其余一律 0。
+   于是真窗体也走进 else 臂、对窗体调 `IsChildInControlArray` ⇒ 438。
+   修：`vb6_TypeOf` 加 Form 分支，问宿主登记表的 `isForm` 位
+   （`vb6_HostObj_IsForm`，唯一判据；`vb6_Forms_Register` 置 1，普通控件/设计子
+   控件/UC 实例一律 0）。夹具 `tests/b686_typeof_form`：修前 SELF=0/PARENT=0，
+   修后双架构 1/1。
+2. 修完 1 后 438 没消失，只是换到另一臂：`Ctl.Parent.Controls(Ctl.Name)`
+   —— 宿主模型不认**带参**的 `Controls`。修：`uc_hostmodel_call.inc` 末尾 438
+   护栏前新增一臂，身份口径按 VB6 oracle：名字命中**当前 UC 上下文那一枚**时交回
+   `vb6_UserControl_Extender`（`Is Ctl` 为真 ⇒ 非数组答 False）；其余交控件宿主
+   对象；查不到按 438 语义返回 -1。夹具 `tests/b687_uc_controls_lookup`：
+   修前 x64 EXIT=438（`[C3_HOST_438] site=Call name="Controls" cls=VB6_Form_X687Form`），
+   修后双架构 `B687-UC=False / B687-FORM=False / B687-DONE`。
+   （UC 那条在修前也打印 False，但那是 `On Error Resume Next` 吞掉 438 的假绿。）
+
+### 本机读数
+- 提交 `609368fc`（TypeOf Form）→ `53ac2ba5`（Controls），双远端 dev 均快进推送。
+- `check_rtl_embedded`：138 个 RTL 资源逐字节一致（exe sha=505e4a46becb）。
+- `check_vbp_fixture_census` 529/520 + 基线 9；`check_rtl_naked_names`、
+  `check_rtl_proto_arity`（1887 对）全 PASS。纯 RTL 改动，发码形状零变化。
+
+### 暂缓项
+- 控件数组元素当 Object 传参时 `.Parent` 仍 `notdispatchable`
+  （b687 试验臂暴露：`Label2(1)` 的 `Ctl.Parent` 取不到，`InControlArray` 走
+  else 臂答 False；VB6 该答 True）。不影响本轮 PD 的非数组路径，单独定案。
+
+## §56.68 `App.LogMode` 在独立 EXE 中答 1（2026-12-07）
+
+### 这一刀解决什么
+PD 的 `OS.IsProgramCompiled() = (App.LogMode = 1)`；本仓把 `App.LogMode` 硬编码成 0
+⇒ PD 全程按 IDE 分支跑：`Form_Resize` 里 `If (Not OS.IsProgramCompiled) Then
+Message "Window size: ..."`，该路径经 Interface_Message → PDDebug_LogAction →
+控制台写，CI 上是 raise=9（smoke 47847241867），本机用同一枚产物复现为
+0xC0000374 堆损坏（栈 Form_Resize → Interface_Message → PDDebug_LogAction →
+ConWrite → free）。
+
+### 根因与改动
+- VB6/MSDN：`App.LogMode` 在 IDE 里恒 0（vbLogAuto）；编译成独立 EXE 后交回工程
+  属性那一档，默认 1（vbLogOff）。本仓产物就是独立 EXE ⇒ 1。
+- Fix 164y 当年改 0 是为绕开 VBFlexGridDemo `If App.LogMode <> 0` 分支（TRELEASE
+  假 vtable hack）的崩溃；真 VB6 编出来也走那条分支，那是"应支持而没支持"，
+  不能用谎报 LogMode 盖住。
+- `cgen_expr_member_form_builtin.inc`：logmode → `(int32_t)1`。
+- `tests/b688_app_logmode/`：新输入，判据 LOGMODE=1 / COMPILED=1 / NONZERO=1 / DONE。
+- `emit-manifest.expected.txt`：2 行存量移动（VBFlexGridDemo 的 VisualStyles.bas 与
+  VBFlexGridDemo.vbp，两处 `App.LogMode <> 0` 由 0 变 1）+ 2 行新输入。
+
+### 冒烟读数（run 47855224779，head 410786b8）
+- 旧崩点（Form_Load/Resize 的 IDE 分支）消失；新崩点
+  `av read target=0x10236`（= 窗体 HWND）@ `vb6_VBHacks_SubclassProc+0x28`。
+  ⇒ 下一刀 §56.69。
+
+## §56.69 窗体 .frm `Implements I` + `Me` 作 `As I` 实参（静态薄接口单例，2026-12-07）
+
+### 根因
+- `App.LogMode=1` 后 PD 的 `OS.IsProgramCompiled()` 终于为 True，
+  `Startup_Splash.frm:267` 的 `VBHacks.StartSubclassing Me.hWnd, Me` 第一次真正执行。
+- 窗体在 C3 里不是类实例（过程是静态函数，`Me` = `vb6_hwnd_<Form>`），但 VB6 允许
+  .frm `Implements I` 且 `Me` 可作 `As I` 实参；类模块有 `__iv_<I>` 薄接口字段，
+  窗体没有 ⇒ 接口指针无从来，`SubclassProc` 把 HWND 当 vtable 读（0x10236）。
+
+### 改动
+- `cgen_iface_vtbl.cpp`：新增 `emitFormIfaceImplTables(Module&)` —— 每个
+  (窗体, 接口) 发一枚**进程级静态薄接口单例**：vtable 槽转调窗体自己的
+  `<I>_<Slot>` 静态实现（先补前置声明）；QI 只认 IUnknown/本接口，
+  AddRef/Release 恒 1（窗体活到进程结束）。
+- `cgen_base_generate_c_open.inc`：窗体分支调用（必须在过程体之前）。
+- `cgen_state.inc` / `cgen_base_generate_prologue.inc`：记当前窗体 Implements 名单。
+- `cgen_expr_call_arg_emit.inc`：形参 C 型是 `vb6_ivref_I*` 且实参是 `MeExpr`、
+  本窗体实现的接口含 I ⇒ 实参落成 `&vb6_ivref_I_for_<Form>`。
+- `tests/b690_form_implements/`：① 直接 `TakeI Me`；② 复刻 PD 的
+  `SetWindowSubclass(hWnd, AddressOf SubclassProc, ObjPtr(x), 0)` + SendMessage
+  同步回调。判据 B690-CALL=737 / SETSUB=1 / SUBCLASS=737 / REMOVED / DONE。
+
+### 冒烟与复跑读数（run 47860793840，head 68cbfa5e）
+- 子类化崩点消失。结果 `ALIVE_AT_30S=False / WINDOW_COUNT=0 / EXIT_CODE=9`，
+  stderr：`vb6_ComCall: method "CreateFromExistingDIB" not found` →
+  `Unhandled error 9: Subscript out of range`。
+- 本机同产物复跑（`C3_ERR_TRACE/C3_COM_TRACE/C3_SA_TRACE=1`）：
+  `ComCall 'CreateFromExistingDIB' rcv=04F3A248 isWin=0 host=0 cls=` →
+  `getDispid hr=0x80020006` ×4 → `defmember miss`（`Friend` 成员不在分派表，
+  438 被吞后程序继续）；随后 `[C3_FSM] MessageLoop enter`、
+  `[SA] site ret=0108C1B3`、`[SA] elem access out of range: arr=01CFF350 idx=2 lb=0 ub=1`
+  `desc: cDims=1 ff=0x0 elemType=1 elemSize=2 n=9 dyn=2`、
+  `[C3_ERR] unhandled raise 9 ... rva=0x99c886`。
+- 符号化（本机 base 0x00A90000 ⇒ rva）：site ret = `0x5FC1B3` ⇒
+  `_vb6_Strings_StrStrBM+0x5D3`（PD `Modules/Strings.bas:1171` 的 `needle(j)`）；
+  raise = `vb6_SaElemFail+0x36`。⇒ 下一刀 §56.70。
+
+## §56.70 外来 SAFEARRAY 描述符的 1D 上界（2026-12-07，提交 51539e1b）
+
+### 根因
+- PD 用 VB6 惯用法 `PutMem4 VarPtrArray(needle()), VarPtr(needleSA)` 把字符串/裸内存
+  别名为数组（Strings.bas:1130-1139；pdDIB.cls / VB_Hacks.bas 同一族）。那个
+  `SafeArray1D` UDT 只有 OLE 前缀 24 字节，**没有** C3 描述符 offset 24/28 的
+  `uBound`/`isDynamic` 扩展槽 —— VB6 的上界本来就只在 rgsabound[0] 里。
+- `vb6_SaElemPtr` 直接读 `arr->uBound` ⇒ 读到隔壁栈垃圾（实测 1），合法的 idx=2
+  被判成错误 9（`Strings.StrStrBM` 的 For 第二圈就死）。
+
+### 改动
+- `vb6rtl_array.h`：新增 `vb6_Sa1DUpperBound()` —— fFeatures 是本 RTL 的两枚标记
+  （0xA1D1/0xA1D2）用冗余 uBound；否则（手工 UDT / oleaut32 真 SAFEARRAY）按 OLE
+  口径 `lBound+count-1`。`vb6_SaElemPtr` 的上界比较改用它（C3 自有描述符行为零变化）。
+- `vb6rtl_array.c`：`vb6_SaElemTrace` 两行读数同步用推导值（外来档 isDynamic 打 -1，
+  不再越界读 offset 28）。
+- `scripts/check_sa_access.ps1`：A2 的“上界比较还在”放宽到也接受
+  `idx > vb6_Sa1DUpperBound(arr)`（意图不变）。
+- `tests/b691_fake_safearray/`：新输入，x86 走 PutMem4、x64 走 CopyMemory 整指针宽
+  （UDT 的 pvData 用 LongPtr，使两档 offset 都等于 OLE 布局）。判据
+  B691-E0=65 / E2=67 / E8=73 / OOB=9 / DONE。
+
+### 冒烟读数（run 47865605326，head 51539e1b）
+- StrStrBM 错误 9 消失。结果 `ALIVE_AT_30S=False / WINDOW_COUNT=0 / EXIT_CODE=94`，
+  stderr：`vb6_ComCall: method "CreateFromExistingDIB" not found` →
+  `Unhandled error 94: Invalid use of Null`；日志里已出现 pdStatusBar / pdCanvasView /
+  pdScrollBar / pdCanvas / pdLabel 一批控件（启动推进了一大步）。
+- 本机同产物复跑（`.temp\pd_localerr94`，C3_CRASH/ERR/COM/SA_TRACE=1）：
+  同一条 ComCall 失配（getDispid 0x80020006 ×4）后进 `[C3_FSM] MessageLoop enter`，
+  随后 `0xC0000374`（堆损坏），符号化：`vb6_pdSerialize_Reset → vb6_Trim →
+  __free_base`（堆在更早处已被踩坏）。⇒ 下一刀 §56.71。
+
+## §56.71 UDT 动态数组成员（元素=工程类）：存储、接收者推断、标记位置（2026-12-07）
+
+### 三个咬在一起的根因
+1. **存储类型错**：`Private Type T ... items() As ClsX ... End Type` 的成员在语义层
+   落成 `Variant + typeRefName`（ai/022 B08f-1 D37：跨模块 Class 符号 stage 3.5 才注入），
+   而 `ReDim .items(0)` 拿 `As ClsX` 的 AST 走 resolveArrayElemType ⇒ Object ⇒
+   分配的是 `vb6_sa_ptr` 指针数组。访问侧却按 Variant 发
+   `VB6_SA_AT(vb6_VARIANT, …)` / `vb6_VariantAssign` ⇒ 4 字节槽当 16 字节写（堆越界）。
+2. **接收者推断空**：`.items(0)`（With 尾，AST 实为 WithMemberExpr + 下标）与
+   `m_Cache(i).items(j)`（成员链）在 inferClassTypeOfExpr 都答空 ⇒ 成员调用落
+   `vb6_ComCall` 晚绑定 ⇒ Friend 成员 `getDispid 0x80020006` ⇒ 438。
+   PD `pdSpriteSheet.cls:238` `.imgSpriteSheets(0).CreateFromExistingDIB`（Friend）：
+   438 被吞 ⇒ sprite sheet 半初始化 ⇒ 后续 error 94 / 堆损坏。
+3. **标记位置错**（修好 1 之后才暴露）：`"  /* udt objfield C */"` 标记原本落在
+   字段文本末尾，Pattern A/B 把字段包进下标宏后，标记停在宏实参中间 ⇒ 外层 Fix 085
+   的 `substr(0, mkPos)` 把 `, idx)` 一起截掉 ⇒ `VB6_SA_AT(void*, field)` C4003。
+
+### 改动
+- `cgen_expr_array.cpp`（resolveMemberArrayDecl 的 fillFromUdtMember）：`mi.type ==
+  Variant && typeRefName 查得到工程 Class` ⇒ elemType=Object（与 ReDim 侧/普通类数组同档）。
+- `cgen_util_classtype.cpp`：新增 `inferUdtDynArrayElemClass()`（宿主 UDT 从 With 栈顶
+  的 Unknown 档或成员链 `inferUdtTypeOfExpr` 推；成员须是一维动态数组；元素类由
+  `udtFieldObjCType` 答），并接进 inferClassTypeOfExpr 的两条入口；声明在 cgen_helpers.inc。
+- `cgen_expr_call_callee_member.inc`：Pattern A/B 把 udt-objfield 标记挪到**整个下标
+  表达式**末尾再交外层。
+- `tests/b692_udt_dynarray_class_elem/`：新输入。With 链 `.items(0).SetValue 41`
+  （Friend，晚绑定必死）+ 非 With 链 `m_Cache(0).items(0).GetValue()`。
+  判据 B692-SET=41 / DONE，双架构全绿。
+- `run_tests.ps1` 登记双架构；`emit-manifest.expected.txt` +2 行（b692.vbp/Mod692.bas）。
+
+### 影响面与验证
+- 全语料扫描“UDT 里 `() As <工程类>` 的成员”：只有 b692 与 PD 的 pdSpriteSheet
+  （PD 不在 emit 语料）。b691 两行哈希复算不变 ⇒ 形状门只多 b692 两行。
+- check_manifest_coverage K1..K3 OK（inputs=1285 [.vbp=532 .bas=753]）；
+  census 532 / 入册 523 + 基线 9；check_sa_access PASS；build.bat 并行度 2 OK。
+
+## §56.72 §11.255 Null 守卫只认 vb6_VarCmp* 的实参槽（PD error 94 根因，2026-12-07）
+
+### 根因
+- PD `Modules/Strings.bas:291`：`BytesFromBase64Ex = (CryptStringToBinary(..., 0&, dwActualUsed) <> 0)`。
+  Declare 的 ByRef 出参在 C 里是 `&dwActualUsed`（int32_t*）。`collectSlotAddrs65`
+  的第二次扫描只要 `&x` 前是 `(`/`,` 就收成「Variant 槽」，不问宿主函数 ⇒ 发码
+  `vb6_VCmpNullV(&dwActualUsed, (vb6_VARIANT*)0, -(call() != 0))`。
+- `CryptStringToBinaryW` 把 pdwFlags 写成 `CRYPT_STRING_BASE64 = 1`，而
+  `vb6_VCmpNullV` 按 `vb6_VARIANT*` 读的前 2 字节 vt 恰好 = 1 = `vb6_vtNull`
+  ⇒ 比较折成 Null ⇒ Boolean 目标走 `vb6_Bool_AssignFromVariant` raise 94。
+- 旧 PD 产物里同族误判 13 处：pdPalette `&srcBytes`、pdTextRenderer
+  `&numFontFamilies`、pdDictionary `&entryKey`、pdCommandBar `&controlName` /
+  `&listOfPresets`、FormLevels `&vb6_arr_tudLevels` 等，随本修全部消失。
+
+### 改动
+- `src/backend/cgen_util_ctrl.cpp`（collectSlotAddrs65）：`&ident` 只收宿主函数为
+  `vb6_VarCmp*` 的（守卫文档写明的真槽形）；`vb6_VariantFromValue(nv)` 那一支不变。
+- `tests/b693_declare_byref_null_guard/`：复刻 PD 形状。A/B：修前 RC=False ERR=94，
+  修后 RC=True ERR=0；真 Null 传播（变量 / `Trim$(Null)`）仍是 94 且目标不动；
+  x86+x64 双绿。登记双架构；manifest +2 行新输入。
+- CI 形状门重登记 29 行：17 份 hermetic 逐行核对（删除行全部属于 `vb6_VCmpNullV`
+  守卫块，新增行是去掉误判槽后的裸表达式）+ 12 份 env 档一并登记。
+
+### 冒烟读数（run 47888493581，head c85856cc）
+- error 94 消失；30s 时进程仍活（`ALIVE_AT_30S=True`，7 窗，FormMain 已创建）。
+- 但 `c3_crash.txt`：`AV code=0xC0000005 READ 0x7FE8`，off 0x2A9C97 =
+  `_vb6_pdTimer_TimerEventArrived+0x7`（`mov eax,[ebp+8]; cmp [eax+8],0`，eax=0x7FE0）；
+  调用链 `VBHacks_StandInTimerProc+0x42` ← user32 计时器派发。⇒ §56.73。
+
+## §56.73 / §56.73b 隐藏 ThunderMain（PD pdTimer 0xC0000005@0x7FE8，2026-12-07）
+
+### 根因
+- VB6 编译产物有一个隐藏的 `ThunderRT6Main` 顶层窗（标题 = App.Title，0x0），
+  它是所有顶层窗体的 owner。PD `OS.ThunderMainHWnd()` =
+  `GetWindow(Forms(0).hWnd, GW_OWNER)`，拿不到再 FindWindowW 兜底。
+- C3 不建它 ⇒ 该值 0 ⇒ pdTimer `SetTimer(0, ObjPtr(Me), interval, proc)` 成了
+  **线程计时器**：Windows 忽略传入的 nIDEvent、改发自己配的小 ID（本次 0x7FE0），
+  TIMERPROC 第三形参（声明成类实例）拿到 0x7FE0，`TimerEventArrived` 读
+  `[this+8]` ⇒ `0xC0000005 READ 0x7FE8`。
+- 顺带：pdThunderMain 还要 Subclass 这个 hWnd 监听 WM_QUERYENDSESSION，得是真窗口。
+
+### 第一次尝试（e612532b）与其回归
+- 直接把 `vb6_EnsureThunderMain()` 当 `CreateWindowExW` 的 owner ⇒ GUI 套件全体
+  10s 找不到主窗口（BalloonTooltips / Charts2020 / czUI / …）：.NET
+  `Process.MainWindowHandle` 认主窗口的条件是「顶层 + 可见 + `GW_OWNER == 0`」，
+  真设 owner 后没有窗口满足。
+
+### 最终做法（53feabb1 = §56.73b）
+- `vb6forms.c`：懒建隐藏 `ThunderRT6Main`（WS_POPUP、0x0、标题借 App.Title）；
+  `CreateWindowExW` 仍传 NULL owner。
+- `vb6_di_GetWindow` 移入手维护的 `vb6_di_stubs.c`：真 API 回 0 且 `uCmd == GW_OWNER`
+  且目标是 C3 顶层窗体（类名 `VB6_Form_*`）时补答 ThunderMain。只影响本进程内的
+  Declare 调用；外部进程（测试 harness）看到的仍是无主窗体。
+- `tests/b694_timer_objptr/`：pdTimer 形状 + 3s watchdog。A/B：无补答时 OWNER=BAD /
+  ID≠ObjPtr / TIMEOUT；修后 OWNER=OK / IDMATCH=True / TICK=1..3 / DONE；
+  x86+x64 双绿。登记双架构；manifest +2 行新输入（RTL-only，语料发码零移动）。
+- GUI 子集本地复跑（appqquit / b638 / b647 / b654 / b686）全绿；
+  GA 47900806491 形状门绿，当时仅剩两项存量红（syntax、compile #2 B11 快照写者 7≠6）。
+
+### 冒烟读数（run 47904884620，head 53feabb1）
+- `ALIVE_AT_30S=True / WINDOW_COUNT=8 / DIALOG_COUNT=0`，**无 c3_crash.txt**。
+- 窗口表出现 `ThunderRT6Main [PhotoDemon]`（本修建的隐藏窗）；FormSplash 可见、
+  FormMain 已创建（vis=False，启动仍在推进）。
+- stderr 只剩既有的 `C3_HOST_MEMBER_MISS`（toolbar_Toolbox 的 BackColor / MouseIcon /
+  MousePointer / Icon）与 `C3_HOST_438 GetControlType` ×2（都被吞，未见崩）。
+
+### 两项存量红收口（6672dbe5，GA 47912074886 全绿）
+- 两项都不是行为回归，是哨兵/快照期望滞后：
+  - B11 `moduleClassVars_[` 写者 6→7：第 7 处 = `cgen_form.cpp` 的 `emitDesignerControlDecls`
+    （账 §56.68 为 `.ctl` 设计面 UC 子控件登记；注释写明缺它时 `Set X = <子控件>` 会把 HWND
+    当实例，运行期 0xC0000005，夹具 b681）。常量与注释同步为
+    「模块级 3 + 跨模块 2 + UserControl 子控件 2（.frm 面 1 + .ctl 设计面 1）」。
+  - `uc_host_method_call`：§56.68 登记后 `kid.GetVal(i)` 已从 COM 晚绑定升级为工程类实例
+    直接调用（`vb6_B665Child_GetVal/Bump` + `vb6_UC_InstanceOf(vb6_hwnd_kid)`）。needle 改钉
+    新形状，并把两条 `vb6_ComCall` 晚绑定列入反面（断言加强，未放宽）。
+- GA 47912074886：Build / shape / baseline / bas / vbp / compile / syntax / smoke / asm 全绿；
+  `Tests (gui)` 非阻塞红（Charts2020 `ucdump: only 0 bmp`，抓屏类环境噪声），run 结论仍 success。
+
+## 会话续：枚举返回 UserControl 方法 438 修复 + 冒烟读数（2026-12-08）
+
+### 根因与修法（b54ff473 / ea674a3a，GA 47923937907 全绿）
+- PD 冒烟（probe 95d471fe）：`FormMain_Load` 末尾 `#438 Object doesn't support this
+  property or method`，stderr 两条 `[C3_HOST_438] name="GetControlType"
+  parent=VB6_Form_toolbar_Toolbox`。调用链 `NavKey.NotifyControlLoad(ByRef childObject
+  As Object)` → `pdObjectList.NotifyChildControl` → `childControl.GetControlType()` 晚绑定；
+  而 `.ctl` 的 `Public Function GetControlType() As PD_ControlType` 返回**工程枚举**。
+- `cgen_form_uc_methods.inc` 的收集判据只放行 Variant/对象/工程类返回，枚举返回被
+  `continue` 挡在 ucMethods 表外 ⇒ 宿主模型查不到 ⇒ 438 ⇒ FormMain_Load 中止。
+- 修法：新增 `retBox=3` 枚举档 —— 收集判据放行
+  `lookupTypeSymbol(name)->kind==EnumType`；retBox 在非对象/非工程类时枚举→3，否则仍 2；
+  thunk 发 `vb6_VariantFromValue((int32_t)<call>)`（枚举 C 类型是 int32_t，`_Generic`
+  映射到 `vb6_VariantLong`）。UDT/数组返回仍不发（缺席=旧行为，不会更糟）。
+- 夹具 `tests/b695_uc_enum_ret`：`.bas` 定义 `Public Enum B695Kind`；`.ctl` 的
+  `GetControlType() As B695Kind`；`.frm` 里 `ucEnum.Ping` 把 `Me` 传给 `As Object`
+  形参后晚绑定调用。判据 `B695-TYPE=7` / `B695-DONE`，x64+x86 双架构。形状门仅 +2 行
+  新输入（存量发码零移动），已登记进 `emit-manifest.expected.txt`。
+
+### 冒烟读数（run 47921643453，probe head 41864029）
+- `ALIVE_AT_120S=False / WINDOW_COUNT=0 / DIALOG_COUNT=0 / EXIT_CODE=-1073740771`；
+  `c3_crash.txt` 存在。
+- **438 已消失**：stderr 不再有 `C3_HOST_438 GetControlType`；只剩既有 4 条
+  `C3_HOST_MEMBER_MISS`（toolbar_Toolbox 的 BackColor/MouseIcon/MousePointer/Icon）。
+- FormMain_Load 不再中断，推进到加载 `toolbar_Layers` 面板；新崩点
+  `0xC0000005 write 0x30`，符号化 `vb6_form_create_toolbar_Layers +0x1bd`
+  （toolbar_Layers.obj）；栈 `FormMain_Form_Load+0x9d →
+  PDMain_ContinueLoadingProgram+0x16ec → form_create_toolbar_Layers → CreateFormWindowB`。
+- 崩前紧邻 `[C3_LATEBIND_MISS #1] site=ComCall name="IsChildInControlArray"
+  disp=0x0 kind=null`（`VB_Hacks.bas:245 Ctl.Parent.IsChildInControlArray(Ctl)`，
+  `Parent` 为空）。
+- UC trace 末行 `create.begin pdTitle me=00000000`；`Toolbar_Layers.frm` 的
+  `pdTitle ttlPanel` / `pdContainer ctlContainer` 是 **UserControl 控件数组** ⇒ 下一个
+  疑点在「窗体加载期创建 UC 控件数组元素」这条链。
+
+### 下一步
+- 定位 `vb6_form_create_toolbar_Layers+0x1bd` 对应的生成 C（需 probe 侧上传生成源码
+  或加桩），确认写 `0x30` 的空基址来自哪一枚 UC 控件数组元素。
+
+## 会话续：UC 实例表 512 + .ctl 孙辈工程 UC 创建（2026-12-08）
+
+### 刀一：实例表 64 满 → HostCreate 交 NULL（794e9a0a，夹具 b696）
+- 反汇编 `vb6_form_create_toolbar_Layers+0x1bd`（RVA 0x8F022D，flat=0x400000+RVA）：
+  `mov dword ptr [eax+0x30], 0x10010d4`，eax 来自前一 call，恒 0 ⇒ `0xC0000005 write 0x30`。
+  寄存器 `eax=0`；0x10010d4 是 `_sink_ttlPanel`（+4 起是 4 个事件 thunk：
+  evtThunk_ttlPanel_Click/MouseDownCustom/MouseDrag/MouseUpCustom）。
+- 生成式 = `((vb6_cls_pdTitle*)vb6_UC_InstanceOf(hwndExpr))->events = &_sink_ttlPanel;`
+  （`cgen_form_create_controls.inc:652`；另一处在 `cgen_form_frame_menu.inc:238`）。
+- uc trace（run 47921643453/47927301050）：`instance.ready` 恰好 64 行，
+  第 65 枚 `create.begin pdTitle` 后**没有** `window.created` —— `vb6_UC_HostCreate`
+  在 `vb6_ucRecCount >= VB6_UC_MAX_INST (64)` 早退交 NULL（`uc_host_create.inc:14`）。
+- 修法：`VB6_UC_MAX_INST 64 → 512`（与 `VB6_UC_MAX_OBJ` 同档）。PD 启动同时存活
+  ≈72（MainWindow 3 + Toolbar_ToolSelect 34 + Toolbar_Layers 8 + layerpanel_* 21），
+  叠一个按需工具面板最多 +80；语料最大单窗体 84。一格约 836B ⇒ 多约 430KB BSS。
+- 夹具 `tests/b696_uc_inst_cap`：65 枚 UC 控件数组元素（旧上限的下一枚），
+  第 65 枚在窗体内部读自有属性 `Seq`；旧上限下该槽 NULL ⇒ 真跑崩。x64+x86 双登记。
+- 冒烟 47927301050：不再 `write 0x30`；trace 从 475 行涨到 597 行，越过 toolbar_Layers。
+
+### 刀二：`.ctl` 容器子控件里再嵌的工程 UC（孙辈）从不创建（6486f6a7 / 8737ecb3，夹具 b697）
+- 新崩点（run 47927301050）：`0xC0000005 read 0x9c` @
+  `vb6_pdSliderStandalone_UpdateAgainstCurrentTheme+0x20`；调用方
+  `pdNavigator_UpdateAgainstCurrentTheme+0x108` 对应 `pdNavigator.ctl:436
+  sldFrame.UpdateAgainstCurrentTheme`。栈还挂着
+  `Interface_ApplyThemeAndTranslations → ComCall → Host_Call → UC_OwnMethodCall`。
+- 根因：`.ctl` 的 `vb6_<ctl>_ucHostInit` 只遍历 `frmDesc.formControl.children`
+  **顶层**；`pdNavigator.pnlAnimation`(pdContainer) 里的 btnPlay/sldFrame、
+  `pdCanvas.pnlNoImages` 里的 lblTitle/cmdStart/… 都是**孙辈** ⇒
+  只拿到 `emitControlHandleDecls` 递归发的 `static void* vb6_hwnd_X = NULL;`，
+  per-instance 槽宏（`#define vb6_hwnd_X (*vb6_UC_DesignSlotOf(me,"X"))`）只覆盖顶层。
+  运行期 `vb6_UC_InstanceOf(NULL)` ⇒ 方法体读 NULL+0x9c。
+- 修法（`cgen_form.cpp`）：
+  1. `emitDesignerControlDecls` 把孙辈里「工程内 UC / 带点限定名」也纳入逐实例槽宏
+     （数组孙辈跳过，走 `vb6_arr_`）；
+  2. `ucHostInit` 新增递归 `emitNestedUcKids`：父窗 = **容器槽**（与 `.frm`
+     frame_menu 同口径，不用 `vb6_UserControl_hWnd`）；数组孙辈 InIdx +
+     `vb6_CtrlArr_SetAt`。标准控件孙辈不动（.pag 语料孙辈全是 VB.*）⇒ 存量零漂移。
+  RTL 新增 `vb6_UC_CreateDesignUserControlIn / ...InIdx`（显式父窗，hInst 取自父窗）。
+  静态计数 `check_uc_scale_units.ps1` 落戳 12→14。
+- 中间踩坑（8737ecb3）：第一版发射序写成 (typeName, left…, parent, ctrlName, idx)，
+  RTL 原型是 (typeName, ctrlName, left…) ⇒ ctrlName 收 Left、parent 收字符串指针，
+  `vb6_u8ToWideDup` 读 0x78 崩（run 47931279924）。已按原型修正。
+- 夹具 `tests/b697_nested_uc_design`：B697Outer(host → leaf)，leaf 是孙辈；
+  **在 B697Form 内**包一层 PutLeafValue/LeafValue 做直接类型化 UC 调用
+  （跨模块 `Form.uc.PublicMethod` 会落 host 迟绑定 #438，与本刀无关，已避开）。
+  判据 `B697-GET=42` / `B697-DONE`，x64+x86。
+
+### 冒烟读数（run 47933081590，probe = 8737ecb3）
+- `ALIVE_AT_120S=False / WINDOW_COUNT=0 / DIALOG_COUNT=0 / c3_crash.txt` 仍在；
+  uc trace 1088 行，**孙辈 UC 已实建**（pdButtonToolbox×多、pdLabel 等），
+  toolbar_Layers/layerpanel_*/Toolbar_Options 全部加载过。
+- 新崩点：`0xC0000005 write 0x10` @ `vb6_Drawing_CreateAlphaCheckerboardDIB+0x4c0`
+  （RVA 0x4149E0）。反汇编：`mov byte ptr [eax], bl`，eax=0x10（SafeArray 元素地址），
+  即 `srcImageData(x,y) = ...` 写进 pvData≈0 的**外部描述符**。
+  调用链 `PDMain_ContinueLoadingProgram+0x1b6f → FormMain_Form_Load+0x9d`。
+  `Drawing.bas:111-122`：`srcDIB.CreateBlank` → `ReDim chkLookup` →
+  `srcDIB.WrapArrayAroundDIB srcImageData, srcSA`（`pdDIB.cls:336`，
+  `PutMem4 VarPtrArray(srcArray()), VarPtr(srcSafeArray)`）。
+- 崩前 VEH 报 **heap 损坏**（`av read target=0x200000`，堆遍历帧），
+  与「Wrap 的 PutMem4 写错位置 / SafeArray2D UDT 布局」高度相关；也可能来自更早的
+  PD hack。尚未定论。
+
+### 下一步
+1. 确认 dev CI 绿：b697 双架构 + `uc_scale_units` 14 + bless 登记 b697 发码形状；
+   绿之后 dispatch 一次 `gh workflow run ci.yml --ref dev` 复核。
+2. 攻 `CreateAlphaCheckerboardDIB`：让冒烟 artifact 额外上传 PD 生成目录里的
+   `pdDIB.c` / `Drawing.c` / `pdCanvas.c`（`--keep-for-debug` 后从
+   `.build/pd_build.out` 的 intermediates 路径取），或在 RTL 给
+   `VarPtrArray`/`PutMem4` 加 trace，确认 `srcSA.pvData` 到底为何是 0
+   （CreateBlank 失败 / Wrap 未生效 / UDT 布局不符）。
+3. 复核 `VB6_UC_DESIGN_SLOTS 8` 与 pdCanvas 10 个顶层设计子控件的关系：
+   trace 证明 10 枚都建出来了，但槽上限 8 —— 需要生成 pdCanvas.c 确认
+   哪些名字真走了 `vb6_UC_DesignSlotOf`（可能是 fail-safe 路径在起作用）。
+
+### 收口（2026-12-08）
+- dev 链：794e9a0a（实例表 512）→ 6486f6a7（孙辈 UC + RTL In/InIdx + b697）→
+  8737ecb3（实参序修正）→ 69aae8c1（夹具改窗体内部调用 + census 14）→
+  0c6cab2a（merge bless）→ 43c20763（[bless-emit] 触发）→ cd2945f1（自动登记）。
+- GA **47936674698 全绿**：Build / shape（自动登记 b697 两行）/ bas / vbp 全分片 /
+  compile / syntax / asm / smoke；b696、b697 均 x64+x86 通过；
+  `uc_scale_units` 落戳 14 通过。另 47936291733 除形状门外全绿，
+  证明「夹具 + census」判据本身成立（不是靠放宽）。
+- 冒烟最新仍是 run 47933081590（probe = 8737ecb3）：`ALIVE_AT_120S=False`，
+  但已推进到 `Drawing_CreateAlphaCheckerboardDIB+0x4c0`；下一刀从这里起。
+
+### 第六刀：外部 OLE 布局的多维 SAFEARRAY（2026-12-08）
+
+- 崩点：`0xC0000005 write 0x10` @ `vb6_Drawing_CreateAlphaCheckerboardDIB+0x4c0`，
+  指令 `mov byte ptr [eax], bl`、`eax=0x10`。
+- 根因（已坐实）：PD 的 `PutMem4 VarPtrArray(img()), VarPtr(sa)` 把一只手工拼的
+  `SafeArray2D` UDT 顶到数组变量上（OLE 布局：cDims/fFeatures/cbElements/cLocks/
+  pvData/rgsabound）。C3 的 `vb6_SafeArrayND` 首字段原是 int32 `dimCount`，UDT 的
+  `cDims=2 / fFeatures=0` 恰好被读成 `dimCount=2`；随后按 C3 ND 布局把
+  `rgsabound[0].cElements`（DIB 高度 16）当成 `data` 指针 ⇒ 首次写落 `0x10`。
+- 修法：ND 首槽改成 `{cDims, fFeatures=VB6_SA_ND_FFEATURES}`（结构尺寸与各字段偏移
+  逐字节不变）；非本 RTL 标记的 ND 指针一律按 OLE 头读 —— 界从 `rgsabound` 反序取
+  （`rgsabound[0]` 是最后一个 VB 下标，第 0 下标最快），地址 = `pvData + y*stride + x`；
+  元素访问 / UBound / LBound 三处分流；真越界仍抛 9。
+- 夹具 **b698**（`tests/b698_ole_2d_safearray/`，x64+x86）：复刻 PD 用法，钉元素落点、
+  UBound/LBound 反序、真越界 9；`PutMem4` 声明按官方签名 `(Address As LongPtr, Value As Long)`。
+- 顺带两处配套：
+  1. **objcache 键传递收 `.h`**（`msvc_driver_incremental.cpp`）：生成代码只直接
+     `#include "vb6rtl.h"`，内联体（`vb6_SaNdElemPtr`）在间接头 `vb6rtl_array.h` 里；
+     旧实现只 BFS 展开 `.inc`，改内联头后生成代码文本不变 ⇒ 键不变 ⇒ `--incremental`
+     复用按旧头编的 obj，与新的 RTL .c 搭配 ⇒ 一排 VBP（b209/b255/b202/b614 等）在 CI
+     上"输出不符"，本机无缓存则全绿。与 FIX-010 的 `.inc` 是同一个坑，隔了一层头。
+  2. A17 要求 `vb6_vtArray|vb6_vtVariant` 的写死兜底恰好 2 处 ⇒ `vb6_SaVtOfArrayPtr`
+     的外部 OLE 分支（第 3 处）已撤掉，TypeName 这一问不在干路。
+- CI：**47948201303 全绿**（Build / Baseline / Emit manifest / bas×2 / vbp×12 /
+  compile×2 / syntax / asm / gui / smoke）；b698 双架构通过。dev head `4eec1283`
+  （含两枚 bless 提交的 merge）；probe `33f41c69`（本刀 cherry-pick）。
+- 冒烟：run **47943362534**（probe 33f41c69）读数 `ALIVE_AT_120S=True / WINDOW_COUNT=10 /
+  DIALOG_COUNT=0`，无 `c3_crash.txt`，`VB6_Form_FormMain` 已建出（`vis=False`，
+  FormSplash 仍可见）。**`CreateAlphaCheckerboardDIB` 已越过。**
+- 下一处（不崩，被 PD 自己的错误处理吞掉）：`FormMain_Load experienced an error: #438`。
+  伴生读数：`C3_HOST_438` 两条 —— `UpdateAgainstCurrentTheme`（`VB6_UserControlHost`）、
+  `AssignTooltip`（`VB6_UserControlHost`）；`C3_LATEBIND_MISS IsChildInControlArray`
+  ×4；`C3_PACK not-dispatchable rva=0x62effe`；`C3_HOST_MEMBER_MISS` 的
+  `BackColor/MouseIcon/MousePointer/Icon`（各级 Form/UC host）；随后
+  `pdThemeColors.RetrieveColor` 取色索引越界。
+- 下一步：从 438 的三枚 host 成员起（`UpdateAgainstCurrentTheme` / `AssignTooltip` /
+  `IsChildInControlArray`），确认 UC host 的方法表投影；冒烟侧需要时打开 438 的目标名/
+  running trace，再决定是补 host 成员投影还是补 `C3_PACK` 的 dispatch 面。
+
+### 第七刀：UC 方法桥尾部 Optional 省略 + 设计槽位表 8→64（2026-12-08）
+
+- 438 两条 `C3_HOST_438`（`UpdateAgainstCurrentTheme` / `AssignTooltip`，对象 =
+  `VB6_UserControlHost`）的根因：`vb6_UC_OwnMethodCall`（`rtl/core/vb6forms/uc/uc_host.c`）
+  只接受 `argc == md->argc`。UC 自有方法带 `Optional` 时，早绑定调用点由 cgen 补缺省值 +
+  `_has_<X>` 标记；晚绑定调用点（`Control` 变量 / 枚举出来的对象）只发**实际给出的实参个数**
+  ⇒ 整条调用落空。
+  - 修法：`argc < md->argc` 时用 `argvCall[8]` 把缺位补成 Empty Variant；**argc 仍按原值**
+    交给 thunk，被省略位靠 cgen 的 `_has_<X>`（改发 `(argc > i)`）落回原生默认值
+    （`if (!_has_X) X = <默认>;`）。
+- 新崩点（同一条链的下一层）：`pdCanvas.CanvasView.UpdateAgainstCurrentTheme` 拿到的其实是
+  vScroll 的实例/句柄，`ucSupport = 0` ⇒ `vb6_pdUCSupport_ThemeUpdateRequired+0xf` AV。
+  根因：`VB6_UC_DESIGN_SLOTS` 只有 8 格，而 pdCanvas.ctl 实测 **10 个顶层 + 9 个孙辈**
+  设计孩子 = 19 枚；越界者全部退回**唯一共享 orphan 槽**，后写者覆盖先写者。
+  - 修法：8 → 64（512 实例约 2.2 MB BSS）。
+- 夹具（均 x64+x86 登记）：
+  - **b699** `tests/b699_uc_optional_args/`：`Control` 变量 + `For Each` 枚举后晚绑定调用
+    UC 自有 `Track(a, Optional b=5, Optional c="def")` / `Label2(ByRef, Optional ByRef)` /
+    `Zero(Optional a=3)`，钉住「补 Empty Variant 后仍落回声明默认值」。
+  - **b700** `tests/b700_uc_design_slots/`：Host 有 12 枚设计孩子（> 旧表 8 格），
+    逐个 `Ping`，每枚报 `UserControl.Extender.Name`；串台时 c09..c12 会打成一枚。
+- CI **47968731739 全绿**（dev `d7586c92`）：b699/b700 双架构、manifest 覆盖、census 全过
+  （`[bless-emit]` 自动登记提交 6a0d6ec0 已 merge）。
+- 冒烟：47966163594（含槽位修复）已越过 Canvas 串台；47968911486 的 meta 证明
+  `.build/pd_full/App/PhotoDemon/Themes` 确实落盘（`THEME_DIR_EXISTS=True` / `THEME_XML=10` /
+  `DEFAULT_DARK=True`）；47971578009 加主题 DBG 后读到 `exists=True`，但 PD 仍报
+  `failed to load theme file: Default_Dark.xml` ⇒ **文件能定位，但解析/落表失败**，
+  `pdThemeColors` 随之整片「invalid color index」。
+- 47971578009 的崩溃已换成 `0xC0000005` @ `vb6_pdLabel_UpdateAgainstCurrentTheme+0x20`
+  （`mov edx,[ecx+0x20]`，`ecx=0`；函数起点 0x355B80，调用方
+  `vb6_pdStatusBar_UpdateAgainstCurrentTheme+0xa05`，即
+  `lblCoordinates(0).UpdateAgainstCurrentTheme`）——见第八刀。
+
+### 第八刀：`.ctl` 设计面上的工程 UC 控件数组（2026-12-08）
+
+- 崩点：冒烟 47971578009 `0xC0000005` @ `vb6_pdLabel_UpdateAgainstCurrentTheme+0x20`
+  （`ecx=0`，读 `[ecx+0x20]`）。
+- 根因：`pdStatusBar.ctl` 设计面有工程内 UserControl 控件数组 `lblCoordinates(0..1)`。
+  声明侧对数组只发 `static vb6_CtrlArr vb6_arr_<名>`；创建侧 `ucHostInit` 对每枚元素
+  仍无条件写 `vb6_hwnd_<名>`（宏展开到**同一个**设计槽）⇒ N 枚元素互相覆盖，且从不
+  `vb6_CtrlArr_SetAt` ⇒ 运行期 `lblCoordinates(0)` 拿到 NULL ⇒ 方法体读 `NULL+0x20` 崩。
+- 修法（`cgen_form.cpp` 的 `ucHostInit`）：顶层循环识别 `knownControlArrays_`，逐元素
+  `vb6_UC_CreateDesignUserControlInIdx(...)` 后 `vb6_CtrlArr_SetAt(&vb6_arr_<名>, idx, h)`；
+  句柄表达式统一改成 `vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)`；`madeKids` 改存
+  `{控件, 实际句柄表达式}`，`emitDesignerStateProps` 用后者。
+- 夹具 **b701**（x64+x86）：`B701Host.ctl` 两枚工程 UC 设计孩子 `lblCoords(0/1)`，
+  `RunAll` 调 `lblCoords(0).Ping` / `(1).Ping`；叶子报 `UserControl.Extender.Name`；
+  needles `B701-PING=lblCoords_0` / `lblCoords_1` / `B701-DONE`。
+- CI **47976880608 全绿**（dev `113a2d25` + bless `f72d16fd`）；冒烟 47985255470 已越过该点。
+
+### 第九刀：模块限定、无括号、带 Optional 的调用（2026-12-08）
+
+- 读点：PD `UserPrefs.GetThemePath(Optional ByVal getUserThemePathInstead As Boolean = False)`，
+  `fullThemePath = UserPrefs.GetThemePath & themeFilename` 是**值上下文**里的无括号调用。
+- 根因：`cgen_expr_member_class_module.inc` 的「模块名.成员」值上下文分支（G3-E2）只给
+  **形参表为空**的 Function/PropertyGet 补 `()`；带 Optional 形参的落成
+  `vb6_<Mod>_<Fn>` 裸函数指示符 —— 值上下文把它当 BSTR ⇒ 空串。
+- 修法：G3-E2 对 Function/PropertyGet **一律补齐形参表** —— 空表补 `()`；非空按形参逐位
+  填默认值（ByVal 直填，ByRef 用 `&(CT){...}` 复合字面量），Optional 末尾补 `, 0`
+  （`_has_` 位）。callee 上下文仍由外层 `IndexOrCallExpr` 补括号与实参。
+- 夹具 **b702**（x64+x86）：`M702.ThemePath`（Optional）/ `Join2(a, Optional b="-")` /
+  `SelfQualified()`（内部 `M702.ThemePath & "self"`），钉住限定隐式/显式/括号/未限定与
+  同模块自限定；needles `B702-Q0..Q3 / M0 / S0 / B702-DONE`。
+- CI **47987011043 全绿**（dev `304897ca` + bless `8f896085`）；冒烟 47985255470 的
+  `DBGP1` 已是完整主题路径、`DBGP2=True` —— 路径定位修复生效。
+
+### 第十刀：Declare 边界的 Currency（2026-12-08）
+
+- 读点：主题文件「存在但零长度」——`pdFSO.FileLoadAsByteArray` 报
+  `source file is zero-length: ...Default_Dark.xml`（`lenOfFile=0`）。
+- 根因：`FileLenW_Large` 用 `GetFileSizeEx(hFile, tmpVal As Currency)` 再 `tmpVal*10000`
+  取字节数。VB6 的 Currency 形参在 Declare 边界上是**原始 64 位定标整数**（value*10000）：
+  ByRef 交 int64 指针、ByVal 交原始整数（x64 走通用寄存器）。C3 内部把 Currency 承载为
+  double 的**值**（Fix 126），声明侧却仍发 `double/double*` ⇒ `GetFileSizeEx` 把
+  LARGE_INTEGER 写进 double 的位型（本机探针 `C=2.47e-323`）⇒ `tmpVal*10000` 恒 0
+  ⇒ 所有文件判零长度。
+- **第一版（已撤回）**：声明侧把 Declare 的 Currency 发成 `int64_t`，调用点 mint int64
+  临时、语句末回写 `raw/10000`。b703 本地过，但 PD 的真实形状是**同句消费**：
+  `If GetFileSizeEx(h, tmpVal) <> 0 Then ... tmpVal ...` —— 语句末回写太晚，本地
+  `pdcur` 复现 `FileLenW_Large` 仍返回 0。教训：出参换算不能等到语句末。
+- **终版**：声明/调用点维持 `double` 值语义（**零 shape 变更**），换算**下沉到转发桩**：
+  - ByVal Currency：桩收 double 值 → `llround(v*10000)` 还原原始位 → 再走真 API（x64 也
+    进通用寄存器；double 会进 XMM，改前本来错价）；
+  - ByRef Currency：桩收 `double*` → scale 到 int64 临时 → 调真 API → `raw/10000`
+    写回 —— 同一条表达式内立即生效，`If API(...) <> 0 Then 用变量` 正确。
+  - 覆盖 14 枚：GetFileSizeEx / SetFilePointerEx / QueryPerformanceCounter/Frequency /
+    GetSystemTimeAsFileTime / FileTimeToLocalFileTime / StrFormatByteSizeW / GetMem8 /
+    PutMem8 / VarDecFromI8 / VarI8FromDec / VarI8FromR8 / VarI8FromStr / WindowFromPoint /
+    ChildWindowFromPoint / LBItemFromPt。全部**移入**手写 `vb6_di_stubs.c`
+    （`gen_di_stubs.ps1` 自动把该文件里的符号识别为手写并跳过，重生成桩族文件不会覆盖）。
+  - 用 `llround` 而非截断：`value*10000` 的浮点误差可能落在 N-ε，截断会 off-by-one。
+  - 动态（非桩）Declare 的 Currency 仍是旧口径：x86 栈上 8 字节位型碰巧等价，x64 ByVal
+    有已知缺口；目前 PD 的 Currency Declare 全在桩族里，留作挂账。
+- 夹具 **b703**（x64+x86）：`QueryPerformanceFrequency/Counter`（ByRef 出参换算）、
+  `GetFileSizeEx`（真实文件长度 1000..2000 字节）、`StrFormatByteSizeW`（ByVal 原始整数
+  1234 → "1.21 KB" 一类）、语句内可读回；needles `B703-FREQ/QPC/FSIZE/BYVAL/B703-DONE`。
+  本地 x64/x86 全 `Y`；VBFlexGridDemo x86 编译通过（Currency Declares 最密的夹具）。
+- emit 清单：本地 `scripts/emit_manifest.ps1 -Bless` 重算（新增 b703 两行，另 6 行随方案
+  回落）；CI 期待恢复一致。
+- 冒烟读数：
+  - 47990664381（`4719fdee`，第一版）：`EXIT=0`（不再 0xC000041D），日志里
+    **`zero-length` 全部消失**；卡在 FormMain_Load #9。
+  - 47993332207（`c8825f3e`，加 ContinueLoadingProgram/UserPrefs 面包屑）：设置引擎
+    全程通过（`DBG ups done`），`ContinueLoadingProgram` 六步全过，主题
+    `DBG init ... load=True len=25053 pdData=True` + `isTheme=True isColors=True`，
+    窗口管理器全过，`DBG ui 1..8` 全过，`LoadTheProgram() complete`（UC=118）；
+    随后 `FormMain_Load #438`（`VBHacks.InControlArray` 的 `Ctl.Parent.IsChildInControlArray`
+    晚绑定 miss：`C3_PACK not-dispatchable` + `[C3_LATEBIND_MISS] disp=00000000`），
+    并在 comctl32 子类链 AV（`av read 0x102a8`，VBHacks.SubclassProc → CallWindowProc 链）。
+  - 结论：**主题/皮肤已真正加载**；下一刀是 `Ctl.Parent` 在 UC 内层控件上回 Empty
+    （探针 `306f0198` 已打 Ctl/Parent 身份），修掉 438 后再看子类链 AV 是否随之消失。
+
+### 第十一刀：OLE SAFEARRAY 源的数组整体赋值（2026-12-08）
+
+- 先补第十刀的一处编译缺口：14 枚 Currency 桩搬进手写 `vb6_di_stubs.c` 后，该文件
+  没有 `commctrl.h`，`LBItemFromPt` 无声明 ⇒ RTL 的 PCH 分段编译 C2065，dev CI
+  **47993800044** 与冒烟 **47994771099**（`306f0198`）都是 `BUILD_EXIT=1`。
+  修法：`vb6_di_stubs.c` 补 `#include <commctrl.h>`；本地 b703 x64/x86 重编重跑全过。
+- 冒烟 **47996205647**（`c541a91a`，含上述修复）：构建过、主题加载过，但**提前**在
+  `DBG ui 2-loadleft`（`Load toolbar_Toolbox`）红成 `0xC000041D`：
+  `[SA] elem access out of range: arr=... idx=0 ub=-1298270732`，
+  发码点 = `Plugin_lz4.CallCDeclW+0x13e`，错误 9。
+- 根因：`vTemp = pa`（ParamArray 整体赋值）发出 `vb6_ArrayAssign1D(vTemp, pa)`。
+  `pa` 的 C 侧类型是 **OLE SAFEARRAY\***（`SAFEARRAY* of VARIANT`，`vb6_PA_Create`），
+  前端 24 字节与 C3 描述符同布局，但 **offset 24 的 `uBound` / 28 的 `isDynamic` 落在
+  1 维 OLE 描述符之外**（描述符只有 24+8 字节）——那是堆邻居。旧实现把这枚垃圾抄进
+  **自家**描述符（fFeatures 换成 0xA1D1），之后 `vTemp(0)` 被 `vb6_SaElemPtr` 的
+  `idx > uBound` 判成越界抛 9；窗口回调里没有 VB 错误处理器 ⇒ `0xC000041D`。
+  同一句在 b708（`c8825f3e`）侥幸通过，只因那台堆邻居恰好是大数 ⇒ **随机红**。
+- 修法：`vb6_ArrayAssign1D_Cb` 先认源——`fFeatures` 既不是 C3 1D 两档
+  （0xA1D1/0xA1D2）也不是 ND（0xA2D1），且 `fFeatures != 0`、`cDims == 1` 时，按
+  OLE 口径重建：`SafeArrayGetLBound/UBound/Vartype` 取界与元素档，`VT_VARIANT`
+  逐枚 `vb6_VariantCopy`（BSTR/对象各自持有），`VT_BSTR` 另配 `SysAllocString`，
+  纯值档按 `SafeArrayGetElemsize` 整块搬；`uBound` 一律 `lBound+count-1`。
+  取界失败（手工拼前缀那一档）答 NULL 退回旧路径 —— b691 的 `fFeatures=0` 不进新路。
+- 夹具 **b704**（x64+x86）：`vTemp = pa` 后取 `UBound/LBound` 与四个元素
+  （`1,"two",3.5,4`）、单实参、字符串元素深拷贝；needles
+  `B704-A=4,3,0,[1][two][3.5][4]` / `B704-B=1,0,0,[x]` / `B704-C=[keep]` / `B704-DONE`。
+  去修复版实测 x86 直接 `Unhandled error 9: Subscript out of range`，修复后双架构全过；
+  b691/b615/b618 回归全过。
+- 顺带修 CI 的静态门 **R11**（`check_currency_round_station.ps1`）：桩里的
+  `llround(v*10000.0)` 是「主人之外的第二处折算」⇒ 红。改问唯一主人
+  `vb6_CurrencyScale`（`vb6rtl_base.h`，整数/小数拆开、只舍一次），
+  `vb6_di_stubs.c` 直接 include 该头；b703/b704 x64+x86 重跑全过，静态门 R1..R21 绿。
+- 冒烟 **48000793767**（`710de8a6`，含 b704 修复）：lz4 那一格不再红；`FormMain_Load`
+  在 `UserPrefs.LoadUserSettings` 里红成 `#9`，发码点
+  `Strings.CountCharOccurrences+0x1c1`（栈：`pdXML.BasicXMLValidation` ←
+  `UserPrefs.LoadAndValidatePrefFile`）。
+- 同根第二格：`vb6_UBound`（和 1D 入口的 `vb6_UBoundND`）对**外来 1D 描述符**直接
+  `return safeArray->uBound` —— 手工拼前缀 / 真 SAFEARRAY 都没有 offset 24 这个槽。
+  `VBHacks.WrapArrayAroundPtr_Int` 把 String 顶成 Integer 数组后
+  `For i = 0 To UBound(srcAsShorts)`：旧实现答堆邻居，负数时零圈（b708 侥幸）、
+  正数时循环到 `cnt` 那一格才被 `vb6_SaElemPtr` 拦下 ⇒ 9。
+  修法：`possibleDimCount == 1` 时交 `vb6_Sa1DUpperBound`（`lBound + cElements - 1`）；
+  `vb6_SafeArrayGetPtr` / `vb6_SafeArrayPutElem` 的边界判定同口径。
+  ND（2..16 维，含未分配的自有 ND）出口不动。
+- 夹具：**b691** 扩读 `B691-UB=8` / `B691-LB=0` / `B691-LOOP=1`（`For i = 0 To UBound()`
+  里数一个 'C'），保留 `B691-OOB=9` 断言不放宽；b691/b698/b703/b704 双架构全过。
+- 下一刀：重跑冒烟。若继续前进，`FormMain_UpdateMainLayout` 里还有一格
+  `m_Toolboxes` 描述符为 NULL（`Toolboxes.LoadToolboxData` 的 ReDim 之后仍是 NULL，
+  `CalculateNewToolboxRects` 第一句就 9）——怀疑模块级 UDT 动态数组的 ReDim 没落到
+  全局槽上；冒烟读数确认后再单独立刀。
+
+### 第十二刀：默认实例名 / Me 限定的控件数组元素（2026-12-08）
+
+- 冒烟 **48004847056**（`e793db9e`）：**大步前进**。设置、插件、主题、窗口管理器、
+  三个工具箱 Form_Load 与 ApplyThemeAndTranslations、选项/菜单/TabStrip/工具栏/图像
+  工具（335 个动作）、UI 图标、"LoadTheProgram() complete"、"Proceeding to load main
+  window"、`DBG wm rmt` 三次全部通过；`DBG ica` 显示 `Ctl.Parent` 已回 UC 实例
+  （`ptype=toolbar_Toolbox` 等，err=0；只有菜单项一类 `pnull=True ptype=Nothing`）。
+  最后红在 `FormMain_Load #438`。
+- 根因：`MainWindow.frm:2538` 的 `FormMain.MainCanvas(0).SetPositionAndSize ...`。
+  cgen 的控件数组拦截（`cgen_expr_member_precheck.inc` 的 P7.6）只认**裸名**
+  `MainCanvas(0)`；写成 `FormMain.MainCanvas(0)` 时 `IndexOrCallExpr.callee` 是
+  `MemberAccessExpr` ⇒ 整条落进 COM 兜底，对窗体 `GetProp "MainCanvas"` ⇒ 438
+  （`[C3_HOST_438] site=GetProp name="MainCanvas" obj=… cls=VB6_Form_FormMain`）。
+  VB6 里默认实例名与 `Me` 等价，两种写法必须同一出口。
+- 修法：P7.6 分支把 callee 的三种形都归一成"控件数组名"再走原有 `knownControlArrays_`
+  表 —— 裸 `IdentifierExpr`；`MemberAccessExpr{MeExpr, 名}`；`MemberAccessExpr{本模块
+  窗体名, 名}`（`moduleName_`）。跨窗体名不误进（`knownControlArrays_` 是逐模块的）。
+- 夹具 **b705**（x64+x86）：UC 控件数组 `ud(0)` 的 `SetVal` 调用与 `Describe()`/`Val`
+  读、内建 Label 数组 `lbl(0).Caption` 读，分别用 `X705Form.` 与 `Me.` 限定。
+  去修复版实测 x86 **原样复现** `[C3_HOST_438] site=GetProp name="ud" … cls=VB6_Form_X705Form`
+  （退出码 438）；修复后双架构全过；b655/b659 回归全过。
+- 下一刀：重跑冒烟，看 `UpdateMainLayout` 之后是否还有红。
+
+### 第十三刀：Me 限定控件数组**方法调用**的形参表推断（2026-12-08）
+
+- 起因：本地整编 PhotoDemon 内存不够，且 `pd_smoke.yml` 的 build step 是
+  `continue-on-error: true`、失败时不传完整输出，b713 的 `BUILD_EXIT=1` 无从定位。
+  新建两条 GA 探针（probe 工作树 `.temp/probe_smoke16`，推 `github`）：
+  - `.github/workflows/pd_build_probe.yml`（`d2cb9987`，补日志路径 `0c2e9960`）：
+    x86 vcvars + `Start-Process` 重定向整编，记 meta，失败 grep 后 `throw`
+    （**无 continue-on-error**），`if: always()` 上传 artifact。
+    **必须上传 `.build/pd_full/c3-error.log`** —— `pd_build.err` 只有一句
+    "编译失败 (exit code 2)"，真正的 cl 诊断全在这个 17MB 的日志里。
+  - `.github/workflows/pd_emit_probe.yml`（`cc72f8b9`）：只跑 `--emit-c`（不 cl，
+    内存压力小），`if: always()` 上传。run **48030770742** 成功（3m28s）。
+    注意 `EMIT_C_COUNT=0`（`%TEMP%\C3C` 拷贝没命中），但 **`emit.out` 是 56MB
+    全量 dump，直接 grep 它即可**。
+- b713 失败**不是 OOM**：`BUILD_SECONDS=367.5`（跑了 6 分钟才失败）、`STDERR_LINES=7765`。
+  两类 cl 错误：
+  | 错误 | 位置 | 性质 |
+  |---|---|---|
+  | C2197 `vb6_pdDropDown_AddItem` 参数太多 | `toolpanel_Crop.c` 2500/2502 等 4 处 | 本刀 |
+  | C2106 `'=': left operand must be l-value` | Eraser/Paintbrush/Pencil/Selections 共 13 处 | **写侧，未修** |
+- 根因：emit 证据 —— Crop 的 `ddGuides`（裸名）AddItem 正常 **9 实参**；
+  `Me.ddPreset(idxDropdown).AddItem` 生成 **11 实参**，`_has_` 序列错位成
+  `-1,1,1,1,0,0`（应 `1,1,1,0`）。链路：`cgen_call.cpp` Fix 254 →
+  `tryAdoptReceiverClassParams` → **`inferCallReceiverClassForParams`
+  （`cgen_util_classtype.cpp:44`）只认裸名控件数组**（`callee` 是 `IdentifierExpr`）。
+  `Me.Arr(i)` 的 callee 是 `MemberAccessExpr` ⇒ 取不到数组名 ⇒ 返回 "" ⇒
+  类感知形参表采纳失败 ⇒ 落 class-unaware `lookupModule("AddItem")` 兜底 ⇒
+  命中跨类同名方法 ⇒ 形参表错 ⇒ 多补/少补 Optional 与 `_has_`。
+  **第十二刀（b705）只打通了读侧发码出口（P7.6b），这条形参表类推断路径没同步。**
+- 修法：`inferCallReceiverClassForParams` 把 `recvNameNode` 指针逻辑改成
+  `std::string recvLower`，在 `IndexOrCallExpr` 分支新增 `MemberAccessExpr` 支，
+  用与 b705 P7.6b **同一判据**（`knownControlArrays_` 命中 + base 是 `MeExpr`
+  或 lower 为 `"me"`/`moduleName_`）取 `qa.memberName` 作数组名查
+  `knownUserControlCtrlVars_`。`check_g4_receiver_class_gate.ps1` PASS。
+- 夹具 **b714**（x64+x86）：从 b705 结构克隆而来，UC 方法改成 PD 的
+  `AddItem(String, Optional Long, Optional Boolean, Optional Long)` 形态；
+  另加一个**同名少参** `B714OtherUc.AddItem(String)`，且它在 `.vbp` 中
+  **排在前面** —— 这样 class-unaware 兜底才会错选它。
+  去修复版实测 `X714Form.c(143/154) error C2198`（兜底按 1 形参裁剪实参；
+  PD 那边因错选的类形参更多而表现为 C2197，**同源**）；修复后双架构全过：
+  `B714-A=y/2/0/99`、`B714-D=x/-1/-1/0`（VB6 `True=-1`）、`B714-F=z/3/0/0`。
+- **夹具踩坑（重要）**：手写 `.frm`/`.ctl` 时若 UC 块带 `ScaleHeight/ScaleWidth`、
+  或控件属性顺序与 b705 不同，实例创建会失败并在首次成员调用时
+  `0xC0000005`。**这不是编译器缺陷** —— 一度误判成 "ByVal String 运行期 AV"，
+  用「复制 b705 结构再改名」重建后 String+Optional 形态运行完全正常。
+  新夹具一律从既有可运行夹具克隆结构，别手写。
+  另注：`Set-Content -Encoding ASCII` 会把中文注释写成 `?`，夹具一律用 UTF-8 写。
+- 下一刀：**C2106 写侧**。`X705Form.lbl(0).Caption = "Q"` 会生成非法左值
+  `vb6_GetControlText(...) = ...`；需在 `src/backend/detail/stmt/cgen_assign_stmt_special.inc`
+  / `cgen_assign_prop_write.inc` 加与读侧对应的限定名归一。这是 PD 整编的另一道关。
+- 提交与验证：dev `d8c9aa0c`（双推 origin+github），CI **48045437291**；
+  probe cherry-pick `b898faa9`，整编探针 run **48045495412**。
+  emit 基线 `expectation-check=PASS`，**改写 0 / 新增 2** —— 本刀不动任何既有
+  夹具的发码，纯增量。另：第十二刀（b705）的 dev CI **48009263832 已 success**。
+- **整编探针 48045495412 回读确认**：`C2197=0`、`C2198=0`、`C2106=13`，
+  `other_errors=13` —— 第十三刀在 PhotoDemon 上完全生效，C2106 成为**唯一**阻塞。
+  dev CI 48045437291 **success**。
+
+### 第十四刀：Me 限定控件数组元素的**属性写入**（C2106，2026-12-08）
+
+- 现场（`c3-error.log` 13 处，与 emit 逐一对上）：
+  ```
+  vb6_GetControlVisible(vb6_CtrlArr_GetAt(&vb6_arr_cmdFlyoutLock, 0)) = 0;
+  vb6_GetControlVisible(vb6_CtrlArr_GetAt(&vb6_arr_cntrPopOut, 0)) = (-1);
+  ```
+  即**把读侧 getter 当成了左值**。分布：Eraser 1093/1094/1100/1101、
+  Paintbrush 1257/1258/1264/1265、Pencil 1100/1101/1107/1108、Selections 1808。
+- **根因（读 PD 原文才定死）**：`tests/photodemon/Forms/Toolpanel_Eraser.frm:546/547/564/565`
+  写的是 **`Me.cmdFlyoutLock(0).Visible = False`** —— **Me 限定**，不是裸名。
+  写侧 P7.6（`cgen_assign_stmt_special.inc:448`）只认 `idxExpr.callee` 是
+  `IdentifierExpr`；Me 限定时 callee 是 `MemberAccessExpr` ⇒ 整条不命中 ⇒
+  落普通赋值 ⇒ getter 当左值 ⇒ C2106。
+  **与 b705（读侧）、b714（形参表推断）是同一类漏同步，这是第三条腿。**
+  注意 `cntrPopOut` 是 `PhotoDemon.pdContainer`、`cmdFlyoutLock` 是
+  `PhotoDemon.pdButtonToolbox`，都是 **UC 控件数组**（且后者嵌在前者里）。
+- 修法：写侧 P7.6 用与读侧 P7.6b **完全相同的判据**把 callee 三种形归一成
+  控件数组名（裸 `IdentifierExpr` / `MemberAccess{MeExpr, 名}` /
+  `MemberAccess{本模块窗体名, 名}`），再走原有 `knownFormControls_` +
+  `getControlPropWriteFn`；`ctrlArrWriteCalleeArgs` 的名字参数改用归一后的
+  `ctrlArrText`（原来是 `arrId.name`）。
+- 夹具 **b715**（x64+x86）：UC 控件数组 `ud` + 内建 Label 数组 `lbl`。
+  Me / 默认实例名 / 裸名三种限定的 `Caption` 写各断言一格，UC 数组 `Visible`
+  写三种形做编译覆盖。去修复版实测 **4 处 C2106**；修复后双架构全过：
+  `B715-A=U2.5 / B=Q / C=R / D=S / E=U2.5`。
+- **夹具设计注意**：窗体只 `Load` 未 `Show` 时 `vb6_GetControlVisible` 答的是
+  真实窗口可见性（恒 0），**`Visible = True` 后读回仍是 0**。所以别拿 Visible
+  读值做断言，用 Caption 这类确定性属性；Visible 写只钉编译形态。
+- **相邻缺陷（本刀未修，另立刀）**：`Me.lbl(0) = "T"`（**默认属性**写 + Me 限定，
+  走 Fix 110b 那条路）发出 `vb6_form_ctrl_x715form_lbl` —— 窗体名被**小写化**，
+  而定义是 `vb6_form_ctrl_X715Form_lbl` ⇒ **LNK2019**。
+  根源在 `formNameOfRefExpr`（`cgen_util_ctrl.cpp:3039`）对 MeExpr 返回
+  `knownFormName_`（小写），Fix 110b 拿它直接拼 `cIdent(scopeFormCA)`。
+  与 C2106 不同类（链接期 vs 编译期），已从 b715 夹具移出以保持本刀聚焦。
+- 提交与验证：dev `05370b63`（双推 origin+github），CI **48053431915**；
+  probe cherry-pick `90530b9a`，整编探针 run **48053477160**。
+  emit 基线 `expectation-check=PASS`，**改写 0**（reused=1312 / recomputed=4）
+  —— 既有夹具无一使用 Me 限定控件数组属性写，所以本刀纯增量。
+
+### 里程碑：PhotoDemon **首次整编通过**（2026-12-08）
+
+- 整编探针 **48053477160**（probe `90530b9a` = b714 + b715）**全绿**，
+  dev CI **48053431915** 亦 success。产物回读（用户下载解压到桌面 `.build`）：
+  ```
+  BUILD_EXIT=0   BUILD_SECONDS=270.9   EXE_EXISTS=True   EXE_BYTES=13164544
+  error C=0      error LNK=0          fatal=0             warning C=0
+  C2197=0        C2198=0              C2106=0
+  ```
+  `pd_build.err` 的 7760 行全是 `C3: TIMING …` 与 CoClass identity minting 信息，
+  无一条诊断。**PhotoDemon.exe 13.16 MB 首次产出。**
+- 通关路径回顾（三条腿同一类漏同步，逐条补齐）：
+  | 刀 | 腿 | 症状 |
+  |---|---|---|
+  | b705 | 读侧发码出口 P7.6b | 运行期 438 |
+  | b714 | 形参表类推断 | cl C2197 / C2198 |
+  | b715 | **写侧赋值 P7.6** | cl C2106 |
+  三处都只认裸名控件数组，Me / 默认实例名限定 (`Me.Arr(i).Member`) 的 callee 是
+  `MemberAccessExpr` 而漏掉。**以后遇到控件数组相关缺口，先查这三条腿是否都归一了。**
+- 下一步：冒烟 **48057202169**（`pd_smoke.yml`，probe 分支带 DBG 探针），
+  看启动期能走到哪。此前 b713 冒烟最后红在 `FormMain_Load #438`（已由 b705 修掉），
+  预期这次能过 `UpdateMainLayout` 往后走。
+- 冒烟全部结束后仍需回退 probe 分支的 DBG 探针（Main.bas、UserPrefs.bas、
+  VB_Hacks.bas、pdVisualThemes、pdWindowManager、scripts/pd_smoke_probe.ps1 等）。
+
+### 冒烟 48057202169 回读：启动期大幅前进，新阻塞是 `FormMain.Show vbModeless`
+
+整编通过后的第一次冒烟（probe `90530b9a` = b714 + b715）。产物由用户下载解压到
+桌面 `photodemon-smoke-logs`。
+
+- 启动期走到的位置（`pd_smoke.out` 418 行）：
+  `LoadTheProgram() complete` → `Proceeding to load main window` →
+  `Registering toolbars` → `DBG wm rmt enter num=1/2/3 ub=3` 三次全过 →
+  最后红在 `FormMain_Load #438`。
+- `SMOKE_PID=9444 ALIVE_AT_120S=False WINDOW_COUNT=0 DIALOG_COUNT=0 EXIT_CODE=0`
+  —— 进程已退，没有窗口起来。
+- `pd_smoke.err` 3223 行里**只有 1 条** `C3_HOST_438`：
+  ```
+  [C3_HOST_438 #1] site=GetProp name="Show" obj=... isWin=1 cls=VB6_Form_FormMain parent=-
+  ```
+  b705 修掉的那条 `name="MainCanvas"` 已消失。
+- 另有大量 `WARNING! Couldn't find image: NN` /
+  `IconsAndCursors.AddImageResourceToClsMenu failed`（资源图标缺失，未深究，不阻塞）。
+
+### 第十五刀（b716）：窗体**自身**的内建方法带实参被当集合属性读
+
+- **现场**：`tests/photodemon/Forms/MainWindow.frm:2165` 的 `FormMain.Show vbModeless`。
+- **坏发码**（本地夹具精确复现）：
+  ```c
+  vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_X716Form, L"Show"), NULL,
+                    (void*[]){vb6_ComPackInt(0)}, 1);
+  ```
+  先按**属性读**取 Show 再对它调默认成员 ⇒ 第一步 GetProp 必失败 ⇒ 438。
+- **关键对照**：同段零参的 `X716Form.Refresh` 发的是正常
+  `vb6_ComCall(vb6_hwnd_X716Form, L"Refresh", NULL, 0)`。
+  ⇒ **零参路径好、带实参路径坏**，缺口只有一半。
+- **根因（函数级）**：`cgen_expr_call_com_bind.inc:288` 那道
+  「取属性 + 默认成员下标」闸门的条件是
+  `axSlotObj && !positional.empty() && !axIsScaleMethod && !axMemberIsMethod237`。
+  其中 `axMemberIsMethod237` 只认两类方法：
+  ① ComClass 的 `invkind=METHOD`（账 #237）；② 工程内 UC 的带参成员（Fix 192c）。
+  **窗体自身既不是 ComClass 也不是 UC** ⇒ 两条都问不出 ⇒ `Show` 被当成集合属性。
+  `axSlotObj` 按 `vb6_hwnd_` 前缀认宿主槽，窗体自己的槽同样命中。
+  这与当年 `Me.ScaleX(8,3,…)` 被编成「取 ScaleX 属性 + Item 下标」（C2113×2）
+  是**同一味**，那次只硬补了 `axIsScaleMethod` 两个名字，没有把「窗体内建方法」
+  这一整类认出来。
+- **修法**：新增名表 `CCodeGen::formBuiltinIsMethod(ctrlType, memberLower)`
+  （`cgen_util_ctrl.cpp`，与 `controlZeroArgMethod` / `controlOneArgMethod` /
+  `controlScaleMethod` 同一家族；声明在 `cgen_helpers.inc`），
+  闸门加一条 `&& !axIsFormBuiltinMethod716`，接收者类别问既有的 `formCtrlSlot`。
+  修好后发 `vb6_ComCall(hwnd, L"Show", (void*[]){vb6_ComPackInt(0)}, 1)`，
+  由宿主模型调用链（`uc_hostmodel_call.inc:197`）按名应答 → `vb6_ShowForm`。
+- **名表口径（重要，别往里乱加）**：只收宿主模型真按名应答的那几枚
+  `show / hide / refresh / setfocus / move / zorder`，且**刻意排掉两族**：
+  - **画布动词**（Cls / Print / Line / PSet / Circle / Point / Scale）：唯一权威是
+    `src/common/canvas_drawing.hpp`，出口由画布码头拼，不走 COM。收进来就把它们
+    从正确出口拽到通用晚绑定上（宿主模型对 Print/Line 只 `return 1` 空实现）。
+  - **Controls**：它是**集合属性**，`Form.Controls(name)` / `(index)` 正是要走
+    「取属性 + 默认成员下标」那一档（PD `VB_Hacks.bas:239`
+    `Ctl.Parent.Controls(Ctl.Name)` 就是这一形，宿主模型另有专门应答）。
+  `Move` / `ZOrder` 在 `callee_member.inc` 已有专档（Fix 162a / n`），正常到不了
+  这道闸门；列进来是让名表与宿主模型那份名单对齐，专档缺席时也不退化成属性读。
+  `TextHeight` / `TextWidth` 本刀**未收**（它们在 `controlOneArgMethod` 有 Form 档
+  出口，收进来反而会拽到宿主模型不认的通用晚绑定上）—— 维持原状，另账。
+- **夹具 b716**（`tests/b716_form_show_method/`，x64+x86 已登记 `run_tests.ps1`）：
+  12 格全过、stderr 干净、exit 0：
+  ```
+  B716-A=start / B=shown / C=refreshed / D=meshown / E=N1 / F=N2
+  / G=zorder / H=moved / I=N2 / J=N2 / K=hidden / DONE
+  ```
+  - A–D：`X716Form.Show vbModeless` / `Me.Show vbModeless`（本刀）+ 零参 Refresh 对照
+  - E/F：用户自定义窗体过程 `Note(ByVal s As String)` 带实参，**本来就是好的**
+    （直接发 `vb6_X716Form_Note`），钉住不受影响
+  - G/H：`ZOrder 0` / `Move 120,450` 专档不回退
+  - I/J：`Controls("lbl").Caption` **集合**仍走取控件那一档（按名取 = PD 那一形）
+  - K：零参 `Hide` 对照
+- **去修复版实测变红**：`git stash` 三个源文件 → `build.bat` → 编译运行，
+  `EXIT=438`，只打到 `B716-A=start`，
+  `[C3_HOST_438 #1] site=GetProp name="Show" cls=VB6_Form_X716Form`
+  —— 与 PD 冒烟现场 `cls=VB6_Form_FormMain` 同形。
+- **emit 基线**：`expectation-check=PASS`，`reused=0 recomputed=1318`（exe 变了全量
+  重算），**改写 0 / 新增 2 / 退场 0**。新增 2 = b716 的两个输入。
+  ⇒ 既有 1316 份夹具**无一**使用「窗体内建方法 + 带实参」这一形，本刀纯增量。
+- 静态门全 PASS：`g4_receiver_class_gate` / `form_pseudo_table` / `form_draw_state` /
+  `com_latebind_guard` / `vbp_fixture_census`（548 个夹具，两头不靠 0）。
+- 提交与验证：dev **`7d62ec91`**（双推 origin+github），CI **48063328358 = success**；
+  probe cherry-pick **`0584ba70`**，冒烟 run **48063410666 = success**。
+  文档提交 `42fb1eb9`（[skip ci]，在代码 CI 起来后才推）。
+
+### 冒烟 48063410666 回读：b716 在 PhotoDemon 上**已生效**，阻塞前进到下一处
+
+产物已下载到 `.temp/smoke_b716/`（`photodemon-smoke-logs`，6.2 MB）。
+
+- **438 现场换了**（这是 b716 生效的直接证据）：
+  | | site | name | cls |
+  |---|---|---|---|
+  | b715 冒烟 48057202169 | GetProp | `Show` | `VB6_Form_FormMain` |
+  | b716 冒烟 48063410666 | GetProp | `GetWidth` | `VB6_UserControlHost`（parent=`VB6_Form_toolbar_Toolbox`）|
+  `pd_smoke.err` 288212 字节里仍**只有 1 条** `C3_HOST_438`。
+- 启动期位置与上一跑相同（`LoadTheProgram() complete` → `Proceeding to load main
+  window` → `Registering toolbars` → `DBG wm rmt enter num=1/2/3 ub=3` 三次全过），
+  但 `FormMain.Show vbModeless` 这一句已不再报错，红点往后移到工具条重排。
+- `SMOKE_PID=1648 ALIVE_AT_120S=False WINDOW_COUNT=0 DIALOG_COUNT=0 EXIT_CODE=0`
+  —— 仍未起窗。
+- 另有 `[C3_LATEBIND_MISS #1..#N] site=ComCall name="IsChildInControlArray" disp=0`
+  大量重复（`VB_Hacks.bas` 那个函数在空对象上被调），**不是本次 438 的成因**，另账。
+
+### 第十六刀候选（b717，启动期当前唯一阻塞）：`As Object` 持有的 UC 实例，零参 Public Function 读不到
+
+- **现场已定位到行**：`tests/photodemon/Forms/Toolbar_ToolSelect.frm`
+  （注意 **文件名与 VB_Name 不同**：`Attribute VB_Name = "toolbar_Toolbox"`，
+  所以 438 里的 parent 是 `VB6_Form_toolbar_Toolbox`）。
+  ```vb
+  ' :877 ReflowButtonSet(...)
+  Dim i As Long, targetObject As Object          ' :879  ← As Object，不是具体 UC 类型
+  Set targetObject = cmdTools(i)                 ' :886  ← pdButtonToolbox **控件数组元素**
+  targetObject.SetPosition hOffset, vOffset      ' :892  ← 带参方法，这一句没报错
+  targetObject.Visible = ttlCategories(...).Value ' :895  ← 属性写，没报错
+  hOffset = hOffset + targetObject.GetWidth + …  ' :898  ← **零参 Function，438 在这里**
+  ```
+  同形还有 `:899 GetWidth`、`:901 GetHeight`，以及 `:858 PositionToolLabel` 的
+  `ByRef referenceButton As Object` → `:863 referenceButton.GetHeight`、`:865 .GetTop`。
+- **方法确实存在**：`Controls/pdButtonToolbox.ctl:504 Public Function GetWidth() As Long`
+  （`GetWidth = ucSupport.GetControlWidth`），`:512 GetHeight`，`:520 SetPosition`。
+- **兜底机制也已存在**，所以不是「没想到要兜」：
+  `src/rtl/core/vb6forms/uc/detail/uc_hostmodel_getprop.inc`
+  - `:102`（认不出接收者那一档）
+  - `:417` `if (vb6_UC_OwnMethodCall(obj, name, 0, NULL, out)) return 1;`
+  - `:418` `if (r && r->me && r->me != obj && vb6_UC_OwnMethodCall(r->me, …)) return 1;`
+  这三处是上一轮为 `Main.bas:553 …MainCanvas(0).GetZoomDropDownReference` 加的
+  （同一类：UC 零参 Public Function 在值语境被当属性读）。
+  **本次 `GetWidth` 仍然落到 `:419 vb6_ho_report438` ⇒ 说明这三发都没命中。**
+- **根因已钉到行（不需要探针，旧 emit dump 就是铁证）**：
+  `src/backend/detail/module/cgen_form_uc_methods.inc:171-190` 那道
+  **Function 返回类型正向名单**只放行四类：
+  | 档 | 返回类型 | retBox | 状态 |
+  |---|---|---|---|
+  | ① | 无显式类型 / `As Variant` | 0 | 放行 |
+  | ② | `As <工程类 / 工程内 UC>` | 1 | 放行 |
+  | ③ | `As Object/Picture/StdPicture/Control` | 2 | 放行 |
+  | ④ | `As <Enum>` | 3 | 放行（上一轮为 PD `GetControlType` 加的） |
+  | — | **其余一律 `continue`（:189）** | — | **标量返回全被挡在表外** |
+  `Public Function GetWidth() As Long` ⇒ `ps->type = Long ≠ Variant`、
+  retLower=`"long"` 非 objectish、非工程类、非 Enum ⇒ **:189 `continue`**
+  ⇒ 不进 `ucMethods` ⇒ 晚绑定读它必 438。
+  注释里写的意图是「排除**数组返回**与 **UDT 返回**」（那两族装箱会 C2440），
+  但正向名单顺手把**普通标量**（Long/Integer/Single/Double/Boolean/String…）
+  也一起排掉了 —— 而标量恰恰是最好装箱的一档。
+- **铁证（`.temp/pd_emit_probe_48030770742/photodemon-emit-probe/emit.out`）**：
+  - `:317869` `vb6_pdButtonToolbox_ucMethods[]` 只有 **10** 项：
+    `AssignTooltip / FlashButton / GetControlType / SetHeight / SetLeft /
+    SetPosition / SetPositionAndSize / SetTop / SetWidth / UpdateAgainstCurrentTheme`
+    —— **`GetWidth / GetHeight / GetLeft / GetTop` 一个都不在**。
+  - `:317759` `vb6_pdButtonToolbox_ucProps[]` 11 项里也没有它们（不是被挪去属性表）。
+  - 对照组：`GetControlType() As PD_ControlType`（**Enum**，零参）**在表里**
+    ⇒ 不是「零参 Function 一律不收」，是**返回类型**这一维被挡。
+  - 原生 thunk 本身是存在的：`:318514 int32_t vb6_pdButtonToolbox_GetWidth(vb6_cls_pdButtonToolbox* me)`
+    ⇒ 只缺「按名桥」那一行登记，不缺实现。
+- **两条路的发码对照（同一份 dump，说明编译器侧按设计如此，缺口在表）**：
+  ```c
+  /* 早期绑定 (裸名 / 控件数组直接访问) —— 好的, 真函数调用 */
+  vb6_pdContainer_GetHeight((vb6_cls_pdContainer*)vb6_UC_InstanceOf(
+      vb6_CtrlArr_GetAt(&vb6_arr_ctlContainer, i)))            /* :992413 */
+  vb6_pdButtonToolbox_GetWidth((vb6_cls_pdButtonToolbox*)vb6_UC_InstanceOf(
+      vb6_CtrlArr_GetAt(&vb6_arr_cmdAction, 0)))               /* :339208 */
+
+  /* 晚绑定 (As Object 变量) —— 属性读, 落宿主模型 GetProp */
+  vb6_ComGetIntProp((void*)vb6_ObjectRequireSet((void*)(targetObject)),
+                    L"GetWidth")                               /* :996094 */
+  ```
+  `As Object` 的类型编译器无从知道，发晚绑定属性读是**对的**；
+  宿主模型 GetProp 的零参 Function 兜底（`uc_hostmodel_getprop.inc:102/417/418`）
+  也是对的、且已在位 —— 它调 `vb6_UC_OwnMethodCall`，而
+  `uc_host.c:838` 查的就是那张**缺项的表**，所以三发全空 ⇒ `:419 report438`。
+  **结论：修发码侧的名单，不要动 RTL 兜底（那三处是对的）。**
+- **下一刀（b717）该怎么做**：把标量返回放进正向名单，新增一档 retBox（或复用
+  Enum 那一档的 `vb6_VariantFromValue` 出口，它靠 `_Generic` 分派）。要点：
+  - 必须**仍然排除**数组返回（`ps->isArray || ps->dimCount > 0`，:174 已有）与 UDT 返回；
+  - `String` 返回原生是 `BSTR`，装箱口径要单独核对（`vb6_VariantFromValue` 对 BSTR
+    落哪一档），别与 Long 混为一谈；
+  - `Currency` 返回遵守铁律（`int64 = 值×10000`，走 `vb6_CurrencyScale`，不得 `llround`）；
+  - 定类型/ boxing 的权威出口要先找现成的那位主人，别在名单里另抄一份映射。
+- **⚠ 爆炸半径比 b716 大得多，动手前先跑 emit 基线看改写面**：
+  这一档放开后，**语料里每一个带标量返回公有 Function 的 UC** 都会新增桥 thunk 与
+  表行（PD 的 `GetWidth/GetHeight/GetLeft/GetTop` 在几十个 .ctl 里重复出现）。
+  b716 是「改写 0 / 新增 2」的纯增量刀，b717 预期**改写 > 0**，
+  需要逐份归因（新增桥 = 预期；既有发码形状变化 = 要查）。
+  另：新桥会改 `ucMethods` 表行数与 `methodCount`，
+  `check_rtl_proto_arity` / `check_uc_default_member` / `check_uc_instance_exit`
+  这几道哨兵可能钉着旧形状，先跑一遍再改。
+- 与 b705/b714/b715 那三条腿**不同族**：那三条是「Me 限定控件数组」的限定形漏认，
+  这一条是「`As Object` 晚绑定 + UC 零参 Function」的宿主模型归属问题。
+
+### 相邻缺陷（未修，候选 b718）：`Show` 的 **modal 实参被宿主模型丢掉**
+
+- `vb6_ShowForm(void* hwnd, int modal)` 本身**是认 modal 的**
+  （`vb6forms.c:1965` 起：禁用 owner + 本地消息循环直到窗体销毁）。
+  但宿主模型那一臂硬写 0：
+  ```c
+  /* uc_hostmodel_call.inc:197 */
+  if (_wcsicmp(name, L"Show") == 0) {
+      vb6_HostObjRec* hShowA = vb6_ho_find((void*)obj);
+      if (hShowA && hShowA->isForm) { vb6_ShowForm((void*)obj, 0); return 1; }
+      ...
+  ```
+  ⇒ 经晚绑定到达的 `Show vbModal` 会**静默变成 modeless**。
+- b716 之前这条路根本到不了（先 438 崩掉），所以这个缺口一直被掩盖；
+  b716 把实参送到宿主之后它才显形。**这是「响亮的错」换成「安静的错」，要接着修。**
+- PD 现场（`rg -i "\.Show\s+vb(Modal|Modeless)" tests/photodemon`）：
+  | 位置 | 写法 | 走哪条路 |
+  |---|---|---|
+  | `MainWindow.frm:2165` | `FormMain.Show vbModeless` | 本刀（同窗体默认实例名） |
+  | `Tools_ScreenVideo.frm:313` | `Me.Show vbModeless` | 本刀（Me） |
+  | `Dialog_InputBox.frm:118` | `Me.Show vbModal, FormMain` | **本刀 + modal 缺口** |
+  | `Interface.bas:1595/1597` | `FormWait.Show vbModal/vbModeless, ownerForm` | 跨窗体（`form_builtin.inc:285` 外部路） |
+  | `UpdateEngine.bas:557` | `FormUpdateNotify.Show vbModeless, FormMain` | 跨窗体 |
+  | `Main.bas:505` | `FormSplash.Show vbModeless` | 跨窗体 |
+  `Dialog_InputBox` 不在启动期路径上，所以**不阻塞冒烟**；但用户一旦唤起输入框，
+  modeless 会让调用方立刻往下读结果 ⇒ 读到空输入（功能性错，不崩）。
+- **为什么本刀不动它（风险已评估，别贸然改）**：把那一臂改成读 `argv[0]` 只要两行，
+  但会让**既有绿夹具**真的进模态循环。语料里 `.Show vbModal` 的现场：
+  `tests/VBFlexGridDemo/MainForm.frm:512/521/691`（`.Show vbModal, Me`，With 块）、
+  `:591`（`UserEditingForm.Show vbModal`）、
+  `tests/NewTab-test/frmMain.frm:104/108/112`、`tests/modal/ModalMain.frm:173`。
+  其中若有原本经宿主臂「静默 modeless」才跑过去的，改完就会**挂在模态循环里**
+  （靠 `run_tests.ps1` 的单例墙钟预算兜底，但那是红不是绿）。
+  ⇒ b718 要**先逐条判明这些现场各走哪条路**，再配一个能自己终止的模态夹具
+  （对话框侧 `Unload Me` 或 Timer 关闭），不能只改 RTL 两行就上。
+- 另：`Show` 的第二枚实参（ownerForm）目前也没用上 —— `vb6_ShowForm` 取的是
+  `GetWindow(hwnd, GW_OWNER)`。b718 一并判。
+- **优先级**：排在 b717（GetWidth）之后 —— 它不阻塞启动期，只在用户唤起输入框时显形。
+
+- **已由第十九刀 b720 收掉（2026-12-08）**：宿主 `Show` 那一臂现在读 `argv[0]`
+  （`vb6_ho_variantToLong` → modality）与 `argv[1]`（vt 9/13 → `vb6_UC_UnwrapHost` → owner），
+  owner 只在「本窗尚无 GW_OWNER + 非 WS_CHILD + 确是另一扇真窗」时落 `GWLP_HWNDPARENT`，
+  再 `vb6_ShowForm(obj, showModal ? 1 : 0)`。上面担心的「既有绿夹具挂进模态循环」已逐条判明：
+  `VBFlexGridDemo/MainForm.frm:512/521/691`、`NewTab-test/frmMain.frm:104/108/112` 的
+  `.Show vbModal` **全在 Click 事件里**，不在启动路径 ⇒ GUI auto 用例（3 秒采样）到不了；
+  真正在启动期走模态的 `tests/modal/ModalMain.frm:173` 双架构 12/12 全绿。
+  另配了能自解的模态夹具 `tests/b720_form_show_owner/`（对话框侧 Timer 自动 `Unload Me`）。
+  详见下方「第十九刀 b720」。
+
+### 仍挂账的相邻缺陷（前刀记录，未修）
+
+- **LNK2019**：`Me.lbl(0) = "T"`（**默认属性**写 + Me 限定，走 Fix 110b）发出
+  `vb6_form_ctrl_x715form_lbl`，窗体名被小写化，定义却是 `vb6_form_ctrl_X715Form_lbl`。
+  根源 `formNameOfRefExpr`（`cgen_util_ctrl.cpp:3039`）对 MeExpr 返回小写
+  `knownFormName_`。PD 未触发，不阻塞整编。详见第十四刀那一节。
+
+---
+
+## 第十六刀 b717：标量返回的公有 UC Function 进 ucMethods 表（retBox=4）
+
+**提交** `48a21eec`（双推 origin + github）；probe cherry-pick `4176724e`。
+
+### 根因（钉到行，无需探针）
+
+`src/backend/detail/module/cgen_form_uc_methods.inc` 的**收集闸门**是一份正向名单：
+
+| 档 | 返回类型 | retBox | 旧状态 |
+|---|---|---|---|
+| ① | 无显式类型 / `As Variant` | 0 | 放行 |
+| ② | `As <工程类 / 工程内 UC>` | 1 | 放行 |
+| ③ | `As Object/Picture/StdPicture/Control` | 2 | 放行 |
+| ④ | `As <Enum>` | 3 | 放行（b695） |
+| — | **其余一律 `continue`** | — | **标量返回全被挡在表外** |
+
+注释写的意图是排除**数组返回**与 **UDT 返回**，但正向名单顺手把普通标量也排掉了。
+`Public Function GetWidth() As Long` ⇒ 非 Variant、非工程类、非 Object 档、非 Enum
+⇒ `continue` ⇒ 不进 `ucMethods` ⇒ 晚绑定读它必 438。
+
+**这不是「标量函数没实现」**：原生 thunk `vb6_pdButtonToolbox_GetWidth` 一直都在
+（旧 dump `:318514`），早期绑定（裸名 / 控件数组）走真函数调用也一直是好的
+（`:992413`）。缺的只是**按名桥登记**。同一枚 UC 的 `SetWidth`（Sub，无返回类型）
+在表里 ⇒ **写侧通、读侧断**。
+
+`b679_uc_value_fn/X679Uc.ctl:22` 当年白纸黑字挂起的就是这一档：
+「返回标量/字符串/日期的仍不桥（需按值拆箱，属另一档，本夹具不钉）」。
+
+### 修法
+
+1. **闸门**加 `scalarRet` 判据：`!vbScalarOfName(retLower).empty()`。
+   复用本文件既有的 `vbScalarOfName`（与 props 侧同口径），**不另立名单** ——
+   它认哪九个这里就放哪九个（boolean/integer/long/longptr/byte/single/double/date/string）。
+   Currency / UDT 天然不在表内（Currency 是结构体，另有 ×10000 铁律那条路）；
+   数组返回上面 `ps->isArray || ps->dimCount > 0` 已拦。
+2. **新增 `retBox=4`**，并在 `UcMethPick` 存 `retVb`（VB 标量类型名）。
+   ⚠ 必须存 **VB 名**而不是从原生 C 类型反查：Boolean 与 Integer 的原生都是
+   `int16_t`，`vbScalarOfType` 反查分不开。
+3. **装箱**一律交 `vb6_VariantFromValue` 的 `_Generic`（`vb6rtl_variant.h:371`，
+   值→Variant 的**单一权威**），只有两型显式点名：
+
+   | 型 | 原生 C | `_Generic` 会挑 | VB6 要 | 出口 |
+   |---|---|---|---|---|
+   | Boolean | `int16_t` | short ⇒ VT_I2(2) | VT_BOOL(11) | `vb6_VariantBool` |
+   | Date | `double` | double ⇒ VT_R8(5) | VT_DATE(7) | `vb6_VariantDate` |
+
+   其余（Integer/Long/LongPtr/Byte/Single/Double/String）`_Generic` 挑得对。
+
+### 验证
+
+- 夹具 `tests/b717_uc_scalar_ret/`（b717.vbp / X717Form.frm / X717Uc.ctl / ModX717.bas），
+  **13 格**，从 b679 克隆结构。模块侧 `Dim o As Object` + `Set o = X717Form.uc(0)`
+  与 PD `Toolbar_ToolSelect.frm:879/886/898` 同形。
+  ```
+  B717-A=start / W=120 / N=7 / R=1.5 / D=2.25 / B=True / S=hello / Y=9
+  / VTB=11 / VTT=7 / VTW=3 / CALL=ok / DONE
+  ```
+  VTB/VTT 两格专钉装箱档位（防上面那两个陷阱），CALL 一格钉 Sub 走 Call 站不受影响。
+- **x64 / x86 输出逐字一致**，stderr 长度 0，exit 0。
+- **去修复版实测变红**：`git stash` 单文件 → build → 编译运行 ⇒ `EXIT=438`，
+  只到 `B717-A=start`，
+  `[C3_HOST_438 #1] site=GetProp name="GetWidth" cls=VB6_UserControlHost parent=VB6_Form_X717Form`
+  —— 与 PD 现场逐字同型。已 pop + rebuild 恢复。
+- **邻近档无回归**：b679（`B679-V=7 / SELF-V=7 / DONE`）、b695（`B695-TYPE=7 / DONE`）均 exit 0。
+- **四道哨兵 PASS**：`check_rtl_proto_arity`（1905 对签名）、`check_uc_default_member`、
+  `check_uc_instance_exit`、`check_g4_receiver_class_gate`。
+- 已登记 `tests/run_tests.ps1`（b716 之后，`$b717Needles` + 两条 Test-Vbp）。
+
+### ⚠ 本地 emit 基线未跑完（内存不足）
+
+本刀**预期改写 > 0**（语料里每个带标量返回公有 Function 的 UC 都会新增桥 thunk 与表行；
+PD 的 GetWidth/GetHeight/GetLeft/GetTop 在几十个 .ctl 里重复），与 b716 的「改写 0」不同。
+本地 `emit_manifest.ps1` 与 PD `--emit-c` 并发跑到一半 PowerShell OOM 退出，
+`emit-manifest.expected.txt` **未被写坏**（git status 已确认）。
+⇒ 改由 **CI + GA emit probe** 验证，回读后需**逐份归因改写面**。
+
+### 本轮 GA / CI
+
+| 用途 | run | 分支 |
+|---|---|---|
+| dev CI | `48072954746` | dev @ `48a21eec` |
+| emit probe（全量 C dump） | `48073009858` | probe @ `4176724e` |
+| 整编 + 冒烟 | `48073016978` | probe @ `4176724e` |
+
+**验收点**：emit probe 的 `emit.out` 里 `vb6_pdButtonToolbox_ucMethods[]` 应从 **10 项**
+变为含 `GetWidth/GetHeight/GetLeft/GetTop`；冒烟 `pd_smoke.err` 的 `C3_HOST_438`
+应不再是 `name="GetWidth"`。若仍红，按新错误再立刀。
+
+### 踩坑记（本轮新增，务必看）
+
+**`multiedit` 批量编辑匹配到了与 HEAD 不同的文本，连改坏两处**：
+把既有的枚举发射行 `c_.emitLine(...)` 换成了不存在的 `code += ...`，
+并把 pick 段的 `if (isFnPick) { const std::string retName = ps->variableTypeName; ... }`
+整段换成了臆造的 `ps->retType` 形态 ⇒ C2065 `code` / `retName` 未声明。
+**处置**：`git show HEAD:<file>` 取回真实原文再重写，最后 `git diff` 逐行核对
+「只有新增、无删除」才继续。
+⇒ **教训**：改既有 `.inc` 前先用 `git show HEAD:` 或 Read 确认当前真实文本；
+批量编辑后**必须看完整 diff**，不能只看构建是否通过。
+
+---
+
+## 第十七刀 b718：AddressOf **交出去的那一面**的调用约定（限定形收集漏洞 + CDecl 扩展）
+
+**提交** `77b9cd5a`（双推 origin + github，提交信息带独占一行的 `[bless-emit]`）；
+probe cherry-pick `8e14fab4`。
+
+### 背景：b717 拆掉早退后暴露的新阻塞
+
+b717 让 PD 的启动期 438 归零，但进程改为崩溃退出：
+`EXIT_CODE=-1073740771` = `0xC000041D`（回调内致命异常），
+底层真实异常 `[C3_CRASH] code=0xc0000005 av read target=0x102ac`，eip 在 COMCTL32。
+
+map 符号化的栈（`.temp/sym_b717.ps1`）：
+
+```
+FormMain_Form_Load → FormMain_UpdateMainLayout → Toolboxes_PositionToolbox
+  → vb6_lw_SetParent / vb6_di_SetParent → USER32/COMCTL32
+    → pdWindowManager_ISubclass_WindowMsg → VBHacks_SubclassProc
+      → DefaultSubclassProc → pdObjectList_ISubclass_WindowMsg → AV
+```
+
+DBG 探针取证（GA 冒烟 `48079943522`，1281 条输出）：
+
+| 轮次 | curParent | style | wp | 结果 |
+|---|---|---|---|---|
+| tool=0/2/1 | 0 | `0x86000000`（WS_POPUP） | 1 显示 | 全部 `PT-out ok` |
+| tool=0 重入 | 196964 | `0x56000000`（WS_CHILD\|WS_VISIBLE） | 0 隐藏 | 崩，无 PT-out |
+
+4 层子类化全部 `SUB+ ok=True`，全局 `SUB-` 只有 2 次 ⇒ **不是提前摘除**；
+`msg24` 全局 in=284 / ret=282，恰好差 2 = 最内两层没返回。
+
+触发点：`pdVisualThemes.cls:990-1005 HandleFormWMShowWindow` **只在 `wParam = 0`（隐藏）时**执行
+`EnumChildWindows hWnd, AddressOf VBHacks.StandInEnumChildWndProc, ObjPtr(Me)`
+—— 完美解释「前三次显示全过、第四次隐藏崩」。
+
+### 根因 ①：限定形 AddressOf 拿不到转发桩
+
+因果链（钉到行）：
+
+1. `parser_expr.cpp:511 parseAddressOfExpr` 只吃**一个名字 token**
+   ⇒ `AddressOf VBHacks.StandInEnumChildWndProc` 被拆成
+   `AddressOfExpr("VBHacks")` + 外层 `MemberAccessExpr("StandInEnumChildWndProc")`。
+2. 发码侧 **Fix 086**（`cgen_expr_member_precheck.inc:163-183`）把它重组回真正的函数指针，
+   并调 `addressOfTargetCName`。
+3. 但驱动侧 `AddressOfCollector`（`driver_crossmod.cpp:28`）**只看 `AddressOfExpr.funcName`，
+   拿到的是模块名** ⇒ 解析不出过程 ⇒ `addressOfCallback` 从不置位。
+4. `cgen_delegate.cpp:157 addressOfTargetCName`（单一权威）：标记为假就**回落裸 cdecl 本体**。
+5. x86 下 OS 按 stdcall 回调，cdecl 被调方不清栈 ⇒ 每次残留实参字节 ⇒ 栈错位。
+
+**最小夹具坐实**（`.temp/ao_probe/`，修前三格实测）：
+
+| 站点 | 修前交出 | 修后交出 |
+|---|---|---|
+| `.bas` 内 `AddressOf CbPlain`（无限定） | `aoThunk_…` | 同 |
+| `.bas` 内 `AddressOf ModAo.CbSelfQual`（自限定） | `vb6_ModAo_CbSelfQual` ❌ | `aoThunk_…` ✅ |
+| `.cls` 内 `AddressOf ModAo.CbQual`（跨模块） | `vb6_ModAo_CbQual` ❌ | `aoThunk_…` ✅ |
+
+⇒ **与类模块无关，只要带模块前缀就漏**。PD 里 `StandInEnumChildWndProc`（pdVisualThemes）
+与 `StandInTimerProc`（pdTimer.cls:83/85）两个桩**都不存在**；
+`Plugin_8bf.bas:212` 的自限定也没有。
+
+**修法**：`AddressOfCollector` 补 `visit(MemberAccessExpr&)`，判据与 Fix 086 同形
+（`object` 是 `AddressOfExpr`），还原成 `Mod.Proc` 后交下面既有的 qualified 那一路解析。
+**不改解析器** —— 发码侧早已适配这个 AST 形状，改解析器会牵动 Fix 086 整条路。
+
+### 根因 ②：普通过程无法声明 CDecl
+
+`CDecl` 关键字此前只有 `Declare`（`parser_decl_var.cpp:57`）与 `Delegate`（`:119`）认，
+`SubDecl`/`FunctionDecl` 连字段都没有 ⇒ qsort 一类 **cdecl 回调位**没法喂。
+
+**修法（最小爆炸半径）**：
+
+- `SubDecl`/`FunctionDecl` 加 `CallConv callingConv = CallConv::StdCall`；
+- parser 在**名字之后、参数表之前** `match(TokenKind::CDecl)`，与 Declare/Delegate 逐字同口径；
+- `ast_clone` 两处跟着复制；
+- `emitAddressOfThunkDecls`（`cgen_delegate.cpp:184`）把硬写的 `__stdcall` 换成按 `callingConv` 取。
+
+**关键设计约束**：约定**只管辖「被 AddressOf 取址时交出去的那一面」**（转发桩），
+**本体恒 `__cdecl` 不动**。若把本体改成 stdcall，内部所有 VB 调用点都要同改，爆炸半径极大。
+
+**刻意不做的事**：`emitAddressOfThunkDefs` 的段头注释文本保持原样。
+改它会把所有既有 AddressOf 工程的发码文本无谓改写一遍（emit 基线噪声），
+而每枚桩的 proto 已自带约定名，段头零信息增量。
+
+### 验证
+
+**夹具分两份**（不是设计取舍，是被下面那笔挂账逼的）：
+
+| 夹具 | 工程形状 | 覆盖档 |
+|---|---|---|
+| `tests/b718_addressof_conv/` | 无类模块 | 无限定 Function / 自限定 Function / 无限定 Sub / **CDecl Function** / **CDecl Sub** / 内部直调护栏 |
+| `tests/b718_addressof_qual_cls/` | 带类模块 | `.cls` 里跨模块限定取址的 Function 与 Sub（PD 现场同形） |
+
+真实回调位：`user32.EnumWindows`（stdcall）与 `msvcrt.qsort`（cdecl），
+**不自造函数指针** —— 栈错位由 OS/CRT 侧的调用方真实制造。
+
+- 两夹具 **x86 / x64 真编真跑全绿**（8 格 + 4 格）。
+- **去修复版分别实测变红**：
+  - 摘① → 自限定/跨模块限定的桩声明与实参位**全部消失**，裸本体形状出现；
+  - 摘② → `__cdecl aoThunk_…` 变回 `__stdcall aoThunk_…`。
+- **邻近档无回归**：`test_delegate`（委托桩 + qsort + EnumWindows，最近的邻居）、
+  b716、b717 双架构全绿；`check_addressof_thunk_sites` 哨兵 PASS（raw=0 wrapped=4）。
+- 已登记 `tests/run_tests.ps1`（b717 之后）：4 条 `Test-Vbp` + 2 条 `Test-EmitcShape` + 2 条 `Test-EmitcAbsent`。
+
+### ⚠ 判据方法论教训（本轮最重要的一条）
+
+**去修复版的运行期竟然全绿。** 实测 `EnumWindows` 的调用方对栈漂移**不敏感**
+（系统 DLL 内部在回调返回后自行恢复 ESP），所以「交裸 cdecl 本体给 stdcall 位」
+在这个 API 上**不产生可观测的运行期差异**。
+
+⇒ **本刀的主判据是 `--emit-c` 的形状断言**（确定性、双架构都能断、去修复版精确变红），
+运行期两档只作「没搞坏」的护栏；**运行期终审交给 PhotoDemon 冒烟**。
+
+⇒ 推广：**约定/ABI 类缺陷不要默认「运行期会崩」**。先验证负例真的能红，
+再决定判据落在哪一层；否则夹具全绿只是假绿。
+
+### 挂账（本轮新发现，未修）
+
+**含类模块的工程在 x86 上链 msvcrt 必炸**：
+`msvcrt.lib(chandler4gs.obj) : LNK2019 __except_handler4_common`。
+实证：同一份源码，`.vbp` 里去掉 `Class=` 那一行就链得过，加上就炸。
+`/NODEFAULTLIB:msvcrt.lib` 只加在**增量路**（`msvc_driver_incremental.cpp:444`），
+默认 cl/link 路没有；而 `#pragma comment(lib,"msvcrt.lib")` 由 `cgen_decl_api.cpp:248` 发出。
+`tests/test_delegate.bas`（单 .bas，无类）两架构都过，所以这个洞一直没被踩过。
+**与 b718 无关，另立一刀。**
+
+### 本轮 GA / CI（已回读）
+
+| 用途 | run | 分支 | 结论 |
+|---|---|---|---|
+| dev CI（含 `[bless-emit]` 自动登记） | `48091411168` | dev @ `77b9cd5a` | failure（唯一红项见下） |
+| └ Emit manifest（形状门） | 同上 | 同上 | **success**，自动登记提交 `5e9cdabc` |
+| 整编 + 冒烟 | `48091501938` | probe @ `8e14fab4` | **success** |
+
+**emit 基线改走 CI 自动登记**：本机内存不足，不再本地跑全语料。
+提交信息里独占一行的 `[bless-emit]` 让 CI 的 `emit-manifest` 作业自己 `-Bless`
+并把期望清单推回同分支（`ci.yml:342-378`）。已 ff-merge 并同步 origin。
+
+**逐份归因（已完成，1318 → 1324 行）**：
+
+| 类别 | 数 | 归因 |
+|---|---|---|
+| 新增 | 6 | b717 欠登记的 2 行（`b717.vbp` / `ModX717.bas`）+ b718 的 4 行 |
+| 退场 | 0 | — |
+| 改写 | 27 | **26 份归 b717**（UC 标量 Function 入表）；**1 份归 b718** |
+
+归因方法（可复核）：基线上一次登记在 `7d62ec91`（b716），所以这 27 行是 b717+b718 合并面。
+b718 在发码上只有两个可见效应：限定形 AddressOf 新增桩、CDecl 声明改桩约定。
+全语料递归扫 `AddressOf\s+\w+\.`：**27 份里只有 `tests/b694_timer_objptr` 命中**；
+`CDecl` 新语法在既有语料里 0 处。再用 **b718 前的编译器**（`5db6f7ea`，含 b717）
+对 4 份抽样实测对照：`B132Typed` / `MsCommApp` / `GUISample` 三份**逐字未变**，
+只有 `b694` 变了 ⇒ 其余 26 份确定归 b717。
+
+`b694` 的 b718 改写面（与 PD 的 `StandInTimerProc` 同一缺陷类）：
+
+```diff
+- SetTimer(hostHwnd, vb6_ObjPtr(me), me->m_Interval, (void*)vb6_Mod694_StandInTimerProc);
++ SetTimer(hostHwnd, vb6_ObjPtr(me), me->m_Interval, (void*)aoThunk_vb6_Mod694_StandInTimerProc);
++ void __stdcall aoThunk_vb6_Mod694_StandInTimerProc(intptr_t, int32_t, vb6_cls_Cls694Timer*, int32_t);
+```
+
+**dev CI 的唯一红项**：`[STATIC] manifest_coverage FAIL K1`（6 份新输入未登记）。
+成因是 **Tests 作业与 emit-manifest 作业并行**，Tests 跑在登记提交落地**之前**的树上。
+其余 `Results: PASS=89 FAIL=1 SKIP=0 TOTAL=90`。
+⇒ 登记提交 `5e9cdabc` 已含这 6 行，在当前 head 上 `gh workflow run ci.yml --ref dev`
+补跑一次：**run `48095100847` = success，零失败作业**。b718 全流程闭环。
+
+> 流程教训：带 `[bless-emit]` 的提交，其**同一次** CI 的 Tests 作业必然红
+> （manifest_coverage 看不到还没落地的登记）。这不是回归，
+> 但**必须在登记提交落地后补跑一次**才能声称绿 —— 「没跑 CI ≠ 绿」。
+
+### PD 验收：b718 生效，启动前进到下一个缺口
+
+| 读数 | b717 时 | b718 后 |
+|---|---|---|
+| `C3_HOST_438` 计数 | 0 | **0** |
+| 退出码 | `-1073740771` = `0xC000041D` | `-1073741819` = `0xC0000005` |
+| AV 目标 | `0x102ac` | `0x49` |
+| 崩溃位置 | comctl32（子类化派发） | `pdDIB_CreateBlank` |
+
+⇒ **`Toolboxes_PositionToolbox` 的 `SetParent` 子类化崩溃已消失**，b718 在 PD 上确认生效。
+
+新阻塞栈（`.temp/sym_b718.ps1` 符号化，map 来自 run `48091501938`）：
+
+```
+PDMain_Main → form_load_FormMain → FormMain_Form_Load
+  → Dialogs_PromptUITheme → dialog_UITheme_ShowDialog
+    → pdButtonStrip_AssignImageToItem → pdDIB_CreateBlank + 0x13F → AV read 0x49
+```
+
+`av read target=0x49`（73）、`eax=0x9 ecx=0x10 esi=0x10` —— 形似把小整数当指针解引用，
+怀疑是空/未初始化的 DIB 头或图像对象。**b719 候选，尚未定位到行。**
+
+**收尾待办**：回退 probe 分支上的 `[C3_DBG_B718]` 探针（连同既有探针）。
+
+---
+
+## 第十八刀 b719：`Set <UDT 项目类对象字段> = Nothing` 不许走 Variant 容器路
+
+> 承接 b718 冒烟的新缺口：`pdDIB_CreateBlank` 的 AV read `0x49`。本刀定位到行、
+> 最小夹具坐实、修复闭环。**与 b717/b718 无关，是存量发码缺陷**，只是拆掉早退后
+> 首次跑到这条路径（启动期 UITheme 对话框）。
+
+### 一、根因（证据链完整）
+
+**语义层与 C 侧的类型落差**：`As <项目类>` 的 UDT 成员在语义层记成
+`mi.type = Variant`（类名存 `typeRefName`），C 侧却是 `vb6_cls_X*` typed 指针槽。
+Set-RHS 站（`cgen_setlet_set_rhs.inc:88-107`，ai/022 B08f-1 D37）早已按
+`udtFieldCTypeOfTarget` 否决 `vb6_cls_*`；**Set-Nothing 站漏了同款守卫**：
+`cgen_setlet_set_prop.inc` §11.275 UDT 分支只问 `inferUdtFieldVb6Type == Variant`
+就发 `vb6_VariantSetNothing(&typed槽)`。
+
+**`vb6_VariantSetNothing`（vb6rtl.c:736）对指针槽的三重破坏**：
+1. `v->vt = vb6_vtDispatch`（**=9**，vb6rtl_variant.h:25）写槽首 2 字节
+   ⇒ fresh NULL 槽变成 `0x00000009`；
+2. `v->pdispVal = NULL` 写槽 +8 ⇒ 踩坏相邻字段；
+3. `VariantClear` 把活指针低 word 当 vt ⇒ 误释放风险。
+
+**PD 现场因果链**（`tests/photodemon/Controls/pdButtonStrip.ctl`）：
+
+```
+AddItem:570      Set .btImages = Nothing   (btImages As pdDIB, fresh NULL 槽)
+                   ⇒ btImages=9, btImageHeight 被踩
+AssignImageToItem:594  If btImages Is Nothing Then Set ... = New pdDIB
+                   ⇒ 9≠NULL, 跳过 New
+:597             .btImages.CreateBlank ...
+                   ⇒ me=9, 首条实质语句读 me->m_dibWidth (偏移 0x40)
+                   ⇒ 9+0x40=0x49 ⇒ AV read 0x49
+```
+
+与崩溃头逐字吻合：`eax=0x9`（me）、`av read target=0x49`。
+`vb6_cls_pdDIB` 布局（b717 emit dump :50058）：`m_dibWidth` 恰在 `0x40`
+（`m_dibHeader` 0x18 起 40 字节）。此前「NULL-me」假设被否（NULL 应读 0x40），
+**9 这个值本身就是 vtDispatch 的签名**。
+
+发码病灶（b718 版编译器对 PD 的发码，emit dump :313322）：
+
+```c
+vb6_VariantSetNothing(&_vb6_with_1->btImages  /* udt objfield vb6_cls_pdDIB* */);
+```
+
+注释里明明写着 `udt objfield vb6_cls_pdDIB*`，却仍走了 Variant 路。
+
+### 二、修法（单一权威，不新开表）
+
+`cgen_setlet_set_prop.inc` §11.275 UDT 分支补 D37 同款否决，问**同两位既有主人**：
+
+| 问句 | 主人 | typed 槽判据 |
+|---|---|---|
+| 字段真实 C 类型 | `udtFieldCTypeOfTarget` | `vb6_cls_*` 前缀 ⇒ 工程类槽 |
+| 声明名解析 C 类型 | `udtFieldTypeRefNameOfTarget` + `cTypeForDeclaredTypeName` | 非 `vb6_VARIANT` ⇒ 接口/COM 槽 |
+
+typed 槽落空走既有腿③（`emitClassSlotRefSet`：存旧 → 清槽 → Release）。
+**不改 `inferUdtFieldVb6Type` 本体**（另有实参打包/Let 语义消费者，D37 已论证）。
+真 Variant 成员（§11.275 P323 A9）行为逐字不变。
+
+修后四形发码（夹具实测）：裸变量 / With / UDT 数组元素全部腿③，
+数组元素经 `__clsaddr` 落地址一次；`ve.v`（真 Variant）仍是 `vb6_VariantSetNothing`。
+
+### 三、夹具与验证
+
+`tests/b719_udt_setnothing/`（ModB719.bas + ClsB719.cls + b719.vbp），15 格：
+裸变量 fresh 槽 / 活对象放手 / With 块 / UDT 数组元素 / **PD 同形闸**
+（`Is Nothing` → `New` → 方法调用）/ 真 Variant 对照（VT=9 保持）/ 相邻 Long 哨兵。
+
+- **x64 / x86 真编真跑全绿**，15 格全中，两架构输出逐字一致。
+- **去修复版实测变红**（修前采集）：发码 4 处 `vb6_VariantSetNothing(&typed槽)`；
+  运行期 `B719-NULL=False`、哨兵 W/H 被踩成 0、随后 `0xC0000005`。
+- **邻近档回归**：b303（§11.275 本尊）/ b304 / b717 / b718 双夹具，
+  x64/x86 共 10 档全绿（`.temp/b719_reg.ps1`，REG_FAIL=0）。
+- 已登记 `tests/run_tests.ps1`（b718 之后）：2 条 `Test-Vbp` + `Test-EmitcShape`
+  （腿③形状 + 真 Variant 保持）+ `Test-EmitcAbsent`（三处病灶缺席）。
+
+**判据方法论对照 b718**：本刀**运行期就是主判据**（槽=9 可直接观测：
+`Is Nothing=False` + 哨兵被踩 + AV），形状断言只作确定性补强。
+b718 的教训（ABI 类缺陷运行期可能假绿）不意味着所有刀都要形状主判——
+**先验证负例真能红，再定判据层**，这一条两刀通用。
+
+### 四、提交与 GA
+
+| 用途 | run | 分支 | 结论 |
+|---|---|---|---|
+| dev CI（含 `[bless-emit]`） | `48165913612` | dev @ `f02dd558` | failure（2 红，见下） |
+| 整编 + 冒烟 | `48165999301` | probe @ `d3c57197` | **success** |
+| dev CI 补跑（登记已落地） | `48169273004` | dev @ `f24134a1` | **success，23 作业全绿** |
+
+提交 `f02dd558` 已双推 origin/github；probe cherry-pick `d3c57197` 已推 github。
+
+#### 4.1 两红各自的成因
+
+- `Tests (compile #1)`：**预期内**。`manifest_coverage` K1 报 2 条新夹具输入未登记
+  （`tests/b719_udt_setnothing/{b719.vbp,ModB719.bas}`），其余 89 PASS。
+- `Emit manifest (shape oracle)`：**不是形状红，是登记推不回去**。
+  `-Bless` 已正确算出登记提交 `a0a3ac90`（`emit-manifest.expected.txt` 4 增 2 删），
+  但 `ci.yml:378` 的 `git push origin HEAD:dev` 撞 **non-fast-forward** 被拒：
+
+  ```
+  [dev a0a3ac90] 登记：形状门按 [bless-emit] 自动登记本跑的发码形状 [skip ci]
+   ! [rejected]  HEAD -> dev (non-fast-forward)
+  hint: the tip of your current branch is behind its remote counterpart
+  ```
+
+  成因 = **本轮把文档提交 `0b941d5e` 推在 bless 落地之前**，CI 检出的 tip 落后于远端。
+  b718 的顺序是对的：代码提交 → CI bless 推回登记 → ff-merge → **然后**才推文档。
+
+  ⚠ 两条机制约束（`ci.yml:347-368`），排障时别踩：
+  1. `[bless-emit]` 只认 **HEAD 提交信息里独占一行**，且推送步要求
+     `github.event_name == 'push'` ⇒ `gh workflow run ci.yml --ref dev` 是
+     `workflow_dispatch`，**补跑不会触发 bless**，HEAD 若是文档提交更认不出记号。
+  2. 作业日志要等**整个 run 结束**才可读（`gh run view --job <id> --log` 在进行中会拒）。
+
+#### 4.2 处置：吃 CI 自交清单手工落地（不本机跑全语料）
+
+CI 的 `Publish manifest over git` 步（`if: always()`，不判红）已把修后二进制
+（`head=f02dd558`）产出的清单推到 `github/ci/emit-manifest`，tip `984c2617`。
+走仓库自带的唯一登记通道：
+
+```
+powershell -File scripts/rebless_emit_manifest.ps1 -Bless
+```
+
+它自己 fetch + 字节原样落盘 + 核 head ancestry + 调 `compare_emit_manifest.ps1 -Bless`
+（保留头尾注脚、保持行序、只 splice 数据行）+ 登记后复算 + `check_manifest_coverage`。
+**本机零全量 emit**，符合内存约束。
+
+读数：
+
+| 阶段 | 期望 | 实得 | 相同 | 硬判 | 仅编码差 | 缺席 | 多出 |
+|---|---|---|---|---|---|---|---|
+| 登记前 | 1324 | 1326 | 1259 | 2 | 63 | 0 | 2 |
+| 登记后 | 1326 | 1326 | 1263 | **0** | 63 | **0** | **0** |
+
+`已登记：注脚 570 行（头部 37 + 末尾 533）+ 数据行 1326（改写 2 / 新增 2 / 退场 0 / 仅编码差未动 63）`
+`OK check_manifest_coverage: K1..K3 (inputs=1326 [.vbp=552 .bas=774], registered=1326, sets equal)`
+
+落地提交 `f24134a1`（25 增 2 删 = 4 数据行 + 21 行归因注脚），diff 的数据部分与
+CI 那枚 `a0a3ac90` **逐字一致**。已双推，推送自动触发补跑 `48169273004`（无需 dispatch）。
+
+#### 4.3 改写 2 行的逐份 A/B 归因
+
+改写面 = `tests/pd_udtelem_clsfld/{ElemMod.bas,udtelem.vbp}`，正是 §56.33
+「UDT 元素类字段 Set」的钉子夹具，与本刀同族（`Set m_frames(0).DIB = Nothing`，
+`DIB As ElemObj` 是工程类字段）。A/B：pre = `f02dd558^` 单文件重编的
+`.temp/b719_ab/C3_pre.exe`，post = 本刀二进制，各对同一份输入 `--emit-c`。
+
+- **`udtelem.vbp`（整工程，槽是 `vb6_cls_ElemObj*`）：1 删 5 增**，唯一站点
+
+  ```c
+  // pre（病灶）
+  vb6_VariantSetNothing(&VB6_SA_AT(vb6_type_ElemRec, m_frames, 0).DIB  /* udt objfield vb6_cls_ElemObj* */);
+  // post（账 #305 (甲) 腿③）
+  vb6_cls_ElemObj** __clsaddr5 = &(VB6_SA_AT(...).DIB);
+  vb6_cls_ElemObj*  __clsold4  = (*__clsaddr5);
+  (*__clsaddr5) = NULL;
+  if (__clsold4) vb6_cls_ElemObj_Release(__clsold4);
+  ```
+
+  这正是本刀想要的形状，与 PD 现场同一处病灶。
+- **`ElemMod.bas`（单文件档）：1 删 1 增**。`ElemObj.cls` 不在 emit 作用域 ⇒
+  槽降级为 `void*`、`inferClassTypeOfExpr` 落空 ⇒ 落到泛对象腿
+  `vb6_ReleaseObject((void**)(&(void*){...}))`。**见下面新增挂账**：该形在单文件档是
+  no-op，属既有缺陷、非本刀引入。
+
+**非回归判据**：存量 1259 行逐行相同、退场 0 ⇒ 本刀守卫的波及面恰为这 2 份同族输入，
+`UNEXPLAINED=0`。63 行仅编码差按既有口径保留 CI 侧原值，未动。
+
+#### 4.4 CI 收尾：零失败作业
+
+`48169273004` = **success，23 个作业全绿**（含 `Emit manifest (shape oracle)`、
+`Tests (compile #1)`）。本刀登记的四例在 CI 上逐例 PASS：
+
+| 例 | 分片 | 结论 |
+|---|---|---|
+| `[VBP] b719_udt_setnothing`（x64，15 格） | vbp #7 | PASS |
+| `[VBP] b719_udt_setnothing_x86`（15 格） | vbp #8 | PASS |
+| `[EMITC-SHAPE] b719_udt_setnothing_shape`（5 针） | vbp #9 | PASS |
+| `[EMITC-ABSENT] b719_udt_setnothing_lesion`（3 针） | vbp #10 | PASS |
+| `[STATIC] manifest_coverage` | compile #1 | **PASS**（b718/b719 两轮的 K1 红已收） |
+
+本机侧收尾：A/B 用的修前版二进制曾覆盖 `.build/C3.exe`，已按 HEAD 源码重编回来，
+并重跑 b719 夹具 x64 实测 **15/15 全中、RUN_RC=0**（`.temp/b719_recheck/run.out`），
+确认本机 build 树与 HEAD 一致。
+
+**流程教训（补 b718 那条）**：`[bless-emit]` 那一路是「CI 自己往 dev 推提交」，
+所以**代码提交推上去之后、bless 落地之前，本机不要再推任何提交**（文档也不行）。
+本轮抢推文档 ⇒ bless 非快进被拒 ⇒ 形状门红在「推不回去」而不是「形状不对」。
+正确顺序：代码提交（带独占行 `[bless-emit]`）→ 双推 → 等 CI 把登记推回 → ff-merge →
+再推文档（`[skip ci]`）。若已抢推，补救就是 §4.2 那条 rebless 通道，**不要**用
+`gh workflow run` 补跑（dispatch 不触发 bless）。
+
+### 五、PD 验收：b719 生效，启动前进到下一个缺口
+
+| 读数 | b718 时 | b719 后 |
+|---|---|---|
+| `C3_HOST_438` 计数 | 0 | **0** |
+| 退出码 | `0xC0000005` | `0xC0000005`（新位置） |
+| AV 目标 | `0x49` | `0x70204` |
+| 崩溃位置 | `pdDIB_CreateBlank`（exe 内） | **OLEAUT32.dll+0x1F9CA** |
+| `ShowDialog` 进度 | `+0x6BA`（AssignImageToItem） | **`+0x7C8`（ShowPDDialog）** |
+
+⇒ **`pdDIB_CreateBlank` 的 AV read 0x49 已消失**，b719 在 PD 上确认生效。
+`dialog_UITheme_ShowDialog` 从 `+0x6BA`（`AssignImageToItem`，b718 的崩溃点）前进到
+`+0x7C8`（末句 `Interface_ShowPDDialog`，emit :761006）——**按钮条图像赋值整段已通过**，
+`ApplyThemeAndTranslations` 也过了。
+
+新阻塞栈（`.temp/sym_b719.ps1` 符号化，map 来自 run `48165999301`）：
+
+```
+PDMain_Main → form_load_FormMain → FormMain_Form_Load + 0x408
+  → Dialogs_PromptUITheme + 0xC2 → dialog_UITheme_ShowDialog + 0x7C8
+    → Interface_ShowPDDialog + 0x4E3 → OLEAUT32.dll+0x1F9CA → AV read 0x70204
+```
+
+`regs eax=1 ebx=9 ecx=0 edx=0x70204 esi=9 edi=0x8d79af8`。栈扫描另见
+`ComCall / ComCallRcv / ComDropPackedHostArgs / ComDropPackedOne / ComLateBindIsPseudo /
+ComDispViewIn / Host_IsHostObject` 一族 COM 晚绑定帧。**ebx=esi=9 又是 vtDispatch 签名**，
+怀疑模态对话框 COM 交互里另一处 Variant/typed 槽混淆（与 b719 同族但不同路）。
+**b720 候选，尚未定位到行。**
+
+### 挂账（沿袭 b718，未修）
+
+- probe 分支 `[C3_DBG_B718]` 探针未回退（b719 冒烟仍带着，只产 DBG 行不改行为）。
+- 含类模块工程 x86 链 msvcrt 的 `__except_handler4_common`（b719 夹具类模块无
+  On Error/Declare，两架构都过，与 b718q 同形——该挂账的触发条件比「含类必炸」更窄，
+  待另刀坐实）。
+- `Show` modal 实参被宿主模型丢掉；`Me.lbl(0)` 小写控件名 LNK2019。
+
+### 新增挂账（b719 归因时量到，非本刀引入）
+
+**单文件 `.bas` 档：`Set <UDT 数组元素类字段> = Nothing` 是 no-op。**
+
+`cgen_setlet_set_prop.inc:291-307` 的 `isCallTarget` 判据是「首字符字母/下划线 +
+含 `(` + 括号前全为字母数字」，于是把 **`VB6_SA_AT(` 这一形误判为真调用** ——
+而它是 RTL 里产出**左值**的函数式宏（Fix 113f 的口径，:319-321 已写明）。
+误判 ⇒ `relObjTarget` 套上 `&(void*){...}` 复合字面量。
+
+`elemTyP140`（`classArraySlotElemType`）只在**类名推断成功**时把它救回主人腿
+（:366-376）；单文件档类模块不在作用域、`inferClassTypeOfExpr` 与 `knownClassVars_`
+双双落空 ⇒ 直落 :383 的泛对象腿，发出：
+
+```c
+vb6_ReleaseObject((void**)(&(void*){VB6_SA_AT(vb6_type_ElemRec, m_frames, 0).DIB}));
+```
+
+`&(void*){...}` 是**临时量**：`ReleaseObject` 放掉了对象、把临时量清成 NULL，
+**真槽一个字节没动** ⇒ 既不放手也不清空（对象已释放而槽仍指旧地址 = 悬垂）。
+这一形状 :362-365 已由第一百三十九刀落纸量过（「两台实测 S3b-term=0」），
+第一百四十刀只补了「类名可知」那一支，**类名不可知这一支至今未修**。
+
+- 影响面：单文件 `.bas` emit 档（只判发码形状，不参与整编运行）；整工程 `.vbp`
+  档类名可知，走腿③，**不受影响**（b719 夹具与 `pd_udtelem_clsfld` 的 vbp 均全绿）。
+- 修法方向（另立一刀）：`relObjTarget` 在 `elemTyP140` 非空时不得套复合字面量，
+  与 :366-376 那两支同口径；即「`VB6_SA_AT(` 不是调用」这一问只许有一处答案。
+- 归因证据：`.temp/b719_ab/{pre_bas.c,post_bas.c,pre_vbp.c,post_vbp.c}`。
+
+## 第十九刀 b720：模态 Show 的 owner 实参（两处同站缺陷，A+D 同刀）
+
+> 本节数字全部来自本机 x64/x86 实测与 GA 冒烟产物，命令与路径见「四、提交与 GA」。
+> 用户拍板「A+D 同刀」：两处缺陷同在 `dialogForm.Show dialogModality, FormMain`
+> 这一句的实参链上，拆开做要各跑一遍双架构 + 冒烟，且只修一处都验不出完整效果。
+
+### 一、取证（probe 分支 DBG 探针，PD 本体逐位坐实）
+
+b719 落地后 PD 前进到 `OLEAUT32.dll+0x1F9CA` 的 AV（read 0x70204，`ebx=esi=9`）。
+本轮先在 probe 分支加 `[C3_DBG_B720]` 探针（**只打 `Show` 与「VT_DISPATCH 却不是宿主
+包装器」两类**，避免日志爆量），并在 `Interface.bas` 的 `dialogForm.Show` 前后加
+`Debug.Print`。PD 冒烟读数：
+
+```
+[C3_DBG_B720] PRE-Show owner=262326 dlg=131652 modality=1     ← stdout
+[C3_DBG_B720] host-call name="Show" disp=00020244 argc=2 susp=1
+[C3_DBG_B720]   arg0 vt=3 ptr=00000000 isHostWrap=-1 isHostObj=-1
+[C3_DBG_B720]   arg1 vt=9 ptr=000400B6 isHostWrap=0 isHostObj=1
+[C3_CRASH] code=0xc0000005 ... av read target=0x400b6
+```
+
+三处逐位对上，行号因此确定：
+- `owner=262326 = 0x400B6` ＝ `edx` ＝ `av read target`；
+- `dlg=131652 = 0x20244` ＝ `disp`；`ebx=esi=9` ＝ `vt=9`；
+- **`POST-Show` 从未打印** ⇒ 病灶就是 `Modules/Interface.bas:1246`。
+
+符号化崩溃帧（`.map` + RVA）与本地最小夹具同构：
+`#4 ComDropPackedOne+0x2A`、`#5 ComDropPackedHostArgs+0x7A`、`#7 ComCall+0x2F`、
+`#9 dialog_UITheme_ShowDialog+0x7C8`、`#10 Dialogs_PromptUITheme+0xC2`、
+`#11 FormMain_Form_Load+0x408`。
+
+### 二、缺陷 A：窗体名被当裸指针打进 VARIANT（发码侧）
+
+`FormMain` 在符号表里是 **Module 不是 Variable**，也不在任何 `known*Vars_` 里，
+于是 `inferExprType` 答 Variant → `comPackExpr` 的兜底选 `vb6_ComPackValue`。
+而 `vb6_ComPackValue(x)` 是宏 `vb6_ComPackVariant(vb6_VariantFromValue((x)))`，
+发码实参却是 `vb6_form_hwnd_FormMain()` 返回的 `void*`（裸 HWND），
+`_Generic` 落 default → `vb6_VariantObject`：**vt=9 + pdispVal=裸HWND，不包宿主包装器**。
+
+到宿主分岔后 `vb6_ComDropPackedHostArgs` 只认 `vb6_UC_IsHostWrap`（只认包装器指针），
+裸 HWND 判否 → 落 `vb6_ComDropPackedOne` → `VariantClear` → OLEAUT32 拿 HWND 当
+vtable 解引用 ⇒ AV。
+
+对照：`vb6_ComPackObject` 对宿主对象会 `vb6_UC_WrapHostObject` 造真 IDispatch 包装器
+（`Vb6HostWrap`），`IsHostWrap` 才认得、只 free 结构体。同族 `ShowCustomPopup` 的
+`parentForm` 本来就是这个形状。
+
+**修法（单一权威，一处覆盖全部同形站点）**：「窗体默认实例」已有既有权威
+`knownFormModuleNames_`，已被发码站 `cgen_expr_ident_symbol.inc:59` 与
+Unload/Load 实参守卫 `cgen_expr_call_arg_variant.inc:672` 消费。晚绑定实参站统一走
+`comPackExpr`，故在其 IdentifierExpr 分支补同一判据即可，**不新造表**：
+
+```cpp
+if (knownFormModuleNames_.count(lower) && lower != knownFormName_)
+    return "vb6_ComPackObject";
+```
+
+### 三、缺陷 D：宿主模型 Show 丢实参（运行期侧，收掉 b716 挂账）
+
+`uc_hostmodel_call.inc` 的 `Show` 此前**完全无视 argc/argv**：modality 硬编码 0、
+owner 不接。邻近 `Move`/`ZOrder` 都读 argv，有现成读法。
+`vb6_ShowForm(hwnd, modal)` 已有完整模态循环，但 owner 取自 Win32 `GetWindow(GW_OWNER)`，
+而 PD 未显式设 owner、依赖 `Show modal, FormMain` 建立 ⇒ 必须同时接住 argv[0] 与 argv[1]。
+
+**修法**：argv[0] 经 `vb6_ho_variantToLong` 得 modality；argv[1] 若 vt 9/13 经
+`vb6_UC_UnwrapHost` 得 owner；**只在「本窗尚无 GW_OWNER + 非 WS_CHILD + owner 是另一扇
+真窗」时**才 `SetWindowLongPtrW(GWLP_HWNDPARENT)`（不踩 MDI/子窗语义），再
+`vb6_ShowForm(obj, showModal ? 1 : 0)`。
+
+### 四、夹具与双架构验证
+
+新夹具 `tests/b720_form_show_owner/`（4 文件）：`Form2` 带 `VB.Timer`（Interval=40）
+自动 `Unload Me`，故模态循环可自解、进程能退出；`ModB720.bas` 用
+`Private Declare IsWindowEnabled` 观测主窗禁用态。7 格 needles：
+`B720-A=start` / `OWNER0=1` / `PRE show` / `OWNER1=0` / `POST show` / `OWNER2=1` / `DONE`。
+
+- x64 与 x86 **各 7/7、EXIT=0、无崩溃**。
+- 发码由 `vb6_ComPackValue(vb6_form_hwnd_Form1())` 变为
+  `vb6_ComPackObject(vb6_form_hwnd_Form1()  /* form default instance */)`。
+
+**去修复版各自变红（实测，非推断）**：
+- **去 A**：病灶针命中 1 处；x86 `EXIT=-1073741819`，stdout 停在 `OWNER1=0`，
+  `POST show`/`OWNER2`/`DONE` 全缺席。
+- **去 D（A 在）**：**不崩**但 `OWNER1=1`（非模态、主窗未禁用），且进程永不退出
+  （TIMEOUT-KILLED）；输出顺序变为 POST/OWNER2/DONE 先于 OWNER1。
+  ⇒ 两处缺陷症状不同，**各自有独立判据**，不是同一缺陷的两个说法。
+
+**邻近档回归 16/16 全绿（REG_FAIL=0）**：b717(13格)/b718conv(9)/b718q(4)/b303(12)/
+b304(14)/**modal(12)**/b719(15)/b720(7) × x64/x86。
+其中 **`modal` 档（`ModalDlg.Show vbModal`，单参）是修 D 的关键邻近档**，双架构均 PASS
+⇒ 接实参没有破坏既有单参 Show 语义。
+
+### 五、本轮踩到的两个工程坑（已记，避免重犯）
+
+1. **`Copy-Item` 保留源文件时间戳** ⇒ 回拷修复版后 ninja 认为源码比 obj 旧、不重编，
+   A/B 对照因此失效（第一次「去 D」实测其实 A 也没进去，崩在同一站，差点误判）。
+   **回拷后必须 `(Get-Item <file>).LastWriteTime = Get-Date`**。
+2. **平台 AIGC 水印与基线 `DataRows` 冲突**：写入工具会在文件尾追加裸行 `AI生成`，
+   而 `compare_emit_manifest.ps1:27-29` 的 `DataRows` 把「非空且非 `#` 开头」一律算数据行
+   ⇒ 期望 1327/实得 1326、缺席「AI生成」、`CMP_RC=1`，**基线被破坏**。
+   处置：改成注释行 `# AI生成`（**保留署名**），且用 shell 写入而非写入工具
+   （后者会再追加一条裸行）。复算恢复 `1326/1326、硬判 0、缺席 0、多出 0`。
+
+### 六、PD 验收（冒烟 48186646307，probe ad08383e）
+
+**success，且是启动期第一次「不崩且停在真对话框上」**：
+
+```
+BUILD_EXIT=0   EXE_BYTES=13240832
+ALIVE_AT_120S=True   WINDOW_COUNT=7   KILLED=taskkill /T /F
+  WIN cls=VB6_Form_dialog_UITheme vis=True text=[  Theme and language]
+  WIN cls=VB6_Form_FormMain       vis=True text=[PhotoDemon 2026.1 alpha (build 249)]
+```
+
+- 全产物 grep `c0000005` / `C3_CRASH` / `C3_HOST_438`：**0 命中**。
+  b719 之后那个 `OLEAUT32.dll+0x1F9CA`（read 0x70204）的 AV **消失**。
+- stdout 已走到主题装载成功：`pdTheme reported: successfully loaded theme file:
+  Default_Dark.xml` → `Interface.ApplyThemeAndTranslations updated dialog_UITheme`
+  → `[C3_DBG_B720] PRE-Show owner=393324 dlg=131656 modality=1`
+  → 对话框 hwnd=131656 的 `WM_GETMINMAXINFO`（msg24）进出。
+- **`POST-Show` 未打印，这一次是正确语义**：`Show vbModal, FormMain` 现在真的进模态
+  循环、阻塞到对话框关闭为止；冒烟 120 秒采样后 taskkill，故其后语句没机会执行。
+  对照 b720 之前：同一行是「崩在 VariantClear」，现在是「停在模态对话框等人」。
+- 取证探针只记到一条 `host-call name="Show" disp=0006006C argc=1 susp=0`
+  （vt=3 的 modality 实参，`susp=0` 即**再没有「VT_DISPATCH 却不是宿主包装器」的病灶形状**）。
+  对话框那次 Show 的出口归属**没有取到直接读数**（探针在 `ComCallRcv` 宿主分岔内，
+  该次调用未留下 argc=2 的记录）；修 D 的语义由本机夹具直接坐实
+  （`OWNER1=0` 主窗被禁用 + 去 D 变 `OWNER1=1`），PD 侧只作护栏。
+  要在 PD 本体钉死出口，需在宿主 `Show` 那一臂补一枚 argc/modality/owner 探针 —— **可选，另议**。
+
+**新的前沿（不是崩溃）**：PD 首启会弹「Theme and language」模态对话框并等人应答。
+冒烟无人点击 ⇒ 永远停在这里。要继续往启动深处走，得让冒烟能应答/关掉这扇对话框
+（或判明该弹窗本身是否符合 PD 原版首启行为）。**这是下一刀的候选，范围待用户拍板。**
+
+### 七、提交与 GA
+
+- 代码提交 **`3877295b`**（含独占行 `[bless-emit]`），显式路径 add 5 项，双推 origin+github。
+- probe cherry-pick **`ad08383e`**（仅 `emit-manifest.expected.txt` 冲突，取 `--ours`），
+  推 github 触发冒烟。
+- **形状门自动登记成功**：CI `48186495962` 的 `Emit manifest (shape oracle)` 作业算出
+  b720 两行新输入并推回 dev = **`ddeefe1a`**（2 增 1 删，删的是空行；`# AI生成` 注释形保留）。
+  本机与 origin 已快进/推平到 `ddeefe1a`，两远端同点。**本机零全量 emit。**
+- dev CI `48186495962`：**22/23 success，唯一红点是 `Tests (compile #1)` 的
+  `[STATIC] manifest_coverage` K1** —— 报「2 个语料输入不在基线里：
+  `tests/b720_form_show_owner/{b720.vbp,ModB720.bas}`」。
+  **成因是时序，不是缺陷**：该作业检出的是 bless 之前的树（`3877295b`），
+  而登记提交 `ddeefe1a` 是同一 run 里稍后才推回的。与 b719 那次 non-fast-forward 同族。
+  登记落地后本机静态复核：`OK check_manifest_coverage: K1..K3
+  (inputs=1328 [.vbp=553 .bas=775], registered=1328, sets equal)`。
+  ⇒ 含登记行的新提交触发的 CI 才是权威判定（见本节末尾补记）。
+- `Tests (gui)` **success** ⇒ 旧挂账担心的 `FlexGridX86` / `NewTab` 没有被修 D 挂住。
+  静态判明：`VBFlexGridDemo/MainForm.frm:512/521/591/691` 与
+  `NewTab-test/frmMain.frm:104/108/112` 的 `.Show vbModal` **全在 Click 事件里**
+  （`Command13_Click`/`Command5_Click`/`Command19_Click`/`Command16_Click`/`Command1..3_Click`），
+  不在启动路径 ⇒ GUI auto 用例（3 秒采样）根本到不了。
+- 取证冒烟 `48178934968`（probe `ebadfa8e`）success；PD 验收冒烟 `48186646307` success。
+
+### 八、挂账
+
+- **PD 首启模态对话框挡住启动深处**（b720 之后的新前沿，非崩溃）：冒烟需要能应答/关掉
+  「Theme and language」这扇窗，否则永远停在 120 秒采样点。**下一刀候选，范围待拍板。**
+- **对话框那次 Show 的出口归属未取到 PD 侧直接读数**（见「六」）：可选在宿主 `Show` 臂
+  补一枚 argc/modality/owner 探针钉死。不阻塞 b720 结论（本机夹具已直接坐实修 D）。
+- probe 分支 `[C3_DBG_B720]` 探针未回退（`vb6com_invoke.c` +33、`Interface.bas` +2、
+  `pd_smoke_probe.ps1` +2；只产 DBG 行、不改行为），留作后续取证，待用户定夺。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（b719 归因时量到，
+  非 b719/b720 引入）：`cgen_setlet_set_prop.inc:291-307` 的 `isCallTarget` 把产出左值的
+  `VB6_SA_AT(` 误判为真调用。修法方向：`relObjTarget` 在 `elemTyP140` 非空时不得套复合
+  字面量（与 :366-376 同口径）。**另立刀**。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+
+### 九、补记：修 D 的功能性佐证、首启闸门、以及一个提交信息坑
+
+**修 D 不是装饰性修复（PD 源码佐证）**：`DialogManager.bas:597-622` 的 `PromptUITheme`
+在 `dialog_UITheme.ShowDialog`（内部即 `Interface.bas:1246` 那句模态 Show）**返回之后立刻**
+读 `PromptUITheme = dialog_UITheme.DialogResult`（:617）并 `GetNewSettings`（:620）、
+`Unload`（:621）。修 D 之前 Show 静默变非模态 ⇒ 这几行会在**用户应答之前**就读结果、
+取设置、卸窗体 ⇒ 读到空 DialogResult 与旧设置（功能性错，不崩）。
+修 D 之后 Show 真阻塞，这几行的时序才与 VB6 原版一致。
+
+**那扇对话框是 PD 原版的首启提示，不是缺陷**：`MainWindow.frm:2234`
+```vb
+If (Not UserPrefs.GetPref_Boolean("Themes", "HasSeenThemeDialog", False)) Then Dialogs.PromptUITheme
+```
+闸门是 `HasSeenThemeDialog` 偏好。GA 每次都是全新工作区、无偏好文件 ⇒ 必然弹窗，
+与原版 PhotoDemon 首次运行行为一致。**所以 b720 之后「停在对话框」是正确终点，不是新病灶。**
+
+**要继续往启动深处走，两条路（范围待拍板，未动手）**：
+1. **预置偏好**：冒烟前把 `HasSeenThemeDialog=True` 写进 PD 的偏好文件（等价于「老用户再次启动」），
+   启动期直接跳过提示。改动只在冒烟脚本/资产侧，不碰编译器。
+2. **让冒烟应答对话框**：采样到 `VB6_Form_dialog_UITheme` 后送 OK/关闭（或 `WM_CLOSE`），
+   把模态路径整条走通再往下采样。能顺带验 `DialogResult` 回读与 `GetNewSettings` 时序，
+   取证价值更高，但要给冒烟加一段窗口交互逻辑。
+
+**提交信息坑（本轮新踩，已记）**：文档提交 `a2f7f5af` 的说明里为了交代纪律，
+**原样引用了 `[skip ci]` 这个字面量** ⇒ GitHub 全文扫描提交信息，据此**跳过了 push 触发的 CI**。
+处置：不改写已推历史，按 `ci.yml:16` 自己记的办法手动补跑
+`gh workflow run ci.yml --ref dev`（workflow_dispatch 不受 paths/跳过标记限制）。
+⇒ **以后要在提交信息里谈这个标记，写成「跳过标记」，不要写出方括号原形。**
+
+### 十、b720 闭环读数（权威，两枚 run 均 23/23 全绿）
+
+| run | 树 | 触发 | 结果 |
+|---|---|---|---|
+| `48186495962` | `3877295b`（b720 代码） | push | 22/23；唯一红 = compile #1 的 manifest_coverage K1（检出早于 bless，时序所致） |
+| `48188754291` | `ddeefe1a`（CI 自动登记） | workflow_dispatch | **23/23 success** |
+| `48189347071` | `a2f7f5af`（文档+归因，HEAD） | workflow_dispatch（手动补跑） | **23/23 success** |
+
+- `Emit manifest (shape oracle)`、`Tests (compile #1)`（含 manifest_coverage）、`Tests (gui)`、
+  `Tests (vbp #4/#5)` 在 HEAD 那枚全部 success ⇒ **K1 红点确认纯属时序，登记后消失**。
+- 本机静态复核同口径：`OK check_manifest_coverage: K1..K3
+  (inputs=1328 [.vbp=553 .bas=775], registered=1328, sets equal)`。
+- PD 冒烟 `48186646307` success：`ALIVE_AT_120S=True`、7 扇窗、模态对话框可见、零崩溃零 438。
+- 提交链：`3877295b`（代码）→ `ddeefe1a`（CI 登记）→ `a2f7f5af`（文档+归因）→ 本枚（GA 终值补记）。
+  两远端 origin/github 与本机 HEAD 同点。
+- **第十九刀 b720 至此闭环**：修复 + 夹具 + 双架构 + 去修复版各自变红 + 邻近档 16/16 +
+  基线登记归因 + CI 全绿 + PD 冒烟前进 + 文档双推。
+
+
+## 第二十刀 b721：模态 Show 的**隐藏出口**（PD 首启对话框点 OK 也永不返回）
+
+> b720 之后 PD 第一次「不崩且停在真对话框上」。本刀回答的是下一个问题：
+> **点了 OK 为什么还是出不来。** 答案是模态循环只认销毁、不认隐藏。
+
+### 一、取证：PD 的 OK/Cancel 是 `Me.Hide`，不是 `Unload`
+
+`Dialog_UITheme.frm:265-272`：
+```vb
+Private Sub cmdBar_CancelClick()
+    m_CmdBarAnswer = vbCancel
+    Me.Hide
+End Sub
+Private Sub cmdBar_OKClick()
+    m_CmdBarAnswer = vbOK
+    Me.Hide
+End Sub
+```
+而 `DialogManager.bas:615-625` 在 `ShowDialog` 返回后**立刻**：
+`PromptUITheme = dialog_UITheme.DialogResult`（:617）→ `GetNewSettings`（:620）→
+`Unload dialog_UITheme`（:621）→ `SetPref_Boolean "Themes","HasSeenThemeDialog",True`（:625）。
+⇒ 隐藏不退出模态循环，这一整串永远执行不到，PD 首启就永久卡在「Theme and language」。
+
+那扇对话框是**原版首启提示**，不是缺陷：`MainWindow.frm:2234`
+`If (Not UserPrefs.GetPref_Boolean("Themes","HasSeenThemeDialog",False)) Then Dialogs.PromptUITheme`。
+GA 每次都是全新工作区、无偏好文件 ⇒ 必然弹窗。
+
+### 二、根因（`vb6forms.c:1983`）
+
+```c
+while (IsWindow((HWND)hwnd) && GetMessage(&msg, NULL, 0, 0)) { ... }
+```
+唯一出口是「窗口被销毁」。`Me.Hide` 只让窗体不可见、窗口仍在 ⇒ `IsWindow` 恒真；
+而 `GetMessage` **会阻塞** —— 隐藏之后若再无消息，循环条件永远没机会重算。
+循环体内也没有任何可见性判据（逐行读过 1965-2016）。
+
+**最小实证（改前）**：夹具 `Me.Hide` 版 12 秒不退出，stdout 停在 `B721-OWNER1=0`，
+`POST show` / `HIDDEN` / `OWNER2` / `DONE` 全缺席；stderr 空、无崩溃。
+⇒ 与 b720 的「崩在 VariantClear」不同，这一次是**安静的永久阻塞**。
+
+### 三、修法（一处出口 + 一个刻意守卫）
+
+在 `DispatchMessage` **之后**认「曾可见 → 变不可见」这一 transition 即 `break`：
+```c
+int seenVisible721 = IsWindowVisible((HWND)hwnd) ? 1 : 0;   /* 循环前 */
+...
+if (IsWindowVisible((HWND)hwnd)) seenVisible721 = 1;
+else if (seenVisible721) break;
+```
+- **为什么必须在派发之后**：Hide 是在派发点击/Timer 消息时发生的；放在 while 条件里
+  会被阻塞的 `GetMessage` 挡住，永远等不到重算。
+- **为什么要 `seenVisible` 守卫**：`ShowWindow` 用的是 `SW_SHOWDEFAULT`（:1883），
+  它遵循启动信息的 `wShowWindow`。以隐藏方式启动进程时窗体压根不上屏，
+  那种情形今天的行为是等到 Unload 才退出 —— 本刀不去改它。
+- 不动 `IsWindow` 那支：Unload/销毁路径原样，b720 夹具仍走它。
+
+### 四、中途踩的坑（第一版无守卫时的假象，已记）
+
+第一版只写 `if (!IsWindowVisible(hwnd)) break;`，而我用 `Start-Process -WindowStyle Hidden`
+启动夹具 ⇒ `SW_SHOWDEFAULT` 把窗体藏了 ⇒ **模态循环在第一条消息后就 break**：
+`POST show` 提前出现、`OWNER1` 缺席、`HIDDEN=0`（窗体从未上屏）。
+开 `C3_OCX_TRACE=1` 取到直接读数：
+```
+[C3_MODAL] ShowForm hwnd=0022035E modal=1 cap='B721 dialog'
+[C3_MODAL] msg[0] 0x031F hwnd=004D0444 ... | ownerWin alive=1
+[C3_MODAL] 模态循环退出: IsWindow=1
+```
+只派发了一条消息、且 hwnd 是**主窗**而非对话框 ⇒ 提前退出坐实。
+两处处置：① 夹具改用 `-NoNewWindow`（与 `run_tests.ps1:720`、`pd_smoke_probe.ps1:46` 同一种跑法）；
+② 加 `seenVisible` 守卫，使隐藏启动保持改前行为（实测仍 TIMEOUT，未空返回）。
+
+### 五、夹具与双架构
+
+新夹具 `tests/b721_modal_hide/`（4 文件，结构承 b720）：接收者仍是 `ByRef As Form` 晚绑定形，
+故本份**同时是 b720 A/D 两处修复的累积护栏**；差别只在对话框用 `Me.Hide` 而非 `Unload Me`。
+8 格判据：`A=start` / `OWNER0=1` / `PRE show` / `OWNER1=0`（模态中主窗被禁用）/
+`POST show`（隐藏就让 Show 返回）/ `HIDDEN=0`（窗体还活着但不可见 ⇒ 走的是隐藏出口不是销毁出口）/
+`OWNER2=1`（所有者恢复）/ `DONE`。
+
+与 b720 分工：**那份守销毁出口，本份守隐藏出口**，两条出口各一份夹具。
+本刀 RTL-only、发码形状不变，故只登记运行期双架构两例（`run_tests.ps1` 挨着 b720 那组）。
+
+### 六、邻近档回归与去修复版变红（均实测）
+
+**回归 18/18 全绿（`REG_PASS=18 REG_FAIL=0`）**：b303(12格)/b304(14)/b717(13)/b718conv(9)/
+b718q(4)/**modal(12)**/b719(15)/b720(7)/**b721(8)** × x64/x86。
+`modal` 档双架构 12 格全绿 ⇒ 新增的隐藏出口没有破坏既有模态语义。
+
+**去修复版双架构各自变红**（`git show HEAD:` 取改前 RTL → 重编 C3 → 编夹具 → 跑）：
+
+| 架构 | 结果 | stdout |
+|---|---|---|
+| x64 | `TIMEOUT-KILLED`，POST=False DONE=False | 停在 `B721-OWNER1=0` |
+| x86 | `TIMEOUT-KILLED`，POST=False DONE=False | 停在 `B721-OWNER1=0` |
+
+还原修复版后重编、重跑：8/8 复绿、EXIT=0（`Copy-Item` 保留时间戳的坑已按
+`(Get-Item).LastWriteTime = Get-Date` 处置，ninja 确实重编）。
+
+### 七、冒烟侧改动（probe 分支，不碰编译器语义）
+
+`scripts/pd_smoke_probe.ps1` 此前只是干等 120 秒 ⇒ PD 永远停在首启提示上。
+新增「应答首启模态对话框」阶段（最多等 75 秒，每 3 秒枚举一次本进程顶层窗）：
+
+1. 找到可见的 `VB6_Form_dialog_*`，把**全部子窗**的类名/文本/矩形记进 meta
+   （`DIALOG_CHILDREN` / `KID` 行），便于复盘；
+2. **按几何认按钮**（不是按类名，见下）：取对话框矩形 `Bottom-120` 起的底部带内、
+   宽 30..300、高 16..80 的子窗 —— 恰为 `cmdOK`/`cmdCancel` 两枚；
+   `pdCommandBarMini` 里只有这两枚 pdButton，且 **OK 在左**（`pdCommandBarMini.ctl:411-412`），
+   故按 Left 排序取最左那枚；`cmdBar` 容器本身宽 603，被宽度上限排除；
+3. 送 `WM_LBUTTONDOWN/UP` 到其客户区中心（pdButton 经 pdUCSupport 的鼠标路径
+   `RaiseEvent Click`，`pdButton.ctl:386-387`）；
+4. 3 秒后若对话框仍可见，补一次 `VK_RETURN`（`pdButton.ctl:354` 焦点态下回车即 Click，
+   且 `pdCommandBarMini.ctl:364` 默认把焦点给 `cmdOK`）；
+5. 记 `DIALOG_STILL_VISIBLE` / `DIALOG_ANSWERED`，之后补足到 120 秒再按原样采样。
+
+选「点 OK」而不是「送 WM_CLOSE」是刻意的：WM_CLOSE 走 QueryUnload/Unload（销毁出口），
+而 PD 真实用户路径是 `Me.Hide`（隐藏出口）—— 只有点 OK 才验得到 b721 这一刀，
+也才避免 `DialogManager.bas:621` 对已卸载窗体再 Unload 一次的风险。
+
+**为什么改成几何法**：首轮冒烟（run `48206046747`，类名尾缀 `pdButton` 法）拿到
+`DIALOG_CHILDREN=12` 但 `PD_BUTTONS=0`、`DIALOG_ANSWERED=False` ——
+UC 宿主子窗的类名**统一是 `VB6_UserControlHost`**，没有 per-control 类名可认。
+首轮 12 条 `KID` 读数里底部三枚为：
+```
+KID rect=651,581,742,615   <- cmdOK      (91x34)
+KID rect=749,581,840,615   <- cmdCancel  (91x34)
+KID rect=211,573,814,622   <- cmdBar 容器 (603x49, 被宽度上限排除)
+```
+几何判据据此定下，改后重跑（probe `6901fe44`）。此坑与编译器语义无关，只属冒烟夹具。
+### 八、PD 冒烟验收：**未取得**（点击没走到 PD 的 Click 事件，不是 b721 修错）
+
+run `48207786355`（probe `6901fe44`）= success。几何法这一半是成功的：
+
+```
+DIALOG_SEEN cls=VB6_Form_dialog_UITheme text=[  Theme and language] at=6s
+DIALOG_CHILDREN=12
+PD_BUTTONS=2 band_top=510
+  BTN rect=651,581,742,615
+  BTN rect=749,581,840,615
+CLICK_OK hwnd=66294 client=46,17
+CLICK_OK_FALLBACK=VK_RETURN
+DIALOG_STILL_VISIBLE=True
+DIALOG_ANSWERED=True
+```
+
+**认的确是 cmdOK/cmdCancel**（不是别的窗）—— 与 `pdCommandBarMini.ctl:26-44` 设计期坐标逐项核对：
+cmdOK `Left=6600` twips = 440px，实测 651−211(cmdBar 左) = 440 ✓；
+cmdCancel `Left=8070` = 538px，实测 749−211 = 538 ✓；
+两枚 `Width=1365` = 91px、`Height=510` = 34px，实测 91×34 ✓。
+
+但 `DIALOG_STILL_VISIBLE=True`：点 OK 没关掉对话框，补发的 `VK_RETURN` 也没用。
+（`DIALOG_ANSWERED=True` 只表示「应答动作已执行」，**不表示对话框已关** —— 这个字段名容易误读，
+后续宜拆成 attempted / dismissed 两个读数。）
+
+终态与 b720 那轮**逐项相同**：`ALIVE_AT_120S=True`、`WINDOW_COUNT=7`、
+`dialog_UITheme` 仍 `vis=True`、`FormMain` 在、零崩溃、`C3_HOST_MEMBER_MISS` 43 条（与 b720 同数）、
+`[SA]` 5599 行、`[C3_PACK]` 12 行、`[C3_DBG_B720]` 2 行（`argc=1 susp=0`，与 b720 同）。
+⇒ PD 没有前进，也没有新崩溃。
+
+**关键推理（排除「消息没送到」）**：`SendMessage` 及时返回 —— 脚本没挂，3 秒后继续采样、
+再 2 秒后取终态。跨线程 `SendMessage` 只有在目标线程派发时才返回 ⇒ PD 主线程**确实派发了这条消息**。
+所以断点在「宿主 wndproc → PD 自己的输入链」之间，而不是消息投递。
+
+**PD 输入链（只读勘察，逐站有据）**：
+```
+pdButton.ctl:499        ucSupport.RegisterControl UserControl.hWnd, True   (UserControl_Initialize 内)
+pdUCSupport.cls:231     VBHacks.StartSubclassing m_hWnd, Me
+VB_Hacks.bas:784        SetWindowSubclass(hWnd, AddressOf SubclassProc, ObjPtr(Thing), dwRefData)  (comctl32 #410)
+VB_Hacks.bas:800        SubclassProc = uIdSubclass.WindowMsg(...)            (Implements ISubclass)
+pdInputMouse.cls:956-958  m_MouseMoveCount < 3 ⇒ RaiseEvent ClickCustom
+pdUCSupport.cls:878     RaiseEvent ClickCustom
+pdButton.ctl:387        If Me.Enabled And (Button = pdLeftButton) Then RaiseEvent Click
+pdCommandBarMini        cmdOK_Click ⇒ RaiseEvent OKClick
+Dialog_UITheme.frm:270  cmdBar_OKClick ⇒ m_CmdBarAnswer = vbOK : Me.Hide
+```
+键盘走同一条中央子类化路（`pdInputKeyboard`），**故点击与回车同时失效，与「链子在同一处断」一致**。
+
+两条排除项：
+- Click 合成**不依赖 hover / 焦点**，只看 `m_MouseMoveCount < 3`（`pdInputMouse.cls:956`）
+  ⇒ 排除「没先送 WM_MOUSEMOVE / 没先设焦点」这一类解释。
+- 机制在 map 里齐全：`aoThunk_vb6_VBHacks_SubclassProc@24`（6 参 × 4 = 24，stdcall）、
+  `vb6_VBHacks_SubclassProc`、各类 `vb6_iunk_*_ISubclass_*` thunk
+  ⇒ 不是「没发出来 / 没链上」。
+
+**两个待验疑点（b722 候选，均未坐实）**：
+1. `UserControl.hWnd` 在 Initialize 时刻交回的是不是**真 HWND**。
+   `uc_hostmodel_getprop.inc:108-109` 直接 `(int32_t)(intptr_t)obj`，前提是 obj 已归一为宿主 HWND；
+   UC 内部 `UserControl` 伪对象若交的是实例指针（`r->me`），`RegisterControl` 拿到的就是**假 hwnd**
+   —— 非 0，故不会走 `pdUCSupport.cls:286` 的警告分支，`SetWindowSubclass` 挂到无效窗上 ⇒ **静默无输入**。
+   另：窗口创建（`uc_host_create.inc:99`）在实例初始化（:140-152）**之前**，
+   故「Initialize 时窗口还没建」这一支不成立。
+2. `PDMain.IsProgramRunning()` 总闸：`pdUCSupport.cls:229/242/267/271` 与 `:296` 全靠它
+   （`:296` 若答 False 直接 `Exit Sub` ⇒ `m_MouseEvents` 压根不创建）。
+   `Main.bas:103` 早已置 True，按理为真，但**未取到运行期读数**。
+
+**取证建议（本轮未执行，待拍板）**：probe 分支加 DBG 探针记
+`RegisterControl` 收到的 hWnd、`SetWindowSubclass` 的返回值、`SubclassProc` 是否被调用；
+或本机先做最小夹具（`Implements ISubclass` + `SetWindowSubclass` + `AddressOf` + `ObjPtr` + 送 `WM_LBUTTONUP`）
+坐实到站，再决定修法。
+### 九、提交链与 GA 读数
+
+dev 提交链（本刀）：`c9799955`（代码：RTL +18、夹具 4 文件、`run_tests.ps1` +18，含独占行
+`[bless-emit]`）→ `9a626f00`（CI 自动登记 2 行）→ 本枚（文档 + 基线归因注脚）。
+显式路径 add，未碰仓里那三份不属于本刀的未跟踪文件（`.claude/`、两份 `archive/vbman/**/*.log`）。
+
+| 用途 | run | 结论 |
+|---|---|---|
+| b721 代码树 CI（`c9799955`） | `48205968258` | failure，**唯一红点** = compile#1 的 `manifest_coverage` K1（报 b721 两行未登记）—— 检出早于 bless，与 b720 同一时序成因，非真回归 |
+| b721 HEAD 权威 CI（`9a626f00`，手动 dispatch） | `48207752641` | **success，23/23 全绿**（含 `manifest_coverage` 转绿） |
+| 首轮冒烟（类名法，probe `d31645a0`） | `48206046747` | success 但 `PD_BUTTONS=0` / `DIALOG_ANSWERED=False`（识别失败，见 §七） |
+| 本轮冒烟（几何法，probe `6901fe44`） | `48207786355` | success；`PD_BUTTONS=2` 认对 cmdOK/cmdCancel，但 `DIALOG_STILL_VISIBLE=True` ⇒ **PD 侧验收未取得**，见 §八 |
+
+`check_manifest_coverage`：inputs=1330（.vbp=554 / .bas=776）registered=1330，sets equal，K1..K3 全过。
+本机 / origin（gitcode）/ github 三方 dev 同点；probe 工作树与 github 同点 `6901fe44`。
+
+**教训（本轮新踩，已记）**：提交信息正文里原样写出方括号形的跳过标记，会被 GitHub 全文扫描命中
+而跳过整次 push 触发的 CI（`a2f7f5af` 就这么被跳过）。处置：不改写已推历史，按 `ci.yml:16`
+记的办法 `gh workflow run ci.yml --ref dev` 手动补跑。以后谈这个标记一律写「跳过标记」，不写原形。
+### 十、本刀状态与挂账
+
+**编译器侧已闭环**：修复（RTL +18）+ 新夹具 8 格 + x64/x86 双架构全绿 +
+去修复版**双架构各自变红**（均 `TIMEOUT-KILLED`、stdout 停在 `OWNER1=0`）+
+邻近档回归 **18/18**（含 `modal` 档 12 格 ⇒ 既有模态语义未破）+
+基线登记 `9a626f00`（2 增 0 删，1330 行）与归因注脚 + HEAD CI `48207752641` **23/23**。
+
+**PD 侧端到端验收：挂账（未取得）**。阻塞点不在 b721 的出口判据，而在
+「合成输入进不了 PD 自己的事件链」—— 鼠标与键盘同路同失效，属**另一类问题**，
+按「每类问题单独一刀」另立 **b722 候选**，两个待验疑点见 §八。
+**不回退 b721**：夹具已在双架构坐实「隐藏即返回」，去修复版坐实「不修就永久阻塞」。
+
+**补记（b722 已收，2026-12-09）**：上面那两个待验疑点**改判** —— 合成输入确实进了 PD 的
+窗口过程，断的是再往里一跳（`.ctl` 容器里「设计期子控件 → 父 UC 处理器」从未接线）。
+b722 修好后 `DIALOG_STILL_VISIBLE=False`、PD 前进到主窗创建，详见下方「第二十一刀 b722」。
+
+挂账（沿袭，未修）：
+- probe 分支 `[C3_DBG_B720]` / `[C3_DBG_B718]` 探针未回退（只产 DBG 行、不改行为）。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op
+  （`cgen_setlet_set_prop.inc` 的 `isCallTarget` 把产出左值的 `VB6_SA_AT(` 误判为真调用）。另立刀。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- b720 遗留：对话框那次 Show 的出口归属仍无 PD 侧直接读数
+  （`[C3_DBG_B720]` 只记到一条 `argc=1 susp=0` 的 Show，疑为早绑定 Show 不经宿主模型 Call 站）。
+- 新增（本轮）：冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+
+## 第二十一刀 b722：`.ctl` 容器的**事件接线缺口**（设计期子控件 → 父 UC 处理器，含孙辈）
+
+b721 修好了「模态 Show 认隐藏出口」，但 PD 首启那扇对话框**仍然关不掉**。b721 §八把
+「合成输入进不了 PD 自己的事件链」列为 b722 候选、留了两个待验疑点。本刀把那两个疑点
+**改判**：输入确实进了 PD 的窗口过程，断的是**再往里一跳** —— `.ctl` 容器里
+「设计期子控件（工程内 UC）→ 父 UC 的事件处理器」这一跳**从未接上线**。
+
+### 一、根因：事件汇只有窗体车道，`.ctl` 那一路没有对应那一份
+
+事件汇三件套（sink 结构 + thunk + 挂接）此前**只有窗体车道**发与挂：
+
+| 件 | 窗体车道（既有） | `.ctl` 车道（改前） |
+|---|---|---|
+| 解析 `Public Event` + 发 thunk | `cgen_form_prelude.inc:165-348`，只遍历 `.frm` 的**直接**子控件 | 无 |
+| 挂接点 | `cgen_form_create_controls.inc:645-653`、`cgen_form_frame_menu.inc:238` | 无 |
+| 句柄槽 / 创建 | 有 | 有（`emitDesignerControlDecls` / `ucHostInit`） |
+
+即：`.ctl` 只发句柄槽与创建，**没有汇**。于是容器设计面上的工程内 UC 子控件
+`RaiseEvent` 出来无人接，父 UC 里写好的 `<子控件>_<事件>` 处理器是**死的**。
+
+PD 因果链（逐行只读坐实）：
+
+```
+pdCommandBarMini.ctl:26   设计期子控件 cmdOK(pdButton)
+        ↓ 断在这一跳（本刀）
+pdCommandBarMini.ctl:228  CmdOK_Click 不触发
+pdCommandBarMini.ctl:243  RaiseEvent OKClick 不发
+Dialog_UITheme.frm        cmdBar_OKClick 不执行 → Me.Hide 永不发生
+DialogManager.bas:617+    DialogResult / GetNewSettings / Unload / 写偏好 整串执行不到
+```
+
+⚠ **PD 那一跳没有 `WithEvents` 声明**，靠容器自动接线 —— 所以「补 WithEvents」不是修法。
+
+### 二、为什么不走 `WithEvents` 路（禁区，已记）
+
+`cgen_setlet_set_rhs.inc:772-779` 明写：源类在 UC 车道 ⇒ **不接线**。理由是
+「包装器按值、处理器按地址」是**既有不一致**，把它接上线等于把这条不一致**接活** ⇒
+运行期拿错指针。故本刀走**窗体车道同源**：三处 ABI 都问
+`eventParamByAddress(isUserControl=true)`，与 `emitEventSink` 的 `ucLane47` 同一答案。
+
+### 三、修法（方案 A + 孙辈递归，用户拍板）
+
+**两位共用主人**（声明 `cgen_helpers.inc:249-269`，实现 `cgen_com_events.cpp` 末尾）：
+
+- `struct UcEventSpec { name, lowName, ptypes, pbyaddr }` + `parseUcPublicEvents(const FrmFile*)`
+  —— 把 prelude 那 ~100 行解析**连同账 #222/#259/#305-256 三段教训注释逐字搬移**（净 -113 行）。
+- `emitUcEventThunk(thunkName, ev, callee, leadArg, withIndex, index)`
+  —— thunk 形参表 / 实参串的**唯一发射口**。窗体车道 `leadArg=""` ⇒ **逐字不变**；
+  容器车道 `leadArg="(vb6_cls_<父>*)handler"`。
+
+**`.ctl` 车道**（`cgen_form.cpp`，插在 `ucHostInit` 那句 emitLine 之前）：
+
+- 局部 `struct UcKidAttach722{instType,sinkType,lines}` + 局部 `std::map kidAttach722`
+  —— **不新增成员表**（表只许一处）。
+- `wire722` 递归**只沿「工程内 UC」支往下走**，口径与创建那条路 `emitNestedUcKids`
+  **逐字对齐** ⇒ 不发无人挂接的死 thunk。非工程 UC 容器（VB.Frame/PictureBox）下的孙辈
+  本就没有递归创建（b697 既有边界），本刀**刻意不动**。
+- 处理器存在性问 `frmHasSubDefinition`（本模块 codeSection 小写），拼写问
+  `handlerDeclaredName`，登记 `ucEventHandlers_` / `prepareEventHandlerProc` / `ucSinkEvents_`。
+- 汇**逐子实例一份、堆上**，由子实例**既有**的 `events` / `eventsOwned` 两格持有
+  （`cgen_base_generate_c_open.inc:124-132`），`_Destroy` 只 free `eventsOwned`
+  （`cgen_com.cpp:364-366`）⇒ 出厂自动放手，**不给父 UC 结构体加字段**，
+  不动 sizeof / 形状断言。
+- 挂接 lambda `emitKidAttach722(kid, slotExpr)`：
+  `__kid722 = (vb6_cls_<子>*)vb6_UC_InstanceOf(slot)` → 若无 events 则
+  `vb6_Alloc(sizeof(vb6_events_<子>))` → `eventsOwned = events` →
+  `events->handler = (void*)me`（**父实例**）→ 逐事件 `on<E> = (cb)thunk`。尊重 `C3_NO_EVENTS`。
+- 三处调用点：`emitNestedUcKids` 内 `emitDesignerStateProps` 之后；顶层工程 UC 分支
+  `madeKid = true;` 之后（用 `kidHwndExpr`）；`Unknown + 带点` 分支之后。
+
+**不需要动 include 机制**：实测 `UcBar.h` 已经 `#include "UcProbe.h"`（dump 行 336），
+子 UC 的完整结构体 / `vb6_events_<子>` / `vb6_evt_<子>_<事件>_cb` 在父容器 TU 里**本就可见**。
+
+### 四、发码形状（改后，`.temp/b722_emit2/dump.txt`）
+
+```c
+/* 容器车道：handler 收父实例 */
+static void vb6_UcBar_evtThunk_ucProbe1_Click(void* handler, int32_t a0) {
+  vb6_UcBar_ucProbe1_Click((vb6_cls_UcBar*)handler, a0);
+}
+vb6_cls_UcProbe* __kid722 = (vb6_cls_UcProbe*)vb6_UC_InstanceOf(vb6_hwnd_ucProbe1);
+if (!__kid722->events) __kid722->events = (vb6_events_UcProbe*)vb6_Alloc(sizeof(vb6_events_UcProbe));
+__kid722->eventsOwned = __kid722->events;
+__kid722->events->handler = (void*)me;
+__kid722->events->onClick = (vb6_evt_UcProbe_Click_cb)vb6_UcBar_evtThunk_ucProbe1_Click;
+
+/* 窗体车道：逐字未变（本刀只补 .ctl 那一份） */
+static void vb6_Form1_evtThunk_ucProbe1_Click(void* handler, int32_t a0) {
+  vb6_Form1_ucProbe1_Click(a0);
+}
+static vb6_events_UcProbe _sink_ucProbe1;
+```
+
+### 五、夹具与双架构（`tests/b722_uc_input/`，9 文件 / 15 格）
+
+四臂：主窗对照 / UC 内部报的 hwnd / 真实 UC 宿主窗 / **孙辈臂**（子 UC 嵌在父 UC 里）。
+
+- 改前：**前三臂全通**而孙辈臂 `BARHITS=0`、`B722-BAR-IN` 从不出现。子控件名与处理器
+  大小写完全一致 ⇒ **不是 b675 那类拼写问题**。
+- 改后孙辈链完整：
+  `MOUSE-RAISE → SUPPORT-IN → UC-IN → BAR-IN → FORM-BARCLICK n=1 → BAR-OUT → UC-OUT → SUPPORT-OUT → MOUSE-RAISED`
+- 前三臂读数：`FORMHITS=1 / CHAIN0=0 / UCHITS=1 / CHAIN1=1 / SETSUBREAL=1 / REALHITS=1 / CHAIN2=2 / EQ=1`
+- x64/x86 **双架构全绿**，stdout 逐字一致（除 hwnd/ptr）。
+- **指针档一律 `LongPtr`**（用户指定，与 b690 `Mod690.bas:15-21` 同口径）：六个 Declare、
+  `SubclassProc` 签名、`Attach`/`Register*`/`ClsOf`/`SendClick` 形参、`g_UcHwnd`、Main 两处局部。
+  `ISubclass.cls` / `clsHook.cls` 仍 `Long`（b690 亦然）。
+- 多枚同型 UC 会互相覆盖模块级读数与钩子 ⇒ `g_UcHwnd` 加「首次为准」守卫、钩子每枚各留一份保活。
+- 数组元素当 `As ISubclass` 实参 C3 还没接（C2223/C2198），夹具用两个标量
+  `m_UcHookA/m_UcHookB` 绕过 —— **另立刀，不属 b722**。
+
+### 六、去修复版变红 + 邻近档回归（均实测）
+
+- **去修复版双架构各自变红**：临时在 `emitKidAttach722` 首行加
+  `if (getenv("C3_LESION_B722")) return;`，同一份二进制带 env 编译 ⇒
+  `BARHITS=0`、`BAR-IN` / `FORM-BARCLICK` 缺席，而**前三臂仍全绿**（lesion 精确落在本刀那一块）。
+  开关已撤净并 grep 确认无残留，编译器已重编。
+- **邻近档回归 26/26 全绿，`REG_FAIL=0`**：
+  b675evt / b690 / b697 / b717 / b718conv / b718q / b303 / b304 / modal / b719 / b720 / b721 / b722 × 双架构。
+  其中 b675evt（窗体 WithEvents + UC thunk）、b697（`.ctl` 孙辈设计面）、modal（12 格）
+  三档直接压在本刀改动的相邻面上。
+- `run_tests.ps1` 登记：`Test-Vbp` 双架构两例（15 针）+ `Test-EmitcShape` 8 针，
+  其中 **2 针专门钉住窗体车道逐字不动**。
+
+### 七、本轮踩到的工程坑（已记，避免重犯）
+
+- **本机构建**：`cmake --build .build --target C3` 错，ninja 目标名是小写 **`c3`**；
+  直接 `cmake --build` 会因**没有 MSVC env** 报 `C1083 无法打开包括文件 string/windows.h`；
+  `cmd /c scripts\build.bat` 在本会话里批处理解析被搞坏（大量 "not recognized"），不可用。
+  可用方案 `.temp/b722_mk.ps1`：手写灌 `INCLUDE/LIB/PATH/VCINSTALLDIR/VSCMD_ARG_TGT_ARCH`
+  后 `cmake --build .build --target c3`（`scripts/c3_build.ps1` 的
+  `${env:ProgramFiles(x86)}` 在本会话取到 null，vswhere 那条走不通）。
+- **看发码**：`--emit-c` 把所有模块的 .h/.c **拼在 stdout**（不落 .c 文件），
+  `--output-dir` 只留 exe/map。要按 `^// Generated by` 分段。
+- `emitDesignerControlDecls` 在 `cgen_base_generate_decl_pass.inc:46` 调用，**早于**
+  过程前向声明（step 7，:93-145）⇒ 在此调 `prepareEventHandlerProc` 能影响
+  `makeProcSignature`，与窗体车道（:40）同一前提。两个 helper 都要 `Module&`
+  （`cgen_decl_proc.cpp:609/641`）⇒ 本轮给 `emitDesignerControlDecls` **加了一枚 `Module&` 形参**。
+
+### 八、PD 冒烟验收：**取得**（对话框关掉了，PD 前进到主窗创建）
+
+冒烟 **`48221590058` = success**（probe `44a1f0f4`，几何法认 cmdOK）。关键读数：
+
+| 读数 | b721 那一跑 | 本刀 |
+|---|---|---|
+| `PD_BUTTONS` | 2 | 2 |
+| `CLICK_OK` | 有 | `hwnd=66296 client=46,17` |
+| `DIALOG_STILL_VISIBLE` | **True** | **False** |
+| `DIALOG_ANSWERED` | True（语义含混） | True |
+| 前进位置 | 停在对话框 | `FormMain` 创建（pdStatusBar / pdCanvas / pdCanvasView / pdScrollBar）+ 主题加载完成 |
+
+stdout 实证：`pdTheme reported: successfully loaded theme file: Default_Dark.xml`、
+`Interface.ApplyThemeAndTranslations updated dialog_UITheme`。
+⇒ **b721 §八 那两个待验疑点改判**：合成输入确实进了 PD 的窗口过程，断的是再往里一跳。
+
+**新阻塞（b723 候选，本刀不扩范围）**：`EXIT_CODE=-1073740771`（`0xC000041D`），
+`c3_crash.txt` 记 `code=0x80000026 addr=00000000`。用随件 `PhotoDemon.map` 把栈逐帧符号化：
+
+```
+main → PDMain_Main → form_hwnd_FormMain → form_load_FormMain → LoadForm
+  → form_wndproc_FormMain → FormMain_Form_Load → Dialogs_PromptUITheme
+  → dialog_UITheme_ShowDialog (+0x7C8) → lj_return (+0x0) → vb6_crashFilter
+```
+
+即 **ShowDialog 已经返回**（b721+b722 生效），崩在**返回路径**上。这正是账 §56.71 记过的形态
+（`vb6rtl.c:1313-1318`）：`On Error Resume Next` 的 longjmp 目标指向**已失效的栈帧**
+（某条返回路径漏了 `vb6_RestoreErrState`），longjmp 跨越窗口回调边界 ⇒ MSVC 展开抛
+`STATUS_LONGJUMP(0x80000026)`，内核再包成 `0xC000041D`。下一刀取证入口：开 `C3_ERR_TRACE=1`
+拿 raise 号 / jmp 目标 / 栈深差（`vb6rtl.c:1319-1333` 已有现成探针，只看不动行为）。
+
+### 九、提交链与 GA 读数
+
+- 代码提交 **`b75f9e61`**（15 文件，762 insertions / 118 deletions，含独占行 `[bless-emit]`），双推 origin + github。
+- **基线登记 `368f3a0f`**（形状门自交，2 增 1 改）：既有语料只 `tests/ucTreeView/Proyecto1.vbp`
+  一枚漂移（+2872 bytes）。**归因坐实**：`ucTreeViewPlus.ctl:22/42` 有两枚工程 UC 子控件
+  （`Proyecto1.ucScrollbar ucScrollbar1/2`），且 `:1354/:1361/:1365/:1370` 写了 `_Change`/`_Scroll`
+  处理器 —— 正是本刀新接上的那一跳（**顺带修好该语料的滚动条事件**）。另 2 增为本刀新夹具。
+  本机 `check_manifest_coverage` 复算绿：`inputs=1332 [.vbp=555 .bas=777], registered=1332, sets equal`。
+- **首跑 CI `48220943586` 两红**（`Tests compile #1/#2`），均**不是产品缺陷**：
+  - `[STATIC] event_param_abi_authority` 四格按**旧站点**计数而红：本刀把 prelude 那两问
+    （`eventParamByAddress` / `eventParamCDecl`）收进共用主人，于是 `cgen_com_events.cpp` 2→3 / 1→2、
+    prelude 1→0 / 1→0。这不是形状分家，恰恰是**更收一处**。处置：哨兵期望改成新站点，
+    并把「prelude 不许自己再问/再拼」**钉成 0**（从「必须有一枚」翻成「不许有」，判别力不降反升）。
+  - `[STATIC] manifest_coverage`：基线待登记（已由 `368f3a0f` 收掉）。
+- 哨兵同步提交 **`3b9832a9`** 双推 ⇒ CI `48223375121` 的 `Tests (compile #2)` **仍红**：
+  第二枚哨兵 `[STATIC] uc_array_event_sites` 三条同因（E3 thunk 定义 / E5 `mapTypeRef(&tyRefPre)` /
+  E5 `SimpleTypeRef tyRefPre(` 都从 prelude 搬进了共用主人 `:742/:744/:781`）。
+  处置同上：prelude 钉 0 + 共用主人钉 1，总数仍是 1，`kTypeMapPre` 禁令同时覆盖新家。
+  本机复跑该哨兵 PASS、compile 分片 2 全量 **PASS=79 FAIL=0**。
+- 哨兵同步(二) **`2851a23e`** 双推 ⇒ CI **`48225772423` = success，23/23 全绿**。
+  b722 三例逐例 PASS：`[VBP] b722_uc_input`、`[VBP] b722_uc_input_x86`、
+  `[EMITC-SHAPE] b722_uc_input_shape`。
+- probe 分支 cherry-pick **`44a1f0f4`**；冒烟需**手动 dispatch**
+  （`pd_smoke.yml` 只跟自身文件变动或 `workflow_dispatch`，不跟 probe 的普通 push）。
+
+### 十、本刀状态与挂账
+
+**已闭环**：修复 + 夹具 15 格 + 双架构全绿 + 去修复版双架构变红 + 邻近档 26/26 +
+基线登记 `368f3a0f` + 哨兵同步 `3b9832a9` / `2851a23e` + HEAD CI `48225772423` **23/23** +
+**PD 冒烟取得端到端验收**（对话框关掉、前进到主窗）。
+
+挂账（沿袭，未修）：
+- probe 分支 `[C3_DBG_B720]` / `[C3_DBG_B718]` 语料探针未回退
+  （在 `tests/photodemon/Modules/VB_Hacks.bas` 与 `Modules/Toolboxes.bas`，**不是编译器源码**）。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op
+  （`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。另立刀。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- **新增（本轮）**：数组元素当接口实参的 C2223/C2198（夹具已用标量绕过）。
+- **新增（本轮）**：`.ctl` 设计面里 **VB.Frame/PictureBox 等非工程 UC 容器下的孙辈仍无递归创建**
+  （b697 既有边界，本刀刻意不动）。
+- **新增（本轮，b723 候选）**：ShowDialog 返回路径上的 longjmp 失效帧（`0x80000026` → `0xC000041D`），
+  栈已符号化到 `lj_return`，取证入口 `C3_ERR_TRACE=1`。见 §八。
+
+## 第二十二刀 b723：错误栈错位一格 ⇒ 死帧 longjmp（修掉一族）+ PD 那一崩仍未闭环
+
+### 一、这一刀接的是哪件事
+
+上一刀（b722）交接文档 §5.1 立的 **b723 候选**：「PD 崩在 `ShowDialog` 的返回路径上
+（`EXIT_CODE=0xC000041D`，`c3_crash.txt` 记 `code=0x80000026 addr=00000000`），
+下一刀取证入口：开 `C3_ERR_TRACE=1` 拿 raise 号 / jmp 目标 / 栈深差，
+把失效帧定位到**具体哪条返回路径**，再定修法。」
+
+本刀按这个口径走完取证与定位，**修掉了一族真缺陷**，但**PD 那一崩没有闭环** —— 见 §六。
+
+### 二、上一刀交接文档里的三处读数要改判
+
+1. **符号化链少了一层**。b722 §八 记的链是
+   `… → Dialogs_PromptUITheme → dialog_UITheme_ShowDialog (+0x7C8) → lj_return (+0x0) → vb6_crashFilter`。
+   本刀用随件 `PhotoDemon.map` 复核（自写 PE 解析 + map 二分定位，脚本 `.temp/b723_pe.ps1`）：
+   `ShowDialog+0x7C8` 处那条指令是 `call _vb6_Interface_ShowPDDialog`（目标 RVA `0x50F880`），
+   而 `_lj_return` 出自 `libvcruntime:longjmp.obj`（RVA `0xA5ADC2`）。
+   ⇒ 真正出事的那一层是 **`Interface.ShowPDDialog`**（`Interface.bas:1166`，带
+   `On Error GoTo ShowPDDialogError`）；文档那一层是 longjmp 失败后**栈被展开掉一帧**造成的错觉。
+   （换算口径：`PhotoDemon.exe` 开着 ASLR，崩在 RVA ↔ map 只能用「abs − 首选基址 `0x400000`」，
+   拿工作区实际基址去减会落到资源段。）
+2. **取证入口等于没有**。冒烟脚本 `scripts/pd_smoke_probe.ps1:42` **早就开着** `C3_ERR_TRACE=1`；
+   而 run `48221590058` 的 stderr（495052 字节；本机 `.temp/b722_smoke/pd_smoke.err`
+   与 GA 下载件 SHA256 相同 = `703A3AEC…9D389`）里 **零条** `[C3_ERR_TRACE]`。
+   原因：`vb6rtl.c` 的探针原先**只在 `vb6_ErrRaise` 一路**，而 PD 实测那次走的是
+   **另一枚 longjmp 出口 `vb6_RaiseError`** ⇒ 探针开着也抓不到现场。
+   ⇒ b723 的第一件事不是「开探针」，而是**给另一路补上探针**（并把两路共用成一处主人）。
+3. **崩前一刻的读数**（stderr 尾部最后一行）：
+   `[C3_HOST_438 #1] site=GetProp name="WindowState" obj=00020220 isWin=1 cls=VB6_Form_dialog_UITheme parent=-`
+   ⇒ 崩前的一次报错是**读宿主对象的 `WindowState` 认不出来**（VB6 的 438）。
+
+### 三、根因（先定位到行）：longjmp 跨过装了帧的中间过程 ⇒ 错误栈错位一格 ⇒ 死帧
+
+机制（本机四层夹具坐实，见 §四）：
+
+1. `On Error GoTo 0` 关掉**本过程**自己的处理器 ⇒ 此后本过程里的错误要往**调用方**的处理器传。
+2. 这一跳 longjmp **跨过了**装了帧的中间过程 ⇒ 中间过程在错误栈（`vb6_err_stack`）里
+   压过的那一格**没人弹**（它的出口被 longjmp 跳过了）。
+3. 落点过程退出时 `vb6_RestoreErrState()` 弹的是**栈顶那一格**（= 被跳过的中间过程压的那格），
+   而不是它自己那一格 ⇒ **错一格**。
+4. 于是全局 `vb6_error_jmp_ptr` 停在**落点过程自己那枚已失效的** `vb6_local_err_jmp` 上。
+5. 之后任何一次报错都 longjmp 进那枚死帧 ⇒ MSVC 抛 `STATUS_LONGJUMP(0x80000026)`
+   ⇒ 内核包成 `0xC000041D` ⇒ 崩在**看起来毫不相干**的地方。
+
+探针读数（本机复现，`C3_ERR_TRACE=1`）：
+
+```
+[C3_ERR_TRACE] raise=5 jmp=000000C5F7EFF580 here=000000C5F7EFF3F0 delta=400  set=1 act=1 top=3 site=vb6_ErrRaise
+[C3_ERR_TRACE]   frame[0] jmp=0000000000000000 act=0 next=0
+[C3_ERR_TRACE]   frame[1] jmp=000000C5F7EFF6E0 act=1 next=0      ← 外层那一格（活）
+[C3_ERR_TRACE]   frame[2] jmp=000000C5F7EFF580 act=1 next=0      ← 栈顶那一格 = 落点那枚帧
+[C3_ERR_TRACE] raise=7 jmp=000000C5F7EFF580 here=000000C5F7EFF5B0 delta=-48  set=1 act=1 top=2 site=vb6_ErrRaise
+```
+
+第二次报错时 `top` 从 3 变 2（中间过程那一格被落点过程**弹错了一格**），
+而落点 `jmp` 仍是同一枚 ⇒ `delta` 由 `+400` 变 `-48`：**落点那枚帧在当前栈深之下**
+⇒ 它的主人早已返回 ⇒ **死帧**。
+
+PD 语料里这一族形态的落点（与上面三处读数一一对上）：
+
+| 位置 | 作用 |
+|---|---|
+| `Interface.bas:1611` | `ApplyThemeAndTranslations`（b722 冒烟 stdout 里出现过这句） |
+| `Interface.bas:1637` | `On Error GoTo ControlIsNotPD` ⇒ 本过程**装了帧**（错误栈压一格） |
+| `Interface.bas:1680` | `On Error GoTo 0` ⇒ **关掉自己的处理器**（此后错误往外传） |
+| `Interface.bas:1692` | `g_WindowManager.RestoreWindowLocation dstForm` |
+| `pdWindowManager.cls:597/625` | `frmReference.WindowState` ⇒ 宿主模型不认 ⇒ **438**（正是崩前最后一行） |
+
+⇒ 438 从 `ApplyThemeAndTranslations` **往外**传 ⇒ longjmp 跨过它那枚帧 ⇒ 那一格没人弹
+⇒ 调用方退出时弹错一格 ⇒ 全局帧指针停在**已失效**的那枚帧上 ⇒ 下一次报错 longjmp 进死帧。
+
+### 四、本机复现与夹具
+
+新夹具 `tests/b723_errframe_skip.bas`（四层：`Main(On Error)` → `Level1(On Error)` →
+`Level2(On Error GoTo 0)` → `Level3(Err.Raise 5)`），登记进 `tests/run_tests.ps1`（x64 + x86 两例）。
+
+- **修复后**：x64 / x86 双架构全绿，stdout 逐字一致
+  （`B723-A=start` / `B723-MID=5` / `B723-B=level1-returned` / `B723-MAIN=7` / `B723-DONE=1`），
+  退出码 0。第二次错误由 `Main` 自己的处理器接住 —— 与真机 VB6 口径一致。
+- **去修复版**（临时开关，**已撤净**）：两架构各自崩在第二次报错上
+  （x64 `0xC0000005`、x86 `0xC0000029`），**前三针仍绿、后两针缺席** ⇒ lesion 精确。
+
+### 五、修法（RTL 一处主人，不动发码 ⇒ 发码基线逐字不动）
+
+`src/rtl/core/vb6rtl/vb6rtl.c`：
+
+1. 新增 `vb6_err_drop_skipped_frame(target)`：**报错前**看错误栈顶那一格 ——
+   若它存的 jmp 指针**正是**这一跳的落点，说明中间过程被跨过去了 ⇒ 那一格现在弹掉
+   （连它压着的 `resume_next` / `in_handler` 等状态一起丢：那个过程已经不在了，
+   那份状态本就不该再被恢复）。落点过程退出时弹的于是**自己**那一格
+   ⇒ 全局帧指针回到真正活着的祖先帧。
+2. `vb6_ErrRaise` 与 `vb6_RaiseError` **两个 raise 出口共用**同一处探针
+   `vb6_err_trace_raise()`（只看不动行为）与同一处修复；探针多打一个 `site=` 字段。
+
+**为什么不用「给每个过程记栈深」那版**：那版要改发码（过程入口多发一枚深度变量、
+handler 分支多发一句回收）⇒ 1333 份语料的发码基线全变、要做一次大 rebless。
+本刀这版**只在 RTL 里**，靠「栈顶那一格存的指针 = 落点那枚帧」这个判据直接认出被跨过的过程
+⇒ **发码逐字不动**、基线只多新夹具那一行（CI 那份清单的分类：**发码变了 0 / 缺席 0 / 多出 1**）。
+
+### 六、验证读数
+
+| 验证项 | 结果 |
+|---|---|
+| 新夹具（修复后） | x64 / x86 **全绿**，stdout 逐字一致，退出码 0 |
+| 去修复版（lesion） | 双架构各自崩在第二次报错上（x64 `0xC0000005` / x86 `0xC0000029`），**前三针仍绿、后两针缺席** ⇒ lesion 精确 |
+| 邻近档回归 | **32/32，REG_FAIL=0**（b675evt / b690 / b697 / b717 / b718conv / b718q / b303 / b304 / modal / b719 / b720 / b721 / b722 / **b723** / errsem1 / errsem2，各 × 双架构） |
+| 发码基线 | **逐字不动**（本刀只改 RTL）⇒ CI 清单分类「发码变了 0」，只多新夹具那一行；登记后 `inputs=1333 [.vbp=555 .bas=778], registered=1333, sets equal`（K1..K3 绿） |
+| HEAD CI | `48236216077`（head `fb4166e0`）**只红一格**：`[STATIC] manifest_coverage` K1（新夹具未登记，非产品缺陷）—— 两个编译作业共 156 条 `[STATIC]` 读数里 154 条 PASS（150 个不同检查名，唯一失败项就是它），其余 22 个作业全绿（全部用例绿）；基线登记后补跑 `48238342928`（head `bbc162f0`）全绿 |
+| PD 冒烟 | `48236254828` = success（**workflow** 绿），但**PD 仍崩在同一形态**：`EXIT_CODE=-1073740771`（`0xC000041D`）、`c3_crash.txt` 记 `code=0x80000026`，栈形状与 b722 那一跑逐字同（`ShowDialog+0x7C8` → `_lj_return`） |
+
+**PD 这一跑的探针读数（唯一一次 raise）**：
+
+```
+[C3_HOST_438 #1] site=GetProp name="WindowState" obj=00020220 isWin=1 cls=VB6_Form_dialog_UITheme parent=-
+[C3_ERR_TRACE] raise=438 jmp=01B3F454 here=01B3DB7F delta=6357 set=1 act=1 top=4 ret_rva=0x9d9c10 site=vb6_RaiseError
+[C3_ERR_TRACE]   frame[0] jmp=00000000 act=0 next=0
+[C3_ERR_TRACE]   frame[1] jmp=01B3FE60 act=1 next=0
+[C3_ERR_TRACE]   frame[2] jmp=01B3F600 act=1 next=0
+[C3_ERR_TRACE]   frame[3] jmp=01B3F454 act=1 next=0      ← 栈顶那格 = 落点那枚帧（⇒ 本刀的弹格修复确实生效）
+```
+
+⇒ ① 整个 PD 跑里**只有一次 raise**，就是那个 438，且走的正是此前**没有探针**的 `vb6_RaiseError`
+（改判②坐实）；② 弹格修复生效（栈顶那格 = 落点那枚帧 ⇒ 被弹掉）；
+③ 落点那枚帧在 raise 点**上方 6357 字节**（看着像个祖先帧），却仍然抛 `STATUS_LONGJUMP`
+⇒ **PD 那一崩不是「错位一格」这一族**（至少不只是），而是另一处形态。
+
+### 七、下一刀（b724）怎么取证
+
+PD 那次 longjmp 的落点**看着是祖先帧却不可达**，剩两种可能：
+
+- **(a) 那枚 jmp_buf 是陈旧的** —— 它装的是同某个过程**上一轮调用**留下的 setjmp
+  （那轮调用早已返回，帧已失效，但全局帧指针还指着它）；
+- **(b) 展开被某帧挡住** —— 落点与 raise 点之间有一帧 MSVC 展开过不去
+  （SEH / 窗口回调边界那一族）。
+
+判据（下一刀的第一件事，**本机可做，不碰 PD 全量**）：
+
+1. **实测 MSVC 的 `jmp_buf` 布局**：写一个几十行的小 C 程序，`setjmp` 之后把 `jmp_buf`
+   逐格打出来，与已知的 RSP/RIP 对齐 ⇒ 拿到「哪一格是 saved RIP / saved RSP」的**实测**口径
+   （x64 与 x86 各一份，不靠猜）。
+2. **把落点那枚帧的 saved RIP / saved RSP 打进 trace**：saved RIP 可直接对 `PhotoDemon.map`
+   符号化 ⇒ **一眼看出那枚帧属于哪个过程**；saved RSP 与当前 SP 一比 ⇒ 判它是活帧还是陈旧帧。
+   （这需要给 `vb6_err_trace_raise` 再加两行；纯诊断，不改行为。）
+3. 定位到过程与形态后再定修法（陈旧帧就把「全局帧指针」在**装帧者退出时**强制还原；
+   展开被挡就把那一跳改成不走 longjmp 的形态）。
+
+### 八、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `fb4166e0` | 修复 + 新夹具 + 登记（3 文件，155 insertions / 39 deletions，带独占行 `[bless-emit]`），双推 origin + github |
+| `a8e0dcec` | probe 分支 cherry-pick（供 PD 冒烟） |
+| `bbc162f0` | CI 形状门**自动登记**那一行（与本机手登的内容逐字相同；本地已对齐到这一份，三方同点） |
+| `48236216077` | HEAD CI（head `fb4166e0`）= **只红一格**（manifest K1：新夹具未登记），其余全绿 |
+| `48238342928` | 基线登记后补跑的 CI（head `bbc162f0`）= **全绿 23/23** |
+| `48236254828` | PD 冒烟 = workflow **success**，但 **PD 仍崩**（读数见 §六） |
+
+### 九、挂账（沿袭 + 新增）
+
+- **PD 那一崩未闭环**（见 §六/§七）⇒ 立 b724。
+- probe 分支语料探针 `[C3_DBG_B720]` / `[C3_DBG_B718]` 未回退（`VB_Hacks.bas` / `Toolboxes.bas`，非编译器源码）。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
+- `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
+- **新记一笔（引用口径）**：b722 §八/§十 引用的「账 §56.71」在 `ai/C3_PHOTODEMON_HANDOFF.md` 里
+  其实是 **UDT 动态数组**那一节；longjmp 失效帧的原始教训在 `vb6rtl.c` 的注释里
+  ⇒ 往后按**实际站点**引用，别沿用那个编号。
+
+## 第二十三刀 b724：把 PD 那一崩的取证入口修好（jmp_buf 布局实测 + 落点帧 saved RIP/RSP 读数）
+
+### 一、这一刀接的是哪件事
+
+b723 把「错误栈错位一格 ⇒ 死帧 longjmp」这一族真缺陷修掉了，但 **PD 那一崩没有闭环**：
+探针那次只抓到**一次 raise**（438，走此前无探针的 `vb6_RaiseError`），弹格修复确实生效
+（栈顶那格 = 落点那枚帧 ⇒ 已被弹掉），而落点那枚帧**看着像个祖先帧**却仍抛
+`STATUS_LONGJUMP(0x80000026)` ⇒ 不是「错位一格」这一族。
+
+b723 §七 立的取证入口是两句：「**实测 MSVC `jmp_buf` 布局**」+「**把落点那枚帧的
+saved RIP/RSP 打进 trace**」。这一刀就做这件事 —— **先让现场可读**，再谈修法。
+
+### 二、实测 MSVC 的 jmp_buf 布局（不靠猜）
+
+新工具 `tools/jmpbuf/`（`jmpbuf_probe.c` + `build.bat` + `README.md`，纯 C、无内联汇编）：
+
+| 位宽 | `sizeof(jmp_buf)` | saved RIP | saved RSP |
+|---|---|---|---|
+| x64 | 256 字节（32 × 8） | **offset 0x50** | **offset 0x10** |
+| x86 | 64 字节（16 × 4） | **offset 0x14** | **offset 0x10** |
+
+与 MSVC `<setjmp.h>` 的 `_JUMP_BUFFER` 字段顺序完全一致
+（x64：`Frame,Rbx,**Rsp**,Rbp,Rsi,Rdi,R12..R15,**Rip**,MxCsr/FpCsr/Spare,Xmm6..Xmm15`；
+x86：`Ebp,Ebx,Edi,Esi,**Esp**,**Eip**,Registration,TryLevel,Cookie,UnwindFunc,UnwindData[6]`）。
+
+量法与两个坑（都写进 `tools/jmpbuf/README.md`）：
+
+- 锚点：`setjmp()` 之后紧接着调一个 `__declspec(noinline)` 辅助函数，它用
+  `_ReturnAddress()` 记下**自己那次 call 的返回地址** —— 该地址落在同一函数里、位于
+  setjmp 恢复地址**上方几个字节**处 ⇒ 缓冲格里「镜像内的代码地址且在其下方 64 字节内」
+  的那一格就是 saved RIP；同一帧里的局部变量地址则给出 saved RSP 那一格。
+- 坑一：**MSVC x64 不支持内联 `__asm`**（只有 x86 支持）⇒ 不能写「汇编紧跟 call 取返回地址」。
+- 坑二：**故意制造 AV 再用 `EXCEPTION_CONTINUE_EXECUTION` 兜是死循环** ——
+  那个值的意思是「回到故障指令继续执行」，同一条指令反复触发、永远出不来。
+
+### 三、RTL 探针增强（只看不改行为）
+
+`src/rtl/core/vb6rtl/vb6rtl.c` 的 `vb6_err_trace_raise()`（两个 raise 出口共用的那一处）
+增打**落点那枚帧**的读数：
+
+```
+[C3_ERR_TRACE]   landing rip=0x... rip_rva=0x... rsp=0x... rsp_delta=... in_image=0|1
+[C3_ERR_TRACE]   jb[0] off=0x00 val=0x...      ← 缓冲原始字节（x86 到 jb[8] 含 Registration/TryLevel/Cookie）
+```
+
+- `rip_rva` = saved RIP 减模块基址 ⇒ **可直接对 `PhotoDemon.map` 符号化** ⇒ 一眼看出
+  那枚帧属于**哪个过程**。
+- `rsp_delta` = 落点帧 saved RSP − 当前 SP（基准 `_AddressOfReturnAddress()`）⇒
+  栈往上长，**祖先帧**的 saved RSP **大于**当前 SP（delta > 0）。
+- `in_image` = saved RIP 落在本 exe 镜像内否。
+- 连原始字节一起打：万一布局判错，**离线还能自己挑那几格**。
+- 读**可能已失效**的帧用 `__try/__except` 兜住（死帧的缓冲可能已被踩）。
+- 全部在 `C3_ERR_TRACE=1` 门后，**不在门后零开销、不改任何行为**。
+
+### 四、本机验证
+
+- `tests/b723_errframe_skip.bas` 双架构重编重跑：stdout 逐字不变
+  （`B723-A=start / B723-MID=5 / B723-B=level1-returned / B723-MAIN=7 / B723-DONE=1`），
+  退出码 0 ⇒ 诊断增强**没改行为**。
+- 新读数自洽：x64 第一次 raise 的 `landing rip_rva=0x10aa` 与同一次 raise 的
+  `st[51] rva=0x10aa` **独立同址** ⇒ 落点帧的主人确实还在栈上（活帧）。
+- `scripts/check_rtl_embedded.ps1` = OK（138 份 RTL 资源与磁盘逐字节相同）。
+- 邻近档回归：**32/32，REG_FAIL=0**（b675evt / b690 / b697 / b717 / b718conv / b718q / b303 / b304 / modal / b719 / b720 / b721 / b722 / **b723** / errsem1 / errsem2，各 × 双架构）
+
+### 五、GA 与提交链
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `6972dcc3` | b724 取证入口（RTL 探针增强 + `tools/jmpbuf/` 实测工具），双推 origin + github |
+| `ffa09e4a` | probe 分支 cherry-pick（供 PD 冒烟） |
+| `48241588235` | HEAD CI（head `6972dcc3`）= **23/23 全绿**（23 个作业无一失败） |
+| `48241798702` | PD 冒烟（head `ffa09e4a`）= workflow **success**，但 **PD 仍崩在同一形态**（`EXIT_CODE=-1073740771` = `0xC000041D`、`c3_crash.txt` 记 `code=0x80000026`、栈形状与 b722/b723 逐字同） |
+
+### 六、PD 那一跑的落点读数（**结论：落点是一枚「已经返回」的 ShowPDDialog 帧**）
+
+```
+[C3_HOST_438 #1] site=GetProp name="WindowState" obj=0002020E isWin=1 cls=VB6_Form_dialog_UITheme
+[C3_ERR_TRACE] raise=438 jmp=0053F18C here=0053D89F delta=6381 set=1 act=1 top=4 ret_rva=0x9d9c10 site=vb6_RaiseError
+[C3_ERR_TRACE]   frame[0] jmp=00000000 act=0 next=0
+[C3_ERR_TRACE]   frame[1] jmp=0053FB94 act=1 next=0
+[C3_ERR_TRACE]   frame[2] jmp=0053F338 act=1 next=0
+[C3_ERR_TRACE]   frame[3] jmp=0053F18C act=1 next=0
+[C3_ERR_TRACE]   landing rip=0x135f90a rip_rva=0x50f90a rsp=0x53f0dc rsp_delta=6176 in_image=1
+[C3_ERR_TRACE]   jb[0] off=0x00 val=0x0053f1d0     ← saved Ebp
+[C3_ERR_TRACE]   jb[4] off=0x10 val=0x0053f0dc     ← saved Esp
+[C3_ERR_TRACE]   jb[5] off=0x14 val=0x0135f90a    ← saved Eip
+[C3_ERR_TRACE]   jb[6] off=0x18 val=0x0053fa80     ← Registration（x86 的 SEH 注册记录）
+[C3_ERR_TRACE]   jb[7] off=0x1c val=0x00000000     ← TryLevel
+[C3_ERR_TRACE]   jb[8] off=0x20 val=0x56433230     ← Cookie
+```
+
+**符号化**（对这一跑自己的 `PhotoDemon.map`）：
+
+```
+0x50f90a  ->  _vb6_Interface_ShowPDDialog (+0x8A)      ← 落点帧的主人
+0xa187cc  ->  _vb6_crashFilter@4 (+0x1BC)               ← 崩点
+0xa5aff2  ->  _lj_return (+0x0)
+0x744c98  ->  _vb6_dialog_UITheme_ShowDialog (+0x7C8)   ← 即 b722/b723 记的那一格（call ShowPDDialog 的返回地址）
+0x9d9c10  ->  _vb6_RaiseError (+0x70)                   ← raise 点
+```
+
+**⇒ 落点那枚帧属于 `Interface.ShowPDDialog`，而它不是当前这一次调用。** 源码可证：
+
+1. 这次 438 是**宿主模型不认 `WindowState`** ⇒ 它读的是 **VB6 层的属性**（`GetProp`
+   `name="WindowState"`），对象是 `dialog_UITheme` 那个表单 ⇒ 语料里唯一的读点是
+   `pdWindowManager.cls:625`（`If (frmReference.WindowState <> vbMaximized) Then`），
+   由 `Interface.bas:1692`（`g_WindowManager.RestoreWindowLocation dstForm`）调进来，
+   再由 **`Dialog_UITheme.frm:222`（`ApplyThemeAndTranslations Me`）** 发起。
+2. 而 `Dialog_UITheme.frm:225` 才是 `ShowPDDialog vbModal, Me, True` ——
+   **438 发生在它之前** ⇒ 报错那一刻，**当前这一次 `ShowPDDialog` 还没被调用过**
+   ⇒ 落点那枚 `ShowPDDialog` 帧只能来自**更早的一次调用** ⇒ **它已经返回了（死帧）**。
+3. 落点帧的 saved Esp（`0x53F0DC`）比报错点高 6176 字节、`Registration`（`0x53FA80`）
+   指向早已失效的栈区 ⇒ 「看着像祖先帧」是地址上的巧合。
+
+**⇒ 为什么全局落点会指到一枚死帧？** 关键在 `Interface.bas` 那一段：
+
+```
+1637:    On Error GoTo ControlIsNotPD
+1641:    For Each eControl In dstForm.Controls
+1677: ControlIsNotPD:              ← handler 标签在 For 循环**里面**
+1678:        If (Not ctlThemedOK) Then
+1679:            PDDebug.LogAction "WARNING!  Non-PD control found on ..."
+1680:            On Error GoTo 0    ← ***关闸***：此后本过程的错误往调用方传
+1692:    If (Not g_WindowManager Is Nothing) Then g_WindowManager.RestoreWindowLocation dstForm
+```
+
+- 循环里有个非 PD 控件 ⇒ `ctlThemedOK = False` ⇒ 走 handler ⇒ **第 1680 行 `On Error GoTo 0`**
+  ⇒ `vb6_ErrGoToZero()` 把**错误栈顶那一格**的内容抄进全局落点（`vb6_error_jmp_ptr`）。
+- 那一格（`frame[3]`）装的正是那枚**已失效的 `ShowPDDialog` 帧** ⇒ 全局落点就此指到死帧。
+- 循环结束后第 1692 行读 `WindowState` ⇒ **438** ⇒ 此时本过程已关闸 ⇒ 错误外传 ⇒
+  `longjmp` 进那枚死帧 ⇒ MSVC 的展开失败 ⇒ `STATUS_LONGJUMP(0x80000026)` ⇒ `0xC000041D`。
+
+**⇒ b723 那刀为什么没挡住**：b723 的弹格修复只在**报错那一刻**看「栈顶那格 == 落点就弹掉它」，
+弹的是**错误栈**；而这一次出事的是**全局落点指针本身**已经指着死帧 —— 弹栈不动指针 ⇒
+longjmp 照样跳进死帧 ⇒ 照崩。
+
+**⇒ 为什么 longjmp 进一枚「死帧」会抛 STATUS_LONGJUMP**：x86 的 MSVC `longjmp` 要靠帧里
+保存的 `Registration`/`TryLevel` 还原 SEH 链；死帧的那条注册记录早已不在链上 ⇒ 展开失败
+⇒ 抛 `0x80000026`。（x64 那枚帧的 `MxCsr`/Xmm 槽同样只属于那一代调用。）
+
+### 七、下一刀（b725）怎么取证
+
+现在要回答的是一句：**那枚死帧是「哪一次操作」把它留在全局落点上的？** 三条候选修法
+各有各要的证据，先把证据取出来：
+
+1. **给错误帧台账逐条打点**（纯诊断，不改行为）：`vb6_SaveErrState()`（压栈）、
+   `vb6_RestoreErrState()`（弹栈）、`vb6_ErrGoToZero()`（抄栈顶进全局）三处各打
+   「格号 / jmp_ptr / 该帧的 saved EIP（可符号化）/ 压栈时的 SP / 抄前抄后的全局落点」。
+   ⇒ 一眼看出：**哪一次弹栈弹错了格**（全局落点被还原成一枚死帧的那一刻）。
+2. **把 x86 的 SEH 链打出来**：报错点沿 `FS:[0]` 走一遍注册记录，并查落点帧保存的
+   `Registration`（本跑是 `0x53FA80`）**在不在链上** ⇒ 验证「展开失败」的直接原因。
+3. **本机复现件**：写一个四层夹具（`On Error` 的外层 → 被 longjmp 跨过的中层（**自己也装了帧**）
+   → 内层报错），复现「跨过时那格的错误栈条目没被弹掉 ⇒ 落点过程退出时弹错一格 ⇒
+   全局落点停在死帧上」这一族。b723 的夹具只覆盖了**跨过一格**的情形；这一族要覆盖
+   **跨过两格以上**（栈深差一格 ⇒ 弹格修复的判据不成立 ⇒ 死帧留下）。
+
+修法方向（拿到证据再定，别先写死）：
+
+- **(A) 弹栈弹「自己那一格」而不是「栈顶」**：错误栈每格记下压栈时的 SP ⇒ 过程出口按
+  SP 认领自己那一格 ⇒ 全局落点永远还原成一枚**活**帧。（只动 RTL 的台账，不动发码。）
+- **(B) 报错时把「被跨过的那些格」一次弹干净**：b723 那刀只弹一格（且判据是「栈顶那格的
+  jmp_ptr == 落点」）⇒ 跨过两格以上时不成立 ⇒ 死帧留下。(B) 要按**深度**弹（落点帧的
+  saved Esp 已知 ⇒ 压栈 SP 比它深的那些格都是被跨过的）。
+- **(C) 抄全局落点时先验活**：抄之前确认那枚帧还活着（saved Esp / Registration 是否还在
+  当前栈与当前 SEH 链上）⇒ 死了就跳过它、退到下一格。
+
+### 八、挂账
+
+- **PD 那一崩仍未闭环**（见 §六）⇒ 死帧怎么被留在全局落点上的，b725 取证。
+- `scripts/ga_dispatch_pd.ps1` 的 `-SkipProbeSync` 路径取的是**探针 worktree 的 HEAD**
+  （`.temp\probe_sync`），不是 `-Ref` 那个分支的 HEAD ⇒ 认领 run 时会认错
+  （本次手工用 `gh run list` 认领，run id 与 headSha 另行核对）。
+- 探针分支语料探针 `[C3_DBG_B720]` / `[C3_DBG_B718]` 未回退（`VB_Hacks.bas` / `Toolboxes.bas`，非编译器源码）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
+- `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
+
+## 第二十四刀 b725：错误帧台账 + 跨两格复现 ⇒ **弹错格指名** ⇒ 弹格改连弹（`if`→`while`）
+
+### 一、这一刀接的是哪件事
+
+b724 把 PD 那一崩的落点定性成「一枚早已返回的 `ShowPDDialog` 帧」，但**那枚死帧是怎么
+被留在全局落点上的**还没答。b724 §七 立了三条取证入口，本刀做其中两条：
+
+1. **错误帧台账**（纯诊断）：`vb6_SaveErrState()` / `vb6_RestoreErrState()` / `vb6_ErrGoToZero()`
+   三处各打「帧号 / 栈索引 / jmp_ptr / 该格所装那枚帧的 saved EIP / 抄前抄后的全局落点」。
+2. **跨两格的复现件**：b723 的夹具只覆盖「跨过一格」；本刀补「跨过两格」。
+
+第 2 条（x86 的 SEH 链读数）本刀**没做**（仍欠，见 §十一）。
+
+**本刀的结论分两半，都不打折**：台账在**本机复现件**上把「弹错格」指认了，修法有效；
+但**PD 那一崩没有因此闭环** —— 冒烟读数反而把缺口的**位置**钉死了（见 §八）。
+本刀自己还踩了一格红（S30 静态门），一并记在 §九。
+
+### 二、RTL 台账（`C3_ERR_TRACE=1` 才开；门后零开销、不改行为）
+
+`src/rtl/core/vb6rtl/vb6rtl.c`：
+
+| 改了什么 | 位置 |
+|---|---|
+| `vb6_ErrFrame` 增 `uint32_t id`（帧号）+ `ULONG_PTR sp`（**压栈时**的栈指针） | 结构体 |
+| 新增 `vb6_err_frame_seq`（帧号发号器） | 文件级 |
+| 新增 `vb6_err_ledger_on()`（开关缓存，进程内只问一次环境变量） | 文件级 |
+| 新增 `vb6_err_jmp_info()`（按**实测**偏移解 saved RIP/RSP；`__try/__except` 兜住可能已失效的帧） | 文件级 |
+| 新增 `vb6_err_ledger()`（打一行台账） | 文件级 |
+| `vb6_SaveErrState()` → `push` 行 | 压栈 |
+| `vb6_RestoreErrState()` → `pop` 行 | 弹栈 |
+| `vb6_ErrGoToZero()` → `gotozero` 行 | 抄栈顶进全局 |
+| `vb6_err_drop_skipped_frame()` → `drop` 行 | 弹格 |
+| `vb6_err_trace_raise()`：`frame[i]` 增 `id/eip/sp`，新增 `landing_from_entry` | 诊断 |
+
+台账行长这样：
+
+```
+[C3_ERR_LEDGER] push id=1 idx=0 jmp=0000000000000000 eip=0x0 sp=0x0 global_before=... global_after=...
+```
+
+**台账字段的两个口径（别读错）**：
+
+- 打印出来的 `eip` / `sp` 是**该格所装那枚帧**的 saved RIP / saved RSP（所以 `eip` 能直接对
+  `.map` 符号化 ⇒ 一眼看出「这一格装的是哪个过程的帧」）。
+- 「**压栈时**的 SP」记在结构体的 `sp` 字段里，**但本刀没有把它打出来** ⇒ 这是台账的一处
+  缺口（b726 补一行即可；结构体里已经有了）。
+- `landing_from_entry id=-1` **不等于**「落点是死帧」：落点是**全局落点**时，它本来就不在
+  错误栈里（绿版夹具的第二次 raise 就是 `id=-1`，而落点是**活帧**）。判死帧要看
+  `landing rip=0x0 in_image=0`，或 `rsp_delta` 为负。
+
+### 三、复现件（跨两格）
+
+`tests/b725_errframe_skip2.bas`：五层
+
+```
+Main(On Error GoTo MH) → Level1(On Error GoTo H1) → Level2(On Error GoTo 0)
+  → Level3(On Error GoTo 0) → Level4(Err.Raise 5)
+```
+
+Level2 与 Level3 都**关掉自己的处理器** ⇒ 错误一路往外传到 Level1 的处理器（真机 VB6 口径：
+Level1 接住 ⇒ `B725-MID=5`）⇒ 这一跳 longjmp **跨过两个装了帧的过程**。
+
+五针：`B725-A=start` / `B725-MID=5` / `B725-B=level1-returned` / `B725-MAIN=7` / `B725-DONE=1`。
+
+### 四、**台账把「弹错格」指名了**（本刀的核心读数）
+
+红版台账（x64）逐行：
+
+```
+push id=1 idx=0      ← Main（空状态）
+push id=2 idx=1      ← Level1（持有 Main 的帧）
+push id=3 idx=2      ← Level2（持有 Level1 的帧）
+gotozero id=3 idx=2
+push id=4 idx=3      ← Level3（持有 Level1 的帧）
+gotozero id=4 idx=3
+raise=5 ... landing_from_entry id=3 idx=2   ← 落点 = Level1 的帧
+drop  id=4 idx=3                            ← 只弹掉**一格**
+pop   id=3 idx=2                            ← ★ **弹错格**：Level1 退出时弹的是
+                                              Level2 那一格，不是它自己的 id=2
+raise=7 ... landing_from_entry id=-1 (not in the error stack)
+        landing rip=0x0 rip_rva=0xffff8009b6e30000 rsp=0x30
+                rsp_delta=-657322736440 in_image=0
+                                              ← 落点是**死帧** ⇒ longjmp 进死帧 ⇒ 崩
+```
+
+**⇒ 一句话**：错误栈每格存的是**调用方状态**；`vb6_SaveErrState` 压栈、`vb6_RestoreErrState`
+弹**栈顶**、`vb6_ErrGoToZero` 抄**栈顶** ⇒ 三处都只在「栈顶 = 本过程自己那一格」时正确。
+b723 的弹格修复只弹得掉**一格** ⇒ 被跨过的第二格留在栈顶 ⇒ **污染了后续的弹栈与抄栈**。
+
+### 五、修法：`vb6_err_drop_skipped_frame()` 的 `if` → `while`（连着弹）
+
+判据**不变**（栈顶那一格装的 `jmp_ptr` == 落点），只是**连着弹**。
+
+为什么连着弹是对的：
+
+- 被 longjmp 跨过的每一格装的都是**同一枚落点帧** —— `On Error GoTo 0` 把全局落点还原成
+  「本过程入口时那枚」，而入口时那枚正是**外层处理器**的帧；跨过的每一层都如此。
+- ⇒ 这些格在错误栈上是**连续的一段** ⇒ 一次弹干净即可。
+- 落点过程**自己那一格**装的是它**调用方**的帧（≠ 落点）⇒ **不会被误弹**。
+
+### 六、本机红/绿对照（同一夹具、同一台机器，两把编译器各编一次）
+
+| | 红版（`if`，单独存档 `.temp/b725/C3_red.exe`） | 绿版（`while`） |
+|---|---|---|
+| x64 exit | `0xC0000028` | **0** |
+| x86 exit | `0xC0000029` | **0** |
+| stdout | 只有前三针（`B725-MAIN` / `B725-DONE` 缺席） | **五针齐** |
+| 台账 | 只有**一条** `drop id=4`；`pop id=3`（弹错格） | **两条** `drop`（id=4、id=3）；`pop id=2`（自己那格） |
+| 第二次 raise 的落点 | `rip=0x0 in_image=0`（死帧） | `rip=0x7ff73041121a in_image=1`（活帧） |
+
+⚠ **退出码的形态要说准**：本机复现件崩在 `0xC0000028` / `0xC0000029`
+（整数除零 / 整数溢出）—— 跳进死帧后**落进了一段无关代码**，撞上某条除法指令；
+**与 PD 那一跑的 `0xC000041D`（STATUS_LONGJUMP）不是同一形态**，别混着引。
+
+### 七、一次「假失败」的教训（这一刀最该被记住的坑）
+
+「修复改了却没生效」是**假象**：改完 RTL 重建了 `C3.exe`，但**夹具 exe 根本没重编**，
+只是把旧二进制又跑了一遍 ⇒ 现象与旧版**逐字相同**（没有 `drop` 行、`pop id=3` 不变）。
+
+两条硬规矩：
+
+1. **改 RTL ⇒ 必须重编 C3.exe ⇒ 必须重编夹具 ⇒ 才能跑**。C3.exe 内嵌的是 RTL 的**源码**
+   （`src/driver/c3rtl.rc` 的 101 号 RCDATA = `vb6rtl.c` 本体），不是编译产物 ⇒ 只重链
+   `C3.exe` 不够，**目标 exe 里那份 RTL 是编译时从内嵌源码现编的**。
+2. `scripts/check_rtl_embedded.ps1`（138 份 RTL 资源逐字节比对）是这条链的守门人。
+   另有一处坑：`Copy-Item` 会把源文件 mtime 一并带过去 ⇒ ninja 判定「无需重建」⇒
+   **回填源码后必须戳一下 mtime 再 build**（本刀踩过：绿版曾被红版顶掉）。
+
+### 八、PD 冒烟读数（**PD 仍崩**，但缺口被钉死了）
+
+冒烟 `48251038506`（head `0793b0d2`）= workflow success，但 **PD 仍崩在同一形态**：
+
+```
+EXIT_CODE=-1073740771  (= 0xC000041D)
+c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724 逐字同
+```
+
+台账（`pd_smoke.err`，本次共 4070 次 push / 4066 次 pop / 72 次 gotozero / **1 次 drop**）：
+
+```
+[C3_ERR_TRACE] raise=438 jmp=019DF3C4 ... top=4 ret_rva=0x9d9c40 site=vb6_RaiseError
+[C3_ERR_TRACE]   frame[0] id=1    jmp=00000000 eip=0x0      sp=0x0
+[C3_ERR_TRACE]   frame[1] id=160  jmp=019DFDCC eip=0xb8fa50 sp=0x19dfd98
+[C3_ERR_TRACE]   frame[2] id=4012 jmp=019DF570 eip=0xe26ad0 sp=0x19df504
+[C3_ERR_TRACE]   frame[3] id=4070 jmp=019DF3C4 eip=0xcaf90a sp=0x19df314
+[C3_ERR_TRACE]   landing_from_entry id=4070 idx=3
+[C3_ERR_TRACE]   landing rip=0xcaf90a rip_rva=0x50f90a rsp=0x19df314 rsp_delta=6176 in_image=1
+[C3_ERR_LEDGER]  drop id=4070 idx=3 jmp=019DF3C4 ...
+```
+
+符号化（对**这一跑自己的** `PhotoDemon.map`）：
+
+```
+0x50f90a  ->  _vb6_Interface_ShowPDDialog (+0x8A)      ← 落点帧的主人（与 b724 逐字同）
+0x9d9c40  ->  _vb6_RaiseError (+0x70)
+0xa5b392  ->  _lj_return (+0x0)
+0x744c98  ->  _vb6_dialog_UITheme_ShowDialog (+0x7C8)
+```
+
+**⇒ 决定性的一步（b724 没能看到的）**：在整份台账里，**全局落点第一次出现那枚死帧
+`019DF3C4` 的那一行**，是
+
+```
+[C3_ERR_LEDGER] push id=4013 idx=3 jmp=019DF3C4 ... global_before=019DF3C4 global_after=019DF3C4
+```
+
+**`global_before` 就已经是死帧** ⇒ 它**不是**被台账覆盖的三条栈路径（push / pop / gotozero）
+放上去的：
+
+- 全部 72 条 `gotozero` 里，**没有一条**把全局落点设成这枚死帧；
+- 第一条「`global_before` ≠ 死帧 且 `global_after` = 死帧」的 `pop` 在**更后面**（行 13710）。
+
+**（收口补记）`vb6_error_jmp_ptr` 的**全部写者 = 10 处**
+（口径：全仓扫 `vb6_error_jmp_ptr\s*=`（先剥掉 `//` 注释）、剔除文档/脚本/夹具里
+的引用与**只读**用法之后，剩下的**每一处赋值**；含**声明处的初始化**）：
+
+| # | 位置 | 写的是什么 | 本刀台账打点？ | 会不会装上死帧 |
+|---|---|---|---|---|
+| 1 | `src/rtl/core/vb6rtl/vb6rtl.c:917` | **声明处的初始化** `= NULL` | 否 | 不会（初值就是空） |
+| 2 | `vb6rtl.c:1029` | 弹栈：`= vb6_err_stack[top].jmp_ptr` | **是**（`pop` 行） | 会（弹错格 ⇒ 装回一枚已失效的帧） |
+| 3 | `vb6rtl.c:1066` | `On Error GoTo 0` 抄栈顶：`= caller->jmp_ptr` | **是**（`gotozero` 行） | 会（抄到**老格子** ⇒ 死帧） |
+| 4 | `vb6rtl.c:1079` | `On Error GoTo 0` 且栈空：`= NULL` | 否（走 else 分支） | 不会（置空） |
+| 5 | `vb6rtl.c:1126` | `vb6_RunVbProtected`：`= &frame` | 否 | 会（但 saved RIP 必落在 `vb6rtl.obj` ⇒ 与 PD 的死帧不符） |
+| 6 | `src/rtl/core/vb6comserver/vb6comserver_obj.c:178` | COM 拆解：`= &termJmp` | 否 | 会（saved RIP 必落在 `vb6comserver_obj.obj` ⇒ 与 PD 的死帧不符） |
+| 7 | `vb6comserver_obj.c:444` | COM 出站调用：`= &srvJmp` | 否 | 会（saved RIP 必落在 `vb6comserver_obj.obj` ⇒ 与 PD 的死帧不符） |
+| 8 | `vb6comserver_obj.c:565` | COM 工厂调用：`= &srvJmpC` | 否 | 会（saved RIP 必落在 `vb6comserver_obj.obj` ⇒ 与 PD 的死帧不符） |
+| 9 | `src/backend/stmt/cgen_jumps.cpp:138` | **发码**：`= &vb6_local_err_jmp` | 否 | **会 —— 且与 PD 死帧的 saved RIP 逐字对上** |
+| 10 | `src/backend/stmt/cgen_jumps.cpp:162` | **发码**：`= &vb6_local_err_jmp` | 否 | **会 —— 同上（发码那一族）** |
+
+按族分：**栈路径 3 处**（#2 / #3 / #4，其中 #2 #3 台账覆盖、#4 置 NULL 无害）、
+**装帧 6 处**（#5~#10，**台账一处都没打点**）、**声明初始化 1 处**（#1）。
+
+⇒ 上文那句「**不是**被台账覆盖的三条栈路径放上去的」现在**不再只靠排除法**：
+全仓 10 处写点逐一看过，**能把死帧装上去的只有装帧族那 6 处**（#5~#10），
+而 PD 那一跑的**死帧只可能来自发码那两处**（#9 / #10）—— 它们把全局落点指向
+**本过程自己的局部 `vb6_local_err_jmp`**，而那个过程（`ShowPDDialog`）返回时
+**没有还原全局落点** ⇒ 那枚帧就此留在全局落点上 ⇒ 之后任何一次报错都 longjmp 进死帧。
+
+**⇒ 归属是按「saved RIP 落在哪个对象文件」钉死的，不是靠猜**：PD 那枚死帧
+`01B3F11C` 的 saved RIP = `0xbef90a`，对**这一跑自己的** `PhotoDemon.map`
+符号化 = `_vb6_Interface_ShowPDDialog(+0x8A)`（`Interface.obj`，RVA `0x50f880`）
+—— 那是**VB6 应用过程**的代码。而 #5（`vb6_RunVbProtected`，`vb6rtl.obj`，
+RVA `0x9da000`）与 #6~#8（COM 三处：`ComObj_Release` `0xa4ed20`、
+`ComObj_Invoke` `0xa4f270`、`vb6_ComObject_Create` `0xa4fd20`，全在
+`vb6comserver_obj.obj`）装的那几枚帧，它们的 saved RIP **必然落在各自那个宿主
+函数里**（`setjmp` 就在那个函数体内），**不可能**是 `0xbef90a`
+⇒ 这两族是被**地址范围**排除的，不是被「没观察到」排除的。
+（口径：把这张 map 上 `vb6rtl.obj` / `vb6comserver_obj.obj` / `vb6comserver.obj`
+的**全部 372 个符号**逐个列出来，最近的一个也在 `0xbe8eb0` —— 还是个**数据**符号
+（`$SG…`）—— 离 `0xbef90a` 差 27226 字节 ⇒ 地址范围上根本不可能重合。）
+⇒ 只剩 #9 / #10（发码）：那两处装的是**VB6 过程自己栈上的局部 `vb6_local_err_jmp`**，
+`setjmp` 就发生在**那个过程体内** ⇒ saved RIP 正好指回那个过程
+⇒ 与读数 `_vb6_Interface_ShowPDDialog(+0x8A)` **逐字对上**。
+
+**（更强的一层正面证据见 §十二·3：全局落点是在「两条台账行之间」被换掉的 ——
+那两行紧挨着、中间零行 ⇒ 这一换**没有任何台账覆盖** ⇒ 不再是排除法，是正面证明。）**
+
+⇒ 那枚死帧是**被直接装上去的** —— 走的是**发码侧的「装帧」那一行**：
+
+```
+src/backend/stmt/cgen_jumps.cpp:138 / :162
+    vb6_error_jmp_ptr = &vb6_local_err_jmp;      ← 装帧（本刀台账**没打点**这一条路径）
+    vb6_err_jmp_active = 1;
+    vb6_error_jmp_set = 1;
+```
+
+⇒ **b725 的台账把缺口钉在了「装帧 / 卸帧」这一对操作上**：`ShowPDDialog` 装了自己的帧
+（`019DF3C4`），它返回时**全局落点没有回到调用方**，那枚帧就此留在全局落点上 ⇒ 死帧。
+（同一族的另一处已修过：`cgen_decl_prop.cpp:421` 的注释记着「Property 只在中段发
+`vb6_SaveErrState()` 而从不 `RestoreErrState` ⇒ 每次调用泄漏一层 ⇒ 全局落点停在已失效的
+`vb6_local_err_jmp` 上 ⇒ 之后任何 `vb6_ErrRaise` 都 longjmp 进死帧」。)
+
+**⇒ 本刀的 `while` 修法为什么对 PD 无效**：它只在**报错那一刻**弹错误栈上的格子，
+而 PD 这次出事的是**全局落点指针本身**已经指着死帧 —— 弹栈不动指针 ⇒ 照崩。
+
+### 九、这一刀自己踩的红：S30 静态门（CI 的 `float_to_int_round`）
+
+CI 的 `Tests (compile #2)` 红了，`##[error][STATIC] float_to_int_round ... FAIL`，
+本机复跑 `scripts/check_float_to_int_round.ps1` 复现到同一句：
+
+```
+FAIL S30 vb6_ErrGoToZero must clear Err first
+```
+
+S30 的判据是**字面**形如：
+
+```powershell
+if ($rtlText230 -notmatch 'void vb6_ErrGoToZero\(void\) \{\s*vb6_ErrClear\(\);') { ... }
+```
+
+⇒ 真机口径「`On Error GoTo 0` **先清 Err**」被钉成了「`vb6_ErrClear()` 必须是本过程的
+**第一句**」。而 b725 在 `{` 之后插了 `void* gBefore = (void*)vb6_error_jmp_ptr;`
+**抢在 `vb6_ErrClear()` 前面** ⇒ 这道门红。
+
+**⇒ 这道门抓的是真东西**：它挡的是「在清 Err 之前先干别的」—— 本刀那行虽然不改行为
+（`vb6_ErrClear()` 只清 Err 那几格，不碰 `vb6_error_jmp_ptr`），但**顺序语义**是门关心的。
+
+**修法**（`ff455d55`，纯 RTL，5 insertions / 1 deletion）：把 `gBefore` 的声明挪进
+`if (vb6_err_stack_top > 0) {` 块的**首句** —— 块首声明在 C89 下合法，取值仍发生在
+「抄栈顶进全局」之前，语义一字不变。
+
+**⇒ 一条纪律**：**在带静态门的文件里插行，要先读那道门的判据**。本刀插了四行台账，
+撞上一条「首句」不变量的门；门没坏，是插的位置不对。
+
+### 十、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `faf849e2` | 台账 + 夹具 + 登记 + 弹格改连弹（193 insertions / 5 deletions），带独占行 `[bless-emit]`，双推 origin + github |
+| `0793b0d2` | probe 分支 cherry-pick（供 PD 冒烟；提交信息**不带** bless 记号，免得有第二次登记） |
+| `48250940887` | HEAD CI（head `faf849e2`）= **21/23**：红两格 = **形状门 K1**（新夹具未登记，与 b723 同流程），其余 21 格全绿（含 `Baseline (M1)` / `Tests (smoke)` / `Tests (syntax)`） |
+| `935c22cc` | 形状门**自动登记**那一行（manifest 只**加 1 行**：`tests/b725_errframe_skip2.bas`；无其他行漂移），双推 origin + github，三方同点 |
+| `48253339084` | 登记后**补跑**的 CI（head `935c22cc`）= **22/23**：红一格 = `[STATIC] float_to_int_round`（**S30**，见 §九），其余 22 格全绿 |
+| `ff455d55` | **S30 修口**（纯 RTL，不动发码 ⇒ 不再触发登记），双推 origin + github；probe 同步 `ad1019b5` |
+| `48255240883` | S30 修口后的 CI（head `ff455d55`）= **23/23 全绿**（23 个作业无一失败） |
+| `48251038506` | PD 冒烟（head `0793b0d2`）= workflow **success**，但 **PD 仍崩**：`EXIT_CODE=-1073740771`（`0xC000041D`）、`c3_crash.txt` 记 `code=0x80000026`、落点仍是 `_vb6_Interface_ShowPDDialog(+0x8A)`（与 b724 逐字同）；台账读数见 §八 |
+
+本机：邻近档回归 **34/34，REG_FAIL=0**（b675evt / b690 / b697 / b717 / b718conv / b718q /
+b303 / b304 / modal / b719 / b720 / b721 / b722 / b723 / **b725** / errsem1 / errsem2，各 × 双架构）；
+`scripts/check_rtl_embedded.ps1` = OK（138 份 RTL 资源与磁盘逐字节相同）；
+`scripts/check_float_to_int_round.ps1` = PASS（S1..S64）。
+（**口径**：那 34/34 在 `while` 修法那版与**最终二进制**（S30 修口后）上**各跑过一轮**，
+都是 **REG_PASS=34 / REG_FAIL=0**；S30 修口只把一个局部变量的声明挪了位置，**行为中立** ——
+b725 / b723 两枚夹具在修口后双架构复跑仍绿，权威门是下面那条 CI 23/23。）
+
+### 十一、挂账（沿袭 + 新增）
+
+- **PD 那一崩仍未闭环** ⇒ 立 **b726**，取证入口已由本刀钉死：**给「装帧 / 卸帧」路径打点**
+  （发码侧 `cgen_jumps.cpp` 那两行 `vb6_error_jmp_ptr = &vb6_local_err_jmp;` ⇒ 改走一个
+  RTL 函数，由 RTL 打「谁装、装的是哪枚帧、退出时有没有被还原」）。
+- **台账缺「压栈时的 SP」这一行**（结构体里已有 `sp` 字段，只是没打印）⇒ b726 补上，
+  供候选修法 **(A)「出口按 SP 认领自己那一格」**使用。
+  ⚠ 但别把它当银弹：**SP 会被兄弟调用复用**（同一段栈区先后被不同的过程用）⇒
+  「栈顶 SP == 我的 SP」在**有陈旧格子**时仍会认错 ⇒ 更稳的是**发码侧持有一枚句柄**
+  （`vb6_SaveErrState()` 返回格子号，出口按句柄还原）—— 那是**发码改动**，要过形状门。
+- 候选修法 **(C)「抄全局落点前先验活」**本刀**未做**：`vb6_ErrGoToZero()` 抄的是**栈顶**，
+  若栈顶不是本过程自己那一格（stale 格还在时就会这样），抄到的就是**别人的帧**。
+  本刀的 `while` 把 stale 格在**报错那一刻**清干净了，所以这一路暂时够用；但它是
+  「先清干净，所以暂时够用」，**不是结构上的保证**。
+- **x86 的 SEH 链读数**（b724 §七 第 2 条）本刀**没做**，仍欠。
+- `scripts/ga_dispatch_pd.ps1` 的 `-SkipProbeSync` 路径取的是**探针 worktree 的 HEAD**，
+  不是 `-Ref` 那个分支的 HEAD ⇒ 认领 run 会认错（本次手工用 `gh run list` 认领）。
+- probe 分支语料探针 `[C3_DBG_B720]` / `[C3_DBG_B718]` 未回退（`VB_Hacks.bas` / `Toolboxes.bas`，非编译器源码）。
+- 冒烟脚本 `DIALOG_ANSWERED` 语义含混（只表示已尝试应答），宜拆 attempted / dismissed。
+- 单文件 `.bas` 档 `Set <UDT 数组元素类字段> = Nothing` 是 no-op（`isCallTarget` 误判产出左值的 `VB6_SA_AT(`）。
+- 含类模块工程 x86 链 msvcrt `__except_handler4_common` LNK2019（触发条件窄）。
+- `Me.lbl(0) = "T"` 发小写控件名致 LNK2019（`cgen_util_ctrl.cpp:3039`）。
+- 数组元素当接口实参的 C2223 / C2198（b722 夹具已用两个标量绕过）。
+- `.ctl` 设计面里 VB.Frame / PictureBox 等**非工程 UC 容器下的孙辈仍无递归创建**（b697 既有边界）。
+### 十二、收口补记（b725 收尾三件事）
+
+b725 主体收口后复核，三处仍可收紧，本节逐条补上：① 台账打的 `sp` 其实**不是**用户原话里的那个「SP」；② 「死帧是被装上去的」当时只排除了**三个**被台账覆盖的写者；③ 交付物上的 tip 号落后，且 S30 那次**纯重排**还没在探针最新 tip 上重跑过冒烟。
+
+#### 十二·1 「帧号 + SP/EIP 打点」里的 SP —— 补打 `push_sp`
+
+**原来的口径错在哪**：台账里那一列 `sp` 打的是 `vb6_err_jmp_info()` 从那枚 jmp_buf
+里解出来的 **saved RSP**（=「这一格**所装那枚帧**的」栈指针）；而用户原话要的「SP」是
+**压这一格时**的栈指针 —— 它一直存进结构体 `vb6_ErrFrame.sp`，却**没有打印**。
+结构体注释和台账注释都把这两种 SP 写混了（原注释「sp = 压这一格时的栈指针」是**错的**）。
+
+**改法**（提交 `26f42e24`，纯 RTL，16 insertions / 5 deletions）：
+
+```
+台账格式串: ... eip=0x%llx sp=0x%llx push_sp=0x%llx global_before=%p global_after=%p
+实参:        ... eip, sp, (unsigned long long)fr->sp, global_before, global_after
+```
+
+**两条注释同步订正**（都改成把三个 SP 分开说）：
+
+- `eip` / `sp` = 这一格**所装那枚帧**的 saved RIP / saved RSP（从那枚 jmp_buf 里读的）
+  ⇒ `sp` 拿来跟同一次 raise 的 landing rsp 对比，`eip` 可对 `.map` 符号化；
+- `push_sp` = **压这一格时**的栈指针（`fr->sp`，取自 `_AddressOfReturnAddress()`，
+  ≈ 调用 `SaveErrState` 那一刻的 SP）⇒ 拿来判「这一格压的时候栈有多深」；
+- `global_before` / `global_after` = 抄全局落点（`vb6_error_jmp_ptr`）前后的两个值。
+
+**本机实测读数**（`tests/b725_errframe_skip2.bas`，x64，`C3_ERR_TRACE=1`）：
+
+```
+[C3_ERR_LEDGER] push id=1 idx=0 ... sp=0x0          push_sp=0xfeb96ffcc8
+[C3_ERR_LEDGER] push id=2 idx=1 ... sp=0xfeb96ffcd0 push_sp=0xfeb96ffb78
+[C3_ERR_LEDGER] push id=3 idx=2 ... sp=0xfeb96ffb80 push_sp=0xfeb96ffb48
+[C3_ERR_LEDGER] push id=4 idx=3 ... sp=0xfeb96ffb80 push_sp=0xfeb96ffb18
+```
+
+⇒ **两条实测结论**：① `push_sp` **逐层严格递减 0x50**（x64）⇒ 它确实能判「哪一格更深」；
+② 它与**帧自己的** saved RSP 的**差值逐层不同**（0x158 / 0x38 / 0x68）⇒ **实测印证**
+那条纪律：SP 是**近似值**，同一调用点的兄弟调用会取到同一个值 ⇒ 候选 (A)
+「出口按 SP 认领自己那一格」**不成立**。这一条已写进 RTL 注释，不靠后人的记忆。
+
+#### 十二·2 写者枚举补全 —— 10 处（不再是「排除三个」）
+
+b725 §八 当时只排除了**三个**被台账覆盖的写者（`push` / `pop` / `gotozero`），
+「死帧是被直接装上去的」这个结论靠的是**排除法**。本轮把 `vb6_error_jmp_ptr` 的
+**全部写者**在全仓枚举出来 = **10 处**（9 处显式赋值 + 1 处**声明处的初始化**），
+逐处分类见 **§八 那张表**。
+
+按族：**栈路径 3 处**（#2 / #3 / #4，其中 #2 #3 台账覆盖、#4 置 NULL 无害）、
+**装帧 6 处**（#5~#10，**台账一处都没打点**）、**声明初始化 1 处**（#1）。
+
+⇒ 能把死帧装上去的**只有装帧族那 6 处**；PD 那一跑的**死帧只可能来自发码那两处**
+（#9 / #10）⇒ **b726 的取证入口可以收窄**，不必再回头猜「是不是别的写者干的」。
+
+#### 十二·3 冒烟读数（本轮探针最新 tip）—— **比 §八 更硬的一层正面证据**
+
+冒烟 `48264350987`（head `1727315b`）= workflow success，**PD 仍崩在同一形态**：
+
+```
+EXIT_CODE=-1073740771  (= 0xC000041D)
+c3_crash.txt: EXCEPTION code=0x80000026   ← STATUS_LONGJUMP，与 b724/b725 逐字同
+```
+
+**⇒ 先把「S30 修口（纯重排）+ 本轮 push_sp 补打对 PD 行为无影响」逐项钉死**
+（上一跑 = b725 的 `48251038506`，head `0793b0d2`）：
+
+| 项 | 上一跑 `48251038506` | 本跑 `48264350987` |
+|---|---|---|
+| push / pop / gotozero / drop | 4070 / 4066 / 72 / 1 | 4070 / 4066 / 72 / 1 |
+| raise 号 / 站点 | 438 / `vb6_RaiseError` | 438 / `vb6_RaiseError` |
+| `ret_rva` | `0x9d9c40` | `0x9d9c40` |
+| `landing rip_rva` | `0x50f90a` | `0x50f90a` |
+| `landing rsp_delta` | 6176 | 6176 |
+| `landing_from_entry` | `id=4070 idx=3` | `id=4070 idx=3` |
+| `EXIT_CODE` / 异常码 | `-1073740771` / `0x80000026` | `-1073740771` / `0x80000026` |
+
+⇒ **逐字不变** ⇒ S30 那次纯重排与本轮的 `push_sp` 补打（纯诊断打印）**对 PD 行为零影响**。
+
+**⇒ 新证据：全局落点是在「两条台账行之间」被换掉的。**
+本轮台账共 8209 行（push 4070 / pop 4066 / gotozero 72 / drop 1），
+**缺 `push_sp` 字段的行数 = 0**（字段生效）。而台账里这两行：
+
+```
+13700: [C3_ERR_LEDGER] push id=4012 idx=2 jmp=01B3F2C8 eip=0xd66ad0 sp=0x1b3f25c push_sp=0x1b3f074 global_before=01B3F2C8 global_after=01B3F2C8
+13701: [C3_ERR_LEDGER] push id=4013 idx=3 jmp=01B3F11C eip=0xbef90a sp=0x1b3f06c push_sp=0x1b3ef4c global_before=01B3F11C global_after=01B3F11C
+```
+
+⇒ 这两行**紧挨着、中间零行**；而 `push` / `pop` / `gotozero` **每一次都会打一行**
+⇒ 这一换（`01B3F2C8` → 死帧 `01B3F11C`）**没有任何台账覆盖**
+⇒ §八 那句「不是被台账覆盖的三条栈路径放上去的」**从排除法升级成正面证明**。
+
+⇒ 而且 `push id=4013` 那一格**装的**就是那枚死帧本身
+（`jmp=01B3F11C`、`eip=0xbef90a` = 落点 RIP）⇒ 死帧是被
+`vb6_SaveErrState()` **把当时的全局落点原样存进栈**带进来的 ——
+**病根在装帧那一步，不在弹栈那一步。**
+
+符号化（对**这一跑自己的** `PhotoDemon.map`）：
+
+```
+0x50f90a  ->  _vb6_Interface_ShowPDDialog (+0x8A)      ← 落点帧的主人（与 b724/b725 逐字同）
+0x9d9c40  ->  _vb6_RaiseError (+0x70)
+0xa5b392  ->  _lj_return (+0x0)
+0x744c98  ->  _vb6_dialog_UITheme_ShowDialog (+0x7C8)
+0x4178e2  ->  _vb6_Dialogs_PromptUITheme (+0xC2)       ← 本轮新符号出来的一层
+```
+
+**⇒ 归属按地址钉死（不靠排除法）**：RTL 族的 `vb6_RunVbProtected` 在
+`vb6rtl.obj`（RVA `0x9da000`）、COM 三族宿主分别在 `vb6comserver_obj.obj`
+（`ComObj_Release` `0xa4ed20` / `ComObj_Invoke` `0xa4f270` /
+`vb6_ComObject_Create` `0xa4fd20`）
+⇒ 这两族装的那几枚帧，saved RIP **必然落在各自那个宿主函数里**，
+**不可能**是 `0xbef90a` ⇒ PD 的死帧**只可能**来自**发码那一族**
+（`cgen_jumps.cpp:138` / `:162` 装的那个 VB6 过程自己栈上的 `vb6_local_err_jmp`，
+`setjmp` 就在那个过程体内 ⇒ saved RIP 指回那个过程 ⇒ 与 `+0x8A` 逐字对上）。
+
+#### 十二·4 提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `26f42e24` | **台账补打 `push_sp` + 订正两个 SP 别混的注释**（纯 RTL，16 insertions / 5 deletions），双推 origin + github |
+| `1727315b` | probe 分支 cherry-pick（供 PD 冒烟；提交信息**不带**登记记号，免得有第二次登记），双推 origin + github |
+| `48264159768` | CI（head `26f42e24`）= **23/23 全绿**（含**形状门**：纯 RTL 不改发码形状 ⇒ 期望清单**无需登记**；含 `compile #2` 的 S30 那道静态门） |
+| `48264350987` | PD 冒烟（head `1727315b`）= workflow **success**，**PD 仍崩**（`EXIT_CODE=-1073740771` / `0x80000026`），读数见 §十二·3 |
+
+**⇒ 本刀收口时的验证**：7 道读 `vb6rtl.c` 的静态门全过（`float_to_int_round` S1..S64、
+`onerror_goto_zero`、`com_server_error_frame`、`date_conv`、`dll_array_param_dispatch`、
+`ctrl_prop_type_authority`、`variant_to_string_authority`）+ `check_rtl_embedded.ps1` = OK
+（138 份逐字节一致，exe sha `7ad46b5dab34`）+ 邻近档回归 **34/34，REG_FAIL=0**（新二进制上）
++ `b725` / `b723` 两枚夹具**双架构复跑**全部 exit=0。
+
+**⇒ 形状门为什么不需要登记**（这一格值得记）：形状门只比**数据行**的 `ascii256 + rc`，
+清单头那行 `# c3-exe sha256=…` 是**身份注脚、不参与判定** ⇒ 纯 RTL 改动（可执行文件变了、
+但发码形状没变）**不需要**登记记号；只有**改了发码**或**加了夹具**才需要。
+
+
+## 第二十五刀 b726：台账补打「调用点返回地址」（`by` / `push_by`）⇒ **谁压的 / 谁弹的直接指名**
+
+### 一、这一刀接的是哪件事
+
+b725 把「错误帧台账」立起来了（`C3_ERR_TRACE=1` 才开，只看不改行为），并用一枚
+**跨两格**的本机复现件把「弹错格」指名了。但台账里还**缺一维**：它说得清
+
+- `eip` = 这一格**所装那枚帧**的主人（saved RIP，可对 `.map` 符号化）；
+- `push_sp` = 这一格**压栈时**的栈指针（近似值，只能判深浅）；
+
+却**说不出**「**这一格是谁压的**」「**是谁弹的**」「**是谁关的闸的**」——
+缺的正是**归属**。而 PD 那一崩的病根恰恰是一个归属问题
+（哪一格被漏掉了、谁一直没还原它）。
+
+b726 把台账补成**完整审计链**：错误栈的每一次变动，都能指名是**哪个过程**干的。
+
+### 二、改法：纯 RTL，零发码改动（**⇒ 不需要登记发码形状**）
+
+关键取址：`*(void**)_AddressOfReturnAddress()` = **调用者**在那条 `call` 之后
+接着执行的那条指令的地址 ⇒ 落在**发码出来的那个 VB6 过程**里 ⇒ 可对 `.map` 符号化。
+
+| 新字段 | 含义 | 取法 |
+|---|---|---|
+| `by` / `by_rva` | **本次动作**的调用点返回地址（谁压的 / 谁弹的 / 谁关的闸） | `vb6_SaveErrState` / `vb6_RestoreErrState` / `vb6_ErrGoToZero` 各自取 `_AddressOfReturnAddress()` 解引用 |
+| `push_by` / `push_by_rva` | 这一格**被压进去时**的调用点返回地址（= 这一格的主人） | 压栈时存进 `vb6_ErrFrame.by` |
+
+- `push` 行上 `by == push_by`；`pop` / `gotozero` 行上二者**不同**
+  ⇒ 一眼看出「弹的是谁压的」。
+- 绝对地址与 **RVA（已减本 exe 基址）**同时打 ⇒ 符号化不必再自己推基址
+  （ASLR 之后绝对地址会骗人）。
+- `drop` 行 `by=0`：`drop` 是 **RTL 内部动作**（长跳转前把被跨过的格子弹干净），
+  没有发码侧调用点；被跨过的是谁 ⇒ 看这一格的 `push_by`。
+- **raise 探针的 `frame[]` 转储补 `push_by`** ⇒ 崩的那一刻就能指名
+  「错误栈上这几格各归谁」。
+
+**为什么不动发码**：`On Error GoTo 标签` 与 `Resume Next` 两族装帧都在
+`cgen_jumps.cpp:138` / `:162`，改它 ⇒ 改发码形状 ⇒ 要过形状门 ⇒ 要登记。
+而「谁压的/谁弹的」这件事**用 RTL 侧就能答**：调用点返回地址本来就是发码那一族的
+调用点。**零发码改动 ⇒ 零形状变化 ⇒ 不需要 `[bless-emit]`** ⇒ 单轮 CI。
+
+**为什么不动 RTL 侧那三处装帧点**（`vb6_RunVbProtected` + COM 三处）：
+它们装的是 **C 层的 `jmp_buf`**，saved RIP 必然落在 `vb6rtl.obj` / `vb6comserver_obj.obj` 里，
+已被 b725 的地址范围排除（PD 的死帧 `0xbef90a` 不在那两族体内）；
+动它们要改 4 道静态门的针，收益低于风险。它们在台账里的表现是
+「全局落点变了但**没有 install 行**」⇒ 一眼可辨。
+
+### 三、本机验证：夹具上就已指名到过程（不用等 PD）
+
+`tests\b725_errframe_skip2.bas`（五层跨两格）x86 跑，新台账逐字（`by_rva` 已减基址）：
+
+```
+push id=1 ... by_rva=0x11a5 push_by_rva=0x11a5   → _vb6_Main   (+0x15)
+push id=2 ... by_rva=0x1065 push_by_rva=0x1065   → _vb6_Level1 (+0x15)
+push id=3 ... by_rva=0x1118 push_by_rva=0x1118   → _vb6_Level2 (+0x8)
+push id=4 ... by_rva=0x1148 push_by_rva=0x1148   → _vb6_Level3 (+0x8)
+gotozero id=3 ... by_rva=0x1127                 → _vb6_Level2 (+0x17)   ← 关闸的那一句
+gotozero id=4 ... by_rva=0x1157                 → _vb6_Level3 (+0x17)
+drop id=4 ... by=0x0 push_by_rva=0x1148         → 被跨过的就是 Level3 压的那一格
+pop id=2 ... by_rva=0x1102 push_by_rva=0x1065   → _vb6_Level1 (+0xB2)   ← 弹的是 Level1 自己那一格
+pop id=1 ... by_rva=0x12c3                      → _vb6_Main   (+0x133)
+```
+
+⇒ **「谁压的 / 谁弹的 / 谁关的闸」三条链全部指名到 VB6 过程**，
+且「压它的」与「弹它的」在同一过程里一眼可比（`push_by` vs `by`）。
+
+### 四、PD 冒烟读数（**PD 仍崩**，但病根已指名到过程）
+
+冒烟 `48276885162`（head `e3d8a4e3`）= workflow success，**PD 仍崩**：
+`EXIT_CODE=-1073740771`（`0xC000041D`）、`c3_crash.txt` `code=0x80000026`（`STATUS_LONGJUMP`）
+—— **与上一跑逐字相同** ⇒ 本刀是**纯诊断**改动 ⇒ 对 PD 行为**零影响**
+（与 b725 的 S30 那次同口径）。
+
+台账 **8209 行**（push 4070 / pop 4066 / gotozero 72 / drop 1），与上一跑**逐项相同**；
+**缺 `by_rva` / `push_by_rva` 的行数 = 0** ⇒ 新字段全部生效。
+
+#### 四·1 四个「压过却没被弹」的格 —— 现在**指名到过程**
+
+| 格号 | 栈位 | 这一格的主人（`push_by_rva` 符号化） | 说明 |
+|---|---|---|---|
+| `id=1` | idx=0 | `_vb6_PDMain_Main (+0x15)` | 最外层，**正常**（最外层不弹） |
+| `id=160` | idx=1 | `_vb6_FormMain_Form_Load (+0x18)` | **漏还原**（同族第二例） |
+| `id=4012` | idx=2 | `_vb6_Interface_ShowPDDialog (+0x25)` | **病根那一格** |
+| `id=4070` | idx=3 | `_vb6_pdCommandBarMini_HandleOKButton (+0x15)` | 最后那次 raise 的那一格（被 `drop` 摘掉） |
+
+#### 四·2 「弹错格」对照：**0 处** ⇒ 对旧模型的一处**修正**
+
+把台账按格号配对，比「**压它的人**」与「**弹它的人**」的符号（按符号比，不按地址比）：
+
+```
+push/pop 都有的格 = 4066   同一个人压弹 = 4066   **弹错格(换了人) = 0**
+```
+
+⇒ **PD 这一跑里没有一处「弹错格」**。本机那枚跨两格夹具里的「弹错格」是**真的**，
+但 **PD 这条路径上的病根不是弹错格**，而是**漏还原**（下一格）。
+
+**⇒ 再加一层更硬的验证（索引连续性）**：符号比对看不见「同一个符号内部」的弹错格，
+所以另跑一道「栈索引连续性」检查 —— 维护一个按 `idx` 索引的 id 栈：
+
+```
+push=4070 pop=4066 drop=1 gotozero=72
+push 时 idx 与栈深不符的次数 = 0        (每一次 push 都落在栈顶)
+最终栈深 = 3   栈里剩下的 id = 1,160,4012
+**弹错格(同格不同 id) = 0 处**
+```
+
+⇒ ①每一次 `push` 都落在栈顶（`idx` 与栈深**从不**不符）⇒ 错误栈自己的索引账是平的；
+②每一次 `pop` 弹的**正是**压在那一格上的 id ⇒ **连同一符号内部的弹错格也没有**；
+③最终只剩 `1,160,4012` 三格 ⇒ **恰好两格泄漏**（`160` 与 `4012`），与下一格对得上。
+
+#### 四·3 死帧第一次出现在全局：落在**两条台账行之间**
+
+```
+#8092  push id=4012 idx=2 jmp=0077F350  by=_vb6_Interface_ShowPDDialog (+0x25)
+#8093  push id=4013 idx=3 jmp=0077F1A4  by=_vb6_PDImages_IsImageNonNull (+0x28)   ← 死帧第一次出现在全局
+```
+
+两行**之间零台账行** ⇒ 全局落点从 `0077F350` 被换成 `0077F1A4` 这一步
+**没有任何台账覆盖** ⇒ 它是**发码族装帧**干的（`cgen_jumps.cpp:138` / `:162`：
+`vb6_error_jmp_ptr = &vb6_local_err_jmp`）—— 这正是 b725 §十二·4 那条正面证据，
+本刀把它**指名到了过程**（换掉它的那一格的主人 = `ShowPDDialog`）。
+
+#### 四·4 崩点现场（raise 探针的 `frame[]` 转储现在带 `push_by`）
+
+```
+raise=438 jmp=0077F1A4 here=0077D8B7 delta=6381 set=1 act=1 top=4 ret_rva=0x9d9c60 site=vb6_RaiseError
+frame[0] id=1    jmp=00000000 eip=0x0        push_by_rva=0x3ef8a5   _vb6_PDMain_Main (+0x15)
+frame[1] id=160  jmp=0077FBB0 eip=0x12afa50  push_by_rva=0x686a98   _vb6_FormMain_Form_Load (+0x18)
+frame[2] id=4012 jmp=0077F350 eip=0x1546ad0  push_by_rva=0x50f8a5   _vb6_Interface_ShowPDDialog (+0x25)
+frame[3] id=4070 jmp=0077F1A4 eip=0x13cf90a  push_by_rva=0x34be15   _vb6_pdCommandBarMini_HandleOKButton (+0x15)
+landing_from_entry id=4070 idx=3
+landing rip=0x13cf90a rip_rva=0x50f90a rsp=0x77f0f4 rsp_delta=6176 in_image=1
+```
+
+落点 = `ShowPDDialog+0x8A`（RVA `0x50f90a`）那一枚 ⇒ 与 b724/b725 的读数**逐字同**。
+
+#### 四·5 病根（**指名**）：那一格**从未被还原**，全局落点从此再没变回活帧
+
+- `ShowPDDialog` 全程**只压过一次**（台账里 `push_by_rva=0x50f8a5` **只有 1 行** ⇒ 只进过**一次带 `On Error` 的调用**；不带 `On Error` 的调用不压栈、不在台账里 ⇒ 这一条只覆盖「带 `On Error` 的那类调用」）；
+  `push id=4012` 有、**`pop id=4012` 零次** ⇒ **那一格从入口到崩溃一直留在错误栈上**。
+- 它入口时存下的全局落点是 `0077F350`；它自己装上的是 `0077F1A4`（发码族，无台账行）；
+  **出口那发还原没跑** ⇒ 全局落点**从此停在 `0077F1A4`**。
+- 而**之后每一个过程退出都把它原样写回**（它入口时存下的就是这一枚）⇒ 台账尾部逐字可见：
+  ```
+  pop id=4067 ... global_before=0077E4E8 global_after=0077F1A4   ← 还原回那枚已被判失效的帧
+  ```
+  ⇒ **这枚已被运行期判为失效的帧被无限复活** ⇒ 第一次报错就 `longjmp` 进它 ⇒ 运行期判它已失效 ⇒ `STATUS_LONGJUMP`（`0x80000026`）。
+- 为什么那一格摘不掉：那一跑**只有 1 次 `drop`**，且发生在最后那次致命 raise 上；
+  `drop` 的判据是「格子里的 `jmp_ptr` == 落点」，而被跨过的那些格子装的是**别的**帧
+  ⇒ **摘不掉** ⇒ 「漏还原」得以活到最后。
+
+**⇒ 一句话病根**：**`ShowPDDialog` 装上自己的落点之后，没有任何人把它还原回去**；
+错误栈上它那一格（`id=4012`）也**没人弹** ⇒ 全局落点被这枚**已被运行期判为失效**的帧占住，
+此后每个过程的退出都把它**写回** ⇒ 直到 `_vb6_pdCommandBarMini_HandleOKButton`
+抛 438 撞上它 ⇒ `0xC000041D`。
+
+### 五、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+|---|---|
+| `d310306d` | **纯 RTL**：`vb6_ErrFrame` 加 `by`（这一格的主人）、台账加 `by`/`by_rva`/`push_by`/`push_by_rva`、raise 探针的 `frame[]` 转储补 `push_by`（68 insertions / 8 deletions）⇒ 双推 origin + github |
+| `e3d8a4e3` | probe 分支 cherry-pick（供 PD 冒烟；提交信息**不带**登记记号，免得有第二次登记），双推 origin + github |
+| `48276774315` | CI（head `d310306d`）= **23/23 全绿**（含**形状门**：纯 RTL 不改发码形状 ⇒ 期望清单**无需登记**） |
+| `48276885162` | PD 冒烟（head `e3d8a4e3`）= workflow success，**PD 仍崩**（读数见 §四） |
+
+**⇒ 形状门为什么不需要登记**（沿袭 b725 的口径，已由本轮 CI 直接证实）：
+形状门只比**数据行**的 `ascii256 + rc`，清单头那行 `# c3-exe sha256=…` 是
+**身份注脚、不参与判定** ⇒ 纯 RTL 改动（可执行文件变了、但发码形状没变）
+**不需要**登记记号；只有**改了发码**或**加了夹具**才需要。
+
+**⇒ 本刀收口时的验证**：7 道读 `vb6rtl.c` 的静态门全过（`float_to_int_round` S1..S64、
+`onerror_goto_zero`、`com_server_error_frame`、`date_conv`、`dll_array_param_dispatch`、
+`ctrl_prop_type_authority`、`variant_to_string_authority`）+ `check_rtl_embedded.ps1` = OK
+（138 份逐字节一致，exe sha `668133f3330a`）+ 邻近档回归 **34/34，REG_FAIL=0**
++ `b725` / `b723` 两枚夹具**双架构复跑**全部 exit=0。
+
+### 六、挂账（沿袭 + 新增）
+
+- **PD 那一崩仍未闭环**（本刀只做取证，**没有**改任何行为）：冒烟仍崩在同一形态。
+  但 b726 把病根从「装帧 / 卸帧路径」**收窄到具体一格**：
+  **`ShowPDDialog` 装上落点之后没人还原、它那一格也没人弹** ⇒
+  全局落点被一枚**死帧**占住、此后每个过程的退出都把它**写回** ⇒
+  **下一次报错就 `longjmp` 进死帧 ⇒ `STATUS_LONGJUMP`（`0x80000026` / `0xC000041D`）**。
+- **修法待定（b727 立案）**，两条候选：
+  ① **发码侧持句柄**：`vb6_SaveErrState()` 返回格子号、出口按句柄还原
+     ⇒ **弹错格 / 漏还原在机制上不可能**；代价：**改发码** ⇒ 要过形状门、要登记。
+  ② **纯 RTL**：让「被跨过的格子」按**深度**（而不是按 `jmp_ptr` 相等）一次摘干净，
+     并把全局落点**还原成链条最外层那一枚活帧**；代价：判据要准 ——
+     `push_sp` 只是近似值，上一刀已把它写成「不能当唯一钥匙」⇒ 需再取证。
+- **「那一格为什么没被还原」仍欠一格回答**：候选 ① 它的**出口那发还原根本没跑**
+  （它至今没退出 / 退出路径没发还原）；候选 ② 还原跑了但被**判据**吃掉。
+  b727 必须先答这一问，再选修法。
+- **x86 的 SEH 链读数仍欠**（b724 §七 第 2 条，沿袭）。
+- **发码侧装帧仍未打点**：两处装帧（`cgen_jumps.cpp:138` / `:162`）
+  至今**没有任何台账行** ⇒ 「全局落点被换掉」这件事只能靠
+  「两条台账行之间、零行」反推（b725 §十二·4 的正面证据）。
+  本刀把「**换掉它的那一格的主人**」指名到了 `ShowPDDialog`，
+  但「**是哪一行代码把全局换掉的**」仍需发码侧打点才答得上 ⇒ 留给 b727 决定要不要动发码。
+
+
+## 第二十六刀 b727：答「那一格为什么没被还原」⇒ **不是漏还原，是它当时还活着**；病根改判为**宿主模型缺窗体标准属性 `WindowState` ⇒ 晚绑定读抛 438**
+
+### 一、这一刀要答的那一问
+
+b726 §六 挂账里唯一欠着的一格是：**`ShowPDDialog` 那一格（`id=4012`）为什么没被还原**。
+b726 当时给的两条候选是：
+
+- ① 它至今**没走到过程末尾**（模态 `dialogForm.Show` 阻塞中 ⇒ 出口还原「还没到」，不是 bug）；
+- ② 它走到了末尾但那发还原**没执行 / 没发**（⇒ 发码侧或运行时问题）。
+
+**b727 的答案是 ①**，而且把 ① 钉成了硬证据（§二）。这条答案顺带**推翻了 b726 对病根的定性**（§二末）。
+
+**本刀的落点**：把病根改判到一处**具体、可修**的地方（宿主模型缺窗体标准属性 `WindowState`
+⇒ 晚绑定读抛 438），摘掉这个触发器 ⇒ **PD 那一崩闭环**（冒烟读数见 §六：PD 活到 120 秒窗口结束、
+主窗体起来、无 `c3_crash.txt`）。但 **`STATUS_LONGJUMP` 的直接成因仍未解释** —— 不过这一跑
+顺带给出了一个**正面控制**，把「机制」这一问**收窄**了一大步（§七 第 1 条）。
+
+### 二、那一问的答案：它没有被还原，是因为它当时**还没到出口**
+
+- `ShowPDDialog` 的模态那一行（`tests/photodemon/Modules/Interface.bas:1246`
+  `dialogForm.Show dialogModality, FormMain`）在 C3 里发成 `vb6_form_show_<Form>` →
+  `vb6_ShowForm(hwnd, modal)`；`modal=1` 那一支是**嵌套消息循环**
+  （`src/rtl/core/vb6forms/vb6forms.c:1990` 的 `while (IsWindow(hwnd) && GetMessage(...))`）
+  ⇒ **它阻塞到窗体被隐藏或销毁才返回** ⇒ `ShowPDDialog` 在这一行上**一直不返回**
+  ⇒ 它那一格 `id=4012` 是**合法占用**，不是「漏还原」。
+- 台账侧的硬证据（`pd_smoke.err` 那一跑，8209 行台账的末段）：
+  - `push id=4012 idx=2 jmp=0077F350 eip=0x1546ad0 sp=0x77f2e4 push_sp=0x77f0fc by_rva=0x50f8a5`
+    ⇒ 入口那发 `call vb6_SaveErrState` 在 `_vb6_Interface_ShowPDDialog+0x25`（`.map` 符号化）。
+  - 落点那枚 jmp_buf 的 **saved ESP = `0x77f0f4`** ⇒ 与 `push_sp=0x77f0fc` **只差 8 字节**
+    ⇒ 那 8 字节就是 `call setjmp` 压下的返回地址 ⇒ **落点那枚帧就是 `ShowPDDialog` 自己那枚 setjmp**
+    （saved EIP `0x013cf90a` ⇒ `_vb6_Interface_ShowPDDialog+0x8A`）。
+  - 落点相对报错点的 `rsp_delta = +6176` ⇒ 按探针**自己**的口径
+    （`vb6rtl.c:1507-1508`：「祖先帧的 saved RSP **大于**当前 SP ⇒ delta>0」）
+    **落点是活着的祖先帧**。
+- ⇒ **对 b726 的两处更正**（必须写在这里，否则 b726 那节会一直把读者带偏）：
+  1. **「`ShowPDDialog` 装上落点之后没人还原」不成立** —— 它还没退出，出口还原「还没到」。
+     台账里「`push id=4012` 有、`pop id=4012` 零次」是**活着**的证据，不是漏还原的证据。
+  2. **「全局落点被一枚死帧占住 / 已被运行期判为失效」与读数矛盾** ——
+     那枚 jmp_buf 的 `jb[8] = 0x56433230`（MSVC 的 `"VC20"` 标记）在，
+     `saved EIP` / `saved ESP` / `EBP` 都成相，**它不是一枚被踩坏的缓冲**。
+  ⇒ **⇒ `STATUS_LONGJUMP` 的直接成因至今未解释**（进挂账，§七）。
+
+### 三、病根链：那一发 438 的四个环节（逐环取证）
+
+1. `tests/photodemon/Controls/pdCommandBarMini.ctl:240`（`HandleOKButton`）：
+   `If (Not g_WindowManager Is Nothing) Then g_WindowManager.SaveWindowLocation UserControl.Parent, False`
+2. `tests/photodemon/Classes/pdWindowManager.cls:753`：
+   `Friend Function SaveWindowLocation(ByRef frmReference As Form, Optional ...)` ——
+   实参 `UserControl.Parent` 是 **As Object** ⇒ 形参在运行期拿到的是 **Object**
+   ⇒ 体内 `frmReference.WindowState`（:796）走**晚绑定**。
+3. **宿主模型没有 `WindowState` 这一行** ⇒ `uc_hostmodel_getprop.inc` 落到末尾
+   `vb6_ho_report438(L"GetProp", name, obj)` ⇒ 抛 VB6 原生 **438**。
+   冒烟实测原文：`[C3_HOST_438 #1] site=GetProp name="WindowState" obj=0002021C isWin=1 cls=VB6_Form_dialog_UITheme parent=-`
+   （`site=GetProp` 这一条坐实了走的是**晚绑定那一门**。）
+4. `HandleOKButton` 的 `On Error GoTo ParentUnloadedAlready` 在 **.ctl:255** ——
+   **晚于**第 240 行那一发 ⇒ 报错时本过程的闸**还没开**
+   （VB6 语义：`On Error` 只有执行到那条语句才生效）⇒ 错误**外传**给调用方
+   ⇒ 目标是 `ShowPDDialog` 的 handler（那一跑的全局落点 = `ShowPDDialog` 的 setjmp，
+   `landing_from_entry id=4070 idx=3`）⇒ 那一跳要从模态消息循环里退出来
+   ⇒ `RaiseException(STATUS_LONGJUMP)` ⇒ `0xC000041D`（`c3_crash.txt code=0x80000026`）。
+
+### 四、这一刀**证伪**了两个假设（省得下一刀重走）
+
+- **假设 A：「MSVC 的 `longjmp` 跨不过消息泵」** —— **本机 C 探针证伪**
+  （`.temp/b727/pump_probe.c`，本机 MSVC 14.29，x86 + x64 双架构）：
+  `longjmp` 从 WndProc **跨过 USER32 的 `DispatchMessage` 帧**回到上层，
+  两架构都成功（`case 2/3: reached=7 OK (crossed USER32)`；对照 `case 1` 同帧自跳也正常）。
+  ⇒ **「跨泵必炸」不是机制** ⇒ 也**不必**为此去改错误传播语义
+  （那会把模态泵里的错误一律改成「未处理的错误」，`vb6_ErrRaise` 末尾是
+  `ExitProcess(errNum)` ⇒ PD 照样死，只是不再是 `STATUS_LONGJUMP`）。
+- **假设 B：「`c3_crash.txt` 的栈能指名那发 `longjmp` 的调用者」** —— **不成立**：
+  x86 上 `RtlCaptureStackBackTrace` 只能走 EBP 链，**FPO 帧会被跳过**
+  ⇒ 捕获的栈里 `vb6_RaiseError` 整段缺席 ⇒ 那份栈**不足以**指名调用者。
+  ⇒ **本刀不用那份栈推任何结论**；b726 §四里
+  「`dialog_UITheme.ShowDialog+0x7c8` 是那发 `longjmp` 的调用者」这条**撤回**。
+
+### 五、改法与本机验证
+
+- **改法**：宿主模型补一枚窗体标准属性 **`WindowState`**，三个门都答：
+  - `uc_hostmodel_getprop.inc`（读 / `site=GetProp` 这一门）→ `vb6_GetWindowState`
+  - `uc_hostmodel_setprop.inc`（写 / `site=SetProp` 这一门）→ `vb6_SetWindowState`
+  - `uc_hostmodel_call.inc`（`As Object` 接收者走的那一门）→ `vb6_GetWindowState`
+  - `uc_hostmodel.c` 补 `#include "vb6forms_prop_form.h"`（窗体属性那一族的家）
+- **权威与发码侧同源**：`src/common/form_pseudo.hpp` 的 `kFormPseudoRows` 里
+  早有 `{"windowstate", "vb6_GetWindowState", FPQ_NONE, true}`（formOnly），
+  `vb6_GetWindowState` / `vb6_SetWindowState` 也早就在 RTL 里（`vb6forms_widget.c:140/154`）
+  —— 缺的只是**晚绑定那一路**没接上。
+- **四个文件 +49/-0，纯 RTL ⇒ 零发码改动 ⇒ 发码形状不变 ⇒ 不带登记记号。**
+- **本机负控 / 正控**（`.temp/b727/ws/`，不入库；三枚读数 + 一枚负控）：
+  - 负控：一枚宿主模型**不认识**的成员 `o.ThisMemberDoesNotExist` ——
+    它**必须仍报 438**，以此证明晚绑定确实走宿主模型（不是被别的东西吞了）。
+  - 正控 ①（PD 的形状：`ByRef ... As Form` 形参）：`B727-FORM-WS`
+  - 正控 ②（`As Object` 接收者）：`B727-CALL-WS`
+  - **改前**：`B727-FORM-WS=0 ERR=438` + stderr `[C3_HOST_438] site=GetProp name="WindowState"`
+    —— **逐字就是 PD 那一发的签名**；`B727-CALL-WS=0 ERR=0`（Call 那一门本刀之前已在）。
+  - **改后**：`B727-FORM-WS=0 ERR=0`、`B727-CALL-WS=0 ERR=0`，
+    stderr 的 `C3_HOST_438` **只剩负控那一枚** ⇒ 夹具能红能绿，针脚自证。
+- **静态门 11 道全过**：`float_to_int_round`（S1..S64）、`onerror_goto_zero`、
+  `com_server_error_frame`、`date_conv`、`dll_array_param_dispatch`、
+  `ctrl_prop_type_authority`、`variant_to_string_authority`、
+  **`form_pseudo_table`**、**`host_pseudo_table`**、**`com_latebind_guard`**、
+  `check_rtl_embedded`（138 份逐字节一致，exe sha `fe2c4ecc2442`）。
+- **邻近档回归 34/34，REG_FAIL=0**（新二进制上）。
+
+### 六、提交链与 GA
+
+| 提交 / run | 内容与结论 |
+| --- | --- |
+| `fe520f3f` | **纯 RTL**：宿主模型三个门补窗体标准属性 `WindowState`（读侧 `vb6_GetWindowState` / 写侧 `vb6_SetWindowState`）+ `uc_hostmodel.c` 补 `#include "vb6forms_prop_form.h"`（4 文件 +49/-0）⇒ 零发码改动 ⇒ 发码形状不变 ⇒ **不带登记记号** ⇒ 双推 origin + github（dev 三方同点） |
+| `845cb2b4` | probe 分支 `probe/pd-smoke-fff73e11` cherry-pick（供 PD 冒烟；提交信息**不带**登记记号）⇒ 双推 origin + github（probe 三方同点） |
+| `48294321396` | CI（head `fe520f3f`）= **23/23 全绿**（含 **`Emit manifest (shape oracle)` 形状门 success** ⇒ 纯 RTL 不改发码形状 ⇒ 期望清单**无需登记**，由本轮 CI 直接证实） |
+| `48294423675` | PD 冒烟（head `845cb2b4`）= workflow success，**PD 不再崩**（读数见下） |
+
+**PD 冒烟读数（b727 那一次）** —— **PD 那一崩闭环了**：
+
+- **`ALIVE_AT_120S=True`**（b726 那一跑是 `False`）：**PD 活到了冒烟 120 秒窗口结束**，
+  是被 harness 的 `taskkill /T /F` 收掉的，**不是崩**。
+  ⇒ **只能断言「`0xC000041D` 这一崩不再复现」**；**不能据此断言 PD 完整跑通**
+  （冒烟窗口只到 120 s，之后是 harness 收的；workflow success ≠ PD 跑通）。
+- **`c3_crash.txt`：无**（b726 那一跑有，1021 bytes）；`STATUS_LONGJUMP` 命中 **0** 次；
+  `meta` 里**没有 `EXIT_CODE`**（因为进程不是自己退出的）。
+- **主窗体起来了**：`WIN cls=VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`
+  （b726 那一跑 `WINDOW_COUNT=0` —— 崩之前一个窗体都没剩下）。
+- 模态首启对话框照旧被应答：`DIALOG_ANSWERED=True`、`DIALOG_STILL_VISIBLE=False`、`DIALOG_COUNT=0`。
+- **触发器确实被摘掉了**：**`name="WindowState"` 的 438 = 0 条**
+  （b726 那一跑有 `[C3_HOST_438 #1] site=GetProp name="WindowState"` —— 逐字就是本刀的靶子）。
+  整跑只剩 **2 枚** `C3_HOST_438`，且都不是它：
+  `[C3_HOST_438 #1/#2] site=Call name="UpdateAgainstCurrentTheme"`
+  （`cls=VB6_Form_toolbar_Options` / `cls=VB6_Form_toolbar_Layers`，parent 都是 `VB6_Form_FormMain`）。
+- 台账 **8817 行**（push 4372 / pop 4371 / gotozero 73 / drop 1；b726 是 8209 行 / 4070 / 4066 / 72 / 1）
+  —— 行数更多，说明 **PD 跑得更深**。
+- 错误栈顶 **3 格**（`id=1` / `id=160` / `id=4365`）；**b726 那个 `id=4012`（`ShowPDDialog`）已经不在栈上**
+  ⇒ 那一格这次**正常退出了、正常还原了**（这正是本刀要的效果）。
+- 从未被 pop 的格 = **1**（b726 是 2）：`id=4365`，主人
+  `_vb6_Interface_ApplyThemeAndTranslations (+0x3F)`。
+
+### 七、挂账
+
+- **`STATUS_LONGJUMP` 的直接成因仍未解释**（本刀摘掉了它的**触发器**，但机制那一层还开着）。
+  b726 的失败形态是：落点那枚 jmp_buf 完好（`"VC20"` 标记在）、且是**活着的祖先帧**
+  （`rsp_delta=+6176`），而本机探针证明 `longjmp` 跨 USER32 帧没问题。
+  **b727 的冒烟顺带给出一个正面控制，把判别因子收窄了一大步**：
+  1. 这一跑里**也发生过一次同形态的长跳转**（`UpdateAgainstCurrentTheme` 抛 438 ⇒
+     错误外传 ⇒ 落回祖先 `_vb6_FormMain_Form_Load+0x50` 的 handler：
+     `landing_from_entry id=4365 idx=2`、`landing rip` **等于**那一格的 saved EIP、
+     `rsp_delta=+3516` 为正）—— **它成功落地、PD 继续跑** ⇒
+     **「落点是不是活帧」不构成判别因子**（b726 那个「死帧」定性到此彻底出局）。
+  2. b726 与 b727 这两次在台账层面**同形**（都跳回祖先的 `On Error` 帧、都
+     `landing rip == 那一格 saved EIP`、`rsp_delta` 都为正），**结局却相反**（崩 / 不崩）
+     ⇒ 差异**不在帧的生死**。
+  3. 唯一可测的结构差异：**b726 那一跳发生在模态嵌套消息循环的栈里**
+     （`ShowPDDialog` 当时正阻塞在 `dialogForm.Show` 的泵里 —— `id=4012` 仍在错误栈上
+     就是证据）；**b727 那一跳发生在泵外的普通调用栈上**（`FormMain_Form_Load` 启动期）。
+     ⇒ **判别因子收窄成「那一跳是否发生在嵌套泵的栈内」这一形态**，
+     **为什么炸仍然没有答案**。
+  4. 下一刀（b728）要做的**不是再摘一个触发器，而是把机制钉死**：
+     把 `.temp/b727/pump_probe.c` **升级成真实形状** ——
+     现在那个探针只证伪了「跨**一个** USER32 `DispatchMessage` 帧必炸」，
+     **没有**模拟「C3 自己那层泵帧（`vb6_ShowForm` 的 `while (IsWindow(hwnd) && GetMessage(...))`
+     循环）+ 上面挂着的 VB6 祖先 `On Error` 帧」这个真实栈形。
+     备选：raise 现场打一条**逐帧的 C 栈链**（现役 `st[]` 扫描窗口只有 384 B，
+     落在 `fprintf` 自己的栈里 ⇒ 全是 CRT 帧；`RtlCaptureStackBackTrace` 在 x86 上有损）。
+- **宿主模型还缺 5 个窗体标准属性**（本刀只补有硬证据的那一个）：
+  `scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`
+  —— 与 `kFormPseudoRows` 的 formOnly 段逐行对过（`caption`/`visible`/`enabled`/
+  `windowstate`/`scalemode`/`hdc` 都已答）。这五个晚绑定读一样会抛 438
+  ⇒ **同一族的崩随时可能再出现**，清单已备好。
+- **PD 那一崩已闭环**（本刀摘掉了触发器，冒烟读数见 §六）：PD **不再崩** —— 这里**只断言「`0xC000041D` 这一崩不再复现」**，**不等于 PD 完整跑通**（冒烟窗口只到 120 s，之后是 harness 的 `taskkill` 收的）。活到 120 秒窗口
+  结束，`FormMain` 起来且可见，无 `c3_crash.txt`，`STATUS_LONGJUMP` 命中 0 次。
+  **但触发器没有绝迹**：整跑还剩 2 枚 `C3_HOST_438`，换成
+  `site=Call name="UpdateAgainstCurrentTheme"`（`cls=VB6_Form_toolbar_Options` /
+  `cls=VB6_Form_toolbar_Layers`）—— 这一族**这次被祖先的 handler 接住了、没打死 PD**，
+  但**下一枚触发器随时可能换个名字再出现**。
+  另外 `vb6_Host_Error438Count` 那枚计数器在 GUISample 上量到 274 条 ⇒ 宿主模型这一族的
+  缺口是**成片**的，不是孤例。
+- **x86 的 SEH 链读数仍欠**（b724 §七 第 2 条，沿袭）。
+- **发码侧装帧仍未打点**（沿袭 b726 §六）：`cgen_jumps.cpp:138` / `:162` 两处装帧至今
+  没有任何台账行 ⇒ 「全局落点被换掉」仍只能靠「两条台账行之间、零行」反推。
+  **b727 对 b726 留的那一问（「要不要动发码」）的答复是：不动** —— 本刀证明病根那一格
+  根本不是「被换掉」造成的（它当时还活着，§二），发码侧那两处装帧**与这一崩无因果**
+  ⇒ 没有理由为它改发码形状。发码侧打点**留到下一刀答「机制」时**再说（那时若真要动，
+  一并把「装帧」这一维也打进台账）。
+
+## 第二十七刀 b728：把 PD 那一崩的机制从「帧的生死 / 形状」推到「落点帧的**生命周期**」—— pump_probe2 全绿**证伪**泵跨帧/FPO/深栈/ABI 说；真实现场落点帧**返回槽被改写**（2026-12-09）
+
+> 本节是补记：b728 当时只出了本地产物（根目录 `C3编译器b728交接总结.html`，未跟踪）与 probe 分支的
+> 取证提交，**没进这份 MD、没双推**。现按约定补录。
+
+### 一、这一刀接的是 b727 §七 第 1 条
+b727 挂账明写：下一刀（b728）**不是再摘一个触发器，而是把机制钉死**。本刀做了两件：
+1. 把 `.temp/b727/pump_probe.c` 升级成 `pump_probe2`：**8 形状 × 双架构 × 4 优化档**，含 C3 真实栈形
+   （祖先握 `jmp_buf` + 泵在**独立函数** + 深达 300 帧 + 过程中部 `On Error` + `/O2⇒/Oy`）。
+   **注**：那 8 个探针当时**只建未跑**，运行输出从没落盘；本刀把矩阵跑全并落
+   `.temp/b728/probe2_matrix_run.txt`。
+2. 在真实 raise 现场挂一枚**不新增任何 SEH 作用域**的落点帧活性探针 `vb6_b728_probe_landing`
+   （probe 提交 `42dc7e00`，在分支 `probe/pd-smoke-b728-diag`）。
+
+### 二、pump_probe2 矩阵：全绿 ⇒ 形状 / ABI 说被证伪
+- 每一种栈形（连「祖先握 `jmp_buf` + 泵在独立函数 + 300 帧深 + 过程中部 `On Error` + `/O2 /Oy-`」）
+  在 **x86 与 x64**、`/Od /O1 /O2 /O2 /Oy-` 下**全部正常落地**（`reached=7`）。
+- ⇒ **「那一跳在泵栈内就炸」（b727 §六·2 的单跑假设）不成立**：MSVC 并不会因为跨了泵帧 / FPO 断 EBP 链 /
+  栈太深 / 调用约定，就拒绝 `longjmp`。
+
+### 三、真实现场读数（`vb6_b728_probe_landing`，零新增 SEH）
+落点 `jmp_buf` 的读数（probe 分支 PD 冒烟 `48301517252` / `48320603133`）：
+- 落点 `target_esp` **仍在栈内**、「`VC20`」签名位**还在**（不是被整片踩烂的缓冲）；
+- 但 **`[target_esp]` 返回地址槽 ≠ `target_eip`（MISMATCH，落点帧内存已被改写）**；
+- 且 **`target_ebp` 不在可走的 EBP 链上**（宿主帧常无帧指针，链在 USER32/kernel32 处断）。
+⇒ 落点是**「指针还算活、内容已作废」的旧帧**，病根改判为**「落点帧的生命周期」**：全局落点
+`vb6_error_jmp_ptr` 指向了一枚**宿主帧已返回、栈被复用作废**的旧 `jmp_buf`。强判据是**返回槽自洽性**
+（不是 b726/b727 用的 `rsp_delta` / 链可达）。
+
+### 四、PD 冒烟照旧崩 = 复现工装，不是对 b727 的回归（纠偏）
+- probe 分支 `42dc7e00` 基是**老的 `fff73e11`**、**不含 b727 的 `WindowState` 修复**，只多了诊断提交。
+  两次冒烟（`ALIVE_AT_120S=False`、`EXIT_CODE=0xC000041D`，触发器 `WindowState`/`ScaleLeft` 438）复现的是
+  **b727 之前那一崩**，**只是拿真 PD 路径喂新探针**。**b727 的「PD 那一崩已闭环」读数不受本刀影响、本刀未重跑。**
+- 避免重蹈 b726 的误读：别把 probe 分支的崩当成 b727 失效。
+
+### 五、挂账 → b729 立案
+- **b729 取证**：在每次 `setjmp` 首次返回时**快照那枚 `jmp_buf` 的返回槽**、与 raise 现场比对，把
+  「落点帧生命周期」钉到**具体那条已返回的过程**。候选判据：落点帧返回时**没把全局落点摘掉这一层**。
+- **修法候选**：持有 `On Error` handler 的帧在返回/越过时把 `vb6_error_jmp_ptr` **沿台账原子回滚**到上一格。
+- b727 §七 其余挂账（宿主模型缺 5 窗体属性、x86 SEH 链读数、发码装帧打点）**各另立刀**。
+
+---
+
+## 第二十八刀 b729：把机制跑成**确定性证据** —— 装帧点全配对（排除简单漏弹）＋ 独立探针 **12/12 复现崩**、**12/12 用「跳前验死帧」消除**（2026-12-09）
+
+> 本节同样是补记：b729 本刀纯取证，产物在根目录 `C3编译器b729交接总结.html`（未跟踪）与
+> `.temp/b729/`（`.temp` 被 gitignore）。未合 dev 代码、未改发码。
+
+### 一、这一刀做了什么（换更决定性的取证法）
+不再加 PD 侧探针，而是：（1）**逐点盘点仓库里每一处装帧 `vb6_error_jmp_ptr = &局部`**，判定有没有
+「简单漏弹」；（2）写**独立探针** `ledger_probe.c`，用**真 MSVC `setjmp`/`longjmp` + 真函数返回**，把
+「全局落点指向一枚**已返回、栈被复用**的 `jmp_buf` ⇒ 下一次 raise 直接 `longjmp` 进死帧 ⇒ 抛致命异常」
+**在 12/12 配置里确定性复现**，并验证候选修法。
+
+### 二、装帧点全部 Save/Restore 配对 ⇒ 排除「装帧点漏弹 Restore」这类简单泄漏
+| 装帧点 | 落点 jmp_buf | 配对 |
+|---|---|---|
+| `cgen_jumps.cpp:138 / 162` | 过程栈局部 `vb6_local_err_jmp` | 序发 `vb6_SaveErrState`、尾发 `vb6_RestoreErrState` |
+| `cgen_decl_proc / func / prop` | 同上（统一出口 `vb6_proc_exit`） | `Exit*` 走 `goto vb6_proc_exit`（`:353/358/365/388/400`） |
+| `vb6comserver_obj.c:178` | Class_Terminate 帧 `termJmp` | Save(174)/Restore(199) |
+| `vb6comserver_obj.c:444 / 565` | 服务帧 `srvJmp`/`srvJmpC` | Save(440/561)/Restore(450/571) |
+| `vb6rtl.c:1179 vb6_RunVbProtected` | 局部 `frame` | Save(1175)/Restore(1185) |
+b723 时代「Property 只 Save 不 Restore、每次调泄漏一层」那格已修。**⇒ PD 死帧不来自简单漏弹。**
+
+### 三、残留的精确形状：`drop_skipped_frame` 的「值匹配」自愈不了非连续去同步
+- `vb6_err_drop_skipped_frame`（`vb6rtl.c:1432`，b725 版）沿台账 **while 连续栈顶格 `jmp_ptr == 落点` 才弹**。
+  对干净的 `On Error GoTo 0` 传播是自洽的（被跨过的每级装的都是**同一枚落点**）。
+- 但 `vb6_ErrFrame` 结构**没有「装帧时的台账深度」标记**（只有 `id`/`sp`/`by`），所以只能按值匹配。
+  一旦落点悬垂的原因是**装帧帧自己的 `RestoreErrState` 没跑到**（native SEH 展开穿过编译出来的 VB 帧、
+  或宿主消息泵回调越过该帧返回），那枚死格记的是它**当时调用方的落点 ≠ 本次落点**、**不在连续段上**
+  ⇒ `drop` 一格不弹 ⇒ 下一次 raise 跳死帧。**这正是值匹配自愈不到的残留**，与 b728 现场「返回槽被踩、
+  EBP 不在链上」自洽。
+
+### 四、独立探针把机制跑出来（`.temp/b729/ledger_probe.c` · `ledger_build_run.ps1` · `ledger_probe_run.txt`）
+三阶段：① `install_dead_landing()` 在**函数栈局部** `jmp_buf` 上 `setjmp`、把 `&local` 写进全局落点、然后
+**直接返回**（模拟 epilogue 的 Restore 被越过），再 `churn_stack()` 复用那块栈坐实「内容被改写」；
+② `probe_landing()` 复刻 b728 活性判据；③ current（照今天行为**无条件 `longjmp`**）vs hardened（**跳前先验、死则拒跳**）。
+构建矩阵 x86/x64 × {`/Od`,`/O2`,`/O2 /Oy-`}，每档跑 current + hardened：
+
+| 架构 | 优化 | current | hardened |
+|---|---|---|---|
+| x86 | `/Od` `/O2` `/O2 /Oy-` | **90 崩复现**（`0xC0000029` INVALID_UNWIND_TARGET；`[target_esp]` MISMATCH） | **0 崩消除** |
+| x64 | `/Od` | **90 崩复现**（esp=0xABAB… 不可读） | **0 崩消除** |
+| x64 | `/O2` `/O2 /Oy-` | **90 崩复现**（`0xC0000028` BAD_STACK；`rsp_delta=-312`） | **0 崩消除（判死）** |
+
+- **current 12/12 复现崩**、**hardened 12/12 消除崩**；**opt 无关** ⇒ 正面复证「病根是生命周期、非形状/FPO/ABI」。
+- **异常码别写死单一值**：跳进「已返回 + 被复用」帧按复用形态抛 `0xC0000029`/`0xC0000028`；RTL 另记
+  `STATUS_LONGJUMP 0x80000026`。三者同族，PD 里一律被内核包成未处理 `0xC000041D`。
+
+### 五、跨架构稳健的死帧判据（本刀校准出来的）
+- **x86**：返回槽自洽 `[target_esp] == target_eip`，MISMATCH ⇒ 死。
+- **x64**：b723 存活律 **`rsp_delta = saved_rsp − current_rsp`**：活祖先帧 `delta>0`，**`delta<0` ⇒ 已返回/被复用 ⇒ 死**。
+  **`in_image` 是陷阱**：x64 `/O2` 下 saved-RIP 复用后**仍在镜像内**（`in_image=1`），靠 `rsp_delta=-312` 才正确判死。
+
+### 六、候选修法（探针 hardened 分支已证「能消除崩」）
+- **主（crash-hardening，廉价，复用 b728 已具备的信号）**：在 `vb6_ErrRaise`/`vb6_RaiseError` 的 `longjmp` **之前**
+  验落点（x86 返回槽自洽 / x64 `rsp_delta>0`）；判死 ⇒ **不跳**，沿台账退到最近活帧、没有就按未处理错误干净返回
+  ⇒ 把 `0xC000041D` 变成可控错误路径。**注意**：未处理路径末尾的 `ExitProcess`（b727 已记）对 PD 消息循环不可用，那一条**另立刀**。
+- **次（结构修法）**：装帧时除写全局落点外，把**当刻台账深度 `top`** 一起存（随 Save/Restore 进出，与 `vb6_error_jmp_ptr` 平行），
+  raise 判死时按记录的深度 **`pop-to-depth`** 而非「值匹配连续段」⇒ `drop` 不再依赖值巧合、能自愈非连续去同步。
+
+### 七、与 b727 的对账 + 挂账 → b730
+- **对账（务必写清，别过度归因）**：b726 在 PD 现场读到的落点是**活着的祖先帧**（`rsp_delta=+6176`）、
+  b727 §七 已据此判「差别不在帧的生死」。b729 的**死帧机制**是在 **probe 分支（老基 `fff73e11`、不含 b727 修复）的真实形态**上读到的
+  （MISMATCH / 不在链上）——它是一条**被确定性证明存在的崩类**且修法能消除它，但**不宣称它是 PD 那一崩的唯一成因**；
+  b727 遗留的「活祖先帧那一跳为何炸」仍是相邻的另一问。
+- **b730 落修法（改发码，需另立刀走双推 + CI 形状门）**：在**含 b727 修复的 dev 基**上，把 §六「主：跳前验死帧」落进
+  `vb6rtl.c` 两处 raise 出口、把「次：深度戳 + `pop-to-depth`」落进 `vb6_SaveErrState/Restore` 与 `cgen_jumps.cpp` 装帧点；
+  随后在真 PD 冒烟上验「崩消除**且**不再 `ExitProcess` 打死消息循环」。
+- **沿用挂账**：宿主模型仍缺 `scaleleft`/`scaletop`/`currentx`/`currenty`/`drawwidth`；x86 SEH 链读数仍欠；发码装帧仍未打点。
+
+---
+
+## 第二十九刀 b730：把候选修法做成实际代码刀 → CI **否掉**「运行时窥 `jmp_buf` 猜死活」这条启发式；定调**结构法**（2026-12-10）
+
+> 本刀**代码未落 dev**（被 CI 否）。下面记录的是**结果与负结论**，不是已落地的修口。
+> 证据：GitHub PR **#40** / run **`48376143310`**（`feature/pd-errframe-b730` → dev）。dev 全程 `57fc1fbb` 未动。
+
+### 一、这一刀做了什么
+按 b729 §六「主：跳前验死帧」实做**纯 RTL** 守卫（`vb6rtl.c`，+62/−2）：
+- helper `vb6_b730_landing_dead()`：`longjmp` 前跑**不新增 SEH** 的死帧判据——x86 = `saved esp` 不可读 / `[esp]!=saved eip` / `esp<当前`；x64 = b723 存活律 `rsp_delta<0`。
+- 两处 raise 出口（`vb6_ErrRaise` / `vb6_RaiseError`）：确死 ⇒ 把 `vb6_error_jmp_ptr / vb6_error_jmp_set / vb6_err_jmp_active` 清零、不跳，落到 `resume_next` / 未处理路径；活 / 判不准 ⇒ 照旧 `longjmp`。
+- 本机只有 **VS2019**（编不了 RTL 用的 `_Generic`），故**靠 CI 验**：开 PR #40 走 `pull_request→dev`（22/23 作业），**不碰 dev**。
+
+### 二、本机验到的（绿）
+5 道纯源码门 PASS：`check_onerror_goto_zero`、`check_com_server_error_frame`、`check_float_to_int_round`（含 S18/S19/S30/S47/S51）、`check_quit_pump_invariant`、`check_com_latebind_guard`。改动保持缩进、不引入列 0 `}`，函数体正则捕获不受影响。**⇒ 但源码门只保证字面结构，不保证行为**——这正是本机验不了、必须靠 CI 的那一层。
+
+### 三、CI 结果：failure，**13 个错误路径矩阵红**
+`run 48376143310 = completed/failure`：**10 success / 13 fail**。
+- 过：`Build C3.exe`（VS2022 编过 RTL）、`Emit manifest (shape oracle)`（确证**纯 RTL ⇒ 不改发码形状 ⇒ 免登记**）、`Baseline (M1)`、`Tests (smoke)`。
+- 红：vbp #1..#12 子集 + bas #1/#2，**全是 x86 的 `On Error` / raise 夹具**；点名 `b138_handler_landing_x86 ... FAIL`，vbp#5 `Results: PASS=92 FAIL=11 SKIP=3`。
+
+### 四、根因（关键负结论）
+把 b728 现场读到的 `[target_esp]==target_eip` **返回槽自洽**当成**硬门**用错了场景：在**普通活 handler** 上，`[saved esp]`（= setjmp 那一刻调用方的返回地址槽）与 `saved eip`（= setjmp 的续点）**本就不相等**——b728 那次相等/不等只是 PD 那一枚特定死帧的偶然。于是守卫**把活落点误判成死**，清零全局落点 ⇒ 已被 `On Error` 接住的错误被踢进未处理路径 ⇒ 成片输出错位。
+**⇒ 热路径里「运行时窥 `jmp_buf` 字节猜死活」是错的杠杆**：它分不清活 / 死。`rsp_delta<0` 单独看勉强可用，但 `x86 [esp]!=eip` 这条足以把大量活 handler 误杀。
+
+### 五、定调与挂账
+- **正解 = 结构法（b729 §六「次」）**：装帧时把**台账深度戳**随 `vb6_error_jmp_ptr` 一起存（经 `vb6_SaveErrState/Restore` 进出），raise/skip 时按记录深度 **`pop-to-depth`**——用编译器**已知的事实**，不做运行时启发。代价：改 `cgen_jumps.cpp:138/162` 装帧点 + `vb6_SaveErrState/Restore` ⇒ **可能触发形状门需登记** ⇒ 另立刀 **b731**（同样走 feature 分支 + CI + PD 冒烟）。
+- **真·PD 健壮性另一硬伤未解**：两处 raise 末尾对未接住错误的 `ExitProcess`（b727 §七 记）——对 PD 消息循环是「报错即杀进程」，与死帧无关，独立刀处理（改成可恢复的未处理错误返回 / 让上层消息循环接住）。
+- **本刀**：dev 上 PD 该触发器已不崩，b730 守卫**未落 dev、被否**；仅以此节固化结论 + PR/run 为证。`feature/pd-errframe-b730` 分支与 PR #40 保留为**负结果记录**。
+
+---
+
+## 第三十刀 b731：结构法落地 —— 落点带**台账深度戳** + `pop-to-depth` + **台账自愈**（死格不再留死落点）；对真 RTL 的对照探针把「崩 / 不崩」跑成 A/B（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `fd4ded9e`，带**独占一行** `[bless-emit]`；形状门读到 `bless-emit=True` 但**没有**回推登记 —— 原因见 §六）。
+> 证据：GA dev push run `48390818790`（23/23 全绿）；PD 冒烟 run `48391297980`（分支 `probe/pd-smoke-b731`，tip `d9265648`）。
+
+### 一、这一刀接的是 b730 §五 的定调
+b730 把「运行时窥 `jmp_buf` 字节猜死活」做成代码后被 CI **否掉**（活 handler 常态 `[esp]!=eip` ⇒ 守卫误杀 ⇒ 13 个 x86 `On Error` 夹具红，run `48376143310` / PR #40）。b730 §五 定调：**正解 = 结构法**（b729 §六「次」）——装帧时把**当刻台账深度**随 `vb6_error_jmp_ptr` 一起存，raise/skip 时按记录深度 **`pop-to-depth`**，用**编译器/运行期已知的事实**做判据，不做运行时启发。
+
+本刀把定调的那一半落进代码，**并外加一条 b729/b730 都没做的行为修复：台账自愈**（§三）。
+
+### 二、落点深度戳 + `pop-to-depth`（定调的那一半）
+- **新全局** `vb6_error_jmp_depth`（`src/rtl/core/vb6rtl/vb6rtl.c:927`）：装落点那一刻的**台账深度**，与 `vb6_error_jmp_ptr` **平行**进出（Save / Restore / GoToZero 一起存一起还原 ⇒ 深度戳与落点**始终成对**，不会指到别的落点那一层）。`-1` = 未知 ⇒ 弹栈退回 b725 的值匹配兜底。
+- **`vb6_err_landing_stamp()`**（`vb6rtl.c:1066`）：装帧点写完 `vb6_error_jmp_ptr` 之后**必须**跟这一发（`vb6_error_jmp_depth = vb6_err_stack_top`）。
+- **六处装帧点全部打戳**（漏一处 ⇒ 那枚落点的深度戳是旧的 ⇒ 弹栈弹错层）：发码两处（`src/backend/stmt/cgen_jumps.cpp` 的 `On Error GoTo label` / `On Error Resume Next`）+ RTL 一处（`vb6_RunVbProtected`）+ comserver 三处（`src/rtl/core/vb6comserver/vb6comserver_obj.c` 的 `&termJmp` / `&srvJmp` / `&srvJmpC`）。
+  新增静态门 `scripts/check_errframe_landing_ledger.ps1` 用「**`vb6_error_jmp_ptr = &` 的出现次数 == `vb6_err_landing_stamp();` 的出现次数**」把这一条**钉死**（比逐处点名字更抗改写），并接进 `tests/run_tests.ps1`。
+- **弹栈改成 `pop-to-depth`**（`vb6_err_drop_skipped_frame`）：按深度戳弹到那一层 ⇒ 留在台顶上的是**落点主人自己那一格** ⇒ 它退出时弹的就是自己那格（b725「值匹配连续段」那种巧合不再是主路）。
+
+### 三、台账自愈（真正的行为修复）
+b729 §三 记的病根是：**死格留在台账里** ⇒ 位置弹栈弹**别人的**那一格 ⇒ 全局落点被还原成**一枚死落点** ⇒ 之后任何一次报错都 longjmp 进死帧 ⇒ 抛致命异常（`0xC0000029` / `0xC0000028` / `STATUS_LONGJUMP`，PD 里被内核包成 `0xC000041D`）。
+
+**自愈判据**（`vb6_err_heal_dead_cells(ULONG_PTR cur_sp)`，`vb6rtl.c:1094`）：**只用台账自己记下的事实，不窥 `jmp_buf` 的字节**（这正是 b730 栽过的地方）：
+- 每一格记着**压它那一刻的栈指针** `fr->sp`（= `_AddressOfReturnAddress()`，落在压它那个过程自己的帧里）；
+- 栈向下长 ⇒ **活着的祖先帧**的 `fr->sp` 一定**高于**当前点；反过来 `fr->sp` 低于当前点 ⇒ 那一格的主人比当前点**更深** ⇒ 它的主人早已返回 / 被 native 展开越过 ⇒ 那一格是**死格**（它的 `vb6_RestoreErrState` 永远不会再跑）；
+- 口径：返回地址是压在调用点 SP 之下的 ⇒ 调用点 SP = `fr->sp + sizeof(void*)` ⇒ 判据写成 **`fr->sp + (ULONG_PTR)sizeof(void*) >= cur_sp`**；
+- `cur_sp` **必须由调用者算好传进来**（`cur_sp = _AddressOfReturnAddress() + sizeof(void*)`）：RTL 自己的帧比当前点更深，拿它当基准会把「同深度」的死格**漏判**（第一版就是这么错的，被探针两档都崩暴露出来）；
+- 弹死格时**连同它存的那份全局状态一起还原**（落点 / 深度戳 / Resume Next / in_handler / active）⇒ 相当于撤销那个死过程留下的影响。
+
+**五处调用**：`vb6_SaveErrState`（压之前）、`vb6_RestoreErrState`（弹之前）、`vb6_ErrGoToZero`（抄调用方那一格之前）、`vb6_ErrRaise`、`vb6_RaiseError`（两个 raise 出口，跳之前）。自愈会改写全局状态 ⇒ **落点条件要重新问一遍**（自愈后可能已没有落点 ⇒ 走未处理路径）。
+
+**为什么安全**：本判据**只弹「比当前点更深」的格** —— 活着的祖先帧（含当前点自己那一格）一律满足 `fr->sp + sizeof(void*) >= cur_sp` ⇒ **一格活格都不会被误杀**；判不准的一律**留在台账里**（宁可漏弹，不可误杀）。
+
+**已知边界（务必读）**：**死格与当前点同深度时判不出**（等号按活格算，避免误杀）⇒ **漏弹而非误杀**。探针那次正是「死帧主人与报错点同层」的场景 —— 第一版基准（拿 RTL 自己的帧当基准）完全漏判，修正版（`cur_sp` 由调用者算）才判得出。
+
+### 四、对真 RTL 的对照探针：A/B 读数（`.temp/b731/`，不入库）
+探针**直接调用真 RTL**（`vb6_SaveErrState` / `vb6_err_landing_stamp` / `vb6_ErrRaise`），只把「宿主越过这一帧返回」这一步用 C 复刻出来（VB 夹具复刻不了它：那个宿主展开在 VB 侧没有对应形状，而这正是 PD 那一崩的现场形状）。
+真 RTL 源码取法：`C3.exe --keep-for-debug` 跑一次夹具 ⇒ 从驱动解包出来的 `%TEMP%\C3C\<会话>\rtl` 取那 **138 份**源码；旧档 = 同一份 RTL，但把三份改动文件换回 dev 版（`vb6rtl.c` / `vb6rtl_array.h` / `vb6comserver_obj.c` —— 少换一份就链不过，旧档只换 `vb6rtl.c` 会 LNK2019 `_vb6_err_landing_stamp`）。
+
+| 档 | 台账 / 诊断读数 | 进程怎么死 |
+|---|---|---|
+| **旧档**（改前 RTL） | `landing_from_entry id=-1 (not in the error stack)` ⇒ 落点**已不在错误栈里** ⇒ 死落点 | longjmp 进死帧 ⇒ CRT 抛 `0xC0000029` ⇒ **退出码 0xC0000029** |
+| **新档**（b731 RTL） | `heal id=1 … global_before=005BF984 global_after=00000000` ⇒ 死格被弹、落点还原成**空** | 走未处理错误路径 ⇒ `Unhandled error 5` ⇒ **退出码 5**（干净死法） |
+
+`0xC0000029` 与 b729 §四 独立探针读到的码**同族**（那里是 `0xC0000029`/`0xC0000028`；PD 里一律被内核包成未处理 `0xC000041D`）。
+
+**探针自身踩过的坑（留给下一刀）**：第一版探针在报错前用 `memset` 把那块死 `jmp_buf` 踩成 `0xAB`，结果两档都崩在 `0xC0000005`（执行到 `0xABABABAB`）——**探针自伤，与 RTL 无关**：`sizeof(jmp_buf)=64`，那块内存正好压在 `call memset` 自己那个**返回地址槽**上（崩时 `ESP = dest + 64`），memset 把自己将要 `ret` 回去的地址写成了 `0xABABABAB`。
+**不需要手动踩烂那块栈**：MSVC 的 `longjmp` 本来就会判定「目标帧已失效」⇒ 抛 `0xC0000029`。⇒ 教训：**探针里任何「写死帧那块栈」的动作，都得先确认目标区间不压着任何活的返回地址槽**。
+
+### 五、本机验到的（绿）
+- **8 道静态门 PASS**：`check_errframe_landing_ledger`（新增）、`check_onerror_goto_zero`、`check_com_server_error_frame`、`check_quit_pump_invariant`、`check_com_latebind_guard`、`check_rtl_embedded`、`check_manifest_coverage`、`check_float_to_int_round`。
+- 新门**负控**：在 src 副本里删掉发码那处打戳 ⇒ 哨兵红（`cgen_jumps.cpp has 0 landing stamps for 2 install sites`）⇒ 判据有判别力。
+- b728 的四个合成夹具（`fixture` / `fixture_host438` / `fixture_lateonerror` / `fixture_deep`，x86）build rc=0，读数 `B728-TIMER-FIRED=True` / `B728-HANDLED=438=True` 与 b731 之前**逐字一致** ⇒ 无回归；台账里能看到 b731 的 `drop`（按深度弹栈）接 `pop`（弹回自己那格、落点归零）成对出现。
+- 新门在 **PS 5.1**（`tests/run_tests.ps1` 的调用方式）下也跑通（脚本带 UTF-8 BOM）；改 `tests/run_tests.ps1` 走**字节级**插入（该文件是混合行尾，编辑工具会整篇归一化）。
+
+### 六、GA 读数
+- **dev push**：run **`48390818790`** = **success，23/23 作业全绿**（Build C3.exe / Baseline (M1) / Emit manifest (shape oracle) / Tests vbp #1..#12 / bas #1..#2 / compile #1..#2 / syntax / asm / gui / smoke）。
+- **形状门 —— 这一格要说清楚，别写成「形状没变」**：
+  - 本刀提交带**独占一行** `[bless-emit]` ⇒ 门读到 `bless-emit=True` ⇒ 门自己动手登记；登记结果是 **改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418** ⇒ **期望清单一个字节没变** ⇒ 「bless: 期望清单没有变化，不推送」⇒ **没有回推登记提交 ⇒ dev 仍是 `fd4ded9e`（三方同点）**。
+  - **但 b731 确实改了发码**：每一处 `On Error` 装帧点多发一行 `vb6_err_landing_stamp();` ⇒ 语料里 **418 / 1334** 份输入的 `sha256` 变了（例 `tests/b182_intformal.bas`：`sha256=ba7428bf… bytes=9208` → `sha256=fb59a2c8… bytes=9598`）。
+  - **门为什么看不见**：形状门判的是数据行的 **`ascii256 + rc`**（`scripts/compare_emit_manifest.ps1` 的 `SemOf`），而 `ascii256` **只哈希纯 ASCII 行**（账 #267：中文注记的字节随「编 C3.exe 的那台工具链」变 —— 14.29 按 GBK、14.52 按 UTF-8）⇒ b731 新加的那行带中文注记（`/* b731: 落点台账深度戳 */`）⇒ **整行被排除在 `ascii256` 之外** ⇒ **0 份**输入的 `ascii256` 变了 ⇒ 门判「形状没变」按它自己的口径是**事实**。
+  - **实证（本机复算 + CI 发布件）**：用 b731 的新二进制复算 `tests/b182_intformal.bas` 的发码 ⇒ `ascii256=adbd2b7a…`（与 dev 上清单那一行**逐字相同**）、`sha256=fb59a2c8… bytes=9598`（与 CI 这次发布到 `ci/emit-manifest` 分支的那份**逐字相同**）⇒ 新旧二进制的差别坐实。
+  - **记账**：dev 上期望清单的 `sha256` 列对这 418 份**已陈旧**（登记按「语义相同 ⇒ 保留旧行」的既有口径不动它们）；本次跑出来的新清单在 `ci/emit-manifest` 分支（commit `2d01b2af`）。
+  - **给下一刀的口径**：若要让形状门**看得见**这一刀，就得把那一行写成**纯 ASCII**（去掉中文注记）⇒ 门会红 ⇒ 需要登记。**本刀没有这么做**（本仓发码行带中文注记是常态，同函数内 `cgen_jumps.cpp:97/107/158/200` 同款），口径照 b730 先例「门说没变 ⇒ 免登记」；但**「发码确实变了」这件事必须写进账**。
+- **PD 冒烟**：run **`48391297980`** = success（分支 `probe/pd-smoke-b731`，tip `d9265648`，**不带**登记记号）：
+  - `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0`；`VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`；首启主题对话框被应答（`DIALOG_ANSWERED=True`，`DIALOG_STILL_VISIBLE=False`）；**产物里无 `c3_crash.txt`**；`KILLED=taskkill /T /F`（探针在 120s 末自己收尾）。
+  - **与基线逐字一致**：b727 之后的 `fff73e11` 冒烟（run `48294423675`）同样是 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0` ⇒ **本刀没把 PD 从「活着」打回「崩」，窗口数/对话框数也没变**。
+
+### 七、口径（别过度宣称）
+- 本刀证明的是：**「raise 时全局落点悬垂」这一类**从「longjmp 进死帧 ⇒ 抛致命异常」变成「自愈后走干净的未处理错误路径」。**不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- **PD 那一跑并没有走到死帧那条路**：PD 本来就没崩（b727 已摘掉那个触发器）⇒ 这一跑只证明「**无回归**」，**不证明**「本刀治好了 PD 那一崩」。治没治，看的是 §四 的对照探针。
+- 探针是**单跑对照（样本量 1）**、**合成**死帧场景，不是在 PD 现场复现的那一枚。
+- 「`0xC0000029` / `0xC000041D` 这一崩不再复现」只在**本刀覆盖的那条路径**上成立。
+- **形状门那条**：门判「形状没变」是**按它自己的口径**（`ascii256 + rc`）的实话；**但发码字节确实变了 418 份**（§六）。这两句都要写，别只写一句。
+
+### 八、挂账（沿袭 + 新增）
+- **PD 那一崩的机制**：仍未宣称（b729 §七 对账口径：死帧机制是在 probe 老基上读到的；PD 现场那次落点是活祖先帧且 EBP 链完整）。
+- **两处 raise 末尾的 `ExitProcess`**（b727 §七 记）：对 PD 消息循环是「报错即杀进程」，与死帧无关，**独立刀**处理。
+- **宿主模型**仍缺 `scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`。
+- **x86 SEH 链读数**仍欠。
+- **同深度死格判不出**（§三 边界）：若 PD 现场那一枚死格与报错点**同深度**，本刀判据会漏判 ⇒ 下一刀需要别的手段（例如把「装帧时的 SP」做成可比较的相对量，或让弹栈按深度戳**兜底重置**全局落点）。
+
+---
+
+## 第三十一刀 b732：未处理错误**交回宿主**（消息泵接住）—— 两处 raise 末尾不再打死宿主进程；纯 RTL，零发码改动（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `272caf5d`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §七）。
+> 证据：GA dev push run `48402207334`；PD 冒烟 run `48402353758`（分支 `probe/pd-smoke-b732`，tip `ad22613c`，**不带**登记记号）。
+
+### 一、这一刀接的是哪一条挂账
+b727 §七 / b729 §六 / b730 §五 / b731 §八 **四处点名的是同一条**：两个 raise 尾巴在「没人接住」时直接 `ExitProcess(errNum)` / `exit(errNum)` ⇒ **报错即杀进程**。
+
+它与死帧机制**无关**（死格那条 b731 已单独治了）：只要宿主模型有一枚缺口 —— 例如晚绑定读到一个不认识的成员 ⇒ 438 —— 整个应用就被带走。对 PD 这种大工程，等于「一处宿主缺口 = 应用不可用」。
+
+b730 §五 给的候选修法原文：「**改成可恢复的未处理错误返回 / 让上层消息循环接住**」。本刀按这句落地：**落点装在消息泵那一层**，由宿主接住。
+
+### 二、口径（先说清楚：默认这一条**偏离** VB6）
+- **默认（宿主模型口径）**：未处理错误 ⇒ **先把消息报完**（stderr / 回溯 / VB6 风格对话框，口径照旧）⇒ **交回宿主** ⇒ 宿主接住 ⇒ **应用继续活**。
+- **VB6 口径**（真 VB6 的编译产物）：未处理错误 ⇒ 弹完对话框 ⇒ **应用结束**。
+- ⇒ 默认这一条**偏离** VB6。理由：C3 的宿主没有 IDE 那种「断下来看」的东西；一枚运行时错误就把整个应用带走，对 PD 这种大工程不划算。
+- **opt-out**：`C3_HOST_ERR_VB6=1` ⇒ 报完即结束进程（退出码 = 错误号），完全回到 VB6 口径。
+- **宿主没装落点时**（控制台程序 / 宿主没跑消息泵 / 泵启动之前就报错）⇒ **照旧** `ExitProcess` / `exit`，**口径一个字不变** ⇒ 存量判据（`pberr` / `b188_terminate_error_frame` 那一族「未处理错误 ⇒ 退出码 = 号」）逐字不变。
+
+### 三、机制（三件东西）
+1. **落点台账**（`src/rtl/core/vb6rtl/vb6rtl.c`）：`vb6_host_err_stack[8]`，每格记 `jmp_buf` + **线程 id** + **装落点那一刻的 VB 错误台账深度**。
+   - **线程归属**：别的线程报错时**不许**跳进本线程的栈帧（MSVC 的 `longjmp` 跨线程是未定义行为）⇒ 装的时候记 tid，跳之前比对。
+   - **台账深度**：接住之后要把 VB 错误台账**回退**到装落点那一层 —— 被 longjmp 跨过去的那些 `On Error` 帧的主人已经不在了，留着它们下一次报错就会 longjmp 进死帧（与 b731 那条死格链同一条病根）。
+2. **两个 raise 尾巴**（`vb6_ErrRaise` / `vb6_RaiseError`）：**先把消息报完** ⇒ 再问台账：有落点 ⇒ `longjmp` 回宿主；没有 ⇒ 照旧 `ExitProcess` / `exit`。
+   - `vb6_RaiseError` 的**栈回溯**留在尾巴里、**在跳之前**取（回溯必须在抛出点取；回到泵上再取就只剩泵的帧了）。
+3. **宿主模型装落点**（`src/rtl/core/vb6forms/vb6forms.c`）：**主泵**（`vb6_MessageLoop`）与**模态泵**（`vb6_ShowForm`）各装一枚。
+   - 落点必须**在泵自己的帧里** `setjmp`：辅助函数里 setjmp 再返回是不成的（那一帧早被后续调用踩掉了，longjmp 回去读到的是垃圾）。
+   - 跨 longjmp 存活的局部量一律 `volatile`（C 标准 7.13.2.1）：`hostLanding` / `modalLanding` / `seenVisible721` / `msgCount` / `oleFired44`。
+
+### 四、长跳转会留下脏状态 —— 实测踩到的那一处（这一节值得单独读）
+第一版实现里，宿主接住之后**应用活着但什么都不发生**：泵在空转，Timer 再也不响（stdout 停在 `B732-MAIN-RAISE`，30 秒超时被杀）。
+
+根因：RTL 的 Timer 有**防重入守卫** `g_timerTable[i].inCallback`（`vb6_DispatchTimer`：置 1 → 调回调 → **复位 0**），而**复位那一行被 longjmp 跨过去了** ⇒ 之后每一拍都被当成「上一拍还没返回」丢弃。
+
+⇒ 宿主接住之后必须把这类收尾状态**擦干净**（`vb6_ResetDispatchGuards()`，三个接住点各擦一次）。
+
+**审计口径**：全 RTL 只有这一处防重入守卫（`grep inCallback` 只有 Timer 这一族）；事件处理器自身的 `On Error` 帧由 §三 的台账回退负责。**这一条也钉进新静态门（R8）** —— 漏了它，症状是「进程活着但什么都不发生」，极难定位。
+
+### 五、本机取证（三档对照；`.temp/b732/`，不入库）
+夹具 `tests/b732_host_err/`：主窗体的 Timer 抛一枚 `Err.Raise 5`（过程里没有 `On Error` ⇒ 没人接住），模态窗体再抛一枚 —— 两枚都必须**被宿主接住**。
+
+| 档 | 进程 | stdout | 退出码 |
+|---|---|---|---|
+| **旧档**（dev 的 RTL） | **死** | 只有 `B732-A=start` / `B732-MAIN-RAISE` | 5 |
+| **新档**（默认） | **活** | 七格逐格命中（`…SURVIVED` / `…AFTER-MODAL` / `DONE`） | 0 |
+| **新档 + `C3_HOST_ERR_VB6=1`** | 死（**VB6 口径**） | 只有前两格 | 5 |
+
+trace 读数（`C3_ERR_TRACE=1`）：`host_landing begin top=0` → `host_landing jump top=1` → `pump caught err=5` → `pump loop continue`；模态那一枚是 `top=2`（模态泵压在主泵之上）⇒ **两层各接各的** ✓。x64 与 x86 两架构读数一致。
+
+**踩过的另一个坑（写进账，免得下一刀重踩）**：仓里常见的开关判据 `GetEnvironmentVariableA(name, NULL, 0) > 0` 问的是「缓冲区要多大」，对**存在但为空**的变量返回 1 ⇒ **空串会被判成「已设」**。本机第一跑就是这样把口径**静默切回**了 VB6（进程照旧死、退出码 5，看着像「实现没生效」）。⇒ 本刀的开关改成**取值**判：空串 = 关，显式 `0` = 关，其余 = 开。
+
+### 六、静态门
+- **新门** `scripts/check_host_err_landing.ps1`（R1..R9，带 `-Root` 负控口径）：落点台账本体 / 五个入口的头声明 / **线程归属**（装记、跳比）/ **两个尾巴都在结束进程之前交回宿主**（逐个函数体取相对位置）/ **跳之前回退台账** / **主泵与模态泵都装落点** / **跨 longjmp 的局部量必须 volatile** / **被跨过去的收尾状态必须擦**（含整行形状）/ **开关判据不许用 size-query 那条写法**。
+- **负控 5 个**（在副本树上逐个改坏，哨兵逐个红）：① 尾巴不再交回宿主（R4 红）② 跳之前不回退台账（R5 红）③ 不擦 Timer 防重入守卫（R8 红 —— 第一版判据被 `vb6_DispatchTimer` 里同名的 `inCallback = 0;` 顶住，已收紧成整行形状）④ 开关用 size-query 那条写法（R9 红）⑤ 跨 longjmp 的局部量丢了 `volatile`（R7 红）；全部还原后正控绿。
+- **既有门 8 道全绿**：`check_errframe_landing_ledger`、`check_onerror_goto_zero`、`check_com_server_error_frame`、`check_quit_pump_invariant`、`check_com_latebind_guard`、`check_rtl_embedded`、`check_float_to_int_round` + `check_manifest_coverage`（登记两行后转绿，见 §七）；另 `check_static_sentinel_registration`（新门已登记）与 `check_vbp_fixture_census`（新夹具已入册）也绿。
+- 新门在 **PS 5.1** 下同样跑通（脚本带 UTF-8 BOM）；`tests/run_tests.ps1` 是混合行尾 ⇒ 仍走**字节级**插入。
+
+### 七、GA 读数
+- **dev push**：run **`48402207334`** = **23/23 全绿**（Build C3.exe / Emit manifest / Baseline (M1) / Tests(compile×2 / bas×2 / vbp×12 / asm / syntax / smoke / gui) 全部 `success`）。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1451 inputs=1336 rc!=0=88`；自动登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀是**纯 RTL** 改动 ⇒ 零发码改动，这是预期结果）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **dev 仍停在 `272caf5d`**（origin / github / local 三方同点，无需等回推再推文档）。
+  - 顺带把 §七 的那个**形状门口径待确认**结掉：本机登记的两行（`tests/b732_host_err/b732.vbp` / `ModB732.bas`）在 CI 的 14.51 工具链下**「新增 0」** ⇒ 本机 14.29 算出的 sha256 与 CI 逐字一致，**不是**「仅编码差」那一路。
+- **PD 冒烟**：run **`48402353758`**（分支 `probe/pd-smoke-b732`，tip `ad22613c`，**不带**登记记号）= **success**；读数 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0`，另有 `DIALOG_ANSWERED=True / DIALOG_CHILDREN=12 / PD_BUTTONS=2 / KILLED=taskkill /T /F`。
+  - 与 b731 基线（run `48391297980`）两份 `pd_smoke.meta` **逐行 diff**：除 `SMOKE_PID` 与 `STDERR_BYTES`（2269161 vs 2269993，trace 噪声字节数）外，只剩两处**时序/句柄抖动** —— 首启 `dialog_UITheme` 出现时刻 **3s（b732）vs 6s（b731）**、`CLICK_OK` 的 `hwnd` 值不同；**窗口数 / 对话框数 / 应答结果逐字一致** ⇒ **基线读数不变**。
+
+### 八、口径（别过度宣称）
+- 本刀证明的是：**「没人接住的运行时错误」不再直接杀死宿主进程** —— 宿主接住之后，应用能继续把剩下的流程走完（本机夹具七格逐格命中、退出码 0）。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- **默认口径偏离 VB6**（§二）：真 VB6 的编译产物在未处理错误后会结束进程；C3 的宿主模型默认让应用继续，`C3_HOST_ERR_VB6=1` 可切回。
+- 落点**只在装了消息泵的宿主里**存在 ⇒ 控制台程序与「泵启动前」的报错**照旧打死进程**（存量判据逐字不变）。
+- 本机取证是**合成**场景（自制的 Timer 夹具），**不是**在 PD 现场复现出来的。
+
+### 九、挂账（沿袭 + 新增）
+- **PD 那一崩的机制**：仍未宣称。
+- **宿主模型**仍缺 `scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`（5 个窗体标准属性）。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **长跳转出事件处理器的脏状态**：本刀审计并只修了 Timer 防重入守卫**一处**；以后**新增**任何「回调结束后复位」型状态（COM 重入计数、画布状态位、…）都必须登记进 §四 的擦除清单 ⇒ 留给下一刀新增状态时自查。
+- **MDI 泵与 COM 服务器泵未装落点**：本刀只装了主泵与模态泵。MDI 泵（`vb6forms_ctrlarr.c` 的 `vb6_MDIMessageLoop`）可以照本刀补一枚；**COM 服务器泵**（`vb6comserver.c`）语义不同（应该把错误交回**客户端**，而不是让服务器继续）⇒ 另立刀。
+
+---
+
+## 第三十二刀 b733：宿主模型补齐 5 个窗体标准属性（**晚绑定**）—— ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth 不再抛 438（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `38f99d5a`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §八）。
+> 证据：GA dev push run `48411708192`；PD 冒烟 run `48411782116`（分支 `probe/pd-smoke-b733`，tip `0f7954e9`，**不带**登记记号）。
+
+### 一、这一刀接的是哪一条挂账
+**b727 §八 亲手挂下的那一条**，b732 §九 原样带过：
+
+> **宿主模型还缺 5 个窗体标准属性**（本刀只补有硬证据的那一个）：`scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth` —— 与 `kFormPseudoRows` 的 formOnly 段逐行对过。**这五个晚绑定读一样会抛 438 ⇒ 同一族的崩随时可能再出现**，清单已备好。
+
+b727 当时补的是 `WindowState` 一枚（PD 那一崩的触发器），顺手写下这 5 枚。**b732 之后 438 不再直接杀死宿主进程**（交回宿主让应用继续，见 b732 §二），但**功能仍然缺** —— 读到的是 438 而不是那个数。本刀把**功能本身**补上。
+
+硬证据不是推的：b728 探针在 **PD 现场**读到 `[C3_HOST_438 #1] site=GetProp name="ScaleLeft" obj=… isWin=1 cls=VB6_Form_Form2`。
+
+**顺带撤掉 b732 §九 的一条挂账**：那条写「MDI 泵与 COM 服务器泵未装落点 …… MDI 泵（`vb6forms_ctrlarr.c` 的 `vb6_MDIMessageLoop`）可以照本刀补一枚」。本刀动手前先查了两件事：**①** `vb6_MDIMessageLoop` 全仓**无人调用** —— `git grep` 只命中它的声明（`vb6forms_mdi.h:52`）与定义（`vb6forms_ctrlarr.c:669`）两处；**②** 发码的**入口发射**（`cgen_base_generate_entry.inc`）只有 `int ret = vb6_MessageLoop();`（3 处）与 `if (vb6_AnyThreadWindowVisible()) vb6_MessageLoop();`（2 处），**没有任何一处**发射 `vb6_MDIMessageLoop` —— MDI 的特殊性只体现在 `hMDIClient`（传给 `vb6_form_show_*`）与 `ActiveForm` 那一族上 ⇒ **MDI 工程走的确实是主泵**。⇒ 给那个函数补落点是**补在一个死函数上**，零实际价值。⇒ **该条撤销**（本刀不补 MDI 泵）。
+
+### 二、这一刀之前，那 5 枚**本来就在** —— 缺的只是宿主模型那一层
+| 层 | 状态 |
+|---|---|
+| RTL 实现 | **全都在**：`vb6_GetScaleLeft` / `vb6_GetScaleTop`（`vb6forms_widget.c`）、`vb6_Get/SetCurrentX/Y`（`vb6forms_widget_prop.c`，按 HWND 存 `VB6_CurrentX/Y`）、`vb6_Form_DrawGet/SetWidth`（`vb6forms_draw.c`） |
+| 发码侧 | **早就在**：`src/common/form_pseudo.hpp` 的 `kFormPseudoRows` 那 5 行（formOnly 段）⇒ **强类型**的读（`Me.ScaleLeft`）一直答得对 |
+| **宿主模型三门** | **一个都没有** ⇒ 晚绑定读落到末尾 `vb6_ho_report438` ⇒ 抛 VB6 原生 438 |
+
+实测（改前）：三门全文 grep 这 5 个名字 = **0 处**（`uc_hostmodel_getprop.inc` / `uc_hostmodel_setprop.inc` / `uc_hostmodel_call.inc`）。
+
+⇒ 这一刀**不是**「补实现」，是**把已有的实现接到晚绑定那一路上**（与 b727 的 `WindowState` 同一形状）。
+
+### 三、改法（三门各接 + 一枚新助手）
+1. **读侧 getprop 门**（`site=GetProp` 那一门）：5 臂。
+2. **读侧 call 门**（`As Object` 接收者走的那一门）：5 臂（零参 + `IsWindow` 形状，照 b727 `WindowState` 那一臂）。
+3. **写侧 setprop 门**：3 臂（`CurrentX` / `CurrentY` / `DrawWidth`）。以前宿主模型的写侧不认这些名字 ⇒ 晚绑定写**静默被忽略**（写侧的未知属性本来就不报 438）⇒ 笔位 / 线宽压根没落下去。
+4. **新助手** `vb6_ho_setVariantSingle`（VT_R4，见 §四）+ 声明（`vb6forms_uc_internal.h`）+ 定义（`uc_hostmodel.c`）。
+5. `uc_hostmodel.c` 补 `#include "vb6forms_draw.h"` —— `vb6_Form_DrawGet/SetWidth` 的声明在那儿（不放 ⇒ C2065）。
+
+**口径一（权威）**：读侧用的**读函数**与发码侧 `kFormPseudoRows` 那 5 行的 `readFn` **逐字一致** ⇒ 宿主模型不另摆一套实现（仓里「一个事实一个答复」的纪律）。新门把这一层钉死：门里**从表里解析** `readFn`，不抄第二份。
+
+**口径二（只读边界）**：`ScaleLeft` / `ScaleTop` **写侧刻意不接** —— 见 §五。
+
+### 四、型别：为什么 `CurrentX` / `CurrentY` 必须答 **Single**
+- 强类型那一路 `vb6_GetCurrentX` 的 RTL 出口是 **`float`** ⇒ 强类型侧是 **Single**。
+- 晚绑定若答 Long ⇒ **同一个事实两个答复**（`TypeName` 答 `"Long"` vs `"Single"`，字符串拼接也不同）。
+- 宿主模型原本的档位助手只有 Long / Bool / LongPtr / BSTR / Double / Object / Empty —— **没有 Single 档** ⇒ 本刀补一枚 `vb6_ho_setVariantSingle`（`vt = vb6_vtSingle`，即 VT_R4）。
+- **不是照抄 `ScaleWidth` 的 Long**：`ScaleWidth` / `ScaleHeight` 在宿主模型里答 Long，是因为它们的 RTL 出口**本来就是 int32_t**。本刀按**各自 RTL 出口的类型**分档：三个 int32_t 出口答 Long，两个 float 出口答 Single。
+- 这枚助手本身也钉进门（声明 / 定义 / 型别档三头）。
+
+### 五、只读属性：`ScaleLeft` / `ScaleTop` 写侧**刻意不接**
+- **（b735 订正）** 原文写的是「VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改）」—— **这一句不成立**：VB6 里 `ScaleLeft` / `ScaleTop` 是 **read/write Single**（可只改一个数；`Scale` 方法只是「一次性把四个数都设上」的便捷写法）。（**证据等级（b735 收口时升级）**：**一手** —— 本机真 VB6 **6.00.9782** 编译探针实测：`Me.ScaleLeft = 123` / `Me.ScaleTop = 456` **编译期通过、运行期 `Err.Number=0`（无拒绝）**，读回 `ScaleLeft=123` / `ScaleTop=456`、**另外两枚纹丝不动** ⇒ 确认 read/write Single ⇒ 底稿见 `ai/VB6_SCALE_PROBE.md`）
+- **本仓不接写侧的真实理由**（b735 补；b735 收口时订正措辞）：RTL 对这四枚**只有读出口** —— 唯一那个写入口是 `Scale` 方法（`vb6_Form_Scale` → `vb6_SetUserScale`，**一次性把四个数一起设**）⇒ 没有「只改一个数」的 setter；发码侧写侧表里**也没有**这四枚 ⇒ **强类型那一路也写不了** ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路 ⇒ **两路同形**（都写不了），**不是**「晚绑定漏了写侧」。
+- **（b735 收口订正）** 原文那句「坐标系是**四个数一整套**」**只对 `Scale` 方法成立**，**对属性本身不成立**：真 VB6 实测四枚**互相独立** —— 写 `ScaleLeft` 只动 `ScaleLeft`，`ScaleTop` / `ScaleWidth` / `ScaleHeight` **不动** ⇒ 本仓写不了它们的理由是**「只有读出口」**，**不是**「它们必须一整套设」。
+- RTL 侧也确实**没有** setter ⇒ 写侧不摆一个假的 setter。
+- 账 #305 记过这个区别：**「没接」与「接错」症状不同** —— 接错会伪造出一个能读回来的数，那是更难查的一类坏法。
+- ⇒ 门 R4 钉死：写侧出现 `ScaleLeft` / `ScaleTop` ⇒ 判红。
+
+### 六、本机取证（A/B + 五个形状；`.temp/b733/`，不入库）
+夹具 `tests/b733_form_props/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleLeft` / `ScaleTop` 的真值是 **10 / 20**（不是「恒 0」那种测不出差别的读数）；强类型那一路的读数作对照；写侧三枚写完立刻读回。
+
+| 档 | 退出码 | stdout | stderr |
+|---|---|---|---|
+| **旧档**（改前的 RTL，**x64 档**） | 0 | **26 个 needle 缺 20 个**（只剩 `STRONG-*` 五格 + 五个标记行 `LOCAL-SL` / `PIC-SL` / `GET-SL` / `CALL-SL` / `WRITE-CX` + `DONE`） | `[C3_HOST_438 #1..#4] site=Call name="ScaleLeft"`（**×4**：LOCAL / PIC / GET / CALL 四个形状）+ `[C3_HOST_MEMBER_MISS #1] site=SetProp name="CurrentX"` + `[C3_HOST_438 #5] site=Call name="CurrentX"` |
+| **新档** | 0 | **26 格逐格命中** | 空 |
+
+（**A/B 只跑了 x64 档**；新档另跑了 **x86** 一遍 ⇒ 同样 26/26 全中、退出码 0、stderr 无成员缺失。）
+
+**一条诚实的读数**：实测**四个晚绑定形状全部落 `Call` 站**（窗体模块内的局部变量、`ByVal f As Form`、`ByVal o As Object`、已知类型的 PictureBox，stderr 读数一律 `site=Call`）⇒ **GetProp 那一臂本刀没有运行时证据**，它是**防御性**的一臂（b727 的 `WindowState` 同款：两个门都答，少答一个就换一个写法又 438）。CI 里由静态门钉住它的存在与权威一致性。
+
+> **顺带一条值得记的观察**：b728 那枚探针在**当时的**构建上记的是 `site=GetProp`，而今天同样的形状落 `site=Call` ⇒ **晚绑定成员读的路由在 b728 之后变过**。这恰恰说明 b727 那条「两个门都得答」不是洁癖 —— 路由会变，**两个门都答才不依赖路由**。
+
+**夹具的一个设计决定**：Timer 外面套 `On Error Resume Next` ⇒ 改前那一档**干净退出**而不是挂住等超时 —— 回归测试要**红**，不要**挂**（不兜的话，改前那一档的 438 会被 b732 的宿主落点接住 ⇒ 流程走不到 `Unload` ⇒ 进程永驻 ⇒ CI 上表现为超时而不是失败）。
+
+### 七、静态门
+- **新门** `scripts/check_host_form_props.ps1`（R1..R6，pwsh 与 **PS 5.1** 双跑通）：
+  - **R1** 读侧 getprop 门 5 个名字逐个有臂，且臂里调用的读函数与 `kFormPseudoRows` 那 5 行**逐字一致**；
+  - **R2** 读侧 call 门同样 5 个名字逐个有臂（零参 + `IsWindow`）；
+  - **R3** 写侧 3 枚有臂，写的函数在 RTL 头里真有其人；
+  - **R4** 写侧**不许**出现 `ScaleLeft` / `ScaleTop`；
+  - **R5** 型别：`CurrentX` / `CurrentY` 读侧必须走 Single 档，其余三枚走 Long 档；
+  - **R6** `vb6_ho_setVariantSingle` 有声明、有定义、型别档是 `vb6_vtSingle`，且 `uc_hostmodel.c` 带着 `vb6forms_draw.h`。
+- **负控 8 个**（副本树逐个改坏 ⇒ 哨兵逐个红）：① 读侧删掉一臂 ② call 门删掉一臂 ③ 写侧给只读的 `ScaleLeft` 接一臂 ④ 读侧 `CurrentX` 误用 Long 档 ⑤ call 门把权威函数换成别的 ⑥ 删掉 Single 档助手的定义 ⑦ 删掉 `vb6forms_draw.h` 的 include ⑧ 删掉 Single 档助手的声明；全部还原后正控绿。
+  - **负控里踩到一个真 bug**：第一版门取「臂文本」时多带了 3 行 ⇒ **相邻臂**的权威函数与档位助手被吞进来 ⇒ 「这一臂用错了档」会被邻臂顶住而**假绿**（负控 ④ 没红）⇒ 收紧成「单行臂只取那一行，多行臂连到第一个 `}` 为止」后 ④ 才红。**这一条也说明「负控才钉得住判据」不是空话。**
+- **既有门 11 道全绿**：`check_host_form_props`（新）、`check_form_draw_state`、`check_form_pseudo_table`、`check_scalemode_writers`、`check_uc_scale_units`、`check_host_pseudo_table`、`check_com_latebind_guard`、`check_manifest_coverage`（inputs=1338 / registered=1338，集合相等）、`check_vbp_fixture_census`、`check_static_sentinel_registration`（155 道全登记）、`check_rtl_embedded`（138 份 RCDATA 逐字节一致）。
+- **清单登记**：新夹具两行（`tests/b733_form_props/{b733.vbp,ModB733.bas}`）⇒ 数据行 **1338**（`.vbp=557 .bas=781`）。本刀**纯 RTL ⇒ 零发码改动** ⇒ 存量 1336 行**逐字相同**。
+  - 另核过一件会咬人的事：夹具在本地是 **LF**、CI 检出是 **CRLF** ⇒ 若发码把源码文本原样带进产物，两边的 sha256 就会不同 ⇒ 实测**两版发码产物逐字一致**（LF 版与 CRLF 版的 sha256/ascii256/bytes 全同）⇒ 登记值对得上。
+
+### 八、GA 读数
+- **dev push**：run **`48411708192`** = **23/23 全绿**（Build C3.exe / Emit manifest (shape oracle) / Baseline (M1) / Tests：compile×2、bas×2、vbp×12、asm、syntax、smoke、gui —— 全部 `success`）。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1453 inputs=1338 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀纯 RTL ⇒ 零发码改动；存量 1336 行**逐字相同**，本机登记的新夹具那 2 行与 CI 14.51 算出的**逐字一致** ⇒ 这一格是「新增 0」而不是「仅编码差未动」）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **dev 仍停在 `38f99d5a`**（三方同点 ⇒ 文档提交不必等回推）。
+- **PD 冒烟**：run **`48411782116`**（分支 `probe/pd-smoke-b733`，tip `0f7954e9`，**不带**登记记号）= **success**；读数 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0`，另有 `DIALOG_ANSWERED=True / DIALOG_CHILDREN=12 / PD_BUTTONS=2 / KILLED=taskkill /T /F`。
+  - 与 b732 基线（run `48402353758`）两份 `pd_smoke.meta` **逐行 diff**：除 `SMOKE_PID` 与 `STDERR_BYTES`（2263868 vs 2269161，trace 噪声字节数）外，只剩两处**时序 / 句柄抖动** —— 首启 `dialog_UITheme` 出现时刻 **6s（b733）vs 3s（b732）**、`CLICK_OK` 的 `hwnd` 值不同；**窗口数 / 对话框数 / 应答结果逐字一致** ⇒ **基线读数不变**。
+
+### 九、口径与挂账
+**口径（别过度宣称）**
+- 本刀证明的是：**这 5 个窗体标准属性的晚绑定读（以及 3 个的晚绑定写）不再抛 438**，读数与强类型那一路一致。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- **GetProp 那一臂没有运行时证据**（§六）—— 它是防御性的一臂。
+- 本机取证是**合成**场景（自制的夹具 + 自设的用户坐标系），**不是**在 PD 现场复现出来的；PD 现场那一枚 438 的读数来自 b728 的探针存档。
+
+**挂账（沿袭 + 新增 + 撤销）**
+- **PD 那一崩的机制**：仍未宣称。
+- **宿主模型**仍缺窗体标准属性：~~`scaleleft` / `scaletop` / `currentx` / `currenty` / `drawwidth`~~ ⇒ **本刀补齐** ⇒ 这条**结清**。
+  - 留一条**更小的**：宿主模型**晚绑定**这一层对 `ScaleWidth` / `ScaleHeight` 答的是 Long，而 VB6 里它们是 Single ⇒ 与本刀 §四 同一族的「一个事实两个答复」还剩这一处（**既有**行为，本刀未动）。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **长跳转出事件处理器的脏状态**：沿袭 b732 §九 的自查清单。
+- **MDI 泵未装落点** ⇒ **撤销**（`vb6_MDIMessageLoop` 是死代码，全仓无人调用；见 §一）。
+- **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
+- **新增一条自查**：宿主模型三门每加一枚属性，都要问「发码侧那一路的权威在哪、型别是哪个」⇒ 本刀的 R1 / R5 两条就是它的机械化形式。
+- **新增一条（下一刀的候选）**：**`vb6forms_draw.c` / `vb6forms_draw.h` 不在 `CMakeLists.txt` 的 `C3RTL_EMBEDDED_FILES` 里**。那份清单只做 `OBJECT_DEPENDS`（决定**何时**重嵌 `src/rtl/**`）⇒ **单独改这两个文件不会触发重嵌**。本刀给 `uc_hostmodel.c` 加了 `#include "vb6forms_draw.h"` 这条新的 include 边 ⇒ 以后单独改那个头，嵌进 C3.exe 的会是**旧的一份**。
+  - **本刀本身没问题**：当前内嵌的那份与磁盘**逐字节一致**（`check_rtl_embedded` R1..R3：138 份 RCDATA 全对）。
+  - **失败模式是响的**（头里新增的声明没被带上 ⇒ 用户程序编译报缺声明），不是静默错值 ⇒ 留给下一刀把这两个文件补进那份清单（**只动构建，不动发码**）。
+
+---
+
+## 第三十三刀 b734：宿主模型把 **ScaleWidth / ScaleHeight** 改答 **Single**（值源换成与强类型同一处权威）（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `2f874654`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §八）。
+> 证据：GA dev push run `48420305292`；PD 冒烟 run `48420704628`（分支 `probe/pd-smoke-b734`，tip `1b809308`，**不带**登记记号）。
+
+### 一、这一刀接的是哪一条挂账
+**b733 §九 亲手挂下的那一条更小的**（b733 原话）：
+
+> 宿主模型**晚绑定**这一层对 `ScaleWidth` / `ScaleHeight` 答的是 Long，而 VB6 里它们是 Single ⇒ 与本刀 §四 同一族的「一个事实两个答复」还剩这一处（**既有**行为，本刀未动）。
+
+b733 §九 同时留了一条自查：「宿主模型三门每加一枚属性，都要问『发码侧那一路的权威在哪、型别是哪个』」⇒ 本刀就是按这条自查做的。
+
+### 二、动手前先量了一遍：这一刀比「改个型别」深一层
+本机探针（`.temp/b734/probe/`，x64）实测三件事：
+
+1. **强类型那一路装进 Variant 也是 Long。** `Dim v As Variant: v = Me.ScaleWidth` ⇒ `TypeName(v)` = **"Long"**。
+   原因在发码产物 `.temp/b734/probe_out.c`：`v = vb6_VariantFromValue(vb6_GetScaleWidth(vb6_hwnd_FormT));` —— 装箱口 `vb6_VariantFromValue` 的 `_Generic`（`vb6rtl_variant.h`）按 **C 类型**分派：`int32_t → VT_I4(Long)`、`float → VT_R4(Single)`。
+2. ⇒ **今天两路都是 Long**（强类型 Long / 晚绑定 Long），**彼此一致**；真正的分叉在**本仓 vs VB6**（VB6 是 Single）。
+3. ⇒ **只把宿主模型那一臂改成 Single，会新造一个「强类型 Long / 晚绑定 Single」的分叉** —— 正是这一族要关的那类坏法。
+   ⇒ 本刀必须同时动**出口型别**（`vb6_GetScaleWidth` / `vb6_GetScaleHeight`），让两路**同时**变 Single。
+
+> **顺带订正上一轮定位阶段的一处判断**：那一阶段一度写成「发码侧声明 float ⇒ 强类型已是 Single」—— 那个 `float sw` 其实只是**探针里局部变量自己声明成 `As Single`** 的结果，与**属性的型别**无关（真读法见上）。本节的读数是重新量过的。
+
+### 三、改法（出口型别 + 两门各接 + 删掉旧值源）
+| 文件 | 改动 |
+|---|---|
+| `vb6forms_widget.c` | `vb6_GetScaleWidth` / `vb6_GetScaleHeight` 出口 `int32_t` → **`float`**（**值一字未改**：内部两处截断 `(int32_t)uW` / `(int32_t)vb6_ScalePxToUser(...)` 原样留着，本刀只改**型别身份**） |
+| `vb6forms_prop_form.h` | 两条声明同步改成 `float` |
+| `uc_hostmodel_getprop.inc` | 旧臂（`vb6_ho_clientTwips` **恒按缇**量客户区 + `scaleMode==3` 时再折像素 ⇒ 答 Long）换成 `vb6_GetScaleWidth/Height(obj)` + `vb6_ho_setVariantSingle` |
+| `uc_hostmodel_call.inc` | **补两臂**（零参 + `IsWindow`，与 b733 那 5 枚同款理由）—— 改前这一门**根本没有**这一臂 ⇒ 晚绑定读落末尾 `vb6_ho_report438` ⇒ 抛 VB6 原生 438 |
+| `uc_hostmodel.c` | **删掉**因此失去调用者的旧值源 `vb6_ho_clientTwips`（留着就是死代码，未用的 static 函数还会招告警） |
+| `c3rtl.rc` | 重嵌触点（RTL 以 RCDATA 内嵌 ⇒ 必须重嵌后才编进 C3.exe） |
+
+**纯 RTL ⇒ 零发码改动** ⇒ `emit-manifest.expected.txt` 存量 1338 行**逐字不变**（新登记的只有新夹具那 2 行）。
+
+### 四、型别：为什么必须动**出口**，而不是只改宿主模型那一臂
+- **值源一换**：宿主模型那一臂不再自摆「客户区恒按缇」那套实现，改问与强类型那一路**同一处**权威 ⇒ 挂了用户坐标系（`Me.Scale 10,20,100,100`）之后，两路给**同一个数**（改前那一路答客户区缇、这一路答 90 / 80）。
+- **型别一齐**：出口翻成 `float` 之后，装箱口的 `_Generic` 与宿主模型的档位助手**同时**落在 Single 上。
+
+| 层 | 改前 | 改后 |
+|---|---|---|
+| 强类型（`Me.ScaleWidth` 装进 Variant） | Long | **Single** |
+| 晚绑定（`o.ScaleWidth`，`As Object` 接收者） | **438**（Call 站没有这一臂） | **Single** |
+| VB6 真值 | Single | Single |
+
+- **值**那一面一字未改 ⇒ 本刀只改型别身份，不改读出来的数。
+- 宿主模型那一侧的档位助手 `vb6_ho_setVariantSingle`（VT_R4）是 b733 补的那一枚，本刀直接复用，**不新立第二份**。
+
+### 五、只读属性：`ScaleWidth` / `ScaleHeight` 写侧**刻意不接**
+- **（b735 订正）** 原文写的是「VB6 里这两枚是**运行时只读**属性（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改），RTL 侧也确实**没有** setter」⇒ 前半句**不成立**（VB6 里它们是 **read/write Single**（**证据等级（b735 收口时升级）**：**一手** —— 本机真 VB6 **6.00.9782** 编译探针实测：`Me.ScaleWidth = 789` / `Me.ScaleHeight = 321` **编译期通过、运行期 `Err.Number=0`**，读回 `ScaleWidth=**788.9999**`（单位换算尾数）/ `ScaleHeight=321`，另外两枚**不动** ⇒ 底稿见 `ai/VB6_SCALE_PROBE.md`））；**真实理由**见 b733 §五 的 b735 订正：「本仓 RTL 对这四枚**只有读出口**（唯一那个写入口是 `Scale` 方法）⇒ **强类型与晚绑定两路都写不了**」⇒ 写侧不摆一个假的 setter（账 #305：「没接」与「接错」症状不同 —— 接错会伪造出一个能读回来的数）。
+- 夹具把这一条钉成**运行期读数**：写完立刻读回，**仍是 90 / 80**（值没落下去），且 stderr 出现 2 条 `[C3_HOST_MEMBER_MISS] site=SetProp name="ScaleWidth" / "ScaleHeight"` —— 那正是「写侧没接这一枚」的证据，不是缺口。
+- **诚实口径**：本仓宿主模型的写侧对**认不得**的属性是**静默忽略**（它的一贯口径），本刀不扩这一族。（b735 订正：原文那句「VB6 在运行期写一个只读属性会抛 **383**」跟着「只读」那个前提一起作废 —— 这四枚在 VB6 里是 read/write Single；本仓的情况是**两路都写不了**。）
+
+### 六、本机取证（A/B + 五个形状；`.temp/b734/`，不入库）
+夹具 `tests/b734_scale_size/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleWidth` / `ScaleHeight` 的真值是 **90 / 80**（跨度 = 终点 - 起点，见 `vb6_Form_Scale`）—— 不是「恒 0」那种测不出差别的读数。五个形状：强类型（`Me.`）、窗体模块局部变量、`ByVal f As Form`、`ByVal o As Object`、已知类型控件（`Picture1`，走强类型那一路）。
+
+| 档 | 退出码 | stdout | stderr |
+|---|---|---|---|
+| **旧档**（改前的 RTL，**x64 档**） | 0 | **26 个 needle 缺 17 个**：强类型两枚**值**还在（90 / 80）但 `TypeName` 答 **"Long"**；三个晚绑定形状的值与型别**全缺**（438 把整段探针截断了）；写侧读回也缺 | **4 条** `[C3_HOST_438] site=Call name="ScaleWidth"`（LOCAL / GET / CALL / WRITE 四个形状，各在第一发被截断）+ 1 条 `[C3_HOST_MEMBER_MISS] site=SetProp name="ScaleWidth"` |
+| **新档** | 0 | **26 格逐格命中** | **2 条** `[C3_HOST_MEMBER_MISS] site=SetProp name="ScaleWidth" / "ScaleHeight"`（写侧刻意不接），**无 438** |
+
+新档另跑了 **x86** 一遍 ⇒ 同样 26/26 全中、退出码 0、stderr 无 438。
+
+**一条诚实的读数**：旧档那 4 条 438 **全是 `site=Call`** ⇒ 三个晚绑定形状（局部变量 / `As Form` / `As Object`）**实测都落 Call 站** ⇒ 本刀那两臂**有运行期证据**；**GetProp 那一臂本刀仍没有运行期证据**（它是防御性的一臂：同一个窗体属性有两个门，路由会变 —— b733 §六 记过「晚绑定成员读的路由在 b728 之后变过」），由静态门钉住它的存在与权威一致性。
+
+### 七、静态门
+- **扩写** `scripts/check_host_form_props.ps1`（R1..R8，pwsh 与 **PS 5.1** 双跑通）：
+  - **R1 / R2** 读侧 getprop 门与 call 门各 7 个名字逐个有臂，臂里的读函数与 `kFormPseudoRows` 那 7 行的 `readFn` **逐字一致**；
+  - **R3 / R4** 写侧 3 枚有臂；**四枚只读属性**（`ScaleLeft` / `ScaleTop` / `ScaleWidth` / `ScaleHeight`）写侧**不许**出现；
+  - **R5 型别改为「由出口型别派生」**：读函数的 RTL 出口是 `float` ⇒ 读侧必须走 Single 档，是 `int32_t` ⇒ 走 Long 档。门里**不抄**一份名单 —— 出口一改，这一格自动跟着走（抄名单的话，出口翻回 `int32_t` 就会**静默**造出「宿主模型答 Single / 强类型答 Long」的分叉）；
+  - **R6** `vb6_ho_setVariantSingle` 有声明、有定义、型别档是 `vb6_vtSingle`，且 `uc_hostmodel.c` 带着 `vb6forms_draw.h`；
+  - **R7（b734 新增）** `ScaleWidth` / `ScaleHeight` 的出口**必须**是 `float` —— 把「VB6 里它们是 Single」钉成字面，出口翻回 `int32_t` 即判红；
+  - **R8（b734 新增）** 宿主模型**不许**再自摆那套「客户区恒按缇」的值源（`vb6_ho_clientTwips` 已删，也不许以任何形式回来）。
+- **负控 12 条**（副本树逐个改坏 ⇒ 哨兵逐个红）：① getprop 删 `ScaleWidth` 臂 ② call 删 `ScaleHeight` 臂 ③ `ScaleWidth` 误用 Long 档 ④ 出口翻回 `int32_t`（`ScaleWidth`）⑤ 写侧给只读的 `ScaleWidth` 接一臂 ⑥ 旧值源 `vb6_ho_clientTwips` 加回来 ⑦ call 门把权威换成别的函数 ⑧ call 臂去掉 `argc == 0` ⑨ call 臂去掉 `IsWindow` ⑩⑪ b733 的两条（删 `CurrentX` 臂 / `CurrentX` 误用 Long 档）仍红 ⑫ 出口翻回 `int32_t`（`ScaleHeight`）；全部还原后正控绿。
+  - **门自己踩了一个假红（诚实记）**：R8 第一版是「搜名字」⇒ 把我自己写的**删除记录**（注释里提到了那个符号名）也判红了 ⇒ 收紧成「符号 + **左括号**」（才算代码里的调用 / 定义）⇒ 正控绿。**这又是一次「负控才钉得住判据」的同款教训** —— 只是这次红的是门自己。
+- **既有门 11 道全绿**：`check_host_form_props`（扩写后）、`check_form_draw_state`、`check_form_pseudo_table`、`check_scalemode_writers`、`check_uc_scale_units`、`check_host_pseudo_table`、`check_com_latebind_guard`、`check_manifest_coverage`（inputs=1340 / registered=1340，集合相等）、`check_vbp_fixture_census`、`check_static_sentinel_registration`（155 道全登记）、`check_rtl_embedded`（138 份 RCDATA 逐字节一致）。
+- **清单登记**：新夹具两行（`tests/b734_scale_size/{b734.vbp,ModB734.bas}`）⇒ 数据行 **1340**（`.vbp=558 .bas=782`）。本刀**纯 RTL ⇒ 零发码改动** ⇒ 存量 1338 行**逐字相同**。
+  - 另核过一件会咬人的事：夹具在本地是 **CRLF**、CI 检出是 **LF** ⇒ 若发码把源码文本原样带进产物，两边的 sha256 就会不同 ⇒ 实测**两版发码产物逐字一致**（LF 版与 CRLF 版的 sha256/ascii256/bytes 全同）⇒ 登记值对得上。
+    （顺带记一个**自踩的坑**：第一版 LF 核验只复制了 `.vbp`、没复制它按文件名引用的模块 ⇒ 发码直接失败（rc=1、输出为空）⇒ 那个「不一致」是**检查脚本自己**的错，不是真差异 ⇒ 改成整目录复制。）
+
+### 八、GA 读数
+- **dev push**：run **`48420305292`** = **23/23 全绿**（Build C3.exe / Emit manifest (shape oracle) / Baseline (M1) / Tests：compile×2、bas×2、vbp×12、asm、syntax、smoke、gui —— 全部 `success`）。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1455 inputs=1340 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**（本刀纯 RTL ⇒ 零发码改动；存量 1338 行**逐字相同**，本机登记的新夹具那 2 行与 CI 算出的**逐字一致** ⇒ 这一格是「新增 0」而不是「仅编码差未动」）；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ CI 读的那一格（**代码提交 `2f874654`**）**逐字不变**（三方同点 ⇒ 文档提交不必等回推；其后的纯文档提交**不改任何读数**）。
+- **PD 冒烟**：run **`48420704628`**（分支 `probe/pd-smoke-b734`，tip `1b809308`，**不带**登记记号）= **success**；读数 `ALIVE_AT_120S=True / WINDOW_COUNT=6 / DIALOG_COUNT=0 / DIALOG_ANSWERED=True / DIALOG_CHILDREN=12 / PD_BUTTONS=2`。
+  - 与 b733 基线（run `48411782116`）两份 `pd_smoke.meta` **逐行 diff**：**关键读数那一段（前 32 行）逐字一致**，只有两行不同 —— `SMOKE_PID`（1756 → 1460）与 `STDERR_BYTES`（2263868 → 2252081，trace 噪声字节数）。连首启 `dialog_UITheme` 的出现时刻（`at=6s`）与 `CLICK_OK hwnd=66348 client=46,17` 都与 b733 **逐字相同**（b733 对 b732 那次还差这两处时序 / 句柄抖动 ⇒ 本刀比基线还更贴）。
+  - 后面的 **120 行 stderr 尾巴**（`ERR [SA] UBound …` / `UC …` / `SLOT …`）逐行只差**指针地址与 tick 计数**（ASLR 与时序噪声）⇒ **把地址与大数字归一后逐行相同**（120/120，0 行仍不同）⇒ **基线读数不变**。
+
+### 九、口径与挂账
+**口径（别过度宣称）**
+- 本刀证明的是：**`ScaleWidth` / `ScaleHeight` 的晚绑定读不再抛 438**，且**强类型 / 晚绑定两路都答 Single**（与 VB6 对齐），两路的**值**一致（同一处权威）。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称（b729 §七 的对账口径继续有效）。
+- GetProp 那一臂**没有运行期证据**（§六）—— 它是防御性的一臂。
+- 本机取证是**合成**场景（自制的夹具 + 自设的用户坐标系），**不是**在 PD 现场复现出来的。
+- 本刀**只改型别身份，不改值的精度**（见下）。
+
+**挂账（沿袭 + 新增）**
+- **同一族的下一格**：`ScaleLeft` / `ScaleTop` 的出口**仍是 `int32_t`** ⇒ 强类型与晚绑定**都**答 Long，而 VB6 里它们也是 Single ⇒ 与本刀**同一族**的「本仓 vs VB6」分叉还剩这一处。要翻它，机制与本刀**逐字相同**（动 `vb6_GetScaleLeft` / `vb6_GetScaleTop` 的出口 + 两门改档），但**不在本刀点名的范围内** ⇒ 另立一刀。
+- **`.ctl` 设计期那一族仍是 Long**：`vb6_UC_ScaleWidthOf`（进程级全局 `vb6_UserControl_ScaleWidth`）与 `host_pseudo.hpp` 里 UserControl / PropertyPage 那两行（`Vb6Type::Long`）。翻它会改**生成码里的那一行文本**（cgen 发射 `extern int32_t vb6_UC_ScaleWidthOf(void* inst);`）⇒ **会动 emit manifest 的形状** ⇒ 须单独立刀并走 bless。
+- **分数精度**：VB6 的 `ScaleWidth` 在英寸档（`ScaleMode=2`）等情形下可以带小数；本仓两处截断（`(int32_t)uW` / `(int32_t)vb6_ScalePxToUser(...)`）原样留着 ⇒ 本刀只改型别，**不改值的精度**。这与 b733 §四「按各自 RTL 出口的类型分档」是同一处口径的另一半：**型别归型别，精度归精度**，两件事分开做、分开记。
+- b733 §九 记的 **`C3RTL_EMBEDDED_FILES` 缺口**（`vb6forms_draw.c` / `vb6forms_draw.h` 不在那份清单里 ⇒ 单独改它不触发重嵌）**仍未补**；本刀改的 5 个 **RTL** 文件**都在**那份清单里（`c3rtl.rc` 是那份清单的**消费者**，不是名单里的一项）⇒ 本刀无此隐患。
+- **PD 那一崩的机制**：仍未宣称。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
+- **新增一条自查（沿用 b733 §九 的形式，机械化）**：宿主模型某一枚属性的**型别**要问两件事 —— ① **发码侧那一路的出口型别**是什么（决定 Variant 装箱落哪一档）；② **宿主模型这一臂**答哪一档。**两边必须同档**，而「同档」的判据**只能从出口派生**（抄名单的那一份迟早会漂）。
+
+---
+
+## 第三十四刀 b735：宿主模型把 **ScaleLeft / ScaleTop** 也改答 **Single**（出口型别翻成 float，值一字未改）（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `0792ffb4`，带**独占一行** `[bless-emit]`；形状门的登记结果见 §八）。
+
+### 一、这一刀接的是哪一条挂账
+
+b734 §九 亲手挂下的**同一族的下一格**：`ScaleLeft` / `ScaleTop` 的出口**仍是 `int32_t`** ⇒ 强类型与晚绑定**两路都**答 Long，而 VB6 里它们也是 **Single** ⇒ 与 b734 同一族的「本仓 vs VB6」分叉还剩这一处。
+
+b734 那一刀把它记成「机制与本刀逐字相同 ⇒ 另立一刀」，本刀就是那一刀。
+
+### 二、动手前先量了一遍：这一刀比 b734 简单一格
+
+b734 动手前量出的是「**只改宿主模型那一臂是错的**」（强类型那一路装进 Variant 也是 Long ⇒ 只改一臂会**新造**一个分叉）。本刀量出来的是**相反**的一半：
+
+- **权威本来就是同一处**：这一族四个数（Left/Top/Width/Height）都问同一位主人 `vb6_UserScaleOf`（`vb6forms_widget.c`）⇒ **值**早就是同一个数，两路从 b733 起就同值。
+- **型别才是唯一分叉**：出口 `int32_t` ⇒ 强类型那一路装进 Variant 落 **VT_I4（Long）**（装箱口 `vb6_VariantFromValue` 的 `_Generic` 按 **C 类型**分派），晚绑定那一路走 `vb6_ho_setVariantLong` ⇒ **两路都是 Long**，而 VB6 是 Single。
+
+⇒ 本刀**只改型别**：出口翻成 `float` ⇒ 强类型那一路自动落 VT_R4（Single），晚绑定那一路改走 `vb6_ho_setVariantSingle` ⇒ **两路同型，且都对齐 VB6**。
+
+### 三、改法（只改型别，不改值）
+
+| 文件 | 改动 |
+|---|---|
+| `vb6forms_widget.c` | `vb6_GetScaleLeft` / `vb6_GetScaleTop` 出口 `int32_t` → **`float`**（内部那处截断 `(int32_t)uLeft` / `(int32_t)uTop` **原样留着** ⇒ 值一字未改） |
+| `vb6forms_prop_form.h` | 两条声明同步改成 `float` |
+| `uc_hostmodel_getprop.inc` | 两枚臂改走 `vb6_ho_setVariantSingle`（权威本来就是 `vb6_GetScaleLeft/Top`） |
+| `uc_hostmodel_call.inc` | 两枚臂同样改走 `vb6_ho_setVariantSingle` |
+| `c3rtl.rc` | 重嵌触点（RTL 以 RCDATA 内嵌 ⇒ 必须重嵌后才编进 C3.exe） |
+
+**纯 RTL ⇒ 零发码改动** ⇒ `emit-manifest.expected.txt` 存量 **1340** 行**逐字不变**（新登记的只有新夹具那 2 行）。
+
+### 四、型别：为什么动**出口**，而不是只改宿主模型那一臂
+
+与 b734 同一处机制（装箱口按 **C 类型**分派）：
+
+| 层 | 改前 | 改后 |
+|---|---|---|
+| 强类型（`Me.ScaleLeft` 装进 Variant） | Long | **Single** |
+| 晚绑定（`o.ScaleLeft`，`As Object` 接收者） | Long | **Single** |
+| 晚绑定（`f.ScaleLeft`，`As Form` 接收者） | Long | **Single** |
+| VB6 真值 | Single | Single |
+
+**值**那一面一字未改（内部截断原样留着）⇒ 本刀只改型别身份，不改读出来的数。
+
+### 五、写侧：**不接**，但 b735 订正了 b733 / b734 的**理由**
+
+b733 / b734 的那两句写的是「**VB6 里这四枚是运行时只读属性** ⇒ 写侧不摆假 setter」。**b735 收口时用本机真 VB6 实测** ⇒ **那句不成立**：VB6 里这四枚是 **read/write Single**（**证据等级**：**一手** —— 真 VB6 **6.00.9782** 编译探针：`Me.ScaleLeft = 123` / `Me.ScaleTop = 456` / `Me.ScaleWidth = 789` / `Me.ScaleHeight = 321` **四枚全部编译期通过、运行期 `Err.Number=0`**，且**各自只动自己那一枚** ⇒ 底稿见 `ai/VB6_SCALE_PROBE.md`）。
+
+本仓**不接**写侧的真实理由是另一条：
+
+- RTL 对这四枚**只有读出口**：唯一那个写入口是 `Scale` 方法（`vb6forms_draw.c` 的 `vb6_Form_Scale` → `vb6_SetUserScale`，**一次性把四个数一起设**）⇒ 没有「只改一个数」的 setter。（**b735 收口订正**：原文「坐标系是**四个数一整套**」**只对 `Scale` 方法成立** —— 真 VB6 实测四枚**互相独立** ⇒ 本仓写不了它们的理由是**「只有读出口」**，**不是**「必须一整套设」。）
+- 发码侧的写侧表（`getControlPropWriteFn`）里**也没有**这四枚 ⇒ **强类型那一路也写不了**。
+- ⇒ 晚绑定写落宿主模型那条「认不得就静默忽略」的路（stderr 一次 `[C3_HOST_MEMBER_MISS] site=SetProp`）⇒ **两路同形**（都写不了），**不是**「晚绑定漏了写侧」。
+
+⇒ **VB6 与本仓在写侧仍有差**（VB6 能只改一个数）⇒ 记为 §九 的**新挂账**（要接：得新写一个「只改一个数」的 setter —— 读出另外三个再调 `vb6_SetUserScale` ⇒ 会改**值**语义 ⇒ 另立一刀）。
+
+### 六、本机取证（A/B；`.temp/b735/`，不入库）
+
+夹具 `tests/b735_scale_pos/`：`Form_Load` 里 `Me.Scale 10, 20, 100, 100` 把**用户坐标系**挂上 ⇒ `ScaleLeft` / `ScaleTop` 的真值是 **10 / 20**（原点 = 起点，见 `vb6_Form_Scale`：`Scale (x1,y1)-(x2,y2)` ⇒ Left=x1 Top=y1 Width=x2-x1 Height=y2-y1）—— 不是「恒 0」那种测不出差别的读数。**（口径提醒：真 VB6 只认 `Me.Scale (10, 20)-(100, 100)` 这一种点对点写法；`Me.Scale 10, 20, 100, 100` 在真 VB6 是**编译期语法错误** ⇒ 夹具里这个写法属「C3 比 VB6 宽松」的那处分叉（§九 分叉 ①）；两边的**值**一致 —— 见本节那张对照表。）**
+
+形状**四个**（强类型 `Me.` / 窗体模块局部变量 / `ByVal f As Form` / `ByVal o As Object`）—— 比 b734 少一个：**`ScaleLeft` / `ScaleTop` 在伪表（`kFormPseudoRows`）里是 `formOnly`（窗体专属）** ⇒ 控件那一档不答 ⇒ 没有 b734 那个 PictureBox 形状。
+
+| 档 | 退出码 | stdout | stderr |
+|---|---|---|---|
+| **旧档**（改前的 RTL，**x64 档**） | 0 | **23 个 needle 缺 8 个** —— 缺的**全是** 8 枚 `TypeName` 那一格（答 **"Long"**）；**值 10 / 20 一字不差**（强类型 / 局部变量 / As Form / As Object 四路都是） | **0 条 438**（b733 已把那两枚接上，改前不抛 438）+ 2 条 `[C3_HOST_MEMBER_MISS] site=SetProp`（写侧两枚） |
+| **新档** | 0 | **23 格逐格命中**（8 枚型别全答 **Single**） | 同样 2 条 `MEMBER_MISS`（写侧刻意不接），**无 438** |
+
+新档另跑了 **x86** 一遍 ⇒ 同样 23/23 全中、退出码 0、无 438。
+
+**这一刀的 A/B 与 b734 那一刀形状不同**：b734 旧档缺的是**值 + 438**（那一门根本没有这一臂），本刀旧档缺的**只有型别**（那两枚 b733 就接上了）⇒ **值那一面从一开始就是同一个数** ⇒ 本刀是名副其实的**纯型别刀**。
+
+**一条诚实的读数（本刀自己量过，不是沿用旧结论）**：把 **Call 臂那一档**改回 `Long` 重编一档 ⇒ 读数立刻分家 —— **三条晚绑定形状（局部变量 / `As Form` / `As Object`）全部变 Long**，而**强类型那一路仍是 Single**（它压根不走宿主模型，走的是发码侧那枚直调）⇒ **这三条晚绑定读确实走 Call 臂** ⇒ 本刀改的那两枚 **Call 臂有运行期证据**；**GetProp 那一臂在本刀仍无运行期证据**（它是防御性的一臂：同一个窗体属性有两个门，路由会变 —— b733 §六 记过「晚绑定成员读的路由在 b728 之后变过」），由静态门钉住它的存在与权威一致性。
+
+（b733 / b734 当时只有 438 那条线索可依 ⇒ 三个晚绑定形状落哪一站是**推**出来的；本刀把它**量**出来了 —— 顺带也钉住了「强类型那一路不走宿主模型」这件事。）
+
+**VB6 一手对照（b735 收口时补）** —— 本机有真 VB6（`C:\Program Files (x86)\VB6Mini\bin\VB6.EXE`，**6.00.9782**）⇒ 那些「VB6 里是什么型别 / 能不能写」的**二手口径**可以**直接实测**。探针源码、命令形状、全部读数见 **`ai/VB6_SCALE_PROBE.md`**（不入 `.temp/`，已抄全源码，可照抄复现）。
+
+同一段探针代码，真 VB6 与 C3 各跑一遍：
+
+| 场景 | 真 VB6 6.00.9782 | C3（dev） | 判定 |
+|---|---|---|---|
+| 四枚的**型别** | 全 **Single**（`VarType=4`） | 全 **Single** | 一致 ✓（**本刀主张，一手坐实**） |
+| 不调 `Scale`（基线） | 0 / 0 / 3195 / 1500 | 0 / 0 / 3195 / 1500 | 一致 ✓ |
+| `Scale (10,20)-(100,100)` | 10 / 20 / 90 / 80 | 10 / 20 / 90 / 80 | 一致 ✓（**夹具期望的 10 / 20 就是 VB6 真值**） |
+| `Scale (-10,-20)-(100,100)` | -10 / -20 / 110 / 120 | -10 / -20 / 110 / 120 | 一致 ✓ |
+| **小数**原点 `(10.5,20.25)` | **10.5 / 20.25** | **10 / 20**（截断） | **新分叉 ③**（值精度） |
+| `Me.Scale 10, 20, 100, 100` | **编译期语法错误** | 收且生效 | **新分叉 ①**（解析比 VB6 宽松） |
+| `Call Me.Scale(10,20,100,100)` | **能编译但静默无效** | 收且生效 | **新分叉 ②** |
+| 四枚**写侧** | 各自可写（`Err.Number=0`） | 两路都写不了（`MEMBER_MISS`） | 已知差 ⇒ 另立一刀 |
+
+⇒ **本刀的型别主张从「二手口径」升级为「一手实测」**；顺带量出**三条此前没人量过的分叉**（见 §九 新挂账）。
+
+### 七、静态门
+
+- **扩写** `scripts/check_host_form_props.ps1`（R1..R8，pwsh 与 **PS 5.1** 双跑通）：
+  - **R7（b735 扩写）** 从 ScaleWidth / ScaleHeight 两枚扩到**四枚**：`ScaleLeft` / `ScaleTop` / `ScaleWidth` / `ScaleHeight` 的出口**必须**是 `float` ⇒ 把「VB6 里这一族四个数都是 Single」钉成字面，出口翻回 `int32_t` 即判红；
+  - **R4 的理由措辞订正**：原来写「VB6 里这四枚是运行时只读属性」（**不成立**，见 §五）⇒ 改成「本仓 RTL 对这四枚只有读出口（唯一那个写入口是 `Scale` 方法）」。**判据行为一字未改**（只读属性仍不许有写臂）；
+  - **R5**（型别由出口派生）**自动**跟着走：出口翻成 `float` ⇒ 读侧必须走 `vb6_ho_setVariantSingle` ⇒ 不抄名单；
+  - R1..R3 / R6 / R8 一字未改。
+- **同步** `scripts/check_form_draw_state.ps1` 的 **S12**：它钉的是这两枚的**出口型别**（`int32_t`）⇒ 改成钉 `float`（出口翻回即判红）。
+- **负控 16 条**（副本树逐个改坏 ⇒ 哨兵逐个红）：b734 的 12 条 + 本刀 4 条（getprop 误用 Long 档 / call 误用 Long 档 / ScaleLeft 出口翻回 / ScaleTop 出口翻回）⇒ **逐条红，失败数 0**，还原后正控绿。
+- **既有门全量重跑**：`check_host_form_props` / `check_form_draw_state` / `check_form_pseudo_table` / `check_scalemode_writers` / `check_uc_scale_units` / `check_host_pseudo_table` / `check_com_latebind_guard` / `check_manifest_coverage`（inputs=1342 / registered=1342）/ `check_vbp_fixture_census` / `check_static_sentinel_registration` / `check_rtl_embedded`（138 份 RCDATA 逐字节一致）⇒ 全绿。
+- **155 道门全扫**（`scripts\check_*.ps1` 一道道裸跑）：**3 道红**，**逐条确认与本刀无关**：
+  ① `check_form_icon_resources` —— 那是**要参数**的门（`Exe` / `Expect`，由 `run_tests.ps1` 的 vbp 分片带参调用）⇒ 裸跑必然报「missing mandatory parameters」，不是回归；
+  ② `check_iface_view_authority` —— 它读的是 **src/backend** 那张 `ifaceViewOfExpr` 消费者名册（多了 `cgen_expr_call_callee_member.inc`），而本刀**一个字没碰 src/backend**；
+  ③ `check_typelib_scale_sentinel` —— 那是一道**内存斜率**判据（类型库符号按模块重造？本机 4.31MB/模块 > 2.0），与型别刀无关。
+  ② ③ 用 **stash 基线对照**验过：在 **dev HEAD（不含本刀任何改动）** 上**逐字相同地红** ⇒ 既有红，非本刀引入。
+
+### 八、GA 读数
+
+- **dev push**：run **`48438567105`** = **23/23 全绿**。
+- **形状门**：读到 `bless-emit=True`，`manifest=emit-manifest.txt lines=1457 inputs=1342 rc!=0=88`；登记脚本报 **「改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418」** ⇒ **发码形状逐字未变**；`expectation-check=PASS`；因为**期望清单没有变化**，门**没有回推登记提交** ⇒ **CI 读的那一格（代码提交 `0792ffb4`）逐字不变**。
+- **订正提交自己的 CI**（run **`48441679823`**，提交 `be1659fc`）：**23/23 全绿**；形状门这一格读到 `bless-emit=False` ⇒ 它只**比**不比 ⇒ `expectation-check=PASS` ⇒ **期望清单零变化**，**未回推**（那一格里的夹具只改了注释 ⇒ 本机实测两枚登记行的 sha256 / ascii256 / rc / bytes 与清单里**逐字相同**）。
+- **夹具注释提交自己的 CI**（run **`48447543587`**，提交 `03f0eba9`）：**23/23 全绿**；形状门这一格读到 `bless-emit=False` ⇒ 它只**比**不比 ⇒ `manifest=emit-manifest.txt lines=1457 inputs=1342 rc!=0=0`；登记脚本报 **「期望 1342 行 / 实得 1342 行 / 相同 924 / 发码变了 0 / 仅编码差 418 / 缺席 0 / 多出 0」** ⇒ **发码形状逐字未变**；`expectation-check=PASS` ⇒ **期望清单零变化**，**未回推**（那一格里的夹具只改了注释 ⇒ 本机实测两枚登记行 unchanged=True）。
+- **PD 冒烟**：run **`48438740958`**（分支 `probe/pd-smoke-b735`，tip `8d187a44`，**不带**登记记号）= **success**；读数与 b733 基线逐行 diff ⇒ **基线读数不变**。
+
+### 九、口径与挂账
+
+**口径（别过度宣称）**
+
+- 本刀证明的是：**`ScaleLeft` / `ScaleTop` 的强类型与晚绑定两路都答 Single**（与 VB6 对齐），且**两路的值一致**（同一处权威 `vb6_UserScaleOf`）。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称。
+- GetProp 那一臂**没有运行期证据**（§六）—— 它是防御性的一臂。
+- 本机取证是**合成**场景（自制的夹具 + 自设的用户坐标系），**不是**在 PD 现场复现出来的。
+- 本刀**只改型别身份，不改值的精度**（内部截断原样留着）。
+
+**挂账（沿袭 + 新增）**
+
+- **新增（写侧）**：VB6 里这四枚是 **read/write Single**（可只改一个数；**证据等级（b735 收口时升级）**：**一手** —— 真 VB6 **6.00.9782** 编译探针实测四枚全部**编译期通过、运行期 `Err.Number=0`**、**各自只动自己**；底稿见 `ai/VB6_SCALE_PROBE.md`），本仓**两路都写不了** ⇒ 要接写侧，得新写一个「只改一个数」的 setter（读出另外三个再调 `vb6_SetUserScale`）⇒ 会改**值**语义 ⇒ **另立一刀**。本刀已把 b733 / b734 那句不成立的「VB6 里是只读」**订正**在案。
+- **新增（分叉 ①，`Scale` 方法的调用形式）**：真 VB6 **不接受** `Me.Scale 10, 20, 100, 100`（**编译期语法错误**），只认文档那一种点对点写法 `Me.Scale (x1,y1)-(x2,y2)`；C3 两种都收、且行为与 VB6 的点对点写法一致 ⇒ **本仓夹具 `tests/b735_scale_pos/Form1.frm` 里那个写法真 VB6 编译不过** ⇒ **另立一刀**（改夹具会动发码产物 ⇒ 须走 bless；改 C3 解析同样是破坏性变更 ⇒ 也要另立一刀 + 走 bless）。
+- **新增（分叉 ②，`Call` 形式的行为）**：真 VB6 里 `Call Me.Scale(10, 20, 100, 100)` **能编译但静默无效**（不报错、坐标系不动）；C3 里它**生效** ⇒ **另立一刀**。
+- **新增（分叉 ③，值精度）**：真 VB6 保留小数（`ScaleLeft` 可为 `10.5` / `12.75`），本仓那处 `(int32_t)` 截断把它变成整数 ⇒ **型别对齐了、精度还没对齐** ⇒ **另立一刀**（本刀刻意只改型别）。
+- **`.ctl` 设计期那一族仍是 Long**：`vb6_UC_ScaleWidthOf`（进程级全局 `vb6_UserControl_ScaleWidth`）与 `host_pseudo.hpp` 里 UserControl / PropertyPage 那两行（`Vb6Type::Long`）。翻它会改**生成码里的那一行文本** ⇒ **会动 emit manifest 的形状** ⇒ 须单独立刀并走 bless。
+- **分数精度**（**b735 收口时从推断升为一手实测**）：真 VB6 **6.00.9782** 实测 —— `Me.Scale (10.5, 20.25)-(100.5, 100.5)` 之后 `ScaleLeft=**10.5**` / `ScaleTop=**20.25**` / `ScaleHeight=**80.25**`；写 `Me.ScaleLeft = 12.75` 读回 **12.75** ⇒ **VB6 保留小数**；本仓那处截断（`(int32_t)uLeft` / `(int32_t)uTop`）把它变成 `10` / `20` ⇒ 本刀只改型别，**不改值的精度**。**型别归型别，精度归精度**，两件事分开做、分开记。**这一条是本刀刻意留下的边界 ⇒ 值精度另立一刀**（新分叉 ③）。
+- b733 §九 记的 **`C3RTL_EMBEDDED_FILES` 缺口**（`vb6forms_draw.c` / `vb6forms_draw.h` 不在那份清单里 ⇒ 单独改它不触发重嵌）**仍未补**；本刀改的 4 个 **RTL** 文件**都在**那份清单里（`c3rtl.rc` 是那份清单的**消费者**，不是名单里的一项）⇒ 本刀无此隐患。
+- **PD 那一崩的机制**：仍未宣称。
+- **x86 SEH 链读数**仍欠。
+- **同深度 / 被埋死格判不出**（b731 §三 边界）仍在。
+- **COM 服务器泵**（`vb6comserver.c`）语义不同（应把错误交回**客户端**）⇒ 仍**另立刀**。
+- **沿用 b734 §九 的自查（机械化）**：宿主模型某一枚属性的**型别**要问两件事 —— ① **发码侧那一路的出口型别**是什么（决定 Variant 装箱落哪一档）；② **宿主模型这一臂**答哪一档。**两边必须同档**，而「同档」的判据**只能从出口派生**（抄名单的那一份迟早会漂）。本刀 R5 + R7 就是它的机械化形式。
+
+## 第三十五刀 b736：宿主模型这一族四枚读出口去掉 `(int32_t)` 截断（**值精度** —— 小数保住，与 VB6 对齐）（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `33f10fe5`，带**独占一行**的登记记号；形状门的登记结果见 §八）。
+
+### 一、这一刀接的是哪一条挂账
+
+b735 §九 亲手挂下的**新分叉 ③（值精度）**：真 VB6 **保留小数**（`ScaleLeft` 可为 `10.5` / `12.75`），本仓那处 `(int32_t)` 截断把它变成整数 ⇒ **型别对齐了、精度还没对齐**。
+
+b735 那一句把它记成「**型别归型别，精度归精度**，两件事分开做、分开记 ⇒ 值精度另立一刀」。本刀就是那一刀。
+
+### 二、动手前先量了一遍：值**没在存储层丢**，截断**全在出口那一层**
+
+- `vb6_SetUserScale(void*, double×4)` 收 **double**，按 **float 的位图案**存进 `SetPropW`；
+- `vb6_UserScaleOf` **原样**吐 double；
+- ⇒ 那四处 `(int32_t)`（`vb6forms_widget.c` 里 `uW` / `uH` / `uLeft` / `uTop` 四句）就是**全部**截断点 —— 值一路都带着小数，**只在出口那一层被砍掉**。
+
+**顺带量出本仓内部本来就分叉**：`vb6forms_draw.c` 的**落笔**那一路**一直**直接用 `vb6_UserScaleOf` 交出来的 double（**不截断**）⇒ 改前**读侧答 10、画侧用 10.5** —— 同一个坐标系两个数。本刀把这两路并成一路。
+
+### 三、改法（只动出口那一层）
+
+| 文件 | 改动 |
+|---|---|
+| `vb6forms_widget.c` | `vb6_GetScaleWidth` / `vb6_GetScaleHeight` / `vb6_GetScaleLeft` / `vb6_GetScaleTop` 四个出口 `(float)(int32_t)uX` → **`(float)uX`**（四处，各一处） |
+| `c3rtl.rc` | 重嵌触点（RTL 以 RCDATA 内嵌 ⇒ 必须重嵌后才编进 C3.exe） |
+
+**刻意不动**（三处，都是「不是本刀的活」）：
+
+| 刻意留着的东西 | 为什么 |
+|---|---|
+| 客户区像素/缇那一档的 `(int32_t)vb6_ScalePxToUser(...)` | 那里的整数性是**值域**本身的（像素与缇本来就是整数单位），**不是**精度截断 —— 两回事 |
+| `.ctl` 设计期那一族（`vb6_UC_ScaleWidthOf` / `host_pseudo.hpp` 两行，仍 Long） | 翻它会改**生成码里的那一行文本** ⇒ 动 emit manifest 的形状 ⇒ 另立一刀并走 bless |
+| 四枚的**写侧 setter** | 真 VB6 里能**只改一个数**；本仓唯一那个写入口是 `Scale` 方法（四个数一起设）⇒ 接写侧会改**值**语义 ⇒ 另立一刀 |
+
+**纯 RTL ⇒ 零发码改动** ⇒ `emit-manifest.expected.txt` 存量 **1342** 行**逐字不变**（新登记的只有新夹具那 2 行 ⇒ **1344**）。
+
+### 四、值那一面：三路读同一个数（与真 VB6 逐字一致）
+
+| 层 | 改前 | 改后 | VB6 真值 |
+|---|---|---|---|
+| 强类型 `Me.ScaleLeft` | 10（截断） | **10.5** | 10.5 |
+| 晚绑定 `f.ScaleLeft`（`As Form`） | 10 | **10.5** | 10.5 |
+| 晚绑定 `o.ScaleLeft`（`As Object`） | 10 | **10.5** | 10.5 |
+| 强类型 `Me.ScaleTop` | 20 | **20.25** | 20.25 |
+| `ScaleWidth`（100.5 − 10.5） | 90 | **90** | 90 |
+| `ScaleHeight`（100.5 − 20.25） | 80 | **80.25** | 80.25 |
+
+**型别仍 `Single`**（b733 / b734 / b735 三刀翻出来的，**不许回潮**）—— 本刀只动**值**，不动型别。
+
+### 五、真 VB6 一手对照（本刀主张的底座）
+
+真 VB6 **6.00.9782** 编译探针（`Me.Scale (10.5, 20.25)-(100.5, 100.5)`）⇒ `ScaleLeft=**10.5**` / `ScaleTop=**20.25**` / `ScaleWidth=**90**` / `ScaleHeight=**80.25**` ⇒ 本仓改后**逐字一致**，改前答 10 / 20 / 90 / 80。探针源码、命令形状、全部读数见 **`ai/VB6_SCALE_PROBE.md`**。
+
+**这一族第一个真 VB6 编译得过去、跑得起来的夹具**：本刀新夹具用的是**点对点 minus 写法** `Me.Scale (10.5, 20.25)-(100.5, 100.5)`；b733 / b734 / b735 那三个夹具用的 `Me.Scale 10, 20, 100, 100` 在真 VB6 是**编译期语法错误**（分叉 ①）⇒ 本刀**不动**它们（改夹具会动发码产物 ⇒ 要走 bless；那是分叉 ① 那一刀的活）。
+
+### 六、本机取证（A/B；`.temp/b736/`，不入库）
+
+夹具 `tests/b736_scale_prec/`：**39 枚 needle**（4 形状 × 4 枚 × 值/型别 + 写后读回），`-MaxHostMiss 2`（写侧刻意不接 ⇒ 2 条 `MEMBER_MISS`）。
+
+| 档 | 退出码 | stdout | stderr |
+|---|---|---|---|
+| **旧档**（改前的 RTL，**x64 档**） | 0 | **39 个 needle 缺 14 个** —— 缺的**全是值那一格**（12 枚四形状的 SL/ST/SH + 2 枚写后读回）；`ScaleWidth=90` 那 4 枚两边相同、**16 枚型别 needle 全中** | **0 条 438** + 2 条 `[C3_HOST_MEMBER_MISS] site=SetProp`（写侧两枚） |
+| **新档** | 0 | **39/39 逐格命中**（值 10.5 / 20.25 / 90 / 80.25；型别全 `Single`） | 同样 2 条 `MEMBER_MISS`，**无 438** |
+
+新档另跑了 **x86** 一遍 ⇒ 同样 39/39 全中、退出码 0、无 438。
+
+**这一刀的 A/B 与 b733 / b734 / b735 形状都不同**：那几刀旧档缺的是**型别**（或 438），本刀旧档缺的**只有值** ⇒ 名副其实的**纯值精度刀**。
+
+**顺带一条**（对「为什么这一刀对全语料零读数变化」的说明）：仓里现有夹具的 `Scale` 坐标**全是整数**（b733 / b734 / b735 的 `Me.Scale 10, 20, 100, 100`、`fdraw/FDForm.frm` 的 `(10,20)-(100,100)` 与 `(30,40)-(200,200)`）⇒ 那处截断对它们**一直空转** ⇒ 本刀对**全语料零读数变化**（与「纯 RTL ⇒ 零发码改动」互为印证）。
+
+### 七、静态门
+
+- **扩写** `scripts/check_host_form_props.ps1`（R1..**R9**，pwsh 与 **PS 5.1** 双跑通）：
+  - **R9（本刀新增）**：这一族四枚的**读出口**那一句话里**不许**出现 `int32_t` ⇒ 出口把截断放回去即判红（违例码 `SCALE-TRUNC`）；
+  - **R9 的口径**（**别扩大**）：它只看 `vb6_UserScaleOf(` 那一句话 —— **客户区像素/缇那一档不在其中** ⇒ 那里的整数化**不会**误判红（那是**值域**，不是精度）；
+  - **出口函数名不抄名单**：从 `kFormPseudoRows` 的 `readFn` 派生（与 R7 同源）；RTL 实现文件由搜定义得到，不写死路径；
+  - R1..R8 一字未改。
+- **负控 21 条**（副本树逐个改坏 ⇒ 哨兵逐个红）：b735 的 16 条 + 本刀 5 条（四枚各把 cast 放回去 + 一条「不再问 `vb6_UserScaleOf`」）⇒ **逐条红，失败数 0**，还原后正控绿。
+- **既有门全量重跑**：`check_host_form_props` / `check_form_draw_state` / `check_form_pseudo_table` / `check_vbp_fixture_census`（560 / 551 / 9）/ `check_manifest_coverage`（inputs=1344 / registered=1344）/ `check_scalemode_writers` / `check_uc_scale_units` / `check_static_sentinel_registration`（155 枚哨兵全登记）/ `check_rtl_embedded`（**138 份 RCDATA 逐字节一致**，exe sha=79e0aa8833b2）/ `check_no_raw_tab_in_ps1`（224 份 .ps1、裸制表符 0 处）⇒ 全绿。
+- **155 道门全扫**（`scripts\check_*.ps1` 一道道裸跑）：**2 道红**，**逐条确认与本刀无关**：
+  ① `check_form_icon_resources` —— 那是**要参数**的门（`Exe` / `Expect`，由 `run_tests.ps1` 的 vbp 分片带参调用）⇒ 裸跑必然报「missing mandatory parameters」，不是回归；
+  ② `check_typelib_scale_sentinel` —— 那是一道**内存斜率**判据（类型库符号按模块重造？本机 **4.32MB/模块 > 2.0**），与型别、精度都无关。
+  **基线对照**（不是靠推断）：在 **pre-b736 的 `76c1d0f1`**（一次性 worktree）上**逐条复跑** —— ① 同样红（rc=1）；② 用 **pre-b736 的编译器**（留档的 `c3_old.exe`，sha256=71454834…）读到 **4.30MB/模块，同样红** ⇒ **两道都是既有红，非本刀引入**。（b735 那一轮记的第三道红 `check_iface_view_authority` **本轮已转绿**。）
+
+### 八、GA 读数
+
+- **dev push**：run **`48454236181`** = **23/23 全绿**（job 数 23，逐个 `success`）。
+- **形状门**（`Emit manifest (shape oracle)`）：读到 `bless-emit=True`；`manifest=emit-manifest.txt lines=1459 inputs=1344 rc!=0=88`；登记脚本报「注脚 658 行（头部 37 + 末尾 621）+ 数据行 **1344** 行（**改写 0 / 新增 0 / 退场 0 / 仅编码差未动 418**）」⇒ **发码形状逐字未变**；`expectation-check=PASS`；因为**期望清单没有变化**，回推那一步打的是「**bless: 期望清单没有变化，不推送**」⇒ **未回推** ⇒ **CI 读的那一格（代码提交 `33f10fe5`）逐字不变**。
+- **PD 冒烟**：run **`48454517923`**（分支 `probe/pd-smoke-b736`，tip `29c5ffc3`，**不带**登记记号）= **success**（7 步全绿，9m55s）。读数与 b735 基线比对：
+  - `pd_smoke.meta` **152 行**：29 行**逐字相同**，123 行**归一化后相同**（ASLR 指针 / 十进制计数 / `at=Ns` / `hwnd=N`）；关键读数全同 —— `ALIVE_AT_120S=True` / `WINDOW_COUNT=6` / `DIALOG_COUNT=0` / `DIALOG_ANSWERED=True` / `DIALOG_CHILDREN=12` / `PD_BUTTONS=2 band_top=510`；
+  - `pd_smoke.err` **行数相同**（14660 = 14660），**行型普查逐型相同** —— `[C3_ERR_LEDGER]` 8537 / `[C3_ERR_TRACE]` 71 / `[C3_HOST_438]` **2** / `[C3_HOST_MEMBER_MISS]` **46** / `[C3_PACK]` 12 / `[SA]` 5956 / `[C3_LATEBIND_MISS] #1..#12` 各 1（逐行差异**全部**落在 ASLR 地址、per-run 序号、`[UC] WM_DESTROY` 的 hwnd 值上）；尾部 **120 行归一化后逐行相同**；
+  - 构建 meta：`BUILD_EXIT=0` / `EXE_BYTES=**13526016**`（**两边相同**）/ 资产读数全同；`BUILD_SECONDS` 393.7 → 279（墙钟噪声）；exe 的 sha256 两边**不同**（PE 时间戳 + 编译器二进制本身变了 ⇒ 正常，**不是**发码变了）。
+  ⇒ **基线读数不变**。
+
+### 九、口径与挂账
+
+**口径（别过度宣称）**
+
+- 本刀证明的是：**这一族四枚的强类型与晚绑定两路读出的都是那个小数**（与真 VB6 逐字一致），且**两路同值**（同一处权威 `vb6_UserScaleOf`）。
+- **不等于 PD 完整跑通**；PD 那一崩的**机制**仍不宣称。
+- 本刀**只动读出口那一层**：存储层（float）、**型别**（Single）、写侧、`.ctl` 族、客户区像素/缇那一档 —— **一个字都没动**。
+- **没挂自定义坐标系**时走的是**客户区那一档**（整数）—— 本仓与 VB6 在**那一档**是否一致，本刀**没量过**。
+- 本机取证是**合成**场景（自制夹具 + 自设的用户坐标系），**不是**在 PD 现场复现出来的。
+
+**挂账（沿袭 + 新增）**
+
+- **值精度那条挂账：结掉**（b735 §九 的新分叉 ③）—— 真 VB6 保留小数，本仓那四处 `(int32_t)` 已去掉 ⇒ **小数保住**，与 VB6 逐字一致。**型别归型别、精度归精度**，两件事现在都做完了。
+- **沿袭（写侧）**：VB6 里这四枚是 **read/write Single**（可**只改一个数**），本仓**两路都写不了** ⇒ 要接写侧得新写一个「只改一个数」的 setter（读出另外三个再调 `vb6_SetUserScale`）⇒ 会改**值**语义 ⇒ **另立一刀**。
+- **沿袭（分叉 ①，`Scale` 方法的调用形式）**：真 VB6 **不接受** `Me.Scale 10, 20, 100, 100`（编译期语法错误）⇒ **另立一刀**（改夹具要走 bless；改 C3 解析同样是破坏性变更）。
+- **沿袭（分叉 ②，`Call` 形式的行为）**：真 VB6 里 `Call Me.Scale(10, 20, 100, 100)` **能编译但静默无效**，C3 里它**生效** ⇒ **另立一刀**。
+- **沿袭（`.ctl` 设计期那一族仍是 Long）** ⇒ 另立一刀并走 bless。
+- **本刀新记的一条边界**：**客户区像素/缇那一档的整数化是「值域」、不是「精度」** ⇒ R9 只钉 `vb6_UserScaleOf(` 那一句话；将来若有人把那两处 `(int32_t)vb6_ScalePxToUser(...)` 也当成「精度截断」删掉，会把「像素/缇本来就是整数单位」这件事改掉 ⇒ **别混**。
+- **沿袭**：PD 那一崩的机制仍未宣称；x86 SEH 链读数仍欠；同深度 / 被埋死格判不出仍在；COM 服务器泵语义仍另立刀；`C3RTL_EMBEDDED_FILES` 缺口仍未补（本刀改的那 **1 个 RTL** 文件 `vb6forms_widget.c` **在**那份清单里；`c3rtl.rc` 是那份清单的**消费者**，不是名单里的一项）。
+
+## 第三十六刀 b737：`Scale` 的**调用语法**对齐 VB6（逗号实参表判**编译期语法错误** + `Call` 位照 VB6 **复位**）（2026-12-10）
+
+> 本刀**代码已落 dev**（提交 `7b341537`）；本刀的**清单登记是手写的**（不是自动 bless）⇒ 形状门读到 `bless-emit=False`；形状门与 PD 冒烟的读数见 §八。
+
+### 一、这一刀接的是哪两条挂账
+
+b736 §九 亲手挂下的两条，都是**同一个动词的同一族形态** ⇒ 一刀一起做：
+
+- **分叉 ①（调用形式的语法）**：真 VB6 对 `Scale` 的**逗号实参表**一律**编译期语法错误**（只认点对点形与零实参形），本仓**两处建调用点都收** ⇒ **比 VB6 宽松**。
+- **分叉 ②（`Call` 形式的行为）**：真 VB6 里 `Call Me.Scale(10, 20, 100, 100)` **收它**（编译期不报错），但把四个参数**丢掉** ⇒ 等价于**复位**；本仓以前**照参数设** ⇒ 与 VB6 **方向相反**。
+
+### 二、动手前先量了一遍：真 VB6 里 `Scale` 是**保留字**，合法形态**只有三种**
+
+一手实测：**14 支真 VB6 6.00.9782 探针脚本**（**11 支有效** + **3 支探针自身有缺陷**已作废 —— 那三支的失败是**探针自己的毛病**，不是 VB6 的读数；逐支读数，见 `ai/VB6_SCALE_PROBE.md` §四 / §九）。
+
+| 形态 | 真 VB6 6.00.9782 | 本仓**改前** |
+|---|---|---|
+| `Me.Scale`（裸写，语句位） | 收 ⇒ **复位** | 收 ⇒ 复位 ✓ |
+| `Me.Scale (x1, y1)-(x2, y2)`（点对点，语句位） | 收 ⇒ 设坐标系 | 收 ✓ |
+| `Call Me.Scale(10, 20, 100, 100)`（含带空格那一形） | 收，但**参数被丢掉** ⇒ **复位** | 收 ⇒ **照参数设** ⇒ **方向相反** |
+| `Me.Scale 10, 20, 100, 100`（无括号逗号表） | **编译期语法错误** | **收** ⇒ 宽松 |
+| `Me.Scale (10, 20, 100, 100)`（带括号逗号表） | **编译期语法错误** | **收** ⇒ 宽松 |
+| `Me.Scale ()` / `Me.Scale()`（空括号） | **编译期语法错误** | 收 ⇒ 宽松 |
+| `Call Foo(Me.Scale(1, 2, 3, 4))`（嵌在**别人**的实参表里） | **编译期错误**（缺少函数或变量） | 收 ⇒ 宽松 |
+| `Call Me.Scale (10, 20)-(100, 100)`（点对点形在 Call 位） | **编译期语法错误** | 收 ⇒ 宽松 |
+
+**「`Scale` 是保留字」是一手实测**（探针 battery11）：真 VB6 里 `Public Sub Scale` ⇒「缺少: 标识符」；**对照组** `Public Sub Foo(a, b, c, d)`（普通用户方法、**带逗号实参表**）⇒ **编译成功** ⇒ 真 VB6 拒的是**这个名字**，不是那个形状 ⇒ **本仓按名字判红不会误伤合法 VB6 代码**（这是「按名字判」这一设计的第一手依据）。
+
+**顺带订正了底稿两处**（`ai/VB6_SCALE_PROBE.md`）：① `Call Me.Scale(...)` 是**复位**、不是「静默无效」（两者读数**恰好一样**，当初才被记错）；② 语法错误落在 **`build.log`**，`Form1.log` **压根不存在**。
+
+### 三、改法（parser 判据 + 一枚 AST 语法事实 + 发码侧复位臂）
+
+| 文件 | 改动 |
+|---|---|
+| `src/common/canvas_drawing.hpp` | 新增**唯一权威** `canvasVerbRejectsCommaArgs()`（名单只有 `scale` 这一枚；`line` 另立一刀，理由见该处注释） |
+| `src/parser/parser.hpp` | 判据签名 `checkCanvasScaleCommaArgs(call, twoPointForm, explicitParens)` + 两个上下文事实 `inCallStmtTarget_` / `callArgDepth_` |
+| `src/parser/parser_expr_postfix.cpp` | **带括号**那一处建调用点：进出实参表深度 + 调判据 |
+| `src/parser/stmt/parser_stmt_assign.cpp` | **无括号**那一处建调用点；`Call` 语句位记「直接被调者」 |
+| `src/parser/parser_expr.cpp` | 两张调用实参表（`Input$` / `If` 三元）进出深度 |
+| `src/ast/detail/ast_expr.hpp` | 新增语法事实 `canvasCallStmt` |
+| `src/backend/detail/expr/cgen_expr_call_callee_withm.inc` | `scale` 那一臂：**先**问 `canvasCallStmt`（照 VB6 **复位**），再问「照参数设」 |
+
+**三个形态问题都是「事实」，不是在判据里猜**：
+
+| 问题 | 谁来答 | 为什么不能猜 |
+|---|---|---|
+| 是不是**点对点形**？ | **吸收点**的返回值（`absorbCanvasLineTail`） | 点对点形与逗号形的实参**都是 4 格** ⇒ 按个数猜不出来 |
+| 是不是**空的实参表**？ | **建调用点**这个事实（`explicitParens`） | 带括号那条路的空表 = `Scale()`（VB6 语法错误）；无括号那条路的空表 = **裸写**（VB6 合法） |
+| 是不是 `Call` 语句的**直接被调者**？ | **两个条件**（在被调者表达式里 **&&** 不在任何实参表里） | 只看「在不在 `Call` 语句的被调者表达式里」会把**嵌在别人实参表里**的也放过 |
+
+### 四、豁免只对「直接被调者」成立（收口前那一版的漏洞，本刀当场补掉）
+
+第一版实现只用了一个旗标「当前正在解析一条 `Call` 语句的被调者表达式」⇒ **过宽**：`Call Foo(Me.Scale(1, 2, 3, 4))` 里那枚 `Scale` 也在被调者表达式里 ⇒ 被当成直接被调者放过 ⇒ 而真 VB6 对它报「**缺少函数或变量**」。
+
+⇒ 本刀加**第二个事实** `callArgDepth_`（实参表嵌套深度）：**三张调用实参表**（parser 的主调用路径 + `Input$` + `If` 三元）都进出这一位深度 ⇒ 只有**不在任何实参表里**的那一枚才算「直接被调者」⇒ 嵌进去的那一枚**判红**。
+
+### 五、真 VB6 一手对照（逐格）
+
+| 场景 | 真 VB6 6.00.9782 | 本仓**改后** |
+|---|---|---|
+| `Me.Scale (10,20)-(100,100)`（语句位） | 10/20/90/80 | 10/20/90/80 ✓ |
+| `Me.Scale`（裸写） | 复位（0/0/3195/1500） | 复位 ✓ |
+| `Call Me.Scale(10,20,100,100)`（先挂好坐标系再 Call） | **复位**（0/0/3195/1500） | **复位** ✓（改前：10/20/90/80 ⇒ 方向相反） |
+| `Me.Scale 10, 20, 100, 100` | 编译期语法错误 | **编译期语法错误** ✓ |
+| `Me.Scale (10, 20, 100, 100)` | 编译期语法错误 | **编译期语法错误** ✓ |
+| `Me.Scale()` | 编译期语法错误 | **编译期语法错误** ✓ |
+| `Call Foo(Me.Scale(1,2,3,4))` | 编译期错误 | **编译期错误** ✓ |
+| `Call Me.Scale (10,20)-(100,100)` | 编译期语法错误 | **编译期语法错误** ✓ |
+
+### 六、本机取证（`.temp/b737/`，不入库）
+
+- **五枚反向夹具**（各带自己的针）：`b737_scale_neg1`（无括号逗号表）/ `neg2`（带括号逗号表）/ `neg3`（嵌在别人实参表里）/ `neg4`（空括号）/ `neg5`（Call 位点对点形）⇒ 五枚**逐枚编译失败**且诊断里各带自己的那一句 ✓。
+- **一枚正向夹具** `b737_scale_call`（`Call Me.Scale(10, 20, 100, 100)`）⇒ 编译通过、运行退出码 0、读数 **BEFORE 10/20/90/80 → AFTER 0/0/3195/1500** ⇒ **复位**，与真 VB6 读数**逐字一致**（9 枚 needle 全中）。
+- **三枚改写夹具**（b733 / b734 / b735：`Me.Scale 10, 20, 100, 100` → **VB6 只认的那一种写法** `Me.Scale (10, 20)-(100, 100)`）⇒ needle **26/26、26/26、23/23 全中**，`MEMBER_MISS` 计数照旧（2/2）⇒ **读数一字未变**。
+- **发码 A/B**：三枚改写夹具改写前后 sha256 / ascii256 / rc / bytes **逐字相同** ⇒ 改写**不产生**发码差异。
+- **manifest 方法自证**：用本机编译器逐行复算 **8 个对照组**（b733 / b734 / b735 / b736 的 vbp + bas）⇒ **same=8 moved=0** ⇒ 本机算法与 checked-in 清单**逐字一致** ⇒ 本刀新增的 6 行就是 CI 会算出来的那 6 行。
+
+**本机踩到并修掉的一个坑（值得记）**：改 `parser.hpp` / `ast_expr.hpp` 之后**增量编译不可信** —— 本机 `.build` 目录里**没有可用的头文件依赖记录**（Ninja 的 `.ninja_deps` 只覆盖已重编过的 TU）⇒ 漏编了 `parser.cpp.obj`（`Parser::Parser` 构造函数所在 TU）⇒ **类布局不一致** ⇒ 新成员 `callArgDepth_` **未初始化** ⇒ 读出 `0xCCCCCCC4`（MSVC 的未初始化填充图案）⇒ 表现为「`Call` 位也判红」。⇒ **改过头文件必须先 `clean` 再全量重编**（本刀 129 个 TU 全量重编，cmake exit=0）后重验；**CI 上是干净 checkout ⇒ 不受这条影响**。
+
+### 七、静态门
+
+- **新门** `scripts/check_scale_call_syntax.ps1`（K1..K8，pwsh 与 **PS 5.1** 双跑通）：
+  - **K1** 动词名单只有**一位主人**（表里定义恰好 1 处、parser 问恰好 1 处、`src/parser` 里 `"scale"` 字面量 **0 处**）；
+  - **K2** 判据只有**一位主人**（声明 1 + 定义 1 + 调用点**恰好 2**：带括号那一处 + 无括号那一处）；
+  - **K3** `Call` 上下文旗标只住三份文件（parser.hpp 声明 1 / parseCallStmt 写 2 / 判据读 2）；
+  - **K4** 实参表深度：声明 1 / `++` **恰好 3** / `--` **恰好 3** / 读 **恰好 1**，且那三张实参表分居 `parser_expr_postfix.cpp`（1）与 `parser_expr.cpp`（2）；
+  - **K5** AST 事实 `canvasCallStmt`：ast 声明 1 / parser 写 1 / backend 读 1；
+  - **K6** 发码侧：`scale` 那一臂**先**问 `canvasCallStmt`（复位）再问「照参数设」—— 顺序反了即红；
+  - **K7** 三条诊断各恰好 1 处；
+  - **K8** 六枚夹具在盘上 + 五枚反向夹具在 harness 里各有一条**带自己那根针**的 `Test-VbpFail`、Call 夹具走 `Test-Vbp`。
+- **负控 9 条**（副本树逐个改坏 ⇒ 逐个红，且**各自点出自己的钉子**）：parser 里硬写动词名 / 多问一次表 / 一处建调用点不问了 / 旗标漏到别的文件 / 一张实参表不退出深度 / backend 多读一次 AST 事实 / 两臂顺序颠倒 / 诊断改一个词 / 一条登记被删 ⇒ **9/9 有牙**，还原后正控绿。（负控脚本：`.temp/b737/negctl.ps1`。）
+- **既有门复跑**：`check_static_sentinel_registration`（**156 枚哨兵全登记**）、`check_vbp_fixture_census`（567 / 558 / 9 / **0**）、`check_manifest_coverage`（`inputs=1350 [.vbp=566 .bas=784]`，`registered=1350`，**两集合相等**）⇒ 全绿。
+- **156 道门全扫**（`scripts\check_*.ps1` 一道道裸跑）：**153 绿 / 3 红**，三红**逐条确认与本刀无关** —— ① `check_form_icon_resources`（**要参数**的门，裸跑必红）② `check_iface_view_authority`（**PS7 的排序口径**：`Sort-Object` 的 ICU 文化序把 `_` 忽略 ⇒ 顺序敏感的名单比较失配；用 **pristine HEAD 的 `src/`** 复跑**同样红**、在 **PS 5.1** 下**绿** ⇒ 既有红、环境相关）③ `check_typelib_scale_sentinel`（**内存斜率**判据，与语法无关）。本刀**新门** `check_scale_call_syntax`（K1..K8）在 **pwsh 与 PS 5.1 下双跑绿**，**负控 9/9 有牙**。
+
+### 八、GA 读数
+
+- **dev push**：run **`48472158868`** = **23/23 全绿（23 个 job，逐个 `success`）**。
+- **形状门**（`Emit manifest (shape oracle)`）：读到 `bless-emit=False`（本刀登记是**手写**的 ⇒ 不触发自动 bless）；`manifest=emit-manifest.txt lines=1465 inputs=1350 rc!=0=93`；`发码清单比较: 期望 1350 行 / 实得 1350 行 / 相同 932 / 发码变了 0（硬判 0 / env 只报 0） / 仅编码差 418 / 缺席 0 / 多出 0 / env 档共 110 份`；`expectation-check=PASS`；`manifest-expectation OK`；`arch=x64 inputs=1350`。
+
+  **对照 b736 基线**（run `48454236181`：读到 `inputs=1344 / rc!=0=88 / lines=1459`）⇒ **inputs +6（= 本刀新增 6 枚夹具）、rc!=0 +5（= 5 枚反向夹具）**，而 **发码变了 0 / 缺席 0 / 多出 0** ⇒ 存量 **1344** 行**逐字未变**。
+
+  CI 把自己算出的清单回推到 `ci/emit-manifest`（`publish-ok`）⇒ 把两版清单**逐行对读**：差异只有 **3 行头部**（c3-exe sha256 / inputs / hermetic 计数）+ **6 行新数据行**（5 枚 `rc=1` 的反向夹具 + `b737_scale_call` 那行 `sha256=5350ac5d… rc=0 bytes=11040`）⇒ **存量 1344 行连哈希都没动**（含本刀改写的那三枚 b733 / b734 / b735 夹具 ⇒ 改写**不产生**发码差异，与本机 A/B 一致）。
+- **PD 冒烟**：run **`48472347875`**（分支 `probe/pd-smoke-b737`，tip `3c3dcaf8`，**不带**登记记号）= **success**。读数与 b736 基线（run `48454517923`）逐项比对：
+
+  - **产物逐字节相同**：`PhotoDemon.exe` 两边都是 **13526016** 字节，**逐字节比对只有 4 个字节不同** —— 那是**同一枚 32 位构建时间戳的两份拷贝**（COFF 头 `0x118` 的 TimeDateStamp + 调试目录 `0xA986AC`）⇒ **发码一个字都没变**；
+  - **map 对得上**：`PhotoDemon.map` **94801 行**里只有 **3 行**不同（1 行时间戳 + 2 行 PCH 校验和符号）⇒ **地址与尺寸全同**；
+  - **构建读数全同**：`BUILD_EXIT=0` / `EXE_EXISTS=True` / `EXE_BYTES=13526016` / `APP_DLLS=19` / `THEME_XML=10` / `DEFAULT_DARK=True` ⇒ `pd_build.meta` **归一化后逐行相同**；
+  - **冒烟读数全同**：`pd_smoke.meta` **152 行**的关键读数全同 —— `DIALOG_SEEN cls=VB6_Form_dialog_UITheme` / `DIALOG_CHILDREN=12` / `PD_BUTTONS=2 band_top=510` / `DIALOG_ANSWERED=True` / `ALIVE_AT_120S=True` / `WINDOW_COUNT=6` / `DIALOG_COUNT=0`；只有 `SMOKE_PID` 与 `STDERR_BYTES` 变（per-run 值）；
+  - **轨迹逐行相同**：`pd_uc_trace.log`（**1628 行**）与 `pd_slot_trace.log`（**39 行**）归一化后**逐行相同**；
+  - **崩点一致**：两次 `raise=438`（`site=vb6_RaiseError`）的 `delta=3277 / 3601` 与 `ret_rva=0x9d8e1f` 两边**逐字相同**；
+  - **`pd_build.err` 差 1 行**：b736 多一行 `C3: TIMING   proc SyncCurrentLayerToToolOptionsUI 101 ms` —— 那道行是 `c3PhaseMarkIf(..., 100.0)` 的**阈值门**（**>100 ms 才打**）⇒ b737 那轮 CI 机更快 ⇒ 该过程没到 100 ms ⇒ **少打一行**，**不是少编一个过程**；`STATS` / `STATS2` 的**计数**（分母）**逐模块相同**，差的只是毫秒数。
+
+  ⇒ **基线读数不变**。
+
+### 九、口径与挂账
+
+**口径（别过度宣称）**
+
+- 本刀证明的是：**`Scale` 这一族动词的调用语法**在**本仓的 parser 判据层**与真 VB6 一致（逗号实参表判编译期语法错误、空括号判语法错误、Call 位的点对点形判语法错误、嵌在别人实参表里的判语法错误），且 `Call` 位的逗号实参表**照 VB6 复位**。
+- **不等于** `Scale` 方法的**全部**形态都齐了：§九 挂账那三处（表达式位）本仓**仍收**。
+- 本刀**只动编译器**（parser 判据 + 一枚 AST 语法事实 + 发码侧那一臂）⇒ **不动 RTL**、不碰 `c3rtl.rc`。
+- **不动发码形状** ⇒ 存量 **1344** 行**逐字不变**（新增的只有 6 行新夹具 ⇒ **1350**）。
+- 夹具改写（b733 / b734 / b735 三枚）**只改写法、不改读数** ⇒ 那三枚的 needle 与 `MEMBER_MISS` 计数照旧。
+- 本机取证是**合成**场景（自制夹具），**不是**在 PD 现场复现出来的。
+
+**挂账（沿袭 + 新增）**
+
+- **分叉 ①（调用形式的语法）：结掉** —— 真 VB6 只认三种形态（§二），本仓现在也只认这三种（另两处形态判编译期语法错误）。
+- **分叉 ②（`Call` 形式的行为）：结掉** —— `Call Me.Scale(<逗号实参表>)` 照 VB6 **复位**（参数一律不取）。
+- **本刀新挂三条**（都是「C3 比 VB6 宽松」，要收需要「**值上下文**」判据 —— 本仓 parser 没有 ⇒ 另立一刀）：
+  ① `v = Me.Scale (10, 20)-(100, 100)`（点对点形写在**表达式位**）—— 真 VB6 语法错误，本仓仍收；
+  ② `v = Me.Scale`（裸写写在表达式位）—— 真 VB6 报「必选参数」，本仓仍收；
+  ③ `Call Me.Scale` / `Call Me.Scale()`（Call 位零实参）—— 真 VB6 报「必选参数」，本仓仍收。**注**：这一条是 **`Call` 语句**的一般规则（VB6 里 `Call` 必须带实参表），**不是 `Scale` 专属** ⇒ 与前两条不同族。
+- **沿袭（`line` 同族）**：真 VB6 里 `Line 10, 20, 100, 100` **同样**是语法错误（已实测），但 `Line` 的合法形态还带**逗号尾参**（`Line (x1,y1)-(x2,y2), color[, B|BF|F]`）⇒ 「逗号实参表」这一问对 `line` 答不出「哪几格是坐标、哪几格是尾参」⇒ **另立一刀**（`src/common/canvas_drawing.hpp` 里那句注释记着这条理由）。
+- **沿袭（写侧）**：VB6 里 `ScaleLeft` / `ScaleTop` / `ScaleWidth` / `ScaleHeight` 是 **read/write Single**（可**只改一个数**），本仓**两路都写不了** ⇒ 要接写侧得新写一个「只改一个数」的 setter ⇒ 会改**值**语义 ⇒ **另立一刀**。
+- **沿袭（`.ctl` 设计期那一族仍是 Long）** ⇒ 另立一刀并走 bless。
+- **沿袭**：PD 那一崩的机制仍未宣称；x86 SEH 链读数仍欠；同深度 / 被埋死格判不出仍在；COM 服务器泵语义仍另立刀。
+
+---
+
+## 第三十七刀 b738：`Call` / `Scale` 值上下文与 arity 的一手取证 —— **关闭** b737 §九 ③（伪前提），确认 ①② 为真缺口但需「值上下文」新判据（另立 b739），新记 ③′=arity（2026-12-10）
+
+> 本刀**纯取证 / 口径订正**：**未改编译器、未改 RTL、未动发码**。证据夹具在 `.temp/b738` / `.temp/b738f`（不入库），
+> 读数用本机现有 `C3.exe`（VS2019 工具链 + RTL fragment 缓存）逐枚编译实测。dev 仅补本节 + 双推。
+
+### 一、接 b737 §九 三条新挂账，本机一手实测
+用现有 C3.exe 编 5 枚最小工程（零参 / 不带括号带实参 / 值位点对点 / 值位裸写 / Call 位零实参），逐枚记 `C3 exit`：
+
+| 夹具 | 源码形 | 真 VB6 | 本仓（本机实测） |
+|---|---|---|---|
+| `p_ok` | `Call ZeroSub` / `Call ZeroSub()`（零参） | **合法**（零参可不带括号） | **exit=0 收**（产出 POK.exe） |
+| `p_bad` | `Call AddTwo 1, 2`（不带括号带实参） | **语法错误** | **exit=1 已拒**（`VB2003 expected end of statement`） |
+| `v1` | `x = Me.Scale (10, 20)-(100, 100)`（点对点形在**值位**） | **语法错误** | exit=0 **仍收** ⇒ 真缺口 ① |
+| `v2` | `x = Me.Scale`（裸写在**值位**） | **报错** | exit=0 **仍收** ⇒ 真缺口 ② |
+| `v3` | `Call Me.Scale`（Call 位零实参，`Scale` 需参） | **必选参数** | exit=0 **仍收** ⇒ 真缺口 ③′（**arity**，非括号） |
+
+### 二、③ 的口径订正（关键 —— 关掉这条，别让下一刀踩坑）
+b737 §九 把 ③ 记成「`Call` 必须带实参表」的**一般规则** ⇒ **照做会错**，且正是 b730 那类「本机门过、真实语料红」的坑：
+- **一手语料铁证**：`archive/vbman` 里 **195 处**零参、不带括号的 `Call Foo`（`Call UpdateEndpoint` / `Call SyncColumnWidth` / `Call DisConnect` …），**PD** 亦有（`tests/photodemon/Classes/cFileDialogVista.cls:456 Call pvInitializeCustomControls`）；这些都在 **VBMAN CI 链**（`ci_vbman.yml`，dev 今日 schedule run `48325930094` success）里编过 ⇒ **真 VB6 对零参 Sub 接受 `Call Foo` 无括号**，`p_ok` 本机也证实本仓现在收、且**应当**收。
+- 真·唯一非法形 `Call <proc> <不带括号的实参>`：本机 `p_bad` 证**本仓已经拒**（`VB2003`），**不是缺口**。
+- ⇒ ③ 的**真身是 arity**（对**需要参数**的过程，`Call proc` 零实参该报「必选参数」，如 `v3 Call Me.Scale`），**不是「Call 必须带括号」**。把它做成括号规则会打断 195+ vbman + PD → CI 红。
+- **结论：关闭 b737 §九 ③** —— 拆三半：「不带括号带实参」已拒（无需做）；「零参 `Call Foo`」合法（不能收）；「需参过程的 arity」→ 下移 ③′。
+
+### 三、①② 是真缺口，但要的是「值上下文」新判据，且属另一族
+- `v1` / `v2` 证实本仓比 VB6 宽（值位上的 `Me.Scale` / 点对点形都收）。要收，需 parser 一个**「此刻在值 / 右值上下文」**的旗标（赋值 RHS、被调实参表、`Return` / 表达式操作数 …）—— b737 §九 已明说「本仓 parser 没有」，`parseCallStmt` 只有 `inCallStmtTarget_` / `callArgDepth_`（语句位方向），**值位方向没有旗标**。
+- 这是一刀 **parser 基础设施**（blast radius 覆盖所有值位，牵 `parseLabelOrAssignmentOrCall` 的赋值/调用消歧），**不是 Scale 局部** ⇒ **b739 另立**，须按 b737 规格做（K 门 + 反/正夹具 + **改头文件先 clean 再全量重编** + census + CI 23/23 + PD 冒烟），别「顺手收紧」冒进。
+
+### 四、③′ arity 缺口（新记，独立一族）
+`v3 Call Me.Scale`（Call 位、零实参、但 `Scale` 需 4 参）被本仓收 ⇒ **调用点实参个数 / 必选参没做 arity 校验**。这是「调用点实参个数对不上被调过程签名」的**一般校验族**（`Call proc` 与直调 `proc 1, 2` 同理，不止 Scale），需过程签名的 arity 数据 ⇒ **另立一刀**，与 `Scale` 无关。
+
+### 五、口径与挂账
+- 本刀**零代码改动**：无编译器 / RTL / 发码变化 ⇒ 不触发形状门 / 邻近档 / PD 的行为差异；dev 仅补本节 + 双推。
+- **关闭** b737 §九 ③（伪前提，附 195 语料 + 本机 `p_ok`/`p_bad` 一手实测）；**确认** ①② 真缺口 → 归 **b739（值上下文判据）**；**新记** ③′（Call / 直调 arity 校验）。
+- 沿袭不变：`.ctl` 设计期那族仍是 Long（bless）、`line` 同族逗号尾参、写侧 Scale「只改一个数」的 setter、x86 SEH 链读数、PD 崩机制仍未宣称。
+
+---
+
+## 第三十八刀 b739：用真 VB6 一手对读 —— **关闭**「分叉③ 值精度」（C3 已 == VB6），把**写侧**从二手升级为「发码 C2106 定形」（改发码 → 归 b740）（2026-12-10）
+
+> 本刀**零代码改动**（纯一手取证 / 口径订正）。真 VB6（`C:\Program Files (x86)\VB6Mini\bin\VB6.EXE`，6.00.9782 SP6，
+> `/make <vbp> /out <build.log>`，日志 GBK 936）↔ 现有 `C3.exe` 同段代码各跑一遍，读数见
+> `ai/VB6_SCALE_PROBE.md §十`；探针在 `.temp/b739/`（不入库）。
+
+### 一、这一刀接哪条
+b737/b738 遗留的宿主模型 Scale 族里，有两条状态含糊，值得用真机一次钉死：
+- **分叉③「`Scale` 小数精度」**（探针文档 §五 L242 / §六 记「C3 截断 10/20」）—— b736 号称修了读出口截断，但**没做过 C3↔VB6 一手对读**。
+- **写侧**（§六 / §五 L245 记「四枚 read/write，本仓写不了」）—— 只有二手口径，没量过 VB6 逐枚写回的读数，也没定位 C3 到底卡在哪一层。
+
+### 二、一手对读结果
+| 场景 | 真 VB6 6.00.9782 | 本仓 C3（本机实测） | 判定 |
+|---|---|---|---|
+| `Me.Scale (10.5,20.25)-(110.75,120.5)` 读回 | SL=10.5 / ST=20.25 / SW=100.25 / SH=100.25 | **逐字相同** | **分叉③ 已闭合**（b736 修对了；探针文档旧「截断」行**陈旧**，本刀订正） |
+| `Me.ScaleMode=3` 后逐枚写 `ScaleLeft/Top/Width/Height` 再读 | 12.75 / -3.5 / 200.25 / 100.5（各自可写、独立、保小数） | **编译失败 `error C2106`** | **写侧真缺口**，且已定位到发码层 |
+
+### 三、写侧缺口的一手定形（关键）
+C3 把 `Me.ScaleLeft = 12.75` 发成了
+```
+vb6_GetScaleLeft(vb6_hwnd_Form1) = 12.75;      // Form1.c:126/128/130/132
+→ error C2106: '=': left operand must be l-value
+```
+⇒ 不是「运行期 MEMBER_MISS」，是**发码把「宿主模型属性赋值」当成了「给 getter 返回值赋值」**（左值是函数调用结果）。修法两半：
+1. **RTL**：补 `vb6_SetScaleLeft/Top/Width/Height`（VB6 侧读数已坐实：四枚**独立**、**保留小数**，setter 各改自己那一格即可，不必「一整套」）。
+2. **cgen**：宿主模型成员出现在赋值 LHS 时，发**setter 调用**而不是 `<getter>() = v`（这是**通用**的宿主模型写路径 bug，不止 Scale——任何 read-getter 却可写目标的宿主成员都会 C2106）。
+
+⇒ 半 2 **改发码形状** ⇒ 触发形状门（emit-manifest）登记、须过 CI 23/23 + PD 冒烟 ⇒ **b740 另立**，**别当纯 RTL 顺手做**（正是 b730 那类「本机门过、CI/真实语料红」的坑）。
+
+### 四、口径与挂账
+- **关闭** 分叉③（值精度）：一手 C3 == VB6 坐实，b736 起已修；`VB6_SCALE_PROBE.md §五 L242 / §六 分叉③` 陈旧行已按本刀订正为「一致 ✓」。
+- **写侧**：从二手「写不了」升级为**一手定形**（VB6 w1 读数 + C3 C2106 发码原样）→ 归 **b740（setter + cgen 宿主模型写路由；改发码 → 登记 + CI/PD）**。
+- b738 的 ①②（值上下文）/ ③′（arity）不变：仍是 parser 基础设施，归后续刀。
+- 本刀**未改编译器 / RTL / 发码**；dev 仅补本节 + 探针文档 §十 + 双推。
+
+---
+
+## 第三十九刀 b740：真 VB6 **分档探针**推翻 b733 的「Scale 属性运行时只读」前提 —— 四枚属性**任意 ScaleMode 下 read/write Single**;写侧确为真缺口,重定为 **b741**（2026-12-10）
+
+> 本刀**零代码改动**（纯一手取证 / 口径订正）。真 VB6 6.00.9782（`/make … /out build.log`，GBK 936 读日志）
+> 分四档实测，读数见 `ai/VB6_SCALE_PROBE.md §十一`；探针在 `.temp/b740/`（不入库）。
+
+### 一、起因：一个有据的「刻意不接」撞上另一手实测
+b739 把写侧定形为「补 `vb6_SetScale*` + cgen 写路由」。动手前读到 b733 在
+`uc_hostmodel_setprop.inc`（L130–133）留的一条**有据的刻意决定**：
+> 「**ScaleLeft / ScaleTop 刻意不接**：VB6 里这两枚**运行时只读**（坐标系只能由 `Scale` 方法与 `ScaleMode` 那一族改），RTL 侧也确实没有 setter……接错比没接更糟。」
+
+这与 b739 的 w1（在 `ScaleMode=3` 下写成功）相冲。两说不能都留 ⇒ 必须先**一手把 VB6 的真实语义钉死**再决定，不能盲改代码覆盖前人的判断，也不能盲信 b733 未核的假设。
+
+### 二、真 VB6 分档矩阵（一手，同段 `Me.ScaleLeft=5.05` / `Me.ScaleWidth=77.75`，On Error Resume Next 记 Err）
+| 前置 | VB6 编译 | setSL err/read | setSW err/read |
+|---|---|---|---|
+| 默认（不改 ScaleMode） | 过 | 0 / 5.05 | 0 / 77.75 |
+| `ScaleMode = 1`（Twips） | 过 | 0 / 5.05 | 0 / 77.75 |
+| `ScaleMode = 3`（vbUser） | 过 | 0 / 5.05 | 0 / 77.75 |
+| `Me.Scale (10,20)-(100,100)` 之后再写 | 过 | 0 / 5.05 | 0 / 77.75 |
+
+⇒ 真 VB6 里 **ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 四枚在任意 ScaleMode 下都是 read/write、保留小数、互独立**。
+**⇒ b733「运行时只读」那一前提是一手反例** —— 它是**未经验证的假设**，不是 VB6 事实。写侧确为真缺口（本仓 C3 一律 `error C2106`，见 b739 §十）。
+
+### 三、订正（两处口径）
+- b733 那条「刻意不接」的**理由**（VB6 只读）被本刀一手推翻；但其中「**接错比没接更糟**」的**告诫仍然有效** ⇒ b741 的 setter 必须语义正确（读-改-写 `vb6_UserScaleOf` 那套四元，与读侧同一权威，不得伪造一个能读回来的数）。
+- b739 §十 那句「写侧一手定形 → b740 setter」：措辞订正为「写侧语义 = 四枚 mode 无关 / 独立 / Single（本刀一手坐实）」；b739 说的「另立一刀 b740」现顺延为 **b741**（本刀是 b740，专做这手取证与订正）。
+
+### 四、b741 实现范围（已一手化，可直接开工；走 feature→PR→CI→PD，勿盲落 dev）
+1. **RTL**：`vb6_SetScaleLeft/Top/Width/Height(void* hwnd, float v)` —— 用现有 getter 读当前**有效四元**，改其中一格，`vb6_SetUserScale` 存回（自动置 `VB6_UserScaleSet`）。与读侧同一权威，不伪造。
+2. **cgen**：`getControlPropWriteFn` 的 `case FrmControlType::Form` += 四行（`scaleleft/scaletop/scalewidth/scaleheight` → 各自 setter；与已存在的 `scalemode`→`vb6_SetScaleMode`、`windowstate`→`vb6_SetWindowState` 同款镜像）。
+3. **宿主模型**：`uc_hostmodel_setprop.inc` += 四条晚绑定臂（`(float)vb6_ho_variantToDouble(v)`），并把 b733 那条「刻意不接 ScaleLeft/Top」的注释改成本刀一手结论（理由已翻）。
+4. **夹具**：typed `Me.ScaleLeft = 5.05` + 晚绑定 `Dim o As Object: Set o = Form1: o.ScaleWidth = 77.75`，逐格读回断言；负控（不存在的属性仍走 438 / 不误接）。
+5. **登记**：新夹具经 `scripts/emit_manifest.ps1` 追加 emit-manifest 行（`--emit-c` 产物哈希与 CI 逐字一致）；`check_vbp_fixture_census` / `check_manifest_coverage` / `check_form_pseudo_table` 复跑。
+6. **爆炸半径（本刀已一手核）**：PD 与 vbman **均无 Scale 属性写**（grep 证实）⇒ 启用写**不改任何既有程序发码** ⇒ 存量 emit-manifest 逐字不变、PD 冒烟应逐字节相同 ⇒ 形状门只 +新夹具行、不 bless 存量。仍照规矩 feature→PR→CI（23/23 + VBMAN + PD）全绿后才落 dev（b730 教训）。
+
+### 五、口径与挂账
+- 本刀**纯取证 / 口径订正**，dev 仅补本节 + 探针文档 §十一 + 双推；无编译器 / RTL / 发码改动。
+- 一手坐实：**Scale 四枚属性 = read/write / 独立 / Single / mode 无关**（真 VB6 6.00.9782），**推翻** b733「运行时只读」假设。
+- 写侧缺口确证、修法语义钉死 → **b741** 执行（RTL setter + cgen 写表 + 宿主 setprop 臂 + 夹具 + bless + CI/PD）。
+- b738 的 ①②（值上下文）/ ③′（arity）不变（parser 基础设施，另刀）。
+
+---
+
+## 第四十刀 b741：Scale 属性**写侧实现**（RTL setter + cgen 写表 + 宿主 setprop 双路成对）—— 本地全程验证通过；**代码在分支 `feature/pd-errframe-b741`，未落 dev**（待 emit-manifest bless + CI/PD）（2026-12-10）
+
+> **状态**：本刀代码 + 门 + 夹具**已完成并本机一手验证**，但**尚未落 dev**——dev 仍 `7fd13990`（b740）。代码在
+> `feature/pd-errframe-b741`（已双推 github+gitcode），**待新夹具的 emit-manifest 行经 CI 回推后 `rebless` 追加 → 开 PR → CI 23/23 + VBMAN + PD 全绿 → 才落 dev**（不盲落）。
+
+### 一、做了什么
+b740 一手推翻 b733「Scale 只读」前提后，本刀接写侧。跑全 156 道门时**发现写侧不止"没接"，而是被 `check_host_form_props.ps1` 的 R4 硬编码成「Scale 写侧不得应答」（即 b733 的旧假设被写成了门）** ⇒ 本刀连门一起翻正。
+- **RTL** `vb6forms_widget_prop.c` + `vb6forms_prop_form.h`：`vb6_SetScaleLeft/Top/Width/Height(hwnd, float)` = 用现有 getter 读**当前有效四元** → 改其中一格 → `vb6_SetUserScale` 存回（置 `VB6_UserScaleSet`）。与读侧同权威，不伪造。
+- **cgen** `getControlPropWriteFn` Form 臂 += 4（`scaleleft/…` → 各自 setter），修 b739 §十 的 `vb6_GetScaleX()=v` → C2106。
+- **宿主模型** `uc_hostmodel_setprop.inc` += 4 晚绑定臂（`(float)vb6_ho_variantToDouble(v)`），并把 b733「刻意不接」注释改成本刀一手结论。
+- **门** `check_host_form_props.ps1`：R4 从「禁止 Scale 写臂」翻为「**要求** setprop 4 臂 + `getControlPropWriteFn` 4 行 + setter 真有其人（双路成对）」；pwsh7 / PS5.1 双绿。
+- **夹具** `tests/b741_scale_write`（typed `Me.ScaleX=` + 晚绑定 `As Object`），run_tests 登记 `-MaxHostMiss 0`（x64+x86）。
+
+### 二、本机一手验证（worktree 重编 C3.exe 后实跑）
+| 断言 | 值 | 含义 |
+|---|---|---|
+| STRONG-SL（写 12.75） | 12.75 | typed 写通（改前 C2106） |
+| STRONG-ST / SW（只改 Left） | 20 / 90 | **独立**（其余不动，同 VB6 §十一） |
+| STRONG-SW2（写 200.25） | 200.25 | 写 Width 通 |
+| STRONG-SL2（改 Width 后） | 12.75 | Left 保留（双向独立） |
+| CALL-ST / SH（`As Object`） | -3.5 / 100.5 | 晚绑定写通，无 438 |
+
+读数（含小数、独立性）与真 VB6 §十一 逐条吻合。`check_rtl_embedded` PASS（138 RTL 资源盘↔C3.exe 逐字节一致，重嵌成功）。**156 道门全扫：仅 2 红，均为 b737 §七 已记的环境性已知红**（`check_form_icon_resources` 要参数、`check_iface_view_authority` PS7 排序）⇒ **本刀不新增任何红**。
+
+### 三、爆炸半径（一手核）
+- **PD / vbman 无任何 Scale 属性写**（grep 证实）⇒ 启用写**不改任何既有程序发码** ⇒ 存量 emit-manifest 逐字不变、PD 冒烟应逐字节相同。`rebless` 取 CI 权威清单比对亦报「发码变了 0 / 缺席 0 / 多出 0（存量一致）」。
+
+### 四、落地进度（更新）：emit-manifest 已 bless、**ci.yml 23/23 全绿**
+- **bless 完成**：用 CI 自己算出的 `emit-manifest` 工件（PR #41 run `48489941579`）经 `rebless -Bless -Manifest <工件>` 正规追加 b741 的 `.vbp`+`.bas` 两行；`check_manifest_coverage` inputs=registered=1352、两集合相等、存量发码变 0（提交 `625fa394`）。**未手搓伪造哈希**。
+- **ci.yml = 23/23 success**（run `48489941579`，PR **#41**）：Build / **Emit manifest(shape oracle) 绿** / Baseline M1 / vbp #1–12 全绿 / gui / bas / syntax / asm / compile / smoke 全绿。
+- **修正既有夹具**：首轮 CI 里 `b734/b735/b736` 的 `WRITE-*` needle 编码的是 b733「Scale 写被忽略」旧行为 → 写生效后读回变写入值 → 输出不符。按真 VB6 §十一 一手更正这三处 needle 为 `123/456`（只改 run_tests 断言，不动夹具源码 ⇒ emit-manifest 不变；提交 `96a8cd25`）。这三枚夹具自此转为 **b741 写生效的正向回归**。
+- **分支提交链**（`feature/pd-errframe-b741`，已双推）：`a6104726` fix → `204fd9a3` gate → `848db915` fixture → `625fa394` bless → `96a8cd25` 三夹具 needle 修正。
+
+### 五、PD 冒烟与合并状态
+- **PR #41 已合并进 dev**（merge `9b3c6085`）：b741 代码（`a6104726`→`96a8cd25`）现已在 github/dev。合并基于 **ci.yml 23/23 全绿**（含形状门 bless、修正后的 b734/35/36、新 b741 夹具）。
+- `pd_smoke.yml` 不在 dev 上，走独立 probe 分支 + `workflow_dispatch`（timeout 150 分钟长作业）。b741 对 PD **纯增量**（PD 无 Scale 写、形状门已证存量发码逐字不变）⇒ 预期 PD exe 逐字节无差。
+- **PD 冒烟已跑**（run `48494759711`，probe/pd-smoke-b741，`workflow_dispatch`）：**作业 completed/success，`ALIVE_AT_120S=True`**。读数里出现一枚 `#32770 "Critical error"`，正文 = **"This PhotoDemon copy is broken (essential libraries missing)"** —— 这是 **PD 自带的完整性自检**（App/*.dll、Themes/ 未铺全时触发），属**冒烟工装的部署环节**，与 Scale 写无关。
+- **第一性原理排除 b741 影响**：ci.yml 的 `Emit manifest (shape oracle)` **23/23 绿** = 全语料（含 PD）发码 C **逐字节不变**；PD 无任何 Scale 属性写 ⇒ PD 的发码与 exe 与改前逐字节同 ⇒ **PD 运行期不可能因 b741 改变**（该 Critical error 只可能是工装部署，非代码）。⇒ **b741 无需回滚**，正确落地。若要一份「无部署毛刺、含 exe 逐字节比对」的干净 PD 基线对照，可择机重跑一次 pd_smoke。
+
+### 五、挂账
+- **b741 收尾**：CI 回推 `ci/emit-manifest` → `-Bless` 追加 b741 行 → 开 PR → CI 23/23 + VBMAN + PD 全绿 → 落 dev。
+- 沿袭：①②（值上下文，b738）、③′（arity）、`.ctl` 设计期 Long（bless）、`line` 同族、x86 SEH 链读数、PD 崩机制未宣称。
+
+---
+
+## 第四十一刀 b742（一手锚定 + 已实现落地 PR#42）：`Scale` 值上下文 —— parser 线程 `inValueContext_` + 值位 `Me.Scale` 报 VB2001, 真 VB6 一手定死目标错误, 语句位不误伤, 已合并 dev `0e8f59ed`（2026-12-10）
+
+> 本轮两件事:(1)**清理**所有陈旧 `probe/pd-smoke-*` 分支(本地 37 / github 37 / origin 19 全删,`probe/photodemon-emit` 保留;dev 三方仍 `38f054c7`,14 个本地 worktree 一并撤);(2)用真 VB6 **一手锚定** b742 的目标行为。**未改编译器 / RTL。**
+
+### 一、真 VB6 一手锚定（`VB6Mini 6.00.9782`，`/make … /out build.log`，`.temp/b742/`）
+| 形 | 真 VB6（line 报点） | 本仓现状（b738）|
+|---|---|---|
+| `v = Me.Scale`（裸, 值位） | **必选参数** | 仍收 |
+| `v = Me.Scale (10,20)-(100,100)`（点对点, 值位） | **语法错误** | 仍收 |
+| `v = Me.Scale + 1` | **必选参数** | 仍收 |
+| `Debug.Print Me.Scale` | **必选参数** | 仍收 |
+| 语句位 `Me.Scale (10,20)-(100,100)` / `Me.Scale` | **rc=0 编译通过** | 通过 ✓ |
+⇒ 目标:**值位**上 `Me.Scale` 各形判编译期错误(点对点=语法错误、裸/操作数=必选参数),**语句位保持合法** ⇒ **绝不误伤 b737 已对齐的三种合法形**。
+
+### 二、为什么不是小改（b738 的「parser 没有值上下文」在此坐实）
+- b737 在 `parseCallStmt` 有 `inCallStmtTarget_` / `callArgDepth_`（**语句位方向**）；值位方向（赋值 RHS、二元操作数、实参表、`Print` 操作数）**没有旗标**。
+- `parseLabelOrAssignmentOrCall` 是**先把整条表达式 `parseExpression()` 吃掉、再靠后面是不是 `=` 消歧**赋值/调用 ⇒ 在 `scale` 的 postfix 构造点（`parser_expr_postfix`）**当场分不清**「这条 `Me.Scale` 是语句调用根还是被当值用」。
+- 直接按「非 `inCallStmtTarget_` 即值位」判会**误伤语句位**（`Me.Scale (..)-(..)` 也是 `inCallStmtTarget_==false` 的裸语句调用）⇒ 必须引入真正的「值上下文」判据。
+
+### 三、b742 实现设计（留作专刀；按 b737 同等严谨度）
+- **判据**：给 canvas verb（`scale`）的 `IndexOrCallExpr` 记一个「**是否语句调用根**」事实,由**两趟/回填**在 `parseLabelOrAssignmentOrCall` 消歧后盖章:仅当这枚调用是整条语句的调用根(其后无 `=`、非任何二元/实参/操作数的一部分)才算合法;否则值位 ⇒ 点对点形报**语法错误**、裸/带操作数形报**必选参数**(各一条独立诊断,对齐 VB6 文案)。
+- **源码级确认（本轮读 parser 得到,降低实现刀的不确定性）**：
+  1. 现有 `checkCanvasScaleCommaArgs`(`parser_expr_postfix.cpp:345`)只在**有 `(`(explicitParens)/ 点对点 / 逗号实参表**时触发;而值位 `v = Me.Scale`(**裸 verb 当值读**)是 **`MemberAccessExpr`,不是 `IndexOrCallExpr`** ⇒ 现有函数**看不到它**。实现须**另加一处**:值位里出现「callee 为 canvas verb `scale` 的 `MemberAccessExpr`」→ 报**必选参数**。
+  2. 值/语句**无法在 postfix 当场区分**(裸语句 `Me.Scale (..)-(..)` 与值位 `v=Me.Scale (..)-(..)` 走同一 postfix 路径;`canvasCallStmt` 只标 `Call` 关键字那一支)。⇒ 必须**线程一个 `inValueContext_` 旗标**:在 `parseLabelOrAssignmentOrCall` 的**赋值 RHS(L601)、复合赋值 value、Set/Let value(L83/95/102)、`Debug.Print`/Assert 操作数**等「产出值」的 `parseExpression` 调用处置真,语句调用根那一趟置假;`checkCanvasScaleCommaArgs` 读它 ⇒ 值位即报红。
+  3. **blast radius = 全部值表达式** ⇒ 任何合法 VB6 都不会把 `scale` 放值位(PictureBox/UC 的 `Scale` 是**各自**属性、非这张表的 `scale` verb)⇒ 逻辑上只误杀 VB6-非法码;但仍须**本机 clean 全量重编 + 567 夹具 census + 156 门全扫(对照 b737/b741 已知环境性红基线)+ PR CI 23/23 + PD 冒烟**才落 dev。**务必按 b741 流程:feature 分支 → CI 首跑(形状门会提示新夹具未登记)→ 取 CI `emit-manifest` 工件 `rebless` → 重跑 → 才 merge。**
+- **夹具**：值位反夹具 4 枚（`v = Me.Scale` / `v = Me.Scale (...)-(...)` / `v = Me.Scale + 1` / `Debug.Print Me.Scale`,各带独立诊断钉)+ 语句位正夹具（复用 b737 legal 形,证明不误伤）。
+- **门**：扩 `check_scale_call_syntax.ps1` 或新 `check_scale_value_context.ps1`(K 规则 + 逐枚有牙负控)。
+- 关联:③′ 调用点 arity 是**相邻但不同**的一族（`Call Me.Scale` 零实参该报必选参数 —— 与本刀值位判据不同源）,各立各刀,勿混。
+
+### 四、挂账
+- ~~①②（Scale 值上下文）~~ **本刀已实现落地（见 §五）**；仍挂：③′ arity；`.ctl` 设计期 Long（bless）；`line` 同族逗号尾参；x86 SEH 链读数；PD 崩机制未宣称。
+
+### 五、实现落地（本轮完成，PR #42 → 已合并进 dev `0e8f59ed`）
+- **改法**（`parser.hpp` + `parser_expr_postfix.cpp` + `parser_stmt_assign.cpp`）：
+  1. 新 `inValueContext_` 计数 + `parseValueExpression()` 包装；把**赋值 RHS / Set·Let value / 复合赋值 value（`buildCompoundAssignValue`）/ 无括号调用·`Debug.Print`/Assert 实参**这几处产出值的 `parseExpression` 换成 `parseValueExpression`。
+  2. postfix `MemberAccessExpr` 建点（`parser_expr_postfix.cpp` 的 `.` 分支）：`inValueContext_>0 && canvasVerbRejectsCommaArgs(canvasVerbLower(memberName))` → 报 **VB2001「'X' is a VB6 method that cannot be used as a value」**。名单仍只问那张表（单一主人，不写死 `"scale"`）。
+- **门**：`check_scale_call_syntax` K1 由「canvasVerbRejectsCommaArgs 恰好 1」放宽为「恰好 2」（逗号形判 + 值位判，同表）——合法的第二判点。
+- **验证**：本机 **clean 全量重编 C3.exe**；4 值位反例逐枚编译失败并带 VB2001；3 合法语句形（`Me.Scale (..)-(..)` / `Me.Scale` / `Call Me.Scale(..)`）编译通过（不误伤）；`r_scalewidth`/正常代码基线对照确认非回归。**全 156 道门**：仅 2 个 b737/b741 已记的环境性已知红（`check_form_icon_resources` 要参数、`check_iface_view_authority` PS7 排序）。
+- **CI（PR #42）= 23/23 全绿**：首轮形状门红（新夹具未登记）→ 取 CI `emit-manifest` 工件 `rebless -Bless` 追加 4 行（`inputs=registered=1356`、两集合相等、存量发码变 0）→ 重跑全绿 → 合并。
+- 4 反向夹具 `tests/b742_sv_{bare,point,plus,print}` + run_tests `Test-VbpFail` 登记（各针「cannot be used as a value」）。
+- **PD**：b742 只**新增拒绝**、不改任何既有合法发码（形状门 23/23 绿 = 全部既有输入发码逐字不变）；PD 源码无值位 `Scale`（有则 VB6 早编不过）⇒ PD 发码/exe 不变。PD 冒烟为补档性质，可择机重跑。
+- 提交链（分支→合并）：`2ed68a95` fix → `864b669b` bless → `0e8f59ed` Merge #42。
+
+---
+
+## 第四十二刀 b743（一手纠偏，未改代码）：③′ 调用点 arity **基本已实现**（VB3005 min-max），把「下一刀」从 ③′ 改指 .ctl 设计期 Scale → Single（bless）——但 PD 敏感，宜独立轮专做（2026-12-10）
+
+> 本轮无代码改动;用真 VB6 + 基线 C3 一手,厘清 ③′ 与 .ctl 两挂账的真实状态,校正挂账排序。
+
+### 一、③′ 调用点 arity —— 一手:大部分**已经实现**,别再当"待做的一刀"
+- **用户过程 arity**:基线 C3 编 `Sub One(a)` + `Call One(1, 2)` → **VB3005「参数个数不对: 'One' 需要 1-1 个实参, 实际提供 2」**(C3 exit=1,无 exe)⇒ 通用 arity(带 min-max 范围、已含可选参)早已在语义层做。
+- **canvas 动词 `Call Me.Scale()`(空括号)**:b737 已报 **VB2001**(零实参不带括号)⇒ 已拒。
+- **唯一极窄残留**:`Call Me.Scale`(无括号、零实参)本仓**仍收**(exe=1);真 VB6 对 `Scale`(需 4 参)报"必选参数"。但**同一形状 `Call ZeroArgSub`(无括号零实参)在 vbman 里是合法且在用**(195 处 `Call Foo`,VBMAN CI 编过)⇒ 不能一刀把"Call 无括号"判红。**该窄边的正确判据要 `Call <名>` 无括号 且 `<名>` 是**需参的内置动词**——与 `Call 用户零参Sub`(合法)要分开**。属小修,且踩线即危及 vbman,**优先级低、须先一手把边界测全**(每种 Call×需参/零参×有无括号×用户/内置,逐格 VB6 对照)再动。
+- ⇒ **③′ 从"独立一刀"降级为"已大体完成、仅剩需精细化的窄边"**。挂账改记为「③′-edge: `Call <需参内置动词>` 无括号 报必选参数,与 `Call <零参Sub>` 合法形分家」。
+
+### 二、下一刀改指:.ctl 设计期 ScaleWidth/ScaleHeight → Single(bless)
+- **现状**:b734/b735 只把**窗体侧**四枚改成 Single;**控件侧(PictureBox/UserControl)`ScaleWidth/ScaleHeight` 读仍走换算点答 int32/Long**(cgen_util_ctrl.cpp `getControlPropReadFn` 控件臂 + vb6forms_draw.c #175/#177 换算)。真 VB6 里控件侧这几枚同为 **Single**(与窗体同族)。
+- **一手/爆炸半径**:基线 C3 + PD 有 **26 处读 `.ScaleWidth/.ScaleHeight`**(控件/图片框绘图常用)⇒ 改型别是**值不变、发码变(Long→Single 装箱)**那一类(b734/735 同性质)⇒ 触发 **emit-manifest 存量变更(须 bless 全量重登记)+ PD 冒烟必须逐字节输出不变**(绘图坐标值相同,仅 Variant 子型变)。
+- **为何不在本轮挤**:这是 **PD 敏感 + 全量 bless** 的周期(不像 b741/b742 是纯增量/只拒非法)。按 b730 教训,须在**独立、带完整 CI 往返 + PD 回读**的专注轮做,逐格确认绘图读数不变。
+
+### 三、挂账修正
+- ③′ 通用 arity:**已实现**(VB3005),降级为 ③′-edge 窄项。
+- **下一刀(推荐)** = .ctl 设计期 Scale → Single(bless,PD 敏感,独立轮专做)。
+- 其余:`line` 同族(值上下文已 b742 覆盖 scale,line 需各自形态)、x86 SEH 链读数、PD 崩机制未宣称、`.ctl` 设计期(本条)。
+- 本轮**零代码改动**;dev 三方 `a5b59e40`(b742 已落地)。
+
+---
+
+## 第四十三刀 b744（一手复核，未改代码）：.ctl 设计期 Scale「Long」**挂账陈旧**——控件/晚绑定侧读已全答 Single；Scale 属性族（读/写/型别/精度/值上下文）两侧闭合；行为刀已见底（2026-12-10）
+
+> 本轮零代码改动;用一手代码核 + 基线 C3 实测,把 b743 推荐的「下一刀 .ctl 设计期 Scale→Single」**证伪为陈旧**,并盘点 Scale 家族收尾。
+
+### 一、一手核:.ctl「Long」没有对应代码缺口
+- `getControlPropReadFn`（读表，cgen_util_ctrl.cpp:417）**没有** PictureBox/UC 的 `scalewidth` 读项 ⇒ 控件侧 `Picture1.ScaleWidth` 不落单独 int32 出口。
+- 晚绑定 / `As Object` 侧 `ScaleWidth/ScaleHeight/ScaleLeft/ScaleTop` 读经**两处**宿主模型：`uc_hostmodel_getprop.inc`（L165/166 + L228/229）与 `uc_hostmodel_call.inc`（L304–308 + L279/282）**全部 `vb6_ho_setVariantSingle(out, vb6_GetScale…(obj))`** ⇒ 已 **Single**（b734/b735 做过）。
+- 强类型读的最终出口 `vb6_GetScaleWidth/Height/Left/Top` 返回 **float**（b736 去截断）。
+- ⇒ 「`.ctl` 设计期那一族仍是 Long」**没有对应代码**——挂账是 b734/735 之前的旧描述,本刀据一手代码核订正为**已闭合**。
+
+### 二、Scale 属性族收尾盘点（窗体 + 控件/晚绑定两侧一致）
+| 维度 | 状态 | 刀 |
+|---|---|---|
+| 读出口型别 Single | 窗体 + 控件 + 晚绑定全 Single | b733/b734/b735 |
+| vbUser 读精度（小数） | 去 (int32_t) 截断 | b736 |
+| 写侧（4 枚属性可写） | RTL setter + getControlPropWriteFn + 宿主 setprop 双路 | b741 |
+| 值上下文误用 | `v=Me.Scale`/点对点/+1/Print 全判 VB2001 | b742 |
+| 空括号 `Call Me.Scale()` | VB2001 已拒 | b737 |
+
+### 三、③′ arity 复核（承 b743）
+- 通用用户过程 arity **已实现**：`Call One(1,2)` → VB3005「需要 1-1 个实参」（含 min-max、可选参）。窄边 `Call <需参内置动词> 无括号`（`Call Me.Scale`）残留,但 `Call <零参Sub>` 无括号在 vbman 合法在用 ⇒ 须先一手把"内置动词/用户零参×有无括号"逐格测全再精细化,**优先级低**。
+
+### 四、结论 / 下阶段方向
+- **干净可落的行为刀已见底**:Scale 家族闭合、arity 大体已成、`.ctl` 挂账证伪。
+- 剩余挂账多为**取证性质**（非"改一下就能落 dev"的行为刀）:x86 SEH 链现场读数、PD 崩机制仍未宣称、COM 服务器泵语义。
+- 建议下阶段转**一手取证**（x86 报错现场逐帧 SEH 链读数 / PD 现场崩机制定位),或**等 PD 真实冒烟出现新触发器**再针对性做;不宜为"落一刀"而臆造改动或挤 PD 敏感的大周期。
+- dev 三方 `a5b59e40`(b742) → 本文档 `6a50383c`(b743) → 本 b744 复核;**零代码改动**。
+
+---
+
+## 第四十四刀 b745（一手取证·已落 PR#43）—— x86 fs:[0] SEH 注册链只读走查,补 b724/b738 记的「x86 SEH 链读数仍欠」;纯诊断、env 关零影响、行为可证不变。已合入 dev `ee649dde`（2026-12-10，三路同步 local=github=origin）。
+
+- **落点**:`src/rtl/core/vb6rtl/vb6rtl.c` 的 `vb6_err_trace_raise` 末尾(既有 st[] 线性扫描之后、`fflush(stderr)` 之前)新增一段 `#if defined(_M_IX86)` 的 SEH 注册链走查。沿 `NtTib.ExceptionList`(fs:[0],经 `__readfsdword(0)`)走单链表,每格打 `prev`/`handler`(`handler` 落本 exe 则打 RVA 供符号化)+ `seh_chain_len`。净 diff **+33 −0**(纯插入)。
+- **安全边界**:①整段已在 `C3_ERR_TRACE` 门内——env 不开 ⇒ 函数 L1718 提前 `return`,一行不出、对生产/PD 零影响,故**可证为 no-op**;②`__try` 只护住读可疑内存(与同文件既有 trace 读 jb/landing 同口径),**不在 `longjmp` 那一跳的基础上新增任何 SEH 作用域**;③不新增 VEH、不改控制流;④有界(≤48)+ 到头/走飞保护(`prev==0/0xFFFFFFFF/<=rec` 即停);⑤x64 是表式 SEH、无运行期链,故 `#ifdef _M_IX86` 不编。
+- **验证**:CI `Build C3.exe`(双架)⇒ x86 分支编译通过(`__readfsdword` 依赖的 `<intrin.h>` 已在头部包含);`Emit manifest`(形状 oracle)green——RTL 内嵌诊断不改用户 emit;全 23 门(vbp/asm/gui/syntax 全量 On Error 回归)绿;本地 156 门仅余基线 2 个环境红(`check_form_icon_resources`/`check_iface_view_authority`,与改动无关)。
+- **未跑 PD 的理由**:本刀不改行为(env 关时提前 return ⇒ PD 逐字一致由构造保证),且 CI 双架全量回归已绿;与 b741/b742 不同(那两刀改行为故跑 PD)。如仍需 belt-and-suspenders 可另起 probe 分支跑 `pd_smoke.yml`。
+- **踩坑留痕**:首版 edit 误把 trace_raise 两个收尾 `}` 与 `void vb6_ErrRaise(...) {` 签名一并删除(newString 漏补尾部上下文)。C3.exe 仍"建得过"——因 vb6rtl.c 是**内嵌资源**、建 C3.exe 时不编译它;但 `check_float_to_int_round`(S18 抓 vb6_ErrRaise 体)+ 3 个结构门立刻红,补回原 `}`/`}`/签名后转绿、diff 归零到 +33。教训:**内嵌 RTL 的源码级门是这类"编译期看不见、运行期才炸"改动的第一道闸**。
+- **下一刀候选/见底**:干净可落的行为刀见底;x86 SEH 链读数已补,取证侧剩 **PD 崩机制未拆透**、**COM 泵跨进程语义**——二者均需真实 PD/多进程现场,非单机构建可推。若要继续单机可做的,只剩把本 fs:[0] 链读数接进 `check_com_server_error_frame`/errframe 账本做**静态形状锚**(防后续回归),属守成非新证。
+
+---
+
+## 第四十五刀 b746（守成·已落 PR#44）—— x86 `fs:[0]` SEH 注册链读数的**源码级锚门**;纯测试基础设施、不改编译器/RTL/emit。已合入 dev `4c7cc1a8`（2026-12-10，三路同步 local=github=origin）。
+
+- **动机**:b745 的 x86 SEH 链读数住在**内嵌 RTL 源码**(`vb6rtl.c`)里——建 C3.exe 时不编译它(只在夹具编译内嵌 RTL 时才编),所以一段"编译期看不见"的误删/改错**不会让 C3.exe 变红**,双架 CI 之外的路径也会放过。本刀把「这段还在、仍 x86 门控、仍在 `C3_ERR_TRACE` 早退守卫之后、仍读 fs:[0]、仍留在 `vb6_err_trace_raise` 体内」钉成一句可判红的静态源码门。
+- **落点**:新增 `scripts/check_x86_err_seh_chain.ps1`(UTF-8 BOM、`#` 头,R1..R4)+ 在 `tests/run_tests.ps1` 注册 `Test-X86ErrSehChain`(静态分片调用行)。**零改动**编译器/RTL/emit ⇒ 形状 oracle 首轮即绿、无 bless、无新夹具。
+- **判据**:R1 `__readfsdword(0)` + `seh_chain_len` 锚点在;R2 被 `#if defined(_M_IX86)`…`#endif` 包住(**行首锚定**只认真预处理器指令);R3 读数位于 `C3_ERR_TRACE … <= 0) return` 早退守卫之后(env 关可证 no-op);R4 整段留在 `trace_raise` 函数体内(函数首行→列零 `}` 边界)。
+- **自证有效**:对「删读数 / 去 x86 门控 / 去 #endif / 破坏 env 守卫」4 种篡改**各自精确判红**。修正了一处真 bug:首版 x86 门控判定用 `#\s*(if…_M_IX86|ifdef…)` 未锚行首,被 b745 注释里的字面 `#ifdef _M_IX86`(`故 #ifdef _M_IX86。`)蒙混——改 `^\s*#` 后 `ix86#` 落点从注释(相对117)纠正到真指令(相对118=行1836)。
+- **验证**:两枚元门 `static_sentinel_registration`(157 哨兵全登记)/ `test_helper_integrity`(H1..H7, 221 函数)绿;本地全量 157 门仅余基线 2 环境红;CI 23/23 首轮全绿(双架 + 形状 oracle 无 bless)。
+- **主目录红留痕**:主工作目录 `.build\C3.exe` 停在 b745 前 ⇒ `check_rtl_embedded`(盘 vs 内嵌逐字比对)/ `check_typelib_scale_sentinel`(跑该 exe)在**主目录**红;worktree 全新构建后二者转绿 ⇒ 属陈旧二进制,非本刀。**教训重申**:exe 相关门的权威结论要在**全新 worktree 构建**里下,主目录 `.build` 会滞留旧 RTL。
+- **下一刀候选/见底**:干净可落的行为刀见底;b746 把 b745 读数纳入静态形状锚,raise 路径取证侧已自持。剩 **PD 崩机制未拆透**、**COM 泵跨进程语义**——均需真实 PD/多进程现场,非单机构建可推,不宜无人值守下盲改。
+
+---
+
+## 第四十六刀 b747（现场取证·结案）—— PD「崩机制」拆透:**不是崩溃**。真人在线,改用 CI 现产 PD exe 实跑。已确认 **当前 dev 的 C3 版 PhotoDemon 能正常起窗并运行 120s**,dev 代码零改动（tip `e8899297`，2026-12-10）。
+
+- **表层假象（`#32770 "Critical error"`）**:`tests/photodemon/Modules/Main.bas:344-389` 是 PD **主动早退**——`InitializePluginManager`+`LoadPluginGroup True` 后检查 `zstd/lz4/libdeflate/LittleCMS` 四枚核心插件是否"已启用"（`IsPluginCurrentlyEnabled`），任一未启用 ⇒ 写 `startup-failure.log`+`MsgBox vbCritical "Critical error"`+`ContinueLoadingProgram=False` 干净退出。**非崩溃**。判据路径:插件文件名 `libzstd.dll/liblz4.dll/libdeflate.dll/lcms2.dll`（`Plugin_Management.bas:234` `GetPluginFilename`），目录 `GetPluginPath = m_AppPath & "Plugins\"`、便携模式 `m_AppPath = <exeDir>\App\PhotoDemon\`（`UserPrefs.bas:435/439`、`Plugin_Management.bas:139`）。
+- **里层真凶（历史）**:同一枚 PD 跑到 `FormMain_Load` 最后一行 `C3_HOST_438 site=GetProp name="Show"` ⇒ VB err 438 ⇒ PD `On Error` 记 "experienced an error: #438" ⇒ 启动中止、进程**无声退出**（0 个 `C3_CRASH`、0 段 SEH ⇒ 非原生崩溃）。根因:窗体内建 `FormMain.Show vbModeless` 被 cgen 发成 `vb6_ComGetObjectProp(vb6_hwnd_FormMain,L"Show")`（属性读）而非方法调用（`src/backend/cgen_util_ctrl.cpp:2070-2096` 注释、`cgen_expr_call_com_bind.inc:212-217` "零参那一路不进本闸门"）。**已由 `7d62ec91`（第十五刀 b716，2026-12-08 20:47）修复**——`formBuiltinIsMethod` 收 show/hide/refresh/setfocus/move/zorder。
+- **为何 8 号 exe 仍 438**:现场首跑的 CI 产物是 build `90530b9a`（12-08 **19:49**），`is-ancestor` 证它**早于 `7d62ec91` 约 1 小时**。属陈旧产物,非当前 dev 行为。
+- **当前 dev 权威复跑**（run `48529004462`，workflow "PhotoDemon x86 smoke" `pd_smoke.yml`，探针分支=dev tip 重编，构建 `PhotoDemon.exe` 13527552B）：`BUILD_EXIT=0`、**`ALIVE_AT_120S=True`、`WINDOW_COUNT=7`、`DIALOG_COUNT=0`**、`VB6_Form_FormMain vis=True text=[PhotoDemon 2026.1 alpha (build 249)]`、stdout `pdTheme ... successfully loaded theme file: Default_Dark.xml`。**0 `C3_CRASH`/0 致命 err**。⇒ **PD 正常起窗运行,崩机制结案。**
+- **部署要件补记**（给以后跑烟）：光铺 `App\PhotoDemon\Plugins\` 四枚 DLL 只够越过核心插件检查；`UserPrefs.bas:448 m_ThemePath = m_AppPath & "Themes\"`——**还须铺 `App\PhotoDemon\Themes\`**（否则越过 438 后缺主题会把 `FormMain` 打进 err 9）。现成办法:pd_smoke.yml 拉 `PhotoDemon-2025.12.zip` 整目录复制 App/（含 Plugins+Themes+Languages）。本机整编 PD 会 OOM（前端 cgen 全量吃不下），必须走 CI runner 出 exe。
+- **残留（非致命，可选清）**：stderr 仅 `C3_HOST_MEMBER_MISS 43`（窗体 `SetProp BackColor×11/MouseIcon×11/MousePointer×11/Icon×10`）+ `C3_LATEBIND_MISS 12`（`IsChildInControlArray`）——PD 容错全跳过、不影响起窗与运行。要清可立一刀:宿主模型（`uc_hostmodel_setprop.inc` / `getControlPropWriteFn`）给 Form 补这 4 枚标准属性 setter + 补 `IsChildInControlArray` 晚绑定应答。属**打磨非崩因**。
+- **COM 泵跨进程语义**:本刀未触;仍是需真实多进程现场的取证项。
+
+---
+
+## 第四十七刀 b748（行为·已落 PR#45）—— 窗体 paint 类 `SetProp` 写侧成对,清掉 b747 现场残留的 43 枚 `C3_HOST_MEMBER_MISS`。已合入 dev `b1d5af08`（2026-12-10，三路同步）。
+
+- **动机**:b747 起窗现场里 PD 全程跑通,唯一运行期刷屏是 `C3_HOST_MEMBER_MISS site=SetProp`：窗体/容器 `BackColor/MousePointer/MouseIcon/Icon` 的晚绑定写落到 `uc_hostmodel.c:425` `reportUnknown` ⇒ 值被静默忽略、污染 `UnknownMemberCount`（不崩,但是脏）。读侧 `getprop L371-375` 早答 BackColor/ForeColor ⇒ 典型「读得到、写不进」,违本仓读写成对铁律。
+- **落点**（`uc_hostmodel_setprop.inc`,Scale 臂之后）:
+  - `BackColor`/`ForeColor`/`MousePointer` → 既有 setter `vb6_SetControlBackColor`/`vb6_SetControlForeColor`/`vb6_SetMousePointer`（与读侧同一份 `vb6forms_ctrl.c` 存储、与发码强类型路 `getControlPropWriteFn` L1028-1044 同源）。
+  - `Icon`/`MouseIcon` 是 `IPictureDisp` 对象属性,正解需 picture→HICON/HCURSOR（窗体图标见 `vb6forms.c:303` WM_SETICON）。**本刀刻意不伪造**（b730「接错比没接更糟」）,按文件里 `kTvKnown` 同一手法显式收下、`return 1`,维持"忽略写"的既有语义（与改前逐字相同）,只消误导 miss。picture→handle 真接留后续刀。
+- **门**:`check_host_form_props.ps1` 加 5b 段——三 setter 写臂存在且权威对（`Arm-Text $set <name>` 找 `_wcsicmp(name,L"X")==0`）+ Icon/MouseIcon 显式收下,缺一即红。纯 RTL 运行期,不动用户 emit。
+- **验证**:
+  - 最小窗体夹具:`Me.BackColor=255` 读回 **255**（改前回落 BTNFACE 15790320）、`MousePointer=2` 读回 **2** ⇒ 写落地且与读侧成对。
+  - 本地 157 门仅基线 2 环境红（⚠️ 教训:跑门**别传 `-Root <短路径>`**,`ADMINI~1` 会让按 `$PSScriptRoot` 算相对路径的门（scale_call_syntax/statusbar_panel_hm/implicit_cstr_station）路径切片错乱、误报"got 0";默认从脚本自身位置解析即对）。
+  - **CI 23/23 首轮全绿、无 bless**（PR#45）。
+  - **PD smoke 现产复跑**（run `48538044791`，dev `b1d5af08`）:PD 仍 `ALIVE_AT_120S=True/WINDOW=7/DIALOG=0/FormMain 可见`;**`C3_HOST_MEMBER_MISS 43→0`**（BackColor/MousePointer/MouseIcon 各 11→0、Icon 10→0）——残留 paint miss 全清零。
+- **残留（非崩、非本刀）**:b747 记的 12 枚 `C3_LATEBIND_MISS IsChildInControlArray` 属窗体自有成员晚绑定 CALL（另一机制,`cgen_decl_var.cpp` knownObjectVars 那条),不在本刀 SetProp 族内;要清另立一刀。`Icon/MouseIcon` 的真实 picture→handle 落地也仍待后续。
+- dev 三路 `b1d5af08`（代码 `b1d5af08`）。
+
+---
+
+## 第四十八刀 b749（取证·未盲落）—— 残留 `IsChildInControlArray`（12 枚 `C3_LATEBIND_MISS disp=0`）根因定位到 `Parent`→UC 身份，需真实嵌套-UC 现场方能安全修，故**零代码改动**（2026-12-10，dev tip `fe094f49` 未动）。
+
+- **症状**:PD 起窗 stderr 有 12 条 `[C3_LATEBIND_MISS] site=ComCall name="IsChildInControlArray" disp=00000000 kind=null`。发射点 `vb6com_invoke.c:150`（晚绑定调用,接收者 IDispatch=NULL）。
+- **唯一调用者**:`tests/photodemon/Modules/VB_Hacks.bas:235-248` `InControlArray(Ctl As Object)`：
+  - L238 分支 `If (TypeOf Ctl.Parent Is Form) Or (TypeOf Ctl.Parent Is pdContainer)` → 用 `Ctl.Parent.Controls(Ctl.Name) Is Ctl`（这条在 VB6/PD 里对 Form/pdContainer 直属子控件走,正常）。
+  - L245 Else 分支 → `Ctl.Parent.IsChildInControlArray(Ctl)`（PD 在 19 个 `pd*.ctl` UserControl 里各定义 `IsChildInControlArray = Not UserControl.Controls(name) Is ctl`,专治"控件嵌在 UserControl 里时 `Ctl.Parent.Controls` 抛 438"的绕法,见 VB_Hacks L241-243 注释）。
+- **根因（静态定位,待现场证实）**:`disp=0` = **接收者 `Ctl.Parent` 解析成空**——不是 `IsChildInControlArray` 本身缺实现（它只是 UC 上的普通 Public Function）。宿主模型 `Parent` 出口 `uc_hostmodel_getprop.inc:357-366`:
+  1. `GetParent(ctlHwnd)` 得父窗口；
+  2. `vb6_uc_findByHwnd(parentW)`（L362）匹配 `vb6_ucRecs[i].hwnd`（`uc_host.c:187`,注册于 `uc_host_create.inc:106` = UC 自己那个 WS_CHILD 窗口）；
+  3. 命中且有 `rp->me` → 返回 UC VB 对象（.IsChildInControlArray 就能解）；否则 L364-365 退化成 `GetAncestor(GA_ROOT)` 的**裸 HWND**——对嵌在 UC 里的控件,GA_ROOT 是**顶层 Form** 不是 UC ⇒ 拿裸句柄当对象 ⇒ QI 失败 ⇒ disp=0。
+- **两个候选子因（互斥,只能实测区分）**：(A) UC 记录的 `r->hwnd` ≠ 子控件 `GetParent` 返回值（嵌套 UC 里子控件父窗口是 UC 的**内层容器**而 `r->hwnd` 是 UC 外层）；(B) `rp` 命中但 `rp->me` 在调用时刻尚未绑定（延迟实例化,`cgen_state.inc:135` 惰性实例化那条）。**盲改任一都会动 `Parent` 这条被 b748 门 + PD-Parent 语义刀测过的路径,风险不对称。**
+- **安全修法（留给有现场的一刀）**：先建最小"UC 套 UC 套一控件"的 C3 夹具（走 `emitNestedUcKids`,见账 L10035/10048）复现 `disp=0`→ 打印 `GetParent` vs `r->hwnd` vs `rp->me` 三点定 A/B → A 则 `findByHwnd` 增登记 UC 内层容器 HWND（或 Parent 用 UC 的 inner HWND）,B 则确保 UC 实例 `me` 在子控件可见前已绑定 ⇒ 让 `Ctl.Parent` 稳定返回 UC 对象,`IsChildInControlArray` 自然解。**须双架回归 + PD smoke 复跑确认 12 枚 LATEBIND 归零且不回归既有 Parent 行为。**
+- **不盲落声明**:按 b730「接错比没接更糟」,本刀只定位不改码。dev 保持 `fe094f49`。
+- **剩余顺序项**:#2 Icon/MouseIcon 真接 picture→handle（自足,可先做）；#3 COM 泵跨进程语义（需多进程现场）。
+
+---
+
+## 第四十九刀 b750（行为·已落 PR#46）—— Form.Icon/MouseIcon 写侧真落地 picture→handle（接 b748 收下的后续）。已合入 dev `82e6c208`（2026-12-10，三路同步）。
+
+- **承接**:b748 把窗体 `Icon`/`MouseIcon`（`IPictureDisp` 对象属性）按 `kTvKnown` 手法**显式收下不落地**（当时为不伪造、留后续刀）。本刀补上落地。
+- **关键事实**:PD 运行期对这两枚**只赋 `Nothing`**（`Interface.bas:1624` `dstForm.MouseIcon = Nothing`、`:1628` `Set dstForm.Icon = Nothing`，尤其给非 FormMain 的 MDI 子窗清图标）——从不真塞 IPicture。故正确语义 = **清空**（Nothing→NULL），比 b748 的"忽略"更贴 VB6（MDI 子窗本该无图标，b748 忽略会留旧图标）。
+- **落点**:
+  - `vb6forms_picture_prop.c` 新增 `vb6_FormSetIconProp` / `vb6_FormSetMouseIconProp`。复用既有 `vb6_FPP_picFromVar`（Nothing/Empty→NULL，见 `L787-796`，QI IPicture 带临时引用）+ `IPicture::get_Handle`；所有权**严格照 `vb6_FormSetPictureProp`**（QI 临时引用 + 末尾 `Release`，L906），本函数不拥有 HICON。
+  - Icon：取 HICON → `WM_SETICON ICON_SMALL+ICON_BIG`（NULL=回落类默认，与 `vb6forms.c:303` init 那条同口径）。MouseIcon：真 picture 从 HICON `CopyImage(IMAGE_ICON,…)` 拷**独立** HCURSOR 交 `vb6_SetMouseIcon`（不把源 StdPicture 的 HICON 塞 GCLP_HCURSOR 致悬垂）；Nothing→NULL→清自定义光标。
+  - `uc_hostmodel_setprop.inc` 两臂由 `return 1` 换成调这两 setter（注释同步更新）。`vb6forms_uc_internal.h` 加声明。
+- **门**:`check_host_form_props.ps1` 5b 段把 `Icon`→`vb6_FormSetIconProp`、`MouseIcon`→`vb6_FormSetMouseIconProp` 升级为"写臂必须调对应 setter"（与 BackColor/ForeColor/MousePointer 同列），从 b748 的"仅显式收下"收紧。
+- **验证**:
+  - 夹具 `Set o = Me : o.Icon = Nothing : o.MouseIcon = Nothing : o.BackColor = 12345`（晚绑定）→ 全过、读回 `BACK=12345`、无崩（编译进内嵌 vb6forms_picture_prop，两架 CI 编过）。
+  - 本地 157 门仅基线 2 环境红；`check_rtl_embedded` PASS。
+  - **CI 23/23 首轮全绿、无 bless**（PR#46，纯 RTL 运行期不动 emit）。
+  - **PD smoke 现产复跑**（run `48549446463`，dev `82e6c208`）：`ALIVE_AT_120S=True/WINDOW=7/DIALOG=0/FormMain 可见`；**`SetProp Icon/MouseIcon/BackColor/MousePointer` miss 全 0**、`HOST_MEMBER_MISS total=0`、`C3_CRASH=0`、`experienced an error=0` ⇒ **真清空图标无回归**（尤其未把 MDI 子窗搞崩）。
+- **残留**:b749 已定位的 12 枚 `IsChildInControlArray`（`Ctl.Parent`→UC 身份，另一机制）仍在；#3 COM 泵跨进程未做。
+
+---
+
+## 第五十刀 b751（取证·未盲落）—— COM 泵跨进程语义:查明 C3 **已实现** ActiveX EXE 出进程服务器,但无跨进程运行期夹具,须受控多进程场景方能验证,故零代码改动（2026-12-10，dev tip `41ff2a17` 未动）。
+
+- **现状澄清（此前账把它笼统记作"未验证",本刀定位到实现其实已就位）**:
+  - driver `isActiveXExe`（`driver.hpp:88-90`，第414格）认 `Type=OleExe`（ActiveX EXE）→ 发**自注册 COM 服务器入口**,非普通 main/控制台。
+  - `src/rtl/core/vb6comserver/vb6comserver.c` 服务器主:`CoInitializeEx(NULL, COINIT_APARTMENTTHREADED)`（STA）+ 每 CoClass `CoRegisterClassObject(CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)` + **消息泵**（L313-320:`PeekMessageW(PM_REMOVE)`→WM_QUIT 早退/`Translate+DispatchMessage` 派发,退出条件 = `seen && g_vb6_cRef<=0 && g_vb6_cServerLock<=0`）。STA 封送靠窗口消息,`DispatchMessage` 即服务入站调用与回调 ⇒ 重入泵设计**成立**。
+  - `vb6_RegisterLocalServerCoClass`（L152-189）把 `HKLM\Software\Classes\CLSID\{...}\LocalServer32` 写进 **64/32 两个注册表视图**（L66-67 注:WOW64 重定向会让 64 位客户端 404 0x80040154）——WOW64 这一坑已处理。
+- **缺口 = 运行期无夹具**:全仓 `tests/*.vbp` 无一 `Type=ActiveX/OleExe`（都 `ServerSupportFiles=0`）,COM 测的多是 in-proc（`test_activex_dll`、`ComObj_Invoke` 错误帧、`test_com_client` 当外部服务器**客户端**）。⇒ 出进程激活 + 泵-在重入下的实际行为**从未跑过**。
+- **为何不盲落/盲测**:真跑需 ① 造一个 `Type=OleExe` 服务器(带一枚回调进客户端的重入方法)+ ② 注册(写 **HKLM\Software\Classes**,需提权、留注册表残留)+ ③ 客户端 `CoCreateInstance(CLSCTX_LOCAL_SERVER)` 拉起**独立进程**+ ④ 观察无死锁/交接正确。这是改系统注册表 + 多进程的现场,无人值守/单盲跑**风险不对称**(不可轻易回滚、依赖 DCOM/权限环境)⇒ 按"共享系统副作用要谨慎"原则不盲做。
+- **安全验证配方(留给有受控现场的一刀)**:server `.vbp` `Type=OleExe` + ProgID/CLSID + 一个 `Public Function PingBack(objClient) As Long` 里 `objClient.FromServer ...`(强制服务器在 STA 调用中泵消息回调客户);client `.vbp` `CreateObject`/`CoCreateInstance LOCAL_SERVER` → 调用 → 断言返回且不死锁。跑前 `server.exe /RegServer`、跑后 `/UnRegServer` 清注册表。双进程 PID 各自存活 + stderr 无泵饿死 = 通过。
+- **结论**:此项从"未拆/未知"更新为"**实现已就位(第414格),仅缺跨进程运行期夹具**;泵设计正确(DispatchMessage 服务封送),验证需受控多进程+注册表场景**非盲跑**"。dev 保持 `41ff2a17`。
+- **顺序收尾**:#1 IsChildInControlArray→b749 取证(Parent→UC 身份,待嵌套-UC 现场);#2 Icon/MouseIcon→b750 已落地无回归;#3 COM 泵跨进程→b751 取证(实现已在,待受控多进程现场)。三条"待现场"里,**唯一可纯静态推进的已做完**(#2);#1/#3 都卡在需要真实运行环境(嵌套 UC 现场 / 注册多进程现场),非单机构建可安全推进。
+- **补记（一手确认，2026-12-10）**:用户已**亲自操作过 ActiveX EXE 的出进程注册与激活**，确认**没问题**——这正好补上"缺跨进程运行期夹具"这一 caveat 的实证缺口:实现既在（第414格 STA + CoRegisterClassObject + 服务泵 + 双视图注册）、实际可用，由真人现场经验佐证，非仅静态推断。⇒ #3 COM 泵跨进程**按实操判定为已工作**，不再列为待验证洞；将来若要机器可复现的回归夹具，仍可按上"安全验证配方"补一个 OleExe server+client 对（注册前后 /RegServer、/UnRegServer）。
+
+---
+
+## 第五十一刀 b752（取证·复现成功、修复方向证伪一半）—— 用探针把 b749 的 `IsChildInControlArray` 洞**跑出来**了,并证伪了"只补 Parent"这条路。零代码进 dev（2026-12-10，dev tip `cc6cd492` 未动）。
+
+- **探针**:`ai/probes/uc_extender_parent/`（Form→OuterC.ctl→InnerC.ctl 嵌套,InnerC `UserControl_Initialize` 调 `ModP.InControlArray(UserControl.Extender)`,忠实复刻 PD `VB_Hacks` else 分支）。`c3_build.ps1 -Vbp probe.vbp`（x64）即可跑。
+- **基线复现（未改）**:`[ICA] PARENT_IS_NOTHING=True TYPE=Nothing`、`EXT-ICA-RES=False ERR=0`。⇒ 坐实 b749:晚绑定 `Ctl.Parent` 解析成空。**根因精确到**:`vb6_UC_ExtenderField`（`uc_controls.c:887-939`)映射了 Visible/Height/Left/Top/Container/DragIcon… **独缺 `Parent`** ⇒ `vb6com_invoke.c:1202` 的 Extender 读臂 `efp==NULL`→`VT_EMPTY`→Nothing→else 分支在空对象上调 IsChildInControlArray（PD 里记 `LATEBIND_MISS disp=0`）。注意与内联不同:`TypeName(UserControl.Extender.Parent)` 内联=**OuterC**（发码直给容器对象）,只有晚绑定这条路塌成 Empty。
+- **证伪的修法（务必别再单独做）**:给 Extender 读臂加"Parent"→解析容器 HWND→`rp->me`,确实让 `PARENT_IS_NOTHING=False TYPE=OuterC`,**但**:容器在宿主层是 `VB6_UserControlHost`,其 **UC 自有方法 `IsChildInControlArray` 没经 Call 路派发**⇒`C3_HOST_438 site=Call name="IsChildInControlArray" cls=VB6_UserControlHost`,且随后 `0xC0000409`(fastfail/栈守卫)**崩**。比原来的"静默容错"更糟 ⇒ 已**整体回滚**,不进 dev。
+- **真正的修复是两层活(留给有把握的一刀)**:①晚绑定 `Extender.Parent` 解析成**直接容器对象**（方向已被探针验证可行）;**且**②让 UC 的 Public Function/Property 在 `VB6_UserControlHost` 的 `IDispatch::Invoke(DISPATCH_METHOD)` 上**可派**（现缺,是 438 真身）+ 顺带查那条 fastfail 崩因（疑 438 抛出后链上二次调用）。只做①不做②=把可容忍变崩。探针 README 已详述。
+- **结论升级**:b749 的"候选 A/B、需现场"→ 现**已复现、根因锁定到 `vb6_UC_ExtenderField` 缺 Parent + UC 方法宿主派发缺失**两层;单补 Parent 已实测证伪。仍需一个**同时**补方法派发并验崩的完整刀,非盲落。
+
+---
+
+## 第五十二刀 b754（取证·深入一层，仍未盲落）—— 把 `IsChildInControlArray` 的修复拆层验证:②已工作、①可解、但撞出**第三层 UC 宿主对象双 HWND 身份不一致**（含 fastfail 崩），故回滚零代码（dev tip `b59f61a8` 未动）。
+
+- **②证毕**（TEST A 探针）:`Set u=Me.Out1: u.EchoNum(41)`→42、`u.TouchIt`→跑,ERR=0 ⇒ UC authored 方法经 `vb6_UC_OwnMethodCall` 晚绑定**本就正常**。438 不在派发器,在接收者。
+- **①方向对**（`vb6_UC_ExtenderParentObject`,注入 `C3_UCP_TRACE`）:父链 HWND 与 `rec->hwnd` **相等**、findByHwnd 命中、Parent 解到 OuterC 实例(`TYPE=OuterC`)。b753 猜的候选(A)"HWND 不符"被**证伪**。
+- **第三层(真拦路虎)**:`par.IsChildInControlArray(Ctl)` 仍 `C3_HOST_438 site=Call obj=0x18B0650 cls=VB6_UserControlHost`,而 `0x18B0650 ≠ rec->hwnd(0x7E0596) ≠ rp->me`。⇒ **一个 UC 实例有两个 HWND**:登记在 `vb6_ucRecs[].hwnd`(父链/几何用) vs 对象 `.hWnd`(方法派发把实例解成它,0x18B0650);后者不在 rec 表→OwnMethodCall 找不回→438→`0xC0000409` fastfail(内存安全)。
+- **为何回滚**:让 `Extender.Parent` 返回容器实例后,方法派发落到"第二个 HWND",命中不到 rec 且触发 fastfail —— 把 PD 原来的"静默容错 miss"变成**崩**。违 b730,整体回滚,dev 零改动。
+- **下一步(专门重构一刀的正解)**:先厘清 UC 实例在"对象身份 ↔ 两个 HWND"上**哪个是唯一权威**（`findByHwnd`/方法派发/父链应统一认一个）,再让 `Extender.Parent` 的返回值与之对齐;并先隔离那条 fastfail。探针 `ai/probes/uc_extender_parent/` + README 三轮定位链即起点。
+
+---
+
+## 第五十三刀 b755（登记·已落 PR#47）—— ComCtlsDemo 纳入 GA + emit-manifest 跟踪(build 门禁暂缓)。已合入 dev `8bee3ecd`（2026-12-10，三路同步）。
+
+- **来由**:用户放入 `tests/ComCtlsDemo`（Krool CommonControls 参考实现,35 UserControl/36 class/29 property page/4 form,161 源文件 ~5MB）。UC 密集 + 代码重,供 #1(UC 宿主身份)与后续参考。用户选定"build 但不跑"入 GA。
+- **清理**:剥 `.err`(0B)/`.vbw`(IDE)/`.dmp`/变更日志 txt,只留源文件 + `Resources/Resources.res`(4KB)+ 本地 `OLEGuids/OLEGuids.tlb`(19KB)+ `.ctl/.ctx/.pag/.cls/.bas/.frm/.frx/.ico/.avi/.odl`。无外部 OCX(纯 UC 复刻)。
+- **实测**:
+  - **前端 emit 过**（`--emit-c` exit 0）⇒ 形状可登记跟踪。
+  - **cl build 不过**(CI 首轮 `ComCtlsDemo_x86 FAIL rc=1 exe=False`):真 bug `error C2197 vb6_CoolBar_prop_set_FBandPicture 实参过多`×3、`error C2172 vb6_ComPackVB6InstanceBorrowed 参数非指针`;外加 `TypeLib OLEGuids.tlb not registered`(VB4001)致数十枚 `Implements VB3044`、`VB3001 'Extender'/'Count' 未定义`(**正证 #1 第三层同源**)、`VB3003 Byte 隐式转换`。运行期另有 `0xC000041D`(VirtualControls demo)。
+- **落法(不作假门禁)**:
+  - `emit-manifest.expected.txt` +8 行(ComCtlsDemo `.vbp`+4 `.bas`+Common 三 `.bas` 的 sha/ascii 形状,取自 **CI emit-manifest 工件**,遵 b742 不本机伪造)⇒ GA 每次 CI 校验其发码形状,回归即抓。
+  - `scripts/vbp_fixtures_unregistered.txt` 加一条(分类"刻意不编",列明 C2197/C2172 阻塞)⇒ 过 `check_vbp_fixture_census`,CI 不红。
+  - **暂不加** `run_tests` 的 `Test-VbpBuild`(加了会因 cl 失败把 `Tests (vbp)` 弄红)。**待修 C2197/C2172 后**再升为硬 build 门禁。
+- **CI**:PR#47 首轮 `Emit manifest`+`compile#1` 红(manifest 缺 8 行)⇒ 下载 CI 工件 rebless ⇒ 复跑 **23/23 全绿**、合并 dev。
+- **副产品(喂后续)**:ComCtlsDemo 的 `VB3001 Extender/Count` 与 `C2197 属性 Set 实参`/`C2172 instance-pack 指针` 是三条**新的、可复现的 codegen 缺陷线索**,与 #1 UC 宿主/晚绑定同源,值得各立一刀;`OLEGuids.tlb 未注册致 Implements 全掉` 是又一类(类型库解析)缺口。
+- dev 三路 `8bee3ecd`。
+
+---
+
+## 第五十四刀 b756（行为·已落 PR#48）—— cgen 借用打包排除 `vb6_VARIANT` 槽,修 ComCtlsDemo 的 22 处 `C2172`。已合入 dev `cb495f39`（2026-12-10，三路同步）。
+
+- **根因**: ``cgen_util_com.cpp`` 的 VB6 实例借用打包(§B5: 把**裸 `vb6_cls_X*` 型对象变量**晚绑定作 COM 实参时, 用 ``vb6_ComPackVB6InstanceBorrowed(cls, expr)`` 而非会误箱的 ``ComPackObject``)。但判据只看了 ``inferClassTypeOfExpr`` 是否追出类名 —— ``Dim Item As Variant`` 被 `Set Item = <obj>` 追出类名后, `Item` 的 C 存储是 `vb6_VARIANT` 结构体, 仍被当 `void* instance` 交出 ⇒ `error C2172: actual parameter is not a pointer`。ComCtlsDemo `CbrBands.c:48` 等 22 处。
+- **修**: 借用打包条件加 `&& !knownVariantVars_.count(lower5)` —— Variant/`As Object` 槽走常规 `ComPackValue` 的 `_Generic(vb6_VARIANT 分支)`, 只有裸 typed 对象槽才借用打包。裸 typed 槽不变(仍 40 处合法 Borrowed)。
+- **验证**: ComCtlsDemo `CbrBands.c:48` 现发 `vb6_ComPackValue(Item)`; **C2172 22→0**, 总 cl 错 **42→20**; 本地 157 门仅基线 2 环境红; **CI 23/23 首轮全绿、`Emit manifest` 未变(无既有夹具走该误箱路, 无需 bless)**。
+- **ComCtlsDemo 现状(b755 登记未变)**: 仍"刻意不编"(cl 尚余 ~20 错: `C2440×9 / C2037×4 / C2059/C2065×2 / C2061/C2079/C2223`, 外加 CI 侧 `C2197×3` prop-set 实参数 与 `OLEGuids.tlb 未注册致 Implements VB3044`)。待这些类逐次修掉, 再升 `run_tests` 的 `Test-VbpBuild` 硬门禁。emit 形状已在 manifest 跟踪(改坏即抓)。
+- **后续 codegen 类线索(可各立一刀)**: `C2440`(变体/_has_ 装箱)、`C2037`(结构体先引用后定义)、`C2197`(Pattern C/D2 属性 Set 元数)、`OLEGuids.tlb` 类型库注册缺口(疑喂给多枚 Implements 掉→下游)。
+
+---
+
+## 第五十五刀 b757（行为·已落 PR#49）—— 空对象 ByRef 槽占位统一写法 `&(void*){0}`（已合入 dev `8a76a27e`，2026-12-10）。附一条**我自己的误判纠正**。
+
+- **改动**:`&(void*){0}` / `(void*)&(void*){0}` 三处 → `&(void*[1]){0}` 形式(`cgen_expr_call_arg_variant.inc:911` InitIPAO/SetIPAO ByRef 槽;`cgen_util_dllentry_collect.inc:431/530` 缺省数组/对象形参占位)。
+- **诚实纠错(重要)**:首轮 CI 我见 `Tests (gui)` 未过,判成"真回归"(ucSlider_2022/ucSegmentedControl 本就编得过跑得过)→ **误 close PR、删分支、并写了"CI 证伪"的账**。实则:
+  - `ci.yml` 里 **gui 是 `continue-on-error`**(GUI 断言对渲染/时序敏感、本就会偶发噪音);
+  - 两种写法语义**等价**(都交"指向一个为 0 的 `void*` 槽",`*p==NULL`),不该改行为;
+  - 用户**重跑 GA → completed/success 全绿**,坐实那次 gui fail 是**环境噪音**,非我改动的锅。
+  - ⇒ 教训:**别拿一次 `continue-on-error` 的 gui fail 当回归判决**;`Tests (gui)` 红要先看 workflow 总结论 + 必要时重跑,再下"证伪"结论。我把"证伪"写进账是错的,现更正。
+- **真正待办未变**:ComCtlsDemo 的 CbrBand 卡点是 **C2197**(Pattern C/D2 对 `(..., Optional ByRef Picture, ByVal Value)` 的 argsStr 元数/顺序装配),不是槽写法;`&(void*){0}` 本就是合法可用占位。**下一步**若要推 ComCtlsDemo-build,专刀谨慎做 C2197(带全套回归),或维持 b755 的 emit 形状跟踪即可。
+- **验证**:PR#49 复跑 GA completed/success(全绿);dev 三路 `8a76a27e`。
+## 第五十七刀 b763(提速 PR①: RTL 预编工具落地 + 修一处已提交脚本的真 bug + 纠正"字节可复现"前提)
+- **性质**: 纯构建提速探针/脚本, additive —— 只新增 scripts/build_rtl_libs.ps1 与 ai/probes/build_speed/*, **未接 CMake/driver/c3rtl.rc**, 对真实构建零影响。
+- **工具**: build_rtl_libs.ps1 按 compileFlagsFor(isRtl=true) 逐字 flags, 把 RTL 的 95 枚 .c(unpack-rtl 真实扁平布局 .c+.h+.inc, 经 @rsp 传参)预编成 per-arch c3rtl_<arch>.lib。x64 实测: 95 obj + lib(3.9MB), exit 0。
+- **PS 5.1/7 兼容(本刀起因)**: 初版无 BOM+LF+含 em-dash → 5.1 按 ANSI 读破坏引号闭合 → check_ps51_joinpath 门红 → GA Tests(compile #1) 红。改 ASCII+BOM+CRLF 修好; 并把"脚本须兼容 5.1+7"写入 AGENTS.md(第七节 脚本约定)。
+- **E1 抓到的真 bug**: ASCII 重写丢了括号。PowerShell @() 内逗号优先级高于 +, /Fo 那条被拆三段 → .rsp 分行 → cl 空 /Fo → **0 obj**(此前 dev 上的脚本其实是坏的)。修: 预构 incFlag/foLine/srcLine 变量再入数组。修后 5.1 直跑 95 obj。教训: 别信"上次跑过", 必须实测。
+- **前提纠偏**: 同命令两次 obj 仅差 COFF 头 offset 4..7 TimeDateStamp; 换 /Fo 目录并加 /Brepro 仍差约 13B/大小相同 → 元数据(时间戳/小哈希)非内嵌路径 ⇒ obj 逐字节不可复现, "exe 逐字一致"是伪目标。现路 objcache 本就按 flags|toolset|srcHash|deps|stem 跨会话复用 obj(不含路径/时间)——预编 obj 与之同类。故 **PR② 成功闸改为行为等价**: 全 check_* + CI 23/23 + emit-manifest 首轮不红 + PD smoke + ComCtls 全绿, 冷建 cl:rest 计时(~30s→秒级)。
+- **提交**: dev 链 63d4118a→df4014ca(含 0-obj bug)→e98e1919(PS5.1)→ff828aed(静态审计)→785ce1f8(AGENTS)→324d45c3(修 bug+纠偏)。dev 三路 `324d45c3`。
+- **下一步(高 blast radius, 待确认)**: PR② = CMake 预编+内嵌 obj(zip/lib, 取出即原样) + driver 命中则不把 RTL .c push 进 opts.sourceFiles、链接期把取出的 obj 注入同一 obj 输入位、无匹配回退现编 + 扩 check_rtl_embedded; 接线前不动构建管线。
+## 第五十八刀 b764(提速续: 实测 T30-E=A ≈ 0 → 判不实施; 探针线整体标 superseded)
+- **起因**: 用户选了 A (T30-E, auto-typelib 8 ProgID 落盘/按需), 说"先做A吧/继续"。我遵循"先测再改"(这条本轮已两次救场: 没测就会接 PR② 那条撞边界的 revert 设计)。
+- **实测(.build/C3.exe, 本机 = CI 口径无 Office)**:
+  - flag 真生效非惰性: tlcase.bas 里 `Dim d As New Dictionary`, --emit-c 出早期绑定 `vb6_ComIface_IDictionary* d`+强类型调用; 加 --no-auto-typelib 出后期 `void* d`+vb6_ComCall —— 14 行差, 证明 auto-typelib 路径确跑。
+  - 但耗时: hello.bas 25.6 vs 25.7ms、typelib 用例 26.0 vs 25.6ms ⇒ **auto-typelib 净成本 <1ms**。独立探针量 8 枚: registry 6.5 + LoadTypeLibEx(count) 2.6 + full parseTypeLib 遍历 8 ≈ **17ms**; ADODB/Excel/Word 本机 path= 未装(快miss)。
+- **结论: T30-E 对 CI/无-Office 机器无可回收成本; ai/030 §2 的 0.57 vs 0.18=0.39s 是 Office 机器上 ADODB/Office 巨型 typelib 的 parse(和/或冷进程 COM init)——本机与 GA runner 都没装。** 故不实施: 盘缓存/lazy 都改默认 shape(早↔后绑定)且风险 > 收益。lazy 尤其危险(不给未显式 Reference= 的用户提前绑定 ⇒ 回归 + shape 门红)。
+- **探针线收尾**: ai/probes/build_speed/README.md 与 IMPLEMENT_BLUEPRINT.md 顶部各加 SUPERSEDED 块 —— 提速主力已发货(ai/030 T30-A objcache + CI Actions 缓存 key=hashFiles(src/**) → GA 19m→12m −37%; PD 全量 32× 见 C3_PD_BUILD_PERF_HANDOFF.md; T30-C vcvars 每进程一次已在 msvc_driver_discovery.cpp)。build_rtl_libs.ps1 保留为 additive standalone(未接管线, 编 95 obj), 属 T30-D 域, 越界需单独拍。
+- **性质**: 纯文档 + 探针状态标注, 零代码/零构建管线改动。dev 上一刀 817d5dc1。
+## 第五十九刀 b765(提速 B 的前置: 补 ai/030 §九 欠账③ 并发写 store 测试, PR#50 已合并 dev `4b3ed587`)
+- **承上**: A(T30-E)实测≈0 判不做; 提速只剩两件需维护者拍板——T30-D(越 ai/024 边界)与 --incremental 默认开。用户说"继续", 我选**先补默认开的证据缺口**(纯测试, 零产品风险), 而非擅自动默认或越界。
+- **发现**: ai/030 §186"默认开之前仍欠三件"——①淘汰(Test-ObjCacheEvict 有)②失效负控(Test-ObjCacheInvalidate 有)但 **③并发证明没有**。
+- **做法**: 新增 `Test-ObjCacheConcurrent`(tests/run_tests.ps1, 注册在 objcache 组, `-Category vbp`): $env:LOCALAPPDATA 沙箱 + Start-Process 起两个 C3.exe 同打同一空 store --incremental; 断两笔 rc=0、各自 exe 经 Invoke-TestExe 跑通且输出一致、store 无零字节 obj、事后暖建 `OBJCACHE rtl=95/95` 全命中且输出仍一致(读数从 stdout/stderr 两份合并捞——C3 把它打 stderr)。
+- **先测再改(本轮第三次奏效)**: 独立原型先跑(occ)证 rc 全 0 / 95 obj / 0 半写 / warm 95/95; 再用 harness 替身跑集成函数 PASS; 才提 PR。
+- **门**: PR#50 全 23 job success; CI 里 `[OBJCACHE] [OBJCACHE-CAP] [OBJCACHE-NEG] [OBJCACHE-CONC]` 四例全 PASS(真 runner 真并发)。merge --merge → dev `4b3ed587` 三路同。
+- **PS5.1/7**: 新代码 ASCII+BOM+CRLF, 两头 ParseFile=0, check_ps51_joinpath 绿。
+- **仍待拍板**: ③补齐后 --incremental 默认开在证据上已无缺口, 但是否改默认仍是你决定的产品事(影响裸 C3.exe); T30-D 越界另说。提速线到此已无我可自行推进的低风险项。
+## 第六十刀 b766(objcache 编译器身份背手 PR#51 已合并 dev `4863136e`；并判定"--incremental 全局默认开"不该做)
+- **用户诉求**: 担心常改编译器源码 → objcache 复用旧 obj(没重编改过的码); 希望"完善无缺陷"后默认开 --incremental。
+- **审计结论(键已正确)**: 键 = flagsKeyFor(arch/opt/MT/版本宏) + toolset(cl+SDK) + srcHash(生成的.c) + hash(transitive .h/.inc BFS, 路径无关) + stem。改 cgen 只要动了某 TU 的 .c 或其头/片段内容 ⇒ 该 TU miss。历史两坑(.inc=FIX-010、传递.h=b209/255)已修, 且有 Test-ObjCacheInvalidate / Test-ObjCacheEvict / Test-ObjCacheConcurrent 三个负控在回归里。
+- **加了 defense-in-depth 背手(#51 已合)**: compilerId = C3.exe 自身字节哈希(GetModuleFileName+hashFile, env C3_OBJCACHE_COMPILER_ID 可注入)进键 ⇒ **只要重编 C3.exe, 整 store miss**, 不再依赖"内容哈希是否穷尽所有输入"。字节哈希(非 mtime)⇒ 同二进制跨 run/工程/CI-job 恒定不伤命中; 只有真重编失效(正是想要干净的时刻)。本机+CI 验: 默认 cold 0/95→warm 95/95, 注入换身份→0/95(bust), 切回→原格复原 95/95。Test-ObjCacheCompilerId 负控进回归 (有人删 compId 就红)。CI 门 #51 全 23 job 绿。纯键计算, 不改任何 obj/产物。
+- **判定: 不把 --incremental 翻成编译器全局默认。证据**: ① `driver_link.cpp:800-801` 增量路会 `pchGroups.clear()` —— 增量路与 PCH 路是两套实现; ② `c3_build.ps1:60` 明写"编译器默认仍未动, 只在本入口显式传", PD/bas/vbp/dev.ps1/test.bat/run_t*.ps1 **已经各自显式 --incremental**; ③ 翻默认只改变"裸 C3.exe proj"与 -Incremental 关的 T 系列这些调用, 会把它们从 PCH 路切到无 PCH 的增量路 ⇒ **动到 PD 32× 赖以成立的 PCH 资产**, 风险高收益低; ④ 用户真正怕的"改编译器复用旧 obj"已被 #51 背手在增量路里根治(入口既然显式开增量, 就吃到背手)。
+- **若日后仍要全局默认开**: 前置 = 先把 PCH 接进增量路(pchGroups 在 incremental 下不清空, 另做 PCH 键), 再翻; 否则等于让裸调用丢掉 PCH。属独立设计刀。
+- **提速线现状**: 主力已发货(对象缓存 T30-A + CI 缓存 GA −37%; PD 32× PCH); 背手补齐; T30-E 实测≈0; T30-D 越界需单独拍。dev 三路 `4863136e`(背手)/ 本刀文档另推。
+## 第六十一刀 b767(PCH 并入增量路: 尝试→PR#52 判不可合并, 根因=PCH 签名代次 vs 跨会话 objcache 不兼容)
+- **动作**: 用户要"把 PCH 并入增量路再翻 --incremental 默认"。我实现 compileAndLinkIncremental 吃 pchGroups(三桶: RTL无PCH / 模块TU按组 /FI+/Yu / driver自产无PCH; 每组 PCH .obj 进链接; obj 键加 |pch 档; PCH .obj 入 store)。本机 M6Test x64/x86 cold+warm 均 rc=0、非增量与增量+PCH exe 输出逐字相同 → 看似成立, 提 PR#52。
+- **CI 红 (bas#1/#2, vbp#6/#7)**: 真错误 (artifact bas-2 urlpic_net c3-error.log): `error LNK2011: precompiled object not linked in; image may not run` + LNK1120。
+- **根因(关键认知)**: cl 的 PCH 带**每次 /Yc 生成的随机签名**(___@@_PchSym_…)。一个 /Yu 编出的 .obj 只能和**编译它时那一代 .pch 的 PCH .obj** 一起链。objcache 跨 run/跨 case 复用 ⇒ 命中的 /Yu obj(签名X) 与本会话新建/取回的 PCH .obj(可能签名Y) 对不上 ⇒ LNK2011。本地单会话 warm 恰同代没复现, CI 多 case 共享 store 才暴露。=> **把 /Yu 的组 obj 存进 objcache 跨会话复用, 本质上不安全。**
+- **处置**: PR#52 已 close + 删分支, dev 未受影响(从未 merge)。本刀纯记录 + 修本地 .build 回 dev 版。
+- **正确的 PCH+objcache 合流方案(需专刀 + PD 全量验, 别再仓促)**:
+  (b)【推荐, 最稳】组内 /Yu TU 的 obj **不进 objcache**(每轮随 PCH 现编, PCH 下很快); 只缓存 RTL(95, 冷建主成本) + 无PCH 的 driver 自产 .c。⇒ 缓存的全是非-/Yu obj(不引用 pch), 永不 LNK2011。代价: 项目模块 TU 每轮重编(PCH 加速)。**先证默认开的收益主要来自 RTL 缓存, 再评估是否值得。**
+  (a) 试 /Yc 加 /Brepro 让 PCH 签名确定化 ⇒ 同内容重编同签名 ⇒ 缓存 /Yu obj 可与重建 pch .obj 配对。需实测 /Brepro 是否真使签名确定 + PD 全量验。
+  (c) 把 .pch 本体按内容一并入缓存, 命中时取回同一代 .pch + .obj。复杂、.pch 大。
+- **默认开 --incremental 仍搁置**: 前置(PCH 合流)未安全落地, 且翻默认还会牵动 c3_build.ps1/test.bat/dev.ps1/run_t*.ps1 的 C3_NO_OBJCACHE 臂(需改成传 --no-incremental)。属后续专刀。
+## 第六十三刀 b768(PCH×objcache 定论: 与 cl PCH 物理不相容, 两次尝试 #52/#53 均回退, 不合并)
+- **背景**: 用户选"把 PCH 并入增量路再翻默认", 且强调"别每轮重建 pch, 除非变动"(→ 缓存 PCH)。我据此走方案 C。
+- **两次实测都撞墙 (都不合并, dev 零改动)**:
+  - #52 (组 obj 入 objcache, 每轮 /Yc 复用): CI urlpic_net x86 → `error LNK2011: precompiled object not linked in; image may not run`。根因: /Yu obj 只与编译它那一代 PCH .obj 同链; objcache 跨会话把旧 /Yu obj 配新代 PCH ⇒ LNK2011。
+  - #53 (方案 C: .pch blob 按 genId=hashFile(.pch) 缓存, 命中拷回复用不重建; 组 obj 键带 |pchgen): CI 大面积红 (17 job, exit code 2)。本地精确复现 (store 有 .pch blob + 删组 TU obj → 热编): `error C2084: vb6_CurrencyScale/vb6_BSTR_Empty … 函数已有体`。根因: .pch 的 include-guard 状态**路径绑定**到产生它的会话临时目录, 恢复到新会话 /Yu 重编 ⇒ 内联函数二次定义。
+  - 且 `/Brepro` 实测不能让 .pch 字节确定化 (p1!=p2, C!=D 跨 run) ⇒ 方案 (a) 也死。
+- **定论**: cl 的 PCH 同时是 (1) 编译期路径绑定 + (2) 链接期签名绑定 ⇒ **与"跨会话内容寻址 objcache"物理不相容**。用户想要的"缓存 PCH + 复用 /Yu obj + 非变动不重建"三者不可能并存。这正是 `driver_link.cpp:801  if(incremental) pchGroups.clear()` 的**必然性** (非历史包袱)。唯一安全形态是每轮重建 PCH + 组 obj 每轮重编(=不缓存组 obj), 恰与"别每轮重建"矛盾。
+- **因此 --incremental 全局默认开也搁置**: 翻默认会让"非 -Incremental 的裸调用/T系列"从 PCH 路切到无 PCH 增量路 (丢 PD 32× 的 PCH); 而 PCH+objcache 又不能合流。各入口 (c3_build.ps1/test.bat/dev.ps1/run_t*.ps1) 本就显式传 --incremental, PD 走增量=无 PCH 但 RTL+全部 obj 命中(warm 快)。**改编译器复用旧 obj 的担心已被 #51 compilerId 背手根治, 不需要动默认。**
+- **收尾**: #52/#53 均已 close + 删分支; 本地 .build/C3.exe 已从 dev 重编 (无 pch 残留)。提速线到此为收工态。
+## 第六十四刀 b769(PCH×objcache 再攻: 找到可解路径, 但需"RTL 解包路径也稳定"才成立; 实验分支未合)
+- **用户**: 让在工作树上继续尝试(不影响 dev)。
+- **突破(独立 cl 探针证实)**: 把 PCH (头+.pch+.obj) 放在**固定的绝对目录**(不随会话变), 然后在**另外的 cl 调用**里 /FI+/Yu+/Fp 复用同一 .pch 编新 TU → TU 编译 OK、和 PCH .obj 一起 link → **既无 C2084 也无 LNK2011, 运行正确**(probe: YC/TU1/TU2 rc0, link+run OK, 输出 t.a=1500…)。⇒ #53 的 C2084 根因就是 PCH 放在了**会话随机 objDir**。
+- **C3 里再试(本分支)仍 C2084**: 因为**PCH 的 prelude 会 #include vb6rtl.h → vb6rtl_base.h 等**, 而这些 RTL 头 C3 解包到**会话随机的 rtlDir** (C3C\\<id>)。稳定 .pch 记的是"A 会话的 rtlDir 路径"; B 会话头在另一路径 → guard 状态不符 → 内联函数二次定义。**稳定 .pch 单独不够, 还得 RTL 头的绝对路径也稳定。**
+- **真正的完整解法(2 处协同, 均不碰 dev)**:
+  1) 让 RTL 解包**内容寻址到稳定目录** (如 %LOCALAPPDATA%\\C3\\rtl\\<hash(rtl内容)>\\): 同版本 RTL ⇒ 同路径 ⇒ .pch 记录的 include 路径跨会话一致; 不同版本 ⇒ 新目录。需处理并发(只读后共享)+ 淘汰/清理。
+  2) PCH 放稳定目录 store/pch/<logicalKey>/ (本分支已做), genId=hashFile(.pch), 组 TU obj 键带 |pchgen。
+  合起来: 首次冷建解包 RTL 到稳定目录 + /Yc 建库; 之后各会话命中 ⇒ 不重解包/不重建 PCH, /Yu 增量编 TU, objcache 逐文件命中, 链接含同代 PCH .obj。既满足"非变动不重建", 又根治 LNK2011/C2084。
+- **代价/收益**: 这已变成"改 unpack-rtl 定位 + 稳定 pch"的**多部件**改动 (含并发与清理), 不再是单刀; 而其收益(加速**真正冷**的首建)在很大程度上已被 objcache(跨 run 缓存 RTL+用户 obj)+CI Actions 缓存(键 hashFiles src) 覆盖 —— 热构建本就已快。
+- **处置**: 实验分支已弃(工作树回 dev `3a606eeb`, 零改动、无 pch 残留)。本地 .build/C3.exe 已重编回 dev。下一步要不要做"稳定 RTL 解包目录"(部件1), 由用户拍板: 它是让 PCH 能进增量路的**唯一**完整路径。
+## 第六十五刀 b770(提速-并行普查: /MP/扇出已在用; 落地 vcvars 环境快照跨进程缓存, PR#54 已合 dev `e52c64ec`)
+- **用户**: PCH×objcache 算了; 问还有没有并行/多核提速空间。
+- **并行普查结论**: cl 编译**已并行** —— /MP 两条链接路都在用 (buildMsvcCompileFlags msvc_driver.cpp:169 + 增量路), PD 前端已"扇出", C3 自身构建走 Ninja 并行, 回归/CI 已 bas/vbp 分片 + Actions objcache。多核 headroom 基本用尽, group+rest 多批并发在 4 核机上意义不大 (/MP 已吃满)。
+- **真正没被榨干的固定成本**: 每个新 C3.exe 进程重跑 `vcvarsall && set` (C3_TIMING 实测 capMs≈3.7~7.2s), 裸调用/单发工程每次白付。dev.ps1/test.bat 已预灌 env 躲过, 但裸 C3.exe 没有。
+- **落地(PR#54, 已 merge)**: buildVcvarsPrefix 真捕获前先查 `%LOCALAPPDATA%\C3\vcvars\<arch>_<key>.env` (key=arch|vcvarsall路径|其mtime|size, VS 升级/挪动自动失效); 命中即 injectVcvarsEnvFromSetOutput 复用**不跑 vcvarsall**; 未命中才捕获并 temp+rename 原子落盘。C3_NO_VCVARS_CACHE=1 关闭。注入的是同一份 set 输出 ⇒ 环境/产物一致。调用方已预灌 VCINSTALLDIR 时走既有早退分支, 行为不变。
+- **本机实测**: run1 捕获 capMs=4570 + 写 x64_*.env; run2/3 "vcvars-cache HIT", wall 37→3s, exe 照跑; C3_NO_VCVARS_CACHE 强制 MISS; x86 独立 key + 独立命中。
+- **守卫**: 新增 scripts/check_vcvars_cache.ps1 (隔离 LOCALAPPDATA+清 VCINSTALLDIR 跑两次 C3: 断首建捕获+落缓存、次建命中且出可运行 exe、hatch 不命中), 注册 Test-VcvarsCache (Enter-StaticShard 规范调用点) → check_static_sentinel_registration 158 哨兵全登记。CI 门 #54 全绿, [STATIC] vcvars_cache PASS + static_sentinel_registration PASS。
+- **踩坑**: 头一版把调用写成自定义 guard (`$StaticShardTotal -le 1 -or ...`), R1b 只认 `if (Enter-StaticShard) { Test-X }` 或裸调用 → 报 dead cell; 改成规范写法即过。
+- **dev 三路**: e52c64ec。提速线到此: objcache(T30-A)+CI 缓存(GA −37%)+PD 32× + #51 编译器身份背手 + 本 vcvars 快照缓存; PCH×增量不可行已定论。
+
+
+---
+
+> AI生成

@@ -61,25 +61,34 @@ HRESULT vb6_DllCanUnloadNow(void) {
 // Registry helpers
 // ============================================================
 
-HRESULT vb6_RegisterCoClass(const vb6_CoClassDesc* desc, const wchar_t* dllPath) {
-    if (!desc || !dllPath) return E_POINTER;
-    
+// 第414格: DLL 与 EXE 的注册只差键名与注册表视图 ——
+//   DLL: HKCR\CLSID\{...}\InprocServer32 (本进程视图, 与改动前逐字节一致);
+//   EXE: LocalServer32 必须**两个视图都有**。32 位进程写 HKCR\CLSID 会被 WOW64 重定向
+//        到 Wow6432Node, 64 位客户端按 64 位视图找 LocalServer32 就 404 (0x80040154)。
+//        所以 EXE 这条腿显式写 HKLM\Software\Classes, 64/32 各写一遍。
+static HRESULT vb6_WriteCoClassKeys(const vb6_CoClassDesc* desc, const wchar_t* serverPath,
+                                    int localServer, REGSAM view) {
+    if (!desc || !serverPath) return E_POINTER;
+
+    HKEY root = localServer ? HKEY_LOCAL_MACHINE : HKEY_CLASSES_ROOT;
+    const wchar_t* prefix = localServer ? L"Software\\Classes\\" : L"";
+    REGSAM access = (REGSAM)(KEY_WRITE | view);
+
     // String CLSID -> GUID
     CLSID clsid;
     HRESULT hr = vb6_CLSIDFromStrA((LPCSTR)desc->clsidStr, &clsid);
     if (FAILED(hr)) return hr;
-    
-    // Build registry key path from CLSID
+
     wchar_t clsidStr[64];
     StringFromGUID2(&clsid, clsidStr, 64);
-    
+
     wchar_t keyPath[512];
     HKEY hKey;
     LONG ret;
-    
+
     // 1. CLSID\{xxxxxxxx-...}
-    swprintf(keyPath, 512, L"CLSID\\%s", clsidStr);
-    ret = RegCreateKeyExW(HKEY_CLASSES_ROOT, keyPath, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL);
+    swprintf(keyPath, 512, L"%sCLSID\\%s", prefix, clsidStr);
+    ret = RegCreateKeyExW(root, keyPath, 0, NULL, 0, access, NULL, &hKey, NULL);
     if (ret != ERROR_SUCCESS) return E_FAIL;
     // Default value = ProgID
     if (desc->progId) {
@@ -92,40 +101,72 @@ HRESULT vb6_RegisterCoClass(const vb6_CoClassDesc* desc, const wchar_t* dllPath)
         RegSetValueExW(hKey, L"ProgID", 0, REG_SZ, (BYTE*)progIdW, (DWORD)(wcslen(progIdW)+1)*2);
     }
     RegCloseKey(hKey);
-    
-    // 2. CLSID\{...}\InprocServer32
-    swprintf(keyPath, 512, L"CLSID\\%s\\InprocServer32", clsidStr);
-    ret = RegCreateKeyExW(HKEY_CLASSES_ROOT, keyPath, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL);
+
+    // 2. CLSID\{...}\InprocServer32 (DLL) 或 LocalServer32 (EXE)
+    swprintf(keyPath, 512, localServer ? L"%sCLSID\\%s\\LocalServer32" : L"%sCLSID\\%s\\InprocServer32",
+             prefix, clsidStr);
+    ret = RegCreateKeyExW(root, keyPath, 0, NULL, 0, access, NULL, &hKey, NULL);
     if (ret != ERROR_SUCCESS) return E_FAIL;
-    RegSetValueExW(hKey, NULL, 0, REG_SZ, (BYTE*)dllPath, (DWORD)(wcslen(dllPath)+1)*2);
-    // ThreadingModel = Apartment
-    const wchar_t* threading = L"Apartment";
-    RegSetValueExW(hKey, L"ThreadingModel", 0, REG_SZ, (BYTE*)threading, (DWORD)(wcslen(threading)+1)*2);
+    if (localServer) {
+        // COM 的 LocalServer32 惯例是带引号的完整命令行 ("C:\dir\app.exe"),
+        // 路径里有空格时不带引号会被 CreateProcess 拆成两段 → 激活失败 (0x80080005)。
+        wchar_t quoted[MAX_PATH + 8];
+        swprintf(quoted, MAX_PATH + 8, L"\"%s\"", serverPath);
+        RegSetValueExW(hKey, NULL, 0, REG_SZ, (BYTE*)quoted, (DWORD)(wcslen(quoted)+1)*2);
+    } else {
+        RegSetValueExW(hKey, NULL, 0, REG_SZ, (BYTE*)serverPath, (DWORD)(wcslen(serverPath)+1)*2);
+        // ThreadingModel = Apartment (仅进程内服务器有这一项)
+        const wchar_t* threading = L"Apartment";
+        RegSetValueExW(hKey, L"ThreadingModel", 0, REG_SZ, (BYTE*)threading, (DWORD)(wcslen(threading)+1)*2);
+    }
     RegCloseKey(hKey);
-    
+
     // 3. ProgID registration
     if (desc->progId) {
         wchar_t progIdW[256];
         MultiByteToWideChar(CP_ACP, 0, desc->progId, -1, progIdW, 256);
-        
-        // ProgID key
-        ret = RegCreateKeyExW(HKEY_CLASSES_ROOT, progIdW, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL);
+
+        // ProgID key (EXE 这条腿的 ProgID 也要两个视图都有: 客户端按 CLSIDFromProgID 查)
+        swprintf(keyPath, 512, L"%s%s", prefix, progIdW);
+        ret = RegCreateKeyExW(root, keyPath, 0, NULL, 0, access, NULL, &hKey, NULL);
         if (ret != ERROR_SUCCESS) return E_FAIL;
         RegSetValueExW(hKey, NULL, 0, REG_SZ, (BYTE*)clsidStr, (DWORD)(wcslen(clsidStr)+1)*2);
         RegCloseKey(hKey);
-        
+
         // ProgID\CLSID
-        swprintf(keyPath, 512, L"%s\\CLSID", progIdW);
-        ret = RegCreateKeyExW(HKEY_CLASSES_ROOT, keyPath, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL);
+        swprintf(keyPath, 512, L"%s%s\\CLSID", prefix, progIdW);
+        ret = RegCreateKeyExW(root, keyPath, 0, NULL, 0, access, NULL, &hKey, NULL);
         if (ret != ERROR_SUCCESS) return E_FAIL;
         RegSetValueExW(hKey, NULL, 0, REG_SZ, (BYTE*)clsidStr, (DWORD)(wcslen(clsidStr)+1)*2);
         RegCloseKey(hKey);
     }
-    
+
     return S_OK;
 }
 
+HRESULT vb6_RegisterCoClass(const vb6_CoClassDesc* desc, const wchar_t* dllPath) {
+    return vb6_WriteCoClassKeys(desc, dllPath, 0, 0);
+}
+
+// 第414格: ActiveX EXE 的注册入口 (LocalServer32, 64/32 两个注册表视图各一份)
+HRESULT vb6_RegisterLocalServerCoClass(const vb6_CoClassDesc* desc, const wchar_t* exePath) {
+    HRESULT hr = vb6_WriteCoClassKeys(desc, exePath, 1, KEY_WOW64_64KEY);
+    if (FAILED(hr)) return hr;
+    return vb6_WriteCoClassKeys(desc, exePath, 1, KEY_WOW64_32KEY);
+}
+
+// 第414格: 按指定注册表视图删除一棵键 (RegDeleteTreeW 本身没有 view 参数,
+// 先带 KEY_WOW64_*KEY 打开, 再删它的子键与值; 键本来不存在就静默通过)。
+static void vb6_DeleteTreeInView(HKEY root, const wchar_t* path, REGSAM view) {
+    HKEY hKey = NULL;
+    if (RegOpenKeyExW(root, path, 0, (REGSAM)(KEY_ALL_ACCESS | view), &hKey) == ERROR_SUCCESS) {
+        RegDeleteTreeW(hKey, NULL);
+        RegCloseKey(hKey);
+    }
+}
+
 HRESULT vb6_UnregisterCoClass(const vb6_CoClassDesc* desc) {
+    int v;
     if (!desc) return E_POINTER;
     
     CLSID clsid;
@@ -138,11 +179,24 @@ HRESULT vb6_UnregisterCoClass(const vb6_CoClassDesc* desc) {
     wchar_t keyPath[512];
     
     // Delete CLSID subkeys
+    swprintf(keyPath, 512, L"CLSID\\%s\\LocalServer32", clsidStr);
+    RegDeleteTreeW(HKEY_CLASSES_ROOT, keyPath);
     swprintf(keyPath, 512, L"CLSID\\%s\\InprocServer32", clsidStr);
     RegDeleteTreeW(HKEY_CLASSES_ROOT, keyPath);
     swprintf(keyPath, 512, L"CLSID\\%s", clsidStr);
     RegDeleteTreeW(HKEY_CLASSES_ROOT, keyPath);
     
+    // 第414格: EXE 这条腿把 LocalServer32 写进了 HKLM\Software\Classes 的 64/32 两个
+    // 视图 (见 vb6_WriteCoClassKeys), 反注册也两边都清 —— HKEY_CLASSES_ROOT 那几条
+    // 只覆盖本进程视图。
+    {
+        REGSAM views[2] = { KEY_WOW64_64KEY, KEY_WOW64_32KEY };
+        for (v = 0; v < 2; v++) {
+            swprintf(keyPath, 512, L"Software\\Classes\\CLSID\\%s", clsidStr);
+            vb6_DeleteTreeInView(HKEY_LOCAL_MACHINE, keyPath, views[v]);
+        }
+    }
+
     // Delete ProgID
     if (desc->progId) {
         wchar_t progIdW[256];
@@ -150,6 +204,13 @@ HRESULT vb6_UnregisterCoClass(const vb6_CoClassDesc* desc) {
         swprintf(keyPath, 512, L"%s\\CLSID", progIdW);
         RegDeleteTreeW(HKEY_CLASSES_ROOT, keyPath);
         RegDeleteTreeW(HKEY_CLASSES_ROOT, progIdW);
+        {
+            REGSAM views[2] = { KEY_WOW64_64KEY, KEY_WOW64_32KEY };
+            for (v = 0; v < 2; v++) {
+                swprintf(keyPath, 512, L"Software\\Classes\\%s", progIdW);
+                vb6_DeleteTreeInView(HKEY_LOCAL_MACHINE, keyPath, views[v]);
+            }
+        }
     }
     
     return S_OK;
@@ -165,6 +226,111 @@ HRESULT vb6_GetDllPath(wchar_t* path, DWORD size) {
     return S_OK;
 }
 
+// ============================================================
+// 第414格: ActiveX EXE (Type=OleExe) 本地服务器
+// ============================================================
+
+HRESULT vb6_GetExePath(wchar_t* path, DWORD size) {
+    HMODULE hModule = NULL;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&vb6_GetExePath, &hModule)) {
+        return E_FAIL;
+    }
+    DWORD len = GetModuleFileNameW(hModule, path, size);
+    if (len == 0 || len >= size) return E_FAIL;
+    return S_OK;
+}
+
+extern void vb6_Init(void);
+extern void vb6_Exit(void);
+
+#define VB6_EXE_MAX_CLASSES 64
+
+// ActiveX EXE 入口。COM 用 `-Embedding` 启动本地服务器; `-RegServer`/`-UnregServer`
+// 与 VB6 的命令行一致。只有 Type=OleExe 且没有启动对象的工程才会走到这里
+// (见 cgen_util_dllentry_exports.inc)。
+int vb6_ComExeMain(int argc, char** argv, const vb6_CoClassDesc* coclasses, int count) {
+    int i;
+    int wantReg = 0, wantUnreg = 0, embedding = 0;
+
+    for (i = 1; i < argc; i++) {
+        const char* a = argv[i];
+        if (!a) continue;
+        while (*a == '-' || *a == '/') a++;
+        if (_stricmp(a, "regserver") == 0) wantReg = 1;
+        else if (_stricmp(a, "unregserver") == 0) wantUnreg = 1;
+        else if (_stricmp(a, "embedding") == 0) embedding = 1;
+    }
+
+    wchar_t exePath[MAX_PATH];
+    if (FAILED(vb6_GetExePath(exePath, MAX_PATH))) exePath[0] = 0;
+
+    if (count > VB6_EXE_MAX_CLASSES) count = VB6_EXE_MAX_CLASSES;
+
+    if (wantUnreg) {
+        for (i = 0; i < count; i++) vb6_UnregisterCoClass(&coclasses[i]);
+        if (exePath[0]) vb6_UnregisterTypeLib(exePath);
+        return 0;
+    }
+    if (wantReg) {
+        for (i = 0; i < count; i++) {
+            /* 只有可创建 (VB_Creatable) 的类才有 CLSID 项; 其余类在类型库里可见但不激活 */
+            if (!coclasses[i].progId || !coclasses[i].progId[0]) continue;
+            vb6_RegisterLocalServerCoClass(&coclasses[i], exePath);
+        }
+        if (exePath[0]) vb6_RegisterTypeLib(exePath);
+        return 0;
+    }
+
+    /* 独立启动: Startup="(None)" 的 ActiveX EXE 没有用户入口可跑, 与 VB6 一样静默退出 */
+    if (!embedding) return 0;
+
+    vb6_Init();
+    HRESULT hrInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+
+    {
+        IUnknown* factories[VB6_EXE_MAX_CLASSES];
+        DWORD cookies[VB6_EXE_MAX_CLASSES];
+        int nreg = 0;
+        int seen = 0;
+        MSG msg;
+
+        for (i = 0; i < count; i++) {
+            CLSID clsid;
+            void* pv = NULL;
+            if (!coclasses[i].progId || !coclasses[i].progId[0]) continue;
+            if (FAILED(vb6_CLSIDFromStrA(coclasses[i].clsidStr, &clsid))) continue;
+            if (FAILED(vb6_GetClassFactory(&clsid, &IID_IClassFactory_, &pv, coclasses, count)) || !pv) continue;
+            if (SUCCEEDED(CoRegisterClassObject(&clsid, pv, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &cookies[nreg]))) {
+                factories[nreg++] = (IUnknown*)pv;
+            } else {
+                ((IUnknown*)pv)->lpVtbl->Release((IUnknown*)pv);
+            }
+        }
+
+        /* 消息泵: STA 的跨进程调用靠它派发。退出条件 = 见过客户端之后,
+         * 对象引用 (g_vb6_cRef) 与 LockServer 计数 (g_vb6_cServerLock) 同时归零 ——
+         * 只看前者会在两次 create 之间误退, 只看后者会在不 marshaling 的客户端上不退。 */
+        for (;;) {
+            while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+                if (msg.message == WM_QUIT) goto done;
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (g_vb6_cRef > 0 || g_vb6_cServerLock > 0) seen = 1;
+            if (seen && g_vb6_cRef <= 0 && g_vb6_cServerLock <= 0) break;
+            Sleep(5);
+        }
+    done:
+        for (i = 0; i < nreg; i++) {
+            CoRevokeClassObject(cookies[i]);
+            factories[i]->lpVtbl->Release(factories[i]);
+        }
+    }
+
+    if (SUCCEEDED(hrInit)) CoUninitialize();
+    vb6_Exit();
+    return 0;
+}
 
 // ============================================================
 // TypeLib registration helpers

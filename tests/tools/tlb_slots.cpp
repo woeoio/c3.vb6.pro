@@ -49,6 +49,8 @@ static const char *ccName(CALLCONV c) {
     }
 }
 
+static ITypeInfo *g_ti = NULL;   // 第399格: 解析 VT_USERDEFINED 的引用名
+
 static void printTd(const char *tag, TYPEDESC *td, int depth) {
     if (!td) { printf(" %s=NULL", tag); return; }
     unsigned short vt = td->vt;
@@ -58,6 +60,15 @@ static void printTd(const char *tag, TYPEDESC *td, int depth) {
         return;
     }
     printf(" %s=0x%04X", tag, (unsigned)vt);
+    if (vt == VT_USERDEFINED) {
+        ITypeInfo *ref = NULL;
+        if (g_ti && SUCCEEDED(g_ti->GetRefTypeInfo(td->hreftype, &ref)) && ref) {
+            BSTR rn = NULL;
+            ref->GetDocumentation(MEMBERID_NIL, &rn, NULL, NULL, NULL);
+            if (rn) { printf("(%S)", (const wchar_t *)rn); SysFreeString(rn); }
+            ref->Release();
+        }
+    }
 }
 
 int main(int argc, char **argv) {
@@ -77,6 +88,7 @@ int main(int argc, char **argv) {
         lib->GetDocumentation(i, &tname, NULL, NULL, NULL);
         TYPEATTR *ta = NULL;
         if (FAILED(ti->GetTypeAttr(&ta))) { if (tname) SysFreeString(tname); ti->Release(); continue; }
+        g_ti = ti;
         GUID g = ta->guid;
         printf("TYPE %u kind=%s name=%S guid={%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X} cFuncs=%u cVars=%u cImplTypes=%u cbSizeInstance=%u\n",
                (unsigned)i, kindName(ta->typekind), (tname ? (const wchar_t *)tname : L"?"),
@@ -108,6 +120,7 @@ int main(int argc, char **argv) {
         ti->ReleaseTypeAttr(ta);
         if (tname) SysFreeString(tname);
         ti->Release();
+        g_ti = NULL;
     }
     lib->Release();
     CoUninitialize();

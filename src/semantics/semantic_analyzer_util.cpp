@@ -545,7 +545,7 @@ std::string SemanticAnalyzer::evalOptionalDefault(ASTNode* defaultValue, Vb6Type
         if (nLower == "vbtab")
             return "vb6_BSTR_FromStr(L\"\\t\")";
         if (nLower == "vbnullstring")
-            return "vb6_BSTR_FromStr(L\"\")";
+            return "NULL";
         if (nLower == "vbback")
             return "vb6_BSTR_FromStr(L\"\\b\")";
         if (nLower == "vbformfeed")

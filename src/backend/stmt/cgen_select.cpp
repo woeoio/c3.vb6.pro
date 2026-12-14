@@ -45,7 +45,39 @@ CCodeGen::SelectCaseLabelClass CCodeGen::selectCaseLabelClass(SelectCaseStmt& no
 void CCodeGen::visit(SelectCaseStmt& node) {
     // 推断测试表达式的类型
     Vb6Type testType = inferExprType(*node.testExpr);
-    bool isStringSelect = TypeSystem::isString(testType);
+    /* 第三百六十九刀: `Select Case Label1` —— 裸控件名作主语时 inferExprType 答的不是 String,
+       旧路于是落 int32_t 承载，而标签是串 ⇒ 发成 `int32_t == vb6_BSTR_FromStr(L"L")`，恒假。
+       真机 VB6: 裸控件按默认属性 .Caption 参与比较，`Select Case Label1: Case "L"` ⇒ 命中。
+       这里只把**主语的静态类型**折成 String（判据只问 ctrlDefaultPropOf 那一个既有出口），
+       承载档翻转仍只走下面那唯一一处形状（select_carrier_authority R2 钉的就是它）。 */
+    if (node.testExpr && node.testExpr->kind == ASTNodeKind::IdentifierExpr) {
+        const auto& sid369 = static_cast<const IdentifierExpr&>(*node.testExpr);
+        const std::string sl369 = Symbol::toLower(sid369.name);
+        if (!knownLocalVars_.count(sl369)) {
+            CtrlDefaultProp fold369 = ctrlDefaultPropOf(sl369);
+            if (fold369.folds && !fold369.isWithEvents
+                && TypeSystem::isString(fold369.valueType)) {
+                testType = Vb6Type::String;
+            }
+        }
+    }
+    /* 第三百七十四刀: 主语是**字体代理**（`.Font` / `XxxFont`）—— VB6 的 StdFont 有默认成员
+       Name：`Select Case Label1.Font: Case "MS Sans Serif"` **命中**、数值标签不命中且 Err=0
+       （真机 `.temp/probe_three` 读数）。以前主语按 Long 读（伪对象 → 13），比较两边型也对不上。
+       这里只改**主语静态类型**这一格（折成 String），承载翻转仍只走下面那唯一一处形状
+       —— select_carrier_authority R2 钉的仍是它（那一处翻转仍只有 1 个站点）。 */
+    bool fontSubj374 = false;
+    if (node.testExpr
+        && (node.testExpr->kind == ASTNodeKind::MemberAccessExpr
+            || node.testExpr->kind == ASTNodeKind::WithMemberExpr)) {
+        const std::string& mn374 = (node.testExpr->kind == ASTNodeKind::MemberAccessExpr)
+            ? static_cast<const MemberAccessExpr&>(*node.testExpr).memberName
+            : static_cast<const WithMemberExpr&>(*node.testExpr).memberName;
+        const std::string ml374 = Symbol::toLower(mn374);
+        fontSubj374 = (ml374 == "font")
+                   || (ml374.size() > 4 && ml374.compare(ml374.size() - 4, 4, "font") == 0);
+    }
+    bool isStringSelect = TypeSystem::isString(testType) || fontSubj374;
     bool isFloatSelect = TypeSystem::isFloat(testType);
     // §11.190 (第二百零七刀): Date 主语的 Select Case —— 承载档必须是 **double**。
     // 改前落 int32_t 档 (`double d` 被截成 36xxx), 再把标签当 BSTR 去 `==`:
@@ -122,6 +154,24 @@ void CCodeGen::visit(SelectCaseStmt& node) {
             if (t190 && inferExprType(*t190) == Vb6Type::Date) { dateLabelPresent = true; break; }
         }
         if (dateLabelPresent) break;
+    }
+    /* 第三百七十刀: 主语晚绑定 + 标签里有**浮点**档。
+       病 (探针 `.temp/probe_selfloat`): `Select Case Label1.Font.Size`（=8.25）与 `Case 8.25`
+       —— 真机 VB6 命中；C3 发成 `int32_t _vb6_select_0 = vb6_ComGetIntProp(_rrv1, L"Size");`
+       再 `_vb6_select_0 == 8.25` ⇒ 8 与 8.25 比，**永不命中**。
+       VB6 的 Select Case 主语与标签按数值提升比，主语静态类型看不出来（晚绑定答 Variant）时
+       就按 Double 读：整数主语进 Double 与同一个整数的浮点标签仍然命中（1 vs 1.0），不会改变读数。 */
+    bool floatLabelPresent370 = false;
+    for (auto& cc370 : node.cases) {
+        for (auto& v370 : cc370->values) {
+            if (v370.value && TypeSystem::isFloat(inferExprType(*v370.value))) { floatLabelPresent370 = true; break; }
+            if (v370.toValue && TypeSystem::isFloat(inferExprType(*v370.toValue))) { floatLabelPresent370 = true; break; }
+        }
+        if (floatLabelPresent370) break;
+    }
+    if (!isStringSelect && !isFloatSelect && !isDateSelect && floatLabelPresent370
+        && (testType == Vb6Type::Variant || testType == Vb6Type::Object)) {
+        isFloatSelect = true;
     }
     if (!isStringSelect && !isFloatSelect && !isDateSelect && !dateBuiltinSubj196
         && testType == Vb6Type::Variant
@@ -585,8 +635,31 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                 return txt;
             };
 
-            const bool nilSide258b = isNilV257(cv.value.get()) || isNilV257(cv.toValue.get());
-            if (nilSide258b) {
+            // 第378格 (VBMAN ActiveX DLL): 定型主语上的 `Case IIf(...)`。IIf 两支档
+            // 不一致时发成变体箱 `vb6_IIfVariant(...)`（语义上正确: VB6 答「被选中
+            // 那一支自己的子类型」），但这条链把它与 int32_t 主语直接做 `==` ⇒
+            // `error C2088: “==”: 对于 struct 非法`（VBMAN 实测 14 条）。
+            // 折回主语标量档。两条边界**不折**:
+            //   * 串主语 —— 两支是串时 IIf 走的是 IIfBSTR，不落到变体箱；
+            //   * 任一支是 Null 字面量 —— 真机是「不命中」，折成 0 会误命中。
+            auto iifScalar378 = [&](Expr* lbl, const std::string& txt) -> std::string {
+                if (txt.rfind("vb6_IIfVariant(", 0) != 0) return txt;
+                if (isStringSelect) return txt;
+                if (lbl && lbl->kind == ASTNodeKind::IndexOrCallExpr) {
+                    const auto& ic378 = static_cast<const IndexOrCallExpr&>(*lbl);
+                    auto nullLit378 = [](Expr* a) -> bool {
+                        return a && a->kind == ASTNodeKind::LiteralExpr
+                            && static_cast<const LiteralExpr&>(*a).literalKind == LiteralKind::Null;
+                    };
+                    if (ic378.positional.size() == 3
+                        && (nullLit378(ic378.positional[1].get())
+                            || nullLit378(ic378.positional[2].get()))) return txt;
+                }
+                if (isFloatSelect) return "vb6_VariantToDouble(" + txt + ")";
+                return "vb6_VariantToLong(" + txt + ")";
+            };
+
+            const bool nilSide258b = isNilV257(cv.value.get()) || isNilV257(cv.toValue.get());            if (nilSide258b) {
                 // §11.258 (第二百七十六刀): 串/浮点/整数承载的那条链上遇到含 Null 的标签 ——
                 // 能走到这里的只有**串/浮点**主语（Variant 主语会被 nilLabel256 拉去
                 // 整枚承载那一支），真机 P289 C5/C6 与 P290 D2 都是 `94` 且进该支：条件恒真、
@@ -609,9 +682,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                         cond = std::string(optionCompareText_ ? "vb6_StrCmpT(" : "vb6_StrCmpL(") + tempVar + ", " + strLabel193(cv.value.get(), rightVal) + ") " + mapBinaryOp(cv.relOp) + " 0";
                     } else if (isFloatSelect) {
                         // Fix 136: Single 语义 — Case 侧也按 float 求值
-                        cond = "(float)" + tempVar + " " + mapBinaryOp(cv.relOp) + " (float)(" + rightVal + ")";
+                        cond = "(float)" + tempVar + " " + mapBinaryOp(cv.relOp) + " (float)(" + iifScalar378(cv.value.get(), rightVal) + ")";
                     } else {
-                        cond = tempVar + " " + mapBinaryOp(cv.relOp) + " " + rightVal;
+                        cond = tempVar + " " + mapBinaryOp(cv.relOp) + " " + iifScalar378(cv.value.get(), rightVal);
                     }
                 } else {
                     // Case Is (无比较符) → 非零/非空
@@ -636,9 +709,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                            + (optionCompareText_ ? "vb6_StrCmpT(" : "vb6_StrCmpL(") + tempVar + ", " + strLabel193(cv.toValue.get(), hi) + ") <= 0";
                 } else if (isFloatSelect) {
                     // Fix 136: Single 语义范围比较
-                    cond = "(float)" + tempVar + " >= (float)(" + lo + ") && (float)" + tempVar + " <= (float)(" + hi + ")";
+                    cond = "(float)" + tempVar + " >= (float)(" + iifScalar378(cv.value.get(), lo) + ") && (float)" + tempVar + " <= (float)(" + iifScalar378(cv.toValue.get(), hi) + ")";
                 } else {
-                    cond = tempVar + " >= " + lo + " && " + tempVar + " <= " + hi;
+                    cond = tempVar + " >= " + iifScalar378(cv.value.get(), lo) + " && " + tempVar + " <= " + iifScalar378(cv.toValue.get(), hi);
                 }
             } else {
                 // 精确匹配
@@ -649,9 +722,9 @@ void CCodeGen::visit(SelectCaseStmt& node) {
                     cond = std::string(optionCompareText_ ? "vb6_StrCmpT(" : "vb6_StrCmpL(") + tempVar + ", " + strLabel193(cv.value.get(), lastExpr_) + ") == 0";
                 } else if (isFloatSelect) {
                     // Fix 136: Single 语义精确匹配
-                    cond = "(float)" + tempVar + " == (float)(" + lastExpr_ + ")";
+                    cond = "(float)" + tempVar + " == (float)(" + iifScalar378(cv.value.get(), lastExpr_) + ")";
                 } else {
-                    cond = tempVar + " == " + lastExpr_;
+                    cond = tempVar + " == " + iifScalar378(cv.value.get(), lastExpr_);
                 }
             }
 

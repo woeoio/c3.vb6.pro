@@ -946,6 +946,127 @@ void CCodeGen::emitIfaceImplTables(Module& module) {
 }
 
 // ============================================================
+// §56.69: 窗体模块的接口实现表 (静态薄接口单例)
+// ============================================================
+// 窗体在 C3 里不是类实例: 过程是静态函数, `Me` 发码为 `vb6_hwnd_<Form>` (窗口句柄)。
+// 但 VB6 允许 .frm `Implements I` 并把 `Me` 传给 `As I` 形参 (PhotoDemon
+// Startup_Splash.frm:267 `VBHacks.StartSubclassing Me.hWnd, Me`)。此时 `Me` 必须是一枚
+// **接口指针**, 否则回调里 `uIdSubclass->vt` 读到的是 HWND (冒烟实测 av read
+// target=0x10236 = 窗体的 hWnd)。
+//
+// 窗体是进程级单例 ⇒ 每个 (窗体, 接口) 发一枚 static 薄接口对象, 槽直接转调该窗体自己
+// 的 `<I>_<Slot>` 静态实现 (实现是 Private/static, 同 TU 可见)。AddRef/Release 不进
+// 引用计数 (窗体活到进程结束); QI 只认 IUnknown 与本接口。
+void CCodeGen::emitFormIfaceImplTables(Module& module) {
+    const std::vector<const IfaceView*> ifaces = ivImplementedIfaces(module);
+    if (ifaces.empty()) return;
+
+    const std::string formId = cIdent(moduleName_);
+    c_.emitBlank();
+    c_.emitLine("// === §56.69: 窗体接口单例 (" + module.moduleName +
+                " 不是类实例, Me 的接口形态 = 本单例) ===");
+
+    auto formImplName = [&](Decl& d) -> std::string {
+        if (d.kind == ASTNodeKind::SubDecl) {
+            auto& n = static_cast<SubDecl&>(d);
+            return cProcName(n.name, n.access, moduleName_);
+        }
+        if (d.kind == ASTNodeKind::FunctionDecl) {
+            auto& n = static_cast<FunctionDecl&>(d);
+            return cProcName(n.name, n.access, moduleName_);
+        }
+        if (d.kind == ASTNodeKind::PropertyDecl) {
+            auto& n = static_cast<PropertyDecl&>(d);
+            std::string prefix = "prop_let_";
+            if (n.propKind == ProcKind::PropertyGet) prefix = "prop_get_";
+            else if (n.propKind == ProcKind::PropertySet) prefix = "prop_set_";
+            return cProcName(prefix + n.name, n.access, moduleName_);
+        }
+        return std::string();
+    };
+
+    for (const IfaceView* v : ifaces) {
+        const std::string id = cIdent(v->name);
+        const std::string ref = "vb6_ivref_" + id;
+        const std::string vtbl = "vb6_ivtbl_" + id + "_for_" + formId;
+
+        // 实现函数的前置声明: 本块发在过程体**之前**, 而窗体实现定义在其后。
+        // Private/Implicit 档在窗体 .c 里是 static (与过程发码同口径), 这里必须同修饰。
+        for (const IfaceSlotView& slot : v->slots) {
+            Decl* impl = ivFindImplMember(module, *v, slot);
+            if (!impl || !slot.sig) continue;
+            AccessLevel acc = AccessLevel::Private;
+            if (impl->kind == ASTNodeKind::SubDecl) acc = static_cast<SubDecl*>(impl)->access;
+            else if (impl->kind == ASTNodeKind::FunctionDecl) acc = static_cast<FunctionDecl*>(impl)->access;
+            else if (impl->kind == ASTNodeKind::PropertyDecl) acc = static_cast<PropertyDecl*>(impl)->access;
+            const bool isStatic = (acc != AccessLevel::Public);
+            c_.emitLine(std::string(isStatic ? "static " : "") + ivSlotRetType(slot.sig) + " " +
+                        formImplName(*impl) + "(" +
+                        (ivParamDecls(*impl).empty() ? "void" : ivParamDecls(*impl).substr(2)) + ");");
+        }
+
+        // IUnknown 三件套: 进程级单例, 引用计数是常量 1。
+        c_.emitBlank();
+        c_.emitLine("static long __stdcall vb6_iunk_" + formId + "_" + id +
+                    "_QueryInterface(void* self, const void* riid, void** ppv) {");
+        c_.indent();
+        c_.emitLine("if (!ppv) return 0x80070057L;  /* E_POINTER */");
+        c_.emitLine("*ppv = NULL;");
+        c_.emitLine("if (!riid) return 0x80070057L;  /* E_POINTER */");
+        c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_IUnknown) || vb6_IidEqual(riid, vb6_iv_iid_" +
+                    id + ")) {");
+        c_.indent();
+        c_.emitLine("*ppv = self;");
+        c_.emitLine("return 0L;  /* S_OK */");
+        c_.dedent();
+        c_.emitLine("}");
+        c_.emitLine("return 0x80004002L;  /* E_NOINTERFACE: 窗体只实现本接口 */");
+        c_.dedent();
+        c_.emitLine("}");
+        c_.emitLine("static unsigned long __stdcall vb6_iunk_" + formId + "_" + id +
+                    "_AddRef(void* self) { (void)self; return 1UL; }");
+        c_.emitLine("static unsigned long __stdcall vb6_iunk_" + formId + "_" + id +
+                    "_Release(void* self) { (void)self; return 1UL; }");
+
+        std::vector<std::string> slotFns;
+        for (const IfaceSlotView& slot : v->slots) {
+            Decl* impl = ivFindImplMember(module, *v, slot);
+            if (!impl || !slot.sig) {
+                slotFns.push_back("NULL");  // 语义层已报过缺项, 这里只留占位
+                continue;
+            }
+            const std::string fn = "vb6_iimpl_" + formId + "_" + id + "_" + cIdent(slot.key);
+            slotFns.push_back(fn);
+            c_.emitBlank();
+            c_.emitLine("static " + ivSlotRetType(slot.sig) + " __stdcall " + fn + "(" + ref +
+                        "* self" + ivParamDecls(*impl) + ") {");
+            c_.indent();
+            c_.emitLine("(void)self;  /* 窗体是单例, 没有实例基址要回推 */");
+            // ivForwardArgs 带前置 ", " (类那一档要拼在 `me` 之后); 窗体没有 me, 去掉它。
+            std::string fwd = ivForwardArgs(*impl);
+            if (!fwd.empty() && fwd.size() >= 2) fwd = fwd.substr(2);
+            const std::string call = formImplName(*impl) + "(" + fwd + ")";
+            if (ivSlotRetType(slot.sig) == "void") c_.emitLine(call + ";");
+            else c_.emitLine("return " + call + ";");
+            c_.dedent();
+            c_.emitLine("}");
+        }
+
+        c_.emitBlank();
+        c_.emitLine("static const vb6_ivtbl_" + id + " " + vtbl + " = {");
+        c_.indent();
+        c_.emitLine("vb6_iunk_" + formId + "_" + id + "_QueryInterface,");
+        c_.emitLine("vb6_iunk_" + formId + "_" + id + "_AddRef,");
+        c_.emitLine("vb6_iunk_" + formId + "_" + id + "_Release,");
+        for (size_t i = 0; i < slotFns.size(); i++)
+            c_.emitLine(slotFns[i] + (i + 1 < slotFns.size() ? "," : ""));
+        c_.dedent();
+        c_.emitLine("};");
+        c_.emitLine("static " + ref + " vb6_ivref_" + id + "_for_" + formId + " = { &" + vtbl + " };");
+    }
+}
+
+// ============================================================
 // B05: 接口变量的作用域末尾释放
 // ============================================================
 
@@ -1175,8 +1296,59 @@ std::string CCodeGen::ivrefVtableCall(const std::string& ifaceName, const std::s
     if (!v) return std::string();
     const std::string slot = ivSlotKeyForMember(*v, member);
     if (slot.empty()) return std::string();
+    // 形态参数表问一次 (Optional 尾标记与 ByRef 取地址共用这一份)。
+    const std::vector<std::unique_ptr<ParameterDecl>>* ps = nullptr;
+    for (const IfaceSlotView& s : v->slots) {
+        if (s.key == slot && s.sig) {
+            ps = ivParamsOf(*const_cast<Decl*>(s.sig));
+            break;
+        }
+    }
+    // 账 §56.58: ByRef 形参必须收地址。本站的实参文本由 emitExpr 直接产出 (裸变量 /
+    // `me->field` / `(*x)`)，不像普通调用那样再过 `cgen_expr_call_arg_emit.inc` 的
+    // `isByRef` 那一档 —— 于是 `m_List.DoIt "x", childCancel` 把 `int16_t` 值当
+    // `int16_t*` 递出去，thunk 写 `*Cancel` 直接 AV (b651 实测 0xC0000005)。
+    // 只给这三形可寻址左值补 `&`；临时量 / 字面量维持原样 (另册)。
+    auto addrOfLvalue = [](const std::string& t) -> std::string {
+        auto ident = [](const std::string& s) -> bool {
+            if (s.empty()) return false;
+            if (!(std::isalpha(static_cast<unsigned char>(s[0])) || s[0] == '_')) return false;
+            for (char ch : s) {
+                if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_')) return false;
+            }
+            return true;
+        };
+        if (ident(t)) return "&(" + t + ")";
+        static const std::string meField = "me->";
+        if (t.size() > meField.size() && t.compare(0, meField.size(), meField) == 0
+            && ident(t.substr(meField.size())))
+            return "&(" + t + ")";
+        if (t.size() > 4 && t.compare(0, 2, "(*") == 0 && t.back() == ')'
+            && ident(t.substr(2, t.size() - 3)))
+            return "&(" + t + ")";
+        return t;
+    };
     std::string call = recv + "->vt->" + cIdent(slot) + "(" + recv;
-    for (const std::string& a : args) call += ", " + a;
+    for (size_t i = 0; i < args.size(); ++i) {
+        std::string a = args[i];
+        if (ps && i < ps->size() && !(*ps)[i]->isByVal && !(*ps)[i]->isParamArray) {
+            a = addrOfLvalue(a);
+        }
+        call += ", " + a;
+    }
+    // 账 §56.57（C2198 族）: 接口槽的函数指针类型由 ivParamDecls 铸 —— Optional 形参
+    // 在后面追加 `int _has_<name>`（cgen_iface_vtbl.cpp:313），thunk 也按同一序转发
+    // （ivForwardArgs）。调用点只传了显式实参 ⇒ "function through pointer: too few
+    // arguments"（PhotoDemon pdMRUManager.c 83/132/217 的 BeforeListLoad/BeforeListSave/
+    // BeforeFileAdded 三条，均 Optional ByRef Cancel）。这里按同一序补尾标记：
+    // 写了实参 = 1（与 opt_pad 的判定同口径），省略 = 0。
+    if (ps) {
+        for (size_t i = 0; i < ps->size(); ++i) {
+            auto& p = (*ps)[i];
+            if (!p->isOptional || p->isParamArray) continue;
+            call += std::string(", ") + ((i < args.size()) ? "1" : "0");
+        }
+    }
     call += ")";
     return call;
 }
@@ -1236,11 +1408,26 @@ std::string CCodeGen::ivrefViewSetterCallExpr(const std::string& objExpr, const 
 // (#448 的形①) 也要同一条腿；留在站点里就会长出第二个答案。
 // 计数口径不变: QI 成功即已 AddRef (失败得 NULL = Nothing)，旧值当场 Release。
 // 账 #305 第二百零三刀 (1): 从 cgen_setlet_set_prop.inc 的 B05 那一臂提出来的唯一主人。
+// 账 #305 第三百五十五刀: B05 那几条注释把「带内联注释的目标表达式」原样塞进 `/* ... */`,
+// 而目标串自带 `/* udt objfield ... */` —— 内层 `*/` 会提前闭合外层注释, 把后半截泄成代码
+// (真 ComCtlsDemo ListView.c:9791 C2065 `refcounted`)。拼进块注释前先剥掉串里的注释定界符;
+// 目标在**代码行**里 (非注释) 仍原样发 (那是合法 C)。纯机械文本处理, 与任何类型/符号权威无关。
+static std::string c3cmtInner(const std::string& s) {
+    std::string o;
+    o.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        if (i + 1 < s.size() && s[i] == '/' && s[i + 1] == '*') { i += 2; continue; }
+        if (i + 1 < s.size() && s[i] == '*' && s[i + 1] == '/') { i += 2; continue; }
+        o.push_back(s[i++]);
+    }
+    return o;
+}
+
 void CCodeGen::emitIvrefRefSet(const std::string& target, const std::string& ifaceName,
                                const std::string& ivPtr, bool skipAddRef) {
     const std::string ivCType = "vb6_ivref_" + cIdent(ifaceName) + "*";
     const std::string ivOld = "__ivold" + std::to_string(ivrefSetSeq_++);
-    c_.emitLine("{  /* tB Interface B05: Set " + target + " (refcounted) */");
+    c_.emitLine("{  /* tB Interface B05: Set " + c3cmtInner(target) + " (refcounted) */");
     c_.indent();
     c_.emitLine(ivCType + " " + ivOld + " = " + target + ";");
     c_.emitLine(target + " = " + ivPtr + ";");

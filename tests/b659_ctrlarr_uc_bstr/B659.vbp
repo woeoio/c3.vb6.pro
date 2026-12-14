@@ -1,0 +1,6 @@
+Type=Exe
+Name="B659"
+UserControl=B659NumUc.ctl
+Form=X659Form.frm
+Module=B659Use; B659Use.bas
+Startup="Sub Main"

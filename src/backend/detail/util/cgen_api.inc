@@ -51,6 +51,10 @@
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (UC 那一路的汇不接上线:
     // 那一路的包装器按值、处理器按地址, 本来就对不上, 接上线 = 把不一致接活)。
     void setControlModuleNames(const std::unordered_set<std::string>& names) { knownControlModuleNames_ = names; }
+    // 链接期收口: driver 装「<链接库名>.lib 在链接搜索路径上找得到吗」—— 动态 Declare 发不发
+    // `#pragma comment(lib, ...)` 问它 (cgen_decl_api.cpp)。空/不装 ⇒ 不探测, 照发 (旧行为);
+    // --emit-c 不装: 发码不依赖 MSVC 环境, 形状与基线全同。
+    static void setImportLibProbe(std::function<bool(const std::string&)> probe);
     // Fix 086: 各模块 Public 常量表 (小写模块名 → 小写常量名 → 整数值).
     // 本地同名过程符号会阻止跨模块常量注入 (如 cSerialPort.Sub SetDTR 与
     // modSerialPortAPI.Const SETDTR), 此表兜底内联数值.
@@ -125,7 +129,10 @@
     // 返回: 生成的dll_entry.c文件内容
     std::string generateDllEntry(const std::string& progId,
                                   const std::vector<SymbolTable*>& allSymTabs = {},
-                                  bool includeDllExports = true);
+                                  bool includeDllExports = true,
+                                  // 第414格: ActiveX EXE —— 生成 com_entry.c 时额外发一枚
+                                  // `main` (vb6_ComExeMain); 普通 EXE/DLL 传 false 时逐字节不变。
+                                  bool exeServerEntry = false);
 
     // 获取生成的代码
     const std::string& headerCode() const { return header_; }
@@ -273,6 +280,23 @@
         }
         return sym;
     }
+    // 第403格: 限定名 (`Scripting.Dictionary`) 解析 —— 短名被本工程同名类遮蔽时，
+    // 限定名在 VB6 里仍指向类型库；裸名 `Dictionary` 仍保持“工程类优先”。
+    // 只用于**类型名**解析（声明类型 / New）；过程名等不走这里。
+    Symbol* lookupTypeQualified(const std::string& name) const {
+        auto* sym = lookupModuleDotted(name);
+        size_t dot = name.find('.');
+        if (dot != std::string::npos && sym && sym->kind == SymbolKind::Class) {
+            const Scope* sh = symTab_.sharedScope();
+            if (auto* ext = sh ? sh->peek(Symbol::toLower(name.substr(dot + 1))) : nullptr) {
+                if (ext->kind == SymbolKind::ComClass ||
+                    ext->kind == SymbolKind::ComInterface) {
+                    return ext;
+                }
+            }
+        }
+        return sym;
+    }
     Symbol* lookupDotted(const std::string& name) const {
         auto* sym = symTab_.lookup(name);
         if (!sym) {
@@ -282,6 +306,23 @@
             }
         }
         return sym;
+    }
+    // `.frm` 控件类型名 (`Begin <库>.<CoClass>`) → 类型库 CoClass 符号.
+    // 裸名可能被**工程内同名 Public 成员**遮蔽: 跨模块注入会把它变成外部符号, 于是
+    // `lookupDotted("XtremeCalendarControl.CalendarControl")` 的第二跳拿到的是
+    // frmTimeZone 的 `Property Get CalendarControl` 而不是 coclass —— 真 OCX 控件
+    // 既不被创建 (vb6_hwnd_<名> 恒 NULL), 成员也认不出是方法 (误发"取属性 + Item" ⇒
+    // 运行期 449). `.frm` 里这个位置永远是类型库 CoClass, 所以共享类型库层优先.
+    Symbol* lookupControlComClass(const std::string& typeName) const {
+        size_t dot = typeName.find('.');
+        std::string shortName = (dot == std::string::npos)
+            ? typeName : typeName.substr(dot + 1);
+        if (const Scope* sh = symTab_.sharedScope()) {
+            Symbol* s = sh->peek(Symbol::toLower(shortName));
+            if (s && s->kind == SymbolKind::ComClass) return s;
+        }
+        Symbol* s = lookupDotted(typeName);
+        return (s && s->kind == SymbolKind::ComClass) ? s : nullptr;
     }
 
     // P6.4+: 接口 → 唯一实现类名 映射 (小写接口名 → 实现类规范名), 由 driver 预扫描提供.
@@ -368,6 +409,22 @@
     void setProjectTitle(std::string t) { projectTitle_ = std::move(t); }
     // §11.217: Err.Source 的种子（.vbp 的 Name=）。与 setProjectTitle 同一个入口模板里播种。
     void setProjectName(std::string n) { projectName_ = std::move(n); }
+    // 第387格: .vbp 的 MajorVer/MinorVer/RevisionVer —— 入口点播种给 RTL（App.Major 族与
+    // `Set x = App` 后的晚绑定读取都问那一格）。缺省 1.0.0 = VB6 默认。
+    void setProjectAppVersion(int major, int minor, int revision) {
+        appMajor_ = major; appMinor_ = minor; appRevision_ = revision;
+    }
+    // 第387格: .vbp 的 Version* 信息族（App.CompanyName/ProductName/FileDescription/
+    // LegalCopyright/LegalTrademarks/Comments）。空串不播种。
+    void setProjectAppInfo(std::string company, std::string product, std::string fileDesc,
+                           std::string copyright, std::string trademarks, std::string comments) {
+        appCompany_ = std::move(company);
+        appProduct_ = std::move(product);
+        appFileDesc_ = std::move(fileDesc);
+        appCopyright_ = std::move(copyright);
+        appTrademarks_ = std::move(trademarks);
+        appComments_ = std::move(comments);
+    }
     // 账 #305 §B187 第二腿: 注入"在运行期 coclass 描述表里占一行"的类名名单 (小写)。
     void setProjectCoclassNames(const std::unordered_set<std::string>* s) {
         projCoclassNames_ = s;
@@ -421,6 +478,14 @@
     void setClassFieldKindMap(const std::unordered_map<std::string, std::unordered_map<std::string, Vb6Type>>* m) {
         classFieldKindMap_ = m;
     }
+    // 第392格: 「类 → As New 字段 → 目标类名」表 —— 与上面那张同形、同一个建表趟。
+    void setClassNewFieldMap(const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* m) {
+        classNewFieldMap_ = m;
+    }
+    // 第398格: 「类 → 外部 COM 类 As New 字段 → COM 类型名」表 (同一趟扫描)。
+    void setClassComNewFieldMap(const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* m) {
+        classComNewFieldMap_ = m;
+    }
     // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (driver 同一次扫描另运一份)。
     // ⚠ 与上面那张表的分工: 那张刻意**不收数组字段** (数组元素的赋值是另一格账), 而
     // `clsreg_` 在无继承的工程里根本不建表 ⇒ 类字段那一腿只有这一份来源。
@@ -443,6 +508,35 @@
         auto f = it->second.find(mem);
         if (f == it->second.end()) f = it->second.find("m_" + mem);
         return f == it->second.end() ? Vb6Type::Unknown : f->second;
+    }
+    // 「类 <className> 的 As New 字段 <memberName> 的目标工程类名」—— 第392格。
+    // 交回空串 = 表里没有这个名字（不是 `Public x As New <工程类>`，或目标不是工程类）。
+    // 与 classFieldKind 同一把尺子：原名 / m_ 前缀两种拼法都查。
+    std::string classFieldNewTarget(const std::string& className,
+                                    const std::string& memberName) const {
+        if (!classNewFieldMap_ || className.empty() || memberName.empty()) {
+            return std::string();
+        }
+        auto it = classNewFieldMap_->find(Symbol::toLower(className));
+        if (it == classNewFieldMap_->end()) return std::string();
+        const std::string mem = Symbol::toLower(memberName);
+        auto f = it->second.find(mem);
+        if (f == it->second.end()) f = it->second.find("m_" + mem);
+        return f == it->second.end() ? std::string() : f->second;
+    }
+    // 第398格: 「类 <className> 的外部 COM As New 字段 <memberName> 的 COM 类型名」——
+    // 交回空串 = 表里没有这个名字（不是 `As New <外部 COM 类>` 字段）。
+    std::string classComNewFieldTarget(const std::string& className,
+                                       const std::string& memberName) const {
+        if (!classComNewFieldMap_ || className.empty() || memberName.empty()) {
+            return std::string();
+        }
+        auto it = classComNewFieldMap_->find(Symbol::toLower(className));
+        if (it == classComNewFieldMap_->end()) return std::string();
+        const std::string mem = Symbol::toLower(memberName);
+        auto f = it->second.find(mem);
+        if (f == it->second.end()) f = it->second.find("m_" + mem);
+        return f == it->second.end() ? std::string() : f->second;
     }
     // 三个投影都问上面那一处, 站点不许各自抄 find (§B168 装箱那一档 / §B169 深拷贝那一档 /
     // §B169 With 站那一站的"是数据字段"那一问)。

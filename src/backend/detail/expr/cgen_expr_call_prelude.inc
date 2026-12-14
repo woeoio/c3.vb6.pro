@@ -261,6 +261,26 @@
             return;
         }
 
+        // 第412格: 前期绑定 COM 变量的类型库里没有具名默认成员 (comDefaultMemberName 空)
+        // 时, `obj(args)` 仍是 VB6 的 DISPID_VALUE(0) 语义。此前落到标识符调用, 发成
+        // `JsonFile(x)` -> C2063 "不是函数" (Json\vbman-json-demo2)。晚绑定口径相同,
+        // 直接按 DISPID 0 发 vb6_ComCallByDispid, 不猜成员名。
+        if (knownTypedComVars_.count(comLower)) {
+            emitExpr(*node.callee);
+            std::string objExpr = std::move(lastExpr_);
+            std::vector<std::string> packedArgs;
+            for (size_t i = 0; i < node.positional.size(); i++) {
+                std::string packFn = comPackExpr(*node.positional[i]);
+                emitExpr(*node.positional[i]);
+                { std::string resolved = resolveComMarkerForPack(packFn); if (!resolved.empty()) lastExpr_ = resolved; }
+                packedArgs.push_back(packArgValue(packFn, lastExpr_, node.positional[i].get()));
+            }
+            int32_t argc = (int32_t)packedArgs.size();
+            std::string argsArray = "(void*[]){" + [&]{ std::string j; for (size_t i = 0; i < packedArgs.size(); i++) { if (i) j += ", "; j += packedArgs[i]; } return j; }() + "}";
+            lastExpr_ = "vb6_ComCallByDispid(" + objExpr + ", 0, " + argsArray + ", " + std::to_string(argc) + ")";
+            return;
+        }
+
         // 账 #611: 工程类实例的默认属性索引 (`Dim p As JSonFast`: `p("k")`)。
         // COM 两支都没命中才轮到这一支; 原地换成 `p.Item` 这个 callee, 后续
         // ident/member/withm 各分支就按显式 `.Item("k")` 发码, 不另发一份调用串。

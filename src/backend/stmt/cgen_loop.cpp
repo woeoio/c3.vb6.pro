@@ -153,9 +153,15 @@ void CCodeGen::visit(DoLoopStmt& node) {
 }
 
 void CCodeGen::visit(WhileWendStmt& node) {
-    // P14.3.2: 嵌套循环栈 (While...Wend 等同于 Do While...Loop)
+    // P14.3.2: 嵌套循环栈
+    // 第三百七十六刀: 这里是 **While 自己的档**，不再是 ExitKind::Do。
+    // 旧法把 While...Wend 当成 Do 压栈 ⇒ 外层 Do 里再套一个 While 时，“Exit Do”
+    // 从栈顶往下找到的第一枚 Do 就是这层 While，于是它只跳出 While 而继续“Loop”：
+    // VBFlexGrid 的 DoDragRowCol（Do → While PeekMessage ... Exit Do ... Wend → Loop）
+    // 就此永转，Alt 拖动后捕获丢失也出不来，主窗口没了进程却卡在里层循环。
+    // 真机（.temp/probe_exitdo）：Do 里套 While，`Exit Do` 跳的是**外层 Do**。
     std::string exitLabel = "vb6_loop_exit_" + std::to_string(labelCounter_++);
-    loopStack_.push_back({ExitKind::Do, exitLabel});
+    loopStack_.push_back({ExitKind::While, exitLabel});
 
     // 同 DoWhileLoop 的 Fix <c3-menu3d>: While...Wend 条件每轮重发
     // (条件物化语句不许只跑一次)。

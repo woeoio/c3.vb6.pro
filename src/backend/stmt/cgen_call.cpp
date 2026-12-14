@@ -270,6 +270,19 @@ void CCodeGen::visit(CallStmt& node) {
                             };
 
                             for (size_t j = 0; j < call.positional.size(); j++) {
+                                // `Debug.Print <数组名>` 是 VB6 的**运行期 13 号** (Type mismatch):
+                                // 数组名/`A()` 整体引用在标量上下文里不求值, 真机打
+                                // "Run-time error '13': Type mismatch" 后整句中止 (没有 On Error 时)。
+                                // 以前这里按**元素档**继续往下走 (rnd 这类与内置同名的数组尤其明显) ——
+                                // `Debug.Print rnd` 发成 DebugWriteDouble((double)(rnd)), 载体指针
+                                // 转 double 直接 C2440; 元素是 String 时则是把指针当 BSTR 读。
+                                // 判据用 isWholeArrayRef (与整枚数组赋值同一主人), 不新起名单。
+                                // 整句中止: 直接 return, 后续实参不求值、末尾的换行也不发 (与
+                                // On Error Resume Next 下 VB6 的"语句中止但不退出"同形)。
+                                if (isWholeArrayRef(call.positional[j].get())) {
+                                    c_.emitLine("vb6_RaiseError(13, vb6_BSTR_FromStr(L\"Type mismatch\"));");
+                                    return;
+                                }
                                 emitExpr(*call.positional[j]);
                                 std::string val = std::move(lastExpr_);
 
@@ -408,6 +421,14 @@ void CCodeGen::visit(CallStmt& node) {
                                     // C30-11 后记: 前期绑定 Boolean 方法返回 (-1/0 int32) ——
                                     // VB6 打 True/False, 不是 -1/0。
                                     c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrBool(" + val + "));");
+                                } else if (!comCallObjectToVariant(val).empty()) {
+                                    // 第394格: `Debug.Print ...; o.Prop.M()" —— Prop 是晚绑定属性
+                                    // GET 时方法出口是 ComCallObject（IDispatch*）。方法实际答
+                                    // 标量时它恒答 NULL，落下面那支会把指针当整数打（实测答 0）。
+                                    // 换主 VARIANT 出口，与 cExprIsBareComResult 那一支同一読法。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_VariantToString("
+                                                "vb6_VariantFromComResult("
+                                                + comCallObjectToVariant(val) + ")));");
                                 } else {
                                     // 整数/布尔值, 用DebugWriteLong输出
                                     c_.emitLine("vb6_DebugWriteLong((int32_t)(" + val + "));");
@@ -818,11 +839,24 @@ void CCodeGen::visit(CallStmt& node) {
                 // (driver_crossmod 的 formQualifiedSyms)。多窗体同名过程时裸键
                 // lookupModule 命中的是注册最早那家, 缺省补齐按它算 ⇒ 实参比真正的
                 // 被调方多 (PD #9 options_*/layerpanel_* 一族 20 站 42 行)。
-                if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-                    && symTab_.moduleScope()) {
+                if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr) {
                     const std::string qFormCS = Symbol::toLower(
                         static_cast<IdentifierExpr&>(*maExpr.object).name);
-                    if (qFormCS != Symbol::toLower(moduleName_)
+                    // 账 §56.57（C2198 族）: 标准模块限定调用 `Menus.UpdateAgainstCurrentTheme`。
+                    // 裸键 lookupModule(memberName) 会先命中**本模块同名的零参过程**
+                    // （MainWindow.frm 自己也有一枚 `UpdateAgainstCurrentTheme()`），
+                    // 于是 calleeParams 空 ⇒ 一个缺省值/`_has_` 都不补 ⇒ 实参 0 个，
+                    // 而发码名仍是 Menus 的 2 参定义 ⇒ C2198。
+                    // 先问模块限定二级键（driver_crossmod 给撞名各家注入 `<mod>$x$<key>`）。
+                    if (qFormCS != Symbol::toLower(moduleName_)) {
+                        if (Symbol* qSymX = symTab_.lookupQualifiedProc(
+                                qFormCS, Symbol::toLower(maExpr.memberName))) {
+                            sym = qSymX;
+                        }
+                    }
+                    // 跨窗体语句调用 `frmX.Proc` 的旧路径（formQualifiedSyms 注入键）。
+                    if (!sym && qFormCS != Symbol::toLower(moduleName_)
+                        && symTab_.moduleScope()
                         && knownFormModuleNames_.count(qFormCS)) {
                         Symbol* qSymCS = symTab_.moduleScope()->lookupLocal(
                             qFormCS + "_" + Symbol::toLower(maExpr.memberName));
@@ -873,8 +907,10 @@ void CCodeGen::visit(CallStmt& node) {
             }
 
             // P6.6: 类模块中调用同类方法, 需要自动添加me作为第一个参数
+            // 但链式调用 (`Holder.GetA.LockIn`) 的接收者是 pendingChainObj_, 此时
+            // 再补 me 会多发一个实参 ⇒ C2197 (pdSelection.c: LockIn 2 args).
             std::string bareArgList;
-            if (isClassModule_ && currentProc_) {
+            if (isClassModule_ && currentProc_ && pendingChainObj_.empty()) {
                 std::string modPrefix = "vb6_" + cIdent(moduleName_) + "_";
                 if (callExpr.find(modPrefix) == 0) {
                     bareArgList = "(void*)me";

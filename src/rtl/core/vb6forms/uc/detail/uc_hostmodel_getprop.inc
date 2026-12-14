@@ -92,6 +92,15 @@
         h = vb6_ho_findInstance(obj);
         if (h) r = vb6_uc_findByInstance(h->instance);
     }
+    if (!r && !h && !IsWindow((HWND)obj)) {
+        /* 账 (438 语义刀续): UC 的 Public Function 无参取值 —— 必须排在下面那句
+           “认不出接收者就 return 0” 之前。实测 PhotoDemon 启动：
+             Main.bas:553 Zoom.PopulateZoomDropdown FormMain.MainCanvas(0).GetZoomDropDownReference
+           pdCanvas.ctl:971 `Public Function GetZoomDropDownReference() As pdDropDown`。
+           本文件以前只查 Property 表，方法只由 Call 站查 ⇒ 值语境落 438。
+           口径与 Call 站同一个出口 (vb6_UC_OwnMethodCall)，未命中照旧走下面三条。 */
+        if (vb6_UC_OwnMethodCall(obj, name, 0, NULL, out)) return 1;
+    }
     if (!r && !h && !IsWindow((HWND)obj)) return 0;
 
     int32_t scaleMode = r ? (r->desc ? r->desc->scaleMode : 1) : 1;
@@ -138,15 +147,23 @@
     if (_wcsicmp(name, L"Top") == 0)    { vb6_ho_setVariantLong(out, vb6_GetControlTop(obj));   return 1; }
     if (_wcsicmp(name, L"Width") == 0)  { vb6_ho_setVariantLong(out, vb6_GetControlWidth(obj)); return 1; }
     if (_wcsicmp(name, L"Height") == 0) { vb6_ho_setVariantLong(out, vb6_GetControlHeight(obj)); return 1; }
-    if (_wcsicmp(name, L"ScaleWidth") == 0 || _wcsicmp(name, L"ScaleHeight") == 0) {
-        int32_t w = 0, hh = 0;
-        vb6_ho_clientTwips(obj, &w, &hh);
-        int32_t val = (_wcsicmp(name, L"ScaleWidth") == 0) ? w : hh;
-        // ScaleWidth/ScaleHeight 需按对象自身 ScaleMode 换算
-        if (scaleMode == 3)   /* Fix 184: twips -> pixels via the shared DPI source */
-            val = (_wcsicmp(name, L"ScaleHeight") == 0) ? vb6_TwipToY(val) : vb6_TwipToX(val);
-        vb6_ho_setVariantLong(out, val); return 1;
-    }
+    /* 账 (b734 第三十三刀): 窗体标准属性 **ScaleWidth / ScaleHeight** —— 晚绑定**读**这一门。
+     *
+     * 改前这一臂是**另一套实现**: `vb6_ho_clientTwips` (恒按缇量客户区) + scaleMode==3
+     * 时再折像素 ⇒ 答 Long。两个坏处:
+     *   ① **型别**: VB6 里 ScaleWidth / ScaleHeight 是 **Single** (同族的 ScaleLeft /
+     *      ScaleTop 也是), 晚绑定答 Long ⇒ 同一个事实两个答复;
+     *   ② **值源**: 客户区缇 与发码侧那一路 (`vb6_GetScaleWidth` / `vb6_GetScaleHeight`)
+     *      不是同一处权威 ⇒ 挂了 vbUser 用户坐标系 (`Me.Scale 10,20,100,100`) 之后,
+     *      两路给**不同的数** (那一路答 90 / 80, 这一路答客户区缇)。
+     *
+     * 本刀把值源换成与强类型那一路**同一处**权威, 型别答 **Single**
+     * (`vb6_ho_setVariantSingle`), 与 VB6 对齐 (b733 §四 同一族的纪律)。
+     *
+     * 写侧**刻意不接** (见 uc_hostmodel_setprop.inc): VB6 里这两枚是运行时只读属性,
+     * RTL 侧也确实没有 setter ⇒ 不摆一个假的 setter (账 #305: 「没接」与「接错」症状不同)。 */
+    if (_wcsicmp(name, L"ScaleWidth") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetScaleWidth(obj));  return 1; }
+    if (_wcsicmp(name, L"ScaleHeight") == 0) { vb6_ho_setVariantSingle(out, vb6_GetScaleHeight(obj)); return 1; }
     // Fix <vbeclipse>: `Visible` 必须读**自身 WS_VISIBLE 位**, 不能用 IsWindowVisible。
     // IsWindowVisible 是 Win32 的**链式**语义 —— 自身可见但任一祖先不可见就返回 0。
     // 而 VB6 的 `对象.Visible` 只反映该对象自身的 Visible 属性, 与祖先无关。
@@ -162,6 +179,57 @@
         vb6_ho_setVariantLong(out, (st & WS_VISIBLE) ? -1 : 0); return 1;
     }
     if (_wcsicmp(name, L"Enabled") == 0)  { vb6_ho_setVariantLong(out, IsWindowEnabled((HWND)obj) ? -1 : 0); return 1; }
+    /* 账 (b727): 窗体标准属性 **WindowState** —— 宿主模型这一格以前没有这一臂。
+     *
+     * 发码侧早就有它 (src/common/form_pseudo.hpp 的 kFormPseudoRows: windowstate →
+     * vb6_GetWindowState, formOnly), 所以**强类型**的读 (`FormMain.WindowState`) 一直
+     * 答得对; 缺的是**晚绑定**那一路 —— 宿主模型 (IDispatch/Object) 不认这个名字 ⇒
+     * 落到末尾 vb6_ho_report438 ⇒ 抛 VB6 原生 438。
+     *
+     * 那一格为什么会在 PhotoDemon 上当真: `pdWindowManager.SaveWindowLocation(ByRef
+     * frmReference As Form, …)` 的实参是 `UserControl.Parent` —— 那是 **As Object**
+     * ⇒ 形参在运行期拿到的是 Object ⇒ `frmReference.WindowState` 走晚绑定 ⇒ 438。
+     * (pdCommandBarMini.ctl:240 的 `g_WindowManager.SaveWindowLocation UserControl.Parent,
+     * False` 就是那一发。) 而 pdCommandBarMini.HandleOKButton 的 `On Error GoTo
+     * ParentUnloadedAlready` 在 .ctl:255 —— **在第 240 行那发之后** ⇒ 报错时本过程的
+     * 闸还没开 ⇒ 按 VB6 语义错误外传 ⇒ 跨出模态消息循环 ⇒ 那次冒烟就死在这里。
+     *
+     * 读侧的权威与发码侧同一处: vb6_GetWindowState (WINDOWPLACEMENT 的 showCmd:
+     * 0=vbNormal / 1=vbMinimized / 2=vbMaximized)。 */
+    if (_wcsicmp(name, L"WindowState") == 0) { vb6_ho_setVariantLong(out, vb6_GetWindowState(obj)); return 1; }
+    /* 账 (b733): 窗体标准属性 **ScaleLeft / ScaleTop / CurrentX / CurrentY / DrawWidth**
+     * —— b727 补完 WindowState 之后**亲手挂下**的那 5 枚 (handoff b727 §八 与 b732 §九 都点了名)。
+     *
+     * 这 5 枚的 **RTL 实现早就在**: vb6forms_widget.c 的 vb6_GetScaleLeft / vb6_GetScaleTop、
+     * vb6forms_widget_prop.c 的 vb6_Get/SetCurrentX / vb6_Get/SetCurrentY、
+     * vb6forms_draw.c 的 vb6_Form_DrawGetWidth / vb6_Form_DrawSetWidth;
+     * 发码侧也早就在 src/common/form_pseudo.hpp 的 kFormPseudoRows 里登记 (formOnly 段)
+     * ⇒ **强类型**的读 (`FormMain.ScaleLeft`) 一直答得对。
+     * 缺的是**晚绑定**这一路 —— 宿主模型不认这些名字 ⇒ 落到末尾 vb6_ho_report438
+     * ⇒ 抛 VB6 原生 438。
+     *
+     * 那枚 438 在 PD 现场真出现过 (b728 探针读数: site=GetProp name="ScaleLeft"
+     * cls=VB6_Form_Form2) —— b727 §八 明确写下「这五个晚绑定读一样会抛 438
+     * ⇒ **同一族的崩随时可能再出现**」。b732 之后 438 不再直接杀死宿主进程
+     * (交回宿主让应用继续), 但**功能仍然缺** —— 读到的是 438 而不是那个数。
+     *
+     * 读侧的权威与发码侧**同一处** (kFormPseudoRows 那 5 行的 readFn), 照 b727
+     * 那一枚的先例: 宿主模型不另摆一套实现。
+     *   DrawWidth 的 RTL 出口是 int32_t ⇒ 答 Long;
+     *   CurrentX / CurrentY 的 RTL 出口是 float ⇒ 答 **Single** (VT_R4),
+     *   与强类型那一路同型 (否则同一个事实两个答复);
+     *   ScaleLeft / ScaleTop 的出口在 b735 翻成 float ⇒ 也答 **Single** (VB6 里它们是 Single)。 */
+    /* 账 (b735 第三十四刀): ScaleLeft / ScaleTop 的**出口型别**从 int32_t 翻成 float
+     * (vb6forms_widget.c / vb6forms_prop_form.h) ⇒ 强类型那一路 (`vb6_VariantFromValue`
+     * 按 C 类型分派) 装进 Variant 已是 Single ⇒ 晚绑定这一臂必须**同档**, 否则同一个
+     * 事实两个答复 (b733 §四 同一族的纪律, b734 同款)。
+     * 权威**本来就是**同一处 (vb6_GetScaleLeft / vb6_GetScaleTop —— 与强类型那一路同款),
+     * 值也早就是同一个数 ⇒ 本刀只改**型别**, 不改值。 */
+    if (_wcsicmp(name, L"ScaleLeft") == 0) { vb6_ho_setVariantSingle(out, vb6_GetScaleLeft(obj)); return 1; }
+    if (_wcsicmp(name, L"ScaleTop") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetScaleTop(obj));  return 1; }
+    if (_wcsicmp(name, L"CurrentX") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetCurrentX(obj)); return 1; }
+    if (_wcsicmp(name, L"CurrentY") == 0)  { vb6_ho_setVariantSingle(out, vb6_GetCurrentY(obj)); return 1; }
+    if (_wcsicmp(name, L"DrawWidth") == 0) { vb6_ho_setVariantLong(out, vb6_Form_DrawGetWidth(obj)); return 1; }
     /* 账 #305 第三百五十一刀: TreeView / RichTextBox 的读侧与写侧同问**窗口本身**。
        ShowLines / ShowBorder 读 GWL_STYLE 的位, Appearance 读 GWL_EXSTYLE 的
        WS_EX_CLIENTEDGE, RightMargin 读 EM_GETMARGINS —— 不另存第二份表,
@@ -314,6 +382,12 @@
         GetWindowTextW((HWND)obj, wbuf, 511);
         vb6_ho_setVariantBstr(out, vb6_BSTR_FromStr(wbuf)); return 1;
     }
+    /* 第362刀: Button/CheckBox/OptionButton 的 **Style** 属性 (0=Standard, 1=Graphical)。
+       SetupVisualStylesFixes 遍历控件时晚绑定读 `.Style`——以前落 438。
+       答案与强类型路径同一主人 (vb6_GetButtonStyle / vb6forms_widget_prop.c)。 */
+    if (_wcsicmp(name, L"Style") == 0) {
+        vb6_ho_setVariantLong(out, vb6_GetButtonStyle(obj)); return 1;
+    }
     /* 第三百六十一刀: 交叉窗体读字体标量 —— `Form2.Label1.FontSize` 以前整条落 438。
        探针 `.temp/probe_fontx/f2`（Form1 里 `Load Form2` 后读 `Form2.Label1.FontSize`）:
          `[C3_HOST_438 #1] site=GetProp name="FontSize" obj=0016052C isWin=1 cls=Static parent=VB6_Form_Form2`
@@ -339,7 +413,7 @@
                       : (_wcsicmp(name, L"FontItalic") == 0)        ? vb6_GetControlFontItalic(win)
                       : (_wcsicmp(name, L"FontUnderline") == 0)     ? vb6_GetControlFontUnderline(win)
                       :                                               vb6_GetControlFontStrikethrough(win);
-            vb6_ho_setVariantLong(out, v ? -1 : 0);
+            vb6_ho_setVariantBool(out, v);
             return 1;
         }
     }
@@ -395,5 +469,17 @@
         extern int32_t vb6_TChart_HostGetProp(void*, const wchar_t*, void*);
         if (vb6_TChart_HostGetProp(obj, name, out)) return 1;
     }
+    /* 账 (438 语义刀续): UC 的 **Public Function 无参取值**。VB6 里 `ctrl.Foo`（Foo 是
+       .ctl 里的 Public Function 且零参）就是一次函数调用；本文件以前只查 Property 表，
+       方法只由 Call 站 (vb6_UC_OwnMethodCall 在 uc_hostmodel_call.inc) 查 ⇒ 值语境
+       一律落 438。实测 PhotoDemon 启动：
+         Main.bas:553  Zoom.PopulateZoomDropdown FormMain.MainCanvas(0).GetZoomDropDownReference
+       其中 pdCanvas.ctl:971 `Public Function GetZoomDropDownReference() As pdDropDown` ⇒
+       [C3_HOST_438 #1] site=GetProp name="GetZoomDropDownReference" …
+       ⇒ FormMain_Load 整个中止 (#438)。
+       口径与 Call 站**同一个出口** (不另立第二份)：实参个数须与声明相符（这里 argc=0），
+       未命中依旧下落到下面的 438 分支，其他控件的既有行为一字不改。 */
+    if (vb6_UC_OwnMethodCall(obj, name, 0, NULL, out)) return 1;
+    if (r && r->me && r->me != obj && vb6_UC_OwnMethodCall(r->me, name, 0, NULL, out)) return 1;
     vb6_ho_report438(L"GetProp", name, obj);
     return -1;   // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

@@ -109,6 +109,12 @@
                         c_.emitLine(pName + " = (args[" + idx + "].vt == VT_BOOL) ? (V_I4(&args[" + idx + "]) != 0) : 0;");
                     } else if (evtParams[pi].type == Vb6Type::Single || evtParams[pi].type == Vb6Type::Double) {
                         c_.emitLine(pName + " = (" + pType + ")V_R8(&args[" + idx + "]);");
+                    } else if (evtParams[pi].type == Vb6Type::Currency
+                               || evtParams[pi].type == Vb6Type::Date) {
+                        // Currency/Date 在 C 侧都是 double（值语义），但事件实参是 COM VARIANT。
+                        // 落到下面 Variant 兜底会直接赋 vb6_VARIANT ⇒ C2440（无法转换为 double）。
+                        // vb6_VariantToDouble 已按 vtCurrency(/10000) / vtDate(序列值) 两档收口。
+                        c_.emitLine(pName + " = vb6_VariantToDouble(vb6_VariantFromStackVARIANT(&args[" + idx + "]));");
                     } else {
                         // Variant: 转换COM VARIANT → vb6_VARIANT (栈上, 不释放)
                         c_.emitLine(pName + " = vb6_VariantFromStackVARIANT(&args[" + idx + "]);");
@@ -119,7 +125,10 @@
                 // Fix 019: 类模块必须将 handler (void*) 转换为 cls* 再作为 me 传入,
                 //          不可使用 classMeParam() (那是参数声明)
                 // Fix 084m: ByRef 参数取地址 (&name), 与处理器形参 (int32_t* 等) 匹配
-                std::string procCall = cProcName(handlerName, handlerSym->access, isClassModule_ ? moduleName_ : "");
+                // 链接期收口 C (PD §56.65): 调用目标是处理器**声明的拼写** (见 handlerDeclaredName)。
+                std::string declaredHandler = handlerDeclaredName(module, handlerName);
+                if (declaredHandler.empty()) declaredHandler = handlerName;
+                std::string procCall = cProcName(declaredHandler, handlerSym->access, isClassModule_ ? moduleName_ : "");
                 std::string callArgs = "(";
                 if (isClassModule_) {
                     callArgs += classHandlerCast();

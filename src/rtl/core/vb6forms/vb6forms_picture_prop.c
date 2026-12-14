@@ -911,7 +911,51 @@ void vb6_FormSetPictureProp(void* hwnd, const void* variant) {
     }
 }
 
-/* Form.Image —— AutoRedraw 记忆位图的 StdPicture 视图 (fOwn=FALSE: 位图仍归窗体)。 */
+/* 账 (b750): 窗体 Icon / MouseIcon 写侧**真落地** —— b748 曾只显式收下不接（为不伪造）。
+ * PD 运行期对这两枚只赋 Nothing（Interface.bas:1624/1628 `dstForm.MouseIcon/Icon = Nothing`，
+ * 尤其给非 FormMain 的 MDI 子窗清空图标）；Nothing → vb6_FPP_picFromVar 返回 NULL → 清图标/
+ * 清自定义光标，与 VB6 语义一致。若真传 IPicture（picType=icon）则取其 Handle 当 HICON。所有权
+ * 严格照 vb6_FormSetPictureProp 那对（QueryInterface 得到的**临时**引用、末尾 Release，见 L906）：
+ * 本函数不拥有 HICON（源 StdPicture 由 VB 引用链保活），故 Nothing 分支零生命周期风险。 */
+extern void vb6_SetMouseIcon(void* hwnd, void* hCursor);
+
+void vb6_FormSetIconProp(void* hwnd, const void* variant) {
+    HWND hw = (HWND)hwnd;
+    IPicture* p;
+    HICON hi = NULL;
+    if (!hw) return;
+    p = vb6_FPP_picFromVar((const vb6_VARIANT*)variant);   /* Nothing/Empty → NULL */
+    if (p) {
+        OLE_HANDLE hh = 0;
+        if (SUCCEEDED(p->lpVtbl->get_Handle(p, &hh))) hi = (HICON)(UINT_PTR)hh;
+    }
+    /* VB6 Form.Icon 同时驱动标题栏小图与任务栏大图；两档都写。NULL = 回落类默认图标。 */
+    SendMessageW(hw, WM_SETICON, ICON_SMALL, (LPARAM)hi);
+    SendMessageW(hw, WM_SETICON, ICON_BIG,   (LPARAM)hi);
+    if (p) p->lpVtbl->Release(p);
+}
+
+void vb6_FormSetMouseIconProp(void* hwnd, const void* variant) {
+    HWND hw = (HWND)hwnd;
+    IPicture* p;
+    HCURSOR hc = NULL;
+    if (!hw) return;
+    p = vb6_FPP_picFromVar((const vb6_VARIANT*)variant);
+    if (p) {
+        OLE_HANDLE hh = 0;
+        if (SUCCEEDED(p->lpVtbl->get_Handle(p, &hh)) && hh) {
+            HICON hi = (HICON)(UINT_PTR)hh;
+            /* MouseIcon = 拿图标当光标：从 HICON 拷一枚**独立** HCURSOR 交光标层，避免把归
+             * StdPicture 所有的 HICON 直接塞进 GCLP_HCURSOR（源图释放后即悬垂）。 */
+            hc = (HCURSOR)CopyImage(hi, IMAGE_ICON, GetSystemMetrics(SM_CXCURSOR),
+                                    GetSystemMetrics(SM_CYCURSOR), 0);
+        }
+        p->lpVtbl->Release(p);
+    }
+    vb6_SetMouseIcon((void*)hw, hc);   /* Nothing → NULL → 清自定义光标 */
+}
+
+/* Form.Image 读出 AutoRedraw 位图的 StdPicture (fOwn=FALSE: 位图归窗体缓存)。 */
 void* vb6_FormGetImagePicture(void* hwnd) {
     HWND hw = (HWND)hwnd;
     HBITMAP hbm;

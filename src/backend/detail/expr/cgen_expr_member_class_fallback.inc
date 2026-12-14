@@ -195,7 +195,16 @@
                 trailingLower = objLower.substr(start, endPos - start);
             }
             if (!trailingLower.empty()) {
-                auto itTrailing = knownClassVars_.find(trailingLower);
+                // 第381格 (VBMAN ActiveX DLL): 接收者是 **UDT 值** 时, 尾段是 UDT 字段名,
+                // 不是同名变量。`uFile.Data.dwFileAttributes` 的尾名 "data" 撞上工程里
+                // `Data As Dictionary` 的类变量 ⇒ 字段被发成 `uFile.Data->dwFileAttributes`
+                // = C2232 (左侧是 struct; VBMAN 实测 19 条)。与下面 knownTypedComVars_
+                // 那站的「obj 含 '.' 就跳过尾名匹配」同一条口径, 只是这里改问权威的
+                // inferUdtTypeOfExpr。问不到 UDT 的发码逐字节不变。
+                const bool recvIsUdt381 =
+                    node.object && !inferUdtTypeOfExpr(*node.object).empty();
+                auto itTrailing = recvIsUdt381 ? knownClassVars_.end()
+                                               : knownClassVars_.find(trailingLower);
                 if (itTrailing != knownClassVars_.end()) {
                     itClassVar = itTrailing;
                 }
@@ -329,7 +338,7 @@
                 //   classFieldReadExpr —— 尾注里的档位 (` variant` 那一个词, §B171) 与
                 //   字段名规范化 (Fix 092p) 从此只有一个作者, 站点只递"是不是 voidptr"。
                 lastExpr_ = classFieldReadExpr(obj090, itClassVar->second, node.memberName,
-                                               isVoidPtr, "class var");
+                                               isVoidPtr, "class var", /*lazyAsNew=*/true);
             }
         // Fix 089b: trailing 变量名匹配在 obj 含 '.' 时跳过 — obj 是 UDT/属性字段链
         // (如 uFile.Data) 时, 尾段 "data" 是字段名而非变量名. 若外部 COM 变量恰好
@@ -417,6 +426,19 @@
                 // "项目类默认成员" 的既有出口), 于是外层就不能再当结构体字段,
                 // 否则同一表达式里一半是 COM 一半是结构体 (整族 135+53 处)。
                 if (isVariantCarrierExpr(obj)) {
+                    // 第382格 (VBMAN ActiveX DLL): 本节点是**外层调用的 callee** 时不发属性读 ——
+                    // `Dic(k).Remove v` 的 `Remove` 是晚绑定的**方法名**, 把它当属性读
+                    // 再加一层 "Item" 索引是两条错 (C2172 + 语义)。立晚绑定标记, 实参
+                    // 由外层 IndexOrCall/CallStmt 交给 com_bind 那一发 ComCall。
+                    if (asCallCallee_) {
+                        comObjExpr_ = "vb6_VariantToObjectVal(" + obj + ")";
+                        comMemberName_ = node.memberName;
+                        isComMarker_ = true;
+                        isEarlyBoundCom_ = false;
+                        earlyBoundSym_ = nullptr;
+                        lastExpr_ = obj;
+                        return;
+                    }
                     lastExpr_ = lateBoundReadOnVariantCarrier(obj, node.memberName);
                     return;
                 }
@@ -435,7 +457,7 @@
                 lastExpr_ = classFieldReadExpr(obj, clsFromAst, node.memberName,
                                                classFieldIsComPtr(clsFromAst,
                                                                   node.memberName),
-                                               "class var");
+                                               "class var", /*lazyAsNew=*/true);
                 return;
             }
             // Fix 085: 更深嵌套的 UDT 链末端字段访问 (Fix 031 只覆盖直接 UDT 变量).
@@ -460,6 +482,17 @@
                 // List.* 属函数返回对象型Variant, rfind 兜底 variantPrefixes 表缺失项.
                 // Fix 219: 表达式形状挪进 lateBoundReadOnVariantCarrier —— 上面
                 // clsFromAst 分支的同一个形状要与这里逐字一致, 不能再各写一遍。
+                // 第382格: 作外层 callee 的成员是晚绑定**方法名**（不是属性读）——
+                // `Dic(k).Remove v` 以前发成「读属性 Remove 再索引 Item」⇒ C2172。
+                if (asCallCallee_) {
+                    comObjExpr_ = "vb6_VariantToObjectVal(" + obj + ")";
+                    comMemberName_ = node.memberName;
+                    isComMarker_ = true;
+                    isEarlyBoundCom_ = false;
+                    earlyBoundSym_ = nullptr;
+                    lastExpr_ = obj;
+                    return;
+                }
                 lastExpr_ = lateBoundReadOnVariantCarrier(obj, node.memberName);
             } else if (receiverIsFormValue090(node.object, obj)) {
                 // Fix 091y: 窗体值上的属性读 → 与 `FormMain.hWnd` 正例同一条出口。

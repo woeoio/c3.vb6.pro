@@ -91,6 +91,18 @@
                 }
             }
         }
+        // 账 §56.59（C2440 桶 C）: LenB(<ByRef UDT 形参>) —— 实参文本带解引用括号
+        // `(*dstOutlineMetrics)` / `(*srcRectF1)`，上面的精确名与字段基名匹配都落空，
+        // 落入 _Generic 宏后 MSVC 对 struct→BSTR 报 C2440
+        // (PhotoDemon Fonts.c 1095 / PDMath.c 639)。用 inferUdtTypeOfExpr 认**整枚** UDT；
+        // 标量字段 / 字符串字段它答空，不会抢走 LenB(字符串) 的字节长度语义。
+        if (!node.positional.empty()) {
+            const std::string udtC125b = inferUdtTypeOfExpr(*node.positional[0]);
+            if (udtC125b.rfind("vb6_type_", 0) == 0) {
+                lastExpr_ = "(int32_t)sizeof(" + udtC125b + ")";
+                return;
+            }
+        }
         // Fix 125: LenB(数值实参) — vb6_LenB 的 _Generic 宏在 MSVC 下对**所有**
         // 关联分支都做实参→形参的隐式转换检查 (double→BSTR 非法 → C2440, 即使
         // 该分支未被选中; 独立最小复现在 cl /std:c11 下确认). 数值/日期/Currency

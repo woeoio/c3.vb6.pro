@@ -47,6 +47,10 @@
         // G3: 返回槽的装箱形态 (0=原生就返回 vb6_VARIANT, 原样搬; 1=原生返回工程类
         // 裸实例指针; 2=原生返回 void* 的 COM 对象)。判据见下面 pick 段那格注释。
         int32_t     retBox = 0;
+        // b717: retBox==4（标量返回）时的 VB6 标量类型名。必须存**VB 名**而不是
+        // 从原生 C 类型反查：Boolean 与 Integer 的原生都是 int16_t，反查分不开，
+        // 而 Boolean 装箱必须走 vb6_VariantBool（_Generic 会挑成 VT_I2）。
+        std::string retVb;
         std::vector<std::string> paramVb;                     // 每形参的 VB6 标量类型名
         std::vector<std::string> paramC;                      // 每形参的 C 拆箱表达式类型
         std::vector<bool> byRef;                              // 每形参是否 ByRef (ucTreeView)
@@ -156,7 +160,54 @@
             // 返回的 vb6_VARIANT 原样写进 outRet; 有显式类型的返回值要按类型装箱,
             // 不发 (缺席 = 旧行为, 不会更糟)。
             const bool isFnPick = (ps->kind == SymbolKind::Function);
-            if (isFnPick && ps->type != Vb6Type::Variant) continue;
+            /* 旧判据「有显式返回类型就不发」把**返回工程类 / 工程内 UserControl** 的公有
+               Function 也挡在表外 —— 语义层认得出 B678Ret 这类工程内 .ctl 名，`ps->type`
+               就不是 Variant。实测（本仓夹具）：`Public Function Self() As B678Ret` 根本
+               不在 ucMethods 表里 ⇒ 晚绑定调它一律 438；PhotoDemon 的
+               `GetZoomDropDownReference() As pdDropDown` 就是这一形。
+               现在改成**正向名单**，只放行以下几类：
+                 ① 无显式返回类型 / As Variant（retBox=0，旧行为）；
+                 ② `As <工程类 / 工程内 UC>`（retBox=1，projectClassNameOf 认得）；
+                 ③ `As Object` / `As Picture` / `As StdPicture` / `As Control`（retBox=2）；
+                 ④ `As <Enum>`（retBox=3，b695）；
+                 ⑤ `As <标量>`（retBox=4，b717）—— vbScalarOfName 认的那九个。
+               仍不发 —— 尤其**数组返回**（原生是 vb6_SafeArray1D*，塞进
+               vb6_VariantObject 就是 C2440；实测 ucSlider_2022 / Charts2020 两份夹具
+               各出两处）与 UDT 返回（原生是结构体值，同理）；Currency 也不在
+               vbScalarOfName 表内（结构体，另有 ×10000 铁律那条路）。
+
+               ── b717：标量返回为什么以前进不来、现在必须进来 ──
+               旧版这份正向名单的意图是排除「数组 / UDT」，却顺手把**普通标量**也排掉了。
+               真实现场：PD pdButtonToolbox.ctl:504 `Public Function GetWidth() As Long`，
+               Toolbar_ToolSelect.frm:898 把它赋给 `Dim targetObject As Object` 再读
+               ⇒ 晚绑定 ⇒ 查宿主方法表 ⇒ 表里没这一项 ⇒ 438。
+               同一枚 UC 的 SetWidth（Sub，无返回类型）却在表里 ⇒ 写侧通、读侧断。
+               而早期绑定（裸名 / 控件数组）走真函数调用，一直是好的 ——
+               所以这不是「标量函数没实现」：原生 thunk 一直都在，只缺按名桥登记。 */
+            if (isFnPick && ps->type != Vb6Type::Variant) {
+                const std::string retGateName = ps->variableTypeName;
+                const std::string retLower = Symbol::toLower(retGateName);
+                if (ps->isArray || ps->dimCount > 0) continue;
+                const bool objectishRet =
+                    retLower == "object" || retLower == "picture"
+                    || retLower == "stdpicture" || retLower == "control";
+                // 枚举返回 (retBox=3): PD `Public Function GetControlType() As PD_ControlType`
+                // 这类**枚举**Function 必须进表 —— 旧判据按"非对象/非工程类"continue 掉,
+                // 于是宿主模型查不到它 ⇒ 晚绑定调用回 438, FormMain_Load 中止 (PD 冒烟实测)。
+                // 原生 C 类型是 int32_t (见 cgen_base_type.cpp mapTypeRef: enum → int32_t),
+                // 装箱走 vb6_VariantFromValue((int32_t)…) → VariantLong (_Generic 把 int 映射到它)。
+                // 只认 EnumType: 其它命名类型 (UDT/数组等) 仍不发 (缺席=旧行为, 不会更糟)。
+                Symbol* retEnumSym = retGateName.empty()
+                    ? nullptr : lookupTypeSymbol(retGateName);
+                const bool enumRet =
+                    retEnumSym && retEnumSym->kind == SymbolKind::EnumType;
+                // b717 标量返回 (retBox=4): 判据复用本文件既有的 vbScalarOfName,
+                // 与 props 侧同口径, 不另立名单。数组返回上面已拦。
+                const bool scalarRet = !vbScalarOfName(retLower).empty();
+                if (!objectishRet && projectClassNameOf(retGateName).empty() && !enumRet
+                    && !scalarRet)
+                    continue;
+            }
             // G3 (PD C2440 家族第四处): 返回类型的判定**必须与原生函数的 C 签名同源**。
             //
             // 原生返回值的 C 形态 = mapTypeRef(声明的 `As <名>`):
@@ -180,6 +231,7 @@
             //   会把类结构体地址当 IDispatch 塞进 pdispVal ⇒ 之后按 vtable 解引用 0xC0000005
             //   (「假对象」, 见 vb6rtl_variant.h:290 那段)。
             int32_t retBox = 0;
+            std::string retVb717;
             if (isFnPick) {
                 const std::string retName = ps->variableTypeName;
                 const std::string retLower = Symbol::toLower(retName);
@@ -187,8 +239,17 @@
                     retBox = 0;                                  // 原生就返回 vb6_VARIANT
                 } else if (!projectClassNameOf(retName).empty()) {
                     retBox = 1;                                  // vb6_cls_<X>* —— 工程实例
+                } else if (!vbScalarOfName(retLower).empty()) {
+                    // b717: 标量返回。判据复用本文件既有的 vbScalarOfName (与 props 侧
+                    // 同口径), 不另立名单 —— 它认哪九个这里就放哪九个; Currency/UDT
+                    // 天然不在表内, 无需额外排除。
+                    retBox = 4;
+                    retVb717 = vbScalarOfName(retLower);
                 } else {
-                    retBox = 2;                                  // void* —— COM 对象
+                    // 枚举返回: 原生是 int32_t (mapTypeRef: enum → int32_t), 不是 void*,
+                    // 单独一档 (见上面收集判据处注释)。
+                    Symbol* enSym = lookupTypeSymbol(retName);
+                    retBox = (enSym && enSym->kind == SymbolKind::EnumType) ? 3 : 2;
                 }
             }
             // 形参全 ByVal 标量才发（判据见文件头）。上限 4 个；0 个形参同样发
@@ -243,6 +304,7 @@
             if (!ok) continue;
             pick.fn = "vb6_" + ctl + "_ucMeth_" + cIdent(ps->name);
             pick.retBox = retBox;
+            pick.retVb = retVb717;
             // 记下 Optional 位（缺省时按 VB6 默认值补）→ 编码进 thunk 名后缀不便,
             // 改为把 optional 位写成函数尾叁 `_has_<形参>` 的显式 if（见下）。
             for (size_t i = 0; i < isOpt.size(); i++) {
@@ -282,8 +344,9 @@
         // (ucTreeView: `With ucScrollbar1: .TrackMouseWheelOnHwndStop`)。
         c_.emitLine("    if (!me) return 0;");
         c_.emitLine("    if (argc > 0 && !argv) return 0;");
-        // 逐形参拆箱。Optional 形参: 实参没给到这一位就落 VB6 缺省值。
-        // 引擎已按 md->argc == 形参总数匹配, 所以 argv 一定够长。
+        // 逐形参拆箱。Optional 形参: 实参没给到这一位就落 Empty Variant ——
+        // 引擎 (vb6_UC_OwnMethodCall) 会把缺的尾部实参补成 Empty 再递过来,
+        // 而原生函数体按下面的 `_has_` 标记落回声明缺省值。
         for (int32_t i = 0; i < n; i++) {
             // rev31: 对象形参用 `void*` (原样转发 argv[i] 这个裸指针), 不拆 VARIANT。
             const std::string cT = (types[i] == "object")
@@ -319,14 +382,15 @@
         //     (rev31 同一笔才放开), 也就是说这条路径**从未被合法生成过** ——
         //     不是"改动引起的回归", 是新路径第一次真正跑到 optional 尾参。
         //   修法就是回到全局约定: 所有 `_has_` 追加到末尾, 顺序与形参顺序一致。
-        //   恒为 1 是对的: 引擎已按 md->argc == 形参总数匹配, 走到这里的 optional 位
-        //   是"调用方确实给了值" (缺省时引擎自己补零值并给 0 —— 见 opt_pad 的
-        //   `(i < args.size())` 判据, 那是常规调用点的口径)。
+        //   ⚠ 标记值**不再是常量 1**: 晚绑定调用点可以省略尾部 Optional (VB6 语义,
+        //   见 uc_host.c 的 vb6_UC_OwnMethodCall), 引擎把缺的位置补成 Empty 后仍按
+        //   **原实参个数**递 argc 过来 ⇒ `(argc > i)` 才是"这一位调用方给了没有"。
+        //   常规调用点 (早期绑定) 走的是 cgen 自己的默认值补齐, 不经过本 thunk。
         bool anyOpt = false;
         for (int32_t i = 0; i < n; i++) if (opt[i]) { anyOpt = true; break; }
         if (anyOpt) {
             for (int32_t i = 0; i < n; i++) {
-                if (opt[i]) call += ", 1";
+                if (opt[i]) call += ", (argc > " + std::to_string(i) + ")";
             }
         }
         call += ");";
@@ -339,11 +403,44 @@
             // 装箱口径只有这两处 (vb6_VariantFromProjectInstance / vb6_VariantObject),
             // 都是 RTL 侧现成的出口, 这里不另立第三种。
             if (m.retBox == 1) {
-                c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromProjectInstance("
+                /* 账 (438 语义刀续): 工程类返回**也可能是 UserControl 实例** ——
+                   PD pdCanvas.ctl:971 `Public Function GetZoomDropDownReference() As pdDropDown`
+                   交回的是内部 pdDropDown（工程 .ctl，不是 .cls）。UC 实例不在工程类
+                   coclass 表里 (vb6_FindProjectClassDesc 认不出) ⇒ 旧口径的
+                   vb6_VariantFromProjectInstance 一律交 VT_EMPTY ⇒ 调用方拿到 Nothing
+                   (实测本仓夹具：T=Empty)。新出口先按工程类问，认不出再按**宿主对象**
+                   包一层真 IDispatch（vb6_Host_IsHostObject 的判据）；两边都认不出
+                   仍照旧交 VT_EMPTY，不冒充对象。 */
+                c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromProjectInstanceOrHost("
                             + call.substr(0, call.size() - 1) + ");");
             } else if (m.retBox == 2) {
                 c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantObject("
                             + call.substr(0, call.size() - 1) + ");");
+            } else if (m.retBox == 3) {
+                /* 枚举返回: 原生是 int32_t, 装成 VariantLong
+                   (vb6_VariantFromValue 的 _Generic 把 int 映射到 vb6_VariantLong,
+                    见 vb6rtl_variant.h). 显式 (int32_t) 保证 _Generic 选中 int 而非
+                    default (vb6_VariantObject) —— 后者会把整数当 IDispatch。 */
+                c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromValue((int32_t)"
+                            + call.substr(0, call.size() - 1) + ");");
+            } else if (m.retBox == 4) {
+                /* b717 标量返回: 装箱一律交 vb6_VariantFromValue 的 _Generic
+                   (vb6rtl_variant.h) —— 那是值→Variant 的**单一权威**, 这里不另抄映射。
+                   只有两型必须显式点名, 因为 _Generic 按**原生 C 类型**选档、会挑错:
+                     Boolean 原生 int16_t ⇒ 落 short 档 ⇒ VT_I2, 而 VB6 要 VT_BOOL;
+                     Date    原生 double  ⇒ 落 double 档 ⇒ VT_R8, 而 VB6 要 VT_DATE。
+                   其余 (Integer/Long/LongPtr/Byte/Single/Double/String) _Generic 挑得对。 */
+                const std::string inner717 = call.substr(0, call.size() - 1);
+                if (m.retVb == "boolean") {
+                    c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantBool((int16_t)"
+                                + inner717 + ");");
+                } else if (m.retVb == "date") {
+                    c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantDate((double)"
+                                + inner717 + ");");
+                } else {
+                    c_.emitLine("    vb6_VARIANT retMeth = vb6_VariantFromValue("
+                                + inner717 + ");");
+                }
             } else {
                 c_.emitLine("    vb6_VARIANT retMeth = " + call);
             }

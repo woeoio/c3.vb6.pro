@@ -198,7 +198,7 @@ void CCodeGen::emitControlHandleDecls(const FrmFormDesc& frmDesc) {
 // 这里登记控件并发射句柄变量声明. 不发射窗体窗口框架: UserControl /
 // PropertyPage 对外是类, 其可见内容由代码绘制到 UserControl.hDC / hwnd,
 // 子控件句柄保持 NULL (RTL 的属性 setter 对 NULL 句柄是安全空操作).
-void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind) {
+void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind, Module& module) {
     // Fix 110f: 记录设计器种类 (.pag 为 PropertyPage, .ctl 为 UserControl),
     // 二者在宿主内建成员前缀上不同: vb6_PropertyPage_* / vb6_UserControl_*.
     // 种类读 Module::docKind (driver 按扩展名一处写入, 账 #217 第二刀) —— 以前这里从
@@ -222,6 +222,19 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             knownFormControls_[ctrlLower] = ctrl.controlType;
             knownFormControlOriginalNames_[ctrlLower] = ctrl.controlName;
             knownFormControlTypeNames_[ctrlLower] = ctrl.controlTypeName;
+            // 账 §56.68: `.ctl` 设计面上的**工程内 UC 子控件**也必须进
+            // knownUserControlCtrlVars_ —— 与 emitFormFramework 的 P7.5/P7.6 块同一口径。
+            // 缺这一格时 `Set X = <子控件>`（PhotoDemon pdStatusBar.ctl:372
+            // `Set GetZoomDropDownReference = cmbZoom` 就是这一形）会发成
+            // `UnboxVb6Instance(vb6_hwnd_cmbZoom)` —— 把 HWND 当实例交给 AddRef，
+            // 运行期 0xC0000005（本仓夹具 b681 复现：pdStatusBar 那一刀 +0x4D 崩）。
+            if (const FrmFile* ucSpec68 = findUserControlSpec(ctrl.controlTypeName)) {
+                if (!ucSpec68->form.formName.empty()) {
+                    knownUserControlCtrlVars_[ctrlLower] = ucSpec68->form.formName;
+                    knownClassVars_[ctrlLower] = ucSpec68->form.formName;
+                    moduleClassVars_[ctrlLower] = ucSpec68->form.formName;
+                }
+            }
         }
         for (const auto& child : ctrl.children) registerCtrlRec(child);
     };
@@ -254,6 +267,35 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         c_.emitLine("#undef vb6_hwnd_" + n114);
         c_.emitLine("#define vb6_hwnd_" + n114
                   + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+    }
+    // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 也必须是逐实例槽。
+    // `.ctl` 设计面里「容器子控件内再嵌工程内 UC」此前只有 emitControlHandleDecls 递归发过
+    // `static void* vb6_hwnd_sldFrame = NULL;`，而 per-instance 槽宏只覆盖顶层 children
+    // ⇒ `pdNavigator.ctl:436 sldFrame.UpdateAgainstCurrentTheme` 展开成
+    // `vb6_UC_InstanceOf(NULL)` ⇒ 方法体读 `NULL+0x9c` 崩 (0xC0000005)。
+    // 只给「工程内 UC / 带点限定名」的孙辈补宏：.pag 语料的孙辈全是 VB.* 标准控件，
+    // 不受影响 ⇒ 发码零漂移。数组孙辈 (btnPlay/lblTitle/cmdStart) 走 vb6_arr_，无此宏。
+    {
+        std::function<void(const FrmControl&)> defineNestedUcSlots = [&](const FrmControl& parent) {
+            for (const auto& child : parent.children) {
+                std::string childLeaf;
+                const size_t dot1 = child.controlTypeName.rfind('.');
+                if (dot1 != std::string::npos) childLeaf = child.controlTypeName.substr(dot1 + 1);
+                std::string lower1 = child.controlName;
+                std::transform(lower1.begin(), lower1.end(), lower1.begin(), ::tolower);
+                const bool isPuc = !childLeaf.empty() && !projectClassNameOf(childLeaf).empty();
+                const bool isDottedUnknown = child.controlType == FrmControlType::Unknown
+                    && dot1 != std::string::npos;
+                if ((isPuc || isDottedUnknown) && !knownControlArrays_.count(lower1)) {
+                    std::string n1 = cIdent(child.controlName);
+                    c_.emitLine("#undef vb6_hwnd_" + n1);
+                    c_.emitLine("#define vb6_hwnd_" + n1
+                              + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+                }
+                defineNestedUcSlots(child);
+            }
+        };
+        for (const auto& child : frmDesc.formControl.children) defineNestedUcSlots(child);
     }
     // Fix <vbeclipse> rev20: ScaleWidth/ScaleHeight 同样必须**按实例**取, 否则
     // 多实例共享进程级全局 (vb6_uc_push/pop 维护) ⇒ 子控件 Move 拿到别的实例的
@@ -434,6 +476,115 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 c_.emitLine("}");
             }
         }
+        // ============================================================
+        // 账 b722 (第二十一刀): `.ctl` 容器里「设计期子控件(工程内 UC) → 父 UC 处理器」的事件接线
+        // ============================================================
+        // 缺口: 事件汇此前**只有窗体车道**发与挂 —— 唯一产地 cgen_form_prelude.inc 只遍历
+        // .frm 的直接子控件, 挂接点也只有 cgen_form_create_controls.inc / cgen_form_frame_menu.inc。
+        // `.ctl` 这一路 (本函数) 只发句柄槽与创建, 没有对应那一份 ⇒ 容器设计面上的工程 UC
+        // 子控件 RaiseEvent 出来无人接 ⇒ 父 UC 的 <子控件>_<事件> 处理器是死的。
+        //   实证 (本机夹具 tests/b722_uc_input, x86): 顶层臂 UC→窗体全通;
+        //   孙辈臂 子UC→父UC 的 `B722-BAR-IN` 从不出现、BARHITS=0。子控件名与处理器大小写
+        //   完全一致, 故不是 b675 那类拼写问题, 是接线本身缺失。
+        //   PhotoDemon 因果链: pdCommandBarMini.ctl:26 的设计期子控件 cmdOK(pdButton) →
+        //   :228 CmdOK_Click 不触发 → :243 RaiseEvent OKClick 不发 →
+        //   Dialog_UITheme.cmdBar_OKClick 不执行 → Me.Hide 永不发生 → 对话框关不掉
+        //   (b721 已把「隐藏即出口」修好, 但 Hide 这一句根本执行不到)。
+        //   ⚠ PD 那一跳**没有 WithEvents 声明**, 靠容器自动接线 (与窗体上的设计期控件同一路)。
+        //
+        // 为什么不改走 WithEvents 那条路 (cgen_setlet_set_rhs.inc): 那里 §56.48 明写
+        // 「源类在 UC 车道 ⇒ 不接线」—— 包装器按值、处理器按地址是既有不一致, 接上线等于把它
+        // **接活** ⇒ 运行期拿错指针。本刀走窗体车道同源: 三处 ABI 都问 eventParamByAddress
+        // (isUserControl=true), 与 emitEventSink 的 ucLane47 同一答案。
+        //
+        // 汇的归属: **逐子实例一份、堆上**, 由子实例的 events/eventsOwned 持有, 出厂由子实例
+        // 自己的 _Destroy 放手 (cgen_com.cpp 的 §56.48 那一腿) —— 与 §56.48 甲同一形。
+        // 不用文件作用域 static 汇: 窗体是单例才可以那么做, 同一枚 .ctl 可被实例化多次
+        // (含控件数组), static 汇会让后一个实例把 handler 抢走 ⇒ 事件派发到别人身上 (串台)。
+        // 也不给父 UC 结构体加字段: 那会改 sizeof/偏移, 惊动形状断言。
+        // thunk 的 handler 收的就是**父实例** me (汇里 handler = 父实例), 处理器体里的 me->… 靠它。
+        struct UcKidAttach722 {
+            std::string instType;            // vb6_cls_<子 UC>
+            std::string sinkType;            // vb6_events_<子 UC>
+            std::vector<std::string> lines;  // on<事件> = thunk 的赋值 (以 __kid722 为子实例)
+        };
+        std::map<std::string, UcKidAttach722> kidAttach722;
+        {
+            const std::string ctlPrefix722 = "vb6_" + ctl + "_";
+            // 处理器存在性判据与窗体车道同一位主人 (frmHasSubDefinition: 行首非注释 + 名后接 '(')
+            std::string ownLowCode722;
+            if (designerFiles_) {
+                for (const auto& kvOwn : *designerFiles_) {
+                    if (Symbol::toLower(kvOwn.first) == Symbol::toLower(moduleName_)) {
+                        ownLowCode722 = Symbol::toLower(kvOwn.second.codeSection);
+                        break;
+                    }
+                }
+            }
+            // 递归口径与**创建**那条路逐字对齐 (emitNestedUcKids / 下面顶层循环): 只沿
+            // 「工程内 UC」这一支往下走。别的种类 (VB.Frame/PictureBox 等) 在 .ctl 设计面本就
+            // 还没有递归创建 (b697 的既有边界), 这里若照样发 thunk 就会发出无人挂接的死函数。
+            std::function<void(const FrmControl&)> wire722 = [&](const FrmControl& kid) {
+                std::string leaf722;
+                const size_t dot722 = kid.controlTypeName.rfind('.');
+                if (dot722 != std::string::npos) leaf722 = kid.controlTypeName.substr(dot722 + 1);
+                const bool isPuc722 = !leaf722.empty() && !projectClassNameOf(leaf722).empty();
+                if (!isPuc722) return;
+                const FrmFile* spec722 = findUserControlSpec(kid.controlTypeName);
+                if (spec722) {
+                    const auto evs722 = parseUcPublicEvents(spec722);
+                    const bool isArr722 = kid.index >= 0;
+                    const std::string sfx722 = isArr722 ? ("_" + std::to_string(kid.index)) : std::string();
+                    UcKidAttach722 att722;
+                    att722.instType = "vb6_cls_" + cIdent(leaf722);
+                    att722.sinkType = "vb6_events_" + cIdent(leaf722);
+                    bool any722 = false;
+                    for (const auto& ev722 : evs722) {
+                        const std::string hLow722 = Symbol::toLower(kid.controlName + "_" + ev722.name);
+                        if (!frmHasSubDefinition(ownLowCode722, hLow722)) continue;
+                        any722 = true;
+                        ucEventHandlers_.insert(hLow722);
+                        const bool hasIdx722 = prepareEventHandlerProc(module, hLow722, ev722.pbyaddr);
+                        const std::string fnOrig722 = cIdent(kid.controlName) + "_" + cIdent(ev722.name);
+                        // 链接期收口 C (PD §56.65): 调用目标是处理器**声明的拼写**
+                        std::string fnTarget722 = handlerDeclaredName(module, hLow722);
+                        fnTarget722 = fnTarget722.empty() ? fnOrig722 : cIdent(fnTarget722);
+                        const std::string thunk722 = ctlPrefix722 + "evtThunk_" + fnOrig722 + sfx722;
+                        emitUcEventThunk(thunk722, ev722, ctlPrefix722 + fnTarget722,
+                                         "(vb6_cls_" + ctl + "*)handler",
+                                         hasIdx722 && isArr722, kid.index);
+                        const std::string cb722 = "vb6_evt_" + cIdent(leaf722) + "_"
+                                                + cIdent(ev722.name) + "_cb";
+                        att722.lines.push_back("__kid722->events->on" + cIdent(ev722.name)
+                                               + " = (" + cb722 + ")" + thunk722 + ";");
+                        ucSinkEvents_.insert(ctrlElemKey(kid.controlName, kid.index) + "." + ev722.lowName);
+                    }
+                    if (any722) kidAttach722[ctrlElemKey(kid.controlName, kid.index)] = att722;
+                }
+                for (const auto& grand722 : kid.children) wire722(grand722);
+            };
+            for (const auto& child722 : frmDesc.formControl.children) wire722(child722);
+        }
+        // 挂接出口只有一处: 子控件**创建之后**就地接 (与窗体车道在 CreateControls 里挂同一时机)。
+        // 键与子实例类型都由上面那一处算/拼, 这里只查表 —— 不第二处拼名 (账 #222 的教训)。
+        auto emitKidAttach722 = [&](const FrmControl& kid, const std::string& slotExpr) {
+            auto it722 = kidAttach722.find(ctrlElemKey(kid.controlName, kid.index));
+            if (it722 == kidAttach722.end() || getenv("C3_NO_EVENTS")) return;
+            const auto& a722 = it722->second;
+            c_.emitLine("    { /* b722: 容器内设计期子控件的事件汇 (逐子实例一份, 归子实例所有) */");
+            c_.emitLine("      " + a722.instType + "* __kid722 = (" + a722.instType
+                        + "*)vb6_UC_InstanceOf(" + slotExpr + ");");
+            c_.emitLine("      if (__kid722) {");
+            c_.emitLine("        if (!__kid722->events) __kid722->events = (" + a722.sinkType
+                        + "*)vb6_Alloc(sizeof(" + a722.sinkType + "));");
+            c_.emitLine("        if (__kid722->events) {");
+            c_.emitLine("          __kid722->eventsOwned = __kid722->events;");
+            c_.emitLine("          __kid722->events->handler = (void*)me;  /* 处理器体里的 me->… 靠它 */");
+            for (const auto& l722 : a722.lines) c_.emitLine("          " + l722);
+            c_.emitLine("        }");
+            c_.emitLine("      }");
+            c_.emitLine("    }");
+        };
         c_.emitLine("static void vb6_" + ctl + "_ucHostInit(void* me) {");
         // Fix <vbeclipse> 2026-10-12 (账 #257 第十二层): 入口消费"跳过 InitProperties"标志。
         // 必须放在**函数第一句**(设计子控件创建之前): 标志是给"本实例"的, 而本函数随后
@@ -448,14 +599,129 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         // 句柄把上一个实例的 edit 隐藏掉 (czTextBox1 空白的根因)。
         // Timer 等暂不实例化 (相关 API 对 NULL 安全)。
         const bool noKids = getenv("C3_NO_DESIGNKIDS") != nullptr;
-        std::vector<const FrmControl*> madeKids;
+        // 第二项是这枚孩子**实际的句柄表达式**: 普通孩子是 `vb6_hwnd_<名>`, 数组孩子是
+        // `vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)` —— 后者没有 vb6_hwnd_ 槽 (声明侧
+        // emitControlHandleDecls 对数组只发 vb6_arr_)。
+        std::vector<std::pair<const FrmControl*, std::string>> madeKids;
+        // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 的实际创建。
+        // 本循环只遍历顶层 children，而 `pdNavigator.pnlAnimation`(pdContainer) 里的
+        // btnPlay/sldFrame、`pdCanvas.pnlNoImages` 里的 lblTitle/cmdStart/… 都是孙辈：
+        // 句柄只有全局声明、从不赋值 ⇒ `sldFrame.UpdateAgainstCurrentTheme` 拿到 NULL 实例
+        // → 读 NULL+0x9c (0xC0000005)。这里按「父容器槽」逐层递归建宿主子窗 —— 父窗必须
+        // 是容器自己 (与 .frm 的 frame_menu 同口径)，不能再用 vb6_UserControl_hWnd。
+        // 数组孙辈 (Index 0..n) 走 InIdx + vb6_CtrlArr_SetAt；标准控件孙辈不补 (PD 语料
+        // 里孙辈 100% 是工程 UC，.pag 的 VB.* 孙辈保持旧行为 ⇒ 发码零漂移)。
+        std::function<void(const FrmControl&, const std::string&)> emitNestedUcKids =
+            [&](const FrmControl& kid, const std::string& parentSlot) {
+                std::string kidLeaf;
+                const size_t kidDot = kid.controlTypeName.rfind('.');
+                if (kidDot != std::string::npos) kidLeaf = kid.controlTypeName.substr(kidDot + 1);
+                const bool isPucKid = !kidLeaf.empty() && !projectClassNameOf(kidLeaf).empty();
+                if (!isPucKid) return;
+                auto kprop = [&](const char* k, int defv) -> int {
+                    auto itc = kid.properties.find(k);
+                    return itc != kid.properties.end() ? (int)itc->second.intValue : defv;
+                };
+                std::string tn = kid.controlTypeName;
+                for (char& ch : tn) { if (ch == '"' || ch == '\\') ch = ' '; }
+                std::string kidLower = kid.controlName;
+                std::transform(kidLower.begin(), kidLower.end(), kidLower.begin(), ::tolower);
+                const bool isArr = knownControlArrays_.count(kidLower) != 0;
+                const int idx = kid.index >= 0 ? kid.index : 0;
+                std::string slot;
+                if (!noKids) {
+                    // 参数序与 RTL 原型一致: (typeName, ctrlName, left, top, width, height, parent[, index])
+                    const std::string geo = std::to_string(kprop("Left", 0)) + ", "
+                        + std::to_string(kprop("Top", 0)) + ", "
+                        + std::to_string(kprop("Width", 2000)) + ", "
+                        + std::to_string(kprop("Height", 1500)) + ", "
+                        + parentSlot;
+                    if (isArr) {
+                        c_.emitLine("    { void* vb6_uc_h = vb6_UC_CreateDesignUserControlInIdx(\""
+                            + tn + "\", \"" + cIdent(kid.controlName) + "_" + std::to_string(idx) + "\", "
+                            + geo + ", " + std::to_string(idx) + ");");
+                        c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
+                            + std::to_string(idx) + ", vb6_uc_h); }");
+                        slot = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
+                             + std::to_string(idx) + ")";
+                    } else {
+                        slot = "vb6_hwnd_" + cIdent(kid.controlName);
+                        c_.emitLine("    " + slot + " = vb6_UC_CreateDesignUserControlIn(\""
+                            + tn + "\", \"" + kid.controlName + "\", "
+                            + geo + ");");
+                    }
+                    emitDesignerStateProps(kid, slot);
+                    emitKidAttach722(kid, slot);   // 账 b722: 孙辈工程 UC 的事件同样接给本模块的 me
+                } else if (isArr) {
+                    slot = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(kid.controlName) + ", "
+                         + std::to_string(idx) + ")";
+                } else {
+                    slot = "vb6_hwnd_" + cIdent(kid.controlName);
+                }
+                for (const auto& grand : kid.children) emitNestedUcKids(grand, slot);
+            };
         for (const auto& child : frmDesc.formControl.children) {
             auto iprop = [&](const char* k, int defv) -> int {
                 auto itc = child.properties.find(k);
                 return itc != child.properties.end() ? (int)itc->second.intValue : defv;
             };
             bool madeKid = false;
-            if (!noKids && child.controlType == FrmControlType::TextBox) {
+            // 这枚孩子创建后**取句柄用的表达式**。默认是常规槽; 工程 UC 数组在下面分支里
+            // 改写成 CtrlArr_GetAt (数组没有 vb6_hwnd_ 槽)。
+            std::string kidHwndExpr = "vb6_hwnd_" + cIdent(child.controlName);
+            // 账 §56.67: **工程内 UC 类型的限定名**必须先按工程类判，再按控件类型判。
+            // 实证 (PhotoDemon)：`pdCanvas.ctl:188` 的设计子控件写的是
+            //   `Begin PhotoDemon.pdStatusBar StatusBar`
+            // 而 parseControlType 是按**裸名子串**分类的 ⇒ "statusbar" 命中原生
+            // StatusBar 分支 ⇒ 既不走下面那道「Unknown + 带点」的工程 UC 分支，也没有任何
+            // 原生分支认领 ⇒ 整条创建语句不发，只留下 `static void* vb6_hwnd_StatusBar = NULL;`。
+            // 运行时 pdCanvas.GetZoomDropDownReference 里那句
+            //   `vb6_ComGetObjectProp(vb6_hwnd_StatusBar, ...)`
+            // 于是拿到 NULL ⇒ 晚绑定未命中 ⇒ Nothing ⇒ 下一步 pdDropDown_SetAutomaticRedraws
+            // 读 0x54 崩 (冒烟 47754643086 的 [PDSITE-B] recv=00000000 就是这一格)。
+            // 同一形状还会误伤 pdTreeviewOD / pdSlider 这类名字：都是「工程内 .ctl 的叶子名
+            // 恰好含第三方类型子串」。判据用工程类名表 (projectClassNameOf)，与 mapTypeRef 同源。
+            const std::string childTypeLeaf = [&]() -> std::string {
+                const std::string& tn0 = child.controlTypeName;
+                const size_t dot0 = tn0.rfind('.');
+                return dot0 == std::string::npos ? std::string() : tn0.substr(dot0 + 1);
+            }();
+            const bool isProjectUcChild = !childTypeLeaf.empty()
+                && !projectClassNameOf(childTypeLeaf).empty();
+            if (!noKids && isProjectUcChild) {
+                std::string tn = child.controlTypeName;
+                for (char& ch : tn) { if (ch == '"' || ch == '\\') ch = ' '; }
+                const std::string childLower = Symbol::toLower(child.controlName);
+                // 账 (PD 冒烟 2026-12-08, run 47971578009): **.ctl 设计面的工程 UC 控件数组**。
+                // 声明侧 (emitControlHandleDecls) 对数组只发 `static vb6_CtrlArr vb6_arr_<名>`,
+                // 不发 vb6_hwnd_<名>; 而这里原先无条件走 CreateDesignUserControl 并写
+                // `vb6_hwnd_<名>` (展开成按实例的设计槽) —— 同一形状的 N 枚元素互相覆盖,
+                // vb6_arr_ 一次都没 SetAt ⇒ 引用 `ctl(0)` 发成 CtrlArr_GetAt → NULL →
+                // UC_InstanceOf(NULL) → NULL → 方法体读 NULL+0x20 崩。
+                // PhotoDemon pdStatusBar.ctl 的 lblCoordinates(0..1) 就是这一形 (run 47971578009
+                // 的 0xC0000005 @ pdLabel_UpdateAgainstCurrentTheme+0x20, ecx=0)。
+                if (knownControlArrays_.count(childLower)) {
+                    const int idx = child.index >= 0 ? child.index : 0;
+                    c_.emitLine("    { void* vb6_uc_h = vb6_UC_CreateDesignUserControlInIdx(\""
+                        + tn + "\", \"" + cIdent(child.controlName) + "_" + std::to_string(idx) + "\", "
+                        + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                        + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500))
+                        + ", vb6_UserControl_hWnd, " + std::to_string(idx) + ");");
+                    c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                        + std::to_string(idx) + ", vb6_uc_h); }");
+                    kidHwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                        + std::to_string(idx) + ")";
+                } else {
+                    c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignUserControl("
+                        + "\"" + tn + "\", \"" + child.controlName + "\", "
+                        + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                        + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                }
+                madeKid = true;
+                emitKidAttach722(child, kidHwndExpr);   // 账 b722
+                for (const auto& grand : child.children)
+                    emitNestedUcKids(grand, kidHwndExpr);
+            } else if (!noKids && child.controlType == FrmControlType::TextBox) {
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignEdit("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 400)) + ");");
@@ -496,6 +762,19 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 madeKid = true;
+            } else if (!noKids && child.controlType == FrmControlType::ListBox) {
+                // 账 #305 第385刀: 设计器子控件 **VB.ListBox** (CheckBoxCombo.ctl 的 lstListCheckBox)。
+                // 发射循环此前不覆盖 ListBox ⇒ 槽恒 NULL、UC 宿主空壳 (demo 里 CheckBoxCombo1/2 不显示)。
+                // 形状与 .frm 那一路 (vb6_CreateControl 建 LISTBOX) 同口径, parent 换成当前 UC 宿主。
+                // 账 #305 第390刀: 再带上两个设计期属性 —— Style (1=Checkbox, 勾选态就是
+                // LISTBOX 的 per-item selection) 与"设计期是否隐藏"(决定要不要 owner-draw:
+                // 只有隐藏的那一枚会被下拉弹窗拿去当列表, 由弹窗宿主画勾选框)。
+                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignListBox("
+                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ", "
+                    + std::to_string(iprop("Style", 0)) + ", "
+                    + std::to_string(iprop("Visible", -1) == 0 ? 1 : 0) + ");");
+                madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::ListView) {
                 // 账 §11.299: 设计面 **MSComctlLib.ListView** (filterList 的 lv/lvFilter)。
                 // 循环到此为止只建过 TextBox/Timer/PictureBox/Label/Image/工程内 UC，
@@ -533,6 +812,9 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
                 madeKid = true;
+                emitKidAttach722(child, "vb6_hwnd_" + cIdent(child.controlName));   // 账 b722
+                for (const auto& grand : child.children)
+                    emitNestedUcKids(grand, "vb6_hwnd_" + cIdent(child.controlName));
             }
             // 账 #118 续: 设计面子控件的**设计期状态属性**此前整块丢弃 (只发了几何)。
             // 实测 ucTreeViewPlus.ctl: Text1 / ucScrollbar1 / ucScrollbar2 三条都写着
@@ -542,8 +824,8 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             // 出口只有一个: 与 .frm 两条创建路共用 emitDesignerStateProps
             // (create_controls.inc:365 / ctrl_style_apply.inc:395)，不新增第二处口径。
             if (madeKid) {
-                emitDesignerStateProps(child, "vb6_hwnd_" + cIdent(child.controlName));
-                madeKids.push_back(&child);
+                emitDesignerStateProps(child, kidHwndExpr);
+                madeKids.push_back({ &child, kidHwndExpr });
             }
         }
         if (ucMenuBuilt291) c_.emitLine("    vb6_" + ctl + "_MenuInit(me);");
@@ -562,9 +844,9 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         //     根本没有 PropertyBag (bag 只给 .frm 里的实例) ⇒ 取到的永远是默认值。
         //   ⇒ 设计值只能由这里补, 且必须是最后一步。ucScrollbar2 的 Orientation=1
         //   (横向, 4095×135) 缺了会按纵向建, m_eOrientation 停在 oVertical。
-        for (const FrmControl* pc : madeKids) {
-            const FrmControl& child = *pc;
-            const std::string dh = "vb6_hwnd_" + cIdent(child.controlName);
+        for (const auto& mk : madeKids) {
+            const FrmControl& child = *mk.first;
+            const std::string& dh = mk.second;
             auto txIt = child.properties.find("Text");
             if (txIt != child.properties.end() && txIt->second.type == FrmValueType::String) {
                 // .frm 的 rawText 带外层引号, 串内双引号写作 "" (与 style_apply:664 同口径)。

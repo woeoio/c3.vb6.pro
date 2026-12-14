@@ -1,0 +1,4 @@
+Type=Exe
+Module=Mod781; Mod781.bas
+Startup="Sub Main"
+Name="B781"

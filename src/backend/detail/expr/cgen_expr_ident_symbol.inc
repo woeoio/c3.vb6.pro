@@ -46,6 +46,21 @@
         }
     }
 
+    // 账 #305 第379刀: 类模块/UserControl/Form 里裸 `ActiveControl` —— VB6 隐式
+    // `Me.ActiveControl` = 当前持焦点的子控件。与上方 MDIForm 裸 ActiveForm 同一族
+    // "隐式自属性"，但它既不是声明变量 (foundSym 空)、也不走 UserControl.<成员> 那条
+    // hostPseudo (裸名没有对象限定)，此前落到未声明标识符兜底发全裸 `ActiveControl`
+    // → C2065 (CheckBoxCombo demo `If Not cmbComboCheckBox Is ActiveControl Then` ×3)。
+    // 折叠到既有焦点控件访问器 vb6_Screen_ActiveControl() (返回 void* = HWND)，与限定
+    // 成员档 cgen_expr_member_form_builtin "activecontrol" 同一权威来源；此处留指针型
+    // (HWND) 而非 int 转型版，因为该形在 `Is`→`==` 里与控件句柄作指针比较。仅当未声明
+    // 且非局部变量遮蔽时折叠，避免误伤同名局部/参数。
+    if (!foundSym && (isClassModule_ || isFormModule_) && lower == "activecontrol"
+        && !knownLocalVars_.count(lower)) {
+        lastExpr_ = "vb6_Screen_ActiveControl()";
+        return;
+    }
+
     // Fix <vbeclipse> rev27: `Dim X As New <窗体名>` 的自动实例化守卫由
     // cgen_localdecl.cpp 在**声明处**发出 (VB6 语义 = 声明即构造)。这里**不要**再发 ——
     // 窗体变量在符号表里是普通 Variable, 引用多走 MemberAccess 路径, 在此发守卫
@@ -93,6 +108,15 @@
     // 用户变量/常量 (非参数、非函数)
     if (foundSym && (foundSym->kind == SymbolKind::Variable
                   || foundSym->kind == SymbolKind::Constant)) {
+        // 账 §56.52 补漏 (第377格): 跨模块 Public 变量/常量发的是**裸名**, 它的声明
+        // 只在本模块 .h 里 include 了定义方 .h 时才可见。原先只有过程引用经 cProcName
+        // 登记外部模块, 变量引用一个都不登记 ⇒ include 瘦身按 usedExternalModules_
+        // 裁时把定义方头裁掉, 裸名立刻 C2065 (VBMAN: cHttpServer.cls 的
+        // `ToolsUtf8.Decode(...)`, Tools.h 被裁, 200 条 C2065)。
+        // 这里在**发码那一刻**登记归属模块, 与 cProcName 同一口径。
+        if (foundSym->isExternal && !foundSym->sourceModule.empty()) {
+            noteExternalModule(foundSym->sourceModule);
+        }
         // Fix 017: 数值常量 (内置 vbMethod=2/vbDirectory=16, 或用户 Public Const,
         // 或跨模块注入的 EnumMember-as-Constant) 直接输出数值, 避免发出裸标识符
         // (C 代码中无对应 #define → C2065).
@@ -133,17 +157,12 @@
             // "vb6_hwnd_" + 名，对 WithEvents 控件变量 (C 侧是持有 HWND 的变量本身) 与
             // ListView 槽变量 / ImageList (vb6_com_<名>) 那几档会发出 C 里不存在的名字；
             // Set 的右值现在也走这道闸，那一形的暴露面就是这几档。
-            if (suppressDefaultProp_) {
-                lastExpr_ = ctrlObjectRefExpr(lower, cName);
-                return;
-            }
-
             // 账 #256: 「折不折、折成哪一枚默认属性、折出来是什么型」与晚绑定实参的打包档
             // 共用同一条出口 ctrlDefaultPropOf —— 发码与装箱不再各抄一遍判定（改前两处
             // 各写一份，打包那份只听 inferExprType ⇒ 对控件名答 Object ⇒ BSTR 被按
             // IDispatch 装箱）。发出来的 C 与改前逐字相同。
             CtrlDefaultProp fold256 = ctrlDefaultPropOf(lower);
-            if (fold256.folds) {
+            if (!suppressDefaultProp_ && fold256.folds) {
                 if (fold256.isWithEvents) {
                     auto itOrig = knownWithEventsCtrlOrigNames_.find(lower);
                     std::string weVarName = (itOrig != knownWithEventsCtrlOrigNames_.end()) ? itOrig->second : cName;
@@ -154,8 +173,18 @@
                 }
                 return;
             }
-        }
-        // 类模块变量通过me->访问
+            // 对象位（With 块 / 实参抑制）与「没有可折默认属性的设计期控件」共用这一条出口：
+            // VB6 在后一种情形交的是**控件对象本身**；此前落到 Variable 分支发原名，生成 C
+            // 里就是裸 `ListView1`（vbman-demo Csv\csv1 的 `ShowTo ListView1` ⇒ C2065）。
+            // 只认真控件名，App 之类内建 Object 不在此列。ctrlObjectRefExpr 的调用点计数
+            // 被哨兵钉为本文件恰好 1 次，故两形合成一处。
+            if (suppressDefaultProp_
+                || ((knownFormControls_.count(lower) || knownWithEventsCtrlVars_.count(lower))
+                    && !knownControlArrays_.count(lower))) {
+                lastExpr_ = ctrlObjectRefExpr(lower, cName);
+                return;
+            }
+        }        // 类模块变量通过me->访问
         // Fix 010o: 但如果该名称是局部变量(Dim/For循环变量)或外部模块变量, 不加me->前缀
         if (isClassModule_ && currentProc_ && foundSym->kind == SymbolKind::Variable
             && !knownLocalVars_.count(lower)
@@ -236,6 +265,12 @@
     if (!foundSym) {
         auto itNew = knownNewVars_.find(lower);
         if (itNew != knownNewVars_.end()) {
+            // 第377格: foundSym 为空但它是跨模块 `Public ... As New` 变量 ——
+            // 发的是裸名, 定义方的 .h 必须进本 TU。登记归属模块给 include 瘦身。
+            {
+                auto itOwn = moduleNewVarOwners_.find(lower);
+                if (itOwn != moduleNewVarOwners_.end()) noteExternalModule(itOwn->second);
+            }
             {
             std::string newExpr;
             auto itCom = knownTypedComVars_.find(lower);

@@ -74,18 +74,14 @@ DeclPtr Parser::parseDeclaration() {
         }
         case TokenKind::Type: {
             auto d = parseTypeDecl(AccessLevel::Default);
-            if (d) {
-                d->packingAlignment = pendingPackingAlign_;
-                pendingPackingAlign_ = 0;
-            }
+            // (tB fix) parseTypeDecl 内部已把 pendingPackingAlign_ 应用并清零, 这里若再取一次
+            //  会覆盖成 0 -> RichTextBox.ctl 的 [PackingAlignment(4)] Private Type REEDITSTREAM
+            //  被忽略 -> EDITSTREAM x64 布局错位 -> RichTextBox 一启动 AV __fastfail
             return d;
         }
         case TokenKind::Enum: {
-            auto d = parseEnumDecl(AccessLevel::Default);
-            if (d) {
-                d->packingAlignment = pendingPackingAlign_;
-                pendingPackingAlign_ = 0;
-            }
+            auto d = parseEnumDecl(AccessLevel::Default, false);
+            // 同上: parseEnumDecl 内部已应用
             return d;
         }
         case TokenKind::Declare:  return parseDeclareDecl(AccessLevel::Default);
@@ -143,18 +139,12 @@ DeclPtr Parser::parseDeclaration() {
                 }
                 case TokenKind::Type: {
                     auto d = parseTypeDecl(access);
-                    if (d) {
-                        d->packingAlignment = pendingPackingAlign_;
-                        pendingPackingAlign_ = 0;
-                    }
+                    // (tB fix) parseTypeDecl 内部已把 pendingPackingAlign_ 应用并清零, 这里若再取一次会覆盖成 0
                     return d;
                 }
                 case TokenKind::Enum: {
-                    auto d = parseEnumDecl(access);
-                    if (d) {
-                        d->packingAlignment = pendingPackingAlign_;
-                        pendingPackingAlign_ = 0;
-                    }
+                    auto d = parseEnumDecl(access, true);
+                    // 同上
                     return d;
                 }
                 case TokenKind::Declare:  return parseDeclareDecl(access);
@@ -310,6 +300,10 @@ std::unique_ptr<SubDecl> Parser::parseSubDecl(AccessLevel access, bool isStatic)
 
     auto nameTok = expectName("expected Sub name");
     auto typeParams = parseTypeParams();   // 泛型 (tB): Sub Foo(Of T)
+    // b718: 调用约定 (只影响 AddressOf 交出去的那一面, 见 SubDecl::callingConv)。
+    // 位置与 Declare/Delegate 逐字同口径: 名字之后、参数表之前; 缺省 StdCall。
+    CallConv callingConv = CallConv::StdCall;
+    if (match(TokenKind::CDecl)) callingConv = CallConv::CDecl;
     auto params = parseParameterList();
     std::vector<ImplementsClause> clauses;
     parseTrailingImplementsClauses(clauses);   // B02b
@@ -338,6 +332,7 @@ std::unique_ptr<SubDecl> Parser::parseSubDecl(AccessLevel access, bool isStatic)
         std::move(params), std::move(body), isStatic);
     d->typeParams = std::move(typeParams);
     d->implementsClauses = std::move(clauses);   // B02b
+    d->callingConv = callingConv;                // b718
     d->isNaked = pendingNaked_;                  // ai/vb-asm-extension-spec: <Naked>
     pendingNaked_ = false;
     curTypeParams_.clear();  // G3 护栏窗口只覆盖本模板 params+body
@@ -354,6 +349,9 @@ std::unique_ptr<FunctionDecl> Parser::parseFunctionDecl(AccessLevel access, bool
 
     auto nameTok = expectName("expected Function name");
     auto typeParams = parseTypeParams();   // 泛型 (tB): Function Foo(Of T)
+    // b718: 同 parseSubDecl —— 名字之后、参数表之前, 缺省 StdCall。
+    CallConv callingConv = CallConv::StdCall;
+    if (match(TokenKind::CDecl)) callingConv = CallConv::CDecl;
     auto params = parseParameterList();
 
     TypeRefPtr returnType;
@@ -387,6 +385,7 @@ std::unique_ptr<FunctionDecl> Parser::parseFunctionDecl(AccessLevel access, bool
         std::move(params), std::move(returnType), std::move(body), isStatic);
     d->typeParams = std::move(typeParams);
     d->implementsClauses = std::move(clauses);   // B02b
+    d->callingConv = callingConv;                // b718
     d->isNaked = pendingNaked_;                  // ai/vb-asm-extension-spec: <Naked>
     pendingNaked_ = false;
     curTypeParams_.clear();  // G3 护栏窗口只覆盖本模板 params+As+body
@@ -562,7 +561,7 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
 // Enum 声明
 // ============================================================
 
-std::unique_ptr<EnumDecl> Parser::parseEnumDecl(AccessLevel access) {
+std::unique_ptr<EnumDecl> Parser::parseEnumDecl(AccessLevel access, bool accessExplicit) {
     auto loc = currentLoc();
     advance(); // consume 'Enum'
     auto nameTok = expectName("expected Enum name");
@@ -592,6 +591,7 @@ std::unique_ptr<EnumDecl> Parser::parseEnumDecl(AccessLevel access) {
            "expected 'End Enum'");
 
     auto d = std::make_unique<EnumDecl>(loc, access, nameTok.text, std::move(members));
+    d->accessExplicit = accessExplicit;
     return d;
 }
 

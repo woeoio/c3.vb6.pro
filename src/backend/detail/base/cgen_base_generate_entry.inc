@@ -21,6 +21,25 @@
                 if (projectTitle_.empty()) return;
                 c_.emitLine("vb6_SetAppTitle(L\"" + escapeWideCString(projectTitle_)
                             + "\");  /* 账 #592: App.Title = .vbp 的 Title */");
+                // 第387格: 版本三档与信息串族同一位播种（App 现在是真对象）。
+                // 缺省 1.0.0 / 全空 ⇒ 一行不发，存量产物零漂移；
+                // 与本 lambda 同一道闸：单文件编译（无 .vbp）一行不发。
+                if (appMajor_ != 1 || appMinor_ != 0 || appRevision_ != 0) {
+                    c_.emitLine("vb6_SetAppVersion(" + std::to_string(appMajor_) + ", "
+                                + std::to_string(appMinor_) + ", "
+                                + std::to_string(appRevision_)
+                                + ");  /* 第387格: App.Major/Minor/Revision = .vbp 的 MajorVer 族 */");
+                }
+                if (!appCompany_.empty() || !appProduct_.empty() || !appFileDesc_.empty()
+                    || !appCopyright_.empty() || !appTrademarks_.empty() || !appComments_.empty()) {
+                    c_.emitLine("vb6_SetAppInfo(L\"" + escapeWideCString(appCompany_) + "\", L\""
+                                + escapeWideCString(appProduct_) + "\", L\""
+                                + escapeWideCString(appFileDesc_) + "\", L\""
+                                + escapeWideCString(appCopyright_) + "\", L\""
+                                + escapeWideCString(appTrademarks_) + "\", L\""
+                                + escapeWideCString(appComments_)
+                                + "\");  /* 第387格: App.CompanyName 族 = .vbp 的 Version* */");
+                }
             };
             // §11.217 (第二百三十四刀): Err.Source 的运行期真值。真机 .temp/k225p/P329 的 E7/E9:
             // `n = CLng(v)`（13）与 `d = 1 / 0`（11）之后 `Err.Source` 都是 **工程名**（"P329"），
@@ -45,6 +64,8 @@
                 }
             };
             bool hasMain = false;
+            // 入口名按源码大小写发（Sub main() 与 Sub Main() 都是合法入口），C 符号大小写敏感。
+            std::string mainSubName = "Main";
             // 2026-11-04 免注册 COM: -ComMode 注入。只在显式给旗时发一行，未给时**一行不发**
             // ⇒ 所有既有产物的 C 文本逐字节不变（Emit manifest 585 份口径不动）。
             // 语义: direct = 既有直加载；manifest = 建 ActCtx（缺 identity/无内嵌清单即明确失败）；
@@ -111,8 +132,12 @@
         for (auto& decl : module.declarations) {
             if (decl->kind == ASTNodeKind::SubDecl) {
                 auto& sub = static_cast<SubDecl&>(*decl);
-                if (sub.name == "Main" && sub.access == AccessLevel::Public) {
+                // VB6 标识符大小写不敏感：`Startup="Sub Main"` 配 `Sub main()` 也是合法入口
+                // （vbman-demo Regedit\demo1 就是小写）；这里必须按小写比，否则 hasMain=false，
+                // 多模块工程里没有任何模块发入口 ⇒ LNK2019 _main。
+                if (Symbol::toLower(sub.name) == "main" && sub.access == AccessLevel::Public) {
                     hasMain = true;
+                    mainSubName = sub.name;
                     break;
                 }
             }
@@ -211,7 +236,7 @@
                 emitExtInits();
                 if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
                 c_.emitLine("vb6_SetAppInstance((void*)hInst);");
-                c_.emitLine(cProcName("Main", AccessLevel::Public) + "();");
+                c_.emitLine(cProcName(mainSubName, AccessLevel::Public) + "();");
                 c_.emitLine("int ret = vb6_MessageLoop();");
                 c_.emitLine("vb6_Exit();");
                 c_.emitLine("return ret;");
@@ -228,7 +253,7 @@
             if (!modInitFuncName.empty()) c_.emitLine(modInitFuncName + "();");
             // Fix 080: 多模块工程中, 调用所有外部模块的初始化函数
             emitExtInits();
-            c_.emitLine(cProcName("Main", AccessLevel::Public) + "();");
+            c_.emitLine(cProcName(mainSubName, AccessLevel::Public) + "();");
                 // Fix 167: 同上方 main 模板 — Sub Main 返回后仍要驻留 (VB6 语义)
                 c_.emitLine("if (vb6_AnyThreadWindowVisible()) vb6_MessageLoop();");
                 c_.emitLine("vb6_Exit();");

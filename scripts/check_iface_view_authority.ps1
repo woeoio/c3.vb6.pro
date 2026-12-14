@@ -3,17 +3,19 @@
 #   ① 视图的成员调用发射形状 `->vt-><slot>(x, args)` 在全 src/backend 恰好 **1** 处，
 #      且必须住在 module/cgen_iface_vtbl.cpp 的 ivrefVtableCall 里（com_bind 与「接收者是
 #      视图值的调用」那一站都调它）。长出第 2 处 = 同一形状两位作者。
-#   ② 问句 ifaceViewOfExpr 的**消费文件**恰好 **6** 份（今天在册的名单，逐文件钉住）：Set 目标侧 / 实参侧 /
+#   ② 问句 ifaceViewOfExpr 的**消费文件**恰好 **7** 份（今天在册的名单，逐文件钉住）：Set 目标侧 / 实参侧 /
 #      成员访问接收者（字段兜底臂）/ 成员访问接收者（类模块臂，第二百一十刀 S2）/
-#      带实参调用的接收者 / 成员访问接收者（零参裸读那一臂，2026-11-10 R4 收口）。少一份 = 有一站回到各写一遍；多一份 = 判据被复制。
+#      带实参调用的接收者 / 成员访问接收者（零参裸读那一臂，2026-11-10 R4 收口）/
+#      Set 右值侧（§56.58：`Set 接口槽 = 接口形参` 要认右值本身已是视图薄指针）。少一份 = 有一站回到各写一遍；多一份 = 判据被复制。
 #   ③ 直接拿字面量 "vb6_ivref_" 拼类型/问档的文件恰好 **7** 份（今天在册的名单，逐文件钉住）。
 #      第 8 份长出来就意味着「是不是接口」又有了第二位主人。
 #   ④ 「Set 的槽位交给哪一位主人」那一问 (第二百零三刀) 两站同问:
 #      cgen_setlet_set_prop.inc (置空腿③) 与 cgen_setlet_set_rhs.inc (覆写腿②) **各自**至少
 #      问一次 ivrefCType(<声明档>)。少一站 = 那一站照旧铸 `vb6_cls_<接口名>_AddRef/_Release`
 #      = 链接期 LNK2019 (第二百零三刀实测: 只补覆写那一站时, 夹具红在 `Set me->m_iv = Nothing`)。
-#   ⑤ 视图计数主人 emitIvrefRefSet 的**调用点**恰好 **5** 处, 且只在那两份 Set 站点文件里
-#      (cgen_setlet_set_prop.inc 3 处: 按名 B05 / 置空 / 字段覆写; cgen_setlet_set_rhs.inc 2 处: 覆写腿②的赋值/置空)。长出第 6 处或换文件 = 同一发计数两位作者。
+#   ⑤ 视图计数主人 emitIvrefRefSet 的**调用点**恰好 **6** 处, 且只在那两份 Set 站点文件里
+#      (cgen_setlet_set_prop.inc 3 处: 按名 B05 / 置空 / 字段覆写; cgen_setlet_set_rhs.inc 3 处: 覆写腿②的赋值/置空/
+#      §56.58 的「右值已是同接口视图」那一档)。长出第 7 处或换文件 = 同一发计数两位作者。
 #   ⑥ 「一枚工程类实例怎么交进视图槽」那一发形状 (`&(<实例>)->__iv_<I>`, 第二百零四刀) 有**一位**
 #      作者 = ivrefInstanceViewExpr；它的**消费点恰好 3 处**、分居三份文件：
 #      Set 覆写腿② / Set 按名 B04 / 实参交付侧 deliverToClassSlot。少一处 = 那一站回到自己拼；
@@ -79,12 +81,13 @@ if ($vt.Count -ne 1) {
 $ivAll = @($files | Select-String -Pattern 'ifaceViewOfExpr')
 $ivFiles = @($ivAll | ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique |
     Where-Object { $_ -ne 'cgen_util_classtype.cpp' -and $_ -ne 'cgen_helpers.inc' })
-if ($ivFiles.Count -ne 6) {
+if ($ivFiles.Count -ne 7) {
     $fail += ("ifaceViewOfExpr consumer files = " + $ivFiles.Count +
-              " (want exactly 6): " + ($ivFiles -join ', '))
+              " (want exactly 7): " + ($ivFiles -join ', '))
 }
 $ivWant = 'cgen_expr_call_arg_emit.inc,cgen_expr_call_callee_member.inc,cgen_expr_member.cpp,' +
-          'cgen_expr_member_class_fallback.inc,cgen_expr_member_class_module.inc,cgen_setlet_set_prop.inc'
+          'cgen_expr_member_class_fallback.inc,cgen_expr_member_class_module.inc,cgen_setlet_set_prop.inc,' +
+          'cgen_setlet_set_rhs.inc'
 if (($ivFiles -join ',') -ne $ivWant) {
     $fail += ("ifaceViewOfExpr consumer roster = " + ($ivFiles -join ', ') +
               " (want exactly: " + $ivWant + ")")
@@ -124,8 +127,8 @@ foreach ($st in @(@{ F = $nullStation; P = 'ivrefCType\(targetCls101\)' },
 #   走运行期类名拆箱) 在 cgen_setlet_set_prop.inc 的字段覆写那一支加了第 5 处 ⇒
 #   逐文件钉住 (覆写腿那一站 = 3 处: 置空 / 按名 / 字段覆写; 覆写腿②那一站 = 2 处)。
 $refSetCalls = @($files | Select-String -Pattern 'emitIvrefRefSet\(target')
-if ($refSetCalls.Count -ne 5) {
-    $fail += ("emitIvrefRefSet call sites = " + $refSetCalls.Count + " (want exactly 5)")
+if ($refSetCalls.Count -ne 6) {
+    $fail += ("emitIvrefRefSet call sites = " + $refSetCalls.Count + " (want exactly 6)")
 }
 $refSetFiles = @($refSetCalls | ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique)
 if (($refSetFiles -join ',') -ne 'cgen_setlet_set_prop.inc,cgen_setlet_set_rhs.inc') {
@@ -134,10 +137,10 @@ if (($refSetFiles -join ',') -ne 'cgen_setlet_set_prop.inc,cgen_setlet_set_rhs.i
 }
 $refSetProp = @($refSetCalls | Where-Object { (Split-Path -Leaf $_.Path) -eq 'cgen_setlet_set_prop.inc' })
 $refSetRhs = @($refSetCalls | Where-Object { (Split-Path -Leaf $_.Path) -eq 'cgen_setlet_set_rhs.inc' })
-if ($refSetProp.Count -ne 3 -or $refSetRhs.Count -ne 2) {
+if ($refSetProp.Count -ne 3 -or $refSetRhs.Count -ne 3) {
     $fail += ("emitIvrefRefSet per-file = cgen_setlet_set_prop.inc " + $refSetProp.Count +
               " + cgen_setlet_set_rhs.inc " + $refSetRhs.Count +
-              " (want 3 + 2 = 置空 / 按名 / 字段覆写 + 覆写腿②两处)")
+              " (want 3 + 3 = 置空 / 按名 / 字段覆写 + 覆写腿②三处)")
 }
 
 # ⑥ 视图形状主人 ivrefInstanceViewExpr: 一位作者 + 三处消费 (Set 覆写 / Set 按名 / 实参交付侧)
@@ -309,5 +312,5 @@ if ($fail.Count -gt 0) {
     foreach ($f in $fail) { Write-Host ("  - " + $f) }
     exit 1
 }
-Write-Host "IFACE-VIEW-AUTHORITY OK (1 formula site / 6 ifaceViewOfExpr consumer files in an exact roster / 7 vb6_ivref_ literal files in an exact roster / 2 Set stations ask / 5 refSet calls (3+2) / 4 view-shape consumers / 2 inline __iv_ files / 5 view AddRef sites in 3 files / 1 view property-read owner with 2 call sites in 2 stations + 10 roster ask sites (owner 3 + declaration 1 + 6 stations) / 2 me- prefix strips in 2 owner files + 0 direct roster asks in the Set station / 4 empty-form owner sites in 4 files + 1 zeroing shape site)"
+Write-Host "IFACE-VIEW-AUTHORITY OK (1 formula site / 7 ifaceViewOfExpr consumer files in an exact roster / 7 vb6_ivref_ literal files in an exact roster / 2 Set stations ask / 6 refSet calls (3+3) / 4 view-shape consumers / 2 inline __iv_ files / 5 view AddRef sites in 3 files / 1 view property-read owner with 2 call sites in 2 stations + 10 roster ask sites (owner 3 + declaration 1 + 6 stations) / 2 me- prefix strips in 2 owner files + 0 direct roster asks in the Set station / 4 empty-form owner sites in 4 files + 1 zeroing shape site)"
 exit 0

@@ -135,13 +135,23 @@
                单级 `DestNode->Childs` 走 class_fallback 那站已带尾注 (Form4.c:390 正例)。 */
             lastExpr_ = classFieldReadExpr(objExpr, fieldCls, node.memberName,
                                            classFieldIsComPtr(fieldCls, node.memberName),
-                                           "class var");
+                                           "class var", /*lazyAsNew=*/true);
             return;
         }
         // 字段类型推断失败 → 按结构体数据字段访问
         // Fix 229: 同上 —— 这一档比上面更"兜底", 更可能撞上 VARIANT 值接收者。
         if (isVariantCarrierExpr(objExpr)) {
             lastExpr_ = lateBoundReadOnVariantCarrier(objExpr, node.memberName);
+            return;
+        }
+        // 第381格 (VBMAN ActiveX DLL): 接收者是 **UDT 值**时，字段就长在结构体里。
+        // `uFile.Data.dwFileAttributes` 的内层 `uFile.Data` 是一枚内嵌 UDT 字段
+        // (WIN32_FIND_DATA)，这条兜底拼 `->` ⇒ C2232「左操作数是 struct，要用 .」
+        // (VBMAN cZipArchive 实测 19 条)。判据问既有主人 inferUdtTypeOfExpr —— 与
+        // class_fallback 那站「含 '.' 的链交给 Fix 088c」同一口径；问不到 UDT 的路径
+        // 发码逐字节不变。
+        if (node.object && !inferUdtTypeOfExpr(*node.object).empty()) {
+            lastExpr_ = objExpr + "." + cIdent(node.memberName);
             return;
         }
         lastExpr_ = objExpr + "->" + cIdent(node.memberName);
@@ -164,6 +174,20 @@
         if (!retClassName.empty()) {
             // 内层调用返回类实例 (vb6_cls_X* 指针) → 直接作为 this 参数透传.
             std::string wrappedObj = obj;
+
+            // Fix 192b (C2223): `arr(i).Field` —— 类数组元素的 C 槽类型是 void*
+            // (`VB6_SA_AT(void*, arr, i)`)，字段读直接 `->` 编译不过 (C2223/C2232)。
+            // 接收者类已由 inferClassTypeOfExpr 推断出来, 读字段前 cast 回类指针;
+            // 方法/属性调用仍递原 void* 文本 (形参就是 void*), 形状不动。
+            std::string fieldRecv015 = wrappedObj;
+            if (node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+                const auto& ic015 = static_cast<const IndexOrCallExpr&>(*node.object);
+                if (ic015.callee && ic015.callee->kind == ASTNodeKind::IdentifierExpr
+                    && arrayClassElemTypes_.count(Symbol::toLower(
+                           static_cast<const IdentifierExpr&>(*ic015.callee).name))) {
+                    fieldRecv015 = "((vb6_cls_" + cIdent(retClassName) + "*)" + obj + ")";
+                }
+            }
 
             std::string resolvedFn =
                 resolveClassMemberCall(retClassName, node.memberName);
@@ -218,7 +242,7 @@
                 } else {
                     // 数据成员但被当作 callee 调用 — 罕见, 保持 wrappedObj->member 形式
                     pendingChainObj_.clear();
-                    lastExpr_ = wrappedObj + "->" + cIdent(node.memberName);
+                    lastExpr_ = fieldRecv015 + "->" + cIdent(node.memberName);
                 }
             } else {
                 if (!resolvedFn.empty()) {
@@ -279,7 +303,7 @@
                     if (isVariantCarrierExpr(wrappedObj)) {
                         lastExpr_ = lateBoundReadOnVariantCarrier(wrappedObj, node.memberName);
                     } else {
-                        lastExpr_ = wrappedObj + "->" + cIdent(node.memberName);
+                        lastExpr_ = fieldRecv015 + "->" + cIdent(node.memberName);
                     }
                 }
             }

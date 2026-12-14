@@ -606,17 +606,39 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
 }
 
+static DISPID vb6_ComDefaultDispid(void* disp);
+
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
 // args_void: VARIANT*[] (指向已分配VARIANT的指针数组), 每个元素由vb6_ComPackXxx分配
 static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
                             void* args_void, int32_t argc) {
     VARIANT** args = (VARIANT**)args_void;
     vb6_ComTraceRcv("ComCall", disp, methodName);
-    /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变) */
+    /* 账 #305 第二百六十二刀 (丙): 非 IDispatch 接收者 —— 响亮 + 计数 (行为不变)。
+       护栏必须排在**体内第一条 return 之前** (scripts/check_com_latebind_guard.ps1 的 R1):
+       名字 NULL 的默认成员调用同样要在这道门里响亮, 否则 NULL 接收者永远静默. */
     if (vb6_ComLateBindIsMiss(disp)) {
         vb6_ComLateBindMiss(L"ComCall", methodName, disp);
+        /* 已在这一档记过一次账: 默认成员档就地收场, 不再交给 ByDispid 重复计数
+           (那一站自己也有一处护栏). */
+        if (!methodName) return NULL;
     }
     if (!disp) return NULL;
+    /* 账 (Outlook2013 启动 0xC0000005): 名字交 NULL = **默认成员调用** `coll(idx)`。
+       cgen 对宿主控件槽的未知集合成员走通用兜底 —— `vb6_ComCallObject(recv, NULL, …)`
+       见 cgen_expr_call_com_bind.inc 的 axSlot 兜底; 这套调用一旦落在**值语境**
+       (实参装箱 / 赋值站), comValueTwinForObjectReadExpr 就把它孪生改写成
+       `vb6_ComCall(recv, NULL, …)`。以前这一站没有 NULL 档: 真 IDispatch 接收者会先
+       撞在下面 AddRef/Release 的 `wcscmp(methodName, …)` 上读 0x0 ⇒ 启动即 AV
+       (frmInbox:331 `GroupsOrder.Add wndReportControl.Columns(COLUMN_FROM)`,
+       Columns 的默认成员叫 Column 不叫 Item, 恰好走通用兜底)。
+       口径与 vb6_ComCallObjectDefault 完全一致 (同一位主人 vb6_ComDefaultDispid):
+       有 0 号成员直发 DISPID_VALUE, 没有才按名 "Item" 找, 宿主对象交 ByDispid 的
+       L"Item" 分派; 这里只把返回值换成交给调用方的 VARIANT*。
+       走公开出口 (含 DispViewIn/Out): 与对象语境那一档同一层视图切换. */
+    if (!methodName) {
+        return vb6_ComCallByDispid(disp, (int32_t)vb6_ComDefaultDispid(disp), args_void, argc);
+    }
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font 代理) 不是 IDispatch,
      * 直接解引用 lpVtbl 会 AV. 用 Win32 语义的宿主分派应答. */
     if (vb6_Host_IsHostObject(disp)) {
@@ -959,16 +981,26 @@ static int vb6_ComHasDefaultMemid(IDispatch* pDisp) {
     return has;
 }
 
+/* 账 (Outlook2013 启动崩): 「默认成员该发哪个 DISPID」的唯一主人 ——
+ * vb6_ComCallObjectDefault (对象语境) 与 vb6_ComCall 的 NULL 名档 (值语境) 共用。
+ * 口径: 宿主对象不碰 vtable (交给 ByDispid 的 L"Item" 分派); 真 IDispatch 有 0 号
+ * 成员就直发; 没有则先试名字 "Item" (RTL 伪集合只登记名字), 再落回 DISPID_VALUE。 */
+static DISPID vb6_ComDefaultDispid(void* disp) {
+    if (disp && !vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
+        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
+        if (hasDefault != 1) {
+            DISPID d = vb6_getDispid((IDispatch*)disp, L"Item");
+            if (d != DISPID_UNKNOWN) return d;
+        }
+    }
+    return (DISPID)DISPID_VALUE;
+}
+
 static void* vb6_ComCallObjectDefaultRcv(void* disp, void* args_void, int32_t argc) {
     if (!disp) return NULL;
-    DISPID d = DISPID_UNKNOWN;
     /* 宿主对象 (窗体/控件槽/Controls 集合) 不是真 IDispatch: 交给 vb6_ComCallByDispid
      * 的宿主分派 (它内部转 vb6_ComCall(…, L"Item", …)), 这里不碰 vtable。 */
-    if (!vb6_Host_IsHostObject(disp) && vb6_ComIsDispatchable(disp)) {
-        int hasDefault = vb6_ComHasDefaultMemid((IDispatch*)disp);
-        if (hasDefault != 1) d = vb6_getDispid((IDispatch*)disp, L"Item");
-    }
-    if (d == DISPID_UNKNOWN) d = DISPID_VALUE;
+    DISPID d = vb6_ComDefaultDispid(disp);
 
     VARIANT* pv = (VARIANT*)vb6_ComCallByDispid(disp, (int32_t)d, args_void, argc);
     if (!pv) return NULL;
@@ -1127,14 +1159,40 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
             switch (kind) {
                 case 0: res->vt = VT_BSTR; res->bstrVal = SysAllocString(*(BSTR*)fp); break;
                 case 1: res->vt = VT_R4;   res->fltVal = *(float*)fp; break;
-                case 2: res->vt = VT_I2;   res->iVal = *(int16_t*)fp; break;
+                /* 第三百六十四刀: 四个布尔成员交 **VT_BOOL**, 不交 VT_I2。
+                   病: `TypeName(Label1.Font.Bold)` 答 "Integer"、`Debug.Print "b=" & Label1.Font.Bold`
+                   印 0（真 VB6 是 "Boolean" / False）。类型档是值本身的一部分，交 I2 就丢了。
+                   Charset / Weight 也是 int16 字段，但它们真是整数档，仍走 VT_I2。 */
+                case 2:
+                    if (propName && (_wcsicmp(propName, L"Bold") == 0
+                                     || _wcsicmp(propName, L"Italic") == 0
+                                     || _wcsicmp(propName, L"Underline") == 0
+                                     || _wcsicmp(propName, L"Strikethrough") == 0)) {
+                        res->vt = VT_BOOL;
+                        res->boolVal = *(int16_t*)fp ? VARIANT_TRUE : VARIANT_FALSE;
+                    } else {
+                        res->vt = VT_I2;
+                        res->iVal = *(int16_t*)fp;
+                    }
+                    break;
                 /* 账 #305 第二百七十六刀 kind 5 = 句柄: 按**指针宽度**取, 交 VT_I8。
                    落进 default 的 int32 那档就是 x64 上把 GDI 句柄砍掉高 32 位
                    (与 Fix 296 给 Extender 对象成员立的同一条规矩); 而 VB6 的
                    IFont.hFont 虽在类型库里标 Long, 语料一律把它交给 As LongPtr 的
                    形参 (Common.bas:231 那份 PtrSafe 声明), 所以交 VT_I8 才是应答。 */
                 case 5: res->vt = VT_I8;   res->llVal = (LONG_PTR)*(void**)fp; break;
-                default: res->vt = VT_I4;  res->lVal = *(int32_t*)fp; break;
+                /* 第三百六十七刀: Weight 在 VB6 里是 IFont.Weight (Short) —— TCP `TypeName`
+                   答 "Integer"。存储仍是 int32（八档结构体那一格），只把交出档改成 I2。 */
+                default:
+                    if (propName && (_wcsicmp(propName, L"Weight") == 0
+                                     || _wcsicmp(propName, L"Charset") == 0)) {
+                        res->vt = VT_I2;
+                        res->iVal = (int16_t)*(int32_t*)fp;
+                    } else {
+                        res->vt = VT_I4;
+                        res->lVal = *(int32_t*)fp;
+                    }
+                    break;
             }
         }
         return (void*)res;

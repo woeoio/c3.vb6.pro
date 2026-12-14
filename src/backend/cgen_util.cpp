@@ -36,7 +36,7 @@ void CCodeGen::registerClassFormal(const std::string& pLower, const std::string&
     procClassFormals_.insert(pLower);
 }
 
-std::string CCodeGen::generateDllEntry(const std::string& progId, const std::vector<SymbolTable*>& allSymTabs, bool includeDllExports) {
+std::string CCodeGen::generateDllEntry(const std::string& progId, const std::vector<SymbolTable*>& allSymTabs, bool includeDllExports, bool exeServerEntry) {
 #include "backend/detail/util/cgen_util_dllentry_prelude.inc"
 #include "backend/detail/util/cgen_util_dllentry_collect.inc"
 #include "backend/detail/util/cgen_util_dllentry_tables.inc"

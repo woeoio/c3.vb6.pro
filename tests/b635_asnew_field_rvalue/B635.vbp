@@ -1,0 +1,9 @@
+Type=Exe
+Module=B635; B635.bas
+Class=B635Outer; B635Outer.cls
+Class=B635Inner; B635Inner.cls
+Startup="Sub Main"
+ExeName32=B635.exe
+Name="B635Proj"
+CompilationType=0
+OptimizationType=0

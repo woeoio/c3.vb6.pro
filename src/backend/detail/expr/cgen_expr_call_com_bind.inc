@@ -209,6 +209,17 @@
         // vb6_ComCall(vb6_hwnd_MainForm, L"ScaleX", …))。ScaleX/ScaleY 不可能是集合。
         const std::string axMemLower = Symbol::toLower(comMemberName_);
         const bool axIsScaleMethod = (axMemLower == "scalex" || axMemLower == "scaley");
+        // 第十五刀 (b716): 窗体**自身**的内建方法带实参 (`FormMain.Show vbModeless` /
+        // `Me.Show vbModeless`) 同样不是「集合属性 + Item 下标」。axSlotObj 按 vb6_hwnd_
+        // 前缀认宿主槽, 窗体自己的槽也命中 ⇒ 与上面 ScaleX/ScaleY 当年同一味错形状:
+        //   vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_X, L"Show"), NULL, …)
+        // ⇒ 运行期 438 (site=GetProp name="Show")。零参那一路不进本闸门, 所以只有
+        // 带实参这一半红。名单与排掉的两族 (画布动词 / Controls 集合) 见 formBuiltinIsMethod。
+        FrmControlType axRecvType716 = FrmControlType::Unknown;
+        std::string axRecvHwnd716;
+        const bool axIsFormBuiltinMethod716 =
+            formCtrlSlot(comObjExpr_, axRecvType716, axRecvHwnd716)
+            && formBuiltinIsMethod(axRecvType716, axMemLower);
         // 账 (Outlook2013 frmMain:1204 `CommandBars.DoPropExchange a, b`): 成员是
         // **方法** (typelib invkind=METHOD) 时不能走"取属性 + Item 下标"档 ——
         // Codejock 的 DoPropExchange 属性读 0 实参 ⇒ DISP_E_PARAMNOTOPTIONAL
@@ -235,7 +246,10 @@
             if ((!clsAx || clsAx->kind != SymbolKind::ComClass) && !ctrlAx.empty()) {
                 auto itTypeAx = knownFormControlTypeNames_.find(Symbol::toLower(ctrlAx));
                 if (itTypeAx != knownFormControlTypeNames_.end()) {
-                    clsAx = lookupDotted(itTypeAx->second);
+                    // 类型库 CoClass 优先: 裸名可能被工程内同名 Public 成员遮蔽
+                    // (Outlook2013: frmTimeZone 的 Property Get CalendarControl ⇒
+                    // wndCalendarControl.SetDataProvider 误判成"取属性 + Item" ⇒ 449).
+                    clsAx = lookupControlComClass(itTypeAx->second);
                 }
             }
             if (clsAx && clsAx->kind == SymbolKind::ComClass) {
@@ -248,8 +262,42 @@
                 }
             }
         }
+        // Fix 192c (C2036): 项目内 UserControl 子控件 (`Begin X.ucY kid`) 的方法
+        // 与 ComClass 的 invkind 同一判断 —— 知名**带参**方法不能走「取属性 + Item 下标」
+        // 档: 那一形返回 void* 对象, 标量上下文 C2036/C4047
+        // (pdNavigator.c:719/726 `totalTime + vb6_ComCallObject(...)`)。
+        // 形参表非空才认: 零参集合同名成员仍保持原「默认成员索引」通路。
+        // .frm 宿主有 knownUserControlCtrlVars_; .ctl/.pag 宿主只登记了
+        // knownFormControlTypeNames_ (emitDesignerControlDecls), 两条都要问。
+        if (!axMemberIsMethod237 && comObjExpr_.compare(0, 9, "vb6_hwnd_") == 0) {
+            std::string ucCtrl237 = comObjExpr_.substr(9);
+            const size_t ucParen237 = ucCtrl237.find('(');
+            if (ucParen237 != std::string::npos) ucCtrl237 = ucCtrl237.substr(0, ucParen237);
+            const std::string ucLower237 = Symbol::toLower(ucCtrl237);
+            std::string ucCls237;
+            auto itUc237 = knownUserControlCtrlVars_.find(ucLower237);
+            if (itUc237 != knownUserControlCtrlVars_.end()) {
+                ucCls237 = itUc237->second;
+            } else {
+                auto itTn237 = knownFormControlTypeNames_.find(ucLower237);
+                if (itTn237 != knownFormControlTypeNames_.end()) {
+                    if (const FrmFile* spec237 = findUserControlSpec(itTn237->second)) {
+                        ucCls237 = spec237->form.formName;
+                    }
+                }
+            }
+            if (!ucCls237.empty()) {
+                std::vector<ParameterInfo> ucParams237;
+                bool ucBuiltin237 = false;
+                if (findClassMemberCallParams(ucCls237, comMemberName_,
+                                              ucParams237, ucBuiltin237)
+                    && !ucBuiltin237 && !ucParams237.empty()) {
+                    axMemberIsMethod237 = true;
+                }
+            }
+        }
         if (axSlotObj && !node.positional.empty() && !axIsScaleMethod
-            && !axMemberIsMethod237) {
+            && !axMemberIsMethod237 && !axIsFormBuiltinMethod716) {
             std::string axObjExpr = std::move(comObjExpr_);
             std::string axMember = std::move(comMemberName_);
             isComMarker_ = false;
@@ -1211,7 +1259,8 @@
                 // funcPart 是拆开后的裸函数名 (无括号)
                 if (funcPart == "vb6_ComCall" || funcPart == "vb6_ComCallObject"
                     || funcPart == "vb6_ComGetObjectProp"
-                    || funcPart == "vb6_VariantFromComResult") {
+                    || funcPart == "vb6_VariantFromComResult"
+                    || funcPart == "vb6_ComCallByDispid") {  // 第412格: DISPID 0 结果的链式默认成员
                     innerIsChainedObj = true;
                 } else {
                     size_t gp = funcPart.find("_prop_get_");
@@ -1289,6 +1338,29 @@
             }
             if (innerIsChainedObj) {
                 std::string innerObj = funcPart + "(" + classMethodObjArg + ")";
+                // 第382格 (VBMAN ActiveX DLL): 被拆开的 callee 本身就是一枚 **VARIANT 值**
+                // (`vb6_VariantFromComResult(ComCall(...))`) 时，外层默认成员调用的首槽要的是
+                // 对象指针 —— 同一句唯一出口 variantReceiverToObject 把它换成
+                // vb6_VariantToObjectVal(…)，否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172
+                // (cLang/cAliyunCaptcha/Demo 实测 4 处：`json.Root("Result")("VerifyCode")` 族)。
+                // 第412格: 内层是 DISPID 0 调用 (本格的 obj(args) 出口) 时, 外层仍按
+                // DISPID 0 续链 —— 不能按名 L"Item" (cJson 的默认成员不是 Item);
+                // 也不能把外层实参并进内层参数表 (C2197 参数太多)。
+                if (funcPart == "vb6_ComCallByDispid") {
+                    std::string objRef86 = comObjectRefFromCallExpr(innerObj);
+                    std::vector<std::string> packedArgs86d;
+                    for (size_t i = 0; i < node.positional.size(); i++) {
+                        std::string packFn86d = comPackExpr(*node.positional[i]);
+                        emitExpr(*node.positional[i]);
+                        { std::string resolved86d = resolveComMarkerForPack(packFn86d); if (!resolved86d.empty()) lastExpr_ = resolved86d; }
+                        packedArgs86d.push_back(packArgValue(packFn86d, lastExpr_, node.positional[i].get()));
+                    }
+                    int32_t argc86d = (int32_t)packedArgs86d.size();
+                    std::string argsArray86d = "(void*[]){" + [&]{ std::string j; for (size_t i = 0; i < packedArgs86d.size(); i++) { if (i) j += ", "; j += packedArgs86d[i]; } return j; }() + "}";
+                    lastExpr_ = "vb6_ComCallByDispid(" + objRef86 + ", 0, " + argsArray86d + ", " + std::to_string(argc86d) + ")";
+                    return;
+                }
+                innerObj = variantReceiverToObject(innerObj);
                 // Fix 242b: 项目类集合索引 —— 内层 `_prop_get_` 返回项目类 (C 侧
                 // vb6_cls_<Coll>*) 时, 外层 (idx) 是该项目类集合默认成员 Item 的索引,
                 // 必须发 vb6_<Coll>_prop_get_Item(<coll>, <idx>) 直接拿元素类指针。

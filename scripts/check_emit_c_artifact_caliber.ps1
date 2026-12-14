@@ -47,17 +47,20 @@ $calls = @($sources | Select-String -Pattern 'writeStdoutRaw\(' |
     ForEach-Object { ($_.Path.Substring($Root.Length + 1) -replace '\\', '/') + ':' + $_.LineNumber })
 if ($calls.Count -ne 1) { Report ("C3 writeStdoutRaw 的调用点应恰好 1 处，实测 " + $calls.Count + " 处: " + ($calls -join ',')) }
 
-# C4: options.emitC 的消费者恰好 2 处，且名单就是这两份文件 (发码那一路 + runLinker 早退)。
+# C4: options.emitC 的消费者恰好 3 处，且名单就是这三份文件 (发码那一路 + runLinker 早退
+# + driver.cpp 的链接期收口探针)。第三处是 2026-12-06 链接期收口 (PD §56.65) 有意加的:
+# 只有真编译才给发码侧装「Declare 的导入库找得到吗」探针 —— --emit-c 不装, 发码不依赖
+# MSVC 环境, 与形状基线全同。名单再长要先过这一条 (想清楚新消费者为什么必须看 emitC)。
 $cons = @($sources | Select-String -Pattern 'options\.emitC' |
     ForEach-Object { $_.Path.Substring($Root.Length + 1) -replace '\\', '/' })
-$want = @('src/driver/detail/driver_codegen_module_loop.inc', 'src/driver/driver_link.cpp')
+$want = @('src/driver/detail/driver_codegen_module_loop.inc', 'src/driver/driver.cpp', 'src/driver/driver_link.cpp')
 $gotNames = @($cons | Sort-Object -Unique)
-if (@($cons).Count -ne 2 -or (Compare-Object $want $gotNames).Count -gt 0) {
-    Report ("C4 options.emitC 的消费者不再是「2 处 / 这两份文件」: 行数=" + @($cons).Count + " 名单=" + ($gotNames -join ','))
+if (@($cons).Count -ne 3 -or (Compare-Object $want $gotNames).Count -gt 0) {
+    Report ("C4 options.emitC 的消费者不再是「3 处 / 这三份文件」: 行数=" + @($cons).Count + " 名单=" + ($gotNames -join ','))
 }
 
 if ($fail -eq 0) {
-    Write-Host "emit_c_artifact_caliber OK: 产物出口 1 处 / options.emitC 消费者 2 处 / 无 cout 回潮"
+    Write-Host "emit_c_artifact_caliber OK: 产物出口 1 处 / options.emitC 消费者 3 处 / 无 cout 回潮"
     exit 0
 }
 Write-Host ("emit_c_artifact_caliber FAILED: " + $fail + " 条")

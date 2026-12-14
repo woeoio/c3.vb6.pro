@@ -1,0 +1,5 @@
+Type=Exe
+Name="B624App"
+Module=B624; B624.bas
+Startup="Sub Main"
+ExeName32="B624.exe"

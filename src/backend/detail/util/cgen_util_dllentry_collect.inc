@@ -387,6 +387,26 @@
             entry.indent();
             entry.emitLine("struct " + clsStruct + "* me = (struct " + clsStruct + "*)instance;");
 
+            // 第404格: 数组形参的**入站槽**。args[i] 是 DISPPARAMS 的 VARIANT（对端交来的是
+            // 真 SAFEARRAY，形如 VT_ARRAY|VT_UI1 或 BYREF|ARRAY）。改前这里落到兜底的
+            // `(void*)&...->lVal`，被调方拿到的是 VARIANT 载荷的地址 ⇒ UBound 当场根 9
+            // （实测 `vm.ToolsArray.FindByteArray(ba, kw)`: pos=0 err=9）。
+            // 按 §B162 的入站出口把对端 SAFEARRAY 转成本仓描述符，桩交**描述符的地址**
+            // （被调方的 C 签名是 `uint8_t**` / `vb6_SafeArray1D**`）；返回后按 §B222 回写。
+            std::vector<int> arrayParamIdx;
+            for (int i = 0; i < (int)methodSym->P().params.size(); i++) {
+                if ((static_cast<uint16_t>(methodSym->P().params[i].type)
+                     & static_cast<uint16_t>(Vb6Type::Array)) == 0) continue;
+                arrayParamIdx.push_back(i);
+                const std::string ai = std::to_string(i);
+                // 适配器（vb6comserver_obj.c ComObj_Invoke）已经把 DISPPARAMS 里那枚实参
+                // 换成我们的描述符并放进槽（vb6_VarSlot）—— 这里只取槽里的指针，
+                // 不再转一次（再转一次会拿自家描述符当真 SAFEARRAY 去 SafeArrayAccessData，
+                // cLocks 那一格是 elemType，转完数据全变成 0：实测 pos=0）。
+                entry.emitLine("void* _vb6_ap" + ai + " = (argc > " + ai
+                               + ") ? (void*)((vb6_VARIANT*)args[" + ai + "])->parray : NULL;");
+            }
+
             // Fix 052: 构建实参列表 (不含me的类型, 只有表达式)
             // 注意: args[i] 是 VARIANT* (来自DISPPARAMS.rgvarg), 需用VARIANT字段提取值
             // Fix 093: 参数缺失守卫 —— 调用方可能少传参数 (VB6 Optional 未提供, 或
@@ -403,7 +423,13 @@
                 const std::string guard = "(argc > " + idx + ")";
                 std::string provided;
                 std::string missing;
-                if (prm.isByVal) {
+                const bool pIsArray =
+                    (static_cast<uint16_t>(pType) & static_cast<uint16_t>(Vb6Type::Array)) != 0;
+                if (pIsArray) {
+                    // 第404格: 数组形参交**描述符槽的地址**（与上面那段入站槽同一枚）。
+                    provided = "(void*)&_vb6_ap" + idx;
+                    missing = "(void*)&(void*[1]){0}";
+                } else if (prm.isByVal) {
                     // 从VARIANT中提取ByVal值
                     // <vbeclipse>: 工程类形参的槽 —— 与上面 extern 那处同一个权威
                     // (cParamClassPtrType)。DISPPARAMS 送来的是 VT_DISPATCH, 旧代码按
@@ -501,7 +527,7 @@
                         // 当 IDispatch* → 0xC0000005 (实测 cVBMAN.Version 的
                         // Optional HostApp As Object 在 x64 崩、x86 侥幸通过).
                         provided = "(void*)&((VARIANT*)args[" + idx + "])->pdispVal";
-                        missing = "(void*)&(void*){0}";
+                        missing = "(void*)&(void*[1]){0}";
                     } else {
                         provided = "(void*)&((VARIANT*)args[" + idx + "])->lVal";
                         missing = "(void*)&(int32_t){0}";
@@ -575,8 +601,20 @@
                 } else {
                     entry.emitLine(retType + " _r = " + procName + "(" + callArgs + ");");
                 }
+                /* 第403格附3: 返回声明是**数组**（`As Byte()` / `As String()` …）。
+                 * 以前落进最后的 else: `vt = VT_I4; lVal = (int32_t)(intptr_t)_r` ——
+                 * 描述符指针当整数交出去。实测 (真 VB6 客户端调 C3 编的 DLL):
+                 *   `v = o.Encode("abc")` → TypeName 答 "Long"、IsArray=False。
+                 * 返回值是**本函数交出来的**描述符（所有权已随 return 转移），直接装进
+                 * Variant: vb6_VariantArray 按描述符写 vt=VT_ARRAY|元素码, parray 接管。 */
+                const bool retIsArray =
+                    (static_cast<uint16_t>(methodSym->type)
+                     & static_cast<uint16_t>(Vb6Type::Array)) != 0;
                 if (!retClsInst.empty()) {
                     entry.emitLine("memcpy(result, &_r, sizeof(vb6_VARIANT));");
+                } else if (retIsArray) {
+                    entry.emitLine("vb6_VARIANT _rv = vb6_VariantArray((void*)_r);");
+                    entry.emitLine("memcpy(result, &_rv, sizeof(vb6_VARIANT));");
                 } else if (methodSym->type == Vb6Type::Long || methodSym->type == Vb6Type::Integer ||
                     methodSym->type == Vb6Type::Byte) {
                     entry.emitLine("((VARIANT*)result)->vt = VT_I4; ((VARIANT*)result)->lVal = (int32_t)_r;");
@@ -605,6 +643,14 @@
                 entry.emitLine("}");
             } else {
                 entry.emitLine(procName + "(" + callArgs + ");");
+            }
+            // 第404格: 数组形参收尾——把被调方可能 ReDim 过的那一枚放回槽；
+            // 回写/回收都归适配器那一层（它已把真 SAFEARRAY 换成我们的描述符，并在
+            // invoke 返回后按 §B222 写回、按 §B162 回收）。
+            for (int ai : arrayParamIdx) {
+                const std::string as = std::to_string(ai);
+                entry.emitLine("if (argc > " + as + ") ((vb6_VARIANT*)args[" + as
+                               + "])->parray = (struct vb6_SafeArray1D*)_vb6_ap" + as + ";");
             }
             entry.dedent();
             entry.emitLine("}");

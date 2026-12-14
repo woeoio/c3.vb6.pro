@@ -1,0 +1,6 @@
+Type=Exe
+Name="B705"
+UserControl=B705NumUc.ctl
+Form=X705Form.frm
+Module=B705Use; B705Use.bas
+Startup="Sub Main"

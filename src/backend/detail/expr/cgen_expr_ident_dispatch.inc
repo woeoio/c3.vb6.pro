@@ -36,11 +36,12 @@
         return;
     }
 
-    // Fix 086: VB6全局App对象作为值 (Common4DLL: Set HostApp = App).
-    // 编译产物中没有App COM对象, 用NULL对象引用; 属性/方法访问由
-    // MemberAccessExpr的App分支 (vb6_App_Path/GetCurrentThreadId等) 拦截.
+    // Fix 086 / 第387格: VB6 全局 App 对象作为值 (`Set HostApp = App`)。
+    // 以前这里发 `(void*)0` —— 变量拿到 Nothing，`HostApp.Major` 当场 91
+    // (VBMAN 的 Common.Version 就死在那一句)。现在给 RTL 的单例 IDispatch;
+    // 属性/方法访问仍由 MemberAccessExpr 的 App 分支静态折叠 (零回归)。
     if (lower == "app") {
-        lastExpr_ = "(void*)0";
+        lastExpr_ = "vb6_App_Object()";
         return;
     }
 

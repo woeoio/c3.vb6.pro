@@ -43,7 +43,7 @@ bool Parser::compoundAssignOp(TokenKind kind, BinaryOp& out) const {
 // 自构造, 这里不越权决定节点种类。
 ExprPtr Parser::buildCompoundAssignValue(const ExprPtr& target, SourceLocation loc,
                                         BinaryOp op) {
-    auto value = parseExpression();
+    auto value = parseValueExpression();
     if (!value) {
         diag_.error(DiagnosticID::ParseExpectedExpression, loc,
             "复合赋值的右值为空 (cur=" +
@@ -79,7 +79,7 @@ std::unique_ptr<SetStmt> Parser::parseSetStmt() {
     // 个记号在 Let 上报"语法错"而在裸赋值上能过, 是纯陷阱。
     expect(TokenKind::Equals, DiagnosticID::ParseExpectedToken,
            "expected '=' in Set statement");
-    auto value = parseExpression();
+    auto value = parseValueExpression();
     return std::make_unique<SetStmt>(loc, std::move(target), std::move(value));
 }
 
@@ -98,14 +98,19 @@ std::unique_ptr<LetStmt> Parser::parseLetStmt() {
     }
     expect(TokenKind::Equals, DiagnosticID::ParseExpectedToken,
            "expected '=' in Let statement");
-    auto value = parseExpression();
+    auto value = parseValueExpression();
     return std::make_unique<LetStmt>(loc, std::move(target), std::move(value));
 }
 
 std::unique_ptr<CallStmt> Parser::parseCallStmt() {
     auto loc = currentLoc();
     advance(); // consume 'Call'
+    // 账 b737: 这一枚被调者是 `Call` 语句的**直接目标** —— 真 VB6 里
+    // `Call Me.Scale(10, 20, 100, 100)` 收它但把参数**丢掉** (实测 ⇒ 等价于复位)
+    // ⇒ 逗号实参表在**这一位**不判红, 只在表达式语句位判红。
+    inCallStmtTarget_ = true;
     auto callee = parseExpression();
+    inCallStmtTarget_ = false;
     return std::make_unique<CallStmt>(loc, std::move(callee));
 }
 
@@ -593,7 +598,7 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
 
     // 检查是否是赋值
     if (match(TokenKind::Equals)) {
-        auto value = parseExpression();  // 右值: = 是比较, 完整解析
+        auto value = parseValueExpression();  // 右值: = 是比较, 完整解析
         if (!value) {
             diag_.error(DiagnosticID::ParseExpectedExpression, loc,
                 "赋值右值为空 (cur=" + std::string(Token::kindToString(cur_.kind)) + ")");
@@ -662,14 +667,31 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 // 折叠回实参, 以 obj.Member 作为真正的 callee, 整个二元表达式作为
                 // 无括号调用的首参 (VB6: Debug.Print (a & b) & (c & d) 打印
                 // "((a&b)&(c&d))" 一个参数).
-                auto& innerMa110y = static_cast<MemberAccessExpr&>(*inner.callee);
+                // 账 §11.300 把 WithMemberExpr 也放进了上面那条判据, 但 WithMemberExpr
+                // 与 MemberAccessExpr 是**两个平级节点** (前者只有 memberName, 没有 object)。
+                // 这里只做 Debug.Print 识别, 必须按真实类型分支 —— 无条件 static_cast
+                // 到 MemberAccessExpr 再读 .object 是越界读: `With o: .P1 (2+3) \ 2`
+                // 就是这么在 PD 整编里 0xC0000005 的 (探针 run 47525956053)。
+                // With 块里的 `.Print` 是 With 成员, 不是 Debug.Print, 判 false 即可。
                 bool innerLeafDebugPrint110y = false;
-                if (innerMa110y.object && innerMa110y.object->kind == ASTNodeKind::IdentifierExpr) {
-                    auto& innerObj110y = static_cast<IdentifierExpr&>(*innerMa110y.object);
-                    innerLeafDebugPrint110y = toLower(innerObj110y.name) == "debug"
-                        && toLower(innerMa110y.memberName) == "print";
+                if (inner.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                    auto& innerMa110y = static_cast<MemberAccessExpr&>(*inner.callee);
+                    if (innerMa110y.object && innerMa110y.object->kind == ASTNodeKind::IdentifierExpr) {
+                        auto& innerObj110y = static_cast<IdentifierExpr&>(*innerMa110y.object);
+                        innerLeafDebugPrint110y = toLower(innerObj110y.name) == "debug"
+                            && toLower(innerMa110y.memberName) == "print";
+                    }
                 }
-                if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y) {
+                if (cur_.kind == TokenKind::Comma || innerLeafDebugPrint110y
+                    /* 第三百七十二刀: 语句**行尾**也得折叠 —— 成员调用这一支以前只认逗号。
+                       病 (探针 `.temp/probe_subarg2`): `Me.P1 (2 + 3) \ 2` / `With Me: .P1 (2 + 3) \ 2`
+                       真机答 2（后缀属于**实参**），C3 却发
+                       `vb6_IntDiv(vb6_P1(...), 2);` ⇒ void 参与除法（PD
+                       `pdCBZ.cls:295` 那 4 条 C2095/C2198 就是这个形）。
+                       语句级没有表达式语句，所以 "调用结果参与运算" 这一档只能是实参继续写下去。 */
+                    || cur_.kind == TokenKind::NewLine || cur_.kind == TokenKind::Colon
+                    || cur_.kind == TokenKind::EndOfFile || cur_.kind == TokenKind::Else
+                    || cur_.kind == TokenKind::ElseIf) {
                     calleeOverride110y = std::move(inner.callee);
                     ExprPtr innerArg = std::move(inner.positional[0]);
                     *leafSlot = std::move(innerArg);
@@ -775,7 +797,13 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 // 于是 `.Add -10` / `.Add -15` 整句落空, 发成
                 // `(vb6_ComGetIntProp(with, L"Add") - 10);` ⇒ 运行期 438。
                 // 语句级规则与显式接收者 (.Add 换成 c.Add) 完全同源: 减法结果不能被调用。
-                || (*leafSlot)->kind == ASTNodeKind::WithMemberExpr)) {
+                || (*leafSlot)->kind == ASTNodeKind::WithMemberExpr
+                // 账 §56.62（C2296 桶）: 同类/同模块的**裸标识符**调用同理 ——
+                // `UpdateHoveredIndex -100, -100, True` 被绑成
+                // `(vb6_cls_pdListSupport_UpdateHoveredIndex - 100)(...)`, 函数指针减整数
+                // ⇒ C2296（PhotoDemon 13 处 / 11 TU）。语句级没有"减法语句"，
+                // 裸标识符后跟 `-` 只能是该调用的负数首参。
+                || (*leafSlot)->kind == ASTNodeKind::IdentifierExpr)) {
             auto& binNeg = static_cast<BinaryExpr&>(**aboveMA);
             // C3-SENTINEL(g4-neg-first-arg): 语句级 `obj.M -<数值表达式>, ...` 的折叠点。
             // §B93: 右操作数**不只字面数** —— PhotoDemon `baseArrow.AddTriangle
@@ -878,10 +906,10 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
             if (canBeName(cur_.kind) && next_.kind == TokenKind::Assign) {
                 auto nameTok = advance(); // name
                 advance(); // consume ':='
-                auto val = parseExpression();
+                auto val = parseValueExpression();
                 call->named.push_back({nameTok.text, std::move(val)});
             } else {
-                call->positional.push_back(parseExpression());
+                call->positional.push_back(parseValueExpression());
             }
         } else if (call->positional.empty() && cur_.kind == TokenKind::Comma) {
             // Fix 142: 省略首个位置实参 (Foo , x) — 保留槽位并记录索引
@@ -914,10 +942,10 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                     if (canBeName(cur_.kind) && next_.kind == TokenKind::Assign) {
                         auto nameTok = advance();
                         advance(); // ':='
-                        auto val = parseExpression();
+                        auto val = parseValueExpression();
                         call->named.push_back({nameTok.text, std::move(val)});
                     } else {
-                        call->positional.push_back(parseExpression());
+                        call->positional.push_back(parseValueExpression());
                     }
                 } else if (cur_.kind == TokenKind::Comma) {
                     // Fix 142: 省略的位置实参 (连续逗号) — 保留槽位并记录索引,
@@ -930,13 +958,18 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
             }
             // 分号后跟着表达式 -> 作为下一个参数
             if (sawSemi && canStartArg()) {
-                call->positional.push_back(parseExpression());
+                call->positional.push_back(parseValueExpression());
                 continue;
             }
             // 没有更多参数
             break;
         }
 
+        // 账 b737: 无括号的逗号实参表 (`Scale 10, 20, 100, 100`) 在真 VB6 也是**语法错误**
+        // ⇒ 这一处是判据的第二个建调用点 (带括号的那一处在 parser_expr_postfix.cpp)。
+        // explicitParens=false: 这条路上「空实参表」是**裸写** (`Me.Scale`, VB6 合法),
+        // 不是 `Scale()` 那一形 ⇒ 由建调用点这个事实分, 不由判据猜。
+        checkCanvasScaleCommaArgs(call, /*twoPointForm=*/false, /*explicitParens=*/false);
         return std::make_unique<CallStmt>(loc, std::move(call));
     }
 

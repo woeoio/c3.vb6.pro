@@ -84,9 +84,12 @@ Expect 'R1 vb6_ComResultToBool defined'   (Count-Pattern $rtlC $defBool) 1 '定�
 Expect 'R1 vb6_ComResultToBool declared'  (Count-Pattern $rtlH 'int16_t vb6_ComResultToBool\(void\* variant_ptr\);') 1 '声明只许一枚, 在 vb6rtl_class_com.h'
 Expect 'R1 vb6_ComResultToNot defined'    (Count-Pattern $rtlC $defNot) 1 '第二百四十七刀那枚出口: 定义只许一枚'
 Expect 'R1 vb6_ComResultToNot declared'   (Count-Pattern $rtlH 'int32_t vb6_ComResultToNot\(void\* variant_ptr\);') 1 '声明只许一枚, 在 vb6rtl_class_com.h'
-# 体内三问各 1 + 全文件各 2 (两枚出口共用同一套读法, 多一枚就是有人又抄了一遍)
-Expect 'R1 取堆块 (全文)'   (Count-Pattern $rtlC 'vb6_VariantFromComResult\(variant_ptr\)') 2 '两枚出口各问一次'
-Expect 'R1 收回槽 (全文)'   (Count-Pattern $rtlC 'vb6_VariantClear\(&v\)') 2 '两枚出口各收一次'
+# 体内三问各 1 + 全文件各 4 (四枚出口共用同一套读法, 多一枚就是有人又抄了一遍)
+# 第404格加的第四枚: vb6_ArrayAssignFromComResult —— typed-array 接收站 (同类消费, 同一枚读法)
+# 第三百六十八刀加的第三枚: vb6_IIfCondVar —— IIf 条件形参按值分档
+# (对象 13/91、字符串整串解析、Null 假), 与 If/While 的真假站刻意不同档。
+Expect 'R1 取堆块 (全文)'   (Count-Pattern $rtlC 'vb6_VariantFromComResult\(variant_ptr\)') 4 '四枚出口各问一次 (第404格第四枚: vb6_ArrayAssignFromComResult)'
+Expect 'R1 收回槽 (全文)'   (Count-Pattern $rtlC 'vb6_VariantClear\(&v\)') 3 '三枚出口各收一次'
 foreach ($pair in @(@('Bool', $defBool, 'vb6_VariantToBool'),
                     @('Not',  $defNot,  'vb6_VariantToLong'))) {
     $body = Get-Body $rtlC $pair[1]

@@ -18,7 +18,7 @@ Option Explicit
 '       vb6_di_IsIconic ⇒ 根本没有 exe; 修后 链通 + 跑得起来 (退出码 0)。
 
 Private Declare Function AttachThreadInput Lib "user32" (ByVal idAttach As Long, ByVal idAttachTo As Long, ByVal fAttach As Boolean) As Boolean
-Private Declare Function IsIconic Lib "user32" (ByVal hWnd As Long) As Boolean
+Private Declare Function IsIconic Lib "user32" (ByVal hWnd As LongPtr) As Boolean
 
 Public Function ProbeAttachThreadInput(ByVal idAttach As Long, ByVal idAttachTo As Long) As Boolean
     ProbeAttachThreadInput = AttachThreadInput(idAttach, idAttachTo, True)

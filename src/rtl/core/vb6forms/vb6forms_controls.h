@@ -338,6 +338,9 @@ void vb6_UC_RefreshCurrent(void);
 void vb6_HostObj_Register(void* hwnd, const char* name, const char* vbTypeName,
                           int32_t isForm, int32_t index);
 int32_t vb6_Host_IsHostObject(void* obj);
+/* `TypeOf x Is Form` 的唯一判据: 宿主登记表里该窗口的 isForm 位 (Vb6 真值 -1)。
+   登记侧唯一写点 = vb6_Forms_Register (isForm=1) / HostCreate 设计子控件 (isForm=0)。 */
+int32_t vb6_HostObj_IsForm(void* hwnd);
 // 账 #305 第二百六十二刀 (丙): 宿主模型「不认识的成员」计数 (见 uc_hostmodel.c)。
 int32_t vb6_Host_UnknownMemberCount(void);
 // 账 (438 语义刀): 读侧成员不存在 → 抛 438 的次数 (与上面的「真缺口」分开计数)。
@@ -398,6 +401,16 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
 // `ToolTip` setter 对 NULL 写属性直接 0xC0000005。详见 uc_host.c 里同号注释。
 void* vb6_UC_CreateDesignLabel(int32_t left, int32_t top, int32_t width, int32_t height);
 void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t height);
+// 账 #305 第385刀: 设计器子控件 VB.ListBox → LISTBOX 子窗 (CheckBoxCombo.ctl 的 lstListCheckBox)。
+// 此前发射循环无 ListBox 分支 ⇒ 槽恒 NULL ⇒ UC 宿主空壳。
+// 账 #305 第390刀: 多两个设计期属性 —— style = VB6 `Style` (1 = Checkbox, 2 = Option),
+// hidden = 设计期 `Visible = False`。Style=1 的条目勾选态就是 LISTBOX 的 per-item selection
+// (`Selected(i)` ↔ LB_GETSEL/LB_SETSEL), 所以必须建 `LBS_MULTIPLESEL`;
+// 只有"设计期隐藏"的那一枚才额外给 `LBS_OWNERDRAWFIXED|LBS_HASSTRINGS` —— 它注定要被
+// 第389刀的下拉弹窗 `SetParent` 到弹窗宿主, 由宿主画勾选框; 设计期可见的那种保持原样,
+// 免得 UC 宿主收到 WM_DRAWITEM 却没主人画 (整块变空白)。
+void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 int32_t style, int32_t hidden);
 // 账 §11.299: 设计器子控件 MSComctlLib.ListView → SysListView32 子窗。
 // 没有这一条时 `.ctl` 设计面上的 ListView 恒 NULL（表格整块空白、ColumnHeaders/ListItems
 // 全落在空句柄上），与 `vb6_ListView_Init` 同口径灌设计期属性。
@@ -409,6 +422,14 @@ void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int3
 // typeName 非已登记 UC 时返回 NULL (第三方 OCX 子控件走这条, 与不建等价)。
 void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
                                      int32_t left, int32_t top, int32_t width, int32_t height);
+// 账 (PD 冒烟 2026-12-08): 设计面上**容器子控件内再嵌**的工程 UC (孙辈)。
+// 父窗由调用方给 (容器槽), 不能再用 vb6_UserControl_hWnd; 数组版带 index。
+void* vb6_UC_CreateDesignUserControlIn(const char* typeName, const char* ctrlName,
+                                       int32_t left, int32_t top, int32_t width, int32_t height,
+                                       void* parentHwnd);
+void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrlName,
+                                          int32_t left, int32_t top, int32_t width, int32_t height,
+                                          void* parentHwnd, int32_t index);
 // ---- czUI fix: 轻量 PropertyBag (IDispatch) ----
 // 供生成的 UserControl_ReadProperties 在运行期以 VB6 语义读取设计期持久化属性,
 // 使 .ctl 内部"读取后同步"逻辑 (如 toggle 的 m_AnimPos 与 Checked 同步) 得以执行。
@@ -480,6 +501,13 @@ void* vb6_UC_ControlsItem(void* coll, int32_t index);
 // 声明, 返回值按 int 截断, x64 下集合指针高 32 位丢失 → 0xC0000005。
 // formHwnd 留 0, 由 vb6_uc_controlsForm() 回落到"当前" UC 实例宿主窗口。
 void* vb6_UC_Controls(void);
+// 账 #305 第373刀: `SomeUC.ContainedControls` 的**接收者绑定**版本 —— self 是 UC 实例指针
+// (或宿主 HWND)。.ctl 里的 `UserControl.ContainedControls` 由 cgen 发成
+// `vb6_UC_ContainedControls((void*)me)`: 归属窗口按接收者求, 不再回落 vb6_ucCurrent
+// (跨对象取集合时后者是**调用方**的实例, 拿错窗口 ⇒ 枚举到别人的子控件)。
+// 与 vb6_UC_Controls 一样必须在此声明 —— 生成代码经 vb6forms.h 伞头看到它; 缺声明会走
+// C4013 隐式声明, 返回值按 int 截断, x64 下集合指针高 32 位丢失 → 0xC0000005。
+void* vb6_UC_ContainedControls(void* self);
 void* vb6_UC_ControlsEnumInit(void* coll);
 int32_t vb6_UC_ControlsEnumNext(void* enumPtr, void* outVariant);
 // 账 #305 第二百六十四刀: 同上一条的病, 在 ParentControls 这一枚上复发过一次 —— 它的声明

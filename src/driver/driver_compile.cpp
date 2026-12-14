@@ -369,6 +369,21 @@ CompileResult Driver::compile(const CompileOptions& options) {
                               << ")" << std::endl;
                 }
             }
+            // 第414格: Type=OleExe —— 产物是 EXE, 但对外是 COM 本地服务器。
+            // 需要与 DLL 同样的两样东西: 类型库 (跨进程 marshal 靠它) 与 ProgID 前缀
+            // (类型库/CoClass 的确定性命名种子)。isDll 保持 false, 产物仍是 .exe。
+            if (project.projectType == VbpProjectType::ActiveXExe) {
+                effectiveOpts.isActiveXExe = true;
+                if (effectiveOpts.dllProgId.empty()) {
+                    effectiveOpts.dllProgId = project.projectName.empty() ? "VB6EXE" : project.projectName;
+                }
+                if (effectiveOpts.libidStr.empty() && !project.libidStr.empty()) {
+                    effectiveOpts.libidStr = project.libidStr;
+                }
+                if (effectiveOpts.verbose) {
+                    std::cout << "C3: 检测到ActiveX EXE工程 (Type=OleExe)" << std::endl;
+                }
+            }
             // ProgID前缀: 优先CLI指定, 否则用工程名
             if (effectiveOpts.isDll && effectiveOpts.dllProgId.empty()) {
                 effectiveOpts.dllProgId = project.projectName.empty() ? "VB6DLL" : project.projectName;

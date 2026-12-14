@@ -39,7 +39,10 @@ $bad = @()
 # ---- R1: 裸元素走取址, 且必须排在「槽元素读」那条**之前** (否则先被装箱吃掉) ----
 $r1 = 'const std::string addrElem611 = byRefElementAddressExpr(argVal, "vb6_VARIANT"); if (!addrElem611.empty()) { argVal = addrElem611; }'
 $iR1 = $emit.IndexOf($r1)
-$r2 = 'if (isVariantSlotElemRead(argVal)) { argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]"; } else { argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(" + argVal + ")})"; }'
+# 第 408 格（CVar 出口）：这一臂的判据从 isVariantSlotElemRead 扩成 isVariantValueText
+# （槽元素读 **或** vb6_CVar(...) —— 两者都是整枚 vb6_VARIANT 值）。语义不变：
+# 仍是「复合字面量整枚交出去，不许 vb6_VariantToString 压成串」。
+$r2 = 'if (isVariantValueText(argVal)) { argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]"; } else { argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(" + argVal + ")})"; }'
 $iR2 = $emit.IndexOf($r2)
 if ($iR1 -lt 0) {
     $bad += "R1 裸元素取址那一问 (byRefElementAddressExpr + addrElem611) 不见了"

@@ -43,7 +43,7 @@
         // 不发射窗体窗口框架: UserControl/PropertyPage 对外是类, 其可见内容由
         // 代码绘制到 UserControl.hDC; 但 `Timer1.Interval = 100` /
         // `Picture1.ScaleWidth` 这类设计期子控件成员必须能解析.
-        emitDesignerControlDecls(*frmDesc, module.docKind);
+        emitDesignerControlDecls(*frmDesc, module.docKind, module);
     }
 
     // C3 bloat fix: emitFormFramework 期间攒下的 frx 字节数组**定义**, 在此处 (c_ 已回到

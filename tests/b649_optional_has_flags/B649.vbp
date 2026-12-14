@@ -1,0 +1,4 @@
+Type=Exe
+Form=XOptForm.frm
+Module=B649Use; B649Use.bas
+Startup="Sub Main"

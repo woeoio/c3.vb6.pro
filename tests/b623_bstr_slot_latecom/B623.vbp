@@ -1,0 +1,6 @@
+Type=Exe
+Name="B623App"
+Module=B623; B623.bas
+Class=B623Box; B623Box.cls
+Startup="Sub Main"
+ExeName32="B623.exe"

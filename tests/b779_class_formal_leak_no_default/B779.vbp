@@ -1,0 +1,7 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Class=X357; X357.cls
+Class=Holder357; Holder357.cls
+Module=Mod779; Mod779.bas
+Startup="Sub Main"
+Name="B779"

@@ -155,8 +155,15 @@
         if (lateBstrCom99_ && fixedLenTarget.empty() && !fixedTgtIsUdtField) {
             lateBstrCom99_ = false;
             const std::string sv99 = "_e" + std::to_string(stmtAbortSeq_++);
+            // 第395格: 链式晚绑定的方法实际答 BSTR（实测 ToolsBase64.Encode 答 "YWJj"）——
+            // 对象出口只交 IDispatch*，直接进 BSTR 落点就是空串。字符串目标改走字符串总口，
+            // 与 wrapToBSTR 里链式那一支同一读法。
+            std::string v395 = value;
+            if (const std::string obj395 = comCallObjectToVariant(v395); !obj395.empty()) {
+                v395 = "vb6_CStrStrict(vb6_VariantFromComResult(" + obj395 + "))";
+            }
             c_.emitLine("const int32_t " + sv99 + " = vb6_ErrSerial();");
-            c_.emitLine("vb6_BSTR_AssignMoveIfOk(&" + target + ", " + value + ", " + sv99 + ");");
+            c_.emitLine("vb6_BSTR_AssignMoveIfOk(&" + target + ", " + v395 + ", " + sv99 + ");");
         } else {
             lateBstrCom99_ = false;
             emitBstrSlotStore(target, node.value.get(), value, fixedLenTarget, fixedTgtIsUdtField);
@@ -338,6 +345,14 @@
         // `dItem As Variant` 读进 String 变量 ⇒ 整只 vb6_VARIANT 交给 BSTR 形参)。
         // AST 那一半 (isDefinitelyVariantExpr) 本来就答得对, 只是没被问到 ——
         // node.value 就在手边, 不是「拿不到」 (旧注解那句 P1.3 判词不成立于本站)。
+        // 第394格: 晚绑定**对象**出口用在**标量/字符串目标**上 —— 它只交 IDispatch*，
+        // 方法实际答标量时恒 NULL。实测宿主 `b = vm.ToolsStr.IsEmptyEx("")`（VB6 声明
+        // As Boolean）落成 `int16_t b = <void*>` —— 指针截断成 0（答 False）。
+        // 目标不是对象档时先换主 VARIANT 出口，拆箱照下面的路走。
+        if (node.target && inferExprType(*node.target) != Vb6Type::Object) {
+            std::string v394 = comCallObjectToVariant(value);
+            if (!v394.empty()) value = v394;
+        }
         bool valueIsVariant = isVariantSlot(value, node.value.get());
         if (!valueIsVariant && node.value && node.value->kind == ASTNodeKind::IdentifierExpr) {
             auto& id = static_cast<IdentifierExpr&>(*node.value);
@@ -653,6 +668,76 @@
             // 检查目标类型
             std::string convertedValue = value;
             bool udtFieldIsArray114 = false;
+            // 第379格 (VBMAN ActiveX DLL): **双重解包**。右侧已经是具体 C 档时，
+            // 再套一层 `vb6_VariantToX(...)` 就编不过 —— 实测三形（VBMAN 共 18 条）:
+            //   vb6_VariantToByteArray(vb6_ComCallByteArray(...))   SafeArray1D* → VARIANT
+            //   vb6_VariantToLong(vb6_ComCallInt(...))              int32_t → VARIANT
+            //   vb6_VariantToSafeArray1D(vb6_cByteBuffer_ToArray(...))
+            // 载体那一问只问既有主人 isSafeArrayCarrier（不另开清单）。
+            auto stripDoubleUnwrap378 = [&](const std::string& cv) -> std::string {
+                auto innerOf = [](const char* fn, const std::string& s, std::string& out) -> bool {
+                    std::string pre = std::string(fn) + "(";
+                    if (s.size() <= pre.size() || s.rfind(pre, 0) != 0) return false;
+                    if (s.back() != ')') return false;
+                    out = s.substr(pre.size(), s.size() - pre.size() - 1);
+                    return true;
+                };
+                auto hasPrefix = [](const std::string& s, std::initializer_list<const char*> ps) -> bool {
+                    for (const char* p : ps) if (s.rfind(p, 0) == 0) return true;
+                    return false;
+                };
+                std::string in;
+                if (innerOf("vb6_VariantToByteArray", cv, in)
+                    || innerOf("vb6_VariantToSafeArray1D", cv, in)) {
+                    // 第384格 (VBMAN ActiveX DLL): 右侧是**工程内方法/属性且声明返回数组**
+                    // （`As Byte()`）时，已发出的 C 就是 vb6_SafeArray1D* ——
+                    // isSafeArrayCarrier 那张表只认 RTL 出口，认不出工程方法的 C 名，
+                    // 于是又被套一层解包 ⇒ C2440（cWebSocketClient.c:726 /
+                    // cWebSocketServerClient.c:165 实测）。判据问**声明**：类符号的
+                    // memberReturnTypes 尾名带 "()"，或 memberArrayReturnNames 里有这个名字
+                    // （ArrayTypeRef 返回单独记名，见 semantic_analyzer）。
+                    auto valueDeclaredArray384 = [&](const ASTNode* e384) -> bool {
+                        if (!e384 || e384->kind != ASTNodeKind::MemberAccessExpr) return false;
+                        auto& ma384 = static_cast<const MemberAccessExpr&>(*e384);
+                        const std::string cls384 = inferClassTypeOfExpr(*ma384.object);
+                        if (cls384.empty()) return false;
+                        const std::string clsLower384 = Symbol::toLower(cls384);
+                        const std::string memLower384 = Symbol::toLower(ma384.memberName);
+                        const Symbol* cs384 = nullptr;
+                        const Symbol* csCom384 = nullptr;
+                        for (const auto& [ck384, csym384] : symTab_.moduleScope()->symbols()) {
+                            if (!csym384) continue;
+                            if (csym384->kind != SymbolKind::Class
+                                && csym384->kind != SymbolKind::ComClass) continue;
+                            // 第384格: 同一个名字可能同时有**工程类**与**类型库 ComClass** 两份
+                            // 符号。成员表在工程类那份上 —— 先记 Class 版，ComClass 只做兜底。
+                            const bool match384 = csym384->isExternal
+                                ? (Symbol::toLower(csym384->sourceModule) == clsLower384)
+                                : (Symbol::toLower(csym384->name) == clsLower384);
+                            if (!match384) continue;
+                            if (csym384->kind == SymbolKind::Class) { cs384 = csym384.get(); break; }
+                            if (!csCom384) csCom384 = csym384.get();
+                        }
+                        if (!cs384) cs384 = csCom384;
+                        if (!cs384) return false;
+                        if (cs384->P().memberArrayReturnNames.count(memLower384)) return true;
+                        auto it384 = cs384->P().memberReturnTypes.find(memLower384);
+                        if (it384 == cs384->P().memberReturnTypes.end()) return false;
+                        const std::string& r384 = it384->second;
+                        return r384.size() > 2 && r384.compare(r384.size() - 2, 2, "()") == 0;
+                    };
+                    return (isSafeArrayCarrier(in) || valueDeclaredArray384(node.value.get()))
+                               ? in : cv;
+                }
+                if (innerOf("vb6_VariantToLong", cv, in)) {
+                    return hasPrefix(in, {"vb6_ComCallInt(", "vb6_ComGetIntProp(",
+                                        "vb6_ChkLong(", "vb6_ComCallBool("}) ? in : cv;
+                }
+                if (innerOf("vb6_VariantToDouble", cv, in)) {
+                    return hasPrefix(in, {"vb6_ComCallDouble("}) ? in : cv;
+                }
+                return cv;
+            };
             if (target.find("VB6_SA_AT(BSTR,") != std::string::npos
                 || target.find("VB6_SA_ND_AT2(BSTR,") != std::string::npos) {
                 convertedValue = "vb6_CStrStrict(" + value + ")";
@@ -824,6 +909,8 @@
                 }
                 }
             }
+            // 第379格: 整体数组深拷贝之前先剥掉「右侧已是具体档」的多余解包。
+            convertedValue = stripDoubleUnwrap378(convertedValue);
             // Fix 170: 整体数组目标 (`A() = expr`) 右侧若非新建载体则深拷贝, 不制造别名
             if (tgtIsWholeArray170)
                 convertedValue = wrapWholeArrayAssign(target, convertedValue, node.target.get());

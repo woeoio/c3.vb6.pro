@@ -402,14 +402,48 @@
                 //   这条"模块名.函数名"的路当时漏了 —— 于是 `PDImages.GetActiveImage`
                 //   作为接收者时, 外层 `.GetNumOfLayers` 拿到的是函数名而非对象
                 //   (实测 PhotoDemon C2039 一族)。callee 上下文由外层 IndexOrCallExpr/
-                //   CallStmt 补括注与实参, 这里不重复。只补**形参表为空**的
-                //   Function/PropertyGet: 带参的裸引用在 VB6 里不合法, 可选参函数另有
-                //   补默认值的通路, 不在此处冒 C2198 的风险。
+                //   CallStmt 补括注与实参, 这里不重复。
+                //
+                // 账 (PD 冒烟 2026-12-08, run 47982636404): 旧实现只对**形参表为空**的
+                //   Function/PropertyGet 补 `()`; 带 Optional 形参的（如
+                //   `UserPrefs.GetThemePath(Optional ByVal ... = False)`）既不补 `()` 也不补
+                //   默认值 ⇒ 值上下文拿到的是 `vb6_UserPrefs_GetThemePath` **函数指针**当
+                //   BSTR 用，实测返回空串。PhotoDemon 的
+                //   `fullThemePath = UserPrefs.GetThemePath & themeFilename` 因此得到空路径
+                //   ⇒ 初始主题文件定位失败、整个主题引擎空转（pdThemeColors 随后整片取色
+                //   失败）。这里按与类成员裸引用同口径补齐形参：Optional 追加 `_has_=0`，
+                //   未给默认值的形参用 0/空串（与 Fix 089h/090am 一致）。
                 if (!asCallCallee_ && !std::getenv("C3_NO_BAREFN")
                     && (memSym->kind == SymbolKind::Function
-                        || memSym->kind == SymbolKind::PropertyGet)
-                    && memSym->P().params.empty()) {
-                    funcName += "()";
+                        || memSym->kind == SymbolKind::PropertyGet)) {
+                    const auto& psG3 = memSym->P().params;
+                    if (psG3.empty()) {
+                        funcName += "()";
+                    } else {
+                        std::string argListG3;
+                        for (const auto& p : psG3) {
+                            if (!argListG3.empty()) argListG3 += ", ";
+                            std::string defValG3;
+                            if (p.hasDefaultValue && !p.defaultValueExpr.empty())
+                                defValG3 = p.defaultValueExpr;
+                            else
+                                defValG3 = defaultValueForParam(p);
+                            if (p.isByVal) {
+                                argListG3 += defValG3;
+                            } else {
+                                std::string cTypeG3 = mapType(p.type);
+                                if (p.type == Vb6Type::Variant || p.type == Vb6Type::Empty
+                                    || p.type == Vb6Type::Null || p.type == Vb6Type::Object)
+                                    argListG3 += "&(" + cTypeG3 + "){0}";
+                                else
+                                    argListG3 += "&(" + cTypeG3 + "){" + defValG3 + "}";
+                            }
+                        }
+                        for (const auto& p : psG3) {
+                            if (p.isOptional && !p.isParamArray) argListG3 += ", 0";
+                        }
+                        funcName += "(" + argListG3 + ")";
+                    }
                 }
                 lastExpr_ = funcName;  // 仅输出函数名, 参数由IndexOrCallExpr添加
                 return;

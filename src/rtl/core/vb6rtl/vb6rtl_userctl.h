@@ -76,6 +76,12 @@ extern int16_t vb6_UserControl_Enabled;
 extern int32_t vb6_UserControl_MousePointer;
 extern void*   vb6_UserControl_MouseIcon;
 extern int32_t vb6_UserControl_OLEDropMode;
+// 账 #305 第380刀: UserControl.Name (仿 Fix 255 BackStyle)。宿主伪成员表补了 name 行
+// (Vb6Type::String -> BSTR, 拼写归一 + 类型权威); 无容器运行期读空即可满足编译 (与
+// BackColor/BackStyle 同档, 真实值来自容器实例名)。此前 demo CheckBoxCombo.ctl 的
+// `MsgBox ..., UserControl.Name` 走 hostPseudo 兜底拼 vb6_UserControl_Name 而 RTL 无此
+// 全局 => C2065 x2 (836/915)。
+extern BSTR vb6_UserControl_Name;
 // Fix 154-B: UserControl 其余宿主属性 (VBFlexGrid.ctl 设计期/宿主状态成员).
 // 生成代码经 M22 host-pseudo-object 路径发射为 `vb6_UserControl_<Prop>`;
 // 无容器运行期读空/写 no-op 即可满足编译 (Standard EXE 里 UserControl 由宿主

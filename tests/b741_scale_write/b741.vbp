@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB741; ModB741.bas
+Module=Form1; Form1.frm
+Startup="Sub Main"
+Name="B741"
+ExeName32="B741.exe"

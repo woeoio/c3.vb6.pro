@@ -243,6 +243,30 @@
     // 处理器三处同问 src/common/event_param_abi.hpp 那一位主人）
     bool prepareEventHandlerProc(Module& mod, const std::string& loweredName,
                                  const std::vector<char>& evtByAddr);
+    // 链接期收口 C: 事件处理器在**本模块**里的声明拼写 —— thunk / 包装器的调用目标只能用它
+    // (VB6 名字不区分大小写, 定义按声明拼写发)。找不到返回空串。
+    std::string handlerDeclaredName(Module& mod, const std::string& handlerName) const;
+    // 账 b722 (第二十一刀): 「一枚工程内 UC 的 Public Event 声明」只许一处解析。
+    // 这份解析原先长在 cgen_form_prelude.inc 的**窗体车道**里 (账 #222 缺 Variant/Integer 档、
+    // #259 数组形参的右括号、#305-256 按地址位, 三条教训都刻在那段注释上)。`.ctl` 容器车道
+    // 要的是同一份答案 —— 抄第二遍正是这张表历次漏档的来历, 故收成一条。
+    // 形参 C 类型问 mapTypeRef、按不按地址问 eventParamByAddress, 与 emitEventSink 的 typedef、
+    // thunk、容器侧处理器原型三处同源。
+    struct UcEventSpec {
+        std::string name;                  // 事件名 (原始拼写)
+        std::string lowName;               // 小写
+        std::vector<std::string> ptypes;   // 每一位形参的 C 类型
+        std::vector<char> pbyaddr;         // 每一位形参按不按地址递
+    };
+    std::vector<UcEventSpec> parseUcPublicEvents(const FrmFile* ucSpec);
+    // 事件 thunk 的唯一发射口: 形参表与实参串都在这里拼 (账 #305 256 的星号由主人挂)。
+    //   callee   = 目标处理器的全名 (拼写问 handlerDeclaredName)
+    //   leadArg  = 调用目标的首实参: 窗体车道空串 (窗体是单例, 处理器无 me);
+    //              .ctl 容器车道交**父实例** `(vb6_cls_<父>*)handler`
+    //   withIndex/index = 控件数组元素号那一枚形参 (账 #222)
+    void emitUcEventThunk(const std::string& thunkName, const UcEventSpec& ev,
+                          const std::string& callee, const std::string& leadArg,
+                          bool withIndex, int index);
     std::string makeProcSignature(FunctionDecl& node);
 
     // ai/vb-asm-extension-spec: 过程体 = 单个 Asm 块时降级为独立 MASM 过程 (v1: x64/ml64)。
@@ -571,6 +595,9 @@
                                     const std::string& note = "载体销毁前逐枚交回");
     std::vector<const IfaceView*> ivImplementedIfaces(Module& module);
     Decl* ivFindImplMember(Module& module, const IfaceView& v, const IfaceSlotView& slot);
+    // §56.69: 窗体模块 Implements 的**静态薄接口单例** (窗体没有实例结构体,
+    // `Me` 的默认发码是窗体 HWND —— 不能当接口指针用)。
+    void emitFormIfaceImplTables(Module& module);
     // tB 委托式实现 (ai/022 B10): 本类把接口 v 整份转交给哪个持有字段 (无则 nullptr)
     const ViaView* ivViaFor(const Module& module, const IfaceView& v);
     std::string ivSlotRetType(const Decl* sig);
@@ -760,6 +787,14 @@
                                    const std::string& memberLower,
                                    int* outArgc = nullptr) const;
 
+    // 第十五刀 (b716): 窗体**自身**的内建方法名表 (Show / Hide / Refresh / SetFocus /
+    // Move / ZOrder)。与上面几张表同一族, 但只答「是不是方法」这一问 —— 这几枚的出口
+    // 不在发码侧拼函数名, 而是交宿主模型的调用链 (uc_hostmodel_call.inc) 按名应答,
+    // 所以表里不需要 RTL 函数名与实参个数。用途见 cgen_expr_call_com_bind.inc 那道
+    // 「取属性 + 默认成员下标」闸门: 方法不许走那一档。
+    bool formBuiltinIsMethod(FrmControlType ctrlType,
+                             const std::string& memberLower) const;
+
     // 账 #278 §B72 第十三刀: Winsock 那一族八枚成员的名字 + 各自的实参个数（一条答案）。
     // 与上面几张表同一套规矩: 表交名字与个数，实参由码头拼。
     std::string controlWinsockMethod(const std::string& memberLower,
@@ -794,6 +829,11 @@
     // **可寻址**的左值 (外层再取地址), 不是成员调用结果; expr/ 里不再手拼 vb6_UC_InstanceOf。
     std::string ucInstanceThisPtrExpr(const std::string& clsPtr, const std::string& recvExpr);
     bool controlNeedsSubclass(const FrmControl& ctrl) const;
+    // 账 #305 第394刀: VB6 Graphical 风格的 OptionButton/CheckBox (Style=1)。原生
+    // BS_AUTORADIOBUTTON/BS_AUTOCHECKBOX 的 push 态主题画成灰钮, 从不读设计器 BackColor
+    // (CheckBoxCombo demo 的 optBackColor/optForeColor 色块全灰 = 症状③)。判据一处收口,
+    // 供 controlNeedsSubclass + 子过程发码 + 两条创建路共用; 非虚, 不改 CCodeGen 数据布局。
+    bool isGraphicalButtonCtrl(const FrmControl& ctrl) const;
 
     // C29-SL-o（账 #83 的 Slider 半边）: Slider 的**设计期值面**下发。
     // 这段原本内联在 cgen_form_ctrl_style_apply.inc（只有顶层控件走得到），容器
@@ -939,6 +979,14 @@
     // isArrOut: 若不为 nullptr, 用于返回是否为 Variant() 数组类型.
     bool isDefinitelyVariantExpr(Expr& expr, bool* isArrOut = nullptr) const;
 
+    // 账 #305 第381刀: 索引式控件属性访问器 (vb6_Get/SetSelected、Get/SetListItem、Get/SetItemData、
+    // RemoveItem、AddItem 插入位) 的 index/位置形参在 RTL 是 int，但 VB6 调用侧常传 `As Variant`
+    // 索引 (如 UserControl.RemoveItem(ByVal Index_or_Item As Variant) 体内 .Selected(Index_or_Item))。
+    // 直接把 vb6_VARIANT 递进 int 形参 → C2440。此处统一发码：判定"确为 Variant 标量"
+    // (isDefinitelyVariantExpr 读声明那几张表, 不走 inferExprType 的未知回退假阳) 才包 vb6_VariantToLong;
+    // 真 int/字面量索引原样交出 → 既有夹具发码逐字节不变 (零回归)。emitExpr 副作用照旧在此发生。
+    std::string ctrlIndexIntArg(Expr& idxNode);
+
     // 账 #238: 「这个操作数能不能当 vb6_VARIANT* 取址」只有一处判据。vb6_VarCmp*(&A,&B)
     // 那四个取址点以前只看名字形状 (裸标识符就 & 取址), 于是 `Dim d As Double` 的地址被当
     // vb6_VARIANT* 递进 RTL —— 按 VARIANT 的布局读一个 8 字节标量: 答案错, 且越界读。
@@ -958,6 +1006,11 @@
     //   按位置 0 的严格前缀认, 不剥外层括号 —— 剥了就分不清「一整发裸调用」和「(裸调用 & 裸调用)」
     //   那种已经折过的式子, 后者交进真值出口会把整只式子当槽读。
     bool cExprIsBareComResult(const std::string& cExpr) const;
+// 第394格: 对象出口 `vb6_ComCallObject(...)` 只交 IDispatch* —— 方法实际答标量时
+// (实测 cToolsStr.IsEmptyEx 答 VT_BOOL) 它恒交 NULL。用在**标量上下文**时换主 VARIANT
+// 出口：两者形参完全同形 (disp, name, args, argc)，只换函数名，尾巴逐字不动。
+// 换不了（不是这个前缀）返回空串。
+std::string comCallObjectToVariant(const std::string& cExpr) const;
 
     // 账 #305 第二百四十四刀: 「把这条 C 表达式折成 VB6 的真值测试」的唯一主人 —— 条件那一族
     //   七站 (If / ElseIf / Do While / Do Until / Loop While / Loop Until / While Wend) 都问它。
@@ -1044,7 +1097,8 @@
     // InStr(h.PV, …) 把整只 vb6_VARIANT 递给 BSTR 形参 = C2440, 两台都没 exe。
     std::string classFieldReadExpr(const std::string& objC, const std::string& clsName,
                                    const std::string& memberName, bool isVoidPtr,
-                                   const std::string& markerLabel) const;
+                                   const std::string& markerLabel,
+                                   bool lazyAsNew = false) const;
 
     // 账 #305 §B174 (第六十五刀): 「数值实参交进 VB 的字符串形参 ⇒ 按 VB6 的隐式 CStr 折」这一条
     // 规则的三个问句, 各一处答案, 站点只有一位 (Fix 175, cgen_expr_call_arg_emit.inc):
@@ -1167,6 +1221,8 @@
     //   不带括号的 "vb6_VariantArrayGet" (两处)。本刀新增多维那枚名之后, 带括号那四处
     //   对 ND 一律答 false: VarPtr 那一路退成 C2440, Set 那一路退成整条赋值被丢掉 (静默)。
     bool isVariantSlotElemRead(const std::string& text) const;
+    // 「这段 C 表达式已是一整枚 vb6_VARIANT 值」—— 只给装箱站用（含 CVar 宏出口）
+    bool isVariantValueText(const std::string& text) const;
     //   取址改写 (As Any ByRef 实参 / VarPtr(...)) —— 读、取址、写三枚名的参数形态同形
     //   (槽 [, 秩数] , 下标...), 所以改写只是换函数名。空串 = 这串文本不是槽元素读。
     std::string variantSlotElemAddrRead(const std::string& text) const;
@@ -1422,6 +1478,15 @@
         }
     };
     CtrlDefaultProp ctrlDefaultPropOf(const std::string& lower) const;
+    // 账 §56.59: 从一枚**控件描述**（可以是别的窗体的控件）问默认成员 —— 与
+    // ctrlDefaultPropOf 共用同一段判定/读数表，只是接收者不是本模块的裸控件名。
+    CtrlDefaultProp ctrlDefaultPropForSpec(FrmControlType ctrlType,
+                                           const std::string& ctrlTypeName) const;
+    // 跨窗体 / Me 窗体控件数组元素 → 默认成员。folds=false = 不是控件数组或无可折成员。
+    CtrlDefaultProp ctrlArrayElemDefaultProp(const std::string& formName,
+                                             const std::string& ctrlName) const;
+    // 把 `Form` / `Me` / `As <窗体>` 变量解析成窗体名；空 = 不是窗体引用。
+    std::string formNameOfRefExpr(const Expr& e) const;
 
     // 账 §42 续（F1 控件数组元素）: UC 默认成员的**读数表达式** —— 接收者由调用方给
     // （裸名 = 句柄，控件数组元素 = vb6_CtrlArr_GetAt(...)）；折不折、属性名、收口前缀
@@ -1452,14 +1517,14 @@
     // Scripting.Dictionary), ProgID 仍解析到引用库的实现 → 拿到的对象缺少工程类
     // 自有成员 → DISP_E_MEMBERNOTFOUND. 此时改为直接创建工程类实例, 再经
     // vb6_ComPackVB6InstanceRaw 包装成真 IDispatch (与 ExeComBridge 03 同一通路).
-    std::string comNewExprFor(const Symbol* comSym);
+    std::string comNewExprFor(const Symbol* comSym) const;
 
     // C30-9: `As New <COM 类>` 的建对象表达式（优先级：工程类实现 > coclass CLSID > ProgID）。
     // 为什么要中间那一档：实测本机 32 位视图里 `ADODB.Connection(.6.0)` / `ADODB.Recordset`
     // 的 **ProgID 压根没注册**，只有 CLSID 与 msado15.dll；VB6 因为拿 typelib 的 CLSID
     // 直接 CoCreateInstance 所以能登，我方按 ProgID 查 ⇒ CLSIDFromProgID 失败
     // ⇒ 未处理错误 #340（探针 loginprobe 实测 rc=340）⇒ conn 恒 NULL。
-    std::string comNewObjectExpr(const Symbol* comSym);
+    std::string comNewObjectExpr(const Symbol* comSym) const;
 
     // P25: 解析COM标记为类型化属性取值, 用于COM调用参数打包
     // 当isComMarker_为true时调用, 根据packFnHint选择ComGetObjectProp/GetIntProp/GetStringProp等
@@ -1854,6 +1919,12 @@
     // 用于链式调用 db.Sql(s).Exec(...) 中 .Exec 的对象表达式 (db.Sql(s)) 类型推断
     std::string inferClassTypeOfExpr(const ASTNode& expr) const;
 
+    // §56.71: UDT 动态数组成员 (元素是工程类) 的下标访问 —— `.items(0)` 在 VB6 里
+    // 就是元素类实例。宿主 UDT 从 With 栈顶 (UDT 档) 或成员链推；不是这种形状答空。
+    // 不认这条时接收者会落 vb6_ComCall 晚绑定，Friend 成员 (不在 IDispatch 分派表)
+    // 直接 438 —— PhotoDemon pdSpriteSheet.cls:238 实测。
+    std::string inferUdtDynArrayElemClass(const ASTNode& callee) const;
+
     // G3: `Mod.Fn` 形态里, Fn 是否为**模块限定、形参表为空**的 Function/PropertyGet。
     // 命中返回该符号 (moduleScope 所有, 生命周期稳定), 否则 nullptr。
     // 只有这一形才可以在值上下文补 `()` —— 带参裸引用在 VB6 里不合法, 可选参另有补默认值通路。
@@ -2048,8 +2119,12 @@
     // (PhotoDemon Evaluator.c 474/494/514、pdSpinner.c 919、
     // TextSupport.c 357/370/386/398、toolpanel_TextBasic.c 1811)。
     // 只认 methodReturnTypes 里**明写 variant** 的那一档, 不做别的推断。
+    // knownOut (可选): 该成员**在 memberReturnTypes 里有没有登记**（不管 variant 与否）。
+    // 调用点用它区分「答非 Variant 是因为确知返回标量/类」与「答非 Variant 只是没查到」——
+    // 前者可据此定案不再下坠兜底 (ComCtlsDemo OLEDraggedItem 同名跨类碰撞), 后者必须继续兜底。
     bool classMemberMethodReturnsVariant(const std::string& className,
-                                         const std::string& memberName) const;
+                                         const std::string& memberName,
+                                         bool* knownOut = nullptr) const;
 
     // 给定类名与成员名, 在当前模块作用域符号表中查找属于该类的 Function/PropertyGet 符号,
     // 若其返回类型为 Object 且记录了 variableTypeName (Fix 015), 返回经 canonicalClassName
@@ -2141,7 +2216,9 @@
     // P6.4+: class-module default instance singleton
     void emitClassDefaultInstance(Module& module);
     // Fix 110: emit symbol support for .ctl/.pag designer sub-controls
-    void emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind);
+    // 账 b722: 多收一枚 Module& —— 容器车道的事件接线要问 prepareEventHandlerProc /
+    // handlerDeclaredName (两位都按**本模块**的声明找, 不吃全局 lookup)。
+    void emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind, Module& module);
     // Fix 110: recursively emit designer control handle/array/COM declarations
     void emitControlHandleDecls(const FrmFormDesc& frmDesc);
     // Fix 107: lookup type-category symbol (Class/UDT/Enum/COM), ignoring proc/var
@@ -2162,6 +2239,10 @@
     //   cExprIsVariant       表达式已经是槽
     bool isArrayCarrierArgName(const std::string& lowerName,
                                const std::string& cExpr) const;
+    // 账 #305 §B161 (PD 冒烟刀): 实参文本是**本类字段数组** `me-><字段>` 且声明档是动态
+    // 数组时答 true 并带出元素档。类字段不进 knownArrays_ (结构体字段那一腿直接发 h_,
+    // 不走 visit(VariableDecl) 的注册)，故这里问 resolveMemberArrayDecl (与分配/访问同一枚出口)。
+    bool classFieldArrayArgElem(const std::string& cExpr, Vb6Type* elemOut) const;
     // 账 #305 §B164 (第二百五十三刀): ByRef 形参 ← 「形参那一档的确切数组元素」时直递那一格的地址
     // (写成 (&(元素)) 而非复合字面量副本)。答不出 = 空串 = 调用方保持原样。两位消费者 (位置实参站 /
     // 命名实参站) 问同一位主人, 判据 = 宏名 + 元素档逐字等于 mapType(形参档) + 整枚文本就是那个宏。

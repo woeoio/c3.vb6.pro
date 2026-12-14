@@ -177,3 +177,10 @@
         }
     }
 
+    // === §56.69 窗体模块 Implements: 静态薄接口单例 ===
+    // 窗体不是类实例 (无 me/__iv_), 但 `Me` 可以作 `As I` 实参; 单例让回调拿到真正的
+    // 接口指针 (vtable 槽转调窗体自己的 <I>_<Slot> 静态实现)。必须发在**过程体之前**
+    // —— 过程体里的 `Me` 引用 `&vb6_ivref_<I>_for_<Form>`, 这里顺带补实现函数的前置声明。
+    if (isFormModule_ && !module.implements.empty())
+        emitFormIfaceImplTables(module);
+

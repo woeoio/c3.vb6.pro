@@ -1,0 +1,6 @@
+Type=Exe
+Name="B696"
+UserControl=B696Uc.ctl
+Form=B696Form.frm
+Module=Mod696; Mod696.bas
+Startup="Sub Main"

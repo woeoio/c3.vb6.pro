@@ -285,6 +285,15 @@ std::string CCodeGen::hoistComRecvTemp(const std::string& objExpr) {
 }
 
 std::string CCodeGen::variantReceiverToObject(const std::string& objExpr) const {
+    // 第382格 (VBMAN ActiveX DLL): 接收者文本本身就是一枚 **VARIANT 值** ——
+    // `vb6_VariantFromComResult(vb6_ComGetProp(...))` 这一族链式读（`Dic(k).Item("Entry").Item(v)`
+    // 的外层）。下面那套判据只认**槽**（裸名 / me->x / (*x)），算好的值到这里原样返回，
+    // 于是 `vb6_ComCall(<整只 VARIANT>, ...)` → C2172「实参不是指针」(VBMAN 实测 10 条)。
+    // 值已经算好，只差取对象那一层；口径仍是唯一出口 vb6_VariantToObjectVal。
+    if (objExpr.rfind("vb6_VariantFromComResult(", 0) == 0
+        || objExpr.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+        return "vb6_VariantToObjectVal(" + objExpr + ")";
+    }
     // 只认「裸名字」与它的两种 deref 形态 (`(*x)` = ByRef 形参读值, `me->x` = 类成员)。
     // 其余都是已经算好的对象表达式 (vb6_ComCallObject(...) 那一族), 那里没有槽要解。
     std::string name = objExpr;
@@ -768,6 +777,25 @@ std::string CCodeGen::hostPseudoRtlSymbol(const std::string& pseudoObj,
     std::string objSym;
     if (!hostPseudoObjectSymbol(pseudoObj, objSym)) return std::string();
     const HostPseudoRow* r = hostPseudoFind(pseudoObj, memberName);
+    /* 账 #305 第373刀: `UserControl.ContainedControls` 是**实例绑定**的集合 —— 它答的是
+       "这一枚 UC 里装了哪些子控件", 而表里那一行的旧答复 (进程级单例) formHwnd 恒 0,
+       真正取子控件时由 vb6_uc_controlsForm 回落到 vb6_ucCurrent。
+
+       病: 四份 .ctl 的 `Property Get ContainedControls` 体都是
+       `Set ContainedControls = UserControl.ContainedControls`; 另一对象 (CbrBand, 普通 .cls)
+       调 `ShadowCoolBar.ContainedControls` 时 vb6_ucCurrent 是**调用方**的实例 ⇒ 集合按
+       别人的宿主窗口收集 ⇒ CbrBand.Child 按名找不到 Command4/CheckBoxW1 (ComCtlsDemo 两个
+       band 的子控件不显示)。探针与机制见 ai/probes/c2197_propset/README.md 第373刀。
+
+       所以这一格不走 `vb6_<对象>_<成员>` 那条契约, 而是把**接收者**递进 RTL:
+       RTL 侧 vb6_UC_ContainedControls(void* self) 从 self 派生归属窗口 (uc_controls.c),
+       self 给不出窗口时才回落 vb6_ucCurrent (与改前一字不差的老口径)。
+       `me` 的可得性: 本符号只在 .ctl/.pag 的实例方法体内被引用 —— 与同一份产物开头
+       vb6_UserControl_ScaleWidth 那批 `#define ... ((void*)me)` 同一个前提。 */
+    if (r && hostPseudoLower(r->obj) == "usercontrol"
+        && hostPseudoLower(r->name) == "containedcontrols") {
+        return "vb6_UC_ContainedControls((void*)me)";
+    }
     return "vb6_" + objSym + "_" + cIdent(r ? r->rtl : memberName);
 }
 
@@ -1062,6 +1090,27 @@ std::string CCodeGen::comPackExpr(Expr& expr) {
                 if (vt339 == "double" || vt339 == "single" || vt339 == "currency") return "vb6_ComPackDouble";
                 if (vt339 == "string") return "vb6_ComPackBSTR";
             }
+
+        // 第十九刀 (b720): **窗体默认实例当晚绑定实参** —— 必须按对象打包。
+        // 发码站 (cgen_expr_ident_symbol.inc:59) 对窗体名交出的是
+        // `vb6_form_hwnd_<F>()`, 一枚**裸 HWND** (void*)。而 inferExprType 对窗体名
+        // 答 Variant (符号表里它是 Module 不是 Variable, 也不在任何 known*Vars_ 里)
+        // ⇒ 这里选 vb6_ComPackValue ⇒ 宏转 vb6_VariantFromValue 的 _Generic 落
+        // default = vb6_VariantObject ⇒ vt=VT_DISPATCH、pdispVal=裸 HWND,
+        // **不包宿主包装器**。接收者是宿主对象时 ComCallRcv 走宿主分岔, 收尾
+        // ComDropPackedHostArgs 只认 Vb6HostWrap (vb6_UC_IsHostWrap), 认不得裸 HWND
+        // ⇒ 落 ComDropPackedOne 的 VariantClear ⇒ OLEAUT32 拿 HWND 当 vtable
+        // 解引用 = 0xC0000005。
+        // 实测 PhotoDemon Interface.bas:1246 `dialogForm.Show dialogModality, FormMain`
+        // (probe 冒烟 48178934968: arg1 vt=9 ptr=000400B6 isHostWrap=0 isHostObj=1,
+        //  av read target=0x400b6 与 FormMain.hWnd 逐位相同; POST-Show 未打印)。
+        // 判据问**既有单一权威** knownFormModuleNames_ —— 与发码站、Unload/Load
+        // 实参守卫 (cgen_expr_call_arg_variant.inc:672) 同一张表, 不新造表;
+        // 守卫逐字镜像发码站 (含 lower != knownFormName_ 那一半)。
+        // 改交 vb6_ComPackObject: 它对宿主对象现造 Vb6HostWrap (真 IDispatch),
+        // 收尾认得 ⇒ 只 free 结构体, 与 ShowCustomPopup 的 parentForm 同形。
+        if (knownFormModuleNames_.count(lower) && lower != knownFormName_)
+            return "vb6_ComPackObject";
 
         // Fix 110v: knownVariantVars_ 先于 knownObjectVars_ 判定. `Dim Value As Variant`
         // 的局部变量在 For Each 语境下同时被登记进 knownObjectVars_ (旧代码把
@@ -1652,7 +1701,7 @@ bool CCodeGen::comVbTypeForPackFn(const std::string& packFn, Vb6Type& out) {
 // driver_crossmod.cpp Fix 177b 块. 返回空串 = 未被遮蔽, 调用方走原 vb6_NewObject.
 // 生成的 vb6_ComPack_<类>(vb6_cls_<类>_New()) 返回 void* (堆上 VARIANT*,
 // VT_DISPATCH), 与 vb6_NewObject 的返回表示一致, 下游晚绑定路径零改动.
-std::string CCodeGen::comNewExprFor(const Symbol* comSym) {
+std::string CCodeGen::comNewExprFor(const Symbol* comSym) const {
     if (!comSym) return "";
     // Fix <vbeclipse>-2: 本工程有同名类模块 ⇒ New 出来的必须是**原生**
     // vb6_cls_<工程类>_New(), 与 mapTypeRef 现在对该类型名返回的 vb6_cls_* 变量
@@ -1684,7 +1733,7 @@ std::string CCodeGen::comNewExprFor(const Symbol* comSym) {
 // `Font.hFont`/`Font.Clone` 是 IFont 的 vtable 成员 ⇒ 晚绑定 not found ⇒ K271/K276 八行判据
 // 全变 False，多出两条 [C3_LATEBIND_MISS]。类名取源码里那个（comSym->name），
 // 因为内建模型是**按名字**登记的一张表（vb6_NewVb6RuntimeClass）。
-std::string CCodeGen::comNewObjectExpr(const Symbol* comSym) {
+std::string CCodeGen::comNewObjectExpr(const Symbol* comSym) const {
     if (!comSym) return "";
     std::string projExpr = comNewExprFor(comSym);
     if (!projExpr.empty()) return projExpr;
@@ -1772,7 +1821,14 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
         const bool derefByRef5 = isByRef5 && expr == "(*" + id5.name + ")";
         if ((bareIdent5 && !isByRef5) || derefByRef5) {
             const std::string cls5 = inferClassTypeOfExpr(*argAst);
-            if (!cls5.empty() && classHasCoClassDesc(cls5))
+            // 账 b756: 借用打包只适用于**裸 vb6_cls_X* 型对象槽**(`Dim h As X`)。
+            // 若槽是 Variant/`As Object`(存储是 vb6_VARIANT, 在 knownVariantVars_ 里),
+            // 即便 inferClassTypeOfExpr 从 `Set Item = …` 追出了类名, 也不能发
+            // `vb6_ComPackVB6InstanceBorrowed(cls, Item)` —— Item 是 vb6_VARIANT 结构体,
+            // 交不进 `void* instance` 形参 ⇒ 实测 ComCtlsDemo CbrBands.c:48 error C2172
+            // (actual parameter is not a pointer, 22 处)。Variant 槽走常规 ComPackObject
+            // 的 _Generic(vb6_VARIANT 分支)本就正确, 这里必须排除。
+            if (!cls5.empty() && classHasCoClassDesc(cls5) && !knownVariantVars_.count(lower5))
                 return "vb6_ComPackVB6InstanceBorrowed(\"" + cls5 + "\", " + expr + ")";
         }
     }
@@ -1793,6 +1849,25 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
     if (isVariantSlot(expr, nullptr) && (packFn == "vb6_ComPackDouble" || packFn == "vb6_ComPackInt"  // P1.3: ast 不可得 (expr 为形参)
                                  || packFn == "vb6_ComPackBool" || packFn == "vb6_ComPackBSTR")) {
         return "vb6_ComPackValue(" + expr + ")";
+    }
+    // 第382格 (VBMAN ActiveX DLL): 对象位收到一枚 **VARIANT 值** 时先取对象指针 ——
+    // `vb6_ComPackObject` 的首参是 `void*`, 整只 `vb6_VARIANT` 递过去就是 C2172
+    // 「实参不是指针」(cCsv.c:110 实测: `Columns.Add , , , HeadTitleWidth(ii)`,
+    // 而 `HeadTitleWidth(ii)` 是工程类 Property Get 交回的 Variant)。
+    // 判据问既有唯一出口 isVariantSlot —— 不另立名单; 只接手“对象位”这一档。
+    // 第413格: 带 AST 再问一次 —— `(*Dat)` (ByRef Variant 形参的解引用) 在文本上
+    // 认不出是槽, 于是 C2172「实参不是指针」(MiddleWare\client 的 cJson.c:78)。
+    if (packFn == "vb6_ComPackObject" && (isVarValue || isVariantSlot(expr, static_cast<const Expr*>(argAst)))) {
+        return "vb6_ComPackObject(vb6_VariantToObjectVal(" + expr + "))";
+    }
+    // 第395格: 晚绑定**对象出口**当实参 —— 方法实际答 BSTR 时它交 NULL。实测
+    // `Decode(Encode("hello"))`: 内层 Encode 在实参位交 NULL ⇒ Decode 收空串 ⇒ 13。
+    // 只接手通用值槽 (ComPackValue): 它本来就是「整只值交给对端」那一档，换成主
+    // VARIANT 出口后由 _Generic 的 vb6_VARIANT 分支原样递给对方。对象位 (ComPackObject)
+    // 不在此列 —— 那里对象出口本身是对的。
+    if (packFn == "vb6_ComPackValue") {
+        const std::string v395 = comCallObjectToVariant(expr);
+        if (!v395.empty()) return "vb6_ComPackValue(vb6_VariantFromComResult(" + v395 + "))";
     }
     if (!isVarValue) return packFn + "(" + expr + ")";
     if (packFn == "vb6_ComPackDouble") return "vb6_ComPackDouble(vb6_VariantToDouble(" + expr + "))";

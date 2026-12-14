@@ -1,4 +1,4 @@
-﻿# .vbp 夹具未登记基线 (scripts/check_vbp_fixture_census.ps1 的判据; -Update 重写)
+# .vbp 夹具未登记基线 (scripts/check_vbp_fixture_census.ps1 的判据; -Update 重写)
 # 格式: <相对 tests\ 的路径>   # <理由>
 # 出现在这里 = 承认它**不在** tests\run_tests.ps1 门禁的编译面上。门禁只认两类理由:
 #   (a) 刻意不列  —— 编不过 / 是已知红, 列进去就是把已知的红当基线;
@@ -17,3 +17,6 @@ guisample\vb6ref\src\vs2015\GUISample.vbp       # 刻意不列: 同上 (vs2015 �
 pd_qualproc\qualproc.vbp                        # 刻意不列: 判据在 Test-CodegenNote (跨模块同名过程发码形状钉子), 不在整工程编译面
 pd_udtelem_clsfld\udtelem.vbp                   # 刻意不列: 同上 (UDT 元素成员形的 codegen 钉子)
 photodemon\PhotoDemon.vbp                       # 别处已覆盖: CI 的 PhotoDemon x86 full build / emit probe 两条 workflow (账 §0 连带入库那批)
+
+ComCtlsDemo\ComCtlsDemo.vbp                 # 刻意不编(build 门禁待修): 重型 35-UC 语料, cl 现报 C2197(vb6_CoolBar_prop_set_FBandPicture 实参过多)/C2172(vb6_ComPackVB6InstanceBorrowed 参数非指针)+ OLEGuids.tlb 未注册致多枚 Implements VB3044 + VB3001 Extender/Count; 已登记 emit-manifest 形状(GA 每次校验发码)作跟踪, 修好那两条 codegen 后升为 run_tests Test-VbpBuild 硬门禁
+CheckBoxComboGeneral\prjCheckBoxCombo.vbp    # 刻意不编(build 门禁待修): 见 ai/probes/checkboxcombo_demos/README.md —— 第375刀已解前端 VB3002(枚举 per-enum 作用域), --arch x86 emit 现 rc=0; 但完整 cl 报 113 后端 codegen 错(C2065 vb6_ctrl_subproc_*/vb6_hwnd_cmbComboCheckBox/vb6_UserControl_Name 未声明, C2224 OLEDropMode/OLEDragMode 非结构, C2440 void*↔VARIANT, C2198 vb6_ChkLong/ComPackVariant 实参过少); 后端逐族修好后升 Test-VbpBuild 硬门禁

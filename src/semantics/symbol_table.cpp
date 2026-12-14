@@ -151,6 +151,20 @@ bool SymbolTable::define(std::unique_ptr<Symbol> sym) {
             return true;  // 不报错
         }
     }
+    // 账 #305 第375刀: 用户 EnumMember 跨枚举同名 first-wins 跳过 (VB6 合法: 枚举成员
+    // 按枚举作用域隔离, 同名成员在两个不同 Public/Private Enum 里各是各的)。
+    // CheckBoxCombo.ctl 的 eLTDisplayMode/eSortOrder/eDelimiterConcatChar 三个枚举各含
+    // [None] 成员, 扁平裸名登记在第二个撞键 → 旧行为报 VB3002 重复声明、直接中止发码。
+    // 限定访问 (Enum.Member) 的取值靠 enumSym->enumMemberValues 按枚举措值 (见
+    // cgen_expr_member_m22_module.inc + semantic_analyzer_decl_type.cpp), 不依赖这个
+    // 裸名 first-won 档, 故这里裸名重复直接跳过、不报错即可 (裸名无限定引用在 VB6 里
+    // 本就歧义, 极少出现)。仅当两边都是 EnumMember 才让位, 与别的 kind 的重复仍照常报错。
+    if (sym->kind == SymbolKind::EnumMember) {
+        auto* existingEm = current_->lookupLocal(lowerName);
+        if (existingEm && existingEm->kind == SymbolKind::EnumMember) {
+            return true;  // 跨枚举同名成员: first-wins, 不报错
+        }
+    }
     // 如果已有同名ComClass/ComInterface/ComModule, 新符号是用户变量, 先移除旧的
     {
         auto* existing = current_->lookupLocal(lowerName);

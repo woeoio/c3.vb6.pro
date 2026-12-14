@@ -1,0 +1,6 @@
+Type=Exe
+Module=B651Use; B651Use.bas
+Class=IOpt; IOpt.cls
+Class=OptImpl; OptImpl.cls
+Class=OptHost; OptHost.cls
+Startup="Sub Main"

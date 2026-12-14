@@ -1,0 +1,6 @@
+Type=Exe
+Name="B702"
+Class=C702; C702.cls
+Module=M702; M702.bas
+Module=Mod702; Mod702.bas
+Startup="Sub Main"

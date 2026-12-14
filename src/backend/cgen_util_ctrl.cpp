@@ -1121,6 +1121,13 @@ std::string CCodeGen::getControlPropWriteFn(FrmControlType ctrlType, const std::
         // 发出裸 `WindowState = 0;`（整编实测 C2065 ×4：Interface.c 2、
         // Tools_ScreenVideo.c 1、Tools_ScreenVideoPrefs.c 1）。
         if (propLower == "windowstate") return "vb6_SetWindowState";
+        // 账 (b741 第四十刀): Scale 四枚属性写侧 —— 与读侧 kFormPseudoRows 同一族,
+        // 真 VB6 一手实测任意 ScaleMode 下 read/write (§十一)。发成 setter 调用而非
+        // `vb6_GetScale*(hwnd) = v`(那会 C2106 左值错), 镜像上一行 windowstate / scalemode。
+        if (propLower == "scaleleft")  return "vb6_SetScaleLeft";
+        if (propLower == "scaletop")   return "vb6_SetScaleTop";
+        if (propLower == "scalewidth") return "vb6_SetScaleWidth";
+        if (propLower == "scaleheight") return "vb6_SetScaleHeight";
         // OLEDropMode 是窗体/控件的 VB6 属性, 但写侧从来没登记过 ⇒
         // `FormMain.OLEDropMode = vbOLEDropNone` 落 Module.var 回退, 发出裸
         // `OLEDropMode = 0;`(整编实测 C2065 ×2: Processor.c 1176/1185)。
@@ -2060,6 +2067,34 @@ std::string CCodeGen::controlScaleMethod(FrmControlType ctrlType,
     }
 }
 
+// 第十五刀 (b716): 窗体自身的内建**方法**名表 —— 只答「是不是方法」。
+// 起因 (PhotoDemon MainWindow.frm:2165 `FormMain.Show vbModeless`):
+// cgen_expr_call_com_bind.inc 那道「取属性 + 默认成员下标」闸门原先只认两类方法 ——
+// ComClass 的 invkind=METHOD (账 #237) 与工程内 UC 的带参成员 (Fix 192c)。窗体自身
+// 既不是 ComClass 也不是 UC ⇒ `Show` 被当成集合属性, 发成
+//   vb6_ComCallObject(vb6_ComGetObjectProp(vb6_hwnd_FormMain, L"Show"), NULL, …)
+// 第一步在 HWND 上取名为 Show 的对象必失败 ⇒ 运行期 438
+//   ([C3_HOST_438 #1] site=GetProp name="Show" cls=VB6_Form_FormMain)。
+// 零参那一形 (Refresh / Hide) 因为 positional 为空压根不进那道闸门, 所以一直是对的 ——
+// 缺口只在**带实参**这一半, 与 ScaleX/ScaleY 当年 (axIsScaleMethod) 同一味。
+//
+// 名单口径: 只收宿主模型调用链 (src/rtl/core/vb6forms/uc/detail/uc_hostmodel_call.inc)
+// 真按名应答的那几枚, 且刻意排掉两族 ——
+//   · 画布动词 (Cls / Print / Line / PSet / Circle / Point / Scale): 它们的唯一权威是
+//     src/common/canvas_drawing.hpp, 出口由 controlCanvasMethod / 画布码头拼, 不走 COM;
+//   · Controls: 它是**集合属性**, `Form.Controls(0)` 正是要走「取属性 + 默认成员下标」
+//     那一档 (宿主模型对 Controls 另有专门应答), 收进来就把取控件那条路打断。
+// Move / ZOrder 在 callee_member.inc 已有专档 (Fix 162a / n`), 正常到不了这里; 列进来
+// 是让本表与宿主模型那份名单对齐, 专档缺席时也不会退化成属性读。
+bool CCodeGen::formBuiltinIsMethod(FrmControlType ctrlType,
+                                   const std::string& memberLower) const {
+    if (ctrlType != FrmControlType::Form && ctrlType != FrmControlType::MDIForm)
+        return false;
+    return memberLower == "show" || memberLower == "hide"
+        || memberLower == "refresh" || memberLower == "setfocus"
+        || memberLower == "move" || memberLower == "zorder";
+}
+
 // 账 #278 §B72 第十三刀: Winsock 那一族的名字表（八枚成员 → RTL 出口 + 那条出口收几枚实参）。
 // 这一族从前把「有哪些成员」与「各自叫什么」抄在两处 —— 表达式码头 (withm) 里一张 kWsKnown
 // 名单外加八条分支里的字面量，语句码头 (cgen_call) 里又手写三枚。名单与名字分家的下场就是
@@ -2154,6 +2189,13 @@ std::string CCodeGen::eventHandlerFn(const std::string& ctrlName,
     return cProcName(sym->name, AccessLevel::Private);
 }
 
+bool CCodeGen::isGraphicalButtonCtrl(const FrmControl& ctrl) const {
+    if (ctrl.controlType != FrmControlType::OptionButton &&
+        ctrl.controlType != FrmControlType::CheckBox) return false;
+    auto it = ctrl.properties.find("Style");
+    return it != ctrl.properties.end() && it->second.intValue == 1;  // 1 = Graphical
+}
+
 bool CCodeGen::controlNeedsSubclass(const FrmControl& ctrl) const {
     auto has = [&](const char* ev) {
         return symTab_.lookup(ctrl.controlName + std::string(ev)) != nullptr;
@@ -2172,6 +2214,9 @@ bool CCodeGen::controlNeedsSubclass(const FrmControl& ctrl) const {
     if (ctrl.controlType == FrmControlType::PictureBox && has("_Paint")) return true;
     // 同上：`_Click` 只在没有原生 Click 来源时才由子类过程补（C29-SL-d）。
     if (!controlClickFromNativeNotify(ctrl.controlType) && has("_Click")) return true;
+    // 账 #305 第394刀: Graphical OptionButton/CheckBox 要自绘色块 + 仿选中态, 无论文本/鼠标
+    // 事件有没有都需子类化拦 WM_PAINT/WM_ERASEBKGND (原生 push 钮主题画灰, 不读 BackColor)。
+    if (isGraphicalButtonCtrl(ctrl)) return true;
     return false;
 }
 
@@ -2689,6 +2734,11 @@ std::string CCodeGen::makeCtrlHwndArg(const std::string& ctrlNameLower, FrmContr
         && !knownFormControls_.count(ctrlNameLower)) {
         return ctrlNameLower;
     }
+    // 账 #305 第399刀: `As <标准控件类>` 的形参/局部 —— C 侧槽变量本身就是调用点传来的控件 HWND,
+    // 不能拼 vb6_hwnd_ 前缀 (会 C2065)。同 ListView 槽那一支。
+    if (!knownFormControls_.count(ctrlNameLower) && ctrlVarType_.count(ctrlNameLower)) {
+        return ctrlNameLower;
+    }
     // P20-39: ImageList 走原生复刻, 槽里是复刻实例指针不是 HWND, 必须用 vb6_com_<Name>
     // (emitControlHandleDecls 也是这么声明的) —— 发 vb6_hwnd_<Name> 就是 C2065。
     if (ctrlType == FrmControlType::ImageList) {
@@ -2844,6 +2894,16 @@ std::string CCodeGen::ctrlObjectRefExpr(const std::string& lower,
     return "vb6_hwnd_" + cNameFallback;
 }
 
+// 账 #305 第381刀: 索引式控件访问器的 index/位置实参统一解包 (见 cgen_helpers.inc 声明注释)。
+// 只在"确为 Variant 标量"时包 vb6_VariantToLong; 真 int / 字面量索引原样交出, 既有夹具零扰动。
+std::string CCodeGen::ctrlIndexIntArg(Expr& idxNode) {
+    bool arr152 = false;
+    bool isVar152 = isDefinitelyVariantExpr(idxNode, &arr152) && !arr152;
+    emitExpr(idxNode);
+    std::string e152 = std::move(lastExpr_);
+    return isVar152 ? ("vb6_VariantToLong(" + e152 + ")") : e152;
+}
+
 // ============================================================
 // 账 §42: 工程内 UserControl 的**默认成员**（只读设计器代码段，不碰解析器）
 //
@@ -2955,25 +3015,15 @@ static bool ucDefaultReadPlan(const std::string& typeLower, std::string& readFn,
 // 两边问同一个 suppressDefaultProp_，所以「发的是值」与「按什么型装箱」不可能各说一遍。
 // ============================================================
 
-CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) const {
+CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropForSpec(
+        FrmControlType ctrlType, const std::string& ctrlTypeName) const {
     CtrlDefaultProp r;
-    if (suppressDefaultProp_) return r;   // With 块 / 对象形参那一档：交出的是控件本身（HWND）
-
-    auto it = knownFormControls_.find(lower);
-    bool isWE = false;
-    if (it == knownFormControls_.end()) {
-        it = knownWithEventsCtrlVars_.find(lower);   // P20-31: WithEvents 控件变量同一档语义
-        if (it == knownWithEventsCtrlVars_.end()) return r;
-        isWE = true;
-    }
-    const char* prop = getDefaultPropertyName(it->second);
+    const char* prop = getDefaultPropertyName(ctrlType);
     if (!prop) {
         // 账 §42: 工程内 UserControl 的默认成员。`getDefaultPropertyName` 只认 13 个内置
         // FrmControlType，工程内 UC 一律 Unknown ⇒ 这里回落到 `.ctl` 的 VB_UserMemId = 0。
-        if (isWE) return r;                       // WithEvents 变量不会指向工程内 UC
-        auto itTN = knownFormControlTypeNames_.find(lower);
-        if (itTN == knownFormControlTypeNames_.end()) return r;
-        const FrmFile* ucSpec = findUserControlSpec(itTN->second);
+        if (ctrlTypeName.empty()) return r;
+        const FrmFile* ucSpec = findUserControlSpec(ctrlTypeName);
         if (!ucSpec) return r;
         std::string ucProp, ucType;
         if (!findUcDefaultMember(ucSpec->codeSection, ucProp, ucType)) return r;
@@ -2982,7 +3032,7 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) 
         std::string castTo;
         if (!ucDefaultReadPlan(ucType, readFn, vt, castTo)) return r;
         r.folds = true;
-        r.ctrlType = it->second;
+        r.ctrlType = ctrlType;
         r.isUcDefault = true;
         r.propName = std::move(ucProp);
         r.readFn = std::move(readFn);
@@ -2991,15 +3041,73 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) 
         r.valueType = vt;
         return r;
     }
-    std::string readFn = getControlPropReadFn(it->second, prop);
+    std::string readFn = getControlPropReadFn(ctrlType, prop);
     if (readFn.empty()) return r;        // 没有读函数 ⇒ 发码那条路本来就不会折
     r.folds = true;
-    r.isWithEvents = isWE;
-    r.ctrlType = it->second;
+    r.ctrlType = ctrlType;
     r.prop = prop;
     r.readFn = std::move(readFn);
-    r.valueType = defaultPropType(it->second);
     return r;
+}
+
+CCodeGen::CtrlDefaultProp CCodeGen::ctrlDefaultPropOf(const std::string& lower) const {
+    CtrlDefaultProp r;
+    if (suppressDefaultProp_) return r;   // With 块 / 对象形参那一档：交出的是控件本身（HWND）
+
+    // 账 §56.59: 跨窗体 / Me 窗体的控件数组元素 —— 调用点临时把查询指向该窗体。
+    // 显式窗体限定优先于本模块同名控件（两个窗体常有同名控件）。
+    if (!ctrlDefaultScopeForm_.empty()) {
+        const FrmControl* fcScope = findExternalFormControl(ctrlDefaultScopeForm_, lower);
+        if (fcScope) {
+            return ctrlDefaultPropForSpec(fcScope->controlType, fcScope->controlTypeName);
+        }
+    }
+    auto it = knownFormControls_.find(lower);
+    bool isWE = false;
+    if (it == knownFormControls_.end()) {
+        it = knownWithEventsCtrlVars_.find(lower);   // P20-31: WithEvents 控件变量同一档语义
+        if (it == knownWithEventsCtrlVars_.end()) return r;
+        isWE = true;
+    }
+    std::string typeName;
+    if (!isWE) {
+        auto itTN = knownFormControlTypeNames_.find(lower);
+        if (itTN != knownFormControlTypeNames_.end()) typeName = itTN->second;
+    }
+    r = ctrlDefaultPropForSpec(it->second, typeName);
+    if (r.folds) {
+        r.isWithEvents = isWE;
+        // 内建默认属性的装箱口径仍由这一处决定（UC 那一档 valueType 在 forSpec 里按
+        // 默认成员声明类型给，不能覆盖）。
+        if (!r.isUcDefault) r.valueType = defaultPropType(it->second);
+    }
+    return r;
+}
+
+// 账 §56.59（C2440 桶 A）: 跨窗体 / Me 窗体的控件数组元素 `Form.Ctrl(i)`。
+// 内层 `Form.Ctrl` 在 form_builtin 的外部控件臂被拼成零参访问器，外层追加下标后
+// 仍是 `void*`；赋给 Double / 与 Double 比较即 C2440（PhotoDemon pdSelection.c
+// 8 条、pdCommandBar.c 3 条）。判定仍只走 ctrlDefaultPropForSpec 这一条权威。
+CCodeGen::CtrlDefaultProp CCodeGen::ctrlArrayElemDefaultProp(
+        const std::string& formName, const std::string& ctrlName) const {
+    const FrmControl* fc = findExternalFormControl(formName, ctrlName);
+    if (!fc || fc->index < 0) return CtrlDefaultProp{};
+    return ctrlDefaultPropForSpec(fc->controlType, fc->controlTypeName);
+}
+
+// 账 §56.59: `Form` / `Me` / `As <窗体>` 变量 → 窗体名（控件访问器与默认成员折叠共用）。
+std::string CCodeGen::formNameOfRefExpr(const Expr& e) const {
+    if (e.kind == ASTNodeKind::MeExpr) {
+        if (!isFormModule_) return std::string();
+        return knownFormName_.empty() ? moduleName_ : knownFormName_;
+    }
+    if (e.kind != ASTNodeKind::IdentifierExpr) return std::string();
+    const auto& id = static_cast<const IdentifierExpr&>(e);
+    const std::string lower = Symbol::toLower(id.name);
+    if (knownFormModuleNames_.count(lower)) return id.name;
+    auto it = knownFormTypeVars_.find(lower);
+    if (it != knownFormTypeVars_.end()) return it->second;
+    return std::string();
 }
 
 // 账 §42 续（F1）: 默认成员的读数/写值两条发码腿收成这一对，消费点只有两档接收者：
@@ -3108,6 +3216,22 @@ void CCodeGen::emitVariantSlotStore(const std::string& target, const std::string
 void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
                                  std::string value, const std::string& fixedLen,
                                  bool udtFixedField) {
+    // 第380格 (VBMAN ActiveX DLL): **读口已经交回 BSTR**。晚绑定的 String 取值按目标档
+    // 发成 `vb6_ComCallBSTR(...)` / `vb6_ComGetStringProp(...)`（返回 wchar_t*），
+    // 而「目标可能是 Null」那道闸把右值原样当整只 Variant 交给严格出口 ——
+    // 那枚形参是 vb6_VARIANT，wchar_t* 进不去 ⇒ `error C2440`
+    // （VBMAN cCollection 的 `KeyArray(i - 1) = m_Keys.Item(i)` 实测 4 条）。
+    // 这枚 BSTR 由 UnpackBSTR 现造、所有权在我们手里 ⇒ AssignMove
+    // （与 §11.223「自有临时串」同一口径），不是借来再拷。定长串另有一道 fit，不在此列。
+    // 收在**数组元素**这一形：变量/字段目标今天的发码已被形状针钉住，不一并挪。
+    if (fixedLen.empty()
+        && (target.find("VB6_SA_AT(BSTR,") != std::string::npos
+            || target.find("VB6_SA_ND_AT2(BSTR,") != std::string::npos)
+        && (value.compare(0, 16, "vb6_ComCallBSTR(") == 0
+            || value.compare(0, 20, "vb6_ComGetStringProp(") == 0)) {
+        c_.emitLine("vb6_BSTR_AssignMove(&" + target + ", " + value + ");");
+        return;
+    }
     // §11.255 (第二百七十三刀): 右值是「Null 可传播」的比较/逻辑表达式 —— 真机 P280
     //   S3 `s = (x = "")` / S4 `s = (Trim(Null) = "")` ⇒ 目标一字不动(KEEP) + 94; 改前
     //   先折成 "True" 再写。94 在 AssignFromVariant 里 raise, 语句中断 ⇒ 目标自然不写。
@@ -4259,6 +4383,31 @@ static void collectSlotAddrs65(const std::string& s, std::vector<std::string>& o
     // 第二种形是 `, &y)` —— 逗号后的那一枚**没有**左括号可依托（旧写法只找 `(&`，
     // 于是「两枚槽」永远只收集到第一枚，实测 §11.254 的 `(x = Trim(Null))`）。
     // 改成看「`&` 前一个非空格字符是 `(` 或 `,`」—— 两种形都盖住。
+    //
+    // §56.72: 只收**比较站自己的实参**。以前这一扫不问宿主函数名，任何 ByRef 实参
+    // 的取址都算槽 —— 实测 PD `Strings.BytesFromBase64Ex`:
+    //     b = (CryptStringToBinary(..., 0&, dwActualUsed) <> 0)
+    // 发码把 Declare 的 ByRef 出参 `&dwActualUsed`(int32_t*) 当成槽交给
+    // `vb6_VCmpNullV`，而 CryptStringToBinary 恰好在最后一个参数里写回 flags=1
+    // ⇒ 按 vb6_VARIANT 读，vt=1=vb6_vtNull ⇒ 比较结果折成 Null ⇒ Boolean 目标
+    // 走 vb6_Bool_AssignFromVariant 报 94。宿主函数只认 `vb6_VarCmp*`（真槽族，
+    // 也是本守卫文档里写明的两种形之一）。
+    auto enclosingCallName = [&](size_t pos) -> std::string {
+        int depth = 0;
+        size_t open = std::string::npos;
+        for (size_t i = pos; i > 0; --i) {
+            const char c = s[i - 1];
+            if (c == ')') ++depth;
+            else if (c == '(') {
+                if (depth == 0) { open = i - 1; break; }
+                --depth;
+            }
+        }
+        if (open == std::string::npos) return std::string();
+        size_t nb = open;
+        while (nb > 0 && (isIdentChar(s[nb - 1]))) --nb;
+        return s.substr(nb, open - nb);
+    };
     for (size_t p = s.find('&'); p != std::string::npos; p = s.find('&', p + 1)) {
         size_t q = p + 1;
         if (q >= s.size() || !isIdentStart(s[q])) continue;
@@ -4267,6 +4416,7 @@ static void collectSlotAddrs65(const std::string& s, std::vector<std::string>& o
         if (b == 0) continue;
         const char prev = s[b - 1];
         if (prev != '(' && prev != ',') continue;
+        if (enclosingCallName(p).rfind("vb6_VarCmp", 0) != 0) continue;
         size_t e = q;
         while (e < s.size() && isIdentChar(s[e])) e++;
         pushIfNew("&" + s.substr(q, e - q));
@@ -4870,6 +5020,14 @@ std::string CCodeGen::wrapVariantValue(ASTNode* valueNode, const std::string& cE
     // vb6_VariantFromComResult(vb6_ComCall(...))) 会被 switch 抢先包装
     // 成 vb6_VariantLong(vb6_VARIANT) → C2440 (cHttpServerResponse File
     // 内 fileSize = fileInfo.Size, fileSize As Variant).
+    // 第403格附3: 多级晚绑定链 (`o.Prop.Method(...)`) 走的是**对象出口**
+    // vb6_ComCallObject, 对非对象结果 (Byte()/String/BSTR) 答 NULL ——
+    // 实测 `v = vm.Utf8.Encode("abc")` 落成 Nothing (真机是 Variant()/"abc")。
+    // 值语境要的是主 VARIANT 出口, 与第391/395格 BSTR 那一支同一读法:
+    // vb6_ComCall 交回堆上 VARIANT* (所有权归调用方), 正好由 FromComResult 收下。
+    if (cExpr.rfind("vb6_ComCallObject(", 0) == 0) {
+        return "vb6_VariantFromComResult(vb6_ComCall(" + cExpr.substr(18) + ")";
+    }
     if (isVariantSlot(cExpr, nullptr)) {  // P1.3: ast 不可得 (cExpr 为形参)
         return cExpr;
     }
@@ -5154,6 +5312,10 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
         bool comRes = (cExpr.compare(cs, 12, "vb6_ComCall(") == 0)
                    || (cExpr.compare(cs, 20, "vb6_ComCallByDispid(") == 0)
                    || (cExpr.compare(cs, 15, "vb6_ComGetProp(") == 0);
+        // 第403格附3: 对象出口的多级晚绑定调用在值位也换成主 VARIANT 出口
+        // (对象出口对 Byte()/String 结果答 NULL; 见 wrapVariantValue 同一条注释)。
+        if (cExpr.compare(cs, 18, "vb6_ComCallObject(") == 0)
+            return "vb6_VariantFromComResult(vb6_ComCall(" + cExpr.substr(cs + 18) + ")";
         if (comRes) return "vb6_VariantFromComResult(" + cExpr + ")";
     }
     // C30-11 后记: 前期绑定 COM 方法的 Boolean 返回 (vb6_ComCallBool) —— 同一发调用、
@@ -5314,6 +5476,12 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
                    + mapSaElemType(e199) + ")";
         }
     }
+    // 第360刀: Nothing 字面量进 VARIANT 槽 → VT_DISPATCH|null（与 COM 路 vb6_ComPackNothing
+    // 同一语义，同一注释 §C30-10 第二十九刀）。inferExprType 对 Nothing 答 Long → 旧路发
+    // vb6_VariantLong(0) → VT_I4 → IsObject 假 → 运行期 380。窄门控：仅 LiteralKind::Nothing。
+    if (expr->kind == ASTNodeKind::LiteralExpr
+        && static_cast<const LiteralExpr&>(*expr).literalKind == LiteralKind::Nothing)
+        return "vb6_VariantObject(NULL)";
     switch (inferExprType(*expr)) {
     case Vb6Type::Integer:
         // §11.207 (第二百二十四刀): 与存储站 `case Integer` 同一行 —— 这里以前**没有**
@@ -5372,6 +5540,11 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
         // （vb6com_invoke.c 那条注释就是为这一形写的），代价是这一档看着像对象、值面全错。
         // 按 intptr_t 走宽度：x86 = long → VT_I4，正是 VB6 对 hWnd 的答案（VarType 3 / TypeName
         // "Long"）；x64 = long long → VT_I8，不截断，与 Fix 082 的 VarPtr 档同族。
+        // ⚠ 本行**就是全工程唯一一处** LongPtr 装箱的字符串模板 —— 与
+        // `check_ctrl_prop_type_authority.ps1` 的 A8 契约一致 ("exactly one site
+        // of numeric handle box")。UC 属性桥 (`cgen_form_uc_props.inc` 的
+        // `boxUcGetter`) 通过 `boxToVariant(nullptr, "(intptr_t)(...)")` 走同一枚
+        // 主人，**不许**在别处再写这份字符串。
         return "vb6_VariantFromValue((intptr_t)(" + cExpr + "))";
     default: break;
     }

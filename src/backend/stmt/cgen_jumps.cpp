@@ -139,6 +139,10 @@ void CCodeGen::visit(OnErrorStmt& node) {
             c_.emitLine("vb6_err_jmp_active = 1;");
             c_.emitLine("vb6_error_jmp_set = 1;");
             c_.emitLine("vb6_err_resume_next = 0;");  // P14.1.2: 清除Resume Next模式
+            // b731 (第三十刀): 装完落点**打戳** —— 记下「当刻台账深度」, 那一跳的弹栈
+            //   按这个深度走 (pop-to-depth), 不再靠「值匹配连续段」那种巧合
+            //   (b729 §三 / b730 §五 的定调)。漏了这一发 ⇒ 那枚落点的深度戳是旧的。
+            c_.emitLine("vb6_err_landing_stamp();  /* b731: 落点台账深度戳 */");
             // P14.1.2: 标记进入受保护区块
             if (hasResume_) {
                 inProtectedBlock_ = true;
@@ -163,6 +167,8 @@ void CCodeGen::visit(OnErrorStmt& node) {
                 c_.emitLine("vb6_error_jmp_set = 1;");
                 c_.emitLine("vb6_err_jmp_active = 1;");
                 c_.emitLine("vb6_err_resume_next = 1;");
+                // b731 (第三十刀): 装完落点**打戳** (与 GoTo 标签那一处同口径)。
+                c_.emitLine("vb6_err_landing_stamp();  /* b731: 落点台账深度戳 */");
                 c_.emitLine("if (setjmp(vb6_local_err_jmp) != 0) {");
                 c_.indent();
                 // §11.245: 同上 —— 这一号被本帧的 Resume Next 接住了，调用方语句不该被中止。
@@ -321,14 +327,22 @@ void CCodeGen::visit(ExitStmt& node) {
     };
     switch (node.exitKind) {
         case ExitKind::Do:
-        case ExitKind::For: {
+        case ExitKind::For:
+        case ExitKind::While: {
             // P14.3.2: 从循环栈查找匹配的跳出标签
+            // 第三百七十六刀: While 现在自成一档（不再冒充 Do），所以外层 Do 里的
+            // `Exit Do` 找得到真正的 Do；反之，若栈里根本没有同档帧（真机在无 Do 的
+            // While 里写 Exit Do 是编译错，我们不拒），就退回**最内层任何一环**，
+            // 与旧行为一致，不让这类语料从“能跑”变成“没反应”。
             std::string targetLabel;
             for (int i = (int)loopStack_.size() - 1; i >= 0; --i) {
                 if (loopStack_[i].kind == node.exitKind) {
                     targetLabel = loopStack_[i].exitLabel;
                     break;
                 }
+            }
+            if (targetLabel.empty() && !loopStack_.empty()) {
+                targetLabel = loopStack_.back().exitLabel;  /* 第三百七十六刀: 退最内层 */
             }
             if (!targetLabel.empty()) {
                 c_.emitLine("goto " + targetLabel + ";");

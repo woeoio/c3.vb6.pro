@@ -15,10 +15,13 @@
 #       调用恰 1 处；全 src 裸名合计恰 3 处（长出第四处 = 有人另抄了一份标签问句）
 #   R2  翻串档那一发的形状：isStringSelect 被改写的语句恰 1 处，且它所属的 if 同时问
 #       Vb6Type::Variant 与主人的 AllString 档 —— 两条问句缺一条就不许翻档
-#   R3  三条解包出口各自恰 1 处（VariantToLong / VariantToString / VariantToDouble）
-#       —— 为串档另开一条解包路 = 第二本账。数的是**发码那一形**（引号起头的
-#       `"vb6_VariantToXxx("`），不是名字在文件里出现几次 —— 三条解包各有一条注释也提它，
-#       按裸名数会得到 2（首轮实测），而那红是数法错、不是病灶。
+#   R3  解包出口：VariantToLong / VariantToDouble 各 2、VariantToString 各 1
+#       —— 第一条是**主语**解包；第二条是第378格新增的**标签侧**折叠（定型主语上的
+#       `Case IIf(...)`，IIf 两支档不一致时发出变体箱，不折叠就是 int32_t 与 struct
+#       相比的 C2088）。串主语那条链不走标签折叠，所以 VariantToString 仍恰 1。
+#       数目锁的是「每种解包只许这两处」：再长出第三处 = 又有人另开一本账。
+#       数的是**发码那一形**（引号起头的 `"vb6_VariantToXxx("`），不是名字在文件里出现几次
+#       —— 三条解包各有一条注释也提它，按裸名数会得到 2（首轮实测），而那红是数法错、不是病灶。
 #   R4  主人自己两形都问：标签本体与 To 范围的终止端各 >=1；体内不许出现 isIsClause
 #       （Case Is 的右操作数就是标签，共用同一问；分档 = 两份答案）；对 clause->values
 #       的内圈循环恰 1 条，且体内不许有 break/continue —— 这位主人的答案是**全部**标签，
@@ -95,10 +98,11 @@ if (-not $guard.Success) {
     $bad += 'R2 flip is not inside the single if that asks BOTH testType == Vb6Type::Variant AND the label authority (AllString) (want that exact guard)'
 }
 
-# ---- R3: 三条解包出口各一处 ----
-foreach ($fx in @('vb6_VariantToLong', 'vb6_VariantToString', 'vb6_VariantToDouble')) {
+# ---- R3: 解包出口（主语 1 + 标签侧折叠 1；串档只有主语那 1）----
+$want = @{ 'vb6_VariantToLong' = 2; 'vb6_VariantToString' = 1; 'vb6_VariantToDouble' = 2 }
+foreach ($fx in $want.Keys) {
     $n = @([regex]::Matches($select, '"' + [regex]::Escape($fx) + '\("')).Count
-    if ($n -ne 1) { $bad += ('R3 unwrap EXIT ' + $fx + ' (quoted emit form) in cgen_select.cpp = ' + $n + ' (want exactly 1)') }
+    if ($n -ne $want[$fx]) { $bad += ('R3 unwrap EXIT ' + $fx + ' (quoted emit form) in cgen_select.cpp = ' + $n + ' (want exactly ' + $want[$fx] + ')') }
 }
 
 # ---- R4: 主人自己两形都问，且不另开 Case Is 分档 ----
@@ -189,6 +193,6 @@ if ($bad.Count -gt 0) {
     exit 1
 }
 Write-Host ('PASS select_carrier_authority: def=' + $defN + ' decl=' + $declN + ' call=' + $callN +
-            ' census=' + $allN + ' flip=' + $flipN + ' unwraps=3x1 mix=carrier1 pack1 cmp4' +
+            ' census=' + $allN + ' flip=' + $flipN + ' unwraps=Long2/Str1/Dbl2 mix=carrier1 pack1 cmp4' +
             ' slot=' + $slotFlipN + 'x' + $slotGateN + ' box=' + $slotBoxN + ' own=' + $slotOwnN)
 exit 0

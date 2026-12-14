@@ -95,6 +95,53 @@
             return;
         }
 
+        // 账 #305 第399刀 (方案A, 读面): `As <标准控件类>` 形参/变量的成员**读** (lBx.ListCount / .Text /
+        // .ListIndex / .NewIndex 等)。声明期已登记 ctrlVarType_; 认它 → 具体控件读访问器, 操作数=裸变量
+        // (形参就是 HWND, 同 ListView 槽那一支)。仅读语境 (LHS 写交后续写面, 否则 getter 赋值 → C2106)。
+        // 索引型(.List/.ItemData/.Selected)与方法(.AddItem/.RemoveItem/.Clear)此处排除, 交 IndexOrCall/call 分派。
+        if (!suppressVirtDispatch_ && !knownFormControls_.count(objLower) && !knownClassVars_.count(objLower)) {
+            FrmControlType cvt399 = ctrlVarTypeOf(objLower);
+            if (cvt399 != FrmControlType::Unknown) {
+                std::string cvMem399 = node.memberName;
+                std::transform(cvMem399.begin(), cvMem399.end(), cvMem399.begin(), ::tolower);
+                // 账 #305 第399刀 (方案A 追加面): 控件变量的 `.hWnd` —— 读表对 hwnd 返空, 泛型
+                // ComGetProp 拿裸 HWND 当 IDispatch → 返 0 (b809 B809-HWND-OK 缺失)。控件形参的
+                // 值本就是 HWND, .hWnd 即它本身 → 裸名指针强转成 Long (x86 指针 4 字节, VB6 Long 对齐)。
+                if (cvMem399 == "hwnd") {
+                    emitExpr(*node.object);
+                    lastExpr_ = "(int32_t)(UINT_PTR)(void*)" + std::move(lastExpr_)
+                        + "  /* ctrl-typed var .hWnd (b399) */";
+                    return;
+                }
+                // `.Clear` 零参 → 常按成员语句发出 (非 IndexOrCallExpr, 入口拦截不到) → 泛型
+                // vb6_ComCall(裸 HWND,…) 在原生列表上会崩。就地发具体 vb6_ClearList((void*)裸名)。
+                if (cvMem399 == "clear"
+                    && (cvt399 == FrmControlType::ListBox || cvt399 == FrmControlType::ComboBox)) {
+                    emitExpr(*node.object);
+                    std::string rcvC = std::move(lastExpr_);
+                    c_.emitLine(controlZeroArgMethod(cvt399, "clear") + "((void*)" + rcvC
+                        + ");  /* ctrl-var .Clear (b399) */");
+                    lastExpr_ = "0";
+                    return;
+                }
+                const bool cvIdx399 = (cvMem399 == "list" || cvMem399 == "itemdata"
+                    || cvMem399 == "selected");
+                const bool cvMeth399 = (cvMem399 == "additem" || cvMem399 == "removeitem"
+                    || cvMem399 == "clear");
+                // 方法 (AddItem/RemoveItem/Clear) 交 visit(IndexOrCallExpr) 入口的控件变量拦截发具体调用
+                // (见 cgen_expr_call_callee_withm.inc 顶), 此处与索引面一并排除, 不在此打标记。
+                if (!cvIdx399 && !cvMeth399) {
+                    std::string cvRd399 = getControlPropReadFn(cvt399, node.memberName);
+                    if (!cvRd399.empty()) {
+                        emitExpr(*node.object);
+                        std::string cvRecv399 = std::move(lastExpr_);
+                        lastExpr_ = cvRd399 + "((void*)" + cvRecv399 + ")  /* ctrl-typed var read (b399) */";
+                        return;
+                    }
+                }
+            }
+        }
+
         // 优先级1: COM对象成员访问 (Object类型变量, 后期绑定)
         // COM对象的成员名不在符号表中, 需通过IDispatch::Invoke调用
         // 设置COM标记, 由IndexOrCallExpr/AssignmentStmt/SetStmt识别并处理

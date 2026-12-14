@@ -20,12 +20,28 @@ void vb6_SetWindowState(void* hwnd, int32_t val);
  * 生成代码里那句 vb6_SetWindowState 根本没执行)。 */
 void vb6_SetDesignWindowState(void* hwnd, int32_t val);
 void vb6_ApplyDesignWindowState(void* hwnd);
-int32_t vb6_GetScaleWidth(void* hwnd);
-int32_t vb6_GetScaleHeight(void* hwnd);
+// 账 (b734 第三十三刀): 出口型别 int32_t → **float** —— VB6 里 ScaleWidth / ScaleHeight
+// 是 Single (同族的 ScaleLeft / ScaleTop 也是)。这一改让**强类型**那一路装进 Variant 时
+// 也答 Single (vb6_VariantFromValue 按 C 类型分派) ⇒ 强类型 / 晚绑定两路同型。
+float vb6_GetScaleWidth(void* hwnd);
+float vb6_GetScaleHeight(void* hwnd);
 // 账 #305 第四/第五格: 与 ScaleWidth/ScaleHeight 同一套自定义坐标系的另外两个数。
 // 读法同样问 vb6_UserScaleOf (见 vb6forms_widget.c), 没挂坐标系时恒 0 (VB6 语义)。
-int32_t vb6_GetScaleLeft(void* hwnd);
-int32_t vb6_GetScaleTop(void* hwnd);
+// 账 (b735 第三十四刀): 出口型别 int32_t → **float** —— VB6 里 ScaleLeft / ScaleTop 也是
+// Single (b734 已把同族的 ScaleWidth / ScaleHeight 翻成 float)。这一改让**强类型**那一路
+// 装进 Variant 时也答 Single (vb6_VariantFromValue 按 C 类型分派) ⇒ 强类型 / 晚绑定两路同型。
+float vb6_GetScaleLeft(void* hwnd);
+float vb6_GetScaleTop(void* hwnd);
+/* 账 (b741 第四十刀): Scale 四枚属性的**写侧**。真 VB6 6.00.9782 一手分档实测
+ * (b740 / VB6_SCALE_PROBE §十一): ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight 在
+ * 默认 / Twips / vbUser / Scale 之后再写 四种前置下**全是 read/write、保留小数、互独立**
+ * ⇒ b733 那条「运行时只读」的前提**已被推翻**。setter 语义: 读当前**有效四元**(走与读侧
+ * 同一条 vb6_UserScaleOf 权威, 未挂坐标系时按派生值) → 改其中一格 → vb6_SetUserScale 存回
+ * (置 VB6_UserScaleSet)。绝不伪造 —— 接错比没接更糟 (b733 的告诫仍立)。 */
+void vb6_SetScaleLeft(void* hwnd, float v);
+void vb6_SetScaleTop(void* hwnd, float v);
+void vb6_SetScaleWidth(void* hwnd, float v);
+void vb6_SetScaleHeight(void* hwnd, float v);
 int32_t vb6_GetControlBox(void* hwnd);
 void vb6_SetControlBox(void* hwnd, int32_t val);
 int32_t vb6_GetMaxButton(void* hwnd);

@@ -45,7 +45,12 @@
         } else if (argType == Vb6Type::Long || argType == Vb6Type::Integer) {
             args[0] = "vb6_VariantLong(" + args[0] + ")";
         } else if (argType == Vb6Type::Double) {
-            args[0] = "vb6_VariantDouble(" + args[0] + ")";
+            // 实参本身已经是一枚 Variant（vb6_Var*V 算术出口 / Variant 槽读）就直接进：
+            // 再裹 vb6_VariantDouble（double → Variant 的装箱器）＝把 Variant 当 double 传
+            // ⇒ C2440（vbman-demo ZipArchive\vbzip 的 Format(vInfo(4) * 100 / …, "0.0")）。
+            if (!isVariantSlot(args[0], node.positional.empty() ? nullptr : node.positional[0].get())) {
+                args[0] = "vb6_VariantDouble(" + args[0] + ")";
+            }
         } else if (argType == Vb6Type::Single) {
             // C30-10 第四十八刀: Single 以前与 Double 挤在同一臂里, 发成
             // vb6_VariantDouble(sg) ⇒ Format$ 的形参 vt 是 VT_R8 ⇒ RTL 那条

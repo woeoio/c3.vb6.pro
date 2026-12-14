@@ -866,7 +866,34 @@ int32_t vb6_UC_OwnMethodCall(void* obj, const wchar_t* name, int32_t argc,
          *   下一步探针: 在 `vb6_ucPerspective_CreateFolder` 入口打 `*Folder`
          *   (指针 + `m_FolderId` + `m_ActiveViewId`), 与 `Perspective.m_Folders`
          *   里各 Folder 的同一组值对照, 即可定位是"哪个实例被换掉了"。*/
-        if (md->argc != argc) return 0;   /* 实参个数对不上 ⇒ 不猜, 交回调用方 */
+        /* 账 (UC 方法桥 Optional 缺省刀): 晚绑定调用点拿不到形参表 ——
+           PD 冒烟的 `For Each eControl In Form.Controls: eControl.UpdateAgainstCurrentTheme
+           hostFormhWnd` 只发 1 个实参, 而 pdCanvas.ctl 声明的是
+             `UpdateAgainstCurrentTheme(Optional ByVal hostFormhWnd As Long = 0,
+                                        Optional ByVal forceRefresh As Boolean = False)`
+           (md->argc=2); `cmdFile(i).AssignTooltip "…"` 同理对 pdButton.ctl 的三参声明
+           (两个 Optional) 只发 1~2 个。VB6 允许省略尾部 Optional; cgen 的早期绑定
+           调用点会补默认值 + `_has_`=0, 而这一站以前按 `md->argc == argc` 硬比 ⇒
+           一律不命中 ⇒ 438 (FormMain_Load 被吞)。
+           这里替晚绑定补同一件事: 缺的尾部位置填 Empty Variant 交给 thunk,
+           **argc 保持原值** —— thunk 用 `(argc > i)` 生成 `_has_` 标记, 被省略的位
+           在原生函数体里落回声明缺省值 (cgen_decl_proc.cpp 的
+           `if (!_has_X) X = <default>;`)。实参比声明多仍不猜, 交回调用方。 */
+        if (argc > md->argc) return 0;
+        const void* argvCall[8];
+        vb6_VARIANT  padVals[8];
+        if (argc < md->argc) {
+            if (md->argc > 8) return 0;
+            for (int32_t pi = 0; pi < md->argc; pi++) {
+                if (pi < argc && argv) {
+                    argvCall[pi] = argv[pi];
+                } else {
+                    vb6_ho_setVariantEmpty(&padVals[pi]);
+                    argvCall[pi] = &padVals[pi];
+                }
+            }
+            argv = argvCall;
+        }
         /* 账 #178: **容器→控件的每一次进入都必须先把该控件的宿主上下文换进来。**
          * VB6 里控件代码不知道自己是被谁调的: UserControl.ScaleMode / .ScaleWidth /
          * .hDC / .Font / TextWidth 这些宿主成员读的是"当前控件"的状态。本文件里
@@ -959,6 +986,42 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
     return img;
 }
 
+// ---- 账 #305 第385刀: 设计器子控件 VB.ListBox → 每实例一个 LISTBOX 子窗口 ----
+// ucHostInit 发射循环此前只覆盖 TextBox/Timer/PictureBox/Label/Image/ListView/工程内 UC, 没有
+// ListBox 分支 ⇒ CheckBoxCombo.ctl 设计面上的 lstListCheckBox 槽恒 NULL, UC 宿主成空壳
+// (CheckBoxCombo1/2 在 demo 里不显示)。形状与 .frm 那一路同口径 (vb6_CreateControl 建 LISTBOX),
+// 只把 parent 换成当前 UC 宿主窗。WS_VISIBLE: VB6 ListBox 默认可见 (设计器没写 Visible=0 时)。
+//
+// 账 #305 第390刀: style/hidden 两个设计期属性。
+//   style=1 (Checkbox) —— VB6 的"勾选"就是 LISTBOX 的 per-item selection (`Selected(i)`),
+//     所以必须带 `LBS_MULTIPLESEL`, 否则 LB_SETSEL 只认一项, 多选状态根本存不住;
+//   hidden=1 且 style=1 —— 这一枚注定被第389刀的下拉弹窗 SetParent 到弹窗宿主去当列表,
+//     额外给 `LBS_OWNERDRAWFIXED|LBS_HASSTRINGS` 让宿主能画"勾选框 + 文本";
+//     设计期可见的那种**不**加 owner-draw (UC 宿主收到 WM_DRAWITEM 没主人画 ⇒ 整块空白)。
+// 条目高度由弹窗在显示时 LB_SETITEMHEIGHT 定 (owner-draw 的 WM_MEASUREITEM 早在建窗时
+// 就发给 UC 宿主了, 那时没人管)。
+void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 int32_t style, int32_t hidden) {
+    HWND parent = (HWND)vb6_UserControl_hWnd;
+    DWORD dwStyle = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY;
+    if (!parent) return NULL;
+    if (style == 1) {
+        dwStyle |= LBS_MULTIPLESEL;
+        if (hidden) dwStyle |= LBS_OWNERDRAWFIXED | LBS_HASSTRINGS;
+    }
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    HWND lst = CreateWindowExW(0, L"LISTBOX", L"",
+                               dwStyle,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    if (lst) {
+        vb6_UC_ApplyFontToWindow(lst, NULL);   /* 与 Edit 同: 字体问宿主, 别自造 SimSun */
+        vb6_GeomOwnerStamp(lst, parent);        /* 账 #305 299 */
+    }
+    return lst;
+}
+
 // ---- 账 §11.299: 设计器子控件 MSComctlLib.ListView → 每实例一个 SysListView32 ----
 // 病根: `ucHostInit` 的发射循环只覆盖 TextBox/Timer/PictureBox/Label/Image/工程内 UC,
 // **ListView 一类压根没有分支** ⇒ `.ctl` 设计面上 authored 的 `lv`/`lvFilter` 恒 NULL,
@@ -1008,6 +1071,37 @@ void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
     /* 账 #305 第299刀: HostCreate 里那一戳按 `.frm` 口径跳过了 UC 宿主层, 而**这一路**是
        `.ctl` 设计面 (ucFolder 的 ViewTabs = ucTabStrip authored 在 ucFolder 自己身上),
        authored 容器就是 parent ⇒ 按精确容器覆盖回来。后写的那一戳赢。 */
+    vb6_GeomOwnerStamp(hw, parent);
+    return hw;
+}
+
+// 账 (PD 冒烟 2026-12-08, run 47927301050): **容器子控件内再嵌的工程 UC**。
+// `pdNavigator.pnlAnimation`(pdContainer) 里的 btnPlay/sldFrame、`pdCanvas.pnlNoImages`
+// 里的 lblTitle/cmdStart/… 都是孙辈设计子控件 —— 它们归属的是**容器**，不是当前
+// UserControl 宿主窗。父窗因此不能再用 vb6_UserControl_hWnd，必须显式传入容器槽
+// (cgen 从 ucHostInit 的递归里带上)。其余语义与 vb6_UC_CreateDesignUserControl 一致。
+// 缺这一条时句柄槽恒 NULL: `pdNavigator.ctl:436 sldFrame.UpdateAgainstCurrentTheme`
+// → vb6_UC_InstanceOf(NULL) → 方法体读 NULL+0x9c，0xC0000005。
+void* vb6_UC_CreateDesignUserControlIn(const char* typeName, const char* ctrlName,
+                                       int32_t left, int32_t top, int32_t width, int32_t height,
+                                       void* parentHwnd) {
+    HWND parent = (HWND)parentHwnd;
+    if (!parent || !typeName) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, -1);
+    vb6_GeomOwnerStamp(hw, parent);
+    return hw;
+}
+
+// 控件数组版 (btnPlay/lblTitle/cmdStart 这类 Index 0..n 的孙辈):
+// .frm 路把名字拼成 "<name>_<idx>" 并带 index 交给 HostCreate，这里同口径。
+void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrlName,
+                                          int32_t left, int32_t top, int32_t width, int32_t height,
+                                          void* parentHwnd, int32_t index) {
+    HWND parent = (HWND)parentHwnd;
+    if (!parent || !typeName) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, index);
     vb6_GeomOwnerStamp(hw, parent);
     return hw;
 }
@@ -1093,6 +1187,23 @@ void** vb6_UC_DesignSlotOf(void* inst, const char* name) {
     if (!r) r = vb6_ucCurrent;
     if (!r) return &orphan;
     void** slot = vb6_uc_designSlotIn(r, name);
+    /* 账 §56.67e 诊断: 槽名→值→值那枚宿主记录的类型, 只在 C3_UC_SLOT_TRACE 开着时写,
+     * 且只盯 "lblMessages" 这一类点名 (量小, 不拖慢启动)。用于「lblMessages 的槽里
+     * 为什么是一枚 pdScrollBar」这类问题取证。 */
+    if (name && strcmp(name, "lblMessages") == 0 && getenv("C3_UC_SLOT_TRACE")) {
+        void* v = slot ? *slot : NULL;
+        vb6_UCRec* vr = v ? vb6_uc_findByHwnd(v) : NULL;
+        FILE* f = fopen(getenv("C3_UC_SLOT_TRACE"), "a");
+        if (f) {
+            fprintf(f, "%lu slotof name=%s rec=%s recme=%p value=%p owner=%s ownerme=%p\n",
+                    (unsigned long)GetTickCount(), name,
+                    r->desc && r->desc->typeName ? r->desc->typeName : "?",
+                    r->me, v,
+                    (vr && vr->desc && vr->desc->typeName) ? vr->desc->typeName : "-",
+                    vr ? vr->me : NULL);
+            fclose(f);
+        }
+    }
     return slot ? slot : &orphan;
 }
 
@@ -1128,6 +1239,8 @@ int32_t vb6_UC_DesignCtrlOwner(const void* hwnd, void** outInst, const char** ou
    这句话创建期**本来就知道** (形参 hParent / 那四枚 CreateDesign* 里的 parent), 所以把它
    留住: 一处戳、一处问, 两族各有自己的答案, 也不靠名册那张 8 格的表 (语料实测 41 份 .ctl
    的顶层设计孩子 > 8 => 名册本身就装不下, 溢出那几枚静默落回现问)。
+   [2026-12-08 补] UC 设计槽位表已按 PD 实测抬到 64 格 (见 vb6forms_uc_internal.h);
+   这张 8 格表是另一件事 (容器归属名册), 仍按原样保留。
    只答「哪一窗算容器」, 不改「按哪种档」: 那一问仍在 vb6_ContainerScaleMode 里。
    顶层窗口 (窗体自己) 没有 authored 容器 => 不戳, 交回 297 那三条档。 */
 void vb6_GeomOwnerStamp(void* hwndChild, void* hwndOwner) {

@@ -8,11 +8,18 @@
 // Fix 082f: 所有stub参数类型与C3生成的头文件声明完全一致。
 
 #include <windows.h>
+#include <commctrl.h>   /* LBItemFromPt (Currency 桩) 声明在此头 */
 #include <oleauto.h>
 #include <olectl.h>
 #include <vfw.h>
 #include <oledlg.h>
 #include <stdint.h>
+#include <math.h>
+#include <shlwapi.h>
+/* Currency 的 4 位定点缩放只许问主人 vb6_CurrencyScale (vb6rtl_base.h, 账 #305
+   §11.159; 它把整数部分与小数部分拆开, 避免「先乘再舍」的双重舍入)。
+   本文件是独立的编译单元, 直接 include 那个头即可 —— 它与生成码的 #define 冲突无关。 */
+#include "vb6rtl_base.h"
 
 // Use static CRT to match the generated code linkage
 #pragma comment(lib, "gdi32.lib")
@@ -20,6 +27,96 @@
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "kernel32.lib")
+
+/* ================= Currency-boundary Declare stubs =================
+ * VB6 的 Currency 形参在 Declare 边界上是**原始 64 位定标整数** (value*10000):
+ *   ByVal -> 8 字节整数按值 (x64 通用寄存器 / x86 栈槽);
+ *   ByRef -> 指向该 int64 的指针 (API 直接写原始位, 如 GetFileSizeEx)。
+ * C3 内部把 Currency 承载为 double 的**值** (Fix 126), 生成的原型是 double/double*,
+ * 所以换算只能发生在桩里: 调用点前后都是表达式, `If API(...) <> 0 Then 用变量` 这种
+ * 同句消费等不到语句末回写 (pdFSO.FileLenW_Large 实测恒返回 0 ⇒ 所有文件判零长度 ⇒
+ * PhotoDemon 主题永远加载不出来)。
+ * 这些符号由 gen_di_stubs.ps1 从本文件自动识别为"手写符号"并跳过, 重新生成桩族文件
+ * 时不会再把它们覆盖回 1:1 double 转发。 */
+static int64_t vb6_di_cur_raw(double v) { return vb6_CurrencyScale(v); }
+static double vb6_di_cur_val(int64_t raw) { return (double)raw / 10000.0; }
+
+/* FileTimeToLocalFileTime: 两侧 Currency (ByRef), 入 raw/出 raw -> 值 */
+intptr_t __stdcall vb6_di_FileTimeToLocalFileTime(double* lpFileTime, double* lpLocalFileTime) {
+    int64_t rawIn = vb6_di_cur_raw(*lpFileTime);
+    int64_t rawOut = vb6_di_cur_raw(*lpLocalFileTime);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*, int64_t*))FileTimeToLocalFileTime)(&rawIn, &rawOut);
+    *lpLocalFileTime = vb6_di_cur_val(rawOut);
+    return r;
+}
+/* GetSystemTimeAsFileTime: Currency (ByRef) 出参 */
+void __stdcall vb6_di_GetSystemTimeAsFileTime(double* dstTime) {
+    int64_t raw = vb6_di_cur_raw(*dstTime);
+    ((void (WINAPI *)(int64_t*))GetSystemTimeAsFileTime)(&raw);
+    *dstTime = vb6_di_cur_val(raw);
+}
+/* QueryPerformanceCounter / Frequency: Currency (ByRef) 出参 */
+intptr_t __stdcall vb6_di_QueryPerformanceCounter(double* lpPerformanceCount) {
+    int64_t raw = vb6_di_cur_raw(*lpPerformanceCount);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceCounter)(&raw);
+    *lpPerformanceCount = vb6_di_cur_val(raw);
+    return r;
+}
+intptr_t __stdcall vb6_di_QueryPerformanceFrequency(double* lpFrequency) {
+    int64_t raw = vb6_di_cur_raw(*lpFrequency);
+    intptr_t r = ((intptr_t (WINAPI *)(int64_t*))QueryPerformanceFrequency)(&raw);
+    *lpFrequency = vb6_di_cur_val(raw);
+    return r;
+}
+/* GetFileSizeEx: Currency (ByRef) 出参 (LARGE_INTEGER 字节数) */
+intptr_t __stdcall vb6_di_GetFileSizeEx(intptr_t hFile, double* lpFileSize) {
+    int64_t raw = vb6_di_cur_raw(*lpFileSize);
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, int64_t*))GetFileSizeEx)(hFile, &raw);
+    *lpFileSize = vb6_di_cur_val(raw);
+    return r;
+}
+/* SetFilePointerEx: Currency (ByVal) */
+intptr_t __stdcall vb6_di_SetFilePointerEx(intptr_t hFile, double liDistanceToMove, void* lpNewFilePointer, intptr_t dwMoveMethod) {
+    int64_t raw = vb6_di_cur_raw(liDistanceToMove);
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t, void*, intptr_t))SetFilePointerEx)(hFile, raw, lpNewFilePointer, dwMoveMethod);
+}
+/* StrFormatByteSizeW: Currency (ByVal) */
+intptr_t __stdcall vb6_di_StrFormatByteSizeW(double srcSize, intptr_t ptrDstString, intptr_t sizeDstStringInChars) {
+    int64_t raw = vb6_di_cur_raw(srcSize);
+    return ((intptr_t (WINAPI *)(int64_t, intptr_t, intptr_t))StrFormatByteSizeW)(raw, ptrDstString, sizeDstStringInChars);
+}
+/* WindowFromPoint / ChildWindowFromPoint / LBItemFromPt: Currency (ByVal) 承载打包 POINT */
+intptr_t __stdcall vb6_di_WindowFromPoint(double XY) {
+    return ((intptr_t (WINAPI *)(int64_t))WindowFromPoint)(vb6_di_cur_raw(XY));
+}
+intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, double XY) {
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t))ChildWindowFromPoint)(hWndParent, vb6_di_cur_raw(XY));
+}
+intptr_t __stdcall vb6_di_LBItemFromPt(intptr_t hLB, double XY, intptr_t bAutoScroll) {
+    return ((intptr_t (WINAPI *)(intptr_t, int64_t, intptr_t))LBItemFromPt)(hLB, vb6_di_cur_raw(XY), bAutoScroll);
+}
+/* VarDecFromI8 / VarI8FromDec / VarI8FromR8 / VarI8FromStr: Currency 即 int64 载体 */
+intptr_t __stdcall vb6_di_VarDecFromI8(double i64In, void* pDecOut) {
+    return ((intptr_t (WINAPI *)(int64_t, void*))VarDecFromI8)(vb6_di_cur_raw(i64In), pDecOut);
+}
+intptr_t __stdcall vb6_di_VarI8FromDec(void* pDecIn, double* i64Out) {
+    int64_t raw = 0;
+    intptr_t r = ((intptr_t (WINAPI *)(void*, int64_t*))VarI8FromDec)(pDecIn, &raw);
+    *i64Out = vb6_di_cur_val(raw);
+    return r;
+}
+intptr_t __stdcall vb6_di_VarI8FromR8(double DblIn, double* i64Out) {
+    int64_t raw = 0;
+    intptr_t r = ((intptr_t (WINAPI *)(double, int64_t*))VarI8FromR8)(DblIn, &raw);
+    *i64Out = vb6_di_cur_val(raw);
+    return r;
+}
+intptr_t __stdcall vb6_di_VarI8FromStr(intptr_t lpStrIn, intptr_t LCID, intptr_t dwFlags, double* i64Out) {
+    int64_t raw = 0;
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int64_t*))VarI8FromStr)(lpStrIn, LCID, dwFlags, &raw);
+    *i64Out = vb6_di_cur_val(raw);
+    return r;
+}
 
 /* GDI32 forwarding stubs */
 intptr_t __stdcall vb6_di_CreateEnhMetaFileW(intptr_t a, intptr_t b, intptr_t c, intptr_t d) {
@@ -83,6 +180,20 @@ intptr_t __stdcall vb6_di_CreateWindowExW(intptr_t dwExStyle, intptr_t lpClassNa
 }
 intptr_t __stdcall vb6_di_GetWindowLongW(intptr_t hWnd, intptr_t nIndex) {
     return (intptr_t)(uintptr_t)GetWindowLongW((HWND)(uintptr_t)hWnd, (int)nIndex);
+}
+/* GetWindow — §56.73. VB6 口径: 顶层窗体的 GW_OWNER 是隐藏的 ThunderMain。
+ * 只在真 API 回 NULL 时补答, 且**从不真的设 owner** —— 设了的话 .NET
+ * Process.MainWindowHandle (靠"无主 + 可见"认主窗口) 会让 GUI 套件全体找不到主窗口
+ * (实测 2026-12-07: BalloonTooltips/Charts2020/czUI/… 全部 10s 超时)。
+ * 实现在 vb6forms.c (窗口类名 VB6_Form_* 判定 + ThunderRT6Main 懒建)。 */
+extern void* vb6_Forms_GetOwnerOverride(void* hwnd);
+intptr_t __stdcall vb6_di_GetWindow(intptr_t hWnd, intptr_t wCmd) {
+    intptr_t r = (intptr_t)(uintptr_t)GetWindow((HWND)(uintptr_t)hWnd, (UINT)wCmd);
+    if (r == 0 && (int)wCmd == 4 /* GW_OWNER */) {
+        void* ov = vb6_Forms_GetOwnerOverride((void*)(uintptr_t)hWnd);
+        if (ov) return (intptr_t)(uintptr_t)ov;
+    }
+    return r;
 }
 intptr_t __stdcall vb6_di_TrackMouseEvent(intptr_t lpEventTrack) {
     return (intptr_t)TrackMouseEvent((LPTRACKMOUSEEVENT)(uintptr_t)lpEventTrack);
@@ -485,10 +596,9 @@ intptr_t __stdcall vb6_di_PutMem4(intptr_t Addr, intptr_t Value) {
  *   VarPtr  #644 (mov eax,[esp+4]; ret 4) —— 与 Fix 092z-2 的序号对照一致 (无漂移)
  * 语义照 DLL 原样: 裸解引用, 不做 NULL/边界/对齐检查 (文档同款措辞), 非法地址同 VB6
  * 一样直接 AV —— 不在此处伪造保护。
- * GetMem8/PutMem8 的 8 字节载体: C3 把 Currency 按值语义映射为 double (Fix 126, mapType),
- *   故桩按 double 收/出, 用 memcpy 保位模式 (不经过 FP 寄存器, SNaN/非规格化原样过) ——
- *   与文档 `Value As Currency` 的声明形 ABI 一致 (x64: 第二参 XMM1; x86: 12 字节栈参,
- *   与 #308 的 ret 0xc 同形)。
+ * GetMem8/PutMem8 的 8 字节载体: Declare 边界上的 Currency 是原始 64 位整数 (value*10000),
+ *   而 C3 内部承载为 double 的**值** (Fix 126), 故桩在边界上换算: 入参按 *10000 还原成
+ *   原始位, 出参按 /10000 换回值 (memcpy 保位模式, raw 即被搬运的 8 字节)。
  * GetMemPtr/PutMemPtr: msvbvm60.dll **不导出** (名字表 0 命中), 是 twinBASIC 扩展 ——
  *   指针宽度 (x86 4 / x64 8) 的读/写; C3 侧即 intptr_t, 声明形:
  *   GetMemPtr(ByVal Address As LongPtr, ByRef retVal As LongPtr)
@@ -505,7 +615,9 @@ void __stdcall vb6_di_GetMem4(intptr_t Address, int32_t* retVal) {
     *retVal = *(const int32_t*)(uintptr_t)Address;
 }
 void __stdcall vb6_di_GetMem8(intptr_t Address, double* retVal) {
-    memcpy(retVal, (const void*)(uintptr_t)Address, 8);
+    int64_t raw;
+    memcpy(&raw, (const void*)(uintptr_t)Address, 8);
+    *retVal = (double)raw / 10000.0;
 }
 void __stdcall vb6_di_GetMemPtr(intptr_t Address, intptr_t* retVal) {
     *retVal = *(const intptr_t*)(uintptr_t)Address;
@@ -518,7 +630,8 @@ void __stdcall vb6_di_PutMem2(intptr_t Address, int16_t Value) {
 }
 /* PutMem4 见上方 (Fix 族1, ComCtlsDemo 先加的那枚) —— 值与落点都是 4 字节, 与 #307 同语义。 */
 void __stdcall vb6_di_PutMem8(intptr_t Address, double Value) {
-    memcpy((void*)(uintptr_t)Address, &Value, 8);
+    int64_t raw = (int64_t)(Value * 10000.0);
+    memcpy((void*)(uintptr_t)Address, &raw, 8);
 }
 void __stdcall vb6_di_PutMemPtr(intptr_t Address, intptr_t Value) {
     *(intptr_t*)(uintptr_t)Address = Value;
@@ -683,4 +796,51 @@ intptr_t __stdcall vb6_di_GdipCreateHBITMAPFromBitmap(intptr_t bitmap, intptr_t 
     fn_t fn = (fn_t)vb6_di_ctd_proc(L"gdiplus.dll", "GdipCreateHBITMAPFromBitmap");
     if (!fn) return 2;   /* GdiplusNotInitialized 同档 */
     return (intptr_t)fn((void*)bitmap, (HBITMAP*)hbmReturn, (DWORD)background);
+}
+/* ---- vbman-demo ZipArchive\vbzip 暴露出的缺桩（2026-12-06 第407格附2） ----
+ * 这五枚此前没有会话用到，生成器表里就没有；按 C3 本会话交出的原型逐字补。
+ * 参数类型是调用方 ABI（ByVal Long → intptr_t / BSTR / int32_t*），转发用函数指针。 */
+intptr_t __stdcall vb6_di_DeleteFileW(intptr_t lpFileName) {
+    typedef BOOL (WINAPI* fn_t)(LPCWSTR);
+    fn_t fn = (fn_t)DeleteFileW;
+    return (intptr_t)fn((LPCWSTR)lpFileName);
+}
+intptr_t __stdcall vb6_di_OemToCharBuffA(void* lpszSrc, BSTR lpszDst, intptr_t cchDstLength) {
+    typedef BOOL (WINAPI* fn_t)(LPCSTR, LPSTR, DWORD);
+    fn_t fn = (fn_t)OemToCharBuffA;
+    return (intptr_t)fn((LPCSTR)lpszSrc, (LPSTR)lpszDst, (DWORD)cchDstLength);
+}
+intptr_t __stdcall vb6_di_CommandLineToArgvW(intptr_t lpCmdLine, int32_t* pNumArgs) {
+    typedef LPWSTR* (WINAPI* fn_t)(LPCWSTR, int*);
+    fn_t fn = (fn_t)CommandLineToArgvW;
+    return (intptr_t)fn((LPCWSTR)lpCmdLine, (int*)pNumArgs);
+}
+void __stdcall vb6_di_ExitProcess(intptr_t uExitCode) {
+    ExitProcess((UINT)uExitCode);
+}
+intptr_t __stdcall vb6_di_WriteConsoleW(intptr_t hConsoleOutput, void* lpBuffer,
+                                        intptr_t nNumberOfCharsToWrite,
+                                        int32_t* lpNumberOfCharsWritten, intptr_t lpReserved) {
+    typedef BOOL (WINAPI* fn_t)(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID);
+    fn_t fn = (fn_t)WriteConsoleW;
+    return (intptr_t)fn((HANDLE)hConsoleOutput, lpBuffer, (DWORD)nNumberOfCharsToWrite,
+                        (LPDWORD)lpNumberOfCharsWritten, (LPVOID)lpReserved);
+}
+/* 账 #305 第384刀: VB6 `Declare Function SetWindowsHookEx Lib "user32" Alias "SetWindowsHookExA"
+   (ByVal idHook&, ByVal lpfn&, ByVal hmod&, ByVal dwThreadId&) As Long` (CheckBoxCombo 的键盘/鼠标
+   钩子)。C3 为这枚 Declare 生成的直接引用是 `extern intptr_t __stdcall vb6_di_SetWindowsHookExA
+   (int32_t idHook, int32_t lpfn, int32_t hmod, int32_t dwThreadId)` + 一个 `vb6_lw_*` 转发器, 但当初
+   冻结 DI 桩集的 canonical 生成 session 只声明过 W 变体 (生成族文件只有 vb6_di_SetWindowsHookExW)
+   → A 无定义 → demo LNK2019。此为"canonical 全量语料 session 不含 build-gated demo"的漏网桩, 故补到
+   手写档 vb6_di_stubs.c (生成器跳过此文件, 既不重复也不被覆盖)。
+   签名**逐字对齐 C3 当前生成的原型**: 四枚 ByVal Long 形参 = int32_t (遵守 VB/TwinBASIC "Long 恒
+   32 位"语义), 返回 = intptr_t (容纳 HHOOK)。
+   ⚠ 约定注记: 旧 Fix 081e 把 Declare 里 `ByVal As Long`/`As Long` 返回值"自动加宽为 intptr_t"的约定
+   已作废 (它违反 VBA7/TwinBASIC: 句柄/指针完整性应由源码显式 `As LongPtr` 获得, 而非在 Declare 边界
+   暗中加宽 Long)。本桩不据加宽约定, 而是**照 C3 实际生成的原型签名**写, 保证 stdcall @N 与形参宽度
+   逐位吻合; 若后续按新约定调整 C3 的 Declare→C 类型映射 (Long 恒 int32_t、LongPtr=intptr_t), 生成器
+   会据新原型重出此桩, 手写档需同步。*/
+intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t idHook, int32_t lpfn, int32_t hmod, int32_t dwThreadId) {
+    return ((intptr_t (WINAPI *)(int, HOOKPROC, HINSTANCE, DWORD))SetWindowsHookExA)
+           (idHook, (HOOKPROC)(UINT_PTR)lpfn, (HINSTANCE)(UINT_PTR)hmod, (DWORD)dwThreadId);
 }

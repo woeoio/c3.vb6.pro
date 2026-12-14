@@ -100,6 +100,7 @@
         }
     }
     if (_wcsicmp(name, L"Enabled") == 0) { EnableWindow((HWND)obj, vb6_ho_variantToLong(v) ? TRUE : FALSE); return 1; }
+    if (_wcsicmp(name, L"Style") == 0) { vb6_SetButtonStyle(obj, vb6_ho_variantToLong(v)); return 1; }
     // 账 #247: 与读侧同一个出口 —— 四档各写自己那一档 (单位 = 所在容器的 ScaleMode,
     // 并把写进去的数存进 VB 侧读数缓存)。以前这一支把四档一起读成缇、再整体 MoveWindow:
     // 写 .Left 会把 Top/Width/Height 也按缇重算一遍推回窗口, 而且谁都不存, 于是同一句
@@ -114,6 +115,48 @@
        PaintPicture 无处可画。 */
     if (_wcsicmp(name, L"AutoRedraw") == 0) { vb6_FormSetAutoRedraw(obj, vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"Picture") == 0) { vb6_FormSetPictureProp(obj, v); return 1; }
+    /* 账 (b727): 窗体标准属性 **WindowState** 的写侧 —— 与读侧同一处权威
+     * (vb6_SetWindowState / vb6_GetWindowState), 与发码侧 kFormPseudoRows 那一行同源。
+     * 以前宿主模型的写侧不认这个名字 ⇒ 晚绑定写 `对象.WindowState = vbMaximized` 静默
+     * 被忽略 (写侧的未知属性本来就不报 438) ⇒ 窗口状态压根没落下去。
+     * vb6_SetWindowState 自带 MDI 那一档的处理 (子窗不能直接 ShowWindow 最大化),
+     * 所以这里只交值, 不另写一套。 */
+    if (_wcsicmp(name, L"WindowState") == 0) { vb6_SetWindowState(obj, vb6_ho_variantToLong(v)); return 1; }
+    /* 账 (b733): **CurrentX / CurrentY / DrawWidth** 的写侧 —— 与读侧同一处权威
+     * (vb6_SetCurrentX / vb6_SetCurrentY / vb6_Form_DrawSetWidth), 照 b727 那一枚
+     * WindowState 的先例: 读侧与写侧必须成对, 否则同一个属性「读得到、写不进」。
+     * 以前宿主模型的写侧不认这些名字 ⇒ 晚绑定写 `对象.CurrentX = 100` 静默被忽略
+     * (写侧的未知属性本来就不报 438) ⇒ **笔位 / 线宽压根没落下去**。
+     *
+     * **ScaleLeft / ScaleTop / ScaleWidth / ScaleHeight**: b733 曾据「VB6 里运行时只读」
+     * 刻意不接 —— 该前提在 b740 被真 VB6 6.00.9782 **分档一手实测推翻**(见 VB6_SCALE_PROBE §十一):
+     * 默认 / Twips / vbUser / Scale 之后再写 四种前置, 四枚**全是 read/write、保小数、互独立**。
+     * ⇒ b741 接上写侧, 走与读侧同一条权威 vb6_SetScale*(读-改-写 vb6_UserScaleOf, 未挂坐标系按
+     * 派生值), **不伪造** —— b733「接错比没接更糟」的告诫仍立, 故 setter 语义必须与读侧同主。 */
+    if (_wcsicmp(name, L"CurrentX") == 0)  { vb6_SetCurrentX(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"CurrentY") == 0)  { vb6_SetCurrentY(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"DrawWidth") == 0) { vb6_Form_DrawSetWidth(obj, vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleLeft") == 0)  { vb6_SetScaleLeft(obj,  (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleTop") == 0)   { vb6_SetScaleTop(obj,   (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleWidth") == 0) { vb6_SetScaleWidth(obj, (float)vb6_ho_variantToDouble(v)); return 1; }
+    if (_wcsicmp(name, L"ScaleHeight") == 0){ vb6_SetScaleHeight(obj,(float)vb6_ho_variantToDouble(v)); return 1; }
+    /* 账 (b748): 窗体/容器 paint 类标准属性 **写侧** —— 与读侧(uc_hostmodel_getprop.inc
+     * L371-375 `BackColor`/`ForeColor` 走 vb6_GetControl*Color)同一份存储、同一权威
+     * (vb6forms_ctrl.c 那对 Set/Get), 也与发码强类型路 getControlPropWriteFn 的
+     * forecolor/backcolor/mousepointer/mouseicon 四条同源。此前宿主模型写侧不认这几个名字,
+     * 晚绑定 `对象.BackColor = c` 只落 reportUnknown ⇒ 值不写 + UnknownMemberCount 刷屏
+     * (不污染运行, 但读得到写不进)。BackColor/ForeColor/MousePointer 是纯数值属性, 直接交
+     * 既有 setter(与读侧成对, 单位/换算同主)。 */
+    if (_wcsicmp(name, L"BackColor") == 0)    { vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"ForeColor") == 0)    { vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"MousePointer") == 0) { vb6_SetMousePointer((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    /* 账 (b748 收下 / b750 落地): Icon / MouseIcon 是 IPictureDisp 对象属性。b748 先按
+     * kTvKnown 手法显式收下(不伪造、不 reportUnknown); b750 接上 picture->handle 真写:
+     * vb6_FormSetIconProp / vb6_FormSetMouseIconProp (vb6forms_picture_prop.c), 与
+     * vb6_FormSetPictureProp 同一 QI-临时引用+末尾 Release 所有权。Nothing -> 清(WM_SETICON
+     * NULL / vb6_SetMouseIcon NULL), 与 VB6 `Form.Icon = Nothing` 一致; 真 picture 取其 HICON。 */
+    if (_wcsicmp(name, L"Icon") == 0)     { vb6_FormSetIconProp(obj, v); return 1; }
+    if (_wcsicmp(name, L"MouseIcon") == 0){ vb6_FormSetMouseIconProp(obj, v); return 1; }
     /* 账 #305 第三百五十一刀: RichTextBox.RightMargin (VB6 侧缇)。
        RichEdit 的 EM_SETMARGINS 以缇计右边距; 标准 Edit 没有 VB6 这一格,
        所以只认 RICHEDIT 类。同值重写也返回 1 (与样式位那批同一口径)。 */

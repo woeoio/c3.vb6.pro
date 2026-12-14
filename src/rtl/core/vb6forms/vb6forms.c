@@ -5,6 +5,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <setjmp.h>   /* b732: 宿主落点要在泵自己的帧里 setjmp */
+#include <stdint.h>   /* b732: int32_t */
 #include <psapi.h>    /* K32GetModuleInformation (崩溃栈扫描) */
 #include <shellapi.h>
 // C29-T: timeSetEvent / TIME_PERIODIC 的声明处。这里踩过一次坑：常量手抄成 0x02（真值是 1）
@@ -405,6 +407,52 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
     int borderStyle);
 
+// §56.73: VB6 编译产物的隐藏 ThunderMain 窗 (class "ThunderRT6Main", 标题 = App.Title,
+// 0x0 且不可见) 是所有顶层窗体的 owner —— 参考 VB6 exe 的 EnumWindows 里永远有这一条。
+// C3 之前不建它, 于是 `GetWindow(Forms(0).hWnd, GW_OWNER)` 一律回 0:
+//   · PhotoDemon `OS.ThunderMainHWnd()` 就靠这一问 (拿不到再 FindWindowW 兜底也拿不到);
+//   · 它拿到 0 之后 `SetTimer(0, ObjPtr(Me), interval, proc)` 变成**线程计时器**,
+//     Windows 把 nIDEvent 换成自己配的小 ID, 计时器回调把那个小整数当 pdTimer* 解引用
+//     ⇒ 冒烟实测 0xC0000005 read 0x7FE8 (pdTimer_TimerEventArrived+7 读 [this+8])。
+//   · PD 还会去 Subclass 这个 hWnd (pdThunderMain 监听 WM_QUERYENDSESSION) —— 真窗口才有意义。
+// ⚠ 只回答 **API 口径**, 不真的把 ThunderMain 设成 owner: 真 owner 会让
+//   .NET `Process.MainWindowHandle` (以及任何"找无主顶层窗"的探测) 找不到主窗口,
+//   GUI 套件会全体超时 —— 实测 2026-12-07。真正的 GetWindow 已回 0 时才补这一answer。
+static HWND g_vb6ThunderMain = NULL;
+
+const wchar_t* vb6_AppTitleBorrow(void);   // vb6rtl_system.c: App.Title 只读借用
+static int vb6_tabIsFormWindow(HWND hwnd); // 定义在 Tab 导航段: 类名 VB6_Form_<X>
+
+static LRESULT CALLBACK vb6_ThunderMainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    return DefWindowProcW(hWnd, msg, wParam, lParam);
+}
+
+static HWND vb6_EnsureThunderMain(void) {
+    if (g_vb6ThunderMain && IsWindow(g_vb6ThunderMain)) return g_vb6ThunderMain;
+    HINSTANCE hi = (HINSTANCE)GetModuleHandleW(NULL);
+    WNDCLASSEXW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = vb6_ThunderMainProc;
+    wc.hInstance = hi;
+    wc.lpszClassName = L"ThunderRT6Main";
+    RegisterClassExW(&wc);   // 已注册时失败无妨
+    const wchar_t* title = vb6_AppTitleBorrow();
+    g_vb6ThunderMain = CreateWindowExW(0, L"ThunderRT6Main", title ? title : L"",
+                                       WS_POPUP, 0, 0, 0, 0,
+                                       NULL, NULL, hi, NULL);
+    return g_vb6ThunderMain;
+}
+
+// vb6_di_GetWindow 在真正的 GetWindow 回 0 时问这一句 (GW_OWNER 专用):
+// 顶层窗体 → 隐藏 ThunderMain; 其余窗口/控件 → NULL (交回原值 0)。
+void* vb6_Forms_GetOwnerOverride(void* hwndV) {
+    HWND hwnd = (HWND)hwndV;
+    if (!hwnd) return NULL;
+    if (!vb6_tabIsFormWindow(hwnd)) return NULL;
+    return (void*)vb6_EnsureThunderMain();
+}
+
 void* vb6_CreateFormWindow(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData) {
     return vb6_CreateFormWindowB(className, formName, x, y, width, height,
@@ -471,7 +519,7 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
         style,
         px, py,
         winW, winH,
-        NULL,   // 无父窗口
+        NULL,   // 无父窗口 (owner 由 GetWindow(GW_OWNER) 的 VB6 口径回答, 见 §56.73)
         NULL,   // 无菜单
         (HINSTANCE)hInstance,
         userData  // 传递给WM_CREATE
@@ -525,12 +573,14 @@ static int vb6_GBoxBorderStyle(HWND hwnd) {
     return v ? (int)(v - 1) : 1;
 }
 
-// Fix 162f-extlist: 取 groupbox 的标题底色 (父窗 BackColor, 未设回落 BTNFACE)。
+// Fix 162f-extlist: 取 groupbox 的标题底色。
+// 账 #305 第393刀: VB6 的 Frame 是**不透明**控件, 客户区/标题带都用**自身** BackColor 填
+// (未显式设色回落 BTNFACE, 与 VB6 默认 &H8000000F 等效)。此前取**父窗**底色 —— 父窗是默认
+// BTNFACE 时逐格相同 (旧参考 LVStyles/Inbox 都是默认窗体, 故一直没露馅), 但父窗非默认色时
+// 就把 Frame 内部填成了父窗色: 本 demo 的 Form=&H00FFFFFF 白, Frame1 无设色 → 填白, 而 VB6
+// 参考是 240 灰。改取自身色后, 默认容器下逐格与改前相同, 仅父窗非默认色时才修正为 VB6 观感。
 static COLORREF vb6_GBoxTitleBg(HWND hwnd) {
-    HWND parent = GetParent(hwnd);
-    COLORREF bg = parent ? vb6_ColorToColorRef(vb6_GetControlBackColor((void*)parent))
-                         : GetSysColor(COLOR_BTNFACE);
-    return bg;
+    return vb6_ColorToColorRef(vb6_GetControlBackColor((void*)hwnd));
 }
 
 static LRESULT CALLBACK vb6_GroupBoxSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -611,6 +661,14 @@ static LRESULT CALLBACK vb6_GroupBoxSubclassProc(HWND hwnd, UINT msg, WPARAM wp,
             }
         }
         return r;
+    }
+    if (msg == WM_CTLCOLORSTATIC) {
+        // 账 #305 第393刀: 住在 Frame 里的 Label/STATIC (lblInfo 等) 向**直接父窗**要前景/底色,
+        // 即发给本 groupbox —— 此前 groupbox 子类**从不**处理这条 (Form/PictureBox/SSTab 都有),
+        // 一路落 BUTTON 的 DefWindowProc ⇒ 设计期 ForeColor 丢失 (本 demo lblInfo 黑字, 症状②)。
+        // 与那三处共用同一个出口 vb6_ApplyCtlColorStatic; 未接管 (返 0) 时保持原生 fallthrough。
+        LRESULT br393 = vb6_ApplyCtlColorStatic((HDC)wp, (HWND)lp);
+        if (br393) return br393;
     }
     if (msg == WM_CTLCOLORBTN) {
         // Fix 162e-extlist: Frame 内的 CheckBox/OptionButton 向本 Frame 要背景刷 ——
@@ -1083,6 +1141,20 @@ int vb6_AnyThreadWindowVisible(void) {
 // 消息循环
 // ============================================================
 
+// b732 (第三十一刀): 长跳转跨过了事件处理器的**收尾** ⇒ RTL 里「回调正在执行」这类
+//   守卫会**留在脏状态**。
+//   实测 (b732 夹具, 主泵那一层): Timer 的 inCallback 置 1 之后, 复位那一行
+//   (`inCallback = 0`) 被 longjmp 跨过去了 ⇒ 之后**每一拍** Timer 都被当成
+//   「上一拍还没返回」丢弃 ⇒ 计时器再也不响 (进程活着, 但什么都不发生 —— 实测
+//   stdout 停在 B732-MAIN-RAISE, 泵在空转 30 秒被超时杀掉)。
+//   ⇒ 宿主接住之后必须把这些守卫擦干净。单线程 ⇒ 此刻不可能真有别的回调在跑
+//   ⇒ 全部清零是对的。
+//   审计口径 (b732): 全 RTL 只有这一处防重入守卫 (grep inCallback 只有 Timer 这一族);
+//   事件处理器自身的 On Error 帧由 vb6_err_unwind_to_depth 负责回退 (宿主接住时)。
+static void vb6_ResetDispatchGuards(void) {
+    for (int i = 0; i < g_timerCount; i++) g_timerTable[i].inCallback = 0;
+}
+
 int vb6_MessageLoop(void) {
     MSG msg;
     // czUI fix: 消息循环启动后设计器 Timer 才允许触发 (VB6 语义: Timer 事件
@@ -1104,11 +1176,41 @@ int vb6_MessageLoop(void) {
     // **必须在消息循环内 fire**: OLEDropMode 的 Register 发生在延迟的 Form_Load
     // (PostMessage 0x7FF0) 里, 循环前 g_targetCount 还是 0, 什么都 fire 不到 (实测踩过)。
     {
+        // b732 (第三十一刀): 宿主落点 —— **未处理错误不再直接打死宿主进程**。
+        //   两个 raise 尾巴报完消息之后会 longjmp 回这里 (vb6_host_err_jump),
+        //   由这一层决定「继续」还是「结束」(默认继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束)。
+        //   落点必须**在泵自己的帧里** setjmp: 辅助函数里 setjmp 再返回是不成的
+        //   (那一帧早被后续调用踩掉了, longjmp 回去读到的是垃圾)。
+        //   跨 longjmp 存活的局部量一律要 volatile (C 标准 7.13.2.1: setjmp 与 longjmp
+        //   之间被改过的非 volatile 自动变量, longjmp 之后是不确定的)。
+        extern jmp_buf* vb6_host_err_begin(void);
+        extern void    vb6_host_err_end(void);
+        extern int     vb6_host_err_take(int32_t errNum);
+        extern int32_t vb6_ErrNumber(void);
+        jmp_buf* volatile hostLanding = vb6_host_err_begin();
         wchar_t oleFlag44[8] = { 0 };
-        int oleFired44 = 0;
+        volatile int oleFired44 = 0;
         if (GetEnvironmentVariableW(L"C3_OLEDDB_TEST", oleFlag44, 8) > 0) {
             extern void vb6_oleDD_FireTestDropAtRegistered(void);
             while (!vb6_Forms_QuitPending() && GetMessage(&msg, NULL, 0, 0)) {
+                if (hostLanding && setjmp(*hostLanding) != 0) {
+                    int32_t hErr = vb6_ErrNumber();
+                    vb6_ResetDispatchGuards();   /* b732: 擦掉被 longjmp 跨过去的收尾状态 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump caught err=%d\n", (int)hErr);
+                        fflush(stderr);
+                    }
+                    if (vb6_host_err_take(hErr)) {
+                        if (hostLanding) vb6_host_err_end();
+                        ExitProcess((UINT)hErr);
+                    }
+                    ZeroMemory(&msg, sizeof(msg));   /* longjmp 后 msg 不确定 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump loop continue\n");
+                        fflush(stderr);
+                    }
+                    continue;   /* 落点继续在位 (下一轮重新 setjmp) */
+                }
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
                 if (!oleFired44) {
@@ -1129,6 +1231,24 @@ int vb6_MessageLoop(void) {
             /* 账 #163/#168：VK_TAB 由自研导航器接管（关掉 = C3_OCX_NO_TABNAV=1，退回旧行为做 A/B）。 */
             int useTabNavMain = (GetEnvironmentVariableW(L"C3_OCX_NO_TABNAV", NULL, 0) <= 0);
             while (!vb6_Forms_QuitPending() && GetMessage(&msg, NULL, 0, 0)) {
+                if (hostLanding && setjmp(*hostLanding) != 0) {
+                    int32_t hErr = vb6_ErrNumber();
+                    vb6_ResetDispatchGuards();   /* b732: 擦掉被 longjmp 跨过去的收尾状态 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump caught err=%d\n", (int)hErr);
+                        fflush(stderr);
+                    }
+                    if (vb6_host_err_take(hErr)) {
+                        if (hostLanding) vb6_host_err_end();
+                        ExitProcess((UINT)hErr);
+                    }
+                    ZeroMemory(&msg, sizeof(msg));   /* longjmp 后 msg 不确定 */
+                    if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                        fprintf(stderr, "[C3_ERR_TRACE] pump loop continue\n");
+                        fflush(stderr);
+                    }
+                    continue;   /* 落点继续在位 (下一轮重新 setjmp) */
+                }
                 // P24-Timer: WM_TIMER现在由WndProc分发, 消息循环不再拦截
                 if (useTabNavMain && vb6_TabNavKey(&msg)) continue;
                 // 账 #83(b)：主泵也接管对话框式键盘导航
@@ -1139,6 +1259,7 @@ int vb6_MessageLoop(void) {
                 }
             }
         }
+        if (hostLanding) vb6_host_err_end();
     }
     /* 泵因退出挂起而结束时 msg 没被赋值过 —— 不可把栈上垃圾当退出码交回去。 */
     if (vb6_Forms_QuitPending()) { msg.message = WM_QUIT; msg.wParam = 0; }
@@ -1339,7 +1460,14 @@ static LONG WINAPI vb6_heapCorruptVEH(EXCEPTION_POINTERS* ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
     int isCorrupt = (code == 0xC0000374);
     int isAV = (code == 0xC0000005);
-    if (!isCorrupt && !isAV)
+    /* 账 §56.71: 第三档 —— **软件 raise**（0x8000xxxx）。PhotoDemon 启动冒烟里出现过
+     * `code=0x80000026 addr=00000000` 逃出窗口回调（内核再包成 0xC000041D），而这一档
+     * 既不是 AV 也不是堆损坏，于是旧闸整段跳过、只剩 filter 那几条回调边界帧 ——
+     * 真正抛出的那一位在哪一行根本看不见（9C760C 只是 handler 自己）。
+     * 三个已知噪声不让它进：断点 0x80000003 / 单步 0x80000004 / C++ EH 0xE06D7363。 */
+    int isRaise = ((code & 0xF0000000u) == 0x80000000u) && code != 0x80000003u
+                  && code != 0x80000004u && code != 0xE06D7363u;
+    if (!isCorrupt && !isAV && !isRaise)
         return EXCEPTION_CONTINUE_SEARCH;
     /* 账 #181: 这个出口以前无闸 —— 栈溢出时它自己会再 fault (CreateFileA/栈扫描),
      * 于是同一份递归栈被写 4 遍、真正的第一现场排在最后 ⇒ 同一个故障地址只记一次。
@@ -1357,6 +1485,10 @@ static LONG WINAPI vb6_heapCorruptVEH(EXCEPTION_POINTERS* ep) {
         if (isCorrupt)
             n = wsprintfA(buf, "=== HEAP CORRUPTION code=0xC0000374 addr=%p ===\r\n",
                           ep->ExceptionRecord->ExceptionAddress);
+        else if (isRaise)
+            n = wsprintfA(buf, "=== RAISE code=0x%08lX addr=%p nparam=%lu ===\r\n",
+                          (unsigned long)code, ep->ExceptionRecord->ExceptionAddress,
+                          (unsigned long)ep->ExceptionRecord->NumberParameters);
         else
             /* 账 #182: ExceptionInformation[0] 的 8 = **执行(DEP)**, 不是写。
              * 旧写法一律 `? "WRITE" : "READ"` 把跳飞(rip=0x1 这类)打成 "WRITE"，
@@ -1422,7 +1554,7 @@ static LONG WINAPI vb6_heapCorruptVEH(EXCEPTION_POINTERS* ep) {
                 }
             }
         }
-        if (isAV) {
+        if (isAV || isRaise) {
             /* 账 #182: 扫描目标改成**主 exe 镜像**，不再问"故障地址落在哪个模块"。
              * 旧写法在 `call` 跳飞（rip=0x1 这类）时拿不到模块句柄 ⇒ 整段栈扫描被跳过，
              * 而现场恰恰只有这一种形态需要它；且生成代码全在 exe 里，扫系统模块没有用处。 */
@@ -1917,13 +2049,44 @@ void vb6_ShowForm(void* hwnd, int modal) {
         // 本地消息循环 (直到窗体被销毁)
         MSG msg;
         int traceMsg = traceModal;
-        int msgCount = 0;
+        volatile int msgCount = 0;
         /* Fix 144b: IsDialogMessageA 会吞掉非对话框窗口的键盘/命令消息, 可用
          * C3_OCX_NO_DLGMSG=1 关闭 (对照实验/排障). */
         int useDlgMsg = (GetEnvironmentVariableW(L"C3_OCX_NO_DLGMSG", NULL, 0) <= 0);
         /* 账 #163/#168：模态这条也一样接管 VK_TAB（与主泵同一个开关）。 */
         int useTabNav = (GetEnvironmentVariableW(L"C3_OCX_NO_TABNAV", NULL, 0) <= 0);
+        /* 第二十刀 (b721): 只认「曾可见 → 变不可见」这一 transition, 不认「从来不可见」。
+         * 理由: 上面 ShowWindow 用的是 SW_SHOWDEFAULT (:1883), 它遵循启动信息的 wShowWindow ——
+         * 以隐藏方式启动进程时 (Start-Process -WindowStyle Hidden) 窗体压根不上屏。
+         * 那种情形下今天的行为是等到 Unload 才退出, 本刀不去改它 (实测: 无守卫时隐藏启动
+         * 会让 Show 立刻空返回, 对话框一次都没露过面)。仓库的 exe 跑法与 PD 冒烟都是
+         * -NoNewWindow (run_tests.ps1:720 / pd_smoke_probe.ps1:46), 窗体正常上屏。 */
+        // b732 (第三十一刀): 模态泵也装一枚宿主落点 —— 模态对话框里抛出来的未处理
+        //   错误同样**交回宿主**, 不再直接打死进程 (口径与主泵一致)。
+        //   落点必须**在泵自己的帧里** setjmp (辅助函数里 setjmp 再返回是不成的:
+        //   那一帧早被后续调用踩掉了, longjmp 回去读到的是垃圾)。
+        //   seenVisible721 / msgCount 跨 longjmp 存活 ⇒ 必须 volatile (C 标准 7.13.2.1)。
+        extern jmp_buf* vb6_host_err_begin(void);
+        extern void    vb6_host_err_end(void);
+        extern int     vb6_host_err_take(int32_t errNum);
+        extern int32_t vb6_ErrNumber(void);
+        jmp_buf* volatile modalLanding = vb6_host_err_begin();
+        volatile int seenVisible721 = IsWindowVisible((HWND)hwnd) ? 1 : 0;
         while (IsWindow((HWND)hwnd) && GetMessage(&msg, NULL, 0, 0)) {
+            if (modalLanding && setjmp(*modalLanding) != 0) {
+                int32_t hErr = vb6_ErrNumber();
+                vb6_ResetDispatchGuards();   /* b732: 擦掉被 longjmp 跨过去的收尾状态 */
+                if (GetEnvironmentVariableA("C3_ERR_TRACE", NULL, 0) > 0) {
+                    fprintf(stderr, "[C3_ERR_TRACE] modal caught err=%d\n", (int)hErr);
+                    fflush(stderr);
+                }
+                if (vb6_host_err_take(hErr)) {
+                    if (modalLanding) vb6_host_err_end();
+                    ExitProcess((UINT)hErr);
+                }
+                ZeroMemory(&msg, sizeof(msg));   /* longjmp 后 msg 不确定 */
+                continue;   /* 落点继续在位 (下一轮重新 setjmp) */
+            }
             if (traceMsg && msgCount < 80) {
                 wchar_t cap[128] = {0};
                 GetWindowTextW((HWND)hwnd, cap, 128);
@@ -1941,9 +2104,21 @@ void vb6_ShowForm(void* hwnd, int modal) {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
+            /* 第二十刀 (b721): VB6 的 `Show vbModal` 在窗体**被隐藏**时就返回, 不只是被销毁。
+             * PhotoDemon 的 cmdBar_OKClick / cmdBar_CancelClick 都是 `Me.Hide`
+             * (Dialog_UITheme.frm:267/272), 而 DialogManager.bas:617 在 ShowDialog 返回后
+             * **立刻**读 DialogResult、:620 取新设置、:621 Unload —— 隐藏不退出模态循环的话,
+             * 那几行永远执行不到, PD 首启就永久卡在「Theme and language」对话框上。
+             * 判据必须放在 DispatchMessage **之后**: Hide 是在派发点击/Timer 消息时发生的,
+             * 而 while 条件里的 GetMessage 会阻塞 —— 隐藏之后若再无消息, 条件永远没机会重算
+             * (最小夹具实证: Me.Hide 版进程 12 秒不退出, stdout 停在模态中那一格)。
+             * 只加这一处出口, 不动 IsWindow 那支 (Unload/销毁路径原样, b720 夹具仍走它)。 */
+            if (IsWindowVisible((HWND)hwnd)) seenVisible721 = 1;
+            else if (seenVisible721) break;
             if (msg.message == WM_QUIT && traceModal)
                 fprintf(stderr, "[C3_MODAL] 收到 WM_QUIT, 模态循环结束 (hwnd=%p)\n", hwnd);
         }
+        if (modalLanding) vb6_host_err_end();
         // 259: 模态循环也是内层泵：它的 GetMessage 若把那条 quit 抄了，Show 还回去、主循环则永久阻塞。
         vb6_RePostQuitIfTaken(&msg);
         if (traceModal)

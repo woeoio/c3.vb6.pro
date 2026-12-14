@@ -201,49 +201,70 @@
     // `TxtARGB(0).Text = v` (TextBox 控件数组元素的默认属性写入).
     // 不处理时 LHS 会被展开为 `vb6_GetControlText(vb6_hwnd_TxtARGB)(0)` →
     // C2064/C2106. 正确形态: vb6_SetControlText(vb6_CtrlArr_GetAt(&vb6_arr_X, i), v).
+    // 账 §56.59（C2440 桶 A）: 同一段接上跨窗体 / Me 的 `Form.Ctrl(i)` ——
+    // 旧发码落到普通赋值，`vb6_form_ctrl_<F>_<C>(i) = v`（double → void*）C2440。
     if (node.target->kind == ASTNodeKind::IndexOrCallExpr) {
         auto& caP = static_cast<IndexOrCallExpr&>(*node.target);
-        if (caP.callee && caP.callee->kind == ASTNodeKind::IdentifierExpr
-            && !caP.positional.empty()) {
-            auto& caId = static_cast<IdentifierExpr&>(*caP.callee);
-            std::string caLower = caId.name;
-            std::transform(caLower.begin(), caLower.end(), caLower.begin(), ::tolower);
-            if (knownControlArrays_.count(caLower)) {
-                auto itCtrl = knownFormControls_.find(caLower);
-                if (itCtrl != knownFormControls_.end()) {
-                    const char* defProp = getDefaultPropertyName(itCtrl->second);
-                    std::string writeFn = defProp
-                        ? getControlPropWriteFn(itCtrl->second, defProp) : std::string();
-                    if (!writeFn.empty()) {
-                        emitExpr(*caP.positional[0]);
-                        std::string idxArg = std::move(lastExpr_);
-                        emitExpr(*node.value);
-                        std::string valExpr = std::move(lastExpr_);
-                        // Fix 194: 统一入口 (原为手写 SetControlText/SetMenuCaption 判断)
-                        valExpr = controlPropValueExpr(writeFn, valExpr, *node.value);
+        if (caP.callee && !caP.positional.empty()) {
+            std::string caLower;
+            std::string atPrefix;       // 访问器前缀，调用点补 `idx)` 收口
+            std::string scopeFormCA;    // 非空 = 跨窗体那一档
+            FrmControlType caType = FrmControlType::Unknown;
+            bool matchedCA = false;
+            if (caP.callee->kind == ASTNodeKind::IdentifierExpr) {
+                auto& caId = static_cast<IdentifierExpr&>(*caP.callee);
+                caLower = Symbol::toLower(caId.name);
+                if (knownControlArrays_.count(caLower)) {
+                    auto itCtrl = knownFormControls_.find(caLower);
+                    if (itCtrl != knownFormControls_.end()) {
+                        caType = itCtrl->second;
                         std::string origName = knownFormControlOriginalNames_.count(caLower)
                             ? knownFormControlOriginalNames_[caLower] : caId.name;
-                        c_.emitLine(writeFn + "(vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origName)
-                                    + ", " + idxArg + "), " + valExpr
-                                    + ");  /* ctrl array default prop write */");
-                        return;
+                        atPrefix = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origName) + ", ";
+                        matchedCA = true;
                     }
-                    // 账 §42 续（F1）: 工程内 UC 的控件数组元素默认成员写 ——
-                    // `sltGamma(0) = 2.2` 旧落在普通数组元素赋值, 发出
-                    // `vb6_CtrlArr_GetAt(...) = 2.2`（C2440: double → void*）。
-                    // 接收者同一载体, 写腿与裸名那档共用 emitUcDefaultPropLet。
-                    CtrlDefaultProp foldCA = ctrlDefaultPropOf(caLower);
-                    if (foldCA.folds && foldCA.isUcDefault) {
-                        emitExpr(*caP.positional[0]);
-                        std::string idxCA = std::move(lastExpr_);
-                        std::string origName = knownFormControlOriginalNames_.count(caLower)
-                            ? knownFormControlOriginalNames_[caLower] : caId.name;
-                        if (emitUcDefaultPropLet(
-                                foldCA,
-                                "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origName) + ", "
-                                    + idxCA + ")",
-                                *node.value)) return;
+                }
+            } else if (caP.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& caMa = static_cast<MemberAccessExpr&>(*caP.callee);
+                scopeFormCA = caMa.object ? formNameOfRefExpr(*caMa.object) : std::string();
+                if (!scopeFormCA.empty()) {
+                    CtrlDefaultProp probeCA = ctrlArrayElemDefaultProp(scopeFormCA, caMa.memberName);
+                    if (probeCA.folds) {
+                        caLower = Symbol::toLower(caMa.memberName);
+                        caType = probeCA.ctrlType;
+                        atPrefix = "vb6_form_ctrl_" + cIdent(scopeFormCA) + "_"
+                                 + cIdent(caMa.memberName) + "(";
+                        matchedCA = true;
                     }
+                }
+            }
+            if (matchedCA) {
+                const char* defProp = getDefaultPropertyName(caType);
+                std::string writeFn = defProp
+                    ? getControlPropWriteFn(caType, defProp) : std::string();
+                if (!writeFn.empty()) {
+                    emitExpr(*caP.positional[0]);
+                    std::string idxArg = std::move(lastExpr_);
+                    emitExpr(*node.value);
+                    std::string valExpr = std::move(lastExpr_);
+                    // Fix 194: 统一入口 (原为手写 SetControlText/SetMenuCaption 判断)
+                    valExpr = controlPropValueExpr(writeFn, valExpr, *node.value);
+                    c_.emitLine(writeFn + "(" + atPrefix + idxArg + "), " + valExpr
+                                + ");  /* ctrl array default prop write */");
+                    return;
+                }
+                // 账 §42 续（F1）: 工程内 UC 的控件数组元素默认成员写 ——
+                // `sltGamma(0) = 2.2` 旧落在普通数组元素赋值, 发出
+                // `vb6_CtrlArr_GetAt(...) = 2.2`（C2440: double → void*）。
+                // 接收者由调用点给, 写腿与裸名那档共用 emitUcDefaultPropLet。
+                const std::string savedScopeCA = ctrlDefaultScopeForm_;
+                if (!scopeFormCA.empty()) ctrlDefaultScopeForm_ = scopeFormCA;
+                CtrlDefaultProp foldCA = ctrlDefaultPropOf(caLower);
+                ctrlDefaultScopeForm_ = savedScopeCA;   // 只护判定这一问, 不污染索引/右值
+                if (foldCA.folds && foldCA.isUcDefault) {
+                    emitExpr(*caP.positional[0]);
+                    std::string idxCA = std::move(lastExpr_);
+                    if (emitUcDefaultPropLet(foldCA, atPrefix + idxCA + ")", *node.value)) return;
                 }
             }
         }
@@ -259,24 +280,39 @@
     // 正确形态 = RTL 里那对写函数 (getControlPropWriteFn 对 ListBox/ComboBox 已登记
     // Selected/List/ItemData 的 vb6_Set*), 首参 hwnd、中间的索引原样、末参值 ——
     // 与上面 Fix 110b 的控件数组默认属性写入同模板, 只多一层"属性名由 LHS 自己带"。
+    // 账 #305 第382刀: 放宽到**空实参**那一形 —— VB6 里把标量控件属性写成带空括号的
+    // 调用 `lstListCheckBox.MousePointer() = New_MousePointer` (CheckBoxCombo Property Let
+    // MousePointer, 行 1146)。旧门 `!positional.empty()` 把它挡在外面 ⇒ 退回"读函数当左值"
+    // 泛型路径发 `vb6_GetMousePointer(hwnd) = v` ⇒ C2106。去掉该门后: positional 为空时下面的
+    // 循环不追加索引、末尾仍接 `, val` ⇒ 正得 `vb6_SetMousePointer((void*)hwnd, val)` (二元,
+    // getControlPropWriteFn 已登记 mousepointer→vb6_SetMousePointer)。非属性方法 (`.Refresh()`)
+    // writeFn 空、依旧跳过走原路; 索引写 (`.Selected(i)=`) positional 非空、行为逐字节不变。
     if (node.target->kind == ASTNodeKind::IndexOrCallExpr) {
         auto& ipP = static_cast<IndexOrCallExpr&>(*node.target);
-        if (ipP.callee && ipP.callee->kind == ASTNodeKind::MemberAccessExpr
-            && !ipP.positional.empty()) {
+        if (ipP.callee && ipP.callee->kind == ASTNodeKind::MemberAccessExpr) {
             auto& ipMa = static_cast<MemberAccessExpr&>(*ipP.callee);
             if (ipMa.object && ipMa.object->kind == ASTNodeKind::IdentifierExpr) {
                 auto& ipId = static_cast<IdentifierExpr&>(*ipMa.object);
                 const std::string ipLower = Symbol::toLower(ipId.name);
                 auto itIp = knownFormControls_.find(ipLower);
-                if (itIp != knownFormControls_.end()) {
-                    std::string writeFnIp = getControlPropWriteFn(itIp->second, ipMa.memberName);
+                // 账 #305 第399刀 (方案A, 索引写面): 控件类型形参/变量的 `.ItemData(i)=`/`.Selected(i)=`/
+                // `.List(i)=` —— 不接则落泛型 vb6_ComSetPropArg(裸 HWND,…) → OLEAUT32 把 HWND 当 IDispatch
+                // → AV (demo Sort 的 lBx.ItemData(NewIndex)= 崩溃点)。认 ctrlVarTypeOf → 具体 setter, 操作数裸名。
+                FrmControlType ipT = (itIp != knownFormControls_.end()) ? itIp->second : ctrlVarTypeOf(ipLower);
+                const bool ipIsVar = (itIp == knownFormControls_.end()) && ipT != FrmControlType::Unknown;
+                if (itIp != knownFormControls_.end() || ipIsVar) {
+                    std::string writeFnIp = getControlPropWriteFn(ipT, ipMa.memberName);
                     if (!writeFnIp.empty()) {
-                        const std::string origIp = knownFormControlOriginalNames_.count(ipLower)
-                            ? knownFormControlOriginalNames_[ipLower] : ipId.name;
-                        std::string callIp = writeFnIp + "((void*)vb6_hwnd_" + cIdent(origIp);
+                        std::string callIp;
+                        if (ipIsVar) {
+                            callIp = writeFnIp + "((void*)" + ipId.name;   // 形参/局部原大小写裸名 (就是 HWND)
+                        } else {
+                            const std::string origIp = knownFormControlOriginalNames_.count(ipLower)
+                                ? knownFormControlOriginalNames_[ipLower] : ipId.name;
+                            callIp = writeFnIp + "((void*)vb6_hwnd_" + cIdent(origIp);
+                        }
                         for (auto& aIp : ipP.positional) {
-                            emitExpr(*aIp);
-                            callIp += ", " + std::move(lastExpr_);
+                            callIp += ", " + ctrlIndexIntArg(*aIp);
                         }
                         emitExpr(*node.value);
                         std::string valIp = std::move(lastExpr_);
@@ -425,12 +461,31 @@
             }
         }
         // P7.6: 控件数组属性写入 ctrlArr(idx).Property = value
+        // P7.6b 写侧 (C2106 刀): 默认实例名 / Me 限定 —— `Me.cmdFlyoutLock(0).Visible = False`
+        // (PhotoDemon Toolpanel_Eraser.frm:546/547/564/565, Paintbrush/Pencil/Selections 共 13 处)。
+        // 读侧 P7.6b (b705) 与形参表推断 (b714) 都已归一这三种形, 写侧此前只认裸名 callee
+        // ⇒ 落普通赋值, 把读侧 getter 当左值:
+        //   vb6_GetControlVisible(vb6_CtrlArr_GetAt(&vb6_arr_cmdFlyoutLock, 0)) = 0;
+        // ⇒ cl C2106 '=': left operand must be l-value。VB6 里默认实例名与 Me 等价。
         if (maExpr.object && maExpr.object->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& idxExpr = static_cast<IndexOrCallExpr&>(*maExpr.object);
+            std::string ctrlArrText;   // 控件数组名 (原大小写)
             if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::IdentifierExpr) {
-                auto& arrId = static_cast<IdentifierExpr&>(*idxExpr.callee);
-                std::string arrLower = arrId.name;
-                std::transform(arrLower.begin(), arrLower.end(), arrLower.begin(), ::tolower);
+                ctrlArrText = static_cast<IdentifierExpr&>(*idxExpr.callee).name;
+            } else if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& qa = static_cast<MemberAccessExpr&>(*idxExpr.callee);
+                if (qa.object && knownControlArrays_.count(Symbol::toLower(qa.memberName))) {
+                    // `Me.Arr(i)` 的 Me 在发码侧有两种 AST 形 (MeExpr / IdentifierExpr), 都认。
+                    bool baseIsThisForm = (qa.object->kind == ASTNodeKind::MeExpr);
+                    if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                        baseIsThisForm = (baseLower == "me" || baseLower == Symbol::toLower(moduleName_));
+                    }
+                    if (baseIsThisForm) ctrlArrText = qa.memberName;
+                }
+            }
+            if (!ctrlArrText.empty()) {
+                std::string arrLower = Symbol::toLower(ctrlArrText);
                 if (knownControlArrays_.count(arrLower)) {
                     auto itCtrl = knownFormControls_.find(arrLower);
                     if (itCtrl != knownFormControls_.end()) {
@@ -459,7 +514,7 @@
                             // `Label1(0).Caption = List1.ListCount` 原先直传 int32 →
                             // 非 0 时被当指针解引用 (0xC000041D), 为 0 时静默不生效。
                             valExpr = controlPropValueExpr(writeFn, valExpr, *node.value);
-                            c_.emitLine(writeFn + "(" + ctrlArrWriteCalleeArgs(writeFn, arrId.name, idxArg) + ", " + valExpr + ");  /* Control Array Property */");
+                            c_.emitLine(writeFn + "(" + ctrlArrWriteCalleeArgs(writeFn, ctrlArrText, idxArg) + ", " + valExpr + ");  /* Control Array Property */");
                             return;
                         }
                     }
@@ -473,8 +528,11 @@
             std::transform(objLower.begin(), objLower.end(), objLower.begin(), ::tolower);
             // P16: WithEvents控件属性写入
             {
+                // 账 #305 第378刀 (A): 类模块对象绑定的 WithEvents 控件变量 (Controls.Add 回来的
+                // IDispatch 对象) 不能走句柄访问器 (vb6_SetControlText 会把对象指针当 HWND, 运行期错)。
+                // 此处跳过 → 落到下方 knownObjectVars_ 泛型 COM 写 (vb6_ComSetProp)。
                 auto itWECtrl = knownWithEventsCtrlVars_.find(objLower);
-                if (itWECtrl != knownWithEventsCtrlVars_.end()) {
+                if (itWECtrl != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(objLower)) {
                     std::string writeFn = getControlPropWriteFn(itWECtrl->second, maExpr.memberName);
                     if (!writeFn.empty()) {
                         auto itOrig = knownWithEventsCtrlOrigNames_.find(objLower);

@@ -4,6 +4,19 @@
 
     if (!node.target || !node.value) return;
 
+    // 账 #305 第三百五十五刀: 见 cgen_iface_vtbl.cpp 的 c3cmtInner 注释 —— B05 注释拼块时
+    // 先剥目标串里的注释定界符, 否则内层 `*/` 提前闭合外层块注释 (代码行不用它)。
+    auto c3cmt = [](const std::string& s) {
+        std::string o;
+        o.reserve(s.size());
+        for (size_t i = 0; i < s.size();) {
+            if (i + 1 < s.size() && s[i] == '/' && s[i + 1] == '*') { i += 2; continue; }
+            if (i + 1 < s.size() && s[i] == '*' && s[i + 1] == '/') { i += 2; continue; }
+            o.push_back(s[i++]);
+        }
+        return o;
+    };
+
     // ai/022 B09c: `Set MyBase.<属性> = obj` —— 目标侧走基类面上的 Property Set。
     // 实测改码前发的是 `vb6_T9Base_prop_set_Peer(MyBase, me);  /* Set Property */` —— 函数名
     // 那条通路本来就查对了, 错的只是**接收者**: `MyBase` 被当裸标识符发出去 → C2065 未声明。
@@ -124,7 +137,11 @@
                 // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
             const bool savedVirtLhs = suppressVirtDispatch_;
             suppressVirtDispatch_ = true;
+            // 第396格: 左值档只罩目标表达式 (As New 的三元不是左值); 之后的右值读点照旧惰性。
+            const bool savedMemberLvalue = memberLvalue_;
+            memberLvalue_ = true;
             emitExpr(*node.target);
+            memberLvalue_ = savedMemberLvalue;
             suppressVirtDispatch_ = savedVirtLhs;
             std::string target = std::move(lastExpr_);
 
@@ -212,11 +229,27 @@
                 // §11.275: UDT 里声明为 Variant 的成员 (`Set u.v = Nothing`) —— 真机 P323 A9
                 // 与真槽同数（VT=9）。改前落到下面的 vb6_ReleaseObject((void**)&u.v):
                 // 拿 VARIANT 首 8 字节当 vtable 用。字段类型只问 inferUdtFieldVb6Type 那一位主人。
+                // b719: 但 `As <项目类/接口>` 的 UDT 成员在语义层**也**记成 Variant (类名靠
+                // typeRefName 保存)，C 侧却是 typed 指针槽 —— 与 Set-RHS 站 (ai/022 B08f-1 D37)
+                // 同款否决，问同两位既有主人: C 类型是 vb6_cls_* ⇒ 工程类槽；声明名解析出的
+                // C 类型不是 vb6_VARIANT ⇒ 接口/COM 槽。两者都不是 Variant 容器，落空走下面
+                // 腿③ (放手旧引用 + 清槽)。实测 PhotoDemon pdButtonStrip.AddItem
+                // `Set .btImages = Nothing` (As pdDIB) 被写成 vb6_VariantSetNothing ⇒ 往指针槽
+                // 首 2 字节写 vt=9 (vb6_vtDispatch) ⇒ 空槽变 9、+8 写踩相邻字段 ⇒ 下游
+                // `Is Nothing` 跳过 New ⇒ CreateBlank(me=9) 读 m_dibWidth 于 0x49 ⇒ AV。
                 if (!vcArr && !vcVar && !vcFld
                     && inferUdtFieldVb6Type(node.target.get(), nullptr) == Vb6Type::Variant) {
-                    c_.emitLine("vb6_VariantSetNothing(&" + target +
-                                ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
-                    return;
+                    const std::string udtFldC719 = udtFieldCTypeOfTarget(node.target.get());
+                    const std::string fldTRN719 = udtFieldTypeRefNameOfTarget(node.target.get());
+                    const bool typedSlot719 =
+                        (udtFldC719.rfind("vb6_cls_", 0) == 0)
+                        || (!fldTRN719.empty()
+                            && cTypeForDeclaredTypeName(fldTRN719) != "vb6_VARIANT");
+                    if (!typedSlot719) {
+                        c_.emitLine("vb6_VariantSetNothing(&" + target +
+                                    ");  /* Set Nothing (UDT Variant 成员, §11.275) */");
+                        return;
+                    }
                 }
             }
 
@@ -232,6 +265,37 @@
                 c_.emitLine("if (" + target + ") " + target + "->vt->Release(" + target + ");");
                 c_.emitLine(target + " = NULL;  /* Set Nothing (tB Interface 值) */");
                 return;
+            }
+            // 第383格 (VBMAN ActiveX DLL): `Set <集合元素> = Nothing` 的目标文本是一发
+            // **属性 Get 调用** —— `vb6_Dictionary_prop_get_Item(me->Connections, k)`。
+            // VB6 语义是「调同名**属性 Set 访问器**、交 Nothing」，不是对 Get 交回的临时量
+            // 取址放手。旧路落到下面的复合字面量包装，发成
+            //   vb6_ReleaseObject((void**)(&(void*){<VARIANT>}))
+            // —— `(void*){vb6_VARIANT}` 用结构体初始化 ⇒ C2440「无法从 vb6_VARIANT 转换为
+            // void*」，`&` 的操数也不是左值 ⇒ C2102（cDataBase 109 / cSSE 118,736 /
+            // cHttpServerSvr 540 / cHttpServerRouter 36 实测）。
+            // 改写交给既有主人 tryRewriteCOMLvalue 的 Pattern C/D2（prop_get_ → prop_set_），
+            // 值实参 NULL 即 VB6 的 Nothing；只在**该类确有 Set 访问器**时接手，读-only 属性
+            // 保持原路（不铸一枚不存在的 setter）。
+            {
+                const size_t pgp383 = target.find("_prop_get_");
+                if (pgp383 != std::string::npos && target.rfind("vb6_", 0) == 0) {
+                    const size_t op383 = target.find('(', pgp383);
+                    if (op383 != std::string::npos) {
+                        const std::string cls383 = target.substr(4, pgp383 - 4);
+                        const std::string mem383 = target.substr(pgp383 + 10,
+                                                                 op383 - (pgp383 + 10));
+                        std::vector<ParameterInfo> wsig383;
+                        if (!cls383.empty() && !mem383.empty()
+                            && findClassMemberWriteParams(cls383, mem383,
+                                                          /*isSet=*/true, wsig383)
+                            && !wsig383.empty()
+                            && tryRewriteCOMLvalue(target, "NULL", nullptr,
+                                                   /*isSet=*/true)) {
+                            return;
+                        }
+                    }
+                }
             }
             // Fix 084aa: Set dict(key) = Nothing 的目标是 vb6_ComCall(...) 函数调用,
             // 对调用结果取址 &vb6_ComCall(...) → C2102. 检测"以标识符开头+含("的
@@ -683,7 +747,11 @@
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: 同上 —— 右值读点不再被目标期的左值档连坐。
+    const bool savedMemberLvalue = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalue;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
 
@@ -752,6 +820,13 @@
         } else if (isVariantSlot(value, nullptr)) {  // P1.3: ast 不可得 (value 距 emitExpr 超 5 行)
             value = "vb6_VariantToObjectVal(" + value + ")";
         }
+        // 账 #305 第三百八十六刀: 上面两档漏了**裸 late-bound COM 调用**的右值形态 ——
+        // `Set ctl.MouseIcon = PropBag.ReadProperty(...)` 发成 `vb6_ComCall(...)` 返回
+        // VARIANT*。本分支既非 knownVariantVars_、`isVariantSlot` 也不认那串文本 ⇒ 原样
+        // 塞进 `vb6_ComSetRef` 第3参 (约定 void* = 对象指针)。RTL host 分支把该 VARIANT*
+        // 当 IDispatch* → picFromVar 读 vt 字段 (0x0009) 当 vtable → QI 取 [0x9] AV。
+        // 通用 Set 路径 (本文件 897) 早用 comObjectRefFromCallExpr 剥这层盒子；此分支同口径。
+        value = comObjectRefFromCallExpr(value);
     }
         /* 账 #305 §11.131 (第一百五十刀): 接收者是从**链上取回**的一枚引用
          * (`vb6_ComGetObjectProp` 交回来就归调用方, §11.126) —— 这一站只拿它递一次派发,
@@ -969,7 +1044,7 @@
                     // 计数口径照 B05 兄弟分支: 存旧值 → 覆盖 → AddRef 新 → Release 旧。
                     const std::string ivCType215 = "vb6_ivref_" + cIdent(v->name) + "*";
                     const std::string ivOld215 = "__ivold" + std::to_string(ivrefSetSeq_++);
-                    c_.emitLine("{  /* tB Interface B05: Set " + target +
+                    c_.emitLine("{  /* tB Interface B05: Set " + c3cmt(target) +
                                 " = PtrToObj/ObjPtr 往返 (Fix 215) */");
                     c_.indent();
                     c_.emitLine(ivCType215 + " " + ivOld215 + " = " + target + ";");
@@ -1047,7 +1122,7 @@
                         const std::string ivOld215  = "__ivold" + std::to_string(ivrefSetSeq_);
                         const std::string ivTmp215  = "__ivtmp" + std::to_string(ivrefSetSeq_);
                         ivrefSetSeq_++;
-                        c_.emitLine("{  /* tB Interface B05: Set " + target + " = <" + ivCls215 +
+                        c_.emitLine("{  /* tB Interface B05: Set " + c3cmt(target) + " = <" + ivCls215 +
                                     " 实例> (Fix 215b: 取 __iv_ 槽) */");
                         c_.indent();
                         c_.emitLine(ivCType215 + " " + ivOld215 + " = " + target + ";");

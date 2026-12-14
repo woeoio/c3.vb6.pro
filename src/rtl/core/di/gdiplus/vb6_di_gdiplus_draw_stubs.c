@@ -2,13 +2,13 @@
 //
 // Win32 forwarding stubs for VB6 `Declare ... Lib "gdiplus"` (Fix 076 scheme).
 //
-// Family: gdiplus/draw   (routed by object domain, see Get-GdiplusSub)   stubs: 171
+// Family: gdiplus/draw   (routed by object domain, see Get-GdiplusSub)   stubs: 289
 //
 // Each stub reproduces C3's own generated prototype verbatim and forwards 1:1 to
 // the real flat API through a function-pointer cast (gdiplus.h is C++-only, so the
 // flat API is resolved by name at first use via the loader below).
 //
-// date: 2026-11-05 03:23
+// date: 2026-12-06 23:50
 
 #include <windows.h>
 #include <stdint.h>
@@ -20,17 +20,396 @@ static void* vb6_di_gdiplus_proc(const char* name) {
     return (mod != NULL) ? (void*)GetProcAddress(mod, name) : NULL;
 }
 
-/* GdiplusShutdown */
-void __stdcall vb6_di_GdiplusShutdown(intptr_t Token) {
-    void (WINAPI *fn)(intptr_t) = (void (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdiplusShutdown");
-    if (fn != NULL) { fn(Token); }
+/* GdipCreateFromHWND */
+int32_t __stdcall vb6_di_GdipCreateFromHWND(intptr_t hWnd, int32_t* dstGraphics) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCreateFromHWND");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hWnd, dstGraphics);
 }
 
-/* GdiplusStartup */
-intptr_t __stdcall vb6_di_GdiplusStartup(int32_t* Token, void* inputbuf, intptr_t outputbuf) {
-    intptr_t (WINAPI *fn)(int32_t*, void*, intptr_t) = (intptr_t (WINAPI *)(int32_t*, void*, intptr_t))vb6_di_gdiplus_proc("GdiplusStartup");
+/* GdipDrawArcI */
+int32_t __stdcall vb6_di_GdipDrawArcI(intptr_t hGraphics, intptr_t hPen, intptr_t x, intptr_t y, intptr_t nWidth, intptr_t nHeight, intptr_t startAngle, intptr_t sweepAngle) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawArcI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, x, y, nWidth, nHeight, startAngle, sweepAngle);
+}
+
+/* GdipDrawClosedCurve2 */
+int32_t __stdcall vb6_di_GdipDrawClosedCurve2(intptr_t hGraphics, intptr_t hPen, intptr_t ptrToPointFloats, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipDrawClosedCurve2");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, ptrToPointFloats, numOfPoints, curveTension);
+}
+
+/* GdipDrawClosedCurve2I */
+int32_t __stdcall vb6_di_GdipDrawClosedCurve2I(intptr_t hGraphics, intptr_t hPen, intptr_t ptrToPointLongs, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipDrawClosedCurve2I");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, ptrToPointLongs, numOfPoints, curveTension);
+}
+
+/* GdipDrawCurve2 */
+int32_t __stdcall vb6_di_GdipDrawCurve2(intptr_t hGraphics, intptr_t hPen, intptr_t ptrToPointFloats, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipDrawCurve2");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, ptrToPointFloats, numOfPoints, curveTension);
+}
+
+/* GdipDrawCurve2I */
+int32_t __stdcall vb6_di_GdipDrawCurve2I(intptr_t hGraphics, intptr_t hPen, intptr_t ptrToPointLongs, intptr_t numOfPoints, float curveTension) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipDrawCurve2I");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, ptrToPointLongs, numOfPoints, curveTension);
+}
+
+/* GdipDrawLines */
+int32_t __stdcall vb6_di_GdipDrawLines(intptr_t hGraphics, intptr_t hPen, intptr_t ptrToPointFloats, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawLines");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, ptrToPointFloats, numOfPoints);
+}
+
+/* GdipDrawPolygon */
+int32_t __stdcall vb6_di_GdipDrawPolygon(intptr_t hGraphics, intptr_t hPen, intptr_t ptrToPointFloats, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawPolygon");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hPen, ptrToPointFloats, numOfPoints);
+}
+
+/* GdipFillClosedCurve2 */
+int32_t __stdcall vb6_di_GdipFillClosedCurve2(intptr_t hGraphics, intptr_t hBrush, intptr_t ptrToPointFloats, intptr_t numOfPoints, float curveTension, int32_t fillMode) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float, int32_t))vb6_di_gdiplus_proc("GdipFillClosedCurve2");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hBrush, ptrToPointFloats, numOfPoints, curveTension, fillMode);
+}
+
+/* GdipFillClosedCurve2I */
+int32_t __stdcall vb6_di_GdipFillClosedCurve2I(intptr_t hGraphics, intptr_t hBrush, intptr_t ptrToPointLongs, intptr_t numOfPoints, float curveTension, int32_t fillMode) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, float, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, float, int32_t))vb6_di_gdiplus_proc("GdipFillClosedCurve2I");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hBrush, ptrToPointLongs, numOfPoints, curveTension, fillMode);
+}
+
+/* GdipFillPolygon */
+int32_t __stdcall vb6_di_GdipFillPolygon(intptr_t hGraphics, intptr_t hBrush, intptr_t ptrToPointFloats, intptr_t numOfPoints, int32_t fillMode) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t))vb6_di_gdiplus_proc("GdipFillPolygon");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hBrush, ptrToPointFloats, numOfPoints, fillMode);
+}
+
+/* GdipFillRegion */
+int32_t __stdcall vb6_di_GdipFillRegion(intptr_t hGraphics, intptr_t hBrush, intptr_t hRegion) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipFillRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hBrush, hRegion);
+}
+
+/* GdipGetMetafileHeaderFromMetafile */
+int32_t __stdcall vb6_di_GdipGetMetafileHeaderFromMetafile(intptr_t hMetafile, void* dstHeader) {
+    int32_t (WINAPI *fn)(intptr_t, void*) = (int32_t (WINAPI *)(intptr_t, void*))vb6_di_gdiplus_proc("GdipGetMetafileHeaderFromMetafile");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMetafile, dstHeader);
+}
+
+/* GdipGetPropertyItem */
+int32_t __stdcall vb6_di_GdipGetPropertyItem(intptr_t hImage, intptr_t gpPropertyID, intptr_t srcPropertySize, intptr_t ptrToDstBuffer) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetPropertyItem");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, gpPropertyID, srcPropertySize, ptrToDstBuffer);
+}
+
+/* GdipGetPropertyItemSize */
+int32_t __stdcall vb6_di_GdipGetPropertyItemSize(intptr_t hImage, int32_t gpPropertyID, int32_t* dstPropertySize) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t, int32_t*))vb6_di_gdiplus_proc("GdipGetPropertyItemSize");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hImage, gpPropertyID, dstPropertySize);
+}
+
+/* GdipSetClipRect */
+int32_t __stdcall vb6_di_GdipSetClipRect(intptr_t hGraphics, float x, float y, float nWidth, float nHeight, int32_t useCombineMode) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, float, float, int32_t) = (int32_t (WINAPI *)(intptr_t, float, float, float, float, int32_t))vb6_di_gdiplus_proc("GdipSetClipRect");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, x, y, nWidth, nHeight, useCombineMode);
+}
+
+/* GdipSetCompositingMode */
+int32_t __stdcall vb6_di_GdipSetCompositingMode(intptr_t hGraphics, int32_t newCompositingMode) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetCompositingMode");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, newCompositingMode);
+}
+
+/* GdipSetLineGammaCorrection */
+int32_t __stdcall vb6_di_GdipSetLineGammaCorrection(intptr_t hBrush, intptr_t useGammaCorrection) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetLineGammaCorrection");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, useGammaCorrection);
+}
+
+/* GdipSetLinePresetBlend */
+int32_t __stdcall vb6_di_GdipSetLinePresetBlend(intptr_t hBrush, intptr_t ptrToFirstColor, intptr_t ptrToFirstPosition, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetLinePresetBlend");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hBrush, ptrToFirstColor, ptrToFirstPosition, numOfPoints);
+}
+
+/* GdipSetMetafileDownLevelRasterizationLimit */
+int32_t __stdcall vb6_di_GdipSetMetafileDownLevelRasterizationLimit(intptr_t hMetafile, intptr_t metafileRasterizationLimitDpi) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetMetafileDownLevelRasterizationLimit");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMetafile, metafileRasterizationLimitDpi);
+}
+
+/* GdipConvertToEmfPlus */
+int32_t __stdcall vb6_di_GdipConvertToEmfPlus(intptr_t hGraphics, intptr_t srcMetafile, int32_t* conversionSuccess, int32_t typeOfEMF, intptr_t ptrToMetafileDescription, int32_t* dstMetafilePtr) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*, int32_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*, int32_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipConvertToEmfPlus");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, srcMetafile, conversionSuccess, typeOfEMF, ptrToMetafileDescription, dstMetafilePtr);
+}
+
+/* GdipWindingModeOutline */
+int32_t __stdcall vb6_di_GdipWindingModeOutline(intptr_t hPath, intptr_t hTransformationMatrix, float allowableError) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, float) = (int32_t (WINAPI *)(intptr_t, intptr_t, float))vb6_di_gdiplus_proc("GdipWindingModeOutline");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hPath, hTransformationMatrix, allowableError);
+}
+
+/* GdipCloneRegion */
+int32_t __stdcall vb6_di_GdipCloneRegion(intptr_t srcRegion, int32_t* dstRegion) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCloneRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcRegion, dstRegion);
+}
+
+/* GdipCombineRegionRect */
+int32_t __stdcall vb6_di_GdipCombineRegionRect(intptr_t hRegion, void* srcRectF, int32_t dstCombineMode) {
+    int32_t (WINAPI *fn)(intptr_t, void*, int32_t) = (int32_t (WINAPI *)(intptr_t, void*, int32_t))vb6_di_gdiplus_proc("GdipCombineRegionRect");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, srcRectF, dstCombineMode);
+}
+
+/* GdipCombineRegionRectI */
+int32_t __stdcall vb6_di_GdipCombineRegionRectI(intptr_t hRegion, void* srcRectL, int32_t dstCombineMode) {
+    int32_t (WINAPI *fn)(intptr_t, void*, int32_t) = (int32_t (WINAPI *)(intptr_t, void*, int32_t))vb6_di_gdiplus_proc("GdipCombineRegionRectI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, srcRectL, dstCombineMode);
+}
+
+/* GdipCombineRegionRegion */
+int32_t __stdcall vb6_di_GdipCombineRegionRegion(intptr_t dstRegion, intptr_t srcRegion, int32_t dstCombineMode) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))vb6_di_gdiplus_proc("GdipCombineRegionRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstRegion, srcRegion, dstCombineMode);
+}
+
+/* GdipCreateRegion */
+int32_t __stdcall vb6_di_GdipCreateRegion(int32_t* dstRegion) {
+    int32_t (WINAPI *fn)(int32_t*) = (int32_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipCreateRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstRegion);
+}
+
+/* GdipDeleteRegion */
+int32_t __stdcall vb6_di_GdipDeleteRegion(intptr_t hRegion) {
+    int32_t (WINAPI *fn)(intptr_t) = (int32_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion);
+}
+
+/* GdipGetRegionBounds */
+int32_t __stdcall vb6_di_GdipGetRegionBounds(intptr_t hRegion, intptr_t hGraphics, void* dstRectF) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, void*) = (int32_t (WINAPI *)(intptr_t, intptr_t, void*))vb6_di_gdiplus_proc("GdipGetRegionBounds");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, hGraphics, dstRectF);
+}
+
+/* GdipGetRegionBoundsI */
+int32_t __stdcall vb6_di_GdipGetRegionBoundsI(intptr_t hRegion, intptr_t hGraphics, void* dstRectL) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, void*) = (int32_t (WINAPI *)(intptr_t, intptr_t, void*))vb6_di_gdiplus_proc("GdipGetRegionBoundsI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, hGraphics, dstRectL);
+}
+
+/* GdipGetRegionHRgn */
+int32_t __stdcall vb6_di_GdipGetRegionHRgn(intptr_t hRegion, intptr_t hGraphics, int32_t* dstHRgn) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetRegionHRgn");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, hGraphics, dstHRgn);
+}
+
+/* GdipGetRegionScansCount */
+int32_t __stdcall vb6_di_GdipGetRegionScansCount(intptr_t hRegion, int32_t* dstRectCount, intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*, intptr_t) = (int32_t (WINAPI *)(intptr_t, int32_t*, intptr_t))vb6_di_gdiplus_proc("GdipGetRegionScansCount");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, dstRectCount, hMatrix);
+}
+
+/* GdipGetRegionScans */
+int32_t __stdcall vb6_di_GdipGetRegionScans(intptr_t hRegion, intptr_t ptrDstRectFs, int32_t* numRects, intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*, intptr_t))vb6_di_gdiplus_proc("GdipGetRegionScans");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, ptrDstRectFs, numRects, hMatrix);
+}
+
+/* GdipGetRegionScansI */
+int32_t __stdcall vb6_di_GdipGetRegionScansI(intptr_t hRegion, intptr_t ptrDstRectLs, int32_t* numRects, intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*, intptr_t))vb6_di_gdiplus_proc("GdipGetRegionScansI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, ptrDstRectLs, numRects, hMatrix);
+}
+
+/* GdipIsEmptyRegion */
+int32_t __stdcall vb6_di_GdipIsEmptyRegion(intptr_t srcRegion, intptr_t srcGraphics, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsEmptyRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcRegion, srcGraphics, dstResult);
+}
+
+/* GdipIsEqualRegion */
+int32_t __stdcall vb6_di_GdipIsEqualRegion(intptr_t srcRegion1, intptr_t srcRegion2, intptr_t srcGraphics, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsEqualRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcRegion1, srcRegion2, srcGraphics, dstResult);
+}
+
+/* GdipIsInfiniteRegion */
+int32_t __stdcall vb6_di_GdipIsInfiniteRegion(intptr_t srcRegion, intptr_t srcGraphics, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsInfiniteRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcRegion, srcGraphics, dstResult);
+}
+
+/* GdipIsVisibleRegionPoint */
+int32_t __stdcall vb6_di_GdipIsVisibleRegionPoint(intptr_t hRegion, float x, float y, intptr_t hGraphicsOptional, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, float, float, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsVisibleRegionPoint");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, x, y, hGraphicsOptional, dstResult);
+}
+
+/* GdipIsVisibleRegionPointI */
+int32_t __stdcall vb6_di_GdipIsVisibleRegionPointI(intptr_t hRegion, intptr_t x, intptr_t y, intptr_t hGraphicsOptional, int32_t* dstResult) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsVisibleRegionPointI");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion, x, y, hGraphicsOptional, dstResult);
+}
+
+/* GdipSetEmpty */
+int32_t __stdcall vb6_di_GdipSetEmpty(intptr_t hRegion) {
+    int32_t (WINAPI *fn)(intptr_t) = (int32_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipSetEmpty");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion);
+}
+
+/* GdipSetInfinite */
+int32_t __stdcall vb6_di_GdipSetInfinite(intptr_t hRegion) {
+    int32_t (WINAPI *fn)(intptr_t) = (int32_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipSetInfinite");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hRegion);
+}
+
+/* GdipGetClip */
+int32_t __stdcall vb6_di_GdipGetClip(intptr_t hGraphics, int32_t* dstRegion) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetClip");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, dstRegion);
+}
+
+/* GdipSetClipRegion */
+int32_t __stdcall vb6_di_GdipSetClipRegion(intptr_t hGraphics, intptr_t hRegion, int32_t useCombineMode) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))vb6_di_gdiplus_proc("GdipSetClipRegion");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hRegion, useCombineMode);
+}
+
+/* GdipSetRenderingOrigin */
+int32_t __stdcall vb6_di_GdipSetRenderingOrigin(intptr_t hGraphics, intptr_t x, intptr_t y) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetRenderingOrigin");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, x, y);
+}
+
+/* GdipSetWorldTransform */
+int32_t __stdcall vb6_di_GdipSetWorldTransform(intptr_t hGraphics, intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetWorldTransform");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, hMatrix);
+}
+
+/* GdipCloneMatrix */
+int32_t __stdcall vb6_di_GdipCloneMatrix(intptr_t srcMatrix, int32_t* dstMatrix) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipCloneMatrix");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcMatrix, dstMatrix);
+}
+
+/* GdipDeleteMatrix */
+int32_t __stdcall vb6_di_GdipDeleteMatrix(intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t) = (int32_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteMatrix");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMatrix);
+}
+
+/* GdipGetMatrixElements */
+int32_t __stdcall vb6_di_GdipGetMatrixElements(intptr_t hMatrix, intptr_t ptrTo6ElementFloatArray) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipGetMatrixElements");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMatrix, ptrTo6ElementFloatArray);
+}
+
+/* GdipInvertMatrix */
+int32_t __stdcall vb6_di_GdipInvertMatrix(intptr_t hMatrix) {
+    int32_t (WINAPI *fn)(intptr_t) = (int32_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipInvertMatrix");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMatrix);
+}
+
+/* GdipIsMatrixInvertible */
+intptr_t __stdcall vb6_di_GdipIsMatrixInvertible(intptr_t hMatrix, int32_t* dstResult) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipIsMatrixInvertible");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(Token, inputbuf, outputbuf);
+    return fn(hMatrix, dstResult);
+}
+
+/* GdipScaleMatrix */
+int32_t __stdcall vb6_di_GdipScaleMatrix(intptr_t hMatrix, float scaleX, float scaleY, int32_t mOrder) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, int32_t) = (int32_t (WINAPI *)(intptr_t, float, float, int32_t))vb6_di_gdiplus_proc("GdipScaleMatrix");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMatrix, scaleX, scaleY, mOrder);
+}
+
+/* GdipShearMatrix */
+int32_t __stdcall vb6_di_GdipShearMatrix(intptr_t hMatrix, float shearX, float shearY, int32_t mOrder) {
+    int32_t (WINAPI *fn)(intptr_t, float, float, int32_t) = (int32_t (WINAPI *)(intptr_t, float, float, int32_t))vb6_di_gdiplus_proc("GdipShearMatrix");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMatrix, shearX, shearY, mOrder);
+}
+
+/* GdipTransformMatrixPoints */
+int32_t __stdcall vb6_di_GdipTransformMatrixPoints(intptr_t hMatrix, intptr_t ptrToFirstPointF, intptr_t numOfPoints) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipTransformMatrixPoints");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hMatrix, ptrToFirstPointF, numOfPoints);
+}
+
+/* GdipIsStyleAvailable */
+int32_t __stdcall vb6_di_GdipIsStyleAvailable(intptr_t srcFontFamily, int32_t srcStyleToTest, int32_t* dstIsStyleAvailable) {
+    int32_t (WINAPI *fn)(intptr_t, int32_t, int32_t*) = (int32_t (WINAPI *)(intptr_t, int32_t, int32_t*))vb6_di_gdiplus_proc("GdipIsStyleAvailable");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(srcFontFamily, srcStyleToTest, dstIsStyleAvailable);
+}
+
+/* GdipGetFamilyName */
+int32_t __stdcall vb6_di_GdipGetFamilyName(intptr_t pFontFamily, intptr_t pDstName, int32_t srcLangID) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t, int32_t) = (int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))vb6_di_gdiplus_proc("GdipGetFamilyName");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pFontFamily, pDstName, srcLangID);
+}
+
+/* GdipSetTextContrast */
+int32_t __stdcall vb6_di_GdipSetTextContrast(intptr_t dstGraphics, intptr_t textContrast) {
+    int32_t (WINAPI *fn)(intptr_t, intptr_t) = (int32_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetTextContrast");
+    if (fn == NULL) { return (int32_t)2; /* GpStatus InvalidParameter */ }
+    return fn(dstGraphics, textContrast);
 }
 
 /* GdipCreateFromHDC */
@@ -39,49 +418,18 @@ intptr_t __stdcall vb6_di_GdipCreateFromHDC(intptr_t hdc, int32_t* hGraphics) {
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(hdc, hGraphics);
 }
-
+/* GdipCreateMatrix — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
+intptr_t __stdcall vb6_di_GdipCreateMatrix(int32_t* matrix) {
+    intptr_t (WINAPI *fn)(int32_t*) = (intptr_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipCreateMatrix");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(matrix);
+}
 /* GdipDeleteGraphics */
 intptr_t __stdcall vb6_di_GdipDeleteGraphics(intptr_t hGraphics) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipDeleteGraphics");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(hGraphics);
 }
-
-/* GdipSetSmoothingMode */
-intptr_t __stdcall vb6_di_GdipSetSmoothingMode(intptr_t hGraphics, intptr_t SmoothingMd) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetSmoothingMode");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(hGraphics, SmoothingMd);
-}
-
-/* GdipSetInterpolationMode */
-intptr_t __stdcall vb6_di_GdipSetInterpolationMode(intptr_t mGraphics, intptr_t mInterpolationMode) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetInterpolationMode");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, mInterpolationMode);
-}
-
-/* GdipSetPixelOffsetMode */
-intptr_t __stdcall vb6_di_GdipSetPixelOffsetMode(intptr_t mGraphics, intptr_t PixelOffsetMode) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPixelOffsetMode");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, PixelOffsetMode);
-}
-
-/* GdipDrawLineI */
-intptr_t __stdcall vb6_di_GdipDrawLineI(intptr_t mGraphics, intptr_t mPen, intptr_t mX1, intptr_t mY1, intptr_t mX2, intptr_t mY2) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawLineI");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, mPen, mX1, mY1, mX2, mY2);
-}
-
-/* GdipDrawLine */
-intptr_t __stdcall vb6_di_GdipDrawLine(intptr_t mGraphics, intptr_t mPen, float mX1, float mY1, float mX2, float mY2) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, float, float, float, float) = (intptr_t (WINAPI *)(intptr_t, intptr_t, float, float, float, float))vb6_di_gdiplus_proc("GdipDrawLine");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(mGraphics, mPen, mX1, mY1, mX2, mY2);
-}
-
 /* GdipDrawArc */
 intptr_t __stdcall vb6_di_GdipDrawArc(intptr_t mGraphics, intptr_t mPen, float mX, float mY, float mWidth, float mHeight, float mStartAngle, float mSweepAngle) {
     intptr_t (WINAPI *fn)(intptr_t, intptr_t, float, float, float, float, float, float) = (intptr_t (WINAPI *)(intptr_t, intptr_t, float, float, float, float, float, float))vb6_di_gdiplus_proc("GdipDrawArc");
@@ -105,6 +453,18 @@ intptr_t __stdcall vb6_di_GdipDrawEllipseI(intptr_t mGraphics, intptr_t mPen, in
     intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawEllipseI");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mPen, mX, mY, mWidth, mHeight);
+}
+/* GdipDrawLine */
+intptr_t __stdcall vb6_di_GdipDrawLine(intptr_t mGraphics, intptr_t mPen, float mX1, float mY1, float mX2, float mY2) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, float, float, float, float) = (intptr_t (WINAPI *)(intptr_t, intptr_t, float, float, float, float))vb6_di_gdiplus_proc("GdipDrawLine");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mGraphics, mPen, mX1, mY1, mX2, mY2);
+}
+/* GdipDrawLineI */
+intptr_t __stdcall vb6_di_GdipDrawLineI(intptr_t mGraphics, intptr_t mPen, intptr_t mX1, intptr_t mY1, intptr_t mX2, intptr_t mY2) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipDrawLineI");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mGraphics, mPen, mX1, mY1, mX2, mY2);
 }
 /* GdipDrawLinesI */
 intptr_t __stdcall vb6_di_GdipDrawLinesI(intptr_t mGraphics, intptr_t mPen, void* mPoints, intptr_t mCount) {
@@ -178,6 +538,17 @@ intptr_t __stdcall vb6_di_GdipFillRectangleI(intptr_t mGraphics, intptr_t mBrush
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mBrush, mX, mY, mWidth, mHeight);
 }
+/* GdiplusShutdown */
+void __stdcall vb6_di_GdiplusShutdown(intptr_t Token) {
+    void (WINAPI *fn)(intptr_t) = (void (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdiplusShutdown");
+    if (fn != NULL) { fn(Token); }
+}
+/* GdiplusStartup */
+intptr_t __stdcall vb6_di_GdiplusStartup(int32_t* Token, void* inputbuf, intptr_t outputbuf) {
+    intptr_t (WINAPI *fn)(int32_t*, void*, intptr_t) = (intptr_t (WINAPI *)(int32_t*, void*, intptr_t))vb6_di_gdiplus_proc("GdiplusStartup");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Token, inputbuf, outputbuf);
+}
 /* GdipResetClip */
 intptr_t __stdcall vb6_di_GdipResetClip(intptr_t mGraphics) {
     intptr_t (WINAPI *fn)(intptr_t) = (intptr_t (WINAPI *)(intptr_t))vb6_di_gdiplus_proc("GdipResetClip");
@@ -195,6 +566,12 @@ intptr_t __stdcall vb6_di_GdipRestoreGraphics(intptr_t mGraphics, intptr_t mStat
     intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipRestoreGraphics");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mState);
+}
+/* GdipRotateMatrix */
+intptr_t __stdcall vb6_di_GdipRotateMatrix(intptr_t matrix, float Angle, int32_t order) {
+    intptr_t (WINAPI *fn)(intptr_t, float, int32_t) = (intptr_t (WINAPI *)(intptr_t, float, int32_t))vb6_di_gdiplus_proc("GdipRotateMatrix");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(matrix, Angle, order);
 }
 /* GdipRotateWorldTransform */
 intptr_t __stdcall vb6_di_GdipRotateWorldTransform(intptr_t graphics, float Angle, intptr_t Order) {
@@ -232,23 +609,29 @@ intptr_t __stdcall vb6_di_GdipSetCompositingQuality(intptr_t mGraphics, intptr_t
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(mGraphics, mCompositingQuality);
 }
+/* GdipSetInterpolationMode */
+intptr_t __stdcall vb6_di_GdipSetInterpolationMode(intptr_t mGraphics, intptr_t mInterpolationMode) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetInterpolationMode");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mGraphics, mInterpolationMode);
+}
+/* GdipSetPixelOffsetMode */
+intptr_t __stdcall vb6_di_GdipSetPixelOffsetMode(intptr_t mGraphics, intptr_t PixelOffsetMode) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetPixelOffsetMode");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(mGraphics, PixelOffsetMode);
+}
+/* GdipSetSmoothingMode */
+intptr_t __stdcall vb6_di_GdipSetSmoothingMode(intptr_t hGraphics, intptr_t SmoothingMd) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetSmoothingMode");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(hGraphics, SmoothingMd);
+}
 /* GdipSetTextRenderingHint */
 intptr_t __stdcall vb6_di_GdipSetTextRenderingHint(intptr_t graphics, intptr_t hint) {
     intptr_t (WINAPI *fn)(intptr_t, intptr_t) = (intptr_t (WINAPI *)(intptr_t, intptr_t))vb6_di_gdiplus_proc("GdipSetTextRenderingHint");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(graphics, hint);
-}
-/* GdipTranslateWorldTransform */
-intptr_t __stdcall vb6_di_GdipTranslateWorldTransform(intptr_t graphics, float dX, float dY, intptr_t Order) {
-    intptr_t (WINAPI *fn)(intptr_t, float, float, intptr_t) = (intptr_t (WINAPI *)(intptr_t, float, float, intptr_t))vb6_di_gdiplus_proc("GdipTranslateWorldTransform");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(graphics, dX, dY, Order);
-}
-/* GdipCreateMatrix — ucTreeViewPlus.ctl；原型取自 C3 生成头（实测） */
-intptr_t __stdcall vb6_di_GdipCreateMatrix(int32_t* matrix) {
-    intptr_t (WINAPI *fn)(int32_t*) = (intptr_t (WINAPI *)(int32_t*))vb6_di_gdiplus_proc("GdipCreateMatrix");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(matrix);
 }
 /* GdipTranslateMatrix */
 intptr_t __stdcall vb6_di_GdipTranslateMatrix(intptr_t matrix, float offsetX, float offsetY, int32_t order) {
@@ -256,9 +639,9 @@ intptr_t __stdcall vb6_di_GdipTranslateMatrix(intptr_t matrix, float offsetX, fl
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(matrix, offsetX, offsetY, order);
 }
-/* GdipRotateMatrix */
-intptr_t __stdcall vb6_di_GdipRotateMatrix(intptr_t matrix, float Angle, int32_t order) {
-    intptr_t (WINAPI *fn)(intptr_t, float, int32_t) = (intptr_t (WINAPI *)(intptr_t, float, int32_t))vb6_di_gdiplus_proc("GdipRotateMatrix");
+/* GdipTranslateWorldTransform */
+intptr_t __stdcall vb6_di_GdipTranslateWorldTransform(intptr_t graphics, float dX, float dY, intptr_t Order) {
+    intptr_t (WINAPI *fn)(intptr_t, float, float, intptr_t) = (intptr_t (WINAPI *)(intptr_t, float, float, intptr_t))vb6_di_gdiplus_proc("GdipTranslateWorldTransform");
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(matrix, Angle, order);
+    return fn(graphics, dX, dY, Order);
 }

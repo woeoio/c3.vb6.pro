@@ -137,6 +137,21 @@ inline CanvasTailKind canvasVerbTailKind(const std::string& verb) {
     return CANVAS_TAIL_NONE;
 }
 
+// 账 b737 (第三十六刀): `scale` 这一档动词在真 VB6 6.00.9782 的**合法调用形态**只有三种 ——
+//   ① 点对点形 `Scale (x1, y1)-(x2, y2)` (设自定义坐标系; 只在**语句位** —— Call 位是语法错误)
+//   ② 裸写的零实参形 `Scale` / `Me.Scale` (复位; `Scale()` / `Scale ()` 是语法错误)
+//   ③ `Call Scale(<逗号实参表>)` (VB6 **收它**, 但把四个参数**丢掉** ⇒ 等价于**复位**)
+// **逗号实参表在别处一律是编译期语法错误**（一手实测: 12 变体矩阵 + battery14 补测 +
+// 行号平移验证, 底稿 ai/VB6_SCALE_PROBE.md §四）⇒ 本仓以前两处都收 (= 比 VB6 宽松, 分叉 ①)。
+// 这一问回答「这一枚动词不许用逗号实参表吗」—— parser 的两处建调用点都问它,
+// 不许在任何一处再抄一份动词名单 (名单的唯一权威仍是上面那张表)。
+inline bool canvasVerbRejectsCommaArgs(const std::string& verb) {
+    // 为什么只这一枚: `line` 在真 VB6 里**同样**拒 (`Line 10, 20, 100, 100` 实测语法错误),
+    // 但 line 的合法形态还带**逗号尾参** (`Line (x1,y1)-(x2,y2), color[, B|BF|F]`) ⇒
+    // 「逗号实参表」这一问对 line 答不出「哪几格是坐标、哪几格是尾参」⇒ 另立一刀 (账 b737 §九)。
+    return verb == "scale";
+}
+
 // parser 问的这一问（账 #232⑥）：**这一档动词的语法里有没有 `[Step]` 前缀** ——
 // VB6: `PSet [Step] (x, y)` / `Line [Step] (x1,y1) [Step] -(x2,y2)` /
 //      `Circle [Step] (x, y), radius` / `Point [Step] (x, y)`。

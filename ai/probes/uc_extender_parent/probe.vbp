@@ -1,0 +1,7 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Form=Pfrm.frm
+UserControl=OuterC; OuterC.ctl
+UserControl=InnerC; InnerC.ctl
+Module=ModP; ModP.bas
+Startup="Sub Main"

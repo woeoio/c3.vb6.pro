@@ -146,11 +146,28 @@ bool CCodeGen::resolveMemberArrayDecl(const std::string& ownerUdtCType,
         out.ok = true;
         out.isDynamic = true;
         out.elemType = mi.type;
-        out.isUdt = (mi.type == Vb6Type::UserDefinedType);
+        // §56.71: UDT 里的 `As <项目类>` 成员在语义层常落成 Variant + typeRefName
+        // (ai/022 B08f-1 D37: 跨模块 Class 符号 stage 3.5 才注入本模块作用域)。
+        // 而分配侧 (`ReDim .items(0) As ClsX`) 走 resolveArrayElemType，拿到
+        // `As <类>` 的 AST 时早已答 Object ⇒ 分配出的是 vb6_sa_ptr 指针数组。
+        // 这里若仍按 Variant 发 `VB6_SA_AT(vb6_VARIANT, …)` / vb6_VariantAssign，
+        // 就是拿 4 字节槽当 16 字节 Variant 写 (堆越界)，而且元素读永远绕过类
+        // (VariantToObject) ⇒ 接收者落 vb6_ComCall 晚绑定，Friend 成员直接 438。
+        // 实测 PhotoDemon pdSpriteSheet.cls:238 `.imgSpriteSheets(0).CreateFromExistingDIB`。
+        // 名字查得到工程 Class 时按 Object 一档 (与 ReDim 侧 / 普通类数组一致)。
+        if (out.elemType == Vb6Type::Variant && !mi.typeRefName.empty()) {
+            std::string tn = mi.typeRefName;
+            if (tn.size() > 4 && tn.compare(0, 4, "VBA.") == 0) tn = tn.substr(4);
+            Symbol* refSym = symTab_.lookupModule(tn);
+            if (refSym && refSym->kind == SymbolKind::Class) {
+                out.elemType = Vb6Type::Object;
+            }
+        }
+        out.isUdt = (out.elemType == Vb6Type::UserDefinedType);
         // Fix 092s: UDT 元素必须发 vb6_type_<UDT>; mapSaElemCType 对 UserDefinedType 会
         // 退化成 vb6_VARIANT ⇒ 元素大小/取址全错 (cTlsSocket 4086/4093 实测)。
         out.elemCType = (out.isUdt && !mi.typeRefName.empty())
-            ? ("vb6_type_" + cIdent(mi.typeRefName)) : mapSaElemCType(mi.type);
+            ? ("vb6_type_" + cIdent(mi.typeRefName)) : mapSaElemCType(out.elemType);
         out.arrayRank = mi.arrayRank;
     };
 

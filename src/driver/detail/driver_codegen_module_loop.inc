@@ -136,6 +136,10 @@
         // exe 名, 编译产物要与参考运行的持久化状态同键才能表现一致。
         cgen.setProjectTitle(appTitleSeed());
         cgen.setProjectName(vbpProjectName_);
+        // 第387格: App 作为真对象后，版本与信息串从 .vbp 递进去（入口点播种）。
+        cgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
+        cgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
+                               verLegalCopyright_, verLegalTrademarks_, verComments_);
         cgen.setStartupObject(startupObject);      // Fix 142: 启动对象 (入口点归属模块)
         cgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086: 跨模块常量内联
         cgen.setDesignerFiles(&frmFiles_);  // Fix 112: 工程内 UserControl 设计器描述
@@ -163,6 +167,8 @@
         cgen.setViaRegistry(&vias_);          // tB 委托式实现 (B10): stage 2.7 Pass D 裁决表
         cgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
         cgen.setClassFieldKindMap(&classFieldKindMap);  // 账 #305 §B168/§B169: 工程级「类 → 标量字段 → 声明档」表
+        cgen.setClassNewFieldMap(&classNewFieldMap);   // 第392格: 「类 → As New 字段 → 目标类名」表 (字段直读的惰性实例化)
+        cgen.setClassComNewFieldMap(&classComNewFieldMap);  // 第398格: 「类 → 外部 COM As New 字段 → COM 类型名」表 (With 接收者惰性构造)
         cgen.setClassMemberArrayMap(&classMemberArrayMap);  // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (只运语法, 档位在出口里映射)
         cgen.setTargetArch(options.arch);            // ai/vb-asm-extension-spec: Asm 块仅 x64
         // 账 §56.52: 裁剪的判据**不再**由 driver 用 AST 扫描提供 —— 那份名单漏类型引用
@@ -292,6 +298,19 @@
         collectTokens(block, "vb6_ComIface_", comIfaceNames);
         for (const auto& c : comIfaceNames) {
             pre += "typedef struct vb6_ComIface_" + c + " vb6_ComIface_" + c + ";\n";
+        }
+        // 账 #305 第354刀: 与 vb6_cls_ / vb6_ComIface_ **同一件事、同一站** —— UDT 字段
+        // 可以声明成**新式接口视图** (`Private Type LVINSERTGROUPSORTED: pvData As ISubclass`
+        // ⇒ C 侧 `vb6_ivref_ISubclass*`)。那一族的 ivref typedef 由后端 emitIfaceContractTypedefs
+        // 发 (header_open:63), 但它落进模块 h_ 流、位置在本 UDT 注入块**之后** (真 ComCtlsDemo
+        // ListView.h: UDT @160 vs ivref typedef @566) ⇒ 字段类型名当未声明标识符 ⇒ cl C2061
+        // → 整 struct 崩 → 级联 C2079/C2037/C2065/C2223。修法照 §56.41: 在注入块前补 ivref 前向
+        // typedef (C11 允许同类型 typedef 重声明 ⇒ 与后端那批不冲突)。只影响「UDT 块真提到
+        // vb6_ivref_*」的那几张头, 别头发码形状一字不动。
+        std::set<std::string> ivrefNames;
+        collectTokens(block, "vb6_ivref_", ivrefNames);
+        for (const auto& c : ivrefNames) {
+            pre += "typedef struct vb6_ivref_" + c + " vb6_ivref_" + c + ";\n";
         }
         size_t insertAt = hdr.find('\n', incPos);
         if (insertAt == std::string::npos) insertAt = incPos + std::strlen("#include \"vb6rtl.h\"");

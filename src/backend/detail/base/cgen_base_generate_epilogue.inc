@@ -44,8 +44,19 @@
                     size_t eol = source_.find('\n', at);
                     if (eol == std::string::npos) eol = source_.size();
                     size_t b = source_.find_first_not_of(" \t\r", at);
-                    if (b == std::string::npos || b > eol) break;
-                    if (source_.compare(b, 8, "#include") != 0) break;
+                    if (b == std::string::npos) break;
+                    // 空行: 越过继续 —— .c 里标准模块 include 段前面可能隔着一个空行
+                    // (实测 b654: `#include "vb6comserver.h"` 与跨模块 include 之间有空行),
+                    // 只认紧邻的连续 include 会把跨模块 UDT 的定义方 .h 留在助手之后 ⇒ C2059。
+                    if (b >= eol) { at = eol + 1; continue; }
+                    // 裁头产物 `void vb6_mod_<X>_init(void);` 也越过: trimCrossModuleIncludes
+                    // 是就地替换，保留下来的 include 可能排在被裁行的**后面** (实测 b654:
+                    // `#include "B654Udt.h"` 前面隔着一行被裁成 init 声明的 B654Main)。
+                    const bool isInc = source_.compare(b, 8, "#include") == 0;
+                    const bool isModInit = b + 13 <= source_.size()
+                        && source_.compare(b, 5, "void ") == 0
+                        && source_.compare(b + 5, 8, "vb6_mod_") == 0;
+                    if (!isInc && !isModInit) break;
                     at = eol + 1;
                 }
             }

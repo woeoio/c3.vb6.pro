@@ -503,6 +503,32 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
             // 函数调用: 返回函数返回类型
             auto& call = static_cast<IndexOrCallExpr&>(expr);
 
+            // 账 §56.59（C2440 桶 F）: 控件数组元素的档位 = 该控件的**默认成员**档。
+            // 通用控件默认按 Text（String）答，而工程内 UC 的 VB_UserMemId=0 默认成员
+            // 可以是数值（PhotoDemon pdSpinner.Value ⇒ Double）：读发码按默认成员交
+            // double，实参站却按 String 直通 ⇒ BSTR 形参收到裸 double = C2440
+            // （FormCustomFilter.c 1209/1213）。String/Variant/Unknown 保持原判。
+            // 这里只问 ctrlDefaultPropForSpec（规格档），不走 ctrlDefaultPropOf ——
+            // 后者是发码站的**唯一消费者**，判据 A7 钉着它的调用面，类型推断不新增。
+            if (call.callee && !call.positional.empty()
+                && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string caLow = Symbol::toLower(
+                    static_cast<IdentifierExpr&>(*call.callee).name);
+                auto itFC = knownFormControls_.find(caLow);
+                if (itFC != knownFormControls_.end()) {
+                    std::string tnFC;
+                    auto itTN = knownFormControlTypeNames_.find(caLow);
+                    if (itTN != knownFormControlTypeNames_.end()) tnFC = itTN->second;
+                    const CtrlDefaultProp fcCA = ctrlDefaultPropForSpec(itFC->second, tnFC);
+                    if (fcCA.folds
+                        && fcCA.valueType != Vb6Type::Unknown
+                        && fcCA.valueType != Vb6Type::Variant
+                        && fcCA.valueType != Vb6Type::String) {
+                        return fcCA.valueType;
+                    }
+                }
+            }
+
             // §11.157 (第一百七十四刀): Boolean 数组元素读 = Boolean。
             // 声明侧那一问在 arrayElemIsDeclaredBoolean 一处 (表 = arrayElemTypes_ /
             // inferUdtFieldVb6Type)。答 Boolean 之后: 拼串站走 vb6_CStrBool
@@ -715,6 +741,25 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
                     if (memLower == "title" || memLower == "exename" ||
                         memLower == "path" || memLower == "helpfile") return Vb6Type::String;
+                    // 第387/388格: 信息串六枚与 LogPath 也是 BSTR 出口（与 Title 同形折叠）。
+                    // 不登记它们的话, `Print #f, App.CompanyName` 这种**直递**形会把 BSTR
+                    // 指针当数值截断（拼接形因为走 VariantFromValue 看不见）；
+                    // PrevInstance 在 VB6 里是 Boolean —— 第388格实测：拼串答 False、
+                    // CStr 答 False、Integer 赋值答 0、TypeName 答 Boolean。
+                    if (memLower == "logpath" || memLower == "companyname" ||
+                        memLower == "productname" || memLower == "filedescription" ||
+                        memLower == "legalcopyright" || memLower == "legaltrademarks" ||
+                        memLower == "comments") return Vb6Type::String;
+                    if (memLower == "previnstance") return Vb6Type::Boolean;
+                    // 第389格: 版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**
+                    // （真机 TypeName 读数 A/B/C=Integer、D=Long）。不登记时它们答 Unknown，
+                    // `TypeName(App.Major)` 会经 VariantFromValue(int32) 答 Long。
+                    if (memLower == "major" || memLower == "minor" ||
+                        memLower == "revision") return Vb6Type::Integer;
+                    // 句柄档：**LongPtr**，不是 Long。VB6 是 32 位，但 C3 要同时出 x86/x64；
+                    // x64 上的句柄/指针是 64 位，按 Long 截断会丢高ز 32 位。
+                    // （TypeName 因此会随架构变，夹具不断言这一点。）
+                    if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::LongPtr;
                 }
             }
             // 账 #159: 限定形态的宿主伪成员 (<UserControl|PropertyPage|Extender|
@@ -1153,7 +1198,18 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
             // lookupTypeSymbol, 带 $ty 回退与按 kind 查找) —— 与调用实参那条路
             // (cgen_expr_call_arg_emit.inc 的 inferUdtFieldVb6Type(...) == Variant)
             // 同一枚问句。先问它, 再落回原来的 inferExprType 那一格。
-            if (inferUdtFieldVb6Type(&expr) == Vb6Type::Variant) return true;
+            // 账 §56.59（C2440 桶 D）: UDT 的**变体数组字段**（`imgSpriteSheets() As Variant`
+            // 这类）档位也是 Variant，但 C 侧交回的是 `vb6_SafeArray1D*` 数组本体 —— 必须把
+            // isArray 一并交回，否则 variantOperandAST 把它当整只槽，UBound 站再套一层
+            // `vb6_VariantToSafeArray1DStrict(vb6_SafeArray1D*)` ⇒ C2440
+            // （PhotoDemon pdSpriteSheet.c 371）。第二次调用只为取 isArray 输出位
+            // （与档位同一枚出口，不另开判据）。
+            if (inferUdtFieldVb6Type(&expr) == Vb6Type::Variant) {
+                bool arr1175 = false;
+                inferUdtFieldVb6Type(&expr, &arr1175);
+                if (arr1175 && isArrOut) *isArrOut = true;
+                return true;
+            }
             if (!inferUdtTypeOfExpr(*ma.object).empty()) {
                 return inferExprType(expr) == Vb6Type::Variant;
             }
@@ -1188,9 +1244,33 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
             // BSTR/double/int32_t 形参 ⇒ C2440 (PhotoDemon Evaluator.c 474/494/514、
             // pdSpinner.c 919、TextSupport.c 357/370/386/398、toolpanel_TextBasic.c 1811)。
             if (ma.object) {
-                const std::string clsVar = inferClassTypeOfExpr(*ma.object);
-                if (!clsVar.empty() && classMemberMethodReturnsVariant(clsVar, ma.memberName)) {
-                    return true;
+                // 探针 ai/probes/c2197_propset (ComCtlsDemo OLEDraggedItem): form 上放置的
+                // **UserControl 控件**的属性读 —— 类型视图必须与发码同源。emit 侧 (cgen_expr_member_form_builtin.inc:621 → emitUcInstanceMemberExpr)
+                // 按 knownUserControlCtrlVars_ 解出**具体 _prop_get_** (返回 int32/int16/BSTR/类指针);
+                // 但 inferClassTypeOfExpr **不查那张表** ⇒ 上面两条类感知块都跳过 ⇒ 落到下面
+                // symTab_.lookupModule(裸成员名) 兜底。ComCtlsDemo 里五个 UC 同名 `OLEDraggedItem`
+                // (ListBoxW/VListBox=Long, ListView/TreeView/ImageCombo=类指针): 兜底命中碰撞到的
+                // 对象返回符号 → 误判 Variant → 赋值套 vb6_VariantToLong(int32) C2440。
+                // 修法: 接收者是 UC 控件名时, 用同一张 knownUserControlCtrlVars_ 解析类; 若该成员
+                // 确解析到**具体 _prop_get_** 且 memberReturnTypes 已登记, 按其声明返回档定案, 不再下坠。
+                std::string clsVar = inferClassTypeOfExpr(*ma.object);
+                if (clsVar.empty() && ma.object->kind == ASTNodeKind::IdentifierExpr) {
+                    const std::string ucLower =
+                        Symbol::toLower(static_cast<const IdentifierExpr&>(*ma.object).name);
+                    auto itUc = knownUserControlCtrlVars_.find(ucLower);
+                    if (itUc != knownUserControlCtrlVars_.end()) clsVar = itUc->second;
+                }
+                if (!clsVar.empty()) {
+                    bool retKnown = false;
+                    const bool retVar =
+                        classMemberMethodReturnsVariant(clsVar, ma.memberName, &retKnown);
+                    if (retVar) return true;   // 明写 Variant → 维持原判
+                    if (retKnown
+                        && resolveClassMemberCall(clsVar, ma.memberName)
+                               .find("_prop_get_") != std::string::npos) {
+                        // 具体 getter 交回的是**声明的标量/类指针**, 不是整只 vb6_VARIANT 槽
+                        return false;
+                    }
                 }
             }
             auto* memSym = symTab_.lookupModule(ma.memberName);
@@ -1238,10 +1318,44 @@ bool CCodeGen::cmpOperandMayTakeAddr(const std::string& c, Expr* ast) const {
 // 档位与 voidptr 都仍由 §B169 那张表回答: 本函数只是把那张表的答案**投影**成 C 文本。
 std::string CCodeGen::classFieldReadExpr(const std::string& objC, const std::string& clsName,
                                          const std::string& memberName, bool isVoidPtr,
-                                         const std::string& markerLabel) const {
+                                         const std::string& markerLabel,
+                                         bool lazyAsNew) const {
     // Fix 092p 的口径留在这一处: VB6 大小写不敏感, 源码拼写要规范化回声明名, 否则
     // `...->socket` (声明 Socket) 是 C2039。
     const std::string base = objC + "->" + cIdent(canonicalClassFieldName(clsName, memberName));
+    // 第392格回归：这个函数**同时充当左值**（`Set o.F = x` 要用 `&o->F` 放旧值、再写回），
+    // 所以默认只发“裸字段读”，三元 `(p->F ? p->F : (p->F = …))` 不是左值（VBMAN 的
+    // cWinsock.c 实测直接 C2102 / C2106）。As New 惰性实例化只允许在**右值专用**的
+    // 调用点打开 lazyAsNew —— 那三个站点（class_fallback ×2 / voidptr_com ×1）只读不写。
+    // 左值路径（Set 目标）必须保持默认 false。
+    if (lazyAsNew && !memberLvalue_) {
+        const std::string tgt = classFieldNewTarget(clsName, memberName);
+        if (!tgt.empty()) {
+            const std::string tId = cIdent(tgt);
+            const std::string made = isVoidPtr
+                ? "(void*)vb6_cls_" + tId + "_New()"
+                : "(struct vb6_cls_" + tId + "*)vb6_cls_" + tId + "_New()";
+            return "(" + base + " ? " + base + " : (" + base + " = " + made + "))"
+                 + "  /* " + markerLabel + " ." + memberName + " As New auto */";
+        }
+        // 第400格续: 外部 COM 的 As New 字段同样在**每个右值读点**惰性构造。
+        // 工程类那张表（classFieldNewTarget）管不到外部 COM；这里问第398格那张
+        // 「类 → COM 字段 → COM 类型名」表，建对象仍交 comNewObjectExpr 三档。
+        const std::string comType = classComNewFieldTarget(clsName, memberName);
+        if (!comType.empty()) {
+            const Symbol* comSym = symTab_.lookupModule(comType);
+            if (!comSym) comSym = lookupModuleDotted(comType);
+            if (comSym) {
+                const std::string made = comNewObjectExpr(comSym);
+                if (!made.empty()) {
+                    const std::string cond =
+                        "(" + base + " ? " + base + " : (" + base + " = " + made + "))";
+                    return cond + "  /* " + markerLabel + " ." + memberName
+                         + " As New COM auto voidptr */";
+                }
+            }
+        }
+    }
     if (isVoidPtr) {
         return base + "  /* " + markerLabel + " ." + memberName + " field voidptr */";
     }
@@ -1555,6 +1669,10 @@ bool CCodeGen::cExprIsBareComResult(const std::string& cExpr) const {
     return false;
 }
 
+// 第394格: 对象出口与标量站的换算主人搬到了 cgen_expr_binary_util.cpp
+// (本文件是 condition_truth_authority 的哨兵区: 名单只许住在 cExprIsBareComResult 那里,
+//  再写一份就是第二百四十六刀撤掉的那类事故之源)。
+
 // 账 #305 第二百四十四刀: 「把这条 C 表达式折成 VB6 的真值测试」的唯一主人。
 //   落地前只有装箱那一站 (boxToVariant) 认得「裸晚绑定调用」这一档; 条件那一族问的是
 //   cExprIsVariant (认「是不是槽」), 而那一头发出去的是指针 ⇒ 答否 ⇒ 一行都不包 ⇒
@@ -1717,6 +1835,12 @@ bool CCodeGen::isObjectValueSlot(const Expr* e, const std::string& cExpr) const 
 
 std::string CCodeGen::conditionTruthExpr(const std::string& cExpr, Expr* cond) const {
     if (cExprIsBareComResult(cExpr)) return "vb6_ComResultToBool(" + cExpr + ")";
+    // 第394格: 对象出口问真值 —— 对象出口对**标量返回**恒答 NULL（⇒ 假）。VB6 问的是方法
+    // 的返回值，不是「拿没拿到对象」，所以这一档必须换主 VARIANT 出口再折真值。
+    // (换算主人: cgen_expr_binary_util.cpp 的 comCallObjectToVariant)
+    if (const std::string v394 = comCallObjectToVariant(cExpr); !v394.empty()) {
+        return "vb6_ComResultToBool(" + v394 + ")";
+    }
     // §11.277 (第二百九十五刀): 静态 Object 进真假站 —— 真机 P326 G08/G09：Nothing ⇒ 91、
     // 活对象 ⇒ 450，两种都走**真**分支（旧形 `if (ptr)` 也是真，但一声不响）。
     // 只认**通用 Object** 那一档（真机量过的就是它）；类实例/类型化 COM 变量那一族
@@ -1773,7 +1897,9 @@ std::string CCodeGen::guardCondLateReadNoErr(const std::string& cExpr, Expr* con
 // 「类实例成员函数返回类型」那一节)。窄口径: 只认表里**明写 variant** 的那一档,
 // 不做别的推断 —— 判宽了会把非 Variant 实参套上 vb6_VariantToXxx, 反向 C2440。
 bool CCodeGen::classMemberMethodReturnsVariant(const std::string& className,
-                                                const std::string& memberName) const {
+                                                const std::string& memberName,
+                                                bool* knownOut) const {
+    if (knownOut) *knownOut = false;
     if (className.empty() || memberName.empty()) return false;
     if (!symTab_.moduleScope()) return false;
     const std::string memLower = Symbol::toLower(memberName);
@@ -1786,6 +1912,7 @@ bool CCodeGen::classMemberMethodReturnsVariant(const std::string& className,
         if (!hit) continue;
         auto it = csym->P().memberReturnTypes.find(memLower);
         if (it == csym->P().memberReturnTypes.end()) return false;
+        if (knownOut) *knownOut = true;
         return Symbol::toLower(it->second) == "variant";
     }
     return false;
@@ -2498,6 +2625,30 @@ bool CCodeGen::isArrayCarrierArgName(const std::string& lowerName,
     return true;
 }
 
+// 账 #305 §B161 (PD 冒烟刀): 「这枚实参是不是**本类字段数组**」—— `me-><字段>` 且声明档是
+// 动态数组。为什么不能交给 isArrayCarrierArgName: 类成员的结构体字段由
+// cgen_base_generate_c_open.inc 直接从 structFieldDecls 发，**不经过** visit(VariableDecl)
+// 那段注册，所以 knownArrays_ 里根本没有它。实测 pdDIB.m_SuspensionBuffer (Private …() As Byte)
+// 作 `VBHacks.IsArrayInitialized(m_SuspensionBuffer)` 的实参时判据落空，于是装箱被按标量发成
+// `(&(vb6_VARIANT){.vt=VT_I4, .lVal=(int32_t)(me->m_SuspensionBuffer)})` —— x86 上 parray 槽
+// = 被截断的字段指针，字段为 NULL 时就是 0 ⇒ 被调方 GetMem4(0) 直接 AV (PhotoDemon 启动崩)。
+// 元素档问 resolveMemberArrayDecl (与分配侧 / 访问侧 / ReDim 同一枚出口)，不另答一份。
+bool CCodeGen::classFieldArrayArgElem(const std::string& cExpr, Vb6Type* elemOut) const {
+    static const char kMePrefix[] = "me->";
+    const size_t kMeLen = sizeof(kMePrefix) - 1;
+    if (cExpr.size() <= kMeLen || cExpr.compare(0, kMeLen, kMePrefix) != 0) return false;
+    const std::string mem = cExpr.substr(kMeLen);
+    if (mem.empty()) return false;
+    for (size_t i = 0; i < mem.size(); ++i) {
+        const unsigned char ch = (unsigned char)mem[i];
+        if (!(std::isalnum(ch) || ch == '_')) return false;   // 只要裸字段名，成员链不接
+    }
+    MemberArrayDecl mad;
+    if (!resolveMemberArrayDecl(std::string(), moduleName_, mem, mad)) return false;
+    if (elemOut) *elemOut = mad.elemType;
+    return true;
+}
+
 // 账 #305 §B164 (第二百五十三刀): 「这一枚实参文本是不是『形参那一档的确切元素左值』」收成一处。
 // `VB6_SA_AT(<T>, arr, i)` / `VB6_SA_ND_AT2(<T>, arr, i, j)` 展开就是 `(*(T*)元素指针)` ——
 // 元素**自己**是可寻址左值, 该把那一格的地址交出去。在这一问存在之前, 本仓只认「元素后面还挂
@@ -2605,6 +2756,17 @@ std::string CCodeGen::wrapWholeArrayAssign(const std::string& target,
     // Fix 178: 元素是含所有权成员的 UDT 时, 载体克隆还要逐元素深拷贝, 否则两侧元素
     // 共享同一 BSTR / 子数组 (VBFlexGridCells.Rows(i).Cols 的别名就是这么来的)。
     std::string elemUdt;
+    // 第404格: `dst() = <晚绑定调用>` —— 右侧是堆上 VARIANT* (`vb6_ComCall` 一族原型都是
+    // void*), 直接交给 vb6_ArrayAssign1D 会把 VARIANT 头当描述符读 (实测 UBound 答
+    // 1162694472)。改走唯一出口: 先吃成槽、数组档再深拷贝、最后清槽。
+    // 名单**不在这里抄第二份** —— 问 cExprIsBareComResult 那位主人 (condition_truth_
+    // authority 的 R3 钉死这一点)。
+    {
+        size_t cs = rhs.find_first_not_of(" \t\r\n");
+        if (cs != std::string::npos && cExprIsBareComResult(rhs.substr(cs))) {
+            return "vb6_ArrayAssignFromComResult(" + target + ", " + rhs + ")";
+        }
+    }
     if (targetNode && targetNode->kind == ASTNodeKind::IndexOrCallExpr) {
         auto& n = static_cast<const IndexOrCallExpr&>(*targetNode);
         if (n.callee) {
@@ -3125,6 +3287,17 @@ bool CCodeGen::isVariantSlotElemRead(const std::string& text) const {
     return false;
 }
 
+bool CCodeGen::isVariantValueText(const std::string& text) const {
+    // 「这段 C 表达式已是一整枚 vb6_VARIANT 值」—— 只给**装箱站**用（不能拿去取址）:
+    //   · 槽元素读：isVariantSlotElemRead 那一族，另有 addr 兄弟可换；
+    //   · CVar：vb6_CVar(x) 展开到 vb6_VariantFromValue(x)（vb6rtl_builtin.h），
+    //     没有任何「ElemPtr」兄弟，只存在于值语境。
+    // 修前 vbman-demo ZipArchive\vbzip 的 `pvConsoleOutput(..., CVar(A))`（A As Variant）
+    // 被当作 String 装箱成 `.bstrVal=vb6_CVar(A)` ⇒ C2440。
+    if (text.rfind("vb6_CVar(", 0) == 0) return true;
+    return isVariantSlotElemRead(text);
+}
+
 std::string CCodeGen::variantSlotElemAddrRead(const std::string& text) const {
     for (const auto& f : kSlotElemForms) {
         const size_t n = std::char_traits<char>::length(f.get);
@@ -3137,6 +3310,20 @@ std::string CCodeGen::variantSlotElemAddrRead(const std::string& text) const {
 
 bool CCodeGen::variantSlotAssignLine(const std::string& target, const std::string& boxedValue,
                                      std::string& outLine) const {
+    // 第384格 (VBMAN ActiveX DLL): 运行期判档读（下标档是 Variant/Unknown）没有"取址"
+    // 兄弟，但写侧有 vb6_VariantSlotIndexSet —— 形参表就是 Get 的四枚 + 末尾值。
+    // 改前这一形落到 raw 赋值：`vb6_VariantSlotIndexGet(...) = 值` ⇒ C2106
+    // （ToolsTlsThunks.c:9578/9582 实测）。只认已发出的文本，数值下标那一档逐字节不动。
+    static const char* kSlotIndexGet384 = "vb6_VariantSlotIndexGet(";
+    static const char* kSlotIndexSet384 = "vb6_VariantSlotIndexSet(";
+    const size_t nIdx384 = std::char_traits<char>::length(kSlotIndexGet384);
+    if (target.compare(0, nIdx384, kSlotIndexGet384) == 0) {
+        if (target.size() <= nIdx384 || target.back() != ')') return false;
+        outLine = std::string(kSlotIndexSet384)
+                  + target.substr(nIdx384, target.size() - nIdx384 - 1)
+                  + ", " + boxedValue + ")";
+        return true;
+    }
     for (const auto& f : kSlotElemForms) {
         const size_t n = std::char_traits<char>::length(f.get);
         if (target.compare(0, n, f.get) != 0) continue;

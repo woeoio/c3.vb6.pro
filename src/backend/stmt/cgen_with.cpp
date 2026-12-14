@@ -35,6 +35,13 @@ void CCodeGen::visit(WithStmt& node) {
             tempType = "vb6_cls_" + withInfo.className + "*";
             withInfo.ctrlOrigName = withInfo.className;
         }
+        // 第三百七十三刀: **窗体模块**里的 `With Me` —— 主体就是本窗体默认实例。
+        // 体内 `.Proc` 是本窗体自有的 Sub/Function（与 `Me.Proc` 同一枚名字出口），
+        // 不能当宿主属性去问 HWND（那一路答 438）。只立这一位标记，kind/tempType 不动：
+        // `.Caption` / `.ScaleWidth` 这些还得走原来的窗口属性与 COM 兜底。
+        if (node.object->kind == ASTNodeKind::MeExpr && isFormModule_) {
+            withInfo.selfFormSubject = true;
+        }
         // --- Fix 086: 方法调用链对象推断 (With .Sql(...) / With obj.Method(...)) ---
         // With 对象是 IndexOrCallExpr/MemberAccessExpr/WithMemberExpr (方法调用链) 时,
         // 用 inferClassTypeOfExpr 推断返回类. 此前 `With .Sql(...)` 解析为
@@ -203,12 +210,17 @@ void CCodeGen::visit(WithStmt& node) {
                 withInfo.ctrlType = FrmControlType::ListView;
                 withInfo.ctrlOrigName = objNameLower;
                 tempType = "HWND";
-            } else if (itWE != knownWithEventsCtrlVars_.end()) {  // P16: WithEvents控件 (优先于普通控件)
+            } else if (itWE != knownWithEventsCtrlVars_.end() && !witheventsCtrlObjVars_.count(objNameLower)) {  // P16: WithEvents控件 (优先于普通控件)
                 withInfo.kind = WithObjKind::WithEventsCtrl;
                 withInfo.ctrlType = itWE->second;
                 auto itOrig = knownWithEventsCtrlOrigNames_.find(objNameLower);
-                withInfo.ctrlOrigName = (itOrig != knownWithEventsCtrlOrigNames_.end())
-                    ? "vb6_hwnd_" + cIdent(itOrig->second) : "vb6_hwnd_" + cIdent(objNameLower);
+                // 账 #305 第377刀: map 值现是**消费引用名** —— 类模块 = `me->x` (实例字段, 存 HWND),
+                // 已是完整引用, 直接用作 With 块句柄; form/模块级 = 裸名 (仍走 vb6_hwnd_ 句柄别名档)。
+                withInfo.ctrlOrigName = (itOrig == knownWithEventsCtrlOrigNames_.end())
+                    ? ("vb6_hwnd_" + cIdent(objNameLower))
+                    : (itOrig->second.compare(0, 4, "me->") == 0
+                           ? itOrig->second
+                           : ("vb6_hwnd_" + cIdent(itOrig->second)));
                 tempType = "HWND";
             } else {
                 // 窗体控件
@@ -739,9 +751,24 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
         return;
     }
 
+    // 账 §56.59: 跨窗体 / Me 窗体的控件数组元素作 With 目标 —— 与同一模块的控件数组
+    // （上面的 FormControl 支）同口径：交出控件本身，不折默认成员。
+    bool withCtrlArrX = false;
+    if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& wcX = static_cast<IndexOrCallExpr&>(*node.object);
+        if (wcX.callee && wcX.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& wmX = static_cast<MemberAccessExpr&>(*wcX.callee);
+            const std::string wfX = wmX.object ? formNameOfRefExpr(*wmX.object) : std::string();
+            if (!wfX.empty()) {
+                withCtrlArrX = ctrlArrayElemDefaultProp(wfX, wmX.memberName).folds;
+            }
+        }
+    }
+
     // P17.1: 抑制With对象表达式的默认属性解析
     bool prevSuppress = suppressDefaultProp_;
-    if (withInfo.kind == WithObjKind::FormControl || withInfo.kind == WithObjKind::WithEventsCtrl) {
+    if (withInfo.kind == WithObjKind::FormControl || withInfo.kind == WithObjKind::WithEventsCtrl
+        || withCtrlArrX) {
         suppressDefaultProp_ = true;
     }
 
@@ -836,6 +863,35 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
 
     // Fix 092o: 目标表达式已生成完毕 (期间保持外层栈顶), 现在把本帧 withInfo 入栈 —
     // body 内的 .成员 解析与下方的 Menu 判定都依赖它.
+    //
+    // 第398格: `With <对象>.<外部 COM 类 As New 字段>` —— 字段成员的**接收者读点**。
+    // 工程类字段的 As New 已由第392/396格的 lazyAsNew 三元覆盖 (读点自带构造),
+    // 外部 COM 字段不在 classNewFieldMap_ 里 ⇒ 这里发的是裸取值:
+    //   void* _vb6_with_N = (void*)h->Dic   /* Dic As New Dictionary */
+    // 拿到 NULL, 体内每一档属性都落 not found / 424。VB6 的 As New 在**每个读点**
+    // 惰性构造, 所以这一站补一次守卫; 建对象表达式仍交 comNewObjectExpr (CLSID/ProgID 三档)。
+    // 含 `?` 的读点 = 工程类那条三元, 已经是自己的构造, 不重复补。
+    if (withInfo.kind == WithObjKind::COMObject && tempType == "void*"
+        && node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& memComNew = static_cast<MemberAccessExpr&>(*node.object);
+        const std::string hostComNew = memComNew.object
+            ? inferClassTypeOfExpr(*memComNew.object) : std::string();
+        const std::string comType = hostComNew.empty() ? std::string()
+            : classComNewFieldTarget(hostComNew, memComNew.memberName);
+        if (!comType.empty() && lastExpr_.find('?') == std::string::npos) {
+            std::string lv = lastExpr_;
+            const size_t cmt = lv.find("  /*");
+            if (cmt != std::string::npos) lv = lv.substr(0, cmt);
+            while (!lv.empty() && (lv.back() == ' ' || lv.back() == '\t')) lv.pop_back();
+            if (lv.rfind("(void*)", 0) == 0) lv = lv.substr(7);
+            const Symbol* comSymComNew = symTab_.lookupModule(comType);
+            if (!comSymComNew) comSymComNew = lookupModuleDotted(comType);
+            if (comSymComNew && !lv.empty()) {
+                c_.emitLine("if (!" + lv + ") " + lv + " = " + comNewObjectExpr(comSymComNew)
+                    + ";  /* 第398格: With 接收者 As New 外部 COM 字段的惰性构造 */");
+            }
+        }
+    }
     withObjectInfoStack_.push_back(withInfo);
 
     if (!withObjectInfoStack_.empty() && withObjectInfoStack_.back().kind == WithObjKind::FormControl && withObjectInfoStack_.back().ctrlType == FrmControlType::Menu) {  // P20-36
@@ -1138,7 +1194,16 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
             // 对象**字段**那一形发的是裸取值 (`gBox->Bare`), 不带 cast 也没有 `_prop_get_`,
             // 天然落在门外 —— 拿别人的字段去退就是错退 (夹具 B 路是反面证人)。
             const bool isNew135 =
-                lastExpr_.find("vb6_cls_" + clsBody135 + "_New()") != std::string::npos;
+                lastExpr_.find("vb6_cls_" + clsBody135 + "_New()") != std::string::npos
+                // 第398格: 借来的载体不许放手。396 把 As New **字段**的右值读点发成
+                //   (vb6_cls_X*)(h->F ? h->F : (h->F = (void*)vb6_cls_X_New()))
+                // 这一形里同样含 `vb6_cls_X_New()`，旧判据 find() 一命中就当成
+                // "With New <工程类> 自己造的载体"，块尾 `vb6_cls_X_Release` 退掉的是
+                // **字段主人**那一枚 —— 字段指针留成悬空。夹具 b638 实测：
+                // `With h.Inner` 块尾放手后，紧随的 `With .Inner` 读到已释放内存
+                // （[N] 应 66，实测 93）。条件式 `?` 就是"借用"的记号：
+                // With New 的发码是 `(vb6_cls_X*)(vb6_cls_X_New())`，没有 `?`。
+                && lastExpr_.find('?') == std::string::npos;
             const bool isPropGet143 =
                 lastExpr_.find("_prop_get_") != std::string::npos &&
                 lastExpr_.find('(') != std::string::npos &&

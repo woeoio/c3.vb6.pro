@@ -687,7 +687,52 @@ void* vb6_StrPtrVar(vb6_VARIANT v) {
     return vb6_StrPtr(vb6_CStr(v));
 }
 
+/* 账 #305 第三百八十六刀 ③ (UC 自指 vtable 自省安全桩):
+ * VB6 native 的 self-subclasser 族 (Paul_Caton/LaVolpe, 见 CheckBoxCombo.ctl / ucSegmentedControl.ctl
+ * 等) 用 `RtlMoveMemory VarPtr(nAddr), ObjPtr(Me), 4` 把 `Me` 结构的**首字**当 VB6 原生类
+ * vtable 指针读, 再 `zProbe nAddr + &H1C / 6F8 / 710 / 7A4` 扫方法签名 (字节 0x33 INT3 /
+ * 0xE9 JMP rel32)。C3 的 UC 类实例 (`vb6_cls_X*`) 首字段是 `__comObj` (P6.6.3 惰性 COM
+ * wrapper 反指针, New 时空) —— 结构体本身不是 vtable、且 New 时首格 NULL。
+ *
+ * 结果: `nAddr = *(void**)me = NULL` → `nAddr + 0x1C = 0x1C` → 探读 AV (read faultAddr=0x1C,
+ * 实测 CheckBoxCombo demo UserControl_ReadProperties → DoSubclass → ssc_Subclass → zAddressOf,
+ * 也即 IPAO 那族 cgen_expr_call_arg_variant.inc:884 用同一条口径的先例)。
+ *
+ * 这一刀不动 UC 类布局、不改 wrapper 惰性创建 —— 只在 `vb6_ObjPtr` 里加一条:
+ *   - 若入参非空 + 首 dword 为 0 (即"裸 UC 类实例、wrapper 尚未建立") + `vb6_uc_findByInstance`
+ *     命中 (确是已登记 UC 实例) → 交回一枚**共享的、只读、足够大**的静态"safe-scan 区" —— 首
+ *     dword 反指回区内、其余全零。让 memcpy 出来的 nAddr 非零、可读、所有 zProbe 落 8 dword
+ *     全 0 → 不匹配方法签名 → zAddressOf 优雅返 0 → ssc_Subclass `nAddr=0 → Exit Function`
+ *     (VB6 里"找不到回调方法"的既有分支), demo 的 combo 会显示、只是不走自子类 (与 VB6 语义
+ *     有差, 但不崩)。
+ *   - 普通 Class 模块实例 (`New C445` / b445 W11 那条)、真 IDispatch wrapper、首字非 0 → 原样
+ *     返回, 存量语义零改动 (CI 首跑用宽判据把 b445 W11-n 从 7 打成 0, 就是这个理由收窄)。
+ * 已知偏差: 后续若 VB6 侧真把 ObjPtr 结果当 vtable 派发 (DispCallFunc 直接调), 会得到 stub
+ * 的假"vtable" → 崩到别处; 但这一族在 VB6 里就靠"扫字节匹配签名"守门 (zProbe 全 0 miss),
+ * stub 只喂"扫不到"的答案, 不喂"派发到错地址"的答案。IPAO 那一族 (InitIPAO/SetIPAO) 已在
+ * 发码侧走 `(void*)0` 兜底 (账 #305 第一百七十四刀), 与本次 RTL 兜底互不重叠。 */
+extern void* vb6_uc_findByInstance(const void* inst);  /* vb6forms_uc (uc_host.c) — 只比指针 */
+static uint32_t g_vb6VtblSafeStub[0x200];  /* 0x800 bytes; covers VB6 zProbe 最大 nAddr+0x7A4+0x20 */
+static int g_vb6VtblSafeStubInit = 0;
+static void vb6_initVtblSafeStub(void) {
+    if (g_vb6VtblSafeStubInit) return;
+    g_vb6VtblSafeStub[0] = (uint32_t)(uintptr_t)&g_vb6VtblSafeStub[1];
+    g_vb6VtblSafeStubInit = 1;
+}
+
 uintptr_t vb6_ObjPtr(void* obj) {
+    /* 只对**已注册的 UserControl 实例**（vb6_ucRecs[].me）+ 首字 (__comObj) 为 0 的对象
+       改路。普通 Class 模块实例 (`New C445` / b445 W11 那条) 不在 vb6_ucRecs 里 → 原样返回,
+       类槽 refcount 与外部 Declare 传 ObjPtr 的语义零改动。IPAO 那一族 (InitIPAO/SetIPAO)
+       已在 cgen_expr_call_arg_variant.inc:884-912 发码侧走 `(void*)0` 兜底、与本 RTL 互不重叠。
+       见上方 g_vb6VtblSafeStub 声明处的完整账条。 */
+    if (obj) {
+        void* first = *(void**)obj;
+        if (first == NULL && vb6_uc_findByInstance(obj)) {
+            vb6_initVtblSafeStub();
+            return (uintptr_t)g_vb6VtblSafeStub;
+        }
+    }
     return (uintptr_t)obj;
 }
 

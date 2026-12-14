@@ -1,0 +1,12 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=B632; B632.bas
+Startup="Sub Main"
+ExeName32=B632.exe
+Name="B632Proj"
+Title="B632Title"
+MajorVer=2
+MinorVer=5
+RevisionVer=7
+CompilationType=0
+OptimizationType=0

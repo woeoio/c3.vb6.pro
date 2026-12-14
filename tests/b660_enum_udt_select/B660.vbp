@@ -1,0 +1,4 @@
+Type=Exe
+Name="B660"
+Module=B660; B660.bas
+Startup="Sub Main"

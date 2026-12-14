@@ -112,6 +112,9 @@ static void addFormsSources(MsvcDriverOptions& opts, const std::string& rtlDir) 
     opts.sourceFiles.push_back(rtlDir + "/uc_debug.c");
     // Fix 120-141 移植 (2026-09-20): PropertyBag (IDispatch) 编译单元
     opts.sourceFiles.push_back(rtlDir + "/uc_propbag.c");
+    // 账 #305 第388刀: VB.ComboBox 自绘下拉镜像 (Controls.Add 出的原生 combo 拦
+    // WM_CTLCOLORLISTBOX → 藏 ComboLBox → 弹 sibling LISTBOX 到桌面)
+    opts.sourceFiles.push_back(rtlDir + "/uc_combo_mirror388.c");
     // Fix 148: OCX 真宿主 (免注册 LoadLibrary + DllGetClassObject) —— NewTab 等第三方 32 位 OCX
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_axcontainer.c");
 }
@@ -850,6 +853,15 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
         std::string so165 = startupObject_;
         std::transform(so165.begin(), so165.end(), so165.begin(), ::tolower);
         msvcOpts.entryIsMain = (so165 == "sub main");
+
+    }
+
+    // 第414格: ActiveX EXE (Type=OleExe) —— 产物是 .exe, 但入口是 COM 本地服务器:
+    // 子系统必须是 WINDOWS (被 COM 启动时不能弹控制台), 入口是 com_entry.c 发的
+    // `main` (vb6_ComExeMain) ⇒ 显式 /ENTRY:mainCRTStartup (与 Sub Main 那条同一档)。
+    if (options.isActiveXExe) {
+        msvcOpts.isGui = true;
+        msvcOpts.entryIsMain = true;
     }
 
     // RTL 源码编译 (P10 恢复): 会话目录释放的 RTL .c 与生成代码一起编译,
@@ -985,7 +997,9 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
             defFile << "    DllCanUnloadNow\n";
             defFile << "    DllRegisterServer\n";
             defFile << "    DllUnregisterServer\n";
-            defFile << "    DllMain\n";
+            // 第397格: 真 VB6 的 ActiveX DLL 只导出 COM 需要的这 4 个函数。
+            // DllMain 由 CRT 的 _DllMainCRTStartup 调, 不是导出面; 写进 .def 会让
+            // dumpbin /exports 多出一项, 与 VB6 产物对不上。
             defFile.close();
             msvcOpts.defFile = defPath;
             if (options.verbose) {
@@ -995,7 +1009,7 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     }
 
     // P9: Embed TypeLib into DLL resource
-    if (options.isDll && !options.dllProgId.empty()) {
+    if ((options.isDll || options.isActiveXExe) && !options.dllProgId.empty()) {
         std::string tlbPath = pathToUtf8(std::filesystem::absolute(utf8ToPath(intermediatesDir + "/" + options.dllProgId + ".tlb")));
         if (existsUtf8(tlbPath)) {
             std::string absInterDir = pathToUtf8(std::filesystem::absolute(utf8ToPath(intermediatesDir)));
@@ -1191,6 +1205,16 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
                          << " publicKeyToken=\"6595b64144ccf1df\" language=\"*\" />\n";
                 maniFile << "    </dependentAssembly>\n";
                 maniFile << "  </dependency>\n";
+                // 第363刀: DPI-aware (System)。VB6 IDE 生成的 manifest 一直带这一段
+                // (实测参考样本 D:\vb_yqt4qPac\ComCtlsDemo\ComCtlsDemo.exe 偏移 5060936)，
+                // C3 之前只有 comctl6 那一档 ⇒ 高 DPI 屏上 VB6 版清晰、C3 版被位图拉伸发糊。
+                // 值选 "true" (= System Aware，与 VB6 一致)；Per-Monitor v2 需要 v4 命名空间
+                // 且 VB6 从未发过，不越权。
+                maniFile << "  <application xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n";
+                maniFile << "    <windowsSettings>\n";
+                maniFile << "      <dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">true</dpiAware>\n";
+                maniFile << "    </windowsSettings>\n";
+                maniFile << "  </application>\n";
                 maniFile << "</assembly>\n";
             }
         }

@@ -538,11 +538,14 @@ foreach ($nm in @('scaleleft', 'scaletop')) {
     if ($pseudoTxt -notmatch ('\{\s*"' + $nm + '"\s*,\s*"' + $fn + '"')) {
         $bad += ("S12 kFormPseudoRows no longer maps " + $nm + " -> " + $fn + " -> Me." + $nm + " falls back to the COM stub (reads a constant 0)")
     }
-    if ($widgetTxt -notmatch ('int32_t\s+' + $fn + '\s*\(')) {
-        $bad += ("S12 the RTL no longer defines " + $fn + " -> the table row points at a symbol that does not exist (LNK2019 the moment anyone writes Me." + $nm + ")")
+    # b735 第三十四刀: 这两枚的**出口型别** int32_t → **float** —— VB6 里 ScaleLeft / ScaleTop
+    # 也是 Single (b734 已把同族的 ScaleWidth / ScaleHeight 翻过) ⇒ 强类型那一路装进 Variant
+    # 也得答 Single ⇒ 钉的型别跟着改 (出口翻回 int32_t 即判红)。
+    if ($widgetTxt -notmatch ('float\s+' + $fn + '\s*\(')) {
+        $bad += ("S12 the RTL no longer defines " + $fn + " as float -> the table row points at a symbol that does not exist (LNK2019 the moment anyone writes Me." + $nm + ")")
     }
-    if ($propFormTxt -notmatch ('int32_t\s+' + $fn + '\s*\(')) {
-        $bad += ("S12 vb6forms_prop_form.h no longer declares " + $fn + " -> the call site compiles against an implicit int (x86侥幸、x64 必崩)")
+    if ($propFormTxt -notmatch ('float\s+' + $fn + '\s*\(')) {
+        $bad += ("S12 vb6forms_prop_form.h no longer declares " + $fn + " as float -> the call site compiles against an implicit int (x86侥幸、x64 必崩)")
     }
 }
 
@@ -552,7 +555,7 @@ if ($bad.Count -eq 0) {
                 "Print inside the family asking 7 authorities, conversions dock-only with an axis, " +
                 "Print/Cls one implementation that the control side only forwards to, canvas verbs one common table that the backend asks with both receivers, the parser's coordinate tails asked of that same table, " +
                 "and the [Step] prefix asked once, recorded by the parser and read by all three drawing docks, " +
-                "and the two custom-coordinate reads (ScaleLeft/ScaleTop) registered in the one pseudo table with their RTL exits present")
+                "and the two custom-coordinate reads (ScaleLeft/ScaleTop) registered in the one pseudo table with their RTL exits present as float)")
     exit 0
 }
 foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }

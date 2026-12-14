@@ -443,7 +443,18 @@
 
                     } else {
 
-                        bool looksLikeBSTR = (paArgExpr.find("vb6_BSTR") != std::string::npos ||
+                        // 账 §56.59（C2440 桶 E）: 文本里出现 `L"..."` 不等于整只表达式是
+                        // BSTR —— `(vb6_ComGetIntProp(o, L"Count") + 100)` 的 C 值仍是
+                        // int32_t（PhotoDemon cFileDialogVista 958 行的 ParamArray 实参）。
+                        // 算术/比较二元表达式永不产 BSTR（只有 `&` 产），先按形状排除。
+                        bool paArgShapeIsBstr = true;
+                        if (argIdx < (int)node.positional.size() && node.positional[argIdx]
+                            && node.positional[argIdx]->kind == ASTNodeKind::BinaryExpr
+                            && static_cast<const BinaryExpr&>(*node.positional[argIdx]).op
+                                   != BinaryOp::Concat) {
+                            paArgShapeIsBstr = false;
+                        }
+                        bool looksLikeBSTR = paArgShapeIsBstr && (paArgExpr.find("vb6_BSTR") != std::string::npos ||
 
                                              paArgExpr.find("L\"") != std::string::npos);
 

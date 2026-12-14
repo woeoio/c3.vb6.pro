@@ -1,0 +1,5 @@
+Type=Exe
+Module=ModArg; ModArg.bas
+Startup="Sub Main"
+Name="b676_omitted_middle_arg"
+ExeName32="b676.exe"

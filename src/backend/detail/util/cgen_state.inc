@@ -113,9 +113,16 @@
         // 返 As Object 的零参过程)。是 ⇒ 体内每一次晚绑定读的接收者先过 vb6_ObjectRequireSet
         // （Nothing ⇒ 91，真机 P338 M08）。闸必须在**读**那一句，不能在 With 入口。
         bool objSlotSubject = false;
+        // 第三百七十三刀: 窗体模块里的 `With Me` —— 体内 `.Proc` 是本窗体自有的 Sub/Function，
+        // 与 `Me.Proc` 同一枚名字出口。没有这一位就只能落宿主 COM 调用（探针
+        // `.temp/probe_subarg2` 的 b3：`vb6_ComCall(_vb6_with_3, L"P1", …)` ⇒ 438）。
+        bool selfFormSubject = false;
     };
     std::vector<WithObjInfo> withObjectInfoStack_;
     bool suppressDefaultProp_ = false;  // P17.1: With对象表达式时抑制默认属性读取
+    // 账 §56.59: 跨窗体 / Me 窗体控件数组元素折默认成员时，临时把查询指向该窗体
+    // （ctrlDefaultPropOf 仍是唯一判定出口；调用点只在取/写两处设-清）。
+    std::string ctrlDefaultScopeForm_;
 
     // P14.3.1: Dim As New自动实例化变量集合 (小写key → 类名C标识)
     std::unordered_map<std::string, std::string> knownNewVars_;
@@ -143,6 +150,10 @@
     // 同名局部变量 (如 cColl 的 Dim A As New cCollection vs JsonStr 的
     // Const A) 残留 knownNewVars_ → const 变量被注入 auto-instantiate (C2166).
     std::unordered_map<std::string, std::string> moduleNewVars_;
+// 第377格: 外部 `Public ... As New` 变量属哪个标准模块 —— 只在**真正发码**那一处用。
+// 这档符号在消费模块里查不到 (foundSym==null, 走 knownNewVars_ 兑底), 发的是裸名,
+// 定义方 .h 若不进本 TU 就是 C2065; 记下归属供 noteExternalModule 登记。
+std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // Fix 090v-com: 前期绑定COM变量C类型 (小写key → 如 "vb6_ComIface_IChilkatJsonObject*"),
     // 供 Dim As New 守卫把 vb6_NewObject 的 void* 正确转型到类型化接口指针.
     std::unordered_map<std::string, std::string> knownTypedComVarCType_;
@@ -343,6 +354,18 @@
     // 项目类 → 直接调用 vb6_<Type>_prop_get_Item(obj.field, arg);
     // COM 接口 → vb6_ComCall((void*)obj.field, L"Item", args, argc).
     const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* classTypedFieldMap_ = nullptr;
+    // 第392格: 「类 → As New 字段 → 目标类名」表 (driver 预扫描)。
+    // key: 小写类名; value: 小写字段名 (原名 + "m_" 两种拼法) → 目标工程类名。
+    // 只收 `Public x As New <工程内类>`。用途 = 字段**直读**的惰性实例化:
+    // VB6 里 As New 在**任何读点**构造, 而 C3 以前只写在 COM 属性 getter 里
+    // (cgen_com.cpp 的 field_get_*), 直读 `p->F` 拿到 NULL ⇒ `p.F.M("x")` 接收者为空。
+    const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>*
+        classNewFieldMap_ = nullptr;
+    // 第398格: 「类 → 外部 COM 类 As New 字段 → COM 类型名」表 (与上面那张同一趟扫描)。
+    // 上面那张只收工程类; 外部 COM 字段 (`As New ADODB.Stream` / `As New Dictionary`)
+    // 的 With 接收者读点没有惰性构造, `_vb6_with_N = (void*)h->F` 拿到 NULL。
+    const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>*
+        classComNewFieldMap_ = nullptr;
     // 账 #305 §B168 (第五十九刀) + §B169 (第六十刀): 工程级「类 → (标量数据字段 → 声明档)」表
     // — driver 预扫描。key: 小写类名, value: 小写字段名 (原名 + "m_" 前缀两种拼法都在) → Vb6Type。
     // 用途: 回答「`<对象>.<字段>` 这个左值到底属于哪一档」—— 只有三档用得着:
@@ -531,6 +554,11 @@
     static void registerDeclareDiTarget(const std::string& lowerName,
                                        const std::string& cTarget);
 
+    // 链接期收口 (PD x86: LNK1104 lcms2.lib 等): 「<名>.lib 在链接搜索路径上找得到吗」,
+    // 问的是 driver 装上的探针 (setImportLibProbe)。空 ⇒ 不探测, 发码与旧版全同。
+    // 进程级而非成员, 理由同上 (CCodeGen 逐模块实例化)。实体在 cgen_decl_api.cpp。
+    static bool declareImportLibFindable(const std::string& libForLink);
+
     // M22: ANSI临时变量待释放列表 (变量名) + 计数器
     // 在Declare ANSI函数调用前声明临时char*变量, 调用后立即FreeANSI
     std::vector<std::string> ansiTempsToFree_;
@@ -695,6 +723,10 @@
     // 类模块标志
     bool isClassModule_ = false;
     bool isFormModule_ = false;
+    // §56.69: 当前**窗体**模块 Implements 的接口名 (小写去重)。窗体不是类, 没有 me/__iv_ 字段,
+    // 所以 `Me` 作接口实参时必须指向 emitFormIfaceImplTables 发的静态薄接口单例; 这张名单
+    // 就是那个转换点的判据 (类模块沿用 __iv_ 字段那一档, 不看它)。
+    std::vector<std::string> formImplIfaces_;
     // 账 #305 第三百三十刀: 当前窗体是否 VB.MDIForm (frmDesc.formControl.controlType)。
     // 裸 ActiveForm 只在 MDIForm 模块里合法 (MDI 活动子窗体), 用它挡普通窗体误认。
     bool currentFormIsMDI_ = false;
@@ -808,6 +840,10 @@
     std::unordered_map<std::string, FrmControlType> knownWithEventsCtrlVars_;
     // P16: WithEvents控件变量原始名 (小写 → cIdent原名, 如"cmd" → "cmd")
     std::unordered_map<std::string, std::string> knownWithEventsCtrlOrigNames_;
+    // 账 #305 第378刀: 类模块里 `Dim WithEvents x As <标准控件>` 若经 Controls.Add 绑定，
+    // 其 C 侧值是 IDispatch 对象 (非 HWND)。此集合登记这些"对象绑定"变量，成员 get/set/
+    // 方法/Set 一律走泛型 COM 分派；Form 级 (Set=设计控件→真句柄) 不在其中，仍走句柄访问器。
+    std::unordered_set<std::string> witheventsCtrlObjVars_;
 
     // P7.5: 窗体控件名映射 (小写控件名 → FrmControlType)
     // 由emitFormFramework从FrmFormDesc填充，用于识别 ctrl.Property 的控件属性访问
@@ -905,6 +941,10 @@
     // 第九十九刀 (§11.77): 同上那一形但目标是**动态 String**（BSTR 槽）—— 真机 F6 是
     // 「438 + 目标不动」。BSTR 目标不能套标量那套临时量（所有权要转手），改由
     // vb6_BSTR_AssignMoveIfOk 一枚出口收口：序号变了就放掉交回的串、目标不写。
+    // 第392格: **成员左值求值中**（`Set o.F = x` / `o.F = x` 的目标侧）。
+    // classFieldReadExpr 的 As New 惰性实例化只能发右值：三元不是左值，
+    // 而目标侧要的就是 `&o->F` / `o->F = …`（VBMAN cWinsock.c(679) 实测 C2102/C2106）。
+    bool memberLvalue_ = false;
     bool lateBstrCom99_ = false;
     // 第一百零二刀 (§11.80): 语句位置的调用实参 —— 真机 I 族量到「命中即整句中止」:
     // I1 `Call GTouch2(o.Bad, GFn())` = gHit=0 gN=0（坏实参之后那枚根本没求值）,
@@ -961,6 +1001,17 @@
     // 与控件名集合 listViewVars_ (那是窗体设计期控件, 要拼 vb6_hwnd_<名>) 分开存,
     // 因为拼法不同 —— 形参直接就是槽变量名, 不能再加 vb6_hwnd_ 前缀。
     std::unordered_set<std::string> listViewSlotVars_;
+
+    // 账 #305 第399刀 (方案A): "As <标准控件类>" 的形参/局部 (如 `Sub Sort(ByVal lBx As ListBox)`)。
+    // 声明期登记 name→FrmControlType, 让成员读/索引/方法/写各点认它是控件 (走具体访问器而非泛型 host-COM)。
+    // 与 listViewSlotVars_ 分离、**不写进 knownFormControls_** (避免撞设计期控件名, b803 同款隔离)。
+    // C 侧这些变量本身就是 HWND (调用点传 vb6_hwnd_<实参>), 故操作数用裸名。
+    std::unordered_map<std::string, FrmControlType> ctrlVarType_;
+    std::unordered_set<std::string> ctrlVarFormals_;   // 本过程登记的形参档, 过程结束擦掉
+    FrmControlType ctrlVarTypeOf(const std::string& nameLower) const {
+        auto it = ctrlVarType_.find(nameLower);
+        return it != ctrlVarType_.end() ? it->second : FrmControlType::Unknown;
+    }
 
     // 返回该 objExpr 对应的 **ListView HWND 表达式** (可直接当 (void*) 实参用)。
     // 形态: ① 裸槽 vb6_hwnd_X (设计期控件)
@@ -1585,6 +1636,13 @@
     // 真机 .temp/k225p/P329 的 E7/E9 读数：13 / 11 之后 `Err.Source` 都是 "P329"（工程名），
     // 不是 IDE 里那两个 "VBA.*" 占位符。与 App.Title 同一条闸：单文件编译为空 ⇒ 不发播种行。
     std::string projectName_;
+
+    // 第387格 (VBMAN ActiveX DLL): App 作为**真对象**后，版本号与信息串也得有运行期真值。
+    // 以前 `App.Major/Minor/Revision` 在发码侧硬编码 0，`Set x = App` 发 `(void*)0`。
+    // 缺省与 VB6 同：1.0.0 / 全空串 ⇒ 仅在非缺省时播种（存量语料零发码漂移）。
+    int32_t appMajor_ = 1, appMinor_ = 0, appRevision_ = 0;
+    std::string appCompany_, appProduct_, appFileDesc_;
+    std::string appCopyright_, appTrademarks_, appComments_;
 
     // CoClass 身份 (tB, ai/022 B13b): stage 2.7 Pass E 求出的唯一出口 (coclassIds_)。
     // 只有 generateDllEntry 读它 —— 产品里的 CLSID / 默认接口 IID / 组名 ProgID 一律

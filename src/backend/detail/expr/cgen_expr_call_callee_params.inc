@@ -338,8 +338,28 @@
                     Symbol::toLower(static_cast<IdentifierExpr&>(*maExpr.object).name);
                 if (!hostPseudoIsObject(qualLowerQ)
                     && qualLowerQ != Symbol::toLower(moduleName_)) {
-                    if (!funcSym->isExternal) {
-                        funcSym = nullptr;
+                    // 第383格 (VBMAN ActiveX DLL): 限定符就是该过程的**归属模块**时不许丢。
+                    // `Common.Version(HostApp)`（Common.bas 里的 Public Function，带
+                    // `Optional HostApp As Object`）被这一行当成「借到别家的同名过程」
+                    // 丢掉形参表，于是 Optional 的 `_has_` 尾标记一枚不发 ⇒
+                    // C2198「vb6_Common_Version: 用于调用的参数太少」
+                    // （cVBMAN.c:11/17 实测两处）。
+                    const bool ownQualifier383 = !funcSym->sourceModule.empty()
+                        && Symbol::toLower(funcSym->sourceModule) == qualLowerQ;
+                    if (!funcSym->isExternal && !ownQualifier383) {
+                        // 第383格 (VBMAN ActiveX DLL): 丢掉那枚同名符号后**按限定符重取**。
+                        // `Common.Version(HostApp)` 全表 lookup 先命中 cVBMAN 自己的
+                        // `Version`（非 external）⇒ 丢表 ⇒ Optional 的 `_has_` 尾标记不发
+                        // ⇒ C2198（cVBMAN.c:11/17）。重取先问撞名表 lookupQualifiedProc，
+                        // 再问既有主人 findModuleQualifiedFunction（标准模块限定调用那张表，
+                        // 与 §43 同口径：isExternal + sourceModule == 限定符）。两边都空 =
+                        // 逐字回到改前的 "丢表"。
+                        Symbol* q383 = symTab_.lookupQualifiedProc(
+                            qualLowerQ, Symbol::toLower(maExpr.memberName));
+                        if (!q383) {
+                            q383 = const_cast<Symbol*>(findModuleQualifiedFunction(*node.callee));
+                        }
+                        funcSym = q383;
                     } else if (!funcSym->sourceModule.empty()
                                && Symbol::toLower(funcSym->sourceModule) != qualLowerQ
                                && !knownLocalVars_.count(qualLowerQ)

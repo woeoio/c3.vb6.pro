@@ -1,0 +1,5 @@
+Type=Exe
+Name="B621App"
+Module=B621; B621.bas
+Startup="Sub Main"
+ExeName32="B621.exe"

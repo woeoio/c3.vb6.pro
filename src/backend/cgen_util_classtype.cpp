@@ -44,18 +44,32 @@ const Symbol* CCodeGen::findModuleQualifiedNoArgFunction(const ASTNode& obj) con
 std::string CCodeGen::inferCallReceiverClassForParams(const ASTNode& obj) const {
     const std::string byClass = inferClassTypeOfExpr(obj);
     if (!byClass.empty()) return byClass;
-    const ASTNode* recvNameNode = nullptr;
+    std::string recvLower;
     if (obj.kind == ASTNodeKind::IdentifierExpr) {
-        recvNameNode = &obj;
+        recvLower = Symbol::toLower(static_cast<const IdentifierExpr&>(obj).name);
     } else if (obj.kind == ASTNodeKind::IndexOrCallExpr) {
         const auto& call = static_cast<const IndexOrCallExpr&>(obj);
         if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
-            recvNameNode = call.callee.get();
+            recvLower = Symbol::toLower(static_cast<const IdentifierExpr&>(*call.callee).name);
+        } else if (call.callee && call.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            // P7.6b 姊妹路 (与 b705 cgen_expr_member_precheck 同一判据): Me 限定控件数组
+            // `Me.Arr(i)` / 本窗体名.Arr(i)。此前只认裸名 Arr(i) (callee=IdentifierExpr)，
+            // Me.Arr(i) 的 callee 是 MemberAccessExpr ⇒ 取不到控件数组名 ⇒ 类感知形参表
+            // 采纳失败 ⇒ 落 class-unaware 兜底命中跨类同名 AddItem ⇒ 多补 Optional/_has_
+            // ⇒ C2197 (PhotoDemon Toolpanel_Crop.frm:1400 Me.ddPreset(idxDropdown).AddItem)。
+            const auto& qa = static_cast<const MemberAccessExpr&>(*call.callee);
+            if (qa.object && knownControlArrays_.count(Symbol::toLower(qa.memberName))) {
+                bool baseIsThisForm = (qa.object->kind == ASTNodeKind::MeExpr);
+                if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    const std::string baseLower =
+                        Symbol::toLower(static_cast<const IdentifierExpr&>(*qa.object).name);
+                    baseIsThisForm = (baseLower == "me" || baseLower == Symbol::toLower(moduleName_));
+                }
+                if (baseIsThisForm) recvLower = Symbol::toLower(qa.memberName);
+            }
         }
     }
-    if (!recvNameNode) return "";
-    const std::string recvLower =
-        Symbol::toLower(static_cast<const IdentifierExpr&>(*recvNameNode).name);
+    if (recvLower.empty()) return "";
     auto it = knownUserControlCtrlVars_.find(recvLower);
     if (it == knownUserControlCtrlVars_.end()) return "";
     return it->second;
@@ -112,6 +126,49 @@ const Symbol* CCodeGen::findModuleQualifiedFunction(const ASTNode& obj) const {
         if (sameMod || extMod) return s.get();
     }
     return nullptr;
+}
+
+// §56.71: **UDT 动态数组成员、元素是工程类**的下标访问 (`With m_Cache(0) ... .items(0)`
+// 或 `m_Cache(0).items(0)`) —— VB6 里这个表达式的类型就是元素类实例。
+// 此前 inferClassTypeOfExpr 对两条形态都答空:
+//   · With 尾: With 栈顶是 WithObjKind::Unknown (UDT), 上面那条只认 ClassInstance ⇒ 空;
+//   · 成员链: baseClassName (宿主) 推不出类, 走不到 UDT 那条 (387-402 只在
+//     MemberAccessExpr 那一 case 里, 不在 IndexOrCallExpr)。
+// 答空的后果不是编译错, 而是**运行时**错: 接收者落 vb6_ComCall 晚绑定, 而
+// Friend 成员不在 IDispatch 分派表 (getDispid 0x80020006) ⇒ 438。
+// 实测 PhotoDemon pdSpriteSheet.cls:238 `.imgSpriteSheets(0).CreateFromExistingDIB`
+// (Friend) —— 438 被吞后 sprite sheet 停在半初始化, 随后 error 94 / 堆损坏。
+// 判据与 inferUdtTypeOfExpr 的 904/917 两条同源: 宿主 UDT 从 With 栈顶或成员链推,
+// 成员必须经 resolveMemberArrayDecl 确认是**一维动态数组**, 元素类由 udtFieldObjCType
+// 给 (项目类字段 → `vb6_cls_<canon>*`), 与 UDT 字段发射侧同一张表。
+std::string CCodeGen::inferUdtDynArrayElemClass(const ASTNode& callee) const {
+    std::string ownerUdt, memName;
+    if (callee.kind == ASTNodeKind::WithMemberExpr) {
+        if (withObjectInfoStack_.empty() || withObjectVars_.empty()) return "";
+        // ClassInstance / COM 的 With 由既有分支处理, 这里只收 UDT 档。
+        if (withObjectInfoStack_.back().kind != WithObjKind::Unknown) return "";
+        auto it = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+        if (it == knownUdtVars_.end()) return "";
+        ownerUdt = it->second;
+        memName = static_cast<const WithMemberExpr&>(callee).memberName;
+    } else if (callee.kind == ASTNodeKind::MemberAccessExpr) {
+        auto& ma = static_cast<const MemberAccessExpr&>(callee);
+        if (!ma.object) return "";
+        ownerUdt = inferUdtTypeOfExpr(*ma.object);
+        memName = ma.memberName;
+    } else {
+        return "";
+    }
+    if (ownerUdt.empty() || memName.empty()) return "";
+    MemberArrayDecl mad;
+    if (!resolveMemberArrayDecl(ownerUdt, std::string(), memName, mad)) return "";
+    // arrayRank: UDT 成员的 () 声明在语义层常记 0 (等价一维)；>1 才是多维。
+    if (!mad.ok || !mad.isDynamic || mad.arrayRank > 1) return "";
+    const std::string fld = udtFieldObjCType(ownerUdt, Symbol::toLower(memName));
+    static const std::string kClsP = "vb6_cls_";
+    if (fld.size() <= kClsP.size() + 1 || fld.back() != '*'
+        || fld.compare(0, kClsP.size(), kClsP) != 0) return "";
+    return fld.substr(kClsP.size(), fld.size() - kClsP.size() - 1);
 }
 
 std::string CCodeGen::inferClassTypeOfExpr(const ASTNode& expr) const {
@@ -274,7 +331,8 @@ std::string CCodeGen::inferClassTypeOfExpr(const ASTNode& expr) const {
                 auto& wm = static_cast<const WithMemberExpr&>(*call.callee);
                 if (withObjectInfoStack_.empty()) return "";
                 const auto& winfo = withObjectInfoStack_.back();
-                if (winfo.kind != WithObjKind::ClassInstance || winfo.className.empty()) return "";
+                if (winfo.kind != WithObjKind::ClassInstance || winfo.className.empty())
+                    return inferUdtDynArrayElemClass(*call.callee);
                 const std::string wmColl242 = getClassMethodReturnType(winfo.className, wm.memberName);
                 if (wmColl242.empty()) return "";
                 // 账 #305 第二百四十八刀: `With .<集合>(i)` 与下面那条路的 `obj.<集合>(i)`
@@ -303,6 +361,11 @@ std::string CCodeGen::inferClassTypeOfExpr(const ASTNode& expr) const {
             }
             auto& ma = static_cast<const MemberAccessExpr&>(*call.callee);
             if (!ma.object) return "";
+            // §56.71: 成员链形态的 UDT 动态数组成员下标 (`m_Cache(0).items(0)`) ——
+            // 宿主 UDT 由 inferUdtTypeOfExpr 递归推，元素是项目类时表达式类型即该类。
+            // 这一臂只在这种形状上答非空，其它成员访问原样落到下面的类方法链推断。
+            if (const std::string elemCls71 = inferUdtDynArrayElemClass(*call.callee);
+                !elemCls71.empty()) return elemCls71;
             // 递归推断对象表达式的类名
             std::string baseClassName = inferClassTypeOfExpr(*ma.object);
             if (baseClassName.empty()) {
@@ -1115,6 +1178,17 @@ Vb6Type CCodeGen::inferUdtFieldVb6Type(const ASTNode* target, bool* outIsArray) 
     for (auto& mi : udtSym->udtMembers) {
         if (Symbol::toLower(mi.name) == memLower) {
             if (outIsArray) *outIsArray = (mi.isArrayDynamic || mi.arraySize > 0);
+            // 账 §56.59（C2440 桶 G）: 枚举型成员在 C 侧是 int32_t（mapTypeRef 同口径），
+            // 但语义层把未知 typeRef 折成 Variant 并存下 typeRefName。这里若原样答
+            // Variant，Select 主语会按整枚槽承载，裸 int32_t 初始化 ⇒ C2440
+            // （PhotoDemon FormMetadata 2568/2735）。与 cgen_util_comwrite 的枚举形参
+            // 同一判据（Variant + EnumType ⇒ Long）。
+            if (mi.type == Vb6Type::Variant && !mi.typeRefName.empty()) {
+                Symbol* enumMem = symTab_.lookup(mi.typeRefName);
+                if (!enumMem) enumMem = symTab_.lookupModule(mi.typeRefName);
+                if (enumMem && enumMem->kind == SymbolKind::EnumType)
+                    return Vb6Type::Long;
+            }
             return mi.type;
         }
     }
@@ -1589,6 +1663,11 @@ std::string CCodeGen::toDoubleIfVariant(const std::string& cExpr, const Expr* as
     // 同上 (Fix 156 的配套): 无类型 COM 属性读参与浮点除法时先解包成数值。
     if (cExpr.compare(0, 15, "vb6_ComGetProp(") == 0)
         return "vb6_VariantToDouble(vb6_VariantFromComResult(" + cExpr + "))";
+    // 账 §56.59（C2440 桶 A 续）: 无类型 COM **方法**调用（vb6_ComCall 返回堆
+    // VARIANT 的 void*）参与浮点运算时同样解包。PhotoDemon pdLayerList.c 334:
+    // `lbView.GetListItemHeight / 2` 旧发 `(double)(vb6_ComCall(...))` ⇒ void*→double。
+    if (cExpr.compare(0, 12, "vb6_ComCall(") == 0)
+        return "vb6_VariantToDouble(vb6_VariantFromComResult(" + cExpr + "))";
     // 账 §56.40: 与上面 toLongIfVariant 同一刀 —— 问上 AST 那一半 (astExpr 是
     // 现成形参), 不再只剩文本投影 ⇒ 「UDT 字段声明为 Variant」「函数返回
     // Variant」这一族在浮点上下文里也拆箱 (PhotoDemon Evaluator.c 514:
@@ -1674,6 +1753,9 @@ bool CCodeGen::udtHasOwnedMembersR(const std::string& udtCType,
     bool owned = false;
     for (const auto& mi : sym->udtMembers) {
         Vb6Type bt = udtBaseType(mi.type);
+        // 定长字符串成员是内联 char[N]: 没有所有权, 不当 String 处理。
+        // 跨模块时这条信息只能从符号表来 (udtFixedStrFieldLen_ 在声明模块之外为空)。
+        if (mi.isFixedString) continue;
         // 定长数组成员与动态数组成员: 载体本身/元素可能持所有权
         if (mi.isArrayDynamic) { owned = true; break; }
         if (bt == Vb6Type::String || bt == Vb6Type::Variant) { owned = true; break; }
@@ -1809,6 +1891,14 @@ std::string CCodeGen::emitUdtCopyBlock() const {
                                      ? ("vb6_type_" + cIdent(mi.typeRefName)) : "";
             bool subOwned = !subUdt.empty() && udtHasOwnedMembers(subUdt);
             bool scalarOwned = (bt == Vb6Type::String || bt == Vb6Type::Variant);
+
+            // 定长串字段的 C ABI 是内联 char[N] —— 跨模块 UDT 也要按字节拷。
+            // 旧形状只看 udtFixedStrFieldLen_ (仅声明模块有), 使用方模块落回
+            // BSTR 深拷贝 ⇒ `d->VendorId = SysAllocString(...)` 触发 C2106。
+            if (mi.isFixedString) {
+                out += "    memcpy(" + dl + ", " + sl + ", sizeof(" + dl + "));\n";
+                continue;
+            }
 
             if (mi.arraySize > 0) {
                 // 定长数组成员: 发射形态是 `T Name[...]` (账 #262 起多维也是 —— `T Name[r][c]`)，

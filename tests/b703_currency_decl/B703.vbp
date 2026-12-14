@@ -1,0 +1,4 @@
+Type=Exe
+Name="B703"
+Module=Mod703; Mod703.bas
+Startup="Sub Main"

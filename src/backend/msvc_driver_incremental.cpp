@@ -65,14 +65,19 @@ std::string hashFile(const std::string& path) {
 // vb6_Host_SetProp 的函数体里包含。预处理器照样整段展开 ⇒ 内容变化必须进键。
 // 只收 .h 时: 改了 .inc 而宿主 .c 没变 → 键不变 → --incremental 复用旧 obj →
 // 链进旧函数体。这是 FIX-010 前三轮 CI 红、本机却全绿的真因 (CI 带 -Incremental)。
-// 片段内还可能再 include 别的片段/头, 故按出现顺序 BFS 展开, expanded 防环;
+// 片段内/头文件内还可能再 include 别的片段/头, 故按出现顺序 BFS 展开, expanded 防环;
 // incs 允许重复 (同一片段被包含两次), 与既有 .h 口径一致, 保持键的确定性。
+// ⚠ .h 也必须**传递**展开: 生成代码通常只直接 include "vb6rtl.h", 而真正吃进键的
+// 内联函数 (如 vb6_SaNdElemPtr) 在它 include 的 vb6rtl_array.h 里。只收直接 .h 时,
+// 改了 vb6rtl_array.h 而生成代码文本没变 → 键不变 → --incremental 复用按旧头编的 obj
+// → 内联体与 RTL .c 的新语义错配 (b209/b255 等一排 VBP 在 CI 上"输出不符", 本机
+// 无缓存则全绿)。这与上面 .inc 那一档是同一个坑, 只是隔了一层头。
 // srcDir: 生成代码目录; rtlDir: RTL 源码目录 (解包后 .c/.h/.inc 全部拍平在此)
 std::vector<std::string> collectLocalIncludes(const std::string& cPath, const std::string& srcDir,
                                               const std::string& rtlDir) {
     std::vector<std::string> incs;
-    std::vector<std::string> pending;             // 待展开的 .inc (BFS)
-    std::unordered_set<std::string> expanded;    // 已展开的 .inc, 防自包含/循环
+    std::vector<std::string> pending;             // 待展开的 .inc/.h (BFS)
+    std::unordered_set<std::string> expanded;    // 已展开者, 防自包含/循环
 
     auto resolve = [&](const std::string& name) {
         std::string p = srcDir + "/" + name;
@@ -101,13 +106,33 @@ std::vector<std::string> collectLocalIncludes(const std::string& cPath, const st
             if (!isHeader && !isFragment) continue;
             std::string p = resolve(name);
             incs.push_back(p);
-            if (isFragment && expanded.insert(p).second) pending.push_back(p);
+            if (expanded.insert(p).second) pending.push_back(p);
         }
     };
 
     scan(cPath);
     for (size_t i = 0; i < pending.size(); ++i) scan(pending[i]);
     return incs;
+}
+
+// 编译器自身身份 —— 把 --incremental 默认开之前的正确性背手。取本进程可执行文件 (C3.exe)
+// 的**字节哈希**:
+//   - 改了编译器源码 ⇒ 重链接 ⇒ 新哈希 ⇒ store 里所有键整体 miss ⇒ 必然用新编译器重编,
+//     杜绝"改了编译器却复用旧 obj" (这是维护者要求"无缺陷才可默认开"的核心那一条)。
+//   - 同一二进制跨 run / 跨工程 / 跨 console-GUI-DLL 恒定 ⇒ 不伤命中 (与 L149"路径类不进键"
+//     不冲突 —— 这是内容身份, 不是每次都变的会话目录)。
+//   - CI 各 job 下载同一份 C3.exe 产物 ⇒ 同一哈希 ⇒ 跨 job 的 objcache 复用不受影响。
+// 测试可用 env C3_OBJCACHE_COMPILER_ID 注入不同值, 无需真重编即可验证背手是否接上。
+std::string compilerId() {
+    if (const char* e = std::getenv("C3_OBJCACHE_COMPILER_ID")) return std::string("env:") + e;
+    wchar_t buf[MAX_PATH * 4];
+    DWORD n = GetModuleFileNameW(NULL, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
+    if (n == 0 || n >= (DWORD)(sizeof(buf) / sizeof(buf[0]))) return std::string("unknown");
+    std::string path;
+    path.reserve(n);
+    for (DWORD i = 0; i < n; ++i) path += (char)(buf[i] & 0xFF);
+    std::string h = hashFile(path);
+    return h.empty() ? std::string("unknown") : (std::string("exe:") + h);
 }
 
 // === ai/030 T30-A: 内容寻址的 obj store ===
@@ -255,6 +280,7 @@ bool MsvcDriver::compileAndLinkIncremental(const MsvcDriverOptions& options) {
     std::error_code ec;
     std::filesystem::create_directories(utf8ToPath(store), ec);
     const std::string toolset = toolsetTag(cl);
+    const std::string compId = compilerId();   // 编译器身份: 重编 C3.exe ⇒ 整 store 失效 (见 compilerId 注释)
 
     // 两批: RTL 组用固定档 (跨工程共享一份), 用户码组跟着 -O/-g 走
     std::vector<std::string> reusedObjs;   // 命中的 obj = store 里的路径
@@ -278,7 +304,7 @@ bool MsvcDriver::compileAndLinkIncremental(const MsvcDriverOptions& options) {
         std::string srcHash = hashFile(src);
         std::string key = srcHash.empty()
             ? std::string()
-            : hashString(flagsKeyFor(isRtl, options) + "|" + toolset + "|" + srcHash +
+            : hashString(flagsKeyFor(isRtl, options) + "|" + toolset + "|" + compId + "|" + srcHash +
                          "|" + hashString(deps) + "|" + stem);
         std::string storePath = key.empty() ? std::string()
                                             : store + "/" + stem + "_" + key + ".obj";

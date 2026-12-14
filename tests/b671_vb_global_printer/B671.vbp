@@ -1,0 +1,6 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=Module1; M.bas
+Startup="Sub Main"
+Name="B671"
+ExeName32="B671.exe"

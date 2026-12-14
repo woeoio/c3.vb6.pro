@@ -681,6 +681,7 @@ std::unique_ptr<SubDecl> ASTCloner::cloneSubDecl(const SubDecl& d,
                                          std::move(body), d.isStatic);
     out->implementsClauses = d.implementsClauses;
     out->isNaked = d.isNaked;
+    out->callingConv = d.callingConv;   // b718
     return out;
 }
 
@@ -700,6 +701,7 @@ std::unique_ptr<FunctionDecl> ASTCloner::cloneFunctionDecl(const FunctionDecl& d
                                               std::move(ret), std::move(body), d.isStatic);
     out->implementsClauses = d.implementsClauses;
     out->isNaked = d.isNaked;
+    out->callingConv = d.callingConv;   // b718
     return out;
 }
 

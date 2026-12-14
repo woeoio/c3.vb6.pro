@@ -271,6 +271,14 @@
         std::string _memLower = node.memberName;
         std::transform(_memLower.begin(), _memLower.end(), _memLower.begin(), ::tolower);
 
+        // 第411格: VB6 全局命名空间对象 `VB.<成员>`。`VB.Printer` 是 Printer 的另一写法
+        // (SSE 的 bMes.Printer: `With VB.Printer`); 不折会落 M22 兜底发 `vb6_VB_Printer`
+        // (rtl 无此名 -> C2065)。只折有 RTL 出口的两枚全局集合/对象, 其余仍走兜底。
+        if (_objLower == "vb" || _objLower == "vb6") {
+            if (_memLower == "printer")  { lastExpr_ = "vb6_Printer_Object()";      return; }
+            if (_memLower == "printers") { lastExpr_ = "vb6_Printers_Collection()"; return; }
+        }
+
         if (_objLower == "err" || _objLower == "lasterror") {
             // Fix 056b: LastError 属性返回 VBA.ErrObject (全局单例),
             // .Number/.Description/.Source 等价于 Err.Number 等.
@@ -304,7 +312,13 @@
                                 && vbaMathMemberNames().count(_memLower) != 0);
         if (_objLower == "vba" || _objLower == "vba5" || isVbaMath) {
             static const std::unordered_map<std::string, std::string> vbaConsts = {
-                {"vbcr", "13"}, {"vblf", "10"}, {"vbtab", "9"},
+                // 第403格附: vbCr/vbLf/vbTab 在 VB6 里是 **String** 常量 (Chr(13/10/9)),
+                // 不是整数。此前内联成 13/10/9, 一进 `VBA.Replace(s, VBA.vbCr, "")`
+                // 就变成把整数当 BSTR 解引用 -> 0xC0000005 (VBMAN cJson.Decode)。
+                // 与裸名 vbCr 的口径 (cgen_expr_ident_dispatch.inc) 对齐。
+                {"vbcr", "vb6_BSTR_FromStr(L\"\\r\")"},
+                {"vblf", "vb6_BSTR_FromStr(L\"\\n\")"},
+                {"vbtab", "vb6_BSTR_FromStr(L\"\\t\")"},
                 {"vbnullchar", "vb6_BSTR_FromStrN(L\"\\000\", 1)"}, {"vbnullstring", "vb6_BSTR_FromStr(L\"\")"},
                 {"vbcrif", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
                 {"vbnewline", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
@@ -394,12 +408,30 @@
 
     // P7.6: 控件数组属性读取 ctrlArr(idx).Property
     // 必须在IdentifierExpr分支前检查, 因为cmdBtn(0)的object是IndexOrCallExpr
+    // P7.6b (438 刀): 默认实例/Me 限定的控件数组 —— `FormMain.MainCanvas(0).SetPositionAndSize`
+    // (PhotoDemon MainWindow.frm:2538, 冒烟 48004847056)。以前只认**裸名** `MainCanvas(0)`;
+    // 写成 `FormMain.MainCanvas(0)` 时 callee 是 MemberAccessExpr ⇒ 落进 COM 兜底, 对窗体
+    // GetProp 问 "MainCanvas"(窗体没有这个成员) ⇒ 438。VB6 里默认实例名与 Me 完全等价。
+    // 只认**本模块**的控件数组表 (knownControlArrays_ 是逐模块的), 跨窗体名不会误进。
     if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
         auto& idxExpr = static_cast<IndexOrCallExpr&>(*node.object);
+        std::string ctrlArrText;   // 控件数组名 (原大小写)
         if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::IdentifierExpr) {
-            auto& arrIdent = static_cast<IdentifierExpr&>(*idxExpr.callee);
-            std::string arrNameLower = arrIdent.name;
-            std::transform(arrNameLower.begin(), arrNameLower.end(), arrNameLower.begin(), ::tolower);
+            ctrlArrText = static_cast<IdentifierExpr&>(*idxExpr.callee).name;
+        } else if (idxExpr.callee && idxExpr.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& qa = static_cast<MemberAccessExpr&>(*idxExpr.callee);
+            if (qa.object && knownControlArrays_.count(Symbol::toLower(qa.memberName))) {
+                // `Me.Arr(i)` 的 Me 在发码侧有两种 AST 形 (MeExpr / IdentifierExpr), 都认。
+                bool baseIsThisForm = (qa.object->kind == ASTNodeKind::MeExpr);
+                if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                    baseIsThisForm = (baseLower == "me" || baseLower == Symbol::toLower(moduleName_));
+                }
+                if (baseIsThisForm) ctrlArrText = qa.memberName;
+            }
+        }
+        if (!ctrlArrText.empty()) {
+            std::string arrNameLower = Symbol::toLower(ctrlArrText);
             if (knownControlArrays_.count(arrNameLower)) {
                 auto itCtrl = knownFormControls_.find(arrNameLower);
                 if (itCtrl != knownFormControls_.end()) {
@@ -410,7 +442,7 @@
                     } else {
                         idxArg = "0";
                     }
-                    std::string ctrlHwndArr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrIdent.name) + ", " + idxArg + ")";
+                    std::string ctrlHwndArr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrlArrText) + ", " + idxArg + ")";
                     // 账 #191: 工程内 UserControl 的**数组元素** —— 方法/属性必须与单枚控件走同一个
                     // 出口 (`emitUcInstanceMemberExpr`, Fix 112 抽出来的那一个)。以前这条路上没有它,
                     // `ucChartBar1(i).AddSerie ...` 就整条落进 COM 兜底 ⇒ 交回空值 (真工程实测)。

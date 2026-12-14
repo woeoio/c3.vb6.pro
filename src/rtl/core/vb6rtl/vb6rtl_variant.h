@@ -240,6 +240,11 @@ vb6_VARIANT vb6_VariantArrayTyped(void* _arr, int32_t elemEnum);
    实参站 (VarType/TypeName/IsArray/…) 用: 那些形参是按值 vb6_VARIANT, 谁也不会 Clear,
    深拷出来的副本会漏 (同一理由见 vb6_VariantBorrowFromValue 那段话)。 */
 vb6_VARIANT vb6_VariantArrayBorrowTyped(void* _arr, int32_t elemEnum);
+/* 第404格: `Byte()` 当晚绑定实参的装箱口。Byte() 的 C 载体是 `uint8_t*`，而上面那张
+   _Generic 只列了 `struct vb6_SafeArray1D*` —— `uint8_t*` 落 default = 按 Object 装箱
+   (vt=VT_DISPATCH, 指针被当 IDispatch 解引用)。描述符在就按描述符写标签,
+   不在 (未分配 / Erase 之后) 按声明写 `vtArray|VT_UI1`。 */
+vb6_VARIANT vb6_VariantByteArraySlot(void* _arr);
 static inline vb6_VARIANT vb6_VariantArray(void* _arr) {
     vb6_VARIANT v; memset(&v, 0, sizeof(v));
     v.vt = (vb6_vartype)vb6_SaVtOfArrayPtr(_arr); v.parray = (struct vb6_SafeArray1D*)_arr; return v;
@@ -381,6 +386,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArrayCopy, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObject \
 )((x))
@@ -404,6 +410,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArrayCopy, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObject \
 )((x))
@@ -434,6 +441,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArray, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObjectBorrowed \
 )((x))
@@ -457,6 +465,7 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
     struct vb6_SafeArray1D*: vb6_VariantArray, \
     struct vb6_SafeArrayND*: vb6_VariantArray, \
     struct tagSAFEARRAY*:  vb6_VariantFromParamArray, \
+    unsigned char*:       vb6_VariantByteArraySlot, \
     vb6_VARIANT:          vb6_VariantIdentity, \
     default:              vb6_VariantObjectBorrowed \
 )((x))
@@ -467,6 +476,14 @@ struct vb6_SafeArrayND; // forward declaration (1D 的那一枚在 vb6rtl_builti
 // = vb6_VariantObject 是 cl C2172「实参不是指针」的主人，那一档改问这一句。
 // 定义不在本层 —— 身份表与 IDispatch 包装器都在 src/rtl/core/vb6comserver/vb6comserver_obj.c。
 vb6_VARIANT vb6_VariantFromProjectInstance(void* instance);
+
+/* 账 (438 语义刀续): 同上，但**认不出工程类时再按宿主对象试一次**。
+   工程里交回对象的不只有 .cls —— UserControl 的 Public Function 也能 `As <某 .ctl>`
+   返回内部控件（PhotoDemon pdCanvas.ctl:971 GetZoomDropDownReference As pdDropDown）。
+   UC 实例不在 coclass 身份表里，vb6_VariantFromProjectInstance 一律交 VT_EMPTY；
+   这一枚问不到身份就走 vb6_VariantObject 的宿主包装（真 IDispatch），两边都不中就
+   仍交 VT_EMPTY（不冒充对象）。原来的函数一字未改，其他调用点行为不变。 */
+vb6_VARIANT vb6_VariantFromProjectInstanceOrHost(void* instance);
 
 // Index into a Variant that holds an array -- returns element as vb6_VARIANT
 vb6_VARIANT vb6_VariantArrayGet(vb6_VARIANT* v, int32_t index);
@@ -483,6 +500,11 @@ void vb6_VariantArraySetND(vb6_VARIANT* v, int32_t rank, ...);
 // ComPackValue 数组 (默认成员调用用) —— 同一组实参的两副面孔。
 vb6_VARIANT vb6_VariantSlotIndexGet(vb6_VARIANT* v, int32_t argc, void* args_void,
                                     const int32_t* idxs);
+// 第384格 (VBMAN ActiveX DLL): 同一枚槽的**写侧**。发码只在「赋值目标是
+// vb6_VariantSlotIndexGet(...)」时出现（下标档是 Variant/Unknown 的运行期判档路），
+// 形参表 = Get 的四枚 + 末尾值。对象档没有静态成员名可交，按 VB6 报 438。
+void vb6_VariantSlotIndexSet(vb6_VARIANT* v, int32_t argc, void* args_void,
+                             const int32_t* idxs, vb6_VARIANT val);
 // Fix 084f: Variant 数组嵌套索引按值版本 — vGateway(lIdx)(0) 中内层
 // vb6_VariantArrayGet(&vGateway, lIdx) 返回 vb6_VARIANT 值(非左值无法取地址),
 // 此函数按值接收后再按索引取元素, 替代非法的 (vb6_VARIANT){...} 复合字面量.

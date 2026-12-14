@@ -328,7 +328,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 bool isProjectClassVar = false;
                 if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
                     auto& st = static_cast<SimpleTypeRef&>(*var.asType);
-                    auto* clsSym = lookupModuleDotted(st.name);
+                    auto* clsSym = lookupTypeQualified(st.name);
                     if (clsSym && clsSym->kind == SymbolKind::Class) isProjectClassVar = true;
                 }
                 if (!isProjectClassVar) {

@@ -488,6 +488,32 @@ void CCodeGen::visit(ForEachStmt& node) {
         // 裸变量 (IdentifierExpr) 且没有别的枚举器接管 ⇒ 交**整只 VARIANT 的地址**给
         // vb6_ForEach_InitVariant (运行期阵列判据); 其余形态照改前 `VariantToObjectVal(...)`
         // 一字不动 (复杂右值取址在 C 里不合法, 不能硬换)。
+        // 第384格 (VBMAN ActiveX DLL): 裸 Variant 变量（`Dim A: A = Array(1,2,3)`）
+        // 被 inferClassTypeOfExpr 认成内建 Collection，于是 NewEnum 那一支把整只
+        // VARIANT 当 Collection* 传 ⇒ C2440（Demo.c:867 实测）。这里按**AST 的 Variant
+        // 档**把两支都改回运行期判档：`vb6_ForEach_InitVariant(&A)`（与 382 同一条出口）。
+        // 闸门: 只收**普通变量** —— `Set d = CreateObject(...)` 这类晚绑定对象变量
+        // （knownObjectVars_ / knownTypedComVars_ / knownClassVars_ 里已登记）必须继续
+        // 走 NewEnum 那一支，否则 tests/dict_native 的 `For Each k In d` 会一枚不收
+        // （实测 d90/d108 两行转空）。
+        bool isPlainVariantVar384 = false;
+        if (!collIsVariantVal040c && node.collection
+            && node.collection->kind == ASTNodeKind::IdentifierExpr
+            && inferExprType(*node.collection) == Vb6Type::Variant) {
+            std::string low384 = static_cast<IdentifierExpr&>(*node.collection).name;
+            std::transform(low384.begin(), low384.end(), low384.begin(), ::tolower);
+            // 只看“推成**内建 Collection** 的 Variant 变量”这一种错位：真工程类 /
+            // 晚绑定对象 (Dictionary 等) 推出来的类名不是它，继续走 NewEnum。
+            const std::string cls384 = Symbol::toLower(inferClassTypeOfExpr(*node.collection));
+            isPlainVariantVar384 = (cls384 == "ccollection" || cls384 == "collection")
+                                   && knownVariantVars_.count(low384) > 0
+                                   && !knownObjectVars_.count(low384)
+                                   && !knownTypedComVars_.count(low384);
+        }
+        if (isPlainVariantVar384) {
+            collIsProjectClass247 = false;
+            collIsVariantVal040c = true;
+        }
         if (collIsVariantVal040c) {
             if (node.collection && node.collection->kind == ASTNodeKind::IdentifierExpr
                 && feInitFn == "vb6_ForEach_Init") {
@@ -514,13 +540,36 @@ void CCodeGen::visit(ForEachStmt& node) {
                              : "vb6_VariantToObjectVal(" + collExpr + ")";
             }
         }
-        if (collIsProjectClass247) {
+        // 第384格 (VBMAN ActiveX DLL): 集合表达式是 **Variant 槽**时不许走工程类的
+        // `NewEnum` 那一支。`For Each x In A`（A 是 Variant 数组，Demo.bas）推出来
+        // 的类名是内建 Collection ⇒ 发 `vb6_ForEach_InitFromEnumIface((void*)
+        // vb6_cCollection_NewEnum(A))`，把整只 VARIANT 当 Collection* 传 ⇒ C2440
+        // （Demo.c:867 实测）。变体槽的路本来就是上一段那枚运行期判档的
+        // `vb6_ForEach_InitVariant(&A)`，这里只是不让第二支把它顶掉。
+        if (collIsProjectClass247 && !collIsVariantVal040c) {
             const std::string cls247 = inferClassTypeOfExpr(*node.collection);
             const std::string newEnumFn247 = resolveClassMemberCall(cls247, "NewEnum");
             if (!newEnumFn247.empty()) {
                 feInitFn = "vb6_ForEach_InitFromEnumIface";
                 collExpr = "(void*)" + newEnumFn247 + "(" + collExpr + ")";
             }
+        }
+        // 第382格 (VBMAN ActiveX DLL): 集合表达式是一枚**现造的 VARIANT 值**
+        // (`Dic(k).Keys` 这族晚绑定读交回 `vb6_VariantFromComResult(ComGetProp(...))`)
+        // 时，ForEach 要的是一枚可枚举的 Value：
+        //   · 直接发给 vb6_ForEach_Init ⇔ C2172（实参不是指针，cIni/cLang 实测两处）；
+        //   · 包 `vb6_VariantToObjectVal(...)` 会把“变体数组”那一档丢掉 ——
+        //     `Dictionary.Keys()` 交回的正是一枚 SafeArray，VB6 就是逐个元素遍历。
+        // 正确出口是 vb6_ForEach_InitVariant(&tmp)（按 vt 判阵列/对象）；右值取不了址，
+        // 先在**循环作用域**落一枚临时量（不能用语句级回收：语句末清掉就把枚举器持有的
+        // 数组本体带走了），循环结束、Release 之后再清。
+        std::string feCollTmpVar382;
+        if (collExpr.rfind("vb6_VariantFromComResult(", 0) == 0
+            || collExpr.rfind("vb6_VariantFromStackVARIANT(", 0) == 0) {
+            feCollTmpVar382 = "_fe_coll_" + std::to_string(tmpIdx);
+            c_.emitLine("vb6_VARIANT " + feCollTmpVar382 + " = " + collExpr + ";");
+            collExpr = "&" + feCollTmpVar382;
+            feInitFn = "vb6_ForEach_InitVariant";
         }
         c_.emitLine("void* " + enumVar + " = " + feInitFn + "(" + collExpr + ");");
         c_.emitLine("VARIANT " + feVar + ";");
@@ -602,6 +651,8 @@ void CCodeGen::visit(ForEachStmt& node) {
         c_.dedent();
         c_.emitLine("}");
         c_.emitLine("vb6_ForEach_Release(" + enumVar + ");");
+        if (!feCollTmpVar382.empty())
+            c_.emitLine("vb6_VariantClear(&" + feCollTmpVar382 + ");");
         c_.dedent();
         c_.emitLine("}");
         c_.dedent();

@@ -739,6 +739,19 @@ std::string CCodeGen::mapTypeRef(ASTNode* typeRef) {
                 if (!ivType.empty()) return ivType;
             }
             auto* clsSym = lookupTypeSymbol(lookupName);
+            // 第403格: 限定名 (`Scripting.Dictionary`) 指向类型库, 不能被工程内同名类
+            // `Dictionary` 抢走。否则字段被声明成 vb6_cls_Dictionary*, 而 Set 进去的是
+            // 外部 COM 指针 -> 后续属性调用按工程结构体解引用 -> 0xC0000005。
+            // 裸名仍走原次序 (工程类优先, 与 VB6 "工程内声明优先于引用库" 一致)。
+            if (dotPos != std::string::npos) {
+                const Scope* sh = symTab_.sharedScope();
+                Symbol* ext = sh ? sh->peek(Symbol::toLower(typeName.substr(dotPos + 1))) : nullptr;
+                if (ext && (ext->kind == SymbolKind::ComClass ||
+                            ext->kind == SymbolKind::ComInterface) &&
+                    clsSym && clsSym->kind == SymbolKind::Class) {
+                    clsSym = ext;
+                }
+            }
             if (clsSym && clsSym->kind == SymbolKind::Class) {
                 // P6.4: 接口类 → vb6_iface_<Name> 包装类型 (非指针)
                 if (clsSym->isInterface) {

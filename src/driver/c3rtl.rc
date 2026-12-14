@@ -1,4 +1,42 @@
 // c3rtl.rc - RTL runtime library embedded as resources
+// 2026-12-10 (b734 第三十三刀): ScaleWidth / ScaleHeight 的出口型别 int32_t → **float**
+//   (VB6 里它们是 Single) —— 强类型那一路 (vb6_VariantFromValue 按 C 类型分派) 与宿主模型
+//   那一层于是**同时**答 Single; 宿主模型那一臂的值源也从「客户区恒按缇」换成与强类型
+//   同一处权威 (vb6_GetScaleWidth / vb6_GetScaleHeight), 并补上 As Object 接收者走的
+//   Call 那一门 (改前那一门根本没有这一臂 ⇒ 晚绑定读抛 438)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// 2026-12-10 (b735 第三十四刀): ScaleLeft / ScaleTop 的出口型别 int32_t → **float**
+//   (VB6 里它们也是 Single —— b734 已把同族的 ScaleWidth / ScaleHeight 翻过) ⇒ 强类型那一路
+//   (vb6_VariantFromValue 按 C 类型分派) 与宿主模型那一层**同时**答 Single。权威本来就是
+//   同一处 (vb6_GetScaleLeft / vb6_GetScaleTop), 本刀只改**型别**, 值一字未改。
+// (re-embed touch b734)
+// (re-embed touch b735)
+// 2026-12-10 (b736 第三十五刀): 这一族四个读出口上的 `(int32_t)` **去掉** —— 值源本来就是
+//   float (vb6_SetUserScale 存 float 位图案), 截断只发生在出口那一层 ⇒ 读出来的是用户
+//   设出来的那个**小数** (真 VB6: ScaleLeft=10.5 / ScaleTop=20.25 / ScaleWidth=90 /
+//   ScaleHeight=80.25)。客户区像素/缇那一档的整数化原样留着 (那是值域, 不是精度)。
+// (re-embed touch b736)
+// 2026-12-10 (b733 第三十二刀): 宿主模型补齐 5 个窗体标准属性 —— ScaleLeft / ScaleTop /
+//   CurrentX / CurrentY / DrawWidth 的**晚绑定读** (GetProp 站 + As Object 接收者的 Call 站)
+//   与 CurrentX / CurrentY / DrawWidth 的**晚绑定写**。RTL 侧实现本来就在
+//   (vb6_GetScaleLeft/Top、vb6_Get/SetCurrentX/Y、vb6_Form_DrawGet/SetWidth),
+//   缺的是宿主模型这一层 ⇒ 以前晚绑定读这 5 枚抛 438 (PD 现场真出现过 ScaleLeft,
+//   b727 §八 挂账点名, b732 §九 仍在列)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// (re-embed touch b733)
+// 2026-12-10 (b732 第三十一刀): vb6rtl.c 加「宿主可安装的未处理错误落点」——
+//   两个 raise 出口在「没人接住」时不再直接 ExitProcess/exit 打死宿主, 而是 longjmp
+//   回消息泵那一层由宿主处置 (默认: 报完让应用继续; C3_HOST_ERR_VB6=1 ⇒ 照 VB6 结束)。
+//   落点带线程归属 (跨线程不许跳) + 台账深度 (接住后 VB 错误台账回退, 死格不许留)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// (re-embed touch b732)
+// 2026-12-10 (b731 第三十刀): vb6rtl.c 加「落点台账深度戳 + 台账自愈 + pop-to-depth」——
+//   装帧时记下当刻台账深度 (与 vb6_error_jmp_ptr 平行), raise 前按深度弹栈 (不再按
+//   值匹配连续段); 并按「压格时的栈指针 vs 当前 SP」自愈掉主人已不在栈上的**死格**
+//   (那一格留在台账里 ⇒ 位置弹栈弹错格 ⇒ 全局落点变死帧 ⇒ longjmp 进死帧 ⇒
+//   STATUS_LONGJUMP 0x80000026 ⇒ 内核包成 0xC000041D)。
+//   本条只为触发 rc 重嵌 src/rtl/** (check_rtl_embedded 的 stale-embed 判据)。
+// (re-embed touch b731)
 // 2026-11-16 (C30-10): 新增 vb6com_regexp.c（内置 VBScript.RegExp 替代）。本条只为触发 rc 重嵌。
 // (re-embed touch 170936)
 // 2026-11-14 (账 #611, JSonFast 第 5/7 按钮):
@@ -700,6 +738,11 @@
 196 RCDATA "../rtl/core/di/gdiplus/vb6_di_gdiplus_brush_stubs.c"
 197 RCDATA "../rtl/core/di/gdiplus/vb6_di_gdiplus_path_stubs.c"
 205 RCDATA "../rtl/core/di/vb6_di_unknown_stubs.c"
+
+// 账 #305 第388刀: VB.ComboBox 自绘下拉镜像 subclass (Controls.Add 出的原生 combo
+// 拦 WM_CTLCOLORLISTBOX → 藏 ComboLBox → 弹 sibling LISTBOX 到桌面)。独立文件避开
+// check_com_latebind_guard R17 的 uc_controls.c 摆位收口约束。
+248 RCDATA "../rtl/core/vb6forms/uc/uc_combo_mirror388.c"
 
 /* objprop bridge re-embed */
 

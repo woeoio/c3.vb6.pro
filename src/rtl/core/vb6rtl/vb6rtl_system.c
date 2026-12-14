@@ -323,26 +323,216 @@ intptr_t vb6_App_hInstance(void) {
  * (VB6 的默认单实例机制兼容语义; 互斥体句柄随进程退出自动释放.)
  */
 int32_t vb6_App_PrevInstance(void) {
+    /* 第388格: 同一进程里第二次 CreateMutexW 同名也会报 ERROR_ALREADY_EXISTS（句柄没关，
+     * 它认的是「这个互斥体已存在」而不是「另一个进程在跑」）⇒ 必须在**第一次**算完就缓存。
+     * 探针 .temp\q388 修前：A=False（第一次问）但 B/C/D/E/F 全答 True —— 真机七行全 False/0。 */
+    static int32_t s_prev = -1;
+    if (s_prev >= 0) return s_prev;
     wchar_t buf[1024];
     DWORD len = GetModuleFileNameW(NULL, buf, 1024);
-    if (len == 0) return 0;
+    if (len == 0) { s_prev = 0; return s_prev; }
     wchar_t* fname = buf;
     for (DWORD i = 0; i < len; i++) {
         if (buf[i] == L'\\' || buf[i] == L'/') fname = &buf[i+1];
     }
     wchar_t mutexName[1100];
     wsprintfW(mutexName, L"VB6_C3_SingleInstance_%s", fname);
+    /* 第388格: CreateMutexW **不清** last-error —— 首实例时 GetLastErrorW 还是上一个 API
+     * 留下的值（VB6 运行时里恰好常是 ERROR_ALREADY_EXISTS 的前一次调用）⇒ 首次运行误报
+     * True（探针 .temp\q388：真机 A=False / C3 A=0 但 C=True）。必须先清成 0。 */
+    SetLastError(0);
     HANDLE hMutex = CreateMutexW(NULL, TRUE, mutexName);
-    if (!hMutex) return 0;
+    if (!hMutex) { s_prev = 0; return s_prev; }
     DWORD err = GetLastError();
-    if (err == ERROR_ALREADY_EXISTS) return -1;  /* VB6 True */
-    return 0;
+    s_prev = (err == ERROR_ALREADY_EXISTS) ? -1 : 0;  /* VB6 True = -1 */
+    return s_prev;
 }
 
 /* App.HelpFile: 编译产物无 App COM 对象 → 返回空帮助文件名 (VB6默认同EXE名.hlp,
  * 语义上仅作错误/事件参数传递, 空串可编译且运行等价于无帮助文件) */
 BSTR vb6_App_HelpFile(void) {
     return vb6_BSTR_FromStr(L"");
+}
+
+// ============================================================
+// 第387格 (VBMAN ActiveX DLL): App 作为**真对象**
+//
+// 撞见：`Set HostApp = App` —— 裸 App 以前发 `(void*)0`，变量拿到 Nothing；
+// 紧接着 `HostApp.Major` 当场 91（VBMAN 的 Common.Version 就是这一形）。
+// VB6 实测 (VB6Mini, .temp\q387a 与 q387b)：
+//   V=1.2.3 / TN=App / ISN=False / OV=1.2.3 / EN=Q387 / T=Q387Title
+//   LP=[] / HF=[] / CN=ACME / PN=ProdX / FD=DescX / LC=(c) 2026 / LT=TMX / CM=CmX
+// 即版本与信息串来自 .vbp（MajorVer/MinorVer/RevisionVer + Version*），
+// LogPath 与 HelpFile 空串，TypeName 答 "App"。
+// 入口点播种（与 App.Title 同一条闸），本文件是唯一主人。
+// ============================================================
+static int32_t g_appMajor = 1, g_appMinor = 0, g_appRevision = 0;
+static BSTR g_appCompany = NULL, g_appProduct = NULL, g_appFileDesc = NULL;
+static BSTR g_appCopyright = NULL, g_appTrademarks = NULL, g_appComments = NULL;
+
+void vb6_SetAppVersion(int32_t major, int32_t minor, int32_t revision) {
+    g_appMajor = major; g_appMinor = minor; g_appRevision = revision;
+}
+
+static void app_setBstr(BSTR* slot, const wchar_t* v) {
+    if (*slot) { SysFreeString(*slot); *slot = NULL; }
+    if (v && *v) *slot = vb6_BSTR_FromStr(v);
+}
+
+void vb6_SetAppInfo(const wchar_t* company, const wchar_t* product,
+                    const wchar_t* fileDescription, const wchar_t* legalCopyright,
+                    const wchar_t* legalTrademarks, const wchar_t* comments) {
+    app_setBstr(&g_appCompany, company);
+    app_setBstr(&g_appProduct, product);
+    app_setBstr(&g_appFileDesc, fileDescription);
+    app_setBstr(&g_appCopyright, legalCopyright);
+    app_setBstr(&g_appTrademarks, legalTrademarks);
+    app_setBstr(&g_appComments, comments);
+}
+
+int32_t vb6_App_Major(void)    { return g_appMajor; }
+int32_t vb6_App_Minor(void)    { return g_appMinor; }
+int32_t vb6_App_Revision(void) { return g_appRevision; }
+BSTR vb6_App_LogPath(void)     { return vb6_BSTR_FromStr(L""); }
+
+// 第387格: 六枚信息串的返回侧所有权 —— 每枚都新造一份（vb6_BSTR_FromStr），归调用方所有。
+// 这里刻意**不**包一层 `app_copyBstr` 小助手：keeps 哨兵的所有权推导只认函数体里的
+// mint 调用（`vb6_BSTR_FromStr`/`Concat` 那一族），隔一层就推导不出 owned ⇒ 发码侧不会回收
+// （每读一次漏一枚 BSTR），而 name 直接写在 return 里就没有这层盲区。
+BSTR vb6_App_CompanyName(void)      { return vb6_BSTR_FromStr(g_appCompany ? g_appCompany : L""); }
+BSTR vb6_App_ProductName(void)      { return vb6_BSTR_FromStr(g_appProduct ? g_appProduct : L""); }
+BSTR vb6_App_FileDescription(void)  { return vb6_BSTR_FromStr(g_appFileDesc ? g_appFileDesc : L""); }
+BSTR vb6_App_LegalCopyright(void)   { return vb6_BSTR_FromStr(g_appCopyright ? g_appCopyright : L""); }
+BSTR vb6_App_LegalTrademarks(void)  { return vb6_BSTR_FromStr(g_appTrademarks ? g_appTrademarks : L""); }
+BSTR vb6_App_Comments(void)         { return vb6_BSTR_FromStr(g_appComments ? g_appComments : L""); }
+
+// ---- 单例 IDispatch ----
+// 只答属性读（GetIDsOfNames + Invoke/DISPATCH_PROPERTYGET）。引用计数只记不释放：
+// 这是进程级静态对象，`Set o = App` / `Set o = Nothing` 走的是宿主槽的
+// AddRef/Release，若在这里真释放就会把静态存储干掉；计到 0 也只是回到基线。
+typedef struct vb6_AppDispatch {
+    const IDispatchVtbl* lpVtbl;
+    LONG ref;
+} vb6_AppDispatch;
+
+static vb6_AppDispatch g_appDispatch = { NULL, 1 };
+
+#define APP_D_Major           1
+#define APP_D_Minor           2
+#define APP_D_Revision        3
+#define APP_D_Path            4
+#define APP_D_EXEName         5
+#define APP_D_Title           6
+#define APP_D_HelpFile        7
+#define APP_D_hInstance       8
+#define APP_D_PrevInstance    9
+#define APP_D_LogPath        10
+#define APP_D_CompanyName    11
+#define APP_D_ProductName    12
+#define APP_D_FileDescription 13
+#define APP_D_LegalCopyright 14
+#define APP_D_LegalTrademarks 15
+#define APP_D_Comments       16
+
+static const wchar_t* const kAppNames[] = {
+    L"", L"Major", L"Minor", L"Revision", L"Path", L"EXEName", L"Title",
+    L"HelpFile", L"hInstance", L"PrevInstance", L"LogPath", L"CompanyName",
+    L"ProductName", L"FileDescription", L"LegalCopyright", L"LegalTrademarks", L"Comments"
+};
+
+static HRESULT STDMETHODCALLTYPE app_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE app_AddRef(IDispatch* self) {
+    vb6_AppDispatch* o = (vb6_AppDispatch*)self;
+    return (ULONG)InterlockedIncrement(&o->ref);
+}
+
+static ULONG STDMETHODCALLTYPE app_Release(IDispatch* self) {
+    vb6_AppDispatch* o = (vb6_AppDispatch*)self;
+    LONG n = InterlockedDecrement(&o->ref);
+    if (n < 1) { o->ref = 1; n = 1; }   /* 静态单例：永不撤销 */
+    return (ULONG)(n - 1);
+}
+
+static HRESULT STDMETHODCALLTYPE app_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE app_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                  LCID lcid, ITypeInfo** ppTInfo) {
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE app_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                   LPOLESTR* rgszNames, UINT cNames,
+                                                   LCID lcid, DISPID* rgDispId) {
+    if (!rgDispId || !rgszNames) return E_INVALIDARG;
+    for (UINT i = 0; i < cNames; i++) {
+        rgDispId[i] = DISPID_UNKNOWN;
+        for (int d = 1; d < (int)(sizeof(kAppNames) / sizeof(kAppNames[0])); d++) {
+            if (_wcsicmp(rgszNames[i], kAppNames[d]) == 0) { rgDispId[i] = d; break; }
+        }
+    }
+    return (rgDispId[0] == DISPID_UNKNOWN) ? DISP_E_UNKNOWNNAME : S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE app_Invoke(IDispatch* self, DISPID dispIdMember,
+                                            REFIID riid, LCID lcid, WORD wFlags,
+                                            DISPPARAMS* pDispParams, VARIANT* pVarResult,
+                                            EXCEPINFO* pExcepInfo, UINT* puArgErr) {
+    if (!(wFlags & DISPATCH_PROPERTYGET) && !(wFlags & DISPATCH_METHOD))
+        return DISP_E_MEMBERNOTFOUND;
+    if (!pVarResult) return S_OK;   /* 语句位只求副作用 */
+    VariantInit(pVarResult);
+    switch (dispIdMember) {
+        case APP_D_Major:        pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appMajor; return S_OK;
+        case APP_D_Minor:        pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appMinor; return S_OK;
+        case APP_D_Revision:     pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appRevision; return S_OK;
+        case APP_D_Path:         pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_Path(); return S_OK;
+        case APP_D_EXEName:      pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_EXEName(); return S_OK;
+        case APP_D_Title:        pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_Title(); return S_OK;
+        case APP_D_HelpFile:     pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_HelpFile(); return S_OK;
+        case APP_D_LogPath:      pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LogPath(); return S_OK;
+        case APP_D_hInstance:    pVarResult->vt = VT_I4;
+                                 pVarResult->lVal = (LONG)(int32_t)vb6_App_hInstance(); return S_OK;
+        case APP_D_PrevInstance: pVarResult->vt = VT_BOOL;
+                                 pVarResult->boolVal = vb6_App_PrevInstance() ? VARIANT_TRUE : VARIANT_FALSE;
+                                 return S_OK;
+        case APP_D_CompanyName:     pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_CompanyName(); return S_OK;
+        case APP_D_ProductName:     pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_ProductName(); return S_OK;
+        case APP_D_FileDescription: pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_FileDescription(); return S_OK;
+        case APP_D_LegalCopyright:  pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LegalCopyright(); return S_OK;
+        case APP_D_LegalTrademarks: pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LegalTrademarks(); return S_OK;
+        case APP_D_Comments:        pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_Comments(); return S_OK;
+        default:
+            return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static const IDispatchVtbl g_appVtbl = {
+    app_QueryInterface,
+    app_AddRef,
+    app_Release,
+    app_GetTypeInfoCount,
+    app_GetTypeInfo,
+    app_GetIDsOfNames,
+    app_Invoke
+};
+
+void* vb6_App_Object(void) {
+    if (!g_appDispatch.lpVtbl) g_appDispatch.lpVtbl = &g_appVtbl;
+    return (void*)&g_appDispatch;
 }
 
 // ============================================================

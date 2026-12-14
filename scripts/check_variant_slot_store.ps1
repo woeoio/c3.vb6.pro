@@ -256,8 +256,13 @@ foreach ($a169 in $AUTH169) {
 #   cgen_assign_stmt_special.inc 4 处 = 定长串那两形 + 成员字段那两形 (每一站都得先问右值是不是自有)
 #   cgen_stmt.cpp 1 处 = 控件属性写那一形
 # 把哪一站改走 emitBstrSlotStore 了, 就把名单同步改短。
+# 第380格 (VBMAN ActiveX DLL): cgen_util_ctrl.cpp 由 3 改 4 —— emitBstrSlotStore 入口新增
+# 一条**数组元素**出口 (`VB6_SA_AT(BSTR, …)` 收到晚绑定读交回的 `vb6_ComCallBSTR(...)`)。
+# 读口已经交回 BSTR、所有权在调用方, 那里只该是 AssignMove; 以前被「右值可能是 Null」
+# 那道闸当整只 Variant 交给 AssignFromVariant ⇒ C2440 (cCollection 实测 4 条)。
+# 这是一枚**真的新增的**槽位写入站点 (不是把 AssignFromVariant 算进来的误计), 故登记。
 $WantBstr169 = [ordered]@{
-    'cgen_util_ctrl.cpp'            = 3
+    'cgen_util_ctrl.cpp'            = 4
     'cgen_assign_stmt_special.inc'  = 4
     'cgen_stmt.cpp'                 = 1
 }

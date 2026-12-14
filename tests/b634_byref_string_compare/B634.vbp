@@ -1,0 +1,10 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=B634; B634.bas
+Class=B634S; B634S.cls
+Class=B634Bag; B634Bag.cls
+Startup="Sub Main"
+ExeName32=B634.exe
+Name="B634Proj"
+CompilationType=0
+OptimizationType=0

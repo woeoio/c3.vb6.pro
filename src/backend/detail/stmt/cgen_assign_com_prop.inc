@@ -20,19 +20,36 @@
         if (callTarget.callee && callTarget.callee->kind == ASTNodeKind::MemberAccessExpr) {
             auto& maTarget = static_cast<MemberAccessExpr&>(*callTarget.callee);
             // 检查对象是否是COM变量
+            // 第413格: `With client: .ReqHeaders.Item("Authorization") = ...` —— 接收者不是
+            // 裸标识符, 而是 **With 成员的 COM 字段** (MiddleWare\client 的 cHttpClient.
+            // ReqHeaders As New Dictionary)。旧闸只认 IdentifierExpr ⇒ 落通用路发成
+            // `_vb6_with_0->ReqHeaders /* voidptr */->Item(...) = v` = C2223。
+            // 判据只问既有唯一出口 classFieldIsComPtr (voidptr 字段表), 不另立名单。
+            std::string objExpr;
+            bool isComVar = false;
             if (maTarget.object && maTarget.object->kind == ASTNodeKind::IdentifierExpr) {
                 auto& objId = static_cast<IdentifierExpr&>(*maTarget.object);
                 std::string objLower = objId.name;
                 std::transform(objLower.begin(), objLower.end(), objLower.begin(), ::tolower);
-                bool isComVar = knownObjectVars_.count(objLower) || knownVariantVars_.count(objLower);
+                isComVar = knownObjectVars_.count(objLower) || knownVariantVars_.count(objLower);
                 // 也检查前期绑定COM变量
                 if (!isComVar) {
                     isComVar = knownTypedComVars_.count(objLower) > 0;
                 }
-                if (isComVar && !callTarget.positional.empty()) {
+            } else if (maTarget.object
+                       && maTarget.object->kind == ASTNodeKind::WithMemberExpr
+                       && !withObjectInfoStack_.empty()) {
+                const auto& winfo413 = withObjectInfoStack_.back();
+                const auto& wm413 = static_cast<const WithMemberExpr&>(*maTarget.object);
+                if (winfo413.kind == WithObjKind::ClassInstance && !winfo413.className.empty()
+                    && classFieldIsComPtr(winfo413.className, wm413.memberName)) {
+                    isComVar = true;
+                }
+            }
+            if (isComVar && !callTarget.positional.empty()) {
                     // 生成: vb6_ComSetPropArg(obj, L"Prop", {pack(arg1),...}, argc, pack(value))
                     emitExpr(*maTarget.object);
-                    std::string objExpr = lastExpr_;
+                    objExpr = lastExpr_;
                     std::string memberName = maTarget.memberName;
                     // 打包索引参数
                     std::vector<std::string> packedIdxArgs;
@@ -74,7 +91,6 @@
                                  idxArgsArray + ", " + std::to_string(idxArgc) + ", " +
                                  packFnVal + "(" + valExpr + "));  /* COM SetPropArg */");
                     return;
-                }
             }
         }
     }
@@ -97,8 +113,7 @@
                 const std::string wcTempVar = withObjectVars_.back();
                 std::string wcProp = Symbol::toLower(wcMem.memberName);
                 if (wcProp == "itemdata" || wcProp == "selected" || wcProp == "list") {
-                    emitExpr(*wcCall.positional[0]);
-                    std::string wcIdx = std::move(lastExpr_);
+                    std::string wcIdx = ctrlIndexIntArg(*wcCall.positional[0]);
                     emitExpr(*node.value);
                     // Fix 160w: RHS 为 WithMemberExpr/COM 成员时解封
                     // (.List(i)= → BSTR, .ItemData/.Selected(i)= → Long).
@@ -474,7 +489,12 @@
     // `prop_get_` -> `prop_let_` 的字符串级改写, 派发表达式会被换成表里不存在的槽字段)
     const bool savedVirtLhs = suppressVirtDispatch_;
     suppressVirtDispatch_ = true;
+    // 第396格: 只有这一小段是左值求值 —— As New 惰性实例化的三元不是左值, 目标期必须让位;
+    //   右值 (本行之后 emit 的 value) 照旧按读点惰性实例化。
+    const bool savedMemberLvalue = memberLvalue_;
+    memberLvalue_ = true;
     emitExpr(*node.target);
+    memberLvalue_ = savedMemberLvalue;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
     wholeArrayLvalue_ = false;

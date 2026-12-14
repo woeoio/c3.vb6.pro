@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB734; ModB734.bas
+Module=Form1; Form1.frm
+Startup="Sub Main"
+Name="B734"
+ExeName32="B734.exe"
