@@ -18654,7 +18654,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-GraphicalButtonAuthority }
     if (Enter-StaticShard) { Test-InputBoxDialogAuthority }
     if (Enter-StaticShard) { Test-CtrlParamMemberAuthority }
-if (Enter-StaticShard) { Test-ObjPtrVtblStubAuthority }
+    if (Enter-StaticShard) { Test-ObjPtrVtblStubAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
