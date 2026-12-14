@@ -722,12 +722,52 @@ extern void* vb6_uc_findByInstance(const void* inst);  /* vb6forms_uc (uc_host.c
  * 桩槽改 **uintptr_t** (x64=8/x86=4): 首槽自指交回完整指针, 8/24 字节读全落在桩区内 (其余格 0 →
  * zProbe/vtable 扫描照旧 miss, 与 #386 语义一致)。[0x200] 元素 ⇒ x64 区 0x1000 字节 ≥ VB6
  * zProbe 上界 nAddr+0x7A4+0x20 与 VTableHandle 的 +10*PTR_SIZE, 覆盖不减。x86 逐字不变。 */
-static uintptr_t g_vb6VtblSafeStub[0x200];  /* 桩区 = sizeof(uintptr_t)*0x200; x64 4KB / x86 2KB */
-static int g_vb6VtblSafeStubInit = 0;
-static void vb6_initVtblSafeStub(void) {
-    if (g_vb6VtblSafeStubInit) return;
-    g_vb6VtblSafeStub[0] = (uintptr_t)&g_vb6VtblSafeStub[1];
-    g_vb6VtblSafeStubInit = 1;
+/* 账 #305 第四百x刀: 桩从「一枚全局共享」改成「每实例一枚」。
+ * 病: VBFlexGridBase.FlexSubclassProc 用 `FlexObjSetAddRef This, uIdSubclass` 把
+ * SetWindowSubclass 存进去的 ObjPtr(Me) 反查回实例。共享桩让每枚 UC 的 ObjPtr 都答同
+ * 一枚指针 —— 反查只能得到「最后写入的 owner」，且 `This` 实际落在桩上（字段全 0），
+ * 于是 VBFlexGrid 的 WM_PAINT 里 DrawGrid 读到 hWnd/Rows/Cols 全 0 → 表格一片空白
+ * （无网格线、无数据）。每实例一枚桩后，桩地址 ↔ 实例一一对应，`__vbaObjSetAddref`
+ * 可无损还原真实实例。 */
+typedef struct vb6_VtblStubRec {
+    void* owner;
+    uintptr_t* stub;
+} vb6_VtblStubRec;
+static vb6_VtblStubRec* g_vb6VtblStubs = NULL;
+static int g_vb6VtblStubCount = 0;
+static int g_vb6VtblStubCap = 0;
+
+static uintptr_t* vb6_vtblStubFor(void* owner) {
+    int i;
+    uintptr_t* s;
+    for (i = 0; i < g_vb6VtblStubCount; i++)
+        if (g_vb6VtblStubs[i].owner == owner) return g_vb6VtblStubs[i].stub;
+    s = (uintptr_t*)calloc(0x200, sizeof(uintptr_t));
+    if (!s) return NULL;
+    s[0] = (uintptr_t)&s[1];
+    if (g_vb6VtblStubCount >= g_vb6VtblStubCap) {
+        int nc = g_vb6VtblStubCap ? g_vb6VtblStubCap * 2 : 16;
+        vb6_VtblStubRec* p = (vb6_VtblStubRec*)realloc(g_vb6VtblStubs, (size_t)nc * sizeof(*g_vb6VtblStubs));
+        if (!p) { free(s); return NULL; }
+        g_vb6VtblStubs = p;
+        g_vb6VtblStubCap = nc;
+    }
+    g_vb6VtblStubs[g_vb6VtblStubCount].owner = owner;
+    g_vb6VtblStubs[g_vb6VtblStubCount].stub = s;
+    g_vb6VtblStubCount++;
+    return s;
+}
+
+/* 桩 → 实例。命中返回 1（out 收真实实例指针），否则 0。 */
+int vb6_VtblStubOwner(uintptr_t p, void** out) {
+    int i;
+    for (i = 0; i < g_vb6VtblStubCount; i++) {
+        if ((uintptr_t)g_vb6VtblStubs[i].stub == p) {
+            if (out) *out = g_vb6VtblStubs[i].owner;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 uintptr_t vb6_ObjPtr(void* obj) {
@@ -735,12 +775,12 @@ uintptr_t vb6_ObjPtr(void* obj) {
        改路。普通 Class 模块实例 (`New C445` / b445 W11 那条) 不在 vb6_ucRecs 里 → 原样返回,
        类槽 refcount 与外部 Declare 传 ObjPtr 的语义零改动。IPAO 那一族 (InitIPAO/SetIPAO)
        已在 cgen_expr_call_arg_variant.inc:884-912 发码侧走 `(void*)0` 兜底、与本 RTL 互不重叠。
-       见上方 g_vb6VtblSafeStub 声明处的完整账条。 */
+       见上方 vb6_VtblStubRec 声明处的完整账条。 */
     if (obj) {
         void* first = *(void**)obj;
         if (first == NULL && vb6_uc_findByInstance(obj)) {
-            vb6_initVtblSafeStub();
-            return (uintptr_t)g_vb6VtblSafeStub;
+            uintptr_t* s = vb6_vtblStubFor(obj);
+            if (s) return (uintptr_t)s;
         }
     }
     return (uintptr_t)obj;

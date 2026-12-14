@@ -8515,6 +8515,15 @@ Test-Vbp 'b809_ctrlparam_members' "$Tests\b809_ctrlparam_members\B809.vbp" $b809
 $b400Needles = @("B400-VTBL-OK","B400-OK","B400-DONE")
 Test-Vbp 'b400_objptr_vtbl_stub_x64' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x64"
 Test-Vbp 'b400_objptr_vtbl_stub_x86' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x86"
+# b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
+# vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
+# `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。
+# 共享桩下 This 落在桩上(字段全 0) → WM_PAINT 的 DrawGrid 读到 hWnd/Rows/Cols=0 →
+# VBFlexGridDemo 表格无网格线、无数据。修法: 每实例一枚桩 + 三个 __vbaObj* 入口把桩还原。
+# A/B: 旧 RTL -> B810-TOKEN=0 (GET 恒 4242); 新 RTL -> TOKEN/GET 均 4242。
+$b810Needles = @("B810-TOKEN=4242","B810-GET=4242","B810-DONE")
+Test-Vbp 'b810_uc_objptr_roundtrip' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles
+Test-Vbp 'b810_uc_objptr_roundtrip_x86' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
