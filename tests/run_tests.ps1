@@ -1621,6 +1621,20 @@ function Test-GraphicalButtonAuthority {
     }
 }
 
+function Test-InputBoxDialogAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] inputbox_dialog_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_inputbox_dialog_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UcContainedControlsAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] uc_contained_controls_authority ... "
@@ -18594,6 +18608,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-UcContainedControlsAuthority }
     if (Enter-StaticShard) { Test-FrameLabelColorAuthority }
     if (Enter-StaticShard) { Test-GraphicalButtonAuthority }
+    if (Enter-StaticShard) { Test-InputBoxDialogAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }

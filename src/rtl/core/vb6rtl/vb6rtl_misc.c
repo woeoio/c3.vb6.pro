@@ -643,32 +643,180 @@ BSTR vb6_Console_ReadKey(void) {
     return vb6_ConReadKey();
 }
 
-/* InputBox: 简化实现 - 使用控制台输入 (非GUI环境)
- * Fix 161: 改用 vb6_ConReadLine —— 原 fgetws(stdin) 在管道输入下必乱码。 */
-BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_t ypos, BSTR helpfile, int32_t context) {
-    (void)title; (void)xpos; (void)ypos; (void)helpfile; (void)context;
-    /* 输出提示 (走 Debug.Print 同一条控制台/管道分流路径, 中文不乱) */
-    if (prompt) {
-        vb6_ConWriteOutW((const wchar_t*)prompt, (int)vb6_BSTR_Len(prompt));
-        vb6_ConWriteOutW(L"\r\n", 2);
-    }
-    /* 显示默认值提示 */
-    if (defaultstr && vb6_BSTR_Len(defaultstr) > 0) {
-        vb6_ConWriteOutW(L"[", 1);
-        vb6_ConWriteOutW((const wchar_t*)defaultstr, (int)vb6_BSTR_Len(defaultstr));
-        vb6_ConWriteOutW(L"] ", 2);
-    }
-    vb6_ConWriteOutW(L"> ", 2);
+/* InputBox: VB6 语义 = 真·GUI 模态对话框。
+ *
+ * 账 #305 第395刀: 此前是"输出 prompt + 从 stdin 读一行"的控制台简化实现 (Fix 161 让它走
+ * vb6_ConReadLine 管道正确解码)。可 GUI 程序 (窗体子系统工程) 根本没有控制台 stdin → 读到 EOF
+ * → 静默返回 defaultstr, 调用方 (如 CheckBoxCombo demo 点 cmdSelectList / cmdAdd / cmdRemove)
+ * 看不到任何对话框 = 用户报的"点了没反应"。VB6 的 InputBox 是与 MsgBox 同族的真模态框 (提示 +
+ * 预填默认值的编辑框 + OK/Cancel), 这里照此实现。
+ *
+ * 与 vb6_MsgBox (已无条件 MessageBoxW) 同口径: blessed 语料里 InputBox 全是 emit-only witness
+ * (b175/b176/test_builtin_arity 把调用放进恒假分支, CI 不执行), 故弹模态框不影响任何 CI 运行。
+ * 发码调用形状 (vb6_InputBox 七参) 一字未动 → 纯 RTL 改动, emit-manifest 不变。
+ *
+ * 实现取舍: 手写 DLGTEMPLATE + DialogBoxIndirectParamW 打包易错, 这里用自注册窗口类 + 子控件
+ * (STATIC 提示 / EDIT / OK / Cancel) + 嵌套模态消息循环; 用 PostMessage(WM_NULL) 唤醒循环在
+ * done 置位后立刻退出, 且刻意**不** PostQuitMessage (那会把 WM_QUIT 泄给外层主消息循环)。 */
 
-    /* 读取一行 (控制台/管道双路径正确解码) */
-    BSTR line = vb6_ConReadLine();
-    if (line && vb6_BSTR_Len(line) > 0) {
-        return line;
+#define VB6_IB_IDC_EDIT   1001
+#define VB6_IB_CLASS      L"VB6_InputBox395"
+
+typedef struct {
+    HWND hDlg;
+    HWND hEdit;
+    int  done;
+    int  ok;         /* 1 = OK, 0 = Cancel/关闭 */
+    wchar_t* out;    /* OK 时 LocalAlloc 的输入文本; Cancel 时空串 */
+} VB6_IB_CTX;
+
+static void vb6_ib_capture(VB6_IB_CTX* ctx, int ok) {
+    if (ctx->ok != 0 || ctx->done) return;   /* 防重入 */
+    ctx->done = 1;
+    ctx->ok   = ok;
+    if (ok) {
+        int n = GetWindowTextLengthW(ctx->hEdit);
+        wchar_t* buf = (wchar_t*)LocalAlloc(LPTR, (size_t)(n + 1) * sizeof(wchar_t));
+        if (buf) { GetWindowTextW(ctx->hEdit, buf, n + 1); ctx->out = buf; }
+        else     { ctx->out = (wchar_t*)LocalAlloc(LPTR, sizeof(wchar_t)); }
+    } else {
+        ctx->out = (wchar_t*)LocalAlloc(LPTR, sizeof(wchar_t));   /* 空串 */
     }
-    if (line) vb6_BSTR_Free(line);
-    /* 空行/EOF 则返回默认值 */
-    if (defaultstr) return vb6_BSTR_FromStr(defaultstr);
-    return vb6_BSTR_Empty();
+    ShowWindow(ctx->hDlg, SW_HIDE);
+    PostMessageW(ctx->hDlg, WM_NULL, 0, 0);   /* 唤醒嵌套循环立即退出 */
+}
+
+static LRESULT CALLBACK vb6_ib_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    VB6_IB_CTX* ctx = (VB6_IB_CTX*)GetWindowLongPtrW(h, GWLP_USERDATA);
+    switch (m) {
+    case WM_CREATE: {
+        CREATESTRUCTW* cs = (CREATESTRUCTW*)l;
+        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
+        return 0;
+    }
+    case WM_COMMAND:
+        switch (LOWORD(w)) {
+        case IDOK:     if (ctx) vb6_ib_capture(ctx, 1); return 0;
+        case IDCANCEL: if (ctx) vb6_ib_capture(ctx, 0); return 0;
+        }
+        break;
+    case WM_CLOSE:
+        if (ctx) vb6_ib_capture(ctx, 0);
+        return 0;   /* 我们自己管销毁 (SW_HIDE + 退出循环后 DestroyWindow), 不让默认立即 destroy */
+    default:
+        break;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+static void vb6_ib_ensure_class(HINSTANCE hi) {
+    static int registered = 0;
+    if (registered) return;
+    WNDCLASSEXW wc = {0};
+    wc.cbSize        = sizeof(wc);
+    wc.lpfnWndProc   = vb6_ib_proc;
+    wc.hInstance     = hi;
+    wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = VB6_IB_CLASS;
+    if (RegisterClassExW(&wc)) registered = 1;
+}
+
+BSTR vb6_InputBox(BSTR prompt, BSTR title, BSTR defaultstr, int32_t xpos, int32_t ypos, BSTR helpfile, int32_t context) {
+    (void)helpfile; (void)context; (void)xpos; (void)ypos;   /* VB6 里默认居中; 保留参数签名不动 */
+    HINSTANCE hi = GetModuleHandleW(NULL);
+    vb6_ib_ensure_class(hi);
+
+    const wchar_t* pTxt = prompt ? (const wchar_t*)prompt : L"";
+    const wchar_t* tTxt = (title && *title) ? (const wchar_t*)title : L"Input";  /* VB6 空标题回落应用名, 这里用 "Input" */
+    const wchar_t* dTxt = defaultstr ? (const wchar_t*)defaultstr : L"";
+
+    /* 布局 (像素): 宽随提示长度粗估, 高按提示行数 */
+    int lineCount = 1;
+    for (const wchar_t* s = pTxt; *s; ++s) if (*s == L'\n') lineCount++;
+    int W = 320; if (W < 200) W = 200;
+    int promptH = 24 + lineCount * 16;
+    int H = promptH + 14 + 24 /* edit */ + 12 + 26 /* buttons */ + 16 /* bottom margin */;
+
+    HWND hOwner = GetActiveWindow();
+    if (!hOwner) hOwner = GetAncestor(GetForegroundWindow(), GA_ROOT);
+
+    VB6_IB_CTX ctx; ZeroMemory(&ctx, sizeof(ctx));
+    HFONT hFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+
+    HWND hDlg = CreateWindowExW(
+        WS_EX_DLGMODALFRAME,
+        VB6_IB_CLASS, tTxt,
+        WS_POPUP | WS_CAPTION | WS_SYSMENU,
+        CW_USEDEFAULT, CW_USEDEFAULT, W, H,
+        hOwner, NULL, hi, &ctx);
+    if (!hDlg) {
+        /* 建窗失败兜底: 退回返回默认值, 不崩 (与旧控制台空 EOF 行为一致) */
+        if (defaultstr) return vb6_BSTR_FromStr(defaultstr);
+        return vb6_BSTR_Empty();
+    }
+    ctx.hDlg = hDlg;
+
+    RECT rcD; GetClientRect(hDlg, &rcD);
+    int pad = 8;
+    HWND hStatic = CreateWindowExW(0, L"STATIC", pTxt,
+        WS_CHILD | WS_VISIBLE | SS_LEFT,
+        pad, pad, rcD.right - 2 * pad, promptH, hDlg, NULL, hi, NULL);
+    int yEdit = pad + promptH + 8;
+    HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", dTxt,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | ES_WANTRETURN,
+        pad, yEdit, rcD.right - 2 * pad, 22, hDlg, (HMENU)(INT_PTR)VB6_IB_IDC_EDIT, hi, NULL);
+    ctx.hEdit = hEdit;
+    int yBtn = yEdit + 22 + 12;
+    HWND hOK = CreateWindowExW(0, L"BUTTON", L"OK",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+        rcD.right - 2 * pad - 140, yBtn, 66, 24, hDlg, (HMENU)(INT_PTR)IDOK, hi, NULL);
+    HWND hCancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        rcD.right - pad - 66, yBtn, 66, 24, hDlg, (HMENU)(INT_PTR)IDCANCEL, hi, NULL);
+
+    /* 统一字体 (VB6 InputBox 用系统对话框字体) */
+    SendMessageW(hStatic, WM_SETFONT, (WPARAM)hFont, TRUE);
+    SendMessageW(hEdit,   WM_SETFONT, (WPARAM)hFont, TRUE);
+    SendMessageW(hOK,     WM_SETFONT, (WPARAM)hFont, TRUE);
+    SendMessageW(hCancel, WM_SETFONT, (WPARAM)hFont, TRUE);
+
+    /* 居中到 owner (无 owner 则屏幕) */
+    {
+        int sx = 0, sy = 0, sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+        if (hOwner) { RECT ro; GetWindowRect(hOwner, &ro); sx = ro.left; sy = ro.top; sw = ro.right - ro.left; sh = ro.bottom - ro.top; }
+        int x = sx + (sw - W) / 2, y = sy + (sh - H) / 2;
+        if (x < 0) x = 0; if (y < 0) y = 0;
+        SetWindowPos(hDlg, HWND_TOP, x, y, 0, 0, SWP_NOSIZE);
+    }
+
+    /* 预填 + 全选 + 聚焦编辑框 (VB6 InputBox 打开即编辑框有焦点、默认值选中) */
+    SendMessageW(hEdit, EM_SETSEL, 0, (LPARAM)-1);
+    SetForegroundWindow(hDlg);
+    SetFocus(hEdit);
+
+    HWND hPrevOwner = hOwner;
+    if (hPrevOwner) EnableWindow(hPrevOwner, FALSE);
+
+    /* 嵌套模态循环: 靠 IsDialogMessage 处理 Tab/Enter/Esc; done 置位后 PostMessage(WM_NULL) 唤醒退出 */
+    MSG msg;
+    while (!ctx.done) {
+        int r = GetMessageW(&msg, NULL, 0, 0);
+        if (r == 0) break;           /* WM_QUIT (罕见) */
+        if (r == -1) break;          /* 出错 */
+        if (IsWindow(hDlg) && IsDialogMessageW(hDlg, &msg)) continue;
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    if (hPrevOwner) EnableWindow(hPrevOwner, TRUE);
+    DestroyWindow(hDlg);
+
+    BSTR result;
+    if (ctx.ok && ctx.out) result = vb6_BSTR_FromStr(ctx.out);
+    else                   result = vb6_BSTR_Empty();   /* Cancel → VB6 返回空串 */
+    if (ctx.out) LocalFree(ctx.out);
+    return result;
 }
 
 // Fix 133: 把 int32 写回 Variant 变量 (Declare 标量 ByRef 出参回写用)
