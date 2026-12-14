@@ -90,6 +90,12 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     // 全局 ⇒ C2065 ×2 (LabelW.c 1608/1618)。补行 + 补 RTL 声明与定义 (int32_t/Long,
     // 与同一族的 BackColor/ForeColor 逐字同款, 也满足 check_host_pseudo_table 的类型配对)。
     {"UserControl", "backstyle",       "BackStyle",       Vb6Type::Long,     HPF_NONE},
+    // 账 #305 第四百二刀: UserControl.BorderStyle / FillColor —— McListBox Hybrid McListBox.ctl
+    // 里 `UserControl.BorderStyle = 1`(:953) 与 `UserControl.FillColor = …`(:1958/1988/2315…)。
+    // 仿 Fix 255 BackStyle 那一族: 表行 (Long) + vb6rtl_userctl.h extern int32_t + vb6rtl_com.c
+    // 定义, 否则发码走 hostPseudoRtlSymbol 拼出裸名 → C2065。FillColor 还有**读**(:2315
+    // `m_PicComplete.BackColor = UserControl.FillColor`), 故表行须答 Long 让读侧按标量取回而非装箱。
+    {"UserControl", "borderstyle",     "BorderStyle",     Vb6Type::Long,     HPF_NONE},
     {"UserControl", "cancelasyncread", "CancelAsyncRead", Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "cls",             "Cls",             Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "containedcontrols", "ContainedControls", Vb6Type::Unknown, HPF_NONE},
@@ -99,6 +105,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "enabled",         "Enabled",         Vb6Type::Boolean,  HPF_BARE},
     {"UserControl", "eventsfrozen",    "EventsFrozen",    Vb6Type::Boolean,  HPF_NONE},
     {"UserControl", "extender",        "Extender",        Vb6Type::Unknown,  HPF_NONE},
+    {"UserControl", "fillcolor",       "FillColor",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "forecolor",       "ForeColor",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "hdc",             "hDC",             Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_NONE},

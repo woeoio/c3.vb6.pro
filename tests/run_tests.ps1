@@ -8515,6 +8515,14 @@ Test-Vbp 'b809_ctrlparam_members' "$Tests\b809_ctrlparam_members\B809.vbp" $b809
 $b400Needles = @("B400-VTBL-OK","B400-OK","B400-DONE")
 Test-Vbp 'b400_objptr_vtbl_stub_x64' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x64"
 Test-Vbp 'b400_objptr_vtbl_stub_x86' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b400Needles -Arch "x86"
+# b402 (账 #305 第四百二刀): McListBox Hybrid 簇A —— UserControl 内联属性 BorderStyle/FillColor。
+# 病: `UserControl.BorderStyle = 1` / `UserControl.FillColor = …` / 读回 FillColor 在表里没行、RTL
+# 没全局 → hostPseudoRtlSymbol 拼裸名 → vb6_UserControl_BorderStyle/FillColor C2065 (仿 Fix 255 补)。
+# 修复: kHostPseudoRows 两行 (Long, HPF_NONE) + extern int32_t + 定义 + check_host_pseudo_table 63→65。
+# A/B: 修复前 b402 编译失败 (FAIL compile); 修复后 BS=1 / FC=16711680 往返 + DONE。
+$b402Needles = @("B402-BS=1","B402-FC=16711680","B402-OK","B402-DONE")
+Test-Vbp 'b402_uc_ambient_border_fill_x64' "$Tests\b402_uc_ambient_border_fill\b402.vbp" $b402Needles -Arch "x64"
+Test-Vbp 'b402_uc_ambient_border_fill_x86' "$Tests\b402_uc_ambient_border_fill\b402.vbp" $b402Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

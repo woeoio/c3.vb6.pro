@@ -90,6 +90,11 @@ extern void*   vb6_UserControl_Picture;        // IPictureDisp* (Set 读写)
 extern int32_t vb6_UserControl_BackColor;      // OLE_COLOR
 extern int32_t vb6_UserControl_BackStyle;      // Fix 255: 0=Transparent 1=Opaque (与 BackColor 同族)
 extern int32_t vb6_UserControl_ForeColor;      // OLE_COLOR
+// 账 #305 第四百二刀 (仿 Fix 255 BackStyle 族): UserControl.BorderStyle / FillColor。McListBox
+// Hybrid 的 .ctl 用 `UserControl.BorderStyle = …` 与 `UserControl.FillColor = …` (并读回 FillColor)。
+// 与 BackColor/BackStyle 同档: 可读写 int32_t 宿主状态槽 (BorderStyle 0=None/1 单线; FillColor OLE_COLOR)。
+extern int32_t vb6_UserControl_BorderStyle;    // 0=None 1=单线 (UC 宿主边框)
+extern int32_t vb6_UserControl_FillColor;      // OLE_COLOR (UC 填充色, self-subclasser/paint 读回)
 extern int16_t vb6_UserControl_RightToLeft;    // TriState: 0/1/-1
 extern void*   vb6_UserControl_ParentControls; // Controls 集合 (For Each)
 extern void*   vb6_UserControl_Controls;       // Fix <vbeclipse>: UserControl.Controls (未建模, NULL)

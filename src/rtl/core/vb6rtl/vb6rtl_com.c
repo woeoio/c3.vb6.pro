@@ -2378,6 +2378,10 @@ void*   vb6_UserControl_Picture = NULL;
 int32_t vb6_UserControl_BackColor = 0;
 int32_t vb6_UserControl_BackStyle = 1;   // Fix 255: VB6 的 BackStyle 缺省 Opaque (1)
 int32_t vb6_UserControl_ForeColor = 0;
+// 账 #305 第四百二刀: UserControl.BorderStyle / FillColor 宿主状态定义 (仿 Fix 255 BackStyle)。
+// Standard EXE 无真容器时按可读写全局槽存, 控件的 .ctl 属性过程会写回并据以绘制 (与 BackColor 同族)。
+int32_t vb6_UserControl_BorderStyle = 0;   // VB6 UserControl 默认无边框 (0)
+int32_t vb6_UserControl_FillColor = 0;     // OLE_COLOR, 初值随意 (控件绘制前自行写入)
 // 账 #305 第380刀: UserControl.Name (仿 Fix 255 BackStyle 族)。宿主伪成员 name 行的 RTL
 // 落点; 无容器时读空 (NULL BSTR) 满足编译/链接, demo 真实标题值留待容器名运行期补。
 BSTR   vb6_UserControl_Name = NULL;
