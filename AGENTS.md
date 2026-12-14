@@ -6,7 +6,7 @@
 
 1. **加测试文件 / 夹具**：每刀都要有能真复现 bad 形态的靶 (`tests/bNNN_*/` + `run_tests.ps1` 里的 `Test-CodegenNote` / `Test-Vbp` / `[STATIC]` 静态检任一)。A/B 实证：旧编译器复现 bad、新编译器通过。仅改码不锁 = 未完成。
 2. **本地探针 / 夹具 / 小范围受影响测试先过**：throwaway stderr 探针定位机制、目标夹具 (`b7xx`) 全针绿、`rebless_emit_manifest.ps1` 只看分类无 hermetic 回归、PS 5.1 解析 / ASCII / `check_ps51_joinpath` 全绿、涉及的 `check_*_authority.ps1` 全绿。**不本地跑全量测试套件**（GA 已跑，重复浪费时间；见用户规则）。
-3. **推 GA 全量**：`fix(cgen): bNNN ...` 提交先推 `github/dev` 触发 GA (compile + run + syntax + emit-manifest 形状 + static gates 全跑)；纯 `ai/*.md` 文档提交带 `[skip ci]`。
+ 3. **推 GA 全量**：`fix(cgen): bNNN ...` 提交先推 `github/dev` 触发 GA (compile + run + syntax + emit-manifest 形状 + static gates 全跑)；纯 `ai/*.md` 文档提交带 `[skip ci]`。**⚠ 合入 dev 的非文档改动会自动触发 GA，无需再 `gh workflow run ci.yml --ref dev` 手动 dispatch（否则同一份代码白跑两遍）**；手动 dispatch 只用于纯文档提交后需强制验证、或重跑既有红门这类场景。（风险/架构刀走独立 `blade-NNN` 分支时，分支 push 不自动跑，那条验证 run 可 `--ref blade-NNN` dispatch；ff-merge 回 dev 后仍由 push 自动触发 dev GA，同样别再手动补一发。）
 4. **bless**（如发码变）：CI 出了权威 `ci/emit-manifest` 分支工件后跑 `pwsh scripts/rebless_emit_manifest.ps1 -Bless`，从 CI 那份清单登记 hermetic 变更行，`bNNN bless: ...` 提交（**不**带 `[skip ci]`，让 bless 后 GA 复跑一次形状门确认）。
 5. **GA 全绿后补账**：`ai/C3_FIX_HANDOFF.md` 追加"账 #NNN 第NNN刀"一行（沿用文件既有 CRLF/BOM 结构，字节级追加，绝不重写既有行），`docs(handoff): 补 账 #NNN 第NNN刀 ... [skip ci]` 提交推送。
 6. **收线**：以上五步全部落地才算这一刀完成。任何"代码改了但夹具没锁 / 夹具锁了但账本没记"的状态都是半成品，不合规。
