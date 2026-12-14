@@ -1002,6 +1002,17 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 因为拼法不同 —— 形参直接就是槽变量名, 不能再加 vb6_hwnd_ 前缀。
     std::unordered_set<std::string> listViewSlotVars_;
 
+    // 账 #305 第399刀 (方案A): "As <标准控件类>" 的形参/局部 (如 `Sub Sort(ByVal lBx As ListBox)`)。
+    // 声明期登记 name→FrmControlType, 让成员读/索引/方法/写各点认它是控件 (走具体访问器而非泛型 host-COM)。
+    // 与 listViewSlotVars_ 分离、**不写进 knownFormControls_** (避免撞设计期控件名, b803 同款隔离)。
+    // C 侧这些变量本身就是 HWND (调用点传 vb6_hwnd_<实参>), 故操作数用裸名。
+    std::unordered_map<std::string, FrmControlType> ctrlVarType_;
+    std::unordered_set<std::string> ctrlVarFormals_;   // 本过程登记的形参档, 过程结束擦掉
+    FrmControlType ctrlVarTypeOf(const std::string& nameLower) const {
+        auto it = ctrlVarType_.find(nameLower);
+        return it != ctrlVarType_.end() ? it->second : FrmControlType::Unknown;
+    }
+
     // 返回该 objExpr 对应的 **ListView HWND 表达式** (可直接当 (void*) 实参用)。
     // 形态: ① 裸槽 vb6_hwnd_X (设计期控件)
     //       ② 集合对象 vb6_ListView_ListItems((void*)vb6_hwnd_X) / ...ColumnHeaders(...)

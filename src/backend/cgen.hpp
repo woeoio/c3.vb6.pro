@@ -37,6 +37,10 @@
 
 namespace vb6c3 {
 
+// 账 #305 第399刀: 控件类型形参/变量成员访问分派要用它 (定义在 cgen_base.cpp)。放公共头,
+// 让所有含 cgen_expr_member_*.inc / 声明期登记的 TU 都可见。
+FrmControlType controlTypeFromName(const std::string& name);
+
 // ============================================================
 // C代码生成器
 //

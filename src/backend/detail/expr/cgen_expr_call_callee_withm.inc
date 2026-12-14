@@ -2,6 +2,58 @@
 // 由 src/backend/expr/cgen_expr_call.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 1010~1167 行，逐行未改。
 
+    // ---- 账 #305 第399刀 (方案A 方法面): 控件类型形参/变量的 AddItem/RemoveItem/Clear。
+    // 泛型 vb6_ComCall(裸HWND,"AddItem",…) 在原生列表窗口上 → OLEAUT32 当 IDispatch → 崩 (同 ItemData
+    // 写那一族)。在 visit(IndexOrCallExpr) 入口就地发具体访问器 (复用设计期控件那一套 vb6_AddItemAt/
+    // vb6_RemoveItem/vb6_Clear*), 接收者=emitExpr 取到的裸 C 变量名 (形参本就是 HWND)。
+    if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& maCv = static_cast<MemberAccessExpr&>(*node.callee);
+        if (maCv.object && maCv.object->kind == ASTNodeKind::IdentifierExpr) {
+            std::string cvLower = Symbol::toLower(static_cast<IdentifierExpr&>(*maCv.object).name);
+            if (!knownFormControls_.count(cvLower) && !knownClassVars_.count(cvLower)) {
+                FrmControlType cvT = ctrlVarTypeOf(cvLower);
+                std::string memCv = Symbol::toLower(maCv.memberName);
+                const bool isLB399 = (cvT == FrmControlType::ListBox || cvT == FrmControlType::ComboBox);
+                const bool isM399 = (memCv == "additem" || memCv == "removeitem" || memCv == "clear");
+                if (isLB399 && isM399) {
+                    emitExpr(*maCv.object);
+                    std::string hwCv = "(void*)" + std::move(lastExpr_);
+                    if (memCv == "additem") {
+                        std::string itemArg = "0";
+                        if (!node.positional.empty()) {
+                            emitExpr(*node.positional[0]);
+                            if (isComMarker_) {
+                                isComMarker_ = false; isEarlyBoundCom_ = false; earlyBoundSym_ = nullptr;
+                                std::string om = std::move(comObjExpr_), mm = std::move(comMemberName_);
+                                comObjExpr_.clear(); comMemberName_.clear();
+                                itemArg = "vb6_ComGetStringProp(" + om + ", L\"" + mm + "\")";
+                            } else {
+                                itemArg = std::move(lastExpr_);
+                            }
+                        }
+                        std::string idxArg = "-1";
+                        if (node.positional.size() > 1) idxArg = ctrlIndexIntArg(*node.positional[1]);
+                        std::string itemBs = node.positional.empty() ? itemArg
+                            : wrapToBSTR(itemArg, *node.positional[0]);
+                        c_.emitLine("vb6_AddItemAt(" + hwCv + ", " + itemBs + ", " + idxArg
+                                  + ");  /* ctrl-var .AddItem (b399) */");
+                        lastExpr_ = "0"; return;
+                    } else if (memCv == "removeitem") {
+                        std::string idxArg = "0";
+                        if (!node.positional.empty()) idxArg = ctrlIndexIntArg(*node.positional[0]);
+                        c_.emitLine("vb6_RemoveItem(" + hwCv + ", " + idxArg
+                                  + ");  /* ctrl-var .RemoveItem (b399) */");
+                        lastExpr_ = "0"; return;
+                    } else {
+                        std::string fnClr = controlZeroArgMethod(cvT, "clear");
+                        c_.emitLine(fnClr + "(" + hwCv + ");  /* ctrl-var .Clear (b399) */");
+                        lastExpr_ = "0"; return;
+                    }
+                }
+            }
+        }
+    }
+
     // ---- 账 (prjNewAniGif): `With <工程内 UserControl 实例> : .Move l,t,w,h` ——
     // .ctl 类自己没有 Move ⇒ 它是**容器 Extender** 方法。此处直接拼成一次完整调用
     // (四个位置参数自己发, 不走 callee/pendingChainObj 协议 —— 那条路会把首参
@@ -255,15 +307,22 @@
             std::string mcLower131 = mcId131.name;
             std::transform(mcLower131.begin(), mcLower131.end(), mcLower131.begin(), ::tolower);
             auto itCtrl131 = knownFormControls_.find(mcLower131);
+            // 账 #305 第399刀 (方案A, 索引读面): 控件类型形参/变量的 `.List(i)`/`.ItemData(i)`/`.Selected(i)`
+            // —— 不在 knownFormControls_, 但 ctrlVarTypeOf 认它 → 用裸变量 (形参就是 HWND) 当 hwnd。
+            // 仅读语境 (LHS 写交写面, 否则 getter 赋值 → C2106)。
+            FrmControlType cvT131 = (itCtrl131 != knownFormControls_.end())
+                ? itCtrl131->second : ctrlVarTypeOf(mcLower131);
+            const bool cvVar131 = !suppressVirtDispatch_ && (itCtrl131 == knownFormControls_.end())
+                && cvT131 != FrmControlType::Unknown;
             // C29-1b: 文件系统三控件的原生窗口就是 LISTBOX / COMBOBOX, 可索引属性
             // 与 ListBox 完全同一批 RTL 读函数, 所以拦截面必须一起放宽 —— 否则
             // dirList.List(0) 落到成员读函数那条单参路径, 发成 vb6_GetListItem(hwnd)(0)。
-            if (itCtrl131 != knownFormControls_.end()
-                && (itCtrl131->second == FrmControlType::ListBox
-                    || itCtrl131->second == FrmControlType::ComboBox
-                    || itCtrl131->second == FrmControlType::DirListBox
-                    || itCtrl131->second == FrmControlType::FileListBox
-                    || itCtrl131->second == FrmControlType::DriveListBox)) {
+            if ((itCtrl131 != knownFormControls_.end() || cvVar131)
+                && (cvT131 == FrmControlType::ListBox
+                    || cvT131 == FrmControlType::ComboBox
+                    || cvT131 == FrmControlType::DirListBox
+                    || cvT131 == FrmControlType::FileListBox
+                    || cvT131 == FrmControlType::DriveListBox)) {
                 std::string prop131 = maC131.memberName;
                 std::transform(prop131.begin(), prop131.end(), prop131.begin(), ::tolower);
                 const char* fn131 = nullptr;
@@ -271,10 +330,16 @@
                 else if (prop131 == "selected") fn131 = "vb6_GetSelected";
                 else if (prop131 == "itemdata") fn131 = "vb6_GetItemData";
                 if (fn131) {
-                    std::string orig131 = knownFormControlOriginalNames_.count(mcLower131)
-                        ? knownFormControlOriginalNames_[mcLower131] : mcId131.name;
+                    std::string hwnd131;
+                    if (cvVar131) {
+                        hwnd131 = "(void*)" + mcId131.name;   // 形参原大小写裸名 (就是 HWND)
+                    } else {
+                        std::string orig131 = knownFormControlOriginalNames_.count(mcLower131)
+                            ? knownFormControlOriginalNames_[mcLower131] : mcId131.name;
+                        hwnd131 = "(void*)vb6_hwnd_" + cIdent(orig131);
+                    }
                     std::string idx131 = ctrlIndexIntArg(*node.positional[0]);
-                    lastExpr_ = std::string(fn131) + "((void*)vb6_hwnd_" + cIdent(orig131)
+                    lastExpr_ = std::string(fn131) + "(" + hwnd131
                               + ", " + idx131 + ")  /* indexed ctrl prop */";
                     return;
                 }
@@ -451,12 +516,23 @@
 
     // P13.3: ListBox/ComboBox methods (AddItem/RemoveItem/Clear/List) via isComMarker_ flag
     if (isComMarker_) {
-        auto itCtrl = knownFormControls_.find(comObjExpr_);
-        if (itCtrl != knownFormControls_.end() &&
-            (itCtrl->second == FrmControlType::ListBox || itCtrl->second == FrmControlType::ComboBox)) {
+        std::string comKey399 = Symbol::toLower(comObjExpr_);
+        auto itCtrl = knownFormControls_.find(comKey399);
+        FrmControlType mT399 = (itCtrl != knownFormControls_.end())
+            ? itCtrl->second : ctrlVarTypeOf(comKey399);
+        const bool varM399 = (itCtrl == knownFormControls_.end())
+            && (mT399 == FrmControlType::ListBox || mT399 == FrmControlType::ComboBox);
+        if ((itCtrl != knownFormControls_.end() || varM399) &&
+            (mT399 == FrmControlType::ListBox || mT399 == FrmControlType::ComboBox)) {
             isComMarker_ = false;
             std::string method = std::move(comMemberName_);
-            std::string ctrlName = cIdent(knownFormControlOriginalNames_.count(comObjExpr_) ? knownFormControlOriginalNames_[comObjExpr_] : comObjExpr_);
+            std::string hwArg399;   // 设计期控件 = "(void*)vb6_hwnd_X"; 控件变量 = "(void*)裸名"
+            if (varM399) {
+                hwArg399 = "(void*)" + comObjExpr_;
+            } else {
+                std::string ctrlName = cIdent(knownFormControlOriginalNames_.count(comKey399) ? knownFormControlOriginalNames_[comKey399] : comObjExpr_);
+                hwArg399 = "(void*)vb6_hwnd_" + ctrlName;
+            }
             comObjExpr_.clear();
             comMemberName_.clear();
             if (method == "additem") {
@@ -495,7 +571,7 @@
                 }
                 std::string itemBs = itemArg;
                 if (!node.positional.empty()) itemBs = wrapToBSTR(itemArg, *node.positional[0]);
-                c_.emitLine("vb6_AddItemAt((void*)vb6_hwnd_" + ctrlName + ", "
+                c_.emitLine("vb6_AddItemAt(" + hwArg399 + ", "
                           + itemBs + ", " + idxArg + ");  /* ListBox.AddItem */");
                 lastExpr_ = "0";
                 return;
@@ -504,14 +580,14 @@
                 if (!node.positional.empty()) {
                     idxArg = ctrlIndexIntArg(*node.positional[0]);
                 }
-                c_.emitLine("vb6_RemoveItem((void*)vb6_hwnd_" + ctrlName + ", " + idxArg + ");  /* ListBox.RemoveItem */");
+                c_.emitLine("vb6_RemoveItem(" + hwArg399 + ", " + idxArg + ");  /* ListBox.RemoveItem */");
                 lastExpr_ = "0";
                 return;
             } else if (method == "clear") {
                 // 账 #278 §B72: 名字交回零实参那张表（上面的类型判据与表里 clear 那一行是同一件事，
                 // 所以这里必然有答；注释原样留着，产物逐字节不变）。
-                std::string fnClr = controlZeroArgMethod(itCtrl->second, "clear");
-                c_.emitLine(fnClr + "((void*)vb6_hwnd_" + ctrlName + ");  /* ListBox.Clear */");
+                std::string fnClr = controlZeroArgMethod(mT399, "clear");
+                c_.emitLine(fnClr + "(" + hwArg399 + ");  /* ListBox.Clear */");
                 lastExpr_ = "0";
                 return;
             } else if (method == "list") {
@@ -520,7 +596,7 @@
                 if (!node.positional.empty()) {
                     idxArg = ctrlIndexIntArg(*node.positional[0]);
                 }
-                lastExpr_ = "vb6_GetListItem((void*)vb6_hwnd_" + ctrlName + ", " + idxArg + ")";
+                lastExpr_ = "vb6_GetListItem(" + hwArg399 + ", " + idxArg + ")";
                 return;
             }
         }

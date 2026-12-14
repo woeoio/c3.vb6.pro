@@ -295,12 +295,22 @@
                 auto& ipId = static_cast<IdentifierExpr&>(*ipMa.object);
                 const std::string ipLower = Symbol::toLower(ipId.name);
                 auto itIp = knownFormControls_.find(ipLower);
-                if (itIp != knownFormControls_.end()) {
-                    std::string writeFnIp = getControlPropWriteFn(itIp->second, ipMa.memberName);
+                // 账 #305 第399刀 (方案A, 索引写面): 控件类型形参/变量的 `.ItemData(i)=`/`.Selected(i)=`/
+                // `.List(i)=` —— 不接则落泛型 vb6_ComSetPropArg(裸 HWND,…) → OLEAUT32 把 HWND 当 IDispatch
+                // → AV (demo Sort 的 lBx.ItemData(NewIndex)= 崩溃点)。认 ctrlVarTypeOf → 具体 setter, 操作数裸名。
+                FrmControlType ipT = (itIp != knownFormControls_.end()) ? itIp->second : ctrlVarTypeOf(ipLower);
+                const bool ipIsVar = (itIp == knownFormControls_.end()) && ipT != FrmControlType::Unknown;
+                if (itIp != knownFormControls_.end() || ipIsVar) {
+                    std::string writeFnIp = getControlPropWriteFn(ipT, ipMa.memberName);
                     if (!writeFnIp.empty()) {
-                        const std::string origIp = knownFormControlOriginalNames_.count(ipLower)
-                            ? knownFormControlOriginalNames_[ipLower] : ipId.name;
-                        std::string callIp = writeFnIp + "((void*)vb6_hwnd_" + cIdent(origIp);
+                        std::string callIp;
+                        if (ipIsVar) {
+                            callIp = writeFnIp + "((void*)" + ipId.name;   // 形参/局部原大小写裸名 (就是 HWND)
+                        } else {
+                            const std::string origIp = knownFormControlOriginalNames_.count(ipLower)
+                                ? knownFormControlOriginalNames_[ipLower] : ipId.name;
+                            callIp = writeFnIp + "((void*)vb6_hwnd_" + cIdent(origIp);
+                        }
                         for (auto& aIp : ipP.positional) {
                             callIp += ", " + ctrlIndexIntArg(*aIp);
                         }

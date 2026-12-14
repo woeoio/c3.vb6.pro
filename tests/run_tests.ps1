@@ -1621,6 +1621,20 @@ function Test-GraphicalButtonAuthority {
     }
 }
 
+function Test-CtrlParamMemberAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] ctrlparam_member_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_ctrlparam_member_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-InputBoxDialogAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] inputbox_dialog_authority ... "
@@ -8471,6 +8485,14 @@ Test-Vbp 'b805_combo_checkbox_items' "$Tests\b805_combo_checkbox_items\B805.vbp"
 # A/B: CBS_DROPDOWNLIST -> B806-TXT= (empty) B806-EDIT=0 ; CBS_DROPDOWN -> TXT=prompt EDIT=1.
 $b806Needles = @("B806-TXT=---PROMPT806---","B806-EDIT=1","B806-DONE")
 Test-Vbp 'b806_combo_dropdown_prompt' "$Tests\b806_combo_dropdown_prompt\B806.vbp" $b806Needles -Arch "x86"
+# b809 (blade 399, ledger 305-399): members of a control passed AS a param/local (`ByVal lb As
+# ListBox` / `As ComboBox`). The declared name gives no concrete type, so member access fell to
+# generic host COM -> native ListBox HWND treated as IDispatch -> #438 / OLEAUT32 AV. Fix routes
+# .ListCount/.List(i)/.ItemData(i) read+write/.NewIndex/.Text, methods .AddItem/.RemoveItem/.Clear,
+# and .hWnd to concrete RTL accessors on the bare variable. A/B: base -> B809-* missing/app error;
+# fixed -> every needle below present.
+$b809Needles = @("B809-LC=2","B809-L1=[Banana]","B809-AC=3","B809-RM=2,Banana","B809-CC=0","B809-HWND-OK","B809-CBCOUNT=3","B809-CB0=[One]","B809-CBID=55","B809-DONE")
+Test-Vbp 'b809_ctrlparam_members' "$Tests\b809_ctrlparam_members\B809.vbp" $b809Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
 # contained UCs); a plain .cls reads the inner UC's ContainedControls through the UC class
@@ -18609,6 +18631,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-FrameLabelColorAuthority }
     if (Enter-StaticShard) { Test-GraphicalButtonAuthority }
     if (Enter-StaticShard) { Test-InputBoxDialogAuthority }
+    if (Enter-StaticShard) { Test-CtrlParamMemberAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }

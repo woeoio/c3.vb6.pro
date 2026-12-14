@@ -114,6 +114,9 @@ void CCodeGen::visit(SubDecl& node) {
     // 第357刀: 同 cgen_decl_prop/func —— knownClassVars_ 全程不清空, 上一过程的类形参会
     // 跨过程泄漏, 让同名裸变量被误当工程类实例并展开其默认成员 (见 emitObjectBareVariant285)。
     for (const std::string& cf357 : procClassFormals_) knownClassVars_.erase(cf357);
+    // 账 #305 第399刀: 擦掉上一过程登记的控件类型形参档 (按过程重开, 同 procClassFormals_)。
+    for (const std::string& cvf399 : ctrlVarFormals_) ctrlVarType_.erase(cvf399);
+    ctrlVarFormals_.clear();
     procClassFormals_.clear();  // 账 #305 §B218 (甲): 与上面那张同一条"按过程重开"
     // 账 #305 #408: 模块级那一档先恢复进来, 下面形参那一档的遮蔽才只吃本过程。
     knownClassVars_.insert(moduleClassVars_.begin(), moduleClassVars_.end());
@@ -225,6 +228,9 @@ void CCodeGen::visit(SubDecl& node) {
             // Fix 161f: `lv As ListView` 形参槽就是 HWND —— 同 cgen_decl_func.cpp。
             if (Symbol::toLower(simpleP.name).find("listview") != std::string::npos)
                 listViewSlotVars_.insert(pLower);
+            // 账 #305 第399刀: `As <标准控件类>` 形参 → 登记 ctrlVarType_ (成员读/索引/方法/写各点认它)。
+            { FrmControlType cvc399 = controlTypeFromName(simpleP.name);
+              if (cvc399 != FrmControlType::Unknown) { ctrlVarType_[pLower] = cvc399; ctrlVarFormals_.insert(pLower); } }
             // 注册BSTR/Double/Long类型参数到类型跟踪集合
             Vb6Type paramType = typeSys_.resolveTypeName(simpleP.name);
             if (paramType == Vb6Type::String) knownBstrVars_.insert(pLower);

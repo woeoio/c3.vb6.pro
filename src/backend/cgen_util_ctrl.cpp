@@ -2734,6 +2734,11 @@ std::string CCodeGen::makeCtrlHwndArg(const std::string& ctrlNameLower, FrmContr
         && !knownFormControls_.count(ctrlNameLower)) {
         return ctrlNameLower;
     }
+    // 账 #305 第399刀: `As <标准控件类>` 的形参/局部 —— C 侧槽变量本身就是调用点传来的控件 HWND,
+    // 不能拼 vb6_hwnd_ 前缀 (会 C2065)。同 ListView 槽那一支。
+    if (!knownFormControls_.count(ctrlNameLower) && ctrlVarType_.count(ctrlNameLower)) {
+        return ctrlNameLower;
+    }
     // P20-39: ImageList 走原生复刻, 槽里是复刻实例指针不是 HWND, 必须用 vb6_com_<Name>
     // (emitControlHandleDecls 也是这么声明的) —— 发 vb6_hwnd_<Name> 就是 C2065。
     if (ctrlType == FrmControlType::ImageList) {
