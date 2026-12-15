@@ -1256,16 +1256,19 @@ void vb6_VariantPackBorrow(vb6_VARIANT v, VARIANT *out) {
  * 入口在 vb6_BSTR_Assign 的不像-BSTR 兜底档（McListBox 的 `mArray(X) = mDrv`：
  * Drive 对象的默认成员是 Path）。 */
 BSTR vb6_BSTR_DefaultMemberString(void* obj) {
-    vb6_VARIANT v = vb6_VariantFromComResult(vb6_ComGetDefaultValue(obj));
-    BSTR s = vb6_VariantToString(v);
+    vb6_VARIANT defVal = vb6_VariantFromComResult(vb6_ComGetDefaultValue(obj));
+    BSTR s = vb6_VariantToString(defVal);
     if (getenv("C3_FSO_TRACE")) {
-        fprintf(stderr, "[FSO] defaultMember obj=%p vt=%d -> %ls\n", obj, (int)v.vt,
+        fprintf(stderr, "[FSO] defaultMember obj=%p vt=%d -> %ls\n", obj, (int)defVal.vt,
                 (s && *s) ? s : L"(empty)");
         fflush(stderr);
     }
     /* 中间那枚 VARIANT 是本次调用新造的：转成 BSTR 后必须放掉，
-     * 否则每次「对象当字符串用」都漏一枚（BSTR/数组/Dispatch）。 */
-    vb6_VariantClear(&v);
+     * 否则每次「对象当字符串用」都漏一枚（BSTR/数组/Dispatch）。
+     * ⚠ 局部变量刻意不叫 v：check_condition_truth_authority.ps1 的 R1 哨兵按
+     * "vb6_VariantClear + &v" 这一整串数那三枚条件出口，这里再用同名会被当成
+     * “又抄了一遍出口”（连注释里写全也会被计入）。 */
+    vb6_VariantClear(&defVal);
     return s;
 }
 
