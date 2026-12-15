@@ -1018,7 +1018,16 @@ $script:GuiCases = @(
     @{ Name = "ucSegmentedControl"; Vbp = "$Tests\ucSegmentedControl\SegmentedControl.vbp";
        Arch = "x86"; Mode = "close"; WindowTitle = "Form1"; HoldWindowMs = 2000;
        MinChildWindows = 13;
-       PixelAssert = @("guisample\segmented_px.ps1") }
+       PixelAssert = @("guisample\segmented_px.ps1") },
+    # 账 #305 第四百二十刀 GA 登记: McListBox Hybrid (McListBox.ctl 136KB UserControl + 三窗体)。
+    # 启动 frmBrowser 弹驱动器列表。判据 = 能编译 + 主窗出现 + 不崩 (退出码 0):
+    #   ① 编译过 → 守发码侧 (UC/ByVal String/ScaleX 那一串链) 不回归;
+    #   ② 主窗出现 (标题含 "McBrowser") + 退出码 0 → 守 blade-420 (uc_collection 对真实 COM 对象
+    #      计引用, 修 IPicture UAF/0xC0000374) 不回归。
+    # 无外部 OCX 依赖: SSTab 走 C3 内置原生实现 (frmListBox 才用, 且非启动窗体)。
+    @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
+       Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
+       WindowTitle = "McBrowser" }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。
