@@ -514,9 +514,15 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (!r || !r->ready || !r->desc || !r->desc->msgHook) break;
             {
                 int32_t handled = 0, ret = 0;
+                vb6_UCSaved savedMh;
+                vb6_uc_push(r, &savedMh);
                 r->desc->msgHook(r->me, 0, &handled, &ret, (void*)hwnd, (uint32_t)msg,
                                  (uintptr_t)wParam, (intptr_t)lParam);
-                if (handled) return (LRESULT)ret;
+                vb6_uc_pop(&savedMh);
+                if (handled) {
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return (LRESULT)ret;
+                }
             }
             break;
         }
