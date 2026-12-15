@@ -243,11 +243,50 @@ static void vb6_ComDispViewOut(void* owned) {
    VT_BYREF 那一档的内容指向调用方的存储, 与成功路径 rgvarg 那圈同一个规矩: 不清内容。
    (在册: ComGetPropArg 的**成功**尾巴也从没 free 过结构体, ComSetProp/ComSetPropArg 只 free
     结构体不清内容 —— 那些路今天没有读数, 且要先证调用方不 reuse 那枚数组, 不在这一格动。 */
+/* 账 #305 第四百x刀: 伪对象（字体代理 / 无真 vtable 的包装器）不能交给 OLEAUT32 的
+ * VariantClear —— 它按 `pdispVal->lpVtbl->Release` 释放，而本项目把 Font 建模成
+ * `vb6_ComIface_Font` 结构体（首字段是 BSTR Name）。实测 McListBox:
+ * `PropBag.ReadProperty("Font", Ambient.Font)` 的实参/结果走这里清参时
+ * `call [Name+4]` → EXECUTE(DEP) @0x0061006D。字体自己有一套引用计数，这一格跳过。 */
+static int vb6_ComIsPseudoObject(const VARIANT* v) {
+    extern int32_t vb6_UC_IsFont(const void*);
+    extern int32_t vb6_ComIsDispatchable(const void*);
+    void* p;
+    void** vt;
+    MEMORY_BASIC_INFORMATION mbi;
+    /* A/B 探针：C3_LEGACY_CLEAR=1 回到“伪对象也交给 OLEAUT32 清”的旧档。 */
+    if (getenv("C3_LEGACY_CLEAR")) return 0;
+    if (!v) return 0;
+    if (v->vt == VT_DISPATCH) p = (void*)v->pdispVal;
+    else if (v->vt == VT_UNKNOWN) p = (void*)v->punkVal;
+    else return 0;
+    if (!p) return 1;
+    if (vb6_UC_IsFont(p)) return 1;
+    if (!vb6_ComIsDispatchable(p)) return 1;
+    /* 账 #305 第四百x刀 (续): vtable 必须落在**模块映像**里，且 AddRef 槽可执行。
+     * 实测 McListBox: 一枚伪对象的"vtable"指向模块数据段（模块内 rva 0xA0070），
+     * OLEAUT32 按 vtbl[1] 释放就跳进数据 → 0xC0000096 (PRIVILEGED_INSTRUCTION)。
+     * 真 COM 对象的 vtable 在它自己的模块映像（MEM_IMAGE），堆里现造的假 vtable 不是。 */
+    vt = *(void***)p;
+    if (!vt) return 1;
+    if (VirtualQuery(vt, &mbi, sizeof(mbi)) != sizeof(mbi)) return 1;
+    if (mbi.State != MEM_COMMIT || mbi.Type != MEM_IMAGE) return 1;
+    if (!vt[1]) return 1;
+    if (VirtualQuery(vt[1], &mbi, sizeof(mbi)) != sizeof(mbi)) return 1;
+    if (mbi.State != MEM_COMMIT) return 1;
+    {
+        DWORD prot = mbi.Protect & 0xFF;
+        if (!(prot == PAGE_EXECUTE || prot == PAGE_EXECUTE_READ ||
+              prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY)) return 1;
+    }
+    return 0;
+}
+
 static void vb6_ComDropPackedArgs(VARIANT** a, int32_t argc) {
     if (!a) return;
     for (int32_t i = 0; i < argc; i++) {
         if (!a[i]) continue;
-        if (!(a[i]->vt & VT_BYREF)) VariantClear(a[i]);
+        if (!(a[i]->vt & VT_BYREF) && !vb6_ComIsPseudoObject(a[i])) VariantClear(a[i]);
         free(a[i]);
     }
 }
@@ -258,7 +297,7 @@ static void vb6_ComDropPackedArgs(VARIANT** a, int32_t argc) {
 static void vb6_ComDropPackedOne(void* pv) {
     VARIANT* v = (VARIANT*)pv;
     if (!v) return;
-    if (!(v->vt & VT_BYREF)) VariantClear(v);
+    if (!(v->vt & VT_BYREF) && !vb6_ComIsPseudoObject(v)) VariantClear(v);
     free(v);
 }
 
@@ -859,6 +898,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
             // Fix 160-com-byref: VT_BYREF 出参指向调用方存储, 引用归调用方所有,
             // 这里不能 VariantClear (否则会Release掉方法新写入的对象, 或释放调用方变量)。
             if (dp.rgvarg[i].vt & VT_BYREF) continue;
+            if (vb6_ComIsPseudoObject(&dp.rgvarg[i])) continue;   /* 账 #305 第四百x刀: 字体/伪对象不交给 OLEAUT32 Release */
             VariantClear(&dp.rgvarg[i]);
         }
         free(dp.rgvarg);

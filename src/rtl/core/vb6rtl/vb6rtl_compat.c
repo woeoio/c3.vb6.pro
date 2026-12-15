@@ -733,6 +733,20 @@ typedef struct vb6_VtblStubRec {
     void* owner;
     uintptr_t* stub;
 } vb6_VtblStubRec;
+
+/* VB6 UserControl vtable 第 489 槽（字节偏移 0x7A4）的替身："无消息钩子"。 */
+static intptr_t g_vb6MsgHookRet = -1;   /* -1: 未定；0/1: 实测口径 */
+static intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
+    if (g_vb6MsgHookRet < 0) {
+        const char* e = getenv("C3_HOOK_RET");
+        g_vb6MsgHookRet = e ? (intptr_t)atoi(e) : 0;
+    }
+    if (getenv("C3_GF_TRACE")) {
+        fprintf(stderr, "[HOOK] vtbl+0x7A4 called -> %ld\n", (long)g_vb6MsgHookRet);
+        fflush(stderr);
+    }
+    return g_vb6MsgHookRet;
+}
 static vb6_VtblStubRec* g_vb6VtblStubs = NULL;
 static int g_vb6VtblStubCount = 0;
 static int g_vb6VtblStubCap = 0;
@@ -745,6 +759,16 @@ static uintptr_t* vb6_vtblStubFor(void* owner) {
     s = (uintptr_t*)calloc(0x200, sizeof(uintptr_t));
     if (!s) return NULL;
     s[0] = (uintptr_t)&s[1];
+    /* 账 #305 第四百x刀 (续): cSubclasser 一族（McListBox.ctl PATCH_0A=186）把
+     * `ObjPtr(Me)` 当 COM 对象用：
+     *   B8 <objptr> / 50 / 8B 00 / FF 90 A4 07 00 00  = call dword ptr [vtbl+0x7A4]
+     * 真 VB6 的 UserControl vtable 第 489 槽是窗口消息钩子；我方这张桩表是 calloc
+     * 的，该槽是 0 ⇒ `call 0`（实测 eip=00000000），或被复用的堆内容当指令
+     * （0xC0000096 @0x610070）。这里补一个「不处理」的空钩子（返 0 → thunk 会
+     * 转给原始 WndProc），把这条路径从崩溃变回语义可用。 */
+    s[490] = (uintptr_t)&vb6_uc_msgHookSlotStub;   /* 1 (vtable 基址偏移) + 489 */
+    /* A/B 开关：C3_HOOK_SLOT_OFF=1 回到旧形态（calloc 全 0 → 该槽 = 0）。 */
+    if (getenv("C3_HOOK_SLOT_OFF")) s[490] = 0;
     if (g_vb6VtblStubCount >= g_vb6VtblStubCap) {
         int nc = g_vb6VtblStubCap ? g_vb6VtblStubCap * 2 : 16;
         vb6_VtblStubRec* p = (vb6_VtblStubRec*)realloc(g_vb6VtblStubs, (size_t)nc * sizeof(*g_vb6VtblStubs));

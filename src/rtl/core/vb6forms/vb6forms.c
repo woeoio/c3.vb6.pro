@@ -1211,6 +1211,11 @@ int vb6_MessageLoop(void) {
                     }
                     continue;   /* 落点继续在位 (下一轮重新 setjmp) */
                 }
+                if (GetEnvironmentVariableA("C3_MSG_TRACE", NULL, 0) > 0) {
+                    fprintf(stderr, "[C3_MSG] hwnd=%p msg=0x%04X\n",
+                            (void*)msg.hwnd, (unsigned)msg.message);
+                    fflush(stderr);
+                }
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
                 if (!oleFired44) {

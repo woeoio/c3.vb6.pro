@@ -1252,6 +1252,20 @@ void vb6_VariantPackBorrow(vb6_VARIANT v, VARIANT *out) {
 
 /* P24-04: Pack vb6_VARIANT (by value) into Windows VARIANT for COM call args */
 /* Used when Variant-typed variable member access result is passed as COM arg */
+/* 账 #305 第四百x刀: 「对象当字符串用」—— VB6 取默认成员再转串。
+ * 入口在 vb6_BSTR_Assign 的不像-BSTR 兜底档（McListBox 的 `mArray(X) = mDrv`：
+ * Drive 对象的默认成员是 Path）。 */
+BSTR vb6_BSTR_DefaultMemberString(void* obj) {
+    vb6_VARIANT v = vb6_VariantFromComResult(vb6_ComGetDefaultValue(obj));
+    BSTR s = vb6_VariantToString(v);
+    if (getenv("C3_FSO_TRACE")) {
+        fprintf(stderr, "[FSO] defaultMember obj=%p vt=%d -> %ls\n", obj, (int)v.vt,
+                (s && *s) ? s : L"(empty)");
+        fflush(stderr);
+    }
+    return s;
+}
+
 void* vb6_ComPackVariant(vb6_VARIANT v) {
     /* Fix 150: 必须用 malloc —— 所有消费方 (vb6_ComSetProp/ComSetPropArg/ComCall)
        都用 free() 释放打包 VARIANT。此前用 CoTaskMemAlloc 而 free() 释放,

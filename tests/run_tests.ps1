@@ -8599,6 +8599,15 @@ Test-Vbp 'b408_uc_ambient_canvas_x86' "$Tests\b408_uc_ambient_canvas\b408.vbp" $
 # A/B: 旧 RTL -> B810-TOKEN=0 (GET 恒 4242); 新 RTL -> TOKEN/GET 均 4242。
 $b810Needles = @("B810-TOKEN=4242","B810-GET=4242","B810-DONE")
 Test-Vbp 'b810_uc_objptr_roundtrip' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles
+
+# b812 (账 #305 第四百x刀 续): cSubclasser 一族把 `ObjPtr(Me)` 当 COM 对象，取 vtable 第 489 槽
+# （字节偏移 0x7A4）当消息钩子调: `B8 <objptr> / 50 / 8B 00 / FF 90 A4 07 00 00`。
+# UC 桩表原是 calloc 全 0 ⇒ 该槽 = 0 ⇒ `call 0`（McListBox 实测 eip=00000000，或执行堆内容
+# 0xC0000096 @0x610070）。修法: vb6_vtblStubFor 给该槽装"无钩子"替身。
+# A/B: C3_HOOK_SLOT_OFF=1（旧形态）-> B812-SLOT=0 / B812-OK=0；新 RTL -> 非 0 且 OK=1。
+$b812Needles = @("B812-OK=1","B812-DONE")
+Test-Vbp 'b812_uc_objptr_vtbl_slot' "$Tests\b812_uc_objptr_vtbl_slot\b812.vbp" $b812Needles
+Test-Vbp 'b812_uc_objptr_vtbl_slot_x86' "$Tests\b812_uc_objptr_vtbl_slot\b812.vbp" $b812Needles -Arch "x86"
 Test-Vbp 'b810_uc_objptr_roundtrip_x86' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two

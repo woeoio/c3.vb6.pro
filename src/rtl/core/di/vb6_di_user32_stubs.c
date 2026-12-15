@@ -127,7 +127,15 @@ intptr_t __stdcall vb6_di_GetWindowRect(intptr_t Hwnd, void* lpRect) {
 
 /* SetWindowLongA */
 intptr_t __stdcall vb6_di_SetWindowLongA(intptr_t Hwnd, intptr_t nIndex, intptr_t dwNewLong) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);
+    /* 探针 C3_GF_TRACE=1：McListBox 把 GlobalAlloc 拿到的块当机器码 WndProc
+     * 装进窗口（先安装、后写码）。这里把“装了哪一枚”与崩溃地址对上。 */
+    if (getenv("C3_GF_TRACE")) {
+        fprintf(stderr, "[SWL] hwnd=%p idx=%ld new=%p old=%p\n",
+                (void*)Hwnd, (long)nIndex, (void*)dwNewLong, (void*)r);
+        fflush(stderr);
+    }
+    return r;
 }
 
 /* DrawIconEx */

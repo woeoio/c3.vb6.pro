@@ -1,0 +1,10 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=Mod812; Mod812.bas
+UserControl=SlotC; SlotC.ctl
+Form=SlotHost.frm
+Startup="Sub Main"
+Name="B812Proj"
+ExeName32="b812.exe"
+CompilationType=0
+OptimizationType=0

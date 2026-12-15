@@ -682,6 +682,16 @@ void vb6_VariantValueFree(vb6_VARIANT* v) {
 #ifndef _WIN64
     /* x86 的 DECIMAL 由 pdecVal 指向外部缓冲, 需释放 (原 rev11 住在这里) */
     if (v->vt == vb6_vtDecimal && v->pdecVal) {
+        /* 探针 C3_FREE_GUARD=1: 这格是 x86 专属且直接进堆释放 —— McListBox 的
+         * 残留崩溃是 x86 专属的 RtlFreeHeap 读野块头（指针页对齐|3），先把这格
+         * 的入参打出来，并挡住 HeapValidate 不认的指针。 */
+        if (getenv("C3_FREE_GUARD")) {
+            void* pd = (void*)v->pdecVal;
+            int ok = HeapValidate(GetProcessHeap(), 0, pd);
+            fprintf(stderr, "[FREEGUARD-DEC] pdec=%p ok=%d\n", pd, ok);
+            fflush(stderr);
+            if (!ok) { v->pdecVal = NULL; v->vt = vb6_vtEmpty; return; }
+        }
         CoTaskMemFree(v->pdecVal);
         v->pdecVal = NULL;
     }

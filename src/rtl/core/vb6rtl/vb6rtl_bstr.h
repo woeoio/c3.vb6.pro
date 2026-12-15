@@ -120,6 +120,17 @@ static inline BSTR vb6_BSTR_FromBSTR(BSTR bstr) {
 static inline void vb6_BSTR_Free(BSTR bstr) {
     if (bstr) {
 #ifdef _WIN32
+        /* 探针 C3_FREE_GUARD=1：交进 SysFreeString 之前先问堆这块是不是真块。
+         * McListBox 的残留崩溃是 KERNEL32 RtlFreeHeap 读块头 AV（指针低位带 3），
+         * 要分清「真块被二次释放」还是「根本不是 SysAllocString 的指针」。 */
+        if (getenv("C3_FREE_GUARD")) {
+            void* base = (void*)((char*)bstr - 4);
+            if (!HeapValidate(GetProcessHeap(), 0, base)) {
+                fprintf(stderr, "[FREEGUARD] bad BSTR %p base=%p\n", (void*)bstr, base);
+                fflush(stderr);
+                return;
+            }
+        }
         SysFreeString(bstr);
 #else
         uint32_t* p = ((uint32_t*)bstr) - 1;
@@ -270,6 +281,31 @@ static inline void vb6_FixedStrAssignFree(char* buf, int32_t cap, BSTR value) {
     vb6_BSTR_Free(value);
 }
 
+/* 账 #305 第四百x刀: 「对象被当 BSTR 直接赋」的兜底 —— 实测 McListBox
+ * `mArray(X) = mDrv`（mArray() As String / mDrv As Object）发成裸
+ * `vb6_BSTR_Assign(&slot, mDrv)`，把 IDispatch* 当 BSTR 交给 memcpy：
+ * 读 src-4 的"长度"字段就是野地址（READ 0x0398CFA4）。
+ * 判据：BSTR 头（src-4 的字节长）必须"偶、<=64MB、首尾都可读"；
+ * 不像 BSTR 的指针按 VB6 语义走「默认成员 → 串」（Drive 的默认成员是 Path）。 */
+static inline int vb6_BSTR_IsPlausible(const wchar_t* s) {
+    MEMORY_BASIC_INFORMATION mbi;
+    uint32_t bytes;
+    if (!s) return 1;
+    if (VirtualQuery((const char*)s - 4, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != MEM_COMMIT) return 0;
+    if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    bytes = *(const uint32_t*)((const char*)s - 4);
+    if ((bytes & 1u) != 0u) return 0;
+    if (bytes > 0x04000000u) return 0;
+    if (bytes >= 2) {
+        if (VirtualQuery((const char*)s + bytes - 2, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+        if (mbi.State != MEM_COMMIT) return 0;
+        if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    }
+    return 1;
+}
+BSTR vb6_BSTR_DefaultMemberString(void* obj);
+
 // BSTR赋值 (释放旧值, 复制新值, 防止悬垂指针和双重释放)
 // §11.224 (第二百四十二刀): **NULL 要保真**. 真机 .temp/k232p/P348:
 //   `s = vbNullString` ⇒ StrPtr(s)=0 (N1/N3), 而 `s = ""` ⇒ 非 0 (N2);
@@ -278,6 +314,12 @@ static inline void vb6_FixedStrAssignFree(char* buf, int32_t cap, BSTR value) {
 // 改前这一句把 NULL 洗成 vb6_BSTR_Empty() ⇒ 所有 NULL 源头在第一次赋值就丢干净。
 static inline void vb6_BSTR_Assign(BSTR* target, BSTR source) {
     if (target) {
+        if (source && !vb6_BSTR_IsPlausible(source)) {
+            BSTR conv = vb6_BSTR_DefaultMemberString((void*)source);
+            vb6_BSTR_Assign(target, conv);   /* conv 已是合法 BSTR：走原路 */
+            vb6_BSTR_Free(conv);
+            return;
+        }
         BSTR copy = source ? vb6_BSTR_FromBSTR(source) : NULL;
         vb6_BSTR_Free(*target);
         *target = copy;

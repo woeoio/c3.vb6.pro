@@ -1536,6 +1536,7 @@ static int fso_collectPaths(vb6_FsoObj* coll, wchar_t*** pPaths) {
             root[0] = c;
             if (GetDriveTypeW(root) != DRIVE_NO_ROOT_DIR) arr[n++] = _wcsdup(root);
         }
+        if (getenv("C3_FSO_TRACE")) fprintf(stderr, "[FSO] Drives count=%d\n", n);
         *pPaths = arr;
         return n;
     }
@@ -1842,6 +1843,14 @@ static HRESULT STDMETHODCALLTYPE fso_Invoke(IDispatch* pDisp, DISPID dispIdMembe
          * 后面就按 Item 的口径答（数字实参 = 错误 5，与 VB6 一致）。 */
         if (dispIdMember == DISPID_VALUE) dispIdMember = FD_ITEM;
         return fso_collectionMember(o, dispIdMember, pdp, pVarResult, pexcep);
+    }
+
+    /* 账 #305 第四百x刀: Drive / Folder 的默认成员是 Path，File 是 Name。
+     * `mArray(X) = mDrv` 这类「对象当字符串用」在 VB6 里就是取默认成员；
+     * 内置 FSO 以前对 DISPID_VALUE 不答 ⇒ McListBox 的盘符列表全空。 */
+    if (dispIdMember == DISPID_VALUE) {
+        if (o->kind == FSO_K_DRIVE || o->kind == FSO_K_FOLDER) dispIdMember = FD_PATH;
+        else if (o->kind == FSO_K_FILE) dispIdMember = FD_NAME;
     }
 
     /* C30-11 第六刀：写属性面（真引擎读数 .temp/leftover/oracle_members.vbs）
