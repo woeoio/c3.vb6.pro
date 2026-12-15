@@ -734,9 +734,16 @@ typedef struct vb6_VtblStubRec {
     uintptr_t* stub;
 } vb6_VtblStubRec;
 
-/* VB6 UserControl vtable 第 489 槽（字节偏移 0x7A4）的替身："无消息钩子"。 */
+/* VB6 UserControl vtable 第 489 槽（字节偏移 0x7A4）的替身："无消息钩子"。
+ *
+ * ⚠ 调用口径（实测字节码）：thunk 调该槽前压了 8 个实参
+ *   lea [ebp+14]/[ebp+10]/[ebp+0C]/[ebp+08]/[ebp-04]/[ebp-08] + edx + ObjPtr(Me)，
+ *   返回后紧跟 `C3`(ret) —— **callee 清栈**。
+ *   先前写成 0 参 `ret`，8 个 dword 留在栈上，后续 ret 跳到野地址执行到 int3：
+ *   实测 `0x80000003 @ buffer+0xD0`（McListBox 运行几秒~二十几秒后退出）。 */
 static intptr_t g_vb6MsgHookRet = -1;   /* -1: 未定；0/1: 实测口径 */
-static intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
+
+static void vb6_uc_msgHookTrace(void) {
     if (g_vb6MsgHookRet < 0) {
         const char* e = getenv("C3_HOOK_RET");
         g_vb6MsgHookRet = e ? (intptr_t)atoi(e) : 0;
@@ -745,8 +752,24 @@ static intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
         fprintf(stderr, "[HOOK] vtbl+0x7A4 called -> %ld\n", (long)g_vb6MsgHookRet);
         fflush(stderr);
     }
-    return g_vb6MsgHookRet;
 }
+
+#if defined(_M_IX86)
+static __declspec(naked) intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
+    __asm {
+        pushad
+        call vb6_uc_msgHookTrace
+        popad
+        xor eax, eax            /* 0 = 不处理，交回原始 WndProc */
+        ret 32                  /* 8 个 dword 实参由 callee 清 */
+    }
+}
+#else
+static intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
+    vb6_uc_msgHookTrace();
+    return 0;
+}
+#endif
 static vb6_VtblStubRec* g_vb6VtblStubs = NULL;
 static int g_vb6VtblStubCount = 0;
 static int g_vb6VtblStubCap = 0;
