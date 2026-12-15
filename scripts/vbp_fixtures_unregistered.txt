@@ -1,4 +1,4 @@
-# .vbp 夹具未登记基线 (scripts/check_vbp_fixture_census.ps1 的判据; -Update 重写)
+﻿# .vbp 夹具未登记基线 (scripts/check_vbp_fixture_census.ps1 的判据; -Update 重写)
 # 格式: <相对 tests\ 的路径>   # <理由>
 # 出现在这里 = 承认它**不在** tests\run_tests.ps1 门禁的编译面上。门禁只认两类理由:
 #   (a) 刻意不列  —— 编不过 / 是已知红, 列进去就是把已知的红当基线;
@@ -7,7 +7,7 @@
 # 哪怕它要跑得先在本机注册 COM/OLE —— 那只是"不跑", 不是"不编"。本批因此出册 5 个
 # (c29data / olecon / test_validate / test_com_events_winhttp / diff_smoke, 每个都先实测
 # x64+x86 rc=0 且出 exe)。理由是 (a)/(b) 之外的一概不收。
-# 共 9 个。
+# 共 12 个。
 Charts 2020\ucProgressCircular\Proyecto1.vbp   # 刻意不列: 已知红 (B29③④ 的 25 条 C2198+C2084), 见 run_tests.ps1 里"刻意不列"那段
 vbman_host\vbman_host.vbp                      # 别处已覆盖: tests\run_vbman_test.ps1 (由 .github\workflows\ci_vbman.yml 驱动)
 vbp_project\TestVBP.vbp                        # 别处已覆盖: tests\regress_all.ps1 (真 VB6 与 C3 双编译对照工程)
@@ -20,3 +20,4 @@ photodemon\PhotoDemon.vbp                       # 别处已覆盖: CI 的 PhotoD
 
 ComCtlsDemo\ComCtlsDemo.vbp                 # 刻意不编(build 门禁待修): 重型 35-UC 语料, cl 现报 C2197(vb6_CoolBar_prop_set_FBandPicture 实参过多)/C2172(vb6_ComPackVB6InstanceBorrowed 参数非指针)+ OLEGuids.tlb 未注册致多枚 Implements VB3044 + VB3001 Extender/Count; 已登记 emit-manifest 形状(GA 每次校验发码)作跟踪, 修好那两条 codegen 后升为 run_tests Test-VbpBuild 硬门禁
 CheckBoxComboGeneral\prjCheckBoxCombo.vbp    # 刻意不编(build 门禁待修): 见 ai/probes/checkboxcombo_demos/README.md —— 第375刀已解前端 VB3002(枚举 per-enum 作用域), --arch x86 emit 现 rc=0; 但完整 cl 报 113 后端 codegen 错(C2065 vb6_ctrl_subproc_*/vb6_hwnd_cmbComboCheckBox/vb6_UserControl_Name 未声明, C2224 OLEDropMode/OLEDragMode 非结构, C2440 void*↔VARIANT, C2198 vb6_ChkLong/ComPackVariant 实参过少); 后端逐族修好后升 Test-VbpBuild 硬门禁
+b419_ipicture_cache_uaf\b419.vbp               # 刻意不列(已知运行时红): blade-415 已定位的图标提取 UAF (0xC0000374, raw Declare IPicture 存入内建 Collection 的 Add/Item/Set 引用记账少一份), 修复后登记进 run_tests.ps1; 现仅作回归基线靶, 不接 GA 运行面
