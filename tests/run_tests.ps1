@@ -1027,7 +1027,7 @@ $script:GuiCases = @(
     # 无外部 OCX 依赖: SSTab 走 C3 内置原生实现 (frmListBox 才用, 且非启动窗体)。
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
-       WindowTitle = "McBrowser" }
+       WindowTitle = "McBrowser"; DiagTrace = $true }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。
@@ -1249,6 +1249,11 @@ function Test-GuiVbpCase {
         # 字节按 GBK 解，于是 TS18/TS19 的 "常规/改过" 恒被读成 "甯歌/鏀硅繃"。
         $psi.StandardOutputEncoding = $script:C3ChildOutEnc
         $psi.StandardErrorEncoding = $script:C3ChildOutEnc
+        # 账 #305 第四百二十刀诊断: 用例带 DiagTrace 时注入崩溃 trace + 错误台账 env,
+        # 子进程继承 ⇒ stderr 落 [C3_CRASH] / [C3_ERR_LEDGER], 定位启动期崩溃点 (finally 里清)。
+        if ($Case.ContainsKey("DiagTrace") -and [bool]$Case.DiagTrace) {
+            $env:C3_CRASH_TRACE = '1'; $env:C3_ERR_TRACE = '1'
+        }
         $proc = [System.Diagnostics.Process]::Start($psi)
         $so = $proc.StandardOutput.ReadToEndAsync()
         $se = $proc.StandardError.ReadToEndAsync()
@@ -1492,6 +1497,10 @@ function Test-GuiVbpCase {
         if ($Verbose) { Write-Host ($_.ScriptStackTrace) -ForegroundColor DarkGray }
     } finally {
         if ($dumpDir) { Remove-Item Env:\C3_UC_DUMPDIR -ErrorAction SilentlyContinue }
+        if ($Case.ContainsKey("DiagTrace") -and [bool]$Case.DiagTrace) {
+            Remove-Item Env:\C3_CRASH_TRACE -ErrorAction SilentlyContinue
+            Remove-Item Env:\C3_ERR_TRACE -ErrorAction SilentlyContinue
+        }
         if ($proc -and -not $proc.HasExited) { try { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null } catch { } }
     }
 }
