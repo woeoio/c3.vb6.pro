@@ -107,7 +107,22 @@ intptr_t __stdcall vb6_di_SetRect(void* lpRect, intptr_t X1, intptr_t Y1, intptr
 
 /* SetParent */
 intptr_t __stdcall vb6_di_SetParent(intptr_t hWndChild, intptr_t hWndNewParent) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetParent)(hWndChild, hWndNewParent);
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetParent)(hWndChild, hWndNewParent);
+    /* 账 #305 第四百九刀：离屏绘图面的可见性口径。
+     * McListBox.ctl:2320 把 UC 里的 PictureBox 显式挂到桌面
+     * (`SetParent m_PicComplete.Hwnd, GetDesktopWindow`) 当屏幕外缓冲区，
+     * 往后只 `Move` 到屏外 + `hDC` 直画，从不置 Visible=True。
+     * 真 VB6 里它从未被显示过 ⇒ 桌面干净；我方新建控件带 WS_VISIBLE、几何又用父
+     * 客户区兜底 ⇒ 它成了 0,0 一张 566x334 的可见窗口（标题就是控件名），UC 收尾
+     * 时才消失（用户观感：多一个窗口然后自己关掉）。
+     * 收口：WS_CHILD 子窗一旦被挂到桌面就保持隐藏；应用要显它仍可自己 SW_SHOW。 */
+    if (r && !getenv("C3_NOHIDE_DESKTOP_CHILD")) {
+        HWND child = (HWND)hWndChild;
+        LONG style = GetWindowLongA(child, GWL_STYLE);
+        if ((style & WS_CHILD) && GetParent(child) == GetDesktopWindow())
+            ShowWindow(child, SW_HIDE);
+    }
+    return r;
 }
 
 /* GetDesktopWindow */

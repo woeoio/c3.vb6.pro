@@ -8608,6 +8608,15 @@ Test-Vbp 'b810_uc_objptr_roundtrip' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $
 $b812Needles = @("B812-OK=1","B812-DONE")
 Test-Vbp 'b812_uc_objptr_vtbl_slot' "$Tests\b812_uc_objptr_vtbl_slot\b812.vbp" $b812Needles
 Test-Vbp 'b812_uc_objptr_vtbl_slot_x86' "$Tests\b812_uc_objptr_vtbl_slot\b812.vbp" $b812Needles -Arch "x86"
+
+# b813 (账 #305 第四百九刀): UC 里 `Controls.Add` 造的离屏绘图面（McListBox 的 PicComplete）
+# 被 `SetParent ... GetDesktopWindow` 挂到桌面后必须保持隐藏 —— 真 VB6 桌面上干净，
+# 旧 RTL 因为新建控件带 WS_VISIBLE + 父客户区几何兜底，会在 0,0 多出一张可见窗口，
+# UC 收尾才消失（用户观感: 多一个窗口然后自己关掉）。
+# A/B: C3_NOHIDE_DESKTOP_CHILD=1（旧形态）-> B813-OK=0；新 RTL -> B813-OK=1。
+$b813Needles = @("B813-OK=1","B813-DONE")
+Test-Vbp 'b813_uc_desktop_child_hidden' "$Tests\b813_uc_desktop_child_hidden\b813.vbp" $b813Needles
+Test-Vbp 'b813_uc_desktop_child_hidden_x86' "$Tests\b813_uc_desktop_child_hidden\b813.vbp" $b813Needles -Arch "x86"
 Test-Vbp 'b810_uc_objptr_roundtrip_x86' "$Tests\b810_uc_objptr_roundtrip\b810.vbp" $b810Needles -Arch "x86"
 # b789 (ComCtlsDemo CoolBar cluster, 账 #305 第373刀): `SomeUC.ContainedControls` must be
 # bound to the RECEIVER, not to vb6_ucCurrent. Uc789Outer hosts Uc789Inner (which holds two
