@@ -1252,7 +1252,7 @@ function Test-GuiVbpCase {
         # 账 #305 第四百二十刀诊断: 用例带 DiagTrace 时注入崩溃 trace + 错误台账 env,
         # 子进程继承 ⇒ stderr 落 [C3_CRASH] / [C3_ERR_LEDGER], 定位启动期崩溃点 (finally 里清)。
         if ($Case.ContainsKey("DiagTrace") -and [bool]$Case.DiagTrace) {
-            $env:C3_CRASH_TRACE = '1'; $env:C3_ERR_TRACE = '1'
+            $env:C3_CRASH_TRACE = '1'; $env:C3_ERR_TRACE = '1'; $env:C3_OBJPTR_TRACE = '1'
         }
         $proc = [System.Diagnostics.Process]::Start($psi)
         $so = $proc.StandardOutput.ReadToEndAsync()
@@ -1500,6 +1500,7 @@ function Test-GuiVbpCase {
         if ($Case.ContainsKey("DiagTrace") -and [bool]$Case.DiagTrace) {
             Remove-Item Env:\C3_CRASH_TRACE -ErrorAction SilentlyContinue
             Remove-Item Env:\C3_ERR_TRACE -ErrorAction SilentlyContinue
+            Remove-Item Env:\C3_OBJPTR_TRACE -ErrorAction SilentlyContinue
         }
         if ($proc -and -not $proc.HasExited) { try { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null } catch { } }
     }
