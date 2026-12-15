@@ -8,6 +8,26 @@
         auto& objIdent2 = static_cast<IdentifierExpr&>(*node.object);
         std::string objLower2 = objIdent2.name;
         std::transform(objLower2.begin(), objLower2.end(), objLower2.begin(), ::tolower);
+        // 账 #305 第四百八刀 (簇D2-Controls.Add): 窗体代码里**裸写** `Controls.Add(ProgID, Name)`
+        // (frmListBox.cmdNew_Click) —— 接收者 `Controls` 不是变量/模块/宿主伪对象, 会一路落到下面
+        // 第 185 行的"模块名限定符"兜底, 拼成 `vb6_Controls_Add` (无 RTL 定义) → x86 LNK2019。
+        // 而 `ident_builtin.inc:292` 早已把**裸读** `Controls` 认成窗体的 Controls 集合
+        // (vb6_ComGetObjectProp(vb6_hwnd_<Form>, L"Controls")), 集合的 `.Add` 再由
+        // cgen_expr_call_com_bind.inc:718 (Fix 057) 折成 vb6_Form_ControlsAdd。此处只是当
+        // `Controls` 作为**成员访问的接收者**出现时, 走同一座码头 —— 交回 COM 标记, 让下游
+        // com_bind 用既有的 vb6_Form_ControlsAdd 出口, 而不是发一个不存在的自由函数名。
+        // 判据与 292 逐字对齐 (Form 模块、非设计器、非同名局部变量), 故与裸读同一语义, 无新面。
+        if (isFormModule_ && !isDesignerModule_ && objLower2 == "controls"
+            && !knownLocalVars_.count(objLower2)
+            && !knownFormControls_.count(objLower2)) {
+            comObjExpr_ = "vb6_ComGetObjectProp(vb6_hwnd_" + moduleName_ + ", L\"Controls\")";
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            lastExpr_ = comObjExpr_;
+            return;
+        }
         bool isVarName2 = false;
         auto* objSym2 = symTab_.lookup(objIdent2.name);
         if (!objSym2) objSym2 = symTab_.lookupModule(objIdent2.name);

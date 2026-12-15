@@ -903,7 +903,7 @@
         const uint32_t cvRecvDraw = looksLikePrinter ? CR_CANVAS_PRINTER : CR_CANVAS_FORM;
         const std::string cvDrawFn = canvasDrawEntry(mDraw, cvRecvDraw);
         bool isPrinterDraw = !cvDrawFn.empty();
-        if (isPrinterDraw && (isFormModule_ || looksLikePrinter)) {
+        if (isPrinterDraw && (isFormModule_ || isDesignerModule_ || looksLikePrinter)) {
             isComMarker_ = false;
             isEarlyBoundCom_ = false;
             earlyBoundSym_ = nullptr;

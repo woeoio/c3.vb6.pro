@@ -65,7 +65,7 @@
         // (ucSegmentedControl11_ItemClick 的 Solid/Transparent 整段被截断)。
         // VB6 这里是明确的内建方法, 直接发 RTL 入口 (argv 与宿主 call 臂同形:
         // vb6_VARIANT* 顺序参数)。
-        if (comObjExpr_.find("vb6_hwnd_") == 0
+        if ((comObjExpr_.find("vb6_hwnd_") == 0 || comObjExpr_ == "vb6_UserControl_hWnd")
             && Symbol::toLower(comMemberName_) == "paintpicture"
             && !node.positional.empty()) {
             // 先把接收者摘下来、把 marker 消费掉, 再求值实参 —— 否则递归访问

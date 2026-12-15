@@ -8574,6 +8574,23 @@ Test-Vbp 'b406_nested_imagelist_uc_slot_x86' "$Tests\b406_nested_imagelist_uc_sl
 $b407Needles = @("B407-DRIVE=-1","B407-LINK=-1","B407-OK","B407-DONE")
 Test-Vbp 'b407_declare_di_stub_link_x64' "$Tests\b407_declare_di_stub_link\b407.vbp" $b407Needles -Arch "x64"
 Test-Vbp 'b407_declare_di_stub_link_x86' "$Tests\b407_declare_di_stub_link\b407.vbp" $b407Needles -Arch "x86"
+# b408 (账 #305 第四百八刀): 簇D2 —— UserControl 自身代码里的裸画布动词 + 窗体裸 Controls.Add。
+# 修前三个链接符号: _Line / _PaintPicture (UC 裸写 Line/PaintPicture, isDesignerModule_ 被 withm 绘图
+# 闸 `isFormModule_||looksLikePrinter` 挡在外 → 落 ident_symbol 末尾裸标识符兜底发成 C 里没的 Line()/
+# PaintPicture()); _vb6_Controls_Add (窗体裸 Controls.Add, 接收者 Controls 不是变量/模块/宿主伪对象 →
+# 落 member_m22_module 第 185 行"模块名限定符"兜底拼 vb6_Controls_Add)。三者均 LNK2019, 与簇D1(缺桩)
+# 不同, 是**发码路由**问题。修(复用既有、已测出口, 不另立形状): (1) ident_symbol 顶部为设计器模块的裸
+# 画布动词(line/pset/circle/point/cls/paintpicture, 非局部/非同名控件)补 COM 标记, 接收者
+# vb6_UserControl_hWnd(UC 自窗全局, McListBox.c:667 现成); (2) withm 绘图闸加 isDesignerModule_ →
+# vb6_Form_Line 12 参展开; (3) com_bind 的 PaintPicture 臂接收者判据加 ==vb6_UserControl_hWnd →
+# vb6_FormPaintPictureAt; (4) m22_module 裸 Controls 交回 Controls 集合 COM 标记 → com_bind:718
+# (Fix 057) vb6_Form_ControlsAdd。RTL 侧无改动(这些出口本就存在)。A/B: tests/b408_uc_ambient_canvas,
+# UC UserControl_Initialize 里 Line 两形 + PaintPicture, 模块里 Form.Controls.Add; 修前(stash 源) x86
+# LNK2019 _Line/_PaintPicture 链接 FAIL 无 exe, 修后 x64+x86 link AND run 绿。针 B408-LINE=1/PP=1/
+# CTRL=1/OK/DONE。入主 dev GA。
+$b408Needles = @("B408-LINE=1","B408-PP=1","B408-CTRL=1","B408-OK","B408-DONE")
+Test-Vbp 'b408_uc_ambient_canvas_x64' "$Tests\b408_uc_ambient_canvas\b408.vbp" $b408Needles -Arch "x64"
+Test-Vbp 'b408_uc_ambient_canvas_x86' "$Tests\b408_uc_ambient_canvas\b408.vbp" $b408Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

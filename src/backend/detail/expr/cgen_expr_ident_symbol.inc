@@ -2,6 +2,36 @@
 // 由 src/backend/expr/cgen_expr_ident.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 234~420 行，逐行未改。
 
+    // 账 #305 第四百八刀 (簇D2-Line/PaintPicture): UserControl 自身代码里的**裸画布动词**
+    // (`Line (x1,y1)-(x2,y2)` / `PaintPicture pic, x, y ...` —— McListBox.ctl:2893/3012/3378,
+    // McImageList.ctl:539/557)。VB6 里这等于 `Me.Line` 画在控件自窗上。Form 那一侧由
+    // cgen_expr_member_form_builtin.inc 的 `selfFormObj373 && isFormModule_` 块 (打 COM 标记,
+    // 再由 withm 绘图段折成 vb6_Form_Line / com_bind 折成 vb6_FormPaintPictureAt) 接住; 但 **UC 是
+    // isDesignerModule_**, 那道闸把画布动词挡在外面 → 裸 `Line(...)` 掉到本函数末尾"裸标识符"兜底,
+    // 发成 C 里不存在的 `Line(args)` → LNK2019 (_Line/_PaintPicture)。
+    // 这里给**设计器模块的裸画布动词**补同一枚标记, 接收者 = `vb6_UserControl_hWnd`
+    // (UC 自身窗口 HWND, 该模块的 .c 里已是现成全局, 见 McListBox.c:667/1112/1558), 交给
+    // 下面 (1) withm 绘图段 (line/pset/circle/point/cls) 与 (2) com_bind 的 PaintPicture 臂
+    // 用**既有、已测**的 12 参 / argc-argv 展开去发, 不另立一份形状。
+    // 只认画布动词, 且排除局部变量与工程内同名过程/属性 (那是用户的, 不能劫持)。
+    if (isDesignerModule_ && asCallCallee_ && !foundSym
+        && !knownLocalVars_.count(lower) && !knownFormControls_.count(lower)) {
+        const bool ucCanvasVerb258 =
+            lower == "line" || lower == "pset" || lower == "circle"
+            || lower == "point" || lower == "paintpicture";
+        // 注: cls 不在此列 —— UC 的裸 Cls 由 host-pseudo 路径接走 (ident_builtin:327
+        // hostPseudoMethodRtlName → vb6_UserControl_Cls())，无需 COM 标记。
+        if (ucCanvasVerb258) {
+            comObjExpr_ = "vb6_UserControl_hWnd";
+            comMemberName_ = node.name;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            lastExpr_ = comObjExpr_;
+            return;
+        }
+    }
+
     // Fix 056: Form 内置属性隐式访问 (WindowState/ScaleWidth/ScaleHeight)
     // VB6: 在 Form 模块内, 裸属性名等同于 Me.属性名
     if (isFormModule_ && !knownFormName_.empty()) {
