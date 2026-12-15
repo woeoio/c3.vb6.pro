@@ -274,6 +274,7 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_App_Title",
         "vb6_BSTR_Concat",
         "vb6_BSTR_ConcatFree",
+        "vb6_BSTR_DefaultMemberString",
         "vb6_BSTR_Empty",
         "vb6_BSTR_FixedSTR",
         "vb6_BSTR_FromANSIBuf",

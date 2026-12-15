@@ -1263,6 +1263,9 @@ BSTR vb6_BSTR_DefaultMemberString(void* obj) {
                 (s && *s) ? s : L"(empty)");
         fflush(stderr);
     }
+    /* 中间那枚 VARIANT 是本次调用新造的：转成 BSTR 后必须放掉，
+     * 否则每次「对象当字符串用」都漏一枚（BSTR/数组/Dispatch）。 */
+    vb6_VariantClear(&v);
     return s;
 }
 

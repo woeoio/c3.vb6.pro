@@ -259,15 +259,20 @@ static void vb6_BagPut(Vb6PropBag* bag, const wchar_t* name, const VARIANT* v) {
     VariantInit(&it->val);
     {
         /* 账 #305 第四百x刀: "Font" 项只接受字体模型 —— 设计期那条路会递进来一枚
-         * 伪对象（堆上的假 vtable，vb6_UC_IsFont=0），后续 ReadProperty 交出去后
-         * 任何按 COM 对象 AddRef/Release 的地方都会跳伪 vtable（McListBox 实测
-         * DEP @0x0061006D）。这里在入口统一换成 vb6_uc_fontOf 认得的那一族。 */
+         * **伪对象**（堆上的假 vtable，vb6_UC_IsFont=0 且 vb6_ComIsDispatchable=0），
+         * 后续 ReadProperty 交出去后任何按 COM 对象 AddRef/Release 的地方都会跳伪
+         * vtable（McListBox 实测 DEP @0x0061006D）。
+         * ⚠ 只对**伪对象**兜底：真字体（我方 NewFont 或 oleaut32 的 StdFont）必须原样
+         * 留着 —— 一律换成空白默认字体，会把设计期 face/size 全丢掉（uctreeview_px
+         * 实测：'Segoe UI' → 'MS Sans Serif'、字体高 -11 vs -13、内容空白）。 */
         extern int32_t vb6_UC_IsFont(const void*);
+        extern int32_t vb6_ComIsDispatchable(const void*);
         extern void* vb6_UC_NewFont(void);
         VARIANT fv;
         const VARIANT* src = v;
         if (name && _wcsicmp(name, L"Font") == 0 && v && v->vt == VT_DISPATCH
-                && v->pdispVal && !vb6_UC_IsFont((void*)v->pdispVal)) {
+                && v->pdispVal && !vb6_UC_IsFont((void*)v->pdispVal)
+                && !vb6_ComIsDispatchable((void*)v->pdispVal)) {
             void* fnt = vb6_UC_NewFont();
             if (fnt) { VariantInit(&fv); fv.vt = VT_DISPATCH; fv.pdispVal = (IDispatch*)fnt; src = &fv; }
         }
@@ -740,22 +745,19 @@ static int vb6_bag_deserialize(Vb6PropBag* bag, const uint8_t* data, uint32_t n)
             break; }
         case 9: {   /* VT_DISPATCH —— 图片流 (见 vb6_bag_make_picture) */
             /* 账 #305 第四百x刀: 设计期的 `Font` 也是 VT_DISPATCH（StdFont 流），但它**不是**
-             * 图片：旧路一律交给 vb6_bag_make_picture 造一枚伪图片对象 —— 既不在
+             * 图片。旧路一律交给 vb6_bag_make_picture 造一枚伪图片对象 —— 既不在
              * vb6_uc_fontOf 的字体表里（IsFont=0），又带着一枚堆上的假 vtable，
              * 于是 `Set m_Font = PropBag.ReadProperty("Font", Ambient.Font)` 之后的
-             * AddRef/Release 把它当 COM 对象跳 → 实测 McListBox DEP @0x0061006D。
-             * C3 的字体模型是 vb6_ComIface_Font，所以这里直接交 vb6_UC_NewFont()，
-             * 让它进字体表：下游 vb6com_invoke.c 的字体分支、FontAddRef/Release 全部认得。 */
+             * AddRef/Release 会把它当 COM 对象跳（实测 McListBox DEP @0x0061006D）。
+             *
+             * 但也不能换成**空白**默认字体：StdFont 流里带着设计期 face/size，一律
+             * 换掉就全丢了（uctreeview_px 实测 'Segoe UI' -> 'MS Sans Serif'、
+             * 字高 -11 vs -13、内容空白）。
+             * 这里采取与设计期同效的口径：**不存这一项** ⇒ ReadProperty 落到调用方
+             * 传进来的 vDefault（就是 Ambient.Font，设计期窗体/容器字体），既不跳伪
+             * vtable，也不丢设计字体。 */
             if (name && _wcsicmp(name, L"Font") == 0) {
-                extern void* vb6_UC_NewFont(void);
-                void* fnt = vb6_UC_NewFont();
-                if (fnt) {
-                    VARIANT v; VariantInit(&v);
-                    v.vt = VT_DISPATCH; v.pdispVal = (IDispatch*)fnt;
-                    vb6_BagPut(bag, name, &v);
-                    VariantClear(&v);
-                    parsed++;
-                }
+                parsed++;
                 break;
             }
             uint32_t vAvail = (lnext > 12u + nbytes) ? (lnext - 12u - nbytes)
