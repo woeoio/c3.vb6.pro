@@ -22,7 +22,12 @@
 
     // 账 #305 第四百四刀: 补齐 ScaleX/ScaleY 的 VB6 可选 from/to 实参。
     // VB6 `object.ScaleX(length, [scaleFrom], [scaleTo])` —— scaleFrom/scaleTo 省略时有默认;
-    // C3 与窗体接收者那条 (cgen_expr_call_com_bind.inc: sa1="1" Twips, sa2="3" Pixels) 同口径。
+    // 第四百二十刀修正: 省略 scaleFrom 时 VB6 的默认是 **HIMETRIC(8)**，不是 twips(1)。
+    // 权威据: MS "Converting Scales" —— "If fromScale is omitted, the scale mode for value
+    // is HIMETRIC"，且原文示例正是 `Form1.ScaleX(MyPic.Picture.Width)`（Picture.Width 是
+    // HIMETRIC）。McListBox.ctl:2198 的 `ScaleX(mPicture.Width)` 因此必须按 HIMETRIC 换算，
+    // 旧档 from=1 把 423(HIMETRIC,=16px) 当 423 缇(=35px) → 图标尺寸算大 → 居中公式把 X 推到
+    // 负值 → DrawIconEx 画到可视区外 → 盘符图标不可见。to 仍按控件常见档 pixels(3)。
     // RTL 侧 vb6_UserControl_ScaleX/Y 是**三参** _Generic 宏; McListBox.ctl 的
     // `picWidth = ScaleX(mPicture.Width)`(:2198/2199) 裸写只给 1 参, 落通用调用点发成
     // `vb6_UserControl_ScaleX(<x>)` → C4003(宏参数太少)+C2059。只在缺省时补, 已显式给的
@@ -34,7 +39,7 @@
             || callee.compare(callee.size() - 6, 6, "ScaleY") == 0)
         && args.size() < 3) {
         std::string s0 = args.size() > 0 ? args[0] : std::string("0");
-        std::string s1 = args.size() > 1 ? args[1] : std::string("1");
+        std::string s1 = args.size() > 1 ? args[1] : std::string("8");
         std::string s2 = args.size() > 2 ? args[2] : std::string("3");
         argList = s0 + ", " + s1 + ", " + s2;
         args.clear();

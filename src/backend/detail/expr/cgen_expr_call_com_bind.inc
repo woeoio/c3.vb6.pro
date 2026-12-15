@@ -402,7 +402,9 @@
                     sc.push_back(lastExpr_);
                 }
                 std::string sa0 = sc.size() > 0 ? sc[0] : std::string("0");
-                std::string sa1 = sc.size() > 1 ? sc[1] : std::string("1");
+                // 第四百二十刀: 省略 fromScale 时 VB6 默认 HIMETRIC(8)，非 twips(1)。
+                // 见 cgen_expr_call_builtin_fixup.inc 同刀注释 (MS "Converting Scales")。
+                std::string sa1 = sc.size() > 1 ? sc[1] : std::string("8");
                 std::string sa2 = sc.size() > 2 ? sc[2] : std::string("3");
                 // 与这一族其他"自己拼完整调用"的出口同一动作：标记位要清掉，
                 // 否则语句路会以为还有一个 COM 成员调用没消费（#143 那一族的另一半）。

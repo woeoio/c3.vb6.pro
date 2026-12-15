@@ -262,6 +262,7 @@ double vb6_ScaleUnitsPerPx(int32_t mode, int vert) {
         case 5:  return    1.0 / dpi;               // Inch
         case 6:  return   25.4 / dpi;               // Millimeter
         case 7:  return    2.54 / dpi;              // Centimeter
+        case 8:  return vb6_PxToHimetricF(1.0f, (float)dpi);  // HiMetric: 每像素的 0.01mm 数 = 2540/dpi, 复用权威 vb6_PxToHimetricF (第四百二十刀: ScaleX 省略 fromScale 默认即此档; 公式只住权威一处)
         default: return    1.0;                     // 3=Pixel; 0=User/4=Character 暂按像素
     }
 }
