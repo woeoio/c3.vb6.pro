@@ -383,8 +383,24 @@
                 // ClsTreeExplorer.GetSpecialFolder 正是这样读的。
                 const std::string argFsLenPre = (i < node.positional.size() && node.positional[i])
                     ? fixedStrLenOfExpr(*node.positional[i]) : std::string();
-                ansiOutParams_.push_back({ansiVar, argVal,
-                    argFsLenPre.empty() ? "0" : argFsLenPre});
+                // 账 #305 第四百十三刀: 变长 `Dim s As String` 缓冲 (预填 String$(n,0))
+                // 也必须**整幅保留原长回写 (含尾部 NUL)**, 与定长串同口径 —— VB6 里
+                // ByVal String 作可写缓冲, API 就地写字节不改字符串长度, 于是
+                // `Left$(sBuf, InStr(sBuf, Chr$(0)) - 1)` 能定位终止符 (McListBox
+                // GetVolumeLabel 正是这一形; 旧按 NUL 截断把尾部 NUL 丢了 → InStr=0
+                // → Left$(-1) err=5 → 列表循环 abort)。此处运行时原长 = API 调用前
+                // argVal 的 BSTR 长度 (此刻 argVal 尚未被回写, vb6_Len 安全重取;
+                // 定长/字面量已在上面分支处理, 这条只覆盖变长可赋值左值)。
+                std::string capExprOut;
+                if (!argFsLenPre.empty()) {
+                    capExprOut = argFsLenPre;                       /* 定长串: 编译期 N */
+                } else {
+                    const std::string capVar = "_abcap_" + std::to_string(ansiCounter_++);
+                    c_.emitLine("int32_t " + capVar + " = vb6_Len(" + argVal +
+                        ");  /* 账 #305 第四百十三刀: 变长 ByVal String 缓冲保留运行时原长 */");
+                    capExprOut = capVar;
+                }
+                ansiOutParams_.push_back({ansiVar, argVal, capExprOut});
             }
             argVal = ansiVar;
           }

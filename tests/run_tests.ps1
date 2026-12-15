@@ -8617,6 +8617,15 @@ Test-Vbp 'b812_uc_objptr_vtbl_slot_x86' "$Tests\b812_uc_objptr_vtbl_slot\b812.vb
 $b815Needles = @("B815-OK=1","B815-DONE")
 Test-Vbp 'b815_uc_timer_forward' "$Tests\b815_uc_timer_forward\b815.vbp" $b815Needles
 
+# b417 (账 #305 第四百十三刀): Declare A 版 ByVal String 作**变长可写缓冲** (String$(n,0) 预填)
+# 的回写必须整幅保留原长 (含尾部 NUL), 与定长串同口径 —— VB6 里 API 就地写字节不改字符串长度,
+# 于是 `Left$(sBuf, InStr(sBuf, Chr$(0)) - 1)` 能定位终止符 (McListBox GetVolumeLabel 这一形)。
+# 旧发码走 vb6_BSTR_FromANSIBuf cap=0 按 NUL 截断 ⇒ 尾部 NUL 丢 ⇒ InStr=0 ⇒ Left$(-1) err=5。
+# A/B: 修前 LEN=10 NULPOS=0 / B417-OK=0; 修后 LEN=256 NULPOS>=1 / B417-OK=1。
+$b417Needles = @("B417-OK=1","B417-DONE")
+Test-Vbp 'b417_byval_str_buffer' "$Tests\b417_byval_str_buffer\b417.vbp" $b417Needles
+Test-Vbp 'b417_byval_str_buffer_x86' "$Tests\b417_byval_str_buffer\b417.vbp" $b417Needles -Arch "x86"
+
 # b813 (账 #305 第四百九刀): UC 里 `Controls.Add` 造的离屏绘图面（McListBox 的 PicComplete）
 # 被 `SetParent ... GetDesktopWindow` 挂到桌面后必须保持隐藏 —— 真 VB6 桌面上干净，
 # 旧 RTL 因为新建控件带 WS_VISIBLE + 父客户区几何兜底，会在 0,0 多出一张可见窗口，
