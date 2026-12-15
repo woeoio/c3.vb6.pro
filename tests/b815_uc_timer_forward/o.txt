@@ -1,0 +1,12 @@
+[C3_HOST_438 #1] site=GetProp name="gCount" obj=0111062E isWin=1 cls=VB6_UserControlHost parent=VB6_Form_TmHost
+Unhandled VB6 Error #438: Object doesn't support this property or method
+  #0 rva=0x324E
+  #1 rva=0xEB11
+  #2 rva=0xE563
+  #3 rva=0x10513
+  #4 rva=0x12A8
+  #5 rva=0x11E6
+  #6 rva=0x5EB37
+  #7 0x75F75D49 (outside exe)
+  #8 0x7788D83B (outside exe)
+  #9 0x7788D7C1 (outside exe)

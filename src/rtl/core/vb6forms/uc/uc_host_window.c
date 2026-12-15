@@ -499,6 +499,27 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
             break;
         }
+        case WM_TIMER: {
+            /* 账 #305 第四百十刀: 被应用自己的机器码 WndProc 子类化之后, 定时器消息会
+             * 被那个子类过程吃掉, 回不到控件层 —— 而 VB6 的 cSubclasser 族控件
+             * (McListBox) 正好把"重画列表"写在 zSubclass_Proc 里。这里把 WM_TIMER
+             * 转回那条公有方法; 它带回写的 bHandled/lReturn, 所以 handled 时直接返回。
+             * A/B: C3_UC_MSGHOOK_OFF=1 关掉本条, 回到"定时器消息被 DefWindowProc 吃掉"。 */
+            static int msgHookOff = -1;
+            if (msgHookOff < 0) {
+                const char* e = getenv("C3_UC_MSGHOOK_OFF");
+                msgHookOff = (e && *e && *e != '0') ? 1 : 0;
+            }
+            if (msgHookOff) break;
+            if (!r || !r->ready || !r->desc || !r->desc->msgHook) break;
+            {
+                int32_t handled = 0, ret = 0;
+                r->desc->msgHook(r->me, 0, &handled, &ret, (void*)hwnd, (uint32_t)msg,
+                                 (uintptr_t)wParam, (intptr_t)lParam);
+                if (handled) return (LRESULT)ret;
+            }
+            break;
+        }
         case WM_SIZE: {
             if (!r || !r->ready) break;
             r->scaleWidth = (int32_t)LOWORD(lParam);

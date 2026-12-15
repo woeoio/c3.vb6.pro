@@ -8609,6 +8609,14 @@ $b812Needles = @("B812-OK=1","B812-DONE")
 Test-Vbp 'b812_uc_objptr_vtbl_slot' "$Tests\b812_uc_objptr_vtbl_slot\b812.vbp" $b812Needles
 Test-Vbp 'b812_uc_objptr_vtbl_slot_x86' "$Tests\b812_uc_objptr_vtbl_slot\b812.vbp" $b812Needles -Arch "x86"
 
+# b815 (账 #305 第四百十刀): UC 自己 SetTimer 后, 宿主窗口的 WM_TIMER 必须回到控件层公有
+# 消息处理方法 (McListBox 的 zSubclass_Proc -> ReDrawList)。该方法 7 参且带 ByRef 出参,
+# 既过不了按名桥的 "最多 4 形参" 线, 也过不了 "ByRef 回写丢弃" 那条 ⇒ 发码侧另发
+# 一条原生 C 直调桥填 vb6_UserControlDesc.msgHook。
+# A/B: C3_UC_MSGHOOK_OFF=1（旧形态）-> B815-OK=0 / COUNT=0；新形态 -> OK=1。
+$b815Needles = @("B815-OK=1","B815-DONE")
+Test-Vbp 'b815_uc_timer_forward' "$Tests\b815_uc_timer_forward\b815.vbp" $b815Needles
+
 # b813 (账 #305 第四百九刀): UC 里 `Controls.Add` 造的离屏绘图面（McListBox 的 PicComplete）
 # 被 `SetParent ... GetDesktopWindow` 挂到桌面后必须保持隐藏 —— 真 VB6 桌面上干净，
 # 旧 RTL 因为新建控件带 WS_VISIBLE + 父客户区几何兜底，会在 0,0 多出一张可见窗口，

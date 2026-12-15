@@ -307,6 +307,18 @@ typedef struct vb6_UserControlDesc {
     // 头部那一行整个被丢弃 ⇒ ucTreeViewPlus 的 Update/Draw 在 `hdc` 拿到 NULL,
     // GDI+ 画到空 DC, 屏幕上只剩宿主铺的灰底 (实测 nodes=3 但树区全 240)。
     int32_t     autoRedraw;
+
+    // ---- 账 #305 第四百十刀: UC 的消息处理桥 (同样**只许追加到末尾**) ----
+    // 被应用自己的机器码 WndProc 子类化之后, 宿主窗口收到的 WM_TIMER/WM_* 要回到控件层
+    // 的公有处理方法 (McListBox 就是 `zSubclass_Proc` → `ReDrawList`)。那条方法带 ByRef
+    // 形参且过 4 参上限, 进不了 vb6_UcMethodDesc 那张按名表 (cgen_form_uc_methods.inc:
+    // «>4 个形参不发» + «ByRef 回写丢弃»), 所以由发码侧另发一条**原生 C 桥**填这一槽:
+    // ByRef 在 C 层天然回写。NULL = 该 UC 没有消息处理方法。
+    //   before  : 0=窗口过程被调用前 (VB6 的 bBefore=False, cSubclasser 只用这一支)
+    //   handled : 出参, 非 0 ⇒ 消息已处理, 调用方不应再 DefWindowProc
+    //   ret     : 出参, handled 时要返回给窗口过程的 LRESULT
+    void      (*msgHook)(void* me, int32_t before, int32_t* handled, int32_t* ret,
+                         void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp);
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)

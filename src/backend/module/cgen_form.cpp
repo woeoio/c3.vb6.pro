@@ -964,6 +964,35 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         // "未知方法一律空实现" ⇒ 视图窗体永远 Visible=False ⇒ 停在 0x0 空白。
 #include "backend/detail/module/cgen_form_uc_methods.inc"
 
+        // ---- 账 #305 第四百十刀: UC 消息处理桥 ----
+        // 被应用机器码 WndProc 子类化后, WM_TIMER/WM_* 要回到控件层公有处理方法
+        // (McListBox 的 `zSubclass_Proc`)。该方法 7 参且带 ByRef 出参, 既过按名桥的
+        // "最多 4 形参" 线, 也过不了"ByRef 回写丢弃"那条 —— 所以这里另发一条原生 C 直调桥。
+        std::string ucMsgHookExpr = "NULL";
+        for (auto& kv : symTab_.moduleScope()->symbols()) {
+            Symbol* hs = kv.second.get();
+            if (!hs) continue;
+            if (hs->kind != SymbolKind::Sub) continue;
+            if (hs->access != AccessLevel::Public) continue;
+            if (hs->isExternal) continue;
+            if (hs->name != "zSubclass_Proc") continue;
+            if (hs->P().params.size() != 7) continue;
+            ucMsgHookExpr = "vb6_" + ctl + "_ucHostMsgHook";
+            c_.emitLine("/* 账 #305 第四百十刀: 宿主窗口的 WM_TIMER/WM_* 回到控件层公有消息");
+            c_.emitLine("   处理方法. 走原生 C 直调: ByRef 出参 bHandled/lReturn 必须能回写,");
+            c_.emitLine("   按名桥 (>4 参不发 + 回写丢弃) 做不到这一点. */");
+            c_.emitLine("static void vb6_" + ctl + "_ucHostMsgHook(void* me, int32_t before,");
+            c_.emitLine("        int32_t* handled, int32_t* ret, void* hwnd, uint32_t msg,");
+            c_.emitLine("        uintptr_t wp, intptr_t lp) {");
+            c_.emitLine("    int16_t h = 0; int32_t r = 0;");
+            c_.emitLine("    vb6_" + ctl + "_zSubclass_Proc((vb6_cls_" + ctl + "*)me, (int16_t)before,");
+            c_.emitLine("            &h, &r, (int32_t)(intptr_t)hwnd, (int32_t)msg,");
+            c_.emitLine("            (int32_t)wp, (int32_t)lp);");
+            c_.emitLine("    if (handled) *handled = h;");
+            c_.emitLine("    if (ret) *ret = r;");
+            c_.emitLine("}");
+            break;
+        }
         c_.emitLine("static const vb6_UserControlDesc vb6_" + ctl + "_ucHostDesc = {");
         c_.emitLine("    \"" + moduleName_ + "\", " + std::to_string(ucScaleMode) + ",");
         c_.emitLine("    (void* (*)(void))vb6_cls_" + ctl + "_New,");
@@ -997,6 +1026,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         // .ctl 头部设计期 AutoRedraw 的末槽 (结构体字段顺序必须逐字一致, 同上)。
         c_.emitLine("    " + std::to_string(ucAutoRedraw)
                     + "  /* .ctl 设计期 AutoRedraw ⇒ 创建即有常驻 hDC */");
+        c_.emitLine("    , " + ucMsgHookExpr + "  /* 账 #305 第四百十刀: 消息处理桥 */");
         c_.emitLine("};");
         c_.emitLine("void vb6_" + ctl + "_RegisterHost(void) { vb6_UC_Register(&vb6_" + ctl + "_ucHostDesc); }");
         // Fix <vbeclipse> rev14: 让每个 .ctl 在**本模块的 init 函数**里自注册宿主描述。
