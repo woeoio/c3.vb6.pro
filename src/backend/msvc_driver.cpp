@@ -272,7 +272,7 @@ namespace {
 
         // czUI fix (exe 体积): 与 msvc_driver_incremental.cpp 同步 —— /Gy 编出的函数级
         // COMDAT 要靠 /OPT:REF 剔除未引用 RTL (winsock/data/ole/...), /OPT:ICF 折叠重复。
-        cmd << " /OPT:REF /OPT:NOICF /MAP";  // DIAG(blade-422): ICF off for accurate crash frames; revert after
+        cmd << " /OPT:REF /OPT:ICF /MAP";
 
         return cmd.str();
     }
