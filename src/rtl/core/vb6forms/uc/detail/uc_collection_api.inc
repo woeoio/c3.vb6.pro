@@ -57,11 +57,10 @@ int32_t vb6_Collection_Release(void* p) {
         vb6_VARIANT* v = &items[i];
         vb6_VariantValueFree(v);
         if (v->vt == vb6_vtDispatch && v->pdispVal) {
-            if (vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
-                vb6_ReleaseObject(&v->pdispVal);
-                v->pdispVal = NULL;
+            if (vb6_UC_IsHostWrap((void*)v->pdispVal)) {
+                vb6_coll_dropHostWrap(v);
             } else {
-                vb6_coll_dropHostWrap(v);   /* 第 354 格: 宿主包装器那一档 */
+                vb6_ReleaseObject((void**)&v->pdispVal);
             }
         }
         if (c->keys && c->keys[i]) { SysFreeString(c->keys[i]); c->keys[i] = NULL; }
@@ -100,8 +99,12 @@ static void vb6_coll_push(void* coll, const vb6_VARIANT* v, const wchar_t* key) 
        此前这里借用不计数, 打包方那次 VariantClear 就把 vb6_ComObject 包装器
        free 掉了, 集合里的 pdispVal 随即悬空: ucTreeView 的 For Each 读回
        vb6Instance=NULL, 实测 rva=0x117CE av read target=0x84
-       (RecursiveDraw 里 N->Height)。加引用与 Remove 的释放配对。 */
-    if (dst->vt == vb6_vtDispatch && dst->pdispVal && vb6_ComObject_IsVb6Wrapper(dst->pdispVal))
+       (RecursiveDraw 里 N->Height)。加引用与 Remove 的释放配对。
+       第四百二十刀: 扩大到**真实 COM 对象** (IPicture 等) —— 原判据只认 vb6_ComObject
+       包装器, 导致 Declare As IUnknown 出的 raw IPicture 集合不计数, 调用方 Set p=...
+       释放后集合悬空 → UAF → 0xC0000374 堆损坏 (McListBox ReDrawList 图标链)。
+       排除宿主包装器 (Vb6HostWrap 寿命由宿主环管, czUI 双份教训)。 */
+    if (dst->vt == vb6_vtDispatch && dst->pdispVal && !vb6_UC_IsHostWrap((void*)dst->pdispVal))
         vb6_ComAddRefDispatch(dst->pdispVal);
     if (c->keys) c->keys[c->count] = key ? SysAllocString(key) : NULL;
     c->count++;
@@ -211,13 +214,13 @@ void vb6_Collection_Remove(void* coll, int32_t idx1) {
     vb6_VARIANT* v = &items[idx1 - 1];
     vb6_VariantValueFree(v);   /* 账 #305 §B165: 释放口径与 vb6_coll_push 同源(对象档照旧不动) */
     /* 与 coll_push 的 AddRef 配对: 集合自己那一份引用在这里放掉。
-       第 354 格: 宿主包装器那一档同样要放 (打包方言里那枚引用是移交给集合的)。 */
+       第四百二十刀: 宿主包装器走 dropHostWrap，真实 COM 对象 / 工程类包装器 / 字体
+       一律走 vb6_ReleaseObject (内含 isColl/isFont/IsDispatchable 分派)。 */
     if (v->vt == vb6_vtDispatch && v->pdispVal) {
-        if (vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
-            vb6_ReleaseObject(&v->pdispVal);
-            v->pdispVal = NULL;
-        } else {
+        if (vb6_UC_IsHostWrap((void*)v->pdispVal)) {
             vb6_coll_dropHostWrap(v);
+        } else {
+            vb6_ReleaseObject((void**)&v->pdispVal);
         }
     }
     if (c->keys) {
@@ -245,7 +248,9 @@ static void vb6_coll_itemCopy(const vb6_VARIANT* src, vb6_VARIANT* out) {
     memset(out, 0, sizeof(*out));
     vb6_VariantValueCopy(out, src);   /* 账 #305 §B165: 与 vb6_coll_push 同一枚出口 */
     /* 取回的那一格自己持有一份 (见下方 Item 注释): 掌管道随后按同一口径放掉,
-       所以对象档必须在这里加引用, 否则放掉的是集合自己那一份。 */
+       所以对象档必须在这里加引用, 否则放掉的是集合自己那一份。
+       第四百二十刀: 同 push 扩大 —— 真实 COM 对象 (IPicture) 在 Item 取出时也需计数,
+       调用方 vb6_ReleaseObject 才能与集合的持久引用解耦。 */
     if (out->vt == vb6_vtDispatch && out->pdispVal) {
         /* 第 353 格: 元素常常是**宿主包装器** (`vb6_ComObject_IsVb6Wrapper` 不认),
            而调用方经 `vb6_ComUnpackObject` 拿到的是**解包后的裸 Collection**, 随后
@@ -255,7 +260,7 @@ static void vb6_coll_itemCopy(const vb6_VARIANT* src, vb6_VARIANT* out) {
         void* host = vb6_UC_UnwrapHost(out->pdispVal);
         if (host && vb6_uc_isColl(host)) {
             vb6_Collection_AddRef(host);
-        } else if (vb6_ComObject_IsVb6Wrapper(out->pdispVal)) {
+        } else if (!vb6_UC_IsHostWrap((void*)out->pdispVal)) {
             vb6_ComAddRefDispatch(out->pdispVal);
         }
     }
