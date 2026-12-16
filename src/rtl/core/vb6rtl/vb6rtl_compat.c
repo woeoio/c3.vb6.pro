@@ -825,16 +825,7 @@ uintptr_t vb6_ObjPtr(void* obj) {
        见上方 vb6_VtblStubRec 声明处的完整账条。 */
     if (obj) {
         void* first = *(void**)obj;
-        int found = vb6_uc_findByInstance(obj);
-        /* DIAG(blade-422): C3_OBJPTR_TRACE=1 时打 UC 实例的守卫状态, 定位 CI 子类化 DEP 崩。
-         * found=1&first!=NULL→RAW 即"已注册但已包装→守卫 first==NULL 挡下→返回裸实例"。
-         * 若崩溃前看不到对应 found=1 行 ⇒ 该实例 findByInstance 返回 0(未注册) = 另一因。 */
-        if (found && getenv("C3_OBJPTR_TRACE")) {
-            fprintf(stderr, "[C3_OBJPTR] obj=%p first=%p found=1 -> %s\n",
-                    obj, first, (first == NULL) ? "STUB" : "RAW");
-            fflush(stderr);
-        }
-        if (first == NULL && found) {
+        if (first == NULL && vb6_uc_findByInstance(obj)) {
             uintptr_t* s = vb6_vtblStubFor(obj);
             if (s) return (uintptr_t)s;
         }

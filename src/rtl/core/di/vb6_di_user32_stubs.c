@@ -142,6 +142,14 @@ intptr_t __stdcall vb6_di_GetWindowRect(intptr_t Hwnd, void* lpRect) {
 
 /* SetWindowLongA */
 intptr_t __stdcall vb6_di_SetWindowLongA(intptr_t Hwnd, intptr_t nIndex, intptr_t dwNewLong) {
+    /* 账 #305 第四百二十刀: GWL_WNDPROC(-4) 这一档的**返回值**(旧过程)也不能走 A 版 ——
+     * 与上面 GetWindowLongA 同一根因: v6 manifest 下系统类窗口的 ANSI 版交回 WOW64 ANSI
+     * thunk(0xFFFFxxxx, 32 位进程不可执行)。cSubclasser 手法 `.nAddrOrig = SetWindowLongA(
+     * hwnd, GWL_WNDPROC, thunk)` 拿到的就是这枚 thunk, 之后 thunk 尾部 CallWindowProc/jmp
+     * [oldProc] 跳进 0xFFFFxxxx → EXECUTE(DEP) (实测 McListBox: old=FFFF02B3)。改走 W 版,
+     * 返回真实原过程地址。仅 -4 这一档; 其余索引 A/W 字节语义一致, 照旧走 A。 */
+    if (nIndex == -4)
+        return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongW)(Hwnd, nIndex, dwNewLong);
     intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);
     /* 探针 C3_GF_TRACE=1：McListBox 把 GlobalAlloc 拿到的块当机器码 WndProc
      * 装进窗口（先安装、后写码）。这里把“装了哪一枚”与崩溃地址对上。 */

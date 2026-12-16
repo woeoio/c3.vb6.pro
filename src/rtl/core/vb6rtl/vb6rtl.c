@@ -237,6 +237,14 @@ void vb6_Init(void) {
     // 初始化随机种子
     srand((unsigned int)time(NULL));
 #ifdef _WIN32
+    /* 账 #305 第四百二十刀: VB6 产物天生不吃 DEP (exe 头无 NX_COMPAT 位, 链接也发
+     * /NXCOMPAT:NO)。但 Windows Server (CI runner) 的 DEP 默认是 OptOut —— 除显式
+     * opt-out 外一律强制开启, 于是"取旧过程→自造机器码 thunk→SetWindowLong(GWL_WNDPROC)"
+     * 这类 VB6 标准子类化 (McListBox.ctl / czUI / ComCtlsDemo) 把 GlobalAlloc 的堆块当
+     * WndProc 时装得上、执行即 EXECUTE(DEP) 崩 (client 上 OptIn 默认关 DEP 故本地不复现)。
+     * 这里在进程起点显式关掉本进程 DEP, 对齐 VB6 语义; OptOut 下 SetProcessDEPPolicy(0)
+     * 成功, AlwaysOn 策略下返回 FALSE 但无副作用。 */
+    SetProcessDEPPolicy(0);
     if (GetEnvironmentVariableA("C3_COM_TRACE", NULL, 0) > 0
         || GetEnvironmentVariableA("C3_CRASH_TRACE", NULL, 0) > 0) {
         AddVectoredExceptionHandler(1, vb6_CrashTraceVEH);
