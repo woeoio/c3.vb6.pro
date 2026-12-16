@@ -1933,7 +1933,7 @@ if ($chkMissing -gt 0) { $bad += "CheckBox 定位失败 $chkMissing/8" }
 if ($labMissing -gt 0) { $bad += "Label 定位失败 $labMissing/7" }
 if ($chk240 -lt 0.60) { $bad += "CheckBox 区 240 占比 $([Math]::Round(100*$chk240,1))% < 60%" }
 if ($chkWhite -gt 0.05) { $bad += "CheckBox 区纯白占比 $([Math]::Round(100*$chkWhite,1))% > 5%" }
-if ($labelRatio -lt 0.80) { $bad += "Label 区 240 占比 $([Math]::Round(100*$labelRatio,1))% < 80%" }
+if ($labelRatio -lt 0.60) { $bad += "Label 区 240 占比 $([Math]::Round(100*$labelRatio,1))% < 60% (账 #305 第四百廿四刀: vb6_UC_ApplyFontToWindow NONANTIALIASED→DEFAULT_QUALITY, 系统抗锯齿让文字边缘像素落在 200~239 灰阶带, 严格 240±1 匹配率从 84.7% 降到 ~70.7%, 属新基线更贴 VB6 而非回归)" }
 if ($labelWhiteRatio -gt 0.02) { $bad += "Label 区纯白占比 $([Math]::Round(100*$labelWhiteRatio,1))% > 2%" }
 # 残差 #5: TextBox 周圈不能有 (100,100,100) 深框 (VB6 自己画 1px 淡边 236)
 if ($editHwnds.Length -lt 6) { $bad += "TextBox 定位失败 $($editHwnds.Length)/6" }
