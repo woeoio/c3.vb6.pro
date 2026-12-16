@@ -81,7 +81,10 @@
         bool anyNotify = false;
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::SSTab) {
-                if (!symTab_.lookup(ctrl.controlName + "_Click")) continue;
+                // 账 #305 第四百廿八刀: SSTab 切页显隐是**内在行为**, 与有没有写
+                // <控件>_Click 无关 —— VB6 点 tab 自动按页 ShowWindow 子控件。改前
+                // 只有存在 _Click 才 anyNotify=true, 于是没写 Click 的 SSTab (McListBox
+                // frmListBox) 整条 WM_NOTIFY 分支不生成 → 切页从不刷新, 永远停在初始页。
                 anyNotify = true;
                 break;
             }
@@ -154,9 +157,11 @@
             c_.emitLine("if (!pNM42) break;");
             for (const auto& ctrl : frmDesc.formControl.children) {
                 if (ctrl.controlType != FrmControlType::SSTab) continue;
+                // 账 #305 第四百廿八刀: OnSelChange (切页显隐) 对**每个** SSTab 无条件发射;
+                // 仅当存在 <控件>_Click 时才额外调用户事件。改前整段被 `if(!clickSym) continue;`
+                // 挡住, 没写 Click 的 SSTab 连显隐都没有。
                 auto* clickSym = symTab_.lookup(ctrl.controlName + "_Click");
-                if (!clickSym) continue;
-                std::string clickFn = cProcName(clickSym->name, AccessLevel::Private);
+                std::string clickFn = clickSym ? cProcName(clickSym->name, AccessLevel::Private) : "";
                 std::string ctlNLower = ctrl.controlName;
                 std::transform(ctlNLower.begin(), ctlNLower.end(), ctlNLower.begin(), ::tolower);
                 std::string hwndVar = knownControlArrays_.count(ctlNLower)
@@ -166,17 +171,23 @@
                 c_.emitLine("if (pNM42->code == -551 && (void*)pNM42->hwndFrom == "
                             + hwndVar + ") {");
                 c_.indent();
-                c_.emitLine("extern void " + clickFn + "(int16_t*);");
+                if (clickSym) {
+                    // extern 声明位置与旧版逐字一致 (OnSelChange 之前), 保持有 _Click 的
+                    // 窗体 (ctrlsstab) emit 字节不变 → 形状门不因此漂。
+                    c_.emitLine("extern void " + clickFn + "(int16_t*);");
+                }
                 c_.emitLine("int16_t vb6_prev42 = (int16_t)vb6_SSTab_OnSelChange((void*)"
                             + hwndVar + ");");
-                // 页号没变就不触发: 重建标签项 (Tabs/TabVisible 改动后) 时 comctl32
-                // 会自发一条 prev==cur 的噪声 TCN_SELCHANGE, VB6 语义里"没切换"不算 Click。
-                c_.emitLine("if (vb6_prev42 != (int16_t)vb6_SSTab_GetTab((void*)"
-                            + hwndVar + ")) {");
-                c_.indent();
-                c_.emitLine(clickFn + "(&vb6_prev42);");
-                c_.dedent();
-                c_.emitLine("}");
+                if (clickSym) {
+                    // 页号没变就不触发: 重建标签项 (Tabs/TabVisible 改动后) 时 comctl32
+                    // 会自发一条 prev==cur 的噪声 TCN_SELCHANGE, VB6 语义里"没切换"不算 Click。
+                    c_.emitLine("if (vb6_prev42 != (int16_t)vb6_SSTab_GetTab((void*)"
+                                + hwndVar + ")) {");
+                    c_.indent();
+                    c_.emitLine(clickFn + "(&vb6_prev42);");
+                    c_.dedent();
+                    c_.emitLine("}");
+                }
                 c_.dedent();
                 c_.emitLine("}");
             }
