@@ -212,31 +212,66 @@ void vb6_SetControlPicture(void* hwnd, void* hPicture) {
     /* Fix <Command2>: 句柄换了，先前懒包出来的 IPictureDisp 缓存作废
      * (它借用的是旧句柄)，连保险引用一并归还。 */
     vb6_ClearPictureDisp(hw);
-    /* Store the picture handle and type (default=bitmap) */
+
+    /* 账 #305 第四百十九刀 (blade-425): 先定 picture kind, 再一起写 props + style +
+     * STM_SETIMAGE, 三处**同一条判定**。VB6_PictureType 供 vb6_ImagePaintHelper
+     * 分支用 (1=bitmap, 3=icon, 4=enhmetafile); 之前硬写 1, 于是 HICON 走到 helper
+     * 的 objType==OBJ_BITMAP 那支判 false 后 picType==3 又不等, 什么都不画 →
+     * McListBox Hybrid frmListBox.Image1 (32x32 蓝色徽标) 空白。 */
+    extern int32_t vb6_QueryPictureKind(void* hPicture);
+    #define VB6_PIC_KIND_UNKNOWN_L   0
+    #define VB6_PIC_KIND_BITMAP_L    1
+    #define VB6_PIC_KIND_ICON_L      2
+    #define VB6_PIC_KIND_EMF_L       3
+    int32_t kind = VB6_PIC_KIND_UNKNOWN_L;
+    if (hPicture) {
+        kind = vb6_QueryPictureKind(hPicture);
+        if (kind == VB6_PIC_KIND_UNKNOWN_L) {
+            DWORD ot = GetObjectType((HANDLE)hPicture);
+            if (ot == OBJ_BITMAP) kind = VB6_PIC_KIND_BITMAP_L;
+            else if (ot == OBJ_ENHMETAFILE) kind = VB6_PIC_KIND_EMF_L;
+            else kind = VB6_PIC_KIND_BITMAP_L;   /* 保底: 与改前一致 */
+        }
+    }
+    /* VB6_PictureType: 1=bitmap, 3=icon, 4=enhmetafile (与 vb6forms_picture_prop.c:
+     * helper 里 picType==3 / objType==OBJ_ENHMETAFILE 那两条判据对齐)。 */
+    int picTypeProp = (kind == VB6_PIC_KIND_ICON_L) ? 3
+                    : (kind == VB6_PIC_KIND_EMF_L)  ? 4
+                    : 1;
+
+    /* Store the picture handle and type */
     SetPropW(hw, L"VB6_Picture", (HANDLE)hPicture);
-    SetPropW(hw, L"VB6_PictureType", (HANDLE)1);  /* default: bitmap */
+    SetPropW(hw, L"VB6_PictureType", (HANDLE)(INT_PTR)picTypeProp);
     
     /* Apply to the control */
     WCHAR className[256] = {0};
     GetClassNameW(hw, className, 256);
     
     if (wcsicmp(className, L"STATIC") == 0) {
-        /* PictureBox uses STATIC control with SS_BITMAP/SS_ICON/SS_ENHMETAFILE style */
+        /* STATIC 承载 Picture, 依 kind 分派 SS_* + STM_SETIMAGE。 */
         if (hPicture) {
-            /* Detect picture type - check if it's an icon by trying */
             LONG style = GetWindowLongW(hw, GWL_STYLE);
             style &= ~(SS_BITMAP | SS_ICON | SS_ENHMETAFILE);
-            
-            /* For now assume bitmap; icon detection would require more logic */
-            style |= SS_BITMAP | SS_CENTERIMAGE;
+            WPARAM imgKind;
+            if (kind == VB6_PIC_KIND_BITMAP_L) {
+                style |= SS_BITMAP | SS_CENTERIMAGE;
+                imgKind = IMAGE_BITMAP;
+            } else if (kind == VB6_PIC_KIND_ICON_L) {
+                style |= SS_ICON;
+                imgKind = IMAGE_ICON;
+            } else { /* ENHMETAFILE 或未知 */
+                style |= SS_ENHMETAFILE;
+                imgKind = IMAGE_ENHMETAFILE;
+            }
             SetWindowLongW(hw, GWL_STYLE, style);
-            SendMessageW(hw, STM_SETIMAGE, (WPARAM)IMAGE_BITMAP, (LPARAM)hPicture);
+            SendMessageW(hw, STM_SETIMAGE, imgKind, (LPARAM)hPicture);
         } else {
             /* Clear picture */
             LONG style = GetWindowLongW(hw, GWL_STYLE);
             style &= ~(SS_BITMAP | SS_ICON | SS_ENHMETAFILE);
             SetWindowLongW(hw, GWL_STYLE, style);
             SendMessageW(hw, STM_SETIMAGE, (WPARAM)IMAGE_BITMAP, (LPARAM)NULL);
+            SendMessageW(hw, STM_SETIMAGE, (WPARAM)IMAGE_ICON, (LPARAM)NULL);
         }
         InvalidateRect(hw, NULL, TRUE);
     }

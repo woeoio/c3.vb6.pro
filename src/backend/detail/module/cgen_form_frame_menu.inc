@@ -500,12 +500,23 @@
 
                 emitDesignerStateProps(child, childHwndRead(child));  // 账 #125: 与顶层同口径
                 emitDesignerStringProps(child, childHwndRead(child));  // 账 #142: 同上（第二条创建路）
-                // Fix 162d-extlist (VbEclipse 批次): 容器子控件此前**从不**走 style_apply
-                // 那条路 —— Label2-4.AutoSize=-1 全部落空 (顶层路径 Fix 162c 只覆盖顶层控件)。
-                // 这里按同一口径补发 Label 的 AutoSize: 度量文本宽度并 SetWindowPos。
                 // 注: Enabled/Visible/Value 由上面那条 emitDesignerStateProps 发 (它认
                 // CheckBox 的 Grayed(2), 并且先判 properties 的 type 是不是 Integer);
                 // 合并 github/dev 时删掉了本批次原先重复发的那一次同参调用。
+
+                emitDesignerFontProps(child, childHwndRead(child));    // 账 #154: 同上（字体两条也两路都发）
+                emitFrmFontBlock(child, childHwndRead(child));         // 残差 #8: 容器子控件的 BeginProperty Font
+
+                // Fix 162d-extlist (VbEclipse 批次): 容器子控件此前**从不**走 style_apply
+                // 那条路 —— Label2-4.AutoSize=-1 全部落空 (顶层路径 Fix 162c 只覆盖顶层控件)。
+                // 这里按同一口径补发 Label 的 AutoSize: 度量文本宽度并 SetWindowPos。
+                // 账 #305 第四百十九刀 (blade-425): AutoSize **必须排在字体之后**, 否则
+                //   vb6_SetLabelAutoSize 用 GetDC + vb6_ControlFont 量文本, 那一刻窗口还没
+                //   有 BeginProperty Font ⇒ vb6_ControlFont 交回 inherited/默认 (小字号),
+                //   算出的宽度短一截, SetWindowPos 把 label 收得比目标字体窄 ⇒ SS_LEFTNOWORDWRAP
+                //   裁字。McListBox Hybrid frmListBox 顶部 picTop 里 Label14 只画 "McListBox 3.2"、
+                //   Label15 尾巴 "and 'ListIcons'" 被切, 现场就是这条。顶层那路 (style_apply.inc
+                //   415-416 字体块 / 462 AutoSize 块) 顺序本来就对, 只这条容器支路反了。
                 {
                     auto asIt162d = child.properties.find("AutoSize");
                     if (asIt162d != child.properties.end() &&
@@ -526,9 +537,6 @@
                                   + ", -1);  /* design AutoSize */");
                     }
                 }
-
-                emitDesignerFontProps(child, childHwndRead(child));    // 账 #154: 同上（字体两条也两路都发）
-                emitFrmFontBlock(child, childHwndRead(child));         // 残差 #8: 容器子控件的 BeginProperty Font
                 emitDesignerTabIndexProp(child, childHwndRead(child), childTi);  // 账 #160: 第二条创建路同样要发这一句
                 emitDesignerScaleModeProp(child, childHwndRead(child));  // 账 #197: 第二条创建路同样要发这一句
                 // Fix 187 的第二条创建路: 设计期 ForeColor/BackColor 此前只在**顶层**发

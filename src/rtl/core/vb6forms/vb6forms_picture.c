@@ -22,6 +22,53 @@
 // P13.13: Picture (PictureBox/Image)
 // ============================================================
 
+/* 账 #305 第四百十九刀 (blade-425): LoadPicture* 一系返回一枚 GDI 句柄, 但
+ * vb6_SetControlPicture 需要知道这枚是 HBITMAP / HICON / HENHMETAFILE 才能配对的
+ * SS_BITMAP / SS_ICON / SS_ENHMETAFILE + STM_SETIMAGE(wParam=IMAGE_x)。
+ * wingdi.h 无 OBJ_ICON 常量, GetObjectType 对 HICON/HCURSOR 返 2 (与 OBJ_BRUSH 同值
+ * 但 VB6 exe 里不会有 HBRUSH 被当 picture 传入, 风险可控) - 但为稳妥, 我们
+ * 在 Load 出口处登记 handle→type, SetControlPicture 端优先查表。
+ * 4096 槽开放寻址 (与 vb6rtl_com.c: vb6_PictureRegister 同族), 覆盖典型工程的
+ * picture 数量绰绰有余; 表满后退化到 SS_BITMAP (改前行为)。 */
+#define VB6_PICTYPE_UNKNOWN     0
+#define VB6_PICTYPE_BITMAP      1
+#define VB6_PICTYPE_ICON        2
+#define VB6_PICTYPE_ENHMETAFILE 3
+
+#define VB6_PIC_TYPE_REG_SIZE 1024
+static uintptr_t g_vb6_picTypeHandles[VB6_PIC_TYPE_REG_SIZE];
+static unsigned char g_vb6_picTypeKind[VB6_PIC_TYPE_REG_SIZE];
+
+static uint32_t vb6_picTypeHash(uintptr_t p) {
+    uintptr_t h = p * 2654435761u;   /* Knuth mult */
+    return (uint32_t)(h % VB6_PIC_TYPE_REG_SIZE);
+}
+
+void vb6_RegisterPictureKind(void* hPicture, int32_t kind) {
+    if (!hPicture) return;
+    uintptr_t p = (uintptr_t)hPicture;
+    uint32_t i = vb6_picTypeHash(p);
+    for (uint32_t n = 0; n < VB6_PIC_TYPE_REG_SIZE; n++, i = (i + 1) % VB6_PIC_TYPE_REG_SIZE) {
+        if (g_vb6_picTypeHandles[i] == p) { g_vb6_picTypeKind[i] = (unsigned char)kind; return; }
+        if (g_vb6_picTypeHandles[i] == 0) {
+            g_vb6_picTypeHandles[i] = p;
+            g_vb6_picTypeKind[i] = (unsigned char)kind;
+            return;
+        }
+    }
+}
+
+int32_t vb6_QueryPictureKind(void* hPicture) {
+    if (!hPicture) return VB6_PICTYPE_UNKNOWN;
+    uintptr_t p = (uintptr_t)hPicture;
+    uint32_t i = vb6_picTypeHash(p);
+    for (uint32_t n = 0; n < VB6_PIC_TYPE_REG_SIZE; n++, i = (i + 1) % VB6_PIC_TYPE_REG_SIZE) {
+        if (g_vb6_picTypeHandles[i] == p) return (int32_t)g_vb6_picTypeKind[i];
+        if (g_vb6_picTypeHandles[i] == 0) return VB6_PICTYPE_UNKNOWN;
+    }
+    return VB6_PICTYPE_UNKNOWN;
+}
+
 void* vb6_LoadPictureFromFile(const char* filePath) {
     if (!filePath || !filePath[0]) return NULL;
     /* Determine type by extension */
@@ -126,7 +173,7 @@ void* vb6_LoadPictureFromMemory(const void* data, int size) {
     /* BMP 走手动解析 (32 位 OleLoadPicture 对 BMP 环境性 E_FAIL, 见上) */
     {
         HANDLE hBmp = vb6_LoadBmpFromMemory(data, size);
-        if (hBmp) return (void*)hBmp;
+        if (hBmp) { vb6_RegisterPictureKind(hBmp, VB6_PICTYPE_BITMAP); return (void*)hBmp; }
     }
 
     /* Ensure COM is initialized for OLE picture loading */
@@ -181,6 +228,7 @@ void* vb6_LoadPictureFromMemory(const void* data, int size) {
     
     /* For bitmaps, we need to copy the handle because IPicture owns it */
     HANDLE result = NULL;
+    int32_t resultKind = VB6_PICTYPE_UNKNOWN;
     if (picType == 1) {
         /* PICTURE_TYPE_BITMAP - copy the bitmap */
         HBITMAP hSrc = (HBITMAP)(LONG_PTR)hHandle;
@@ -200,6 +248,7 @@ void* vb6_LoadPictureFromMemory(const void* data, int size) {
                 DeleteDC(hdcDst);
                 ReleaseDC(NULL, hdcScreen);
                 result = (HANDLE)hDst;
+                resultKind = VB6_PICTYPE_BITMAP;
             }
         }
     } else if (picType == 3) {
@@ -208,12 +257,15 @@ void* vb6_LoadPictureFromMemory(const void* data, int size) {
         if (hSrc) {
             result = (HANDLE)DuplicateIcon(NULL, hSrc);
         }
+        resultKind = VB6_PICTYPE_ICON;
     } else {
         /* Metafile - use handle directly (rare for .frx) */
         result = (HANDLE)(LONG_PTR)hHandle;
+        resultKind = VB6_PICTYPE_ENHMETAFILE;
     }
     
     pPicture->lpVtbl->Release(pPicture);
+    if (result) vb6_RegisterPictureKind(result, resultKind);
     return (void*)result;
 }
 

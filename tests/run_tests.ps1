@@ -1031,10 +1031,18 @@ $script:GuiCases = @(
     #      Path="c:\") 必须列出 C:\ 一级文件夹 + 黄色 folder 图标 —— mclistbox_folders_px.ps1
     #      抓 PrintWindow, 数主列表区黄色像素 ≥25 + 文本暗像素 ≥40 (改前 vb6_FixedStrToBSTR
     #      截 NUL ⇒ InStr 找不到 ⇒ Left$(x,-1) err=5 ⇒ m_Items 空, 现修)。
+    #   ⑤ picTop 三处齐 (账 #305 第四百十九刀): 顶部白头条里
+    #      · Image1 32x32 蓝色徽标 (HICON, 走 SS_ICON + VB6_PictureType=3, 不再被误当 HBITMAP)
+    #      · Label14 "McListBox 3.2 - Hybrid !!" Tahoma Bold 12pt AutoSize (容器子控件
+    #        AutoSize 挪到 emitFrmFontBlock 之后)
+    #      · Label15 "A perfect replacement ... ListIcons'" (parsePropertyLine 不再吃
+    #        双引号里的 `'` 当行内注释起点)
+    #      —— mclistbox_pictop_px.ps1 PrintWindow 抓图, 数 Image1 蓝 ≥50 + Label14 暗
+    #      ≥1000 + Label15 暗 ≥500。无桌面 SKIP。
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
        WindowTitle = "McBrowser";
-       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1") }
+       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。

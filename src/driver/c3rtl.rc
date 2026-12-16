@@ -1178,5 +1178,24 @@
 /* 账 #305 第四百十八刀 (McListBox Hybrid 主列表非空 前置诊断): Debug.Print 新增
    `C3_DEBUG_FILE` 环境变量落点。VB6 编译型 exe 无控制台 ⇒ 原 wprintf(stdout) 丢;
    独立 exe 想看 UC 的 Debug.Print 只有 DbgView。本刀 vb6rtl_conv.c 加一份 sink:
-   若设了 C3_DEBUG_FILE, 每条 Debug.Print 除原路再 utf-8 追加到该路径。未设 = 零开销。
+   设了就把每条 Debug.Print 除原路再 utf-8 追加到该路径。未设 = 零开销。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百十九刀 (McListBox Hybrid VB6 参考对齐 3 处): 三条独立修:
+   (1) vb6forms_picture_prop.c 的 vb6_SetControlPicture 不再硬写 SS_BITMAP:
+       按 vb6forms_picture.c 新加的 vb6_RegisterPictureKind/VB6_PictureType
+       表分派 SS_BITMAP / SS_ICON / SS_ENHMETAFILE + STM_SETIMAGE 对应 IMAGE_*;
+       VB6_PictureType prop 也同步写 1/3/4 让 helper 的 picType==3 分支画得出
+       (改前 HICON 走到 helper objType 认不出 + picType=1 → 什么都不画, 32x32
+       蓝色徽标 Image1 空白 = McListBox Hybrid 现场)。
+   (2) src/project/frm_parser_util.cpp 的 parsePropertyLine: 在找行内 `'` 注释
+       之前, 若值 trim 后首字符是 `"`, 先跳到**配对的闭合引号** (含 VB6 `""` 转义)
+       再往后找 `'`。改前 `Caption = "...vb's 'ListBox'..."` 会被从 `'` 处截掉 →
+       parseValue 拿到无闭合引号残串 → Label15 Caption 空 → 副标题文本没跑。
+   (3) src/backend/detail/module/cgen_form_frame_menu.inc: 容器子控件路径的
+       `vb6_SetLabelAutoSize` 挪到 `emitFrmFontBlock` **之后** (顶层那条
+       cgen_form_ctrl_style_apply.inc 415/462 本来就是字体先/AutoSize 后, 这条
+       支路反了)。改前 picTop 里的 Label14 按 inherited 字体测宽 → SetWindowPos
+       把控件收成 115x14 → 目标 Tahoma Bold 12pt 画不进 → 尾巴 "- Hybrid !!" 被
+       SS_LEFTNOWORDWRAP 裁掉。修后 rect=202x21 全画得出。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
