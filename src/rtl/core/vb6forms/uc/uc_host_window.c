@@ -166,6 +166,20 @@ void vb6_UC_SetFont(void* font) {
     vb6_uc_applyFontNow();
 }
 
+/* 账 #305 第四百廿七刀 (blade-430 附带修列表底色): `UserControl.BackColor = v` 以前
+   只写全局 vb6_UserControl_BackColor (死变量, RTL 从不读), 没落到 host 窗口。于是
+   McListBox 这类靠 `UserControl.Cls` 铺底的 UC, Cls 走 vb6_GetControlBackColor(host)
+   → host 无 VB6_BackColorSet → 回落 COLOR_BTNFACE 灰, 而 VB6 里应是 UC 自己的白 BackColor
+   (参考 mclistbox_ref_vb.png 左/中列表纯白)。这里把赋值同时落到 host 窗口 (vb6_SetControlBackColor
+   自带 AutoRedraw 重铺 + 失效), 全局仍写一份给 `Me.BackColor` 读侧。
+   ⚠ 用 vb6_UserControl_hWnd (当前 UC 的 host, uc_host.c:277 在 UC 代码执行期设好),
+     与 vb6_UC_SetFont 走 vb6_ucCurrent 同一时机。 */
+void vb6_UC_SetHostBackColor(int32_t color) {
+    vb6_UserControl_BackColor = color;
+    HWND h = (HWND)vb6_UserControl_hWnd;
+    if (h) vb6_SetControlBackColor((void*)h, color);
+}
+
 void vb6_UC_SetFontFlag(int32_t which, int32_t value) {
     if (which == 0) {
         vb6_UserControl_FontBold = value ? -1 : 0;
@@ -248,7 +262,15 @@ void vb6_uc_autoRedrawSet(vb6_UCRec* r, int32_t on) {
 
 void vb6_uc_autoRedrawCls(vb6_UCRec* r) {
     if (!r || !r->adSurf.memDC) return;
-    vb6_uc_fillAmbient(r->adSurf.memDC, r->adSurf.w, r->adSurf.h, r->ambientBack);
+    /* 账 #305 第四百廿七刀: VB6 的 `UserControl.Cls` 用**控件自身**的 BackColor 铺底,
+       不是容器 ambient。McListBox 这类 UC 的 .ctl BackColor=白, 但改前这里一律填
+       r->ambientBack (容器灰 F0F0F0) → 列表底灰。vb6_UC_SetHostBackColor 已把 UC 的
+       UserControl.BackColor 落到 host 窗口 (VB6_BackColorSet), 故优先读它; 没设过
+       BackColor 的 UC (BackStyle=0 透明类, 如 czUI/ucSlider) 仍走 ambientBack, 零回归。 */
+    int32_t ole = r->ambientBack;
+    if (r->hwnd && GetPropW((HWND)r->hwnd, L"VB6_BackColorSet"))
+        ole = vb6_GetControlBackColor((void*)r->hwnd);
+    vb6_uc_fillAmbient(r->adSurf.memDC, r->adSurf.w, r->adSurf.h, ole);
 }
 
 /* 当前正在绘制的 UC 目标 DC (NULL = 不在绘制中)。见 vb6_UC_SetForeColor。 */

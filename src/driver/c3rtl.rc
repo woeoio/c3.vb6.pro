@@ -1304,3 +1304,34 @@
    K271+K276 全 True; dcsurf FR02 name=MS Sans Serif (CI 96 DPI 下 FR01 应绿,
    本地 120 DPI 是基线预存的 fs=7.8 不在 (8,9), 与本刀无关)。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿七刀 (blade-430): 修 UC 列表底色灰 —— `UserControl.BackColor = v`
+   落到 host 窗口。
+
+   用户反馈 McListBox Hybrid frmListBox 的左/中列表背景应是白色 (参考
+   mclistbox_ref_vb.png 三列表全 FFFFFF)，C3 却渲染成 F0F0F0 灰。取证:
+     - McListBox.ctl `BackColor = &H00FFFFFF&` (白), ReadProperties 里
+       `UserControl.BackColor = m_BackColor` (L2500);
+     - 但 codegen 把 `UserControl.BackColor = v` 编成写全局
+       `vb6_UserControl_BackColor = v` —— 那是个**死变量** (RTL 从不读),
+       没落到 host 窗口;
+     - `UserControl.Cls` → vb6_uc_autoRedrawCls 填的是 `r->ambientBack`
+       (容器灰 F0F0F0), 不是 UC 自身 BackColor → 列表底灰。
+   原生 VB.ListBox (右列表 List1) 走系统白底, 所以只有 McListBox UC 灰。
+
+   修 (三处, 与既有 UserControl.Font / Width/Height 落窗口同法):
+     ① cgen_assign_host_pseudo.inc: `UserControl.BackColor = v` 从通用全局赋值
+        改走 `vb6_UC_SetHostBackColor((int32_t)v)`。
+     ② uc_host_window.c 新增 `vb6_UC_SetHostBackColor`: 写全局 (读侧 Me.BackColor
+        仍可用) + `vb6_SetControlBackColor(vb6_UserControl_hWnd, color)` 落 host
+        窗口 (自带 AutoRedraw 重铺 + 失效)。
+     ③ uc_host_window.c 的 vb6_uc_autoRedrawCls: host 有 VB6_BackColorSet 时填
+        UC 自身 BackColor, 否则维持 ambientBack —— BackStyle=0 透明类 UC (czUI /
+        ucSlider, 从不设 UserControl.BackColor) 走老路径, 零回归。
+
+   实测: frmListBox 左/中/右列表全 FFFFFF; 4 McListBox 断言全 PASS; ucslider_px
+   PASS (路由没炸 ucSlider 背景); owned_temp_keeps / rtl_embedded / control_dc /
+   latebind_guard 全过; emit-manifest 硬漂 0。
+
+   ⚠ 本刀只动 UC BackColor 落窗口, 不含 SSTab tab 自绘 (owner-draw 另计, 见工作树
+     未提交改动)。touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */

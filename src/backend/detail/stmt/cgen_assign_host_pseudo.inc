@@ -175,6 +175,19 @@
                                 + "));  /* UserControl.Width/Height = v (实例窗口) */");
                     return;
                 }
+                /* 账 #305 第四百廿七刀: `UserControl.BackColor = v` 落 host 窗口。
+                   改前只写全局 vb6_UserControl_BackColor (死变量, RTL 从不读), 于是靠
+                   UserControl.Cls 铺底的 UC (McListBox 列表) 读到 host 无 BackColorSet
+                   → 回落 COLOR_BTNFACE 灰, 而 VB6 是 UC 自己的白 BackColor。与 Font /
+                   Width/Height 同法, 加一条专门出口走 vb6_UC_SetHostBackColor。 */
+                if (tgtHp == "vb6_UserControl_BackColor") {
+                    if (isVariantSlot(valHp, nullptr)) {  // P1.3: ast 不可得
+                        valHp = "vb6_VariantToLong(" + valHp + ")";
+                    }
+                    c_.emitLine("vb6_UC_SetHostBackColor((int32_t)(" + valHp
+                                + "));  /* UserControl.BackColor = v (落 host 窗口) */");
+                    return;
+                }
                 c_.emitLine(tgtHp + " = " + valHp + ";  /* <host pseudo>.<prop> = v */");
                 return;
             }

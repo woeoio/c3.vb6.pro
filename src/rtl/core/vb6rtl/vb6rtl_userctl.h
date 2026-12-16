@@ -339,8 +339,10 @@ extern int16_t vb6_UserControl_FontBold;
 extern int16_t vb6_UserControl_FontUnderline;
 /* `Set UserControl.Font = v` / `UserControl.FontBold = v` 的代码生成侧入口:
    写全局并立刻把派生 HFONT 选进当前 paint DC (VB6 的 hDC 立即吃新字体)。 */
-void vb6_UC_SetFont(void* font);
-void vb6_UC_SetFontFlag(int32_t which, int32_t value);   /* which: 0=Bold 1=Underline */
+ void vb6_UC_SetFont(void* font);
+ void vb6_UC_SetFontFlag(int32_t which, int32_t value);   /* which: 0=Bold 1=Underline */
+ /* 账 #305 第四百廿七刀: `UserControl.BackColor = v` 落 host 窗口 (修列表底色灰)。 */
+ void vb6_UC_SetHostBackColor(int32_t color);
 /* `UserControl.Extender.ZOrder v` 的实现 (HWND_TOP / HWND_BOTTOM)。 */
 void vb6_UC_ExtenderZOrder(int32_t* value, int32_t hasValue);
 /* 同上: 窗体第一帧之前把 TabStrip 宿主沉到父窗口最底 (VB6 实测 z 序)。 */
