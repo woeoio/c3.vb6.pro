@@ -20684,6 +20684,17 @@ if ($Category -in @("all", "asm")) {
             "X86-DBL:3.75", "X86-SUM5:15", "X86-BIG:4000000000",
             "X86-MAKE64:4294967297", "X86-DONE") -Arch "x86"
     }
+    # --- 账 #305 第四百卅七刀: asm 上下文关键字 (VB6 里 ASM 可作变量名) ---
+    if (Test-Path "$Tests\asm\asm_identifier.vbp") {
+        # ASM 数组/标量标识符形态 + 一个真 Asm 块, 同模块共存; asm 若被重新硬保留则编不过 -> 红。
+        Test-Vbp "asm_identifier" "$Tests\asm\asm_identifier.vbp" @(
+            "ASMI-ARR:10", "ASMI-VAL:1047", "ASMI-DONE") -Arch "x86"
+    }
+    if (Test-Path "$Tests\CTimerDemo\CTimerDemo.vbp") {
+        # CTimerDemo (MainForm Implements ITimer + CTimer.cls 手写字节码 Dim ASM(0 To (CODE_SIZE-1)))
+        # 整工程编译守卫: asm 若回归硬保留, Dim ASM(...)/ASM(i)=.. 编译失败 -> 此 COMPILE 变红。
+        Test-Compile "ctimerdemo_builds" "$Tests\CTimerDemo\CTimerDemo.vbp"
+    }
     # --- 项2/项3 混排 + 片段引用 VB 局部变量 (spec §12.5) ---
     if (Test-Path "$Tests\asm\asm_mixed_basic.vbp") {
         # 最小混排: 片段 + 一条 VB 语句; VB 语句覆盖片段写的返回值

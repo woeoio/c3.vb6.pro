@@ -13,6 +13,14 @@ namespace vb6c3 {
 // ============================================================
 
 StmtPtr Parser::parseStatement() {
+    // ai/vb-asm-extension-spec: Asm 是「上下文关键字」。VB6 里 ASM 可作变量/数组名, 故不再
+    // 硬保留。语句起始处若为标识符 "asm" 且其后不是 ( / = / . (那些情形 ASM 是变量: 下标访问、
+    // 赋值、成员访问), 才当作 Asm 汇编语句 / Asm...End Asm 块。与 len/erase/ptrsafe 同风格。
+    if (cur_.kind == TokenKind::Identifier && toLower(cur_.text) == "asm") {
+        TokenKind nk = peek2().kind;
+        if (nk != TokenKind::LeftParen && nk != TokenKind::Equals && nk != TokenKind::Dot)
+            return parseAsmStmt();
+    }
     switch (cur_.kind) {
         // --- 块语句 ---
         case TokenKind::If:       return parseIfStmt();
@@ -21,8 +29,7 @@ StmtPtr Parser::parseStatement() {
         case TokenKind::While:    return parseWhileWendStmt();
         case TokenKind::Select:   return parseSelectCaseStmt();
         case TokenKind::With:     return parseWithStmt();
-        // ai/vb-asm-extension-spec: Asm ... End Asm 内联汇编块
-        case TokenKind::Asm:      return parseAsmStmt();
+        // ai/vb-asm-extension-spec: Asm 是上下文关键字, 已在函数入口识别 (见上), 不再走 switch。
         // --- 跳转语句 ---
         case TokenKind::GoTo:     return parseGoToStmt();
         case TokenKind::GoSub:    return parseGoSubStmt();
@@ -499,7 +506,8 @@ StmtPtr Parser::parseAsmStmt() {
         if (t.kind == TokenKind::NewLine) { advance(); atLineStart = true; continue; }
         if (atLineStart && t.kind == TokenKind::End) {
             advance();                       // consume End
-            if (check(TokenKind::Asm)) {
+            // Asm 现为上下文关键字, `End Asm` 里的 Asm 是 Identifier (不再是 TokenKind::Asm)。
+            if (cur_.kind == TokenKind::Identifier && toLower(cur_.text) == "asm") {
                 advance();                   // consume Asm
                 endLine = t.line;
                 break;

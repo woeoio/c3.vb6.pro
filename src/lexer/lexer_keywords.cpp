@@ -28,8 +28,9 @@ void Lexer::initKeywords() {
         {"isnot", TokenKind::IsNot},
 
         {"with", TokenKind::With},
-        // ai/vb-asm-extension-spec: Asm 块起始 (End Asm 由 End + Asm 组合解析)
-        {"asm", TokenKind::Asm},
+        // ai/vb-asm-extension-spec: Asm 改为「上下文关键字」, 不在此登记为硬关键字——VB6 里
+        // ASM 可作变量/数组名, 硬保留会让 `Dim ASM(...)` / `ASM(0)=...` 之类全部编不过。
+        // 语句起始处的 "asm" 标识符由 Parser::parseStatement 判定是否走 Asm 汇编语句/块。
 
         {"dim", TokenKind::Dim}, {"redim", TokenKind::ReDim},
         {"preserve", TokenKind::Preserve},
