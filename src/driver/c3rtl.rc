@@ -1335,3 +1335,28 @@
 
    ⚠ 本刀只动 UC BackColor 落窗口, 不含 SSTab tab 自绘 (owner-draw 另计, 见工作树
      未提交改动)。touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿九刀 (blade-432): `UserControl.FillColor = v` 落 DC brush, 修 McListBox
+   选中项变空方框。
+
+   用户反馈: 左列表选中某项时, 目录名那格变成一个空心方框、名字看不见。取证:
+     - McListBox.ctl ReDrawList 选中分支: `UserControl.ForeColor = TmpBorderCol` +
+       `UserControl.FillColor = TmpSelCol1` + Win32 `Rectangle hDC, ...` 铺 SelColor 背景,
+       再 DrawText 画 m_SelForeColor(默认白) 文字;
+     - 但 `UserControl.FillColor = v` 编成写死全局 vb6_UserControl_FillColor (写值即弃,
+       RTL 从不读), hDC 里没有对应 brush ⇒ Rectangle 用默认刷 (白/空) 填, 选中格只有
+       边框、内部没铺 SelColor; blade-430 刚把 UC 底刷白, 于是白底 + 白字 = 名字看不见,
+       只剩 Rectangle 边框 = "方框"。
+     - SelColor 设计值 &H00F79A55 (RGB 55,154,247 浅蓝), m_SelGradient=Fill_None 走 Rectangle 路径。
+
+   修 (仿既有 vb6_UC_SetForeColor 落 DC 的写法):
+     ① uc_host_window.c 新增 vb6_UC_SetFillColor: 写全局 + CreateSolidBrush(resolve(ole))
+        SelectObject 进当前 DC (activePaintDC 或 vb6_UserControl_hDC); 跟踪本实例
+        vb6_UCRec.fillBrush, 换色时 DeleteObject 旧刷 (ReDrawList 每行都设, 不删必漏 GDI)。
+     ② vb6forms_uc_internal.h vb6_UCRec 加 HBRUSH fillBrush。
+     ③ cgen_assign_host_pseudo.inc: `UserControl.FillColor = v` 从通用全局赋值改走
+        vb6_UC_SetFillColor。声明加 vb6rtl_userctl.h。
+
+   实测: 点选 "Temp" → 选中格实心浅蓝填充 + 目录名可读 (media_read 复核); 4 McListBox 断言
+   全 PASS; owned_temp_keeps / rtl_embedded PASS; emit-manifest 硬漂 0 (设 FillColor 的
+   UC 都在 env 档)。touch 本文件 = 让 RCDATA 重包一次 (§B99②, uc_host_window.c 改了)。 */

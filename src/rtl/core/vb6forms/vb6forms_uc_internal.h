@@ -163,6 +163,9 @@ typedef struct vb6_UCRec {
     // ambient=#393939) 会把先建控件的后续重绘底色一起改掉 (实测 ucSlider1(4) 的
     // 73 DIP 里整片被刷成 #393939, 参考 VB6 是窗体色 f0f0f0)。创建时定死, 重绘只读本格。
     int32_t   ambientBack;
+    // 账 #305 第四百廿九刀: `UserControl.FillColor = v` 选进当前 DC 的那枚 solid brush,
+    // 跟踪它以便下次替换时 DeleteObject (McListBox 选中项 Rectangle 填充靠这个 brush)。
+    HBRUSH    fillBrush;
 } vb6_UCRec;
 
 // 缺陷 3: Refresh 的重入闸门。WM_PAINT/WM_PRINTCLIENT 进出时加减; Refresh 只在

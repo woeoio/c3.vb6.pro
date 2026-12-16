@@ -287,6 +287,28 @@ void vb6_UC_SetForeColor(int32_t ole) {
     if (dc) SetTextColor(dc, vb6_uc_resolve_color(ole));
 }
 
+/* 账 #305 第四百廿九刀: `UserControl.FillColor = v` 落 DC brush。
+   McListBox 选中项用 `UserControl.FillColor = TmpSelCol1` + Win32 `Rectangle hDC,...`
+   铺 SelColor 背景 (文字再画 m_SelForeColor 白)。改前 FillColor 只写死全局
+   vb6_UserControl_FillColor (写值即弃), hDC 里没有对应 brush → Rectangle 用默认刷
+   (白/空) 填 → 选中格只有边框、内部没铺 SelColor, 白字落白底看不见 (用户见"方框")。
+   仿 vb6_UC_SetForeColor: 把 solid brush 选进当前 DC, 并跟踪本实例上一枚 brush 删除。
+   ⚠ 只 SelectObject 不 DeleteObject 旧刷 = 每画一项漏一枚 GDI 对象 (ReDrawList 每行
+     都设 FillColor), 故必须删上一枚。 */
+void vb6_UC_SetFillColor(int32_t ole) {
+    vb6_UserControl_FillColor = ole;
+    HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
+    if (!dc) return;
+    HBRUSH nb = CreateSolidBrush(vb6_uc_resolve_color(ole));
+    if (!nb) return;
+    SelectObject(dc, nb);
+    vb6_UCRec* r = vb6_ucCurrent;
+    if (r) {
+        if (r->fillBrush) DeleteObject(r->fillBrush);   /* 已被 nb 换下, 安全删 */
+        r->fillBrush = nb;
+    }
+}
+
 /* ---------------------------------------------------------------------------
    缺陷 1 (禁用项光标): `UserControl.MousePointer = v` 的落地点。
    .ctl 在 MouseMove 里对 Disabled 项设 vbNoDrop(12)、对可用项设 vbCustom(99),

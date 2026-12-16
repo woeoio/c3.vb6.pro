@@ -126,6 +126,14 @@
                                 ");  /* UserControl.ForeColor = v (DC 文本色) */");
                     return;
                 }
+                /* 账 #305 第四百廿九刀: `UserControl.FillColor = v` 落 DC brush。McListBox
+                   选中项靠它 + Win32 Rectangle 铺 SelColor 背景; 改前裸写死全局 → Rectangle
+                   用默认刷, 选中格只有边框、白字落白底看不见。仿 ForeColor 走 setter。 */
+                if (tgtHp == "vb6_UserControl_FillColor") {
+                    c_.emitLine("vb6_UC_SetFillColor((int32_t)(intptr_t)" + valHp +
+                                ");  /* UserControl.FillColor = v (DC brush) */");
+                    return;
+                }
                 /* 缺陷 1: MousePointer 也要落进实例记录并应用到宿主窗口。以前裸写全局,
                    宿主窗口从不读 => .ctl 给 Disabled 项设的 vbNoDrop 不生效。 */
                 if (tgtHp == "vb6_UserControl_MousePointer") {
