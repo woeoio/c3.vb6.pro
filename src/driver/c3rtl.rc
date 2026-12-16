@@ -1174,3 +1174,9 @@
    低 24 位。此前绘制层 4 份 inline 判据各自为政、还有裸 (COLORREF) 强转把系统色负值
    当 COLORREF 造刷 (VBFlexGridDemo Picture2 `BackColor=&H8000000D&` 画成 RGB(13,0,0))。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百十八刀 (McListBox Hybrid 主列表非空 前置诊断): Debug.Print 新增
+   `C3_DEBUG_FILE` 环境变量落点。VB6 编译型 exe 无控制台 ⇒ 原 wprintf(stdout) 丢;
+   独立 exe 想看 UC 的 Debug.Print 只有 DbgView。本刀 vb6rtl_conv.c 加一份 sink:
+   若设了 C3_DEBUG_FILE, 每条 Debug.Print 除原路再 utf-8 追加到该路径。未设 = 零开销。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */

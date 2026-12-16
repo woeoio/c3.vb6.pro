@@ -1034,6 +1034,27 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
 // Debug对象
 // ============================================================
 
+// 账 #305 第四百十八刀 前置: C3_DEBUG_FILE 环境变量把 Debug.Print 落一份到文件。
+//   VB6 里 Debug.Print 走 OutputDebugString, IDE 里可见; 独立 exe 只能靠 DbgView。
+//   C3 编译的 GUI exe 默认没分配控制台, 原 wprintf / vb6_ConWriteOutW 到 stdout 就丢了。
+//   开一个环境变量, 设了就把每条 Debug.Print 逐行追加到指定路径, 便于本机诊断脚本抓取。
+//   未设置 = 原行为, 零开销。落点接在**唯一被 cgen 发射**的那族函数 (vb6_DebugWrite*)
+//   上; vb6_Debug_Print / vb6_DebugPrintStr 那两枚**旧接口** (未被 cgen 走) 原样保留,
+//   以免动到 owned_temp_keeps K5 快照 (账 #305 第四百十八刀 归因)。
+static FILE* vb6_debug_file_handle(void) {
+    static FILE* fp = NULL;
+    static int inited = 0;
+    if (!inited) {
+        inited = 1;
+        char env[4096] = {0};
+        DWORD n = GetEnvironmentVariableA("C3_DEBUG_FILE", env, sizeof(env) - 1);
+        if (n > 0 && n < sizeof(env) - 1) {
+            fp = fopen(env, "a");
+        }
+    }
+    return fp;
+}
+
 void vb6_Debug_Print(BSTR s) {
     if (s) {
         wprintf(L"%ls\n", s);
@@ -1282,6 +1303,11 @@ void vb6_ConWriteErrW(const wchar_t* s, int len) {
 }
 
 void vb6_DebugPrintStr(BSTR s) {
+    // 账 #305 第四百十八刀 归因: 旧版这里曾想接 C3_DEBUG_FILE 出口, 但那会把
+    //   `handoff-reads:vb6_BSTR_Len` 改成 `handoff-to-plain:vb6_debug_emit`,
+    //   K5 快照漂移 2 行被 CI 挡下。cgen 实际发射 Debug.Print **不走这一路**
+    //   (走 vb6_DebugWriteBSTR + vb6_DebugWriteNewline), 故此出口原样保留,
+    //   C3_DEBUG_FILE 落点只挂在 DebugWrite* 那一族 (见下方 vb6_debug_write_piece)。
     if (s) {
         vb6_ConWriteOutW((const wchar_t*)s, (int)vb6_BSTR_Len(s));
     }
@@ -1289,29 +1315,48 @@ void vb6_DebugPrintStr(BSTR s) {
     fflush(stdout);
 }
 
-// Debug.Print 分项输出
-void vb6_DebugWriteBSTR(BSTR s) {
-    if (s) vb6_ConWriteOutW((const wchar_t*)s, (int)vb6_BSTR_Len(s));
+// Debug.Print 分项输出 —— cgen 把 `Debug.Print x, y, "text"` 拆成若干
+// vb6_DebugWriteBSTR / vb6_DebugWriteLong / vb6_DebugWriteDouble, 最后一条 vb6_DebugWriteNewline。
+// 账 #305 第四百十八刀: 每一枚都要过 C3_DEBUG_FILE 那一路。
+static void vb6_debug_write_piece(const wchar_t* wtext, int len) {
+    vb6_ConWriteOutW(wtext, len);
     fflush(stdout);
+    FILE* fp = vb6_debug_file_handle();
+    if (fp && wtext && len > 0) {
+        int mb = WideCharToMultiByte(CP_UTF8, 0, wtext, len, NULL, 0, NULL, NULL);
+        if (mb > 0) {
+            char* buf = (char*)malloc((size_t)mb + 1);
+            if (buf) {
+                WideCharToMultiByte(CP_UTF8, 0, wtext, len, buf, mb, NULL, NULL);
+                buf[mb] = 0;
+                fputs(buf, fp);
+                free(buf);
+            }
+        }
+    }
+}
+
+void vb6_DebugWriteBSTR(BSTR s) {
+    if (s) vb6_debug_write_piece((const wchar_t*)s, (int)vb6_BSTR_Len(s));
 }
 
 void vb6_DebugWriteLong(int32_t n) {
     wchar_t buf[32];
-    swprintf(buf, 32, L"%d", (int)n);
-    vb6_ConWriteOutW(buf, (int)wcslen(buf));
-    fflush(stdout);
+    int len = swprintf(buf, 32, L"%d", (int)n);
+    if (len > 0) vb6_debug_write_piece(buf, len);
 }
 
 void vb6_DebugWriteDouble(double d) {
     wchar_t buf[64];
-    swprintf(buf, 64, L"%g", d);
-    vb6_ConWriteOutW(buf, (int)wcslen(buf));
-    fflush(stdout);
+    int len = swprintf(buf, 64, L"%g", d);
+    if (len > 0) vb6_debug_write_piece(buf, len);
 }
 
 void vb6_DebugWriteNewline(void) {
-    vb6_ConWriteOutW(L"\n", 1);
+    vb6_debug_write_piece(L"\n", 1);
     fflush(stdout);
+    FILE* fp = vb6_debug_file_handle();
+    if (fp) fflush(fp);
 }
 
 void vb6_DebugOutputFmt(const char* fmt, ...) {

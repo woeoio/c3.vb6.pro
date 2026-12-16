@@ -1027,10 +1027,14 @@ $script:GuiCases = @(
     # 无外部 OCX 依赖: SSTab 走 C3 内置原生实现 (frmListBox 才用, 且非启动窗体)。
     #   ③ 交互转场 (账 #305 第四百三刀): 点 frmBrowser 的 Done 按钮后进程存活、frmListBox
     #      出现且 frmBrowser 卸载 —— mclistbox_done_px.ps1 (无桌面则 SKIP, 不放松编译/运行判据)。
+    #   ④ 主列表非空 (账 #305 第四百十八刀): frmListBox 里 McListBox1 (Mode=2 FolderList,
+    #      Path="c:\") 必须列出 C:\ 一级文件夹 + 黄色 folder 图标 —— mclistbox_folders_px.ps1
+    #      抓 PrintWindow, 数主列表区黄色像素 ≥25 + 文本暗像素 ≥40 (改前 vb6_FixedStrToBSTR
+    #      截 NUL ⇒ InStr 找不到 ⇒ Left$(x,-1) err=5 ⇒ m_Items 空, 现修)。
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
        WindowTitle = "McBrowser";
-       PixelAssert = @("guisample\mclistbox_done_px.ps1") }
+       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。

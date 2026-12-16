@@ -261,8 +261,15 @@ static inline BSTR vb6_BSTR_FromANSIBufFixed(const char* buf, int32_t n) {
 // 账 #118 续: UDT 定长串字段 (`As String * N`) 的 ABI 表示是内联 `char[N]`
 // (VB6 在 UDT 里存 ANSI 字节, 见 cgen_decl.cpp 结构体侧)。下面两枚是它与 BSTR
 // 之间的唯一换算出口: 读侧按 NUL 截到 cap 以内, 写侧按 N 右补空格/右截断。
+// 账 #305 第四百十八刀 (blade-424): UDT 定长串字段 (`Type T: f As String * N`) 的读侧
+//   出口。VB6 真语义: 定长串是**内联 N 字节 ANSI 缓冲** (`SHGetFileInfo` / `FindFirstFile`
+//   写完后, 尾部 NUL 也是变量内容的一部分); 于是 `InStr(r.f, Chr$(0))` 找得到 NUL 位置,
+//   `Left$(r.f, InStr(...)-1)` 截出真名。改前 `vb6_FixedStrToBSTR → vb6_BSTR_FromANSIBuf`
+//   在第一个 NUL 处**截断**, 于是 McListBox 的 `cFileName` 交回长度 1 的 "." (无 NUL),
+//   下一站 `Left$(".", 0-1)` 报 err=5, 整个 ScanPath 直接空表 —— 主列表空 (账 #305 第四百十八刀)。
+//   与 265 行 `As String * N` Declare 出参回写 (`vb6_BSTR_FromANSIBufFixed`) 同一条口径。
 static inline BSTR vb6_FixedStrToBSTR(const char* buf, int32_t cap) {
-    return vb6_BSTR_FromANSIBuf(buf, cap);
+    return vb6_BSTR_FromANSIBufFixed(buf, cap);
 }
 static inline void vb6_FixedStrAssign(char* buf, int32_t cap, BSTR value) {
     if (!buf || cap <= 0) return;
