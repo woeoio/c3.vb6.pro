@@ -4660,6 +4660,17 @@ stdout 打完 `F5[2]` 才崩，因为崩点在循环尾的栈 VARIANT 清理，�
     同批两条夹具读数纪律：画完问像素要放在 **Timer 第一拍**（Form_Load 里 `GetPixel` 全 -1 = CLR_INVALID），
     DC 用 `GetDC(控件 hwnd)` 而不是 `控件.hDC`（后者在这枚夹具上读出 0，属 #196 那一族的另一问）。
 
+20. **`Debug.Print` 在 C3 编译产物里的两条出口**（2026-12-16，账 #305 第四百十八刀 blade-424 起）：
+    cgen 发射 `Debug.Print x` 落 `vb6_DebugWriteBSTR` / `_Long` / `_Double` + `vb6_DebugWriteNewline`
+    一族（`src/rtl/core/vb6rtl/vb6rtl_conv.c`），**不是** `vb6_Debug_Print` / `vb6_DebugPrintStr`
+    那两枚旧接口（后者是历史名，未被 cgen 走；动它们会触发 `owned_temp_keeps` K5 快照漂移）。
+    stdout 那一路照旧（`vb6_ConWriteOutW` + `fflush`），行为一字未改；额外一份走
+    `C3_DEBUG_FILE=<绝对路径>`，设了才开、utf-8 追加。**默认不设 = 零行为变化、零开销**，
+    任何老用例 / CI / 依赖 stdout 的判据不受影响。用法与 `AGENTS.md` 「Debug.Print 与运行时环境
+    变量」一节同表；GUI exe 无控制台时是本仓最实用的 VB 层现场抓取手段。首红归因（同一刀里
+    把这枚 sink 也接到了旧接口 → CI `owned_temp_keeps` K5 报 `~vb6_Debug_Print|0 / ~vb6_DebugPrintStr|0`）
+    已在账本 418 刀那行完整记录，回头别再动那两枚旧口。
+
 
 
 - **跨层的判据表住在 `src/common`（账 #219 起）**：一张"哪个成员叫什么 / 能不能裸写"的表（`kHostPseudoRows`）原先在 `src/backend/cgen_util_com.cpp` 的匿名 namespace 里，四个消费点都在发码侧。语义层要问同一件事时**不许把名字抄进 semantics**（抄一份就是第二个权威，本账那 48 条噪声就是这么来的），而是把表搬进 `src/common/host_pseudo.hpp`，两头只问 `hostPseudoBareEligible(obj, member)` 这一句。common 不得向上依赖 semantics，所以表里的 `Symbol::toLower` 换成头文件自带的 `hostPseudoLower`。哨兵 `check_host_pseudo_table.ps1` 的表路径 / `must` / `deny` 三处跟着表搬家，含义是"这张表只许有一个家、语义层只许问它"

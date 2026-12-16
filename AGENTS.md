@@ -39,3 +39,43 @@
   - 不用 7 独有特性：三元 ? : 、空合 ?? 、管道链 && / || 、-Parallel、Get-Error、-noinfo 之类。
   - 别把 bash/cmd 习惯混进 pwsh（如 %% 当命令、sed 当 cmdlet）。
 - **改完两头都验再提交**：用 powershell.exe（5.1）与 pwsh（7）分别 [Parser]::ParseFile 得 0 错误，再跑 pwsh scripts/check_ps51_joinpath.ps1 必须绿。
+
+
+## Debug.Print 与运行时环境变量（每刀都会用到）
+
+**VB6 的 `Debug.Print` 在 C3 编译产物里的落点**（账 #305 第四百十八刀 blade-424 起）：
+
+- cgen 把 `Debug.Print x, "lit", y` 拆成若干 `vb6_DebugWriteBSTR` / `_Long` / `_Double`，最后一条 `vb6_DebugWriteNewline`。落点在 `src/rtl/core/vb6rtl/vb6rtl_conv.c: vb6_debug_write_piece`。
+- **stdout 那一路照旧写**（`vb6_ConWriteOutW` + `fflush(stdout)`），与旧版行为一字不差。**任何老用例 / CI / 依赖 stdout 的判据不受影响。**
+- **额外一路**：只有当被调 exe 的进程环境里设了 `C3_DEBUG_FILE=<绝对路径>`，才在同一枚 `vb6_debug_write_piece` 里 utf-8 追加一行到该文件；未设 = 零开销、零行为变化。
+- **为什么加这一路**：C3 编出的 GUI exe 默认没分配控制台，`wprintf` / `ConWriteOutW` 到 stdout 就丢了；VB6 IDE 里 `Debug.Print` 走 `OutputDebugString` 又只能被 DbgView 抓到。开一个环境变量把 UC/Form 的 `Debug.Print` 落盘，本机能直接 `Get-Content` 追现场（账 #305 第四百十八刀定位 McListBox `ScanPath` err=5 就是靠这个）。
+- **用法**：
+  ```powershell
+  $env:C3_DEBUG_FILE = "$env:TEMP\trace.log"
+  .\SomeExe.exe
+  Get-Content $env:C3_DEBUG_FILE
+  ```
+  `Start-Process` 时子进程默认继承，PowerShell `$env:` 就够；.NET `ProcessStartInfo.EnvironmentVariables['C3_DEBUG_FILE'] = ...` 也行。
+- **回退 / 移除**：不设变量 = 完全走老路径；这枚 sink 不改 `vb6_Debug_Print` / `vb6_DebugPrintStr` 两枚旧接口（cgen 不走那两路，动它们会触发 `owned_temp_keeps` K5 快照漂移，第一次 CI 就红在这）。
+
+**其他运行时环境变量清单（都是可选，未设 = 原行为）**：
+
+| 变量 | 生效面 | 用途 |
+|------|--------|------|
+| `C3_DEBUG_FILE=<path>` | VB 层 `Debug.Print` | 副出口写文件（本刀新加） |
+| `C3_CRASH_TRACE=1` | 未处理异常 | dbghelp 栈回溯 + SEH 现场（历史约定，见 README 九、C3_FIX_HANDOFF §C2） |
+| `C3_COM_TRACE=1` | `vb6_com_*` | CreateObject / ProgID / 装箱决策追踪 |
+| `C3_ERR_TRACE=1` | 错误 raise 站 | `Err.Raise` / longjmp 落点栈 |
+| `C3_FORMS_TRACE=1` | `vb6forms.c` | CreateFormWindow / RegisterClassEx 现场 |
+| `C3_BAG_TRACE=1` | `uc_propbag.c` | PropBag 的 ReadProperty / WriteProperty 命中表 |
+| `C3_UCP_TRACE=1` | UC 生命周期 | UserControl 装载 / Terminate 序列 |
+| `C3_HOST_MEMBER_MISS` / `C3_HOST_438` / `C3_LATEBIND_MISS` | 宿主成员晚绑定 | 缺臂点名（stderr 直出，无需开关，出现即知） |
+| `C3_OCX_TRACE=1` | Ocx 装载 | 外部 OCX 装载路径 |
+| `C3_SA_TRACE=1` | SafeArray 边界 | 数组越界 / 类型不匹配现场 |
+| `C3_PAGEHEAP=1` | GDI/USER 页堆 | 打开 Application Verifier 风格的页堆（配合崩溃复现） |
+
+**排查一刀的推荐路径**（账 #305 通用姿势）：
+1. 先跑 `Start-Process` + 设 `C3_DEBUG_FILE` 抓 VB 侧 `Debug.Print`；
+2. 若 VB 层看不到关键，`--emit-c --keep-for-debug` 或 `--dump-symbols` 看发码；
+3. 若怀疑晚绑定 / PropBag / UC 装载，加对应 `C3_*_TRACE=1` 再跑一次；
+4. 崩了就叠 `C3_CRASH_TRACE=1` 拿栈。

@@ -342,6 +342,7 @@ VBMAN 编译过程的问题日志见 `archive/vbman/c3log/001.md ~ 054.md`。
 | 部分 `.md` 带 UTF-8 BOM | 编辑时保持原样 |
 | 构建目录 | `.build\` 可随时删除重建；遇 release-only 崩溃先 `--clean-first` 全量重建再复现 |
 | 崩溃追踪 | 设环境变量 `C3_CRASH_TRACE=1` 启用 dbghelp 栈追踪 |
+| Debug.Print 落盘 | 设环境变量 `C3_DEBUG_FILE=<绝对路径>` 让 VB 层 `Debug.Print` 除 stdout 外**再追加一份** utf-8 到该文件（stdout 那一路一字未动，默认不设 = 原行为）。GUI exe 无控制台时抓 UC 现场用；账 #305 第四百十八刀起。其它 `C3_*_TRACE` 见 `AGENTS.md` |
 
 ### 版本号约定（唯一权威源）
 
