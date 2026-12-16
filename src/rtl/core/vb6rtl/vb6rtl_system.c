@@ -873,7 +873,16 @@ int vb6_Forms_QuitPending(void) { return g_formQuitPending; }
 
 /* 生成码 (cgen_form_wndproc_dispatch.inc 的 Fix 144) 在启动窗体 WM_DESTROY 里
  * 调这一枚代替旧的 PostQuitMessage(0)。区别只在于：这条意头**还能被撤销**。 */
-void vb6_Forms_RequestQuit(void) { g_formQuitPending = 1; }
+void vb6_Forms_RequestQuit(void) {
+    /* 账 #305 第四百三刀: 启动窗体销毁 ≠ 程序结束 —— VB6 真实语义是「一个窗体都不剩才退」。
+     * 旧写法无条件置 quit, 于是「先 Show 子窗体再 Unload Me」的转场 (McListBox.ctl cmdDone:
+     * frmListBox.Show 后 Unload Me) 会在子窗体已可见 (g_formCount 仍 >0) 时被误判退出。
+     * WM_DESTROY 里 vb6_Forms_Unregister 已先一步把本窗体摘出列表, 故此处 g_formCount 反映
+     * 「除本窗体外还剩几个」。只在 0 时置 quit, 与 Unregister 的 g_formCount==0 同一口径。
+     * C30-9 的「Unload Me 紧跟 Main.Show」仍成立: 那支里 Unload 时 g_formCount 已 0 → 置位,
+     * 随后 Show 的 Register 清掉; 本改动只挡住「还有别的窗体活着」这一误退。 */
+    if (g_formCount == 0) g_formQuitPending = 1;
+}
 
 void vb6_Forms_Register(void* hwnd_, const char* name) {
     if (g_formCount < VB6_MAX_FORMS) { g_formList[g_formCount++] = (HWND)hwnd_; }

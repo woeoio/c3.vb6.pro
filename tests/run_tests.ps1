@@ -1025,9 +1025,12 @@ $script:GuiCases = @(
     #   ② 主窗出现 (标题含 "McBrowser") + 退出码 0 → 守 blade-420 (uc_collection 对真实 COM 对象
     #      计引用, 修 IPicture UAF/0xC0000374) 不回归。
     # 无外部 OCX 依赖: SSTab 走 C3 内置原生实现 (frmListBox 才用, 且非启动窗体)。
+    #   ③ 交互转场 (账 #305 第四百三刀): 点 frmBrowser 的 Done 按钮后进程存活、frmListBox
+    #      出现且 frmBrowser 卸载 —— mclistbox_done_px.ps1 (无桌面则 SKIP, 不放松编译/运行判据)。
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
-       WindowTitle = "McBrowser" }
+       WindowTitle = "McBrowser";
+       PixelAssert = @("guisample\mclistbox_done_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。

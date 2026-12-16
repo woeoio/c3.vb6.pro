@@ -985,9 +985,22 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             c_.emitLine("        int32_t* handled, int32_t* ret, void* hwnd, uint32_t msg,");
             c_.emitLine("        uintptr_t wp, intptr_t lp) {");
             c_.emitLine("    int16_t h = 0; int32_t r = 0;");
+            // 账 #305 第四百三刀: zSubclass_Proc 的消息参数 (hWnd/uMsg/wParam/lParam) 有的
+            // 控件按 ByRef 声明 (McListBox, C 形参是 int32_t*), 有的按 ByVal 声明 (b815, 是
+            // int32_t)。旧写法一律传值 → ByRef 型里 `*uMsg` 解引用消息号 (WM_TIMER=275) →
+            // av read 0x113 (McListBox 点 Done 转场崩); 但若改成一律传地址, ByVal 型又会把
+            // 指针当数比较 (b815 的 `If uMsg = &H113` 永远不等, 计时器计数归零)。正解是照
+            // 各自签名逐一决定: ByRef 传 &局部, ByVal 传局部值。
+            c_.emitLine("    int32_t lhwnd = (int32_t)(intptr_t)hwnd, lmsg = (int32_t)msg,");
+            c_.emitLine("                 lwp = (int32_t)wp, llp = (int32_t)lp;");
+            auto byRefArg = [&](size_t idx, const char* name) -> std::string {
+                return (idx < hs->P().params.size() && !hs->P().params[idx].isByVal)
+                           ? (std::string("&") + name) : std::string(name);
+            };
+            std::string a3 = byRefArg(3, "lhwnd"), a4 = byRefArg(4, "lmsg");
+            std::string a5 = byRefArg(5, "lwp"),   a6 = byRefArg(6, "llp");
             c_.emitLine("    vb6_" + ctl + "_zSubclass_Proc((vb6_cls_" + ctl + "*)me, (int16_t)before,");
-            c_.emitLine("            &h, &r, (int32_t)(intptr_t)hwnd, (int32_t)msg,");
-            c_.emitLine("            (int32_t)wp, (int32_t)lp);");
+            c_.emitLine("            &h, &r, " + a3 + ", " + a4 + ", " + a5 + ", " + a6 + ");");
             c_.emitLine("    if (handled) *handled = h;");
             c_.emitLine("    if (ret) *ret = r;");
             c_.emitLine("}");
