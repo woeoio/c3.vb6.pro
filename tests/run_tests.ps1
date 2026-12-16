@@ -1035,14 +1035,20 @@ $script:GuiCases = @(
     #      · Image1 32x32 蓝色徽标 (HICON, 走 SS_ICON + VB6_PictureType=3, 不再被误当 HBITMAP)
     #      · Label14 "McListBox 3.2 - Hybrid !!" Tahoma Bold 12pt AutoSize (容器子控件
     #        AutoSize 挪到 emitFrmFontBlock 之后)
-    #      · Label15 "A perfect replacement ... ListIcons'" (parsePropertyLine 不再吃
-    #        双引号里的 `'` 当行内注释起点)
-    #      —— mclistbox_pictop_px.ps1 PrintWindow 抓图, 数 Image1 蓝 ≥50 + Label14 暗
-    #      ≥1000 + Label15 暗 ≥500。无桌面 SKIP。
+    #      · Label15 "A perfect replacement for vb's 'ListBox' control, with 'Item HighLight'
+    #        and 'ListIcons'" (parsePropertyLine 不再吃双引号里的 `'` 当行内注释起点)
+    #      —— mclistbox_pictop_px.ps1 PrintWindow 抓图, 数 Image1 蓝 ≥50/30 + Label14 暗
+    #      ≥800/400 + Label15 暗 ≥500/250 (阈值按 image width 分档)。无桌面 SKIP。
+    #   ⑥ SSTab 6 tab 单行 (账 #305 第四百廿三刀): SSTab1 (Tabs=6 TabsPerRow=6) 6 枚 tab
+    #      (General / Appearance / Operations / Style / Speed / Hybrid Modes) 排成**单行**,
+    #      而不是自然宽下 Windows TabCtrl 自己按 3+3 换行 (改前 sstabApplyRowMetrics 只在
+    #      count>tabsPerRow 才 TCS_FIXEDWIDTH, count==tabsPerRow 走自然宽 → 装不下换行)。
+    #      mclistbox_tabs_px.ps1 PrintWindow 抓图, 数 tab strip 暗像素 ≥700/400 + 独立文字
+    #      段 ≥4 (阈值同上, 分档)。
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
        WindowTitle = "McBrowser";
-       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1") }
+       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1", "guisample\mclistbox_tabs_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。

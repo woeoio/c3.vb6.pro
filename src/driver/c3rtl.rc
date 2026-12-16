@@ -1189,6 +1189,19 @@
    像素从 567 掉到 1, white=642 (picTop 透出来)。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
 
+/* 账 #305 第四百廿三刀 (blade-426): vb6forms_sstab.c 的 sstabApplyRowMetrics
+   不再"仅当 count > tabsPerRow 才 TCS_FIXEDWIDTH", 而是 **tabsPerRow > 0 一律走
+   TCS_FIXEDWIDTH + SetItemSize((avail-24)/tabsPerRow)**。VB6 SSTab 的语义就是
+   TabsPerRow=N "每行 N 个 tab, 不随 caption 宽度变"; 改前 count==tabsPerRow=6
+   走自然宽, 6 枚自然宽 (General 50 / Appearance 75 / Operations 75 / Style 40 /
+   Speed 50 / Hybrid Modes 85 ≈ 375) 塞不进 SSTab 客户宽 (96 DPI 下约 361) ⇒
+   Windows SysTabControl32 自然换行成 3+3 双行, 与 VB6 参考图 (120 DPI 单行) 观感
+   不一致, 96 DPI runner 上还会更挤。修后单行 6 格 (每格 71 逻辑 px, 铺满 451 客户
+   宽)。GA 新加 tests/guisample/mclistbox_tabs_px.ps1 - PrintWindow 抓 frmListBox,
+   数 SSTab tab strip 区域 (96 DPI image x=220..585 y=139..165 / 120 DPI image
+   x=273..715 y=174..205) 暗像素 (96 ≥400 / 120 ≥700) + 独立文字段 (≥4)。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
 /* 账 #305 第四百十九刀 (McListBox Hybrid VB6 参考对齐 3 处): 三条独立修:
    (1) vb6forms_picture_prop.c 的 vb6_SetControlPicture 不再硬写 SS_BITMAP:
        按 vb6forms_picture.c 新加的 vb6_RegisterPictureKind/VB6_PictureType
