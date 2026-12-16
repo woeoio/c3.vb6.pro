@@ -658,6 +658,10 @@ static BOOL CALLBACK vb6_ucFontReleaseCb(HWND hw, LPARAM lp) {
         fprintf(stderr, "[FONT_REL] hw=%p font=%p\n", (void*)hw, (void*)h);
     if (h && GetObjectType(h) == OBJ_FONT) DeleteObject(h);
     RemovePropW(hw, L"VB6_CtrlFont");
+    /* 账 #305 第四百廿六刀 (blade-429): VB6_CtrlFontName 是 vb6_SetControlFontFromLogFont
+       在 SetProp 前挂的 BSTR, 释放时要 SysFreeString。 */
+    BSTR nm = (BSTR)RemovePropW(hw, L"VB6_CtrlFontName");
+    if (nm) SysFreeString(nm);
     return TRUE;
 }
 
@@ -684,7 +688,36 @@ static int vb6_GetControlLogFont(void* hwnd, LOGFONTW* plf) {
 // 第二位消费者 (UC 宿主窗口与窗体顶层以前压根没人给它们发字体)。**不抄第二份**, 只在头里露出来。
 void vb6_SetControlFontFromLogFont(void* hwnd, const LOGFONTW* plf) {
     if (!hwnd || !plf) return;
-    HFONT hNewFont = CreateFontIndirectW(plf);
+    /* 账 #305 第四百廿六刀 (blade-429): 存 VB6 语义 face name + 造 HFONT 前把
+       "MS Sans Serif" 位图别名映射到 "Tahoma" (TTF)。
+       **语义层** (plf->lfFaceName) 记 VB6 项目里那枚声明的字体名 —— 存进
+       VB6_CtrlFontName prop 供 vb6_GetControlFontName 读回 (与参考机 VB6 一致,
+       K276 face-M=True / dcsurf FR01 "MS Sans Serif" 都靠它)。
+       **渲染层** (CreateFontIndirectW 拿到的那份) 换成 "Tahoma" —— VB6 项目在
+       Win11 主题下 GDI 的字体映射也是这么做的: "MS Sans Serif" 是点阵 .fon
+       名, lfQuality 位对它无效 (wingdi.h: 位图 ANTIALIASED/NONANTIALIASED/
+       CLEARTYPE quality 一律等同 DEFAULT_QUALITY), 而位图本身无 grayscale AA;
+       VB6 参考图里 07/18/2C/41/52/78/A8/C4/D8/E9 那一整套中间灰阶来自 Tahoma
+       TTF 的 smooth AA。C3 之前直接把 "MS Sans Serif" 塞 CreateFontIndirectW,
+       渲染硬黑 (000000 / F3F3F3, 无中间灰阶), 与 VB6 不等价。
+       ⚠ 只有 vb6_GetControlLogFont (WM_GETFONT + GetObject 那条) 才拿到
+         物理层的 "Tahoma"; 语义层的 VB6_CtrlFontName prop 是**独立的一格**,
+         用户 `.Font.Name = "Foo"` 走 vb6_SetControlFontName → 又走到本函数,
+         prop 会被覆写回 "Foo", 一致。 */
+    LOGFONTW lf = *plf;
+    {
+        /* 存 VB6 语义 face 名 (LF_FACESIZE 以内, 空串不存) */
+        if (plf->lfFaceName[0]) {
+            BSTR old = (BSTR)RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+            if (old) SysFreeString(old);
+            SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(plf->lfFaceName));
+        }
+        /* 位图别名映射 (只影响渲染层) */
+        if (lstrcmpW(lf.lfFaceName, L"MS Sans Serif") == 0) {
+            wcscpy(lf.lfFaceName, L"Tahoma");
+        }
+    }
+    HFONT hNewFont = CreateFontIndirectW(&lf);
     if (!hNewFont) return;
     // 旧字体先按"我们存过的那张"找，找不到才退回问窗口 —— 顺序反了会双删：
     // 真记字体的那几类控件（EDIT/BUTTON…）WM_GETFONT 回来的就是我们上一轮存进去的那张。
@@ -703,6 +736,15 @@ void vb6_SetControlFontFromLogFont(void* hwnd, const LOGFONTW* plf) {
 }
 
 void* vb6_GetControlFontName(void* hwnd) {
+    /* 账 #305 第四百廿六刀 (blade-429): 优先读 VB6_CtrlFontName prop —— 那是
+       vb6_SetControlFontFromLogFont 存下的 VB6 语义 face 名 (如 "MS Sans Serif"),
+       而 WM_GETFONT 拿到的 HFONT 里 lfFaceName 是渲染层的实际字体名 (可能被
+       别名映射到 "Tahoma")。参考机 VB6 的 Font.Name 走的是语义层, dcsurf FR01
+       和 K276 face-M 都靠这条。prop 为空时回退原口径。 */
+    BSTR nameProp = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+    if (nameProp) {
+        return SysAllocString(nameProp);
+    }
     LOGFONTW lf;
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         WCHAR empty[] = {0};

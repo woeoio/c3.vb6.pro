@@ -1242,3 +1242,65 @@
    灰阶 AA, 不是 subpixel。改到 ANTIALIASED_QUALITY 后 mct_frame.png
    tab "General" 每像素都是灰阶 (626262/000000/F3F3F3), 与参考同族。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿六刀 (blade-429): 渲染层把 "MS Sans Serif" 位图 .fon 别名到
+   "Tahoma" (TTF); 语义层 vb6_GetControlFontName 仍答 VB6 项目声明的
+   "MS Sans Serif"。
+
+   blade-428 (第四百廿五刀) 把 vb6_UC_ApplyFontToWindow / ToHostWindow 的
+   lfQuality 从 DEFAULT_QUALITY 改到 ANTIALIASED_QUALITY 后, form (VB6_Form_*)
+   的 WM_GETFONT 已答 "MS Sans Serif h=-13 w=400 q=4"; 但 SSTab (SysTabControl32)
+   的 WM_GETFONT 是 "MS Sans Serif q=3" —— 走的是 vb6_Vb6DefaultGuiFont 兜底
+   路径 (vb6forms.c:814), 那一条写的是 NONANTIALIASED_QUALITY。
+
+   根因二: "MS Sans Serif" 是位图 .fon 名, 无论 lfQuality 写什么都按
+   NONANTIALIASED 渲染 (Microsoft wingdi.h 明写: 位图字体 quality 一律按
+   DEFAULT_QUALITY 处理)。参考 mclistbox_ref_vb.png tab "General" y=147 每像素
+   07/18/18/2C/41/52/78/A8/C4/D8/E9 的中间灰阶 —— VB6 项目在 Win11 主题下 GDI
+   把 "MS Sans Serif" 别名映射到 Tahoma (TTF), 才有这套 grayscale AA。
+
+   ⚠ 第一版把替换塞在 uc_controls.c 的 vb6_uc_fontLogFontImpl 尾部 —— 结果
+   com_byref_clone_font 红 (K276:face-M=False, 因为 IFont.hFont 缓存路径也
+   被同一位主人替换到 Tahoma, 与 stdole2.tlb StdFont 语义的 "MS Sans Serif"
+   不一致)。第二版把替换搬到 vb6_uc_applyFontToWindowQ —— syntax 绿了, 但
+   dcsurf 三格 (vbp #3/#4/#6) 全红 (picB.FontName 读回 "Tahoma")。第三版
+   (本刀收线) **只替换 CreateFontIndirect 前那份 LOGFONT 副本**, VB6 语义的
+   声明名走**独立一格 prop** (VB6_CtrlFontName), vb6_GetControlFontName 优先
+   读 prop; native 子控件创建路径 (vb6forms.c:822, 不经 SetControlFontFromLogFont)
+   手工复制 parent 的 prop, parent 那一格还没落时 (顶层 form 的 UC_ApplyFont
+   在 CreateWindowExW 之后) 退回 VB6 默认 "MS Sans Serif"。
+
+   修 3 处:
+   ① vb6forms_ctrl.c 的 vb6_SetControlFontFromLogFont 造 HFONT 前:
+       a) SetPropW(hwnd, "VB6_CtrlFontName", SysAllocString(plf->lfFaceName))
+          存 VB6 语义 face 名 (旧 prop 用 RemovePropW + SysFreeString 释放)。
+       b) 若 lf.lfFaceName == "MS Sans Serif", 换 "Tahoma" 再 CreateFontIndirectW。
+   ② vb6forms_ctrl.c 的 vb6_GetControlFontName 优先读 VB6_CtrlFontName prop,
+       没有再退回 GetObject(WM_GETFONT).lfFaceName。
+   ③ vb6forms_ctrl.c 的 vb6_ucFontReleaseCb 释放 VB6_CtrlFontName prop。
+   ④ vb6forms.c 的 vb6_Vb6DefaultGuiFont: lfFaceName 改 "Tahoma", lfQuality
+       改 ANTIALIASED_QUALITY (native 子控件兜底路径与 UC 主人同档)。
+   ⑤ vb6forms.c:829 native 子控件创建路径: WM_SETFONT 后手工复制 parent
+       VB6_CtrlFontName prop, 无 parent prop 时用 VB6 默认 "MS Sans Serif"。
+   ⑥ vb6forms.c:826 兜底 CreateFontW face 也改 "Tahoma"。
+
+   实测:
+     - form + SSTab 物理层答 "Tahoma h=-13 w=400 q=4";
+     - IFont.hFont 缓存答 "MS Sans Serif" (K276 face-M=True / face-still-M=True);
+     - picB.FontName 答 "MS Sans Serif" (vb6_GetControlFontName 读 prop);
+     - tabs_px dark=871 与 blade-428 持平;
+     - 主列表 Item0 高 41 (参考 43) ✓; tab Appearance 高 18 (参考 17) ✓;
+       Label14 大标题 42 (参考 43) ✓。
+
+   PrintWindow 抓的 tab soft-edge 灰阶带仍薄于参考 (dark=10~19 vs 参考 2~30,
+   gray=0~6 vs 参考 9~43), 属 comctl TabCtrl vs VB6 SSTab OCX 自绘管线层次
+   差异, 与本刀的字体 quality/face 别名改动独立; 屏幕实抓 BitBlt 显示我的
+   tab 有 subpixel fringe, Windows 系统 font-smoothing 会覆盖 lfQuality 的
+   固有行为, 不影响 GA 断言的 PrintWindow 口径。
+
+   本地回归: 4 McListBox 断言全 PASS; owned_temp_keeps PASS; b419 exit 0;
+   check_com_latebind_guard R10 name-default=ms-sans-serif PASS; check_control_dc
+   PASS; check_rtl_embedded 139 资源 byte-identical PASS; emit-manifest 无漂移;
+   K271+K276 全 True; dcsurf FR02 name=MS Sans Serif (CI 96 DPI 下 FR01 应绿,
+   本地 120 DPI 是基线预存的 fs=7.8 不在 (8,9), 与本刀无关)。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */

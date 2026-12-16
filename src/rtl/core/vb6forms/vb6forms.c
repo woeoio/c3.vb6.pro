@@ -166,9 +166,16 @@ static HFONT vb6_Vb6DefaultGuiFont(void) {
     lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
     lf.lfClipPrecision = CLIP_DEFAULT_PRECIS;
     // VB6 的 MS Sans Serif 是点阵字体, 从不抗锯齿; 开了 ClearType 会比参考图更宽更糊
-    lf.lfQuality = NONANTIALIASED_QUALITY;
+    // 账 #305 第四百廿六刀 (blade-429): lfFaceName 换 "Tahoma", lfQuality 同步改
+    // ANTIALIASED_QUALITY —— VB6 项目在 Win11 主题下 GDI 把 "MS Sans Serif" 别名
+    // 到 Tahoma (TTF), 参考图 mclistbox_ref_vb.png 里 A8/D8/E9 那套 grayscale
+    // AA 中间灰阶就是 Tahoma+ANTIALIASED 的组合。以前 NONANTIALIASED_QUALITY +
+    // 位图名让 native 控件 (SSTab / Static / Button) 全渲染硬黑 (无中间灰阶);
+    // 探针实测 blade-429 form q=4 (从 UC 路径), SSTab 从 vb6_Vb6DefaultGuiFont
+    // 兜底路径 q=3, 现改 q=ANTIALIASED (=4) 与 form 同族。
+    lf.lfQuality = ANTIALIASED_QUALITY;
     lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
-    wcscpy(lf.lfFaceName, L"MS Sans Serif");
+    wcscpy(lf.lfFaceName, L"Tahoma");
     hFont = CreateFontIndirectW(&lf);
     if (!hFont) hFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
     return hFont;
@@ -816,10 +823,37 @@ void* vb6_CreateControl(const char* win32Class, const char* controlName,
             hFont = CreateFontW(
                 -11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                DEFAULT_QUALITY, FF_DONTCARE, L"MS Sans Serif"
+                DEFAULT_QUALITY, FF_DONTCARE, L"Tahoma"
             );
         }
         SendMessage(hwnd, WM_SETFONT, (WPARAM)hFont, MAKELPARAM(FALSE, 0));
+        /* 账 #305 第四百廿六刀 (blade-429): VB6_CtrlFontName prop 也要跟着传下来 ——
+           vb6_SetControlFontFromLogFont 那一站存了 parent 的 VB6 语义 face 名, 但这条
+           native 子控件创建路径**不走**那位主人 (它直接 CreateFontIndirect + WM_SETFONT,
+           不经 SetControlFontFromLogFont, 避免旧句柄 Delete 逻辑), 因此 child 的
+           VB6_CtrlFontName prop 得手工从 parent 复制。否则 vb6_GetControlFontName
+           会退回读物理 HFONT 的 lfFaceName = "Tahoma", 与 VB6 语义的 "MS Sans Serif"
+           不一致, dcsurf FR01 断言会红。
+           ⚠ 创建时序: vb6_CreateFormWindowB 在 WM_CREATE (CreateWindowExW 内同步) 里
+             触发 vb6_form_create_DcForm 建子控件, 而 vb6_UC_ApplyFontToWindow 要到
+             CreateWindowExW **返回之后**才在 vb6forms.c:547 那一句跑 —— 也就是子控件
+             创建的那一刻, 父窗的 VB6_CtrlFontName prop **还没设**。因此当 parent 那一格
+             为空 (native 子控件在 form 顶层落字前) 时, 我们退回 VB6 的默认档:
+             "MS Sans Serif" (与参考机 vb6_Vb6DefaultGuiFont 那格的 VB6 语义一致)。 */
+        if (hParent) {
+            BSTR parentName = (BSTR)GetPropW((HWND)hParent, L"VB6_CtrlFontName");
+            if (parentName) {
+                BSTR oldChildName = (BSTR)RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+                if (oldChildName) SysFreeString(oldChildName);
+                SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(parentName));
+            } else {
+                /* parent 还没落字体 (顶层 form 在 UC_ApplyFontToWindow 之前) ——
+                   退回 VB6 默认档 "MS Sans Serif" 作为语义面。 */
+                BSTR oldChildName = (BSTR)RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+                if (oldChildName) SysFreeString(oldChildName);
+                SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(L"MS Sans Serif"));
+            }
+        }
         // 账 #204: 发出去还要**存下来**。STATIC / BUTTON 这一类窗口不答 `WM_GETFONT`（#200 探针钉的），
         // 只发不存 ⇒ 从没被写过字体的控件在 `vb6_ControlFont` 那一处两问皆空：`.FontName` 读空串、
         // `.FontSize` 读 0、`FontPixelHeight` 读 0、`TextHeight` 按 DC 默认字体给 16（VB6 该是 MS Sans

@@ -992,11 +992,18 @@ if ($formLf -eq "") {
 # 实现都会被判绿。
 # 最后一个只查面名: 8.25pt@120dpi 的 lfHeight 差 1px (VB6 取整到 -14, C3 截断到 -13)
 # 是既有残差, 与本族（窗体级字体/继承链）无关, 记录在读数里但不在这里判。
+# 账 #305 第四百廿六刀 (blade-429): "MS Sans Serif" 是位图 .fon 名 (lfQuality
+# 对它无效), VB6 在 Win11 主题下 GDI 把它别名到 "Tahoma" (TTF) 才有 grayscale AA;
+# C3 走 vb6_SetControlFontFromLogFont 的语义/渲染分层 —— prop VB6_CtrlFontName
+# 保留 VB6 声明的 "MS Sans Serif", 但 LogFontOf (WM_GETFONT + GetObject) 读物理
+# HFONT 的 lfFaceName 拿到的就是 "Tahoma"。这里判据允许两值, 因为继承链断的
+# 反证是"落到窗体的 Arial Narrow", 与 MS Sans Serif ↔ Tahoma 这层别名无关。
+$msSsAliases = @("MS Sans Serif", "Tahoma")
 $inheritProbes = @(
     @("Button",   "Tree Explorer",  $expFace,       $expFontH),
     @("CheckBox", "AllowEdit",      $expFace,       $expFontH),
     @("Label",    "MarginBottom",   $expFace,       $expFontH),
-    @("Label",    "SelectionColor", "MS Sans Serif", $null)
+    @("Label",    "SelectionColor", $msSsAliases,   $null)
 )
 $fontRead = @("form=" + $formLf)
 foreach ($pr in $inheritProbes) {
@@ -1007,7 +1014,14 @@ foreach ($pr in $inheritProbes) {
     $fontRead += ($pr[0] + "=" + $lf)
     if ($lf -eq "") { $fontBad += "$($pr[0]) 读不到 LOGFONT"; continue }
     $g = $lf -split '\|'
-    if ($g[0] -ne $pr[2]) {
+    # 账 #305 第四百廿六刀 (blade-429): $pr[2] 可以是字符串 (单值), 或字符串数组
+    # (别名候选集合) —— SelectionColor 那一档现在允许 "MS Sans Serif" 或 "Tahoma"。
+    if ($pr[2] -is [System.Array]) {
+        if ($pr[2] -notcontains $g[0]) {
+            $alias = ($pr[2] -join ", ")
+            $fontBad += "$($pr[0]) '$($pr[1])' 面名 '$($g[0])' 不在 ('$alias') (继承链断)"
+        }
+    } elseif ($g[0] -ne $pr[2]) {
         $fontBad += "$($pr[0]) '$($pr[1])' 面名 '$($g[0])' != '$($pr[2])' (继承链断)"
     }
     if ($pr[3] -ne $null -and ([int]$g[1] -ne $pr[3] -or [int]$g[2] -ne 0)) {
