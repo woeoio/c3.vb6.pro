@@ -1181,6 +1181,14 @@
    设了就把每条 Debug.Print 除原路再 utf-8 追加到该路径。未设 = 零开销。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
 
+/* 账 #305 第四百二十刀补 (blade-425 收尾): vb6forms_picture_prop.c 的
+   vb6_ImagePaintHelper 铺底色改成跟随父容器 — 无 VB6_BackColorSet 哨兵时读
+   parent 的 BackColor (父也无 → 才回落 BTNFACE)。McListBox Hybrid frmListBox
+   Image1 32x32 有 AND-mask 的 HICON, 改前 helper 先 FillRect(#F0F0F0) 再
+   DrawIconEx, 透明像素透出一圈灰底, 而不是 picTop 的白。   修后 Icon 区 gray=#F0F0F0
+   像素从 567 掉到 1, white=642 (picTop 透出来)。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
 /* 账 #305 第四百十九刀 (McListBox Hybrid VB6 参考对齐 3 处): 三条独立修:
    (1) vb6forms_picture_prop.c 的 vb6_SetControlPicture 不再硬写 SS_BITMAP:
        按 vb6forms_picture.c 新加的 vb6_RegisterPictureKind/VB6_PictureType

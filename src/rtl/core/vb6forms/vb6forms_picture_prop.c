@@ -586,10 +586,29 @@ static void vb6_ImagePaintHelper(HWND hwnd, HDC hdc) {
 
     /* Fix 187: 背景 = VB6_BackColor 属性色 (VB6 PictureBox 语义)。
      * 原先硬编码 COLOR_BTNFACE — BackColor 写入 (vb6_SetControlBackColor)
-     * 后绘制路径读不到, 色块永远不变色。无属性时回落 BTNFACE (Image 默认)。 */
+     * 后绘制路径读不到, 色块永远不变色。无属性时回落 BTNFACE (Image 默认)。
+     *
+     * 账 #305 第四百二十刀 (blade-425 收尾): 无显式 BackColor 时, VB6 的 Image
+     * 在容器 (picTop / PictureBox) 里**跟随容器背景色**, 而不是 BTNFACE。McListBox
+     * Hybrid frmListBox 顶部 Image1 蓝色徽标 (32x32 有 AND-mask 透明区) 就撞在这条:
+     * 改前 helper 先 `FillRect(#F0F0F0)` 再 DrawIconEx → 图标 AND-mask 的透明区
+     * 透出的是那层 BTNFACE 灰, 而 picTop 本身是白色 ⇒ 图标"带一圈灰底"。
+     * 修: 无显式 BackColor 时, 拿父窗口的 BackColor 铺底 (父也没显式 → 才回落 BTNFACE)。
+     * `VB6_BackColorSet` 是 vb6_SetControlBackColor 落下的显式哨兵 (未设 = NULL = 跟随父)。 */
     int stretch = (int)(INT_PTR)GetPropW(hwnd, L"VB6_Stretch");
     {
-        COLORREF bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd));
+        COLORREF bg187;
+        int hasOwn = (GetPropW(hwnd, L"VB6_BackColorSet") != NULL);
+        if (!hasOwn) {
+            HWND parent = GetParent(hwnd);
+            if (parent && (GetPropW(parent, L"VB6_BackColorSet") != NULL)) {
+                bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)parent));
+            } else {
+                bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd));
+            }
+        } else {
+            bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd));
+        }
         HBRUSH hBg = CreateSolidBrush(bg187);
         FillRect(hdc, &rc, hBg);
         DeleteObject(hBg);
