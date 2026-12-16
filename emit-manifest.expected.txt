@@ -1464,6 +1464,7 @@ sha256=e4306c5f7923e75033f206af822d5d63c620e5cd258381d3c4038cd6ae3b5918 ascii256
 sha256=8f8661d48b5976d2c1836e3716b615f3c1baaead7d741ea37d8f0ecce82e22e0 ascii256=54c22834b4072c31b0e1c08e0bf46bd2f893eb678ebb8559f78f905bf8cb3ef5 rc=0 bytes=5102 tests/b417_byval_str_buffer/Mod417.bas
 sha256=907a0831c53997cda3bced798a4e7ead1debf246c31e098bcfe739aa2f7361a9 ascii256=f1d31ded91874fda6471524c4f27ad37e8f951aef10caad5d4be0c42fce5588a rc=0 bytes=11277 tests/b419_ipicture_cache_uaf/b419.vbp
 sha256=584417ce535d557bf5214100cb4ee005f9f419398a18ebd17bf4f01a8073916f ascii256=e45bbd2e1ec49de4f9809f5478c748740394b29a63c9b09247da2c0a65aac34a rc=0 bytes=10977 tests/b419_ipicture_cache_uaf/Mod419.bas
+sha256=6031f4e536a0c96d25b4e446ab0d81cbc1484cc2729286c28a13e87058fff81d ascii256=22f24ee3c36b2516adf0d8755ba6516996d93358809b1a3b110fa9c1e24c7d4f rc=0 bytes=1178737 tests/McListBoxHybrid/ListBox.vbp
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
 #   RTL-only change (vb6forms.c): CreateWindowExW owner = ThunderRT6Main, so
 #   GetWindow(Forms(0).hWnd, GW_OWNER) != 0 (PhotoDemon pdTimer / pdThunderMain).
