@@ -1220,3 +1220,14 @@
        把控件收成 115x14 → 目标 Tahoma Bold 12pt 画不进 → 尾巴 "- Hybrid !!" 被
        SS_LEFTNOWORDWRAP 裁掉。修后 rect=202x21 全画得出。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿四刀 (blade-427): uc_controls.c 的 vb6_UC_ApplyFontToWindow
+   质量档从 NONANTIALIASED_QUALITY 换到 DEFAULT_QUALITY, 与
+   vb6_UC_ApplyFontToHostWindow 同档。VB6 参考在 Win11 24H2 上原生控件文字
+   已经是系统抗锯齿档 (mclistbox_ref_vb 里 tab strip / 主列表 / Label15 每字
+   边缘都有灰阶), C3 之前 NONANTIALIASED 硬边点阵看着更粗更黑 (同磅数下
+   R/G/B<100 的"暗像素"数量是参考的 1.5~7 倍, 尤其 Label15 副标题 1319 vs 184)。
+   DEFAULT_QUALITY = 按 SPI_GETFONTSMOOTHING 决定, 与 VB6 现代渲染一致。若旧
+   px 夹具 (Label 240 / 按钮行数) 因此回摆, 属"新基线更贴近 VB6 事实", 走 bless
+   不回退。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */

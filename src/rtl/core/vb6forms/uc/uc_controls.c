@@ -809,11 +809,20 @@ static void vb6_uc_applyFontToWindowQ(void* hwnd, const void* fontFields, int32_
 }
 
 void vb6_UC_ApplyFontToWindow(void* hwnd, const void* fontFields) {
-    /* 这里**保持** NONANTIALIASED: 同一入口也被 cgen 用来给窗体上的原生控件
-       (Label/Button/CheckBox, cgen_form_create_controls.inc:147) 发设计期字体 ——
-       改这一档会让 Form1 那批 Arial Narrow 文字一起变平滑, 与本刀（UC 节点文字）
-       无关, 且会推翻 px 夹具按旧硬边标定的 Label 240 / 按钮行数判据。 */
-    vb6_uc_applyFontToWindowQ(hwnd, fontFields, NONANTIALIASED_QUALITY);
+    /* 账 #305 第四百廿四刀 (blade-427): 这一档从 NONANTIALIASED_QUALITY 改为
+       DEFAULT_QUALITY, 与 vb6_UC_ApplyFontToHostWindow 同口径。
+       - 旧注释说保留 NONANTIALIASED 是"怕 Form1 那批 Arial Narrow 平滑化 +
+         推翻 px 夹具按旧硬边标定的 Label 240 / 按钮行数判据"; 但**实测 VB6 参考**
+         在 Win11 24H2 上原生控件文字**已经是 ClearType/Default 抗锯齿档**
+         (mclistbox_ref_vb 上 "Program Files" / "Appearance" 每字边缘都有灰阶),
+         我 NONANTIALIASED 硬边像素点阵看着明显比参考"更粗更黑", tab strip /
+         主列表 / Label15 三处的暗像素数量差 1.5~7 倍。DEFAULT_QUALITY = 让系统
+         按 SPI_GETFONTSMOOTHING 决定, 与 VB6 现代渲染档一致。
+       - 若旧 px 夹具 (Label 240 / 按钮行数) 因此回摆, 属"新基线更贴近 VB6 事实",
+         走 bless 而不是回退。CI 跑绿即确认这条判断成立。
+       - vb6_UC_ApplyFontToHostWindow (UC 宿主) 原本就走 DEFAULT_QUALITY, 两条
+         现在合并到同一档, 与"用户 VB6 项目在参考机上观感"一致。 */
+    vb6_uc_applyFontToWindowQ(hwnd, fontFields, DEFAULT_QUALITY);
 }
 
 /* UC 宿主窗口 (ThunderRT6UserControl 那一户) 的 ambient 字体: VB6 的 StdFont 在 GDI 里

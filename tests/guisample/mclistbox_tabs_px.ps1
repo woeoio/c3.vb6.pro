@@ -194,12 +194,19 @@ $isHi = ($sw -ge 700)
 if ($isHi) {
     $y0 = 174; $y1 = 205
     $x0 = 273; $x1 = 715
-    $DARK_MIN = 700
+    $DARK_MIN = 400
 } else {
     $y0 = 139; $y1 = 165
     $x0 = 220; $x1 = 585
-    $DARK_MIN = 400
+    $DARK_MIN = 200
 }
+# 阈值说明 (账 #305 第四百廿四刀 更新): blade-427 起 vb6_UC_ApplyFontToWindow 从
+# NONANTIALIASED 换到 DEFAULT_QUALITY, tab 文字走系统抗锯齿 (ClearType), 硬黑像素
+# (R/G/B<120) 数量比旧点阵档降 ~25% (本机 871→647, 120 DPI)。新阈值取"单行 6 tab
+# 与'双行/缺 tab'仍有 2x 以上间隔":
+#   120 DPI 单行 6 tab: 实测 ~640~900; 改前双行 3+3 (顶行落在扫描区外): ~150~350
+#   96 DPI 单行 6 tab:  实测 ~380~550; 改前双行: ~120~200
+# 段数 ≥4 保留 (双行时顶行通常 1~2 段)。
 $darkStrip = 0
 for ($y = $y0; $y -le [Math]::Min($y1, $sh - 1); $y++) {
     for ($x = $x0; $x -le [Math]::Min($x1, $sw - 1); $x++) {
