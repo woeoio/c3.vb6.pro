@@ -9000,6 +9000,17 @@ $b722Needles = @("B722-A=start", "B722-SETSUBFORM=1", "B722-SETSUBUC=1", "B722-E
     "B722-BAR-IN", "B722-FORM-BARCLICK n=1", "B722-BARHITS=1", "B722-DONE")
 Test-Vbp 'b722_uc_input' "$Tests\b722_uc_input\b722.vbp" $b722Needles
 Test-Vbp 'b722_uc_input_x86' "$Tests\b722_uc_input\b722.vbp" $b722Needles -Arch "x86"
+    # 账 #305 第四百卅六刀: blade-431 SSTab 切页显隐接线 (无 _Click 也发 OnSelChange) 的确定性
+    # emit-shape 守护。McListBoxHybrid/frmListBox 没有 SSTab1_Click; blade-431 之前 codegen 只在
+    # 有 _Click 时接 TCN_SELCHANGE→vb6_SSTab_OnSelChange, 无 Click 的 SSTab 点页纹丝不动。改后每个
+    # SSTab 无条件发。本断言钉住"无 Click 的 SSTab 生成码仍含 OnSelChange 接线" (Shape 验存在 +
+    # Absent 验确无 Click handler 佐证无-Click 场景); 接线回退成依赖 Click 就红, 不依赖桌面/合成输入
+    # (比 blade-435 PostMessage 像素断言可靠, 后者在 CI 真桌面也恒 SKIP)。
+    Test-EmitcShape 'sstab_onselchange_no_click_shape' @("$Tests\McListBoxHybrid\ListBox.vbp") @(
+        'vb6_SSTab_OnSelChange((void*)vb6_hwnd_SSTab1)',
+        'if (pNM42->code == -551 && (void*)pNM42->hwndFrom == vb6_hwnd_SSTab1)')
+    Test-EmitcAbsent 'sstab_onselchange_no_click_lesion' @("$Tests\McListBoxHybrid\ListBox.vbp") @(
+        'vb6_frmListBox_SSTab1_Click')
 Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     # 容器车道: thunk 把汇里的 handler 当**父实例**交回去 (窗体车道那枚没有 me)
     'static void vb6_UcBar_evtThunk_ucProbe1_Click(void* handler, int32_t a0) { vb6_UcBar_ucProbe1_Click((vb6_cls_UcBar*)handler, a0); }',
