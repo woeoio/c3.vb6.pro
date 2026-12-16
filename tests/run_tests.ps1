@@ -1048,7 +1048,7 @@ $script:GuiCases = @(
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
        WindowTitle = "McBrowser";
-       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1", "guisample\mclistbox_tabs_px.ps1", "guisample\mclistbox_listbg_px.ps1") }
+       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1", "guisample\mclistbox_tabs_px.ps1", "guisample\mclistbox_listbg_px.ps1", "guisample\mclistbox_tabswitch_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。
