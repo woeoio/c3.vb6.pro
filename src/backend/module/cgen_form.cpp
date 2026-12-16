@@ -946,14 +946,28 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         }
 
         // 账 #226: UserControl_Click 的封装 (与 DblClick 同形, 零参)。
-        const bool hasUcClick = hasProc("UserControl_Click");
-        if (hasUcClick) {
-            c_.emitLine("static void vb6_" + ctl + "_ucHostClick(void* me) {");
-            c_.emitLine("    vb6_" + ctl + "_UserControl_Click((" + clsShort + "*)me);");
-            c_.emitLine("}");
-        } else {
-            c_.emitLine("static void vb6_" + ctl + "_ucHostClick(void* me) { (void)me; }");
-        }
+const bool hasUcClick = hasProc("UserControl_Click");
+if (hasUcClick) {
+    c_.emitLine("static void vb6_" + ctl + "_ucHostClick(void* me) {");
+    c_.emitLine("    vb6_" + ctl + "_UserControl_Click((" + clsShort + "*)me);");
+    c_.emitLine("}");
+} else {
+    c_.emitLine("static void vb6_" + ctl + "_ucHostClick(void* me) { (void)me; }");
+}
+// 账 #305 第四百卅三刀: UC 自身 GotFocus/LostFocus 转发 thunk。只有 .ctl 真写了这两个事件
+// 才发 (无则不 emit 函数、desc 也不加槽 ⇒ C 补 0 ⇒ 无焦点事件的 UC emit 逐字节不变)。
+const bool hasGotFocus  = hasProc("UserControl_GotFocus");
+const bool hasLostFocus = hasProc("UserControl_LostFocus");
+if (hasGotFocus) {
+    c_.emitLine("static void vb6_" + ctl + "_ucHostGotFocus(void* me) {");
+    c_.emitLine("    vb6_" + ctl + "_UserControl_GotFocus((" + clsShort + "*)me);");
+    c_.emitLine("}");
+}
+if (hasLostFocus) {
+    c_.emitLine("static void vb6_" + ctl + "_ucHostLostFocus(void* me) {");
+    c_.emitLine("    vb6_" + ctl + "_UserControl_LostFocus((" + clsShort + "*)me);");
+    c_.emitLine("}");
+}
 
         // Fix <vbeclipse> rev18: 自有属性按名桥 (表 + thunk) —— 必须在本 desc 之前发。
         // (.ctl 不走 emitFormFramework, 所以只能落在这个函数里; 见该 .inc 头部说明.)
@@ -1039,8 +1053,16 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         // .ctl 头部设计期 AutoRedraw 的末槽 (结构体字段顺序必须逐字一致, 同上)。
         c_.emitLine("    " + std::to_string(ucAutoRedraw)
                     + "  /* .ctl 设计期 AutoRedraw ⇒ 创建即有常驻 hDC */");
-        c_.emitLine("    , " + ucMsgHookExpr + "  /* 账 #305 第四百十刀: 消息处理桥 */");
-        c_.emitLine("};");
+    c_.emitLine("    , " + ucMsgHookExpr + "  /* 账 #305 第四百十刀: 消息处理桥 */");
+    // 账 #305 第四百卅三刀: GotFocus/LostFocus 两槽, 仅当 UC 真写了这两个事件才追加
+    // (否则不发 ⇒ C 补 0, 无焦点事件的 UC desc 初始化式逐字节不变)。位置在 msgHook 之后,
+    // 与 vb6forms_controls.h 结构体末尾字段顺序一致。
+    if (hasGotFocus || hasLostFocus) {
+        c_.emitLine("    , " + (hasGotFocus  ? ("vb6_" + ctl + "_ucHostGotFocus")  : std::string("NULL"))
+                    + ", " + (hasLostFocus ? ("vb6_" + ctl + "_ucHostLostFocus") : std::string("NULL"))
+                    + "  /* 账 #305 第四百卅三刀: UC GotFocus/LostFocus 转发 */");
+    }
+    c_.emitLine("};");
         c_.emitLine("void vb6_" + ctl + "_RegisterHost(void) { vb6_UC_Register(&vb6_" + ctl + "_ucHostDesc); }");
         // Fix <vbeclipse> rev14: 让每个 .ctl 在**本模块的 init 函数**里自注册宿主描述。
         // 此前只有"窗体设计面上直接摆了该 UC"的实例才会在窗体 create-controls 里

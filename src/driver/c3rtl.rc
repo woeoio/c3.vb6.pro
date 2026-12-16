@@ -1360,3 +1360,30 @@
    实测: 点选 "Temp" → 选中格实心浅蓝填充 + 目录名可读 (media_read 复核); 4 McListBox 断言
    全 PASS; owned_temp_keeps / rtl_embedded PASS; emit-manifest 硬漂 0 (设 FillColor 的
    UC 都在 env 档)。touch 本文件 = 让 RCDATA 重包一次 (§B99②, uc_host_window.c 改了)。 */
+
+/* 账 #305 第四百卅三刀 (blade-433): UC 焦点事件管线 (GotFocus/LostFocus) + 点控件夺焦点,
+   修 McListBox 选中项 icon 缺虚线焦点框。
+
+   用户反馈: VB6 里列表按行选中, 选中项的 icon 周围有一圈虚线焦点框 (icon 本身不被 SelColor
+   覆盖)。C3 里 icon 没被覆盖 (blade-430/432 已对), 但**没有那圈虚线框**。
+
+   根因: McListBox.ctl ReDrawList 画虚线框那句 `DrawFocusRect UserControl.hDC, Rct` 的条件是
+   `m_IconFocus And Not m_FullRowSel And m_ShowIcon And m_HasFocus`; m_IconFocus 默认 True、
+   m_ShowIcon=True、m_FullRowSel=False, 唯独 `m_HasFocus` 恒 False —— 因为 C3 的 UC host
+   wndproc **完全没接 WM_SETFOCUS/WM_KILLFOCUS → UserControl_GotFocus/LostFocus** (vb6_UserControlDesc
+   连这两槽都没有), 所以 UserControl_GotFocus 永不执行、m_HasFocus 永不为真、DrawFocusRect 从不调。
+
+   修 (4 处, 按本仓 "desc 新槽只许追加到末尾 + 旧 cgen 不发则 C 补 0" 约定, 无焦点事件的 UC
+   emit 逐字节不变):
+     ① vb6forms_controls.h: vb6_UserControlDesc 末尾追加 gotFocus/lostFocus 两槽。
+     ② cgen_form.cpp: 仅当 .ctl 有 UserControl_GotFocus/LostFocus 才发 ucHostGotFocus/ucHostLostFocus
+        thunk, 并在 desc 初始化式 msgHook 之后条件追加这两项 (无则不发 ⇒ 补 0)。
+     ③ uc_host_window.c: host wndproc 加 case WM_SETFOCUS/WM_KILLFOCUS → 转调 desc->gotFocus/lostFocus
+        (push/pop 上下文 + 置空 hDC + 重绘); 并在 WM_LBUTTONDOWN/RBUTTONDOWN 转发处 SetFocus(hwnd)
+        (VB6 点控件即夺焦点, 否则宿主窗口点击不聚焦 → WM_SETFOCUS 永不到)。
+     ④ emit-manifest.expected.txt: 本地 -Bless 登记 6 行漂移 (含 blade-432 FillColor 累积未回写
+        的 b402 + 有 GotFocus 的 ucSegmentedControl/McListBox 等; 注释 673 行零丢失)。
+
+   实测: 点选左列表 "Temp" → icon 周围出现隔行/隔列的虚线焦点框 (DrawFocusRect), icon 仍在白底
+   不被蓝覆盖; 4 McListBox 断言全 PASS; owned_temp_keeps / rtl_embedded / control_dc PASS;
+   emit-manifest 硬漂 0 (清缓存全量重算)。 */

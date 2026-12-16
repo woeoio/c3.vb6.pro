@@ -319,6 +319,14 @@ typedef struct vb6_UserControlDesc {
     //   ret     : 出参, handled 时要返回给窗口过程的 LRESULT
     void      (*msgHook)(void* me, int32_t before, int32_t* handled, int32_t* ret,
                          void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp);
+
+    // ---- 账 #305 第四百卅三刀: UC 自身的 GotFocus/LostFocus 转发 (只许追加到末尾) ----
+    // VB6 宿主窗口收到 WM_SETFOCUS/WM_KILLFOCUS 会转成 UserControl_GotFocus/LostFocus。
+    // 此前这两条**完全没接** ⇒ McListBox 的 m_HasFocus 永远 False ⇒ 选中项 icon 周围那句
+    // `DrawFocusRect` (条件含 m_HasFocus) 从不执行, 选中 icon 没有虚线焦点框 (参考有)。
+    // 旧 cgen 对无这两个事件的 UC 不发这两槽 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*gotFocus)(void* me);
+    void      (*lostFocus)(void* me);
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)

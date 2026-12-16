@@ -669,6 +669,12 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             // 捕获鼠标, 保证按下后拖出窗口仍能收到 UP/MOVE (VB6 隐式行为)
             if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) SetCapture(hwnd);
             else if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP) ReleaseCapture();
+            /* 账 #305 第四百卅三刀: VB6 里点控件即夺焦点 ⇒ 宿主窗口收到点击时主动 SetFocus,
+               让 WM_SETFOCUS → UserControl_GotFocus 触发 (McListBox 靠 m_HasFocus 画选中 icon
+               的虚线焦点框)。**仅当该 UC 真有 gotFocus 处理器才夺焦点** —— 否则会给无焦点事件的
+               UC (如 b722_uc_input 的输入子类化测试) 凭空插入 WM_SETFOCUS/KILLFOCUS, 打乱其
+               子类 hook 观察到的消息流 (实测 b722 Got 多出 PROC-IN msg=513/514 → output mismatch)。 */
+            if ((msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) && r->desc->gotFocus) SetFocus(hwnd);
             float sx = (float)(short)LOWORD(lParam);
             float sy = (float)(short)HIWORD(lParam);
             // 坐标换算到控件当前 ScaleMode 单位 (账 #175: 与 ScaleWidth/Move 同一个权威)
@@ -710,6 +716,33 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
         case WM_CAPTURECHANGED:
             break;
+        /* 账 #305 第四百卅三刀: WM_SETFOCUS/WM_KILLFOCUS → UserControl_GotFocus/LostFocus。
+           McListBox 靠 GotFocus 置 m_HasFocus=True, 才会在 ReDrawList 里对选中项 icon 画
+           DrawFocusRect 虚线框 (VB6 参考有此框, C3 此前焦点事件整条没接 ⇒ m_HasFocus 恒 False
+           ⇒ 无框)。仿鼠标那一路: push/pop 上下文 + 置空 hDC + 回调后重绘。无这两个事件的
+           UC, desc 槽为 NULL, 这里不转调, 行为不变。 */
+        case WM_SETFOCUS:
+            if (r && r->ready && r->desc && r->desc->gotFocus && r->me) {
+                vb6_UCSaved svf433;
+                vb6_uc_push(r, &svf433);
+                vb6_UserControl_hDC = NULL;
+                r->desc->gotFocus(r->me);
+                vb6_uc_pop(&svf433);
+                InvalidateRect(hwnd, NULL, FALSE);
+                UpdateWindow(hwnd);
+            }
+            return 0;
+        case WM_KILLFOCUS:
+            if (r && r->ready && r->desc && r->desc->lostFocus && r->me) {
+                vb6_UCSaved svf433;
+                vb6_uc_push(r, &svf433);
+                vb6_UserControl_hDC = NULL;
+                r->desc->lostFocus(r->me);
+                vb6_uc_pop(&svf433);
+                InvalidateRect(hwnd, NULL, FALSE);
+                UpdateWindow(hwnd);
+            }
+            return 0;
         /* 账 #305 第三百七刀: 宿主窗口里那批**属于容器窗体**的设计期子控件, 通知发给
            直接父窗口 = 本 UC 宿主。ComCtlsDemo 的 MainForm 就把 `Command4`("Pager Demo")
            authored 在 `ComCtlsDemo.CoolBar CoolBar1` 的 Begin 块里 —— 它的事件处理器
