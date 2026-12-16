@@ -1231,3 +1231,14 @@
    px 夹具 (Label 240 / 按钮行数) 因此回摆, 属"新基线更贴近 VB6 事实", 走 bless
    不回退。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿五刀 (blade-428): uc_controls.c 的 vb6_UC_ApplyFontToWindow
+   和 vb6_UC_ApplyFontToHostWindow 从 DEFAULT_QUALITY 明确改到
+   ANTIALIASED_QUALITY (=3, grayscale AA)。blade-427 的 DEFAULT_QUALITY
+   在开 ClearType 的 Win11 桌面上解析成 CLEARTYPE/NATURAL **subpixel**,
+   mct_frame.png tab "General" 处 x=311 见 9FB164 黄绿、x=313 见 003838
+   青色的 R/G/B 三色 fringe。参考 mclistbox_ref_vb.png **纯灰阶** (每像素
+   R=G=B, 无 subpixel) —— VB6 项目原生控件文字是 FE_FONTSMOOTHINGSTANDARD
+   灰阶 AA, 不是 subpixel。改到 ANTIALIASED_QUALITY 后 mct_frame.png
+   tab "General" 每像素都是灰阶 (626262/000000/F3F3F3), 与参考同族。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
