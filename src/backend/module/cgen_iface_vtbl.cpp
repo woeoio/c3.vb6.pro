@@ -530,6 +530,86 @@ void CCodeGen::emitIfaceContractTypedefs() {
     }
 }
 
+// 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口的原生形参/返回 C 型。
+//   raw COM 约定: 每个接口方法返回 HRESULT (long); VARIANT 形参按指针 (VARIANT*);
+//   接口/对象/UDT 一律 void* (裸 IFace*); 内置标量走 mapType; [out]/非 byval 标量按指针。
+std::string CCodeGen::tvParamCType(const TypelibSinkParam& p) const {
+    if (p.type == Vb6Type::Variant) return "vb6_VARIANT*";
+    if (p.type == Vb6Type::Object || p.type == Vb6Type::UserDefinedType || !p.typeName.empty())
+        return "void*";
+    std::string base = mapType(p.type);
+    if (!p.isByVal) base += "*";   // ByRef 标量 → 指针
+    return base;
+}
+std::string CCodeGen::tvRetCType(const TypelibSinkMember& m) const {
+    (void)m;
+    return "long";  // 标准 COM: 每槽返回 HRESULT
+}
+
+void CCodeGen::emitTypelibSinkContractTypedefs() {
+    if (!typelibSinks_ || typelibSinks_->empty()) return;   // 无 typelib sink → 零输出
+
+    std::vector<const TypelibSinkIface*> views;
+    for (const auto& kv : *typelibSinks_) views.push_back(&kv.second);
+    std::sort(views.begin(), views.end(), [](const TypelibSinkIface* a, const TypelibSinkIface* b) {
+        return ifaceLower(a->name) < ifaceLower(b->name);
+    });
+
+    bool iidBaseDone = false;
+    for (const TypelibSinkIface* v : views) {
+        const std::string id = cIdent(v->name);
+        const std::string ref = "vb6_ivref_" + id;
+        const std::string tbl = "vb6_ivtbl_" + id;
+        std::string guard = "VB6_IVTBL_" + id;
+        for (char& ch : guard) if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+
+        // IUnknown 的 IID (全工程一份, 与 emitIfaceContractTypedefs 同一 #ifndef 守卫 → 只发一次)
+        if (!iidBaseDone) {
+            iidBaseDone = true;
+            h_.emitLine("#ifndef VB6_IV_IID_IUNKNOWN");
+            h_.emitLine("#define VB6_IV_IID_IUNKNOWN");
+            h_.emitLine("/* IID of IUnknown {00000000-0000-0000-C000-000000000046}, GUID memory order */");
+            h_.emitLine("static const unsigned char vb6_iv_iid_IUnknown[16] = "
+                        "{ 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46 };");
+            h_.emitLine("#endif");
+            h_.emitBlank();
+        }
+
+        h_.emitLine("#ifndef " + guard);
+        h_.emitLine("#define " + guard);
+        h_.emitLine("typedef struct " + ref + " " + ref + ";");
+        h_.emitLine("typedef struct " + tbl + " {");
+        h_.indent();
+        h_.emitLine("/* typelib pure-interface thin vtable (blade-450): IUnknown 0-2 + 接口方法从槽 3 */");
+        h_.emitLine("long (__stdcall *QueryInterface)(void* self, const void* riid, void** ppv);");
+        h_.emitLine("unsigned long (__stdcall *AddRef)(void* self);");
+        h_.emitLine("unsigned long (__stdcall *Release)(void* self);");
+        for (const TypelibSinkMember& m : v->members) {
+            std::string ps;
+            for (const TypelibSinkParam& p : m.params) {
+                ps += ", " + tvParamCType(p) + " " + cIdent(p.name.empty() ? std::string("a") : p.name);
+            }
+            h_.emitLine(tvRetCType(m) + " (__stdcall *" + cIdent(m.key) + ")(" + ref + "* self" + ps + ");");
+        }
+        h_.dedent();
+        h_.emitLine("} " + tbl + ";");
+        h_.emitLine("struct " + ref + " { const " + tbl + "* vt; };");
+        // 真 IID (来自 typelib, 不派生)
+        {
+            unsigned char iid[16];
+            if (ivParseGuidText(v->iid, iid)) {
+                h_.emitLine("static const unsigned char vb6_iv_iid_" + id + "[16] = " +
+                            ivIidInitializer(iid) + ";  /* typelib real IID " + v->iid + " */");
+            } else {
+                h_.emitLine("static const unsigned char vb6_iv_iid_" + id + "[16] = "
+                            "{0};  /* BAD IID: " + v->iid + " */");
+            }
+        }
+        h_.emitLine("#endif");
+        h_.emitBlank();
+    }
+}
+
 // 头文件槽声明用的形参文本（接口侧签名可能是 const 节点）
 std::string CCodeGen::ivParamDeclsRef(const Decl* sig) {
     if (!sig) return std::string();

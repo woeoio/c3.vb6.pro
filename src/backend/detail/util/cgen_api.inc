@@ -562,6 +562,9 @@
     void setInterfaceIidMap(const std::unordered_map<std::string, std::string>* map) {
         iidreg_ = map;
     }
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口只读表, 只喂
+    //   发码层专用薄 vtable 发射器 (不进 ivreg_/语义校验)。空指针 = 无 sink, 零 emit 变更。
+    void setTypelibSinks(const TypelibSinkMap* map) { typelibSinks_ = map; }
     // 查询接口唯一实现类名 (空串 = 无映射/多实现类, 不可用)
     std::string singleImplementationClass(const std::string& ifaceName) const {
         if (!interfaceImplementers_) return "";

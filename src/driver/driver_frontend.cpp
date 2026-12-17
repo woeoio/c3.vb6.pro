@@ -561,6 +561,75 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             if (dot != std::string::npos) typelibIfaceNames_.insert(lo.substr(dot + 1));
         }
     }
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): 收集 typelib **纯 vtable 接口**
+    //   (TKIND_INTERFACE: !isDispatch && !isDual → comVtblBase=3) 的服务端发射表, 供发码层
+    //   专用薄 vtable 发射器 QI 回真 IID + 交 IUnknown 前置的标准槽表。绝不进 ifaces_/语义校验。
+    //   真语料 VBWebView2: IVBWebView2*Handler / IVBWebView2EnvironmentOptions* 皆此族。
+    typelibSinks_.clear();
+    // gate: 只收"工程里真被某模块 Implements 的接口名" (小写全名 + 末段)。否则连 stdole 的
+    //   IFont/IPicture/IEnumVARIANT、SAX 等一堆已加载但无人实现的纯接口都会发薄面对 → 全线膨胀。
+    std::unordered_set<std::string> implIfaceSet;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& impl : mod->implements) {
+            if (!impl) continue;
+            std::string lo = Symbol::toLower(impl->interfaceName);
+            if (lo.empty()) continue;
+            implIfaceSet.insert(lo);
+            size_t dot = lo.rfind('.');
+            if (dot != std::string::npos) implIfaceSet.insert(lo.substr(dot + 1));
+        }
+    }
+    for (auto& tl : typelibParser_->cachedResults()) {
+        for (auto& ifc : tl->interfaces) {
+            if (!ifc) continue;
+            if (ifc->isDispatch || ifc->isDual) continue;   // 只发纯接口; disp/dual 交 IDispatch 路
+            if (ifc->iidStr.empty()) continue;              // 无真 IID 不接 (否则等于 mint)
+            std::string lo = ifc->name;
+            for (char& ch : lo) ch = (char)std::tolower((unsigned char)ch);
+            if (typelibSinks_.count(lo)) continue;          // 首个定义者为准 (跨库重名不覆盖)
+            // 未被任何类 Implements → 不发 (末段匹配点号限定名)
+            std::string lastSeg = (lo.rfind('.') != std::string::npos) ? lo.substr(lo.rfind('.') + 1) : lo;
+            if (!implIfaceSet.count(lo) && !implIfaceSet.count(lastSeg)) continue;
+            TypelibSinkIface sk;
+            sk.name = ifc->name;
+            sk.iid = ifc->iidStr;
+            sk.isDispatch = false;
+            for (auto& m : ifc->members) {
+                TypelibSinkMember sm;
+                const std::string mk = Symbol::toLower(m.name);
+                switch (m.kind) {
+                    case ComMemberKind::PropertyGet:    sm.key = "get_" + mk;     sm.isPropGet = true;    break;
+                    case ComMemberKind::PropertyPut:    sm.key = "put_" + mk;     sm.isPropPut = true;    break;
+                    case ComMemberKind::PropertyPutRef: sm.key = "putref_" + mk;  sm.isPropPutRef = true; break;
+                    default:                            sm.key = mk;                                     break;
+                }
+                sm.realName = m.realName;
+                sm.retType = m.returnType;
+                sm.returnTypeName = m.returnTypeName;
+                sm.memid = m.memid;
+                sm.vtableIndex = m.vtableIndex;
+                for (auto& p : m.params) {
+                    TypelibSinkParam sp;
+                    sp.name = p.name;
+                    sp.type = p.type;
+                    sp.typeName = p.typeName;
+                    sp.isByVal = (p.direction != ComParamDir::Out);  // [out]/[retval] 走指针
+                    sp.isOptional = p.isOptional;
+                    sm.params.push_back(std::move(sp));
+                }
+                sk.members.push_back(std::move(sm));
+            }
+            // 成员按 vtable 真实顺序排 (vtableIndex 升序; -1 落尾, 保持相对声明序)
+            std::stable_sort(sk.members.begin(), sk.members.end(),
+                [](const TypelibSinkMember& a, const TypelibSinkMember& b) {
+                    int ia = a.vtableIndex < 0 ? INT_MAX : a.vtableIndex;
+                    int ib = b.vtableIndex < 0 ? INT_MAX : b.vtableIndex;
+                    return ia < ib;
+                });
+            typelibSinks_.emplace(lo, std::move(sk));
+        }
+    }
     return true;  // TypeLib加载失败不阻断编译
 }
 

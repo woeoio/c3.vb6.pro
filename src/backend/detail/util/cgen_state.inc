@@ -1605,6 +1605,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 槽表/适配器/薄指针类型都由它驱动, 与 legacy 的 implementsNames 口径互不影响.
     const IfaceRegistry* ivreg_ = nullptr;
 
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib **纯 vtable 接口** 的服务端只读表,
+    //   driver 从 typelibParser_->cachedResults() 建、只读注入。仅喂专用薄 vtable 发射器,
+    //   与 ivreg_(语义层 checkNewStyleInterface)完全分道。空 = 该工程无 typelib sink, 发码零变。
+    const TypelibSinkMap* typelibSinks_ = nullptr;
+
     // 委托式实现 `Implements I Via m_h` (tB, ai/022 B10): stage 2.7 Pass D 的只读裁决表.
     const ViaRegistry* ivviareg_ = nullptr;
 
