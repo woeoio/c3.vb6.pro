@@ -190,6 +190,7 @@
 - 探针 `.build\_vb4_probe\`（I4/C4/Mod4/Proj4，**`--arch x86`**——注：默认 x64 下探针用 `Dim p As Long` 接 64 位指针触发 **VB 运行时错误 #6 Overflow**，改 x86 或 `LongPtr` 即可，属探针写法非产品）。用文件日志（`Open/Print/Close`）绕开「重定向 stdout 块缓冲 + 非零退出丢缓冲」。
 - **计时**：`objptr 80000 distinct(冷) = 5609 ms`；`objptr 80000 more(缓存已80000) = 17890 ms`（同计数慢 ~3.2×）⇒ 每次 `vb6_ObjPtrDispatchable` 线性扫 `g_shadowNodes`，累积 **O(N²)**。`160000 节点仍 exit 0 无崩无上限`（realloc 无界到 OOM）。节点 = 2 指针（x86 ~8B+头）→ ~10 万节点几 MB。`churn 20000 after free = 0 ms` 因同 ivref 命中首缓存项 O(1)，**不**代表回收；「不回收」由 batch1/2 扫描把上一批算进 + 代码无 free 路径证。
 - **判定**：#4 = 不回收（无上限、不崩、O(N²) 累积）；真实 VB6 接口 ObjPtr 低频 + 同 ivref 命中 → 常规 app 缓存数十项、开销可忽略；仅「海量不同短命接口实例反复 ObjPtr」才退化。**非崩溃级**，低风险。
+- **后续更新（blade-442）**：上述 O(N²) 时间退化已由 **blade-442** 消除——`vb6rtl_compat.c` 把 `g_shadowNodes` 线性数组换成两张指针→指针开放寻址哈希（`g_shadowByIvref`/`g_shadowByRec`，均摊 O(1) 前向+反向）。本机同 80k 规模：冷 **47ms**（旧 5609ms）、再 80k **47ms**（旧 17890ms，两批等速＝缓存规模无关＝真线性）。rec 结构布局不变 → **发码零变化 → 无 emit-manifest bless**；仅嵌入 RTL，故 `c3rtl.rc` 加 re-embed touch + `check_rtl_embedded` 验字节一致；反向由 `tests/b690_form_implements`（B690-SUBCLASS=737）CI 绿覆盖。GA `50018032088` 23/23 → ff-merge dev `fb9589af`。**仍未做**：节点「不回收」（内存滞留，需 Release 侧/弱引用钩子，非本刀）。
 - **附带作用域发现（重要）**：探针中 `ObjPtr(arr(i))`（`arr(i)` 是 IndexOrCallExpr）**不走** dispatchable 支（该支按 fix-108c-3 只认 `IdentifierExpr`），回落 `vb6_ObjPtr` 原样返回 ivref → 不经 shadow/组合表。⇒ blade-438 的可分派 ObjPtr **仅覆盖裸标识符接口实参**（`ObjPtr(Owner)`/`ObjPtr(x)`/`ObjPtr(Me 若标识符)` 之类）；`ObjPtr(<表达式>)`/`ObjPtr(o.Prop)`/`ObjPtr(coll(i))` 不接。CTimer 的 `ObjPtr(Owner)` 是标识符 → 生效。若日后要覆盖更宽实参，需扩该支的匹配（本专项未做，属设计内窄面）。
 
 ### 13.8 ByRef Currency VB6 真机 A/B（用户提供样本 `Desktop\byref_currency`，2026-12-17，不改线）
@@ -242,14 +243,14 @@
 | #2 ByRef Currency | ⚠ 不支持 | 组合表发 `double*` 非 `i64*`；裸路径回写也脆(基线)；只支持 ByVal Currency(→i64，已验) |
 | 括号强制 ByVal（独立线，非 #1）| ✅ 数值标量面（blade-441）| `SubName (x)` 数值标量发副本地址，PAREN 11→1/CALL 21→11；BSTR/Variant/Object/数组/元素 刻意留原路（§13.9）|
 | #3 x64 ABI | ✅ | C3 x64(machine 0x8664) `LABEL1=CTimerA:6016`；shellcode call[rax+0x38]=组合表 index7 |
-| #4 shadow 不回收 | ✅ 低风险 | 计时 O(N²)累积(80k:5.6s→再80k:17.9s)、无上限不崩、低频可忽略 |
+| #4 shadow 不回收 | ⚠ 时间已优化/内存仍保留 | **blade-442**：反查换指针→指针哈希，O(N²)→O(1)（本机 80k 冷 5.6s→47ms、再80k 17.9s→47ms）；「不回收」语义未改（无 Release 侧钩子）|
 | #5 直喂 ComIsDispatchable | ✅ 不崩 | shadow 被误判 dispatchable，但 IUnknown 槽 shadow-aware 回环正确、IDispatch 桩→438/退化非内存损坏 |
 
 ### 14.3 已知的实现边界（设计内，未做，按需另议）
 1. **可分派 ObjPtr 仅覆盖 IdentifierExpr 实参**（`ObjPtr(裸接口变量)`）；`ObjPtr(表达式)/属性/元素` 回落原 vb6_ObjPtr（§13.7）。
 2. **ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）。
 3. **跨 VB6 版本、非-dual TLB 接口**未经验证（前者环境受限、后者 VB6 不可构造）（#1 b/a）。
-4. **shadow 节点无回收**（低频场景可忽略；如需可加哈希索引消 O(N²) 或 Release 侧回收）（#4）。
+4. **shadow 节点无回收**（内存滞留；O(N²) **时间**已由 blade-442 哈希索引消除，§13.7；「不回收」语义保留，如需再省内存可接 Release 侧回收）（#4）。
 5. 线外小账：`Set o As Object = PtrToObj(...)` 的 LNK2019（与本专项无关）（§13.6）。
 6. **括号强制 ByVal 仅数值标量面**（blade-441，§13.9）；非数值 byref 形参（String/Variant/Object/数组）与数组元素 `Foo(arr(i))` 的括号 ByVal 未做（浅拷贝/双释放风险，另议）。
 
@@ -257,4 +258,4 @@
 可分派 ObjPtr / VB6 组合 vtable 作为**独立架构专项**，已在不破坏扫描桩族与 COM 派发、经全量 CI 绿 + 真机 + VB6 反汇编三证的前提下**闭环**；剩余项均为「已知边界 / 低风险 / 环境受限未测」，非缺陷，若需要各自另开子刀。
 
 ### 14.5 探针/产物索引（均 `.build\` 下，gitignore，非交付/不入 CI）
-`_s0_*`(S0 live)·`_s3_ab.ps1`/`_s3_vb6_4s.png`(S3 A/B+OCR)·`_b438_arity\`(arity)·`_b438_multi\`(多接口)·`_vb6probe\`(VB6 native 反汇编)·`_x64\`(x64)·`_vb5_probe\`(#5)·`_vb4_probe\`/`_vb4_steps.log`(#4)·`_b441_fix\`/`_b441_flex\`(§13.9 blade-441 括号ByVal + VBFlexGrid 回归复验)。
+`_s0_*`(S0 live)·`_s3_ab.ps1`/`_s3_vb6_4s.png`(S3 A/B+OCR)·`_b438_arity\`(arity)·`_b438_multi\`(多接口)·`_vb6probe\`(VB6 native 反汇编)·`_x64\`(x64)·`_vb5_probe\`(#5)·`_vb4_probe\`/`_vb4_steps.log`(#4)·`_b441_fix\`/`_b441_flex\`(§13.9 blade-441 括号ByVal + VBFlexGrid 回归复验)·`_b442_probe\`/`_b442_steps.log`(§13.7 blade-442 shadow 哈希计时+稳定/唯一)。
