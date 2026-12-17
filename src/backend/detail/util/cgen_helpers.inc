@@ -605,6 +605,8 @@
     std::string ivParamDeclsRef(const Decl* sig);
     std::string ivForwardArgs(Decl& d);
     std::string ivImplCName(Decl& d);
+    // 账 #305 第四百卅八刀 (S2/路线 B): 为一个 (类/窗体 × 接口) 生成 VB6 组合 shadow 表 + trampoline + CRT 注册。
+    void emitVtbl6Shadow(Module& module, const IfaceView& v, const std::string& clsId, const std::string& id);
     std::string ivSlotKeyForMember(const IfaceView& v, const std::string& member);
     void emitEventSink(Module& module);
     void emitComVtableSinkDecls();  // .h 前向声明

@@ -780,6 +780,19 @@ void*    vb6_StrPtr(BSTR s);
 // 只有「实参本身是槽」时才走这一枚 (理由与读数见 §B180 —— 无条件按位号答槽会打坏 1679 处)。
 void*    vb6_StrPtrVar(vb6_VARIANT v);
 uintptr_t vb6_ObjPtr(void* obj);       // ObjPtr: address of object
+// 账 #305 第四百卅八刀 (独立专项 S2 / 设计 ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §3.A, 路线 B):
+//   「接口类型的 ObjPtr 被手写字节码当 VB6 组合 vtable 直调」这一窄人群的通道。**不改** vb6_ObjPtr /
+//   UC 全零桩 / COM 裸接口表 —— 这三样照常。仅发码把 `ObjPtr(As <Itf>)` 站点改发下面这枚新入口。
+//   - vb6_ObjPtrDispatchable: 入参是一枚 ivref 薄指针 vb6_ivref_<I>*。若它的 ->vt 已在启动期
+//     经 vb6_RegisterVtbl6 登记过一张 VB6 组合布局表, 交回一枚**每 ivref 稳定**的 shadow 句柄:
+//     其首字 = 该组合表 (使 shellcode `[obj]`→组合表、`[组合表+0x1C]`→槽 7 的 stdcall trampoline)。
+//     未登记 (非 Implements 接口 / 任何旧用途) → **原样返回 ivref** (与 vb6_ObjPtr 同值, 零行为变化)。
+//   - vb6_ShadowToIface: 子类身份往返 (PtrToObj / Fix 215) 的还原口 —— shadow → 原 ivref;
+//     非 shadow → 原值 (恒等), 故未走本专项的既有代码一字不变。
+//   - vb6_RegisterVtbl6: 由发码在每个 (类/窗体 × 接口) 的模块 init 里登记 裸 ivtbl → 组合表 映射。
+uintptr_t vb6_ObjPtrDispatchable(void* ivref);
+void*     vb6_ShadowToIface(void* p);
+void      vb6_RegisterVtbl6(const void* ivtbl, void* vtbl6);
 BSTR   vb6_LSet(BSTR str, int32_t length);  // LSet: left-justify
 BSTR   vb6_RSet(BSTR str, int32_t length);  // RSet: right-justify
 // 账 #118: 定长串赋值 (`Dim s As String * N: s = 值`) 的收口函数 —— LSet 同款

@@ -63,6 +63,20 @@ std::vector<std::unique_ptr<ParameterDecl>>* ivParamsOf(Decl& d) {
     }
 }
 
+// 账 #305 第四百卅八刀 (S2/路线 B): 该形参是不是 **ByVal Currency**。VB6 native 里 Currency 是
+// 64 位定点整数 (value * 10000)，手写字节码按两枚 dword (hi:lo) 压栈 ⇒ VB6-ABI trampoline 形参
+// 用 __int64 收，转调 C3 impl 时 (double)x/10000.0 还原 (C3 把 Currency 建模成 double)。
+// 仅 ByVal 处理；ByRef Currency 罕见，交回 makeParamCType 原样 (不在本刀 demo 路径)。
+bool ivIsByValCurrency(const ParameterDecl& p) {
+    if (!p.isByVal || !p.asType) return false;
+    if (p.asType->kind == ASTNodeKind::SimpleTypeRef) {
+        std::string n = ivLastSegment(static_cast<const SimpleTypeRef&>(*p.asType).name);
+        for (char& ch : n) ch = static_cast<char>(::tolower(static_cast<unsigned char>(ch)));
+        return n == "currency";
+    }
+    return false;
+}
+
 // B06a: 接口 IID —— 16 字节，按真实 GUID 内存序摆（Data1/2/3 小端、Data4 原序），
 // 这样 P6 把它交给真 COM 时不必再翻字节。取值优先级：源码里的 [InterfaceId("...")]
 // （IfaceView.guid，B01 起只写不读，本批开始有消费者）→ 否则按 4 词 FNV-1a 从接口
@@ -346,6 +360,93 @@ std::string CCodeGen::ivImplCName(Decl& d) {
         return cProcName(prefix + n.name, n.access, mod);
     }
     return std::string();
+}
+
+// ============================================================
+// 账 #305 第四百卅八刀 (独立专项 S2, 设计 ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §3.A 路线 B):
+//   为每个 (类/窗体 × Implements 接口) 另 mint 一张「VB6 组合布局 vtable」shadow，
+//   使手写字节码 `call [ObjPtr_result + 0x1C]` 命中槽 7 的接口方法 trampoline，转调既有
+//   vb6_iimpl_*。**不碰** 裸 vb6_ivtbl_<I>_for_<C> (COM 派发) / vb6_ObjPtr / UC 全零桩。
+//   组合表槽位: 0-2 IUnknown(经 shadow 还原的包装) / 3-6 IDispatch 占位 / 7+ 接口方法。
+//   注册经 MSVC CRT (.CRT$XCU) 静态初始化: 裸 ivtbl -> 组合表，供 vb6_ObjPtrDispatchable 查。
+//   非 MSVC 目标不注册 ⇒ vb6_ObjPtrDispatchable 运行期回落成原 ivref (等价旧行为)。
+// ============================================================
+void CCodeGen::emitVtbl6Shadow(Module& module, const IfaceView& v,
+                               const std::string& clsId, const std::string& id) {
+    if (v.slots.empty()) return;
+    const std::string ref     = "vb6_ivref_" + id;
+    const std::string iunk    = "vb6_iunk_" + clsId + "_" + id;
+    const std::string bareVtbl = "vb6_ivtbl_" + id + "_for_" + clsId;
+    const std::string vtbl6    = "vb6_vtbl6_" + id + "_for_" + clsId;
+
+    // IDispatch 占位 stub (每 TU 一份, #ifndef 去重): 占组合表槽 3-6。
+    c_.emitLine("#ifndef VB6_VTBL6_IDISP_STUBS");
+    c_.emitLine("#define VB6_VTBL6_IDISP_STUBS");
+    c_.emitLine("static long __stdcall vb6_vtbl6_idisp_gtic(void* s, unsigned int* pc){ (void)s; if(pc)*pc=0; return 0L; }");
+    c_.emitLine("static long __stdcall vb6_vtbl6_idisp_gti(void* s, unsigned int i, int l, void** pp){ (void)s;(void)i;(void)l; if(pp)*pp=0; return 0x80004002L; }");
+    c_.emitLine("static long __stdcall vb6_vtbl6_idisp_gdin(void* s,const void* r,void** n,unsigned int c,int l,long* pi){ (void)s;(void)r;(void)n;(void)c;(void)l; if(pi)*pi=-1; return 0x80020006L; }");
+    c_.emitLine("static long __stdcall vb6_vtbl6_idisp_invoke(void* s,long d,const void* r,int l,unsigned int w,void* pp,void* pv,void* pe,unsigned int* nc){ (void)s;(void)d;(void)r;(void)l;(void)w;(void)pp;(void)pv;(void)pe;(void)nc; return 0x80004001L; }");
+    c_.emitLine("#endif");
+
+    std::vector<std::string> tramps;
+    for (const IfaceSlotView& slot : v.slots) {
+        Decl* impl = ivFindImplMember(module, v, slot);
+        if (!impl || !slot.sig) { tramps.push_back("NULL"); continue; }
+        const std::string ret    = ivSlotRetType(slot.sig);
+        const std::string tr     = "vb6_v6t_"  + clsId + "_" + id + "_" + cIdent(slot.key);
+        const std::string implFn = "vb6_iimpl_" + clsId + "_" + id + "_" + cIdent(slot.key);
+        tramps.push_back(tr);
+        std::string tparams, targs;
+        auto* ps = ivParamsOf(*impl);
+        if (ps) {
+            for (auto& p : *ps) {
+                const bool cur = ivIsByValCurrency(*p);
+                const std::string cn = cIdent(p->name);
+                tparams += std::string(", ") + (cur ? ("__int64 " + cn) : makeParamCType(p.get(), false));
+                targs    += cur ? (", (double)" + cn + " / 10000.0") : (", " + cn);
+            }
+            for (auto& p : *ps)
+                if (p->isOptional && !p->isParamArray) targs += ", 1";  // shellcode 递到 = 该实参存在
+        }
+        c_.emitBlank();
+        c_.emitLine("static " + ret + " __stdcall " + tr + "(void* self" + tparams + ") {");
+        c_.indent();
+        c_.emitLine(ref + "* __iv438 = (" + ref + "*)vb6_ShadowToIface(self);  /* blade-438: shadow -> ivref */");
+        const std::string call = implFn + "(__iv438" + targs + ")";
+        if (ret == "void") c_.emitLine(call + ";");
+        else               c_.emitLine("return " + call + ";");
+        c_.dedent();
+        c_.emitLine("}");
+    }
+
+    // IUnknown 三槽走 shadow-还原包装 (self 是 shadow，须还原成 ivref 再交回真 iunk；
+    // 组合表 IUnknown 槽不在两条已知路径上，但包装让「把 shadow 当 COM 用」也安全)。
+    c_.emitBlank();
+    c_.emitLine("static long __stdcall vb6_v6tu_" + clsId + "_" + id + "_QI(void* self, const void* riid, void** ppv) {");
+    c_.indent(); c_.emitLine("return " + iunk + "_QueryInterface(vb6_ShadowToIface(self), riid, ppv);"); c_.dedent(); c_.emitLine("}");
+    c_.emitLine("static unsigned long __stdcall vb6_v6tu_" + clsId + "_" + id + "_AR(void* self) { return " + iunk + "_AddRef(vb6_ShadowToIface(self)); }");
+    c_.emitLine("static unsigned long __stdcall vb6_v6tu_" + clsId + "_" + id + "_Rel(void* self) { return " + iunk + "_Release(vb6_ShadowToIface(self)); }");
+
+    c_.emitBlank();
+    c_.emitLine("static void* " + vtbl6 + "[] = {");
+    c_.indent();
+    c_.emitLine("(void*)vb6_v6tu_" + clsId + "_" + id + "_QI,");
+    c_.emitLine("(void*)vb6_v6tu_" + clsId + "_" + id + "_AR,");
+    c_.emitLine("(void*)vb6_v6tu_" + clsId + "_" + id + "_Rel,");
+    c_.emitLine("(void*)vb6_vtbl6_idisp_gtic,");
+    c_.emitLine("(void*)vb6_vtbl6_idisp_gti,");
+    c_.emitLine("(void*)vb6_vtbl6_idisp_gdin,");
+    c_.emitLine("(void*)vb6_vtbl6_idisp_invoke,");
+    for (size_t i = 0; i < tramps.size(); i++)
+        c_.emitLine("(void*)" + tramps[i] + (i + 1 < tramps.size() ? "," : ""));
+    c_.dedent();
+    c_.emitLine("};");
+
+    c_.emitLine("#if defined(_MSC_VER)");
+    c_.emitLine("static void vb6_vtbl6reg_" + id + "_" + clsId + "(void){ vb6_RegisterVtbl6((const void*)&" + bareVtbl + ", " + vtbl6 + "); }");
+    c_.emitLine("#pragma section(\".CRT$XCU\", read)");
+    c_.emitLine("__declspec(allocate(\".CRT$XCU\")) void (__cdecl *vb6_vtbl6xcu_" + id + "_" + clsId + ")(void) = vb6_vtbl6reg_" + id + "_" + clsId + ";");
+    c_.emitLine("#endif");
 }
 
 // ============================================================
@@ -838,6 +939,7 @@ void CCodeGen::emitIfaceImplTables(Module& module) {
         }
         c_.dedent();
         c_.emitLine("};");
+        emitVtbl6Shadow(module, *v, clsId, id);  // 账 #305 blade-438 S2/路线 B: VB6 组合 shadow 表
     }
 
     // B06b: 两个跨模块助手（声明进类的 .h，实现进类的 .c —— 槽表实例是本 TU 的
@@ -1063,6 +1165,7 @@ void CCodeGen::emitFormIfaceImplTables(Module& module) {
         c_.dedent();
         c_.emitLine("};");
         c_.emitLine("static " + ref + " vb6_ivref_" + id + "_for_" + formId + " = { &" + vtbl + " };");
+        emitVtbl6Shadow(module, *v, formId, id);  // 账 #305 blade-438 S2/路线 B: VB6 组合 shadow 表
     }
 }
 

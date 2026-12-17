@@ -2465,6 +2465,9 @@ std::string CCodeGen::getRuntimeParamCType(const std::string& funcName, size_t p
         // 收到 vb6_VARIANT (如 ObjPtr(ParentControls.Item(0)) 的 COM 结果) 时不做
         // 提取, 把结构体裸传给 void* 形参 → C2172 "实参不是指针". 改为真实形参类型.
         {"vb6_ObjPtr",          {"void*"}},
+        // 账 #305 第四百卅八刀 (S2/路线 B): 接口类型 ObjPtr 改发的 shadow 通道入口, 形参同 void*。
+        // 未登记的 ivref 运行期回落成原指针 ⇒ 与 vb6_ObjPtr 等价 (subclassing/旧用途零行为变化)。
+        {"vb6_ObjPtrDispatchable", {"void*"}},
         {"vb6_ReleaseObject",   {"void**"}},
         {"vb6_NewObject",       {"const wchar_t*"}},
         {"vb6_CallByName",      {"void*", "BSTR", "int32_t"}},

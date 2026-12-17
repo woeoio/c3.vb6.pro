@@ -287,30 +287,28 @@
             && node.positional[0] && node.positional[0]->kind == ASTNodeKind::IdentifierExpr) {
             std::string aLower = args[0];
             std::transform(aLower.begin(), aLower.end(), aLower.begin(), ::tolower);
-            if (knownIfaceVars_.count(aLower)) {
-                // Fix 241: 上面的 `.obj` 改写只对 **legacy 胖值结构体**
-                // (vb6_iface_<I>, 字段 obj + vtbl) 成立。新式 ivref 表示
-                // (vb6_ivref_<I>*, 结构体里**只有** vt, 见 ai/022 B04) 没有 .obj
-                // ⇒ 生成 `(This).obj` 直接 C2039。ivref 的薄指针本来就是接口引用
-                // 的地址，与 Fix 215 的 `PtrToObj` 往返同口径 —— 存进去什么、
-                // 取回来就是什么，所以只需把裸指针当 void* 交出去。
-                // 实测 ComCtlsDemo Builds/ListView/ListView.ctl:5226
-                // `ByVal ObjPtr(This)` (This As ISubclass 形参，C 侧 vb6_ivref_ISubclass*)
-                // 与 Builds/ComCtlsBase.bas:786 `ObjPtr(This)`：
-                // 修复前 ListView.c:7552 / ComCtlsBase.c:783 发 `vb6_ObjPtr((This).obj)`
-                // ⇒ C2039×5 + C2198×5。
-                const std::string ifaceNm241 = knownIfaceVars_[aLower];
-                if (!ivrefCType(ifaceNm241).empty()) {
-                    std::string newVal = "(void*)(" + args[0] + ")";
-                    replaceInArgList108c(args[0], newVal);
-                    args[0] = newVal;
-                    argsFixed108c = true;
-                } else {
-                    std::string newVal = "(" + args[0] + ").obj";
-                    replaceInArgList108c(args[0], newVal);
-                    args[0] = newVal;
-                    argsFixed108c = true;
-                }
+            // 账 #305 第四百卅八刀 (独立专项 S2, 设计 §3.A 路线 B): 「这枚表达式是不是新式接口
+            // 视图薄指针」用唯一主人 ifaceViewOfExpr 问 (先查新式名册 knownIvrefVars_, 再退
+            // inferClassTypeOfExpr+ivrefCType)。此前本支只查 legacy knownIfaceVars_, 漏掉
+            // CTimer.Create(ByVal Owner As ITimer) 的 Owner —— 它登记进的是新式那张 roster。
+            // 命中新式 ivref → 交 shadow 可分派入口 vb6_ObjPtrDispatchable (未登记组合表时运行期
+            // 回落成原 ivref, 与 vb6_ObjPtr 同值 ⇒ 在 #2 生成组合表之前本刀行为一字不变)。
+            const std::string ivNm438 = ifaceViewOfExpr(*node.positional[0]);
+            if (!ivNm438.empty() && !ivrefCType(ivNm438).empty()) {
+                // Fix 241: ivref 的薄指针本来就是接口引用的地址 (结构体只有 vt 一格, 无 .obj),
+                // 把裸指针当 void* 交出去, 与 Fix 215 的 PtrToObj 往返同口径。
+                std::string newVal = "(void*)(" + args[0] + ")";
+                replaceInArgList108c(args[0], newVal);
+                args[0] = newVal;
+                callee = "vb6_ObjPtrDispatchable";
+                argsFixed108c = true;
+            } else if (knownIfaceVars_.count(aLower)) {
+                // legacy 胖值结构体 vb6_iface_<I> { vtbl, obj }: ObjPtr 交 .obj (Fix 108c-3 原样,
+                // callee 仍是 vb6_ObjPtr, 不扩面)。
+                std::string newVal = "(" + args[0] + ").obj";
+                replaceInArgList108c(args[0], newVal);
+                args[0] = newVal;
+                argsFixed108c = true;
             }
         }
         // §11.266 (第二百八十四刀): `String$(n, charCode)` 的 charCode 位要的是**字符**。

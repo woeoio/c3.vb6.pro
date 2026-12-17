@@ -1011,7 +1011,8 @@
                     }
                     value = ivPtr;
                 } else if (value.find("vb6_Common_PtrToObj(") != std::string::npos ||
-                           value.find("vb6_ObjPtr(") != std::string::npos) {
+                           value.find("vb6_ObjPtr(") != std::string::npos ||
+                           value.find("vb6_ObjPtrDispatchable(") != std::string::npos) {
                     // Fix 215: `Set <接口变量> = PtrToObj(<LongPtr>)` —— 真实 VB6 工程把
                     // 接口引用塞进窗口/控件数据槽、稍后再取回来的标准手法:
                     // ComCtlsDemo Builds/ComCtlsBase.bas:786 `SetWindowSubclass hWnd,
@@ -1048,7 +1049,12 @@
                                 " = PtrToObj/ObjPtr 往返 (Fix 215) */");
                     c_.indent();
                     c_.emitLine(ivCType215 + " " + ivOld215 + " = " + target + ";");
-                    c_.emitLine(target + " = (vb6_ivref_" + cIdent(v->name) + "*)" + value + ";");
+                    // 账 #305 第四百卅八刀 (S2/路线 B): value 可能是 shadow 句柄 (接口 ObjPtr 现发
+                    // vb6_ObjPtrDispatchable)。经 vb6_ShadowToIface 还原成原 ivref —— 非 shadow 时恒等
+                    // (未登记组合表 / 任何旧 PtrToObj 往返一字不变)。还原后 target 是正常 ivref，
+                    // 上面 AddRef / 下面 ->vt->方法 走的是**裸接口表** (未动)。
+                    c_.emitLine(target + " = (vb6_ivref_" + cIdent(v->name) + "*)" +
+                                "vb6_ShadowToIface((void*)(" + value + ")));");
                     c_.emitLine("if (" + target + ") " + target + "->vt->AddRef(" + target + ");");
                     c_.emitLine("if (" + ivOld215 + ") " + ivOld215 + "->vt->Release(" + ivOld215 + ");");
                     c_.dedent();

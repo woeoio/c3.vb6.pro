@@ -833,6 +833,74 @@ uintptr_t vb6_ObjPtr(void* obj) {
     return (uintptr_t)obj;
 }
 
+/* ---- 账 #305 第四百卅八刀 (独立专项 S2, 设计 §3.A 路线 B): 接口 ObjPtr 的 shadow 可分派通道 ----
+   完整账条见 vb6rtl_builtin.h 同名声明处。要点:
+   - 组合表是发码为每个 (类/窗体 × Implements 接口) mint 的一张 VB6 组合 vtable
+     (IUnknown 槽 0-2 + IDispatch 占位槽 3-6 + 接口方法自槽 7=0x1C 起), 内容是 stdcall
+     trampoline, 转调既有 vb6_iimpl_<cls>_<itf>_<m>。**裸 ivtbl / COM 派发原样不动**。
+   - shadow 记录地址必须**稳定** (交回给 app 存进 shellcode ObjectPointer / 子类数据槽,
+     长期持有), 故每枚单独 calloc; 反查数组 g_shadowNodes 存的是指针, 可安全 realloc。
+   - 未登记的 ivref (非 Implements 接口 / 任何旧用途) → vb6_ObjPtrDispatchable 原样返回,
+     vb6_ShadowToIface 恒等 → 既有 203 站点与 subclassing 族 (b400/b810) 一字不变。 */
+typedef struct vb6Vtbl6Entry { const void* ivtbl; void* vtbl6; } vb6Vtbl6Entry;
+static vb6Vtbl6Entry* g_vtbl6Entries = NULL;
+static int g_vtbl6N = 0, g_vtbl6Cap = 0;
+
+void vb6_RegisterVtbl6(const void* ivtbl, void* vtbl6) {
+    int i;
+    if (!ivtbl || !vtbl6) return;
+    for (i = 0; i < g_vtbl6N; i++)
+        if (g_vtbl6Entries[i].ivtbl == ivtbl) return;  /* 幂等: 同一裸表只登一次 */
+    if (g_vtbl6N >= g_vtbl6Cap) {
+        int nc = g_vtbl6Cap ? g_vtbl6Cap * 2 : 8;
+        vb6Vtbl6Entry* p = (vb6Vtbl6Entry*)realloc(g_vtbl6Entries, (size_t)nc * sizeof(*p));
+        if (!p) return;
+        g_vtbl6Entries = p; g_vtbl6Cap = nc;
+    }
+    g_vtbl6Entries[g_vtbl6N].ivtbl = ivtbl;
+    g_vtbl6Entries[g_vtbl6N].vtbl6 = vtbl6;
+    g_vtbl6N++;
+}
+
+/* shadow 记录: 首字 = 组合表 (shellcode `[shadow]` 取它), 次字 = 原 ivref (trampoline/还原取它)。 */
+typedef struct vb6ShadowRec { void* vtbl6; void* ivref; } vb6ShadowRec;
+static vb6ShadowRec** g_shadowNodes = NULL;   /* 指针数组: 可 realloc, 节点地址稳定 */
+static int g_shadowN = 0, g_shadowCap = 0;
+
+uintptr_t vb6_ObjPtrDispatchable(void* ivref) {
+    const void* vt;
+    void* vtbl6 = NULL;
+    int i;
+    if (!ivref) return 0;
+    vt = *(const void* const*)ivref;          /* ivref->vt = 裸 ivtbl */
+    for (i = 0; i < g_vtbl6N; i++)
+        if (g_vtbl6Entries[i].ivtbl == vt) { vtbl6 = g_vtbl6Entries[i].vtbl6; break; }
+    if (!vtbl6) return (uintptr_t)ivref;      /* 未登记 → 与 vb6_ObjPtr 同值, 零变化 */
+    for (i = 0; i < g_shadowN; i++)
+        if (g_shadowNodes[i]->ivref == ivref) return (uintptr_t)g_shadowNodes[i];
+    {
+        vb6ShadowRec* rec = (vb6ShadowRec*)calloc(1, sizeof(*rec));
+        if (!rec) return (uintptr_t)ivref;
+        if (g_shadowN >= g_shadowCap) {
+            int nc = g_shadowCap ? g_shadowCap * 2 : 8;
+            vb6ShadowRec** p = (vb6ShadowRec**)realloc(g_shadowNodes, (size_t)nc * sizeof(*p));
+            if (!p) { free(rec); return (uintptr_t)ivref; }
+            g_shadowNodes = p; g_shadowCap = nc;
+        }
+        rec->vtbl6 = vtbl6; rec->ivref = ivref;
+        g_shadowNodes[g_shadowN++] = rec;
+        return (uintptr_t)rec;
+    }
+}
+
+void* vb6_ShadowToIface(void* p) {
+    int i;
+    if (!p) return p;
+    for (i = 0; i < g_shadowN; i++)
+        if ((void*)g_shadowNodes[i] == p) return g_shadowNodes[i]->ivref;
+    return p;                                  /* 非 shadow → 恒等 (既有往返不受影响) */
+}
+
 BSTR vb6_LSet(BSTR str, int32_t length) {
     if (length <= 0) return vb6_BSTR_Empty();
     wchar_t* buf = (wchar_t*)calloc(length + 1, sizeof(wchar_t));
