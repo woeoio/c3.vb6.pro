@@ -80,3 +80,36 @@ static void __stdcall vb6_iimpl_MainForm_ITimer_timer(vb6_ivref_ITimer* self, BS
 - `src/rtl/core/vb6rtl/vb6rtl_compat.c`：`vb6_vtblStubFor`/`vb6_ObjPtr`/`vb6_VtblStubRec` 全零安全桩 + 「不可分派」注释。
 - 参考：`Desktop\curl\CTimerDemo.exe`（x86，28672B）`CTimerA:4000`；C3：`CTimerA:`。
 - 探针脚本（`.build\` 下，非交付物）：`_ctimer_ab.ps1`/`_ctimer_shot.ps1` + OCR。
+
+---
+
+## 8. P0 实证回填（独立专项 S0，只读；2026-12-17）
+
+依 `ai/C3_DISPATCHABLE_OBJPTR_ARCH.md` §2 执行。**三条事实全部钉死，且更正本文 §3(a)/§5 的初判**（CTimerDemo 走的不是「全零扫描桩 call 0」那条，而是另一条）：
+
+**P0-1 · `vb6_ObjPtr(Owner)` 走「裸 `return obj`」支，返回的是接口引用地址本身。**
+- CTimerDemo 的 `Owner` 形参类型是 **`As ITimer`（接口引用）**，不是裸对象。codegen（`--emit-c` x86）：
+  - `vb6_CTimer_Create(vb6_cls_CTimer* me, vb6_ivref_ITimer* Owner, ...)`；`me->ShadowObjectPointer = vb6_ObjPtr(Owner);`（L418）
+  - 调用点实参：`vb6_CTimer_Create(CTimerA, &vb6_ivref_ITimer_for_MainForm, ...)`（L1064/L1081）——传的是**静态全局 ivref** `&vb6_ivref_ITimer_for_MainForm`。
+- 入口判定（`vb6rtl_compat.c:820`）：首字 `*(void**)Owner` = `Owner->vt` = `&vb6_ivtbl_ITimer_for_MainForm`（**非 NULL**）；且 ivref 不是 `vb6_ucRecs[]` 里的 UC 实例 → `vb6_uc_findByInstance` 返 NULL → **改路条件不成立 → `return obj` 原样返回 ivref 地址**。
+- **更正**：本文 §3(a) 说「ObjPtr 返回全零安全扫描桩」——那是对**已注册 UC 实例**（CheckBoxCombo/VBFlexGrid 族）而言。CTimerDemo（Form implements 接口）不在此人群，返回的是 ivref 裸地址，非桩。
+
+**P0-2 · C3 的 timer 在 `+0x0C`（槽 3），shellcode 要的 `+0x1C`（槽 7）越过表尾 → 野指针调用。**
+- C3 生成的 `vb6_ivtbl_ITimer`（x86，4 槽 = 16 字节）：`QueryInterface`@0x00、`AddRef`@0x04、`Release`@0x08、**`timer`@0x0C**。
+- shellcode（`CTimer.cls` `#Else` 分支）：`mov ecx,[obj]` → `mov eax,[ecx]`（= 表基址）→ `call [eax+0x1C]` = **槽 7** = 越过 16 字节表尾，落到紧随其后的只读段符号 → `call [野值]`。
+- **根因（比 §3(b) 更精确）**：VB6 类对象是**单张组合 vtable**，含 IUnknown(3)+IDispatch(4)=7 槽在前，接口方法自**槽 7（0x1C）** 起 → `ITimer_Timer` 落 0x1C。C3 走 COM 正典「**每接口一张裸表、无 IDispatch**」→ `timer` 落**槽 3（0x0C）**。偏移与「哪张表」双重不一致，0x1C 处根本不是接口表内容。
+
+**P0-3 · 回调确被派发；野 call 的异常被顶层 SEH 吞 → 进程不崩、handler 永不执行。**
+- 源证：`vb6_di_SetTimer`（`di/vb6_di_user32_stubs.c:175`）4 参原样透传真 user32 `SetTimer`；主泵（`vb6forms.c:1230/1273`）标准 `GetMessage`+`TranslateMessage`+`DispatchMessage`（UI 线程）。hWnd=0 线程计时器 + lpTimerFunc 在 `DispatchMessage` 时被 OS 调用 = Win32 文档化行为 → **回调会被派发**（RTL 自身 `vb6forms.c:422` 注亦自证「拿到 0→线程计时器」）。
+- live 证（本文新跑，非交付）：用 blade-437 后 `C3.exe --arch x86` 现编 `.build\_s0_x86\CTimerDemo.exe`（752640B，与 blade-437 记录一致）；`.build\_s0_probe.ps1` 起进程→EnumChildWindows 定位真 `Button`/`Static`（C3 把 Label 渲成真 `STATIC` 子窗，直接 `GetWindowTextW` 读数，免 OCR）→ `PostMessage BM_CLICK`「Create CTimer A」(interval 1000ms)→观察 6s：
+  - **进程存活、未硬崩**（`PROC_STATE=ALIVE`，无 0xC0000005 退出）；
+  - `Label1` 恒为 `CTimerA:`（**无数字**）、`Label2` 恒 `CTimerB:` → `ITimer_Timer` handler 从未执行。
+- 判读：回调被派发并执行到 `call [obj+0x1C]`（野指针）→ 该异常被 C3 顶层 SEH **吞掉**（故无硬 AV 退出、无输出）。**更正**：本文 §3(a) 「落 `call 0`（AV，被吞或根本未触发）」——实际是**野指针 fault 被吞**，非 `call 0`；净效果同为「handler 不可达、Label 空」，与 §1 的 C3 `CTimerA:` 观测一致。
+
+## 9. P0 对设计稿的影响（回灌 `ai/C3_DISPATCHABLE_OBJPTR_ARCH.md`）
+
+- **分众门细化**：要扩的可分派人群不是泛「实现接口的对象」，而是精确「**经 `As <接口>` 形参/表达式传入、`vb6_ObjPtr` 收到 ivref 裸地址**」这一支；须与「已注册 UC 全零桩」人群严格分离（两者在 `vb6_ObjPtr` 入口即可分流）。
+- **表构造**：要让 `[ivref 首字 + 0x1C]` 命中真 handler，二选一——(i) 把该接口 vtable **铺到 ≥8 槽**（IUnknown3 + IDispatch占位4 + 方法），把 `timer` 挪到 0x1C（改 COM 正典布局，风险高）；或 (ii) 让 ObjPtr 对该人群返回**另一张 VB6 组合布局表**（首字指向它、0x1C 放 trampoline 转调 `vb6_iimpl_*`），保留裸接口表给正常 COM 调用。设计倾向 (ii)，据 P0-2 更新 §3.A。
+- **门禁**：P0 的「真机 Label 存活读数」印证设计 §6——CI 只能锁 emit-shape（断 ObjPtr 分众后发码形状 + ivtbl/组合表布局），运行时读数（`CTimerA:4000`）留本机一次性验收，不入 CI。
+- **Currency**：不受 P0 影响，仍按选项 i（trampoline 收 i64÷10000 转 double）。
+- **下一步**：据本节回灌设计稿 §3/§7 的分众与表构造措辞（设计层，非本 S0 刀），再进 S1/S2。S0 未改任何 src/RTL/生成码，仅 `--emit-c` + 现成 exe 真机读数。
