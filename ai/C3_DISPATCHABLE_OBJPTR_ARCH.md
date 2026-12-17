@@ -135,7 +135,7 @@
 - **残留 / 已知边界**（不阻塞本刀，S3/后续可查）：
   1. **跨 VB6 版本 / 接口 arity 稳定性**：VB6 组合 vtable 偏移随版本 / 是否走 IDispatch 变（§9）；本刀在 CTimerDemo + 本机 VB6 参考上钉死 `ITimer_Timer` = 槽 7（0x1C，含 IDispatch），跨版本 / 多接口类的组合槽位映射未做全语料反证。若发现漂移，退化为「仅支持可控生成码调用的可分派 ObjPtr」并归档本设计（§9 回退）。
   2. **ByRef Currency / 复杂形参 ABI**：本刀只把 **ByVal Currency** 改 `__int64`；ByRef Currency / ParamArray / Variant-by-ref 走原路。CTimerDemo 不需要；真实 VB6 shellcode 若命中，trampoline 会错——待按需扩展。
-  3. **x64 组合表 ABI**：trampoline 用 C 声明的 `__int64` 形参；x64 MS ABI 下 shellcode 侧参数（rcx/rdx/r8/r9 寄存器 + 影子空间）与 VB6 Win64 native 组合表**是否逐字节匹配**未在真机验证（CTimerDemo Win64 分支路径未 S0 钉死）。若 x64 需要跑通，另开子刀。
+  3. **x64 组合表 ABI** — ✅ **已验（2026-12-17）**：`CTimer.cls` `#If Win64` 分支 shellcode 反汇编 = `mov rax,[rcx]` / `call [rax+0x38]`（**槽 7**，7×8=0x38），args rcx=this / rdx=Key / r8=`imul …,10000` 的 Currency i64，末尾 `add rsp,0x38; ret`（caller-cleanup）。与本实现逐条吻合：组合表是 `void*[]`（x64 index7 = 0x38）、trampoline `(void* self,BSTR,__int64)` 在 MS x64 ABI 即 rcx/rdx/r8、`__stdcall` x64 忽略、self=shadow→`vb6_ShadowToIface`→ivref。C3 `--arch x64` 真机（exe 机器码 0x8664）：`LABEL1=[CTimerA: 6016]`、进程存活无崩。**注意**：VB6 无 64 位运行时，`#If Win64` 分支在真 VB6 里是死代码（仅 VBA7 64 位宿主激活），无 VB6 x64 参考 exe 可比，此项验的是「C3 x64 分支编出 + shellcode 命中组合表 + Currency 数值正确」的自洽，不是与 VB6 x64 A/B。
   4. **shadow 生命周期**：进程内不清理，与 `g_vb6VtblStubs` 同口径（长命 UI 场景足够）；短命实例 + 高频 ObjPtr 会累积小节点（每 (ivref) 2 指针大小）。可后续接 Release 侧回收，本刀不做。
   5. **`vb6_ComIsDispatchable` 视角**：shadow 句柄首字 = 组合表（含真 IUnknown 三槽 + IDispatch stub）——若把 shadow 直接喂 `vb6_ComIsDispatchable`/晚绑定路径，可能被判可分派并派发到 IDispatch stub（返 E_NOTIMPL/E_UNKNOWNNAME）而非崩，但结果不对；现有 subclassing 族都走 PtrToObj/Fix 215 还原，未直喂。若真出现，在还原口补 ShadowToIface 即可（同 thunk 修法的推广）。
 - **下一动作**：~~S3 本机 A/B~~ **S3 已完成**（见 §13）。剩余可选：§12 残留 1–5 深查 / 按需推广到更多手写字节码 demo。
@@ -150,5 +150,11 @@
 ### 13.1 探针（`.build` 下，非交付）
 - `_s3_ab.ps1`：起两端 exe、`PostMessage BM_CLICK`、C3 侧 `GetWindowTextW`、VB6 侧 `PrintWindow`→PNG。
 - `_s3_vb6_4s.png`：VB6 4s 截图（OCR 输入）。
-- `_s0_probe.ps1`：早先 S0 live 观察用（C3 单侧 6s 采样）。
+- `_s0_probe.ps1`：C3 单侧采样（现支持 `C3_PROBE_EXE` 环境变量指定 exe 路径，用于切 x86/x64）。
 - `_s0_x86\CTimerDemo.exe`：blade-438 后 x86 构建产物。
+
+### 13.2 x64 验证（2026-12-17，仅本机，不入 CI；§12 残留 #3）
+- `C3.exe --arch x64` 编 `tests\CTimerDemo` → `.build\_x64\CTimerDemo.exe`（868864B，PE 机器码 **0x8664** 已核对为真 x64；同探针跑 x86 版机器码 0x14c 对照）。
+- emit-c：`vb6_vtbl6_ITimer_for_MainForm[]` 的 timer 落 **index 7 = 0x38**；trampoline `vb6_v6t_MainForm_ITimer_timer(void* self, BSTR Key, __int64 ElapsedTime)`；`ObjPtr(Owner)`→`vb6_ObjPtrDispatchable((void*)Owner)`。
+- 真机：点「Create CTimer A」→ 观察 6s → **`LABEL1=[CTimerA: 6016]`**、进程存活无崩、Label2 恒 `CTimerB:`。
+- **结论**：CTimerDemo 自带的 `#If Win64` 分支在 C3 x64 下经 shadow 组合表 + MS x64 ABI trampoline **分派正确、Currency 数值正确**。因 VB6 无 64 位运行时，无 VB6 x64 参考 exe 做端到端 A/B——本项验的是 C3 x64 自洽（偏移/寄存器/清栈与 shellcode 对齐），非与 VB6 对表。
