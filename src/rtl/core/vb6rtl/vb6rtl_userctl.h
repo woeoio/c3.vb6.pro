@@ -62,6 +62,14 @@ extern int32_t vb6_UserControl_ScaleMode;    // 1=Twip 3=Pixel
 // ucSlider (Proyecto1.vbp): UserControl.DrawWidth (VB6 缺省 1; 与 ScaleWidth 同族,
 // push/pop 按实例存取). 绘制本身走 GDI+, 该值只承载宿主状态.
 extern int32_t vb6_UserControl_DrawWidth;
+// 账 #305 第445刀 (EnumProc 后新探的 VB6-WebBrowser.ctl:301-302 `UserControl.CurrentX = sngX`):
+// VB6 UserControl.CurrentX / CurrentY 是绘制游标 (Single, 可读写, 单位随 ScaleMode)。cgen 的
+// host-pseudo 通路把裸赋值发成 `vb6_UserControl_CurrentX = <float>;`，此前既无 extern 声明又无
+// 定义 → C2065。与 ScaleWidth/DrawWidth 同档: 进程级可读写槽承载宿主状态即可 (本 RTL 的
+// UserControl.Line/Circle 绘制方法本就是 no-op, 由重绘路径负责成像, 故写处不额外 MoveToEx DC)。
+// 类型取 float 对齐 VB6 Single 与生成的 `= sngX` (sngX As Single)。
+extern float vb6_UserControl_CurrentX;
+extern float vb6_UserControl_CurrentY;
 extern void*   vb6_UserControl_hDC;          // 绘制 DC (Windowless: 容器客户区 DC)
 // Fix <vbeclipse>: UserControl.HasDC (ucTab.ctl:89 `HasDC = UserControl.HasDC`).
 // VB6 语义 = 当前是否有可用绘制 DC; 生成代码按**变量**读 (vb6_ret_HasDC = ...),

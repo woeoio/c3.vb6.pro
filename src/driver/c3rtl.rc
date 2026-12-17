@@ -46,6 +46,9 @@
 // 2026-12-17 (EnumProc 兼容用例): vb6_di_stubs.c 补 LocalAlloc / QueryDosDeviceW / NtQuerySystemInformation 三桩
 //   (消 EnumProc 链接期 LNK2019); 纯 RTL 改动、发码零变化, 本条 touch 强制 rc.exe 重嵌新 di 桩.
 // (re-embed touch enumproc)
+// 2026-12-17 (账 #305 blade-445): vb6rtl_userctl.h/vb6rtl_com.c 补 UserControl.CurrentX/CurrentY (float 可读写宿主槽, 消 VB6-WebBrowser.ctl C2065);
+//   纯 RTL、发码零变化, 本条 touch 强制 rc.exe 重嵌。
+// (re-embed touch uc-currentxy)
 // 2026-11-14 (账 #611, JSonFast 第 5/7 按钮):
 //   · vb6rtl.c 新增 vb6_ErrGoToZero(): `On Error GoTo 0` 恢复调用方错误帧,
 //     不再把外层 On Error GoTo label 的 setjmp 一并关掉 (否则 Err.Raise 未处理).

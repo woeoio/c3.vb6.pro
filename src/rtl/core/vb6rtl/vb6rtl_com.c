@@ -2387,6 +2387,10 @@ int32_t vb6_UserControl_ScaleMode   = 1;     // Twip (VB6 default)
 // ucSlider (Proyecto1.vbp): `UserControl.DrawWidth = nScale` —— VB6 的 DrawWidth 缺省 1,
 // 与 ScaleWidth 同族 (进程级宿主状态, 由 uc_push/pop 按实例存取).
 int32_t vb6_UserControl_DrawWidth   = 1;
+// 账 #305 第445刀: VB6 UserControl.CurrentX/CurrentY (绘制游标, Single). 与 ScaleWidth/DrawWidth
+// 同族的可读写宿主状态槽; 声明见 vb6rtl_userctl.h。缺省 0。
+float   vb6_UserControl_CurrentX    = 0.0f;
+float   vb6_UserControl_CurrentY    = 0.0f;
 void*   vb6_UserControl_hDC          = NULL;
 void*   vb6_UserControl_ContainerHwnd = NULL;  // 账 #180: 句柄成员按指针宽度存
 int16_t vb6_UserControl_Enabled     = -1;
