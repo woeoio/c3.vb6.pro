@@ -349,18 +349,24 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
     typelibParser_ = std::make_unique<TypeLibParser>(*diag_);
 
     // 1. 加载显式引用的TypeLib
-    for (const auto& ref : options.typelibRefs) {
-        // 判断是文件路径还是ProgID
-        if (options.verbose) std::cerr << "C3: Loading TypeLib ref: " << ref << std::endl;
-        if (ref.find('.') != std::string::npos && ref.find('\\') == std::string::npos && ref.find('/') == std::string::npos) {
-            // 含点但不含路径分隔符 → ProgID
-            typelibParser_->loadByProgId(ref);
-        } else if (ref.find('{') != std::string::npos) {
-            // 含花括号 → CLSID
-            typelibParser_->loadByClsid(ref);
-        } else {
-            // 否则视为文件路径
-            typelibParser_->loadByPath(ref);
+    //    两趟加载: 先按【文件路径 / ProgID】载入(把各自 LIBID 填进缓存), 再按【GUID】。
+    //    这样当 vbp 的 Reference=*\G{guid}#..#path# 携带有效路径, 或用户命令行给了
+    //    --typelib <file> 时, 后续那条 {guid} 会在 loadByClsid 里命中缓存 → 免注册加载,
+    //    不再因 HKCR 无此键而报 VB4001。
+    auto refKind = [](const std::string& ref) -> int {
+        if (ref.find('{') != std::string::npos) return 2;   // GUID / CLSID
+        if (ref.find('.') != std::string::npos &&
+            ref.find('\\') == std::string::npos &&
+            ref.find('/') == std::string::npos) return 1;   // ProgID
+        return 0;                                            // 文件路径
+    };
+    for (int pass = 0; pass < 3; ++pass) {
+        for (const auto& ref : options.typelibRefs) {
+            if (refKind(ref) != pass) continue;
+            if (options.verbose) std::cerr << "C3: Loading TypeLib ref: " << ref << std::endl;
+            if (pass == 1)      typelibParser_->loadByProgId(ref);
+            else if (pass == 2) typelibParser_->loadByClsid(ref);
+            else                typelibParser_->loadByPath(ref);
         }
     }
 

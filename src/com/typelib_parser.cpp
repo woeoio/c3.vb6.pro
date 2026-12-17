@@ -3,6 +3,7 @@
 
 #include "com/typelib_parser.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <windows.h>
 #include <oleauto.h>
@@ -149,6 +150,25 @@ std::unique_ptr<TypeLibResult> TypeLibParser::loadByPath(const std::string& tlbP
 std::unique_ptr<TypeLibResult> TypeLibParser::loadByClsid(const std::string& clsidStr) {
     // P24-05: Object=行的GUID可能是TypeLib ID或CoClass CLSID
     // 先尝试按TypeLib ID直接查找 HKCR\TypeLib\{guid}, 失败再走CLSID反查
+
+    // 免注册: 若该 GUID 等于某个已按路径/ProgID 载入并缓存的 TypeLib 的 LIBID, 直接命中,
+    // 不走注册表也不报 VB4001。这样命令行 --typelib <file>（或 vbp Reference 携带有效路径）
+    // 即可加载类型库, 无需事先 regsvr32 / 注册到 HKCR。runTypeLibImport 已保证路径先于 GUID 加载。
+    {
+        std::string want = clsidStr;
+        for (auto& ch : want) ch = (char)std::toupper(static_cast<unsigned char>(ch));
+        // 归一为大写带花括号 (iidToString 口径); 去空白
+        std::string tmp;
+        for (char ch : want) if (ch != ' ' && ch != '\t') tmp += ch;
+        want = tmp;
+        if (!want.empty() && want.front() != '{') want = "{" + want + "}";
+        for (const auto& cached : cache_) {
+            if (!cached->libidStr.empty() && cached->libidStr == want) {
+                return nullptr;  // 已缓存 (由路径/ProgID 载入), 调用方用 cachedResults()
+            }
+        }
+    }
+
     std::wstring guidW(clsidStr.begin(), clsidStr.end());
 
     // --- 尝试1: 直接按TypeLib ID查找 ---

@@ -24,6 +24,8 @@ bool TypeLibParser::parseTypeLib(void* pTypeLib, TypeLibResult& result) {
         // 版本
         result.version = std::to_string(pTlbAttr->wMajorVerNum) + "." +
                          std::to_string(pTlbAttr->wMinorVerNum);
+        // LIBID: 供 loadByClsid 免注册缓存命中 (命令行 --typelib <file> / vbp 携带有效路径时)
+        result.libidStr = iidToString((const uint8_t*)&pTlbAttr->guid);
         pTL->ReleaseTLibAttr(pTlbAttr);
     }
 
