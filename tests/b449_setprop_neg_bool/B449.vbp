@@ -1,0 +1,4 @@
+Type=OLEObject
+Class=B449; B449.cls
+Startup="B449"
+Name=B449

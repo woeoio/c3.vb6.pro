@@ -258,6 +258,15 @@ void CCodeGen::visit(RaiseEventStmt& node) {
                 else if (pvt362 == Vb6Type::Double)  argVal = "vb6_VariantToDouble(" + argVal + ")";
                 else if (pvt362 == Vb6Type::Single)  argVal = "(float)vb6_VariantToDouble(" + argVal + ")";
                 else if (pvt362 == Vb6Type::Byte)    argVal = "(uint8_t)vb6_VariantToLong(" + argVal + ")";
+                // 账 #305 第49刀: **typelib 枚举形参** (`RaiseEvent GotFocus(vEvent(1))` 对应
+                //   事件声明 `ByVal Reason As eWebView2FocusReason`) —— mapTypeRef 把枚映射成
+                //   int32_t (= Long), 但 resolveTypeName 认不出枚枚名 (枚举类型名在前端不可解析,
+                //   与 comPackExpr §1079 同一事实) ⇒ pvt362 落 Object/Unknown, 上面六档全不命中
+                //   → 裸 vb6_VARIANT 递给 int32_t 回调 = C2440。改按回调形参的**实际 C 型**兜底解包:
+                //   这一格此前必然 C2440 (标量形参 × VARIANT 实参未拆), 故只可能坏→好, 不动任何
+                //   已编过的组合。枚举按 VB6/typelib 一律 32 位值 → VariantToLong。
+                else if (pCType == "int32_t")        argVal = "vb6_VariantToLong("   + argVal + ")";
+                else if (pCType == "int16_t")        argVal = "(int16_t)vb6_VariantToLong(" + argVal + ")";
             }
         }
         call += ", " + argVal;

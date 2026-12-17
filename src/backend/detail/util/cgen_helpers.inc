@@ -1557,6 +1557,18 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     std::string comUnpackForPack(const std::string& packFn,
                                  const std::string& valExpr) const;
 
+    // 账 #305 第49刀: COM SetProp 值位「已装箱 VARIANT × 要裸标量的打包器」这一格的窄守卫,
+    // 与 packArgValue (§B147 的 1849 格) 谓词与改写**逐字同源**, 只处理这一格、其余原样返回
+    // `packFn(valExpr)`。起因: visit(UnaryExpr) 的 Boolean/Byte 臂把 `-bValue` 按 VB6 语义发成
+    // 整只 vb6_VariantInt(...)（Integer 装箱，U01/U07），而 comPackExpr 按 inferExprType(Boolean)
+    // 选了 vb6_ComPackBool（收 int32）⇒ `vb6_ComPackBool(vb6_VariantInt(...))` = C2440 双重打包
+    // （真语料 VBWebView2 的 30 枚 Property Let 转发器 `m_oSettings.X = -bValue` / `oArgs.Cancel = -bCancel`）。
+    // 整只 VARIANT 原样交给 vb6_ComPackValue（其 _Generic 自带 vb6_VARIANT→identity 档），与实参位
+    // 同一口径，不在编译期替运行期再选数值档。刻意**不**整体改走 packArgValue: 它会连带改
+    // ComPackObject/borrowed-instance 等形态, 波及其它今天编得过、且此刻走 `packFn(valExpr)` 的 SetProp。
+    std::string comPackScalarVsVariant(const std::string& packFn,
+                                       const std::string& valExpr) const;
+
     // Fix 266: 「打包器要标量、实参却是**无型** VARIANT」这一格的唯一收口。
     // comPackExpr 按 AST 推的型给出 typed 打包器 (ComPackDouble/Int/Bool/BSTR),
     // 而 marker 解析交回的是 vb6_VariantFromComResult(...) / vb6_VariantFromValue(...)

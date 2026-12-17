@@ -281,6 +281,46 @@ void* __stdcall vb6_di_ord_12(void* a, intptr_t b) {
     return NULL;
 }
 
+/* 账 #305 第49刀 (真语料 VBWebView2): 三枚**按名** Declare 转发桩。C3 对 `Declare ...
+ * Lib "x" Function <name>` 发 `extern <ret> __stdcall vb6_di_<name>(...)`（Fix 076），
+ * RTL 必须给实现，否则链接期 LNK2019。动态 GetProcAddress 解析目标 DLL，不新增 link 依赖。
+ * 原型逐字对齐 C3 生成头（x86 装饰按参数字节 @N；x64 不装饰，按纯名匹配）。
+ *   vb6_di_SHCreateMemStream(void*, int32_t)            @8   ← shlwapi  具名导出
+ *   vb6_di_CreateEventW(int32_t, int32_t, int32_t, int32_t) @16 ← kernel32
+ *   vb6_di_CoWaitForMultipleHandles(int32_t×3, void*, int32_t*) @20 ← ole32 */
+void* __stdcall vb6_di_SHCreateMemStream(void* pInit, int32_t cbInit) {
+    typedef void* (WINAPI *fnSCMS)(const void*, uint32_t);
+    static fnSCMS pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"shlwapi.dll");
+        if (!h) h = LoadLibraryW(L"shlwapi.dll");
+        if (h) pfn = (fnSCMS)GetProcAddress(h, "SHCreateMemStream");
+    }
+    return pfn ? pfn((const void*)pInit, (uint32_t)cbInit) : NULL;
+}
+intptr_t __stdcall vb6_di_CreateEventW(int32_t lpEventAttributes, int32_t bManualReset,
+                                       int32_t bInitialState, int32_t lpName) {
+    /* LPSECURITY_ATTRIBUTES / LPCWSTR 在 VB6 Declare 里被写成 Long (x86 指针截断到 int32，
+       与调用方 C3 交回的实际指针一致); 经由整型回 casts。CreateEventW 由 windows.h 声明。 */
+    return (intptr_t)CreateEventW((LPSECURITY_ATTRIBUTES)(UINT_PTR)lpEventAttributes,
+                                  (BOOL)bManualReset, (BOOL)bInitialState,
+                                  (LPCWSTR)(UINT_PTR)lpName);
+}
+intptr_t __stdcall vb6_di_CoWaitForMultipleHandles(int32_t dwFlags, int32_t dwTimeout,
+                                                   int32_t cHandles, void* pHandles,
+                                                   int32_t* lpdwindex) {
+    typedef int32_t (WINAPI *fnCWFMH)(int32_t, int32_t, int32_t, const void*, int32_t*);
+    static fnCWFMH pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"ole32.dll");
+        if (!h) h = LoadLibraryW(L"ole32.dll");
+        if (h) pfn = (fnCWFMH)GetProcAddress(h, "CoWaitForMultipleHandles");
+    }
+    /* 解析不到: 返回 CO_E_NOTINITIALIZED (0x800401E0) 常量，调用点按 HRESULT 判定不崩。 */
+    return pfn ? (intptr_t)pfn(dwFlags, dwTimeout, cHandles, (const void*)pHandles, lpdwindex)
+               : (intptr_t)0x800401E0L;
+}
+
 /* Fix 093a: COMCTL32 ordinal #413 forwarding stub (DefSubclassProc).
  * VB6: Declare Function DefSubclassProc Lib "comctl32" Alias "#413" (...)
  * The SDK's comctl32.lib does not export DefSubclassProc by name, so resolve the

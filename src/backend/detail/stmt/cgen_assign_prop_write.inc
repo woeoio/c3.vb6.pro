@@ -698,7 +698,7 @@
                 return;
             }
             c_.emitLine("vb6_ComSetProp(" + tempVar + ", L\"" + wmExpr.memberName + "\", " +
-                         packFn + "(" + valExpr + "));  /* With COM SetProp */");
+                         comPackScalarVsVariant(packFn, valExpr) + ");  /* With COM SetProp */");
             return;
         }
         case WithObjKind::ClassInstance: {
@@ -1056,7 +1056,7 @@
             // COM 调用结果时先拆堆 VARIANT* (见 comUnpackForPack)。
             valExpr = comUnpackForPack(packFn, valExpr);
             c_.emitLine("vb6_ComSetProp(" + tempVar + ", L\"" + wmExpr.memberName + "\", " +
-                         packFn + "(" + valExpr + "));  /* With class .unknown COM SetProp */");
+                         comPackScalarVsVariant(packFn, valExpr) + ");  /* With class .unknown COM SetProp */");
             return;
         }
         case WithObjKind::BuiltinObject: {

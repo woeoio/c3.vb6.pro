@@ -772,7 +772,19 @@
                 } else if (retCt092f == "BSTR") {
                     convertedValue = "vb6_CStrStrict(" + value + ")";
                 } else if (retCt092f == "void*") {
-                    convertedValue = "vb6_VariantToObjectVal(" + value + ")";
+                    // 账 #305 第49刀: RHS 已是**裸对象指针读** (vb6_ComGetObjectProp / vb6_ComCallObject
+                    // 返回 IDispatch* 本体, 见 vb6com_wrap.c / §1896) 时直递 —— 它本就是 void*。
+                    // 旧形一律套 `vb6_VariantToObjectVal(vb6_VARIANT)` 假定右值是整只 VARIANT 槽,
+                    // 对裸对象读出就成 C2440 "void*→vb6_VARIANT"。真语料 VBWebView2:
+                    //   Property Get DefaultDownloadDialogMargin() As APIPOINT  (UDT → void* 返回槽)
+                    //     DefaultDownloadDialogMargin = m_oWebView11.DefaultDownloadDialogMargin
+                    // 仅接管这一格此前必 C2440 的组合; 右值真是 VARIANT 槽时 (其它函数读) 仍套解包器。
+                    if (value.rfind("vb6_ComGetObjectProp(", 0) == 0
+                        || value.rfind("vb6_ComCallObject(", 0) == 0) {
+                        convertedValue = value;
+                    } else {
+                        convertedValue = "vb6_VariantToObjectVal(" + value + ")";
+                    }
                 } else if (retCt092f == "double" || retCt092f == "float") {
                     convertedValue = "vb6_VariantToDouble(" + value + ")";
                 } else if (retCt092f == "intptr_t") {

@@ -123,6 +123,9 @@ void vb6_UserControl_Line(double x1, double y1, double x2, double y2, int32_t co
 // 生成 vb6_UserControl_Size(w, h), 此前无声明 → C2065/C2064.
 void vb6_UserControl_Size(double width, double height);
 void vb6_UserControl_CancelAsyncRead(BSTR propName);
+// 账 #305 第49刀 (VBWebView2): `UserControl.Print sLabel` → vb6_UserControl_Print(BSTR)。
+// 无图形宿主 no-op, 定义见 vb6rtl_com.c。此前无声明 → C4013 + LNK2019。
+void vb6_UserControl_Print(BSTR text);
 int32_t vb6_UserControl_TextWidth(BSTR text);
 int32_t vb6_UserControl_TextHeight(BSTR text);
 

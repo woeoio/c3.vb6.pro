@@ -1793,6 +1793,22 @@ std::string CCodeGen::comUnpackForPack(const std::string& packFn,
     return valExpr;
 }
 
+// 账 #305 第49刀: COM SetProp 值位「已装箱 VARIANT × 要裸标量的打包器」的窄守卫。
+// 谓词 + 改写与 packArgValue 的 §B147 那一格 (本文件 1849 行) 逐字同源: 打包器要裸标量
+// (ComPackBool/Int/Double/BSTR)，而 emitExpr 已按 VB6 装箱语义交出整只 vb6_VARIANT 时，
+// 改交 vb6_ComPackValue(expr)（_Generic 的 vb6_VARIANT→identity 档）—— 整只槽原样递给对端，
+// 不在编译期再选数值档。其它打包器/其它表达式原样 `packFn(expr)` 返回, 分毫不动 → 对今天
+// 编得过、走 `packFn(valExpr)` 的 SetProp 是纯 no-op（此组合此前必 C2440，无存活 emit 可靠它）。
+std::string CCodeGen::comPackScalarVsVariant(const std::string& packFn,
+                                             const std::string& valExpr) const {
+    if (isVariantSlot(valExpr, nullptr)
+        && (packFn == "vb6_ComPackDouble" || packFn == "vb6_ComPackInt"
+            || packFn == "vb6_ComPackBool" || packFn == "vb6_ComPackBSTR")) {
+        return "vb6_ComPackValue(" + valExpr + ")";
+    }
+    return packFn + "(" + valExpr + ")";
+}
+
 std::string CCodeGen::packArgValue(const std::string& packFn,
                                    const std::string& expr,
                                    const ASTNode* argAst) const {

@@ -8413,7 +8413,18 @@ Test-CodegenNote "withevents_ctrl_me_ref_shape" @("$Tests\b793_withevents_ctrl_m
 # (me->c4.OLEDragMode -> C2224) and the object-as-HWND handle accessor (vb6_SetControlText(me->c4)).
 Test-CodegenNote "withevents_ctrl_com_props_shape" @("$Tests\b794_withevents_ctrl_com_props\B794.vbp") @(
     'vb6_ComSetProp(me->c4, L"OLEDragMode"', 'vb6_ComGetIntProp(me->c4, L"OLEDragMode")', 'vb6_ComCall(me->c4, L"Refresh"') @(
-    'me->c4.OLEDragMode', 'vb6_SetControlText(me->c4', 'vb6_hwnd_c4')
+     'me->c4.OLEDragMode', 'vb6_SetControlText(me->c4', 'vb6_hwnd_c4')
+# b449 (账 #305 第49刀): `-bValue` (Boolean 取负) 走 COM SetProp —— emitExpr 按 VB6 语义把
+# 结果发成整只 vb6_VariantInt(...) (Integer 装箱, U01/U07), 而打包器按 inferExprType(Boolean)
+# 选了 vb6_ComPackBool (收 int32) → 旧形 vb6_ComPackBool(vb6_VariantInt(...)) = C2440 双重打包
+# (真语料 VBWebView2 的 30 枚 Property Let 转发器 m_oSettings.X = -bValue 全中)。comPackScalarVsVariant
+# 复用 packArgValue §B147 那一格: 打包器要裸标量而右值已是 VARIANT 时, 整只交给 vb6_ComPackValue
+# (_Generic 的 vb6_VARIANT→identity)。Not 那支交回裸 int, vb6_ComPackBool(~int) 本就对 → 不受影响。
+Test-CodegenNote "setprop_negbool_no_double_pack" @("$Tests\b449_setprop_neg_bool\B449.vbp") @(
+    'vb6_ComSetProp(me->m_o, L"IsEnabled", vb6_ComPackValue(vb6_VariantInt(',
+    'vb6_ComSetProp(me->m_o, L"Visible", vb6_ComPackBool((~(int32_t)(bValue))))') @(
+    'vb6_ComPackBool(vb6_VariantInt(')
+
 # b795 (账 #305 第379刀): a UserControl body's BARE `ActiveControl` (implicit Me.ActiveControl,
 # the focused child control) must fold to the focused-control accessor vb6_Screen_ActiveControl()
 # -- not the old undeclared bare token (`== ActiveControl` -> C2065). Qualified

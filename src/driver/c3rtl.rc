@@ -1397,3 +1397,5 @@
    实测: 点选左列表 "Temp" → icon 周围出现隔行/隔列的虚线焦点框 (DrawFocusRect), icon 仍在白底
    不被蓝覆盖; 4 McListBox 断言全 PASS; owned_temp_keeps / rtl_embedded / control_dc PASS;
    emit-manifest 硬漂 0 (清缓存全量重算)。 */
+
+/* 账 #305 第49刀 (blade-449): di 三枚按名转发桩 (SHCreateMemStream/CreateEventW/CoWaitForMultipleHandles) 入 vb6_di_stubs.c; UserControl.Print no-op 入 vb6rtl_com.c + vb6rtl_userctl.h extern; 本行是那枚 touch, 让 rc.exe 重跑并把新 RTL 嵌进 C3.exe。re-embed 1797542471 */

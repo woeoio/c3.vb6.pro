@@ -86,10 +86,10 @@
                     std::string valExpr = comMarkerValueForWrite(packFnVal, std::move(lastExpr_));
                     // Fix <vbeclipse> 2026-10-12: 与 SetProp 同一格 —— 右值整枚是
                     // COM 调用结果时先拆堆 VARIANT* (见 comUnpackForPack)。
-                    valExpr = comUnpackForPack(packFnVal, valExpr);
-                    c_.emitLine("vb6_ComSetPropArg(" + objExpr + ", L\"" + memberName + "\", " +
-                                 idxArgsArray + ", " + std::to_string(idxArgc) + ", " +
-                                 packFnVal + "(" + valExpr + "));  /* COM SetPropArg */");
+                     valExpr = comUnpackForPack(packFnVal, valExpr);
+                     c_.emitLine("vb6_ComSetPropArg(" + objExpr + ", L\"" + memberName + "\", " +
+                                  idxArgsArray + ", " + std::to_string(idxArgc) + ", " +
+                                  comPackScalarVsVariant(packFnVal, valExpr) + ");  /* COM SetPropArg */");
                     return;
             }
         }
@@ -617,8 +617,8 @@
             // 接闸只改形状不改行为，还会把 tv/tb 两枚 EMITC-SHAPE 针顶红 —— 排除。
             if (bare283 && knownObjectVars_.count(lowW283)
                 && !knownFormControls_.count(lowW283) && !hostPseudoIsObject(lowW283)) {
-                c_.emitLine("{ const int32_t _ew = vb6_ErrSerial(); void* _wv = " + packFn +
-                             "(" + valExpr + "); if (!(void*)" + objExpr +
+                c_.emitLine("{ const int32_t _ew = vb6_ErrSerial(); void* _wv = " + comPackScalarVsVariant(packFn, valExpr) +
+                             "; if (!(void*)" + objExpr +
                              ") { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else"
                              " if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)" + objExpr +
                              ", L\"" + memberName + "\", _wv); }  /* COM SetProp (对象接收者 91 闸) */");
@@ -626,7 +626,7 @@
             }
         }
         c_.emitLine("vb6_ComSetProp(" + objExpr + ", L\"" + memberName + "\", " +
-                     packFn + "(" + valExpr + "));  /* COM SetProp */");
+                     comPackScalarVsVariant(packFn, valExpr) + ");  /* COM SetProp */");
         return;
     }
 

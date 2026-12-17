@@ -1,7 +1,7 @@
 # DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1100 个。
+# 共 1108 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -77,6 +77,7 @@ vb6_di_CopyRect
 vb6_di_CoTaskMemAlloc
 vb6_di_CoTaskMemFree
 vb6_di_CountClipboardFormats
+vb6_di_CoWaitForMultipleHandles
 vb6_di_CreateAcceleratorTableW
 vb6_di_CreateActCtxW
 vb6_di_CreateBitmap
@@ -91,6 +92,7 @@ vb6_di_CreateDIBSection
 vb6_di_CreateDirectoryW
 vb6_di_CreateEnhMetaFileW
 vb6_di_CreateEventA
+vb6_di_CreateEventW
 vb6_di_CreateFileA
 vb6_di_CreateFileMappingW
 vb6_di_CreateFileW
@@ -720,6 +722,7 @@ vb6_di_IsProcessorFeaturePresent
 vb6_di_IsRealComObject
 vb6_di_IsThemeActive
 vb6_di_IsThemeBackgroundPartiallyTransparent
+vb6_di_isVbaModule
 vb6_di_IsWindow
 vb6_di_IsWindowEnabled
 vb6_di_IsWindowUnicode
@@ -751,6 +754,7 @@ vb6_di_LoadLibraryExW
 vb6_di_LoadLibraryW
 vb6_di_LoadResource
 vb6_di_LoadStringW
+vb6_di_LocalAlloc
 vb6_di_LocalFileTimeToFileTime
 vb6_di_LocalFree
 vb6_di_LockResource
@@ -781,6 +785,7 @@ vb6_di_MoveToEx
 vb6_di_MoveWindow
 vb6_di_MulDiv
 vb6_di_MultiByteToWideChar
+vb6_di_nameIs
 vb6_di_NCryptDecrypt
 vb6_di_NCryptFreeObject
 vb6_di_NCryptGetProperty
@@ -790,6 +795,7 @@ vb6_di_NCryptSignHash
 vb6_di_NormalizeString
 vb6_di_ntohl
 vb6_di_ntohs
+vb6_di_NtQuerySystemInformation
 vb6_di_OemToCharBuffA
 vb6_di_OffsetRect
 vb6_di_OffsetRgn
@@ -857,6 +863,7 @@ vb6_di_PutMem4
 vb6_di_PutMem8
 vb6_di_PutMemPtr
 vb6_di_qsort
+vb6_di_QueryDosDeviceW
 vb6_di_QueryPerformanceCounter
 vb6_di_QueryPerformanceFrequency
 vb6_di_ReadFile
@@ -989,6 +996,7 @@ vb6_di_SHBrowseForFolderW
 vb6_di_SHCreateDataObject
 vb6_di_SHCreateItemFromIDList
 vb6_di_SHCreateItemFromParsingName
+vb6_di_SHCreateMemStream
 vb6_di_ShellExecuteA
 vb6_di_ShellExecuteW
 vb6_di_SHGetFileInfoA

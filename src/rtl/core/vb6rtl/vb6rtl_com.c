@@ -2610,6 +2610,14 @@ void vb6_UserControl_CancelAsyncRead(BSTR propName) {
     (void)propName;
 }
 
+// 账 #305 第49刀 (VBWebView2): `UserControl.Print sLabel` → vb6_UserControl_Print(BSTR)。
+// 无图形宿主里 Print 与 Line/Circle/Refresh 同族 (见本文件上方与 uc_host.c: WM_PAINT 不
+// invalidate+update) —— 发码只落一个调用名, 运行期 no-op 即可满足链接与"无打印"语义。
+// 真语料只在事件里打印一个标签 (WebBrowser.ctl:303)，无参考输出、不进任何像素断言。
+void vb6_UserControl_Print(BSTR text) {
+    (void)text;
+}
+
 // Fix <vbeclipse>: `UserControl.Line (x1,y1)-(x2,y2), [color], [mode]`
 // (ucTab.ctl:231-241 画标签边框/渐变分隔线; Shape 控件的 Line 语法).
 // 生成端把 `-` 连写的坐标对拍平成 5 个固定实参 (x1,y1,x2,y2,color), `, B` /
