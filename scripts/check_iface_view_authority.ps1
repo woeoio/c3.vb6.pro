@@ -81,14 +81,18 @@ if ($vt.Count -ne 1) {
 $ivAll = @($files | Select-String -Pattern 'ifaceViewOfExpr')
 $ivFiles = @($ivAll | ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique |
     Where-Object { $_ -ne 'cgen_util_classtype.cpp' -and $_ -ne 'cgen_helpers.inc' })
-if ($ivFiles.Count -ne 7) {
+if ($ivFiles.Count -ne 8) {
     $fail += ("ifaceViewOfExpr consumer files = " + $ivFiles.Count +
-              " (want exactly 7): " + ($ivFiles -join ', '))
+              " (want exactly 8): " + ($ivFiles -join ', '))
 }
-$ivWant = 'cgen_expr_call_arg_emit.inc,cgen_expr_call_callee_member.inc,cgen_expr_member.cpp,' +
+# 账 #305 第四百卅八刀 (blade-438 S2/路线 B): cgen_expr_call_builtin_argtype.inc 接上第 8 位
+# 消费者 —— ObjPtr(接口) 的 shadow 改名判定改问唯一主人 ifaceViewOfExpr (不再只看 legacy
+# knownIfaceVars_)。**不是新判据, 是同一主人的新消费者**。插 arg_emit 之后、callee_member 之前
+# (纯 '_' 段字母序, 无 '.'/'_' 文化排序歧义; 既有 member.cpp/.class 顺序原样不动)。
+$ivWant = 'cgen_expr_call_arg_emit.inc,cgen_expr_call_builtin_argtype.inc,cgen_expr_call_callee_member.inc,cgen_expr_member.cpp,' +
           'cgen_expr_member_class_fallback.inc,cgen_expr_member_class_module.inc,cgen_setlet_set_prop.inc,' +
           'cgen_setlet_set_rhs.inc'
-if (($ivFiles -join ',') -ne $ivWant) {
+if (@(Compare-Object -ReferenceObject ($ivWant -split ',') -DifferenceObject $ivFiles).Count -ne 0) {
     $fail += ("ifaceViewOfExpr consumer roster = " + ($ivFiles -join ', ') +
               " (want exactly: " + $ivWant + ")")
 }
@@ -98,13 +102,17 @@ if (($ivFiles -join ',') -ne $ivWant) {
 #   「临时量的 C 类型 = vb6_ivref_<I>*」那一发 ⇒ 第 7 份。同样逐文件钉住。
 $litFiles = @($files | Select-String -Pattern '"vb6_ivref_"' |
     ForEach-Object { Split-Path -Leaf $_.Path } | Sort-Object -Unique)
-if ($litFiles.Count -ne 7) {
+if ($litFiles.Count -ne 8) {
     $fail += ("vb6_ivref_ literal files = " + $litFiles.Count +
-              " (want exactly 7): " + ($litFiles -join ', '))
+              " (want exactly 8): " + ($litFiles -join ', '))
 }
-$litWant = 'cgen_base_type.cpp,cgen_decl_func.cpp,cgen_expr_call_arg_emit.inc,cgen_iface_vtbl.cpp,' +
+# 账 #305 第四百卅八刀 (blade-438 S2/路线 B): cgen_delegate.cpp 加第 8 份 —— AddressOf 桩转发时按
+# 形参类型文本前缀 vb6_ivref_ 判定「这格是不是新式接口视图」再包 vb6_ShadowToIface (与已在册的
+# cgen_base_type.cpp 那一份 prefix 判法同类)。插在 decl_func 后、expr_call_arg_emit 前 (纯 '_' 段
+# 字母序, 无 '.'/'_' 歧义)。
+$litWant = 'cgen_base_type.cpp,cgen_decl_func.cpp,cgen_delegate.cpp,cgen_expr_call_arg_emit.inc,cgen_iface_vtbl.cpp,' +
            'cgen_setlet_set_prop.inc,cgen_util_comwrite.cpp,cgen_with.cpp'
-if (($litFiles -join ',') -ne $litWant) {
+if (@(Compare-Object -ReferenceObject ($litWant -split ',') -DifferenceObject $litFiles).Count -ne 0) {
     $fail += ("vb6_ivref_ literal roster = " + ($litFiles -join ', ') +
               " (want exactly: " + $litWant + ")")
 }
@@ -312,5 +320,5 @@ if ($fail.Count -gt 0) {
     foreach ($f in $fail) { Write-Host ("  - " + $f) }
     exit 1
 }
-Write-Host "IFACE-VIEW-AUTHORITY OK (1 formula site / 7 ifaceViewOfExpr consumer files in an exact roster / 7 vb6_ivref_ literal files in an exact roster / 2 Set stations ask / 6 refSet calls (3+3) / 4 view-shape consumers / 2 inline __iv_ files / 5 view AddRef sites in 3 files / 1 view property-read owner with 2 call sites in 2 stations + 10 roster ask sites (owner 3 + declaration 1 + 6 stations) / 2 me- prefix strips in 2 owner files + 0 direct roster asks in the Set station / 4 empty-form owner sites in 4 files + 1 zeroing shape site)"
+Write-Host "IFACE-VIEW-AUTHORITY OK (1 formula site / 8 ifaceViewOfExpr consumer files in an exact roster / 8 vb6_ivref_ literal files in an exact roster / 2 Set stations ask / 6 refSet calls (3+3) / 4 view-shape consumers / 2 inline __iv_ files / 5 view AddRef sites in 3 files / 1 view property-read owner with 2 call sites in 2 stations + 10 roster ask sites (owner 3 + declaration 1 + 6 stations) / 2 me- prefix strips in 2 owner files + 0 direct roster asks in the Set station / 4 empty-form owner sites in 4 files + 1 zeroing shape site)"
 exit 0
