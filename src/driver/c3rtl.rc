@@ -39,6 +39,10 @@
 // (re-embed touch b731)
 // 2026-11-16 (C30-10): 新增 vb6com_regexp.c（内置 VBScript.RegExp 替代）。本条只为触发 rc 重嵌。
 // (re-embed touch 170936)
+// 2026-12-17 (账 #305 blade-442, #4 优化): vb6rtl_compat.c 的 shadow 反查 g_shadowNodes 线性扫描
+//   改为两张指针→指针开放寻址哈希 (g_shadowByIvref / g_shadowByRec)，消 §13.7 实测的 O(N²)；
+//   发码零变化 (shape oracle 不动)，但改的是嵌入 RTL → 本条 touch 强制 rc.exe 重嵌新 compat.c。
+// (re-embed touch blade-442)
 // 2026-11-14 (账 #611, JSonFast 第 5/7 按钮):
 //   · vb6rtl.c 新增 vb6_ErrGoToZero(): `On Error GoTo 0` 恢复调用方错误帧,
 //     不再把外层 On Error GoTo label 的 setjmp 一并关掉 (否则 Err.Raise 未处理).
