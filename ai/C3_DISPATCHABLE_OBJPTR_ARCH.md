@@ -118,3 +118,24 @@
 - `tests/CTimerDemo/`：`CTimer.cls`（shellcode）/ `MainForm.frm`（`Implements ITimer`）/ `ITimer.cls`
 - blade-437 生成码：`vb6_ivtbl_ITimer`（**timer 槽 3 / +0x0C**，S0 更正非槽 0）/ `vb6_iimpl_MainForm_ITimer_timer`（double）/ 静态调用点 `vb6_CTimer_Create(…, &vb6_ivref_ITimer_for_MainForm, …)`
 - 先例：McListBox tabswitch（emit-shape 锁 + 像素优雅 SKIP）、b400/b810（扫描桩族回归面）
+
+## 12. S2 落地记录（blade-438，路线 B，dev tip `85262487`，GA `49960062951` 23/23 success）
+
+- **发码**：
+  - `cgen_expr_call_builtin_argtype.inc` 的 ObjPtr 支改用**唯一主人** `ifaceViewOfExpr(*expr)` 判新式 ivref（覆盖 CTimer.Owner 这类只进 `knownIvrefVars_`、不在 legacy `knownIfaceVars_` 的形参）；命中→`vb6_ObjPtrDispatchable((void*)<expr>)`；legacy 胖值 `.obj` 保持原 `vb6_ObjPtr` 一字不动。
+  - `cgen_iface_vtbl.cpp` 新增 `emitVtbl6Shadow`：每个 (类/窗体 × Implements 接口) 在 tB 新式路径 mint 一张 `void* vb6_vtbl6_<id>_for_<cls>[]`（0-2 = IUnknown 三槽经 `vb6_ShadowToIface` 转真 iunk 包装、3-6 = IDispatch 占位 stub 每 TU #ifndef 去重、7+ = 每接口方法一枚 stdcall trampoline `vb6_v6t_<cls>_<id>_<slot>`），`#pragma section(".CRT$XCU")` + `__declspec(allocate)` 在模块 .c 静态初始化时 `vb6_RegisterVtbl6((const void*)&vb6_ivtbl_<id>_for_<cls>, vb6_vtbl6_<id>_for_<cls>)`；仅 MSVC 生效，非 MSVC 无注册 → ObjPtrDispatchable 回落原 ivref。
+  - trampoline 形参表 = `ivParamsOf(*impl)` 逐位：ByVal Currency → `__int64 <name>`，其余走 `makeParamCType`；调用 `vb6_iimpl_*` 时 Currency 实参 `(double)<name> / 10000.0`，可选参 `_has_` 尾恒传 1（shellcode 递到 = 该实参存在，见 §3.A）。self 走 `vb6_ShadowToIface(self)` 还原 ivref → 单例 Form 沿用 `vb6_iimpl_*` 的 `(void)self` 忽略、多实例类沿既有 `offsetof(cls,__iv_I)` 回推路径。
+  - **AddressOf 桩还原**（`cgen_delegate.cpp` 里 `thunkArgsFromParams` 新逻辑）：转发形参文本含 `vb6_ivref_` 前缀时，实参发成 `(vb6_ivref_I*)vb6_ShadowToIface((void*)nm)`；非 shadow 恒等 ⇒ 既有 AddressOf 工程发码一字不变。修 **b690** 与 PhotoDemon/VBFlexGrid 的 `SetWindowSubclass(...,ObjPtr(iface),...)` + `ByVal As ISubclass` 回调族。
+  - **Set 站点还原**（`cgen_setlet_set_prop.inc` Fix 215 分支）：`target = (vb6_ivref_I*)value;` 包成 `(vb6_ivref_I*)vb6_ShadowToIface((void*)(value))`；检测条件加 `value.find("vb6_ObjPtrDispatchable(")`。
+- **RTL**（`vb6rtl_compat.c` + `vb6rtl_builtin.h`）：`vb6_ObjPtrDispatchable / vb6_ShadowToIface / vb6_RegisterVtbl6`；shadow 记录 `{ void* vtbl6; void* ivref; }` 单独 `calloc` 保地址稳定，反查数组 `vb6ShadowRec**` 存指针（可 realloc）；`ivtbl→vtbl6` 与 `ivref→shadow` 两张 map 独立于 UC 桩表 `g_vb6VtblStubs`；未登记 → 恒等回落。
+- **哨兵维护**：`check_iface_view_authority.ps1` ② 与 ③ 计数 7→8 并把 roster 比较从有序字符串改成 **集合比较**（`Compare-Object`）——本机 PS7 与 CI runner 的 `Sort-Object` 对 `.` vs `_` 文化排序不一致，字符串比较脆弱；集合比较既保「名单闭合」又免脆断。`cgen_expr_call_builtin_argtype.inc` / `cgen_delegate.cpp` 属同一权威 (`ifaceViewOfExpr` / 与 `cgen_base_type.cpp` 同族的文本前缀判法) 的**新合法消费者**，非第二权威。
+- **登记面**：`emit-manifest.expected.txt` 本地 `compare_emit_manifest -Bless` 更新 32 行（所有 tB 新式接口工程：iface_* / itf_* / k* 视图族 / b315/b448/b651/b690/b722 / ComCtlsDemo / CTimerDemo / GUISample 等）。
+- **CTimerDemo 端到端真机**（x86）：`LABEL1=[CTimerA: 6015]` / `6032`（对标 VB6 参考 4s→4000，观察 6s 时 6015/6032 一致）；进程无崩、无 AV 冒到外层。
+- **本地定向回归**（build+run）：b690（含 B690-SUBCLASS=737） / b810 / b812 / b694 / k3100 全绿；23 个改形状工程里 22 个 build+run 全绿（cc_dll 是 DLL 工程，产 CoDll.dll 非 exe，rc=0 正常）。
+- **残留 / 已知边界**（不阻塞本刀，S3/后续可查）：
+  1. **跨 VB6 版本 / 接口 arity 稳定性**：VB6 组合 vtable 偏移随版本 / 是否走 IDispatch 变（§9）；本刀在 CTimerDemo + 本机 VB6 参考上钉死 `ITimer_Timer` = 槽 7（0x1C，含 IDispatch），跨版本 / 多接口类的组合槽位映射未做全语料反证。若发现漂移，退化为「仅支持可控生成码调用的可分派 ObjPtr」并归档本设计（§9 回退）。
+  2. **ByRef Currency / 复杂形参 ABI**：本刀只把 **ByVal Currency** 改 `__int64`；ByRef Currency / ParamArray / Variant-by-ref 走原路。CTimerDemo 不需要；真实 VB6 shellcode 若命中，trampoline 会错——待按需扩展。
+  3. **x64 组合表 ABI**：trampoline 用 C 声明的 `__int64` 形参；x64 MS ABI 下 shellcode 侧参数（rcx/rdx/r8/r9 寄存器 + 影子空间）与 VB6 Win64 native 组合表**是否逐字节匹配**未在真机验证（CTimerDemo Win64 分支路径未 S0 钉死）。若 x64 需要跑通，另开子刀。
+  4. **shadow 生命周期**：进程内不清理，与 `g_vb6VtblStubs` 同口径（长命 UI 场景足够）；短命实例 + 高频 ObjPtr 会累积小节点（每 (ivref) 2 指针大小）。可后续接 Release 侧回收，本刀不做。
+  5. **`vb6_ComIsDispatchable` 视角**：shadow 句柄首字 = 组合表（含真 IUnknown 三槽 + IDispatch stub）——若把 shadow 直接喂 `vb6_ComIsDispatchable`/晚绑定路径，可能被判可分派并派发到 IDispatch stub（返 E_NOTIMPL/E_UNKNOWNNAME）而非崩，但结果不对；现有 subclassing 族都走 PtrToObj/Fix 215 还原，未直喂。若真出现，在还原口补 ShadowToIface 即可（同 thunk 修法的推广）。
+- **下一动作**：S3 端到端本机 A/B（点 A→`CTimerA: 4000`，不入 CI）+ 可选深查 §12 残留 1–5。
