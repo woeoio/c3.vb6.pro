@@ -229,6 +229,31 @@ intptr_t __stdcall vb6_di_SetWindowTheme(intptr_t hWnd, intptr_t pszSubAppName, 
     return 0;
 }
 
+/* 枚举进程用例 (EnumProc): 三个 Declare 缺桩导致 LNK2019。放在手维护文件里,
+ * 生成器识别 vb6_di_stubs.c 已定义即跳过, regen 不会丢。 */
+/* LocalAlloc (kernel32) — ByVal Long(flags)/LongPtr(size): 逐槽 intptr_t */
+intptr_t __stdcall vb6_di_LocalAlloc(intptr_t uFlags, intptr_t uBytes) {
+    return ((intptr_t (WINAPI *)(UINT, SIZE_T))LocalAlloc)((UINT)uFlags, (SIZE_T)(uintptr_t)uBytes);
+}
+/* QueryDosDeviceW (kernel32) — ByVal LongPtr 名字/目标 + ByVal Long 长度 */
+intptr_t __stdcall vb6_di_QueryDosDeviceW(intptr_t lpDeviceName, intptr_t lpTargetPath, intptr_t ucchMax) {
+    return ((intptr_t (WINAPI *)(LPCWSTR, LPWSTR, DWORD))QueryDosDeviceW)(
+        (LPCWSTR)(uintptr_t)lpDeviceName, (LPWSTR)(uintptr_t)lpTargetPath, (DWORD)(uintptr_t)ucchMax);
+}
+/* NtQuerySystemInformation (ntdll, 私有导出) — 动态解析, 不引 ntdll.lib。
+ * 四个槽: ByVal class + byref/val 指针 + byval len + byref 出参; 均按 intptr_t 承载。 */
+intptr_t __stdcall vb6_di_NtQuerySystemInformation(intptr_t SystemInformationClass, intptr_t SystemInformation, intptr_t SystemInformationLength, intptr_t ReturnLength) {
+    typedef intptr_t(WINAPI* fnNtQuerySI)(intptr_t, void*, intptr_t, void*);
+    static fnNtQuerySI pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"ntdll.dll");
+        if (!h) h = LoadLibraryW(L"ntdll.dll");
+        if (h) pfn = (fnNtQuerySI)GetProcAddress(h, "NtQuerySystemInformation");
+    }
+    if (pfn) return pfn(SystemInformationClass, (void*)(uintptr_t)SystemInformation, SystemInformationLength, (void*)(uintptr_t)ReturnLength);
+    return (intptr_t)0xC0000001; /* STATUS_UNSUCCESSFUL */
+}
+
 
 /* KERNEL32 forwarding stubs */
 intptr_t __stdcall vb6_di_WideCharToMultiByte(intptr_t a, intptr_t b, intptr_t c, intptr_t d, void* e, intptr_t f, intptr_t g, intptr_t h) {
