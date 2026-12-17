@@ -438,6 +438,8 @@ ExprPtr Parser::parseParenthesizedExpr() {
     auto expr = parseExpression();
     expect(TokenKind::RightParen, DiagnosticID::ParseExpectedToken,
            "expected ')'");
+    // 账 #305 第四百卅十一刀 (#1): 标记这枚表达式来自 `( … )` 分组（供 byref 形参传副本）。
+    if (expr) expr->parenthesized = true;
     return expr;
 }
 

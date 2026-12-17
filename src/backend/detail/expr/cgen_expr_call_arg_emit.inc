@@ -566,6 +566,31 @@
         }
         bool calleeParamIsArray = (i < calleeParams.size()
             && (static_cast<uint16_t>(calleeParams[i].type) & static_cast<uint16_t>(Vb6Type::Array)));
+        // 账 #305 第四百卅十一刀 (#1): VB6 经典"括号陷阱"——`SubName (x)`（或 `SubName((x))`）
+        // 使实参按**表达式**求值 ⇒ ByRef 形参收到**副本**（调用方 x 不被回写）。parser 给被
+        // 括号裹的可寻址实参标 parenthesized（见 parser_stmt_assign 末尾 / parseParenthesizedExpr）。
+        // 这里把这类实参发成**数值标量副本地址** `&(T){x}`（复合字面量，与既有 rvalue-byref 同族），
+        // 而非 `&x`。**刻意只吃数值标量(Int*/UInt*/float/double/bool)的简单可寻址实参**：BSTR/
+        // Variant/Object/数组/UDT/表达式实参一律留各自既有路（BSTR 交给 Variant→BSTR 转换、
+        // Variant/Object 有引用语义浅拷贝会双释放），把影响面锁死在最安全的数值副本，避免
+        // 误伤 VBFlexGrid 一类 `Sub (variantAsStr)` 的既有正确转换。
+        if (isByRef && !calleeParamIsArray && i < calleeParams.size()
+            && i < node.positional.size() && node.positional[i]
+            && node.positional[i]->parenthesized) {
+            auto ak411 = node.positional[i]->kind;
+            bool simpleLvalue411 = (ak411 == ASTNodeKind::IdentifierExpr
+                || ak411 == ASTNodeKind::MemberAccessExpr
+                || ak411 == ASTNodeKind::WithMemberExpr);
+            std::string vt411 = mapType(calleeParams[i].type);
+            bool numericScalar411 = (vt411 == "double" || vt411 == "float"
+                || vt411 == "int32_t" || vt411 == "int64_t" || vt411 == "int16_t"
+                || vt411 == "int8_t" || vt411 == "uint32_t" || vt411 == "uint64_t"
+                || vt411 == "uint16_t" || vt411 == "uint8_t" || vt411 == "bool");
+            if (simpleLvalue411 && numericScalar411) {
+                argVal = "&((" + vt411 + "){" + argVal + "})";
+                isByRef = false;   // 已自带 &，跳过下面各 byref 取址分支
+            }
+        }
         // Fix 431: 隐式 String → 数值实参 (工程内过程的 ByVal 数值形参)。
         // VB6 允许 `Foo "123"` / 把 String 变量交给 ByVal Long 形参, 运行期按 CLng
         // 规则解析; C 侧 BSTR 是 wchar_t*, 裸交给 int32_t 只会把指针低位截断成数

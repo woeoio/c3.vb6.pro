@@ -12,6 +12,10 @@ namespace vb6c3 {
 
 class Expr : public ASTNode {
 public:
+    // 账 #305 第四百卅十一刀 (#1): 该表达式是否被**圆括号**直接裹住（`(x)` 分组 / VB6
+    // 裸语句 `SubName (arg)` 使实参按表达式求值）。ByRef 形参收到被括号裹的可寻址实参时，
+    // 应传**副本地址** `&(T){x}`（调用方变量不被回写）而非 `&x`。默认 false ⇒ 其余零影响。
+    bool parenthesized = false;
     Expr(ASTNodeKind k, SourceLocation loc) : ASTNode(k, loc) {}
 };
 
