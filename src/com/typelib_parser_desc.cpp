@@ -72,7 +72,7 @@ ComMemberInfo TypeLibParser::parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int
         // 方法的直接返回类型是 HRESULT/VOID，returnType 延后设置
         member.returnType = Vb6Type::Empty;  // 标记为待覆盖
     } else {
-        member.returnType = mapTypeDesc(&pFD->elemdescFunc.tdesc, pTI);
+        member.returnType = mapTypeDesc(&pFD->elemdescFunc.tdesc, pTI, &member.returnTypeName);
     }
 
     // 参数
@@ -107,6 +107,7 @@ ComMemberInfo TypeLibParser::parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int
         if (pFD->lprgelemdescParam[i].paramdesc.wParamFlags & PARAMFLAG_FRETVAL) {
             param.direction = ComParamDir::RetVal;
             member.returnType = param.type;
+            member.returnTypeName = param.typeName;  // 具名类型地基: 返回值取 retval 参数的具名
         }
 
         member.params.push_back(std::move(param));
@@ -121,6 +122,7 @@ ComMemberInfo TypeLibParser::parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int
         if (lastParam->paramdesc.wParamFlags & PARAMFLAG_FOUT) {
             ComParamInfo lastP = mapElemDesc(lastParam, "_retval", pTI);
             member.returnType = lastP.type;
+            member.returnTypeName = lastP.typeName;  // 具名类型地基
         }
     }
 
@@ -156,7 +158,7 @@ ComMemberInfo TypeLibParser::parseVarDesc(void* pTypeInfo, void* pVarDesc) {
     // 类型 (账 #245): 属性在类型库里是 VARDESC, VAR_PROPERTY / VAR_CONST / VAR_PERINSTANCE
     // 三种 varkind 的真类型都记在 elemdescVar.tdesc 上 —— 以前只在 PERINSTANCE 那支赋值,
     // 另两支把没赋过值的 returnType 交出去, 下游把垃圾当「这属性是什么型」的答案用。
-    member.returnType = mapTypeDesc(&pVD->elemdescVar.tdesc, pTI);
+    member.returnType = mapTypeDesc(&pVD->elemdescVar.tdesc, pTI, &member.returnTypeName);
 
     return member;
 }
@@ -165,7 +167,7 @@ ComMemberInfo TypeLibParser::parseVarDesc(void* pTypeInfo, void* pVarDesc) {
 // 内部: TYPEDESC → Vb6Type
 // ============================================================
 
-Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
+Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string* outNamedType) {
     if (!pTypeDesc) return Vb6Type::Variant;
     TYPEDESC* pTD = static_cast<TYPEDESC*>(pTypeDesc);
     ITypeInfo* pTI = static_cast<ITypeInfo*>(pTypeInfo);
@@ -176,7 +178,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
     if (vt == VT_PTR) {
         // 指针类型, 递归解引用
         if (pTD->lptdesc) {
-            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo);
+            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo, outNamedType);
             if (inner == Vb6Type::Object) return Vb6Type::Object;
             // 字符串指针 → String
             if (inner == Vb6Type::String) return Vb6Type::String;
@@ -211,7 +213,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
     // 例如 IPicture.Width 的 TypeLib 描述为 VT_BYREF → OLE_XSIZE_HIMETRIC → Long
     if (vt == VT_BYREF) {
         if (pTD->lptdesc) {
-            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo);
+            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo, outNamedType);
             // 标量类型直接透传（与 VT_PTR 相同逻辑）
             switch (inner) {
                 case Vb6Type::Long:
@@ -241,7 +243,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
     if (vt == VT_SAFEARRAY) {
         // SAFEARRAY → 数组
         if (pTD->lptdesc) {
-            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo);
+            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo, outNamedType);
             return (Vb6Type)((int)Vb6Type::Array | (int)inner);
         }
         return Vb6Type::Variant;
@@ -260,14 +262,45 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
                     if (pRefAttr->typekind == TKIND_INTERFACE ||
                         pRefAttr->typekind == TKIND_DISPATCH) {
                         refResult = Vb6Type::Object;  // 接口 → Object
+                        // 具名类型地基: 记录该接口/派发接口的原名 (TKIND 名, 非成员)
+                        if (outNamedType) {
+                            BSTR nm = nullptr;
+                            if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &nm,
+                                                                   nullptr, nullptr, nullptr)) && nm) {
+                                std::string s;
+                                for (UINT k = 0; k < SysStringLen(nm); k++) s += (char)nm[k];
+                                SysFreeString(nm);
+                                if (!s.empty()) *outNamedType = s;
+                            }
+                        }
                     } else if (pRefAttr->typekind == TKIND_ENUM) {
                         refResult = Vb6Type::Long;  // Enum → Long
+                        if (outNamedType) {
+                            BSTR nm = nullptr;
+                            if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &nm,
+                                                                   nullptr, nullptr, nullptr)) && nm) {
+                                std::string s;
+                                for (UINT k = 0; k < SysStringLen(nm); k++) s += (char)nm[k];
+                                SysFreeString(nm);
+                                if (!s.empty()) *outNamedType = s;
+                            }
+                        }
                     } else if (pRefAttr->typekind == TKIND_RECORD) {
                         refResult = Vb6Type::UserDefinedType;  // UDT
+                        if (outNamedType) {
+                            BSTR nm = nullptr;
+                            if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &nm,
+                                                                   nullptr, nullptr, nullptr)) && nm) {
+                                std::string s;
+                                for (UINT k = 0; k < SysStringLen(nm); k++) s += (char)nm[k];
+                                SysFreeString(nm);
+                                if (!s.empty()) *outNamedType = s;
+                            }
+                        }
                     } else if (pRefAttr->typekind == TKIND_ALIAS) {
                         // TKIND_ALIAS: 递归解析别名指向的实际类型
                         // tdescAlias字段包含别名的底层TYPEDESC
-                        refResult = mapTypeDesc(&pRefAttr->tdescAlias, pRefTI);
+                        refResult = mapTypeDesc(&pRefAttr->tdescAlias, pRefTI, outNamedType);
                     }
                     pRefTI->ReleaseTypeAttr(pRefAttr);
                 }
@@ -314,7 +347,7 @@ ComParamInfo TypeLibParser::mapElemDesc(void* pElemDesc, const std::string& name
 
     ComParamInfo param;
     param.name = name;
-    param.type = mapTypeDesc(&pED->tdesc, pTypeInfo);
+    param.type = mapTypeDesc(&pED->tdesc, pTypeInfo, &param.typeName);
 
     // 参数方向
     WORD flags = pED->paramdesc.wParamFlags;

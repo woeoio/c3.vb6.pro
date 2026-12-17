@@ -45,6 +45,8 @@ struct ComParamInfo {
     ComParamDir direction = ComParamDir::In;  // 参数方向
     bool isOptional = false;   // Optional参数
     bool hasDefault = false;   // 有默认值
+    // 账 #305 第446刀 (具名类型地基): 具名用户类型原名 (接口/UDT/enum 的 TKIND 名), 内置=空。
+    std::string typeName;
 };
 
 struct ComMemberInfo {
@@ -58,6 +60,7 @@ struct ComMemberInfo {
     // 29620/6971/50156, 换台工具链编出的二进制就落进另一个档 ⇒ 同一笔提交的发码分家
     // (泛型 ComGetProp ⇄ vb6_ComGetIntProp, 而 Name 是 BSTR)。初值 = Variant = "不知道"。
     Vb6Type returnType = Vb6Type::Variant;  // 返回类型 (Method/PropertyGet)
+    std::string returnTypeName;  // 账 #305 第446刀 (具名类型地基): 返回具名用户类型原名, 内置=空
     std::vector<ComParamInfo> params;  // 参数列表
     int32_t memid = 0;          // DISPID (成员ID)
     int32_t vtableIndex = -1;   // vtable偏移 (前期绑定用)
@@ -296,7 +299,12 @@ private:
     ComMemberInfo parseVarDesc(void* pTypeInfo, void* pVarDesc);
 
     // TYPEDESC → Vb6Type 映射
-    Vb6Type mapTypeDesc(void* pTypeDesc, void* pTypeInfo);
+    // 账 #305 第446刀 (具名类型地基): outNamedType 非空时, 若解析出的是**具名用户类型**
+    // (VT_USERDEFINED 命中 TKIND_INTERFACE/DISPATCH/RECORD/ENUM, 或经 VT_PTR/VT_BYREF/
+    //  TKIND_ALIAS 递归到那样一枚), 把其原始类型名写进去; 内置标量/String/Object/Variant 留空。
+    // Vb6Type 返回值口径一字不变 (具名接口仍 → Object 等), 名字是【额外】信息, 仅供后续
+    // 严格 Implements/真 IID 合成接口槽时还原 `As <IfaceName>` 用。
+    Vb6Type mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string* outNamedType = nullptr);
 
     // ELEMDESC → ComParamInfo
     ComParamInfo mapElemDesc(void* pElemDesc, const std::string& name, void* pTypeInfo);

@@ -620,6 +620,9 @@ void Driver::dumpComSigs(std::ostream& os, const std::string& filter) {
             bool any = false;
             for (auto& cc : tl->coclasses)
                 if (cc->name.find(filter) != std::string::npos || cc->progId.find(filter) != std::string::npos) any = true;
+            // 具名类型地基: 纯接口库 (无 coclass, 如 VBWebView2Impl) 也要能按接口名命中 filter
+            for (auto& ifc : tl->interfaces)
+                if (ifc->name.find(filter) != std::string::npos) { any = true; break; }
             if (!any) continue;
         }
         os << "TL\t" << tl->name << "\t" << tl->version << "\t" << tl->tlbPath << "\n";
@@ -637,12 +640,44 @@ void Driver::dumpComSigs(std::ostream& os, const std::string& filter) {
             for (auto& m : ifc.members) {
                 os << "MB\t" << cc->name << "\t" << m.realName << "\t" << dumpKindName(m.kind)
                    << "\t" << dumpTypeName(m.returnType) << "\t" << m.memid << "\t" << m.vtableIndex
-                   << "\t" << m.params.size() << "\n";
+                   << "\t" << m.params.size();
+                // 具名类型地基 (账 #305 第446刀): 返回为具名用户类型时追加尾列 (生成器按下标读, 忽略尾列;
+                // scrrun 等无名库不会走到这里 → 既有 builtin_scripting_sigs.inc 逐字节不变)
+                if (!m.returnTypeName.empty()) os << "\tname=" << m.returnTypeName;
+                os << "\n";
                 for (size_t pi = 0; pi < m.params.size(); pi++) {
                     const ComParamInfo& pa = m.params[pi];
                     os << "PA\t" << cc->name << "\t" << m.realName << "\t" << pa.name << "\t"
                        << dumpTypeName(pa.type) << "\t" << dumpDirName(pa.direction) << "\t"
-                       << "opt=" << (pa.isOptional ? 1 : 0) << "\n";
+                       << "opt=" << (pa.isOptional ? 1 : 0);
+                    if (!pa.typeName.empty()) os << "\tname=" << pa.typeName;  // 具名类型地基
+                    os << "\n";
+                }
+            }
+        }
+        // 具名类型地基 (账 #305 第446刀): 独立接口段 (TKIND_INTERFACE/DISPATCH 直接挂在库下,
+        // 非某 coclass 的默认接口)。新前缀 IS/MS/PS, gen_builtin_com_sigs.ps1 只认 CC/IF/MB/PA/TL
+        // 且按下标读 → 这些行被忽略, 既有 builtin_scripting_sigs.inc 逐字节不变。
+        for (auto& ifc : tl->interfaces) {
+            if (!filter.empty() && tl->name.find(filter) == std::string::npos &&
+                tl->tlbPath.find(filter) == std::string::npos &&
+                ifc->name.find(filter) == std::string::npos) continue;
+            os << "IS\t" << ifc->name << "\t" << ifc->iidStr << "\t"
+               << "dual=" << (ifc->isDual ? 1 : 0) << "\tdispatch=" << (ifc->isDispatch ? 1 : 0)
+               << "\n";
+            for (auto& m : ifc->members) {
+                os << "MS\t" << ifc->name << "\t" << m.realName << "\t" << dumpKindName(m.kind)
+                   << "\t" << dumpTypeName(m.returnType) << "\t" << m.memid << "\t" << m.vtableIndex
+                   << "\t" << m.params.size();
+                if (!m.returnTypeName.empty()) os << "\tname=" << m.returnTypeName;
+                os << "\n";
+                for (size_t pi = 0; pi < m.params.size(); pi++) {
+                    const ComParamInfo& pa = m.params[pi];
+                    os << "PS\t" << ifc->name << "\t" << m.realName << "\t" << pa.name << "\t"
+                       << dumpTypeName(pa.type) << "\t" << dumpDirName(pa.direction) << "\t"
+                       << "opt=" << (pa.isOptional ? 1 : 0);
+                    if (!pa.typeName.empty()) os << "\tname=" << pa.typeName;
+                    os << "\n";
                 }
             }
         }
