@@ -208,6 +208,14 @@
   | Variant 装 Currency | Currency 6 | Double 5 | ❌ VT_CY 未产出 |
 
 - **判定**：#2 实为「Currency 建模 double」的全局问题（精度、括号 ByVal、ByRef 数组、Variant VT_CY 装箱、Debug.Print 尾分号 多处发散），**远大于**组合表那处 `double*`。真修需设计 §4 选项 ii（Currency 建成 64 位定点跨类型改造）——**本专项明确不做**，此样本作为「若日后立项修 Currency」的现成 A/B 靶保留。
+- **注（后续更新）**：上表「括号强制 ByVal」一行（❌）中的**数值标量面**已由 **blade-441** 修复（见 §13.9：PAREN 11→1、CALL 21→11）；本表其余 ❌（Currency 精度 133.457 vs 133.4567、ByRef 数组、Variant VT_CY）仍属 #2 未修面。`Debug.Print` 空参/尾分号（#3/#4）由 blade-439 修。
+
+### 13.9 括号强制 ByVal 缺陷 + blade-441 修复（独立线，非 §12#1 arity）（2026-12-17）
+- **澄清编号**：本节「括号强制 ByVal」是 §13.8 用户样本暴露的**独立语义缺陷**（`SubName (x)` 应强制 ByVal），**不是** §12/§14.2 里指 arity 槽位映射的那个「#1」。§13.8 曾把它记为 ❌（`括号 VB6=1 / C3=11`、连带 `Call AddTen 11→21`）。
+- **blade-441 修（数值标量窄门）**：Expr 加 `parenthesized`；`parseParenthesizedExpr` 标 `(expr)` 分组；`parser_stmt_assign` 末尾把**语句级带括号裸调用**（`SubName(x)`/`obj.M(x)`，无 `Call`）的位置实参标 parenthesized；`cgen_expr_call_arg_emit.inc` 在 isByRef 且非数组且 parenthesized 且**简单可寻址实参**(Identifier/Member/WithMember)且形参 C 值为**数值标量**(int*/uint*/float/double/bool) 时发 `&(T){x}` 副本地址。A/B(`tests/byref_currency` x86)：**PAREN 11→1、CALL 21→11（对齐 VB6）**，其余不变。
+- **踩坑（关键教训）**：**首版门过宽**（凡 `mapType` 无 `vb6_`/`*` 即吃）把 **BSTR/String + Variant 表达式实参**也纳入 ⇒ `&(BSTR){variantExpr}` 绕过既有 Variant→BSTR 转换 ⇒ **VBFlexGrid x86 `C2440 vb6_VARIANT→BSTR` 编译挂**、连带 gui job 红。**收窄到数值标量 + 简单 lvalue** 后 VBFlexGrid build rc=0。⇒ 教训：改动共享 byref 发射路时，BSTR/Variant/Object/数组/UDT 各有引用语义与拥有权，不可统一按「值副本」处理。
+- **GA**：run `50011389469` **23/23 全绿**（含此前红的 **Tests (gui)**）；emit-manifest `-Bless` 仅 5 输入变形状，其余 ~1428 零漂移；ff-merge dev `d6e0921d`（台账 commit `8fa120d4`），双端同步。
+- **未闭合（另开子刀）**：非数值 byref 形参（String/Variant/Object/数组）的括号 ByVal、数组元素 `Foo(arr(i))` 括号 ByVal（浅拷贝风险）——本刀刻意留原路；`Call AddTen` 的 21 亦属 §13.8 Currency 精度链，未在此刀根修。
 
 ---
 
@@ -232,6 +240,7 @@
 | #1(a) 非-dual 槽3 | ✅ 对 VB6 人群不可达 | VB6 手接口恒 dual；TLB 非-dual(IErrorInfo) VB6 拒绝早绑定(/make 模态挂) → 造不出该场景 |
 | #1(b) 跨版本 | ⚠ 未实测 | 本机仅 VB6 6.00.9782 一枚；据 vba6 后端设计推定 dual 布局稳定 |
 | #2 ByRef Currency | ⚠ 不支持 | 组合表发 `double*` 非 `i64*`；裸路径回写也脆(基线)；只支持 ByVal Currency(→i64，已验) |
+| 括号强制 ByVal（独立线，非 #1）| ✅ 数值标量面（blade-441）| `SubName (x)` 数值标量发副本地址，PAREN 11→1/CALL 21→11；BSTR/Variant/Object/数组/元素 刻意留原路（§13.9）|
 | #3 x64 ABI | ✅ | C3 x64(machine 0x8664) `LABEL1=CTimerA:6016`；shellcode call[rax+0x38]=组合表 index7 |
 | #4 shadow 不回收 | ✅ 低风险 | 计时 O(N²)累积(80k:5.6s→再80k:17.9s)、无上限不崩、低频可忽略 |
 | #5 直喂 ComIsDispatchable | ✅ 不崩 | shadow 被误判 dispatchable，但 IUnknown 槽 shadow-aware 回环正确、IDispatch 桩→438/退化非内存损坏 |
@@ -242,9 +251,10 @@
 3. **跨 VB6 版本、非-dual TLB 接口**未经验证（前者环境受限、后者 VB6 不可构造）（#1 b/a）。
 4. **shadow 节点无回收**（低频场景可忽略；如需可加哈希索引消 O(N²) 或 Release 侧回收）（#4）。
 5. 线外小账：`Set o As Object = PtrToObj(...)` 的 LNK2019（与本专项无关）（§13.6）。
+6. **括号强制 ByVal 仅数值标量面**（blade-441，§13.9）；非数值 byref 形参（String/Variant/Object/数组）与数组元素 `Foo(arr(i))` 的括号 ByVal 未做（浅拷贝/双释放风险，另议）。
 
 ### 14.4 一句话
 可分派 ObjPtr / VB6 组合 vtable 作为**独立架构专项**，已在不破坏扫描桩族与 COM 派发、经全量 CI 绿 + 真机 + VB6 反汇编三证的前提下**闭环**；剩余项均为「已知边界 / 低风险 / 环境受限未测」，非缺陷，若需要各自另开子刀。
 
 ### 14.5 探针/产物索引（均 `.build\` 下，gitignore，非交付/不入 CI）
-`_s0_*`(S0 live)·`_s3_ab.ps1`/`_s3_vb6_4s.png`(S3 A/B+OCR)·`_b438_arity\`(arity)·`_b438_multi\`(多接口)·`_vb6probe\`(VB6 native 反汇编)·`_x64\`(x64)·`_vb5_probe\`(#5)·`_vb4_probe\`/`_vb4_steps.log`(#4)。
+`_s0_*`(S0 live)·`_s3_ab.ps1`/`_s3_vb6_4s.png`(S3 A/B+OCR)·`_b438_arity\`(arity)·`_b438_multi\`(多接口)·`_vb6probe\`(VB6 native 反汇编)·`_x64\`(x64)·`_vb5_probe\`(#5)·`_vb4_probe\`/`_vb4_steps.log`(#4)·`_b441_fix\`/`_b441_flex\`(§13.9 blade-441 括号ByVal + VBFlexGrid 回归复验)。
