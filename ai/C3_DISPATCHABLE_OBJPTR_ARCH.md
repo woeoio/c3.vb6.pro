@@ -1,7 +1,7 @@
 # 可分派 ObjPtr / VB6 组合 vtable · 独立架构专项设计
 
 - 日期：2026-12-17 · 关联：blade-437（dev tip `f743e080`）、spike 报告 `ai/C3_CTIMERDEMO_RUNTIME_SPIKE.md`、账 #305
-- 状态：**设计稿（未落地，未开 blade）**。评审通过前不改任何 src/RTL/生成码。**§2 P0（S0）已完成**（见 spike §8/§9），本稿 §0/§1/§3/§5/§6/§7 已据其更正。
+- 状态：**✅ 已闭环（2026-12-17）**。S0 P0 实证 → 设计 → S2 落地（**blade-438**，GA `49960062951` 23/23 全绿，ff-merge dev，双端同步）→ S3 本机 A/B → 残留 #1–#5 逐项验证。**收线总结见 §14**（S0–S3 + 各残留结论一张表）。本文档为专项最终记录。
 - 定位：CTimerDemo 的运行时分派依赖「可分派 ObjPtr + VB6 单张组合 vtable 精确偏移 + Currency 定点入参」，与 C3 现行「ObjPtr 交回全零安全扫描桩」的 AV-safe 边界冲突。本专项要回答：**能否在不破坏 b400/b810 扫描桩族、且不动正常 COM 派发的前提下，让「静态类型为接口、经 `ObjPtr` 收到的 ivref」这一窄人群获得一张 VB6 可分派布局**，以及怎么分阶段做、怎么进 CI。
 
 ---
@@ -191,3 +191,43 @@
 - **计时**：`objptr 80000 distinct(冷) = 5609 ms`；`objptr 80000 more(缓存已80000) = 17890 ms`（同计数慢 ~3.2×）⇒ 每次 `vb6_ObjPtrDispatchable` 线性扫 `g_shadowNodes`，累积 **O(N²)**。`160000 节点仍 exit 0 无崩无上限`（realloc 无界到 OOM）。节点 = 2 指针（x86 ~8B+头）→ ~10 万节点几 MB。`churn 20000 after free = 0 ms` 因同 ivref 命中首缓存项 O(1)，**不**代表回收；「不回收」由 batch1/2 扫描把上一批算进 + 代码无 free 路径证。
 - **判定**：#4 = 不回收（无上限、不崩、O(N²) 累积）；真实 VB6 接口 ObjPtr 低频 + 同 ivref 命中 → 常规 app 缓存数十项、开销可忽略；仅「海量不同短命接口实例反复 ObjPtr」才退化。**非崩溃级**，低风险。
 - **附带作用域发现（重要）**：探针中 `ObjPtr(arr(i))`（`arr(i)` 是 IndexOrCallExpr）**不走** dispatchable 支（该支按 fix-108c-3 只认 `IdentifierExpr`），回落 `vb6_ObjPtr` 原样返回 ivref → 不经 shadow/组合表。⇒ blade-438 的可分派 ObjPtr **仅覆盖裸标识符接口实参**（`ObjPtr(Owner)`/`ObjPtr(x)`/`ObjPtr(Me 若标识符)` 之类）；`ObjPtr(<表达式>)`/`ObjPtr(o.Prop)`/`ObjPtr(coll(i))` 不接。CTimer 的 `ObjPtr(Owner)` 是标识符 → 生效。若日后要覆盖更宽实参，需扩该支的匹配（本专项未做，属设计内窄面）。
+
+---
+
+## 14. 专项闭环总结（S0–S3 + 残留 #1–#5，2026-12-17）
+
+**总判定：✅ 已闭环。** 路线 B 落地并经 GA 全绿（`49960062951`，23/23）+ 本机真机 + VB6 native 反汇编三重取证。CTimerDemo（x86 + x64）端到端分派正确、Currency 数值正确；subclassing/COM 派发/UC 全零桩零回归。
+
+### 14.1 阶段
+| 阶段 | 结论 | 证据锚点 |
+|---|---|---|
+| S0 P0 实证 | 钉死三事实 + 更正初判（非全零桩/非 call 0；实为 ObjPtr 返裸 ivref、C3 timer@+0x0C vs VB6@+0x1C、回调被派发但野 call 被 SEH 吞） | spike §8/§9；本稿 §2 |
+| S1 Currency | 并入 S2（选项 i：trampoline 收 i64 /10000 转 double） | §4；§12 |
+| S2 落地 | blade-438：`vb6_ObjPtrDispatchable`/`vb6_ShadowToIface`/`vb6_RegisterVtbl6` + 每(类×接口) VB6 组合表(方法@7) + AddressOf 桩/Fix215 还原；**不动** vb6_ObjPtr/UC桩/裸接口表；emit-manifest 32 行、`iface_view_authority` 集合序修 | §3.A/§12；GA `49960062951` |
+| S3 本机 A/B | VB6 `CTimerA:4047@4s`(OCR) vs C3 `6015@6s/3046@4s`，速率同 1000ms/s、Currency 一致；不入 CI | §13 |
+
+### 14.2 残留
+| 残留 | 状态 | 关键证据 / 边界 |
+|---|---|---|
+| #1 arity 槽位映射 | ✅ | 单接口 5 方法(arity 0/1/2/2/4)：组合表 7..11 顺序、与 arity 无关 |
+| #1 多接口 per-interface | ✅ | `Multi Implements I1,I2`：各一张组合表，方法各@7；**VB6 native `/make`+`dumpbin` 证实 a.M1A/b.M2A 都 [reg+1Ch]** |
+| #1(c) class-default 拼接 | ✅ 排除 | VB6 反汇编=per-interface 非单张拼接 |
+| #1(a) 非-dual 槽3 | ✅ 对 VB6 人群不可达 | VB6 手接口恒 dual；TLB 非-dual(IErrorInfo) VB6 拒绝早绑定(/make 模态挂) → 造不出该场景 |
+| #1(b) 跨版本 | ⚠ 未实测 | 本机仅 VB6 6.00.9782 一枚；据 vba6 后端设计推定 dual 布局稳定 |
+| #2 ByRef Currency | ⚠ 不支持 | 组合表发 `double*` 非 `i64*`；裸路径回写也脆(基线)；只支持 ByVal Currency(→i64，已验) |
+| #3 x64 ABI | ✅ | C3 x64(machine 0x8664) `LABEL1=CTimerA:6016`；shellcode call[rax+0x38]=组合表 index7 |
+| #4 shadow 不回收 | ✅ 低风险 | 计时 O(N²)累积(80k:5.6s→再80k:17.9s)、无上限不崩、低频可忽略 |
+| #5 直喂 ComIsDispatchable | ✅ 不崩 | shadow 被误判 dispatchable，但 IUnknown 槽 shadow-aware 回环正确、IDispatch 桩→438/退化非内存损坏 |
+
+### 14.3 已知的实现边界（设计内，未做，按需另议）
+1. **可分派 ObjPtr 仅覆盖 IdentifierExpr 实参**（`ObjPtr(裸接口变量)`）；`ObjPtr(表达式)/属性/元素` 回落原 vb6_ObjPtr（§13.7）。
+2. **ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）。
+3. **跨 VB6 版本、非-dual TLB 接口**未经验证（前者环境受限、后者 VB6 不可构造）（#1 b/a）。
+4. **shadow 节点无回收**（低频场景可忽略；如需可加哈希索引消 O(N²) 或 Release 侧回收）（#4）。
+5. 线外小账：`Set o As Object = PtrToObj(...)` 的 LNK2019（与本专项无关）（§13.6）。
+
+### 14.4 一句话
+可分派 ObjPtr / VB6 组合 vtable 作为**独立架构专项**，已在不破坏扫描桩族与 COM 派发、经全量 CI 绿 + 真机 + VB6 反汇编三证的前提下**闭环**；剩余项均为「已知边界 / 低风险 / 环境受限未测」，非缺陷，若需要各自另开子刀。
+
+### 14.5 探针/产物索引（均 `.build\` 下，gitignore，非交付/不入 CI）
+`_s0_*`(S0 live)·`_s3_ab.ps1`/`_s3_vb6_4s.png`(S3 A/B+OCR)·`_b438_arity\`(arity)·`_b438_multi\`(多接口)·`_vb6probe\`(VB6 native 反汇编)·`_x64\`(x64)·`_vb5_probe\`(#5)·`_vb4_probe\`/`_vb4_steps.log`(#4)。
