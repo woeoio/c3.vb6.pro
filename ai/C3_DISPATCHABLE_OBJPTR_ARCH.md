@@ -1,8 +1,8 @@
 # 可分派 ObjPtr / VB6 组合 vtable · 独立架构专项设计
 
 - 日期：2026-12-17 · 关联：blade-437（dev tip `f743e080`）、spike 报告 `ai/C3_CTIMERDEMO_RUNTIME_SPIKE.md`、账 #305
-- 状态：**设计稿（未落地，未开 blade）**。评审通过前不改任何 src/RTL/生成码；仅 P0 实证允许只读探针。
-- 定位：CTimerDemo 的运行时分派依赖「可分派 ObjPtr + VB6 单张组合 vtable 精确偏移 + Currency 定点入参」，与 C3 现行「ObjPtr 交回全零安全扫描桩」的 AV-safe 边界冲突。本专项要回答：**能否在不破坏 b400/b810 扫描桩族的前提下，让「实现接口的普通对象」获得一张 VB6 可分派布局**，以及怎么分阶段做、怎么进 CI。
+- 状态：**设计稿（未落地，未开 blade）**。评审通过前不改任何 src/RTL/生成码。**§2 P0（S0）已完成**（见 spike §8/§9），本稿 §0/§1/§3/§5/§6/§7 已据其更正。
+- 定位：CTimerDemo 的运行时分派依赖「可分派 ObjPtr + VB6 单张组合 vtable 精确偏移 + Currency 定点入参」，与 C3 现行「ObjPtr 交回全零安全扫描桩」的 AV-safe 边界冲突。本专项要回答：**能否在不破坏 b400/b810 扫描桩族、且不动正常 COM 派发的前提下，让「静态类型为接口、经 `ObjPtr` 收到的 ivref」这一窄人群获得一张 VB6 可分派布局**，以及怎么分阶段做、怎么进 CI。
 
 ---
 
@@ -11,9 +11,9 @@
 不做「全量复刻 VB6 对象模型」，而是**按对象人群分治**：
 
 - **UC 自扫描族**（CheckBoxCombo / LaVolpe / VBFlexGrid 一类，靠 `zProbe` 扫字节签名）→ **保持现有全零安全桩**，语义零改动。
-- **实现接口的普通 Form/Class**（CTimerDemo 的 `MainForm Implements ITimer`）→ 新增一条「可分派布局」通道，让 `ObjPtr` 结果的首字指向一张 **scan-safe 空槽 + VB6-canonical 偏移处放真 trampoline** 的混合 vtable。
+- **接口类型的 ObjPtr**（CTimerDemo 的 `ObjPtr(Owner)`，`Owner As ITimer`；S0 证实 `vb6_ObjPtr` 收到的是 `vb6_ivref_ITimer*` 裸址）→ 在**发码侧**分流走新入口 `vb6_ObjPtrDispatchable`，交回一枚 shadow 句柄，其首字指向一张 **VB6 组合布局表（scan-safe 空槽 + 目标方法槽放真 trampoline 转调 `vb6_iimpl_*`）**；**正常 COM 派发的裸接口表原样不动**。
 
-依据：RTL 里这套混合布局**已经跑通**——桩表 `s[490]`（= VB6 0x7A4 消息钩子槽）放的是真函数 `vb6_uc_msgHookSlotStub`，其余槽仍全零喂扫描器。专项是把「在指定 VB6 偏移放真 trampoline」从这一条硬编码槽推广成「对实现了某接口的对象，按接口→偏移映射生成可分派表」，且**只对非 UC-扫描人群启用**。
+依据：RTL 里这套混合布局**已经跑通**——桩表 `s[490]`（= VB6 0x7A4 消息钩子槽）放的是真函数 `vb6_uc_msgHookSlotStub`，其余槽仍全零喂扫描器。专项是把「在指定 VB6 偏移放真 trampoline」从这一条硬编码槽推广成「对接口类型的 `ObjPtr`，按 VB6 组合槽位另 mint 一张可分派表」，且**只对接口类型 ObjPtr 启用、与 UC-扫描人群彻底分流**（S0 后进一步把分众从运行期门移到发码侧，见 §3.A）。
 
 ## 1. 关键实证事实（本设计据以下列，均已读源确认）
 
@@ -23,40 +23,46 @@
        if (first == NULL && vb6_uc_findByInstance(obj)) { ... 返回扫描桩 ... } }
    return (uintptr_t)obj;   // 普通 Class/Form 原样返回裸指针
    ```
-   - 「全零扫描桩」只对**已注册 UC 实例 + 首字 NULL**生效。CTimerDemo 的 `Owner`（Form）**不在 `vb6_ucRecs`**，故它当前**很可能落 `return obj` 这条裸指针支路**，而非全零桩。→ 见 §2 P0 必须先钉死这条，否则整个偏移分析对象搞错。
+   - 「全零扫描桩」只对**已注册 UC 实例 + 首字 NULL**生效。CTimerDemo 的 `Owner` 是 `As ITimer` 接口引用（`&vb6_ivref_ITimer_for_MainForm`），不在 `vb6_ucRecs`、首字非 NULL → **S0 已确认落 `return obj` 这条裸支路，返回 ivref 地址本身**（见 spike §8 P0-1），非全零桩。
 2. **桩表槽可放真函数**：`vb6_vtblStubFor` 里 `s[0]=(uintptr_t)&s[1]`（自引用，使首字可读非零），`s[490]=(uintptr_t)&vb6_uc_msgHookSlotStub`（0x7A4 消息钩子，`ret 32` callee 清栈），其余全零。混合布局先例成立。
-3. **shellcode 落点**（spike §2）：`mov eax,[obj]`（=`&s[1]` 或 form 首字）→ `call [eax+0x1C]` → 索引 `s[1+7]=s[8]`。VB6 组合 vtable 第 7 槽（字节 0x1C）= `ITimer_Timer`。
-4. **Implements 生成码走 COM 正典**（spike §3(b)）：每接口一张小 vtable，`vb6_ivtbl_ITimer.timer` 在**槽 0**；实现体 `vb6_iimpl_MainForm_ITimer_timer(self, BSTR Key, double ElapsedTime)` 转调 `vb6_MainForm_ITimer_Timer`。与 VB6「单张组合 vtable、Timer 在 0x1C」不同源不同偏移。
+3. **shellcode 落点**（spike §2/§8 P0-2）：`obj`=`&vb6_ivref_ITimer_for_MainForm` → `mov eax,[obj]`=`Owner->vt`=`&vb6_ivtbl_ITimer_for_MainForm`（**16 字节裸接口表，仅 4 槽**）→ `call [eax+0x1C]` = **槽 7**，越过该表尾 → 读后续 .rdata → **野指针调用**。VB6 侧 `ITimer_Timer` 本在组合 vtable 槽 7（0x1C）。
+4. **Implements 生成码走 COM 正典**（spike §3(b)/§8 P0-2，S0 更正）：`vb6_ivtbl_ITimer` = **IUnknown 3 槽 + `timer`，共 4 槽（x86 16B）**，故 C3 的 `timer` 在 **槽 3（+0x0C）**（非初稿误写的槽 0）；实现体 `vb6_iimpl_MainForm_ITimer_timer(self, BSTR Key, double ElapsedTime)` 转调 `vb6_MainForm_ITimer_Timer`。与 VB6「单张组合 vtable（含 IDispatch）、Timer 在 0x1C」**不同源不同偏移**——这正是 P0-2 根因。
 5. **Currency 建模为 `double`**（spike §3(c)）：接口形参 `double`、落库 `vb6_CStrDbl(ElapsedTime)`；shellcode 传 `elapsed_ms*10000` 的 **i64 定点**。即便 call 命中，`double` 收 i64 位模式 → 数值错（VB6 `4000` vs C3 `40000000` 量级）。
 
-## 2. P0 实证（开工第一步，只读，先于任何编码）
+## 2. P0 实证（S0 · **已完成**，结论见 spike §8/§9）
 
-在写第一行 RTL/cgen 前，用现有 blade-437 后的 CTimerDemo 产物钉死三件事：
+只读探针，未改任何 src/RTL/生成码。三事实结论（初判被更正在括号内）：
 
-- **P0-1**：`vb6_ObjPtr(Owner)`（Owner=Form）**实际走哪一支**——扫描桩（命中 `vb6_uc_findByInstance`）还是裸 `return obj`？加临时 trace（`getenv("C3_OBJPTR_TRACE")`）打印 `obj`、`first`、`findByInstance` 结果，跑一次 A 按钮。决定后续要扩的人群与首字语义。
-- **P0-2**：该对象首字 `*(void**)obj` 当前指向什么（`__comObj`？某接口 vtable？NULL？），`[首字+0x1C]` 现在是 0 还是野值——确认「call 0 / call 野地址」的确切失败形态（spike 只推断了「call 0」，对裸支路未必成立）。
-- **P0-3**：`SetTimer(NULL, lpTimerFunc)` 回调在 C3 消息泵里**是否确被 OS 派发**（`hWnd=0` 的 `WM_TIMER`→`lpTimerFunc`）。若连派发都没有，vtable 修好也 moot。可用 trace 打印回调入口。
-- 交付：把三条结论**追加回 `ai/C3_CTIMERDEMO_RUNTIME_SPIKE.md` 的「§8 P0 实证回填」**，作为设计定稿前置。任一结论与本文 §1 假设冲突，先改设计再编码。
+- **P0-1 ✅**：`vb6_ObjPtr(Owner)` 走 `return obj` 裸支，返回 `&vb6_ivref_ITimer_for_MainForm`（接口引用地址本身）。**更正初稿「全零桩」——那条只适用已注册 UC 人群**。
+- **P0-2 ✅**：C3 `vb6_ivtbl_ITimer` = 4 槽裸表（`timer`@**+0x0C / 槽 3**）；shellcode 要 `+0x1C`（槽 7）→ 越表尾 → 野 call。根因 = VB6 组合表含 IDispatch（接口方法自槽 7 起）vs C3 每接口裸表无 IDispatch。
+- **P0-3 ✅**：`vb6_di_SetTimer` 透传真 user32 + 主泵 `GetMessage`/`DispatchMessage` → 回调**确被 OS 派发**；live（x86 exe，BM_CLICK A，观察 6s）进程存活、`Label1` 恒 `CTimerA:` → 野 call 异常被顶层 SEH 吞、handler 不可达。**更正初稿「call 0」——实为野指针 fault 被吞**。
+- 交付：已回填 `ai/C3_CTIMERDEMO_RUNTIME_SPIKE.md` §8/§9；本稿 §0/§1/§3/§5/§6/§7 据此更正。
 
 ## 3. 落地方案对比
 
 | 方案 | 做法 | 与扫描族兼容 | 工作量 | 推荐 |
 |---|---|---|---|---|
-| **A. 分众可分派表** | 只对「实现接口的非 UC 对象」，按 `接口方法→VB6 组合 vtable 偏移` 生成一张混合表（空槽保 scan-safe、目标偏移放 stdcall trampoline 转调既有 `vb6_iimpl_*`）；ObjPtr 对该人群交回此表首字 | 高（UC 人群零改动，按 §2 P0-1 的分众门） | 中 | **✓ 首选** |
+| **A. 发码侧分流 + shadow 组合表** | 分众移到**发码**：`ObjPtr(e)` 且 `e` 静态类型为接口时走新入口 `vb6_ObjPtrDispatchable`，交回一枚 shadow 句柄（首字=VB6 组合 vtable，目标方法槽放 stdcall trampoline 转调既有 `vb6_iimpl_*`）；**不改 `vb6_ObjPtr`、不碰正常 COM 派发的裸接口表**。203 处既有 ObjPtr 一字不变 | 高（UC 人群/普通 ObjPtr 零改动） | 中 | **✓ 首选（S0 收敛）** |
 | **B. 并行新通道** | 不改 `vb6_ObjPtr`，新增 `vb6_ObjDispatchPtr(obj)` 或对象属性；但这**要求 shellcode 调的就是新入口**——而 VB6 手写字节码钉死 `ObjPtr`，我们改不了 VB6 侧 | — | 小 | ✗ 对「复刻既有 VB6 手写字节码」无效，仅对「我们新写的、可控调用的」场景有意义 |
 | **C. 全量复刻 VB6 对象布局** | 所有类实例首字即完整 VB6 组合 vtable（IUnknown+IDispatch+_Class+接口），逐字节对齐 | 低（UC 扫描族首字语义大变，高回归） | 大 | ✗ 与 COM 正典路线相反、脆弱 |
 
 选 **A**。B 的致命问题：目标 demo 的调用方是**外部手写字节码**，只认 `ObjPtr`，无法引到新入口。C 把 AV-safe 边界整体掀掉。
 
-### 3.A 方案细化（设计，非实现）
+### 3.A 方案细化（设计，非实现；据 spike §8/§9 回灌）
 
-- **人群判定**：复用/扩 §2 P0-1 的分众门。对「实现 ≥1 个接口的普通对象」标记 `dispatchableVtbl`。UC-自扫描人群**继续走现有全零桩**（含 `s[490]` 特例），不动。
-- **表构造**：为该类 mint 一张 `uintptr_t*` 组合 vtable：
-  - 前段（IUnknown/IDispatch 槽）按需放真 QueryInterface/AddRef/Release trampoline，或先放 scan-safe 空槽（demo 只调 0x1C，可先不铺满）。
-  - 目标接口方法：`接口→偏移` 映射（VB6 组合 vtable 布局：IUnknown 3 槽 + IDispatch 7 槽 = 基线 10 槽 = 0x28 起接口方法…… 0x1C 落在 IDispatch 段内某槽）。**具体槽号必须由 P0 实测 + VB6 参考 exe 反汇编钉死，不得凭文档推断**。trampoline = stdcall、隐藏 this、按 §4 处理 Currency 入参，转调既有 `vb6_iimpl_<Cls>_<Itf>_<method>`。
-  - 其余槽保持 0（scan-safe）。
-- **ObjPtr 收口**：对 `dispatchableVtbl` 人群，`vb6_ObjPtr` 交回该表首字地址（使 `[obj]→表`、`[表+0x1C]→trampoline`）。普通对象维持 `return obj`。
-- **回归护栏（关键）**：新增守门用例，断言「UC 自扫描族」ObjPtr 结果与改造前逐字节等价（b810/b400 既有 fixture 不动其桩路径）；「实现接口对象」ObjPtr 结果首字可读、`[+0x1C]` 命中 trampoline、其余扫描位仍 miss。
+> **S0 已定（见 spike §8）**：`vb6_ObjPtr(Owner)` 收到的是 **`vb6_ivref_<Itf>*`（接口引用）裸地址**（走 `return obj` 支，非 UC 全零桩）；C3 的 `timer` 落在 **+0x0C（槽 3）**，shellcode 要 **+0x1C（槽 7）**，越过 C3 那张**无 IDispatch 的裸接口表**。据此把初稿「在 `vb6_ObjPtr` 运行期改路」的设想，收敛为**发码侧分流 + shadow 组合表**——更低回归、完全不碰正常 COM 派发路径。
+
+- **分众在发码（cgen），不在 `vb6_ObjPtr` 运行期门**：
+  - `ObjPtr(e)`：当 `e` 的**静态类型是接口**（`As <Itf>`）→ 发码走新入口 `vb6_ObjPtrDispatchable(&ivref, <clsItfDesc>)`；其余（类实例 / UC / 仅作身份用的对象）仍发**原 `vb6_ObjPtr`**，一字不改。
+  - 收益：**203 处既有 `vb6_ObjPtr` 调用点零回归**；新增行为只落在「接口类型的 ObjPtr」这一窄人群——恰是 CTimerDemo 的 `ObjPtr(Owner)`（`Owner As ITimer`）签名。
+  - 与 UC 全零桩**严格分流**：UC 自扫描族走「类实例 ObjPtr + 首字 NULL → 桩」，与本支不同源，互不影响。
+- **shadow「VB6 组合布局」表**：`vb6_ObjPtrDispatchable` 交回一枚**每(实例×接口)稳定**的 shadow 句柄；该句柄**首字 = 一张 VB6 组合 vtable `T`**：
+  - 槽位照 VB6 组合布局：IUnknown 槽 0–2、IDispatch 槽 3–6、接口方法自**槽 7（0x1C）** 起 → `T[7] = trampoline(ITimer_Timer)`。
+  - 前 3 槽放真 QueryInterface/AddRef/Release，IDispatch 段（3–6）放占位或真实现，**非目标方法槽 = 0（scan-safe，扫描位仍 miss）**。
+  - trampoline = stdcall、`this` 收 shadow 句柄（单例 Form 可像现有 `vb6_iimpl_MainForm_ITimer_timer` 一样 `(void)self` 忽略）、按 §4 处理 Currency，转调既有 `vb6_iimpl_<Cls>_<Itf>_<method>`。
+  - **不动 `vb6_ivtbl_<Itf>_for_<Cls>`**：正常 COM 接口调用 `itref->vt->timer`（槽 3）仍走这张裸表——「保留 COM 表、另发一张 shadow 组合表」是相对初稿（想改裸接口表 / 把 IDispatch 铺进 COM 表）的关键收敛，COM 路径零改动。
+- **身份回环（必须保）**：shadow 句柄须能反查回实例（供 `__vbaObjAddRef`/比较/存储用途），且同一实例×接口两次 `vb6_ObjPtrDispatchable` 返回**同一地址**（保 `If ObjPtr(a As I) = ObjPtr(b As I)` 语义）。→ 新增 shadow↔instance 映射表（类比 `g_vb6VtblStubs`/`vb6_VtblStubOwner`），但**独立于** UC 桩表。
+- **回归护栏**：emit-shape 断言「接口类型 ObjPtr」发 `vb6_ObjPtrDispatchable` + 组合表 + 槽 7 trampoline，「类实例 / UC」发原路逐字节不变；RTL 单元断言 shadow 句柄 `[0x1C]` 命中 trampoline、Currency 数值对、shadow→实例反查自洽。
 
 ## 4. Currency 编组子问题（可分派后仍要过）
 
@@ -68,46 +74,47 @@
 
 ## 5. SetTimer 回调派发
 
-- 依赖 §2 P0-3。若 OS 在 C3 泵中已派发 `hWnd=0` 的 `WM_TIMER→lpTimerFunc`，则本专项不动派发层，只修 vtable+Currency。若未派发，需查 user32 DI 透传 / 消息循环是否 `TranslateMessage`+`DispatchMessage` 到位——属另一子项，先记录不预设改动。
+- **S0 已确认成立（见 spike §8 / P0-3）**：`vb6_di_SetTimer` 透传真 user32 + 主泵标准 `GetMessage`+`DispatchMessage` → `hWnd=0` 线程计时器的 `lpTimerFunc` **确被 OS 派发**；live 显示回调进了 shellcode、野 `call [obj+0x1C]` 的异常被顶层 SEH **吞掉**（进程存活、Label 不更新）。→ **本专项不动派发层**，只修 §3.A 的 shadow 组合表 + §4 的 Currency。（唯一残留软点：SEH 的确切吞点属 S1 可选深查，不影响结论。）
 
 ## 6. CI 确定性门禁策略（避免 spike §5 的脆弱面）
 
 **核心原则：绝不在 CI 里对「手写字节码命中的功能输出」做像素/OCR 断言，也不把 `0x1C` 之类字节偏移写成脆断言。**
 
-- **emit-shape 门禁（主）**：新增 `--emit-c` fixture，断言：实现接口的普通对象，生成码里出现可分派表构造 + 目标偏移 trampoline + 转调 `vb6_iimpl_*`；UC 自扫描族生成码**逐字节不变**。参照 McListBox tabswitch 先例（emit-shape 锁、像素脚本优雅 SKIP rc=2）。
-- **RTL 单元级（次）**：在轻量 native 用例里，对一个受控的最小「实现接口对象」，直接调 `vb6_ObjPtr`→按 P0 钉死的偏移解引用→确认落在 trampoline 且 Currency 数值正确；对受控「UC 实例」确认 ObjPtr 仍是全零桩（`s[490]` 之外皆 0）。不依赖真实 shellcode/VirtualAlloc。
+- **emit-shape 门禁（主）**：新增 `--emit-c` fixture，断言：**静态类型为接口的 `ObjPtr(e)`** 发 `vb6_ObjPtrDispatchable` + VB6 组合表构造 + 槽 7 trampoline 转调 `vb6_iimpl_*`；**类实例 / UC / 普通对象的 `ObjPtr` 发码逐字节不变**（203 处既有站点零漂移）。参照 McListBox tabswitch 先例（emit-shape 锁、像素脚本优雅 SKIP rc=2）。
+- **RTL 单元级（次）**：在轻量 native 用例里，对一个受控的最小「`As <Itf>` 形参」直接调 `vb6_ObjPtrDispatchable`→按 P0 钉死的组合表偏移解引用（`[shadow 首字+0x1C]`）→确认命中 trampoline 且 Currency 数值正确、shadow→实例反查自洽；对受控「UC 实例」确认 `vb6_ObjPtr` 仍是全零桩（`s[490]` 之外皆 0，支路不受影响）。不依赖真实 shellcode/VirtualAlloc。
 - **A/B 运行时**：仅本机一次性验收（点 A→OCR 见 `CTimerA: 4000`），**不入 CI**（DPI/字体/真点按钮桌面不稳，spike §5）。
 
 ## 7. 回归面与守门清单
 
-- `vb6_ObjPtr`：`src:88 / tests:203` 引用。**分众门**保证只有「实现接口的非 UC 对象」行为变化；UC 族逐字节守门。开工前先跑全量 ObjPtr 相关 fixture 基线留档。
-- b400（x64 指针截断）、b810（每实例反查 `vb6_VtblStubOwner`）：确保新增 dispatchable 表**不进入**反查表逻辑，或反查对两种表都自洽。
+- **`vb6_ObjPtr` 本身不改**（S0 收敛点）：分众移到**发码侧**——只有「静态类型为接口的 `ObjPtr(e)`」新增发 `vb6_ObjPtrDispatchable`；`src:88 / tests:203` 的既有 `vb6_ObjPtr` 站点全部**一字不动**（原风险「改运行期门波及 203 引用」被这条收敛掉）。真正新增的风险面缩为两点：(a) 接口类型 ObjPtr 子人群的发码正确性；(b) shadow↔instance 身份回环（`If ObjPtr(a As I)=ObjPtr(b As I)`、`__vbaObj*` 反查）。开工前先跑全量 ObjPtr（**含接口类型 ObjPtr**）fixture 基线留档。
+- **COM 派发零回归**：`vb6_ivtbl_<Itf>_for_<Cls>`（正常 `itref->vt->timer`，槽 3）保持不变；shadow 组合表是**另 mint 的一张**，只服务「被当 vtable 直调」的手写字节码场景。
+- b400（x64 指针截断）、b810（每实例反查 `vb6_VtblStubOwner`）：UC 桩表 `g_vb6VtblStubs` **不动**；新增 shadow↔instance 表与之**独立**，各走各的反查，互不污染。
 - 改到 `src/common/host_pseudo.hpp`（双 include）或加 CCodeGen 数据成员 → 删 `.build/CMakeFiles` + `build.bat --clean` 全量重编。
 - 若新表槽涉及 desc 追加 → 按约定只追加结构末尾、cgen 条件发、无接口对象补 0、emit 逐字节不变；发码变则本地 `rebless_emit_manifest.ps1 -Bless` 登记。
 
 ## 8. 分阶段计划（评审通过后，每阶段独立可回退）
 
-1. **S0 P0 实证**（§2）：只读探针，结论回填 spike §8。产出「人群 + 首字语义 + 偏移槽号 + 回调是否派发」四条钉死事实。
-2. **S1 Currency 局部**（§4 选项 i）：若 S0 表明可分派后卡在 Currency，先单点验证「trampoline 收 i64→转 double」使数值正确（可先在本机最小夹具验，不依赖完整 shellcode）。
-3. **S2 分众可分派表**（§3.A）：为「实现接口非 UC 对象」生成混合表 + trampoline；ObjPtr 收口；emit-shape + RTL 单元门禁齐上；跑全量 ObjPtr 基线比对。
-4. **S3 端到端本机验收**：CTimerDemo 本机 A/B OCR 见 `CTimerA: 4000`；确认不入 CI。
+1. **S0 P0 实证 ✅ 已完成**（§2 → spike §8）：产出「走 `return obj` 裸支 / C3 `timer` 在 +0x0C 而 VB6 在 +0x1C / 回调被派发但野 call 被 SEH 吞」三事实，并据此回灌本稿。
+2. **S1 Currency 局部**（§4 选项 i）：单点验证「trampoline 收 i64→转 double」使数值正确（本机最小夹具，不依赖完整 shellcode）；可与 S2 并一个 blade。
+3. **S2 发码侧分流 + shadow 组合表**（§3.A）：`ObjPtr(接口类型)` 发 `vb6_ObjPtrDispatchable`；mint VB6 组合表（槽 7 trampoline 转调 `vb6_iimpl_*`）；shadow↔instance 身份回环表；**不动 `vb6_ObjPtr` / UC 桩 / 裸接口表**。emit-shape + RTL 单元门禁；跑全量 ObjPtr（**含接口类型**）基线比对。
+4. **S3 端到端本机验收**：CTimerDemo 本机 A/B 见 `CTimerA: 4000`；确认不入 CI。
 5. 每阶段一个 blade（若确需改码），`blade-NNN` 走 github→GA 全绿→gitcode→ff-merge dev；本专项整体建议 ≤2–3 个 blade（S1 可并入 S2）。
 
 ## 9. 风险 / 回退 / 不做什么
 
-- **脆弱性**：0x1C 等偏移由 VB6 版本内部布局决定，若 S0 显示偏移随版本漂移 → 该「精确复刻」路线不成立，退化为「只支持我们可控生成码调用的可分派 ObjPtr」（即放弃复刻外部手写字节码 demo）。届时如实标注 CTimerDemo 为「依赖 VB6 内部布局的手写字节码特例，暂不支持」并归档本设计。
-- **不做**：不全面复刻 VB6 对象模型（方案 C）；不改 Currency 全局建模（§4 选项 ii）；不为单个 demo 引入跨类型大改。
-- **回退**：`dispatchableVtbl` 由环境/编译期开关隔离（类比 `C3_HOOK_SLOT_OFF`），S2 若致 UC 族回归，关开关即回旧行为。
+- **脆弱性**：VB6 组合 vtable 偏移随版本 / 是否走 IDispatch 而变。S0 已在 CTimerDemo + 本机 VB6 参考上钉死 `ITimer_Timer`=槽 7（0x1C，含 IDispatch 布局）；但跨 VB6 版本 / 不同接口 arity 是否稳定，仍是本路线的主要风险——若漂移不可控，退化为「只支持可控生成码调用的可分派 ObjPtr」（放弃复刻外部手写字节码 demo），并如实标注 CTimerDemo 为「依赖 VB6 内部布局的手写字节码特例」归档。
+- **不做**：不全面复刻 VB6 对象模型（方案 C）；不改 Currency 全局建模（§4 选项 ii）；不为单个 demo 引入跨类型大改；**不改 `vb6_ObjPtr` 运行期门、不铺 IDispatch 进 COM 裸接口表**（避免 203 引用与 COM 派发回归）。
+- **回退**：`vb6_ObjPtrDispatchable` 由环境/编译期开关（类比 `C3_HOOK_SLOT_OFF`）隔离；因分众在发码侧且**不改 `vb6_ObjPtr` / UC 桩 / 裸接口表**，关开关即整条支路消失，回归面天然可控。
 
 ## 10. 结论
 
-- **可行方向存在且已有 RTL 先例支撑**（`s[490]` 混合槽），前提是**严格分众**（UC-扫描族不动，仅扩「实现接口的普通对象」）+ **P0 先把人群/偏移/回调三事实钉死**。
-- **最大不确定性 = 外部手写字节码对 VB6 内部偏移的硬依赖**：若 S0 证明偏移不可稳定复刻，则本专项对 CTimerDemo 这类 demo 到此为止（保持编译层通过），仅沉淀「可控可分派 ObjPtr」能力供新代码使用。
-- 评审焦点：是否接受 §3 选 A、§6 门禁以 emit-shape 为准（放弃运行时像素断言）、§8 分阶段先做 S0。
+- **可行方向存在且已有 RTL 先例支撑**（`s[490]` 混合槽），且 **S0 已把人群/偏移/回调三事实钉死**：分众移到**发码侧**（仅接口类型 `ObjPtr` 走新入口），**UC 桩 / 普通 ObjPtr / COM 裸接口表全部不动** → 回归面天然可控。
+- **最大不确定性 = 外部手写字节码对 VB6 内部偏移的硬依赖**：S0 已在本参考上钉死 0x1C；但若跨版本漂移不可稳定复刻，则本专项对 CTimerDemo 这类 demo 到此为止（保持编译层通过），仅沉淀「可控可分派 ObjPtr」能力供新代码使用。
+- 评审焦点：是否接受 §3 选 A（发码侧分流 + shadow 组合表）、§6 门禁以 emit-shape 为准（放弃运行时像素断言）、以及 **S1/S2 是否开工**（S0 已完成）。
 
 ## 11. 索引
-- `ai/C3_CTIMERDEMO_RUNTIME_SPIKE.md`（四重错配 + §待补 P0 回填）
+- `ai/C3_CTIMERDEMO_RUNTIME_SPIKE.md`（四重错配 + §8/§9 **P0 已回填**）
 - `src/rtl/core/vb6rtl/vb6rtl_compat.c`：`vb6_ObjPtr:820` / `vb6_vtblStubFor:777`（`s[0]` 自引用、`s[490]` 真 trampoline 先例）/ `vb6_VtblStubOwner:809`
 - `tests/CTimerDemo/`：`CTimer.cls`（shellcode）/ `MainForm.frm`（`Implements ITimer`）/ `ITimer.cls`
-- blade-437 生成码：`vb6_ivtbl_ITimer`（timer 槽 0）/ `vb6_iimpl_MainForm_ITimer_timer`（double）
+- blade-437 生成码：`vb6_ivtbl_ITimer`（**timer 槽 3 / +0x0C**，S0 更正非槽 0）/ `vb6_iimpl_MainForm_ITimer_timer`（double）/ 静态调用点 `vb6_CTimer_Create(…, &vb6_ivref_ITimer_for_MainForm, …)`
 - 先例：McListBox tabswitch（emit-shape 锁 + 像素优雅 SKIP）、b400/b810（扫描桩族回归面）
