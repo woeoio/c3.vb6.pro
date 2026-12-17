@@ -961,6 +961,9 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 call->positional.push_back(parseValueExpression());
                 continue;
             }
+            // 账 #305 第四百卅九刀 (#4): 分号后被吃光、无更多参数 ⇒ 这是**末尾分号**
+            // (`Debug.Print x;`) ⇒ 记 printTrailingSemi，cgen 据此抑制本行换行。
+            if (sawSemi) call->printTrailingSemi = true;
             // 没有更多参数
             break;
         }

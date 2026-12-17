@@ -137,6 +137,20 @@ void CCodeGen::visit(CallStmt& node) {
                 return;
             }
         }
+        // 账 #305 第四百卅九刀 (#3): 裸 `Debug.Print`（callee 是 MemberAccessExpr Debug.Print、
+        // 无实参）此前落到下面 builtin 全局对象成员调用 (785) 拼成 `vb6_DebugPrint()` 0 参 →
+        // C2198（RTL `vb6_DebugPrint` 签名要 1 个 BSTR）。VB6 语义是「打印一个空行」。带实参的
+        // `Debug.Print x` 走上面 IndexOrCallExpr 分支（已逐参 + 末尾 vb6_DebugWriteNewline），
+        // 不经过此拦截。裸形此前无法编译 ⇒ 全语料无人使用 ⇒ 零发码形状漂移。
+        if (node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maDbg39 = static_cast<MemberAccessExpr&>(*node.callee);
+            if (maDbg39.object && maDbg39.object->kind == ASTNodeKind::IdentifierExpr
+                && Symbol::toLower(static_cast<IdentifierExpr&>(*maDbg39.object).name) == "debug"
+                && Symbol::toLower(maDbg39.memberName) == "print") {
+                c_.emitLine("vb6_DebugWriteNewline();");
+                return;
+            }
+        }
         // 检测 Debug.Print 调用: 特殊处理多参数输出
         if (node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& call = static_cast<IndexOrCallExpr&>(*node.callee);
@@ -435,7 +449,8 @@ void CCodeGen::visit(CallStmt& node) {
                                 }
                             }
                             // Fix 161: Console.Write 不换行; Debug.Print / Console.WriteLine 换行
-                            if (!isConsoleWrite || isConsoleWriteLine) {
+                            // 账 #305 第四百卅九刀 (#4): `Debug.Print x;` 尾分号 → 抑制本行换行。
+                            if ((!isConsoleWrite || isConsoleWriteLine) && !call.printTrailingSemi) {
                                 c_.emitLine("vb6_DebugWriteNewline();");
                             }
                         }
