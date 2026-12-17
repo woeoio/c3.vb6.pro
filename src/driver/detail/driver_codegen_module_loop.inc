@@ -165,6 +165,7 @@
         cgen.setInterfaceRegistry(&ifaces_);  // tB Interface 契约 (B04): stage 2.7 只读登记表
         cgen.setInterfaceIidMap(&ifaceIds_);  // tB 接口 IID 唯一出口 (B13c): 同一个 Pass E 建的表
         cgen.setTypelibSinks(&typelibSinks_);  // 账 #305 第50刀 (blade-450): typelib 纯 vtable 接口服务端表 (仅发码层, 不进语义层)
+        cgen.setTypelibSinkClasses(&typelibSinkClasses_);  // 方案2 路1: 有 sink 的类名 (ByRef 转换闸)
         cgen.setViaRegistry(&vias_);          // tB 委托式实现 (B10): stage 2.7 Pass D 裁决表
         cgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
         cgen.setClassFieldKindMap(&classFieldKindMap);  // 账 #305 §B168/§B169: 工程级「类 → 标量字段 → 声明档」表

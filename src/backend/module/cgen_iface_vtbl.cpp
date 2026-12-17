@@ -724,6 +724,15 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
     c_.emitLine("}");
 }
 
+// 方案2 路1 (blade-450 B2b): 类型名是否为 typelibSinks_ 中的 sink 接口 (全名或末段)。
+std::string CCodeGen::tvSinkNameOfType(const std::string& typeRefName) const {
+    if (!typelibSinks_ || typeRefName.empty()) return std::string();
+    const std::string lo = ifaceLower(typeRefName);
+    auto it = typelibSinks_->find(lo);
+    if (it == typelibSinks_->end()) it = typelibSinks_->find(ifaceLower(ivLastSegment(typeRefName)));
+    return it == typelibSinks_->end() ? std::string() : it->second.name;
+}
+
 // 头文件槽声明用的形参文本（接口侧签名可能是 const 节点）
 std::string CCodeGen::ivParamDeclsRef(const Decl* sig) {
     if (!sig) return std::string();    return ivParamDecls(*const_cast<Decl*>(sig));

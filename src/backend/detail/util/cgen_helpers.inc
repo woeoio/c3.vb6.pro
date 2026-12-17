@@ -398,6 +398,8 @@
     void emitTypelibSinkImplTables(Module& module);   // .c: 实现类侧 __iv_/vtable/QI/Invoke 桩
     // 本类 (module) 按 Implements 书写序, 命中的 typelib 纯 vtable sink 接口 (typelibSinks_ ∩ implements)
     std::vector<const TypelibSinkIface*> tvImplementedSinks(Module& module);
+    // 方案2 路1 (blade-450 B2b): 形参/类型名是否为 typelibSinks_ 里的 sink 接口, 是则返回规范名。
+    std::string tvSinkNameOfType(const std::string& typeRefName) const;
     // typelib sink 成员形参/返回的原生 C 型 (raw COM: VARIANT 形参按指针, 接口/对象按 void*)
     std::string tvParamCType(const TypelibSinkParam& p) const;
     std::string tvRetCType(const TypelibSinkMember& m) const;

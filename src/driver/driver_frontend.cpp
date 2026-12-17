@@ -630,6 +630,24 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             typelibSinks_.emplace(lo, std::move(sk));
         }
     }
+    // 方案2 路1 (blade-450 B2b): 记下"实现了≥1 typelib 纯 sink 接口"的类名 (小写), 供发码层
+    //   ByRef 类实例→sink 形参那一闸判 `vb6_tv_thin_<cls>` 是否存在。
+    typelibSinkClasses_.clear();
+    {
+        std::unordered_map<std::string, std::vector<std::string>> implByIface;  // (留空, 仅判有无)
+        (void)implByIface;
+        for (auto& mod : modules_) {
+            if (!mod) continue;
+            bool hasSink = false;
+            for (auto& impl : mod->implements) {
+                if (!impl) continue;
+                std::string lo = Symbol::toLower(impl->interfaceName);
+                std::string seg = (lo.rfind('.') != std::string::npos) ? lo.substr(lo.rfind('.') + 1) : lo;
+                if (typelibSinks_.count(lo) || typelibSinks_.count(seg)) { hasSink = true; break; }
+            }
+            if (hasSink) typelibSinkClasses_.insert(Symbol::toLower(mod->moduleName));
+        }
+    }
     return true;  // TypeLib加载失败不阻断编译
 }
 

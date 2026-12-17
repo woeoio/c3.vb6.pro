@@ -243,6 +243,8 @@ private:
     //   从 typelibParser_->cachedResults() 建, 只注入发码层专用薄 vtable 发射器 (不进 ifaces_
     //   /语义校验)。key=接口名小写。见 interfaces_registry.hpp TypelibSinkMap 注释。
     TypelibSinkMap typelibSinks_;
+    // 方案2 路1: 实现了≥1 typelib 纯 sink 接口的类名集合 (小写), 供 ByRef 转换那一闸。
+    std::unordered_set<std::string> typelibSinkClasses_;
     // vbp 的 Name= 字段（ProgID 默认值与确定性 mint 的 <Proj>，与 projectBaseName_ 分叉，见 D46）
     std::string vbpProjectName_;
 
