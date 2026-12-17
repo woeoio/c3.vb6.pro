@@ -231,6 +231,11 @@ public:
     void setCtorParamCounts(std::map<std::string, int> m) { ctorParams_ = std::move(m); }
     // Interface 契约 (tB, B02): stage 2.7 建好的只读登记表, 供 Implements 分叉判定.
     void setInterfaceRegistry(const IfaceRegistry* reg) { ifaceReg_ = reg; }
+    // 账 #305 第48刀: 已加载 typelib 的接口名集合 (小写全名 + 末段)。Implements 命中即视为
+    // "已知外部接口" → 不再报 VB3044 (纯噪音消除)。刻意不进 ifaceReg_、不改 codegen: 严格逐槽
+    // 校验会把 VB6-safe sink (As Long / 具名对象) 判成 SemInterfaceSignatureMismatch error;
+    // legacy 收割走 clsSym->implementsNames, 与此无关。
+    void setTypelibIfaceNames(const std::set<std::string>* names) { typelibIfaces_ = names; }
     // 委托式实现 (tB, B10): stage 2.7 Pass D 的裁决表; 命中的 (类, 接口) 对整份契约
     // 由被委托对象满足, 逐槽 VB3012 不再报.
     void setViaRegistry(const ViaRegistry* reg) { viaReg_ = reg; }
@@ -370,6 +375,7 @@ private:
     // 泛型 (tB, G3): 调用点推断 (从模板登记表 AST 形参 + 延后点实参类型绑定)
     const GenRegistry* genReg_ = nullptr;
     const IfaceRegistry* ifaceReg_ = nullptr;  // Interface 契约 (tB, B02)
+    const std::set<std::string>* typelibIfaces_ = nullptr;  // 已知 typelib 接口名 (账#305 #48刀)
     const ViaRegistry* viaReg_ = nullptr;      // 委托式实现 `Implements I Via m_h` (tB, B10)
     const ClassChainRegistry* clsreg_ = nullptr;  // 类继承链 (tB, B07b)
     std::vector<GenInstRequest> genericRequests_;

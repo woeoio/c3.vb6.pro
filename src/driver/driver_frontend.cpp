@@ -548,6 +548,19 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             std::cerr << "  TL: " << tl->tlbPath << " cclasses=" << tl->coclasses.size() << " ifaces=" << tl->interfaces.size() << " mods=" << tl->modules.size() << std::endl;
         }
     }
+    // 账 #305 第448刀: 收集 typelib 接口名 (小写全名 + 末段)。供语义层 Implements 判"已知外部
+    // 接口" → 命中即不再报 VB3044 (纯噪音消减; legacy 收割走 clsSym->implementsNames, 与此无关)。
+    typelibIfaceNames_.clear();
+    for (auto& tl : typelibParser_->cachedResults()) {
+        for (auto& ifc : tl->interfaces) {
+            if (!ifc) continue;
+            std::string lo = ifc->name;
+            for (char& ch : lo) ch = (char)std::tolower((unsigned char)ch);
+            typelibIfaceNames_.insert(lo);
+            size_t dot = lo.rfind('.');
+            if (dot != std::string::npos) typelibIfaceNames_.insert(lo.substr(dot + 1));
+        }
+    }
     return true;  // TypeLib加载失败不阻断编译
 }
 

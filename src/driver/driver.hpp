@@ -20,6 +20,7 @@
 #include <vector>
 #include <memory>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include "common/encoding.hpp"
 #include "common/member_array_decl.hpp"   // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表
@@ -315,6 +316,10 @@ private:
     // Fix 160: ComLib= 组件表 {ProgID, CLSID, coclass名, 相对exe路径},
     // runTypeLibImport 收集, cgen 烘焙进产物入口点 (vb6_ComLibRegister).
     std::vector<std::array<std::string, 4>> comLibRefs_;
+
+    // 账 #305 第448刀: 已加载 typelib 的接口名集合 (小写全名 + 末段)。runTypeLibImport 收集,
+    // 语义层 Implements 命中则不再报 VB3044 (已知外部接口; 不改 codegen, legacy 路照旧)。
+    std::set<std::string> typelibIfaceNames_;
 
     // === ai/023 S03: 包导出边界 ===
     // S02 加载时 (driver_compile) 填充, S03 跨模块注入处 (driver_crossmod) 消费。
