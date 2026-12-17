@@ -169,6 +169,7 @@
         if (!module.implements.empty()) {
             emitInterfaceVtable(module);
             emitIfaceImplTables(module);  // tB Interface 契约 (B04): 新式接口另发一套表
+            emitTypelibSinkImplTables(module);  // 账 #305 第50刀 (blade-450 B2): typelib 纯 vtable sink 薄 vtable
         }
 
         // P6.5: 生成事件接收器表 (事件源类的回调函数指针表)

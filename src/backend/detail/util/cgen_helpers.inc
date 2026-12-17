@@ -396,6 +396,8 @@
     //   只喂发码, 与语义层 ifaces_/checkNewStyleInterface 分道 (见 interfaces_registry.hpp 注释)。
     void emitTypelibSinkContractTypedefs();           // .h: 工程级 typelib sink 接口的 vb6_ivtbl_/vb6_iv_iid_
     void emitTypelibSinkImplTables(Module& module);   // .c: 实现类侧 __iv_/vtable/QI/Invoke 桩
+    // 本类 (module) 按 Implements 书写序, 命中的 typelib 纯 vtable sink 接口 (typelibSinks_ ∩ implements)
+    std::vector<const TypelibSinkIface*> tvImplementedSinks(Module& module);
     // typelib sink 成员形参/返回的原生 C 型 (raw COM: VARIANT 形参按指针, 接口/对象按 void*)
     std::string tvParamCType(const TypelibSinkParam& p) const;
     std::string tvRetCType(const TypelibSinkMember& m) const;

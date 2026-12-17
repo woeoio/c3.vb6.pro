@@ -610,10 +610,123 @@ void CCodeGen::emitTypelibSinkContractTypedefs() {
     }
 }
 
+// 账 #305 第50刀 (blade-450 B2): typelib 纯 vtable sink 接口的类侧薄 vtable 实例。
+//   复用 __iv_<id> 字段 (emitIfaceClassFields/emitIfaceNewInit 已带), 对每个本类 Implements 的
+//   sink 接口发 `vb6_ivtbl_<id>_for_<cls> = {QI,AddRef,Release,<成员桩…>}`:
+//     - QueryInterface: IUnknown → 本类第一个 sink 的薄指针 (规范指针, B13d); 本接口/兄弟 sink
+//       的真 IID → &me->__iv_<对应>; 其它 → E_NOINTERFACE。
+//     - AddRef/Release: 从薄指针 offsetof 回推实例, 转调 vb6_cls_<C>_AddRef/Release (§B218 唯一主)。
+//     - 成员桩: B2 先返 S_OK 不崩 (WebView2 QI/AddRef/Release 全通、Invoke 调到即返回不炸);
+//       真正的 raw-ABI 参数编解码 + 转调 VB 实现成员留 B3。
+void CCodeGen::emitTypelibSinkImplTables(Module& module) {
+    const std::vector<const TypelibSinkIface*> sinks = tvImplementedSinks(module);
+    if (sinks.empty()) return;
+
+    const std::string clsId = cIdent(moduleName_);
+    const std::string clsStruct = "vb6_cls_" + clsId;
+    const std::string canonId = cIdent(sinks.front()->name);   // 规范 IUnknown = 第一个 sink
+
+    c_.emitBlank();
+    c_.emitLine("// === typelib-sink thin vtables: " + module.moduleName + " (账 #305 第50刀 B2) ===");
+
+    // AddRef 前向声明 (QI 里按任意顺序调到兄弟接口 AddRef)
+    for (const TypelibSinkIface* sk : sinks) {
+        c_.emitLine("static unsigned long __stdcall vb6_tvi_" + clsId + "_" + cIdent(sk->name) +
+                    "_AddRef(void* self);");
+    }
+
+    for (const TypelibSinkIface* sk : sinks) {
+        const std::string id = cIdent(sk->name);
+        const std::string ref = "vb6_ivref_" + id;
+        const std::string walk = "    " + clsStruct + "* me = (" + clsStruct + "*)((char*)self - offsetof(" +
+                                 clsStruct + ", __iv_" + id + "));";
+
+        // --- QueryInterface ---
+        c_.emitBlank();
+        c_.emitLine("static long __stdcall vb6_tvi_" + clsId + "_" + id + "_QueryInterface(void* self, const void* riid, void** ppv) {");
+        c_.indent();
+        c_.emitLine(walk);
+        c_.emitLine("if (!ppv) return 0x80070057L;");
+        c_.emitLine("*ppv = NULL;");
+        c_.emitLine("if (!riid) return 0x80070057L;");
+        c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_IUnknown)) {");
+        c_.indent();
+        c_.emitLine("void* canon = &me->__iv_" + canonId + ";");
+        c_.emitLine("*ppv = canon; vb6_tvi_" + clsId + "_" + canonId + "_AddRef(canon); return 0L;");
+        c_.dedent();
+        c_.emitLine("}");
+        c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_" + id + ")) {");
+        c_.indent();
+        c_.emitLine("*ppv = self; vb6_tvi_" + clsId + "_" + id + "_AddRef(self); return 0L;");
+        c_.dedent();
+        c_.emitLine("}");
+        for (const TypelibSinkIface* s2 : sinks) {
+            if (s2 == sk) continue;
+            const std::string sid = cIdent(s2->name);
+            c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_" + sid + ")) {");
+            c_.indent();
+            c_.emitLine("*ppv = &me->__iv_" + sid + "; vb6_tvi_" + clsId + "_" + sid + "_AddRef(*ppv); return 0L;");
+            c_.dedent();
+            c_.emitLine("}");
+        }
+        c_.emitLine("return 0x80004002L;  /* E_NOINTERFACE */");
+        c_.dedent();
+        c_.emitLine("}");
+
+        // --- AddRef / Release ---
+        c_.emitLine("static unsigned long __stdcall vb6_tvi_" + clsId + "_" + id + "_AddRef(void* self) {");
+        c_.indent(); c_.emitLine(walk); c_.emitLine("return " + clsStruct + "_AddRef(me);"); c_.dedent(); c_.emitLine("}");
+        c_.emitLine("static unsigned long __stdcall vb6_tvi_" + clsId + "_" + id + "_Release(void* self) {");
+        c_.indent(); c_.emitLine(walk); c_.emitLine("return " + clsStruct + "_Release(me);"); c_.dedent(); c_.emitLine("}");
+
+        // --- 成员桩 (B2: S_OK 占位; B3 补 raw-ABI 编解码 + 转调实现) ---
+        std::vector<std::string> slotFns;
+        for (const TypelibSinkMember& m : sk->members) {
+            const std::string fn = "vb6_tvt_" + clsId + "_" + id + "_" + cIdent(m.key);
+            slotFns.push_back(fn);
+            std::string ps;
+            for (const TypelibSinkParam& p : m.params) {
+                ps += ", " + tvParamCType(p) + " " + cIdent(p.name.empty() ? std::string("a") : p.name);
+            }
+            c_.emitBlank();
+            c_.emitLine("static long __stdcall " + fn + "(" + ref + "* self" + ps + ") {");
+            c_.indent();
+            c_.emitLine("(void)self;");
+            for (const TypelibSinkParam& p : m.params) c_.emitLine("(void)" + cIdent(p.name.empty() ? std::string("a") : p.name) + ";");
+            c_.emitLine("return 0L;  /* B2 占位: QI/AddRef/Release 已真; 成员 ABI 与转调实现留 B3 */");
+            c_.dedent();
+            c_.emitLine("}");
+        }
+
+        // --- vtable 实例 ---
+        c_.emitBlank();
+        c_.emitLine("static const vb6_ivtbl_" + id + " vb6_ivtbl_" + id + "_for_" + clsId + " = {");
+        c_.indent();
+        c_.emitLine("vb6_tvi_" + clsId + "_" + id + "_QueryInterface,");
+        c_.emitLine("vb6_tvi_" + clsId + "_" + id + "_AddRef,");
+        c_.emitLine("vb6_tvi_" + clsId + "_" + id + "_Release,");
+        for (size_t i = 0; i < slotFns.size(); i++)
+            c_.emitLine(slotFns[i] + (i + 1 < slotFns.size() ? "," : ""));
+        c_.dedent();
+        c_.emitLine("};");
+    }
+
+    // 实例 → 第一个 sink 的薄指针 (ObjPtr 改道用, B2b 接线)。NULL 实例 → NULL。
+    const std::string thinOf = "vb6_tv_thin_" + clsId;
+    h_.emitBlank();
+    h_.emitLine("void* " + thinOf + "(void* instance);  /* 账 #305 第50刀 B2: sink 实例 -> 规范薄指针 */");
+    c_.emitBlank();
+    c_.emitLine("void* " + thinOf + "(void* instance) {");
+    c_.indent();
+    c_.emitLine("if (!instance) return NULL;");
+    c_.emitLine("return &((" + clsStruct + "*)instance)->__iv_" + canonId + ";");
+    c_.dedent();
+    c_.emitLine("}");
+}
+
 // 头文件槽声明用的形参文本（接口侧签名可能是 const 节点）
 std::string CCodeGen::ivParamDeclsRef(const Decl* sig) {
-    if (!sig) return std::string();
-    return ivParamDecls(*const_cast<Decl*>(sig));
+    if (!sig) return std::string();    return ivParamDecls(*const_cast<Decl*>(sig));
 }
 
 // ============================================================
@@ -839,6 +952,12 @@ void CCodeGen::emitIfaceClassFields(Module& module) {
         h_.emitLine("    vb6_ivref_" + id + " __iv_" + id +
                     ";  /* tB Interface " + v->name + " (B04): iface ptr = &me->__iv_" + id + " */");
     }
+    // 账 #305 第50刀 (blade-450 B2): typelib 纯 vtable sink 接口同用 __iv_ 字段机制。
+    for (const TypelibSinkIface* sk : tvImplementedSinks(module)) {
+        const std::string id = cIdent(sk->name);
+        h_.emitLine("    vb6_ivref_" + id + " __iv_" + id +
+                    ";  /* typelib sink " + sk->name + " (blade-450): thin ptr = &me->__iv_" + id + " */");
+    }
 }
 
 void CCodeGen::emitIfaceNewInit(Module& module) {
@@ -847,11 +966,37 @@ void CCodeGen::emitIfaceNewInit(Module& module) {
     // 变的是那一枚槽从此**要**在覆写/置空/过程出口上放手 (那三条腿见 emitClassRefPair 与 §B218 五腿).
     c_.emitLine("me->__refcount = 1;  /* tB B05 / 账 #445 (甲): 交出的一枚引用归接住它的那一枚槽 */");
     const std::vector<const IfaceView*> ifaces = ivImplementedIfaces(module);
-    if (ifaces.empty()) return;
     for (const IfaceView* v : ifaces) {
         const std::string id = cIdent(v->name);
         c_.emitLine("me->__iv_" + id + ".vt = &vb6_ivtbl_" + id + "_for_" + clsId + ";");
     }
+    // 账 #305 第50刀 (blade-450 B2): typelib sink 接口的薄指针也在此初始化。
+    for (const TypelibSinkIface* sk : tvImplementedSinks(module)) {
+        const std::string id = cIdent(sk->name);
+        c_.emitLine("me->__iv_" + id + ".vt = &vb6_ivtbl_" + id + "_for_" + clsId + ";");
+    }
+    if (ifaces.empty() && typelibSinks_ == nullptr) return;
+}
+
+// 账 #305 第50刀 (blade-450 B2): 本类按 Implements 书写序命中的 typelib 纯 vtable sink 接口。
+std::vector<const TypelibSinkIface*> CCodeGen::tvImplementedSinks(Module& module) {
+    std::vector<const TypelibSinkIface*> out;
+    if (!typelibSinks_ || typelibSinks_->empty()) return out;
+    std::vector<std::string> seen;
+    for (const auto& impl : module.implements) {
+        if (!impl) continue;
+        const std::string key = ifaceLower(impl->interfaceName);
+        auto it = typelibSinks_->find(key);
+        if (it == typelibSinks_->end()) {
+            const std::string seg = ifaceLower(ivLastSegment(impl->interfaceName));
+            it = typelibSinks_->find(seg);
+        }
+        if (it == typelibSinks_->end()) continue;      // 不是 typelib sink (tB/普通类/未知) → 交回别的臂
+        if (std::find(seen.begin(), seen.end(), it->first) != seen.end()) continue;
+        seen.push_back(it->first);
+        out.push_back(&it->second);
+    }
+    return out;
 }
 
 // ============================================================
