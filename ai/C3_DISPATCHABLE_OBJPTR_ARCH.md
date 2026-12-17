@@ -97,7 +97,7 @@
 1. **S0 P0 实证 ✅ 已完成**（§2 → spike §8）：产出「走 `return obj` 裸支 / C3 `timer` 在 +0x0C 而 VB6 在 +0x1C / 回调被派发但野 call 被 SEH 吞」三事实，并据此回灌本稿。
 2. **S1 Currency 局部**（§4 选项 i）：单点验证「trampoline 收 i64→转 double」使数值正确（本机最小夹具，不依赖完整 shellcode）；可与 S2 并一个 blade。
 3. **S2 发码侧分流 + shadow 组合表**（§3.A）：`ObjPtr(接口类型)` 发 `vb6_ObjPtrDispatchable`；mint VB6 组合表（槽 7 trampoline 转调 `vb6_iimpl_*`）；shadow↔instance 身份回环表；**不动 `vb6_ObjPtr` / UC 桩 / 裸接口表**。emit-shape + RTL 单元门禁；跑全量 ObjPtr（**含接口类型**）基线比对。
-4. **S3 端到端本机验收**：CTimerDemo 本机 A/B 见 `CTimerA: 4000`；确认不入 CI。
+4. **S3 端到端本机验收 ✅ 已完成**（见 §13）：CTimerDemo 本机 A/B——VB6 参考 `CTimerA: 4047@4s`（OCR） vs C3 `CTimerA: 6015@6s / 3046@4s`（GetWindowText），速率同为 1000ms/秒、Currency 数值口径一致；确认不入 CI。
 5. 每阶段一个 blade（若确需改码），`blade-NNN` 走 github→GA 全绿→gitcode→ff-merge dev；本专项整体建议 ≤2–3 个 blade（S1 可并入 S2）。
 
 ## 9. 风险 / 回退 / 不做什么
@@ -138,4 +138,17 @@
   3. **x64 组合表 ABI**：trampoline 用 C 声明的 `__int64` 形参；x64 MS ABI 下 shellcode 侧参数（rcx/rdx/r8/r9 寄存器 + 影子空间）与 VB6 Win64 native 组合表**是否逐字节匹配**未在真机验证（CTimerDemo Win64 分支路径未 S0 钉死）。若 x64 需要跑通，另开子刀。
   4. **shadow 生命周期**：进程内不清理，与 `g_vb6VtblStubs` 同口径（长命 UI 场景足够）；短命实例 + 高频 ObjPtr 会累积小节点（每 (ivref) 2 指针大小）。可后续接 Release 侧回收，本刀不做。
   5. **`vb6_ComIsDispatchable` 视角**：shadow 句柄首字 = 组合表（含真 IUnknown 三槽 + IDispatch stub）——若把 shadow 直接喂 `vb6_ComIsDispatchable`/晚绑定路径，可能被判可分派并派发到 IDispatch stub（返 E_NOTIMPL/E_UNKNOWNNAME）而非崩，但结果不对；现有 subclassing 族都走 PtrToObj/Fix 215 还原，未直喂。若真出现，在还原口补 ShadowToIface 即可（同 thunk 修法的推广）。
-- **下一动作**：S3 端到端本机 A/B（点 A→`CTimerA: 4000`，不入 CI）+ 可选深查 §12 残留 1–5。
+- **下一动作**：~~S3 本机 A/B~~ **S3 已完成**（见 §13）。剩余可选：§12 残留 1–5 深查 / 按需推广到更多手写字节码 demo。
+
+## 13. S3 本机 A/B 收线（2026-12-17，仅本机验收，不入 CI）
+
+- **VB6 参考**（`Desktop\curl\CTimerDemo.exe`，28672B x86）：起进程→EnumChildWindows 4 枚 `ThunderRT6CommandButton`（Label 无窗口，spike §1 已记）→`PostMessage BM_CLICK`「Create CTimer A」→ 等 4000ms→`PrintWindow`→PNG→OCR：**`CTimerA: 4047`** / `CTimerB:`（未点 B）。
+- **C3 构建**（`.build\_s0_x86\CTimerDemo.exe`，752640B，blade-438 后 C3.exe）：同样点击流程→**`GetWindowTextW`** 读 `STATIC` 子窗（C3 把 Label 渲成真窗口，spike §1）→多次采样：@4s `CTimerA: 3046`、@6s `CTimerA: 6015` / `6032`；进程存活、无 AV 冒出、Label2 恒 `CTimerB:`。
+- **判读**：两侧 `CTimerA: <n>` 中 n 均为「距 StartTimer 的毫秒数」，速率 ≈ **1000ms/秒** 完全一致；单次读数差 ~1000ms 属 tick 相位 × 采样时刻（VB6 采样恰在 tick 4.047s、C3 采样恰在 tick 3.046s）。**功能上 C3 == VB6**，Currency 数值口径 `/10000.0 → double` 正确。
+- **不入 CI** 依据：VB6 侧只能 OCR（Label 无窗口 + 本机 Administrator 会话自动化 BitBlt 废帧，spike §1）；真点按钮的整套在 GA 桌面不稳（参 McListBox tabswitch 恒 SKIP 先例）。设计 §6 明确：CI 走 emit-shape + RTL 单元；运行时读数留本机。本刀 CI（GA `49960062951`）已由 `iface_view_authority` + `Emit manifest (shape oracle)` + asm/vbp/… 22 job 覆盖代码形与运行时回归。
+
+### 13.1 探针（`.build` 下，非交付）
+- `_s3_ab.ps1`：起两端 exe、`PostMessage BM_CLICK`、C3 侧 `GetWindowTextW`、VB6 侧 `PrintWindow`→PNG。
+- `_s3_vb6_4s.png`：VB6 4s 截图（OCR 输入）。
+- `_s0_probe.ps1`：早先 S0 live 观察用（C3 单侧 6s 采样）。
+- `_s0_x86\CTimerDemo.exe`：blade-438 后 x86 构建产物。
