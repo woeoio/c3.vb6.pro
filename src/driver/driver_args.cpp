@@ -113,6 +113,7 @@ std::pair<CompileOptions, int> Driver::parseArgs(int argc, char* argv[]) {
         }
         else if (arg == "--typelib" && i + 1 < argc) {
             opts.typelibRefs.push_back(argv[++i]);  // P6.3: 显式TypeLib引用
+            opts.explicitTypelibRefs.push_back(argv[i]);  // 账 #305 第50刀 点1: 标记为 CLI 显式源
         }
         else if (arg == "--no-auto-typelib") {
             opts.autoTypelib = false;  // P6.3: 禁用自动TypeLib加载

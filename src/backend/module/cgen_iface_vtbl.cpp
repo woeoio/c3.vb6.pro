@@ -753,7 +753,14 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                 std::string callArgs = "me";
                 for (const TypelibSinkParam& p : m.params) {
                     const std::string a = cIdent(p.name.empty() ? std::string("a") : p.name);
-                    if (p.type == Vb6Type::Object || !p.typeName.empty()) {
+                    // 点2: 只对"确实存在于 typelibSinks_ 或 ivreg_ 的接口类型名"发 vb6_ComIface_<name>*
+                    //   具名 cast; 其他 (struct/UDT/enum 等 typeName) 一律 (void*) 通用 cast,
+                    //   不再引用可能未声明的类型 (IObjectSafety.GetInterfaceSafetyOptions 的
+                    //   riid 形参 typeName=OLECLSID 是 struct → 前版误发 vb6_ComIface_OLECLSID* → C2065)。
+                    const std::string tlKnown = tvSinkNameOfType(p.typeName);
+                    const bool knownIface = !tlKnown.empty()
+                                            || (ivreg_ && ivLookupIface(p.typeName) != nullptr);
+                    if ((p.type == Vb6Type::Object || !p.typeName.empty()) && knownIface) {
                         callArgs += ", (vb6_ComIface_" + cIdent(p.typeName) + "*)" + a;
                     } else {
                         callArgs += ", " + a;

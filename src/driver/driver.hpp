@@ -72,6 +72,10 @@ struct CompileOptions {
 
     // COM TypeLib引用 (P6.3, 前期绑定)
     std::vector<std::string> typelibRefs;    // TypeLib路径或ProgID列表
+    // 账 #305 第50刀 (blade-450 重设计点1): 仅命令行 `--typelib` 显式给的引用 (typelibRefs 的
+    //   子集)。typelibSinks_ 只收这些源里的纯接口 —— 不吃 vbp Reference=/注册 typelib (否则
+    //   IObjectSafety 这类注册纯接口被误收 → 给存量工程新发薄 vtable → 回归, 见 revert 78975eb8)。
+    std::vector<std::string> explicitTypelibRefs;
     bool autoTypelib = true;                 // 自动从源码中提取COM类型并加载TypeLib
 
     // C30-11 第十一刀（只读诊断）: 把已加载类型库的 coclass/默认接口成员逐条打印出来后退出。

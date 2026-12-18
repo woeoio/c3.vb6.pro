@@ -360,6 +360,24 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             ref.find('/') == std::string::npos) return 1;   // ProgID
         return 0;                                            // 文件路径
     };
+    // 账 #305 第50刀 (重设计点1): 先单独装载命令行 `--typelib` 显式源并给新缓存项打
+    //   fromExplicitTypelib=true。typelibSinks_ 只吃这些 —— 注册 typelib / vbp Reference 里
+    //   的纯接口 (如 OLE IObjectSafety) 不进表, 避免给本就靠 legacy 跑通的存量工程误发薄 vtable。
+    {
+        size_t _expBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.explicitTypelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading explicit --typelib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        for (size_t i = _expBefore; i < _cache.size(); ++i)
+            if (_cache[i]) _cache[i]->fromExplicitTypelib = true;
+    }
     for (int pass = 0; pass < 3; ++pass) {
         for (const auto& ref : options.typelibRefs) {
             if (refKind(ref) != pass) continue;
@@ -581,6 +599,7 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         }
     }
     for (auto& tl : typelibParser_->cachedResults()) {
+        if (!tl->fromExplicitTypelib) continue;   // 点1: 只吃 --typelib 显式源 (不吃注册 typelib)
         for (auto& ifc : tl->interfaces) {
             if (!ifc) continue;
             if (ifc->isDispatch || ifc->isDual) continue;   // 只发纯接口; disp/dual 交 IDispatch 路
