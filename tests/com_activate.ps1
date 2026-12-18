@@ -185,3 +185,88 @@ function Test-ComActivateClient {
         else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
     }
 }
+
+# ============================================================
+# 账 #305 第51刀 (blade-451): typelib 纯 vtable sink 的 headless 假 server 验证。
+#
+# 账 #305 第50刀把 typelib 纯 vtable 接口 (Implements IVBWebView2*) 做成能被外部
+# server 按真 IID QI 命中的薄 vtable, 并发出 B3d 转调 (raw COM Invoke -> VB 成员)。
+# 之前只能靠真 WebView2Loader 观察, 但那条路卡在 loader 自己的 Evergreen 运行时发现
+# (C3 进程里查错 EdgeUpdate 客户端 GUID → 80070002), 属 SDK/运行时侧, 与桥无关, 端到端
+# 观察被挡。本用例用**自己写的原生假 server**绕开 WebView2Loader: 拿桥交出的规范薄指针
+# → QI 真 IID {4E8A3389-...} → 调 Invoke 槽 → 断言 VB _Invoke 真的跑了 (m_nInvoke=1,
+# 比 [C3_INVOKE] trace 更硬) + refcount 平衡。环境无关、可进 CI。
+#
+#   靶子: tests\b451_tv_sink\ (B451Tv.vbp, cSink.cls, mod451.bas, VBWebView2Impl.tlb)
+#   宿主: tests\tools\b451host.c (+ .def, 导出 undecorated FakeSrv=_FakeSrv@4)
+#   接线: mod451.bas 里 Declare Sub FakeSrv(... (x As IVB...Handler)) 触发账#305第50刀
+#         路1 的 类实例→sink 薄指针转换 (与 WebView2 把 oHandler 交出去完全同源)。
+# ============================================================
+function Test-B451TypelibSinkServer {
+    param([string]$Name = "b451_tv_sink_headless", [string]$Arch = "x86")
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [TVSINK] $Name ... "
+
+    $fx      = Join-Path $Tests "b451_tv_sink"
+    $tlb     = Join-Path $fx "VBWebView2Impl.tlb"
+    $vbp     = Join-Path $fx "B451Tv.vbp"
+    $hostSrc = Join-Path $Tests "tools\b451host.c"
+    $hostDef = Join-Path $Tests "tools\b451host.def"
+    $hostDll = Join-Path $OutDir "b451host.dll"
+
+    # 1) 原生假 server 编成 x86 DLL, 落在 $OutDir (与被测 exe 同目录, 供 di 加载)
+    $cl = Join-Path $msvc.BinX86 "cl.exe"
+    $prevLoc = (Get-Location).Path; Set-Location $OutDir
+    $savedInc = $env:INCLUDE; $savedLib = $env:LIB
+    $env:INCLUDE = $msvc.Include; $env:LIB = $msvc.LibX86
+    & $cl /nologo /W3 /O1 /utf-8 $hostSrc /Fe:$hostDll /link /DEF:$hostDef *> $null
+    $env:INCLUDE = $savedInc; $env:LIB = $savedLib
+    Set-Location $prevLoc
+    if (-not (Test-Path $hostDll)) {
+        $script:fail++; Write-Host "FAIL (no host dll)" -ForegroundColor Red; return
+    }
+
+    # 2) 编靶子 exe (x86 + --typelib, 显式 typelib 才会建 typelibSinks_)
+    $bld = & $C3 $vbp --arch $Arch --typelib $tlb --output-dir $OutDir 2>&1
+    $exe = Join-Path $OutDir "B451Tv.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {
+        $script:fail++; Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { ($bld | Out-String) | Write-Host }
+        return
+    }
+
+    # 3) 带 C3_QI_TRACE 跑, 收 stdout + stderr
+    $oF = Join-Path $OutDir "b451.out"; $eF = Join-Path $OutDir "b451.err"
+    Remove-Item $oF, $eF -EA SilentlyContinue
+    $env:C3_QI_TRACE = "1"
+    try {
+        $p = Start-Process -FilePath $exe -WorkingDirectory $OutDir -PassThru `
+                -RedirectStandardOutput $oF -RedirectStandardError $eF
+        $p.WaitForExit(30000) | Out-Null
+        if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
+    } finally {
+        Remove-Item Env:\C3_QI_TRACE -EA SilentlyContinue
+    }
+    $text = (((Get-Content $oF -EA SilentlyContinue) + (Get-Content $eF -EA SilentlyContinue)) -join "`n")
+    $flat = $text -replace '\s+', ' '
+
+    $needles = @(
+        "THIN=OK",
+        "QI_HR=0x00000000",
+        "same=yes",
+        "delta=1",
+        "INVOKED=1",
+        "[C3_INVOKE] IVBWebView2CreateEnvironmentCompletedHandler -> vb6_cSink_IVBWebView2CreateEnvironmentCompletedHandler_Invoke")
+    $detail = @()
+    foreach ($n in $needles) { if (-not $flat.Contains($n)) { $detail += "missing: $n" } }
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (real-IID QI + Invoke trans-call into VB + refcount balanced)" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        if ($Verbose) { foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray } }
+        else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
+    }
+}

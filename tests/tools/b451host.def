@@ -1,0 +1,3 @@
+LIBRARY b451host
+EXPORTS
+    FakeSrv = _FakeSrv@4

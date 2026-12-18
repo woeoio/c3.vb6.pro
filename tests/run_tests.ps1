@@ -18654,6 +18654,10 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-ComActivate "cc_dll_external_activate_x86" "$Tests\cc_dll\CoDll.vbp" "CoDll" `
         "{11112222-3333-4444-5555-666677778888}" "CoDll.CImpl" `
         "{F5CEF988-3217-6173-94B7-BB99C4B8CB81}" $comActNeedles "x86"
+    # 账 #305 第51刀 (blade-451): typelib 纯 vtable sink 的 headless 假 server —— 自写原生
+    # server 按真 IID QI 命桥的薄指针 + 调 Invoke 槽转调进 VB (INVOKED=1) + refcount 平衡,
+    # 绕开 WebView2Loader 的 Evergreen 运行时发现坑 (80070002), 环境无关可进 CI。
+    Test-B451TypelibSinkServer "b451_tv_sink_headless" "x86"
     # 真正的外部客户是个**别的进程**：C3 编译的 `tests\cc_dll_client` 不引用 DLL，
     # CreateObject + 按名调用全走注册表 → IDispatch 晚绑定（test_p613_typelib 那一族的做法）。
     Test-ComActivateClient "cc_dll_late_client" "$Tests\cc_dll\CoDll.vbp" "CoDll" `
