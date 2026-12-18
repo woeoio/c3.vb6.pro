@@ -581,8 +581,11 @@
                 && tvSinkClasses_->count(Symbol::toLower(tvCls))) {
                 const std::string tTv = "vb6_argtmp_tv_" + cIdent(tvCls) + "_"
                                         + std::to_string(tempCounter_++);
-                c_.addPending("void* " + tTv + " = vb6_tv_thin_" + cIdent(tvCls)
-                              + "((void*)(" + argVal + "));  /* 账 #305 第50刀 路1: 类实例→sink 薄 IUnknown */");
+                // blade-457 遗留1: 按**形参目标 sink 接口**(tvSnk)取该实例内对应 `__iv_<tvSnk>` 字段,
+                //   不再统一交 canon(=first sink)。否则 oOptions/oHandler 都塌成同一 canon, WebView2
+                //   直接按 handler vtable slot3 调 Invoke 会落到 options 成员 → completion 丢失。
+                c_.addPending("void* " + tTv + " = vb6_tv_thin_" + cIdent(tvCls) + "_"
+                              + cIdent(tvSnk) + "((void*)(" + argVal + "));  /* blade-457: 类实例→指定 sink 薄指针 */");
                 argVal = "&" + tTv;
                 isByRef = false;   // 已自带 &
             }

@@ -835,6 +835,21 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
     c_.emitLine("return &((" + clsStruct + "*)instance)->__iv_" + canonId + ";");
     c_.dedent();
     c_.emitLine("}");
+
+    // 账 #305 第50刀 (blade-457 遗留1): per-interface 薄指针 —— 类实例 → **指定** sink 接口的 `__iv_<id>`
+    //   字段 (不是规范 canon)。ByRef 类实例→某 sink 接口形参的转换必须按**形参那个接口**取字段,
+    //   否则 options/handler 都塌成 canon(=options), WebView2 直接按 vtable slot 调 handler Invoke 会落错槽。
+    for (const TypelibSinkIface* sk : sinks) {
+        const std::string id = cIdent(sk->name);
+        const std::string pf = "vb6_tv_thin_" + clsId + "_" + id;
+        h_.emitLine("void* " + pf + "(void* instance);  /* blade-457: 实例 -> " + sk->name + " 薄指针 */");
+        c_.emitLine("void* " + pf + "(void* instance) {");
+        c_.indent();
+        c_.emitLine("if (!instance) return NULL;");
+        c_.emitLine("return &((" + clsStruct + "*)instance)->__iv_" + id + ";");
+        c_.dedent();
+        c_.emitLine("}");
+    }
 }
 
 // 方案2 路1 (blade-450 B2b): 类型名是否为 typelibSinks_ 中的 sink 接口 (全名或末段)。

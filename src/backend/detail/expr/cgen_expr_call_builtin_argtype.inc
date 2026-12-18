@@ -309,6 +309,36 @@
                 replaceInArgList108c(args[0], newVal);
                 args[0] = newVal;
                 argsFixed108c = true;
+            } else if (tvSinkClasses_ && !tvSinkClasses_->empty()) {
+                // 账 #305 第50刀 (blade-457): `ObjPtr(<实现了 typelib 纯 vtable sink 的类实例>)`。
+                //   类类型变量 → 前两支都不命中 (既非 ivref 视图, 也不在 knownIfaceVars_), 旧版直落
+                //   `vb6_ObjPtr(裸 vb6_cls_*)` → 交的是对象基址 (+0=__comObj, New 后 NULL) → 外部 COM 方
+                //   (WebView2) 拿它当接口指针 QI → [*obj]=0 → 空指针 AV / handler Invoke 落错槽。
+                //   native VB6 的 ObjPtr 走 EVENT_SINK 交真 COM 对象。这里对 sink 类改道 `vb6_tv_thin_<cls>`
+                //   (emitTypelibSinkImplTables 已发: 实例 → &me->__iv_<canon>, 其 QI 应答本类全部 sink 真 IID)。
+                //   门控死在 tvSinkClasses_ (仅"实现≥1 typelib 纯 sink 的类") ⇒ 普通类/控件 ObjPtr 逐字节不变。
+                const std::string tvCls457 = inferClassTypeOfExpr(*node.positional[0]);
+                // blade-457: 仅当操作数是**真正的类实例** (其声明类型是工程 Class 符号) 才改道 canon 薄指针。
+                //   接口类型变量/形参 (As IVBWebView2...) 的 ObjPtr 不该再 canonicalize —— 它已是该接口的薄
+                //   ivref (由 class→interface 实参转换按目标接口填好), 直落 vb6_ObjPtr((*var)) 交回该接口指针。
+                //   否则 knownClassVars_ 按名漏答 (同名类形/局部) 会把接口形参误判成类 → 塌回 canon。
+                bool operandIsClassInst457 = false;
+                if (!tvCls457.empty()) {
+                    const IdentifierExpr& idn457 = static_cast<const IdentifierExpr&>(*node.positional[0]);
+                    const Symbol* sym457 = symTab_.lookup(idn457.name);
+                    if (sym457 && !sym457->variableTypeName.empty()
+                        && (sym457->kind == SymbolKind::Variable || sym457->kind == SymbolKind::Parameter)) {
+                        const Symbol* clsSym457 = symTab_.lookup(sym457->variableTypeName);
+                        operandIsClassInst457 = (clsSym457 && clsSym457->kind == SymbolKind::Class);
+                    }
+                }
+                if (!tvCls457.empty() && operandIsClassInst457
+                    && tvSinkClasses_->count(Symbol::toLower(tvCls457))) {
+                    std::string newVal = "vb6_tv_thin_" + cIdent(tvCls457) + "((void*)(" + args[0] + "))";
+                    replaceInArgList108c(args[0], newVal);
+                    args[0] = newVal;
+                    argsFixed108c = true;
+                }
             }
         }
         // §11.266 (第二百八十四刀): `String$(n, charCode)` 的 charCode 位要的是**字符**。
