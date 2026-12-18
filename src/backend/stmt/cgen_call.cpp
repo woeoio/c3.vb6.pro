@@ -757,8 +757,28 @@ void CCodeGen::visit(CallStmt& node) {
             // 无括号的COM方法调用: obj.Method → vb6_ComCall(obj, L"Method", NULL, 0)
             // 账 042 (RS3): 接收者是 Variant 槽 (`rs.MoveNext` 的 `(*rs)`) 时先取对象指针,
             // 否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172。口径同 variantReceiverToObject。
-            callExpr = "vb6_ComCall(" + variantReceiverToObject(comObjExpr_) + ", L\""
-                     + comMemberName_ + "\", NULL, 0)";
+            // blade-458: WebView2 raw 接口的零参无括号语句 (m_oController.Notify...) 必须
+            // 走 SDK vtable, 不能对非 IDispatch 的裸接口指针发 vb6_ComCall。
+            {
+                bool rawStmtHandled = false;
+                if (earlyBoundSym_ && isWebView2RawSymbol(earlyBoundSym_)) {
+                    ComSigView svRawStmt = comSigViewOf(earlyBoundSym_, comMemberName_);
+                    std::string rawCallStmt;
+                    if (svRawStmt.found && svRawStmt.sig
+                        && emitWebView2RawCallExpr(earlyBoundSym_, comObjExpr_, comMemberName_,
+                                                   svRawStmt.sig, {}, rawCallStmt)) {
+                        callExpr = rawCallStmt;
+                        isEarlyBoundCom_ = false;
+                        earlyBoundSym_ = nullptr;
+                        isComMarker_ = false;
+                        rawStmtHandled = true;
+                    }
+                }
+                if (!rawStmtHandled) {
+                    callExpr = "vb6_ComCall(" + variantReceiverToObject(comObjExpr_) + ", L\""
+                             + comMemberName_ + "\", NULL, 0)";
+                }
+            }
             comObjExpr_.clear();
             comMemberName_.clear();
         } else if (callExpr == "0") {

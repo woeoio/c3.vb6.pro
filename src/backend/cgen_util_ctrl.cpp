@@ -5076,6 +5076,16 @@ std::string CCodeGen::wrapVariantValue(ASTNode* valueNode, const std::string& cE
     if (valueNode->kind == ASTNodeKind::IdentifierExpr) {
         auto& idB163 = static_cast<IdentifierExpr&>(*valueNode);
         std::string lowerB163 = Symbol::toLower(idB163.name);
+        /* ParamArray 形参在 C 侧是 Windows SAFEARRAY*（OLEAUT32 VT_VARIANT 数组），
+           不是 C3 自有 vb6_SafeArray1D 描述符；必须走专用的 ParamArray→Variant 转换，
+           否则 vb6_VariantArrayTyped 会把真 SAFEARRAY 误当 C3 描述符，产生空数组。 */
+        if (currentProc_) {
+            for (const auto& pPA : currentProc_->P().params) {
+                if (pPA.isParamArray && Symbol::toLower(pPA.name) == lowerB163) {
+                    return "vb6_VariantFromParamArray(" + cExpr + ")";
+                }
+            }
+        }
         if (isArrayCarrierArgName(lowerB163, cExpr)) {
             auto itB163 = arrayDimCounts_.find(lowerB163);
             if (itB163 != arrayDimCounts_.end() && itB163->second <= 1) {

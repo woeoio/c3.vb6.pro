@@ -687,6 +687,75 @@ void* vb6_VariantToObjectValChecked(vb6_VARIANT v);
 vb6_VARIANT vb6_VariantSetCopyChecked(vb6_VARIANT v);
 int32_t vb6_VariantIsNothingChecked(vb6_VARIANT* v);
 
+// blade-458: raw COM vtable argument conversion (WebView2 client interfaces).
+// Codegen often emits a Variant-wrapped expression where the raw ABI wants a
+// plain scalar/pointer (e.g. `x = -bValue`). _Generic picks the conversion at
+// compile time without evaluating the operand twice.
+static inline int32_t vb6_RawArgI32_V(vb6_VARIANT v) { return vb6_VariantToLong(v); }
+static inline int32_t vb6_RawArgI32_D(double v) { return (int32_t)v; }
+static inline int32_t vb6_RawArgI32_I(long long v) { return (int32_t)(int64_t)v; }
+#define vb6_RawArgI32(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgI32_V, \
+    double: vb6_RawArgI32_D, \
+    float: vb6_RawArgI32_D, \
+    default: vb6_RawArgI32_I)(x)
+
+static inline double vb6_RawArgDbl_V(vb6_VARIANT v) { return vb6_VariantToDouble(v); }
+static inline double vb6_RawArgDbl_D(double v) { return v; }
+static inline double vb6_RawArgDbl_I(long long v) { return (double)v; }
+#define vb6_RawArgDbl(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgDbl_V, \
+    double: vb6_RawArgDbl_D, \
+    float: vb6_RawArgDbl_D, \
+    default: vb6_RawArgDbl_I)(x)
+
+static inline int64_t vb6_RawArgI64_V(vb6_VARIANT v) {
+    if (v.vt == vb6_vtCurrency) return (int64_t)v.cyVal;
+    return (int64_t)vb6_VariantToLongPtr(v);
+}
+static inline int64_t vb6_RawArgI64_D(double v) { return (int64_t)v; }
+static inline int64_t vb6_RawArgI64_I(long long v) { return (int64_t)v; }
+#define vb6_RawArgI64(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgI64_V, \
+    double: vb6_RawArgI64_D, \
+    float: vb6_RawArgI64_D, \
+    default: vb6_RawArgI64_I)(x)
+
+static inline int64_t vb6_RawArgCur_V(vb6_VARIANT v) {
+    if (v.vt == vb6_vtCurrency) return (int64_t)v.cyVal;
+    return vb6_CurrencyScale(vb6_VariantToDouble(v));
+}
+static inline int64_t vb6_RawArgCur_D(double v) { return vb6_CurrencyScale(v); }
+static inline int64_t vb6_RawArgCur_I(long long v) { return vb6_CurrencyScale((double)(int64_t)v); }
+#define vb6_RawArgCur(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgCur_V, \
+    double: vb6_RawArgCur_D, \
+    float: vb6_RawArgCur_D, \
+    default: vb6_RawArgCur_I)(x)
+
+static inline void* vb6_RawArgStr_V(vb6_VARIANT v) { return (void*)vb6_VariantToString(v); }
+static inline void* vb6_RawArgStr_P(wchar_t* p) { return (void*)p; }
+static inline void* vb6_RawArgStr_CP(const wchar_t* p) { return (void*)p; }
+#define vb6_RawArgStr(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgStr_V, \
+    wchar_t*: vb6_RawArgStr_P, \
+    const wchar_t*: vb6_RawArgStr_CP, \
+    default: vb6_RawArgStr_P)(x)
+
+static inline void* vb6_RawArgObj_V(vb6_VARIANT v) { return vb6_VariantToObjectVal(v); }
+static inline void* vb6_RawArgObj_P(void* p) { return p; }
+#define vb6_RawArgObj(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgObj_V, \
+    default: vb6_RawArgObj_P)(x)
+
+static inline void* vb6_RawArgHandle_V(vb6_VARIANT v) { return (void*)vb6_VariantToLongPtr(v); }
+static inline void* vb6_RawArgHandle_P(void* p) { return p; }
+static inline void* vb6_RawArgHandle_I(long long v) { return (void*)(intptr_t)v; }
+#define vb6_RawArgHandle(x) _Generic((x), \
+    vb6_VARIANT: vb6_RawArgHandle_V, \
+    void*: vb6_RawArgHandle_P, \
+    default: vb6_RawArgHandle_I)(x)
+
 // P8.4: Variant清理(释放内含BSTR等资源)
 void vb6_VariantClear(vb6_VARIANT* v);
 // §11.275 (第二百九十三刀): `Set <Variant> = Nothing` —— 真机 P323 读数：真槽 / 数组元素 /

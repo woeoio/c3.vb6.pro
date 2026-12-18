@@ -193,6 +193,8 @@ add_library(vb6c3-cgen STATIC
     src/backend/cgen_util_scan.cpp
     src/backend/cgen_util_com.cpp
     src/backend/cgen_util_comwrite.cpp
+    src/backend/cgen_util_webview2.cpp
+    src/backend/webview2_client_abi.cpp
     src/backend/cgen_util_classcall.cpp
     src/backend/cgen_util_classtype.cpp
     src/backend/cgen_util_ctrl.cpp

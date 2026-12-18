@@ -616,6 +616,25 @@ std::string CCodeGen::resolveComValue(const std::string& unpackType) {
 
     // P24-07: 早期绑定推断 — 利用TypeLib签名的returnType决策
     if (isEarlyBoundCom_ && earlyBoundSym_) {
+        const Symbol* rawComSym = earlyBoundSym_;
+        if (isWebView2RawSymbol(rawComSym)) {
+            ComSigView svRaw = comSigViewOf(rawComSym, memberName);
+            std::string rawGet;
+            bool rawNoArg = svRaw.isGet;
+            if (!rawNoArg && svRaw.found && svRaw.sig) {
+                rawNoArg = true;
+                for (const auto& pR : svRaw.sig->params) {
+                    if (!pR.isRetVal) { rawNoArg = false; break; }
+                }
+            }
+            if (rawNoArg && emitWebView2RawGetterExpr(rawComSym, objExpr, memberName, svRaw.sig, rawGet)) {
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                isComMarker_ = false;
+                lastExpr_ = rawGet;
+                return lastExpr_;
+            }
+        }
         isEarlyBoundCom_ = false;
         const Symbol* comSym = earlyBoundSym_;
         earlyBoundSym_ = nullptr;
@@ -1997,6 +2016,24 @@ std::string CCodeGen::resolveComMarkerForPack(const std::string& packFnHint) {
 
     // 前期绑定: 利用签名确定返回类型
     if (isEarlyBoundCom_ && earlyBoundSym_) {
+        const Symbol* rawComSym = earlyBoundSym_;
+        if (isWebView2RawSymbol(rawComSym)) {
+            ComSigView svRaw = comSigViewOf(rawComSym, memName);
+            std::string rawGet;
+            bool rawNoArg = svRaw.isGet;
+            if (!rawNoArg && svRaw.found && svRaw.sig) {
+                rawNoArg = true;
+                for (const auto& pR : svRaw.sig->params) {
+                    if (!pR.isRetVal) { rawNoArg = false; break; }
+                }
+            }
+            if (rawNoArg && emitWebView2RawGetterExpr(rawComSym, objExpr, memName, svRaw.sig, rawGet)) {
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                isComMarker_ = false;
+                return rawGet;
+            }
+        }
         isEarlyBoundCom_ = false;
         const Symbol* comSym = earlyBoundSym_;
         earlyBoundSym_ = nullptr;

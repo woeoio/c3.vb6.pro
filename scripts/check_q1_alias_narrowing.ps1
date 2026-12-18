@@ -16,9 +16,10 @@
 #   Q1 kQ1AliasTab 初始化块必须存在 (哨兵不空转)。
 #   Q2 块内**不得**再给 options 挂别名: 既无 "ivbwebview2environmentoptions" 键, 也无
 #      {0EA2394C} / {C48D539F} —— 重新引入 = 回到 80070002。
-#   Q3 块内**必须**保留 env 完成回调 handler 的别名 {B96D755E} + 其键
-#      (blade-451 headless 已证 handler 薄指针靠这条别名被 WebView2 按真 IID QI 命中;
-#       删了会回归 handler 那条线) —— 防「为了修 options 顺手把 handler 也削了」。
+#   Q3 块内**必须**保留 env 完成回调 handler 的别名 {4E8A3389} + 其键
+#      (handler 的 TLB IID / MS ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler;
+#       blade-451/458 实证 handler 薄指针靠这条别名被 WebView2 按真 IID QI 命中;
+#       旧值 {B96D755E} 是 ICoreWebView2Environment 的 IID, 不是 handler, 不得回归)
 #
 # 用法: powershell -File scripts/check_q1_alias_narrowing.ps1 [-Root <检出根>]   (PASS => exit 0)
 
@@ -56,7 +57,8 @@ foreach ($bad in @('0EA2394C', 'C48D539F')) {
 }
 
 # ---- Q3: handler 别名必须保留 (env 完成回调靠它) ----
-if ($block -imatch 'B96D755E') { $q3okH = $true } else { $q3okH = $false; $fails += 'Q3: kQ1AliasTab 丢了 handler 别名 {B96D755E} (env 完成回调 QI 会回归)' }
+if ($block -imatch '4E8A3389') { $q3okH = $true } else { $q3okH = $false; $fails += 'Q3: kQ1AliasTab 丢了 handler 别名 {4E8A3389} (env 完成回调 QI 会回归)' }
+if ($block -imatch 'B96D755E') { $fails += 'Q3: kQ1AliasTab 仍出现 env IID {B96D755E} (不是 handler IID, 会错答 QI)' }
 if ($block -match 'ivbwebview2createenvironmentcompletedhandler') { $q3okK = $true } else { $q3okK = $false; $fails += 'Q3: kQ1AliasTab 丢了 handler 键 (create environment completed handler)' }
 
 if ($fails.Count -gt 0) {
@@ -66,5 +68,5 @@ if ($fails.Count -gt 0) {
 }
 
 $keys = ([regex]::Matches($block, '"([a-z0-9]+)"\s*,')).Count
-Write-Host ('OK check_q1_alias_narrowing: Q1 块在; Q2 options 无 raw 别名 (无 ivbwebview2environmentoptions / 0EA2394C / C48D539F); Q3 handler {B96D755E}+键保留; 表内键数~' + $keys)
+Write-Host ('OK check_q1_alias_narrowing: Q1 块在; Q2 options 无 raw 别名 (无 ivbwebview2environmentoptions / 0EA2394C / C48D539F); Q3 handler {4E8A3389}+键保留; 表内键数~' + $keys)
 exit 0

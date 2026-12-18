@@ -376,6 +376,15 @@ HRESULT vb6_ComFailExcep(EXCEPINFO* pexcep, int32_t errNum,
     }
     return DISP_E_EXCEPTION;
 }
+int32_t vb6_RawComCheckHr(int32_t hr, const wchar_t* context) {
+    if (FAILED((HRESULT)hr)) {
+        EXCEPINFO ex;
+        ZeroMemory(&ex, sizeof(ex));
+        vb6_ComCheckError((HRESULT)hr, &ex, context);
+    }
+    return hr;
+}
+
 // C-style vtable helpers for IUnknown (avoid C++ IUnknown method call issues)
 // ============================================================
 HRESULT vb6_UnknownQI(void* obj, REFIID riid, void** ppv) {

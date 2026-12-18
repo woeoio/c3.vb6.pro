@@ -11,6 +11,35 @@
         emitExpr(*node.object);
         inMemberObjectEmit_ = savedInObjEmit;
     }
+    // blade-458: raw WebView2 getter returned another raw interface (e.g.
+    // oResponse.Headers -> ICoreWebView2HttpResponseHeaders). Keep the next
+    // member read on the raw vtable instead of struct/IDispatch fallback.
+    auto emitRawChainRead = [&](const std::string& baseExpr) -> bool {
+        if (!lastRawResultIface_ || lastRawResultExpr_ != baseExpr) return false;
+        const Symbol* chainRawIface = lastRawResultIface_;
+        lastRawResultIface_ = nullptr;
+        lastRawResultExpr_.clear();
+        ComSigView svChain = comSigViewOf(chainRawIface, node.memberName);
+        std::string rawChainExpr;
+        bool chainZeroArg = svChain.isGet;
+        if (!chainZeroArg && svChain.found && svChain.sig) {
+            chainZeroArg = true;
+            for (const auto& p : svChain.sig->params) {
+                if (!p.isRetVal) { chainZeroArg = false; break; }
+            }
+        }
+        if (chainZeroArg
+            && emitWebView2RawGetterExpr(chainRawIface, baseExpr, node.memberName,
+                                         svChain.sig, rawChainExpr)) {
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            isComMarker_ = false;
+            lastExpr_ = rawChainExpr;
+            return true;
+        }
+        return false;
+    };
+    if (emitRawChainRead(lastExpr_)) return;
 
     // 链式COM调用检测: 如果object求值产生COM标记, 先resolve为对象值
     // (fso.GetFolder("x") → vb6_ComCallObject → 返回IDispatch*)
@@ -55,6 +84,7 @@
         // 检查resolveComValue后的结果是否是对象表达式 (ComCallObject/ComGetObjectProp)
         // 如果是, 说明这是一个链式COM对象访问, 设置新的COM标记
         std::string objExpr = lastExpr_;
+        if (emitRawChainRead(objExpr)) return;
         if (objReady298) {
             // 账 §11.298: `currentLV.ListItems.Count` 的第一层 `currentLV` 交回的正是
             // `vb6_ucFilterList_currentLV((void*)me)`（零参属性读，名字里没有

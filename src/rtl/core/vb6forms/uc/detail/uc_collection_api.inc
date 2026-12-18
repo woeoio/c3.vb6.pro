@@ -119,6 +119,17 @@ static void vb6_coll_push(void* coll, const vb6_VARIANT* v, const wchar_t* key) 
 // 且不影响 vb6_Host_FromWinVariant 自身"ByRef 不收"的既有口径。
 static void vb6_coll_fromWin(const void* winVar, vb6_VARIANT* out) {
     const VARIANT* wv = (const VARIANT*)winVar;
+    if (wv && (wv->vt & VT_ARRAY)) {
+        /* Collection.Add 可以存入整枚数组（如事件队列的 Variant 参数数组）。
+           vb6_Host_FromWinVariant 刻意把数组折成 Empty；集合这里需要真保留数组，
+           走服务端入站同一枚数组槽转换，并把新描述符标成 OWNED 交给 Clear 释放。 */
+        extern void vb6_VariantBorrowIntoSlot(const VARIANT* src, void* slot);
+        memset(out, 0, sizeof(*out));
+        vb6_VariantBorrowIntoSlot(wv, out);
+        if ((out->vt & vb6_vtArray) && out->parray && vb6_SaIs1D(out->parray))
+            ((vb6_SafeArray1D*)out->parray)->fFeatures = (uint16_t)VB6_SA1D_FFEATURES_OWNED;
+        return;
+    }
     if (wv && (wv->vt & VT_BYREF)) {
         VARIANT tmp;
         VariantInit(&tmp);
@@ -314,4 +325,133 @@ int32_t vb6_Collection_EnumNext(void* enumPtr, void* outV) {
     if (!vb6_uc_isColl(c) || e[1] >= c->count) return 0;
     vb6_coll_itemCopy(&((const vb6_VARIANT*)c->items)[e[1]++], out);
     return 1;
+}
+
+// blade-458: bridge raw companion IVbCollection vtable calls onto C3's
+// internal vb6_CollRec object (used by New Collection). The companion TLB
+// exposes VB6 Collection in a PreserveSig-style ABI where Item returns an
+// HRESULT status (>= 0 when found) instead of raising VB error 5 when the
+// optional out Variant is NULL. External COM Collection objects still use
+// their real vtable below.
+static int32_t vb6_coll_rawIndex(vb6_CollRec* c, void* pindex, int32_t* perr) {
+    *perr = 5;
+    if (!c || !pindex) return -1;
+    const VARIANT* wv = (const VARIANT*)pindex;
+    const VARTYPE vt = (VARTYPE)(wv->vt & 0x0FFF);
+    if (vt == VT_BSTR && wv->bstrVal) {
+        if (c->keys) {
+            for (int32_t i = 0; i < c->count; i++) {
+                if (c->keys[i] && _wcsicmp(c->keys[i], wv->bstrVal) == 0) {
+                    *perr = 0;
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+    int32_t n = 0;
+    if (vt == VT_I4) n = (int32_t)wv->lVal;
+    else if (vt == VT_I2) n = (int32_t)wv->iVal;
+    else if (vt == VT_UI4) n = (int32_t)wv->ulVal;
+    else if (vt == VT_R8) n = (int32_t)wv->dblVal;
+    else {
+        vb6_VARIANT hv;
+        memset(&hv, 0, sizeof(hv));
+        vb6_coll_fromWin(pindex, &hv);
+        n = vb6_VariantToLong(hv);
+        vb6_Host_ClearVariant(&hv);
+    }
+    if (n < 1 || n > c->count) {
+        *perr = 9;
+        return -1;
+    }
+    *perr = 0;
+    return n - 1;
+}
+
+int32_t vb6_IVbCollectionRawCall(void* coll, int32_t slot,
+                                 void* a0, void* a1, void* a2, void* a3) {
+    if (vb6_uc_isColl(coll)) {
+        vb6_CollRec* c = (vb6_CollRec*)coll;
+        switch (slot) {
+            case 7: {  /* Item(Index, pvarRet Optional) */
+                int32_t perr = 0;
+                int32_t at = vb6_coll_rawIndex(c, a0, &perr);
+                if (perr) return (int32_t)0x80070057;  /* E_INVALIDARG (< 0) */
+                if (a1) {
+                    vb6_coll_itemCopy(&((const vb6_VARIANT*)c->items)[at],
+                                      (vb6_VARIANT*)a1);
+                }
+                return 0;
+            }
+            case 8: {  /* Add(Item, Key Optional, Before Optional, After Optional) */
+                (void)a2; (void)a3;
+                if (!a0) return (int32_t)0x80070057;
+                const wchar_t* key = NULL;
+                if (a1) {
+                    const VARIANT* kv = (const VARIANT*)a1;
+                    if ((kv->vt & 0x0FFF) == VT_BSTR) key = kv->bstrVal;
+                }
+                if (key && c->keys) {
+                    for (int32_t i = 0; i < c->count; i++) {
+                        if (c->keys[i] && _wcsicmp(c->keys[i], key) == 0)
+                            return (int32_t)0x80070057;
+                    }
+                }
+                vb6_VARIANT hv;
+                memset(&hv, 0, sizeof(hv));
+                vb6_coll_fromWin(a0, &hv);
+                vb6_coll_push(coll, &hv, key);
+                vb6_Host_ClearVariant(&hv);
+                return 0;
+            }
+            case 9:  /* count(pcRet) */
+                if (a0) *(int32_t*)a0 = c->count;
+                return 0;
+            case 10: {  /* Remove(Index) */
+                int32_t perr = 0;
+                int32_t at = vb6_coll_rawIndex(c, a0, &perr);
+                if (perr) return (int32_t)0x80070057;
+                vb6_Collection_Remove(coll, at + 1);
+                return 0;
+            }
+            case 11:  /* NewEnum(ppunk): internal C3 collection has no COM enumerator */
+                if (a0) *(void**)a0 = NULL;
+                return (int32_t)0x80004001;  /* E_NOTIMPL */
+            default:
+                break;
+        }
+    }
+    if (!coll) return (int32_t)0x80004003;  /* E_POINTER */
+    void** vtbl = *(void***)coll;
+    if (!vtbl) return (int32_t)0x80004003;
+    switch (slot) {
+        case 7: {
+            int32_t (__stdcall *fn)(void*, void*, void*) =
+                (int32_t (__stdcall *)(void*, void*, void*))vtbl[7];
+            return fn(coll, a0, a1);
+        }
+        case 8: {
+            int32_t (__stdcall *fn)(void*, void*, void*, void*, void*) =
+                (int32_t (__stdcall *)(void*, void*, void*, void*, void*))vtbl[8];
+            return fn(coll, a0, a1, a2, a3);
+        }
+        case 9: {
+            int32_t (__stdcall *fn)(void*, void*) =
+                (int32_t (__stdcall *)(void*, void*))vtbl[9];
+            return fn(coll, a0);
+        }
+        case 10: {
+            int32_t (__stdcall *fn)(void*, void*) =
+                (int32_t (__stdcall *)(void*, void*))vtbl[10];
+            return fn(coll, a0);
+        }
+        case 11: {
+            int32_t (__stdcall *fn)(void*, void*) =
+                (int32_t (__stdcall *)(void*, void*))vtbl[11];
+            return fn(coll, a0);
+        }
+        default:
+            return (int32_t)0x80004001;
+    }
 }

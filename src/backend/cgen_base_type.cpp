@@ -554,6 +554,13 @@ bool CCodeGen::bridgeByRefLateSlotArg(const ParameterInfo& p, const std::string&
                                       const ASTNode* actualAst) {
     if (slot.empty() || !actualAst) return false;
     if (p.isByVal) return false;
+    /* Me 是只读的 this 指针，不是可写回调用方的普通变量槽。将它就地装箱会
+       把 me 改成临时 vb6_ComObject 包装器：调用后的字段写入落到包装器上，
+       且包装器随调用释放后回调持有悬空指针。这里保持原始 me 指针传址。 */
+    if ((actualAst->kind == ASTNodeKind::IdentifierExpr
+         && Symbol::toLower(static_cast<const IdentifierExpr&>(*actualAst).name) == "me")
+        || actualAst->kind == ASTNodeKind::MeExpr)
+        return false;
     if (cParamLateSlotType(p).empty()) return false;   // 形参声明档: 与 ByVal 那一腿同一把尺
     // 只有"实参自己那枚槽是工程类类型的左值"才桥得起来:
     //   · 泛对象变量 (`Dim v As Object`) 里装的本来就是交换档，剥回去等于把装箱腿

@@ -4574,6 +4574,26 @@ function Test-CodegenNote {
     }
 }
 
+function Test-CodegenNoteTypelib {
+    param([string]$Name, [string]$Vbp, [string]$Typelib, [array]$Needles, [array]$Absent = @())
+    $script:total++
+    Write-Host -NoNewline "  [CODEGEN-NOTE] $Name ... "
+    $argList = '"' + $Vbp + '" --arch x86 --emit-c --typelib "' + $Typelib + '"'
+    $out = Invoke-C3EmitC $argList
+    $text = (($out | Out-String) -replace '\s+', ' ')
+    $bad = @($Needles | Where-Object { -not $text.Contains($_) })
+    $hit = @($Absent | Where-Object { $text.Contains($_) })
+    if ($script:lastC3Exit -eq 0 -and $bad.Count -eq 0 -and $hit.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host ("  exit=" + $script:lastC3Exit + " missing: " + ($bad -join ' | ') +
+                    " unexpected: " + ($hit -join ' | ')) -ForegroundColor DarkGray
+        if ($Verbose) { Write-Host $text }
+    }
+}
+
 # 账 #78: 这一枚以前叫 Test-Compile —— 与 303 行那枚**真构建**的同名助手撞了。
 # PowerShell 里后定义的赢，于是 compile 组打印着 [COMPILE]、注释写着「编译+运行」，
 # 实际只跑了 --emit-c：那 10 份夹具（test_comprehensive[2].bas + 8 枚 .frm）在门里
@@ -8503,6 +8523,19 @@ Test-VbpBuild "b800_di_setwindowshookexa_x86" "$Tests\b800_di_setwindowshookexa\
 # + a FrmControlType::ListBox case. Locks: UC emits vb6_UC_CreateDesignListBox; the project links (Test-VbpBuild).
 Test-CodegenNote "uc_design_child_listbox_shape" @("$Tests\b801_uc_designer_child_creation\B801.vbp") @(
     'vb6_UC_CreateDesignListBox(') @()
+# b458 (blade-458): WebView2 client raw-vtable calls on pure-vtable typelib interfaces,
+# companion IVbCollection raw placement, and internal Collection -> VARIANT HostWrap pack.
+# External WebView2 runtime is not required: this is an emit shape check only.
+Test-CodegenNoteTypelib "b458_webview2_raw_vtbl_shape" "$Tests\b458_webview2_raw_call\B458.vbp" "$Tests\b451_tv_sink\VBWebView2Impl.tlb" @(
+    'L"DocumentTitle"), (int32_t)(intptr_t)(__wvout',
+    'vb6_IVbCollectionRawCall(',
+    'vb6_ComPackObject(col)',
+    'vb6_ComVarClear(_pa_v',
+    'vb6_RawArgI32((-1))',
+    'vb6_RawArgStr(vb6_BSTR_FromStr(L"about:blank"))') @(
+    'vb6_NumVal',
+    'vb6_ComCall(m_web',
+    'vb6_ComSetProp(st')
 Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creation\B801.vbp" -Arch "x86"
 # b802 (账 #305 第386刀): CheckBoxCombo demo UC's runtime dynamic combo path.
 #   UserControl_Initialize: Set cmbX = UserControl.Controls.Add("VB.ComboBox","cmbX")

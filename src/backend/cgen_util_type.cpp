@@ -684,6 +684,17 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                         && comMemberReturnsBoolean(itc->second, ma.memberName)) {
                         return Vb6Type::Boolean;
                     }
+                    // Raw WebView2 getters: mirror the companion TLB return type so the
+                    // caller's argument/coercion pass does not mistake a Long pointer
+                    // return (e.g. DocumentTitle) for a same-named class String property
+                    // via the lookupModule(memberName) fallback below.
+                    if (itc != knownTypedComVars_.end()
+                        && isWebView2RawSymbol(itc->second)) {
+                        ComSigView sv = comSigViewOf(itc->second, ma.memberName);
+                        if (sv.found && sv.sig && sv.sig->returnType != Vb6Type::Unknown) {
+                            return sv.sig->returnType;
+                        }
+                    }
                 }
             }
             // C30-2: TabStrip 集合链的类型 —— 必须排在下面所有分支之前。

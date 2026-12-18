@@ -99,6 +99,9 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_LoadResPicture",   1, '1', "write" },
         { "vb6_LoadResString",    0, '1', "write" },
         { "vb6_OctV",             0, '1', "store" },
+        // blade-458: raw-vtable Int64 参数适配（Variant → int64）。按值收 VARIANT 后
+        // 转交 vb6_VariantToLongPtr，推导侧记 '1'/'store' ⇒ 登记例外，不提名。
+        { "vb6_RawArgI64_V",      0, '1', "store" },
         { "vb6_RaiseError",       1, '1', "store" },
         { "vb6_SendKeys",         0, '1', "write" },
         { "vb6_VariantArrayGetVal",0, '1', "write" },

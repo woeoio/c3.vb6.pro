@@ -96,6 +96,7 @@
         if (!usedUdtTypes_.empty()) {
             typedefBlock += "\n// VB6 UDT类型前向声明\n";
             for (const auto& udtName : usedUdtTypes_) {
+                if (udtName == "APIRECT" || udtName == "APIPOINT") continue;
                 typedefBlock += "typedef struct vb6_type_" + udtName + " vb6_type_" + udtName + ";\n";
             }
         }

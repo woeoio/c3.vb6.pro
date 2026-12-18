@@ -820,6 +820,20 @@
             ComSigView sv = comSigViewOf(comSym, memberName);
             bool hasArgs = (!node.positional.empty() || !node.named.empty());
 
+            // blade-458: runtime-returned WebView2 interfaces are raw IUnknown
+            // vtables (never IDispatch). Dispatch by the authoritative SDK ABI,
+            // not by the companion typelib's VB-friendly signature projection.
+            if (isWebView2RawSymbol(comSym) && sv.found && sv.sig) {
+                std::vector<Expr*> rawArgs;
+                rawArgs.reserve(node.positional.size());
+                for (const auto& a : node.positional) rawArgs.push_back(a.get());
+                std::string rawCall;
+                if (emitWebView2RawCallExpr(comSym, objExpr, memberName, sv.sig, rawArgs, rawCall)) {
+                    isComMarker_ = false;
+                    lastExpr_ = rawCall;
+                    return;
+                }
+            }
 
             // 无参属性Get: 用后期绑定属性读取，根据返回类型选函数
             if (sv.found && sv.isGet && !hasArgs) {

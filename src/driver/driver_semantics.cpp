@@ -156,6 +156,11 @@ void Driver::buildSharedTypelibSymbols() {
                         pi.type = param.type;
                         pi.isByVal = (param.direction == ComParamDir::In);
                         pi.isOptional = param.isOptional;
+                        pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                        pi.isComOut = (param.direction == ComParamDir::Out
+                                    || param.direction == ComParamDir::InOut
+                                    || param.direction == ComParamDir::RetVal);
+                        pi.comTypeName = param.typeName;
                         sig.params.push_back(std::move(pi));
                     }
                     insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -187,6 +192,11 @@ void Driver::buildSharedTypelibSymbols() {
                             pi.type = param.type;
                             pi.isByVal = (param.direction == ComParamDir::In);
                             pi.isOptional = param.isOptional;
+                            pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                            pi.isComOut = (param.direction == ComParamDir::Out
+                                        || param.direction == ComParamDir::InOut
+                                        || param.direction == ComParamDir::RetVal);
+                            pi.comTypeName = param.typeName;
                             sig.params.push_back(pi);
                         }
                         sym->W().comSourceMethods[Symbol::toLower(member.name)] = std::move(sig);
@@ -221,6 +231,11 @@ void Driver::buildSharedTypelibSymbols() {
                     pi.type = param.type;
                     pi.isByVal = (param.direction == ComParamDir::In);
                     pi.isOptional = param.isOptional;
+                    pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                    pi.isComOut = (param.direction == ComParamDir::Out
+                                || param.direction == ComParamDir::InOut
+                                || param.direction == ComParamDir::RetVal);
+                    pi.comTypeName = param.typeName;
                     sig.params.push_back(std::move(pi));
                 }
                 insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -229,6 +244,36 @@ void Driver::buildSharedTypelibSymbols() {
             tab.define(std::move(sym));
         }
 
+        // blade-458: VBWebView2Impl.tlb declares two Win32 record types
+        // (APIRECT / APIPOINT). The lightweight typelib parser only registers
+        // coclasses/enums/interfaces, so expose their record layout here.
+        // Layout matches Win32 RECT (Left,Top,Right,Bottom) / POINT (x,y).
+        bool hasWebView2Companion = false;
+        for (auto& iface : tl->interfaces) {
+            if (iface->name.rfind("IVBCoreWebView2", 0) == 0) {
+                hasWebView2Companion = true;
+                break;
+            }
+        }
+        if (hasWebView2Companion) {
+            auto defineWin32Record = [&](const char* recName,
+                                         const std::vector<const char*>& fieldNames) {
+                if (tab.lookupModule(Symbol::toLower(recName))) return;
+                auto sym = std::make_unique<Symbol>(
+                    SymbolKind::UserDefinedType, recName, Vb6Type::UserDefinedType,
+                    SourceLocation{}, AccessLevel::Public);
+                sym->isBuiltin = true;
+                for (const char* fn : fieldNames) {
+                    Symbol::UdtMemberInfo mi;
+                    mi.name = fn;
+                    mi.type = Vb6Type::Long;
+                    sym->udtMembers.push_back(std::move(mi));
+                }
+                tab.define(std::move(sym));
+            };
+            defineWin32Record("APIRECT", {"Left", "Top", "Right", "Bottom"});
+            defineWin32Record("APIPOINT", {"x", "y"});
+        }
         // Fix 018: 注册COM枚举成员为EnumMember符号 (TextCompare/adStateClosed 等)
         // COM 类型库的 TKIND_ENUM 解析后, 成员作为全局可见命名常量注入符号表.
         // hasConstValue=true 使 cgen 发出数值 (经 Fix 017-P1/P3 路径), 避免裸名 C2065.
@@ -316,6 +361,11 @@ void Driver::buildSharedTypelibSymbols() {
                     pi.type = param.type;
                     pi.isByVal = (param.direction == ComParamDir::In);
                     pi.isOptional = param.isOptional;
+                    pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                    pi.isComOut = (param.direction == ComParamDir::Out
+                                || param.direction == ComParamDir::InOut
+                                || param.direction == ComParamDir::RetVal);
+                    pi.comTypeName = param.typeName;
                     sig.params.push_back(std::move(pi));
                 }
                 sym->W().comModuleFunctions[func.name] = std::move(sig);
@@ -372,6 +422,11 @@ void Driver::buildSharedTypelibSymbols() {
                     pi.type = param.type;
                     pi.isByVal = (param.direction == ComParamDir::In);
                     pi.isOptional = param.isOptional;
+                    pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                    pi.isComOut = (param.direction == ComParamDir::Out
+                                || param.direction == ComParamDir::InOut
+                                || param.direction == ComParamDir::RetVal);
+                    pi.comTypeName = param.typeName;
                     sig.params.push_back(std::move(pi));
                 }
                 insertComMethod(*sym, member.name, std::move(sig), member.kind);

@@ -484,6 +484,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     } else {
                         // Fix 010r-10: map赋值, 存储类名以便方法分发时查找
                         knownClassVars_[lower] = localClsName;
+                        // blade-458: 投影按名表跨过程不清空; 本过程同名局部是工程类实例时,
+                        // 必须撤掉前面过程把同名登记成 COM 接口/对象的那几档, 否则
+                        // oHandler.Init 这类类方法调用会优先走 COM 晚绑定 (`vb6_ComCall`)。
+                        knownTypedComVars_.erase(lower);
+                        knownIfaceVars_.erase(lower);
+                        knownIvrefVars_.erase(lower);
+                        knownObjectVars_.erase(lower);
                         isLocalClassType = true;
                         // 账 #305 §B218 (甲) 腿④: 同上, Static 那一档不登记 (窗体不在这一档:
                         // 窗体槽走 knownFormModuleNames_ 那条访问器路, 压根不是 vb6_cls_F* 槽)。

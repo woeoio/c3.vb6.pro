@@ -824,6 +824,11 @@ uintptr_t vb6_ObjPtr(void* obj) {
        已在 cgen_expr_call_arg_variant.inc:884-912 发码侧走 `(void*)0` 兜底、与本 RTL 互不重叠。
        见上方 vb6_VtblStubRec 声明处的完整账条。 */
     if (obj) {
+        /* cgen 会把 Me 临时装箱成 vb6_ComObject 包装器，直接返回包装器指针会在
+           包装器释放后悬空。先把包装器还原成实例（非包装器原样交回）。 */
+        extern void* vb6_ComObject_UnboxVb6Instance(void* v);
+        void* unboxed = vb6_ComObject_UnboxVb6Instance(obj);
+        if (unboxed != obj) return (uintptr_t)unboxed;
         void* first = *(void**)obj;
         if (first == NULL && vb6_uc_findByInstance(obj)) {
             uintptr_t* s = vb6_vtblStubFor(obj);

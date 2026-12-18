@@ -1607,6 +1607,23 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     };
     ComSigView comSigViewOf(const Symbol* comSym, const std::string& memberName) const;
 
+    // blade-458: raw-vtable client calls for WebView2 interfaces returned by
+    // the runtime. The interface IID is resolved to the checked-in IDL ABI
+    // contract; call/property sites never fall back to IDispatch::Invoke.
+    bool isWebView2RawSymbol(const Symbol* comSym) const;
+    bool emitWebView2RawGetterExpr(const Symbol* comSym, const std::string& objExpr,
+                                   const std::string& memberName,
+                                   const Symbol::ComMethodSig* tlbSig,
+                                   std::string& resultExpr);
+    bool emitWebView2RawCallExpr(const Symbol* comSym, const std::string& objExpr,
+                                 const std::string& memberName,
+                                 const Symbol::ComMethodSig* tlbSig,
+                                 const std::vector<Expr*>& args,
+                                 std::string& resultExpr);
+    bool emitWebView2RawPropPutStmt(const Symbol* comSym, const std::string& objExpr,
+                                    const std::string& memberName,
+                                    Expr& valueNode);
+
     // C30-11 后记: 「这枚 COM 成员的返回类型是不是 Boolean」—— 只问返回类型的那一粒，
     // 不把签名/形参交出去。**_这里也只是转调 comSigViewOf**（C4 口径：comMethods
     // 只许那一个出口读，静态普查 check_com_prop_type_authority.ps1 把这条钉死）。

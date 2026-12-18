@@ -409,71 +409,60 @@
                         }
                     }
 
-                    // 账 §56.40: 实参是 **Variant 表达式** —— 整只 vb6_VARIANT 结构体
-                    // 递给 vb6_PA_SetLong/SetDouble (形参是 int32_t/double) = C2440
-                    // (PhotoDemon pdSpinner.c 919: vb6_PA_SetLong(_pa_2, 1,
-                    // vb6_Evaluator_Evaluate(...)); TextSupport.c 357/370/386/398:
-                    // vb6_PA_SetLong(_pa_0, 0, <Variant>))。按本组实参的既定档拆箱 ——
-                    // 字面量 Double → Double; 文本上是串 → 串; 其余默认 Long
-                    // (与下面那个 else 分支的默认档一致)。
-                    if (!isParamArrayVarArg && argIdx < (int)node.positional.size()
-                        && node.positional[argIdx]
-                        && isVariantSlot(paArgExpr, node.positional[argIdx].get())) {
-                        if (isDoubleArg) {
-                            paArgExpr = "vb6_VariantToDouble(" + paArgExpr + ")";
-                        } else if (paArgExpr.find("vb6_BSTR") != std::string::npos
-                                   || paArgExpr.find("L\"") != std::string::npos) {
-                            paArgExpr = "vb6_VariantToString(" + paArgExpr + ")";
-                        } else {
-                            paArgExpr = "vb6_VariantToLong(" + paArgExpr + ")";
-                        }
+                    // ParamArray 元素按实参真实档位落进 SAFEARRAY：
+                    // String -> VT_BSTR，Double -> VT_R8，指针/整数 -> VT_I4/VT_I8，
+                    // Variant/Object/数组 -> 以通用 Variant 打包（SafeArrayPutElement 拷贝内容）。
+                    // 不能按 C 文本里是否出现 L" 判串（StatusCode 这类 raw 调用也含 L"StatusCode"），
+                    // 也不能把对象/BSTR 标识符统统按 SetLong 截断。
+                    Vb6Type paType = Vb6Type::Unknown;
+                    if (argIdx < (int)node.positional.size() && node.positional[argIdx]) {
+                        paType = inferExprType(*node.positional[argIdx]);
                     }
-
+                    const bool paTypeIsArray = (static_cast<uint16_t>(paType)
+                        & static_cast<uint16_t>(Vb6Type::Array)) != 0;
+                    const Vb6Type paBaseType = paTypeIsArray
+                        ? static_cast<Vb6Type>(static_cast<uint16_t>(paType)
+                                               & ~static_cast<uint16_t>(Vb6Type::Array))
+                        : paType;
                     if (isParamArrayVarArg) {
-
                         c_.emitLine("vb6_PA_SetSafeArray(" + paVar + ", " + std::to_string(i) + ", " + paArgExpr + ");");
-
-                    } else if (isLongArg) {
-
-                        c_.emitLine("vb6_PA_SetLong(" + paVar + ", " + std::to_string(i) + ", " + paArgExpr + ");");
-
-                    } else if (isDoubleArg) {
-
-                        c_.emitLine("vb6_PA_SetDouble(" + paVar + ", " + std::to_string(i) + ", " + paArgExpr + ");");
-
+                    } else if (paTypeIsArray || paBaseType == Vb6Type::Variant
+                               || paBaseType == Vb6Type::Object
+                               || paBaseType == Vb6Type::Unknown
+                               || paBaseType == Vb6Type::UserDefinedType
+                               || paBaseType == Vb6Type::Decimal) {
+                        /* Object/Collection params must go through the shared COM packer:
+                           vb6_ComPackValue(void*) routes to vb6_VariantObject and stores the
+                           raw host pointer (e.g. internal vb6_CollRec) as VT_DISPATCH; the
+                           SAFEARRAY copy then calls VariantCopy -> IDispatch::AddRef on the
+                           struct tag and AVs. vb6_ComPackObject wraps host objects in a real
+                           IDispatch (Vb6HostWrap). Clear the temporary after the copy so the
+                           packer's reference is balanced. */
+                        std::string paPackFn = "vb6_ComPackValue";
+                        bool paIsHostPacker = false;
+                        if (argIdx < (int)node.positional.size() && node.positional[argIdx]) {
+                            std::string f = comPackExpr(*node.positional[argIdx]);
+                            if (f == "vb6_ComPackObject") {
+                                paPackFn = f;
+                                paIsHostPacker = true;
+                            }
+                        }
+                        std::string pvTmp = "_pa_v" + std::to_string(tempCounter_++);
+                        c_.emitLine("{ void* " + pvTmp + " = " + paPackFn + "(" + paArgExpr
+                            + "); vb6_PA_SetVariant(" + paVar + ", " + std::to_string(i)
+                            + ", (VARIANT*)" + pvTmp + "); "
+                            + (paIsHostPacker ? "vb6_ComVarClear(" : "vb6_ComVarFree(")
+                            + pvTmp + "); }");
+                    } else if (paBaseType == Vb6Type::String) {
+                        c_.emitLine("vb6_PA_SetBSTR(" + paVar + ", " + std::to_string(i) + ", " + paArgExpr + ");");
+                    } else if (paBaseType == Vb6Type::Double || paBaseType == Vb6Type::Single
+                               || paBaseType == Vb6Type::Currency || paBaseType == Vb6Type::Date) {
+                        c_.emitLine("vb6_PA_SetDouble(" + paVar + ", " + std::to_string(i) + ", (double)(" + paArgExpr + "));");
+                    } else if (paBaseType == Vb6Type::LongPtr || paBaseType == Vb6Type::LongLong
+                               || paBaseType == Vb6Type::ULongLong) {
+                        c_.emitLine("vb6_PA_SetLongPtr(" + paVar + ", " + std::to_string(i) + ", (intptr_t)(" + paArgExpr + "));");
                     } else {
-
-                        // 账 §56.59（C2440 桶 E）: 文本里出现 `L"..."` 不等于整只表达式是
-                        // BSTR —— `(vb6_ComGetIntProp(o, L"Count") + 100)` 的 C 值仍是
-                        // int32_t（PhotoDemon cFileDialogVista 958 行的 ParamArray 实参）。
-                        // 算术/比较二元表达式永不产 BSTR（只有 `&` 产），先按形状排除。
-                        bool paArgShapeIsBstr = true;
-                        if (argIdx < (int)node.positional.size() && node.positional[argIdx]
-                            && node.positional[argIdx]->kind == ASTNodeKind::BinaryExpr
-                            && static_cast<const BinaryExpr&>(*node.positional[argIdx]).op
-                                   != BinaryOp::Concat) {
-                            paArgShapeIsBstr = false;
-                        }
-                        bool looksLikeBSTR = paArgShapeIsBstr && (paArgExpr.find("vb6_BSTR") != std::string::npos ||
-
-                                             paArgExpr.find("L\"") != std::string::npos);
-
-                        if (looksLikeBSTR) {
-
-                            c_.emitLine("vb6_PA_SetBSTR(" + paVar + ", " + std::to_string(i) + ", " + paArgExpr + ");");
-
-                        } else if (isComPtrArg) {
-
-                            /* Fix 082: COM interface pointers and VarPtr() results need PA_SetLongPtr
-                               (VT_I8 / intptr_t) to avoid pointer truncation on x64. */
-                            c_.emitLine("vb6_PA_SetLongPtr(" + paVar + ", " + std::to_string(i) + ", (intptr_t)" + paArgExpr + ");");
-
-                        } else {
-
-                            c_.emitLine("vb6_PA_SetLong(" + paVar + ", " + std::to_string(i) + ", " + paArgExpr + ");");
-
-                        }
-
+                        c_.emitLine("vb6_PA_SetLong(" + paVar + ", " + std::to_string(i) + ", (int32_t)(" + paArgExpr + "));");
                     }
 
                 }

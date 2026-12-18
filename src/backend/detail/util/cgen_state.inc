@@ -63,6 +63,10 @@
 
     // 表达式求值结果 (累加器模式: 每个emitExpr调用设置lastExpr_)
     std::string lastExpr_;           // 最近一次表达式生成的C代码字符串
+    // blade-458: when a raw WebView2 call returns another raw interface, remember
+    // its companion symbol so a chained member read can stay on the raw vtable.
+    const Symbol* lastRawResultIface_ = nullptr;
+    std::string lastRawResultExpr_;
 
     // 已生成的C标识符 (避免重复)
     std::unordered_set<std::string> emittedSymbols_;

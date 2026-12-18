@@ -12,6 +12,10 @@
 extern "C" {
 #endif
 
+// Raw vtable call result check: raises the normal VB error on a failed HRESULT
+// and returns the original value so it can be used as an expression.
+int32_t vb6_RawComCheckHr(int32_t hr, const wchar_t* context);
+
 // CreateObject(progId) - 通过ProgID创建COM对象，返回IDispatch*
 void* vb6_CreateObject(const wchar_t* progId);
 

@@ -664,10 +664,11 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         //   {2FDE08A8} 本就 == 真 ICoreWebView2EnvironmentOptions (同 8 槽布局, 已核 SDK), 无需别名;
         //   而 {0EA2394C}(此 SDK 无)/{C48D539F}(=Options7, 多 10+ 槽) 用同一 8 槽基础 vtable 应答会越界
         //   读到脏槽 → loader 误判发布通道 → 扫 {0D50BFEC} → FILE_NOT_FOUND。删掉这两条, 让 loader
-        //   QI 失败后回退默认 options → 命中 {F3017226}。handler 别名 {B96D755E} 保留 (env 完成回调需要)。
+        //   QI 失败后回退默认 options → 命中 {F3017226}。handler 别名 {4E8A3389} 保留 (env 完成回调需要;
+        //   {B96D755E} 是 environment 自己的 IID, 不是 handler)。
         static const std::pair<const char*, const std::vector<std::string>> kQ1AliasTab[] = {
             { "ivbwebview2createenvironmentcompletedhandler",
-              { "{B96D755E-0173-4D27-93DB-FD833632E428}" }}, // ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
+              { "{4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D}" }}, // ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
         };
         for (auto& kv : kQ1AliasTab) {
             auto it = typelibSinks_.find(kv.first);

@@ -51,6 +51,31 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
     ArgDepth105 argDepth105_{argNestDepth_};
     // Delegate 直调 (tB 扩展): op(a,b) → ((vb6_del_t_op)(op))(a,b), 独立短路径
     if (node.isDelegateCall) { emitDelegateCall(node); return; }
+    // blade-458: VB6 member-address idiom. The project stores a class method address
+    // in a module-level Long via `pvAddressOfFoo.Foo` (receiver name starts with
+    // "pvAddressOf"). Emit the C function address instead of a zero-arg COM/vtable
+    // call on the Long receiver; AddRef and Release use the same helper convention.
+    if (!node.isDelegateCall && node.callee
+        && node.callee->kind == ASTNodeKind::MemberAccessExpr
+        && node.positional.empty() && node.named.empty() && !moduleName_.empty()) {
+        auto& maAddr = static_cast<MemberAccessExpr&>(*node.callee);
+        std::string recvNameAddr;
+        if (maAddr.object) {
+            if (maAddr.object->kind == ASTNodeKind::IdentifierExpr) {
+                recvNameAddr = static_cast<IdentifierExpr&>(*maAddr.object).name;
+            } else if (maAddr.object->kind == ASTNodeKind::MemberAccessExpr) {
+                recvNameAddr = static_cast<MemberAccessExpr&>(*maAddr.object).memberName;
+            }
+        }
+        const std::string recvLowerAddr = Symbol::toLower(recvNameAddr);
+        if (recvLowerAddr.rfind("pvaddressof", 0) == 0) {
+            const std::string addrFn = resolveClassMemberCall(moduleName_, maAddr.memberName);
+            if (!addrFn.empty()) {
+                lastExpr_ = "(int32_t)(intptr_t)&" + addrFn;
+                return;
+            }
+        }
+    }
     // 重载变体 (O2): callee 是标识符且语义层选定非 head 变体时, 把符号键后缀
     // 交给 ident 发射路径消费 (visit(IdentifierExpr) 的过程分支)。
     if (!node.calleeOvlSuffix.empty() && node.callee &&

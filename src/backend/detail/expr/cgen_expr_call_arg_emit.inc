@@ -139,11 +139,24 @@
                 isEarlyBoundCom_ = false;
                 const Symbol* comSym = earlyBoundSym_;
                 earlyBoundSym_ = nullptr;
-                std::string getter = comGetterExpr(comSigViewOf(comSym, memName), objExpr, memName);
-                // 表里没有确认的 getter ⇒ 这枚成员读按 VARIANT 收（原本就是这条兜底）。
-                lastExpr_ = getter.empty()
-                    ? "vb6_VariantFromComResult(vb6_ComGetProp(" + objExpr + ", L\"" + memName + "\"))"
-                    : getter;
+                bool rawArgDone = false;
+                if (isWebView2RawSymbol(comSym)) {
+                    ComSigView svRawArg = comSigViewOf(comSym, memName);
+                    std::string rawGetArg;
+                    if (svRawArg.isGet
+                        && emitWebView2RawGetterExpr(comSym, objExpr, memName, svRawArg.sig, rawGetArg)) {
+                        isComMarker_ = false;
+                        lastExpr_ = rawGetArg;
+                        rawArgDone = true;
+                    }
+                }
+                if (!rawArgDone) {
+                    std::string getter = comGetterExpr(comSigViewOf(comSym, memName), objExpr, memName);
+                    // 表里没有确认的 getter ⇒ 这枚成员读按 VARIANT 收（原本就是这条兜底）。
+                    lastExpr_ = getter.empty()
+                        ? "vb6_VariantFromComResult(vb6_ComGetProp(" + objExpr + ", L\"" + memName + "\"))"
+                        : getter;
+                }
             } else {
                 lastExpr_ = "vb6_VariantFromComResult(vb6_ComGetProp(" + objExpr + ", L\"" + memName + "\"))";  /* P25: late-bound VARIANT */
             }

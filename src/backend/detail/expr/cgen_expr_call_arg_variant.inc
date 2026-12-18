@@ -943,7 +943,7 @@
             const bool argIsAddrLiteral =
                    (argVal.size() >= 2 && argVal.compare(0, 2, "(&") == 0);
             std::string gtyp102 = "int32_t";
-            if (i < calleeParams.size()) {
+            if (i < calleeParams.size() && !calleeParams[i].isParamArray) {
                 gtyp102 = mapType(calleeParams[i].type);
             } else if (i < node.positional.size() && node.positional[i]) {
                 gtyp102 = mapType(inferExprType(*node.positional[i]));

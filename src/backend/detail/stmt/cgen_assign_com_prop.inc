@@ -516,6 +516,16 @@
         isComMarker_ = false;
         std::string objExpr = std::move(comObjExpr_);
         std::string memberName = std::move(comMemberName_);
+        // blade-458: WebView2 property put through raw vtable (put slot is
+        // getter slot + 1; the companion typelib only keeps the getter sig).
+        if (isEarlyBoundCom_ && earlyBoundSym_ && isWebView2RawSymbol(earlyBoundSym_)) {
+            const Symbol* putSym = earlyBoundSym_;
+            if (emitWebView2RawPropPutStmt(putSym, objExpr, memberName, *node.value)) {
+                earlyBoundSym_ = nullptr;
+                isEarlyBoundCom_ = false;
+                return;
+            }
+        }
         // P20-40: StatusBar 原生复刻的**链式写** `StatusBar1.Panels(i).Prop = v`。
         // 必须在 vb6_ComSetProp 之前截住 —— 走 COM 就是拿 HWND 当 IDispatch 去
         // PutProp, 链接都过、运行静默无效 (读那边早已改道, 写这边漏了就只错一半)。
