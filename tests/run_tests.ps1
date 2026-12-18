@@ -4575,10 +4575,11 @@ function Test-CodegenNote {
 }
 
 function Test-CodegenNoteTypelib {
-    param([string]$Name, [string]$Vbp, [string]$Typelib, [array]$Needles, [array]$Absent = @())
+    param([string]$Name, [string]$Vbp, [string]$Typelib, [array]$Needles, [array]$Absent = @(), [string]$AbiTypelib = "")
     $script:total++
     Write-Host -NoNewline "  [CODEGEN-NOTE] $Name ... "
     $argList = '"' + $Vbp + '" --arch x86 --emit-c --typelib "' + $Typelib + '"'
+    if ($AbiTypelib -ne "") { $argList += ' --abi-typelib "' + $AbiTypelib + '"' }
     $out = Invoke-C3EmitC $argList
     $text = (($out | Out-String) -replace '\s+', ' ')
     $bad = @($Needles | Where-Object { -not $text.Contains($_) })
@@ -5339,7 +5340,8 @@ function Assert-CodejockSkipInvariant {
 
 function Test-VbpBuild {
     param([string]$Name, [string]$VbpFile, [string]$Arch = "", [switch]$RequiresCodejock,
-          [string]$AssetDir = "", [string[]]$AssetFile = @(), [string[]]$PixelAssert = @())
+          [string]$AssetDir = "", [string[]]$AssetFile = @(), [string[]]$PixelAssert = @(),
+          [string[]]$ExtraArgs = @())
     $script:total++
     if (-not (Enter-VbpShard)) { return }
     Write-Host -NoNewline "  [VBP-BUILD] $Name ... "
@@ -5364,6 +5366,7 @@ function Test-VbpBuild {
     New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
     $argList = '"' + $VbpFile + '" --output-dir "' + $buildDir + '"'
     if ($Arch -ne "") { $argList += " --arch " + $Arch }
+    if ($ExtraArgs.Count -gt 0) { $argList += " " + ($ExtraArgs -join " ") }
     $result = & cmd /c ('"' + $C3 + '" ' + $argList + ' 2>&1')
     $text = (($result | Out-String) -replace '\s+', ' ')
     $rc = $LASTEXITCODE
@@ -8526,16 +8529,43 @@ Test-CodegenNote "uc_design_child_listbox_shape" @("$Tests\b801_uc_designer_chil
 # b458 (blade-458): WebView2 client raw-vtable calls on pure-vtable typelib interfaces,
 # companion IVbCollection raw placement, and internal Collection -> VARIANT HostWrap pack.
 # External WebView2 runtime is not required: this is an emit shape check only.
+# NOTE: with the generic TypeLib-driven raw vtable layer, the companion TLB alone is a
+# VB-friendly projection (Long/pointer projections); production passes the real ABI TLB via
+# --abi-typelib.  This fixture therefore checks the companion/shape invariants that do not
+# depend on the SDK TLB; the generic ABI shape is covered by b458_generic_raw_typelib below.
 Test-CodegenNoteTypelib "b458_webview2_raw_vtbl_shape" "$Tests\b458_webview2_raw_call\B458.vbp" "$Tests\b451_tv_sink\VBWebView2Impl.tlb" @(
-    'L"DocumentTitle"), (int32_t)(intptr_t)(__wvout',
     'vb6_IVbCollectionRawCall(',
     'vb6_ComPackObject(col)',
     'vb6_ComVarClear(_pa_v',
-    'vb6_RawArgI32((-1))',
-    'vb6_RawArgStr(vb6_BSTR_FromStr(L"about:blank"))') @(
+    'vb6_RawArgI32((-1))') @(
     'vb6_NumVal',
     'vb6_ComCall(m_web',
     'vb6_ComSetProp(st')
+# b458 generic TypeLib-driven raw-vtable fixture: no WebView2 names anywhere; a synthetic
+# declaration TLB (VB-friendly projected Long/4-Long signatures) paired with a synthetic ABI
+# TLB (LPWSTR, record, out buffer pointer, hyper/Currency out) by shared IIDs.  Locks:
+#   - hidden retval string out -> (intptr_t)(__rvout)
+#   - record by value packed from 4 scalar args -> vb6_type__FakeRect + RawArgI32 fields
+#   - Currency input/out uses vb6_RawArgCur + __rvcur temp scaling
+#   - raw [out] buffer pointer fed by companion ByVal Long addr -> vb6_RawArgHandle(addr)
+#   - explicit ByRef out long writes to lvalue -> (void*)&(n)
+#   - full raw record typedef is emitted generically (no RTL hardcoded APIRECT/APIPOINT)
+Test-CodegenNoteTypelib "b458_generic_raw_typelib_shape" "$Tests\b458_generic_raw_vtable\B458G.vbp" "$Tests\b458_generic_raw_vtable\fake_decl.tlb" @(
+    'L"Title"), (int32_t)(intptr_t)(__rvout',
+    'vb6_type__FakeRect',
+    'vb6_RawArgI32(10)',
+    'vb6_RawArgStr(vb6_BSTR_FromStr(L"https://example.invalid/"))',
+    'vb6_RawArgHandle(addr)',
+    '(void*)&(n)',
+    'vb6_RawArgCur(0.0)',
+    '__rvcur') @(
+    'vb6_ComCall(m_thing',
+    'vb6_ComSetProp(m_thing',
+    'WebView2',
+    'webview2') -AbiTypelib "$Tests\b458_generic_raw_vtable\fake_abi.tlb"
+Test-VbpBuild "b458_generic_raw_typelib_x86" "$Tests\b458_generic_raw_vtable\B458G.vbp" -Arch "x86" -ExtraArgs @(
+    ('--typelib "' + "$Tests\b458_generic_raw_vtable\fake_decl.tlb" + '"'),
+    ('--abi-typelib "' + "$Tests\b458_generic_raw_vtable\fake_abi.tlb" + '"'))
 Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creation\B801.vbp" -Arch "x86"
 # b802 (账 #305 第386刀): CheckBoxCombo demo UC's runtime dynamic combo path.
 #   UserControl_Initialize: Set cmbX = UserControl.Controls.Add("VB.ComboBox","cmbX")

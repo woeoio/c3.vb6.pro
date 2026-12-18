@@ -47,6 +47,22 @@ struct ComParamInfo {
     bool hasDefault = false;   // 有默认值
     // 账 #305 第446刀 (具名类型地基): 具名用户类型原名 (接口/UDT/enum 的 TKIND 名), 内置=空。
     std::string typeName;
+    // 通用纯 vtable 客户端调用：TypeLib TYPEDESC 还原出的真实 C ABI 类型
+    // (如 int32_t*、ICoreWebView2Settings**、wchar_t*、CURRENCY*、tagRECT)。
+    std::string abiType;
+};
+
+struct ComRecordFieldInfo {
+    std::string name;
+    std::string abiType;
+    uint32_t offset = 0;
+    uint32_t size = 0;
+};
+
+struct ComRecordInfo {
+    std::string name;
+    std::vector<ComRecordFieldInfo> fields;
+    uint32_t size = 0;
 };
 
 struct ComMemberInfo {
@@ -61,6 +77,10 @@ struct ComMemberInfo {
     // (泛型 ComGetProp ⇄ vb6_ComGetIntProp, 而 Name 是 BSTR)。初值 = Variant = "不知道"。
     Vb6Type returnType = Vb6Type::Variant;  // 返回类型 (Method/PropertyGet)
     std::string returnTypeName;  // 账 #305 第446刀 (具名类型地基): 返回具名用户类型原名, 内置=空
+    // 通用纯 vtable 客户端调用：FUNCDESC.elemdescFunc 的真实 C ABI 返回类型，
+    // 以及它是否 HRESULT（COM 标准返回槽，需要检查 HRESULT 并在失败时抛错）。
+    std::string returnAbiType;
+    bool returnsHresult = false;
     std::vector<ComParamInfo> params;  // 参数列表
     int32_t memid = 0;          // DISPID (成员ID)
     int32_t vtableIndex = -1;   // vtable偏移 (前期绑定用)
@@ -74,6 +94,7 @@ struct ComMemberInfo {
 struct ComInterfaceInfo {
     std::string name;           // 接口名 (如 "IFileSystem3")
     std::string iidStr;         // IID字符串 (如 "{2A0A3E20-...}")
+    std::string baseIidStr;     // 基接口 IID (纯 vtable 继承链用)
     bool isDual = false;        // 双重接口 (dispinterface + vtable)
     bool isDispatch = false;    // 纯IDispatch接口
     std::vector<ComMemberInfo> members;  // 方法/属性列表
@@ -171,11 +192,15 @@ struct TypeLibResult {
     // typelibSinks_ 只收 fromExplicitTypelib=true 的纯接口 —— 不吃注册/vbp Reference typelib,
     // 避免给本就靠 legacy 跑通的存量工程 (如 IObjectSafety) 误发原生薄 vtable (见 revert)。
     bool fromExplicitTypelib = false;
+    // 通用纯 vtable 客户端调用：命令行 `--abi-typelib` 显式提供的真实 ABI 类型库
+    // (例如 SDK 原生 COM 接口库)。它的接口签名覆盖同 IID 的 VB 友好投影声明。
+    bool fromAbiTypelib = false;
 
     std::vector<std::unique_ptr<ComInterfaceInfo>> interfaces;
     std::vector<std::unique_ptr<ComCoClassInfo>> coclasses;
     std::vector<std::unique_ptr<ComModuleInfo>> modules;  // P24-04: TKIND_MODULE
     std::vector<std::unique_ptr<ComEnumInfo>> enums;      // Fix 018: TKIND_ENUM
+    std::vector<std::unique_ptr<ComRecordInfo>> records;  // TKIND_RECORD (ABI 布局/UB 类型)
 
     // 按名称查找coclass (不区分大小写)
     ComCoClassInfo* findCoClass(const std::string& name) const {
@@ -296,11 +321,23 @@ private:
     std::unique_ptr<ComEnumInfo> parseEnum(void* pTypeInfo,
                                             const std::string& name);
 
+    // 通用纯 vtable 客户端调用：解析 TKIND_RECORD 并保留字段顺序/偏移/ABI 类型。
+    std::unique_ptr<ComRecordInfo> parseRecord(void* pTypeInfo,
+                                               const std::string& name);
+
     // 从FUNCDESC解析方法/属性
     ComMemberInfo parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int index);
 
     // 从VARDESC解析属性
     ComMemberInfo parseVarDesc(void* pTypeInfo, void* pVarDesc);
+
+    // TYPEDESC → 通用 C ABI 类型文本 (指针/接口/UDT/VT_LPWSTR/枚举别名都还原成真实宽度).
+    // 输出示例: int32_t, int32_t*, double, wchar_t*, wchar_t**, CURRENCY*, tagRECT,
+    // ICoreWebView2Settings**。该文本只描述平台 ABI，与具体库无关。
+    std::string abiTypeOf(void* pTypeDesc, void* pTypeInfo, int depth = 0);
+
+    // 该 ABI 类型文本的字节宽度 (仅用于记录字段布局；未知返回 0).
+    static uint32_t abiTypeSize(const std::string& abiType);
 
     // TYPEDESC → Vb6Type 映射
     // 账 #305 第446刀 (具名类型地基): outNamedType 非空时, 若解析出的是**具名用户类型**

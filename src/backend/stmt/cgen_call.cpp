@@ -761,11 +761,11 @@ void CCodeGen::visit(CallStmt& node) {
             // 走 SDK vtable, 不能对非 IDispatch 的裸接口指针发 vb6_ComCall。
             {
                 bool rawStmtHandled = false;
-                if (earlyBoundSym_ && isWebView2RawSymbol(earlyBoundSym_)) {
+                if (earlyBoundSym_ && isRawVtableSymbol(earlyBoundSym_)) {
                     ComSigView svRawStmt = comSigViewOf(earlyBoundSym_, comMemberName_);
                     std::string rawCallStmt;
                     if (svRawStmt.found && svRawStmt.sig
-                        && emitWebView2RawCallExpr(earlyBoundSym_, comObjExpr_, comMemberName_,
+                        && emitRawVtableCallExpr(earlyBoundSym_, comObjExpr_, comMemberName_,
                                                    svRawStmt.sig, {}, rawCallStmt)) {
                         callExpr = rawCallStmt;
                         isEarlyBoundCom_ = false;

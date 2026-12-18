@@ -1,0 +1,694 @@
+#include "backend/cgen.hpp"
+#include "common/raw_vtable_abi.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <iostream>
+
+namespace vb6c3 {
+
+namespace {
+
+bool startsWith(const std::string& s, const char* p) {
+    return s.rfind(p, 0) == 0;
+}
+
+std::string stripConst(std::string s) {
+    size_t p;
+    while ((p = s.find("const")) != std::string::npos) s.erase(p, 5);
+    std::string out;
+    for (char c : s) if (!std::isspace(static_cast<unsigned char>(c))) out.push_back(c);
+    return out;
+}
+
+std::string lowerAscii(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+bool isIVbCollectionIid(const std::string& iid) {
+    return normalizeRawIid(iid) == "A4C46780499F101BBB7800AA00383CBB";
+}
+
+struct RawTypeInfo {
+    std::string raw;
+    std::string base;
+    int stars = 0;
+    bool isOut = false;
+    bool isRetval = false;
+    bool isOptional = false;
+    bool isRecord = false;
+    bool isInterface = false;
+    bool isPointerLike = false;
+    bool isSingleFieldI64Record = false;
+
+    bool isI32() const { return !stars && !isPointerLike && base == "int32_t"; }
+    bool isU32() const { return !stars && !isPointerLike && base == "uint32_t"; }
+    bool isI16() const { return !stars && !isPointerLike && base == "int16_t"; }
+    bool isU16() const { return !stars && !isPointerLike && base == "uint16_t"; }
+    bool isU64() const { return !stars && !isPointerLike && base == "uint64_t"; }
+    bool isI64() const { return !stars && !isPointerLike && base == "int64_t"; }
+    bool isDouble() const { return !stars && !isPointerLike && base == "double"; }
+    bool isFloat() const { return !stars && !isPointerLike && base == "float"; }
+    bool isToken() const { return isSingleFieldI64Record; }
+    bool isVariantPtr() const { return stars == 1 && base == "VARIANT"; }
+    bool isCurrency() const { return !stars && !isPointerLike && base == "CURRENCY"; }
+    bool isCurrencyRef() const { return stars == 1 && base == "CURRENCY"; }
+    bool isStringPtr() const { return stars == 1 && base == "wchar_t" && !isOut; }
+    bool isStringOut() const { return stars >= 2 && base == "wchar_t"; }
+};
+
+// 把 TypeLib 的 TYPEDESC 规范化串拆成 (base, stars)，并识别记录/接口/指针。
+RawTypeInfo rawTypeOfText(const std::string& rawText, int32_t dir,
+                          const RawRecordMap* records) {
+    RawTypeInfo t;
+    t.raw = rawText;
+    t.isOut = (dir & 6) != 0;
+    t.isRetval = (dir & 4) != 0;
+    t.isOptional = (dir & 8) != 0;
+    std::string s = stripConst(rawText);
+    t.stars = 0;
+    while (!s.empty() && s.back() == '*') {
+        s.pop_back();
+        t.stars++;
+    }
+    t.base = s;
+    const RawRecord* rec = nullptr;
+    if (records && !t.base.empty()) {
+        auto it = records->find(t.base);
+        if (it != records->end()) rec = &it->second;
+    }
+    t.isRecord = (rec != nullptr);
+    if (rec && rec->fields.size() == 1) {
+        const std::string& ft = rec->fields[0].abiType;
+        if (ft == "int64_t" || ft == "uint64_t") t.isSingleFieldI64Record = true;
+    }
+    const bool scalarLike = t.base == "void" || t.base == "wchar_t" || t.base == "char"
+        || t.base == "BSTR" || t.base == "VARIANT" || t.base == "CURRENCY"
+        || t.base == "SAFEARRAY" || t.base == "int8_t" || t.base == "uint8_t"
+        || t.base == "int16_t" || t.base == "uint16_t" || t.base == "int32_t"
+        || t.base == "uint32_t" || t.base == "int64_t" || t.base == "uint64_t"
+        || t.base == "float" || t.base == "double";
+    // 指针到非标量、非记录类型即 COM 接口指针。
+    t.isInterface = t.stars >= 1 && !t.isRecord && !scalarLike && !t.base.empty();
+    t.isPointerLike = t.stars > 0 || t.base == "BSTR" || t.base == "SAFEARRAY";
+    return t;
+}
+
+RawTypeInfo rawTypeOf(const RawVtableParam& p, const RawRecordMap* records) {
+    return rawTypeOfText(p.abiType, p.dir, records);
+}
+
+std::string rawRecordCType(const std::string& base, const RawRecordMap* records) {
+    if (records) {
+        auto it = records->find(base);
+        if (it != records->end() && !it->second.vbTypeName.empty()) {
+            return "vb6_type_" + it->second.vbTypeName;
+        }
+    }
+    std::string l = lowerAscii(base);
+    if (l == "tagrect" || l == "rect") return "RECT";
+    if (l == "tagpoint" || l == "point") return "POINT";
+    if (l == "apirect" || l == "apipoint") return "vb6_type_" + base;
+    return base;
+}
+
+std::string rawRecordFieldCType(const std::string& abi, const RawRecordMap* records) {
+    RawTypeInfo t = rawTypeOfText(abi, 1, records);
+    if (t.isRecord) return t.isToken() ? "int64_t" : rawRecordCType(t.base, records);
+    if (t.isDouble()) return "double";
+    if (t.isFloat()) return "float";
+    if (t.isU64()) return "uint64_t";
+    if (t.isI64()) return "int64_t";
+    if (t.isCurrency()) return "int64_t";
+    if (t.isU32()) return "uint32_t";
+    if (t.isU16()) return "uint16_t";
+    if (t.isI16()) return "int16_t";
+    if (t.base == "uint8_t" || t.base == "int8_t") return t.base;
+    if (t.isPointerLike || t.stars > 0 || t.isInterface) return "void*";
+    if (t.isI32()) return "int32_t";
+    return "int32_t";
+}
+
+std::string rawRecordFieldName(const std::string& name, size_t index) {
+    std::string out;
+    for (unsigned char c : name) {
+        if (std::isalnum(c) || c == '_') out.push_back(static_cast<char>(c));
+    }
+    if (out.empty() || std::isdigit(static_cast<unsigned char>(out[0]))) {
+        out = "f" + std::to_string(index);
+    }
+    return out;
+}
+
+std::string rawBaseCType(const RawTypeInfo& t, const RawRecordMap* records) {
+    if (t.isRecord) {
+        if (t.isToken()) return "int64_t";
+        return rawRecordCType(t.base, records);
+    }
+    if (t.isDouble()) return "double";
+    if (t.isFloat()) return "float";
+    if (t.isU64() || t.isI64()) return t.base;
+    if (t.isU32()) return "uint32_t";
+    if (t.isI16()) return "int16_t";
+    if (t.isU16()) return "uint16_t";
+    if (t.isCurrency()) return "int64_t";
+    if (t.isPointerLike || t.stars > 0 || t.isInterface) return "void*";
+    if (t.isI32()) return "int32_t";
+    return "int32_t";
+}
+
+std::string rawFnParamCType(const RawTypeInfo& t, const RawRecordMap* records) {
+    if (t.isOut) return "void*";
+    if (t.isDouble()) return "double";
+    if (t.isFloat()) return "float";
+    if (t.isU64()) return "uint64_t";
+    if (t.isI64() || t.isToken()) return "int64_t";
+    if (t.isCurrency()) return "int64_t";
+    if (t.isRecord) return rawRecordCType(t.base, records);
+    if (t.isU32()) return "uint32_t";
+    if (t.isI16()) return "int16_t";
+    if (t.isU16()) return "uint16_t";
+    if (t.isI32()) return "int32_t";
+    return "void*";
+}
+
+// 把 VB Variant 实参转成记录字段所需的 C 标量/指针实参。
+std::string rawRecordFieldArg(const std::string& av, const std::string& fieldAbi,
+                              const RawRecordMap* records) {
+    RawTypeInfo f = rawTypeOfText(fieldAbi, 1, records);
+    if (f.isDouble()) return "vb6_RawArgDbl(" + av + ")";
+    if (f.isFloat()) return "(float)vb6_RawArgDbl(" + av + ")";
+    if (f.isU64()) return "(uint64_t)vb6_RawArgI64(" + av + ")";
+    if (f.isI64() || f.isToken()) return "vb6_RawArgI64(" + av + ")";
+    if (f.isCurrency()) return "vb6_RawArgCur(" + av + ")";
+    if (f.isU32()) return "(uint32_t)vb6_RawArgI32(" + av + ")";
+    if (f.isI16()) return "(int16_t)vb6_RawArgI32(" + av + ")";
+    if (f.isU16()) return "(uint16_t)vb6_RawArgI32(" + av + ")";
+    if (f.isI32()) return "vb6_RawArgI32(" + av + ")";
+    if (f.isStringPtr()) return "vb6_RawArgStr(" + av + ")";
+    if (f.isInterface) return "vb6_RawArgObj(" + av + ")";
+    if (f.isPointerLike) return "vb6_RawArgHandle(" + av + ")";
+    return "vb6_RawArgI32(" + av + ")";
+}
+
+bool rawTypeIsInterfaceOut(const RawTypeInfo& t) {
+    return t.isOut && t.isInterface;
+}
+
+bool rawTypeIsPointerOut(const RawTypeInfo& t) {
+    return t.isOut && (t.isInterface || t.isStringOut()
+                       || (t.base == "void" && t.stars >= 2)
+                       || (t.stars >= 2 && !t.isRecord)
+                       || (t.base == "BSTR" && t.stars == 1));
+}
+
+int visibleParamCount(const Symbol::ComMethodSig* sig) {
+    if (!sig) return 0;
+    int n = 0;
+    for (const auto& p : sig->params) if (!p.isRetVal) n++;
+    return n;
+}
+
+} // namespace
+
+void CCodeGen::ensureRawRecordType(const std::string& base) {
+    if (!rawVtableRecords_ || base.empty()) return;
+    auto it = rawVtableRecords_->find(base);
+    if (it == rawVtableRecords_->end()) return;
+    const std::string ctype = rawRecordCType(base, rawVtableRecords_);
+    if (usedRawRecordDefs_.count(ctype)) return;
+    const RawRecord* rec = &it->second;
+    if (!rec->vbTypeName.empty()) {
+        auto cit = rawVtableRecords_->find(rec->vbTypeName);
+        if (cit != rawVtableRecords_->end()) rec = &cit->second;
+    }
+    // 先保证嵌套 record 字段的类型定义出现。
+    for (const auto& f : rec->fields) {
+        RawTypeInfo ft = rawTypeOfText(f.abiType, 1, rawVtableRecords_);
+        if (ft.isRecord && !ft.isToken()) ensureRawRecordType(ft.base);
+    }
+    const std::string typeBase = (ctype.rfind("vb6_type_", 0) == 0)
+        ? ctype.substr(std::strlen("vb6_type_")) : ctype;
+    std::string guard = "VB6_TYPE_" + typeBase + "_DEFINED";
+    for (char& c : guard) {
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') c = '_';
+    }
+    std::string block = "#ifndef " + guard + "\n#define " + guard + "\n";
+    block += "typedef struct " + ctype + " {\n";
+    for (size_t i = 0; i < rec->fields.size(); ++i) {
+        block += "    " + rawRecordFieldCType(rec->fields[i].abiType, rawVtableRecords_)
+               + " " + rawRecordFieldName(rec->fields[i].name, i) + ";\n";
+    }
+    block += "} " + ctype + ";\n#endif\n";
+    usedRawRecordDefs_[ctype] = block;
+    usedRawRecordDefOrder_.push_back(ctype);
+}
+
+bool CCodeGen::isRawVtableSymbol(const Symbol* comSym) const {
+    if (!comSym || comSym->kind != SymbolKind::ComInterface
+        || comSym->comIidStr.empty() || !rawVtableAbis_) return false;
+    return rawVtableAbis_->find(normalizeRawIid(comSym->comIidStr)) != rawVtableAbis_->end();
+}
+
+bool CCodeGen::emitRawVtableGetterExpr(const Symbol* comSym, const std::string& objExpr,
+                                       const std::string& memberName,
+                                       const Symbol::ComMethodSig* tlbSig,
+                                       std::string& resultExpr) {
+    if (!isRawVtableSymbol(comSym) || !tlbSig) return false;
+    return emitRawVtableCallExpr(comSym, objExpr, memberName, tlbSig, {}, resultExpr);
+}
+
+bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& objExpr,
+                                     const std::string& memberName,
+                                     const Symbol::ComMethodSig* tlbSig,
+                                     const std::vector<Expr*>& args,
+                                     std::string& resultExpr) {
+    if (!isRawVtableSymbol(comSym) || !tlbSig) return false;
+    lastRawResultIface_ = nullptr;
+    lastRawResultExpr_.clear();
+    const auto itAbi = rawVtableAbis_->find(normalizeRawIid(comSym->comIidStr));
+    if (itAbi == rawVtableAbis_->end()) return false;
+    const RawVtableIface& abiIface = itAbi->second;
+    const RawVtableMethod* raw = abiIface.findSlot(tlbSig->vtableIndex);
+    if (!raw) return false;
+
+    // Visible companion params (retval slots are hidden from VB call syntax).
+    std::vector<const ParameterInfo*> vis;
+    for (const auto& p : tlbSig->params) if (!p.isRetVal) vis.push_back(&p);
+
+    // Receiver is evaluated once into a pending void*.
+    const std::string recvVar = "__rvrecv" + std::to_string(tempCounter_++);
+    c_.addPending("void* " + recvVar + " = (void*)(" + objExpr + ");");
+
+    // Lazily evaluate one user argument (each AST argument once).
+    std::vector<std::string> argVals(args.size());
+    std::vector<bool> argEmitted(args.size(), false);
+    auto getArg = [&](size_t i) -> std::string {
+        if (i >= args.size() || !args[i]) return "0";
+        if (!argEmitted[i]) {
+            emitExpr(*args[i]);
+            argVals[i] = lastExpr_;
+            argEmitted[i] = true;
+        }
+        return argVals[i];
+    };
+
+    struct BoundArg {
+        std::string pass;
+        std::string fnType;
+    };
+    std::vector<BoundArg> bound;
+    bound.reserve(raw->params.size());
+    std::vector<std::string> postActions;
+
+    std::string checkName = memberName.empty() ? "COM call" : memberName;
+    std::string checkStr;
+    for (char c : checkName) {
+        if (c == '"' || c == '\\') continue;
+        checkStr.push_back(c);
+    }
+
+    struct HiddenOut {
+        int rawIndex = -1;
+        RawTypeInfo ti;
+        std::string var;
+        bool isRetval = false;
+    };
+    std::vector<HiddenOut> hiddenOuts;
+
+    auto addHiddenOut = [&](const RawTypeInfo& ti, bool isRetval) -> std::string {
+        const std::string v = "__rvout" + std::to_string(tempCounter_++);
+        std::string hiddenCType;
+        if (ti.isVariantPtr()) {
+            hiddenCType = "vb6_VARIANT";
+        } else if (ti.isRecord && ti.stars == 1 && !ti.isToken()) {
+            ensureRawRecordType(ti.base);
+            std::string rn;
+            for (const auto& p : tlbSig->params) {
+                if (p.isRetVal && !p.comTypeName.empty()) {
+                    rn = p.comTypeName;
+                    break;
+                }
+            }
+            const Symbol* rs = rn.empty() ? nullptr
+                : symTab_.lookupModule(Symbol::toLower(rn));
+            if (!rn.empty() && rs && rs->kind == SymbolKind::UserDefinedType) {
+                hiddenCType = "vb6_type_" + rn;
+                usedUdtTypes_.insert(rn);
+            } else {
+                hiddenCType = rawRecordCType(ti.base, rawVtableRecords_);
+            }
+        } else {
+            hiddenCType = rawBaseCType(ti, rawVtableRecords_);
+        }
+        c_.addPending(hiddenCType + " " + v + " = {0};");
+        HiddenOut h;
+        h.ti = ti;
+        h.var = v;
+        h.isRetval = isRetval;
+        hiddenOuts.push_back(h);
+        return "(void*)&" + v;
+    };
+
+    const int rawN = static_cast<int>(raw->params.size());
+    size_t vi = 0;
+    for (int ri = 0; ri < rawN; ++ri) {
+        const RawVtableParam& rp = raw->params[ri];
+        const RawTypeInfo ti = rawTypeOf(rp, rawVtableRecords_);
+        const bool hasLaterInput = [&]() {
+            for (int k = ri + 1; k < rawN; ++k) {
+                RawTypeInfo nt = rawTypeOf(raw->params[k], rawVtableRecords_);
+                if (!nt.isOut) return true;
+            }
+            return false;
+        }();
+        const bool explicitParam = !ti.isOut || (vi < vis.size() && !hasLaterInput);
+        (void)explicitParam;
+
+        // 通用记录参数适配：真实 ABI 期待一个按值 record（例如 Win32 RECT/POINT），
+        // 而 VB 投影把字段拆成连续标量实参时，按 TKIND_RECORD 字段顺序打包成 C 记录。
+        if (!ti.isOut && ti.isRecord && !ti.isToken()) {
+            const RawRecord* rec = nullptr;
+            if (rawVtableRecords_) {
+                auto rit = rawVtableRecords_->find(ti.base);
+                if (rit != rawVtableRecords_->end()) rec = &rit->second;
+            }
+            if (rec && !rec->fields.empty() && vis.size() >= vi + rec->fields.size()) {
+                ensureRawRecordType(ti.base);
+                const std::string rv = "__rvrec" + std::to_string(tempCounter_++);
+                std::string init = "{ ";
+                for (size_t j = 0; j < rec->fields.size(); ++j) {
+                    if (j) init += ", ";
+                    init += rawRecordFieldArg(getArg(vi + j), rec->fields[j].abiType,
+                                              rawVtableRecords_);
+                }
+                init += " }";
+                const std::string ctype = rawRecordCType(ti.base, rawVtableRecords_);
+                c_.addPending(ctype + " " + rv + " = " + init + ";");
+                bound.push_back({rv, ctype});
+                vi += rec->fields.size();
+                continue;
+            }
+            if (rec && rec->fields.size() == 1 && vi < vis.size() && vi < args.size()
+                && args[vi]) {
+                // 单字段 record（如 token）与 64 位标量 ABI 等价
+                const std::string ft = rec->fields[0].abiType;
+                const std::string av = getArg(vi);
+                if (ft == "int64_t" || ft == "uint64_t") {
+                    bound.push_back({"vb6_RawArgI64(" + av + ")", "int64_t"});
+                    vi++;
+                    continue;
+                }
+            }
+            // 没有可展开的标量实参：保留一个零值记录局部量（ABI 形状仍正确）。
+            ensureRawRecordType(ti.base);
+            const std::string rv = "__rvrec" + std::to_string(tempCounter_++);
+            const std::string ctype = rawRecordCType(ti.base, rawVtableRecords_);
+            c_.addPending(ctype + " " + rv + " = {0};");
+            bound.push_back({rv, ctype});
+            if (vi < vis.size()) vi++;
+            continue;
+        }
+
+        if (ti.isOut) {
+            // 原始 ABI 的 [out] 标记可能只是数组/缓冲区方向说明（如 MIDL 的
+            // RemoteRead 把缓冲区标成 out）。若声明侧还有对应的可见实参，
+            // 按声明侧的方向决定它是“承载地址的标量”还是显式 ByRef 输出；
+            // 只有声明侧已无对应实参的 out 才是隐藏返回值。
+            if (ti.isRetval || vi >= vis.size()) {
+                bound.push_back({addHiddenOut(ti, ti.isRetval), "void*"});
+                continue;
+            }
+            const ParameterInfo* outTp = vis[vi];
+            const bool scalarCarrier = outTp->isByVal
+                && (outTp->type == Vb6Type::Long || outTp->type == Vb6Type::Integer
+                    || outTp->type == Vb6Type::LongPtr || outTp->type == Vb6Type::LongLong
+                    || outTp->type == Vb6Type::ULong || outTp->type == Vb6Type::UInteger
+                    || outTp->type == Vb6Type::ULongLong);
+            if (scalarCarrier && ti.isPointerLike) {
+                const std::string av = getArg(vi);
+                bound.push_back({"vb6_RawArgHandle(" + av + ")", "void*"});
+                vi++;
+                continue;
+            }
+            {
+                const bool companionCurrency = outTp
+                    && outTp->type == Vb6Type::Currency
+                    && (ti.isRecord || ti.isCurrency() || ti.isI64() || ti.isU64()
+                        || ((ti.base == "int64_t" || ti.base == "uint64_t" || ti.base == "CURRENCY")
+                            && ti.stars == 1));
+                if (ti.isCurrencyRef() || companionCurrency) {
+                    if (vi >= vis.size()) return false;
+                    if (vi >= args.size() || !args[vi]) {
+                        if (!ti.isOptional) return false;
+                        bound.push_back({"((void*)0)", "void*"});
+                        vi++;
+                        continue;
+                    }
+                    const std::string av = getArg(vi);
+                    const std::string cv = "__rvcur" + std::to_string(tempCounter_++);
+                    c_.addPending("int64_t " + cv + " = (int64_t)vb6_RawArgCur(" + av + ");");
+                    bound.push_back({"((void*)&" + cv + ")", "void*"});
+                    Expr* an = args[vi];
+                    if (an && (an->kind == ASTNodeKind::IdentifierExpr
+                               || an->kind == ASTNodeKind::MemberAccessExpr)) {
+                        postActions.push_back(av + " = (double)" + cv + " / 10000.0");
+                    }
+                    vi++;
+                    continue;
+                }
+                if (vi >= vis.size()) return false;
+                if (vi >= args.size() || !args[vi]) {
+                    if (!ti.isOptional) return false;
+                    bound.push_back({"((void*)0)", "void*"});
+                    vi++;
+                    continue;
+                }
+                const std::string av = getArg(vi);
+                Expr* an = args[vi];
+                std::string pass;
+                if (an && (an->kind == ASTNodeKind::IdentifierExpr
+                           || an->kind == ASTNodeKind::MemberAccessExpr
+                           || an->kind == ASTNodeKind::NewExpr)) {
+                    pass = "(void*)&(" + av + ")";
+                } else {
+                    if (ti.isRecord) ensureRawRecordType(ti.base);
+                    const std::string tv = "__rvarg" + std::to_string(tempCounter_++);
+                    c_.addPending(rawBaseCType(ti, rawVtableRecords_) + " " + tv + " = 0;");
+                    pass = "(void*)&" + tv;
+                }
+                bound.push_back({pass, "void*"});
+                vi++;
+            }
+            continue;
+        }
+
+        // Input parameter.
+        if (vi >= vis.size()) continue;
+        if (ti.isOptional && (vi >= args.size() || !args[vi])) {
+            const std::string ft = rawFnParamCType(ti, rawVtableRecords_);
+            bound.push_back({ft == "void*" ? "((void*)0)" : "0", ft});
+            vi++;
+            continue;
+        }
+        const ParameterInfo* tp = vis[vi];
+        const std::string av = getArg(vi);
+        if (ti.isVariantPtr()) {
+            const std::string vv = "__rvvar" + std::to_string(tempCounter_++);
+            c_.addPending("vb6_VARIANT " + vv + " = vb6_VariantFromValue(" + av + ");");
+            bound.push_back({"((void*)&" + vv + ")", "void*"});
+            vi++;
+            continue;
+        }
+        if (tp && tp->type == Vb6Type::Currency
+            && (ti.isCurrency() || ti.isRecord || ti.isI64() || ti.isU64())) {
+            // 声明侧以 Currency 投影 64 位标量/单字段 record (如流位置) 时保持缩放语义。
+            bound.push_back({"vb6_RawArgCur(" + av + ")", "int64_t"});
+            vi++;
+            continue;
+        }
+        if (ti.isCurrency()) {
+            bound.push_back({"vb6_RawArgCur(" + av + ")", "int64_t"});
+            vi++;
+            continue;
+        }
+        if (ti.isInterface) {
+            const std::string cls = (args.size() > vi && args[vi])
+                ? inferClassTypeOfExpr(*args[vi]) : std::string();
+            const std::string sink = tp ? tvSinkNameOfType(tp->comTypeName) : std::string();
+            if (!cls.empty() && !sink.empty() && tvSinkClasses_
+                && tvSinkClasses_->count(Symbol::toLower(cls))) {
+                const std::string tmp = "__rvobj" + std::to_string(tempCounter_++);
+                c_.addPending("void* " + tmp + " = vb6_tv_thin_" + cIdent(cls) + "_" + cIdent(sink)
+                              + "((void*)(" + av + "));");
+                bound.push_back({tmp, "void*"});
+            } else {
+                bound.push_back({"vb6_RawArgObj(" + av + ")", "void*"});
+            }
+        } else if (ti.isStringPtr()) {
+            bound.push_back({"vb6_RawArgStr(" + av + ")", "void*"});
+        } else if (ti.isDouble()) {
+            bound.push_back({"vb6_RawArgDbl(" + av + ")", "double"});
+        } else if (ti.isFloat()) {
+            bound.push_back({"(float)vb6_RawArgDbl(" + av + ")", "float"});
+        } else if (ti.isU64()) {
+            bound.push_back({"(uint64_t)vb6_RawArgI64(" + av + ")", "uint64_t"});
+        } else if (ti.isI64() || ti.isToken()) {
+            bound.push_back({"vb6_RawArgI64(" + av + ")", "int64_t"});
+        } else if (ti.isU32()) {
+            bound.push_back({"(uint32_t)vb6_RawArgI32(" + av + ")", "uint32_t"});
+        } else if (ti.isI16()) {
+            bound.push_back({"(int16_t)vb6_RawArgI32(" + av + ")", "int16_t"});
+        } else if (ti.isU16()) {
+            bound.push_back({"(uint16_t)vb6_RawArgI32(" + av + ")", "uint16_t"});
+        } else if (ti.isI32()) {
+            bound.push_back({"vb6_RawArgI32(" + av + ")", "int32_t"});
+        } else if (ti.isRecord) {
+            ensureRawRecordType(ti.base);
+            const std::string rv = "__rvrec" + std::to_string(tempCounter_++);
+            const std::string ctype = rawRecordCType(ti.base, rawVtableRecords_);
+            c_.addPending(ctype + " " + rv + " = {0};");
+            bound.push_back({rv, ctype});
+        } else {
+            bound.push_back({"vb6_RawArgHandle(" + av + ")", "void*"});
+        }
+        vi++;
+    }
+
+    bool hasHiddenRetval = false;
+    bool sigHasRetvalParam = false;
+    for (const auto& p : tlbSig->params) if (p.isRetVal) sigHasRetvalParam = true;
+    for (const auto& h : hiddenOuts) if (h.isRetval) hasHiddenRetval = true;
+    if (!hasHiddenRetval && sigHasRetvalParam && !hiddenOuts.empty()) {
+        hiddenOuts.back().isRetval = true;
+    }
+
+    std::string call;
+    if (isIVbCollectionIid(comSym->comIidStr) && raw->slot >= 7 && raw->slot <= 11) {
+        // C3 内置 Collection 不是 COM 对象；外部 VB6 Collection 是真 COM 对象。
+        // 运行时桥按对象种类与 slot 分派，这是编译器内建 Collection 的通用适配。
+        call = "vb6_IVbCollectionRawCall(" + recvVar + ", " + std::to_string(raw->slot);
+        for (const auto& b : bound) call += ", " + b.pass;
+        for (size_t k = bound.size(); k < 4; ++k) call += ", ((void*)0)";
+        call += ")";
+    } else {
+        std::string retC = "HRESULT";
+        if (!raw->returnsHresult) {
+            retC = raw->returnAbiType.empty() ? "int32_t" : raw->returnAbiType;
+        }
+        std::string fnType = retC + " (__stdcall *)(void*";
+        for (const auto& b : bound) fnType += ", " + b.fnType;
+        fnType += ")";
+        call = "((" + fnType + ")(*(void***)(void*)" + recvVar + ")[" + std::to_string(raw->slot) + "])("
+             + recvVar;
+        for (const auto& b : bound) call += ", " + b.pass;
+        call += ")";
+        call = "(" + call + ")";
+    }
+
+    std::string hrCall;
+    if (raw->returnsHresult || raw->returnAbiType.empty() || raw->returnAbiType == "int32_t") {
+        hrCall = "((int32_t)(" + call + "))";
+    } else if (raw->returnAbiType == "void") {
+        hrCall = "((void)(" + call + "))";
+    } else {
+        hrCall = "((" + raw->returnAbiType + ")(" + call + "))";
+    }
+
+    if (!postActions.empty()) {
+        const std::string hrTmp = "__rvhr" + std::to_string(tempCounter_++);
+        c_.addPending("int32_t " + hrTmp + " = 0;");
+        std::string seq = "((" + hrTmp + " = ((int32_t)(" + call + "))), ";
+        for (const auto& pa : postActions) seq += pa + ", ";
+        seq += hrTmp + ")";
+        hrCall = seq;
+    }
+
+    const HiddenOut* hiddenRet = nullptr;
+    for (const auto& h : hiddenOuts) if (h.isRetval) hiddenRet = &h;
+
+    const std::string checkCall = "vb6_RawComCheckHr(" + hrCall + ", L\"" + checkStr + "\")";
+
+    if (hiddenRet) {
+        std::string val;
+        const RawTypeInfo& ti = hiddenRet->ti;
+        if (ti.isVariantPtr()) {
+            val = hiddenRet->var;
+        } else if (ti.isRecord && !ti.isToken()) {
+            val = hiddenRet->var;
+        } else if (ti.isRecord && ti.isToken()) {
+            val = "(int64_t)(" + hiddenRet->var + ")";
+        } else if (rawTypeIsInterfaceOut(ti) || rawTypeIsPointerOut(ti)) {
+            if (tlbSig->returnType == Vb6Type::Long) {
+                val = "(int32_t)(intptr_t)(" + hiddenRet->var + ")";
+            } else {
+                val = "(void*)(" + hiddenRet->var + ")";
+            }
+        } else if (ti.isDouble()) {
+            val = "(double)(" + hiddenRet->var + ")";
+        } else if (ti.isFloat()) {
+            val = "(float)(" + hiddenRet->var + ")";
+        } else if (ti.isU64() || ti.isI64()) {
+            val = "(int64_t)(" + hiddenRet->var + ")";
+        } else {
+            val = "(int32_t)(" + hiddenRet->var + ")";
+        }
+        if (raw->returnsHresult)
+            resultExpr = "((" + checkCall + ", " + val + "))";
+        else
+            resultExpr = "(" + val + ")";
+        if (ti.isInterface) {
+            // 由 TypeLib 记录的同 IID 声明接口符号（非 ABI 投影）作为链式访问的接收者类型。
+            std::string compName = abiIface.symbolName;
+            for (const auto& kv : *rawVtableAbis_) {
+                if (kv.second.name == ti.base || kv.second.symbolName == ti.base) {
+                    compName = kv.second.symbolName;
+                    break;
+                }
+            }
+            if (compName.empty()) compName = ti.base;
+            const Symbol* retSym = symTab_.lookupModule(Symbol::toLower(compName));
+            if (!retSym) retSym = symTab_.lookupModule(Symbol::toLower(ti.base));
+            if (retSym && retSym->kind == SymbolKind::ComInterface) {
+                lastRawResultIface_ = retSym;
+                lastRawResultExpr_ = resultExpr;
+            }
+        }
+        return true;
+    }
+
+    if (raw->returnsHresult && tlbSig->returnType == Vb6Type::Void) {
+        resultExpr = "(void)" + checkCall;
+        return true;
+    }
+    resultExpr = hrCall;
+    return true;
+}
+
+bool CCodeGen::emitRawVtablePropPutStmt(const Symbol* comSym, const std::string& objExpr,
+                                        const std::string& memberName,
+                                        Expr& valueNode) {
+    if (!isRawVtableSymbol(comSym)) return false;
+    ComSigView sv = comSigViewOf(comSym, memberName);
+    if (!sv.found || !sv.sig) return false;
+    const int32_t putSlot = sv.isGet ? sv.sig->vtableIndex + 1 : sv.sig->vtableIndex;
+    const auto itAbi = rawVtableAbis_->find(normalizeRawIid(comSym->comIidStr));
+    if (itAbi == rawVtableAbis_->end() || !itAbi->second.findSlot(putSlot)) return false;
+
+    std::string expr;
+    Symbol::ComMethodSig putSig;
+    putSig.vtableIndex = putSlot;
+    putSig.returnType = Vb6Type::Void;
+    ParameterInfo pv;
+    pv.name = "Value";
+    pv.type = Vb6Type::Variant;
+    pv.isByVal = true;
+    putSig.params.push_back(pv);
+    if (!emitRawVtableCallExpr(comSym, objExpr, memberName, &putSig,
+                               std::vector<Expr*>{&valueNode}, expr)) return false;
+    c_.emitLine(expr + ";  /* raw vtable property put */");
+    return true;
+}
+
+} // namespace vb6c3

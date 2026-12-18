@@ -100,8 +100,14 @@ bool TypeLibParser::parseTypeLib(void* pTypeLib, TypeLibResult& result) {
                 }
                 break;
             }
+            case TKIND_RECORD: {
+                auto rec = parseRecord(pTI, typeName);
+                if (rec) {
+                    result.records.push_back(std::move(rec));
+                }
+                break;
+            }
             case TKIND_ALIAS:
-            case TKIND_RECORD:
             default:
                 break;
         }
@@ -155,7 +161,7 @@ bool TypeLibParser::parseTypeLib(void* pTypeLib, TypeLibResult& result) {
     }
 
     return !result.interfaces.empty() || !result.coclasses.empty()
-        || !result.modules.empty() || !result.enums.empty();
+        || !result.modules.empty() || !result.enums.empty() || !result.records.empty();
 }
 
 // ============================================================
@@ -193,6 +199,23 @@ std::unique_ptr<ComInterfaceInfo> TypeLibParser::parseInterface(void* pTypeInfo,
             // 假设基接口是IUnknown, 3个方法
             vtableBase = 3;
         }
+    }
+
+    // 基接口 IID (用于通用纯 vtable 继承链合并). 只记录第一个非 source 接口.
+    for (UINT i = 0; i < pTypeAttr->cImplTypes && iface->baseIidStr.empty(); ++i) {
+        INT implFlags = 0;
+        if (FAILED(pTI->GetImplTypeFlags(i, &implFlags))) continue;
+        if (implFlags & IMPLTYPEFLAG_FSOURCE) continue;
+        HREFTYPE refType = 0;
+        if (FAILED(pTI->GetRefTypeOfImplType(i, &refType))) continue;
+        ITypeInfo* pBaseTI = nullptr;
+        if (FAILED(pTI->GetRefTypeInfo(refType, &pBaseTI)) || !pBaseTI) continue;
+        TYPEATTR* pBaseAttr = nullptr;
+        if (SUCCEEDED(pBaseTI->GetTypeAttr(&pBaseAttr)) && pBaseAttr) {
+            iface->baseIidStr = iidToString((const uint8_t*)&pBaseAttr->guid);
+            pBaseTI->ReleaseTypeAttr(pBaseAttr);
+        }
+        pBaseTI->Release();
     }
 
     // 保存需要的值后释放
@@ -505,6 +528,58 @@ std::unique_ptr<ComEnumInfo> TypeLibParser::parseEnum(void* pTypeInfo,
     }
 
     return en;
+}
+
+// ============================================================
+// 通用纯 vtable 客户端调用: 解析 TKIND_RECORD (字段序/偏移/ABI 类型)
+// ============================================================
+
+std::unique_ptr<ComRecordInfo> TypeLibParser::parseRecord(void* pTypeInfo,
+                                                           const std::string& name) {
+    ITypeInfo* pTI = static_cast<ITypeInfo*>(pTypeInfo);
+    auto rec = std::make_unique<ComRecordInfo>();
+    rec->name = name;
+
+    TYPEATTR* pTypeAttr = nullptr;
+    HRESULT hr = pTI->GetTypeAttr(&pTypeAttr);
+    if (FAILED(hr) || !pTypeAttr) return nullptr;
+    UINT cVars = pTypeAttr->cVars;
+    pTI->ReleaseTypeAttr(pTypeAttr);
+
+    uint32_t end = 0;
+    for (UINT i = 0; i < cVars; i++) {
+        VARDESC* pVarDesc = nullptr;
+        hr = pTI->GetVarDesc(i, &pVarDesc);
+        if (FAILED(hr) || !pVarDesc) continue;
+        if (pVarDesc->varkind == VAR_PERINSTANCE) {
+            ComRecordFieldInfo f;
+            BSTR varName = nullptr;
+            pTI->GetDocumentation(pVarDesc->memid, &varName, nullptr, nullptr, nullptr);
+            if (varName) {
+                for (UINT j = 0; j < SysStringLen(varName); j++) f.name += (char)varName[j];
+                SysFreeString(varName);
+            }
+            f.abiType = abiTypeOf(&pVarDesc->elemdescVar.tdesc, pTI);
+#ifdef NONAMELESSUNION
+            f.offset = static_cast<uint32_t>(pVarDesc->u.oInst);
+#else
+            f.offset = static_cast<uint32_t>(pVarDesc->oInst);
+#endif
+            f.size = abiTypeSize(f.abiType);
+            rec->fields.push_back(std::move(f));
+            // 只按已解析字段估算 record 大小；常见 Win32/COM 小记录均无嵌套 record。
+            uint32_t fsz = rec->fields.back().size;
+            if (fsz == 0) {
+                // 记录字段（嵌套 record/未知指针）保守按指针宽度或 8 字节处理
+                fsz = 4;
+            }
+            if (rec->fields.back().offset + fsz > end)
+                end = rec->fields.back().offset + fsz;
+        }
+        pTI->ReleaseVarDesc(pVarDesc);
+    }
+    rec->size = end;
+    return rec;
 }
 
 } // namespace vb6c3

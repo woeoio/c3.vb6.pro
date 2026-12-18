@@ -1,0 +1,23 @@
+import "oaidl.idl";
+import "ocidl.idl";
+
+[uuid(9A7E0001-1111-4000-8000-000000000001), version(1.0)]
+library FakeDecl {
+    importlib("stdole2.tlb");
+    typedef struct _FakeRect {
+        long left;
+        long top;
+        long right;
+        long bottom;
+    } FakeRect;
+    [uuid(9A7E1001-2222-4000-8000-000000000002), version(1.0), pointer_default(unique)]
+    interface IFakeThing : IUnknown {
+        [propget] HRESULT Title([out, retval] long* value);
+        [propget] HRESULT Count([out, retval] long* value);
+        [propput] HRESULT Enabled([in] long value);
+        HRESULT SetRect([in] long left, [in] long top, [in] long right, [in] long bottom);
+        HRESULT Navigate([in] BSTR url);
+        HRESULT Fill([in] long addr, [in] long count, [in, out] long* outCount);
+        HRESULT Seek([in] CY offset, [in] long origin, [in, out] CY* newPos);
+    };
+};

@@ -244,36 +244,6 @@ void Driver::buildSharedTypelibSymbols() {
             tab.define(std::move(sym));
         }
 
-        // blade-458: VBWebView2Impl.tlb declares two Win32 record types
-        // (APIRECT / APIPOINT). The lightweight typelib parser only registers
-        // coclasses/enums/interfaces, so expose their record layout here.
-        // Layout matches Win32 RECT (Left,Top,Right,Bottom) / POINT (x,y).
-        bool hasWebView2Companion = false;
-        for (auto& iface : tl->interfaces) {
-            if (iface->name.rfind("IVBCoreWebView2", 0) == 0) {
-                hasWebView2Companion = true;
-                break;
-            }
-        }
-        if (hasWebView2Companion) {
-            auto defineWin32Record = [&](const char* recName,
-                                         const std::vector<const char*>& fieldNames) {
-                if (tab.lookupModule(Symbol::toLower(recName))) return;
-                std::unique_ptr<Symbol> recSym(new Symbol(
-                    SymbolKind::UserDefinedType, recName, Vb6Type::UserDefinedType,
-                    SourceLocation{}, AccessLevel::Public));
-                recSym->isBuiltin = true;
-                for (const char* fn : fieldNames) {
-                    Symbol::UdtMemberInfo mi;
-                    mi.name = fn;
-                    mi.type = Vb6Type::Long;
-                    recSym->udtMembers.emplace_back(std::move(mi));
-                }
-                tab.define(std::move(recSym));
-            };
-            defineWin32Record("APIRECT", {"Left", "Top", "Right", "Bottom"});
-            defineWin32Record("APIPOINT", {"x", "y"});
-        }
         // Fix 018: 注册COM枚举成员为EnumMember符号 (TextCompare/adStateClosed 等)
         // COM 类型库的 TKIND_ENUM 解析后, 成员作为全局可见命名常量注入符号表.
         // hasConstValue=true 使 cgen 发出数值 (经 Fix 017-P1/P3 路径), 避免裸名 C2065.
@@ -334,6 +304,32 @@ void Driver::buildSharedTypelibSymbols() {
                     }
                 }
             }
+        }
+    }
+
+    // 通用纯 vtable / TypeLib 支持：把显式/ABI TypeLib 导出的 TKIND_RECORD 注册为
+    // 内置 UDT 符号，供 VB 源码使用（如 APIRECT/APIPOINT 这类由 TypeLib 声明的布局）。
+    for (auto& tlRec : typelibParser_->cachedResults()) {
+        if (!tlRec || (!tlRec->fromExplicitTypelib && !tlRec->fromAbiTypelib)) continue;
+        for (auto& rec : tlRec->records) {
+            if (!rec || rec->name.empty()) continue;
+            if (tab.lookupModule(Symbol::toLower(rec->name))) continue;
+            std::unique_ptr<Symbol> recSym(new Symbol(
+                SymbolKind::UserDefinedType, rec->name, Vb6Type::UserDefinedType,
+                SourceLocation{}, AccessLevel::Public));
+            recSym->isBuiltin = true;
+            for (auto& f : rec->fields) {
+                Symbol::UdtMemberInfo mi;
+                mi.name = f.name;
+                if (f.abiType == "double" || f.abiType == "float") mi.type = Vb6Type::Double;
+                else if (f.abiType == "int16_t" || f.abiType == "uint16_t") mi.type = Vb6Type::Integer;
+                else if (f.abiType == "int8_t" || f.abiType == "uint8_t") mi.type = Vb6Type::Byte;
+                else if (f.abiType == "int64_t" || f.abiType == "uint64_t"
+                         || f.abiType.find('*') != std::string::npos) mi.type = Vb6Type::LongPtr;
+                else mi.type = Vb6Type::Long;
+                recSym->udtMembers.emplace_back(std::move(mi));
+            }
+            tab.define(std::move(recSym));
         }
     }
 

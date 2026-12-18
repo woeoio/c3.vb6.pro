@@ -617,7 +617,7 @@ std::string CCodeGen::resolveComValue(const std::string& unpackType) {
     // P24-07: 早期绑定推断 — 利用TypeLib签名的returnType决策
     if (isEarlyBoundCom_ && earlyBoundSym_) {
         const Symbol* rawComSym = earlyBoundSym_;
-        if (isWebView2RawSymbol(rawComSym)) {
+        if (isRawVtableSymbol(rawComSym)) {
             ComSigView svRaw = comSigViewOf(rawComSym, memberName);
             std::string rawGet;
             bool rawNoArg = svRaw.isGet;
@@ -627,7 +627,7 @@ std::string CCodeGen::resolveComValue(const std::string& unpackType) {
                     if (!pR.isRetVal) { rawNoArg = false; break; }
                 }
             }
-            if (rawNoArg && emitWebView2RawGetterExpr(rawComSym, objExpr, memberName, svRaw.sig, rawGet)) {
+            if (rawNoArg && emitRawVtableGetterExpr(rawComSym, objExpr, memberName, svRaw.sig, rawGet)) {
                 isEarlyBoundCom_ = false;
                 earlyBoundSym_ = nullptr;
                 isComMarker_ = false;
@@ -2017,7 +2017,7 @@ std::string CCodeGen::resolveComMarkerForPack(const std::string& packFnHint) {
     // 前期绑定: 利用签名确定返回类型
     if (isEarlyBoundCom_ && earlyBoundSym_) {
         const Symbol* rawComSym = earlyBoundSym_;
-        if (isWebView2RawSymbol(rawComSym)) {
+        if (isRawVtableSymbol(rawComSym)) {
             ComSigView svRaw = comSigViewOf(rawComSym, memName);
             std::string rawGet;
             bool rawNoArg = svRaw.isGet;
@@ -2027,7 +2027,7 @@ std::string CCodeGen::resolveComMarkerForPack(const std::string& packFnHint) {
                     if (!pR.isRetVal) { rawNoArg = false; break; }
                 }
             }
-            if (rawNoArg && emitWebView2RawGetterExpr(rawComSym, objExpr, memName, svRaw.sig, rawGet)) {
+            if (rawNoArg && emitRawVtableGetterExpr(rawComSym, objExpr, memName, svRaw.sig, rawGet)) {
                 isEarlyBoundCom_ = false;
                 earlyBoundSym_ = nullptr;
                 isComMarker_ = false;

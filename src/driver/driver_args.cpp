@@ -115,6 +115,10 @@ std::pair<CompileOptions, int> Driver::parseArgs(int argc, char* argv[]) {
             opts.typelibRefs.push_back(argv[++i]);  // P6.3: 显式TypeLib引用
             opts.explicitTypelibRefs.push_back(argv[i]);  // 账 #305 第50刀 点1: 标记为 CLI 显式源
         }
+        else if (arg == "--abi-typelib" && i + 1 < argc) {
+            // 通用纯 vtable 调用: 用真实 COM ABI 类型库的签名覆盖同 IID 的投影声明
+            opts.abiTypelibRefs.push_back(argv[++i]);
+        }
         else if (arg == "--no-auto-typelib") {
             opts.autoTypelib = false;  // P6.3: 禁用自动TypeLib加载
         }
@@ -255,6 +259,7 @@ void Driver::printHelp() {
               << "\n"
               << "TypeLib/COM 选项:\n"
               << "  --typelib <文件>    显式引用TypeLib\n"
+              << "  --abi-typelib <文件> 真实COM ABI TypeLib (按IID为纯vtable调用提供原生签名)\n"
               << "  --no-auto-typelib   禁用自动TypeLib加载\n"
               << "  --progid <前缀>     ActiveX DLL的ProgID前缀\n"
               << "  --libid <字符串>    显式指定TypeLib的LibID\n"

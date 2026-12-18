@@ -689,7 +689,7 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     // return (e.g. DocumentTitle) for a same-named class String property
                     // via the lookupModule(memberName) fallback below.
                     if (itc != knownTypedComVars_.end()
-                        && isWebView2RawSymbol(itc->second)) {
+                        && isRawVtableSymbol(itc->second)) {
                         ComSigView sv = comSigViewOf(itc->second, ma.memberName);
                         if (sv.found && sv.sig && sv.sig->returnType != Vb6Type::Unknown) {
                             return sv.sig->returnType;

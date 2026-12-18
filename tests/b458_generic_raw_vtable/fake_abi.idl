@@ -1,0 +1,24 @@
+import "oaidl.idl";
+import "ocidl.idl";
+
+typedef struct tagFakeRect {
+    long left;
+    long top;
+    long right;
+    long bottom;
+} tagFakeRect;
+
+[uuid(9A7E0002-1111-4000-8000-000000000001), version(1.0)]
+library FakeAbi {
+    importlib("stdole2.tlb");
+    [uuid(9A7E1001-2222-4000-8000-000000000002), version(1.0), pointer_default(unique)]
+    interface IFakeThing : IUnknown {
+        [propget] HRESULT Title([out, retval] LPWSTR* value);
+        [propget] HRESULT Count([out, retval] long* value);
+        [propput] HRESULT Enabled([in] long value);
+        HRESULT SetRect([in] tagFakeRect r);
+        HRESULT Navigate([in] LPWSTR url);
+        HRESULT Fill([out] long* slot, [in] long count, [out] long* outCount);
+        HRESULT Seek([in] hyper offset, [in] ULONG origin, [out] hyper* newPos);
+    };
+};

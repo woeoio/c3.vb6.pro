@@ -16,18 +16,6 @@
 #include "vb6rtl_runtime.h"
 #include "vb6rtl_userctl.h"  // Fix 105: UserControl/Ambient/Extender/PropertyPage 宿主
 
-/* blade-458: VBWebView2Impl.tlb record types (Win32-compatible layout). */
-typedef struct vb6_type_APIRECT {
-    int32_t Left;
-    int32_t Top;
-    int32_t Right;
-    int32_t Bottom;
-} vb6_type_APIRECT;
-typedef struct vb6_type_APIPOINT {
-    int32_t x;
-    int32_t y;
-} vb6_type_APIPOINT;
-
 /* blade-458: raw companion IVbCollection dispatch. Handles C3's internal
  * vb6forms Collection object and falls back to the COM vtable for external
  * native Collection instances. Slot numbers are absolute vtable slots. */

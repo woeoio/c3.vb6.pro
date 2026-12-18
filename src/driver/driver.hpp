@@ -6,6 +6,7 @@
 #include "semantics/symbol_table.hpp"
 #include "semantics/type_system.hpp"
 #include "com/typelib_parser.hpp"
+#include "common/raw_vtable_abi.hpp"
 #include "project/frm_parser.hpp"
 #include "driver/static_lib.hpp"    // ai/024: 静态库寻址 (LibSearchPaths)
 #include "backend/asm_proc.hpp"     // ai/vb-asm-extension-spec: Asm 过程降级元数据
@@ -76,6 +77,9 @@ struct CompileOptions {
     //   子集)。typelibSinks_ 只收这些源里的纯接口 —— 不吃 vbp Reference=/注册 typelib (否则
     //   IObjectSafety 这类注册纯接口被误收 → 给存量工程新发薄 vtable → 回归, 见 revert 78975eb8)。
     std::vector<std::string> explicitTypelibRefs;
+    // 通用纯 vtable 客户端调用：命令行 `--abi-typelib` 指定真实 ABI 类型库。
+    // 与 `--typelib` 声明的 VB 友好投影接口按 IID 配对，代码生成只从该库取 ABI 签名。
+    std::vector<std::string> abiTypelibRefs;
     bool autoTypelib = true;                 // 自动从源码中提取COM类型并加载TypeLib
 
     // C30-11 第十一刀（只读诊断）: 把已加载类型库的 coclass/默认接口成员逐条打印出来后退出。
@@ -247,6 +251,10 @@ private:
     //   从 typelibParser_->cachedResults() 建, 只注入发码层专用薄 vtable 发射器 (不进 ifaces_
     //   /语义校验)。key=接口名小写。见 interfaces_registry.hpp TypelibSinkMap 注释。
     TypelibSinkMap typelibSinks_;
+    // 通用纯 vtable 客户端调用 ABI 表：IID(归一化) -> 真实 vtable/参数 ABI，
+    // 以及 TKIND_RECORD 布局表。由 runTypeLibImport 从所有显式/ABI TypeLib 构建。
+    RawVtableAbiMap rawVtableAbis_;
+    RawRecordMap rawVtableRecords_;
     // 方案2 路1: 实现了≥1 typelib 纯 sink 接口的类名集合 (小写), 供 ByRef 转换那一闸。
     std::unordered_set<std::string> typelibSinkClasses_;
     // vbp 的 Name= 字段（ProgID 默认值与确定性 mint 的 <Proj>，与 projectBaseName_ 分叉，见 D46）
@@ -406,6 +414,7 @@ private:
     bool runPreprocess(const CompileOptions& options);
     bool runParser(const CompileOptions& options);
     bool runTypeLibImport(const CompileOptions& options);  // P6.3: 加载TypeLib+注册COM类型
+    void buildRawVtableAbiMaps();  // 从已加载 TypeLib 建通用纯 vtable ABI 表
 
     // C30-11 第十一刀: --dump-com-sigs 的唯一实现 —— 把已加载类型库的 coclass/默认接口/
     // 成员逐条打到 os（tab 分隔，生成内建签名表用）。filter 非空时只打名字含它的类型库/coclass。

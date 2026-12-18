@@ -140,11 +140,11 @@
                 const Symbol* comSym = earlyBoundSym_;
                 earlyBoundSym_ = nullptr;
                 bool rawArgDone = false;
-                if (isWebView2RawSymbol(comSym)) {
+                if (isRawVtableSymbol(comSym)) {
                     ComSigView svRawArg = comSigViewOf(comSym, memName);
                     std::string rawGetArg;
                     if (svRawArg.isGet
-                        && emitWebView2RawGetterExpr(comSym, objExpr, memName, svRawArg.sig, rawGetArg)) {
+                        && emitRawVtableGetterExpr(comSym, objExpr, memName, svRawArg.sig, rawGetArg)) {
                         isComMarker_ = false;
                         lastExpr_ = rawGetArg;
                         rawArgDone = true;

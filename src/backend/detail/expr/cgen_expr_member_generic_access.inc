@@ -29,7 +29,7 @@
             }
         }
         if (chainZeroArg
-            && emitWebView2RawGetterExpr(chainRawIface, baseExpr, node.memberName,
+            && emitRawVtableGetterExpr(chainRawIface, baseExpr, node.memberName,
                                          svChain.sig, rawChainExpr)) {
             isEarlyBoundCom_ = false;
             earlyBoundSym_ = nullptr;
@@ -178,7 +178,11 @@
             }
         }
         // 非COM对象值, 按结构体字段处理
-        lastExpr_ = objExpr + "." + cIdent(node.memberName);
+        {
+            const std::string udtCT = inferUdtTypeOfExpr(*node.object);
+            lastExpr_ = objExpr + "."
+                + cIdent(canonicalUdtMemberName(udtCT, node.memberName));
+        }
         return;
     }
 
@@ -456,6 +460,10 @@
             return;
         }
         // 兜底 (嵌套 UDT 等非对象标记不应出现) → 普通字段
-        lastExpr_ = objExpr + "." + cIdent(node.memberName);
+        {
+            const std::string udtCT = inferUdtTypeOfExpr(*node.object);
+            lastExpr_ = objExpr + "."
+                + cIdent(canonicalUdtMemberName(udtCT, node.memberName));
+        }
         return;
     }

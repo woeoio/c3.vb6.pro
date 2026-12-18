@@ -518,9 +518,9 @@
         std::string memberName = std::move(comMemberName_);
         // blade-458: WebView2 property put through raw vtable (put slot is
         // getter slot + 1; the companion typelib only keeps the getter sig).
-        if (isEarlyBoundCom_ && earlyBoundSym_ && isWebView2RawSymbol(earlyBoundSym_)) {
+        if (isEarlyBoundCom_ && earlyBoundSym_ && isRawVtableSymbol(earlyBoundSym_)) {
             const Symbol* putSym = earlyBoundSym_;
-            if (emitWebView2RawPropPutStmt(putSym, objExpr, memberName, *node.value)) {
+            if (emitRawVtablePropPutStmt(putSym, objExpr, memberName, *node.value)) {
                 earlyBoundSym_ = nullptr;
                 isEarlyBoundCom_ = false;
                 return;

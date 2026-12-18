@@ -91,12 +91,28 @@
                 typedefBlock += "typedef struct vb6_cls_" + clsName + " vb6_cls_" + clsName + ";\n";
             }
         }
+        for (const auto& u : usedUdtTypes_) ensureRawRecordType(u);
+        if (!usedRawRecordDefOrder_.empty()) {
+            std::string rawDefs = "\n/* VB6_RAW_RECORD_DEFS_BEGIN */\n";
+            for (const auto& rawName : usedRawRecordDefOrder_) {
+                auto dit = usedRawRecordDefs_.find(rawName);
+                if (dit != usedRawRecordDefs_.end()) rawDefs += dit->second;
+            }
+            rawDefs += "/* VB6_RAW_RECORD_DEFS_END */\n";
+            if (!rawDefs.empty()) {
+                std::string rmarker = "#include \"vb6rtl.h\"";
+                size_t rpos = header_.find(rmarker);
+                if (rpos != std::string::npos) {
+                    rpos = header_.find('\n', rpos);
+                    if (rpos != std::string::npos) header_.insert(rpos + 1, rawDefs);
+                }
+            }
+        }
         // Fix 010: VB6 UDT类型前向声明
         // C11允许typedef重定义, 无条件发出 — 解决类struct中UDT类型先使用后定义的问题
         if (!usedUdtTypes_.empty()) {
             typedefBlock += "\n// VB6 UDT类型前向声明\n";
             for (const auto& udtName : usedUdtTypes_) {
-                if (udtName == "APIRECT" || udtName == "APIPOINT") continue;
                 typedefBlock += "typedef struct vb6_type_" + udtName + " vb6_type_" + udtName + ";\n";
             }
         }

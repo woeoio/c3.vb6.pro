@@ -1,25 +1,15 @@
 ﻿# check_q1_alias_narrowing.ps1 - 账 #305 第53刀 (blade-453) 的结构哨兵。
 #
-# 为什么要这一道 (ProcessMonitor 实证):
-#   WebView2Loader.CreateCoreWebView2EnvironmentWithOptions 在 C3 进程里扫**错**的
-#   EdgeUpdate 发布通道 GUID ({0D50BFEC}=Dev, 而非已装的 {F3017226}=Stable/Evergreen),
-#   同步返回 ERROR_FILE_NOT_FOUND (0x80070002)。对照实验: 纯 C++ caller (真 handler +
-#   NULL options) 走同一个 loader/同一台机 → Create 扫 {F3017226} SUCCESS。分叉唯一来自
-#   C3 薄 options 对象。根因: 薄对象把原始 MS options 接口 IID 也一并应答了 —— 账 #50 的
-#   Q1 别名表给 IVBWebView2EnvironmentOptions 挂了 {0EA2394C}(此 SDK 根本没有)/
-#   {C48D539F}(=Options7, 比基础 Options 多 10+ 槽), 却用同一枚 8 槽基础 vtable 应答 ⇒
-#   loader QI "成功"后按 richer 接口越界读脏槽 → 误判发布通道 → FILE_NOT_FOUND。
-#   IVBWebView2EnvironmentOptions 的 tlb IID {2FDE08A8} 本就 == 真 ICoreWebView2EnvironmentOptions,
-#   正常 IID 查询天然命中, 无需别名。
+# 背景: 早期版本在 driver_frontend.cpp 里维护了一张按产品名硬编码的
+#   kQ1AliasTab，把 WebView2 的完成回调 handler 挂到原生 MS IID 上。
+#   后来引入通用 TypeLib 元数据驱动后，sink/handler 的 IID 直接来自
+#   声明 TypeLib，不再需要（也不允许）在编译器里按产品名写别名表；
+#   当年 options 的 {0EA2394C}/{C48D539F} 越界别名会触发 80070002，也要防止回归。
 #
 # 这一道钉住的不变量 (改坏了会红):
-#   Q1 kQ1AliasTab 初始化块必须存在 (哨兵不空转)。
-#   Q2 块内**不得**再给 options 挂别名: 既无 "ivbwebview2environmentoptions" 键, 也无
-#      {0EA2394C} / {C48D539F} —— 重新引入 = 回到 80070002。
-#   Q3 块内**必须**保留 env 完成回调 handler 的别名 {4E8A3389} + 其键
-#      (handler 的 TLB IID / MS ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler;
-#       blade-451/458 实证 handler 薄指针靠这条别名被 WebView2 按真 IID QI 命中;
-#       旧值 {B96D755E} 是 ICoreWebView2Environment 的 IID, 不是 handler, 不得回归)
+#   Q1 driver_frontend.cpp 必须仍能被读取，且**不得**再出现 kQ1AliasTab 硬编码别名表。
+#   Q2 源文件里不得出现 options/handler 产品名键或已证伪的 MS IID
+#      (0EA2394C / C48D539F / B96D755E / 4E8A3389)，IID 一律来自 TypeLib。
 #
 # 用法: powershell -File scripts/check_q1_alias_narrowing.ps1 [-Root <检出根>]   (PASS => exit 0)
 
@@ -29,44 +19,26 @@ $root = if ($Root) { (Resolve-Path $Root).Path } else { Split-Path -Parent $PSSc
 $srcPath = Join-Path $root 'src\driver\driver_frontend.cpp'
 if (-not (Test-Path -LiteralPath $srcPath)) { Write-Host ('FAIL missing ' + $srcPath); exit 1 }
 $text = [System.IO.File]::ReadAllText($srcPath)
+# 只看代码，不把解释历史教训的注释当硬编码。
+$code = [regex]::Replace($text, '/\*[\s\S]*?\*/', '')
+$code = [regex]::Replace($code, '//[^\r\n]*', '')
 
 $fails = @()
-
-# ---- Q1: 切出 kQ1AliasTab 的初始化块 ----
-$startTag = 'kQ1AliasTab[] ='
-$si = $text.IndexOf($startTag)
-if ($si -lt 0) { Write-Host 'FAIL Q1: 找不到 kQ1AliasTab 初始化 (改名/搬走 = 哨兵空转)'; exit 1 }
-$braceOpen = $text.IndexOf('{', $si)
-if ($braceOpen -lt 0) { Write-Host 'FAIL Q1: kQ1AliasTab 没有 { 起始'; exit 1 }
-# 匹配大括号深度, 取出整个 { ... } 块
-$depth = 0; $end = -1
-for ($i = $braceOpen; $i -lt $text.Length; $i++) {
-    $c = $text[$i]
-    if ($c -eq '{') { $depth++ }
-    elseif ($c -eq '}') { $depth--; if ($depth -eq 0) { $end = $i; break } }
+if ($code -match 'kQ1AliasTab') {
+    $fails += 'Q1: driver_frontend.cpp 又出现 kQ1AliasTab 硬编码产品别名表 (应改由 TypeLib 提供 IID)'
 }
-if ($end -lt 0) { Write-Host 'FAIL Q1: kQ1AliasTab 大括号未闭合'; exit 1 }
-$block = $text.Substring($braceOpen, $end - $braceOpen + 1)
-
-# ---- Q2: options 不得再被别名为 richer MS IIDs ----
-if ($block -match 'ivbwebview2environmentoptions') {
-    $fails += 'Q2: kQ1AliasTab 里仍有 "ivbwebview2environmentoptions" 键 (options 不该挂 raw 别名)'
+foreach ($bad in @('ivbwebview2environmentoptions', 'ivbwebview2createenvironmentcompletedhandler',
+                   '0EA2394C', 'C48D539F', 'B96D755E', '4E8A3389')) {
+    if ($code -imatch $bad) {
+        $fails += ('Q2: driver_frontend.cpp 仍出现产品名/IID 硬编码 "' + $bad + '" (TypeLib 元数据驱动禁止按库特判)')
+    }
 }
-foreach ($bad in @('0EA2394C', 'C48D539F')) {
-    if ($block -imatch $bad) { $fails += ('Q2: kQ1AliasTab 里仍出现 {0x}' + $bad + ' (越界 richer-Options 别名, 回归 80070002)') }
-}
-
-# ---- Q3: handler 别名必须保留 (env 完成回调靠它) ----
-if ($block -imatch '4E8A3389') { $q3okH = $true } else { $q3okH = $false; $fails += 'Q3: kQ1AliasTab 丢了 handler 别名 {4E8A3389} (env 完成回调 QI 会回归)' }
-if ($block -imatch 'B96D755E') { $fails += 'Q3: kQ1AliasTab 仍出现 env IID {B96D755E} (不是 handler IID, 会错答 QI)' }
-if ($block -match 'ivbwebview2createenvironmentcompletedhandler') { $q3okK = $true } else { $q3okK = $false; $fails += 'Q3: kQ1AliasTab 丢了 handler 键 (create environment completed handler)' }
 
 if ($fails.Count -gt 0) {
-    Write-Host 'FAIL: Q1 alias 收窄不变量被破坏:'
+    Write-Host 'FAIL: Q1 alias 收窄/通用化不变量被破坏:'
     foreach ($f in $fails) { Write-Host ('  ' + $f) }
     exit 1
 }
 
-$keys = ([regex]::Matches($block, '"([a-z0-9]+)"\s*,')).Count
-Write-Host ('OK check_q1_alias_narrowing: Q1 块在; Q2 options 无 raw 别名 (无 ivbwebview2environmentoptions / 0EA2394C / C48D539F); Q3 handler {4E8A3389}+键保留; 表内键数~' + $keys)
+Write-Host 'OK check_q1_alias_narrowing: 无 kQ1AliasTab 硬编码别名表; 无 WebView2 产品名/已证伪 IID 特判 (IID 全部来自 TypeLib)'
 exit 0

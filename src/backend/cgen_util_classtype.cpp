@@ -1283,6 +1283,21 @@ std::string CCodeGen::ndAtnSubscriptArg(const std::vector<std::string>& idxExprs
 // resolveTypeRef 把 mi.type 兜底成 Variant (同 arg_emit Fix 210 那条同源问题), 若
 // 装箱就发出 `field = vb6_VariantFromValue(This)` → 字段是 typed ptr 收 VARIANT →
 // C2440。用**声明名**做判据: 只要非空, 这条槽就不是 Variant 容器。
+std::string CCodeGen::canonicalUdtMemberName(const std::string& udtCType,
+                                             const std::string& memberName) const {
+    const std::string prefix = "vb6_type_";
+    if (memberName.empty() || udtCType.size() <= prefix.size()
+        || udtCType.compare(0, prefix.size(), prefix) != 0)
+        return memberName;
+    Symbol* udtSym = lookupTypeSymbol(udtCType.substr(prefix.size()));
+    if (!udtSym || udtSym->kind != SymbolKind::UserDefinedType) return memberName;
+    const std::string memLower = Symbol::toLower(memberName);
+    for (const auto& mi : udtSym->udtMembers) {
+        if (Symbol::toLower(mi.name) == memLower) return mi.name;
+    }
+    return memberName;
+}
+
 std::string CCodeGen::udtFieldTypeRefNameOfTarget(const ASTNode* target) const {
     if (!target) return std::string();
     std::string udtCType, memName;
@@ -1597,7 +1612,8 @@ std::string CCodeGen::appendUdtObjFieldMarker(const std::string& objExpr,
                                               const std::string& member,
                                               const std::string& accessOp) const {
     std::string fieldCType = udtFieldObjCType(udtCType, Symbol::toLower(member));
-    std::string fieldAccess = objExpr + accessOp + cIdent(member);
+    std::string fieldAccess = objExpr + accessOp
+        + cIdent(canonicalUdtMemberName(udtCType, member));
     // 仅对象字段 (项目类 vb6_cls_* / Collection·COM void*) 才追加标记;
     // 嵌套 UDT (vb6_type_*) 与标量/字符串等原样返回 — 嵌套 UDT 继续由
     // inferUdtTypeOfExpr / 普通字段拼接处理, 标记残留会干扰函数参数等上下文.

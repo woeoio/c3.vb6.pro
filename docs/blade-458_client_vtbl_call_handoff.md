@@ -169,3 +169,18 @@ call  [ [obj] + slot*4 ]   ; slot = IUnknown(0/1/2) + 第 idx 个方法 → 3+id
 - **CI**：最终 GA run `50363746869` **23/23 全绿**（含 shape-oracle、compile/run/bas/vbp/gui/smoke）；早前 run `50359231440` 对应 `a525de52` 的 emit-manifest `-Bless`：1440 行，改写 14 / 新增 2，覆盖门复算绿。
 
 **边界**：外部 WebView2 runtime 仍只用于本机端到端验证，CI 只跑静态 emit 形状与编译/静态门；新夹具两个输入已在 `a525de52` 完成 emit-manifest 登记。`test_host_decimal` 的 `B165-arr` 负证人同步改为真值（Collection.Add 现在保留整枚 Variant 数组，事件队列/脚本结果需要）。
+
+---
+
+## 10. 2026-12-19 通用 TypeLib 驱动改造（移除 WebView2 专用编译器层）
+
+> 本节覆盖前面“硬编码 WebView2 ABI 表”的实现说明：编译器层不再按库/产品名写入 vtable ABI。
+
+- 删除专用层：`src/backend/webview2_client_abi.{hpp,cpp}`、`src/backend/cgen_util_webview2.cpp`、`src/backend/detail/util/webview2_client_abi.inc`、`scripts/gen_webview2_client_abi.py`，以及 `driver_frontend.cpp` 的 Q1 handler alias 硬编码表、`driver_semantics.cpp` 的 WebView2 专用 record 注入、RTL 的 `APIRECT/APIPOINT` 硬编码 typedef。
+- TypeLib 通用元数据：解析 `TKIND_RECORD` 字段布局与大小、基接口 IID、`TYPEDESC` 还原的 `abiType`/返回 ABI/HRESULT 标记；新增通用 `--abi-typelib <真实 ABI TypeLib>`，按 IID/继承链与 `--typelib <声明 TypeLib>` 配对，记录布局同构匹配（如 `tagRECT` ↔ `APIRECT`），不按产品名特判。
+- 通用 raw vtable 发码器：`src/backend/cgen_util_raw_vtable.cpp` 按 TypeLib ABI 表生成客户端纯 vtable 调用；覆盖标量/指针/接口/字符串/Currency/Variant*/optional/out/hidden retval/HRESULT/属性写/record 按值展开；处理 MIDL `[out]` 缓冲区被声明侧 `ByVal Long` 携带地址、Currency 缩放 out 回写、record 字段大小写按 UDT 符号规范化；按使用到的 TypeLib record 自动生成 C 结构体定义（不再依赖 RTL 手写结构）。
+- 调用方式（不修改原始 VB 工程源码）：
+  `C3.exe TestBrowser.vbp --arch x86 --typelib <path>\VBWebView2Impl.tlb --abi-typelib <sdk>\WebView2.tlb --output-dir <out>`
+  运行目录需放 x86 `WebView2Loader.dll`。
+- 通用夹具：`tests/b458_generic_raw_vtable/` 提供无 WebView2 名称的 synthetic 声明/ABI TypeLib 对（`fake_decl.tlb`/`fake_abi.tlb`）和 VB 工程 `B458G.vbp`；`tests/run_tests.ps1` 增加 codegen shape + `Test-VbpBuild` 用例；`scripts/check_q1_alias_narrowing.ps1` 更新为禁止产品名/IID 硬编码别名表。
+- 验收：C3 重建通过；原始 `C:\Users\Administrator\Downloads\Compressed\VB6-WebBrowser-v1.0\test\TestBrowser.vbp` x86 编译 exit 0；UI smoke 通过初始加载、Dark、HTML→about:blank、JS(6*7)=42、Shot(screenshot.png 11810B)、PDF(page.pdf 35759B) 且进程存活 stderr 空；fake 通用夹具 x86 编译/运行 exit 0；既有 `b451_tv_sink` headless 仍 exit 0。

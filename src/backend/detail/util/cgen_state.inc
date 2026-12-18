@@ -1613,6 +1613,13 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     //   driver 从 typelibParser_->cachedResults() 建、只读注入。仅喂专用薄 vtable 发射器,
     //   与 ivreg_(语义层 checkNewStyleInterface)完全分道。空 = 该工程无 typelib sink, 发码零变。
     const TypelibSinkMap* typelibSinks_ = nullptr;
+    // 通用纯 vtable 客户端调用: IID -> 真实 ABI 方法/参数签名 & TKIND_RECORD 布局 (driver 注入, 只读)
+    const RawVtableAbiMap* rawVtableAbis_ = nullptr;
+    const RawRecordMap* rawVtableRecords_ = nullptr;
+    // 通用纯 vtable 调用里用到的 TypeLib record C 结构体定义 (按依赖顺序)。
+    std::unordered_map<std::string, std::string> usedRawRecordDefs_;
+    std::vector<std::string> usedRawRecordDefOrder_;
+    std::unordered_set<std::string> usedRawRecordTypes_;
     // 方案2 路1: 实现了≥1 typelib 纯 sink 接口的类名 (小写)。ByRef 类实例→sink 形参那一闸用它
     //   判 `vb6_tv_thin_<cls>` 是否存在 (emitTypelibSinkImplTables 发过)。空 = 该工程无 sink 类。
     const std::unordered_set<std::string>* tvSinkClasses_ = nullptr;

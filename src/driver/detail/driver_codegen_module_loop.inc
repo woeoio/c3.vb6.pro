@@ -165,6 +165,7 @@
         cgen.setInterfaceRegistry(&ifaces_);  // tB Interface 契约 (B04): stage 2.7 只读登记表
         cgen.setInterfaceIidMap(&ifaceIds_);  // tB 接口 IID 唯一出口 (B13c): 同一个 Pass E 建的表
         cgen.setTypelibSinks(&typelibSinks_);  // 账 #305 第50刀 (blade-450): typelib 纯 vtable 接口服务端表 (仅发码层, 不进语义层)
+        cgen.setRawVtableAbis(&rawVtableAbis_, &rawVtableRecords_);  // TypeLib 驱动的通用纯 vtable 客户端调用 ABI 表
         cgen.setTypelibSinkClasses(&typelibSinkClasses_);  // 方案2 路1: 有 sink 的类名 (ByRef 转换闸)
         cgen.setViaRegistry(&vias_);          // tB 委托式实现 (B10): stage 2.7 Pass D 裁决表
         cgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
@@ -317,6 +318,14 @@
         size_t insertAt = hdr.find('\n', incPos);
         if (insertAt == std::string::npos) insertAt = incPos + std::strlen("#include \"vb6rtl.h\"");
         else insertAt += 1;
+        // TypeLib record C 定义由后端插在 include 行后；项目 UDT 定义（可能引用
+        // record 字段类型，如 APIMSG.pt As APIPOINT）必须排在它后面。
+        const std::string rawEndMarker = "/* VB6_RAW_RECORD_DEFS_END */";
+        const size_t rawEndPos = hdr.find(rawEndMarker);
+        if (rawEndPos != std::string::npos) {
+            const size_t rawEndLine = hdr.find('\n', rawEndPos);
+            if (rawEndLine != std::string::npos) insertAt = rawEndLine + 1;
+        }
         hdr.insert(insertAt, pre + block);
     }
 

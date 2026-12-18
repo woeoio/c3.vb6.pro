@@ -1607,22 +1607,22 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     };
     ComSigView comSigViewOf(const Symbol* comSym, const std::string& memberName) const;
 
-    // blade-458: raw-vtable client calls for WebView2 interfaces returned by
-    // the runtime. The interface IID is resolved to the checked-in IDL ABI
-    // contract; call/property sites never fall back to IDispatch::Invoke.
-    bool isWebView2RawSymbol(const Symbol* comSym) const;
-    bool emitWebView2RawGetterExpr(const Symbol* comSym, const std::string& objExpr,
-                                   const std::string& memberName,
-                                   const Symbol::ComMethodSig* tlbSig,
-                                   std::string& resultExpr);
-    bool emitWebView2RawCallExpr(const Symbol* comSym, const std::string& objExpr,
+    // 通用纯 vtable 客户端调用：按 TypeLib 提取的 IID/slot/ABI 元数据发原生 vtable 调用。
+    // 不按接口名/产品名特判；任何纯 vtable COM 接口都可走这条路径。
+    bool isRawVtableSymbol(const Symbol* comSym) const;
+    void ensureRawRecordType(const std::string& base);
+    bool emitRawVtableGetterExpr(const Symbol* comSym, const std::string& objExpr,
                                  const std::string& memberName,
                                  const Symbol::ComMethodSig* tlbSig,
-                                 const std::vector<Expr*>& args,
                                  std::string& resultExpr);
-    bool emitWebView2RawPropPutStmt(const Symbol* comSym, const std::string& objExpr,
-                                    const std::string& memberName,
-                                    Expr& valueNode);
+    bool emitRawVtableCallExpr(const Symbol* comSym, const std::string& objExpr,
+                               const std::string& memberName,
+                               const Symbol::ComMethodSig* tlbSig,
+                               const std::vector<Expr*>& args,
+                               std::string& resultExpr);
+    bool emitRawVtablePropPutStmt(const Symbol* comSym, const std::string& objExpr,
+                                  const std::string& memberName,
+                                  Expr& valueNode);
 
     // C30-11 后记: 「这枚 COM 成员的返回类型是不是 Boolean」—— 只问返回类型的那一粒，
     // 不把签名/形参交出去。**_这里也只是转调 comSigViewOf**（C4 口径：comMethods
@@ -2130,6 +2130,10 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // <vbeclipse> <VBFlexGridDemo>: UDT 左值字段的**声明类型名** (`mi.typeRefName`),
     // 空 = 真 Variant 槽, 非空 = 声明过具体类型 (Object/接口/类/UDT)。
     std::string udtFieldTypeRefNameOfTarget(const ASTNode* target) const;
+    // 声明侧 UDT 字段名可能与 VB 源码的大小写不同（尤其 TypeLib 导出的 record），
+    // VB 成员访问大小写不敏感，发 C 字段名前按 UDT 符号规范化。
+    std::string canonicalUdtMemberName(const std::string& udtCType,
+                                       const std::string& memberName) const;
 
     // 账 #305 §11.139 (第一百五十七刀): 这段 C 文本是不是**已经交回标量**的晚绑定读?
     //

@@ -378,6 +378,23 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         for (size_t i = _expBefore; i < _cache.size(); ++i)
             if (_cache[i]) _cache[i]->fromExplicitTypelib = true;
     }
+    // 通用纯 vtable ABI 类型库: 只供客户端原生 vtable 调用取真实签名，不参与
+    // typelibSinks_（服务端薄 vtable）与 VB 声明投影判定。
+    {
+        size_t _abiBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.abiTypelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading --abi-typelib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        for (size_t i = _abiBefore; i < _cache.size(); ++i)
+            if (_cache[i]) _cache[i]->fromAbiTypelib = true;
+    }
     for (int pass = 0; pass < 3; ++pass) {
         for (const auto& ref : options.typelibRefs) {
             if (refKind(ref) != pass) continue;
@@ -652,30 +669,8 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             typelibSinks_.emplace(lo, std::move(sk));
         }
     }
-    // 账 #305 第50刀 (blade-450 B3b): Q1 alias 硬编小表 —— 把实证里 WebView2 对 handler/options 实际
-    //   请求的原生 MS ICoreWebView2* IID 挂到对应 wqweto 伴接口上 (同一套薄 vtable/成员应答多 IID,
-    //   "1、2结合" 机制)。只覆盖 Q1 CreateEnvironmentCompletedHandler + EnvironmentOptions(+2),
-    //   Options3 已由 tlb 侧 IVBWebView2EnvironmentOptions IID 直接命中, 不重复。数据源真接 (路 A,
-    //   MS SDK WebView2 定义) 待后续刀; 本表只为端到端判决性验证。
-    {
-        // 账 #305 第53刀 (blade-453): 收窄 options 别名 —— 实证 (probe_cr: 纯 C++ caller + 真 handler +
-        //   NULL options → Create 扫 {F3017226} SUCCESS; 而 C3 薄对象 Create 扫 {0D50BFEC}) 表明分叉来自
-        //   薄 options 对原始 MS options IIDs 的**过度应答**。IVBWebView2EnvironmentOptions 的 tlb IID
-        //   {2FDE08A8} 本就 == 真 ICoreWebView2EnvironmentOptions (同 8 槽布局, 已核 SDK), 无需别名;
-        //   而 {0EA2394C}(此 SDK 无)/{C48D539F}(=Options7, 多 10+ 槽) 用同一 8 槽基础 vtable 应答会越界
-        //   读到脏槽 → loader 误判发布通道 → 扫 {0D50BFEC} → FILE_NOT_FOUND。删掉这两条, 让 loader
-        //   QI 失败后回退默认 options → 命中 {F3017226}。handler 别名 {4E8A3389} 保留 (env 完成回调需要;
-        //   {B96D755E} 是 environment 自己的 IID, 不是 handler)。
-        static const std::pair<const char*, const std::vector<std::string>> kQ1AliasTab[] = {
-            { "ivbwebview2createenvironmentcompletedhandler",
-              { "{4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D}" }}, // ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
-        };
-        for (auto& kv : kQ1AliasTab) {
-            auto it = typelibSinks_.find(kv.first);
-            if (it == typelibSinks_.end()) continue;
-            for (const auto& g : kv.second) it->second.aliasIids.push_back(g);
-        }
-    }
+    // 纯 vtable sink 的 IID 一律来自 TypeLib 本身（同名/同 IID 由声明库直接给出），
+    // 不再维护按产品名硬编码的 QI alias 表。
     // 方案2 路1 (blade-450 B2b): 记下"实现了≥1 typelib 纯 sink 接口"的类名 (小写), 供发码层
     //   ByRef 类实例→sink 形参那一闸判 `vb6_tv_thin_<cls>` 是否存在。
     typelibSinkClasses_.clear();
@@ -694,7 +689,140 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             if (hasSink) typelibSinkClasses_.insert(Symbol::toLower(mod->moduleName));
         }
     }
+    buildRawVtableAbiMaps();
     return true;  // TypeLib加载失败不阻断编译
+}
+
+// ============================================================
+// 通用纯 vtable 客户端调用: 从已加载 TypeLib 建 IID -> ABI 表
+// ============================================================
+void Driver::buildRawVtableAbiMaps() {
+    rawVtableAbis_.clear();
+    rawVtableRecords_.clear();
+    if (!typelibParser_) return;
+
+    auto& cached = typelibParser_->cachedResults();
+    // 1) 记录布局: 只收显式/ABI TypeLib 的 TKIND_RECORD；同名以后加载者为准。
+    struct RecSource { RawRecord rec; bool fromAbi = false; };
+    std::vector<RecSource> recSources;
+    for (auto& tl : cached) {
+        if (!tl || (!tl->fromExplicitTypelib && !tl->fromAbiTypelib)) continue;
+        for (auto& rec : tl->records) {
+            if (!rec || rec->name.empty()) continue;
+            RecSource src;
+            src.fromAbi = tl->fromAbiTypelib;
+            src.rec.name = rec->name;
+            src.rec.size = rec->size;
+            for (auto& f : rec->fields) {
+                RawRecordField rf;
+                rf.name = f.name;
+                rf.abiType = f.abiType;
+                rf.offset = f.offset;
+                rf.size = f.size;
+                src.rec.fields.push_back(std::move(rf));
+            }
+            rawVtableRecords_[rec->name] = src.rec;
+            recSources.push_back(std::move(src));
+        }
+    }
+    // 同布局配对: 原始 ABI record (如 tagRECT/tagPOINT) 匹配 VB 声明库里的
+    // 对应 record (如 APIRECT/APIPOINT)，发码时用 VB 侧的 C 结构体类型。
+    for (auto& kv : rawVtableRecords_) {
+        RawRecord& rr = kv.second;
+        for (const auto& src : recSources) {
+            if (src.rec.name == rr.name) continue;
+            if (src.fromAbi) continue;
+            if (src.rec.fields.size() != rr.fields.size() || rr.fields.empty()) continue;
+            bool same = true;
+            for (size_t i = 0; i < rr.fields.size(); ++i) {
+                if (src.rec.fields[i].abiType != rr.fields[i].abiType) { same = false; break; }
+            }
+            if (same) { rr.vbTypeName = src.rec.name; break; }
+        }
+    }
+
+    // 2) 纯 vtable 接口 ABI: 跳过 dual/dispatch；普通声明库先入，--abi-typelib 最终覆盖。
+    auto addIface = [&](const ComInterfaceInfo& ifc) {
+        if (ifc.isDispatch || ifc.isDual || ifc.iidStr.empty()) return;
+        RawVtableIface ri;
+        ri.name = ifc.name;
+        ri.iid = ifc.iidStr;
+        ri.baseIid = ifc.baseIidStr;
+        for (auto& m : ifc.members) {
+            if (m.vtableIndex < 0) continue;
+            // 同一 slot 只保留一条 FUNCDESC 定义（get/put 槽位本身不同，不会撞）。
+            bool dup = false;
+            for (auto& ex : ri.methods) if (ex.slot == m.vtableIndex) { dup = true; break; }
+            if (dup) continue;
+            RawVtableMethod rm;
+            rm.slot = m.vtableIndex;
+            rm.name = m.realName.empty() ? m.name : m.realName;
+            rm.returnsHresult = m.returnsHresult;
+            rm.returnAbiType = m.returnAbiType;
+            for (auto& p : m.params) {
+                RawVtableParam rp;
+                int32_t d = 1;
+                switch (p.direction) {
+                    case ComParamDir::Out:    d = 2; break;
+                    case ComParamDir::InOut:  d = 3; break;
+                    case ComParamDir::RetVal: d = 6; break; // out|retval
+                    default:                  d = 1; break;
+                }
+                if (p.isOptional) d |= 8;
+                rp.dir = d;
+                rp.abiType = p.abiType;
+                rm.params.push_back(std::move(rp));
+            }
+            ri.methods.push_back(std::move(rm));
+        }
+        if (ri.methods.empty()) return;
+        rawVtableAbis_[normalizeRawIid(ri.iid)] = std::move(ri);
+    };
+    // 两趟: 非 ABI 声明库先建立，`--abi-typelib` 再覆盖真实 ABI。
+    for (auto& tl : cached) {
+        if (!tl || tl->fromAbiTypelib) continue;
+        if (!tl->fromExplicitTypelib) continue;
+        for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
+    }
+    for (auto& tl : cached) {
+        if (!tl || !tl->fromAbiTypelib) continue;
+        for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
+    }
+
+    // 继承链合并: 把基接口的 vtable 槽补进派生接口，解决投影接口把上游版本的
+    // 方法拍平进同一 IID、而原始 ABI TypeLib 按版本分层声明的问题。
+    for (int iter = 0; iter < 64; ++iter) {
+        bool changed = false;
+        for (auto& kv : rawVtableAbis_) {
+            if (kv.second.baseIid.empty()) continue;
+            auto bit = rawVtableAbis_.find(normalizeRawIid(kv.second.baseIid));
+            if (bit == rawVtableAbis_.end()) continue;
+            for (const auto& bm : bit->second.methods) {
+                if (kv.second.findSlot(bm.slot)) continue;
+                kv.second.methods.push_back(bm);
+                changed = true;
+            }
+        }
+        if (!changed) break;
+    }
+
+    // 3) 每个 IID 选出源码可见的声明接口名（优先非 ABI 投影库的同 IID 接口，
+    //    这样 raw 调用返回接口指针时能落回 VB 源码使用的接口符号）。
+    for (auto& kv : rawVtableAbis_) {
+        std::string norm = kv.first;
+        for (auto& tl : cached) {
+            if (!tl || tl->fromAbiTypelib) continue;
+            for (auto& ifc : tl->interfaces) {
+                if (!ifc) continue;
+                if (normalizeRawIid(ifc->iidStr) == norm) {
+                    kv.second.symbolName = ifc->name;
+                    break;
+                }
+            }
+            if (!kv.second.symbolName.empty()) break;
+        }
+        if (kv.second.symbolName.empty()) kv.second.symbolName = kv.second.name;
+    }
 }
 
 // ============================================================
