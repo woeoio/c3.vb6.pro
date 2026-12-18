@@ -167,6 +167,10 @@ struct TypeLibResult {
     std::string tlbPath;        // 类型库文件路径
     std::string canonPath;      // P24-05: 规范化路径(小写长路径, 用于缓存去重)
     std::string typeLibProjectName;  // P24-04: TypeLib项目名 (VB6工程Name=, 如"VBMANLIB")
+    // 账 #305 第50刀 (blade-450 重设计点1): 该 typelib 是否来自命令行 `--typelib` 显式源。
+    // typelibSinks_ 只收 fromExplicitTypelib=true 的纯接口 —— 不吃注册/vbp Reference typelib,
+    // 避免给本就靠 legacy 跑通的存量工程 (如 IObjectSafety) 误发原生薄 vtable (见 revert)。
+    bool fromExplicitTypelib = false;
 
     std::vector<std::unique_ptr<ComInterfaceInfo>> interfaces;
     std::vector<std::unique_ptr<ComCoClassInfo>> coclasses;

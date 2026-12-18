@@ -360,6 +360,24 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             ref.find('/') == std::string::npos) return 1;   // ProgID
         return 0;                                            // 文件路径
     };
+    // 账 #305 第50刀 (重设计点1): 先单独装载命令行 `--typelib` 显式源并给新缓存项打
+    //   fromExplicitTypelib=true。typelibSinks_ 只吃这些 —— 注册 typelib / vbp Reference 里
+    //   的纯接口 (如 OLE IObjectSafety) 不进表, 避免给本就靠 legacy 跑通的存量工程误发薄 vtable。
+    {
+        size_t _expBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.explicitTypelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading explicit --typelib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        for (size_t i = _expBefore; i < _cache.size(); ++i)
+            if (_cache[i]) _cache[i]->fromExplicitTypelib = true;
+    }
     for (int pass = 0; pass < 3; ++pass) {
         for (const auto& ref : options.typelibRefs) {
             if (refKind(ref) != pass) continue;
@@ -559,6 +577,116 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             typelibIfaceNames_.insert(lo);
             size_t dot = lo.rfind('.');
             if (dot != std::string::npos) typelibIfaceNames_.insert(lo.substr(dot + 1));
+        }
+    }
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): 收集 typelib **纯 vtable 接口**
+    //   (TKIND_INTERFACE: !isDispatch && !isDual → comVtblBase=3) 的服务端发射表, 供发码层
+    //   专用薄 vtable 发射器 QI 回真 IID + 交 IUnknown 前置的标准槽表。绝不进 ifaces_/语义校验。
+    //   真语料 VBWebView2: IVBWebView2*Handler / IVBWebView2EnvironmentOptions* 皆此族。
+    typelibSinks_.clear();
+    // gate: 只收"工程里真被某模块 Implements 的接口名" (小写全名 + 末段)。否则连 stdole 的
+    //   IFont/IPicture/IEnumVARIANT、SAX 等一堆已加载但无人实现的纯接口都会发薄面对 → 全线膨胀。
+    std::unordered_set<std::string> implIfaceSet;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& impl : mod->implements) {
+            if (!impl) continue;
+            std::string lo = Symbol::toLower(impl->interfaceName);
+            if (lo.empty()) continue;
+            implIfaceSet.insert(lo);
+            size_t dot = lo.rfind('.');
+            if (dot != std::string::npos) implIfaceSet.insert(lo.substr(dot + 1));
+        }
+    }
+    for (auto& tl : typelibParser_->cachedResults()) {
+        if (!tl->fromExplicitTypelib) continue;   // 点1: 只吃 --typelib 显式源 (不吃注册 typelib)
+        for (auto& ifc : tl->interfaces) {
+            if (!ifc) continue;
+            if (ifc->isDispatch || ifc->isDual) continue;   // 只发纯接口; disp/dual 交 IDispatch 路
+            if (ifc->iidStr.empty()) continue;              // 无真 IID 不接 (否则等于 mint)
+            std::string lo = ifc->name;
+            for (char& ch : lo) ch = (char)std::tolower((unsigned char)ch);
+            if (typelibSinks_.count(lo)) continue;          // 首个定义者为准 (跨库重名不覆盖)
+            // 未被任何类 Implements → 不发 (末段匹配点号限定名)
+            std::string lastSeg = (lo.rfind('.') != std::string::npos) ? lo.substr(lo.rfind('.') + 1) : lo;
+            if (!implIfaceSet.count(lo) && !implIfaceSet.count(lastSeg)) continue;
+            TypelibSinkIface sk;
+            sk.name = ifc->name;
+            sk.iid = ifc->iidStr;
+            sk.isDispatch = false;
+            for (auto& m : ifc->members) {
+                TypelibSinkMember sm;
+                const std::string mk = Symbol::toLower(m.name);
+                switch (m.kind) {
+                    case ComMemberKind::PropertyGet:    sm.key = "get_" + mk;     sm.isPropGet = true;    break;
+                    case ComMemberKind::PropertyPut:    sm.key = "put_" + mk;     sm.isPropPut = true;    break;
+                    case ComMemberKind::PropertyPutRef: sm.key = "putref_" + mk;  sm.isPropPutRef = true; break;
+                    default:                            sm.key = mk;                                     break;
+                }
+                sm.realName = m.realName;
+                sm.retType = m.returnType;
+                sm.returnTypeName = m.returnTypeName;
+                sm.memid = m.memid;
+                sm.vtableIndex = m.vtableIndex;
+                for (auto& p : m.params) {
+                    TypelibSinkParam sp;
+                    sp.name = p.name;
+                    sp.type = p.type;
+                    sp.typeName = p.typeName;
+                    sp.isByVal = !(p.direction == ComParamDir::Out
+                                  || p.direction == ComParamDir::InOut
+                                  || p.direction == ComParamDir::RetVal);
+                    sp.isOptional = p.isOptional;
+                    sp.isRetval = (p.direction == ComParamDir::RetVal);  // B3c: [out,retval] → void* 出参
+                    sm.params.push_back(std::move(sp));
+                }
+                sk.members.push_back(std::move(sm));
+            }
+            // 成员按 vtable 真实顺序排 (vtableIndex 升序; -1 落尾, 保持相对声明序)
+            std::stable_sort(sk.members.begin(), sk.members.end(),
+                [](const TypelibSinkMember& a, const TypelibSinkMember& b) {
+                    int ia = a.vtableIndex < 0 ? INT_MAX : a.vtableIndex;
+                    int ib = b.vtableIndex < 0 ? INT_MAX : b.vtableIndex;
+                    return ia < ib;
+                });
+            typelibSinks_.emplace(lo, std::move(sk));
+        }
+    }
+    // 账 #305 第50刀 (blade-450 B3b): Q1 alias 硬编小表 —— 把实证里 WebView2 对 handler/options 实际
+    //   请求的原生 MS ICoreWebView2* IID 挂到对应 wqweto 伴接口上 (同一套薄 vtable/成员应答多 IID,
+    //   "1、2结合" 机制)。只覆盖 Q1 CreateEnvironmentCompletedHandler + EnvironmentOptions(+2),
+    //   Options3 已由 tlb 侧 IVBWebView2EnvironmentOptions IID 直接命中, 不重复。数据源真接 (路 A,
+    //   MS SDK WebView2 定义) 待后续刀; 本表只为端到端判决性验证。
+    {
+        static const std::pair<const char*, const std::vector<std::string>> kQ1AliasTab[] = {
+            { "ivbwebview2environmentoptions",
+              { "{0EA2394C-96E6-4AE3-8F9A-8473ABEF3732}",  // ICoreWebView2EnvironmentOptions (MS 主)
+                "{C48D539F-E39F-441C-AE68-1F66E570BDC5}" }}, // ICoreWebView2EnvironmentOptions2
+            { "ivbwebview2createenvironmentcompletedhandler",
+              { "{B96D755E-0173-4D27-93DB-FD833632E428}" }}, // ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
+        };
+        for (auto& kv : kQ1AliasTab) {
+            auto it = typelibSinks_.find(kv.first);
+            if (it == typelibSinks_.end()) continue;
+            for (const auto& g : kv.second) it->second.aliasIids.push_back(g);
+        }
+    }
+    // 方案2 路1 (blade-450 B2b): 记下"实现了≥1 typelib 纯 sink 接口"的类名 (小写), 供发码层
+    //   ByRef 类实例→sink 形参那一闸判 `vb6_tv_thin_<cls>` 是否存在。
+    typelibSinkClasses_.clear();
+    {
+        std::unordered_map<std::string, std::vector<std::string>> implByIface;  // (留空, 仅判有无)
+        (void)implByIface;
+        for (auto& mod : modules_) {
+            if (!mod) continue;
+            bool hasSink = false;
+            for (auto& impl : mod->implements) {
+                if (!impl) continue;
+                std::string lo = Symbol::toLower(impl->interfaceName);
+                std::string seg = (lo.rfind('.') != std::string::npos) ? lo.substr(lo.rfind('.') + 1) : lo;
+                if (typelibSinks_.count(lo) || typelibSinks_.count(seg)) { hasSink = true; break; }
+            }
+            if (hasSink) typelibSinkClasses_.insert(Symbol::toLower(mod->moduleName));
         }
     }
     return true;  // TypeLib加载失败不阻断编译
