@@ -203,14 +203,17 @@ function Test-ComActivateClient {
 #         路1 的 类实例→sink 薄指针转换 (与 WebView2 把 oHandler 交出去完全同源)。
 # ============================================================
 function Test-B451TypelibSinkServer {
-    param([string]$Name = "b451_tv_sink_headless", [string]$Arch = "x86")
+    param(
+        [string]$Vbp,                      # 靶子 .vbp (调用点给字面路径, 供 vbp_fixture_census 认账)
+        [string]$Name = "b451_tv_sink_headless",
+        [string]$Arch = "x86")
     if (-not (Enter-VbpShard)) { return }
     $script:total++
     Write-Host -NoNewline "  [TVSINK] $Name ... "
 
-    $fx      = Join-Path $Tests "b451_tv_sink"
+    $fx      = Split-Path -Parent $Vbp
     $tlb     = Join-Path $fx "VBWebView2Impl.tlb"
-    $vbp     = Join-Path $fx "B451Tv.vbp"
+    $vbp     = $Vbp
     $hostSrc = Join-Path $Tests "tools\b451host.c"
     $hostDef = Join-Path $Tests "tools\b451host.def"
     $hostDll = Join-Path $OutDir "b451host.dll"
