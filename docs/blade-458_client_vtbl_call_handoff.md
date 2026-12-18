@@ -184,3 +184,10 @@ call  [ [obj] + slot*4 ]   ; slot = IUnknown(0/1/2) + 第 idx 个方法 → 3+id
   运行目录需放 x86 `WebView2Loader.dll`。
 - 通用夹具：`tests/b458_generic_raw_vtable/` 提供无 WebView2 名称的 synthetic 声明/ABI TypeLib 对（`fake_decl.tlb`/`fake_abi.tlb`）和 VB 工程 `B458G.vbp`；`tests/run_tests.ps1` 增加 codegen shape + `Test-VbpBuild` 用例；`scripts/check_q1_alias_narrowing.ps1` 更新为禁止产品名/IID 硬编码别名表。
 - 验收：C3 重建通过；原始 `C:\Users\Administrator\Downloads\Compressed\VB6-WebBrowser-v1.0\test\TestBrowser.vbp` x86 编译 exit 0；UI smoke 通过初始加载、Dark、HTML→about:blank、JS(6*7)=42、Shot(screenshot.png 11810B)、PDF(page.pdf 35759B) 且进程存活 stderr 空；fake 通用夹具 x86 编译/运行 exit 0；既有 `b451_tv_sink` headless 仍 exit 0。
+
+## 11. blade-458 系列 GA 收线 + 本次 emit-manifest bless（2026-12-19）
+
+- **红**：本刀 `5f2a6913` 的 push GA run `50401953607` 红两格——`Emit manifest (shape oracle)`（新夹具 `tests/b458_generic_raw_vtable/{B458G.vbp,mod458g.bas}` 2 份未登记哈希 + 1 份 env 档 `VBFlexGridDemo` 漂移）与 `Tests (compile #1)` 的 `[STATIC] manifest_coverage ... FAIL`（同一根因，登记表少这 2 行；非发码回归）。
+- **bless**：按台账 §B99/§11.302，`pwsh scripts/rebless_emit_manifest.ps1 -Bless` 吃 CI 那台 `ci/emit-manifest`（head=5f2a6913 核对通过）的清单——净增 2 行夹具哈希 + 1 行 env 档重基线（注册表相关，只报不判）。本机复算 hermetic 全等、`check_manifest_coverage` K1..K3 绿（inputs=1442=registered=1442，sets equal）。
+- **绿**：bless commit `c34c023e`（dev，github+gitcode 已同步）触发复验 **GA run `50405246295` = 23/23 全绿**（含 shape-oracle、compile#1/#2、bas/vbp/gui/smoke/asm/syntax）。
+- **本机独立复验**（§5/§6 判据）：minwb（绝对 `--typelib`）→ `ENV Invoke hr=&H0` → `CreateCoreWebView2Controller` **不再 0xC0000005 AV** → `CTRL Invoke hr=&H0 ctrl=<有效>` → broker 起、`c3minwb_udf\EBWebView` 生成；blade-457 env-completion 无回归。
