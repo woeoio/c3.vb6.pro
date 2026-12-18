@@ -123,6 +123,11 @@ struct TypelibSinkIface {
     std::string iid;         // 真 IID "{...}" (ComInterfaceInfo.iidStr)
     bool isDispatch = false; // TKIND_DISPATCH → 不走本桥 (只发纯接口)
     std::vector<TypelibSinkMember> members;  // 已按 vtableIndex 升序
+    // 账 #305 第50刀 (blade-450 B3): 「多 IID 通用机件」—— 同一套薄 vtable / 同一批 impl 成员
+    //   可应答的**额外 IID** ("一接口多 IID", 突破 VB6 一接口一 IID)。合并两种消费: 伴接口路只填
+    //   主 iid (aliasIids 空 ⇒ 逐字旧行为); 原生 WebView2Loader 路把 raw ICoreWebView2* IID 填进
+    //   aliasIids, QI 命中任一即交同一薄指针。数据源 (SDK tlb / 硬编表) 后续接, 本刀只建机件。
+    std::vector<std::string> aliasIids;
 };
 using TypelibSinkMap = std::unordered_map<std::string, TypelibSinkIface>;  // key=接口名小写
 

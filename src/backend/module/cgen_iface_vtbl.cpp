@@ -604,6 +604,15 @@ void CCodeGen::emitTypelibSinkContractTypedefs() {
                 h_.emitLine("static const unsigned char vb6_iv_iid_" + id + "[16] = "
                             "{0};  /* BAD IID: " + v->iid + " */");
             }
+            // 账 #305 第50刀 (B3): 多 IID 机件 —— 每枚 alias IID 一份常量 (同一薄 vtable 应答)。
+            for (size_t k = 0; k < v->aliasIids.size(); ++k) {
+                unsigned char aid[16];
+                if (ivParseGuidText(v->aliasIids[k], aid)) {
+                    h_.emitLine("static const unsigned char vb6_iv_iid_" + id + "_al" +
+                                std::to_string(k) + "[16] = " + ivIidInitializer(aid)
+                                + ";  /* alias raw IID " + v->aliasIids[k] + " (same thin vtable) */");
+                }
+            }
         }
         h_.emitLine("#endif");
         h_.emitBlank();
@@ -666,6 +675,22 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
             c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_" + sid + ")) {");
             c_.indent();
             c_.emitLine("*ppv = &me->__iv_" + sid + "; vb6_tvi_" + clsId + "_" + sid + "_AddRef(*ppv); return 0L;");
+            c_.dedent();
+            c_.emitLine("}");
+            // 兄弟接口自己的 alias raw IID (同交兄弟薄指针)。
+            for (size_t kk = 0; kk < s2->aliasIids.size(); ++kk) {
+                c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_" + sid + "_al" + std::to_string(kk) + ")) {");
+                c_.indent();
+                c_.emitLine("*ppv = &me->__iv_" + sid + "; vb6_tvi_" + clsId + "_" + sid + "_AddRef(*ppv); return 0L;");
+                c_.dedent();
+                c_.emitLine("}");
+            }
+        }
+        // 账 #305 第50刀 (B3): 本接口的 alias raw IID → 同一薄指针 (同一套 vtable/成员)。
+        for (size_t k = 0; k < sk->aliasIids.size(); ++k) {
+            c_.emitLine("if (vb6_IidEqual(riid, vb6_iv_iid_" + id + "_al" + std::to_string(k) + ")) {");
+            c_.indent();
+            c_.emitLine("*ppv = self; vb6_tvi_" + clsId + "_" + id + "_AddRef(self); return 0L;  /* alias raw IID → same thin */");
             c_.dedent();
             c_.emitLine("}");
         }
