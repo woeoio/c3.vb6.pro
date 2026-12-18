@@ -630,6 +630,25 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             typelibSinks_.emplace(lo, std::move(sk));
         }
     }
+    // 账 #305 第50刀 (blade-450 B3b): Q1 alias 硬编小表 —— 把实证里 WebView2 对 handler/options 实际
+    //   请求的原生 MS ICoreWebView2* IID 挂到对应 wqweto 伴接口上 (同一套薄 vtable/成员应答多 IID,
+    //   "1、2结合" 机制)。只覆盖 Q1 CreateEnvironmentCompletedHandler + EnvironmentOptions(+2),
+    //   Options3 已由 tlb 侧 IVBWebView2EnvironmentOptions IID 直接命中, 不重复。数据源真接 (路 A,
+    //   MS SDK WebView2 定义) 待后续刀; 本表只为端到端判决性验证。
+    {
+        static const std::pair<const char*, const std::vector<std::string>> kQ1AliasTab[] = {
+            { "ivbwebview2environmentoptions",
+              { "{0EA2394C-96E6-4AE3-8F9A-8473ABEF3732}",  // ICoreWebView2EnvironmentOptions (MS 主)
+                "{C48D539F-E39F-441C-AE68-1F66E570BDC5}" }}, // ICoreWebView2EnvironmentOptions2
+            { "ivbwebview2createenvironmentcompletedhandler",
+              { "{B96D755E-0173-4D27-93DB-FD833632E428}" }}, // ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
+        };
+        for (auto& kv : kQ1AliasTab) {
+            auto it = typelibSinks_.find(kv.first);
+            if (it == typelibSinks_.end()) continue;
+            for (const auto& g : kv.second) it->second.aliasIids.push_back(g);
+        }
+    }
     // 方案2 路1 (blade-450 B2b): 记下"实现了≥1 typelib 纯 sink 接口"的类名 (小写), 供发码层
     //   ByRef 类实例→sink 形参那一闸判 `vb6_tv_thin_<cls>` 是否存在。
     typelibSinkClasses_.clear();
