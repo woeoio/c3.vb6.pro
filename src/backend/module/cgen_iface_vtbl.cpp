@@ -728,7 +728,7 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                 const std::string on = cIdent(outP->name.empty() ? std::string("a") : outP->name);
                 const std::string lk = ifaceLower(m.key);   // 已含 get_ 前缀
                 if (lk.find("targetcompatiblebrowserversion") != std::string::npos) {
-                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"157.0.4341.60\");");
+                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"*\");");
                 } else if (lk.find("additionalbrowserarguments") != std::string::npos) {
                     c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"\");");
                 } else if (lk.find("language") != std::string::npos) {
