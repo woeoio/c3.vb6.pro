@@ -430,10 +430,18 @@
                                                & ~static_cast<uint16_t>(Vb6Type::Array))
                         : paType;
 
+                    // Forwarding a ParamArray element (e.g. jsRun's ParamArray P
+                    // passed on to another ParamArray) must preserve the runtime
+                    // Variant tag: string args such as "6 * 7" must stay VT_BSTR,
+                    // not be coerced through vb6_VariantToLong (which turned
+                    // jsRun("eval","6 * 7") into 6).
+                    const bool paIsParamArrayElement =
+                        paArgExpr.find("vb6_PA_GetVariant(") != std::string::npos;
+
                     // Preserve the pre-existing Variant-slot unwrapping contract and
                     // its emitted shapes (tests/pd_variant_unbox variant_unbox_shapes).
                     bool paVariantUnwrapped = false;
-                    if (!isParamArrayVarArg && argIdx < (int)node.positional.size()
+                    if (!paIsParamArrayElement && !isParamArrayVarArg && argIdx < (int)node.positional.size()
                         && node.positional[argIdx]
                         && isVariantSlot(paArgExpr, node.positional[argIdx].get())) {
                         if (isDoubleArg) {
@@ -461,7 +469,8 @@
                         c_.emitLine("{ void* " + pvTmp + " = vb6_ComPackObject(" + paArgExpr
                             + "); vb6_PA_SetVariant(" + paVar + ", " + std::to_string(i)
                             + ", (VARIANT*)" + pvTmp + "); vb6_ComVarClear(" + pvTmp + "); }");
-                    } else if (!paVariantUnwrapped && (paTypeIsArray || paBaseType == Vb6Type::Variant
+                    } else if (!paVariantUnwrapped && (paIsParamArrayElement || paTypeIsArray
+                               || paBaseType == Vb6Type::Variant
                                || paBaseType == Vb6Type::Object
                                || paBaseType == Vb6Type::UserDefinedType
                                || paBaseType == Vb6Type::Decimal)) {
