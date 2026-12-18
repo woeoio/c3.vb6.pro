@@ -390,6 +390,30 @@ function Test-BuiltinComSigs {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+# === 静态对表: Q1 alias 收窄 (账 #305 第53刀 / blade-453) ===
+# 判据在 scripts/check_q1_alias_narrowing.ps1。为什么要这道:
+#   blade-453 把 IVBWebView2EnvironmentOptions 从 Q1 别名表里摘掉 (它挂的 {0EA2394C}/
+#   {C48D539F} 是 richer-Options, 用 8 槽基础 vtable 应答会越界读脏槽 → WebView2Loader
+#   误判发布通道扫 {0D50BFEC} → 80070002)。options 的 tlb IID {2FDE08A8} 本就 == 真
+#   ICoreWebView2EnvironmentOptions, 正常 IID 查询天然命中, 不需别名。此哨兵防「有人为了
+#   别的 case 又把 options raw 别名塞回去」的回归; 同时钉住 handler {B96D755E} 别名仍在
+#   (blade-451 headless 靠它按真 IID QI 命中 env 完成回调)。
+function Test-Q1AliasNarrowing {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] q1_alias_narrowing ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_q1_alias_narrowing.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 12 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 # === 静态对表: ByVal String 副本的释放闭环 (账 #610 第343刀) ===
 # 判据在 scripts/check_byval_str_copy.ps1。为什么要这道:
 #   副本释放是**运行期**行为 (堆), 形状门 (只哈希 --emit-c 的 stdout) 看不见;
@@ -18818,6 +18842,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-DiStubCensus }
     if (Enter-StaticShard) { Test-DiStubBooleanMap }
     if (Enter-StaticShard) { Test-BuiltinComSigs }
+    if (Enter-StaticShard) { Test-Q1AliasNarrowing }
     if (Enter-StaticShard) { Test-VcvarsCache }
     if (Enter-StaticShard) { Test-ByValStrCopy }
     if (Enter-StaticShard) { Test-MouseEnterIndex }

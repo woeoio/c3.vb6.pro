@@ -658,10 +658,14 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
     //   Options3 已由 tlb 侧 IVBWebView2EnvironmentOptions IID 直接命中, 不重复。数据源真接 (路 A,
     //   MS SDK WebView2 定义) 待后续刀; 本表只为端到端判决性验证。
     {
+        // 账 #305 第53刀 (blade-453): 收窄 options 别名 —— 实证 (probe_cr: 纯 C++ caller + 真 handler +
+        //   NULL options → Create 扫 {F3017226} SUCCESS; 而 C3 薄对象 Create 扫 {0D50BFEC}) 表明分叉来自
+        //   薄 options 对原始 MS options IIDs 的**过度应答**。IVBWebView2EnvironmentOptions 的 tlb IID
+        //   {2FDE08A8} 本就 == 真 ICoreWebView2EnvironmentOptions (同 8 槽布局, 已核 SDK), 无需别名;
+        //   而 {0EA2394C}(此 SDK 无)/{C48D539F}(=Options7, 多 10+ 槽) 用同一 8 槽基础 vtable 应答会越界
+        //   读到脏槽 → loader 误判发布通道 → 扫 {0D50BFEC} → FILE_NOT_FOUND。删掉这两条, 让 loader
+        //   QI 失败后回退默认 options → 命中 {F3017226}。handler 别名 {B96D755E} 保留 (env 完成回调需要)。
         static const std::pair<const char*, const std::vector<std::string>> kQ1AliasTab[] = {
-            { "ivbwebview2environmentoptions",
-              { "{0EA2394C-96E6-4AE3-8F9A-8473ABEF3732}",  // ICoreWebView2EnvironmentOptions (MS 主)
-                "{C48D539F-E39F-441C-AE68-1F66E570BDC5}" }}, // ICoreWebView2EnvironmentOptions2
             { "ivbwebview2createenvironmentcompletedhandler",
               { "{B96D755E-0173-4D27-93DB-FD833632E428}" }}, // ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
         };
