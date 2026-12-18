@@ -288,6 +288,8 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_ChrB",
         "vb6_ChrW",
         "vb6_Clipboard_GetText",
+        // blade-455: WebView2 options get_* 的 out-BSTR —— CoTaskMemAlloc 新造、调用方(CoTaskMemFree)所有。
+        "vb6_ComOutBSTR",
         "vb6_Command",
         "vb6_ConReadKey",
         "vb6_ConReadLine",

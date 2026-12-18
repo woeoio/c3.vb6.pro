@@ -340,6 +340,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_ChrW BSTR
 [own] vb6_Clipboard_GetText BSTR
 [own] vb6_Command BSTR
+[own] vb6_ComOutBSTR BSTR
 [own] vb6_ConReadKey BSTR
 [own] vb6_ConReadLine BSTR
 [own] vb6_Console_ReadKey BSTR
