@@ -1,4 +1,4 @@
-# check_q1_alias_narrowing.ps1 - 账 #305 第53刀 (blade-453) 的结构哨兵。
+﻿# check_q1_alias_narrowing.ps1 - 账 #305 第53刀 (blade-453) 的结构哨兵。
 #
 # 为什么要这一道 (ProcessMonitor 实证):
 #   WebView2Loader.CreateCoreWebView2EnvironmentWithOptions 在 C3 进程里扫**错**的
