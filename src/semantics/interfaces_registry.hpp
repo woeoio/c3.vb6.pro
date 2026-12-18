@@ -107,6 +107,7 @@ struct TypelibSinkParam {
     std::string typeName;    // 具名用户类型原名 (接口/UDT), 内置=空
     bool isByVal = true;
     bool isOptional = false;
+    bool isRetval = false;   // [out, retval] 槽位 → raw COM ABI 按指针 (void* out)
 };
 struct TypelibSinkMember {
     std::string key;         // 槽键 (小写; 属性含 get_/put_/putref_)

@@ -534,6 +534,7 @@ void CCodeGen::emitIfaceContractTypedefs() {
 //   raw COM 约定: 每个接口方法返回 HRESULT (long); VARIANT 形参按指针 (VARIANT*);
 //   接口/对象/UDT 一律 void* (裸 IFace*); 内置标量走 mapType; [out]/非 byval 标量按指针。
 std::string CCodeGen::tvParamCType(const TypelibSinkParam& p) const {
+    if (p.isRetval) return "void*";                    // B3c: [out,retval] 原生指针出参 (HRESULT X(...,T* out))
     if (p.type == Vb6Type::Variant) return "vb6_VARIANT*";
     if (p.type == Vb6Type::Object || p.type == Vb6Type::UserDefinedType || !p.typeName.empty())
         return "void*";
@@ -718,7 +719,29 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
             c_.indent();
             c_.emitLine("(void)self;");
             for (const TypelibSinkParam& p : m.params) c_.emitLine("(void)" + cIdent(p.name.empty() ? std::string("a") : p.name) + ";");
-            c_.emitLine("return 0L;  /* B2 占位: QI/AddRef/Release 已真; 成员 ABI 与转调实现留 B3 */");
+            // 账 #305 第50刀 (B3c, Q1 最小 ABI): PropertyGet 有 [out,retval] 槽 → 必须**写出有效值**,
+            //   否则 WebView2 拿到空/垃圾 → CreateCoreWebView2EnvironmentWithOptions 判 E_INVALIDARG。
+            //   其余成员 (Method/PropertyPut) 仍 S_OK 占位 (转调真实实现留后续刀)。
+            const TypelibSinkParam* outP = nullptr;
+            for (const TypelibSinkParam& p : m.params) if (p.isRetval) { outP = &p; break; }
+            if (outP && m.isPropGet) {
+                const std::string on = cIdent(outP->name.empty() ? std::string("a") : outP->name);
+                const std::string lk = ifaceLower(m.key);   // 已含 get_ 前缀
+                if (lk.find("targetcompatiblebrowserversion") != std::string::npos) {
+                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"157.0.4341.60\");");
+                } else if (lk.find("additionalbrowserarguments") != std::string::npos) {
+                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"\");");
+                } else if (lk.find("language") != std::string::npos) {
+                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"en-US\");");
+                } else if (lk.find("allowsinglesignon") != std::string::npos) {
+                    c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = 0;");
+                } else {
+                    c_.emitLine("if (" + on + ") *(void**)" + on + " = NULL;");
+                }
+                c_.emitLine("return 0L;  /* S_OK (B3c Q1) */");
+            } else {
+                c_.emitLine("return 0L;  /* B2/B3c 占位: QI/AddRef/Release 已真; put/invoke 转调实现留后续 */");
+            }
             c_.dedent();
             c_.emitLine("}");
         }

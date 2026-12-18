@@ -614,8 +614,11 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
                     sp.name = p.name;
                     sp.type = p.type;
                     sp.typeName = p.typeName;
-                    sp.isByVal = (p.direction != ComParamDir::Out);  // [out]/[retval] 走指针
+                    sp.isByVal = !(p.direction == ComParamDir::Out
+                                  || p.direction == ComParamDir::InOut
+                                  || p.direction == ComParamDir::RetVal);
                     sp.isOptional = p.isOptional;
+                    sp.isRetval = (p.direction == ComParamDir::RetVal);  // B3c: [out,retval] → void* 出参
                     sm.params.push_back(std::move(sp));
                 }
                 sk.members.push_back(std::move(sm));
