@@ -730,10 +730,37 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                 if (outP) {
                     const std::string on = cIdent(outP->name.empty() ? std::string("a") : outP->name);
                     const std::string lk = ifaceLower(m.key);   // 已含 get_ 前缀
-                    // blade-455: 这些串是**外部 COM 方 (WebView2 Options get_*) 用 CoTaskMemFree 释放**
-                    //   的 out-BSTR, 必须按 MS 原生 SDK 口径交 CoTaskMemAlloc 缓冲 (无 SysAllocString 前缀)。
-                    //   旧版误用 vb6_BSTR_FromStr(=SysAllocString) ⇒ WebView2 CoTaskMemFree(返回指针) 比
-                    //   真实分配基址高 4 字节 ⇒ 页堆 corrupted start stamp (c0000374, 实测)。见 vb6_ComOutBSTR。
+                    // blade-456: options 的 get_* 不再交常量, 改**转调 VB 类里现成的 prop_get_ 实现**
+                    //   (与 B3d Method 转调同源, 只是属性访问器名带 prop_get_ 段):
+                    //     vb6_<cls>_prop_get_<iface>_<RealName>(vb6_cls_<C>* me) -> int32_t
+                    //   wqweto 的 `Property Get ... As Long` 用 pvFromString(CoTaskMemAlloc+CopyMemory(StrPtr))
+                    //   返回**一枚 CoTaskMem 串的指针**塞进 Long —— 正是 MS WebView2 get_* 出参 ABI
+                    //   (返回指针即基址、无 SysAllocString 前缀、调用方 CoTaskMemFree)。直接交回它,
+                    //   所有权天然对齐 (blade-455 的 c0000374 不再复现)。
+                    //   仅当类里存在该 prop_get_ 实现 (realName 非空, 且此函数只对被 Implements 的 sink
+                    //   运行 ⇒ VB6 强制实现全部成员) 才转调; 否则退回 blade-455 常量兜底。
+                    const std::string propImpl = m.realName.empty() ? std::string()
+                        : ("vb6_" + clsId + "_prop_get_" + cIdent(sk->name) + "_" + cIdent(m.realName));
+                    if (!propImpl.empty()) {
+                        c_.emitLine(clsStruct + "* me = (" + clsStruct + "*)((char*)self - offsetof(" +
+                                    clsStruct + ", __iv_" + id + "));");
+                        // BSTR 档 (串) 交回 prop_get_ 的 CoTaskMem 指针; 其余 (bool/VARIANT_BOOL) 直取 int32。
+                        const bool isBstrProp =
+                            lk.find("targetcompatiblebrowserversion") != std::string::npos ||
+                            lk.find("additionalbrowserarguments")    != std::string::npos ||
+                            lk.find("language")                      != std::string::npos;
+                        c_.emitLine("/* blade-456: raw COM get_* -> VB prop_get_ 转调 (真实值) */");
+                        if (isBstrProp)
+                            c_.emitLine("if (" + on + ") *(BSTR*)" + on +
+                                        " = (BSTR)(uintptr_t)" + propImpl + "(me);");
+                        else
+                            c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = " + propImpl + "(me);");
+                        c_.emitLine("return 0L;  /* S_OK (blade-456) */");
+                        c_.dedent();
+                        c_.emitLine("}");
+                        continue;
+                    }
+                    // 兜底 (无 prop_get_ 实现): blade-455 常量口径, 仍是 CoTaskMem 出参 (vb6_ComOutBSTR)。
                     if (lk.find("targetcompatiblebrowserversion") != std::string::npos) {
                         c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_ComOutBSTR(L\"*\");");
                     } else if (lk.find("additionalbrowserarguments") != std::string::npos) {
