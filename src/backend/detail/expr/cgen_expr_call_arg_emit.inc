@@ -566,27 +566,6 @@
         }
         bool calleeParamIsArray = (i < calleeParams.size()
             && (static_cast<uint16_t>(calleeParams[i].type) & static_cast<uint16_t>(Vb6Type::Array)));
-        // 账 #305 第50刀 (blade-450 方案2 路1): ByRef 形参类型是 typelib 纯 vtable sink 接口, 且实参
-        //   是"实现了该 sink 的类实例" → 交回该实例的**规范薄 COM 指针** (`vb6_tv_thin_<cls>(var)`)
-        //   到一个临时量, 传 `&_t`。于是被调方 `vb6_ObjPtr(*oHandler)` 拿到的是合法 IUnknown →
-        //   WebView2 QI 命中真 IID (emitTypelibSinkImplTables 已让 QI 认所有兄弟 sink 真 IID)。
-        //   真语料 VBWebView2: pvCreateWebView2Environment(..., oHandler As IVBWebView2...Handler)
-        //   收 cWebView2Callback 实例, 再 CreateCoreWebView2EnvironmentWithOptions(..., ObjPtr(oHandler))。
-        //   刻意窄: 只在"形参名∈typelibSinks_ ∧ 实参类∈tvSinkClasses_"时接管, 其余 ByRef 一律不碰。
-        if (isByRef && !calleeParamIsArray && i < calleeParams.size() && i < node.positional.size()
-            && node.positional[i] && tvSinkClasses_ && !tvSinkClasses_->empty()) {
-            const std::string tvSnk = tvSinkNameOfType(calleeParams[i].typeRefName);
-            const std::string tvCls = inferClassTypeOfExpr(*node.positional[i]);
-            if (!tvSnk.empty() && !tvCls.empty()
-                && tvSinkClasses_->count(Symbol::toLower(tvCls))) {
-                const std::string tTv = "vb6_argtmp_tv_" + cIdent(tvCls) + "_"
-                                        + std::to_string(tempCounter_++);
-                c_.addPending("void* " + tTv + " = vb6_tv_thin_" + cIdent(tvCls)
-                              + "((void*)(" + argVal + "));  /* 账 #305 第50刀 路1: 类实例→sink 薄 IUnknown */");
-                argVal = "&" + tTv;
-                isByRef = false;   // 已自带 &
-            }
-        }
         // 账 #305 第四百卅十一刀 (#1): VB6 经典"括号陷阱"——`SubName (x)`（或 `SubName((x))`）
         // 使实参按**表达式**求值 ⇒ ByRef 形参收到**副本**（调用方 x 不被回写）。parser 给被
         // 括号裹的可寻址实参标 parenthesized（见 parser_stmt_assign 末尾 / parseParenthesizedExpr）。

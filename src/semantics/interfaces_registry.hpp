@@ -9,7 +9,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "common/types.hpp"   // Vb6Type (账 #305 第50刀 typelib-sink 桥)
 
 namespace vb6c3 {
 
@@ -88,48 +87,5 @@ struct LegacyIfaceShape {
 };
 
 using LegacyIfaceShapeMap = std::map<std::string, LegacyIfaceShape>;
-
-// ============================================================
-// 账 #305 第50刀 blade-450 (typelib-sink 桥, 设计 B): typelib **纯 vtable 接口** 的
-//   服务端发射表。真语料 VBWebView2: 类 `Implements IVBWebView2CreateEnvironmentCompletedHandler`
-//   等 TKIND_INTERFACE 接口, 以 `vb6_ObjPtr(<实例>)` 交裸指针给外部 COM 服务器(WebView2),
-//   服务器按**标准 COM 布局**(IUnknown 0-2 + 接口方法从槽 3) QI + 调 Invoke。
-//
-//   与 IfaceRegistry 分道: 这张表**只喂发码层**(专用薄 vtable 发射器), 绝不进语义层
-//   `ifaces_`/`checkNewStyleInterface`(那是 error 级逐槽按签名文本比, wqweto 的 VB6-safe
-//   写法 resultObjectAsJson As Long vs tlb BSTR 会把警告变 error 打死构建 —— 见 blade-448)。
-//   数据直接来自 typelib parser 的 ComInterfaceInfo, 不伪造 AST Decl。
-//   driver 侧从 typelibParser_->cachedResults() 建, 只读注入 CCodeGen。
-// ============================================================
-struct TypelibSinkParam {
-    std::string name;
-    Vb6Type type = Vb6Type::Variant;
-    std::string typeName;    // 具名用户类型原名 (接口/UDT), 内置=空
-    bool isByVal = true;
-    bool isOptional = false;
-    bool isRetval = false;   // [out, retval] 槽位 → raw COM ABI 按指针 (void* out)
-};
-struct TypelibSinkMember {
-    std::string key;         // 槽键 (小写; 属性含 get_/put_/putref_)
-    std::string realName;    // 声明原样名 (诊断可读)
-    Vb6Type retType = Vb6Type::Variant;
-    std::string returnTypeName;
-    bool isPropGet = false, isPropPut = false, isPropPutRef = false;
-    int32_t memid = 0;
-    int32_t vtableIndex = -1;   // 相对 vtableBase(纯接口=3) 的槽序
-    std::vector<TypelibSinkParam> params;
-};
-struct TypelibSinkIface {
-    std::string name;        // 接口名 (原大小写)
-    std::string iid;         // 真 IID "{...}" (ComInterfaceInfo.iidStr)
-    bool isDispatch = false; // TKIND_DISPATCH → 不走本桥 (只发纯接口)
-    std::vector<TypelibSinkMember> members;  // 已按 vtableIndex 升序
-    // 账 #305 第50刀 (blade-450 B3): 「多 IID 通用机件」—— 同一套薄 vtable / 同一批 impl 成员
-    //   可应答的**额外 IID** ("一接口多 IID", 突破 VB6 一接口一 IID)。合并两种消费: 伴接口路只填
-    //   主 iid (aliasIids 空 ⇒ 逐字旧行为); 原生 WebView2Loader 路把 raw ICoreWebView2* IID 填进
-    //   aliasIids, QI 命中任一即交同一薄指针。数据源 (SDK tlb / 硬编表) 后续接, 本刀只建机件。
-    std::vector<std::string> aliasIids;
-};
-using TypelibSinkMap = std::unordered_map<std::string, TypelibSinkIface>;  // key=接口名小写
 
 } // namespace vb6c3

@@ -389,20 +389,6 @@
     void emitClassInitChain(Module& module);  // .c: 派生类 _New() 里根→叶跑祖先初始化
 
     void emitIfaceContractTypedefs();                 // .h: 工程级 vb6_ivtbl_/vb6_ivref_ 类型
-
-    // ---- 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口的服务端薄 vtable ----
-    //   复用 tB 那套标准 COM 薄面对 (vb6_ivtbl_/vb6_ivref_/vb6_iv_iid_), 但数据源是
-    //   typelibSinks_ (driver 从 ComInterfaceInfo 建), 且 IID 一律取真 IID、不派生。
-    //   只喂发码, 与语义层 ifaces_/checkNewStyleInterface 分道 (见 interfaces_registry.hpp 注释)。
-    void emitTypelibSinkContractTypedefs();           // .h: 工程级 typelib sink 接口的 vb6_ivtbl_/vb6_iv_iid_
-    void emitTypelibSinkImplTables(Module& module);   // .c: 实现类侧 __iv_/vtable/QI/Invoke 桩
-    // 本类 (module) 按 Implements 书写序, 命中的 typelib 纯 vtable sink 接口 (typelibSinks_ ∩ implements)
-    std::vector<const TypelibSinkIface*> tvImplementedSinks(Module& module);
-    // 方案2 路1 (blade-450 B2b): 形参/类型名是否为 typelibSinks_ 里的 sink 接口, 是则返回规范名。
-    std::string tvSinkNameOfType(const std::string& typeRefName) const;
-    // typelib sink 成员形参/返回的原生 C 型 (raw COM: VARIANT 形参按指针, 接口/对象按 void*)
-    std::string tvParamCType(const TypelibSinkParam& p) const;
-    std::string tvRetCType(const TypelibSinkMember& m) const;
     // ---- legacy VB6 接口 (.cls 宿主、没进 tB 登记表) 的槽表 (账 #305 新账 #464) ----
     // 形状读 driver 预扫描那张只读表, 发码层只渲染不采集 ⇒「一枚接口一份表」是结构上的
     // 保证, 不是发射顺序上的运气。表类型住接口自己那一趟 (每份模块头 + #ifndef 守卫),

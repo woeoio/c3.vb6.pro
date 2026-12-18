@@ -239,12 +239,6 @@ private:
     // 三处消费者（新式接口 vtable 的 QI、dll_entry 的 IID 表、类型库）从此只读这一张表 ——
     // "一个接口在一次编译里只许一枚 GUID" 的落地形式。
     std::unordered_map<std::string, std::string> ifaceIds_;
-    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口服务端只读表,
-    //   从 typelibParser_->cachedResults() 建, 只注入发码层专用薄 vtable 发射器 (不进 ifaces_
-    //   /语义校验)。key=接口名小写。见 interfaces_registry.hpp TypelibSinkMap 注释。
-    TypelibSinkMap typelibSinks_;
-    // 方案2 路1: 实现了≥1 typelib 纯 sink 接口的类名集合 (小写), 供 ByRef 转换那一闸。
-    std::unordered_set<std::string> typelibSinkClasses_;
     // vbp 的 Name= 字段（ProgID 默认值与确定性 mint 的 <Proj>，与 projectBaseName_ 分叉，见 D46）
     std::string vbpProjectName_;
 
