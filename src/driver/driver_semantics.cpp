@@ -259,17 +259,17 @@ void Driver::buildSharedTypelibSymbols() {
             auto defineWin32Record = [&](const char* recName,
                                          const std::vector<const char*>& fieldNames) {
                 if (tab.lookupModule(Symbol::toLower(recName))) return;
-                auto sym = std::make_unique<Symbol>(
+                std::unique_ptr<Symbol> recSym(new Symbol(
                     SymbolKind::UserDefinedType, recName, Vb6Type::UserDefinedType,
-                    SourceLocation{}, AccessLevel::Public);
-                sym->isBuiltin = true;
+                    SourceLocation{}, AccessLevel::Public));
+                recSym->isBuiltin = true;
                 for (const char* fn : fieldNames) {
                     Symbol::UdtMemberInfo mi;
                     mi.name = fn;
                     mi.type = Vb6Type::Long;
-                    sym->udtMembers.push_back(std::move(mi));
+                    recSym->udtMembers.emplace_back(std::move(mi));
                 }
-                tab.define(std::move(sym));
+                tab.define(std::move(recSym));
             };
             defineWin32Record("APIRECT", {"Left", "Top", "Right", "Bottom"});
             defineWin32Record("APIPOINT", {"x", "y"});
