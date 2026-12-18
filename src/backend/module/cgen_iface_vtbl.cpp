@@ -730,12 +730,16 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                 if (outP) {
                     const std::string on = cIdent(outP->name.empty() ? std::string("a") : outP->name);
                     const std::string lk = ifaceLower(m.key);   // 已含 get_ 前缀
+                    // blade-455: 这些串是**外部 COM 方 (WebView2 Options get_*) 用 CoTaskMemFree 释放**
+                    //   的 out-BSTR, 必须按 MS 原生 SDK 口径交 CoTaskMemAlloc 缓冲 (无 SysAllocString 前缀)。
+                    //   旧版误用 vb6_BSTR_FromStr(=SysAllocString) ⇒ WebView2 CoTaskMemFree(返回指针) 比
+                    //   真实分配基址高 4 字节 ⇒ 页堆 corrupted start stamp (c0000374, 实测)。见 vb6_ComOutBSTR。
                     if (lk.find("targetcompatiblebrowserversion") != std::string::npos) {
-                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"*\");");
+                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_ComOutBSTR(L\"*\");");
                     } else if (lk.find("additionalbrowserarguments") != std::string::npos) {
-                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"\");");
+                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_ComOutBSTR(L\"\");");
                     } else if (lk.find("language") != std::string::npos) {
-                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"en-US\");");
+                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_ComOutBSTR(L\"en-US\");");
                     } else if (lk.find("allowsinglesignon") != std::string::npos) {
                         c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = 0;");
                     } else {

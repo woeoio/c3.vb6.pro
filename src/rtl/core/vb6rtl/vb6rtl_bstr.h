@@ -69,6 +69,29 @@ static inline BSTR vb6_BSTR_FromStr(const wchar_t* s) {
 #endif
 }
 
+// 账 #305 第50刀 (blade-455): 给「外部 COM 方 (如 WebView2 Options get_*)」的 out-BSTR。
+// MS 的 ICoreWebView2*::get_Xxx(BSTR* value) ABI 约定: 交回的串由 **CoTaskMemAlloc** 分配
+// (返回指针 == 分配基址, 无 SysAllocString 的 4 字节长度前缀), 调用方用 **CoTaskMemFree** 释放。
+// 若误交 vb6_BSTR_FromStr(SysAllocString) 的 BSTR: 它的分配基址是 (返回指针-4), 而 WebView2
+// telemetry 直接对返回指针做 CoTaskMemFree → 释放地址比分配基址高 4 字节 → 页堆报
+// "corrupted start stamp" (HEAPS_CORRUPTED_HEAP_BLOCK_START_STAMP, 实测崩溃码 c0000374)。
+// 本函数按 MS 原生 SDK 口径: 纯 CoTaskMemAlloc 一块 null-terminated 宽缓冲, 返回指针即基址。
+static inline BSTR vb6_ComOutBSTR(const wchar_t* s) {
+    if (!s) return NULL;
+#ifdef _WIN32
+    size_t cch = wcslen(s);
+    size_t cb = (cch + 1) * sizeof(wchar_t);
+    BSTR bstr = (BSTR)CoTaskMemAlloc(cb);
+    if (bstr) memcpy(bstr, s, cb);
+    return bstr;
+#else
+    size_t len = wcslen(s);
+    BSTR bstr = (BSTR)malloc((len + 1) * sizeof(wchar_t));
+    if (bstr) memcpy(bstr, s, (len + 1) * sizeof(wchar_t));
+    return bstr;
+#endif
+}
+
 // 从**定长**宽串创建 BSTR —— 走 SysAllocStringLen, 不按 NUL 截断。
 // 专给含**内嵌 NUL** 的串常量用 (VB6 `vbNullChar` / Chr$(0) 拼出的串):
 // 普通 vb6_BSTR_FromStr 走 wcslen, 会把内嵌 NUL 当串尾 ⇒ 长度丢失,
