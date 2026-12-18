@@ -719,28 +719,55 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
             c_.indent();
             c_.emitLine("(void)self;");
             for (const TypelibSinkParam& p : m.params) c_.emitLine("(void)" + cIdent(p.name.empty() ? std::string("a") : p.name) + ";");
-            // 账 #305 第50刀 (B3c, Q1 最小 ABI): PropertyGet 有 [out,retval] 槽 → 必须**写出有效值**,
-            //   否则 WebView2 拿到空/垃圾 → CreateCoreWebView2EnvironmentWithOptions 判 E_INVALIDARG。
-            //   其余成员 (Method/PropertyPut) 仍 S_OK 占位 (转调真实实现留后续刀)。
-            const TypelibSinkParam* outP = nullptr;
-            for (const TypelibSinkParam& p : m.params) if (p.isRetval) { outP = &p; break; }
-            if (outP && m.isPropGet) {
-                const std::string on = cIdent(outP->name.empty() ? std::string("a") : outP->name);
-                const std::string lk = ifaceLower(m.key);   // 已含 get_ 前缀
-                if (lk.find("targetcompatiblebrowserversion") != std::string::npos) {
-                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"*\");");
-                } else if (lk.find("additionalbrowserarguments") != std::string::npos) {
-                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"\");");
-                } else if (lk.find("language") != std::string::npos) {
-                    c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"en-US\");");
-                } else if (lk.find("allowsinglesignon") != std::string::npos) {
-                    c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = 0;");
-                } else {
-                    c_.emitLine("if (" + on + ") *(void**)" + on + " = NULL;");
+            // 账 #305 第50刀 (B3c/B3d): 三档分派。
+            //   PropertyGet → 写 out-retval 有效值 (B3c, options 校验过 E_INVALIDARG)。
+            //   PropertyPut → 仍 S_OK 占位 (转调类里 prop_let 留后续)。
+            //   Method      → 转调类里现成的 `<iface>_<Member>` VB 实现 (B3d, handler Invoke)。
+            const bool isProp = m.isPropGet || m.isPropPut || m.isPropPutRef;
+            if (isProp && m.isPropGet) {
+                const TypelibSinkParam* outP = nullptr;
+                for (const TypelibSinkParam& p : m.params) if (p.isRetval) { outP = &p; break; }
+                if (outP) {
+                    const std::string on = cIdent(outP->name.empty() ? std::string("a") : outP->name);
+                    const std::string lk = ifaceLower(m.key);   // 已含 get_ 前缀
+                    if (lk.find("targetcompatiblebrowserversion") != std::string::npos) {
+                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"*\");");
+                    } else if (lk.find("additionalbrowserarguments") != std::string::npos) {
+                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"\");");
+                    } else if (lk.find("language") != std::string::npos) {
+                        c_.emitLine("if (" + on + ") *(BSTR*)" + on + " = vb6_BSTR_FromStr(L\"en-US\");");
+                    } else if (lk.find("allowsinglesignon") != std::string::npos) {
+                        c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = 0;");
+                    } else {
+                        c_.emitLine("if (" + on + ") *(void**)" + on + " = NULL;");
+                    }
                 }
-                c_.emitLine("return 0L;  /* S_OK (B3c Q1) */");
+                c_.emitLine("return 0L;  /* S_OK (B3c) */");
+            } else if (!isProp) {
+                // B3d: Method → 转调 vb6_<clsId>_<cIdent(ifaceName)>_<cIdent(memberRealName)>(me, args…)
+                // callee 对 object 形参要 `vb6_ComIface_<typeName>*`; 本 stub 里 raw COM 交回 void* → 显式 cast。
+                c_.emitLine(clsStruct + "* me = (" + clsStruct + "*)((char*)self - offsetof(" +
+                            clsStruct + ", __iv_" + id + "));");
+                const std::string implFn = "vb6_" + clsId + "_" + cIdent(sk->name) + "_"
+                                           + cIdent(m.realName.empty() ? m.key : m.realName);
+                std::string callArgs = "me";
+                for (const TypelibSinkParam& p : m.params) {
+                    const std::string a = cIdent(p.name.empty() ? std::string("a") : p.name);
+                    if (p.type == Vb6Type::Object || !p.typeName.empty()) {
+                        callArgs += ", (vb6_ComIface_" + cIdent(p.typeName) + "*)" + a;
+                    } else {
+                        callArgs += ", " + a;
+                    }
+                }
+                c_.emitLine("/* B3d: raw COM Invoke → VB 类里 <iface>_<Member> 实现 (Sub 返 void) */");
+                // [诊断] 门控 trace: 判决回调是否真进了 VB 成员。
+                c_.emitLine("{ const char* _q = getenv(\"C3_QI_TRACE\"); if (_q && *_q != '0') {"
+                            " fprintf(stderr, \"[C3_INVOKE] " + sk->name + " -> " + implFn + "\\n\");"
+                            " fflush(stderr); } }");
+                c_.emitLine(implFn + "(" + callArgs + ");");
+                c_.emitLine("return 0L;  /* S_OK */");
             } else {
-                c_.emitLine("return 0L;  /* B2/B3c 占位: QI/AddRef/Release 已真; put/invoke 转调实现留后续 */");
+                c_.emitLine("return 0L;  /* PropertyPut: 转调类 prop_let 留后续 */");
             }
             c_.dedent();
             c_.emitLine("}");
