@@ -1,6 +1,6 @@
 # blade-458 — 客户端 raw vtable 直调（WebView2 controller/webview 链）交接文档
 
-> 状态：**已完成并入 dev**（`bfb89a29` 实现、`1e4b9dff` 修正、`a525de52` emit-manifest bless；GA run `50359231440` 23/23 全绿）。原设计已按实际 ABI 演进为「类型化 raw vtable 发射器 + WebView2 客户端 ABI 表 + companion 接口桥接」，`TestBrowser_notl.vbp` x86 端到端 UI smoke 全绿；详见 §9。
+> 状态：**已完成并入 dev**（`bfb89a29` 实现、`1e4b9dff` 修正、`a525de52` emit-manifest bless、`e05798d4` ParamArray 元素转发保真；最终 GA run `50363746869` 23/23 全绿）。原设计已按实际 ABI 演进为「类型化 raw vtable 发射器 + WebView2 客户端 ABI 表 + companion 接口桥接」，`TestBrowser_notl.vbp` 与原始 `test\TestBrowser.vbp` x86 端到端 UI smoke 均全绿（原始工程按 §5 harness 传 `--typelib <绝对路径>\VBWebView2Impl.tlb`）；详见 §9。
 > 目标场景：让 C3 编译的 VB6 工程能**调用** WebView2 经回调返回给我们的**纯 vtable 接口对象**（`ICoreWebView2Environment/Controller/WebView/Settings`），打通 `CreateCoreWebView2Controller → get_CoreWebView2 → add_* → Navigate` 整条 controller/webview 链。
 
 ---
@@ -156,7 +156,7 @@ call  [ [obj] + slot*4 ]   ; slot = IUnknown(0/1/2) + 第 idx 个方法 → 3+id
 - **ABI 表**：`scripts/gen_webview2_client_abi.py` 从 WebView2 SDK/typelib 生成 `src/backend/detail/util/webview2_client_abi.inc`（70 个客户端接口 / 428 个方法），由 `src/backend/webview2_client_abi.{hpp,cpp}` 加载查询；`src/backend/cgen_util_webview2.cpp` 负责按参数真实宽度、Currency、`VARIANT*`、optional/out 参数和接口返回类型发射 raw vtable 直调。
 - **接收者与类型推断**：`knownTypedComVars_` / `isWebView2RawSymbol` 标记 WebView2 客户端接收者；`cgen_util_type.cpp` 对成员读取返回 TLB 声明的真实返回类型（修复 `m_oWebView.DocumentTitle` 被误判成本类同名 String 属性，导致 `vb6_NumVal`/Type mismatch）。
 - **companion 接口桥接**：`IVbCollection` / `IVBDispatch` / `IVBStream` 通过 `vb6_IVbCollectionRawCall`（`vb6rtl.h`、`uc_collection_api.inc`）及 `vb6com_collection.c` 的 companion vtable/QI 接入。
-- **ParamArray Variant 打包**：`cgen_expr_call_named_args.inc` 在 ParamArray 分支先用 `comPackExpr` 判断，对象/Collection 改走 `vb6_ComPackObject` 并通过 `vb6_ComVarClear` 平衡临时引用（修复 `SinkWebResourceResponseReceived` 中内部 `vb6_CollRec` 被当裸 `VT_DISPATCH` 触发 AV）。
+- **ParamArray Variant 打包**：`cgen_expr_call_named_args.inc` 在 ParamArray 分支先用 `comPackExpr` 判断，对象/Collection 改走 `vb6_ComPackObject` 并通过 `vb6_ComVarClear` 平衡临时引用（修复 `SinkWebResourceResponseReceived` 中内部 `vb6_CollRec` 被当裸 `VT_DISPATCH` 触发 AV）。`e05798d4` 进一步识别转发的 `vb6_PA_GetVariant(...)` 元素：保留运行期 Variant 标签（`"6 * 7"` 不能经 `VariantToLong` 截成 `6`），同时保留 `GetL()` 的既有 `variant_unbox_shapes` 形状。
 - **配套修复**：`cgen_expr_call.cpp` 恢复 `pvAddressOf*` 方法地址发射；`vb6rtl_compat.c` 的 `vb6_ObjPtr` 解包 `VBInstance` 包装器；`driver_semantics.cpp` 补 `ParameterInfo` 元数据与 `APIRECT/APIPOINT` 注入；`driver_frontend.cpp` 将 handler Q1 alias 校正为真实 IID `{4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D}`（`check_q1_alias_narrowing.ps1` 同步收紧）。
 - **静态夹具**：新增 `tests/b458_webview2_raw_call/{B458.vbp,mod458.bas}` 与 `tests/run_tests.ps1` 的 `Test-CodegenNoteTypelib`；只检查 emit 形状（需 `tests/b451_tv_sink/VBWebView2Impl.tlb`，不依赖 WebView2 runtime），锁定 raw 发码、Collection 桥接、ParamArray 打包并禁止 `vb6_NumVal`/`vb6_ComCall`/`vb6_ComSetProp` 回退。
 
@@ -165,6 +165,7 @@ call  [ [obj] + slot*4 ]   ; slot = IUnknown(0/1/2) + 第 idx 个方法 → 3+id
 - `.build\_wb_probe\ui_smoke.ps1` 全绿：`Dark` 切换 `ColorScheme=2`；`HTML` 到 `about:blank`（标题/内容更新、`Complete (about:blank)`、`ReadyState=4`）；`JS` 返回 `jsRun(6*7)=42 | len(HTML)=207`；`Shot` 生成 `screenshot.png`（11810 bytes）；`PDF` 生成 `page.pdf`（35739 bytes）；进程保持运行，stderr 为空。
 - x64 编译 `TestBrowser_notl.vbp --arch x64` exit 0。
 - `b458` 静态发射形状 needles 全命中、反向 needles 全缺失；`check_vbp_fixture_census`、`check_test_helper_integrity`、`check_ps51_joinpath`、PS 5.1/pwsh 7 解析、`check_q1_alias_narrowing`、`check_owned_temp_keeps`、`check_rtl_embedded`、`check_rtl_proto_arity`、`check_static_sentinel_registration`、`check_objptr_vtbl_stub_authority`、`check_iface_view_authority`、`check_com_prop_type_authority`、`check_typelib_payload_writers`、`check_crossmod_udt_members`、`check_variant_unbox` 均通过；`test_host_decimal` x64/x86 在 Collection 保留 Variant 数组后确认 `B165-arr=8195|Long()`（原 `0|Empty` 负证人按新行为更新）。
-- **CI**：GA run `50359231440` **23/23 全绿**（含 shape-oracle、compile/run/bas/vbp/gui/smoke）；emit-manifest 从 CI `ci/emit-manifest` 工件 `-Bless`：1440 行，改写 14 / 新增 2，覆盖门复算绿。
+- 原始 `...\VB6-WebBrowser-v1.0\test\TestBrowser.vbp` 用最新 C3 x86 + `--typelib <绝对路径>\VBWebView2Impl.tlb` 编译 exit 0；UI smoke 初始页加载、`Dark`→`ColorScheme=2`、`HTML`→`Complete (about:blank) ReadyState=4`、`JS`→`jsRun(6*7)=42 | len(HTML)=207`、`Shot`→`screenshot.png`（11810 bytes）、`PDF`→`page.pdf`，进程存活且 stderr 空；x64 编译 exit 0。
+- **CI**：最终 GA run `50363746869` **23/23 全绿**（含 shape-oracle、compile/run/bas/vbp/gui/smoke）；早前 run `50359231440` 对应 `a525de52` 的 emit-manifest `-Bless`：1440 行，改写 14 / 新增 2，覆盖门复算绿。
 
 **边界**：外部 WebView2 runtime 仍只用于本机端到端验证，CI 只跑静态 emit 形状与编译/静态门；新夹具两个输入已在 `a525de52` 完成 emit-manifest 登记。`test_host_decimal` 的 `B165-arr` 负证人同步改为真值（Collection.Add 现在保留整枚 Variant 数组，事件队列/脚本结果需要）。
