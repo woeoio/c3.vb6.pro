@@ -284,8 +284,20 @@
 - **修**：① byval-variant caller 侧内联 `vb6_VariantFromValue(a)`（`vb6_VARIANT` 输入走 Fix 024 恒等档，纯表达式安全）；② ParamArray 把 `named_args.inc:313~526` 打包体**逐字节搬到唯一主人 `packParamArrayTail`**（CCodeGen 成员，落 cgen_expr_call.cpp），named-args 段与 `ivrefVtableCall` 共用同一主人（复用现成 `vb6_PA_Create/Set*` 链，非另立）；③ com_bind 两 ivref 臂传 `&node.positional`/`&node.omittedArgs`；④ `check_variant_unbox.ps1` R6 扫描目标从 `named_args.inc` 挪到 `packParamArrayTail`（判据不变，加反钉 nullptr AST 半）。
 - **零漂移实证**：stash 前后 b458 module-PA emit 逐字节相同（5676B）——抽取字节保留；全仓唯一 ivref byval-variant/PA 直调只有新靶 ⇒ bless「改写 0 / 新增 2 / 退场 0」。
 - **靶（全进 CI，runtime+shape）**：`tests/b462b_cls_direct_var_pa`（I4/C4/mod462b + B462C.vbp，`Sub Main` 直调薄 vtable：`VR=WROTE` ByRef 写回 / `SNAP=VB=2/4/2/6` ByVal 装箱 VT_I4=2 + PA 打包 a(0)=4,UBound=2,a(2)=6），x86+x64 全过；形状门 `b462b_caller_varpa_shape`（present `vb6_VariantFromValue`/`vb6_PA_Create(3)`/单 `pa(o,_pa_0)`，absent 旧 `vbyval(o,2)` 与 `pa(o,4,5,6)`）。
-- **正交缺口（未碰，另议）**：`gN = <Variant 表达式>` 模块全局 Variant→Long 赋值缺隐式折算（C2440），462a 的 b462_v6t 用类私有字段 `mN` 躲过；本靶 PA 结果改用 `CStr(...)&...` 落 String 全局避开（不混进 462b 的 caller 面）。
+- **正交缺口（已由第64刀 blade-463 收口，见 §13.14）**：`gN = <Variant 表达式>` 模块全局 Variant→Long 赋值缺隐式折算（C2440），462a 的 b462_v6t 用类私有字段 `mN` 躲过；本靶当时 PA 结果改用 `CStr(...)&...` 落 String 全局避开（不混进 462b 的 caller 面）。
 - **GA**：首跑 50466984580(fix) 红常规两格 → bless 5a06b7b7（改写 0 / 新增 2 / 退场 0）→ 二跑 50468433850 仅 R6 variant_unbox（主人挪落点）红 → 修门 f5b6628a → **GA run 50470908109 = 23/23 全绿**。github+gitcode 同步。**至此 §14.2 #2「跨接口 Variant/ParamArray」边界桩（462a）+ caller（462b）两半边全收口**。
+
+### 13.14 跨模块全局写 `Mod.x = <Variant>` 的隐式折算（账 #305 第64刀 blade-463，2026-12-19）
+
+承 §13.13 的正交缺口，独立一刀。**根因（throwaway 探针 b463probe 钉死）**：`cgen_assign_stmt_special.inc` 的 `Module.var` 支路（LHS 是跨模块限定 `Mod.x`，发码带 `/* Module.x */` 注释）此前一律裸发 `x = <valExpr>`；当 valExpr 是 `vb6_VARIANT` 而目标是 Long/Integer/Double/Single/Currency/Date/Boolean/String/LongPtr/Object 时全 **C2440**。对照：**同模块裸 `gN = <Variant>`（IdentifierExpr 目标）与局部/类字段**走 `cgen_assign_value_sem.inc` 那条主人**早已正确折算**（Double→`vb6_Dbl_AssignFromVariant`、Boolean→`vb6_Bool_AssignFromVariant`、String→`vb6_BSTR_AssignFromVariant`、Single→`vb6_VariantToDouble`、Currency→`vb6_CCur(vb6_VariantToDouble)`、Date→`vb6_CDate`、LongPtr→`vb6_VariantToLongPtr`、整型族→`narrowCheckAssign(vb6_VariantToLong)`）——只是跨模块限定那一支在 special.inc 提前 return 绕过了 value_sem。
+
+- **修**：special.inc 那支按 `memSym->type` 逐族发**与局部主人同款**出口；`memSym` 从原 `isBstrVar` 的 `if(!isBstrVar)` 内层块上提复用（isBstrVar 判据一字不变）。整型族过 `narrowCheckAssign`（成为第 4 枚窄化store站）。
+- **安全谓词与 value_sem 同口径**（`isVariantSlot(valExpr, value)` 文本为主 + 裸标识符补问 `knownVariantVars_` + 末了反钉 `isScalarComReadText(valExpr)`，§11.137/§11.139 纪律：信已经发出来的文本，不信声明）⇒ 只接管「此前必 C2440」的组合。
+- **零漂移实证**：b458 emit stash 前后逐字节相同（5676B，跨 462b+463）；标量/字面/非-Variant 串仍裸发；bless「改写 0 / 新增 2 / 退场 0」。
+- **门**：R15c `narrowCheckAssign` 站点计数登记 3→4（赋值两腿 + With + module-var-leg，`check_implicit_cstr_station.ps1`）。
+- **靶（全进 CI，runtime+shape）**：`tests/b463_xmod_var_assign`（类方法 `Fill(ByVal v As Variant)` 写 `mm.gD/gS/gL`：`D=7 S=7 L=14`，含 Double←Variant / String←Variant / Long←`v*2` 变元式），x86+x64 全过；形状门 `b463_xmod_var_assign_shape`（present 三族折算出口，absent 旧裸发 `gD = v;` / `gL = (vb6_VarMulV(...));`）。
+- **构建坑（复用）**：改 `.inc` 片段后 ninja 常不重编父 `.cpp`（依赖漏记，与 PCH 同类）→ 必须 touch 父 `.cpp`（本次 cgen_assign.cpp），否则用陈旧 obj、改动看似无效（本刀首两轮 emit 未变即栽在此）。
+- **GA**：50476185043(fix) 红 3 格（含 compile#2 R15c）→ 登记门 68e57e6c 红常规两格 → bless 737a89f7 → **GA run 50478695926 = 全绿**。github+gitcode 同步。**至此 §14.3 #2 残留（跨接口 Variant/ParamArray + 模块全局 Variant→标量折算）全清**。
 
 ---
 
@@ -317,7 +329,7 @@
 
 ### 14.3 已知的实现边界（设计内，未做，按需另议）
 1. **可分派 ObjPtr 仅覆盖 IdentifierExpr 实参**（`ObjPtr(裸接口变量)`）；`ObjPtr(表达式)/属性/元素` 回落原 vb6_ObjPtr（§13.7）。
-2. ~~**ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）~~（2026-12-19 更新：模块级 ByRef Currency 已修，b459，§13.10；**接口组合表 / typelib-sink 的 ByRef + ByVal + propget CY 已修，#461，§13.11**；**跨接口 ParamArray / Variant-by-ref 已全修：边界桩半边 #462a §13.12 + `.cls` 直调 caller 半边 #462b §13.13（GA 50470908109 全绿）**。）
+2. ~~**ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）~~（2026-12-19 更新：模块级 ByRef Currency 已修，b459，§13.10；**接口组合表 / typelib-sink 的 ByRef + ByVal + propget CY 已修，#461，§13.11**；**跨接口 ParamArray / Variant-by-ref 已全修：边界桩半边 #462a §13.12 + `.cls` 直调 caller 半边 #462b §13.13（GA 50470908109 全绿）；跨模块全局写 `Mod.x = <Variant>` 的隐式折算已修，#463 §13.14（GA 50478695926 全绿）**。）
 3. **跨 VB6 版本、非-dual TLB 接口**未经验证（前者环境受限、后者 VB6 不可构造）（#1 b/a）。
 4. **shadow 节点无回收**（内存滞留；O(N²) **时间**已由 blade-442 哈希索引消除，§13.7；「不回收」语义保留，如需再省内存可接 Release 侧回收）（#4）。
 5. 线外小账：`Set o As Object = PtrToObj(...)` 的 LNK2019（与本专项无关）（§13.6）。
