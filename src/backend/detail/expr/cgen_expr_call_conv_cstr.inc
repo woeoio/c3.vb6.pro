@@ -32,6 +32,13 @@
             else if (knownLongVars_.count(argLower)) {
                 callee = "vb6_CStrLong";
             }
+            // 账 #305 §11.296 (第四百五十九刀): Currency 变量先于 Double 判 (它同时登记在
+            // knownDoubleVars_ 里, 口径同 Fix 175 的 Date / Fix 117c 的 Single)。出口换成
+            // Currency 的主人 vb6_CStrCur: 15 位 Double 口径对 Currency 是错的 (922337203685477.5807
+            // 打 "9.22337203685478E+14"、123456789012.3456 丢第 16 位; 真机 A10/A16)。
+            else if (knownCurrencyVars_.count(argLower)) {
+                callee = "vb6_CStrCur";
+            }
             // 参数是double变量 → 用vb6_CStrDbl
             else if (knownDoubleVars_.count(argLower)) {
                 callee = "vb6_CStrDbl";
@@ -118,6 +125,8 @@
                 callee = "vb6_CStrDate";   // Fix 175: 日期按 VB6 短日期串输出
             } else if (argType == Vb6Type::Single) {
                 callee = "vb6_CStrSingle";   // Fix 117c: VT_R4 语义
+            } else if (argType == Vb6Type::Currency) {
+                callee = "vb6_CStrCur";      // 账 #305 §11.296: Currency 档 (定点 4 位, 不受 15 位约束)
             } else if (argType == Vb6Type::Double) {
                 callee = "vb6_CStrDbl";
             }
@@ -151,7 +160,8 @@
                 } else if (a0.find("vb6_ComGetIntProp") == 0 || a0.find("vb6_ComVtableGetInt") == 0) {
                     callee = "vb6_CStrLong";
                 } else if (a0.find("vb6_ComGetDoubleProp") == 0 || a0.find("vb6_ComVtableGetDouble") == 0) {
-                    callee = "vb6_CStrDbl";
+                    // 账 #305 §11.296: 声明档是 Currency 的属性读走 Currency 口径 (C 侧同为 double)。
+                    callee = (argType == Vb6Type::Currency) ? "vb6_CStrCur" : "vb6_CStrDbl";
                 }
             }
 

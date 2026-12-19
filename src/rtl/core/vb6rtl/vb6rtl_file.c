@@ -419,7 +419,8 @@ void vb6_Write(int32_t filenumber, BSTR s) {
 // 实测结论 (与文档不一致处以实测为准):
 //   Print #  数值 = Str 语义: **非负**一个前导空格, 负数由 '-' 占位 (实测 "-123 "),
 //            尾部恒一个空格。Single 7 位有效数字 / Double 15 位;
-//            定点区间 [1e-15, 1e15), 超出用指数 "1E+20" (大写 E, 与 %g 的小写 e 不同)。
+//            定点/指数按「去尾零后需要的小数位 <= 7 / 15」判 (账 #305 §11.297, 与 CStr 的
+//            vb6_NumToBSTRDefault 同口径), 超出用指数 "1E+20" (大写 E, 与 %g 的小写 e 不同)。
 //   Write #  数值 = 去掉 Str 前导空格的文本, 且 |x|<1 时**去掉前导 0** (0.25 → ".25")。
 //   Print #  Date    = 本地化 CStr(日期) + 尾空格, 无前导空格;[0,1) 只有时间 "H:MM:SS "。
 //   Write #  Date    = "#YYYY-MM-DD HH:MM:SS#"。
@@ -431,32 +432,16 @@ void vb6_Write(int32_t filenumber, BSTR s) {
 // 本函数族只产出**文本**; 分隔/换行由 vb6_PrintText / vb6_WriteText 统一负责,
 // 避免把两套格式写进同一段代码 (上一刀 B11 的教训: Print/Write 是两种语义)。
 
-// VB6 的「通用数值」文本: 定点/指数选择按**有效位数**决定, 不按固定阈值。
-// 实测边界: Double 1e-15 定点 (15 位小数), 1.234e-15 指数 (需 18 位小数 > 15);
-// 1e15 指数 (整数位 16 > 15); 999999999999999 定点。
-static void vb6_file_fmt_number(char* nbuf, size_t cap, double v, int isSingle) {
-    if (v != v) { nbuf[0] = '\0'; return; }
-    int maxPrec = isSingle ? 7 : 15;
-    double av = fabs(v);
-    snprintf(nbuf, cap, "0");
-    for (int prec = 1; prec <= maxPrec; prec++) {
-        int exp10 = (av > 0.0) ? (int)floor(log10(av)) : 0;
-        int fixedOk = (exp10 >= 0) ? (exp10 + 1 <= maxPrec)
-                                   : (-exp10 + prec - 1 <= maxPrec);
-        if (fixedOk) {
-            int dec = prec - 1 - exp10;
-            if (dec < 0) dec = 0;
-            if (dec > 20) dec = 20;
-            snprintf(nbuf, cap, "%.*f", dec, v);
-        } else {
-            snprintf(nbuf, cap, "%.*g", prec, v);
-        }
-        for (char* p = nbuf; *p; ++p) if (*p == 'e') *p = 'E';
-        double back = strtod(nbuf, NULL);
-        if (isSingle) { if ((float)back == (float)v) break; }
-        else          { if (back == v) break; }
-    }
-}
+// 账 #305 §11.297 (第四百六十刀): 「通用数值」文本不再自带一份实现 —— 这里原先是一个
+// 「最短往返」搜索 (prec = 1..P, 每轮 strtod 回读), 有三处与真机不符 (.temp/numprobe 的
+// B / E 段, 真机 Print # 读数):
+//   ① 指数分支用 %.*g, 而 %g 对指数 -1..-4 自己又选回定点: 0.0001234567890123 打定点
+//      (真机 1.234567890123E-04)、0.0123456789012345 打定点 (真机 1.23456789012345E-02);
+//   ② 定点分支不剥尾零: Single 0.0001! 打 "0.00010" (真机 0.0001);
+//   ③ 指数用 floor(log10(av)) 估, 在 10 的幂下方差一位 (0.0001! 的 float 值略小于 1e-4)。
+// 现在与 CStr / Str / Format / Debug.Print 同走 vb6rtl_conv.c 的 vb6_NumToTextA。
+// 实测边界 (与那边同一批读数): Double 1E-15 定点 (15 位小数), 1.5E-15 指数 (需 16 位);
+// 1E+15 指数 (整数位 16 > 15); 999999999999999 定点。
 
 static BSTR vb6_file_bstr_from_narrow(const char* s) {
     wchar_t wbuf[128];
@@ -465,9 +450,7 @@ static BSTR vb6_file_bstr_from_narrow(const char* s) {
 }
 
 // mode: 0 = Print #, 1 = Write #
-BSTR vb6_FileNumText(double v, int32_t isSingle, int32_t mode) {
-    char nbuf[64];
-    vb6_file_fmt_number(nbuf, sizeof(nbuf), v, isSingle ? 1 : 0);
+static BSTR vb6_file_pad_number(const char* nbuf, int32_t mode) {
     char out[80];
     if (mode == 1) {
         // Write #: 去掉前导 0 (0.25 → .25, -0.25 → -.25); 这些数字已无前导空格。
@@ -484,6 +467,28 @@ BSTR vb6_FileNumText(double v, int32_t isSingle, int32_t mode) {
         else                snprintf(out, sizeof(out), " %s ", nbuf);
     }
     return vb6_file_bstr_from_narrow(out);
+}
+
+// mode: 0 = Print #, 1 = Write #
+BSTR vb6_FileNumText(double v, int32_t isSingle, int32_t mode) {
+    char nbuf[128];
+    vb6_NumToTextA(nbuf, sizeof(nbuf), v, isSingle ? 1 : 0);
+    return vb6_file_pad_number(nbuf, mode);
+}
+
+// 账 #305 §11.296 (第四百五十九刀): Print # / Write # 的 Currency 档。数值那一半问
+// vb6_CurScaledTextA (定点 4 位, 不受 15 位约束; 真机 A10/A11/A12/A16/A19 读数:
+// 922337203685477.5807 / 123456789012345.6789 / 100000000000000 / 123456789012.3456 /
+// 100000000000000.0001), 前导/尾随空格与去前导零沿用 vb6_FileNumText 的那两条规则。
+// 改前 Currency 与 Double 共用 15 位口径: 1E+14 打 " 1E+14 "、第 16 位有效数字被丢。
+BSTR vb6_FileCurScaledText(int64_t scaled, int32_t mode) {
+    char nbuf[48];
+    vb6_CurScaledTextA(nbuf, sizeof(nbuf), scaled);
+    return vb6_file_pad_number(nbuf, mode);
+}
+
+BSTR vb6_FileCurText(double v, int32_t mode) {
+    return vb6_FileCurScaledText(vb6_CurrencyScale(v), mode);
 }
 
 BSTR vb6_FileLongText(int64_t v, int32_t mode) {
@@ -612,7 +617,8 @@ BSTR vb6_FileVariantText(vb6_VARIANT v, int32_t mode) {
     case vb6_vtDouble:
         return vb6_FileNumText(v.dblVal, 0, mode);
     case vb6_vtCurrency:
-        return vb6_FileNumText((double)v.cyVal / 10000.0, 0, mode);
+        /* 账 #305 §11.296: 按 cyVal 定标整数出字 (之前先落 double 再走 15 位, 丢第 16 位)。 */
+        return vb6_FileCurScaledText(v.cyVal, mode);
     default:
         return vb6_BSTR_FromStr(L"");
     }

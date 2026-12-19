@@ -307,6 +307,12 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_CStrByte",
         "vb6_CStrDate",
         "vb6_CStrDateFromBSTR",
+        // 账 #305 §11.296 (第四百五十九刀): Currency 的出字主人 (定点 4 位) —— 与 CStrDbl
+        // 那一对同形的三枚 + 定标整数入口, 交出去的都是现造的 BSTR, 归调用方所有。
+        "vb6_CStrCur",
+        "vb6_CStrCurFromBSTR",
+        "vb6_CStrCurFromVariant",
+        "vb6_CStrCurScaled",
         "vb6_CStrDbl",
         "vb6_CStrDblFromBSTR",
         "vb6_CStrDblFromVariant",
@@ -359,6 +365,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_ErrDefaultDescription",
         // Print#/Write# 的格式化族（交出去的都是新造的 BSTR，归调用方所有）
         "vb6_FileBoolText",
+        // 账 #305 §11.296: Currency 档的 Print#/Write# 出字 (同族, 现造 BSTR)。
+        "vb6_FileCurScaledText",
+        "vb6_FileCurText",
         "vb6_FileDateText",
         "vb6_FileLongText",
         "vb6_FileNumText",
@@ -430,6 +439,11 @@ inline const char* const* ownedTempOwnedReturnExits() {
         // C30-10 第五十六刀: Str$ 的两枚新出口同样是「mint 一枚新 BSTR」的站，
         // 不进这张表就没人管它的所有权（单实参调用会被 hoistOwnedTemp 放掉）。
         "vb6_StrDbl",
+        // 账 #305 §11.296: Str$(Currency) 同样是 mint 一枚新 BSTR 的站。
+        "vb6_StrCur",
+        // 账 #305 §11.297: Str$(LongLong / ULongLong) 同样是 mint 一枚新 BSTR 的站。
+        "vb6_StrLongLong",
+        "vb6_StrULongLong",
         "vb6_StrBool",
         // §11.264 (第二百八十二刀): `Str(<字符串>)` 的串槽 —— 返回侧同样是**现造一枚 BSTR**
         // (vb6_StrFromNumText 新造)。不进这张表就会被 hoistOwnedTemp 当成面外。

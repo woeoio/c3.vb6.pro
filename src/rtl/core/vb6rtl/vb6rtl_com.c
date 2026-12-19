@@ -1511,7 +1511,7 @@ vb6_VARIANT vb6_VarNegV(vb6_VARIANT a) {
         return vb6_VariantLong(-a.lVal);
     case vb6_vtSingle: return vb6_VariantSingle(-a.fltVal);
     case vb6_vtDouble: return vb6_VariantDouble(-a.dblVal);
-    case vb6_vtCurrency: return vb6_VariantCur(-(double)a.cyVal / 10000.0);
+    case vb6_vtCurrency: return vb6_VariantCur(-vb6_CurrencyUnscale(a.cyVal));
     case vb6_vtBoolean: return vb6_VariantInt((int16_t)(a.boolVal ? 1 : 0));
     case vb6_vtDate: return vb6_VariantDate(-a.dblVal);
     case vb6_vtBSTR:
@@ -1548,7 +1548,7 @@ vb6_VARIANT vb6_VarNotV(vb6_VARIANT a) {
     case vb6_vtLong:    return vb6_VariantLong(~a.lVal);
     case vb6_vtSingle:  return vb6_VariantLong(~vb6_CLng((double)a.fltVal));
     case vb6_vtDouble:  return vb6_VariantLong(~vb6_CLng(a.dblVal));
-    case vb6_vtCurrency: return vb6_VariantLong(~vb6_CLng((double)a.cyVal / 10000.0));
+    case vb6_vtCurrency: return vb6_VariantLong(~vb6_CLng(vb6_CurrencyUnscale(a.cyVal)));
     case vb6_vtDate:    return vb6_VariantLong(~vb6_CLng(a.dblVal));
     case vb6_vtBSTR:
         if (a.bstrVal && vb6_IsNumericText(a.bstrVal))

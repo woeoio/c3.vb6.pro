@@ -313,8 +313,16 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
             // 于是 `1.5!` 从字面量到装箱一路都是 VT_R8。
             if (lit.literalKind == LiteralKind::Single) return Vb6Type::Single;
             if (lit.literalKind == LiteralKind::Double
-                || lit.literalKind == LiteralKind::Currency || lit.literalKind == LiteralKind::Decimal)
+                || lit.literalKind == LiteralKind::Decimal)
                 return Vb6Type::Double;
+            // 账 #305 §11.296 (第四百五十九刀): `12.34@` 是 **Currency**。真机 (VB6Mini,
+            // .temp/cur_real 的 C01/C04..C06/C17/C27/C30..C33): TypeName(12.34@) = "Currency"、
+            // VarType(c * 2@) = 6、VarType(1.1@ * 2@) = 6、VarType(3 * 19.9999@) = 6。
+            // 改前这里答 Double ⇒ 字面量装箱走 vb6_VariantDouble (5|Double), 连
+            // `c * 2@` / `1.1@ * 2@` 也被乘法那一条规则 (Currency × Single/Double ⇒ Double)
+            // 判成 Double。与语义层 semantic_analyzer_expr.cpp 的 LiteralExpr 臂同口径
+            // (那边一直答 Currency, 是后端这份 oracle 走散了)。
+            if (lit.literalKind == LiteralKind::Currency) return Vb6Type::Currency;
             if (lit.literalKind == LiteralKind::Boolean) return Vb6Type::Boolean;
             if (lit.literalKind == LiteralKind::Date) return Vb6Type::Date;
             // 装不进 32 位的 Long 字面量, cgen 实际发的是 64 位 (LL 后缀), 这里

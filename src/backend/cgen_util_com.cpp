@@ -1294,6 +1294,8 @@ static std::string cstrOfVt(const std::string& expr, Vb6Type vt) {
         case Vb6Type::Boolean:  return "vb6_CStrBool(" + expr + ")";
         case Vb6Type::Single:   return "vb6_CStrSingle(" + expr + ")";
         case Vb6Type::Double:   return "vb6_CStrDbl(" + expr + ")";
+        // 账 #305 §11.296: Currency 档 —— 之前落 default 把表达式原样交回 (double 当 BSTR)。
+        case Vb6Type::Currency: return "vb6_CStrCur(" + expr + ")";
         case Vb6Type::Date:     return "vb6_CStrDate(" + expr + ")";
         default:                return expr;
     }

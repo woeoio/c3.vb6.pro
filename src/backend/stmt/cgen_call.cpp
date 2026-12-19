@@ -386,6 +386,25 @@ void CCodeGen::visit(CallStmt& node) {
                                     // 登记在 knownDoubleVars_, isDoubleExpr 会抢先命中并
                                     // 打成序列号 46023; 按 VB6 应是短日期串。
                                     c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrDate((double)(" + val + ")));");
+                                } else if (inferExprType(*call.positional[j]) == Vb6Type::Currency) {
+                                    // 账 #305 §11.296 (第四百五十九刀): Debug.Print 的 Currency 档。
+                                    // Currency 在 C 侧是 double, 这一站以前没有它的格子: 被函数名前缀表
+                                    // (vb6_Abs / vb6_Round / vb6_Int …) 或 knownDoubleVars_ 抢去的按 %g
+                                    // 打六位 ("123.457"), 其余 (c + 10@ / c * k / a(0) / CCur(d) / -c) 一路
+                                    // 落到最后的 DebugWriteLong((int32_t)) 被截成 "133" / "271" / "1"。
+                                    // VB6 口径 = 定点 4 位 (真机 .temp/cur_real 的 A/B/G 段), 主人是
+                                    // vb6_CStrCur。必须排在 Double 那一支之前: 那一支的 isDoubleExpr
+                                    // 是文本前缀判定, 会把 Currency 档的表达式先接走。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrCur(" + val + "));");
+                                } else if (inferExprType(*call.positional[j]) == Vb6Type::Single) {
+                                    // 账 #305 §11.297 (第四百六十刀): Debug.Print 的 Single 档。
+                                    // 以前 Single 变量 / 表达式被 Double 那一支接走 (isDoubleExpr 的
+                                    // knownDoubleVars_ 里也登记着 Single), 而 vb6_DebugWriteDouble 当时
+                                    // 是 "%g" 六位: CSng(2) / 3 打 "0.666667" (真机 "0.6666667")、
+                                    // 10000000! 打 "1e+07" (真机 "1E+07")。VB6 的 Single 恒 7 位有效
+                                    // 数字、1E+07 起才转指数, 与 CStr(single) 同一口径, 所以单独一格。
+                                    // 实参按 double 传 (float → double 精确拓宽), 出字处不做二进制舍入。
+                                    c_.emitLine("vb6_DebugWriteSingle((double)(" + val + "));");
                                 } else if (isDoubleExpr(val)
                                     || inferExprType(*call.positional[j]) == Vb6Type::Double
                                     || inferExprType(*call.positional[j]) == Vb6Type::Single) {

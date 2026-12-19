@@ -46,6 +46,8 @@ vb6_Console_Write|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_Console_WriteLine|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 vb6_CSByteBSTR|0	0	handoff-to-plain:vb6_CSByte	0	open	BSTR
 vb6_CStr|0	0	handoff-reads:vb6_VariantRequireScalar	0	open	VARIANT
+vb6_CStrCurFromBSTR|0	0	handoff-to-plain:vb6_CStrCur	0	open	BSTR
+vb6_CStrCurFromVariant|0	0	handoff-to-plain:vb6_CStrCurScaled	0	open	VARIANT
 vb6_CStrDateFromBSTR|0	0	handoff-to-plain:vb6_CStrDate	0	open	BSTR
 vb6_CStrDblFromBSTR|0	0	handoff-to-plain:vb6_CStrDbl	0	open	BSTR
 vb6_CStrDblFromVariant|0	0	handoff-to-plain:vb6_CStrDbl	0	open	VARIANT
@@ -350,6 +352,10 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_CStr BSTR
 [own] vb6_CStrBool BSTR
 [own] vb6_CStrByte BSTR
+[own] vb6_CStrCur BSTR
+[own] vb6_CStrCurFromBSTR BSTR
+[own] vb6_CStrCurFromVariant BSTR
+[own] vb6_CStrCurScaled BSTR
 [own] vb6_CStrDate BSTR
 [own] vb6_CStrDateFromBSTR BSTR
 [own] vb6_CStrDbl BSTR
@@ -372,6 +378,8 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_ErrDefaultDescription BSTR
 [own] vb6_ErrorFunc BSTR
 [own] vb6_FileBoolText BSTR
+[own] vb6_FileCurScaledText BSTR
+[own] vb6_FileCurText BSTR
 [own] vb6_FileDateText BSTR
 [own] vb6_FileLongText BSTR
 [own] vb6_FileNumText BSTR
@@ -439,6 +447,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_StrCompV VARIANT
 [own] vb6_StrConv BSTR
 [own] vb6_StrConvFromByteArray BSTR
+[own] vb6_StrCur BSTR
 [own] vb6_StrDbl BSTR
 [own] vb6_String BSTR
 [own] vb6_StrReverse BSTR

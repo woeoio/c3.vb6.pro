@@ -596,18 +596,25 @@ Write-Host ('  R15 narrow-store single authority OK (names 3/1 file, table asked
 # wrapToBSTR 的分档 switch 没有 Currency 臂 ⇒ 落 default 的 vb6_CStrLong((int64_t)double):
 # 10.5 打 "10"、10.5+1 打 "11" (tests/b171_currency_prop_str)。变量那一形以前就对，因为
 # 它的符号档走 Double —— 同一只值两条路两个答案，就是这一条要钉的。
+# R16 revision (2026-12-19, ledger #305 sec 11.296, fixture b459): the Currency arm now has
+# its own formatter vb6_CStrCur (fixed 4 decimals, not the 15-digit Double form: real VB6
+# prints 922337203685477.5807 where vb6_CStrDbl gave 9.22337203685478E+14). Pinned: exactly
+# one Currency arm, it is vb6_CStrCur, and neither CStrLong (truncation) nor CStrDbl is back.
 $r16Bad = @()
 $fmtFiles = @($srcCodeByFile.Keys | Where-Object { (Split-Path -Leaf $_) -eq 'cgen_expr_binary_util.cpp' })
 if ($fmtFiles.Count -ne 1) {
     $r16Bad += ('R16 cgen_expr_binary_util.cpp appeared ' + $fmtFiles.Count + ' time(s) in the census')
 } else {
     $fmt = $srcCodeByFile[$fmtFiles[0]]
-    $curArm = ([regex]::Matches($fmt, [regex]::Escape('case Vb6Type::Currency: return "vb6_CStrDbl('))).Count
+    $curArm = ([regex]::Matches($fmt, [regex]::Escape('case Vb6Type::Currency: return "vb6_CStrCur('))).Count
     if ($curArm -ne 1) {
-        $r16Bad += ('R16 Currency format arm = ' + $curArm + ', want 1 (VB6 Currency rides double here)')
+        $r16Bad += ('R16 Currency format arm (vb6_CStrCur) = ' + $curArm + ', want 1 (fixed 4-decimal Currency text)')
     }
     if ($fmt -match 'case Vb6Type::Currency:\s*return "vb6_CStrLong') {
         $r16Bad += 'R16 Currency is formatted through vb6_CStrLong again - that is the truncation bug'
+    }
+    if ($fmt -match 'case Vb6Type::Currency:\s*return "vb6_CStrDbl\(') {
+        $r16Bad += 'R16 Currency is formatted through the 15-digit Double form again (real VB6 keeps 16 digits / fixed point)'
     }
     $arms = ([regex]::Matches($fmt, 'case Vb6Type::\w+:')).Count
     if ($arms -lt 16) {
@@ -625,10 +632,10 @@ if (-not (Test-Path -LiteralPath $run171)) {
     }
 }
 if ($r16Bad.Count -gt 0) {
-    Write-Host ('FAIL implicit_cstr_station R16 (Currency formats through the double arm): ' + ($r16Bad -join ' | '))
+    Write-Host ('FAIL implicit_cstr_station R16 (Currency must keep its own vb6_CStrCur format arm): ' + ($r16Bad -join ' | '))
     exit 1
 }
-Write-Host ('  R16 Currency<=>Double format arm OK (1 arm, ' + $arms + ' arms total, fixture x64+x86)')
+Write-Host ('  R16 Currency format arm is vb6_CStrCur OK (1 arm, ' + $arms + ' arms total, fixture x64+x86)')
 
 # ---- R17 ----
 # 账 #305 §11.157 (第一百七十四刀): Boolean **数组元素**读的声明档。

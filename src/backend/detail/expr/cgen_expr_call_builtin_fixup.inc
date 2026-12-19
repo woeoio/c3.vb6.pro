@@ -644,9 +644,12 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     //
     // C30-10 第五十六刀: 分流表按**静态档**铺开（真 VB6 第二轮读数）:
     //   Single             → vb6_StrSng  (7 位)
-    //   Double / Currency   → vb6_StrDbl  (CStr 口径 + 前导空格；Currency 在 C 侧就是
-    //                         double，CStr 也走 vb6_CStrDbl，两处口径因此一致)
+    //   Double              → vb6_StrDbl  (CStr 口径 + 前导空格)
+    //   Currency            → vb6_StrCur  (账 #305 §11.296: 定点 4 位、不受 15 位约束; 之前与
+    //                         Double 共用 vb6_StrDbl, 大值打 " 1E+14"、丢第 16 位有效数字)
     //   Boolean             → vb6_StrBool (" True"/" False")，否则被当成 int16 打 " -1"
+    //   LongLong/ULongLong  → vb6_StrLongLong / vb6_StrULongLong (账 #305 §11.297: 之前落
+    //                         vb6_Str(int32_t) 被截成 32 位, Str(999999999999999) 打 "-1530494977")
     //   其余整数档 (Integer/Long/Byte/SByte/UInteger/ULong) 一律留 vb6_Str(int32_t)。
     // 只动静态档确实判得出的那几形；判不准的 (Variant 槽/UDT 字段失配) 保持 int32 旧路。
     // §11.223 (第二百四十一刀): `Error(n)` 实参就是 VB6 的 CLng 语义（银行家舍入 / 13 / 94），
@@ -655,9 +658,11 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     // _Generic 落到 default 把地址当号 ⇒ `Error("abc")` 报 6 而不是 13（实测过）。
     if (callee == "vb6_Str" && !node.positional.empty()) {
         switch (inferExprType(*node.positional[0])) {            case Vb6Type::Single:   callee = "vb6_StrSng";  break;
-            case Vb6Type::Double:
-            case Vb6Type::Currency: callee = "vb6_StrDbl";  break;
+            case Vb6Type::Double:   callee = "vb6_StrDbl";  break;
+            case Vb6Type::Currency: callee = "vb6_StrCur";  break;
             case Vb6Type::Boolean:  callee = "vb6_StrBool"; break;
+            case Vb6Type::LongLong:  callee = "vb6_StrLongLong";  break;
+            case Vb6Type::ULongLong: callee = "vb6_StrULongLong"; break;
             // §11.264 (第二百八十二刀): 串槽。旧写法直接落 vb6_Str(int32_t) —— BSTR 是
             // `wchar_t*`，与 int32_t 同宽，C 侧静默把**指针**当号（真机 P300 S01 读回
             // " 5"，改前 C3 打的是 2117656520 这种地址值）。真机口径 = 严格数值解析

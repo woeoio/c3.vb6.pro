@@ -4,8 +4,11 @@ Option Explicit
 ' 账 #305 第四百卅九刀: byref_currency 守门件（转正自用户样本 Desktop\byref_currency）。
 ' 覆盖：ByRef / 隐式 ByRef / ByVal 标量回写、括号强制 ByVal、ByRef Currency 数组、
 ' Variant 装 Currency、以及 #3 裸 Debug.Print 与 #4 Debug.Print 尾分号（不换行）。
-' 本件先作 emit-shape + compile 门锁发码形状；运行时与 VB6 的严格全等需等残留 #1/#2
-' (括号 ByVal / Currency 建模) 修好再加（见 ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §12/§13.8）。
+' 账 #305 §11.296 (第四百五十九刀): 残留 #1 (括号 ByVal, blade-441) 与 #2 (Currency 出字 /
+' 字面量装箱, 本刀) 都已修 ⇒ 转正为运行期用例 (run_tests.ps1 的 byref_currency 两格)。
+' 真机 VB6 读数 (ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §13.8): 133.4567 / 143.4567 / 1.5 / 12.5 /
+' 1 / 11 / 59.9997 True / 2.2 4.4 6.6 / Currency 6。唯一的约定差: Debug.Print 不仿 VB6 的
+' 数字前导/尾随空格, 所以数组那行读回是 "2.24.46.6" (VB6 Immediate 窗口是 " 2.2  4.4  6.6 ")。
 
 '========== 被测子过程 ==========
 Public Sub AddTen(ByRef amount As Currency)

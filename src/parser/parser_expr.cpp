@@ -25,6 +25,94 @@ namespace vb6c3 {
 //   递归时 minBp = r_bp(20), 所以 c 被归入内层
 // ============================================================
 
+// 账 #305 §11.296 (第四百五十九刀): Currency 字面量是**编译期常量** —— 真机 (VB6Mini
+// 6.00.9782, 探针 .temp/cur_real 的 F01..F10) 把十进制原文按**半到偶**圈到 4 位小数:
+//   0.00025@ = 0.0002    0.00035@ = 0.0004    0.00015@ = 0.0002    0.00005@ = 0
+//   1.00005@ = 1         1.23465@ = 1.2346    1.23455@ = 1.2346    12345.678905@ = 12345.6789
+// 必须对**十进制原文**取整: double 里 0.00025 已经偏在 2.5 之上, 拿 double 乘 10000 再取整
+// 会得 0.0003; 运行期的 vb6_CurrencyScale 管的是另一件事 (Double → Currency 的运行期强制:
+// 真平局半到偶, 乘积被 double 舍入推到 k+0.5 的假平局按真值方向走 —— 真机 CCur(0.00025) =
+// 0.0003 而 0.00025@ = 0.0002), 所以不能把字面量留到运行期再圈。
+// 折不出的形状 / 越界 (VB6: 编译期 Overflow) 一律留着词法给的原值, 不新增诊断:
+// 越界现在由 vb6_CCur 在运行期报 Err 6, 口径不动。
+// 折完仍是 double 承载 (§11.165): 需要第 16 位有效数字的常量 (123456789012345.6789@) 的
+// 固有差那边已记, 不在本函数的范围里。
+static bool foldCurrencyLiteral(const std::string& raw, double& out) {
+    // 先剥掉尾部的 '@' (没有它就不是这一档; 调用点已经按后缀字符判过)。
+    if (raw.empty() || raw.back() != '@') return false;
+    const std::string body = raw.substr(0, raw.size() - 1);
+    size_t i = 0;
+    bool neg = false;
+    if (i < body.size() && (body[i] == '+' || body[i] == '-')) { neg = (body[i] == '-'); i++; }
+    // 1) 拆出尾数 (mant) 与指数; 尾数只认数字与小数点 (词法已经把形状限死在这两种)。
+    size_t ePos = std::string::npos;
+    for (size_t k = i; k < body.size(); k++) {
+        const char c = body[k];
+        if (c == 'e' || c == 'E') { ePos = k; break; }
+        if (c != '.' && !(c >= '0' && c <= '9')) return false;
+    }
+    const std::string mant = body.substr(i, ePos == std::string::npos ? std::string::npos : ePos - i);
+    long long expo = 0;
+    if (ePos != std::string::npos) {
+        const std::string es = body.substr(ePos + 1);
+        if (es != "+" && es != "-") {
+            try { expo = std::stoll(es); } catch (...) { return false; }
+            if (expo > 400 || expo < -400) return false;
+        }
+    }
+    // 2) S = 去掉小数点的数字串, P = 小数点在第几位之后 (value = S 里第 P 位后是小数点)。
+    std::string S;
+    long long P = 0;
+    bool seenDot = false;
+    for (char c : mant) {
+        if (c == '.') {
+            if (seenDot) return false;
+            seenDot = true;
+            P = static_cast<long long>(S.size());
+        } else {
+            S.push_back(c);
+        }
+    }
+    if (S.empty() || S.size() > 40) return false;
+    if (!seenDot) P = static_cast<long long>(S.size());
+    P += expo;
+    // 3) 保留到小数点后第 4 位: 要留 K = P + 4 位; K <= 0 (值不足一个单位) 先左补零。
+    long long K = P + 4;
+    if (K <= 0) { S.insert(0, static_cast<size_t>(1 - K), '0'); K = 1; }
+    std::string keep;
+    if (static_cast<size_t>(K) >= S.size()) {
+        keep = S;                                     // 有效位不够 4 位小数: 右补零, 不舍入
+        keep.append(static_cast<size_t>(K) - S.size(), '0');
+    } else {
+        keep = S.substr(0, static_cast<size_t>(K));
+        const char next = S[static_cast<size_t>(K)];
+        const bool restNonZero = S.find_first_not_of('0', static_cast<size_t>(K) + 1) != std::string::npos;
+        bool up = false;
+        if (next > '5') up = true;
+        else if (next == '5') up = restNonZero || (((keep.back() - '0') & 1) == 1);   /* 半到偶 */
+        if (up) {                                     // 十进制串 +1 (可能进位添一位)
+            int k2 = static_cast<int>(keep.size()) - 1;
+            for (; k2 >= 0; k2--) {
+                if (keep[static_cast<size_t>(k2)] == '9') keep[static_cast<size_t>(k2)] = '0';
+                else { keep[static_cast<size_t>(k2)]++; break; }
+            }
+            if (k2 < 0) keep.insert(0, "1");
+        }
+    }
+    // 4) keep 是 value × 10000 的整数: 拆回整数/小数两半, 顺手去掉整数部分的前导零。
+    std::string ip = keep.size() > 4 ? keep.substr(0, keep.size() - 4) : std::string();
+    std::string fp = keep.size() > 4 ? keep.substr(keep.size() - 4)
+                                     : std::string(4 - keep.size(), '0') + keep;
+    const size_t nz = ip.find_first_not_of('0');
+    ip = (nz == std::string::npos) ? "0" : ip.substr(nz);
+    if (ip.size() > 15) return false;                 // 超出 Currency 值域: 留原值走运行期 Err 6
+    const unsigned long long ipv = std::stoull(ip);
+    const unsigned long long fpv = std::stoull(fp);
+    if (ipv > 922337203685477ULL || (ipv == 922337203685477ULL && fpv > 5807ULL)) return false;
+    try { out = std::stod((neg ? "-" : "") + ip + "." + fp); } catch (...) { return false; }
+    return true;
+}
+
 ExprPtr Parser::parseExpression() {
     return parseExpression(0);  // 最低优先级, 接受所有运算符
 }
@@ -369,6 +457,17 @@ ExprPtr Parser::parseLiteral() {
             return expr;
         }
         case TokenKind::DecimalLiteral: {
+            // 账 #305 §11.296 (第四百五十九刀): 词法的 `@` 后缀走的是 DecimalLiteral 这枚
+            // token, 于是 `12.34@` 一直被造成 Decimal 档 —— LiteralKind::Currency 在整个
+            // 编译器里从未被生产过, 后端的类型 oracle 也因此答 Double。真机 (VB6Mini,
+            // .temp/cur_real C01/C31): TypeName(12.34@) = "Currency"、VarType = 6。
+            // 档位在这里定; 值同时按编译期 Currency 常量折 (半到偶圈 4 位, 见上)。
+            if (!tok.text.empty() && tok.text.back() == '@') {
+                auto expr = std::make_unique<LiteralExpr>(loc, LiteralKind::Currency, tok.text);
+                expr->doubleValue = tok.doubleValue;
+                foldCurrencyLiteral(tok.text, expr->doubleValue);   // 折不出就留着原值
+                return expr;
+            }
             auto expr = std::make_unique<LiteralExpr>(loc, LiteralKind::Decimal, tok.text);
             expr->doubleValue = tok.doubleValue;
             return expr;

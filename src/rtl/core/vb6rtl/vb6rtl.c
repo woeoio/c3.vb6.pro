@@ -566,7 +566,7 @@ double vb6_VariantToDouble(vb6_VARIANT v) {
         case vb6_vtSingle:  return (double)v.fltVal;
         case vb6_vtDate:    return v.dblVal;  /* <vbeclipse>: 同上 */
         case vb6_vtDouble:  return v.dblVal;
-        case vb6_vtCurrency:return (double)v.cyVal / 10000.0;
+        case vb6_vtCurrency:return vb6_CurrencyUnscale(v.cyVal);   /* §11.296: 不丢第 4 位小数 */
         case vb6_vtBSTR:    return vb6_Val(v.bstrVal);
         /* 账 #305 §B142: 以前这一档落 default ⇒ `CLng(CDec(5))` / `CDbl(CDec(5))` / `CInt(CDec(2.5))`
          * 全部静默答 0(三枚内置函数都是 vb6_×V 薄壳, 全部转调本函数, 所以一处漏答打掉三条)。

@@ -39,8 +39,12 @@ std::string CCodeGen::printWriteTextExpr(Expr& expr, const std::string& val, boo
         case Vb6Type::Single:
             return "vb6_FileNumText((double)(" + val + "), 1, " + mode + ")";
         case Vb6Type::Double:
-        case Vb6Type::Currency:
             return "vb6_FileNumText((double)(" + val + "), 0, " + mode + ")";
+        // 账 #305 §11.296 (第四百五十九刀): Currency 自己一档 —— 定点 4 位、不受 15 位约束
+        // (真机 A10/A11/A12/A19: 922337203685477.5807 / 100000000000000)。之前与 Double 共用
+        // vb6_FileNumText 的 15 位口径: 1E+14 打 " 1E+14 "、丢第 16 位有效数字。
+        case Vb6Type::Currency:
+            return "vb6_FileCurText((double)(" + val + "), " + mode + ")";
         case Vb6Type::Date:
             return "vb6_FileDateText((double)(" + val + "), " + mode + ")";
         case Vb6Type::Boolean:

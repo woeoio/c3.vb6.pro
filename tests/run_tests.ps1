@@ -14659,6 +14659,141 @@ $b191Needles = @(
 Test-Vbp 'b191_currency_math' "$Tests\b191_currency_math\B191Res.vbp" $b191Needles
 Test-Vbp 'b191_currency_math_x86' "$Tests\b191_currency_math\B191Res.vbp" $b191Needles -Arch "x86"
 
+# 账 #305 §11.296 (第四百五十九刀): Currency 的出字 / 装箱 / 字面量 / 定标。
+# 期望值 = 本机真 VB6 (VB6Mini 6.00.9782) 读数 (ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §13.10)。
+# 改前 (dev 53b5d114) 同一份源码: Debug.Print 站没有 Currency 档 => c + 10@ / c * k / a(0) /
+# CCur(d) / -c 落 vb6_DebugWriteLong((int32_t)) 被截 ("133" / "271" / "1" / "123" / "-123"),
+# 被函数名前缀表接走的按 %g 打六位 ("123.457"), 大值走科学计数 ("1e+14"); Currency 字面量被
+# 后端 oracle 答成 Double => TypeName(12.34@) = "Double"; 字面量不在编译期圈 4 位 ("0.00025");
+# CStr / 拼串 / Print # 对大值走 15 位口径 ("123456789012.346"); vb6_CurrencyScale 的整数部走
+# double 乘法, >= 9.0e11 起定标整数偏几十到几百个单位, 真平局远离零 ("1.0313")。
+$b459Needles = @(
+"T1=133.4567", "T2=123.4567", "T3=271.6047", "T4=1.1", "T5=123.4567",
+"T6=-123.4567", "T7=123.4567", "T8=123.46", "T9=100000000000000",
+"T10=922337203685477.5807", "T11=2", "T12=0.0001",
+"V1=Currency/6", "V2=Currency/6", "V3=Currency/6", "V4=Currency/6",
+"V5=Currency/6", "V6=Double/5", "V7=Double/5", "V8=Currency",
+"L1=0.0002", "L2=1", "L3=1.2346", "L4=0", "L5=-1", "L6=12345.6789",
+"S1=123456789012.3456", "S2=123456789012.3456", "S3=[ 123456789012.3456]",
+"S4=123456789012.3456", "S5=123456789012.3456", "S6=123456789012.3456",
+"S7=[ 100000000000000]", "S8=12345.6789",
+"S9=[ 123456789012.3456 ]", "S9=[ 100000000000000 ]", "S9=[ 1.5 ]",
+"K1=922337203685477", "K2=1000000000000.0001", "K3=900719925474.0999",
+"K4=123456789012345.6719", "K5=1.0312", "K6=-1.0312", "K7=1.0938",
+"K8=0.0003", "K9=0.0001", "K10=-0.0003", "K11=0.0001", "K12=1.2346",
+"K13=1.0865", "B459-DONE")
+Test-Vbp 'b459_currency_text' "$Tests\b459_currency_text\B459.vbp" $b459Needles
+Test-Vbp 'b459_currency_text_x86' "$Tests\b459_currency_text\B459.vbp" $b459Needles -Arch "x86"
+# 发码形状那一腿: Debug.Print 的 Currency 档走 vb6_CStrCur (不再是 DebugWriteLong((int32_t)) /
+# DebugWriteDouble), Currency 字面量装箱走 vb6_VariantCur, 字面量在解析点就折成 4 位常量,
+# Print # 的 Currency 走 vb6_FileCurText。Absent 那四条是改前的实际发码。
+Test-CodegenNote "b459_currency_text_shape" @("$Tests\b459_currency_text\B459.vbp") @(
+    "vb6_DebugWriteBSTR(vb6_CStrCur(vb6_CCur((c + 10.0))));",
+    "vb6_DebugWriteBSTR(vb6_CStrCur(VB6_SA_AT(double, a, 0)));",
+    "vb6_DebugWriteBSTR(vb6_CStrCur(vb6_Abs(c)));",
+    "v = vb6_VariantCur(12.34);",
+    "vb6_DebugWriteBSTR(vb6_CStrCur(0.00020000000000000001));",
+    "vb6_DebugWriteBSTR(vb6_CStrCur(1.2345999999999999));",
+    "vb6_DebugWriteBSTR(vb6_StrCur(cu));",
+    "vb6_PrintText(f, vb6_FileCurText((double)(100000000000000.0), 0), 0);") @(
+    "vb6_DebugWriteLong((int32_t)((c + 10.0)))",
+    "vb6_DebugWriteLong((int32_t)(VB6_SA_AT(double, a, 0)))",
+    "vb6_DebugWriteDouble((double)(vb6_CCur((c * k))))",
+    "vb6_VariantDouble(12.34)")
+
+# byref_currency 转正: 第四百卅九刀登记为 emit-shape / compile 守门件时, 运行期读数与真 VB6 的差
+# 就是 §13.8 那三条 (133.457 / "246" / Double 5)。括号强制 ByVal (blade-441) 与本刀的 Currency
+# 出字 / 字面量装箱落地后 x64 / x86 与真机逐格一致。唯一的约定差: Debug.Print 不仿 VB6 的数字
+# 前导/尾随空格, 所以数组那行读回是 "2.24.46.6" 而不是 " 2.2  4.4  6.6 "。
+$byrefCurrencyNeedles = @(
+"VBC-BYREF=133.4567", "VBC-IMPLICIT=143.4567", "VBC-BYVAL=143.4567",
+"VBC-D-NOWRITE=1.5", "VBC-V=12.5", "VBC-PAREN=1", "VBC-CALL=11",
+"VBC-TOTAL=59.9997 OK=True", "2.24.46.6", "VBC-VTYPE=Currency/6", "VBC-DONE")
+Test-Vbp 'byref_currency' "$Tests\byref_currency\byrefcurrency.vbp" $byrefCurrencyNeedles
+Test-Vbp 'byref_currency_x86' "$Tests\byref_currency\byrefcurrency.vbp" $byrefCurrencyNeedles -Arch "x86"
+
+# 账 #305 §11.297 (第四百六十刀): 数值出字的口径 —— Debug.Print 的 Double / Single 档、定点与指数的
+# 分界、Print # 并入同一主人、Str 的 64 位整数档。
+# 期望值 = 本机真 VB6 (VB6Mini 6.00.9782) 读数 (ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §13.10)。
+# L 组 (Str 的 LongLong / ULongLong 档) 没有真机读数 (VB6 无此类型), 钉的是本仓自己的 64 位语义。
+# 改前 (dev 53b5d114) 同一份源码:
+#   Debug.Print 站: vb6_DebugWriteDouble 是 "%g" 六位 => "D02=0.666667" / "D04=1e+15" /
+#     "H29=100000" / "D17=1.23457e+06"; Single 档被 Double 支接走 => "H01=0.666667" / "D24=0.333333"。
+#   分界 (真机: 去尾零后需要的小数位 <= P 且整数位 <= P 才定点, P = Double 15 / Single 7):
+#     CStr 一路按指数区间 [-15, 14] 判 => "K02=[0.0001234567890123]" / "K05=[0.0000000000000015]" /
+#     "K09=[0.00000000000000000001]"; Print # 一路自带最短往返搜索、定点支不剥尾零 =>
+#     "P13=[ 0.00010 ]"。
+#   Str: LongLong / ULongLong 档落 vb6_Str(int32_t) 被截成 32 位 => "L04=[-1530494977]"。
+$b460Needles = @(
+"D01=123.4567", "D02=0.666666666666667", "D03=0.333333333333333", "D04=1E+15",
+"D05=100000000000000", "D06=0.00001", "D07=0.000001", "D08=0.5",
+"D09=100", "D10=1E+20", "D11=-0.666666666666667", "D12=1.4142135623731",
+"D13=3.14159265358979", "D14=123456789012346", "D15=0.0001", "D16=0.0000001",
+"D17=1234567.5", "D18=1.23456789012346E+15", "D19=0.3", "D20=0.000000000000001",
+"D21=1E-16", "D22=999999999999999", "D23=1.23456789012345E-04", "D26=123.4567",
+"D27=0.666667666666667",
+"J35=41.1522333333333", "J36=185.18505", "J37=123.45673", "J38=1.73205080756888",
+"J39=3.14159265358979", "J40=2.71828182845905", "J41=2.30258509299405", "J42=0.841470984807897",
+"J43=100000000000000", "J44=1E+15", "J45=0.1", "J46=3.3",
+"J47=267.5", "J48=1E+100", "J49=1E-100", "J50=-0.000000000000001",
+"H04=0.666666666666667", "H24=1000000", "H25=10000000", "H26=1234567.89",
+"H27=0.123456789", "H28=123456789012", "H29=100000.5", "H30=-0.0001234567",
+"H08=41.1522333333333", "H09=61.72835", "H16=-124", "H17=-123",
+"H20=11.1111070555548", "H22=0.333333333333333", "H01=0.6666667", "H02=0.3",
+"H03=21.1",
+"D24=0.3333333", "D25=1.5",
+"J02=0.3333333", "J04=0.1", "J06=21.1", "J07=42.2",
+"J08=22.1", "J09=7.033333", "J10=-21.1", "J12=100000",
+"J14=1E+07", "J16=0.000001", "J18=1234568", "J19=1234568",
+"J20=1E+07", "J21=0.000001", "J22=1E+20", "J23=-0.6666667",
+"J24=1234567.5", "J26=1234567.5", "J27=0.6666667", "J28=3.75",
+"J29=1.5", "J30=1.4142135623731", "J31=2", "J32=0.3",
+"J33=1.524157E+12",
+"R01=0.000123456789012", "R02=1.234567890123E-04", "R03=0.000012345678901", "R04=1.23456789012E-05",
+"R05=0.00000123456789", "R06=1.2345678901E-06", "R07=0.123456789012345", "R08=1.23456789012345E-02",
+"R09=1.23456789012345E-03", "R10=1.5E-15", "R11=0.999999999999999", "R12=1234567890.12345",
+"R13=-1.23456789012345E-04", "R21=0.0001234", "R22=1.2345E-04", "R23=0.0000123",
+"R24=1.234E-05", "R25=0.0000001", "R26=1E-08", "R27=0.1234567",
+"R28=1.234567E-02", "R29=1234567", "R30=1E-20",
+"K01=[0.000123456789012]", "K02=[1.234567890123E-04]", "K03=[1.23456789012345E-04]", "K04=[0.000000000000001]",
+"K05=[1.5E-15]", "K06=[1.23456789012345E-02]", "K07=[0.0001234]", "K08=[1.2345E-04]",
+"K09=[1E-20]", "K10=[1E+15]", "K11=[999999999999999]", "K12=[0.666666666666667]",
+"N01=[ .000123456789012]", "N02=[ 1.23456789012345E-04]", "N03=[ .000000000000001]", "N04=[ 1.5E-15]",
+"N05=[ .0001234]", "N06=[ 1.2345E-04]", "N07=[ .666666666666667]", "N08=[ 100]",
+"N09=[-.00001]",
+"P01=[ 0.000123456789012 ]", "P02=[ 1.234567890123E-04 ]", "P03=[ 1.23456789012345E-04 ]", "P04=[ 0.000000000000001 ]",
+"P05=[ 1.5E-15 ]", "P06=[ 1.23456789012345E-02 ]", "P07=[ 0.0001234 ]", "P08=[ 1.2345E-04 ]",
+"P09=[ 1E-08 ]", "P10=[ 100000.5 ]", "P11=[ 1000000 ]", "P12=[-1.23456789012345E-04 ]",
+"P13=[ 0.0001 ]", "P14=[ 0.00001 ]",
+"L01=[ 123456789012345]", "L02=[-123456789012345]", "L03=[ 123456789012345]", "L04=[ 999999999999999]",
+"L05=[ 4294967295]", "L06=[ 2147483647]", "L07=[-2147483648]", "L08=[ 32767]", "B460-DONE")
+
+Test-Vbp 'b460_debugprint_number' "$Tests\b460_debugprint_number\B460.vbp" $b460Needles
+Test-Vbp 'b460_debugprint_number_x86' "$Tests\b460_debugprint_number\B460.vbp" $b460Needles -Arch "x86"
+# 发码形状那一腿: Single 档走 vb6_DebugWriteSingle (实参按 double 传), Double 档仍是
+# vb6_DebugWriteDouble; CStr / Str / Print # 的调用名不变 (口径改在 RTL 的 vb6_NumToTextA 一处);
+# Str 的 64 位整数档走 vb6_StrLongLong / vb6_StrULongLong。Absent 那几条是改前的实际发码。
+Test-CodegenNote "b460_debugprint_number_shape" @("$Tests\b460_debugprint_number\B460.vbp") @(
+    "vb6_DebugWriteSingle((double)(sg));",
+    "vb6_DebugWriteSingle((double)(vb6_CSng(21.100000000000001)));",
+    "vb6_DebugWriteSingle((double)((float)((float)(sg) * (float)(2))));",
+    "vb6_DebugWriteDouble((double)(vb6_Num_Div((double)(2), (double)(3))));",
+    "vb6_DebugWriteDouble((double)(vb6_Sqr(2)));",
+    "vb6_DebugWriteDouble((double)(vb6_Pow(c, 0.5)));",
+    "vb6_DebugWriteBSTR(vb6_CStrDbl(0.0001234567890123));",
+    "vb6_DebugWriteBSTR(vb6_CStrSingle(0.000123449994f));",
+    "vb6_DebugWriteBSTR(vb6_StrDbl(1.0000000000000001e-15));",
+    "vb6_DebugWriteBSTR(vb6_StrLongLong(q));",
+    "vb6_DebugWriteBSTR(vb6_StrULongLong(u));",
+    "vb6_DebugWriteBSTR(vb6_StrLongLong(999999999999999LL));",
+    "vb6_DebugWriteBSTR(vb6_Str(2147483647));",
+    "vb6_PrintText(f, vb6_FileNumText((double)(0.0001234567890123), 0, 0), 1);",
+    "vb6_PrintText(f, vb6_FileNumText((double)(0.000123449994f), 1, 0), 1);") @(
+    "vb6_DebugWriteDouble((double)(sg))",
+    "vb6_DebugWriteDouble((double)(vb6_CSng(",
+    "vb6_DebugWriteBSTR(vb6_Str(q))",
+    "vb6_DebugWriteBSTR(vb6_Str(u))")
+
 # 账 #305 §11.167 (第一百八十四刀): Format 数值段里的字面量 / 负号段 / 零段 / Percent 分组。
 # 真机 .temp/k184p (P197.bas) 逐格。H9 (零段) 与 H15 (#.##) 是本刀两枚边角证人。
 $b192Needles = @(

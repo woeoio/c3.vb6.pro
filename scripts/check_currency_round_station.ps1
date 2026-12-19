@@ -29,6 +29,14 @@
 #      vb6_VariantCur 都走 vb6_CurrencyScale，自己不许再写一份折数。
 #   R11 全 RTL 只允许**一处** `round(... * 10000)`，且必须在那个主人体内（注释不算）。
 #   R12 新夹具在册: tests/b179_currency_tie 三份输入 + runner x64/x86 两格。
+#   R9/R11 revision (2026-12-19, ledger #305 sec 11.296, fixture b459): the owner no longer
+#      calls round(). Real VB6 readings (VB6Mini 6.00.9782): a true tie rounds HALF-EVEN
+#      (1.03125 -> 1.0312, -1.03125 -> -1.0312), and `ip * 10000.0` was only exact below
+#      9.0e11 (123456789012345.671875 came out 49 units off), so the integer part now scales
+#      in int64. Rounding goes through the one half-even owner vb6_RoundHalfEven; a product
+#      that double rounded onto k+0.5 (0.00025 -> 2.5) is decided by the exact product via
+#      fma(). R11 therefore pins: no round(x*10000) anywhere in RTL, and exactly one
+#      vb6_RoundHalfEven(r) line in the owner.
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
 
@@ -175,8 +183,23 @@ else {
     if ($base9 -notmatch 'const double ip = trunc\(v\);') {
         $bad += 'R9 vb6_CurrencyScale must split the integer part (trunc)'
     }
-    if ($base9 -notmatch 'round\(fp \* 10000\.0\)') {
-        $bad += 'R9 vb6_CurrencyScale must round only the small fractional product'
+    # 2026-12-19 (sec 11.296): only the small fractional product is scaled as a double,
+    # rounding is half-even through the one owner, the integer part scales in int64, and a
+    # product that double rounded onto k+0.5 is decided by the exact product (fma).
+    if ($base9 -notmatch 'double r = fp \* 10000\.0;') {
+        $bad += 'R9 vb6_CurrencyScale must scale only the small fractional product (r = fp * 10000.0)'
+    }
+    if ($base9 -notmatch 'vb6_RoundHalfEven\(r\)') {
+        $bad += 'R9 vb6_CurrencyScale must round half-even through vb6_RoundHalfEven (real VB6 ties)'
+    }
+    if ($base9 -notmatch 'const int64_t base = ipI \* 10000;') {
+        $bad += 'R9 vb6_CurrencyScale must scale the integer part in int64 (ip * 10000.0 lost units from 9.0e11)'
+    }
+    if ($base9 -notmatch 'fma\(fp, 10000\.0, -r\)') {
+        $bad += 'R9 a product rounded onto k+0.5 must be decided by the exact product (fma)'
+    }
+    if ($base9 -match 'round\(fp \* 10000\.0\)') {
+        $bad += 'R9 round() (half away from zero) is back - real VB6 true ties are half-even (b459 K5/K6)'
     }
 }
 $misc9 = Read-File 'src/rtl/core/vb6rtl/vb6rtl_misc.c'
@@ -223,8 +246,9 @@ else {
 }
 
 # ---------- R11 ----------
-# 全 RTL 只允许一处 round(...*10000): 就是那位主人自己。
-$ownerRound = 0
+# No hand-written round(x*10000) anywhere in RTL (owner included, since 2026-12-19 sec 11.296);
+# the owner rounds through vb6_RoundHalfEven exactly once.
+$ownerHalfEven = 0
 $strayRound = 0
 Get-ChildItem -Path (Join-Path $repo 'src/rtl') -Recurse -Include *.c,*.h | ForEach-Object {
     $isOwner = ($_.Name -eq 'vb6rtl_base.h')
@@ -232,13 +256,12 @@ Get-ChildItem -Path (Join-Path $repo 'src/rtl') -Recurse -Include *.c,*.h | ForE
     foreach ($line in ($txt -split "`n")) {
         $s = $line.Trim()
         if ($s.StartsWith('//') -or $s.StartsWith('*') -or $s.StartsWith('/*')) { continue }
-        if ($s -match 'round\(' -and $s -match '10000') {
-            if ($isOwner) { $script:ownerRound++ } else { $script:strayRound++ }
-        }
+        if ($s -match 'round\(' -and $s -match '10000') { $script:strayRound++ }
+        if ($isOwner -and $s -match 'vb6_RoundHalfEven\(r\)') { $script:ownerHalfEven++ }
     }
 }
-if ($strayRound -ne 0) { $bad += ('R11 hand-written round(x*10000) outside the owner = ' + $strayRound + ', want 0') }
-if ($ownerRound -ne 1) { $bad += ('R11 owner scaler lines = ' + $ownerRound + ', want 1') }
+if ($strayRound -ne 0) { $bad += ('R11 hand-written round(x*10000) in RTL = ' + $strayRound + ', want 0') }
+if ($ownerHalfEven -ne 1) { $bad += ('R11 owner half-even lines = ' + $ownerHalfEven + ', want 1') }
 
 # ---------- R12 ----------
 foreach ($f in @('B179Main.bas', 'B179Res.vbp')) {
@@ -254,9 +277,9 @@ if ($bad.Count -gt 0) {
     Write-Host ('FAIL currency_round_station: ' + ($bad -join ' | '))
     exit 1
 }
-Write-Host '  R9 single rounding (integer part split, only the small fraction rounded) OK'
+Write-Host '  R9 single rounding (int64 integer part, small fraction rounded half-even, fma false-tie) OK'
 Write-Host '  R10 CCur family shares one owner OK'
-Write-Host '  R11 no round(x*10000) left in RTL OK'
+Write-Host '  R11 no round(x*10000) left in RTL, owner rounds half-even once OK'
 Write-Host '  R12 b179 fixture + runner cells OK'
 
 # ---------- R13 ----------

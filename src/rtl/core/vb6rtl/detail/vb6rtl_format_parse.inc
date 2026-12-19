@@ -49,6 +49,9 @@
         // Named numeric formats
         if (strcmp(fmtLower, "general number") == 0) {
             free(fmtStr);
+            /* 账 #305 §11.296: Currency 槽的 "General Number" 与默认口径是同一条精确出口
+               (真机 G20: Format(v, "General Number") = 123456789012345.6789)。 */
+            if (expr.vt == vb6_vtCurrency) return vb6_CStrCurScaled(expr.cyVal);
             wchar_t buf[64];
             /* Fix 117: VB6 默认数值格式 (Single 7 位有效数字, 最短往返) */
             return vb6_NumToBSTRDefault(numVal, expr.vt == vb6_vtSingle);

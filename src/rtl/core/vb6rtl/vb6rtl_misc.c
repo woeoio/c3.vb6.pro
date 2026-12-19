@@ -52,7 +52,8 @@ double vb6_CCur(double v) {
     if (vb6_CurrencyOverflows(v)) {
         vb6_RaiseError(6, vb6_BSTR_FromStr(L"Overflow"));
     }
-    return (double)vb6_CurrencyScale(v) / 10000.0;
+    // 账 #305 §11.296: 回换走 vb6_CurrencyUnscale (旧的 / 10000.0 在 ≥ 9.0e11 时丢第 4 位小数)。
+    return vb6_CurrencyUnscale(vb6_CurrencyScale(v));
 }
 
 long vb6_RGB(int32_t r, int32_t g, int32_t b) {
@@ -331,7 +332,7 @@ vb6_VARIANT vb6_CDec(vb6_VARIANT v) {
         }
         case vb6_vtSingle: case vb6_vtDouble: case vb6_vtCurrency: {
             double dval = (v.vt == vb6_vtSingle) ? (double)v.fltVal :
-                          (v.vt == vb6_vtCurrency) ? (double)v.cyVal / 10000.0 : v.dblVal;
+                          (v.vt == vb6_vtCurrency) ? vb6_CurrencyUnscale(v.cyVal) : v.dblVal;
             DECIMAL winDec;
             if (VarDecFromR8(dval, &winDec) == S_OK) {
                 memcpy(&vb6_VARIANT_DECVAL(result), &winDec, sizeof(winDec));

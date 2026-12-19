@@ -107,6 +107,12 @@ BSTR vb6_StrSng(float x);
 //   Str$(0.000001)  = " .000001"   Str$(1E-16) = " 1E-16"
 //   Str$(True)      = " True"      （CStr(True) = "True"，差的就是那个前导空格）
 BSTR vb6_StrDbl(double x);
+// 账 #305 §11.296: Str$(Currency) —— Currency 口径 (vb6_CStrCur) + Str 的前导空格 / 去前导 0。
+BSTR vb6_StrCur(double x);
+// 账 #305 §11.297: Str$(LongLong / ULongLong) —— 64 位整数全位 + Str 的前导空格 (改前被
+// vb6_Str(int32_t) 截成 32 位)。
+BSTR vb6_StrLongLong(int64_t x);
+BSTR vb6_StrULongLong(uint64_t x);
 BSTR vb6_StrBool(int16_t x);
 BSTR vb6_Format(vb6_VARIANT expr, BSTR fmt, int32_t firstDayOfWeek, int32_t firstWeekOfYear);
 // 账 #428 (§B202): 这枚出口被内置表点名，cgen 把它**直接发进用户 TU**。头里没声明时 C 只当它「返回 int 的隐式声明」—— 两台都照编照链，所以这一格从形状上看不见: x86 把截断后的低 32 位当指针用恰好还通，x64 交出去的就是废指针 ⇒ vb6_BSTR_AssignMove 一解引用就 AV(0xC0000005)。判据里那枚 VarType 针把它在两台上都钉住: 缺声明时答 3 (VT_I4)，有了才答 8 (VT_BSTR)。
@@ -176,8 +182,11 @@ double vb6_Round(double x, int32_t decimals);
 vb6_VARIANT vb6_RoundV(vb6_VARIANT v, int32_t decimals);
 // §11.206: 「半到偶」的唯一主人 —— Round 与浮点→窄整型 (vb6_FltToLng) 同问这一处。
 double vb6_RoundHalfEven(double x);
-// Fix 117: VB6 默认数值→字符串 (最短往返表示; Single 最多 7 位有效数字)
+// Fix 117: VB6 默认数值→字符串 (恒 P 位有效数字再剥尾零, P = Double 15 / Single 7;
+// 定点 <=> 去尾零后需要的小数位 <= P 且整数位 <= P, 否则大写 E 指数; 账 #305 §11.297)
 BSTR vb6_NumToBSTRDefault(double v, int isSingle);
+// §11.297: 同一条口径的窄字符主人 (BSTR 出口与 Print # / Write # 都调它), 返回字符数。
+int32_t vb6_NumToTextA(char* nbuf, int32_t cap, double v, int isSingle);
 // Fix RND-SEQ: 与 VB6 逐值一致 (24-bit LCG + Randomize 折半 XOR)。seed 收 double:
 //   有参 Randomize 取 double 高 32 位; Rnd(<0) 取 (float)seed 的位型; Rnd(0) 不推进。
 float vb6_Rnd(double seed);
@@ -241,6 +250,13 @@ BSTR vb6_CStrULongLong(uint64_t x);
 BSTR vb6_CStrDbl(double x);
 BSTR vb6_CStrDblFromBSTR(BSTR s);      // vbeclipse: BSTR 实参 (后期绑定 COM 数值属性读) → vb6_Val 解析
 BSTR vb6_CStrDblFromVariant(vb6_VARIANT v);  // Fix 158q 同款: _Generic 的 Variant 解包入口
+// 账 #305 §11.296: Currency → 默认数值文本的唯一主人 (定点 4 位、去尾零、不受 15 位约束)。
+// double 承载的值先过 vb6_CurrencyScale; Variant 里的 cyVal 直接交 *Scaled 那一枚。
+int32_t vb6_CurScaledTextA(char* buf, int32_t cap, int64_t scaled);
+BSTR vb6_CStrCurScaled(int64_t scaled);
+BSTR vb6_CStrCur(double x);
+BSTR vb6_CStrCurFromBSTR(BSTR s);            // _Generic 的 BSTR 档 (同 vb6_CStrDblFromBSTR)
+BSTR vb6_CStrCurFromVariant(vb6_VARIANT v);  // _Generic 的 Variant 档
 // Fix 117c: Single 专用 (VT_R4, 7 位有效数字 + 最短往返)
 BSTR vb6_CStrSingle(float x);
 BSTR vb6_CStrBool(int16_t x);
@@ -342,7 +358,8 @@ void vb6_DebugPrintStr(BSTR s);
 // Debug.Print 分项输出: 逐参数输出不换行, 最后统一换行
 void vb6_DebugWriteBSTR(BSTR s);       // 输出BSTR片段(不换行)
 void vb6_DebugWriteLong(int32_t n);    // 输出整数片段(不换行)
-void vb6_DebugWriteDouble(double d);   // 输出浮点片段(不换行)
+void vb6_DebugWriteDouble(double d);   // 输出浮点片段(不换行; CStr 的 15 位口径)
+void vb6_DebugWriteSingle(double v);   // 输出 Single 档片段(不换行; 7 位口径, 实参按 double 传)
 void vb6_DebugWriteNewline(void);      // 输出换行
 
 // 控制台输出: 宽字符走控制台原生路径 (WriteConsoleW, 与 chcp 无关); 重定向时写 UTF-8 字节。
@@ -879,6 +896,12 @@ static inline int32_t vb6_CLngFromPtr(void* p) { return (int32_t)(intptr_t)p; }
     BSTR: vb6_CStrDblFromBSTR, \
     vb6_VARIANT: vb6_CStrDblFromVariant, \
     default: vb6_CStrDbl)((x))
+// 账 #305 §11.296: CStrCur 与 CStrDbl 同款分派 —— Currency 档的属性读在拼接语境下同样会
+// 交回 BSTR / VARIANT; 换出口时不许比 Double 那一支更窄, 否则原本编得过的形状会 C2440。
+#define vb6_CStrCur(x) _Generic((x), \
+    BSTR: vb6_CStrCurFromBSTR, \
+    vb6_VARIANT: vb6_CStrCurFromVariant, \
+    default: vb6_CStrCur)((x))
 // ComCtlsDemo: CStrDate 补 BSTR 分派 (默认分支不变, 既有 double 调用点行为一字不改).
 // 背景同 vb6_CStrDbl: 后期绑定 COM 的 Date 属性在 BSTR 语境下被读成
 // vb6_ComGetStringProp (BSTR) 再套 vb6_CStrDate → C2440. 这一档此前是

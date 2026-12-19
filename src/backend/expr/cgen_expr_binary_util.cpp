@@ -395,10 +395,11 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
         // memberReturnTypes 答 Currency (cgen_util_type.cpp:652), 本 switch 没有
         // Currency 臂 ⇒ 落 default 的 vb6_CStrLong((int64_t)double): 10.5 打 "10",
         // 10.5+1 打 "11"。实测 tests/b170.../B170Box.C1 (Currency 属性)。
-        // 与 Double 同一条格式化出口 —— 表示本来就一致, 不另开一条路。
-        // 在册: VB6 的 Currency 赋值会先圈到 4 位小数, 本仓的 double 承载不圈;
-        //       那是表示层的老账, 与本处选哪枚格式化函数无关。
-        case Vb6Type::Currency: return "vb6_CStrDbl(" + expr + ")";
+        // 账 #305 §11.296 (第四百五十九刀): 出口从 vb6_CStrDbl 换成 Currency 的主人
+        // vb6_CStrCur —— 15 位 Double 口径对 Currency 是错的: 922337203685477.5807 打
+        // "9.22337203685478E+14"、123456789012.3456 丢第 16 位打 "123456789012.346"
+        // (真机 A10/A16/E03)。4 位以内的常见值两枚出口同文, 形状漂移由 bless 登记。
+        case Vb6Type::Currency: return "vb6_CStrCur(" + expr + ")";
         case Vb6Type::Boolean: return "vb6_CStrBool(" + expr + ")";
         case Vb6Type::Byte:   return "vb6_CStrByte(" + expr + ")";
         case Vb6Type::Date:   return "vb6_CStrDate(" + expr + ")";

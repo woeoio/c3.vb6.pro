@@ -691,7 +691,7 @@ static int vb6_bag_deserialize(Vb6PropBag* bag, const uint8_t* data, uint32_t n)
             if (vp + 8 <= end) { VARIANT v; VariantInit(&v); v.vt = VT_R8;
                 int64_t cy; uint64_t bits = (uint64_t)vb6_bag_rd32(vp)
                                           | ((uint64_t)vb6_bag_rd32(vp + 4) << 32);
-                memcpy(&cy, &bits, 8); v.dblVal = (double)cy / 10000.0;
+                memcpy(&cy, &bits, 8); v.dblVal = vb6_CurrencyUnscale(cy);
                 vb6_BagPut(bag, name, &v); parsed++; }
             break; }
         case 7: {   /* VT_DATE */

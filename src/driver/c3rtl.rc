@@ -49,6 +49,14 @@
 // 2026-12-17 (账 #305 blade-445): vb6rtl_userctl.h/vb6rtl_com.c 补 UserControl.CurrentX/CurrentY (float 可读写宿主槽, 消 VB6-WebBrowser.ctl C2065);
 //   纯 RTL、发码零变化, 本条 touch 强制 rc.exe 重嵌。
 // (re-embed touch uc-currentxy)
+// 2026-12-19 (账 #305 §11.296, b459 Currency 出字): vb6rtl_conv.c / vb6rtl_string.c / vb6rtl_file.c /
+//   vb6rtl_format_*.inc 加 Currency 的出字主人 (vb6_CStrCur / vb6_StrCur / vb6_FileCurText: 定点 4 位、
+//   去尾零、不受 15 位 Double 口径约束); 本条 touch 强制 rc.exe 重嵌新 RTL。
+// (re-embed touch b459-currency-text)
+// 2026-12-19 (账 #305 §11.297, b460 Debug.Print 数值口径): vb6rtl_conv.c 的 vb6_DebugWriteDouble 不再
+//   swprintf "%g", 改问 vb6_NumToBSTRDefault (CStr 的 15 位口径); 新增 vb6_DebugWriteSingle (7 位口径);
+//   本条 touch 强制 rc.exe 重嵌新 RTL。
+// (re-embed touch b460-debugprint-number)
 // 2026-11-14 (账 #611, JSonFast 第 5/7 按钮):
 //   · vb6rtl.c 新增 vb6_ErrGoToZero(): `On Error GoTo 0` 恢复调用方错误帧,
 //     不再把外层 On Error GoTo label 的 setjmp 一并关掉 (否则 Err.Raise 未处理).
