@@ -275,7 +275,17 @@
 - **修**：parser 补 `isParamArray`/`isVariantRef`（`TypelibSinkParam` 同步、driver 传递；wqweto 型指针链不得降 struct）；`tvParamCType` 裸 Variant 按 `isByVal` 分档（修此前恒发 `vb6_VARIANT*` 的 MIDL-struct 错位）、PA→`SAFEARRAY**`；B3d PA 解层转调（`vb6_PA_*` 主人接手，callee 销毁=VB6 惯例）；B3c 新增 **Variant propget retval** 档直写槽；v6t trampoline：ByVal Variant `vb6_VARIANT*`+`vb6_VariantEmpty()` 拷入、PA `SAFEARRAY**` 解层、ByRef 直传保持。
 - **靶（全进 CI，runtime+shape）**：`tests/b462_v6t_var_pa`（`b462vhost.c` 按 VB6 wire 调槽 7/8/9：`VRAW=WROTE / SNAP=V2.5|9 / REF_DELTA=1`）；`tests/b461_tv_cur_sink` 扩 VR/VB/PA（`b461shost.c` 按 MIDL wire：`VR_WRITE=1 / SNAP=2.5|102`），b461 原 M3/AMT/S4 三针零回归；形状门 `b462_v6t_varpa_shape` / `b462_tv_varpa_shape` 钉新线形并禁旧错形回潮。
 - **GA**：run 50460692763 红仅常规两格 → bless 892a5c13（**改写 2 / 新增 2 / 存量 0**；b189 等命中只是普通模块函数，不在 v6t 成员上）→ run **50462362286 全绿**。
-- **本刀刻意未动（= 462b 立项）**：`.cls` **直调路径 caller 侧**——recon 实证 `o.VByVal 9` 发裸 int 进 `vb6_VARIANT` 形参（C2440）、`o.PA 4,5` 按散参发 `vt->pa(o,4,5)`（原型 arity 不符）。修向：`ivrefVtableCall`（cgen_iface_vtbl.cpp:1860 一带）接 `vb6_VariantFromValue` 装箱 + 复用 `cgen_expr_call_named_args.inc` 现成 `vb6_PA_Create/PA_Set*` 打包链；raw 客户端补同两档。§14.2 #2 的「边界桩」半边已由 462a 收口，462b 收「caller」半边。
+- **本刀刻意未动（= 462b 立项，已于第63刀 blade-462b 收口，见 §13.13）**：`.cls` **直调路径 caller 侧**——recon 实证 `o.VByVal 9` 发裸 int 进 `vb6_VARIANT` 形参（C2440）、`o.PA 4,5` 按散参发 `vt->pa(o,4,5)`（原型 arity 不符）。修向：`ivrefVtableCall`（cgen_iface_vtbl.cpp:1860 一带）接 `vb6_VariantFromValue` 装箱 + 复用 `cgen_expr_call_named_args.inc` 现成 `vb6_PA_Create/PA_Set*` 打包链；raw 客户端补同两档。§14.2 #2 的「边界桩」半边已由 462a 收口，462b 收「caller」半边。
+
+### 13.13 `.cls` 直调 caller 侧的 Variant/ParamArray（账 #305 第63刀 blade-462b，2026-12-19）
+
+承 §13.12 收「caller」半边。**目标域 = 薄 vtable（工程内 Interface，`.cls` 直调 `o.M args`），非 462a 的 VB6 组合线/typelib-sink**。薄 vtable 槽原型由 `ivParamDecls→makeParamCType` 铸：ByVal Variant=`vb6_VARIANT`（按值）、ParamArray=`SAFEARRAY*`（单参吞变长尾）、ByRef=`T*`。此前 `ivrefVtableCall` 把 `emitExpr` 裸文本直塞 ⇒ `o.VByVal 2` 发 `vbyval(o,2)`（C2440）、`o.PA 7,8,9` 发 `pa(o,7,8,9)`（C2198 arity）。
+
+- **修**：① byval-variant caller 侧内联 `vb6_VariantFromValue(a)`（`vb6_VARIANT` 输入走 Fix 024 恒等档，纯表达式安全）；② ParamArray 把 `named_args.inc:313~526` 打包体**逐字节搬到唯一主人 `packParamArrayTail`**（CCodeGen 成员，落 cgen_expr_call.cpp），named-args 段与 `ivrefVtableCall` 共用同一主人（复用现成 `vb6_PA_Create/Set*` 链，非另立）；③ com_bind 两 ivref 臂传 `&node.positional`/`&node.omittedArgs`；④ `check_variant_unbox.ps1` R6 扫描目标从 `named_args.inc` 挪到 `packParamArrayTail`（判据不变，加反钉 nullptr AST 半）。
+- **零漂移实证**：stash 前后 b458 module-PA emit 逐字节相同（5676B）——抽取字节保留；全仓唯一 ivref byval-variant/PA 直调只有新靶 ⇒ bless「改写 0 / 新增 2 / 退场 0」。
+- **靶（全进 CI，runtime+shape）**：`tests/b462b_cls_direct_var_pa`（I4/C4/mod462b + B462C.vbp，`Sub Main` 直调薄 vtable：`VR=WROTE` ByRef 写回 / `SNAP=VB=2/4/2/6` ByVal 装箱 VT_I4=2 + PA 打包 a(0)=4,UBound=2,a(2)=6），x86+x64 全过；形状门 `b462b_caller_varpa_shape`（present `vb6_VariantFromValue`/`vb6_PA_Create(3)`/单 `pa(o,_pa_0)`，absent 旧 `vbyval(o,2)` 与 `pa(o,4,5,6)`）。
+- **正交缺口（未碰，另议）**：`gN = <Variant 表达式>` 模块全局 Variant→Long 赋值缺隐式折算（C2440），462a 的 b462_v6t 用类私有字段 `mN` 躲过；本靶 PA 结果改用 `CStr(...)&...` 落 String 全局避开（不混进 462b 的 caller 面）。
+- **GA**：首跑 50466984580(fix) 红常规两格 → bless 5a06b7b7（改写 0 / 新增 2 / 退场 0）→ 二跑 50468433850 仅 R6 variant_unbox（主人挪落点）红 → 修门 f5b6628a → **GA run 50470908109 = 23/23 全绿**。github+gitcode 同步。**至此 §14.2 #2「跨接口 Variant/ParamArray」边界桩（462a）+ caller（462b）两半边全收口**。
 
 ---
 
@@ -299,7 +309,7 @@
 | #1(c) class-default 拼接 | ✅ 排除 | VB6 反汇编=per-interface 非单张拼接 |
 | #1(a) 非-dual 槽3 | ✅ 对 VB6 人群不可达 | VB6 手接口恒 dual；TLB 非-dual(IErrorInfo) VB6 拒绝早绑定(/make 模态挂) → 造不出该场景 |
 | #1(b) 跨版本 | ⚠ 未实测 | 本机仅 VB6 6.00.9782 一枚；据 vba6 后端设计推定 dual 布局稳定 |
-| #2 ByRef Currency | ✅ 已适配（刀 #461, 2026-12-19） | 探针真机钉槽 ABI=`i64*`（§13.11）；v6t 组合表 + typelib-sink 桩边界 `__int64*`/`int64_t*` + Unscale/Scale 折进折出 + CY propget 回读；双 runtime 靶 `tests/b461_vtbl_cur_byref` / `tests/b461_tv_cur_sink` 全中（180000/125000/72500）；历史：组合表曾发 `double*` 不支持（本行旧状）。模块级 ByRef Currency 已由 b459 修（§13.10）。**跨接口 Variant/ParamArray：边界桩半边已修（刀 #462a, §13.12：v6t 全指针 wire + sink MIDL 绑定 + `SAFEARRAY**` + Variant retval）；caller 半边（.cls 直调 byval-variant 装箱 / PA 打包）留 462b 立项** |
+| #2 ByRef Currency | ✅ 已适配（刀 #461, 2026-12-19） | 探针真机钉槽 ABI=`i64*`（§13.11）；v6t 组合表 + typelib-sink 桩边界 `__int64*`/`int64_t*` + Unscale/Scale 折进折出 + CY propget 回读；双 runtime 靶 `tests/b461_vtbl_cur_byref` / `tests/b461_tv_cur_sink` 全中（180000/125000/72500）；历史：组合表曾发 `double*` 不支持（本行旧状）。模块级 ByRef Currency 已由 b459 修（§13.10）。**跨接口 Variant/ParamArray：边界桩半边（刀 #462a, §13.12：v6t 全指针 wire + sink MIDL 绑定 + `SAFEARRAY**` + Variant retval）+ caller 半边（刀 #462b, §13.13：薄 vtable `.cls` 直调 byval-variant 装箱 `vb6_VariantFromValue` / PA 打包复用 `packParamArrayTail`，靶 b462b 两 arch 全中，GA 50470908109 全绿）已全部收口** |
 | 括号强制 ByVal（独立线，非 #1）| ✅ 数值标量面（blade-441）| `SubName (x)` 数值标量发副本地址，PAREN 11→1/CALL 21→11；BSTR/Variant/Object/数组/元素 刻意留原路（§13.9）|
 | #3 x64 ABI | ✅ | C3 x64(machine 0x8664) `LABEL1=CTimerA:6016`；shellcode call[rax+0x38]=组合表 index7 |
 | #4 shadow 不回收 | ⚠ 时间已优化/内存仍保留 | **blade-442**：反查换指针→指针哈希，O(N²)→O(1)（本机 80k 冷 5.6s→47ms、再80k 17.9s→47ms）；「不回收」语义未改（无 Release 侧钩子）|
@@ -307,7 +317,7 @@
 
 ### 14.3 已知的实现边界（设计内，未做，按需另议）
 1. **可分派 ObjPtr 仅覆盖 IdentifierExpr 实参**（`ObjPtr(裸接口变量)`）；`ObjPtr(表达式)/属性/元素` 回落原 vb6_ObjPtr（§13.7）。
-2. ~~**ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）~~（2026-12-19 更新：模块级 ByRef Currency 已修，b459，§13.10；**接口组合表 / typelib-sink 的 ByRef + ByVal + propget CY 已修，#461，§13.11**；此条现只剩跨接口 **ParamArray / Variant-by-ref**。）
+2. ~~**ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）~~（2026-12-19 更新：模块级 ByRef Currency 已修，b459，§13.10；**接口组合表 / typelib-sink 的 ByRef + ByVal + propget CY 已修，#461，§13.11**；**跨接口 ParamArray / Variant-by-ref 已全修：边界桩半边 #462a §13.12 + `.cls` 直调 caller 半边 #462b §13.13（GA 50470908109 全绿）**。）
 3. **跨 VB6 版本、非-dual TLB 接口**未经验证（前者环境受限、后者 VB6 不可构造）（#1 b/a）。
 4. **shadow 节点无回收**（内存滞留；O(N²) **时间**已由 blade-442 哈希索引消除，§13.7；「不回收」语义保留，如需再省内存可接 Release 侧回收）（#4）。
 5. 线外小账：`Set o As Object = PtrToObj(...)` 的 LNK2019（与本专项无关）（§13.6）。
