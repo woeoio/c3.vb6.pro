@@ -273,3 +273,129 @@ function Test-B451TypelibSinkServer {
         else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
     }
 }
+
+# ============================================================
+# 账 #305 第61刀 (blade-461): VB6 原生 CY (8 字节定点 i64) 跨 vtable 边界。
+#   探针取证: ai/probes/currency_byref_abi (VB6Mini 真机: 本地/ByVal/ByRef/
+#   接口 vtable 四种位置 Currency 全是 scaled i64 => 槽 ABI 是 i64*, 非 double*)。
+#   (A) b461_vtbl_cur_byref: .cls 接口 Implements 类 -> ObjPtr(o As ICur) 交 v6t
+#       组合表 shadow; 原生 host 按 (int, CY*) / (CY, CY*) 调槽 7/8, trampoline
+#       须 vb6_CurrencyUnscale 进桩、vb6_CurrencyScale 出桩写回。
+#   (B) b461_tv_cur_sink: typelib 纯 vtable sink (M3 [in] long + [in,out] CY*;
+#       propget Amt CY retval; S4 [in] CY + [in,out] CY*)。Declare 交规范薄指针,
+#       host 驱动桩槽, 断言桩侧 raw ABI = int64_t / int64_t* + 折进折出 + CY retval
+#       经 vb6_CurrencyScale 交回。
+#   修前两处槽都发 double/double* (§12#2/§13.10 残留): host 的整数值位形被按
+#   IEEE-754 误读, 回写也把 caller 的 i64 写脏。b451/b458 两靶同函数族零改动
+#   (WebView2 族无 CY 成员), 由 GA 全绿兜底。
+# ============================================================
+function Test-B461VtblCurByref {
+    param(
+        [string]$Vbp = "$Tests\b461_vtbl_cur_byref\B461V.vbp",
+        [string]$Name = "b461_v6t_cur_byref",
+        [string]$Arch = "x86")
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [V6TCY] $Name ... "
+
+    $hostSrc = Join-Path $Tests "tools\b461host.c"
+    $hostDef = Join-Path $Tests "tools\b461host.def"
+    $hostDll = Join-Path $OutDir "b461host.dll"
+
+    $cl = Join-Path $msvc.BinX86 "cl.exe"
+    $prevLoc = (Get-Location).Path; Set-Location $OutDir
+    $savedInc = $env:INCLUDE; $savedLib = $env:LIB
+    $env:INCLUDE = $msvc.Include; $env:LIB = $msvc.LibX86
+    & $cl /nologo /W3 /O1 /utf-8 $hostSrc /Fe:$hostDll /link /DEF:$hostDef *> $null
+    $env:INCLUDE = $savedInc; $env:LIB = $savedLib
+    Set-Location $prevLoc
+    if (-not (Test-Path $hostDll)) {
+        $script:fail++; Write-Host "FAIL (no host dll)" -ForegroundColor Red; return
+    }
+
+    $bld = & $C3 $Vbp --arch $Arch --output-dir $OutDir 2>&1
+    $exe = Join-Path $OutDir "B461V.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {
+        $script:fail++; Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { ($bld | Out-String) | Write-Host }
+        return
+    }
+
+    $oF = Join-Path $OutDir "b461.out"; $eF = Join-Path $OutDir "b461.err"
+    Remove-Item $oF, $eF -EA SilentlyContinue
+    $p = Start-Process -FilePath $exe -WorkingDirectory $OutDir -PassThru `
+            -RedirectStandardOutput $oF -RedirectStandardError $eF
+    $p.WaitForExit(30000) | Out-Null
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
+    $text = (((Get-Content $oF -EA SilentlyContinue) + (Get-Content $eF -EA SilentlyContinue)) -join "`n")
+    $flat = $text -replace '\s+', ' '
+
+    $needles = @("VBV=6", "PTR=OK", "REF_DELTA=1", "M3_OUT=180000", "M4_OUT=125000", "N=3")
+    $detail = @()
+    foreach ($n in $needles) { if (-not $flat.Contains($n)) { $detail += "missing: $n" } }
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (ByRef CY through v6t slot: unscale-in + scale write-back)" -ForegroundColor Green
+    } else {
+        $script:fail++; Write-Host "FAIL" -ForegroundColor Red
+        if ($Verbose) { foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray } }
+        else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
+    }
+}
+
+function Test-B461SinkCur {
+    param(
+        [string]$Vbp = "$Tests\b461_tv_cur_sink\B461S.vbp",
+        [string]$Name = "b461_tv_cur_sink",
+        [string]$Arch = "x86")
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [TVCY] $Name ... "
+
+    $fx      = Split-Path -Parent $Vbp
+    $tlb     = Join-Path $fx "b461_sink.tlb"
+    $hostSrc = Join-Path $Tests "tools\b461shost.c"
+    $hostDef = Join-Path $Tests "tools\b461shost.def"
+    $hostDll = Join-Path $OutDir "b461shost.dll"
+
+    $cl = Join-Path $msvc.BinX86 "cl.exe"
+    $prevLoc = (Get-Location).Path; Set-Location $OutDir
+    $savedInc = $env:INCLUDE; $savedLib = $env:LIB
+    $env:INCLUDE = $msvc.Include; $env:LIB = $msvc.LibX86
+    & $cl /nologo /W3 /O1 /utf-8 $hostSrc /Fe:$hostDll /link /DEF:$hostDef *> $null
+    $env:INCLUDE = $savedInc; $env:LIB = $savedLib
+    Set-Location $prevLoc
+    if (-not (Test-Path $hostDll)) {
+        $script:fail++; Write-Host "FAIL (no host dll)" -ForegroundColor Red; return
+    }
+
+    $bld = & $C3 $Vbp --arch $Arch --typelib $tlb --output-dir $OutDir 2>&1
+    $exe = Join-Path $OutDir "B461S.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {
+        $script:fail++; Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { ($bld | Out-String) | Write-Host }
+        return
+    }
+
+    $oF = Join-Path $OutDir "b461s.out"; $eF = Join-Path $OutDir "b461s.err"
+    Remove-Item $oF, $eF -EA SilentlyContinue
+    $p = Start-Process -FilePath $exe -WorkingDirectory $OutDir -PassThru `
+            -RedirectStandardOutput $oF -RedirectStandardError $eF
+    $p.WaitForExit(30000) | Out-Null
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
+    $text = (((Get-Content $oF -EA SilentlyContinue) + (Get-Content $eF -EA SilentlyContinue)) -join "`n")
+    $flat = $text -replace '\s+', ' '
+
+    $needles = @("THIN=OK", "QI_HR=0x00000000", "same=yes", "REF_DELTA=1",
+                 "M3_OUT=180000", "AMT_OUT=72500", "S4_OUT=125000", "SUNK=OK")
+    $detail = @()
+    foreach ($n in $needles) { if (-not $flat.Contains($n)) { $detail += "missing: $n" } }
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (typelib-sink CY slots: int64 raw ABI + unscale/scale folding + CY retval)" -ForegroundColor Green
+    } else {
+        $script:fail++; Write-Host "FAIL" -ForegroundColor Red
+        if ($Verbose) { foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray } }
+        else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
+    }
+}

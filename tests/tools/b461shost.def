@@ -1,0 +1,3 @@
+LIBRARY b461shost
+EXPORTS
+    HitCur = _HitCur@4

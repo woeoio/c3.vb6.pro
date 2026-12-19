@@ -8566,6 +8566,20 @@ Test-CodegenNoteTypelib "b458_generic_raw_typelib_shape" "$Tests\b458_generic_ra
 Test-VbpBuild "b458_generic_raw_typelib_x86" "$Tests\b458_generic_raw_vtable\B458G.vbp" -Arch "x86" -ExtraArgs @(
     ('--typelib "' + "$Tests\b458_generic_raw_vtable\fake_decl.tlb" + '"'),
     ('--abi-typelib "' + "$Tests\b458_generic_raw_vtable\fake_abi.tlb" + '"'))
+# 第61刀 (账 #305, blade-461): ByRef Currency 跨 vtable 边界适配的形状门。
+Test-CodegenNote "b461_v6t_cur_shape" "$Tests\b461_vtbl_cur_byref\B461V.vbp" @(
+    'vb6_v6t_CSink_ICur_m3(void* self, int32_t a, __int64* cur)',
+    'double __bc461_cur = (cur) ? vb6_CurrencyUnscale(*cur) : 0.0;',
+    'if (cur) *cur = vb6_CurrencyScale(__bc461_cur);',
+    'vb6_v6t_CSink_ICur_m4(void* self, __int64 cin, __int64* cout)') @(
+    'vb6_v6t_CSink_ICur_m3(void* self, int32_t a, double* cur')
+Test-CodegenNoteTypelib "b461_tv_cur_shape" "$Tests\b461_tv_cur_sink\B461S.vbp" "$Tests\b461_tv_cur_sink\b461_sink.tlb" @(
+    'vb6_tvt_cCur2_IFakeCur_m3(vb6_ivref_IFakeCur* self, int32_t a, int64_t* cur)',
+    'vb6_tvt_cCur2_IFakeCur_s4(vb6_ivref_IFakeCur* self, int64_t cin, int64_t* cout)',
+    'double __bc461_cout = (cout) ? vb6_CurrencyUnscale(*cout) : 0.0;',
+    '*(int64_t*)value = vb6_CurrencyScale(vb6_cCur2_prop_get_IFakeCur_Amt(me));') @(
+    'vb6_tvt_cCur2_IFakeCur_m3(vb6_ivref_IFakeCur* self, int32_t a, double* cur',
+    'vb6_tvt_cCur2_IFakeCur_s4(vb6_ivref_IFakeCur* self, double cin')
 Test-VbpBuild "b801_uc_designer_child_x86" "$Tests\b801_uc_designer_child_creation\B801.vbp" -Arch "x86"
 # b802 (账 #305 第386刀): CheckBoxCombo demo UC's runtime dynamic combo path.
 #   UserControl_Initialize: Set cmbX = UserControl.Controls.Add("VB.ComboBox","cmbX")
@@ -18880,6 +18894,8 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     # server 按真 IID QI 命桥的薄指针 + 调 Invoke 槽转调进 VB (INVOKED=1) + refcount 平衡,
     # 绕开 WebView2Loader 的 Evergreen 运行时发现坑 (80070002), 环境无关可进 CI。
     Test-B451TypelibSinkServer "$Tests\b451_tv_sink\B451Tv.vbp"
+    Test-B461VtblCurByref "$Tests\b461_vtbl_cur_byref\B461V.vbp"
+    Test-B461SinkCur "$Tests\b461_tv_cur_sink\B461S.vbp"
     # 真正的外部客户是个**别的进程**：C3 编译的 `tests\cc_dll_client` 不引用 DLL，
     # CreateObject + 按名调用全走注册表 → IDispatch 晚绑定（test_p613_typelib 那一族的做法）。
     Test-ComActivateClient "cc_dll_late_client" "$Tests\cc_dll\CoDll.vbp" "CoDll" `

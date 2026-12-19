@@ -77,6 +77,23 @@ bool ivIsByValCurrency(const ParameterDecl& p) {
     return false;
 }
 
+// 账 #305 第六十一刀 (blade-461, 收 §12#2/§13.10 残留「组合表 ByRef Currency double* ≠ i64*」):
+// 本仓 vb6 探针 (ai/probes/currency_byref_abi, VB6Mini 实测) 钉死: VB6 native 本地存储 / ByVal /
+// ByRef / 接口 vtable 四种位置 Currency 全是 8 字节 scaled i64 (VT_CY) —— ByRef Currency 的槽 ABI
+// 是「指向 __int64 定点整数的指针」, 不是 double*。v6t 组合表形参若按 makeParamCType 原样发 double*,
+// 手写 caller 交来的 i64 位形会被按 IEEE-754 解码 (读数乱掉), 回写也会按 double 写脏 caller 的 i64。
+// 与 ByVal 同法边界适配: 槽形参 __int64*, 进桩 vb6_CurrencyUnscale 折成 double 本地量转调 impl,
+// 出桩 vb6_CurrencyScale 折回写。仅组合表/typelib-sink 边界; 其余 makeParamCType 站点逐字节不变。
+bool ivIsByRefCurrency(const ParameterDecl& p) {
+    if (p.isByVal || !p.asType) return false;
+    if (p.asType->kind == ASTNodeKind::SimpleTypeRef) {
+        std::string n = ivLastSegment(static_cast<const SimpleTypeRef&>(*p.asType).name);
+        for (char& ch : n) ch = static_cast<char>(::tolower(static_cast<unsigned char>(ch)));
+        return n == "currency";
+    }
+    return false;
+}
+
 // B06a: 接口 IID —— 16 字节，按真实 GUID 内存序摆（Data1/2/3 小端、Data4 原序），
 // 这样 P6 把它交给真 COM 时不必再翻字节。取值优先级：源码里的 [InterfaceId("...")]
 // （IfaceView.guid，B01 起只写不读，本批开始有消费者）→ 否则按 4 词 FNV-1a 从接口
@@ -397,13 +414,22 @@ void CCodeGen::emitVtbl6Shadow(Module& module, const IfaceView& v,
         const std::string implFn = "vb6_iimpl_" + clsId + "_" + id + "_" + cIdent(slot.key);
         tramps.push_back(tr);
         std::string tparams, targs;
+        std::vector<std::string> pre461, post461;   // blade-461: ByRef Currency 边界换算 (仅在有时出现)
         auto* ps = ivParamsOf(*impl);
         if (ps) {
             for (auto& p : *ps) {
-                const bool cur = ivIsByValCurrency(*p);
+                const bool cur  = ivIsByValCurrency(*p);
+                const bool curB = !cur && ivIsByRefCurrency(*p);   // blade-461
                 const std::string cn = cIdent(p->name);
-                tparams += std::string(", ") + (cur ? ("__int64 " + cn) : makeParamCType(p.get(), false));
-                targs    += cur ? (", (double)" + cn + " / 10000.0") : (", " + cn);
+                if (curB) {
+                    tparams += ", __int64* " + cn;
+                    targs    += ", &__bc461_" + cn;
+                    pre461.push_back("double __bc461_" + cn + " = (" + cn + ") ? vb6_CurrencyUnscale(*" + cn + ") : 0.0;");
+                    post461.push_back("if (" + cn + ") *" + cn + " = vb6_CurrencyScale(__bc461_" + cn + ");");
+                } else {
+                    tparams += std::string(", ") + (cur ? ("__int64 " + cn) : makeParamCType(p.get(), false));
+                    targs    += cur ? (", (double)" + cn + " / 10000.0") : (", " + cn);
+                }
             }
             for (auto& p : *ps)
                 if (p->isOptional && !p->isParamArray) targs += ", 1";  // shellcode 递到 = 该实参存在
@@ -412,9 +438,18 @@ void CCodeGen::emitVtbl6Shadow(Module& module, const IfaceView& v,
         c_.emitLine("static " + ret + " __stdcall " + tr + "(void* self" + tparams + ") {");
         c_.indent();
         c_.emitLine(ref + "* __iv438 = (" + ref + "*)vb6_ShadowToIface(self);  /* blade-438: shadow -> ivref */");
+        for (const std::string& ln : pre461)  c_.emitLine(ln);
         const std::string call = implFn + "(__iv438" + targs + ")";
-        if (ret == "void") c_.emitLine(call + ";");
-        else               c_.emitLine("return " + call + ";");
+        if (ret == "void") {
+            c_.emitLine(call + ";");
+            for (const std::string& ln : post461) c_.emitLine(ln);
+        } else if (post461.empty()) {
+            c_.emitLine("return " + call + ";");
+        } else {
+            c_.emitLine(ret + " __br461 = " + call + ";");
+            for (const std::string& ln : post461) c_.emitLine(ln);
+            c_.emitLine("return __br461;");
+        }
         c_.dedent();
         c_.emitLine("}");
     }
@@ -535,6 +570,13 @@ void CCodeGen::emitIfaceContractTypedefs() {
 //   接口/对象/UDT 一律 void* (裸 IFace*); 内置标量走 mapType; [out]/非 byval 标量按指针。
 std::string CCodeGen::tvParamCType(const TypelibSinkParam& p) const {
     if (p.isRetval) return "void*";                    // B3c: [out,retval] 原生指针出参 (HRESULT X(...,T* out))
+    // blade-461 (账 #305 第61刀): typelib/COM 边界的 Currency = VB6 原生 CY = 8 字节 scaled i64。
+    //   ByVal  → int64_t (定点整数直接入槽, 同 §12#2 ByVal 已验口径);
+    //   ByRef  → int64_t* (指针指向定点整数, vb6 探针实测 0000000000003039=1.2345@)。
+    //   桩体内折成 double/double* 转调 VB 实现 (C3 全局把 Currency 建模成 double), 出桩回写。
+    //   此前发 double* 使外部 raw caller 的 i64 位形被按 IEEE-754 解码 —— 本条根修。
+    //   非 Currency 形参逐字节不变 (WebView2 族无 CY 成员, 组合表外零改动)。
+    if (p.type == Vb6Type::Currency) return p.isByVal ? "int64_t" : "int64_t*";
     if (p.type == Vb6Type::Variant) return "vb6_VARIANT*";
     if (p.type == Vb6Type::Object || p.type == Vb6Type::UserDefinedType || !p.typeName.empty())
         return "void*";
@@ -753,6 +795,10 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                         if (isBstrProp)
                             c_.emitLine("if (" + on + ") *(BSTR*)" + on +
                                         " = (BSTR)(uintptr_t)" + propImpl + "(me);");
+                        else if (outP->type == Vb6Type::Currency)
+                            // blade-461: CY retval —— impl 返 C3 double, 槽侧交回原生定点 i64。
+                            c_.emitLine("if (" + on + ") *(int64_t*)" + on +
+                                        " = vb6_CurrencyScale(" + propImpl + "(me));");
                         else
                             c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = " + propImpl + "(me);");
                         c_.emitLine("return 0L;  /* S_OK (blade-456) */");
@@ -782,8 +828,21 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                 const std::string implFn = "vb6_" + clsId + "_" + cIdent(sk->name) + "_"
                                            + cIdent(m.realName.empty() ? m.key : m.realName);
                 std::string callArgs = "me";
+                std::vector<std::string> pre461t, post461t;   // blade-461: CY 边界换算 (只在有 CY 形参时出现)
                 for (const TypelibSinkParam& p : m.params) {
                     const std::string a = cIdent(p.name.empty() ? std::string("a") : p.name);
+                    // blade-461: 槽侧已是 raw ABI (int64_t / int64_t*, 见 tvParamCType); VB 实现形参
+                    //   仍是 C3 的 double/double* —— 在桩里折进折出, ByRef 出桩写回。
+                    if (p.type == Vb6Type::Currency && !p.isRetval) {
+                        if (p.isByVal) {
+                            callArgs += ", vb6_CurrencyUnscale(" + a + ")";
+                        } else {
+                            pre461t.push_back("double __bc461_" + a + " = (" + a + ") ? vb6_CurrencyUnscale(*" + a + ") : 0.0;");
+                            post461t.push_back("if (" + a + ") *" + a + " = vb6_CurrencyScale(__bc461_" + a + ");");
+                            callArgs += ", &__bc461_" + a;
+                        }
+                        continue;
+                    }
                     // 点2: 只对"确实存在于 typelibSinks_ 或 ivreg_ 的接口类型名"发 vb6_ComIface_<name>*
                     //   具名 cast; 其他 (struct/UDT/enum 等 typeName) 一律 (void*) 通用 cast,
                     //   不再引用可能未声明的类型 (IObjectSafety.GetInterfaceSafetyOptions 的
@@ -798,11 +857,13 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                     }
                 }
                 c_.emitLine("/* B3d: raw COM Invoke → VB 类里 <iface>_<Member> 实现 (Sub 返 void) */");
+                for (const std::string& ln : pre461t)  c_.emitLine(ln);
                 // [诊断] 门控 trace: 判决回调是否真进了 VB 成员。
                 c_.emitLine("{ const char* _q = getenv(\"C3_QI_TRACE\"); if (_q && *_q != '0') {"
                             " fprintf(stderr, \"[C3_INVOKE] " + sk->name + " -> " + implFn + "\\n\");"
                             " fflush(stderr); } }");
                 c_.emitLine(implFn + "(" + callArgs + ");");
+                for (const std::string& ln : post461t) c_.emitLine(ln);
                 c_.emitLine("return 0L;  /* S_OK */");
             } else {
                 c_.emitLine("return 0L;  /* PropertyPut: 转调类 prop_let 留后续 */");

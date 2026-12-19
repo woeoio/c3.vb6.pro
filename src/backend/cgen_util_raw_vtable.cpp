@@ -620,7 +620,10 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
         } else if (ti.isRecord && ti.isToken()) {
             val = "(int64_t)(" + hiddenRet->var + ")";
         } else if (rawTypeIsInterfaceOut(ti) || rawTypeIsPointerOut(ti)) {
-            if (tlbSig->returnType == Vb6Type::Long) {
+            if (tlbSig->returnType == Vb6Type::Currency) {
+                // blade-461: propget [out,retval] CY/hyper —— 槽交回 8 字节定点, 折成 VB Currency 值。
+                val = "vb6_CurrencyUnscale(" + hiddenRet->var + ")";
+            } else if (tlbSig->returnType == Vb6Type::Long) {
                 val = "(int32_t)(intptr_t)(" + hiddenRet->var + ")";
             } else {
                 val = "(void*)(" + hiddenRet->var + ")";

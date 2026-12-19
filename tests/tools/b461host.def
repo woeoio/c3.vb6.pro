@@ -1,0 +1,3 @@
+LIBRARY b461host
+EXPORTS
+    RawCur = _RawCur@4
