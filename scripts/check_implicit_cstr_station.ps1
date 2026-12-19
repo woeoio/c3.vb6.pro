@@ -39,7 +39,7 @@
 #      消费者）；三处过程入口放宽档与窄档同数。
 #   R15 「这枚左值有多窄 / 这一档要套哪只范围闸」只许有一个答案（账 #305 §B184，第七十五刀）：
 #      三只闸的名字串只住那张表（3 处 / 1 文件）；表是被**问**的不是被抄的（3 个调用点，改前那枚
-#      手写 cast 在注释剥净的代码里绝迹）；narrowCheckAssign 被 3 站问到（赋值两腿 + With 那一腿）；
+#      手写 cast 在注释剥净的代码里绝迹）；narrowCheckAssign 被 4 站问到（赋值两腿 + With 那一腿 + 跨模块全局那一腿 blade-463）；
 #      成员臂的类字段一问恰好 1 次且住在 §B170 否决之后；With 那一站的裸形状绝迹而站点本身还在。
 # 用法: powershell -File scripts\check_implicit_cstr_station.ps1 [-RootOverride <目录>]  (PASS = exit 0)
 #   -RootOverride 是给负控用的: 把 src\backend 抄到别处再判, 真树一字不动。
@@ -542,12 +542,16 @@ if ($castTotal -ne 0) {
 $ncaByFile = Count-ByLeaf @(Get-CallSites15 'narrowCheckAssign')
 $ncaTotal = 0
 foreach ($v in $ncaByFile.Values) { $ncaTotal += $v }
-if ($ncaTotal -ne 3 -or $ncaByFile['cgen_assign_value_sem.inc'] -ne 2 -or
-    $ncaByFile['cgen_assign_prop_write.inc'] -ne 1) {
+# 账 #305 第64刀 (blade-463): 跨模块全局写 `Mod.x = <Variant>` 的整型族是新的一枚窄化store站,
+#   必须问 narrowCheckAssign (与赋值两腿同源), 不得自写形状 → 站点登记: 2 + With 1 + module-var-leg 1 = 4。
+if ($ncaTotal -ne 4 -or $ncaByFile['cgen_assign_value_sem.inc'] -ne 2 -or
+    $ncaByFile['cgen_assign_prop_write.inc'] -ne 1 -or
+    $ncaByFile['cgen_assign_stmt_special.inc'] -ne 1) {
     $r15Bad += ('R15c narrowCheckAssign call sites = ' + $ncaTotal + ' (assign-legs=' +
                 $ncaByFile['cgen_assign_value_sem.inc'] + ' With=' +
-                $ncaByFile['cgen_assign_prop_write.inc'] +
-                '), want 3 = 2 + 1 - a station that writes its own shape instead of asking')
+                $ncaByFile['cgen_assign_prop_write.inc'] + ' module-var-leg=' +
+                $ncaByFile['cgen_assign_stmt_special.inc'] +
+                '), want 4 = 2 + 1 + 1 - a station that writes its own shape instead of asking')
 }
 
 # ---- R15d ----
