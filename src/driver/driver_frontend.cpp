@@ -704,7 +704,33 @@ void Driver::buildRawVtableAbiMaps() {
     if (!typelibParser_) return;
 
     auto& cached = typelibParser_->cachedResults();
-    // 1) 记录布局: 只收显式/ABI TypeLib 的 TKIND_RECORD；同名以后加载者为准。
+
+    // 工程内 `Type`/`Public Type`/`Private Type` 名 (小写)。VB6 语义: 工程内声明优先于
+    // 引用库 → 同名 TypeLib record 一律不导入，避免生成第二份同名的 vb6_type_<Name>。
+    std::unordered_set<std::string> projectUdtLower;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& decl : mod->declarations) {
+            if (decl && decl->kind == ASTNodeKind::TypeDecl) {
+                auto& td = static_cast<TypeDecl&>(*decl);
+                if (!td.name.empty()) projectUdtLower.insert(Symbol::toLower(td.name));
+            }
+        }
+    }
+    auto fillRawFields = [](RawRecord& dst, const ComRecordInfo& src) {
+        for (auto& f : src.fields) {
+            RawRecordField rf;
+            rf.name = f.name;
+            rf.abiType = f.abiType;
+            rf.offset = f.offset;
+            rf.size = f.size;
+            rf.arrayDims = f.arrayDims;
+            dst.fields.push_back(std::move(rf));
+        }
+    };
+
+    // 1) 记录布局: 显式/ABI TypeLib 优先；Reference/自动加载 TypeLib 的 record 只补
+    //    未被占用的名字 (工程同名/显式记录一律跳过，第一份为准)。
     struct RecSource { RawRecord rec; bool fromAbi = false; };
     std::vector<RecSource> recSources;
     for (auto& tl : cached) {
@@ -715,22 +741,35 @@ void Driver::buildRawVtableAbiMaps() {
             src.fromAbi = tl->fromAbiTypelib;
             src.rec.name = rec->name;
             src.rec.size = rec->size;
-            for (auto& f : rec->fields) {
-                RawRecordField rf;
-                rf.name = f.name;
-                rf.abiType = f.abiType;
-                rf.offset = f.offset;
-                rf.size = f.size;
-                src.rec.fields.push_back(std::move(rf));
-            }
+            fillRawFields(src.rec, *rec);
             rawVtableRecords_[rec->name] = src.rec;
             recSources.push_back(std::move(src));
         }
     }
+    std::unordered_set<std::string> rawRecordNamesLower;
+    for (auto& kv : rawVtableRecords_) rawRecordNamesLower.insert(Symbol::toLower(kv.first));
+    for (auto& tl : cached) {
+        if (!tl || tl->fromExplicitTypelib || tl->fromAbiTypelib) continue;
+        for (auto& rec : tl->records) {
+            if (!rec || rec->name.empty()) continue;
+            std::string lower = Symbol::toLower(rec->name);
+            if (projectUdtLower.count(lower)) continue;
+            if (rawRecordNamesLower.count(lower)) continue;
+            RawRecord rr;
+            rr.name = rec->name;
+            rr.size = rec->size;
+            rr.fromReference = true;
+            fillRawFields(rr, *rec);
+            rawRecordNamesLower.insert(lower);
+            rawVtableRecords_.emplace(rec->name, std::move(rr));
+        }
+    }
     // 同布局配对: 原始 ABI record (如 tagRECT/tagPOINT) 匹配 VB 声明库里的
     // 对应 record (如 APIRECT/APIPOINT)，发码时用 VB 侧的 C 结构体类型。
+    // 仅限显式/ABI 记录；Reference 记录不参与配对，免得被同名布局串名。
     for (auto& kv : rawVtableRecords_) {
         RawRecord& rr = kv.second;
+        if (rr.fromReference) continue;
         for (const auto& src : recSources) {
             if (src.rec.name == rr.name) continue;
             if (src.fromAbi) continue;

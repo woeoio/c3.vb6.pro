@@ -61,9 +61,12 @@ struct ComParamInfo {
 
 struct ComRecordFieldInfo {
     std::string name;
+    // 数组字段 (VT_CARRAY) 存**元素类型**，维度另存 arrayDims；非数组字段即字段本身类型。
     std::string abiType;
     uint32_t offset = 0;
     uint32_t size = 0;
+    // 定长数组各维元素数 (VB 顺序, 外→内)；非数组为空。
+    std::vector<uint32_t> arrayDims;
 };
 
 struct ComRecordInfo {

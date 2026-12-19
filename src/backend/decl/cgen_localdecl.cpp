@@ -595,7 +595,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     // M22-fix: 注册到knownUdtVars_，防止成员访问被误判为模块名限定
                     std::string udtLower = var.name;
                     std::transform(udtLower.begin(), udtLower.end(), udtLower.begin(), ::tolower);
-                    knownUdtVars_[udtLower] = "vb6_type_" + cIdent(simple.name);
+                    knownUdtVars_[udtLower] = "vb6_type_" + cIdent(udtSym->name);
                 }
                 // Fix 010q: 检查是否是Enum类型 (mapTypeRef映射为int32_t, 但defaultValue返回vb6_VariantEmpty())
                 if (udtSym && udtSym->kind == SymbolKind::EnumType) {

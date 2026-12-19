@@ -1906,6 +1906,48 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
         const std::string v395 = comCallObjectToVariant(expr);
         if (!v395.empty()) return "vb6_ComPackValue(vb6_VariantFromComResult(" + v395 + "))";
     }
+    // UDT 按值返回 (函数/类方法) 作 vb6_ComPackUdt 实参: 宏展开要取 &(x)，右值不合法
+    // (C2102 "& requires lvalue", 实测 ThumbsEx 的 vb6_ComPackUdt(vb6_mIID_BHID_EnumItems()))。
+    // 先物化到 pending 临时量，再按左值打包。
+    if (packFn == "vb6_ComPackUdt" && argAst
+        && (argAst->kind == ASTNodeKind::IndexOrCallExpr
+            || argAst->kind == ASTNodeKind::MemberAccessExpr
+            || argAst->kind == ASTNodeKind::IdentifierExpr)) {
+        bool rvalue = false;
+        if (argAst->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& call = static_cast<const IndexOrCallExpr&>(*argAst);
+            if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+                auto& id = static_cast<const IdentifierExpr&>(*call.callee);
+                const Symbol* fn = symTab_.lookupModule(id.name);
+                if (fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet))
+                    rvalue = true;
+            } else if (call.callee && call.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                const Symbol* fn = findModuleQualifiedFunction(*call.callee);
+                if (fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet))
+                    rvalue = true;
+            }
+        } else if (argAst->kind == ASTNodeKind::IdentifierExpr) {
+            // VB6 零参 Function 不写括号: `BindToHandler 0&, BHID_EnumItems, ...`
+            // 的实参在 AST 里是裸标识符，发码却是函数调用 `vb6_mIID_BHID_EnumItems()`。
+            auto& id = static_cast<const IdentifierExpr&>(*argAst);
+            const Symbol* fn = symTab_.lookupModule(id.name);
+            if (fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet))
+                rvalue = true;
+        } else {
+            auto& ma = static_cast<const MemberAccessExpr&>(*argAst);
+            const std::string cls = ma.object ? inferClassTypeOfExpr(*ma.object) : std::string();
+            if (!cls.empty() && !udtReturnOfClassMember(cls, ma.memberName).empty()) rvalue = true;
+        }
+        if (rvalue) {
+            const std::string udtT = inferUdtTypeOfExpr(*argAst);
+            if (udtT.rfind("vb6_type_", 0) == 0) {
+                CCodeGen* self = const_cast<CCodeGen*>(this);
+                const std::string tmp = "_vb6_udttmp" + std::to_string(self->tempCounter_++);
+                self->c_.addPending(udtT + " " + tmp + " = " + expr + ";");
+                return "vb6_ComPackUdt(" + tmp + ")";
+            }
+        }
+    }
     if (!isVarValue) return packFn + "(" + expr + ")";
     if (packFn == "vb6_ComPackDouble") return "vb6_ComPackDouble(vb6_VariantToDouble(" + expr + "))";
     if (packFn == "vb6_ComPackInt")    return "vb6_ComPackInt(vb6_VariantToLong(" + expr + "))";

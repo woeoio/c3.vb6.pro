@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <unordered_set>
+#include <unordered_map>
 
 namespace vb6c3 {
 
@@ -307,21 +308,36 @@ void Driver::buildSharedTypelibSymbols() {
         }
     }
 
-    // 通用纯 vtable / TypeLib 支持：把显式/ABI TypeLib 导出的 TKIND_RECORD 注册为
-    // 内置 UDT 符号，供 VB 源码使用（如 APIRECT/APIPOINT 这类由 TypeLib 声明的布局）。
-    // b818 记录: oleexp.tlb 经 VBP Reference 导入, fromExplicitTypelib/fromAbiTypelib
-    // 均 false → 它的 records (含 mIID.bas 依赖的 UUID) 在此被跳过 → `As UUID` 退化成
-    // Object → 15 处 C2440。曾尝试去掉该 flag 门以放行 Reference-typelib records, 但
-    // oleexp 同时再导出 POINT/RECT/SIZE/LVFINDINFO/NMCUSTOMDRAW/HDITEM 等, 与工程自身
-    // 49 个 `Public Type` 及 C3 内建/SDK 结构同名 → 生成重复 vb6_type_* 结构, 回归出
-    // 234 个 C2061/C2059/C2371 (mListViewAndHeader.h)。正确修法是「导入 record 类型」
-    // 需带 工程类型>SDK>typelib 的优先级去重 + UDT 按值返回/数组字段 (Data4(7)) codegen,
-    // 属独立能力刀, 不在本轮。故此处维持原 flag 门。
+    // 通用纯 vtable / TypeLib 支持：把 TypeLib 导出的 TKIND_RECORD 注册为内置 UDT 符号，
+    // 供 VB 源码使用（如 oleexp.tlb 的 UUID / POINT / RECT / SIZE / PROPERTYKEY）。
+    // 优先级: 工程内 `Type` 声明 > TypeLib record —— 与工程类型同名的 record 跳过注册
+    // (以及 buildRawVtableAbiMaps 不导入)，否则会给工程类型再生成一份同名 vb6_type_*。
+    std::unordered_set<std::string> projectUdtLower;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& decl : mod->declarations) {
+            if (decl && decl->kind == ASTNodeKind::TypeDecl) {
+                auto& td = static_cast<TypeDecl&>(*decl);
+                if (!td.name.empty()) projectUdtLower.insert(Symbol::toLower(td.name));
+            }
+        }
+    }
+    std::unordered_map<std::string, std::string> typelibRecordCanonical;
     for (auto& tlRec : typelibParser_->cachedResults()) {
-        if (!tlRec || (!tlRec->fromExplicitTypelib && !tlRec->fromAbiTypelib)) continue;
+        if (!tlRec) continue;
         for (auto& rec : tlRec->records) {
             if (!rec || rec->name.empty()) continue;
-            if (tab.lookupModule(Symbol::toLower(rec->name))) continue;
+            std::string lo = Symbol::toLower(rec->name);
+            if (!typelibRecordCanonical.count(lo)) typelibRecordCanonical.emplace(lo, rec->name);
+        }
+    }
+    for (auto& tlRec : typelibParser_->cachedResults()) {
+        if (!tlRec) continue;
+        for (auto& rec : tlRec->records) {
+            if (!rec || rec->name.empty()) continue;
+            std::string recLower = Symbol::toLower(rec->name);
+            if (projectUdtLower.count(recLower)) continue;
+            if (tab.lookupModule(recLower)) continue;
             std::unique_ptr<Symbol> recSym(new Symbol(
                 SymbolKind::UserDefinedType, rec->name, Vb6Type::UserDefinedType,
                 SourceLocation{}, AccessLevel::Public));
@@ -329,12 +345,21 @@ void Driver::buildSharedTypelibSymbols() {
             for (auto& f : rec->fields) {
                 Symbol::UdtMemberInfo mi;
                 mi.name = f.name;
-                if (f.abiType == "double" || f.abiType == "float") mi.type = Vb6Type::Double;
+                auto recField = typelibRecordCanonical.find(Symbol::toLower(f.abiType));
+                if (recField != typelibRecordCanonical.end()) {
+                    mi.type = Vb6Type::UserDefinedType;
+                    mi.typeRefName = recField->second;
+                }
+                else if (f.abiType == "double" || f.abiType == "float") mi.type = Vb6Type::Double;
                 else if (f.abiType == "int16_t" || f.abiType == "uint16_t") mi.type = Vb6Type::Integer;
                 else if (f.abiType == "int8_t" || f.abiType == "uint8_t") mi.type = Vb6Type::Byte;
                 else if (f.abiType == "int64_t" || f.abiType == "uint64_t"
                          || f.abiType.find('*') != std::string::npos) mi.type = Vb6Type::LongPtr;
                 else mi.type = Vb6Type::Long;
+                if (!f.arrayDims.empty()) {
+                    mi.arraySize = 1;
+                    mi.arrayRank = static_cast<int32_t>(f.arrayDims.size());
+                }
                 recSym->udtMembers.emplace_back(std::move(mi));
             }
             tab.define(std::move(recSym));

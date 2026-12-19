@@ -825,9 +825,11 @@ std::string CCodeGen::mapTypeRef(ASTNode* typeRef) {
             // Fix 107: 同 clsSym, 用类型感知查找避免同名过程遮蔽.
             auto* udtSym = lookupTypeSymbol(lookupName);
             if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
-                // Fix 010: 收集UDT类型名用于前向声明
-                usedUdtTypes_.insert(cIdent(simple.name));
-                return "vb6_type_" + cIdent(simple.name);
+                // UDT 符号用规范名 (TypeLib record 如 `oleexp.SIZE`/大小写差异 → `SIZE`):
+                // 与 ensureRawRecordType 的 `vb6_type_<Name>` 定义同名同大小写。
+                const std::string udtCanon = udtSym->name.empty() ? simple.name : udtSym->name;
+                usedUdtTypes_.insert(cIdent(udtCanon));
+                return "vb6_type_" + cIdent(udtCanon);
             }
             // 检查是否是枚举类型 → 基础类型int32_t (VB6枚举底层是Long)
             if (udtSym && udtSym->kind == SymbolKind::EnumType) {

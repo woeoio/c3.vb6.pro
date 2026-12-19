@@ -234,7 +234,7 @@ void CCodeGen::visit(VariableDecl& node) {
         if (udtSymDecl && udtSymDecl->kind == SymbolKind::UserDefinedType) {
             std::string udtLower = node.name;
             std::transform(udtLower.begin(), udtLower.end(), udtLower.begin(), ::tolower);
-            knownUdtVars_[udtLower] = "vb6_type_" + cIdent(simpleUdt.name);
+            knownUdtVars_[udtLower] = "vb6_type_" + cIdent(udtSymDecl->name);
             // Fix 233: 与 UDT 互斥的那几张表全程不清空 (全后端无一处 .clear()), 同名
             // 条目会从别的模块/过程泄漏过来。变量名复用极常见 —— 实测 ComCtlsDemo
             // ToolBar.ctl 里 `NewButton` 既是 `Friend Sub FButtonsAdd(ByVal NewButton

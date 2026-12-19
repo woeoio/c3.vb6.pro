@@ -559,13 +559,28 @@ std::unique_ptr<ComRecordInfo> TypeLibParser::parseRecord(void* pTypeInfo,
                 for (UINT j = 0; j < SysStringLen(varName); j++) f.name += (char)varName[j];
                 SysFreeString(varName);
             }
-            f.abiType = abiTypeOf(&pVarDesc->elemdescVar.tdesc, pTI);
+            TYPEDESC* pFieldTd = &pVarDesc->elemdescVar.tdesc;
+            if (((pFieldTd->vt & VT_TYPEMASK) == VT_CARRAY) && pFieldTd->lpadesc) {
+                // 定长数组字段 (如 UUID.Data4(7) As Byte): 元素类型 + 各维元素数。
+                ARRAYDESC* pAd = pFieldTd->lpadesc;
+                f.abiType = abiTypeOf(&pAd->tdescElem, pTI);
+                uint32_t total = 1;
+                for (USHORT d = 0; d < pAd->cDims; d++) {
+                    uint32_t cnt = pAd->rgbounds[d].cElements;
+                    if (cnt == 0) cnt = 1;
+                    f.arrayDims.push_back(cnt);
+                    total *= cnt;
+                }
+                f.size = abiTypeSize(f.abiType) * total;
+            } else {
+                f.abiType = abiTypeOf(pFieldTd, pTI);
+                f.size = abiTypeSize(f.abiType);
+            }
 #ifdef NONAMELESSUNION
             f.offset = static_cast<uint32_t>(pVarDesc->u.oInst);
 #else
             f.offset = static_cast<uint32_t>(pVarDesc->oInst);
 #endif
-            f.size = abiTypeSize(f.abiType);
             rec->fields.push_back(std::move(f));
             // 只按已解析字段估算 record 大小；常见 Win32/COM 小记录均无嵌套 record。
             uint32_t fsz = rec->fields.back().size;

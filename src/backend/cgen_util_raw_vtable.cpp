@@ -99,11 +99,27 @@ RawTypeInfo rawTypeOf(const RawVtableParam& p, const RawRecordMap* records) {
     return rawTypeOfText(p.abiType, p.dir, records);
 }
 
+std::string rawRecordIdent(const std::string& name) {
+    std::string out;
+    out.reserve(name.size());
+    for (unsigned char c : name) {
+        out.push_back((std::isalnum(c) || c == '_') ? static_cast<char>(c) : '_');
+    }
+    return out;
+}
+
 std::string rawRecordCType(const std::string& base, const RawRecordMap* records) {
     if (records) {
         auto it = records->find(base);
-        if (it != records->end() && !it->second.vbTypeName.empty()) {
-            return "vb6_type_" + it->second.vbTypeName;
+        if (it != records->end()) {
+            if (!it->second.vbTypeName.empty()) {
+                return "vb6_type_" + it->second.vbTypeName;
+            }
+            // Reference 导入的 record 与 VB 侧 UDT 符号同名同口径: 一律 vb6_type_<Name>,
+            // 既不撞 Windows SDK 的裸结构名 (POINT/RECT/SIZE...)，也与 mapTypeRef 一致。
+            if (it->second.fromReference) {
+                return "vb6_type_" + rawRecordIdent(it->second.name.empty() ? base : it->second.name);
+            }
         }
     }
     std::string l = lowerAscii(base);
@@ -215,8 +231,14 @@ int visibleParamCount(const Symbol::ComMethodSig* sig) {
 void CCodeGen::ensureRawRecordType(const std::string& base) {
     if (!rawVtableRecords_ || base.empty()) return;
     auto it = rawVtableRecords_->find(base);
+    if (it == rawVtableRecords_->end()) {
+        const std::string lo = lowerAscii(base);
+        for (auto& kv : *rawVtableRecords_) {
+            if (lowerAscii(kv.first) == lo) { it = rawVtableRecords_->find(kv.first); break; }
+        }
+    }
     if (it == rawVtableRecords_->end()) return;
-    const std::string ctype = rawRecordCType(base, rawVtableRecords_);
+    const std::string ctype = rawRecordCType(it->first, rawVtableRecords_);
     if (usedRawRecordDefs_.count(ctype)) return;
     const RawRecord* rec = &it->second;
     if (!rec->vbTypeName.empty()) {
@@ -237,8 +259,14 @@ void CCodeGen::ensureRawRecordType(const std::string& base) {
     std::string block = "#ifndef " + guard + "\n#define " + guard + "\n";
     block += "typedef struct " + ctype + " {\n";
     for (size_t i = 0; i < rec->fields.size(); ++i) {
-        block += "    " + rawRecordFieldCType(rec->fields[i].abiType, rawVtableRecords_)
-               + " " + rawRecordFieldName(rec->fields[i].name, i) + ";\n";
+        const RawRecordField& fld = rec->fields[i];
+        // C 多维数组声明序与 VB 相反 (VB 第一维在最外).
+        std::string dims;
+        for (auto rit = fld.arrayDims.rbegin(); rit != fld.arrayDims.rend(); ++rit) {
+            dims += "[" + std::to_string(*rit) + "]";
+        }
+        block += "    " + rawRecordFieldCType(fld.abiType, rawVtableRecords_)
+               + " " + rawRecordFieldName(fld.name, i) + dims + ";\n";
     }
     block += "} " + ctype + ";\n#endif\n";
     usedRawRecordDefs_[ctype] = block;

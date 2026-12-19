@@ -367,11 +367,11 @@ std::string CCodeGen::resolveArrayUdtElemCType(ASTNode* typeRef) const {
         // 需要在符号表中查找是否为 UserDefinedType 符号
         auto* sym = symTab_.lookup(simple.name);
         if (sym && (sym->type == Vb6Type::UserDefinedType || sym->kind == SymbolKind::UserDefinedType)) {
-            return "vb6_type_" + cIdent(simple.name);
+            return "vb6_type_" + cIdent(sym->name.empty() ? simple.name : sym->name);
         }
         sym = symTab_.lookupModule(simple.name);
         if (sym && (sym->type == Vb6Type::UserDefinedType || sym->kind == SymbolKind::UserDefinedType)) {
-            return "vb6_type_" + cIdent(simple.name);
+            return "vb6_type_" + cIdent(sym->name.empty() ? simple.name : sym->name);
         }
     }
     return "";

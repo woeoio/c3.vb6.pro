@@ -43,6 +43,7 @@ struct RawRecordField {
     std::string abiType;
     uint32_t offset = 0;
     uint32_t size = 0;
+    std::vector<uint32_t> arrayDims;  // 非空 = 定长数组字段 (元素类型在 abiType)
 };
 
 struct RawRecord {
@@ -50,6 +51,9 @@ struct RawRecord {
     std::string vbTypeName;  // 同布局的 VB 声明 record 名（如 tagRECT -> APIRECT）
     std::vector<RawRecordField> fields;
     uint32_t size = 0;
+    // 来自 VBP Reference / 自动加载的 TypeLib (非显式/ABI 声明库)。命名统一走
+    // vb6_type_<Name> 且不参与同布局配对，避免与 SDK/工程类型串名。
+    bool fromReference = false;
 };
 
 using RawVtableAbiMap = std::unordered_map<std::string, RawVtableIface>;

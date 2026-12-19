@@ -208,9 +208,12 @@ std::string TypeLibParser::abiTypeOf(void* pTypeDesc, void* pTypeInfo, int depth
     if (vt == VT_SAFEARRAY) return "SAFEARRAY*";
 
     if (vt == VT_USERDEFINED) {
-        if (!pTD->hreftype || !pTI) return "void*";
+        if (!pTI) return "void*";
         ITypeInfo* pRefTI = nullptr;
-        if (FAILED(pTI->GetRefTypeInfo(pTD->hreftype, &pRefTI)) || !pRefTI) return "void*";
+        // VB6 生成的 typelib 里有效引用可能编码成 hreftype=0 (如 oleexp 的 UUID record)，
+        // 不能把 0 当空句柄提前剪掉；让 GetRefTypeInfo 自己判，失败再退回 void*。
+        HRESULT hrRef = pTI->GetRefTypeInfo(pTD->hreftype, &pRefTI);
+        if (FAILED(hrRef) || !pRefTI) return "void*";
         std::string out = "void*";
         TYPEATTR* pRefAttr = nullptr;
         if (SUCCEEDED(pRefTI->GetTypeAttr(&pRefAttr)) && pRefAttr) {

@@ -188,7 +188,7 @@ void CCodeGen::visit(FunctionDecl& node) {
                 if (!projClsP092r.empty()) registerClassFormal(pLower, projClsP092r);
             }
             if (pSym && pSym->kind == SymbolKind::UserDefinedType) {
-                knownUdtVars_[pLower] = "vb6_type_" + cIdent(simpleP.name);
+                knownUdtVars_[pLower] = "vb6_type_" + cIdent(pSym->name.empty() ? simpleP.name : pSym->name);
             } else if (pSym && pSym->kind == SymbolKind::Class) {
                 registerClassFormal(pLower, pSym->name);
             } else if (pSym && (pSym->kind == SymbolKind::ComClass || pSym->kind == SymbolKind::ComInterface)) {
