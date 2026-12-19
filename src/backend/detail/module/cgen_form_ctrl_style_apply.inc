@@ -480,6 +480,18 @@
                     c3FindProp(ctrl.properties, "ScaleHeight");
                 }
             }
+
+            // 刀B #111: MousePointer (0-15, 所有可视控件) —— RTL vb6_SetMousePointer
+            // (P13.7) 已备, 与 getControlPropWriteFn 的语句级映射同一 setter。
+            // MouseIcon 需要 .cur 光标内存加载器, RTL 未备 —— 保持 UNHANDLED 曝光,
+            // 等 RTL 补上后在同处接表 (ai/112 队列)。
+            {
+                auto mpB111 = c3FindProp(ctrl.properties, "MousePointer");
+                if (mpB111 != ctrl.properties.end() && mpB111->second.intValue >= 0) {
+                    c_.emitLine("vb6_SetMousePointer((void*)" + dsHwnd + ", "
+                                + std::to_string((int)mpB111->second.intValue) + ");  /* design MousePointer */");
+                }
+            }
         }
 
         // Bug3-Fix: 延迟设置 TextBox/ComboBox 的初始文本（在句柄赋值之后）

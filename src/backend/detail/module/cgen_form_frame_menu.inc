@@ -1,4 +1,4 @@
-// cgen_form_frame_menu.inc - emitFormFramework 函数体片段：Frame 子控件 / 控件子类化安装 / Win32 菜单构建
+﻿// cgen_form_frame_menu.inc - emitFormFramework 函数体片段：Frame 子控件 / 控件子类化安装 / Win32 菜单构建
 // 由 src/backend/module/cgen_form.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 1773~1937 行，逐行未改。
 
@@ -39,13 +39,13 @@
         c_.emitLine("{ extern void vb6_" + cIdent(ctlClass) + "_RegisterHost(void);"
                   + " vb6_" + cIdent(ctlClass) + "_RegisterHost(); }");
         int ucL = 0, ucT = 0, ucW = 1000, ucH = 300;
-        auto ucP = uc.properties.find("Left");
+        auto ucP = c3FindProp(uc.properties, "Left");
         if (ucP != uc.properties.end()) ucL = (int)ucP->second.intValue;
-        ucP = uc.properties.find("Top");
+        ucP = c3FindProp(uc.properties, "Top");
         if (ucP != uc.properties.end()) ucT = (int)ucP->second.intValue;
-        ucP = uc.properties.find("Width");
+        ucP = c3FindProp(uc.properties, "Width");
         if (ucP != uc.properties.end()) ucW = (int)ucP->second.intValue;
-        ucP = uc.properties.find("Height");
+        ucP = c3FindProp(uc.properties, "Height");
         if (ucP != uc.properties.end()) ucH = (int)ucP->second.intValue;
 
         std::string ctlLower = Symbol::toLower(uc.controlName);
@@ -216,6 +216,8 @@
                     }
                     if (!isStr) continue;
                 }
+                // 刀A 边界收口 #111: 这一趟真的发出了类 setter 的属性 = 已消费
+                c3UsedProps.insert(pn);
                 if (isStr) {
                     if (textVal.size() >= 2 && textVal.front() == '"' && textVal.back() == '"')
                         textVal = textVal.substr(1, textVal.size() - 2);
@@ -291,6 +293,8 @@
                         bool skip114 = false;
                         for (const char* sk : kSkip) if (_stricmp(pn114.c_str(), sk) == 0) { skip114 = true; break; }
                         if (skip114) continue;
+                        // 刀A 边界收口 #111: PropertyBag 通道整体消费
+                        c3UsedProps.insert(pn114);
                         std::string litName = "L\"" + escapeWideCString(pn114) + "\"";
                         if (kvb.second.type == FrmValueType::Integer) {
                             c_.emitLine("vb6_UC_BagPutInt(_bag, " + litName + ", " + std::to_string((int)kvb.second.intValue) + ");");
@@ -337,6 +341,19 @@
                           + "*)vb6_UC_InstanceOf(" + hwndExpr + "), &_bag);");
                     c_.emitLine("vb6_UC_PropBagFree(_bag); }");
                 }
+            }
+            // 刀A 边界收口 #111: 容器子控件(UC 子)的 UNHANDLED 兜底 —— 设计器声明
+            // 但整条创建链(几何 find / 类 setter 通用趟 / PropertyBag 通道)都未
+            // 消费的属性同样曝光, 与顶层控件同一判据。
+            for (const auto& kvPr : uc.properties) {
+                if (c3UsedProps.count(kvPr.first) || c3BaselineUsed.count(kvPr.first)) continue;
+                if (kvPr.first.size() >= 10 && _strnicmp(kvPr.first.c_str(), "TabCaption", 10) == 0) continue;
+                c3UnhandledCount++;
+                std::string vraw = kvPr.second.rawText;
+                if (vraw.size() >= 2 && vraw.front() == '"' && vraw.back() == '"')
+                    vraw = vraw.substr(1, vraw.size() - 2);
+                fprintf(stderr, "[C3_DESIGN_PROP_UNHANDLED cls=%s name=%s value=%s]\n",
+                        uc.controlTypeName.c_str(), kvPr.first.c_str(), vraw.c_str());
             }
             if (ucSkipInitProps) c_.emitLine("vb6_UC_ActivateHost(" + hwndExpr + ");");
         }
