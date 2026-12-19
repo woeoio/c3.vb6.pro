@@ -1689,6 +1689,27 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-StaleBuildDiag {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] stale_build_diag ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_stale_build.ps1" 2>&1
+    $rc = $LASTEXITCODE
+    # check_stale_build.ps1 is an opt-in local diagnostic (not a build gate):
+    #   0 = healthy incremental deps, 2 = no .build/build.ninja (CI tests jobs only get C3.exe),
+    #   1 = local MSVC without English MUI (Chinese #deps=0) -- warn, never red.
+    if ($rc -eq 0 -or $rc -eq 2) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } elseif ($rc -eq 1) {
+        $script:pass++
+        Write-Host "PASS (local stale-deps diagnostic, opt-in)" -ForegroundColor Yellow
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-CrossformCtrlListAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] crossform_ctrl_list_authority ... "
@@ -19137,6 +19158,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-CrossformCtrlListAuthority }
+    if (Enter-StaticShard) { Test-StaleBuildDiag }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }
