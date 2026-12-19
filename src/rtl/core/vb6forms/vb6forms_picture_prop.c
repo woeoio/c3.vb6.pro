@@ -30,6 +30,64 @@ extern void vb6_AutoRedrawRefit(void* hwnd);   /* vb6forms_widget_prop.c (Fix c3
 
 static void vb6_ImagePaintHelper(HWND hwnd, HDC hdc);
 
+/* 刀B #111: 窗体 WM_ERASEBKGND 通用擦背景 —— VB6 语义 = BackColor 先铺满客户区,
+ * Form.Picture 锚定 0,0 按**原尺寸**画在其上(不拉伸, 控件之下)。
+ * VB6_Picture prop 装的可能是两种东西 (vb6_LoadPictureFromMemory 两条出口):
+ *   ① BMP 直读成功的裸 HBITMAP → GetObjectType==OBJ_BITMAP, BitBlt;
+ *   ② OleLoadPicture 的 IPicture COM 对象 (JPEG/GIF/EMF 等) → Render 原尺寸。
+ * 旧生成码只认 ①, ② GetObjectType 不中 → break → DefWindowProc 平涂
+ * (AnimationForm frmTest 实证: 背景图 292KB 非裸 BMP, 整窗变纯色)。 */
+int vb6_FormEraseBackground(void* hwnd, void* hdcRaw) {
+    HWND hw = (HWND)hwnd;
+    HDC hdc = (HDC)hdcRaw;
+    if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0)
+        fprintf(stderr, "[C3_FORMS] FormEraseBg hwnd=%p hdc=%p pic=%p bmp=%d ipic=%d bg=0x%06lX\n",
+                (void*)hw, (void*)hdc, (void*)GetPropW(hw, L"VB6_Picture"),
+                (int)(GetPropW(hw, L"VB6_Picture") && GetObjectType((HGDIOBJ)GetPropW(hw, L"VB6_Picture")) == OBJ_BITMAP),
+                (int)(GetPropW(hw, L"VB6_IPicture") != NULL),
+                (unsigned long)vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+    if (!hw || !hdc) return 0;
+    RECT rc;
+    GetClientRect(hw, &rc);
+    {
+        HBRUSH br = CreateSolidBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+        if (br) { FillRect(hdc, &rc, br); DeleteObject(br); }
+    }
+    HANDLE hPic = GetPropW(hw, L"VB6_Picture");
+    if (!hPic) return 1;
+    if (GetObjectType((HGDIOBJ)hPic) == OBJ_BITMAP) {
+        BITMAP bm;
+        if (GetObjectW((HGDIOBJ)hPic, sizeof(bm), &bm)) {
+            HDC mc = CreateCompatibleDC(hdc);
+            if (mc) {
+                HBITMAP ob = (HBITMAP)SelectObject(mc, (HBITMAP)hPic);
+                BitBlt(hdc, 0, 0, bm.bmWidth, bm.bmHeight, mc, 0, 0, SRCCOPY);
+                SelectObject(mc, ob);
+                DeleteDC(mc);
+            }
+        }
+        return 1;
+    }
+    {
+        /* IPicture::Render: 目的 0,0 + 原像素尺寸 (himetric→px 按**本窗 DC** 的 DPI,
+         * 与 vb6_FPP_naturalSizeOnDc 同口径), 源 = 全图 himetric。 */
+        IPicture* pPic = (IPicture*)hPic;
+        OLE_XSIZE_HIMETRIC hmW = 0;
+        OLE_YSIZE_HIMETRIC hmH = 0;
+        if (!pPic || !pPic->lpVtbl || !pPic->lpVtbl->Render) return 1;
+        pPic->lpVtbl->get_Width(pPic, &hmW);
+        pPic->lpVtbl->get_Height(pPic, &hmH);
+        HDC sdc = GetDC(hw);
+        int dpiX = GetDeviceCaps(sdc, LOGPIXELSX);
+        int dpiY = GetDeviceCaps(sdc, LOGPIXELSY);
+        ReleaseDC(hw, sdc);
+        int pxW = (int)((__int64)hmW * dpiX / 2540);
+        int pxH = (int)((__int64)hmH * dpiY / 2540);
+        pPic->lpVtbl->Render(pPic, hdc, 0, 0, pxW, pxH, 0, 0, hmW, hmH, NULL);
+    }
+    return 1;
+}
+
 /* 账 <transparency>: 这枚窗口是不是**窗体** (生成类名 "VB6_Form_<name>")。
    窗体的 Picture 有自己的上屏路径 —— 生成的 WM_PAINT 把 VB6_AutoRedrawDC 整块
    BitBlt 出来 (vb6_FormPaintBlitAutoRedraw), 而 `Me.Picture = Me.Image` 交进来的

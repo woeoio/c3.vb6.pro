@@ -448,8 +448,9 @@
             }
 
             // 刀B #111: ScaleLeft/Top/Width/Height —— 只有 ScaleMode=0(vbUser) 时
-            // 才是自定义刻度, 此时落 RTL（写侧 vb6_SetScale* #197 已备, 先发 ScaleMode
-            // 再发刻度四元组）。ScaleMode≠0 时 .frm 里的 Scale* 是 IDE 存的客户区
+            // 才是自定义刻度, 此时落 RTL（写侧 vb6_SetScale* #197 已备）。ScaleMode
+            // 本身由 emitDesignerScaleModeProp 权威发射(账#197), 不在这里手拼第二处。
+            // ScaleMode≠0 时 .frm 里的 Scale* 是 IDE 存的客户区
             // **派生快照**, 运行期 VB6 按当前客户区重算 —— 必须消费为 no-op：发了
             // 会把 ScaleWidth 钉死成设计值, 最大化后读数全错（AnimationForm 实证:
             // 保存 11790, 运行期客户区 23040+）。
@@ -462,14 +463,13 @@
                 static const char* kScaleKeys111[4] = { "ScaleLeft", "ScaleTop",
                                                         "ScaleWidth", "ScaleHeight" };
                 if (sm111 == 0) {
-                    c_.emitLine("vb6_SetScaleMode((void*)" + dsHwnd + ", 0);  /* design ScaleMode=vbUser */");
                     for (int si = 0; si < 4; si++) {
                         auto sv = c3FindProp(ctrl.properties, kScaleKeys111[si]);
                         if (sv != ctrl.properties.end() && sv->second.intValue >= 0) {
                             float f = (sv->second.type == FrmValueType::Float)
                                     ? (float)sv->second.floatValue : (float)sv->second.intValue;
                             c_.emitLine(std::string(kScaleFns111[si]) + "((void*)" + dsHwnd + ", "
-                                      + std::to_string(f) + "f);  /* design " + kScaleKeys111[si] + " */");
+                                      + floatSingleLiteral(f) + ");  /* design " + kScaleKeys111[si] + " */");
                         }
                     }
                 } else {

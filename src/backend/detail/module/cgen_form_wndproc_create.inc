@@ -213,34 +213,20 @@
     c_.emitLine("}");
 
     // M12-FIX: Form.Picture background via WM_ERASEBKGND (single display at 0,0)
+    // 刀B #111: 画法收敛到 RTL vb6_FormEraseBackground —— 旧内联只认裸 HBITMAP,
+    // OleLoadPicture 的 IPicture (JPEG/GIF/EMF) GetObjectType 不中 → break 平涂;
+    // 且平涂色硬编码 COLOR_BTNFACE 而非 BackColor。VB6 语义 = BackColor 铺满 +
+    // Picture 原尺寸锚定 0,0 (不拉伸, 控件之下)。
     {
         auto picIt = frmDesc.formControl.properties.find("Picture");
         if (picIt != frmDesc.formControl.properties.end() && picIt->second.type == FrmValueType::FrxReference && frxLoaded) {
             c_.emitLine("case WM_ERASEBKGND: {");
             c_.indent();
             // Fix <vbeclipse> 2026-10-07: AutoRedraw 窗体不改页面 — 记忆 DC 是唯一真相,
-            // 擦除填充 (BTNFACE) 会在下一次镜像前把合成内容盖白 (3DMenu 50ms 刷一次
-            // Refresh 正是这个擦除主导了空白画面)。VB6: AutoRedraw 窗体不做背景擦除。
-            // Fix <c3-menu3d>: 必须直接 return 1 —— break 会落进 DefWindowProc 用类刷
-            // 把整幅客户区擦一遍再被 ARDC blit 盖掉 = 每帧一闪。
+            // 擦除填充会在下一次镜像前把合成内容盖白 (3DMenu 50ms 刷 Refresh 即此)。
+            // VB6: AutoRedraw 窗体不做背景擦除; 必须 return 1, break 会再被类刷擦一遍。
             c_.emitLine("if (GetPropW(hwnd, L\"VB6_AutoRedrawDC\")) return 1;");
-            c_.emitLine("HANDLE vb6_bg = GetPropW(hwnd, L\"VB6_Picture\");");
-            c_.emitLine("if (vb6_bg && GetObjectType((HGDIOBJ)vb6_bg) == OBJ_BITMAP) {");
-            c_.indent();
-            c_.emitLine("HDC hdc = (HDC)(WPARAM)wParam;");
-            c_.emitLine("RECT rc; GetClientRect(hwnd, &rc);");
-            c_.emitLine("HBRUSH hBr = (HBRUSH)(COLOR_BTNFACE+1); FillRect(hdc, &rc, hBr);");
-            c_.emitLine("HDC memDC = CreateCompatibleDC(hdc);");
-            c_.emitLine("HBITMAP hBmp = (HBITMAP)vb6_bg;");
-            c_.emitLine("BITMAP bm; GetObjectW(hBmp, sizeof(bm), &bm);");
-            c_.emitLine("HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, hBmp);");
-            c_.emitLine("BitBlt(hdc, 0, 0, bm.bmWidth, bm.bmHeight, memDC, 0, 0, SRCCOPY);");
-            c_.emitLine("SelectObject(memDC, oldBmp);");
-            c_.emitLine("DeleteDC(memDC);");
-            c_.emitLine("return 1;");
-            c_.dedent();
-            c_.emitLine("}");
-            c_.emitLine("break;");
+            c_.emitLine("return vb6_FormEraseBackground(hwnd, (void*)(HDC)(WPARAM)wParam);");
             c_.dedent();
             c_.emitLine("}");
         }

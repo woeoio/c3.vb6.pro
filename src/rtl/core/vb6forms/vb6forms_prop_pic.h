@@ -81,6 +81,10 @@ void vb6_StartMouseTracking(void* hwnd);
 // Fix 142: forward child-control WM_COMMAND to the form WndProc
 void vb6_ForwardChildCommands(void* containerHwnd);
 
+/* 刀B #111: 窗体 WM_ERASEBKGND 通用擦背景 (BackColor 铺满 + VB6_Picture 原尺寸
+ * 锚定 0,0; 兼容裸 HBITMAP 与 OleLoadPicture 的 IPicture 两条出口)。返回 1=已擦。 */
+int vb6_FormEraseBackground(void* hwnd, void* hdc);
+
 #ifdef __cplusplus
 }
 #endif
