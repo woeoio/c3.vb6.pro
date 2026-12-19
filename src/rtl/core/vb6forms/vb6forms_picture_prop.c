@@ -77,12 +77,10 @@ int vb6_FormEraseBackground(void* hwnd, void* hdcRaw) {
         if (!pPic || !pPic->lpVtbl || !pPic->lpVtbl->Render) return 1;
         pPic->lpVtbl->get_Width(pPic, &hmW);
         pPic->lpVtbl->get_Height(pPic, &hmH);
-        HDC sdc = GetDC(hw);
-        int dpiX = GetDeviceCaps(sdc, LOGPIXELSX);
-        int dpiY = GetDeviceCaps(sdc, LOGPIXELSY);
-        ReleaseDC(hw, sdc);
-        int pxW = (int)((__int64)hmW * dpiX / 2540);
-        int pxH = (int)((__int64)hmH * dpiY / 2540);
+        /* himetric→px 走权威 vb6_HimetricToPxX/Y (vb6forms.c:232, zhang298 唯一换算点;
+         * 本文件不许再出现本地乘除 — statusbar_panel_hm R2 名单) */
+        int pxW = vb6_HimetricToPxX((int)hmW);
+        int pxH = vb6_HimetricToPxY((int)hmH);
         pPic->lpVtbl->Render(pPic, hdc, 0, 0, pxW, pxH, 0, 0, hmW, hmH, NULL);
     }
     return 1;
