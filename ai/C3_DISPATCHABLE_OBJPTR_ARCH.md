@@ -262,7 +262,20 @@
   3. B3d 方法桩：转调用实现体前折进、返回后写回（同上口径）；B3c propget：CY retval 经 `*(int64_t*)value = vb6_CurrencyScale(prop_get(me))` 交回原生定点。
   4. `cgen_util_raw_vtable.cpp` raw 客户端 propget hidden-out：`returnType==Currency` 读回走 `vb6_CurrencyUnscale`（补上 CY getter 的另一半；此前 visible in/out 的 `vb6_RawArgCur`/postActions 已具备）。
 - **双 runtime 靶（进 CI）**：`tests/b461_vtbl_cur_byref`（`.cls` 接口 + `ObjPtr` → v6t shadow，原生 host `b461host.c` 按 `(int, CY*)` / `(CY, CY*)` 调槽 7/8：`M3_OUT=180000 / M4_OUT=125000 / REF_DELTA=1 / VBV=6`——修前 host 的整数值位形被按 IEEE-754 误读、回写写脏）；`tests/b461_tv_cur_sink`（`D:\Windows Kits\10\...\midl.exe` 造纯 vtable `b461_sink.tlb`：`M3([in] long,[in,out] CY*) / propget Amt(CY) / S4([in] CY,[in,out] CY*)`，`Declare` 交规范薄指针 + `b461shost.c` 真 QI{9B610002-…} + 槽调用：`M3_OUT=180000 / AMT_OUT=72500 / S4_OUT=125000`）。另两形状门 `b461_v6t_cur_shape` / `b461_tv_cur_shape` 锁 `__int64*` / `int64_t*` + Unscale/Scale 桩体、禁 `double*` 回归。
-- **零漂移实证**：bless 读数「改写 0 / 新增 4」——WebView2 族（无 CY 成员）、b451/b458 全对、211 份既有期望逐字节不变；GA run（见台账第61刀行）全绿后，§14.2 的 #2 只剩 **跨接口 ParamArray / Variant-by-ref**（非 CY 边界，另行立项）。
+- **零漂移实证**：bless 读数「改写 0 / 新增 4」——WebView2 族（无 CY 成员）、b451/b458 全对、211 份既有期望逐字节不变；GA run（见台账第61刀行）全绿后，§14.2 的 #2 只剩 **跨接口 ParamArray / Variant-by-ref**（非 CY 边界，另行立项）——**该项已由第62刀a 收口边界桩半边，见 §13.12**。
+
+### 13.12 Variant / ParamArray 的 v6t + typelib-sink 边界（账 #305 第62刀a blade-462a，2026-12-19）
+
+承 §13.11，把组合表/sink 桩族剩下的两类形参收口（同「探针先行」纪律）：
+
+- **真机铁证**：
+  1. VB6Mini 原生 `b462vb` + `dumpbin /disasm`：`VByRef: lea ecx,[x]; push ecx`（VARIANT*，与 C3 现行一致）；**`VByVal: sub esp,10h 构 16B 临时后 push 指针`**（VB6-native 的 ByVal Variant 也是**指针 wire**，非 MIDL 式 16 字节 struct 入栈）；**`PA: push &psa`（LPSAFEARRAY* 双指针）**。
+  2. 自研 ITypeLib dumper 对 midl 造 tlb 钉 MIDL 侧：裸 `[in] VARIANT` = struct 按值；`[in,out]/[retval] VARIANT*` = `PTR→VT_VARIANT`；`SAFEARRAY(VARIANT)*` = `PTR→VT_SAFEARRAY(0x1B)+FOPT`；wqweto `VBWebView2Impl.tlb`（IVbCollection Add/Item）全走 `PTR→VARIANT` 指针链。
+  ⇒ 两域**各配各的 caller 群**：v6t 按 VB6 wire（全指针），typelib-sink 按 MIDL 绑定（struct 按值 + 双指针数组）。
+- **修**：parser 补 `isParamArray`/`isVariantRef`（`TypelibSinkParam` 同步、driver 传递；wqweto 型指针链不得降 struct）；`tvParamCType` 裸 Variant 按 `isByVal` 分档（修此前恒发 `vb6_VARIANT*` 的 MIDL-struct 错位）、PA→`SAFEARRAY**`；B3d PA 解层转调（`vb6_PA_*` 主人接手，callee 销毁=VB6 惯例）；B3c 新增 **Variant propget retval** 档直写槽；v6t trampoline：ByVal Variant `vb6_VARIANT*`+`vb6_VariantEmpty()` 拷入、PA `SAFEARRAY**` 解层、ByRef 直传保持。
+- **靶（全进 CI，runtime+shape）**：`tests/b462_v6t_var_pa`（`b462vhost.c` 按 VB6 wire 调槽 7/8/9：`VRAW=WROTE / SNAP=V2.5|9 / REF_DELTA=1`）；`tests/b461_tv_cur_sink` 扩 VR/VB/PA（`b461shost.c` 按 MIDL wire：`VR_WRITE=1 / SNAP=2.5|102`），b461 原 M3/AMT/S4 三针零回归；形状门 `b462_v6t_varpa_shape` / `b462_tv_varpa_shape` 钉新线形并禁旧错形回潮。
+- **GA**：run 50460692763 红仅常规两格 → bless 892a5c13（**改写 2 / 新增 2 / 存量 0**；b189 等命中只是普通模块函数，不在 v6t 成员上）→ run **50462362286 全绿**。
+- **本刀刻意未动（= 462b 立项）**：`.cls` **直调路径 caller 侧**——recon 实证 `o.VByVal 9` 发裸 int 进 `vb6_VARIANT` 形参（C2440）、`o.PA 4,5` 按散参发 `vt->pa(o,4,5)`（原型 arity 不符）。修向：`ivrefVtableCall`（cgen_iface_vtbl.cpp:1860 一带）接 `vb6_VariantFromValue` 装箱 + 复用 `cgen_expr_call_named_args.inc` 现成 `vb6_PA_Create/PA_Set*` 打包链；raw 客户端补同两档。§14.2 #2 的「边界桩」半边已由 462a 收口，462b 收「caller」半边。
 
 ---
 
@@ -286,7 +299,7 @@
 | #1(c) class-default 拼接 | ✅ 排除 | VB6 反汇编=per-interface 非单张拼接 |
 | #1(a) 非-dual 槽3 | ✅ 对 VB6 人群不可达 | VB6 手接口恒 dual；TLB 非-dual(IErrorInfo) VB6 拒绝早绑定(/make 模态挂) → 造不出该场景 |
 | #1(b) 跨版本 | ⚠ 未实测 | 本机仅 VB6 6.00.9782 一枚；据 vba6 后端设计推定 dual 布局稳定 |
-| #2 ByRef Currency | ✅ 已适配（刀 #461, 2026-12-19） | 探针真机钉槽 ABI=`i64*`（§13.11）；v6t 组合表 + typelib-sink 桩边界 `__int64*`/`int64_t*` + Unscale/Scale 折进折出 + CY propget 回读；双 runtime 靶 `tests/b461_vtbl_cur_byref` / `tests/b461_tv_cur_sink` 全中（180000/125000/72500）；历史：组合表曾发 `double*` 不支持（本行旧状）。模块级 ByRef Currency 已由 b459 修（§13.10）。仍开放：跨接口 **ParamArray / Variant-by-ref**（非 CY 边界） |
+| #2 ByRef Currency | ✅ 已适配（刀 #461, 2026-12-19） | 探针真机钉槽 ABI=`i64*`（§13.11）；v6t 组合表 + typelib-sink 桩边界 `__int64*`/`int64_t*` + Unscale/Scale 折进折出 + CY propget 回读；双 runtime 靶 `tests/b461_vtbl_cur_byref` / `tests/b461_tv_cur_sink` 全中（180000/125000/72500）；历史：组合表曾发 `double*` 不支持（本行旧状）。模块级 ByRef Currency 已由 b459 修（§13.10）。**跨接口 Variant/ParamArray：边界桩半边已修（刀 #462a, §13.12：v6t 全指针 wire + sink MIDL 绑定 + `SAFEARRAY**` + Variant retval）；caller 半边（.cls 直调 byval-variant 装箱 / PA 打包）留 462b 立项** |
 | 括号强制 ByVal（独立线，非 #1）| ✅ 数值标量面（blade-441）| `SubName (x)` 数值标量发副本地址，PAREN 11→1/CALL 21→11；BSTR/Variant/Object/数组/元素 刻意留原路（§13.9）|
 | #3 x64 ABI | ✅ | C3 x64(machine 0x8664) `LABEL1=CTimerA:6016`；shellcode call[rax+0x38]=组合表 index7 |
 | #4 shadow 不回收 | ⚠ 时间已优化/内存仍保留 | **blade-442**：反查换指针→指针哈希，O(N²)→O(1)（本机 80k 冷 5.6s→47ms、再80k 17.9s→47ms）；「不回收」语义未改（无 Release 侧钩子）|
