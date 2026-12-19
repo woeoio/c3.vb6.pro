@@ -762,7 +762,9 @@
                     emitExpr(*named.value);
                     ivArgs.push_back(lastExpr_);
                 }
-                const std::string ivCall = ivrefVtableCall(ivIface, memberName, objExpr, ivArgs);
+                const std::string ivCall =
+                    ivrefVtableCall(ivIface, memberName, objExpr, ivArgs,
+                                    &node.positional, &node.omittedArgs);
                 if (!ivCall.empty()) {
                     lastExpr_ = ivCall;
                     return;
@@ -800,7 +802,8 @@
                 }
                 const std::string p64Call = isLegacyView454
                     ? legacyViewCallExpr(objExpr, memberName, callArgs)
-                    : ivrefVtableCall(ifaceR4454, memberName, objExpr, callArgs);
+                    : ivrefVtableCall(ifaceR4454, memberName, objExpr, callArgs,
+                                      &node.positional, &node.omittedArgs);
                 if (!p64Call.empty()) {
                     lastExpr_ = p64Call;
                     return;

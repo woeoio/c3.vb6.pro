@@ -550,9 +550,18 @@
                                         const std::string& valExpr, ProcKind setKind,
                                         const std::vector<std::string>& prefixArgs = {},
                                         Expr* valueNode = nullptr);
+    // 账 #305 第63刀 (blade-462b): positional/omittedArgs 供 ivref 直调侧对齐槽形做
+    // ByVal-Variant 装箱与 ParamArray 打包; 省略 (默认空) 时装箱走纯文本、PA 落文本分桶。
     std::string ivrefVtableCall(const std::string& ifaceName, const std::string& member,
                                 const std::string& recv,
-                                const std::vector<std::string>& args);
+                                const std::vector<std::string>& args,
+                                const std::vector<ExprPtr>* positional = nullptr,
+                                const std::set<size_t>* omittedArgs = nullptr);
+    // 账 #305 第63刀 (blade-462b): ParamArray 打包的唯一主人 (见 cgen_expr_call.cpp 定义)。
+    std::string packParamArrayTail(const std::vector<std::string>& args,
+                                   const std::vector<ExprPtr>& positional,
+                                   const std::set<size_t>& omittedArgs,
+                                   int normalCount, int paArgCount);
     // B06a 那条视图→视图的 QueryInterface 发射 (存旧 → QI → 覆盖 → 放手旧)，
     // 由按名那一臂与 §B221 的调用表达式那一臂共用。
     // 账 #305 §B218 第一百三十四刀: 多收一个 rhsTransferred = 「右值那枚临时量自带对价」，

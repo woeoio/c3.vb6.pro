@@ -1862,7 +1862,9 @@ void CCodeGen::dropLateObjSlotRelease(const std::string& expr) {
 // 这张面上，返回空串让调用点继续往下落 (契约检查另有诊断)。
 std::string CCodeGen::ivrefVtableCall(const std::string& ifaceName, const std::string& member,
                                       const std::string& recv,
-                                      const std::vector<std::string>& args) {
+                                      const std::vector<std::string>& args,
+                                      const std::vector<ExprPtr>* positional,
+                                      const std::set<size_t>* omittedArgs) {
     const IfaceView* v = ivLookupIface(ifaceName);
     if (!v) return std::string();
     const std::string slot = ivSlotKeyForMember(*v, member);
@@ -1900,12 +1902,44 @@ std::string CCodeGen::ivrefVtableCall(const std::string& ifaceName, const std::s
         return t;
     };
     std::string call = recv + "->vt->" + cIdent(slot) + "(" + recv;
-    for (size_t i = 0; i < args.size(); ++i) {
-        std::string a = args[i];
-        if (ps && i < ps->size() && !(*ps)[i]->isByVal && !(*ps)[i]->isParamArray) {
-            a = addrOfLvalue(a);
+    // 账 #305 第63刀 (blade-462b): `.cls` 直调 caller 侧对齐薄 vtable 槽形。槽原型由
+    //   ivParamDecls→makeParamCType 铸：ByVal Variant=`vb6_VARIANT`(按值)、ParamArray=`SAFEARRAY*`
+    //   (单参吞变长尾)、ByRef=`T*`。此前 caller 一律把 emitExpr 的裸文本塞进去 ⇒
+    //   `o.VByVal 2` 发 `vbyval(o, 2)`(C2440)、`o.PA 7,8,9` 发 `pa(o,7,8,9)`(C2198 arity)。
+    //   修: byval-variant 用 vb6_VariantFromValue 装箱(纯表达式, vb6_VARIANT 输入走恒等档)，
+    //   ParamArray 复用唯一主人 packParamArrayTail 打包成单个 SAFEARRAY*(语句式 temp)。
+    const size_t np = ps ? ps->size() : 0;
+    size_t paIdx = np;
+    if (ps) {
+        for (size_t i = 0; i < np; ++i) {
+            if ((*ps)[i]->isParamArray) { paIdx = i; break; }
         }
-        call += ", " + a;
+    }
+    auto wireOne = [&](size_t i) -> std::string {
+        std::string a = args[i];
+        const bool byref = (i < np) && !(*ps)[i]->isByVal && !(*ps)[i]->isParamArray;
+        const bool vBy   = (i < np) && ivIsByValVariant(*(*ps)[i]);
+        if (vBy)   return "vb6_VariantFromValue(" + a + ")";
+        if (byref) return addrOfLvalue(a);
+        return a;
+    };
+    if (paIdx < np) {
+        // VB 不允许 ParamArray 之后再排形参 ⇒ [0..paIdx-1] 是普通位、[paIdx..end] 全归 PA。
+        const int normalCount = (int)paIdx;
+        for (size_t i = 0; i < paIdx && i < args.size(); ++i) call += ", " + wireOne(i);
+        int paArgCount = (int)args.size() - normalCount;
+        if (paArgCount < 0) paArgCount = 0;
+        static const std::vector<ExprPtr> kNoNodes;
+        static const std::set<size_t> kNoOmit;
+        std::string paVar = packParamArrayTail(args,
+                                               positional ? *positional : kNoNodes,
+                                               omittedArgs ? *omittedArgs : kNoOmit,
+                                               normalCount, paArgCount);
+        call += ", " + paVar;
+    } else {
+        for (size_t i = 0; i < args.size(); ++i) {
+            call += ", " + wireOne(i);
+        }
     }
     // 账 §56.57（C2198 族）: 接口槽的函数指针类型由 ivParamDecls 铸 —— Optional 形参
     // 在后面追加 `int _has_<name>`（cgen_iface_vtbl.cpp:313），thunk 也按同一序转发
@@ -1914,7 +1948,7 @@ std::string CCodeGen::ivrefVtableCall(const std::string& ifaceName, const std::s
     // BeforeFileAdded 三条，均 Optional ByRef Cancel）。这里按同一序补尾标记：
     // 写了实参 = 1（与 opt_pad 的判定同口径），省略 = 0。
     if (ps) {
-        for (size_t i = 0; i < ps->size(); ++i) {
+        for (size_t i = 0; i < np; ++i) {
             auto& p = (*ps)[i];
             if (!p->isOptional || p->isParamArray) continue;
             call += std::string(", ") + ((i < args.size()) ? "1" : "0");

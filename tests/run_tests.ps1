@@ -8581,6 +8581,15 @@ Test-CodegenNote "b462_v6t_varpa_shape" "$Tests\b462_v6t_var_pa\B462V.vbp" @(
     'SAFEARRAY* __pa462_a = (a) ? *a : NULL;') @(
     'vb6_v6t_CSink3_I3_vbyval(void* self, vb6_VARIANT v',
     'vb6_v6t_CSink3_I3_pa(void* self, SAFEARRAY* a')
+# 第63刀 (账 #305, blade-462b): `.cls` 直调 caller 侧对齐薄 vtable 槽形 —— ByVal Variant 走
+#   vb6_VariantFromValue 装箱、ParamArray 走 vb6_PA_Create/Set* 打包成单个 SAFEARRAY*。
+Test-CodegenNote "b462b_caller_varpa_shape" "$Tests\b462b_cls_direct_var_pa\B462C.vbp" @(
+    'o->vt->vbyval(o, vb6_VariantFromValue(2));',
+    'vb6_PA_Create(3);',
+    'vb6_PA_SetLong(_pa_0, 0, 4);',
+    'o->vt->pa(o, _pa_0);') @(
+    'o->vt->vbyval(o, 2);',
+    'o->vt->pa(o, 4, 5, 6);')
 Test-CodegenNoteTypelib "b462_tv_varpa_shape" "$Tests\b461_tv_cur_sink\B461S.vbp" "$Tests\b461_tv_cur_sink\b461_sink.tlb" @(
     'vb6_tvt_cCur2_IFakeCur_vb(vb6_ivref_IFakeCur* self, vb6_VARIANT v)',
     'vb6_tvt_cCur2_IFakeCur_pa(vb6_ivref_IFakeCur* self, int32_t n, SAFEARRAY** args)',
@@ -18911,6 +18920,12 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-B461VtblCurByref "$Tests\b461_vtbl_cur_byref\B461V.vbp"
     Test-B461SinkCur "$Tests\b461_tv_cur_sink\B461S.vbp"
     Test-B462VtblVarPA "$Tests\b462_v6t_var_pa\B462V.vbp"
+    # 账 #305 第63刀 (blade-462b): `.cls` 直调 caller 侧对齐薄 vtable 槽形 (纯 VB 客户, 无外部 host)
+    #   —— 端到端验: VR=WROTE (ByRef 写回) / VB=2 (ByVal Variant 装箱) / 4/2/6 (ParamArray 打包
+    #   a(0)=4, UBound=2, a(2)=6)。两架构都过 (薄 vtable 是 C3 自有 ABI, 与 VB6 原生线无关)。
+    Test-Vbp 'b462b_cls_direct_var_pa' "$Tests\b462b_cls_direct_var_pa\B462C.vbp" @('VR=WROTE', 'SNAP=VB=2/4/2/6')
+    Test-Vbp 'b462b_cls_direct_var_pa_x86' "$Tests\b462b_cls_direct_var_pa\B462C.vbp" @('VR=WROTE', 'SNAP=VB=2/4/2/6') -Arch "x86"
+
     # 真正的外部客户是个**别的进程**：C3 编译的 `tests\cc_dll_client` 不引用 DLL，
     # CreateObject + 按名调用全走注册表 → IDispatch 晚绑定（test_p613_typelib 那一族的做法）。
     Test-ComActivateClient "cc_dll_late_client" "$Tests\cc_dll\CoDll.vbp" "CoDll" `
