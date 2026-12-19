@@ -2318,6 +2318,19 @@ function Test-SbPanelHm {
     }
 }
 
+function Test-FormBgDpi {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] form_bg_dpi ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_form_bg_dpi.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 # §B93（从 origin/ferock/0.10.7 的 5735aff6 捞回）：Join-Path 在 Windows PowerShell 5.1 只有两个位置参数，
 # 第三段写成位置参数会抛 ParameterBindingException，而它常待在 "$(...)" 内插里 —— 报错只剩一行噪声、那一段**静默变空**。
 # 本机实测改前 Get-MsvcToolset：5.1 下 IncludeSegs 6→1、LibSegs 3→0、空段 8（SDK 五段全丢）⇒ cl C1083 找不到 stddef.h，
@@ -8832,7 +8845,15 @@ Test-Vbp 'b815_uc_timer_forward' "$Tests\b815_uc_timer_forward\b815.vbp" $b815Ne
 # A/B: old compiler = SEL0=0 IDX0=-1 then 438 (exit 182); new = all needles.
 $b816Needles = @("B816-SEL0=1","B816-SEL1=0","B816-IDX0=0","B816-COUNT=2","B816-STILL=0","B816-XIDX=0","B816-XCOUNT=2","B816-XVAL=11","B816-XSET=1","B816-DONE")
 Test-Vbp 'b816_crossform_ctrl_members' "$Tests\b816_crossform_ctrl_members\B816.vbp" $b816Needles -Arch "x86"
-
+# b817 (ledger #305, AnimationForm frmTest 125% DPI right/bottom blank):
+# Form.Picture is a raw HBITMAP whose natural size is 96-dpi pixels; a DPI-aware
+# C3 form's client grows with DPI (4500 twips = 375px @120dpi) while old code
+# BitBlt'd the 300x200 bitmap unscaled, exposing BackColor on the right/bottom.
+# Probe reads GetPixel near client bottom-right: old = BackColor blue (STRETCH=0),
+# new = stretched white picture (STRETCH=1). On 96-dpi hosts both shapes fill the
+# client; the static sentinel below locks the source shape everywhere.
+$b817Needles = @("B817-STRETCH=1","B817-DONE")
+Test-Vbp 'b817_form_bg_dpi' "$Tests\b817_form_bg_dpi\B817.vbp" $b817Needles -Arch "x86"
 # b417 (账 #305 第四百十三刀): Declare A 版 ByVal String 作**变长可写缓冲** (String$(n,0) 预填)
 # 的回写必须整幅保留原长 (含尾部 NUL), 与定长串同口径 —— VB6 里 API 就地写字节不改字符串长度,
 # 于是 `Left$(sBuf, InStr(sBuf, Chr$(0)) - 1)` 能定位终止符 (McListBox GetVolumeLabel 这一形)。
@@ -19206,6 +19227,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-RtlProtoArity }
     if (Enter-StaticShard) { Test-RsRecordsetShape }
     if (Enter-StaticShard) { Test-SbPanelHm }
+    if (Enter-StaticShard) { Test-FormBgDpi }
     if (Enter-StaticShard) { Test-Ps51JoinPath }
     if (Enter-StaticShard) { Test-NoRawTab }
     if (Enter-StaticShard) { Test-UcArrayEventSites }

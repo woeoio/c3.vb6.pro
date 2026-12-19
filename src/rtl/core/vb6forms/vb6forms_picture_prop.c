@@ -58,10 +58,25 @@ int vb6_FormEraseBackground(void* hwnd, void* hdcRaw) {
     if (GetObjectType((HGDIOBJ)hPic) == OBJ_BITMAP) {
         BITMAP bm;
         if (GetObjectW((HGDIOBJ)hPic, sizeof(bm), &bm)) {
+            /* 刀B #112 (AnimationForm frmTest 125% DPI 右侧/下方空白): 裸位图的自然尺寸是
+             * 96 DPI 的像素数; VB6 进程 DPI 无感知, OS 把整个窗体(连同背景图)等比放大到
+             * 当前 DPI。C3 是 DPI 感知的: 客户区由设计缇按本机 DPI 折成像素(10635 缇 =
+             * 886px @120DPI), 背景图若还按 96DPI 原像素 707px 贴, 右侧/下方就露空白。
+             * 折法: 96DPI 像素 → 缇(×15) → 本机 DPI 像素(vb6_TwipToX/Y, 唯一换算权威)。 */
+            int dstW = vb6_TwipToX(bm.bmWidth * 15);
+            int dstH = vb6_TwipToY(bm.bmHeight * 15);
+            if (dstW <= 0 || dstH <= 0) { dstW = bm.bmWidth; dstH = bm.bmHeight; }
             HDC mc = CreateCompatibleDC(hdc);
             if (mc) {
                 HBITMAP ob = (HBITMAP)SelectObject(mc, (HBITMAP)hPic);
-                BitBlt(hdc, 0, 0, bm.bmWidth, bm.bmHeight, mc, 0, 0, SRCCOPY);
+                if (dstW == bm.bmWidth && dstH == bm.bmHeight) {
+                    BitBlt(hdc, 0, 0, dstW, dstH, mc, 0, 0, SRCCOPY);
+                } else {
+                    /* 125% 等比放大; HALFTONE 与 OS 拉伸观感一致 */
+                    SetStretchBltMode(hdc, HALFTONE);
+                    SetBrushOrgEx(hdc, 0, 0, NULL);
+                    StretchBlt(hdc, 0, 0, dstW, dstH, mc, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
+                }
                 SelectObject(mc, ob);
                 DeleteDC(mc);
             }
