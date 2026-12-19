@@ -67,6 +67,8 @@ void vb6_SetAlignment(void* hwnd, int align);
 // 0=vbAlignNone, 1=vbAlignTop, 2=vbAlignBottom, 3=vbAlignLeft, 4=vbAlignRight
 int vb6_GetControlAlign(void* hwnd);
 void vb6_SetControlAlign(void* hwnd, int align);
+/* 刀B #111: 窗体尺寸变化时按 VB6_Align 重停靠全部直接子控件 (vb6_InvokeFormResize 调) */
+void vb6_ApplyChildDocks(void* parent);
 
 // P13.6: TabIndex/TabStop
 int vb6_GetTabIndex(void* hwnd);

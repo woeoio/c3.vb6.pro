@@ -191,32 +191,6 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
     // Frame/PictureBox 的子控件由 cgen_form_frame_menu.inc 的 emitChildControls 另起一条精简路径,
     // 从未获取 Picture/Text/List → VBFlexGridDemo 的 Picture1.Picture(MainForm.frx:0000) 一直留白。
     // 放在片段最外层作用域, 后续片段（同一个函数体）都能捕获。
-    // 刀A (#111 设计器属性统一管线): per-control consumed 记账 + 兜底诊断。
-    // c3FindProp 包一层 properties.find，命中即记入 c3UsedProps；per-control
-    // 循环开头清零，循环末尾(cgen_form_ctrl_style_apply.inc)把「设计器声明了
-    // 但整条创建链没消费」的属性逐条报 [C3_DESIGN_PROP_UNHANDLED]，杜绝静默丢弃。
-    // 已知在本文件之外消费的属性放 c3BaselineUsed：TabIndex 走成员函数
-    // emitDesignerTabIndexProp，BackStyle/ScaleMode 等由 cgen_util_ctrl.cpp
-    // 成员函数与 cgen_form.cpp 主函数体读取（刀B 表驱动时统一收敛回一处）。
-    std::set<std::string> c3UsedProps;
-    int c3UnhandledCount = 0;
-    static const std::set<std::string> c3BaselineUsed = {
-        "Index", "TabIndex", "Name", "LinkTopic", "WhatsThisHelpID",
-        // cgen_util_ctrl.cpp 成员函数消费：
-        "Alignment", "BackStyle", "BorderStyle", "BuddyControl", "Enabled",
-        "FontName", "FontSize", "Max", "Min", "MultiLine", "MultiSelect",
-        "Orientation", "ScaleMode", "ScrollBars", "SelLength", "SelStart",
-        "Sorted", "Style", "TabStop", "TickStyle", "Value", "Visible",
-        // cgen_form.cpp 主函数体消费（窗体级/通用）：
-        "AutoRedraw", "Caption", "Text",
-    };
-    auto c3FindProp = [&c3UsedProps](const std::map<std::string, FrmValue>& mp,
-                                     const std::string& k) {
-        auto it = mp.find(k);
-        if (it != mp.end()) c3UsedProps.insert(k);
-        return it;
-    };
-
     auto emitControlFrxProps = [&](const FrmControl& ctrl) -> void {
         if (!frxLoaded) return;
             std::string ctrlHwndVar;
@@ -375,7 +349,9 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
     // 自增放在循环体第一句：这条循环里有多处 `continue`，放末尾会让后面的控件集体少一号。
     int tabIndexFallback = -1;
     for (const auto& ctrl : frmDesc.formControl.children) {
-        c3UsedProps.clear();  // 刀A #111: per-control 记账清零
+        // 刀A #111: c3UsedProps 全程累积不 clear —— wndproc_create（Timer Interval/
+        // Enabled）在 per-control 循环之前消费, clear 会把它抹成误报; 各分支本就只
+        // 消费自己控件的属性, 全局集合不损 per-control 精度。
         tabIndexFallback++;
         // Fix 112: 工程内 UserControl (.ctl) 子控件 — 实例化到宿主子窗口.
         // 此前这类 controlTypeToWin32Class()==nullptr 的非 ActiveX 类型直接 continue,

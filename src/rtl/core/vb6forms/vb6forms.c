@@ -1901,6 +1901,7 @@ int32_t vb6_InvokeFormResize(void* hwnd) {
     if (!hwnd) return 0;
     HWND h = (HWND)hwnd;
     if (g_formResizeIn == (void*)h) return 1;      // 同窗体重入 ⇒ 跳过
+    vb6_ApplyChildDocks(hwnd);   /* 刀B #111: 先按 VB6_Align 重停靠, Form_Resize 看到停靠后几何 */
     HANDLE fn = GetPropW(h, VB6_FORM_RESIZE_PROP);
     if (!fn) return 0;                              // 没 Form_Resize 过程
     void* prev = g_formResizeIn;

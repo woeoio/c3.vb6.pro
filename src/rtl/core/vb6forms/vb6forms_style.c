@@ -79,6 +79,26 @@ void vb6_SetControlAlign(void* hwnd, int align) {
     SetWindowPos((HWND)hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+// 刀B #111: 窗体 WM_SIZE/首 Resize 的通用重停靠 —— 把父窗口**直接**子控件里
+// 存有 VB6_Align(1..4) 的按当前客户区重新停靠。vb6_SetControlAlign 只在创建时
+// 停靠一次, 窗体随后被拉大/最大化时客户区变了而子控件不跟随 (AnimationForm
+// picLeft Align=3 实证: 高度停在创建时刻)。vb6_InvokeFormResize 顶部调用本函数,
+// 保证 Form_Resize 里的测量代码看到的是停靠后的几何。仅直接子控件 (GetParent
+// == parent), 不递归; 多个停靠控件的次序按枚举顺序 (VB6 的 z-order 停靠规则
+// 未实现, 现有工程单停靠控件不受影响)。
+static BOOL CALLBACK vb6_dock_child_cb(HWND h, LPARAM lp) {
+    HWND parent = (HWND)lp;
+    if (GetParent(h) != parent) return TRUE;
+    INT_PTR a = (INT_PTR)GetPropW(h, L"VB6_Align");
+    if (a >= 1 && a <= 4) vb6_SetControlAlign((void*)h, (int)a);
+    return TRUE;
+}
+
+void vb6_ApplyChildDocks(void* parent) {
+    if (!parent) return;
+    EnumChildWindows((HWND)parent, vb6_dock_child_cb, (LPARAM)(HWND)parent);
+}
+
 // ============================================================
 // P13.6: TabIndex/TabStop
 // ============================================================

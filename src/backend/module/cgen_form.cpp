@@ -1,4 +1,4 @@
-#include "backend/cgen.hpp"
+﻿#include "backend/cgen.hpp"
 #include "common/float_literal.hpp"  // 账 #188: 浮点字面量的单一出口
 #include "common/event_param_abi.hpp"
 #include "common/invisible_at_runtime.hpp"   // 账 #305 258: InvisibleAtRuntime 的唯一判据  // 账 #305 第二百五十六刀: 事件形参按不按地址的单一主人
@@ -127,6 +127,33 @@ void CCodeGen::emitFormFramework(const FrmFormDesc& frmDesc, Module& module) {
         };
         regLV(frmDesc.formControl);
     }
+    // 刀A (#111 设计器属性统一管线): per-control consumed 记账 + 兜底诊断。
+    // c3FindProp 包一层 properties.find，命中即记入 c3UsedProps；per-control
+    // 循环开头清零，循环末尾(cgen_form_ctrl_style_apply.inc)把「设计器声明了
+    // 但整条创建链没消费」的属性逐条报 [C3_DESIGN_PROP_UNHANDLED]，杜绝静默丢弃。
+    // 已知在本文件之外消费的属性放 c3BaselineUsed：TabIndex 走成员函数
+    // emitDesignerTabIndexProp，BackStyle/ScaleMode 等由 cgen_util_ctrl.cpp
+    // 成员函数与 cgen_form.cpp 主函数体读取（刀B 表驱动时统一收敛回一处）。
+    std::set<std::string> c3UsedProps;
+    int c3UnhandledCount = 0;
+    static const std::set<std::string> c3BaselineUsed = {
+        "Index", "TabIndex", "Name", "LinkTopic", "WhatsThisHelpID",
+        // cgen_util_ctrl.cpp 成员函数消费：
+        "Alignment", "BackStyle", "BorderStyle", "BuddyControl", "Enabled",
+        "FontName", "FontSize", "Max", "Min", "MultiLine", "MultiSelect",
+        "Orientation", "ScaleMode", "ScrollBars", "SelLength", "SelStart",
+        "Sorted", "Style", "TabStop", "TickStyle", "Value", "Visible",
+        // cgen_form.cpp 主函数体消费（窗体级/通用）：
+        "AutoRedraw", "Caption", "Text",
+    };
+    auto c3FindProp = [&c3UsedProps](const std::map<std::string, FrmValue>& mp,
+                                     const std::string& k) {
+        auto it = mp.find(k);
+        if (it != mp.end()) c3UsedProps.insert(k);
+        return it;
+    };
+
+
 #include "backend/detail/module/cgen_form_prelude.inc"
 #include "backend/detail/module/cgen_form_ctrl_registry.inc"
 #include "backend/detail/module/cgen_form_wndproc_subclass.inc"

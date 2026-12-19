@@ -1,4 +1,4 @@
-// cgen_form_wndproc_create.inc - emitFormFramework 函数体片段：WndProc 前半 —— WM_CREATE / 延迟 Form_Load / WM_COMMAND / WithEvents 派发
+﻿// cgen_form_wndproc_create.inc - emitFormFramework 函数体片段：WndProc 前半 —— WM_CREATE / 延迟 Form_Load / WM_COMMAND / WithEvents 派发
 // 由 src/backend/module/cgen_form.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 598~921 行，逐行未改。
 
@@ -186,10 +186,10 @@
     for (const auto& ctrl : frmDesc.formControl.children) {
         if (ctrl.controlType == FrmControlType::Timer) {
             int interval = 1000;
-            auto pIt = ctrl.properties.find("Interval");
+            auto pIt = c3FindProp(ctrl.properties, "Interval");
             if (pIt != ctrl.properties.end()) interval = (int)pIt->second.intValue;
             int enabled = 1;
-            pIt = ctrl.properties.find("Enabled");
+            pIt = c3FindProp(ctrl.properties, "Enabled");
             if (pIt != ctrl.properties.end()) enabled = (int)pIt->second.intValue;
             std::string timerFn = eventHandlerFn(ctrl.controlName, "_Timer");
             // C29-T: 改之前"设计期 Enabled=0 就整段不发"，于是运行期 `Timer1.Enabled = True`

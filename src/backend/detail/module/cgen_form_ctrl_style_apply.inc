@@ -433,6 +433,19 @@
                                 + std::to_string(frmValueToVbLong(fcIt187->second.intValue)) + ");  /* design ForeColor */");
                 }
             }
+
+            // 刀B #111: Align 停靠（VB6 内建控件中只有 PictureBox 有 Align;
+            // 0=vbAlignNone,1=Top,2=Bottom,3=Left,4=Right）。RTL vb6_SetControlAlign
+            // 存 prop 并按父客户区停靠；StatusBar/Toolbar 等 OCX 的 Align 由各自
+            // 分支的 *_Init 自带口径, 不走这条通用路。
+            {
+                auto alB111 = c3FindProp(ctrl.properties, "Align");
+                if (alB111 != ctrl.properties.end() && alB111->second.intValue >= 0
+                    && ctrl.controlType == FrmControlType::PictureBox) {
+                    c_.emitLine("vb6_SetControlAlign((void*)" + dsHwnd + ", "
+                                + std::to_string((int)alB111->second.intValue) + ");  /* design Align */");
+                }
+            }
         }
 
         // Bug3-Fix: 延迟设置 TextBox/ComboBox 的初始文本（在句柄赋值之后）
