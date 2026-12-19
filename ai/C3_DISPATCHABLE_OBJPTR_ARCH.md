@@ -209,14 +209,49 @@
   | Variant 装 Currency | Currency 6 | Double 5 | ❌ VT_CY 未产出 |
 
 - **判定**：#2 实为「Currency 建模 double」的全局问题（精度、括号 ByVal、ByRef 数组、Variant VT_CY 装箱、Debug.Print 尾分号 多处发散），**远大于**组合表那处 `double*`。真修需设计 §4 选项 ii（Currency 建成 64 位定点跨类型改造）——**本专项明确不做**，此样本作为「若日后立项修 Currency」的现成 A/B 靶保留。
-- **注（后续更新）**：上表「括号强制 ByVal」一行（❌）中的**数值标量面**已由 **blade-441** 修复（见 §13.9：PAREN 11→1、CALL 21→11）；本表其余 ❌（Currency 精度 133.457 vs 133.4567、ByRef 数组、Variant VT_CY）仍属 #2 未修面。`Debug.Print` 空参/尾分号（#3/#4）由 blade-439 修。
+- **注（后续更新 2026-12-17）**：上表「括号强制 ByVal」一行（❌）中的**数值标量面**已由 **blade-441** 修复（见 §13.9：PAREN 11→1、CALL 21→11）。`Debug.Print` 空参/尾分号由 blade-439 修。
+- **注（后续更新 2026-12-19，账 #305 第59/60刀 b459 / b460）**：本表其余 ❌ / ⚠ **全部转绿**。`tests/byref_currency` 从「emit-shape / compile 守门件」转正为运行期夹具（x64 + x86），按真机逐格钉：ByRef / 隐式 / ByVal = `133.4567` / `143.4567`（Debug.Print 站补了 Currency 档，主人 `vb6_CStrCur`：定点 4 位、去尾零、不受 15 位 Double 口径约束）；ScaleArr = `2.24.46.6`（数组元素回写 + 尾分号；唯一的约定差是 Debug.Print 不仿 VB6 数字的前导 / 尾随空格，所以读回不是 ` 2.2  4.4  6.6 `）；Variant 装 Currency = `Currency/6`（`@` 字面量与 Currency 表达式装箱走 VT_CY）。**模块级** Currency 语义（出字 / 装箱 / 字面量 / 定标）由 b459 修，全类型的数值出字口径（Debug.Print 的 Double / Single 档 + 定点↔指数分界 + Print # 并入同一主人）由 b460 修；真机探针、读数与残留见 **§13.10**。**未动的仍只有组合表那一面**（§12 / §14.2 的 #2：接口桩发 `double*` 非 `i64*`，跨接口的 ByRef Currency / ParamArray）。
 
 ### 13.9 括号强制 ByVal 缺陷 + blade-441 修复（独立线，非 §12#1 arity）（2026-12-17）
 - **澄清编号**：本节「括号强制 ByVal」是 §13.8 用户样本暴露的**独立语义缺陷**（`SubName (x)` 应强制 ByVal），**不是** §12/§14.2 里指 arity 槽位映射的那个「#1」。§13.8 曾把它记为 ❌（`括号 VB6=1 / C3=11`、连带 `Call AddTen 11→21`）。
 - **blade-441 修（数值标量窄门）**：Expr 加 `parenthesized`；`parseParenthesizedExpr` 标 `(expr)` 分组；`parser_stmt_assign` 末尾把**语句级带括号裸调用**（`SubName(x)`/`obj.M(x)`，无 `Call`）的位置实参标 parenthesized；`cgen_expr_call_arg_emit.inc` 在 isByRef 且非数组且 parenthesized 且**简单可寻址实参**(Identifier/Member/WithMember)且形参 C 值为**数值标量**(int*/uint*/float/double/bool) 时发 `&(T){x}` 副本地址。A/B(`tests/byref_currency` x86)：**PAREN 11→1、CALL 21→11（对齐 VB6）**，其余不变。
 - **踩坑（关键教训）**：**首版门过宽**（凡 `mapType` 无 `vb6_`/`*` 即吃）把 **BSTR/String + Variant 表达式实参**也纳入 ⇒ `&(BSTR){variantExpr}` 绕过既有 Variant→BSTR 转换 ⇒ **VBFlexGrid x86 `C2440 vb6_VARIANT→BSTR` 编译挂**、连带 gui job 红。**收窄到数值标量 + 简单 lvalue** 后 VBFlexGrid build rc=0。⇒ 教训：改动共享 byref 发射路时，BSTR/Variant/Object/数组/UDT 各有引用语义与拥有权，不可统一按「值副本」处理。
 - **GA**：run `50011389469` **23/23 全绿**（含此前红的 **Tests (gui)**）；emit-manifest `-Bless` 仅 5 输入变形状，其余 ~1428 零漂移；ff-merge dev `d6e0921d`（台账 commit `8fa120d4`），双端同步。
-- **未闭合（另开子刀）**：非数值 byref 形参（String/Variant/Object/数组）的括号 ByVal、数组元素 `Foo(arr(i))` 括号 ByVal（浅拷贝风险）——本刀刻意留原路；`Call AddTen` 的 21 亦属 §13.8 Currency 精度链，未在此刀根修。
+- **未闭合（另开子刀）**：非数值 byref 形参（String/Variant/Object/数组）的括号 ByVal、数组元素 `Foo(arr(i))` 括号 ByVal（浅拷贝风险）——本刀刻意留原路；`Call AddTen` 的 21 亦属 §13.8 Currency 精度链，未在此刀根修（**2026-12-19 更新**：这一条已由 b459 根修，见 §13.10）。
+
+### 13.10 Currency 与数值出字的真机 A/B + b459 / b460 修复（账 #305 第59/60刀，2026-12-19）
+
+本节是 §13.8 那三条 ❌ 的收口记录。做法与 §13 一致：**先在真 VB6 上采读数，再拿同一份源码过旧 / 新编译器 A/B**；读数本身不入库，结论钉进夹具。
+
+**探针（均 `.temp\` 下，gitignore，不入库）**
+- `.temp/cur_real`（371 行）：Currency 的字面量 / 变量 / 表达式 / ByRef / 装箱 / CStr / Str / Print # / Format / 定标。vb6 半用 `VB6.EXE /make` 编出原生 exe，`Print #` 落盘读回；c3 半用 `Debug.Print` 出到 stdout。**注意原生 exe 里未处理的运行时错误会静默退出且 exit code = 0**，所以每行都要包 `On Error Resume Next`——首轮就是死在 `CCur(1E+15)` 的错误 6 上（那是 Currency 的正常值域检查，不是什么怪癖）。
+- `.temp/numprobe`（357 行）：Double / Single 的 `CStr` / 裸数（Print #）/ `Str` 三路口径，逐位扫定点↔指数的边界。
+
+**dev `53b5d114` 实测（先测再修）**：§13.8 表里「括号强制 ByVal」「Call AddTen」「Debug.Print 空参 / 尾分号」已被 blade-441 / blade-439 修掉；**仍在**的是：① Debug.Print 站没有 Currency 档——`c + 10@` / `c * k` / `a(0)` / `CCur(d)` / `-c` 一路落到 `vb6_DebugWriteLong((int32_t))` 被截成 `133` / `271` / `1`，被函数名前缀表接走的按 `%g` 打六位 `123.457`；② Currency 字面量被后端 oracle 答成 Double（`TypeName(12.34@) = "Double"`），且不在编译期圈 4 位（`0.00015@` 打 `0.00025`）；③ `vb6_CurrencyScale` 整数部走 double 乘法，≥ 9.0e11 起定标整数偏几十到几百个单位（`100000000000000@` 打 `-2147483648`），真平局远离零（`1.03125@` 打 `1.0313`）；④ `vb6_DebugWriteDouble` 是 `swprintf "%g"`——6 位有效数字 + 小写 e：`2 / 3` 打 `0.666667`（真机 `0.666666666666667`）、`1E+15` 打 `1e+15`、`100000.5` 打 `100000`、`CSng(2) / 3` 打 `0.666667`（真机 `0.6666667`）。
+
+**b459（第59刀）：Currency 的出字 / 装箱 / 字面量 / 定标**
+- 出字唯一主人 `vb6_CStrCur` → `vb6_CurScaledTextA`（定点、最多 4 位小数、去尾零、**不受 15 位有效数字约束**：`922337203685477.5807`、`100000000000000`、`123456789012.3456`）。Debug.Print 站补 Currency 档（排在 Double 支之前，因为那一支的 `isDoubleExpr` 是文本前缀判定会先接走）；`wrapToBSTR` / CStr 分派 / `Str` / `Print #` / `Write #` / `Format`（无格式串与「通用数值」）/ Variant 转串全部改问这位主人。
+- 字面量档：词法的 `@` 后缀票面在解析点建 `LiteralKind::Currency`，并在**编译期**按十进制串半到偶折成 4 位常量（不是拿 double 去折）；oracle 对它答 Currency ⇒ `TypeName(12.34@)` / `TypeName(c + 10@)` = `Currency`，装箱走 `vb6_VariantCur`（VT_CY）。
+- 定标主人 `vb6_CurrencyScale` 两处修正：整数部改在 int64 里放大（不再 `ip * 10000.0`）；小数部改**半到偶**，并用 `fma(fp, 10000.0, -r)` 识别「假平局」——乘积因 double 舍入恰好落在 k+0.5 而真值并不在平局上（`0.00025` → `0.0002`、`0.00005` → `0`，真机 `0.0003` / `0.0001`）。新增 `vb6_CurrencyUnscale` 作为回换主人（`(double)scaled / 10000.0` 在 ≥ 9.0e11 处丢第 4 位小数）。
+- A/B（`tests/b459_currency_text`，58 行，x64 = x86）：旧编译器 `T1=133 T2=123.457 T3=271 T4=1 T5=123 T6=-123 T7=123.457 T9=1e+14 T10=9.22337e+14 V1–V4=Double/5 V8=Double L1=0.00025 L2=1.00005 L3=1.23465 L4=5e-05 L5=-1.00005 L6=12345.7 S1–S6/S9=123456789012.346 K1–K3=-2147483648 K4=1.23457e+14 K5=1.0313 K6=-1.0313`；新编译器 58 行与真机逐格相同。`tests/byref_currency` 旧 `133.457 / 143.457 / 143.457 / 246 / Double/5` → 新全中。
+- 大探针（321 行版，260 行可比）：旧 113 行不符 → b459 后 61 行 → b460 后 25 行；补进 J 段后的 371 行版同样剩 25 行（全是下面的残留）。
+
+**b460（第60刀）：全类型的数值出字口径**
+- 真机规则（`.temp/numprobe` A 段 78 格 / D 段 41 格钉死）：设 P = 有效位数（Double 15 / Single 7），把值舍到 P 位有效数字并去尾零，记 nsig = 剩下的有效数字位数、decpt = exp10 + 1，则 **定点 ⇔ decpt ≤ P 且 nsig − decpt ≤ P（小数点后需要 ≤ P 位），否则指数（大写 E + 至少两位）**。边界各对一格：Double `0.000123456789012` 定点 / `0.0001234567890123` → `1.234567890123E-04`、`0.000012345678901` 定点 / `0.0000123456789012` → `1.23456789012E-05`、`0.123456789012345` 定点 / `0.0123456789012345` → `1.23456789012345E-02`、`1E-15` 定点 / `1.5E-15` 指数、`999999999999999` 定点 / `999999999999999.9`、`1E+15` 指数；Single `0.0001234!` 定点 / `0.00012345!` → `1.2345E-04`、`0.0000001!` 定点 / `0.00000001!` → `1E-08`、`1234567!` 定点 / `12345678!` → `1.234568E+07`。
+- 改前 C3 里**有两份实现、各错一半**：CStr 一路的 `vb6_NumToBSTRDefault` 按「指数区间 [-15, 14]」判（C30-10 那轮只量了 `1E-5` / `1E-15` 这种只有 1 位有效数字的值），对「数值小 + 有效数字多」判错——`CStr(0.000123456789012345)` 打定点、`CStr(1E-20!)` 打 21 位小数；Print # 一路的 `vb6_file_fmt_number` 是「最短往返」搜索，指数分支用 `%.*g`（`%g` 对指数 -1..-4 自己又选回定点）、定点支不剥尾零、`floor(log10())` 在 10 的幂下方差一位——`Print # 0.0001!` 打 `0.00010`、`Print # 0.0123456789012345` 打定点。
+- 修：主人收成**一个** `vb6_NumToTextA`（窄字符核心），`vb6_NumToBSTRDefault`（CStr / Str / Format 的 BSTR 出口）、`vb6_FileNumText`（Print # / Write #）、`vb6_DebugWriteDouble` / 新增 `vb6_DebugWriteSingle`（Debug.Print 片段，栈上出字不铸 BSTR）都调它。Debug.Print 站在 Currency 档之后、Double 支之前补 **Single 档**（以前 Single 变量 / 表达式被 Double 支的 `isDoubleExpr` 接走）；`vb6_DebugWriteSingle` 实参按 double 传——float → double 是精确拓宽，而 Single 参与的算术在发码侧本来就留在 double 里算，**不在出字处再 `(float)` 截一次**（那是二进制 24 位 + 十进制 7 位两次舍入，相对精度同量级，偶发翻第 7 位）。
+- 顺带修 `Str` 的 64 位整数档：LongLong / ULongLong 落 `vb6_Str(int32_t)` 被截成 32 位（`Str(999999999999999)` 打 `-1530494977`，而同值的 `CStr` 是对的）→ `vb6_StrLongLong` / `vb6_StrULongLong`（与变体位 `vb6_StrV` 的 VT_I8 一格同文）。
+- A/B（`tests/b460_debugprint_number`，151 行 + 收尾，x64 = x86）：旧编译器 **106 行不符**（`D02=0.666667 D04=1e+15 D17=1.23457e+06 H01=0.666667 D24=0.333333 R02=0.000123457 K02=[0.0001234567890123] K05=[0.0000000000000015] K09=[0.00000000000000000001] P13=[ 0.00010 ] L04=[-1530494977]` …）→ 新 **0 行**。`.temp/numprobe` 357 行：旧 99 行不符 → 新 6 行（全是残留 4 的字面量定型）。期望值里 143 行是真机读数；L 组 8 行（`Str` 的 LongLong / ULongLong 档）VB6 没有对应类型，钉的是本仓自己的 64 位整数语义。
+- 爆炸半径：`Debug.Print` 的浮点出字从 `%g` 六位改成 15 / 7 位，理论上会动到全语料每一行浮点 Debug.Print。扫过 `run_tests.ps1` 的针与 211 份期望文件：**没有一条期望依赖六位截断或小写指数**（6 位有效数字的针全是 Currency / Format / `|` 拼接走 CStr 的精确短值），所以既有期望零改动；发码形状变（每一行 Single 的 `vb6_DebugWriteDouble((double)(x))` → `vb6_DebugWriteSingle((double)(x))`）由 emit-manifest bless 登记。
+
+**残留（都不在本两刀内，按需另开）**
+1. **16 位票面的 Currency 字面量过不了 double 载体**：`123456789012345.6789@` 打 `…6719`（真机 `…6789`）、`100000000000000.0001@` 打 `100000000000000`（真机 `.0001`）、`Format(cu, "0.0000")` 对大值丢第 16 位——这是 §4 选项 ii（Currency 建成 64 位定点）才能根治的那一层；15 位以内全对。
+2. **字符串 → Currency 走 double**：`CCur("0.00015")` → `0.0001`（真机 `0.0002`）、`cu = "…"` 发的是 `vb6_Dbl_AssignFromBSTR`、`CCur("lit")` 是 `vb6_CCur(vb6_NumVal(…))`；真机是 `VarCyFromStr` 的十进制半到偶。探针 B31 / I01 / I06–I12 / I45 / I48 / I51。
+3. **§11.165 溢出边界**：`.5807` / `.5808` 两档真机都正常，C3 都 raise 6（B28 / B29 / E03 / I52 / I55）。
+4. **票面溢出 Long 的无后缀整数字面量定型**：`1234567890123456` 真机判 Double（`1.23456789012346E+15`），C3 判 LongLong（`1234567890123456`）；连带 `-2147483648` 在 C3 是 LongLong 而不是 Long。字面量定型是全语料级的事，没动。
+5. **Debug.Print 站每一片都不回收**：字面量片是 `vb6_DebugWriteBSTR(vb6_BSTR_FromStr(L"…"))`、转换片是 `vb6_DebugWriteBSTR(vb6_CStrXxx(…))`，`vb6_DebugWriteBSTR` 不放实参——这一站的既有约定，b459 的 Currency 档只是沿用；要治得整站改成 hoist + free（仓里 `_dbg_com_bstr` 那个样子），会动 K5 快照，另议。
+6. **DI 桩里的 Currency 换算**（PD 第十刀那 14 枚，`llround(v*10000)` / `raw/10000.0`）与 `vb6_CurrencyScale` 的「半到偶 + 整数定标」不是同一口径，只在平局点分叉；桩族是生成文件，要改得从 canonical session 重生成。
+7. **PD 第十刀的动态（非桩）Declare Currency x64 ByVal 缺口**原样挂着，本两刀没碰 Declare 边界。
 
 ---
 
@@ -240,7 +275,7 @@
 | #1(c) class-default 拼接 | ✅ 排除 | VB6 反汇编=per-interface 非单张拼接 |
 | #1(a) 非-dual 槽3 | ✅ 对 VB6 人群不可达 | VB6 手接口恒 dual；TLB 非-dual(IErrorInfo) VB6 拒绝早绑定(/make 模态挂) → 造不出该场景 |
 | #1(b) 跨版本 | ⚠ 未实测 | 本机仅 VB6 6.00.9782 一枚；据 vba6 后端设计推定 dual 布局稳定 |
-| #2 ByRef Currency | ⚠ 不支持 | 组合表发 `double*` 非 `i64*`；裸路径回写也脆(基线)；只支持 ByVal Currency(→i64，已验) |
+| #2 ByRef Currency | ⚠ 组合表面不支持 | 组合表发 `double*` 非 `i64*`；裸路径回写也脆(基线)；只支持 ByVal Currency(→i64，已验)。**2026-12-19 更新**：模块级（非接口）的 ByRef Currency 回写 / 出字 / 装箱 / 定标已由 b459 修并钉成夹具（§13.10）；这一格只剩**接口组合表**那一面 |
 | 括号强制 ByVal（独立线，非 #1）| ✅ 数值标量面（blade-441）| `SubName (x)` 数值标量发副本地址，PAREN 11→1/CALL 21→11；BSTR/Variant/Object/数组/元素 刻意留原路（§13.9）|
 | #3 x64 ABI | ✅ | C3 x64(machine 0x8664) `LABEL1=CTimerA:6016`；shellcode call[rax+0x38]=组合表 index7 |
 | #4 shadow 不回收 | ⚠ 时间已优化/内存仍保留 | **blade-442**：反查换指针→指针哈希，O(N²)→O(1)（本机 80k 冷 5.6s→47ms、再80k 17.9s→47ms）；「不回收」语义未改（无 Release 侧钩子）|
@@ -248,7 +283,7 @@
 
 ### 14.3 已知的实现边界（设计内，未做，按需另议）
 1. **可分派 ObjPtr 仅覆盖 IdentifierExpr 实参**（`ObjPtr(裸接口变量)`）；`ObjPtr(表达式)/属性/元素` 回落原 vb6_ObjPtr（§13.7）。
-2. **ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）。
+2. **ByRef Currency / ParamArray / Variant-by-ref 不适配**（只 ByVal Currency）（#2）。（2026-12-19 更新：模块级 ByRef Currency 已修，b459，§13.10；此条只指**接口组合表**那一面。）
 3. **跨 VB6 版本、非-dual TLB 接口**未经验证（前者环境受限、后者 VB6 不可构造）（#1 b/a）。
 4. **shadow 节点无回收**（内存滞留；O(N²) **时间**已由 blade-442 哈希索引消除，§13.7；「不回收」语义保留，如需再省内存可接 Release 侧回收）（#4）。
 5. 线外小账：`Set o As Object = PtrToObj(...)` 的 LNK2019（与本专项无关）（§13.6）。
