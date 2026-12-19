@@ -10,22 +10,17 @@
         // VB6 语义: As Any ByVal 即按值传整型载荷; Variant 的整型载荷
         // (LongPtr/Long 指针值, 如 pElems 存 IFontDisp** 数组头) 用
         // vb6_VariantToLongPtr 提取再压回 void* 实参.
-        // b818: 补齐 AST 那半判据 —— 与下方 line 100 的 wParam 分支同口径。旧 160w 只用
-        // 文本 isVariantSlot(argVal,nullptr), 认不出「本函数 Variant 形参/局部的解引用」
-        // (如 ListView_RedrawItems 里 ByVal iLast, iLast 无 As → Variant, argVal=(*iLast)),
-        // 于是 As Any + ByVal Variant 实参漏装箱 → 裸传 vb6_VARIANT 给 LPARAM → C2172。
-        {
-            bool argIsVar160w = isVariantSlot(
-                argVal, (i < node.positional.size() && node.positional[i]) ? node.positional[i].get() : nullptr);
-            if (!argIsVar160w && i < node.positional.size() && node.positional[i]) {
-                bool arrTmp160w = false;
-                argIsVar160w = isDefinitelyVariantExpr(*node.positional[i], &arrTmp160w);
-            }
-            if (!isByRef && i < calleeParams.size()
-                && calleeParams[i].type == Vb6Type::Unknown
-                && argHasByValOverride && argIsVar160w) {
-                argVal = "(void*)(intptr_t)vb6_VariantToLongPtr(" + argVal + ")";
-            }
+        // b818: 旧 160w 只用文本 isVariantSlot(argVal,nullptr), 认不出「本函数 Variant 形参/
+        // 局部的解引用」(如 ListView_RedrawItems 里 ByVal iLast, iLast 无 As → Variant,
+        // argVal=(*iLast)) → As Any + ByVal Variant 实参漏装箱 → 裸传 vb6_VARIANT 给 LPARAM
+        // → C2172。修法: 把真实 AST 交给**槽问句** isVariantSlot —— 其 AST 那半 (内部经权威
+        // variantOperandAST→isDefinitelyVariantExpr 链路) 自会认下 Variant 形参; 不在本文件另
+        // 开按类型分派站点 (守 R10c: cgen_expr_call_arg_variant.inc 类型问句总数恒 1)。
+        if (!isByRef && i < calleeParams.size()
+            && calleeParams[i].type == Vb6Type::Unknown
+            && argHasByValOverride
+            && isVariantSlot(argVal, (i < node.positional.size() && node.positional[i]) ? node.positional[i].get() : nullptr)) {
+            argVal = "(void*)(intptr_t)vb6_VariantToLongPtr(" + argVal + ")";
         }
 
         // 处理 callee 声明 "ByVal x As Variant" 而实参是标量/BSTR/SafeArray/class ptr 等情形.
