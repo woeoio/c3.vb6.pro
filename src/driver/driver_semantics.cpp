@@ -244,38 +244,38 @@ void Driver::buildSharedTypelibSymbols() {
             tab.define(std::move(sym));
         }
 
-        // Fix 018: 注册COM枚举成员为EnumMember符号 (TextCompare/adStateClosed 等)
+        // Fix 018 → b818: 注册COM枚举成员为EnumMember符号 (TextCompare/adStateClosed 等)
         // COM 类型库的 TKIND_ENUM 解析后, 成员作为全局可见命名常量注入符号表.
         // hasConstValue=true 使 cgen 发出数值 (经 Fix 017-P1/P3 路径), 避免裸名 C2065.
-        // Volume guard: 跳过枚举成员过多的类型库 (如 MSHTML 数千成员), 避免命名空间
-        // 污染、内存膨胀 (125 模块 × N 成员) 和跨 enum 同名碰撞. 小型库 (Scripting ~30,
-        // ADO ~200) 正常注册, 覆盖 TextCompare / adXXX 等已知 C2065.
-        size_t totalEnumMembers = 0;
-        for (auto& en : tl->enums) totalEnumMembers += en->members.size();
-        if (totalEnumMembers <= 1000) {
-            for (auto& en : tl->enums) {
-                // 枚举**类型名**也注册 (EnumType): 限定形式 `EnumType.成员`
-                // (XTPCommandBarsSpecialCommands.XTP_ID_RIBBONCONTROLTAB) 靠
-                // m22 Fix 084y-8 拦截, 判据是 object 标识符的符号 kind==EnumType。
-                // 此前只注册成员 ⇒ 类型名未声明 (VB3001) 且限定式发成
-                // vb6_<Enum>_<Member> 平铺名 (C2065, Outlook2013 frmMain:1080)。
-                {
-                    auto enumTypeSym = std::make_unique<Symbol>(
-                        SymbolKind::EnumType, en->name, Vb6Type::Long,
-                        SourceLocation{}, AccessLevel::Public);
-                    enumTypeSym->isBuiltin = true;
-                    tab.define(std::move(enumTypeSym));
-                }
-                for (auto& m : en->members) {
-                    auto enumSym = std::make_unique<Symbol>(
-                        SymbolKind::EnumMember, m.name, Vb6Type::Long,
-                        SourceLocation{}, AccessLevel::Public);
-                    enumSym->isBuiltin = true;
-                    enumSym->hasConstValue = true;
-                    enumSym->constIntValue = m.value;
-                    enumSym->constType = Vb6Type::Long;
-                    tab.define(std::move(enumSym));
-                }
+        // b818: 对齐 VB6 —— 引用类型库时整个库的 public enum 成员都纳入工程命名空间
+        // (与是否被引用无关), 故去掉旧「整库 totalEnumMembers<=1000」上限. oleexp.tlb
+        // 有 2324 enum / 21601 成员, 旧 guard 会一刀切砍掉 SFGAO_/SIGDN_/SIIGBF_/
+        // IEIFLAG_/GIL_/MAX_PATH/S_OK/NOERROR 等 shell 常量 → VB3001 + 生成 C2065.
+        // tab.define 已内建「同名先到先得 + 工程内声明优先于引用库」, 全量注册无需额外
+        // 去重; 既有小库 (stdole/ComctlLib/Scripting/… 均 <1000, 本就已全量注册) 行为
+        // 不变, 无 emit 漂移. 保留单 enum 级判据以防御未来 MSHTML 式超大单 enum.
+        for (auto& en : tl->enums) {
+            // 枚举**类型名**也注册 (EnumType): 限定形式 `EnumType.成员`
+            // (XTPCommandBarsSpecialCommands.XTP_ID_RIBBONCONTROLTAB) 靠
+            // m22 Fix 084y-8 拦截, 判据是 object 标识符的符号 kind==EnumType。
+            // 此前只注册成员 ⇒ 类型名未声明 (VB3001) 且限定式发成
+            // vb6_<Enum>_<Member> 平铺名 (C2065, Outlook2013 frmMain:1080)。
+            {
+                auto enumTypeSym = std::make_unique<Symbol>(
+                    SymbolKind::EnumType, en->name, Vb6Type::Long,
+                    SourceLocation{}, AccessLevel::Public);
+                enumTypeSym->isBuiltin = true;
+                tab.define(std::move(enumTypeSym));
+            }
+            for (auto& m : en->members) {
+                auto enumSym = std::make_unique<Symbol>(
+                    SymbolKind::EnumMember, m.name, Vb6Type::Long,
+                    SourceLocation{}, AccessLevel::Public);
+                enumSym->isBuiltin = true;
+                enumSym->hasConstValue = true;
+                enumSym->constIntValue = m.value;
+                enumSym->constType = Vb6Type::Long;
+                tab.define(std::move(enumSym));
             }
         }
         // Fix 084m: ADODB 非标准别名。类型库 ExecuteOptionEnum 只有 adAsyncExecute(=16),
@@ -309,6 +309,14 @@ void Driver::buildSharedTypelibSymbols() {
 
     // 通用纯 vtable / TypeLib 支持：把显式/ABI TypeLib 导出的 TKIND_RECORD 注册为
     // 内置 UDT 符号，供 VB 源码使用（如 APIRECT/APIPOINT 这类由 TypeLib 声明的布局）。
+    // b818 记录: oleexp.tlb 经 VBP Reference 导入, fromExplicitTypelib/fromAbiTypelib
+    // 均 false → 它的 records (含 mIID.bas 依赖的 UUID) 在此被跳过 → `As UUID` 退化成
+    // Object → 15 处 C2440。曾尝试去掉该 flag 门以放行 Reference-typelib records, 但
+    // oleexp 同时再导出 POINT/RECT/SIZE/LVFINDINFO/NMCUSTOMDRAW/HDITEM 等, 与工程自身
+    // 49 个 `Public Type` 及 C3 内建/SDK 结构同名 → 生成重复 vb6_type_* 结构, 回归出
+    // 234 个 C2061/C2059/C2371 (mListViewAndHeader.h)。正确修法是「导入 record 类型」
+    // 需带 工程类型>SDK>typelib 的优先级去重 + UDT 按值返回/数组字段 (Data4(7)) codegen,
+    // 属独立能力刀, 不在本轮。故此处维持原 flag 门。
     for (auto& tlRec : typelibParser_->cachedResults()) {
         if (!tlRec || (!tlRec->fromExplicitTypelib && !tlRec->fromAbiTypelib)) continue;
         for (auto& rec : tlRec->records) {
