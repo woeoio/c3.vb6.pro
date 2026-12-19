@@ -8573,6 +8573,20 @@ Test-CodegenNote "b461_v6t_cur_shape" "$Tests\b461_vtbl_cur_byref\B461V.vbp" @(
     'if (cur) *cur = vb6_CurrencyScale(__bc461_cur);',
     'vb6_v6t_CSink_ICur_m4(void* self, __int64 cin, __int64* cout)') @(
     'vb6_v6t_CSink_ICur_m3(void* self, int32_t a, double* cur')
+# 第62刀 (账 #305, blade-462a): Variant/ParamArray 组合表与 typelib-sink 边界形状门。
+Test-CodegenNote "b462_v6t_varpa_shape" "$Tests\b462_v6t_var_pa\B462V.vbp" @(
+    'vb6_v6t_CSink3_I3_vbyval(void* self, vb6_VARIANT* v)',
+    'vb6_v6t_CSink3_I3_pa(void* self, SAFEARRAY** a)',
+    'vb6_VARIANT __vb462_v = vb6_VariantEmpty(); if (v) __vb462_v = *v;',
+    'SAFEARRAY* __pa462_a = (a) ? *a : NULL;') @(
+    'vb6_v6t_CSink3_I3_vbyval(void* self, vb6_VARIANT v',
+    'vb6_v6t_CSink3_I3_pa(void* self, SAFEARRAY* a')
+Test-CodegenNoteTypelib "b462_tv_varpa_shape" "$Tests\b461_tv_cur_sink\B461S.vbp" "$Tests\b461_tv_cur_sink\b461_sink.tlb" @(
+    'vb6_tvt_cCur2_IFakeCur_vb(vb6_ivref_IFakeCur* self, vb6_VARIANT v)',
+    'vb6_tvt_cCur2_IFakeCur_pa(vb6_ivref_IFakeCur* self, int32_t n, SAFEARRAY** args)',
+    '((args) ? *args : (SAFEARRAY*)0)') @(
+    'vb6_tvt_cCur2_IFakeCur_vb(vb6_ivref_IFakeCur* self, vb6_VARIANT* v',
+    'vb6_tvt_cCur2_IFakeCur_pa(vb6_ivref_IFakeCur* self, int32_t n, vb6_SafeArray1D*')
 Test-CodegenNoteTypelib "b461_tv_cur_shape" "$Tests\b461_tv_cur_sink\B461S.vbp" "$Tests\b461_tv_cur_sink\b461_sink.tlb" @(
     'vb6_tvt_cCur2_IFakeCur_m3(vb6_ivref_IFakeCur* self, int32_t a, int64_t* cur)',
     'vb6_tvt_cCur2_IFakeCur_s4(vb6_ivref_IFakeCur* self, int64_t cin, int64_t* cout)',
@@ -18896,6 +18910,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-B451TypelibSinkServer "$Tests\b451_tv_sink\B451Tv.vbp"
     Test-B461VtblCurByref "$Tests\b461_vtbl_cur_byref\B461V.vbp"
     Test-B461SinkCur "$Tests\b461_tv_cur_sink\B461S.vbp"
+    Test-B462VtblVarPA "$Tests\b462_v6t_var_pa\B462V.vbp"
     # 真正的外部客户是个**别的进程**：C3 编译的 `tests\cc_dll_client` 不引用 DLL，
     # CreateObject + 按名调用全走注册表 → IDispatch 晚绑定（test_p613_typelib 那一族的做法）。
     Test-ComActivateClient "cc_dll_late_client" "$Tests\cc_dll\CoDll.vbp" "CoDll" `

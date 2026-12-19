@@ -13,5 +13,8 @@ library FakeCur {
         HRESULT M3([in] long a, [in, out] CY* cur);
         [propget] HRESULT Amt([out, retval] CY* value);
         HRESULT S4([in] CY cin, [in, out] CY* cout);
+        HRESULT VR([in, out] VARIANT* v);
+        HRESULT VB([in] VARIANT v);
+        HRESULT PA([in] long n, [in, optional] SAFEARRAY(VARIANT)* args);
     };
 };

@@ -94,6 +94,22 @@ bool ivIsByRefCurrency(const ParameterDecl& p) {
     return false;
 }
 
+// 账 #305 第62刀 (blade-462): v6t 槽的 ByVal Variant 档。VB6Mini 真机反汇编 (ai/probes/
+// currency_byref_abi §b462 + tests/tools/b462 系列) 钉死: `Sub M(ByVal v As Variant)` 的
+// 组合表调用点 = `sub esp,10h; 构 16B VARIANT 临时; push &temp; call [vt+slot]` —— ByVal
+// Variant 在 VB6-native vtable 上同样是 **指针入槽** (指临时), 不是 MIDL 式结构体 16 字节入栈。
+// trampoline 收 vb6_VARIANT* 拷进本地 struct 转调 iimpl (其形参按 C3 惯例是 byval struct);
+// byval=无写回。ByRef Variant 本就是 VARIANT* 直传 (已对齐, 零改动, 由测试钉住)。
+bool ivIsByValVariant(const ParameterDecl& p) {
+    if (!p.isByVal || p.isParamArray || !p.asType) return false;
+    if (p.asType->kind == ASTNodeKind::SimpleTypeRef) {
+        std::string n = ivLastSegment(static_cast<const SimpleTypeRef&>(*p.asType).name);
+        for (char& ch : n) ch = static_cast<char>(::tolower(static_cast<unsigned char>(ch)));
+        return n == "variant";
+    }
+    return false;
+}
+
 // B06a: 接口 IID —— 16 字节，按真实 GUID 内存序摆（Data1/2/3 小端、Data4 原序），
 // 这样 P6 把它交给真 COM 时不必再翻字节。取值优先级：源码里的 [InterfaceId("...")]
 // （IfaceView.guid，B01 起只写不读，本批开始有消费者）→ 否则按 4 词 FNV-1a 从接口
@@ -420,8 +436,21 @@ void CCodeGen::emitVtbl6Shadow(Module& module, const IfaceView& v,
             for (auto& p : *ps) {
                 const bool cur  = ivIsByValCurrency(*p);
                 const bool curB = !cur && ivIsByRefCurrency(*p);   // blade-461
+                const bool pa   = p->isParamArray;                 // blade-462
+                const bool vBy  = !pa && ivIsByValVariant(*p);     // blade-462
                 const std::string cn = cIdent(p->name);
-                if (curB) {
+                if (pa) {
+                    // 第62刀: ParamArray 槽 = LPSAFEARRAY* (VB6 真机 push &psa); 解层转调。
+                    //   所有权: 实现体出桩 vb6_PA_Destroy (VB6 惯例 callee 消)。
+                    tparams += ", SAFEARRAY** " + cn;
+                    targs    += ", __pa462_" + cn;
+                    pre461.push_back("SAFEARRAY* __pa462_" + cn + " = (" + cn + ") ? *" + cn + " : NULL;");
+                } else if (vBy) {
+                    // 第62刀: ByVal Variant 槽 = &临时VARIANT (VB6 真机); 拷进本地 struct 转调, 无写回。
+                    tparams += ", vb6_VARIANT* " + cn;
+                    targs    += ", __vb462_" + cn;
+                    pre461.push_back("vb6_VARIANT __vb462_" + cn + " = vb6_VariantEmpty(); if (" + cn + ") __vb462_" + cn + " = *" + cn + ";");
+                } else if (curB) {
                     tparams += ", __int64* " + cn;
                     targs    += ", &__bc461_" + cn;
                     pre461.push_back("double __bc461_" + cn + " = (" + cn + ") ? vb6_CurrencyUnscale(*" + cn + ") : 0.0;");
@@ -577,7 +606,13 @@ std::string CCodeGen::tvParamCType(const TypelibSinkParam& p) const {
     //   此前发 double* 使外部 raw caller 的 i64 位形被按 IEEE-754 解码 —— 本条根修。
     //   非 Currency 形参逐字节不变 (WebView2 族无 CY 成员, 组合表外零改动)。
     if (p.type == Vb6Type::Currency) return p.isByVal ? "int64_t" : "int64_t*";
-    if (p.type == Vb6Type::Variant) return "vb6_VARIANT*";
+    // 账 #305 第62刀 (blade-462): ParamArray/SAFEARRAY* 形参 —— 原生 wire 与 MIDL 绑定同为
+    //   LPSAFEARRAY* (双指针); 桩体解层交实现体的 SAFEARRAY* (vb6_PA_* 主人)。
+    if (p.isParamArray) return "SAFEARRAY**";
+    // 账 #305 第62刀: plain [in] VARIANT (tlb 裸 VT_VARIANT) = MIDL 结构体按值, 指针档只给
+    //   byref 链 (其 type 走 Object→void*, PTR→VARIANT 形同指针)。此前无条件发指针,
+    //   MIDL-C++ caller 按 16 字节 struct 入栈即错位。
+    if (p.type == Vb6Type::Variant) return p.isByVal ? "vb6_VARIANT" : "vb6_VARIANT*";
     if (p.type == Vb6Type::Object || p.type == Vb6Type::UserDefinedType || !p.typeName.empty())
         return "void*";
     std::string base = mapType(p.type);
@@ -799,6 +834,10 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                             // blade-461: CY retval —— impl 返 C3 double, 槽侧交回原生定点 i64。
                             c_.emitLine("if (" + on + ") *(int64_t*)" + on +
                                         " = vb6_CurrencyScale(" + propImpl + "(me));");
+                        else if (outP->type == Vb6Type::Variant || outP->isVariantRef)
+                            // blade-462 (账 #305 第62刀): Variant retval —— 体返 vb6_VARIANT
+                            //   (与 Windows VARIANT 同布局), 直写槽。
+                            c_.emitLine("if (" + on + ") *(vb6_VARIANT*)" + on + " = " + propImpl + "(me);");
                         else
                             c_.emitLine("if (" + on + ") *(int32_t*)" + on + " = " + propImpl + "(me);");
                         c_.emitLine("return 0L;  /* S_OK (blade-456) */");
@@ -831,6 +870,12 @@ void CCodeGen::emitTypelibSinkImplTables(Module& module) {
                 std::vector<std::string> pre461t, post461t;   // blade-461: CY 边界换算 (只在有 CY 形参时出现)
                 for (const TypelibSinkParam& p : m.params) {
                     const std::string a = cIdent(p.name.empty() ? std::string("a") : p.name);
+                    // blade-462 (账 #305 第62刀): ParamArray/SAFEARRAY* —— 槽收双指针, 解层交体 (SAFEARRAY*)。
+                    //   所有权: VB6 惯例体侧 vb6_PA_Destroy 释放 (与 461 CY 写回同域, caller 构造 callee 消)。
+                    if (p.isParamArray) {
+                        callArgs += ", ((" + a + ") ? *" + a + " : (SAFEARRAY*)0)";
+                        continue;
+                    }
                     // blade-461: 槽侧已是 raw ABI (int64_t / int64_t*, 见 tvParamCType); VB 实现形参
                     //   仍是 C3 的 double/double* —— 在桩里折进折出, ByRef 出桩写回。
                     if (p.type == Vb6Type::Currency && !p.isRetval) {

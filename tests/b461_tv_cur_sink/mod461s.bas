@@ -12,5 +12,6 @@ Sub Main()
     Set cc = New cCur2
     cc.SetAmt 7.25@
     HitCur cc
+    Debug.Print "SNAP=" & cc.Snapshot
     Debug.Print "SUNK=OK"
 End Sub

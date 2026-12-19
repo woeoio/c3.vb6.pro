@@ -494,6 +494,13 @@ ComParamInfo TypeLibParser::mapElemDesc(void* pElemDesc, const std::string& name
     param.isOptional = (flags & PARAMFLAG_FOPT) != 0;
     param.hasDefault = (flags & 0x10) != 0;  // PARAMFLAG_FDEFAULT = 0x10 (not in all SDK versions)
 
+    // 账 #305 第62刀 (blade-462): ParamArray/SAFEARRAY 指针链识别 (见 hpp 注释)。
+    if (pED->tdesc.vt == VT_PTR && pED->tdesc.lptdesc) {
+        VARTYPE ivt = pED->tdesc.lptdesc->vt;
+        if (ivt == VT_SAFEARRAY || (ivt & VT_ARRAY) != 0) param.isParamArray = true;
+        if (ivt == VT_VARIANT) param.isVariantRef = true;
+    }
+
     return param;
 }
 

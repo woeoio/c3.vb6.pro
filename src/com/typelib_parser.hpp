@@ -45,6 +45,13 @@ struct ComParamInfo {
     ComParamDir direction = ComParamDir::In;  // 参数方向
     bool isOptional = false;   // Optional参数
     bool hasDefault = false;   // 有默认值
+    // 账 #305 第62刀 (blade-462): TYPEDESC = VT_PTR → (VT_SAFEARRAY | VT_ARRAY 元素)。
+    // VB6 ParamArray 的 wire 是 &psa (LPSAFEARRAY*), MIDL 对 SAFEARRAY(VARIANT)* 的 C 绑定同为
+    // SAFEARRAY** —— 此标志让 sink 桩/客户端按双指针摆槽, 进体解层交 SAFEARRAY* (vb6_PA_* 主人)。
+    bool isParamArray = false;
+    // 账 #305 第62刀 (blade-462): VT_PTR→VT_VARIANT 精确链 ([in,out] VARIANT* / [retval] VARIANT*)——
+    //   wire=指针; 与裸 VT_VARIANT (MIDL struct 按值) 分档, 不得互串 (wqweto 型 tlb 全是指针链)。
+    bool isVariantRef = false;
     // 账 #305 第446刀 (具名类型地基): 具名用户类型原名 (接口/UDT/enum 的 TKIND 名), 内置=空。
     std::string typeName;
     // 通用纯 vtable 客户端调用：TypeLib TYPEDESC 还原出的真实 C ABI 类型

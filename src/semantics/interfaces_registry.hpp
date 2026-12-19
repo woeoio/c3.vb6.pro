@@ -108,6 +108,8 @@ struct TypelibSinkParam {
     bool isByVal = true;
     bool isOptional = false;
     bool isRetval = false;   // [out, retval] 槽位 → raw COM ABI 按指针 (void* out)
+    bool isParamArray = false;
+    bool isVariantRef = false; // 账 #305 第62刀: PTR→VT_VARIANT 链 (wire=指针) // 账 #305 第62刀: VT_PTR→SAFEARRAY 链 —— 槽摆双指针
 };
 struct TypelibSinkMember {
     std::string key;         // 槽键 (小写; 属性含 get_/put_/putref_)

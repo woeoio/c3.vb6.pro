@@ -655,6 +655,8 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
                                   || p.direction == ComParamDir::RetVal);
                     sp.isOptional = p.isOptional;
                     sp.isRetval = (p.direction == ComParamDir::RetVal);  // B3c: [out,retval] → void* 出参
+                    sp.isParamArray = p.isParamArray;
+                    sp.isVariantRef = p.isVariantRef;  // 账 #305 第62刀 (blade-462)
                     sm.params.push_back(std::move(sp));
                 }
                 sk.members.push_back(std::move(sm));

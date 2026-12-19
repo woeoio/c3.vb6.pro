@@ -362,7 +362,7 @@ function Test-B461SinkCur {
     $prevLoc = (Get-Location).Path; Set-Location $OutDir
     $savedInc = $env:INCLUDE; $savedLib = $env:LIB
     $env:INCLUDE = $msvc.Include; $env:LIB = $msvc.LibX86
-    & $cl /nologo /W3 /O1 /utf-8 $hostSrc /Fe:$hostDll /link /DEF:$hostDef *> $null
+    & $cl /nologo /W3 /O1 /utf-8 $hostSrc /Fe:$hostDll /link /DEF:$hostDef oleaut32.lib ole32.lib *> $null
     $env:INCLUDE = $savedInc; $env:LIB = $savedLib
     Set-Location $prevLoc
     if (-not (Test-Path $hostDll)) {
@@ -387,7 +387,9 @@ function Test-B461SinkCur {
     $flat = $text -replace '\s+', ' '
 
     $needles = @("THIN=OK", "QI_HR=0x00000000", "same=yes", "REF_DELTA=1",
-                 "M3_OUT=180000", "AMT_OUT=72500", "S4_OUT=125000", "SUNK=OK")
+                 "M3_OUT=180000", "AMT_OUT=72500", "S4_OUT=125000",
+                 "VR_WRITE=1", "VB_HR=0x00000000", "PA_HR=0x00000000",
+                 "SNAP=2.5|102", "SUNK=OK")
     $detail = @()
     foreach ($n in $needles) { if (-not $flat.Contains($n)) { $detail += "missing: $n" } }
     if ($detail.Count -eq 0) {
@@ -396,6 +398,59 @@ function Test-B461SinkCur {
     } else {
         $script:fail++; Write-Host "FAIL" -ForegroundColor Red
         if ($Verbose) { foreach ($d in $detail) { Write-Host "        $d" -ForegroundColor DarkGray } }
+        else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
+    }
+}
+
+# 账 #305 第62刀 (blade-462a): v6t 组合表 ByVal Variant=&temp / ParamArray=&psa 的 VB6-native 边界。
+function Test-B462VtblVarPA {
+    param(
+        [string]$Vbp = "$Tests\b462_v6t_var_pa\B462V.vbp",
+        [string]$Name = "b462_v6t_var_pa",
+        [string]$Arch = "x86")
+    if (-not (Enter-VbpShard)) { return }
+    $script:total++
+    Write-Host -NoNewline "  [V6TVP] $Name ... "
+
+    $hostSrc = Join-Path $Tests "tools\b462vhost.c"
+    $hostDef = Join-Path $Tests "tools\b462vhost.def"
+    $hostDll = Join-Path $OutDir "b462vhost.dll"
+
+    $cl = Join-Path $msvc.BinX86 "cl.exe"
+    $prevLoc = (Get-Location).Path; Set-Location $OutDir
+    $savedInc = $env:INCLUDE; $savedLib = $env:LIB
+    $env:INCLUDE = $msvc.Include; $env:LIB = $msvc.LibX86
+    & $cl /nologo /W3 /O1 /utf-8 $hostSrc /Fe:$hostDll /link /DEF:$hostDef oleaut32.lib ole32.lib *> $null
+    $env:INCLUDE = $savedInc; $env:LIB = $savedLib
+    Set-Location $prevLoc
+    if (-not (Test-Path $hostDll)) {
+        $script:fail++; Write-Host "FAIL (no host dll)" -ForegroundColor Red; return
+    }
+
+    $bld = & $C3 $Vbp --arch $Arch --output-dir $OutDir 2>&1
+    $exe = Join-Path $OutDir "B462V.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {
+        $script:fail++; Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { ($bld | Out-String) | Write-Host }
+        return
+    }
+    $oF = Join-Path $OutDir "b462v.out"; $eF = Join-Path $OutDir "b462v.err"
+    Remove-Item $oF, $eF -EA SilentlyContinue
+    $p = Start-Process -FilePath $exe -WorkingDirectory $OutDir -PassThru `
+            -RedirectStandardOutput $oF -RedirectStandardError $eF
+    $p.WaitForExit(30000) | Out-Null
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
+    $text = (((Get-Content $oF -EA SilentlyContinue) + (Get-Content $eF -EA SilentlyContinue)) -join "`n")
+    $flat = $text -replace '\s+', ' '
+    $needles = @("PTR=OK", "REF_DELTA=1", "VRAW=WROTE", "SNAP=V2.5|9")
+    $detail = @()
+    foreach ($n in $needles) { if (-not $flat.Contains($n)) { $detail += "missing: $n" } }
+    if ($detail.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS (v6t: VARIANT* byval-wire + SAFEARRAY** ParamArray unwrap)" -ForegroundColor Green
+    } else {
+        $script:fail++; Write-Host "FAIL" -ForegroundColor Red
+        if ($Verbose) { foreach ($d2 in $detail) { Write-Host "        $d2" -ForegroundColor DarkGray } }
         else { Write-Host ("        " + ($detail -join '; ')) -ForegroundColor DarkGray }
     }
 }
