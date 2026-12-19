@@ -296,8 +296,21 @@
 - **零漂移实证**：b458 emit stash 前后逐字节相同（5676B，跨 462b+463）；标量/字面/非-Variant 串仍裸发；bless「改写 0 / 新增 2 / 退场 0」。
 - **门**：R15c `narrowCheckAssign` 站点计数登记 3→4（赋值两腿 + With + module-var-leg，`check_implicit_cstr_station.ps1`）。
 - **靶（全进 CI，runtime+shape）**：`tests/b463_xmod_var_assign`（类方法 `Fill(ByVal v As Variant)` 写 `mm.gD/gS/gL`：`D=7 S=7 L=14`，含 Double←Variant / String←Variant / Long←`v*2` 变元式），x86+x64 全过；形状门 `b463_xmod_var_assign_shape`（present 三族折算出口，absent 旧裸发 `gD = v;` / `gL = (vb6_VarMulV(...));`）。
-- **构建坑（复用）**：改 `.inc` 片段后 ninja 常不重编父 `.cpp`（依赖漏记，与 PCH 同类）→ 必须 touch 父 `.cpp`（本次 cgen_assign.cpp），否则用陈旧 obj、改动看似无效（本刀首两轮 emit 未变即栽在此）。
+- **构建坑（复用）**：改 `.inc` 片段后 ninja 常不重编父 `.cpp`（依赖漏记，与 PCH 同类）→ 必须 touch 父 `.cpp`（本次 cgen_assign.cpp），否则用陈旧 obj、改动看似无效（本刀首两轮 emit 未变即栽在此）。**根因 + 兜底工具见 §13.15**（本机 MSVC 仅中文 2052、无英文 1033 MUI → ninja `deps=msvc` 解析不了中文 `注意: 包含文件:` → 全部 `.cpp.obj` `#deps=0` → 头/`.inc`/PCH 类头改动一律不触发依赖 TU 重编）。诊断/强修脚本：`pwsh scripts/check_stale_build.ps1 [-Fix [-Build]]`。
 - **GA**：50476185043(fix) 红 3 格（含 compile#2 R15c）→ 登记门 68e57e6c 红常规两格 → bless 737a89f7 → **GA run 50478695926 = 全绿**。github+gitcode 同步。**至此 §14.3 #2 残留（跨接口 Variant/ParamArray + 模块全局 Variant→标量折算）全清**。
+
+### 13.15 本地增量构建「改了没生效」的根因与兜底工具（账 #305 第64刀 附带，2026-12-19）
+
+本会话多次遇到：改了共享头 / `.inc` 片段 / PCH 里的类头（`cgen.hpp`→`cgen_helpers.inc`），`build.bat` 却用**陈旧 obj**——报「no matching member / 不是 CCodeGen 成员 / 找不到标识符」级联，且编译器把声明指到**编辑前**的行号。touch 头文件也无效。
+
+- **根因（实测坐实）**：`ninja -t deps <obj>` 显示所有 `cgen_*.cpp.obj` 的 `#deps=0`。CMake+Ninja 对 MSVC 用 `deps = msvc`（见 `.build/CMakeFiles/rules.ninja`）记录头依赖，靠解析 cl 的 `/showIncludes` 横幅；ninja（本机 1.10.2，且非英文支持至今未落地）**只认英文** `Note: including file:`。本机 MSVC 只有 **2052(中文)** 语言资源、无 **1033(英文)** MUI（`cl` 同级目录只有 `2052/`），输出「注意: 包含文件:」匹配不到 → 依赖恒 0。`VSLANG=1033` 无效（无英文包，落回 2052）。**复现**：只 touch 一个 `.inc` → 裸 `ninja vb6c3-cgen` 直接 `ninja: no work to do`。
+- **影响面**：仅本机（中文 MSVC）的**增量**构建；CI（英文 MSVC + clean checkout）与全量构建不受影响。
+- **兜底工具（opt-in，不改 build.bat/CI）**：`scripts/check_stale_build.ps1`
+  - `pwsh -File scripts\check_stale_build.ps1` → 诊断（采样 `.cpp.obj` 的 `#deps`；任一为 0 或普遍 <20 → 判失效，exit 1；全 >=20 → 可信，exit 0 no-op，健康机器自动跳过）。
+  - `... -Fix` → 只 touch mtime（全部 `src/**/*.cpp` + 各 target 的 `cmake_pch.hxx`），不删任何文件；下次 ninja 必重编 PCH 与全部 C++ obj。**实证**：`-Fix` 后 `ninja` 从「no work」变「[129/129] Linking C3.exe」。
+  - `... -Fix -Build` → 再顺带跑一次 `build.bat`。
+- **彻底修（需本人操作）**：给 VS2019 装英文语言包（出现 `1033/` MUI）后，在构建环境 `set VSLANG=1033` → cl 出英文横幅 → ninja 正常记录头依赖 → 增量自愈，无需兜底。
+- **临时手操（无脚本时）**：改过头/片段后，touch 受影响的父 `.cpp`（`.inc` 是某 `.cpp` 体内 `#include` 的片段）或直接删该 obj 再 build。
 
 ---
 

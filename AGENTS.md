@@ -79,3 +79,12 @@
 2. 若 VB 层看不到关键，`--emit-c --keep-for-debug` 或 `--dump-symbols` 看发码；
 3. 若怀疑晚绑定 / PropBag / UC 装载，加对应 `C3_*_TRACE=1` 再跑一次；
 4. 崩了就叠 `C3_CRASH_TRACE=1` 拿栈。
+
+## 本地增量构建「改了没生效」（中文 MSVC + ninja deps 失效）
+
+本机 MSVC 只有中文(2052)语言包、无英文(1033) MUI → ninja `deps=msvc` 解析不了中文 `注意: 包含文件:` → **所有 `.cpp.obj` 头依赖记成 0** → 改共享头 / `.inc` 片段 / PCH 类头（`cgen.hpp`→`cgen_helpers.inc`）都不触发依赖 TU 重编，用陈旧 obj（症状：报「no matching member / 不是成员 / 找不到标识符」，且编译器把声明指到编辑前行号；`ninja` 直接 `no work to do`）。**仅本机增量受影响**，CI（英文 MSVC+clean）与全量构建无碍。
+
+- 诊断 / 兜底（opt-in，不改 build.bat/CI）：`pwsh scripts/check_stale_build.ps1`（判 `#deps` 0/低 → 失效，exit 1；可信 → no-op）。
+- 改过头/片段后，强制下次构建一定吃到：`pwsh scripts/check_stale_build.ps1 -Fix`（只 touch 全部 `.cpp` + 各 `cmake_pch.hxx` 的 mtime，不删文件），再跑 `build.bat`；或一步到位 `-Fix -Build`。
+- 临时手操：touch 受影响的父 `.cpp`（`.inc` 由某 `.cpp` 体内 `#include`）或直接删该 obj 再 build。
+- 彻底修（需本人）：给 VS 装英文语言包后构建环境 `set VSLANG=1033`，增量自愈。详见 `ai/C3_DISPATCHABLE_OBJPTR_ARCH.md` §13.15。
