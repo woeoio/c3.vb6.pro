@@ -1,4 +1,4 @@
-// cgen_form_create_controls.inc - emitFormFramework 函数体片段：CreateControls —— 控件树 CreateWindow
+﻿// cgen_form_create_controls.inc - emitFormFramework 函数体片段：CreateControls —— 控件树 CreateWindow
 // 由 src/backend/module/cgen_form.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 1272~1475 行，逐行未改。
 
@@ -191,6 +191,32 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
     // Frame/PictureBox 的子控件由 cgen_form_frame_menu.inc 的 emitChildControls 另起一条精简路径,
     // 从未获取 Picture/Text/List → VBFlexGridDemo 的 Picture1.Picture(MainForm.frx:0000) 一直留白。
     // 放在片段最外层作用域, 后续片段（同一个函数体）都能捕获。
+    // 刀A (#111 设计器属性统一管线): per-control consumed 记账 + 兜底诊断。
+    // c3FindProp 包一层 properties.find，命中即记入 c3UsedProps；per-control
+    // 循环开头清零，循环末尾(cgen_form_ctrl_style_apply.inc)把「设计器声明了
+    // 但整条创建链没消费」的属性逐条报 [C3_DESIGN_PROP_UNHANDLED]，杜绝静默丢弃。
+    // 已知在本文件之外消费的属性放 c3BaselineUsed：TabIndex 走成员函数
+    // emitDesignerTabIndexProp，BackStyle/ScaleMode 等由 cgen_util_ctrl.cpp
+    // 成员函数与 cgen_form.cpp 主函数体读取（刀B 表驱动时统一收敛回一处）。
+    std::set<std::string> c3UsedProps;
+    int c3UnhandledCount = 0;
+    static const std::set<std::string> c3BaselineUsed = {
+        "Index", "TabIndex", "Name", "LinkTopic", "WhatsThisHelpID",
+        // cgen_util_ctrl.cpp 成员函数消费：
+        "Alignment", "BackStyle", "BorderStyle", "BuddyControl", "Enabled",
+        "FontName", "FontSize", "Max", "Min", "MultiLine", "MultiSelect",
+        "Orientation", "ScaleMode", "ScrollBars", "SelLength", "SelStart",
+        "Sorted", "Style", "TabStop", "TickStyle", "Value", "Visible",
+        // cgen_form.cpp 主函数体消费（窗体级/通用）：
+        "AutoRedraw", "Caption", "Text",
+    };
+    auto c3FindProp = [&c3UsedProps](const std::map<std::string, FrmValue>& mp,
+                                     const std::string& k) {
+        auto it = mp.find(k);
+        if (it != mp.end()) c3UsedProps.insert(k);
+        return it;
+    };
+
     auto emitControlFrxProps = [&](const FrmControl& ctrl) -> void {
         if (!frxLoaded) return;
             std::string ctrlHwndVar;
@@ -211,7 +237,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                 ctrl.controlType == FrmControlType::CheckBox ||
                 ctrl.controlType == FrmControlType::PictureBox ||
                 ctrl.controlType == FrmControlType::Image) {
-                auto picIt = ctrl.properties.find("Picture");
+                auto picIt = c3FindProp(ctrl.properties, "Picture");
                 if (picIt != ctrl.properties.end() && picIt->second.type == FrmValueType::FrxReference) {
                     auto pic = FrxReader::readPicture(picIt->second.frxOffset, false);
                     if (!pic.data.empty()) {
@@ -243,7 +269,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
 
             // P24: TextBox.Text from .frx (multiline text)
             if (ctrl.controlType == FrmControlType::TextBox) {
-                auto txtIt = ctrl.properties.find("Text");
+                auto txtIt = c3FindProp(ctrl.properties, "Text");
                 if (txtIt != ctrl.properties.end() && txtIt->second.type == FrmValueType::FrxReference) {
                     auto txt = FrxReader::readText(txtIt->second.frxOffset);
                     if (!txt.text.empty()) {
@@ -264,7 +290,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             if (frxIsList || frxIsCombo) {
                 const char* addMsg = frxIsList ? "LB_ADDSTRING" : "CB_ADDSTRING";
                 const char* setMsg = frxIsList ? "LB_SETITEMDATA" : "CB_SETITEMDATA";
-                auto listIt = ctrl.properties.find("List");
+                auto listIt = c3FindProp(ctrl.properties, "List");
                 bool hasListFromFrx = (listIt != ctrl.properties.end() && listIt->second.type == FrmValueType::FrxReference);
                 FrxListData listData;
                 if (hasListFromFrx) {
@@ -274,7 +300,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         c_.emitLine("  if (vb6_witem) { SendMessageW((HWND)" + ctrlHwndVar + ", " + addMsg + ", 0, (LPARAM)vb6_witem); free(vb6_witem); } }");
                     }
                 }
-                auto idataIt = ctrl.properties.find("ItemData");
+                auto idataIt = c3FindProp(ctrl.properties, "ItemData");
                 if (idataIt != ctrl.properties.end() && idataIt->second.type == FrmValueType::FrxReference) {
                     auto intData = FrxReader::readIntList(idataIt->second.frxOffset);
                     for (size_t i = 0; i < intData.items.size(); i++) {
@@ -289,7 +315,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
         // 指向的就是 Delphi TPF0 流（VB6 建完控件后拿它 IPersistStreamInit::Load 灌进 OCX）。
         // 内置控件没有 OCX，这里在编译期解析、按结果发 AddSeries / SeriesColor / Title / Header。
         if (ctrl.controlType == FrmControlType::TeeChart) {
-            auto obIt = ctrl.properties.find("OleObjectBlob");
+            auto obIt = c3FindProp(ctrl.properties, "OleObjectBlob");
             if (obIt != ctrl.properties.end() && obIt->second.type == FrmValueType::FrxReference) {
                 FrxOleBlob ob = FrxReader::readOleBlob(obIt->second.frxOffset);
                 Tpf0Comp tpfRoot;
@@ -349,6 +375,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
     // 自增放在循环体第一句：这条循环里有多处 `continue`，放末尾会让后面的控件集体少一号。
     int tabIndexFallback = -1;
     for (const auto& ctrl : frmDesc.formControl.children) {
+        c3UsedProps.clear();  // 刀A #111: per-control 记账清零
         tabIndexFallback++;
         // Fix 112: 工程内 UserControl (.ctl) 子控件 — 实例化到宿主子窗口.
         // 此前这类 controlTypeToWin32Class()==nullptr 的非 ActiveX 类型直接 continue,
@@ -359,13 +386,13 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             c_.emitLine("{ extern void vb6_" + cIdent(ctlClass) + "_RegisterHost(void);"
                       + " vb6_" + cIdent(ctlClass) + "_RegisterHost(); }");
             int ucL = 0, ucT = 0, ucW = 1000, ucH = 300;
-            auto ucP = ctrl.properties.find("Left");
+            auto ucP = c3FindProp(ctrl.properties, "Left");
             if (ucP != ctrl.properties.end()) ucL = (int)ucP->second.intValue;
-            ucP = ctrl.properties.find("Top");
+            ucP = c3FindProp(ctrl.properties, "Top");
             if (ucP != ctrl.properties.end()) ucT = (int)ucP->second.intValue;
-            ucP = ctrl.properties.find("Width");
+            ucP = c3FindProp(ctrl.properties, "Width");
             if (ucP != ctrl.properties.end()) ucW = (int)ucP->second.intValue;
-            ucP = ctrl.properties.find("Height");
+            ucP = c3FindProp(ctrl.properties, "Height");
             if (ucP != ctrl.properties.end()) ucH = (int)ucP->second.intValue;
 
             std::string ctlLower = Symbol::toLower(ctrl.controlName);
@@ -828,13 +855,13 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             // P7.9: WebBrowser控件用vb6_CreateWebView创建
             if (ctrl.controlType == FrmControlType::WebBrowser) {
                 int wbLeft = 0, wbTop = 0, wbWidth = 5000, wbHeight = 3000;
-                auto pIt = ctrl.properties.find("Left");
+                auto pIt = c3FindProp(ctrl.properties, "Left");
                 if (pIt != ctrl.properties.end()) wbLeft = (int)pIt->second.intValue;
-                pIt = ctrl.properties.find("Top");
+                pIt = c3FindProp(ctrl.properties, "Top");
                 if (pIt != ctrl.properties.end()) wbTop = (int)pIt->second.intValue;
-                pIt = ctrl.properties.find("Width");
+                pIt = c3FindProp(ctrl.properties, "Width");
                 if (pIt != ctrl.properties.end()) wbWidth = (int)pIt->second.intValue;
-                pIt = ctrl.properties.find("Height");
+                pIt = c3FindProp(ctrl.properties, "Height");
                 if (pIt != ctrl.properties.end()) wbHeight = (int)pIt->second.intValue;
                 // 缇转像素: 1缇=1/15像素 (96DPI)
                 c_.emitLine("{ void* vb6_tmp_hwnd = vb6_CreateWebView((void*)hwnd, " +
@@ -853,10 +880,10 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                 // `vb6_ComGetObjectProp(vb6_com_X, L"ListImages")` 里抠出 X 来比对的。
                 imageListVars_.insert(ctrl.controlName);
                 int ilW = 0, ilH = 0;
-                auto ilWIt = ctrl.properties.find("ImageWidth");
+                auto ilWIt = c3FindProp(ctrl.properties, "ImageWidth");
                 if (ilWIt != ctrl.properties.end() && ilWIt->second.intValue > 0)
                     ilW = (int)ilWIt->second.intValue;
-                auto ilHIt = ctrl.properties.find("ImageHeight");
+                auto ilHIt = c3FindProp(ctrl.properties, "ImageHeight");
                 if (ilHIt != ctrl.properties.end() && ilHIt->second.intValue > 0)
                     ilH = (int)ilHIt->second.intValue;
                 // 传槽的**地址** (vb6_ImageList_Create 会 malloc 并写回, 槽里放的是
@@ -971,11 +998,11 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                 if (ctrl.controlType == FrmControlType::ImageList && frxLoaded) {
                     std::string comVar = "vb6_com_" + cIdent(ctrl.controlName);
                     // Set ImageWidth/ImageHeight via COM (must be set before adding images)
-                    auto iwIt = ctrl.properties.find("ImageWidth");
+                    auto iwIt = c3FindProp(ctrl.properties, "ImageWidth");
                     if (iwIt != ctrl.properties.end() && iwIt->second.intValue > 0) {
                         c_.emitLine("vb6_ComSetProp((void*)" + comVar + ", L\"ImageWidth\", vb6_ComPackInt(" + std::to_string((int)iwIt->second.intValue) + "));");
                     }
-                    auto ihIt = ctrl.properties.find("ImageHeight");
+                    auto ihIt = c3FindProp(ctrl.properties, "ImageHeight");
                     if (ihIt != ctrl.properties.end() && ihIt->second.intValue > 0) {
                         c_.emitLine("vb6_ComSetProp((void*)" + comVar + ", L\"ImageHeight\", vb6_ComPackInt(" + std::to_string((int)ihIt->second.intValue) + "));");
                     }
@@ -1114,13 +1141,13 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
 
                     // 几何 (缇→像素)
                     int l143 = 0, t143 = 0, w143 = 3000, h143 = 1500;
-                    auto pIt143 = ctrl.properties.find("Left");
+                    auto pIt143 = c3FindProp(ctrl.properties, "Left");
                     if (pIt143 != ctrl.properties.end()) l143 = (int)pIt143->second.intValue;
-                    pIt143 = ctrl.properties.find("Top");
+                    pIt143 = c3FindProp(ctrl.properties, "Top");
                     if (pIt143 != ctrl.properties.end()) t143 = (int)pIt143->second.intValue;
-                    pIt143 = ctrl.properties.find("Width");
+                    pIt143 = c3FindProp(ctrl.properties, "Width");
                     if (pIt143 != ctrl.properties.end()) w143 = (int)pIt143->second.intValue;
-                    pIt143 = ctrl.properties.find("Height");
+                    pIt143 = c3FindProp(ctrl.properties, "Height");
                     if (pIt143 != ctrl.properties.end()) h143 = (int)pIt143->second.intValue;
 
                     // 设计期属性包: 简单属性 (跳过几何/_Extent/Index 与 .frx 引用)
@@ -1232,7 +1259,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                     std::string blobArr143 = "NULL";
                     std::string blobSize143 = "0";
                     if (frxLoaded) {
-                        auto blobIt143 = ctrl.properties.find("OleObjectBlob");
+                        auto blobIt143 = c3FindProp(ctrl.properties, "OleObjectBlob");
                         if (blobIt143 != ctrl.properties.end()
                             && blobIt143->second.type == FrmValueType::FrxReference) {
                             auto blob143 = FrxReader::readOleBlob(blobIt143->second.frxOffset);
@@ -1345,23 +1372,23 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
         std::string ctrlCaption;  // 默认 Caption="" (Fix 162c)
         std::string ctrlText;  // TextBox的Text属性
 
-        auto propIt = ctrl.properties.find("Left");
+        auto propIt = c3FindProp(ctrl.properties, "Left");
         if (propIt != ctrl.properties.end()) left = (int)propIt->second.intValue;
-        propIt = ctrl.properties.find("Top");
+        propIt = c3FindProp(ctrl.properties, "Top");
         if (propIt != ctrl.properties.end()) top = (int)propIt->second.intValue;
-        propIt = ctrl.properties.find("Width");
+        propIt = c3FindProp(ctrl.properties, "Width");
         if (propIt != ctrl.properties.end()) width = (int)propIt->second.intValue;
-        propIt = ctrl.properties.find("Height");
+        propIt = c3FindProp(ctrl.properties, "Height");
         if (propIt != ctrl.properties.end()) height = (int)propIt->second.intValue;
 
-        propIt = ctrl.properties.find("Caption");
+        propIt = c3FindProp(ctrl.properties, "Caption");
         if (propIt != ctrl.properties.end() && propIt->second.type == FrmValueType::String) {
             std::string raw = propIt->second.rawText;
             if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
                 ctrlCaption = raw.substr(1, raw.size() - 2);
             }
         }
-        propIt = ctrl.properties.find("Text");
+        propIt = c3FindProp(ctrl.properties, "Text");
         if (propIt != ctrl.properties.end() && propIt->second.type == FrmValueType::String) {
             std::string raw = propIt->second.rawText;
             if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {

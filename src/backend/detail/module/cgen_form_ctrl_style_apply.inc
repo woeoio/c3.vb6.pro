@@ -1,4 +1,4 @@
-// cgen_form_ctrl_style_apply.inc - emitFormFramework 函数体片段：CreateControls 之二 —— 样式常量 + CreateWindow + 属性应用
+﻿// cgen_form_ctrl_style_apply.inc - emitFormFramework 函数体片段：CreateControls 之二 —— 样式常量 + CreateWindow + 属性应用
 // 由 src/backend/detail/module/cgen_form_create_controls.inc 再拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 1476~1771 行，逐行未改。
 
@@ -44,7 +44,7 @@
             case FrmControlType::CommandButton:
                 style |= kBsPush;
                 {
-                    auto stIt = ctrl.properties.find("Style");
+                    auto stIt = c3FindProp(ctrl.properties, "Style");
                     if (stIt != ctrl.properties.end() && stIt->second.intValue == 1)
                         style |= kBsPushLike;  // Graphical: button-style with picture (no BS_BITMAP, we draw ourselves)
                 }
@@ -58,10 +58,10 @@
                 // Bug3-Fix: 不在CreateControl中传初始文本，避免EN_CHANGE在句柄赋值前触发
                 // createCaption will be set to "" below; text set after hwnd assignment
                 {
-                    auto mlIt = ctrl.properties.find("MultiLine");
+                    auto mlIt = c3FindProp(ctrl.properties, "MultiLine");
                     if (mlIt != ctrl.properties.end() && mlIt->second.intValue != 0)
                         style |= kEsMulti | kEsAutoV;
-                    auto sbIt = ctrl.properties.find("ScrollBars");
+                    auto sbIt = c3FindProp(ctrl.properties, "ScrollBars");
                     if (sbIt != ctrl.properties.end()) {
                         int sb = (int)sbIt->second.intValue;
                         // 账 #108: VB6 的枚举是 0 无 / 1 水平 / 2 垂直 / 3 两者 —— 这里原先
@@ -91,7 +91,7 @@
             case FrmControlType::CheckBox:
                 style |= kBsAutoChk;
                 {
-                    auto stIt = ctrl.properties.find("Style");
+                    auto stIt = c3FindProp(ctrl.properties, "Style");
                     if (stIt != ctrl.properties.end() && stIt->second.intValue == 1)
                         style |= kBsPushLike;  // Graphical: button-style toggle with picture (no BS_BITMAP, we draw ourselves)
                 }
@@ -99,7 +99,7 @@
             case FrmControlType::OptionButton:
                 style |= kBsAutoRad;
                 {
-                    auto stIt = ctrl.properties.find("Style");
+                    auto stIt = c3FindProp(ctrl.properties, "Style");
                     if (stIt != ctrl.properties.end() && stIt->second.intValue == 1)
                         style |= kBsPushLike;  // Graphical: button-style toggle with picture (no BS_BITMAP, we draw ourselves)
                 }
@@ -110,10 +110,10 @@
             case FrmControlType::ListBox: {
                 style |= kLbsNotify | kWsBorder | kWsVscroll;  // VB6 ListBox always shows vertical scrollbar
                 // Sorted: LBS_SORT = 0x0002
-                auto sortIt = ctrl.properties.find("Sorted");
+                auto sortIt = c3FindProp(ctrl.properties, "Sorted");
                 if (sortIt != ctrl.properties.end() && sortIt->second.intValue != 0) style |= 0x0002L;
                 // MultiSelect: 1=LBS_MULTIPLESEL(0x8), 2=LBS_EXTENDEDSEL(0x800)
-                auto msIt = ctrl.properties.find("MultiSelect");
+                auto msIt = c3FindProp(ctrl.properties, "MultiSelect");
                 if (msIt != ctrl.properties.end()) {
                     if (msIt->second.intValue == 1) style |= 0x0008L;
                     else if (msIt->second.intValue == 2) style |= 0x0800L;
@@ -125,7 +125,7 @@
                 // createCaption will be set to "" below
                 {
                     // Style: 0=CBS_DROPDOWN(2), 1=CBS_SIMPLE(1), 2=CBS_DROPDOWNLIST(3)
-                    auto stIt = ctrl.properties.find("Style");
+                    auto stIt = c3FindProp(ctrl.properties, "Style");
                     if (stIt != ctrl.properties.end()) {
                         if (stIt->second.intValue == 1) style |= 0x0001L;  // CBS_SIMPLE
                         else if (stIt->second.intValue == 2) style |= 0x0003L;  // CBS_DROPDOWNLIST
@@ -138,7 +138,7 @@
                     style |= kWsVscroll;
                     style |= kWsBorder;
                     // Sorted: CBS_SORT = 0x0100
-                    auto sortIt = ctrl.properties.find("Sorted");
+                    auto sortIt = c3FindProp(ctrl.properties, "Sorted");
                     if (sortIt != ctrl.properties.end() && sortIt->second.intValue != 0) style |= 0x0100L;
                 }
                 break;
@@ -229,7 +229,7 @@
                     /* XtremeSuiteControls.TreeView 的边框开关叫 ShowBorder (不是标准
                        MSComctlLib 的 BorderStyle)。设计期显式给了 ShowBorder=0 就不能再套
                        WS_BORDER —— Outlook2013 左面板 "My Calendars" 树在 VB6 里没有边框。 */
-                    auto sbIt = ctrl.properties.find("ShowBorder");
+                    auto sbIt = c3FindProp(ctrl.properties, "ShowBorder");
                     if (sbIt != ctrl.properties.end() && sbIt->second.intValue == 0)
                         style &= ~kWsBorder;
                     else
@@ -247,7 +247,7 @@
                 // 类自己不画），再套一圈就是两道框。
                 createCaption = "";
                 auto dtProp = [&](const char* key, int& slot) {
-                    auto it = ctrl.properties.find(key);
+                    auto it = c3FindProp(ctrl.properties, key);
                     if (it != ctrl.properties.end()) slot = (int)it->second.intValue;
                 };
                 int dtFmt = -999, dtChk = -999, dtUp = -999;
@@ -271,7 +271,7 @@
                 // 不加 WS_BORDER：月历自带主题边框，再套一圈就是两道框（与 DTPicker 同因）。
                 createCaption = "";
                 auto mvProp = [&](const char* key, int& slot) {
-                    auto it = ctrl.properties.find(key);
+                    auto it = c3FindProp(ctrl.properties, key);
                     if (it != ctrl.properties.end()) slot = (int)it->second.intValue;
                 };
                 int mvMulti = -999, mvWeek = -999, mvToday = -999;
@@ -319,7 +319,7 @@
                 //     账记在 029 §九）。
                 createCaption = "";
                 style |= kEsMulti;
-                auto rtSb = ctrl.properties.find("ScrollBars");
+                auto rtSb = c3FindProp(ctrl.properties, "ScrollBars");
                 if (rtSb != ctrl.properties.end()) {
                     int sb = (int)rtSb->second.intValue;
                     if (sb == 1 || sb == 3) style |= kWsHscroll;
@@ -422,12 +422,12 @@
             // 对话框 OK 后才第一次 Set)。&H8000000C& 这类系统色经低位截断保留
             // 0x80000000 位, RTL 侧按 GetSysColor 解析。
             {
-                auto bcIt187 = ctrl.properties.find("BackColor");
+                auto bcIt187 = c3FindProp(ctrl.properties, "BackColor");
                 if (bcIt187 != ctrl.properties.end() && bcIt187->second.type == FrmValueType::Integer) {
                     c_.emitLine("vb6_SetControlBackColor((void*)" + dsHwnd + ", "
                                 + std::to_string(frmValueToVbLong(bcIt187->second.intValue)) + ");  /* design BackColor */");
                 }
-                auto fcIt187 = ctrl.properties.find("ForeColor");
+                auto fcIt187 = c3FindProp(ctrl.properties, "ForeColor");
                 if (fcIt187 != ctrl.properties.end() && fcIt187->second.type == FrmValueType::Integer) {
                     c_.emitLine("vb6_SetControlForeColor((void*)" + dsHwnd + ", "
                                 + std::to_string(frmValueToVbLong(fcIt187->second.intValue)) + ");  /* design ForeColor */");
@@ -460,7 +460,7 @@
         // Fix 162c-extlist: Label 设计期 AutoSize=True —— 此前从不消费
         // (extlist 的 Label2/3/4 按设计期 caption "Label2" 的宽度留在原地)。
         if (ctrl.controlType == FrmControlType::Label) {
-            auto asIt162c = ctrl.properties.find("AutoSize");
+            auto asIt162c = c3FindProp(ctrl.properties, "AutoSize");
             if (asIt162c != ctrl.properties.end() && asIt162c->second.intValue != 0) {
                 std::string asNLower = ctrl.controlName; std::transform(asNLower.begin(), asNLower.end(), asNLower.begin(), ::tolower);
                 std::string asHwnd = knownControlArrays_.count(asNLower) ?
@@ -479,7 +479,7 @@
         // 这个属性 —— 此前没人写它, 块恒不生效。
         if (ctrl.controlType == FrmControlType::PictureBox ||
             ctrl.controlType == FrmControlType::Image) {
-            auto asItPb = ctrl.properties.find("AutoSize");
+            auto asItPb = c3FindProp(ctrl.properties, "AutoSize");
             if (asItPb != ctrl.properties.end() && asItPb->second.intValue != 0) {
                 std::string asPLower = ctrl.controlName; std::transform(asPLower.begin(), asPLower.end(), asPLower.begin(), ::tolower);
                 std::string asPHwnd = knownControlArrays_.count(asPLower) ?
@@ -502,7 +502,7 @@
         // 由这里把 ARDC 建出来, 后续指派 Picture 才会 refit+mirror 正确尺寸。
         if (ctrl.controlType == FrmControlType::PictureBox ||
             ctrl.controlType == FrmControlType::Image) {
-            auto arIt = ctrl.properties.find("AutoRedraw");
+            auto arIt = c3FindProp(ctrl.properties, "AutoRedraw");
             if (arIt != ctrl.properties.end() && arIt->second.intValue != 0) {
                 std::string arNLower = ctrl.controlName; std::transform(arNLower.begin(), arNLower.end(), arNLower.begin(), ::tolower);
                 std::string arHwnd = knownControlArrays_.count(arNLower) ?
@@ -515,7 +515,7 @@
 
         // P20-12: CausesValidation property from .frm (default=True, only set when explicitly False)
         {
-            auto cvIt = ctrl.properties.find("CausesValidation");
+            auto cvIt = c3FindProp(ctrl.properties, "CausesValidation");
             if (cvIt != ctrl.properties.end() && cvIt->second.intValue == 0) {
                 std::string cvNLower = ctrl.controlName; std::transform(cvNLower.begin(), cvNLower.end(), cvNLower.begin(), ::tolower);
                 std::string cvHwnd = knownControlArrays_.count(cvNLower) ?
@@ -528,7 +528,7 @@
         
         // Image.Stretch from .frm (default=False; only set when explicitly True)
         if (ctrl.controlType == FrmControlType::Image) {
-            auto stIt = ctrl.properties.find("Stretch");
+            auto stIt = c3FindProp(ctrl.properties, "Stretch");
             if (stIt != ctrl.properties.end() && stIt->second.intValue != 0) {
                 std::string stNameLower = ctrl.controlName;
                 std::transform(stNameLower.begin(), stNameLower.end(), stNameLower.begin(), ::tolower);
@@ -549,7 +549,7 @@
         if (ctrl.controlType == FrmControlType::DriveListBox) {
             std::string p37Hwnd = "vb6_hwnd_" + cIdent(ctrl.controlName);
             c_.emitLine("vb6_DriveListBoxRefresh((void*)" + p37Hwnd + ");");
-            auto dIt = ctrl.properties.find("Drive");
+            auto dIt = c3FindProp(ctrl.properties, "Drive");
             if (dIt != ctrl.properties.end() && dIt->second.type == FrmValueType::String) {
                 std::string dRaw = dIt->second.rawText;
                 if (dRaw.size() >= 2 && dRaw.front() == '"' && dRaw.back() == '"')
@@ -561,7 +561,7 @@
         } else if (ctrl.controlType == FrmControlType::DirListBox) {
             std::string p37Var = "_p" + cIdent(ctrl.controlName);
             std::string p37Hwnd2 = "vb6_hwnd_" + cIdent(ctrl.controlName);
-            auto pIt = ctrl.properties.find("Path");
+            auto pIt = c3FindProp(ctrl.properties, "Path");
             bool hasPath = (pIt != ctrl.properties.end() && pIt->second.type == FrmValueType::String);
             std::string pRaw;
             if (hasPath) {
@@ -579,7 +579,7 @@
         } else if (ctrl.controlType == FrmControlType::FileListBox) {
             std::string p37Var2 = "_p" + cIdent(ctrl.controlName);
             std::string p37Hwnd3 = "vb6_hwnd_" + cIdent(ctrl.controlName);
-            auto qIt = ctrl.properties.find("Path");
+            auto qIt = c3FindProp(ctrl.properties, "Path");
             bool hasQ = (qIt != ctrl.properties.end() && qIt->second.type == FrmValueType::String);
             std::string qRaw;
             if (hasQ) {
@@ -594,7 +594,7 @@
                 c_.emitLine("{ wchar_t " + p37Var2 + "[MAX_PATH]; GetCurrentDirectoryW(MAX_PATH, " + p37Var2 + ");");
                 c_.emitLine("  vb6_FileListBoxSetPath((void*)" + p37Hwnd3 + ", " + p37Var2 + "); }");
             }
-            auto kIt = ctrl.properties.find("Pattern");
+            auto kIt = c3FindProp(ctrl.properties, "Pattern");
             if (kIt != ctrl.properties.end() && kIt->second.type == FrmValueType::String) {
                 std::string kRaw = kIt->second.rawText;
                 if (kRaw.size() >= 2 && kRaw.front() == '"' && kRaw.back() == '"')
@@ -616,20 +616,20 @@
                 ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
-            auto pbIt = ctrl.properties.find("Min");
+            auto pbIt = c3FindProp(ctrl.properties, "Min");
             int pbgMin = (pbIt != ctrl.properties.end() && pbIt->second.intValue != -1)
                        ? (int)pbIt->second.intValue : -1;
-            pbIt = ctrl.properties.find("Max");
+            pbIt = c3FindProp(ctrl.properties, "Max");
             int pbgMax = (pbIt != ctrl.properties.end() && pbIt->second.intValue != -1)
                        ? (int)pbIt->second.intValue : -1;
-            pbIt = ctrl.properties.find("Value");
+            pbIt = c3FindProp(ctrl.properties, "Value");
             int pbgVal = (pbIt != ctrl.properties.end() && pbIt->second.intValue != -1
                           && pbIt->second.intValue > -10)
                        ? (int)pbIt->second.intValue : -1;
-            pbIt = ctrl.properties.find("Orientation");
+            pbIt = c3FindProp(ctrl.properties, "Orientation");
             int pbgOri = (pbIt != ctrl.properties.end() && pbIt->second.intValue != -1)
                        ? (int)pbIt->second.intValue : -1;
-            pbIt = ctrl.properties.find("Scrolling");
+            pbIt = c3FindProp(ctrl.properties, "Scrolling");
             int pbgScr = (pbIt != ctrl.properties.end() && pbIt->second.intValue != -1)
                        ? (int)pbIt->second.intValue : -1;
             c_.emitLine("vb6_InitProgressBar((void*)" + pbHwnd + ", "
@@ -651,7 +651,7 @@
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             int tvLineStyle = -999, tvIndent = -999, tvChk = -999, tvHot = -999, tvHide = -999;
             auto tvGet = [&](const char* key, int& slot) {
-                auto tvIt = ctrl.properties.find(key);
+                auto tvIt = c3FindProp(ctrl.properties, key);
                 if (tvIt != ctrl.properties.end()) slot = (int)tvIt->second.intValue;
             };
             tvGet("LineStyle", tvLineStyle);
@@ -677,7 +677,7 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             std::string dtCustom;
-            auto cfIt = ctrl.properties.find("CustomFormat");
+            auto cfIt = c3FindProp(ctrl.properties, "CustomFormat");
             if (cfIt != ctrl.properties.end()) {
                 // .frm 里的 rawText 带外层引号，且 VB 用 "" 表示串内的一个引号。
                 // FrmParser::unquote 是 private（实测 C2248），这里就地剥一遍。
@@ -739,11 +739,11 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             int mvRows = 1, mvCols = 1, mvMax = -999;
-            auto mvIt = ctrl.properties.find("MonthRows");
+            auto mvIt = c3FindProp(ctrl.properties, "MonthRows");
             if (mvIt != ctrl.properties.end()) mvRows = (int)mvIt->second.intValue;
-            mvIt = ctrl.properties.find("MonthColumns");
+            mvIt = c3FindProp(ctrl.properties, "MonthColumns");
             if (mvIt != ctrl.properties.end()) mvCols = (int)mvIt->second.intValue;
-            mvIt = ctrl.properties.find("MaxSelCount");
+            mvIt = c3FindProp(ctrl.properties, "MaxSelCount");
             if (mvIt != ctrl.properties.end()) mvMax = (int)mvIt->second.intValue;
             if (mvRows < 1) mvRows = 1;
             if (mvCols < 1) mvCols = 1;
@@ -764,9 +764,9 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             int rtWW = -999, rtRO = -999;
-            auto wwIt = ctrl.properties.find("WordWrap");
+            auto wwIt = c3FindProp(ctrl.properties, "WordWrap");
             if (wwIt != ctrl.properties.end()) rtWW = (wwIt->second.intValue != 0) ? 1 : 0;
-            auto roIt = ctrl.properties.find("ReadOnly");
+            auto roIt = c3FindProp(ctrl.properties, "ReadOnly");
             if (roIt != ctrl.properties.end()) rtRO = (roIt->second.intValue != 0) ? 1 : 0;
             c_.emitLine("vb6_RTB_Init((void*)" + rtHwnd + ", " + std::to_string(rtWW)
                         + ", " + std::to_string(rtRO) + ");");
@@ -784,11 +784,11 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             auto wsInt = [&](const char* k, int dflt) -> int {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 return (it == ctrl.properties.end()) ? dflt : (int)it->second.intValue;
             };
             auto wsStr = [&](const char* k) -> std::string {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end() || it->second.rawText.empty()) return "L\"\"";
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '\"' && raw.back() == '\"')
@@ -844,15 +844,15 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             auto msInt = [&](const char* k, int dflt) -> int {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 return (it == ctrl.properties.end()) ? dflt : (int)it->second.intValue;
             };
             auto msBool = [&](const char* k) -> int {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 return (it == ctrl.properties.end() || it->second.intValue == 0) ? 0 : 1;
             };
             auto msStr = [&](const char* k, const char* dflt) -> std::string {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end() || it->second.rawText.empty()) return std::string("L\"") + dflt + "\"";
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -905,8 +905,8 @@
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
 
             // 取字符串字面量: FrmValue::rawText 带引号, 剥掉后转义即可直接拼进 C 源码。
-            auto litOf = [](const std::map<std::string, FrmValue>& mp, const std::string& k) {
-                auto it = mp.find(k);
+            auto litOf = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end() || it->second.type != FrmValueType::String) return std::string();
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -914,12 +914,12 @@
                 for (char& ch : raw) if (ch == '"') ch = '\'';
                 return raw;
             };
-            auto intOf = [](const std::map<std::string, FrmValue>& mp, const std::string& k) -> int {
-                auto it = mp.find(k);
+            auto intOf = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> int {
+                auto it = c3FindProp(mp, k);
                 return (it != mp.end()) ? (int)it->second.intValue : -1;
             };
 
-            auto alIt = ctrl.properties.find("Align");
+            auto alIt = c3FindProp(ctrl.properties, "Align");
             int sbAlign = (alIt != ctrl.properties.end() && alIt->second.intValue >= 0)
                         ? (int)alIt->second.intValue : 2;
             int sbStyle = (intOf(ctrl.properties, "Style") == 1) ? 1 : 0;
@@ -998,8 +998,8 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
 
-            auto tbLit = [](const std::map<std::string, FrmValue>& mp, const std::string& k) {
-                auto it = mp.find(k);
+            auto tbLit = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end() || it->second.type != FrmValueType::String) return std::string();
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1007,8 +1007,8 @@
                 for (char& ch : raw) if (ch == '"') ch = '\'';
                 return raw;
             };
-            auto tbInt = [](const std::map<std::string, FrmValue>& mp, const std::string& k) -> int {
-                auto it = mp.find(k);
+            auto tbInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> int {
+                auto it = c3FindProp(mp, k);
                 return (it != mp.end()) ? (int)it->second.intValue : -1;
             };
 
@@ -1017,10 +1017,10 @@
             int tbAlign = tbInt(ctrl.properties, "Align");
             // 两条布尔归一到 VB6 的 -1/0; 没写在 .frm 里就保持 -999 (不动窗口)。
             {
-                auto raw = ctrl.properties.find("ShowTips");
+                auto raw = c3FindProp(ctrl.properties, "ShowTips");
                 tbTips = (raw == ctrl.properties.end()) ? -999
                        : ((raw->second.intValue != 0) ? -1 : 0);
-                raw = ctrl.properties.find("AllowCustomize");
+                raw = c3FindProp(ctrl.properties, "AllowCustomize");
                 tbCust = (raw == ctrl.properties.end()) ? -999
                        : ((raw->second.intValue != 0) ? -1 : 0);
             }
@@ -1065,8 +1065,8 @@
                 ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
-            auto lvInt = [](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
-                auto it = mp.find(k);
+            auto lvInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end()) return defv;
                 return (int)it->second.intValue;
             };
@@ -1101,7 +1101,7 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             auto dtStr = [&](const std::string& k) -> std::string {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end() || it->second.rawText.empty()) return "L""";
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1131,7 +1131,7 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             auto adStr = [&](const std::string& k) -> std::string {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end() || it->second.rawText.empty()) return "L\"\"";
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1139,7 +1139,7 @@
                 return "L\"" + escapeWideCString(raw) + "\"";
             };
             auto adInt = [&](const std::string& k, int defv) -> int {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end()) return defv;
                 return (int)it->second.intValue;
             };
@@ -1175,12 +1175,12 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             auto gdInt = [&](const std::string& k, int defv) -> int {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end()) return defv;
                 return (int)it->second.intValue;
             };
             auto gdBool = [&](const std::string& k, int defv) -> int {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end()) return defv;
                 return it->second.intValue != 0 ? -1 : 0;
             };
@@ -1291,13 +1291,13 @@
                 ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
-            auto ocInt = [](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
-                auto it = mp.find(k);
+            auto ocInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end()) return defv;
                 return (int)it->second.intValue;
             };
             auto ocStr = [&](const std::string& k) -> std::string {
-                auto it = ctrl.properties.find(k);
+                auto it = c3FindProp(ctrl.properties, k);
                 if (it == ctrl.properties.end() || it->second.rawText.empty()) return "L\"\"";
                 // rawText 是含引号的原始文本 ("xxx"); 剥掉外层引号后交给转义助手
                 std::string raw = it->second.rawText;
@@ -1329,13 +1329,13 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
 
-            auto tsInt = [](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
-                auto it = mp.find(k);
+            auto tsInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end()) return defv;
                 return (int)it->second.intValue;
             };
-            auto tsLit = [](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
-                auto it = mp.find(k);
+            auto tsLit = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end() || it->second.type != FrmValueType::String) return std::string();
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1398,7 +1398,7 @@
             // 96DPI 优先取 16 档, 缺档顺延 20/24 (RTL 侧 imagelist 固定 16x16)。
             if (frxLoaded && tsTabs > 0) {
                 auto tsPicVal = [&](int px, int idx2) -> const FrmValue* {
-                    auto it = ctrl.properties.find(
+                    auto it = c3FindProp(ctrl.properties, 
                         "TabPic" + std::to_string(px) + "(" + std::to_string(idx2) + ")");
                     if (it == ctrl.properties.end()) return nullptr;
                     if (it->second.type != FrmValueType::FrxReference) return nullptr;
@@ -1433,8 +1433,8 @@
                 ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
-            auto meLit = [](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
-                auto it = mp.find(k);
+            auto meLit = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end() || it->second.type != FrmValueType::String) return std::string();
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1442,8 +1442,8 @@
                 for (char& ch : raw) if (ch == '"') ch = '\'';
                 return raw;
             };
-            auto meInt = [](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
-                auto it = mp.find(k);
+            auto meInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end()) return defv;
                 return (int)it->second.intValue;
             };
@@ -1472,13 +1472,13 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
 
-            auto tspInt = [](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
-                auto it = mp.find(k);
+            auto tspInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end()) return defv;
                 return (int)it->second.intValue;
             };
-            auto tspLit = [](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
-                auto it = mp.find(k);
+            auto tspLit = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
+                auto it = c3FindProp(mp, k);
                 if (it == mp.end() || it->second.type != FrmValueType::String) return std::string();
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1517,7 +1517,7 @@
         // 与 RTL 的 Vb6OLEDropCb 完全一致, 不需要 thunk。
         // 块内 extern 声明即可 (处理器的定义在本文件后面), 不用动头文件。
         {
-            auto odmIt = ctrl.properties.find("OLEDropMode");
+            auto odmIt = c3FindProp(ctrl.properties, "OLEDropMode");
             if (odmIt != ctrl.properties.end() && odmIt->second.intValue != 0) {
                 std::string odNLower = ctrl.controlName;
                 std::transform(odNLower.begin(), odNLower.end(), odNLower.begin(), ::tolower);
@@ -1543,7 +1543,7 @@
         if (ctrl.controlType == FrmControlType::CommonDialog) {
             std::string cdHwnd = "vb6_hwnd_" + cIdent(ctrl.controlName);
             auto cdStr = [&](const char* key, const char* fn) {
-                auto it = ctrl.properties.find(key);
+                auto it = c3FindProp(ctrl.properties, key);
                 if (it == ctrl.properties.end() || it->second.type != FrmValueType::String) return;
                 std::string raw = it->second.rawText;
                 if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
@@ -1552,7 +1552,7 @@
                             + escapeWideCString(raw) + "\"));");
             };
             auto cdInt = [&](const char* key, const char* fn) {
-                auto it = ctrl.properties.find(key);
+                auto it = c3FindProp(ctrl.properties, key);
                 if (it == ctrl.properties.end()) return;
                 c_.emitLine(std::string(fn) + "((void*)" + cdHwnd + ", "
                             + std::to_string((int)it->second.intValue) + ");");
@@ -1575,8 +1575,24 @@
         // 实现已抽到 cgen_form_create_controls.inc 的 emitControlFrxProps, 与容器子控件共用。
         emitControlFrxProps(ctrl);
 
+        // 刀A (#111): 零静默兜底 —— 设计器声明但整条创建链未消费的属性，逐条曝光。
+        // （TabCaption(n) 类键由 SSTab 分支选择性消费，按前缀豁免。）
+        for (const auto& kvPr : ctrl.properties) {
+            if (c3UsedProps.count(kvPr.first) || c3BaselineUsed.count(kvPr.first)) continue;
+            if (kvPr.first.size() >= 10 && _strnicmp(kvPr.first.c_str(), "TabCaption", 10) == 0) continue;
+            c3UnhandledCount++;
+            std::string vraw = kvPr.second.rawText;
+            if (vraw.size() >= 2 && vraw.front() == '"' && vraw.back() == '"')
+                vraw = vraw.substr(1, vraw.size() - 2);
+            fprintf(stderr, "[C3_DESIGN_PROP_UNHANDLED cls=%s name=%s value=%s]\n",
+                    ctrl.controlTypeName.c_str(), kvPr.first.c_str(), vraw.c_str());
+        }
+
 ctrlId++;
     }
+
+    if (c3UnhandledCount > 0)
+        fprintf(stderr, "[C3_DESIGN_PROP_UNHANDLED] total=%d  (ai/111 刀A)\n", c3UnhandledCount);
 
     // C29-Data: 绑定收集独立 pass —— 必须在**所有**控件创建完之后 (被绑的
     // TextBox 等 hwnd 此时才有效; per-ctrl 段里发射时目标 hwnd 还是 NULL,
