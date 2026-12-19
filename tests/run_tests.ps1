@@ -8590,6 +8590,14 @@ Test-CodegenNote "b462b_caller_varpa_shape" "$Tests\b462b_cls_direct_var_pa\B462
     'o->vt->pa(o, _pa_0);') @(
     'o->vt->vbyval(o, 2);',
     'o->vt->pa(o, 4, 5, 6);')
+# 第64刀 (账 #305, blade-463): 跨模块全局写 `Mod.x = <Variant>` 按目标声明档折算形状门。
+#   (此前裸发 `x = <vb6_VARIANT>` → 标量/串目标 C2440。) 反钉旧裸发不复活。
+Test-CodegenNote "b463_xmod_var_assign_shape" "$Tests\b463_xmod_var_assign\B463.vbp" @(
+    'vb6_Dbl_AssignFromVariant(&gD, v);',
+    'vb6_BSTR_AssignFromVariant(&gS, v);',
+    'gL = vb6_VariantToLong((vb6_VarMulV(v, vb6_VariantInt((int16_t)(2)))));') @(
+    'gD = v;',
+    'gL = (vb6_VarMulV(v, vb6_VariantInt((int16_t)(2))));')
 Test-CodegenNoteTypelib "b462_tv_varpa_shape" "$Tests\b461_tv_cur_sink\B461S.vbp" "$Tests\b461_tv_cur_sink\b461_sink.tlb" @(
     'vb6_tvt_cCur2_IFakeCur_vb(vb6_ivref_IFakeCur* self, vb6_VARIANT v)',
     'vb6_tvt_cCur2_IFakeCur_pa(vb6_ivref_IFakeCur* self, int32_t n, SAFEARRAY** args)',
@@ -18925,6 +18933,10 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     #   a(0)=4, UBound=2, a(2)=6)。两架构都过 (薄 vtable 是 C3 自有 ABI, 与 VB6 原生线无关)。
     Test-Vbp 'b462b_cls_direct_var_pa' "$Tests\b462b_cls_direct_var_pa\B462C.vbp" @('VR=WROTE', 'SNAP=VB=2/4/2/6')
     Test-Vbp 'b462b_cls_direct_var_pa_x86' "$Tests\b462b_cls_direct_var_pa\B462C.vbp" @('VR=WROTE', 'SNAP=VB=2/4/2/6') -Arch "x86"
+    # 账 #305 第64刀 (blade-463): 跨模块全局 `mm.gD/gS/gL = Variant` 按目标档折算端到端
+    #   (类方法写别的模块的类型全局): D=7 S=7 L=14 (v=7 → Double 7 / String "7" / Long 7*2=14)。
+    Test-Vbp 'b463_xmod_var_assign' "$Tests\b463_xmod_var_assign\B463.vbp" @('D=7 S=7 L=14')
+    Test-Vbp 'b463_xmod_var_assign_x86' "$Tests\b463_xmod_var_assign\B463.vbp" @('D=7 S=7 L=14') -Arch "x86"
 
     # 真正的外部客户是个**别的进程**：C3 编译的 `tests\cc_dll_client` 不引用 DLL，
     # CreateObject + 按名调用全走注册表 → IDispatch 晚绑定（test_p613_typelib 那一族的做法）。

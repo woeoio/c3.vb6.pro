@@ -1006,19 +1006,77 @@
                 std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
                 // M22: Check if cross-module variable is BSTR type
                 // knownBstrVars_ only has current module's BSTR vars, so also check symbol table
+                // 账 #305 第64刀 (blade-463): memSym 上提 —— 目标声明档既用于判 BSTR, 也用于
+                //   下面的「跨模块全局 ← Variant」按目标档折算 (此前裸发 `x = <vb6_VARIANT>` → C2440)。
+                Symbol* memSym = symTab_.lookupModule(maExpr.memberName);
+                if (!memSym) memSym = symTab_.lookup(maExpr.memberName);
                 bool isBstrVar = knownBstrVars_.count(memLower) > 0;
-                if (!isBstrVar) {
-                    Symbol* memSym = symTab_.lookupModule(maExpr.memberName);
-                    if (!memSym) memSym = symTab_.lookup(maExpr.memberName);
-                    if (memSym && memSym->kind == SymbolKind::Variable && memSym->type == Vb6Type::String) {
-                        isBstrVar = true;
+                if (!isBstrVar && memSym && memSym->kind == SymbolKind::Variable
+                    && memSym->type == Vb6Type::String) {
+                    isBstrVar = true;
+                }
+                // 账 #305 第64刀 (blade-463): 跨模块全局 `Mod.x = <Variant>` 补按目标声明档折算,
+                //   逐族对齐局部/字段那条主人 (cgen_assign_value_sem.inc:640~667 / 836~901 / 908~931)
+                //   的同款出口: String/Boolean/Double → `vb6_*_AssignFromVariant(&tgt, v)`;
+                //   Single/Currency/Date/LongPtr/Object/整型族 → `tgt = <VariantToX(v)>` (整型再过
+                //   narrowCheckAssign)。闸口 `isVariantSlot(valExpr, value)` 只认「已经发出来确是整只
+                //   Variant」那一段 (信文本∪AST, 与 §11.137 同纪律), 且目标非 Variant/未知/数组才动
+                //   ⇒ 存量「右值已是具体档 / 目标是 Variant」的写法逐字节不变。
+                const std::string cmt463 = ";  /* Module." + maExpr.memberName + " */";
+                // 安全谓词与 cgen_assign_value_sem.inc:356~361 同一口径: isVariantSlot 问文本为主
+                //   (读口已交回具体标量那段答 false), 裸标识符再补问 knownVariantVars_; 末了反钉
+                //   isScalarComReadText —— 声明是 Variant 但已发成具体标量读 (`vb6_ComCallInt(...)`)
+                //   时不折, 否则套 VariantToLong(int) 又 C2440 (§11.139 同纪律: 信已经发出来的文本)。
+                bool rhsVar463 = false;
+                if (node.value) {
+                    if (isVariantSlot(valExpr, node.value.get())) {
+                        rhsVar463 = true;
+                    } else if (node.value->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string idl463 = static_cast<IdentifierExpr&>(*node.value).name;
+                        std::transform(idl463.begin(), idl463.end(), idl463.begin(), ::tolower);
+                        if (knownVariantVars_.count(idl463)) rhsVar463 = true;
                     }
+                    if (rhsVar463 && isScalarComReadText(valExpr)) rhsVar463 = false;
                 }
-                if (isBstrVar) {
-                    c_.emitLine("vb6_BSTR_Assign(&" + memberAccess + ", " + valExpr + ");  /* Module." + maExpr.memberName + " */");
-                } else {
-                    c_.emitLine(memberAccess + " = " + valExpr + ";  /* Module." + maExpr.memberName + " */");
+                const Vb6Type tgtT463 = (memSym && memSym->kind == SymbolKind::Variable)
+                                         ? memSym->type : Vb6Type::Unknown;
+                const bool tgtArr463 = (static_cast<uint16_t>(tgtT463)
+                                         & static_cast<uint16_t>(Vb6Type::Array)) != 0;
+                if (isBstrVar || tgtT463 == Vb6Type::String) {
+                    if (rhsVar463)
+                        c_.emitLine("vb6_BSTR_AssignFromVariant(&" + memberAccess + ", " + valExpr + ")" + cmt463);
+                    else
+                        c_.emitLine("vb6_BSTR_Assign(&" + memberAccess + ", " + valExpr + ")" + cmt463);
+                    return;
                 }
+                if (rhsVar463 && !isBstrVar && tgtT463 != Vb6Type::Unknown
+                    && tgtT463 != Vb6Type::Variant && !tgtArr463) {
+                    switch (tgtT463) {
+                    case Vb6Type::Boolean:
+                        c_.emitLine("vb6_Bool_AssignFromVariant(&" + memberAccess + ", " + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Double:
+                        c_.emitLine("vb6_Dbl_AssignFromVariant(&" + memberAccess + ", " + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Single:
+                        emitGuardedStore(memberAccess + " = vb6_VariantToDouble(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Currency:
+                        emitGuardedStore(memberAccess + " = vb6_CCur(vb6_VariantToDouble(" + valExpr + "))" + cmt463); break;
+                    case Vb6Type::Date:
+                        emitGuardedStore(memberAccess + " = vb6_CDate(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::LongPtr: case Vb6Type::LongLong: case Vb6Type::ULongLong:
+                        emitGuardedStore(memberAccess + " = vb6_VariantToLongPtr(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Object:
+                        emitGuardedStore(memberAccess + " = vb6_VariantToObjectVal(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Long: case Vb6Type::ULong: case Vb6Type::Integer:
+                    case Vb6Type::UInteger: case Vb6Type::Byte: case Vb6Type::SByte:
+                        emitGuardedStore(memberAccess + " = " + narrowCheckAssign(
+                            node.target.get(), node.value.get(),
+                            "vb6_VariantToLong(" + valExpr + ")") + cmt463); break;
+                    default:
+                        c_.emitLine(memberAccess + " = " + valExpr + cmt463); break;
+                    }
+                    return;
+                }
+                c_.emitLine(memberAccess + " = " + valExpr + cmt463);
                 return;
             }
         }
