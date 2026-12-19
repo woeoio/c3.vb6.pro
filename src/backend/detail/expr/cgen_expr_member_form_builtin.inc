@@ -333,6 +333,23 @@
                                     + "_" + cIdent(node.memberName) + "()";
                     if (extCtrl->controlType == FrmControlType::TreeView)
                         externalTreeViewAccs_[acc] = acc;
+                    /* 账 #305 第65刀: 跨窗体裸控件作**值**时按 VB6 取默认属性 ——
+                     * `Val(frmMain.txtTime)` (AnimationForm frmTest) 此前交出裸 HWND
+                     * (`vb6_Val(vb6_form_ctrl_frmMain_txtTime())`), 与同模块 `Val(txtTime)`
+                     * 的 `vb6_Val(vb6_GetControlText(vb6_hwnd_txtTime))` 不一致。
+                     * 只在值上下文折 (成员接收者 / 左值目标 / 对象实参 / With 目标 / Set
+                     * 右值都由各自的抑制闸挡住, 那些形仍交控件本身)。 */
+                    if (!inMemberObjectEmit_ && !suppressDefaultProp_ && !memberLvalue_
+                        && !suppressVirtDispatch_) {
+                        const char* defProp = getDefaultPropertyName(extCtrl->controlType);
+                        std::string defRead = defProp
+                            ? getControlPropReadFn(extCtrl->controlType, defProp) : std::string();
+                        if (!defRead.empty()) {
+                            lastExpr_ = defRead + "(" + acc + ")  /* default prop: ."
+                                      + std::string(defProp) + " */";
+                            return;
+                        }
+                    }
                     lastExpr_ = acc;
                     return;
                 }

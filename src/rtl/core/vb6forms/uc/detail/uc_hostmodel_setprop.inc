@@ -62,6 +62,18 @@
             return 1;
         }
     }
+    /* 账 #305 第65刀: 交叉窗体写 ListBox/ComboBox 的 ListIndex (`frmX.lst.ListIndex = n`)。
+       与读侧同一批主人: vb6_SetListIndex (含程序化赋值也发 Click 的 VB6 语义)。 */
+    {
+        wchar_t clsLstS[64] = {0};
+        if (IsWindow((HWND)obj)) GetClassNameW((HWND)obj, clsLstS, 63);
+        if (_wcsicmp(clsLstS, L"ListBox") == 0 || _wcsicmp(clsLstS, L"ComboBox") == 0) {
+            if (_wcsicmp(name, L"ListIndex") == 0) {
+                vb6_SetListIndex(obj, (int)vb6_ho_variantToLong(v));
+                return 1;
+            }
+        }
+    }
     if (_wcsicmp(name, L"Caption") == 0 || _wcsicmp(name, L"Text") == 0) {
         BSTR s = vb6_ho_variantToBstr(v);
         if (s) SetWindowTextW((HWND)obj, s);

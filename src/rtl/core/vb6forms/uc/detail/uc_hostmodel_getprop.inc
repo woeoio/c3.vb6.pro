@@ -463,6 +463,19 @@
        `.SelLength` 落成 [C3_LATEBIND_MISS] (GUISample 实测 274 条噪声)。
        这里改答 **-1 = 成员不存在**: 宿主模型的出口按 VB6 语义抛 error 438, 由
        `On Error Resume Next` 吞掉。已知成员仍走上面的 return 1 (行为不变)。 */
+    /* 账 #305 第65刀: 交叉窗体读 ListBox/ComboBox 的列表标量 —— `frmMain.lstEffect.ListIndex`
+       (AnimationForm frmTest.Form_Load/Form_Unload) 此前宿主 GetProp 表没有这三枚 ⇒ 438。
+       答案与强类型路径同一批主人 (vb6_GetListIndex / vb6_GetListCount / vb6_GetNewIndex),
+       只对 ListBox/ComboBox 窗口认 (别的控件问 ListIndex 仍按 VB6 抛 438)。 */
+    {
+        wchar_t clsLstN[64] = {0};
+        if (IsWindow((HWND)obj)) GetClassNameW((HWND)obj, clsLstN, 63);
+        if (_wcsicmp(clsLstN, L"ListBox") == 0 || _wcsicmp(clsLstN, L"ComboBox") == 0) {
+            if (_wcsicmp(name, L"ListIndex") == 0) { vb6_ho_setVariantLong(out, vb6_GetListIndex(obj)); return 1; }
+            if (_wcsicmp(name, L"ListCount") == 0) { vb6_ho_setVariantLong(out, vb6_GetListCount(obj)); return 1; }
+            if (_wcsicmp(name, L"NewIndex") == 0)  { vb6_ho_setVariantLong(out, vb6_GetNewIndex(obj)); return 1; }
+        }
+    }
     /* C30-10: 内置 TChart 的成员面（Series 集合 / Series / AddSeries）。
        认不出返回 0 ⇒ 继续往下走原来的 438 分支，别的控件行为不变。 */
     {

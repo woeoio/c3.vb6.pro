@@ -1689,6 +1689,20 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-CrossformCtrlListAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] crossform_ctrl_list_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_crossform_ctrl_list_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-ObjPtrVtblStubAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] objptr_vtbl_stub_authority ... "
@@ -8789,6 +8803,14 @@ Test-Vbp 'b812_uc_objptr_vtbl_slot_x86' "$Tests\b812_uc_objptr_vtbl_slot\b812.vb
 # A/B: C3_UC_MSGHOOK_OFF=1（旧形态）-> B815-OK=0 / COUNT=0；新形态 -> OK=1。
 $b815Needles = @("B815-OK=1","B815-DONE")
 Test-Vbp 'b815_uc_timer_forward' "$Tests\b815_uc_timer_forward\b815.vbp" $b815Needles
+
+# b816 (ledger #305 cut 65, AnimationForm demo): clicking the effect-window button
+# raised 438 on cross-form `frmMain.lstEffect.ListIndex` (host GetProp lacked ListBox
+# members); `Val(frmMain.txtTime)` passed the raw HWND instead of the default .Text;
+# and single-select `lstEffect.Selected(0) = True` was a no-op (LB_SETSEL ignored).
+# A/B: old compiler = SEL0=0 IDX0=-1 then 438 (exit 182); new = all needles.
+$b816Needles = @("B816-SEL0=1","B816-SEL1=0","B816-IDX0=0","B816-COUNT=2","B816-STILL=0","B816-XIDX=0","B816-XCOUNT=2","B816-XVAL=11","B816-XSET=1","B816-DONE")
+Test-Vbp 'b816_crossform_ctrl_members' "$Tests\b816_crossform_ctrl_members\B816.vbp" $b816Needles -Arch "x86"
 
 # b417 (账 #305 第四百十三刀): Declare A 版 ByVal String 作**变长可写缓冲** (String$(n,0) 预填)
 # 的回写必须整幅保留原长 (含尾部 NUL), 与定长串同口径 —— VB6 里 API 就地写字节不改字符串长度,
@@ -19114,6 +19136,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ObjPtrVtblStubAuthority }
     if (Enter-StaticShard) { Test-BagPictureOleAuthority }
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
+    if (Enter-StaticShard) { Test-CrossformCtrlListAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }

@@ -88,6 +88,19 @@
                 suppressDefaultProp_ = true;
             }
         }
+        /* 账 #305 第65刀: 同一档的跨窗体形 (`Call f(frmMain.picAsh)` 传 Object 形参) ——
+         * 交控件对象本身, 不折默认属性。 */
+        if (paramObjLike387 && node.positional[i]
+            && node.positional[i]->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maArg387 = static_cast<MemberAccessExpr&>(*node.positional[i]);
+            if (maArg387.object) {
+                const std::string formArg387 = formNameOfRefExpr(*maArg387.object);
+                if (!formArg387.empty()
+                    && findExternalFormControl(formArg387, maArg387.memberName) != nullptr) {
+                    suppressDefaultProp_ = true;
+                }
+            }
+        }
         // 账 §42: 形参是**工程内 UserControl**（`ByRef tudSource As pdSpinner`）时与 Object 同档。
         // 判据问 cParamClassPtrType —— "这个槽收不收类实例指针"的唯一口径：类形参在语义层被
         // 折成 Variant，typeRefName 是空的，只有它答得出 `vb6_cls_X*`。

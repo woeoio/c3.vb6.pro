@@ -40,8 +40,21 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
                 && ctrlArrayElemDefaultProp(formSet, maSet.memberName).folds;
         }
     }
+    /* 账 #305 第65刀: 跨窗体裸控件作 Set 右值 (`Set o = frmMain.txtTime`) 同属对象引用
+     * 那一档 —— 不抑制的话 form_builtin 的外部控件臂会按值语境折默认属性 (.Text)。 */
+    bool extFormCtrl = false;
+    if (value && value->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& maSetE = static_cast<MemberAccessExpr&>(*value);
+        if (maSetE.object) {
+            const std::string formSetE = formNameOfRefExpr(*maSetE.object);
+            if (!formSetE.empty()
+                && findExternalFormControl(formSetE, maSetE.memberName) != nullptr) {
+                extFormCtrl = true;
+            }
+        }
+    }
     const bool savedSuppress = suppressDefaultProp_;
-    if (bareIdent || ctrlArrElem) suppressDefaultProp_ = true;
+    if (bareIdent || ctrlArrElem || extFormCtrl) suppressDefaultProp_ = true;
     emitExpr(*value);
     suppressDefaultProp_ = savedSuppress;
 }
