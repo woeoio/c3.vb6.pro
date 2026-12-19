@@ -88,3 +88,13 @@
 - 改过头/片段后，强制下次构建一定吃到：`pwsh scripts/check_stale_build.ps1 -Fix`（只 touch 全部 `.cpp` + 各 `cmake_pch.hxx` 的 mtime，不删文件），再跑 `build.bat`；或一步到位 `-Fix -Build`。
 - 临时手操：touch 受影响的父 `.cpp`（`.inc` 由某 `.cpp` 体内 `#include`）或直接删该 obj 再 build。
 - 彻底修（需本人）：给 VS 装英文语言包后构建环境 `set VSLANG=1033`，增量自愈。详见 `ai/C3_DISPATCHABLE_OBJPTR_ARCH.md` §13.15。
+
+## 编译新工程时的属性/事件补齐方法论（禁止硬编码）
+
+编译 VB6 工程时，设计器（.frm/.frx）声明的**属性与事件缺什么必须补什么**，且一律走通用路径，不许再往 `cgen_form_ctrl_style_apply.inc` 加一次性特判硬编码：
+
+1. **权威清单**：每控件的全部属性/事件/枚举见 `ai/112`（总量表）与 `docs/vb6_ctlprops.{json,md}`（typelib 导出，脚本 `scripts/dump_vb6_typelib.ps1`）。缺什么以 typelib 为准，不靠语料猜。
+2. **缺口发现**：编译期 `[C3_DESIGN_PROP_UNHANDLED cls=… name=… value=…]`（stderr）就是补齐队列——新工程出现即对照 ai/112 第三节登记，然后补。
+3. **补齐姿势**：按 `ai/111` 三层管线设计推进——正交属性走表驱动（`{属性名, 类谓词, 发射器}`），样式位走归一表，异型集合（Panels/Tabs/List+ItemData）才留分支；新属性先查 RTL 有没有 setter，没有就补 RTL 再接表，**不做只服务单个工程的点杀**。
+4. **事件同理**：控件事件缺口对照 ai/112 事件列逐项核对；补事件走 wndproc 分发通用机制，不逐个硬编码。
+5. **完成后**：更新 ai/112 进度表（✔/◐/☐/✘）并在缺口列留 UNHANDLED 证据；受 `.inc` 影响的重构建走 `check_stale_build.ps1 -Fix -Build`。
