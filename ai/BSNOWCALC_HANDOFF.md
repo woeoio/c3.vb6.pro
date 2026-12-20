@@ -78,3 +78,12 @@ _DragDrop`（WM_ 拖放或 mouse 序列驱动）。属独立小刀。
 - 全绿后与参考 `SnowCalcBox.exe` 比运行（计算器主流程：输入、运算、pOk/pCancel 回传、按钮控件数组布局）。
 - 各簇落地后照惯例上 emit-shape / 静态门防回归（尤其簇 B 的 Form 事件是新增能力，值得钉 `Test-EmitcShape`）。
 - 参考 exe 909KB 且能跑，说明 VB6 接受 Form 自定义事件 → 簇 B 是真需求，不是工程写错。
+
+## 关键调研 (2026-12-20): 簇 B 是"窗体对象模型"大特性, 非小修
+实测生成码 (session 99668111675500_12952):
+- frmCalculator **没有** `vb6_cls_frmCalculator` 类 struct; 事件过程全是 `static void vb6_frmCalculator_cmdCancel_Click(void)` (无实例)。
+- 窗体在 C3 里是 **HWND 单例** (`vb6_hwnd_frmCalculator` + 全局量), 不是带 `->events` 的对象实例。
+- `WithEvents wCalc As frmCalculator` 因此**无对象可挂 sink**; `visit(RaiseEventStmt)` 硬发 `me->events` 也就无处寻 `me`。
+→ 结论: 簇 B ≠ 换个实例指针。要做的是给**声明 Event 的 Form 造 COM 对象 + events sink 容器 + 默认实例 + `WithEvents X As Form` 宿主连接**, 属改共享 cgen_form 窗体模型的**独立能力刀** (回归面 = 所有 GUI 工程, 且无本机像素测可验)。
+
+**据此调整顺序建议**: 先 A (控制数组下标 Variant→int) + C (String↔Double 隐式转换) 两个**局部装箱闸** (低风险、立刻降错误、让编译逼近 link 可 `--emit-c`/真跑验证); 簇 B (Form 事件源) 与 DragDrop/DragOver 各自作为**独立刀**专门设计+分片跑 GA。之前"OK→B先"是在以为 B 小的前提下; 现证据显示 B 是模型级特性, 故回退到先 A/C。
