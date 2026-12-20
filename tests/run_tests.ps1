@@ -11802,6 +11802,26 @@ Test-Vbp "b835_di_point_args_x86" "$Tests\b835_di_point_args\B835.vbp" $b835Expe
 $b839Expected = @("B839-CAT=AB:CD", "B839-DT=True")
 Test-Vbp "b839_text_concat_drawtext" "$Tests\b839_text_concat_drawtext\B839.vbp" $b839Expected
 Test-Vbp "b839_text_concat_drawtext_x86" "$Tests\b839_text_concat_drawtext\B839.vbp" $b839Expected -Arch "x86"
+# b836: .ctl 设计期 BackColor/ForeColor/BorderStyle/Text 经属性包落到 UC 宿主与子控件并重绘。
+$b836Expected = @("B836-BORDER=True:True", "B836-TXTVIS=1:1", "B836-TXTSTATE=16777215:0:seed", "B836-FC=1:255", "B836-FC=2:16711680")
+Test-Vbp "b836_uc_visual_props" "$Tests\b836_uc_visual_props\B836.vbp" $b836Expected
+Test-Vbp "b836_uc_visual_props_x86" "$Tests\b836_uc_visual_props\B836.vbp" $b836Expected -Arch "x86"
+# b837: .frx 多行 Caption 资源引用与 Label AutoSize 高度。
+$b837Expected = @("B837-LEN=10", "B837-TALL=True")
+Test-Vbp "b837_frx_multiline_caption" "$Tests\b837_frx_multiline_caption\B837.vbp" $b837Expected
+Test-Vbp "b837_frx_multiline_caption_x86" "$Tests\b837_frx_multiline_caption\B837.vbp" $b837Expected -Arch "x86"
+# b838: UC 设计期 Picture 属性包、Set 折默认 Picture 与 PaintPicture 自绘。
+$b838Expected = @("B838-DESIGN=True", "B838-PX=65280", "B838-AFTERSET=True", "B838-PX=16711680")
+Test-Vbp "b838_uc_picture_skin" "$Tests\b838_uc_picture_skin\B838.vbp" $b838Expected
+Test-Vbp "b838_uc_picture_skin_x86" "$Tests\b838_uc_picture_skin\B838.vbp" $b838Expected -Arch "x86"
+# b840: 设计期嵌套子 UC 收到鼠标消息后激活宿主事件链。
+$b840Expected = @("B840-HITS=1")
+Test-Vbp "b840_uc_design_child_click" "$Tests\b840_uc_design_child_click\B840.vbp" $b840Expected
+Test-Vbp "b840_uc_design_child_click_x86" "$Tests\b840_uc_design_child_click\B840.vbp" $b840Expected -Arch "x86"
+# b841: .ctl 内设计期 Image 控件数组从 .ctx 加载图片并按索引绘制。
+$b841Expected = @("B841-ARRC=2:0:1", "B841-I0=16711680", "B841-ARRC=2:0:1", "B841-I1=255")
+Test-Vbp "b841_uc_design_image_array" "$Tests\b841_uc_design_image_array\B841.vbp" $b841Expected
+Test-Vbp "b841_uc_design_image_array_x86" "$Tests\b841_uc_design_image_array\B841.vbp" $b841Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

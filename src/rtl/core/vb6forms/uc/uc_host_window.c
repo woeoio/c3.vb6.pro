@@ -180,6 +180,27 @@ void vb6_UC_SetHostBackColor(int32_t color) {
     if (h) vb6_SetControlBackColor((void*)h, color);
 }
 
+/* UserControl.BorderStyle: 0=None, 1=Fixed Single。VB6 的 Fixed Single 是 1px
+   黑/灰经典外框，并把控件客户区向内缩 1px（ScaleWidth/ScaleHeight 相应变小）。
+   以前这里只写全局变量，host 窗口永远没边：SnowCalcBox 主面板 9 行控件因此
+   全部“裸奔”，看不到每行独立边框。落 WS_BORDER + SWP_FRAMECHANGED 让系统
+   重算 NC 区域，WM_SIZE 随后把新的 client 尺寸写进实例记录，UserControl_Resize
+   里的 Txt/cmdDrop 布局自动缩进。 */
+void vb6_UC_SetHostBorderStyle(int32_t borderStyle) {
+    vb6_UserControl_BorderStyle = borderStyle;
+    HWND h = (HWND)vb6_UserControl_hWnd;
+    if (!h || !IsWindow(h)) return;
+    LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
+    LONG_PTR want = (borderStyle == 1) ? (style | WS_BORDER)
+                                       : (style & ~((LONG_PTR)WS_BORDER));
+    if (want == style) return;
+    SetWindowLongPtrW(h, GWL_STYLE, want);
+    SetWindowPos(h, NULL, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                 | SWP_FRAMECHANGED);
+    InvalidateRect(h, NULL, TRUE);
+}
+
 void vb6_UC_SetFontFlag(int32_t which, int32_t value) {
     if (which == 0) {
         vb6_UserControl_FontBold = value ? -1 : 0;
@@ -281,6 +302,7 @@ static HDC vb6_uc_activePaintDC = NULL;
    (见 cgen_assign_host_pseudo.inc), 不再只写全局变量。 */
 void vb6_UC_SetForeColor(int32_t ole) {
     vb6_UserControl_ForeColor = ole;
+    if (vb6_ucCurrent) vb6_ucCurrent->foreColor = ole;
     /* 目标 DC 不止 paint 那一档: ucTreeView 的 Draw 发生在事件里, 画在 AutoRedraw
        持久表面 (UserControl.hDC) 上, 那才是此刻要改色的 DC。 */
     HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
@@ -474,17 +496,6 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
        一个站点设一次，三条 DC 路径 (AutoRedraw / DIB / 目标) 都吃到。 */
     SetBkMode(dc, TRANSPARENT);
 
-    /* 账 <font-color>: 真 VB6 里 `UserControl.ForeColor = v` 会落到 hDC 的文本色,
-       控件里的 `DrawTextW UserControl.hDC, ...` 因此吃 ForeColor / SelectedForeColor。
-       C3 以前只把它写进 vb6_UserControl_ForeColor 全局, DC 文本色永远是黑的 ——
-       实测 uc12 选中页签标题 (SelectedForeColor=#CE00EF 品红) 与 uc9 "OPEN EDITOR"
-       (ForeColor=vbHighlightText 白) 全被画成黑字 (问题 1)。这里每条 DC 路径都先
-       按全局值设一次, 控件随后的赋值 (vb6_UC_SetForeColor) 再逐段覆盖。 */
-    {
-        int32_t fc = vb6_UserControl_ForeColor;
-        COLORREF cr = vb6_ColorToColorRef(fc);
-        SetTextColor(dc, cr);
-    }
     /* 嵌套绘制 (透明 UC 的 composeBelow 会给兄弟发 WM_PRINTCLIENT) 会进到这里:
        保存外层 DC, 回来后还原, 否则外层控件随后的 ForeColor 赋值落不到自己的 DC。 */
     HDC prevPaintDC = vb6_uc_activePaintDC;
@@ -512,6 +523,11 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
     r->hdc = dc;
     vb6_UCSaved saved;
     vb6_uc_push(r, &saved);
+    /* 账 <font-color>: 真 VB6 里 `UserControl.ForeColor = v` 会落到 hDC 的文本色,
+       控件里的 `DrawTextW UserControl.hDC, ...` 因此吃 ForeColor / SelectedForeColor。
+       每实例 ForeColor 已迁进 r->foreColor (push 后会还原到全局), 这里在 push 之后
+       按当前实例值设 DC 文本色, 否则后建/后改的控件会把先前控件的字色污染掉。 */
+    SetTextColor(dc, vb6_uc_resolve_color(vb6_UserControl_ForeColor));
     vb6_uc_trace("paint.begin", r->desc->typeName, r->me);
     r->desc->paint(r->me);
     vb6_uc_trace("paint.end", r->desc->typeName, r->me);

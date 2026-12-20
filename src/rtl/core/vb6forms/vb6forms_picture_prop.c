@@ -995,6 +995,70 @@ void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv) {
     InvalidateRect(hw, NULL, TRUE);
 }
 
+/* UserControl.PaintPicture: SnowCalcButton 的 9 宫格皮肤在 UserControl 的 Paint 里
+   逐片画到 UserControl.hDC。坐标参数单位是 UserControl.ScaleMode (默认缇),
+   来源/目标都按 DC 的 DPI 折算成像素; 源矩形按 HIMETRIC (y 向上) 翻转后交给
+   IPicture::Render。 */
+void vb6_UserControl_PaintPicture(void* picture, float destX, float destY,
+                                  float destW, float destH, float srcX,
+                                  float srcY, float srcW, float srcH, ...) {
+    extern void* vb6_UserControl_hDC;
+    extern void* vb6_UserControl_hWnd;
+    IUnknown* unk;
+    IPicture* pPic = NULL;
+    HDC dc;
+    int ownDc = 0;
+    OLE_XSIZE_HIMETRIC hmW = 0;
+    OLE_YSIZE_HIMETRIC hmH = 0;
+    int dpiX, dpiY, x, y, w, h;
+    double k, sxHm, syHm, swHm, shHm;
+
+    if (!picture) return;
+    unk = (IUnknown*)picture;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &IID_IPicture, (void**)&pPic)) || !pPic)
+        return;
+    dc = (HDC)vb6_UserControl_hDC;
+    if (!dc) {
+        HWND hw = (HWND)vb6_UserControl_hWnd;
+        if (!hw) { pPic->lpVtbl->Release(pPic); return; }
+        dc = GetDC(hw);
+        ownDc = 1;
+    }
+    pPic->lpVtbl->get_Width(pPic, &hmW);
+    pPic->lpVtbl->get_Height(pPic, &hmH);
+    dpiX = GetDeviceCaps(dc, LOGPIXELSX); if (dpiX <= 0) dpiX = 96;
+    dpiY = GetDeviceCaps(dc, LOGPIXELSY); if (dpiY <= 0) dpiY = 96;
+    x = (int)(destX * (float)dpiX / 1440.0f + 0.5f);
+    y = (int)(destY * (float)dpiY / 1440.0f + 0.5f);
+    w = (int)(destW * (float)dpiX / 1440.0f + 0.5f);
+    h = (int)(destH * (float)dpiY / 1440.0f + 0.5f);
+    if (w <= 0 || h <= 0) {
+        if (ownDc) ReleaseDC((HWND)vb6_UserControl_hWnd, dc);
+        pPic->lpVtbl->Release(pPic);
+        return;
+    }
+    /* 源坐标同为缇 (ScaleMode=1): 1 英寸 = 1440 缇 = 2540 HIMETRIC。 */
+    k = 2540.0 / 1440.0;
+    swHm = srcW * k;
+    shHm = srcH * k;
+    if (swHm <= 0) swHm = hmW;
+    if (shHm <= 0) shHm = hmH;
+    if (srcX != 0.0f || srcY != 0.0f || srcW != 0.0f || srcH != 0.0f) {
+        sxHm = srcX * k;
+        syHm = hmH - srcY * k;   /* HIMETRIC y 向上: 顶边 y = hmH - top */
+    } else {
+        sxHm = 0;
+        syHm = hmH;
+    }
+    pPic->lpVtbl->Render(pPic, dc, x, y, w, h,
+                         (OLE_XPOS_HIMETRIC)(int)sxHm,
+                         (OLE_YPOS_HIMETRIC)(int)syHm,
+                         (OLE_XSIZE_HIMETRIC)(int)swHm,
+                         (OLE_YSIZE_HIMETRIC)(-(int)shHm), NULL);
+    if (ownDc) ReleaseDC((HWND)vb6_UserControl_hWnd, dc);
+    pPic->lpVtbl->Release(pPic);
+}
+
 /* Form.Picture = <StdPicture> / Nothing —— VB6 把它作为背景图铺在 (0,0) 原尺寸;
    AutoRedraw=True 时实际落在记忆位图上, 所以这里同步画进 AutoRedraw DC。 */
 void vb6_FormSetPictureProp(void* hwnd, const void* variant) {

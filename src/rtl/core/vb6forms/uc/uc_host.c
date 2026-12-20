@@ -242,6 +242,7 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     saved->fontBold = vb6_UserControl_FontBold;
     saved->fontUnderline = vb6_UserControl_FontUnderline;
     saved->current = vb6_ucCurrent;
+    saved->foreColor = vb6_UserControl_ForeColor;
     saved->displayName = (void*)vb6_Ambient_DisplayName;
 
     vb6_uc_defaultFont();
@@ -290,6 +291,7 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     vb6_UserControl_Extender.Index = r->index;      // §56: 控件数组下标 (-1=非数组)
     vb6_UserControl_FontBold = r->fontBold;
     vb6_UserControl_FontUnderline = r->fontUnderline;
+    vb6_UserControl_ForeColor = r->foreColor;
     vb6_ucCurrent = r;
 
     // Fix 116: Ambient.DisplayName = 控件实例名 (VB6 语义)。
@@ -324,6 +326,7 @@ void vb6_uc_pop(const vb6_UCSaved* saved) {
     vb6_UserControl_Extender = saved->ext;           // Fix 133u
     vb6_UserControl_FontBold = saved->fontBold;
     vb6_UserControl_FontUnderline = saved->fontUnderline;
+    vb6_UserControl_ForeColor = saved->foreColor;
     vb6_ucCurrent = saved->current;
     vb6_Ambient_DisplayName = (BSTR)saved->displayName;   // Fix 116
     vb6_uc_syncParentControls();
@@ -920,8 +923,12 @@ void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t 
     HWND parent = (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    /* VB6 设计面 TextBox 默认 Visible=True：只有 .ctl 显式写 Visible=0 时才隐藏
+       （cgen 在创建后发 vb6_SetControlVisible(...,0) 覆盖）。此前这里默认把 EDIT
+       建成隐藏，SnowCalcBox.ctl 的 Txt 又没有写 Visible，于是整个输入框永远不可见
+       —— 主界面每个下拉框里的数值区空白，计算器回填 Txt.Text 也看不到。 */
     HWND edit = CreateWindowExW(0, L"EDIT", L"",
-                                WS_CHILD | ES_AUTOHSCROLL,  /* 初始隐藏, 由控件代码控制 Visible */
+                                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
                                 vb6_TwipToX(left), vb6_TwipToY(top),
                                 vb6_TwipToX(width), vb6_TwipToY(height),
                                 parent, NULL, hInst, NULL);
@@ -1062,6 +1069,10 @@ void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int3
 // 复用 Controls.Add 走的 vb6_UC_HostCreate (它自带 push/pop 宿主上下文, 可安全递归)。
 // typeName 不是已登记 UC (如第三方 OCX 子控件) 时 findDesc 返回 NULL → 本函数返回
 // NULL, 与"从没建"一致, 不会更糟。parent = 当前 UC 的宿主窗口。
+// 与 frmMain 里的工程 UC 子控件同一口径: HostCreate 后必须 ActivateHost，否则
+// pendingActivate 永不清、r->ready 恒 false —— 子 UC 的鼠标消息全部被 uc_host_window
+// 的鼠标分支 (`if (!r->ready) break`) 丢掉（SnowCalcBox 里 cmdDrop 点不开计算器）。
+void vb6_UC_ActivateHost(void* hwnd);
 void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
                                      int32_t left, int32_t top, int32_t width, int32_t height) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
@@ -1072,6 +1083,7 @@ void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
        `.ctl` 设计面 (ucFolder 的 ViewTabs = ucTabStrip authored 在 ucFolder 自己身上),
        authored 容器就是 parent ⇒ 按精确容器覆盖回来。后写的那一戳赢。 */
     vb6_GeomOwnerStamp(hw, parent);
+    if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
 
@@ -1090,6 +1102,7 @@ void* vb6_UC_CreateDesignUserControlIn(const char* typeName, const char* ctrlNam
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, -1);
     vb6_GeomOwnerStamp(hw, parent);
+    if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
 
@@ -1103,6 +1116,7 @@ void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrl
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, index);
     vb6_GeomOwnerStamp(hw, parent);
+    if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
 // 隐藏窗口 + 真实 SetTimer; WM_TIMER 时按 VB6_TimerEnabled/Interval 属性决定

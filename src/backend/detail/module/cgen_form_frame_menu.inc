@@ -269,9 +269,10 @@
                     c_.emitLine("{ void* _bag = vb6_UC_PropBagCreate();");
                     // Fix: .frx 属性包块 (UserControl 持久化 PropertyBag) —— 交原始字节,
                     // 运行期由 RTL 的 PropertyBag.Contents 解析 (见 uc_propbag.c)。
-                    auto emitFrxBagBlob = [&](const std::string& litName,
+                    auto emitFrxBagBlob = [&](const std::string& putFn,
+                                              const std::string& litName,
                                               const std::vector<uint8_t>& bytes) {
-                        c_.emitLine("vb6_UC_BagPutBin(_bag, " + litName + ",");
+                        c_.emitLine(putFn + "(_bag, " + litName + ",");
                         std::string line = "\"";
                         for (unsigned char b : bytes) {
                             if (b == '"')        line += "\\\"";
@@ -310,9 +311,14 @@
                             if (idl == "true")  c_.emitLine("vb6_UC_BagPutBool(_bag, " + litName + ", -1);");
                             else if (idl == "false") c_.emitLine("vb6_UC_BagPutBool(_bag, " + litName + ", 0);");
                         } else if (kvb.second.type == FrmValueType::FrxReference && frxLoaded) {
+                            FrxBlobBytes spB114 = FrxReader::readStdPicturePayload(kvb.second.frxOffset);
+                            if (spB114.found) {
+                                emitFrxBagBlob("vb6_UC_BagPutPicture", litName, spB114.bytes);
+                                continue;
+                            }
                             FrxPropBagBlob pbB114 = FrxReader::readPropBagBlob(kvb.second.frxOffset);
                             if (pbB114.found) {
-                                emitFrxBagBlob(litName, pbB114.bytes);
+                                emitFrxBagBlob("vb6_UC_BagPutBin", litName, pbB114.bytes);
                             } else {
                             /* Fix ucSlider 2026-11-08: 容器内子控件的二进制属性 (`arrimgknob`
                                这类图片槽) 走的是 .frx 的 **DocProperty** 块, 负载是 PNG/JPEG
@@ -324,7 +330,7 @@
                             FrxBlobBytes dbB114 = FrxReader::readDocBlobBytes(kvb.second.frxOffset);
                             if (dbB114.found && FrxReader::detectFormat(dbB114.bytes.data(), dbB114.bytes.size())
                                     != FrxImageFormat::Unknown) {
-                                emitFrxBagBlob(litName, dbB114.bytes);
+                                emitFrxBagBlob("vb6_UC_BagPutBin", litName, dbB114.bytes);
                             } else {
                             FrxTextData dsB114 = FrxReader::readDocString(kvb.second.frxOffset);
                             if (!dsB114.text.empty()) {
@@ -469,6 +475,10 @@
                 if (ccIt != child.properties.end() && ccIt->second.type == FrmValueType::String) {
                     std::string raw = ccIt->second.rawText;
                     if (raw.size() >= 2 && raw.front() == 0x22 && raw.back() == 0x22) childCaption = raw.substr(1, raw.size() - 2);
+                } else if (ccIt != child.properties.end()
+                           && ccIt->second.type == FrmValueType::FrxReference && frxLoaded) {
+                    auto capTxt = FrxReader::readText(ccIt->second.frxOffset);
+                    if (!capTxt.text.empty()) childCaption = capTxt.text;
                 }
                 auto ctIt2 = child.properties.find("Text");
                 if (ctIt2 != child.properties.end() && ctIt2->second.type == FrmValueType::String) {
@@ -481,7 +491,7 @@
                     // 账 #83(b2): 扩展样式与顶层同出口 —— 容器嵌在容器里时，**这一条路**也得给它
                     // WS_EX_CONTROLPARENT，否则嵌在 Frame 里的 Frame 仍然走不进 tab 序。
                     std::string createArgs =
-                        "\"" + std::string(childClass) + "\", \"" + childCaption + "\","
+                        "\"" + std::string(childClass) + "\", \"" + escapeCString(childCaption) + "\","
                         + std::to_string(childStyle) + "L, "
                         + std::to_string(controlContainerExStyleBit(child)) + "L,"
                         + std::to_string(cLeft) + ", " + std::to_string(cTop) + ", "

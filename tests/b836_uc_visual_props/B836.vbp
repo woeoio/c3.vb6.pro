@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form836.frm
+UserControl=Uc836; Uc836.ctl
+Startup="Form836"
+Command32=""
+Name="B836"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

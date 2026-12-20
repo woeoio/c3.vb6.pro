@@ -163,6 +163,9 @@ typedef struct vb6_UCRec {
     // ambient=#393939) 会把先建控件的后续重绘底色一起改掉 (实测 ucSlider1(4) 的
     // 73 DIP 里整片被刷成 #393939, 参考 VB6 是窗体色 f0f0f0)。创建时定死, 重绘只读本格。
     int32_t   ambientBack;
+    // UserControl.ForeColor 每实例一份: 此前只有裸全局, 后创建的控件/属性赋值
+    // 会把先前控件重绘时的 DC 文本色一起污染 (实测 cmdList 白字变青绿)。
+    int32_t   foreColor;
     // 账 #305 第四百廿九刀: `UserControl.FillColor = v` 选进当前 DC 的那枚 solid brush,
     // 跟踪它以便下次替换时 DeleteObject (McListBox 选中项 Rectangle 填充靠这个 brush)。
     HBRUSH    fillBrush;
@@ -205,6 +208,7 @@ typedef struct vb6_UCSaved {
     int16_t fontBold;             // ucTreeView: UserControl.FontBold 存档
     int16_t fontUnderline;        // ucTreeView: UserControl.FontUnderline 存档
     vb6_UCRec* current;
+    int32_t foreColor;
     void*   displayName;          // Fix 116: Ambient.DisplayName (BSTR)
 } vb6_UCSaved;
 

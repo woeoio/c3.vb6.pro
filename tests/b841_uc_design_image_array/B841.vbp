@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form841.frm
+UserControl=Uc841; Uc841.ctl
+Startup="Form841"
+Command32=""
+Name="B841"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

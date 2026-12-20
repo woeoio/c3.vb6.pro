@@ -227,6 +227,13 @@ void CCodeGen::emitControlHandleDecls(const FrmFormDesc& frmDesc) {
 // PropertyPage 对外是类, 其可见内容由代码绘制到 UserControl.hDC / hwnd,
 // 子控件句柄保持 NULL (RTL 的属性 setter 对 NULL 句柄是安全空操作).
 void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind kind, Module& module) {
+    // .ctl/.pag 的设计期子控件也可能带 Picture（资源在 .ctx/.pgx）：如 SnowCalcBox.ctl
+    // 的 imgButton 数组，图片是运行时给 SnowCalcButton 换肤的唯一来源。.frm 走
+    // emitFormFramework 的 frx 加载；这里（UserControl/PropertyPage 车道）此前从不加载，
+    // 于是 readPicture 永远报 ".frx file not loaded"，所有图片退化成空。
+    if (!frmDesc.frxFilePath.empty()) {
+        FrxReader::load(frmDesc.frxFilePath);
+    }
     // Fix 110f: 记录设计器种类 (.pag 为 PropertyPage, .ctl 为 UserControl),
     // 二者在宿主内建成员前缀上不同: vb6_PropertyPage_* / vb6_UserControl_*.
     // 种类读 Module::docKind (driver 按扩展名一处写入, 账 #217 第二刀) —— 以前这里从
@@ -908,9 +915,22 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::Image) {
                 // 同上: **VB.Image** (ucTab.imgIcon)。`ucTab.Icon` setter 写它。
-                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignImage("
+                // 设计面 Image 控件数组（SnowCalcBox.imgButton 0..62）必须落进 vb6_arr_*：
+                // 控件数组没有单值 vb6_hwnd_ 槽，代码里读的是 imgButton(i)→CtrlArr_GetAt。
+                const std::string creator = "vb6_UC_CreateDesignImage("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
-                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ")";
+                const bool isKidArr = knownControlArrays_.count(Symbol::toLower(child.controlName)) != 0;
+                const int kidIdx = child.index >= 0 ? child.index : 0;
+                if (isKidArr) {
+                    c_.emitLine("    { void* vb6_kid_h = " + creator + ";");
+                    c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                                + std::to_string(kidIdx) + ", vb6_kid_h); }");
+                    kidHwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                                  + std::to_string(kidIdx) + ")";
+                } else {
+                    c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = " + creator + ";");
+                }
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::ListBox) {
                 // 账 #305 第385刀: 设计器子控件 **VB.ListBox** (CheckBoxCombo.ctl 的 lstListCheckBox)。
@@ -1020,6 +1040,36 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 && child.controlType == FrmControlType::Unknown) {
                 c_.emitLine("    vb6_ComSetProp(" + dh + ", L\"Orientation\", vb6_ComPackInt("
                     + std::to_string(orIt->second.intValue) + "));  /* design Orientation */");
+            }
+            // 设计面子控件 Picture（.ctl/.pag 的 .ctx/.pgx）：SnowCalcBox.ctl 的隐藏
+            // imgButton 数组靠它们的图片给 SnowCalcButton 换肤；此前只建窗口不加载
+            // Picture ⇒ 所有样式拿到空图，下拉按钮一片空白。
+            if (child.controlType == FrmControlType::Image ||
+                child.controlType == FrmControlType::PictureBox ||
+                child.controlType == FrmControlType::CommandButton ||
+                child.controlType == FrmControlType::OptionButton ||
+                child.controlType == FrmControlType::CheckBox) {
+                auto picIt = child.properties.find("Picture");
+                if (picIt != child.properties.end() && picIt->second.type == FrmValueType::FrxReference) {
+                    FrxPictureData pic = FrxReader::readPicture(picIt->second.frxOffset, false);
+                    if (!pic.data.empty()) {
+                        std::string varName = "vb6_frx_pic_" + cIdent(ctl) + "_" + cIdent(child.controlName);
+                        if (child.index >= 0) varName += "_" + std::to_string(child.index);
+                        frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
+                        h_.emitLine(bytesToHexArrayDecl(varName));
+                        bool isGraphicalBtn = (child.controlType == FrmControlType::CommandButton ||
+                                               child.controlType == FrmControlType::OptionButton ||
+                                               child.controlType == FrmControlType::CheckBox) &&
+                                              child.properties.count("Style") &&
+                                              child.properties.at("Style").intValue == 1;
+                        c_.emitLine("{ void* vb6_pic = vb6_LoadPictureFromMemory(" + varName + ", " + varName + "_size);");
+                        if (isGraphicalBtn) {
+                            c_.emitLine("  if (vb6_pic) vb6_GraphicalBtn_SetImage((void*)" + dh + ", vb6_pic); }");
+                        } else {
+                            c_.emitLine("  if (vb6_pic) vb6_SetControlPicture((void*)" + dh + ", vb6_pic); }");
+                        }
+                    }
+                }
             }
         }
         c_.emitLine("}");

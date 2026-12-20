@@ -378,7 +378,7 @@
             std::transform(ctrlNameLower.begin(), ctrlNameLower.end(), ctrlNameLower.begin(), ::tolower);
             c_.emitLine("{ void* vb6_tmp_hwnd = vb6_CreateControl(");
             c_.indent();
-            c_.emitLine("\"" + std::string(win32Class) + "\", \"" + createCaption + "\",");
+            c_.emitLine("\"" + std::string(win32Class) + "\", \"" + escapeCString(createCaption) + "\",");
             c_.emitLine(std::to_string(style) + "L, " + std::to_string(exStyle) + "L,");
             c_.emitLine(std::to_string(left) + ", " + std::to_string(top) + ", "
                        + std::to_string(width) + ", " + std::to_string(height) + ",");

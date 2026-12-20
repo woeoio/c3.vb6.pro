@@ -478,6 +478,9 @@ void  vb6_UC_BagPutFont(void* bag, const wchar_t* name, void* font);
 // 运行期 `PropBag.Contents = <该字节数组>` 时由 uc_propbag.c 解析成扁平的
 // InitXCount / InitXText<i> ... 项 (VB6 PropertyBag 序列化格式)。
 void  vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t len);
+// 设计期 StdPicture 属性 (Picture/PictureMouseOn/PictureDown) 进属性包为可用的
+// IPictureDisp 对象: bytes = .frx 里 StdPicture 流 (CLSID + 'lt' + 图片数据)。
+void  vb6_UC_BagPutPicture(void* bag, const wchar_t* name, const char* bytes, int32_t len);
 // Fix 125: 字体对象身份判定 + 字段定位 (供 COM 属性读写层直接操作字体字段)
 int32_t vb6_UC_IsFont(const void* p);
 void*   vb6_UC_FontField(void* p, const wchar_t* name, int32_t* kind);

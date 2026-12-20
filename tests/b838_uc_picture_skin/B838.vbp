@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form838.frm
+UserControl=Uc838; Uc838.ctl
+Startup="Form838"
+Command32=""
+Name="B838"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

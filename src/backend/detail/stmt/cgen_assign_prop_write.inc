@@ -272,7 +272,22 @@
                                 // → C2440. VB6 这里把 Date/数值隐式转字符串 (CStr 规则).
                                 // 对数值/日期类 RHS 同样 wrapToBSTR (wrapToBSTR 按类型
                                 // 用 vb6_CStrDate/CStrDbl/CStrLong 等).
-                                if (isVariantSlot(valExpr, nullptr)) {  // P1.3: ast 不可得 (valExpr 距 emitExpr 超 5 行)
+                                bool valIsComRes266 = false;
+                                {
+                                    const size_t s266 = valExpr.find_first_not_of(" \t\r\n(");
+                                    static const char* const comRes266[] = {
+                                        "vb6_ComCall(", "vb6_ComCallByDispid(",
+                                        "vb6_ComGetProp(", "vb6_ComGetPropArg("
+                                    };
+                                    for (const char* pr266 : comRes266) {
+                                        if (s266 != std::string::npos
+                                            && valExpr.compare(s266, strlen(pr266), pr266) == 0) {
+                                            valIsComRes266 = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (isVariantSlot(valExpr, nullptr) || valIsComRes266) {  // P1.3: ast 不可得 (valExpr 距 emitExpr 超 5 行)
                                     valExpr = wrapToBSTR(valExpr, *node.value);
                                 } else if (node.value) {
                                     const Vb6Type vt160w = inferExprType(*node.value);

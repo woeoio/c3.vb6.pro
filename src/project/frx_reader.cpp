@@ -482,6 +482,25 @@ FrxBlobBytes FrxReader::readDocBlobBytes(size_t offset) {
     return out;
 }
 
+FrxBlobBytes FrxReader::readStdPicturePayload(size_t offset) {
+    FrxBlobBytes out;
+    if (offset + 28 > fileData_.size()) return out;
+    const uint8_t* base = fileData_.data() + offset;
+    static const uint8_t kStdPicGuid[16] = {
+        0x04, 0x52, 0xE3, 0x0B, 0x91, 0x8F, 0xCE, 0x11,
+        0x9D, 0xE3, 0x00, 0xAA, 0x00, 0x4B, 0xB8, 0x51
+    };
+    if (memcmp(base + 4, kStdPicGuid, 16) != 0) return out;
+    if (!(base[20] == 'l' && base[21] == 't')) return out;
+    uint32_t payloadLen = readLE32(base);
+    if (payloadLen < 24 || offset + 4 + (size_t)payloadLen > fileData_.size()) return out;
+    uint32_t imgSize = readLE32(base + 24);
+    if (imgSize == 0 || (uint64_t)24 + imgSize > (uint64_t)payloadLen + 2) return out;
+    out.found = true;
+    out.bytes.assign(base + 4, base + 4 + payloadLen);
+    return out;
+}
+
 // ============================================================
 // GBK -> UTF-8 转换
 // ============================================================

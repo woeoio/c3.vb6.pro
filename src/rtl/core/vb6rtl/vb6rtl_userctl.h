@@ -113,6 +113,11 @@ struct vb6_UserControl_Ambient_Type { vb6_ComIface_Font* Font; };
 extern struct vb6_UserControl_Ambient_Type vb6_UserControl_Ambient;
 
 void vb6_UserControl_Refresh(void);
+// `UserControl.PaintPicture pic, dx, dy, dw, dh, sx, sy, sw, sh, [opcode]`
+// 坐标单位为 UserControl.ScaleMode (默认缇); 画到当前 UserControl.hDC。
+void vb6_UserControl_PaintPicture(void* picture, float destX, float destY,
+                                  float destW, float destH, float srcX,
+                                  float srcY, float srcW, float srcH, ...);
 // Fix <vbeclipse>: `UserControl.Line (x1,y1)-(x2,y2), [color], [mode]`
 // (ucTab.ctl:231-241). 生成端把 `-` 连写的坐标对拍平为 5 个固定实参, 末参
 // `, B` / `, BF` 模式常量按 Fix 102 口径原样追加 → 需变参承接 (5 参与 6 参
@@ -356,6 +361,7 @@ extern int16_t vb6_UserControl_FontUnderline;
  void vb6_UC_SetFontFlag(int32_t which, int32_t value);   /* which: 0=Bold 1=Underline */
  /* 账 #305 第四百廿七刀: `UserControl.BackColor = v` 落 host 窗口 (修列表底色灰)。 */
  void vb6_UC_SetHostBackColor(int32_t color);
+void vb6_UC_SetHostBorderStyle(int32_t borderStyle);
 /* `UserControl.Extender.ZOrder v` 的实现 (HWND_TOP / HWND_BOTTOM)。 */
 void vb6_UC_ExtenderZOrder(int32_t* value, int32_t hasValue);
 /* 同上: 窗体第一帧之前把 TabStrip 宿主沉到父窗口最底 (VB6 实测 z 序)。 */

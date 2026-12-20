@@ -87,6 +87,14 @@
                 if (isVariantSlot(valHp, nullptr) && hostPseudoIsNumeric(objLowerHp, maHp->memberName)) {  // P1.3: ast 不可得 (valHp 距 emitExpr 超 5 行)
                     valHp = "vb6_VariantToLong(" + valHp + ")";
                 }
+                // 账 <font-color>: 右值可能是 late-bound COM 方法调用 (`PropBag.ReadProperty`
+                // → vb6_ComCall，返回堆上 VARIANT*)。此前直接 `(int32_t)(intptr_t)` 截指针低位
+                // 当颜色/数值：ForeColor 从白色 0xFFFFFF 变成堆地址低位 ⇒ 重绘字色青绿。
+                // 目标槽是数值时先按 VARIANT 取 Long，与 isVariantSlot 同一条口径。
+                if (valHp.compare(0, 12, "vb6_ComCall(") == 0
+                    && hostPseudoIsNumeric(objLowerHp, maHp->memberName)) {
+                    valHp = "vb6_VariantToLong(vb6_VariantFromComResult(" + valHp + "))";
+                }
                 /* Fix 294 / 3a: 目标是 vb6_Extender_* 全局时换通道, 别发裸赋值。
                    通道(vb6_UC_ExtenderField)已改指 vb6_UCRec.ext*, 裸写 vb6_Extender_X = v
                    进不去 => 用户代码改 Extender.Height/Width/Left/Top 静默不生效。
@@ -194,6 +202,20 @@
                     }
                     c_.emitLine("vb6_UC_SetHostBackColor((int32_t)(" + valHp
                                 + "));  /* UserControl.BackColor = v (落 host 窗口) */");
+                    return;
+                }
+                /* UserControl.BorderStyle = 1 (Fixed Single)：设计期大部分 UC（如
+                   SnowCalcBox）把边框写在 .ctl 头/属性包里，ReadProperties 里落到
+                   `UserControl.BorderStyle`。以前只写全局变量，host 窗口没有任何
+                   WS_BORDER ⇒ 每一行下拉框没有外框，和 VB6 主界面对不上。落 WS_BORDER
+                   同时让 client rect 内缩 1px，后续 UserControl_Resize 的 Txt/cmdDrop
+                   布局也跟着缩进，正好在边框以内。 */
+                if (tgtHp == "vb6_UserControl_BorderStyle") {
+                    if (isVariantSlot(valHp, nullptr)) {  // P1.3: ast 不可得
+                        valHp = "vb6_VariantToLong(" + valHp + ")";
+                    }
+                    c_.emitLine("vb6_UC_SetHostBorderStyle((int32_t)(" + valHp
+                                + "));  /* UserControl.BorderStyle = v (host 边框) */");
                     return;
                 }
                 c_.emitLine(tgtHp + " = " + valHp + ";  /* <host pseudo>.<prop> = v */");

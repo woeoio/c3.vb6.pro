@@ -138,6 +138,11 @@ public:
     // 是否真是图片由调用方 detectFormat 判断。
     static FrxBlobBytes readDocBlobBytes(size_t offset);
 
+    // 读取设计期 StdPicture 属性的原始 OLE 流 (含 StdPicture CLSID + 'lt' 头):
+    // 布局 [4B payloadLen][16B CLSID_StdPicture]['lt' 4B][DWORD imgSize][图片字节...]
+    // payloadLen 覆盖 CLSID 起的整块 (不含自身 4B), 交给属性包按 Picture 对象还原。
+    static FrxBlobBytes readStdPicturePayload(size_t offset);
+
     // 读取整数列表 (ListBox.ItemData)
     static FrxIntListData readIntList(size_t offset);
 

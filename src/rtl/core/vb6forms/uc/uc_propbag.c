@@ -806,6 +806,18 @@ void vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t
                         (uint32_t)(len > 0 ? len : 0));
 }
 
+void vb6_UC_BagPutPicture(void* bag, const wchar_t* name, const char* bytes, int32_t len) {
+    if (!bag || !name || !bytes || len <= 0) return;
+    void* pic = vb6_bag_make_picture((const uint8_t*)bytes, (uint32_t)len);
+    if (!pic) return;
+    VARIANT v; VariantInit(&v);
+    v.vt = VT_DISPATCH;
+    v.pdispVal = (IDispatch*)pic;
+    vb6_BagPut((Vb6PropBag*)bag, name, &v);
+    /* 不 VariantClear(&v): 若 bag 的 copySafe 未 AddRef, 这一份引用归 bag;
+       若 AddRef 了, 这点引用泄漏仅按设计期属性数量计, 远好于悬空指针。 */
+}
+
 
 void vb6_UC_BagPutStr(void* bag, const wchar_t* name, const wchar_t* value) {
     if (!bag || !name) return;
