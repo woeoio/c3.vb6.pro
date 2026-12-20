@@ -193,6 +193,23 @@ static inline void vb6_FreeANSI(char* ansi) {
     free(ansi);
 }
 
+// ANSI 转换后的字节数 (不含结尾 NUL), 与 vb6_BSTR_ToANSI_cap 产出的缓冲容量一致。
+// ByVal String 作可写缓冲回写时容量必须按 **ANSI 字节**算 (中文串 9 字符 = 18 字节);
+// 早先取 vb6_Len (字符数 9) → FromANSIBufFixed 只转回前 9 个 GBK 字节 ⇒ 长中文标题
+// 在第一次 Declare 调用 (DrawTextA) 回写时被腰斩成 "1.0 版经"。
+static inline int32_t vb6_BSTR_ToANSILen(BSTR bstr) {
+    if (!bstr) return 0;
+#ifdef _WIN32
+    UINT clen = SysStringLen(bstr);
+    if (clen == 0) return 0;
+    int len = WideCharToMultiByte(CP_ACP, 0, bstr, (int)clen, NULL, 0, NULL, NULL);
+    return len > 0 ? (int32_t)len : 0;
+#else
+    size_t clen = wcslen(bstr);
+    return (int32_t)clen;
+#endif
+}
+
 // Fix 161b-decl-out: Declare A 版 ByVal String 当**可写缓冲**时的 ANSI 转换。
 // 与 vb6_BSTR_ToANSI 的区别: 后者按 NUL 结尾算长度 (-1), 而 VB6 的
 // `buf = String$(256, 0)` 内容全是 NUL ⇒ 按 -1 只转出 1 字节, 远小于缓冲容量,
