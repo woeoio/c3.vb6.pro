@@ -14,6 +14,7 @@
                          &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
         dllCgen.setFormModuleNames(formModuleNames);  // Fix 086
     dllCgen.setControlModuleNames(controlModuleNames);  // §B217: 装箱行不能收 .ctl（C 值是 HWND）
+    dllCgen.setDeclareAnsiNames(declareAnsiNames);  // b820: 跨模块 Declare ANSI 编组名
         dllCgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086
         dllCgen.setDesignerFiles(&frmFiles_);  // Fix 112
         dllCgen.setStaticModuleVarNames(&dupModuleVarNames);  // Fix 093b: 撞名模块级变量转 static

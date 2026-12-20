@@ -16,6 +16,9 @@
     // 账 §56.48: 同形的第二张表 —— 工程内**用户控件 (.ctl) 模块名**。发码侧那一问
     // 「这个 WithEvents 的源类是不是 UC」只读它 (UC 那一路的汇不接上线)。
     std::unordered_set<std::string> controlModuleNames = collectControlModuleNames();
+    // b820: 跨模块 Declare 的 ANSI 编组名集 (非-wide), 下发给每个 CCodeGen, 修 knownDeclareAnsi_
+    // 只在声明模块内可见导致跨模块 `ByVal As String` 裸传 BSTR 的缺口 (libxl 等第三方 DLL)。
+    std::unordered_set<std::string> declareAnsiNames = collectDeclareAnsiNames();
     // Fix 086: 收集各模块 Public 常量表 (小写模块名 → 小写常量名 → 值).
     // 当本地同名过程符号 (如 cSerialPort.Sub SetDTR) 阻止了跨模块常量注入时,
     // Module.Const (modSerialPortAPI.SetDTR) 引用仍能内联数值.

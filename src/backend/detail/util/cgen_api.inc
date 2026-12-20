@@ -51,6 +51,13 @@
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (UC 那一路的汇不接上线:
     // 那一路的包装器按值、处理器按地址, 本来就对不上, 接上线 = 把不一致接活)。
     void setControlModuleNames(const std::unordered_set<std::string>& names) { knownControlModuleNames_ = names; }
+    // b820: 跨模块 Declare 的 ANSI 编组名集 (非-wide) —— driver 预扫全部模块下发。
+    // knownDeclareAnsi_ 原本只在「声明所在模块」发码时填, 跨模块调用 (libxl 声明在
+    // xlDeclaration.bas、调用在 Form1.frm) 查不到 → isDeclareAnsiCall=false → ByVal String
+    // 裸传 BSTR 给 ANSI DLL 函数 → 存盘失败/表名乱码。这里 merge 并集补上。
+    void setDeclareAnsiNames(const std::unordered_set<std::string>& names) {
+        for (const auto& n : names) knownDeclareAnsi_.insert(n);
+    }
     // 链接期收口: driver 装「<链接库名>.lib 在链接搜索路径上找得到吗」—— 动态 Declare 发不发
     // `#pragma comment(lib, ...)` 问它 (cgen_decl_api.cpp)。空/不装 ⇒ 不探测, 照发 (旧行为);
     // --emit-c 不装: 发码不依赖 MSVC 环境, 形状与基线全同。

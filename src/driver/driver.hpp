@@ -226,6 +226,9 @@ private:
     // 账 §56.48: 工程内**用户控件 (.ctl) 模块名**（小写）的唯一建造点（同 collectFormModuleNames 的形）。
     // 消费方 = 发码侧「这个 WithEvents 的源类是不是 UC」那一问。
     std::unordered_set<std::string> collectControlModuleNames() const;
+    // b820: 工程内所有**非-wide Declare 的 VB 名**（小写）的唯一建造点 —— 跨模块 ANSI 编组
+    // (ByVal String→LPSTR) 判据的共享名单, 下发给每个 CCodeGen (补 knownDeclareAnsi_ 的跨模块缺口)。
+    std::unordered_set<std::string> collectDeclareAnsiNames() const;
     void buildMemberAccessTable();
     // ai/084c: 类名(小写) → Class_Initialize 形参个数 (buildMemberAccessTable 顺带扫描,
     // 经 setCtorParamCounts 下发; 表内缺席 = 非本工程类, New 带实参在语义层报错)。

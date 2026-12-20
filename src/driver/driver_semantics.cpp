@@ -102,6 +102,23 @@ std::unordered_set<std::string> Driver::collectControlModuleNames() const {
     return names;
 }
 
+// b820: 跨模块 Declare ANSI 编组名集 —— 扫描所有模块的 DeclareDecl, 收非-wide 的 VB 名。
+// 与 cgen_decl_api.cpp 发码处 `knownDeclareAnsi_.insert(funcLower)` 同源 (那边只覆盖
+// 声明所在模块; 此并集下发给每个 CCodeGen, 修跨模块调用如 libxl 的 String→LPSTR 缺口)。
+std::unordered_set<std::string> Driver::collectDeclareAnsiNames() const {
+    std::unordered_set<std::string> names;
+    for (const auto& module : modules_) {
+        if (!module) continue;
+        for (const auto& d : module->declarations) {
+            if (!d || d->kind != ASTNodeKind::DeclareDecl) continue;
+            auto& dd = static_cast<DeclareDecl&>(*d);
+            if (dd.isWide || dd.name.empty()) continue;  // ai/024: DeclareWide 不做 ANSI 转换
+            names.insert(Symbol::toLower(dd.name));
+        }
+    }
+    return names;
+}
+
 // P6.3 共享化 (2026-11): 类型库符号的**唯一**建造点。
 //
 // 共享化之前这段代码在每个模块的循环里各跑一遍 —— 实测 539 模块 × 3042 符号
