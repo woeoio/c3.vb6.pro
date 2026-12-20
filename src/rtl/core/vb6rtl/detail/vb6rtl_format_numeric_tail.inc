@@ -184,12 +184,15 @@
             int ipStart = dropLeadZero ? 1 : 0;
             int ipLen2 = (int)wcslen(intPart);
             for (int i = ipStart; i < ipLen2; i++) result[rLen++] = intPart[i];
-
+        }
+        if (totalIntPh > 0 || totalFracPh > 0 || dotPos >= 0) {
             if (totalFracPh > 0 || dotPos >= 0) {
                 int showFrac = (int)wcslen(fracPart);
                 int minFrac = afterDot0;
                 while (showFrac > minFrac && fracPart[showFrac - 1] == L'0') showFrac--;
-                if (showFrac > 0 || afterDot0 > 0) {
+                /* VB6 里小数点本身是字面量: "0." / "." 即使没有小数占位符也保留尾点
+                   (SnowCalc 计算器 Format(0,"0.") 显示 "0."、Format(0,".") 作分隔符)。 */
+                if (showFrac > 0 || afterDot0 > 0 || dotPos >= 0) {
                     result[rLen++] = L'.';
                     for (int i = 0; i < showFrac; i++) result[rLen++] = fracPart[i];
                 }
