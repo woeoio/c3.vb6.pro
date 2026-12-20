@@ -438,6 +438,26 @@ function Test-ByValStrCopy {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+# === 静态对表: 跨模块 Declare 的 ByVal String → LPSTR ANSI 编组 (账 #624 b820) ===
+# 判据在 scripts/check_crossmod_declare_ansi.ps1。为什么要这道:
+#   Test-EmitcShape 正针已盯发码 (跨模块调用吃 _ansi_ char*); 此静态门再钉「建造者+三站 seed+
+#   消费侧判据+非-wide 跳过+夹具/登记在位」这组源码接线, 防有人删了 seed 或改了夹具把正针挪空。
+function Test-CrossmodDeclareAnsi {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] crossmod_declare_ansi ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_crossmod_declare_ansi.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 # === 静态对表: VT_ARRAY|VT_VARIANT 入站档 (账 #610 第344刀) ===
 # 判据在 scripts/check_var_arr_inbound.ps1。为什么要这道:
 #   形状门只哈希 --emit-c 的 stdout => **RTL 内部**改了什么它一个字都不管;
@@ -6332,6 +6352,17 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         # vb6_VariantFromValue(e));` 已不存在（临时量下标是全工程计数器，只能钉前缀）。
         'if (vb6_VariantLetOK(_vl',
         'vb6_VariantAssign(&keep, _vl'
+    )
+    # 账 #624 b820: 跨模块 Declare 的 ByVal String → LPSTR ANSI 编组 (libxl 等第三方 DLL
+    # 声明在 A 模块、调用在 B 模块)。knownDeclareAnsi_ 是 per-CCodeGen, 曾只在「声明所在模块」
+    # 填 → 跨模块调用查不到 → isDeclareAnsiCall=false → 裸传 BSTR 给 ANSI 函数 (存盘/表名乱码)。
+    # 修法: collectDeclareAnsiNames 预扫全模块, setDeclareAnsiNames seed 进每个 cgen。
+    # 夹具 = 声明 (a) + 调用 (b) 两 .bas 同编译; 这两枚针缺一 = 有人把跨模块 seed 又删了。
+    Test-EmitcShape "b820_crossmod_declare_ansi_shape" @(
+        "$Tests\test_crossmod_declare_ansi_a.bas",
+        "$Tests\test_crossmod_declare_ansi_b.bas") @(
+        'vb6_di_WritePrivateProfileStringA(_ansi_',   # DI 调用吃的是 _ansi_N char* (非裸 s/BSTR)
+        '= vb6_BSTR_ToANSI_cap(s)'                     # 跨模块声明的 String 形参实变量 s 被转 ANSI
     )
     # 账 #305 §B164 形⑤ 站③ (第一百八十四刀): 显式 `Let <变体> = …`。目标是不是 Variant 槽
     # 原先只有 AssignmentStmt 问 (六条判据内联), LetStmt 那一站从不问 ⇒ 非变体右值三形
@@ -19165,6 +19196,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-Q1AliasNarrowing }
     if (Enter-StaticShard) { Test-VcvarsCache }
     if (Enter-StaticShard) { Test-ByValStrCopy }
+    if (Enter-StaticShard) { Test-CrossmodDeclareAnsi }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
