@@ -1153,6 +1153,11 @@ function Update-WinSample {
         if (-not $State.Title) {
             try { $t = [string]$Proc.MainWindowTitle; if ($t) { $State.Title = $t } } catch { }
         }
+        # 多窗体 app (McListBoxHybrid: McBrowser / PicComplete …) 的 MainWindowHandle 会在几扇
+        # 顶层窗间摆动, 单取"第一个非空标题"抓到哪扇是竞态 → 通用 title 判据 flaky。这里把采样
+        # 期间**每个非空主标题**都累加进 TitleSeen, 判据放宽为「任一采样标题命中 titleWant 即过」
+        # —— 仍要求期望那扇窗确实出现过 (没启动/没导航照样红), 不弱化真判据。
+        try { $tn = [string]$Proc.MainWindowTitle; if ($tn -and ($State.TitleSeen -notcontains $tn)) { $State.TitleSeen += $tn } } catch { }
     } else {
         $State.Consec = 0
     }
@@ -1294,7 +1299,7 @@ function Test-GuiVbpCase {
     $obsSpanMs = 0
     $maxConsec = 0
     # 采样状态: Consec=当前连续可见次数, MaxConsec=历史最大, FirstMs/LastMs=可见段的首末时刻。
-    $samp = @{ Consec = 0; MaxConsec = 0; FirstMs = -1; LastMs = 0; Title = "" }
+    $samp = @{ Consec = 0; MaxConsec = 0; FirstMs = -1; LastMs = 0; Title = ""; TitleSeen = @() }
     $issues = @()
     $miss = @()
     $hit = 0
@@ -1421,6 +1426,8 @@ function Test-GuiVbpCase {
         $titleHit = $false
         if ($titleWant -and $seen) {
             if ($winTitle.IndexOf($titleWant, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $titleHit = $true }
+            # b820 放宽: 多窗体 app 主窗口摆动 → 任一采样标题命中即算 (TitleSeen 见 Update-WinSample)
+            if (-not $titleHit) { foreach ($st in $samp.TitleSeen) { if ($st.IndexOf($titleWant, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $titleHit = $true; break } } }
         }
         $cpTotal = $needles.Count
         if ($titleWant) { $cpTotal++ }
