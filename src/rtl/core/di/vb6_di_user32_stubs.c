@@ -136,13 +136,23 @@ intptr_t __stdcall vb6_di_ImageList_LoadImageW(intptr_t hi, intptr_t lpbmp, intp
 }
 
 /* ImageList_Add */
-intptr_t __stdcall vb6_di_ImageList_Add(intptr_t himl, intptr_t hbmImage, intptr_t hBMMask) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_Add)(himl, hbmImage, hBMMask);
+intptr_t __stdcall vb6_di_ImageList_Add(intptr_t hImageList, intptr_t hBmpImage, intptr_t hBMMask) {
+    /* 第364刀: VB 的 StdPicture.Handle 是 OLE_HANDLE (uint32, 非 LONG);
+     * .ctl 里 `ImageList_Add himl, Picture.Handle, 0` 走 VB Long → LongPtr
+     * 的 widening 会被 sign-extend (bit31=1 → 高 32 位全 F)。Windows x64 保证
+     * HBITMAP 都在低 4GB 内 (MS docs: "handles are meaningful only in the
+     * low 24 bits") —— 在 DI 层 zero-extend 三个句柄参数, 修 ComCtlsDemo 里
+     * 所有 ImageList 关联的图标 (ListView/Toolbar/StatusBar/Menu/TabStrip/
+     * TreeView/ImageCombo/CoolBar) 全线不显示。 */
+    hBmpImage = (intptr_t)(uintptr_t)(uint32_t)hBmpImage;
+    hBMMask   = (intptr_t)(uintptr_t)(uint32_t)hBMMask;
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_Add)(hImageList, hBmpImage, hBMMask);
 }
 
 /* ImageList_AddMasked */
-intptr_t __stdcall vb6_di_ImageList_AddMasked(intptr_t himl, intptr_t hbmImage, intptr_t crMask) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_AddMasked)(himl, hbmImage, crMask);
+intptr_t __stdcall vb6_di_ImageList_AddMasked(intptr_t hImageList, intptr_t hBmpImage, intptr_t crMask) {
+    hBmpImage = (intptr_t)(uintptr_t)(uint32_t)hBmpImage;
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_AddMasked)(hImageList, hBmpImage, crMask);
 }
 
 /* ImageList_BeginDrag */
@@ -256,8 +266,11 @@ int16_t __stdcall vb6_di_ImageList_Replace(intptr_t himl, intptr_t i, intptr_t h
 }
 
 /* ImageList_ReplaceIcon */
-intptr_t __stdcall vb6_di_ImageList_ReplaceIcon(intptr_t himl, intptr_t i, intptr_t hIcon) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_Replace)(himl, i, hIcon);
+intptr_t __stdcall vb6_di_ImageList_ReplaceIcon(intptr_t hImageList, intptr_t ImgIndex, intptr_t hIcon) {
+    hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;
+    /* 旧实现调 ImageList_Replace (要两个 HBITMAP) 而非 ImageList_ReplaceIcon (要 HICON).
+     * 第374刀: hImageList **不折 32 位** (HIMAGELIST 是 comctl32 堆指针, 见 AddIcon 上面). */
+    return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, (int)ImgIndex, (HICON)hIcon);
 }
 
 /* ImageList_SetIconSize */
@@ -311,13 +324,29 @@ intptr_t __stdcall vb6_di_SendMessageW(intptr_t hwnd, intptr_t wMsg, intptr_t wP
 }
 
 /* GetWindowLongA */
-intptr_t __stdcall vb6_di_GetWindowLongA(intptr_t hwnd, intptr_t nIndex) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindowLongA)(hwnd, nIndex);
+intptr_t __stdcall vb6_di_GetWindowLongA(intptr_t hWnd, intptr_t nIndex) {
+    /* GWL_WNDPROC(-4): Common-Controls v6 manifest makes the ANSI query return a
+       64-bit user32 WOW64 thunk (0xFFFFxxxx) that a 32-bit process cannot execute;
+       use GetWindowLongW for this index so VB6 subclass thunks get a real address. */
+    if (nIndex == -4)
+        return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindowLongW)(hWnd, nIndex);
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindowLongA)(hWnd, nIndex);
 }
 
 /* SetWindowLongA */
-intptr_t __stdcall vb6_di_SetWindowLongA(intptr_t hwnd, intptr_t nIndex, intptr_t dwNewLong) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(hwnd, nIndex, dwNewLong);
+intptr_t __stdcall vb6_di_SetWindowLongA(intptr_t Hwnd, intptr_t nIndex, intptr_t dwNewLong) {
+    /* 账 #305 第四百二十刀: GWL_WNDPROC(-4) 这一档的返回值(旧过程)也不能走 A 版 —
+     * 与 GetWindowLongA 同一根因: v6 manifest 下系统类窗口的 ANSI 版交回 WOW64 ANSI
+     * thunk(0xFFFFxxxx, 32 位进程不可执行)。改走 W 版, 返回真实原过程地址。 */
+    if (nIndex == -4)
+        return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongW)(Hwnd, nIndex, dwNewLong);
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);
+    if (getenv("C3_GF_TRACE")) {
+        fprintf(stderr, "[SWL] hwnd=%p idx=%ld new=%p old=%p\n",
+                (void*)Hwnd, (long)nIndex, (void*)dwNewLong, (void*)r);
+        fflush(stderr);
+    }
+    return r;
 }
 
 /* LockWindowUpdate */

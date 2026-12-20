@@ -407,8 +407,21 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             }
         }
         auto& _cache = typelibParser_->cachedResults();
+        // stdole2.tlb (OLE Automation) 的 IFont/IPicture/IPictureDisp 等在 C3 里是 VB
+        // 宿主/晚绑定投影：StdFont 是普通结构体，由 vb6_ComGetProp/ComCall 的字体分支
+        // 处理。把它们塞进 raw vtable 客户端映射会绕过宿主模型（K271 编译形态与运行时
+        // 都被打穿）。只对 VBP Reference 中的非 stdole2 原生接口开放 raw ABI。
+        auto isOleAutomationLib = [](const TypeLibResult* tl) {
+            if (!tl) return false;
+            std::string libid = tl->libidStr;
+            std::transform(libid.begin(), libid.end(), libid.begin(),
+                           [](unsigned char ch) { return (char)std::tolower(ch); });
+            return libid == "{00020430-0000-0000-c000-000000000046}" ||
+                   tl->name == "OLE Automation";
+        };
         for (size_t i = _refBefore; i < _cache.size(); ++i) {
             if (!_cache[i] || _cache[i]->fromExplicitTypelib || _cache[i]->fromAbiTypelib) continue;
+            if (isOleAutomationLib(_cache[i].get())) continue;
             // VBP Reference/Object/ComLib 载入的类型库：客户端纯 vtable 调用可取 ABI 签名。
             _cache[i]->fromVbpReference = true;
         }
