@@ -319,6 +319,7 @@ void CCodeGen::visit(VariableDecl& node) {
             std::string ftvLower = Symbol::toLower(ftvName);
             if (knownFormModuleNames_.count(ftvLower)) {
                 knownFormTypeVars_[lower] = ftvName;
+                if (node.isWithEvents) knownWithEventsFormVars_[lower] = ftvName;
             }
         }
         // 项目类实例 (Dim b As Button / Dim WithEvents b As Button) 的 C 类型同样是 void*,

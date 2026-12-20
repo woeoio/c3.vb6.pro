@@ -11778,6 +11778,14 @@ Test-Vbp "b829_uc_design_edit_x86" "$Tests\b829_uc_design_edit\B829.vbp" $b829Ex
 $b830Expected = @("B830-LINE=750", "B830-PAGE=2250", "B830-TRACK=300", "B830-UP=0", "B830-PROG=1500:5")
 Test-Vbp "b830_scroll_notify" "$Tests\b830_scroll_notify\B830.vbp" $b830Expected
 Test-Vbp "b830_scroll_notify_x86" "$Tests\b830_scroll_notify\B830.vbp" $b830Expected -Arch "x86"
+# b831: 窗体模块 WithEvents 变量事件桥：Set 赋窗体实例，RaiseEvent 派发到宿主处理器。
+$b831Expected = @("B831-SET=True", "B831-HITS=1")
+Test-Vbp "b831_form_withevents" "$Tests\b831_form_withevents\B831.vbp" $b831Expected
+Test-Vbp "b831_form_withevents_x86" "$Tests\b831_form_withevents\B831.vbp" $b831Expected -Arch "x86"
+# b832: .ctl 未写 Public 的 Event 声明默认 Public，RaisePing 派发到 <控件名>_Ping。
+$b832Expected = @("B832-HITS=1")
+Test-Vbp "b832_uc_default_event" "$Tests\b832_uc_default_event\B832.vbp" $b832Expected
+Test-Vbp "b832_uc_default_event_x86" "$Tests\b832_uc_default_event\B832.vbp" $b832Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

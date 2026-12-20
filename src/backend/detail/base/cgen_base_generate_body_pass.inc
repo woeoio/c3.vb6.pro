@@ -171,3 +171,49 @@
         }
     }
 
+    // === 窗体 WithEvents 事件分发 ===
+    // 窗体事件没有回调表指针数组: 宿主模块生成按事件名分派的静态函数, 窗体的
+    // RaiseEvent 通过 vb6_form_events_set_<Form> 注册的 dispatch 回调转到这里。
+    if (!knownWithEventsFormVars_.empty()) {
+        c_.emitBlank();
+        c_.emitLine("// === 窗体 WithEvents 事件分发 ===");
+        for (auto& [varLower, formName] : knownWithEventsFormVars_) {
+            struct FormEvtHandler {
+                std::string evtName;
+                std::string callName;
+            };
+            std::vector<FormEvtHandler> handlers;
+            const std::string prefix = varLower + "_";
+            for (auto& decl : module.declarations) {
+                if (!decl || decl->kind != ASTNodeKind::SubDecl) continue;
+                auto& sub = static_cast<SubDecl&>(*decl);
+                std::string subLow = Symbol::toLower(sub.name);
+                if (subLow.size() <= prefix.size() || subLow.compare(0, prefix.size(), prefix) != 0) continue;
+                if (!sub.params.empty()) continue;
+                auto* handlerSym = symTab_.lookup(sub.name);
+                if (!handlerSym) handlerSym = symTab_.lookupModule(sub.name);
+                if (!handlerSym) continue;
+                std::string declaredHandler = handlerDeclaredName(module, sub.name);
+                if (declaredHandler.empty()) declaredHandler = sub.name;
+                std::string procCall = cProcName(declaredHandler, handlerSym->access,
+                                                 isClassModule_ ? moduleName_ : "");
+                handlers.push_back({sub.name.substr(prefix.size()), procCall});
+            }
+            if (handlers.empty()) continue;
+            c_.emitLine("static void vb6_evt_form_" + varLower
+                        + "(void* handler, const wchar_t* eventName) {");
+            c_.indent();
+            c_.emitLine("(void)handler; (void)eventName;");
+            for (auto& h : handlers) {
+                std::string callArgs = "(";
+                if (isClassModule_) callArgs += classHandlerCast();
+                callArgs += ");";
+                c_.emitLine("if (_wcsicmp(eventName, L\"" + h.evtName + "\") == 0) { "
+                            + h.callName + callArgs + " return; }");
+            }
+            c_.dedent();
+            c_.emitLine("}");
+            c_.emitBlank();
+        }
+    }
+

@@ -34,6 +34,12 @@
         }
     }
 
+    // 窗体 WithEvents 事件分发函数的前向声明 (定义在 body_pass 末尾; Set 语句在两者之间)
+    for (auto& [varLower, formName] : knownWithEventsFormVars_) {
+        c_.emitLine("static void vb6_evt_form_" + varLower
+                    + "(void* handler, const wchar_t* eventName);");
+    }
+
     // === P7: 窗体模块额外代码 ===
     // 窗体模块需要: WndProc声明、控件句柄变量、控件创建函数
     if (module.isFormModule && frmDesc) {

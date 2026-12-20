@@ -930,6 +930,19 @@
                 c_.emitLine("}");
             }
         }
+        // 窗体 WithEvents: Set w = New frmX / Nothing 时接上/断开窗体事件分发器
+        // (窗体是单实例 HWND, 事件按模块名桥接到宿主模块的 w_Event 处理器)。
+        auto itWEF = knownWithEventsFormVars_.find(targetLower);
+        if (itWEF != knownWithEventsFormVars_.end()) {
+            const std::string formName = itWEF->second;
+            const std::string setFn = "vb6_form_events_set_" + cIdent(formName);
+            const std::string dispatchFn = "vb6_evt_form_" + targetLower;
+            const std::string hostExpr = isClassModule_ ? "(void*)me" : "NULL";
+            c_.emitLine("{ extern void " + setFn
+                        + "(void* handler, void (*dispatch)(void*, const wchar_t*));");
+            c_.emitLine("  if (" + target + ") " + setFn + "(" + hostExpr + ", " + dispatchFn
+                        + "); else " + setFn + "(NULL, NULL); }");
+        }
     }
 
     // P16: WithEvents控件变量赋值 - 无需额外操作

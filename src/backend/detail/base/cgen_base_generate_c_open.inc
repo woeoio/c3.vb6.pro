@@ -185,3 +185,26 @@
     if (isFormModule_ && !module.implements.empty())
         emitFormIfaceImplTables(module);
 
+    // 窗体自定义事件 (Event ... / RaiseEvent ...): 窗体不是工程类实例, 没有 me->events;
+    // 用一枚模块级分配函数把事件转给 WithEvents 宿主模块的 <var>_<Event> 处理器。
+    if (isFormModule_ && !isClassModule_) {
+        bool formHasEvents = false;
+        for (auto& decl : module.declarations) {
+            if (decl && decl->kind == ASTNodeKind::EventDecl) { formHasEvents = true; break; }
+        }
+        if (formHasEvents) {
+            const std::string fwId = cIdent(moduleName_);
+            h_.emitLine("void vb6_form_events_set_" + fwId
+                        + "(void* handler, void (*dispatch)(void*, const wchar_t*));");
+            c_.emitLine("static void* vb6_form_events_handler_" + fwId + " = NULL;");
+            c_.emitLine("static void (*vb6_form_events_dispatch_" + fwId
+                        + ")(void*, const wchar_t*) = NULL;");
+            c_.emitLine("void vb6_form_events_set_" + fwId
+                        + "(void* handler, void (*dispatch)(void*, const wchar_t*)) {");
+            c_.emitLine("    vb6_form_events_handler_" + fwId + " = handler;");
+            c_.emitLine("    vb6_form_events_dispatch_" + fwId + " = dispatch;");
+            c_.emitLine("}");
+            c_.emitBlank();
+        }
+    }
+

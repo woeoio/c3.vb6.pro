@@ -839,6 +839,9 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // P6.5: WithEvents变量 (小写变量名 → 源类名)
     // Dim WithEvents obj As ClassName → knownWithEventsVars_["obj"] = "ClassName"
     std::unordered_map<std::string, std::string> knownWithEventsVars_;
+    // 窗体模块 WithEvents 变量 (小写变量名 → 窗体模块名): 窗体不是工程类, 但 RaiseEvent
+    // 仍须把事件送到宿主模块的 <var>_<Event> 处理器; 连接点是已知窗体事件桥。
+    std::unordered_map<std::string, std::string> knownWithEventsFormVars_;
     // P16: WithEvents控件变量 (小写变量名 → FrmControlType)
     // Dim WithEvents cmd As CommandButton → knownWithEventsCtrlVars_["cmd"] = CommandButton
     std::unordered_map<std::string, FrmControlType> knownWithEventsCtrlVars_;
@@ -900,6 +903,9 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // P7.6: 控件数组名集合 (小写控件名 → 是否为数组)
     // 同名控件出现多次时标记为数组, 生成 vb6_CtrlArr 而非 void* HWND
     std::unordered_map<std::string, bool> knownControlArrays_;
+    // 已生成 vb6_ctrl_subproc_<名> 的控件名 (小写)。运行期 Load 的控件数组元素
+    // 要补挂同一枚子类过程, 否则新元素的 Click 等事件不会进 VB 处理器。
+    std::unordered_set<std::string> knownSubclassCtrls_;
 
     // P7.6: 控件数组名 → 控件ID映射 (控件ID → 数组Index, 用于事件分发)
     // key=小写控件名, value=vector<int>按控件ID顺序对应的Index
