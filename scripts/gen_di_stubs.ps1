@@ -224,9 +224,10 @@ $specialBodies = @{
     )
     'SetWindowLongA' = @(
         'intptr_t __stdcall {FN}(intptr_t Hwnd, intptr_t nIndex, intptr_t dwNewLong) {',
-        '    /* 账 #305 第四百二十刀: GWL_WNDPROC(-4) 这一档的返回值(旧过程)也不能走 A 版 —',
-        '     * 与 GetWindowLongA 同一根因: v6 manifest 下系统类窗口的 ANSI 版交回 WOW64 ANSI',
-        '     * thunk(0xFFFFxxxx, 32 位进程不可执行)。改走 W 版, 返回真实原过程地址。 */',
+        '    /* knife #305 (420th): the return of GWL_WNDPROC(-4) (old proc) must not use the A',
+        '     * variant either - same root cause as GetWindowLongA: under a v6 manifest, the ANSI',
+        '     * form of a system-class window returns a WOW64 ANSI thunk (0xFFFFxxxx, not',
+        '     * executable in a 32-bit process). Use the W variant to return the real proc address. */',
         '    if (nIndex == -4)',
         '        return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongW)(Hwnd, nIndex, dwNewLong);',
         '    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);',
@@ -240,13 +241,13 @@ $specialBodies = @{
     )
     'ImageList_Add' = @(
         'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t hBmpImage, intptr_t hBMMask) {',
-        '    /* 第364刀: VB 的 StdPicture.Handle 是 OLE_HANDLE (uint32, 非 LONG);',
-        '     * .ctl 里 `ImageList_Add himl, Picture.Handle, 0` 走 VB Long → LongPtr',
-        '     * 的 widening 会被 sign-extend (bit31=1 → 高 32 位全 F)。Windows x64 保证',
-        '     * HBITMAP 都在低 4GB 内 (MS docs: "handles are meaningful only in the',
-        '     * low 24 bits") —— 在 DI 层 zero-extend 三个句柄参数, 修 ComCtlsDemo 里',
-        '     * 所有 ImageList 关联的图标 (ListView/Toolbar/StatusBar/Menu/TabStrip/',
-        '     * TreeView/ImageCombo/CoolBar) 全线不显示。 */',
+        '    /* knife #364: VB StdPicture.Handle is an OLE_HANDLE (uint32, not LONG); a .ctl',
+        '     * calls `ImageList_Add himl, Picture.Handle, 0` where the VB Long -> LongPtr',
+        '     * widening is sign-extended (bit31=1 -> high 32 bits all F). Windows x64 guarantees',
+        '     * HBITMAP lies within the low 4GB (MS docs: "handles are meaningful only in the',
+        '     * low 24 bits") - so zero-extend the three handle params at the DI layer, fixing',
+        '     * ComCtlsDemo where every ImageList-bound icon (ListView/Toolbar/StatusBar/Menu/',
+        '     * TabStrip/TreeView/ImageCombo/CoolBar) failed to display. */',
         '    hBmpImage = (intptr_t)(uintptr_t)(uint32_t)hBmpImage;',
         '    hBMMask   = (intptr_t)(uintptr_t)(uint32_t)hBMMask;',
         '    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_Add)(hImageList, hBmpImage, hBMMask);',
@@ -254,16 +255,17 @@ $specialBodies = @{
     )
     'ImageList_AddIcon' = @(
         'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t hIcon) {',
-        '    /* 账 #305 第374刀: **hImageList 不许折成 32 位**。HIMAGELIST 不是内核句柄',
-        '       (364 刀那条"句柄都在低 4GB"只对 HBITMAP/HICON 成立), 它是 comctl32 堆上的',
-        '       指针 —— x64 实测 0x1F7_00D8A790 这种值, 截断后 ImageList_ReplaceIcon 一律返 -1。',
-        '       371 那次"加了 icon 路径之后 Toolbar/ListView/TabStrip 图标全丢"就是这一格:',
-        '       图标本身是好的 (同一个 HICON 交给 DrawIconEx 画得出来), 折的是清单句柄。',
-        '       hIcon 照旧 zero-extend (它是 HICON, 走 364 刀那条口径)。 */',
+        '    /* knife #305 (374th): do NOT fold hImageList to 32 bits. HIMAGELIST is not a kernel',
+        '       handle (the #364 "handles fit in the low 4GB" holds only for HBITMAP/HICON); it is',
+        '       a comctl32 heap pointer - x64 observed values like 0x1F7_00D8A790, and truncating',
+        '       makes ImageList_ReplaceIcon always return -1. The #371 "icons all lost in',
+        '       Toolbar/ListView/TabStrip after the icon path was added" was exactly this slot:',
+        '       the icon itself is fine (the same HICON draws via DrawIconEx); it is the list',
+        '       handle that got folded. hIcon is still zero-extended (it is an HICON, #364 rule). */',
         '    hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;',
-        '    /* SDK: ImageList_AddIcon(himl, hicon) 是 ImageList_ReplaceIcon(himl, -1, hicon) 的宏.',
-        '     * 旧实现调 ImageList_Add(himl, hIcon, 0) 是错的 (ImageList_Add 要 HBITMAP, 传 HICON',
-        '     * 属未定义行为). */',
+        '    /* SDK: ImageList_AddIcon(himl, hicon) is a macro for ImageList_ReplaceIcon(himl, -1, hicon).',
+        '     * The old impl called ImageList_Add(himl, hIcon, 0), which is wrong (ImageList_Add',
+        '     * expects an HBITMAP; passing an HICON is undefined behavior). */',
         '    return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, -1, (HICON)hIcon);',
         '}'
     )
@@ -276,8 +278,9 @@ $specialBodies = @{
     'ImageList_ReplaceIcon' = @(
         'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t ImgIndex, intptr_t hIcon) {',
         '    hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;',
-        '    /* 旧实现调 ImageList_Replace (要两个 HBITMAP) 而非 ImageList_ReplaceIcon (要 HICON).',
-        '     * 第374刀: hImageList **不折 32 位** (HIMAGELIST 是 comctl32 堆指针, 见 AddIcon 上面). */',
+        '    /* old impl called ImageList_Replace (wants two HBITMAPs) instead of',
+        '     * ImageList_ReplaceIcon (wants an HICON). knife #374: hImageList is NOT folded to',
+        '     * 32 bits (HIMAGELIST is a comctl32 heap pointer, see AddIcon above). */',
         '    return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, (int)ImgIndex, (HICON)hIcon);',
         '}'
     )
