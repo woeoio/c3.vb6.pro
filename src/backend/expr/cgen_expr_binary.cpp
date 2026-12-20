@@ -502,9 +502,18 @@ void CCodeGen::visit(BinaryExpr& node) {
         // (PhotoDemon pdPalette.c 600/730: `CLng(CStr(g) / 39.0625)`)。
         auto divOperand = [&](const std::string& cExpr, Expr* astExpr) -> std::string {
             std::string folded = toDoubleIfVariant(cExpr, astExpr);
-            if (folded == cExpr && astExpr && inferExprType(*astExpr) == Vb6Type::String) {
-                return "vb6_NumVal(" + cExpr + ")";
+            if (folded != cExpr) return folded;            // Variant→double 已收口
+            bool strOp = astExpr && inferExprType(*astExpr) == Vb6Type::String;
+            // 账 #b822: 裸控件名 (Label 的默认成员 .Caption = String) 作除/被除数时
+            //   inferExprType 不答 String (全仓已知: 裸控件默认成员型, 见 cgen_select 第369刀)。
+            //   补问 ctrlDefaultPropOf —— 折出的默认成员确为 String 即视作字符串操作数,
+            //   包 vb6_NumVal。非字符串 / int 操作数原样交 → 既有工程逐字节不变 (零漂移)。
+            if (!strOp && astExpr && astExpr->kind == ASTNodeKind::IdentifierExpr) {
+                auto& idOp = static_cast<IdentifierExpr&>(*astExpr);
+                const CtrlDefaultProp& cdpOp = ctrlDefaultPropOf(Symbol::toLower(idOp.name));
+                if (cdpOp.folds && TypeSystem::isString(cdpOp.valueType)) strOp = true;
             }
+            if (strOp) return "vb6_NumVal(" + cExpr + ")";
             return folded;
         };
         lastExpr_ = "vb6_Num_Div((double)(" + divOperand(left, node.left.get())

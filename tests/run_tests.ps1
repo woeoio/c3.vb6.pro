@@ -442,6 +442,22 @@ function Test-ByValStrCopy {
 # 判据在 scripts/check_crossmod_declare_ansi.ps1。为什么要这道:
 #   Test-EmitcShape 正针已盯发码 (跨模块调用吃 _ansi_ char*); 此静态门再钉「建造者+三站 seed+
 #   消费侧判据+非-wide 跳过+夹具/登记在位」这组源码接线, 防有人删了 seed 或改了夹具把正针挪空。
+function Test-DivStrCtrl {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] div_str_ctrl_b822 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b822_div_str_ctrl.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-CtrlArrVarIndex {
     $script:total++
     Write-Host -NoNewline "  [STATIC] ctrlarr_varindex_b821 ... "
@@ -9230,6 +9246,11 @@ Test-EmitcShape 'b821_ctrlarr_varidx_shape' @("$Tests\b821_ctrlarr_varidx\B821.v
 )
 Test-EmitcAbsent 'b821_ctrlarr_varidx_no_double' @("$Tests\b821_ctrlarr_varidx\B821.vbp") @(
     'vb6_VariantToLong(vb6_VariantToLong('
+)
+# 第四百二十二刀 (b822): 裸控件 (默认成员 String) 作除法操作数, 除/被除数经 ctrlDefaultPropOf
+#   识别为 String → 包 vb6_NumVal, 而非非法 (double)(BSTR)。针: vb6_NumVal(vb6_GetControlText。
+Test-EmitcShape 'b822_div_str_ctrl_shape' @("$Tests\b822_str_num_ctx\B822.vbp") @(
+    'vb6_NumVal(vb6_GetControlText('
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19232,6 +19253,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ByValStrCopy }
     if (Enter-StaticShard) { Test-CrossmodDeclareAnsi }
     if (Enter-StaticShard) { Test-CtrlArrVarIndex }
+    if (Enter-StaticShard) { Test-DivStrCtrl }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
