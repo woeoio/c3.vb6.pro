@@ -460,7 +460,13 @@
         auto& idExpr = static_cast<IdentifierExpr&>(*node.callee);
         std::string funcLower = idExpr.name;
         std::transform(funcLower.begin(), funcLower.end(), funcLower.begin(), ::tolower);
-        if (knownDeclareAnsi_.count(funcLower)) isDeclareAnsiCall = true;
+        // b820: 必须**同时**满足 (1) callee 真解析成 DLL Declare(DeclareFunc/DeclareSub) 且
+        // (2) 该名字在「非-wide Declare」集内 —— 缺一不可:
+        //   * 只看名字集会把同名 VB 过程误当 Declare 编组 (McListBox.ctl 的 `Sub DrawText` 撞上
+        //     McImageList 的 `Declare DrawText`, lpStr 被转 char* → 列表文本画不出, McListBoxHybrid gui 红);
+        //   * 只看 calleeIsDeclare 会连 DeclareWide 一起转 (wide 该原样传 BSTR), 故 name-set 仍要,
+        //     它只登记非-wide Declare (cgen_decl_api 处 node.isWide 时 erase)。
+        if (calleeIsDeclare && knownDeclareAnsi_.count(funcLower)) isDeclareAnsiCall = true;
     }
 
     std::vector<std::string> args;
