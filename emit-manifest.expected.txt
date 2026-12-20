@@ -1,4 +1,4 @@
-# emit-manifest.expected.txt - 全语料发码形状的期望清单（账 #245 / #267 那一格落成的一句可判红的话）
+﻿# emit-manifest.expected.txt - 全语料发码形状的期望清单（账 #245 / #267 那一格落成的一句可判红的话）
 #
 # 每行 = 一份输入的哈希行：sha256=<归一化全文> ascii256=<纯 ASCII 行> rc=<退出码> bytes=<归一化字节> <relpath>。
 # 由 CI 的 Emit manifest 作业（门 #960、head 5363a956、pe-lnk=14.51）产出，与本机 14.29 那台**逐行相同**：
@@ -1503,7 +1503,7 @@ sha256=448eb9e2845bd6046cd58775f299c23de1261f55eae59cbaa3cb7828fd950796 ascii256
 sha256=8b03163e055e79ae2388f693e4c1a88f0c837e5be2fbded580f768a17c83eb8e ascii256=9dda40271093887848049af3a48f542df6a2c115147062136cc461bf04463ce8 rc=0 bytes=2426 tests/b826_format_trailing_dot/B826.vbp
 sha256=018651dc9d9be684ac3e99f813f529a7ca8f168a3df3f2bc9e2bc14d87371d2f ascii256=9dda40271093887848049af3a48f542df6a2c115147062136cc461bf04463ce8 rc=0 bytes=2164 tests/b826_format_trailing_dot/ModB826.bas
 sha256=7fc7a8f82d9f54f5141716d063e438e156a010e9c5aa551a746e52d722a01c91 ascii256=9cfb6a4983bad9c8f174be25f97e1d37bf4ce9db234ea732388c925ca8589efe rc=0 bytes=15768 tests/b827_scrollbar_large/B827.vbp
-sha256=7fadef2d86d8f7074eecebba225f88782190d0de5bbbad860ca5f7b6e7c88dd0 ascii256=82501ae9a5d8221c8994357f452b10fe52b6b22a361a7807ba34c7266e699339 rc=0 bytes=8064 tests/b828_lenb_ansilen/B828.vbp
+sha256=67ac7297418cb65f73604d8169302e8df249c3a37859fff342b4a222fd17ac4d ascii256=880c379e206dc0303736f767979f524fc4c3bd0e100787685dcdf41a039f0260 rc=0 bytes=8062 tests/b828_lenb_ansilen/B828.vbp
 sha256=7f752b1887f3c0310b385dfc156d752f1c0a6e9fe03e22a9dbce61cf869b95ca ascii256=e997b97b59840739cb8791cc73ed15c07ffab9e9f593f84961bce951c765f9a3 rc=0 bytes=24864 tests/b829_uc_design_edit/B829.vbp
 sha256=b1c9680eb262cbba1fe405241b987b470d9f3cfd02527c2cc9be3f0812ba1efc ascii256=b51192869bbb531c31202d2c949fcb5bb8bf77a601415801048a94dd4eb49694 rc=0 bytes=13012 tests/b830_scroll_notify/B830.vbp
 # 2026-12-07: tests/b694_timer_objptr (top-level forms need the hidden ThunderMain owner) new input;
