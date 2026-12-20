@@ -11767,6 +11767,12 @@ Test-Vbp "b827_scrollbar_large_x86" "$Tests\b827_scrollbar_large\B827.vbp" $b827
 $b828Expected = @("B828-ODD=5", "B828-EVEN=2", "B828-SINGLE=2")
 Test-Vbp "b828_lenb_ansilen" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expected
 Test-Vbp "b828_lenb_ansilen_x86" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expected -Arch "x86"
+# b829: .ctl 设计面 TextBox 的事件必须接到真实 EDIT 上：
+# KeyPress 可拦截字符(KeyAscii=0)、WM_CHAR 可输入、Change 经 WM_COMMAND EN_CHANGE、
+# KeyDown/F4 与 MouseDown/Up/Click 均可到达 UC 处理器。
+$b829Expected = @("B829-TEXT=12", "B829-KEYPRESS=3", "B829-CHANGE=2", "B829-F4=1:1", "B829-MOUSE=1:1:1")
+Test-Vbp "b829_uc_design_edit" "$Tests\b829_uc_design_edit\B829.vbp" $b829Expected
+Test-Vbp "b829_uc_design_edit_x86" "$Tests\b829_uc_design_edit\B829.vbp" $b829Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

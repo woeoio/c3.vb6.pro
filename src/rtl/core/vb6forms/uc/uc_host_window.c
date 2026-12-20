@@ -783,6 +783,11 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_MEASUREITEM:
             break;
         case WM_COMMAND:
+            /* b829: 设计面子控件 (Edit) 的通知事件。EDIT 的 EN_CHANGE 发给父窗口
+             * (UC 宿主)，不经过 EDIT 自己的 WndProc；这里在向窗体转发前交给 cgen 发的
+             * designNotify 槽，按子控件名派发 <Ctrl>_Change。 */
+            if (r && r->ready && r->desc && r->desc->designNotify && (wParam & 0xFFFF0000u))
+                r->desc->designNotify(r->me, (void*)lParam, (int32_t)HIWORD(wParam));
             /* 账 #305 第391刀: 下拉镜像的 combo 自然 undrop → CBN_CLOSEUP 收我们的弹窗。
              * 只做收起, **不吞消息** —— 紧接着仍按原逻辑上抛给窗体, VB6 UC 自己的 combo 事件照跑。 */
             vb6_UC_ComboPopupCloseUp391((void*)hwnd, msg, (unsigned)wParam, (void*)lParam);

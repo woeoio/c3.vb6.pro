@@ -327,6 +327,12 @@ typedef struct vb6_UserControlDesc {
     // 旧 cgen 对无这两个事件的 UC 不发这两槽 ⇒ C 补 0 ⇒ 行为逐字节不变。
     void      (*gotFocus)(void* me);
     void      (*lostFocus)(void* me);
+
+    // ---- UC 设计面子控件的通知事件 (只许追加到末尾) ----
+    // TextBox 的 Change 走父窗口 WM_COMMAND 的 EN_CHANGE，而不是 EDIT 自身消息；
+    // 由 UC 宿主在转发 WM_COMMAND 前调用本槽，cgen 生成的 thunk 按子控件名转给
+    // `<Ctrl>_Change`。旧 cgen 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*designNotify)(void* me, void* hwndChild, int32_t notifyCode);
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)
