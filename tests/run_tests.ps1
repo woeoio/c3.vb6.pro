@@ -11786,6 +11786,10 @@ Test-Vbp "b831_form_withevents_x86" "$Tests\b831_form_withevents\B831.vbp" $b831
 $b832Expected = @("B832-HITS=1")
 Test-Vbp "b832_uc_default_event" "$Tests\b832_uc_default_event\B832.vbp" $b832Expected
 Test-Vbp "b832_uc_default_event_x86" "$Tests\b832_uc_default_event\B832.vbp" $b832Expected -Arch "x86"
+# b833: EnumType.Member 枚举成员常量可在 Const 初始化与表达式中折叠。
+$b833Expected = @("B833-CONST=7", "B833-DIRECT=1")
+Test-Vbp "b833_enum_const_member" "$Tests\b833_enum_const_member\B833.vbp" $b833Expected
+Test-Vbp "b833_enum_const_member_x86" "$Tests\b833_enum_const_member\B833.vbp" $b833Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

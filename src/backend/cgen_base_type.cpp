@@ -1038,6 +1038,28 @@ bool CCodeGen::tryEvalConstInt(ASTNode* expr, int64_t& result) {
             return false;  // 比较、连接等不适用于enum常量
         }
     }
+    case ASTNodeKind::MemberAccessExpr: {
+        // 账 #b824 (BSNOWCALC 1088): VB6 限定枚举成员访问 `EnumType.Member` 是编译期整型常量。
+        //   语义层 (visit EnumDecl) 把每个成员按**裸名**登记为 EnumMember + constIntValue,
+        //   emitExpr 也据此发出整数 (如 `#define m_def_Style (1)`), 但本折叠器此前无
+        //   MemberAccessExpr 分支 → 落 default:false → 无 As 的 `Const X = EnumType.M` 在
+        //   cgen_decl.cpp 被误登 knownVariantVars_ → 数值目标赋值包 vb6_VariantToLong(<int 宏>)
+        //   → C2440。补这一支使后端折叠与 emitExpr/语义层同口径。判据极窄: object 解析为
+        //   EnumType 且 memberName 解析为带 const 值的 EnumMember 才折, 不碰 arr.Field/obj.Prop。
+        auto* ma = static_cast<MemberAccessExpr*>(expr);
+        if (ma->object && ma->object->kind == ASTNodeKind::IdentifierExpr) {
+            auto* owner = static_cast<IdentifierExpr*>(ma->object.get());
+            const Symbol* enumTy = symTab_.lookup(owner->name);
+            if (enumTy && enumTy->kind == SymbolKind::EnumType) {
+                const Symbol* em = symTab_.lookup(ma->memberName);
+                if (em && em->kind == SymbolKind::EnumMember && em->hasConstValue) {
+                    result = em->constIntValue;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     case ASTNodeKind::IndexOrCallExpr: {
         // 处理 vb6_Pow(base, exp) 调用
         auto* call = static_cast<IndexOrCallExpr*>(expr);
