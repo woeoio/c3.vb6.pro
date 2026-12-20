@@ -11757,6 +11757,11 @@ Test-Vbp "b825_uc_own_color_picture_x86" "$Tests\b825_uc_own_color_picture\B825.
 $b826Expected = @("B826-1=[0.]", "B826-2=[.]", "B826-3=[-0.]", "B826-4=[0.0]")
 Test-Vbp "b826_format_trailing_dot" "$Tests\b826_format_trailing_dot\B826.vbp" $b826Expected
 Test-Vbp "b826_format_trailing_dot_x86" "$Tests\b826_format_trailing_dot\B826.vbp" $b826Expected -Arch "x86"
+# b827: VScrollBar 设计期 SmallChange/LargeChange 下发、改 Max 后保留 page、
+# 大尺寸走原生经典绘制 (箭头/滑块而非小尺寸自绘灰条)。
+$b827Expected = @("B827-PAGE=1500", "B827-MAX=6405", "B827-LC=1500", "B827-SC=750", "B827-DARK=1")
+Test-Vbp "b827_scrollbar_large" "$Tests\b827_scrollbar_large\B827.vbp" $b827Expected
+Test-Vbp "b827_scrollbar_large_x86" "$Tests\b827_scrollbar_large\B827.vbp" $b827Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

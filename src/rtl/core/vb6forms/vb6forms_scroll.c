@@ -289,6 +289,29 @@ void vb6_InstallScrollBarSubclass(void* hwnd) {
     if (!hwnd) return;
     HWND hw = (HWND)hwnd;
     if (GetPropW(hw, L"VB6_SBar_OrigProc")) return;
+    /* 只有 VB6 小尺寸滑块 (如 33x31) 在原生 SCROLLBAR 里放不下上下两枚箭头,
+       才需要自绘兜底。高度/宽度放得下两枚箭头的普通滚动条交给原生 proc:
+       原生会画出和 VB6 一样的 3D 箭头按钮、滑块 thumb 与轨道 (SnowCalc 主界面
+       VScroll1 17x233 之前被自绘成纯灰白条, 没有箭头/滑块)。 */
+    {
+        RECT rc;
+        GetClientRect(hw, &rc);
+        int vertical = (GetWindowLongW(hw, GWL_STYLE) & SBS_VERT) != 0;
+        int span = vertical ? (rc.bottom - rc.top) : (rc.right - rc.left);
+        int arrow = GetSystemMetrics(vertical ? SM_CYVSCROLL : SM_CXHSCROLL);
+        if (arrow < 1) arrow = 17;
+        if (span >= arrow * 2 + 2) {
+            /* 关掉视觉样式让原生 SCROLLBAR 画经典 3D 箭头 + 滑块 (VB6 的
+               ThunderRT6VScrollBar 就是这套经典外观, 不是现代扁平滚动条)。 */
+            typedef HRESULT (WINAPI *PFN_SWT)(HWND, LPCWSTR, LPCWSTR);
+            HMODULE ux = LoadLibraryW(L"uxtheme.dll");
+            if (ux) {
+                PFN_SWT pfn = (PFN_SWT)(void*)GetProcAddress(ux, "SetWindowTheme");
+                if (pfn) pfn(hw, L"", L"");
+            }
+            return;
+        }
+    }
     WNDPROC orig = (WNDPROC)SetWindowLongPtrW(hw, GWLP_WNDPROC,
                                               (LONG_PTR)vb6_ScrollBarSubclassProc);
     if (orig) SetPropW(hw, L"VB6_SBar_OrigProc", (HANDLE)orig);
@@ -319,6 +342,17 @@ void vb6_SetScrollMin(void* hwnd, int min) {
     GetClassNameW(hw, className, 256);
     if (wcsicmp(className, L"SCROLLBAR") == 0) {
         SetScrollRange(hw, SB_CTL, 0, winMax, TRUE);
+        /* SetScrollRange 会把 nPage 清掉 (GetScrollInfo 退回 page=1) ⇒ 滑块缩成
+           一个小方块。重放已登记的 LargeChange, 保持 VB6 的 page 比例。 */
+        HANDLE lcp = GetPropW(hw, L"VB6_LargeChange");
+        int lc = lcp ? (int)(INT_PTR)lcp : 0;
+        if (lc > 1) {
+            SCROLLINFO si;
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_PAGE;
+            si.nPage = (UINT)lc;
+            SetScrollInfo(hw, SB_CTL, &si, TRUE);
+        }
     } else {
         // Form scrollbars
         SetScrollRange(hw, SB_HORZ, 0, winMax, TRUE);
@@ -349,6 +383,15 @@ void vb6_SetScrollMax(void* hwnd, int max) {
     GetClassNameW(hw, className, 256);
     if (wcsicmp(className, L"SCROLLBAR") == 0) {
         SetScrollRange(hw, SB_CTL, 0, winMax, TRUE);
+        HANDLE lcp = GetPropW(hw, L"VB6_LargeChange");
+        int lc = lcp ? (int)(INT_PTR)lcp : 0;
+        if (lc > 1) {
+            SCROLLINFO si;
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_PAGE;
+            si.nPage = (UINT)lc;
+            SetScrollInfo(hw, SB_CTL, &si, TRUE);
+        }
     }
 }
 

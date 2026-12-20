@@ -1641,6 +1641,18 @@ void CCodeGen::emitDesignerStateProps(const FrmControl& ctrl, const std::string&
             c_.emitLine("vb6_SetScrollMax(" + hw + ", " + std::to_string(mxIt->second.intValue)
                         + ");  /* design Max */");
         }
+        auto smIt = ctrl.properties.find("SmallChange");
+        if (smIt != ctrl.properties.end() && smIt->second.type == FrmValueType::Integer
+            && smIt->second.intValue != 1) {
+            c_.emitLine("vb6_SetSmallChange(" + hw + ", " + std::to_string(smIt->second.intValue)
+                        + ");  /* design SmallChange */");
+        }
+        auto lgIt = ctrl.properties.find("LargeChange");
+        if (lgIt != ctrl.properties.end() && lgIt->second.type == FrmValueType::Integer
+            && lgIt->second.intValue != 1) {
+            c_.emitLine("vb6_SetLargeChange(" + hw + ", " + std::to_string(lgIt->second.intValue)
+                        + ");  /* design LargeChange */");
+        }
         auto vaIt2 = ctrl.properties.find("Value");
         if (vaIt2 != ctrl.properties.end() && vaIt2->second.type == FrmValueType::Integer
             && vaIt2->second.intValue != 0) {
