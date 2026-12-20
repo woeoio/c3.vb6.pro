@@ -45,5 +45,6 @@ Private Sub Form_Load()
     Dim t As Long
     t = o.Twice(4)
     Debug.Print "B824 Style=" & CStr(o.Style) & " Twice=" & CStr(t) & " Flag=" & CStr(o.Flag) & " Plain=" & CStr(PlainFn(True))
+    Unload Me
 End Sub
 
