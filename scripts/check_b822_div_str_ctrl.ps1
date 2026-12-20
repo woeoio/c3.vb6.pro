@@ -1,4 +1,4 @@
-# check_b822_div_str_ctrl.ps1 - 除法操作数的「裸控件=String默认成员」识别 (账 #b822)
+﻿# check_b822_div_str_ctrl.ps1 - 除法操作数的「裸控件=String默认成员」识别 (账 #b822)
 #
 # 病因 (BSNOWCALC 簇 C 闸 i): frmCalculator `lbL = lbL / 100` 生成 (double)(vb6_GetControlText)
 #   → C2440 wchar_t*→double。divOperand 已有 inferExprType==String→vb6_NumVal, 但裸控件名

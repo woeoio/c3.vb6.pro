@@ -1,4 +1,4 @@
-# check_b821_ctrlarr_varidx.ps1 - 控件数组 Variant 下标必须经 ctrlIndexIntArg 装箱 (账 #b821)
+﻿# check_b821_ctrlarr_varidx.ps1 - 控件数组 Variant 下标必须经 ctrlIndexIntArg 装箱 (账 #b821)
 #
 # 病因 (BSNOWCALC 簇 A 落地): 控件数组元素 vb6_CtrlArr_GetAt(&vb6_arr_X, idx) 的 idx 直传
 #   int 形参; 当下标是隐式 Variant 循环变量 (For i ... cmd(i)...) → C2440 VARIANT->int。
