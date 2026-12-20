@@ -1,0 +1,54 @@
+﻿# BSNOWCALC (SnowCombo/SnowCalcBox) x86 编译 triage / 接手起点
+
+工程：`C:\Users\Administrator\Desktop\BSnowComboCalc\SnowCalcBox.vbp`（Type=Exe，Startup=frmMain，x86；
+引 stdole2.tlb）。组成：UserControl `Source\SnowCalcBox.ctl` / `Source\SnowCalcButton.ctl`、Form
+`Test\frmMain.frm` / `Source\frmCalculator.frm` / `Source\frmSnowCalcButtonAbout.frm`、Module
+`Source\basSnowCalcBox.bas`。参考 exe：`SnowCalcBox.exe`（909KB，32 位）。
+
+首轮 `--arch x86` 编译：**exit=1，24 个 C 错误**，无 exe。分 **3 个独立根因簇**（各是一处 C3 能力缺口，
+本 session 建议按 B→A→C 逐簇修，每簇单独验证、别一把梭）：
+
+## 簇 B（最大，12 错：C2065 me 未声明 + C2223 ->events）— Form 自定义事件
+- 现象：`frmCalculator.c(16656/16657/16666/16667/16675/16676)` 发 `me->events->onpCancel/onpOk(...)`，
+  但这些过程是 `static void vb6_frmCalculator_cmdCancel_Click(void)`（**Form 事件过程，没有 `me`**）。
+- 源码：`frmCalculator.frm:1397-1398` 声明 `Event pOk()` / `Event pCancel()`，`1670/1675/1679`
+  在 `cmdCancel_Click` / `cmdOk_Click` / `Form_Deactivate` 里 `RaiseEvent pCancel/pOk`。
+  VB6 里 **窗体也能声明自定义 Event + RaiseEvent**（窗体本质是类，外部可 `WithEvents` 接）。
+- 根因：`src/backend/module/cgen_com_events.cpp:113` `visit(RaiseEventStmt&)` 写死
+  `c_.emitLine("if (me->events && me->events->" + callbackName + ")")` + 116 同样 `me->events->...`。
+  只支持 UC/Class（其过程带实例 `me`）；Form 的过程是静态无 `me`，且 Form 没有 UC 那套 `->events` sink 容器。
+- 修法方向：
+  1. 判定 `currentModule_` 是 Form（非 UC/Class）时，RaiseEvent 的实例基址不能用 `me`——要用该 Form 的
+     **全局默认实例**（C3 里 Form 单例；查 `vb6_form_*` / 默认实例指针怎么拿，与 `vb6_form_hwnd_<F>` 同源或
+     另找 form instance 对象符号）。
+  2. 确认 Form 是否也生成了 `->events` sink 表（`emitEventSink` / events 容器）。若 Form 没建 sink 容器，
+     需要给声明了 Event 的 Form 也建（否则 `->events` 仍无从属）。
+  3. 保持 UC/Class 那一路不变（`ucLane47` 已区分 isUserControlDoc）。加反钉门防回归。
+
+## 簇 A（C2440 变体↔整型，7 错：frmMain.c 3525-3539 + SnowCalcBox.c 1088）— 控制数组下标/循环变量
+- 现象：`frmMain.c(3525/3527/3528/3536/3538/3539)` `无法从 vb6_VARIANT 转换为 int`：`vb6_CtrlArr_GetAt(&vb6_arr_cmdList, i)`
+  与 `vb6_GetControlText(vb6_CtrlArr_GetAt(&vb6_arr_Frame, i))` 里下标 `i` 是 **Variant**（源码 `Test\frmMain.frm:942`
+  `For i = 0 To Me.Frame.Count - 1`，`i` 未显式定型 → Variant），`vb6_CtrlArr_GetAt` 收 int32_t → 没做 `vb6_VariantToLong(i)`。
+- `SnowCalcBox.c(1088)` 是反方向 `无法从 int 转换为 vb6_VARIANT`（某 Variant 槽被 int 直接初始化）。
+- 根因：控制数组下标（以及可能 For 循环变量当 Variant）传进按 int 取元素的 `vb6_CtrlArr_GetAt` 时未把
+  Variant 实参转 long。
+- 修法方向：控制数组下标发射处，若下标表达式类型是 Variant，包 `vb6_VariantToLong(...)`。定位
+  `vb6_CtrlArr_GetAt` 的生成点（grep 后端 `CtrlArr_GetAt`），在实参处加装箱。SnowCalcBox.c:1088 的
+  int→VARIANT 初始化单独看（应是某处把标量赋给 Variant 槽没走 VariantFromValue）。
+
+## 簇 C（C2440/C2110/C2198，frmCalculator 16693/16695/16908 + 16693）— 控件文本 String↔Double
+- 现象：`16908` `(double)vb6_GetControlText(...)`（把 BSTR 强转 double，非法 C2110 + C2198 参数太多）；
+  `16693/16695` `vb6_CStrDbl(vb6_Val(...))`→double 又传给 `vb6_Clipboard_SetText(BSTR)`（double→BSTR）。
+- 源码：`frmCalculator.frm` 里 `lbL.Caption = Val(lbL.Caption) / 100`、`Clipboard.SetText Val(...)` 这类——
+  VB6 里控件文本(String)进数值上下文隐式 `Val`、数值结果赋给 String 属性隐式 `CStr`。C3 把控件属性读当成
+  已是 double / 或漏了 CStr 包装。
+- 根因：String 属性读用于算术 / 数值结果写入 String 属性时，缺 `vb6_Val` / `vb6_CStr` 隐式转换。
+- 修法方向：二元运算/赋值目标类型与实际表达式类型不符时（String↔数值），按 VB6 隐式转换口径插入 Val/CStr。
+  定位算术与属性写的类型闸。
+
+## 验证 / 收尾
+- 每簇改完：`check_stale_build.ps1 -Fix -Build` 全量重编（改后端共享处必做，且核对 C3.exe mtime 真的更新了——
+  本机 ninja 对共享头/类头标脏不可靠，见 memory），再编 SnowCalcBox x86 看该簇错误清零、无新错。
+- 全绿后与参考 `SnowCalcBox.exe` 比运行（计算器主流程：输入、运算、pOk/pCancel 回传、按钮控件数组布局）。
+- 各簇落地后照惯例上 emit-shape / 静态门防回归（尤其簇 B 的 Form 事件是新增能力，值得钉 `Test-EmitcShape`）。
+- 参考 exe 909KB 且能跑，说明 VB6 接受 Form 自定义事件 → 簇 B 是真需求，不是工程写错。
