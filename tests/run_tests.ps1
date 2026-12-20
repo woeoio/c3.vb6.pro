@@ -11762,6 +11762,11 @@ Test-Vbp "b826_format_trailing_dot_x86" "$Tests\b826_format_trailing_dot\B826.vb
 $b827Expected = @("B827-PAGE=1500", "B827-MAX=6405", "B827-LC=1500", "B827-SC=750", "B827-DARK=1")
 Test-Vbp "b827_scrollbar_large" "$Tests\b827_scrollbar_large\B827.vbp" $b827Expected
 Test-Vbp "b827_scrollbar_large_x86" "$Tests\b827_scrollbar_large\B827.vbp" $b827Expected -Arch "x86"
+# b828: LenB(StrConv(composite, vbFromUnicode)) 必须返回真实 ANSI/GBK 字节数，
+# 不能按 UTF-16 BSTR 单元向下取整（奇数 DBCS 尾字被截断成缺字方框）。
+$b828Expected = @("B828-ODD=5", "B828-EVEN=2", "B828-SINGLE=2")
+Test-Vbp "b828_lenb_ansilen" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expected
+Test-Vbp "b828_lenb_ansilen_x86" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

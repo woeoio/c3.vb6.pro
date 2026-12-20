@@ -28,6 +28,39 @@
                     + argsArray + ", " + std::to_string(extraArgc);
         }
     }
+    // b828: LenB(StrConv(s, vbFromUnicode)) 的 VB6 语义是原始 ANSI 字节数
+    // (含 DBCS 尾字节，可能是奇数)。C3 的 StrConv 返回 BSTR，按 UTF-16 单元计长，
+    // 奇数 ANSI 字节会被向下取整到 2N；若调用方把它当 DrawTextA 的 nCount，
+    // 末尾半个 DBCS 字会被截断并渲染成缺字方框（SnowCalcButton 按钮 caption）。
+    // 对纯字符串源直接改走 vb6_BSTR_ToANSILen(原串)，返回真实 GBK 字节数。
+    if (callee == "vb6_LenB" && node.positional.size() == 1) {
+        ASTNode* lenArg = node.positional[0].get();
+        if (lenArg && lenArg->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& inner = static_cast<IndexOrCallExpr&>(*lenArg);
+            IdentifierExpr* innerId = (inner.callee && inner.callee->kind == ASTNodeKind::IdentifierExpr)
+                ? static_cast<IdentifierExpr*>(inner.callee.get()) : nullptr;
+            if (innerId && Symbol::toLower(innerId->name) == "strconv"
+                && inner.positional.size() >= 2) {
+                int64_t convMode = 0;
+                if (tryEvalConstInt(inner.positional[1].get(), convMode)
+                    && (convMode & 0xC0) == 0x80) {
+                    std::function<bool(const ASTNode*)> isPureSrc = [&](const ASTNode* e) -> bool {
+                        if (!e) return false;
+                        if (e->kind == ASTNodeKind::IdentifierExpr) return true;
+                        if (e->kind == ASTNodeKind::MemberAccessExpr)
+                            return isPureSrc(static_cast<const MemberAccessExpr*>(e)->object.get());
+                        return false;
+                    };
+                    Expr* src = inner.positional[0].get();
+                    if (isPureSrc(src)) {
+                        emitExpr(*src);
+                        lastExpr_ = "vb6_BSTR_ToANSILen(" + lastExpr_ + ")";
+                        return;
+                    }
+                }
+            }
+        }
+    }
     // Fix 065: LenB(UDT) — MSVC _Generic 对自定义结构体类型匹配有问题,
     // 直接生成 sizeof(vb6_type_XXX) 而不经 vb6_LenB _Generic 宏
     if (callee == "vb6_LenB" && args.size() == 1) {
