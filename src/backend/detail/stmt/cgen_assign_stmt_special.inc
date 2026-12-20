@@ -545,6 +545,40 @@
                 }
             }
         }
+        // P7.6d 写侧: 限定单枚控件属性写 —— `Me.VScroll1.Enabled = False` /
+        // `Me.Picture1.Height = n` / 默认实例名与 UserControl 限定。以前 maExpr.object
+        // 是 MemberAccess(Me, Ctrl), 不命中下方 IdentifierExpr 分支 ⇒ 落 COM SetProp
+        // 去问窗体 HWND "VScroll1"（438）。这里直接按 bare `Ctrl.Prop` 的 setter 出口。
+        if (maExpr.object && maExpr.object->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& qa = static_cast<MemberAccessExpr&>(*maExpr.object);
+            if (qa.object && qa.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                bool baseIsThisModule = (qa.object->kind == ASTNodeKind::MeExpr);
+                if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                    baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                        || baseLower == Symbol::toLower(moduleName_)
+                                        || (!knownFormName_.empty() && baseLower == knownFormName_));
+                }
+                if (baseIsThisModule) {
+                    std::string ctrlLower = Symbol::toLower(qa.memberName);
+                    auto itCtrlQ = knownFormControls_.find(ctrlLower);
+                    if (itCtrlQ != knownFormControls_.end()
+                        && !knownControlArrays_.count(ctrlLower)
+                        && !knownUserControlCtrlVars_.count(ctrlLower)) {
+                        std::string writeFnQ = getControlPropWriteFn(itCtrlQ->second, maExpr.memberName);
+                        if (!writeFnQ.empty()) {
+                            emitExpr(*node.value);
+                            if (isComMarker_) resolveComValue();
+                            std::string valExprQ = std::move(lastExpr_);
+                            valExprQ = controlPropValueExpr(writeFnQ, valExprQ, *node.value);
+                            c_.emitLine(writeFnQ + "(" + makeCtrlHwndArg(ctrlLower, itCtrlQ->second)
+                                        + ", " + valExprQ + ");  /* qualified Control Property */");
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         // P7.5: 非数组控件属性写入 ctrl.Property = value
         if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr) {
             auto& objId = static_cast<IdentifierExpr&>(*maExpr.object);

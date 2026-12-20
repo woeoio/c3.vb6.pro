@@ -23,7 +23,7 @@ namespace vb6c3 {
 // 闸只在这一枚标识符上开：右值是表达式（`Set o = f(Text1)`）时子树照旧按值上下文，不顺着漏下去。
 // 账 §42 续（F1）：控件数组元素同属对象引用那一档（`Set mCtlSlider = ucSlider1(0)`），
 // 否则读腿的默认成员折叠（ctrlDefaultReadExpr）会把它折成标量。
-void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
+void CCodeGen::emitSetObjectRhs(const ExprPtr& value, bool foldPictureCtrlDefault) {
     const bool bareIdent = value && value->kind == ASTNodeKind::IdentifierExpr;
     bool ctrlArrElem = false;
     if (value && value->kind == ASTNodeKind::IndexOrCallExpr) {
@@ -54,7 +54,11 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
         }
     }
     const bool savedSuppress = suppressDefaultProp_;
-    if (bareIdent || ctrlArrElem || extFormCtrl) suppressDefaultProp_ = true;
+    // 目标属性声明为 Picture/StdPicture (`Property Set Picture(ByVal New_Picture As
+    // Picture)`) 时, Image/PictureBox 控件作右值要折默认属性 .Picture —— VB6 在
+    // `Set cmdDrop.Picture = imgButton(0)` 里把 Image 控件按 Picture 值对待, 不是控件本身。
+    if ((bareIdent || ctrlArrElem || extFormCtrl) && !foldPictureCtrlDefault)
+        suppressDefaultProp_ = true;
     emitExpr(*value);
     suppressDefaultProp_ = savedSuppress;
 }

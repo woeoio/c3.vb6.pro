@@ -57,6 +57,30 @@
                 static_cast<IdentifierExpr&>(*node.positional[i]).name);
             if (knownFormModuleNames_.count(formArg2113)) suppressDefaultProp_ = true;
         }
+        if ((callee == "vb6_LoadForm" || callee == "vb6_UnloadForm")
+            && node.positional[i] && node.positional[i]->kind == ASTNodeKind::IndexOrCallExpr) {
+            // `Load Me.cmdList(i)` / `Unload Frame(i)`: 实参是控件数组元素对象,
+            // 不能折默认属性（否则 ReadProperty/Text 被送去 Load）。
+            auto& ixArg = static_cast<IndexOrCallExpr&>(*node.positional[i]);
+            std::string caNameArg;
+            if (ixArg.callee && ixArg.callee->kind == ASTNodeKind::IdentifierExpr) {
+                caNameArg = static_cast<IdentifierExpr&>(*ixArg.callee).name;
+            } else if (ixArg.callee && ixArg.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& maArg = static_cast<MemberAccessExpr&>(*ixArg.callee);
+                if (maArg.object && maArg.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                    bool baseSelf = (maArg.object->kind == ASTNodeKind::MeExpr);
+                    if (maArg.object->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string bl = Symbol::toLower(static_cast<IdentifierExpr&>(*maArg.object).name);
+                        baseSelf = (bl == "me" || bl == "usercontrol"
+                                    || bl == Symbol::toLower(moduleName_)
+                                    || (!knownFormName_.empty() && bl == knownFormName_));
+                    }
+                    if (baseSelf) caNameArg = maArg.memberName;
+                }
+            }
+            if (!caNameArg.empty() && knownControlArrays_.count(Symbol::toLower(caNameArg)))
+                suppressDefaultProp_ = true;
+        }
         // 账 #305 第三百八十七刀: 形参是**标准控件类** (`As ListBox`/`As ComboBox`/…)
         // 与 `As Object` 同档对象槽 —— VB6 `Sub SetScroll(ByVal lBx As ListBox)` +
         // `Call SetScroll(lstListCheckBox)` 交出的是控件对象引用 (callee 里 `lBx.hWnd`
@@ -422,8 +446,8 @@
                     capExprOut = argFsLenPre;                       /* 定长串: 编译期 N */
                 } else {
                     const std::string capVar = "_abcap_" + std::to_string(ansiCounter_++);
-                    c_.emitLine("int32_t " + capVar + " = vb6_Len(" + argVal +
-                        ");  /* 账 #305 第四百十三刀: 变长 ByVal String 缓冲保留运行时原长 */");
+                    c_.emitLine("int32_t " + capVar + " = vb6_BSTR_ToANSILen(" + argVal +
+                        ");  /* 账 #305 第四百十三刀: 变长 ByVal String 缓冲保留运行时 ANSI 字节长 */");
                     capExprOut = capVar;
                 }
                 ansiOutParams_.push_back({ansiVar, argVal, capExprOut});

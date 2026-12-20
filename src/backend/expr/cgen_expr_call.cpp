@@ -111,19 +111,32 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
                    && !node.positional.empty()) {
             auto& maCA = static_cast<MemberAccessExpr&>(*node.callee);
             scopeFormCA = maCA.object ? formNameOfRefExpr(*maCA.object) : std::string();
+            std::string caNameMem = Symbol::toLower(maCA.memberName);
             if (!scopeFormCA.empty()
-                && ctrlArrayElemDefaultProp(scopeFormCA, maCA.memberName).folds) {
-                caLower = Symbol::toLower(maCA.memberName);
-                std::string idxCA;
-                emitExpr(*node.positional[0]); idxCA = lastExpr_;
-                atCA = "vb6_form_ctrl_" + cIdent(scopeFormCA) + "_"
-                     + cIdent(maCA.memberName) + "(" + idxCA + ")";
+                && (knownControlArrays_.count(caNameMem)
+                    || ctrlArrayElemDefaultProp(scopeFormCA, maCA.memberName).folds)) {
+                caLower = caNameMem;
+                if (knownControlArrays_.count(caLower)) {
+                    // P7.6e: 本模块限定控件数组元素与裸名同一出口 (Load Me.Arr(i)/With Me.Arr(i)):
+                    // 交 vb6_CtrlArr_GetAt, 不再走 vb6_form_ctrl_<Form>_<Arr>(i) 单控件访问器。
+                    std::string origCA = maCA.memberName;
+                    auto itOCA = knownFormControlOriginalNames_.find(caLower);
+                    if (itOCA != knownFormControlOriginalNames_.end()) origCA = itOCA->second;
+                    std::string idxCA = ctrlIndexIntArg(*node.positional[0]);
+                    atCA = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origCA) + ", " + idxCA + ")";
+                } else {
+                    std::string idxCA;
+                    emitExpr(*node.positional[0]); idxCA = lastExpr_;
+                    atCA = "vb6_form_ctrl_" + cIdent(scopeFormCA) + "_"
+                         + cIdent(maCA.memberName) + "(" + idxCA + ")";
+                }
             }
         }
         if (!caLower.empty() && !atCA.empty()) {
             const std::string savedScopeCA = ctrlDefaultScopeForm_;
             if (!scopeFormCA.empty()) ctrlDefaultScopeForm_ = scopeFormCA;
-            std::string foldedCA = ctrlDefaultReadExpr(caLower, atCA);
+            std::string foldedCA;
+            if (!suppressDefaultProp_) foldedCA = ctrlDefaultReadExpr(caLower, atCA);
             ctrlDefaultScopeForm_ = savedScopeCA;
             lastExpr_ = foldedCA.empty() ? atCA : foldedCA;
             return;

@@ -83,17 +83,33 @@
                     while (!idxArg224.empty() && (idxArg224.back() == ' ' || idxArg224.back() == '\t')) idxArg224.pop_back();
                     if (callee == "vb6_LoadForm") {
                         std::string parent224 = "NULL";
+                        std::string formOrig224 = knownFormName_;
                         if (isFormModule_ && !knownFormName_.empty()) {
                             auto itF224 = knownFormControlOriginalNames_.find(knownFormName_);
-                            parent224 = "(void*)vb6_hwnd_"
-                                      + cIdent(itF224 != knownFormControlOriginalNames_.end()
-                                                 ? itF224->second : knownFormName_);
+                            if (itF224 != knownFormControlOriginalNames_.end())
+                                formOrig224 = itF224->second;
+                            parent224 = "(void*)vb6_hwnd_" + cIdent(formOrig224);
                         } else if (isDesignerModule_) {
                             parent224 = "(void*)vb6_UserControl_ContainerHwnd";
                         }
-                        callee = "vb6_CtrlArr_Load";
-                        argList = "&vb6_arr_" + arrName224 + ", " + idxArg224
-                                + ", " + parent224 + ", (void*)GetModuleHandleW(NULL)";
+                        // 工程内 UserControl 的控件数组: 走每个数组专属的加载器
+                        // (HostCreate + 设计属性包 ReadProps + 事件子类)，普通控件的
+                        // 数组仍走通用 vb6_CtrlArr_Load 复制同 class 子窗。
+                        auto itUcArr224 = knownUserControlCtrlVars_.find(Symbol::toLower(arrName224));
+                        if (itUcArr224 != knownUserControlCtrlVars_.end()) {
+                            std::string ctrlOrig224 = arrName224;
+                            auto itCn224 = knownFormControlOriginalNames_.find(Symbol::toLower(arrName224));
+                            if (itCn224 != knownFormControlOriginalNames_.end())
+                                ctrlOrig224 = itCn224->second;
+                            callee = "vb6_form_uc_ctrl_load_" + cIdent(formOrig224)
+                                   + "_" + cIdent(ctrlOrig224);
+                            argList = idxArg224 + ", " + parent224
+                                    + ", (void*)GetModuleHandleW(NULL)";
+                        } else {
+                            callee = "vb6_CtrlArr_Load";
+                            argList = "&vb6_arr_" + arrName224 + ", " + idxArg224
+                                    + ", " + parent224 + ", (void*)GetModuleHandleW(NULL)";
+                        }
                     } else {
                         callee = "vb6_CtrlArr_Unload";
                         argList = "&vb6_arr_" + arrName224 + ", " + idxArg224;

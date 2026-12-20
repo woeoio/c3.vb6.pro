@@ -437,7 +437,12 @@
                         && !_rhsRawName.empty()) {
                         _rhsRhsIsComPicture = true;
                     }
-                    emitSetObjectRhs(node.value);
+                    {
+                        // Picture 目的属性: Image/PictureBox 控件作右值折默认 .Picture。
+                        const std::string _picMem = Symbol::toLower(_setMa.memberName);
+                        emitSetObjectRhs(node.value, _setWriteFn.find("SetControlPicture") != std::string::npos
+                                                     || _picMem.find("picture") != std::string::npos);
+                    }
                     // Resolve COM marker on RHS
                     // Bug #3 fix: also detect vb6_ComIface_Picture* function return
                     bool _rhsIsComPicture = _rhsRhsIsComPicture;
@@ -599,20 +604,53 @@
                 //     → vb6_VBFlexGrid_prop_set_CellPicture(VBFlexGrid1, …)
                 //   同函数下一行的 Let 却是 (vb6_cls_VBFlexGrid*)vb6_UC_InstanceOf(…)
                 // this 是宿主窗口实例, 必须经 InstanceOf 反查:
-                if (_ma.object && _ma.object->kind == ASTNodeKind::IdentifierExpr) {
-                    auto& _oid160 = static_cast<IdentifierExpr&>(*_ma.object);
-                    std::string _oidLower160 = Symbol::toLower(_oid160.name);
-                    auto itUC160 = knownUserControlCtrlVars_.find(_oidLower160);
+                if (_ma.object) {
+                    // 接受者可能是裸控件名 (VBFlexGrid1) 或宿主限定控件
+                    // (UserControl.cmdDrop / Me.cmdDrop); 二者都登记在
+                    // knownUserControlCtrlVars_ 里, 实参必须是实例指针而非 HWND。
+                    std::string _ctrlLower160;
+                    std::string _ctrlOrig160;
+                    if (_ma.object->kind == ASTNodeKind::IdentifierExpr) {
+                        auto& _oid160 = static_cast<IdentifierExpr&>(*_ma.object);
+                        _ctrlOrig160 = _oid160.name;
+                        _ctrlLower160 = Symbol::toLower(_oid160.name);
+                    } else if (_ma.object->kind == ASTNodeKind::MemberAccessExpr) {
+                        auto& _ma160 = static_cast<MemberAccessExpr&>(*_ma.object);
+                        if (_ma160.object && _ma160.object->kind == ASTNodeKind::IdentifierExpr) {
+                            const std::string _rootLower160 = Symbol::toLower(
+                                static_cast<IdentifierExpr&>(*_ma160.object).name);
+                            if (_rootLower160 == "usercontrol" || _rootLower160 == "me"
+                                || knownFormModuleNames_.count(_rootLower160)) {
+                                _ctrlOrig160 = _ma160.memberName;
+                                _ctrlLower160 = Symbol::toLower(_ma160.memberName);
+                            }
+                        }
+                    }
+                    auto itUC160 = _ctrlLower160.empty()
+                        ? knownUserControlCtrlVars_.end()
+                        : knownUserControlCtrlVars_.find(_ctrlLower160);
                     if (itUC160 != knownUserControlCtrlVars_.end()) {
-                        auto itCtrl160 = knownFormControls_.find(_oidLower160);
+                        auto itCtrl160 = knownFormControls_.find(_ctrlLower160);
                         std::string hwnd160 = (itCtrl160 != knownFormControls_.end())
-                            ? makeCtrlHwndArg(_oidLower160, itCtrl160->second)
-                            : ("vb6_hwnd_" + cIdent(_oid160.name));
+                            ? makeCtrlHwndArg(_ctrlLower160, itCtrl160->second)
+                            : ("vb6_hwnd_" + cIdent(_ctrlOrig160));
                         _objE = "(vb6_cls_" + cIdent(itUC160->second)
                               + "*)vb6_UC_InstanceOf(" + hwnd160 + ")";
                     }
                 }
-                emitSetObjectRhs(node.value);
+                {
+                    // 目标 Property Set 形参是 Picture/StdPicture 一族时, Image/PictureBox
+                    // 控件作右值按默认属性 .Picture 取值 (VB6 `Set cmd.Picture = imgButton(0)`)。
+                    bool _foldPic160 = Symbol::toLower(_ma.memberName).find("picture") != std::string::npos;
+                    if (!_psSym->P().params.empty()) {
+                        const std::string _pt160 = Symbol::toLower(_psSym->P().params.back().typeRefName);
+                        if (_pt160 == "picture" || _pt160 == "stdpicture"
+                            || _pt160 == "ipicturedisp" || _pt160 == "ipicture") {
+                            _foldPic160 = true;
+                        }
+                    }
+                    emitSetObjectRhs(node.value, _foldPic160);
+                }
                 std::string _valE = std::move(lastExpr_);
                 // Task #43: RHS 是窗体控件属性读 (Set iDlg.Font = SSTabEx1.Font)
                 // 时, Fix 023e/089d 兜底只留下裸 hwnd + isComMarker_ — 不消费则

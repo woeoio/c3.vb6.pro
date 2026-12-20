@@ -932,7 +932,12 @@
             // "raise 即不进入" 打回病形 (b250 那格正是如此)。
             simpleByRefLvalue = (node.positional[i]->kind == ASTNodeKind::IdentifierExpr);
         }
-        if (!stmtCallArgSerial_.empty() && (int)i <= stmtCallArgLastRaise_
+        // Load/Unload 控件数组元素: 实参形状本身就是 vb6_CtrlArr_GetAt(...)，不能被
+        // 提升成 _agN 临时量（后面的 builtin_fixup 只认这个形状来改发 CtrlArr_Load/Unload）。
+        const bool ctrlArrLoadArg102 =
+            (callee == "vb6_LoadForm" || callee == "vb6_UnloadForm")
+            && argVal.rfind("vb6_CtrlArr_GetAt(", 0) == 0;
+        if (!ctrlArrLoadArg102 && !stmtCallArgSerial_.empty() && (int)i <= stmtCallArgLastRaise_
             && argNestDepth_ == 1
             && !simpleByRefLvalue
             && !(argVal.size() > 1 && argVal[0] == '&')) {

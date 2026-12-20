@@ -3111,7 +3111,9 @@ CCodeGen::CtrlDefaultProp CCodeGen::ctrlArrayElemDefaultProp(
 std::string CCodeGen::formNameOfRefExpr(const Expr& e) const {
     if (e.kind == ASTNodeKind::MeExpr) {
         if (!isFormModule_) return std::string();
-        return knownFormName_.empty() ? moduleName_ : knownFormName_;
+        // 访问器名 vb6_form_ctrl_<VB_Name>_<ctrl> 用模块原始大小写生成;
+        // knownFormName_ 是小写查找键, 不能拿来拼可链接符号。
+        return moduleName_.empty() ? knownFormName_ : moduleName_;
     }
     if (e.kind != ASTNodeKind::IdentifierExpr) return std::string();
     const auto& id = static_cast<const IdentifierExpr&>(e);

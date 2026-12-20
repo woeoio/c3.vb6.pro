@@ -11790,6 +11790,18 @@ Test-Vbp "b832_uc_default_event_x86" "$Tests\b832_uc_default_event\B832.vbp" $b8
 $b833Expected = @("B833-CONST=7", "B833-DIRECT=1")
 Test-Vbp "b833_enum_const_member" "$Tests\b833_enum_const_member\B833.vbp" $b833Expected
 Test-Vbp "b833_enum_const_member_x86" "$Tests\b833_enum_const_member\B833.vbp" $b833Expected -Arch "x86"
+# b834: 窗体限定控件/控件数组访问 Me.<arr>(i)、Count/LBound/UBound 与 Load/Unload。
+$b834Expected = @("B834-SCROLL=40:0", "B834-LABEL=Q", "B834-PICH=777", "B834-COUNT=2:0:1", "B834-ARR=Z", "B834-LOAD=2:R", "B834-UNLOAD=2")
+Test-Vbp "b834_qualified_controls" "$Tests\b834_qualified_controls\B834.vbp" $b834Expected
+Test-Vbp "b834_qualified_controls_x86" "$Tests\b834_qualified_controls\B834.vbp" $b834Expected -Arch "x86"
+# b835: WindowFromPoint/ChildWindowFromPoint 双参数桩可用。
+$b835Expected = @("B835-WFP=True", "B835-CWFP=True")
+Test-Vbp "b835_di_point_args" "$Tests\b835_di_point_args\B835.vbp" $b835Expected
+Test-Vbp "b835_di_point_args_x86" "$Tests\b835_di_point_args\B835.vbp" $b835Expected -Arch "x86"
+# b839: 控件名转字符串拼接与 DrawTextA nCount=0 的空终止字符串路径。
+$b839Expected = @("B839-CAT=AB:CD", "B839-DT=True")
+Test-Vbp "b839_text_concat_drawtext" "$Tests\b839_text_concat_drawtext\B839.vbp" $b839Expected
+Test-Vbp "b839_text_concat_drawtext_x86" "$Tests\b839_text_concat_drawtext\B839.vbp" $b839Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

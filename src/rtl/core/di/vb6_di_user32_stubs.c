@@ -621,6 +621,9 @@ intptr_t __stdcall vb6_di_DrawStateW(intptr_t hDC, intptr_t hBrush, intptr_t lpD
 }
 /* DrawTextA */
 intptr_t __stdcall vb6_di_DrawTextA(intptr_t hDC, BSTR lpStr, intptr_t nCount, void* lpRect, intptr_t wFormat) {
+    /* StrConv("=", vbFromUnicode) 在 C3 的 2-bytes/wchar 模型下折成 0 字符 ⇒
+       LenB 算出 0; VB6 真机是 1 字节, DrawTextA 照画。这里按 NUL 结尾补回。 */
+    if (nCount == 0 && lpStr && *lpStr != L'\0') nCount = -1;
     return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, void*, intptr_t))DrawTextA)(hDC, lpStr, nCount, lpRect, wFormat);
 }
 /* DrawTextExW */

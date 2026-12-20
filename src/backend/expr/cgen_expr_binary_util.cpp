@@ -525,6 +525,49 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
                        : ("vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))");
         }
     }
+    // .ctl 的 UserControl_ReadProperties 里大量形如
+    //   Txt.BackColor = PropBag.ReadProperty("BackColor", ...)
+    //   Txt.ForeColor = PropBag.ReadProperty("ForeColor", ...)
+    //   Txt.Alignment = PropBag.ReadProperty("Alignment", 0)
+    // 右值直接是 vb6_ComCall(PropBag, L"ReadProperty", ...)（堆上 VARIANT*，不是
+    // vb6_VARIANT 槽，isVariantSlot 不认）。以前裸传给整数形参，取的是指针低位当
+    // 颜色/对齐值 —— SnowCalcBox 的 Txt 背景变成各不相同的随机纯色（绿/橄榄/橙…）。
+    // 对这些数值型控件 setter 统一拆 VARIANT→Long。
+    {
+        const size_t sRawCom = valExpr.find_first_not_of(" \t\r\n(");
+        bool rawCom = false;
+        if (sRawCom != std::string::npos) {
+            static const char* const rawComPrefixes[] = {
+                "vb6_ComCall(", "vb6_ComCallByDispid(",
+                "vb6_ComGetProp(", "vb6_ComGetPropArg("
+            };
+            for (const char* pr : rawComPrefixes) {
+                if (valExpr.compare(sRawCom, strlen(pr), pr) == 0) { rawCom = true; break; }
+            }
+        }
+        if (rawCom) {
+            if (writeFn == "vb6_SetControlBackColor"
+                || writeFn == "vb6_SetControlForeColor"
+                || writeFn == "vb6_SetAlignment"
+                || writeFn == "vb6_SetControlEnabled"
+                || writeFn == "vb6_SetControlVisible"
+                || writeFn == "vb6_SetBorderStyle"
+                || writeFn == "vb6_SetMousePointer"
+                || writeFn == "vb6_SetTabIndex"
+                || writeFn == "vb6_SetTabStop"
+                || writeFn == "vb6_SetTimerInterval"
+                || writeFn == "vb6_SetTimerEnabled"
+                || writeFn == "vb6_SetMultiLine"
+                || writeFn == "vb6_SetScrollBars"
+                || writeFn == "vb6_SetMaxLength"
+                || writeFn == "vb6_SetLocked"
+                || writeFn == "vb6_SetSelStart"
+                || writeFn == "vb6_SetSelLength"
+                || writeFn == "vb6_SetListIndex") {
+                return "vb6_VariantToLong(vb6_VariantFromComResult(" + valExpr + "))";
+            }
+        }
+    }
     return valExpr;
 
 }

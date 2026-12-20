@@ -85,12 +85,20 @@ intptr_t __stdcall vb6_di_StrFormatByteSizeW(double srcSize, intptr_t ptrDstStri
     int64_t raw = vb6_di_cur_raw(srcSize);
     return ((intptr_t (WINAPI *)(int64_t, intptr_t, intptr_t))StrFormatByteSizeW)(raw, ptrDstString, sizeDstStringInChars);
 }
-/* WindowFromPoint / ChildWindowFromPoint / LBItemFromPt: Currency (ByVal) 承载打包 POINT */
-intptr_t __stdcall vb6_di_WindowFromPoint(double XY) {
-    return ((intptr_t (WINAPI *)(int64_t))WindowFromPoint)(vb6_di_cur_raw(XY));
+/* WindowFromPoint / ChildWindowFromPoint: Declare 里常见把 ByVal POINTAPI 展成
+ * 两个 ByVal Long 的写法（x86 stdcall 栈布局与 8 字节 POINT 完全相同）：
+ *   Private Declare Function WindowFromPoint Lib "user32" (ByVal xPoint As Long, ByVal yPoint As Long) As Long
+ * 生成码按这条 VB 声明发 `(int32_t xPoint, int32_t yPoint)` 调用；旧桩却按
+ * `double XY` (Currency) 收，x86 下把两个 int32 当 double 读，得到垃圾坐标，
+ * 导致 SnowCalcButton 判断 `WindowFromPoint(...) = UserControl.hWnd` 永假，
+ * Click 事件整条不发（下拉按钮点不开 frmCalculator）。按真实签名收 x/y。 */
+intptr_t __stdcall vb6_di_WindowFromPoint(int32_t xPoint, int32_t yPoint) {
+    POINT pt; pt.x = xPoint; pt.y = yPoint;
+    return (intptr_t)WindowFromPoint(pt);
 }
-intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, double XY) {
-    return ((intptr_t (WINAPI *)(intptr_t, int64_t))ChildWindowFromPoint)(hWndParent, vb6_di_cur_raw(XY));
+intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, int32_t xPoint, int32_t yPoint) {
+    POINT pt; pt.x = xPoint; pt.y = yPoint;
+    return (intptr_t)ChildWindowFromPoint((HWND)hWndParent, pt);
 }
 intptr_t __stdcall vb6_di_LBItemFromPt(intptr_t hLB, double XY, intptr_t bAutoScroll) {
     return ((intptr_t (WINAPI *)(intptr_t, int64_t, intptr_t))LBItemFromPt)(hLB, vb6_di_cur_raw(XY), bAutoScroll);

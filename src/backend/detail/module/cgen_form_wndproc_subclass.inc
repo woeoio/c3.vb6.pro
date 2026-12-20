@@ -163,6 +163,7 @@
         }
         // 为每个需要子类化的控件生成 subclass WndProc
         for (const auto& info : subclassCtrls) {
+            knownSubclassCtrls_.insert(Symbol::toLower(info.ctrlName));
             std::string subProcName = "vb6_ctrl_subproc_" + cIdent(info.ctrlName);
             c_.emitLine("// P18-F: Subclass WndProc for " + info.ctrlName);
             c_.emitLine("static LRESULT CALLBACK " + subProcName + "(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {");

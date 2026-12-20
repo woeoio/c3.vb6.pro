@@ -237,6 +237,7 @@ void CCodeGen::visit(BinaryExpr& node) {
         auto isBstrCExpr113g = [](const std::string& e) -> bool {
             return e.rfind("vb6_BSTR_", 0) == 0 || e.rfind("vb6_CStr", 0) == 0
                 || e.rfind("vb6_Chr(", 0) == 0 || e.rfind("vb6_Trim", 0) == 0
+                || e.rfind("vb6_GetControlText(", 0) == 0
                 || (e.size() >= 2 && e[0] == 'L' && e[1] == '"');
         };
         auto isNumericType113g = [](Vb6Type t) -> bool {
@@ -299,7 +300,8 @@ void CCodeGen::visit(BinaryExpr& node) {
             "vb6_Chr(", "vb6_ChrW(", "vb6_Mid(", "vb6_Left(", "vb6_Right(",
             "vb6_Trim(", "vb6_LTrim(", "vb6_RTrim(", "vb6_UCase(", "vb6_LCase(",
             "vb6_Replace(", "vb6_String(", "vb6_Space(", "vb6_StrConv(",
-            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_"};
+            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_",
+            "vb6_GetControlText("};
         for (auto* bcp092i : bstrReturnCalls092i) {
             if (right.compare(0, strlen(bcp092i), bcp092i) == 0) {
                 addIsConcat092i = true;
@@ -318,7 +320,8 @@ void CCodeGen::visit(BinaryExpr& node) {
             "vb6_Chr(", "vb6_ChrW(", "vb6_Mid(", "vb6_Left(", "vb6_Right(",
             "vb6_Trim(", "vb6_LTrim(", "vb6_RTrim(", "vb6_UCase(", "vb6_LCase(",
             "vb6_Replace(", "vb6_String(", "vb6_Space(", "vb6_StrConv(",
-            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_"};
+            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_",
+            "vb6_GetControlText("};
         for (auto* bcp092i : bstrReturnLefts092i) {
             if (left.compare(0, strlen(bcp092i), bcp092i) == 0) {
                 addIsConcat092i = true;
