@@ -46,6 +46,32 @@
 - 修法方向：二元运算/赋值目标类型与实际表达式类型不符时（String↔数值），按 VB6 隐式转换口径插入 Val/CStr。
   定位算术与属性写的类型闸。
 
+## Form 事件覆盖审计（2026-12-20，本 session）
+C3 已派发标准 Form 事件（`cgen_form_wndproc_dispatch.inc` + `create.inc`，19 个）：
+`Initialize Load Activate Deactivate Resize Paint QueryUnload Unload GotFocus LostFocus
+Click DblClick MouseDown MouseUp MouseMove KeyDown KeyUp KeyPress Terminate`。
+
+**缺口 1 — 原生拖放事件 `DragDrop` / `DragOver`**：未派发。源码里 frmMain 等没用；但作为 Form/Control
+事件族是缺的。只有 OLE 那套（`cgen_form_wndproc_dispatch.inc` P20-44 撤销 OLEDrop 目标、
+`cgen_form_ctrl_style_apply.inc`/`cgen_form_show.inc` 的 `_nOver/_nDrop` = OLEDragOver/OLEDrop）。
+补：`DragMode=vbAutomatic`/`Control.Drag vbDragRaise/vbDragPoint/vbDragCancel` + 目标收 `_DragOver/
+_DragDrop`（WM_ 拖放或 mouse 序列驱动）。属独立小刀。
+
+**缺口 2 — Form 作为自定义事件源（= 簇 B，本项目真用）**：
+- 证据：`frmCalculator.frm:1397-1398` `Event pOk/pCancel` + `1670/1675/1679` `RaiseEvent`;
+  `SnowCalcBox.ctl:637` `Private WithEvents wCalc As frmCalculator` + `894/898 wCalc_pCancel/wCalc_pOk`。
+  VB6 合法：窗体是类，可声明 Event/RaiseEvent，宿主可 `WithEvents` 订阅。
+- C3 现状：`cgen_com_events.cpp:92 visit(RaiseEventStmt&)` **无条件** `me->events->onX`（113/116），
+  无 UC/Class/Form 分支；Form 事件过程是 `static void vb6_<form>_X_Click(void)`（无 `me`）→ C2065。
+  且没有给 Form 建 `->events` sink 容器、`WithEvents X As <Form>` 的连接也未支持。
+- 补起来要三件事一起做:
+  1. 给声明了自定义 Event 的 **Form** 建事件 sink 容器（对齐 UC/Class 那套 `->events`，宿主 `WithEvents` 挂上）。
+  2. `visit(RaiseEventStmt)` 按当前模块种类选实例基址：UC/Class 用 `me`；**Form 用其默认实例**
+     （查 Form 单例/默认对象符号；或给 Form 的每个事件过程加实例形参）。
+  3. `WithEvents wCalc As frmCalculator` 订阅侧:确认 C3 能解析「形参类型是某 Form」并接其事件源
+     （现有 `WithEvents` 只认类/UC? 需验）。
+  → 这是一条独立能力刀（form 事件源 + 宿主订阅），别和 A/C 的局部装箱混在一次改里。
+
 ## 验证 / 收尾
 - 每簇改完：`check_stale_build.ps1 -Fix -Build` 全量重编（改后端共享处必做，且核对 C3.exe mtime 真的更新了——
   本机 ninja 对共享头/类头标脏不可靠，见 memory），再编 SnowCalcBox x86 看该簇错误清零、无新错。
