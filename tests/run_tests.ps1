@@ -442,6 +442,22 @@ function Test-ByValStrCopy {
 # 判据在 scripts/check_crossmod_declare_ansi.ps1。为什么要这道:
 #   Test-EmitcShape 正针已盯发码 (跨模块调用吃 _ansi_ char*); 此静态门再钉「建造者+三站 seed+
 #   消费侧判据+非-wide 跳过+夹具/登记在位」这组源码接线, 防有人删了 seed 或改了夹具把正针挪空。
+function Test-CtrlArrVarIndex {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] ctrlarr_varindex_b821 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b821_ctrlarr_varidx.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-CrossmodDeclareAnsi {
     $script:total++
     Write-Host -NoNewline "  [STATIC] crossmod_declare_ansi ... "
@@ -9203,6 +9219,17 @@ Test-EmitcShape 'b720_form_show_owner_shape' @("$Tests\b720_form_show_owner\b720
 )
 Test-EmitcAbsent 'b720_form_show_owner_lesion' @("$Tests\b720_form_show_owner\b720.vbp") @(
     'vb6_ComPackValue(vb6_form_hwnd_Form1()'
+)
+# 第四百二十刀续 (b821): 控件数组下标是 Variant (隐式 `Dim i` 循环变量) 时,
+#   vb6_CtrlArr_GetAt 的 int 形参必须经 ctrlIndexIntArg 包 vb6_VariantToLong;
+#   真 int / 字面量下标原样交, 既有工程逐字节不变 → 零漂移。
+#   针 (回退防护): 正针盯「Variant 下标 → VariantToLong」出现在 GetAt 形参位;
+#   反针盯「VariantToLong 套 VariantToLong」的二次装箱 (double-coercion)。
+Test-EmitcShape 'b821_ctrlarr_varidx_shape' @("$Tests\b821_ctrlarr_varidx\B821.vbp") @(
+    'vb6_CtrlArr_GetAt(&vb6_arr_cmd, vb6_VariantToLong('
+)
+Test-EmitcAbsent 'b821_ctrlarr_varidx_no_double' @("$Tests\b821_ctrlarr_varidx\B821.vbp") @(
+    'vb6_VariantToLong(vb6_VariantToLong('
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19204,6 +19231,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-VcvarsCache }
     if (Enter-StaticShard) { Test-ByValStrCopy }
     if (Enter-StaticShard) { Test-CrossmodDeclareAnsi }
+    if (Enter-StaticShard) { Test-CtrlArrVarIndex }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
