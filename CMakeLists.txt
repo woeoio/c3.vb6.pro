@@ -406,6 +406,7 @@ ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_axcontainer.c   # Fix
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/di/vb6_di_com_stubs.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/di/vb6_di_net_stubs.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/di/vb6_di_shell_stubs.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/di/vb6_di_propsys_stubs.c
     # Fix 164: 此列表是 c3rtl.rc 的 OBJECT_DEPENDS —— 漏项 = 改该 RTL 源文件**不会**重新
     # 内嵌, ninja 报 "no work to do" 却仍打印 [OK] Build succeeded, 于是一边改桩体一边
     # 用着旧 exe。unknown 族 (c3rtl.rc 资源 199) 是 160y 新增时只加了 .rc 条目忘了这里,

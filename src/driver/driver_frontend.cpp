@@ -395,13 +395,22 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
         for (size_t i = _abiBefore; i < _cache.size(); ++i)
             if (_cache[i]) _cache[i]->fromAbiTypelib = true;
     }
-    for (int pass = 0; pass < 3; ++pass) {
-        for (const auto& ref : options.typelibRefs) {
-            if (refKind(ref) != pass) continue;
-            if (options.verbose) std::cerr << "C3: Loading TypeLib ref: " << ref << std::endl;
-            if (pass == 1)      typelibParser_->loadByProgId(ref);
-            else if (pass == 2) typelibParser_->loadByClsid(ref);
-            else                typelibParser_->loadByPath(ref);
+    {
+        size_t _refBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.typelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading TypeLib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        for (size_t i = _refBefore; i < _cache.size(); ++i) {
+            if (!_cache[i] || _cache[i]->fromExplicitTypelib || _cache[i]->fromAbiTypelib) continue;
+            // VBP Reference/Object/ComLib 载入的类型库：客户端纯 vtable 调用可取 ABI 签名。
+            _cache[i]->fromVbpReference = true;
         }
     }
 
@@ -819,10 +828,14 @@ void Driver::buildRawVtableAbiMaps() {
         if (ri.methods.empty()) return;
         rawVtableAbis_[normalizeRawIid(ri.iid)] = std::move(ri);
     };
-    // 两趟: 非 ABI 声明库先建立，`--abi-typelib` 再覆盖真实 ABI。
+    // 三趟: 显式声明库 + VBP Reference 库建立，`--abi-typelib` 再覆盖真实 ABI。
     for (auto& tl : cached) {
         if (!tl || tl->fromAbiTypelib) continue;
         if (!tl->fromExplicitTypelib) continue;
+        for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
+    }
+    for (auto& tl : cached) {
+        if (!tl || !tl->fromVbpReference || tl->fromAbiTypelib) continue;
         for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
     }
     for (auto& tl : cached) {

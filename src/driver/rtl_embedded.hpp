@@ -162,6 +162,9 @@ enum RtlResourceID {
     // TransparentBlt / msvbvm60 运行时) — gen_di_stubs.ps1 归入 unknown 族
     RTL_VB6_DI_UNKNOWN_STUBS_C             = 205,
 
+    // DI propsys 家族 (2026-12-20): PropVariantToVariant 等
+    RTL_VB6_DI_PROPSYS_STUBS_C             = 249,
+
     // P20-38: VB6 ProgressBar 控件 (msctls_progress32 复刻, 不加载 mscomctl.ocx)
     RTL_VB6FORMS_PROGRESS_C                = 206,
     RTL_VB6FORMS_IMAGELIST_C               = 207,

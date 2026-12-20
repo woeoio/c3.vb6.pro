@@ -105,6 +105,13 @@
         }
         // Declare函数: 使用VB6函数名的cIdent形式 (通过#define映射到导出名)
         if (sym->kind == SymbolKind::DeclareSub || sym->kind == SymbolKind::DeclareFunc) {
+            // 跨模块 Declare: 调用点最终展开成声明模块头里的 static __inline 包装 +
+            // `#define <VB名> vb6_lw_*`(别名路为 vb6_lwa_*)。调用方模块若没 include
+            // 声明模块的头, 这个宏/原型都不可见 → 生成代码退化成裸 C 名 (ImageList_Add
+            // 在 mGDIP.c 实测 LNK2019)。与变量分支同一口径, 发码时登记归属模块。
+            if (sym->isExternal && !sym->sourceModule.empty()) {
+                noteExternalModule(sym->sourceModule);
+            }
             // Fix 161b-decl-out: 有显式 Alias 时**用 Alias 名**发射。原因: VB 名
             // 可能恰是 SDK 的 A/W 宏名 (WinBase.h `#define GetUserName GetUserNameW`),
             // 此时 cgen 生成的 `#ifndef GetUserName` 守卫为假 ⇒ 调用点被 SDK 宏改写

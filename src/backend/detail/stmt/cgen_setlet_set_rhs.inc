@@ -674,10 +674,30 @@
                 if (comTypeCheckSym->kind == SymbolKind::ComClass
                     && !comTypeCheckSym->comDefaultIfaceName.empty())
                     ifaceNmTC = comTypeCheckSym->comDefaultIfaceName;
-                c_.emitLine("{ void* _vb6_chk = vb6_ComObjectTypeCast(" + value
-                            + ", L\"" + comTypeCheckSym->name + "\"); if (_vb6_chk) "
-                            + target + " = (vb6_ComIface_" + cIdent(ifaceNmTC)
-                            + "*)_vb6_chk; }  /* Set: 类型不符 = 错误 13 (被 On Error Resume Next 吞掉) */");
+                // 右值也是 TypeLib COM 接口变量时，`Set ifaceA = ifaceB` 必须按目标 IID
+                // 做 QueryInterface（VB6 语义）；裸指针拷贝会让 IShellItem 冒充
+                // IParentAndItem/IShellFolder 等不兼容接口，调到错误 vtable 槽。
+                std::string rhsLowQI = value;
+                std::transform(rhsLowQI.begin(), rhsLowQI.end(), rhsLowQI.begin(), ::tolower);
+                auto itRhsQI = knownTypedComVars_.find(rhsLowQI);
+                const Symbol* rhsQiSym = (itRhsQI != knownTypedComVars_.end()) ? itRhsQI->second : nullptr;
+                std::string qiIid = comTypeCheckSym->comIidStr;
+                if (comTypeCheckSym->kind == SymbolKind::ComClass
+                    && !comTypeCheckSym->comDefaultIfaceIid.empty())
+                    qiIid = comTypeCheckSym->comDefaultIfaceIid;
+                if (rhsQiSym && rhsQiSym->kind == SymbolKind::ComInterface
+                    && !rhsQiSym->comIidStr.empty() && !qiIid.empty()) {
+                    c_.emitLine("{ void* _vb6_chk = vb6_ComObjectTypeCast(" + value
+                                + ", L\"" + comTypeCheckSym->name + "\"); if (_vb6_chk) _vb6_chk = vb6_ComInterfaceCastIid(_vb6_chk, L\""
+                                + qiIid + "\"); if (_vb6_chk) { vb6_ReleaseObject((void**)&" + target + "); "
+                                + target + " = (vb6_ComIface_" + cIdent(ifaceNmTC)
+                                + "*)_vb6_chk; } else { vb6_RaiseError(13, vb6_BSTR_FromStr(L\"Type mismatch\")); } }  /* Set: COM 接口按 IID QueryInterface */");
+                } else {
+                    c_.emitLine("{ void* _vb6_chk = vb6_ComObjectTypeCast(" + value
+                                + ", L\"" + comTypeCheckSym->name + "\"); if (_vb6_chk) "
+                                + target + " = (vb6_ComIface_" + cIdent(ifaceNmTC)
+                                + "*)_vb6_chk; }  /* Set: 类型不符 = 错误 13 (被 On Error Resume Next 吞掉) */");
+                }
             } else if (target == "vb6_UserControl_Font") {
                 /* ucTreeView: `Set UserControl.Font = x` 必须当场落进活动 paint DC。
                    裸写全局时没有任何站点把它选进 hDC ⇒ ucTreeViewPlus.ctl 的

@@ -49,7 +49,8 @@ $families = @(
     @{ name = 'crypto';  libs = @('crypt32', 'bcrypt', 'ncrypt') },
     @{ name = 'com';     libs = @('ole32', 'oleaut32', 'advapi32', 'comdlg32') },
     @{ name = 'net';     libs = @('ws2_32', 'iphlpapi') },
-    @{ name = 'shell';   libs = @('shell32', 'shlwapi', 'imagehlp') }
+    @{ name = 'shell';   libs = @('shell32', 'shlwapi', 'imagehlp') },
+    @{ name = 'propsys'; libs = @('propsys') }
 )
 $libToFamily = @{}
 foreach ($fam in $families) { foreach ($l in $fam.libs) { $libToFamily[$l] = $fam.name } }
@@ -71,6 +72,7 @@ foreach ($fam in $families) { foreach ($l in $fam.libs) { $libToFamily[$l] = $fa
 $familyIncludes = @{
     'win32'   = @('tlhelp32.h')
     'unknown' = @('icm.h', 'psapi.h', 'setupapi.h', 'wininet.h', 'usp10.h')
+    'propsys' = @('propvarutil.h')
 }
 $unknownLibs = @('imm32', 'msimg32', 'version', 'winspool', 'msvfw32', 'oledlg',
                  'mscms', 'psapi', 'setupapi', 'wininet', 'usp10', 'normaliz', 'ntdll', 'shfolder')
@@ -82,9 +84,10 @@ $unknownLibs = @('imm32', 'msimg32', 'version', 'winspool', 'msvfw32', 'oledlg',
 #   DllGetVersion(Ex)              comctl32's version API is not declared for C.
 #   SHCreateItemFromParsingName    shobjidl_core.h keeps these behind _WIN32_IE >= 0x0700,
 #   SHCreateItemFromIDList         and the driver compiles the RTL with /D_WIN32_IE=0x0600.
+#   AssocGetPerceivedType          shlwapi.h gates it behind _WIN32_IE >= 0x0603.
 #   IWIC*_Proxy, WIC*_Proxy        windowscodecs' C-callable WIC proxies: no SDK header declares
 #     (windowscodecs only)         them; wincodec.h has only the C++ vtable macro of the base name.
-$noDeclApi = @('DllGetVersion', 'DllGetVersionEx', 'SHCreateItemFromParsingName', 'SHCreateItemFromIDList')
+$noDeclApi = @('DllGetVersion', 'DllGetVersionEx', 'SHCreateItemFromParsingName', 'SHCreateItemFromIDList', 'AssocGetPerceivedType')
 
 # ---------- 0b. gdiplus 二级分组 (2026-09-20) ----------
 # gdiplus 家族单文件已达 110 桩/828 行, 按对象域拆 5 份输出到子目录 OutDir\gdiplus\。

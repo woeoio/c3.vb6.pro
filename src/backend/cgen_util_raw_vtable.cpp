@@ -181,7 +181,7 @@ std::string rawFnParamCType(const RawTypeInfo& t, const RawRecordMap* records) {
     if (t.isU64()) return "uint64_t";
     if (t.isI64() || t.isToken()) return "int64_t";
     if (t.isCurrency()) return "int64_t";
-    if (t.isRecord) return rawRecordCType(t.base, records);
+    if (t.isRecord && t.stars == 0) return rawRecordCType(t.base, records);
     if (t.isU32()) return "uint32_t";
     if (t.isI16()) return "int16_t";
     if (t.isU16()) return "uint16_t";
@@ -307,7 +307,7 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
 
     // Receiver is evaluated once into a pending void*.
     const std::string recvVar = "__rvrecv" + std::to_string(tempCounter_++);
-    c_.addPending("void* " + recvVar + " = (void*)(" + objExpr + ");");
+    c_.addPending("void* " + recvVar + " = vb6_ObjectRequireSet((void*)(" + objExpr + "));");
 
     // Lazily evaluate one user argument (each AST argument once).
     std::vector<std::string> argVals(args.size());
@@ -396,7 +396,7 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
 
         // 通用记录参数适配：真实 ABI 期待一个按值 record（例如 Win32 RECT/POINT），
         // 而 VB 投影把字段拆成连续标量实参时，按 TKIND_RECORD 字段顺序打包成 C 记录。
-        if (!ti.isOut && ti.isRecord && !ti.isToken()) {
+        if (!ti.isOut && ti.isRecord && ti.stars == 0 && !ti.isToken()) {
             const RawRecord* rec = nullptr;
             if (rawVtableRecords_) {
                 auto rit = rawVtableRecords_->find(ti.base);
@@ -436,6 +436,38 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
             c_.addPending(ctype + " " + rv + " = {0};");
             bound.push_back({rv, ctype});
             if (vi < vis.size()) vi++;
+            continue;
+        }
+
+        // 指向记录的指针参数（REFPROPERTYKEY / REFIID 等）：VB 调用实参本身就是
+        // 一枚 UDT 值或返回 UDT 的表达式，不能再按记录字段拆成多个标量实参。
+        // 纯输入取一份局部记录把地址传下去；[in,out] 且实参是可寻址左值时直接
+        // 传地址以保留写回；函数调用结果（如 IID_XXX()）不能取址，先落临时量。
+        if (ti.isRecord && ti.stars > 0) {
+            if (vi >= vis.size()) continue;
+            if (vi >= args.size() || !args[vi]) {
+                if (ti.isOptional) {
+                    bound.push_back({"((void*)0)", "void*"});
+                    vi++;
+                    continue;
+                }
+            }
+            ensureRawRecordType(ti.base);
+            const std::string ctype = rawRecordCType(ti.base, rawVtableRecords_);
+            const std::string av = getArg(vi);
+            Expr* an = (vi < args.size()) ? args[vi] : nullptr;
+            const bool simpleLv = an
+                && (an->kind == ASTNodeKind::IdentifierExpr
+                    || an->kind == ASTNodeKind::MemberAccessExpr)
+                && !(av.size() && av.back() == ')');
+            if (ti.isOut && simpleLv) {
+                bound.push_back({"(void*)&(" + av + ")", "void*"});
+            } else {
+                const std::string rv = "__rvrec" + std::to_string(tempCounter_++);
+                c_.addPending(ctype + " " + rv + " = " + av + ";");
+                bound.push_back({"((void*)&" + rv + ")", "void*"});
+            }
+            vi++;
             continue;
         }
 
@@ -538,6 +570,43 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
         }
         if (ti.isCurrency()) {
             bound.push_back({"vb6_RawArgCur(" + av + ")", "int64_t"});
+            vi++;
+            continue;
+        }
+        // TypeLib 里方向只标 [in]、但 ABI 是标量指针 (LONG* / ULONG* 等)，
+        // 且 VB 声明侧是默认 ByRef 的实参：必须把变量地址交给被调方。
+        // 例：IShellIcon::GetIconOf(..., LONG* lpIconIndex) 在 oleexp.tlb 里
+        // flags=FIN，但 VB 传 Long 变量给它是 ByRef，发成数值会写空指针崩。
+        if (ti.isPointerLike && ti.stars >= 1 && !ti.isInterface && !ti.isRecord
+            && !ti.isStringPtr() && ti.base != "void"
+            && tp && (tp->comAbiPointer || !tp->isByVal)) {
+            Expr* an = (vi < args.size()) ? args[vi] : nullptr;
+            const bool simpleLv = an
+                && (an->kind == ASTNodeKind::IdentifierExpr
+                    || an->kind == ASTNodeKind::MemberAccessExpr)
+                && !(av.size() && av.back() == ')');
+            if (simpleLv) {
+                bound.push_back({"(void*)&(" + av + ")", "void*"});
+            } else {
+                std::string ptC = "int32_t";
+                std::string init = "vb6_RawArgI32(" + av + ")";
+                if (ti.base == "double") { ptC = "double"; init = "vb6_RawArgDbl(" + av + ")"; }
+                else if (ti.base == "float") { ptC = "float"; init = "(float)vb6_RawArgDbl(" + av + ")"; }
+                else if (ti.base == "int64_t") { ptC = "int64_t"; init = "vb6_RawArgI64(" + av + ")"; }
+                else if (ti.base == "uint64_t") { ptC = "uint64_t"; init = "(uint64_t)vb6_RawArgI64(" + av + ")"; }
+                else if (ti.base == "uint32_t") { ptC = "uint32_t"; init = "(uint32_t)vb6_RawArgI32(" + av + ")"; }
+                else if (ti.base == "int16_t") { ptC = "int16_t"; init = "(int16_t)vb6_RawArgI32(" + av + ")"; }
+                else if (ti.base == "uint16_t") { ptC = "uint16_t"; init = "(uint16_t)vb6_RawArgI32(" + av + ")"; }
+                else if (ti.base == "int8_t") { ptC = "int8_t"; init = "(int8_t)vb6_RawArgI32(" + av + ")"; }
+                else if (ti.base == "uint8_t") { ptC = "uint8_t"; init = "(uint8_t)vb6_RawArgI32(" + av + ")"; }
+                else if (ti.base == "BSTR") { ptC = "BSTR"; init = "(" + av + ")"; }
+                else if (ti.base == "int32_t" || ti.base == "void" || ti.base == "char" || ti.base == "wchar_t") {
+                    ptC = "int32_t"; init = "vb6_RawArgI32(" + av + ")";
+                }
+                const std::string tv = "__rvarg" + std::to_string(tempCounter_++);
+                c_.addPending(ptC + " " + tv + " = " + init + ";");
+                bound.push_back({"((void*)&" + tv + ")", "void*"});
+            }
             vi++;
             continue;
         }

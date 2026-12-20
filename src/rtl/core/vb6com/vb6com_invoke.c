@@ -1110,6 +1110,20 @@ void* vb6_ComObjectTypeCast(void* obj, const wchar_t* typeName) {
     return obj;
 }
 
+/* `Set <接口变量> = <另一 COM 接口变量>`：VB6 语义按目标 IID 做 QueryInterface。
+   返回 AddRef 后的目标接口指针；QI 失败返回 NULL（调用点报错误 13）。
+   仅由生成码在两侧都是 TypeLib COM 接口变量时调用，因此这里的接收者
+   一定是带 IUnknown vtable 的真 COM 接口指针（不是 C3 工程类实例结构）。 */
+void* vb6_ComInterfaceCastIid(void* obj, const wchar_t* iidStr) {
+    if (!obj || !iidStr) return NULL;
+    IID iid;
+    if (FAILED(IIDFromString((LPOLESTR)iidStr, &iid))) return NULL;
+    void* out = NULL;
+    IUnknown* unk = (IUnknown*)obj;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &iid, &out))) return NULL;
+    return out;
+}
+
 /* 账 (B3 StatusBar.Visible): VB6 对"带窗口的对象"用的是**宿主 Extender 语义** ——
  * `Visible` 读写的就是窗口可见性本身, 不是 OCX 内部标志。
  * 实测 (vb6_vc6 参照, 1 次启动): `CommandBars.StatusBar` 的 hWnd=3474498,

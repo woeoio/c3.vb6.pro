@@ -3,7 +3,7 @@
 // Win32 forwarding stubs for VB6 `Declare ... Lib "x"` (Fix 076 scheme: C3 emits
 // `extern <ret> __stdcall vb6_di_<alias>(...)` and the RTL implements it).
 //
-// Family: win32   (libs: kernel32, winmm)   stubs: 676
+// Family: win32   (libs: kernel32, winmm)   stubs: 698
 //
 // Each stub reproduces C3's own generated prototype's **slot widths** and forwards
 // 1:1 to the real API through a function-pointer cast. ByVal Long is int32_t at the
@@ -15,7 +15,7 @@
 // types while preserving the register/memory passing class of every argument.
 //
 // generated from: a C3 compile session (pass -SessionDir to regenerate)
-// date: 2026-12-15 06:36
+// date: 2026-12-20 08:54
 //
 // Hand-maintained special cases stay in vb6_di_stubs.c (ordinals, msvbvm60 runtime,
 // dynamically loaded DLLs). Re-run the generator after a build exposes new symbols.
@@ -57,9 +57,39 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-/* GetVersionExA */
-intptr_t __stdcall vb6_di_GetVersionExA(void* lpVersionInformation) {
-    return ((intptr_t (WINAPI *)(void*))GetVersionExA)(lpVersionInformation);
+/* CloseHandle */
+intptr_t __stdcall vb6_di_CloseHandle(intptr_t hObject) {
+    return ((intptr_t (WINAPI *)(intptr_t))CloseHandle)(hObject);
+}
+
+/* CreateDirectoryA */
+intptr_t __stdcall vb6_di_CreateDirectoryA(BSTR lpPathName, void* lpSecurityAttributes) {
+    return ((intptr_t (WINAPI *)(BSTR, void*))CreateDirectoryA)(lpPathName, lpSecurityAttributes);
+}
+
+/* CreateFileA */
+intptr_t __stdcall vb6_di_CreateFileA(BSTR lpFileName, intptr_t dwDesiredAccess, intptr_t dwShareMode, void* lpSecurityAttributes, intptr_t dwCreationDisposition, intptr_t dwFlagsAndAttributes, intptr_t hTemplateFile) {
+    return ((intptr_t (WINAPI *)(BSTR, intptr_t, intptr_t, void*, intptr_t, intptr_t, intptr_t))CreateFileA)(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+}
+
+/* SetFilePointer */
+intptr_t __stdcall vb6_di_SetFilePointer(intptr_t hFile, intptr_t lDistanceToMove, int32_t* lpDistanceToMoveHigh, intptr_t dwMoveMethod) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*, intptr_t))SetFilePointer)(hFile, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
+}
+
+/* WriteFile */
+intptr_t __stdcall vb6_di_WriteFile(intptr_t hFile, void* lpBuffer, intptr_t nNumberOfBytesToWrite, int32_t* lpNumberOfBytesWritten, int32_t* lpOverlapped) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t, int32_t*, int32_t*))WriteFile)(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
+}
+
+/* GetTickCount */
+intptr_t __stdcall vb6_di_GetTickCount() {
+    return ((intptr_t (WINAPI *)(void))GetTickCount)();
+}
+
+/* RtlMoveMemory */
+void __stdcall vb6_di_RtlMoveMemory(void* Destination, void* Source, intptr_t Length) {
+    ((void (WINAPI *)(void*, void*, intptr_t))RtlMoveMemory)(Destination, Source, Length);
 }
 
 /* LoadLibraryA */
@@ -70,130 +100,6 @@ intptr_t __stdcall vb6_di_LoadLibraryA(BSTR lpLibFileName) {
 /* FreeLibrary */
 intptr_t __stdcall vb6_di_FreeLibrary(intptr_t hLibModule) {
     return ((intptr_t (WINAPI *)(intptr_t))FreeLibrary)(hLibModule);
-}
-
-/* FindFirstFileA */
-intptr_t __stdcall vb6_di_FindFirstFileA(BSTR lpFileName, void* lpFindFileData) {
-    return ((intptr_t (WINAPI *)(BSTR, void*))FindFirstFileA)(lpFileName, lpFindFileData);
-}
-
-/* FindNextFileA */
-intptr_t __stdcall vb6_di_FindNextFileA(intptr_t hFindFile, void* lpFindFileData) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*))FindNextFileA)(hFindFile, lpFindFileData);
-}
-
-/* FindClose */
-intptr_t __stdcall vb6_di_FindClose(intptr_t hFindFile) {
-    return ((intptr_t (WINAPI *)(intptr_t))FindClose)(hFindFile);
-}
-
-/* GetVolumeInformationA */
-intptr_t __stdcall vb6_di_GetVolumeInformationA(BSTR lpRootPathName, BSTR lpVolumeNameBuffer, intptr_t nVolumeNameSize, int32_t* lpVolumeSerialNumber, int32_t* lpMaximumComponentLength, int32_t* lpFileSystemFlags, BSTR lpFileSystemNameBuffer, intptr_t nFileSystemNameSize) {
-    return ((intptr_t (WINAPI *)(BSTR, BSTR, intptr_t, int32_t*, int32_t*, int32_t*, BSTR, intptr_t))GetVolumeInformationA)(lpRootPathName, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
-}
-
-/* GetDriveTypeA */
-intptr_t __stdcall vb6_di_GetDriveTypeA(BSTR nDrive) {
-    return ((intptr_t (WINAPI *)(BSTR))GetDriveTypeA)(nDrive);
-}
-
-/* RtlMoveMemory */
-void __stdcall vb6_di_RtlMoveMemory(void* Destination, void* Source, intptr_t Length) {
-    ((void (WINAPI *)(void*, void*, intptr_t))RtlMoveMemory)(Destination, Source, Length);
-}
-
-/* GetModuleHandleA */
-/* VB6 语义：真 VB6 宿主里 vba6.dll 常驻，`EbMode` 用来问“IDE 是否处于中断态”。
- * cSubclasser 一类机器码（McListBox.ctl:3438-3462）会**无条件**把 pEbMode 的
- * 相对位移 patch 进代码缓冲。我方运行时没有 vba6 → 地址 0 → thunk 里 call 0
- * （实测 eip=00000000 / 0xC0000096 @0x610070，x86 专属、概率型）。
- * 这里按 VB6 语义补上这一格：EbMode 返回 0（运行中），模块名照旧接受。 */
-int __stdcall vb6_vba_EbMode(void) { return 0; }
-
-/* 名字比较要同时吃 ANSI 与 Unicode 两种实参：VB6 的 Declare 走 A 版 API 时
- * ByVal String 交的是窄串，但同一条桩也可能被 Unicode 调用侧用到。 */
-static int vb6_di_nameIs(const void* n, const char* want) {
-    const unsigned char* b = (const unsigned char*)n;
-    if (!b || !b[0]) return 0;
-    if (b[1] == 0) {
-        const wchar_t* w = (const wchar_t*)n;
-        int i = 0;
-        for (; want[i] && i < 63; i++) {
-            wchar_t c = w[i];
-            if (c == 0) return 0;
-            if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
-            if (c != (wchar_t)want[i]) return 0;
-        }
-        return w[i] == 0;
-    } else {
-        int i = 0;
-        for (; want[i] && i < 63; i++) {
-            unsigned char c = b[i];
-            if (c == 0) return 0;
-            if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
-            if (c != (unsigned char)want[i]) return 0;
-        }
-        return b[i] == 0;
-    }
-}
-
-static int vb6_di_isVbaModule(const void* n) {
-    return vb6_di_nameIs(n, "vba6") || vb6_di_nameIs(n, "vba6.dll") ||
-           vb6_di_nameIs(n, "vba5") || vb6_di_nameIs(n, "vba5.dll");
-}
-
-intptr_t __stdcall vb6_di_GetModuleHandleA(BSTR lpModuleName) {
-    if (getenv("C3_GF_TRACE") && lpModuleName) {
-        const unsigned char* b = (const unsigned char*)lpModuleName;
-        fprintf(stderr, "[GMA] raw=%02x %02x %02x %02x %02x %02x %02x %02x\n",
-                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
-        fflush(stderr);
-    }
-    if (vb6_di_isVbaModule(lpModuleName)) {
-        if (getenv("C3_GF_TRACE")) {
-            fprintf(stderr, "[VBA] GetModuleHandleA(vba) -> EbMode shim %p\n",
-                    (void*)&vb6_vba_EbMode);
-            fflush(stderr);
-        }
-        return (intptr_t)(void*)&vb6_vba_EbMode;
-    }
-    return ((intptr_t (WINAPI *)(BSTR))GetModuleHandleA)(lpModuleName);
-}
-
-/* GetProcAddress */
-intptr_t __stdcall vb6_di_GetProcAddress(intptr_t hModule, BSTR lpProcName) {
-    if ((intptr_t)(void*)&vb6_vba_EbMode == hModule && vb6_di_nameIs(lpProcName, "ebmode")) {
-        if (getenv("C3_GF_TRACE")) {
-            fprintf(stderr, "[VBA] GetProcAddress(EbMode) -> %p\n", (void*)&vb6_vba_EbMode);
-            fflush(stderr);
-        }
-        return (intptr_t)(void*)&vb6_vba_EbMode;
-    }
-    return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetProcAddress)(hModule, lpProcName);
-}
-
-/* GlobalAlloc */
-intptr_t __stdcall vb6_di_GlobalAlloc(intptr_t wFlags, intptr_t dwBytes) {
-    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t))GlobalAlloc)(wFlags, dwBytes);
-    /* 探针 C3_GF_TRACE=1：McListBox 把 GlobalAlloc 的块当机器码 WndProc 装进窗口，
-     * 崩溃现场（0xC0000096）就落在这块里 —— 先弄清“换了什么、什么时候被释放”。 */
-    if (getenv("C3_GF_TRACE")) {
-        fprintf(stderr, "[GF] alloc flags=%lx size=%ld -> %p\n",
-                (unsigned long)wFlags, (long)dwBytes, (void*)r);
-        fflush(stderr);
-    }
-    return r;
-}
-
-/* GlobalFree */
-intptr_t __stdcall vb6_di_GlobalFree(intptr_t hMem) {
-    /* A/B 探针：C3_PROBE_NOGF=1 时只记账不释放，用来判定非法 free 是否出在这条路上。 */
-    if (getenv("C3_PROBE_NOGF")) {
-        if (getenv("C3_CRASH_TRACE"))
-            fprintf(stderr, "[NOGF] skip GlobalFree(%p)\n", (void*)hMem);
-        return 0;
-    }
-    return ((intptr_t (WINAPI *)(intptr_t))GlobalFree)(hMem);
 }
 
 /* BuildCommDCBA */
@@ -211,10 +117,6 @@ intptr_t __stdcall vb6_di_ClearCommBreak(intptr_t hFile) {
 /* ClearCommError */
 intptr_t __stdcall vb6_di_ClearCommError(intptr_t hFile, int32_t* lpErrors, void* lpStat) {
     return ((intptr_t (WINAPI *)(intptr_t, int32_t*, void*))ClearCommError)(hFile, lpErrors, lpStat);
-}
-/* CloseHandle */
-intptr_t __stdcall vb6_di_CloseHandle(intptr_t hObject) {
-    return ((intptr_t (WINAPI *)(intptr_t))CloseHandle)(hObject);
 }
 /* CompareStringOrdinal */
 intptr_t __stdcall vb6_di_CompareStringOrdinal(intptr_t ptrToStr1, intptr_t str1Len, intptr_t ptrToStr2, intptr_t str2Len, intptr_t bIgnoreCase) {
@@ -235,10 +137,6 @@ intptr_t __stdcall vb6_di_CreateDirectoryW(intptr_t lpPathName, intptr_t lpSecur
 /* CreateEventA */
 intptr_t __stdcall vb6_di_CreateEventA(void* lpEventAttributes, intptr_t bManualReset, intptr_t bInitialState, BSTR lpName) {
     return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t, BSTR))CreateEventA)(lpEventAttributes, bManualReset, bInitialState, lpName);
-}
-/* CreateFileA */
-intptr_t __stdcall vb6_di_CreateFileA(BSTR lpFileName, intptr_t dwDesiredAccess, intptr_t dwShareMode, intptr_t lpSecurityAttributes, intptr_t dwCreationDisposition, intptr_t dwFlagsAndAttributes, intptr_t hTemplateFile) {
-    return ((intptr_t (WINAPI *)(BSTR, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))CreateFileA)(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
 }
 /* CreateFileMappingW */
 intptr_t __stdcall vb6_di_CreateFileMappingW(intptr_t hFile, intptr_t lpFileMappingAttributes, intptr_t flProtect, intptr_t dwMaximumSizeHigh, intptr_t dwMaximumSizeLow, intptr_t ptrToNameString) {
@@ -305,9 +203,21 @@ intptr_t __stdcall vb6_di_FileTimeToDosDateTime(void* lpFileTime, intptr_t lpFat
 intptr_t __stdcall vb6_di_FileTimeToSystemTime(intptr_t lpFileTime, intptr_t lpSystemTime) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))FileTimeToSystemTime)(lpFileTime, lpSystemTime);
 }
+/* FindClose */
+intptr_t __stdcall vb6_di_FindClose(intptr_t hFindFile) {
+    return ((intptr_t (WINAPI *)(intptr_t))FindClose)(hFindFile);
+}
+/* FindFirstFileA */
+intptr_t __stdcall vb6_di_FindFirstFileA(BSTR lpFileName, void* lpFindFileData) {
+    return ((intptr_t (WINAPI *)(BSTR, void*))FindFirstFileA)(lpFileName, lpFindFileData);
+}
 /* FindFirstFileW */
 intptr_t __stdcall vb6_di_FindFirstFileW(intptr_t lpFileName, void* lpFindFileData) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))FindFirstFileW)(lpFileName, lpFindFileData);
+}
+/* FindNextFileA */
+intptr_t __stdcall vb6_di_FindNextFileA(intptr_t hFindFile, void* lpFindFileData) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))FindNextFileA)(hFindFile, lpFindFileData);
 }
 /* FindNextFileW */
 intptr_t __stdcall vb6_di_FindNextFileW(intptr_t hFindFile, void* lpFindFileData) {
@@ -364,6 +274,10 @@ intptr_t __stdcall vb6_di_GetCurrentProcess() {
 /* GetCurrentProcessId */
 intptr_t __stdcall vb6_di_GetCurrentProcessId() {
     return ((intptr_t (WINAPI *)(void))GetCurrentProcessId)();
+}
+/* GetDriveTypeA */
+intptr_t __stdcall vb6_di_GetDriveTypeA(BSTR nDrive) {
+    return ((intptr_t (WINAPI *)(BSTR))GetDriveTypeA)(nDrive);
 }
 /* GetEnvironmentVariableW */
 intptr_t __stdcall vb6_di_GetEnvironmentVariableW(intptr_t lpName, intptr_t lpBuffer, intptr_t nSize) {
@@ -465,10 +379,6 @@ intptr_t __stdcall vb6_di_GetSystemWindowsDirectoryW(intptr_t lpBuffer, intptr_t
 intptr_t __stdcall vb6_di_GetTempPathW(intptr_t nBufferLength, intptr_t lpStrBuffer) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetTempPathW)(nBufferLength, lpStrBuffer);
 }
-/* GetTickCount */
-intptr_t __stdcall vb6_di_GetTickCount() {
-    return ((intptr_t (WINAPI *)(void))GetTickCount)();
-}
 /* GetTimeZoneInformation */
 intptr_t __stdcall vb6_di_GetTimeZoneInformation(void* utc_lpTimeZoneInformation) {
     return ((intptr_t (WINAPI *)(void*))GetTimeZoneInformation)(utc_lpTimeZoneInformation);
@@ -493,9 +403,17 @@ int16_t __stdcall vb6_di_GetUserDefaultUILanguage() {
 intptr_t __stdcall vb6_di_GetUserNameW(intptr_t lpBuffer, intptr_t pnSize) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetUserNameW)(lpBuffer, pnSize);
 }
+/* GetVersionExA */
+intptr_t __stdcall vb6_di_GetVersionExA(void* lpVersionInformation) {
+    return ((intptr_t (WINAPI *)(void*))GetVersionExA)(lpVersionInformation);
+}
 /* GetVersionExW */
 intptr_t __stdcall vb6_di_GetVersionExW(void* lpVersionInformation) {
     return ((intptr_t (WINAPI *)(void*))GetVersionExW)(lpVersionInformation);
+}
+/* GetVolumeInformationA */
+intptr_t __stdcall vb6_di_GetVolumeInformationA(BSTR lpRootPathName, BSTR lpVolumeNameBuffer, intptr_t nVolumeNameSize, int32_t* lpVolumeSerialNumber, int32_t* lpMaximumComponentLength, int32_t* lpFileSystemFlags, BSTR lpFileSystemNameBuffer, intptr_t nFileSystemNameSize) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, intptr_t, int32_t*, int32_t*, int32_t*, BSTR, intptr_t))GetVolumeInformationA)(lpRootPathName, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
 }
 /* GetVolumeInformationW */
 intptr_t __stdcall vb6_di_GetVolumeInformationW(intptr_t lpRootPathName, intptr_t lpVolumeNameBuffer, intptr_t nVolumeNameSize, intptr_t* lpVolumeSerialNumber, intptr_t* lpMaximumComponentLength, intptr_t* lpFileSystemFlags, intptr_t lpFileSystemNameBuffer, intptr_t nFileSystemNameSize) {
@@ -504,6 +422,28 @@ intptr_t __stdcall vb6_di_GetVolumeInformationW(intptr_t lpRootPathName, intptr_
 /* GetVolumePathNameW */
 intptr_t __stdcall vb6_di_GetVolumePathNameW(intptr_t lpFileName, intptr_t lpVolumePathName, intptr_t cch) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))GetVolumePathNameW)(lpFileName, lpVolumePathName, cch);
+}
+/* GlobalAlloc */
+intptr_t __stdcall vb6_di_GlobalAlloc(intptr_t wFlags, intptr_t dwBytes) {
+    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t))GlobalAlloc)(wFlags, dwBytes);
+    /* 探针 C3_GF_TRACE=1：McListBox 把 GlobalAlloc 的块当机器码 WndProc 装进窗口，
+     * 崩溃现场（0xC0000096）就落在这块里 —— 先弄清“换了什么、什么时候被释放”。 */
+    if (getenv("C3_GF_TRACE")) {
+        fprintf(stderr, "[GF] alloc flags=%lx size=%ld -> %p\n",
+                (unsigned long)wFlags, (long)dwBytes, (void*)r);
+        fflush(stderr);
+    }
+    return r;
+}
+/* GlobalFree */
+intptr_t __stdcall vb6_di_GlobalFree(intptr_t hMem) {
+    /* A/B 探针：C3_PROBE_NOGF=1 时只记账不释放，用来判定非法 free 是否出在这条路上。 */
+    if (getenv("C3_PROBE_NOGF")) {
+        if (getenv("C3_CRASH_TRACE"))
+            fprintf(stderr, "[NOGF] skip GlobalFree(%p)\n", (void*)hMem);
+        return 0;
+    }
+    return ((intptr_t (WINAPI *)(intptr_t))GlobalFree)(hMem);
 }
 /* GlobalLock */
 intptr_t __stdcall vb6_di_GlobalLock(intptr_t hMem) {
@@ -714,10 +654,6 @@ intptr_t __stdcall vb6_di_SetEvent(intptr_t hEvent) {
 intptr_t __stdcall vb6_di_SetFileAttributesW(intptr_t lpFileName, intptr_t dwFileAttributes) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetFileAttributesW)(lpFileName, dwFileAttributes);
 }
-/* SetFilePointer */
-intptr_t __stdcall vb6_di_SetFilePointer(intptr_t hFile, intptr_t lDistanceToMove, intptr_t lpDistanceToMoveHigh, intptr_t dwMoveMethod) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SetFilePointer)(hFile, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
-}
 /* SetFilePointerEx: Currency 形参见 vb6_di_stubs.c */
 /* SetFileTime */
 intptr_t __stdcall vb6_di_SetFileTime(intptr_t hFile, void* lpCreationTime, void* lpLastAccessTime, void* lpLastWriteTime) {
@@ -850,10 +786,6 @@ intptr_t __stdcall vb6_di_waveOutUnprepareHeader(intptr_t hWaveOut, void* lpWave
 /* waveOutWrite */
 intptr_t __stdcall vb6_di_waveOutWrite(intptr_t hWaveOut, void* lpWaveOutHdr, intptr_t uSize) {
     return ((intptr_t (WINAPI *)(intptr_t, void*, intptr_t))waveOutWrite)(hWaveOut, lpWaveOutHdr, uSize);
-}
-/* WriteFile */
-intptr_t __stdcall vb6_di_WriteFile(intptr_t hFile, intptr_t lpBuffer, intptr_t NumberOfBytesToWrite, int32_t* NumberOfBytesWritten, intptr_t lpOverlapped) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*, intptr_t))WriteFile)(hFile, lpBuffer, NumberOfBytesToWrite, NumberOfBytesWritten, lpOverlapped);
 }
 /* WritePrivateProfileStringA */
 intptr_t __stdcall vb6_di_WritePrivateProfileStringA(BSTR lpApplicationName, BSTR lpKeyName, BSTR lpString, BSTR lpFileName) {

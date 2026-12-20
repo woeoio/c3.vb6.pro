@@ -191,15 +191,7 @@ std::unique_ptr<ComInterfaceInfo> TypeLibParser::parseInterface(void* pTypeInfo,
     }
 
     // vtable起始偏移 (IUnknown=3, IDispatch=4+3=7)
-    int vtableBase = 7;  // 对于dispinterface, vtable从第7个槽开始
-    if (pTypeAttr->typekind == TKIND_INTERFACE) {
-        // 纯IUnknown派生, vtable从第3个槽开始
-        // 但如果有基接口, 需要调整
-        if (pTypeAttr->cImplTypes > 0) {
-            // 假设基接口是IUnknown, 3个方法
-            vtableBase = 3;
-        }
-    }
+    int vtableBase = (pTypeAttr->typekind == TKIND_INTERFACE) ? 3 : 7;
 
     // 基接口 IID (用于通用纯 vtable 继承链合并). 只记录第一个非 source 接口.
     for (UINT i = 0; i < pTypeAttr->cImplTypes && iface->baseIidStr.empty(); ++i) {
@@ -235,7 +227,8 @@ std::unique_ptr<ComInterfaceInfo> TypeLibParser::parseInterface(void* pTypeInfo,
         // vtable索引: 统一使用FUNCDESC.oVft / sizeof(void*)
         // 注意: 对于dispinterface/dual, 枚举序号i不等于vtable位置,
         // oVft才是正确的vtable字节偏移 (包含IUnknown+IDispatch槽位)
-        if (pFuncDesc->oVft > 0) {
+        if ((typeKindSaved == TKIND_INTERFACE && pFuncDesc->oVft >= 0)
+            || pFuncDesc->oVft > 0) {
             member.vtableIndex = pFuncDesc->oVft / (int)sizeof(void*);
         } else {
             // 兜底: 对于没有oVft的接口, 使用计算值

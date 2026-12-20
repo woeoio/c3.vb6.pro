@@ -910,6 +910,8 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_com_stubs.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_net_stubs.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_shell_stubs.c");
+    // 2026-12-20: propsys 家族 (PropVariantToVariant 等) 独立编译单元
+    msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_propsys_stubs.c");
     // Fix 160y: unknown 族 (无 vb6_di_lib 标记的杂项符号: Imm/version/TransparentBlt/msvbvm60)
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_unknown_stubs.c");
     // 092z-3 + Fix 112: vb6forms 组对**所有**工程类型都链接 —— vb6rtl/vb6com 的

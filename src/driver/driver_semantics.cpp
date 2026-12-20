@@ -162,6 +162,7 @@ void Driver::buildSharedTypelibSymbols() {
                                     || param.direction == ComParamDir::InOut
                                     || param.direction == ComParamDir::RetVal);
                         pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                         sig.params.push_back(std::move(pi));
                     }
                     insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -198,6 +199,7 @@ void Driver::buildSharedTypelibSymbols() {
                                         || param.direction == ComParamDir::InOut
                                         || param.direction == ComParamDir::RetVal);
                             pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                             sig.params.push_back(pi);
                         }
                         sym->W().comSourceMethods[Symbol::toLower(member.name)] = std::move(sig);
@@ -237,6 +239,7 @@ void Driver::buildSharedTypelibSymbols() {
                                 || param.direction == ComParamDir::InOut
                                 || param.direction == ComParamDir::RetVal);
                     pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                     sig.params.push_back(std::move(pi));
                 }
                 insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -395,6 +398,7 @@ void Driver::buildSharedTypelibSymbols() {
                                 || param.direction == ComParamDir::InOut
                                 || param.direction == ComParamDir::RetVal);
                     pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                     sig.params.push_back(std::move(pi));
                 }
                 sym->W().comModuleFunctions[func.name] = std::move(sig);
@@ -456,6 +460,7 @@ void Driver::buildSharedTypelibSymbols() {
                                 || param.direction == ComParamDir::InOut
                                 || param.direction == ComParamDir::RetVal);
                     pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                     sig.params.push_back(std::move(pi));
                 }
                 insertComMethod(*sym, member.name, std::move(sig), member.kind);

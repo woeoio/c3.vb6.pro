@@ -942,3 +942,76 @@ intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t idHook, int32_t lpfn, int32_
     return ((intptr_t (WINAPI *)(int, HOOKPROC, HINSTANCE, DWORD))SetWindowsHookExA)
            (idHook, (HOOKPROC)(UINT_PTR)lpfn, (HINSTANCE)(UINT_PTR)hmod, (DWORD)dwThreadId);
 }
+
+/* ================= VBA IDE 互操作 shim (EbMode) =================
+ * VB6 语义：真 VB6 宿主里 vba6.dll 常驻，`EbMode` 用来问“IDE 是否处于中断态”。
+ * cSubclasser 一类机器码（McListBox.ctl:3438-3462）会**无条件**把 pEbMode 的
+ * 相对位移 patch 进代码缓冲。我方运行时没有 vba6 → 地址 0 → thunk 里 call 0
+ * （实测 eip=00000000 / 0xC0000096 @0x610070，x86 专属、概率型）。
+ * 这里按 VB6 语义补上这一格：EbMode 返回 0（运行中），模块名照旧接受。
+ * 这组定义原先内联在 vb6_di_win32_stubs.c；生成器重写族文件时只带走
+ * `vb6_di_*` 转发块，会把它和 nameIs/isVbaModule 助手一并丢掉（C2065）。
+ * 移到手写档后生成器按符号表跳过同名的 GetModuleHandleA/GetProcAddress。 */
+int __stdcall vb6_vba_EbMode(void) { return 0; }
+
+/* 名字比较要同时吃 ANSI 与 Unicode 两种实参：VB6 的 Declare 走 A 版 API 时
+ * ByVal String 交的是窄串，但同一条桩也可能被 Unicode 调用侧用到。 */
+static int vb6_di_nameIs(const void* n, const char* want) {
+    const unsigned char* b = (const unsigned char*)n;
+    if (!b || !b[0]) return 0;
+    if (b[1] == 0) {
+        const wchar_t* w = (const wchar_t*)n;
+        int i = 0;
+        for (; want[i] && i < 63; i++) {
+            wchar_t c = w[i];
+            if (c == 0) return 0;
+            if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
+            if (c != (wchar_t)want[i]) return 0;
+        }
+        return w[i] == 0;
+    } else {
+        int i = 0;
+        for (; want[i] && i < 63; i++) {
+            unsigned char c = b[i];
+            if (c == 0) return 0;
+            if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+            if (c != (unsigned char)want[i]) return 0;
+        }
+        return b[i] == 0;
+    }
+}
+
+static int vb6_di_isVbaModule(const void* n) {
+    return vb6_di_nameIs(n, "vba6") || vb6_di_nameIs(n, "vba6.dll") ||
+           vb6_di_nameIs(n, "vba5") || vb6_di_nameIs(n, "vba5.dll");
+}
+
+intptr_t __stdcall vb6_di_GetModuleHandleA(BSTR lpModuleName) {
+    if (getenv("C3_GF_TRACE") && lpModuleName) {
+        const unsigned char* b = (const unsigned char*)lpModuleName;
+        fprintf(stderr, "[GMA] raw=%02x %02x %02x %02x %02x %02x %02x %02x\n",
+                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+        fflush(stderr);
+    }
+    if (vb6_di_isVbaModule(lpModuleName)) {
+        if (getenv("C3_GF_TRACE")) {
+            fprintf(stderr, "[VBA] GetModuleHandleA(vba) -> EbMode shim %p\n",
+                    (void*)&vb6_vba_EbMode);
+            fflush(stderr);
+        }
+        return (intptr_t)(void*)&vb6_vba_EbMode;
+    }
+    return ((intptr_t (WINAPI *)(BSTR))GetModuleHandleA)(lpModuleName);
+}
+
+/* GetProcAddress */
+intptr_t __stdcall vb6_di_GetProcAddress(intptr_t hModule, BSTR lpProcName) {
+    if ((intptr_t)(void*)&vb6_vba_EbMode == hModule && vb6_di_nameIs(lpProcName, "ebmode")) {
+        if (getenv("C3_GF_TRACE")) {
+            fprintf(stderr, "[VBA] GetProcAddress(EbMode) -> %p\n", (void*)&vb6_vba_EbMode);
+            fflush(stderr);
+        }
+        return (intptr_t)(void*)&vb6_vba_EbMode;
+    }
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetProcAddress)(hModule, lpProcName);
+}

@@ -1,7 +1,7 @@
 # DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1108 个。
+# 共 1142 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -10,6 +10,7 @@ vb6_di_AddFontResourceExW
 vb6_di_AdjustTokenPrivileges
 vb6_di_AnimateWindow
 vb6_di_AppendMenuW
+vb6_di_AssocGetPerceivedType
 vb6_di_AttachThreadInput
 vb6_di_BCryptCloseAlgorithmProvider
 vb6_di_BCryptDecrypt
@@ -19,6 +20,7 @@ vb6_di_BCryptGenerateSymmetricKey
 vb6_di_BCryptGetProperty
 vb6_di_BCryptOpenAlgorithmProvider
 vb6_di_BCryptSetProperty
+vb6_di_BeginBufferedPaint
 vb6_di_BeginDeferWindowPos
 vb6_di_BeginPaint
 vb6_di_bind
@@ -89,6 +91,7 @@ vb6_di_CreateDCA
 vb6_di_CreateDCW
 vb6_di_CreateDIBitmap
 vb6_di_CreateDIBSection
+vb6_di_CreateDirectoryA
 vb6_di_CreateDirectoryW
 vb6_di_CreateEnhMetaFileW
 vb6_di_CreateEventA
@@ -272,6 +275,7 @@ vb6_di_GdipCombineRegionRect
 vb6_di_GdipCombineRegionRectI
 vb6_di_GdipCombineRegionRegion
 vb6_di_GdipConvertToEmfPlus
+vb6_di_GdipCreateBitmapFromFile
 vb6_di_GdipCreateBitmapFromGdiDib
 vb6_di_GdipCreateBitmapFromHBITMAP
 vb6_di_GdipCreateBitmapFromHICON
@@ -291,6 +295,8 @@ vb6_di_GdipCreateLineBrushFromRectWithAngle
 vb6_di_GdipCreateLineBrushFromRectWithAngleI
 vb6_di_GdipCreateLineBrushI
 vb6_di_GdipCreateMatrix
+vb6_di_GdipCreateMetafileFromEmf
+vb6_di_GdipCreateMetafileFromWmf
 vb6_di_GdipCreatePath
 vb6_di_GdipCreatePathGradientFromPath
 vb6_di_GdipCreatePen1
@@ -360,6 +366,8 @@ vb6_di_GdipGetFontCollectionFamilyCount
 vb6_di_GdipGetFontCollectionFamilyList
 vb6_di_GdipGetGenericFontFamilySansSerif
 vb6_di_GdipGetGenericFontFamilySerif
+vb6_di_GdipGetImageDecoders
+vb6_di_GdipGetImageDecodersSize
 vb6_di_GdipGetImageDimension
 vb6_di_GdipGetImageEncoders
 vb6_di_GdipGetImageEncodersSize
@@ -657,30 +665,51 @@ vb6_di_GlobalSize
 vb6_di_GlobalUnlock
 vb6_di_HeapAlloc
 vb6_di_HeapFree
+vb6_di_HIMAGELIST_QueryInterface
 vb6_di_HtmlHelpA
 vb6_di_HtmlHelpW
 vb6_di_htonl
 vb6_di_htons
 vb6_di_HttpQueryInfoW
 vb6_di_IIDFromString
+vb6_di_ILCombine
 vb6_di_ILCreateFromPath
 vb6_di_ILCreateFromPathW
+vb6_di_ILFindLastID
 vb6_di_ImageList_Add
 vb6_di_ImageList_AddIcon
 vb6_di_ImageList_AddMasked
+vb6_di_ImageList_BeginDrag
 vb6_di_ImageList_Copy
 vb6_di_ImageList_Create
 vb6_di_ImageList_Destroy
+vb6_di_ImageList_DragEnter
+vb6_di_ImageList_DragLeave
+vb6_di_ImageList_DragMove
+vb6_di_ImageList_DragShowNolock
 vb6_di_ImageList_Draw
 vb6_di_ImageList_DrawEx
+vb6_di_ImageList_DrawIndirect
+vb6_di_ImageList_Duplicate
+vb6_di_ImageList_EndDrag
+vb6_di_ImageList_GetBkColor
+vb6_di_ImageList_GetDragImage
 vb6_di_ImageList_GetIcon
 vb6_di_ImageList_GetIconSize
 vb6_di_ImageList_GetImageCount
+vb6_di_ImageList_GetImageInfo
+vb6_di_ImageList_LoadImageW
+vb6_di_ImageList_Merge
+vb6_di_ImageList_Read
 vb6_di_ImageList_Remove
 vb6_di_ImageList_Replace
 vb6_di_ImageList_ReplaceIcon
 vb6_di_ImageList_SetBkColor
+vb6_di_ImageList_SetDragCursorImage
+vb6_di_ImageList_SetIconSize
+vb6_di_ImageList_SetImageCount
 vb6_di_ImageList_SetOverlayImage
+vb6_di_ImageList_Write
 vb6_di_ImmAssociateContext
 vb6_di_ImmCreateContext
 vb6_di_ImmDestroyContext
@@ -831,6 +860,7 @@ vb6_di_PathCanonicalizeW
 vb6_di_PathCommonPrefixW
 vb6_di_PathCompactPathExW
 vb6_di_PathCompactPathW
+vb6_di_PathFileExistsA
 vb6_di_PathGetArgsW
 vb6_di_PathIsDirectoryA
 vb6_di_PathIsURLA
@@ -855,6 +885,7 @@ vb6_di_Process32First
 vb6_di_Process32FirstW
 vb6_di_Process32Next
 vb6_di_Process32NextW
+vb6_di_PropVariantToVariant
 vb6_di_PtInRect
 vb6_di_PurgeComm
 vb6_di_PutMem1
@@ -919,6 +950,7 @@ vb6_di_SendMessageW
 vb6_di_SendNotifyMessageW
 vb6_di_sendto
 vb6_di_SetActiveWindow
+vb6_di_SetBitmapDimensionEx
 vb6_di_SetBkColor
 vb6_di_SetBkMode
 vb6_di_SetBrushOrgEx
@@ -999,9 +1031,11 @@ vb6_di_SHCreateItemFromParsingName
 vb6_di_SHCreateMemStream
 vb6_di_ShellExecuteA
 vb6_di_ShellExecuteW
+vb6_di_SHGetDesktopFolder
 vb6_di_SHGetFileInfoA
 vb6_di_SHGetFolderLocation
 vb6_di_SHGetFolderPathW
+vb6_di_SHGetImageList
 vb6_di_SHGetPathFromIDListA
 vb6_di_SHGetPathFromIDListW
 vb6_di_SHGetSpecialFolderLocation

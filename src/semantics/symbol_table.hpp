@@ -102,6 +102,9 @@ struct ParameterInfo {
     // has ABI meanings that VB source-level parameter flags do not carry.
     bool isRetVal = false;
     bool isComOut = false;
+    // TypeLib 原始 ABI 类型带 `*`（指针形参）—— 与 VB 声明侧的 isByVal 分开记，
+    // 因为 oleexp 等库把 ByRef 标量编码成 [in] LONG*。
+    bool comAbiPointer = false;
     std::string comTypeName;
     // P14.1.4: Optional参数默认值
     bool hasDefaultValue = false;       // 有显式默认值(Optional = expr)

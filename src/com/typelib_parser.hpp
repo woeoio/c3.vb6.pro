@@ -205,6 +205,9 @@ struct TypeLibResult {
     // 通用纯 vtable 客户端调用：命令行 `--abi-typelib` 显式提供的真实 ABI 类型库
     // (例如 SDK 原生 COM 接口库)。它的接口签名覆盖同 IID 的 VB 友好投影声明。
     bool fromAbiTypelib = false;
+    // VBP Reference=/Object=/ComLib= 载入的类型库（非命令行显式源）。
+    // 仅用于给客户端纯 vtable 调用提供 ABI 签名；不参与 typelibSinks_ 服务端薄 vtable。
+    bool fromVbpReference = false;
 
     std::vector<std::unique_ptr<ComInterfaceInfo>> interfaces;
     std::vector<std::unique_ptr<ComCoClassInfo>> coclasses;

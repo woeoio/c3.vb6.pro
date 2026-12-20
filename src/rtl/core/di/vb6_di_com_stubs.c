@@ -5,14 +5,17 @@
 //
 // Family: com   (libs: ole32, oleaut32, advapi32, comdlg32)   stubs: 292
 //
-// Each stub reproduces C3's own generated prototype verbatim (that is the ABI the
-// caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef
-// Long stays int32_t*) and forwards 1:1 to the real API through a function-pointer
+// Each stub reproduces C3's own generated prototype's **slot widths** and forwards
+// 1:1 to the real API through a function-pointer cast. ByVal Long is int32_t at the
+// caller (twinBASIC / VBA7 semantics) while ByRef Long stays int32_t*; a by-value
+// integer slot is taken as intptr_t here so that ONE definition serves both the Long
+// and the LongPtr spellings of the same API (x86: same width; x64: narrow values are
+// right-justified, so the callee only reads the low 32 bits). ByVal Single stays float.
 // cast. The cast keeps the compiler from complaining about unrelated API parameter
 // types while preserving the register/memory passing class of every argument.
 //
 // generated from: a C3 compile session (pass -SessionDir to regenerate)
-// date: 2026-12-06 23:50
+// date: 2026-12-20 08:54
 //
 // Hand-maintained special cases stay in vb6_di_stubs.c (ordinals, msvbvm60 runtime,
 // dynamically loaded DLLs). Re-run the generator after a build exposes new symbols.
@@ -55,46 +58,25 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "comdlg32.lib")
 
+/* CoTaskMemFree */
+void __stdcall vb6_di_CoTaskMemFree(intptr_t PV) {
+    ((void (WINAPI *)(intptr_t))CoTaskMemFree)(PV);
+}
+
+/* CLSIDFromString */
+intptr_t __stdcall vb6_di_CLSIDFromString(intptr_t lpszGuid, void* pGuid) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))CLSIDFromString)(lpszGuid, pGuid);
+}
+
+/* SysReAllocString */
+intptr_t __stdcall vb6_di_SysReAllocString(intptr_t pBSTR, intptr_t pszStrPtr) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SysReAllocString)(pBSTR, pszStrPtr);
+}
+
 /* AdjustTokenPrivileges */
 intptr_t __stdcall vb6_di_AdjustTokenPrivileges(intptr_t TokenHandle, intptr_t DisableAllPrivileges, void* newState, intptr_t BufferLength, void* PreviousState, void* ReturnLength) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*, intptr_t, void*, void*))AdjustTokenPrivileges)(TokenHandle, DisableAllPrivileges, newState, BufferLength, PreviousState, ReturnLength);
 }
-
-/* LookupPrivilegeValueW */
-intptr_t __stdcall vb6_di_LookupPrivilegeValueW(intptr_t ptrSystemName, intptr_t ptrName, void* lpLuid) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))LookupPrivilegeValueW)(ptrSystemName, ptrName, lpLuid);
-}
-
-/* OpenProcessToken */
-intptr_t __stdcall vb6_di_OpenProcessToken(intptr_t ProcessHandle, intptr_t DesiredAccess, int32_t* TokenHandle) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))OpenProcessToken)(ProcessHandle, DesiredAccess, TokenHandle);
-}
-
-/* IIDFromString */
-intptr_t __stdcall vb6_di_IIDFromString(intptr_t lpsz, intptr_t lpiid) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))IIDFromString)(lpsz, lpiid);
-}
-
-/* CoCreateGuid */
-intptr_t __stdcall vb6_di_CoCreateGuid(void* pguid) {
-    return ((intptr_t (WINAPI *)(void*))CoCreateGuid)(pguid);
-}
-
-/* StringFromGUID2 */
-intptr_t __stdcall vb6_di_StringFromGUID2(void* rguid, intptr_t lpstrClsID, intptr_t cbMax) {
-    return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t))StringFromGUID2)(rguid, lpstrClsID, cbMax);
-}
-
-/* ReleaseStgMedium */
-void __stdcall vb6_di_ReleaseStgMedium(intptr_t ptrToStgMedium) {
-    ((void (WINAPI *)(intptr_t))ReleaseStgMedium)(ptrToStgMedium);
-}
-
-/* SysAllocStringByteLen */
-BSTR __stdcall vb6_di_SysAllocStringByteLen(intptr_t srcPtr, intptr_t strLength) {
-    return ((BSTR (WINAPI *)(intptr_t, intptr_t))SysAllocStringByteLen)(srcPtr, strLength);
-}
-
 /* === 恢复 dev@69845a9 有、本批重生成 di 桩时丢掉的定义 ===
  * 生成器是按"那次跑它时的引用面"发桩的, 换一个会话重生成就会**静默丢掉**上一个会话
  * 引用过的桩 (实测丢 9 个: comdlg32/winspool 那一族 + ChooseColorA/GetUserNameW/WinHelpA,
@@ -120,9 +102,9 @@ intptr_t __stdcall vb6_di_ChooseFontA(void* pChoosefont) {
 intptr_t __stdcall vb6_di_ChooseFontW(void* lpChooseFont) {
     return ((intptr_t (WINAPI *)(void*))ChooseFontW)(lpChooseFont);
 }
-/* CLSIDFromString */
-intptr_t __stdcall vb6_di_CLSIDFromString(intptr_t pstring, void* pCLSID) {
-    return ((intptr_t (WINAPI *)(intptr_t, void*))CLSIDFromString)(pstring, pCLSID);
+/* CoCreateGuid */
+intptr_t __stdcall vb6_di_CoCreateGuid(void* pguid) {
+    return ((intptr_t (WINAPI *)(void*))CoCreateGuid)(pguid);
 }
 /* CoCreateInstance */
 intptr_t __stdcall vb6_di_CoCreateInstance(void* rclsid, intptr_t pUnkOuter, intptr_t dwClsContext, void* riid, void** ppv) {
@@ -135,10 +117,6 @@ intptr_t __stdcall vb6_di_CommDlgExtendedError() {
 /* CoTaskMemAlloc */
 intptr_t __stdcall vb6_di_CoTaskMemAlloc(intptr_t cBytes) {
     return ((intptr_t (WINAPI *)(intptr_t))CoTaskMemAlloc)(cBytes);
-}
-/* CoTaskMemFree */
-void __stdcall vb6_di_CoTaskMemFree(intptr_t hMem) {
-    ((void (WINAPI *)(intptr_t))CoTaskMemFree)(hMem);
 }
 /* CreateStreamOnHGlobal */
 intptr_t __stdcall vb6_di_CreateStreamOnHGlobal(void* hGlobal, intptr_t fDeleteOnRelease, void* ppstm) {
@@ -240,6 +218,14 @@ intptr_t __stdcall vb6_di_GetSaveFileNameW(void* lpOpenFileName) {
 intptr_t __stdcall vb6_di_GetUserNameA(BSTR lpBuffer, int32_t* nSize) {
     return ((intptr_t (WINAPI *)(BSTR, int32_t*))GetUserNameA)(lpBuffer, nSize);
 }
+/* IIDFromString */
+intptr_t __stdcall vb6_di_IIDFromString(intptr_t lpsz, intptr_t lpiid) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))IIDFromString)(lpsz, lpiid);
+}
+/* LookupPrivilegeValueW */
+intptr_t __stdcall vb6_di_LookupPrivilegeValueW(intptr_t ptrSystemName, intptr_t ptrName, void* lpLuid) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))LookupPrivilegeValueW)(ptrSystemName, ptrName, lpLuid);
+}
 /* OleCreateFromFile */
 intptr_t __stdcall vb6_di_OleCreateFromFile(void* pCLSID, intptr_t lpszFileName, void* riid, intptr_t RenderOpt, intptr_t lpFormatEtc, void* pClientSite, void* pStg, void** ppvObj) {
     return ((intptr_t (WINAPI *)(void*, intptr_t, void*, intptr_t, intptr_t, void*, void*, void**))OleCreateFromFile)(pCLSID, lpszFileName, riid, RenderOpt, lpFormatEtc, pClientSite, pStg, ppvObj);
@@ -271,6 +257,10 @@ intptr_t __stdcall vb6_di_OleSetContainedObject(void* pUnknown, intptr_t fContai
 /* OleTranslateColor */
 intptr_t __stdcall vb6_di_OleTranslateColor(intptr_t lOleColor, intptr_t lHPalette, intptr_t lColorRef) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))OleTranslateColor)(lOleColor, lHPalette, lColorRef);
+}
+/* OpenProcessToken */
+intptr_t __stdcall vb6_di_OpenProcessToken(intptr_t ProcessHandle, intptr_t DesiredAccess, int32_t* TokenHandle) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))OpenProcessToken)(ProcessHandle, DesiredAccess, TokenHandle);
 }
 /* PageSetupDlgA — dbgdlg/cDlg.cls:196 (`Lib "COMDLG32" Alias "PageSetupDlgA"`, As Boolean
  * ⇒ int16_t; 唯一形参是 VB6 UDT 指针 T_PAGESETUPDLG*, 按生成器既定规则折成 void*)。
@@ -311,6 +301,10 @@ intptr_t __stdcall vb6_di_RegOpenKeyExA(intptr_t HKey, BSTR lpSubKey, intptr_t u
 intptr_t __stdcall vb6_di_RegQueryValueExA(intptr_t HKey, BSTR lpValueName, intptr_t lpReserved, int32_t* lpType, BSTR lpData, int32_t* lpcbData) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, int32_t*, BSTR, int32_t*))RegQueryValueExA)(HKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
 }
+/* ReleaseStgMedium */
+void __stdcall vb6_di_ReleaseStgMedium(intptr_t ptrToStgMedium) {
+    ((void (WINAPI *)(intptr_t))ReleaseStgMedium)(ptrToStgMedium);
+}
 /* ReplaceTextW */
 intptr_t __stdcall vb6_di_ReplaceTextW(void* lpFindReplace) {
     return ((intptr_t (WINAPI *)(void*))ReplaceTextW)(lpFindReplace);
@@ -327,17 +321,21 @@ intptr_t __stdcall vb6_di_StgCreateDocfile(intptr_t pwcsName, intptr_t grfMode, 
 intptr_t __stdcall vb6_di_StringFromCLSID(void* pCLSID, int32_t* lpszProgID) {
     return ((intptr_t (WINAPI *)(void*, int32_t*))StringFromCLSID)(pCLSID, lpszProgID);
 }
+/* StringFromGUID2 */
+intptr_t __stdcall vb6_di_StringFromGUID2(void* rguid, intptr_t lpstrClsID, intptr_t cbMax) {
+    return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t))StringFromGUID2)(rguid, lpstrClsID, cbMax);
+}
 /* SysAllocString */
 intptr_t __stdcall vb6_di_SysAllocString(intptr_t lpString) {
     return ((intptr_t (WINAPI *)(intptr_t))SysAllocString)(lpString);
 }
+/* SysAllocStringByteLen */
+BSTR __stdcall vb6_di_SysAllocStringByteLen(intptr_t srcPtr, intptr_t strLength) {
+    return ((BSTR (WINAPI *)(intptr_t, intptr_t))SysAllocStringByteLen)(srcPtr, strLength);
+}
 /* SysFreeString */
 intptr_t __stdcall vb6_di_SysFreeString(intptr_t lpString) {
     return ((intptr_t (WINAPI *)(intptr_t))SysFreeString)(lpString);
-}
-/* SysReAllocString */
-intptr_t __stdcall vb6_di_SysReAllocString(intptr_t pbString, intptr_t pszStrPtr) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SysReAllocString)(pbString, pszStrPtr);
 }
 /* SystemTimeToVariantTime */
 intptr_t __stdcall vb6_di_SystemTimeToVariantTime(void* lpSystemTime, double* pvTime) {
