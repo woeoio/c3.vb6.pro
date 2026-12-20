@@ -166,6 +166,9 @@ typedef struct vb6_UCRec {
     // 账 #305 第四百廿九刀: `UserControl.FillColor = v` 选进当前 DC 的那枚 solid brush,
     // 跟踪它以便下次替换时 DeleteObject (McListBox 选中项 Rectangle 填充靠这个 brush)。
     HBRUSH    fillBrush;
+    // `UserControl.ForeColor = v` 选进当前 DC 的 solid pen (Line/LineTo 用),
+    // 与 fillBrush 同样在替换时删上一枚, 否则经典皮肤 3D 边线的亮/暗线全落黑。
+    HPEN      forePen;
 } vb6_UCRec;
 
 // 缺陷 3: Refresh 的重入闸门。WM_PAINT/WM_PRINTCLIENT 进出时加减; Refresh 只在

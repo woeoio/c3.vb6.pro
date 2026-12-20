@@ -38,7 +38,7 @@
     // oracle 实测: `x.P = 5`→LET, `Set x.P = obj`→SET, `x.P = Nothing`→SET,
     // `x.P = Empty`→LET, `x.P = obj`(无 Set)→LET)。所以同时声明两者的属性要发
     // **两个** thunk, 分别落到各自的 prop_let_/prop_set_; 只声明一侧的保持单 thunk。
-    struct UcPropPick { std::string name; std::string vbType; std::string getFn; std::string setFn; std::string setRefFn; std::string objCType; std::string letSeg; std::string setSeg; bool letObj = false; bool setObj = false; };
+    struct UcPropPick { std::string name; std::string vbType; std::string getFn; std::string setFn; std::string setRefFn; std::string objCType; std::string letSeg; std::string setSeg; bool letObj = false; bool setObj = false; bool objByVal = false; };
     std::vector<UcPropPick> ucProps;
     ucHostPropCount_ = 0;
 
@@ -52,6 +52,7 @@
         std::string ct = tn.empty() ? std::string() : cTypeForDeclaredTypeName(tn);
         if (!ct.empty() && ct.rfind("vb6_cls_", 0) == 0) return ct;   // 工程类实例指针
         if (t == Vb6Type::Object) return "void*";                     // 通用 Object 槽
+        { std::string l = Symbol::toLower(tn); if (l == "picture" || l == "stdpicture" || l == "ipicturedisp") return "void*"; }
         return std::string();
     };
 
@@ -170,6 +171,7 @@
                     // VariantClear 把 __comObj 当 vtable 的崩溃风险, 见 objCTypeOf 注释)。
                     pick.objCType = objCTypeOf(pi.typeRefName, pi.type);
                     if (pick.objCType.empty()) continue;
+                    pick.objByVal = pi.isByVal;
                 }
                 pick.setFn = "vb6_" + ctl + "_ucPropSet_" + cIdent(ps->name);
                 // ucTreeView: VB6 源里这条是 `Public Property Let SelNode(TheNode As Node)`
@@ -285,7 +287,7 @@
                 c_.emitLine("    " + p.objCType + " _o = (" + p.objCType
                             + ")vb6_VariantToObjectVal(*(const vb6_VARIANT*)inV);");
                 c_.emitLine("    vb6_" + ctl + "_" + propFnSegment(seg, p.name)
-                            + "((vb6_cls_" + ctl + "*)inst, &_o);");
+                            + "((vb6_cls_" + ctl + "*)inst, " + (p.objByVal ? "_o" : "&_o") + ");");
                 c_.emitLine("    return 1;");
                 c_.emitLine("}");
             } else {

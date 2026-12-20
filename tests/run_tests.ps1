@@ -11748,6 +11748,12 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     $b824Expected = @("B824 Style=12 Twice=8 Flag=-1 Plain=1")
     Test-Vbp "b824_form_public_dispatch" "$Tests\b824_form_public_dispatch\B824.vbp" $b824Expected
     Test-Vbp "b824_form_public_dispatch_x86" "$Tests\b824_form_public_dispatch\B824.vbp" $b824Expected -Arch "x86"
+# b825: UserControl Public Property Set Picture (ByVal Picture) 进入 UC 属性桥;
+# 晚绑定 BackColor/ForeColor 优先走 UC 自有属性; 自绘底色取 UC BackColor,
+# ForeColor 同时更新 Line/LineTo 画笔 (经典 3D 边框亮暗线)。
+$b825Expected = @("B825-PIC=1:True", "B825-PICCLR=2:True", "B825-OWN=1:1", "B825-BG=197121", "B825-LINE=255")
+Test-Vbp "b825_uc_own_color_picture" "$Tests\b825_uc_own_color_picture\B825.vbp" $b825Expected
+Test-Vbp "b825_uc_own_color_picture_x86" "$Tests\b825_uc_own_color_picture\B825.vbp" $b825Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

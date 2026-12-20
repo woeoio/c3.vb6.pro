@@ -127,7 +127,10 @@
        不报 438 是因为写侧本来就忽略未知属性), 于是 AutoRedraw 记忆位图从未建立,
        PaintPicture 无处可画。 */
     if (_wcsicmp(name, L"AutoRedraw") == 0) { vb6_FormSetAutoRedraw(obj, vb6_ho_variantToLong(v)); return 1; }
-    if (_wcsicmp(name, L"Picture") == 0) { vb6_FormSetPictureProp(obj, v); return 1; }
+    if (_wcsicmp(name, L"Picture") == 0) {
+        if (VB6_UC_OWN_SET(obj, name, v)) return 1;
+        vb6_FormSetPictureProp(obj, v); return 1;
+    }
     /* 账 (b727): 窗体标准属性 **WindowState** 的写侧 —— 与读侧同一处权威
      * (vb6_SetWindowState / vb6_GetWindowState), 与发码侧 kFormPseudoRows 那一行同源。
      * 以前宿主模型的写侧不认这个名字 ⇒ 晚绑定写 `对象.WindowState = vbMaximized` 静默
@@ -160,8 +163,8 @@
      * 晚绑定 `对象.BackColor = c` 只落 reportUnknown ⇒ 值不写 + UnknownMemberCount 刷屏
      * (不污染运行, 但读得到写不进)。BackColor/ForeColor/MousePointer 是纯数值属性, 直接交
      * 既有 setter(与读侧成对, 单位/换算同主)。 */
-    if (_wcsicmp(name, L"BackColor") == 0)    { vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
-    if (_wcsicmp(name, L"ForeColor") == 0)    { vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"BackColor") == 0)    { if (VB6_UC_OWN_SET(obj, name, v)) return 1; vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"ForeColor") == 0)    { if (VB6_UC_OWN_SET(obj, name, v)) return 1; vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"MousePointer") == 0) { vb6_SetMousePointer((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
     /* 账 (b748 收下 / b750 落地): Icon / MouseIcon 是 IPictureDisp 对象属性。b748 先按
      * kTvKnown 手法显式收下(不伪造、不 reportUnknown); b750 接上 picture->handle 真写:

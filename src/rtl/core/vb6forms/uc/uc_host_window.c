@@ -284,7 +284,23 @@ void vb6_UC_SetForeColor(int32_t ole) {
     /* 目标 DC 不止 paint 那一档: ucTreeView 的 Draw 发生在事件里, 画在 AutoRedraw
        持久表面 (UserControl.hDC) 上, 那才是此刻要改色的 DC。 */
     HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
-    if (dc) SetTextColor(dc, vb6_uc_resolve_color(ole));
+    if (dc) {
+        COLORREF c = vb6_uc_resolve_color(ole);
+        SetTextColor(dc, c);
+        /* VB6 的 UserControl.ForeColor 同时决定 Print 文本色与 Line 画笔色。只设
+           SetTextColor 时 LineTo 仍用 DC 默认黑笔, 经典 3D 按钮的亮/暗边全黑。 */
+        HPEN np = CreatePen(PS_SOLID, 1, c);
+        if (np) {
+            SelectObject(dc, np);
+            vb6_UCRec* r = vb6_ucCurrent;
+            if (r) {
+                if (r->forePen) DeleteObject(r->forePen);
+                r->forePen = np;
+            } else {
+                DeleteObject(np);
+            }
+        }
+    }
 }
 
 /* 账 #305 第四百廿九刀: `UserControl.FillColor = v` 落 DC brush。
@@ -478,7 +494,13 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
         if (transparent && composeBelow) {
             if (useDib) vb6_uc_composeBelow(hwnd, dc, cw, ch, r->ambientBack);
         } else if (!transparent) {
-            vb6_uc_fillAmbient(dc, cw, ch, r->ambientBack);
+            /* UC 自有 BackColor 优先于容器 ambient 底色: `UserControl.BackColor = v`
+               (如 SnowCalcButton 经典皮肤设 vbButtonFace) 必须真正铺满宿主窗口,
+               否则只写全局/host 属性而每次 WM_PAINT 仍被 ambient 盖回。 */
+            int32_t bg = r->ambientBack;
+            if (r->hwnd && GetPropW((HWND)r->hwnd, L"VB6_BackColorSet"))
+                bg = vb6_GetControlBackColor((void*)r->hwnd);
+            vb6_uc_fillAmbient(dc, cw, ch, bg);
         }
         /* 停写 AutoRedraw 之后那张位图当底图贴回去 (VB6 用 Picture=.Image 达到同一效果)。*/
         if (r->adSurf.memDC)
