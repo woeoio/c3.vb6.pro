@@ -1,0 +1,13 @@
+Type=Exe
+Form=B824.frm
+Startup="B824Form"
+Command32=""
+Name="B824"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

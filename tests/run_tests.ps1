@@ -11743,6 +11743,11 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         "HM-DONE")
     Test-Vbp "sbhm" "$Tests\sbhm\SbHm.vbp" $sbHmExpected
     Test-Vbp "sbhm_x86" "$Tests\sbhm\SbHm.vbp" $sbHmExpected -Arch "x86"
+    # b824: form Public 成员晚绑定分派（Property Let/Get, Sub, Function, Public Variable）。
+    # 锁 ce3dea44 回归：单模块窗体 Function 不得错配 vb6_<Form>_ 前缀，String 成员不得落未定义符号。
+    $b824Expected = @("B824 Style=12 Twice=8 Flag=-1 Plain=1")
+    Test-Vbp "b824_form_public_dispatch" "$Tests\b824_form_public_dispatch\B824.vbp" $b824Expected
+    Test-Vbp "b824_form_public_dispatch_x86" "$Tests\b824_form_public_dispatch\B824.vbp" $b824Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。
