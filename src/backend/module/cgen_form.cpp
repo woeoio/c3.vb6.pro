@@ -163,6 +163,7 @@ void CCodeGen::emitFormFramework(const FrmFormDesc& frmDesc, Module& module) {
 #include "backend/detail/module/cgen_form_ctrl_style_apply.inc"
 #include "backend/detail/module/cgen_form_frame_menu.inc"
 #include "backend/detail/module/cgen_form_show.inc"
+#include "backend/detail/module/cgen_form_public_dispatch.inc"
 }
 
 // ============================================================

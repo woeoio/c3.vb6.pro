@@ -7,6 +7,7 @@
     (void)argc;
     if (!obj || !name) return 0;
     vb6_ho_setVariantEmpty(out);
+    if (IsWindow((HWND)obj) && vb6_FormPublicCall(obj, name, argc, argv, out)) return 1;
     /* 账 #305 第二百七十三刀: 这一臂以前对**任何**方法名一律答 Empty 且提前返回,
      * 而位置在文件末尾那枚护栏之前 ⇒ 靶工程 13 发 `Font.Clone` 静默空转。
      * 现在认得的方法按 stdole2.tlb 那一档答 (Clone 走 [out] 实参写回), 认不出的报数。

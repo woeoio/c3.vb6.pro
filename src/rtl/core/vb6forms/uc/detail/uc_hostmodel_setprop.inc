@@ -5,6 +5,7 @@
     obj = vb6_UC_UnwrapHost(obj);  // czUI fix: 包装器透明解包
     const vb6_VARIANT* v = (const vb6_VARIANT*)inV;
     if (!obj || !name) return 0;
+    if (IsWindow((HWND)obj) && vb6_FormPublicSetProp(obj, name, v)) return 1;
     if (vb6_uc_isFont(obj)) {
         /* 账 #305 第二百七十六刀: 与读侧同一口径 —— 认得就写、认不出先报数再答
            (「写入被忽略」这件事本身与改前一字不差, 只是从此响亮)。

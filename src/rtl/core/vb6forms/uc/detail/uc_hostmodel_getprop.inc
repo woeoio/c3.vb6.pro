@@ -9,6 +9,7 @@
     vb6_VARIANT* out = (vb6_VARIANT*)outV;
     if (!obj || !name) return 0;
     vb6_ho_setVariantEmpty(out);
+    if (IsWindow((HWND)obj) && vb6_FormPublicGetProp(obj, name, out)) return 1;
 
     if (vb6_uc_isControls(obj)) {
         if (_wcsicmp(name, L"Count") == 0) { vb6_ho_setVariantLong(out, vb6_UC_ControlsCount(obj)); return 1; }
