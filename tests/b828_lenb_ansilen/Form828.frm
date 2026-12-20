@@ -30,12 +30,15 @@ End Sub
 Private Sub Timer1_Timer()
     Timer1.Enabled = False
     Dim s As String
-    ' U+5217 (列) is 2 GBK bytes; two of them plus one ASCII byte = 5 (odd).
-    ' Before b828 the LenB(StrConv(..., vbFromUnicode)) fold rounded the
-    ' BSTR length down to 4, truncating the final DBCS character.
-    s = ChrW(&H5217) & ChrW(&H5217) & "A"
+    ' Odd ANSI byte lengths occur for ASCII too, so these assertions are
+    ' independent of the machine ACP (CP1252 vs CP936). Before b828 the
+    ' LenB(StrConv(..., vbFromUnicode)) path rounded BSTR length down to
+    ' floor(bytes/2): "ABC" -> 2, "A" -> 0.
+    s = "ABC"
     Debug.Print "B828-ODD=" & CStr(LenB(StrConv(s, vbFromUnicode)))
-    Debug.Print "B828-EVEN=" & CStr(LenB(StrConv(ChrW(&H5217) & "A", vbFromUnicode)))
-    Debug.Print "B828-SINGLE=" & CStr(LenB(StrConv(ChrW(&H5217), vbFromUnicode)))
+    s = "AB"
+    Debug.Print "B828-EVEN=" & CStr(LenB(StrConv(s, vbFromUnicode)))
+    s = "A"
+    Debug.Print "B828-SINGLE=" & CStr(LenB(StrConv(s, vbFromUnicode)))
     Unload Me
 End Sub

@@ -1,4 +1,4 @@
-﻿# c3 编译器自动化测试框架
+# c3 编译器自动化测试框架
 # 用途: .\run_tests.ps1 [-Category <all|compile|run|syntax>] [-Verbose]
 #
 # 参数说明:
@@ -11764,7 +11764,7 @@ Test-Vbp "b827_scrollbar_large" "$Tests\b827_scrollbar_large\B827.vbp" $b827Expe
 Test-Vbp "b827_scrollbar_large_x86" "$Tests\b827_scrollbar_large\B827.vbp" $b827Expected -Arch "x86"
 # b828: LenB(StrConv(composite, vbFromUnicode)) 必须返回真实 ANSI/GBK 字节数，
 # 不能按 UTF-16 BSTR 单元向下取整（奇数 DBCS 尾字被截断成缺字方框）。
-$b828Expected = @("B828-ODD=5", "B828-EVEN=2", "B828-SINGLE=2")
+$b828Expected = @("B828-ODD=3", "B828-EVEN=2", "B828-SINGLE=1")
 Test-Vbp "b828_lenb_ansilen" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expected
 Test-Vbp "b828_lenb_ansilen_x86" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expected -Arch "x86"
 # b829: .ctl 设计面 TextBox 的事件必须接到真实 EDIT 上：
