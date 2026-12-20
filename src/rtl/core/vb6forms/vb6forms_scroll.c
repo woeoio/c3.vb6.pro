@@ -395,6 +395,52 @@ void vb6_SetScrollMax(void* hwnd, int max) {
     }
 }
 
+// b830: 原生 SCROLLBAR (大尺寸经典滚动条) 的用户输入通知。
+// 原生控件把 WM_VSCROLL/WM_HSCROLL 发给父容器 (再转发到窗体)，不会自己改
+// GetScrollPos；由父窗口 DefWindowProc 负责更新。C3 的窗体 WndProc 处理了
+// WM_VSCROLL 后直接 return，没走 DefWindowProc ⇒ 点箭头/拖滑块时滚动条位置
+// 恒为 0，_Change 里读到的 Value 也没变 (SnowCalc VScroll1 无法滚动)。
+// 在派发 _Change/_Scroll 之前按标准窗口滚动语义更新位置；小尺寸自绘子类
+// 已在 vb6_ScrollBarStep 改过位置并自带 VB6_SBar_OrigProc 标记，跳过以免双步进。
+void vb6_ScrollBarApplyNotify(void* hwnd, WPARAM wp) {
+    if (!hwnd || !IsWindow((HWND)hwnd)) return;
+    HWND hw = (HWND)hwnd;
+    WCHAR cls[64] = {0};
+    GetClassNameW(hw, cls, 64);
+    if (wcsicmp(cls, L"SCROLLBAR") != 0) return;
+    if (GetPropW(hw, L"VB6_SBar_OrigProc")) return;
+    int code = LOWORD(wp);
+    if (code == SB_ENDSCROLL) return;
+    SCROLLINFO si;
+    memset(&si, 0, sizeof(si));
+    si.cbSize = sizeof(si);
+    si.fMask = SIF_ALL;
+    if (!GetScrollInfo(hw, SB_CTL, &si)) return;
+    int min = si.nMin, max = si.nMax;
+    if (max <= min) return;
+    int cur = si.nPos;
+    int pos = cur;
+    int line = vb6_GetSmallChange(hwnd);
+    if (line <= 0) line = 1;
+    int page = (int)si.nPage;
+    if (page <= 0) page = vb6_GetLargeChange(hwnd);
+    if (page <= 0) page = 1;
+    switch (code) {
+    case SB_LINEUP:      pos = cur - line; break;
+    case SB_LINEDOWN:    pos = cur + line; break;
+    case SB_PAGEUP:      pos = cur - page; break;
+    case SB_PAGEDOWN:    pos = cur + page; break;
+    case SB_THUMBPOSITION:
+    case SB_THUMBTRACK:  pos = (int)(WORD)HIWORD(wp); break;
+    case SB_TOP:         pos = min; break;
+    case SB_BOTTOM:      pos = max; break;
+    default:             return;
+    }
+    if (pos < min) pos = min;
+    if (pos > max) pos = max;
+    if (pos != cur) SetScrollPos(hw, SB_CTL, pos, TRUE);
+}
+
 int vb6_GetScrollValue(void* hwnd) {
     if (!hwnd) return 0;
     HWND hw = (HWND)hwnd;

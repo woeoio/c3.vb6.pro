@@ -11773,6 +11773,11 @@ Test-Vbp "b828_lenb_ansilen_x86" "$Tests\b828_lenb_ansilen\B828.vbp" $b828Expect
 $b829Expected = @("B829-TEXT=12", "B829-KEYPRESS=3", "B829-CHANGE=2", "B829-F4=1:1", "B829-MOUSE=1:1:1")
 Test-Vbp "b829_uc_design_edit" "$Tests\b829_uc_design_edit\B829.vbp" $b829Expected
 Test-Vbp "b829_uc_design_edit_x86" "$Tests\b829_uc_design_edit\B829.vbp" $b829Expected -Arch "x86"
+# b830: 原生 ScrollBar 的 WM_VSCROLL/WM_HSCROLL 通知在派发 _Change/_Scroll 前
+# 先按 Win32 语义更新控件位置，否则用户滚动时 Value 恒为旧值；程序化赋值不双步进。
+$b830Expected = @("B830-LINE=750", "B830-PAGE=2250", "B830-TRACK=300", "B830-UP=0", "B830-PROG=1500:5")
+Test-Vbp "b830_scroll_notify" "$Tests\b830_scroll_notify\B830.vbp" $b830Expected
+Test-Vbp "b830_scroll_notify_x86" "$Tests\b830_scroll_notify\B830.vbp" $b830Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

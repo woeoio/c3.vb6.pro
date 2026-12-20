@@ -730,6 +730,9 @@
     bool hasScrollBar = !scrollCtrlsM3.empty();
     if (hasScrollBar) {
     c_.emitLine("{ void* scrollHwnd = (void*)lParam; int scrollCode = LOWORD(wParam);");
+    // b830: 原生 ScrollBar 的用户滚动通知先按 Win32 标准语义把位置落到控件上，
+    // 再派发 VB6 的 Change/Scroll，否则 _Change 里读 Value 仍是旧值。
+    c_.emitLine("vb6_ScrollBarApplyNotify(scrollHwnd, wParam);");
     // C29-SL-k: VB6 的 Slider 在拖滑块时把那颗气泡摆出来（ISlider.Text = 0x0010 就是气泡里那句
     // 串），而原生轨道条自己那枚 TBS_TOOLTIPS 服务不了自定义串（实测 slmeasure17.c：它自带一条
     // 工具、TTM_POP 无头里什么都不触发）⇒ 气泡由 RTL 自己持一枚 TRACK 型 tooltip 来摆。
