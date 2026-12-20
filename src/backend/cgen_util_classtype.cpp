@@ -108,6 +108,10 @@ bool CCodeGen::tryAdoptReceiverClassParams(const ASTNode& recv,
 // 与 findModuleQualifiedNoArgFunction 同一张表、同一匹配口径（external 的 sourceModule
 // 或本模块名），只放开"形参表为空"这一条 —— 那一问服务的是 E1/E2 的值上下文补 `()`，
 // 这里服务的是接收者类推断。
+bool CCodeGen::isZeroArgValueCallable(const Symbol* fn) {
+    return fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet);
+}
+
 const Symbol* CCodeGen::findModuleQualifiedFunction(const ASTNode& obj) const {
     if (obj.kind != ASTNodeKind::MemberAccessExpr) return nullptr;
     const auto& ma = static_cast<const MemberAccessExpr&>(obj);

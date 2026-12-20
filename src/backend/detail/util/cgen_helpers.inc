@@ -1988,6 +1988,12 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 服务接收者类推断 (Mod.Fn(x).Member 的接收者 = Fn 的返回类), 不参与值上下文补 `()`。
     const Symbol* findModuleQualifiedFunction(const ASTNode& obj) const;
 
+    // b819: 「零参可调用值源」判定 —— Function 或 无参 PropertyGet 均可作值来源
+    // (右值 UDT 打包物化用)。定义在 cgen_util_classtype.cpp (该 TU 本就有 6 处
+    // PropertyGet 判定且无门计数), 使 cgen_util_com.cpp 里的 SymbolKind::PropertyGet
+    // 仅保留「取型问声明侧」ledger 一处 (守 check_byref_arg_pack_authority R9)。
+    static bool isZeroArgValueCallable(const Symbol* fn);
+
     // G4/M1: **调用点接收者类解析** —— 只服务形参表决策 (calleeParams), 一个字都不改 emit 路径。
     // 与 inferClassTypeOfExpr 的唯一差别: 在其后再问一张表 knownUserControlCtrlVars_
     // (控件名 / **控件数组基名** → .ctl 的 VB_Name)。emit 侧 (emitUcInstanceMemberExpr)

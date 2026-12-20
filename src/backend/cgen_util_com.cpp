@@ -1919,11 +1919,11 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
             if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
                 auto& id = static_cast<const IdentifierExpr&>(*call.callee);
                 const Symbol* fn = symTab_.lookupModule(id.name);
-                if (fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet))
+                if (isZeroArgValueCallable(fn))
                     rvalue = true;
             } else if (call.callee && call.callee->kind == ASTNodeKind::MemberAccessExpr) {
                 const Symbol* fn = findModuleQualifiedFunction(*call.callee);
-                if (fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet))
+                if (isZeroArgValueCallable(fn))
                     rvalue = true;
             }
         } else if (argAst->kind == ASTNodeKind::IdentifierExpr) {
@@ -1931,7 +1931,7 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
             // 的实参在 AST 里是裸标识符，发码却是函数调用 `vb6_mIID_BHID_EnumItems()`。
             auto& id = static_cast<const IdentifierExpr&>(*argAst);
             const Symbol* fn = symTab_.lookupModule(id.name);
-            if (fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet))
+            if (isZeroArgValueCallable(fn))
                 rvalue = true;
         } else {
             auto& ma = static_cast<const MemberAccessExpr&>(*argAst);
