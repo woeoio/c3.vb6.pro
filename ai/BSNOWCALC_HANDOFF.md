@@ -87,3 +87,22 @@ _DragDrop`（WM_ 拖放或 mouse 序列驱动）。属独立小刀。
 → 结论: 簇 B ≠ 换个实例指针。要做的是给**声明 Event 的 Form 造 COM 对象 + events sink 容器 + 默认实例 + `WithEvents X As Form` 宿主连接**, 属改共享 cgen_form 窗体模型的**独立能力刀** (回归面 = 所有 GUI 工程, 且无本机像素测可验)。
 
 **据此调整顺序建议**: 先 A (控制数组下标 Variant→int) + C (String↔Double 隐式转换) 两个**局部装箱闸** (低风险、立刻降错误、让编译逼近 link 可 `--emit-c`/真跑验证); 簇 B (Form 事件源) 与 DragDrop/DragOver 各自作为**独立刀**专门设计+分片跑 GA。之前"OK→B先"是在以为 B 小的前提下; 现证据显示 B 是模型级特性, 故回退到先 A/C。
+
+## 簇 A ✅ 完成 (2026-12-20)
+控件数组 `vb6_CtrlArr_GetAt(&vb6_arr_X, idx)` 的 `idx` 在 5 处发射点直接透传, Variant 下标 (如 `For i` 隐式 Variant 变量) 撞 int 形参 → C2440 VARIANT→int。
+修法: 复用既有 blessed helper `CCodeGen::ctrlIndexIntArg(Expr&)` (账 #305 第381刀, cgen_util_ctrl.cpp:2899) —— 确为 Variant 标量才包 `vb6_VariantToLong`, 真 int/字面量原样交, **既有工程 emit 逐字节不变 → 零漂移**。
+改动点 (全部把 `emitExpr(*positional[0]); idx=lastExpr_` 换成 `idx=ctrlIndexIntArg(*positional[0])`):
+1. `cgen_expr_call.cpp:104` — 裸 `cmdList(i)` 调用形态 (默认成员/值)。
+2. `cgen_expr_member_precheck.inc:445` — `cmdList(i).Move`/`.Caption` 等**成员访问接收者** (本簇主力, frmMain 3525/3528/3536/3539)。
+3. `cgen_setlet.cpp:122` — 属性写 `cmdList(i).Visible=`。
+4. `cgen_assign_stmt_special.inc:270` — 默认成员写。
+5. `cgen_assign_stmt_special.inc:522` — 具名属性写。
+证据: SnowCalcBox x86 24→22→**18** C 错; frmMain 4 处 C2440 全消。余 18 = 簇 C (5) + 簇 B (12, me->events) + SnowCalcBox.c:1088 (1, 归 C)。
+
+## 簇 C 现状 (比 triage 散, 4+ 种不同表现, 待逐个设计)
+- `SnowCalcBox.c:1088` `me->m_Style = <long>` → 赋 long 给 Variant 字段, 缺 `VariantFrom*` 装箱。
+- `frmCalculator.c:16693` `_ag4(double) = vb6_CStrDbl(vb6_Val(text))` → `Val` 结果被误再包 CStrDbl (BSTR→double)。
+- `frmCalculator.c:16695` `SetText(_ag4<double>)` → 数值传字符串形参, 缺 `CStr`。
+- `frmCalculator.c:16810` `vb6_CStr(str + str)` → **两字符串当 C `+` 指针加** (C2110) + CStr 参数太少 (C2198); 应发 `vb6_StrCat`/`&`。
+- `frmCalculator.c:16908` `(double)(vb6_GetControlText(...))` → **BSTR 直接强转 double**, 应经 `vb6_Val`。
+→ 至少 3 类共享 codegen 闸: (i) 字符串入数值上下文→`Val`; (ii) 数值入字符串上下文→`CStr`; (iii) 字符串 `+`/`&`→`StrCat`。均触共享二元/实参打包码, 回归面大, 靠 GA 全语料验。

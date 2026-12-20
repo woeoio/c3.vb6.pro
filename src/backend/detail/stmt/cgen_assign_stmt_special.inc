@@ -267,8 +267,8 @@
                 std::string writeFn = defProp
                     ? getControlPropWriteFn(caType, defProp) : std::string();
                 if (!writeFn.empty()) {
-                    emitExpr(*caP.positional[0]);
-                    std::string idxArg = std::move(lastExpr_);
+                    // 账 #305 第381刀复用: 控件数组下标 Variant 才包 VariantToLong。
+                    std::string idxArg = ctrlIndexIntArg(*caP.positional[0]);
                     emitExpr(*node.value);
                     std::string valExpr = std::move(lastExpr_);
                     // Fix 194: 统一入口 (原为手写 SetControlText/SetMenuCaption 判断)
@@ -519,8 +519,8 @@
                             std::string valExpr = std::move(lastExpr_);
                             std::string idxArg;
                             if (!idxExpr.positional.empty()) {
-                                emitExpr(*idxExpr.positional[0]);
-                                idxArg = std::move(lastExpr_);
+                                // 账 #305 第381刀复用: Variant 下标才包 VariantToLong。
+                                idxArg = ctrlIndexIntArg(*idxExpr.positional[0]);
                                 // Re-emit value because we just clobbered lastExpr_
                                 emitExpr(*node.value);
                                 // Fix 142: RHS 是 COM 属性读 (OCX 控件数组元素属性,

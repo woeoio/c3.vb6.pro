@@ -100,7 +100,9 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
                 auto itOCA = knownFormControlOriginalNames_.find(caLower);
                 if (itOCA != knownFormControlOriginalNames_.end()) origCA = itOCA->second;
                 std::string idxCA = "0";
-                if (!node.positional.empty()) { emitExpr(*node.positional[0]); idxCA = lastExpr_; }
+                // 账 #305 第381刀复用: 控件数组下标若是 Variant 标量则包
+                // vb6_VariantToLong; 真 int / 字面量原样交 → 既有工程零漂移。
+                if (!node.positional.empty()) { idxCA = ctrlIndexIntArg(*node.positional[0]); }
                 atCA = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(origCA) + ", " + idxCA + ")";
             } else {
                 caLower.clear();

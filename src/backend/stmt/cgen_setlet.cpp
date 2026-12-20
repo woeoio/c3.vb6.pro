@@ -119,8 +119,8 @@ void CCodeGen::visit(LetStmt& node) {
                             std::string valExpr = std::move(lastExpr_);
                             std::string idxArg;
                             if (!idxExpr.positional.empty()) {
-                                emitExpr(*idxExpr.positional[0]);
-                                idxArg = std::move(lastExpr_);
+                                // 账 #305 第381刀复用: Variant 下标才包 VariantToLong。
+                                idxArg = ctrlIndexIntArg(*idxExpr.positional[0]);
                                 emitExpr(*node.value);
                                 // Fix 142: 同 cgen_assign_stmt_special — 展开 RHS 的
                                 // COM 属性读 marker (NewTab1(c).Theme).

@@ -437,8 +437,8 @@
                 if (itCtrl != knownFormControls_.end()) {
                     std::string idxArg;
                     if (!idxExpr.positional.empty()) {
-                        emitExpr(*idxExpr.positional[0]);
-                        idxArg = std::move(lastExpr_);
+                        // 账 #305 第381刀复用: 控件数组下标 Variant 才包 VariantToLong。
+                        idxArg = ctrlIndexIntArg(*idxExpr.positional[0]);
                     } else {
                         idxArg = "0";
                     }
