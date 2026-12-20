@@ -955,6 +955,25 @@
             } else if (i < node.positional.size() && node.positional[i]) {
                 gtyp102 = mapType(inferExprType(*node.positional[i]));
             }
+            // 账 #b823 (BSNOWCALC 簇 C 闸 ii): 内建调用 (calleeParams 未填, 如
+            //   Clipboard.SetText Val(lbL.Caption)) 的抬升临时量, 类型走了原始实参
+            //   推断 (Val→double), 但 argVal 早已按 String 形参串化成 vb6_CStrDbl/
+            //   vb6_CStr(…) (BSTR) → 存 BSTR 进 double 临时量 C2440。临时量类型必须
+            //   跟"实际存入的值"走。仅当前 C2440 形态: 值为 BSTR 返回式且算出的是数值型
+            //   → BSTR。非数值 (void*/struct/已是 BSTR) 一律不动 → 既有工程零漂移。
+            {
+                bool valIsBstr102 =
+                       argVal.rfind("vb6_CStrDbl(", 0) == 0
+                    || argVal.rfind("vb6_CStr(", 0) == 0
+                    || argVal.rfind("vb6_BSTR_", 0) == 0
+                    || argVal.rfind("vb6_VariantToString(", 0) == 0;
+                bool gtypNum102 =
+                       gtyp102 == "double"  || gtyp102 == "float"
+                    || gtyp102 == "int32_t" || gtyp102 == "uint32_t"
+                    || gtyp102 == "int64_t" || gtyp102 == "uint64_t"
+                    || gtyp102 == "int16_t" || gtyp102 == "uint16_t";
+                if (valIsBstr102 && gtypNum102) gtyp102 = "BSTR";
+            }
             // 落不到标量/串/对象类型的（Variant / UDT）不提升，留着当登记缺口。
             if (gtyp102 != "vb6_VARIANT" && !argIsAddrLiteral) {
                 if (!stmtCallArgEmitted_) {

@@ -442,6 +442,22 @@ function Test-ByValStrCopy {
 # 判据在 scripts/check_crossmod_declare_ansi.ps1。为什么要这道:
 #   Test-EmitcShape 正针已盯发码 (跨模块调用吃 _ansi_ char*); 此静态门再钉「建造者+三站 seed+
 #   消费侧判据+非-wide 跳过+夹具/登记在位」这组源码接线, 防有人删了 seed 或改了夹具把正针挪空。
+function Test-ArgTempBstr {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] argtemp_bstr_b823 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b823_argtemp_bstr.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DivStrCtrl {
     $script:total++
     Write-Host -NoNewline "  [STATIC] div_str_ctrl_b822 ... "
@@ -9251,6 +9267,12 @@ Test-EmitcAbsent 'b821_ctrlarr_varidx_no_double' @("$Tests\b821_ctrlarr_varidx\B
 #   识别为 String → 包 vb6_NumVal, 而非非法 (double)(BSTR)。针: vb6_NumVal(vb6_GetControlText。
 Test-EmitcShape 'b822_div_str_ctrl_shape' @("$Tests\b822_str_num_ctx\B822.vbp") @(
     'vb6_NumVal(vb6_GetControlText('
+)
+# 第四百二十三刀 (b823): 内建调用 (SetText 等) 抬升的实参临时量, 值已串化成 BSTR 时, 临时量类型
+#   必须跟值走 BSTR, 不再 double _ag = vb6_CStrDbl(...) C2440。针: BSTR _ag + _ag = vb6_CStrDbl。
+Test-EmitcShape 'b823_argtemp_bstr_shape' @("$Tests\b823_argtemp_bstr\B823.vbp") @(
+    'BSTR _ag'
+    '= vb6_CStrDbl(vb6_Val(vb6_GetControlText(vb6_hwnd_lbl)'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19254,6 +19276,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-CrossmodDeclareAnsi }
     if (Enter-StaticShard) { Test-CtrlArrVarIndex }
     if (Enter-StaticShard) { Test-DivStrCtrl }
+    if (Enter-StaticShard) { Test-ArgTempBstr }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
