@@ -420,6 +420,21 @@ void Driver::buildSharedTypelibSymbols() {
                 }
                 sym->W().comModuleFunctions[func.name] = std::move(sig);
             }
+            // 账 #b847 (KafraDesk 簇 B): 模块级 Public Const (VAR_CONST) 也登记成裸常量符号。
+            //   此前只登记 mod->functions, 漏了 mod->constants → ucShadow 裸用 COL_SYS_MASK/
+            //   COL_BTNFACE/… 报 C2065。镜像枚举成员那套 (hasConstValue=true → cgen 直接折值,
+            //   b818 已证不 C2065)。仅整型可折值的登记; 非整型常量 (hasConstValue=false) 留后续臂。
+            for (auto& c : mod->constants) {
+                if (!c.hasConstValue) continue;
+                auto csym = std::make_unique<Symbol>(
+                    SymbolKind::EnumMember, c.name, Vb6Type::Long,
+                    SourceLocation{}, AccessLevel::Public);
+                csym->isBuiltin = true;
+                csym->hasConstValue = true;
+                csym->constIntValue = c.constIntValue;
+                csym->constType = Vb6Type::Long;
+                tab.define(std::move(csym));
+            }
             tab.define(std::move(sym));
         }
     }

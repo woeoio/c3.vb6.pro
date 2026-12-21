@@ -95,6 +95,10 @@ struct ComMemberInfo {
     int32_t memid = 0;          // DISPID (成员ID)
     int32_t vtableIndex = -1;   // vtable偏移 (前期绑定用)
     CallConv callConv = CallConv::StdCall;  // 调用约定
+    // 账 #b847 (KafraDesk 簇 B): 模块级 VAR_CONST 常量值。此前 parseVarDesc 只抽名字/类型,
+    //   没带值 → driver_semantics 即便登记 mod->constants 也无值可用 (COL_SYS_MASK 等裸用 C2065)。
+    bool hasConstValue = false;
+    int64_t constIntValue = 0;
 };
 
 // ============================================================

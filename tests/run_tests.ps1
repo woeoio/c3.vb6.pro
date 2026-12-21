@@ -458,6 +458,22 @@ function Test-ArgTempBstr {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-TlbModConst {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] tlb_mod_const_b847 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b847_tlb_mod_const.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-ClassIdent {
     $script:total++
     Write-Host -NoNewline "  [STATIC] class_ident_b846 ... "
@@ -9300,6 +9316,12 @@ Test-EmitcShape 'b823_argtemp_bstr_shape' @("$Tests\b823_argtemp_bstr\B823.vbp")
 Test-EmitcShape 'b846_class_ident_shape' @("$Tests\b846_class_ident\B846.vbp") @(
     'vb6_Class1_prop_get_Class'
     'vb6_Class1_prop_let_Class'
+)
+# 第四百二十七刀 (b847): typelib 的 TKIND_MODULE 模块级 Public Const 须捕获值并登记成裸符号。
+#   KafraDesk ucShadow.ctl 裸用 COL_SYS_MASK (非工程定义, 来自 WinSubHook.tlb) 之前 C2065。
+#   夹具相对引用 vendored WinSubHook.tlb (同守相对 .tlb 加载) + 裸用 COL_SYS_MASK → 折成 -2147483648。
+Test-EmitcShape 'b847_tlb_mod_const_shape' @("$Tests\b847_tlb_mod_const\B847.vbp") @(
+    'v = -2147483648;'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19404,6 +19426,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-DivStrCtrl }
     if (Enter-StaticShard) { Test-ArgTempBstr }
     if (Enter-StaticShard) { Test-ClassIdent }
+    if (Enter-StaticShard) { Test-TlbModConst }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

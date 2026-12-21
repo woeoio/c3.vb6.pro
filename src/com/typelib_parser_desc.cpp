@@ -164,6 +164,27 @@ ComMemberInfo TypeLibParser::parseVarDesc(void* pTypeInfo, void* pVarDesc) {
     member.returnAbiType = abiTypeOf(&pVD->elemdescVar.tdesc, pTI);
     member.returnsHresult = false;
 
+    // 账 #b847 (KafraDesk 簇 B): 模块级常量 (varkind==VAR_CONST, lpvarValue 指向 VARIANT)
+    //   抽出整型值, 供 driver_semantics 登记成裸常量符号 (COL_SYS_MASK/COL_BTNFACE …)。
+    //   非整型 (BSTR/Double…) 暂不折值 (hasConstValue=false), 留作后续臂, 不误登记。
+    if (pVD->varkind == VAR_CONST && pVD->lpvarValue) {
+        VARIANT* pVar = pVD->lpvarValue;
+        VARTYPE vt = pVar->vt & VT_TYPEMASK;
+        int64_t v = 0; bool ok = false;
+        switch (vt) {
+            case VT_I1:   v = pVar->cVal;   ok = true; break;
+            case VT_UI1:  v = pVar->bVal;   ok = true; break;
+            case VT_I2:   v = pVar->iVal;   ok = true; break;
+            case VT_UI2:  v = pVar->uiVal;  ok = true; break;
+            case VT_I4:   v = pVar->lVal;   ok = true; break;
+            case VT_UI4:  v = pVar->ulVal;  ok = true; break;
+            case VT_INT:  v = pVar->intVal; ok = true; break;
+            case VT_UINT: v = pVar->uintVal;ok = true; break;
+            default: break;
+        }
+        if (ok) { member.hasConstValue = true; member.constIntValue = v; }
+    }
+
     return member;
 }
 
