@@ -458,6 +458,22 @@ function Test-ArgTempBstr {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-FormPubVariant {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b849_formpub_variant.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-TlbLibQual {
     $script:total++
     Write-Host -NoNewline "  [STATIC] tlb_libqual_b848 ... "
@@ -9347,6 +9363,14 @@ Test-EmitcShape 'b848_tlb_libqual_shape' @("$Tests\b848_tlb_libqual\B848.vbp") @
 Test-EmitcAbsent 'b848_tlb_libqual_no_undecl' @("$Tests\b848_tlb_libqual\B848.vbp") @(
     'vb6_WinSubHook_MSG_BEFORE'
     'vb6_WinSubHook_MSG_AFTER'
+)
+# 第四百二十九刀 (b849): form public dispatcher 里 `Public Function X() As Variant` 须直接交回
+#   vb6_VARIANT, 不再 vb6_VariantFromValue((int32_t)(X())) (vbman demo2 builder 回归 C2440)。
+Test-EmitcShape 'b849_formpub_variant_shape' @("$Tests\b849_formpub_variant\B849.vbp") @(
+    '*(vb6_VARIANT*)outV = vb6_pv();'
+)
+Test-EmitcAbsent 'b849_formpub_variant_no_intcast' @("$Tests\b849_formpub_variant\B849.vbp") @(
+    '(int32_t)(vb6_pv()'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19453,6 +19477,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ClassIdent }
     if (Enter-StaticShard) { Test-TlbModConst }
     if (Enter-StaticShard) { Test-TlbLibQual }
+    if (Enter-StaticShard) { Test-FormPubVariant }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

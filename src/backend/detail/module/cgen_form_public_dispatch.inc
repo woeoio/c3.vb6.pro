@@ -112,6 +112,11 @@
             };
             auto emitVariantFromVar = [&](const std::string& t, const std::string& expr) -> std::string {
                 std::string l = lowerStr(t);
+                // b849 (vbman demo2 Form1 builder() As Variant 回归): 公共过程/属性返回 Variant 时,
+                //   被调 expr (vb6_Form1_builder()) 本身已是 vb6_VARIANT → 直接交回, 不能再
+                //   vb6_VariantFromValue((int32_t)(...)) 强转 (C2440 无法从 vb6_VARIANT 转 int32_t)。
+                //   numeric/string 各分支不变 → 既有工程零漂移 (此前 Variant 返回本就直接编不过)。
+                if (l == "variant") return expr;
                 if (l == "single" || l == "double" || l == "currency")
                     return "vb6_VariantFromValue((double)(" + expr + "))";
                 // A8 契约：LongPtr 数值句柄装箱全工程只走唯一主人 boxToVariant（与 boxUcGetter
