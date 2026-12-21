@@ -116,7 +116,7 @@ Has "R4 run_tests 正针限定 CopyMemory/PopupMenu/UBound/ObjPtr" (
     $rt.Contains('vb6_di_RtlMoveMemory((void*)&(x), (void*)&(t), 4);') -and
     $rt.Contains('vb6_MenuTrackPopupProxy(vb6_form_ctrl_F_m1(), (void*)vb6_form_hwnd_F());') -and
     $rt.Contains('external ctrl array UBound') -and
-    $rt.Contains('q = vb6_ObjPtr((*o));'))
+    $rt.Contains('q = vb6_ChkLong(vb6_ObjPtr((*o)));'))
 Has "R4 run_tests 反针 (无 vb6_WinSubHook_/无 VariantToObjectVal)" (
     $rt.Contains('vb6_WinSubHook_CopyMemory') -and $rt.Contains('vb6_VariantToObjectVal((*o))'))
 

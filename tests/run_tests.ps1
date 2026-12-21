@@ -9426,7 +9426,7 @@ Test-EmitcShape 'b851_tlb_dllimport_shape' @("$Tests\b851_tlb_dllimport\B851.vbp
     'p = vb6_di_GetModuleHandleA(_ansi_0);'
     'vb6_MenuTrackPopupProxy(vb6_form_ctrl_F_m1(), (void*)vb6_form_hwnd_F());'
     'int32_t i_end = (vb6_form_ctrl_count_F_mnuArr() - 1)  /* external ctrl array UBound */;'
-    'q = vb6_ObjPtr((*o));'
+    'q = vb6_ChkLong(vb6_ObjPtr((*o)));'
     '#define VB6_TLBDI_VB6_DI_GETTICKCOUNT_DEFINED'
     'void vb6_b851_ReleaseTest(void) {'
 )

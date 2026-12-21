@@ -12,7 +12,7 @@
 # 判据 (改坏了会红):
 #   R1  建造者: collectDeclareAnsiNames 定义 1 (driver_semantics.cpp) + 声明 1 (driver.hpp)。
 #   R2  seed 口: setDeclareAnsiNames 定义 1 (cgen_api.inc), 且三站各 seed 1 (合计 3) —— 少一站 = 那条路仍漏。
-#   R3  消费侧未变: callee_params 仍以 knownDeclareAnsi_.count(funcLower) 定 isDeclareAnsiCall (1)。
+#   R3  消费侧: callee_params 以 knownDeclareAnsi_.count(funcLower) 定 isDeclareAnsiCall (2: 裸名 + b851 库限定 typelib 的 MemberAccess 分支)。
 #   R4  非-wide 语义: 建造者跳过 dd.isWide (ai/024: DeclareWide 不做 ANSI 转换) 至少出现一次。
 #   R5  夹具与登记在位: 两份 .bas 夹具存在 + run_tests.ps1 里有 Test-EmitcShape "b820_crossmod_declare_ansi_shape" 登记 (发码回归的正针)。
 #
@@ -65,7 +65,7 @@ Expect 'R2 三站各 seed 1 (module_loop + dll_typelib + dll_entry)' $seedCount 
 Expect 'R2 declareAnsiNames 计算 (typedfield_scan)' (Count-Pat (Read-Text (Join-Path $root 'src\driver\detail\driver_codegen_typedfield_scan.inc')) 'declareAnsiNames = collectDeclareAnsiNames') 1
 
 Write-Host 'R3 消费侧仍以 knownDeclareAnsi_ 定 isDeclareAnsiCall'
-Expect 'R3 callee_params knownDeclareAnsi_.count 判据' (Count-Pat $calleeTxt 'knownDeclareAnsi_\.count\(funcLower\)') 1
+Expect 'R3 callee_params knownDeclareAnsi_.count 判据 (裸名 + b851 typelib 限定)' (Count-Pat $calleeTxt 'knownDeclareAnsi_\.count\(funcLower\)') 2
 
 Write-Host 'R4 非-wide 语义 (跳过 DeclareWide)'
 Expect 'R4 建造者跳过 dd.isWide' (Count-Pat $semTxt 'dd.isWide') 1
