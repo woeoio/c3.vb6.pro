@@ -114,8 +114,13 @@
                 std::string l = lowerStr(t);
                 if (l == "single" || l == "double" || l == "currency")
                     return "vb6_VariantFromValue((double)(" + expr + "))";
-                if (l == "longptr" || l == "longlong")
-                    return "vb6_VariantFromValue((intptr_t)(" + expr + "))";
+                // A8 契约：LongPtr 数值句柄装箱全工程只走唯一主人 boxToVariant（与 boxUcGetter
+                // 同形，传入已 cast 到 intptr_t 的 cExpr），不在别处再写平行装箱模板，
+                // 否则 check_ctrl_prop_type_authority.ps1 的 A8 判成第二条装箱路。
+                if (l == "longptr")
+                    return boxToVariant(nullptr, "(intptr_t)(" + expr + ")");
+                if (l == "longlong")
+                    return "vb6_VariantFromValue((int64_t)(" + expr + "))";
                 return "vb6_VariantFromValue((int32_t)(" + expr + "))";
             };
 
