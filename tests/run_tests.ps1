@@ -458,6 +458,22 @@ function Test-ArgTempBstr {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-ClassIdent {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] class_ident_b846 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b846_class_ident.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DivStrCtrl {
     $script:total++
     Write-Host -NoNewline "  [STATIC] div_str_ctrl_b822 ... "
@@ -9278,6 +9294,12 @@ Test-EmitcShape 'b822_div_str_ctrl_shape' @("$Tests\b822_str_num_ctx\B822.vbp") 
 Test-EmitcShape 'b823_argtemp_bstr_shape' @("$Tests\b823_argtemp_bstr\B823.vbp") @(
     'BSTR _ag'
     '= vb6_CStrDbl(vb6_Val(vb6_GetControlText(vb6_hwnd_lbl)'
+)
+# 第四百二十六刀 (b846): VB6 允许 `Class` 作成员/参数/变量名 (KafraDesk cWindow.cls)。
+#   把 TokenKind::Class 加入 isSoftKeyword → 名为 Class 的属性正常发码 (vb6_Class1_prop_get_Class)。
+Test-EmitcShape 'b846_class_ident_shape' @("$Tests\b846_class_ident\B846.vbp") @(
+    'vb6_Class1_prop_get_Class'
+    'vb6_Class1_prop_let_Class'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19381,6 +19403,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-CtrlArrVarIndex }
     if (Enter-StaticShard) { Test-DivStrCtrl }
     if (Enter-StaticShard) { Test-ArgTempBstr }
+    if (Enter-StaticShard) { Test-ClassIdent }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
