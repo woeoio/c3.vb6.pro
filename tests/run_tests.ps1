@@ -11837,6 +11837,11 @@ Test-Vbp "b843_qualified_uc_prop_write_x86" "$Tests\b843_qualified_uc_prop_write
 $b844Expected = @("B844-OPT=True:7", "B844-OPT=False:3", "B844-FN=10:8", "B844-UC=True:5", "B844-UC=False:9")
 Test-Vbp "b844_formpub_optional_qualified_uc" "$Tests\b844_formpub_optional_qualified_uc\B844.vbp" $b844Expected
 Test-Vbp "b844_formpub_optional_qualified_uc_x86" "$Tests\b844_formpub_optional_qualified_uc\B844.vbp" $b844Expected -Arch "x86"
+# b845: UserControl 设计面内嵌工程子 UC 控件数组的运行时 Load 必须对上 emitDesignerControlDecls 补发的
+# vb6_form_uc_ctrl_load_<UC>_<控件> 加载器（此前 .ctl 设计面 knownFormName_ 为空 ⇒ 双下划线符号 ⇒ LNK2019）。
+$b845Expected = @("B845-LOAD=42")
+Test-Vbp "b845_design_uc_array_load" "$Tests\b845_design_uc_array_load\B845.vbp" $b845Expected
+Test-Vbp "b845_design_uc_array_load_x86" "$Tests\b845_design_uc_array_load\B845.vbp" $b845Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

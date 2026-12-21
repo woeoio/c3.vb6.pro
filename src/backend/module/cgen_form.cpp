@@ -291,6 +291,53 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
 
     // 2) 发射句柄/数组/COM 变量声明
     emitControlHandleDecls(frmDesc);
+    // 2b) `.ctl`/`.pag` 设计面里工程 UserControl 控件数组的 `Load <数组>(i)` 加载器。
+    // `.frm` 路由 cgen_form_create_controls.inc 发过同形的 vb6_form_uc_ctrl_load_<窗体>_<控件>；
+    // 设计面此前没有发 ⇒ 绑定成未定义符号 `vb6_form_uc_ctrl_load__<控件>` (PhotoDemon pdCanvas.ctl
+    // 的 cmdRecent 数组在 LayoutNoImages 里 Load ⇒ LNK2019)。这里按同一调用约定补定义。
+    {
+        std::unordered_set<std::string> emittedDesignUcLoaders;
+        std::function<void(const FrmControl&)> emitDesignUcLoaderRec = [&](const FrmControl& ctrl) {
+            const std::string ctlLower = Symbol::toLower(ctrl.controlName);
+            if (findUserControlSpec(ctrl.controlTypeName)
+                && knownControlArrays_.count(ctlLower)
+                && emittedDesignUcLoaders.insert(ctlLower).second) {
+                int l = 0, t = 0, w = 2000, h = 1500;
+                auto pit = ctrl.properties.find("Left");
+                if (pit != ctrl.properties.end()) l = (int)pit->second.intValue;
+                pit = ctrl.properties.find("Top");
+                if (pit != ctrl.properties.end()) t = (int)pit->second.intValue;
+                pit = ctrl.properties.find("Width");
+                if (pit != ctrl.properties.end()) w = (int)pit->second.intValue;
+                pit = ctrl.properties.find("Height");
+                if (pit != ctrl.properties.end()) h = (int)pit->second.intValue;
+                const std::string ctlId = cIdent(moduleName_);
+                const std::string cId = cIdent(ctrl.controlName);
+                const std::string fn = "vb6_form_uc_ctrl_load_" + ctlId + "_" + cId;
+                c_.emitLine("void* " + fn + "(int32_t idx, void* parent, void* hinst) {");
+                c_.indent();
+                c_.emitLine("(void)hinst;");
+                c_.emitLine("if (idx < 0 || idx >= VB6_CTRLARR_MAX) return NULL;");
+                c_.emitLine("void* _cur = vb6_CtrlArr_GetAt(&vb6_arr_" + cId + ", idx);");
+                c_.emitLine("if (_cur) return _cur;");
+                c_.emitLine("char _nm[160];");
+                c_.emitLine("wsprintfA(_nm, \"%s_%d\", \"" + escapeCString(ctrl.controlName) + "\", (int)idx);");
+                c_.emitLine("void* _hw = vb6_UC_CreateDesignUserControlInIdx(\""
+                            + escapeCString(ctrl.controlTypeName) + "\", _nm, "
+                            + std::to_string(l) + ", " + std::to_string(t) + ", "
+                            + std::to_string(w) + ", " + std::to_string(h)
+                            + ", parent, idx);");
+                c_.emitLine("if (!_hw) return NULL;");
+                c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cId + ", idx, _hw);");
+                c_.emitLine("return _hw;");
+                c_.dedent();
+                c_.emitLine("}");
+                c_.emitBlank();
+            }
+            for (const auto& child : ctrl.children) emitDesignUcLoaderRec(child);
+        };
+        for (const auto& child : frmDesc.formControl.children) emitDesignUcLoaderRec(child);
+    }
     // czUI fix: 设计器子控件句柄改为按实例槽位 — 全局句柄被最后创建的实例覆盖,
     // 导致 11 个实例只有最后一个的 timer/textbox 生效 (开关动画死、文本框错乱)。
     // Fix VbEclipse: 必须传 `me` — UC 实例方法多由外部模块直接 C 调用发起,

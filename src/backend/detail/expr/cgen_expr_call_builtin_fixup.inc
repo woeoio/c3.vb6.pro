@@ -90,6 +90,11 @@
                                 formOrig224 = itF224->second;
                             parent224 = "(void*)vb6_hwnd_" + cIdent(formOrig224);
                         } else if (isDesignerModule_) {
+                            // .ctl/.pag 设计面没有 emitFormFramework 的窗体框架：本模块标识符
+                            // 取 moduleName_（UC 的 VB_Name），才能对上 emitDesignerControlDecls
+                            // 补发的 vb6_form_uc_ctrl_load_<UC>_<控件> 加载器；此前留空 ⇒ 发成
+                            // vb6_form_uc_ctrl_load__<控件> ⇒ LNK2019 (PhotoDemon pdCanvas.cmdRecent)。
+                            formOrig224 = moduleName_;
                             parent224 = "(void*)vb6_UserControl_ContainerHwnd";
                         }
                         // 工程内 UserControl 的控件数组: 走每个数组专属的加载器
