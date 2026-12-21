@@ -68,3 +68,18 @@ b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON
 - **C**: ReleaseCapture 零参裸 Sub 调用→退隐式变量 (2 条 C2063, 与 A3 部分重叠)。
 - **D**: memcpy C2172 6 条 (ucShadow/frmMain/frmPopup 的 UDT/CopyMemory 传结构体当指针)。
 - **E**: 其它 C2440 (含 typelib UDT 编组 `vb6_type_tWNDCLASSEX → const WNDCLASSEXW*`, `me->m_Style = vb6_ChkLong(vb6_VariantToLong(m_def_Style))` 里 long 赋给 Variant 字段 1 条)。
+
+## ✅ b851 (typelib TKIND_MODULE [dllimport] 函数全局 Declare + 剩余 18 错清零)
+诊断: 剩余簇 D/E/A3/A4 不是共享实参装箱/取址路径的问题 (cgen_expr_call_arg_emit.inc 的 isSimpleIdent/UDT field chain → `&` 逻辑本来完善), 而是 WinSubHook.tlb 的 TKIND_MODULE 函数带 `[dllimport]` 入口却未在 C3 登记为全局可调用 Declare 符号 → 裸名/库限定调用退成 `vb6_WinSubHook_<F>` 或隐式 VARIANT, 形参表不成立 → CopyMemory/GetWindowRect/RegisterClassEx(rc/OSV/wc) 的 C2172/C2440。共享 arg 路径未改。
+实现:
+- typelib_parser: parseModule 每函数调 `GetDllEntry` → `ComMemberInfo.hasDllEntry/dllName/dllEntry`。
+- driver_semantics: `makeTypelibDllImportSymbol` / `typelibAbiToVb6` / `typelibDiProtoType` 按 ABI 映射 ParameterInfo (char*/wchar_t*→String ByVal, void*→Any, tXXX*→UDT ByRef, 标量指针→ByRef 标量, 接口→Object ByVal, 标量→ByVal) + DI target `vb6_di_<entry>` + extern 原型; 以 isBuiltin Declare 注册共享层 (全工程可见); char* 形参入口加入 `collectDeclareAnsiNames`; `projPubProcs` 补 `case ASTNodeKind::DeclareDecl` (跨模块零参 Public Declare Sub 裸调用 ReleaseCapture 不再退隐式 VARIANT)。
+- cgen: 头文件注入 `VB6_TLBDI_<TARGET>_DEFINED` 原型 guard (`ensureTypelibDiProto`); 裸名 Declare 分支 + 库限定 m22 分支直发 `vb6_di_*`; 库限定查找优先共享层 typelib 符号 (本模块同名 Private Declare 遮蔽时, 如 cSubclass 的 CopyMemory, `WinSubHook.CopyMemory` 仍走 typelib 入口); callee_params 保留 typelib 形参表 + 库限定 MemberAccess 的 ANSI 编组; A4 ObjPtr: knownTypedComVars_ 标识符不算 definite Variant → 不再包 `vb6_VariantToObjectVal`; frmMain:911 跨窗体菜单控件数组 UBound/LBound 发 `count()-1`/`0`; 跨窗体 PopupMenu 发 `vb6_MenuTrackPopupProxy(proxy, ownerHwnd)`。
+- RTL: 10 个 DI 桩 — user32: DefWindowProcA/RegisterClassExA/UnregisterClassA/GetRegionData/ExtCreateRegion; win32: FindResourceA/LoadLibraryExA; com: RegCreateKeyExA/RegDeleteValueA/RegSetValueExA; `di_stubs_manifest` 1142→1152 (check_di_stubs PASS); `vb6forms_menuproxy.c` 新增 `vb6_MenuTrackPopupProxy` (SetForegroundWindow + TrackPopupMenu 不带 TPM_RETURNCMD 走既有 WM_COMMAND 菜单派发 + PostMessageW WM_NULL)。
+证据: KafraDesk x86 C 错 **18→3→0**; 最终 exit 0, 产出 `.build/probe_kafra/KafraDesk Original.exe` (2,400,768 bytes), 无 c3-error.log, 仅剩 VB3001 'WinSubHook' 未声明警告; 夹具 tests/b851_tlb_dllimport 实编实链 exit 0 出 B851.exe; 静态 census 门全绿。
+守门: tests/b851_tlb_dllimport (vendored WinSubHook.tlb; b851.bas + b851decl.bas + F.frm) + Test-EmitcShape('b851_tlb_dllimport_shape', 10 针) + Test-EmitcAbsent('b851_tlb_dllimport_no_old_path') + check_b851_tlb_dllimport.ps1。GA run `57074291` 全绿, emit 硬漂移 0 (仅 +3 新行), 三端同步。
+踩坑: ① Test-EmitcShape 跑默认架构 (x64), ObjPtr(Long) 赋 Long 有 `vb6_ChkLong(...)` 包裹; `--arch x86` 里才是裸 `vb6_ObjPtr` (首跑 vbp#1 因此红, 已对齐)。② check_crossmod_declare_ansi 对 `knownDeclareAnsi_.count(funcLower)` 的计数由 1 改 2 (裸名 + b851 库限定分支)。
+
+## KafraDesk 当前状态 (b851 后)
+- 编译链接: **0 C errors**, x86 完整出 exe (2,400,768 bytes), 无 c3-error.log; 仅剩 VB3001 未声明标识符 'WinSubHook' 警告 (不影响产物)。
+- 下一步: 运行期验收 — vendoring KafraDesk 进 tests/ + GuiCases (x86/close/标题) + DEP/thunk WNDPROC 验证 (cSubclass 汇编 thunk → CI DEP=OptOut 崩 0xC000041D, 需初始化起点 SetProcessDEPPolicy(0), 同 blade-422/McListBox)。
