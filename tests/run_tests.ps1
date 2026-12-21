@@ -554,6 +554,22 @@ function Test-UcDesignPictureEventsB855 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-NestedImageListB856 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] nested_imagelist_b856 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b856_nested_imagelist.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9544,6 +9560,15 @@ Test-EmitcShape 'b855_uc_design_picture_events_shape' @("$Tests\b855_uc_design_p
 )
 Test-EmitcAbsent 'b855_uc_design_picture_events_no_raw_me' @("$Tests\b855_uc_design_picture_events\B855.vbp") @(
     'vb6_CSink855_Bind(me->mSink, &me'
+)
+# b856: .frm 容器 (PictureBox) 内嵌的设计期 ImageList 创建 + 设计期图片灌入
+#   (KafraDesk frmAbout.picPopup 里的 ImageList1 此前恒 NULL -> 12 条/轮 LATEBIND_MISS)。
+Test-EmitcShape 'b856_nested_imagelist_shape' @("$Tests\b856_nested_imagelist\B856.vbp") @(
+    'vb6_ImageList_Create((void**)&vb6_com_ImageList1, 9, 9);'
+    'vb6_ImageList_AddDesignTimeImage((void*)vb6_com_ImageList1, L"k", vb6_frx_imglist_Frm856_ImageList1_1, vb6_frx_imglist_Frm856_ImageList1_1_size);'
+)
+Test-EmitcAbsent 'b856_nested_imagelist_no_old_path' @("$Tests\b856_nested_imagelist\B856.vbp") @(
+    'vb6_ComGetObjectProp(vb6_hwnd_Frm856, L"ImageList1")'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19657,6 +19682,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-KafraRuntime }
     if (Enter-StaticShard) { Test-ImageListDispatchB854 }
     if (Enter-StaticShard) { Test-UcDesignPictureEventsB855 }
+    if (Enter-StaticShard) { Test-NestedImageListB856 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

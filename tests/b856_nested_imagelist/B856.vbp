@@ -1,0 +1,4 @@
+Type=Exe
+Form=Frm856.frm
+Module=Mod856; Mod856.bas
+Startup="Sub Main"

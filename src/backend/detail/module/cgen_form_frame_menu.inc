@@ -422,6 +422,16 @@
                     }
                     continue;
                 }
+                // b856: 容器内嵌的无窗口 ImageList (如 frmAbout.picPopup 里的 ImageList1)
+                // 之前落进 `if (!childClass) continue` → vb6_com_ImageList1 恒 NULL，
+                // 运行期 `ImageList1.ListImages("closeoff").Picture` 全 latebind miss。
+                // 必须排在工程内 UserControl 判定之后: 名为 MyImageList 的 .ctl 会被
+                // controlTypeToWin32Class 归成 ImageList (b406), 不能在这里误认成原生 ImageList。
+                if (child.controlType == FrmControlType::ImageList) {
+                    emitNativeImageListInit(child);
+                    childCtrlId++;
+                    continue;
+                }
                 const char* childClass = FrmParser::controlTypeToWin32Class(child.controlType);
                 if (!childClass) continue;
                 int cLeft = 0, cTop = 0, cWidth = 2000, cHeight = 300;

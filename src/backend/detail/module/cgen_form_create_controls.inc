@@ -421,6 +421,64 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
     // 自增放在循环体第一句：这条循环里有多处 `continue`，放末尾会让后面的控件集体少一号。
     int tabIndexFallback = -1;
     std::unordered_set<std::string> ucBagSavedSet;
+    // P20-39 / b854 / b856: 无窗口 ImageList 的原生复刻创建与设计期图片灌入。
+    // 顶层 (.frm 直接子控件) 与容器内 (Frame/PictureBox 里嵌的 Begin MSComctlLib.ImageList)
+    // 共用这一出口 —— frmAbout.picPopup(Visible=False) 里的 ImageList1 就是后者。
+    auto emitNativeImageListInit = [&](const FrmControl& ilCtrl) {
+        std::string ilSlot = "vb6_com_" + cIdent(ilCtrl.controlName);
+        // 登记裸名 (不是 ilSlot): cgen_util_com.cpp 里的 imageListSlotOfExpr 是从
+        // `vb6_ComGetObjectProp(vb6_com_X, L"ListImages")` 里抠出 X 来比对的。
+        imageListVars_.insert(ilCtrl.controlName);
+        int ilW = 0, ilH = 0;
+        auto ilWIt = c3FindProp(ilCtrl.properties, "ImageWidth");
+        if (ilWIt != ilCtrl.properties.end() && ilWIt->second.intValue > 0)
+            ilW = (int)ilWIt->second.intValue;
+        auto ilHIt = c3FindProp(ilCtrl.properties, "ImageHeight");
+        if (ilHIt != ilCtrl.properties.end() && ilHIt->second.intValue > 0)
+            ilH = (int)ilHIt->second.intValue;
+        // 传槽的**地址** (vb6_ImageList_Create 会 malloc 并写回, 槽里放的是
+        // 复刻实例指针, 不是 HWND)。
+        c_.emitLine("vb6_ImageList_Create((void**)&" + ilSlot + ", "
+                  + std::to_string(ilW) + ", " + std::to_string(ilH) + ");");
+
+        // 设计期图片: .frm 的 Images 块里每个 ListImage 带
+        // `Picture = "<控件名>.frx":<偏移>`, 字节已由 FrxReader 读出并烤成 hex 数组。
+        // 块名两种都得认: 老解析器写的是 `BeginProperty Images {GUID}`, 而 P20-39
+        // 的集合块解析器按 VB6 原文取集合名 → `ListImages`。只认 "Images" 会让
+        // 设计期图片被整个跳过 (表现为 Count 从 2 掉成 0, 且不报任何错)。
+        for (const auto& block : ilCtrl.propertyBlocks) {
+            if (block.blockName != "Images" && block.blockName != "ListImages") continue;
+            int imgIdx = 0;
+            for (const auto& listImg : block.nestedBlocks) {
+                auto picIt = listImg.properties.find("Picture");
+                if (picIt == listImg.properties.end()
+                    || picIt->second.type != FrmValueType::FrxReference) continue;
+                FrxPictureData pic = FrxReader::readPicture(picIt->second.frxOffset, true);
+                if (pic.data.empty()) continue;
+                imgIdx++;
+                // FIX-007: 同 vb6_frx_pic_ —— 必须带窗体名前缀避免跨模块 LNK2005。
+                std::string varName = "vb6_frx_imglist_" + cIdent(formName) + "_" + cIdent(ilCtrl.controlName)
+                                    + "_" + std::to_string(imgIdx);
+                frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
+                h_.emitLine(bytesToHexArrayDecl(varName));
+                std::string keyLit = "NULL";
+                auto keyIt = listImg.properties.find("Key");
+                if (keyIt != listImg.properties.end()
+                    && keyIt->second.type == FrmValueType::String) {
+                    std::string raw = keyIt->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                        std::string key = raw.substr(1, raw.size() - 2);
+                        for (char& ch : key) if (ch == '"') ch = '\'';
+                        keyLit = "L\"" + key + "\"";
+                    }
+                }
+                c_.emitLine("vb6_ImageList_AddDesignTimeImage((void*)" + ilSlot
+                          + ", " + keyLit + ", " + varName + ", "
+                          + varName + "_size);");
+            }
+            break;
+        }
+    };
     for (const auto& ctrl : frmDesc.formControl.children) {
         // 刀A #111: c3UsedProps 全程累积不 clear —— wndproc_create（Timer Interval/
         // Enabled）在 per-control 循环之前消费, clear 会把它抹成误报; 各分支本就只
@@ -940,60 +998,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             // x64 进程; ③ImageList 无窗口, 走 COM 还得养一个假 IDispatch, 而它的全部价值
             // 就是给其它控件递 HIMAGELIST —— 原生句柄一步到位。
             if (ctrl.controlType == FrmControlType::ImageList) {
-                std::string ilSlot = "vb6_com_" + cIdent(ctrl.controlName);
-                // 登记裸名 (不是 ilSlot): cgen_util_com.cpp 里的 imageListSlotOfExpr 是从
-                // `vb6_ComGetObjectProp(vb6_com_X, L"ListImages")` 里抠出 X 来比对的。
-                imageListVars_.insert(ctrl.controlName);
-                int ilW = 0, ilH = 0;
-                auto ilWIt = c3FindProp(ctrl.properties, "ImageWidth");
-                if (ilWIt != ctrl.properties.end() && ilWIt->second.intValue > 0)
-                    ilW = (int)ilWIt->second.intValue;
-                auto ilHIt = c3FindProp(ctrl.properties, "ImageHeight");
-                if (ilHIt != ctrl.properties.end() && ilHIt->second.intValue > 0)
-                    ilH = (int)ilHIt->second.intValue;
-                // 传槽的**地址** (vb6_ImageList_Create 会 malloc 并写回, 槽里放的是
-                // 复刻实例指针, 不是 HWND)。
-                c_.emitLine("vb6_ImageList_Create((void**)&" + ilSlot + ", "
-                          + std::to_string(ilW) + ", " + std::to_string(ilH) + ");");
-
-                // 设计期图片: .frm 的 Images 块里每个 ListImage 带
-                // `Picture = "<控件名>.frx":<偏移>`, 字节已由 FrxReader 读出并烤成 hex 数组。
-                // 块名两种都得认: 老解析器写的是 `BeginProperty Images {GUID}`, 而 P20-39
-                // 的集合块解析器按 VB6 原文取集合名 → `ListImages`。只认 "Images" 会让
-                // 设计期图片被整个跳过 (表现为 Count 从 2 掉成 0, 且不报任何错)。
-                for (const auto& block : ctrl.propertyBlocks) {
-                    if (block.blockName != "Images" && block.blockName != "ListImages") continue;
-                    int imgIdx = 0;
-                    for (const auto& listImg : block.nestedBlocks) {
-                        auto picIt = listImg.properties.find("Picture");
-                        if (picIt == listImg.properties.end()
-                            || picIt->second.type != FrmValueType::FrxReference) continue;
-                        FrxPictureData pic = FrxReader::readPicture(picIt->second.frxOffset, true);
-                        if (pic.data.empty()) continue;
-                        imgIdx++;
-                        // FIX-007: 同 vb6_frx_pic_ —— 必须带窗体名前缀避免跨模块 LNK2005。
-                        std::string varName = "vb6_frx_imglist_" + cIdent(formName) + "_" + cIdent(ctrl.controlName)
-                                            + "_" + std::to_string(imgIdx);
-                        frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
-                        h_.emitLine(bytesToHexArrayDecl(varName));
-                        std::string keyLit = "NULL";
-                        auto keyIt = listImg.properties.find("Key");
-                        if (keyIt != listImg.properties.end()
-                            && keyIt->second.type == FrmValueType::String) {
-                            std::string raw = keyIt->second.rawText;
-                            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
-                                std::string key = raw.substr(1, raw.size() - 2);
-                                for (char& ch : key) if (ch == '"') ch = '\'';
-                                keyLit = "L\"" + key + "\"";
-                            }
-                        }
-                        c_.emitLine("vb6_ImageList_AddDesignTimeImage((void*)" + ilSlot
-                                  + ", " + keyLit + ", " + varName + ", "
-                                  + varName + "_size);");
-                    }
-                    break;
-                }
-
+                emitNativeImageListInit(ctrl);
                 ctrlId++;
                 continue;
             }
