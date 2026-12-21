@@ -1399,6 +1399,11 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     std::set<const ASTNode*> hoistedLocalDeclSet_;
     // Fix 086: 工程内窗体模块名集合 (小写), driver预扫描填充
     std::unordered_set<std::string> knownFormModuleNames_;
+    // 账 #b848 (KafraDesk 簇 A1): 已加载 typelib 的库名/模块名 (小写), driver 下发。
+    //   VB6 里 `WinSubHook.MSG_BEFORE` 的 `WinSubHook` 是类型库限定名; C3 此前把它当
+    //   "模块名" 兜底拼成未声明的 `vb6_WinSubHook_MSG_BEFORE`。有此集合 → 成员按已登记的
+    //   裸枚举/常量符号折值。空集 = 不激活 (既有工程零漂移)。
+    std::unordered_set<std::string> knownTypelibLibNames_;
     // 账 §56.48: 工程内用户控件 (.ctl) 模块名 (小写) —— 发码侧那一问
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (名单由驱动下发, 见 collectControlModuleNames)。
     std::unordered_set<std::string> knownControlModuleNames_;

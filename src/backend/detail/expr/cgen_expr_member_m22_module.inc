@@ -139,6 +139,20 @@
                     break;
                 }
             }
+            // 账 #b848 (KafraDesk 簇 A1): obj 是已加载 typelib 的库限定名 → 裸枚举/常量成员按
+            //   driver 登记的 hasConstValue 内联 (WinSubHook.MSG_BEFORE → 其值)。上面 qSym 只认
+            //   isExternal && sourceModule==mod, 而 driver 登记 typelib 枚举成员未设这俩 → 命中不到,
+            //   才落 `vb6_WinSubHook_MSG_BEFORE` C2065。此处直接按裸名查已登记符号折值。仅 modLower2
+            //   命中 knownTypelibLibNames_ (非空) 才激活 → 既有 VB 模块限定工程逐字节不变 (零漂移)。
+            //   3 段 Lib.Enum.Member (eWindowClass.X) 归 b849。
+            if (!qSym && !knownTypelibLibNames_.empty() && knownTypelibLibNames_.count(modLower2)) {
+                Symbol* bs848 = symTab_.lookup(Symbol::toLower(node.memberName));
+                if (bs848 && bs848->hasConstValue
+                    && (bs848->kind == SymbolKind::EnumMember || bs848->kind == SymbolKind::Constant)) {
+                    lastExpr_ = std::to_string(bs848->constIntValue);
+                    return;
+                }
+            }
             if (qSym && qSym->kind == SymbolKind::Constant && qSym->hasConstValue) {
                 if (qSym->constType == Vb6Type::Long || qSym->constType == Vb6Type::Integer
                     || qSym->constType == Vb6Type::Boolean || qSym->constType == Vb6Type::Byte

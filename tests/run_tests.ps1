@@ -458,6 +458,22 @@ function Test-ArgTempBstr {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-TlbLibQual {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] tlb_libqual_b848 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b848_tlb_libqual.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-TlbModConst {
     $script:total++
     Write-Host -NoNewline "  [STATIC] tlb_mod_const_b847 ... "
@@ -9322,6 +9338,15 @@ Test-EmitcShape 'b846_class_ident_shape' @("$Tests\b846_class_ident\B846.vbp") @
 #   夹具相对引用 vendored WinSubHook.tlb (同守相对 .tlb 加载) + 裸用 COL_SYS_MASK → 折成 -2147483648。
 Test-EmitcShape 'b847_tlb_mod_const_shape' @("$Tests\b847_tlb_mod_const\B847.vbp") @(
     'v = -2147483648;'
+)
+# 第四百二十八刀 (b848): typelib 库限定常量 `Lib.Member` 须剥库名按裸枚举成员折值 (KafraDesk
+#   WinSubHook.MSG_BEFORE)。正针盯折值 (v = 1;), 反针盯未声明名 (vb6_WinSubHook_MSG_BEFORE)。
+Test-EmitcShape 'b848_tlb_libqual_shape' @("$Tests\b848_tlb_libqual\B848.vbp") @(
+    'v = 1;'
+)
+Test-EmitcAbsent 'b848_tlb_libqual_no_undecl' @("$Tests\b848_tlb_libqual\B848.vbp") @(
+    'vb6_WinSubHook_MSG_BEFORE'
+    'vb6_WinSubHook_MSG_AFTER'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19427,6 +19452,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ArgTempBstr }
     if (Enter-StaticShard) { Test-ClassIdent }
     if (Enter-StaticShard) { Test-TlbModConst }
+    if (Enter-StaticShard) { Test-TlbLibQual }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

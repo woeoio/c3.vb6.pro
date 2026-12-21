@@ -88,6 +88,38 @@ std::unordered_set<std::string> Driver::collectFormModuleNames() const {
     return names;
 }
 
+// 账 #b848 (KafraDesk 簇 A1): 已加载 typelib 的"限定名"集合 (小写), 下发给每台 cgen。
+//   VB6 允许 `LibName.Member` / `LibName.EnumType.Member` 用类型库名作限定符 (如 WinSubHook)。
+//   收集每个已加载 typelib 的: 库文档名(name)、VB 工程名(typeLibProjectName)、各 TKIND_MODULE
+//   名、以及 .tlb 文件名 stem —— 这些都是 VB6 里可能出现在 `.` 左侧的限定名。空集 = cgen 不激活
+//   这条识别 → 既有工程零漂移。
+std::unordered_set<std::string> Driver::collectTypelibLibNames() const {
+    std::unordered_set<std::string> names;
+    if (!typelibParser_) return names;
+    auto addLower = [&](const std::string& s) {
+        std::string lo = Symbol::toLower(s);
+        if (lo.empty()) return;
+        // 限定名必须是单一标识符样 (无空格/标点); "Microsoft Scripting Runtime" 之类跳过。
+        for (char c : lo) {
+            if (!(c == '_' || c == '$' || c == '?' || c == '@' ||
+                  std::isalnum(static_cast<unsigned char>(c)))) return;
+        }
+        names.insert(lo);
+    };
+    for (const auto& tl : typelibParser_->cachedResults()) {
+        if (!tl) continue;
+        addLower(tl->name);
+        addLower(tl->typeLibProjectName);
+        for (const auto& mod : tl->modules) if (mod) addLower(mod->name);
+        // .tlb 文件名 stem (WinSubHook.tlb -> WinSubHook)
+        if (!tl->tlbPath.empty()) {
+            std::filesystem::path p(utf8ToPath(tl->tlbPath));
+            addLower(p.stem().u8string());
+        }
+    }
+    return names;
+}
+
 // 账 §56.48: 工程内**用户控件 (.ctl) 模块名**（小写）的**唯一**建造点 —— 与
 // collectFormModuleNames 同形: 驱动扫一遍 modules_ 建一张表, 下发给每台 cgen。
 // 发码侧那一问「这个 WithEvents 的源类是不是 UC」只读它 (不许第二处各扫一遍 modules_

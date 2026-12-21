@@ -12,7 +12,8 @@
         // Fix 023: 传入 void* 字段表 (与主 codegen 循环一致)
         CCodeGen dllCgen(*diag_, lastAnalyzer->symbolTable(), lastAnalyzer->typeSystem(),
                          &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
-        dllCgen.setFormModuleNames(formModuleNames);  // Fix 086
+        dllCgen.setFormModuleNames(formModuleNames);
+        dllCgen.setTypelibLibNames(typelibLibNames);  // b848  // Fix 086
     dllCgen.setControlModuleNames(controlModuleNames);  // §B217: 装箱行不能收 .ctl（C 值是 HWND）
     dllCgen.setDeclareAnsiNames(declareAnsiNames);  // b820: 跨模块 Declare ANSI 编组名
         dllCgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086

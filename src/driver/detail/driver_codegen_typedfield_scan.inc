@@ -19,6 +19,9 @@
     // b820: 跨模块 Declare 的 ANSI 编组名集 (非-wide), 下发给每个 CCodeGen, 修 knownDeclareAnsi_
     // 只在声明模块内可见导致跨模块 `ByVal As String` 裸传 BSTR 的缺口 (libxl 等第三方 DLL)。
     std::unordered_set<std::string> declareAnsiNames = collectDeclareAnsiNames();
+    // 账 #b848 (KafraDesk 簇 A1): 已加载 typelib 的限定名集合, 下发每台 cgen, 让
+    // `Lib.Member` / `Lib.Enum.Member` 按已登记裸枚举/常量折值 (非空才激活 → 既有零漂移)。
+    std::unordered_set<std::string> typelibLibNames = collectTypelibLibNames();
     // Fix 086: 收集各模块 Public 常量表 (小写模块名 → 小写常量名 → 值).
     // 当本地同名过程符号 (如 cSerialPort.Sub SetDTR) 阻止了跨模块常量注入时,
     // Module.Const (modSerialPortAPI.SetDTR) 引用仍能内联数值.

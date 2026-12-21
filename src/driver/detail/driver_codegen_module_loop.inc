@@ -124,7 +124,8 @@
         // Fix 023: 传入 void* 字段表供 cgen_expr.cpp fallback 路径查询
         CCodeGen cgen(*diag_, analyzer->symbolTable(), analyzer->typeSystem(),
                       &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
-        cgen.setFormModuleNames(formModuleNames);  // Fix 086: 跨模块窗体默认实例引用
+        cgen.setFormModuleNames(formModuleNames);
+        cgen.setTypelibLibNames(typelibLibNames);  // b848  // Fix 086: 跨模块窗体默认实例引用
         // 账 §56.48: 「这个 WithEvents 的源类是不是 UC」那一问的名单 (工程内 .ctl 模块名)。
         cgen.setControlModuleNames(controlModuleNames);
         cgen.setDeclareAnsiNames(declareAnsiNames);  // b820: 跨模块 Declare ANSI 编组名
