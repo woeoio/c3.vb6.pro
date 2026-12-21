@@ -615,12 +615,12 @@ if ($legacyTblEmitFiles.Count -ne 4) {
     $fail += ("legacy iface table emit files = " + ($legacyTblEmitFiles -join ', ') + " (want exactly 4 files)")
 }
 $legacySlotRead = CountOf 'legacyIfaceSlots'
-if ($legacySlotRead -ne 13) {
-    $fail += ("legacy iface slot question sites = " + $legacySlotRead + " (want exactly 13: 声明 + 定义 + 两处消费 + 第一百七十四刀 view_from 那道闸 + 第一百七十八刀站F 属性读读者 + 站F 属性写读者 + 第一百八十六刀带参写槽查询 + 第一百八十九刀表达式接收者一问 + 第一百九十刀裸零参读一问 + b853 窗体 legacy Implements 全名/末段两次查槽)")
+if ($legacySlotRead -ne 18) {
+    $fail += ("legacy iface slot question sites = " + $legacySlotRead + " (want exactly 18: 声明 + 定义 + 两处消费 + 第一百七十四刀 view_from 那道闸 + 第一百七十八刀站F 属性读读者 + 站F 属性写读者 + 第一百八十六刀带参写槽查询 + 第一百八十九刀表达式接收者一问 + 第一百九十刀裸零参读一问 + b853 窗体 legacy Implements 全名/末段两次查槽 + b855 类 legacy COM 适配器 (c_open 2 + cgen_com 2 + arg_emit 2))")
 }
 $legacySlotReadFiles = @(FilesOf 'legacyIfaceSlots')
-if ($legacySlotReadFiles.Count -ne 7) {
-    $fail += ("legacy iface slot question files = " + ($legacySlotReadFiles -join ', ') + " (want exactly 4 files)")
+if ($legacySlotReadFiles.Count -ne 9) {
+    $fail += ("legacy iface slot question files = " + ($legacySlotReadFiles -join ', ') + " (want exactly 9 files)")
 }
 $legacyWrapMint = CountOf 'legacyIfaceWrapFn'
 if ($legacyWrapMint -ne 10) {

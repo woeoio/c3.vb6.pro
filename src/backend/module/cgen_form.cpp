@@ -667,11 +667,12 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             c_.emitLine("      }");
             c_.emitLine("    }");
         };
-        // b829: .ctl 设计面 TextBox 的事件接线。
+        // b829/b855: .ctl 设计面 TextBox / PictureBox 的事件接线。
         // - Change 是父窗口收到的 WM_COMMAND/EN_CHANGE，走 desc->designNotify 槽；
-        // - 鼠标/键盘事件在 EDIT 自身 WndProc 里转发（子类化后按窗口反查所属 UC 实例）。
-        // 之前这些处理器虽然生成了 C 函数，但从未被挂到设计期 EDIT 上，SnowCalcBox 的
-        // 数字校验、F4/Ctrl+↑↓ 打开计算器、Change/Click 等事件全是死码。
+        // - 鼠标/键盘事件在子窗口自身 WndProc 里转发（子类化后按窗口反查所属 UC 实例）。
+        //   之前这些处理器虽然生成了 C 函数，但从未被挂到设计期子控件上，SnowCalcBox 的
+        //   数字校验和 SuperRagButton 的 picButtonMain 点击等事件全是死码。
+        // PictureBox 只接鼠标/点击类事件；它没有 Key* / Change 语义，不参与 designNotify。
         std::unordered_map<std::string, std::string> designEditSubMap;
         bool ucHasDesignNotify = false;
         {
@@ -684,19 +685,23 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             };
             std::vector<DesignEditEvtInfo> editInfos;
             for (const auto& child : frmDesc.formControl.children) {
-                if (child.controlType != FrmControlType::TextBox) continue;
+                const bool isPicB = child.controlType == FrmControlType::PictureBox;
+                if (child.controlType != FrmControlType::TextBox && !isPicB) continue;
                 DesignEditEvtInfo ei;
                 ei.ctrl = &child;
-                ei.subProc = "vb6_" + ctl + "_ucDesignEditProc_" + cIdent(child.controlName);
+                ei.subProc = "vb6_" + ctl + (isPicB ? "_ucDesignPicProc_" : "_ucDesignEditProc_")
+                             + cIdent(child.controlName);
                 ei.clickFn = eventHandlerFn(child.controlName, "_Click");
                 ei.dblFn = eventHandlerFn(child.controlName, "_DblClick");
-                ei.keyDownFn = eventHandlerFn(child.controlName, "_KeyDown");
-                ei.keyPressFn = eventHandlerFn(child.controlName, "_KeyPress");
-                ei.keyUpFn = eventHandlerFn(child.controlName, "_KeyUp");
+                if (!isPicB) {
+                    ei.keyDownFn = eventHandlerFn(child.controlName, "_KeyDown");
+                    ei.keyPressFn = eventHandlerFn(child.controlName, "_KeyPress");
+                    ei.keyUpFn = eventHandlerFn(child.controlName, "_KeyUp");
+                }
                 ei.mouseDownFn = eventHandlerFn(child.controlName, "_MouseDown");
                 ei.mouseMoveFn = eventHandlerFn(child.controlName, "_MouseMove");
                 ei.mouseUpFn = eventHandlerFn(child.controlName, "_MouseUp");
-                ei.changeFn = eventHandlerFn(child.controlName, "_Change");
+                if (!isPicB) ei.changeFn = eventHandlerFn(child.controlName, "_Change");
                 const bool hasSub = !ei.clickFn.empty() || !ei.dblFn.empty()
                     || !ei.keyDownFn.empty() || !ei.keyPressFn.empty() || !ei.keyUpFn.empty()
                     || !ei.mouseDownFn.empty() || !ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty();
@@ -995,6 +1000,14 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignPicture("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                // b855: 设计期 PictureBox 的 Click/Mouse* 是 .ctl 里的真实事件源
+                // (SuperRagButton.picButtonMain)。子类化后经 vb6_UC_DesignCtrlOwner 反查实例。
+                auto subIt = designEditSubMap.find(child.controlName);
+                if (subIt != designEditSubMap.end()) {
+                    c_.emitLine("    if (vb6_hwnd_" + cIdent(child.controlName)
+                                + ") vb6_InstallControlSubclass((void*)vb6_hwnd_" + cIdent(child.controlName)
+                                + ", (void*)" + subIt->second + ");");
+                }
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::Label) {
                 // Fix <vbeclipse> rev32: 设计子控件里的 **VB.Label** (ucTab.lblCaption)。

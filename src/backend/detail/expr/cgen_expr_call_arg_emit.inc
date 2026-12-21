@@ -2303,3 +2303,47 @@
                 argVal = calleeParams[i].isByVal ? ifVar : ("&" + ifVar);
             }
         }
+
+        // b855: 类/用户控件模块 `Me` 传给 legacy COM 接口形参 (cSubclass.Subclass 等)。
+        // 这些调用最终由壳代码按真 COM 对象布局
+        // (`[obj]==vtbl`, 槽 7/8 = 0x1c/0x20) 回调, 不能交裸 `vb6_cls_*`
+        // 也不能交栈上的 `vb6_iface_*` 值结构体。类结构体里每接口有一枚
+        // `__legacy_com_<I>`, 这里只把 Me 换成它的持久适配视图指针。
+        if (isClassModule_ && i < calleeParams.size()
+            && node.positional[i] && node.positional[i]->kind == ASTNodeKind::MeExpr
+            && cTypeIvfix.empty() && !calleeParams[i].typeRefName.empty()
+            && !ivLookupIface(calleeParams[i].typeRefName)) {
+            const std::string comCT = cParamTypedComIfaceCType(calleeParams[i]);
+            if (!comCT.empty()) {
+                const std::string ifaceRaw = calleeParams[i].typeRefName;
+                std::string ifaceShort = ifaceRaw;
+                const size_t dotPos = ifaceRaw.rfind('.');
+                if (dotPos != std::string::npos) ifaceShort = ifaceRaw.substr(dotPos + 1);
+                bool moduleImpl = false;
+                if (currentModule_) {
+                    for (auto& impl : currentModule_->implements) {
+                        if (!impl) continue;
+                        const std::string& iname = impl->interfaceName;
+                        const size_t d = iname.rfind('.');
+                        const std::string ishort = (d == std::string::npos) ? iname : iname.substr(d + 1);
+                        if (Symbol::toLower(iname) == Symbol::toLower(ifaceRaw)
+                            || Symbol::toLower(ishort) == Symbol::toLower(ifaceShort)) {
+                            moduleImpl = true;
+                            break;
+                        }
+                    }
+                }
+                const bool hasSlots = !legacyIfaceSlots(ifaceRaw).empty()
+                    || !legacyIfaceSlots(ifaceShort).empty();
+                if (moduleImpl && hasSlots) {
+                    const std::string ifaceId = cIdent(ifaceShort);
+                    const std::string helper = "vb6_legacy_com_iface_" + cIdent(moduleName_) + "_" + ifaceId;
+                    const std::string asIface = "(vb6_ComIface_" + ifaceId + "*)";
+                    if (calleeParams[i].isByVal) {
+                        argVal = asIface + helper + "(me)";
+                    } else {
+                        argVal = "&(vb6_ComIface_" + ifaceId + "*){ " + asIface + helper + "(me) }";
+                    }
+                }
+            }
+        }

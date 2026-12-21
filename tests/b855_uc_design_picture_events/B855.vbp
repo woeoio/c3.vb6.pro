@@ -1,0 +1,6 @@
+Type=Exe
+Reference=*\G{5293DA82-FB26-406A-A31B-76AE1AA16A0E}#1.4#0#WinSubHook.tlb#Window/Subclass/Hook/Timer interface 1.4
+Class=CSink855; CSink855.cls
+UserControl=PicCtl855.ctl
+Module=Mod855; Mod855.bas
+Startup="Sub Main"

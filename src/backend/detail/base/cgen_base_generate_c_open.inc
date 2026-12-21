@@ -130,6 +130,23 @@
             // ⇒ 实测 0xC0000374 堆损坏 (CI 的 vbp 片全红)。单开一格 ⇒ 出厂只放自己那枚。
             h_.emitLine("    struct " + sinkName + "* eventsOwned;  /* 账 §56.48: 堆上那枚汇, 归本实例所有 */");
         }
+        // b855: 类/用户控件 `Implements` legacy COM 接口时, 给每个接口留一枚持久
+        // 接口视图 (vtbl + obj=me)。cSubclass/cWindow 这类壳代码按 COM 对象布局
+        // (`*self == vtbl`) 直接调槽, 不能用栈上的 `vb6_iface_*` 值结构体。
+        for (auto& impl : module.implements) {
+            if (!impl) continue;
+            const std::string& ifaceName = impl->interfaceName;
+            if (ivLookupIface(ifaceName)) continue;
+            std::vector<LegacyIfaceSlot> legacySlots = legacyIfaceSlots(ifaceName);
+            std::string ifaceShort = ifaceName;
+            const size_t lastDot = ifaceName.rfind('.');
+            if (lastDot != std::string::npos) ifaceShort = ifaceName.substr(lastDot + 1);
+            if (legacySlots.empty() && ifaceShort != ifaceName)
+                legacySlots = legacyIfaceSlots(ifaceShort);
+            if (legacySlots.empty()) continue;
+            const std::string ifaceId = cIdent(ifaceShort);
+            h_.emitLine("    vb6_iface_" + ifaceId + " __legacy_com_" + ifaceId + ";");
+        }
         h_.emitLine("} " + clsStruct + ";");
         h_.emitBlank();
 

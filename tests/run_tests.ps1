@@ -538,6 +538,22 @@ function Test-ImageListDispatchB854 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-UcDesignPictureEventsB855 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_design_picture_events_b855 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b855_uc_design_picture_events.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9516,6 +9532,18 @@ Test-EmitcShape 'b854_imagelist_dispatch_shape' @("$Tests\b854_imagelist_dispatc
 )
 Test-EmitcAbsent 'b854_imagelist_dispatch_no_old_path' @("$Tests\b854_imagelist_dispatch\B854.vbp") @(
     'vb6_ComGetObjectProp(vb6_hwnd_Frm854, L"ImageList1")'
+)
+# b855: .ctl 设计期 PictureBox 事件接线 (SuperRagButton.picButtonMain 死码) +
+#   类/UC 模块 Me 传给 legacy COM 接口的持久适配器 (cSubclass.Subclass 壳代码布局)。
+Test-EmitcShape 'b855_uc_design_picture_events_shape' @("$Tests\b855_uc_design_picture_events\B855.vbp") @(
+    'vb6_PicCtl855_ucDesignPicProc_picMain'
+    'vb6_InstallControlSubclass((void*)vb6_hwnd_picMain, (void*)vb6_PicCtl855_ucDesignPicProc_picMain);'
+    'vb6_UC_DesignCtrlOwner((void*)hwnd, &vb6_inst, NULL)'
+    'vb6_legacy_com_iface_PicCtl855_iSubclass(me)'
+    'vb6_comvtbladapter_PicCtl855_iSubclass[9]'
+)
+Test-EmitcAbsent 'b855_uc_design_picture_events_no_raw_me' @("$Tests\b855_uc_design_picture_events\B855.vbp") @(
+    'vb6_CSink855_Bind(me->mSink, &me'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19628,6 +19656,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-UdtFixedBounds }
     if (Enter-StaticShard) { Test-KafraRuntime }
     if (Enter-StaticShard) { Test-ImageListDispatchB854 }
+    if (Enter-StaticShard) { Test-UcDesignPictureEventsB855 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

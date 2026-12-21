@@ -1009,10 +1009,28 @@ void CCodeGen::emitInterfaceVtable(Module& module) {
         if (ivLookupIface(ifaceName)) continue;
 
         // 形状来自那张工程级表; 表里没有 = 本接口没有任何可实现成员 (过去也是 `methods.empty()` 跳过)
-        const std::vector<LegacyIfaceSlot> slots = legacyIfaceSlots(ifaceName);
+        const std::string ifaceFull = ifaceName;
+        std::string ifaceShort = ifaceName;
+        const size_t shortDot = ifaceName.rfind('.');
+        if (shortDot != std::string::npos) ifaceShort = ifaceName.substr(shortDot + 1);
+        std::vector<LegacyIfaceSlot> slots = legacyIfaceSlots(ifaceFull);
+        const LegacyIfaceShape* shape = nullptr;
+        if (legacyIfaceShapes_) {
+            auto shapeIt = legacyIfaceShapes_->find(ifaceLower(ifaceFull));
+            if (shapeIt == legacyIfaceShapes_->end() && ifaceShort != ifaceFull)
+                shapeIt = legacyIfaceShapes_->find(ifaceLower(ifaceShort));
+            if (shapeIt != legacyIfaceShapes_->end()) shape = &shapeIt->second;
+        }
+        if (slots.empty() && ifaceShort != ifaceFull) {
+            slots = legacyIfaceSlots(ifaceShort);
+            if (!shape && legacyIfaceShapes_) {
+                auto shapeIt = legacyIfaceShapes_->find(ifaceLower(ifaceShort));
+                if (shapeIt != legacyIfaceShapes_->end()) shape = &shapeIt->second;
+            }
+        }
         if (slots.empty()) continue;
 
-        const std::string ifaceId = cIdent(ifaceName);
+        const std::string ifaceId = cIdent(ifaceShort);
         const std::string vtblName = "vb6_vtbl_" + ifaceId;
         const std::string ifaceTypeName = "vb6_iface_" + ifaceId;
         const std::string vtblInstance = vtblName + "_for_" + cIdent(moduleName_);  // Fix 013: VB_Name
@@ -1104,6 +1122,79 @@ void CCodeGen::emitInterfaceVtable(Module& module) {
         c_.emitLine("return iface;");
         c_.dedent();
         c_.emitLine("}");
+
+        // b855: 外部壳代码 (cSubclass/cWindow 的机器码 WndProc) 要的是真 COM
+        // 对象布局: 对象首字 = vtable 指针, 槽 7/8 (=0x1c/0x20) 直接对齐
+        // iSubclass.After/Before。`vb6_iface_<I>` 只有 2 槽且首字也是 vtbl,
+        // 但壳代码调用时会把 self 当对象指针传进来; 本适配表每条槽先解出
+        // `obj` (= 类实例 me), 再转调真正的实现成员。每个实例的适配视图
+        // 存在类结构体的 `__legacy_com_<I>` 槽里, 生命周期随实例。
+        if (shape) {
+            std::vector<Decl*> slotSigs;
+            for (const Decl* sig : shape->slots) {
+                if (!sig) continue;
+                ASTNodeKind sk = sig->kind;
+                if (sk == ASTNodeKind::SubDecl || sk == ASTNodeKind::FunctionDecl
+                    || sk == ASTNodeKind::PropertyDecl) {
+                    slotSigs.push_back(const_cast<Decl*>(sig));
+                }
+            }
+            if (slotSigs.size() == slots.size()) {
+                c_.emitBlank();
+                c_.emitLine("// === legacy COM adapter for class " + module.moduleName + " : " + ifaceName + " ===");
+                std::vector<std::string> adapterEntries;
+                for (size_t si = 0; si < slots.size(); si++) {
+                    const LegacyIfaceSlot& s = slots[si];
+                    Decl* sig = slotSigs[si];
+                    const std::string thunk = "vb6_legacy_comimpl_" + cIdent(moduleName_) + "_"
+                                              + ifaceId + "_" + s.field;
+                    auto it = implOfSlot.find(s.slotKey);
+                    c_.emitLine("static " + s.retType + " __stdcall " + thunk + "(void* self" + s.params + ") {");
+                    c_.indent();
+                    c_.emitLine("vb6_iface_" + ifaceId + "* __iface = (vb6_iface_" + ifaceId + "*)self;");
+                    c_.emitLine("vb6_cls_" + cIdent(moduleName_) + "* me = __iface ? (vb6_cls_"
+                                + cIdent(moduleName_) + "*)__iface->obj : (vb6_cls_" + cIdent(moduleName_) + "*)0;");
+                    if (s.retType != "void") c_.emitLine(s.retType + " __r = {0};");
+                    c_.emitLine("if (!me) { vb6_RaiseError(91, NULL); "
+                                + std::string(s.retType == "void" ? "return;" : "return __r;") + " }");
+                    if (it == implOfSlot.end()) {
+                        c_.emitLine("vb6_RaiseError(438, NULL);  /* '" + ifaceName + "." + s.field + "' 未实现 */");
+                        if (s.retType != "void") c_.emitLine("return __r;");
+                    } else {
+                        std::string fwd = ivForwardArgs(*sig);  // 带前置 ", "
+                        const std::string call = it->second + "(me" + fwd + ")";
+                        if (s.retType == "void") c_.emitLine(call + ";");
+                        else c_.emitLine("return " + call + ";");
+                    }
+                    c_.dedent();
+                    c_.emitLine("}");
+                    adapterEntries.push_back("(void*)&" + thunk);
+                }
+                const std::string adapterVtbl = "vb6_comvtbladapter_" + cIdent(moduleName_) + "_" + ifaceId;
+                c_.emitLine("static void* " + adapterVtbl + "["
+                            + std::to_string(7 + adapterEntries.size()) + "] = {");
+                c_.indent();
+                c_.emitLine("NULL, NULL, NULL, NULL, NULL, NULL, NULL,");
+                for (size_t i = 0; i < adapterEntries.size(); i++)
+                    c_.emitLine(adapterEntries[i] + (i + 1 < adapterEntries.size() ? "," : ""));
+                c_.dedent();
+                c_.emitLine("};");
+                const std::string helper = "vb6_legacy_com_iface_" + cIdent(moduleName_) + "_" + ifaceId;
+                c_.emitLine("static vb6_iface_" + ifaceId + "* " + helper + "(vb6_cls_"
+                            + cIdent(moduleName_) + "* me) {");
+                c_.indent();
+                c_.emitLine("if (!me) return NULL;");
+                c_.emitLine("if (!me->__legacy_com_" + ifaceId + ".vtbl) {");
+                c_.indent();
+                c_.emitLine("me->__legacy_com_" + ifaceId + ".vtbl = (" + vtblName + "*)" + adapterVtbl + ";");
+                c_.emitLine("me->__legacy_com_" + ifaceId + ".obj = (void*)me;");
+                c_.dedent();
+                c_.emitLine("}");
+                c_.emitLine("return &me->__legacy_com_" + ifaceId + ";");
+                c_.dedent();
+                c_.emitLine("}");
+            }
+        }
     }
 }
 
