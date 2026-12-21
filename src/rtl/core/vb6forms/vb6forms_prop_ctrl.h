@@ -189,6 +189,11 @@ void*  vb6_ImageList_ListImages(void* slot);               // ImageList1.ListIma
 void*  vb6_ImageList_ListImages_Add(void* slot, int32_t index, const wchar_t* key, void* pic);
                                                            // ListImages.Add(..) → ListImage 对象
 void*  vb6_ImageList_PictureAt(void* slot, int32_t index);  // ListImage.Picture (1 基)
+// b854: ImageList 本体也是 IDispatch（RagButtonResource.ImageResource 返回它，
+// myImageList.ListImages("key").Draw 要晚绑定到 ListImages 属性 + ListImage.Draw）。
+// ListImages(key) 单参形态由 vb6_MemberObj_ImageList_Item 直接交回 ListImage 对象。
+void*  vb6_MemberObj_ImageList_Item(void* slot, void* variant);
+void   vb6_ImageList_DrawAt(void* slot, int32_t index, void* hdc, int32_t x, int32_t y, int32_t style);
 
 // P13.11d: StatusBar properties (VB6 StatusBar / msctls_status32, 见 vb6forms_statusbar.c)
 // 复刻口径: **不加载 mscomctl.ocx**, 用 comctl32 的 msctls_status32 自己算面板文本

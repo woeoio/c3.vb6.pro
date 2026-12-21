@@ -522,6 +522,22 @@ function Test-KafraRuntime {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-ImageListDispatchB854 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] imagelist_dispatch_b854 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b854_imagelist_dispatch.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9489,6 +9505,17 @@ Test-EmitcShape 'b853_kafra_runtime_shape' @("$Tests\b853_kafra_runtime\B853.vbp
 Test-EmitcAbsent 'b853_kafra_runtime_no_old_path' @("$Tests\b853_kafra_runtime\B853.vbp") @(
     'vb6_b853_HookIt(&vb6_hwnd_F)'
     'vb6_NumVal(vb6_ComGetIntProp((*target)'
+)
+# b854: KafraDesk ImageList 皮肤链 (708 条 C3_LATEBIND_MISS: ListImages/Draw) ——
+#   隐式 Variant PropertyGet 补 return / .ctl 设计面 ImageList 创建 / 窗体自身 ImageList
+#   接收者发对象槽 / RTL ImageList IDispatch + ListImage.Draw + 原图 Picture/Draw。
+Test-EmitcShape 'b854_imagelist_dispatch_shape' @("$Tests\b854_imagelist_dispatch\B854.vbp") @(
+    'vb6_ImageList_Create((void**)&vb6_com_ImageList1, 8, 20);'
+    'return vb6_ret_ImageResource;'
+    'vb6_ComCallObject(vb6_ImageList_ListImages((void*)vb6_com_ImageList1), L"Item"'
+)
+Test-EmitcAbsent 'b854_imagelist_dispatch_no_old_path' @("$Tests\b854_imagelist_dispatch\B854.vbp") @(
+    'vb6_ComGetObjectProp(vb6_hwnd_Frm854, L"ImageList1")'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19600,6 +19627,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-TlbDllImport }
     if (Enter-StaticShard) { Test-UdtFixedBounds }
     if (Enter-StaticShard) { Test-KafraRuntime }
+    if (Enter-StaticShard) { Test-ImageListDispatchB854 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

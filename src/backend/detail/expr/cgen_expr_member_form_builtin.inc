@@ -94,6 +94,25 @@
                 lastExpr_ = makeCtrlHwndArg(ctrlLowerMe, itCtrlMe->second);
                 return;
             }
+            // ImageList 无窗口, 它的槽本来就是对象指针 `vb6_com_X` (现在实现为
+            // 真 IDispatch)。链中接收者 `frmPopup.ImageList1.ListImages(...)`
+            // 不能落进"未知 Form 成员 → 宿主属性"那条兜底 (那会把 "ImageList1"
+            // 当窗体的宿主属性去问 HWND, 拿回 NULL); 这里按「对象值已就绪」
+            // 立空成员名标记, 让外层直接对 ImageList 对象续链 ListImages。
+            if (itCtrlMe != knownFormControls_.end()
+                && !knownControlArrays_.count(ctrlLowerMe)
+                && inMemberObjectEmit_
+                && itCtrlMe->second == FrmControlType::ImageList) {
+                std::string ilSlotMe = makeCtrlHwndArg(ctrlLowerMe, itCtrlMe->second);
+                comObjExpr_ = ilSlotMe;
+                comMemberName_.clear();
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                pendingChainObj_.clear();
+                lastExpr_ = ilSlotMe;
+                return;
+            }
         }
         // C2065 族①: `Me.<本窗体过程>` —— 窗体的自有 Sub/Function 用 Me 显式限定
         // (`Me.ApplySepiaEffect params, True, pdFxPreview`, PhotoDemon 十余个效果窗体)。

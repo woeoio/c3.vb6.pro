@@ -919,6 +919,52 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 emitKidAttach722(child, kidHwndExpr);   // 账 b722
                 for (const auto& grand : child.children)
                     emitNestedUcKids(grand, kidHwndExpr);
+            } else if (!noKids && child.controlType == FrmControlType::ImageList) {
+                // 账 b854 (KafraDesk RagButtonResource.ImageResource): .ctl 设计面的
+                // 无窗口 ImageList 之前落进「什么也不建」——槽恒 NULL，ImageResource
+                // 返回 Nothing，所有 SuperRagButton 走 ListImages(...).Draw 全部 latebind miss。
+                // 与 .frm 路 (cgen_form_create_controls.inc C29-3) 同口径：按 ImageWidth/
+                // ImageHeight 建原生 ImageList，再把 .ctx 里的设计期 ListImage 字节灌进去。
+                // `vb6_com_X` 是文件级槽（多实例共享同一份设计图资源，够用且避免重复创建）。
+                std::string ilSlot = "vb6_com_" + cIdent(child.controlName);
+                imageListVars_.insert(child.controlName);
+                int ilW = iprop("ImageWidth", 0);
+                int ilH = iprop("ImageHeight", 0);
+                c_.emitLine("    if (!" + ilSlot + ") {");
+                c_.emitLine("        vb6_ImageList_Create((void**)&" + ilSlot + ", "
+                          + std::to_string(ilW) + ", " + std::to_string(ilH) + ");");
+                for (const auto& block : child.propertyBlocks) {
+                    if (block.blockName != "Images" && block.blockName != "ListImages") continue;
+                    int imgIdx = 0;
+                    for (const auto& listImg : block.nestedBlocks) {
+                        auto picIt = listImg.properties.find("Picture");
+                        if (picIt == listImg.properties.end()
+                            || picIt->second.type != FrmValueType::FrxReference) continue;
+                        FrxPictureData pic = FrxReader::readPicture(picIt->second.frxOffset, true);
+                        if (pic.data.empty()) continue;
+                        imgIdx++;
+                        std::string varName = "vb6_frx_imglist_" + cIdent(frmDesc.formName) + "_"
+                                            + cIdent(child.controlName) + "_" + std::to_string(imgIdx);
+                        frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
+                        h_.emitLine(bytesToHexArrayDecl(varName));
+                        std::string keyLit = "NULL";
+                        auto keyIt = listImg.properties.find("Key");
+                        if (keyIt != listImg.properties.end()
+                            && keyIt->second.type == FrmValueType::String) {
+                            std::string raw = keyIt->second.rawText;
+                            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                                std::string key = raw.substr(1, raw.size() - 2);
+                                for (char& ch : key) if (ch == '"') ch = '\'';
+                                keyLit = "L\"" + key + "\"";
+                            }
+                        }
+                        c_.emitLine("        vb6_ImageList_AddDesignTimeImage((void*)" + ilSlot
+                                  + ", " + keyLit + ", " + varName + ", "
+                                  + varName + "_size);");
+                    }
+                    break;
+                }
+                c_.emitLine("    }");
             } else if (!noKids && child.controlType == FrmControlType::TextBox) {
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignEdit("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "

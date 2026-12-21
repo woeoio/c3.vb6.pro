@@ -470,7 +470,10 @@ void CCodeGen::visit(PropertyDecl& node) {
     if (ucCtxScoped()) c_.emitLine("vb6_UC_PopInstance();");
 
     // Property Get: 隐式返回 vb6_ret_<propName>
-    if (node.propKind == ProcKind::PropertyGet && node.returnType) {
+    // 未写 `As <Type>` 的 Property Get 返回默认 Variant（retType 在上方已补成 vb6_VARIANT），
+    // 这里也必须补 return，否则 MSVC 走未定义返回槽 —— 运行期拿到空 Variant，
+    // 典型如 RagButtonResource.ImageResource（`Property Get ImageResource()`）返回 Nothing。
+    if (node.propKind == ProcKind::PropertyGet) {
         c_.emitLine("return " + currentReturnVar_ + ";");
     } else if (procExitLabelUsed_) {
         // Property Let/Set: 无返回值。给 vb6_proc_exit 一个后继语句 (标签后必须有语句)。
