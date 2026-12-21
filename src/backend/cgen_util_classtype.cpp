@@ -68,6 +68,23 @@ std::string CCodeGen::inferCallReceiverClassForParams(const ASTNode& obj) const 
                 if (baseIsThisForm) recvLower = Symbol::toLower(qa.memberName);
             }
         }
+    } else if (obj.kind == ASTNodeKind::MemberAccessExpr) {
+        // 限定单枚控件接收者：`Me.chkAlignPixelGrid.AssignTooltip` / `Form.Ctrl.Method`。
+        // 与 P7.6d 同一判据：只认本模块的 Me/UserControl/窗体名限定。不认这一形时
+        // 形参表落到 class-unaware lookupModule，按同名成员（如 pdUCSupport.AssignTooltip）
+        // 补缺省参数与 `_has_` 尾标志 ⇒ 实参个数与真实 UC 方法原型不一致 (C2197)。
+        const auto& ma = static_cast<const MemberAccessExpr&>(obj);
+        if (ma.object && ma.object->kind != ASTNodeKind::IndexOrCallExpr) {
+            bool baseIsThisModule = (ma.object->kind == ASTNodeKind::MeExpr);
+            if (ma.object->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string baseLower =
+                    Symbol::toLower(static_cast<const IdentifierExpr&>(*ma.object).name);
+                baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                    || baseLower == Symbol::toLower(moduleName_)
+                                    || (!knownFormName_.empty() && baseLower == knownFormName_));
+            }
+            if (baseIsThisModule) recvLower = Symbol::toLower(ma.memberName);
+        }
     }
     if (recvLower.empty()) return "";
     auto it = knownUserControlCtrlVars_.find(recvLower);

@@ -10,7 +10,8 @@
         std::string pubFormIdent = cIdent(formName);
         struct PubPropLet { std::string name; std::string type; bool byVal; bool isSet; };
         struct PubPropGet { std::string name; std::string type; };
-        struct PubSub { std::string name; std::vector<std::pair<std::string,bool>> params; std::string retType; };
+        struct PubParam { std::string type; bool byVal; bool isOptional; };
+        struct PubSub { std::string name; std::vector<PubParam> params; std::string retType; };
         struct PubVar { std::string name; std::string type; };
         std::vector<PubPropLet> pubLets;
         std::vector<PubPropGet> pubGets;
@@ -28,6 +29,12 @@
             return s;
         };
         auto isStringT = [&](const std::string& t) { return lowerStr(t) == "string"; };
+        auto isPubScalarT = [&](const std::string& t) {
+            std::string l = lowerStr(t);
+            return l.empty() || l == "variant" || l == "boolean" || l == "byte"
+                || l == "integer" || l == "long" || l == "single"
+                || l == "double" || l == "currency";
+        };
         auto pubCheck = [](AccessLevel a) { return a == AccessLevel::Public || a == AccessLevel::Default; };
 
         if (!module.declarations.empty()) {
@@ -39,11 +46,11 @@
                     if (!pubCheck(pd->access)) continue;
                     if ((pd->propKind == ProcKind::PropertyLet || pd->propKind == ProcKind::PropertySet) && pd->params.size() == 1) {
                         std::string pt = simpleTypeName(pd->params[0]->asType);
-                        if (isStringT(pt)) continue;
+                        if (isStringT(pt) || !isPubScalarT(pt) || pd->params[0]->isOptional) continue;
                         pubLets.push_back({ pd->name, pt, pd->params[0]->isByVal, pd->propKind == ProcKind::PropertySet });
                     } else if (pd->propKind == ProcKind::PropertyGet && pd->params.empty()) {
                         std::string rt = simpleTypeName(pd->returnType);
-                        if (isStringT(rt)) continue;
+                        if (isStringT(rt) || !isPubScalarT(rt)) continue;
                         pubGets.push_back({ pd->name, rt });
                     }
                 } else if (d->kind == ASTNodeKind::SubDecl) {
@@ -53,21 +60,21 @@
                     bool skip = false;
                     for (const auto& pp : sd->params) {
                         std::string pt = simpleTypeName(pp->asType);
-                        if (isStringT(pt)) { skip = true; break; }
-                        ps.params.push_back({ pt, pp->isByVal });
+                        if (isStringT(pt) || !isPubScalarT(pt)) { skip = true; break; }
+                        ps.params.push_back({ pt, pp->isByVal, pp->isOptional });
                     }
                     if (!skip) pubSubs.push_back(ps);
                 } else if (d->kind == ASTNodeKind::FunctionDecl) {
                     FunctionDecl* fd = static_cast<FunctionDecl*>(d);
                     if (!pubCheck(fd->access)) continue;
                     std::string rt = simpleTypeName(fd->returnType);
-                    if (isStringT(rt)) continue;
+                    if (isStringT(rt) || !isPubScalarT(rt)) continue;
                     PubSub ps; ps.name = fd->name; ps.retType = rt;
                     bool skip = false;
                     for (const auto& pp : fd->params) {
                         std::string pt = simpleTypeName(pp->asType);
-                        if (isStringT(pt)) { skip = true; break; }
-                        ps.params.push_back({ pt, pp->isByVal });
+                        if (isStringT(pt) || !isPubScalarT(pt)) { skip = true; break; }
+                        ps.params.push_back({ pt, pp->isByVal, pp->isOptional });
                     }
                     if (!skip) pubSubs.push_back(ps);
                 } else if (d->kind == ASTNodeKind::VariableDecl) {
@@ -75,7 +82,7 @@
                     if (!pubCheck(vd->access)) continue;
                     if (!vd->dimensions.empty() || vd->isDynamicArray) continue;
                     std::string vt = simpleTypeName(vd->asType);
-                    if (isStringT(vt)) continue;
+                    if (isStringT(vt) || !isPubScalarT(vt)) continue;
                     pubVars.push_back({ vd->name, vt });
                 }
             }
@@ -182,13 +189,26 @@
                 std::vector<std::string> callArgs;
                 for (size_t ai = 0; ai < s.params.size(); ai++) {
                     const auto& pt = s.params[ai];
-                    if (isVariantT(pt.first)) {
-                        callArgs.push_back("(vb6_VARIANT*)argv[" + std::to_string(ai) + "]");
+                    const std::string idx = std::to_string(ai);
+                    const std::string hasArg = "(argc > " + idx + " && argv && argv[" + idx + "])";
+                    if (isVariantT(pt.type)) {
+                        if (pt.byVal) {
+                            callArgs.push_back("(" + hasArg + " ? *(vb6_VARIANT*)argv[" + idx + "] : vb6_VariantEmpty())");
+                        } else {
+                            callArgs.push_back("(" + hasArg + " ? (vb6_VARIANT*)argv[" + idx + "] : &(vb6_VARIANT){0})");
+                        }
                     } else {
-                        std::string vn = "_a" + std::to_string(ai);
-                        std::string ct = cTempType(pt.first);
-                        c_.emitLine(ct + " " + vn + " = (" + ct + ")" + emitNumericFromVariant(pt.first, "(vb6_VARIANT*)argv[" + std::to_string(ai) + "]") + ";");
-                        callArgs.push_back(pt.second ? vn : ("&" + vn));
+                        std::string vn = "_a" + idx;
+                        std::string ct = cTempType(pt.type);
+                        c_.emitLine(ct + " " + vn + " = " + hasArg + " ? (" + ct + ")" + emitNumericFromVariant(pt.type, "(vb6_VARIANT*)argv[" + idx + "]") + " : (" + ct + ")0;");
+                        callArgs.push_back(pt.byVal ? vn : ("&" + vn));
+                    }
+                }
+                // Optional 形参的 `_has_<name>` 尾标志：与声明端和常规调用端同一约定，
+                // 按形参顺序追加在所有实参之后；值取「调用方是否真的递了这一位」。
+                for (size_t ai = 0; ai < s.params.size(); ai++) {
+                    if (s.params[ai].isOptional) {
+                        callArgs.push_back("(argc > " + std::to_string(ai) + " ? 1 : 0)");
                     }
                 }
                 std::string argsJoined;

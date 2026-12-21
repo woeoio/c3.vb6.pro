@@ -11832,6 +11832,11 @@ Test-Vbp "b842_form_ctrl_picture_fold_x86" "$Tests\b842_form_ctrl_picture_fold\B
 $b843Expected = @("B843-VIS=True", "B843-EN=True")
 Test-Vbp "b843_qualified_uc_prop_write" "$Tests\b843_qualified_uc_prop_write\B843.vbp" $b843Expected
 Test-Vbp "b843_qualified_uc_prop_write_x86" "$Tests\b843_qualified_uc_prop_write\B843.vbp" $b843Expected -Arch "x86"
+
+# b844: 窗体 Public 晚绑定分派补齐 Optional `_has_*` 尾标志/缺省实参；限定 `Me.Uc1.Method` 形参表按真实 UC 解析。
+$b844Expected = @("B844-OPT=True:7", "B844-OPT=False:3", "B844-FN=10:8", "B844-UC=True:5", "B844-UC=False:9")
+Test-Vbp "b844_formpub_optional_qualified_uc" "$Tests\b844_formpub_optional_qualified_uc\B844.vbp" $b844Expected
+Test-Vbp "b844_formpub_optional_qualified_uc_x86" "$Tests\b844_formpub_optional_qualified_uc\B844.vbp" $b844Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。
