@@ -56,3 +56,15 @@ cWindow.cls 用 VB6 宽松的 `Class` 作成员/参数/变量名 (`Public Proper
 
 ## 状态
 HEAD `1bec3eb9`, ci.yml + ci_vbman 全绿, 三端同步。KafraDesk x86 剩 38 错: 主簇 A1-3段(A 未完: Lib.Enum.Member 折叠, 见 b850)/ A2类型/A3函数/A4Implements; 簇 C(ReleaseCapture)/D(memcpy)/E(tWNDCLASSEX)。
+
+## ✅ b850 (typelib 3 段限定枚举成员, 簇 A1 续)
+b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON` 走 m22 时, 中间层 `WinSubHook.eWindowClass` 命中 EnumType (非 const), 发成未声明 `vb6_WinSubHook_eWindowClass.PREDEFINED_BUTTON` → C2224 (10 条)。
+修: `visit(MemberAccessExpr&)` 入口加链顶闸: **仅 node.object 是成员访问(3+段)** 且 **链根标识符∈knownTypelibLibNames_** 且 **叶成员裸查为带 const 值 EnumMember/Constant** → 整链内联值。2 段仍走 b848/m22 (已证不伤 VBMAN.Json 等) → 零既有漂移。
+证据: KafraDesk x86 **38→18**; cWindow 的 `eWindowClass.X` 全折 (AS_WINDOWCLASS=0 / PREDEFINED_BUTTON=1 / COMBOBOX=2 / EDIT=3 / LISTBOX=4 …); SnowCalcBox 仍 exit0 运行 OK。
+守门: tests/b850_tlb_enumqual(vendored WinSubHook.tlb 相对引用, 三段限定) + Test-EmitcShape('b = 1;'/'c = 2;') + Test-EmitcAbsent('vb6_WinSubHook_eWindowClass') + check_b850_tlb_enumqual.ps1。GA run `04679d53` 全绿, emit 硬漂移 0, 三端同步。
+
+## KafraDesk 剩余 (18 C 错)
+- **A 未完**: A2 类型 (`As WinSubHook.eMsg`) / A3 函数 (`WinSubHook.CallWindowProc(...)` 6 条 C2063+C2198) / A4 `Implements WinSubHook.iSubclass` (+ 相关 `iSubclass*→VARIANT` C2440 2 条)。
+- **C**: ReleaseCapture 零参裸 Sub 调用→退隐式变量 (2 条 C2063, 与 A3 部分重叠)。
+- **D**: memcpy C2172 6 条 (ucShadow/frmMain/frmPopup 的 UDT/CopyMemory 传结构体当指针)。
+- **E**: 其它 C2440 (含 typelib UDT 编组 `vb6_type_tWNDCLASSEX → const WNDCLASSEXW*`, `me->m_Style = vb6_ChkLong(vb6_VariantToLong(m_def_Style))` 里 long 赋给 Variant 字段 1 条)。
