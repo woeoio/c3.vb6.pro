@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form843.frm
+UserControl=Uc843; Uc843.ctl
+Startup="Form843"
+Command32=""
+Name="B843"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

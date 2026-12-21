@@ -563,9 +563,22 @@
                     std::string ctrlLower = Symbol::toLower(qa.memberName);
                     auto itCtrlQ = knownFormControls_.find(ctrlLower);
                     if (itCtrlQ != knownFormControls_.end()
-                        && !knownControlArrays_.count(ctrlLower)
-                        && !knownUserControlCtrlVars_.count(ctrlLower)) {
-                        std::string writeFnQ = getControlPropWriteFn(itCtrlQ->second, maExpr.memberName);
+                        && !knownControlArrays_.count(ctrlLower)) {
+                        // 工程内 UserControl 的宿主属性 (Visible/Enabled 等) 也要走 setter;
+                        // 仅当 .ctl 自己声明了同名可写成员时让回 UC 实例/COM 通道。
+                        bool isUCQ = knownUserControlCtrlVars_.count(ctrlLower) != 0;
+                        bool ucOwnsQ = false;
+                        if (isUCQ) {
+                            auto itUcQ = knownUserControlCtrlVars_.find(ctrlLower);
+                            if (itUcQ != knownUserControlCtrlVars_.end()) {
+                                std::vector<ParameterInfo> wpQ;
+                                ucOwnsQ = findClassMemberWriteParams(itUcQ->second, maExpr.memberName, false, wpQ)
+                                       || findClassMemberWriteParams(itUcQ->second, maExpr.memberName, true, wpQ);
+                            }
+                        }
+                        std::string writeFnQ = (isUCQ && ucOwnsQ)
+                            ? std::string()
+                            : getControlPropWriteFn(itCtrlQ->second, maExpr.memberName);
                         if (!writeFnQ.empty()) {
                             emitExpr(*node.value);
                             if (isComMarker_) resolveComValue();
