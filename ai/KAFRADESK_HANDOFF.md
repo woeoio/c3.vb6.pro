@@ -148,3 +148,17 @@ b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON
 - CI: GitHub run `50904890559`（head `00820a54`）**23/23 success**。
 - 本地 `run_tests.ps1 -Category compile`: **200 PASS / 3 FAIL / 203**；`static_sentinel_registration`（新调用行缺 4 空格缩进）与 `class_refcount_authority`（legacyIfaceSlots 计数）已修并单独复跑绿（修复后等效 202/203）；剩 `extender_global_census` 为本机 PhotoDemon OOM 已知环境问题（CI 绿）。
 - 未覆盖 / 后续: `ucShadow`/`cWindow` 的 `Set .Owner = Me`（`iWindow` 接口）仍发 `vb6_cWindow_prop_set_Owner(..., &(void*){me})`，iWindow 无 legacy shape 表，是后续潜在运行期缺陷；更深 frm 按钮/右键菜单/ListView/memos.txt 保存/关闭重开/托盘与 DEP thunk 仍未全部验收。
+
+## ✅ b856 (.frm 容器内嵌设计期 ImageList 创建 — frmAbout ImageList1)
+现象: 运行期点 frmPopup「关于」打开 frmAbout 后，`ImageList1.ListImages("closeoff")` 等全部 `C3_LATEBIND_MISS`（一轮 12 条，disp=00000000 kind=null），frmAbout 的关闭/最小化/按钮图片均丢。
+根因: `frmAbout.frm` 的 `Begin MSComctlLib.ImageList ImageList1` 嵌在 `Visible=False` 的 `VB.PictureBox picPopup` 内；`.frm` 顶层创建循环只扫 `formDesc.formControl.children`（直系），容器子控件 `emitChildControls` 对 `controlTypeToWin32Class()==NULL` 的 ImageList 直接 `continue` → `vb6_com_ImageList1` 恒 NULL（声明/访问器存在但创建与设计期加图全缺）。
+修:
+- `src/backend/detail/module/cgen_form_create_controls.inc`: 把顶层 ImageList 创建+frx 设计图片灌入抽成 lambda `emitNativeImageListInit(ilCtrl)`，顶层 ImageList 分支改为调用。
+- `src/backend/detail/module/cgen_form_frame_menu.inc`: `emitChildControls` 在 `findUserControlSpec` 工程内 UC 判定**之后**、`childClass==NULL` 判定之前认领 `FrmControlType::ImageList`，走同一 lambda 并 `childCtrlId++`。注意顺序必须在工程 UC 判定之后：`b406_nested_imagelist_uc_slot` 的工程 `.ctl` 名为 `MyImageList` 也会被归成 ImageList，首版放前面会误伤 b406（发码硬漂移 1），已纠正后硬漂移 0。
+守门: `tests/b856_nested_imagelist/`（`B856.vbp`、`Frm856.frm` 含 `Begin VB.PictureBox picHolder` + 内嵌 `Begin MSComctlLib.ImageList ImageList1` + `Picture = "Frm856.frx":0F63`、`Frm856.frx`、`Mod856.bas`）+ `scripts/check_b856_nested_imagelist.ps1`（BOM+CRLF）+ `tests/run_tests.ps1` 静态门/emit shape/absent 针；fixture emit 输出含 `vb6_ImageList_Create((void**)&vb6_com_ImageList1, 9, 9);` 与 `vb6_ImageList_AddDesignTimeImage((void*)vb6_com_ImageList1, L"k", vb6_frx_imglist_Frm856_ImageList1_1, ...)`。
+运行期证据: 重建 KafraDesk x86 exit=0；启动实例激活 frmPopup 后点 About（id=109, `0x18043C`）→ 顶层出现 `VB6_Form_frmAbout`，`err26.txt` 中 `C3_LATEBIND_MISS=0`（修前每轮 12 条），进程存活；另验证 Add→Cancel：点新建进入红字「正在写备忘文件 #2」，点取消恢复「备忘 #1」，memos.txt 与验收前逐行一致，进程存活、misses=0；验收后进程已停。
+登记 / CI / 状态:
+- 提交: `d4d1d69b` fix(cgen/b856)（源码+夹具+静态门+run_tests）；`943cc4c9` 登记 emit-manifest（仅新增 b856 两行；存量硬漂移 0 / env 0；b406 工程 UC 不再误伤）。github/origin 已同步 HEAD `943cc4c9`。
+- CI: GitHub run `50921975161`（head `943cc4c9`）**23/23 success**。
+- 本地 `tests\run_tests.ps1 -Category compile`: **203 PASS / 1 FAIL / 204**；唯一 FAIL 为本机 `extender_global_census` 的 PhotoDemon.vbp 已知 OOM 环境问题（手动终止涨到 9.6GB 的 C3 后记为 emitted 0 bytes；CI 绿），b856 静态门与所有其他用例全绿。
+- 备注: frmPopup 的布局在 120 DPI 下被 `modAFS` 0.8 缩放、窗口宽度小于子控件绝对 X 时（如 Delete id=112）点击坐标落在窗口外，属于已挂账高 DPI 布局问题，不是按钮事件未接线；必要验收前先 activate 再 topmove 拉到 360x420 可点到。
