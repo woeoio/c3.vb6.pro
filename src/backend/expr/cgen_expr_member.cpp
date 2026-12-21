@@ -34,6 +34,34 @@ namespace vb6c3 {
 // 它们不是独立编译单元，单独 include 会编译不过。片段内容逐行未改（含原缩进层级）→ 零行为改动。
 
 void CCodeGen::visit(MemberAccessExpr& node) {
+    // 账 #b850 (KafraDesk 簇 A1 续): typelib 三段限定枚举/常量 `Lib.EnumType.Member`。
+    //   b848 的 m22 闸只折两段 `Lib.Member`; 三段如 `WinSubHook.eWindowClass.AS_WINDOWCLASS`
+    //   的中间层 `WinSubHook.eWindowClass` 命中 EnumType(非 const) → 发成未声明
+    //   `vb6_WinSubHook_eWindowClass` 再 `.AS_WINDOWCLASS` → C2224。
+    //   这里在链顶一刀截住: **仅当 node.object 本身是成员访问(3+段)** 且 链根标识符∈已知
+    //   typelib 库名集合 且 叶成员按裸符号查是带 const 值的 EnumMember/Constant → 整链内联该值
+    //   (枚举成员由 driver 按裸名登记, 见 b818)。窄门控: 集合空/非链/叶非 const 一律不碰
+    //   → 2 段仍走 b848、既有链式 (obj.Method / VBMAN.HttpClient.Fetch 叶是函数) 逐字不变。
+    if (!knownTypelibLibNames_.empty() && !asCallCallee_
+        && node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        const ASTNode* root850 = &node;
+        while (root850 && root850->kind == ASTNodeKind::MemberAccessExpr) {
+            root850 = static_cast<const MemberAccessExpr&>(*root850).object.get();
+        }
+        if (root850 && root850->kind == ASTNodeKind::IdentifierExpr) {
+            std::string rootLower850 = Symbol::toLower(
+                static_cast<const IdentifierExpr&>(*root850).name);
+            if (knownTypelibLibNames_.count(rootLower850)) {
+                const Symbol* leaf850 = symTab_.lookup(Symbol::toLower(node.memberName));
+                if (leaf850 && leaf850->hasConstValue
+                    && (leaf850->kind == SymbolKind::EnumMember
+                        || leaf850->kind == SymbolKind::Constant)) {
+                    lastExpr_ = std::to_string(leaf850->constIntValue);
+                    return;
+                }
+            }
+        }
+    }
     // C30-2: TabStrip 的集合链读（`<ctrl>.Tabs.Count` / `Tabs(i|Key).m` / `SelectedItem.m`）
     // **在 AST 入口一刀截住**。
     // 为什么不能在消费面拦：读侧现有三处 resolver 各管一条路 —— 赋值语句走

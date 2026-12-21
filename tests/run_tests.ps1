@@ -458,6 +458,22 @@ function Test-ArgTempBstr {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-TlbEnumQual {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] tlb_enumqual_b850 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b850_tlb_enumqual.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9371,6 +9387,16 @@ Test-EmitcShape 'b849_formpub_variant_shape' @("$Tests\b849_formpub_variant\B849
 )
 Test-EmitcAbsent 'b849_formpub_variant_no_intcast' @("$Tests\b849_formpub_variant\B849.vbp") @(
     '(int32_t)(vb6_pv()'
+)
+# 第四百三十刀 (b850): typelib 三段限定枚举成员 `Lib.EnumType.Member` 须折成值 (KafraDesk
+#   cWindow `WinSubHook.eWindowClass.PREDEFINED_BUTTON` → 1)。b848 只覆盖 2 段; 3 段此前发未声明
+#   `vb6_WinSubHook_eWindowClass.PREDEFINED_BUTTON` → C2224。
+Test-EmitcShape 'b850_tlb_enumqual_shape' @("$Tests\b850_tlb_enumqual\B850.vbp") @(
+    'b = 1;'
+    'c = 2;'
+)
+Test-EmitcAbsent 'b850_tlb_enumqual_no_undecl' @("$Tests\b850_tlb_enumqual\B850.vbp") @(
+    'vb6_WinSubHook_eWindowClass'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19478,6 +19504,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-TlbModConst }
     if (Enter-StaticShard) { Test-TlbLibQual }
     if (Enter-StaticShard) { Test-FormPubVariant }
+    if (Enter-StaticShard) { Test-TlbEnumQual }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }
