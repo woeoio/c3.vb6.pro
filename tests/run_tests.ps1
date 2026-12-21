@@ -20283,7 +20283,7 @@ if ($Category -in @("all", "syntax")) {
     # `vb6_hwnd_cmbWidthUnit.ListIndex = 3` (void* 取成员, C2224)。
     Test-CodegenNote "pd_uc_self_qualified_control_write" @(
         "$Tests\pd_uctrlqual\UcQual.ctl") @(
-        "vb6_ComSetProp(vb6_hwnd_cmbWidthUnit, L""ListIndex"", vb6_ComPackInt(newIndex))") @(
+        "vb6_SetListIndex(vb6_hwnd_cmbWidthUnit, newIndex)") @(
         "vb6_hwnd_cmbWidthUnit.ListIndex")
     # C2440 (FormLevels.c / dialog_ToneMapping.c): 工程内 UC 的**控件数组元素**在值上下文
     # 就是该 UC 的默认成员。旧发码 `vb6_CtrlArr_GetAt(&vb6_arr_slt, 0) = 2.2`（double → void*）

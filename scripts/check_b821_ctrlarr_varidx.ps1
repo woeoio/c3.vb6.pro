@@ -7,7 +7,7 @@
 #
 # 判据 (回退防护, 源码级 —— 删掉某站装箱调用即红):
 #   R1  helper 声明 1 (cgen_helpers.inc) + 定义 1 (cgen_util_ctrl.cpp)。
-#   R2  调用形态下标: cgen_expr_call.cpp 的 atCA 用 ctrlIndexIntArg。
+#   R2  调用形态下标: cgen_expr_call.cpp 的裸名 / 限定名 atCA 两处都用 ctrlIndexIntArg。
 #   R3  成员访问接收者下标: cgen_expr_member_precheck.inc 的 idxArg 用 ctrlIndexIntArg。
 #   R4  属性写 (setlet) 下标: cgen_setlet.cpp 的 idxArg 用 ctrlIndexIntArg。
 #   R5  默认/具名属性写 下标: cgen_assign_stmt_special.inc 至少 2 处 ctrlIndexIntArg。
@@ -55,7 +55,7 @@ function ExpectAtLeast($what, $got, $min) {
 Expect "R1 ctrlIndexIntArg 声明数" (Count-Pat (Read-Text $decl) 'ctrlIndexIntArg\(Expr&') 1
 Expect "R1 ctrlIndexIntArg 定义数" (Count-Pat (Read-Text $defn) 'CCodeGen::ctrlIndexIntArg\(') 1
 # R2..R4
-Expect "R2 cgen_expr_call atCA 装箱" (Count-Pat (Read-Text $callcpp) 'idxCA = ctrlIndexIntArg\(') 1
+Expect "R2 cgen_expr_call atCA 装箱" (Count-Pat (Read-Text $callcpp) 'idxCA = ctrlIndexIntArg\(') 2
 Expect "R3 member_precheck idxArg 装箱" (Count-Pat (Read-Text $memprc) 'idxArg = ctrlIndexIntArg\(') 1
 Expect "R4 setlet idxArg 装箱" (Count-Pat (Read-Text $setlet) 'idxArg = ctrlIndexIntArg\(') 1
 # R5
