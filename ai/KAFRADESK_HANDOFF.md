@@ -109,3 +109,24 @@ b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON
 ## 下一步建议
 - 继续运行期验收: 更深交互路径 (托盘/弹窗按钮/列表项/皮肤资源加载/cSubclass After-Before 回调/窗体关闭) 实际驱动并检查; 诊断 `C3_LATEBIND_MISS` (~708) 是否有实质失效。
 - 旧台账挂账: vendoring KafraDesk 进 tests/ + `$script:GuiCases` (x86/close/标题) + **DEP/thunk WNDPROC** (cSubclass 汇编 thunk 在 CI DEP=OptOut 可能 0xC000041D, 需初始化起点 `SetProcessDEPPolicy(0)`, 同 blade-422/McListBox) 尚未验证/实施。
+
+## ✅ b854 (运行期 C3_LATEBIND_MISS 708→0 + ImageList 设计图/皮肤链)
+现象: b853 出 exe 后 `err13.txt` 有 708 条 `C3_LATEBIND_MISS`（354 `ListImages` + 354 `Draw`），frmPopup 按钮图标与 RagButtonResource 皮肤不显示。
+根因（四条链路叠加）:
+1. `RagButtonResource.ctl` 的 `Property Get ImageResource()` 没写 `As` 返回类型；`cgen_decl_prop.cpp:473` 原条件 `PropertyGet && node.returnType` 使它只赋 `vb6_ret_ImageResource = ...` 却没有 `return`，MSVC 返回未定义槽 → 调用方拿到空 Variant，`myImageList = Nothing`。
+2. `.ctl` 设计面无窗口 `MSComctlLib.ImageList ImageList1` 从未在 `ucHostInit` 创建，`vb6_com_ImageList1` 恒 NULL，`.ctx` 设计图从未灌入。
+3. `Vb6ImageList` 本体是裸 `HIMAGELIST` 开头结构体，不是 `IDispatch`；`ListImages` / `ListImage.Draw` 没有晚绑定入口，且 `ListImage` 成员表缺 `Draw`。
+4. `frmPopup.ImageList1.ListImages("k")` 的窗体自身控件被当未知宿主属性发成 `vb6_ComGetObjectProp(vb6_hwnd_frmPopup, L"ImageList1")`（self-form 控件分支因 `inMemberObjectEmit_` 抑制）。
+额外发现: `mid/midup` 设计图 2×20 小于 `ImageWidth=8, ImageHeight=20`，comctl32 `ImageList_Add` 失败导致旧行为只入 4 张图（`count=4`，`midup` 查不到）；且设计期 `.frx` 图 `entry.pic=NULL`，`ListImage.Picture` 挂不到按钮。
+修:
+- `src/backend/decl/cgen_decl_prop.cpp`: PropertyGet 统一补 `return currentReturnVar_;`（不再要求显式 returnType；无 `As` 时上方已补成默认 `vb6_VARIANT`）。
+- `src/backend/detail/expr/cgen_expr_member_form_builtin.inc`: self-form 分支在 `inMemberObjectEmit_` 且控件类型为 `FrmControlType::ImageList` 时，以「对象值已就绪」空成员名标记直接交回 `makeCtrlHwndArg`（`vb6_com_X`）让外层续链 `ListImages`。
+- `src/backend/module/cgen_form.cpp`: `.ctl` 的 `ucHostInit` 增加 `ImageList` 原生创建（`if (!vb6_com_X)` 保护，共享设计图资源），按 `ImageWidth/ImageHeight` 调 `vb6_ImageList_Create`，遍历 `Images/ListImages` 从 `.frx` 读 `Picture` 并调 `vb6_ImageList_AddDesignTimeImage`，同时登记 `imageListVars_`。
+- `src/rtl/core/vb6forms/vb6forms_imagelist.c`: `Vb6ImageList` 首槽加 `IDispatch lpVtbl` + ref，实现 `il_*` COM 入口，暴露 `ListImages`（0 参集合 / 1 参 `vb6_MemberObj_ImageList_Item`）/`ImageWidth`/`ImageHeight`；`Destroy` 改 Release；`Vb6ImageEntry` 增 `orig/bw/bh`，小图入表失败时用 `il->w×il->h` 兼容位图占位保持下标对齐，`ListImage.Draw` 优先 `orig` 原尺寸 `BitBlt`，`ListImage.Picture` 对设计图现造 `IPicture`。
+- `src/rtl/core/vb6forms/vb6forms_memberobj.c`: `kListImageNames` 加 `Draw`，`memInvokeListImage` 接 `DISPPARAMS*` 并分派 `vb6_ImageList_DrawAt`，新增导出 `vb6_MemberObj_ImageList_Item`；`vb6forms_prop_ctrl.h` 补声明。
+运行证据: 去探针后的最终 `.build\C3.exe` 重编 KafraDesk x86 exit=0（仅剩 VB3001 WinSubHook 警告），无探针 exe 试跑 `err19.txt` 266 行：`C3_LATEBIND_MISS=0`（旧 err13=708）、`C3_438=0`、`Unhandled=0`；带探针版当时读数 6 张设计图 idx=1..6 全入、354 次 `ListImages`/`Draw` 全命中，resize 后 frmPopup 截图可见底部 `?`/记事/删除图标及皮肤底图。
+守门: 新夹具 `tests/b854_imagelist_dispatch/`（B854.vbp + Mod854.bas + RagRes854.ctl + Frm854.frm）+ `scripts/check_b854_imagelist_dispatch.ps1`（PASS）+ `tests/run_tests.ps1` 静态门/emit 正反针；`emit-manifest.expected.txt` 已登记新夹具 2 行（硬漂移 0，ucTreeView env 档刷新）。本地 compile 回归结果与提交/CI 见下一条状态。
+## 状态 (b854)
+- 提交: `1f6c6a89` fix(cgen/b854) (源码+夹具+静态门+run_tests 登记); `653cc4fa` 登记 emit-manifest (+2 新行，硬漂移 0，ucTreeView env 档刷新)。
+- 本地 `run_tests.ps1 -Category compile`: **197 PASS / 5 FAIL / 202**。4 项为本轮新文件守门问题且已修并单独复跑绿：`check_b854_imagelist_dispatch.ps1` 缺 UTF-8 BOM (PS5.1 解析失败，ps51_joinpath/test_helper_integrity/static_sentinel 三连带红 → 补 BOM 后 4 门全 PASS)、`emit-manifest.expected.txt` 混一行 LF (转纯 CRLF 后 K1..K3 PASS)。剩余 1 项为既有本机环境问题 `extender_global_census` (tests/photodemon/PhotoDemon.vbp `bad allocation`，CI 绿)。
+- 踩坑: ① `tests/emit_manifest` 新增脚本必须带 UTF-8 BOM (CI 用 Windows PowerShell 5.1 解析)；② `emit-manifest.expected.txt` 必须纯 CRLF；③ `tests/run_tests.ps1` 仍保持字节级插入不改整文件行尾。
