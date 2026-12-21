@@ -1,4 +1,4 @@
-﻿// vb6forms_picture_prop.c - vb6forms 模块拆分: Picture 属性读写 + Image Stretch + WM_PAINT 子类化
+// vb6forms_picture_prop.c - vb6forms 模块拆分: Picture 属性读写 + Image Stretch + WM_PAINT 子类化
 // 由 vb6forms_picture.c 拆出 (2026-09-17, 纯搬移, 零行为改动)
 // 本文件内的 static vb6_ImageSubclassProc 只被 vb6_InstallImageSubclass 使用, 同文件内可见.
 
@@ -1011,7 +1011,7 @@ void vb6_UserControl_PaintPicture(void* picture, float destX, float destY,
     OLE_XSIZE_HIMETRIC hmW = 0;
     OLE_YSIZE_HIMETRIC hmH = 0;
     int dpiX, dpiY, x, y, w, h;
-    double k, sxHm, syHm, swHm, shHm;
+    double sxHm, syHm, swHm, shHm;
 
     if (!picture) return;
     unk = (IUnknown*)picture;
@@ -1037,15 +1037,14 @@ void vb6_UserControl_PaintPicture(void* picture, float destX, float destY,
         pPic->lpVtbl->Release(pPic);
         return;
     }
-    /* 源坐标同为缇 (ScaleMode=1): 1 英寸 = 1440 缇 = 2540 HIMETRIC。 */
-    k = 2540.0 / 1440.0;
-    swHm = srcW * k;
-    shHm = srcH * k;
+    /* 源坐标同为缇 (ScaleMode=1), 单位折算统一转调 vb6forms.c 的缇↔HIMETRIC 权威。 */
+    swHm = (double)vb6_TwipsToHimetric((long)srcW);
+    shHm = (double)vb6_TwipsToHimetric((long)srcH);
     if (swHm <= 0) swHm = hmW;
     if (shHm <= 0) shHm = hmH;
     if (srcX != 0.0f || srcY != 0.0f || srcW != 0.0f || srcH != 0.0f) {
-        sxHm = srcX * k;
-        syHm = hmH - srcY * k;   /* HIMETRIC y 向上: 顶边 y = hmH - top */
+        sxHm = (double)vb6_TwipsToHimetric((long)srcX);
+        syHm = hmH - (double)vb6_TwipsToHimetric((long)srcY);   /* HIMETRIC y 向上: 顶边 y = hmH - top */
     } else {
         sxHm = 0;
         syHm = hmH;
