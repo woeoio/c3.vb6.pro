@@ -33,7 +33,7 @@
             std::string l = lowerStr(t);
             return l.empty() || l == "variant" || l == "boolean" || l == "byte"
                 || l == "integer" || l == "long" || l == "single"
-                || l == "double" || l == "currency";
+                || l == "double" || l == "currency" || l == "longptr" || l == "longlong";
         };
         auto pubCheck = [](AccessLevel a) { return a == AccessLevel::Public || a == AccessLevel::Default; };
 
@@ -98,18 +98,24 @@
                 if (l == "integer" || l == "boolean") return "int16_t";
                 if (l == "single") return "float";
                 if (l == "double" || l == "currency") return "double";
+                if (l == "longlong") return "int64_t";
+                if (l == "longptr") return "intptr_t";
                 return "int32_t";
             };
             auto emitNumericFromVariant = [&](const std::string& t, const std::string& variantExpr) -> std::string {
                 std::string l = lowerStr(t);
                 if (l == "single" || l == "double" || l == "currency")
                     return "vb6_VariantToDouble(*(" + variantExpr + "))";
+                if (l == "longptr" || l == "longlong")
+                    return "vb6_VariantToLongPtr(*(" + variantExpr + "))";
                 return "vb6_VariantToLong(*(" + variantExpr + "))";
             };
             auto emitVariantFromVar = [&](const std::string& t, const std::string& expr) -> std::string {
                 std::string l = lowerStr(t);
                 if (l == "single" || l == "double" || l == "currency")
                     return "vb6_VariantFromValue((double)(" + expr + "))";
+                if (l == "longptr" || l == "longlong")
+                    return "vb6_VariantFromValue((intptr_t)(" + expr + "))";
                 return "vb6_VariantFromValue((int32_t)(" + expr + "))";
             };
 
