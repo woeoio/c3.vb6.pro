@@ -54,10 +54,12 @@
                     c_.emitLine("if (!_hw) return NULL;");
                     c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cId + ", idx, _hw);");
                     c_.emitLine("vb6_UC_Enter(_hw);");
-                    c_.emitLine("extern void vb6_" + clsId + "_UC_ReadProps(void* me, void** PropBag);");
-                    c_.emitLine("{ void* _bag = " + bagName + ";");
-                    c_.emitLine("  if (_bag) vb6_" + clsId + "_UC_ReadProps((vb6_cls_" + clsId
-                              + "*)vb6_UC_InstanceOf(_hw), &_bag); }");
+                    if (skipInit) {
+                        c_.emitLine("extern void vb6_" + clsId + "_UC_ReadProps(void* me, void** PropBag);");
+                        c_.emitLine("{ void* _bag = " + bagName + ";");
+                        c_.emitLine("  if (_bag) vb6_" + clsId + "_UC_ReadProps((vb6_cls_" + clsId
+                                  + "*)vb6_UC_InstanceOf(_hw), &_bag); }");
+                    }
                     if (skipInit) c_.emitLine("vb6_UC_ActivateHost(_hw);");
                     if (knownSubclassCtrls_.count(ctlLower)) {
                         c_.emitLine("SetPropW((HWND)_hw, L\"VB6_CtrlArrIndex\", (HANDLE)(INT_PTR)(idx + 1));");
