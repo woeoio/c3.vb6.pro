@@ -1,4 +1,4 @@
-﻿// cgen_setlet_set_prop.inc - visit(SetStmt&) 函数体片段：目标侧分派（Nothing / 属性 / COM / 接口引用）
+// cgen_setlet_set_prop.inc - visit(SetStmt&) 函数体片段：目标侧分派（Nothing / 属性 / COM / 接口引用）
 // 由 src/backend/stmt/cgen_setlet.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 12~321 行，逐行未改。
 
@@ -837,7 +837,9 @@
                 return;
             }
         }
-    emitSetObjectRhs(node.value);
+    // 动态控件变量 Set i.Picture = Me.imgButton(3): 目标属性名是 Picture 时，
+    // Image/PictureBox 控件数组元素作右值要按默认属性 .Picture 取值，不能把 HWND 当 StdPicture 传给 ComSetRef。
+    emitSetObjectRhs(node.value, Symbol::toLower(memberName).find("picture") != std::string::npos);
     // COM属性值: 如果右侧是COM属性, 解析为值
     // 账 (Outlook2013 frmMain:830): Set 的右值是**对象** —— 默认档 String 会发
     // vb6_ComGetStringProp (Icons 集合被当 BSTR 取) 再塞进 vb6_ComSetRef ⇒

@@ -11822,6 +11822,11 @@ Test-Vbp "b840_uc_design_child_click_x86" "$Tests\b840_uc_design_child_click\B84
 $b841Expected = @("B841-ARRC=2:0:1", "B841-I0=16711680", "B841-ARRC=2:0:1", "B841-I1=255")
 Test-Vbp "b841_uc_design_image_array" "$Tests\b841_uc_design_image_array\B841.vbp" $b841Expected
 Test-Vbp "b841_uc_design_image_array_x86" "$Tests\b841_uc_design_image_array\B841.vbp" $b841Expected -Arch "x86"
+
+# b842: For Each Controls 动态控件变量 Set i.Picture = Me.imgArray(i) 折 Image 默认 .Picture。
+$b842Expected = @("B842-PX=16711680", "B842-SET=OK", "B842-HAS=True", "B842-PX=16711680")
+Test-Vbp "b842_form_ctrl_picture_fold" "$Tests\b842_form_ctrl_picture_fold\B842.vbp" $b842Expected
+Test-Vbp "b842_form_ctrl_picture_fold_x86" "$Tests\b842_form_ctrl_picture_fold\B842.vbp" $b842Expected -Arch "x86"
     # <vbeclipse> 账 #221 = C29-PL-a: Picture.Line 落原生 GDI。这条判据只能**画完再问像素** ——
     # 改前 8 处 Line 全发成 ComGetObjectProp(hwnd,"Line") 再取 Item, 两跳在 RTL 都登记成
     # "认识但什么都不做" ⇒ 编得过、跑得起、一笔不画、一条诊断也不打 (CLINE 那族静默空转的第三例)。

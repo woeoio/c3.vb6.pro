@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form842.frm
+UserControl=Uc842; Uc842.ctl
+Startup="Form842"
+Command32=""
+Name="B842"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"
