@@ -994,6 +994,11 @@ $guiTsNeedles = @(
     "CTRLSSTAB-DONE", "CTRLSSTAB-VISDONE", "CTRLSSTAB-CLICKDONE"
 )
 $script:GuiCases = @(
+    # 蓝雪工作室下拉式计数器控件 (BSNOWCALC) 整机: 簇 A/C/B (b821-b845) 的驱动工程。
+    #   真机验收: x86 编译成 exe + 主窗 frmMain (Fixed Single, 带标题栏) 起来即过。
+    #   判据只用窗口标题这一路可观测输出, 不做像素断言 (用户口径「能编译运行即可」)。
+    @{ Name = "SnowCalcBox";      Vbp = "$Tests\SnowCalcBox\SnowCalcBox.vbp"; ExeName = "SnowCalcBox";
+       Arch = "x86"; Mode = "close"; WindowTitle = "蓝雪工作室下拉式计数器控件测试 1.1.0"; HoldWindowMs = 1000 },
     @{ Name = "VbQRCodegen";      Vbp = "$Tests\VbQRCodegen-master\test\Project1.vbp"; Mode = "close";
        WindowTitle = "Form1"; HoldWindowMs = 1000 },
     # BalloonTooltips 家族 (2026-11-06): 工具提示的**颜色/字体**判据落在 PixelAssert。
