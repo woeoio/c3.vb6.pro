@@ -131,3 +131,20 @@ b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON
 - 本地 `run_tests.ps1 -Category compile`: **197 PASS / 5 FAIL / 202**。4 项为本轮新文件守门问题且已修并单独复跑绿：`check_b854_imagelist_dispatch.ps1` 缺 UTF-8 BOM (PS5.1 解析失败，ps51_joinpath/test_helper_integrity/static_sentinel 三连带红 → 补 BOM 后 4 门全 PASS)、`emit-manifest.expected.txt` 混一行 LF (转纯 CRLF 后 K1..K3 PASS)。剩余 1 项为既有本机环境问题 `extender_global_census` (tests/photodemon/PhotoDemon.vbp `bad allocation`，CI 绿)。
 - 踩坑: ① `tests/emit_manifest` 新增脚本必须带 UTF-8 BOM (CI 用 Windows PowerShell 5.1 解析)；② `emit-manifest.expected.txt` 必须纯 CRLF；③ `tests/run_tests.ps1` 仍保持字节级插入不改整文件行尾。
 - CI: GitHub run `50881274918`（head `70881071`，workflow_dispatch）**23/23 success**（Build / Baseline / Emit manifest / compile #1-#2 / vbp #1-#12 / bas #1-#2 / gui / smoke / syntax / asm）。push 因末尾 docs 提交只动 ai/ 被 paths 白名单跳过，故手动 dispatch 补跑；github/origin 已同步 HEAD `70881071`。
+
+## ✅ b855 (UC 设计期 PictureBox 事件接线 + 类 Me legacy COM 适配器)
+现象: b854 清掉皮肤/ImageList 缺失后，运行期本地真实鼠标点击 frmPopup 的 Prev/Next（SuperRagButton）无任何切换反应（标签 `备忘 #2` 不变）。
+根因（两处叠加）:
+1. `RagButton2.ctl` 设计期 `picButtonMain`（VB.PictureBox）在 `.ctl` 的 `ucHostInit` 只创建 `vb6_UC_CreateDesignPicture`，未挂 WndProc 子类 → `picButtonMain_Click/MouseDown/MouseMove/MouseUp/DblClick` 全是死码，点击永远进不了 `UserControl_Click`。
+2. 接通事件后暴露第二处缺陷: `UserControl_Initialize` 调 `mySubClass.Subclass picButtonMain.hWnd, Me` / `cClass.Subclass ..., Me`，生成代码原先传裸 `me`；`iSubclass` legacy COM 壳按真 COM 对象布局（`*self == vtbl`，槽 7/8 为 0x1c/0x20）调用，槽 8 读到 0 → 点击后/`WM_MOUSELEAVE` 崩在 eip=0。
+修:
+- `src/backend/module/cgen_form.cpp`: 把设计子控件事件循环扩展到 PictureBox，生成 `vb6_<Ctl>_ucDesignPicProc_<child>`，PictureBox 分支用 `vb6_InstallControlSubclass` 挂接，经 `vb6_UC_DesignCtrlOwner` 反查 UC 实例；PictureBox 不接 `Key*`/`Change`，不参与 `designNotify`。
+- `src/backend/module/cgen_com.cpp` / `cgen_base_generate_c_open.inc`: 类/UC 模块的 legacy COM 接口在类结构体追加每实例持久 `vb6_iface_<I> __legacy_com_<I>` 槽；`emitInterfaceVtable` 生成 7 空槽 + 0x1c/0x20 adapter thunks 的 `vb6_comvtbladapter_<Cls>_<I>`（thunk 从 `iface->obj` 取回 `me` 再调实现成员）及 `vb6_legacy_com_iface_<Cls>_<I>(me)` helper；限定接口名（如 `WinSubHook.iSubclass`）在 shape/slots 表按末段短名回退，`ucShadow` 也获得 adapter。
+- `src/backend/detail/expr/cgen_expr_call_arg_emit.inc`: 类/UC 模块把 `Me` 传给 legacy COM 接口形参时改交持久适配视图指针（ByRef 用 compound literal `&(vb6_ComIface_<I>*){ ... }`）。共享 arg 装箱路径未改。
+守门: `tests/b855_uc_design_picture_events/`（B855.vbp + PicCtl855.ctl 设计期 VB.PictureBox `picMain` + CSink855.cls + Mod855.bas + vendored WinSubHook.tlb）+ `scripts/check_b855_uc_design_picture_events.ps1`（BOM+CRLF）+ `tests/run_tests.ps1` 静态门/emit 正反针；`scripts/check_class_refcount_authority.ps1` legacyIfaceSlots 13→18 处 / 7→9 文件。夹具 cl 编译 exit 0；`--emit-c` 含 `vb6_PicCtl855_ucDesignPicProc_picMain`、安装子类、`vb6_legacy_com_iface_PicCtl855_iSubclass(me)`。
+运行期证据: 重编 KafraDesk x86 exit=0，无探针 exe 试跑 PID 4088，frmPopup 激活/置顶后真实鼠标点 Prev Static `0x90420` 标签 `备忘 #2`→`备忘 #1`，点 Next Static `0x90430` 切回 `备忘 #2`，进程保持响应，无崩溃栈；`err22.txt` 约 278 行，仅新增 `C3_ERR_LEDGER`，`C3_LATEBIND_MISS=0`、`C3_438=0`、`Unhandled=0`，`memos.txt` 仍 2 条未被点击改动；验收后已停止 PID 4088。
+登记 / CI / 状态:
+- 提交: `de5894fe` fix(cgen/b855)（源码+夹具+静态门+census 计数）；`00820a54` 登记 emit-manifest（新增 B855.vbp/Mod855.bas 2 行，b189_gate/K481_sat/b451_tv_sink/b461_tv_cur_sink/b853 因类 legacy COM adapter 形状更新，纯 CRLF+BOM）。github/origin 已同步 HEAD `00820a54`。
+- CI: GitHub run `50904890559`（head `00820a54`）**23/23 success**。
+- 本地 `run_tests.ps1 -Category compile`: **200 PASS / 3 FAIL / 203**；`static_sentinel_registration`（新调用行缺 4 空格缩进）与 `class_refcount_authority`（legacyIfaceSlots 计数）已修并单独复跑绿（修复后等效 202/203）；剩 `extender_global_census` 为本机 PhotoDemon OOM 已知环境问题（CI 绿）。
+- 未覆盖 / 后续: `ucShadow`/`cWindow` 的 `Set .Owner = Me`（`iWindow` 接口）仍发 `vb6_cWindow_prop_set_Owner(..., &(void*){me})`，iWindow 无 legacy shape 表，是后续潜在运行期缺陷；更深 frm 按钮/右键菜单/ListView/memos.txt 保存/关闭重开/托盘与 DEP thunk 仍未全部验收。
