@@ -40,3 +40,19 @@ cWindow.cls 用 VB6 宽松的 `Class` 作成员/参数/变量名 (`Public Proper
 - **D memcpy C2172** (~6): UDT/CopyMemory 传结构体当指针 (ucShadow/frmMain/frmPopup)。
 - **E C2440 misc** (~7): 含 typelib UDT 编组 `vb6_type_tWNDCLASSEX → const WNDCLASSEXW*`(cWindow)。
 - 收尾: vendoring KafraDesk 进 tests/ + `$script:GuiCases`(x86/close/标题) + **DEP/thunk WNDPROC**(cSubclass 汇编 thunk → CI DEP=OptOut 崩 0xC000041D, 需初始化起点 SetProcessDEPPolicy(0), 同 blade-422/McListBox)。
+
+## ✅ b848 (typelib 库限定常量, 簇 A1 — 2 段)
+`WinSubHook.MSG_BEFORE/ALL_MESSAGES/GWL_WNDPROC` 走 `cgen_expr_member_m22_module.inc` 的模块限定兜底; 其 qSym 扫描只认 `isExternal && sourceModule==mod` (typelib 枚举成员登记时未设) → 命中不到 → 发未声明 `vb6_WinSubHook_MSG_BEFORE` C2065。
+修: `Driver::collectTypelibLibNames()`(库名/VB工程名/各模块名/tlb stem, 小写) → `cgen.setTypelibLibNames` (同 setFormModuleNames 的 3 处注入) → m22 兜底前加窄闸: modLower∈集合 且 裸成员有 hasConstValue 的 EnumMember/Constant → 内联值。仅集合非空+命中才激活 → 既有零漂移。
+证据: KafraDesk 47→**38**。守门: tests/b848_tlb_libqual(vendored WinSubHook.tlb 相对引用) + Test-EmitcShape('v = 1;')+Test-EmitcAbsent(vb6_WinSubHook_MSG_BEFORE/AFTER) + check_b848_tlb_libqual.ps1。GA 绿, emit 硬漂移 0。
+
+## ✅ b849 (vbman demo2 回归 — 非 b846-b848, 是 b828-b845 form public dispatch)
+现象: `ci_vbman` run 50762445752 红 — `demos/Json/vbman-json-demo2` Form1.c(166) C2440 `vb6_VARIANT→int32_t`。
+二分: 779ade01(b828-b845 前) demo2 **通过**; b846/b847/b848 树均**失败** → 回归来自 **b828-b845 的 cgen_form_public_dispatch.inc**, 非我四刀。
+根因: `Public Function builder() As Variant` → formpub dispatcher 用 `emitVariantFromVar(retType, "vb6_Form1_builder()")`, 而该 lambda 无 variant 分支 → 落默认 `vb6_VariantFromValue((int32_t)(expr))` 强转一个已返回 vb6_VARIANT 的函数 → C2440。
+修: `emitVariantFromVar` 加 `if (l=="variant") return expr;` (expr 已是 VARIANT, 直传)。numeric/object/string 分支不变 → 零漂移 (此前公共 Variant 形函数本就直接编不过)。
+证据: vbman-json-demo2 x86 exit0 出 exe; ci_vbman run 50767302752 **success**; SnowCalcBox 仍 exit0 运行 OK; KafraDesk 仍 38。守门: tests/b849_formpub_variant + Test-EmitcShape('*(vb6_VARIANT*)outV = vb6_pv();')+Test-EmitcAbsent('(int32_t)(vb6_pv()') + check_b849_formpub_variant.ps1。
+踩坑记录: b849 首登 expected.txt 时把 ascii256 手抄漏一位(`0553f4f0347`应为`0553f34f0347`) → 权威 compare 报"1 hermetic 语义变"红; 用 `scripts/compare_emit_manifest.ps1 -Manifest <CI tip> -Expect ...` 定位并修 (`1bec3eb9` 绿)。教训: bless 行须逐字符对齐 CI 实发清单, 别手敲哈希。
+
+## 状态
+HEAD `1bec3eb9`, ci.yml + ci_vbman 全绿, 三端同步。KafraDesk x86 剩 38 错: 主簇 A1-3段(A 未完: Lib.Enum.Member 折叠, 见 b850)/ A2类型/A3函数/A4Implements; 簇 C(ReleaseCapture)/D(memcpy)/E(tWNDCLASSEX)。
