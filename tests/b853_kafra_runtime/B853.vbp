@@ -1,0 +1,8 @@
+Type=Exe
+Reference=*\G{5293DA82-FB26-406A-A31B-76AE1AA16A0E}#1.4#0#WinSubHook.tlb#Window/Subclass/Hook/Timer interface 1.4
+Form=F.frm
+Class=CHookShim; CHookShim.cls
+Module=b853; b853.bas
+Startup="F"
+HelpFileID=0
+Name="B853"

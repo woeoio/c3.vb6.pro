@@ -274,6 +274,7 @@ void    vb6_ListView_Init(void* hwnd, int32_t view, int32_t gridLines, int32_t f
                           int32_t multiSelect, int32_t checkBoxes, int32_t hideHeaders,
                           int32_t allowColReorder, int32_t labelEdit);
 int32_t vb6_ListView_GetView(void* hwnd);
+int32_t vb6_ListView_GetArrange(void* hwnd);
 int32_t vb6_ListView_GetGridLines(void* hwnd);
 int32_t vb6_ListView_GetFullRowSelect(void* hwnd);
 int32_t vb6_ListView_GetMultiSelect(void* hwnd);
@@ -285,6 +286,7 @@ int32_t vb6_ListView_GetSorted(void* hwnd);
 int32_t vb6_ListView_GetSortKey(void* hwnd);
 int32_t vb6_ListView_GetSortOrder(void* hwnd);
 void    vb6_ListView_SetView(void* hwnd, int32_t val);
+void    vb6_ListView_SetArrange(void* hwnd, int32_t val);
 void    vb6_ListView_SetGridLines(void* hwnd, int32_t val);
 void    vb6_ListView_SetFullRowSelect(void* hwnd, int32_t val);
 void    vb6_ListView_SetMultiSelect(void* hwnd, int32_t val);

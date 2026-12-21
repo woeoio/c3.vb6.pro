@@ -112,6 +112,9 @@
             }
         }
     }
+    /* 与读侧 (getprop.inc `ScaleMode`) 成对: CornerFormShape 等会在运行期写
+       `Form.ScaleMode = vbPixels`, 以前写侧不认这个名字只记 MISS, 落不到权威。 */
+    if (_wcsicmp(name, L"ScaleMode") == 0) { vb6_SetScaleMode(obj, vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"Enabled") == 0) { EnableWindow((HWND)obj, vb6_ho_variantToLong(v) ? TRUE : FALSE); return 1; }
     if (_wcsicmp(name, L"Style") == 0) { vb6_SetButtonStyle(obj, vb6_ho_variantToLong(v)); return 1; }
     // 账 #247: 与读侧同一个出口 —— 四档各写自己那一档 (单位 = 所在容器的 ScaleMode,
@@ -263,6 +266,16 @@
                 L"Sorted", L"SingleSel", L"FullRowSelect", L"Scroll", NULL };
             for (const wchar_t* const* k = kTvKnown; *k; ++k)
                 if (_wcsicmp(name, *k) == 0) return 1;
+        }
+    }
+    /* ListView.Arrange (lvwAutoLeft/lvwAutoTop): 设计期/运行期排列风格。
+       KafraDesk frmPopup ShowItems 每次重建图标都写一次, 以前落进 unknown 只记 MISS。 */
+    {
+        wchar_t clsLv[64] = {0};
+        GetClassNameW((HWND)obj, clsLv, 63);
+        if (_wcsicmp(clsLv, L"SysListView32") == 0 && _wcsicmp(name, L"Arrange") == 0) {
+            vb6_ListView_SetArrange(obj, vb6_ho_variantToLong(v));
+            return 1;
         }
     }
     if (VB6_UC_OWN_SET(obj, name, v)) return 1;

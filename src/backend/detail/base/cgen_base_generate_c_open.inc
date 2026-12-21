@@ -184,6 +184,8 @@
     // —— 过程体里的 `Me` 引用 `&vb6_ivref_<I>_for_<Form>`, 这里顺带补实现函数的前置声明。
     if (isFormModule_ && !module.implements.empty())
         emitFormIfaceImplTables(module);
+    if (isFormModule_ && !module.implements.empty())
+        emitFormLegacyComIfaceImplTables(module);
 
     // 窗体自定义事件 (Event ... / RaiseEvent ...): 窗体不是工程类实例, 没有 me->events;
     // 用一枚模块级分配函数把事件转给 WithEvents 宿主模块的 <var>_<Event> 处理器。

@@ -1638,6 +1638,157 @@ void CCodeGen::emitFormIfaceImplTables(Module& module) {
 }
 
 // ============================================================
+// 窗体 Implements 的 legacy / typelib COM 接口 (KafraDesk 运行期验收):
+//   frmPopup/frmMain `Implements WinSubHook.iSubclass` + `Subclass Me.hWnd, Me`。
+//   这类接口不在 ivreg_ (新式 Interface 契约) 里, 走 cgen_com.cpp emitInterfaceVtable
+//   的只有类模块; 窗体没有结构体实例, `Me` 发码成 HWND, 直接把 HWND 当
+//   vb6_ComIface_iSubclass* 交给 cSubclass ⇒ `ObjPtr(Owner)` 解引用 HWND 崩 AV。
+//   这里给每个 (窗体 × legacy COM 接口) 发一枚静态薄对象:
+//     - vtable 前 7 槽留空 (IUnknown 3 + IDispatch 4), 第 7/8 槽按 legacy 槽序
+//       放 After/Before —— 与 cSubclass 壳代码 `call [eax+0x1C]/[eax+0x20]` 对齐;
+//     - 槽函数是 __stdcall thunk (壳代码 `call [vtbl+off]` 不自己清栈, 接口方法
+//       按 stdcall 清参), 转调同 TU 里 `<I>_<Slot>` 的窗体静态实现;
+//     - 对象首字 = vtable 指针 (COM 对象布局), 供 ObjPtr 返回后壳代码读 [eax+off]。
+// ============================================================
+void CCodeGen::emitFormLegacyComIfaceImplTables(Module& module) {
+    if (!isFormModule_) return;
+    const std::string formId = cIdent(moduleName_);
+    auto formImplName = [&](Decl& d) -> std::string {
+        if (d.kind == ASTNodeKind::SubDecl) {
+            auto& n = static_cast<SubDecl&>(d);
+            return cProcName(n.name, n.access, moduleName_);
+        }
+        if (d.kind == ASTNodeKind::FunctionDecl) {
+            auto& n = static_cast<FunctionDecl&>(d);
+            return cProcName(n.name, n.access, moduleName_);
+        }
+        if (d.kind == ASTNodeKind::PropertyDecl) {
+            auto& n = static_cast<PropertyDecl&>(d);
+            std::string prefix = "prop_let_";
+            if (n.propKind == ProcKind::PropertyGet) prefix = "prop_get_";
+            else if (n.propKind == ProcKind::PropertySet) prefix = "prop_set_";
+            return cProcName(prefix + n.name, n.access, moduleName_);
+        }
+        return std::string();
+    };
+
+    for (auto& impl : module.implements) {
+        if (!impl) continue;
+        const std::string& ifaceName = impl->interfaceName;
+        if (ivLookupIface(ifaceName)) continue;  // 新式接口由 emitFormIfaceImplTables 管
+        // 实参这里写的是限定名 (`Implements WinSubHook.iSubclass`), 而工程级形状表
+        // 的键可能来自另一枚实现类的非限定写法 (`Implements iSubclass` ⇒ "isubclass")。
+        // 全名查不到时按末段再查一次, 形状仍是项目级同一份。
+        std::vector<LegacyIfaceSlot> slots = legacyIfaceSlots(ifaceName);
+        if (slots.empty() && ivLastSegment(ifaceName) != ifaceName)
+            slots = legacyIfaceSlots(ivLastSegment(ifaceName));
+        if (slots.empty()) continue;
+        const std::string ifaceId = cIdent(ivLastSegment(ifaceName));
+        const std::string ifacePrefix = Symbol::toLower(ifaceName) + "_";
+        const std::string ifacePrefixShort = Symbol::toLower(ivLastSegment(ifaceName)) + "_";
+
+        // 槽键 → 本窗体里的实现成员 (`iSubclass_After` / `iSubclass_Before`)
+        std::map<std::string, Decl*> implOfSlot;
+        for (auto& declPtr : module.declarations) {
+            if (!declPtr) continue;
+            std::string written;
+            ASTNodeKind kind = declPtr->kind;
+            ProcKind pk = ProcKind::Sub;
+            if (kind == ASTNodeKind::SubDecl) {
+                written = static_cast<SubDecl&>(*declPtr).name;
+                pk = ProcKind::Sub;
+            } else if (kind == ASTNodeKind::FunctionDecl) {
+                written = static_cast<FunctionDecl&>(*declPtr).name;
+                pk = ProcKind::Function;
+            } else if (kind == ASTNodeKind::PropertyDecl) {
+                auto& p = static_cast<PropertyDecl&>(*declPtr);
+                written = p.name;
+                pk = p.propKind;
+            } else {
+                continue;
+            }
+            const std::string low = Symbol::toLower(written);
+            std::string rest;
+            if (low.size() > ifacePrefix.size() &&
+                low.compare(0, ifacePrefix.size(), ifacePrefix) == 0) {
+                rest = low.substr(ifacePrefix.size());
+            } else if (low.size() > ifacePrefixShort.size() &&
+                       low.compare(0, ifacePrefixShort.size(), ifacePrefixShort) == 0) {
+                rest = low.substr(ifacePrefixShort.size());
+            } else {
+                continue;
+            }
+            implOfSlot.emplace(ifaceSlotKeyNamed(rest, kind, pk), declPtr.get());
+        }
+
+        // 前置声明 (实际定义在窗体过程体里, 晚于本处)
+        for (const LegacyIfaceSlot& s : slots) {
+            auto it = implOfSlot.find(s.slotKey);
+            if (it == implOfSlot.end()) continue;
+            Decl& d = *it->second;
+            AccessLevel acc = AccessLevel::Private;
+            if (d.kind == ASTNodeKind::SubDecl) acc = static_cast<SubDecl&>(d).access;
+            else if (d.kind == ASTNodeKind::FunctionDecl) acc = static_cast<FunctionDecl&>(d).access;
+            else if (d.kind == ASTNodeKind::PropertyDecl) acc = static_cast<PropertyDecl&>(d).access;
+            const bool isStatic = (acc != AccessLevel::Public);
+            c_.emitLine(std::string(isStatic ? "static " : "") + s.retType + " " +
+                        formImplName(d) + "(" +
+                        (ivParamDecls(d).empty() ? "void" : ivParamDecls(d).substr(2)) + ");");
+        }
+
+        c_.emitBlank();
+        c_.emitLine("// === 窗体 legacy COM 接口单例: " + ifaceName + " for " +
+                    module.moduleName + " (ObjPtr 直读槽 7/8) ===");
+        std::vector<std::string> vtableEntries;
+        for (size_t i = 0; i < 7; i++) vtableEntries.push_back("NULL");
+        for (const LegacyIfaceSlot& s : slots) {
+            auto it = implOfSlot.find(s.slotKey);
+            const std::string thunk = "vb6_comimpl_" + formId + "_" + ifaceId + "_" + s.field;
+            if (it == implOfSlot.end()) {
+                c_.emitLine("static " + s.retType + " __stdcall " + thunk + "(void* self" +
+                            s.params + ") {");
+                c_.indent();
+                c_.emitLine("(void)self;");
+                if (s.retType != "void") c_.emitLine(s.retType + " __r = {0};");
+                c_.emitLine("vb6_RaiseError(438, NULL);  /* 窗体 " + module.moduleName +
+                            " 未实现 " + ifaceName + "." + s.field + " */");
+                if (s.retType != "void") c_.emitLine("return __r;");
+                c_.dedent();
+                c_.emitLine("}");
+            } else {
+                Decl& d = *it->second;
+                c_.emitLine("static " + s.retType + " __stdcall " + thunk + "(void* self" +
+                            ivParamDecls(d) + ") {");
+                c_.indent();
+                c_.emitLine("(void)self;  /* 窗体是单例 */");
+                std::string fwd = ivForwardArgs(d);
+                if (fwd.size() >= 2) fwd = fwd.substr(2);
+                const std::string call = formImplName(d) + "(" + fwd + ")";
+                if (s.retType == "void") c_.emitLine(call + ";");
+                else c_.emitLine("return " + call + ";");
+                c_.dedent();
+                c_.emitLine("}");
+            }
+            vtableEntries.push_back("(void*)&" + thunk);
+        }
+        const std::string vtbl = "vb6_comvtbl_" + formId + "_" + ifaceId;
+        c_.emitLine("static void* " + vtbl + "[" + std::to_string(vtableEntries.size()) + "] = {");
+        c_.indent();
+        for (size_t i = 0; i < vtableEntries.size(); i++)
+            c_.emitLine(vtableEntries[i] + (i + 1 < vtableEntries.size() ? "," : ""));
+        c_.dedent();
+        c_.emitLine("};");
+        const std::string objType = "vb6_comobj_" + formId + "_" + ifaceId;
+        const std::string objInst = objType + "_inst";
+        c_.emitLine("typedef struct " + objType + " { void* vtbl; } " + objType + ";");
+        c_.emitLine("static " + objType + " " + objInst + " = { (void*)" + vtbl + " };");
+        // 调用点按 `&vb6_comiface_<Form>_<I>` 传 (形参 C 型是 vb6_ComIface_<I>**)。
+        c_.emitLine("static vb6_ComIface_" + ifaceId + "* vb6_comiface_" + formId + "_" +
+                    ifaceId + " = (vb6_ComIface_" + ifaceId + "*)(void*)&" + objInst + ";");
+    }
+}
+
+// ============================================================
 // B05: 接口变量的作用域末尾释放
 // ============================================================
 

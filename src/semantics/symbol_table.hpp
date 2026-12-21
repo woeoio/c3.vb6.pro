@@ -438,6 +438,11 @@ struct Symbol {
         // 账 #262: 定长数组的**秩** (维数)。0=标量或动态数组, 1=一维, >=2=多维。
         // 只有秩、没有各维格数 —— 各维格数属于发码侧，这里刻意不留第二份真相。
         int32_t arrayRank = 0;
+        // b852: 定长数组成员各维可折叠常量上下界（仅当声明期各维都能折成 int 时填充）。
+        // UBound/LBound 是编译期常量查询，尤其 UDT 内联定长数组的 C 字段是裸数组
+        // (不是 SafeArray1D*)，不能把裸数组地址交给 vb6_UBound 运行期函数。
+        std::vector<int64_t> fixedLBounds;
+        std::vector<int64_t> fixedUBounds;
         // Fix 037: 动态数组标记. `memberName() As Type` 语法, arraySize=0 且 isArrayDynamic=true.
         // 用于 UDT C 结构体 emit `vb6_SafeArray1D* Member;` 并支持 obj.member(idx) → VB6_SA_AT.
         bool isArrayDynamic = false;

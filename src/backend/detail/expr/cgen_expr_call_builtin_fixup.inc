@@ -125,6 +125,67 @@
         }
     }
 
+    // b852: UDT 内联定长数组成员（C 字段是裸数组，不是 SafeArray1D*）的
+    // UBound/LBound —— 维号是编译期常量且落在声明秩内时直接折成声明上下界。
+    // 以前把裸数组地址交给 vb6_UBound，函数按 SafeArray1D 读首字段 ⇒
+    // vb6_SaIsUninit 当场抛错误 9（KafraDesk cSubclass.Class_Initialize 的
+    // `For i = ARRAY_LB To UBound(.Buf)` 启动即死）。
+    // 只认常量维号（缺省 = 1）；动态/变量维号与越界维号保持原路，不猜。
+    if ((callee == "vb6_UBound" || callee == "vb6_LBound")
+        && node.positional.size() >= 1 && node.positional.size() <= 2
+        && node.positional[0]) {
+        const ASTNode* argAst852 = node.positional[0].get();
+        // 兼容 `UBound(m.Buf())` 这种空括号整体引用：剥出成员访问本身。
+        if (argAst852->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& call852 = static_cast<const IndexOrCallExpr&>(*argAst852);
+            if (call852.positional.empty() && call852.callee
+                && (call852.callee->kind == ASTNodeKind::MemberAccessExpr
+                    || call852.callee->kind == ASTNodeKind::WithMemberExpr)) {
+                argAst852 = call852.callee.get();
+            }
+        }
+        std::string ownerUdt852, memName852;
+        if (argAst852->kind == ASTNodeKind::WithMemberExpr) {
+            if (!withObjectInfoStack_.empty() && !withObjectVars_.empty()
+                && withObjectInfoStack_.back().kind == WithObjKind::Unknown) {
+                auto itW = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+                if (itW != knownUdtVars_.end()) ownerUdt852 = itW->second;
+            }
+            memName852 = static_cast<const WithMemberExpr&>(*argAst852).memberName;
+        } else if (argAst852->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& ma852 = static_cast<const MemberAccessExpr&>(*argAst852);
+            if (ma852.object) ownerUdt852 = inferUdtTypeOfExpr(*ma852.object);
+            memName852 = ma852.memberName;
+        }
+        const std::string kUdtPrefix852 = "vb6_type_";
+        if (ownerUdt852.size() > kUdtPrefix852.size()
+            && ownerUdt852.compare(0, kUdtPrefix852.size(), kUdtPrefix852) == 0
+            && !memName852.empty()) {
+            Symbol* udtSym852 = lookupTypeSymbol(ownerUdt852.substr(kUdtPrefix852.size()));
+            if (udtSym852 && udtSym852->kind == SymbolKind::UserDefinedType) {
+                const std::string memLower852 = Symbol::toLower(memName852);
+                for (const auto& mi852 : udtSym852->udtMembers) {
+                    if (Symbol::toLower(mi852.name) != memLower852) continue;
+                    if (mi852.arraySize <= 0 || mi852.fixedLBounds.empty()
+                        || mi852.fixedLBounds.size() != mi852.fixedUBounds.size()) break;
+                    int64_t dim852 = 1;
+                    if (node.positional.size() == 2) {
+                        if (!tryEvalConstInt(node.positional[1].get(), dim852)) break;
+                    }
+                    if (dim852 < 1 || dim852 > (int64_t)mi852.fixedUBounds.size()) break;
+                    const int64_t bound852 = (callee == "vb6_UBound")
+                        ? mi852.fixedUBounds[(size_t)dim852 - 1]
+                        : mi852.fixedLBounds[(size_t)dim852 - 1];
+                    lastExpr_ = std::to_string(bound852)
+                        + (callee == "vb6_UBound"
+                           ? "  /* udt fixed array UBound */"
+                           : "  /* udt fixed array LBound */");
+                    return;
+                }
+            }
+        }
+    }
+
     if (callee == "vb6_UBound" || callee == "vb6_LBound") {
 
         // P14.1.5: Check if first arg is a ParamArray parameter

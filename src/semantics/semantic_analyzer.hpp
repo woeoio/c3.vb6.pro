@@ -317,6 +317,8 @@ private:
 
     // 注册ConstDecl
     void registerConstant(ConstDecl& decl);
+    // b852: 在模块级 Const 注册之后折 UDT 定长数组成员各维上下界。
+    void fillTypeMemberFixedBounds(TypeDecl& node);
 
     // 分析语句列表
     void analyzeStmtList(StmtList& stmts);

@@ -104,6 +104,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     // 账 #305 第399刀: 擦掉上一过程登记的控件类型形参档 (按过程重开, 同 procClassFormals_)。
     for (const std::string& cvf399 : ctrlVarFormals_) ctrlVarType_.erase(cvf399);
     ctrlVarFormals_.clear();
+    formObjFormals_.clear();
     procClassFormals_.clear();  // 账 #305 §B218 (甲): 与上面那张同一条"按过程重开"
     // 账 #305 #408: 模块级那一档先恢复进来, 下面形参那一档的遮蔽才只吃本过程。
     knownClassVars_.insert(moduleClassVars_.begin(), moduleClassVars_.end());
@@ -195,6 +196,11 @@ void CCodeGen::visit(PropertyDecl& node) {
             // 账 #305 第399刀: `As <标准控件类>` 形参 → 登记 ctrlVarType_ (成员读/索引/方法/写各点认它)。
             { FrmControlType cvc399 = controlTypeFromName(simpleP.name);
               if (cvc399 != FrmControlType::Unknown) { ctrlVarType_[pLower] = cvc399; ctrlVarFormals_.insert(pLower); } }
+            {
+                std::string pFormTy = Symbol::toLower(simpleP.name);
+                if (pFormTy.compare(0, 3, "vb.") == 0) pFormTy = pFormTy.substr(3);
+                if (pFormTy == "form" || pFormTy == "mdiform") formObjFormals_.insert(pLower);
+            }
             // 注册BSTR/Double/Long类型参数到类型跟踪集合
             Vb6Type paramType = typeSys_.resolveTypeName(simpleP.name);
             if (paramType == Vb6Type::String) knownBstrVars_.insert(pLower);

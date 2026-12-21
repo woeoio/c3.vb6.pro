@@ -490,6 +490,38 @@ function Test-TlbDllImport {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-UdtFixedBounds {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] udt_fixed_bounds_b852 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b852_udt_fixed_bounds.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-KafraRuntime {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] kafra_runtime_b853 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b853_kafra_runtime.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9433,6 +9465,30 @@ Test-EmitcShape 'b851_tlb_dllimport_shape' @("$Tests\b851_tlb_dllimport\B851.vbp
 Test-EmitcAbsent 'b851_tlb_dllimport_no_old_path' @("$Tests\b851_tlb_dllimport\B851.vbp") @(
     'vb6_WinSubHook_CopyMemory'
     'vb6_VariantToObjectVal((*o))'
+)
+# b852: UDT 内联定长数组 (含 Private Const 下界) 的 UBound/LBound 折叠为常量 (KafraDesk 首跑 error 9)
+Test-EmitcShape 'b852_udt_fixed_bounds_shape' @("$Tests\b852_udt_fixed_bounds\B852.vbp") @(
+    'i = 272  /* udt fixed array UBound */;'
+    'j = 1  /* udt fixed array LBound */;'
+    '5  /* udt fixed array UBound */'
+    '2  /* udt fixed array LBound */'
+)
+Test-EmitcAbsent 'b852_udt_fixed_bounds_no_old_path' @("$Tests\b852_udt_fixed_bounds\B852.vbp") @(
+    'vb6_UBound(_vb6_with_'
+)
+# b853: KafraDesk 运行期修复 —— As Form 形参属性推断 / WM_ACTIVATE 加载门 / 窗体 legacy
+#   Implements COM 单例 + Me 实参 (WinSubHook.iSubclass, 短键来自 CHookShim 的 Implements iSubclass)。
+Test-EmitcShape 'b853_kafra_runtime_shape' @("$Tests\b853_kafra_runtime\B853.vbp") @(
+    'vb6_b853_HookIt(&vb6_comiface_F_iSubclass);'
+    'static vb6_ComIface_iSubclass* vb6_comiface_F_iSubclass'
+    'vb6_Num_Div((double)(vb6_ComGetIntProp((*target), L"Left")), (double)(15))'
+    'if (!vb6_formLoaded_F) break;'
+    'static void __stdcall vb6_comimpl_F_iSubclass_After(void* self'
+    'static void __stdcall vb6_comimpl_F_iSubclass_Before(void* self'
+)
+Test-EmitcAbsent 'b853_kafra_runtime_no_old_path' @("$Tests\b853_kafra_runtime\B853.vbp") @(
+    'vb6_b853_HookIt(&vb6_hwnd_F)'
+    'vb6_NumVal(vb6_ComGetIntProp((*target)'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19542,6 +19598,8 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-FormPubVariant }
     if (Enter-StaticShard) { Test-TlbEnumQual }
     if (Enter-StaticShard) { Test-TlbDllImport }
+    if (Enter-StaticShard) { Test-UdtFixedBounds }
+    if (Enter-StaticShard) { Test-KafraRuntime }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

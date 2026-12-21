@@ -334,8 +334,12 @@
         void* found = NULL;
         tmp.tag = VB6_UC_CONTROLS_TAG;
         tmp.formHwnd = obj;
-        if (a && a->vt == vb6_vtBSTR && a->bstrVal)
-            found = vb6_UC_ControlsItemByName(&tmp, a->bstrVal, -1);
+        /* VB 调用点 `Parent.Controls(myRsrc)` 的实参是 ByRef String ⇒ 递进来的是
+           VT_BYREF|VT_BSTR (vb6_ComPackBSTRRef)。以前只认按值 BSTR, 结果掉进
+           数值下标分支取回 0 ⇒ 查不到控件、报 438, 控件皮肤资源整批丢。 */
+        BSTR itemName = a ? vb6_ho_variantToBstr(a) : NULL;
+        if (itemName)
+            found = vb6_UC_ControlsItemByName(&tmp, itemName, -1);
         else if (a)
             found = vb6_UC_ControlsItem(&tmp, vb6_ho_variantToLong(a));
         if (found) {

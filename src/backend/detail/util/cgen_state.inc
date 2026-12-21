@@ -1018,6 +1018,13 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // C 侧这些变量本身就是 HWND (调用点传 vb6_hwnd_<实参>), 故操作数用裸名。
     std::unordered_map<std::string, FrmControlType> ctrlVarType_;
     std::unordered_set<std::string> ctrlVarFormals_;   // 本过程登记的形参档, 过程结束擦掉
+    // 运行期验收 (KafraDesk modAFS.SetAlwaysOnTop(target As Form, ...)):
+    // `As Form / As MDIForm` 形参的声明类型不是工程窗体名, knownFormModuleNames_/
+    // knownFormTypeVars_ 都认不出它, 于是 inferExprType 把 `target.Left` 落到按裸成员名
+    // 查模块符号 → 撞上内置字符串函数 Left → 判成 String → 除法分支套 vb6_NumVal
+    // (整数当 BSTR 解引用 → 运行期错误 13)。这里按过程登记形参名, 仅给
+    // ctrlTypeOfMemberObject 的类型推断用 (不改成员发码路径, 形参仍走既有 COM/HWND 通路)。
+    std::unordered_set<std::string> formObjFormals_;
     FrmControlType ctrlVarTypeOf(const std::string& nameLower) const {
         auto it = ctrlVarType_.find(nameLower);
         return it != ctrlVarType_.end() ? it->second : FrmControlType::Unknown;

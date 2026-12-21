@@ -250,6 +250,12 @@ bool SemanticAnalyzer::analyze(Module& module) {
     for (auto& decl : module.declarations) {
         registerDecl(*decl);
     }
+    // b852: TypeDecl 预扫描早于 Const 注册，UDT 定长数组上下界在 Const 就绪后补折。
+    for (auto& decl : module.declarations) {
+        if (decl->kind == ASTNodeKind::TypeDecl) {
+            fillTypeMemberFixedBounds(static_cast<TypeDecl&>(*decl));
+        }
+    }
     // 处理 Option 语句
     for (auto& opt : module.options) {
         visit(*opt);

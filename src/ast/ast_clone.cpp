@@ -655,6 +655,7 @@ std::unique_ptr<TypeDecl> ASTCloner::cloneTypeDecl(const TypeDecl& d,
                                                m->arraySize ? cloneExpr(m->arraySize.get())
                                                             : nullptr);
         mt->isArrayDynamic = m->isArrayDynamic;
+        mt->arrayLower = m->arrayLower ? cloneExpr(m->arrayLower.get()) : nullptr;
         for (auto& md : m->moreDims) {
             TypeMember::MoreDim nd;
             nd.lower = md.lower ? cloneExpr(md.lower.get()) : nullptr;

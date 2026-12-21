@@ -621,6 +621,10 @@
     // §56.69: 窗体模块 Implements 的**静态薄接口单例** (窗体没有实例结构体,
     // `Me` 的默认发码是窗体 HWND —— 不能当接口指针用)。
     void emitFormIfaceImplTables(Module& module);
+    // 窗体 Implements 的 legacy / typelib COM 接口 (如 WinSubHook.iSubclass):
+    // 发 VB6 双接口布局的静态薄对象 (槽 7/8 = After/Before 的 stdcall thunk),
+    // 供 `Subclass Me.hWnd, Me` 后 ObjPtr(Owner) 被手写壳代码 `call [eax+0x1C/0x20]` 使用。
+    void emitFormLegacyComIfaceImplTables(Module& module);
     // tB 委托式实现 (ai/022 B10): 本类把接口 v 整份转交给哪个持有字段 (无则 nullptr)
     const ViaView* ivViaFor(const Module& module, const IfaceView& v);
     std::string ivSlotRetType(const Decl* sig);

@@ -2273,3 +2273,33 @@
                 }
             }
         }
+
+        // KafraDesk 运行期验收: 窗体 `Me` 传给 legacy/typelib COM 接口形参
+        // (`mySubClass.Subclass Me.hWnd, Me`, 形参 `Owner As WinSubHook.iSubclass`,
+        // C 侧 `vb6_ComIface_iSubclass**`)。旧发码把 `&vb6_hwnd_frmPopup` (HWND 的
+        // 地址) 直接顶成接口指针 ⇒ cSubclass 里 `ObjPtr(Owner)` 解引用 HWND 崩 AV。
+        // 改成交 `emitFormLegacyComIfaceImplTables` 发在同 TU 的静态薄接口对象指针
+        // 变量的地址 (ByVal 则传其值), 槽 7/8 的 stdcall thunk 接住壳代码回调。
+        if (isFormModule_ && !formImplIfaces_.empty()
+            && i < calleeParams.size()
+            && node.positional[i] && node.positional[i]->kind == ASTNodeKind::MeExpr
+            && cTypeIvfix.empty() && !calleeParams[i].typeRefName.empty()
+            && !ivLookupIface(calleeParams[i].typeRefName)) {
+            const std::string ifaceRaw = calleeParams[i].typeRefName;
+            const std::string ifaceLow = Symbol::toLower(ifaceRaw);
+            const size_t lastDot = ifaceRaw.rfind('.');
+            const std::string ifaceShort =
+                (lastDot == std::string::npos) ? ifaceRaw : ifaceRaw.substr(lastDot + 1);
+            const std::string ifaceShortLow = Symbol::toLower(ifaceShort);
+            const bool formImpl =
+                std::find(formImplIfaces_.begin(), formImplIfaces_.end(), ifaceLow)
+                    != formImplIfaces_.end()
+                || std::find(formImplIfaces_.begin(), formImplIfaces_.end(), ifaceShortLow)
+                    != formImplIfaces_.end();
+            const bool isComIface = !cParamTypedComIfaceCType(calleeParams[i]).empty();
+            if (formImpl && isComIface) {
+                const std::string ifVar = "vb6_comiface_" + cIdent(moduleName_) + "_"
+                                        + cIdent(ifaceShort);
+                argVal = calleeParams[i].isByVal ? ifVar : ("&" + ifVar);
+            }
+        }

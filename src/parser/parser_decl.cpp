@@ -495,6 +495,7 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
         //   memberName(1 To 8) As Type — 下界 To 上界
         //   memberName(1, 2) As Type  — 多维
         ExprPtr arraySize;
+        ExprPtr arrayLower;
         bool isArrayDynamic = false;  // Fix 037: 标记动态数组 `()` 语法
         std::vector<TypeMember::MoreDim> moreDims;  // 账 #262: 第 2..N 维
         if (match(TokenKind::LeftParen)) {
@@ -502,7 +503,8 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
                 // 解析第一个维度
                 auto first = parseExpression();
                 if (match(TokenKind::To)) {
-                    // 1 To 8: 只保留上界 (语法检查阶段)
+                    // b852: 保留首维下界，供 UBound/LBound 按声明折值。
+                    arrayLower = std::move(first);
                     auto upper = parseExpression();
                     arraySize = std::move(upper);
                 } else {
@@ -539,6 +541,7 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
         auto memberNode = std::make_unique<TypeMember>(memberLoc,
             memberNameStr, std::move(type), std::move(arraySize));
         memberNode->isArrayDynamic = isArrayDynamic;
+        memberNode->arrayLower = std::move(arrayLower);
         memberNode->moreDims = std::move(moreDims);
         members.push_back(std::move(memberNode));
     }

@@ -88,6 +88,7 @@ typedef struct {
     int  sorted;
     int  sortKey;
     int  sortOrder;
+    int  arrange;           // 0=lvwNone 1=lvwAutoLeft 2=lvwAutoTop
     Vb6LVCol*  cols;  int colCount,  colCap;
     Vb6LVItem* items; int itemCount, itemCap;
     void* cb[2];            // 0=ItemClick 1=ColumnClick (WM_NOTIFY 分发用)
@@ -235,13 +236,15 @@ static void lvSyncCell(Vb6ListView* v, int r, int sub) {
 static void lvApplyStyle(Vb6ListView* v) {
     if (!v || !v->hwnd) return;
     LONG_PTR st = GetWindowLongPtrW(v->hwnd, GWL_STYLE);
-    st &= ~(LONG_PTR)(LVS_TYPEMASK | LVS_SINGLESEL | LVS_NOCOLUMNHEADER);
+    st &= ~(LONG_PTR)(LVS_TYPEMASK | LVS_SINGLESEL | LVS_NOCOLUMNHEADER | LVS_ALIGNMASK);
     switch (v->view) {
         case 0:  st |= LVS_ICON;       break;
         case 1:  st |= LVS_SMALLICON;  break;
         case 2:  st |= LVS_LIST;       break;
         default: st |= LVS_REPORT;     break;
     }
+    if (v->arrange == 1)      st |= LVS_ALIGNLEFT;
+    else if (v->arrange == 2) st |= LVS_ALIGNTOP;
     if (!v->multiSelect) st |= LVS_SINGLESEL;
     if (v->hideHeaders)  st |= LVS_NOCOLUMNHEADER;
     SetWindowLongPtrW(v->hwnd, GWL_STYLE, st);
@@ -289,6 +292,7 @@ int32_t vb6_ListView_GetLabelEdit(void* hwnd)       { Vb6ListView* v = lvFind((H
 int32_t vb6_ListView_GetSorted(void* hwnd)          { Vb6ListView* v = lvFind((HWND)hwnd); return v ? v->sorted : 0; }
 int32_t vb6_ListView_GetSortKey(void* hwnd)         { Vb6ListView* v = lvFind((HWND)hwnd); return v ? v->sortKey : 0; }
 int32_t vb6_ListView_GetSortOrder(void* hwnd)       { Vb6ListView* v = lvFind((HWND)hwnd); return v ? v->sortOrder : 0; }
+int32_t vb6_ListView_GetArrange(void* hwnd)         { Vb6ListView* v = lvFind((HWND)hwnd); return v ? v->arrange : 0; }
 
 // ---------------- 标量属性 写 ----------------
 void vb6_ListView_SetView(void* hwnd, int32_t val) {
@@ -331,6 +335,14 @@ void vb6_ListView_SetSorted(void* hwnd, int32_t val) {
 }
 void vb6_ListView_SetSortKey(void* hwnd, int32_t val)   { Vb6ListView* v = lvFind((HWND)hwnd); if (v) v->sortKey = (int)val; }
 void vb6_ListView_SetSortOrder(void* hwnd, int32_t val) { Vb6ListView* v = lvFind((HWND)hwnd); if (v) v->sortOrder = (int)val; }
+void vb6_ListView_SetArrange(void* hwnd, int32_t val) {
+    Vb6ListView* v = lvFind((HWND)hwnd); if (!v) return;
+    v->arrange = (int)val;
+    lvApplyStyle(v);
+    /* 生效排列: lvwAutoLeft(1)->LVA_ALIGNLEFT, lvwAutoTop(2)->LVA_ALIGNTOP */
+    WPARAM code = (val == 2) ? LVA_ALIGNTOP : (val == 1 ? LVA_ALIGNLEFT : LVA_DEFAULT);
+    SendMessageW(v->hwnd, LVM_ARRANGE, code, 0);
+}
 
 // ---------------- 列头集合 ----------------
 int32_t vb6_ListView_GetColumnCount(void* hwnd) {

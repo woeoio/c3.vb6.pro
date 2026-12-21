@@ -2690,6 +2690,13 @@ bool CCodeGen::ctrlTypeOfMemberObject(const Expr* obj, FrmControlType& outType) 
         outType = FrmControlType::Form;
         return true;
     }
+    // `As Form / As MDIForm` 形参: 类型表与窗体默认实例同一张 (controlPropType),
+    // 成员类型必须在这里先答, 不能落到 inferExprType 末尾按裸成员名查模块符号
+    // (Left 撞内置字符串函数 → 误判 String → 数值路径套 vb6_NumVal → 错误 13)。
+    if (formObjFormals_.count(name)) {
+        outType = FrmControlType::Form;
+        return true;
+    }
     return false;
 }
 bool CCodeGen::controlClickFromNativeNotify(FrmControlType ctrlType) {

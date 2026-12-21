@@ -1046,6 +1046,14 @@
         if (hasActivate || hasDeactivate) {
             c_.emitLine("case WM_ACTIVATE: {");
             c_.indent();
+            // 运行期验收 (KafraDesk frmPopup): CreateWindow 期间控件创建/激活会先把
+            // WM_ACTIVATE 送进来, 而 Form_Load 是 0x7FF0 延迟执行的 ⇒ Form_Activate 在
+            // Form_Load 之前跑: 模块级状态还是 0 (curMsg=0 而非 -1)、hwnd 槽也还没赋,
+            // `SetAlwaysOnTop Me` / `memo(curMsg)` 直接错误 13/9。与 WM_SIZE 同一道门
+            // (Fix 112): 有 Form_Load 的窗体等 vb6_formLoaded_<F> 置位后才派发 Activate。
+            if (symTab_.lookup(std::string(formEvtBase334) + "_Load")) {
+                c_.emitLine("if (!vb6_formLoaded_" + cIdent(formName) + ") break;");
+            }
             if (hasActivate) {
                 std::string activateFn = cProcName(actSym43->name, AccessLevel::Private);
                 c_.emitLine("if (LOWORD(wParam) != WA_INACTIVE) { extern void " + activateFn + "(); " + activateFn + "(); }");

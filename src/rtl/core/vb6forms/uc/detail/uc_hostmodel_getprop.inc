@@ -80,6 +80,18 @@
         if (pImg) { vb6_ho_setVariantObject(out, pImg); return 1; }
         return 1;
     }
+    /* 账 (KafraDesk 运行期): 窗体 Picture —— 读侧与 vb6_FormSetPictureProp (setprop.inc)
+       的存储成对。以前只接了写侧, `frmMain.Picture = LoadResPicture(...)` 之后再读回
+       `frmMain.Picture` 抛 438。交回窗口上缓存的 IPictureDisp 视图 (新加一枚引用,
+       归调用方的 VARIANT 所有)。 */
+    if (_wcsicmp(name, L"Picture") == 0 && IsWindow((HWND)obj)) {
+        void* pPic = vb6_GetControlPicture(obj);
+        if (pPic) {
+            ((IUnknown*)pPic)->lpVtbl->AddRef((IUnknown*)pPic);
+            vb6_ho_setVariantObject(out, pPic);
+        }
+        return 1;
+    }
 
     vb6_UCRec* r = vb6_uc_findByHwnd(obj);
     vb6_HostObjRec* h = vb6_ho_find(obj);
@@ -258,6 +270,26 @@
         }
     }
     if (_wcsicmp(name, L"hDC") == 0)      { vb6_ho_setVariantLong(out, (int32_t)(intptr_t)GetDC((HWND)obj)); return 1; }
+    /* ListView.Arrange 读侧与 setprop.inc 的写侧成对。 */
+    if (_wcsicmp(name, L"Arrange") == 0 && IsWindow((HWND)obj)) {
+        wchar_t clsLvG[64] = {0};
+        GetClassNameW((HWND)obj, clsLvG, 63);
+        if (_wcsicmp(clsLvG, L"SysListView32") == 0) {
+            vb6_ho_setVariantLong(out, vb6_ListView_GetArrange(obj));
+            return 1;
+        }
+    }
+    /* KafraDesk 运行期验收 (frmTray.Form_Load: `.hIcon = Me.Icon`):
+       窗体 Icon 读侧取 WM_SETICON 挂在窗口上的大/小图标句柄 (frm 的 WM_CREATE 已由
+       vb6_frx_icon_<Form> 装好), 退一步问窗口类的 GCLP_HICON。以前宿主模型不认
+       Icon ⇒ 晚绑定 GetProp 落 C3_HOST_438 ⇒ 未捕获错误 438 终止启动。 */
+    if (_wcsicmp(name, L"Icon") == 0) {
+        HICON vb6_iconH = (HICON)SendMessageW((HWND)obj, WM_GETICON, ICON_BIG, 0);
+        if (!vb6_iconH) vb6_iconH = (HICON)SendMessageW((HWND)obj, WM_GETICON, ICON_SMALL, 0);
+        if (!vb6_iconH) vb6_iconH = (HICON)GetClassLongPtrW((HWND)obj, GCLP_HICON);
+        vb6_ho_setVariantLong(out, (int32_t)(intptr_t)vb6_iconH);
+        return 1;
+    }
     /* 账 #254: VB6 的 `Form.Count` = 这枚窗体上的子控件枚数，与 `Controls.Count` 同一件事，
        所以数法转调集合那一条出口，不在这里填常数。以前这一档硬填 0 —— #250 把 Controls
        集合接通之后 Charts 的 ClsResizer 第一次有了流量，它 `ReDim Rects(oForm.Count - 1)`
