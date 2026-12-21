@@ -549,6 +549,10 @@ intptr_t __stdcall vb6_di_DeferWindowPos(intptr_t hWinPosInfo, intptr_t hWnd, in
 intptr_t __stdcall vb6_di_DefSubclassProc(intptr_t hWnd, intptr_t wMsg, intptr_t wParam, intptr_t lParam) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))DefSubclassProc)(hWnd, wMsg, wParam, lParam);
 }
+/* DefWindowProcA (b851: WinSubHook.tlb [dllimport] 入口) */
+intptr_t __stdcall vb6_di_DefWindowProcA(intptr_t hWnd, intptr_t wMsg, intptr_t wParam, intptr_t lParam) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))DefWindowProcA)(hWnd, wMsg, wParam, lParam);
+}
 /* DefWindowProcW */
 intptr_t __stdcall vb6_di_DefWindowProcW(intptr_t hWnd, intptr_t wMsg, intptr_t wParam, intptr_t lParam) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))DefWindowProcW)(hWnd, wMsg, wParam, lParam);
@@ -1271,6 +1275,14 @@ intptr_t __stdcall vb6_di_OffsetRect(void* lpRect, intptr_t x, intptr_t y) {
 intptr_t __stdcall vb6_di_OffsetRgn(intptr_t hRgn, intptr_t x, intptr_t y) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))OffsetRgn)(hRgn, x, y);
 }
+/* GetRegionData (b851: KafraDesk cDIBSectionRegion 的 Declare 补齐) */
+intptr_t __stdcall vb6_di_GetRegionData(intptr_t hRgn, intptr_t dwCount, void* lpRgnData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))GetRegionData)(hRgn, dwCount, lpRgnData);
+}
+/* ExtCreateRegion (b851: KafraDesk cDIBSectionRegion 的 Declare 补齐) */
+intptr_t __stdcall vb6_di_ExtCreateRegion(void* lpXform, intptr_t nCount, void* lpRgnData) {
+    return ((intptr_t (WINAPI *)(void*, intptr_t, void*))ExtCreateRegion)(lpXform, nCount, lpRgnData);
+}
 /* OffsetWindowOrgEx */
 intptr_t __stdcall vb6_di_OffsetWindowOrgEx(intptr_t hDC, intptr_t X, intptr_t Y, void* lpPoint) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))OffsetWindowOrgEx)(hDC, X, Y, lpPoint);
@@ -1326,6 +1338,10 @@ intptr_t __stdcall vb6_di_PtInRect(void* lpRect, intptr_t X, intptr_t Y) {
 /* RedrawWindow */
 intptr_t __stdcall vb6_di_RedrawWindow(intptr_t hWnd, intptr_t lprcUpdate, intptr_t hrgnUpdate, intptr_t fuRedraw) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))RedrawWindow)(hWnd, lprcUpdate, hrgnUpdate, fuRedraw);
+}
+/* RegisterClassExA (b851: WinSubHook.tlb [dllimport] 入口) */
+int16_t __stdcall vb6_di_RegisterClassExA(void* lpWndClassEx) {
+    return ((int16_t (WINAPI *)(void*))RegisterClassExA)(lpWndClassEx);
 }
 /* RegisterClassExW */
 int16_t __stdcall vb6_di_RegisterClassExW(void* lpWndClassEx) {
@@ -1640,6 +1656,10 @@ intptr_t __stdcall vb6_di_UninitializeFlatSB(intptr_t Hwnd) {
 /* UnionRect */
 intptr_t __stdcall vb6_di_UnionRect(void* lpDestRect, void* lpSrc1Rect, void* lpSrc2Rect) {
     return ((intptr_t (WINAPI *)(void*, void*, void*))UnionRect)(lpDestRect, lpSrc1Rect, lpSrc2Rect);
+}
+/* UnregisterClassA (b851: WinSubHook.tlb [dllimport] 入口; 类名是 ANSI 串指针) */
+intptr_t __stdcall vb6_di_UnregisterClassA(void* lpClassName, intptr_t hInstance) {
+    return ((intptr_t (WINAPI *)(LPCSTR, intptr_t))UnregisterClassA)((LPCSTR)lpClassName, hInstance);
 }
 /* UnregisterClassW */
 intptr_t __stdcall vb6_di_UnregisterClassW(intptr_t lpClassName, intptr_t hInstance) {

@@ -474,6 +474,22 @@ function Test-TlbEnumQual {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-TlbDllImport {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] tlb_dllimport_b851 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b851_tlb_dllimport.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9397,6 +9413,26 @@ Test-EmitcShape 'b850_tlb_enumqual_shape' @("$Tests\b850_tlb_enumqual\B850.vbp")
 )
 Test-EmitcAbsent 'b850_tlb_enumqual_no_undecl' @("$Tests\b850_tlb_enumqual\B850.vbp") @(
     'vb6_WinSubHook_eWindowClass'
+)
+# 第四百三十一刀 (b851): typelib TKIND_MODULE [dllimport] 函数登记为全局 Declare (KafraDesk 簇
+#   D/E/A3/A4): 裸名/库限定的 GetTickCount/CopyMemory/GetWindowRect/CallWindowProc/GetModuleHandle
+#   发 vb6_di_* 且形参走取址/As Any/ANSI; 跨模块 Public Declare 裸调用 ReleaseCapture 不再隐式
+#   VARIANT; typelib 接口形参 ObjPtr 不套 VariantToObjectVal; 跨窗体 PopupMenu + 控件数组 UBound。
+Test-EmitcShape 'b851_tlb_dllimport_shape' @("$Tests\b851_tlb_dllimport\B851.vbp") @(
+    't = vb6_di_GetTickCount();'
+    'vb6_di_GetWindowRect(0, (void*)&(rc));'
+    'x = vb6_di_CallWindowProcA(0, 0, 0, 0, 0);'
+    'vb6_di_RtlMoveMemory((void*)&(x), (void*)&(t), 4);'
+    'p = vb6_di_GetModuleHandleA(_ansi_0);'
+    'vb6_MenuTrackPopupProxy(vb6_form_ctrl_F_m1(), (void*)vb6_form_hwnd_F());'
+    'int32_t i_end = (vb6_form_ctrl_count_F_mnuArr() - 1)  /* external ctrl array UBound */;'
+    'q = vb6_ObjPtr((*o));'
+    '#define VB6_TLBDI_VB6_DI_GETTICKCOUNT_DEFINED'
+    'void vb6_b851_ReleaseTest(void) {'
+)
+Test-EmitcAbsent 'b851_tlb_dllimport_no_old_path' @("$Tests\b851_tlb_dllimport\B851.vbp") @(
+    'vb6_WinSubHook_CopyMemory'
+    'vb6_VariantToObjectVal((*o))'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19505,6 +19541,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-TlbLibQual }
     if (Enter-StaticShard) { Test-FormPubVariant }
     if (Enter-StaticShard) { Test-TlbEnumQual }
+    if (Enter-StaticShard) { Test-TlbDllImport }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

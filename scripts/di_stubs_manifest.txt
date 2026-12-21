@@ -1,7 +1,7 @@
 # DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1142 个。
+# 共 1152 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -150,6 +150,7 @@ vb6_di_cur_val
 vb6_di_DeactivateActCtx
 vb6_di_DeferWindowPos
 vb6_di_DefSubclassProc
+vb6_di_DefWindowProcA
 vb6_di_DefWindowProcW
 vb6_di_DeleteDC
 vb6_di_DeleteEnhMetaFile
@@ -209,6 +210,7 @@ vb6_di_EnumWindows
 vb6_di_EscapeCommFunction
 vb6_di_ExcludeClipRect
 vb6_di_ExitProcess
+vb6_di_ExtCreateRegion
 vb6_di_ExtSelectClipRgn
 vb6_di_ExtTextOutW
 vb6_di_FileTimeToDosDateTime
@@ -221,6 +223,7 @@ vb6_di_FindFirstFileA
 vb6_di_FindFirstFileW
 vb6_di_FindNextFileA
 vb6_di_FindNextFileW
+vb6_di_FindResourceA
 vb6_di_FindResourceW
 vb6_di_FindTextW
 vb6_di_FindWindowExA
@@ -600,6 +603,7 @@ vb6_di_GetProcessMemoryInfo
 vb6_di_GetProfileStringW
 vb6_di_GetPropA
 vb6_di_GetPropW
+vb6_di_GetRegionData
 vb6_di_GetSaveFileNameA
 vb6_di_GetSaveFileNameW
 vb6_di_GetScrollInfo
@@ -779,6 +783,7 @@ vb6_di_LoadCursorW
 vb6_di_LoadImageA
 vb6_di_LoadImageW
 vb6_di_LoadLibraryA
+vb6_di_LoadLibraryExA
 vb6_di_LoadLibraryExW
 vb6_di_LoadLibraryW
 vb6_di_LoadResource
@@ -903,7 +908,10 @@ vb6_di_recv
 vb6_di_recvfrom
 vb6_di_RedrawWindow
 vb6_di_RegCloseKey
+vb6_di_RegCreateKeyExA
+vb6_di_RegDeleteValueA
 vb6_di_RegisterApplicationRestart
+vb6_di_RegisterClassExA
 vb6_di_RegisterClassExW
 vb6_di_RegisterClipboardFormatW
 vb6_di_RegisterDeviceNotificationW
@@ -912,6 +920,7 @@ vb6_di_RegOpenKeyExA
 vb6_di_RegOpenKeyExW
 vb6_di_RegQueryValueExA
 vb6_di_RegQueryValueExW
+vb6_di_RegSetValueExA
 vb6_di_ReleaseActCtx
 vb6_di_ReleaseCapture
 vb6_di_ReleaseDC
@@ -1097,6 +1106,7 @@ vb6_di_UninitializeFlatSB
 vb6_di_UnionRect
 vb6_di_UnmapViewOfFile
 vb6_di_UnregisterApplicationRestart
+vb6_di_UnregisterClassA
 vb6_di_UnregisterClassW
 vb6_di_UnregisterDeviceNotification
 vb6_di_UpdateLayeredWindow

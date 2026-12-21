@@ -1404,6 +1404,9 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     //   "模块名" 兜底拼成未声明的 `vb6_WinSubHook_MSG_BEFORE`。有此集合 → 成员按已登记的
     //   裸枚举/常量符号折值。空集 = 不激活 (既有工程零漂移)。
     std::unordered_set<std::string> knownTypelibLibNames_;
+    // 账 #b851 (KafraDesk 簇 D/A3): 本模块调用到的 typelib [dllimport] DI 桩 extern 原型
+    //   (target 名 → 原型行), 发码期按需登记, epilogue 统一注入本模块头最后一个 #endif 前。
+    std::unordered_map<std::string, std::string> typelibDiProtos_;
     // 账 §56.48: 工程内用户控件 (.ctl) 模块名 (小写) —— 发码侧那一问
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (名单由驱动下发, 见 collectControlModuleNames)。
     std::unordered_set<std::string> knownControlModuleNames_;

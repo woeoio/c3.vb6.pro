@@ -404,6 +404,13 @@ struct Symbol {
     std::string comModuleDllPath;    // 源DLL路径 (用于LoadLibrary)
     // comModuleFunctions 表已收进 SymbolPayload (见结构体定义), 读 `P()`, 写 `W()`。
 
+    // 账 #b851 (KafraDesk 簇 D/A3): typelib TKIND_MODULE 里带 [dllimport] 入口的全局函数
+    //   (WinSubHook.tlb 的 CopyMemory / GetWindowRect / RegisterClassEx / CallWindowProc …)。
+    //   这类符号以内置 DeclareSub/DeclareFunc 形态登记, 指向 RTL 转发桩 vb6_di_<入口>;
+    //   空 = 普通符号, 不激活。
+    std::string typelibDiTarget;     // DI 桩目标名, 如 "vb6_di_GetWindowRect"
+    std::string typelibDiProto;      // 该 DI 桩的 extern 原型 (发码期注入模块头)
+
     // --- P24-04: VB_GlobalNameSpace promoted函数 (SymbolKind::ComGlobalNs) ---
     // coclass的VB_GlobalNameSpace=True时, 默认接口的Public方法提升为全局符号
     // 如VBMAN库的sGlobal._sGlobal.VBMAN() → 全局VBMAN函数

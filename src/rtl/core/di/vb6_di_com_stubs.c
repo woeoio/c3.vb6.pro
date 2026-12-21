@@ -289,6 +289,14 @@ intptr_t __stdcall vb6_di_PrintDlgExW(void* lpPrintDlgEx) {
 intptr_t __stdcall vb6_di_PrintDlgW(void* lpPrintDlg) {
     return ((intptr_t (WINAPI *)(void*))PrintDlgW)(lpPrintDlg);
 }
+/* RegCreateKeyExA (b851: KafraDesk modReg 的 Declare 补齐; 调用方已做 BSTR→ANSI) */
+intptr_t __stdcall vb6_di_RegCreateKeyExA(intptr_t hkey, BSTR lpSubKey, intptr_t Reserved, BSTR lpClass, intptr_t dwOptions, intptr_t samDesired, void* lpSecurityAttributes, int32_t* phkResult, int32_t* lpdwDisposition) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, BSTR, intptr_t, intptr_t, void*, int32_t*, int32_t*))RegCreateKeyExA)(hkey, lpSubKey, Reserved, lpClass, dwOptions, samDesired, lpSecurityAttributes, phkResult, lpdwDisposition);
+}
+/* RegDeleteValueA (b851: KafraDesk modReg 的 Declare 补齐) */
+intptr_t __stdcall vb6_di_RegDeleteValueA(intptr_t hkey, BSTR lpValueName) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))RegDeleteValueA)(hkey, lpValueName);
+}
 /* RegCloseKey */
 intptr_t __stdcall vb6_di_RegCloseKey(intptr_t HKey) {
     return ((intptr_t (WINAPI *)(intptr_t))RegCloseKey)(HKey);
@@ -300,6 +308,10 @@ intptr_t __stdcall vb6_di_RegOpenKeyExA(intptr_t HKey, BSTR lpSubKey, intptr_t u
 /* RegQueryValueExA */
 intptr_t __stdcall vb6_di_RegQueryValueExA(intptr_t HKey, BSTR lpValueName, intptr_t lpReserved, int32_t* lpType, BSTR lpData, int32_t* lpcbData) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, int32_t*, BSTR, int32_t*))RegQueryValueExA)(HKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
+}
+/* RegSetValueExA (b851: KafraDesk modReg 的 Declare 补齐) */
+intptr_t __stdcall vb6_di_RegSetValueExA(intptr_t hkey, BSTR lpValueName, intptr_t Reserved, intptr_t dwType, void* lpData, intptr_t cbData) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, intptr_t, void*, intptr_t))RegSetValueExA)(hkey, lpValueName, Reserved, dwType, lpData, cbData);
 }
 /* ReleaseStgMedium */
 void __stdcall vb6_di_ReleaseStgMedium(intptr_t ptrToStgMedium) {

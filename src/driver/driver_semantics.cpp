@@ -37,6 +37,140 @@ bool comSigReadShapeDiffers(const Symbol::ComMethodSig& oldSig, const Symbol::Co
     return false;
 }
 
+// 账 #b851 (KafraDesk 簇 D/A3): typelib TKIND_MODULE 里带 [dllimport] 入口的函数
+//   (WinSubHook.tlb 的 Gdi32/Kernel32/User32 模块函数 = VB6 的全局 Win32 API 声明) →
+//   内置 DeclareSub/DeclareFunc 符号, 指向 RTL 转发桩 vb6_di_<入口>。
+//   放在注入块外构造 Symbol: scripts/check_typelib_payload_writers.ps1 只扫描
+//   buildSharedTypelibSymbols 函数体里的 `auto X = make_unique<Symbol>` 字段写点,
+//   这里写 params 不会把 params 误收进"核心 payload 字段"名单。
+static Vb6Type typelibAbiToVb6(const std::string& abi, const std::string& typeName,
+                               const std::unordered_map<std::string, std::string>& records) {
+    if (abi.empty()) return Vb6Type::Long;
+    if (abi == "void") return Vb6Type::Void;
+    if (abi == "int8_t") return Vb6Type::SByte;
+    if (abi == "uint8_t") return Vb6Type::Byte;
+    if (abi == "int16_t") return Vb6Type::Integer;
+    if (abi == "uint16_t") return Vb6Type::UInteger;
+    if (abi == "int32_t") return Vb6Type::Long;
+    if (abi == "uint32_t") return Vb6Type::ULong;
+    if (abi == "int64_t") return Vb6Type::LongLong;
+    if (abi == "uint64_t") return Vb6Type::ULongLong;
+    if (abi == "float") return Vb6Type::Single;
+    if (abi == "double") return Vb6Type::Double;
+    if (abi == "BSTR") return Vb6Type::String;
+    if (abi == "VARIANT") return Vb6Type::Variant;
+    if (!abi.empty() && abi.back() == '*') return Vb6Type::LongPtr;
+    if (!typeName.empty()) {
+        auto rit = records.find(Symbol::toLower(typeName));
+        if (rit != records.end()) return Vb6Type::UserDefinedType;
+    }
+    return Vb6Type::Long;
+}
+
+// DI 桩 extern 原型里的 C 形参类型: 指针一律 void* (调用点已按 Declare 口径发 (void*)&…/
+// char* 缓冲, 与 RTL 桩体各形参宽度一致); 标量一律 intptr_t (x86 与 int32_t 同宽, 与
+// gen_di_stubs 产出的桩签名同口径); 浮点保持原样。
+static std::string typelibDiProtoType(const std::string& abi) {
+    if (abi == "float" || abi == "double") return abi;
+    if (abi.empty()) return "intptr_t";
+    if (abi == "char*" || abi == "wchar_t*" || abi.back() == '*') return "void*";
+    return "intptr_t";
+}
+
+static std::unique_ptr<Symbol> makeTypelibDllImportSymbol(
+    const ComMemberInfo& func,
+    const std::unordered_map<std::string, std::string>& records,
+    std::string& outTarget, std::string& outProto) {
+    if (!func.hasDllEntry || func.dllEntry.empty()) return nullptr;
+    std::string sanitized;
+    for (char c : func.dllEntry) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_') sanitized += c;
+        else sanitized += '_';
+    }
+    if (sanitized.empty()) return nullptr;
+    if (std::isdigit(static_cast<unsigned char>(sanitized[0]))) sanitized = "ord_" + sanitized;
+    outTarget = "vb6_di_" + sanitized;
+
+    const bool isVoidRet = (func.returnAbiType == "void" || func.returnAbiType.empty());
+    Vb6Type retVb6 = isVoidRet
+        ? Vb6Type::Void
+        : typelibAbiToVb6(func.returnAbiType, func.returnTypeName, records);
+    auto sym = std::make_unique<Symbol>(
+        isVoidRet ? SymbolKind::DeclareSub : SymbolKind::DeclareFunc,
+        func.realName.empty() ? func.name : func.realName,
+        retVb6, SourceLocation{}, AccessLevel::Public);
+    sym->isBuiltin = true;
+
+    std::vector<ParameterInfo> pis;
+    std::string protoParams;
+    for (size_t pi = 0; pi < func.params.size(); pi++) {
+        const ComParamInfo& param = func.params[pi];
+        const std::string& abi = param.abiType;
+        ParameterInfo info;
+        info.name = param.name.empty() ? ("p" + std::to_string(pi)) : param.name;
+        info.isOptional = param.isOptional;
+        if (abi == "char*" || abi == "wchar_t*") {
+            // ByVal String (LPSTR/LPWSTR): LPSTR 由 isDeclareAnsiCall 做 BSTR→ANSI 编组,
+            // LPWSTR 原样传 BSTR 指针 (两者 ABI 都是单个指针, 原型统一 void*)。
+            info.type = Vb6Type::String;
+            info.typeRefName = "String";
+            info.isByVal = true;
+        } else if (abi.empty() || abi == "void*") {
+            // As Any (ByRef Any): 调用点走 Declare 的 As Any 取址分支 (变量/字段链取址)。
+            info.type = Vb6Type::Unknown;
+            info.isByVal = false;
+            info.comAbiPointer = true;
+        } else if (abi.back() == '*') {
+            // 指针形参 = ByRef: 记录指针 → ByRef UDT (调用点发 (void*)&(var));
+            // 标量指针 → ByRef 标量; COM 接口指针 → ByVal 对象指针。
+            info.comAbiPointer = true;
+            info.isByVal = false;
+            std::string base = abi.substr(0, abi.size() - 1);
+            auto rit = records.find(Symbol::toLower(base));
+            if (rit != records.end()) {
+                info.type = Vb6Type::UserDefinedType;
+                info.typeRefName = rit->second;
+            } else if (base == "BSTR") {
+                info.type = Vb6Type::String;
+                info.typeRefName = "String";
+            } else if (base == "VARIANT") {
+                info.type = Vb6Type::Variant;
+            } else if (base == "IUnknown" || base == "IDispatch"
+                       || (!param.typeName.empty() && base == param.typeName)) {
+                info.type = Vb6Type::Object;
+                info.typeRefName = param.typeName;
+                info.isByVal = true;
+                info.comAbiPointer = false;
+            } else {
+                info.type = typelibAbiToVb6(base, std::string(), records);
+            }
+        } else {
+            info.isByVal = true;
+            info.type = typelibAbiToVb6(abi, param.typeName, records);
+            if (info.type == Vb6Type::UserDefinedType) {
+                info.typeRefName = records.at(Symbol::toLower(param.typeName));
+            } else if (info.type == Vb6Type::String) {
+                info.typeRefName = "String";
+            }
+        }
+        pis.push_back(std::move(info));
+        if (pi > 0) protoParams += ", ";
+        protoParams += typelibDiProtoType(abi);
+    }
+    sym->W().params = std::move(pis);
+
+    std::string retC = isVoidRet ? "void" : typelibDiProtoType(func.returnAbiType);
+    // 返回值窄整型 (RegisterClassEx → ATOM/int16_t) 与 RTL 桩返回类型逐字一致;
+    // 其余标量/句柄统一 intptr_t (与 RTL DI 桩族同口径)。
+    if (!isVoidRet && (func.returnAbiType == "int16_t" || func.returnAbiType == "uint16_t"
+                       || func.returnAbiType == "int8_t" || func.returnAbiType == "uint8_t")) {
+        retC = func.returnAbiType;
+    }
+    outProto = "extern " + retC + " __stdcall " + outTarget + "("
+             + (protoParams.empty() ? "void" : protoParams) + ");";
+    return sym;
+}
+
 void insertComMethod(Symbol& sym, const std::string& key, Symbol::ComMethodSig sig,
                      ComMemberKind kind) {
     bool incomingSetter = (kind == ComMemberKind::PropertyPut
@@ -146,6 +280,25 @@ std::unordered_set<std::string> Driver::collectDeclareAnsiNames() const {
             auto& dd = static_cast<DeclareDecl&>(*d);
             if (dd.isWide || dd.name.empty()) continue;  // ai/024: DeclareWide 不做 ANSI 转换
             names.insert(Symbol::toLower(dd.name));
+        }
+    }
+    // 账 #b851: typelib TKIND_MODULE 里带 [dllimport] 入口、且带 LPSTR (abiType "char*")
+    //   ByVal 字符串形参的函数 (WinSubHook 的 CreateWindowEx/GetModuleHandle/GetProcAddress/
+    //   LoadLibrary/UnregisterClass) 同样进名集 —— 调用点要按 ByVal String 做 BSTR→ANSI 编组。
+    if (typelibParser_) {
+        for (const auto& tl : typelibParser_->cachedResults()) {
+            if (!tl) continue;
+            for (const auto& mod : tl->modules) {
+                if (!mod) continue;
+                for (const auto& f : mod->functions) {
+                    if (!f.hasDllEntry || f.dllEntry.empty() || f.name.empty()) continue;
+                    bool hasAnsiStr = false;
+                    for (const auto& p : f.params) {
+                        if (p.abiType == "char*") { hasAnsiStr = true; break; }
+                    }
+                    if (hasAnsiStr) names.insert(Symbol::toLower(f.name));
+                }
+            }
         }
     }
     return names;
@@ -467,6 +620,20 @@ void Driver::buildSharedTypelibSymbols() {
                 csym->constType = Vb6Type::Long;
                 tab.define(std::move(csym));
             }
+            // 账 #b851 (KafraDesk 簇 D/A3): 带 [dllimport] 入口的模块函数 (WinSubHook.tlb 的
+            //   Gdi32/Kernel32/User32 = VB6 全局 Win32 API 声明) 也登记成内置 Declare 符号:
+            //   裸名 (CopyMemory/GetWindowRect/GetTickCount…) 与库名限定 (WinSubHook.CopyMemory)
+            //   皆可见, 目标为 RTL DI 桩 vb6_di_<入口>; 取址/As Any/BSTR→ANSI 编组全复用现有
+            //   Declare 通路。无 dllimport 入口 (普通 ActiveX DLL 模块函数) 不登记, 行为原样。
+            for (auto& func : mod->functions) {
+                if (!func.hasDllEntry || func.dllEntry.empty()) continue;
+                std::string diTarget, diProto;
+                auto fnSym = makeTypelibDllImportSymbol(func, typelibRecordCanonical, diTarget, diProto);
+                if (!fnSym) continue;
+                fnSym->typelibDiTarget = diTarget;
+                fnSym->typelibDiProto = diProto;
+                tab.define(std::move(fnSym));
+            }
             tab.define(std::move(sym));
         }
     }
@@ -622,6 +789,14 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                 }
                 case ASTNodeKind::PropertyDecl: {
                     auto& s = static_cast<PropertyDecl&>(*d); nm = s.name; acc = s.access; break;
+                }
+                case ASTNodeKind::DeclareDecl: {
+                    // 账 #b851 (KafraDesk 簇 C): 标准模块的 Public Declare (modAPI.bas 的
+                    //   `Public Declare Sub ReleaseCapture Lib "user32" ()`) 也是工程级可见名。
+                    //   此前只收 Sub/Function/PropertyDecl → 无 Option Explicit 的窗体
+                    //   (frmAbout/frmNewTrunk) 把裸调用 `ReleaseCapture` 当成未声明隐式
+                    //   Variant (`vb6_VARIANT ReleaseCapture; ReleaseCapture();` → C2063)。
+                    auto& s = static_cast<DeclareDecl&>(*d); nm = s.name; acc = s.access; break;
                 }
                 default: continue;
             }

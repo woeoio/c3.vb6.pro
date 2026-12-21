@@ -118,6 +118,15 @@
             // 成宽版, 而我们按 VB6 语义生成的是 ANSI(char*) 编组 → 窄缓冲交给宽 API,
             // 写入 UTF-16 后按 NUL 截断只读到首字符。用 Alias 名 (GetUserNameA) 天然
             // 绕开 SDK 的 A/W 宏。
+            // 账 #b851 (KafraDesk 簇 D/A3): typelib TKIND_MODULE 的 [dllimport] 函数
+            //   (WinSubHook.tlb 的 CopyMemory/GetTickCount/GetWindowRect…)。driver 已把它
+            //   登记成内置 Declare 符号并给出 RTL DI 桩目标; 这里直接发目标名 + 登记
+            //   extern 原型 (它没有 VB 源声明, 不走别名表/声明模块宏), 其后的零参裸引用
+            //   补 ()、调用点取址/As Any/ByRef/ANSI 编组原样复用 Declare 通路。
+            if (!sym->typelibDiTarget.empty()) {
+                ensureTypelibDiProto(*sym);
+                lastExpr_ = sym->typelibDiTarget;
+            } else {
             auto itAlias = declareAliasMap_.find(lower);
             if (itAlias != declareAliasMap_.end()) {
                 lastExpr_ = itAlias->second;  // 已清洗好的 C 标识符 (含 ord_ 前缀等)
@@ -130,6 +139,7 @@
                 auto& diTargets = CCodeGen::declareDiTargets();
                 auto itDi = diTargets.find(lower);
                 lastExpr_ = (itDi != diTargets.end()) ? itDi->second : cIdent(node.name);
+            }
             }
         } else if (sym->isExternal) {
             // 跨模块函数: 使用 vb6_<ModuleName>_<ProcName> 格式

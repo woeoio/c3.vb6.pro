@@ -184,15 +184,30 @@ void CCodeGen::visit(MemberAccessExpr& node) {
                 formNameC = itFtvC->second;
             const std::string formLowerC = Symbol::toLower(formNameC);
             const std::string memLowerC = Symbol::toLower(node.memberName);
-            if (memLowerC == "count"
+            // 账 #b851 (KafraDesk frmMain:911): 同一条跨窗体控件数组元成员路补齐
+            //   `Form.Ctrl.UBound` / `.LBound` (KafraDesk: `For i = 0 To mnuForm.mnuKafraSwitch.UBound`)。
+            //   此前只接 Count; UBound/LBound 落外层通用成员路, 内层 `Form.Ctrl` 被发成
+            //   零参 vb6_form_ctrl_<F>_<C>() (原型带 int32_t idx) ⇒ C2198。
+            //   计数访问器 vb6_form_ctrl_count_<F>_<C>() 返回元素个数; 控件数组下标从 0 起
+            //   ⇒ UBound = Count - 1, LBound = 0。Count 分支发码与管理文本逐字不变。
+            (void)0;
+            if ((memLowerC == "count" || memLowerC == "ubound" || memLowerC == "lbound")
                 && formLowerC != Symbol::toLower(moduleName_)
                 && knownFormModuleNames_.count(formLowerC)) {
                 if (const FrmControl* extC = findExternalFormControl(
                         formLowerC, innerC.memberName)) {
                     if (extC->index >= 0) {
-                        lastExpr_ = "vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
-                                    + cIdent(innerC.memberName)
-                                    + "()  /* external ctrl array Count */";
+                        if (memLowerC == "count") {
+                            lastExpr_ = "vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
+                                        + cIdent(innerC.memberName)
+                                        + "()  /* external ctrl array Count */";
+                        } else if (memLowerC == "lbound") {
+                            lastExpr_ = "0  /* external ctrl array LBound */";
+                        } else {
+                            lastExpr_ = "(vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
+                                        + cIdent(innerC.memberName)
+                                        + "() - 1)  /* external ctrl array UBound */";
+                        }
                         return;
                     }
                 }

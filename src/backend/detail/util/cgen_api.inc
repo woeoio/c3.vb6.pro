@@ -49,6 +49,13 @@
     void setFormModuleNames(const std::unordered_set<std::string>& names) { knownFormModuleNames_ = names; }
     // 账 #b848: 已加载 typelib 库名/模块名 (小写), driver 下发, 供成员访问识别 `Lib.Member`。
     void setTypelibLibNames(const std::unordered_set<std::string>& names) { knownTypelibLibNames_ = names; }
+    // 账 #b851 (KafraDesk 簇 D/A3): 登记 typelib [dllimport] 函数的 DI 桩 extern 原型。
+    //   调用点 (ident Declare 分支 / m22 库限定分支) 发 vb6_di_<entry> 前调用; 同一目标
+    //   只收一份, epilogue 注入模块头 (见 cgen_base_generate_epilogue.inc)。
+    void ensureTypelibDiProto(const Symbol& sym) {
+        if (sym.typelibDiTarget.empty() || sym.typelibDiProto.empty()) return;
+        typelibDiProtos_.emplace(sym.typelibDiTarget, sym.typelibDiProto);
+    }
     // 账 §56.48: 工程内**用户控件 (.ctl) 模块名**（小写）—— 发码侧那一问
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (UC 那一路的汇不接上线:
     // 那一路的包装器按值、处理器按地址, 本来就对不上, 接上线 = 把不一致接活)。

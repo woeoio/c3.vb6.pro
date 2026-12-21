@@ -147,9 +147,35 @@
             //   3 段 Lib.Enum.Member (eWindowClass.X) 归 b849。
             if (!qSym && !knownTypelibLibNames_.empty() && knownTypelibLibNames_.count(modLower2)) {
                 Symbol* bs848 = symTab_.lookup(Symbol::toLower(node.memberName));
+                // 账 #b851: 本模块同名 Declare/过程会遮蔽共享层的 typelib 符号
+                //   (KafraDesk cSubclass 有 Private Declare CopyMemory, 而 `WinSubHook.CopyMemory`
+                //   限定的是 typelib 入口); 库限定调用以共享层里的 typelib 符号为准。
+                if (const Scope* shTl851 = symTab_.sharedScope()) {
+                    Symbol* shSym851 = shTl851->lookupLocal(node.memberName);
+                    if (shSym851
+                        && (shSym851->kind == SymbolKind::DeclareSub
+                            || shSym851->kind == SymbolKind::DeclareFunc)
+                        && !shSym851->typelibDiTarget.empty()) {
+                        bs848 = shSym851;
+                    }
+                }
                 if (bs848 && bs848->hasConstValue
                     && (bs848->kind == SymbolKind::EnumMember || bs848->kind == SymbolKind::Constant)) {
                     lastExpr_ = std::to_string(bs848->constIntValue);
+                    return;
+                }
+                // 账 #b851 (KafraDesk 簇 D/A3): 库限定的 typelib [dllimport] 函数
+                //   (`WinSubHook.CopyMemory(...)` / `WinSubHook.CallWindowProc(...)` /
+                //   `WinSubHook.SetWindowLong(...)` …)。driver 已登记成内置 Declare 符号
+                //   (typelibDiTarget 非空); 这里直发 RTL DI 桩名 + 登记 extern 原型, 与裸名
+                //   走同一条 Declare 通路 (前面 callee_params 保留形参表 → 取址/As Any/ANSI
+                //   编组全部生效)。此前落 `vb6_WinSubHook_<F>` 未声明 (C4013→LNK2019)。
+                if (bs848 && (bs848->kind == SymbolKind::DeclareSub || bs848->kind == SymbolKind::DeclareFunc)
+                    && !bs848->typelibDiTarget.empty()) {
+                    ensureTypelibDiProto(*bs848);
+                    lastExpr_ = bs848->typelibDiTarget;
+                    if (bs848->kind == SymbolKind::DeclareFunc && bs848->P().params.empty() && !asCallCallee_)
+                        lastExpr_ += "()";
                     return;
                 }
             }

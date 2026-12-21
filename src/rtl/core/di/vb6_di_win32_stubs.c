@@ -223,6 +223,10 @@ intptr_t __stdcall vb6_di_FindNextFileA(intptr_t hFindFile, void* lpFindFileData
 intptr_t __stdcall vb6_di_FindNextFileW(intptr_t hFindFile, void* lpFindFileData) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))FindNextFileW)(hFindFile, lpFindFileData);
 }
+/* FindResourceA (b851: KafraDesk cDIBSectionRegion 的 Declare 补齐) */
+intptr_t __stdcall vb6_di_FindResourceA(intptr_t hModule, void* lpName, void* lpType) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, void*))FindResourceA)(hModule, lpName, lpType);
+}
 /* FindResourceW */
 intptr_t __stdcall vb6_di_FindResourceW(intptr_t hModule, intptr_t lpName, intptr_t lpType) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))FindResourceW)(hModule, lpName, lpType);
@@ -488,6 +492,10 @@ intptr_t __stdcall vb6_di_LCMapStringEx(intptr_t lpLocaleNameStringPt, int32_t d
 /* LCMapStringW */
 intptr_t __stdcall vb6_di_LCMapStringW(intptr_t LCID, intptr_t dwMapFlags, intptr_t lpSrcStr, intptr_t cchSrcStr, intptr_t lpDestStr, intptr_t cchDestStr) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))LCMapStringW)(LCID, dwMapFlags, lpSrcStr, cchSrcStr, lpDestStr, cchDestStr);
+}
+/* LoadLibraryExA (b851: KafraDesk cDIBSectionRegion 的 Declare 补齐; 调用方已做 BSTR→ANSI) */
+intptr_t __stdcall vb6_di_LoadLibraryExA(BSTR lpLibFileName, intptr_t hFile, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(BSTR, intptr_t, intptr_t))LoadLibraryExA)(lpLibFileName, hFile, dwFlags);
 }
 /* LoadLibraryExW */
 intptr_t __stdcall vb6_di_LoadLibraryExW(intptr_t lpLibFileName, intptr_t hFile, intptr_t dwFlags) {

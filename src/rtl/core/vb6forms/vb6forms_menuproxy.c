@@ -115,6 +115,30 @@ int32_t vb6_MenuTrackPopup(void* hMenu, void* ownerHwnd, int32_t x, int32_t y) {
     return (int32_t)cmd;
 }
 
+/* 账 #b851 (KafraDesk modWndProc: `mnuForm.PopupMenu mnuForm.mnu1` 的 LNK2019 _PopupMenu):
+ * 跨窗体菜单弹出。proxyToken 来自另一窗体的菜单访问器
+ * `vb6_form_ctrl_<Form>_<Menu>()` (vb6_MenuProxyMake(hMenuBar, id), id<0 = 顶层弹出菜单,
+ * 位置 = -1-id)。宿主窗口交该窗体的 HWND; **不带 TPM_RETURNCMD**: 选中后 Windows 把
+ * WM_COMMAND 发回该窗体 WndProc, 由其既有菜单命令派发调 Click 处理器 (跨模块的菜单
+ * Click 处理器是 private/static, 本模块直接调不到)。用户取消/点外面 ⇒ 不发 WM_COMMAND,
+ * 与 VB6 一致。坐标同 vb6_MenuTrackPopup 缺省: 当前鼠标位置。 */
+void vb6_MenuTrackPopupProxy(void* proxyToken, void* ownerHwnd) {
+    void* hMenu = NULL;
+    int32_t id = 0;
+    POINT pt;
+    HMENU popup;
+    if (!proxyToken || !ownerHwnd) return;
+    if (!vb6_MenuProxyDecode(proxyToken, &hMenu, &id)) return;
+    if (!hMenu) return;
+    popup = (id < 0) ? GetSubMenu((HMENU)hMenu, (int)(-1 - id)) : (HMENU)hMenu;
+    if (!popup) return;
+    if (!GetCursorPos(&pt)) return;
+    SetForegroundWindow((HWND)ownerHwnd);
+    TrackPopupMenu(popup, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+                   pt.x, pt.y, 0, (HWND)ownerHwnd, NULL);
+    PostMessageW((HWND)ownerHwnd, WM_NULL, 0, 0);
+}
+
 /* 写属性。value_void 是 vb6_ComPack* 出来的 VARIANT*。返回 1 = 已处理。
  * id > 0 → 命令 ID (叶子菜单项), 走 vb6_SetMenu* 家族;
  * id < 0 → 顶层弹出菜单, 位置 = -1-id, 只能按 MF_BYPOSITION 操作

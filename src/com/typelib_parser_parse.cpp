@@ -437,6 +437,30 @@ std::unique_ptr<ComModuleInfo> TypeLibParser::parseModule(void* pTypeInfo,
         ComMemberInfo member = parseFuncDesc(pTI, pFuncDesc, i);
         // 模块函数无vtable概念
         member.vtableIndex = -1;
+        // 账 #b851 (KafraDesk 簇 D/A3): 抓 [dllimport] 入口 (WinSubHook.tlb 的模块函数就是
+        //   VB6 的全局 Win32 API 声明)。GetDllEntry 给出真实 DLL + 导出名 (Alias 之后),
+        //   失败 = 普通 ActiveX DLL 模块函数, 保持原行为。
+        {
+            BSTR dllNameB = nullptr;
+            BSTR entryNameB = nullptr;
+            if (SUCCEEDED(pTI->GetDllEntry(pFuncDesc->memid, pFuncDesc->invkind,
+                                           &dllNameB, &entryNameB, nullptr))) {
+                auto bstrToAscii = [](BSTR b) -> std::string {
+                    std::string s;
+                    if (b) {
+                        for (UINT k = 0; k < SysStringLen(b); k++) s += (char)b[k];
+                        SysFreeString(b);
+                    }
+                    return s;
+                };
+                member.dllName = bstrToAscii(dllNameB);
+                member.dllEntry = bstrToAscii(entryNameB);
+                member.hasDllEntry = !member.dllEntry.empty();
+            } else {
+                if (dllNameB) SysFreeString(dllNameB);
+                if (entryNameB) SysFreeString(entryNameB);
+            }
+        }
         mod->functions.push_back(std::move(member));
         pTI->ReleaseFuncDesc(pFuncDesc);
     }

@@ -1094,7 +1094,14 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
                 // 命中不住时虽然仍答 false, 但命中同名 Variant 符号时就会误包装。
                 || knownNarrowIntVars_.count(lower)
                 || knownObjectVars_.count(lower)
-                || knownClassVars_.count(lower)) {
+                || knownClassVars_.count(lower)
+                // 账 #b851 (KafraDesk 簇 A4): 类型化 COM 接口形参/变量 (`Owner As WinSubHook.iSubclass`)
+                //   C 侧是 vb6_ComIface_<I>* 薄指针, 不是 vb6_VARIANT。限定类型名让
+                //   typeSys_.resolveTypeName 落空回 Variant, 形参登记时又进了 knownVariantVars_
+                //   (cgen_decl_proc.cpp:272 等), 于是 ObjPtr(Owner) 被包
+                //   vb6_VariantToObjectVal((*Owner)) ⇒ C2440 (cSubclass.c:112/114)。
+                //   与 knownObjectVars_/knownClassVars_ 同一条挡板: 确定不是 Variant。
+                || knownTypedComVars_.count(lower)) {
                 return false;
             }
             // 符号表查询

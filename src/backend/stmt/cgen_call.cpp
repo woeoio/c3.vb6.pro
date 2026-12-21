@@ -16,6 +16,49 @@ void CCodeGen::visit(CallStmt& node) {
     // （C2065 / C2039），运行期压根没有弹出。真实语义：在鼠标位置弹出该菜单，
     // 等用户选一项，按命令 ID 调对应的 `<菜单项>_Click`（用户取消 ⇒ 什么也不发生）。
     // RTL 侧 = vb6_MenuTrackPopup（TrackPopupMenu + TPM_RETURNCMD）；本处负责找 HMENU 与派发。
+    // 账 #b851 (KafraDesk modWndProc: `mnuForm.PopupMenu mnuForm.mnu1` → LNK2019 _PopupMenu):
+    //   跨窗体菜单弹出。限定式 callee 解析成
+    //   IndexOrCallExpr(callee=MemberAccessExpr(<窗体>, PopupMenu), positional=[<菜单>])。
+    //   菜单归另一窗体所有: 用该窗体的菜单代理访问器 vb6_form_ctrl_<Form>_<Menu>() 取
+    //   (HMENU,id) 令牌, 由 RTL vb6_MenuTrackPopupProxy 在该窗体上弹出 —— **不取
+    //   TPM_RETURNCMD**: 选中项由 Windows 发 WM_COMMAND 回该窗体 WndProc, 走它既有的
+    //   菜单命令派发调 Click 处理器 (跨模块的私有 Click 处理器是 static, 本模块直调不到)。
+    //   同模块/裸名 PopupMenu 仍走下面 §11.291 那条精确派发路, 发码不变。
+    if (node.callee && node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& iocX = static_cast<IndexOrCallExpr&>(*node.callee);
+        if (iocX.callee && iocX.callee->kind == ASTNodeKind::MemberAccessExpr
+            && !iocX.positional.empty() && iocX.positional[0]) {
+            auto& maX = static_cast<MemberAccessExpr&>(*iocX.callee);
+            if (Symbol::toLower(maX.memberName) == "popupmenu"
+                && maX.object && maX.object->kind == ASTNodeKind::IdentifierExpr) {
+                std::string ownerFormX = static_cast<IdentifierExpr&>(*maX.object).name;
+                auto itFtvX = knownFormTypeVars_.find(Symbol::toLower(ownerFormX));
+                if (itFtvX != knownFormTypeVars_.end()) ownerFormX = itFtvX->second;
+                const std::string ownerFormLowerX = Symbol::toLower(ownerFormX);
+                if (ownerFormLowerX != Symbol::toLower(moduleName_)
+                    && knownFormModuleNames_.count(ownerFormLowerX)) {
+                    const ASTNode* aX = iocX.positional[0].get();
+                    std::string menuNameX;
+                    if (aX->kind == ASTNodeKind::IdentifierExpr) {
+                        menuNameX = static_cast<const IdentifierExpr&>(*aX).name;
+                    } else if (aX->kind == ASTNodeKind::MemberAccessExpr) {
+                        menuNameX = static_cast<const MemberAccessExpr&>(*aX).memberName;
+                    }
+                    if (!menuNameX.empty()) {
+                        const std::string accX = "vb6_form_ctrl_" + cIdent(ownerFormX) + "_"
+                                               + cIdent(menuNameX);
+                        c_.emitLine("{  /* PopupMenu " + ownerFormX + "." + menuNameX + " */");
+                        c_.indent();
+                        c_.emitLine("vb6_MenuTrackPopupProxy(" + accX + "(), (void*)vb6_form_hwnd_"
+                                    + cIdent(ownerFormX) + "());");
+                        c_.dedent();
+                        c_.emitLine("}");
+                        return;
+                    }
+                }
+            }
+        }
+    }
     if (node.callee) {
         IdentifierExpr* pmIdent291 = nullptr;
         std::vector<ExprPtr>* pmArgs291 = nullptr;

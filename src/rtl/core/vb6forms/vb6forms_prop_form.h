@@ -69,6 +69,8 @@ void vb6_SetMenuVisible(void* menuHandle, int menuId, int32_t val);
 // x < 0 / y < 0 表示“用当前鼠标位置”（VB6 缺省口径）。
 // `ownerHwnd` 是给 TrackPopupMenu 的宿主窗口（窗体 HWND 或 UserControl 的 HWND）。
 int32_t vb6_MenuTrackPopup(void* hMenu, void* ownerHwnd, int32_t x, int32_t y);
+/* 账 #b851: 跨窗体 `FormX.PopupMenu FormX.Menu` —— proxyToken 来自 vb6_form_ctrl_<F>_<M>() */
+void vb6_MenuTrackPopupProxy(void* proxyToken, void* ownerHwnd);
 // 按钮Style属性 (P20-38)
 int32_t vb6_GetButtonStyle(void* hwnd);
 void vb6_SetButtonStyle(void* hwnd, int32_t val);

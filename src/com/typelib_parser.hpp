@@ -99,6 +99,14 @@ struct ComMemberInfo {
     //   没带值 → driver_semantics 即便登记 mod->constants 也无值可用 (COL_SYS_MASK 等裸用 C2065)。
     bool hasConstValue = false;
     int64_t constIntValue = 0;
+    // 账 #b851 (KafraDesk 簇 D/A3): TKIND_MODULE 函数的 [dllimport] 入口元数据
+    //   (ITypeInfo::GetDllEntry)。WinSubHook.tlb 的 Gdi32/Kernel32/User32 模块用它声明
+    //   全局可调用的 Win32 API (CopyMemory→kernel32.dll:RtlMoveMemory、
+    //   GetVersionEx→GetVersionExA、RegisterClassEx→RegisterClassExA …)。
+    //   空 = 非 dllimport 函数 (普通 ActiveX DLL 模块函数)。
+    bool hasDllEntry = false;
+    std::string dllName;
+    std::string dllEntry;       // 真实导出名 (Alias 之后, 大小写敏感)
 };
 
 // ============================================================
