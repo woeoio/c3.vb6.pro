@@ -162,3 +162,22 @@ b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON
 - CI: GitHub run `50921975161`（head `943cc4c9`）**23/23 success**。
 - 本地 `tests\run_tests.ps1 -Category compile`: **203 PASS / 1 FAIL / 204**；唯一 FAIL 为本机 `extender_global_census` 的 PhotoDemon.vbp 已知 OOM 环境问题（手动终止涨到 9.6GB 的 C3 后记为 emitted 0 bytes；CI 绿），b856 静态门与所有其他用例全绿。
 - 备注: frmPopup 的布局在 120 DPI 下被 `modAFS` 0.8 缩放、窗口宽度小于子控件绝对 X 时（如 Delete id=112）点击坐标落在窗口外，属于已挂账高 DPI 布局问题，不是按钮事件未接线；必要验收前先 activate 再 topmove 拉到 360x420 可点到。
+
+## ✅ b857 (裸 PopupMenu <OtherForm>.<Menu> 跨窗体菜单代理 — frmMain 右键菜单)
+现象: b856 运行验收中主窗体右键无菜单弹出。`bg.frm` (VB_Name = frmMain) 自身没有 `VB.Menu`, 但 `Form_MouseDown` 写 `PopupMenu mnuForm.mnu1`, 菜单挂在隐藏窗体 mnuForm 上。
+根因: 旧裸 `PopupMenu` 分支只取首实参成员短名 `mnu1`, 再按当前模块生成 `GetSubMenu(GetMenu(frmMain), 0)`; frmMain 无菜单 → `GetMenu` 返回 NULL, `TrackPopupMenu` 无可弹菜单。b851 只覆盖了限定式 `mnuForm.PopupMenu ...`。
+修: `src/backend/stmt/cgen_call.cpp` 的裸 `PopupMenu` 分支在旧短名回落前识别首实参 `MemberAccessExpr` (`<窗体名>.<菜单名>`); 宿主名经 `knownFormTypeVars_` 别名归一后 ∈ `knownFormModuleNames_` 且非当前模块 → 发 `{ /* PopupMenu <Owner>.<Menu> */ vb6_MenuTrackPopupProxy(vb6_form_ctrl_<Owner>_<Menu>(), (void*)vb6_form_hwnd_<Owner>()); }`, 与 b851 限定式路径同构, 选中项由宿主窗体 WndProc 的 `WM_COMMAND` 派发 Click。
+守门: `tests/b857_crossform_popupmenu/` (B857.vbp + F1.frm 无自有菜单/`PopupMenu F2.m1` + F2.frm 拥有 m1 + Mod857.bas 模块级同式) + `scripts/check_b857_crossform_popupmenu.ps1` (BOM+CRLF) + `tests/run_tests.ps1` 静态门/emit shape/absent 针。
+证据: KafraDesk `--emit-c` 的 `frmMain_Form_MouseDown` 发出 `vb6_MenuTrackPopupProxy(vb6_form_ctrl_mnuForm_mnu1(), (void*)vb6_form_hwnd_mnuForm());`; 运行期右键后 `#32768` 菜单窗口出现。
+
+## ✅ b858 (typelib 限定枚举类型数组 —— 修右键菜单「关闭」后运行期 error 450)
+现象: b857 后右键菜单能弹出, 选底部「关闭」项 → VB 运行错误 450 (Wrong number of arguments or invalid property assignment), frmMain 未卸载; `err29.txt` 记录 `Unhandled error 450` / `pump caught err=450`。
+根因: `err30` 探针 + `KafraDesk Original.map` 符号化定位到 `vb6_ObjectRequireScalar` (450 对象转标量), 调用来自 `vb6_ObjectScalarDouble`; 生成码对应 `cSubclass.DelMsgSub` 的 `aMsgTblB(i)` 读取。`cSubclass.cls` 声明 `Private aMsgTblB() As WinSubHook.eMsg` (`eMsg` 为 WinSubHook.tlb 的 TKIND_ENUM); driver 只按裸名登记 `eMsg` 为 EnumType(Long), `resolveArrayElemType` 拿整串 `WinSubHook.eMsg` 查符号 miss → 数组元素退 Object ⇒ 字段发成 `vb6_sa_ptr` (Object 数组), 元素里存的消息号整数被 `vb6_ObjectScalarDouble` 当非空活对象解引用 → 450; 关闭菜单 `Unload frmMain` → `Form_Unload` → cSubclass.DelMsg 触发。形参数组 `aMsgTbl()` 同样退成 `VB6_SA_AT(void*, ...)`。
+修: `src/backend/expr/cgen_expr_array.cpp` 的 `resolveArrayElemType` 增加窄门控: `SimpleTypeRef.name` 含点号、前缀 ∈ `knownTypelibLibNames_` 且最后一个点后的裸名在类型符号表中为 `SymbolKind::EnumType` → 返回 `Vb6Type::Long`。不改动共享参数装箱路径; 仅限类型库限定枚举数组。
+守门: `tests/b858_tlb_enum_array/` (B858.vbp + C858.cls 含类字段数组 `Private aTbl() As WinSubHook.eMsg` / `aTblB()` 与形参数组 `PutInto(aArg() As WinSubHook.eMsg)` + Mod858.bas + vendored WinSubHook.tlb) + `scripts/check_b858_tlb_enum_array.ps1` (BOM+CRLF) + `tests/run_tests.ps1` 静态门/emit shape/absent 针。
+证据: 新 C3 重编 KafraDesk x86 exit=0; `kafra_emit_b858.txt` 发 `vb6_SafeArray1D* aMsgTblB; /* Long array */`、`VB6_SA_AT(int32_t, (*aMsgTbl), nEntry)` 等, 不再有 `vb6_ObjectScalarDouble` 于该路径; 运行副本实测右键 → 点菜单底部「关闭」项 → 进程干净退出 (`err33.txt` 无 `Unhandled`/`C3_ERR unhandled`/`pump caught err`, PID 已退)。
+登记 / CI / 状态:
+- 提交: `d0c3ab79` fix(cgen/b857-b858) (源码+夹具+静态门+run_tests 登记); `4fdc8f9f` chore(emit) 登记 emit-manifest (+4 新行: b857 2 + b858 2, 硬漂移 0 / env 仅编码差 341 未动 / 纯 CRLF+BOM)。github/origin 已同步 HEAD `4fdc8f9f`。
+- CI: GitHub run `50936046913` (head `4fdc8f9f`) **23/23 success**。
+- 本地 `tests\run_tests.ps1 -Category compile`: 首跑 **204 PASS / 2 FAIL / 206** (`extender_global_census` 本机 PhotoDemon OOM 已知环境问题 + `manifest_coverage` 首跑尚未登记 4 新行); Bless 后 `check_manifest_coverage.ps1` K1..K3 PASS (inputs=1514), 等效仅剩已知 PhotoDemon OOM 1 项 (CI 绿)。
+- 下一步: frmPopup Delete 确认（MsgBox，先备份/恢复 memos.txt）、Mini/Exit/Nothing、ListView 项切换、mnuOptions/mnuFolder 菜单、mnuExplore、保存/新建/删除、关闭重开、托盘等仍在运行期验收清单; `ucShadow` 的 `Set .Owner = Me` (`iWindow`) 与高 DPI 0.8 缩放仍为挂账项。
