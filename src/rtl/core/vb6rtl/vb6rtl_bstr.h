@@ -315,10 +315,14 @@ static inline void vb6_FixedStrAssign(char* buf, int32_t cap, BSTR value) {
     if (!buf || cap <= 0) return;
     for (int32_t i = 0; i < cap; i++) buf[i] = ' ';
     if (!value) return;
+    // b862: 按 BSTR 的完整字符数转换并拷贝 (含内嵌 vbNullChar)。
+    // 旧实现遇到第一个 NUL 就停, 把 `"text" & vbNullChar` 赋给 UDT 的 String * N
+    // 字段时丢掉 NUL 并用空格填满 → Win32 ANSI 结构体 (NOTIFYICONDATA.szTip)
+    // 没有 NUL 终止; 保留内嵌 NUL 才与 VB6 定长串语义一致。
     char* src = vb6_BSTR_ToANSI_cap(value);
     if (!src) return;
-    int32_t n = 0;
-    while (n < cap && src[n] != '\0') n++;
+    int32_t srcLen = vb6_BSTR_ToANSILen(value);
+    int32_t n = srcLen < cap ? srcLen : cap;
     if (n > 0) memcpy(buf, src, (size_t)n);
     vb6_FreeANSI(src);
 }

@@ -129,8 +129,25 @@ void SemanticAnalyzer::fillTypeMemberFixedBounds(TypeDecl& node) {
             [&](const Symbol::UdtMemberInfo& m) {
                 return Symbol::toLower(m.name) == Symbol::toLower(memberPtr->name);
             });
-        if (itMi == typeSym->udtMembers.end() || !memberPtr->arraySize) continue;
+        if (itMi == typeSym->udtMembers.end()) continue;
         Symbol::UdtMemberInfo& mi = *itMi;
+        // b862: 定长串标量成员的 N 也在这里补折 (声明模块之外的 udtFixedStrFieldLen_
+        // 为空, 跨模块赋值目标判定需要符号表里的长度)。
+        if (memberPtr->type && memberPtr->type->kind == ASTNodeKind::FixedStringTypeRef
+            && !memberPtr->arraySize && !memberPtr->isArrayDynamic) {
+            if (mi.isFixedString) {
+                auto& fsType = static_cast<FixedStringTypeRef&>(*memberPtr->type);
+                int64_t fsLen = 0;
+                if (fsType.length
+                    && evalEnumMemberConstInt(fsType.length.get(), fsLen,
+                                              symTab_.currentScope())
+                    && fsLen > 0) {
+                    mi.fixedStringLen = (int32_t)fsLen;
+                }
+            }
+            continue;
+        }
+        if (!memberPtr->arraySize) continue;
         if (mi.arrayRank <= 0) continue;
         std::vector<int64_t> fL, fU;
         bool boundsOk = true;

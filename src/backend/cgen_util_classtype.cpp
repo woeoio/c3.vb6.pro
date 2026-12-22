@@ -1579,16 +1579,39 @@ std::string CCodeGen::fixedStrLenOfExpr(const ASTNode& expr,
     // ② UDT 字段: `r.f` —— 先求对象是哪个 UDT (inferUdtTypeOfExpr 认得裸 UDT 变量、
     //    嵌套 UDT 字段、SA_AT 数组元素等既有形状), 再查该 UDT 的定长字段表。
     //    刻意**不问**字段名跨 UDT 是否唯一: 类型来自对象, 同名不同 UDT 各查各的。
+    // b862: udtFixedStrFieldLen_ 在生成每个模块前清空, 声明模块之外查不到。
+    // 跨模块 (如 NOTIFYICONDATA 在 modAPI.bas 声明、frmTray.frm 的 With 块里赋
+    // .szTip) 回退符号表 UdtMemberInfo::fixedStringLen, 否则目标被当 BSTR 发
+    // vb6_BSTR_AssignMove 写进 char[N]。
+    auto lookupFixedStrLen = [&](const std::string& udtCType,
+                                 const std::string& memberName) -> std::string {
+        auto uit = udtFixedStrFieldLen_.find(udtCType);
+        if (uit != udtFixedStrFieldLen_.end()) {
+            auto mit = uit->second.find(Symbol::toLower(memberName));
+            if (mit != uit->second.end() && !mit->second.empty()) return mit->second;
+        }
+        const Symbol* sym = nullptr;
+        if (udtCType.rfind("vb6_type_", 0) == 0 && udtCType.size() > 9) {
+            const Symbol* s = symTab_.lookupModule(udtCType.substr(9));
+            if (s && s->kind == SymbolKind::UserDefinedType) sym = s;
+        }
+        if (sym && sym->kind == SymbolKind::UserDefinedType) {
+            const std::string lower = Symbol::toLower(memberName);
+            for (const auto& mi : sym->udtMembers) {
+                if (Symbol::toLower(mi.name) == lower
+                    && mi.isFixedString && mi.fixedStringLen > 0) {
+                    return std::to_string(mi.fixedStringLen);
+                }
+            }
+        }
+        return "";
+    };
     if (expr.kind == ASTNodeKind::MemberAccessExpr) {
         auto& ma = static_cast<const MemberAccessExpr&>(expr);
         if (!ma.object) return "";
         const std::string objUdt = inferUdtTypeOfExpr(*ma.object);
         if (objUdt.rfind("vb6_type_", 0) != 0) return "";
-        auto uit = udtFixedStrFieldLen_.find(objUdt);
-        if (uit == udtFixedStrFieldLen_.end()) return "";
-        auto mit = uit->second.find(Symbol::toLower(ma.memberName));
-        if (mit == uit->second.end()) return "";
-        return mit->second;
+        return lookupFixedStrLen(objUdt, ma.memberName);
     }
     // ③ With 块成员: `.f` (WithMemberExpr) —— 对象是 With 临时指针, 其类型由
     //    knownUdtVars_ 按临时名查到 (与 visit(WithMemberExpr&) 的 Unknown 档同一把尺),
@@ -1602,11 +1625,7 @@ std::string CCodeGen::fixedStrLenOfExpr(const ASTNode& expr,
         auto& wmFs = static_cast<const WithMemberExpr&>(expr);
         auto vit = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
         if (vit == knownUdtVars_.end()) return "";
-        auto uit = udtFixedStrFieldLen_.find(vit->second);
-        if (uit == udtFixedStrFieldLen_.end()) return "";
-        auto mit = uit->second.find(Symbol::toLower(wmFs.memberName));
-        if (mit == uit->second.end()) return "";
-        return mit->second;
+        return lookupFixedStrLen(vit->second, wmFs.memberName);
     }
     // ④ §11.232 (第二百五十刀): 定长串**数组元素** `a(1)` / `b(1,2)` —— 基名在
     //    fixedStrArrayElemLen_ 里 (数组声明处登记, 模块级那份跨过程恢复)。

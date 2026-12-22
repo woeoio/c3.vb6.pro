@@ -450,6 +450,10 @@ struct Symbol {
         // 发码侧的 udtFixedStrFieldLen_ 只有**声明模块**才填得到; 使用方模块拿到的
         // 是随符号表拷过来的这条标记, 深拷贝据此走 memcpy 而不是 BSTR (跨模块 C2106).
         bool isFixedString = false;
+        // b862: 定长串长度 N 的折叠值 (仅标量 `As String * N`, 常量表达式在声明模块
+        // 注册完 Const 后由 fillTypeMemberFixedBounds 补填)。发码侧 udtFixedStrFieldLen_
+        // 按模块清空，跨模块判断目标字段是否内联 char[N] 只能靠符号表这份长度。
+        int32_t fixedStringLen = 0;
     };
     std::vector<UdtMemberInfo> udtMembers;
 
