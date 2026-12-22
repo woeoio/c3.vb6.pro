@@ -53,6 +53,13 @@ Has "R2 首调缓存 attributes 且新搜索/续读都过 vb6_DirAccept" (
     $rc.Contains('while (!vb6_DirAccept(&vb6_dir_data, vb6_dir_attributes))') -and
     $rc.Contains('if (!vb6_DirAccept(&vb6_dir_data, vb6_dir_attributes))'))
 Has "R2 继续搜索仍跳过 . 和 .." ($rc.Contains('wcscmp(fd->cFileName, L".") == 0'))
+Has "R2b 精确路径查询保留存在性语义 (无通配符跳过属性过滤)" (
+    $rc.Contains('vb6_dir_exact = 1;') -and
+    $rc.Contains('if (vb6_dir_exact)') -and
+    $rc.Contains('if (dc == L''*'' || dc == L''?'') { vb6_dir_exact = 0; break; }'))
+Has "R2b 通配符扫描走 BSTR 长度索引 (owned_temp_keeps 静态门口径)" (
+    $rc.Contains('int dirPathLen = vb6_BSTR_Len(pathname);') -and
+    -not $rc.Contains('for (const wchar_t* p = pathname'))
 
 Has "R3 B859.vbp / ModB859.bas 在位" ((Test-Path -LiteralPath $vbp) -and (Test-Path -LiteralPath $mod))
 $mc = Read-Text $mod
