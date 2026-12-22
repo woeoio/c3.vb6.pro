@@ -507,9 +507,6 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     static const char* const kOD_ClipSetText[] = { nullptr, "1" };
     static const char* const kOD_ClipGetText[] = { "1" };
     static const char* const kOD_ClipGetData[] = { "2" };
-    static const char* const kNames_ClipSet[]  = { "text", "format" };
-    static const char* const kNames_ClipFmt[]  = { "format" };
-    static const char* const kNames_ClipData[] = { "data", "format" };
     static const char* const kOD_ErrRaise[]    = { nullptr, "(BSTR)0", "(BSTR)0", "(BSTR)0", "0" };
     // 账 #305 第二百四十一刀 (甲): 这一族每档的 VB 形参名，口径取自仓里的 VB6 手册
     // docs/vb6-manual/07-方法/Raise 方法.md —— `Raise number, source, description, helpfile, helpcontext`，
@@ -563,10 +560,10 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     //   三家共用 kOD_FormatNum（位置 0 是 value，其余 1..4 省略档 = "-1" = 各用自己的默认）。
     { "vb6_FormatCurrency", kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
     { "vb6_FormatPercent",  kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
-        { "vb6_Clipboard_SetText", kOD_ClipSetText, sizeof(kOD_ClipSetText) / sizeof(kOD_ClipSetText[0]), true, kNames_ClipSet },
-        { "vb6_Clipboard_GetText", kOD_ClipGetText, sizeof(kOD_ClipGetText) / sizeof(kOD_ClipGetText[0]), true, kNames_ClipFmt },
-        { "vb6_Clipboard_GetData", kOD_ClipGetData, sizeof(kOD_ClipGetData) / sizeof(kOD_ClipGetData[0]), true, kNames_ClipFmt },
-        { "vb6_Clipboard_SetData", kOD_ClipSet,   sizeof(kOD_ClipSet) / sizeof(kOD_ClipSet[0]),         true, kNames_ClipData },
+        { "vb6_Clipboard_SetText", kOD_ClipSetText, sizeof(kOD_ClipSetText) / sizeof(kOD_ClipSetText[0]), true, nullptr },
+        { "vb6_Clipboard_GetText", kOD_ClipGetText, sizeof(kOD_ClipGetText) / sizeof(kOD_ClipGetText[0]), true, nullptr },
+        { "vb6_Clipboard_GetData", kOD_ClipGetData, sizeof(kOD_ClipGetData) / sizeof(kOD_ClipGetData[0]), true, nullptr },
+        { "vb6_Clipboard_SetData", kOD_ClipSet,   sizeof(kOD_ClipSet) / sizeof(kOD_ClipSet[0]),         true, nullptr },
         { "vb6_ErrRaiseEx",     kOD_ErrRaise,    sizeof(kOD_ErrRaise) / sizeof(kOD_ErrRaise[0]),       true,  kNames_ErrRaise },
         { "vb6_DeleteSetting",   kOD_DelSetting,  sizeof(kOD_DelSetting) / sizeof(kOD_DelSetting[0]),   false },
     };
