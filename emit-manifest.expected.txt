@@ -1,4 +1,4 @@
-﻿# emit-manifest.expected.txt - 全语料发码形状的期望清单（账 #245 / #267 那一格落成的一句可判红的话）
+# emit-manifest.expected.txt - 全语料发码形状的期望清单（账 #245 / #267 那一格落成的一句可判红的话）
 #
 # 每行 = 一份输入的哈希行：sha256=<归一化全文> ascii256=<纯 ASCII 行> rc=<退出码> bytes=<归一化字节> <relpath>。
 # 由 CI 的 Emit manifest 作业（门 #960、head 5363a956、pe-lnk=14.51）产出，与本机 14.29 那台**逐行相同**：
@@ -1562,8 +1562,8 @@ sha256=e51a1f642f8e7433befb2b20054143a80106f99861b17ee12fec4b00e5c5fac5 ascii256
 sha256=7804220a61bd39aa3eb3a0e75418746003cc77b7c6a9fc745db573e0723a04ae ascii256=14a5cf618558c8e41a48b6a190df9b8e77fd2774e92e2c6d270a8eaad379d52b rc=0 bytes=12619 tests/b865_imagelist_bmp_palette/B865.vbp
 sha256=a20c672e3dc16774137ac4818be2605844dec0a18dfb970ea0b0b8e80f93b1a2 ascii256=a5f4135b2c56e89688c046c73e8e6d6c0fb8cc2e420084937077ba2b82f222f0 rc=0 bytes=25628 tests/b866_app_members/b866.vbp
 sha256=dbff0d29bac4daed30764de0d7e05a4bc83986b1bed6ef4dce074fa18357fdf0 ascii256=a5f4135b2c56e89688c046c73e8e6d6c0fb8cc2e420084937077ba2b82f222f0 rc=0 bytes=25281 tests/b866_app_members/Mod866.bas
-sha256=d7e18df1bcfbb630dcbfcbbd17757e8c81a4c30bedd9de1cdef3e16615bf874e ascii256=69cd7c17ef2ddec7442441952b272c52ce6af26d2c50e9c8196bd16d1c89abf9 rc=0 bytes=34441 tests/b867_clipboard/b867.vbp
-sha256=7f141419a3bcdd03e6e2603e7625f9b080180267572b72d156bd6b691963881f ascii256=1c57f97c9cf75534d25fff2bdde5907c982c432f666c9858c2073c2ca0b16a3c rc=0 bytes=34016 tests/b867_clipboard/Mod867.bas
+sha256=157e043134b9dd06a7fb6c93eaa3e8335c73759881c8858a5a155081f446f7f2 ascii256=c5c12b95ed844282ee5d91d7bcc0727824ecbcf23db6fffa903854097243d9de rc=0 bytes=34111 tests/b867_clipboard/b867.vbp
+sha256=1d72d707caa1e08a58e81326e32e4e90974d84d6ac8c01ac8170560ec5743ba3 ascii256=b3ceb44b6b1e74742e0530f973bf67efd787d184b3ab5c5ef67da15cac6c610d rc=0 bytes=33686 tests/b867_clipboard/Mod867.bas
 # 2026-12-21: b846 register tests/b846_class_ident (B846.vbp + modMain.bas) — Class as identifier (soft keyword) guard fixture for KafraDesk cWindow.cls. Hard drift 0 on the existing corpus (VB6 has no Class statement keyword, so no green project used it as one; the CI emit job added ONLY these 2 rows).
 # 2026-12-21: b847 register tests/b847_tlb_mod_const (b847.bas hermetic + B847.vbp env-tier) — typelib TKIND_MODULE Public Const captured+registered bare (KafraDesk COL_SYS_MASK). Vendored WinSubHook.tlb referenced by relative path (also locks the relative .tlb-load). Hard drift 0 on the existing corpus (only these 2 new rows).
 # 2026-12-21: b848 register tests/b848_tlb_libqual (b848.bas + B848.vbp env-tier) — typelib Lib.Member qualified-const fold (KafraDesk WinSubHook.MSG_BEFORE); b849 register tests/b849_formpub_variant/B849.vbp — formpub As Variant direct handoff (vbman demo2 regression fix). All rows taken from the CI blessed manifest for tip e92a7f0c (ci/emit-manifest); only these 3 new rows added, no existing input's ascii256/rc changed (hard drift 0).
