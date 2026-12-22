@@ -211,15 +211,29 @@ bool Driver::collectModuleReferenceNames(
 }
 
 namespace {
-// 符号名是否在模块引用集合中 (大小写不敏感; 兼容 [Name] 转义形式)
+// 符号名是否在模块引用集合中 (大小写不敏感; 兼容 [Name] 转义形式;
+// 泛型物化扁名 Base_G<n>_Arg... 还要回看基名 Base —— 调用点写的是基名/OF 实参).
 bool nameReferenced(const std::unordered_set<std::string>& refs,
                     const std::string& lowerName) {
-    if (refs.count(lowerName)) return true;
+    auto matchOne = [&](const std::string& nm) -> bool {
+        if (refs.count(nm)) return true;
+        for (size_t i = 1; i + 3 < nm.size(); ++i) {
+            if (nm[i] != '_' || nm[i + 1] != 'g') continue;
+            size_t j = i + 2;
+            if (j >= nm.size() ||
+                nm[j] < '0' || nm[j] > '9') continue;
+            while (j < nm.size() && nm[j] >= '0' && nm[j] <= '9') ++j;
+            if (j < nm.size() && nm[j] == '_' && refs.count(nm.substr(0, i))) {
+                return true;
+            }
+        }
+        return false;
+    };
     if (lowerName.size() >= 2 && lowerName.front() == '['
         && lowerName.back() == ']') {
-        return refs.count(lowerName.substr(1, lowerName.size() - 2)) != 0;
+        return matchOne(lowerName.substr(1, lowerName.size() - 2));
     }
-    return false;
+    return matchOne(lowerName);
 }
 }  // namespace
 

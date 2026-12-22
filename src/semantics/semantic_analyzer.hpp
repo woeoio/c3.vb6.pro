@@ -13,11 +13,30 @@
 #include <string>
 #include <map>
 #include <set>
+#include <memory>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <iostream>
 
 namespace vb6c3 {
+
+// 全工程共享的只读名字集合: 内部只持一枚 shared_ptr (539 个模块不各自深拷),
+// count() 保留 .count(...) 调用形态供静态哨兵核对唯一消费点。
+struct SharedNameSet {
+    std::shared_ptr<const std::unordered_set<std::string>> data;
+
+    SharedNameSet() = default;
+    SharedNameSet(std::shared_ptr<const std::unordered_set<std::string>> s)
+        : data(std::move(s)) {}
+    SharedNameSet& operator=(std::shared_ptr<const std::unordered_set<std::string>> s) {
+        data = std::move(s);
+        return *this;
+    }
+    size_t count(const std::string& key) const {
+        return data ? data->count(key) : 0;
+    }
+};
 
 // 成员级 `Implements I.M[, I.N]` 尾子句的定位键 (tB 扩展, ai/022 B02b):
 // (所属过程声明节点, 子句在该声明尾部列表中的序号).
@@ -198,11 +217,11 @@ public:
     bool memberObjCtx_ = false;
     // 全工程共读一份 (shared_ptr 由 Driver 持有): 旧实现 539 模块各拷贝 5 张
     // 名字表 (PhotoDemon 每份数千项, 累计百万级字符串堆分配)。
-    std::shared_ptr<const std::unordered_set<std::string>> projModuleNames_;
-    std::shared_ptr<const std::unordered_set<std::string>> projPublicProcs_;
-    std::shared_ptr<const std::unordered_set<std::string>> projPublicConsts_;
-    std::shared_ptr<const std::unordered_set<std::string>> projPublicVars_;  // 账 #278 §B118: 标准模块 Public 变量
-    std::shared_ptr<const std::unordered_set<std::string>> projFormNames_;   // 账 #278 §B110: 窗体模块名 (默认实例)
+    SharedNameSet projModuleNames_;
+    SharedNameSet projPublicProcs_;
+    SharedNameSet projPublicConsts_;
+    SharedNameSet projPublicVars_;  // 账 #278 §B118: 标准模块 Public 变量
+    SharedNameSet projFormNames_;   // 账 #278 §B110: 窗体模块名 (默认实例)
 
     // 类继承 (tB, B08c): `obj.<成员>` 的 Protected 越权判定, 命中即报错并返回 true。
     // 只在"接收者解析得出工程类 + 链上最近的声明者把它声明成 Protected + 当前模块不在那条

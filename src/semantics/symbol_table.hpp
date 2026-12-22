@@ -598,6 +598,10 @@ public:
     // 共享符号层 (非拥有). 只有模块级作用域设置, 由 SymbolTable::setSharedScope 下发。
     void setSharedScope(const Scope* s) { sharedScope_ = s; }
     const Scope* sharedScope() const { return sharedScope_; }
+    // 这一层是 Driver 全工程共享的 VB6 内建符号表。共享化前内建符号在各模块本地
+    // 裸键上, 查找优先级高于本地同名 Property 的 $pg/$pl/$ps 后缀键; 见 lookupOwnLocal。
+    void setBuiltinLayer(bool v) { builtinLayer_ = v; }
+    bool isBuiltinLayer() const { return builtinLayer_; }
 
     // 精确存储键查找: 本地优先, 未命中回退共享层.
     // 用途: SymbolTable::define/defineExternal 的"这个名字是否已被占用"判定 ——
@@ -639,6 +643,7 @@ private:
     ScopeKind kind_;
     Scope* parent_;
     const Scope* sharedScope_ = nullptr;  // 非拥有; 仅模块级作用域可非空
+    bool builtinLayer_ = false;            // 共享内建符号表 (见 setBuiltinLayer)
     // 已被本地用户声明遮蔽的共享层名字 (小写裸名), 见 shadowShared().
     std::unordered_set<std::string> shadowedShared_;
     std::unordered_map<std::string, std::unique_ptr<Symbol>> symbols_;  // key=storageKey()

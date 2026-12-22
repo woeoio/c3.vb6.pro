@@ -824,6 +824,7 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
     // 内建符号 (常量/函数/内置对象) 全工程只造一份, 各模块按
     // 模块本地 → builtinTable_ → typelibTable_ 的共享链只读回退。
     builtinTable_ = std::make_unique<SymbolTable>(*diag_);
+    builtinTable_->moduleScope()->setBuiltinLayer(true);
     if (typelibTable_) {
         builtinTable_->setSharedScope(typelibTable_->moduleScope());
     }

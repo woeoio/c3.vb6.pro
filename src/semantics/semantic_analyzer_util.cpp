@@ -786,25 +786,21 @@ bool SemanticAnalyzer::checkProtectedVisibility(const Expr& obj, const std::stri
 bool SemanticAnalyzer::namesProjectLevel(const std::string& name) const {
     if (name.empty()) return false;
     const std::string lk = ifaceLower(name);
-    auto hasProjName = [&](const std::shared_ptr<const std::unordered_set<std::string>>& s,
-                           const std::string& k) {
-        return s && s->count(k) != 0;
-    };
-    if (hasProjName(projPublicProcs_, lk)) return true;
+    if (projPublicProcs_.count(lk)) return true;
     // 模块级 Public Const / Public Enum 成员: **裸名位就是它的合法位置** (VB6 工程级常量),
     // 所以不像模块名那样要挑位置。账 #278 §B106。
-    if (hasProjName(projPublicConsts_, lk)) return true;
+    if (projPublicConsts_.count(lk)) return true;
     // 标准模块的模块级 Public 变量: 与 Public 过程/常量同格, 裸名位合法。账 #278 §B118。
     // 只做**精确名字**匹配 (与上面两份同款, 仅大小写折叠), 所以拼错的名字照旧报 VB3001;
     // 也别在这里加"前缀/驼峰"之类的宽松匹配 —— 那等于把误报换成漏报。
-    if (hasProjName(projPublicVars_, lk)) return true;
+    if (projPublicVars_.count(lk)) return true;
     // 工程内**窗体名**: VB6 里它就是默认实例，两个位都合法（`Unload TmForm2` 站在裸名位、
     // `TmForm2.Visible` 站在限定符位）。唯一的例外与发码侧同一处口径：窗体模块里指着**自己**
     // 那个名字不走那条路（`cgen_expr_ident_symbol.inc` 的 `lower != knownFormName_`），
     // 放行它等于把一条 C2065 判成合法。账 #278 §B110。
-    if (hasProjName(projFormNames_, lk) &&
+    if (projFormNames_.count(lk) &&
         !(currentModule_ && ifaceLower(currentModule_->moduleName) == lk)) return true;
-    return memberObjCtx_ && hasProjName(projModuleNames_, lk);
+    return memberObjCtx_ && projModuleNames_.count(lk);
 }
 
 // 判据 = (文档类别, 对象名) 一格一格对，不靠字符串猜 (.ctl 与 .pag 的隐式对象前缀不同:

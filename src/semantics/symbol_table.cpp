@@ -35,6 +35,17 @@ Symbol* Scope::lookupOwnLocal(const std::string& name) const {
     if (it != symbols_.end()) {
         return it->second.get();
     }
+    // 共享内建层在共享化前位于每模块本地表的裸键上 ⇒ 旧行为里它优先于同名
+    // 本地 Property 后缀键。典型: Form 模块里注入外部 `Property Get Left` 后,
+    // 裸 `Left$` 仍须解析到内建 Function（窗体伪属性分支的 builtinCallWins68）
+    // 而不是 vb6_GetControlLeft(hwnd) 后再拼实参（C2197）。仅当本模块未声明
+    // 同名用户符号遮蔽内建时生效（shadowShared）。
+    if (sharedScope_ && sharedScope_->isBuiltinLayer() && !isShadowed(lower)) {
+        auto sit = sharedScope_->symbols_.find(lower);
+        if (sit != sharedScope_->symbols_.end()) {
+            return sit->second.get();
+        }
+    }
     // 再查找Property Get (key == lowerName + "$pg") - 默认返回Property Get
     it = symbols_.find(lower + "$pg");
     if (it != symbols_.end()) {
