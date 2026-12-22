@@ -108,7 +108,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "fillcolor",       "FillColor",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "forecolor",       "ForeColor",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "hdc",             "hDC",             Vb6Type::LongPtr,  HPF_BARE},
-    {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_NONE},
+    {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_BARE},
     {"UserControl", "hwnd",            "hWnd",            Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "mouseicon",       "MouseIcon",       Vb6Type::Unknown,  HPF_NONE},
     // 账 #305 第四百三刀: MousePointer 从 HPF_NONE 改 HPF_BARE —— McListBox.ctl 在**非** MousePointer
@@ -133,11 +133,11 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "size",            "Size",            Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "textheight",      "TextHeight",      Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "textwidth",       "TextWidth",       Vb6Type::Unknown,  HPF_METHOD},
-    {"UserControl", "width",           "Width",           Vb6Type::Long,     HPF_NONE},    // 对象成员只登记用于**拼写规范化**; 值面一律不答 (各有专用通道: Controls 集合走
+    {"UserControl", "width",           "Width",           Vb6Type::Long,     HPF_BARE},    // 对象成员只登记用于**拼写规范化**; 值面一律不答 (各有专用通道: Controls 集合走
     // vb6_UC_Controls()、Parent 链由 Fix 133u 在 cgen_base.cpp 改写、Font 是
     // vb6_ComIface_Font*, 装箱比较本来就不该按标量发)。
     {"UserControl", "ambient",         "Ambient",         Vb6Type::Unknown,  HPF_NONE},
-    {"UserControl", "font",            "Font",            Vb6Type::Unknown,  HPF_NONE},
+    {"UserControl", "font",            "Font",            Vb6Type::Object,   HPF_NONE},
     // 账 #257: ParentControls 的真实答复是 vb6_UC_ParentControls() (父容器的集合,
     // uc_controls.c), 恒 NULL 的空桩 vb6_UserControl_ParentControls 不该被发码 ——
     // `UserControl.ParentControls.Count` 以前发成 vb6_ComGetIntProp((void*)NULL, L"Count")
@@ -157,6 +157,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     // 刻意不复用 `vb6_PropertyPage_Controls` —— 那枚是恒 NULL 的空桩，发出去是"枚举得空集"。
     {"PropertyPage", "controls",         "Controls",         Vb6Type::Unknown, HPF_BARE | HPF_CHANNEL, "vb6_UC_Controls"},
     {"PropertyPage", "hwnd",             "hWnd",             Vb6Type::LongPtr, HPF_BARE},
+    {"PropertyPage", "refresh",          "Refresh",          Vb6Type::Unknown,  HPF_METHOD},
     {"PropertyPage", "scaleheight",      "ScaleHeight",      Vb6Type::Long,    HPF_BARE},
     {"PropertyPage", "scalemode",        "ScaleMode",        Vb6Type::Long,    HPF_BARE},
     {"PropertyPage", "selectedcontrols", "SelectedControls", Vb6Type::Unknown, HPF_BARE | HPF_METHOD},
@@ -186,7 +187,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"Ambient", "displayasdefault", "DisplayAsDefault", Vb6Type::Boolean,  HPF_NONE},
     {"Ambient", "displayname", "DisplayName", Vb6Type::String,   HPF_NONE},
     {"Ambient", "forecolor",   "ForeColor",   Vb6Type::Long,     HPF_NONE},
-    {"Ambient", "font",        "Font",        Vb6Type::Unknown,  HPF_NONE},
+    {"Ambient", "font",        "Font",        Vb6Type::Object,   HPF_NONE},
     {"Ambient", "righttoleft", "RightToLeft", Vb6Type::Integer,  HPF_NONE},
     {"Ambient", "usermode",    "UserMode",    Vb6Type::Boolean,  HPF_NONE},};
 

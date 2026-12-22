@@ -764,6 +764,19 @@ public:
         auto it = implicitVars_.find("<mod>" + moduleLower + "$" + procLower);
         return it == implicitVars_.end() ? nullptr : &it->second;
     }
+    // 隐式 ReDim 局部动态数组: ReDim 未声明目标时按元素类型预声明为 1D 动态数组.
+    // key = 源变量名小写; value = {原始拼写, 元素类型}.
+    void addImplicitArrayVar(const std::string& moduleLower, const std::string& procLower,
+                             const std::string& varName, Vb6Type elemType) {
+        implicitArrayVars_["<mod>" + moduleLower + "$" + procLower]
+            [Symbol::toLower(varName)] = {varName, elemType};
+    }
+    const std::unordered_map<std::string, std::pair<std::string, Vb6Type>>*
+    implicitArrayVarsFor(const std::string& moduleLower,
+                         const std::string& procLower) const {
+        auto it = implicitArrayVars_.find("<mod>" + moduleLower + "$" + procLower);
+        return it == implicitArrayVars_.end() ? nullptr : &it->second;
+    }
 
 private:
     Diagnostics& diag_;
@@ -772,6 +785,8 @@ private:
     Scope* current_;
     std::vector<std::unique_ptr<Scope>> scopes_;
     std::unordered_map<std::string, std::unordered_set<std::string>> implicitVars_;
+    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<std::string, Vb6Type>>>
+        implicitArrayVars_;
     // Fix 216: 被用户成员顶掉的内置函数符号留档 (见 lookupShadowedBuiltin 的注释)。
     std::unordered_map<std::string, std::unique_ptr<Symbol>> shadowedBuiltins_;
 

@@ -49,7 +49,7 @@
         // 当IdentifierExpr引用这些函数时，必须生成调用(带括号)
         static const std::unordered_set<std::string> zeroArgBuiltinFuncs = {
             "now", "date", "time", "freefile", "command", "curdir", "timer",
-            "rnd", "erl", "doevents"
+            "rnd", "erl", "doevents", "loadpicture"
         };
         if (zeroArgBuiltinFuncs.count(lower)) {
             // Fix 041: Rnd() requires 1 arg (int32_t seed). Emit vb6_Rnd(1) not vb6_Rnd().

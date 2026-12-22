@@ -1023,3 +1023,37 @@ intptr_t __stdcall vb6_di_GetProcAddress(intptr_t hModule, BSTR lpProcName) {
     }
     return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetProcAddress)(hModule, lpProcName);
 }
+
+/* ---- Additional GDI/User32 Declare stubs used by APIBible ----
+ * A-version String parameters are delivered by generated code as char* ANSI
+ * buffers (vb6_BSTR_ToANSI_cap); keep the incoming pointer verbatim. */
+intptr_t __stdcall vb6_di_SetWindowTextA(intptr_t hwnd, void* lpString) {
+    return ((intptr_t (WINAPI *)(intptr_t, const char*))SetWindowTextA)(
+        hwnd, (const char*)lpString);
+}
+intptr_t __stdcall vb6_di_GetWindowTextA(intptr_t hwnd, void* lpString, intptr_t cch) {
+    return ((intptr_t (WINAPI *)(intptr_t, char*, int))GetWindowTextA)(
+        hwnd, (char*)lpString, (int)cch);
+}
+intptr_t __stdcall vb6_di_FrameRect(intptr_t hDC, void* lpRect, intptr_t hBrush) {
+    return ((intptr_t (WINAPI *)(intptr_t, const RECT*, intptr_t))FrameRect)(
+        hDC, (const RECT*)lpRect, hBrush);
+}
+intptr_t __stdcall vb6_di_SetPixelV(intptr_t hDC, intptr_t X, intptr_t Y, intptr_t crColor) {
+    return ((intptr_t (WINAPI *)(intptr_t, int, int, COLORREF))SetPixelV)(
+        hDC, (int)X, (int)Y, (COLORREF)crColor);
+}
+intptr_t __stdcall vb6_di_CreatePolygonRgn(void* lpPoint, intptr_t nCount, intptr_t nPolyFillMode) {
+    return ((intptr_t (WINAPI *)(const POINT*, int, int))CreatePolygonRgn)(
+        (const POINT*)lpPoint, (int)nCount, (int)nPolyFillMode);
+}
+intptr_t __stdcall vb6_di_GetNearestColor(intptr_t hDC, intptr_t crColor) {
+    return ((intptr_t (WINAPI *)(intptr_t, COLORREF))GetNearestColor)(
+        hDC, (COLORREF)crColor);
+}
+intptr_t __stdcall vb6_di_SaveDC(intptr_t hDC) {
+    return ((intptr_t (WINAPI *)(intptr_t))SaveDC)(hDC);
+}
+intptr_t __stdcall vb6_di_RestoreDC(intptr_t hDC, intptr_t nSavedDC) {
+    return ((intptr_t (WINAPI *)(intptr_t, int))RestoreDC)(hDC, (int)nSavedDC);
+}

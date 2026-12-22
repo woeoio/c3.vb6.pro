@@ -422,6 +422,15 @@
                     auto itOrigMV = knownFormControlOriginalNames_.find(knownFormName_);
                     hwndMV = "vb6_hwnd_" + (itOrigMV != knownFormControlOriginalNames_.end()
                                             ? cIdent(itOrigMV->second) : moduleName_);
+                } else {
+                    // 跨窗体默认实例 `frmColorPicker.Move ...` (As <窗体> 变量同路):
+                    // 接收者是窗体名 → 走该窗体默认实例 hwnd, 生成 vb6_ControlMove.
+                    std::string formMV = objIdMV.name;
+                    auto itFtvMV = knownFormTypeVars_.find(objLowerMV);
+                    if (itFtvMV != knownFormTypeVars_.end()) formMV = itFtvMV->second;
+                    if (knownFormModuleNames_.count(Symbol::toLower(formMV))) {
+                        hwndMV = "vb6_form_hwnd_" + cIdent(formMV) + "()";
+                    }
                 }
             } else if (maMV.object->kind == ASTNodeKind::MeExpr
                        && isFormModule_ && !knownFormName_.empty()) {

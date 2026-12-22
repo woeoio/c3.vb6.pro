@@ -107,6 +107,14 @@ static void fixupScreenMouseIcon(std::string& line) {
 static void fixupUserControlParentChain(std::string& line) {
     static const char kBase[] = "vb6_UserControl_Parent";
     const size_t kLen = sizeof(kBase) - 1;
+    auto ciEq = [&line](size_t at, const char* s, size_t n) -> bool {
+        if (at + n > line.size()) return false;
+        for (size_t i = 0; i < n; ++i) {
+            if (std::tolower(static_cast<unsigned char>(line[at + i]))
+                != std::tolower(static_cast<unsigned char>(s[i]))) return false;
+        }
+        return true;
+    };
     bool hit = false;
     size_t pos = 0;
     while ((pos = line.find(kBase, pos)) != std::string::npos) {
@@ -116,18 +124,18 @@ static void fixupUserControlParentChain(std::string& line) {
         bool prevOk = (pos == 0) ||
                       !(std::isalnum(static_cast<unsigned char>(line[pos - 1])) || line[pos - 1] == '_');
         if (longer || !prevOk) { pos = after; continue; }
-        if (line.compare(after, 12, ".Icon.Handle") == 0) {
+        if (ciEq(after, ".Icon.Handle", 12)) {
             line.replace(pos, kLen + 12, "vb6_UC_ParentIconHandle()");
             pos += 27;
-        } else if (line.compare(after, 5, ".hWnd") == 0
+        } else if (ciEq(after, ".hWnd", 5)
                    && (after + 5 >= line.size() ||
                        !(line[after + 5] == '.'))) {
             line.replace(pos, kLen + 5, "vb6_UC_ParentHwnd()");
             pos += 20;
-        } else if (line.compare(after, 6, ".Move(") == 0) {
+        } else if (ciEq(after, ".Move(", 6)) {
             line.replace(pos, kLen + 6, "vb6_UC_ParentMove(");
             pos += 20;
-        } else if (line.compare(after, 10, ".BackColor") == 0) {
+        } else if (ciEq(after, ".BackColor", 10)) {
             // ucTreeView: ucScrollbar.ctl `UserControl.BackColor = UserControl.Parent.BackColor`
             // 生成 `vb6_UserControl_BackColor = vb6_UC_ParentObject().BackColor;`.
             // Parent 的 BackColor 就是容器的 ambient 底色 (RTL 已有这枚全局)。

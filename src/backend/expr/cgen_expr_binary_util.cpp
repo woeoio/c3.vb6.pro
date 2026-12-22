@@ -268,13 +268,13 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
                + expr + ")))";
     }
     if (expr.find("vb6_ComCall(") == 0 || expr.find("vb6_ComCallByDispid(") == 0) {
-        return "vb6_CStrStrict(vb6_VariantFromComResult(" + expr + "))";
+        return "vb6_CStrStrict(vb6_ComDefaultVariant(vb6_VariantFromComResult(" + expr + ")))";
     }
     // Fix 092w: 链式默认属性访问结果 (vb6_VariantFromComResult(vb6_ComCall(...))) 是
     // vb6_VARIANT — BSTR 上下文需提取为字符串, 否则 C2440 (Demo_Database 506)。
     // 必须放在 vb6_BSTR 子串检查之前 (实参中可能含 vb6_BSTR_FromStr)。
     if (expr.find("vb6_VariantFromComResult(") == 0) {
-        return "vb6_CStrStrict(" + expr + ")";
+        return "vb6_CStrStrict(vb6_ComDefaultVariant(" + expr + "))";
     }
     // P24-01: COM属性返回int/double, 需转BSTR
     // ⚠ 必须是**顶层前缀**判定 (与 Fix 100a / 100d 同一族修法)。原来这里是未锚定的
@@ -457,7 +457,8 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
         // (点「Collection Lookup Sort」/「IListItem Hack」两个单选即复现)。
         // 两支 setter 的第二形参都是 void* bstrText/bstrTag，语义同为 BSTR。
         || writeFn.find("SetControlTag") != std::string::npos
-        || writeFn.find("SetToolTipText") != std::string::npos) {
+        || writeFn.find("SetToolTipText") != std::string::npos
+        || writeFn == "vb6_SetSelText") {
         return wrapToBSTR(valExpr, valueNode);
     }
     // Fix <vbeclipse> 2026-10-06: Picture 属性写遇到 Variant 载体实参 (如

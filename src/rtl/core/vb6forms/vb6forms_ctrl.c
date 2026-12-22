@@ -455,6 +455,16 @@ void vb6_UCInstMove(void* hwnd, double L, double T, double W, double H) {
     vb6_ControlMove(hwnd, L, T, W, H, 15);
 }
 
+// VB6 `Form.Refresh` / `Control.Refresh`: force an immediate repaint.
+void vb6_ControlRefresh(void* hwnd) {
+    hwnd = vb6_CtlWin(hwnd);
+    HWND hW = (HWND)hwnd;
+    if (hW && IsWindow(hW)) {
+        InvalidateRect(hW, NULL, TRUE);
+        UpdateWindow(hW);
+    }
+}
+
 void vb6_ControlMove(void* hwnd, double L, double T, double W, double H, int mask) {
     void* ctlObj = hwnd;   /* OCX 控件对象 (若实参是控件而非 HWND); 见下面的 SyncRects */
     hwnd = vb6_CtlWin(hwnd);

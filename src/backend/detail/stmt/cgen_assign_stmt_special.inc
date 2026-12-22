@@ -214,6 +214,10 @@
                     if (isVariantSlot(midValue, node.value.get())) {
                         // §11.231: Null 替换串必报 94（与 visit(MidStmt) 同一条严格站）。
                         midValue = "vb6_CStrStrict(" + midValue + ")";
+                    } else {
+                        // 数值/日期等标量替换串按 VB6 隐式转字符串 (CStr(Value) → "1")，
+                        // 不能把整数当 BSTR 指针传给 vb6_MidSet (AV)。
+                        midValue = wrapToBSTR(midValue, *node.value);
                     }
                     c_.emitLine("vb6_MidSet(&" + midTarget + ", " + midStart + ", " + midLen + ", " + (call.positional.size() >= 3 ? "1" : "0") + ", " + midValue + ");  /* Mid$ statement */");
                     return;

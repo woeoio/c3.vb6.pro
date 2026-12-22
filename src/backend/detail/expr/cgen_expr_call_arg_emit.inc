@@ -1232,6 +1232,11 @@
                         }
                     }
                 }
+                if (argVal == "vb6_UserControl_ScaleWidth"
+                    || argVal == "vb6_UserControl_ScaleHeight") {
+                    // 宏展开是函数调用, 不可取址 — 走复合字面量分支.
+                    isSimpleIdent = false;
+                }
                 if (isSimpleIdent && !argVal.empty()) {
                     // Fix 079: If the simple identifier is a ByRef param of the current function,
                     // it's already a pointer (T*) — pass directly, don't add &.
@@ -1797,6 +1802,11 @@
                                 }
                             }
                         }
+                    }
+                    // UC 文件顶部把这两个宏定义成 vb6_UC_Scale*Of((void*)me), 不是左值, 不能取址.
+                    if (argValLv092z == "vb6_UserControl_ScaleWidth"
+                        || argValLv092z == "vb6_UserControl_ScaleHeight") {
+                        isLvChain092z = false;
                     }
                     if (isSaAtField113f) isLvChain092z = true;
                     if (isLvChain092z && !isSaAtField113f) {

@@ -52,10 +52,15 @@
                 auto& innerHp = static_cast<const MemberAccessExpr&>(*maHp->object);
                 if (innerHp.object && innerHp.object->kind == ASTNodeKind::IdentifierExpr
                     && Symbol::toLower(
-                           static_cast<const IdentifierExpr&>(*innerHp.object).name) == "usercontrol"
-                    && Symbol::toLower(innerHp.memberName) == "parent"
-                    && !knownLocalVars_.count("parent")) {
-                    objNameHp = "parent";
+                           static_cast<const IdentifierExpr&>(*innerHp.object).name) == "usercontrol") {
+                    const std::string innerMemHp = Symbol::toLower(innerHp.memberName);
+                    if (innerMemHp == "parent" && !knownLocalVars_.count("parent")) {
+                        objNameHp = "parent";
+                    } else if (innerMemHp == "ambient" && !knownLocalVars_.count("ambient")) {
+                        objNameHp = "ambient";
+                    } else if (innerMemHp == "extender" && !knownLocalVars_.count("extender")) {
+                        objNameHp = "extender";
+                    }
                 }
             }
             const std::string objLowerHp = Symbol::toLower(objNameHp);
@@ -108,7 +113,11 @@
                     // 先按 VB6 隐式转换取 BSTR，再搬指针。
                     Vb6Type extType3 = Vb6Type::Unknown;
                     if (hostPseudoValueType("Extender", maHp->memberName, extType3, false)
-                        && extType3 == Vb6Type::String && isVariantType(node.value.get())) {
+                        && extType3 == Vb6Type::String
+                        && (isVariantType(node.value.get())
+                            || isVariantSlot(a3, nullptr)
+                            || a3 == "vb6_VariantEmpty()"
+                            || a3 == "vb6_VariantNull()")) {
                         a3 = "vb6_VariantToString(" + a3 + ")";
                     }
                     if (hostPseudoIsNumeric("Extender", maHp->memberName) && isVariantSlot(a3, nullptr)) {  // P1.3: ast 不可得 (a3 为 valHp 局部副本)

@@ -318,6 +318,10 @@
                 lastExpr_ = "vb6_form_show_" + cIdent(objFormName331) + "(NULL)";
                 return;
             }
+            if (memLower == "refresh") {
+                lastExpr_ = "vb6_ControlRefresh(" + extFormHwnd + ")  /* external form refresh */";
+                return;
+            }
             std::string extReadFn = getControlPropReadFn(FrmControlType::Form, node.memberName);
             if (!extReadFn.empty()) {
                 lastExpr_ = extReadFn + "(" + extFormHwnd + ")  /* external form prop */";

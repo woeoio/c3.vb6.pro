@@ -625,15 +625,35 @@
                                 _ctrlLower160 = Symbol::toLower(_ma160.memberName);
                             }
                         }
+                    } else if (_ma.object->kind == ASTNodeKind::IndexOrCallExpr) {
+                        // 控件数组元素 `ctlArr(idx)` 作 Property Set 接收者:
+                        // emitExpr 给出 vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)（宿主窗口指针），
+                        // 与普通控件名同样需要经 vb6_UC_InstanceOf 反查成 UserControl 实例指针。
+                        auto& _ic160 = static_cast<const IndexOrCallExpr&>(*_ma.object);
+                        if (_ic160.callee && _ic160.callee->kind == ASTNodeKind::IdentifierExpr) {
+                            const std::string _arrName160 = static_cast<const IdentifierExpr&>(
+                                *_ic160.callee).name;
+                            const std::string _arrLower160 = Symbol::toLower(_arrName160);
+                            if (knownControlArrays_.count(_arrLower160)) {
+                                _ctrlOrig160 = _arrName160;
+                                _ctrlLower160 = _arrLower160;
+                            }
+                        }
                     }
                     auto itUC160 = _ctrlLower160.empty()
                         ? knownUserControlCtrlVars_.end()
                         : knownUserControlCtrlVars_.find(_ctrlLower160);
                     if (itUC160 != knownUserControlCtrlVars_.end()) {
-                        auto itCtrl160 = knownFormControls_.find(_ctrlLower160);
-                        std::string hwnd160 = (itCtrl160 != knownFormControls_.end())
-                            ? makeCtrlHwndArg(_ctrlLower160, itCtrl160->second)
-                            : ("vb6_hwnd_" + cIdent(_ctrlOrig160));
+                        const bool _isCtrlArr160 = knownControlArrays_.count(_ctrlLower160) > 0;
+                        std::string hwnd160;
+                        if (_isCtrlArr160) {
+                            hwnd160 = _objE;
+                        } else {
+                            auto itCtrl160 = knownFormControls_.find(_ctrlLower160);
+                            hwnd160 = (itCtrl160 != knownFormControls_.end())
+                                ? makeCtrlHwndArg(_ctrlLower160, itCtrl160->second)
+                                : ("vb6_hwnd_" + cIdent(_ctrlOrig160));
+                        }
                         _objE = "(vb6_cls_" + cIdent(itUC160->second)
                               + "*)vb6_UC_InstanceOf(" + hwnd160 + ")";
                     }
@@ -741,7 +761,7 @@
                     // 装箱走 boxToVariant 这一权威 (按 VB 声明类型选档)。
                     _arg2 = boxToVariant(node.value.get(), _valE);
                 } else if (_arg2 != "NULL" && _arg2 != "0" && _arg2[0] != '&'
-                           && _arg2.find("vb6_ComPack") == std::string::npos
+                           && _arg2.rfind("vb6_ComPack", 0) != 0
                            && !_psValByVal166) {
                     _arg2 = "&(void*){" + _valE + "}";
                 }

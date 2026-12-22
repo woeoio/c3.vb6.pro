@@ -129,6 +129,17 @@
                 lastExpr_ = comObjExpr_;
                 return;
             }
+            if (hostNameHp == "usercontrol"
+                && Symbol::toLower(midHp.memberName) == "ambient"
+                && !knownLocalVars_.count("ambient")) {
+                // `UserControl.Ambient.<成员>` 折到环境全局 (vb6_Ambient_*),
+                // 此前发 `vb6_UserControl_Ambient.<成员>` (C2039: 结构体无此字段).
+                const std::string ambSymHp = hostPseudoRtlSymbol("Ambient", node.memberName);
+                if (!ambSymHp.empty()) {
+                    lastExpr_ = ambSymHp;
+                    return;
+                }
+            }
             if (hostPseudoIsObject(hostNameHp)
                 && hostPseudoChannel(hostNameHp, midHp.memberName, chanDockHp)) {
                 comObjExpr_ = "(void*)" + chanDockHp + "()";

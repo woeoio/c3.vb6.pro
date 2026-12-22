@@ -410,6 +410,9 @@ void CCodeGen::visit(MidStmt& node) {
         // §11.231 (第二百四十九刀): 真机 F6 `Mid(s,1)=Null变量` ⇒ **94**。
         // vb6_VariantToString 对 Null 静默给空串；严格站才与真机同号。
         valueVar = "vb6_CStrStrict(" + valueVar + ")";
+    } else {
+        // 数值/日期等标量替换串按 VB6 隐含转字符串 (CStr) 后再交给 MidSet。
+        valueVar = wrapToBSTR(valueVar, *node.value);
     }
     // Emit target variable address
     // 左值求值期间关掉虚表派发 (ai/022 B08e-4 站点⑭: Pattern C/D2 要对这段文本做

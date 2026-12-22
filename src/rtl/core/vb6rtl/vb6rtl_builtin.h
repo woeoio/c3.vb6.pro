@@ -206,6 +206,8 @@ BSTR vb6_CStr(vb6_VARIANT x);
 // 与 vb6_CStr 分开的理由: & 运算与 Debug.Print 仍然按"宽松"走(各自另有口径,
 // 后者 VB6 打的是文本 "Null"), 不能一刀切。
 BSTR vb6_CStrStrict(vb6_VARIANT x);
+// 值上下文里的 COM 调用结果: 若为 dispatch 对象则取默认成员 (VB6 隐式默认属性)。
+vb6_VARIANT vb6_ComDefaultVariant(vb6_VARIANT v);
 // §11.225 (第二百四十三刀): `&` 的两个出口。
 //   vb6_AmpStr: 一侧能是 Null 时，把这一侧折成 BSTR —— Null ⇒ NULL（当空串用）、
 //               Empty ⇒ 空串、其余照 vb6_CStr。

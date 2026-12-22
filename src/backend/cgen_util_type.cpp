@@ -1995,6 +1995,8 @@ bool CCodeGen::isVariantSlot(const std::string& cExpr, const Expr* ast) const {
     }
     if (start >= cExpr.size()) return false;
 
+    if (cExpr == "vb6_UserControl_Font" || cExpr == "vb6_Ambient_Font") return false;
+
     // 账 #305 §B171 (第六十二刀): 类字段的 Variant 槽读 —— 此前这一问只认得「函数交槽」那一族
     //   (下面的前缀表) 与「数组元素是槽」那一族, 成员读一律答否, 于是实参装箱的两站把整只
     //   vb6_VARIANT 塞进标量槽 (`.bstrVal=h->PZ` ⇒ cl C2440, 两台都没 exe)。

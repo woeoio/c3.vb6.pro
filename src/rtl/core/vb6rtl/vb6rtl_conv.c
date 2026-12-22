@@ -651,6 +651,18 @@ BSTR vb6_CStr(vb6_VARIANT x) {
 // 宽松成 0，按宿主差异记账，不当真值）。
 // 为什么单独开一枚而不改 vb6_CStr：`&` 与 Debug.Print 仍走宽松口径
 // （前者 VB6 是 Null 传播、后者打印文本 "Null"，两格都另算）。
+extern void* vb6_ComGetDefaultValue(void* disp);
+extern vb6_VARIANT vb6_VariantFromComResult(void* v);
+// 值上下文里拿到 COM 调用返回的对象（如 Recordset.Fields(0)）: VB6 自动取默认成员
+// (Fields(n).Value)，这里只在结果确实是 dispatch 对象时做一次默认成员取值。
+vb6_VARIANT vb6_ComDefaultVariant(vb6_VARIANT v) {
+    if (v.vt == vb6_vtDispatch && v.pdispVal) {
+        void* dv = vb6_ComGetDefaultValue((void*)v.pdispVal);
+        if (dv) return vb6_VariantFromComResult(dv);
+    }
+    return v;
+}
+
 BSTR vb6_CStrStrict(vb6_VARIANT x) {
     if (x.vt == vb6_vtNull) {
         vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Conversion"),

@@ -2117,7 +2117,7 @@ vb6_VARIANT vb6_LoadResString(vb6_VARIANT resourceId) {
     // 逐字节实测: block 7 = 5×[0000](空条目) + [0C 00]"ResString-OK" + 10×[0000],
     // 长度恰好 56 字节。旧的 wcslen 游走把长度词当首字符, 读出 CHR$(12)&s。
     int32_t id = vb6_ResIdOf(&resourceId);
-    if (id >= 1) {
+    if (id >= 0) {
         int32_t block = id / 16 + 1;
         int32_t slot = id % 16;
         HRSRC hr = FindResourceW(NULL, MAKEINTRESOURCEW(block), RT_STRING);

@@ -996,6 +996,20 @@ std::string CCodeGen::canonicalClassMemberName(const std::string& className,
     if (className.empty() || !symTab_.moduleScope()) return memberName;
     const std::string want = Symbol::toLower(className);
     const std::string mem = Symbol::toLower(memberName);
+    // 先问真实过程符号: Class 符号的 memberNames 同时收录设计期扩展属性
+    // (如 UserControl 的 `BeginProperty TABFONT` 全大写), 同一成员大小写
+    // 可能有两条; 过程定义符号的拼写才是生成函数名用的那一个。
+    for (const auto& kv : symTab_.moduleScope()->symbols()) {
+        const Symbol* ps = kv.second.get();
+        if (!ps || ps->lowerName != mem) continue;
+        if (ps->kind != SymbolKind::Sub && ps->kind != SymbolKind::Function
+            && ps->kind != SymbolKind::PropertyGet && ps->kind != SymbolKind::PropertyLet
+            && ps->kind != SymbolKind::PropertySet) continue;
+        const bool sameClass = ps->isExternal
+            ? (Symbol::toLower(ps->sourceModule) == want)
+            : (!isClassModule_ ? false : Symbol::toLower(moduleName_) == want);
+        if (sameClass) return ps->name;
+    }
     for (const auto& kv : symTab_.moduleScope()->symbols()) {
         const Symbol* cs = kv.second.get();
         if (!cs || cs->kind != SymbolKind::Class) continue;

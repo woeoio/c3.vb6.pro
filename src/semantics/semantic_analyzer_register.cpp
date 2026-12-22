@@ -217,7 +217,37 @@ void SemanticAnalyzer::registerConstant(ConstDecl& decl) {
                 }
                 return false;
             };
-            if (bin43->op == BinaryOp::Or || bin43->op == BinaryOp::And
+            if (bin43->op == BinaryOp::Concat) {
+                // 无 As 的字符串拼接常量 (APIBible: Private Const ANY_TYPE_CONVERT_PROMPT =
+                // "..." & vbCrLf & ...). 必须推导为 String, 否则保留 Variant 并在 MsgBox
+                // 实参处被错包成 vb6_VariantToString(...) (C2440 BSTR→vb6_VARIANT).
+                std::function<bool(const Expr*)> strLike43 = [&](const Expr* e) -> bool {
+                    if (!e) return false;
+                    if (auto* lit = dynamic_cast<const LiteralExpr*>(e)) {
+                        return lit->literalKind == LiteralKind::String;
+                    }
+                    if (auto* id = dynamic_cast<const IdentifierExpr*>(e)) {
+                        std::string lname = Symbol::toLower(id->name);
+                        if (lname == "vbcrlf" || lname == "vbcr" || lname == "vblf"
+                            || lname == "vbtab" || lname == "vbnullstring"
+                            || lname == "vbmnemoniconstants" || lname == "vbformfeed")
+                            return true;
+                        Symbol* cs = symTab_.lookup(id->name);
+                        return cs && cs->kind == SymbolKind::Constant
+                            && (cs->type == Vb6Type::String || cs->constType == Vb6Type::String);
+                    }
+                    if (auto* b = dynamic_cast<const BinaryExpr*>(e)) {
+                        if (b->op == BinaryOp::Concat)
+                            return strLike43(b->left.get()) || strLike43(b->right.get());
+                    }
+                    return false;
+                };
+                if (strLike43(bin43)) {
+                    sym->constType = Vb6Type::String;
+                    if (sym->type == Vb6Type::Unknown)
+                        sym->type = Vb6Type::String;
+                }
+            } else if (bin43->op == BinaryOp::Or || bin43->op == BinaryOp::And
                 || bin43->op == BinaryOp::Xor) {
                 int64_t l43 = 0, r43 = 0;
                 if (fold43(bin43->left.get(), &l43)

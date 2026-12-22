@@ -768,6 +768,15 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         if (p114RealVariant && p114.isByVal) {
                             valExpr = "vb6_VariantFromValue(" + valExpr + ")";
                         }
+                        if (!p114.isByVal && p114.type != Vb6Type::Variant) {
+                            const std::string cType114 = mapComType(p114.type);
+                            if (!cType114.empty() && cType114 != "void" && cType114 != "void*") {
+                                c_.emitLine("{ " + cType114 + " _v114 = (" + cType114 + ")("
+                                          + valExpr + "); " + setter + "(" + meExpr
+                                          + ", &_v114); }");
+                                continue;
+                            }
+                        }
                         c_.emitLine(setter + "(" + meExpr + ", " + valExpr + ");");
                     }
                 }

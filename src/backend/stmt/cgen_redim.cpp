@@ -85,7 +85,8 @@ void CCodeGen::visit(ReDimStmt& node) {
             std::transform(paramLower.begin(), paramLower.end(), paramLower.begin(), ::tolower);
             if (paramLower == lowerVar && !param.isByVal
                 && ((static_cast<uint16_t>(param.type) & static_cast<uint16_t>(Vb6Type::Array))
-                    || param.type == Vb6Type::Variant)) {
+                    || param.type == Vb6Type::Variant
+                    || knownArrays_.count(lowerVar) > 0)) {
                 cName = "(*" + cName + ")";
                 break;
             }

@@ -141,15 +141,31 @@ void CCodeGen::visit(CallStmt& node) {
                 c_.indent();
                 for (const auto& pr : itItems->second) {
                     const std::string& itemName = pr.second;
-                    if (!symTab_.lookupModule(itemName + "_Click")) continue;
+                    Symbol* pmHandler = symTab_.lookupModule(itemName + "_Click");
+                    if (!pmHandler) continue;
+                    bool pmIndexArg = !pmHandler->P().params.empty();
+                    int pmIndex = 0;
+                    auto itBasePm = knownMenuArrayBaseIds_.find(Symbol::toLower(itemName));
+                    if (itBasePm != knownMenuArrayBaseIds_.end()) {
+                        pmIndex = pr.first - itBasePm->second;
+                        if (!pmIndexArg) {
+                            // 菜单控件数组处理器即使未显式声明 Index, 也按标准事件形参转发.
+                            pmIndexArg = true;
+                        }
+                    }
+                    std::string pmIndexLit = "(&(int16_t){" + std::to_string(pmIndex) + "})";
                     c_.emitLine("case " + std::to_string(pr.first) + ":");
                     c_.indent();
+                    // 函数名以符号表里的真实声明拼写为准 (VB6 大小写不敏感, 源里
+                    // 定义可能是 mnuquery_Click 而 PopupMenu 项叫 mnuQuery)。
+                    const std::string pmCanonName = cIdent(pmHandler->name);
                     if (isDesignerModule_) {
-                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
-                                    + "_Click((vb6_cls_" + cIdent(moduleName_) + "*)me);");
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + pmCanonName
+                                    + "((vb6_cls_" + cIdent(moduleName_) + "*)me"
+                                    + (pmIndexArg ? ", " + pmIndexLit : std::string()) + ");");
                     } else {
-                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
-                                    + "_Click();");
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + pmCanonName
+                                    + "(" + (pmIndexArg ? pmIndexLit : std::string()) + ");");
                     }
                     c_.emitLine("break;");
                     c_.dedent();

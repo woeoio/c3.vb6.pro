@@ -259,6 +259,22 @@ void SemanticAnalyzer::visit(CallStmt& node) {
 }
 
 void SemanticAnalyzer::visit(ReDimStmt& node) {
+    // VB6: ReDim 未声明的裸数组名会隐式声明一枚过程级动态数组 (即便 Option Explicit).
+    // 之前只发警告并把裸名留给后端, 生成 C 无声明 (APIBible: bArr2 / strDeclare*).
+    if (pass_ == 2 && currentProc_ && currentModule_ && !node.varName.empty()
+        && node.varName.find('.') == std::string::npos
+        && !symTab_.lookup(node.varName)) {
+        Vb6Type elemT = resolveTypeOrDefault(node.varName, node.asType.get());
+        auto v = std::make_unique<Symbol>(SymbolKind::Variable, node.varName,
+            elemT, node.loc, AccessLevel::Private);
+        v->isArray = true;
+        v->dimCount = 1;
+        v->isReferenced = true;
+        symTab_.define(std::move(v));
+        symTab_.addImplicitArrayVar(Symbol::toLower(currentModule_->moduleName),
+                                    Symbol::toLower(currentProc_->name),
+                                    node.varName, elemT);
+    }
     markReferenced(node.varName);
     for (auto& dim : node.dimensions) {
         if (dim.lower) analyzeExpr(*dim.lower);

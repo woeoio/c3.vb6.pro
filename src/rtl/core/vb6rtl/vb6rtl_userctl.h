@@ -376,6 +376,7 @@ extern int32_t vb6_PropertyPage_ScaleMode;
 extern int32_t vb6_PropertyPage_ScaleHeight;
 extern int16_t vb6_PropertyPage_Changed;     // PropertyPage 内建 Changed 属性
                                                // (生成 C 直接引用裸名 Changed)
+static inline void vb6_PropertyPage_Refresh(void) { vb6_UserControl_Refresh(); }
 
 // Fix 153: PropertyPage.SelectedControls(index) — 设计期属性页取"当前被编辑控件"
 // 集合中的第 index 个 Control. 在 Standard EXE 运行期属性页永不加载, 该集合恒空,
