@@ -183,7 +183,14 @@ static HBITMAP IlBitmapFromMem(const void* data, int size) {
 
     if (size >= 54 && d[0] == 'B' && d[1] == 'M') {              // ① 带 14B 文件头
         bh = (const BITMAPINFOHEADER*)(const void*)(d + 14);
-        if (bh->biSize >= 40) bits = d + 14 + bh->biSize;
+        /* b865: 像素起点必须取 bfOffBits, 不能写死 14+biSize。8bpp 图标/按钮图
+         * (KafraDesk frmPopup.frx ImageList2 的 26x20 图, clrUsed=55、bfOffBits=274)
+         * 在信息头之后还有调色板; 此前把调色板字节当像素喂给 CreateDIBitmap,
+         * 三个图标变成黑块、hover 图整块全黑。 */
+        if (bh->biSize >= 40) {
+            DWORD off = *(const DWORD*)(const void*)(d + 10);
+            if (off >= 14 + (DWORD)bh->biSize && off < (DWORD)size) bits = d + off;
+        }
     } else if (IlLooksLikeDib(d, size)) {                        // ② 裸 DIB (.frx)
         bh = (const BITMAPINFOHEADER*)(const void*)d;
         bits = d + IlDibBitsOffset(bh);

@@ -682,6 +682,22 @@ function Test-LegacyDpiUcB864 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-ImageListBmpPaletteB865 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] imagelist_bmp_palette_b865 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b865_imagelist_bmp_palette.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DeclareAliasOrderB861 {
     $script:total++
     Write-Host -NoNewline "  [STATIC] declare_alias_order_b861 ... "
@@ -9810,7 +9826,20 @@ Test-EmitcAbsent 'b864_legacy_dpi_uc_old_activate' @("$Tests\b864_legacy_dpi_uc\
 )
 $b864Needles = @("B864-PIC-AR=-1", "B864-PIC-AS=-1", "B864-ARDC-RED=1", "B864-DPI-PPI=96", "B864-HIDDEN-ACT=0", "B864-ACT=1", "B864-SHOWN-ACT=1", "B864-DONE")
 Test-Vbp 'b864_legacy_dpi_uc' "$Tests\b864_legacy_dpi_uc\B864.vbp" $b864Needles
-Test-Vbp 'b864_legacy_dpi_uc_x86' "$Tests\b864_legacy_dpi_uc\B864.vbp" $b864Needles -Arch "x86"# 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
+Test-Vbp 'b864_legacy_dpi_uc_x86' "$Tests\b864_legacy_dpi_uc\B864.vbp" $b864Needles -Arch "x86"
+# b865: ImageList 设计期 8bpp BM 图标按 bfOffBits 解码。
+#   KafraDesk frmPopup.frx ImageList2 的图标是带 BM 文件头的 8bpp BMP (clrUsed=55,
+#   bfOffBits=274); IlBitmapFromMem 旧把像素起点写死 14+biSize=54 -> 调色板当像素 ->
+#   三个图标黑块、hover 整块全黑。改为从 d+10 读 bfOffBits。
+#   B865.frx 生成 4x4 8bpp/clrUsed=55/bfOffBits=274 调色板[1]=红; Picture 赋值和
+#   ListImage.Draw 两路 GetPixel 都应回 255 (红), 旧解码回 0。
+Test-EmitcShape 'b865_imagelist_bmp_palette_shape' @("$Tests\b865_imagelist_bmp_palette\B865.vbp") @(
+    'vb6_ImageList_AddDesignTimeImage((void*)vb6_com_ImageList1, L"p8"'
+    'vb6_ImageList_Create((void**)&vb6_com_ImageList1, 4, 4);'
+)
+Test-Vbp 'b865_imagelist_bmp_palette' "$Tests\b865_imagelist_bmp_palette\B865.vbp" @("B865-PIC=255", "B865-DRAW=255", "B865-DONE")
+Test-Vbp 'b865_imagelist_bmp_palette_x86' "$Tests\b865_imagelist_bmp_palette\B865.vbp" @("B865-PIC=255", "B865-DRAW=255", "B865-DONE") -Arch "x86"
+# 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
 #   DialogManager.bas:615-625 在 ShowDialog 返回后**立刻**读 DialogResult、取新设置、
@@ -19931,6 +19960,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-XmodUdtFixedStrB862 }
     if (Enter-StaticShard) { Test-ShowInTaskbarB863 }
     if (Enter-StaticShard) { Test-LegacyDpiUcB864 }
+    if (Enter-StaticShard) { Test-ImageListBmpPaletteB865 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

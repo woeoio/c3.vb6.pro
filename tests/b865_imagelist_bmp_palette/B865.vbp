@@ -1,0 +1,5 @@
+Type=Exe
+Form=Frm865.frm
+Startup="Frm865"
+Name="B865"
+ExeName32="B865.exe"
