@@ -709,9 +709,13 @@ void vb6_ListView_SetItemChecked(void* hwnd, int32_t idx, int32_t val) {
     lvSyncAll(v);
 }
 // SelectedItem.Index: 第一个选中行 (无则 0)
+// b860: 用户点击是原生 SysListView32 改的状态, 内部 items[].selected 只在程序化
+// SetItemSelected/SetItemState 时落账; 先问原生控件, 拿不到再回退内部快照。
 int32_t vb6_ListView_GetSelectedIndex(void* hwnd) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v) return 0;
+    LRESULT sel = SendMessageW(v->hwnd, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED);
+    if (sel >= 0 && sel < v->itemCount) return (int32_t)sel + 1;
     for (int i = 0; i < v->itemCount; i++) if (v->items[i].selected) return i + 1;
     return 0;
 }

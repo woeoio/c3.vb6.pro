@@ -618,6 +618,22 @@ function Test-DirAttributesB859 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-ListViewSelectedItemB860 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] listview_selecteditem_b860 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b860_listview_selecteditem.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9650,6 +9666,22 @@ Test-EmitcAbsent 'b859_dir_attributes_no_bare_fnptr' @("$Tests\b859_dir_attribut
 $b859Needles = @("B859-DIRATTR dir=1 file=1", "B859-NORMAL dir=0 file=1", "B859-DONE")
 Test-Vbp 'b859_dir_attributes' "$Tests\b859_dir_attributes\B859.vbp" $b859Needles
 Test-Vbp 'b859_dir_attributes_x86' "$Tests\b859_dir_attributes\B859.vbp" $b859Needles -Arch "x86"
+# b860: ListView.SelectedItem 对象链 (`SelectedItem.Text/Index/Is Nothing`) ——
+#   KafraDesk frmPopup.ListView1_DblClick 旧发码把 SelectedItem 发成
+#   vb6_ComGetObjectProp(vb6_hwnd_ListView1, L"SelectedItem") 拿 HWND 当 IDispatch
+#   触发运行期 438; RTL 新增 vb6_ListView_SelectedItem 且 GetSelectedIndex 首选原生
+#   LVM_GETNEXTITEM 选中项, 用户真实鼠标点击选中的行也能读到。
+Test-EmitcShape 'b860_lv_selecteditem_shape' @("$Tests\b860_lv_selecteditem\B860.vbp") @(
+    'vb6_ListView_SelectedItem((void*)vb6_hwnd_ListView1) == NULL'
+    'vb6_ComGetStringProp(vb6_ListView_SelectedItem((void*)vb6_hwnd_ListView1), L"Text")'
+    'vb6_ComGetProp(vb6_ListView_SelectedItem((void*)vb6_hwnd_ListView1), L"Index")'
+)
+Test-EmitcAbsent 'b860_lv_selecteditem_no_hwnd_getprop' @("$Tests\b860_lv_selecteditem\B860.vbp") @(
+    'vb6_ComGetObjectProp(vb6_hwnd_ListView1, L"SelectedItem")'
+)
+$b860Needles = @("B860-PRE-NOTHING=True", "B860-POST-NOTHING=False", "B860-SEL-TEXT=beta", "B860-SEL-INDEX=2", "B860-CLEAR-NOTHING=True", "B860-DONE")
+Test-Vbp 'b860_lv_selecteditem' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles
+Test-Vbp 'b860_lv_selecteditem_x86' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
@@ -19766,6 +19798,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-CrossformPopupB857 }
     if (Enter-StaticShard) { Test-TlbEnumArrayB858 }
     if (Enter-StaticShard) { Test-DirAttributesB859 }
+  if (Enter-StaticShard) { Test-ListViewSelectedItemB860 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

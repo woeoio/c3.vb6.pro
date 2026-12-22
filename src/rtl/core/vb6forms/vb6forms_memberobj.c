@@ -1441,6 +1441,12 @@ void* vb6_ListView_ListItemAt(void* hwnd, int32_t index) {
     if (index > vb6_ListView_GetItemCount(hwnd)) return NULL;
     return (void*)memObjNew(VB6_MEMK_LISTITEM, hwnd, index);
 }
+// b860: ListView.SelectedItem —— 当前选中行对应的 ListItem 对象 (无选中交 NULL)。
+void* vb6_ListView_SelectedItem(void* hwnd) {
+    int32_t idx = vb6_ListView_GetSelectedIndex(hwnd);
+    if (idx < 1) return NULL;
+    return vb6_ListView_ListItemAt(hwnd, idx);
+}
 void* vb6_ListView_ColumnHeaderAt(void* hwnd, int32_t index) {
     if (!hwnd || index < 1) return NULL;
     if (index > vb6_ListView_GetColumnCount(hwnd)) return NULL;

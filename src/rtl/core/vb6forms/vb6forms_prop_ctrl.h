@@ -381,6 +381,7 @@ wchar_t*  vb6_OleCon_GetClass(void* hwnd);
 wchar_t*  vb6_OleCon_GetSourceDoc(void* hwnd);
 wchar_t*  vb6_OleCon_GetSourceItem(void* hwnd);
 void*   vb6_ListView_ListItemAt(void* hwnd, int32_t index);
+void*   vb6_ListView_SelectedItem(void* hwnd);
 void*   vb6_ListView_ColumnHeaderAt(void* hwnd, int32_t index);
 void*   vb6_ListView_GetColumnKey(void* hwnd, int32_t idx);
 int32_t vb6_ListView_GetColumnIndexByKey(void* hwnd, void* keyBstr);

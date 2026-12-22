@@ -1301,6 +1301,8 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
         // 这两式以前不存在于 .ctl 路径 (设计面不建窗，全走了退化路), 所以这张表一直没它们。
         if (expr.rfind("vb6_ListView_ListItems(", 0) == 0
             || expr.rfind("vb6_ListView_ColumnHeaders(", 0) == 0) return true;
+        // b860: ListView.SelectedItem 返回 ListItem 成员对象 (void* IDispatch)，同样是对象值。
+        if (expr.rfind("vb6_ListView_SelectedItem(", 0) == 0) return true;
         if (expr.rfind("vb6_", 0) != 0) return false;
         const size_t pg = expr.find("_prop_get_");
         if (pg == std::string::npos) return false;
@@ -1362,6 +1364,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
             if (lvHwnd.empty()) return "";
             return (mem == "listitems") ? ("vb6_ListView_ListItems((void*)" + lvHwnd + ")")
                                         : ("vb6_ListView_ColumnHeaders((void*)" + lvHwnd + ")");
+        }
+        if (mem == "selecteditem") {                             // b860: ListView 当前选中项对象
+            std::string lvHwnd = listViewHwndExprOf(hostExpr);
+            if (lvHwnd.empty()) return "";
+            return "vb6_ListView_SelectedItem((void*)" + lvHwnd + ")";
         }
         return "";
     }
