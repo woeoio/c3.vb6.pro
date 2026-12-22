@@ -498,6 +498,7 @@ CompileResult Driver::compile(const CompileOptions& options) {
             verLegalTrademarks_ = project.legalTrademarks;
             verOriginalFileName_ = project.originalFileName;
             verTitle_ = project.title;
+            verHelpFile_ = project.helpFile;
             // P23-03: Collect ResFile path
             if (!project.resFile.empty()) {
                 userResFile_ = pathToUtf8(project.resolvePath(project.resFile));

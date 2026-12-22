@@ -27,6 +27,10 @@ static const char* kBstrReturningCalls[] = {
     "vb6_Console_ReadLine(", "vb6_Console_ReadKey(",  // Fix 161: Console 输入返回 BSTR
     "vb6_ErrDescription(", "vb6_ErrSource(",
     "vb6_App_Path(", "vb6_App_EXEName(", "vb6_App_Title(", "vb6_App_HelpFile(",
+    "vb6_App_LogPath(", "vb6_App_CompanyName(", "vb6_App_ProductName(", "vb6_App_FileDescription(",
+    "vb6_App_LegalCopyright(", "vb6_App_LegalTrademarks(", "vb6_App_Comments(",
+    "vb6_App_OleServerBusyMsgTitle(", "vb6_App_OleServerBusyMsgText(",
+    "vb6_App_OleRequestPendingMsgTitle(", "vb6_App_OleRequestPendingMsgText(",
     "vb6_GetControlText(", "vb6_GetControlCaption(",
     // Fix 194: 下列 RTL 取值函数的 C 声明是 `void*`(RTL 统一风格), **语义上是 BSTR**。
     // 漏登记会被判成 Variant → `vb6_CStr(vb6_VariantFromValue(void*))` → _Generic 无

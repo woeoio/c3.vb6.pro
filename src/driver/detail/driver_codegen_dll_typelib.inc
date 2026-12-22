@@ -38,6 +38,7 @@
         dllCgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
         dllCgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
                                   verLegalCopyright_, verLegalTrademarks_, verComments_);
+        dllCgen.setProjectHelpFile(verHelpFile_);
         // Collect all symbol tables for cross-module Property lookup
         std::vector<SymbolTable*> allSymTabs;
         for (auto& analyzer : analyzers_) {

@@ -21,6 +21,10 @@
                 if (projectTitle_.empty()) return;
                 c_.emitLine("vb6_SetAppTitle(L\"" + escapeWideCString(projectTitle_)
                             + "\");  /* 账 #592: App.Title = .vbp 的 Title */");
+                if (!appHelpFile_.empty()) {
+                    c_.emitLine("vb6_SetAppHelpFile(L\"" + escapeWideCString(appHelpFile_)
+                                + "\");  /* App.HelpFile = .vbp 的 HelpFile */");
+                }
                 // 第387格: 版本三档与信息串族同一位播种（App 现在是真对象）。
                 // 缺省 1.0.0 / 全空 ⇒ 一行不发，存量产物零漂移；
                 // 与本 lambda 同一道闸：单文件编译（无 .vbp）一行不发。

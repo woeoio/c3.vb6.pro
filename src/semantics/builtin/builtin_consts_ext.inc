@@ -327,5 +327,11 @@
     addConst("vbChecked", Vb6Type::Long, 1);
     addConst("vbGrayed", Vb6Type::Long, 2);
 
+    // AppLogValue / AppLogEventType constants (App.StartLogging / App.LogEvent)
+    addConst("vbLogAuto", Vb6Type::Long, 0);
+    addConst("vbLogOff", Vb6Type::Long, 1);
+    addConst("vbLogToFile", Vb6Type::Long, 2);
+    addConst("vbLogToNT", Vb6Type::Long, 3);
+
     // String constants (additional)
     addStrConst("vbNullString", "");

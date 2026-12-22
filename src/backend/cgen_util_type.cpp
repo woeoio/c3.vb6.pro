@@ -768,13 +768,25 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     if (memLower == "logpath" || memLower == "companyname" ||
                         memLower == "productname" || memLower == "filedescription" ||
                         memLower == "legalcopyright" || memLower == "legaltrademarks" ||
-                        memLower == "comments") return Vb6Type::String;
-                    if (memLower == "previnstance") return Vb6Type::Boolean;
+                        memLower == "comments" ||
+                        memLower == "oleserverbusymsgtitle" ||
+                        memLower == "oleserverbusymsgtext" ||
+                        memLower == "olerequestpendingmsgtitle" ||
+                        memLower == "olerequestpendingmsgtext") return Vb6Type::String;
+                    if (memLower == "previnstance" ||
+                        memLower == "taskvisible" ||
+                        memLower == "oleserverbusyraiseerror" ||
+                        memLower == "nonmodalallowed" ||
+                        memLower == "unattendedapp" ||
+                        memLower == "retainedproject") return Vb6Type::Boolean;
                     // 第389格: 版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**
                     // （真机 TypeName 读数 A/B/C=Integer、D=Long）。不登记时它们答 Unknown，
                     // `TypeName(App.Major)` 会经 VariantFromValue(int32) 答 Long。
                     if (memLower == "major" || memLower == "minor" ||
-                        memLower == "revision") return Vb6Type::Integer;
+                        memLower == "revision" || memLower == "startmode") return Vb6Type::Integer;
+                    if (memLower == "oleserverbusytimeout" ||
+                        memLower == "olerequestpendingtimeout" ||
+                        memLower == "logmode" || memLower == "threadid") return Vb6Type::Long;
                     // 句柄档：**LongPtr**，不是 Long。VB6 是 32 位，但 C3 要同时出 x86/x64；
                     // x64 上的句柄/指针是 64 位，按 Long 截断会丢高ز 32 位。
                     // （TypeName 因此会随架构变，夹具不断言这一点。）
@@ -1540,6 +1552,8 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         {"vb6_SaveSetting",   {"BSTR", "BSTR", "BSTR", "BSTR"}},   // (app, section, key, setting)
         {"vb6_DeleteSetting", {"BSTR", "BSTR", "BSTR"}},           // (app, section[, key])
         {"vb6_GetAllSettings", {"BSTR", "BSTR"}},                  // (app[, section])
+        {"vb6_App_StartLogging", {"BSTR", "int32_t"}},             // App 日志: 目标, 模式
+        {"vb6_App_LogEvent", {"BSTR", "int32_t"}},                 // App 日志: 消息, 事件类型(缺省由 conv_output 补 4)
         {"vb6_MsgBox",        {"BSTR", "int32_t", "BSTR", "BSTR", "int32_t"}},  // 账 #490 §B178:
                                                                     //   1 = buttons; 3/4 = helpfile/context
                                                                     //   (原型已收满五参, 缺位由 conv_output 补)

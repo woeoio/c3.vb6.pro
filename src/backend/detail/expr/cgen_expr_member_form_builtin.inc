@@ -194,21 +194,29 @@
             if (memLower == "legalcopyright") { lastExpr_ = "vb6_App_LegalCopyright()"; return; }
             if (memLower == "legaltrademarks") { lastExpr_ = "vb6_App_LegalTrademarks()"; return; }
             if (memLower == "comments") { lastExpr_ = "vb6_App_Comments()"; return; }
+            // 其余 App 属性 (VB6Mini 实测类型/默认值/可写性见 vb6rtl_system.c)
+            if (memLower == "startmode") { lastExpr_ = "vb6_App_StartMode()"; return; }
+            if (memLower == "taskvisible") { lastExpr_ = "vb6_App_TaskVisible()"; return; }
+            if (memLower == "oleserverbusytimeout") { lastExpr_ = "vb6_App_OleServerBusyTimeout()"; return; }
+            if (memLower == "oleserverbusymsgtitle") { lastExpr_ = "vb6_App_OleServerBusyMsgTitle()"; return; }
+            if (memLower == "oleserverbusymsgtext") { lastExpr_ = "vb6_App_OleServerBusyMsgText()"; return; }
+            if (memLower == "oleserverbusyraiseerror") { lastExpr_ = "vb6_App_OleServerBusyRaiseError()"; return; }
+            if (memLower == "olerequestpendingtimeout") { lastExpr_ = "vb6_App_OleRequestPendingTimeout()"; return; }
+            if (memLower == "olerequestpendingmsgtitle") { lastExpr_ = "vb6_App_OleRequestPendingMsgTitle()"; return; }
+            if (memLower == "olerequestpendingmsgtext") { lastExpr_ = "vb6_App_OleRequestPendingMsgText()"; return; }
+            if (memLower == "nonmodalallowed") { lastExpr_ = "vb6_App_NonModalAllowed()"; return; }
+            if (memLower == "unattendedapp") { lastExpr_ = "vb6_App_UnattendedApp()"; return; }
+            if (memLower == "retainedproject") { lastExpr_ = "vb6_App_RetainedProject()"; return; }
             // Fix 056b: App.ThreadID - 当前线程ID (windows.h 已包含)
             if (memLower == "threadid") { lastExpr_ = "(int32_t)GetCurrentThreadId()"; return; }
-            // Fix 086: 补齐 App.LogMode / App.LogEvent (ToolsIDE/clsSubClass 引用)
-            // §56.68: LogMode 必须为 1 —— VB6/MSDN 口径: IDE 里**恒为** 0 (vbLogAuto),
-            // 编译成独立 EXE 后交回工程属性那一档, 默认 1 (vbLogOff). 本仓产物就是
-            // 独立 EXE ⇒ 1.
-            // Fix 164y 当时改成 0 是为绕开 VBFlexGridDemo 的 `If App.LogMode <> 0`
-            // 分支 (TRELEASE 假 vtable hack) 崩; 但真 VB6 编出来的同一工程也走那条
-            // 分支 ⇒ 那是"应支持而没支持", 不能用谎报 LogMode 盖住. PhotoDemon 的
-            // `OS.IsProgramCompiled() = (App.LogMode = 1)` 正是被 0 骗成 IDE, 于是
-            // Form_Resize 走 `Message "Window size: ..."` 的 IDE-only 路径 (冒烟崩点).
-            if (memLower == "logmode") { lastExpr_ = "(int32_t)1"; return; }
+            // 第?格: App.LogMode 默认 1 (vbLogOff), 调用 StartLogging 后由 RTL 状态回答。
+            if (memLower == "logmode") { lastExpr_ = "vb6_App_LogMode()"; return; }
             if (memLower == "logevent") {
-                // RTL 无 LogEvent — 转发到调试输出 (首参为消息文本, 类型参数忽略)
-                lastExpr_ = "((void(*)(BSTR,int32_t))vb6_DebugWriteBSTR)";
+                lastExpr_ = asCallCallee_ ? "vb6_App_LogEvent" : "vb6_App_LogEvent(NULL, 4)";
+                return;
+            }
+            if (memLower == "startlogging") {
+                lastExpr_ = asCallCallee_ ? "vb6_App_StartLogging" : "vb6_App_StartLogging(NULL, 3)";
                 return;
             }
         }

@@ -444,6 +444,7 @@
         appTrademarks_ = std::move(trademarks);
         appComments_ = std::move(comments);
     }
+    void setProjectHelpFile(std::string hf) { appHelpFile_ = std::move(hf); }
     // 账 #305 §B187 第二腿: 注入"在运行期 coclass 描述表里占一行"的类名名单 (小写)。
     void setProjectCoclassNames(const std::unordered_set<std::string>* s) {
         projCoclassNames_ = s;

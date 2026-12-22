@@ -1682,6 +1682,7 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     int32_t appMajor_ = 1, appMinor_ = 0, appRevision_ = 0;
     std::string appCompany_, appProduct_, appFileDesc_;
     std::string appCopyright_, appTrademarks_, appComments_;
+    std::string appHelpFile_;   // .vbp HelpFile= (App.HelpFile 种子)
 
     // CoClass 身份 (tB, ai/022 B13b): stage 2.7 Pass E 求出的唯一出口 (coclassIds_)。
     // 只有 generateDllEntry 读它 —— 产品里的 CLSID / 默认接口 IID / 组名 ProgID 一律

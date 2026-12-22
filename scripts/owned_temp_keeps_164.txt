@@ -8,7 +8,14 @@ vb6_AbsV|0	1	ret	0	open	VARIANT
 vb6_AmpStr|0	0	handoff-reads:vb6_CStr	0	open	VARIANT
 vb6_AmpVar|0	1	store	0	open	VARIANT
 vb6_AmpVar|1	0	handoff-reads:vb6_AmpStr	0	open	VARIANT
+vb6_App_LogEvent|0	0		U	open	BSTR
+vb6_App_StartLogging|0	0		0	open	BSTR
 vb6_AppActivate|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
+vb6_AppSetHelpFile|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_AppSetOleRequestPendingMsgText|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_AppSetOleRequestPendingMsgTitle|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_AppSetOleServerBusyMsgText|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
+vb6_AppSetOleServerBusyMsgTitle|0	0	handoff-to-plain:vb6_BSTR_FromStr	0	open	BSTR
 vb6_ArraySetBSTR|2	0	handoff-reads:vb6_BSTR_FromBSTR	0	open	BSTR
 vb6_ArraySetVariant|2	1	write	0	open	VARIANT
 vb6_Asc|0	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
@@ -325,6 +332,10 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_App_LegalCopyright BSTR
 [own] vb6_App_LegalTrademarks BSTR
 [own] vb6_App_LogPath BSTR
+[own] vb6_App_OleRequestPendingMsgText BSTR
+[own] vb6_App_OleRequestPendingMsgTitle BSTR
+[own] vb6_App_OleServerBusyMsgText BSTR
+[own] vb6_App_OleServerBusyMsgTitle BSTR
 [own] vb6_App_Path BSTR
 [own] vb6_App_ProductName BSTR
 [own] vb6_App_Title BSTR

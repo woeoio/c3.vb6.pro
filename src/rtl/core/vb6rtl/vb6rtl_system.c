@@ -373,12 +373,6 @@ int32_t vb6_App_PrevInstance(void) {
     return s_prev;
 }
 
-/* App.HelpFile: 编译产物无 App COM 对象 → 返回空帮助文件名 (VB6默认同EXE名.hlp,
- * 语义上仅作错误/事件参数传递, 空串可编译且运行等价于无帮助文件) */
-BSTR vb6_App_HelpFile(void) {
-    return vb6_BSTR_FromStr(L"");
-}
-
 // ============================================================
 // 第387格 (VBMAN ActiveX DLL): App 作为**真对象**
 //
@@ -394,6 +388,25 @@ BSTR vb6_App_HelpFile(void) {
 static int32_t g_appMajor = 1, g_appMinor = 0, g_appRevision = 0;
 static BSTR g_appCompany = NULL, g_appProduct = NULL, g_appFileDesc = NULL;
 static BSTR g_appCopyright = NULL, g_appTrademarks = NULL, g_appComments = NULL;
+static BSTR g_appHelpFile = NULL;
+
+// ---- App 其余运行时属性 (VB6Mini 实测默认值与可写性) ----
+// 默认值 (独立 EXE, 2026-12 探针):
+//   StartMode=0, TaskVisible=True, NonModalAllowed=True, UnattendedApp=False,
+//   RetainedProject=False, OleServerBusyTimeout=10000, OleRequestPendingTimeout=5000,
+//   OleServerBusyRaiseError=False, MsgTitle 默认跟随当前 App.Title (空串=未覆盖),
+//   MsgText 默认 "", LogMode=1 (vbLogOff), LogPath="", HelpFile 来自 .vbp HelpFile=。
+static int32_t g_appTaskVisible = -1;
+static int32_t g_appOleServerBusyTimeout = 10000;
+static int32_t g_appOleRequestPendingTimeout = 5000;
+static int32_t g_appOleServerBusyRaiseError = 0;
+static BSTR g_appOleServerBusyMsgTitle = NULL;     // NULL/空 = 跟随 App.Title
+static BSTR g_appOleServerBusyMsgText = NULL;
+static BSTR g_appOleRequestPendingMsgTitle = NULL; // NULL/空 = 跟随 App.Title
+static BSTR g_appOleRequestPendingMsgText = NULL;
+static int32_t g_appLogMode = 1;                   // 1 = vbLogOff (已编译 EXE 默认)
+static BSTR g_appLogPath = NULL;                   // 仅 vbLogToFile 生效时非空
+static int32_t g_appLogExplicit = 0;               // 是否调用过 StartLogging
 
 void vb6_SetAppVersion(int32_t major, int32_t minor, int32_t revision) {
     g_appMajor = major; g_appMinor = minor; g_appRevision = revision;
@@ -415,10 +428,175 @@ void vb6_SetAppInfo(const wchar_t* company, const wchar_t* product,
     app_setBstr(&g_appComments, comments);
 }
 
+void vb6_SetAppHelpFile(const wchar_t* helpFile) {
+    app_setBstr(&g_appHelpFile, helpFile);
+}
+
 int32_t vb6_App_Major(void)    { return g_appMajor; }
 int32_t vb6_App_Minor(void)    { return g_appMinor; }
 int32_t vb6_App_Revision(void) { return g_appRevision; }
-BSTR vb6_App_LogPath(void)     { return vb6_BSTR_FromStr(L""); }
+
+/* ---- App.HelpFile (可读写; .vbp 的 HelpFile= 由入口点播种) ---- */
+BSTR vb6_App_HelpFile(void) {
+    return vb6_BSTR_FromStr(g_appHelpFile ? g_appHelpFile : L"");
+}
+void vb6_AppSetHelpFile(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appHelpFile) SysFreeString(g_appHelpFile);
+    g_appHelpFile = copy;
+}
+
+/* ---- 只读常量族 ---- */
+int32_t vb6_App_StartMode(void)         { return 0; }    /* vbSModeStandalone */
+int32_t vb6_App_NonModalAllowed(void)   { return -1; }   /* True */
+int32_t vb6_App_UnattendedApp(void)     { return 0; }    /* False */
+int32_t vb6_App_RetainedProject(void)   { return 0; }    /* False */
+
+/* ---- TaskVisible ---- */
+int32_t vb6_App_TaskVisible(void) { return g_appTaskVisible ? -1 : 0; }
+void vb6_AppSetTaskVisible(int32_t v) {
+    g_appTaskVisible = v ? -1 : 0;
+}
+
+/* ---- OLE 忙/挂起提示设置 ---- */
+int32_t vb6_App_OleServerBusyTimeout(void) { return g_appOleServerBusyTimeout; }
+void vb6_AppSetOleServerBusyTimeout(int32_t v) {
+    if (v < 0) { vb6_ErrRaiseNumber(380); return; }
+    g_appOleServerBusyTimeout = v;
+}
+int32_t vb6_App_OleServerBusyRaiseError(void) { return g_appOleServerBusyRaiseError ? -1 : 0; }
+void vb6_AppSetOleServerBusyRaiseError(int32_t v) {
+    g_appOleServerBusyRaiseError = v ? -1 : 0;
+}
+BSTR vb6_App_OleServerBusyMsgTitle(void) {
+    if (g_appOleServerBusyMsgTitle && g_appOleServerBusyMsgTitle[0])
+        return vb6_BSTR_FromStr(g_appOleServerBusyMsgTitle);
+    return vb6_App_Title();  /* 未显式设置时跟随当前 App.Title */
+}
+void vb6_AppSetOleServerBusyMsgTitle(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleServerBusyMsgTitle) SysFreeString(g_appOleServerBusyMsgTitle);
+    g_appOleServerBusyMsgTitle = copy;
+}
+BSTR vb6_App_OleServerBusyMsgText(void) {
+    return vb6_BSTR_FromStr(g_appOleServerBusyMsgText ? g_appOleServerBusyMsgText : L"");
+}
+void vb6_AppSetOleServerBusyMsgText(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleServerBusyMsgText) SysFreeString(g_appOleServerBusyMsgText);
+    g_appOleServerBusyMsgText = copy;
+}
+int32_t vb6_App_OleRequestPendingTimeout(void) { return g_appOleRequestPendingTimeout; }
+void vb6_AppSetOleRequestPendingTimeout(int32_t v) {
+    if (v < 0) { vb6_ErrRaiseNumber(380); return; }
+    g_appOleRequestPendingTimeout = v;
+}
+BSTR vb6_App_OleRequestPendingMsgTitle(void) {
+    if (g_appOleRequestPendingMsgTitle && g_appOleRequestPendingMsgTitle[0])
+        return vb6_BSTR_FromStr(g_appOleRequestPendingMsgTitle);
+    return vb6_App_Title();
+}
+void vb6_AppSetOleRequestPendingMsgTitle(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleRequestPendingMsgTitle) SysFreeString(g_appOleRequestPendingMsgTitle);
+    g_appOleRequestPendingMsgTitle = copy;
+}
+BSTR vb6_App_OleRequestPendingMsgText(void) {
+    return vb6_BSTR_FromStr(g_appOleRequestPendingMsgText ? g_appOleRequestPendingMsgText : L"");
+}
+void vb6_AppSetOleRequestPendingMsgText(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleRequestPendingMsgText) SysFreeString(g_appOleRequestPendingMsgText);
+    g_appOleRequestPendingMsgText = copy;
+}
+
+/* ---- 日志族: LogMode / LogPath / StartLogging / LogEvent ----
+ * VB6Mini 实测 (独立 EXE):
+ *   默认 LogMode=1 (vbLogOff), LogPath=""。
+ *   常量: vbLogAuto=0, vbLogOff=1, vbLogToFile=2, vbLogToNT=3。
+ *   StartLogging target, mode:
+ *     mode 0 (Auto) -> 落 LogMode=3 (ToNT), LogPath=""
+ *     mode 1 (Off)  -> LogMode=1, LogPath=""
+ *     mode 2 (File) -> 建/追加打开 target (空串 -> "vbevents.log"), LogMode=2, LogPath=target
+ *     mode 3 (NT)   -> LogMode=3, LogPath=""
+ *     其它 mode     -> err 380, 状态不变
+ *     File 路径打不开 -> err 76 (Path not found), LogMode=2, LogPath=""
+ *   LogEvent msg[, eventtype]: eventtype 1=Error / 2=Warning / 4=Information(缺省),
+ *     其它值 -> err 380. LogMode=2 时按固定格式追加文本行。 */
+int32_t vb6_App_LogMode(void) { return g_appLogMode; }
+BSTR vb6_App_LogPath(void) {
+    return vb6_BSTR_FromStr(g_appLogPath ? g_appLogPath : L"");
+}
+
+void vb6_App_StartLogging(BSTR path, int32_t mode) {
+    if (mode < 0 || mode > 3) { vb6_ErrRaiseNumber(380); return; }
+    g_appLogExplicit = 1;
+    if (mode == 0) mode = 3;  /* Auto 在独立 EXE 下实测落到 ToNT (3) */
+    if (mode == 2) {
+        const wchar_t* target = (path && path[0]) ? path : L"vbevents.log";
+        HANDLE h = CreateFileW(target, GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            DWORD e = GetLastError();
+            g_appLogMode = 2;
+            app_setBstr(&g_appLogPath, L"");
+            if (e == ERROR_PATH_NOT_FOUND || e == ERROR_FILE_NOT_FOUND) vb6_ErrRaiseNumber(76);
+            else if (e == ERROR_ACCESS_DENIED) vb6_ErrRaiseNumber(75);
+            else vb6_ErrRaiseNumber(76);
+            return;
+        }
+        CloseHandle(h);
+        g_appLogMode = 2;
+        app_setBstr(&g_appLogPath, target);
+        return;
+    }
+    g_appLogMode = mode;
+    app_setBstr(&g_appLogPath, L"");
+}
+
+void vb6_App_LogEvent(BSTR buffer, int32_t eventType) {
+    if (eventType != 1 && eventType != 2 && eventType != 4) {
+        vb6_ErrRaiseNumber(380);
+        return;
+    }
+    if (g_appLogMode == 1 && !g_appLogExplicit) {
+        /* 从未调用 StartLogging 时首次 LogEvent: VB6Mini 实测 LogMode 1 -> 3 */
+        g_appLogMode = 3;
+    }
+    if (g_appLogMode != 2) return;  /* vbLogOff / vbLogToNT (无事件源, 不落盘) */
+    const wchar_t* target = (g_appLogPath && g_appLogPath[0]) ? g_appLogPath : L"vbevents.log";
+    const wchar_t* label = (eventType == 1) ? L"Error"
+                         : (eventType == 2) ? L"Warning" : L"Information";
+    const wchar_t* msg = buffer ? buffer : L"";
+    wchar_t head[1200];
+    _snwprintf(head, 1199, L"%-12lsApplication %ls: Thread ID: %lu ,Logged: ",
+               label, target, (unsigned long)GetCurrentThreadId());
+    head[1199] = L'\0';
+    size_t total = wcslen(head) + wcslen(msg) + 2;
+    wchar_t* line = (wchar_t*)malloc(total * sizeof(wchar_t));
+    if (!line) return;
+    wcscpy(line, head);
+    wcscat(line, msg);
+    wcscat(line, L"\r\n");
+    int ansiLen = WideCharToMultiByte(CP_ACP, 0, line, -1, NULL, 0, NULL, NULL);
+    if (ansiLen > 1) {
+        char* abuf = (char*)malloc((size_t)ansiLen);
+        if (abuf) {
+            WideCharToMultiByte(CP_ACP, 0, line, -1, abuf, ansiLen, NULL, NULL);
+            HANDLE h = CreateFileW(target, FILE_APPEND_DATA,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (h != INVALID_HANDLE_VALUE) {
+                DWORD written = 0;
+                WriteFile(h, abuf, (DWORD)(ansiLen - 1), &written, NULL);
+                CloseHandle(h);
+            }
+            free(abuf);
+        }
+    }
+    free(line);
+}
 
 // 第387格: 六枚信息串的返回侧所有权 —— 每枚都新造一份（vb6_BSTR_FromStr），归调用方所有。
 // 这里刻意**不**包一层 `app_copyBstr` 小助手：keeps 哨兵的所有权推导只认函数体里的
@@ -458,11 +636,33 @@ static vb6_AppDispatch g_appDispatch = { NULL, 1 };
 #define APP_D_LegalCopyright 14
 #define APP_D_LegalTrademarks 15
 #define APP_D_Comments       16
+#define APP_D_StartMode      17
+#define APP_D_TaskVisible    18
+#define APP_D_OleServerBusyTimeout    19
+#define APP_D_OleServerBusyMsgTitle   20
+#define APP_D_OleServerBusyMsgText    21
+#define APP_D_OleServerBusyRaiseError 22
+#define APP_D_OleRequestPendingTimeout   23
+#define APP_D_OleRequestPendingMsgTitle  24
+#define APP_D_OleRequestPendingMsgText   25
+#define APP_D_NonModalAllowed 26
+#define APP_D_LogMode         27
+#define APP_D_UnattendedApp   28
+#define APP_D_ThreadID        29
+#define APP_D_RetainedProject 30
+#define APP_D_StartLogging    31
+#define APP_D_LogEvent        32
 
 static const wchar_t* const kAppNames[] = {
     L"", L"Major", L"Minor", L"Revision", L"Path", L"EXEName", L"Title",
     L"HelpFile", L"hInstance", L"PrevInstance", L"LogPath", L"CompanyName",
-    L"ProductName", L"FileDescription", L"LegalCopyright", L"LegalTrademarks", L"Comments"
+    L"ProductName", L"FileDescription", L"LegalCopyright", L"LegalTrademarks", L"Comments",
+    L"StartMode", L"TaskVisible",
+    L"OleServerBusyTimeout", L"OleServerBusyMsgTitle", L"OleServerBusyMsgText",
+    L"OleServerBusyRaiseError",
+    L"OleRequestPendingTimeout", L"OleRequestPendingMsgTitle", L"OleRequestPendingMsgText",
+    L"NonModalAllowed", L"LogMode", L"UnattendedApp", L"ThreadID", L"RetainedProject",
+    L"StartLogging", L"LogEvent"
 };
 
 static HRESULT STDMETHODCALLTYPE app_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
@@ -512,14 +712,101 @@ static HRESULT STDMETHODCALLTYPE app_GetIDsOfNames(IDispatch* self, REFIID riid,
     return (rgDispId[0] == DISPID_UNKNOWN) ? DISP_E_UNKNOWNNAME : S_OK;
 }
 
+static int32_t app_variantToLong(const VARIANT* v) {
+    if (!v) return 0;
+    switch (v->vt) {
+        case VT_I2:   return (int32_t)v->iVal;
+        case VT_I4:   return (int32_t)v->lVal;
+        case VT_BOOL: return v->boolVal ? -1 : 0;
+        case VT_R4:   return (int32_t)v->fltVal;
+        case VT_R8:   return (int32_t)v->dblVal;
+        case VT_BSTR: return (int32_t)wcstol(v->bstrVal ? v->bstrVal : L"", NULL, 10);
+        case VT_EMPTY:
+        case VT_NULL: return 0;
+        default:      return 0;
+    }
+}
+
+static BSTR app_variantToBstr(const VARIANT* v) {
+    if (!v) return NULL;
+    if (v->vt == VT_BSTR) return v->bstrVal;
+    if (v->vt == VT_EMPTY || v->vt == VT_NULL) return NULL;
+    return NULL;
+}
+
 static HRESULT STDMETHODCALLTYPE app_Invoke(IDispatch* self, DISPID dispIdMember,
                                             REFIID riid, LCID lcid, WORD wFlags,
                                             DISPPARAMS* pDispParams, VARIANT* pVarResult,
                                             EXCEPINFO* pExcepInfo, UINT* puArgErr) {
-    if (!(wFlags & DISPATCH_PROPERTYGET) && !(wFlags & DISPATCH_METHOD))
-        return DISP_E_MEMBERNOTFOUND;
+    const int isGet = (wFlags & DISPATCH_PROPERTYGET) != 0;
+    const int isPut = (wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    const int isMethod = (wFlags & DISPATCH_METHOD) != 0;
+    if (!isGet && !isPut && !isMethod) return DISP_E_MEMBERNOTFOUND;
+    VARIANT* args = (pDispParams && pDispParams->cArgs > 0) ? pDispParams->rgvarg : NULL;
+    UINT argc = pDispParams ? pDispParams->cArgs : 0;
+    if (pVarResult) VariantInit(pVarResult);
+
+    if (isPut) {
+        if (argc < 1 || !args) return DISP_E_BADPARAMCOUNT;
+        switch (dispIdMember) {
+            case APP_D_Title:
+                vb6_SetAppTitle(args[0].vt == VT_BSTR && args[0].bstrVal ? args[0].bstrVal : L"");
+                return S_OK;
+            case APP_D_TaskVisible:
+                vb6_AppSetTaskVisible(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyTimeout:
+                vb6_AppSetOleServerBusyTimeout(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyRaiseError:
+                vb6_AppSetOleServerBusyRaiseError(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_OleRequestPendingTimeout:
+                vb6_AppSetOleRequestPendingTimeout(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_HelpFile:
+                vb6_AppSetHelpFile(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyMsgTitle:
+                vb6_AppSetOleServerBusyMsgTitle(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyMsgText:
+                vb6_AppSetOleServerBusyMsgText(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleRequestPendingMsgTitle:
+                vb6_AppSetOleRequestPendingMsgTitle(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleRequestPendingMsgText:
+                vb6_AppSetOleRequestPendingMsgText(app_variantToBstr(&args[0]));
+                return S_OK;
+            default:
+                return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+
+    if (isMethod && (dispIdMember == APP_D_StartLogging || dispIdMember == APP_D_LogEvent)) {
+        switch (dispIdMember) {
+            case APP_D_StartLogging: {
+                if (argc < 2) return DISP_E_BADPARAMCOUNT;
+                BSTR target = app_variantToBstr(&args[1]);
+                int32_t mode = app_variantToLong(&args[0]);
+                vb6_App_StartLogging(target, mode);
+                return S_OK;
+            }
+            case APP_D_LogEvent: {
+                if (argc < 1) return DISP_E_BADPARAMCOUNT;
+                BSTR msg = (argc >= 2) ? app_variantToBstr(&args[1]) : app_variantToBstr(&args[0]);
+                int32_t ev = (argc >= 2) ? app_variantToLong(&args[0]) : 4;
+                vb6_App_LogEvent(msg, ev);
+                return S_OK;
+            }
+            default:
+                return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+
+    /* 属性读 (DISPATCH_PROPERTYGET) */
     if (!pVarResult) return S_OK;   /* 语句位只求副作用 */
-    VariantInit(pVarResult);
     switch (dispIdMember) {
         case APP_D_Major:        pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appMajor; return S_OK;
         case APP_D_Minor:        pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appMinor; return S_OK;
@@ -540,6 +827,37 @@ static HRESULT STDMETHODCALLTYPE app_Invoke(IDispatch* self, DISPID dispIdMember
         case APP_D_LegalCopyright:  pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LegalCopyright(); return S_OK;
         case APP_D_LegalTrademarks: pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LegalTrademarks(); return S_OK;
         case APP_D_Comments:        pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_Comments(); return S_OK;
+        case APP_D_StartMode:       pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)vb6_App_StartMode(); return S_OK;
+        case APP_D_TaskVisible:     pVarResult->vt = VT_BOOL;
+                                    pVarResult->boolVal = vb6_App_TaskVisible() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_OleServerBusyTimeout:
+            pVarResult->vt = VT_I4; pVarResult->lVal = vb6_App_OleServerBusyTimeout(); return S_OK;
+        case APP_D_OleServerBusyMsgTitle:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleServerBusyMsgTitle(); return S_OK;
+        case APP_D_OleServerBusyMsgText:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleServerBusyMsgText(); return S_OK;
+        case APP_D_OleServerBusyRaiseError:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_OleServerBusyRaiseError() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_OleRequestPendingTimeout:
+            pVarResult->vt = VT_I4; pVarResult->lVal = vb6_App_OleRequestPendingTimeout(); return S_OK;
+        case APP_D_OleRequestPendingMsgTitle:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleRequestPendingMsgTitle(); return S_OK;
+        case APP_D_OleRequestPendingMsgText:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleRequestPendingMsgText(); return S_OK;
+        case APP_D_NonModalAllowed:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_NonModalAllowed() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_LogMode:
+            pVarResult->vt = VT_I4; pVarResult->lVal = vb6_App_LogMode(); return S_OK;
+        case APP_D_UnattendedApp:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_UnattendedApp() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_ThreadID:
+            pVarResult->vt = VT_I4; pVarResult->lVal = (LONG)GetCurrentThreadId(); return S_OK;
+        case APP_D_RetainedProject:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_RetainedProject() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
         default:
             return DISP_E_MEMBERNOTFOUND;
     }

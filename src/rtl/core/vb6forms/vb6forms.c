@@ -35,6 +35,8 @@
 /* 账 #163/#168 的自研跳格：实现写在 `vb6_Form_SetInitialFocus` 之前那一段，而两条泵在文件里
    更靠前 ⇒ 先给个前向声明（C 的用法，不另开 .h —— 这条只给泵用，不进代码生成的接口面）。 */
 static int vb6_TabNavKey(const MSG *msg);
+/* App.TaskVisible = False 时窗体创建阶段也不进任务栏 (定义在 vb6rtl_system.c) */
+extern int32_t vb6_App_TaskVisible(void);
 
 
 // 全局变量
@@ -510,7 +512,7 @@ void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     // 参考 exe 里这几扇窗无 APPWINDOW + owner=隐藏 ThunderMain 的任务栏结果同形）。
     // 不把真 owner 设成 ThunderMain：那会让 .NET Process.MainWindowHandle 认不出
     // 主窗口（见上面 §56.73 的 2026-12-07 实测），宿主 GUI 套件会集体超时。
-    if (!showInTaskbar) {
+    if (!showInTaskbar || !vb6_App_TaskVisible()) {
         exStyle &= ~WS_EX_APPWINDOW;
         exStyle |= WS_EX_TOOLWINDOW;
     }

@@ -156,6 +156,7 @@
         cgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
         cgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
                                verLegalCopyright_, verLegalTrademarks_, verComments_);
+        cgen.setProjectHelpFile(verHelpFile_);
         cgen.setStartupObject(startupObject);      // Fix 142: 启动对象 (入口点归属模块)
         cgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086: 跨模块常量内联
         cgen.setDesignerFiles(&frmFiles_);  // Fix 112: 工程内 UserControl 设计器描述

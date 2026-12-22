@@ -585,10 +585,35 @@ void vb6_SetAppVersion(int32_t major, int32_t minor, int32_t revision);
 void vb6_SetAppInfo(const wchar_t* company, const wchar_t* product,
                     const wchar_t* fileDescription, const wchar_t* legalCopyright,
                     const wchar_t* legalTrademarks, const wchar_t* comments);
+void vb6_SetAppHelpFile(const wchar_t* helpFile);
 int32_t vb6_App_Major(void);
 int32_t vb6_App_Minor(void);
 int32_t vb6_App_Revision(void);
-BSTR vb6_App_LogPath(void);        // VB6Mini 实测为空串（同机读数 LP=[]）
+int32_t vb6_App_StartMode(void);                 // 0 = vbSModeStandalone (只读)
+int32_t vb6_App_TaskVisible(void);               // Boolean 默认 True, 可读写
+void    vb6_AppSetTaskVisible(int32_t v);
+int32_t vb6_App_OleServerBusyTimeout(void);      // Long 默认 10000, 可读写 (>=0)
+void    vb6_AppSetOleServerBusyTimeout(int32_t v);
+BSTR    vb6_App_OleServerBusyMsgTitle(void);     // 默认跟随 App.Title, 可读写 (空串=跟随)
+void    vb6_AppSetOleServerBusyMsgTitle(BSTR v);
+BSTR    vb6_App_OleServerBusyMsgText(void);      // 默认 "", 可读写
+void    vb6_AppSetOleServerBusyMsgText(BSTR v);
+int32_t vb6_App_OleServerBusyRaiseError(void);   // Boolean 默认 False, 可读写
+void    vb6_AppSetOleServerBusyRaiseError(int32_t v);
+int32_t vb6_App_OleRequestPendingTimeout(void);  // Long 默认 5000, 可读写 (>=0)
+void    vb6_AppSetOleRequestPendingTimeout(int32_t v);
+BSTR    vb6_App_OleRequestPendingMsgTitle(void); // 默认跟随 App.Title, 可读写
+void    vb6_AppSetOleRequestPendingMsgTitle(BSTR v);
+BSTR    vb6_App_OleRequestPendingMsgText(void);  // 默认 "", 可读写
+void    vb6_AppSetOleRequestPendingMsgText(BSTR v);
+int32_t vb6_App_NonModalAllowed(void);           // 只读 True
+int32_t vb6_App_UnattendedApp(void);             // 只读 False
+int32_t vb6_App_RetainedProject(void);           // 只读 False
+void    vb6_AppSetHelpFile(BSTR v);
+int32_t vb6_App_LogMode(void);                   // 默认 1 (vbLogOff), StartLogging 后变化
+BSTR vb6_App_LogPath(void);                      // vbLogToFile 时的日志路径, 否则空串
+void vb6_App_StartLogging(BSTR path, int32_t mode);
+void vb6_App_LogEvent(BSTR buffer, int32_t eventType);
 BSTR vb6_App_CompanyName(void);
 BSTR vb6_App_ProductName(void);
 BSTR vb6_App_FileDescription(void);

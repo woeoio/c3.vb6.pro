@@ -9839,6 +9839,46 @@ Test-EmitcShape 'b865_imagelist_bmp_palette_shape' @("$Tests\b865_imagelist_bmp_
 )
 Test-Vbp 'b865_imagelist_bmp_palette' "$Tests\b865_imagelist_bmp_palette\B865.vbp" @("B865-PIC=255", "B865-DRAW=255", "B865-DONE")
 Test-Vbp 'b865_imagelist_bmp_palette_x86' "$Tests\b865_imagelist_bmp_palette\B865.vbp" @("B865-PIC=255", "B865-DRAW=255", "B865-DONE") -Arch "x86"
+# b866: App 对象完整成员面 (docs/vb6_ctlprops.md App 段)。
+#   补齐 StartMode / TaskVisible / NonModalAllowed / UnattendedApp / RetainedProject /
+#   OleServerBusy* / OleRequestPending* / HelpFile / LogMode / ThreadID / StartLogging /
+#   LogEvent 的编译期折叠、类型推断、赋值 setter、晚绑定 IDispatch 与 RTL 行为;
+#   预期输出与 VB6Mini 真机 oracle 逐行一致 (.temp/b866_oracle.txt)。
+$b866Needles = @(
+    "B866-STARTMODE=0/Integer"
+    "B866-TASKVIS=True/Boolean"
+    "B866-NONMODAL=True/Boolean"
+    "B866-UNATTENDED=False/Boolean"
+    "B866-RETAINED=False/Boolean"
+    "B866-BUSYTIMEOUT=10000/Long"
+    "B866-BUSYTITLE=App866 Default Title/String"
+    "B866-BUSYTEXT=[]/String"
+    "B866-BUSYRAISE=False/Boolean"
+    "B866-REQTIMEOUT=5000/Long"
+    "B866-REQTITLE=App866 Default Title/String"
+    "B866-REQTEXT=[]/String"
+    "B866-HELPFILE=app866.hlp/String"
+    "B866-LOGMODE0=1/Long"
+    "B866-LOGPATH0=[]"
+    "B866-THREADID=True/Long"
+    "B866-TASKVIS-SET=False"
+    "B866-SET=True|12345|BT866|BX866|True|6789|RT866|RX866|new866.hlp"
+    "B866-FOLLOW=BT866|RT866"
+    "B866-RESET-FOLLOW=B866 Changed Title"
+    "B866-NEGTIMEOUT-ERR=380|VAL=6789"
+    "B866-BADMODE-ERR=380|MODE=1"
+    "B866-LOG-FILE=0|MODE=2|PATHOK=True"
+    "B866-BADEVENT-ERR=380"
+    "B866-LOG-OFF=0|MODE=1|PATHEMPTY=True"
+    "B866-LOG1-HAS=True|INFO=True"
+    "B866-LOG2-HAS=True|ERR=True"
+    "B866-LATE-TYPE=App|SM=0|TV=True|BT=12345|HF=new866.hlp"
+    "B866-LATE-SET=False|late866.hlp"
+    "B866-LATE-LOG=2|PATHOK=True|HAS=True"
+    "B866-DONE"
+)
+Test-Vbp 'b866_app_members' "$Tests\b866_app_members\b866.vbp" $b866Needles
+Test-Vbp 'b866_app_members_x86' "$Tests\b866_app_members\b866.vbp" $b866Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
