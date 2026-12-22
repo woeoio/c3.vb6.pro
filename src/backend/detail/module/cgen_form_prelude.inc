@@ -238,7 +238,18 @@
                                  handlerHasIndex && isArrayElem, child.index);
                 std::string evtCbType = "vb6_evt_" + cIdent(ucShort) + "_" + cIdent(ev.name) + "_cb";
                 attachLines.push_back(sinkVar + ".on" + cIdent(ev.name) + " = (" + evtCbType + ")" + thunkName + ";");
+                const std::string ucEvKey = attachKey + "." + Symbol::toLower(ev.name);
                 ucSinkEvents_.insert(attachKey + "." + Symbol::toLower(ev.name));
+                {
+                    const std::string evLow = Symbol::toLower(ev.name);
+                    size_t stdArity = 99;
+                    if (evLow == "mouseenter" || evLow == "mouseleave" ||
+                        evLow == "mousehover" || evLow == "dblclick") stdArity = 0;
+                    else if (evLow == "mousedown" || evLow == "mouseup" ||
+                             evLow == "mousemove") stdArity = 4;
+                    if (stdArity != 99 && ev.ptypes.size() != stdArity)
+                        ucSinkNonStdEvents_.insert(ucEvKey);
+                }
             }
             if (anyHandler) {
                 c_.emitLine("static " + evtPrefixType + " " + sinkVar + ";");

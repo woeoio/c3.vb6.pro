@@ -1711,6 +1711,10 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // UC 的 Click 走 RaiseEvent 到 sink 到 thunk, 子类化那条 WM_LBUTTONUP 臂再发一遍就是
     // 一次点击两声 (实测 ucProgressCircular 的 Form1.c 两路都有)。
     std::set<std::string> ucSinkEvents_;
+    // 同名但形参表与 VB6 标准鼠标事件不一致的 UC 自定义事件 (例: Systray.ctl 的
+    // MouseUp(Button, ID) 两参): 子类化那路的 4 参标准转发会把它打崩，必须让位给
+    // sink thunk；而签名一致的标准事件 (ucSlider) 仍保留原子类派发形状。
+    std::set<std::string> ucSinkNonStdEvents_;
 
     // Fix <vbeclipse> rev17: 本窗体里**充当 WithEvents 事件处理器**的过程名 (小写)。
     // 由 cgen_form_prelude 在扫 <ctrl>_<Event> 命中时登记。用途: 事件处理器是"跨对象

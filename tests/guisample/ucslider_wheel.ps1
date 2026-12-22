@@ -27,6 +27,7 @@ public class UcsWheel {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L,T,R,B; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
 }
@@ -65,8 +66,11 @@ try {
     $ch = $r.B - $r.T
     $scale = [double]$cw / 816.0
 
-    # 光标停在 ucSlider4 (456,32,113,329 DIP) 中部：触发 MouseEnter，让 Form1 的 mCtlSlider
-    # 指向这颗滑块 —— 滚轮处理器只对 mCtlSlider 生效。
+    # 光标先离开再停在 ucSlider4 (456,32,113,329 DIP) 中部：确保产生一次
+    # 真实 MouseEnter（CI 上光标若恰好已在目标点，单次 SetCursorPos 不会发移动消息），
+    # 让 Form1 的 mCtlSlider 指向这颗滑块 —— 滚轮处理器只对 mCtlSlider 生效。
+    [void][UcsWheel]::SetCursorPos($pt.X + 4, $pt.Y + 4)
+    Start-Sleep -Milliseconds 150
     $cx = $pt.X + [int][Math]::Round((456 + 113 / 2.0) * $scale)
     $cy = $pt.Y + [int][Math]::Round((32 + 150) * $scale)
     [void][UcsWheel]::SetCursorPos($cx, $cy)
@@ -87,13 +91,31 @@ try {
     }
     Start-Sleep -Milliseconds 500
 
-    $after = New-Object System.Drawing.Bitmap($cw, $ch)
-    $g2 = [System.Drawing.Graphics]::FromImage($after)
-    $g2.CopyFromScreen($pt.X, $pt.Y, 0, 0, $after.Size)
-    $g2.Dispose()
-    $g1 = Count-TrackGreen $after
-    if ($OutDir -ne "") { $after.Save((Join-Path $OutDir "ucslider_wheel_after.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
-    $after.Dispose()
+    $grabAfter = {
+        $after = New-Object System.Drawing.Bitmap($cw, $ch)
+        $g2 = [System.Drawing.Graphics]::FromImage($after)
+        $g2.CopyFromScreen($pt.X, $pt.Y, 0, 0, $after.Size)
+        $g2.Dispose()
+        $n = Count-TrackGreen $after
+        if ($OutDir -ne "") { $after.Save((Join-Path $OutDir "ucslider_wheel_after.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
+        $after.Dispose()
+        return $n
+    }
+    $g1 = & $grabAfter
+
+    # CI runner 的非交互桌面可能拒绝 SetForegroundWindow：WM_MOUSEWHEEL 跟着前台焦点走,
+    # mouse_event 会被送到别的窗口 (mouse_event 按键却按光标命中, 所以拖动用例仍能过)。
+    # 此时直接向窗体投递 WM_MOUSEWHEEL, 继续验证 SetWindowSubclass 的收包与转发。
+    if ($g1 -lt 400) {
+        $wParam = [IntPtr](120 -shl 16)
+        $lParam = [IntPtr]((($cy -band 0xFFFF) -shl 16) -bor ($cx -band 0xFFFF))
+        for ($i = 0; $i -lt 5; $i++) {
+            [void][UcsWheel]::SendMessage($hwnd, 0x020A, $wParam, $lParam)
+            Start-Sleep -Milliseconds 120
+        }
+        Start-Sleep -Milliseconds 500
+        $g1 = & $grabAfter
+    }
 
     $proc.Refresh()
     $alive = -not $proc.HasExited

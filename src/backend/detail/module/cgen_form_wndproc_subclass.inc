@@ -50,14 +50,14 @@
         };
         std::vector<SubclassInfo> subclassCtrls;
         std::unordered_set<std::string> emitted;
-        // UC 自定义事件与 VB6 标准事件同名时 (Systray.ctl 的 Public Event MouseUp(Button, ID)),
-        // 该名字已由 cgen_form_prelude.inc 的自定义事件 sink 接管, 不可再按标准事件
-        // 子类化转发 (会以标准 4 参签名调用户 2 参处理器 -> C2275/C2198).
+        // 仅当 UC 自定义事件的**形参表与标准事件不一致**时才让位给 sink (Systray.ctl 的
+        // Public Event MouseUp(Button, ID)); 签名标准的事件 (ucSlider 的 MouseEnter 等)
+        // 仍保留原子类化派发形状, 避免误吞 uc 控件数组的运行时下标臂。
         auto hasStdEvt = [&](const FrmControl& c, const char* evName) -> bool {
             if (!symTab_.lookup(c.controlName + "_" + evName)) return false;
             const std::string key = ctrlElemKey(c.controlName, c.index)
                                   + "." + Symbol::toLower(evName);
-            return ucSinkEvents_.count(key) == 0;
+            return ucSinkNonStdEvents_.count(key) == 0;
         };
         // 账 #305 第376刀: 定义侧原来"顶层 + 容器的直接子控件"两趟手抄, 只覆盖 **1 层**
         // 嵌套; 而安装侧 cgen_form_frame_menu.inc 的 subclassContainerChildren 是**递归**
