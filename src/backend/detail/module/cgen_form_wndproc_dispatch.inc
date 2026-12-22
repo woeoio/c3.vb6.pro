@@ -1056,7 +1056,13 @@
             }
             if (hasActivate) {
                 std::string activateFn = cProcName(actSym43->name, AccessLevel::Private);
-                c_.emitLine("if (LOWORD(wParam) != WA_INACTIVE) { extern void " + activateFn + "(); " + activateFn + "(); }");
+                // KafraDesk frmPopup: 同线程另一扇窗体 Show/激活时, Windows 会把
+                // WM_ACTIVATE(WA_ACTIVE) 送到这扇**尚未可见**的窗体; 此前不看可见性,
+                // Form_Activate 在隐藏态就跑起来 (Kafra 的 SetAlwaysOnTop 带
+                // SWP_SHOWWINDOW, 于是启动就把记事簿提前弹出来, 且激活态错位)。
+                // VB6 语义: 隐藏窗体不触发 Activate, ShowWindow 之后 (WS_VISIBLE 已置)
+                // 的激活消息才派发。 */
+                c_.emitLine("if (LOWORD(wParam) != WA_INACTIVE && IsWindowVisible(hwnd)) { extern void " + activateFn + "(); " + activateFn + "(); }");
             }
             if (hasDeactivate) {
                 std::string deactivateFn = cProcName(deactSym43->name, AccessLevel::Private);

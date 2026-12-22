@@ -702,9 +702,18 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 ei.mouseMoveFn = eventHandlerFn(child.controlName, "_MouseMove");
                 ei.mouseUpFn = eventHandlerFn(child.controlName, "_MouseUp");
                 if (!isPicB) ei.changeFn = eventHandlerFn(child.controlName, "_Change");
+                // 设计期 PictureBox 的 AutoRedraw=True 也要装子类化: ARDC 记忆位图
+                // 需要 WM_PAINT 里整幅 BitBlt 上屏 (与 .frm 的 vb6_ImageSubclassProc 同口径),
+                // 否则没有鼠标事件的 AutoRedraw 设计子控件也画不出来。
+                bool picAutoRedraw = false;
+                if (isPicB) {
+                    auto arIt = child.properties.find("AutoRedraw");
+                    if (arIt != child.properties.end() && arIt->second.intValue != 0) picAutoRedraw = true;
+                }
                 const bool hasSub = !ei.clickFn.empty() || !ei.dblFn.empty()
                     || !ei.keyDownFn.empty() || !ei.keyPressFn.empty() || !ei.keyUpFn.empty()
-                    || !ei.mouseDownFn.empty() || !ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty();
+                    || !ei.mouseDownFn.empty() || !ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty()
+                    || picAutoRedraw;
                 if (hasSub) designEditSubMap[child.controlName] = ei.subProc;
                 if (hasSub || !ei.changeFn.empty()) editInfos.push_back(std::move(ei));
             }
@@ -716,6 +725,20 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     if (hasSub) {
                         const std::string clsPtr = "(vb6_cls_" + ctl + "*)";
                         c_.emitLine("static LRESULT CALLBACK " + ei.subProc + "(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {");
+                        if (ei.ctrl->controlType == FrmControlType::PictureBox) {
+                            // AutoRedraw 的 PictureBox: .hdc 是常驻记忆位图, WM_PAINT /
+                            // WM_PRINTCLIENT 必须把整幅 ARDC 贴回屏幕 (与 .frm 的
+                            // vb6_ImageSubclassProc 同一语义), 否则 Refresh 后的默认
+                            // STATIC 擦底会把 ImageList.Draw / TextOut 的内容全部抹掉。
+                            c_.emitLine("    if (msg == WM_PAINT) {");
+                            c_.emitLine("        HDC vb6_ard = (HDC)GetPropW(hwnd, L\"VB6_AutoRedrawDC\");");
+                            c_.emitLine("        if (vb6_ard) { PAINTSTRUCT vb6_ps; HDC vb6_hdc = BeginPaint(hwnd, &vb6_ps);");
+                            c_.emitLine("            if (vb6_hdc) { RECT vb6_rc; GetClientRect(hwnd, &vb6_rc); BitBlt(vb6_hdc, 0, 0, vb6_rc.right, vb6_rc.bottom, vb6_ard, 0, 0, SRCCOPY); }");
+                            c_.emitLine("            EndPaint(hwnd, &vb6_ps); return 0; }");
+                            c_.emitLine("    }");
+                            c_.emitLine("    if (msg == WM_PRINTCLIENT && wp) { HDC vb6_ard = (HDC)GetPropW(hwnd, L\"VB6_AutoRedrawDC\");");
+                            c_.emitLine("        if (vb6_ard) { RECT vb6_rc; GetClientRect(hwnd, &vb6_rc); BitBlt((HDC)wp, 0, 0, vb6_rc.right, vb6_rc.bottom, vb6_ard, 0, 0, SRCCOPY); return 0; } }");
+                        }
                         c_.emitLine("    void* vb6_inst = NULL;");
                         c_.emitLine("    if (vb6_UC_DesignCtrlOwner((void*)hwnd, &vb6_inst, NULL) && vb6_inst) {");
                         if (!ei.mouseDownFn.empty() || !ei.mouseUpFn.empty()) {
@@ -1000,6 +1023,20 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignPicture("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                // .ctl 设计面 PictureBox 的 AutoSize / AutoRedraw (RagButton2.ctl 的
+                // picButtonMain: AutoRedraw=-1 AutoSize=-1; 初始化里直接对 .hdc 画图并
+                // Refresh, 没有 ARDC 就会被 STATIC 擦底抹成空白)。与 .frm 的
+                // cgen_form_ctrl_style_apply.inc 同口径, 但必须赶在 UserControl_Initialize 前。
+                {
+                    auto asIt = child.properties.find("AutoSize");
+                    if (asIt != child.properties.end() && asIt->second.intValue != 0) {
+                        c_.emitLine("    vb6_SetPictureAutoSize((void*)vb6_hwnd_" + cIdent(child.controlName) + ", -1);  /* design AutoSize */");
+                    }
+                    auto arIt = child.properties.find("AutoRedraw");
+                    if (arIt != child.properties.end() && arIt->second.intValue != 0) {
+                        c_.emitLine("    vb6_SetAutoRedraw((void*)vb6_hwnd_" + cIdent(child.controlName) + ", -1);  /* design AutoRedraw */");
+                    }
+                }
                 // b855: 设计期 PictureBox 的 Click/Mouse* 是 .ctl 里的真实事件源
                 // (SuperRagButton.picButtonMain)。子类化后经 vb6_UC_DesignCtrlOwner 反查实例。
                 auto subIt = designEditSubMap.find(child.controlName);

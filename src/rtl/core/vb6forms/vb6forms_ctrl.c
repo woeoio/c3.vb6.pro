@@ -1246,6 +1246,13 @@ intptr_t vb6_GetControlHDC(void* hwnd) {
     HDC ard = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
     if (ard) {
         ReleaseDC(hw, hdc);
+        /* VB6 .hdc 是带控件当前 Font / ForeColor 的 DC: 直接对 PictureBox.hdc 调
+         * TextOut 的代码 (RagButton2.ctl 的 WriteText) 依赖这层状态; 否则 ARDC 用
+         * CreateCompatibleDC 的 stock 字体和默认色, 文字尺寸/颜色都错。 */
+        HFONT hF = vb6_ControlFont(hw);
+        if (hF) SelectObject(ard, hF);
+        SetTextColor(ard, vb6_ColorToColorRef(vb6_GetControlForeColor(hw)));
+        SetBkMode(ard, TRANSPARENT);
         /* VB6 语义: 往 AutoRedraw 记忆 DC 画完, 屏幕会在泵里跟着重绘 (Cls/hdc 绘制
          * 都不显式 Refresh, 环形菜单的定时器动画全靠这一点上屏)。C3 此前缺这一步:
          * ARDC 内容每 10ms 都在更新, 但没人 InvalidateRect → 窗口停在首次 WM_PAINT

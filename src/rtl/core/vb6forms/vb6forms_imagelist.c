@@ -547,6 +547,18 @@ void vb6_ImageList_DrawAt(void* slot, int32_t index, void* hdc, int32_t x, int32
     Vb6ImageList* il = (Vb6ImageList*)slot;
     int i = (int)index - 1;
     if (!il || !il->himl || !hdc || i < 0 || i >= il->count) return;
+    /* VB6 ListImage.Draw 的 x/y 是**缇** (ListView/PictureBox 同族): RagButton2.ctl
+     * 用 `(8+i)*15` 拼三段皮肤, 15 缇 = 96dpi 下 1 像素。此前原样当像素传给 BitBlt,
+     * 于是 mid 从 x=120 才起笔, 一颗 53px 宽的按钮只能看到 left 那 8px。按目标 DC
+     * 的 DPI 折成像素, 无清单工程 96dpi 下逐像素等价, 120dpi 下按屏幕比例落位。 */
+    {
+        int dpiX = GetDeviceCaps((HDC)hdc, LOGPIXELSX);
+        int dpiY = GetDeviceCaps((HDC)hdc, LOGPIXELSY);
+        if (dpiX <= 0) dpiX = 96;
+        if (dpiY <= 0) dpiY = 96;
+        x = MulDiv(x, dpiX, 1440);
+        y = MulDiv(y, dpiY, 1440);
+    }
     Vb6ImageEntry* e = &il->ents[i];
     if (e->orig && e->bw > 0 && e->bh > 0) {
         HDC mdc = CreateCompatibleDC((HDC)hdc);

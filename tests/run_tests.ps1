@@ -666,6 +666,22 @@ function Test-ShowInTaskbarB863 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-LegacyDpiUcB864 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] legacy_dpi_uc_b864 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b864_legacy_dpi_uc.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DeclareAliasOrderB861 {
     $script:total++
     Write-Host -NoNewline "  [STATIC] declare_alias_order_b861 ... "
@@ -9778,7 +9794,23 @@ Test-EmitcAbsent 'b863_showintaskbar_default_no_ex' @("$Tests\b863_showintaskbar
 $b863Needles = @("B863-HIDE-APPWIN=0", "B863-HIDE-TOOLWIN=1", "B863-DEF-APPWIN=1", "B863-DEF-TOOLWIN=0", "B863-DLG-APPWIN=0", "B863-DLG-TOOLWIN=1", "B863-DONE")
 Test-Vbp 'b863_showintaskbar' "$Tests\b863_showintaskbar\B863.vbp" $b863Needles
 Test-Vbp 'b863_showintaskbar_x86' "$Tests\b863_showintaskbar\B863.vbp" $b863Needles -Arch "x86"
-# 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
+# b864: 遗留无清单 .res 工程保持 DPI-unaware + UC 设计面 ARDC/Cls/Font/ImageList/隐藏激活。
+#   KafraDesk 记事簿每点一次托盘菜单缩小: 原版 VB6 无清单产物 DPI-unaware, C3 给 .res 无 #1
+#   工程强塞 dpiAware=true, 120dpi 下 modAFS 的 /15 变成 0.8x; 改为内置清单只补 comctl6。
+#   RagButton2.ctl 设计面 PictureBox AutoRedraw/AutoSize + ARDC 贴屏/同步字体色 + Cls 清记忆
+#   位图 + ImageList.Draw 缇转像素; 隐藏窗体不触发 Form_Activate (WM_ACTIVATE 可见性闸门)。
+Test-EmitcShape 'b864_legacy_dpi_uc_shape' @("$Tests\b864_legacy_dpi_uc\B864.vbp") @(
+    'vb6_SetPictureAutoSize((void*)vb6_hwnd_picSkin, -1);  /* design AutoSize */'
+    'vb6_SetAutoRedraw((void*)vb6_hwnd_picSkin, -1);  /* design AutoRedraw */'
+    'if (msg == WM_PRINTCLIENT && wp) { HDC vb6_ard = (HDC)GetPropW(hwnd, L"VB6_AutoRedrawDC");'
+    'if (LOWORD(wParam) != WA_INACTIVE && IsWindowVisible(hwnd)) { extern void vb6_FrmLazy864_Form_Activate();'
+)
+Test-EmitcAbsent 'b864_legacy_dpi_uc_old_activate' @("$Tests\b864_legacy_dpi_uc\B864.vbp") @(
+    'if (LOWORD(wParam) != WA_INACTIVE) { extern void vb6_FrmLazy864_Form_Activate();'
+)
+$b864Needles = @("B864-PIC-AR=-1", "B864-PIC-AS=-1", "B864-ARDC-RED=1", "B864-DPI-PPI=96", "B864-HIDDEN-ACT=0", "B864-ACT=1", "B864-SHOWN-ACT=1", "B864-DONE")
+Test-Vbp 'b864_legacy_dpi_uc' "$Tests\b864_legacy_dpi_uc\B864.vbp" $b864Needles
+Test-Vbp 'b864_legacy_dpi_uc_x86' "$Tests\b864_legacy_dpi_uc\B864.vbp" $b864Needles -Arch "x86"# 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
 #   DialogManager.bas:615-625 在 ShowDialog 返回后**立刻**读 DialogResult、取新设置、
@@ -19898,6 +19930,7 @@ if ($Category -in @("all", "compile")) {
   if (Enter-StaticShard) { Test-DeclareAliasOrderB861 }
     if (Enter-StaticShard) { Test-XmodUdtFixedStrB862 }
     if (Enter-StaticShard) { Test-ShowInTaskbarB863 }
+    if (Enter-StaticShard) { Test-LegacyDpiUcB864 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

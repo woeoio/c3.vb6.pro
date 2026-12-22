@@ -146,6 +146,9 @@
         return 1;
     }
     if (_wcsicmp(name, L"Cls") == 0) {
+        // AutoRedraw 控件的 Cls 必须清**记忆位图** (VB6 语义; RagButton2.ctl 的
+        // DrawBG 第一句就是 picButtonMain.Cls, 清屏幕 DC 不会清掉 ARDC 里的旧底).
+        if (GetPropW((HWND)obj, L"VB6_AutoRedrawDC")) { vb6_ControlCls(obj); return 1; }
         HDC dc = GetDC((HWND)obj);
         if (dc) { RECT rc; GetClientRect((HWND)obj, &rc);
                   HBRUSH b = CreateSolidBrush(RGB(255,255,255));
