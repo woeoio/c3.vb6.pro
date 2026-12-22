@@ -1215,6 +1215,10 @@ intptr_t __stdcall vb6_di_LineTo(intptr_t hDc, intptr_t x, intptr_t y) {
 intptr_t __stdcall vb6_di_LoadCursorA(intptr_t hInstance, intptr_t lpCursorName) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))LoadCursorA)(hInstance, lpCursorName);
 }
+/* LoadCursorFromFileA */
+intptr_t __stdcall vb6_di_LoadCursorFromFileA(BSTR lpFileName) {
+    return ((intptr_t (WINAPI *)(BSTR))LoadCursorFromFileA)(lpFileName);
+}
 /* LoadCursorW */
 intptr_t __stdcall vb6_di_LoadCursorW(intptr_t hInstance, void* lpCursorName) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))LoadCursorW)(hInstance, lpCursorName);

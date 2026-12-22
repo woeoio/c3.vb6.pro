@@ -634,6 +634,22 @@ function Test-ListViewSelectedItemB860 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-DeclareAliasOrderB861 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] declare_alias_order_b861 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b861_declare_alias_order.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9682,6 +9698,19 @@ Test-EmitcAbsent 'b860_lv_selecteditem_no_hwnd_getprop' @("$Tests\b860_lv_select
 $b860Needles = @("B860-PRE-NOTHING=True", "B860-POST-NOTHING=False", "B860-SEL-TEXT=beta", "B860-SEL-INDEX=2", "B860-CLEAR-NOTHING=True", "B860-DONE")
 Test-Vbp 'b860_lv_selecteditem' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles
 Test-Vbp 'b860_lv_selecteditem_x86' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles -Arch "x86"
+# b861: 跨模块 Declare 别名目标全工程预登记 —— 调用模块排在声明模块之前时，
+#   调用点必须直接发 vb6_di_<导出名>，不能退裸 VB 名被 SDK A/W 宏展开成宽版。
+#   KafraDesk frmPopup.OpenFolder 的 ShellExecute Alias "ShellExecuteA" 即此形。
+Test-EmitcShape 'b861_xmod_alias_ansi_shape' @("$Tests\b861_xmod_alias_ansi\B861.vbp") @(
+    'vb6_di_GetModuleHandleA(_ansi_0) != 0'
+)
+Test-EmitcAbsent 'b861_xmod_alias_ansi_no_bare' @("$Tests\b861_xmod_alias_ansi\B861.vbp") @(
+    'GetModuleHandle(_ansi_0)'
+    'GetModuleHandleW(_ansi_0)'
+)
+$b861Needles = @("B861-HANDLE-OK=True", "B861-DONE")
+Test-Vbp 'b861_xmod_alias_ansi' "$Tests\b861_xmod_alias_ansi\B861.vbp" $b861Needles
+Test-Vbp 'b861_xmod_alias_ansi_x86' "$Tests\b861_xmod_alias_ansi\B861.vbp" $b861Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
@@ -19799,6 +19828,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-TlbEnumArrayB858 }
     if (Enter-StaticShard) { Test-DirAttributesB859 }
   if (Enter-StaticShard) { Test-ListViewSelectedItemB860 }
+  if (Enter-StaticShard) { Test-DeclareAliasOrderB861 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

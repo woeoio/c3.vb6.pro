@@ -33,6 +33,78 @@ void CCodeGen::registerDeclareDiTarget(const std::string& lowerName,
     diTargetStore().emplace(lowerName, cTarget);
 }
 
+// b861: 跨模块 Declare 别名目标必须按**全工程**预登记，不能等声明模块自己的 header
+// 在模块循环里被访问时才登记 —— 调用模块若排在声明模块之前 (KafraDesk: frmPopup
+// 在 modAPI 之前)，查表必然 miss → 退裸 VB 名。若该 VB 名恰是 Windows SDK 的 A/W
+// 通用宏 (如 ShellExecute)，/DUNICODE 下会被 SDK 改写成宽版 ShellExecuteW，而调用点
+// 已按 VB6 语义生成 char* ANSI 编组 → 窄缓冲交给宽 API，调用静默失败。
+// 这里只做纯静态扫描，计算规则与 visit(DeclareDecl&) 的别名路 cLinkIdent 保持一致。
+void CCodeGen::preRegisterDeclareAliasTargets(const std::vector<const DeclareDecl*>& decls) {
+    auto stripQuotes = [](const std::string& s) -> std::string {
+        if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+            return s.substr(1, s.size() - 2);
+        return s;
+    };
+    for (const DeclareDecl* p : decls) {
+        if (!p) continue;
+        const DeclareDecl& node = *p;
+        std::string libName = stripQuotes(node.libName);
+        if (libName.size() > 4 &&
+            (libName.compare(libName.size() - 4, 4, ".dll") == 0 ||
+             libName.compare(libName.size() - 4, 4, ".DLL") == 0)) {
+            libName = libName.substr(0, libName.size() - 4);
+        }
+        const bool isStaticDecl = (classifyLib(libName) != LibKind::Dynamic);
+        std::string aliasName = stripQuotes(node.aliasName);
+        if (isStaticDecl || aliasName.empty() || aliasName == node.name) continue;
+
+        const std::string exportedName = aliasName;
+        std::string sanitizedExport = exportedName;
+        for (size_t i = 0; i < sanitizedExport.size(); i++) {
+            char c = sanitizedExport[i];
+            if (c == '#') {
+                sanitizedExport[i] = '_';
+            } else if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') {
+                sanitizedExport[i] = '_';
+            }
+        }
+        if (!sanitizedExport.empty() &&
+            (std::isdigit(static_cast<unsigned char>(sanitizedExport[0])) || sanitizedExport[0] == '_')) {
+            if (!exportedName.empty() && exportedName[0] == '#') {
+                sanitizedExport = "ord" + sanitizedExport;
+            } else {
+                sanitizedExport = "vb6_" + sanitizedExport;
+            }
+        }
+        const std::string cExportedIdent = "vb6_di_" + sanitizedExport;
+
+        std::string libLower = libName;
+        std::transform(libLower.begin(), libLower.end(), libLower.begin(), ::tolower);
+        const bool isVb6RuntimeLib = (libLower == "msvbvm60" || libLower == "msvbvm50" ||
+                                      libLower == "vbe7" || libLower == "vbe6" ||
+                                      libLower == "vba7" || libLower == "vba6");
+        const bool isNoImportLib = (libLower == "cryptdlg" || libLower == "hhctrl.ocx");
+        bool isUnixLib = false;
+        if (libLower.size() > 6 && libLower.compare(libLower.size() - 6, 6, ".dylib") == 0) isUnixLib = true;
+        if (libLower.size() > 3 && libLower.compare(libLower.size() - 3, 3, ".so") == 0) isUnixLib = true;
+        std::string libForLink = libName;
+        if (libLower == "olepro32") libForLink = "oleaut32";
+        if (libLower == "winspool.drv") libForLink = "winspool";
+        const bool importLibFindable = declareImportLibFindable(libForLink);
+        const bool isDynThunk = !isStaticDecl && !isUnixLib && !isVb6RuntimeLib &&
+                                !isNoImportLib && !importLibFindable;
+        std::string dynLibTag;
+        for (char c : libName) {
+            dynLibTag += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
+        }
+        const std::string cLinkIdent = isDynThunk ? ("vb6_dy_" + dynLibTag + "_" + sanitizedExport)
+                                                  : cExportedIdent;
+        std::string funcLower = node.name;
+        std::transform(funcLower.begin(), funcLower.end(), funcLower.begin(), ::tolower);
+        registerDeclareDiTarget(funcLower, cLinkIdent);
+    }
+}
+
 // --- 链接期收口: 导入库可寻址探针 (进程级, 理由同 diTargetStore) ---
 static std::function<bool(const std::string&)>& importLibProbeStore() {
     static std::function<bool(const std::string&)> probe;

@@ -1,0 +1,7 @@
+Type=Exe
+Form=Form1.frm
+Module=DeclApi; DeclApi.bas
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Startup="Form1"
+Name="B861"
+ExeName32="B861.exe"

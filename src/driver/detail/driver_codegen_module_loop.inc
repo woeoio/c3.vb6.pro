@@ -75,6 +75,20 @@
     std::unordered_map<std::string, UdtRec> projectPublicUdtDefs;  // 仅 Public, 按类型名
     auto lowerName = [](const std::string& s) { return Symbol::toLower(s); };
 
+    // b861: 全工程 Declare 别名目标预登记。必须在第一个模块 generate 之前完成 ——
+    // 否则调用模块先于声明模块时会查不到 DI 目标，退回裸 VB 名并被 SDK A/W 宏改写。
+    {
+        std::vector<const DeclareDecl*> declareAliasDecls;
+        for (const auto& m : modules_) {
+            if (!m || !m->classTypeParams.empty()) continue;
+            for (const auto& d : m->declarations) {
+                if (d && d->kind == ASTNodeKind::DeclareDecl)
+                    declareAliasDecls.push_back(static_cast<const DeclareDecl*>(d.get()));
+            }
+        }
+        CCodeGen::preRegisterDeclareAliasTargets(declareAliasDecls);
+    }
+
     for (size_t i = 0; i < modules_.size(); i++) {
         auto& module = modules_[i];
         auto& analyzer = analyzers_[i];

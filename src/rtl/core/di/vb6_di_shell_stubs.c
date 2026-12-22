@@ -210,6 +210,10 @@ intptr_t __stdcall vb6_di_SHCreateItemFromParsingName(intptr_t pszPath, intptr_t
     if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
     return fn(pszPath, pBC, rIID, pUnk);
 }
+/* Shell_NotifyIconA */
+intptr_t __stdcall vb6_di_Shell_NotifyIconA(int32_t dwMessage, void* lpData) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))Shell_NotifyIconA)(dwMessage, lpData);
+}
 /* ShellExecuteA */
 intptr_t __stdcall vb6_di_ShellExecuteA(intptr_t hwnd, BSTR lpOperation, BSTR lpFile, BSTR lpParameters, BSTR lpDirectory, intptr_t nShowCmd) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR, BSTR, BSTR, BSTR, intptr_t))ShellExecuteA)(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd);
