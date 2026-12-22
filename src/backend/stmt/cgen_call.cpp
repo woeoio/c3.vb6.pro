@@ -125,8 +125,9 @@ void CCodeGen::visit(CallStmt& node) {
                 int pos = 0;
                 auto posIt = knownMenuPopupPos_.find(menuLower);
                 if (posIt != knownMenuPopupPos_.end()) pos = posIt->second;
-                popupTarget = "(void*)GetSubMenu((HMENU)(" + rootExpr + "), " + std::to_string(pos) + ")";
                 ownerExpr = "(void*)" + knownMenuFormHwnd_;
+                popupTarget = "(void*)vb6_MenuLookupPopup((void*)(" + rootExpr + "), "
+                            + ownerExpr + ", " + std::to_string(pos) + ")";
             }
             const std::string idVar = "_pm" + std::to_string(tempCounter_++);
             c_.emitLine("{  /* PopupMenu " + menuName + " */");

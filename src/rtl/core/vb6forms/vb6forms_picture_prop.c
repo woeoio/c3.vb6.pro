@@ -12,6 +12,7 @@
 
 #include "vb6forms.h"
 #include "vb6forms_internal.h"
+#include "vb6forms_uc_internal.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -928,10 +929,9 @@ static int32_t vb6_FPP_varLong(const vb6_VARIANT* v) {
 }
 
 /* Twip (1440/英寸) -> 目标 DC 上的像素; 用 DC 的 DPI 才能和 vb6 缩放口径一致。 */
-static int vb6_FPP_twipToPxOnDc(int32_t tw, HDC dc, int vertical) {
-    int dpi = GetDeviceCaps(dc, vertical ? LOGPIXELSY : LOGPIXELSX);
-    if (dpi <= 0) dpi = 96;
-    return (int)(((int64_t)tw * dpi) / 1440);
+static int vb6_FPP_userToPxOnDc(int32_t v, int32_t mode, int vertical) {
+    if (mode <= 0) mode = 1;
+    return vb6_ScaleUserToPx((double)v, mode, vertical);
 }
 
 /* 把 IPicture 按 (x,y,w,h) 渲染到 dc; 宽度/高度为 0 时用图片自然尺寸。 */
@@ -966,6 +966,9 @@ void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv) {
     HDC dc;
     int ownDc = 0;
     int x, y, w, h;
+    int32_t scaleMode;
+    vb6_UCRec* uc = NULL;
+    int inUcPaint = 0;
     if (!hw || argc < 1 || !argv) return;
     pPic = vb6_FPP_picFromVar((const vb6_VARIANT*)argv[0]);
     if (getenv("C3_FPP_TRACE")) {
@@ -975,24 +978,38 @@ void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv) {
         fflush(stderr);
     }
     if (!pPic) return;
-    /* AutoRedraw=True 时画进记忆位图 (WM_PAINT 会 BitBlt 出来, 才能持久);
-       否则只能画到窗口 DC, 下一条重绘消息后就没了 (与 VB6 同)。 */
-    dc = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+    /* UserControl 的 AutoRedraw 记忆位图挂在实例记录 (r->adSurf) 上，不在
+       VB6_AutoRedrawDC 窗口属性里。MyButton.Refresh 正是在 Paint 内调
+       PaintPicture：旧实现退到窗口 DC 绘制、随后又被 adSurf 的 BitBlt 盖掉，
+       图标因此永远不可见；末尾的 InvalidateRect 还把 WM_PAINT 排成死循环。 */
+    uc = vb6_uc_findByHwnd(hw);
+    if (uc) {
+        inUcPaint = (uc->hdc != NULL);
+        dc = vb6_uc_autoRedrawDC(uc);
+        if (!dc && inUcPaint) dc = uc->hdc;
+    } else {
+        dc = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+    }
     if (!dc) { dc = GetDC(hw); ownDc = 1; }
-    x = (argc > 1) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[1]), dc, 0) : 0;
-    y = (argc > 2) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[2]), dc, 1) : 0;
-    w = (argc > 3) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[3]), dc, 0) : 0;
-    h = (argc > 4) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[4]), dc, 1) : 0;
+    /* 坐标单位 = 该窗口自己的 ScaleMode (MyButton .ctl 声明 ScaleMode=3 Pixel;
+       旧实现一律按缇折 15 倍，16x16 图标被缩成 1 像素)。 */
+    scaleMode = vb6_WindowScaleModeSelf(hw);
+    x = (argc > 1) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[1]), scaleMode, 0) : 0;
+    y = (argc > 2) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[2]), scaleMode, 1) : 0;
+    w = (argc > 3) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[3]), scaleMode, 0) : 0;
+    h = (argc > 4) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[4]), scaleMode, 1) : 0;
     if (getenv("C3_FPP_TRACE")) {
-        fprintf(stderr, "[FPP] PaintPicture dc=%p own=%d x=%d y=%d w=%d h=%d argc=%d a3=%d a4=%d\n",
-                (void*)dc, ownDc, x, y, w, h, (int)argc,
+        fprintf(stderr, "[FPP] PaintPicture dc=%p own=%d mode=%d x=%d y=%d w=%d h=%d argc=%d a3=%d a4=%d\n",
+                (void*)dc, ownDc, (int)scaleMode, x, y, w, h, (int)argc,
                 argc > 3 ? vb6_FPP_varLong((const vb6_VARIANT*)argv[3]) : 0,
                 argc > 4 ? vb6_FPP_varLong((const vb6_VARIANT*)argv[4]) : 0);
         fflush(stderr);
     }
     vb6_FPP_render(pPic, dc, x, y, w, h);
     if (ownDc) ReleaseDC(hw, dc);
-    InvalidateRect(hw, NULL, TRUE);
+    /* Paint 期间不能自己再排 WM_PAINT；AutoRedraw 表面会在当前这帧末尾被
+       uc_host_window.c BitBlt 上屏，外部调用才需要 InvalidateRect 触发重绘。 */
+    if (!inUcPaint) InvalidateRect(hw, NULL, TRUE);
 }
 
 /* UserControl.PaintPicture: SnowCalcButton 的 9 宫格皮肤在 UserControl 的 Paint 里

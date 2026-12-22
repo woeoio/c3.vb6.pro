@@ -333,6 +333,12 @@ typedef struct vb6_UserControlDesc {
     // 由 UC 宿主在转发 WM_COMMAND 前调用本槽，cgen 生成的 thunk 按子控件名转给
     // `<Ctrl>_Change`。旧 cgen 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
     void      (*designNotify)(void* me, void* hwndChild, int32_t notifyCode);
+
+    // ---- 设计面子控件 ScrollBar 的通知事件 (只许追加到末尾) ----
+    // 标准 VScrollBar/HScrollBar 的 WM_VSCROLL/WM_HSCROLL 发给父窗 (UC 宿主),
+    // cgen 发的 thunk 按子控件名转给 `<Ctrl>_Change` / `<Ctrl>_Scroll`。
+    // 旧 cgen 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*designScroll)(void* me, void* hwndChild, int32_t scrollCode);
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)
@@ -421,6 +427,12 @@ void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t 
 void* vb6_UC_CreateDesignTimer(void (*cb)(void*), void* ctx);
 // Fix <vbeclipse>: 设计器子控件 VB.PictureBox → STATIC 子窗 (视图窗体 SetParent 的容器)
 void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32_t height);
+// 容器子控件内嵌标准控件 (父窗显式传入)
+void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd, int32_t multiline, int32_t locked);
+void* vb6_UC_CreateDesignPictureIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd);
+void* vb6_UC_CreateDesignLabelIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd, int32_t alignment, int32_t autosize);
+void* vb6_UC_CreateDesignImageIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd);
+void* vb6_UC_CreateDesignComboIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd, int32_t style);
 
 // Fix <vbeclipse> rev32: 设计器 Label / Image 子控件 (ucTab 的 lblCaption / imgIcon)。
 // 此前 ucHostInit 的发射循环不覆盖这两个种类 ⇒ ucTab 的两个子控件恒 NULL ⇒

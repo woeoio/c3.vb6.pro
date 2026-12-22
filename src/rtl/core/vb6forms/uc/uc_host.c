@@ -960,6 +960,7 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
     vb6_GeomOwnerStamp(pic, parent);        /* 账 #305 299 */
+    { extern void vb6_InstallImageSubclass(void* hwnd); vb6_InstallImageSubclass(pic); }
     return pic;
 }
 
@@ -1119,6 +1120,100 @@ void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrl
     if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
+// 容器子控件 (PictureBox/Frame 等) 内再嵌的标准子控件: 父窗由调用方给, 坐标仍是
+// 相对父容器的缇 (与 .ctl 设计器一致的坐标系)。
+void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                void* parentHwnd, int32_t multiline, int32_t locked) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    /* 多行编辑框不能带 ES_AUTOHSCROLL: 带它 Windows 会关闭自动换行并改成
+     * 横向滚动 (995 字的长段只显示首行前 22 字, 其余被裁到窗口外)。 */
+    DWORD st = WS_CHILD | WS_VISIBLE;
+    if (multiline) st |= ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
+    else st |= ES_AUTOHSCROLL;
+    if (locked) st |= ES_READONLY;
+    HWND edit = CreateWindowExW(0, L"EDIT", L"", st,
+                                vb6_TwipToX(left), vb6_TwipToY(top),
+                                vb6_TwipToX(width), vb6_TwipToY(height),
+                                parent, NULL, hInst, NULL);
+    if (edit) {
+        vb6_UC_ApplyFontToWindow(edit, NULL);
+        vb6_GeomOwnerStamp(edit, parent);
+    }
+    return edit;
+}
+
+void* vb6_UC_CreateDesignPictureIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                   void* parentHwnd) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    HWND pic = CreateWindowExW(0, L"STATIC", L"",
+                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_NOTIFY,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    vb6_GeomOwnerStamp(pic, parent);
+    /* PictureBox 也是 STATIC 窗口类, 同时是容器: 必须装 Image 子类, 否则
+     * 子 Label/只读 Edit 的 WM_CTLCOLOR* 落到 DefWindowProc, 标签不绘制 /
+     * 只读编辑框变灰底。 */
+    { extern void vb6_InstallImageSubclass(void* hwnd); vb6_InstallImageSubclass(pic); }
+    return pic;
+}
+
+void* vb6_UC_CreateDesignLabelIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 void* parentHwnd, int32_t alignment, int32_t autosize) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    DWORD st = WS_CHILD | WS_VISIBLE;
+    if (alignment == 2) st |= SS_CENTER;
+    else if (alignment == 1) st |= SS_RIGHT;
+    else st |= SS_LEFT;
+    HWND lbl = CreateWindowExW(0, L"STATIC", L"", st,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    vb6_GeomOwnerStamp(lbl, parent);
+    vb6_UC_ApplyFontToWindow(lbl, NULL);
+    if (autosize) SetPropW(lbl, L"VB6_AutoSize", (HANDLE)1);
+    return lbl;
+}
+
+void* vb6_UC_CreateDesignImageIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 void* parentHwnd) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    HWND img = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    vb6_GeomOwnerStamp(img, parent);
+    return img;
+}
+
+void* vb6_UC_CreateDesignComboIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 void* parentHwnd, int32_t style) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    DWORD st = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL;
+    if (style == 2) st |= CBS_DROPDOWNLIST;
+    else if (style == 1) st |= CBS_SIMPLE;
+    else st |= CBS_DROPDOWN;
+    HWND cb = CreateWindowExW(0, L"COMBOBOX", L"", st,
+                              vb6_TwipToX(left), vb6_TwipToY(top),
+                              vb6_TwipToX(width), vb6_TwipToY(height),
+                              parent, NULL, hInst, NULL);
+    if (cb) {
+        vb6_UC_ApplyFontToWindow(cb, NULL);
+        vb6_GeomOwnerStamp(cb, parent);
+    }
+    return cb;
+}
+
 // 隐藏窗口 + 真实 SetTimer; WM_TIMER 时按 VB6_TimerEnabled/Interval 属性决定
 // 是否回调 (vb6_SetTimerEnabled/Interval 已把这些值写进窗口属性)。
 // 这让 czUI 的 toggle 滑动动画 / 全屏自动隐藏标题栏真正运转起来。

@@ -748,11 +748,27 @@
             c_.emitBlank();
             c_.emitLine("// P7.8: Menu construction");
             c_.emitLine("HMENU hMenuBar = CreateMenu();");
+            int topMenuPos = 0;
+            bool anyVisibleMenu = false;
 
             for (const auto& ctrl : frmDesc.formControl.children) {
                 if (ctrl.controlType != FrmControlType::Menu) continue;
 
                 // Top-level menu item -> popup menu
+                bool menuVisible = true;
+                auto visIt = ctrl.properties.find("Visible");
+                if (visIt != ctrl.properties.end()) {
+                    const FrmValue& v = visIt->second;
+                    if (v.type == FrmValueType::Integer) {
+                        menuVisible = (v.intValue != 0);
+                    } else {
+                        std::string s = v.rawText;
+                        if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+                            s = s.substr(1, s.size() - 2);
+                        std::string sl = Symbol::toLower(s);
+                        menuVisible = !(sl == "0" || sl == "false");
+                    }
+                }
                 std::string caption = ctrl.controlName;
                 auto capIt = ctrl.properties.find("Caption");
                 if (capIt != ctrl.properties.end() && capIt->second.type == FrmValueType::String) {
@@ -763,7 +779,10 @@
                 }
 
                 if (ctrl.children.empty()) {
-                    c_.emitLine("AppendMenuW(hMenuBar, MF_STRING, " + std::to_string(menuId) + ", L\"" + escapeWideCString(caption) + "\");");
+                    if (menuVisible) {
+                        c_.emitLine("AppendMenuW(hMenuBar, MF_STRING, " + std::to_string(menuId) + ", L\"" + escapeWideCString(caption) + "\");");
+                        anyVisibleMenu = true;
+                    }
                     menuId++;
                 } else {
                     // Fix 092a (C2374): 同 cgen_form_menu.cpp —— 菜单控件数组要带 Index,
@@ -776,11 +795,25 @@
                         emitMenuItem(popupVar, child, menuId);
                     }
 
-                    c_.emitLine("AppendMenuW(hMenuBar, MF_POPUP, (UINT_PTR)" + popupVar + ", L\"" + escapeWideCString(caption) + "\");");
+                    // 顶层弹出菜单按设计器槽位注册; PopupMenu 与跨窗体菜单代理
+                    // 都靠它拿 HMENU, 从而不受可见菜单在菜单栏里的实际位置影响。
+                    c_.emitLine("vb6_MenuRegisterPopup((void*)hwnd, " + std::to_string(topMenuPos)
+                              + ", (void*)" + popupVar + ");");
+                    if (menuVisible) {
+                        c_.emitLine("AppendMenuW(hMenuBar, MF_POPUP, (UINT_PTR)" + popupVar + ", L\"" + escapeWideCString(caption) + "\");");
+                        anyVisibleMenu = true;
+                    }
                 }
+                topMenuPos++;
             }
 
-            c_.emitLine("SetMenu((HWND)hwnd, hMenuBar);");
+            // VB6 中 Visible=False 的顶层菜单不进菜单栏; 若全部隐藏, 连空菜单栏也不装
+            // (否则窗口仍会多出一条菜单栏高度)。
+            if (anyVisibleMenu) {
+                c_.emitLine("SetMenu((HWND)hwnd, hMenuBar);");
+            } else {
+                c_.emitLine("DestroyMenu(hMenuBar);");
+            }
             c_.emitBlank();
         }
     }

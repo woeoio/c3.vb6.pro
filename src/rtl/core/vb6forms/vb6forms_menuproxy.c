@@ -50,6 +50,40 @@ typedef struct {
 static Vb6MenuProxySlot g_menuProxy[256];
 static int32_t g_menuProxyCount = 0;
 
+typedef struct {
+    void*   owner;   /* 宿主窗体 HWND */
+    int32_t pos;     /* 顶层菜单槽位 (设计器顺序, 与 knownMenuPopupPos_ 同源) */
+    void*   hPopup;  /* 顶层弹出菜单 HMENU */
+} Vb6HiddenPopupSlot;
+static Vb6HiddenPopupSlot g_hiddenPopups[256];
+static int32_t g_hiddenPopupCount = 0;
+
+void vb6_MenuRegisterPopup(void* ownerHwnd, int32_t pos, void* hPopup) {
+    int32_t i;
+    if (!ownerHwnd || !hPopup) return;
+    for (i = 0; i < g_hiddenPopupCount; i++) {
+        if (g_hiddenPopups[i].owner == ownerHwnd && g_hiddenPopups[i].pos == pos) {
+            g_hiddenPopups[i].hPopup = hPopup;
+            return;
+        }
+    }
+    if (g_hiddenPopupCount >= (int32_t)(sizeof(g_hiddenPopups) / sizeof(g_hiddenPopups[0]))) return;
+    g_hiddenPopups[g_hiddenPopupCount].owner = ownerHwnd;
+    g_hiddenPopups[g_hiddenPopupCount].pos = pos;
+    g_hiddenPopups[g_hiddenPopupCount].hPopup = hPopup;
+    g_hiddenPopupCount++;
+}
+
+void* vb6_MenuLookupPopup(void* menuBar, void* ownerHwnd, int32_t pos) {
+    int32_t i;
+    for (i = g_hiddenPopupCount - 1; i >= 0; i--) {
+        if (g_hiddenPopups[i].owner == ownerHwnd && g_hiddenPopups[i].pos == pos)
+            return g_hiddenPopups[i].hPopup;
+    }
+    if (menuBar && pos >= 0) return (void*)GetSubMenu((HMENU)menuBar, (int)pos);
+    return NULL;
+}
+
 /* 取\建令牌。同一个 (hMenu,id) 只发一枚 —— 令牌地址被生成码长期持有,
  * 每调一次就新开一格会把表撑爆。 */
 void* vb6_MenuProxyMake(void* hMenu, int32_t id) {
@@ -129,8 +163,11 @@ void vb6_MenuTrackPopupProxy(void* proxyToken, void* ownerHwnd) {
     HMENU popup;
     if (!proxyToken || !ownerHwnd) return;
     if (!vb6_MenuProxyDecode(proxyToken, &hMenu, &id)) return;
-    if (!hMenu) return;
-    popup = (id < 0) ? GetSubMenu((HMENU)hMenu, (int)(-1 - id)) : (HMENU)hMenu;
+    if (id < 0) {
+        popup = (HMENU)vb6_MenuLookupPopup(hMenu, ownerHwnd, (int32_t)(-1 - id));
+    } else {
+        popup = (HMENU)hMenu;
+    }
     if (!popup) return;
     if (!GetCursorPos(&pt)) return;
     SetForegroundWindow((HWND)ownerHwnd);

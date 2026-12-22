@@ -69,6 +69,28 @@ void vb6_SetControlText(void* hwnd, void* bstr) {
         // 尝试作为BSTR处理 (VB6字符串)
         BSTR bs = (BSTR)bstr;
         SetWindowTextW((HWND)hwnd, bs);
+        // Label AutoSize=-1: 按新标题实际宽度调整静态框宽度 (否则 .ctl 里
+        // 只给了 90 缇宽度的 lblTitle 会把 "关于软件" 裁得只剩 1 个像素)。
+        if (GetPropW((HWND)hwnd, L"VB6_AutoSize")) {
+            HDC dc = GetDC((HWND)hwnd);
+            if (dc) {
+                HFONT f = (HFONT)SendMessageW((HWND)hwnd, WM_GETFONT, 0, 0);
+                HGDIOBJ old = f ? SelectObject(dc, f) : NULL;
+                RECT rc = {0, 0, 0, 0};
+                int n = bs ? (int)wcslen(bs) : 0;
+                DrawTextW(dc, bs, n, &rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                if (old) SelectObject(dc, old);
+                ReleaseDC((HWND)hwnd, dc);
+                int w = rc.right - rc.left + 2;
+                if (w < 2) w = 2;
+                /* 只改宽度: 必须保留当前窗口高度, 传 0 会把标签压成 0 高不可见 */
+                RECT cur = {0, 0, 0, 0};
+                GetWindowRect((HWND)hwnd, &cur);
+                int hh = cur.bottom - cur.top;
+                SetWindowPos((HWND)hwnd, NULL, 0, 0, w, hh,
+                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
     }
 }
 
@@ -281,7 +303,7 @@ void vb6_GeomCacheWrite(void* hwnd, int slot, int value, int32_t mode) {
     SetPropW((HWND)hwnd, vb6_GeomSlotName(slot), (HANDLE)(INT_PTR)((INT_PTR)value * 2 + 1));
 }
 
-int vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, int fallback) {
+double vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, double fallback) {
     if (!hwnd) return fallback;
     HANDLE hm = GetPropW((HWND)hwnd, L"VB6_GeomMode");
     if (!hm) return fallback;
@@ -291,10 +313,10 @@ int vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, int fall
     int v = (int)(((INT_PTR)hv - 1) / 2);
     /* slot & 1 = 竖直那一轴（TOP/HEIGHT 都是奇数档），与下面各 getter 传 vert 的口径一致 */
     if (vb6_ScaleUserToPx((double)v, mode, slot & 1) != actualPx) return fallback;
-    return v;
+    return (double)v;
 }
 
-int vb6_GetControlLeft(void* hwnd) {
+double vb6_GetControlLeft(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_LEFT);   /* windowless: 站点账本 */
@@ -303,13 +325,13 @@ int vb6_GetControlLeft(void* hwnd) {
     POINT pt = { rc.left, rc.top };
     ScreenToClient(GetParent((HWND)hwnd), &pt);
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
-    int r0 = vb6_GeomCacheRead(hwnd, VB6_GEOM_LEFT, pt.x, cm,
-                             (int)vb6_ScalePxToUser((double)pt.x, cm, 0));
-    vb6_geomLog("GetLeft", ctlObj, hwnd, pt.x, cm, r0);
+    double r0 = vb6_GeomCacheRead(hwnd, VB6_GEOM_LEFT, pt.x, cm,
+                             vb6_ScalePxToUser((double)pt.x, cm, 0));
+    vb6_geomLog("GetLeft", ctlObj, hwnd, pt.x, cm, (int)r0);
     return r0;
 }
 
-void vb6_SetControlLeft(void* hwnd, int left) {
+void vb6_SetControlLeft(void* hwnd, double left) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -327,10 +349,10 @@ void vb6_SetControlLeft(void* hwnd, int left) {
     SetWindowPos((HWND)hwnd, NULL, vb6_ScaleUserToPx((double)left, cm, 0),
                  pt.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_LEFT, left, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_LEFT, (int)left, cm);
 }
 
-int vb6_GetControlTop(void* hwnd) {
+double vb6_GetControlTop(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_TOP);   /* windowless: 站点账本 */
@@ -340,10 +362,10 @@ int vb6_GetControlTop(void* hwnd) {
     ScreenToClient(GetParent((HWND)hwnd), &pt);
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
     return vb6_GeomCacheRead(hwnd, VB6_GEOM_TOP, pt.y, cm,
-                             (int)vb6_ScalePxToUser((double)pt.y, cm, 1));
+                             vb6_ScalePxToUser((double)pt.y, cm, 1));
 }
 
-void vb6_SetControlTop(void* hwnd, int top) {
+void vb6_SetControlTop(void* hwnd, double top) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -362,10 +384,10 @@ void vb6_SetControlTop(void* hwnd, int top) {
                  vb6_ScaleUserToPx((double)top, cm, 1),
                  0, 0, SWP_NOSIZE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_TOP, top, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_TOP, (int)top, cm);
 }
 
-int vb6_GetControlWidth(void* hwnd) {
+double vb6_GetControlWidth(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_WIDTH);   /* windowless: 站点账本 */
@@ -373,13 +395,13 @@ int vb6_GetControlWidth(void* hwnd) {
     GetWindowRect((HWND)hwnd, &rc);
     int px = rc.right - rc.left;
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
-    int r2 = vb6_GeomCacheRead(hwnd, VB6_GEOM_WIDTH, px, cm,
-                             (int)vb6_ScalePxToUser((double)px, cm, 0));
-    vb6_geomLog("GetWidth", ctlObj, hwnd, px, cm, r2);
+    double r2 = vb6_GeomCacheRead(hwnd, VB6_GEOM_WIDTH, px, cm,
+                             vb6_ScalePxToUser((double)px, cm, 0));
+    vb6_geomLog("GetWidth", ctlObj, hwnd, px, cm, (int)r2);
     return r2;
 }
 
-void vb6_SetControlWidth(void* hwnd, int width) {
+void vb6_SetControlWidth(void* hwnd, double width) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -399,7 +421,7 @@ void vb6_SetControlWidth(void* hwnd, int width) {
                  vb6_ScaleUserToPx((double)width, cm, 0),
                  rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_WIDTH, width, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_WIDTH, (int)width, cm);
     /* czUI fix (3DMenu 方块): AutoRedraw 控件运行时改 Width 时, VB6 会按新客户区
      * 重建持久位图, 这里此前不动 ARDC —— 3DMenu 的 ImgMenuBack (AutoSize+AutoRedraw,
      * Form_Load 里 .Width = ImgMenu(0).Width) 窗口已 127x127 而 ARDC 停在设计期
@@ -408,7 +430,7 @@ void vb6_SetControlWidth(void* hwnd, int width) {
     if (GetPropW((HWND)hwnd, L"VB6_AutoRedrawDC")) vb6_AutoRedrawRefit(hwnd);
 }
 
-int vb6_GetControlHeight(void* hwnd) {
+double vb6_GetControlHeight(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_HEIGHT);   /* windowless: 站点账本 */
@@ -417,10 +439,10 @@ int vb6_GetControlHeight(void* hwnd) {
     int px = rc.bottom - rc.top;
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
     return vb6_GeomCacheRead(hwnd, VB6_GEOM_HEIGHT, px, cm,
-                             (int)vb6_ScalePxToUser((double)px, cm, 1));
+                             vb6_ScalePxToUser((double)px, cm, 1));
 }
 
-void vb6_SetControlHeight(void* hwnd, int height) {
+void vb6_SetControlHeight(void* hwnd, double height) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -437,7 +459,7 @@ void vb6_SetControlHeight(void* hwnd, int height) {
                  vb6_ScaleUserToPx((double)height, cm, 1),
                  SWP_NOMOVE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_HEIGHT, height, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_HEIGHT, (int)height, cm);
     /* czUI fix: 同 vb6_SetControlWidth —— 运行时改 Height 也要重建 ARDC。 */
     if (GetPropW((HWND)hwnd, L"VB6_AutoRedrawDC")) vb6_AutoRedrawRefit(hwnd);
 }
@@ -1033,19 +1055,34 @@ int vb6_GetControlBackColor(void* hwnd) {
 
 void vb6_SetControlBackColor(void* hwnd, int color) {
     if (!hwnd) return;
-    SetPropW((HWND)hwnd, L"VB6_BackColor", (HANDLE)(INT_PTR)color);
-    vb6_NativeTreeColorMsg(hwnd, TVM_SETBKCOLOR, color);
+    HWND h = (HWND)hwnd;
+    int hadColor = GetPropW(h, L"VB6_BackColorSet") != NULL;
+    int oldColor = hadColor ? (int)(INT_PTR)GetPropW(h, L"VB6_BackColor")
+                            : (int)(INT_PTR)GetSysColor(COLOR_BTNFACE);
+    SetPropW(h, L"VB6_BackColor", (HANDLE)(INT_PTR)color);
+    vb6_NativeTreeColorMsg(h, TVM_SETBKCOLOR, color);
+    /* ReadOnly Edit 默认按 COLOR_BTNFACE 灰底绘制; VB6 Locked TextBox 仍是 BackColor
+       白底, 必须用 EM_SETBKGNDCOLOR 把真实背景刷下发 (仅设窗口属性无效)。 */
+    {
+        wchar_t clsBC[32];
+        if (GetClassNameW(h, clsBC, 32) && _wcsicmp(clsBC, L"Edit") == 0)
+            SendMessageW(h, 0x0443 /* EM_SETBKGNDCOLOR */, 0, (LPARAM)vb6_ColorToColorRef(color));
+    }
     // Fix 187: 「Set 过」哨兵必须独立于值本身 — color=0 (黑色) 经
     // (HANDLE)(INT_PTR)0 转换后是 NULL, 与「未设置」同构, 宿主判空检查会把
     // 黑色误判为未设置 (颜色对话框默认选黑 → OK 后色块不动的直接原因)。
-    SetPropW((HWND)hwnd, L"VB6_BackColorSet", (HANDLE)1);
+    SetPropW(h, L"VB6_BackColorSet", (HANDLE)1);
+    /* UserControl.Paint 里常见 `UserControl.BackColor = 同色`（MyButton.Refresh
+       每帧都设一次）。同色再刷背景并 InvalidateRect 会让 WM_PAINT 自己把自己
+       无限排回队列（100% CPU + 图标刚画到窗口 DC 就被下一次重绘盖掉）。 */
+    if (hadColor && oldColor == color) return;
     // Fix 187: 背景色变化后必须失效 WM_CTLCOLORSTATIC 侧的刷子缓存
     // (vb6_ApplyCtlColorStatic 缓存在 VB6_BgBrush), 否则色块变完一次颜色后
     // 再变其他颜色永远显示第一把刷子。
-    HBRUSH oldBr = (HBRUSH)GetPropW((HWND)hwnd, L"VB6_BgBrush");
+    HBRUSH oldBr = (HBRUSH)GetPropW(h, L"VB6_BgBrush");
     if (oldBr) {
         DeleteObject(oldBr);
-        RemovePropW((HWND)hwnd, L"VB6_BgBrush");
+        RemovePropW(h, L"VB6_BgBrush");
     }
     if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0)
         fprintf(stderr, "[C3_F187] SetBackColor hwnd=%p color=%06X\r\n",
@@ -1053,8 +1090,8 @@ void vb6_SetControlBackColor(void* hwnd, int color) {
     // Fix <ucTreeView 五窗> 2026-11-07: AutoRedraw 控件/窗体的记忆位图是唯一绘图面,
     // 改底色必须把那张位图重刷成新底色 (VB6 语义); 否则随后 Print 的内容与 .Image
     // 交出去的图都停在创建时那一版 (Agenda 66 枚头像底色全 F0F0F0 的直接来源)。
-    vb6_AutoRedrawRepaintBackground(hwnd);
-    InvalidateRect((HWND)hwnd, NULL, TRUE);
+    vb6_AutoRedrawRepaintBackground(h);
+    InvalidateRect(h, NULL, TRUE);
 }
 
 // ============================================================

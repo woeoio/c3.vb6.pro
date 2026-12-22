@@ -387,7 +387,11 @@ void vb6_SetLabelAutoSize(void* hwnd, int32_t val) {
         }
         SelectObject(hdc, hOld);
         ReleaseDC((HWND)hwnd, hdc);
-        SetWindowPos((HWND)hwnd, NULL, 0, 0, nw + 4, nh + 2, SWP_NOMOVE | SWP_NOZORDER);
+        /* 设计期 AutoSize 落盘时 Caption 还是空串: 此时量到 0x0, 不能把控件压成
+         * 4x2 的细条, 否则运行期 Form_Load 里再赋 Caption 时高度只剩 2px 被裁没
+         * (frmMain.lblInfoShowBar 的底部 “中国开源博客室荣誉出品” 就整个不可见)。 */
+        if (nw > 0 && nh > 0)
+            SetWindowPos((HWND)hwnd, NULL, 0, 0, nw + 4, nh + 2, SWP_NOMOVE | SWP_NOZORDER);
     } else {
         RemovePropW((HWND)hwnd, L"VB6_AutoSize");
     }

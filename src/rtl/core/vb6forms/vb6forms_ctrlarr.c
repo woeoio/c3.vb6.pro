@@ -142,16 +142,55 @@ void* vb6_CtrlArr_Load(vb6_CtrlArr* arr, int index, void* hParent, void* hInstan
     style = (DWORD)GetWindowLongPtrA(hTemplate, GWL_STYLE);
     exStyle = (DWORD)GetWindowLongPtrA(hTemplate, GWL_EXSTYLE);
 
+    /* Load 出来的元素与模板在同一个容器里 (Panel 里的控件数组子控件也要留在
+     * Panel 里, 否则坐标/裁剪/Z 序全错); GetWindowRect 是屏幕坐标, 必须转换成
+     * 父窗口客户区坐标, 否则会落到父窗口外看不见。 */
+    HWND hParentReal = GetParent(hTemplate);
+    if (!hParentReal) hParentReal = (HWND)hParent;
+    POINT ptNew = { rc.left, rc.top };
+    if (hParentReal) ScreenToClient(hParentReal, &ptNew);
+
     ctrlId = vb6_NextControlId();
 
     hNew = CreateWindowExW(
         exStyle, className, text, style,
-        rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
-        (HWND)hParent, (HMENU)(intptr_t)ctrlId, (HINSTANCE)hInstance, NULL
+        ptNew.x, ptNew.y, rc.right - rc.left, rc.bottom - rc.top,
+        hParentReal, (HMENU)(intptr_t)ctrlId, (HINSTANCE)hInstance, NULL
     );
 
     if (hNew) {
-        vb6_GeomOwnerStamp(hNew, vb6_GeomAuthoredOwner(hParent));   /* 账 #305 299: 与 vb6_CreateControl 同一口径 */
+        /* 模板的“设计期窗口属性” (AutoSize 等) 也要继承, 否则 Load 出来的
+         * lblTitle 宽度仍是模板的 6px, 标题被裁没。 */
+        if (GetPropW(hTemplate, L"VB6_AutoSize"))
+            SetPropW(hNew, L"VB6_AutoSize", (HANDLE)1);
+        if (GetPropW(hTemplate, L"VB6_BackStyle0"))
+            SetPropW(hNew, L"VB6_BackStyle0", (HANDLE)1);
+        if (GetPropW(hTemplate, L"VB6_ForeColorSet"))
+            SetPropW(hNew, L"VB6_ForeColorSet", (HANDLE)1);
+        if (GetPropW(hTemplate, L"VB6_ForeColor"))
+            SetPropW(hNew, L"VB6_ForeColor", GetPropW(hTemplate, L"VB6_ForeColor"));
+        if (GetPropW(hTemplate, L"VB6_BackColorSet")) {
+            SetPropW(hNew, L"VB6_BackColor", GetPropW(hTemplate, L"VB6_BackColor"));
+            SetPropW(hNew, L"VB6_BackColorSet", (HANDLE)1);
+        }
+        /* Image 控件数组 (InterfaceImage1..5) 的 Picture 在模板上, Load 出的
+         * 新元素继承同一张图 (否则除索引 0 外全是空白)。 */
+        HANDLE pic = GetPropW(hTemplate, L"VB6_Picture");
+        if (pic) {
+            int ptype = (int)(INT_PTR)GetPropW(hTemplate, L"VB6_PictureType");
+            SetPropW(hNew, L"VB6_Picture", pic);
+            SetPropW(hNew, L"VB6_PictureType", (HANDLE)(INT_PTR)ptype);
+            WPARAM ik = IMAGE_BITMAP;
+            if (ptype == 3) ik = IMAGE_ICON;
+            else if (ptype == 4) ik = IMAGE_ENHMETAFILE;
+            SendMessageW(hNew, STM_SETIMAGE, ik, (LPARAM)pic);
+        }
+        /* 非客户区/控件背景基础色由样式决定, Edit 默认白底已经够用; 其它
+         * 设计期外观属性 (Label 对齐/透明、Picture Stretch 等) 在模板上已设。 */
+        /* 新元素与模板 authored 在同一层容器 (Panel) —— 几何单位/坐标必须
+         * 继承模板的 authored owner, 不能用调用方传进来的 UC 外层容器,
+         * 否则 cm/像素/缇 口径错位会让 UserControl_Resize 把宽度算成 0。 */
+        vb6_GeomOwnerStamp(hNew, vb6_UC_ContainerWindowOf(hTemplate));
 
         // 账 #204: 模板的字体也从那一处出口问 —— 裸 `WM_GETFONT` 对 STATIC 那一类模板恒回 NULL，
         // 外面那句 `if (hFont) SendMessage(...)` 就会整步跳过，新窗口连一次 WM_SETFONT 都没收到。
