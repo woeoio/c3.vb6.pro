@@ -45,6 +45,13 @@
         return;
     }
 
+    // Clipboard 全局对象的裸值 (`Set o = Clipboard`)：进程级单例 IDispatch，
+    // 成员访问仍由 MemberAccessExpr 的 Clipboard 分支静态折叠。
+    if (lower == "clipboard") {
+        lastExpr_ = "vb6_Clipboard_Object()";
+        return;
+    }
+
     // Fix 161: 裸 Console 内置全局对象 (对齐 twinBASIC)。成员 (.WriteLine/
     // .Write/.ReadLine/.ReadKey/.Read) 由 MemberAccessExpr 的 Console 分支处理;
     // 裸名本身极少单独使用, 给个哨兵值避免落到未定义标识符。

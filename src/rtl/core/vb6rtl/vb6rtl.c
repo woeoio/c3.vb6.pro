@@ -1494,6 +1494,7 @@ BSTR vb6_ErrDefaultDescription(int32_t errNum) {
         case  457: return vb6_BSTR_FromStr(L"This key is already associated with an element of this collection");
         case  458: return vb6_BSTR_FromStr(L"Variable uses an Automation type not supported in Visual Basic");
         case  459: return vb6_BSTR_FromStr(L"Object or class does not support the set of events");
+        case  294: return vb6_BSTR_FromStr(L"Invalid DDE Link format");
         case  460: return vb6_BSTR_FromStr(L"Invalid clipboard format");
         case  461: return vb6_BSTR_FromStr(L"Method or data member not found");
         case  462: return vb6_BSTR_FromStr(L"The remote server machine does not exist or is unavailable");

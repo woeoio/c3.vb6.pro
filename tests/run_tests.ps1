@@ -9879,6 +9879,59 @@ $b866Needles = @(
 )
 Test-Vbp 'b866_app_members' "$Tests\b866_app_members\b866.vbp" $b866Needles
 Test-Vbp 'b866_app_members_x86' "$Tests\b866_app_members\b866.vbp" $b866Needles -Arch "x86"
+# b867: Clipboard 对象 (docs/vb6_ctlprops.md Clipboard 段: Clear/GetData/GetFormat/GetText/SetData/SetText)。
+#   文本统一用 Unicode (CF_UNICODETEXT); GetData 返回 Variant(Long) 句柄与 VB6Mini 真机一致;
+#   含图片 SetData/GetData、错误码 460/461/294、RTF 档及裸 Clipboard 晚绑定 IDispatch。
+$b867Needles = @(
+    "B867-CLEAR=[]|GF1=False"
+    "B867-TXT=[Hello]|GT1=[Hello]|TY=String|GFB=Boolean"
+    "B867-FMT=True,False,False,False,False,False,False,False,False,False,False"
+    "B867-CF13=True"
+    "B867-GT2-ERR=460"
+    "B867-UNI=3|20013,25991,937"
+    "B867-EMPTY=0|GF1=True"
+    "B867-ST2-ERR=460"
+    "B867-ST0-ERR=460"
+    "B867-STM1-ERR=460"
+    "B867-STLINK-ERR=294"
+    "B867-STRTF-ERR=0"
+    "B867-RTF=False,True|[A中B]|[]"
+    "B867-GD1-ERR=460"
+    "B867-GDT2=0|Long"
+    "B867-GDDEF=0|Long"
+    "B867-GD3=0|Long"
+    "B867-GD8=0|Long"
+    "B867-GD9=0|Long"
+    "B867-GD14=0|Long"
+    "B867-GD15-ERR=460"
+    "B867-GDLINK-ERR=460"
+    "B867-GDRTF-ERR=460"
+    "B867-GDM1-ERR=460"
+    "B867-GD999-ERR=460"
+    "B867-LOADPIC-ERR=0"
+    "B867-SD2-ERR=0"
+    "B867-SD2=True,True,False"
+    "B867-SD2-GD2=True|Long"
+    "B867-SD2-GD8=True|Long"
+    "B867-SD2-GDDEF=True|Long"
+    "B867-SDDEF-ERR=0"
+    "B867-SDDEF=True,True"
+    "B867-SD8-ERR=0"
+    "B867-SD8=True,True"
+    "B867-SD3-ERR=461"
+    "B867-SD14-ERR=461"
+    "B867-SD15-ERR=461"
+    "B867-SD1-ERR=461"
+    "B867-SETO-ERR=0"
+    "B867-LATE=Clipboard"
+    "B867-LATE-TXT=[A中B]|LEN=3|GF1=True|GF2=False"
+    "B867-LATE-GDT=0|Long"
+    "B867-LATE-SD2-ERR=0"
+    "B867-LATE-GDP=True|Long|GF2=True"
+    "B867-DONE"
+)
+Test-Vbp 'b867_clipboard' "$Tests\b867_clipboard\b867.vbp" $b867Needles
+Test-Vbp 'b867_clipboard_x86' "$Tests\b867_clipboard\b867.vbp" $b867Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而

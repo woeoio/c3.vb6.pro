@@ -871,38 +871,107 @@ void* vb6_App_Object(void) {
 // ============================================================
 // P18-C: Clipboard 对象
 // ============================================================
-void vb6_Clipboard_SetText(BSTR text) {
-    if (!OpenClipboard(NULL)) return;
-    EmptyClipboard();
-    int len = SysStringLen(text);
-    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, (len + 1) * sizeof(wchar_t));
-    if (hMem) {
-        wchar_t* p = (wchar_t*)GlobalLock(hMem);
-        if (p) {
-            memcpy(p, text, len * sizeof(wchar_t));
-            p[len] = 0;
-            GlobalUnlock(hMem);
-            SetClipboardData(CF_UNICODETEXT, hMem);
-        } else {
-            GlobalFree(hMem);
-        }
-    }
-    CloseClipboard();
+// docs/vb6_ctlprops.md Clipboard 段: Clear / GetData / GetFormat / GetText / SetData / SetText。
+// 文本统一走 Unicode (CF_UNICODETEXT); VB6 的 vbCFText(1) 在 C3 里映射到这枚 Unicode 档,
+// 不写 ANSI CF_TEXT (外部仅存 CF_TEXT 时读侧保留兼容折算)。
+#define VB6_CLIP_CF_TEXT          1
+#define VB6_CLIP_CF_BITMAP        2
+#define VB6_CLIP_CF_METAFILEPICT  3
+#define VB6_CLIP_CF_DIB           8
+#define VB6_CLIP_CF_PALETTE       9
+#define VB6_CLIP_CF_ENHMETAFILE   14
+#define VB6_CLIP_CF_HDROP         15
+#define VB6_CLIP_CF_LINK          0xBF00
+#define VB6_CLIP_CF_RTF           0xBF01
+
+/* VB6 的 &HBF00/&HBF01 在源码里是 16 位有符号值 (-16640/-16639)，这里统一折成无符号比较键。 */
+static int32_t clip_normFormat(int32_t format) {
+    uint32_t u = (uint32_t)format & 0xFFFFu;
+    if (u == 0xBF00u) return VB6_CLIP_CF_LINK;
+    if (u == 0xBF01u) return VB6_CLIP_CF_RTF;
+    return format;
 }
 
-BSTR vb6_Clipboard_GetText(void) {
-    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return SysAllocString(L"");
-    if (!OpenClipboard(NULL)) return SysAllocString(L"");
-    HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+static UINT clip_cfRtf(void) {
+    return (UINT)RegisterClipboardFormatW(L"Rich Text Format");
+}
+static UINT clip_cfLink(void) {
+    return (UINT)RegisterClipboardFormatW(L"Link Source");
+}
+
+/* VB6 vbCF* 格式号 -> Win32 剪贴板格式号。返回 0 表示不认识的格式。 */
+static int clip_mapFormat(int32_t format, UINT* outCf) {
+    if (!outCf) return 0;
+    format = clip_normFormat(format);
+    switch (format) {
+        case 1:                     *outCf = CF_UNICODETEXT; return 1;
+        case VB6_CLIP_CF_BITMAP:    *outCf = CF_BITMAP; return 1;
+        case VB6_CLIP_CF_METAFILEPICT: *outCf = CF_METAFILEPICT; return 1;
+        case VB6_CLIP_CF_DIB:       *outCf = CF_DIB; return 1;
+        case VB6_CLIP_CF_PALETTE:   *outCf = CF_PALETTE; return 1;
+        case VB6_CLIP_CF_ENHMETAFILE: *outCf = CF_ENHMETAFILE; return 1;
+        case VB6_CLIP_CF_HDROP:     *outCf = CF_HDROP; return 1;
+        case VB6_CLIP_CF_LINK:      *outCf = clip_cfLink(); return 1;
+        case VB6_CLIP_CF_RTF:       *outCf = clip_cfRtf(); return 1;
+        default: return 0;
+    }
+}
+
+/* 分配一枚以 NUL 结尾的 Unicode 剪贴板全局内存。 */
+static HGLOBAL clip_allocUtf16(const wchar_t* text, int len, int withBom) {
+    if (len < 0) len = 0;
+    size_t chars = (size_t)len + (withBom ? 2 : 1);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, chars * sizeof(wchar_t));
+    if (!hMem) return NULL;
+    wchar_t* p = (wchar_t*)GlobalLock(hMem);
+    if (!p) { GlobalFree(hMem); return NULL; }
+    size_t pos = 0;
+    if (withBom) p[pos++] = 0xFEFF;
+    if (text && len > 0) memcpy(p + pos, text, (size_t)len * sizeof(wchar_t));
+    pos += (size_t)len;
+    p[pos] = 0;
+    GlobalUnlock(hMem);
+    return hMem;
+}
+
+/* 读全局 UTF-16 串 (可跳过自写的 RTF BOM)。 */
+static BSTR clip_readUtf16Handle(HANDLE hData, int skipBom) {
+    if (!hData) return SysAllocString(L"");
+    wchar_t* p = (wchar_t*)GlobalLock(hData);
+    if (!p) return SysAllocString(L"");
+    SIZE_T bytes = GlobalSize(hData);
+    size_t chars = bytes / sizeof(wchar_t);
+    size_t off = 0;
+    if (skipBom && chars > 0 && p[0] == 0xFEFF) off = 1;
+    size_t n = off;
+    while (n < chars && p[n] != 0) n++;
+    BSTR result = SysAllocStringLen(p + off, (UINT)(n - off));
+    GlobalUnlock(hData);
+    return result ? result : SysAllocString(L"");
+}
+
+/* 读 ANSI/ACP 全局串并折成 Unicode BSTR (兼容外部仅放 CF_TEXT/旧 RTF 的剪贴板)。 */
+static BSTR clip_readAnsiHandle(HANDLE hData) {
+    if (!hData) return SysAllocString(L"");
+    const char* p = (const char*)GlobalLock(hData);
+    if (!p) return SysAllocString(L"");
+    SIZE_T bytes = GlobalSize(hData);
+    size_t n = 0;
+    while (n < bytes && p[n] != 0) n++;
+    int wlen = 0;
+    if (n > 0) wlen = MultiByteToWideChar(CP_ACP, 0, p, (int)n, NULL, 0);
     BSTR result = SysAllocString(L"");
-    if (hData) {
-        wchar_t* p = (wchar_t*)GlobalLock(hData);
-        if (p) {
-            result = SysAllocString(p);
-            GlobalUnlock(hData);
+    if (wlen > 0) {
+        wchar_t* wbuf = (wchar_t*)malloc(((size_t)wlen + 1) * sizeof(wchar_t));
+        if (wbuf) {
+            MultiByteToWideChar(CP_ACP, 0, p, (int)n, wbuf, wlen);
+            wbuf[wlen] = 0;
+            BSTR tmp = SysAllocStringLen(wbuf, (UINT)wlen);
+            if (tmp) { SysFreeString(result); result = tmp; }
+            free(wbuf);
         }
     }
-    CloseClipboard();
+    GlobalUnlock(hData);
     return result;
 }
 
@@ -910,43 +979,365 @@ void vb6_Clipboard_Clear(void) {
     if (OpenClipboard(NULL)) { EmptyClipboard(); CloseClipboard(); }
 }
 
-// Fix 056: Clipboard.SetData — copy IPicture bitmap to clipboard
-// <vbeclipse> 补 format: VB6 有 `Clipboard.SetData data, [format]` 二形；
-// format 走 vbCF* 常量 (2=vbCFBitmap, 3=vbCFMetafile, 14=vbCFEMetafile, 8=vbCFDIB)。
-// 0/未指定按 vbCFBitmap 处理 (历史行为)。
-void vb6_Clipboard_SetData(void* pPicture, int32_t format) {
-    if (!pPicture) return;
+void vb6_Clipboard_SetText(BSTR text, int32_t format) {
+    format = clip_normFormat(format);
+    if (format == VB6_CLIP_CF_LINK) { vb6_ErrRaiseNumber(294); return; }
+    if (format != 1 && format != VB6_CLIP_CF_RTF) { vb6_ErrRaiseNumber(460); return; }
+    const wchar_t* src = text ? (const wchar_t*)text : L"";
+    int len = text ? (int)SysStringLen(text) : 0;
+    UINT cf = (format == VB6_CLIP_CF_RTF) ? clip_cfRtf() : CF_UNICODETEXT;
+    int withBom = (format == VB6_CLIP_CF_RTF) ? 1 : 0;
     if (!OpenClipboard(NULL)) return;
     EmptyClipboard();
-    // Try to get bitmap handle from IPicture
-    HBITMAP hBmp = NULL;
-    IPicture* pPic = (IPicture*)pPicture;
-    HANDLE hPal = NULL;
-    OLE_HANDLE hOleHandle = 0;
-    pPic->lpVtbl->get_Handle(pPic, &hOleHandle);
-    hBmp = (HBITMAP)(uintptr_t)hOleHandle;
-    if (hBmp) {
-        UINT cf = CF_BITMAP;
-        if (format == 14) cf = CF_ENHMETAFILE;
-        else if (format == 3) cf = CF_METAFILEPICT;
-        else if (format == 8) cf = CF_DIB;
-        SetClipboardData(cf, hBmp);
+    HGLOBAL hMem = clip_allocUtf16(src, len, withBom);
+    if (hMem) {
+        if (!SetClipboardData(cf, hMem)) GlobalFree(hMem);
     }
     CloseClipboard();
 }
 
-int32_t vb6_Clipboard_GetFormat(int32_t format) {
-    /* format: 1=vbCFText, 2=vbCFBitmap, 3=vbCFMetafile, 8=vbCFDIB, 9=vbCFPalette, &HBF00+=vbCFRtf */
-    UINT cf = CF_UNICODETEXT;
-    if (format == 1 || format == 2) cf = CF_UNICODETEXT;
-    else if (format == 2) cf = CF_BITMAP;
-    else if (format == 3) cf = CF_METAFILEPICT;
-    else if (format == 8) cf = CF_DIB;
-    else if (format == 9) cf = CF_PALETTE;
-    else if (format == 0xBF00) cf = RegisterClipboardFormatW(L"Rich Text Format");
-    return IsClipboardFormatAvailable(cf) ? -1 : 0;
+BSTR vb6_Clipboard_GetText(int32_t format) {
+    format = clip_normFormat(format);
+    if (format == 1) {
+        if (!OpenClipboard(NULL)) return SysAllocString(L"");
+        BSTR result = SysAllocString(L"");
+        if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+            BSTR tmp = clip_readUtf16Handle(GetClipboardData(CF_UNICODETEXT), 0);
+            if (tmp) { SysFreeString(result); result = tmp; }
+        } else if (IsClipboardFormatAvailable(CF_TEXT)) {
+            BSTR tmp = clip_readAnsiHandle(GetClipboardData(CF_TEXT));
+            if (tmp) { SysFreeString(result); result = tmp; }
+        }
+        CloseClipboard();
+        return result ? result : SysAllocString(L"");
+    }
+    if (format == VB6_CLIP_CF_RTF) {
+        UINT cf = clip_cfRtf();
+        if (!IsClipboardFormatAvailable(cf)) return SysAllocString(L"");
+        if (!OpenClipboard(NULL)) return SysAllocString(L"");
+        BSTR result = SysAllocString(L"");
+        HANDLE hData = GetClipboardData(cf);
+        if (hData) {
+            SIZE_T bytes = GlobalSize(hData);
+            wchar_t* p = (wchar_t*)GlobalLock(hData);
+            if (p) {
+                if (bytes >= sizeof(wchar_t) * 2 && p[0] == 0xFEFF) {
+                    BSTR tmp = clip_readUtf16Handle(hData, 1);
+                    GlobalUnlock(hData);
+                    if (tmp) { SysFreeString(result); result = tmp; }
+                    CloseClipboard();
+                    return result ? result : SysAllocString(L"");
+                }
+                GlobalUnlock(hData);
+                BSTR tmp = clip_readAnsiHandle(hData);
+                if (tmp) { SysFreeString(result); result = tmp; }
+            }
+        }
+        CloseClipboard();
+        return result ? result : SysAllocString(L"");
+    }
+    if (format == VB6_CLIP_CF_LINK) return SysAllocString(L"");
+    vb6_ErrRaiseNumber(460);
+    return SysAllocString(L"");
 }
 
+static HGLOBAL clip_bitmapToDib(HBITMAP hBmp) {
+    BITMAP bm;
+    if (!hBmp || !GetObjectW(hBmp, sizeof(bm), &bm)) return NULL;
+    if (bm.bmWidth <= 0 || bm.bmHeight <= 0) return NULL;
+    HDC dc = GetDC(NULL);
+    if (!dc) return NULL;
+    BITMAPINFOHEADER bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.biSize = sizeof(BITMAPINFOHEADER);
+    bi.biWidth = bm.bmWidth;
+    bi.biHeight = bm.bmHeight;
+    bi.biPlanes = 1;
+    bi.biBitCount = 32;
+    bi.biCompression = BI_RGB;
+    DWORD stride = (DWORD)(((bm.bmWidth * 32 + 31) / 32) * 4);
+    DWORD imgSize = stride * (DWORD)bm.bmHeight;
+    bi.biSizeImage = imgSize;
+    SIZE_T total = sizeof(BITMAPINFOHEADER) + imgSize;
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, total);
+    if (!hMem) { ReleaseDC(NULL, dc); return NULL; }
+    void* p = GlobalLock(hMem);
+    if (!p) { GlobalFree(hMem); ReleaseDC(NULL, dc); return NULL; }
+    memset(p, 0, total);
+    memcpy(p, &bi, sizeof(bi));
+    void* bits = (char*)p + sizeof(BITMAPINFOHEADER);
+    if (!GetDIBits(dc, hBmp, 0, (UINT)bm.bmHeight, bits, (BITMAPINFO*)&bi, DIB_RGB_COLORS)) {
+        GlobalUnlock(hMem);
+        GlobalFree(hMem);
+        ReleaseDC(NULL, dc);
+        return NULL;
+    }
+    memcpy(p, &bi, sizeof(bi));
+    GlobalUnlock(hMem);
+    ReleaseDC(NULL, dc);
+    return hMem;
+}
+
+// Clipboard.SetData picture[, format] —— VB6 的格式面 (VB6Mini 实测):
+//   bitmap 图只收 0/2/8 (2=vbCFBitmap, 8=vbCFDIB, 缺省按 2); 3/14/15/1 交 461。
+//   写 CF_BITMAP + CF_DIB 两份, 这样 GetFormat(2)/GetFormat(8) 都答真 (同 VB6 行为);
+//   所有句柄都复制一份再交剪贴板, IPicture 本体仍归调用方。
+void vb6_Clipboard_SetData(void* pPicture, int32_t format) {
+    if (!pPicture) { vb6_ErrRaiseNumber(91); return; }
+    format = clip_normFormat(format);
+    if (format == 0) format = VB6_CLIP_CF_BITMAP;
+    if (format != VB6_CLIP_CF_BITMAP && format != VB6_CLIP_CF_DIB
+        && format != VB6_CLIP_CF_METAFILEPICT && format != VB6_CLIP_CF_ENHMETAFILE) {
+        vb6_ErrRaiseNumber(461);
+        return;
+    }
+    IPicture* pPic = (IPicture*)pPicture;
+    OLE_HANDLE hOle = 0;
+    SHORT ptype = 0;
+    if (pPic->lpVtbl->get_Type) pPic->lpVtbl->get_Type(pPic, &ptype);
+    if (pPic->lpVtbl->get_Handle) pPic->lpVtbl->get_Handle(pPic, &hOle);
+    if (!hOle) { vb6_ErrRaiseNumber(461); return; }
+    if (ptype == 0) ptype = PICTYPE_BITMAP;
+
+    if (ptype == PICTYPE_ENHMETAFILE && format == VB6_CLIP_CF_ENHMETAFILE) {
+        HENHMETAFILE hCopy = CopyEnhMetaFileW((HENHMETAFILE)(uintptr_t)hOle, NULL);
+        if (!hCopy) { vb6_ErrRaiseNumber(461); return; }
+        if (!OpenClipboard(NULL)) { DeleteEnhMetaFile(hCopy); return; }
+        EmptyClipboard();
+        if (!SetClipboardData(CF_ENHMETAFILE, hCopy)) DeleteEnhMetaFile(hCopy);
+        CloseClipboard();
+        return;
+    }
+    if (ptype != PICTYPE_BITMAP
+        || (format != VB6_CLIP_CF_BITMAP && format != VB6_CLIP_CF_DIB)) {
+        vb6_ErrRaiseNumber(461);
+        return;
+    }
+    HBITMAP hSrc = (HBITMAP)(uintptr_t)hOle;
+    HBITMAP hCopy = (HBITMAP)CopyImage((HANDLE)hSrc, IMAGE_BITMAP, 0, 0, 0);
+    HGLOBAL hDib = clip_bitmapToDib(hSrc);
+    if (!hCopy && !hDib) { vb6_ErrRaiseNumber(461); return; }
+    if (!OpenClipboard(NULL)) {
+        if (hCopy) DeleteObject(hCopy);
+        if (hDib) GlobalFree(hDib);
+        return;
+    }
+    EmptyClipboard();
+    if (hCopy) {
+        if (!SetClipboardData(CF_BITMAP, hCopy)) DeleteObject(hCopy);
+    }
+    if (hDib) {
+        if (!SetClipboardData(CF_DIB, hDib)) GlobalFree(hDib);
+    }
+    CloseClipboard();
+}
+
+// Clipboard.GetData([format]) —— VB6 的返回是 Variant(L), 内容是剪贴板句柄数值:
+//   Text/Clear 时 0 句柄的 0/2/3/8/9/14 交 Long 0 (无错); 1/15/&HBF00/&HBF01/负数/未知交 460。
+//   (与 VB6Mini 真机读数一致; 文本请走 GetText, 其内容是 Unicode Text。)
+vb6_VARIANT vb6_Clipboard_GetData(int32_t format) {
+    if (format == 0) format = VB6_CLIP_CF_BITMAP;
+    if (format != VB6_CLIP_CF_BITMAP && format != VB6_CLIP_CF_METAFILEPICT
+        && format != VB6_CLIP_CF_DIB && format != VB6_CLIP_CF_PALETTE
+        && format != VB6_CLIP_CF_ENHMETAFILE) {
+        vb6_ErrRaiseNumber(460);
+        return vb6_VariantEmpty();
+    }
+    UINT cf = 0;
+    if (!clip_mapFormat(format, &cf)) return vb6_VariantLong(0);
+    HANDLE hData = NULL;
+    if (OpenClipboard(NULL)) {
+        hData = GetClipboardData(cf);
+        CloseClipboard();
+    }
+    return vb6_VariantLong((int32_t)(intptr_t)hData);
+}
+
+int32_t vb6_Clipboard_GetFormat(int32_t format) {
+    format = clip_normFormat(format);
+    if (format == 1) {
+        int avail = IsClipboardFormatAvailable(CF_UNICODETEXT)
+                 || IsClipboardFormatAvailable(CF_TEXT)
+                 || IsClipboardFormatAvailable(CF_OEMTEXT);
+        return avail ? -1 : 0;
+    }
+    if (format == 0 || format < 0) return 0;
+    UINT cf = 0;
+    if (clip_mapFormat(format, &cf)) {
+        if (format == VB6_CLIP_CF_LINK) {
+            int avail = IsClipboardFormatAvailable(cf)
+                     || IsClipboardFormatAvailable((UINT)RegisterClipboardFormatW(L"Link"))
+                     || IsClipboardFormatAvailable(CF_HDROP);
+            return avail ? -1 : 0;
+        }
+        return IsClipboardFormatAvailable(cf) ? -1 : 0;
+    }
+    if (format <= 0xFFFF) return IsClipboardFormatAvailable((UINT)format) ? -1 : 0;
+    return 0;
+}
+
+/* ---- Clipboard 晚绑定单例 IDispatch ---- */
+typedef struct vb6_ClipboardDispatch {
+    const IDispatchVtbl* lpVtbl;
+    LONG ref;
+} vb6_ClipboardDispatch;
+
+static vb6_ClipboardDispatch g_clipboardDispatch = { NULL, 1 };
+
+#define CLIP_D_Clear     131072
+#define CLIP_D_GetData   131073
+#define CLIP_D_SetData   131074
+#define CLIP_D_GetText   131075
+#define CLIP_D_SetText   131076
+#define CLIP_D_GetFormat 131077
+
+static const wchar_t* const kClipNames[] = {
+    L"", L"Clear", L"GetData", L"SetData", L"GetText", L"SetText", L"GetFormat"
+};
+static const DISPID kClipIds[] = {
+    0, CLIP_D_Clear, CLIP_D_GetData, CLIP_D_SetData, CLIP_D_GetText, CLIP_D_SetText, CLIP_D_GetFormat
+};
+
+static HRESULT STDMETHODCALLTYPE clip_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE clip_AddRef(IDispatch* self) {
+    vb6_ClipboardDispatch* o = (vb6_ClipboardDispatch*)self;
+    return (ULONG)InterlockedIncrement(&o->ref);
+}
+static ULONG STDMETHODCALLTYPE clip_Release(IDispatch* self) {
+    vb6_ClipboardDispatch* o = (vb6_ClipboardDispatch*)self;
+    LONG n = InterlockedDecrement(&o->ref);
+    if (n < 1) { o->ref = 1; n = 1; }
+    return (ULONG)(n - 1);
+}
+static HRESULT STDMETHODCALLTYPE clip_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE clip_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                   LCID lcid, ITypeInfo** ppTInfo) {
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE clip_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                    LPOLESTR* rgszNames, UINT cNames,
+                                                    LCID lcid, DISPID* rgDispId) {
+    if (!rgDispId || !rgszNames) return E_INVALIDARG;
+    for (UINT i = 0; i < cNames; i++) {
+        rgDispId[i] = DISPID_UNKNOWN;
+        for (int d = 1; d < (int)(sizeof(kClipNames) / sizeof(kClipNames[0])); d++) {
+            if (_wcsicmp(rgszNames[i], kClipNames[d]) == 0) { rgDispId[i] = kClipIds[d]; break; }
+        }
+    }
+    return (rgDispId[0] == DISPID_UNKNOWN) ? DISP_E_UNKNOWNNAME : S_OK;
+}
+static int32_t clip_variantToLong(const VARIANT* v) {
+    if (!v) return 0;
+    return vb6_VariantToLong(*(const vb6_VARIANT*)v);
+}
+static BSTR clip_variantToBstrCopy(const VARIANT* v) {
+    if (!v) return SysAllocString(L"");
+    if (v->vt == VT_BSTR && v->bstrVal) return SysAllocString(v->bstrVal);
+    if (v->vt == VT_EMPTY || v->vt == VT_NULL) return SysAllocString(L"");
+    BSTR s = vb6_VariantToString(*(const vb6_VARIANT*)v);
+    return s ? s : SysAllocString(L"");
+}
+static void* clip_variantToPicture(const VARIANT* v, IPicture** outPic, int* outRelease) {
+    if (outPic) *outPic = NULL;
+    if (outRelease) *outRelease = 0;
+    if (!v) return NULL;
+    IUnknown* unk = NULL;
+    if (v->vt == VT_DISPATCH && v->pdispVal) unk = (IUnknown*)v->pdispVal;
+    else if (v->vt == VT_UNKNOWN && v->punkVal) unk = v->punkVal;
+    if (!unk) return NULL;
+    IPicture* pic = NULL;
+    if (SUCCEEDED(unk->lpVtbl->QueryInterface(unk, &IID_IPicture, (void**)&pic)) && pic) {
+        if (outPic) *outPic = pic;
+        if (outRelease) *outRelease = 1;
+        return (void*)pic;
+    }
+    return NULL;
+}
+static HRESULT STDMETHODCALLTYPE clip_Invoke(IDispatch* self, DISPID dispIdMember,
+                                             REFIID riid, LCID lcid, WORD wFlags,
+                                             DISPPARAMS* pDispParams, VARIANT* pVarResult,
+                                             EXCEPINFO* pExcepInfo, UINT* puArgErr) {
+    if (!(wFlags & (DISPATCH_METHOD | DISPATCH_PROPERTYGET))) return DISP_E_MEMBERNOTFOUND;
+    VARIANT* args = (pDispParams && pDispParams->cArgs > 0) ? pDispParams->rgvarg : NULL;
+    UINT argc = pDispParams ? pDispParams->cArgs : 0;
+    if (pVarResult) VariantInit(pVarResult);
+
+    if (dispIdMember == CLIP_D_Clear) {
+        if (argc != 0) return DISP_E_BADPARAMCOUNT;
+        vb6_Clipboard_Clear();
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_SetText) {
+        if (argc < 1 || argc > 2 || !args) return DISP_E_BADPARAMCOUNT;
+        BSTR text = clip_variantToBstrCopy(&args[argc >= 2 ? 1 : 0]);
+        int32_t fmt = (argc >= 2) ? clip_variantToLong(&args[0]) : 1;
+        vb6_Clipboard_SetText(text, fmt);
+        SysFreeString(text);
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_SetData) {
+        if (argc < 1 || argc > 2 || !args) return DISP_E_BADPARAMCOUNT;
+        int32_t fmt = (argc >= 2) ? clip_variantToLong(&args[0]) : 2;
+        IPicture* pic = NULL; int rel = 0;
+        void* p = clip_variantToPicture(&args[argc >= 2 ? 1 : 0], &pic, &rel);
+        vb6_Clipboard_SetData(p, fmt);
+        if (rel && pic) pic->lpVtbl->Release(pic);
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_GetText) {
+        if (argc > 1 || (argc == 1 && !args)) return DISP_E_BADPARAMCOUNT;
+        int32_t fmt = (argc >= 1) ? clip_variantToLong(&args[0]) : 1;
+        BSTR s = vb6_Clipboard_GetText(fmt);
+        if (pVarResult) { pVarResult->vt = VT_BSTR; pVarResult->bstrVal = s; }
+        else SysFreeString(s);
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_GetFormat) {
+        if (argc != 1 || !args) return DISP_E_BADPARAMCOUNT;
+        int32_t r = vb6_Clipboard_GetFormat(clip_variantToLong(&args[0]));
+        if (pVarResult) { pVarResult->vt = VT_BOOL; pVarResult->boolVal = r ? VARIANT_TRUE : VARIANT_FALSE; }
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_GetData) {
+        if (argc > 1 || (argc == 1 && !args)) return DISP_E_BADPARAMCOUNT;
+        int32_t fmt = (argc >= 1) ? clip_variantToLong(&args[0]) : 2;
+        vb6_VARIANT v = vb6_Clipboard_GetData(fmt);
+        if (pVarResult) {
+            pVarResult->vt = VT_EMPTY;
+            if (v.vt == vb6_vtLong) { pVarResult->vt = VT_I4; pVarResult->lVal = v.lVal; }
+        }
+        return S_OK;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+
+static const IDispatchVtbl g_clipboardVtbl = {
+    clip_QueryInterface,
+    clip_AddRef,
+    clip_Release,
+    clip_GetTypeInfoCount,
+    clip_GetTypeInfo,
+    clip_GetIDsOfNames,
+    clip_Invoke
+};
+
+void* vb6_Clipboard_Object(void) {
+    if (!g_clipboardDispatch.lpVtbl) g_clipboardDispatch.lpVtbl = &g_clipboardVtbl;
+    return (void*)&g_clipboardDispatch;
+}
 // ============================================================
 // P18-C: Screen 对象
 // ============================================================

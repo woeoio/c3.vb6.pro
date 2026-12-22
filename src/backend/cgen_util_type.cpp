@@ -792,6 +792,17 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     // （TypeName 因此会随架构变，夹具不断言这一点。）
                     if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::LongPtr;
                 }
+                // Clipboard 对象成员返回档: GetText -> String, GetFormat -> Boolean,
+                // GetData -> Variant (句柄数值按 Variant 返回，同 VB6Mini 实测 TypeName=Long)。
+                if (objLower == "clipboard") {
+                    std::string memLower = ma.memberName;
+                    std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
+                    if (memLower == "gettext") return Vb6Type::String;
+                    if (memLower == "getformat") return Vb6Type::Boolean;
+                    if (memLower == "getdata") return Vb6Type::Variant;
+                    if (memLower == "clear" || memLower == "settext" || memLower == "setdata")
+                        return Vb6Type::Unknown;
+                }
             }
             // 账 #159: 限定形态的宿主伪成员 (<UserControl|PropertyPage|Extender|
             // Ambient>.<成员>) 与裸名那一路**同源** —— 都问 kHostPseudoRows。
@@ -1221,6 +1232,11 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
                     // Err.* 的具体类型见 inferExprType, 均为具体类型 (Long/String), 非 Variant
                     return false;
                 }
+                if (objLower == "clipboard") {
+                    std::string memLower = ma.memberName;
+                    std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
+                    return memLower == "getdata";   // GetData 交整枚 Variant; GetText/GetFormat 是标量
+                }
             }
             // Fix 090l: UDT 字段访问 — 字段声明 As Variant (如 cZipArchive
             // ZipVfsType.BufferArray / SourceFileInfo) 是明确 Variant 表达式.
@@ -1542,7 +1558,11 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         // (GUISample frmMain:574 `Clipboard.SetText ActiveForm.rtfText.SelRTF`)
         // 交回 vb6_VARIANT —— Fix 175 闸按 cExprIsVariant 让位, 但本表此前没这
         // 一行, VARIANT 那条提取臂也进不来 ⇒ C2440。VB6 语义按当前子类型折字符串。
-        {"vb6_Clipboard_SetText", {"BSTR"}},
+        {"vb6_Clipboard_SetText", {"BSTR", "int32_t"}},
+        {"vb6_Clipboard_GetText", {"int32_t"}},
+        {"vb6_Clipboard_GetData", {"int32_t"}},
+        {"vb6_Clipboard_GetFormat", {"int32_t"}},
+        {"vb6_Clipboard_SetData", {"", "int32_t"}},
         // ucSlider (Proyecto1.vbp): `UserControl.TextWidth(i + Min)` —— TextWidth 的原型是
         // `vb6_UC_TextWidthOf((void*)me, BSTR)`, 数值实参在 VB6 里按 CStr 隐式折算;
         // 此前这一位没有登记 ⇒ 裸送 float ⇒ C2440 (ucSlider.c TextW = ...)。

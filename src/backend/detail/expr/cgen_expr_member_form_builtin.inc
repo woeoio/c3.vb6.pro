@@ -514,14 +514,32 @@
             }
         }
 
-        // P18-C: Clipboard 对象
+        // P18-C: Clipboard 对象 (docs/vb6_ctlprops.md: Clear/GetData/GetFormat/GetText/SetData/SetText)
         if (objLower == "clipboard") {
-            if (memLower == "settext") { lastExpr_ = "vb6_Clipboard_SetText"; return; }
-            if (memLower == "gettext") { lastExpr_ = "vb6_Clipboard_GetText()"; return; }
-            if (memLower == "clear") { lastExpr_ = "vb6_Clipboard_Clear"; return; }
-            if (memLower == "getformat") { lastExpr_ = "vb6_Clipboard_GetFormat"; return; }
-            // Fix 056: SetData method for Clipboard.SetData picture
-            if (memLower == "setdata") { lastExpr_ = "vb6_Clipboard_SetData"; return; }
+            if (memLower == "settext") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_SetText" : "vb6_Clipboard_SetText(NULL, 1)";
+                return;
+            }
+            if (memLower == "gettext") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_GetText" : "vb6_Clipboard_GetText(1)";
+                return;
+            }
+            if (memLower == "getdata") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_GetData" : "vb6_Clipboard_GetData(2)";
+                return;
+            }
+            if (memLower == "clear") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_Clear" : "vb6_Clipboard_Clear()";
+                return;
+            }
+            if (memLower == "getformat") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_GetFormat" : "vb6_Clipboard_GetFormat(0)";
+                return;
+            }
+            if (memLower == "setdata") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_SetData" : "vb6_Clipboard_SetData(NULL, 0)";
+                return;
+            }
         }
 
         // P18-C: Screen 对象

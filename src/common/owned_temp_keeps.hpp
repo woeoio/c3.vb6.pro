@@ -295,6 +295,7 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_ChrB",
         "vb6_ChrW",
         "vb6_Clipboard_GetText",
+        "vb6_Clipboard_GetData",
         // blade-455: WebView2 options get_* 的 out-BSTR —— CoTaskMemAlloc 新造、调用方(CoTaskMemFree)所有。
         "vb6_ComOutBSTR",
         "vb6_Command",
@@ -512,6 +513,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_VarNotV",      // C30-10 第五十三刀: Not(Variant) 交出一枚**新造**的 VARIANT
         "vb6_AbsV",          // C30-10 第五十二刀: Abs(Variant) 交出一枚**新造**的 VARIANT
         "vb6_CallByName",
+        "vb6_Clipboard_GetData",
         "vb6_CVErr",
         // C30-11 第六十四刀: Int/Fix 的变体位各交出一枚新造的 VARIANT（其余四枚 HexV/OctV
         // 推导为 alias/store，走 ownedTempExceptions）。

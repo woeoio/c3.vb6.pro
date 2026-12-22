@@ -1044,6 +1044,8 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
      * （vb6rtl_system.c 的单例），但它是运行期自带模型，没有类名登记表可问，所以在这里认。 */
     if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_App_Object())
         return vb6_BSTR_FromStr(L"App");
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Clipboard_Object())
+        return vb6_BSTR_FromStr(L"Clipboard");
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font) 返回 VB6 类型名 */
     if (v.vt == vb6_vtDispatch && v.pdispVal) {
         const wchar_t* hostName = vb6_Host_TypeNameOf(v.pdispVal);

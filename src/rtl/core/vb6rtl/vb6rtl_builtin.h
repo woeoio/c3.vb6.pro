@@ -622,12 +622,14 @@ BSTR vb6_App_LegalTrademarks(void);
 BSTR vb6_App_Comments(void);
 void* vb6_App_Object(void);        // 裸 App 的值：进程级单例 IDispatch（引用计数只记不释放）
 
-// P18-C: Clipboard 对象
-void   vb6_Clipboard_SetText(BSTR text);
-BSTR   vb6_Clipboard_GetText(void);
+// P18-C: Clipboard 对象 (docs/vb6_ctlprops.md: Clear/GetData/GetFormat/GetText/SetData/SetText)
 void   vb6_Clipboard_Clear(void);
-void   vb6_Clipboard_SetData(void* pPicture, int32_t format);  // format: 0=auto, 2=vbCFBitmap, 14=vbCFEMetafile
+void   vb6_Clipboard_SetText(BSTR text, int32_t format);  // format: 1=vbCFText(Unicode), &HBF01=vbCFRTF
+BSTR   vb6_Clipboard_GetText(int32_t format);
+void   vb6_Clipboard_SetData(void* pPicture, int32_t format);  // format: 0/2=vbCFBitmap, 8=vbCFDIB, 14=vbCFEMetafile
+vb6_VARIANT vb6_Clipboard_GetData(int32_t format);
 int32_t vb6_Clipboard_GetFormat(int32_t format);  // 1=vbCFText, 2=vbCFBitmap, etc.
+void*  vb6_Clipboard_Object(void);        // 裸 Clipboard 的值：进程级单例 IDispatch
 
 // P18-C: Screen 对象
 int32_t vb6_Screen_Width(void);      // Screen.Width (twips)
