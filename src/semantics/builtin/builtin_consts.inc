@@ -11,7 +11,7 @@
         sym->constType = type;
         sym->constIntValue = intVal;
         sym->isBuiltin = true;
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
 
     // MsgBox 返回值常量
@@ -75,7 +75,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
         sym->constType = Vb6Type::String;
         sym->constStringValue = val;
         sym->isBuiltin = true;
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
     addStrConst("vbCr", "\r");
     addStrConst("vbLf", "\n");
@@ -381,7 +381,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     // (本文件其余 addConst 无此问题: 每模块独立 SymbolTable, 各自 registerBuiltins
     // 恰好一次; 只有"typelib 先注册了同名"这一种撞法。)
     auto addConstIfAbsent44 = [&](const char* name, Vb6Type type, long long intVal) {
-        if (symTab_.lookupModule(Symbol::toLower(name))) return;
+        if (tab.lookupModule(Symbol::toLower(name))) return;
         addConst(name, type, intVal);
     };
 

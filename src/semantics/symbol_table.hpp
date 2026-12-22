@@ -784,8 +784,18 @@ public:
     //   ⇒ `vb6_Year()` ⇒ C2198 (该工程 Year/Month/Day/Hour/Minute/Second 共 49 处)。
     // `VBA.<成员>` 是**显式限定**写法, VB6 里只可能指内置函数, 所以 codegen 侧拿它兜底。
     Symbol* lookupShadowedBuiltin(const std::string& name) const {
-        auto it = shadowedBuiltins_.find(Symbol::toLower(name));
-        return it == shadowedBuiltins_.end() ? nullptr : it->second.get();
+        const std::string lower = Symbol::toLower(name);
+        auto it = shadowedBuiltins_.find(lower);
+        if (it != shadowedBuiltins_.end()) return it->second.get();
+        // 内建符号改为共享层后不再搬进 shadowedBuiltins_: 本地已遮蔽这个名字时,
+        // 去共享层 (内建 scope) 直接取原符号, 供 `VBA.Year` 这类显式限定兜底。
+        if (moduleScope_ && moduleScope_->isShadowed(lower)) {
+            if (const Scope* sh = moduleScope_->sharedScope()) {
+                Symbol* s = sh->peek(lower);
+                if (s && s->isBuiltin) return s;
+            }
+        }
+        return nullptr;
     }
 };
 

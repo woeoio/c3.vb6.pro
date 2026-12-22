@@ -9,7 +9,7 @@
         auto sym = std::make_unique<Symbol>(SymbolKind::Variable, name, Vb6Type::Object,
             SourceLocation{}, AccessLevel::Public);
         sym->isBuiltin = true;
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
     addObj("Debug");
     addObj("Err");
@@ -29,7 +29,7 @@
         auto sym = std::make_unique<Symbol>(SymbolKind::Function, name, retType,
             SourceLocation{}, AccessLevel::Public);
         sym->isBuiltin = true;
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
     // Fix 030b: 带参数签名的内置函数注册 — 填充 sym->params, 让 IndexOrCallExpr 的
     // calleeParams 查找命中, 从而触发 Fix 024 P2 (ByVal Variant 正向包装) 和
@@ -47,7 +47,7 @@
             pi.isOptional = std::get<3>(p);
             sym->W().params.push_back(std::move(pi));
         }
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
     // Fix 034: Variant|Array 复合类型 (Variant 含数组), 供多个内置函数的数组参数
     // 声明使用 — 反向提取时 paramIsArray 分支会触发 vb6_VariantToSafeArray1D.

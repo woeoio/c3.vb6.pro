@@ -23,6 +23,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include "common/encoding.hpp"
 #include "common/member_array_decl.hpp"   // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表
 
@@ -178,6 +179,8 @@ private:
     // 声明在 analyzers_ 之前: 析构顺序 = 逆声明序 ⇒ analyzers_ 先销毁, 不会留下
     // 指向已销毁共享层的裸指针。
     std::unique_ptr<SymbolTable> typelibTable_;
+    // 内建对象/函数/常量共享层 (只造一份; 共享链: 模块 → builtinTable_ → typelibTable_)
+    std::unique_ptr<SymbolTable> builtinTable_;
 
     // 语义分析产出 (供代码生成使用)
     std::vector<std::unique_ptr<SemanticAnalyzer>> analyzers_;
@@ -429,6 +432,11 @@ private:
     // typelibTable_, 各模块 SymbolTable 以非拥有回退方式共享 (见 SymbolTable::setSharedScope)。
     void buildSharedTypelibSymbols();
     bool runSemanticAnalysis(const CompileOptions& options);
+    // 收集模块源码中出现的所有标识符 (小写; 含方括号名内文)。跨模块预注册/注入按此
+    // 过滤未引用符号, 避免 N 个模块 × 全工程 Public 符号的 O(N²) 拷贝。读不到源文件
+    // 返回 false (调用方按"全部可见"保守处理)。
+    bool collectModuleReferenceNames(const Module& module,
+                                     std::unordered_set<std::string>& out) const;
     bool runGenericsPrepass();  // 泛型 (tB): 模板登记 + 使用点物化 (G2)
     // Interface (tB, B02): stage 2.7 建接口契约登记表 (名字/Extends 链/展平槽表)
     // options 只被 Pass F 用一项: EXE 工程不能注册为 COM 服务器 (ai/022 D48, B11/C03a).

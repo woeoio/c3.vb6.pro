@@ -30,8 +30,8 @@ bool SemanticAnalyzer::analyze(Module& module) {
     currentModule_ = &module;
     symTab_.setModuleName(module.moduleName);
 
-    // 注册内置对象、函数和常量
-    registerBuiltins();
+    // 注册内置对象、函数和常量 (Driver 可要求跳过: 内建表已全工程共享一份)
+    if (!skipBuiltinRegistration_) registerBuiltins();
 
     // 如果是类模块，注册类符号 (让其他模块可以通过类名引用)
     if (module.isClassModule) {

@@ -18,9 +18,16 @@ namespace vb6c3 {
 // 故不用 .cpp/.hpp 后缀 —— 它们不是独立编译单元，单独 include 会编译不过。
 // 片段内容逐行未改（含局部 lambda 与局部常量），注册顺序不变 → 零行为改动。
 
-void SemanticAnalyzer::registerBuiltins() {
+// 2026-12 性能: 内建符号 (571 常量 + 171 函数/对象) 只在一张共享 SymbolTable 里造一次,
+// 各模块通过 SymbolTable::sharedScope 回退查 (链路: 模块本地 → 内建 → 类型库)。
+// 旧实现每模块 registerBuiltins 一次, PhotoDemon 539 模块 ≈ 40 万枚 Symbol。
+void registerVb6Builtins(SymbolTable& tab) {
 #include "semantics/builtin/builtin_consts.inc"
 #include "semantics/builtin/builtin_consts_ext.inc"
 #include "semantics/builtin/builtin_funcs.inc"
+}
+
+void SemanticAnalyzer::registerBuiltins() {
+    registerVb6Builtins(symTab_);
 }
 } // namespace vb6c3

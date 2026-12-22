@@ -821,15 +821,29 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
     // 同一时刻 (每个模块的 analyzer 在 analyze() 之前都能查到它们)。
     buildSharedTypelibSymbols();
 
+    // 内建符号 (常量/函数/内置对象) 全工程只造一份, 各模块按
+    // 模块本地 → builtinTable_ → typelibTable_ 的共享链只读回退。
+    builtinTable_ = std::make_unique<SymbolTable>(*diag_);
+    if (typelibTable_) {
+        builtinTable_->setSharedScope(typelibTable_->moduleScope());
+    }
+    registerVb6Builtins(*builtinTable_);
+
+    // 工程级 5 张名字表全工程共享一份 (shared_ptr); 旧实现每模块按值传参各深拷一份。
+    auto spProjModNames = std::make_shared<const std::unordered_set<std::string>>(std::move(projModNames));
+    auto spProjPubProcs = std::make_shared<const std::unordered_set<std::string>>(std::move(projPubProcs));
+    auto spProjPubConsts = std::make_shared<const std::unordered_set<std::string>>(std::move(projPubConsts));
+    auto spProjPubVars = std::make_shared<const std::unordered_set<std::string>>(std::move(projPubVars));
+    auto spProjFormNames = std::make_shared<const std::unordered_set<std::string>>(std::move(projFormNames));
     for (auto& module : modules_) {
         auto analyzer = std::make_unique<SemanticAnalyzer>(*diag_, options.verbose);
         // <vbeclipse>: 工程级名字表 (见上面两份的注释)
-        analyzer->setProjectModuleNames(projModNames);
-        analyzer->setProjectPublicProcNames(projPubProcs);
-        analyzer->setProjectPublicConstNames(projPubConsts);
-        analyzer->setProjectPublicVarNames(projPubVars);
+        analyzer->setProjectModuleNames(spProjModNames);
+        analyzer->setProjectPublicProcNames(spProjPubProcs);
+        analyzer->setProjectPublicConstNames(spProjPubConsts);
+        analyzer->setProjectPublicVarNames(spProjPubVars);
         // 账 #278 §B110: 第四份 = 工程内窗体模块名（裸名位 = VB6 的默认实例引用）
-        analyzer->setProjectFormNames(projFormNames);
+        analyzer->setProjectFormNames(spProjFormNames);
         // 泛型 (tB, G3): 调用点推断需要模板只读视图 (runGenericsPrepass 已构建)
         analyzer->setGenericRegistry(&genView_);
         // Interface 契约 (tB, B02): stage 2.7 建好的只读登记表
@@ -866,10 +880,15 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
             if (!blockedCls.empty()) analyzer->setBlockedPackageClasses(std::move(blockedCls));
         }
 
-        // P6.3 (共享化): 类型库符号只造一份 (typelibTable_), 本模块以非拥有只读回退
-        // 方式共享它。本地符号永远优先命中 (Scope::lookupLocal 的"本地→共享"顺序),
-        // 模块内同名遮蔽语义不变。
-        if (typelibTable_) analyzer->symbolTable().setSharedScope(typelibTable_->moduleScope());
+        // P6.3 (共享化): 内建/类型库符号只造一份, 本模块以非拥有只读回退方式共享
+        // (链路: 模块本地 → builtinTable_ → typelibTable_)。本地符号永远优先命中
+        // (Scope::lookupLocal 的"本地→共享"顺序), 模块内同名遮蔽语义不变。
+        if (builtinTable_) {
+            analyzer->symbolTable().setSharedScope(builtinTable_->moduleScope());
+            analyzer->setSkipBuiltinRegistration(true);
+        } else if (typelibTable_) {
+            analyzer->symbolTable().setSharedScope(typelibTable_->moduleScope());
+        }
         // P7.5: 注册窗体控件名为符号 (否则语义分析报"未声明的标识符")
         auto frmIt = frmFiles_.find(module->moduleName);
         if (frmIt != frmFiles_.end()) {
@@ -923,6 +942,21 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
         // to Long/UserDefinedType during Pass 1 (before runCrossModuleResolution).
         // Without this, cross-module Enum/UDT parameter types are resolved as Variant,
         // causing false-positive vb6_VariantFromValue() wrapping at call sites → C2440.
+        //
+        // 2026-12 性能: 只预注册本模块源码真正出现过的类型/枚举成员名。旧实现把全工程
+        // 243 个 Enum × ~2279 个成员 + UDT 逐模块各造一份 (PhotoDemon ~140 万个 Symbol),
+        // 是 11GB 峰值的大头。名字按原始源码词法扫描 (含注释/方括号名) 保守收集。
+        std::unordered_set<std::string> refNames;
+        const bool filterRefs = collectModuleReferenceNames(*module, refNames);
+        auto refHas = [&](const std::string& lower) -> bool {
+            if (!filterRefs) return true;
+            if (refNames.count(lower)) return true;
+            if (lower.size() >= 2 && lower.front() == '['
+                && lower.back() == ']') {
+                return refNames.count(lower.substr(1, lower.size() - 2)) != 0;
+            }
+            return false;
+        };
         for (auto& otherModule : modules_) {
             if (otherModule.get() == module.get()) continue;
             // 泛型模板类 (G4): 本体声明不外泄 (特化副本另有扁名, 各自正常预注册)
@@ -933,6 +967,8 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                     // AccessLevel::Default == Public, so all non-Private enums are public
                     if (enumDecl.access != AccessLevel::Private) {
                         std::string lower = Symbol::toLower(enumDecl.name);
+                        // 枚举类型名即使未在本模块源码出现, 也可能经函数返回/形参类型
+                        // 间接用到 (cgen 需要类型符号), 始终预注册; 只过滤成员。
                         if (!analyzer->symbolTable().lookupModule(lower)) {
                             auto sym = std::make_unique<Symbol>(
                                 SymbolKind::EnumType, enumDecl.name,
@@ -964,7 +1000,29 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                         }
                         for (auto& member : enumDecl.members) {
                             std::string mLower = Symbol::toLower(member->name);
-                            if (!analyzer->symbolTable().lookupModule(mLower)) {
+                            // 值始终按声明序求值 (跨模块被引用成员的值依赖前面未引用成员)
+                            int64_t evaluated = 0;
+                            if (member->value
+                                && SemanticAnalyzer::evalEnumConstIntForDriver(
+                                       member->value.get(), evaluated, &analyzer->symbolTable(),
+                                       &localConsts)) {
+                                nextValue = evaluated;
+                            }
+                            const int64_t memberValue = nextValue;
+                            nextValue++;
+                            // 方括号转义名与裸名同值同物 (同 semantic_analyzer_decl_type.cpp 那处):
+                            // 跨模块裸名引用 `sGoogle` 必须能解析, 否则退化为隐式 Variant 变量。
+                            const std::string rawName = member->name;
+                            const bool bracketedName = rawName.size() >= 2
+                                && rawName.front() == '[' && rawName.back() == ']';
+                            const std::string plainName = bracketedName
+                                ? rawName.substr(1, rawName.size() - 2) : std::string();
+                            const bool needMember = refHas(mLower);
+                            const bool needAlias = bracketedName
+                                && refHas(Symbol::toLower(plainName));
+                            if (!needMember && !needAlias) continue;
+                            if (needMember
+                                && !analyzer->symbolTable().lookupModule(mLower)) {
                                 auto msym = std::make_unique<Symbol>(
                                     SymbolKind::EnumMember, member->name,
                                     Vb6Type::Long, member->loc, AccessLevel::Public
@@ -973,36 +1031,23 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                                 msym->sourceModule = otherModule->moduleName;
                                 msym->hasConstValue = true;
                                 msym->constType = Vb6Type::Long;
-                                int64_t evaluated = 0;
-                                if (member->value
-                                    && SemanticAnalyzer::evalEnumConstIntForDriver(
-                                           member->value.get(), evaluated, &analyzer->symbolTable(),
-                                           &localConsts)) {
-                                    nextValue = evaluated;
-                                }
-                                msym->constIntValue = nextValue;
-                                nextValue++;
-                                // 方括号转义名与裸名同值同物 (同 semantic_analyzer_decl_type.cpp 那处):
-                                // 跨模块裸名引用 `sGoogle` 必须能解析, 否则退化为隐式 Variant 变量。
-                                const std::string rawName = member->name;
-                                if (rawName.size() >= 2 && rawName.front() == '['
-                                    && rawName.back() == ']') {
-                                    const std::string plainName =
-                                        rawName.substr(1, rawName.size() - 2);
-                                    if (!analyzer->symbolTable().lookupModule(Symbol::toLower(plainName))) {
-                                        auto alias = std::make_unique<Symbol>(
-                                            SymbolKind::EnumMember, plainName,
-                                            Vb6Type::Long, member->loc, AccessLevel::Public
-                                        );
-                                        alias->isExternal = true;
-                                        alias->sourceModule = otherModule->moduleName;
-                                        alias->hasConstValue = true;
-                                        alias->constType = Vb6Type::Long;
-                                        alias->constIntValue = msym->constIntValue;
-                                        analyzer->symbolTable().defineExternal(std::move(alias));
-                                    }
-                                }
+                                msym->constIntValue = memberValue;
                                 analyzer->symbolTable().defineExternal(std::move(msym));
+                            }
+                            if (needAlias) {
+                                const std::string plainLower = Symbol::toLower(plainName);
+                                if (!analyzer->symbolTable().lookupModule(plainLower)) {
+                                    auto alias = std::make_unique<Symbol>(
+                                        SymbolKind::EnumMember, plainName,
+                                        Vb6Type::Long, member->loc, AccessLevel::Public
+                                    );
+                                    alias->isExternal = true;
+                                    alias->sourceModule = otherModule->moduleName;
+                                    alias->hasConstValue = true;
+                                    alias->constType = Vb6Type::Long;
+                                    alias->constIntValue = memberValue;
+                                    analyzer->symbolTable().defineExternal(std::move(alias));
+                                }
                             }
                         }
                     }
@@ -1013,6 +1058,8 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                     if (typeDecl.typeParams.empty() &&
                         typeDecl.access != AccessLevel::Private) {
                         std::string lower = Symbol::toLower(typeDecl.name);
+                        // UDT 同理始终预注册占位 (成员表由 crossmod 回填), 否则未直写
+                        // 类型名的消费模块 (方法返回 UDT 链式访问 `.Left`) 会拿到空结构体。
                         if (!analyzer->symbolTable().lookupModule(lower)) {
                             auto sym = std::make_unique<Symbol>(
                                 SymbolKind::UserDefinedType, typeDecl.name,

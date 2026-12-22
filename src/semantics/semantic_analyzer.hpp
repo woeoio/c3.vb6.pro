@@ -23,6 +23,9 @@ namespace vb6c3 {
 // (所属过程声明节点, 子句在该声明尾部列表中的序号).
 using IfaceClauseRef = std::pair<const Decl*, size_t>;
 
+// 把 VB6 内置对象/函数/常量注册进给定符号表 (供 Driver 全工程只造一份共享表)
+void registerVb6Builtins(SymbolTable& tab);
+
 // ============================================================
 // 语义分析器
 // ============================================================
@@ -40,6 +43,8 @@ public:
     // 获取符号表 (供后续阶段使用)
     SymbolTable& symbolTable() { return symTab_; }
     const SymbolTable& symbolTable() const { return symTab_; }
+    // Driver 已通过 sharedScope 挂好全工程共享的内建表时, analyze() 不再本地重注册一份
+    void setSkipBuiltinRegistration(bool skip) { skipBuiltinRegistration_ = skip; }
 
     // 获取类型系统
     TypeSystem& typeSystem() { return typeSys_; }
@@ -163,15 +168,15 @@ public:
     // 各持一份 (名字表很小，复制比lifetime 推理便宜)。分开几条而不是一条: 各位要的事实
     // 不同 (裸名位 / 限定符位)，合成一条就把"模块名"和"过程名"混成一锅。
     // 第三份 (Public Const / Public Enum 成员) 是**位置无关**的: 裸名位就是它的合法位置。
-    void setProjectModuleNames(std::unordered_set<std::string> s) {
+    void setProjectModuleNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projModuleNames_ = std::move(s);
     }
-    void setProjectPublicProcNames(std::unordered_set<std::string> s) {
+    void setProjectPublicProcNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projPublicProcs_ = std::move(s);
     }
     // 账 #278 (§B106): 标准模块的模块级 Public Const / Public Enum 成员 —— VB6 里与 Public
     // 过程同格 (工程级裸名可见)。这份名单只由 driver 从 AST 算一次; 语义层只问, 不自己扫声明。
-    void setProjectPublicConstNames(std::unordered_set<std::string> s) {
+    void setProjectPublicConstNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projPublicConsts_ = std::move(s);
     }
     // 账 #278 (§B118): 标准模块的**模块级 Public 变量** —— 与 Public 过程/常量同格, 裸名位就是
@@ -179,23 +184,25 @@ public:
     // 3693 条的主因), 且类型退化成 Variant。只收 .bas 的 Public: 类/窗体模块的 Public 变量是
     // **实例成员** (必须经对象名访问), 不是工程级裸名; Private 永远不跨模块; Friend 在标准模块
     // 里 VB6 本来就不认, 不收。名单同样只由 driver 从已解析的 AST 算一次。
-    void setProjectPublicVarNames(std::unordered_set<std::string> s) {
+    void setProjectPublicVarNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projPublicVars_ = std::move(s);
     }
     // 账 #278 (§B110): 工程内**窗体模块名**。窗体名在裸名位就是 VB6 的默认实例
     // （`Unload TmForm2` / `Set f = TmForm2`），发码侧 `cgen_expr_ident_symbol.inc` 那条支路答
     // `vb6_form_hwnd_<名>()`，两边同源 = Driver::collectFormModuleNames()（唯一建造点）。
     // 与模块名那份的分别：模块名只在**限定符位**合法（`Mod.成员`），窗体名两个位都合法。
-    void setProjectFormNames(std::unordered_set<std::string> s) {
+    void setProjectFormNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projFormNames_ = std::move(s);
     }
     // 当前正在分析的标识符是否站在 `Mod.成员` 的限定符位上 (visit(MemberAccessExpr) 置位)。
     bool memberObjCtx_ = false;
-    std::unordered_set<std::string> projModuleNames_;
-    std::unordered_set<std::string> projPublicProcs_;
-    std::unordered_set<std::string> projPublicConsts_;
-    std::unordered_set<std::string> projPublicVars_;  // 账 #278 §B118: 标准模块 Public 变量
-    std::unordered_set<std::string> projFormNames_;   // 账 #278 §B110: 窗体模块名 (默认实例)
+    // 全工程共读一份 (shared_ptr 由 Driver 持有): 旧实现 539 模块各拷贝 5 张
+    // 名字表 (PhotoDemon 每份数千项, 累计百万级字符串堆分配)。
+    std::shared_ptr<const std::unordered_set<std::string>> projModuleNames_;
+    std::shared_ptr<const std::unordered_set<std::string>> projPublicProcs_;
+    std::shared_ptr<const std::unordered_set<std::string>> projPublicConsts_;
+    std::shared_ptr<const std::unordered_set<std::string>> projPublicVars_;  // 账 #278 §B118: 标准模块 Public 变量
+    std::shared_ptr<const std::unordered_set<std::string>> projFormNames_;   // 账 #278 §B110: 窗体模块名 (默认实例)
 
     // 类继承 (tB, B08c): `obj.<成员>` 的 Protected 越权判定, 命中即报错并返回 true。
     // 只在"接收者解析得出工程类 + 链上最近的声明者把它声明成 Protected + 当前模块不在那条
@@ -394,6 +401,7 @@ private:
 
     // 注册内置对象、函数和常量
     void registerBuiltins();
+    bool skipBuiltinRegistration_ = false;  // Driver 共享内建表时置位 (见 registerVb6Builtins)
 
     // 生成唯一内部名称
     static std::string makeInternalName(const std::string& prefix, const std::string& name);
