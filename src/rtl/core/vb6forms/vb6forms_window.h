@@ -43,6 +43,12 @@ void* vb6_CreateFormWindow(const char* className, const char* formName,
 void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
     int borderStyle);
+// b863: Form.ShowInTaskbar 支持。showInTaskbar=0 时创建阶段即去掉 WS_EX_APPWINDOW
+// 并挂 WS_EX_TOOLWINDOW（任务栏与 Alt+Tab 都不出现，仍是无主顶层窗，.NET
+// Process.MainWindowHandle 的“无主+可见”口径不受影响）。
+void* vb6_CreateFormWindowEx(const char* className, const char* formName,
+    int x, int y, int width, int height, void* hInstance, void* userData,
+    int borderStyle, int showInTaskbar);
 
 // VB6缇(Twip)转像素
 // VB6坐标单位: 1英寸=1440缇, 1像素=15缇 (96DPI标准)

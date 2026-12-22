@@ -411,9 +411,16 @@ int vb6_Forms_QueryClassFore(const char* className) {
     return i >= 0 ? g_formBg[i].fg : -1;
 }
 
+void* vb6_CreateFormWindowEx(const char* className, const char* formName,
+    int x, int y, int width, int height, void* hInstance, void* userData,
+    int borderStyle, int showInTaskbar);
+
 void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle);
+    int borderStyle) {
+    return vb6_CreateFormWindowEx(className, formName, x, y, width, height,
+                                  hInstance, userData, borderStyle, 1);
+}
 
 // §56.73: VB6 编译产物的隐藏 ThunderMain 窗 (class "ThunderRT6Main", 标题 = App.Title,
 // 0x0 且不可见) 是所有顶层窗体的 owner —— 参考 VB6 exe 的 EnumWindows 里永远有这一条。
@@ -467,9 +474,9 @@ void* vb6_CreateFormWindow(const char* className, const char* formName,
                                  hInstance, userData, 2 /* Sizable */);
 }
 
-void* vb6_CreateFormWindowB(const char* className, const char* formName,
+void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle) {
+    int borderStyle, int showInTaskbar) {
     // VB6坐标是缇, 转为像素
     int pw = vb6_TwipToX(width);
     int ph = vb6_TwipToY(height);
@@ -497,6 +504,15 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
         default:         /* 2 = Sizable (VB6 标准) */
             style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
             break;
+    }
+    // b863: Form.ShowInTaskbar=False。不能只摘 WS_EX_APPWINDOW —— 无主顶层窗
+    // 仍会被任务栏收进去；用 WS_EX_TOOLWINDOW 让任务栏/Alt+Tab 都不列（与 VB6
+    // 参考 exe 里这几扇窗无 APPWINDOW + owner=隐藏 ThunderMain 的任务栏结果同形）。
+    // 不把真 owner 设成 ThunderMain：那会让 .NET Process.MainWindowHandle 认不出
+    // 主窗口（见上面 §56.73 的 2026-12-07 实测），宿主 GUI 套件会集体超时。
+    if (!showInTaskbar) {
+        exStyle &= ~WS_EX_APPWINDOW;
+        exStyle |= WS_EX_TOOLWINDOW;
     }
 
     // 调整窗口大小使客户区匹配指定大小

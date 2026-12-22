@@ -650,6 +650,22 @@ function Test-XmodUdtFixedStrB862 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-ShowInTaskbarB863 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] showintaskbar_b863 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b863_showintaskbar.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DeclareAliasOrderB861 {
     $script:total++
     Write-Host -NoNewline "  [STATIC] declare_alias_order_b861 ... "
@@ -9743,6 +9759,25 @@ Test-EmitcAbsent 'b862_xmod_udtfixedstr_no_bstrmove' @("$Tests\b862_xmod_udtfixe
 $b862Needles = @("B862-DIRECT-POS=4", "B862-DIRECT-LEFT=abc", "B862-WITH-POS=4", "B862-WITH-LEFT=xyz", "B862-WITH-UID=1", "B862-LEN=64", "B862-DONE")
 Test-Vbp 'b862_xmod_udtfixedstr' "$Tests\b862_xmod_udtfixedstr\B862.vbp" $b862Needles
 Test-Vbp 'b862_xmod_udtfixedstr_x86' "$Tests\b862_xmod_udtfixedstr\B862.vbp" $b862Needles -Arch "x86"
+# b863: Form.ShowInTaskbar —— BorderStyle=0 窗体不再一律硬加 WS_EX_APPWINDOW。
+#   KafraDesk 三个可见顶层窗 (frmMain/frmPopup/frmBlurb) 均 ShowInTaskbar=0,
+#   以前全被塞进任务栏 (三个缩略图); 原版 VB6 参考 exe 它们都不上任务栏/Alt+Tab。
+#   ShowInTaskbar=False -> CreateFormWindowEx(..., 0): 去 APPWINDOW + 加 TOOLWINDOW
+#   (不设真 owner, 保住 .NET Process.MainWindowHandle 对主窗的识别)。
+Test-EmitcShape 'b863_showintaskbar_shape' @("$Tests\b863_showintaskbar\B863.vbp") @(
+    'vb6_hwnd_FrmHidden = vb6_CreateFormWindowEx('
+    'hInst, NULL, 0, 0);'
+    'vb6_hwnd_FrmDefault = vb6_CreateFormWindowB('
+    'hInst, vb6_Forms_GetActive(), 0);'
+    'vb6_hwnd_FrmDialog = vb6_CreateFormWindowEx('
+    'hInst, vb6_Forms_GetActive(), 3, 0);'
+)
+Test-EmitcAbsent 'b863_showintaskbar_default_no_ex' @("$Tests\b863_showintaskbar\B863.vbp") @(
+    'vb6_hwnd_FrmDefault = vb6_CreateFormWindowEx('
+)
+$b863Needles = @("B863-HIDE-APPWIN=0", "B863-HIDE-TOOLWIN=1", "B863-DEF-APPWIN=1", "B863-DEF-TOOLWIN=0", "B863-DLG-APPWIN=0", "B863-DLG-TOOLWIN=1", "B863-DONE")
+Test-Vbp 'b863_showintaskbar' "$Tests\b863_showintaskbar\B863.vbp" $b863Needles
+Test-Vbp 'b863_showintaskbar_x86' "$Tests\b863_showintaskbar\B863.vbp" $b863Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
@@ -19862,6 +19897,7 @@ if ($Category -in @("all", "compile")) {
   if (Enter-StaticShard) { Test-ListViewSelectedItemB860 }
   if (Enter-StaticShard) { Test-DeclareAliasOrderB861 }
     if (Enter-StaticShard) { Test-XmodUdtFixedStrB862 }
+    if (Enter-StaticShard) { Test-ShowInTaskbarB863 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

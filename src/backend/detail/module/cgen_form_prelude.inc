@@ -150,6 +150,14 @@
     int formBorderStyle = 2;
     it = frmDesc.formControl.properties.find("BorderStyle");
     if (it != frmDesc.formControl.properties.end()) formBorderStyle = (int)it->second.intValue;
+    // b863: Form.ShowInTaskbar (缺省 True；.frm 写 0 'False 时创建阶段就去掉任务栏按钮)。
+    // KafraDesk frmMain/frmPopup/frmBlurb 三个 BorderStyle=0 窗都显式 False，但 RTL
+    // 以前对所有 None 窗体硬挂 WS_EX_APPWINDOW，Win11 任务栏便给每个可见顶层窗各画
+    // 一个缩略图。VB6 原版参考 exe 这几扇窗无 WS_EX_APPWINDOW（且 owner 为隐藏的
+    // ThunderMain），任务栏/Alt+Tab 都不出现。
+    int formShowInTaskbar = 1;
+    it = frmDesc.formControl.properties.find("ShowInTaskbar");
+    if (it != frmDesc.formControl.properties.end()) formShowInTaskbar = (it->second.intValue != 0) ? 1 : 0;
     // 窗体级 OLEDropMode (0=无/1=Manual/2=Automatic): 设计期非 0 时, load 里把窗体
     // 注册成 OLE 放置目标 (与控件那条同一出口, 见 cgen_form_ctrl_style_apply.inc)。
     // 运行期由 `vb6_SetOLEDropMode` 切 —— Processor.bas 的

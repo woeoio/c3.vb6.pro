@@ -75,7 +75,8 @@
         if (formForeColor != -1) {
             c_.emitLine("vb6_RegisterFormClassFore(\"" + clsName + "\", " + std::to_string(formForeColor) + ");");
         }
-        c_.emitLine("vb6_hwnd_" + cIdent(formName) + " = vb6_CreateFormWindowB(");
+        c_.emitLine(std::string("vb6_hwnd_") + cIdent(formName) + " = "
+            + (formShowInTaskbar ? "vb6_CreateFormWindowB(" : "vb6_CreateFormWindowEx("));
         c_.indent();
         c_.emitLine("\"" + clsName + "\", \"" + caption + "\",");
         if (startupPos == 2) {
@@ -86,7 +87,8 @@
             c_.emitLine("0, 0,");
         }
         c_.emitLine(std::to_string(clientWidth) + ", " + std::to_string(clientHeight) + ",");
-        c_.emitLine("hInst, " + ownerExpr + ", " + std::to_string(formBorderStyle) + ");");
+        c_.emitLine("hInst, " + ownerExpr + ", " + std::to_string(formBorderStyle)
+            + (formShowInTaskbar ? ");" : ", 0);"));
         c_.dedent();
     }
     // Fix <vbeclipse> rev29: 把本窗体的 Form_Resize 入口注册到 HWND 上, 让 RTL
