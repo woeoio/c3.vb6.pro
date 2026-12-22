@@ -570,6 +570,38 @@ function Test-NestedImageListB856 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-CrossformPopupB857 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] crossform_popup_b857 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b857_crossform_popupmenu.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-TlbEnumArrayB858 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] tlb_enum_array_b858 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b858_tlb_enum_array.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9569,6 +9601,25 @@ Test-EmitcShape 'b856_nested_imagelist_shape' @("$Tests\b856_nested_imagelist\B8
 )
 Test-EmitcAbsent 'b856_nested_imagelist_no_old_path' @("$Tests\b856_nested_imagelist\B856.vbp") @(
     'vb6_ComGetObjectProp(vb6_hwnd_Frm856, L"ImageList1")'
+)
+# b857: 裸 PopupMenu <OtherForm>.<Menu> 跨窗体代理 (KafraDesk frmMain 右键菜单挂在 mnuForm)。
+Test-EmitcShape 'b857_crossform_popupmenu_shape' @("$Tests\b857_crossform_popupmenu\B857.vbp") @(
+    'vb6_MenuTrackPopupProxy(vb6_form_ctrl_F2_m1(), (void*)vb6_form_hwnd_F2());'
+    '{  /* PopupMenu F2.m1 */'
+)
+Test-EmitcAbsent 'b857_crossform_popupmenu_no_old_path' @("$Tests\b857_crossform_popupmenu\B857.vbp") @(
+    'vb6_form_ctrl_F1_m1'
+)
+# b858: typelib 限定枚举类型数组 (`As WinSubHook.eMsg`) 元素类型解析为 Long,
+#   修复 KafraDesk cSubclass.DelMsg 数组读成 Object 标量触发运行期 error 450。
+Test-EmitcShape 'b858_tlb_enum_array_shape' @("$Tests\b858_tlb_enum_array\B858.vbp") @(
+    'vb6_SafeArray1D* aTbl; /* Long array */'
+    'me->aTbl = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 1);'
+    'VB6_SA_AT(int32_t, (*aArg), 1) = uMsg;'
+)
+Test-EmitcAbsent 'b858_tlb_enum_array_no_object_scalar' @("$Tests\b858_tlb_enum_array\B858.vbp") @(
+    'vb6_ObjectScalarDouble'
+    'VB6_SA_AT(void*, (*aArg)'
 )
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -19683,6 +19734,8 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ImageListDispatchB854 }
     if (Enter-StaticShard) { Test-UcDesignPictureEventsB855 }
     if (Enter-StaticShard) { Test-NestedImageListB856 }
+    if (Enter-StaticShard) { Test-CrossformPopupB857 }
+    if (Enter-StaticShard) { Test-TlbEnumArrayB858 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

@@ -70,6 +70,24 @@ Vb6Type CCodeGen::resolveArrayElemType(ASTNode* typeRef) const {
     if (typeRef->kind == ASTNodeKind::FixedStringTypeRef) return Vb6Type::String;
     if (typeRef->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*typeRef);
+        // b858: 类型库限定枚举类型 (`As WinSubHook.eMsg`) 的数组元素。
+        //  driver 按裸名登记 typelib TKIND_ENUM 为 EnumType(Long)，但 resolveArrayElemType
+        //  原先只拿整串 "WinSubHook.eMsg" 查符号 → miss → 回落 Variant/Object ⇒
+        //  `aMsgTbl() As WinSubHook.eMsg` 被发成 vb6_sa_ptr（Object 数组），元素里存的是
+        //  消息号整数，读出时 vb6_ObjectScalarDouble 把它当活对象 → 运行期 450。
+        //  窄门控：点号前缀 ∈ knownTypelibLibNames_ 且裸名在类型符号表里是 EnumType → Long。
+        {
+            const size_t dot858 = simple.name.rfind('.');
+            if (dot858 != std::string::npos && !knownTypelibLibNames_.empty()) {
+                std::string lib858 = simple.name.substr(0, dot858);
+                std::transform(lib858.begin(), lib858.end(), lib858.begin(), ::tolower);
+                if (knownTypelibLibNames_.count(lib858)) {
+                    if (auto* enum858 = lookupTypeSymbol(simple.name.substr(dot858 + 1))) {
+                        if (enum858->kind == SymbolKind::EnumType) return Vb6Type::Long;
+                    }
+                }
+            }
+        }
         Vb6Type t = typeSys_.resolveTypeName(simple.name);
         if (t != Vb6Type::Unknown) return t;
         // Fix 090by: VB6 内置对象类型 (VBA 标准对象, 无 typelib 符号) —

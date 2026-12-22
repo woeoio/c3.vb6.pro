@@ -74,6 +74,32 @@ void CCodeGen::visit(CallStmt& node) {
         if (pmIdent291 && Symbol::toLower(pmIdent291->name) == "popupmenu"
             && pmArgs291 && !pmArgs291->empty()) {
         const ASTNode* a0 = (*pmArgs291)[0].get();
+        // b857: 裸 `PopupMenu mnuForm.mnu1` 的菜单实参带窗体限定 (KafraDesk bg.frm / frmMain
+        // 自身没有菜单, mnu1 挂在隐藏窗体 mnuForm 上)。以前只取 memberName 再用当前窗体
+        // GetMenu(frmMain) → NULL, 右键弹不出任何东西。与 b851 的 `mnuForm.PopupMenu ...`
+        // 同路: 走该菜单宿主窗体的 proxy 访问器 + 该窗体 WndProc 的 WM_COMMAND 派发。
+        if (a0 && a0->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maArg = static_cast<const MemberAccessExpr&>(*a0);
+            if (maArg.object && maArg.object->kind == ASTNodeKind::IdentifierExpr
+                && !maArg.memberName.empty()) {
+                std::string ownerForm = static_cast<const IdentifierExpr&>(*maArg.object).name;
+                auto itFtv = knownFormTypeVars_.find(Symbol::toLower(ownerForm));
+                if (itFtv != knownFormTypeVars_.end()) ownerForm = itFtv->second;
+                const std::string ownerFormLower = Symbol::toLower(ownerForm);
+                if (ownerFormLower != Symbol::toLower(moduleName_)
+                    && knownFormModuleNames_.count(ownerFormLower)) {
+                    const std::string acc = "vb6_form_ctrl_" + cIdent(ownerForm) + "_"
+                                          + cIdent(maArg.memberName);
+                    c_.emitLine("{  /* PopupMenu " + ownerForm + "." + maArg.memberName + " */");
+                    c_.indent();
+                    c_.emitLine("vb6_MenuTrackPopupProxy(" + acc + "(), (void*)vb6_form_hwnd_"
+                                + cIdent(ownerForm) + "());");
+                    c_.dedent();
+                    c_.emitLine("}");
+                    return;
+                }
+            }
+        }
         std::string menuName;
         if (a0 && a0->kind == ASTNodeKind::IdentifierExpr) {
             menuName = static_cast<const IdentifierExpr&>(*a0).name;
