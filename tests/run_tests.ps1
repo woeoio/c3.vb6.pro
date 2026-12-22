@@ -602,6 +602,22 @@ function Test-TlbEnumArrayB858 {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-DirAttributesB859 {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dir_attributes_b859 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b859_dir_attributes.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-FormPubVariant {
     $script:total++
     Write-Host -NoNewline "  [STATIC] formpub_variant_b849 ... "
@@ -9621,6 +9637,19 @@ Test-EmitcAbsent 'b858_tlb_enum_array_no_object_scalar' @("$Tests\b858_tlb_enum_
     'vb6_ObjectScalarDouble'
     'VB6_SA_AT(void*, (*aArg)'
 )
+# b859: Dir() 无参续读 (`a = Dir`) 发成 vb6_Dir(NULL, 0) + 属性过滤按 VB6 口径
+#   (vbNormal 不收目录, vbDirectory 收目录与常规文件); KafraDesk ShowItems 两趟遍历
+#   旧发码把裸 Dir 发成函数指针 (只列首项) 且属性位整个没看 (目录重复一条)。
+Test-EmitcShape 'b859_dir_attributes_shape' @("$Tests\b859_dir_attributes\B859.vbp") @(
+    'vb6_BSTR_AssignMove(&a, vb6_Dir(_own_4, 16));'
+    'vb6_BSTR_Assign(&a, vb6_Dir(NULL, 0));'
+)
+Test-EmitcAbsent 'b859_dir_attributes_no_bare_fnptr' @("$Tests\b859_dir_attributes\B859.vbp") @(
+    'vb6_BSTR_Assign(&a, vb6_Dir);'
+)
+$b859Needles = @("B859-DIRATTR dir=1 file=1", "B859-NORMAL dir=0 file=1", "B859-DONE")
+Test-Vbp 'b859_dir_attributes' "$Tests\b859_dir_attributes\B859.vbp" $b859Needles
+Test-Vbp 'b859_dir_attributes_x86' "$Tests\b859_dir_attributes\B859.vbp" $b859Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
@@ -19736,6 +19765,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-NestedImageListB856 }
     if (Enter-StaticShard) { Test-CrossformPopupB857 }
     if (Enter-StaticShard) { Test-TlbEnumArrayB858 }
+    if (Enter-StaticShard) { Test-DirAttributesB859 }
     if (Enter-StaticShard) { Test-MouseEnterIndex }
     if (Enter-StaticShard) { Test-VarArrInbound }
     if (Enter-StaticShard) { Test-VbpFixtureCensus }

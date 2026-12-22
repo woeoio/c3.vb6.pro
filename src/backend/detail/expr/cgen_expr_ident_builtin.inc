@@ -35,6 +35,16 @@
         }
     }
     if (it != builtinFuncs.end() && !explicitDeclareWins) {
+        // b859: 裸 `a = Dir` 是 VB6 的「续读下一条」写法 (KafraDesk ShowItems 两趟遍历
+        // 都这么写); 以前落进 else 发成函数指针 vb6_Dir 交给 vb6_BSTR_Assign,
+        // 第一次之后读不到下一条 ⇒ 列表只列首项。与 Dir(path, attrs) 的 RTL 签名
+        // (BSTR pathname, int32_t attributes) 对齐: NULL 路径 = 续读, 属性用首调缓存。
+        // 只在非 callee 上下文拦 (asCallCallee_=false): `Dir(path, attrs)` 调用路径
+        // 发 callee 时 asCallCallee_=true, 必须保持裸 `vb6_Dir` 让外层拼实参。
+        if (lower == "dir" && !asCallCallee_) {
+            lastExpr_ = "vb6_Dir(NULL, 0)";
+            return;
+        }
         // 无参内置函数: VB6允许省略括号(如 Now, Date, Time)
         // 当IdentifierExpr引用这些函数时，必须生成调用(带括号)
         static const std::unordered_set<std::string> zeroArgBuiltinFuncs = {

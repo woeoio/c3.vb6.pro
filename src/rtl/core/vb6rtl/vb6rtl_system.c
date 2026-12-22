@@ -38,7 +38,24 @@
 // Dir() - 静态状态，支持多次调用遍历
 static HANDLE vb6_dir_handle = INVALID_HANDLE_VALUE;
 static WIN32_FIND_DATAW vb6_dir_data;
-static int vb6_dir_first = 0;
+static int32_t vb6_dir_attributes = 0;
+
+/* b859 (KafraDesk ShowItems 重复目录项): Dir() 的 attributes 以前整个没看，
+   `Dir(path\*.*, vbNormal)` 把子目录也交出去 ⇒ 存储列表里同一目录出现两次
+   (`\Testdir` 来自 vbDirectory 那趟, `Testdir` 来自 vbNormal 那趟)。
+   VB6 口径与 VBFlexGridDemo/Common/Common.bas 的 (VB-Overwrite) Dir 一致:
+   - FILE_ATTRIBUTE_NORMAL 那档直接收;
+   - 其余项只按 Hidden/System/Directory 三枚位与请求 attributes 比: 没请求的位出现就跳过
+     (vbNormal=0 于是拒目录/隐藏/系统项; vbDirectory=16 放目录也放常规文件)。
+   点目录 "."/".." 仍按原行为跳过 (本刀不动这一格)。 */
+static int vb6_DirAccept(const WIN32_FIND_DATAW* fd, int32_t attributes) {
+    if (wcscmp(fd->cFileName, L".") == 0 || wcscmp(fd->cFileName, L"..") == 0)
+        return 0;
+    if (fd->dwFileAttributes == FILE_ATTRIBUTE_NORMAL)
+        return 1;
+    const DWORD mask = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+    return (fd->dwFileAttributes & (~(DWORD)attributes) & mask) == 0;
+}
 
 
 // P21-10: FormatDateTime — named date/time formatting
@@ -121,10 +138,8 @@ BSTR vb6_Dir(BSTR pathname, int32_t attributes) {
         if (vb6_dir_handle == INVALID_HANDLE_VALUE) {
             return vb6_BSTR_Empty();  // 未找到
         }
-        vb6_dir_first = 1;
-        // 跳过 . 和 ..
-        while (wcscmp(vb6_dir_data.cFileName, L".") == 0 ||
-               wcscmp(vb6_dir_data.cFileName, L"..") == 0) {
+        vb6_dir_attributes = attributes;
+        while (!vb6_DirAccept(&vb6_dir_data, vb6_dir_attributes)) {
             if (!FindNextFileW(vb6_dir_handle, &vb6_dir_data)) {
                 FindClose(vb6_dir_handle);
                 vb6_dir_handle = INVALID_HANDLE_VALUE;
@@ -138,8 +153,7 @@ BSTR vb6_Dir(BSTR pathname, int32_t attributes) {
             return vb6_BSTR_Empty();
         }
         while (FindNextFileW(vb6_dir_handle, &vb6_dir_data)) {
-            if (wcscmp(vb6_dir_data.cFileName, L".") == 0 ||
-                wcscmp(vb6_dir_data.cFileName, L"..") == 0) {
+            if (!vb6_DirAccept(&vb6_dir_data, vb6_dir_attributes)) {
                 continue;
             }
             return vb6_BSTR_FromStr(vb6_dir_data.cFileName);
