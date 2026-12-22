@@ -714,17 +714,7 @@ static HRESULT STDMETHODCALLTYPE app_GetIDsOfNames(IDispatch* self, REFIID riid,
 
 static int32_t app_variantToLong(const VARIANT* v) {
     if (!v) return 0;
-    switch (v->vt) {
-        case VT_I2:   return (int32_t)v->iVal;
-        case VT_I4:   return (int32_t)v->lVal;
-        case VT_BOOL: return v->boolVal ? -1 : 0;
-        case VT_R4:   return (int32_t)v->fltVal;
-        case VT_R8:   return (int32_t)v->dblVal;
-        case VT_BSTR: return (int32_t)wcstol(v->bstrVal ? v->bstrVal : L"", NULL, 10);
-        case VT_EMPTY:
-        case VT_NULL: return 0;
-        default:      return 0;
-    }
+    return vb6_VariantToLong(*(const vb6_VARIANT*)v);
 }
 
 static BSTR app_variantToBstr(const VARIANT* v) {

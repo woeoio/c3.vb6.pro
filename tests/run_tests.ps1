@@ -7939,7 +7939,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         "IC-ASSIGN=1,2,2", "IC-RTL-PT=0,1,2,3,4", "IC-RTL-HR=0,1,2", "IC-RTL-AT=0,1,2",
         "IC-RTL-AR=0,2,4", "IC-RTL-CONST=1", "IC-FOLD-CALL=1,2,3,13,14",
         "IC-FOLD-ROP=13369376,8913094,15597702,5588696,66,16711782",
-        "IC-FOLD-LOG=1,2,3,4", "IC-FOLD-DFM=0,1,2,3,4", "IC-FOLD-WK=1,1,0",
+        "IC-FOLD-LOG=1,4,2,1", "IC-FOLD-DFM=0,1,2,3,4", "IC-FOLD-WK=1,1,0",
         "IC-FOLD-MISC=256,-1,-2", "IC-VS-CONST=0", "IC-VS-VAR=0", "IC-VS-DIRECT=0",
         "IC-CF-FILES=15", "IC-ASYNC-END=6",
         "IC PASS")

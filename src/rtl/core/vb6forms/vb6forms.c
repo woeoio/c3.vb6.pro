@@ -512,7 +512,8 @@ void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     // 参考 exe 里这几扇窗无 APPWINDOW + owner=隐藏 ThunderMain 的任务栏结果同形）。
     // 不把真 owner 设成 ThunderMain：那会让 .NET Process.MainWindowHandle 认不出
     // 主窗口（见上面 §56.73 的 2026-12-07 实测），宿主 GUI 套件会集体超时。
-    if (!showInTaskbar || !vb6_App_TaskVisible()) {
+    if (!vb6_App_TaskVisible()) showInTaskbar = 0;
+    if (!showInTaskbar) {
         exStyle &= ~WS_EX_APPWINDOW;
         exStyle |= WS_EX_TOOLWINDOW;
     }
