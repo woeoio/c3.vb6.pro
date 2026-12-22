@@ -51,6 +51,12 @@
             "now", "date", "time", "freefile", "command", "curdir", "timer",
             "rnd", "erl", "doevents", "loadpicture"
         };
+        if (lower == "loadpicture" && asCallCallee_) {
+            // `LoadPicture("")`: callee 上下文必须保持裸符号让外层拼实参;
+            // 零参默认只属于无括号引用/空括号调用本身。
+            lastExpr_ = it->second;
+            return;
+        }
         if (zeroArgBuiltinFuncs.count(lower)) {
             // Fix 041: Rnd() requires 1 arg (int32_t seed). Emit vb6_Rnd(1) not vb6_Rnd().
             if (lower == "rnd") {

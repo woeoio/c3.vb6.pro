@@ -295,9 +295,9 @@ if ($strPtrVarN -ne 1) {
 # 必须相等：以后谁再添一条声明路而只填一张表，这一条就红。
 $aeWriters = @([regex]::Matches($allCode, 'arrayElemTypes_\[\s*\w+\s*\]\s*=\s*elemType')).Count
 $baWriters = @([regex]::Matches($allCode, 'knownByteArrayVars_\.insert')).Count
-if ($aeWriters -ne 7 -or $baWriters -ne 7) {
+if ($aeWriters -ne 8 -or $baWriters -ne 8) {
     $viol += ('R11 数组元素档的登记路数 = ' + $aeWriters + '，字节数组名单的登记路数 = ' + $baWriters +
-              '，两者应各为 7（模块级 2 + 局部 2 + 形参 3）—— 一张表多一条腿而另一张没有，' +
+              '，两者应各为 8（模块级 2 + 局部 2 + 形参 3 + 隐式 ReDim 数组共用 helper 1）—— 一张表多一条腿而另一张没有，' +
               '就是「StrPtr(形参) 交出描述符指针」那一族静默病的成因')
 }
 

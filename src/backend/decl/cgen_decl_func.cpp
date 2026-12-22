@@ -10,6 +10,19 @@ namespace vb6c3 {
 // 由 src/backend/decl/cgen_decl_proc.cpp 拆出（2026-09-17），纯搬移、零行为改动。
 
 
+void CCodeGen::emitImplicitReDimArrayDecl(const std::string& n, const std::string& nLower,
+                                         Vb6Type elemType) {
+    std::string cName = cIdent(n);
+    if (!isShadowForcedVarName(n)) c_.emitLine("#undef " + cName);
+    c_.emitLine("vb6_SafeArray1D* " + cName + " = NULL;  /* 隐式 ReDim 数组 */");
+    knownLocalVars_.insert(nLower);
+    knownArrays_.insert(nLower);
+    arrayElemTypes_[nLower] = elemType;
+    arrayDimCounts_[nLower] = 1;
+    if (elemType == Vb6Type::Byte) knownByteArrayVars_.insert(nLower);
+    trackArrayCarrierForRelease(cName, n);
+}
+
 void CCodeGen::visit(FunctionDecl& node) {
     bumpInferEpoch();   // ai/030 续: 过程入口推推断缓存 epoch (形参/局部表在这里重建)
     // 泛型模板 (tB, G2/G3): 模板本体不发码 (泛型器注入特化副本)
@@ -613,15 +626,7 @@ void CCodeGen::visit(FunctionDecl& node) {
                 const std::string& nLower = kv.first;
                 const std::string& n = kv.second.first;
                 if (knownLocalVars_.count(nLower)) continue;
-                std::string cName = cIdent(n);
-                if (!isShadowForcedVarName(n)) c_.emitLine("#undef " + cName);
-                c_.emitLine("vb6_SafeArray1D* " + cName + " = NULL;  /* 隐式 ReDim 数组 */");
-                knownLocalVars_.insert(nLower);
-                knownArrays_.insert(nLower);
-                arrayElemTypes_[nLower] = kv.second.second;
-                arrayDimCounts_[nLower] = 1;
-                if (kv.second.second == Vb6Type::Byte) knownByteArrayVars_.insert(nLower);
-                trackArrayCarrierForRelease(cName, n);
+                emitImplicitReDimArrayDecl(n, nLower, kv.second.second);
             }
         }
     }

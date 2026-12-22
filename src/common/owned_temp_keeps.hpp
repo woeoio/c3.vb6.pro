@@ -61,6 +61,9 @@ inline const OwnedTempException* ownedTempExceptions() {
         //（目标不写），没变就转手写进目标。两条路都把 source 收下 ⇒ 与 AssignMove 同档。
         { "vb6_BSTR_AssignMoveIfOk", 1, '1', "store" },
         { "vb6_CDec",             0, '1', "ret" },
+        // by-value VARIANT 入参、按值返回 VARIANT（读取默认成员值）: 推导侧看到形参
+        // 原样返回 ⇒ '1'/'ret', 登记为例外 = 不提名; 与 scripts/owned_temp_keeps_164.txt 同源。
+        { "vb6_ComDefaultVariant", 0, '1', "ret" },
         { "vb6_DecimalAsVariant", 0, '1', "write" },
         { "vb6_DecimalToBSTR",    0, '1', "store" },
         { "vb6_DecimalToR8",      0, '1', "store" },

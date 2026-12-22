@@ -190,7 +190,9 @@ void* vb6_CtrlArr_Load(vb6_CtrlArr* arr, int index, void* hParent, void* hInstan
         /* 新元素与模板 authored 在同一层容器 (Panel) —— 几何单位/坐标必须
          * 继承模板的 authored owner, 不能用调用方传进来的 UC 外层容器,
          * 否则 cm/像素/缇 口径错位会让 UserControl_Resize 把宽度算成 0。 */
-        vb6_GeomOwnerStamp(hNew, vb6_UC_ContainerWindowOf(hTemplate));
+        void* ownerNew299 = vb6_UC_ContainerWindowOf(hTemplate);
+        if (!ownerNew299) ownerNew299 = vb6_GeomAuthoredOwner(hParent);
+        vb6_GeomOwnerStamp(hNew, ownerNew299);
 
         // 账 #204: 模板的字体也从那一处出口问 —— 裸 `WM_GETFONT` 对 STATIC 那一类模板恒回 NULL，
         // 外面那句 `if (hFont) SendMessage(...)` 就会整步跳过，新窗口连一次 WM_SETFONT 都没收到。

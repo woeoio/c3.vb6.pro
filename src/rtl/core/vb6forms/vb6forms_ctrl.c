@@ -74,7 +74,7 @@ void vb6_SetControlText(void* hwnd, void* bstr) {
         if (GetPropW((HWND)hwnd, L"VB6_AutoSize")) {
             HDC dc = GetDC((HWND)hwnd);
             if (dc) {
-                HFONT f = (HFONT)SendMessageW((HWND)hwnd, WM_GETFONT, 0, 0);
+                HFONT f = vb6_ControlFont((HWND)hwnd);
                 HGDIOBJ old = f ? SelectObject(dc, f) : NULL;
                 RECT rc = {0, 0, 0, 0};
                 int n = bs ? (int)wcslen(bs) : 0;

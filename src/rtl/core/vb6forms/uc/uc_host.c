@@ -919,6 +919,11 @@ int32_t vb6_UC_OwnMethodCall(void* obj, const wchar_t* name, int32_t argc,
 }
 
 // ---- 设计器子控件: .ctl 设计面上的 TextBox → 每实例一个真实 EDIT 子窗口 ----
+static void vb6_UC_ApplyDesignEditFontAndOwner(HWND edit, HWND parent) {
+    vb6_UC_ApplyFontToWindow(edit, NULL);
+    vb6_GeomOwnerStamp(edit, parent);
+}
+
 void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t height) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
@@ -940,8 +945,7 @@ void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t 
         // 早就问主人拿了 -11/MS Sans Serif —— 同一棵窗口树两套字体，就是这个缺口的形状)。
         // 走主人顺带拿到它那份所有权账：Create/WM_SETFONT/存/删旧都在 `vb6_SetControlFontFromLogFont`
         // 一处，不许把缓存句柄递给 WM_SETFONT 那条禁令也一起生效。
-        vb6_UC_ApplyFontToWindow(edit, NULL);
-        vb6_GeomOwnerStamp(edit, parent);   /* 账 #305 299 */
+        vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);   /* 账 #305 299 */
     }
     return edit;
 }
@@ -1138,8 +1142,7 @@ void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_
                                 vb6_TwipToX(width), vb6_TwipToY(height),
                                 parent, NULL, hInst, NULL);
     if (edit) {
-        vb6_UC_ApplyFontToWindow(edit, NULL);
-        vb6_GeomOwnerStamp(edit, parent);
+        vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);
     }
     return edit;
 }

@@ -1003,8 +1003,7 @@ std::string CCodeGen::canonicalClassMemberName(const std::string& className,
         const Symbol* ps = kv.second.get();
         if (!ps || ps->lowerName != mem) continue;
         if (ps->kind != SymbolKind::Sub && ps->kind != SymbolKind::Function
-            && ps->kind != SymbolKind::PropertyGet && ps->kind != SymbolKind::PropertyLet
-            && ps->kind != SymbolKind::PropertySet) continue;
+            && !isPropertyKind(ps->kind)) continue;
         const bool sameClass = ps->isExternal
             ? (Symbol::toLower(ps->sourceModule) == want)
             : (!isClassModule_ ? false : Symbol::toLower(moduleName_) == want);

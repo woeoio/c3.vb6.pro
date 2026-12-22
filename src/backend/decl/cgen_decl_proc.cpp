@@ -515,15 +515,7 @@ void CCodeGen::visit(SubDecl& node) {
                 const std::string& nLower = kv.first;
                 const std::string& n = kv.second.first;
                 if (knownLocalVars_.count(nLower)) continue;
-                std::string cName = cIdent(n);
-                if (!isShadowForcedVarName(n)) c_.emitLine("#undef " + cName);
-                c_.emitLine("vb6_SafeArray1D* " + cName + " = NULL;  /* 隐式 ReDim 数组 */");
-                knownLocalVars_.insert(nLower);
-                knownArrays_.insert(nLower);
-                arrayElemTypes_[nLower] = kv.second.second;
-                arrayDimCounts_[nLower] = 1;
-                if (kv.second.second == Vb6Type::Byte) knownByteArrayVars_.insert(nLower);
-                trackArrayCarrierForRelease(cName, n);
+                emitImplicitReDimArrayDecl(n, nLower, kv.second.second);
             }
         }
     }

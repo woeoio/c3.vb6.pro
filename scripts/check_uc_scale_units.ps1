@@ -89,12 +89,12 @@ foreach ($f299 in $files299) {
     $nAuth299 += ([regex]::Matches($t299, "vb6_GeomAuthoredOwner\(")).Count
 }
 # uc_host.c: 1 定义 + 6 枚 CreateDesign* (含 §11.299 新增的 CreateDesignListView、
-#            账 #305 第385刀新增的 CreateDesignListBox)
-#           + CreateDesignUserControl + 孙辈两支 CreateDesignUserControlIn/InIdx
-#           (PD 冒烟 2026-12-08: .ctl 容器子控件里的孙辈 UC) = 10;
-# vb6forms.c / ctrlarr / webview / uc_host_create.inc 各 1 处落戳 = 4; window.h 1 声明 ⇒ 15
-if ($nStamp299 -ne 15) {
-    $viol += ("geom-owner stamps = " + $nStamp299 + " (want 15: 1 定义 + 1 声明 + 13 处创建落戳)")
+#            账 #305 第385刀新增的 CreateDesignListBox) + 5 枚容器内设计子控件 CreateDesign*In
+#            (Edit/Picture/Label/Image/Combo; Edit 两项共用 helper 的一处落戳) +
+#            CreateDesignUserControl + 孙辈两支 CreateDesignUserControlIn/InIdx = 14;
+# vb6forms.c / ctrlarr / webview / uc_host_create.inc 各 1 处落戳 = 4; window.h 1 声明 ⇒ 19
+if ($nStamp299 -ne 19) {
+    $viol += ("geom-owner stamps = " + $nStamp299 + " (want 19: 1 定义 + 1 声明 + 17 处创建落戳)")
 }
 # 「.frm 那一族该跳过 UC 宿主层」也只许一位主人: 1 定义 (uc_host.c) + 4 个 .frm 落点
 # (vb6forms.c / ctrlarr / webview / uc_host_create.inc) + 1 声明 (window.h) = 6。

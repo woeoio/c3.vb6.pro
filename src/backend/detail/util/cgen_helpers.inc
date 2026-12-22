@@ -449,6 +449,9 @@
     // 收尾那一发只在过程入口预扫说「这枚载体在本过程里没被整体用掉」时才发。
     void trackArrayCarrierForRelease(const std::string& cName,
                                      const std::string& arrayName);
+    // 隐式 ReDim 数组声明唯一的登记口 (Func/Proc/Prop 三处共用, 防止只填一张表或漏登记收尾)。
+    void emitImplicitReDimArrayDecl(const std::string& n, const std::string& nLower,
+                                    Vb6Type elemType);
     // 账 #305 §B218 (甲) 第一百六十刀: 「这枚局部声明要不要 C 的 static 存储」的唯一一问。
     //   标量那一路 (storageClass) 与数组那三支都问它, 站点不许自己再拼 `var.isStatic || inStaticProc_`
     //   —— 那正是数组三支从前掉这一档的成因 (判据只长在出口那道闸上, 存储级没人问)。

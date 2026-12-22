@@ -426,14 +426,14 @@ if ($ndExportFiles.Count -ne 3) {
 
 # ㉓ 第一百五十二刀立、第一百五十六刀放宽: 「过程级数组载体出口收尾」这一档的登记口只许有一位,
 #    且只有声明那两条臂能调它。名字从 trackClass... 改成 trackArray... 是因为它不再只认工程类元素。
-#    · trackArrayCarrierForRelease = 声明 + 定义 + 两条臂 (固定 / 动态) = 4 处 / 3 份文件。
+#    · trackArrayCarrierForRelease = 声明 + 定义 + 两条臂 (固定 / 动态) + 隐式 ReDim 数组共用 helper = 5 处 / 4 份文件。
 $trackCarrier = CountOf 'trackArrayCarrierForRelease('
-if ($trackCarrier -ne 4) {
-    $fail += ("carrier-scope-exit registrar sites = " + $trackCarrier + " (want exactly 4: declaration + definition + 2 声明臂)")
+if ($trackCarrier -ne 5) {
+    $fail += ("carrier-scope-exit registrar sites = " + $trackCarrier + " (want exactly 5: declaration + definition + 2 声明臂 + 隐式 ReDim helper)")
 }
 $trackCarrierFiles = @(FilesOf 'trackArrayCarrierForRelease(')
-if ($trackCarrierFiles.Count -ne 3) {
-    $fail += ("carrier-scope-exit registrar files = " + ($trackCarrierFiles -join ', ') + " (want exactly 3 files)")
+if ($trackCarrierFiles.Count -ne 4) {
+    $fail += ("carrier-scope-exit registrar files = " + ($trackCarrierFiles -join ', ') + " (want exactly 4 files)")
 }
 # ㉖ 第一百五十六刀: 「出口这一发销毁到底发不发」只有那一枚新字段能答, 且答案只在过程入口算一次。
 #    · freeCarrier = 表字段 + 声明默认值 + 定义形参 + 赋值 + 出口两读 + 那条注释 = 7 处 / 3 份文件;

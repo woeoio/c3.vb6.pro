@@ -102,7 +102,8 @@
             info.hasKeyUp = symTab_.lookup(ctrl.controlName + "_KeyUp") != nullptr;
             info.hasDblClick = hasStdEvt(ctrl, "DblClick");
             info.hasClick = !controlClickFromNativeNotify(ctrl.controlType) &&
-                            hasStdEvt(ctrl, "Click");
+                            symTab_.lookup(ctrl.controlName + "_Click") != nullptr &&
+                            !ucSinkEvents_.count(ctrlElemKey(ctrl.controlName, ctrl.index) + ".click");
             info.hasMouseHover = hasStdEvt(ctrl, "MouseHover");
             info.hasPaint = (ctrl.controlType == FrmControlType::PictureBox) &&
                             (symTab_.lookup(ctrl.controlName + "_Paint") != nullptr);
@@ -148,7 +149,8 @@
                     info.hasKeyUp = symTab_.lookup(child.controlName + "_KeyUp") != nullptr;
                     info.hasDblClick = hasStdEvt(child, "DblClick");
                     info.hasClick = !controlClickFromNativeNotify(child.controlType) &&
-                                    hasStdEvt(child, "Click");
+                                    symTab_.lookup(child.controlName + "_Click") != nullptr &&
+                                    !ucSinkEvents_.count(ctrlElemKey(child.controlName, child.index) + ".click");
                     info.hasMouseHover = hasStdEvt(child, "MouseHover");
                     info.hasPaint = (child.controlType == FrmControlType::PictureBox) &&
                                     (symTab_.lookup(child.controlName + "_Paint") != nullptr);
