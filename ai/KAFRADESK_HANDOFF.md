@@ -181,3 +181,28 @@ b848 只折 2 段 `Lib.Member`; 3 段 `WinSubHook.eWindowClass.PREDEFINED_BUTTON
 - CI: GitHub run `50936046913` (head `4fdc8f9f`) **23/23 success**。
 - 本地 `tests\run_tests.ps1 -Category compile`: 首跑 **204 PASS / 2 FAIL / 206** (`extender_global_census` 本机 PhotoDemon OOM 已知环境问题 + `manifest_coverage` 首跑尚未登记 4 新行); Bless 后 `check_manifest_coverage.ps1` K1..K3 PASS (inputs=1514), 等效仅剩已知 PhotoDemon OOM 1 项 (CI 绿)。
 - 下一步: frmPopup Delete 确认（MsgBox，先备份/恢复 memos.txt）、Mini/Exit/Nothing、ListView 项切换、mnuOptions/mnuFolder 菜单、mnuExplore、保存/新建/删除、关闭重开、托盘等仍在运行期验收清单; `ucShadow` 的 `Set .Owner = Me` (`iWindow`) 与高 DPI 0.8 缩放仍为挂账项。
+
+## ✅ b859 (Dir() 无参续读 + attributes 过滤 — frmPopup 存储列表重复目录)
+现象: 新建 `Storage\TestDir` 后 frmPopup 存储列表出现两条（`\Testdir` 与 `Testdir`），原因是 `ShowItems` 先 `Dir(curPath & "\*.*", vbDirectory)` 收目录、再 `Dir(..., vbNormal)` 收文件；旧发码把无参 `a = Dir` 发成函数指针 `vb6_Dir`，第一项之后读不到后续项，且 RTL `vb6_Dir` 完全忽略 attributes 位，`vbNormal` 那趟又交出目录。
+修:
+- `src/backend/detail/expr/cgen_expr_ident_builtin.inc`: 裸 `Dir`（非 callee 上下文）发 `vb6_Dir(NULL, 0)` 续读；调用路径保留裸 `vb6_Dir` 交给外层拼实参。
+- `src/rtl/core/vb6rtl/vb6rtl_system.c`: `vb6_DirAccept` 按 VB6 口径比较 Hidden/System/Directory 位（`vbNormal=0` 拒目录/隐藏/系统，`vbDirectory=16` 放行目录与常规文件），首调缓存 attributes，新搜索/续读都过过滤；精确路径查询（`pathname` 无 `*`/`?`，如 `Len(Dir(folderPath)) > 0`）保留旧存在性语义，直接放行并跳过 `.`/`..`，避免破坏 `test_nonascii_fileio`；扫描用 `vb6_BSTR_Len(pathname)` 长度索引，避免直接解引用形参触发 `owned_temp_keeps` K12/K5 分类漂移（`vb6_Dir|0` 保持 keeps=0 / `handoff-reads:vb6_BSTR_Len`）。
+守门: `tests/b859_dir_attributes/`（B859.vbp + ModB859.bas）+ `scripts/check_b859_dir_attributes.ps1`（BOM+CRLF；含精确路径语义与 BSTR 索引扫描检查）+ `tests/run_tests.ps1` 静态门/emit 正反针/双架构运行期登记。
+证据: 夹具双架构输出 `B859-DIRATTR dir=1 file=1 / B859-NORMAL dir=0 file=1 / B859-DONE`；`test_nonascii_fileio` 全 Y；KafraDesk 新构建 ListView `LVM_GETITEMCOUNT=1`、状态 `已存储1 个项目.`；`check_owned_temp_keeps.ps1` PASS（305 行，keeps 0/1/U = 251/53/1，K12/K5 恢复）。
+登记 / CI / 状态:
+- 提交: `5b3fa569` fix(cgen/b859)（源码+夹具+静态门+run_tests）；`84c5a579` 登记 emit-manifest（b859 两行）；回补 `67d76401` fix(rtl/b859) 精确路径存在性语义；`e1169a16` fix(rtl/b859) 扫描改 BSTR 长度索引修 `owned_temp_keeps`；`8a773b8c` chore(b859) 静态门补检查。github/origin 已同步 HEAD（含 b860 提交 `320a37e1`）。
+- CI: GitHub run `50958657430`（head `320a37e1`）**23/23 success**；前序 run `50958213118`（head `e1169a16`）亦 **23/23 success**（含 compile #1）。
+
+## ✅ b860 (ListView.SelectedItem 对象链 + 原生选中同步 — frmPopup 双击目录)
+现象: 继续实测 frmPopup 存储列表双击目录时 `[C3_HOST_438 #1] site=GetProp name="SelectedItem" obj=... isWin=1 cls=SysListView32`；旧发码是 `vb6_ComGetProp(vb6_ComGetObjectProp(vb6_hwnd_ListView1, L"SelectedItem"), L"Text")`，把 HWND 当 IDispatch 查属性；RTL 也缺 SelectedItem 出口，且 `vb6_ListView_GetSelectedIndex` 只读内部 `items[].selected`，用户鼠标点击后不同步。
+修:
+- `src/backend/detail/util/cgen_state.inc`: `memberCollectionObjectExpr` 增加 `selecteditem` 分支，经 `listViewHwndExprOf(hostExpr)` 发 `vb6_ListView_SelectedItem((void*)<lvHwnd>)`；`isObjectReturningCallText293` 识别该前缀。
+- `src/backend/detail/expr/cgen_expr_member_generic_access.inc`: 两处链式接收者前缀清单增加 `vb6_ListView_SelectedItem(`。
+- `src/rtl/core/vb6forms/vb6forms_listview.c`: `vb6_ListView_GetSelectedIndex` 先 `SendMessageW(LVM_GETNEXTITEM, -1, LVNI_SELECTED)` 取原生选中行，拿不到再回退内部 `items[].selected`。
+- `src/rtl/core/vb6forms/vb6forms_memberobj.c` / `vb6forms_prop_ctrl.h`: 新增导出 `void* vb6_ListView_SelectedItem(void* hwnd)`（索引<1 返回 NULL，否则 `vb6_ListView_ListItemAt`）。
+守门: `tests/b860_lv_selecteditem/`（B860.vbp + Form1.frm：选中前/后 `Is Nothing`、`SelectedItem.Text/Index`、清选后 `Is Nothing`）+ `scripts/check_b860_listview_selecteditem.ps1`（BOM+CRLF）+ `tests/run_tests.ps1` 静态门/emit 正反针/双架构运行期登记。
+证据: 夹具 x64/x86 输出 `B860-PRE-NOTHING=True / B860-POST-NOTHING=False / B860-SEL-TEXT=beta / B860-SEL-INDEX=2 / B860-CLEAR-NOTHING=True / B860-DONE`；KafraDesk `--emit-c` 中 `If ListView1.SelectedItem Is Nothing` 发 `vb6_ListView_SelectedItem((void*)vb6_hwnd_ListView1) == NULL`，`SelectedItem.Text/Index` 走 `vb6_ComGetStringProp/ComGetProp(...)`，旧 `vb6_ComGetObjectProp(vb6_hwnd_ListView1, L"SelectedItem")` 消失；运行期实测单击选中行后双击成功进入 `Storage\TestDir`（状态 `已存储1 个项目.`→`已存储0 个项目.`，无 `C3_HOST_438/C3_LATEBIND_MISS/Unhandled`），`mnuOptions` 存储复位后状态恢复 `已存储1 个项目.`；无选中时 `SelectedItem.Text` 报错符合原码行为。
+登记 / CI / 状态:
+- 提交: `9e8c4ff3` fix(cgen/b860)（源码+夹具+静态门+run_tests）；`320a37e1` 登记 emit-manifest（新增 B860.vbp 1 行，硬漂移 0）。github/origin 已同步 HEAD `320a37e1`。
+- CI: GitHub run `50958657430`（head `320a37e1`）**23/23 success**（Build / Baseline / Emit manifest / compile #1-#2 / vbp #1-#12 / bas #1-#2 / gui / smoke / syntax / asm）。
+- 备注: `.build\b860_comctls_emit.txt` 为旧 C3 进程产物，ComCtlsDemo MainForm.ListView1 是工程内 UC 树，SelectedItem 仍走 `vb6_ListView_prop_get_SelectedItem`，与新分支不冲突；`EnsureVisible` 未登记仍是既有挂账。运行验收未覆盖项：frmAbout 新构建、frmNewTrunk 非法字符、`mnuFolder &Explore`、`OpenFolder` 实际资源管理器行为、主菜单子项、托盘 frmTray、隐藏恢复、新构建 Add/Delete 持久化综合流程。
