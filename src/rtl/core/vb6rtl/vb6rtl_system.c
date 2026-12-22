@@ -140,8 +140,10 @@ BSTR vb6_Dir(BSTR pathname, int32_t attributes) {
             vb6_dir_handle = INVALID_HANDLE_VALUE;
         }
         vb6_dir_exact = 1;
-        for (const wchar_t* p = pathname; *p; ++p) {
-            if (*p == L'*' || *p == L'?') { vb6_dir_exact = 0; break; }
+        int dirPathLen = vb6_BSTR_Len(pathname);
+        for (int di = 0; di < dirPathLen; ++di) {
+            wchar_t dc = pathname[di];
+            if (dc == L'*' || dc == L'?') { vb6_dir_exact = 0; break; }
         }
         vb6_dir_handle = FindFirstFileW(pathname, &vb6_dir_data);
         if (vb6_dir_handle == INVALID_HANDLE_VALUE) {
