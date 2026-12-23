@@ -49,12 +49,6 @@ void vb6_CtrlArr_SetAt(vb6_CtrlArr* arr, int index, void* hwnd) {
     if (hwnd != NULL) {
         if (arr->upperBound < 0 || index > arr->upperBound) arr->upperBound = index;
         if (index < arr->lowerBound) arr->lowerBound = index;
-    } else {
-        /* 账 #305 第68刀: Unload 菜单/控件元素后 UBound 必须回落，
-           否则 CompositionNodes 下次 menuFile_Click 用旧 UBound 清理并播种会错位。 */
-        while (arr->upperBound >= 0 && arr->hwnds[arr->upperBound] == NULL) {
-            arr->upperBound--;
-        }
     }
 }
 
@@ -250,6 +244,12 @@ void vb6_CtrlArr_Unload(vb6_CtrlArr* arr, int index) {
         if (vb6_MenuProxyDecode(arr->hwnds[index], &hMenuTok, &menuId)) {
             vb6_MenuProxyDynamicRemove(arr->hwnds[index]);
             vb6_CtrlArr_SetAt(arr, index, NULL);
+            /* 账 #305 第68刀: 仅菜单代理槽位在 Unload 后回落 UBound（普通控件数组保持
+               VB6 既有语义，b834 期望 Unload cmdList(2) 后 UBound 仍为 2）。
+               否则 CompositionNodes 下次 menuFile_Click 用旧 UBound 清理并播种会错位。 */
+            while (arr->upperBound >= 0 && arr->hwnds[arr->upperBound] == NULL) {
+                arr->upperBound--;
+            }
             return;
         }
     }
