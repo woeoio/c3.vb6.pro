@@ -237,7 +237,7 @@ void Driver::printHelp() {
               << "  --gui <模式>        GUI模式 (native, webview, none)\n"
               << "  --syntax-only       只做语法检查\n"
               << "  -d, --define <N=V>  定义条件编译常量 (如 -d:DEBUG=-1)\n"
-              << "  -O <级别>           优化级别 (0-3)\n"
+              << "  -O <级别>           优化级别 (0-3, 默认 2=/O2; 0=/Od)\n"
               << "  -g, --debug         生成调试信息\n"
               << "  --dll               编译为ActiveX DLL\n"
               << "  -v, --verbose       详细输出\n"

@@ -64,7 +64,7 @@ struct CompileOptions {
     std::vector<std::string> defines;        // -d:NAME=VALUE 或 --define NAME=VALUE
 
     // 优化
-    int optimizationLevel = 0;               // 0=无, 1/2/3
+    int optimizationLevel = 2;               // 默认 /O2 发布优化；-O 0 可退回 /Od
 
     // 调试
     bool debugInfo = false;

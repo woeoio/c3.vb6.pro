@@ -97,13 +97,9 @@ extern void vb6_ComExit(void);
 // 整除 / 幂运算
 // ============================================================
 
-int32_t vb6_IntDiv(int32_t a, int32_t b) {
-    // VB6 语义: \ 除 0 → 运行期错误 11 ("Division by zero"), 与 '/' 同源
-    // (此前 TODO "raise error" 一直没接, 变量除数静默返回 0)。
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    // VB6 \ 运算符: 截断到整数 (C的整数除法对正负数的行为与VB6一致)
-    return a / b;
-}
+// 整除/取模/浮点除 (vb6_IntDiv / vb6_Num_Div / vb6_Num_Mod 及无符号/64 位档)
+// 已在 vb6rtl_builtin.h 定义为 static inline，生成代码可直接内联并在 /O2 下常量折叠；
+// 语义注释与除零错误 11 见头文件。
 
 double vb6_Pow(double base, double exp) {
     return pow(base, exp);
@@ -2013,58 +2009,9 @@ void vb6_ErrSetDescription(BSTR value) {
     vb6_err.description = value ? vb6_BSTR_FromStr(value) : NULL;
 }
 
-// Task #44 (SSTabEx): VB6 '/' 与 Mod 的零除数语义是运行期错误 11 ("Division by zero"),
-// 不是 IEEE inf。除数为字面量 0 时 cgen 强制走这两个 helper:
-//  (a) 两侧都是常量时 MSVC 会常量折叠 → C2124 被零除 (frmTest.c:1569 InIde
-//      "Debug.Print 1 / 0" 实证); 换成函数调用即不可折叠。
-//  (b) 走 vb6_ErrRaise: On Error Resume Next 下静默置 Err.Number=11 —— InIde 的
-//      "除零探测错误处理"技巧依赖此行为; 无错误处理时按 VB6 弹框/退出。
-// 账 (除零补全): cgen 现在对 **变量除数** 也统一走 vb6_Num_Div / vb6_Num_Mod /
-// vb6_IntDiv (三者都在 b==0 时 vb6_ErrRaiseNumber(11)), 此前变量除数落裸 C
-// 除法得 IEEE inf / 静默 0 的缺口已闭合。
-double vb6_Num_Div(double a, double b) {
-    if (b == 0.0) { vb6_ErrRaiseNumber(11); return 0.0; }
-    return a / b;
-}
-
-int32_t vb6_Num_Mod(int32_t a, int32_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
-
-// ai/032: 无符号整除/取余 (ULong=32 位 · ULongLong=64 位)。
-//   为什么另开四条: vb6_IntDiv / vb6_Num_Mod 的形参都是 int32_t, 无符号操作数先被
-//   按有符号解释 —— 实测 `&H80000000 As ULong \ 2` 得 3221225472 (应为 1073741824),
-//   因为 (int32_t)&H80000000 = -2147483648。除零语义与上面一致 (运行期错误 11)。
-uint32_t vb6_IntDivULong(uint32_t a, uint32_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a / b;
-}
-uint32_t vb6_Num_ModULong(uint32_t a, uint32_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
-uint64_t vb6_IntDivULongLong(uint64_t a, uint64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a / b;
-}
-uint64_t vb6_Num_ModULongLong(uint64_t a, uint64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
-// ai/032 rev2: 有符号 64 位整除/取余。补这两条是为了让 `\` / `Mod` 的分档完整:
-// 有符号/无符号混算按 VB.NET 的规则会提升到"更宽的有符号型", 32 位异符号的提升结果
-// 正是 64 位有符号 (`&HFFFFFFFF As ULong \ 2` 在 VB.NET 里先升到 Long(64) 再除),
-// 而 vb6_IntDiv 的形参只有 int32_t —— 少了这两条就只能退回 32 位截断。
-// 除零语义与上面一致 (运行期错误 11)。
-int64_t vb6_IntDivLongLong(int64_t a, int64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a / b;
-}
-int64_t vb6_Num_ModLongLong(int64_t a, int64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
+// Task #44 / ai/032: '/'、Mod、\ 及无符号/64 位档的 helper 已改为
+// vb6rtl_builtin.h 的 static inline（生成代码 /O2 可内联并常量折叠）；零除数语义仍是
+// vb6_ErrRaiseNumber(11)，On Error Resume Next 下记录 Err.Number=11 并返回 0。
 // ============================================================
 // P24-Bug2: Variant比较函数
 // 简化VB6语义: 两端都是字符串→字符串比较, 否则→Double数值比较

@@ -30,7 +30,7 @@ struct MsvcDriverOptions {
     std::string rtlDir;                     // directory containing vb6rtl.h / .c (RTL sources)
     bool verbose = false;
     bool debugInfo = false;
-    int optimizationLevel = 0;
+    int optimizationLevel = 2;
     bool isDll = false;                     // P6.6: ActiveX DLL mode
     std::string defFile;                    // P6.6: DLL export definition file (.def) path
     bool isGui = false;                     // P7: GUI program (Win32 window, not console)

@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB884; ModB884.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B884"
+ExeName32="B884.exe"

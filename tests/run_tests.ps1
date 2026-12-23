@@ -5346,7 +5346,7 @@ function Test-ObjCache {
             # NB: 别拿 @(@(), @(), @('-O','2')) 枚举三臂 —— PS 把里面的空数组压平, 三臂会
             # 悄悄变成 "-O" / "2" / 无 (踩过)。
             $extra = @()
-            if ($i -eq 2) { $extra = @('-O', '2') }
+            if ($i -eq 2) { $extra = @('-O', '0') }
             $dir = Join-Path $OutDir ("{0}_{1}" -f $Name, $i)
             if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -5394,10 +5394,10 @@ function Test-ObjCache {
             $reasons += ("frag 读数 {0}/{1}/{2} 异常 (期望 >0 且三臂一致: .inc 没进键?)" -f $frags[0], $frags[1], $frags[2])
         }
         elseif ($rtl[1] -ne ('{0}/{0}' -f $a[1])) { $reasons += ("第二次没全命中: {0}" -f $rtl[1]) }
-        elseif ($rtl[2] -ne $rtl[1]) { $reasons += ("-O 2 之后 RTL 变了: {0} (解耦破了)" -f $rtl[2]) }
-        elseif ([int](@($usr[2].Split('/'))[0]) -ne 0) { $reasons += ("-O 2 竟复用了 /O0 的用户码 obj: {0}" -f $usr[2]) }
+        elseif ($rtl[2] -ne $rtl[1]) { $reasons += ("-O 0 之后 RTL 变了: {0} (解耦破了)" -f $rtl[2]) }
+        elseif ([int](@($usr[2].Split('/'))[0]) -ne 0) { $reasons += ("-O 0 竟复用了 /O2 的用户码 obj: {0}" -f $usr[2]) }
         elseif ($nRtl -ne 1) { $reasons += ("RTL 占了 {0} 格 (与用户 -O 无关, 该只 1 格)" -f $nRtl) }
-        elseif ($nUser -ne 2) { $reasons += ("用户码 {1}.c 占了 {0} 格 (该是 /O0 与 /O2 两格)" -f $nUser, $stem) }
+        elseif ($nUser -ne 2) { $reasons += ("用户码 {1}.c 占了 {0} 格 (该是 /O2 与 /O0 两格)" -f $nUser, $stem) }
         elseif ($outs[0] -ne $outs[1] -or $outs[1] -ne $outs[2]) { $reasons += '三臂产物输出不一致 (命中改了产物)' }
     }
     if ($reasons.Count -eq 0) {
@@ -10062,6 +10062,11 @@ Test-Vbp 'b881_latebound_object_array_byref_x86' "$Tests\b881_latebound_object_a
 $b882Needles = @("B882-FAST=1", "B882-WAIT=1", "B882-DONE")
 Test-Vbp 'b882_doevents_adaptive_wait' "$Tests\b882_doevents_adaptive_wait\B882.vbp" $b882Needles
 Test-Vbp 'b882_doevents_adaptive_wait_x86' "$Tests\b882_doevents_adaptive_wait\B882.vbp" $b882Needles -Arch "x86"
+# b883: default optimization level /Od -> /O2 (-O 0 opts back to /Od).
+# b884 fixture covers inline int div/mod constant divisor, negative truncation, divide-by-zero Err 11.
+$b884Needles = @("B884-LOOP=0", "B884-NEG=-3,-1", "B884-CONST=1763,4", "B884-DIV0=77,11", "B884-MOD0=88,11", "B884-DBL0=1.5,11", "B884-DONE")
+Test-Vbp 'b884_inline_intdiv' "$Tests\b884_inline_intdiv\B884.vbp" $b884Needles
+Test-Vbp 'b884_inline_intdiv_x86' "$Tests\b884_inline_intdiv\B884.vbp" $b884Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

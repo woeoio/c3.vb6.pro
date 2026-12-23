@@ -385,28 +385,58 @@ void vb6_Console_WriteLine(BSTR s);
 BSTR vb6_Console_ReadLine(void);
 BSTR vb6_Console_ReadKey(void);
 
-// 整除
-int32_t vb6_IntDiv(int32_t a, int32_t b);
+// 整除 / 取模 / 浮点除: 热循环里每一步都会调用，定义放头文件 static inline，
+// 配合默认 /O2 让常量除数（如 i \ 7）在调用方直接强度削减；除零仍走冷路径
+// vb6_ErrRaiseNumber(11)（On Error Resume Next 下记录 Err.Number=11 并返回 0）。
+void vb6_ErrRaiseNumber(int32_t errNum);
+static inline int32_t vb6_IntDiv(int32_t a, int32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
 
 // Task #44: VB6 '/' 与 Mod 的字面量 0 除数 → 运行期错误 11
 // (常量折叠 C2124 规避 + On Error Resume Next 语义, 见 vb6rtl.c 实现)
-double vb6_Num_Div(double a, double b);
-int32_t vb6_Num_Mod(int32_t a, int32_t b);
+static inline double vb6_Num_Div(double a, double b) {
+    if (b == 0.0) { vb6_ErrRaiseNumber(11); return 0.0; }
+    return a / b;
+}
+static inline int32_t vb6_Num_Mod(int32_t a, int32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
 
 // ai/032: 无符号整除/取余 (ULong=32 位 · ULongLong=64 位)。vb6_IntDiv / vb6_Num_Mod
 // 的形参是 int32_t, 无符号操作数会被先按有符号解释 (实测 `&H80000000 As ULong \ 2`
 // 得 3221225472 而非 1073741824), 所以这两档必须另走无符号版。除零同样是错误 11。
-uint32_t vb6_IntDivULong(uint32_t a, uint32_t b);
-uint32_t vb6_Num_ModULong(uint32_t a, uint32_t b);
-uint64_t vb6_IntDivULongLong(uint64_t a, uint64_t b);
-uint64_t vb6_Num_ModULongLong(uint64_t a, uint64_t b);
+static inline uint32_t vb6_IntDivULong(uint32_t a, uint32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
+static inline uint32_t vb6_Num_ModULong(uint32_t a, uint32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
+static inline uint64_t vb6_IntDivULongLong(uint64_t a, uint64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
+static inline uint64_t vb6_Num_ModULongLong(uint64_t a, uint64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
 
 // ai/032 rev2: 有符号 64 位整除/取余。`\` / `Mod` 的档位由 CCodeGen::intDivResultType
 // 一处给出: 32 位异符号 (如 ULong \ Long) 按 VB.NET 的提升规则要升到 64 位**有符号**
 // 再除, 而 vb6_IntDiv 只有 int32_t 形参 —— 少了这两条就只能退回 32 位截断。
 // 除零同样是运行期错误 11。
-int64_t vb6_IntDivLongLong(int64_t a, int64_t b);
-int64_t vb6_Num_ModLongLong(int64_t a, int64_t b);
+static inline int64_t vb6_IntDivLongLong(int64_t a, int64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
+static inline int64_t vb6_Num_ModLongLong(int64_t a, int64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
 
 // C3 扩展 (ai/032): `<<` / `>>` 移位。cgen 一律包成这三个 inline 之一, 而不是直接
 // 发 C 的 `a << b`, 因为 C 的移位在三处与 VB.NET 语义不同 —— 其中两处是 UB:
