@@ -50,12 +50,13 @@ Has "R1 cgen_form_prelude 解析 ShowInTaskbar (缺省 1)" (
 $sc = Read-Text $show
 Has "R2 cgen_form_show 按 formShowInTaskbar 选 B / Ex" (
     $sc.Contains('(formShowInTaskbar ? "vb6_CreateFormWindowB(" : "vb6_CreateFormWindowEx(")') -and
-    $sc.Contains('(formShowInTaskbar ? ");" : ", 0);")'))
+    $sc.Contains('(formShowInTaskbar ? "" : ", 0")') -and
+    $sc.Contains('+ ", " + std::to_string(formControlBox) + ");"'))
 
 $hc = Read-Text $hdr
-Has "R3 头文件声明 vb6_CreateFormWindowEx(..., int showInTaskbar)" (
+Has "R3 头文件声明 vb6_CreateFormWindowEx(..., int showInTaskbar, int controlBox)" (
     $hc.Contains('void* vb6_CreateFormWindowEx(') -and
-    $hc.Contains('int borderStyle, int showInTaskbar);'))
+    $hc.Contains('int borderStyle, int showInTaskbar, int controlBox);'))
 
 $cc = Read-Text $c
 $exDecl = $cc.IndexOf('void* vb6_CreateFormWindowEx(const char* className, const char* formName,')
@@ -72,11 +73,11 @@ Has "R3 Ex 实现: showInTaskbar=0 去 APPWINDOW + 加 TOOLWINDOW" (
     $exBody.Contains('if (!showInTaskbar) {') -and
     $exBody.Contains('exStyle &= ~WS_EX_APPWINDOW;') -and
     $exBody.Contains('exStyle |= WS_EX_TOOLWINDOW;') -and
-    -not $exBody.Contains('SetWindowLong') -and
+    -not $exBody.Contains('SetWindowLongW') -and
     -not $exBody.Contains('GWLP_HWNDPARENT'))
 Has "R3 B 包装转发 showInTaskbar=1" (
     $wrapBody.Contains('vb6_CreateFormWindowEx(className, formName, x, y, width, height,') -and
-    $wrapBody.Contains('hInstance, userData, borderStyle, 1);'))
+    $wrapBody.Contains('hInstance, userData, borderStyle, 1, controlBox);'))
 
 Has "R4 夹具 B863.vbp / FrmHidden.frm / FrmDefault.frm / FrmDialog.frm 在位" (
     (Test-Path -LiteralPath $vbp) -and (Test-Path -LiteralPath $frmHidden) -and

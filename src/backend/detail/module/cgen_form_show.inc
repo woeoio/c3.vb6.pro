@@ -81,6 +81,11 @@
         c_.emitLine("\"" + clsName + "\", \"" + caption + "\",");
         if (startupPos == 2) {
             c_.emitLine("-1, -1,  /* M22-Issue2: CenterScreen, RTL handles pixel calc */");
+        } else if (startupPos == 1) {
+            // StartUpPosition=1 (CenterOwner): -2,-2 哨兵交 RTL 按 owner(userData) 居中；
+            // 无 owner 时回落 CenterScreen（frmSplash 在 frmMain.Form_Load 里 Show，
+            // owner=vb6_Forms_GetActive() 仍是隐藏的 frmMain，与 VB6 参考位置一致）。
+            c_.emitLine("-2, -2,  /* StartUpPosition=1: CenterOwner (RTL uses userData owner) */");
         } else if (startupPos == 3) {
             c_.emitLine("CW_USEDEFAULT, CW_USEDEFAULT,");
         } else {
@@ -88,7 +93,8 @@
         }
         c_.emitLine(std::to_string(clientWidth) + ", " + std::to_string(clientHeight) + ",");
         c_.emitLine("hInst, " + ownerExpr + ", " + std::to_string(formBorderStyle)
-            + (formShowInTaskbar ? ");" : ", 0);"));
+            + (formShowInTaskbar ? "" : ", 0")
+            + ", " + std::to_string(formControlBox) + ");");
         c_.dedent();
     }
     // Fix <vbeclipse> rev29: 把本窗体的 Form_Resize 入口注册到 HWND 上, 让 RTL

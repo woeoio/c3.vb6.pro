@@ -415,13 +415,13 @@ int vb6_Forms_QueryClassFore(const char* className) {
 
 void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle, int showInTaskbar);
+    int borderStyle, int showInTaskbar, int controlBox);
 
 void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle) {
+    int borderStyle, int controlBox) {
     return vb6_CreateFormWindowEx(className, formName, x, y, width, height,
-                                  hInstance, userData, borderStyle, 1);
+                                  hInstance, userData, borderStyle, 1, controlBox);
 }
 
 // §56.73: VB6 编译产物的隐藏 ThunderMain 窗 (class "ThunderRT6Main", 标题 = App.Title,
@@ -473,12 +473,12 @@ void* vb6_Forms_GetOwnerOverride(void* hwndV) {
 void* vb6_CreateFormWindow(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData) {
     return vb6_CreateFormWindowB(className, formName, x, y, width, height,
-                                 hInstance, userData, 2 /* Sizable */);
+                                 hInstance, userData, 2 /* Sizable */, 1 /* ControlBox */);
 }
 
 void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle, int showInTaskbar) {
+    int borderStyle, int showInTaskbar, int controlBox) {
     // VB6坐标是缇, 转为像素
     int pw = vb6_TwipToX(width);
     int ph = vb6_TwipToY(height);
@@ -492,13 +492,26 @@ void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     // 而离屏 dump 一切正常)。
     DWORD style;
     DWORD exStyle = 0;
+    BOOL stripDlgFrame = FALSE;
     switch (borderStyle) {
         case 0:  /* None */
             style = WS_POPUP | WS_CLIPCHILDREN;
             exStyle = WS_EX_APPWINDOW;   /* 仍在任务栏显示 */
             break;
-        case 1: case 3:  /* Fixed Single / Fixed Dialog */
+        case 1:  /* Fixed Single */
             style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            break;
+        case 3:  /* Fixed Dialog */
+            if (!controlBox) {
+                /* VB6 BorderStyle=3 + ControlBox=False：无标题栏的固定对话框。
+                   参考 frmSplash style=0x16800080（WS_BORDER，无 WS_CAPTION），
+                   ex=0x101（WS_EX_WINDOWEDGE），外框 = 客户区 + 6px。 */
+                style = WS_BORDER | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+                exStyle = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE;
+                stripDlgFrame = TRUE;
+            } else {
+                style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            }
             break;
         case 4: case 5:  /* ToolWindow */
             style = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
@@ -525,10 +538,25 @@ void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     int winH = rc.bottom - rc.top;
 
     int px, py;
-    if (x == -1 && y == -1) {
-        // M22-Issue2: CenterScreen -- 用窗口实际尺寸计算居中位置
-        px = (GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
-        py = (GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+    if ((x == -1 && y == -1) || (x == -2 && y == -2)) {
+        // M22-Issue2: CenterScreen (-1,-1) / StartUpPosition=1 CenterOwner (-2,-2).
+        // Owner = userData (生成码传 vb6_Forms_GetActive())；owner 不可用时回落
+        // CenterScreen。frmSplash 在隐藏的 frmMain.Form_Load 里创建，此时看不到
+        // owner 但它的窗口矩形已是最终位置，VB6 参考 splash 正是按它居中。
+        BOOL centered = FALSE;
+        if (x == -2 && y == -2 && userData && IsWindow((HWND)userData)) {
+            RECT ownerRc;
+            if (GetWindowRect((HWND)userData, &ownerRc) &&
+                ownerRc.right > ownerRc.left && ownerRc.bottom > ownerRc.top) {
+                px = ownerRc.left + (ownerRc.right - ownerRc.left - winW) / 2;
+                py = ownerRc.top + (ownerRc.bottom - ownerRc.top - winH) / 2;
+                centered = TRUE;
+            }
+        }
+        if (!centered) {
+            px = (GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
+            py = (GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+        }
     } else {
         px = (x == CW_USEDEFAULT) ? CW_USEDEFAULT : vb6_TwipToX(x);
         py = (y == CW_USEDEFAULT) ? CW_USEDEFAULT : vb6_TwipToY(y);
@@ -551,6 +579,17 @@ void* vb6_CreateFormWindowEx(const char* className, const char* formName,
         (HINSTANCE)hInstance,
         userData  // 传递给WM_CREATE
     );
+
+    if (hwnd && stripDlgFrame) {
+        /* CreateWindowEx 会把裸 WS_BORDER 自动补成 WS_CAPTION（加 WS_DLGFRAME），
+           VB6 的无标题 Fixed Dialog 是事后去掉 WS_DLGFRAME —— 照做，边框尺寸由
+           WS_EX_DLGMODALFRAME|WS_EX_WINDOWEDGE 的 3px 提供，外框=客户区+6。 */
+        LONG_PTR st = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, st & ~WS_DLGFRAME);
+        SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE |
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 
     if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0) {
         wchar_t pb[64] = {0};

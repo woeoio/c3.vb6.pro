@@ -116,7 +116,9 @@
     }
 
     // --- 提取窗体属性 ---
-    std::string caption = formName;  // 默认标题=窗体名
+    // .frm 不写 Caption 时 VB6 窗体标题是空串（不是窗体名；frmSplash 无 Caption，
+    // 参考产物标题为空，C3 以前默认 formName 会在 splash 上冒出 "frmSplash"）。
+    std::string caption = "";
     int clientHeight = 3000;  // 默认客户区高度 (缇)
     int clientWidth = 4680;  // 默认客户区宽度 (缇)
     int startupPos = 3;  // 默认: Windows Default
@@ -150,6 +152,12 @@
     int formBorderStyle = 2;
     it = frmDesc.formControl.properties.find("BorderStyle");
     if (it != frmDesc.formControl.properties.end()) formBorderStyle = (int)it->second.intValue;
+    // VB6 BorderStyle=3 (Fixed Dialog) + ControlBox=False 的窗体没有标题栏，只有
+    // 3px 固定边框（参考 API_Bible frmSplash: style=WS_BORDER|…, 无 WS_CAPTION,
+    // 外框 450x301 = 客户区 444x295 + 6）。缺省 ControlBox=True。
+    int formControlBox = 1;
+    it = frmDesc.formControl.properties.find("ControlBox");
+    if (it != frmDesc.formControl.properties.end()) formControlBox = (it->second.intValue != 0) ? 1 : 0;
     // b863: Form.ShowInTaskbar (缺省 True；.frm 写 0 'False 时创建阶段就去掉任务栏按钮)。
     // KafraDesk frmMain/frmPopup/frmBlurb 三个 BorderStyle=0 窗都显式 False，但 RTL
     // 以前对所有 None 窗体硬挂 WS_EX_APPWINDOW，Win11 任务栏便给每个可见顶层窗各画

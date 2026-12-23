@@ -9798,11 +9798,11 @@ Test-Vbp 'b862_xmod_udtfixedstr_x86' "$Tests\b862_xmod_udtfixedstr\B862.vbp" $b8
 #   (不设真 owner, 保住 .NET Process.MainWindowHandle 对主窗的识别)。
 Test-EmitcShape 'b863_showintaskbar_shape' @("$Tests\b863_showintaskbar\B863.vbp") @(
     'vb6_hwnd_FrmHidden = vb6_CreateFormWindowEx('
-    'hInst, NULL, 0, 0);'
+    'hInst, NULL, 0, 0, 1);'
     'vb6_hwnd_FrmDefault = vb6_CreateFormWindowB('
-    'hInst, vb6_Forms_GetActive(), 0);'
+    'hInst, vb6_Forms_GetActive(), 0, 1);'
     'vb6_hwnd_FrmDialog = vb6_CreateFormWindowEx('
-    'hInst, vb6_Forms_GetActive(), 3, 0);'
+    'hInst, vb6_Forms_GetActive(), 3, 0, 1);'
 )
 Test-EmitcAbsent 'b863_showintaskbar_default_no_ex' @("$Tests\b863_showintaskbar\B863.vbp") @(
     'vb6_hwnd_FrmDefault = vb6_CreateFormWindowEx('
