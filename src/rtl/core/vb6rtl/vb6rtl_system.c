@@ -573,7 +573,7 @@ void vb6_App_LogEvent(BSTR buffer, int32_t eventType) {
     _snwprintf(head, 1199, L"%-12lsApplication %ls: Thread ID: %lu ,Logged: ",
                label, target, (unsigned long)GetCurrentThreadId());
     head[1199] = L'\0';
-    size_t total = wcslen(head) + wcslen(msg) + 2;
+    size_t total = wcslen(head) + wcslen(msg) + 2 + 1;   /* +2 换行 +1 结尾 NUL */
     wchar_t* line = (wchar_t*)malloc(total * sizeof(wchar_t));
     if (!line) return;
     wcscpy(line, head);
