@@ -587,15 +587,15 @@ void CCodeGen::visit(FunctionDecl& node) {
         c_.emitLine("jmp_buf vb6_local_err_jmp;");
         errFrameReady_ = true;   // 第一百九十三刀: 本入口把帧/局部量/尾部 switch 三样发齐了
         if (hasResume_ || hasResumeNext_) {
-            c_.emitLine("int32_t vb6_err_resume_point = 0;");
-            c_.emitLine("int32_t vb6_err_resume_next_point = 0;");
+            c_.emitLine("volatile int32_t vb6_err_resume_point = 0;");
+            c_.emitLine("volatile int32_t vb6_err_resume_next_point = 0;");
         }
         c_.emitLine("vb6_SaveErrState();");
         if (hoistOwnActive_) {
-            c_.emitLine("void** _vb6_own[" + std::to_string(hoistOwnN_) +
-                        "] = {0};  /* 账 #305 §11.119: 活载体名册 */");
+            c_.emitLine("void** volatile _vb6_own[" + std::to_string(hoistOwnN_) +
+                        "] = {0};  /* 账 #305 §11.119: 活载体名册 (setjmp/longjmp 跨跳必须 volatile) */");
             // 第一百四十二刀: 每槽的放手函数 (工程类那一档用, 见 cgen_with 登记站)。
-            c_.emitLine("unsigned long (*_vb6_ownRel[" + std::to_string(hoistOwnN_) +
+            c_.emitLine("unsigned long (* volatile _vb6_ownRel[" + std::to_string(hoistOwnN_) +
                         "])(void*) = {0};  /* 账 #305 §11.119 四.4: 每槽的放手函数 */");
         }
     }

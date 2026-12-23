@@ -469,17 +469,19 @@ void CCodeGen::visit(SubDecl& node) {
         c_.emitLine("jmp_buf vb6_local_err_jmp;");
         errFrameReady_ = true;   // 第一百九十三刀: 同 cgen_decl_func
         if (hasResume_ || hasResumeNext_) {
-            c_.emitLine("int32_t vb6_err_resume_point = 0;");
-            c_.emitLine("int32_t vb6_err_resume_next_point = 0;");
+            c_.emitLine("volatile int32_t vb6_err_resume_point = 0;");
+            c_.emitLine("volatile int32_t vb6_err_resume_next_point = 0;");
         }
         c_.emitLine("vb6_SaveErrState();");
         if (hoistOwnActive_) {
             // 名册放在过程顶层 (setjmp 之前): 落点读到的每个槽都必须是确定的 —— 未登记的是 0。
-            c_.emitLine("void** _vb6_own[" + std::to_string(hoistOwnN_) +
+            // volatile 必需: 槽在 setjmp 之后写、longjmp 回来读；/O2 否则按标准把非 volatile
+            // 局部量的值视为 indeterminate，会把落点放手整段优化掉（b138/b141 实测）。
+            c_.emitLine("void** volatile _vb6_own[" + std::to_string(hoistOwnN_) +
                         "] = {0};  /* 账 #305 §11.119: 活载体名册 */");
             // 第一百四十二刀: 工程类那一档的槽存的是 `vb6_cls_X` 实例, 落点分不出类名 ——
             // 登记时把类自己的 Release 地址也存进来, 这个数组就是那一列。
-            c_.emitLine("unsigned long (*_vb6_ownRel[" + std::to_string(hoistOwnN_) +
+            c_.emitLine("unsigned long (* volatile _vb6_ownRel[" + std::to_string(hoistOwnN_) +
                         "])(void*) = {0};  /* 账 #305 §11.119 四.4: 每槽的放手函数 */");
         }
     }
