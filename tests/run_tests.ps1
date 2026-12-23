@@ -10057,6 +10057,11 @@ Test-Vbp 'b880_nd_array_elem_byref_any_x86' "$Tests\b880_nd_array_elem_byref_any
 $b881Needles = @("B881-UB=0", "B881-VAL=42", "B881-UB=1", "B881-MIXED=42", "B881-NOTHING=0", "B881-GROWUB=1", "B881-GROWVAL=55", "B881-DONE")
 Test-Vbp 'b881_latebound_object_array_byref' "$Tests\b881_latebound_object_array_byref\B881.vbp" $b881Needles
 Test-Vbp 'b881_latebound_object_array_byref_x86' "$Tests\b881_latebound_object_array_byref\B881.vbp" $b881Needles -Arch "x86"
+# b882: DoEvents 空队列自适应让片（CompositionNodes 逐行渲染一次渲染全部约 3000 次 DoEvents，旧实现每次等 10ms=15.6ms → 47s）：
+# 前 16384 次空转只 SwitchToThread，超阈值后的真正忙等循环才 MsgWait 10ms；夹具量 1000 次空 DoEvents < 0.5s。
+$b882Needles = @("B882-FAST=1", "B882-DONE")
+Test-Vbp 'b882_doevents_adaptive_wait' "$Tests\b882_doevents_adaptive_wait\B882.vbp" $b882Needles
+Test-Vbp 'b882_doevents_adaptive_wait_x86' "$Tests\b882_doevents_adaptive_wait\B882.vbp" $b882Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

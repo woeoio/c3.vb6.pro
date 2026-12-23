@@ -1398,6 +1398,12 @@ static int vb6_RePostQuitIfTaken(const MSG* m) {
 int vb6_DoEvents(void) {
     MSG msg;
     int count = 0;
+    /* b882: 连续短突发 DoEvents（逐行渲染、逐像素进度泵等）不能每次空队列都固定睡 10ms：
+     * Windows 定时器粒度下实测一次 ~15.6ms，CompositionNodes 渲染全部约 3000 次 DoEvents 因此耗 47s。
+     * 前 16384 次空转只 SwitchToThread 让片；只有真正长时间忙等（WaitKeyMenu 那类无限循环）
+     * 跨过阈值后才每次 10ms 等待，保持降 CPU 的效果。 */
+    static int idleStreak = 0;
+    const int idleThreshold = 16384;
     while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
         // 259: 抽到 quit 就投回去并停泵 —— 这条 quit 是给最外层主循环的退出信号。
         if (msg.message == WM_QUIT) {
@@ -1418,12 +1424,16 @@ int vb6_DoEvents(void) {
         // 安全限制: 防止无限循环 (VB6 DoEvents行为: 处理完就返回)
         if (count > 1000) break;
     }
-    // Fix <c3-menu3d> 2026-10-07: 队列空时让出时间片。WaitKeyMenu 那类
-    // `Do While ... DoEvents ... Loop` 忙等 (3DMenu 常驻状态) 会把一个核打满,
-    // 整机发卡。VB6 的 DoEvents 本质是让 CPU 给系统; 这里队列空就最多等 10ms,
-    // 有消息 (按键/Timer 到点) 立即醒来, 不影响响应性。
-    if (count == 0) {
-        MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
+    if (count > 0) {
+        idleStreak = 0;
+    } else {
+        idleStreak++;
+        if (idleStreak > idleThreshold) {
+            // 真正空转忙等：10ms 节流（队列有消息立即醒），避免 WaitKeyMenu 等循环把核打满。
+            MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
+        } else {
+            SwitchToThread();
+        }
     }
     return count;
 }
