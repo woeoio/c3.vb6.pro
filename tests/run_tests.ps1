@@ -12610,7 +12610,7 @@ Test-Vbp "b842_form_ctrl_picture_fold_x86" "$Tests\b842_form_ctrl_picture_fold\B
 $b843Expected = @("B843-VIS=True", "B843-EN=True")
 Test-Vbp "b843_qualified_uc_prop_write" "$Tests\b843_qualified_uc_prop_write\B843.vbp" $b843Expected
 Test-Vbp "b843_qualified_uc_prop_write_x86" "$Tests\b843_qualified_uc_prop_write\B843.vbp" $b843Expected -Arch "x86"
-
+
 # b844: 窗体 Public 晚绑定分派补齐 Optional `_has_*` 尾标志/缺省实参；限定 `Me.Uc1.Method` 形参表按真实 UC 解析。
 $b844Expected = @("B844-OPT=True:7", "B844-OPT=False:3", "B844-FN=10:8", "B844-UC=True:5", "B844-UC=False:9")
 Test-Vbp "b844_formpub_optional_qualified_uc" "$Tests\b844_formpub_optional_qualified_uc\B844.vbp" $b844Expected
@@ -21229,7 +21229,6 @@ if ($Category -in @("all", "syntax")) {
         "vb6_Put(f, 0, (&(int32_t){(5)}), sizeof(int32_t));") @(
         "&1701080942",
         "&5,")
-    # 菜单命令 ID 改用逻辑命名空间 0x40000000 + ordinal*256 (b873/b874 起)，动态菜单不再撞 1000+i
     Test-CodegenNote "b869_menuarr_caption_shape" @("$Tests\b869_menuarr_caption\B869.vbp") @(
         "vb6_GetMenuCaption((void*)GetMenu((HWND)vb6_hwnd_Form1), 1073741824 + (i))",
         "vb6_GetMenuCaption((void*)GetMenu((HWND)vb6_hwnd_Form1), 1073741824 + (0))",
