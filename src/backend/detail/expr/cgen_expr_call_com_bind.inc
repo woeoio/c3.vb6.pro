@@ -1319,13 +1319,34 @@
                             propSym86 = symTab_.lookupModuleByKind(propName,
                                                                    SymbolKind::PropertyGet);
                         }
-                        if (propSym86 && propSym86->P().params.empty()) {
+                        // 隐式默认成员（如 `LangInfo("LangList")` → cJson.Root）的成员名
+                        // 没在源码里出现，driver_crossmod 的引用过滤不会把该 PropertyGet
+                        // 符号注入本模块作用域 ⇒ 上面的符号表扫描找不到 propSym86。
+                        // 回退问 Class 符号自带的 memberParams/memberReturnTypes 表：
+                        // 这是同一份权威数据，且不受引用过滤影响。否则会把
+                        // `prop_get_Root(obj, "LangList")` 直接回退成合并实参（旧本机
+                        // cl 只报 C4020，新 cl 报 C2197）并静默丢掉内层实参。
+                        bool propNoParams86 = false;
+                        std::string propRetName86;
+                        if (propSym86) {
+                            propNoParams86 = propSym86->P().params.empty();
+                            propRetName86 = propSym86->variableTypeName;
+                        } else if (!clsPrefix86.empty()) {
+                            std::vector<ParameterInfo> ppFallback86;
+                            bool ibFallback86 = false;
+                            if (findClassMemberCallParams(clsPrefix86, propName,
+                                                          ppFallback86, ibFallback86)) {
+                                propNoParams86 = ppFallback86.empty();
+                                propRetName86 = getClassMethodReturnType(clsPrefix86, propName);
+                            }
+                        }
+                        if (propNoParams86) {
                             innerIsChainedObj = true;
                             // Fix 242b: 该无参属性返回**项目类集合**时记下项目类 Item 发射
                             // 函数 (下方走项目类路径)。判据用 getClassMethodReturnType(返回名,
                             // "Item") 非空 = 返回名前确实是一个项目 Class 且它有 Item 成员。
-                            if (!propSym86->variableTypeName.empty()) {
-                                const std::string retName242b = propSym86->variableTypeName;
+                            if (!propRetName86.empty()) {
+                                const std::string retName242b = propRetName86;
                                 if (!getClassMethodReturnType(retName242b, "Item").empty()) {
                                     const std::string itemFn242b =
                                         resolveClassMemberCall(retName242b, "Item");

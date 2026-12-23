@@ -8577,6 +8577,22 @@ if ($Category -in @("all", "run", "vbp")) {
         'w = vb6_VariantLong(h.Items);'
     )
     )
+    # VBMAN 回归: 项目类无参默认成员属性 (cJson.Root, VB_UserMemId=0) 的隐式索引链
+    # `LangInfo("LangList")(i)`。内层 Root 是 0 参 PropertyGet，外层/内层括号都应落到
+    # 返回的 Object 上做 DISPID 0/Item 晚绑定调用；旧发码把实参并进 Root 的形参表
+    # 并丢掉内层实参（本机旧 cl 只报 C4020 警告、GA 新 cl 报 C2197 直接失败）。
+    $classDefaultChainNeedles = @("cdc-begin", "cdc-one-item=[beta]",
+                                  "cdc-chain-with=[beta]", "cdc-DONE")
+    Test-Vbp 'class_default_chain' "$Tests\class_default_chain\ClassDefaultChain.vbp" $classDefaultChainNeedles
+    Test-Vbp 'class_default_chain_x86' "$Tests\class_default_chain\ClassDefaultChain.vbp" $classDefaultChainNeedles -Arch "x86"
+    Test-EmitcShape 'class_default_chain_shapes' @("$Tests\class_default_chain\ClassDefaultChain.vbp") @(
+        'vb6_cJson_prop_get_Root(LangInfo), L"Item", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"LangList"))}, 1',
+        'vb6_VariantToObjectVal(vb6_VariantFromComResult(vb6_ComCall(vb6_cJson_prop_get_Root(LangInfo), L"Item", (void*[]){vb6_ComPackBSTR(vb6_BSTR_FromStr(L"LangList"))}, 1))), L"Item", (void*[]){vb6_ComPackInt(1)}, 1'
+    )
+    Test-EmitcAbsent 'class_default_chain_no_merged_args' @("$Tests\class_default_chain\ClassDefaultChain.vbp") @(
+        'vb6_cJson_prop_get_Root(LangInfo, 1)',
+        'vb6_cJson_prop_get_Root(LangInfo, '
+    )
     Test-EmitcShape 'b612_redim_clsmem_lvalue' @("$Tests\b612_redim_clsmem\B612.vbp") @(
         'o->Digits  /* class var .Digits field */ = vb6_SafeArrayReDim1D(vb6_sa_long, 1, 4);',
         'vb6_SafeArrayReDimPreserve1D_T(vb6_sa_long, o->Digits  /* class var .Digits field */, 1, 6);',
