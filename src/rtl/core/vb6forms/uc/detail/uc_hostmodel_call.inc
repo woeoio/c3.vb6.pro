@@ -245,7 +245,58 @@
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return 1;
     }
-    if (_wcsicmp(name, L"Print") == 0 || _wcsicmp(name, L"Line") == 0) {
+    /* 账 #305 第六十七刀 (CompositionNodes 画布): 晚绑定/ByRef PictureBox 形参上的
+       Line / Circle / Print / Point / TextWidth / TextHeight 以前在这里是 no-op（Circle
+       甚至落到末尾 438）⇒ moduleLayout.layout_draw 画在 imageDisplay 上的整幅网格、
+       节点框、连接线全都不落笔。它们与窗体/控件绘图同源，转发到既有 vb6forms_draw.c
+       (vb6_Form_*) 与 vb6forms_ctrl.c (vb6_ControlPrint/Text*) 的唯一实现。 */
+    if (_wcsicmp(name, L"Line") == 0 && IsWindow((HWND)obj) && argc >= 4) {
+        double x1 = argv[0] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[0]) : 0.0;
+        double y1 = argv[1] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[1]) : 0.0;
+        double x2 = argv[2] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[2]) : 0.0;
+        double y2 = argv[3] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[3]) : 0.0;
+        int32_t hasColor = (argc >= 5 && argv[4]) ? 1 : 0;
+        int32_t color = hasColor ? vb6_ho_variantToLong((vb6_VARIANT*)argv[4]) : 0;
+        int32_t style = (argc >= 6 && argv[5]) ? vb6_ho_variantToLong((vb6_VARIANT*)argv[5]) : 0;
+        vb6_Form_Line(obj, 0, 1, x1, y1, 0, 1, x2, y2, hasColor, color, style);
+        return 1;
+    }
+    if (_wcsicmp(name, L"Circle") == 0 && IsWindow((HWND)obj) && argc >= 3) {
+        double x = argv[0] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[0]) : 0.0;
+        double y = argv[1] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[1]) : 0.0;
+        double radius = argv[2] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[2]) : 0.0;
+        int32_t hasColor = (argc >= 4 && argv[3]) ? 1 : 0;
+        int32_t color = hasColor ? vb6_ho_variantToLong((vb6_VARIANT*)argv[3]) : 0;
+        int32_t hasStart = (argc >= 5 && argv[4]) ? 1 : 0;
+        double startAngle = hasStart ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[4]) : 0.0;
+        int32_t hasEnd = (argc >= 6 && argv[5]) ? 1 : 0;
+        double endAngle = hasEnd ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[5]) : 0.0;
+        int32_t hasAspect = (argc >= 7 && argv[6]) ? 1 : 0;
+        double aspect = hasAspect ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[6]) : 1.0;
+        vb6_Form_Circle(obj, 0, 1, x, y, radius,
+                        hasColor, color, hasStart, startAngle,
+                        hasEnd, endAngle, hasAspect, aspect);
+        return 1;
+    }
+    if (_wcsicmp(name, L"Print") == 0 && IsWindow((HWND)obj)) {
+        BSTR s = (argc >= 1 && argv[0]) ? vb6_ho_variantToBstr((vb6_VARIANT*)argv[0]) : NULL;
+        vb6_Form_Print(obj, (void*)s);
+        return 1;
+    }
+    if (_wcsicmp(name, L"Point") == 0 && IsWindow((HWND)obj) && argc >= 2) {
+        double x = argv[0] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[0]) : 0.0;
+        double y = argv[1] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[1]) : 0.0;
+        vb6_ho_setVariantLong(out, vb6_Form_Point(obj, x, y));
+        return 1;
+    }
+    if (_wcsicmp(name, L"TextWidth") == 0 && IsWindow((HWND)obj)) {
+        BSTR s = (argc >= 1 && argv[0]) ? vb6_ho_variantToBstr((vb6_VARIANT*)argv[0]) : NULL;
+        vb6_ho_setVariantSingle(out, vb6_ControlTextWidth(obj, (void*)s));
+        return 1;
+    }
+    if (_wcsicmp(name, L"TextHeight") == 0 && IsWindow((HWND)obj)) {
+        BSTR s = (argc >= 1 && argv[0]) ? vb6_ho_variantToBstr((vb6_VARIANT*)argv[0]) : NULL;
+        vb6_ho_setVariantSingle(out, vb6_ControlTextHeight(obj, (void*)s));
         return 1;
     }
     /* 账 (b727): 窗体标准属性 **WindowState** —— 晚绑定**读**这一门。

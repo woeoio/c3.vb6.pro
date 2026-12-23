@@ -10006,6 +10006,11 @@ Test-Vbp 'b870_bare_form_objprop_x86' "$Tests\b870_bare_form_objprop\B870.vbp" $
 $b871Needles = @("B871-PRE", "B871-POST")
 Test-Vbp 'b871_bare_form_method' "$Tests\b871_bare_form_method\B871.vbp" $b871Needles
 Test-Vbp 'b871_bare_form_method_x86' "$Tests\b871_bare_form_method\B871.vbp" $b871Needles -Arch "x86"
+# b872: ByRef PictureBox 形参上的画布方法 Line / Circle / Print / Point / TextWidth / TextHeight（CompositionNodes moduleLayout.layout_draw）——
+# 旧宿主模型对 Line/Print no-op、Circle 落 438，网格/节点框/标签全不落笔；转发到既有 vb6forms_draw/vb6forms_ctrl 实现。
+$b872Needles = @("B872-BG=True", "B872-RED=True", "B872-BLUE=True", "B872-FG=True", "B872-CIRCLE=True", "B872-TW=True", "B872-PRINTY=True", "B872-DONE")
+Test-Vbp 'b872_pic_host_draw' "$Tests\b872_pic_host_draw\B872.vbp" $b872Needles
+Test-Vbp 'b872_pic_host_draw_x86' "$Tests\b872_pic_host_draw\B872.vbp" $b872Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
