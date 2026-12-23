@@ -616,6 +616,13 @@ vb6_ComObject* vb6_ComObject_Create(const vb6_CoClassDesc* desc, HRESULT* pFailH
 // 前置条件: 实例所在类的结构体首字段必须是 __comObj —— 自 ExeComBridge 01 起**所有**类模块
 // 的结构体都有这一格 (工厂里那句 me->__comObj = NULL 是无条件发的), 所以本函数不只服务 DLL
 // 侧的字段 getter; 但 EXE 里今天既不装箱也没人查登记表 (§B187), 真走到它的仍只有 ActiveX 那一路。
+int vb6_ComIsProjectObject(void* disp) {
+    if (!disp) return 0;
+    extern int32_t vb6_Host_IsHostObject(void* obj);
+    if (vb6_Host_IsHostObject(disp)) return 0;
+    return ((vb6_ComObject*)disp)->vtable == &g_ComObjectVtable;
+}
+
 vb6_ComObject* vb6_ComObject_FromInstance(const vb6_CoClassDesc* desc, void* instance) {
     void** ppComObj;
     vb6_ComObject* existing;

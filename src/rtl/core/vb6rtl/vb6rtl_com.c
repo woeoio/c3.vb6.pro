@@ -1154,13 +1154,17 @@ typedef struct {
     VARIANT v;                      /* 必须位于首字段，vb6_ComCall 按 VARIANT* 持有并 free */
     SAFEARRAY* temp;                /* v.pparray = &temp */
     vb6_SafeArray1D** origSlot;     /* 调用方 vb6_SafeArray1D 或 ND 字段/变量地址 */
+    int valuePassed;                /* 对外部 COM 按值传递 (不写回) */
 } vb6_ComArrayRefBox;
+
+#define VB6_COMARRAYREF_MAGIC 0xB879
 
 void* vb6_ComPackArrayRef(void* pArrSlot) {
     vb6_ComArrayRefBox* box =
         (vb6_ComArrayRefBox*)calloc(1, sizeof(vb6_ComArrayRefBox));
     if (!box) return NULL;
     VariantInit(&box->v);
+    box->v.wReserved1 = VB6_COMARRAYREF_MAGIC;
     box->origSlot = (vb6_SafeArray1D**)pArrSlot;
     VARIANT tmp;
     VariantInit(&tmp);
@@ -1175,11 +1179,46 @@ void* vb6_ComPackArrayRef(void* pArrSlot) {
     return (void*)&box->v;
 }
 
+/* b879: 调用前按接收者性质决定语义：
+ *  - 工程内 C3 COM 类 (passByRef=1): 保持 VT_BYREF|VT_ARRAY，服务端按引用收/回写；
+ *  - 外部 COM (Scripting.Dictionary 等, passByRef=0): 退回旧按值语义 VT_ARRAY，
+ *    不写回调用方数组（否则外部 Variant 参数收到 BYREF 数组触发类型不匹配/错误 9）。 */
+int vb6_ComArrayRefPrepare(void* packedVariant, int passByRef) {
+    VARIANT* pv = (VARIANT*)packedVariant;
+    if (!pv || pv->wReserved1 != (WORD)VB6_COMARRAYREF_MAGIC) return 0;
+    if ((pv->vt & (VT_BYREF | VT_ARRAY)) != (VT_BYREF | VT_ARRAY)) return 0;
+    vb6_ComArrayRefBox* box = (vb6_ComArrayRefBox*)pv;
+    if (!passByRef) {
+        box->valuePassed = 1;
+        /* 未 ReDim 的动态数组在外部 COM 的 Variant 参数上仍应是 Empty（旧语义），
+         * 不能变成「parray=NULL 的 VT_ARRAY」——Dictionary 存进去再读回会成空 Long()。 */
+        if (!box->temp) {
+            pv->vt = VT_EMPTY;
+            pv->parray = NULL;
+            return 1;
+        }
+        VARTYPE baseVt = (VARTYPE)(pv->vt & VT_TYPEMASK);
+        if (!baseVt) baseVt = VT_I4;
+        pv->vt = (VARTYPE)(VT_ARRAY | baseVt);
+        pv->parray = box->temp;
+    }
+    return 1;
+}
+
 void vb6_ComArrayRefFinish(void* packedVariant) {
     VARIANT* pv = (VARIANT*)packedVariant;
     if (!pv) return;
-    if ((pv->vt & (VT_BYREF | VT_ARRAY)) != (VT_BYREF | VT_ARRAY)) return;
+    if (pv->wReserved1 != (WORD)VB6_COMARRAYREF_MAGIC) return;
     vb6_ComArrayRefBox* box = (vb6_ComArrayRefBox*)pv;
+    if (box->valuePassed) {
+        /* dp.rgvarg 的非 BYREF VariantClear 已经销毁 box->temp。 */
+        box->temp = NULL;
+        box->origSlot = NULL;
+        pv->vt = VT_EMPTY;
+        pv->wReserved1 = 0;
+        return;
+    }
+    if ((pv->vt & (VT_BYREF | VT_ARRAY)) != (VT_BYREF | VT_ARRAY)) return;
     if (!box->origSlot) return;
     SAFEARRAY* psa = box->temp;
     vb6_SafeArray1D* newDesc = NULL;
@@ -1214,6 +1253,7 @@ void vb6_ComArrayRefFinish(void* packedVariant) {
     box->temp = NULL;
     box->origSlot = NULL;
     pv->vt = VT_EMPTY;
+    pv->wReserved1 = 0;
 }
 
 /* 账 #305 §B222 (第二百三十刀): 数组形参的**出站回写**。

@@ -362,6 +362,8 @@ void CCodeGen::visit(PutStmt& node) {
             ctype = "double"; sizeExpr = "sizeof(double)";
         } else if (inferExprType(*node.varName) == Vb6Type::Single) {
             ctype = "float"; sizeExpr = "sizeof(float)";
+        } else {
+            sizeExpr = "sizeof(int32_t)";
         }
         addrExpr = "(&(" + ctype + "){(" + varExpr + ")})";
     }

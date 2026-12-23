@@ -646,6 +646,8 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
 }
 
 extern void vb6_ComArrayRefFinish(void* packedVariant);   /* b879: 晚绑定 ByRef 数组实参回写 */
+extern int vb6_ComArrayRefPrepare(void* packedVariant, int passByRef);
+extern int vb6_ComIsProjectObject(void* disp);
 
 static DISPID vb6_ComDefaultDispid(void* disp);
 
@@ -782,6 +784,15 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         return (void*)ures191;
     }
     IDispatch* pDisp = (IDispatch*)disp;
+
+    /* b879: 数组实参打包盒按接收者分流 —— 本工程 C3 COM 类按引用(可回写),
+     * 外部 COM (Scripting.Dictionary 等) 维持旧按值语义。 */
+    {
+        int passArrayByRef = vb6_ComIsProjectObject(disp);
+        for (int32_t ai = 0; ai < argc; ai++) {
+            if (args && args[ai]) vb6_ComArrayRefPrepare(args[ai], passArrayByRef);
+        }
+    }
 
     if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
         fprintf(stderr, "[C3_COM] ComCall fallback to IDispatch: disp=%p isFont=%d method=%ls\n",

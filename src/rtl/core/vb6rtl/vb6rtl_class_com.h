@@ -151,6 +151,7 @@ void* vb6_ComPackObject(void* obj);
 void* vb6_ComPackMissing(void);
 // b879: 晚绑定 COM 实参「整体动态数组」按引用打包/回写 (定义在 vb6rtl_com.c)。
 void* vb6_ComPackArrayRef(void* pArrSlot);
+int vb6_ComArrayRefPrepare(void* packedVariant, int passByRef);
 void vb6_ComArrayRefFinish(void* packedVariant);
 wchar_t* vb6_ComUnpackBSTR(void* variant);
 int32_t vb6_ComUnpackInt(void* variant);
