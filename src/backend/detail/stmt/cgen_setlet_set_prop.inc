@@ -534,6 +534,28 @@
                    static_cast<IdentifierExpr&>(*_ma.object).name))) {
             _psSym = nullptr;
         }
+        // 窗体默认实例 (frmX) / 窗体类型别名变量的成员若不属于该窗体自身, 不能按
+        // 成员名全局命中别的类的 Property Set/Let。实测 `Set frmColorPicker.Icon =
+        // mbnColorPicker.Icon` 命中 MyButton.prop_set_Icon, 把窗体 HWND 当
+        // vb6_cls_MyButton* 解引用并写 m_Icon → 随机 AV。窗体标准 Icon/MouseIcon
+        // 交给下方 COM SetRef (宿主模型 vb6_FormSetIconProp 已接)。
+        if (_psSym && _psSym->isExternal && _ma.object
+            && _ma.object->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string _oidForm = Symbol::toLower(
+                static_cast<IdentifierExpr&>(*_ma.object).name);
+            std::string _formNameForProp;
+            if (knownFormModuleNames_.count(_oidForm)) {
+                _formNameForProp = _oidForm;
+            } else {
+                auto _itFtvForm = knownFormTypeVars_.find(_oidForm);
+                if (_itFtvForm != knownFormTypeVars_.end())
+                    _formNameForProp = Symbol::toLower(_itFtvForm->second);
+            }
+            if (!_formNameForProp.empty()
+                && Symbol::toLower(_psSym->sourceModule) != _formNameForProp) {
+                _psSym = nullptr;
+            }
+        }
         if (_psSym && _ma.object && !inferUdtTypeOfExpr(*_ma.object).empty()) {
             _psSym = nullptr;
         }

@@ -327,6 +327,19 @@
                 lastExpr_ = extReadFn + "(" + extFormHwnd + ")  /* external form prop */";
                 return;
             }
+            // 窗体的对象型标准属性 Icon / MouseIcon: 读走 COM GetProp, 写走
+            // COM SetProp/SetRef → 宿主模型 (vb6_FormSetIconProp / MouseIcon)。
+            // 不能落回普通标识符/成员兜底 (否则 `Set frmX.Icon = ctl.Icon` 曾被
+            // 属性写分支按全局名字误配到别的类的 prop_set_Icon)。
+            if (memLower == "icon" || memLower == "mouseicon") {
+                comObjExpr_ = extFormHwnd;
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = extFormHwnd;
+                return;
+            }
             // 第三百五十八刀: `Form1.Font` —— 窗体外的窗体字体。VB6 里 Form 的 Font 是
             // StdFont 对象; 控件那一侧早已发 vb6_ComGetObjectProp(hwnd, L"Font") 拿到
             // 字体代理 (链上的 .Size/.Name 由 ComGetProp 的字体臂应答), 但窗体这张白名单

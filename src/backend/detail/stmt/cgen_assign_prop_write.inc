@@ -117,6 +117,23 @@
                         formCtrlNotOwned43 = false;  // 控件自有 UserControl 类属性
                     }
                 }
+                // 窗体默认实例 / 窗体类型别名变量: 成员属性只能属于该窗体自身。
+                // 否则按成员名全局命中他类同名 Property Let/Put 会把窗体 HWND
+                // 当类实例指针（同类 bug: Set frmX.Icon = mbnX.Icon）。
+                if (!formCtrlNotOwned43 && propLetSym->isExternal) {
+                    std::string formName43;
+                    if (knownFormModuleNames_.count(objLower)) {
+                        formName43 = objLower;
+                    } else {
+                        auto itFtv43 = knownFormTypeVars_.find(objLower);
+                        if (itFtv43 != knownFormTypeVars_.end())
+                            formName43 = Symbol::toLower(itFtv43->second);
+                    }
+                    if (!formName43.empty()
+                        && Symbol::toLower(propLetSym->sourceModule) != formName43) {
+                        formCtrlNotOwned43 = true;
+                    }
+                }
                 if (!formCtrlNotOwned43 && !objIsComVar092b && !knownUdtVars_.count(objLower) && objClassMatchesProp &&
                     (!objClass.empty() || propLetSym->isExternal)) {
                     // 生成Property Let调用: vb6_prop_let_Name(obj, value)

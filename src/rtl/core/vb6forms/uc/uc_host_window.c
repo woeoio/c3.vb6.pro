@@ -573,39 +573,12 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
     vb6_uc_activePaintDC = prevPaintDC;
 }
 
-static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+static LRESULT CALLBACK vb6_uc_wndproc_core(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     vb6_UCRec* r = (vb6_UCRec*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
         case WM_NCCREATE: {
             CREATESTRUCTW* cs = (CREATESTRUCTW*)lParam;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
-            break;
-        }
-        case WM_TIMER: {
-            /* 账 #305 第四百十刀: 被应用自己的机器码 WndProc 子类化之后, 定时器消息会
-             * 被那个子类过程吃掉, 回不到控件层 —— 而 VB6 的 cSubclasser 族控件
-             * (McListBox) 正好把"重画列表"写在 zSubclass_Proc 里。这里把 WM_TIMER
-             * 转回那条公有方法; 它带回写的 bHandled/lReturn, 所以 handled 时直接返回。
-             * A/B: C3_UC_MSGHOOK_OFF=1 关掉本条, 回到"定时器消息被 DefWindowProc 吃掉"。 */
-            static int msgHookOff = -1;
-            if (msgHookOff < 0) {
-                const char* e = getenv("C3_UC_MSGHOOK_OFF");
-                msgHookOff = (e && *e && *e != '0') ? 1 : 0;
-            }
-            if (msgHookOff) break;
-            if (!r || !r->ready || !r->desc || !r->desc->msgHook) break;
-            {
-                int32_t handled = 0, ret = 0;
-                vb6_UCSaved savedMh;
-                vb6_uc_push(r, &savedMh);
-                r->desc->msgHook(r->me, 0, &handled, &ret, (void*)hwnd, (uint32_t)msg,
-                                 (uintptr_t)wParam, (intptr_t)lParam);
-                vb6_uc_pop(&savedMh);
-                if (handled) {
-                    InvalidateRect(hwnd, NULL, FALSE);
-                    return (LRESULT)ret;
-                }
-            }
             break;
         }
         case WM_SIZE: {
@@ -953,6 +926,62 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             break;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/* 账 #305: myButton 等 VB6 cSubclasser 控件把鼠标状态 (bInCtrl) 和部分滚轮/定时器逻辑
+ * 写在公有 zSubclass_Proc 里。宿主窗口过程跑完原处理之后，把这些消息回送给控件层，
+ * 对应 VB6 的 MSG_AFTER。此前只在 WM_TIMER 上转发，MyButton 收不到 WM_MOUSEMOVE ⇒
+ * bInCtrl 永远 False ⇒ MouseUp 里的 RaiseEvent Click 永不触发。
+ * A/B: C3_UC_MSGHOOK_OFF=1 关闭整条回送。 */
+static int vb6_uc_msgHookEnabled(void) {
+    static int msgHookOff = -1;
+    if (msgHookOff < 0) {
+        const char* e = getenv("C3_UC_MSGHOOK_OFF");
+        msgHookOff = (e && *e && *e != '0') ? 1 : 0;
+    }
+    return !msgHookOff;
+}
+
+static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    LRESULT lr = vb6_uc_wndproc_core(hwnd, msg, wParam, lParam);
+    switch (msg) {
+        case WM_TIMER:
+        case WM_MOUSEMOVE:
+        case WM_MOUSELEAVE:
+        case WM_MOUSEHOVER:
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
+        case WM_MOUSEWHEEL:
+        case WM_VSCROLL:
+        case WM_HSCROLL:
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+        case WM_KILLFOCUS:
+        case WM_SETFOCUS:
+        case WM_WINDOWPOSCHANGING:
+        case WM_WINDOWPOSCHANGED:
+        case WM_GETMINMAXINFO:
+        case WM_SIZE:
+            break;
+        default:
+            return lr;
+    }
+    if (!vb6_uc_msgHookEnabled()) return lr;
+    vb6_UCRec* r = (vb6_UCRec*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!r || !r->ready || !r->desc || !r->desc->msgHook || !r->me) return lr;
+    int32_t handled = 0, ret = 0;
+    vb6_UCSaved savedMh;
+    vb6_uc_push(r, &savedMh);
+    r->desc->msgHook(r->me, 0, &handled, &ret, (void*)hwnd, (uint32_t)msg,
+                     (uintptr_t)wParam, (intptr_t)lParam);
+    vb6_uc_pop(&savedMh);
+    if (handled) {
+        InvalidateRect(hwnd, NULL, FALSE);
+        return (LRESULT)ret;
+    }
+    return lr;
 }
 
 // Fix 112b: GDI+ 进程级初始化. 图表控件的绘制走 GdipCreateFromHDC, 而

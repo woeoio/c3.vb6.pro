@@ -1409,3 +1409,4 @@
    emit-manifest 硬漂 0 (清缓存全量重算)。 */
 
 /* 账 #305 第49刀 (blade-449): di 三枚按名转发桩 (SHCreateMemStream/CreateEventW/CoWaitForMultipleHandles) 入 vb6_di_stubs.c; UserControl.Print no-op 入 vb6rtl_com.c + vb6rtl_userctl.h extern; 本行是那枚 touch, 让 rc.exe 重跑并把新 RTL 嵌进 C3.exe。re-embed 1797542471 */
+/* 账 #305: uc_host_window.c 把 zSubclass_Proc/msgHook 从仅 WM_TIMER 扩到鼠标/滚轮/滚动/主题/焦点/尺寸等 MSG_AFTER 消息, 修 MyButton 等自子类化 UC 收不到 WM_MOUSEMOVE 导致 bInCtrl 恒 False、点击不发 Click。re-embed uc-msghook-mouse */
