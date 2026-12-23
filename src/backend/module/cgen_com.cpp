@@ -326,8 +326,8 @@ void CCodeGen::emitClassFactory(Module& module) {
                 // 类名问 `mapTypeRef` = 发这枚字段那一行用的同一个答案, 不开第二问;
                 // 答出来不是 `vb6_cls_X*` 那一个形状 (As Object 是 void* / As Variant 是槽 /
                 // 外部接口是裸指针) 就维持今天的"不动"。
-                const std::string fieldStruct =
-                    projectClsStructOfCType(mapTypeRef(var.asType.get()));
+                const std::string fieldCT = mapTypeRef(var.asType.get());
+                const std::string fieldStruct = projectClsStructOfCType(fieldCT);
                 if (!fieldStruct.empty()) {
                     c_.emitLine("if (me->" + cIdent(var.name) + ") " + fieldStruct +
                                 "_Release(me->" + cIdent(var.name) +
@@ -358,7 +358,6 @@ void CCodeGen::emitClassFactory(Module& module) {
                     // AddRef/Release）。把对象指针当 vb6_VARIANT 清槽会读对象内存当
                     // vt/parray ⇒ 关闭 UC 时随 ASLR 偶发读野指针崩溃（0xC000041D）。
                     // 按字段 C 形态分流：`void*` 走对象放手，真 Variant 槽才清槽。
-                    const std::string fieldCT = mapTypeRef(var.asType.get());
                     if (fieldCT == "void*") {
                         c_.emitLine("vb6_ReleaseObject((void**)&me->" + cIdent(var.name) +
                                     ");  /* 外部 COM 对象字段出厂放手 */");
