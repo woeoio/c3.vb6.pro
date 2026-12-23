@@ -9223,6 +9223,13 @@ Test-Vbp 'b407_declare_di_stub_link_x86' "$Tests\b407_declare_di_stub_link\b407.
 $b408Needles = @("B408-LINE=1","B408-PP=1","B408-CTRL=1","B408-OK","B408-DONE")
 Test-Vbp 'b408_uc_ambient_canvas_x64' "$Tests\b408_uc_ambient_canvas\b408.vbp" $b408Needles -Arch "x64"
 Test-Vbp 'b408_uc_ambient_canvas_x86' "$Tests\b408_uc_ambient_canvas\b408.vbp" $b408Needles -Arch "x86"
+# b409: 控件数组元素作实参传给 `As TextBox`（默认 ByRef）形参 + 自定义 MouseMove 与
+# extender MouseMove 同名不同签名。两种路径都必须按值传控件/字符串；此前 API_Bible
+# MyMultiTextBox.GetWord(TxtShow(Index), pos) 把 VARIANT* 当 void**，且宿主 WM_MOUSEMOVE
+# 把指针 ABI 误调自定义事件处理器，悬停 TxtShow 区域触发 0xC0000005。
+$b409Needles = @("B409-GET=world","B409-FULL=world","B409-MM=world","B409-HOSTMM-OK","B409-OK","B409-DONE")
+Test-Vbp 'b409_ctrl_array_obj_arg_x64' "$Tests\b409_ctrl_array_obj_arg\b409.vbp" $b409Needles -Arch "x64"
+Test-Vbp 'b409_ctrl_array_obj_arg_x86' "$Tests\b409_ctrl_array_obj_arg\b409.vbp" $b409Needles -Arch "x86"
 # b810 (账 #305 第四百x刀): ObjPtr(UC 实例) 必须能经 __vbaObjSetAddref 无损还原。
 # vb6_ObjPtr 对已注册 UC 实例答的是"安全 scan 桩"；但 VBFlexGridBase.FlexSubclassProc 正是用
 # `FlexObjSetAddRef This, uIdSubclass` 把 SetWindowSubclass 里存的 ObjPtr(Me) 反查回实例。

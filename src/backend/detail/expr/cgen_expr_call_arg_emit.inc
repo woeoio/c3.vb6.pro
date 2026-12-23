@@ -112,6 +112,32 @@
                 suppressDefaultProp_ = true;
             }
         }
+        /* 控件数组元素作实参 (`GetWord(TxtShow(Index), pos)`, 形参 `As TextBox`) 与
+         * 裸控件名同一档: VB6 交的是控件对象引用, 不是元素默认属性 `.Text`。
+         * 旧发码把 `TxtShow(Index)` 折成 `.Text` 的 BSTR 再装进 VARIANT 传给
+         * `void** txt`, 被调方 `*txt` 读到的不是控件句柄 -> MouseMove 悬停即
+         * 0xC0000005 (API_Bible MyMultiTextBox.GetWord)。 */
+        if (paramObjLike387 && node.positional[i]
+            && node.positional[i]->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& ixArg387 = static_cast<IndexOrCallExpr&>(*node.positional[i]);
+            bool isCtrlArrElemArg387 = false;
+            if (ixArg387.callee && ixArg387.callee->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string caLower387 = Symbol::toLower(
+                    static_cast<IdentifierExpr&>(*ixArg387.callee).name);
+                if (knownControlArrays_.count(caLower387)) isCtrlArrElemArg387 = true;
+            } else if (ixArg387.callee && ixArg387.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& maArg387ca = static_cast<MemberAccessExpr&>(*ixArg387.callee);
+                const std::string caLower387 = Symbol::toLower(maArg387ca.memberName);
+                const std::string formScope387 = maArg387ca.object
+                    ? formNameOfRefExpr(*maArg387ca.object) : std::string();
+                if ((!formScope387.empty()
+                     && ctrlArrayElemDefaultProp(formScope387, maArg387ca.memberName).folds)
+                    || (formScope387.empty() && knownControlArrays_.count(caLower387))) {
+                    isCtrlArrElemArg387 = true;
+                }
+            }
+            if (isCtrlArrElemArg387) suppressDefaultProp_ = true;
+        }
         /* 账 #305 第65刀: 同一档的跨窗体形 (`Call f(frmMain.picAsh)` 传 Object 形参) ——
          * 交控件对象本身, 不折默认属性。 */
         if (paramObjLike387 && node.positional[i]
@@ -1866,6 +1892,14 @@
                     bool isClassSlot092r = false;
                     if (i < calleeParams.size()) {
                         cType = mapType(calleeParams[i].type);
+                        // 与定义侧 makeParamCType 同口径: 标准控件类形参 (As TextBox) 的
+                        // 符号表 type 被折成 Variant, mapType 给出 vb6_VARIANT; 实际 C
+                        // 形参是 void**。控件数组元素 `TxtShow(Index)` / 裸控件实参必须
+                        // 按声明名映射成 void*, 否则被被调方按 void** 解引用时读到的是
+                        // VARIANT 的 vt 字段而非控件句柄 (API_Bible GetWord 悬停 AV)。
+                        if (paramObjLike387 && !calleeParams[i].typeRefName.empty()) {
+                            cType = cTypeForDeclaredTypeName(calleeParams[i].typeRefName);
+                        }
                         // Fix 092e: ByRef 数组形参 (如 cToolsUtf8.Decode(ByRef
                         // Utf() As Byte)) 的 C 形参是 vb6_SafeArray1D** (Fix 078
                         // rev2), 复合字面量类型必须一致 — mapType(Byte|Array)

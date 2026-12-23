@@ -250,13 +250,26 @@
                 ucSinkEvents_.insert(attachKey + "." + Symbol::toLower(ev.name));
                 {
                     const std::string evLow = Symbol::toLower(ev.name);
-                    size_t stdArity = 99;
+                    bool nonStdEvt = false;
                     if (evLow == "mouseenter" || evLow == "mouseleave" ||
-                        evLow == "mousehover" || evLow == "dblclick") stdArity = 0;
-                    else if (evLow == "mousedown" || evLow == "mouseup" ||
-                             evLow == "mousemove") stdArity = 4;
-                    if (stdArity != 99 && ev.ptypes.size() != stdArity)
-                        ucSinkNonStdEvents_.insert(ucEvKey);
+                        evLow == "mousehover" || evLow == "dblclick") {
+                        nonStdEvt = !ev.ptypes.empty();
+                    } else if (evLow == "mousedown" || evLow == "mouseup" ||
+                               evLow == "mousemove") {
+                        // 只比形参个数不够: MyMultiTextBox.MouseMove 自定义事件也是 4 参,
+                        // 但表为 (Integer, Single, Single, String) != 标准 (Integer, Integer,
+                        // Single, Single)。漏标后窗体同时生成按指针传参的 extender 子类派发
+                        // vb6_<form>_<ctrl>_MouseMove(&button,&shift,&x,&y), 与自定义事件
+                        // 按值/BSTR 的处理器同名不同 ABI; C 块作用域 extern 遮蔽不报错,
+                        // 鼠标移到 UserControl 宿主上时把栈指针当 BSTR 传进
+                        // BSTR_FromBSTR -> memcpy 巨长崩溃 (API_Bible mtbShowDeclare)。
+                        nonStdEvt = ev.ptypes.size() != 4
+                                 || ev.ptypes[0] != "int16_t"
+                                 || ev.ptypes[1] != "int16_t"
+                                 || ev.ptypes[2] != "float"
+                                 || ev.ptypes[3] != "float";
+                    }
+                    if (nonStdEvt) ucSinkNonStdEvents_.insert(ucEvKey);
                 }
             }
             if (anyHandler) {
