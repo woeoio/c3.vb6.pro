@@ -1232,7 +1232,8 @@ void vb6_ComArrayRefFinish(void* packedVariant) {
         src.parray = psa;
         vb6_VARIANT slot;
         memset(&slot, 0, sizeof(slot));
-        vb6_VariantArrayIntoSlot(&src, &slot);
+        /* 走唯一入站出口 (BorrowIntoSlot → VariantArrayIntoSlot)，不再另开第二条转换臂。 */
+        vb6_VariantBorrowIntoSlot(&src, &slot);
         if (slot.vt & vb6_vtArray) {
             newDesc = (vb6_SafeArray1D*)slot.parray;
             slot.parray = NULL;
