@@ -1897,8 +1897,11 @@
                         // 形参是 void**。控件数组元素 `TxtShow(Index)` / 裸控件实参必须
                         // 按声明名映射成 void*, 否则被被调方按 void** 解引用时读到的是
                         // VARIANT 的 vt 字段而非控件句柄 (API_Bible GetWord 悬停 AV)。
-                        if (paramObjLike387 && !calleeParams[i].typeRefName.empty()) {
-                            cType = cTypeForDeclaredTypeName(calleeParams[i].typeRefName);
+                        if (paramObjLike387 && cType == "vb6_VARIANT"
+                            && !calleeParams[i].typeRefName.empty()) {
+                            const std::string declaredCtlType =
+                                cTypeForDeclaredTypeName(calleeParams[i].typeRefName);
+                            if (declaredCtlType == "void*") cType = declaredCtlType;
                         }
                         // Fix 092e: ByRef 数组形参 (如 cToolsUtf8.Decode(ByRef
                         // Utf() As Byte)) 的 C 形参是 vb6_SafeArray1D** (Fix 078
