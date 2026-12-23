@@ -351,9 +351,23 @@ void CCodeGen::emitClassFactory(Module& module) {
                     // 出厂这一站以前整支不出现 ⇒ 槽里那一枚没人退 (漏), 且持有者拆掉之后
                     // 槽的内存随 `vb6_Free(me)` 一起消失, 那一枚就彻底丢了。
                     // `vb6_VariantClear` 就是与写口成对的那一半: 对空槽是空转。
-                    c_.emitLine("vb6_VariantClear(&me->" + cIdent(var.name) +
-                                ");  /* 账 #305 §11.134: Variant 字段出厂清槽 */");
-                }            }
+                    //
+                    // 但 resolveArrayElemType 对符号表查不到的外部 COM 对象类型
+                    // (如 MyComboBox 的 `Private mFont As Font`) 也回落 Variant，
+                    // 而字段 C 形态由 mapTypeRef 发成 `void*`（写口按 COM 引用计数
+                    // AddRef/Release）。把对象指针当 vb6_VARIANT 清槽会读对象内存当
+                    // vt/parray ⇒ 关闭 UC 时随 ASLR 偶发读野指针崩溃（0xC000041D）。
+                    // 按字段 C 形态分流：`void*` 走对象放手，真 Variant 槽才清槽。
+                    const std::string fieldCT = mapTypeRef(var.asType.get());
+                    if (fieldCT == "void*") {
+                        c_.emitLine("vb6_ReleaseObject((void**)&me->" + cIdent(var.name) +
+                                    ");  /* 外部 COM 对象字段出厂放手 */");
+                    } else {
+                        c_.emitLine("vb6_VariantClear(&me->" + cIdent(var.name) +
+                                    ");  /* 账 #305 §11.134: Variant 字段出厂清槽 */");
+                    }
+                }
+            }
         }
     }
 

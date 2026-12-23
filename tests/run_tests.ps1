@@ -1477,7 +1477,15 @@ $script:GuiCases = @(
     @{ Name = "uc_print_container"; Vbp = "$Tests\uc_print_container\uc_print_container.vbp";
        ExeName = "uc_print_container"; Arch = "x86"; Mode = "close";
        WindowTitle = "UC Print Container"; HoldWindowMs = 1500; MinChildWindows = 3;
-       PixelAssert = @("guisample\uc_print_container_px.ps1") }
+       PixelAssert = @("guisample\uc_print_container_px.ps1") },
+    # ambient BackColor default regression: frmWhite (white BackColor + UcProbe) creates a UC first
+    # leaving global ambient white; frmAmbient declares no BackColor and its UcBackdrop draws via
+    # With UserControl: .BackColor = Ambient.BackColor: .Cls -> host must be BTNFACE gray, not white.
+    # UcBackdrop also pin `Private mFont As Font` COM object field destroy (ReleaseObject not VariantClear).
+    @{ Name = "uc_ambient_default"; Vbp = "$Tests\uc_ambient_default\uc_ambient_default.vbp";
+       ExeName = "uc_ambient_default"; Arch = "x86"; Mode = "close";
+       WindowTitle = "UC Ambient Default"; HoldWindowMs = 1500; MinChildWindows = 1;
+       PixelAssert = @("guisample\uc_ambient_default_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。
@@ -19150,6 +19158,13 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-EmitcAbsent "b188_destroy_keeps_no_bare_terminate_call" @("$Tests\b188_term\B188d.vbp") @(
         'vb6_T88Boom_Class_Terminate(me);',
         'vb6_T88Good_Class_Terminate(me);')
+    # External COM object field destroy regression (API_Bible MyComboBox mFont As Font):
+    # unknown external type used to resolve as Variant while C field is void*, so Destroy
+    # called vb6_VariantClear on a COM object pointer and crashed on shutdown (0xC000041D).
+    Test-EmitcShape "uc_ambient_com_field_destroy_releases" @("$Tests\uc_ambient_default\uc_ambient_default.vbp") @(
+        'vb6_ReleaseObject((void**)&me->mFont);  /* 外部 COM 对象字段出厂放手 */')
+    Test-EmitcAbsent "uc_ambient_com_field_destroy_not_variantclear" @("$Tests\uc_ambient_default\uc_ambient_default.vbp") @(
+        'vb6_VariantClear(&me->mFont);')
     # 运行期那一头（任务 #414 的判据升格）: 两台各跑一遍「抛错那枚 vs 干净那枚」各造各放 5000 次,
     # 两头都要 verdict=OK —— 抛错那枚钉的是本刀修的漏, 干净那枚是反面证人 (它一直 OK 才说明读数不是别的
     # 形状带来的)。`verdict=LEAK` 同时钉成 Absent: 工具自己判的红也看得见。

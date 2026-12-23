@@ -712,6 +712,20 @@ jobs:
           }
           exit $rc
 
+      # 定向阻塞回归: UC ambient 默认 BTNFACE 背景，以及外部 COM 对象字段 Destroy 走 ReleaseObject
+      # （防止 frmOption 属性页白块与关闭时 0xC000041D 崩溃回归）。
+      - name: "Targeted regression (uc_ambient_default)"
+        if: ${{ matrix.category == 'gui' }}
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1 -Category gui -GuiCase uc_ambient_default -Incremental -Verbose
+          $rc = $LASTEXITCODE
+          if ($rc -eq 2) {
+            Write-Host "::error::uc_ambient_default SKIP (no interactive desktop; pixel criterion must not be downgraded)"
+            exit 2
+          }
+          exit $rc
+
       - name: Upload test logs
         if: always()
         uses: actions/upload-artifact@v7
