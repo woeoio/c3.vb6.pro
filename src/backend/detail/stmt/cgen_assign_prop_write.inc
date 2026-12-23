@@ -462,6 +462,15 @@
             Symbol* propSym = nullptr;
             if (!isLocalTarget) propSym = symTab_.lookupModuleByKind(tgtId.name, SymbolKind::PropertyLet);
             if (!propSym && !isLocalTarget) propSym = symTab_.lookupModuleByKind(tgtId.name, SymbolKind::PropertySet);
+            // 裸属性名不能命中别的类模块的 Property Let/Set（VB6 必须 obj.Prop 限定）。
+            // 典型：MyListBox.ctl 里裸写 `MousePointer = vbCustom`，全局符号表里
+            // 先有 MyButton 的同名属性 → 误发 vb6_MyButton_prop_let_MousePointer(me,..)，
+            // 把 MyListBox* 当 MyButton* 解引用直接 AV。标准模块的全局属性不受影响。
+            if (propSym && propSym->isExternal && !propSym->sourceModule.empty()
+                && Symbol::toLower(propSym->sourceModule) != Symbol::toLower(moduleName_)
+                && !projectClassNameOf(propSym->sourceModule).empty()) {
+                propSym = nullptr;
+            }
             if (propSym) {
                 // 属性过程内部 PropertyName = value 是设置返回值, 不是PropertyLet调用
                 // (如 Property Get pvThunkGlobalData 内: pvThunkGlobalData = Val(...) → vb6_ret_xxx = ...)

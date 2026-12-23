@@ -150,9 +150,19 @@
         auto& tgtMp = static_cast<IdentifierExpr&>(*node.target);
         const std::string tgtLowerMp = Symbol::toLower(tgtMp.name);
         const bool isRetSlotMp = currentProc_ && Symbol::toLower(currentProc_->name) == tgtLowerMp;
-        const bool ownMemberMp =
-            symTab_.lookupModuleByKind(tgtMp.name, SymbolKind::PropertyGet) ||
-            symTab_.lookupModuleByKind(tgtMp.name, SymbolKind::PropertyLet);
+        bool ownMemberMp = false;
+        if (symTab_.moduleScope()) {
+            const std::string lowerMp = Symbol::toLower(tgtMp.name);
+            for (const auto& kvMp : symTab_.moduleScope()->symbols()) {
+                const Symbol* osMp = kvMp.second.get();
+                if (!osMp || osMp->isExternal || osMp->lowerName != lowerMp) continue;
+                if (osMp->kind == SymbolKind::PropertyGet
+                    || osMp->kind == SymbolKind::PropertyLet) {
+                    ownMemberMp = true;
+                    break;
+                }
+            }
+        }
         if (tgtLowerMp == "mousepointer" && !isRetSlotMp && !ownMemberMp
             && !knownLocalVars_.count(tgtLowerMp)) {
             emitExpr(*node.value);
