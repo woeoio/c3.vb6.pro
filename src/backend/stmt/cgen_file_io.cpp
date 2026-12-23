@@ -321,6 +321,16 @@ void CCodeGen::visit(PutStmt& node) {
         c_.emitLine("vb6_PutArray(" + fnum + ", " + recnum + ", " + varExpr + ");");
         return;
     }
+    // `Put #f, , ConstLong` —— VB6 允许把常量（或任意标量表达式）写进二进制文件；
+    // emitExpr 对常量直接内联成字面量（如 `1701080942`），此前拼 `&1701080942`
+    // 触发 C2101（常量上不能取 &）。非左值改成复合字面量，地址合法且值同前。
+    auto isScalarLiteralExpr = [](const std::string& s) -> bool {
+        size_t p = 0;
+        while (p < s.size() && std::isspace(static_cast<unsigned char>(s[p]))) ++p;
+        if (p >= s.size()) return false;
+        unsigned char ch = static_cast<unsigned char>(s[p]);
+        return std::isdigit(ch) || ch == '-' || ch == '+';
+    };
     // 确定变量大小: 根据变量名查询已知类型
     std::string varLower = varExpr;
     std::transform(varLower.begin(), varLower.end(), varLower.begin(), ::tolower);
@@ -335,12 +345,22 @@ void CCodeGen::visit(PutStmt& node) {
     } else {
         sizeExpr = "sizeof(int32_t)";  // 默认: Long
     }
+    std::string addrExpr = "&" + varExpr;
+    if (isScalarLiteralExpr(varExpr)) {
+        std::string ctype = "int32_t";
+        if (inferExprType(*node.varName) == Vb6Type::Double) {
+            ctype = "double"; sizeExpr = "sizeof(double)";
+        } else if (inferExprType(*node.varName) == Vb6Type::Single) {
+            ctype = "float"; sizeExpr = "sizeof(float)";
+        }
+        addrExpr = "(&(" + ctype + "){(" + varExpr + ")})";
+    }
     if (node.recordNumber) {
         emitExpr(*node.recordNumber);
         std::string recnum = std::move(lastExpr_);
-        c_.emitLine("vb6_Put(" + fnum + ", " + recnum + ", &" + varExpr + ", " + sizeExpr + ");");
+        c_.emitLine("vb6_Put(" + fnum + ", " + recnum + ", " + addrExpr + ", " + sizeExpr + ");");
     } else {
-        c_.emitLine("vb6_Put(" + fnum + ", 0, &" + varExpr + ", " + sizeExpr + ");");
+        c_.emitLine("vb6_Put(" + fnum + ", 0, " + addrExpr + ", " + sizeExpr + ");");
     }
 }
 void CCodeGen::visit(SeekStmt& node) {

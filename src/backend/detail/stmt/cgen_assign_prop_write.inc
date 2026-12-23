@@ -592,6 +592,23 @@
                 }
             }
             if (!bareParamShadow329) {
+                // 裸窗体对象属性 Icon / MouseIcon（Form_Load 里 `Icon = Nothing`）：
+                // 它们是 Picture 对象型属性，写表里没有标量 setter 条目，但宿主模型的
+                // SetPropRef 已接 Icon/MouseIcon（vb6_FormSetIconProp）。此前未拦截时
+                // 标识符穿透成未声明变量 `Icon = NULL;`（C2065）。走 form HWND 的
+                // COM/host 属性写出口 vb6_ComSetRef(hwnd, L"Icon", obj/NULL)。
+                if (tgtLower == "icon" || tgtLower == "mouseicon") {
+                    std::string bareFormHwndObj = "vb6_hwnd_" + moduleName_;
+                    auto bareOrigObj = knownFormControlOriginalNames_.find(knownFormName_);
+                    if (bareOrigObj != knownFormControlOriginalNames_.end())
+                        bareFormHwndObj = "vb6_hwnd_" + cIdent(bareOrigObj->second);
+                    emitExpr(*node.value);
+                    std::string bareObjVal = std::move(lastExpr_);
+                    if (isComMarker_) bareObjVal = resolveComValue("Object");
+                    c_.emitLine("vb6_ComSetRef(" + bareFormHwndObj + ", L\"" + tgtId.name
+                                + "\", " + bareObjVal + ");  /* bare form object prop: " + tgtId.name + " */");
+                    return;
+                }
                 std::string bareWriteFn = getControlPropWriteFn(FrmControlType::Form, tgtId.name);
                 if (!bareWriteFn.empty()) {
                     std::string bareFormHwnd = "vb6_hwnd_" + moduleName_;

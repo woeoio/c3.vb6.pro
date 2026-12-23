@@ -74,6 +74,13 @@
             lastExpr_ = "vb6_ComGetObjectProp(" + formHwnd + ", L\"ActiveForm\")";
             return;
         }
+        // 裸 Icon / MouseIcon 读（隐式 Me.Icon）：对象型窗体属性，读表无标量表项，
+        // 与 Me.Icon 的 COM 成员读同一出口（写侧见 cgen_assign_prop_write 同名分支）。
+        if (readFn.empty() && (lower == "icon" || lower == "mouseicon")
+            && !knownLocalVars_.count(lower)) {
+            lastExpr_ = "vb6_ComGetObjectProp(" + formHwnd + ", L\"" + node.name + "\")";
+            return;
+        }
     }
 
     // 账 #305 第379刀: 类模块/UserControl/Form 里裸 `ActiveControl` —— VB6 隐式

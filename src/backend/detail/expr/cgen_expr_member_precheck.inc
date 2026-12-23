@@ -523,7 +523,10 @@
                     }
                     std::string readFn = getControlPropReadFn(itCtrl->second, node.memberName);
                     if (!readFn.empty()) {
-                        lastExpr_ = readFn + "(" + ctrlHwndArr + ")";
+                        // 菜单控件数组读属性：vb6_GetMenu* 与 vb6_SetMenu* 一样是
+                        // (HMENU, menuId[, 值]) 两参，菜单元素没有 HWND 槽 —— 不能拿
+                        // vb6_CtrlArr_GetAt 的结果当唯一实参（C2198 参数太少）。
+                        lastExpr_ = readFn + "(" + ctrlArrReadCalleeArgs(readFn, ctrlArrText, idxArg) + ")";
                         return;
                     }
                     // Fix 0xx: OCX 控件数组元素属性 (如 NewTab1(c).Theme) — 内置 readFn

@@ -1131,6 +1131,25 @@ void CCodeGen::visit(CallStmt& node) {
                 callExpr = "vb6_FormZOrder(" + zoSelfHwnd + ", "
                          + (bareArgList.empty() ? "0" : bareArgList) + ")";
             }
+            // 窗体裸零参内建方法 `Hide` / `Refresh` / `SetFocus` (= Me.Hide 等)：
+            // 标识符在符号表查不到，此前发成裸 `Hide()` → LNK2019 _Hide。走与
+            // Me.Hide 相同的 COM 宿主调用出口（uc_hostmodel_call.inc 按名应答）。
+            if (isFormModule_ && !knownFormName_.empty()
+                && node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
+                && bareArgList.empty()) {
+                auto& idFm = static_cast<IdentifierExpr&>(*node.callee);
+                std::string fmLower = Symbol::toLower(idFm.name);
+                if ((fmLower == "hide" || fmLower == "refresh" || fmLower == "setfocus")
+                    && !knownLocalVars_.count(fmLower) && !symTab_.lookupModule(idFm.name)) {
+                    std::string fmSelfHwnd;
+                    auto itFm = knownFormControlOriginalNames_.find(knownFormName_);
+                    if (itFm != knownFormControlOriginalNames_.end())
+                        fmSelfHwnd = "vb6_hwnd_" + cIdent(itFm->second);
+                    else
+                        fmSelfHwnd = "vb6_hwnd_" + moduleName_;
+                    callExpr = "vb6_ComCall(" + fmSelfHwnd + ", L\"" + idFm.name + "\", NULL, 0)";
+                }
+            }
         }
 
         // Fix 090g: fallback 合成 (visit MemberAccessExpr asCallCallee_ → func(obj)

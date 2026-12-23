@@ -9986,6 +9986,26 @@ $b867Needles = @(
 )
 Test-Vbp 'b867_clipboard' "$Tests\b867_clipboard\b867.vbp" $b867Needles
 Test-Vbp 'b867_clipboard_x86' "$Tests\b867_clipboard\b867.vbp" $b867Needles -Arch "x86"
+# b868: `Put #f, , <Const Long>`（CompositionNodes moduleProject.bas 写签名/版本常量）——
+# 常量内联成字面量后旧码发 `&1701080942`（C2101 常量不能取址）；非左值改复合字面量地址。
+$b868Needles = @("B868-A=1701080942|B=5", "B868-DONE")
+Test-Vbp 'b868_const_put' "$Tests\b868_const_put\B868.vbp" $b868Needles
+Test-Vbp 'b868_const_put_x86' "$Tests\b868_const_put\B868.vbp" $b868Needles -Arch "x86"
+# b869: 菜单控件数组读属性 `itemOpen(i).Caption`（CompositionNodes windowWorkspace.frm itemOpen(index).Caption）——
+# 菜单元素没有 HWND 槽，vb6_GetMenuCaption 与 vb6_SetMenuCaption 同为 (HMENU, id) 两参。
+$b869Needles = @("B869-C0=Open", "B869-C1=Recent", "B869-C1B=Renamed", "B869-C0B=Open", "B869-DONE")
+Test-Vbp 'b869_menuarr_caption' "$Tests\b869_menuarr_caption\B869.vbp" $b869Needles
+Test-Vbp 'b869_menuarr_caption_x86' "$Tests\b869_menuarr_caption\B869.vbp" $b869Needles -Arch "x86"
+# b870: 窗体裸对象属性 `Icon = Nothing` / `MouseIcon = Nothing` 与裸读 `Icon`（CompositionNodes windowWorkspace.frm:155）——
+# 旧码穿透成未声明变量 Icon = NULL (C2065)；读写都走 form HWND 的 COM/host 属性出口。
+$b870Needles = @("B870-DONE")
+Test-Vbp 'b870_bare_form_objprop' "$Tests\b870_bare_form_objprop\B870.vbp" $b870Needles
+Test-Vbp 'b870_bare_form_objprop_x86' "$Tests\b870_bare_form_objprop\B870.vbp" $b870Needles -Arch "x86"
+# b871: 窗体裸零参内建方法 `Hide` / `Refresh`（CompositionNodes windowFrameBuffer.frm 等 12 个窗体）——
+# 旧码发裸 `Hide();` → LNK2019 _Hide；走与 Me.Hide 相同的宿主 COM 调用出口。
+$b871Needles = @("B871-PRE", "B871-POST")
+Test-Vbp 'b871_bare_form_method' "$Tests\b871_bare_form_method\B871.vbp" $b871Needles
+Test-Vbp 'b871_bare_form_method_x86' "$Tests\b871_bare_form_method\B871.vbp" $b871Needles -Arch "x86"
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而
@@ -21155,6 +21175,31 @@ if ($Category -in @("all", "syntax")) {
         "HMENU hPopup_MnuFile_2 = CreatePopupMenu();",
         "HMENU hPopup_MnuFileTop = CreatePopupMenu();") @(
         "HMENU hPopup_MnuFile = CreatePopupMenu();")
+    # CompositionNodes 整编四个缺口 (每个修复一份夹具):
+    #   b868 Put # 常量取址 C2101; b869 菜单数组读属性 C2198; b870 裸 Icon/MouseIcon C2065;
+    #   b871 裸 Hide/Refresh LNK2019。
+    Test-CodegenNote "b868_const_put_shape" @("$Tests\b868_const_put\B868.vbp") @(
+        "vb6_Put(f, 0, (&(int32_t){(1701080942)}), sizeof(int32_t));",
+        "vb6_Put(f, 0, (&(int32_t){(5)}), sizeof(int32_t));") @(
+        "&1701080942",
+        "&5,")
+    Test-CodegenNote "b869_menuarr_caption_shape" @("$Tests\b869_menuarr_caption\B869.vbp") @(
+        "vb6_GetMenuCaption((void*)GetMenu((HWND)vb6_hwnd_Form1), 1000 + (i))",
+        "vb6_GetMenuCaption((void*)GetMenu((HWND)vb6_hwnd_Form1), 1000 + (0))",
+        "vb6_SetMenuCaption((void*)GetMenu((HWND)vb6_hwnd_Form1), 1000 + (i), vb6_BSTR_FromStr(L`"Renamed`"));") @(
+        "vb6_GetMenuCaption(vb6_CtrlArr_GetAt(&vb6_arr_itemOpen",
+        "vb6_CtrlArr_GetAt(&vb6_arr_itemOpen")
+    Test-CodegenNote "b870_bare_form_objprop_shape" @("$Tests\b870_bare_form_objprop\B870.vbp") @(
+        "vb6_ComSetRef(vb6_hwnd_Form1, L`"Icon`", NULL); /* bare form object prop: Icon */",
+        "vb6_ComSetRef(vb6_hwnd_Form1, L`"MouseIcon`", NULL); /* bare form object prop: MouseIcon */",
+        "vb6_ComGetObjectProp(vb6_hwnd_Form1, L`"Icon`")") @(
+        "Icon = NULL;",
+        "MouseIcon = NULL;")
+    Test-CodegenNote "b871_bare_form_method_shape" @("$Tests\b871_bare_form_method\B871.vbp") @(
+        "vb6_ComCall(vb6_hwnd_Form1, L`"Hide`", NULL, 0)",
+        "vb6_ComCall(vb6_hwnd_Form1, L`"Refresh`", NULL, 0)") @(
+        "Hide();",
+        "Refresh();")
     # C2045 'label redefined' (PhotoDemon 整编 50 条): For 方向拆分是逐层的,
     # 修前副本位只是一枚 int (labelCopyIdx_), 内层拆分把外层覆盖+清零 ⇒ 内层标签在
     # 外层两份里都发 _d2; 外层循环体里内层 For 之后的标签两份都不带后缀。

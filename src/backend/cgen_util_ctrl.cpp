@@ -2815,6 +2815,23 @@ std::string CCodeGen::ctrlArrWriteCalleeArgs(const std::string& writeFn,
     return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
 }
 
+std::string CCodeGen::ctrlArrReadCalleeArgs(const std::string& readFn,
+                                            const std::string& arrOrigName,
+                                            const std::string& idxArg) const {
+    if (readFn.rfind("vb6_GetMenu", 0) == 0) {
+        std::string arrLower = arrOrigName;
+        std::transform(arrLower.begin(), arrLower.end(), arrLower.begin(), ::tolower);
+        auto itBase = knownMenuArrayBaseIds_.find(arrLower);
+        std::string idExpr = (itBase != knownMenuArrayBaseIds_.end())
+            ? std::to_string(itBase->second) + " + (" + idxArg + ")"
+            : idxArg;
+        std::string rootExpr = knownMenuRootExpr_;
+        if (rootExpr.empty()) rootExpr = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
+        return rootExpr + ", " + idExpr;
+    }
+    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
+}
+
 // Fix <vbeclipse>: 在其他窗体的设计器描述里找控件 (frmViewViews.tvwViews)。
 const FrmControl* CCodeGen::findExternalFormControl(const std::string& formName,
                                                     const std::string& ctrlName) const {

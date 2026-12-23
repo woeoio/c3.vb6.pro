@@ -705,6 +705,11 @@
     std::string ctrlArrWriteCalleeArgs(const std::string& writeFn,
                                        const std::string& arrOrigName,
                                        const std::string& idxArg) const;
+    // 控件数组属性读的 callee 实参串（与上面写侧成对）：普通控件 =
+    // vb6_CtrlArr_GetAt(...)；菜单数组读 (vb6_GetMenu*) = "(HMENU, 基址+下标)"。
+    std::string ctrlArrReadCalleeArgs(const std::string& readFn,
+                                      const std::string& arrOrigName,
+                                      const std::string& idxArg) const;
     // 账 #305 第三百零九刀: 「这条 callee 是不是窗体 Show 转发子、它还欠哪几枚形参」的
     //   唯一作者。原型住在 cgen_form_ctrl_registry.inc —— 两参 (void* hMDIClient, int modal)。
     //   两条发码路交出的 callee 都已自带 hMDIClient: 半成品 `vb6_form_show_<F>(NULL)`
