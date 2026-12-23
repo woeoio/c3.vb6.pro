@@ -1414,3 +1414,4 @@
 /* 账 #305 第67刀 (CompositionNodes 画布): uc_hostmodel_call.inc 把 Line/Circle/Print/Point/TextWidth/TextHeight 转发到既有 vb6forms_draw/vb6forms_ctrl 实现 — force c3rtl.rc re-embed (b872) */
 /* 账 #305 第68刀 (CompositionNodes 文件菜单): vb6_Dir 尾部斜杠/正斜杠归一化 + 菜单控件数组逻辑 ID 命名空间 (0x40000000+)、动态 Load/Unload、顶层菜单 Click WM_INITMENUPOPUP、动态命令 ID 防撞号 — force c3rtl.rc re-embed (b873/b874) *//* 账 #305 第69刀 (CompositionNodes 打开工程): vb6_EraseArrayVar 识别运行期升维的 ND 载体并按 ND 销毁 — force re-embed (b875) */
 /* 账 #305 第70刀 (CompositionNodes 打开工程): Get/Put UDT 字段按实际 C 类型大小 + 跨模块 Public 全局数组 ReDim 不再误建局部遮蔽 + ByRef 数组形参 Erase/实参按引用 + 晚绑定 ByRef 数组桥回写 + COM 入站数组标动态 + 外部 COM 数组实参按值分流/未初始化保持 Empty + 普通控件数组 Unload 保持 UBound + 返回 SAFEARRAY 走 BorrowIntoSlot (b834/b876/b877/b878/b879) — force re-embed */
+/* b881: project-class object-pointer array (vb6_sa_ptr) late-bound ByRef direct descriptor bridge ? force re-embed */

@@ -1,0 +1,8 @@
+Type=Exe
+Module=ModB881; ModB881.bas
+Class=clsBuffer; clsBuffer.cls
+Class=clsWorker; clsWorker.cls
+Startup="Sub Main"
+HelpFileID=0
+Name="B881"
+ExeName32="B881.exe"

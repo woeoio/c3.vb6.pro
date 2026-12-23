@@ -10051,6 +10051,12 @@ Test-Vbp 'b879_com_byref_array_writeback_x86' "$Tests\b879_com_byref_array_write
 $b880Needles = @("B880-ELEM=456", "B880-DONE")
 Test-Vbp 'b880_nd_array_elem_byref_any' "$Tests\b880_nd_array_elem_byref_any\B880.vbp" $b880Needles
 Test-Vbp 'b880_nd_array_elem_byref_any_x86' "$Tests\b880_nd_array_elem_byref_any\B880.vbp" $b880Needles -Arch "x86"
+# b881: 工程类对象指针数组 (vb6_sa_ptr) 作为晚绑定 ByRef 实参（CompositionNodes windowRender 渲染全部：
+# refs() As classFrameBuffer → node(i).kernel.render refs()）——旧通道只搬真 SAFEARRAY，对象指针数组落 Empty，
+# 服务端 socket(0) 抛错误 9。这里直借调用方描述符并写回原槽（含 Erase+ReDim 后的新数组）。
+$b881Needles = @("B881-UB=0", "B881-VAL=42", "B881-UB=1", "B881-MIXED=42", "B881-NOTHING=0", "B881-GROWUB=1", "B881-GROWVAL=55", "B881-DONE")
+Test-Vbp 'b881_latebound_object_array_byref' "$Tests\b881_latebound_object_array_byref\B881.vbp" $b881Needles
+Test-Vbp 'b881_latebound_object_array_byref_x86' "$Tests\b881_latebound_object_array_byref\B881.vbp" $b881Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

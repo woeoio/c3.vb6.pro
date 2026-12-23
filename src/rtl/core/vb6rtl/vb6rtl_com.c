@@ -911,10 +911,27 @@ static void vb6_ComNDArrayIntoSlot(SAFEARRAY* psa, UINT dim, VARTYPE baseVt,
  *   parray 却指着一整条 SAFEARRAY 头部的槽被递进被调方 (实测语料那 7 行 oPC.AddPaletteColors
  *   m_PF_Colors 走的正是这一格)。
  */
+/* b881: 工程类指针数组 (vb6_sa_ptr) 的晚绑定 ByRef 直通标记。
+ * 与 b879 的 SAFEARRAY 副本通道共用 wReserved1，wReserved2 区分「直借描述符」这一形：
+ * 客户端 Prepare 把原描述符指针放在 box->temp，服务端 VariantArrayIntoSlot 借走，
+ * 调用结束由 ArraySlotWriteBack 直接写回调用方槽（不经过 SAFEARRAY，因为 SafeArrayDestroy
+ * 会把裸类指针当 IDispatch* Release）。 */
+#define VB6_COMARRAYREF_MAGIC 0xB879
+#define VB6_COMARRAYREF_DIRECT_MAGIC 0xD879
+
 static void vb6_VariantArrayIntoSlot(const VARIANT *src, vb6_VARIANT *s) {
     /* 账 #305 §B222 (第二百三十刀): 数组在 VB6 里只能**按引用**传 —— 真客户端交来的是
      * VT_BYREF|VT_ARRAY|T，parray 那一格放的是 `SAFEARRAY**`。改前这里直接拿 `src->parray`
      * 当 SAFEARRAY* 用 ⇒ 维数那问读的是指针自己的字节、早退，槽留 Empty（实测每发漏 85.8 B）。 */
+    if (src->wReserved1 == (WORD)VB6_COMARRAYREF_MAGIC
+        && src->wReserved2 == (WORD)VB6_COMARRAYREF_DIRECT_MAGIC) {
+        vb6_SafeArray1D* direct = (vb6_SafeArray1D*)(src->pparray ? *src->pparray : NULL);
+        if (!direct) { s->vt = vb6_vtEmpty; return; }
+        /* 这一形只由 PackArrayRef 对 vb6_sa_ptr (工程类对象指针数组) 打标 ⇒ 元素档固定 vb6_vtDispatch。 */
+        s->vt = (vb6_vartype)(vb6_vtArray | vb6_vtDispatch);
+        s->parray = direct;   /* 借用调用方描述符，不能由本槽释放（回写会清空 vt） */
+        return;
+    }
     SAFEARRAY* psa = (src->vt & VT_BYREF) ? (src->pparray ? *src->pparray : NULL) : src->parray;
     VARTYPE base = (VARTYPE)(src->vt & VT_TYPEMASK);
     vb6_safearray_elemtype et;
@@ -1155,9 +1172,10 @@ typedef struct {
     SAFEARRAY* temp;                /* v.pparray = &temp */
     vb6_SafeArray1D** origSlot;     /* 调用方 vb6_SafeArray1D 或 ND 字段/变量地址 */
     int valuePassed;                /* 对外部 COM 按值传递 (不写回) */
+    int directCandidate;            /* b881: 元素档 vb6_sa_ptr，需走工程内直借描述符 */
+    int directPassed;               /* b881: Prepare 已按工程内直通形交出描述符 */
+    vb6_SafeArray1D* directDesc;    /* b881: 原数组描述符（调用方槽里的指针） */
 } vb6_ComArrayRefBox;
-
-#define VB6_COMARRAYREF_MAGIC 0xB879
 
 void* vb6_ComPackArrayRef(void* pArrSlot) {
     vb6_ComArrayRefBox* box =
@@ -1169,10 +1187,22 @@ void* vb6_ComPackArrayRef(void* pArrSlot) {
     VARIANT tmp;
     VariantInit(&tmp);
     if (pArrSlot && *box->origSlot) {
-        vb6_ComPackArrayOut(*box->origSlot, &tmp);
-        box->temp = (tmp.vt & VT_ARRAY) ? tmp.parray : NULL;
+        vb6_SafeArray1D* orig = *box->origSlot;
+        vb6_safearray_elemtype et = vb6_sa_empty;
+        if (vb6_SaIs1D(orig)) et = ((const vb6_SafeArray1D*)orig)->elemType;
+        else if (vb6_SaNdIsOurs(orig)) et = ((const vb6_SafeArrayND*)orig)->elemType;
+        if (et == vb6_sa_ptr) {
+            /* 对象指针数组不能塞进真 SAFEARRAY (销毁时会把裸类指针当 IDispatch* Release):
+             * 留到 Prepare 按接收者决定直借描述符还是退回外部 COMPack 的 Empty 语义。 */
+            box->directCandidate = 1;
+            box->directDesc = orig;
+        } else {
+            vb6_ComPackArrayOut(orig, &tmp);
+            box->temp = (tmp.vt & VT_ARRAY) ? tmp.parray : NULL;
+        }
     }
     VARTYPE baseVt = (VARTYPE)(tmp.vt & VT_TYPEMASK);
+    if (box->directCandidate) baseVt = VT_DISPATCH;
     if (!baseVt) baseVt = VT_I4;    /* 空动态数组初始元素档未知；服务端 ReDim 后按新档回写 */
     box->v.vt = (vb6_vartype)(VT_BYREF | VT_ARRAY | baseVt);
     box->v.pparray = &box->temp;
@@ -1201,6 +1231,16 @@ int vb6_ComArrayRefPrepare(void* packedVariant, int passByRef) {
         if (!baseVt) baseVt = VT_I4;
         pv->vt = (VARTYPE)(VT_ARRAY | baseVt);
         pv->parray = box->temp;
+        return 1;
+    }
+    if (box->directCandidate) {
+        /* b881: 工程类对象数组直借原描述符；服务端收到 vb6_SafeArray1D*，
+         * 回写由 vb6_ArraySlotWriteBack 的 direct 分支直接更新 origSlot。 */
+        box->directPassed = 1;
+        box->temp = (SAFEARRAY*)box->directDesc;
+        pv->vt = (VARTYPE)(VT_BYREF | VT_ARRAY | VT_DISPATCH);
+        pv->pparray = &box->temp;
+        pv->wReserved2 = (WORD)VB6_COMARRAYREF_DIRECT_MAGIC;
     }
     return 1;
 }
@@ -1210,6 +1250,19 @@ void vb6_ComArrayRefFinish(void* packedVariant) {
     if (!pv) return;
     if (pv->wReserved1 != (WORD)VB6_COMARRAYREF_MAGIC) return;
     vb6_ComArrayRefBox* box = (vb6_ComArrayRefBox*)pv;
+    if (box->directPassed) {
+        /* b881: 服务端已直接写回 origSlot；box->temp 是借来的描述符，不能 SafeArrayDestroy。 */
+        box->directPassed = 0;
+        box->directCandidate = 0;
+        box->directDesc = NULL;
+        box->temp = NULL;
+        box->origSlot = NULL;
+        pv->vt = VT_EMPTY;
+        pv->parray = NULL;
+        pv->wReserved1 = 0;
+        pv->wReserved2 = 0;
+        return;
+    }
     if (box->valuePassed) {
         /* dp.rgvarg 的非 BYREF VariantClear 已经销毁 box->temp。 */
         box->temp = NULL;
@@ -1271,6 +1324,21 @@ void vb6_ArraySlotWriteBack(VARIANT *client, void *slot) {
     vb6_SafeArray1D* arr;
     VARIANT built;
     if (!client || !s) return;
+    if (client->wReserved1 == (WORD)VB6_COMARRAYREF_MAGIC
+        && client->wReserved2 == (WORD)VB6_COMARRAYREF_DIRECT_MAGIC) {
+        /* b881: 工程类对象数组直借通道的写回 —— 客户端 Prepare 把原槽地址藏在 box 里,
+         * 这里由 client->pparray (= &box->temp) 反推 box 并直接写回 origSlot。
+         * 不销毁旧描述符: 被调方若 Erase/ReDim 已自行销毁旧载体，这里只搬新指针;
+         * 清空槽 vt 让随后 SlotRelease 不去销毁借来的调用方描述符。 */
+        if (client->pparray) {
+            vb6_ComArrayRefBox* box =
+                (vb6_ComArrayRefBox*)((char*)client->pparray - offsetof(vb6_ComArrayRefBox, temp));
+            if (box->origSlot) *box->origSlot = (vb6_SafeArray1D*)s->parray;
+        }
+        s->vt = vb6_vtEmpty;
+        s->parray = NULL;
+        return;
+    }
     if ((client->vt & VT_ARRAY) == 0 || (client->vt & VT_BYREF) == 0) return;
     if (!client->pparray) return;
     /* 槽被清成 Empty 时被调方只把指针写进了 union 头一格(两架构都在 offset 8) ——
