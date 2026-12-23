@@ -322,6 +322,16 @@
     //   "等 Form_Load 完成"这个门**只对真的有 Form_Load 的窗体**存在。
     //   没有 Form_Load 的窗体, Form_Resize 由每次 WM_SIZE 直接驱动 (VB6 语义)。
 
+    // 账 #305 第68刀 (b873/b874): VB6 顶层菜单 Click 在弹出菜单展开前触发。
+    // Windows 的对应消息是 WM_INITMENUPOPUP（wParam=即将展开的 HMENU）；转发给
+    // 建菜单时登记的回调，CompositionNodes 据此刻重建"打开"的 .node 文件列表。
+    c_.emitLine("case WM_INITMENUPOPUP: {");
+    c_.indent();
+    c_.emitLine("vb6_MenuDispatchInit((void*)hwnd, (void*)wParam);");
+    c_.emitLine("break;");
+    c_.dedent();
+    c_.emitLine("}");
+
     // WM_COMMAND: 按钮点击等 (P7.6: 支持控件数组Index参数)
     c_.emitLine("case WM_COMMAND: {");
     c_.indent();
@@ -719,5 +729,64 @@
             if (ctrl.controlType == FrmControlType::Menu) {
                 emitMenuClickDispatch(ctrl, menuId);
             }
+        }
+    }
+    // 账 #305 第68刀 (b874): 菜单控件数组运行期 Load 出来的动态元素使用 RTL 分配的
+    // 0x8000+ 真实命令 ID（避免与后续静态菜单项撞号），按 logical base 反查 index
+    // 再路由到同一个 `<数组>_Click(Index)` 处理器（如 itemOpen_Click 加载 .node）。
+    {
+        std::unordered_set<std::string> seenDynMenuArrays;
+        std::function<void(const FrmControl&)> emitDynMenuDispatch =
+            [&](const FrmControl& mc) {
+            std::string mLower = Symbol::toLower(mc.controlName);
+            if (mc.index >= 0 && knownControlArrays_.count(mLower)
+                    && seenDynMenuArrays.insert(mLower).second) {
+                Symbol* clickSym = symTab_.lookupModule(mc.controlName + "_Click");
+                if (clickSym && (clickSym->kind == SymbolKind::Sub
+                        || clickSym->kind == SymbolKind::Function)) {
+                    int baseId = -1;
+                    auto itLogB = knownMenuArrayLogicalBaseIds_.find(mLower);
+                    if (itLogB != knownMenuArrayLogicalBaseIds_.end()) baseId = itLogB->second;
+                    else {
+                        auto itBase = knownMenuArrayBaseIds_.find(mLower);
+                        if (itBase != knownMenuArrayBaseIds_.end()) baseId = itBase->second;
+                        else {
+                            auto itId = knownMenuIds_.find(mLower);
+                            if (itId != knownMenuIds_.end()) baseId = itId->second;
+                        }
+                    }
+                    if (baseId >= 0) {
+                        std::string clickFn = eventHandlerFn(mc.controlName, "_Click");
+                        c_.emitLine("{");
+                        c_.indent();
+                        c_.emitLine("int vb6_dyn_menu_idx = vb6_MenuDynamicIndex((void*)GetMenu((HWND)hwnd), "
+                                  + std::to_string(baseId) + ", id);");
+                        c_.emitLine("if (vb6_dyn_menu_idx >= 0) {");
+                        c_.indent();
+                        if (!clickSym->P().params.empty()) {
+                            const ParameterInfo& p0 = clickSym->P().params[0];
+                            std::string cty = mapType(p0.type);
+                            if (p0.isByVal) {
+                                c_.emitLine("{ extern void " + clickFn + "(" + cty + "); " + clickFn
+                                          + "((" + cty + ")vb6_dyn_menu_idx); }");
+                            } else {
+                                c_.emitLine("{ " + cty + " vb6_dyn_menu_arg = (" + cty
+                                          + ")vb6_dyn_menu_idx; extern void " + clickFn + "(" + cty
+                                          + "*); " + clickFn + "(&vb6_dyn_menu_arg); }");
+                            }
+                        } else {
+                            c_.emitLine("{ extern void " + clickFn + "(); " + clickFn + "(); }");
+                        }
+                        c_.dedent();
+                        c_.emitLine("}");
+                        c_.dedent();
+                        c_.emitLine("}");
+                    }
+                }
+            }
+            for (const auto& ch : mc.children) emitDynMenuDispatch(ch);
+        };
+        for (const auto& ctrl : frmDesc.formControl.children) {
+            if (ctrl.controlType == FrmControlType::Menu) emitDynMenuDispatch(ctrl);
         }
     }

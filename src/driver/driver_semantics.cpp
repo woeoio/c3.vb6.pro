@@ -1075,6 +1075,52 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
             }
         }
 
+        // b877: 预注册其他标准模块导出的 Public 模块级数组变量，必须在 analyze()
+        // 的 Pass 2 之前完成：ReDim 裸名在消费模块里若查不到全局数组，会被语义层
+        // 误判为过程级隐式数组并遮蔽定义模块的全局数组（CompositionNodes 的
+        // project_read -> ReDim node(...) 遮蔽 moduleGraph.node 后 view_scale 访问
+        // 全局 NULL 数组抛错误 9）。类型预注册循环已在上方完成，此处可解析 UDT 元素类型。
+        std::unordered_set<std::string> localDeclNames;
+        for (auto& decl : module->declarations) {
+            switch (decl->kind) {
+                case ASTNodeKind::VariableDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<VariableDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::ConstDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<ConstDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::SubDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<SubDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::FunctionDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<FunctionDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::PropertyDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<PropertyDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::DeclareDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<DeclareDecl&>(*decl).name));
+                    break;
+                default:
+                    break;
+            }
+        }
+        for (auto& otherModule : modules_) {
+            if (otherModule.get() == module.get()) continue;
+            if (otherModule->isClassModule || otherModule->isFormModule) continue;
+            if (!otherModule->classTypeParams.empty()) continue;
+            for (auto& decl : otherModule->declarations) {
+                if (decl->kind != ASTNodeKind::VariableDecl) continue;
+                auto& varDecl = static_cast<VariableDecl&>(*decl);
+                if (varDecl.access == AccessLevel::Private) continue;
+                if (varDecl.dimensions.empty() && !varDecl.isDynamicArray) continue;
+                const std::string lower = Symbol::toLower(varDecl.name);
+                if (localDeclNames.count(lower)) continue;
+                if (!refHas(lower)) continue;
+                analyzer->preRegisterExternalPublicArray(varDecl, otherModule->moduleName);
+            }
+        }
+
         bool ok = analyzer->analyze(*module);
 
         if (options.dumpSymbols) {

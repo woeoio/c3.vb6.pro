@@ -149,6 +149,9 @@ void* vb6_ComPackObject(void* obj);
 // COM 调用按形参位置插入. 必须在此声明: 缺声明会被 C 编译器按隐式 int 返回处理,
 // x64 下返回值截断成 32 位 → 立即访问违例.
 void* vb6_ComPackMissing(void);
+// b879: 晚绑定 COM 实参「整体动态数组」按引用打包/回写 (定义在 vb6rtl_com.c)。
+void* vb6_ComPackArrayRef(void* pArrSlot);
+void vb6_ComArrayRefFinish(void* packedVariant);
 wchar_t* vb6_ComUnpackBSTR(void* variant);
 int32_t vb6_ComUnpackInt(void* variant);
 double vb6_ComUnpackDouble(void* variant);

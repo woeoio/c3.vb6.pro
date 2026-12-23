@@ -79,6 +79,39 @@
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::Menu) collectMenuIds(ctrl, collId);
         }
+        // 账 #305 第68刀 (b874): 给每个设计期菜单控件数组分配独立逻辑 ID 命名空间。
+        // 与静态 1000+ 段分开，避免 itemOpen(4)=1005 撞 itemRemove / itemAdd 动态项。
+        knownMenuArrayLogicalBaseIds_.clear();
+        {
+            int arrOrd = 0;
+            std::unordered_set<std::string> seenArrNames;
+            auto capOfMenuArr = [](const FrmControl& c) -> std::string {
+                std::string cap = c.controlName;
+                auto capIt = c.properties.find("Caption");
+                if (capIt != c.properties.end() && capIt->second.type == FrmValueType::String) {
+                    std::string raw = capIt->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+                        cap = raw.substr(1, raw.size() - 2);
+                }
+                return cap;
+            };
+            std::function<void(const FrmControl&)> assignMenuArrLogical =
+                [&](const FrmControl& parent) {
+                for (const auto& child : parent.children) {
+                    if (capOfMenuArr(child) != "-" && child.index >= 0) {
+                        std::string lower = Symbol::toLower(child.controlName);
+                        if (seenArrNames.insert(lower).second) {
+                            knownMenuArrayLogicalBaseIds_[lower] = 0x40000000 + arrOrd * 256;
+                            arrOrd++;
+                        }
+                    }
+                    if (!child.children.empty()) assignMenuArrLogical(child);
+                }
+            };
+            for (const auto& ctrl : frmDesc.formControl.children) {
+                if (ctrl.controlType == FrmControlType::Menu) assignMenuArrLogical(ctrl);
+            }
+        }
         // 账 §11.291: `PopupMenu mnuPopup` 需要知道“这个容器子树里有哪些命令 ID”，
         // 才能在 TrackPopupMenu 返回后派发到对应的 Click 处理器。按同一编号口径再走一遍。
         {

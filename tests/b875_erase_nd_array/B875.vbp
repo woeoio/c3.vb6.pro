@@ -1,0 +1,7 @@
+Type=Exe
+Class=clsArr; clsArr.cls
+Module=ModB875; ModB875.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B875"
+ExeName32="B875.exe"

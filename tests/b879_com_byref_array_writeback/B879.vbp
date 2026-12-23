@@ -1,0 +1,7 @@
+Type=Exe
+Module=ModB879; ModB879.bas
+Class=clsWorker; clsWorker.cls
+Startup="Sub Main"
+HelpFileID=0
+Name="B879"
+ExeName32="B879.exe"

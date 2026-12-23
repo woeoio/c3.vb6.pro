@@ -169,7 +169,19 @@
                 }
             }
         }
-        emitExpr(*node.positional[i]);
+        {
+            // b878: 被调方是 ByRef 数组形参时，整体数组实参要让 prelude 发载体左值本身
+            // （即使是 2D 动态数组，也不能在实参位被折成 vb6_VariantArray 临时对象），
+            // 否则下方只能对临时值取址，调用方数组槽永远不被 Clear/ReDim 写回。
+            bool savedWholeArrLv = wholeArrayLvalue_;
+            if (i < calleeParams.size() && node.positional[i]
+                && (static_cast<uint16_t>(calleeParams[i].type) & static_cast<uint16_t>(Vb6Type::Array))
+                && isWholeArrayRef(node.positional[i].get())) {
+                wholeArrayLvalue_ = true;
+            }
+            emitExpr(*node.positional[i]);
+            wholeArrayLvalue_ = savedWholeArrLv;
+        }
         suppressDefaultProp_ = savedSuppressProp;
       // COM属性标记残留: MsgBox dic.Count 等场景 — 参数是COM属性读取但标记未被消费
         // 统一用后期绑定(IDispatch), 避免vtable签名不匹配问题
@@ -769,7 +781,16 @@
             //   (*Data) 形态由下方 (*x) 分支还原为 Data, 不在此处处理 (其还原走
             //   calleeParamIsArray 分支把 (*x) → x).
             bool wholeArr158 = false;
-            if (calleeParamIsArray && argVal.rfind("VB6_SA_AT(", 0) == 0) {
+            // b878: 整体数组实参已由 prelude 发成载体左值（arr / me->field / VB6_SA_AT(...).field）
+            // 时，ByRef 数组形参要的是「载体槽地址」。上方 Fix 158b 只覆盖 VB6_SA_AT(T, arr, 0)
+            // 的三段形，这里统一为整枚数组左值取址，避免又落回复合字面量临时对象。
+            if (calleeParamIsArray && node.positional[i]
+                && isWholeArrayRef(node.positional[i].get())
+                && !(argVal.size() > 3 && argVal.substr(0, 2) == "(*" && argVal.back() == ')')) {
+                argVal = "&(" + argVal + ")";
+                wholeArr158 = true;
+            }
+            if (calleeParamIsArray && !wholeArr158 && argVal.rfind("VB6_SA_AT(", 0) == 0) {
                 std::string inner158 = argVal.substr(10);
                 if (!inner158.empty() && inner158.back() == ')') inner158.pop_back();
                 std::vector<std::string> parts158;
@@ -989,7 +1010,10 @@
                 // 典型: PolyPolygon(hDC, uPoints(0), aSizes(0), nCount)
                 //   uPoints(0) → VB6_SA_AT(vb6_type_POINTAPI, uPoints, 0)
                 //   应生成 (void*)&(VB6_SA_AT(...)) 而非 (&(vb6_VARIANT){.bstrVal=...})
-                bool isSaAtExpr = (argValLv.find("VB6_SA_AT(") == 0);
+                bool isSaAtExpr = (argValLv.find("VB6_SA_AT(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT2(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT3(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT4(") == 0);
                 if (isSaAtExpr && !isAsAnyParam && !isUdtByRefParam) {
                     // 数组元素作为 ByRef 参数: 当 calleeParams 缺失或类型不匹配时,
                     // 对 Declare 函数的 As Any 参数一律传 void*
@@ -1039,7 +1063,10 @@
                         }
                         if (chainSubscriptDepth != 0) isUdtFieldChain = false;
                     }
-                    bool isSaAt = (argValLv.find("VB6_SA_AT(") == 0);
+                    bool isSaAt = (argValLv.find("VB6_SA_AT(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT2(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT3(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT4(") == 0);
                     // Fix 086: 宏常量/NULL 不是左值 — TLS_LOCAL_LEGACY_VERSION 是
                     // #define, &(宏) → C2101; NULL 同理.
                     bool isConstMacro = (argValLv == "NULL") || isConstIdent(argValLv);

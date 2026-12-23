@@ -1846,6 +1846,19 @@ std::string CCodeGen::comPackScalarVsVariant(const std::string& packFn,
 std::string CCodeGen::packArgValue(const std::string& packFn,
                                    const std::string& expr,
                                    const ASTNode* argAst) const {
+    // b879: 晚绑定 COM 调用里的「整体动态数组」实参 —— 如 CompositionNodes
+    // `node(i).kernel.buffer.render_thumbnail node(i).thumbnail(), ...`。VB6 数组只能按引用
+    // 传递，对端是 VB6 工程类时会 Erase/ReDim 并出站回写；必须把载体槽地址包成
+    // VT_BYREF|VT_ARRAY（同时兼容本地 1D/ND 描述符与真 SAFEARRAY），不能按标量/值装箱。
+    if (argAst && isWholeArrayRef(static_cast<const Expr*>(argAst))) {
+        std::string lv = expr;
+        const std::string wrappedArr = "vb6_VariantArray((void*)";
+        if (lv.rfind(wrappedArr, 0) == 0 && lv.size() > wrappedArr.size()
+            && lv.back() == ')') {
+            lv = lv.substr(wrappedArr.size(), lv.size() - wrappedArr.size() - 1);
+        }
+        return "vb6_ComPackArrayRef(&(" + lv + "))";
+    }
     // B5: 带型本工程类实例**变量**当晚绑定 COM 实参. 变量槽里是裸 vb6_cls_X*
     // (`Set h = New X` 对 typed 槽发的是 X_New() 的裸指针), 而 ComPackValue 的
     // _Generic 把它当 VT_DISPATCH 原样交出去, 对端 AddRef 时把结构体首字段

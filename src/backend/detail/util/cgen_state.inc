@@ -869,6 +869,13 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     std::string knownMenuFormHwnd_;  // 当前窗体HWND变量名 (如 "vb6_hwnd_Form1")
     // Fix <vbeclipse>: 菜单控件数组基址 (小写菜单名 → 首元素 menuId)
     std::unordered_map<std::string, int> knownMenuArrayBaseIds_;
+    // 账 #305 第68刀 (b874): 菜单控件数组的**逻辑 ID 命名空间**基址。
+    // 静态菜单 ID 是连续 1000+；菜单数组 base+index 一旦超出到下一个静态项就撞号
+    // (CompositionNodes itemOpen base1001 的 index4=1005 正好撞 itemRemove，动态
+    // itemOpen(4) 还会撞 itemAdd 的映射)。给每个菜单数组分一个远离静态区的独立
+    // 命名空间 (0x40000000 + n*256)，发码统一用 logicalBase+idx；RTL 在菜单初始化时
+    // 注册 logical -> 真实静态 Win32 ID 的别名，动态 Load 也挂在同一逻辑命名空间。
+    std::unordered_map<std::string, int> knownMenuArrayLogicalBaseIds_;
     // C30-8: 顶层**弹出菜单 (有子项的菜单) 在菜单栏里的位置** (小写菜单名 → 0-based 位置)。
     // Win32 里 AppendMenuW(hMenuBar, MF_POPUP, hPopup, txt) 不给弹出项发命令 ID
     // (GetMenuItemID 对它返 -1)，只能用**位置**操作 ⇒ 代理令牌用负数编码位置

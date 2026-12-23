@@ -1,0 +1,8 @@
+Type=Exe
+Module=ModB877; ModB877.bas
+Module=ModB877A; ModB877A.bas
+Module=ModB877B; ModB877B.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B877"
+ExeName32="B877.exe"

@@ -577,6 +577,16 @@ void vb6_EraseArrayVar(vb6_SafeArray1D** parr) {
     if (!parr) return;
     vb6_SafeArray1D* arr = *parr;
     if (!arr) return;
+    /* 动态数组可以声明为 `Dim a() As T` 后再 `ReDim a(x, y)` 升成多维:
+       载体在运行期是 vb6_SafeArrayND, 但发码只按声明秩选了本出口。若直接按
+       1D 描述符读 isDynamic/data 会把 ND 的 bounds 当指针解引用 (CompositionNodes
+       classFrameBuffer.create: Erase pixels_hdr() 撞 AV 写 0x4000)。按 cDims/
+       fFeatures 运行期分派到 ND 销毁。 */
+    if (arr->cDims > 1 || arr->fFeatures == (uint16_t)VB6_SA_ND_FFEATURES) {
+        vb6_SafeArrayDestroyND((vb6_SafeArrayND*)arr);
+        *parr = NULL;
+        return;
+    }
     if (arr->isDynamic) {
         vb6_SafeArrayDestroy1D(arr);
         *parr = NULL;

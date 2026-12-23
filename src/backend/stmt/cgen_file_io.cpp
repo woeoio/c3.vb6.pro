@@ -279,7 +279,12 @@ void CCodeGen::visit(GetStmt& node) {
     } else if (knownLongVars_.count(bareName)) {
         sizeExpr = "sizeof(int32_t)";
     } else {
-        sizeExpr = "sizeof(int32_t)";  // 默认: Long
+        // 默认按实际左值 C 类型取大小: CompositionNodes 的 classFrameBuffer /
+        // classNodeGradient 字段是 float4 (16 字节 UDT), 旧代码默认 sizeof(int32_t)
+        // 每次 Get/Put 少读/写 12 字节, 读第二个节点时文件指针错位 (type 读成 1.0f),
+        // project_read 随即拿错类型的 None 核触发未处理错误 9。sizeof(varExpr) 同时
+        // 覆盖成员 Double/Single/UDT/数组元素等, 不需要再维护名字表。
+        sizeExpr = "sizeof(" + varExpr + ")";  // 默认: 左值实际 C 类型
     }
     if (node.recordNumber) {
         emitExpr(*node.recordNumber);
@@ -343,7 +348,12 @@ void CCodeGen::visit(PutStmt& node) {
     } else if (knownLongVars_.count(bareName)) {
         sizeExpr = "sizeof(int32_t)";
     } else {
-        sizeExpr = "sizeof(int32_t)";  // 默认: Long
+        // 默认按实际左值 C 类型取大小: CompositionNodes 的 classFrameBuffer /
+        // classNodeGradient 字段是 float4 (16 字节 UDT), 旧代码默认 sizeof(int32_t)
+        // 每次 Get/Put 少读/写 12 字节, 读第二个节点时文件指针错位 (type 读成 1.0f),
+        // project_read 随即拿错类型的 None 核触发未处理错误 9。sizeof(varExpr) 同时
+        // 覆盖成员 Double/Single/UDT/数组元素等, 不需要再维护名字表。
+        sizeExpr = "sizeof(" + varExpr + ")";  // 默认: 左值实际 C 类型
     }
     std::string addrExpr = "&" + varExpr;
     if (isScalarLiteralExpr(varExpr)) {

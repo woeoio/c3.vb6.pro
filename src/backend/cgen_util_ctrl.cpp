@@ -2805,9 +2805,22 @@ std::string CCodeGen::ctrlArrWriteCalleeArgs(const std::string& writeFn,
         std::string arrLower = arrOrigName;
         std::transform(arrLower.begin(), arrLower.end(), arrLower.begin(), ::tolower);
         auto itBase = knownMenuArrayBaseIds_.find(arrLower);
-        std::string idExpr = (itBase != knownMenuArrayBaseIds_.end())
-            ? std::to_string(itBase->second) + " + (" + idxArg + ")"
-            : idxArg;
+        std::string idExpr = idxArg;
+        auto itLogBase = knownMenuArrayLogicalBaseIds_.find(arrLower);
+        if (itLogBase != knownMenuArrayLogicalBaseIds_.end()) {
+            idExpr = std::to_string(itLogBase->second) + " + (" + idxArg + ")";
+        } else if (itBase != knownMenuArrayBaseIds_.end()) {
+            idExpr = std::to_string(itBase->second) + " + (" + idxArg + ")";
+        } else {
+            /* 账 #305 第68刀: 只有一个设计期元素的菜单数组 (itemOpen(0) 一处 Index=0)
+               在 prelude duplicate 扫描里不会进 knownMenuArrayBaseIds_，基址就是它的
+               knownMenuIds_ 值 (如 1001)。以前这里回落成裸 idx=0/1 去改命令 ID 0/1，
+               itemOpen(index).Caption 全部改不到真菜单项。 */
+            auto itId = knownMenuIds_.find(arrLower);
+            if (itId != knownMenuIds_.end()) {
+                idExpr = std::to_string(itId->second) + " + (" + idxArg + ")";
+            }
+        }
         std::string rootExpr292 = knownMenuRootExpr_;
         if (rootExpr292.empty()) rootExpr292 = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
         return rootExpr292 + ", " + idExpr;
@@ -2822,9 +2835,18 @@ std::string CCodeGen::ctrlArrReadCalleeArgs(const std::string& readFn,
         std::string arrLower = arrOrigName;
         std::transform(arrLower.begin(), arrLower.end(), arrLower.begin(), ::tolower);
         auto itBase = knownMenuArrayBaseIds_.find(arrLower);
-        std::string idExpr = (itBase != knownMenuArrayBaseIds_.end())
-            ? std::to_string(itBase->second) + " + (" + idxArg + ")"
-            : idxArg;
+        std::string idExpr = idxArg;
+        auto itLogBase = knownMenuArrayLogicalBaseIds_.find(arrLower);
+        if (itLogBase != knownMenuArrayLogicalBaseIds_.end()) {
+            idExpr = std::to_string(itLogBase->second) + " + (" + idxArg + ")";
+        } else if (itBase != knownMenuArrayBaseIds_.end()) {
+            idExpr = std::to_string(itBase->second) + " + (" + idxArg + ")";
+        } else {
+            auto itId = knownMenuIds_.find(arrLower);
+            if (itId != knownMenuIds_.end()) {
+                idExpr = std::to_string(itId->second) + " + (" + idxArg + ")";
+            }
+        }
         std::string rootExpr = knownMenuRootExpr_;
         if (rootExpr.empty()) rootExpr = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
         return rootExpr + ", " + idExpr;

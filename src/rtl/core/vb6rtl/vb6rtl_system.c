@@ -141,11 +141,28 @@ BSTR vb6_Dir(BSTR pathname, int32_t attributes) {
         }
         vb6_dir_exact = 1;
         int dirPathLen = vb6_BSTR_Len(pathname);
+        /* 账 #305 第68刀 (b873, CompositionNodes menuFile_Click): VB6 的
+           `Dir("C:/dir/")` / `Dir("C:\dir\")` 以分隔符结尾时按该目录下所有条目
+           枚举（等价于补 "*"），且 '/' 与 '\' 同义。此前把原样路径直接交给
+           FindFirstFileW：尾部斜杠没有文件名通配 → INVALID_HANDLE_VALUE →
+           菜单文件列表恒空。这里统一归一化为 '\'，尾部补 '*'，并按通配处理
+           走属性过滤（默认 vbNormal 不返回子目录）。 */
+        wchar_t* vb6_dir_pat = (wchar_t*)malloc((size_t)(dirPathLen + 3) * sizeof(wchar_t));
+        if (!vb6_dir_pat) return vb6_BSTR_Empty();
         for (int di = 0; di < dirPathLen; ++di) {
             wchar_t dc = pathname[di];
+            vb6_dir_pat[di] = (dc == L'/') ? L'\\' : dc;
+        }
+        if (dirPathLen > 0 && vb6_dir_pat[dirPathLen - 1] == L'\\') {
+            vb6_dir_pat[dirPathLen++] = L'*';
+        }
+        vb6_dir_pat[dirPathLen] = L'\0';
+        for (int di = 0; di < dirPathLen; ++di) {
+            wchar_t dc = vb6_dir_pat[di];
             if (dc == L'*' || dc == L'?') { vb6_dir_exact = 0; break; }
         }
-        vb6_dir_handle = FindFirstFileW(pathname, &vb6_dir_data);
+        vb6_dir_handle = FindFirstFileW(vb6_dir_pat, &vb6_dir_data);
+        free(vb6_dir_pat);
         if (vb6_dir_handle == INVALID_HANDLE_VALUE) {
             return vb6_BSTR_Empty();  // 未找到
         }

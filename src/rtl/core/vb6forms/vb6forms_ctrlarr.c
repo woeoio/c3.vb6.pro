@@ -19,6 +19,11 @@
 #include <oleauto.h>  /* SysAllocString, BSTR */
 #include <olectl.h>   /* IPicture, OleLoadPicture, OLE_HANDLE */
 
+extern int32_t vb6_MenuProxyDecode(void* p, void** hMenu, int32_t* id);
+extern int32_t vb6_MenuProxyDynamicAdd(void* templateToken, int32_t templateIndex,
+                                       int32_t newIndex, void** outToken);
+extern void vb6_MenuProxyDynamicRemove(void* token);
+
 // // 控件数组 (P7.6)
 // ============================================================
 
@@ -44,6 +49,12 @@ void vb6_CtrlArr_SetAt(vb6_CtrlArr* arr, int index, void* hwnd) {
     if (hwnd != NULL) {
         if (arr->upperBound < 0 || index > arr->upperBound) arr->upperBound = index;
         if (index < arr->lowerBound) arr->lowerBound = index;
+    } else {
+        /* 账 #305 第68刀: Unload 菜单/控件元素后 UBound 必须回落，
+           否则 CompositionNodes 下次 menuFile_Click 用旧 UBound 清理并播种会错位。 */
+        while (arr->upperBound >= 0 && arr->hwnds[arr->upperBound] == NULL) {
+            arr->upperBound--;
+        }
     }
 }
 
@@ -124,6 +135,26 @@ void* vb6_CtrlArr_Load(vb6_CtrlArr* arr, int index, void* hParent, void* hInstan
 
     if (index < 0 || index >= VB6_CTRLARR_MAX) return NULL;
     if (arr->hwnds[index] != NULL) return arr->hwnds[index];  /* 已存在 */
+
+    /* 账 #305 第68刀: 菜单控件数组的槽位存的是 vb6_MenuProxy 令牌（不是 HWND）。
+       动态 Load 不建窗口，而是找模板命令 ID 所在弹出菜单，按 基址+index 追加项。 */
+    {
+        int ti;
+        for (ti = 0; ti < VB6_CTRLARR_MAX; ti++) {
+            if (!arr->hwnds[ti]) continue;
+            void* hMenuTok = NULL;
+            int32_t menuId = 0;
+            if (vb6_MenuProxyDecode(arr->hwnds[ti], &hMenuTok, &menuId)) {
+                void* newTok = NULL;
+                if (vb6_MenuProxyDynamicAdd(arr->hwnds[ti], ti, index, &newTok)) {
+                    vb6_CtrlArr_SetAt(arr, index, newTok);
+                    return newTok;
+                }
+                return NULL;
+            }
+            break;
+        }
+    }
 
     /* 找模板: 优先index=0, 否则第一个非空 */
     hTemplate = (HWND)vb6_CtrlArr_GetAt(arr, 0);
@@ -212,6 +243,16 @@ void* vb6_CtrlArr_Load(vb6_CtrlArr* arr, int index, void* hParent, void* hInstan
 void vb6_CtrlArr_Unload(vb6_CtrlArr* arr, int index) {
     if (index < 0 || index >= VB6_CTRLARR_MAX) return;
     if (arr->hwnds[index] == NULL) return;
+    /* 菜单数组槽位是 proxy 令牌：删父弹出菜单里的对应命令 ID，绝不当 HWND 销毁。 */
+    {
+        void* hMenuTok = NULL;
+        int32_t menuId = 0;
+        if (vb6_MenuProxyDecode(arr->hwnds[index], &hMenuTok, &menuId)) {
+            vb6_MenuProxyDynamicRemove(arr->hwnds[index]);
+            vb6_CtrlArr_SetAt(arr, index, NULL);
+            return;
+        }
+    }
     /* 不能卸载设计时创建的元素(index=0或其他初始元素) — VB6也是如此 */
     DestroyWindow((HWND)arr->hwnds[index]);
     vb6_CtrlArr_SetAt(arr, index, NULL);

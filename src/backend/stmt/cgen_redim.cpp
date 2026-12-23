@@ -515,6 +515,25 @@ void CCodeGen::visit(EraseStmt& node) {
                 cName = "me->" + cName;
             }
         }
+        // b878: ByRef 数组形参在 C 形参里是 vb6_SafeArray1D**（指向调用方的载体槽），
+        // 与 ReDim 的 Fix 010r-6 同口径：解引用成 (*name) 再取址，避免生成
+        // vb6_EraseArrayVar(&p)（把形参自身栈槽当描述符解引用/释放）。
+        // ByRef Variant 形参（vb6_VARIANT*）同理，Erase 时 variant clear 需要 (*name)。
+        std::string lowerParam = name;
+        std::transform(lowerParam.begin(), lowerParam.end(), lowerParam.begin(), ::tolower);
+        if (currentProc_) {
+            for (auto& param : currentProc_->P().params) {
+                std::string paramLower = param.name;
+                std::transform(paramLower.begin(), paramLower.end(), paramLower.begin(), ::tolower);
+                if (paramLower == lowerParam && !param.isByVal
+                    && ((static_cast<uint16_t>(param.type) & static_cast<uint16_t>(Vb6Type::Array))
+                        || param.type == Vb6Type::Variant
+                        || knownArrays_.count(lowerParam) > 0)) {
+                    cName = "(*" + cName + ")";
+                    break;
+                }
+            }
+        }
         // Fix 090p: UDT 的 As Variant 数组字段 (如 (*uFile).BufferArray) Erase —
         // 裸 vb6_SafeArrayDestroy1D((*uFile).BufferArray) 把 VARIANT 当 SafeArray* →
         // C2440; 用 vb6_VariantClear 释放数组并置 VT_EMPTY (cZipArchive pvVfsSetEof).

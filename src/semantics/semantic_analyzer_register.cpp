@@ -65,6 +65,26 @@ void SemanticAnalyzer::registerVariable(VariableDecl& decl) {
     symTab_.define(std::move(sym));
 }
 
+void SemanticAnalyzer::preRegisterExternalPublicArray(
+    const VariableDecl& decl, const std::string& sourceModule) {
+    const std::string lower = Symbol::toLower(decl.name);
+    if (symTab_.lookupModule(lower)) return;
+    auto sym = std::make_unique<Symbol>(
+        SymbolKind::Variable, decl.name,
+        resolveTypeOrDefault(decl.name, decl.asType.get()),
+        decl.loc, AccessLevel::Public
+    );
+    sym->isArray = !decl.dimensions.empty() || decl.isDynamicArray;
+    sym->dimCount = (int32_t)decl.dimensions.size();
+    if (decl.asType && decl.asType->kind == ASTNodeKind::SimpleTypeRef) {
+        sym->variableTypeName = static_cast<SimpleTypeRef*>(decl.asType.get())->name;
+        sym->srcTypeName = sym->variableTypeName;
+    }
+    sym->isExternal = true;
+    sym->sourceModule = sourceModule;
+    symTab_.defineExternal(std::move(sym));
+}
+
 void SemanticAnalyzer::registerConstant(ConstDecl& decl) {
     auto sym = std::make_unique<Symbol>(
         SymbolKind::Constant, decl.name,

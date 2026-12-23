@@ -281,6 +281,11 @@ public:
     // 物化器注入的特化过程增量分析 (模块常规分析已结束时的补注册路径):
     // 对给定声明按 pass1 注册 + pass2 体分析 走一遍 (与 visit(Module) 同构).
     void analyzeExtraDecls(const std::vector<Decl*>& decls);
+    // b877: 语义 Pass 2 之前预注册跨模块标准模块的 Public 模块级数组变量。
+    // 否则 ReDim 裸名在消费模块里查不到全局数组，会被误当成过程级隐式局部数组，
+    // 遮蔽定义模块的全局数组（CompositionNodes: project_read 的 ReDim node(...)）。
+    void preRegisterExternalPublicArray(const VariableDecl& decl,
+                                        const std::string& sourceModule);
 
     // Fix 197: 枚举成员常量求值的对外入口 — Driver 在 Pass 1 前预注册跨模块
     // Public Enum 成员时调用 (evalOptionalDefault 查符号表发生在 Pass 1 期间,

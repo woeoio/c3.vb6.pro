@@ -645,6 +645,8 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
 }
 
+extern void vb6_ComArrayRefFinish(void* packedVariant);   /* b879: 晚绑定 ByRef 数组实参回写 */
+
 static DISPID vb6_ComDefaultDispid(void* disp);
 
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
@@ -910,6 +912,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
     if (args) {
         for (int32_t i = 0; i < argc; i++) {
             if (args[i]) {
+                vb6_ComArrayRefFinish(args[i]);   /* b879: 先回写数组再释放打包盒 */
                 free(args[i]);  // 仅释放结构体, 内容已在dp.rgvarg清理
             }
         }
@@ -979,7 +982,7 @@ static void* vb6_ComCallByDispidRcv(void* disp, int32_t dispid,
     }
     if (args) {
         for (int32_t i = 0; i < argc; i++) {
-            if (args[i]) { free(args[i]); }
+            if (args[i]) { vb6_ComArrayRefFinish(args[i]); free(args[i]); }
         }
     }
 

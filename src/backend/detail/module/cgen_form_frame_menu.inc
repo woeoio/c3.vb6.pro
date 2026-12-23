@@ -804,6 +804,18 @@
                     // 都靠它拿 HMENU, 从而不受可见菜单在菜单栏里的实际位置影响。
                     c_.emitLine("vb6_MenuRegisterPopup((void*)hwnd, " + std::to_string(topMenuPos)
                               + ", (void*)" + popupVar + ");");
+                    /* 账 #305 第68刀: VB6 顶层菜单自身的 Click (如 menuFile_Click) 在菜单展开前
+                       触发，用来动态重建子菜单(打开 -> .node 文件列表)。Windows 对应
+                       WM_INITMENUPOPUP；此处按 (hwnd, popup HMENU) 注册回调，WndProc 转发。 */
+                    if (ctrl.index < 0) {
+                        Symbol* mnuClickSym = symTab_.lookupModule(ctrl.controlName + "_Click");
+                        if (mnuClickSym && (mnuClickSym->kind == SymbolKind::Sub
+                                || mnuClickSym->kind == SymbolKind::Function)) {
+                            std::string mnuClickFn = eventHandlerFn(ctrl.controlName, "_Click");
+                            c_.emitLine("{ extern void " + mnuClickFn + "(void); vb6_MenuRegisterInitCallback((void*)hwnd, (void*)"
+                                      + popupVar + ", (void*)" + mnuClickFn + "); }");
+                        }
+                    }
                     if (menuVisible) {
                         c_.emitLine("AppendMenuW(hMenuBar, MF_POPUP, (UINT_PTR)" + popupVar + ", L\"" + escapeWideCString(caption) + "\");");
                         anyVisibleMenu = true;
@@ -816,6 +828,60 @@
             // (否则窗口仍会多出一条菜单栏高度)。
             if (anyVisibleMenu) {
                 c_.emitLine("SetMenu((HWND)hwnd, hMenuBar);");
+                /* 账 #305 第68刀: 设计期菜单控件数组 (如 itemOpen(0)) 必须把元素登记进
+                   vb6_CtrlArr，否则 UBound=-1/0 错乱、Load itemOpen(i) 找不到模板、Unload 无项可删。
+                   槽位存菜单 proxy 令牌 (hMenuBar + baseId + index)，由 CtrlArr_Load/Unload
+                   在运行期动态追加/删除同父弹出菜单中的项。 */
+                {
+                    std::unordered_set<std::string> initMenuArrays;
+                    std::function<void(const FrmControl&)> initMenuArr =
+                        [&](const FrmControl& mc) {
+                        std::string mLower = Symbol::toLower(mc.controlName);
+                        std::string mCap = mc.controlName;
+                        auto mcCapIt = mc.properties.find("Caption");
+                        if (mcCapIt != mc.properties.end() && mcCapIt->second.type == FrmValueType::String) {
+                            std::string raw = mcCapIt->second.rawText;
+                            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+                                mCap = raw.substr(1, raw.size() - 2);
+                        }
+                        if (mc.index >= 0 && mCap != "-" && knownControlArrays_.count(mLower)) {
+                            bool haveBase = false;
+                            int baseId = 0;
+                            auto itBase = knownMenuArrayBaseIds_.find(mLower);
+                            if (itBase != knownMenuArrayBaseIds_.end()) {
+                                baseId = itBase->second;
+                                haveBase = true;
+                            } else {
+                                auto itId = knownMenuIds_.find(mLower);
+                                if (itId != knownMenuIds_.end()) {
+                                    baseId = itId->second;
+                                    haveBase = true;
+                                }
+                            }
+                            if (haveBase) {
+                                int logicalBaseId = baseId;
+                                auto itLogB = knownMenuArrayLogicalBaseIds_.find(mLower);
+                                if (itLogB != knownMenuArrayLogicalBaseIds_.end())
+                                    logicalBaseId = itLogB->second;
+                                if (initMenuArrays.insert(mLower).second) {
+                                    c_.emitLine("vb6_CtrlArr_Init(&vb6_arr_" + cIdent(mc.controlName) + ");");
+                                }
+                                /* 逻辑命名空间 -> 设计期真实静态 ID 的别名；令牌按逻辑 ID 存，
+                                   之后读/写 Caption 与动态 Load 都在同一逻辑命名空间扩展。 */
+                                c_.emitLine("vb6_MenuRegisterAlias((void*)hMenuBar, "
+                                          + std::to_string(logicalBaseId + mc.index) + ", "
+                                          + std::to_string(baseId + mc.index) + ");");
+                                c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(mc.controlName) + ", "
+                                          + std::to_string(mc.index) + ", vb6_MenuProxyMake((void*)hMenuBar, "
+                                          + std::to_string(logicalBaseId + mc.index) + "));");
+                            }
+                        }
+                        for (const auto& ch : mc.children) initMenuArr(ch);
+                    };
+                    for (const auto& ctrl : frmDesc.formControl.children) {
+                        if (ctrl.controlType == FrmControlType::Menu) initMenuArr(ctrl);
+                    }
+                }
             } else {
                 c_.emitLine("DestroyMenu(hMenuBar);");
             }

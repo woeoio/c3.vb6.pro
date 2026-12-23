@@ -10011,6 +10011,47 @@ Test-Vbp 'b871_bare_form_method_x86' "$Tests\b871_bare_form_method\B871.vbp" $b8
 $b872Needles = @("B872-BG=True", "B872-RED=True", "B872-BLUE=True", "B872-FG=True", "B872-CIRCLE=True", "B872-TW=True", "B872-PRINTY=True", "B872-DONE")
 Test-Vbp 'b872_pic_host_draw' "$Tests\b872_pic_host_draw\B872.vbp" $b872Needles
 Test-Vbp 'b872_pic_host_draw_x86' "$Tests\b872_pic_host_draw\B872.vbp" $b872Needles -Arch "x86"
+# b873: vb6_Dir 尾部路径分隔符 `/` 或 `\` 归一化并补 `*`（CompositionNodes windowWorkspace.frm menuFile_Click）——
+# 旧实现把 `App.Path & "/"` 直接交给 FindFirstFile 导致空列表；正/反斜杠目录枚举结果一致。
+$b873Needles = @("B873-FWD node=2 sub=0 txt=1", "B873-BACK node=2 sub=0 txt=1", "B873-DIR node=2 sub=1 txt=1", "B873-DONE")
+Test-Vbp 'b873_dir_trailing_sep' "$Tests\b873_dir_trailing_sep\B873.vbp" $b873Needles
+Test-Vbp 'b873_dir_trailing_sep_x86' "$Tests\b873_dir_trailing_sep\B873.vbp" $b873Needles -Arch "x86"
+# b874: 菜单控件数组动态 Load/Unload、逻辑命令 ID 命名空间与顶层 WM_INITMENUPOPUP（CompositionNodes 文件->打开子菜单）——
+# 旧实现无法在 Click 里追加子项、命令 ID 与内建项冲突；载入后能列项、可点击、卸载后回收。
+$b874Needles = @("B874-UB1=1", "B874-NODE1=True", "B874-CLICK=True", "B874-NOSAVE=True", "B874-CLR=True", "B874-UB2=0", "B874-C0=True", "B874-DONE")
+Test-Vbp 'b874_menu_dynamic_load' "$Tests\b874_menu_dynamic_load\B874.vbp" $b874Needles
+Test-Vbp 'b874_menu_dynamic_load_x86' "$Tests\b874_menu_dynamic_load\B874.vbp" $b874Needles -Arch "x86"
+# b875: 运行期 ReDim 升成 ND 的类动态数组成员 Erase 分派（CompositionNodes classFrameBuffer.create）——
+# 旧 vb6_EraseArrayVar 按 1D 描述符解引用 ND bounds 崩溃；按 cDims/fFeatures 运行期销毁 ND。
+$b875Needles = @("B875-SUM=33", "B875-ONE=9", "B875-DONE")
+Test-Vbp 'b875_erase_nd_array' "$Tests\b875_erase_nd_array\B875.vbp" $b875Needles
+Test-Vbp 'b875_erase_nd_array_x86' "$Tests\b875_erase_nd_array\B875.vbp" $b875Needles -Arch "x86"
+# b876: Get/Put UDT 字段按实际 C 类型宽度读写（CompositionNodes classFrameBuffer.border / classNodeGradient.color1..4 float4）——
+# 旧实现默认 sizeof(int32_t) 每次少移 12 字节，后续节点 type 读到 float 1.0；改为 sizeof(字段表达式)。
+$b876Needles = @("B876-FIELDS=True", "B876-MARKER=True", "B876-DONE")
+Test-Vbp 'b876_get_put_udt_size' "$Tests\b876_get_put_udt_size\B876.vbp" $b876Needles
+Test-Vbp 'b876_get_put_udt_size_x86' "$Tests\b876_get_put_udt_size\B876.vbp" $b876Needles -Arch "x86"
+# b877: 跨模块 Public 全局动态数组在语义 Pass 2 前预注册（CompositionNodes project_read 的 ReDim node(...) 遮蔽 moduleGraph.node）——
+# 旧实现把 ReDim 裸名误建为过程级隐式局部数组，其他模块访问全局 NULL 报错误 9。
+$b877Needles = @("B877-X0=11", "B877-Y2=330", "B877-KEEP=22", "B877-DONE")
+Test-Vbp 'b877_crossmodule_redim_array' "$Tests\b877_crossmodule_redim_array\B877.vbp" $b877Needles
+Test-Vbp 'b877_crossmodule_redim_array_x86' "$Tests\b877_crossmodule_redim_array\B877.vbp" $b877Needles -Arch "x86"
+# b878: ByRef 数组形参 Erase 与整体数组实参载体取址（CompositionNodes classFrameBuffer.render_thumbnail Erase p()）——
+# 旧码发 vb6_EraseArrayVar(&p) 把栈上形参槽当描述符释放致 AV，实参侧还把 2D 数组折成临时 Variant 导致清不到调用方。
+$b878Needles = @("B878-SET=77", "B878-ERASED=True", "B878-DONE")
+Test-Vbp 'b878_erase_byref_array_param' "$Tests\b878_erase_byref_array_param\B878.vbp" $b878Needles
+Test-Vbp 'b878_erase_byref_array_param_x86' "$Tests\b878_erase_byref_array_param\B878.vbp" $b878Needles -Arch "x86"
+# b879: 晚绑定 COM 调用把整体动态数组按引用打包并在返回后回写原槽（CompositionNodes nodes(i).kernel.buffer.render_thumbnail nodes(i).thumbnail(), ...）——
+# 旧实现按值/整数打包，被调方 Erase+ReDim 的 2D 缩略图回不到调用方字段，layout_draw 访问空数组报错误 9。
+$b879Needles = @("B879-UB1=1", "B879-UB2=2", "B879-VAL=12", "B879-REDIM=2,1", "B879-RVAL=21", "B879-DONE")
+Test-Vbp 'b879_com_byref_array_writeback' "$Tests\b879_com_byref_array_writeback\B879.vbp" $b879Needles
+Test-Vbp 'b879_com_byref_array_writeback_x86' "$Tests\b879_com_byref_array_writeback\B879.vbp" $b879Needles -Arch "x86"
+# b880: 多维数组元素作为 As Any ByRef 实参时直接取真实元素地址（CompositionNodes layout_draw SetDIBitsToDevice ..., .thumbnail(0,0), ...）——
+# 旧实现只认 VB6_SA_AT(，ND 元素落进栈上临时副本取址，SetDIBitsToDevice 读到栈垃圾只画出细条。
+$b880Needles = @("B880-ELEM=456", "B880-DONE")
+Test-Vbp 'b880_nd_array_elem_byref_any' "$Tests\b880_nd_array_elem_byref_any\B880.vbp" $b880Needles
+Test-Vbp 'b880_nd_array_elem_byref_any_x86' "$Tests\b880_nd_array_elem_byref_any\B880.vbp" $b880Needles -Arch "x86"
+
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
 #   `m_CmdBarAnswer = vbOK/vbCancel` 后 `Me.Hide` (隐藏, 不是 Unload), 而

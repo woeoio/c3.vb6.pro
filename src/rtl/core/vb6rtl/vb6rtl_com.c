@@ -997,7 +997,11 @@ static void vb6_VariantArrayIntoSlot(const VARIANT *src, vb6_VARIANT *s) {
     arr->uBound = hi;
     arr->count = n;
     arr->data = data;
-    arr->isDynamic = 0;
+    /* b879: COM 边界收到的 SAFEARRAY 是实参副本（VB6 过程形参只能是动态数组 `p()`）。
+     * 之前标 isDynamic=0 会让被调方 `Erase p()` 走固定数组清零分支、不清空槽；
+     * 随后 `ReDim p(0 To w-1, 0 To h-1)` 按新秩硬 DestroyND 旧 1D 描述符 → 堆损坏。
+     * 标成动态后 Erase 释放并置 NULL，与 VB6 动态数组形参语义一致。 */
+    arr->isDynamic = 1;
     s->vt = (vb6_vartype)(vb6_vtArray | allow);
     s->parray = arr;
 }
@@ -1138,6 +1142,80 @@ static void vb6_ComPackArrayOut(const void* arrV, VARIANT* out) {
     out->parray = psa;
 }
 
+/* b879: 晚绑定 COM 实参里的「整体数组按引用传递」。
+ * VB6 中数组按引用传给晚绑定方法（同为工程类时服务端按 VB6_ArraySlotWriteBack 回写），
+ * 但调用方槽里存的是本仓 vb6_SafeArray1D* 或 vb6_SafeArrayND* 描述符，而 COM 边界要求
+ * VT_BYREF|VT_ARRAY|base 且 pparray 指向真 SAFEARRAY*。这里临时转成真 SAFEARRAY
+ * 交给对端，方法返回后由 vb6_ComArrayRefFinish 转回本仓描述符并写回原槽。
+ * 典型场景：CompositionNodes `nodes(i).kernel.buffer.render_thumbnail nodes(i).thumbnail(), ...`
+ * —— render_thumbnail 对 ByRef 数组先 Erase 再 ReDim 成 2D，之前调用方只按值/整数打包，
+ * 新缩略图回不到 node(i).thumbnail，后续 layout_draw 访问空数组报错误 9。 */
+typedef struct {
+    VARIANT v;                      /* 必须位于首字段，vb6_ComCall 按 VARIANT* 持有并 free */
+    SAFEARRAY* temp;                /* v.pparray = &temp */
+    vb6_SafeArray1D** origSlot;     /* 调用方 vb6_SafeArray1D 或 ND 字段/变量地址 */
+} vb6_ComArrayRefBox;
+
+void* vb6_ComPackArrayRef(void* pArrSlot) {
+    vb6_ComArrayRefBox* box =
+        (vb6_ComArrayRefBox*)calloc(1, sizeof(vb6_ComArrayRefBox));
+    if (!box) return NULL;
+    VariantInit(&box->v);
+    box->origSlot = (vb6_SafeArray1D**)pArrSlot;
+    VARIANT tmp;
+    VariantInit(&tmp);
+    if (pArrSlot && *box->origSlot) {
+        vb6_ComPackArrayOut(*box->origSlot, &tmp);
+        box->temp = (tmp.vt & VT_ARRAY) ? tmp.parray : NULL;
+    }
+    VARTYPE baseVt = (VARTYPE)(tmp.vt & VT_TYPEMASK);
+    if (!baseVt) baseVt = VT_I4;    /* 空动态数组初始元素档未知；服务端 ReDim 后按新档回写 */
+    box->v.vt = (vb6_vartype)(VT_BYREF | VT_ARRAY | baseVt);
+    box->v.pparray = &box->temp;
+    return (void*)&box->v;
+}
+
+void vb6_ComArrayRefFinish(void* packedVariant) {
+    VARIANT* pv = (VARIANT*)packedVariant;
+    if (!pv) return;
+    if ((pv->vt & (VT_BYREF | VT_ARRAY)) != (VT_BYREF | VT_ARRAY)) return;
+    vb6_ComArrayRefBox* box = (vb6_ComArrayRefBox*)pv;
+    if (!box->origSlot) return;
+    SAFEARRAY* psa = box->temp;
+    vb6_SafeArray1D* newDesc = NULL;
+    int replace = 1;
+    if (psa) {
+        VARTYPE baseVt = (VARTYPE)(pv->vt & VT_TYPEMASK);
+        if (!baseVt) baseVt = VT_I4;
+        VARIANT src;
+        VariantInit(&src);
+        src.vt = (VARTYPE)(VT_ARRAY | baseVt);
+        src.parray = psa;
+        vb6_VARIANT slot;
+        memset(&slot, 0, sizeof(slot));
+        vb6_VariantArrayIntoSlot(&src, &slot);
+        if (slot.vt & vb6_vtArray) {
+            newDesc = (vb6_SafeArray1D*)slot.parray;
+            slot.parray = NULL;
+            slot.vt = vb6_vtEmpty;
+        } else {
+            replace = 0;            /* 元素档认不出：保留调用方旧数组，不误清空 */
+        }
+    }
+    if (replace) {
+        vb6_SafeArray1D* old = *box->origSlot;
+        if (old) {
+            if (vb6_SaIs1D(old)) vb6_SafeArrayDestroy1D(old);
+            else vb6_SafeArrayDestroyND((vb6_SafeArrayND*)old);
+        }
+        *box->origSlot = newDesc;
+    }
+    if (psa) SafeArrayDestroy(psa);
+    box->temp = NULL;
+    box->origSlot = NULL;
+    pv->vt = VT_EMPTY;
+}
+
 /* 账 #305 §B222 (第二百三十刀): 数组形参的**出站回写**。
  * 被调方 `ReDim a(n)` 现场是 `vb6_SafeArrayDestroy1D(*p); *p = vb6_SafeArrayReDim1D(...)`
  * —— 新载体只活在**这一趟的槽**里（§B162 那条「回写刻意不做」的另一半）。这里把槽里那枚
@@ -1157,7 +1235,9 @@ void vb6_ArraySlotWriteBack(VARIANT *client, void *slot) {
     /* 槽被清成 Empty 时被调方只把指针写进了 union 头一格(两架构都在 offset 8) ——
      * 认载体照旧只问 vb6_SaIs1D 那一位主人，不再自己数偏移。 */
     arr = (vb6_SafeArray1D*)s->parray;
-    if (!arr || !vb6_SaIs1D(arr)) return;
+    /* b879: 被调方 ReDim 多维后槽里是 vb6_SafeArrayND*（如 render_thumbnail 的 2D 缩略图），
+     * vb6_ComPackArrayOut 同时支持 1D/ND 载体，不再限定 vb6_SaIs1D。 */
+    if (!arr) return;
     VariantInit(&built);
     vb6_ComPackArrayOut(arr, &built);
     if (built.vt == VT_EMPTY) return;   /* 元素档认不出/步长不符: 不搬、也不动客户那枚 */

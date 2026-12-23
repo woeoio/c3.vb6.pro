@@ -934,6 +934,10 @@ intptr_t __stdcall vb6_di_GetMenuItemCount(intptr_t hMenu) {
 intptr_t __stdcall vb6_di_GetMenuItemInfoW(intptr_t hMenu, intptr_t un, int16_t b, void* lpMenuItemInfo) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int16_t, void*))GetMenuItemInfoW)(hMenu, un, b, lpMenuItemInfo);
 }
+/* GetMenuItemID (b874: 夹具读取动态菜单真实命令 ID; 之前 DI 表漏了这条最常用 API) */
+intptr_t __stdcall vb6_di_GetMenuItemID(intptr_t hMenu, int32_t nPos) {
+    return (intptr_t)GetMenuItemID((HMENU)hMenu, (int)nPos);
+}
 /* GetMenuState */
 int32_t __stdcall vb6_di_GetMenuState(intptr_t hMenu, intptr_t uId, int32_t uFlags) {
     return ((int32_t (WINAPI *)(intptr_t, intptr_t, int32_t))GetMenuState)(hMenu, uId, uFlags);
