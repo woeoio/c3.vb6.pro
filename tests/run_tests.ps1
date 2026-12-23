@@ -6,7 +6,7 @@
 #   compile - 编译测试 (c3 .bas -> .exe, 只编译不运行)
 #   run     - 运行测试 (编译+链接后运行, 校验输出是否符合预期)
 #   syntax  - 语法测试 (仅 --syntax-only, 不生成可执行文件)
-#   gui     - 只跑 GUI 表 (M2 数据驱动用例)
+#   gui     - 只跑 GUI 表 (M2 数据驱动用例); 配合 -GuiCase <Name> 只跑其中一例
 #   guisample - 只跑 GUISample 的真编+真跑 (**本机验收夹具**, 不入 CI 判据; 见文件末尾那段)
 #   all     - 全部测试 (编译+链接+运行所有分类)
 
@@ -43,7 +43,10 @@ param(
     # 噪声当回归信号。传了这个开关: vbp 分片里不再调 Invoke-GuiVbpTable,
     # 也不再计 GUI 用例的格数; 它们跑在 CI 的 gui 那只**不阻塞**的 job 里
     # (-Category gui)。本地默认路径不变 (不传 = 照旧跑)。
-    [switch]$SkipGui
+    [switch]$SkipGui,
+    # 只跑 GUI 表里指定 Name 的一例 (大小写不敏感)；空 = 跑全表。
+    # 用于把确定性夹具单独放进阻塞 GA 步骤，而不让整张非阻塞 GUI 表影响判定。
+    [string]$GuiCase = ""
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -1465,7 +1468,16 @@ $script:GuiCases = @(
     @{ Name = "McListBoxHybrid"; Vbp = "$Tests\McListBoxHybrid\ListBox.vbp";
        Arch = "x86"; Mode = "auto"; AutoExitSec = 4; HoldWindowMs = 2000;
        WindowTitle = "McBrowser";
-       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1", "guisample\mclistbox_tabs_px.ps1", "guisample\mclistbox_listbg_px.ps1", "guisample\mclistbox_tabswitch_px.ps1") }
+       PixelAssert = @("guisample\mclistbox_done_px.ps1", "guisample\mclistbox_folders_px.ps1", "guisample\mclistbox_pictop_px.ps1", "guisample\mclistbox_tabs_px.ps1", "guisample\mclistbox_listbg_px.ps1", "guisample\mclistbox_tabswitch_px.ps1") },
+    # 回归夹具 (frmOption tab 标题 + 首 tab 页内容): frmUCPrint 按 UcBadge → picPage →
+    # UcTabs 的顺序声明 —— 复现 frmOption 里已有 UC 宿主 (mbnOK) 时，后建的容器型 UC
+    # ctlTabs 被 vb6_uc_fixZOrder 插到标准 Frame/picPage 之上盖住首页内容；同时 UcTabs
+    # 的 tab 标题只用 UserControl.Print 落到 AutoRedraw 表面。像素判据见脚本头部。
+    # CI 的 gui job 除了随表跑这例外，还有一条只跑本用例的阻塞步骤 (不随 gui 表 continue-on-error)。
+    @{ Name = "uc_print_container"; Vbp = "$Tests\uc_print_container\uc_print_container.vbp";
+       ExeName = "uc_print_container"; Arch = "x86"; Mode = "close";
+       WindowTitle = "UC Print Container"; HoldWindowMs = 1500; MinChildWindows = 3;
+       PixelAssert = @("guisample\uc_print_container_px.ps1") }
 )
 
 # 子进程 stdout/stderr 的编码 = 它实际写出的那条代码页。
@@ -1948,7 +1960,18 @@ function Invoke-GuiVbpTable {
     } else {
         Write-Host "  regfree: mt.exe 未找到 -> 用 C3 直加载 (LoadLibrary+DllGetClassObject), 不注入 manifest" -ForegroundColor DarkGray
     }
-    foreach ($c in $script:GuiCases) { Test-GuiVbpCase -Case $c }
+    $only = ""
+    if ($GuiCase) { $only = $GuiCase.Trim() }
+    $matched = 0
+    foreach ($c in $script:GuiCases) {
+        if ($only -and ([string]$c.Name -ne $only)) { continue }
+        $matched++
+        Test-GuiVbpCase -Case $c
+    }
+    if ($only -and $matched -eq 0) {
+        $script:fail++
+        Write-Host ("  [GUI] " + $only + " ... FAIL (GuiCase 名称不在 GUI 表里)") -ForegroundColor Red
+    }
 }
 
 # 账 #175: 读 C3_UC_DUMPDIR 落下的每控件绘制缓冲, 数**不同颜色**个数。
