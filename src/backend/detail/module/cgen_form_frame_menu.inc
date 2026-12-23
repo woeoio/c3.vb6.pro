@@ -115,6 +115,9 @@
                 + "\", " + std::to_string(idx) + ");");
             c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(uc.controlName) + ", "
                        + std::to_string(idx) + ", vb6_uc_h); }");
+            if (ucIsControlContainer(spUc258))
+                c_.emitLine("vb6_UC_SetControlContainer(vb6_CtrlArr_GetAt(&vb6_arr_"
+                          + cIdent(uc.controlName) + ", " + std::to_string(idx) + "));");
             if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
             if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
             hwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(uc.controlName) + ", "
@@ -131,6 +134,8 @@
                 + ", " + parentHwnd + ", hInstance, \"" + uc.controlName + "\", -1);");
             if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
             if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
+            if (ucIsControlContainer(spUc258))
+                c_.emitLine("vb6_UC_SetControlContainer(" + slot220 + ");");
             hwndExpr = slot220;
         }
         {

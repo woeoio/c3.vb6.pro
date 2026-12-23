@@ -366,6 +366,7 @@ void vb6_UC_SetHostBorderStyle(int32_t borderStyle);
 void vb6_UC_ExtenderZOrder(int32_t* value, int32_t hasValue);
 /* 同上: 窗体第一帧之前把 TabStrip 宿主沉到父窗口最底 (VB6 实测 z 序)。 */
 void vb6_UC_SinkTabBackdrops(void* parentHwnd);
+void vb6_UC_SetControlContainer(void* hwnd);
 int32_t vb6_UC_GetExtenderMemberNum(const wchar_t* name);
 BSTR    vb6_UC_GetExtenderMemberStr(const wchar_t* name);
 

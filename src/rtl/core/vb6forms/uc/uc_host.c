@@ -489,6 +489,10 @@ void vb6_UC_SetAutoRedraw(void* value) {
 // 版 z 序: 27 个兄弟里 TabStrip 排第 28 = 最底, Picture3/Animation 都在它上面。
 // C3 按创建顺序排 ⇒ TabStrip 压在 Picture3 上, 一整页控件全被它的白底盖掉。
 // 只在窗体画第一帧前沉一次 (之后用户可以自己改 z 序, 不再抢)。
+void vb6_UC_SetControlContainer(void* hwnd) {
+    if (hwnd) SetPropW((HWND)hwnd, L"VB6_ControlContainer", (HANDLE)1);
+}
+
 void vb6_UC_SinkTabBackdrops(void* parentHwnd) {
     HWND parent = (HWND)parentHwnd;
     if (!parent || GetPropW(parent, L"VB6_TabBackdropsSunk")) return;
@@ -498,7 +502,11 @@ void vb6_UC_SinkTabBackdrops(void* parentHwnd) {
         if (!r->hwnd || r->parent != parent || !r->desc || !r->desc->typeName) continue;
         const char* p = strrchr(r->desc->typeName, '.');
         if (!p) p = r->desc->typeName; else p++;
-        if (_stricmp(p, "TabStrip") != 0) continue;
+        /* 账 #305 第二百九十二刀: TabStrip 永远在页控件下面；工程内
+           UserControl 头里写了 ControlContainer = -1 的同理 (ctlTabs 在
+           frmOption 里被它盖住第一页内容)。 */
+        if (_stricmp(p, "TabStrip") != 0
+            && !GetPropW(r->hwnd, L"VB6_ControlContainer")) continue;
         SetWindowPos(r->hwnd, HWND_BOTTOM, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }

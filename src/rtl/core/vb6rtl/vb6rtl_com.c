@@ -2611,11 +2611,76 @@ void vb6_UserControl_CancelAsyncRead(BSTR propName) {
 }
 
 // 账 #305 第49刀 (VBWebView2): `UserControl.Print sLabel` → vb6_UserControl_Print(BSTR)。
-// 无图形宿主里 Print 与 Line/Circle/Refresh 同族 (见本文件上方与 uc_host.c: WM_PAINT 不
-// invalidate+update) —— 发码只落一个调用名, 运行期 no-op 即可满足链接与"无打印"语义。
-// 真语料只在事件里打印一个标签 (WebBrowser.ctl:303)，无参考输出、不进任何像素断言。
+// VB6 的 Print 按当前 UserControl.hDC / CurrentX / CurrentY / Font / ForeColor 把文本
+// 画到控件的 AutoRedraw 表面或宿主 DC 上。AutoRedraw 工程内 UserControl (如 ctlTabs)
+// 的标签完全靠 Print 落字，no-op 会让整排 tab 只有空框没有标题。
 void vb6_UserControl_Print(BSTR text) {
-    (void)text;
+    HDC hdc = (HDC)vb6_UserControl_hDC;
+    if (!hdc) return;
+    HWND hwnd = (HWND)vb6_UserControl_hWnd;
+    extern float vb6_GetCurrentX(void* hwnd);
+    extern float vb6_GetCurrentY(void* hwnd);
+    extern void  vb6_SetCurrentX(void* hwnd, float val);
+    extern void  vb6_SetCurrentY(void* hwnd, float val);
+    extern int   vb6_ScaleUserToPx(double user, int32_t mode, int vert);
+    extern double vb6_ScalePxToUser(double px, int32_t mode, int vert);
+    extern int   vb6_GetControlForeColor(void* hwnd);
+    extern COLORREF vb6_ColorToColorRef(int vbColor);
+    extern void  vb6_UC_FontLogFont(void* fontFields, int32_t dpiY, int32_t quality, void* lfOut);
+
+    double ux = hwnd ? (double)vb6_GetCurrentX((void*)hwnd) : (double)vb6_UserControl_CurrentX;
+    double uy = hwnd ? (double)vb6_GetCurrentY((void*)hwnd) : (double)vb6_UserControl_CurrentY;
+    int px = vb6_ScaleUserToPx(ux, vb6_UserControl_ScaleMode, 0);
+    int py = vb6_ScaleUserToPx(uy, vb6_UserControl_ScaleMode, 1);
+
+    int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
+    if (dpiY <= 0) dpiY = 96;
+    HFONT hNew = NULL, hOld = NULL;
+    if (vb6_UserControl_Font) {
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof(lf));
+        if (vb6_UserControl_FontBold || vb6_UserControl_FontUnderline) {
+            vb6_ComIface_Font scratch = *vb6_UserControl_Font;
+            if (vb6_UserControl_FontBold) scratch.Bold = -1;
+            if (vb6_UserControl_FontUnderline) scratch.Underline = -1;
+            vb6_UC_FontLogFont(&scratch, dpiY, 0, &lf);
+        } else {
+            vb6_UC_FontLogFont(vb6_UserControl_Font, dpiY, 0, &lf);
+        }
+        hNew = CreateFontIndirectW(&lf);
+        if (hNew) hOld = (HFONT)SelectObject(hdc, hNew);
+    }
+    int oldMode = SetBkMode(hdc, TRANSPARENT);
+    COLORREF oldColor = SetTextColor(hdc, vb6_ColorToColorRef(
+        hwnd ? vb6_GetControlForeColor((void*)hwnd) : 0));
+
+    const wchar_t* p = text ? text : L"";
+    int len = (int)wcslen(p);
+    SIZE sz;
+    sz.cx = sz.cy = 0;
+    if (len > 0) {
+        TextOutW(hdc, px, py, p, len);
+        GetTextExtentPoint32W(hdc, p, len, &sz);
+    } else {
+        TEXTMETRICW tm;
+        if (GetTextMetricsW(hdc, &tm)) sz.cy = tm.tmHeight;
+    }
+
+    SetTextColor(hdc, oldColor);
+    SetBkMode(hdc, oldMode);
+    if (hNew) {
+        if (hOld) SelectObject(hdc, hOld);
+        DeleteObject(hNew);
+    }
+    int linePx = sz.cy;
+    double newY = uy + vb6_ScalePxToUser((double)linePx, vb6_UserControl_ScaleMode, 1);
+    if (hwnd) {
+        vb6_SetCurrentX((void*)hwnd, 0.0f);
+        vb6_SetCurrentY((void*)hwnd, (float)newY);
+    } else {
+        vb6_UserControl_CurrentX = 0.0f;
+        vb6_UserControl_CurrentY = (float)newY;
+    }
 }
 
 // Fix <vbeclipse>: `UserControl.Line (x1,y1)-(x2,y2), [color], [mode]`

@@ -52,6 +52,8 @@
                     if (winless) c_.emitLine("vb6_UC_SetWindowless(0);");
                     if (skipInit) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
                     c_.emitLine("if (!_hw) return NULL;");
+                    if (ucIsControlContainer(spL))
+                        c_.emitLine("vb6_UC_SetControlContainer(_hw);");
                     c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cId + ", idx, _hw);");
                     c_.emitLine("vb6_UC_Enter(_hw);");
                     if (skipInit) {
@@ -543,6 +545,9 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                     + "\", " + std::to_string(idx) + ");");
                 c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", "
                            + std::to_string(idx) + ", vb6_uc_h); }");
+                if (ucIsControlContainer(spUc258))
+                    c_.emitLine("vb6_UC_SetControlContainer(vb6_CtrlArr_GetAt(&vb6_arr_"
+                              + cIdent(ctrl.controlName) + ", " + std::to_string(idx) + "));");
                 if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
                 if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
                 hwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", "
@@ -572,6 +577,8 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                     + ", hwnd, hInstance, \"" + ctrl.controlName + "\", -1);");
                 if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
                 if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
+                if (ucIsControlContainer(spUc258))
+                    c_.emitLine("vb6_UC_SetControlContainer(" + slot220 + ");");
                 hwndExpr = slot220;
             }
             // 账 #305 第二百五十四刀: 设计期 Enabled/Visible/Value 此前**三条创建路只打了两条**
