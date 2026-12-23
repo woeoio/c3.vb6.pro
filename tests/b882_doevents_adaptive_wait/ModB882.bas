@@ -20,5 +20,20 @@ Public Sub Main()
     Else
         Debug.Print "B882-FAST=0"
     End If
+
+    ' 阶段2: 调用方不做实际工作、连续紧轮询空转超过阈值时必须恢复等待节流，
+    ' 否则像 XMLHTTP 异步下载那样 5001 次 polls 会在 ~0.5s 内烧完而被误判超时。
+    ' 阶段1已累计 1000 次空转，这里再紧轮询 3150 次跨过 4096 阈值，后段每次约 15ms。
+    t = Timer
+    For i = 1 To 3150
+        DoEvents
+    Next
+    ms = CLng((Timer - t) * 1000)
+    Debug.Print "B882-WAIT-MS=" & CStr(ms)
+    If ms >= 20 Then
+        Debug.Print "B882-WAIT=1"
+    Else
+        Debug.Print "B882-WAIT=0"
+    End If
     Debug.Print "B882-DONE"
 End Sub

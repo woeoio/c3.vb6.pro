@@ -1398,12 +1398,13 @@ static int vb6_RePostQuitIfTaken(const MSG* m) {
 int vb6_DoEvents(void) {
     MSG msg;
     int count = 0;
-    /* b882: 连续短突发 DoEvents（逐行渲染、逐像素进度泵等）不能每次空队列都固定睡 10ms：
-     * Windows 定时器粒度下实测一次 ~15.6ms，CompositionNodes 渲染全部约 3000 次 DoEvents 因此耗 47s。
-     * 前 16384 次空转只 SwitchToThread 让片；只有真正长时间忙等（WaitKeyMenu 那类无限循环）
-     * 跨过阈值后才每次 10ms 等待，保持降 CPU 的效果。 */
+    /* b882: 连续短突发 DoEvents（逐行渲染、逐像素进度泵等）不能每次空队列都固定睡 15.6ms；
+     * CompositionNodes 渲染全部约 3000 次 DoEvents 因此耗 47s。
+     * 但纯 SwitchToThread 空转时 5001 次轮询会在 ~0.5s 内烧完，XMLHTTP 等异步完成的
+     * 外网请求还没回来就被 polls>5000 判超时（urlpic_net）。阈值取 4096：CompositionNodes
+     * 渲染全部约 3000 次仍全走快路径，5001 次紧轮询则在后段恢复 10ms 等待等外部完成。 */
     static int idleStreak = 0;
-    const int idleThreshold = 16384;
+    const int idleThreshold = 4096;
     while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
         // 259: 抽到 quit 就投回去并停泵 —— 这条 quit 是给最外层主循环的退出信号。
         if (msg.message == WM_QUIT) {
@@ -1424,9 +1425,7 @@ int vb6_DoEvents(void) {
         // 安全限制: 防止无限循环 (VB6 DoEvents行为: 处理完就返回)
         if (count > 1000) break;
     }
-    if (count > 0) {
-        idleStreak = 0;
-    } else {
+    if (count == 0) {
         idleStreak++;
         if (idleStreak > idleThreshold) {
             // 真正空转忙等：10ms 节流（队列有消息立即醒），避免 WaitKeyMenu 等循环把核打满。

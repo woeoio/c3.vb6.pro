@@ -10059,7 +10059,7 @@ Test-Vbp 'b881_latebound_object_array_byref' "$Tests\b881_latebound_object_array
 Test-Vbp 'b881_latebound_object_array_byref_x86' "$Tests\b881_latebound_object_array_byref\B881.vbp" $b881Needles -Arch "x86"
 # b882: DoEvents 空队列自适应让片（CompositionNodes 逐行渲染一次渲染全部约 3000 次 DoEvents，旧实现每次等 10ms=15.6ms → 47s）：
 # 前 16384 次空转只 SwitchToThread，超阈值后的真正忙等循环才 MsgWait 10ms；夹具量 1000 次空 DoEvents < 0.5s。
-$b882Needles = @("B882-FAST=1", "B882-DONE")
+$b882Needles = @("B882-FAST=1", "B882-WAIT=1", "B882-DONE")
 Test-Vbp 'b882_doevents_adaptive_wait' "$Tests\b882_doevents_adaptive_wait\B882.vbp" $b882Needles
 Test-Vbp 'b882_doevents_adaptive_wait_x86' "$Tests\b882_doevents_adaptive_wait\B882.vbp" $b882Needles -Arch "x86"
 
