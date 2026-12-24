@@ -970,34 +970,8 @@ int32_t vb6_IsNumeric(vb6_VARIANT v) {
     }
 }
 
-int32_t vb6_IsNull(vb6_VARIANT v) { return v.vt == vb6_vtNull ? -1 : 0; }
-int32_t vb6_IsEmpty(vb6_VARIANT v) { return v.vt == vb6_vtEmpty ? -1 : 0; }
-int32_t vb6_IsObject(vb6_VARIANT v) {
-    /* VB6 语义: 问的是"这枚 Variant 的 VarType 是不是 vbObject(9)"
-       —— **与指针是否为空无关**: `Set v = Nothing` 之后 VarType(v) 仍是 9,
-       IsObject(v) 是 **True** (MSDN: "IsObject returns True if the variant
-       contains an object reference", Nothing 也是对象引用)。
-       实证: ComCtlsDemo/Builds/CoolBar/CbrBands.cls 的 `Add`:
-         If IsMissing(Child) Or PropUserMode = False Then ... ElseIf IsObject(Child) Then
-             ... Else Err.Raise 380
-       而它自己的 UserControl_ReadProperties 恰恰传 **Nothing** 给 Child
-       (`Me.Bands.Add(i, .., NewRow, Nothing, Visible)`) ⇒ 若 Nothing 答 False
-       就自己 Err.Raise 380 ("Invalid property value") 把整只进程带走。
-       以前这里多写了 `&& v.pdispVal != NULL` ⇒ 设计期 band 重放必炸。 */
-    return (v.vt == vb6_vtDispatch) ? -1 : 0;
-}
-int32_t vb6_IsArray(vb6_VARIANT v) { return (v.vt & 0x2000) ? -1 : 0; }  // VT_ARRAY=0x2000
-int32_t vb6_IsDate(vb6_VARIANT v) {
-    if (v.vt == vb6_vtDate) return -1;
-    /* 账 #418 (§B192): 文本那一档以前直接落进「不是日期」—— VB6 的 IsDate 判的是
-     * 「这串折不折得成日期」(实测 IsDate("2026/1/1") 真、IsDate("46000") 假、
-     * IsDate("abc") 假，尺 .build/k253_isfam.vbs)。后果是实物：VBFlexGrid 那两形
-     * `If IsDate(Text) Then … = CDate(Text)` 的 Then 那一支在本仓从没执行过
-     * (#417 修好了 CDate，可这一扇门一直没人开)。问的是成功、不报错。 */
-    if (v.vt == vb6_vtBSTR) return vb6_DateCanParse(v.bstrVal);
-    return 0;
-}
-int32_t vb6_IsError(vb6_VARIANT v) { return v.vt == vb6_vtError ? -1 : 0; }
+/* vb6_IsNull/vb6_IsEmpty/vb6_IsObject/vb6_IsArray/vb6_IsDate/vb6_IsError/vb6_VarType
+   已迁到 vb6rtl_builtin.h 的 static inline（b886: 热循环省按值 VARIANT 拷贝与跨 TU 调用）。 */
 // P21-09: CVErr — create VT_ERROR Variant
 vb6_VARIANT vb6_CVErr(int32_t errorNumber) {
     vb6_VARIANT v;
@@ -1008,8 +982,7 @@ vb6_VARIANT vb6_CVErr(int32_t errorNumber) {
 }
 
 
-// P8.4: VarType - 返回Variant的VT类型码
-int32_t vb6_VarType(vb6_VARIANT v) { return (int32_t)v.vt; }
+// P8.4: VarType - 已在 vb6rtl_builtin.h 内联
 
 // P8.4: TypeName - 返回Variant类型的VB6类型名
 // 账 #305 §B155 格②（第四十六刀）: 这张标量名单以前内联在 vb6_TypeName 里；数组那一支

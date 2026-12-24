@@ -10067,6 +10067,10 @@ Test-Vbp 'b882_doevents_adaptive_wait_x86' "$Tests\b882_doevents_adaptive_wait\B
 $b884Needles = @("B884-LOOP=0", "B884-NEG=-3,-1", "B884-CONST=1763,4", "B884-DIV0=77,11", "B884-MOD0=88,11", "B884-DBL0=1.5,11", "B884-DONE")
 Test-Vbp 'b884_inline_intdiv' "$Tests\b884_inline_intdiv\B884.vbp" $b884Needles
 Test-Vbp 'b884_inline_intdiv_x86' "$Tests\b884_inline_intdiv\B884.vbp" $b884Needles -Arch "x86"
+# b886 fixture covers inline variant predicates (vb6rtl_builtin.h static inline).
+$b886Needles = @("B886-EMPTY=True,False,0", "B886-NULL=False,True,1", "B886-OBJ=True,9,False", "B886-ARR=True,8204,False", "B886-DATE=True,False,False,True", "B886-ERR=True,False,10", "B886-VAR=False,False,2", "B886-DONE")
+Test-Vbp 'b886_inline_variant_pred' "$Tests\b886_inline_variant_pred\B886.vbp" $b886Needles
+Test-Vbp 'b886_inline_variant_pred_x86' "$Tests\b886_inline_variant_pred\B886.vbp" $b886Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

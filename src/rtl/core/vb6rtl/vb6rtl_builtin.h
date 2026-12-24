@@ -331,19 +331,27 @@ static inline intptr_t vb6_CLngPtrV(vb6_VARIANT v) { return vb6_CLngPtr(vb6_Vari
 // 不给这一档会被 default 的 double 形参拒收 (C2440)。
 static inline intptr_t vb6_CLngPtrFromPtr(void* p) { return (intptr_t)(uintptr_t)p; }
 
-// 类型检查
+// 类型检查: 这些谓词只是读 Variant 的 vt 字段，热循环里高频调用；放头文件 static inline
+// 让 /O2 省掉按值传 24 字节 VARIANT 的拷贝与跨 TU 调用开销（见 b886 基准/夹具）。
 int32_t vb6_IsNumeric(vb6_VARIANT v);
-int32_t vb6_IsNull(vb6_VARIANT v);
-int32_t vb6_IsEmpty(vb6_VARIANT v);
-int32_t vb6_IsObject(vb6_VARIANT v);
-int32_t vb6_IsArray(vb6_VARIANT v);
-int32_t vb6_IsDate(vb6_VARIANT v);
-int32_t vb6_IsError(vb6_VARIANT v);
+static inline int32_t vb6_IsNull(vb6_VARIANT v) { return v.vt == vb6_vtNull ? -1 : 0; }
+static inline int32_t vb6_IsEmpty(vb6_VARIANT v) { return v.vt == vb6_vtEmpty ? -1 : 0; }
+// IsObject asks whether VarType is vbObject(9): `Set v = Nothing` is still True.
+static inline int32_t vb6_IsObject(vb6_VARIANT v) { return v.vt == vb6_vtDispatch ? -1 : 0; }
+static inline int32_t vb6_IsArray(vb6_VARIANT v) { return (v.vt & 0x2000) ? -1 : 0; }
+int32_t vb6_DateCanParse(BSTR s);
+static inline int32_t vb6_IsDate(vb6_VARIANT v) {
+    if (v.vt == vb6_vtDate) return -1;
+    // String operand asks whether vb6_DateCanParse accepts it (IsDate("2026/1/1") True).
+    if (v.vt == vb6_vtBSTR) return vb6_DateCanParse(v.bstrVal);
+    return 0;
+}
+static inline int32_t vb6_IsError(vb6_VARIANT v) { return v.vt == vb6_vtError ? -1 : 0; }
 // P21-09: CVErr — create VT_ERROR Variant
 vb6_VARIANT vb6_CVErr(int32_t errorNumber);
 
 BSTR vb6_TypeName(vb6_VARIANT v);
-int32_t vb6_VarType(vb6_VARIANT v);
+static inline int32_t vb6_VarType(vb6_VARIANT v) { return (int32_t)v.vt; }
 
 // 内置对象
 void vb6_Debug_Print(BSTR s);
