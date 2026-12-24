@@ -334,11 +334,21 @@ static inline intptr_t vb6_CLngPtrFromPtr(void* p) { return (intptr_t)(uintptr_t
 // 类型检查: 这些谓词只是读 Variant 的 vt 字段，热循环里高频调用；放头文件 static inline
 // 让 /O2 省掉按值传 24 字节 VARIANT 的拷贝与跨 TU 调用开销（见 b886 基准/夹具）。
 int32_t vb6_IsNumeric(vb6_VARIANT v);
-static inline int32_t vb6_IsNull(vb6_VARIANT v) { return v.vt == vb6_vtNull ? -1 : 0; }
-static inline int32_t vb6_IsEmpty(vb6_VARIANT v) { return v.vt == vb6_vtEmpty ? -1 : 0; }
+static inline int32_t vb6_IsNull(vb6_VARIANT v) {
+    return v.vt == vb6_vtNull ? -1 : 0;
+}
+static inline int32_t vb6_IsEmpty(vb6_VARIANT v) {
+    return v.vt == vb6_vtEmpty ? -1 : 0;
+}
 // IsObject asks whether VarType is vbObject(9): `Set v = Nothing` is still True.
-static inline int32_t vb6_IsObject(vb6_VARIANT v) { return v.vt == vb6_vtDispatch ? -1 : 0; }
-static inline int32_t vb6_IsArray(vb6_VARIANT v) { return (v.vt & 0x2000) ? -1 : 0; }
+static inline int32_t vb6_IsObject(vb6_VARIANT v) {
+    return v.vt == vb6_vtDispatch ? -1 : 0;
+}
+static inline int32_t vb6_IsArray(vb6_VARIANT v) {
+    return (v.vt & 0x2000) ? -1 : 0;
+}
+// 账 #418 (§B192): 同一句问「像不像」而不是「折出几号」—— IsDate 的文本档问这一枚，
+// 它**不报错**（判据不是一次转换），收下集合就是那条唯一解析站点的成功集。
 int32_t vb6_DateCanParse(BSTR s);
 static inline int32_t vb6_IsDate(vb6_VARIANT v) {
     if (v.vt == vb6_vtDate) return -1;
@@ -346,12 +356,16 @@ static inline int32_t vb6_IsDate(vb6_VARIANT v) {
     if (v.vt == vb6_vtBSTR) return vb6_DateCanParse(v.bstrVal);
     return 0;
 }
-static inline int32_t vb6_IsError(vb6_VARIANT v) { return v.vt == vb6_vtError ? -1 : 0; }
+static inline int32_t vb6_IsError(vb6_VARIANT v) {
+    return v.vt == vb6_vtError ? -1 : 0;
+}
 // P21-09: CVErr — create VT_ERROR Variant
 vb6_VARIANT vb6_CVErr(int32_t errorNumber);
 
 BSTR vb6_TypeName(vb6_VARIANT v);
-static inline int32_t vb6_VarType(vb6_VARIANT v) { return (int32_t)v.vt; }
+static inline int32_t vb6_VarType(vb6_VARIANT v) {
+    return (int32_t)v.vt;
+}
 
 // 内置对象
 void vb6_Debug_Print(BSTR s);
@@ -595,9 +609,6 @@ double vb6_DateVal(BSTR s);
 // §11.191 (第二百零八刀): 静默版的“文本→日期序列” (Variant 比较那一档用 —— 真机 Z4 答假且
 // 不报错, 所以不能复用会报 13 的 vb6_DateVal)。返回 0 = 解不开。
 int32_t vb6_TryDateValQuiet(BSTR s, double* out);
-// 账 #418 (§B192): 同一句问「像不像」而不是「折出几号」—— IsDate 的文本档问这一枚，
-// 它**不报错**（判据不是一次转换），收下集合就是那条唯一解析站点的成功集。
-int32_t vb6_DateCanParse(BSTR s);
 
 // P14.3.4: App全局对象属性
 BSTR vb6_App_Path(void);     // App.Path - EXE所在目录

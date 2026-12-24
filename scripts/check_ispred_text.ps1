@@ -15,7 +15,8 @@
 #       1 次、而交回 13 的那句仍恰好 2 次 (只有 NumVal / BoolVal 两位主人有权报)。
 #   R2  日期那一位: date.c 里 vb6_DateCanParse 定义 1 次、vb6_TryDateFromStr 站点恰好 4
 #       (定义 + DateParse / DateVal / DateCanParse 三位主人)、交回 13 仍恰好 1 次。
-#   R3  两处消费都改问新的那一层: conv.c 里 IsNumeric 的 vtBSTR 臂 1 处、IsDate 的文本臂 1 处，
+#   R3  两处消费都改问新的那一层: conv.c 里 IsNumeric 的 vtBSTR 臂 1 处、IsDate 的文本臂
+#       1 处（b886 起 IsDate 内联在 vb6rtl_builtin.h，所以文本臂按 C+H 合计 1 处），
 #       而旧的 `IsDate(v) { return v.vt == vb6_vtDate ? -1 : 0; }` 那一行不许回来。
 #   R4  头文件里三枚新声明各 1 处 (别人要问也问得到，不必再抄解析)。
 #   R5  判据两头都在: run_tests.ps1 里 b418 两台各 1、本哨兵已登记。
@@ -57,7 +58,7 @@ if ($r2try -ne 5) { $fail += ('R2 vb6_TryDateFromStr sites = ' + $r2try + ' (wan
 if ($r2raise -ne 1) { $fail += ('R2 raise-13 outlets in date.c = ' + $r2raise + ' (want 1: the predicate must not raise)') }
 # R3
 $r3num = N 'return vb6_IsNumericText\(v\.bstrVal\);' $C
-$r3date = N 'return vb6_DateCanParse\(v\.bstrVal\);' $C
+$r3date = (N 'return vb6_DateCanParse\(v\.bstrVal\);' $C) + (N 'return vb6_DateCanParse\(v\.bstrVal\);' $H)
 $r3old = N '^int32_t vb6_IsDate\(vb6_VARIANT v\) \{ return v\.vt == vb6_vtDate \? -1 : 0; \}' $C
 if ($r3num -ne 1) { $fail += ('R3 IsNumeric text arm = ' + $r3num + ' (want 1)') }
 if ($r3date -ne 1) { $fail += ('R3 IsDate text arm = ' + $r3date + ' (want 1)') }
