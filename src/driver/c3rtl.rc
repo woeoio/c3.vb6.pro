@@ -1421,3 +1421,5 @@
 /* b882: vb6_DoEvents empty-queue adaptive yield (4096-call burst fast path, 10ms throttle resumes for async poll loops like urlpic_net) - force re-embed */
 
 /* b883/b884: default /O2 for user code + inline div/mod helpers in vb6rtl_builtin.h - force re-embed */
+
+// (re-embed touch b890: forms 填充/样式热路径 — Line BF/Cls/底色缓存 GDI 实心刷、FontSize/FontName 同值不读 LOGFONT、ForeColor 同色不整窗失效)

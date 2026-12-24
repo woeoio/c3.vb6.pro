@@ -213,6 +213,38 @@ static HPEN vb6_DrawCachedPen(unsigned int c, int w, int roundCap) {
 }
 #endif
 
+// b890: GDI 实心刷小缓存 (线程局部, 16 槽). 布局每帧的节点底板/标题条/选中引脚标签
+// 都是同几枚颜色的 Line ..., BF，旧路径每次 CreateSolidBrush+DeleteObject。调用点在
+// 归还旧刷之后才返回，槽满轮转删除的刷子不会仍被选中；Cls/底色重刷的 FillRect 不选刷。
+#ifdef _WIN32
+typedef struct {
+    COLORREF color;
+    HBRUSH brush;
+} vb6_brush_cache_entry;
+#define VB6_BRUSH_CACHE_SLOTS 16
+static __declspec(thread) vb6_brush_cache_entry g_vb6BrushCache[VB6_BRUSH_CACHE_SLOTS];
+static __declspec(thread) unsigned g_vb6BrushCacheNext = 0;
+
+static HBRUSH vb6_DrawCachedBrush(COLORREF c) {
+    for (int i = 0; i < VB6_BRUSH_CACHE_SLOTS; i++) {
+        vb6_brush_cache_entry* e = &g_vb6BrushCache[i];
+        if (e->brush && e->color == c) return e->brush;
+    }
+    HBRUSH br = CreateSolidBrush(c);
+    if (!br) return NULL;
+    unsigned slot = (g_vb6BrushCacheNext++) % VB6_BRUSH_CACHE_SLOTS;
+    vb6_brush_cache_entry* e = &g_vb6BrushCache[slot];
+    if (e->brush) DeleteObject(e->brush);
+    e->color = c;
+    e->brush = br;
+    return br;
+}
+#else
+static HBRUSH vb6_DrawCachedBrush(unsigned int c) {
+    return CreateSolidBrush((COLORREF)c);
+}
+#endif
+
 static double vb6_DrawPxToUser(void* hwnd, double px, int vert) {
     const int mode = vb6_DrawScaleMode(hwnd);
     if (mode == 0) {
@@ -348,7 +380,7 @@ void vb6_Form_Line(void* hwnd,
         HGDIOBJ oldBr = NULL;
         if (wantFill) {
             // F: 用当前前景色实心填充。B 与之同时给 = 填色 + 同色边框。
-            br = CreateSolidBrush(c);
+            br = vb6_DrawCachedBrush(c);
             if (br) oldBr = SelectObject(d.dc, br);
         } else {
             oldBr = SelectObject(d.dc, GetStockObject(NULL_BRUSH));
@@ -360,7 +392,7 @@ void vb6_Form_Line(void* hwnd,
             Rectangle(d.dc, (int)pax, (int)pay, (int)pbx, (int)pby);
         }
         if (oldBr) SelectObject(d.dc, oldBr);
-        if (br) DeleteObject(br);
+        /* b890: 实心刷归线程局部缓存，不删 */
     } else {
         MoveToEx(d.dc, (int)pax, (int)pay, NULL);
         LineTo(d.dc, (int)pbx, (int)pby);
@@ -485,8 +517,8 @@ void vb6_AutoRedrawRepaintBackground(void* hwnd) {
     ar = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
     if (!ar) return;
     GetClientRect(hw, &rc);
-    br = CreateSolidBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
-    if (br) { FillRect(ar, &rc, br); DeleteObject(br); }
+    br = vb6_DrawCachedBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+    if (br) FillRect(ar, &rc, br);
     vb6_Cls_RestoreFormPicture(ar, hw);
     InvalidateRect(hw, NULL, FALSE);
 }
@@ -502,8 +534,8 @@ void vb6_Form_Cls(void* hwnd) {
     if (ar) {
         RECT rcA;
         GetClientRect(hw, &rcA);
-        HBRUSH brA = CreateSolidBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
-        if (brA) { FillRect(ar, &rcA, brA); DeleteObject(brA); }
+        HBRUSH brA = vb6_DrawCachedBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+        if (brA) FillRect(ar, &rcA, brA);
         vb6_Cls_RestoreFormPicture(ar, hw);   // Cls 不清 Picture (VB6 语义)
         InvalidateRect(hw, NULL, FALSE);   // 上屏交给泵 (与 .hDC 那条同口径, 不擦底)
         vb6_DrawSetCurX(hw, 0);
@@ -519,8 +551,8 @@ void vb6_Form_Cls(void* hwnd) {
     // 按值判空会把 BackColor = vbBlack 读成"未设置"而回落成按钮面 (实测控件那户
     // Cls 之后取像素 0 对 15790320)。账 #239: 控件的 Cls 现在转调这里，所以这一问
     // 两边共用；Form 自己那一路还到不了 (Me.Cls 落 COM 兜底，见账 #232)。
-    HBRUSH br = CreateSolidBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
-    if (br) { FillRect(d.dc, &rc, br); DeleteObject(br); }
+    HBRUSH br = vb6_DrawCachedBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+    if (br) FillRect(d.dc, &rc, br);
     vb6_Cls_RestoreFormPicture(d.dc, hw);     // 同上: Cls 不清 Picture
     vb6_DrawRelease(&d, hwnd);
     vb6_DrawSetCurX(hw, 0);

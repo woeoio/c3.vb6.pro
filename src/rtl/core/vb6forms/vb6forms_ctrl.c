@@ -803,6 +803,17 @@ void* vb6_GetControlFontName(void* hwnd) {
 
 void vb6_SetControlFontName(void* hwnd, void* bstrName) {
     if (!hwnd || !bstrName) return;
+    BSTR bs = (BSTR)bstrName;
+    int len = SysStringLen(bs);
+    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
+    // b890: 同语义 face 名直接返回 —— 布局每帧 target.FontName = "Small Fonts"，
+    // 旧路径每次 GetObjectW 取当前 LOGFONT、入 SetControlFontFromLogFont 再取一次。
+    {
+        BSTR cur = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+        if (cur && (int)SysStringLen(cur) == len &&
+            (len == 0 || memcmp(cur, bs, (size_t)len * sizeof(WCHAR)) == 0))
+            return;
+    }
     LOGFONTW lf;
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         // No existing font, create a default LOGFONT
@@ -814,10 +825,7 @@ void vb6_SetControlFontName(void* hwnd, void* bstrName) {
         lf.lfQuality = DEFAULT_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
     }
-    BSTR bs = (BSTR)bstrName;
-    int len = SysStringLen(bs);
-    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
-    memcpy(lf.lfFaceName, bs, len * sizeof(WCHAR));
+    memcpy(lf.lfFaceName, bs, (size_t)len * sizeof(WCHAR));
     lf.lfFaceName[len] = L'\0';
     vb6_SetControlFontFromLogFont(hwnd, &lf);
 }
@@ -829,6 +837,15 @@ void vb6_SetControlFontNameW(void* hwnd, const wchar_t* name) {
     LOGFONTW lf;
     int len;
     if (!hwnd || !name || !name[0]) return;
+    len = lstrlenW(name);
+    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
+    // b890: 与 vb6_SetControlFontName 同口径，同语义 face 名不重取 LOGFONT/比字体。
+    {
+        BSTR cur = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+        if (cur && (int)SysStringLen(cur) == len &&
+            memcmp(cur, name, (size_t)len * sizeof(WCHAR)) == 0)
+            return;
+    }
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         memset(&lf, 0, sizeof(lf));
         lf.lfHeight = -13;  // Default ~10pt
@@ -838,9 +855,7 @@ void vb6_SetControlFontNameW(void* hwnd, const wchar_t* name) {
         lf.lfQuality = DEFAULT_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
     }
-    len = lstrlenW(name);
-    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
-    memcpy(lf.lfFaceName, name, len * sizeof(WCHAR));
+    memcpy(lf.lfFaceName, name, (size_t)len * sizeof(WCHAR));
     lf.lfFaceName[len] = L'\0';
     vb6_SetControlFontFromLogFont(hwnd, &lf);
 }
@@ -884,6 +899,17 @@ int vb6_ControlFontPixelHeight(void* hwnd) {
 
 void vb6_SetControlFontSize(void* hwnd, float sizePt) {
     if (!hwnd) return;
+    // b890: 同值字号不取 LOGFONT、不比对 HFONT、不重写两枚 FontPt 属性。
+    // 布局每帧每节点 `target.FontSize = 7`，选中引脚标签 `= 6`，b889 已让
+    // SetControlFontFromLogFont 同值早退，这里再把进门前那一趟 GetObjectW
+    // 与两枚 SetPropW 也省掉 (字号自存值即上一次成功应用的值)。
+    {
+        DWORD bits;
+        memcpy(&bits, &sizePt, sizeof(bits));
+        if (GetPropW((HWND)hwnd, kFontPtSetProp) &&
+            (DWORD)(DWORD_PTR)GetPropW((HWND)hwnd, kFontPtProp) == bits)
+            return;
+    }
     LOGFONTW lf;
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         memset(&lf, 0, sizeof(lf));
@@ -1049,6 +1075,9 @@ int vb6_GetControlForeColor(void* hwnd) {
 
 void vb6_SetControlForeColor(void* hwnd, int color) {
     if (!hwnd) return;
+    // b890: 同色写入不再 SetPropW + 整窗 InvalidateRect(TRUE)。CompositionNodes
+    // layout_draw 每帧 target.ForeColor = vbWhite，同色也排一次擦底重绘是纯浪费。
+    if (vb6_GetControlForeColor(hwnd) == color) return;
     SetPropW((HWND)hwnd, L"VB6_ForeColor", (HANDLE)(INT_PTR)color);
     /* 原生控件里有一族不看窗口属性、只认自己的消息: SysTreeView32 的文字色就是
        TVM_SETTEXTCOLOR。不发给它, tree.ForeColor=&H444444 在原生树上恒为黑

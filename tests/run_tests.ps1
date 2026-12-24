@@ -10042,6 +10042,12 @@ Test-Vbp 'b888_com_project_fastcall_x86' "$Tests\b888_com_project_fastcall\B888.
 $b889Needles = @("B889-C1=True", "B889-C2=True", "B889-C3=True", "B889-EVICT=True", "B889-W4=True", "B889-W1=True", "B889-CIRC=True", "B889-REL=True", "B889-RELXY=True", "B889-ABS=True", "B889-ABSXY=True", "B889-FSAME=True", "B889-FDIFF=True", "B889-FSIZE=True", "B889-FNAME=True", "B889-FBOLD=True", "B889-DONE")
 Test-Vbp 'b889_draw_font_hotpath' "$Tests\b889_draw_font_hotpath\B889.vbp" $b889Needles
 Test-Vbp 'b889_draw_font_hotpath_x86' "$Tests\b889_draw_font_hotpath\B889.vbp" $b889Needles -Arch "x86"
+# b890: forms 填充/样式热路径（Line BF/Cls/底色线程局部缓存 GDI 实心刷、FontSize/FontName
+# 同值不取 LOGFONT、ForeColor 同色不 SetPropW/不整窗失效）。夹具断言 BF 同色/换色/20 色淘汰、
+# Cls 底色、ForeColor 读写、同值 FontSize/FontName 句柄复用与换字号换句柄。
+$b890Needles = @("B890-F1=True", "B890-F2=True", "B890-FEVICT=True", "B890-CLS=True", "B890-FDIFF=True", "B890-FSAME=True", "B890-SSAME=True", "B890-NSAME=True", "B890-SDIFF=True", "B890-DONE")
+Test-Vbp 'b890_draw_fill_noop' "$Tests\b890_draw_fill_noop\B890.vbp" $b890Needles
+Test-Vbp 'b890_draw_fill_noop_x86' "$Tests\b890_draw_fill_noop\B890.vbp" $b890Needles -Arch "x86"
 # b873: vb6_Dir 尾部路径分隔符 `/` 或 `\` 归一化并补 `*`（CompositionNodes windowWorkspace.frm menuFile_Click）——
 # 旧实现把 `App.Path & "/"` 直接交给 FindFirstFile 导致空列表；正/反斜杠目录枚举结果一致。
 $b873Needles = @("B873-FWD node=2 sub=0 txt=1", "B873-BACK node=2 sub=0 txt=1", "B873-DIR node=2 sub=1 txt=1", "B873-DONE")
