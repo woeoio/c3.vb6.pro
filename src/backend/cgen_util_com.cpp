@@ -1422,6 +1422,7 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
         idxArgs += ", " + segs[i].substr(a, b - a);
     }
     bool hasGet = false, hasLet = false;
+    bool letValByVal = true, letValByValKnown = false;
     Vb6Type propVt = Vb6Type::Unknown;
     const std::string memL = Symbol::toLower(*memP);
     const std::string clsL = Symbol::toLower(cls);
@@ -1438,9 +1439,23 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
             propVt = s->type;
         } else if (s->kind == SymbolKind::PropertyLet) {
             hasLet = true;
+            // 写回调用必须跟随 prop_let_ 末参的声明 ABI：VB6 默认 ByRef 发 T*，
+            // 显式 ByVal 发值。B166Box.cls 全 ByVal (传值)，vkBar.cls 的 Let(Value As Double)
+            // 默认 ByRef (必须递 &tmp，否则 C2440 double -> double*)。
+            if (!s->P().params.empty()) {
+                letValByVal = s->P().params.back().isByVal;
+                letValByValKnown = true;
+            }
         }
     }
     if (!hasGet || !hasLet) return false;
+    if (!letValByValKnown) {
+        std::vector<ParameterInfo> letSig;
+        if (findClassMemberWriteParams(cls, *memP, /*isSet=*/false, letSig)
+            && !letSig.empty()) {
+            letValByVal = letSig.back().isByVal;
+        }
+    }
     /* 账 #305 §11.151 (第一百六十九刀): **先算型再登记**。early-bound 调用点只在自己
      * 用得上这枚临时量时才能让它登记 —— 否则台账里多出两行「白写一次」。
      * 账 §11.152 (第一百七十刀): 型不一致不再拒绝，改成「按形参 C 型造临时量 + 两向
@@ -1480,8 +1495,9 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
         const std::string tmpS = tmp + "s";
         declText = "BSTR " + tmpS + " = " + argText + "; " + wantCType + " " + tmp +
                    " = " + narrowArgText(tmpS, wantCType, "BSTR") + ";";
+        const std::string bstrArg = letValByVal ? (tmp + "l") : ("&" + tmp + "l");
         setText = "{ BSTR " + tmp + "l = " + cstrOfVt(tmp, wantVt) + "; " + letFn + "(" +
-                  baseOnly + idxArgs + ", " + tmp + "l); vb6_BSTR_Free(" + tmp + "l); }";
+                  baseOnly + idxArgs + ", " + bstrArg + "); vb6_BSTR_Free(" + tmp + "l); }";
         relText = "vb6_BSTR_Free(" + tmpS + ");";
     } else {
         const std::string declC = conv152 ? wantCType : propC;
@@ -1493,8 +1509,16 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
                          : narrowArgText(tmp, propC, wantCType))
             : tmp;
         declText = declC + " " + tmp + " = " + declVal + ";";
-        // 写回走 Property Let 的声明档（ByVal 形参是值；ByRef 形参由 prop_let_ 声明侧自行处理）。
-        setText = letFn + "(" + baseOnly + idxArgs + ", " + setVal + ");";
+        // 写回跟随 Property Let 值形参的声明 ABI：ByVal 传值，ByRef 递地址
+        // (转换过的标量需要先落一枚 propC 临时量再取址，原值也要 &tmp)。
+        if (letValByVal) {
+            setText = letFn + "(" + baseOnly + idxArgs + ", " + setVal + ");";
+        } else if (conv152) {
+            setText = "{ " + propC + " " + tmp + "w = " + setVal + "; " + letFn + "(" +
+                      baseOnly + idxArgs + ", &" + tmp + "w); }";
+        } else {
+            setText = letFn + "(" + baseOnly + idxArgs + ", &" + tmp + ");";
+        }
         relText = (propVt == Vb6Type::String || toBstr155)
             ? "vb6_BSTR_Free(" + tmp + ");" : std::string();
     }

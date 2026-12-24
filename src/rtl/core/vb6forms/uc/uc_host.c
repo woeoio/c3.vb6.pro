@@ -260,8 +260,11 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     vb6_UserControl_ScaleMode = ucMode175;
     /* 账 #305 第二百九十二刀: 非 WM_PAINT 期间的 UserControl.hDC = AutoRedraw 持久表面
        (VB6 语义). 没写过 .AutoRedraw = True 的控件仍旧是 NULL, 老行为不变。*/
+    /* 账 #305 第五百刀: 创建期 .ctl AutoRedraw 建面时窗口常还是 0 尺寸 ⇒ adEnsure 早退, 
+       adSurf.memDC 为空。这里 adOn 为真就按需 ensure (窗口已定尺寸)，否则 hDC 会是 NULL，
+       RefreshPrivate 里的渐变/边框/Print 全部丢弃。 */
     vb6_UserControl_hDC = r->hdc ? r->hdc
-                        : (r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : NULL);
+                        : (r->adOn || r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : NULL);
     vb6_UserControl_ContainerHwnd = r->parent;   // 账 #180: 不再折成 int32_t
     vb6_UserControl_Enabled = r->enabled;
     if (r->font) {
@@ -471,7 +474,21 @@ void vb6_UserControl_Cls(void) {
     // 账 #305 第二百九十二刀: 例外是 AutoRedraw 控件 —— 它的表面是常驻的, Cls 必须
     // 真的把它清成 ambient 底色 (FrameW 的 DrawFrame 就以 Cls 开头)。
     vb6_UCRec* r = vb6_ucCurrent;
-    if (r && r->adSurf.memDC) vb6_uc_autoRedrawCls(r);
+    if (!r) return;
+    /* 账 #305 第五百刀: VB6 的 UserControl.hDC 在 WM_PAINT 之外也有效 —— 控件在属性过程
+       里 `bNotOk=False: UserControl_Paint: bNotOk=True` 手工调绘制、并用 Cls 开头时，
+       绘制落在常驻表面上，下一次 WM_PAINT 由宿主贴回 (vkTextBox 的图例渐变/边框/旋转字
+       整块缺失)。以前非 AutoRedraw 控件 hDC=NULL ⇒ Cls 空转、之后所有 GDI 调用丢弃。
+       这里在 WM_PAINT 之外的 Cls 按需建表面并交回 hDC；透明控件保持原路径。 */
+    if (!r->adSurf.memDC && !r->hdc && r->hwnd &&
+        !(r->desc && r->desc->transparent)) {
+        HDC adc = vb6_uc_autoRedrawDC(r);
+        if (adc) { vb6_UserControl_hDC = adc; return; }
+    }
+    if (r->adSurf.memDC) {
+        vb6_uc_autoRedrawCls(r);
+        if (!r->hdc) vb6_UserControl_hDC = vb6_uc_autoRedrawDC(r);
+    }
 }
 // 账 #305 第二百九十二刀: 代码生成侧的 `UserControl.AutoRedraw = v` 落到这里
 // (判据同 Extender 那条通道: 写侧出口在 cgen 里只此一处, RTL 只留这一个入口)。

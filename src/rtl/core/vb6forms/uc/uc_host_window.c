@@ -248,16 +248,30 @@ static void vb6_uc_adEnsure(vb6_UCRec* r) {
     int32_t w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w <= 0 || h <= 0) return;
     if (r->adSurf.memDC && r->adSurf.w == w && r->adSurf.h == h) return;
-    vb6_uc_dibDestroy(&r->adSurf);
+    /* 账 #305 第五百刀: AutoRedraw 表面随宿主窗口缩放时保留旧像素 (VB6 的重设位图
+       会保留已画内容)。以前直接 destroy+create ⇒ 只画一次、之后 bNotOk=True 不再
+       重画的控件 (vkListBox 空列表里的 VS 滚动条) 在 Resize 后整块变空白。 */
+    vb6_UCDib oldSurf = r->adSurf;
+    memset(&r->adSurf, 0, sizeof(r->adSurf));
     vb6_uc_dibCreate(&r->adSurf, NULL, w, h);
     if (r->adSurf.memDC) {
         vb6_uc_fillAmbient(r->adSurf.memDC, w, h, r->ambientBack);
+        if (oldSurf.memDC) {
+            int32_t cw = oldSurf.w < w ? oldSurf.w : w;
+            int32_t ch = oldSurf.h < h ? oldSurf.h : h;
+            if (cw > 0 && ch > 0)
+                BitBlt(r->adSurf.memDC, 0, 0, cw, ch, oldSurf.memDC, 0, 0, SRCCOPY);
+        }
         /* VB6 的 hDC 默认 TRANSPARENT (GDI 新 DC 的默认是 OPAQUE + 白底), 且文本色
            跟着 UserControl.ForeColor。AutoRedraw 的绘制全发生在这张持久表面上,
            少这一步就会把每个字画成白底方块。 */
         SetBkMode(r->adSurf.memDC, TRANSPARENT);
         SetTextColor(r->adSurf.memDC, vb6_uc_resolve_color(vb6_UserControl_ForeColor));
+    } else {
+        r->adSurf = oldSurf;
+        memset(&oldSurf, 0, sizeof(oldSurf));
     }
+    if (oldSurf.memDC) vb6_uc_dibDestroy(&oldSurf);
     if (getenv("C3_AD_TRACE")) {
         fprintf(stderr, "[AD-ensure] type=%s hwnd=%p w=%d h=%d\n",
                 r->desc ? r->desc->typeName : "?", (void*)r->hwnd, (int)w, (int)h);
@@ -276,7 +290,10 @@ HDC vb6_uc_autoRedrawDC(vb6_UCRec* r) {
    返回它的持久位图 DC；否则 NULL 走原路径。 */
 HDC vb6_UC_AutoRedrawDCForHwnd(void* hw) {
     vb6_UCRec* r = hw ? vb6_uc_findByHwnd(hw) : NULL;
-    if (!r || !r->adOn || !r->adSurf.memDC) return NULL;
+    /* 账 #305 第五百刀: 常驻表面只要存在就是 UC 的绘图面 (含 WM_PAINT 外 Cls 按需建的
+       那一档，以及 AutoRedraw 关掉后留下当底图的表面)。以前还要求 r->adOn ⇒ 非
+       AutoRedraw 控件 Cls 建面后，Line/Print 仍落到屏幕 DC，下一帧被表面贴图盖掉。 */
+    if (!r || !r->adSurf.memDC) return NULL;
     return r->adSurf.memDC;
 }
 

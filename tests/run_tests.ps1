@@ -8641,6 +8641,14 @@ if ($Category -in @("all", "run", "vbp")) {
     $b910DispNeedles = @("disp-h=42|t=raw-ok")
     Test-Vbp 'b910_dispview_raw' "$Tests\b910_dispview_raw\B910Disp.vbp" $b910DispNeedles -Arch "x86"
 
+# b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
+$b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
+Test-Vbp 'b911_prop_let_byref' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles
+Test-Vbp 'b911_prop_let_byref_x86' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles -Arch 'x86'
+# b912: UserControl AutoRedraw 持久表面在窗口缩放时保留已画像素；属性过程/Form_Load 手工绘制时 hDC 必须有效并可读回。
+$b912Needles = @('B912-HDC=True', 'B912-1=True', 'B912-2=True', 'B912-DONE')
+Test-Vbp 'b912_uc_autoredraw_resize' "$Tests\b912_uc_autoredraw_resize\B912.vbp" $b912Needles
+Test-Vbp 'b912_uc_autoredraw_resize_x86' "$Tests\b912_uc_autoredraw_resize\B912.vbp" $b912Needles -Arch 'x86'
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
     # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换

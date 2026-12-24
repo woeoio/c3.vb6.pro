@@ -1,0 +1,5 @@
+Type=Exe
+Form=Fr912.frm
+UserControl=Uc912; Uc912.ctl
+Startup="Fr912"
+ExeName32="B912.exe"
