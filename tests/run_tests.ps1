@@ -10175,6 +10175,22 @@ Test-VbpBuild "b902_crossmod_com_global_raw_x86" "$Tests\b902_crossmod_com_globa
 Test-VbpBuild "b902_crossmod_com_global_raw_x64" "$Tests\b902_crossmod_com_global_raw\B902.vbp" -Arch "x64" -ExtraArgs @(
     ('--typelib "' + "$Tests\b902_crossmod_com_global_raw\fake_decl.tlb" + '"'),
     ('--abi-typelib "' + "$Tests\b902_crossmod_com_global_raw\fake_abi.tlb" + '"'))
+# b903: ByRef UDT 解引用字段链左值（(*b).Field）必须直接取址，不能落 (&(int32_t){(*b).Field}) 副本
+# 综合测试 VBDX9BAS CWLoadPic: D3DXCreateTextureFromFileExW(..., Pic.Tex) 出参纹理指针写临时量丢失 → Pic.Tex NULL
+Test-CodegenNote "b903_byref_udt_deref_field_shape" @("$Tests\b903_byref_udt_deref_field\B903.vbp") @(
+    'vb6_SetValue(&((*b).Value))') @(
+    '(&(int32_t){(*b).Value')
+$b903Needles = @("B903-VALUE=123", "B903-DONE")
+Test-Vbp 'b903_byref_udt_deref_field' "$Tests\b903_byref_udt_deref_field\B903.vbp" $b903Needles
+Test-Vbp 'b903_byref_udt_deref_field_x86' "$Tests\b903_byref_udt_deref_field\B903.vbp" $b903Needles -Arch "x86"
+# b904: raw vtable record* 形参（VBDX9 GetDeviceCaps，typelib 标 [in]）实参为左值时传实参本身地址，
+# 写回 CWD3Dc9 保留（修前拷进 __rvrec 临时量丢失 → DevCaps/VertexShaderVersion 全零 → 软件顶点处理/精灵异常）
+Test-CodegenNote "b904_raw_vtable_udt_ptr_lvalue_shape" @("$Tests\b904_raw_vtable_udt_ptr_lvalue\B904.vbp") @(
+    '(void*)&(caps)') @(
+    'vb6_type_D3DCAPS9 __rvrec')
+$b904Needles = @("B904-MAXTEX=True", "B904-DEVCAPS=True", "B904-DONE")
+Test-Vbp 'b904_raw_vtable_udt_ptr_lvalue' "$Tests\b904_raw_vtable_udt_ptr_lvalue\B904.vbp" $b904Needles
+Test-Vbp 'b904_raw_vtable_udt_ptr_lvalue_x86' "$Tests\b904_raw_vtable_udt_ptr_lvalue\B904.vbp" $b904Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是
@@ -12734,7 +12750,7 @@ Test-Vbp "b842_form_ctrl_picture_fold_x86" "$Tests\b842_form_ctrl_picture_fold\B
 $b843Expected = @("B843-VIS=True", "B843-EN=True")
 Test-Vbp "b843_qualified_uc_prop_write" "$Tests\b843_qualified_uc_prop_write\B843.vbp" $b843Expected
 Test-Vbp "b843_qualified_uc_prop_write_x86" "$Tests\b843_qualified_uc_prop_write\B843.vbp" $b843Expected -Arch "x86"
-
+
 # b844: 窗体 Public 晚绑定分派补齐 Optional `_has_*` 尾标志/缺省实参；限定 `Me.Uc1.Method` 形参表按真实 UC 解析。
 $b844Expected = @("B844-OPT=True:7", "B844-OPT=False:3", "B844-FN=10:8", "B844-UC=True:5", "B844-UC=False:9")
 Test-Vbp "b844_formpub_optional_qualified_uc" "$Tests\b844_formpub_optional_qualified_uc\B844.vbp" $b844Expected

@@ -1801,6 +1801,11 @@
                         argValLv092z = argValLv092z.substr(0, lvCmPos092z);
                     }
                     bool isLvChain092z = !argValLv092z.empty() && (std::isalpha(static_cast<unsigned char>(argValLv092z[0])) || argValLv092z[0] == '_');
+                    // b903 (VBDX9 CWLoadPic: D3DXCreateTextureFromFileExW(..., Pic.Tex)):
+                    // 解引用字段链 `(*p).Field` 同样可寻址。旧扫描不认括号，会把上面
+                    // Fix 090k 判出的 true 又扫回 false，落到 `(&(intptr_t){(*Pic).Tex})`
+                    // 复合字面量副本 —— 出参纹理指针写进临时量即丢，Pic.Tex 永远 NULL。
+                    size_t scanStart092z = 0;
                     if (!isLvChain092z && argValLv092z.size() > 2 && argValLv092z[0] == '(' && argValLv092z[1] == '*') {
                         // Fix 090k: (*ptr)->field / (*ptr).field 解引用字段链也是左值
                         int depth092z = 0;
@@ -1815,6 +1820,7 @@
                                          (argValLv092z[ci092z + 1] == '-' && ci092z + 2 < argValLv092z.size()
                                           && argValLv092z[ci092z + 2] == '>'))) {
                                         isLvChain092z = true;
+                                        scanStart092z = ci092z + 1;  // 跳过 (*...) 组，只校验后续字段链
                                     }
                                     break;
                                 }
@@ -1863,10 +1869,10 @@
                     }
                     if (isSaAtField113f) isLvChain092z = true;
                     if (isLvChain092z && !isSaAtField113f) {
-                        for (size_t ci092z = 0; ci092z < argVal.size(); ci092z++) {
-                            char c092z = argVal[ci092z];
+                        for (size_t ci092z = scanStart092z; ci092z < argValLv092z.size(); ci092z++) {
+                            char c092z = argValLv092z[ci092z];
                             if (std::isalnum(static_cast<unsigned char>(c092z)) || c092z == '_' || c092z == '.') continue;
-                            if (c092z == '-' && ci092z + 1 < argVal.size() && argVal[ci092z + 1] == '>') { ci092z++; continue; }
+                            if (c092z == '-' && ci092z + 1 < argValLv092z.size() && argValLv092z[ci092z + 1] == '>') { ci092z++; continue; }
                             isLvChain092z = false;
                             break;
                         }

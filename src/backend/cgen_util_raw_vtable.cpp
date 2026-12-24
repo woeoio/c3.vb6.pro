@@ -458,9 +458,15 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
             Expr* an = (vi < args.size()) ? args[vi] : nullptr;
             const bool simpleLv = an
                 && (an->kind == ASTNodeKind::IdentifierExpr
-                    || an->kind == ASTNodeKind::MemberAccessExpr)
+                    || an->kind == ASTNodeKind::MemberAccessExpr
+                    || an->kind == ASTNodeKind::WithMemberExpr)
                 && !(av.size() && av.back() == ')');
-            if (ti.isOut && simpleLv) {
+            // b904 (VBDX9 GetDeviceCaps): typelib 把 D3DCAPS9* 标成 [in]，旧判据要求
+            // ti.isOut 才取实参地址，于是 D3DCAPS9 先拷进 __rvrec 局部量再传址，
+            // 被调方写回落在临时量上丢弃 —— CWD3Dc9 全零 → JSorH 退化成软件顶点处理、
+            // VertexShaderVersion=0。record* 形参只要实参是可寻址左值就直接交它
+            // 自己的地址（in/out、in 都成立；右值/表达式仍走临时量）。
+            if (simpleLv) {
                 bound.push_back({"(void*)&(" + av + ")", "void*"});
             } else {
                 const std::string rv = "__rvrec" + std::to_string(tempCounter_++);
