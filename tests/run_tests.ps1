@@ -10191,6 +10191,21 @@ Test-CodegenNote "b904_raw_vtable_udt_ptr_lvalue_shape" @("$Tests\b904_raw_vtabl
 $b904Needles = @("B904-MAXTEX=True", "B904-DEVCAPS=True", "B904-DONE")
 Test-Vbp 'b904_raw_vtable_udt_ptr_lvalue' "$Tests\b904_raw_vtable_udt_ptr_lvalue\B904.vbp" $b904Needles
 Test-Vbp 'b904_raw_vtable_udt_ptr_lvalue_x86' "$Tests\b904_raw_vtable_udt_ptr_lvalue\B904.vbp" $b904Needles -Arch "x86"
+# b905: UDT 里的类型库 COM 接口字段 (CWPic.Tex As Direct3DTexture9) 成员调用必须走 raw vtable,
+# 不能落 vb6_ComCall(IDispatch 晚绑定) — 综合测试 CWPicGetPixel 的 Pic.Tex.LockRect 晚绑定失败,
+# lrc.pBits 保持 NULL → GetMem4(NULL) access violation (鼠标 hover 蜘蛛直接退出).
+Test-CodegenNote "b905_udt_com_field_raw_vtable_shape" @("$Tests\b905_udt_com_field_raw_vtable\B905.vbp") @(
+    'vb6_ObjectRequireSet((void*)((*Pic).Tex))',
+    '(*(void***)(void*)__rvrecv0)[19]',
+    '(*(void***)(void*)__rvrecv1)[20]',
+    '(void*)&(lrc)',
+    '(void*)&(rc)') @(
+    'L"LockRect"',
+    'L"UnlockRect"',
+    'vb6_ComCall((*Pic).Tex')
+$b905Needles = @("B905-DONE")
+Test-Vbp 'b905_udt_com_field_raw_vtable' "$Tests\b905_udt_com_field_raw_vtable\B905.vbp" $b905Needles
+Test-Vbp 'b905_udt_com_field_raw_vtable_x86' "$Tests\b905_udt_com_field_raw_vtable\B905.vbp" $b905Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

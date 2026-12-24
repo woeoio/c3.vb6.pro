@@ -460,6 +460,61 @@
             comObjExpr_ = objExpr;
             comMemberName_ = node.memberName;
             isComMarker_ = true;
+            // b905: 字段实际 C 类型是 vb6_ComIface_X* (类型库 COM 接口/CoClass) 且
+            // 该接口有 raw vtable ABI 时, 必须走前期绑定纯 vtable 调用而不是
+            // vb6_ComCall(IDispatch 晚绑定) — 后者对非 IDispatch 接口必崩
+            // (综合测试 CWPic.Tex As Direct3DTexture9: Pic.Tex.LockRect 返回
+            // 失败、lrc.pBits 为空, 随后 GetMem4(NULL) access violation).
+            // 仅对 raw-vtable 符号开启, 避免影响 Collection 等既有晚绑定路径.
+            {
+                // 被访问对象 node.object 是内层字段访问 (如 Pic.Tex), 从它的 AST
+                // 取字段所属 UDT 与字段名, 再查字段类型引用名 → COM 符号.
+                std::string ownerUdtCType;
+                std::string fieldName;
+                if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+                    const auto& innerMa = static_cast<const MemberAccessExpr&>(*node.object);
+                    fieldName = innerMa.memberName;
+                    if (innerMa.object) ownerUdtCType = inferUdtTypeOfExpr(*innerMa.object);
+                } else if (node.object && node.object->kind == ASTNodeKind::WithMemberExpr) {
+                    const auto& wm = static_cast<const WithMemberExpr&>(*node.object);
+                    fieldName = wm.memberName;
+                    if (!withObjectVars_.empty()) {
+                        auto vit = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+                        if (vit != knownUdtVars_.end()) ownerUdtCType = vit->second;
+                    }
+                }
+                Symbol* comFieldSym = nullptr;
+                const std::string udtPrefix = "vb6_type_";
+                if (ownerUdtCType.rfind(udtPrefix, 0) == 0 && !fieldName.empty()) {
+                    Symbol* udtSym = lookupTypeSymbol(ownerUdtCType.substr(udtPrefix.size()));
+                    if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
+                        const std::string memLower = Symbol::toLower(fieldName);
+                        for (const auto& mi : udtSym->udtMembers) {
+                            if (Symbol::toLower(mi.name) != memLower) continue;
+                            if (!mi.typeRefName.empty()) {
+                                const std::string tn = mi.typeRefName;
+                                std::string shortNm = tn;
+                                size_t dotPos = shortNm.find('.');
+                                if (dotPos != std::string::npos) shortNm = shortNm.substr(dotPos + 1);
+                                Symbol* refSym = lookupTypeSymbol(tn);
+                                if (!refSym) refSym = lookupTypeSymbol(shortNm);
+                                if (!refSym) refSym = symTab_.lookupModule(tn);
+                                if (!refSym) refSym = symTab_.lookupModule(shortNm);
+                                if (!refSym) refSym = symTab_.lookup(shortNm);
+                                if (refSym && (refSym->kind == SymbolKind::ComClass ||
+                                               refSym->kind == SymbolKind::ComInterface)) {
+                                    comFieldSym = refSym;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (comFieldSym && isRawVtableSymbol(comFieldSym)) {
+                    isEarlyBoundCom_ = true;
+                    earlyBoundSym_ = comFieldSym;
+                }
+            }
             lastExpr_ = objExpr;
             return;
         }
