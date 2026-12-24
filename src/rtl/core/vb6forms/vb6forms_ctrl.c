@@ -542,6 +542,10 @@ void vb6_ControlMove(void* hwnd, double L, double T, double W, double H, int mas
      *   (ucFolder.ViewArea_Resize 里自己就 Move 视图窗体)。*/
     int sizeChanged = ((w != rc.right - rc.left) || (h != rc.bottom - rc.top));
     SetWindowPos(hW, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    /* AutoRedraw 控件运行时被 Move 放大/缩小时，VB6 会按新客户区重建持久位图。
+       与 SetControlWidth/Height 同口径：否则 Form_Resize 里 Move 满窗的
+       PictureBox 记忆位图仍停在设计期尺寸，背景重绘会被旧尺寸裁切。 */
+    if (sizeChanged && GetPropW(hW, L"VB6_AutoRedrawDC")) vb6_AutoRedrawRefit(hW);
     /* 账 (Outlook2013 日历只铺 561px): 原地激活的 OCX 要 SetObjectRects 才会重排
        自己的客户区 —— 只挪控件窗口, 内层 XTPCalendar 仍停在设计尺寸。 */
     vb6_OcxHost_SyncRects(ctlObj);

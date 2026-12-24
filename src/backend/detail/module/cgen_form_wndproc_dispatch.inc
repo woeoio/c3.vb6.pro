@@ -545,7 +545,9 @@
     {
         std::string formUnloadFn = cProcName(std::string(formEvtBase334) + "_Unload", AccessLevel::Private);
         auto* formUnloadSym2 = symTab_.lookup(std::string(formEvtBase334) + "_Unload");
-        if (formUnloadSym2) {
+        std::string queryUnloadFn = cProcName(std::string(formEvtBase334) + "_QueryUnload", AccessLevel::Private);
+        auto* quSym = symTab_.lookup(std::string(formEvtBase334) + "_QueryUnload");
+        if (formUnloadSym2 || quSym) {
             // 生成trampoline: 桥接 int(*)(void) 回调和 void(int16_t*) VB6签名
             std::string trampoline = formUnloadFn + "_trampoline";
             // czUI fix (3DMenu 关闭卡顿): 先标记"卸载中"。Form_Unload 里常见的
@@ -553,24 +555,26 @@
             // vb6_UnloadForm 再发 WM_CLOSE ⇒ WM_CLOSE→Form_Unload→Unload Me→WM_CLOSE
             // 无限重入, 关窗卡一拍。RTL 的 vb6_UnloadForm 见此标记直接返回。
             c_.emitLine("SetPropW(hwnd, L\"VB6_Unloading\", (HANDLE)1);");
-            // P18-B: Form_QueryUnload - check if close is allowed before Unload
-            {
-                std::string queryUnloadFn = cProcName(std::string(formEvtBase334) + "_QueryUnload", AccessLevel::Private);
-                auto* quSym = symTab_.lookup(std::string(formEvtBase334) + "_QueryUnload");
-                if (quSym) {
-                    c_.emitLine("{ int16_t vb6_cancel = 0; int16_t vb6_unloadmode = 0; /* 0=vbFormControlMenu */");
-                    c_.emitLine("extern void " + queryUnloadFn + "(int16_t*, int16_t*); " + queryUnloadFn + "(&vb6_cancel, &vb6_unloadmode);");
-                    c_.emitLine("if (vb6_cancel != 0) { RemovePropW(hwnd, L\"VB6_Unloading\"); return 0; } /* Cancel close */ }");
-                }
+            // P18-B: Form_QueryUnload - check if close is allowed before Unload.
+            // 必须独立于 Form_Unload 是否实现：只有 QueryUnload 的窗体（如未保存提示）
+            // 同样要在 WM_CLOSE 时执行并可取消关闭。
+            if (quSym) {
+                c_.emitLine("{ int16_t vb6_cancel = 0; int16_t vb6_unloadmode = 0; /* 0=vbFormControlMenu */");
+                c_.emitLine("extern void " + queryUnloadFn + "(int16_t*, int16_t*); " + queryUnloadFn + "(&vb6_cancel, &vb6_unloadmode);");
+                c_.emitLine("if (vb6_cancel != 0) { RemovePropW(hwnd, L\"VB6_Unloading\"); return 0; } /* Cancel close */ }");
             }
-            c_.emitLine("vb6_SetFormUnloadCallback((void*)" + trampoline + ");");
-            c_.emitLine("if (vb6_QueryFormUnload() == 0) {");
-            c_.indent();
-            c_.emitLine("DestroyWindow(hwnd);");
-            c_.dedent();
-            c_.emitLine("} else {");
-            c_.emitLine("  RemovePropW(hwnd, L\"VB6_Unloading\");  /* 关闭被 Form_Unload 取消, 解除标记 */");
-            c_.emitLine("}");
+            if (formUnloadSym2) {
+                c_.emitLine("vb6_SetFormUnloadCallback((void*)" + trampoline + ");");
+                c_.emitLine("if (vb6_QueryFormUnload() == 0) {");
+                c_.indent();
+                c_.emitLine("DestroyWindow(hwnd);");
+                c_.dedent();
+                c_.emitLine("} else {");
+                c_.emitLine("  RemovePropW(hwnd, L\"VB6_Unloading\");  /* 关闭被 Form_Unload 取消, 解除标记 */");
+                c_.emitLine("}");
+            } else {
+                c_.emitLine("DestroyWindow(hwnd);");
+            }
         } else {
             c_.emitLine("DestroyWindow(hwnd);");
         }

@@ -1,0 +1,4 @@
+﻿Type=Exe
+Form=Fr892.frm
+Startup="Fr892"
+ExeName32="B892.exe"
