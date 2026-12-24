@@ -738,23 +738,39 @@ void vb6_SetControlFontFromLogFont(void* hwnd, const LOGFONTW* plf) {
          prop 会被覆写回 "Foo", 一致。 */
     LOGFONTW lf = *plf;
     {
-        /* 存 VB6 语义 face 名 (LF_FACESIZE 以内, 空串不存) */
+        /* 存 VB6 语义 face 名 (LF_FACESIZE 以内, 空串不存) —— b889: 同名不再
+           SysAllocString/RemovePropW 重造 (布局每帧每节点都设一次同名字体)。 */
         if (plf->lfFaceName[0]) {
-            BSTR old = (BSTR)RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
-            if (old) SysFreeString(old);
-            SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(plf->lfFaceName));
+            BSTR old = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+            if (!old || lstrcmpW(old, plf->lfFaceName) != 0) {
+                if (old) {
+                    RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+                    SysFreeString(old);
+                }
+                SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(plf->lfFaceName));
+            }
         }
         /* 位图别名映射 (只影响渲染层) */
         if (lstrcmpW(lf.lfFaceName, L"MS Sans Serif") == 0) {
             wcscpy(lf.lfFaceName, L"Tahoma");
         }
     }
-    HFONT hNewFont = CreateFontIndirectW(&lf);
-    if (!hNewFont) return;
-    // 旧字体先按"我们存过的那张"找，找不到才退回问窗口 —— 顺序反了会双删：
+    // b889: 旧字体先按"我们存过的那张"找，找不到才退回问窗口 —— 顺序反了会双删：
     // 真记字体的那几类控件（EDIT/BUTTON…）WM_GETFONT 回来的就是我们上一轮存进去的那张。
     HFONT hOldFont = vb6_ControlFontStored((HWND)hwnd);
     if (!hOldFont) hOldFont = vb6_ControlFont((HWND)hwnd);
+    // b889: 请求的 LOGFONT 与当前字体逐字段相同 ⇒ 只更新了上面的语义名，无需
+    // CreateFontIndirectW + WM_SETFONT + DeleteObject + InvalidateRect(TRUE)。
+    // 布局热路径同值反复设 FontName/FontSize (每帧每节点 7 / 选中引脚 6) 正是这一档。
+    if (hOldFont) {
+        LOGFONTW curLf;
+        if (GetObjectW(hOldFont, sizeof(curLf), &curLf) == (int)sizeof(curLf) &&
+            memcmp(&curLf, &lf, sizeof(lf)) == 0) {
+            return;
+        }
+    }
+    HFONT hNewFont = CreateFontIndirectW(&lf);
+    if (!hNewFont) return;
     SendMessageW((HWND)hwnd, WM_SETFONT, (WPARAM)hNewFont, (LPARAM)TRUE);
     vb6_ControlFontStore((HWND)hwnd, hNewFont);
     // Force redraw
@@ -877,9 +893,8 @@ void vb6_SetControlFontSize(void* hwnd, float sizePt) {
         lf.lfQuality = DEFAULT_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
     }
-    HDC hdc = GetDC(NULL);
-    int dpi = GetDeviceCaps(hdc, LOGPIXELSY);
-    ReleaseDC(NULL, hdc);
+    /* b889: 走缓存的 vb6_DpiY，不再每次 GetDC(NULL)+GetDeviceCaps+ReleaseDC */
+    int dpi = vb6_DpiY();
     if (dpi <= 0) dpi = 96;
     // Convert points to pixel height (negative for character height)
     lf.lfHeight = vb6_UC_FontHeightPx((double)sizePt, dpi);   /* 同一位主人, 不再自己四舍五入 */

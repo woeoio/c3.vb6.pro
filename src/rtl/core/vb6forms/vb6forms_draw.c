@@ -150,8 +150,11 @@ static int vb6_DrawScaleMode(void* hwnd) {
 // (ScaleLeft/ScaleTop)、**再按跨度** (ScaleWidth/ScaleHeight) 把客户区像素摊开。
 // 原点与跨度都住在这枚窗口自己身上, 所以这一档只能在码头里做 —— vb6_ScaleUserToPx
 // 那一对没有 hwnd, 答不了这一问; 其余六档仍交它们 (本文件不许自带第二份单位口径, S7)。
-static double vb6_DrawUserToPx(void* hwnd, double v, int vert) {
-    const int mode = vb6_DrawScaleMode(hwnd);
+// b889: 已经问过 ScaleMode 的调用方可以把它传进来 —— Line / Circle 每条线原来每个坐标
+// 各问一次 (4 次 GetProp 双问)，现在整条线问一次即可。mode==3 (Pixel) 直接按
+// vb6_ScaleUserToPx 的同一舍入口径返回，省掉每坐标一次的 ScaleUnitsPerPx/DPI 分支。
+static double vb6_DrawUserToPxMode(void* hwnd, double v, int vert, int mode) {
+    if (mode == 3) return (double)(int)(v + (v >= 0 ? 0.5 : -0.5));
     if (mode == 0) {
         double left = 0.0, top = 0.0, sw = 0.0, sh = 0.0;
         if (vb6_UserScaleOf(hwnd, &left, &top, &sw, &sh)) {
@@ -167,6 +170,48 @@ static double vb6_DrawUserToPx(void* hwnd, double v, int vert) {
     }
     return (double)vb6_ScaleUserToPx(v, mode, vert);
 }
+
+static double vb6_DrawUserToPx(void* hwnd, double v, int vert) {
+    return vb6_DrawUserToPxMode(hwnd, v, vert, vb6_DrawScaleMode(hwnd));
+}
+
+// b889: GDI 画笔小缓存 (线程局部, 16 槽). 旧路径每次 Line/Circle 都 CreatePen+DeleteObject,
+// 布局里网格/样条/连线每帧几千条同色线把 GDI 句柄表打穿。按 (颜色, 宽度, 圆帽) 复用；
+// 槽满时轮转并删除被替换的旧画笔 (调用点用 SelectObject 恢复旧笔后再换槽，不存在仍选中的句柄)。
+#ifdef _WIN32
+typedef struct {
+    COLORREF color;
+    int width;
+    int cap;
+    HPEN pen;
+} vb6_pen_cache_entry;
+#define VB6_PEN_CACHE_SLOTS 16
+static __declspec(thread) vb6_pen_cache_entry g_vb6PenCache[VB6_PEN_CACHE_SLOTS];
+static __declspec(thread) unsigned g_vb6PenCacheNext = 0;
+
+static HPEN vb6_DrawCachedPen(COLORREF c, int w, int roundCap) {
+    const int cap = roundCap ? PS_ENDCAP_ROUND : 0;
+    for (int i = 0; i < VB6_PEN_CACHE_SLOTS; i++) {
+        vb6_pen_cache_entry* e = &g_vb6PenCache[i];
+        if (e->pen && e->color == c && e->width == w && e->cap == cap) return e->pen;
+    }
+    HPEN pen = CreatePen(PS_SOLID | cap, w, c);
+    if (!pen) return NULL;
+    unsigned slot = (g_vb6PenCacheNext++) % VB6_PEN_CACHE_SLOTS;
+    vb6_pen_cache_entry* e = &g_vb6PenCache[slot];
+    if (e->pen) DeleteObject(e->pen);
+    e->color = c;
+    e->width = w;
+    e->cap = cap;
+    e->pen = pen;
+    return pen;
+}
+#else
+static HPEN vb6_DrawCachedPen(unsigned int c, int w, int roundCap) {
+    (void)roundCap;
+    return CreatePen(PS_SOLID, w, (COLORREF)c);
+}
+#endif
 
 static double vb6_DrawPxToUser(void* hwnd, double px, int vert) {
     const int mode = vb6_DrawScaleMode(hwnd);
@@ -263,8 +308,13 @@ void vb6_Form_Line(void* hwnd,
                    int32_t hasColor, int32_t color,
                    int32_t style) {
     HWND hw = (HWND)hwnd;
-    int cx = vb6_DrawCurX(hw);
-    int cy = vb6_DrawCurY(hw);
+    // b889: 显式绝对坐标 (has1&&has2&&!step1&&!step2，布局样条/网格/连线全是这一形)
+    // 不读 CurrentX/Y —— 旧路径每段多两枚 GetPropW。
+    int cx = 0, cy = 0;
+    if (!has1 || step1 || !has2 || step2) {
+        cx = vb6_DrawCurX(hw);
+        cy = vb6_DrawCurY(hw);
+    }
 
     int ax, ay, bx, by;
     if (has1) { ax = (int)x1; ay = (int)y1; if (step1) { ax += cx; ay += cy; } }
@@ -278,15 +328,16 @@ void vb6_Form_Line(void* hwnd,
 
     vb6_draw_dc_t d = vb6_DrawAcquire(hwnd);
     if (!d.dc) return;
-    double pax = vb6_DrawUserToPx(hwnd, ax, 0);
-    double pay = vb6_DrawUserToPx(hwnd, ay, 1);
-    double pbx = vb6_DrawUserToPx(hwnd, bx, 0);
-    double pby = vb6_DrawUserToPx(hwnd, by, 1);
+    const int scaleMode = vb6_DrawScaleMode(hwnd);
+    double pax = vb6_DrawUserToPxMode(hwnd, ax, 0, scaleMode);
+    double pay = vb6_DrawUserToPxMode(hwnd, ay, 1, scaleMode);
+    double pbx = vb6_DrawUserToPxMode(hwnd, bx, 0, scaleMode);
+    double pby = vb6_DrawUserToPxMode(hwnd, by, 1, scaleMode);
 
     COLORREF c = hasColor ? vb6_ColorToColorRef(color) : vb6_DrawForeColor(hwnd);
     int w = vb6_DrawGetI(hw, L"VB6_DrawWidth", 1);
     if (w < 1) w = 1;
-    HPEN pen = CreatePen(PS_SOLID | (w > 1 ? PS_ENDCAP_ROUND : 0), w, c);
+    HPEN pen = vb6_DrawCachedPen(c, w, w > 1);
     HGDIOBJ oldPen = pen ? SelectObject(d.dc, pen) : NULL;
 
     // style 位值: B=1 矩形 / C=2 椭圆 / F=4 填充。任一位置位就不是"线段"。
@@ -316,7 +367,7 @@ void vb6_Form_Line(void* hwnd,
     }
 
     if (oldPen) SelectObject(d.dc, oldPen);
-    if (pen) DeleteObject(pen);
+    /* b889: 画笔归线程局部缓存，不删 */
     vb6_DrawRelease(&d, hwnd);
 
     vb6_DrawSetCurX(hw, endX);
@@ -338,8 +389,11 @@ void vb6_Form_Circle(void* hwnd,
                      int32_t hasEnd, double endAngle,
                      int32_t hasAspect, double aspect) {
     HWND hw = (HWND)hwnd;
-    int cx = vb6_DrawCurX(hw);
-    int cy = vb6_DrawCurY(hw);
+    int cx = 0, cy = 0;
+    if (!hasXY || step) {
+        cx = vb6_DrawCurX(hw);
+        cy = vb6_DrawCurY(hw);
+    }
     int ccx = hasXY ? (int)x : cx;
     int ccy = hasXY ? (int)y : cy;
     if (step) { ccx += cx; ccy += cy; }
@@ -352,21 +406,14 @@ void vb6_Form_Circle(void* hwnd,
 
     vb6_draw_dc_t d = vb6_DrawAcquire(hwnd);
     if (!d.dc) return;
-    double dcx = vb6_DrawUserToPx(hwnd, ccx, 0);
-    double dcy = vb6_DrawUserToPx(hwnd, ccy, 1);
-    double r = vb6_DrawUserToPx(hwnd, radius, 0);
+    const int scaleMode = vb6_DrawScaleMode(hwnd);
+    double dcx = vb6_DrawUserToPxMode(hwnd, ccx, 0, scaleMode);
+    double dcy = vb6_DrawUserToPxMode(hwnd, ccy, 1, scaleMode);
+    double r = vb6_DrawUserToPxMode(hwnd, radius, 0, scaleMode);
     // 半径要按**纵横**两个方向各算一次: VB6 的 Circle 传的是缇单位下的半径,
     // 落在 DC 上是椭圆 (除非 aspect=1 且 hwnd 方正)。
     double ry = r;
     if (hasAspect && aspect > 0) ry = r / aspect;
-    else {
-        // 未给 aspect: 按本窗体的 ScaleWidth/Height 比例 ⇒ 视觉上是"正圆"
-        RECT rc; GetClientRect(hw, &rc);
-        if (rc.right > 0 && rc.bottom > 0) {
-            double sw = (double)rc.right, sh = (double)rc.bottom;
-            if (sw > 0 && sh > 0) { /* 像素正圆: rx == ry 即可, 这里保持 r */ }
-        }
-    }
     int left   = (int)(dcx - r);
     int top    = (int)(dcy - ry);
     int right  = (int)(dcx + r);
@@ -375,7 +422,7 @@ void vb6_Form_Circle(void* hwnd,
     COLORREF c = hasColor ? vb6_ColorToColorRef(color) : vb6_DrawForeColor(hwnd);
     int w = vb6_DrawGetI(hw, L"VB6_DrawWidth", 1);
     if (w < 1) w = 1;
-    HPEN pen = CreatePen(PS_SOLID, w, c);
+    HPEN pen = vb6_DrawCachedPen(c, w, 0);
     HGDIOBJ oldPen = pen ? SelectObject(d.dc, pen) : NULL;
     HGDIOBJ oldBr  = SelectObject(d.dc, GetStockObject(NULL_BRUSH));
 
@@ -400,7 +447,7 @@ void vb6_Form_Circle(void* hwnd,
 
     SelectObject(d.dc, oldBr);
     if (oldPen) SelectObject(d.dc, oldPen);
-    if (pen) DeleteObject(pen);
+    /* b889: 画笔归线程局部缓存，不删 */
     vb6_DrawRelease(&d, hwnd);
 }
 

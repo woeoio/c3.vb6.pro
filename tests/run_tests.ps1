@@ -10037,6 +10037,11 @@ Test-Vbp 'b887_ctrlparam_canvas_x86' "$Tests\b887_ctrlparam_canvas\B887.vbp" $b8
 $b888Needles = @("B888-IN=3", "B888-OUT=25", "B888-TITLE=TITLE-OK", "B888-TYPE=21", "B888-NAME=pin2", "B888-UB=1,2", "B888-VAL=42", "B888-WH=11,22", "B888-BUMP=12", "B888-SUM=6", "B888-JOIN=AB", "B888-ERR=42", "B888-DONE")
 Test-Vbp 'b888_com_project_fastcall' "$Tests\b888_com_project_fastcall\B888.vbp" $b888Needles
 Test-Vbp 'b888_com_project_fastcall_x86' "$Tests\b888_com_project_fastcall\B888.vbp" $b888Needles -Arch "x86"
+# b889: forms 绘图/字体 RTL 热路径优化（画笔线程局部缓存、显式坐标跳读 CurrentX/Y、
+# Pixel/预问 ScaleMode 换算、同值字体不重建 HFONT、SetControlFontSize 用缓存 DPI）。
+$b889Needles = @("B889-C1=True", "B889-C2=True", "B889-C3=True", "B889-EVICT=True", "B889-W4=True", "B889-W1=True", "B889-CIRC=True", "B889-REL=True", "B889-RELXY=True", "B889-ABS=True", "B889-ABSXY=True", "B889-FSAME=True", "B889-FDIFF=True", "B889-FSIZE=True", "B889-FNAME=True", "B889-FBOLD=True", "B889-DONE")
+Test-Vbp 'b889_draw_font_hotpath' "$Tests\b889_draw_font_hotpath\B889.vbp" $b889Needles
+Test-Vbp 'b889_draw_font_hotpath_x86' "$Tests\b889_draw_font_hotpath\B889.vbp" $b889Needles -Arch "x86"
 # b873: vb6_Dir 尾部路径分隔符 `/` 或 `\` 归一化并补 `*`（CompositionNodes windowWorkspace.frm menuFile_Click）——
 # 旧实现把 `App.Path & "/"` 直接交给 FindFirstFile 导致空列表；正/反斜杠目录枚举结果一致。
 $b873Needles = @("B873-FWD node=2 sub=0 txt=1", "B873-BACK node=2 sub=0 txt=1", "B873-DIR node=2 sub=1 txt=1", "B873-DONE")
