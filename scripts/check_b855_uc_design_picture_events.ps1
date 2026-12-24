@@ -45,7 +45,9 @@ Has "R1 设计子控件事件循环纳 PictureBox" (
     $fc.Contains('(isPicB ? "_ucDesignPicProc_" : "_ucDesignEditProc_")'))
 Has "R1 PictureBox 分支挂接子类 WndProc" (
     $fc.Contains('auto subIt = designEditSubMap.find(child.controlName);') -and
-    $fc.Contains('vb6_InstallControlSubclass((void*)vb6_hwnd_" + cIdent(child.controlName)'))
+    # b907: 设计面子控件句柄统一走 kidHwndExpr (普通控件 vb6_hwnd_<name> / 控件数组
+    # vb6_CtrlArr_GetAt(&vb6_arr_<name>, idx))，两者都必须挂同一枚子类 WndProc。
+    $fc.Contains('vb6_InstallControlSubclass((void*)" + kidHwndExpr'))
 Has "R1 PictureBox 不接 Key*/Change 语义" (
     $fc.Contains('if (!isPicB) ei.changeFn = eventHandlerFn(child.controlName, "_Change");'))
 

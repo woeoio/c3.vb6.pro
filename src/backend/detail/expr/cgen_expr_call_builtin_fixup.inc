@@ -108,7 +108,9 @@
                                 ctrlOrig224 = itCn224->second;
                             callee = "vb6_form_uc_ctrl_load_" + cIdent(formOrig224)
                                    + "_" + cIdent(ctrlOrig224);
-                            argList = idxArg224 + ", " + parent224
+                            // b911: .ctl 设计面的加载器是逐实例表，需要 me 选表。
+                            argList = (isDesignerModule_ ? std::string("(void*)me, ") : std::string())
+                                    + idxArg224 + ", " + parent224
                                     + ", (void*)GetModuleHandleW(NULL)";
                         } else {
                             callee = "vb6_CtrlArr_Load";

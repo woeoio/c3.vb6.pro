@@ -8,13 +8,16 @@
 # 「作为对象交出去发什么 C」只有 CCodeGen::ctrlObjectRefExpr 一处回答。
 #
 # 规则 (改坏了会红, 不是装饰):
-#   S1  emitSetObjectRhs( 在 src/backend 里恰好 9 处 = 声明 + 定义 + **七个** Set 右值发码点
+#   S1  emitSetObjectRhs( 在 src/backend 里恰好 13 处 = 声明 + 定义 + **十一个** Set 右值发码点
 #       (MyBase 属性写 / `Set x = New …` 求值副作用 / 控件属性原生 setter / 跨类 prop_set_ /
-#        COM SetRef / 主路 / **窗体 Public 对象变量写**)。
+#        COM SetRef / 主路 / **窗体 Public 对象变量写** / **b907 Extender·Ambient 只读忽略 ×2 路**
+#        / **b907 FastCollection.Item 只读忽略 ×2 路**)。
 #       少一处 = 又有一个 Set 出口没问它 (本账的形状)；多一处 = 有人在抄第二份。
 #       第七个站点 (账 #305 第三百四十四刀) 是 `Set frmD.fMain = Me` 这一类: 窗体 Public 变量
 #       的 C 存储是裸全局 (frmDocument.c `void* fMain`), 右值仍须由本出口折对象上下文,
 #       只是落点写成普通赋值而不是 vb6_ComSetRef —— 是真实的一类 Set 语句, 不是重复发码。
+#       后四个站点是 b907/b910 遇到的 VB6 只读目标 `Set Extender = UserControl.Extender`
+#       与 `Set Col.Item(i) = obj`: 不落写回但仍须按对象上下文求值 RHS, 不能绕过唯一出口。
 #   S2  cgen_setlet_set_prop.inc 里 emitExpr(*node.value) 必须 0 处 —— 那正是"绕过唯一出口"的形
 #   S3  同一文件里 value.find("vb6_hwnd_") 必须 0 处 —— P16 那截事后手术不许回来
 #   S4  ctrlObjectRefExpr( **剔除注释后**恰好 5 处 = 声明 + 定义 + 三位消费点
@@ -80,11 +83,11 @@ function Count-CodePat([string]$pattern, [string]$fileName) {
 
 # ---- S1: 唯一出口的站点计数 ----
 $s1 = Count-Pat 'emitSetObjectRhs\s*\('
-if ($s1 -ne 9) { $bad += ("S1 emitSetObjectRhs sites = " + $s1 + " (need exactly 9: decl + def + 7 Set RHS sites)") }
+if ($s1 -ne 13) { $bad += ("S1 emitSetObjectRhs sites = " + $s1 + " (need exactly 13: decl + def + 11 Set RHS sites)") }
 # 7 个发码点的形状也必须都还在 (全仓只有这一种调用写法); 少一处 = 某一类 Set 右值又绕过了唯一出口。
 $s1c = Count-Pat 'emitSetObjectRhs\(node\.value(?:,\s*[^;]+)?\);'
-if ($s1c -ne 7) { $bad += ("S1 emitSetObjectRhs(node.value) call sites = " + $s1c +
-                            " (need exactly 7; a station that stopped asking the authority, or a second copy of it)") }
+if ($s1c -ne 11) { $bad += ("S1 emitSetObjectRhs(node.value) call sites = " + $s1c +
+                            " (need exactly 11; a station that stopped asking the authority, or a second copy of it)") }
 
 # ---- S2: Set 的右值不许再绕过唯一出口 ----
 $setPropFile = Join-Path $root "src\backend\detail\stmt\cgen_setlet_set_prop.inc"

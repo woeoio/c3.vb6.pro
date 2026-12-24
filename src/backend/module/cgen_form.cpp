@@ -388,11 +388,17 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 const std::string ctlId = cIdent(moduleName_);
                 const std::string cId = cIdent(ctrl.controlName);
                 const std::string fn = "vb6_form_uc_ctrl_load_" + ctlId + "_" + cId;
-                c_.emitLine("void* " + fn + "(int32_t idx, void* parent, void* hinst) {");
+                // b911: 设计面控件数组是逐实例表 (见下面 vb6_arr_<name> 宏)，加载器必须
+                // 收 me 并直接问 vb6_UC_CtrlArrOf，不能落回文件级 static 全局表 ——
+                // 否则 ucHostInit 建 Items_0 写逐实例表，Load Items(1) 写全局表，
+                // 随后 Items(1).GetValue() 从逐实例表取到 NULL 抛 91。调用点带 (void*)me。
+                c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
+                c_.emitLine("void* " + fn + "(void* inst, int32_t idx, void* parent, void* hinst) {");
                 c_.indent();
                 c_.emitLine("(void)hinst;");
                 c_.emitLine("if (idx < 0 || idx >= VB6_CTRLARR_MAX) return NULL;");
-                c_.emitLine("void* _cur = vb6_CtrlArr_GetAt(&vb6_arr_" + cId + ", idx);");
+                c_.emitLine("vb6_CtrlArr* _arr = vb6_UC_CtrlArrOf(inst, \"" + escapeCString(ctrl.controlName) + "\");");
+                c_.emitLine("void* _cur = vb6_CtrlArr_GetAt(_arr, idx);");
                 c_.emitLine("if (_cur) return _cur;");
                 c_.emitLine("char _nm[160];");
                 c_.emitLine("wsprintfA(_nm, \"%s_%d\", \"" + escapeCString(ctrl.controlName) + "\", (int)idx);");
@@ -402,7 +408,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             + std::to_string(w) + ", " + std::to_string(h)
                             + ", parent, idx);");
                 c_.emitLine("if (!_hw) return NULL;");
-                c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cId + ", idx, _hw);");
+                c_.emitLine("vb6_CtrlArr_SetAt(_arr, idx, _hw);");
                 // 新 Load 出来的 UC 元素同样重放设计期属性 (模板的图标/标题/样式)
                 emitNestedUcBagReplay(ctrl, "_hw", "");
                 c_.emitLine("return _hw;");

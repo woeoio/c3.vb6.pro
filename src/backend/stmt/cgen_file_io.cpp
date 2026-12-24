@@ -161,10 +161,11 @@ void CCodeGen::visit(PrintStmt& node) {
             emitExpr(*expr);
             std::string val = lastExpr_;
             // Use wrapToBSTR for proper type conversion (Date→CStrDate, etc.)
+            std::string argB = fileOutArgBstrExpr(val, *expr);
             if (ucPrint)
-                c_.emitLine("vb6_UserControl_Print(" + fileOutArgBstrExpr(val, *expr) + ");");
+                c_.emitLine("vb6_UserControl_Print(" + argB + ");");
             else
-                c_.emitLine("vb6_Form_Print(" + formHwnd + ", " + fileOutArgBstrExpr(val, *expr) + ");");
+                c_.emitLine("vb6_Form_Print(" + formHwnd + ", " + argB + ");");
         }
         return;
     }

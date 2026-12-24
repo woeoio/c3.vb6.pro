@@ -158,12 +158,12 @@
                 }
             }
             if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
-                emitExpr(*node.value);
+                emitSetObjectRhs(node.value);
                 c_.emitLine("(void)(" + lastExpr_ + ");  /* VB6 Extender/Ambient 只读：忽略不可写回的对象赋值 */");
                 return;
             }
             if (target.rfind("vb6_clsFastCollection_Item(", 0) == 0) {
-                emitExpr(*node.value);
+                emitSetObjectRhs(node.value);
                 c_.emitLine("(void)(" + lastExpr_ + ");  /* Set Col.Item(i)=obj: 项目集合无 setter，忽略引用重绑 */");
                 return;
             }
@@ -877,12 +877,12 @@
         }
             }
     if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
-        emitExpr(*node.value);
+        emitSetObjectRhs(node.value);
         c_.emitLine("(void)(" + lastExpr_ + ");  /* VB6 Extender/Ambient 只读：忽略不可写回的对象赋值 */");
         return;
     }
     if (target.rfind("vb6_clsFastCollection_Item(", 0) == 0) {
-        emitExpr(*node.value);
+        emitSetObjectRhs(node.value);
         c_.emitLine("(void)(" + lastExpr_ + ");  /* Set Col.Item(i)=obj: 项目集合无 setter，忽略引用重绑 */");
         return;
     }

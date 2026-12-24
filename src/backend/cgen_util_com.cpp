@@ -1481,7 +1481,7 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
         declText = "BSTR " + tmpS + " = " + argText + "; " + wantCType + " " + tmp +
                    " = " + narrowArgText(tmpS, wantCType, "BSTR") + ";";
         setText = "{ BSTR " + tmp + "l = " + cstrOfVt(tmp, wantVt) + "; " + letFn + "(" +
-                  baseOnly + idxArgs + ", &" + tmp + "l); vb6_BSTR_Free(" + tmp + "l); }";
+                  baseOnly + idxArgs + ", " + tmp + "l); vb6_BSTR_Free(" + tmp + "l); }";
         relText = "vb6_BSTR_Free(" + tmpS + ");";
     } else {
         const std::string declC = conv152 ? wantCType : propC;
@@ -1493,13 +1493,8 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
                          : narrowArgText(tmp, propC, wantCType))
             : tmp;
         declText = declC + " " + tmp + " = " + declVal + ";";
-        // Property Let 形参是 ByRef（C 侧 T*）—— 写回必须递临时量地址，不能递值。
-        if (conv152) {
-            setText = "{ " + propC + " " + tmp + "w = " + setVal + "; " + letFn + "(" +
-                      baseOnly + idxArgs + ", &" + tmp + "w); }";
-        } else {
-            setText = letFn + "(" + baseOnly + idxArgs + ", &" + tmp + ");";
-        }
+        // 写回走 Property Let 的声明档（ByVal 形参是值；ByRef 形参由 prop_let_ 声明侧自行处理）。
+        setText = letFn + "(" + baseOnly + idxArgs + ", " + setVal + ");";
         relText = (propVt == Vb6Type::String || toBstr155)
             ? "vb6_BSTR_Free(" + tmp + ");" : std::string();
     }

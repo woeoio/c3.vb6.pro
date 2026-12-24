@@ -215,7 +215,9 @@ static void* vb6_ComDispViewIn(void* disp, void** owned) {
          * 首字 __comObj 为 0 ⇒ 旧逻辑判 notdispatchable 后属性全读空。这里临时包成
          * IDispatch 视图（借用型包装器，owns=false），由 DispViewOut 释放。 */
         extern const void* vb6_FindProjectClassDescRaw(const void* inst);
-        const void* pdesc = vb6_FindProjectClassDescRaw(disp);
+        /* b910a: HWND 与堆分配指针数值域可能重合 (32 位下控件句柄常落在堆地址段)，
+         * 裸控件句柄不能按登记表当工程类实例包装 (b687 Label1.Parent / uctreeview childNodes 回归)。 */
+        const void* pdesc = (IsWindow((HWND)(uintptr_t)disp)) ? NULL : vb6_FindProjectClassDescRaw(disp);
         if (pdesc) {
             void* w = (void*)vb6_ComObject_FromBorrowedInstance((const vb6_CoClassDesc*)pdesc, disp);
             if (w) { *owned = w; return w; }

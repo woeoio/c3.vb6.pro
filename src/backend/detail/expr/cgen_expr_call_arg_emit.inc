@@ -353,7 +353,7 @@
                     {
                         std::string lname = ie->name;
                         std::transform(lname.begin(), lname.end(), lname.begin(), ::tolower);
-                        if (knownLocalVars_.count(lname)) return true;
+                        if (knownLocalVars_.count(lname) || currentParamNames_.count(lname)) return true;
                     }
                     const Symbol* is = symTab_.lookup(ie->name);
                     /* 局部变量/形参不在全局符号表 (symTab_) 里 —— 查不到时按旧行为当左值。
@@ -2478,6 +2478,7 @@
                 }
             }
         }
+
 
 
 

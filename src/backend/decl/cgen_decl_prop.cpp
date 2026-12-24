@@ -78,6 +78,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     knownLongVars_.clear();
     knownLongPtrVars_.clear();  // Bug #2 fix: 也清空LongPtr集合
     knownPictureVars_.clear();
+    currentParamNames_.clear();
     knownVariantVars_.clear();
     procObjectVars_.clear();  // §11.280: 本过程 Object 变量/形参表 —— 与变体表同点清
     // M22-fix: 只清空UDT变量map(旧条目会冲突), set类型不清空(WithEvents等模块级条目需跨过程保留)
@@ -144,7 +145,7 @@ void CCodeGen::visit(PropertyDecl& node) {
 
     // M22-fix: 注册参数中的UDT/类/接口变量到跟踪集合
     for (auto& p : node.params) {
-        { std::string lk = p->name; std::transform(lk.begin(), lk.end(), lk.begin(), ::tolower); knownLocalVars_.insert(lk); }  /* 形参也是局部名: 遮蔽同名全局符号 (ByVal String 出参回写判定) */
+        { std::string lk = p->name; std::transform(lk.begin(), lk.end(), lk.begin(), ::tolower); currentParamNames_.insert(lk); }  /* b910: 形参名遮蔽同名全局符号 (仅出参左值判定用) */
         // Fix 081g: Register ByRef params for For-loop dereference fix
         if (!p->isByVal) {
             std::string brKey = p->name;
@@ -739,5 +740,6 @@ std::string CCodeGen::classHandlerCast() const {
 
 
 } // namespace vb6c3
+
 
 

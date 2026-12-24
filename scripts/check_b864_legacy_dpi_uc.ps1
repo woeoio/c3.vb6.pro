@@ -61,9 +61,10 @@ Has "R1 内置 comctl6 依赖仍在 gating 之外" (
 
 $cc = Read-Text $cgen
 Has "R2 .ctl 设计期 PictureBox 发射 AutoSize/AutoRedraw" (
-    $cc.Contains('vb6_SetPictureAutoSize((void*)vb6_hwnd_') -and
+    # b907: 句柄改由 kidHwndExpr 统一给出 (普通 vb6_hwnd_<name> / 控件数组 vb6_arr_*)。
+    $cc.Contains('vb6_SetPictureAutoSize((void*)" + kidHwndExpr') -and
     $cc.Contains('/* design AutoSize */') -and
-    $cc.Contains('vb6_SetAutoRedraw((void*)vb6_hwnd_') -and
+    $cc.Contains('vb6_SetAutoRedraw((void*)" + kidHwndExpr') -and
     $cc.Contains('/* design AutoRedraw */'))
 $asIdx = $cc.IndexOf('/* design AutoSize */')
 $arIdx = $cc.IndexOf('/* design AutoRedraw */')
