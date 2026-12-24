@@ -1511,13 +1511,14 @@ bool CCodeGen::comPropReadWriteArg(Expr& expr, const std::string& argText,
         declText = declC + " " + tmp + " = " + declVal + ";";
         // 写回跟随 Property Let 值形参的声明 ABI：ByVal 传值，ByRef 递地址
         // (转换过的标量需要先落一枚 propC 临时量再取址，原值也要 &tmp)。
+        const std::string letHead = letFn + "(" + baseOnly + idxArgs + ", ";
         if (letValByVal) {
-            setText = letFn + "(" + baseOnly + idxArgs + ", " + setVal + ");";
+            setText = letHead + setVal + ");";
         } else if (conv152) {
-            setText = "{ " + propC + " " + tmp + "w = " + setVal + "; " + letFn + "(" +
-                      baseOnly + idxArgs + ", &" + tmp + "w); }";
+            setText = "{ " + propC + " " + tmp + "w = " + setVal + "; " + letHead +
+                      "&" + tmp + "w); }";
         } else {
-            setText = letFn + "(" + baseOnly + idxArgs + ", &" + tmp + ");";
+            setText = letHead + "&" + tmp + ");";
         }
         relText = (propVt == Vb6Type::String || toBstr155)
             ? "vb6_BSTR_Free(" + tmp + ");" : std::string();
