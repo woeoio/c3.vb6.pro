@@ -10032,6 +10032,11 @@ Test-CodegenNote "ctrlparam_canvas_direct" @("$Tests\b887_ctrlparam_canvas\B887.
 $b887Needles = @("B887-PIX=True", "B887-RED=True", "B887-DW=4", "B887-FS=11", "B887-CUR=3,4", "B887-TW=True", "B887-DONE")
 Test-Vbp 'b887_ctrlparam_canvas' "$Tests\b887_ctrlparam_canvas\B887.vbp" $b887Needles
 Test-Vbp 'b887_ctrlparam_canvas_x86' "$Tests\b887_ctrlparam_canvas\B887.vbp" $b887Needles -Arch "x86"
+# b888: As Object 里装工程类包装器时的直调快路（C3 工程类晚绑定 vb6_ComObject_TryInvokeFast）——
+# 0/1 个标量实参的 get_* / buffer 走快路；ByRef 标量、多参、字符串/数组实参回落旧路，错误传播与对象引用所有权不变。
+$b888Needles = @("B888-IN=3", "B888-OUT=25", "B888-TITLE=TITLE-OK", "B888-TYPE=21", "B888-NAME=pin2", "B888-UB=1,2", "B888-VAL=42", "B888-WH=11,22", "B888-BUMP=12", "B888-SUM=6", "B888-JOIN=AB", "B888-ERR=42", "B888-DONE")
+Test-Vbp 'b888_com_project_fastcall' "$Tests\b888_com_project_fastcall\B888.vbp" $b888Needles
+Test-Vbp 'b888_com_project_fastcall_x86' "$Tests\b888_com_project_fastcall\B888.vbp" $b888Needles -Arch "x86"
 # b873: vb6_Dir 尾部路径分隔符 `/` 或 `\` 归一化并补 `*`（CompositionNodes windowWorkspace.frm menuFile_Click）——
 # 旧实现把 `App.Path & "/"` 直接交给 FindFirstFile 导致空列表；正/反斜杠目录枚举结果一致。
 $b873Needles = @("B873-FWD node=2 sub=0 txt=1", "B873-BACK node=2 sub=0 txt=1", "B873-DIR node=2 sub=1 txt=1", "B873-DONE")

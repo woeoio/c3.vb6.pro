@@ -17,6 +17,7 @@
 //   ScaleHeight=80.25)。客户区像素/缇那一档的整数化原样留着 (那是值域, 不是精度)。
 // (re-embed touch b736)
 // (re-embed touch b887: vb6rtl.h 伞头末尾 include vb6forms.h，补齐标准模块直连控件/画布 RTL 的原型)
+// (re-embed touch b888: 工程类包装器按名直调快路，layout 热路径 As Object 的 get_*/buffer 不再走完整 IDispatch)
 // 2026-12-10 (b733 第三十二刀): 宿主模型补齐 5 个窗体标准属性 —— ScaleLeft / ScaleTop /
 //   CurrentX / CurrentY / DrawWidth 的**晚绑定读** (GetProp 站 + As Object 接收者的 Call 站)
 //   与 CurrentX / CurrentY / DrawWidth 的**晚绑定写**。RTL 侧实现本来就在

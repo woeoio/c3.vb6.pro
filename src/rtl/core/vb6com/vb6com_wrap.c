@@ -8,6 +8,43 @@
 #include "vb6com_internal.h"
 
 
+/* b888: 工程类包装器直调快路的外层包装（见 vb6comserver_obj.c 的
+ * vb6_ComObject_TryInvokeFast）。返回 1 = 快路已处理（成功或已按原口径
+ * vb6_ComCheckError 报错，out 已被 VariantInit）；返回 0 = 未命中，
+ * 调用方原位走旧路，实参所有权也仍归旧路。 */
+static int vb6_ComWrapFastInvoke(void* disp, const wchar_t* name, WORD flags,
+                                 void* args_void, int32_t argc, VARIANT* out,
+                                 const wchar_t* context) {
+    EXCEPINFO ex;
+    int32_t handled = 0;
+    memset(&ex, 0, sizeof(ex));
+    VariantInit(out);
+    if (!disp || !name) return 0;
+    HRESULT hr = vb6_ComObject_TryInvokeFast(disp, name, flags, args_void, argc,
+                                             out, &ex, &handled);
+    if (!handled) return 0;
+    if (FAILED(hr)) {
+        vb6_ComCheckError(hr, &ex, context);
+        VariantClear(out);
+        VariantInit(out);
+    }
+    return 1;
+}
+
+/* 快路只接 0/1 个标量实参；被它接住后打包盒里只有标量（无串/对象引用），
+ * 与 vb6com_invoke.c 的 DropPackedArgs 同口径释放即可。 */
+static void vb6_ComWrapFreeFastArgs(void* args_void, int32_t argc) {
+    VARIANT** a = (VARIANT**)args_void;
+    if (!a) return;
+    for (int32_t i = 0; i < argc; i++) {
+        VARIANT* v = a[i];
+        if (!v) continue;
+        if (!(v->vt & VT_BYREF)) VariantClear(v);
+        free(v);
+    }
+}
+
+
 // ============================================================
 // 一体化COM辅助函数 (P6.2 cgen直接使用, 内部处理临时VARIANT清理)
 // ============================================================
@@ -52,6 +89,16 @@ void* vb6_ComCallObject(void* disp, const wchar_t* methodName,
 // COM方法调用, 返回BSTR — 内部完成Unpack+VarClear
 wchar_t* vb6_ComCallBSTR(void* disp, const wchar_t* methodName,
                          void* args_void, int32_t argc) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, methodName, DISPATCH_METHOD, args_void, argc,
+                                  &fast, L"ComCall")) {
+            vb6_ComWrapFreeFastArgs(args_void, argc);
+            BSTR result = vb6_ComUnpackBSTR(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComCall(disp, methodName, args_void, argc);
     if (!pv) return NULL;
     BSTR result = vb6_ComUnpackBSTR(pv);
@@ -62,6 +109,16 @@ wchar_t* vb6_ComCallBSTR(void* disp, const wchar_t* methodName,
 // COM方法调用, 返回int32_t — 内部完成Unpack+VarClear
 int32_t vb6_ComCallInt(void* disp, const wchar_t* methodName,
                        void* args_void, int32_t argc) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, methodName, DISPATCH_METHOD, args_void, argc,
+                                  &fast, L"ComCall")) {
+            vb6_ComWrapFreeFastArgs(args_void, argc);
+            int32_t result = vb6_ComUnpackInt(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComCall(disp, methodName, args_void, argc);
     if (!pv) return 0;
     int32_t result = vb6_ComUnpackInt(pv);
@@ -78,6 +135,16 @@ int32_t vb6_ComCallInt(void* disp, const wchar_t* methodName,
 //   与 Integer (两者 C 侧同为 int32_t)。语义 (真值、-1/0、算术 Not) 一字不改。
 int32_t vb6_ComCallBool(void* disp, const wchar_t* methodName,
                         void* args_void, int32_t argc) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, methodName, DISPATCH_METHOD, args_void, argc,
+                                  &fast, L"ComCall")) {
+            vb6_ComWrapFreeFastArgs(args_void, argc);
+            int32_t result = vb6_ComUnpackInt(&fast);
+            VariantClear(&fast);
+            return result ? -1 : 0;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComCall(disp, methodName, args_void, argc);
     if (!pv) return 0;
     int32_t result = vb6_ComUnpackInt(pv);
@@ -88,6 +155,16 @@ int32_t vb6_ComCallBool(void* disp, const wchar_t* methodName,
 // COM方法调用, 返回double — 内部完成Unpack+VarClear
 double vb6_ComCallDouble(void* disp, const wchar_t* methodName,
                          void* args_void, int32_t argc) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, methodName, DISPATCH_METHOD, args_void, argc,
+                                  &fast, L"ComCall")) {
+            vb6_ComWrapFreeFastArgs(args_void, argc);
+            double result = vb6_ComUnpackDouble(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComCall(disp, methodName, args_void, argc);
     if (!pv) return 0.0;
     double result = vb6_ComUnpackDouble(pv);
@@ -97,6 +174,15 @@ double vb6_ComCallDouble(void* disp, const wchar_t* methodName,
 
 // COM属性Get, 返回BSTR — 内部完成Unpack+VarClear
 wchar_t* vb6_ComGetStringProp(void* disp, const wchar_t* propName) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, propName, DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+                                  NULL, 0, &fast, L"ComGetProp")) {
+            BSTR result = vb6_ComUnpackBSTR(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComGetProp(disp, propName);
     if (!pv) {
         if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0)
@@ -113,6 +199,15 @@ wchar_t* vb6_ComGetStringProp(void* disp, const wchar_t* propName) {
 
 // COM属性Get, 返回int32_t — 内部完成Unpack+VarClear
 int32_t vb6_ComGetIntProp(void* disp, const wchar_t* propName) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, propName, DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+                                  NULL, 0, &fast, L"ComGetProp")) {
+            int32_t result = vb6_ComUnpackInt(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComGetProp(disp, propName);
     if (!pv) return 0;
     int32_t result = vb6_ComUnpackInt(pv);
@@ -122,6 +217,18 @@ int32_t vb6_ComGetIntProp(void* disp, const wchar_t* propName) {
 
 // COM属性Get, 返回intptr_t (LongPtr: 句柄/指针) — 兼容 32/64 位整数变体
 intptr_t vb6_ComGetLongPtrProp(void* disp, const wchar_t* propName) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, propName, DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+                                  NULL, 0, &fast, L"ComGetProp")) {
+            intptr_t result;
+            if (fast.vt == VT_I8) result = (intptr_t)fast.llVal;
+            else if (fast.vt == VT_UI8) result = (intptr_t)fast.ullVal;
+            else result = (intptr_t)vb6_ComUnpackInt(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComGetProp(disp, propName);
     if (!pv) return 0;
     intptr_t result;
@@ -134,6 +241,15 @@ intptr_t vb6_ComGetLongPtrProp(void* disp, const wchar_t* propName) {
 
 // COM属性Get, 返回double — 内部完成Unpack+VarClear
 double vb6_ComGetDoubleProp(void* disp, const wchar_t* propName) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, propName, DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+                                  NULL, 0, &fast, L"ComGetProp")) {
+            double result = vb6_ComUnpackDouble(&fast);
+            VariantClear(&fast);
+            return result;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComGetProp(disp, propName);
     if (!pv) return 0.0;
     double result = vb6_ComUnpackDouble(pv);
@@ -143,6 +259,23 @@ double vb6_ComGetDoubleProp(void* disp, const wchar_t* propName) {
 
 // COM属性Get, 返回对象 — 内部完成Unpack+VarFree
 void* vb6_ComGetObjectProp(void* disp, const wchar_t* propName) {
+    {
+        VARIANT fast;
+        if (vb6_ComWrapFastInvoke(disp, propName, DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+                                  NULL, 0, &fast, L"ComGetProp")) {
+            void* obj = NULL;
+            if (fast.vt == VT_DISPATCH) {
+                obj = (void*)fast.pdispVal;
+                fast.vt = VT_EMPTY;          /* 引用所有权转交调用方，不再 Release */
+            } else if (fast.vt == VT_UNKNOWN) {
+                fast.punkVal->lpVtbl->QueryInterface(fast.punkVal, &IID_IDispatch, &obj);
+            } else if (fast.vt != VT_EMPTY && fast.vt != VT_NULL) {
+                obj = NULL;
+            }
+            VariantClear(&fast);
+            return obj;
+        }
+    }
     VARIANT* pv = (VARIANT*)vb6_ComGetProp(disp, propName);
     if (!pv) return NULL;
     void* obj = NULL;

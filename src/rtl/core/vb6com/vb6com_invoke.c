@@ -667,6 +667,34 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         if (!methodName) return NULL;
     }
     if (!disp) return NULL;
+    /* b888: 工程类包装器的简单方法（0/1 个标量实参——layout_draw 的 get_type(j)
+     * 等）走 vb6comserver_obj.c 的直调快路：不查 DISPID、不建 DP 阵列、不做
+     * CoTaskMem 分配。未命中/数组/多参仍交回原路，b879 数组桥不受影响。 */
+    if (methodName) {
+        VARIANT fastOut;
+        EXCEPINFO fastEx;
+        int32_t fastHandled = 0;
+        memset(&fastEx, 0, sizeof(fastEx));
+        VariantInit(&fastOut);
+        HRESULT fastHr = vb6_ComObject_TryInvokeFast(disp, methodName, DISPATCH_METHOD,
+                                                     args_void, argc, &fastOut,
+                                                     &fastEx, &fastHandled);
+        if (fastHandled) {
+            vb6_ComDropPackedArgs(args, argc);
+            if (FAILED(fastHr)) {
+                vb6_ComCheckError(fastHr, &fastEx, L"ComCall");
+                VariantClear(&fastOut);
+                return NULL;
+            }
+            VARIANT* fheap = (VARIANT*)calloc(1, sizeof(VARIANT));
+            if (!fheap) {
+                VariantClear(&fastOut);
+                return NULL;
+            }
+            *fheap = fastOut;   /* 所有权随结构体转移，不再清 fastOut */
+            return (void*)fheap;
+        }
+    }
     /* 账 (Outlook2013 启动 0xC0000005): 名字交 NULL = **默认成员调用** `coll(idx)`。
        cgen 对宿主控件槽的未知集合成员走通用兜底 —— `vb6_ComCallObject(recv, NULL, …)`
        见 cgen_expr_call_com_bind.inc 的 axSlot 兜底; 这套调用一旦落在**值语境**

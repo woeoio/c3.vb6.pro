@@ -17,7 +17,7 @@
 #       即 `vb6_error_jmp_ptr = &srvJmp` 那一行在 `setjmp(` 之后、`invokeFunc(` 之前。
 #   R3  交回形状只住一处：`0x800A0000` 这个数在全 RTL 只许出现 1 次(就在 vb6_ComFailExcep
 #       的函数体里)，且 `coll_fail` 体内不许再出现 `scode =`(那枚内置 Collection 的旧主人
-#       必须仍是转调)。这一枚出口自己：声明 1 + 定义 1 + 调用点 2(coll_fail 与 ComObj_Invoke)。
+#       必须仍是转调)。这一枚出口自己：声明 1 + 定义 1 + 调用点 3(coll_fail、ComObj_Invoke 与 b888 的 vb6_ComObject_TryInvokeFast)。
 #   R4  失败路径不许跳过收尾：ComObj_Invoke 末尾那两行无条件收尾(`if (args)` / `if (coercedArgs)`
 #       各 CoTaskMemFree)必须还在，且 `vb6_ComFailExcep(` 那一次调用排在它们之后
 #       (错误路径与成功路径走同一条收尾，否则每次抛错漏两批缓冲)。
@@ -161,7 +161,9 @@ $objCode = Strip-Comments185 (($obj -join "`n"))
 $colCode = Strip-Comments185 ((Read-Lines $colPath) -join "`n")
 $comCode = Strip-Comments185 ((Read-Lines $comPath) -join "`n")
 $callsites = ([regex]::Matches($objCode, 'return vb6_ComFailExcep\s*\(')).Count + ([regex]::Matches($colCode, 'return vb6_ComFailExcep\s*\(')).Count
-if ($callsites -ne 2) { $fail += "R3 callers of vb6_ComFailExcep = $callsites (want 2: coll_fail + ComObj_Invoke)" }
+# b888: 工程类包装器直调快路 vb6_ComObject_TryInvokeFast 自带与 ComObj_Invoke 同规的 VB 错误帧，
+# 失败经同一枚 vb6_ComFailExcep 交回 ⇒ 第三条调用点；0x800A0000 形状仍只住唯一出口。
+if ($callsites -ne 3) { $fail += "R3 callers of vb6_ComFailExcep = $callsites (want 3: coll_fail + ComObj_Invoke + vb6_ComObject_TryInvokeFast)" }
 $externs = ([regex]::Matches($objCode, 'extern HRESULT vb6_ComFailExcep')).Count
 if ($externs -ne 1) { $fail += "R3 cross-family extern of vb6_ComFailExcep in vb6comserver_obj.c = $externs (want 1)" }
 $nDef = ([regex]::Matches($comCode, 'HRESULT vb6_ComFailExcep\s*\(')).Count
@@ -416,5 +418,5 @@ if ($fail.Count -gt 0) {
     foreach ($f in $fail) { Write-Host ("FAIL " + $f) }
     exit 1
 }
-Write-Host ("PASS check_com_server_error_frame: frames=3 way-out-framed=1 registration-ordered shape=1 callers=2 cleanup-before-return factory-shapes-split destroy-tail-framed=1 tail-order=frame<free<hand-back leak-cell-framed=2 term-diag-throttled=1")
+Write-Host ("PASS check_com_server_error_frame: frames=3 way-out-framed=1 registration-ordered shape=1 callers=3 cleanup-before-return factory-shapes-split destroy-tail-framed=1 tail-order=frame<free<hand-back leak-cell-framed=2 term-diag-throttled=1")
 exit 0
