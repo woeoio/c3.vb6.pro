@@ -1324,19 +1324,12 @@ HDC vb6_ControlDrawDC(HWND hw, BOOL* pFromPaint) {
 intptr_t vb6_GetControlHDC(void* hwnd) {
     if (!hwnd) return 0;
     HWND hw = (HWND)hwnd;
-    BOOL fromPaint = FALSE;
-    HDC hdc = vb6_ControlDrawDC(hw, &fromPaint);   // 口径只有上面那一处
-    if (!hdc) return 0;
-    if (fromPaint) return (intptr_t)hdc;           // 派发期那张：既不缓存也不释放
-    // Fix <vbeclipse> 2026-10-07: AutoRedraw 控件/窗体的 `.hDC` = 记忆 DC (VB6 语义)。
-    // 旧版回落 GetDC(窗口) —— 对**隐藏 / 从未画过**的 PictureBox，那张 DC 恒为空，
-    // 于是 `TransBltNow(Me.hdc, …, ImgMenu(Num).hdc, …)` 从空源合成，图标永远画不出来
-    // (3DMenu 全套 AutoRedraw=True 实测)。镜像 (vb6forms_picture_prop.c 的
-    // vb6_MirrorPictureToAutoRedraw) 已经把 Picture 画进 VB6_AutoRedrawDC，
-    // 这里只需把它交还出去。若本进程连 ARDC 都没有再落旧路。
+    // b891: 先看派发期的 PaintDC；不在 Paint 里时先看 AutoRedraw 记忆 DC，命中就不必
+    // GetDC+ReleaseDC 白拿白还一张窗口 DC (旧路径每次取 .hDC 都先 GetDC 再放)。
+    HDC paintDC = (HDC)GetPropW(hw, L"VB6_PaintDC");
+    if (paintDC) return (intptr_t)paintDC;
     HDC ard = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
     if (ard) {
-        ReleaseDC(hw, hdc);
         /* VB6 .hdc 是带控件当前 Font / ForeColor 的 DC: 直接对 PictureBox.hdc 调
          * TextOut 的代码 (RagButton2.ctl 的 WriteText) 依赖这层状态; 否则 ARDC 用
          * CreateCompatibleDC 的 stock 字体和默认色, 文字尺寸/颜色都错。 */
@@ -1352,6 +1345,10 @@ intptr_t vb6_GetControlHDC(void* hwnd) {
         InvalidateRect(hw, NULL, FALSE);
         return (intptr_t)ard;
     }
+    BOOL fromPaint = FALSE;
+    HDC hdc = vb6_ControlDrawDC(hw, &fromPaint);   // 口径只有上面那一处
+    if (!hdc) return 0;
+    if (fromPaint) return (intptr_t)hdc;           // 派发期那张：既不缓存也不释放
     HDC held = (HDC)GetPropW(hw, L"VB6_ObjectDC");
     if (held) { ReleaseDC(hw, hdc); return (intptr_t)held; }   // 刚才那张是白拿的
     SetPropW(hw, L"VB6_ObjectDC", (HANDLE)hdc);
@@ -1370,7 +1367,16 @@ static int vb6_ControlMeasureTextPx(void* hwnd, BSTR text, int wantWidth) {
     int len = text ? (int)SysStringLen(text) : 0;
     if (!len) return 0;
     BOOL fromPaint = FALSE;
-    HDC hdc = vb6_ControlDrawDC(hw, &fromPaint);
+    // b891: AutoRedraw 控件/窗体的 TextWidth/TextHeight 直接用记忆 DC 量字，
+    // 不再每次 GetDC(hw)+ReleaseDC；量字只问字体/DC，不依赖窗口 DC 状态。
+    HDC hdc = (HDC)GetPropW(hw, L"VB6_PaintDC");
+    if (hdc) {
+        fromPaint = TRUE;
+    } else {
+        hdc = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+        if (hdc) fromPaint = TRUE;
+        else hdc = vb6_ControlDrawDC(hw, &fromPaint);
+    }
     if (!hdc) return 0;
     HFONT hFont = vb6_ControlFont(hw);   // 账 #200: 字体只从 vb6_ControlFont 那一处问
     HFONT hOld = hFont ? (HFONT)SelectObject(hdc, hFont) : NULL;

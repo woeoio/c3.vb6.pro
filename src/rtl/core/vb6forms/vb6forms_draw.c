@@ -245,8 +245,7 @@ static HBRUSH vb6_DrawCachedBrush(unsigned int c) {
 }
 #endif
 
-static double vb6_DrawPxToUser(void* hwnd, double px, int vert) {
-    const int mode = vb6_DrawScaleMode(hwnd);
+static double vb6_DrawPxToUserMode(void* hwnd, double px, int vert, int mode) {
     if (mode == 0) {
         double left = 0.0, top = 0.0, sw = 0.0, sh = 0.0;
         if (vb6_UserScaleOf(hwnd, &left, &top, &sw, &sh)) {
@@ -261,6 +260,10 @@ static double vb6_DrawPxToUser(void* hwnd, double px, int vert) {
         }
     }
     return vb6_ScalePxToUser(px, mode, vert);
+}
+
+static double vb6_DrawPxToUser(void* hwnd, double px, int vert) {
+    return vb6_DrawPxToUserMode(hwnd, px, vert, vb6_DrawScaleMode(hwnd));
 }
 
 // ============================================================
@@ -596,10 +599,13 @@ void vb6_Form_Print(void* hwnd, void* bstrText) {
     double xUser = (double)vb6_GetCurrentX(hwnd);
     double yUser = (double)vb6_GetCurrentY(hwnd);
     int linePx = 0;
+    // b891: Print 的 x/y 落点与行高推进共用一次 ScaleMode 查询（原每次换算各问一次，
+    // 一条 Print 共问 3 次 GetPropW）；算术仍走同一对权威码头。
+    int mode = vb6_DrawScaleMode(hwnd);
     if (len > 0) {
         SIZE sz;
-        TextOutW(d.dc, (int)vb6_DrawUserToPx(hwnd, xUser, 0),
-                         (int)vb6_DrawUserToPx(hwnd, yUser, 1), text, len);
+        TextOutW(d.dc, (int)vb6_DrawUserToPxMode(hwnd, xUser, 0, mode),
+                         (int)vb6_DrawUserToPxMode(hwnd, yUser, 1, mode), text, len);
         if (GetTextExtentPoint32W(d.dc, text, len, &sz)) linePx = sz.cy;
     } else {
         TEXTMETRICW tm;
@@ -608,7 +614,7 @@ void vb6_Form_Print(void* hwnd, void* bstrText) {
     if (hOld) SelectObject(d.dc, hOld);
     vb6_DrawRelease(&d, hwnd);
     vb6_SetCurrentX(hwnd, 0.0f);
-    vb6_SetCurrentY(hwnd, (float)(yUser + vb6_DrawPxToUser(hwnd, (double)linePx, 1)));
+    vb6_SetCurrentY(hwnd, (float)(yUser + vb6_DrawPxToUserMode(hwnd, (double)linePx, 1, mode)));
 }
 
 // ============================================================

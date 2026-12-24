@@ -10048,6 +10048,11 @@ Test-Vbp 'b889_draw_font_hotpath_x86' "$Tests\b889_draw_font_hotpath\B889.vbp" $
 $b890Needles = @("B890-F1=True", "B890-F2=True", "B890-FEVICT=True", "B890-CLS=True", "B890-FDIFF=True", "B890-FSAME=True", "B890-SSAME=True", "B890-NSAME=True", "B890-SDIFF=True", "B890-DONE")
 Test-Vbp 'b890_draw_fill_noop' "$Tests\b890_draw_fill_noop\B890.vbp" $b890Needles
 Test-Vbp 'b890_draw_fill_noop_x86' "$Tests\b890_draw_fill_noop\B890.vbp" $b890Needles -Arch "x86"
+# b891: forms 文本/DC 热路径（AutoRedraw 的 TextWidth/Height 与 .hDC 直接用记忆 DC，
+# 不再每次 GetDC+ReleaseDC；Print 一次查 ScaleMode 供落点/行高推进共用）。
+$b891Needles = @("B891-TW=True", "B891-TH=True", "B891-HDC=True", "B891-PRINT=True", "B891-TWIP=True", "B891-DONE")
+Test-Vbp 'b891_text_dc_hotpath' "$Tests\b891_text_dc_hotpath\B891.vbp" $b891Needles
+Test-Vbp 'b891_text_dc_hotpath_x86' "$Tests\b891_text_dc_hotpath\B891.vbp" $b891Needles -Arch "x86"
 # b873: vb6_Dir 尾部路径分隔符 `/` 或 `\` 归一化并补 `*`（CompositionNodes windowWorkspace.frm menuFile_Click）——
 # 旧实现把 `App.Path & "/"` 直接交给 FindFirstFile 导致空列表；正/反斜杠目录枚举结果一致。
 $b873Needles = @("B873-FWD node=2 sub=0 txt=1", "B873-BACK node=2 sub=0 txt=1", "B873-DIR node=2 sub=1 txt=1", "B873-DONE")
