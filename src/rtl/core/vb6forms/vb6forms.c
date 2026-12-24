@@ -591,6 +591,20 @@ void* vb6_CreateFormWindowEx(const char* className, const char* formName,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
+    /* 账 #305 第84刀 / b906: StartUpPosition=2/1 的居中要在 Form_Load 改完尺寸之后、
+       首次显示之前按**最终窗口尺寸**重算一次 (VB6 的实测行为: 参考 exe 客户区 1000x750
+       时外框仍居中于屏幕, 而不是按设计期 5055x2985 的小尺寸居中后再从左上角长大)。
+       记下建窗时的位置: 若 Form_Load 里显式改过 Left/Top 就不再覆盖。 */
+    if (hwnd && ((x == -1 && y == -1) || (x == -2 && y == -2))) {
+        SetPropW(hwnd, L"VB6_StartupCenterMode", (HANDLE)(INT_PTR)(x == -2 ? 2 : 1));
+        if (x == -2 && userData && IsWindow((HWND)userData))
+            SetPropW(hwnd, L"VB6_StartupCenterOwner", (HANDLE)userData);
+        RECT initWr;
+        if (GetWindowRect(hwnd, &initWr)) {
+            SetPropW(hwnd, L"VB6_StartupPosX", (HANDLE)(INT_PTR)(initWr.left + 1));
+            SetPropW(hwnd, L"VB6_StartupPosY", (HANDLE)(INT_PTR)(initWr.top + 1));
+        }
+    }
     if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0) {
         wchar_t pb[64] = {0};
         GetWindowTextW(hwnd, pb, 64);
@@ -1996,6 +2010,49 @@ static void vb6_timeMark(const char* tag) {
     fflush(stderr);
 }
 
+static void vb6_applyStartupCenter(HWND hw) {
+    HANDLE hm = GetPropW(hw, L"VB6_StartupCenterMode");
+    if (!hm) return;
+    int mode = (int)(INT_PTR)hm;
+    RemovePropW(hw, L"VB6_StartupCenterMode");
+    RECT wr;
+    if (!GetWindowRect(hw, &wr)) { RemovePropW(hw, L"VB6_StartupCenterOwner"); return; }
+    HANDLE hpx = GetPropW(hw, L"VB6_StartupPosX");
+    HANDLE hpy = GetPropW(hw, L"VB6_StartupPosY");
+    if (hpx && hpy) {
+        int ox = (int)(INT_PTR)hpx - 1;
+        int oy = (int)(INT_PTR)hpy - 1;
+        if (wr.left != ox || wr.top != oy) {
+            /* Form_Load 里显式摆过位置: 尊重代码, 不再居中。 */
+            RemovePropW(hw, L"VB6_StartupCenterOwner");
+            RemovePropW(hw, L"VB6_StartupPosX");
+            RemovePropW(hw, L"VB6_StartupPosY");
+            return;
+        }
+    }
+    RemovePropW(hw, L"VB6_StartupPosX");
+    RemovePropW(hw, L"VB6_StartupPosY");
+    int ww = (int)(wr.right - wr.left);
+    int wh = (int)(wr.bottom - wr.top);
+    int px = 0, py = 0;
+    BOOL placed = FALSE;
+    if (mode == 2) {
+        HWND owner = (HWND)GetPropW(hw, L"VB6_StartupCenterOwner");
+        RECT orc;
+        if (owner && IsWindow(owner) && GetWindowRect(owner, &orc) &&
+            orc.right > orc.left && orc.bottom > orc.top) {
+            px = orc.left + ((orc.right - orc.left) - ww) / 2;
+            py = orc.top + ((orc.bottom - orc.top) - wh) / 2;
+            placed = TRUE;
+        }
+    }
+    RemovePropW(hw, L"VB6_StartupCenterOwner");
+    if (!placed) {
+        px = (GetSystemMetrics(SM_CXSCREEN) - ww) / 2;
+        py = (GetSystemMetrics(SM_CYSCREEN) - wh) / 2;
+    }
+    SetWindowPos(hw, NULL, px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
 void vb6_ShowForm(void* hwnd, int modal) {
     vb6_timeMark("showform-in");
     vb6_installCrashTrace();
@@ -2063,6 +2120,7 @@ void vb6_ShowForm(void* hwnd, int modal) {
         }
     }
 
+    vb6_applyStartupCenter((HWND)hwnd);
     ShowWindow((HWND)hwnd, SW_SHOWDEFAULT);
     UpdateWindow((HWND)hwnd);
     vb6_timeMark("shown");

@@ -10206,6 +10206,14 @@ Test-CodegenNote "b905_udt_com_field_raw_vtable_shape" @("$Tests\b905_udt_com_fi
 $b905Needles = @("B905-DONE")
 Test-Vbp 'b905_udt_com_field_raw_vtable' "$Tests\b905_udt_com_field_raw_vtable\B905.vbp" $b905Needles
 Test-Vbp 'b905_udt_com_field_raw_vtable_x86' "$Tests\b905_udt_com_field_raw_vtable\B905.vbp" $b905Needles -Arch "x86"
+# b906: Form.BorderStyle 运行时切换必须真的换窗口样式并保持客户区大小 (文字旋转:
+# BorderStyle=0 -> Width=12000/Height=9000 -> BorderStyle=1; 旧实现只存属性不换样式,
+# 外层被限在 800x600 而客户区缩水成 982x703@125%, D3D 画面非等比拉伸且下方文字被裁);
+# StartUpPosition=2 屏幕居中必须在 Form_Load 改完尺寸后按最终窗口大小重算 (旧实现按
+# 设计期 5055x2985 小窗居中后再从左上角长大 → 窗体偏右下甚至超出屏幕)。
+$b906Needles = @("B906-CAP0=True", "B906-CAP1=True", "B906-KEEP-W=True", "B906-KEEP-H=True", "B906-CENTER-W=True", "B906-CENTER-H=True", "B906-DONE")
+Test-Vbp 'b906_form_border_style_center' "$Tests\b906_form_border_style_center\B906.vbp" $b906Needles
+Test-Vbp 'b906_form_border_style_center_x86' "$Tests\b906_form_border_style_center\B906.vbp" $b906Needles -Arch "x86"
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

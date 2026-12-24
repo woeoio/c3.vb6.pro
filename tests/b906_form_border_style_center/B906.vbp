@@ -1,0 +1,5 @@
+Type=Exe
+Form=Form1.frm
+Startup="Form1"
+ExeName32="B906.exe"
+Name="B906"
