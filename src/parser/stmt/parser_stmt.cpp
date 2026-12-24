@@ -427,7 +427,13 @@ StmtList Parser::parseBlockUntil(std::initializer_list<TokenKind> endKinds) {
         if (stmt) {
             stmts.push_back(std::move(stmt));
         }
-        expectEndOfStatement();
+        if (syntheticNextClosed_) {
+            // `Next j, i` 关闭外层 For 时，换行已由内层 expectEndOfStatement 吃掉；
+            // 此时 cur_ 已指向下一条普通语句，不能再报 VB2003。
+            syntheticNextClosed_ = false;
+        } else {
+            expectEndOfStatement();
+        }
     }
 
     return stmts;

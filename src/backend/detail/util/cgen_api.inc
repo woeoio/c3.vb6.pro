@@ -170,6 +170,14 @@
     // 同名类型按模块区分, 跨模块只注入 Public Type。
     const std::vector<UdtDefRecord>& udtDefs() const { return udtDefs_; }
 
+    // 类型库 record 的 C 定义 (键 `vb6_type_X`, 值完整 `#ifndef` 守卫块；顺序已按嵌套依赖排好)。
+    const std::unordered_map<std::string, std::string>& rawRecordDefs() const {
+        return usedRawRecordDefs_;
+    }
+    const std::vector<std::string>& rawRecordDefOrder() const {
+        return usedRawRecordDefOrder_;
+    }
+
     // --- 声明 ---
     void visit(SubDecl& node) override;
     void visit(FunctionDecl& node) override;

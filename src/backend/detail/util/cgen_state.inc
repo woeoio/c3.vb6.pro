@@ -189,6 +189,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // → 发 VB6_SA_AT(void*, arr, i).Method(...) (void* 取成员 → C2224).
     // 静态数组 `Dim s(1) As C` / 动态数组 `Dim a() As C` / `ReDim a(1) As C` 都要登记。
     std::unordered_map<std::string, std::string> arrayClassElemTypes_;
+    // 数组名 → 元素**早期绑定 COM 类型符号** (小写key, e.g. "cwfontlist" → D3DXFont).
+    // arr(i).Method / arr(i).Prop 的接收者表达式是 void* (VB6_SA_AT(void*, ...))，但
+    // 元素实际是 ComClass/ComInterface (TypeLib 纯接口也可)；MemberAccess 靠这张表
+    // 认出接收者类型，才能发 raw vtable 早绑定调用而不是 `void*.Method` (C2224)。
+    std::unordered_map<std::string, const Symbol*> arrayComElemTypes_;
 
     // Fix 170: 赋值目标 `A() = expr` (空括号整体数组) 上下文标记。
     // 只在 visit(AssignmentStmt) 里 emit node.target 的那一瞬为 true,

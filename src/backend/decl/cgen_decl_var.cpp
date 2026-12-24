@@ -118,6 +118,8 @@ void CCodeGen::visit(VariableDecl& node) {
         {
             std::string cls = resolveArrayClassElemType(node.asType.get());
             if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+            if (const Symbol* comElem = resolveArrayComElemType(node.asType.get()))
+                arrayComElemTypes_[lower] = comElem;
         }
         if (!trackOnly_) knownLocalVars_.insert(lower);
         return;
@@ -162,6 +164,8 @@ void CCodeGen::visit(VariableDecl& node) {
         {
             std::string cls = resolveArrayClassElemType(node.asType.get());
             if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+            if (const Symbol* comElem = resolveArrayComElemType(node.asType.get()))
+                arrayComElemTypes_[lower] = comElem;
         }
         if (!trackOnly_) knownLocalVars_.insert(lower);
         return;

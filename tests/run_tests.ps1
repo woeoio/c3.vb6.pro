@@ -10123,6 +10123,58 @@ Test-Vbp 'b884_inline_intdiv_x86' "$Tests\b884_inline_intdiv\B884.vbp" $b884Need
 $b886Needles = @("B886-EMPTY=True,False,0", "B886-NULL=False,True,1", "B886-OBJ=True,9,False", "B886-ARR=True,8204,False", "B886-DATE=True,False,False,True", "B886-ERR=True,False,10", "B886-VAR=False,False,2", "B886-DONE")
 Test-Vbp 'b886_inline_variant_pred' "$Tests\b886_inline_variant_pred\B886.vbp" $b886Needles
 Test-Vbp 'b886_inline_variant_pred_x86' "$Tests\b886_inline_variant_pred\B886.vbp" $b886Needles -Arch "x86"
+# b894: 下一行以逗号开头紧跟下一条语句（续行逗号后接 stmt）、If 后、For Each UDT 元素、End 字段名 ——
+# Beta 1.3 综合测试 VBDX9BAS.bas 解析回归。
+$b894Needles = @("B894-COMBINED=True", "B894-TAIL=True", "B894-IFAFTER=True", "B894-FORUDT=True", "B894-ENDFIELD=True", "B894-DONE")
+Test-Vbp 'b894_next_comma_follow_stmt' "$Tests\b894_next_comma_follow_stmt\B894.vbp" $b894Needles
+Test-Vbp 'b894_next_comma_follow_stmt_x86' "$Tests\b894_next_comma_follow_stmt\B894.vbp" $b894Needles -Arch "x86"
+# b895: 中文目录 TypeLib 路径、TypeLib raw record 经项目 UDT 传递依赖注入、COM 接口数组 raw vtable 调用
+$b895Needles = @("B895-RECT=11,22", "B895-DONE")
+Test-Vbp 'b895_tlb_chinesepath_udt_dep' "$Tests\b895_tlb_chinesepath_udt_dep\B895.vbp" $b895Needles
+Test-Vbp 'b895_tlb_chinesepath_udt_dep_x86' "$Tests\b895_tlb_chinesepath_udt_dep\B895.vbp" $b895Needles -Arch "x86"
+# b896: raw vtable 方法实参为 UDT（变量/数组元素）时传结构首地址而非 vb6_RawArgHandle
+Test-CodegenNoteTypelib "b896_raw_vtable_udt_arg_ptr_shape" "$Tests\b896_raw_vtable_udt_arg_ptr\B896.vbp" "$Tests\b896_raw_vtable_udt_arg_ptr\fake_decl.tlb" @(
+    '(void*)&(r)',
+    '(void*)&(VB6_SA_AT(vb6_type_PairXY, ra, 0))') @(
+    'vb6_RawArgHandle(r)',
+    'vb6_RawArgHandle(VB6_SA_AT') -AbiTypelib "$Tests\b896_raw_vtable_udt_arg_ptr\fake_abi.tlb"
+Test-VbpBuild "b896_raw_vtable_udt_arg_ptr_x86" "$Tests\b896_raw_vtable_udt_arg_ptr\B896.vbp" -Arch "x86" -ExtraArgs @(
+    ('--typelib "' + "$Tests\b896_raw_vtable_udt_arg_ptr\fake_decl.tlb" + '"') ,
+    ('--abi-typelib "' + "$Tests\b896_raw_vtable_udt_arg_ptr\fake_abi.tlb" + '"'))
+Test-VbpBuild "b896_raw_vtable_udt_arg_ptr_x64" "$Tests\b896_raw_vtable_udt_arg_ptr\B896.vbp" -Arch "x64" -ExtraArgs @(
+    ('--typelib "' + "$Tests\b896_raw_vtable_udt_arg_ptr\fake_decl.tlb" + '"') ,
+    ('--abi-typelib "' + "$Tests\b896_raw_vtable_udt_arg_ptr\fake_abi.tlb" + '"'))
+# b897: RTL DI 桩补齐 mouse_event / joyGetNumDevs / joyGetPosEx（综合测试 VBDX9BAS）
+$b897Needles = @("B897-NUM=True", "B897-POS=True", "B897-DONE")
+Test-Vbp 'b897_di_stubs' "$Tests\b897_di_stubs\B897.vbp" $b897Needles
+Test-Vbp 'b897_di_stubs_x86' "$Tests\b897_di_stubs\B897.vbp" $b897Needles -Arch "x86"
+# b898: VBDX9.TLB 的 dllimport 模块函数（d3d9/d3dx9_39）链接到 RTL 动态转发桩
+$b898Needles = @("B898-DONE")
+Test-Vbp 'b898_vbdx9_tlb_di_link' "$Tests\b898_vbdx9_tlb_di_link\B898.vbp" $b898Needles
+Test-Vbp 'b898_vbdx9_tlb_di_link_x86' "$Tests\b898_vbdx9_tlb_di_link\B898.vbp" $b898Needles -Arch "x86"
+Test-CodegenNote "b898_vbdx9_tlb_iface_byval_shape" @("$Tests\b898_vbdx9_tlb_di_link\B898.vbp") @(
+    'vb6_di_D3DXCreateSprite((vb6_ComIface_Direct3DDevice9*)dev, &spr)') @(
+    'vb6_di_D3DXCreateSprite(&dev')
+# b899: 窗体 Me 作为 Object 实参传给晚绑定过程（宿主 Form 属性 BorderStyle/Caption/hWnd/Show/几何 + 零参属性读回落 GetProp）
+$b899Needles = @("B899-BS0=True", "B899-BS1=True", "B899-HWND=True", "B899-GEO=True", "B899-CAP=True", "B899-DONE")
+Test-Vbp 'b899_form_me_as_object_host' "$Tests\b899_form_me_as_object_host\B899.vbp" $b899Needles
+Test-Vbp 'b899_form_me_as_object_host_x86' "$Tests\b899_form_me_as_object_host\B899.vbp" $b899Needles -Arch "x86"
+# b901: Set x = New <coclass> 走 coclass CLSID 建对象；FilgraphManager 默认接口 IMediaControl(dual) 回落
+$b901Needles = @("B901-NEW=True", "B901-STOP-ERR=0", "B901-DONE")
+Test-Vbp 'b901_quartz_filgraphmanager_dual' "$Tests\b901_quartz_filgraphmanager_dual\B901.vbp" $b901Needles
+Test-Vbp 'b901_quartz_filgraphmanager_dual_x86' "$Tests\b901_quartz_filgraphmanager_dual\B901.vbp" $b901Needles -Arch "x86"
+# b902: 跨模块全局纯接口变量（Public gThing As IFakeThing）在消费模块走 raw vtable，不落晚绑定 ComSetProp/ComCall
+Test-CodegenNoteTypelib "b902_crossmod_com_global_raw_shape" "$Tests\b902_crossmod_com_global_raw\B902.vbp" "$Tests\b902_crossmod_com_global_raw\fake_decl.tlb" @(
+    '__rvrecv0' ,
+    'raw vtable property put') @(
+    'vb6_ComSetProp((void*)gThing',
+    'vb6_ComSetProp((void*)(gThing)') -AbiTypelib "$Tests\b902_crossmod_com_global_raw\fake_abi.tlb"
+Test-VbpBuild "b902_crossmod_com_global_raw_x86" "$Tests\b902_crossmod_com_global_raw\B902.vbp" -Arch "x86" -ExtraArgs @(
+    ('--typelib "' + "$Tests\b902_crossmod_com_global_raw\fake_decl.tlb" + '"'),
+    ('--abi-typelib "' + "$Tests\b902_crossmod_com_global_raw\fake_abi.tlb" + '"'))
+Test-VbpBuild "b902_crossmod_com_global_raw_x64" "$Tests\b902_crossmod_com_global_raw\B902.vbp" -Arch "x64" -ExtraArgs @(
+    ('--typelib "' + "$Tests\b902_crossmod_com_global_raw\fake_decl.tlb" + '"'),
+    ('--abi-typelib "' + "$Tests\b902_crossmod_com_global_raw\fake_abi.tlb" + '"'))
 
 # 第二十刀 (b721): 模态 Show 必须在窗体**被隐藏**时就返回, 不只是被销毁。
 #   PD 现场: Dialog_UITheme.frm:265-272 的 cmdBar_OKClick / cmdBar_CancelClick 都是

@@ -185,11 +185,15 @@ private:
     // 块语句
     std::unique_ptr<IfStmt> parseIfStmt();
     StmtPtr parseForOrForEach();
-    std::unique_ptr<ForStmt> parseForStmt();
+    StmtPtr parseForStmt();
+    int forTargetTmpCounter_ = 0;
     std::unique_ptr<ForEachStmt> parseForEachStmt();
     // `Next a, b, c` 逗号列表: 真实 Next 归当前循环, 多余变量排队供外层消费
     void consumeNextClause(const std::string& loopVar);
     std::vector<std::string> pendingNextVars_;
+    // 外层循环弹出合成 Next 时，上一条内层语句的 expectEndOfStatement 已把换行吃掉；
+    // 紧邻的调用方 parseBlockUntil 不能再要求一次语句分隔符。
+    bool syntheticNextClosed_ = false;
     std::unique_ptr<DoLoopStmt> parseDoLoopStmt();
     std::unique_ptr<WhileWendStmt> parseWhileWendStmt();
     std::unique_ptr<SelectCaseStmt> parseSelectCaseStmt();

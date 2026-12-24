@@ -348,6 +348,8 @@ void CCodeGen::visit(SubDecl& node) {
             {
                 std::string cls = resolveArrayClassElemType(p->asType.get());
                 if (!cls.empty()) arrayClassElemTypes_[pLower] = cls;
+                if (const Symbol* comElem = resolveArrayComElemType(p->asType.get()))
+                    arrayComElemTypes_[pLower] = comElem;
             }
             // 账 #305 B181 (knife 71): a ByRef Byte() FORMAL used to reach none of the two
             // byte-array name sets (only module-level + local declaration paths write them),

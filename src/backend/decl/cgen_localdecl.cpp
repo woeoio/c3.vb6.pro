@@ -182,6 +182,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 {
                     std::string cls = resolveArrayClassElemType(var.asType.get());
                     if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+                    if (const Symbol* comElem = resolveArrayComElemType(var.asType.get()))
+                        arrayComElemTypes_[lower] = comElem;
                     // 账 #305 §B218 (甲) 第一百五十二刀立的那位登记口; 第一百五十六刀放宽到
                     // **每一档**局部数组 (认不出元素类的也登记, 只是不交回元素), 闸一条不少:
                     // Static 那一格跨调用活着, 出口放手 = 下次进来读已释放块。
@@ -231,6 +233,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 {
                     std::string cls = resolveArrayClassElemType(var.asType.get());
                     if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+                    if (const Symbol* comElem = resolveArrayComElemType(var.asType.get()))
+                        arrayComElemTypes_[lower] = comElem;
                     // 账 #305 §B218 (甲) 第一百五十二刀立的那位登记口; 第一百五十六刀放宽到
                     // **每一档**局部数组 (认不出元素类的也登记, 只是不交回元素), 闸一条不少:
                     // Static 那一格跨调用活着, 出口放手 = 下次进来读已释放块。

@@ -468,9 +468,14 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
     expectEndOfStatement();
 
     std::vector<std::unique_ptr<TypeMember>> members;
-    while (cur_.kind != TokenKind::End && cur_.kind != TokenKind::EndOfFile) {
+    // 字段名可以是关键字 End（如 CWKeyboardState.End As CWKeyState）：
+    // 只有 `End Type` 才是 UDT 结束；单独 End 字段继续按成员解析。
+    auto atEndType = [&]() {
+        return cur_.kind == TokenKind::End && peek2().kind == TokenKind::Type;
+    };
+    while (!atEndType() && cur_.kind != TokenKind::EndOfFile) {
         skipNewLines();
-        if (cur_.kind == TokenKind::End) break;
+        if (atEndType()) break;
 
         auto memberLoc = currentLoc();
         // 允许硬关键字作为 Type 成员名 (如 Next, Type 等)
@@ -480,7 +485,7 @@ std::unique_ptr<TypeDecl> Parser::parseTypeDecl(AccessLevel access) {
         } else if (!cur_.text.empty() && cur_.kind != TokenKind::EndOfFile &&
                    cur_.kind != TokenKind::NewLine && cur_.kind != TokenKind::Colon &&
                    cur_.kind != TokenKind::LeftParen && cur_.kind != TokenKind::RightParen &&
-                   cur_.kind != TokenKind::Comma && cur_.kind != TokenKind::End) {
+                   cur_.kind != TokenKind::Comma) {
             memberNameStr = advance().text;
         } else {
             diag_.error(DiagnosticID::ParseExpectedToken, currentLoc(),

@@ -422,4 +422,26 @@ std::string CCodeGen::resolveArrayClassElemType(ASTNode* typeRef) const {
     return "";
 }
 
+// 数组元素是类型库 COM 类型 (ComClass / ComInterface) 时返回该符号，否则 nullptr。
+// 与 resolveArrayClassElemType 对称：纯接口 (如 VBDX9.TLB 的 D3DXFont) 没有 coclass，
+// 同样只能从声明获取元素类型，`arr(i).Method` 才能按 raw vtable 早绑定发码。
+const Symbol* CCodeGen::resolveArrayComElemType(ASTNode* typeRef) const {
+    if (!typeRef) return nullptr;
+    if (typeRef->kind == ASTNodeKind::ArrayTypeRef) {
+        auto& arrType = static_cast<ArrayTypeRef&>(*typeRef);
+        return resolveArrayComElemType(arrType.elementType.get());
+    }
+    if (typeRef->kind != ASTNodeKind::SimpleTypeRef) return nullptr;
+    auto& simple = static_cast<const SimpleTypeRef&>(*typeRef);
+    if (simple.name.empty()) return nullptr;
+    // 工程内同名类优先于类型库 (与 cgen_decl_var 的前期绑定登记口径一致)。
+    if (!projectClassNameOf(simple.name).empty()) return nullptr;
+    const Symbol* sym = lookupTypeQualified(simple.name);
+    if (sym && (sym->kind == SymbolKind::ComClass
+                || sym->kind == SymbolKind::ComInterface)) {
+        return sym;
+    }
+    return nullptr;
+}
+
 } // namespace vb6c3

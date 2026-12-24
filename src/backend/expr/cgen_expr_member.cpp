@@ -120,6 +120,29 @@ void CCodeGen::visit(MemberAccessExpr& node) {
             }
         }
     }
+    // COM 早期绑定数组元素 (`arr(i).Method` / `arr(i).Prop`): 元素 C 槽是 void*
+    // (VB6_SA_AT(void*, arr, i))，但声明元素是 ComClass/ComInterface（含纯接口如
+    // D3DXFont）。登记接收者的 COM 类型符号，让后续成员访问/调用走 raw vtable，
+    // 而不是落 `void*.Member` (C2224)。
+    if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& icComArr = static_cast<const IndexOrCallExpr&>(*node.object);
+        if (icComArr.callee && icComArr.callee->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string arrL = Symbol::toLower(
+                static_cast<const IdentifierExpr&>(*icComArr.callee).name);
+            auto itAC = arrayComElemTypes_.find(arrL);
+            if (itAC != arrayComElemTypes_.end() && itAC->second
+                && knownArrays_.count(arrL)) {
+                emitExpr(*node.object);
+                comObjExpr_ = lastExpr_;
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = true;
+                earlyBoundSym_ = itAC->second;
+                lastExpr_ = lastExpr_;
+                return;
+            }
+        }
+    }
     // 账 #305 (R4 收口) 补: 接收者是**新式接口视图**的零参属性读 (无括号 = 成员访问路) ——
     //   `h.OwnView.Has` / `With Me: .OwnView.Has`
     // 类实例那位主人按 `resolveClassMemberCall(接口名, 成员)` 拼

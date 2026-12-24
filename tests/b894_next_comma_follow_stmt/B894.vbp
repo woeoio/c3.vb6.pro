@@ -1,0 +1,5 @@
+﻿Type=Exe
+Module=B894; B894.bas
+Startup="Sub Main"
+ExeName32="B894.exe"
+Name="B894Proj"

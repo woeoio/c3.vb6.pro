@@ -115,6 +115,7 @@
     /* 与读侧 (getprop.inc `ScaleMode`) 成对: CornerFormShape 等会在运行期写
        `Form.ScaleMode = vbPixels`, 以前写侧不认这个名字只记 MISS, 落不到权威。 */
     if (_wcsicmp(name, L"ScaleMode") == 0) { vb6_SetScaleMode(obj, vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"BorderStyle") == 0) { vb6_SetBorderStyle(obj, (int)vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"Enabled") == 0) { EnableWindow((HWND)obj, vb6_ho_variantToLong(v) ? TRUE : FALSE); return 1; }
     if (_wcsicmp(name, L"Style") == 0) { vb6_SetButtonStyle(obj, vb6_ho_variantToLong(v)); return 1; }
     // 账 #247: 与读侧同一个出口 —— 四档各写自己那一档 (单位 = 所在容器的 ScaleMode,

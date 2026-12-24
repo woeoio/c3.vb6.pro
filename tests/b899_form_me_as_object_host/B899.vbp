@@ -1,0 +1,16 @@
+Type=Exe
+Form=Form1.frm
+Module=Mod899; Mod899.bas
+Startup="Form1"
+ExeName32="B899.exe"
+Command32=""
+Name="B899"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+CompilationType=0
+OptimizationType=0
+Overwrite="0"

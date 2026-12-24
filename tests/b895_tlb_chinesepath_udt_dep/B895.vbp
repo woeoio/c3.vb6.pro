@@ -1,0 +1,16 @@
+Type=Exe
+Reference=*\G{9A7E0001-1111-4000-8000-000000000001}#1.0#0#ÖÐÎÄ¿â\fake_decl.tlb#FakeDecl
+Module=modTypes; modTypes.bas
+Module=modUse; modUse.bas
+Startup="Sub Main"
+Command32=""
+Name="B895"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+CompilationType=0
+OptimizationType=0
+Overwrite="0"

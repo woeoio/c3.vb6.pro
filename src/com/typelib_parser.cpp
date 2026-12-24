@@ -2,6 +2,7 @@
 // 编译期使用Windows LoadTypeLib/ITypeInfo API
 
 #include "com/typelib_parser.hpp"
+#include "common/encoding.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -73,18 +74,20 @@ std::unique_ptr<TypeLibResult> TypeLibParser::loadByProgId(const std::string& pr
 
 std::unique_ptr<TypeLibResult> TypeLibParser::loadByPath(const std::string& tlbPath) {
     // P24-05: 规范化路径(短路径→长路径), 避免同DLL不同路径导致缓存未命中
-    std::wstring tlbPathW(tlbPath.begin(), tlbPath.end());
+    // 内部路径一律 UTF-8；直接按字节 widen 会把中文目录（如 …\TLB组件\）变成乱码，
+    // LoadTypeLibEx 找不到文件 (hr=0x80029C4A)。
+    std::wstring tlbPathW = utf8ToWide(tlbPath);
     tlbPathW = expandEnvironmentStrings(tlbPathW);  // P24-12: expand %SystemRoot% etc.
     wchar_t canonicalPath[MAX_PATH];
     DWORD len = GetLongPathNameW(tlbPathW.c_str(), canonicalPath, MAX_PATH);
     std::string canonPath;
     if (len > 0 && len < MAX_PATH) {
         // 统一转小写用于缓存比较 (Windows路径不区分大小写)
-        canonPath = std::string(canonicalPath, canonicalPath + len);
-        for (auto& c : canonPath) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        canonPath = wideToUtf8(std::wstring(canonicalPath, canonicalPath + len));
+        for (auto& c : canonPath) if (c < 0x80) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     } else {
         canonPath = tlbPath;
-        for (auto& c : canonPath) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (auto& c : canonPath) if (c < 0x80) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
 
     // 检查缓存 (用规范化路径比较)

@@ -488,7 +488,29 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
                     || outTp->type == Vb6Type::ULongLong);
             if (scalarCarrier && ti.isPointerLike) {
                 const std::string av = getArg(vi);
-                bound.push_back({"vb6_RawArgHandle(" + av + ")", "void*"});
+                Expr* an = (vi < args.size()) ? args[vi] : nullptr;
+                const std::string udtT = an ? inferUdtTypeOfExpr(*an) : std::string();
+                if (!udtT.empty()) {
+                    // UDT 实参填声明侧的 Long/句柄载体槽：VB6 传结构首地址，不是把
+                    // 结构体值塞进 vb6_RawArgHandle (C2440 struct → __int64)。
+                    const bool isSaElemLv = an->kind == ASTNodeKind::IndexOrCallExpr
+                        && (av.rfind("VB6_SA_AT(", 0) == 0 || av.rfind("VB6_SA_ND_AT", 0) == 0);
+                    const bool simpleLv = ((an->kind == ASTNodeKind::IdentifierExpr
+                                            || an->kind == ASTNodeKind::MemberAccessExpr
+                                            || an->kind == ASTNodeKind::WithMemberExpr
+                                            || isSaElemLv)
+                                           && !(an->kind != ASTNodeKind::IndexOrCallExpr
+                                                && av.size() && av.back() == ')'));
+                    if (simpleLv) {
+                        bound.push_back({"(void*)&(" + av + ")", "void*"});
+                    } else {
+                        const std::string rv = "__rvudt" + std::to_string(tempCounter_++);
+                        c_.addPending(udtT + " " + rv + " = " + av + ";");
+                        bound.push_back({"(void*)&" + rv, "void*"});
+                    }
+                } else {
+                    bound.push_back({"vb6_RawArgHandle(" + av + ")", "void*"});
+                }
                 vi++;
                 continue;
             }
@@ -648,7 +670,32 @@ bool CCodeGen::emitRawVtableCallExpr(const Symbol* comSym, const std::string& ob
             c_.addPending(ctype + " " + rv + " = {0};");
             bound.push_back({rv, ctype});
         } else {
-            bound.push_back({"vb6_RawArgHandle(" + av + ")", "void*"});
+            // UDT 实参传给 TypeLib 声明为指针/句柄的形参 (如 IDirect3DDevice9::
+            // DrawPrimitiveUP 的 pVertexStreamZeroData As Any/Long)：VB6 传的是
+            // 结构体首地址，而非把结构体值转整数 (C2440 struct → __int64)。
+            // 左值直接取地址；右值先落临时量再取地址。
+            Expr* an = (vi < args.size()) ? args[vi] : nullptr;
+            const std::string udtT = an ? inferUdtTypeOfExpr(*an) : std::string();
+            if (!udtT.empty()) {
+                const bool isSaElemLv = an && an->kind == ASTNodeKind::IndexOrCallExpr
+                    && (av.rfind("VB6_SA_AT(", 0) == 0 || av.rfind("VB6_SA_ND_AT", 0) == 0);
+                const bool simpleLv = an
+                    && ((an->kind == ASTNodeKind::IdentifierExpr
+                         || an->kind == ASTNodeKind::MemberAccessExpr
+                         || an->kind == ASTNodeKind::WithMemberExpr
+                         || isSaElemLv)
+                        && !(an->kind != ASTNodeKind::IndexOrCallExpr
+                             && av.size() && av.back() == ')'));
+                if (simpleLv) {
+                    bound.push_back({"(void*)&(" + av + ")", "void*"});
+                } else {
+                    const std::string rv = "__rvudt" + std::to_string(tempCounter_++);
+                    c_.addPending(udtT + " " + rv + " = " + av + ";");
+                    bound.push_back({"(void*)&" + rv, "void*"});
+                }
+            } else {
+                bound.push_back({"vb6_RawArgHandle(" + av + ")", "void*"});
+            }
         }
         vi++;
     }

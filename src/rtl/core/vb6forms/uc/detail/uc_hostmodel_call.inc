@@ -405,5 +405,10 @@
         }
         /* 名字查不到: 不在这里另起一个 report438 站点, 落到下面的统一护栏 (com_latebind_guard 哨兵)。 */
     }
+    /* 零参调用形属性读：cgen 对晚绑定 `Frm.Caption` / `Frm.Height` 等会发
+       vb6_ComCall(Frm, L"Caption", NULL, 0)（与调用同形），宿主 Call 表只接方法名，
+       属性名在这里回落到 GetProp，避免误报 438（综合测试 CWVBDX9Initialization 的
+       `Frm.Caption = Frm.Caption` / `Frm.hWnd` / `.Show` 后读几何属性）。 */
+    if (argc == 0 && IsWindow((HWND)obj) && vb6_Host_GetProp(obj, name, out)) return 1;
     vb6_ho_report438(L"Call", name, obj);
     return -1;  // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

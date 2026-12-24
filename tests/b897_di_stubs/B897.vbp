@@ -1,0 +1,14 @@
+Type=Exe
+Module=mod897; mod897.bas
+Startup="Sub Main"
+Command32=""
+Name="B897"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+CompilationType=0
+OptimizationType=0
+Overwrite="0"

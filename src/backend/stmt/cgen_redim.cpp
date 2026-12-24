@@ -123,6 +123,10 @@ void CCodeGen::visit(ReDimStmt& node) {
             && lowerVar.find('.') == std::string::npos) {
             arrayClassElemTypes_[lowerVar] = cls;
         }
+        if (const Symbol* comElem = resolveArrayComElemType(node.asType.get());
+            comElem && !lowerVar.empty() && lowerVar.find('.') == std::string::npos) {
+            arrayComElemTypes_[lowerVar] = comElem;
+        }
     }
     std::string saElemType = mapSaElemType(elemType);
     // Bug4-Fix: UDT数组需使用vb6_SafeArrayReDim1D_Udt

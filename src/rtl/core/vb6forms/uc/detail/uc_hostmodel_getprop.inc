@@ -151,6 +151,7 @@
         vb6_ho_setVariantBstr(out, vb6_GetControlTag(obj)); return 1;
     }
     if (_wcsicmp(name, L"ScaleMode") == 0) { vb6_ho_setVariantLong(out, scaleMode); return 1; }
+    if (_wcsicmp(name, L"BorderStyle") == 0) { vb6_ho_setVariantLong(out, vb6_GetBorderStyle(obj)); return 1; }
     /* 账 #247: Left/Top/Width/Height 在这一层**没有第二份实现** —— 读写都问
        vb6forms_ctrl.c 那四个出口 (容器 ScaleMode 的单位 + VB 侧读数缓存)。
        以前这一支自己量窗口矩形 + 硬编码缇, 于是同一句

@@ -1024,6 +1024,113 @@ intptr_t __stdcall vb6_di_GetProcAddress(intptr_t hModule, BSTR lpProcName) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetProcAddress)(hModule, lpProcName);
 }
 
+/* ---- Beta 1.3 VBDX9BAS / VBDX9.TLB 用到的 Declare 与 typelib [dllimport] ----
+ * mouse_event / joyGet* 是普通 Declare (user32/winmm)，旧会话生成的桩族里没有这两组，
+ * 这里按手写符号补齐 (gen_di_stubs.ps1 见本文件已有定义会跳过)。
+ * D3DX 系列与 Direct3DCreate9 来自 VBDX9.TLB 的 TKIND_MODULE [dllimport] (d3d9.dll /
+ * d3dx9_39.dll)。项目不链接 DirectX SDK 的 import lib，故按 DLL 名动态取地址转发。 */
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+
+void __stdcall vb6_di_mouse_event(int32_t dwFlags, int32_t dx, int32_t dy,
+                                  int32_t cButtons, int32_t dwExtraInfo) {
+    ((void (WINAPI *)(DWORD, DWORD, DWORD, DWORD, ULONG_PTR))mouse_event)(
+        (DWORD)dwFlags, (DWORD)dx, (DWORD)dy, (DWORD)cButtons, (ULONG_PTR)(intptr_t)dwExtraInfo);
+}
+
+intptr_t __stdcall vb6_di_joyGetNumDevs(void) {
+    return ((intptr_t (WINAPI *)(void))joyGetNumDevs)();
+}
+
+intptr_t __stdcall vb6_di_joyGetPosEx(intptr_t uJoyID, void* pji) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))joyGetPosEx)(uJoyID, pji);
+}
+
+static FARPROC vb6_di_d3dx_proc(const char* name) {
+    static HMODULE mod = NULL;
+    if (!mod) {
+        static const char* const kDlls[] = {
+            "d3dx9_39.dll", "d3dx9_43.dll", "d3dx9_42.dll", "d3dx9_41.dll",
+            "d3dx9_40.dll", "d3dx9_38.dll", "d3dx9_36.dll", "d3dx9.dll"
+        };
+        for (size_t i = 0; i < sizeof(kDlls) / sizeof(kDlls[0]) && !mod; i++) {
+            mod = LoadLibraryA(kDlls[i]);
+        }
+    }
+    return mod ? GetProcAddress(mod, name) : NULL;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateFontW(void* p1, intptr_t p2, intptr_t p3, intptr_t p4,
+                                          intptr_t p5, intptr_t p6, intptr_t p7, intptr_t p8,
+                                          intptr_t p9, intptr_t p10, intptr_t p11, void* p12) {
+    typedef intptr_t (WINAPI *Fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateFontW");
+    return fn ? fn(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12) : (intptr_t)0x8876086C;
+}
+
+intptr_t __stdcall vb6_di_D3DXSaveSurfaceToFileW(intptr_t p1, intptr_t p2, void* p3,
+                                                 void* p4, void* p5) {
+    typedef intptr_t (WINAPI *Fn)(intptr_t, intptr_t, void*, void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXSaveSurfaceToFileW");
+    return fn ? fn(p1, p2, p3, p4, p5) : (intptr_t)0x8876086C;
+}
+
+void* __stdcall vb6_di_Direct3DCreate9(intptr_t sdkVersion) {
+    typedef void* (WINAPI *Fn)(intptr_t);
+    static HMODULE mod = NULL;
+    static Fn fn = NULL;
+    if (!mod) mod = LoadLibraryA("d3d9.dll");
+    if (!fn && mod) fn = (Fn)GetProcAddress(mod, "Direct3DCreate9");
+    return fn ? fn(sdkVersion) : NULL;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateTexture(void* p1, intptr_t p2, intptr_t p3, intptr_t p4,
+                                            intptr_t p5, intptr_t p6, intptr_t p7, void* p8) {
+    typedef intptr_t (WINAPI *Fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  intptr_t, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateTexture");
+    return fn ? fn(p1, p2, p3, p4, p5, p6, p7, p8) : (intptr_t)0x8876086C;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateSprite(void* p1, void* p2) {
+    typedef intptr_t (WINAPI *Fn)(void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateSprite");
+    return fn ? fn(p1, p2) : (intptr_t)0x8876086C;
+}
+
+void __stdcall vb6_di_D3DXMatrixTransformation2D(void* p1, void* p2, float p3, void* p4,
+                                                 void* p5, float p6, void* p7) {
+    typedef void (WINAPI *Fn)(void*, void*, float, void*, void*, float, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXMatrixTransformation2D");
+    if (fn) fn(p1, p2, p3, p4, p5, p6, p7);
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateLine(void* p1, void* p2) {
+    typedef intptr_t (WINAPI *Fn)(void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateLine");
+    return fn ? fn(p1, p2) : (intptr_t)0x8876086C;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateTextureFromFileExW(
+    void* p1, intptr_t p2, intptr_t p3, intptr_t p4, intptr_t p5, intptr_t p6,
+    intptr_t p7, intptr_t p8, intptr_t p9, intptr_t p10, intptr_t p11,
+    void* p12, void* p13, void* p14) {
+    typedef intptr_t (WINAPI *Fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  void*, void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateTextureFromFileExW");
+    return fn ? fn(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14)
+              : (intptr_t)0x8876086C;
+}
+
 /* ---- Additional GDI/User32 Declare stubs used by APIBible ----
  * A-version String parameters are delivered by generated code as char* ANSI
  * buffers (vb6_BSTR_ToANSI_cap); keep the incoming pointer verbatim. */

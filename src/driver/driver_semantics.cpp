@@ -120,6 +120,20 @@ static std::unique_ptr<Symbol> makeTypelibDllImportSymbol(
             info.type = Vb6Type::Unknown;
             info.isByVal = false;
             info.comAbiPointer = true;
+        } else if (param.direction == ComParamDir::In
+                   && !param.typeName.empty()
+                   && abi.size() == param.typeName.size() + 2
+                   && abi.compare(0, param.typeName.size(), param.typeName) == 0
+                   && abi.compare(param.typeName.size(), 2, "**") == 0) {
+            // TLB [in] interface pointer (e.g. D3DXCreateSprite(pDevice As Direct3DDevice9, ...)):
+            // abiTypeOf() already appends '*' for TKIND_INTERFACE and VT_PTR appends another '*',
+            // producing "Direct3DDevice9**". VB passes the interface pointer ByVal; treating it
+            // as ByRef LongPtr emitted `&CWD3DDevice9` (address of the pointer variable) and
+            // d3dx9 dereferenced garbage. Keep it an Object ByVal arg (same as single-'*' case).
+            info.type = Vb6Type::Object;
+            info.typeRefName = param.typeName;
+            info.isByVal = true;
+            info.comAbiPointer = false;
         } else if (abi.back() == '*') {
             // 指针形参 = ByRef: 记录指针 → ByRef UDT (调用点发 (void*)&(var));
             // 标量指针 → ByRef 标量; COM 接口指针 → ByVal 对象指针。

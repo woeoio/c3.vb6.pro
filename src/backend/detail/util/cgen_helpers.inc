@@ -2288,6 +2288,8 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     std::string resolveArrayUdtElemCType(ASTNode* typeRef) const;
     // Fix 192: 从ArrayTypeRef/asType获取元素**类名** (如"ShapeAct"), 非项目类返回空串
     std::string resolveArrayClassElemType(ASTNode* typeRef) const;
+    // 从 ArrayTypeRef/asType 获取元素 COM 类型符号 (ComClass/ComInterface), 非 COM 返回 nullptr
+    const Symbol* resolveArrayComElemType(ASTNode* typeRef) const;
 
     // Fix 100: ReDim complex target (member chain with subscript)
     void emitReDimComplexTarget(ReDimStmt& node);

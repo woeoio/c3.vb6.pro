@@ -364,6 +364,8 @@ void CCodeGen::visit(FunctionDecl& node) {
             {
                 std::string cls = resolveArrayClassElemType(p->asType.get());
                 if (!cls.empty()) arrayClassElemTypes_[pLower] = cls;
+                if (const Symbol* comElem = resolveArrayComElemType(p->asType.get()))
+                    arrayComElemTypes_[pLower] = comElem;
             }
             // 账 #305 §B181 (第七十一刀): 形参这一档以前只进上面那几张表, **没进字节数组名单**
             // (knownByteArrayVars_ 的写者只有模块级两条 + 局部两条声明路) ⇒

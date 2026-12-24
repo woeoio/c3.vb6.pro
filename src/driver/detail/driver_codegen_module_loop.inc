@@ -73,6 +73,9 @@
     // key = moduleLower + '\x1f' + lower(typeName)
     std::unordered_map<std::string, UdtRec> projectUdtDefs;        // 全部定义 (含私有)
     std::unordered_map<std::string, UdtRec> projectPublicUdtDefs;  // 仅 Public, 按类型名
+    // TypeLib record 的 C 定义 (键 = lower("vb6_type_X"))：项目 UDT 字段可能按值引用
+    // 类型库 record (如 CWPic.PICSize As D3DRECT)，注入项目 UDT 定义时要一并带上。
+    std::unordered_map<std::string, std::string> projectRawRecordDefs;
     auto lowerName = [](const std::string& s) { return Symbol::toLower(s); };
 
     // b861: 全工程 Declare 别名目标预登记。必须在第一个模块 generate 之前完成 ——
@@ -232,6 +235,12 @@
                                              UdtRec{rec.moduleLower, rec.typeName, rec.block});
             }
         }
+        for (const auto& rawKey : cgen.rawRecordDefOrder()) {
+            auto rit = cgen.rawRecordDefs().find(rawKey);
+            if (rit != cgen.rawRecordDefs().end()) {
+                projectRawRecordDefs.emplace(lowerName(rawKey), rit->second);
+            }
+        }
     }
 
     // ===== 阶段 2 (账 §G1 / §G1b): 让每个 .h 自足, 再落盘 =====
@@ -262,7 +271,28 @@
         if (usedTypes.empty()) continue;
         const std::string curMod = lowerName(art.moduleName);
         std::set<std::string> emitted;
+        std::set<std::string> emittedRaw;
         std::string block;
+        // TypeLib record (如 D3DRECT) 的定义块：项目 UDT 字段按值引用它时，仅靠
+        // projectUdtDefs/Public 表找不到（它来自 typelib，不在 VB Type 列表里），
+        // 需要把后端为该 record 生成的定义块一并注入消费方 .h。
+        std::function<void(const std::string&)> emitRaw = [&](const std::string& token) {
+            const std::string rkey = lowerName("vb6_type_" + token);
+            if (!emittedRaw.insert(rkey).second) return;
+            auto rit = projectRawRecordDefs.find(rkey);
+            if (rit == projectRawRecordDefs.end()) return;
+            std::set<std::string> rdeps;
+            collectTokens(rit->second, "vb6_type_", rdeps);
+            for (const auto& rd : rdeps) {
+                if (lowerName("vb6_type_" + rd) == rkey) continue;
+                emitRaw(rd);
+            }
+            const std::string& rb = rit->second;
+            const size_t nl = rb.find('\n');
+            const std::string guardLine = rb.substr(0, nl == std::string::npos ? rb.size() : nl);
+            if (hdr.find(guardLine) != std::string::npos) return;  // 本头已含
+            block += rb;
+        };
         // ownerMod: 该定义块所属模块 —— 依赖先在同一模块里找 (公共 Type 可以引用
         // 同模块的私有 Type), 找不到再退回 Public 表。
         std::function<void(const UdtRec&, const std::string&)> emitOne =
@@ -279,8 +309,11 @@
                     continue;
                 }
                 auto pubDep = projectPublicUdtDefs.find(lowerName(d));
-                if (pubDep != projectPublicUdtDefs.end())
+                if (pubDep != projectPublicUdtDefs.end()) {
                     emitOne(pubDep->second, pubDep->second.moduleLower);
+                    continue;
+                }
+                emitRaw(d);
             }
             block += rec.block;
         };
