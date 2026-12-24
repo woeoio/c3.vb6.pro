@@ -63,12 +63,23 @@ Private Sub Form_Load()
     Picture1.Line (105, 10)-(105, 60), RGB(10, 200, 30)
     Debug.Print "B889-W1=" & (Picture1.Point(105, 30) = RGB(10, 200, 30))
 
-    Picture1.Circle (150, 40), 20, RGB(200, 100, 50)
-    Dim hit As Long
+    Picture1.Circle (100, 50), 20, RGB(200, 100, 50)
+    Dim hit As Long, cnt As Long, minx As Long, maxx As Long, miny As Long, maxy As Long
+    Dim xx As Long, yy As Long
+    minx = 999: maxx = -1: miny = 999: maxy = -1: cnt = 0
+    For yy = 25 To 75
+        For xx = 75 To 125
+            If Picture1.Point(xx, yy) = RGB(200, 100, 50) Then
+                cnt = cnt + 1
+                If xx < minx Then minx = xx
+                If xx > maxx Then maxx = xx
+                If yy < miny Then miny = yy
+                If yy > maxy Then maxy = yy
+            End If
+        Next xx
+    Next yy
     hit = 0
-    If Picture1.Point(170, 40) = RGB(200, 100, 50) Then hit = -1
-    If Picture1.Point(169, 40) = RGB(200, 100, 50) Then hit = -1
-    If Picture1.Point(168, 40) = RGB(200, 100, 50) Then hit = -1
+    If cnt > 20 And minx <= 85 And maxx >= 115 And miny <= 35 And maxy >= 65 Then hit = -1
     Debug.Print "B889-CIRC=" & (hit <> 0)
 
     ' --- b889: ????/????/Step ? CurrentX/Y ???? ---
