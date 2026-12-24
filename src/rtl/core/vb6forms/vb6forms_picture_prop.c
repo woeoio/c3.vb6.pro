@@ -1,4 +1,4 @@
-﻿// vb6forms_picture_prop.c - vb6forms 模块拆分: Picture 属性读写 + Image Stretch + WM_PAINT 子类化
+// vb6forms_picture_prop.c - vb6forms 模块拆分: Picture 属性读写 + Image Stretch + WM_PAINT 子类化
 // 由 vb6forms_picture.c 拆出 (2026-09-17, 纯搬移, 零行为改动)
 // 本文件内的 static vb6_ImageSubclassProc 只被 vb6_InstallImageSubclass 使用, 同文件内可见.
 
@@ -12,6 +12,7 @@
 
 #include "vb6forms.h"
 #include "vb6forms_internal.h"
+#include "vb6forms_uc_internal.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -29,6 +30,77 @@ extern void vb6_AutoRedrawRefit(void* hwnd);   /* vb6forms_widget_prop.c (Fix c3
 
 
 static void vb6_ImagePaintHelper(HWND hwnd, HDC hdc);
+
+/* 刀B #111: 窗体 WM_ERASEBKGND 通用擦背景 —— VB6 语义 = BackColor 先铺满客户区,
+ * Form.Picture 锚定 0,0 按**原尺寸**画在其上(不拉伸, 控件之下)。
+ * VB6_Picture prop 装的可能是两种东西 (vb6_LoadPictureFromMemory 两条出口):
+ *   ① BMP 直读成功的裸 HBITMAP → GetObjectType==OBJ_BITMAP, BitBlt;
+ *   ② OleLoadPicture 的 IPicture COM 对象 (JPEG/GIF/EMF 等) → Render 原尺寸。
+ * 旧生成码只认 ①, ② GetObjectType 不中 → break → DefWindowProc 平涂
+ * (AnimationForm frmTest 实证: 背景图 292KB 非裸 BMP, 整窗变纯色)。 */
+int vb6_FormEraseBackground(void* hwnd, void* hdcRaw) {
+    HWND hw = (HWND)hwnd;
+    HDC hdc = (HDC)hdcRaw;
+    if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0)
+        fprintf(stderr, "[C3_FORMS] FormEraseBg hwnd=%p hdc=%p pic=%p bmp=%d ipic=%d bg=0x%06lX\n",
+                (void*)hw, (void*)hdc, (void*)GetPropW(hw, L"VB6_Picture"),
+                (int)(GetPropW(hw, L"VB6_Picture") && GetObjectType((HGDIOBJ)GetPropW(hw, L"VB6_Picture")) == OBJ_BITMAP),
+                (int)(GetPropW(hw, L"VB6_IPicture") != NULL),
+                (unsigned long)vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+    if (!hw || !hdc) return 0;
+    RECT rc;
+    GetClientRect(hw, &rc);
+    {
+        HBRUSH br = CreateSolidBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+        if (br) { FillRect(hdc, &rc, br); DeleteObject(br); }
+    }
+    HANDLE hPic = GetPropW(hw, L"VB6_Picture");
+    if (!hPic) return 1;
+    if (GetObjectType((HGDIOBJ)hPic) == OBJ_BITMAP) {
+        BITMAP bm;
+        if (GetObjectW((HGDIOBJ)hPic, sizeof(bm), &bm)) {
+            /* 刀B #112 (AnimationForm frmTest 125% DPI 右侧/下方空白): 裸位图的自然尺寸是
+             * 96 DPI 的像素数; VB6 进程 DPI 无感知, OS 把整个窗体(连同背景图)等比放大到
+             * 当前 DPI。C3 是 DPI 感知的: 客户区由设计缇按本机 DPI 折成像素(10635 缇 =
+             * 886px @120DPI), 背景图若还按 96DPI 原像素 707px 贴, 右侧/下方就露空白。
+             * 折法: 96DPI 像素 → 缇(×15) → 本机 DPI 像素(vb6_TwipToX/Y, 唯一换算权威)。 */
+            int dstW = vb6_TwipToX(bm.bmWidth * 15);
+            int dstH = vb6_TwipToY(bm.bmHeight * 15);
+            if (dstW <= 0 || dstH <= 0) { dstW = bm.bmWidth; dstH = bm.bmHeight; }
+            HDC mc = CreateCompatibleDC(hdc);
+            if (mc) {
+                HBITMAP ob = (HBITMAP)SelectObject(mc, (HBITMAP)hPic);
+                if (dstW == bm.bmWidth && dstH == bm.bmHeight) {
+                    BitBlt(hdc, 0, 0, dstW, dstH, mc, 0, 0, SRCCOPY);
+                } else {
+                    /* 125% 等比放大; HALFTONE 与 OS 拉伸观感一致 */
+                    SetStretchBltMode(hdc, HALFTONE);
+                    SetBrushOrgEx(hdc, 0, 0, NULL);
+                    StretchBlt(hdc, 0, 0, dstW, dstH, mc, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
+                }
+                SelectObject(mc, ob);
+                DeleteDC(mc);
+            }
+        }
+        return 1;
+    }
+    {
+        /* IPicture::Render: 目的 0,0 + 原像素尺寸 (himetric→px 按**本窗 DC** 的 DPI,
+         * 与 vb6_FPP_naturalSizeOnDc 同口径), 源 = 全图 himetric。 */
+        IPicture* pPic = (IPicture*)hPic;
+        OLE_XSIZE_HIMETRIC hmW = 0;
+        OLE_YSIZE_HIMETRIC hmH = 0;
+        if (!pPic || !pPic->lpVtbl || !pPic->lpVtbl->Render) return 1;
+        pPic->lpVtbl->get_Width(pPic, &hmW);
+        pPic->lpVtbl->get_Height(pPic, &hmH);
+        /* himetric→px 走权威 vb6_HimetricToPxX/Y (vb6forms.c:232, zhang298 唯一换算点;
+         * 本文件不许再出现本地乘除 — statusbar_panel_hm R2 名单) */
+        int pxW = vb6_HimetricToPxX((int)hmW);
+        int pxH = vb6_HimetricToPxY((int)hmH);
+        pPic->lpVtbl->Render(pPic, hdc, 0, 0, pxW, pxH, 0, 0, hmW, hmH, NULL);
+    }
+    return 1;
+}
 
 /* 账 <transparency>: 这枚窗口是不是**窗体** (生成类名 "VB6_Form_<name>")。
    窗体的 Picture 有自己的上屏路径 —— 生成的 WM_PAINT 把 VB6_AutoRedrawDC 整块
@@ -212,31 +284,66 @@ void vb6_SetControlPicture(void* hwnd, void* hPicture) {
     /* Fix <Command2>: 句柄换了，先前懒包出来的 IPictureDisp 缓存作废
      * (它借用的是旧句柄)，连保险引用一并归还。 */
     vb6_ClearPictureDisp(hw);
-    /* Store the picture handle and type (default=bitmap) */
+
+    /* 账 #305 第四百十九刀 (blade-425): 先定 picture kind, 再一起写 props + style +
+     * STM_SETIMAGE, 三处**同一条判定**。VB6_PictureType 供 vb6_ImagePaintHelper
+     * 分支用 (1=bitmap, 3=icon, 4=enhmetafile); 之前硬写 1, 于是 HICON 走到 helper
+     * 的 objType==OBJ_BITMAP 那支判 false 后 picType==3 又不等, 什么都不画 →
+     * McListBox Hybrid frmListBox.Image1 (32x32 蓝色徽标) 空白。 */
+    extern int32_t vb6_QueryPictureKind(void* hPicture);
+    #define VB6_PIC_KIND_UNKNOWN_L   0
+    #define VB6_PIC_KIND_BITMAP_L    1
+    #define VB6_PIC_KIND_ICON_L      2
+    #define VB6_PIC_KIND_EMF_L       3
+    int32_t kind = VB6_PIC_KIND_UNKNOWN_L;
+    if (hPicture) {
+        kind = vb6_QueryPictureKind(hPicture);
+        if (kind == VB6_PIC_KIND_UNKNOWN_L) {
+            DWORD ot = GetObjectType((HANDLE)hPicture);
+            if (ot == OBJ_BITMAP) kind = VB6_PIC_KIND_BITMAP_L;
+            else if (ot == OBJ_ENHMETAFILE) kind = VB6_PIC_KIND_EMF_L;
+            else kind = VB6_PIC_KIND_BITMAP_L;   /* 保底: 与改前一致 */
+        }
+    }
+    /* VB6_PictureType: 1=bitmap, 3=icon, 4=enhmetafile (与 vb6forms_picture_prop.c:
+     * helper 里 picType==3 / objType==OBJ_ENHMETAFILE 那两条判据对齐)。 */
+    int picTypeProp = (kind == VB6_PIC_KIND_ICON_L) ? 3
+                    : (kind == VB6_PIC_KIND_EMF_L)  ? 4
+                    : 1;
+
+    /* Store the picture handle and type */
     SetPropW(hw, L"VB6_Picture", (HANDLE)hPicture);
-    SetPropW(hw, L"VB6_PictureType", (HANDLE)1);  /* default: bitmap */
+    SetPropW(hw, L"VB6_PictureType", (HANDLE)(INT_PTR)picTypeProp);
     
     /* Apply to the control */
     WCHAR className[256] = {0};
     GetClassNameW(hw, className, 256);
     
     if (wcsicmp(className, L"STATIC") == 0) {
-        /* PictureBox uses STATIC control with SS_BITMAP/SS_ICON/SS_ENHMETAFILE style */
+        /* STATIC 承载 Picture, 依 kind 分派 SS_* + STM_SETIMAGE。 */
         if (hPicture) {
-            /* Detect picture type - check if it's an icon by trying */
             LONG style = GetWindowLongW(hw, GWL_STYLE);
             style &= ~(SS_BITMAP | SS_ICON | SS_ENHMETAFILE);
-            
-            /* For now assume bitmap; icon detection would require more logic */
-            style |= SS_BITMAP | SS_CENTERIMAGE;
+            WPARAM imgKind;
+            if (kind == VB6_PIC_KIND_BITMAP_L) {
+                style |= SS_BITMAP | SS_CENTERIMAGE;
+                imgKind = IMAGE_BITMAP;
+            } else if (kind == VB6_PIC_KIND_ICON_L) {
+                style |= SS_ICON;
+                imgKind = IMAGE_ICON;
+            } else { /* ENHMETAFILE 或未知 */
+                style |= SS_ENHMETAFILE;
+                imgKind = IMAGE_ENHMETAFILE;
+            }
             SetWindowLongW(hw, GWL_STYLE, style);
-            SendMessageW(hw, STM_SETIMAGE, (WPARAM)IMAGE_BITMAP, (LPARAM)hPicture);
+            SendMessageW(hw, STM_SETIMAGE, imgKind, (LPARAM)hPicture);
         } else {
             /* Clear picture */
             LONG style = GetWindowLongW(hw, GWL_STYLE);
             style &= ~(SS_BITMAP | SS_ICON | SS_ENHMETAFILE);
             SetWindowLongW(hw, GWL_STYLE, style);
             SendMessageW(hw, STM_SETIMAGE, (WPARAM)IMAGE_BITMAP, (LPARAM)NULL);
+            SendMessageW(hw, STM_SETIMAGE, (WPARAM)IMAGE_ICON, (LPARAM)NULL);
         }
         InvalidateRect(hw, NULL, TRUE);
     }
@@ -551,10 +658,29 @@ static void vb6_ImagePaintHelper(HWND hwnd, HDC hdc) {
 
     /* Fix 187: 背景 = VB6_BackColor 属性色 (VB6 PictureBox 语义)。
      * 原先硬编码 COLOR_BTNFACE — BackColor 写入 (vb6_SetControlBackColor)
-     * 后绘制路径读不到, 色块永远不变色。无属性时回落 BTNFACE (Image 默认)。 */
+     * 后绘制路径读不到, 色块永远不变色。无属性时回落 BTNFACE (Image 默认)。
+     *
+     * 账 #305 第四百二十刀 (blade-425 收尾): 无显式 BackColor 时, VB6 的 Image
+     * 在容器 (picTop / PictureBox) 里**跟随容器背景色**, 而不是 BTNFACE。McListBox
+     * Hybrid frmListBox 顶部 Image1 蓝色徽标 (32x32 有 AND-mask 透明区) 就撞在这条:
+     * 改前 helper 先 `FillRect(#F0F0F0)` 再 DrawIconEx → 图标 AND-mask 的透明区
+     * 透出的是那层 BTNFACE 灰, 而 picTop 本身是白色 ⇒ 图标"带一圈灰底"。
+     * 修: 无显式 BackColor 时, 拿父窗口的 BackColor 铺底 (父也没显式 → 才回落 BTNFACE)。
+     * `VB6_BackColorSet` 是 vb6_SetControlBackColor 落下的显式哨兵 (未设 = NULL = 跟随父)。 */
     int stretch = (int)(INT_PTR)GetPropW(hwnd, L"VB6_Stretch");
     {
-        COLORREF bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd));
+        COLORREF bg187;
+        int hasOwn = (GetPropW(hwnd, L"VB6_BackColorSet") != NULL);
+        if (!hasOwn) {
+            HWND parent = GetParent(hwnd);
+            if (parent && (GetPropW(parent, L"VB6_BackColorSet") != NULL)) {
+                bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)parent));
+            } else {
+                bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd));
+            }
+        } else {
+            bg187 = vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd));
+        }
         HBRUSH hBg = CreateSolidBrush(bg187);
         FillRect(hdc, &rc, hBg);
         DeleteObject(hBg);
@@ -803,10 +929,9 @@ static int32_t vb6_FPP_varLong(const vb6_VARIANT* v) {
 }
 
 /* Twip (1440/英寸) -> 目标 DC 上的像素; 用 DC 的 DPI 才能和 vb6 缩放口径一致。 */
-static int vb6_FPP_twipToPxOnDc(int32_t tw, HDC dc, int vertical) {
-    int dpi = GetDeviceCaps(dc, vertical ? LOGPIXELSY : LOGPIXELSX);
-    if (dpi <= 0) dpi = 96;
-    return (int)(((int64_t)tw * dpi) / 1440);
+static int vb6_FPP_userToPxOnDc(int32_t v, int32_t mode, int vertical) {
+    if (mode <= 0) mode = 1;
+    return vb6_ScaleUserToPx((double)v, mode, vertical);
 }
 
 /* 把 IPicture 按 (x,y,w,h) 渲染到 dc; 宽度/高度为 0 时用图片自然尺寸。 */
@@ -841,6 +966,9 @@ void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv) {
     HDC dc;
     int ownDc = 0;
     int x, y, w, h;
+    int32_t scaleMode;
+    vb6_UCRec* uc = NULL;
+    int inUcPaint = 0;
     if (!hw || argc < 1 || !argv) return;
     pPic = vb6_FPP_picFromVar((const vb6_VARIANT*)argv[0]);
     if (getenv("C3_FPP_TRACE")) {
@@ -850,24 +978,101 @@ void vb6_FormPaintPictureAt(void* hwnd, int argc, void** argv) {
         fflush(stderr);
     }
     if (!pPic) return;
-    /* AutoRedraw=True 时画进记忆位图 (WM_PAINT 会 BitBlt 出来, 才能持久);
-       否则只能画到窗口 DC, 下一条重绘消息后就没了 (与 VB6 同)。 */
-    dc = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+    /* UserControl 的 AutoRedraw 记忆位图挂在实例记录 (r->adSurf) 上，不在
+       VB6_AutoRedrawDC 窗口属性里。MyButton.Refresh 正是在 Paint 内调
+       PaintPicture：旧实现退到窗口 DC 绘制、随后又被 adSurf 的 BitBlt 盖掉，
+       图标因此永远不可见；末尾的 InvalidateRect 还把 WM_PAINT 排成死循环。 */
+    uc = vb6_uc_findByHwnd(hw);
+    if (uc) {
+        inUcPaint = (uc->hdc != NULL);
+        dc = vb6_uc_autoRedrawDC(uc);
+        if (!dc && inUcPaint) dc = uc->hdc;
+    } else {
+        dc = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+    }
     if (!dc) { dc = GetDC(hw); ownDc = 1; }
-    x = (argc > 1) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[1]), dc, 0) : 0;
-    y = (argc > 2) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[2]), dc, 1) : 0;
-    w = (argc > 3) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[3]), dc, 0) : 0;
-    h = (argc > 4) ? vb6_FPP_twipToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[4]), dc, 1) : 0;
+    /* 坐标单位 = 该窗口自己的 ScaleMode (MyButton .ctl 声明 ScaleMode=3 Pixel;
+       旧实现一律按缇折 15 倍，16x16 图标被缩成 1 像素)。 */
+    scaleMode = vb6_WindowScaleModeSelf(hw);
+    x = (argc > 1) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[1]), scaleMode, 0) : 0;
+    y = (argc > 2) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[2]), scaleMode, 1) : 0;
+    w = (argc > 3) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[3]), scaleMode, 0) : 0;
+    h = (argc > 4) ? vb6_FPP_userToPxOnDc(vb6_FPP_varLong((const vb6_VARIANT*)argv[4]), scaleMode, 1) : 0;
     if (getenv("C3_FPP_TRACE")) {
-        fprintf(stderr, "[FPP] PaintPicture dc=%p own=%d x=%d y=%d w=%d h=%d argc=%d a3=%d a4=%d\n",
-                (void*)dc, ownDc, x, y, w, h, (int)argc,
+        fprintf(stderr, "[FPP] PaintPicture dc=%p own=%d mode=%d x=%d y=%d w=%d h=%d argc=%d a3=%d a4=%d\n",
+                (void*)dc, ownDc, (int)scaleMode, x, y, w, h, (int)argc,
                 argc > 3 ? vb6_FPP_varLong((const vb6_VARIANT*)argv[3]) : 0,
                 argc > 4 ? vb6_FPP_varLong((const vb6_VARIANT*)argv[4]) : 0);
         fflush(stderr);
     }
     vb6_FPP_render(pPic, dc, x, y, w, h);
     if (ownDc) ReleaseDC(hw, dc);
-    InvalidateRect(hw, NULL, TRUE);
+    /* Paint 期间不能自己再排 WM_PAINT；AutoRedraw 表面会在当前这帧末尾被
+       uc_host_window.c BitBlt 上屏，外部调用才需要 InvalidateRect 触发重绘。 */
+    if (!inUcPaint) InvalidateRect(hw, NULL, TRUE);
+}
+
+/* UserControl.PaintPicture: SnowCalcButton 的 9 宫格皮肤在 UserControl 的 Paint 里
+   逐片画到 UserControl.hDC。坐标参数单位是 UserControl.ScaleMode (默认缇),
+   来源/目标都按 DC 的 DPI 折算成像素; 源矩形按 HIMETRIC (y 向上) 翻转后交给
+   IPicture::Render。 */
+void vb6_UserControl_PaintPicture(void* picture, float destX, float destY,
+                                  float destW, float destH, float srcX,
+                                  float srcY, float srcW, float srcH, ...) {
+    extern void* vb6_UserControl_hDC;
+    extern void* vb6_UserControl_hWnd;
+    IUnknown* unk;
+    IPicture* pPic = NULL;
+    HDC dc;
+    int ownDc = 0;
+    OLE_XSIZE_HIMETRIC hmW = 0;
+    OLE_YSIZE_HIMETRIC hmH = 0;
+    int dpiX, dpiY, x, y, w, h;
+    double sxHm, syHm, swHm, shHm;
+
+    if (!picture) return;
+    unk = (IUnknown*)picture;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &IID_IPicture, (void**)&pPic)) || !pPic)
+        return;
+    dc = (HDC)vb6_UserControl_hDC;
+    if (!dc) {
+        HWND hw = (HWND)vb6_UserControl_hWnd;
+        if (!hw) { pPic->lpVtbl->Release(pPic); return; }
+        dc = GetDC(hw);
+        ownDc = 1;
+    }
+    pPic->lpVtbl->get_Width(pPic, &hmW);
+    pPic->lpVtbl->get_Height(pPic, &hmH);
+    dpiX = GetDeviceCaps(dc, LOGPIXELSX); if (dpiX <= 0) dpiX = 96;
+    dpiY = GetDeviceCaps(dc, LOGPIXELSY); if (dpiY <= 0) dpiY = 96;
+    x = (int)(destX * (float)dpiX / 1440.0f + 0.5f);
+    y = (int)(destY * (float)dpiY / 1440.0f + 0.5f);
+    w = (int)(destW * (float)dpiX / 1440.0f + 0.5f);
+    h = (int)(destH * (float)dpiY / 1440.0f + 0.5f);
+    if (w <= 0 || h <= 0) {
+        if (ownDc) ReleaseDC((HWND)vb6_UserControl_hWnd, dc);
+        pPic->lpVtbl->Release(pPic);
+        return;
+    }
+    /* 源坐标同为缇 (ScaleMode=1), 单位折算统一转调 vb6forms.c 的缇↔HIMETRIC 权威。 */
+    swHm = (double)vb6_TwipsToHimetric((long)srcW);
+    shHm = (double)vb6_TwipsToHimetric((long)srcH);
+    if (swHm <= 0) swHm = hmW;
+    if (shHm <= 0) shHm = hmH;
+    if (srcX != 0.0f || srcY != 0.0f || srcW != 0.0f || srcH != 0.0f) {
+        sxHm = (double)vb6_TwipsToHimetric((long)srcX);
+        syHm = hmH - (double)vb6_TwipsToHimetric((long)srcY);   /* HIMETRIC y 向上: 顶边 y = hmH - top */
+    } else {
+        sxHm = 0;
+        syHm = hmH;
+    }
+    pPic->lpVtbl->Render(pPic, dc, x, y, w, h,
+                         (OLE_XPOS_HIMETRIC)(int)sxHm,
+                         (OLE_YPOS_HIMETRIC)(int)syHm,
+                         (OLE_XSIZE_HIMETRIC)(int)swHm,
+                         (OLE_YSIZE_HIMETRIC)(-(int)shHm), NULL);
+    if (ownDc) ReleaseDC((HWND)vb6_UserControl_hWnd, dc);
+    pPic->lpVtbl->Release(pPic);
 }
 
 /* Form.Picture = <StdPicture> / Nothing —— VB6 把它作为背景图铺在 (0,0) 原尺寸;

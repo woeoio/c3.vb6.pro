@@ -47,14 +47,33 @@
     // 跨模块窗体默认实例引用 (cLogs 里 FLogs.Visible / Unload FLogs) 需要知道
     // FLogs 是窗体, 才能生成 vb6_form_hwnd_FLogs() 访问器调用而非裸标识符.
     void setFormModuleNames(const std::unordered_set<std::string>& names) { knownFormModuleNames_ = names; }
+    // 账 #b848: 已加载 typelib 库名/模块名 (小写), driver 下发, 供成员访问识别 `Lib.Member`。
+    void setTypelibLibNames(const std::unordered_set<std::string>& names) { knownTypelibLibNames_ = names; }
+    // 账 #b851 (KafraDesk 簇 D/A3): 登记 typelib [dllimport] 函数的 DI 桩 extern 原型。
+    //   调用点 (ident Declare 分支 / m22 库限定分支) 发 vb6_di_<entry> 前调用; 同一目标
+    //   只收一份, epilogue 注入模块头 (见 cgen_base_generate_epilogue.inc)。
+    void ensureTypelibDiProto(const Symbol& sym) {
+        if (sym.typelibDiTarget.empty() || sym.typelibDiProto.empty()) return;
+        typelibDiProtos_.emplace(sym.typelibDiTarget, sym.typelibDiProto);
+    }
     // 账 §56.48: 工程内**用户控件 (.ctl) 模块名**（小写）—— 发码侧那一问
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (UC 那一路的汇不接上线:
     // 那一路的包装器按值、处理器按地址, 本来就对不上, 接上线 = 把不一致接活)。
     void setControlModuleNames(const std::unordered_set<std::string>& names) { knownControlModuleNames_ = names; }
+    // b820: 跨模块 Declare 的 ANSI 编组名集 (非-wide) —— driver 预扫全部模块下发。
+    // knownDeclareAnsi_ 原本只在「声明所在模块」发码时填, 跨模块调用 (libxl 声明在
+    // xlDeclaration.bas、调用在 Form1.frm) 查不到 → isDeclareAnsiCall=false → ByVal String
+    // 裸传 BSTR 给 ANSI DLL 函数 → 存盘失败/表名乱码。这里 merge 并集补上。
+    void setDeclareAnsiNames(const std::unordered_set<std::string>& names) {
+        for (const auto& n : names) knownDeclareAnsi_.insert(n);
+    }
     // 链接期收口: driver 装「<链接库名>.lib 在链接搜索路径上找得到吗」—— 动态 Declare 发不发
     // `#pragma comment(lib, ...)` 问它 (cgen_decl_api.cpp)。空/不装 ⇒ 不探测, 照发 (旧行为);
     // --emit-c 不装: 发码不依赖 MSVC 环境, 形状与基线全同。
     static void setImportLibProbe(std::function<bool(const std::string&)> probe);
+    // b861: 在模块发码循环之前按全工程声明预登记别名路 DI 目标，消除模块顺序依赖
+    // (调用模块排在声明模块之前时，跨模块调用点不再退裸 VB 名被 SDK A/W 宏抢占)。
+    static void preRegisterDeclareAliasTargets(const std::vector<const DeclareDecl*>& decls);
     // Fix 086: 各模块 Public 常量表 (小写模块名 → 小写常量名 → 整数值).
     // 本地同名过程符号会阻止跨模块常量注入 (如 cSerialPort.Sub SetDTR 与
     // modSerialPortAPI.Const SETDTR), 此表兜底内联数值.
@@ -150,6 +169,14 @@
     // driver 汇总成全工程表后注入各 .h 顶部, 让"头里按值用到 UDT"不再依赖模块先后;
     // 同名类型按模块区分, 跨模块只注入 Public Type。
     const std::vector<UdtDefRecord>& udtDefs() const { return udtDefs_; }
+
+    // 类型库 record 的 C 定义 (键 `vb6_type_X`, 值完整 `#ifndef` 守卫块；顺序已按嵌套依赖排好)。
+    const std::unordered_map<std::string, std::string>& rawRecordDefs() const {
+        return usedRawRecordDefs_;
+    }
+    const std::vector<std::string>& rawRecordDefOrder() const {
+        return usedRawRecordDefOrder_;
+    }
 
     // --- 声明 ---
     void visit(SubDecl& node) override;
@@ -425,6 +452,7 @@
         appTrademarks_ = std::move(trademarks);
         appComments_ = std::move(comments);
     }
+    void setProjectHelpFile(std::string hf) { appHelpFile_ = std::move(hf); }
     // 账 #305 §B187 第二腿: 注入"在运行期 coclass 描述表里占一行"的类名名单 (小写)。
     void setProjectCoclassNames(const std::unordered_set<std::string>* s) {
         projCoclassNames_ = s;
@@ -562,6 +590,15 @@
     void setInterfaceIidMap(const std::unordered_map<std::string, std::string>* map) {
         iidreg_ = map;
     }
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口只读表, 只喂
+    //   发码层专用薄 vtable 发射器 (不进 ivreg_/语义校验)。空指针 = 无 sink, 零 emit 变更。
+    void setTypelibSinks(const TypelibSinkMap* map) { typelibSinks_ = map; }
+    void setRawVtableAbis(const RawVtableAbiMap* abis, const RawRecordMap* records) {
+        rawVtableAbis_ = abis;
+        rawVtableRecords_ = records;
+    }
+    // 方案2 路1: 有 typelib sink 的类名集合 (ByRef 类实例→sink 形参那一闸)。
+    void setTypelibSinkClasses(const std::unordered_set<std::string>* s) { tvSinkClasses_ = s; }
     // 查询接口唯一实现类名 (空串 = 无映射/多实现类, 不可用)
     std::string singleImplementationClass(const std::string& ifaceName) const {
         if (!interfaceImplementers_) return "";

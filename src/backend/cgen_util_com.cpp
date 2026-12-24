@@ -616,6 +616,25 @@ std::string CCodeGen::resolveComValue(const std::string& unpackType) {
 
     // P24-07: 早期绑定推断 — 利用TypeLib签名的returnType决策
     if (isEarlyBoundCom_ && earlyBoundSym_) {
+        const Symbol* rawComSym = earlyBoundSym_;
+        if (isRawVtableSymbol(rawComSym)) {
+            ComSigView svRaw = comSigViewOf(rawComSym, memberName);
+            std::string rawGet;
+            bool rawNoArg = svRaw.isGet;
+            if (!rawNoArg && svRaw.found && svRaw.sig) {
+                rawNoArg = true;
+                for (const auto& pR : svRaw.sig->params) {
+                    if (!pR.isRetVal) { rawNoArg = false; break; }
+                }
+            }
+            if (rawNoArg && emitRawVtableGetterExpr(rawComSym, objExpr, memberName, svRaw.sig, rawGet)) {
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                isComMarker_ = false;
+                lastExpr_ = rawGet;
+                return lastExpr_;
+            }
+        }
         isEarlyBoundCom_ = false;
         const Symbol* comSym = earlyBoundSym_;
         earlyBoundSym_ = nullptr;
@@ -977,6 +996,19 @@ std::string CCodeGen::canonicalClassMemberName(const std::string& className,
     if (className.empty() || !symTab_.moduleScope()) return memberName;
     const std::string want = Symbol::toLower(className);
     const std::string mem = Symbol::toLower(memberName);
+    // 先问真实过程符号: Class 符号的 memberNames 同时收录设计期扩展属性
+    // (如 UserControl 的 `BeginProperty TABFONT` 全大写), 同一成员大小写
+    // 可能有两条; 过程定义符号的拼写才是生成函数名用的那一个。
+    for (const auto& kv : symTab_.moduleScope()->symbols()) {
+        const Symbol* ps = kv.second.get();
+        if (!ps || ps->lowerName != mem) continue;
+        if (ps->kind != SymbolKind::Sub && ps->kind != SymbolKind::Function
+            && !isPropertyKind(ps->kind)) continue;
+        const bool sameClass = ps->isExternal
+            ? (Symbol::toLower(ps->sourceModule) == want)
+            : (!isClassModule_ ? false : Symbol::toLower(moduleName_) == want);
+        if (sameClass) return ps->name;
+    }
     for (const auto& kv : symTab_.moduleScope()->symbols()) {
         const Symbol* cs = kv.second.get();
         if (!cs || cs->kind != SymbolKind::Class) continue;
@@ -1275,6 +1307,8 @@ static std::string cstrOfVt(const std::string& expr, Vb6Type vt) {
         case Vb6Type::Boolean:  return "vb6_CStrBool(" + expr + ")";
         case Vb6Type::Single:   return "vb6_CStrSingle(" + expr + ")";
         case Vb6Type::Double:   return "vb6_CStrDbl(" + expr + ")";
+        // 账 #305 §11.296: Currency 档 —— 之前落 default 把表达式原样交回 (double 当 BSTR)。
+        case Vb6Type::Currency: return "vb6_CStrCur(" + expr + ")";
         case Vb6Type::Date:     return "vb6_CStrDate(" + expr + ")";
         default:                return expr;
     }
@@ -1793,9 +1827,38 @@ std::string CCodeGen::comUnpackForPack(const std::string& packFn,
     return valExpr;
 }
 
+// 账 #305 第49刀: COM SetProp 值位「已装箱 VARIANT × 要裸标量的打包器」的窄守卫。
+// 谓词 + 改写与 packArgValue 的 §B147 那一格 (本文件 1849 行) 逐字同源: 打包器要裸标量
+// (ComPackBool/Int/Double/BSTR)，而 emitExpr 已按 VB6 装箱语义交出整只 vb6_VARIANT 时，
+// 改交 vb6_ComPackValue(expr)（_Generic 的 vb6_VARIANT→identity 档）—— 整只槽原样递给对端，
+// 不在编译期再选数值档。其它打包器/其它表达式原样 `packFn(expr)` 返回, 分毫不动 → 对今天
+// 编得过、走 `packFn(valExpr)` 的 SetProp 是纯 no-op（此组合此前必 C2440，无存活 emit 可靠它）。
+std::string CCodeGen::comPackScalarVsVariant(const std::string& packFn,
+                                             const std::string& valExpr) const {
+    if (isVariantSlot(valExpr, nullptr)
+        && (packFn == "vb6_ComPackDouble" || packFn == "vb6_ComPackInt"
+            || packFn == "vb6_ComPackBool" || packFn == "vb6_ComPackBSTR")) {
+        return "vb6_ComPackValue(" + valExpr + ")";
+    }
+    return packFn + "(" + valExpr + ")";
+}
+
 std::string CCodeGen::packArgValue(const std::string& packFn,
                                    const std::string& expr,
                                    const ASTNode* argAst) const {
+    // b879: 晚绑定 COM 调用里的「整体动态数组」实参 —— 如 CompositionNodes
+    // `node(i).kernel.buffer.render_thumbnail node(i).thumbnail(), ...`。VB6 数组只能按引用
+    // 传递，对端是 VB6 工程类时会 Erase/ReDim 并出站回写；必须把载体槽地址包成
+    // VT_BYREF|VT_ARRAY（同时兼容本地 1D/ND 描述符与真 SAFEARRAY），不能按标量/值装箱。
+    if (argAst && isWholeArrayRef(static_cast<const Expr*>(argAst))) {
+        std::string lv = expr;
+        const std::string wrappedArr = "vb6_VariantArray((void*)";
+        if (lv.rfind(wrappedArr, 0) == 0 && lv.size() > wrappedArr.size()
+            && lv.back() == ')') {
+            lv = lv.substr(wrappedArr.size(), lv.size() - wrappedArr.size() - 1);
+        }
+        return "vb6_ComPackArrayRef(&(" + lv + "))";
+    }
     // B5: 带型本工程类实例**变量**当晚绑定 COM 实参. 变量槽里是裸 vb6_cls_X*
     // (`Set h = New X` 对 typed 槽发的是 X_New() 的裸指针), 而 ComPackValue 的
     // _Generic 把它当 VT_DISPATCH 原样交出去, 对端 AddRef 时把结构体首字段
@@ -1868,6 +1931,48 @@ std::string CCodeGen::packArgValue(const std::string& packFn,
     if (packFn == "vb6_ComPackValue") {
         const std::string v395 = comCallObjectToVariant(expr);
         if (!v395.empty()) return "vb6_ComPackValue(vb6_VariantFromComResult(" + v395 + "))";
+    }
+    // UDT 按值返回 (函数/类方法) 作 vb6_ComPackUdt 实参: 宏展开要取 &(x)，右值不合法
+    // (C2102 "& requires lvalue", 实测 ThumbsEx 的 vb6_ComPackUdt(vb6_mIID_BHID_EnumItems()))。
+    // 先物化到 pending 临时量，再按左值打包。
+    if (packFn == "vb6_ComPackUdt" && argAst
+        && (argAst->kind == ASTNodeKind::IndexOrCallExpr
+            || argAst->kind == ASTNodeKind::MemberAccessExpr
+            || argAst->kind == ASTNodeKind::IdentifierExpr)) {
+        bool rvalue = false;
+        if (argAst->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& call = static_cast<const IndexOrCallExpr&>(*argAst);
+            if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+                auto& id = static_cast<const IdentifierExpr&>(*call.callee);
+                const Symbol* fn = symTab_.lookupModule(id.name);
+                if (isZeroArgValueCallable(fn))
+                    rvalue = true;
+            } else if (call.callee && call.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                const Symbol* fn = findModuleQualifiedFunction(*call.callee);
+                if (isZeroArgValueCallable(fn))
+                    rvalue = true;
+            }
+        } else if (argAst->kind == ASTNodeKind::IdentifierExpr) {
+            // VB6 零参 Function 不写括号: `BindToHandler 0&, BHID_EnumItems, ...`
+            // 的实参在 AST 里是裸标识符，发码却是函数调用 `vb6_mIID_BHID_EnumItems()`。
+            auto& id = static_cast<const IdentifierExpr&>(*argAst);
+            const Symbol* fn = symTab_.lookupModule(id.name);
+            if (isZeroArgValueCallable(fn))
+                rvalue = true;
+        } else {
+            auto& ma = static_cast<const MemberAccessExpr&>(*argAst);
+            const std::string cls = ma.object ? inferClassTypeOfExpr(*ma.object) : std::string();
+            if (!cls.empty() && !udtReturnOfClassMember(cls, ma.memberName).empty()) rvalue = true;
+        }
+        if (rvalue) {
+            const std::string udtT = inferUdtTypeOfExpr(*argAst);
+            if (udtT.rfind("vb6_type_", 0) == 0) {
+                CCodeGen* self = const_cast<CCodeGen*>(this);
+                const std::string tmp = "_vb6_udttmp" + std::to_string(self->tempCounter_++);
+                self->c_.addPending(udtT + " " + tmp + " = " + expr + ";");
+                return "vb6_ComPackUdt(" + tmp + ")";
+            }
+        }
     }
     if (!isVarValue) return packFn + "(" + expr + ")";
     if (packFn == "vb6_ComPackDouble") return "vb6_ComPackDouble(vb6_VariantToDouble(" + expr + "))";
@@ -1981,6 +2086,24 @@ std::string CCodeGen::resolveComMarkerForPack(const std::string& packFnHint) {
 
     // 前期绑定: 利用签名确定返回类型
     if (isEarlyBoundCom_ && earlyBoundSym_) {
+        const Symbol* rawComSym = earlyBoundSym_;
+        if (isRawVtableSymbol(rawComSym)) {
+            ComSigView svRaw = comSigViewOf(rawComSym, memName);
+            std::string rawGet;
+            bool rawNoArg = svRaw.isGet;
+            if (!rawNoArg && svRaw.found && svRaw.sig) {
+                rawNoArg = true;
+                for (const auto& pR : svRaw.sig->params) {
+                    if (!pR.isRetVal) { rawNoArg = false; break; }
+                }
+            }
+            if (rawNoArg && emitRawVtableGetterExpr(rawComSym, objExpr, memName, svRaw.sig, rawGet)) {
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                isComMarker_ = false;
+                return rawGet;
+            }
+        }
         isEarlyBoundCom_ = false;
         const Symbol* comSym = earlyBoundSym_;
         earlyBoundSym_ = nullptr;

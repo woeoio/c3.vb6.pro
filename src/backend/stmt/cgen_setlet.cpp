@@ -23,7 +23,7 @@ namespace vb6c3 {
 // 闸只在这一枚标识符上开：右值是表达式（`Set o = f(Text1)`）时子树照旧按值上下文，不顺着漏下去。
 // 账 §42 续（F1）：控件数组元素同属对象引用那一档（`Set mCtlSlider = ucSlider1(0)`），
 // 否则读腿的默认成员折叠（ctrlDefaultReadExpr）会把它折成标量。
-void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
+void CCodeGen::emitSetObjectRhs(const ExprPtr& value, bool foldPictureCtrlDefault) {
     const bool bareIdent = value && value->kind == ASTNodeKind::IdentifierExpr;
     bool ctrlArrElem = false;
     if (value && value->kind == ASTNodeKind::IndexOrCallExpr) {
@@ -40,8 +40,25 @@ void CCodeGen::emitSetObjectRhs(const ExprPtr& value) {
                 && ctrlArrayElemDefaultProp(formSet, maSet.memberName).folds;
         }
     }
+    /* 账 #305 第65刀: 跨窗体裸控件作 Set 右值 (`Set o = frmMain.txtTime`) 同属对象引用
+     * 那一档 —— 不抑制的话 form_builtin 的外部控件臂会按值语境折默认属性 (.Text)。 */
+    bool extFormCtrl = false;
+    if (value && value->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& maSetE = static_cast<MemberAccessExpr&>(*value);
+        if (maSetE.object) {
+            const std::string formSetE = formNameOfRefExpr(*maSetE.object);
+            if (!formSetE.empty()
+                && findExternalFormControl(formSetE, maSetE.memberName) != nullptr) {
+                extFormCtrl = true;
+            }
+        }
+    }
     const bool savedSuppress = suppressDefaultProp_;
-    if (bareIdent || ctrlArrElem) suppressDefaultProp_ = true;
+    // 目标属性声明为 Picture/StdPicture (`Property Set Picture(ByVal New_Picture As
+    // Picture)`) 时, Image/PictureBox 控件作右值要折默认属性 .Picture —— VB6 在
+    // `Set cmdDrop.Picture = imgButton(0)` 里把 Image 控件按 Picture 值对待, 不是控件本身。
+    if ((bareIdent || ctrlArrElem || extFormCtrl) && !foldPictureCtrlDefault)
+        suppressDefaultProp_ = true;
     emitExpr(*value);
     suppressDefaultProp_ = savedSuppress;
 }
@@ -106,8 +123,8 @@ void CCodeGen::visit(LetStmt& node) {
                             std::string valExpr = std::move(lastExpr_);
                             std::string idxArg;
                             if (!idxExpr.positional.empty()) {
-                                emitExpr(*idxExpr.positional[0]);
-                                idxArg = std::move(lastExpr_);
+                                // 账 #305 第381刀复用: Variant 下标才包 VariantToLong。
+                                idxArg = ctrlIndexIntArg(*idxExpr.positional[0]);
                                 emitExpr(*node.value);
                                 // Fix 142: 同 cgen_assign_stmt_special — 展开 RHS 的
                                 // COM 属性读 marker (NewTab1(c).Theme).
@@ -393,6 +410,9 @@ void CCodeGen::visit(MidStmt& node) {
         // §11.231 (第二百四十九刀): 真机 F6 `Mid(s,1)=Null变量` ⇒ **94**。
         // vb6_VariantToString 对 Null 静默给空串；严格站才与真机同号。
         valueVar = "vb6_CStrStrict(" + valueVar + ")";
+    } else {
+        // 数值/日期等标量替换串按 VB6 隐含转字符串 (CStr) 后再交给 MidSet。
+        valueVar = wrapToBSTR(valueVar, *node.value);
     }
     // Emit target variable address
     // 左值求值期间关掉虚表派发 (ai/022 B08e-4 站点⑭: Pattern C/D2 要对这段文本做

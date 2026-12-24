@@ -554,6 +554,9 @@ BSTR vb6_FileNumText(double v, int32_t isSingle, int32_t mode);
 BSTR vb6_FileLongText(int64_t v, int32_t mode);
 BSTR vb6_FileBoolText(int32_t v, int32_t mode);
 BSTR vb6_FileDateText(double v, int32_t mode);
+// 账 #305 §11.296: Currency 档 (定点 4 位; 前导/尾随空格与去前导 0 同 vb6_FileNumText)。
+BSTR vb6_FileCurText(double v, int32_t mode);
+BSTR vb6_FileCurScaledText(int64_t scaled, int32_t mode);
 BSTR vb6_FileVariantText(vb6_VARIANT v, int32_t mode);
 void vb6_PrintText(int32_t filenumber, BSTR s, int32_t sep);
 void vb6_WriteText(int32_t filenumber, BSTR s, int32_t isString, int32_t sep);

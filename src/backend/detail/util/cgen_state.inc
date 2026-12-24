@@ -63,6 +63,10 @@
 
     // 表达式求值结果 (累加器模式: 每个emitExpr调用设置lastExpr_)
     std::string lastExpr_;           // 最近一次表达式生成的C代码字符串
+    // blade-458: when a raw WebView2 call returns another raw interface, remember
+    // its companion symbol so a chained member read can stay on the raw vtable.
+    const Symbol* lastRawResultIface_ = nullptr;
+    std::string lastRawResultExpr_;
 
     // 已生成的C标识符 (避免重复)
     std::unordered_set<std::string> emittedSymbols_;
@@ -185,6 +189,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // → 发 VB6_SA_AT(void*, arr, i).Method(...) (void* 取成员 → C2224).
     // 静态数组 `Dim s(1) As C` / 动态数组 `Dim a() As C` / `ReDim a(1) As C` 都要登记。
     std::unordered_map<std::string, std::string> arrayClassElemTypes_;
+    // 数组名 → 元素**早期绑定 COM 类型符号** (小写key, e.g. "cwfontlist" → D3DXFont).
+    // arr(i).Method / arr(i).Prop 的接收者表达式是 void* (VB6_SA_AT(void*, ...))，但
+    // 元素实际是 ComClass/ComInterface (TypeLib 纯接口也可)；MemberAccess 靠这张表
+    // 认出接收者类型，才能发 raw vtable 早绑定调用而不是 `void*.Method` (C2224)。
+    std::unordered_map<std::string, const Symbol*> arrayComElemTypes_;
 
     // Fix 170: 赋值目标 `A() = expr` (空括号整体数组) 上下文标记。
     // 只在 visit(AssignmentStmt) 里 emit node.target 的那一瞬为 true,
@@ -835,6 +844,9 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // P6.5: WithEvents变量 (小写变量名 → 源类名)
     // Dim WithEvents obj As ClassName → knownWithEventsVars_["obj"] = "ClassName"
     std::unordered_map<std::string, std::string> knownWithEventsVars_;
+    // 窗体模块 WithEvents 变量 (小写变量名 → 窗体模块名): 窗体不是工程类, 但 RaiseEvent
+    // 仍须把事件送到宿主模块的 <var>_<Event> 处理器; 连接点是已知窗体事件桥。
+    std::unordered_map<std::string, std::string> knownWithEventsFormVars_;
     // P16: WithEvents控件变量 (小写变量名 → FrmControlType)
     // Dim WithEvents cmd As CommandButton → knownWithEventsCtrlVars_["cmd"] = CommandButton
     std::unordered_map<std::string, FrmControlType> knownWithEventsCtrlVars_;
@@ -862,6 +874,13 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     std::string knownMenuFormHwnd_;  // 当前窗体HWND变量名 (如 "vb6_hwnd_Form1")
     // Fix <vbeclipse>: 菜单控件数组基址 (小写菜单名 → 首元素 menuId)
     std::unordered_map<std::string, int> knownMenuArrayBaseIds_;
+    // 账 #305 第68刀 (b874): 菜单控件数组的**逻辑 ID 命名空间**基址。
+    // 静态菜单 ID 是连续 1000+；菜单数组 base+index 一旦超出到下一个静态项就撞号
+    // (CompositionNodes itemOpen base1001 的 index4=1005 正好撞 itemRemove，动态
+    // itemOpen(4) 还会撞 itemAdd 的映射)。给每个菜单数组分一个远离静态区的独立
+    // 命名空间 (0x40000000 + n*256)，发码统一用 logicalBase+idx；RTL 在菜单初始化时
+    // 注册 logical -> 真实静态 Win32 ID 的别名，动态 Load 也挂在同一逻辑命名空间。
+    std::unordered_map<std::string, int> knownMenuArrayLogicalBaseIds_;
     // C30-8: 顶层**弹出菜单 (有子项的菜单) 在菜单栏里的位置** (小写菜单名 → 0-based 位置)。
     // Win32 里 AppendMenuW(hMenuBar, MF_POPUP, hPopup, txt) 不给弹出项发命令 ID
     // (GetMenuItemID 对它返 -1)，只能用**位置**操作 ⇒ 代理令牌用负数编码位置
@@ -896,6 +915,9 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // P7.6: 控件数组名集合 (小写控件名 → 是否为数组)
     // 同名控件出现多次时标记为数组, 生成 vb6_CtrlArr 而非 void* HWND
     std::unordered_map<std::string, bool> knownControlArrays_;
+    // 已生成 vb6_ctrl_subproc_<名> 的控件名 (小写)。运行期 Load 的控件数组元素
+    // 要补挂同一枚子类过程, 否则新元素的 Click 等事件不会进 VB 处理器。
+    std::unordered_set<std::string> knownSubclassCtrls_;
 
     // P7.6: 控件数组名 → 控件ID映射 (控件ID → 数组Index, 用于事件分发)
     // key=小写控件名, value=vector<int>按控件ID顺序对应的Index
@@ -1008,6 +1030,13 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // C 侧这些变量本身就是 HWND (调用点传 vb6_hwnd_<实参>), 故操作数用裸名。
     std::unordered_map<std::string, FrmControlType> ctrlVarType_;
     std::unordered_set<std::string> ctrlVarFormals_;   // 本过程登记的形参档, 过程结束擦掉
+    // 运行期验收 (KafraDesk modAFS.SetAlwaysOnTop(target As Form, ...)):
+    // `As Form / As MDIForm` 形参的声明类型不是工程窗体名, knownFormModuleNames_/
+    // knownFormTypeVars_ 都认不出它, 于是 inferExprType 把 `target.Left` 落到按裸成员名
+    // 查模块符号 → 撞上内置字符串函数 Left → 判成 String → 除法分支套 vb6_NumVal
+    // (整数当 BSTR 解引用 → 运行期错误 13)。这里按过程登记形参名, 仅给
+    // ctrlTypeOfMemberObject 的类型推断用 (不改成员发码路径, 形参仍走既有 COM/HWND 通路)。
+    std::unordered_set<std::string> formObjFormals_;
     FrmControlType ctrlVarTypeOf(const std::string& nameLower) const {
         auto it = ctrlVarType_.find(nameLower);
         return it != ctrlVarType_.end() ? it->second : FrmControlType::Unknown;
@@ -1284,6 +1313,8 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
         // 这两式以前不存在于 .ctl 路径 (设计面不建窗，全走了退化路), 所以这张表一直没它们。
         if (expr.rfind("vb6_ListView_ListItems(", 0) == 0
             || expr.rfind("vb6_ListView_ColumnHeaders(", 0) == 0) return true;
+        // b860: ListView.SelectedItem 返回 ListItem 成员对象 (void* IDispatch)，同样是对象值。
+        if (expr.rfind("vb6_ListView_SelectedItem(", 0) == 0) return true;
         if (expr.rfind("vb6_", 0) != 0) return false;
         const size_t pg = expr.find("_prop_get_");
         if (pg == std::string::npos) return false;
@@ -1345,6 +1376,11 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
             if (lvHwnd.empty()) return "";
             return (mem == "listitems") ? ("vb6_ListView_ListItems((void*)" + lvHwnd + ")")
                                         : ("vb6_ListView_ColumnHeaders((void*)" + lvHwnd + ")");
+        }
+        if (mem == "selecteditem") {                             // b860: ListView 当前选中项对象
+            std::string lvHwnd = listViewHwndExprOf(hostExpr);
+            if (lvHwnd.empty()) return "";
+            return "vb6_ListView_SelectedItem((void*)" + lvHwnd + ")";
         }
         return "";
     }
@@ -1605,6 +1641,21 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 槽表/适配器/薄指针类型都由它驱动, 与 legacy 的 implementsNames 口径互不影响.
     const IfaceRegistry* ivreg_ = nullptr;
 
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib **纯 vtable 接口** 的服务端只读表,
+    //   driver 从 typelibParser_->cachedResults() 建、只读注入。仅喂专用薄 vtable 发射器,
+    //   与 ivreg_(语义层 checkNewStyleInterface)完全分道。空 = 该工程无 typelib sink, 发码零变。
+    const TypelibSinkMap* typelibSinks_ = nullptr;
+    // 通用纯 vtable 客户端调用: IID -> 真实 ABI 方法/参数签名 & TKIND_RECORD 布局 (driver 注入, 只读)
+    const RawVtableAbiMap* rawVtableAbis_ = nullptr;
+    const RawRecordMap* rawVtableRecords_ = nullptr;
+    // 通用纯 vtable 调用里用到的 TypeLib record C 结构体定义 (按依赖顺序)。
+    std::unordered_map<std::string, std::string> usedRawRecordDefs_;
+    std::vector<std::string> usedRawRecordDefOrder_;
+    std::unordered_set<std::string> usedRawRecordTypes_;
+    // 方案2 路1: 实现了≥1 typelib 纯 sink 接口的类名 (小写)。ByRef 类实例→sink 形参那一闸用它
+    //   判 `vb6_tv_thin_<cls>` 是否存在 (emitTypelibSinkImplTables 发过)。空 = 该工程无 sink 类。
+    const std::unordered_set<std::string>* tvSinkClasses_ = nullptr;
+
     // 委托式实现 `Implements I Via m_h` (tB, ai/022 B10): stage 2.7 Pass D 的只读裁决表.
     const ViaRegistry* ivviareg_ = nullptr;
 
@@ -1643,6 +1694,7 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     int32_t appMajor_ = 1, appMinor_ = 0, appRevision_ = 0;
     std::string appCompany_, appProduct_, appFileDesc_;
     std::string appCopyright_, appTrademarks_, appComments_;
+    std::string appHelpFile_;   // .vbp HelpFile= (App.HelpFile 种子)
 
     // CoClass 身份 (tB, ai/022 B13b): stage 2.7 Pass E 求出的唯一出口 (coclassIds_)。
     // 只有 generateDllEntry 读它 —— 产品里的 CLSID / 默认接口 IID / 组名 ProgID 一律
@@ -1671,6 +1723,10 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // UC 的 Click 走 RaiseEvent 到 sink 到 thunk, 子类化那条 WM_LBUTTONUP 臂再发一遍就是
     // 一次点击两声 (实测 ucProgressCircular 的 Form1.c 两路都有)。
     std::set<std::string> ucSinkEvents_;
+    // 同名但形参表与 VB6 标准鼠标事件不一致的 UC 自定义事件 (例: Systray.ctl 的
+    // MouseUp(Button, ID) 两参): 子类化那路的 4 参标准转发会把它打崩，必须让位给
+    // sink thunk；而签名一致的标准事件 (ucSlider) 仍保留原子类派发形状。
+    std::set<std::string> ucSinkNonStdEvents_;
 
     // Fix <vbeclipse> rev17: 本窗体里**充当 WithEvents 事件处理器**的过程名 (小写)。
     // 由 cgen_form_prelude 在扫 <ctrl>_<Event> 命中时登记。用途: 事件处理器是"跨对象

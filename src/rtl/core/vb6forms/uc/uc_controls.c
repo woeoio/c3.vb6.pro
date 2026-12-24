@@ -809,18 +809,25 @@ static void vb6_uc_applyFontToWindowQ(void* hwnd, const void* fontFields, int32_
 }
 
 void vb6_UC_ApplyFontToWindow(void* hwnd, const void* fontFields) {
-    /* 这里**保持** NONANTIALIASED: 同一入口也被 cgen 用来给窗体上的原生控件
-       (Label/Button/CheckBox, cgen_form_create_controls.inc:147) 发设计期字体 ——
-       改这一档会让 Form1 那批 Arial Narrow 文字一起变平滑, 与本刀（UC 节点文字）
-       无关, 且会推翻 px 夹具按旧硬边标定的 Label 240 / 按钮行数判据。 */
-    vb6_uc_applyFontToWindowQ(hwnd, fontFields, NONANTIALIASED_QUALITY);
+    /* 账 #305 第四百廿四刀 (blade-427): NONANTIALIASED → DEFAULT_QUALITY。
+       账 #305 第四百廿五刀 (blade-428): DEFAULT_QUALITY 在开 ClearType 的
+       Windows 11 桌面上解析成 **CLEARTYPE/NATURAL subpixel** (边缘带 R/G/B 三色
+       fringe, mct_frame.png tab "General" x=311 见 9FB164 黄绿、x=313 见
+       003838 青色)。**参考图 mclistbox_ref_vb.png 是纯灰阶 AA** (每像素 R=G=B,
+       无 subpixel fringe) —— VB6 项目在 Win11 24H2 上原生控件文字走的是
+       grayscale AA 档 (SPI_GETFONTSMOOTHING=1 且 SPI_GETFONTSMOOTHINGTYPE=0
+       = FE_FONTSMOOTHINGSTANDARD), 不是 ClearType subpixel。修: 明确改到
+       ANTIALIASED_QUALITY (=2, grayscale AA), 像素级贴近 VB6 参考。 */
+    vb6_uc_applyFontToWindowQ(hwnd, fontFields, ANTIALIASED_QUALITY);
 }
 
 /* UC 宿主窗口 (ThunderRT6UserControl 那一户) 的 ambient 字体: VB6 的 StdFont 在 GDI 里
    走默认质量档, 可缩放字族会按系统设置平滑。这一档**不能**并进上面那条 ——
-   上面那条还被原生控件共用。见 uc_host_create.inc:85 (AutoRedraw DC 的默认字体)。 */
+   上面那条还被原生控件共用。见 uc_host_create.inc:85 (AutoRedraw DC 的默认字体)。
+   账 #305 第四百廿五刀: 同步 ANTIALIASED_QUALITY, 让 UC 内 DrawText/ReDrawList
+   与原生控件一致, 与 mclistbox_ref_vb 参考的灰阶 AA 对齐。 */
 void vb6_UC_ApplyFontToHostWindow(void* hwnd, const void* fontFields) {
-    vb6_uc_applyFontToWindowQ(hwnd, fontFields, DEFAULT_QUALITY);
+    vb6_uc_applyFontToWindowQ(hwnd, fontFields, ANTIALIASED_QUALITY);
 }
 
 

@@ -12,6 +12,10 @@ namespace vb6c3 {
 
 class Expr : public ASTNode {
 public:
+    // 账 #305 第四百卅十一刀 (#1): 该表达式是否被**圆括号**直接裹住（`(x)` 分组 / VB6
+    // 裸语句 `SubName (arg)` 使实参按表达式求值）。ByRef 形参收到被括号裹的可寻址实参时，
+    // 应传**副本地址** `&(T){x}`（调用方变量不被回写）而非 `&x`。默认 false ⇒ 其余零影响。
+    bool parenthesized = false;
     Expr(ASTNodeKind k, SourceLocation loc) : ASTNode(k, loc) {}
 };
 
@@ -137,6 +141,11 @@ public:
     // 本仓以前照参数**设**坐标系 ⇒ 与 VB6 **方向相反**。这一位记的是「这枚调用是某条
     // `Call` 语句的直接被调者」⇒ 发码侧按 VB6 复位 (hasXY=0)，不照参数设。
     bool canvasCallStmt = false;
+    // 账 #305 第四百卅九刀 (#4): `Debug.Print x;` 的**末尾分号** = 抑制本行换行（下一
+    // Print 续在同一行）。仅 parser 在「无括号实参表以分号收尾、其后无更多参数」那一刻知道，
+    // 发码侧看不到 → 由 parser 置位，cgen 的 Debug.Print/Console.WriteLine 据此跳过收尾
+    // vb6_DebugWriteNewline()。默认 false ⇒ 绝大多数不带尾分号的 Print/其它调用零改动。
+    bool printTrailingSemi = false;
 
     IndexOrCallExpr(SourceLocation loc, ExprPtr callee)
         : Expr(ASTNodeKind::IndexOrCallExpr, loc),

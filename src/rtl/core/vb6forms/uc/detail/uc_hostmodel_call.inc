@@ -7,6 +7,7 @@
     (void)argc;
     if (!obj || !name) return 0;
     vb6_ho_setVariantEmpty(out);
+    if (IsWindow((HWND)obj) && vb6_FormPublicCall(obj, name, argc, argv, out)) return 1;
     /* 账 #305 第二百七十三刀: 这一臂以前对**任何**方法名一律答 Empty 且提前返回,
      * 而位置在文件末尾那枚护栏之前 ⇒ 靶工程 13 发 `Font.Clone` 静默空转。
      * 现在认得的方法按 stdole2.tlb 那一档答 (Clone 走 [out] 实参写回), 认不出的报数。
@@ -145,6 +146,9 @@
         return 1;
     }
     if (_wcsicmp(name, L"Cls") == 0) {
+        // AutoRedraw 控件的 Cls 必须清**记忆位图** (VB6 语义; RagButton2.ctl 的
+        // DrawBG 第一句就是 picButtonMain.Cls, 清屏幕 DC 不会清掉 ARDC 里的旧底).
+        if (GetPropW((HWND)obj, L"VB6_AutoRedrawDC")) { vb6_ControlCls(obj); return 1; }
         HDC dc = GetDC((HWND)obj);
         if (dc) { RECT rc; GetClientRect((HWND)obj, &rc);
                   HBRUSH b = CreateSolidBrush(RGB(255,255,255));
@@ -241,7 +245,58 @@
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return 1;
     }
-    if (_wcsicmp(name, L"Print") == 0 || _wcsicmp(name, L"Line") == 0) {
+    /* 账 #305 第六十七刀 (CompositionNodes 画布): 晚绑定/ByRef PictureBox 形参上的
+       Line / Circle / Print / Point / TextWidth / TextHeight 以前在这里是 no-op（Circle
+       甚至落到末尾 438）⇒ moduleLayout.layout_draw 画在 imageDisplay 上的整幅网格、
+       节点框、连接线全都不落笔。它们与窗体/控件绘图同源，转发到既有 vb6forms_draw.c
+       (vb6_Form_*) 与 vb6forms_ctrl.c (vb6_ControlPrint/Text*) 的唯一实现。 */
+    if (_wcsicmp(name, L"Line") == 0 && IsWindow((HWND)obj) && argc >= 4) {
+        double x1 = argv[0] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[0]) : 0.0;
+        double y1 = argv[1] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[1]) : 0.0;
+        double x2 = argv[2] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[2]) : 0.0;
+        double y2 = argv[3] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[3]) : 0.0;
+        int32_t hasColor = (argc >= 5 && argv[4]) ? 1 : 0;
+        int32_t color = hasColor ? vb6_ho_variantToLong((vb6_VARIANT*)argv[4]) : 0;
+        int32_t style = (argc >= 6 && argv[5]) ? vb6_ho_variantToLong((vb6_VARIANT*)argv[5]) : 0;
+        vb6_Form_Line(obj, 0, 1, x1, y1, 0, 1, x2, y2, hasColor, color, style);
+        return 1;
+    }
+    if (_wcsicmp(name, L"Circle") == 0 && IsWindow((HWND)obj) && argc >= 3) {
+        double x = argv[0] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[0]) : 0.0;
+        double y = argv[1] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[1]) : 0.0;
+        double radius = argv[2] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[2]) : 0.0;
+        int32_t hasColor = (argc >= 4 && argv[3]) ? 1 : 0;
+        int32_t color = hasColor ? vb6_ho_variantToLong((vb6_VARIANT*)argv[3]) : 0;
+        int32_t hasStart = (argc >= 5 && argv[4]) ? 1 : 0;
+        double startAngle = hasStart ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[4]) : 0.0;
+        int32_t hasEnd = (argc >= 6 && argv[5]) ? 1 : 0;
+        double endAngle = hasEnd ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[5]) : 0.0;
+        int32_t hasAspect = (argc >= 7 && argv[6]) ? 1 : 0;
+        double aspect = hasAspect ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[6]) : 1.0;
+        vb6_Form_Circle(obj, 0, 1, x, y, radius,
+                        hasColor, color, hasStart, startAngle,
+                        hasEnd, endAngle, hasAspect, aspect);
+        return 1;
+    }
+    if (_wcsicmp(name, L"Print") == 0 && IsWindow((HWND)obj)) {
+        BSTR s = (argc >= 1 && argv[0]) ? vb6_ho_variantToBstr((vb6_VARIANT*)argv[0]) : NULL;
+        vb6_Form_Print(obj, (void*)s);
+        return 1;
+    }
+    if (_wcsicmp(name, L"Point") == 0 && IsWindow((HWND)obj) && argc >= 2) {
+        double x = argv[0] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[0]) : 0.0;
+        double y = argv[1] ? vb6_ho_variantToDouble((vb6_VARIANT*)argv[1]) : 0.0;
+        vb6_ho_setVariantLong(out, vb6_Form_Point(obj, x, y));
+        return 1;
+    }
+    if (_wcsicmp(name, L"TextWidth") == 0 && IsWindow((HWND)obj)) {
+        BSTR s = (argc >= 1 && argv[0]) ? vb6_ho_variantToBstr((vb6_VARIANT*)argv[0]) : NULL;
+        vb6_ho_setVariantSingle(out, vb6_ControlTextWidth(obj, (void*)s));
+        return 1;
+    }
+    if (_wcsicmp(name, L"TextHeight") == 0 && IsWindow((HWND)obj)) {
+        BSTR s = (argc >= 1 && argv[0]) ? vb6_ho_variantToBstr((vb6_VARIANT*)argv[0]) : NULL;
+        vb6_ho_setVariantSingle(out, vb6_ControlTextHeight(obj, (void*)s));
         return 1;
     }
     /* 账 (b727): 窗体标准属性 **WindowState** —— 晚绑定**读**这一门。
@@ -333,8 +388,12 @@
         void* found = NULL;
         tmp.tag = VB6_UC_CONTROLS_TAG;
         tmp.formHwnd = obj;
-        if (a && a->vt == vb6_vtBSTR && a->bstrVal)
-            found = vb6_UC_ControlsItemByName(&tmp, a->bstrVal, -1);
+        /* VB 调用点 `Parent.Controls(myRsrc)` 的实参是 ByRef String ⇒ 递进来的是
+           VT_BYREF|VT_BSTR (vb6_ComPackBSTRRef)。以前只认按值 BSTR, 结果掉进
+           数值下标分支取回 0 ⇒ 查不到控件、报 438, 控件皮肤资源整批丢。 */
+        BSTR itemName = a ? vb6_ho_variantToBstr(a) : NULL;
+        if (itemName)
+            found = vb6_UC_ControlsItemByName(&tmp, itemName, -1);
         else if (a)
             found = vb6_UC_ControlsItem(&tmp, vb6_ho_variantToLong(a));
         if (found) {
@@ -346,5 +405,10 @@
         }
         /* 名字查不到: 不在这里另起一个 report438 站点, 落到下面的统一护栏 (com_latebind_guard 哨兵)。 */
     }
+    /* 零参调用形属性读：cgen 对晚绑定 `Frm.Caption` / `Frm.Height` 等会发
+       vb6_ComCall(Frm, L"Caption", NULL, 0)（与调用同形），宿主 Call 表只接方法名，
+       属性名在这里回落到 GetProp，避免误报 438（综合测试 CWVBDX9Initialization 的
+       `Frm.Caption = Frm.Caption` / `Frm.hWnd` / `.Show` 后读几何属性）。 */
+    if (argc == 0 && IsWindow((HWND)obj) && vb6_Host_GetProp(obj, name, out)) return 1;
     vb6_ho_report438(L"Call", name, obj);
     return -1;  // 宿主对象: 成员不存在 (调用方按 VB6 语义抛 438)

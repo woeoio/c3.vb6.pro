@@ -129,6 +129,17 @@
                 lastExpr_ = comObjExpr_;
                 return;
             }
+            if (hostNameHp == "usercontrol"
+                && Symbol::toLower(midHp.memberName) == "ambient"
+                && !knownLocalVars_.count("ambient")) {
+                // `UserControl.Ambient.<成员>` 折到环境全局 (vb6_Ambient_*),
+                // 此前发 `vb6_UserControl_Ambient.<成员>` (C2039: 结构体无此字段).
+                const std::string ambSymHp = hostPseudoRtlSymbol("Ambient", node.memberName);
+                if (!ambSymHp.empty()) {
+                    lastExpr_ = ambSymHp;
+                    return;
+                }
+            }
             if (hostPseudoIsObject(hostNameHp)
                 && hostPseudoChannel(hostNameHp, midHp.memberName, chanDockHp)) {
                 comObjExpr_ = "(void*)" + chanDockHp + "()";
@@ -406,6 +417,65 @@
         }
     }
 
+    // P7.6c: 限定控件数组整体成员 —— `Me.Frame.Count` / `FormName.Arr.LBound` /
+    // `UserControl.Arr.UBound`。P7.6 只拦了 `Me.Arr(i).Prop`, 整体 `.Count` 仍落到
+    // 窗体 COM GetProp 问 "Frame" ⇒ 运行期 438 (BSnowComboCalc frmMain Form_Load)。
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& qa = static_cast<MemberAccessExpr&>(*node.object);
+        if (qa.object && qa.object->kind != ASTNodeKind::IndexOrCallExpr) {
+            bool baseIsThisModule = (qa.object->kind == ASTNodeKind::MeExpr);
+            if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                    || baseLower == Symbol::toLower(moduleName_));
+            }
+            if (baseIsThisModule) {
+                std::string arrLower = Symbol::toLower(qa.memberName);
+                if (knownControlArrays_.count(arrLower) && knownFormControls_.count(arrLower)) {
+                    std::string metaExpr = ctrlArrayMetaMemberExpr(qa.memberName, Symbol::toLower(node.memberName));
+                    if (!metaExpr.empty()) {
+                        lastExpr_ = metaExpr;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    // P7.6d: 限定单枚控件属性读 —— `Me.Picture1.Height` / `Me.VScroll1.Value` /
+    // `FormName.Ctrl.Prop` / `UserControl.Ctrl.Prop`。外层 node.object 是
+    // MemberAccess(Me, Ctrl), 以前内层被当 COM 接收者问窗体 HWND "Picture1" ⇒ 438。
+    // 控件是已知设计期控件时直接按 bare `Ctrl.Prop` 的 getter/UC 实例成员出口。
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& qa = static_cast<MemberAccessExpr&>(*node.object);
+        if (qa.object && qa.object->kind != ASTNodeKind::IndexOrCallExpr) {
+            bool baseIsThisModule = (qa.object->kind == ASTNodeKind::MeExpr);
+            if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                    || baseLower == Symbol::toLower(moduleName_)
+                                    || (!knownFormName_.empty() && baseLower == knownFormName_));
+            }
+            if (baseIsThisModule) {
+                std::string ctrlLower = Symbol::toLower(qa.memberName);
+                auto itCtrl = knownFormControls_.find(ctrlLower);
+                if (itCtrl != knownFormControls_.end() && !knownControlArrays_.count(ctrlLower)) {
+                    std::string ctrlHwnd = makeCtrlHwndArg(ctrlLower, itCtrl->second);
+                    auto itUc = knownUserControlCtrlVars_.find(ctrlLower);
+                    if (itUc != knownUserControlCtrlVars_.end()
+                        && emitUcInstanceMemberExpr(itUc->second, node.memberName, ctrlHwnd)) {
+                        return;
+                    }
+                    std::string readFn = getControlPropReadFn(itCtrl->second, node.memberName);
+                    if (!readFn.empty()) {
+                        lastExpr_ = readFn + "(" + ctrlHwnd + ")  /* qualified ctrl prop read */";
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     // P7.6: 控件数组属性读取 ctrlArr(idx).Property
     // 必须在IdentifierExpr分支前检查, 因为cmdBtn(0)的object是IndexOrCallExpr
     // P7.6b (438 刀): 默认实例/Me 限定的控件数组 —— `FormMain.MainCanvas(0).SetPositionAndSize`
@@ -437,8 +507,8 @@
                 if (itCtrl != knownFormControls_.end()) {
                     std::string idxArg;
                     if (!idxExpr.positional.empty()) {
-                        emitExpr(*idxExpr.positional[0]);
-                        idxArg = std::move(lastExpr_);
+                        // 账 #305 第381刀复用: 控件数组下标 Variant 才包 VariantToLong。
+                        idxArg = ctrlIndexIntArg(*idxExpr.positional[0]);
                     } else {
                         idxArg = "0";
                     }
@@ -453,7 +523,10 @@
                     }
                     std::string readFn = getControlPropReadFn(itCtrl->second, node.memberName);
                     if (!readFn.empty()) {
-                        lastExpr_ = readFn + "(" + ctrlHwndArr + ")";
+                        // 菜单控件数组读属性：vb6_GetMenu* 与 vb6_SetMenu* 一样是
+                        // (HMENU, menuId[, 值]) 两参，菜单元素没有 HWND 槽 —— 不能拿
+                        // vb6_CtrlArr_GetAt 的结果当唯一实参（C2198 参数太少）。
+                        lastExpr_ = readFn + "(" + ctrlArrReadCalleeArgs(readFn, ctrlArrText, idxArg) + ")";
                         return;
                     }
                     // Fix 0xx: OCX 控件数组元素属性 (如 NewTab1(c).Theme) — 内置 readFn

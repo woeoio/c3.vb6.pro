@@ -97,6 +97,15 @@ struct ParameterInfo {
     bool isByVal = false;
     bool isOptional = false;
     bool isParamArray = false;
+    // Typelib method metadata used by raw client-vtable calls (blade-458).
+    // Kept separate from typeRefName/ByRef flags because COM [out]/[retval]
+    // has ABI meanings that VB source-level parameter flags do not carry.
+    bool isRetVal = false;
+    bool isComOut = false;
+    // TypeLib 原始 ABI 类型带 `*`（指针形参）—— 与 VB 声明侧的 isByVal 分开记，
+    // 因为 oleexp 等库把 ByRef 标量编码成 [in] LONG*。
+    bool comAbiPointer = false;
+    std::string comTypeName;
     // P14.1.4: Optional参数默认值
     bool hasDefaultValue = false;       // 有显式默认值(Optional = expr)
     std::string defaultValueExpr;       // C表达式字符串(如"10", "vb6_BSTR_FromStr(L\"hello\")", "-1"等)
@@ -395,6 +404,13 @@ struct Symbol {
     std::string comModuleDllPath;    // 源DLL路径 (用于LoadLibrary)
     // comModuleFunctions 表已收进 SymbolPayload (见结构体定义), 读 `P()`, 写 `W()`。
 
+    // 账 #b851 (KafraDesk 簇 D/A3): typelib TKIND_MODULE 里带 [dllimport] 入口的全局函数
+    //   (WinSubHook.tlb 的 CopyMemory / GetWindowRect / RegisterClassEx / CallWindowProc …)。
+    //   这类符号以内置 DeclareSub/DeclareFunc 形态登记, 指向 RTL 转发桩 vb6_di_<入口>;
+    //   空 = 普通符号, 不激活。
+    std::string typelibDiTarget;     // DI 桩目标名, 如 "vb6_di_GetWindowRect"
+    std::string typelibDiProto;      // 该 DI 桩的 extern 原型 (发码期注入模块头)
+
     // --- P24-04: VB_GlobalNameSpace promoted函数 (SymbolKind::ComGlobalNs) ---
     // coclass的VB_GlobalNameSpace=True时, 默认接口的Public方法提升为全局符号
     // 如VBMAN库的sGlobal._sGlobal.VBMAN() → 全局VBMAN函数
@@ -422,6 +438,11 @@ struct Symbol {
         // 账 #262: 定长数组的**秩** (维数)。0=标量或动态数组, 1=一维, >=2=多维。
         // 只有秩、没有各维格数 —— 各维格数属于发码侧，这里刻意不留第二份真相。
         int32_t arrayRank = 0;
+        // b852: 定长数组成员各维可折叠常量上下界（仅当声明期各维都能折成 int 时填充）。
+        // UBound/LBound 是编译期常量查询，尤其 UDT 内联定长数组的 C 字段是裸数组
+        // (不是 SafeArray1D*)，不能把裸数组地址交给 vb6_UBound 运行期函数。
+        std::vector<int64_t> fixedLBounds;
+        std::vector<int64_t> fixedUBounds;
         // Fix 037: 动态数组标记. `memberName() As Type` 语法, arraySize=0 且 isArrayDynamic=true.
         // 用于 UDT C 结构体 emit `vb6_SafeArray1D* Member;` 并支持 obj.member(idx) → VB6_SA_AT.
         bool isArrayDynamic = false;
@@ -429,6 +450,10 @@ struct Symbol {
         // 发码侧的 udtFixedStrFieldLen_ 只有**声明模块**才填得到; 使用方模块拿到的
         // 是随符号表拷过来的这条标记, 深拷贝据此走 memcpy 而不是 BSTR (跨模块 C2106).
         bool isFixedString = false;
+        // b862: 定长串长度 N 的折叠值 (仅标量 `As String * N`, 常量表达式在声明模块
+        // 注册完 Const 后由 fillTypeMemberFixedBounds 补填)。发码侧 udtFixedStrFieldLen_
+        // 按模块清空，跨模块判断目标字段是否内联 char[N] 只能靠符号表这份长度。
+        int32_t fixedStringLen = 0;
     };
     std::vector<UdtMemberInfo> udtMembers;
 
@@ -573,6 +598,10 @@ public:
     // 共享符号层 (非拥有). 只有模块级作用域设置, 由 SymbolTable::setSharedScope 下发。
     void setSharedScope(const Scope* s) { sharedScope_ = s; }
     const Scope* sharedScope() const { return sharedScope_; }
+    // 这一层是 Driver 全工程共享的 VB6 内建符号表。共享化前内建符号在各模块本地
+    // 裸键上, 查找优先级高于本地同名 Property 的 $pg/$pl/$ps 后缀键; 见 lookupOwnLocal。
+    void setBuiltinLayer(bool v) { builtinLayer_ = v; }
+    bool isBuiltinLayer() const { return builtinLayer_; }
 
     // 精确存储键查找: 本地优先, 未命中回退共享层.
     // 用途: SymbolTable::define/defineExternal 的"这个名字是否已被占用"判定 ——
@@ -614,6 +643,7 @@ private:
     ScopeKind kind_;
     Scope* parent_;
     const Scope* sharedScope_ = nullptr;  // 非拥有; 仅模块级作用域可非空
+    bool builtinLayer_ = false;            // 共享内建符号表 (见 setBuiltinLayer)
     // 已被本地用户声明遮蔽的共享层名字 (小写裸名), 见 shadowShared().
     std::unordered_set<std::string> shadowedShared_;
     std::unordered_map<std::string, std::unique_ptr<Symbol>> symbols_;  // key=storageKey()
@@ -734,6 +764,19 @@ public:
         auto it = implicitVars_.find("<mod>" + moduleLower + "$" + procLower);
         return it == implicitVars_.end() ? nullptr : &it->second;
     }
+    // 隐式 ReDim 局部动态数组: ReDim 未声明目标时按元素类型预声明为 1D 动态数组.
+    // key = 源变量名小写; value = {原始拼写, 元素类型}.
+    void addImplicitArrayVar(const std::string& moduleLower, const std::string& procLower,
+                             const std::string& varName, Vb6Type elemType) {
+        implicitArrayVars_["<mod>" + moduleLower + "$" + procLower]
+            [Symbol::toLower(varName)] = {varName, elemType};
+    }
+    const std::unordered_map<std::string, std::pair<std::string, Vb6Type>>*
+    implicitArrayVarsFor(const std::string& moduleLower,
+                         const std::string& procLower) const {
+        auto it = implicitArrayVars_.find("<mod>" + moduleLower + "$" + procLower);
+        return it == implicitArrayVars_.end() ? nullptr : &it->second;
+    }
 
 private:
     Diagnostics& diag_;
@@ -742,6 +785,8 @@ private:
     Scope* current_;
     std::vector<std::unique_ptr<Scope>> scopes_;
     std::unordered_map<std::string, std::unordered_set<std::string>> implicitVars_;
+    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<std::string, Vb6Type>>>
+        implicitArrayVars_;
     // Fix 216: 被用户成员顶掉的内置函数符号留档 (见 lookupShadowedBuiltin 的注释)。
     std::unordered_map<std::string, std::unique_ptr<Symbol>> shadowedBuiltins_;
 
@@ -759,8 +804,18 @@ public:
     //   ⇒ `vb6_Year()` ⇒ C2198 (该工程 Year/Month/Day/Hour/Minute/Second 共 49 处)。
     // `VBA.<成员>` 是**显式限定**写法, VB6 里只可能指内置函数, 所以 codegen 侧拿它兜底。
     Symbol* lookupShadowedBuiltin(const std::string& name) const {
-        auto it = shadowedBuiltins_.find(Symbol::toLower(name));
-        return it == shadowedBuiltins_.end() ? nullptr : it->second.get();
+        const std::string lower = Symbol::toLower(name);
+        auto it = shadowedBuiltins_.find(lower);
+        if (it != shadowedBuiltins_.end()) return it->second.get();
+        // 内建符号改为共享层后不再搬进 shadowedBuiltins_: 本地已遮蔽这个名字时,
+        // 去共享层 (内建 scope) 直接取原符号, 供 `VBA.Year` 这类显式限定兜底。
+        if (moduleScope_ && moduleScope_->isShadowed(lower)) {
+            if (const Scope* sh = moduleScope_->sharedScope()) {
+                Symbol* s = sh->peek(lower);
+                if (s && s->isBuiltin) return s;
+            }
+        }
+        return nullptr;
     }
 };
 

@@ -197,9 +197,25 @@ static void sstabApplyRowMetrics(Vb6SSTab* t) {
     // TCS_FIXEDWIDTH + 显式项宽 = 可用宽/perRow: 每行**恰好**容 perRow 个
     // (4×W ≤ avail < 5×W 两侧余量都足), 单行 (count ≤ perRow) 保持自然宽。
     LONG st = (LONG)GetWindowLongPtrW(t->hwnd, GWL_STYLE);
-    if (t->wordWrap && t->tabsPerRow > 0 && t->count > t->tabsPerRow) {
+    // 账 #305 第四百廿三刀 (blade-426): VB6 SSTab 的语义 = **TabsPerRow = 每行几个 tab**,
+    //   不随 caption 宽度变。改前只有 `count > tabsPerRow` 那一支才 TCS_FIXEDWIDTH (走
+    //   多行显式定宽), 单行 (`count <= tabsPerRow`) 交回 comctl 自然宽。McListBox Hybrid
+    //   frmListBox 撞在这一条上: count=6 tabsPerRow=6, 6 枚自然宽 (General≈50,
+    //   Appearance≈75, Operations≈75, Style≈40, Speed≈50, Hybrid Modes≈85 = 375 px)
+    //   塞不进 96 DPI 下 SSTab 客户宽 451 px ⇒ Windows SysTabControl32 自己按能塞几
+    //   个塞几行, 排成 3+3 两行, 每行 149 px (远大于 6 行的均分 76), 视觉不像 VB6 单行,
+    //   而且当前 tab (4=Speed) 落在**顶行**、其余在底行, 与"selected 靠 content"的常规
+    //   排版反着来。修: tabsPerRow > 0 一律 TCS_FIXEDWIDTH + SetItemSize(avail/tabsPerRow),
+    //   不管 count 是否 <= tabsPerRow; 单行 6 个每格 75 px 铺满 SSTab, 多行也保持每行
+    //   恰好 perRow 个 (与旧 count > tabsPerRow 那支同口径)。
+    if (t->tabsPerRow > 0) {
         if (!(st & TCS_FIXEDWIDTH)) {
             SetWindowLongPtrW(t->hwnd, GWL_STYLE, st | TCS_FIXEDWIDTH);
+            st |= TCS_FIXEDWIDTH;
+        }
+        if (!(st & TCS_MULTILINE)) {
+            SetWindowLongPtrW(t->hwnd, GWL_STYLE, st | TCS_MULTILINE);
+            st |= TCS_MULTILINE;
         }
         int minW = (w - 24) / t->tabsPerRow;   // 扣横向内边距 (DPI 余量)
         if (minW < 8) minW = 8;
@@ -213,9 +229,7 @@ static void sstabApplyRowMetrics(Vb6SSTab* t) {
             SetWindowLongPtrW(t->hwnd, GWL_STYLE, st & ~TCS_FIXEDWIDTH);
             TabCtrl_SetItemSize(t->hwnd, 0, 0);   // 回归自然宽
         }
-        int minW = w / t->tabsPerRow;
-        if (minW < 8) minW = 8;
-        TabCtrl_SetMinTabWidth(t->hwnd, minW);
+        TabCtrl_SetMinTabWidth(t->hwnd, 0);
     }
 }
 

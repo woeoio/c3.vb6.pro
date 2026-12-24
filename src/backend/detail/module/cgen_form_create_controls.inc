@@ -3,6 +3,80 @@
 // 内容 = 原文件第 1272~1475 行，逐行未改。
 
     // --- 控件创建函数 ---
+    // 运行期 `Load <UC控件数组>(i)` 的加载器: HostCreate 建宿主 → 登记数组 →
+    // ReadProps 重放设计属性包 → Activate → 挂回事件子类。设计属性包在下面
+    // CreateControls 的 bag 段里保留到静态槽 (不释放), 供每个新元素重复读取。
+    {
+        std::unordered_set<std::string> emittedUcLoaders;
+        std::function<void(const FrmControl&)> emitUcLoadersRec;
+        emitUcLoadersRec = [&](const FrmControl& ctrl) {
+            if (findUserControlSpec(ctrl.controlTypeName)) {
+                std::string ctlLower = Symbol::toLower(ctrl.controlName);
+                std::string ctlClass = knownUserControlCtrlVars_[ctlLower];
+                if (!ctlClass.empty() && knownControlArrays_.count(ctlLower)
+                    && emittedUcLoaders.insert(ctlLower).second) {
+                    int ucL = 0, ucT = 0, ucW = 1000, ucH = 300;
+                    auto ucP = c3FindProp(ctrl.properties, "Left");
+                    if (ucP != ctrl.properties.end()) ucL = (int)ucP->second.intValue;
+                    ucP = c3FindProp(ctrl.properties, "Top");
+                    if (ucP != ctrl.properties.end()) ucT = (int)ucP->second.intValue;
+                    ucP = c3FindProp(ctrl.properties, "Width");
+                    if (ucP != ctrl.properties.end()) ucW = (int)ucP->second.intValue;
+                    ucP = c3FindProp(ctrl.properties, "Height");
+                    if (ucP != ctrl.properties.end()) ucH = (int)ucP->second.intValue;
+                    const FrmFile* spL = findUserControlSpec(ctlClass);
+                    bool skipInit = spL && Symbol::toLower(spL->codeSection)
+                        .find("sub usercontrol_readproperties") != std::string::npos;
+                    bool winless = ucInvisibleAtRuntime(spL);
+                    std::string fId = cIdent(formName);
+                    std::string cId = cIdent(ctrl.controlName);
+                    std::string fnName = "vb6_form_uc_ctrl_load_" + fId + "_" + cId;
+                    std::string bagName = "vb6_ucbag_" + fId + "_" + cId;
+                    std::string clsId = cIdent(ctlClass);
+                    c_.emitLine("static void* " + bagName + " = NULL;");
+                    c_.emitLine("void* " + fnName + "(int32_t idx, void* parent, void* hinst) {");
+                    c_.indent();
+                    c_.emitLine("if (idx < 0 || idx >= VB6_CTRLARR_MAX) return NULL;");
+                    c_.emitLine("void* _cur = vb6_CtrlArr_GetAt(&vb6_arr_" + cId + ", idx);");
+                    c_.emitLine("if (_cur) return _cur;");
+                    c_.emitLine("extern void vb6_" + clsId + "_RegisterHost(void);");
+                    c_.emitLine("vb6_" + clsId + "_RegisterHost();");
+                    c_.emitLine("char _nm[160];");
+                    c_.emitLine("wsprintfA(_nm, \"%s_%d\", \"" + escapeCString(cId) + "\", (int)idx);");
+                    if (skipInit) c_.emitLine("vb6_UC_SetSkipInitProps(1);");
+                    if (winless) c_.emitLine("vb6_UC_SetWindowless(1);");
+                    c_.emitLine("void* _hw = vb6_UC_HostCreate(\"" + escapeCString(ctlClass) + "\", "
+                              + std::to_string(ucL) + ", " + std::to_string(ucT) + ", "
+                              + std::to_string(ucW) + ", " + std::to_string(ucH)
+                              + ", parent, hinst, _nm, idx);");
+                    if (winless) c_.emitLine("vb6_UC_SetWindowless(0);");
+                    if (skipInit) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
+                    c_.emitLine("if (!_hw) return NULL;");
+                    if (ucIsControlContainer(spL))
+                        c_.emitLine("vb6_UC_SetControlContainer(_hw);");
+                    c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cId + ", idx, _hw);");
+                    c_.emitLine("vb6_UC_Enter(_hw);");
+                    if (skipInit) {
+                        c_.emitLine("extern void vb6_" + clsId + "_UC_ReadProps(void* me, void** PropBag);");
+                        c_.emitLine("{ void* _bag = " + bagName + ";");
+                        c_.emitLine("  if (_bag) vb6_" + clsId + "_UC_ReadProps((vb6_cls_" + clsId
+                                  + "*)vb6_UC_InstanceOf(_hw), &_bag); }");
+                    }
+                    if (skipInit) c_.emitLine("vb6_UC_ActivateHost(_hw);");
+                    if (knownSubclassCtrls_.count(ctlLower)) {
+                        c_.emitLine("SetPropW((HWND)_hw, L\"VB6_CtrlArrIndex\", (HANDLE)(INT_PTR)(idx + 1));");
+                        c_.emitLine("vb6_InstallControlSubclass(_hw, (void*)vb6_ctrl_subproc_" + cId + ");");
+                    }
+                    c_.emitLine("return _hw;");
+                    c_.dedent();
+                    c_.emitLine("}");
+                }
+            }
+            for (const auto& child : ctrl.children) emitUcLoadersRec(child);
+        };
+        for (const auto& ctrl : frmDesc.formControl.children) emitUcLoadersRec(ctrl);
+        c_.emitBlank();
+    }
     c_.emitLine("// === " + formName + " CreateControls ===");
     c_.emitLine("void " + createFn + "(void* hwnd, void* hInstance) {");
     c_.indent();
@@ -211,7 +285,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                 ctrl.controlType == FrmControlType::CheckBox ||
                 ctrl.controlType == FrmControlType::PictureBox ||
                 ctrl.controlType == FrmControlType::Image) {
-                auto picIt = ctrl.properties.find("Picture");
+                auto picIt = c3FindProp(ctrl.properties, "Picture");
                 if (picIt != ctrl.properties.end() && picIt->second.type == FrmValueType::FrxReference) {
                     auto pic = FrxReader::readPicture(picIt->second.frxOffset, false);
                     if (!pic.data.empty()) {
@@ -243,7 +317,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
 
             // P24: TextBox.Text from .frx (multiline text)
             if (ctrl.controlType == FrmControlType::TextBox) {
-                auto txtIt = ctrl.properties.find("Text");
+                auto txtIt = c3FindProp(ctrl.properties, "Text");
                 if (txtIt != ctrl.properties.end() && txtIt->second.type == FrmValueType::FrxReference) {
                     auto txt = FrxReader::readText(txtIt->second.frxOffset);
                     if (!txt.text.empty()) {
@@ -264,7 +338,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             if (frxIsList || frxIsCombo) {
                 const char* addMsg = frxIsList ? "LB_ADDSTRING" : "CB_ADDSTRING";
                 const char* setMsg = frxIsList ? "LB_SETITEMDATA" : "CB_SETITEMDATA";
-                auto listIt = ctrl.properties.find("List");
+                auto listIt = c3FindProp(ctrl.properties, "List");
                 bool hasListFromFrx = (listIt != ctrl.properties.end() && listIt->second.type == FrmValueType::FrxReference);
                 FrxListData listData;
                 if (hasListFromFrx) {
@@ -274,7 +348,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         c_.emitLine("  if (vb6_witem) { SendMessageW((HWND)" + ctrlHwndVar + ", " + addMsg + ", 0, (LPARAM)vb6_witem); free(vb6_witem); } }");
                     }
                 }
-                auto idataIt = ctrl.properties.find("ItemData");
+                auto idataIt = c3FindProp(ctrl.properties, "ItemData");
                 if (idataIt != ctrl.properties.end() && idataIt->second.type == FrmValueType::FrxReference) {
                     auto intData = FrxReader::readIntList(idataIt->second.frxOffset);
                     for (size_t i = 0; i < intData.items.size(); i++) {
@@ -289,7 +363,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
         // 指向的就是 Delphi TPF0 流（VB6 建完控件后拿它 IPersistStreamInit::Load 灌进 OCX）。
         // 内置控件没有 OCX，这里在编译期解析、按结果发 AddSeries / SeriesColor / Title / Header。
         if (ctrl.controlType == FrmControlType::TeeChart) {
-            auto obIt = ctrl.properties.find("OleObjectBlob");
+            auto obIt = c3FindProp(ctrl.properties, "OleObjectBlob");
             if (obIt != ctrl.properties.end() && obIt->second.type == FrmValueType::FrxReference) {
                 FrxOleBlob ob = FrxReader::readOleBlob(obIt->second.frxOffset);
                 Tpf0Comp tpfRoot;
@@ -348,7 +422,69 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
     // 账 #160: 声明序号 —— 设计期没写 `TabIndex` 时的回落值（见 emitDesignerTabIndexProp）。
     // 自增放在循环体第一句：这条循环里有多处 `continue`，放末尾会让后面的控件集体少一号。
     int tabIndexFallback = -1;
+    std::unordered_set<std::string> ucBagSavedSet;
+    // P20-39 / b854 / b856: 无窗口 ImageList 的原生复刻创建与设计期图片灌入。
+    // 顶层 (.frm 直接子控件) 与容器内 (Frame/PictureBox 里嵌的 Begin MSComctlLib.ImageList)
+    // 共用这一出口 —— frmAbout.picPopup(Visible=False) 里的 ImageList1 就是后者。
+    auto emitNativeImageListInit = [&](const FrmControl& ilCtrl) {
+        std::string ilSlot = "vb6_com_" + cIdent(ilCtrl.controlName);
+        // 登记裸名 (不是 ilSlot): cgen_util_com.cpp 里的 imageListSlotOfExpr 是从
+        // `vb6_ComGetObjectProp(vb6_com_X, L"ListImages")` 里抠出 X 来比对的。
+        imageListVars_.insert(ilCtrl.controlName);
+        int ilW = 0, ilH = 0;
+        auto ilWIt = c3FindProp(ilCtrl.properties, "ImageWidth");
+        if (ilWIt != ilCtrl.properties.end() && ilWIt->second.intValue > 0)
+            ilW = (int)ilWIt->second.intValue;
+        auto ilHIt = c3FindProp(ilCtrl.properties, "ImageHeight");
+        if (ilHIt != ilCtrl.properties.end() && ilHIt->second.intValue > 0)
+            ilH = (int)ilHIt->second.intValue;
+        // 传槽的**地址** (vb6_ImageList_Create 会 malloc 并写回, 槽里放的是
+        // 复刻实例指针, 不是 HWND)。
+        c_.emitLine("vb6_ImageList_Create((void**)&" + ilSlot + ", "
+                  + std::to_string(ilW) + ", " + std::to_string(ilH) + ");");
+
+        // 设计期图片: .frm 的 Images 块里每个 ListImage 带
+        // `Picture = "<控件名>.frx":<偏移>`, 字节已由 FrxReader 读出并烤成 hex 数组。
+        // 块名两种都得认: 老解析器写的是 `BeginProperty Images {GUID}`, 而 P20-39
+        // 的集合块解析器按 VB6 原文取集合名 → `ListImages`。只认 "Images" 会让
+        // 设计期图片被整个跳过 (表现为 Count 从 2 掉成 0, 且不报任何错)。
+        for (const auto& block : ilCtrl.propertyBlocks) {
+            if (block.blockName != "Images" && block.blockName != "ListImages") continue;
+            int imgIdx = 0;
+            for (const auto& listImg : block.nestedBlocks) {
+                auto picIt = listImg.properties.find("Picture");
+                if (picIt == listImg.properties.end()
+                    || picIt->second.type != FrmValueType::FrxReference) continue;
+                FrxPictureData pic = FrxReader::readPicture(picIt->second.frxOffset, true);
+                if (pic.data.empty()) continue;
+                imgIdx++;
+                // FIX-007: 同 vb6_frx_pic_ —— 必须带窗体名前缀避免跨模块 LNK2005。
+                std::string varName = "vb6_frx_imglist_" + cIdent(formName) + "_" + cIdent(ilCtrl.controlName)
+                                    + "_" + std::to_string(imgIdx);
+                frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
+                h_.emitLine(bytesToHexArrayDecl(varName));
+                std::string keyLit = "NULL";
+                auto keyIt = listImg.properties.find("Key");
+                if (keyIt != listImg.properties.end()
+                    && keyIt->second.type == FrmValueType::String) {
+                    std::string raw = keyIt->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                        std::string key = raw.substr(1, raw.size() - 2);
+                        for (char& ch : key) if (ch == '"') ch = '\'';
+                        keyLit = "L\"" + key + "\"";
+                    }
+                }
+                c_.emitLine("vb6_ImageList_AddDesignTimeImage((void*)" + ilSlot
+                          + ", " + keyLit + ", " + varName + ", "
+                          + varName + "_size);");
+            }
+            break;
+        }
+    };
     for (const auto& ctrl : frmDesc.formControl.children) {
+        // 刀A #111: c3UsedProps 全程累积不 clear —— wndproc_create（Timer Interval/
+        // Enabled）在 per-control 循环之前消费, clear 会把它抹成误报; 各分支本就只
+        // 消费自己控件的属性, 全局集合不损 per-control 精度。
         tabIndexFallback++;
         // Fix 112: 工程内 UserControl (.ctl) 子控件 — 实例化到宿主子窗口.
         // 此前这类 controlTypeToWin32Class()==nullptr 的非 ActiveX 类型直接 continue,
@@ -359,13 +495,13 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             c_.emitLine("{ extern void vb6_" + cIdent(ctlClass) + "_RegisterHost(void);"
                       + " vb6_" + cIdent(ctlClass) + "_RegisterHost(); }");
             int ucL = 0, ucT = 0, ucW = 1000, ucH = 300;
-            auto ucP = ctrl.properties.find("Left");
+            auto ucP = c3FindProp(ctrl.properties, "Left");
             if (ucP != ctrl.properties.end()) ucL = (int)ucP->second.intValue;
-            ucP = ctrl.properties.find("Top");
+            ucP = c3FindProp(ctrl.properties, "Top");
             if (ucP != ctrl.properties.end()) ucT = (int)ucP->second.intValue;
-            ucP = ctrl.properties.find("Width");
+            ucP = c3FindProp(ctrl.properties, "Width");
             if (ucP != ctrl.properties.end()) ucW = (int)ucP->second.intValue;
-            ucP = ctrl.properties.find("Height");
+            ucP = c3FindProp(ctrl.properties, "Height");
             if (ucP != ctrl.properties.end()) ucH = (int)ucP->second.intValue;
 
             std::string ctlLower = Symbol::toLower(ctrl.controlName);
@@ -409,6 +545,9 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                     + "\", " + std::to_string(idx) + ");");
                 c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", "
                            + std::to_string(idx) + ", vb6_uc_h); }");
+                if (ucIsControlContainer(spUc258))
+                    c_.emitLine("vb6_UC_SetControlContainer(vb6_CtrlArr_GetAt(&vb6_arr_"
+                              + cIdent(ctrl.controlName) + ", " + std::to_string(idx) + "));");
                 if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
                 if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
                 hwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", "
@@ -438,6 +577,8 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                     + ", hwnd, hInstance, \"" + ctrl.controlName + "\", -1);");
                 if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
                 if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
+                if (ucIsControlContainer(spUc258))
+                    c_.emitLine("vb6_UC_SetControlContainer(" + slot220 + ");");
                 hwndExpr = slot220;
             }
             // 账 #305 第二百五十四刀: 设计期 Enabled/Visible/Value 此前**三条创建路只打了两条**
@@ -634,6 +775,15 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         if (p114RealVariant && p114.isByVal) {
                             valExpr = "vb6_VariantFromValue(" + valExpr + ")";
                         }
+                        if (!p114.isByVal && p114.type != Vb6Type::Variant) {
+                            const std::string cType114 = mapComType(p114.type);
+                            if (!cType114.empty() && cType114 != "void" && cType114 != "void*") {
+                                c_.emitLine("{ " + cType114 + " _v114 = (" + cType114 + ")("
+                                          + valExpr + "); " + setter + "(" + meExpr
+                                          + ", &_v114); }");
+                                continue;
+                            }
+                        }
                         c_.emitLine(setter + "(" + meExpr + ", " + valExpr + ");");
                     }
                 }
@@ -686,9 +836,10 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         // `Panels(1)` 取回 NULL 直接 AV (Unhandled 整只退出)。
                         // 字节按 C 串转义 (可打印 ASCII 原样, 其余 \ooo 八进制 —— 后接数字
                         // 不会被吞, 换 \xNN 会贪吃), 每 ~900 字符断一行拼接。
-                        auto emitFrxBagBlob = [&](const std::string& litName,
+                        auto emitFrxBagBlob = [&](const std::string& putFn,
+                                                  const std::string& litName,
                                                   const std::vector<uint8_t>& bytes) {
-                            c_.emitLine("vb6_UC_BagPutBin(_bag, " + litName + ",");
+                            c_.emitLine(putFn + "(_bag, " + litName + ",");
                             std::string line = "\"";
                             for (unsigned char b : bytes) {
                                 if (b == '"')        line += "\\\"";
@@ -758,11 +909,19 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                                         continue;
                                     }
                                 }
+                                // 设计期 StdPicture 属性 (Picture/PictureMouseOn/PictureDown):
+                                // .frx 块是 [payloadLen][CLSID_StdPicture][lt][imgSize][图片],
+                                // 交给 BagPutPicture 还原成 IPictureDisp 对象。
+                                FrxBlobBytes spB114 = FrxReader::readStdPicturePayload(kvb.second.frxOffset);
+                                if (spB114.found) {
+                                    emitFrxBagBlob("vb6_UC_BagPutPicture", litName, spB114.bytes);
+                                    continue;
+                                }
                                 // Fix: 先试"属性包块" (UserControl 持久化 PropertyBag) —— 交原始字节;
                                 // 不是属性包块时退回原来的 DocString 路径 (Caption 等字符串常存于 .frx)。
                                 FrxPropBagBlob pbB114 = FrxReader::readPropBagBlob(kvb.second.frxOffset);
                                 if (pbB114.found) {
-                                    emitFrxBagBlob(litName, pbB114.bytes);
+                                    emitFrxBagBlob("vb6_UC_BagPutBin", litName, pbB114.bytes);
                                 } else {
                                 // 图片等二进制属性 (`image_N`): DocProperty 块负载是
                                 // PNG/JPEG/BMP…, 必须按**原始字节**进属性包 —— VB6 里
@@ -772,7 +931,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                                 FrxBlobBytes dbB114 = FrxReader::readDocBlobBytes(kvb.second.frxOffset);
                                 if (dbB114.found && FrxReader::detectFormat(dbB114.bytes.data(), dbB114.bytes.size())
                                         != FrxImageFormat::Unknown) {
-                                    emitFrxBagBlob(litName, dbB114.bytes);
+                                    emitFrxBagBlob("vb6_UC_BagPutBin", litName, dbB114.bytes);
                                 } else {
                                 FrxTextData dsB114 = FrxReader::readDocString(kvb.second.frxOffset);
                                 if (!dsB114.text.empty()) {
@@ -810,7 +969,14 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         }
                         c_.emitLine("vb6_" + cIdent(ctlClass) + "_UC_ReadProps((vb6_cls_" + cIdent(ctlClass)
                                   + "*)vb6_UC_InstanceOf(" + hwndExpr + "), &_bag);");
-                        c_.emitLine("vb6_UC_PropBagFree(_bag); }");
+                        if (ucIsArr && hasReadProps114 && ucBagSavedSet.insert(ctlLower).second) {
+                            // 同数组的模板元素 (第一个设计元素): 保留设计属性包, 供运行期
+                            // Load 出来的新元素在生成的加载器里重复 ReadProps。
+                            c_.emitLine("vb6_ucbag_" + cIdent(formName) + "_" + cIdent(ctrl.controlName)
+                                      + " = _bag; }");
+                        } else {
+                            c_.emitLine("vb6_UC_PropBagFree(_bag); }");
+                        }
                     }
                 }
                 // Fix <vbeclipse> 2026-10-12 (第十二层): 加载路径的 Show/Resize 在这里补齐。
@@ -828,13 +994,13 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             // P7.9: WebBrowser控件用vb6_CreateWebView创建
             if (ctrl.controlType == FrmControlType::WebBrowser) {
                 int wbLeft = 0, wbTop = 0, wbWidth = 5000, wbHeight = 3000;
-                auto pIt = ctrl.properties.find("Left");
+                auto pIt = c3FindProp(ctrl.properties, "Left");
                 if (pIt != ctrl.properties.end()) wbLeft = (int)pIt->second.intValue;
-                pIt = ctrl.properties.find("Top");
+                pIt = c3FindProp(ctrl.properties, "Top");
                 if (pIt != ctrl.properties.end()) wbTop = (int)pIt->second.intValue;
-                pIt = ctrl.properties.find("Width");
+                pIt = c3FindProp(ctrl.properties, "Width");
                 if (pIt != ctrl.properties.end()) wbWidth = (int)pIt->second.intValue;
-                pIt = ctrl.properties.find("Height");
+                pIt = c3FindProp(ctrl.properties, "Height");
                 if (pIt != ctrl.properties.end()) wbHeight = (int)pIt->second.intValue;
                 // 缇转像素: 1缇=1/15像素 (96DPI)
                 c_.emitLine("{ void* vb6_tmp_hwnd = vb6_CreateWebView((void*)hwnd, " +
@@ -848,60 +1014,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
             // x64 进程; ③ImageList 无窗口, 走 COM 还得养一个假 IDispatch, 而它的全部价值
             // 就是给其它控件递 HIMAGELIST —— 原生句柄一步到位。
             if (ctrl.controlType == FrmControlType::ImageList) {
-                std::string ilSlot = "vb6_com_" + cIdent(ctrl.controlName);
-                // 登记裸名 (不是 ilSlot): cgen_util_com.cpp 里的 imageListSlotOfExpr 是从
-                // `vb6_ComGetObjectProp(vb6_com_X, L"ListImages")` 里抠出 X 来比对的。
-                imageListVars_.insert(ctrl.controlName);
-                int ilW = 0, ilH = 0;
-                auto ilWIt = ctrl.properties.find("ImageWidth");
-                if (ilWIt != ctrl.properties.end() && ilWIt->second.intValue > 0)
-                    ilW = (int)ilWIt->second.intValue;
-                auto ilHIt = ctrl.properties.find("ImageHeight");
-                if (ilHIt != ctrl.properties.end() && ilHIt->second.intValue > 0)
-                    ilH = (int)ilHIt->second.intValue;
-                // 传槽的**地址** (vb6_ImageList_Create 会 malloc 并写回, 槽里放的是
-                // 复刻实例指针, 不是 HWND)。
-                c_.emitLine("vb6_ImageList_Create((void**)&" + ilSlot + ", "
-                          + std::to_string(ilW) + ", " + std::to_string(ilH) + ");");
-
-                // 设计期图片: .frm 的 Images 块里每个 ListImage 带
-                // `Picture = "<控件名>.frx":<偏移>`, 字节已由 FrxReader 读出并烤成 hex 数组。
-                // 块名两种都得认: 老解析器写的是 `BeginProperty Images {GUID}`, 而 P20-39
-                // 的集合块解析器按 VB6 原文取集合名 → `ListImages`。只认 "Images" 会让
-                // 设计期图片被整个跳过 (表现为 Count 从 2 掉成 0, 且不报任何错)。
-                for (const auto& block : ctrl.propertyBlocks) {
-                    if (block.blockName != "Images" && block.blockName != "ListImages") continue;
-                    int imgIdx = 0;
-                    for (const auto& listImg : block.nestedBlocks) {
-                        auto picIt = listImg.properties.find("Picture");
-                        if (picIt == listImg.properties.end()
-                            || picIt->second.type != FrmValueType::FrxReference) continue;
-                        FrxPictureData pic = FrxReader::readPicture(picIt->second.frxOffset, true);
-                        if (pic.data.empty()) continue;
-                        imgIdx++;
-                        // FIX-007: 同 vb6_frx_pic_ —— 必须带窗体名前缀避免跨模块 LNK2005。
-                        std::string varName = "vb6_frx_imglist_" + cIdent(formName) + "_" + cIdent(ctrl.controlName)
-                                            + "_" + std::to_string(imgIdx);
-                        frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
-                        h_.emitLine(bytesToHexArrayDecl(varName));
-                        std::string keyLit = "NULL";
-                        auto keyIt = listImg.properties.find("Key");
-                        if (keyIt != listImg.properties.end()
-                            && keyIt->second.type == FrmValueType::String) {
-                            std::string raw = keyIt->second.rawText;
-                            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
-                                std::string key = raw.substr(1, raw.size() - 2);
-                                for (char& ch : key) if (ch == '"') ch = '\'';
-                                keyLit = "L\"" + key + "\"";
-                            }
-                        }
-                        c_.emitLine("vb6_ImageList_AddDesignTimeImage((void*)" + ilSlot
-                                  + ", " + keyLit + ", " + varName + ", "
-                                  + varName + "_size);");
-                    }
-                    break;
-                }
-
+                emitNativeImageListInit(ctrl);
                 ctrlId++;
                 continue;
             }
@@ -971,11 +1084,11 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                 if (ctrl.controlType == FrmControlType::ImageList && frxLoaded) {
                     std::string comVar = "vb6_com_" + cIdent(ctrl.controlName);
                     // Set ImageWidth/ImageHeight via COM (must be set before adding images)
-                    auto iwIt = ctrl.properties.find("ImageWidth");
+                    auto iwIt = c3FindProp(ctrl.properties, "ImageWidth");
                     if (iwIt != ctrl.properties.end() && iwIt->second.intValue > 0) {
                         c_.emitLine("vb6_ComSetProp((void*)" + comVar + ", L\"ImageWidth\", vb6_ComPackInt(" + std::to_string((int)iwIt->second.intValue) + "));");
                     }
-                    auto ihIt = ctrl.properties.find("ImageHeight");
+                    auto ihIt = c3FindProp(ctrl.properties, "ImageHeight");
                     if (ihIt != ctrl.properties.end() && ihIt->second.intValue > 0) {
                         c_.emitLine("vb6_ComSetProp((void*)" + comVar + ", L\"ImageHeight\", vb6_ComPackInt(" + std::to_string((int)ihIt->second.intValue) + "));");
                     }
@@ -1114,13 +1227,13 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
 
                     // 几何 (缇→像素)
                     int l143 = 0, t143 = 0, w143 = 3000, h143 = 1500;
-                    auto pIt143 = ctrl.properties.find("Left");
+                    auto pIt143 = c3FindProp(ctrl.properties, "Left");
                     if (pIt143 != ctrl.properties.end()) l143 = (int)pIt143->second.intValue;
-                    pIt143 = ctrl.properties.find("Top");
+                    pIt143 = c3FindProp(ctrl.properties, "Top");
                     if (pIt143 != ctrl.properties.end()) t143 = (int)pIt143->second.intValue;
-                    pIt143 = ctrl.properties.find("Width");
+                    pIt143 = c3FindProp(ctrl.properties, "Width");
                     if (pIt143 != ctrl.properties.end()) w143 = (int)pIt143->second.intValue;
-                    pIt143 = ctrl.properties.find("Height");
+                    pIt143 = c3FindProp(ctrl.properties, "Height");
                     if (pIt143 != ctrl.properties.end()) h143 = (int)pIt143->second.intValue;
 
                     // 设计期属性包: 简单属性 (跳过几何/_Extent/Index 与 .frx 引用)
@@ -1232,7 +1345,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                     std::string blobArr143 = "NULL";
                     std::string blobSize143 = "0";
                     if (frxLoaded) {
-                        auto blobIt143 = ctrl.properties.find("OleObjectBlob");
+                        auto blobIt143 = c3FindProp(ctrl.properties, "OleObjectBlob");
                         if (blobIt143 != ctrl.properties.end()
                             && blobIt143->second.type == FrmValueType::FrxReference) {
                             auto blob143 = FrxReader::readOleBlob(blobIt143->second.frxOffset);
@@ -1345,23 +1458,29 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
         std::string ctrlCaption;  // 默认 Caption="" (Fix 162c)
         std::string ctrlText;  // TextBox的Text属性
 
-        auto propIt = ctrl.properties.find("Left");
+        auto propIt = c3FindProp(ctrl.properties, "Left");
         if (propIt != ctrl.properties.end()) left = (int)propIt->second.intValue;
-        propIt = ctrl.properties.find("Top");
+        propIt = c3FindProp(ctrl.properties, "Top");
         if (propIt != ctrl.properties.end()) top = (int)propIt->second.intValue;
-        propIt = ctrl.properties.find("Width");
+        propIt = c3FindProp(ctrl.properties, "Width");
         if (propIt != ctrl.properties.end()) width = (int)propIt->second.intValue;
-        propIt = ctrl.properties.find("Height");
+        propIt = c3FindProp(ctrl.properties, "Height");
         if (propIt != ctrl.properties.end()) height = (int)propIt->second.intValue;
 
-        propIt = ctrl.properties.find("Caption");
+        propIt = c3FindProp(ctrl.properties, "Caption");
         if (propIt != ctrl.properties.end() && propIt->second.type == FrmValueType::String) {
             std::string raw = propIt->second.rawText;
             if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
                 ctrlCaption = raw.substr(1, raw.size() - 2);
             }
+        } else if (propIt != ctrl.properties.end()
+                   && propIt->second.type == FrmValueType::FrxReference && frxLoaded) {
+            // 多行 Caption 存 .frx（如 frmMain.Label1 的工作室联系信息，'$"frmMain.frx":F3E5'）。
+            // 以前只认行内字符串 ⇒ 标签标题为空、窗体左下角整块空白。
+            auto capTxt = FrxReader::readText(propIt->second.frxOffset);
+            if (!capTxt.text.empty()) ctrlCaption = capTxt.text;
         }
-        propIt = ctrl.properties.find("Text");
+        propIt = c3FindProp(ctrl.properties, "Text");
         if (propIt != ctrl.properties.end() && propIt->second.type == FrmValueType::String) {
             std::string raw = propIt->second.rawText;
             if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {

@@ -5,6 +5,7 @@
     obj = vb6_UC_UnwrapHost(obj);  // czUI fix: 包装器透明解包
     const vb6_VARIANT* v = (const vb6_VARIANT*)inV;
     if (!obj || !name) return 0;
+    if (IsWindow((HWND)obj) && vb6_FormPublicSetProp(obj, name, v)) return 1;
     if (vb6_uc_isFont(obj)) {
         /* 账 #305 第二百七十六刀: 与读侧同一口径 —— 认得就写、认不出先报数再答
            (「写入被忽略」这件事本身与改前一字不差, 只是从此响亮)。
@@ -62,6 +63,18 @@
             return 1;
         }
     }
+    /* 账 #305 第65刀: 交叉窗体写 ListBox/ComboBox 的 ListIndex (`frmX.lst.ListIndex = n`)。
+       与读侧同一批主人: vb6_SetListIndex (含程序化赋值也发 Click 的 VB6 语义)。 */
+    {
+        wchar_t clsLstS[64] = {0};
+        if (IsWindow((HWND)obj)) GetClassNameW((HWND)obj, clsLstS, 63);
+        if (_wcsicmp(clsLstS, L"ListBox") == 0 || _wcsicmp(clsLstS, L"ComboBox") == 0) {
+            if (_wcsicmp(name, L"ListIndex") == 0) {
+                vb6_SetListIndex(obj, (int)vb6_ho_variantToLong(v));
+                return 1;
+            }
+        }
+    }
     if (_wcsicmp(name, L"Caption") == 0 || _wcsicmp(name, L"Text") == 0) {
         BSTR s = vb6_ho_variantToBstr(v);
         if (s) SetWindowTextW((HWND)obj, s);
@@ -99,6 +112,10 @@
             }
         }
     }
+    /* 与读侧 (getprop.inc `ScaleMode`) 成对: CornerFormShape 等会在运行期写
+       `Form.ScaleMode = vbPixels`, 以前写侧不认这个名字只记 MISS, 落不到权威。 */
+    if (_wcsicmp(name, L"ScaleMode") == 0) { vb6_SetScaleMode(obj, vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"BorderStyle") == 0) { vb6_SetBorderStyle(obj, (int)vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"Enabled") == 0) { EnableWindow((HWND)obj, vb6_ho_variantToLong(v) ? TRUE : FALSE); return 1; }
     if (_wcsicmp(name, L"Style") == 0) { vb6_SetButtonStyle(obj, vb6_ho_variantToLong(v)); return 1; }
     // 账 #247: 与读侧同一个出口 —— 四档各写自己那一档 (单位 = 所在容器的 ScaleMode,
@@ -114,7 +131,10 @@
        不报 438 是因为写侧本来就忽略未知属性), 于是 AutoRedraw 记忆位图从未建立,
        PaintPicture 无处可画。 */
     if (_wcsicmp(name, L"AutoRedraw") == 0) { vb6_FormSetAutoRedraw(obj, vb6_ho_variantToLong(v)); return 1; }
-    if (_wcsicmp(name, L"Picture") == 0) { vb6_FormSetPictureProp(obj, v); return 1; }
+    if (_wcsicmp(name, L"Picture") == 0) {
+        if (VB6_UC_OWN_SET(obj, name, v)) return 1;
+        vb6_FormSetPictureProp(obj, v); return 1;
+    }
     /* 账 (b727): 窗体标准属性 **WindowState** 的写侧 —— 与读侧同一处权威
      * (vb6_SetWindowState / vb6_GetWindowState), 与发码侧 kFormPseudoRows 那一行同源。
      * 以前宿主模型的写侧不认这个名字 ⇒ 晚绑定写 `对象.WindowState = vbMaximized` 静默
@@ -147,8 +167,8 @@
      * 晚绑定 `对象.BackColor = c` 只落 reportUnknown ⇒ 值不写 + UnknownMemberCount 刷屏
      * (不污染运行, 但读得到写不进)。BackColor/ForeColor/MousePointer 是纯数值属性, 直接交
      * 既有 setter(与读侧成对, 单位/换算同主)。 */
-    if (_wcsicmp(name, L"BackColor") == 0)    { vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
-    if (_wcsicmp(name, L"ForeColor") == 0)    { vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"BackColor") == 0)    { if (VB6_UC_OWN_SET(obj, name, v)) return 1; vb6_SetControlBackColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
+    if (_wcsicmp(name, L"ForeColor") == 0)    { if (VB6_UC_OWN_SET(obj, name, v)) return 1; vb6_SetControlForeColor((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
     if (_wcsicmp(name, L"MousePointer") == 0) { vb6_SetMousePointer((void*)obj, (int)vb6_ho_variantToLong(v)); return 1; }
     /* 账 (b748 收下 / b750 落地): Icon / MouseIcon 是 IPictureDisp 对象属性。b748 先按
      * kTvKnown 手法显式收下(不伪造、不 reportUnknown); b750 接上 picture->handle 真写:
@@ -247,6 +267,16 @@
                 L"Sorted", L"SingleSel", L"FullRowSelect", L"Scroll", NULL };
             for (const wchar_t* const* k = kTvKnown; *k; ++k)
                 if (_wcsicmp(name, *k) == 0) return 1;
+        }
+    }
+    /* ListView.Arrange (lvwAutoLeft/lvwAutoTop): 设计期/运行期排列风格。
+       KafraDesk frmPopup ShowItems 每次重建图标都写一次, 以前落进 unknown 只记 MISS。 */
+    {
+        wchar_t clsLv[64] = {0};
+        GetClassNameW((HWND)obj, clsLv, 63);
+        if (_wcsicmp(clsLv, L"SysListView32") == 0 && _wcsicmp(name, L"Arrange") == 0) {
+            vb6_ListView_SetArrange(obj, vb6_ho_variantToLong(v));
+            return 1;
         }
     }
     if (VB6_UC_OWN_SET(obj, name, v)) return 1;

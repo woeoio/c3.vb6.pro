@@ -363,15 +363,35 @@ void vb6_SetLabelAutoSize(void* hwnd, int32_t val) {
         // Fix 190: 标签文本是 Unicode (窗口层已切 W), 度量必须用 W 版 API ——
         // GetWindowTextA 读 Unicode 窗口会把非 ASCII 降级成 '?', GetTextExtentPoint32A
         // 再按单字节量宽, 中文标签的 AutoSize 宽度会算错 (截字/留白)。
-        wchar_t text[1024] = {0};
-        GetWindowTextW((HWND)hwnd, text, 1024);
+        wchar_t text[2048] = {0};
+        GetWindowTextW((HWND)hwnd, text, 2048);
         HFONT hFont = vb6_ControlFont((HWND)hwnd);   // 账 #204: 同一处问法 —— STATIC 自己不应这一问，裸问恒 NULL 就等于按 DC 默认字体算宽度
         HFONT hOld = (HFONT)SelectObject(hdc, hFont);
-        SIZE sz;
-        GetTextExtentPoint32W(hdc, text, (int)wcslen(text), &sz);
+        int nw = 0, nh = 0;
+        // 多行 Caption（如 frmMain.Label1 的工作室联系信息，7 行以 CRLF 分隔）：
+        // GetTextExtentPoint32W 把整串当单行量，只得到一行的高度/极宽的宽度，
+        // 随后的 SetWindowPos 把 Label 压成一行高、其余行全被裁掉。VB6 Label
+        // AutoSize=True 会按最长行定宽、按实际行数定高 —— DrawTextW(DT_CALCRECT)
+        // 正是这个语义（CRLF 换行、不强制折行）。
+        RECT rc = {0, 0, 0, 0};
+        if (text[0]) {
+            DrawTextW(hdc, text, -1, &rc, DT_CALCRECT | DT_LEFT | DT_NOPREFIX);
+            nw = rc.right - rc.left;
+            nh = rc.bottom - rc.top;
+        }
+        if (nw <= 0 || nh <= 0) {
+            SIZE sz;
+            GetTextExtentPoint32W(hdc, text, (int)wcslen(text), &sz);
+            nw = sz.cx;
+            nh = sz.cy;
+        }
         SelectObject(hdc, hOld);
         ReleaseDC((HWND)hwnd, hdc);
-        SetWindowPos((HWND)hwnd, NULL, 0, 0, sz.cx + 4, sz.cy + 2, SWP_NOMOVE | SWP_NOZORDER);
+        /* 设计期 AutoSize 落盘时 Caption 还是空串: 此时量到 0x0, 不能把控件压成
+         * 4x2 的细条, 否则运行期 Form_Load 里再赋 Caption 时高度只剩 2px 被裁没
+         * (frmMain.lblInfoShowBar 的底部 “中国开源博客室荣誉出品” 就整个不可见)。 */
+        if (nw > 0 && nh > 0)
+            SetWindowPos((HWND)hwnd, NULL, 0, 0, nw + 4, nh + 2, SWP_NOMOVE | SWP_NOZORDER);
     } else {
         RemovePropW((HWND)hwnd, L"VB6_AutoSize");
     }

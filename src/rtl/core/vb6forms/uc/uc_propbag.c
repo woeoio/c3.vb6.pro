@@ -76,6 +76,54 @@ static Vb6BagItem* Vb6Bag_Find(Vb6PropBag* bag, const wchar_t* name) {
 }
 static void vb6_BagPut(Vb6PropBag* bag, const wchar_t* name, const VARIANT* v);  /* 定义在下方 */
 static void vb6_bag_try_deserialize_contents(Vb6PropBag* bag, const VARIANT* v); /* 定义在下方 */
+
+/* 账 #305 第四百x刀: 属性包的默认值里会出现"伪对象" —— 本项目把 Font 建模成
+ * `vb6_ComIface_Font` 结构体（首字段是 BSTR Name，没有 lpVtbl）。OLEAUT32 的 VariantCopy
+ * 对 VT_DISPATCH 一律走 `pdispVal->lpVtbl->AddRef`，于是把 Name（BSTR 指针）当 vtable 跳。
+ * 实测 McListBox: `Set m_Font = PropBag.ReadProperty("Font", Ambient.Font)`
+ * → `0xC000041D` / EXECUTE 到串数据地址（eip = 0x0061006D）。
+ * `vb6_ComIsDispatchable` 这把尺不够用：实测存回来那枚字体指针首字段 0x009A9254 可读、
+ * 于是被判成可派发，然后 `vtbl[1]`（0x0061006D，串数据）被 call → DEP。
+ * 所以这里加一道"AddRef 槽真的是可执行代码"的校验。 */
+static int vb6_bag_isCallable(void* p) {
+    void** vt;
+    void* fn;
+    MEMORY_BASIC_INFORMATION mbi;
+    DWORD prot;
+    if (!p) return 0;
+    vt = *(void***)p;
+    if (!vt) return 0;
+    if (VirtualQuery(vt, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != MEM_COMMIT) return 0;
+    fn = vt[1];   /* IUnknown::AddRef */
+    if (!fn) return 0;
+    if (VirtualQuery(fn, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != MEM_COMMIT) return 0;
+    prot = mbi.Protect & 0xFF;
+    return (prot == PAGE_EXECUTE || prot == PAGE_EXECUTE_READ ||
+            prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY);
+}
+
+static HRESULT vb6_bag_variantCopySafe(VARIANT* dst, const VARIANT* src) {
+    extern int32_t vb6_ComIsDispatchable(const void*);
+    extern int32_t vb6_UC_IsFont(const void*);
+    extern void vb6_ComAddRefDispatch(void*);
+    if (!src) return E_POINTER;
+    if (getenv("C3_LEGACY_CLEAR")) return VariantCopy(dst, src);
+    if (src->vt == VT_DISPATCH || src->vt == VT_UNKNOWN) {
+        void* p = (src->vt == VT_DISPATCH) ? (void*)src->pdispVal : (void*)src->punkVal;
+        if (getenv("C3_BAG_TRACE")) {
+            fprintf(stderr, "[BAG] copySafe vt=%d p=%p isFont=%d disp=%d callable=%d first=%p\n",
+                    (int)src->vt, p, p ? vb6_UC_IsFont(p) : -1,
+                    p ? vb6_ComIsDispatchable(p) : -1, p ? vb6_bag_isCallable(p) : -1,
+                    p ? *(void**)p : NULL);
+        }
+        *dst = *src;
+        if (p && (vb6_UC_IsFont(p) || vb6_bag_isCallable(p))) vb6_ComAddRefDispatch(p);
+        return S_OK;
+    }
+    return VariantCopy(dst, src);
+}
 static HRESULT STDMETHODCALLTYPE Vb6Bag_Invoke(IDispatch* self, DISPID id, REFIID riid, LCID lcid,
         WORD flags, DISPPARAMS* pd, VARIANT* result, EXCEPINFO* ei, UINT* argErr) {
     (void)riid; (void)lcid; (void)flags; (void)ei; (void)argErr;
@@ -88,12 +136,12 @@ static HRESULT STDMETHODCALLTYPE Vb6Bag_Invoke(IDispatch* self, DISPID id, REFII
         VARIANT* vName   = &pd->rgvarg[c - 1];
         if (vName->vt != VT_BSTR || !vName->bstrVal) return DISP_E_TYPEMISMATCH;
         Vb6BagItem* it = Vb6Bag_Find(bag, vName->bstrVal);
+        if (getenv("C3_BAG_TRACE")) fprintf(stderr, "[BAG] ReadProperty name=%ls found=%d defvt=%d\n", vName->bstrVal, it ? 1 : 0, vDefault ? (int)vDefault->vt : -1);
         if (!result) return S_OK;
         VariantInit(result);
-        if (it) return VariantCopy(result, &it->val);
-        if (vDefault) return VariantCopy(result, vDefault);
-        return S_OK;
-    }
+        if (it) return vb6_bag_variantCopySafe(result, &it->val);
+        if (vDefault) return vb6_bag_variantCopySafe(result, vDefault);
+        return S_OK;    }
     if (id == 2) { /* WriteProperty(name, value) */
         int c = (int)pd->cArgs;
         if (c < 2) return DISP_E_BADPARAMCOUNT;
@@ -115,7 +163,14 @@ static HRESULT STDMETHODCALLTYPE Vb6Bag_Invoke(IDispatch* self, DISPID id, REFII
             VariantClear(&it->val);
         }
         VariantInit(&it->val);
-        VariantCopy(&it->val, (VARIANT*)vValue);
+        if (getenv("C3_BAG_TRACE")) {
+            extern int32_t vb6_UC_IsFont(const void*);
+            void* pv = (vValue->vt == VT_DISPATCH) ? (void*)vValue->pdispVal : NULL;
+            fprintf(stderr, "[BAG] WriteProperty name=%ls vt=%d p=%p isFont=%d first=%p\n",
+                    vName->bstrVal, (int)vValue->vt, pv, pv ? vb6_UC_IsFont(pv) : -1,
+                    pv ? *(void**)pv : NULL);
+        }
+        return vb6_bag_variantCopySafe(&it->val, (VARIANT*)vValue);
         return S_OK;
     }
     if (id == 3) { /* Contents —— 序列化 blob 的读写槽。
@@ -158,12 +213,29 @@ void* vb6_UC_PropBagCreate(void) {
     return bag;
 }
 
+/* 账 #305 第四百x刀 (续): 包销毁时的清项也要同口径 —— 项里可能是字体/伪对象，
+ * 交给 OLEAUT32 的 VariantClear 会按 `vtbl->Release` 跳伪 vtable。
+ * 实测 McListBox: `vb6_UC_PropBagFree+0x6A` 里 AV READ 0x006E0061。 */
+static void vb6_bag_variantClearSafe(VARIANT* v) {
+    extern int32_t vb6_UC_IsFont(const void*);
+    void* p = NULL;
+    if (!v) return;
+    if (getenv("C3_LEGACY_CLEAR")) { VariantClear(v); return; }
+    if (v->vt == VT_DISPATCH) p = (void*)v->pdispVal;
+    else if (v->vt == VT_UNKNOWN) p = (void*)v->punkVal;
+    if (p && (vb6_UC_IsFont(p) || !vb6_bag_isCallable(p))) {
+        VariantInit(v);   /* 伪对象：不参与 COM 引用计数，只清描述 */
+        return;
+    }
+    VariantClear(v);
+}
+
 void vb6_UC_PropBagFree(void* bagPtr) {
     Vb6PropBag* bag = (Vb6PropBag*)bagPtr;
     if (!bag) return;
     for (int32_t i = 0; i < bag->count; i++) {
         if (bag->items[i].name) SysFreeString(bag->items[i].name);
-        VariantClear(&bag->items[i].val);
+        vb6_bag_variantClearSafe(&bag->items[i].val);
     }
     free(bag->items);
     free(bag);
@@ -185,7 +257,33 @@ static void vb6_BagPut(Vb6PropBag* bag, const wchar_t* name, const VARIANT* v) {
         VariantClear(&it->val);
     }
     VariantInit(&it->val);
-    VariantCopy(&it->val, (VARIANT*)v);
+    {
+        /* 账 #305 第四百x刀: "Font" 项只接受字体模型 —— 设计期那条路会递进来一枚
+         * **伪对象**（堆上的假 vtable，vb6_UC_IsFont=0 且 vb6_ComIsDispatchable=0），
+         * 后续 ReadProperty 交出去后任何按 COM 对象 AddRef/Release 的地方都会跳伪
+         * vtable（McListBox 实测 DEP @0x0061006D）。
+         * ⚠ 只对**伪对象**兜底：真字体（我方 NewFont 或 oleaut32 的 StdFont）必须原样
+         * 留着 —— 一律换成空白默认字体，会把设计期 face/size 全丢掉（uctreeview_px
+         * 实测：'Segoe UI' → 'MS Sans Serif'、字体高 -11 vs -13、内容空白）。 */
+        extern int32_t vb6_UC_IsFont(const void*);
+        extern int32_t vb6_ComIsDispatchable(const void*);
+        extern void* vb6_UC_NewFont(void);
+        VARIANT fv;
+        const VARIANT* src = v;
+        if (name && _wcsicmp(name, L"Font") == 0 && v && v->vt == VT_DISPATCH
+                && v->pdispVal && !vb6_UC_IsFont((void*)v->pdispVal)
+                && !vb6_ComIsDispatchable((void*)v->pdispVal)) {
+            void* fnt = vb6_UC_NewFont();
+            if (fnt) { VariantInit(&fv); fv.vt = VT_DISPATCH; fv.pdispVal = (IDispatch*)fnt; src = &fv; }
+        }
+        if (getenv("C3_BAG_TRACE")) {
+            void* pv = (src && src->vt == VT_DISPATCH) ? (void*)src->pdispVal : NULL;
+            fprintf(stderr, "[BAG] BagPut name=%ls vt=%d p=%p isFont=%d first=%p\n",
+                    name ? name : L"?", src ? (int)src->vt : -1, pv,
+                    pv ? vb6_UC_IsFont(pv) : -1, pv ? *(void**)pv : NULL);
+        }
+        vb6_bag_variantCopySafe(&it->val, src);
+    }
 }
 
 /* ============================================================
@@ -593,7 +691,7 @@ static int vb6_bag_deserialize(Vb6PropBag* bag, const uint8_t* data, uint32_t n)
             if (vp + 8 <= end) { VARIANT v; VariantInit(&v); v.vt = VT_R8;
                 int64_t cy; uint64_t bits = (uint64_t)vb6_bag_rd32(vp)
                                           | ((uint64_t)vb6_bag_rd32(vp + 4) << 32);
-                memcpy(&cy, &bits, 8); v.dblVal = (double)cy / 10000.0;
+                memcpy(&cy, &bits, 8); v.dblVal = vb6_CurrencyUnscale(cy);
                 vb6_BagPut(bag, name, &v); parsed++; }
             break; }
         case 7: {   /* VT_DATE */
@@ -646,6 +744,22 @@ static int vb6_bag_deserialize(Vb6PropBag* bag, const uint8_t* data, uint32_t n)
             }
             break; }
         case 9: {   /* VT_DISPATCH —— 图片流 (见 vb6_bag_make_picture) */
+            /* 账 #305 第四百x刀: 设计期的 `Font` 也是 VT_DISPATCH（StdFont 流），但它**不是**
+             * 图片。旧路一律交给 vb6_bag_make_picture 造一枚伪图片对象 —— 既不在
+             * vb6_uc_fontOf 的字体表里（IsFont=0），又带着一枚堆上的假 vtable，
+             * 于是 `Set m_Font = PropBag.ReadProperty("Font", Ambient.Font)` 之后的
+             * AddRef/Release 会把它当 COM 对象跳（实测 McListBox DEP @0x0061006D）。
+             *
+             * 但也不能换成**空白**默认字体：StdFont 流里带着设计期 face/size，一律
+             * 换掉就全丢了（uctreeview_px 实测 'Segoe UI' -> 'MS Sans Serif'、
+             * 字高 -11 vs -13、内容空白）。
+             * 这里采取与设计期同效的口径：**不存这一项** ⇒ ReadProperty 落到调用方
+             * 传进来的 vDefault（就是 Ambient.Font，设计期窗体/容器字体），既不跳伪
+             * vtable，也不丢设计字体。 */
+            if (name && _wcsicmp(name, L"Font") == 0) {
+                parsed++;
+                break;
+            }
             uint32_t vAvail = (lnext > 12u + nbytes) ? (lnext - 12u - nbytes)
                                                      : (uint32_t)(end - vp);
             void* pic = vb6_bag_make_picture(vp, vAvail);
@@ -690,6 +804,18 @@ void vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t
     if (!bag || !name) return;
     vb6_bag_put_u8array((Vb6PropBag*)bag, name, (const uint8_t*)(bytes ? bytes : ""),
                         (uint32_t)(len > 0 ? len : 0));
+}
+
+void vb6_UC_BagPutPicture(void* bag, const wchar_t* name, const char* bytes, int32_t len) {
+    if (!bag || !name || !bytes || len <= 0) return;
+    void* pic = vb6_bag_make_picture((const uint8_t*)bytes, (uint32_t)len);
+    if (!pic) return;
+    VARIANT v; VariantInit(&v);
+    v.vt = VT_DISPATCH;
+    v.pdispVal = (IDispatch*)pic;
+    vb6_BagPut((Vb6PropBag*)bag, name, &v);
+    /* 不 VariantClear(&v): 若 bag 的 copySafe 未 AddRef, 这一份引用归 bag;
+       若 AddRef 了, 这点引用泄漏仅按设计期属性数量计, 远好于悬空指针。 */
 }
 
 

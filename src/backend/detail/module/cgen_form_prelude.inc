@@ -79,6 +79,39 @@
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::Menu) collectMenuIds(ctrl, collId);
         }
+        // 账 #305 第68刀 (b874): 给每个设计期菜单控件数组分配独立逻辑 ID 命名空间。
+        // 与静态 1000+ 段分开，避免 itemOpen(4)=1005 撞 itemRemove / itemAdd 动态项。
+        knownMenuArrayLogicalBaseIds_.clear();
+        {
+            int arrOrd = 0;
+            std::unordered_set<std::string> seenArrNames;
+            auto capOfMenuArr = [](const FrmControl& c) -> std::string {
+                std::string cap = c.controlName;
+                auto capIt = c.properties.find("Caption");
+                if (capIt != c.properties.end() && capIt->second.type == FrmValueType::String) {
+                    std::string raw = capIt->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+                        cap = raw.substr(1, raw.size() - 2);
+                }
+                return cap;
+            };
+            std::function<void(const FrmControl&)> assignMenuArrLogical =
+                [&](const FrmControl& parent) {
+                for (const auto& child : parent.children) {
+                    if (capOfMenuArr(child) != "-" && child.index >= 0) {
+                        std::string lower = Symbol::toLower(child.controlName);
+                        if (seenArrNames.insert(lower).second) {
+                            knownMenuArrayLogicalBaseIds_[lower] = 0x40000000 + arrOrd * 256;
+                            arrOrd++;
+                        }
+                    }
+                    if (!child.children.empty()) assignMenuArrLogical(child);
+                }
+            };
+            for (const auto& ctrl : frmDesc.formControl.children) {
+                if (ctrl.controlType == FrmControlType::Menu) assignMenuArrLogical(ctrl);
+            }
+        }
         // 账 §11.291: `PopupMenu mnuPopup` 需要知道“这个容器子树里有哪些命令 ID”，
         // 才能在 TrackPopupMenu 返回后派发到对应的 Click 处理器。按同一编号口径再走一遍。
         {
@@ -116,7 +149,9 @@
     }
 
     // --- 提取窗体属性 ---
-    std::string caption = formName;  // 默认标题=窗体名
+    // .frm 不写 Caption 时 VB6 窗体标题是空串（不是窗体名；frmSplash 无 Caption，
+    // 参考产物标题为空，C3 以前默认 formName 会在 splash 上冒出 "frmSplash"）。
+    std::string caption = "";
     int clientHeight = 3000;  // 默认客户区高度 (缇)
     int clientWidth = 4680;  // 默认客户区宽度 (缇)
     int startupPos = 3;  // 默认: Windows Default
@@ -150,6 +185,20 @@
     int formBorderStyle = 2;
     it = frmDesc.formControl.properties.find("BorderStyle");
     if (it != frmDesc.formControl.properties.end()) formBorderStyle = (int)it->second.intValue;
+    // VB6 BorderStyle=3 (Fixed Dialog) + ControlBox=False 的窗体没有标题栏，只有
+    // 3px 固定边框（参考 API_Bible frmSplash: style=WS_BORDER|…, 无 WS_CAPTION,
+    // 外框 450x301 = 客户区 444x295 + 6）。缺省 ControlBox=True。
+    int formControlBox = 1;
+    it = frmDesc.formControl.properties.find("ControlBox");
+    if (it != frmDesc.formControl.properties.end()) formControlBox = (it->second.intValue != 0) ? 1 : 0;
+    // b863: Form.ShowInTaskbar (缺省 True；.frm 写 0 'False 时创建阶段就去掉任务栏按钮)。
+    // KafraDesk frmMain/frmPopup/frmBlurb 三个 BorderStyle=0 窗都显式 False，但 RTL
+    // 以前对所有 None 窗体硬挂 WS_EX_APPWINDOW，Win11 任务栏便给每个可见顶层窗各画
+    // 一个缩略图。VB6 原版参考 exe 这几扇窗无 WS_EX_APPWINDOW（且 owner 为隐藏的
+    // ThunderMain），任务栏/Alt+Tab 都不出现。
+    int formShowInTaskbar = 1;
+    it = frmDesc.formControl.properties.find("ShowInTaskbar");
+    if (it != frmDesc.formControl.properties.end()) formShowInTaskbar = (it->second.intValue != 0) ? 1 : 0;
     // 窗体级 OLEDropMode (0=无/1=Manual/2=Automatic): 设计期非 0 时, load 里把窗体
     // 注册成 OLE 放置目标 (与控件那条同一出口, 见 cgen_form_ctrl_style_apply.inc)。
     // 运行期由 `vb6_SetOLEDropMode` 切 —— Processor.bas 的
@@ -230,7 +279,31 @@
                                  handlerHasIndex && isArrayElem, child.index);
                 std::string evtCbType = "vb6_evt_" + cIdent(ucShort) + "_" + cIdent(ev.name) + "_cb";
                 attachLines.push_back(sinkVar + ".on" + cIdent(ev.name) + " = (" + evtCbType + ")" + thunkName + ";");
+                const std::string ucEvKey = attachKey + "." + Symbol::toLower(ev.name);
                 ucSinkEvents_.insert(attachKey + "." + Symbol::toLower(ev.name));
+                {
+                    const std::string evLow = Symbol::toLower(ev.name);
+                    bool nonStdEvt = false;
+                    if (evLow == "mouseenter" || evLow == "mouseleave" ||
+                        evLow == "mousehover" || evLow == "dblclick") {
+                        nonStdEvt = !ev.ptypes.empty();
+                    } else if (evLow == "mousedown" || evLow == "mouseup" ||
+                               evLow == "mousemove") {
+                        // 只比形参个数不够: MyMultiTextBox.MouseMove 自定义事件也是 4 参,
+                        // 但表为 (Integer, Single, Single, String) != 标准 (Integer, Integer,
+                        // Single, Single)。漏标后窗体同时生成按指针传参的 extender 子类派发
+                        // vb6_<form>_<ctrl>_MouseMove(&button,&shift,&x,&y), 与自定义事件
+                        // 按值/BSTR 的处理器同名不同 ABI; C 块作用域 extern 遮蔽不报错,
+                        // 鼠标移到 UserControl 宿主上时把栈指针当 BSTR 传进
+                        // BSTR_FromBSTR -> memcpy 巨长崩溃 (API_Bible mtbShowDeclare)。
+                        nonStdEvt = ev.ptypes.size() != 4
+                                 || ev.ptypes[0] != "int16_t"
+                                 || ev.ptypes[1] != "int16_t"
+                                 || ev.ptypes[2] != "float"
+                                 || ev.ptypes[3] != "float";
+                    }
+                    if (nonStdEvt) ucSinkNonStdEvents_.insert(ucEvKey);
+                }
             }
             if (anyHandler) {
                 c_.emitLine("static " + evtPrefixType + " " + sinkVar + ";");

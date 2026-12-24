@@ -68,11 +68,13 @@ ComMemberInfo TypeLibParser::parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int
     // 实际返回值在最后一个 [out, retval] 参数中"。此时不应使用 tdesc 作为 returnType，
     // 而应等待参数处理阶段从 [out, retval] 参数中提取。
     VARTYPE funcVt = pFD->elemdescFunc.tdesc.vt;
+    member.returnsHresult = (funcVt == VT_HRESULT);
+    member.returnAbiType = abiTypeOf(&pFD->elemdescFunc.tdesc, pTI);
     if (funcVt == VT_HRESULT || funcVt == VT_VOID) {
         // 方法的直接返回类型是 HRESULT/VOID，returnType 延后设置
         member.returnType = Vb6Type::Empty;  // 标记为待覆盖
     } else {
-        member.returnType = mapTypeDesc(&pFD->elemdescFunc.tdesc, pTI);
+        member.returnType = mapTypeDesc(&pFD->elemdescFunc.tdesc, pTI, &member.returnTypeName);
     }
 
     // 参数
@@ -107,6 +109,7 @@ ComMemberInfo TypeLibParser::parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int
         if (pFD->lprgelemdescParam[i].paramdesc.wParamFlags & PARAMFLAG_FRETVAL) {
             param.direction = ComParamDir::RetVal;
             member.returnType = param.type;
+            member.returnTypeName = param.typeName;  // 具名类型地基: 返回值取 retval 参数的具名
         }
 
         member.params.push_back(std::move(param));
@@ -121,6 +124,7 @@ ComMemberInfo TypeLibParser::parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int
         if (lastParam->paramdesc.wParamFlags & PARAMFLAG_FOUT) {
             ComParamInfo lastP = mapElemDesc(lastParam, "_retval", pTI);
             member.returnType = lastP.type;
+            member.returnTypeName = lastP.typeName;  // 具名类型地基
         }
     }
 
@@ -156,16 +160,165 @@ ComMemberInfo TypeLibParser::parseVarDesc(void* pTypeInfo, void* pVarDesc) {
     // 类型 (账 #245): 属性在类型库里是 VARDESC, VAR_PROPERTY / VAR_CONST / VAR_PERINSTANCE
     // 三种 varkind 的真类型都记在 elemdescVar.tdesc 上 —— 以前只在 PERINSTANCE 那支赋值,
     // 另两支把没赋过值的 returnType 交出去, 下游把垃圾当「这属性是什么型」的答案用。
-    member.returnType = mapTypeDesc(&pVD->elemdescVar.tdesc, pTI);
+    member.returnType = mapTypeDesc(&pVD->elemdescVar.tdesc, pTI, &member.returnTypeName);
+    member.returnAbiType = abiTypeOf(&pVD->elemdescVar.tdesc, pTI);
+    member.returnsHresult = false;
+
+    // 账 #b847 (KafraDesk 簇 B): 模块级常量 (varkind==VAR_CONST, lpvarValue 指向 VARIANT)
+    //   抽出整型值, 供 driver_semantics 登记成裸常量符号 (COL_SYS_MASK/COL_BTNFACE …)。
+    //   非整型 (BSTR/Double…) 暂不折值 (hasConstValue=false), 留作后续臂, 不误登记。
+    if (pVD->varkind == VAR_CONST && pVD->lpvarValue) {
+        VARIANT* pVar = pVD->lpvarValue;
+        VARTYPE vt = pVar->vt & VT_TYPEMASK;
+        int64_t v = 0; bool ok = false;
+        switch (vt) {
+            case VT_I1:   v = pVar->cVal;   ok = true; break;
+            case VT_UI1:  v = pVar->bVal;   ok = true; break;
+            case VT_I2:   v = pVar->iVal;   ok = true; break;
+            case VT_UI2:  v = pVar->uiVal;  ok = true; break;
+            case VT_I4:   v = pVar->lVal;   ok = true; break;
+            case VT_UI4:  v = pVar->ulVal;  ok = true; break;
+            case VT_INT:  v = pVar->intVal; ok = true; break;
+            case VT_UINT: v = pVar->uintVal;ok = true; break;
+            default: break;
+        }
+        if (ok) { member.hasConstValue = true; member.constIntValue = v; }
+    }
 
     return member;
+}
+
+// ============================================================
+// 通用纯 vtable 客户端调用: TYPEDESC → 真实 C ABI 类型文本
+// ============================================================
+
+static std::string abiTypeDocName(ITypeInfo* ti) {
+    std::string s;
+    if (!ti) return s;
+    BSTR nm = nullptr;
+    if (SUCCEEDED(ti->GetDocumentation(MEMBERID_NIL, &nm, nullptr, nullptr, nullptr)) && nm) {
+        for (UINT i = 0; i < SysStringLen(nm); i++) s += (char)nm[i];
+        SysFreeString(nm);
+    }
+    return s;
+}
+
+static std::string joinAbiPtr(const std::string& base) {
+    if (base.empty() || base == "void") return "void*";
+    return base + "*";
+}
+
+std::string TypeLibParser::abiTypeOf(void* pTypeDesc, void* pTypeInfo, int depth) {
+    if (!pTypeDesc || depth > 12) return "void*";
+    TYPEDESC* pTD = static_cast<TYPEDESC*>(pTypeDesc);
+    ITypeInfo* pTI = static_cast<ITypeInfo*>(pTypeInfo);
+    VARTYPE rawVt = pTD->vt;
+    VARTYPE vt = rawVt & VT_TYPEMASK;
+
+    // [in,out]/[out] 的 byref 包装: 在真实底层类型后追加一枚指针
+    if ((rawVt & VT_BYREF) != 0) {
+        if (pTD->lptdesc)
+            return joinAbiPtr(abiTypeOf(pTD->lptdesc, pTypeInfo, depth + 1));
+        return "void*";
+    }
+    if ((rawVt & VT_ARRAY) != 0) return "SAFEARRAY*";
+    if (vt == VT_PTR) {
+        if (!pTD->lptdesc) return "void*";
+        return joinAbiPtr(abiTypeOf(pTD->lptdesc, pTypeInfo, depth + 1));
+    }
+    if (vt == VT_SAFEARRAY) return "SAFEARRAY*";
+
+    if (vt == VT_USERDEFINED) {
+        if (!pTI) return "void*";
+        ITypeInfo* pRefTI = nullptr;
+        // VB6 生成的 typelib 里有效引用可能编码成 hreftype=0 (如 oleexp 的 UUID record)，
+        // 不能把 0 当空句柄提前剪掉；让 GetRefTypeInfo 自己判，失败再退回 void*。
+        HRESULT hrRef = pTI->GetRefTypeInfo(pTD->hreftype, &pRefTI);
+        if (FAILED(hrRef) || !pRefTI) return "void*";
+        std::string out = "void*";
+        TYPEATTR* pRefAttr = nullptr;
+        if (SUCCEEDED(pRefTI->GetTypeAttr(&pRefAttr)) && pRefAttr) {
+            std::string nm = abiTypeDocName(pRefTI);
+            switch (pRefAttr->typekind) {
+                case TKIND_INTERFACE:
+                case TKIND_DISPATCH:
+                    out = joinAbiPtr(nm.empty() ? "void" : nm);
+                    break;
+                case TKIND_RECORD:
+                case TKIND_UNION:
+                    // MIDL 的 wireHWND/HDC 等句柄别名落在 _RemotableHandle 记录上；
+                    // 其真实 ABI 是平台指针 (HWND/HDC)，不是按值嵌套结构体。
+                    out = (nm == "_RemotableHandle" || nm.rfind("_RemotableHandle", 0) == 0)
+                        ? "void*" : (nm.empty() ? "void*" : nm);
+                    break;
+                case TKIND_ENUM:
+                    out = "int32_t";
+                    break;
+                case TKIND_ALIAS:
+                    out = abiTypeOf(&pRefAttr->tdescAlias, pRefTI, depth + 1);
+                    break;
+                default:
+                    out = "void*";
+                    break;
+            }
+            pRefTI->ReleaseTypeAttr(pRefAttr);
+        }
+        pRefTI->Release();
+        return out;
+    }
+
+    switch (vt) {
+        case VT_VOID:    return "void";
+        case VT_I1:      return "int8_t";
+        case VT_UI1:     return "uint8_t";
+        case VT_I2:      return "int16_t";
+        case VT_UI2:     return "uint16_t";
+        case VT_I4:
+        case VT_INT:
+        case VT_HRESULT:
+        case VT_ERROR:   return "int32_t";
+        case VT_UI4:
+        case VT_UINT:    return "uint32_t";
+        case VT_I8:
+        case VT_INT_PTR: return "int64_t";
+        case VT_UI8:
+        case VT_UINT_PTR:return "uint64_t";
+        case VT_R4:      return "float";
+        case VT_R8:
+        case VT_DATE:    return "double";
+        case VT_CY:      return "CURRENCY";
+        case VT_DECIMAL: return "DECIMAL";
+        case VT_BSTR:    return "BSTR";
+        case VT_BOOL:    return "int16_t";
+        case VT_VARIANT: return "VARIANT";
+        case VT_LPWSTR:  return "wchar_t*";
+        case VT_LPSTR:   return "char*";
+        case VT_UNKNOWN: return "IUnknown*";
+        case VT_DISPATCH:return "IDispatch*";
+        default:         return "void*";
+    }
+}
+
+uint32_t TypeLibParser::abiTypeSize(const std::string& abiType) {
+    std::string s;
+    for (char c : abiType) if (c != ' ' && c != '\t') s.push_back(c);
+    if (s.empty()) return 0;
+    if (s.back() == '*') return 8;
+    if (s == "int8_t" || s == "uint8_t") return 1;
+    if (s == "int16_t" || s == "uint16_t") return 2;
+    if (s == "int32_t" || s == "uint32_t" || s == "float" || s == "HRESULT"
+        || s == "int" || s == "long") return 4;
+    if (s == "int64_t" || s == "uint64_t" || s == "double" || s == "CURRENCY"
+        || s == "BSTR") return 8;
+    if (s == "VARIANT") return 16;
+    return 0;
 }
 
 // ============================================================
 // 内部: TYPEDESC → Vb6Type
 // ============================================================
 
-Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
+Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string* outNamedType) {
     if (!pTypeDesc) return Vb6Type::Variant;
     TYPEDESC* pTD = static_cast<TYPEDESC*>(pTypeDesc);
     ITypeInfo* pTI = static_cast<ITypeInfo*>(pTypeInfo);
@@ -176,7 +329,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
     if (vt == VT_PTR) {
         // 指针类型, 递归解引用
         if (pTD->lptdesc) {
-            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo);
+            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo, outNamedType);
             if (inner == Vb6Type::Object) return Vb6Type::Object;
             // 字符串指针 → String
             if (inner == Vb6Type::String) return Vb6Type::String;
@@ -211,7 +364,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
     // 例如 IPicture.Width 的 TypeLib 描述为 VT_BYREF → OLE_XSIZE_HIMETRIC → Long
     if (vt == VT_BYREF) {
         if (pTD->lptdesc) {
-            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo);
+            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo, outNamedType);
             // 标量类型直接透传（与 VT_PTR 相同逻辑）
             switch (inner) {
                 case Vb6Type::Long:
@@ -241,7 +394,7 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
     if (vt == VT_SAFEARRAY) {
         // SAFEARRAY → 数组
         if (pTD->lptdesc) {
-            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo);
+            Vb6Type inner = mapTypeDesc(pTD->lptdesc, pTypeInfo, outNamedType);
             return (Vb6Type)((int)Vb6Type::Array | (int)inner);
         }
         return Vb6Type::Variant;
@@ -260,14 +413,45 @@ Vb6Type TypeLibParser::mapTypeDesc(void* pTypeDesc, void* pTypeInfo) {
                     if (pRefAttr->typekind == TKIND_INTERFACE ||
                         pRefAttr->typekind == TKIND_DISPATCH) {
                         refResult = Vb6Type::Object;  // 接口 → Object
+                        // 具名类型地基: 记录该接口/派发接口的原名 (TKIND 名, 非成员)
+                        if (outNamedType) {
+                            BSTR nm = nullptr;
+                            if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &nm,
+                                                                   nullptr, nullptr, nullptr)) && nm) {
+                                std::string s;
+                                for (UINT k = 0; k < SysStringLen(nm); k++) s += (char)nm[k];
+                                SysFreeString(nm);
+                                if (!s.empty()) *outNamedType = s;
+                            }
+                        }
                     } else if (pRefAttr->typekind == TKIND_ENUM) {
                         refResult = Vb6Type::Long;  // Enum → Long
+                        if (outNamedType) {
+                            BSTR nm = nullptr;
+                            if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &nm,
+                                                                   nullptr, nullptr, nullptr)) && nm) {
+                                std::string s;
+                                for (UINT k = 0; k < SysStringLen(nm); k++) s += (char)nm[k];
+                                SysFreeString(nm);
+                                if (!s.empty()) *outNamedType = s;
+                            }
+                        }
                     } else if (pRefAttr->typekind == TKIND_RECORD) {
                         refResult = Vb6Type::UserDefinedType;  // UDT
+                        if (outNamedType) {
+                            BSTR nm = nullptr;
+                            if (SUCCEEDED(pRefTI->GetDocumentation(MEMBERID_NIL, &nm,
+                                                                   nullptr, nullptr, nullptr)) && nm) {
+                                std::string s;
+                                for (UINT k = 0; k < SysStringLen(nm); k++) s += (char)nm[k];
+                                SysFreeString(nm);
+                                if (!s.empty()) *outNamedType = s;
+                            }
+                        }
                     } else if (pRefAttr->typekind == TKIND_ALIAS) {
                         // TKIND_ALIAS: 递归解析别名指向的实际类型
                         // tdescAlias字段包含别名的底层TYPEDESC
-                        refResult = mapTypeDesc(&pRefAttr->tdescAlias, pRefTI);
+                        refResult = mapTypeDesc(&pRefAttr->tdescAlias, pRefTI, outNamedType);
                     }
                     pRefTI->ReleaseTypeAttr(pRefAttr);
                 }
@@ -314,7 +498,8 @@ ComParamInfo TypeLibParser::mapElemDesc(void* pElemDesc, const std::string& name
 
     ComParamInfo param;
     param.name = name;
-    param.type = mapTypeDesc(&pED->tdesc, pTypeInfo);
+    param.type = mapTypeDesc(&pED->tdesc, pTypeInfo, &param.typeName);
+    param.abiType = abiTypeOf(&pED->tdesc, pTypeInfo);
 
     // 参数方向
     WORD flags = pED->paramdesc.wParamFlags;
@@ -332,6 +517,13 @@ ComParamInfo TypeLibParser::mapElemDesc(void* pElemDesc, const std::string& name
 
     param.isOptional = (flags & PARAMFLAG_FOPT) != 0;
     param.hasDefault = (flags & 0x10) != 0;  // PARAMFLAG_FDEFAULT = 0x10 (not in all SDK versions)
+
+    // 账 #305 第62刀 (blade-462): ParamArray/SAFEARRAY 指针链识别 (见 hpp 注释)。
+    if (pED->tdesc.vt == VT_PTR && pED->tdesc.lptdesc) {
+        VARTYPE ivt = pED->tdesc.lptdesc->vt;
+        if (ivt == VT_SAFEARRAY || (ivt & VT_ARRAY) != 0) param.isParamArray = true;
+        if (ivt == VT_VARIANT) param.isVariantRef = true;
+    }
 
     return param;
 }

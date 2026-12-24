@@ -1,0 +1,7 @@
+Type=Exe
+Module=ModB876; ModB876.bas
+Class=clsUdtBuf; clsUdtBuf.cls
+Startup="Sub Main"
+HelpFileID=0
+Name="B876"
+ExeName32="B876.exe"

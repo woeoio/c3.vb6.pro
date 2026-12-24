@@ -117,6 +117,7 @@ void CCodeGen::visit(SubDecl& node) {
     // 账 #305 第399刀: 擦掉上一过程登记的控件类型形参档 (按过程重开, 同 procClassFormals_)。
     for (const std::string& cvf399 : ctrlVarFormals_) ctrlVarType_.erase(cvf399);
     ctrlVarFormals_.clear();
+    formObjFormals_.clear();
     procClassFormals_.clear();  // 账 #305 §B218 (甲): 与上面那张同一条"按过程重开"
     // 账 #305 #408: 模块级那一档先恢复进来, 下面形参那一档的遮蔽才只吃本过程。
     knownClassVars_.insert(moduleClassVars_.begin(), moduleClassVars_.end());
@@ -206,7 +207,7 @@ void CCodeGen::visit(SubDecl& node) {
                 if (!projClsP092r.empty()) registerClassFormal(pLower, projClsP092r);
             }
             if (pSym && pSym->kind == SymbolKind::UserDefinedType) {
-                knownUdtVars_[pLower] = "vb6_type_" + cIdent(simpleP.name);
+                knownUdtVars_[pLower] = "vb6_type_" + cIdent(pSym->name.empty() ? simpleP.name : pSym->name);
             } else if (pSym && pSym->kind == SymbolKind::Class) {
                 registerClassFormal(pLower, pSym->name);
             } else if (pSym && (pSym->kind == SymbolKind::ComClass || pSym->kind == SymbolKind::ComInterface)) {
@@ -231,6 +232,11 @@ void CCodeGen::visit(SubDecl& node) {
             // 账 #305 第399刀: `As <标准控件类>` 形参 → 登记 ctrlVarType_ (成员读/索引/方法/写各点认它)。
             { FrmControlType cvc399 = controlTypeFromName(simpleP.name);
               if (cvc399 != FrmControlType::Unknown) { ctrlVarType_[pLower] = cvc399; ctrlVarFormals_.insert(pLower); } }
+            {
+                std::string pFormTy = Symbol::toLower(simpleP.name);
+                if (pFormTy.compare(0, 3, "vb.") == 0) pFormTy = pFormTy.substr(3);
+                if (pFormTy == "form" || pFormTy == "mdiform") formObjFormals_.insert(pLower);
+            }
             // 注册BSTR/Double/Long类型参数到类型跟踪集合
             Vb6Type paramType = typeSys_.resolveTypeName(simpleP.name);
             if (paramType == Vb6Type::String) knownBstrVars_.insert(pLower);
@@ -342,6 +348,8 @@ void CCodeGen::visit(SubDecl& node) {
             {
                 std::string cls = resolveArrayClassElemType(p->asType.get());
                 if (!cls.empty()) arrayClassElemTypes_[pLower] = cls;
+                if (const Symbol* comElem = resolveArrayComElemType(p->asType.get()))
+                    arrayComElemTypes_[pLower] = comElem;
             }
             // 账 #305 B181 (knife 71): a ByRef Byte() FORMAL used to reach none of the two
             // byte-array name sets (only module-level + local declaration paths write them),
@@ -463,17 +471,19 @@ void CCodeGen::visit(SubDecl& node) {
         c_.emitLine("jmp_buf vb6_local_err_jmp;");
         errFrameReady_ = true;   // 第一百九十三刀: 同 cgen_decl_func
         if (hasResume_ || hasResumeNext_) {
-            c_.emitLine("int32_t vb6_err_resume_point = 0;");
-            c_.emitLine("int32_t vb6_err_resume_next_point = 0;");
+            c_.emitLine("volatile int32_t vb6_err_resume_point = 0;");
+            c_.emitLine("volatile int32_t vb6_err_resume_next_point = 0;");
         }
         c_.emitLine("vb6_SaveErrState();");
         if (hoistOwnActive_) {
             // 名册放在过程顶层 (setjmp 之前): 落点读到的每个槽都必须是确定的 —— 未登记的是 0。
-            c_.emitLine("void** _vb6_own[" + std::to_string(hoistOwnN_) +
+            // volatile 必需: 槽在 setjmp 之后写、longjmp 回来读；/O2 否则按标准把非 volatile
+            // 局部量的值视为 indeterminate，会把落点放手整段优化掉（b138/b141 实测）。
+            c_.emitLine("void** volatile _vb6_own[" + std::to_string(hoistOwnN_) +
                         "] = {0};  /* 账 #305 §11.119: 活载体名册 */");
             // 第一百四十二刀: 工程类那一档的槽存的是 `vb6_cls_X` 实例, 落点分不出类名 ——
             // 登记时把类自己的 Release 地址也存进来, 这个数组就是那一列。
-            c_.emitLine("unsigned long (*_vb6_ownRel[" + std::to_string(hoistOwnN_) +
+            c_.emitLine("unsigned long (* volatile _vb6_ownRel[" + std::to_string(hoistOwnN_) +
                         "])(void*) = {0};  /* 账 #305 §11.119 四.4: 每槽的放手函数 */");
         }
     }
@@ -500,6 +510,16 @@ void CCodeGen::visit(SubDecl& node) {
                     implicitMacroNames_.push_back(n);
                     c_.emitLine("vb6_VARIANT " + cIdent(n) + " = vb6_VariantEmpty();  /* 隐式变量 */");
                 }
+            }
+        }
+        auto* implArr = symTab_.implicitArrayVarsFor(Symbol::toLower(moduleName_),
+                                                     Symbol::toLower(currentProc_->name));
+        if (implArr) {
+            for (const auto& kv : *implArr) {
+                const std::string& nLower = kv.first;
+                const std::string& n = kv.second.first;
+                if (knownLocalVars_.count(nLower)) continue;
+                emitImplicitReDimArrayDecl(n, nLower, kv.second.second);
             }
         }
     }

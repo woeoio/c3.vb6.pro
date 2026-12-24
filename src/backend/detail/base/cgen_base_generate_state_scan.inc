@@ -157,7 +157,7 @@
                                 udtSym = lookupDotted(simple.name);
                             }
                             if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
-                                std::string udtCType = "vb6_type_" + cIdent(simple.name);
+                                std::string udtCType = "vb6_type_" + cIdent(udtSym->name);
                                 classUdtMembers_[oLower] = udtCType;
                                 classUdtMembers_[mLower] = udtCType;
                             }
@@ -230,7 +230,7 @@
                     if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
                         std::string oLower = var.name;
                         std::transform(oLower.begin(), oLower.end(), oLower.begin(), ::tolower);
-                        moduleUdtMembers_[oLower] = "vb6_type_" + cIdent(simple.name);
+                        moduleUdtMembers_[oLower] = "vb6_type_" + cIdent(udtSym->name);
                     }
                 }
             }

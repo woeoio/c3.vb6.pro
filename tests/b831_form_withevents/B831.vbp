@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form831.frm
+Form=Form831Src.frm
+Startup="Form831"
+Command32=""
+Name="B831"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

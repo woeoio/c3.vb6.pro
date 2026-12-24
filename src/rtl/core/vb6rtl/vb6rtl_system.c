@@ -38,7 +38,29 @@
 // Dir() - 静态状态，支持多次调用遍历
 static HANDLE vb6_dir_handle = INVALID_HANDLE_VALUE;
 static WIN32_FIND_DATAW vb6_dir_data;
-static int vb6_dir_first = 0;
+static int32_t vb6_dir_attributes = 0;
+static int vb6_dir_exact = 0;   // b859: 首次路径无通配符 (精确路径查询), 保留旧有存在性语义
+
+/* b859 (KafraDesk ShowItems 重复目录项): Dir() 的 attributes 以前整个没看，
+   `Dir(path\*.*, vbNormal)` 把子目录也交出去 ⇒ 存储列表里同一目录出现两次
+   (`\Testdir` 来自 vbDirectory 那趟, `Testdir` 来自 vbNormal 那趟)。
+   VB6 口径与 VBFlexGridDemo/Common/Common.bas 的 (VB-Overwrite) Dir 一致:
+   - FILE_ATTRIBUTE_NORMAL 那档直接收;
+   - 其余项只按 Hidden/System/Directory 三枚位与请求 attributes 比: 没请求的位出现就跳过
+     (vbNormal=0 于是拒目录/隐藏/系统项; vbDirectory=16 放目录也放常规文件)。
+   点目录 "."/".." 仍按原行为跳过 (本刀不动这一格)。
+   注意: 精确路径 (无 * / ? 通配符, 如 `Dir(folderPath)` 做存在性查询) 保留旧有语义,
+   不套属性过滤 —— 既有 test_nonascii_fileio 与其它工程靠它确认目录/文件存在。 */
+static int vb6_DirAccept(const WIN32_FIND_DATAW* fd, int32_t attributes) {
+    if (wcscmp(fd->cFileName, L".") == 0 || wcscmp(fd->cFileName, L"..") == 0)
+        return 0;
+    if (vb6_dir_exact)
+        return 1;
+    if (fd->dwFileAttributes == FILE_ATTRIBUTE_NORMAL)
+        return 1;
+    const DWORD mask = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+    return (fd->dwFileAttributes & (~(DWORD)attributes) & mask) == 0;
+}
 
 
 // P21-10: FormatDateTime — named date/time formatting
@@ -117,14 +139,35 @@ BSTR vb6_Dir(BSTR pathname, int32_t attributes) {
             FindClose(vb6_dir_handle);
             vb6_dir_handle = INVALID_HANDLE_VALUE;
         }
-        vb6_dir_handle = FindFirstFileW(pathname, &vb6_dir_data);
+        vb6_dir_exact = 1;
+        int dirPathLen = vb6_BSTR_Len(pathname);
+        /* 账 #305 第68刀 (b873, CompositionNodes menuFile_Click): VB6 的
+           `Dir("C:/dir/")` / `Dir("C:\dir\")` 以分隔符结尾时按该目录下所有条目
+           枚举（等价于补 "*"），且 '/' 与 '\' 同义。此前把原样路径直接交给
+           FindFirstFileW：尾部斜杠没有文件名通配 → INVALID_HANDLE_VALUE →
+           菜单文件列表恒空。这里统一归一化为 '\'，尾部补 '*'，并按通配处理
+           走属性过滤（默认 vbNormal 不返回子目录）。 */
+        wchar_t* vb6_dir_pat = (wchar_t*)malloc((size_t)(dirPathLen + 3) * sizeof(wchar_t));
+        if (!vb6_dir_pat) return vb6_BSTR_Empty();
+        for (int di = 0; di < dirPathLen; ++di) {
+            wchar_t dc = pathname[di];
+            vb6_dir_pat[di] = (dc == L'/') ? L'\\' : dc;
+        }
+        if (dirPathLen > 0 && vb6_dir_pat[dirPathLen - 1] == L'\\') {
+            vb6_dir_pat[dirPathLen++] = L'*';
+        }
+        vb6_dir_pat[dirPathLen] = L'\0';
+        for (int di = 0; di < dirPathLen; ++di) {
+            wchar_t dc = vb6_dir_pat[di];
+            if (dc == L'*' || dc == L'?') { vb6_dir_exact = 0; break; }
+        }
+        vb6_dir_handle = FindFirstFileW(vb6_dir_pat, &vb6_dir_data);
+        free(vb6_dir_pat);
         if (vb6_dir_handle == INVALID_HANDLE_VALUE) {
             return vb6_BSTR_Empty();  // 未找到
         }
-        vb6_dir_first = 1;
-        // 跳过 . 和 ..
-        while (wcscmp(vb6_dir_data.cFileName, L".") == 0 ||
-               wcscmp(vb6_dir_data.cFileName, L"..") == 0) {
+        vb6_dir_attributes = attributes;
+        while (!vb6_DirAccept(&vb6_dir_data, vb6_dir_attributes)) {
             if (!FindNextFileW(vb6_dir_handle, &vb6_dir_data)) {
                 FindClose(vb6_dir_handle);
                 vb6_dir_handle = INVALID_HANDLE_VALUE;
@@ -138,8 +181,7 @@ BSTR vb6_Dir(BSTR pathname, int32_t attributes) {
             return vb6_BSTR_Empty();
         }
         while (FindNextFileW(vb6_dir_handle, &vb6_dir_data)) {
-            if (wcscmp(vb6_dir_data.cFileName, L".") == 0 ||
-                wcscmp(vb6_dir_data.cFileName, L"..") == 0) {
+            if (!vb6_DirAccept(&vb6_dir_data, vb6_dir_attributes)) {
                 continue;
             }
             return vb6_BSTR_FromStr(vb6_dir_data.cFileName);
@@ -348,12 +390,6 @@ int32_t vb6_App_PrevInstance(void) {
     return s_prev;
 }
 
-/* App.HelpFile: 编译产物无 App COM 对象 → 返回空帮助文件名 (VB6默认同EXE名.hlp,
- * 语义上仅作错误/事件参数传递, 空串可编译且运行等价于无帮助文件) */
-BSTR vb6_App_HelpFile(void) {
-    return vb6_BSTR_FromStr(L"");
-}
-
 // ============================================================
 // 第387格 (VBMAN ActiveX DLL): App 作为**真对象**
 //
@@ -369,6 +405,25 @@ BSTR vb6_App_HelpFile(void) {
 static int32_t g_appMajor = 1, g_appMinor = 0, g_appRevision = 0;
 static BSTR g_appCompany = NULL, g_appProduct = NULL, g_appFileDesc = NULL;
 static BSTR g_appCopyright = NULL, g_appTrademarks = NULL, g_appComments = NULL;
+static BSTR g_appHelpFile = NULL;
+
+// ---- App 其余运行时属性 (VB6Mini 实测默认值与可写性) ----
+// 默认值 (独立 EXE, 2026-12 探针):
+//   StartMode=0, TaskVisible=True, NonModalAllowed=True, UnattendedApp=False,
+//   RetainedProject=False, OleServerBusyTimeout=10000, OleRequestPendingTimeout=5000,
+//   OleServerBusyRaiseError=False, MsgTitle 默认跟随当前 App.Title (空串=未覆盖),
+//   MsgText 默认 "", LogMode=1 (vbLogOff), LogPath="", HelpFile 来自 .vbp HelpFile=。
+static int32_t g_appTaskVisible = -1;
+static int32_t g_appOleServerBusyTimeout = 10000;
+static int32_t g_appOleRequestPendingTimeout = 5000;
+static int32_t g_appOleServerBusyRaiseError = 0;
+static BSTR g_appOleServerBusyMsgTitle = NULL;     // NULL/空 = 跟随 App.Title
+static BSTR g_appOleServerBusyMsgText = NULL;
+static BSTR g_appOleRequestPendingMsgTitle = NULL; // NULL/空 = 跟随 App.Title
+static BSTR g_appOleRequestPendingMsgText = NULL;
+static int32_t g_appLogMode = 1;                   // 1 = vbLogOff (已编译 EXE 默认)
+static BSTR g_appLogPath = NULL;                   // 仅 vbLogToFile 生效时非空
+static int32_t g_appLogExplicit = 0;               // 是否调用过 StartLogging
 
 void vb6_SetAppVersion(int32_t major, int32_t minor, int32_t revision) {
     g_appMajor = major; g_appMinor = minor; g_appRevision = revision;
@@ -390,10 +445,175 @@ void vb6_SetAppInfo(const wchar_t* company, const wchar_t* product,
     app_setBstr(&g_appComments, comments);
 }
 
+void vb6_SetAppHelpFile(const wchar_t* helpFile) {
+    app_setBstr(&g_appHelpFile, helpFile);
+}
+
 int32_t vb6_App_Major(void)    { return g_appMajor; }
 int32_t vb6_App_Minor(void)    { return g_appMinor; }
 int32_t vb6_App_Revision(void) { return g_appRevision; }
-BSTR vb6_App_LogPath(void)     { return vb6_BSTR_FromStr(L""); }
+
+/* ---- App.HelpFile (可读写; .vbp 的 HelpFile= 由入口点播种) ---- */
+BSTR vb6_App_HelpFile(void) {
+    return vb6_BSTR_FromStr(g_appHelpFile ? g_appHelpFile : L"");
+}
+void vb6_AppSetHelpFile(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appHelpFile) SysFreeString(g_appHelpFile);
+    g_appHelpFile = copy;
+}
+
+/* ---- 只读常量族 ---- */
+int32_t vb6_App_StartMode(void)         { return 0; }    /* vbSModeStandalone */
+int32_t vb6_App_NonModalAllowed(void)   { return -1; }   /* True */
+int32_t vb6_App_UnattendedApp(void)     { return 0; }    /* False */
+int32_t vb6_App_RetainedProject(void)   { return 0; }    /* False */
+
+/* ---- TaskVisible ---- */
+int32_t vb6_App_TaskVisible(void) { return g_appTaskVisible ? -1 : 0; }
+void vb6_AppSetTaskVisible(int32_t v) {
+    g_appTaskVisible = v ? -1 : 0;
+}
+
+/* ---- OLE 忙/挂起提示设置 ---- */
+int32_t vb6_App_OleServerBusyTimeout(void) { return g_appOleServerBusyTimeout; }
+void vb6_AppSetOleServerBusyTimeout(int32_t v) {
+    if (v < 0) { vb6_ErrRaiseNumber(380); return; }
+    g_appOleServerBusyTimeout = v;
+}
+int32_t vb6_App_OleServerBusyRaiseError(void) { return g_appOleServerBusyRaiseError ? -1 : 0; }
+void vb6_AppSetOleServerBusyRaiseError(int32_t v) {
+    g_appOleServerBusyRaiseError = v ? -1 : 0;
+}
+BSTR vb6_App_OleServerBusyMsgTitle(void) {
+    if (g_appOleServerBusyMsgTitle && g_appOleServerBusyMsgTitle[0])
+        return vb6_BSTR_FromStr(g_appOleServerBusyMsgTitle);
+    return vb6_App_Title();  /* 未显式设置时跟随当前 App.Title */
+}
+void vb6_AppSetOleServerBusyMsgTitle(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleServerBusyMsgTitle) SysFreeString(g_appOleServerBusyMsgTitle);
+    g_appOleServerBusyMsgTitle = copy;
+}
+BSTR vb6_App_OleServerBusyMsgText(void) {
+    return vb6_BSTR_FromStr(g_appOleServerBusyMsgText ? g_appOleServerBusyMsgText : L"");
+}
+void vb6_AppSetOleServerBusyMsgText(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleServerBusyMsgText) SysFreeString(g_appOleServerBusyMsgText);
+    g_appOleServerBusyMsgText = copy;
+}
+int32_t vb6_App_OleRequestPendingTimeout(void) { return g_appOleRequestPendingTimeout; }
+void vb6_AppSetOleRequestPendingTimeout(int32_t v) {
+    if (v < 0) { vb6_ErrRaiseNumber(380); return; }
+    g_appOleRequestPendingTimeout = v;
+}
+BSTR vb6_App_OleRequestPendingMsgTitle(void) {
+    if (g_appOleRequestPendingMsgTitle && g_appOleRequestPendingMsgTitle[0])
+        return vb6_BSTR_FromStr(g_appOleRequestPendingMsgTitle);
+    return vb6_App_Title();
+}
+void vb6_AppSetOleRequestPendingMsgTitle(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleRequestPendingMsgTitle) SysFreeString(g_appOleRequestPendingMsgTitle);
+    g_appOleRequestPendingMsgTitle = copy;
+}
+BSTR vb6_App_OleRequestPendingMsgText(void) {
+    return vb6_BSTR_FromStr(g_appOleRequestPendingMsgText ? g_appOleRequestPendingMsgText : L"");
+}
+void vb6_AppSetOleRequestPendingMsgText(BSTR v) {
+    BSTR copy = (v && v[0]) ? vb6_BSTR_FromStr(v) : NULL;
+    if (g_appOleRequestPendingMsgText) SysFreeString(g_appOleRequestPendingMsgText);
+    g_appOleRequestPendingMsgText = copy;
+}
+
+/* ---- 日志族: LogMode / LogPath / StartLogging / LogEvent ----
+ * VB6Mini 实测 (独立 EXE):
+ *   默认 LogMode=1 (vbLogOff), LogPath=""。
+ *   常量: vbLogAuto=0, vbLogOff=1, vbLogToFile=2, vbLogToNT=3。
+ *   StartLogging target, mode:
+ *     mode 0 (Auto) -> 落 LogMode=3 (ToNT), LogPath=""
+ *     mode 1 (Off)  -> LogMode=1, LogPath=""
+ *     mode 2 (File) -> 建/追加打开 target (空串 -> "vbevents.log"), LogMode=2, LogPath=target
+ *     mode 3 (NT)   -> LogMode=3, LogPath=""
+ *     其它 mode     -> err 380, 状态不变
+ *     File 路径打不开 -> err 76 (Path not found), LogMode=2, LogPath=""
+ *   LogEvent msg[, eventtype]: eventtype 1=Error / 2=Warning / 4=Information(缺省),
+ *     其它值 -> err 380. LogMode=2 时按固定格式追加文本行。 */
+int32_t vb6_App_LogMode(void) { return g_appLogMode; }
+BSTR vb6_App_LogPath(void) {
+    return vb6_BSTR_FromStr(g_appLogPath ? g_appLogPath : L"");
+}
+
+void vb6_App_StartLogging(BSTR path, int32_t mode) {
+    if (mode < 0 || mode > 3) { vb6_ErrRaiseNumber(380); return; }
+    g_appLogExplicit = 1;
+    if (mode == 0) mode = 3;  /* Auto 在独立 EXE 下实测落到 ToNT (3) */
+    if (mode == 2) {
+        const wchar_t* target = (path && path[0]) ? path : L"vbevents.log";
+        HANDLE h = CreateFileW(target, GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            DWORD e = GetLastError();
+            g_appLogMode = 2;
+            app_setBstr(&g_appLogPath, L"");
+            if (e == ERROR_PATH_NOT_FOUND || e == ERROR_FILE_NOT_FOUND) vb6_ErrRaiseNumber(76);
+            else if (e == ERROR_ACCESS_DENIED) vb6_ErrRaiseNumber(75);
+            else vb6_ErrRaiseNumber(76);
+            return;
+        }
+        CloseHandle(h);
+        g_appLogMode = 2;
+        app_setBstr(&g_appLogPath, target);
+        return;
+    }
+    g_appLogMode = mode;
+    app_setBstr(&g_appLogPath, L"");
+}
+
+void vb6_App_LogEvent(BSTR buffer, int32_t eventType) {
+    if (eventType != 1 && eventType != 2 && eventType != 4) {
+        vb6_ErrRaiseNumber(380);
+        return;
+    }
+    if (g_appLogMode == 1 && !g_appLogExplicit) {
+        /* 从未调用 StartLogging 时首次 LogEvent: VB6Mini 实测 LogMode 1 -> 3 */
+        g_appLogMode = 3;
+    }
+    if (g_appLogMode != 2) return;  /* vbLogOff / vbLogToNT (无事件源, 不落盘) */
+    const wchar_t* target = (g_appLogPath && g_appLogPath[0]) ? g_appLogPath : L"vbevents.log";
+    const wchar_t* label = (eventType == 1) ? L"Error"
+                         : (eventType == 2) ? L"Warning" : L"Information";
+    const wchar_t* msg = buffer ? buffer : L"";
+    wchar_t head[1200];
+    _snwprintf(head, 1199, L"%-12lsApplication %ls: Thread ID: %lu ,Logged: ",
+               label, target, (unsigned long)GetCurrentThreadId());
+    head[1199] = L'\0';
+    size_t total = wcslen(head) + wcslen(msg) + 2 + 1;   /* +2 换行 +1 结尾 NUL */
+    wchar_t* line = (wchar_t*)malloc(total * sizeof(wchar_t));
+    if (!line) return;
+    wcscpy(line, head);
+    wcscat(line, msg);
+    wcscat(line, L"\r\n");
+    int ansiLen = WideCharToMultiByte(CP_ACP, 0, line, -1, NULL, 0, NULL, NULL);
+    if (ansiLen > 1) {
+        char* abuf = (char*)malloc((size_t)ansiLen);
+        if (abuf) {
+            WideCharToMultiByte(CP_ACP, 0, line, -1, abuf, ansiLen, NULL, NULL);
+            HANDLE h = CreateFileW(target, FILE_APPEND_DATA,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (h != INVALID_HANDLE_VALUE) {
+                DWORD written = 0;
+                WriteFile(h, abuf, (DWORD)(ansiLen - 1), &written, NULL);
+                CloseHandle(h);
+            }
+            free(abuf);
+        }
+    }
+    free(line);
+}
 
 // 第387格: 六枚信息串的返回侧所有权 —— 每枚都新造一份（vb6_BSTR_FromStr），归调用方所有。
 // 这里刻意**不**包一层 `app_copyBstr` 小助手：keeps 哨兵的所有权推导只认函数体里的
@@ -433,11 +653,33 @@ static vb6_AppDispatch g_appDispatch = { NULL, 1 };
 #define APP_D_LegalCopyright 14
 #define APP_D_LegalTrademarks 15
 #define APP_D_Comments       16
+#define APP_D_StartMode      17
+#define APP_D_TaskVisible    18
+#define APP_D_OleServerBusyTimeout    19
+#define APP_D_OleServerBusyMsgTitle   20
+#define APP_D_OleServerBusyMsgText    21
+#define APP_D_OleServerBusyRaiseError 22
+#define APP_D_OleRequestPendingTimeout   23
+#define APP_D_OleRequestPendingMsgTitle  24
+#define APP_D_OleRequestPendingMsgText   25
+#define APP_D_NonModalAllowed 26
+#define APP_D_LogMode         27
+#define APP_D_UnattendedApp   28
+#define APP_D_ThreadID        29
+#define APP_D_RetainedProject 30
+#define APP_D_StartLogging    31
+#define APP_D_LogEvent        32
 
 static const wchar_t* const kAppNames[] = {
     L"", L"Major", L"Minor", L"Revision", L"Path", L"EXEName", L"Title",
     L"HelpFile", L"hInstance", L"PrevInstance", L"LogPath", L"CompanyName",
-    L"ProductName", L"FileDescription", L"LegalCopyright", L"LegalTrademarks", L"Comments"
+    L"ProductName", L"FileDescription", L"LegalCopyright", L"LegalTrademarks", L"Comments",
+    L"StartMode", L"TaskVisible",
+    L"OleServerBusyTimeout", L"OleServerBusyMsgTitle", L"OleServerBusyMsgText",
+    L"OleServerBusyRaiseError",
+    L"OleRequestPendingTimeout", L"OleRequestPendingMsgTitle", L"OleRequestPendingMsgText",
+    L"NonModalAllowed", L"LogMode", L"UnattendedApp", L"ThreadID", L"RetainedProject",
+    L"StartLogging", L"LogEvent"
 };
 
 static HRESULT STDMETHODCALLTYPE app_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
@@ -487,14 +729,91 @@ static HRESULT STDMETHODCALLTYPE app_GetIDsOfNames(IDispatch* self, REFIID riid,
     return (rgDispId[0] == DISPID_UNKNOWN) ? DISP_E_UNKNOWNNAME : S_OK;
 }
 
+static int32_t app_variantToLong(const VARIANT* v) {
+    if (!v) return 0;
+    return vb6_VariantToLong(*(const vb6_VARIANT*)v);
+}
+
+static BSTR app_variantToBstr(const VARIANT* v) {
+    if (!v) return NULL;
+    if (v->vt == VT_BSTR) return v->bstrVal;
+    if (v->vt == VT_EMPTY || v->vt == VT_NULL) return NULL;
+    return NULL;
+}
+
 static HRESULT STDMETHODCALLTYPE app_Invoke(IDispatch* self, DISPID dispIdMember,
                                             REFIID riid, LCID lcid, WORD wFlags,
                                             DISPPARAMS* pDispParams, VARIANT* pVarResult,
                                             EXCEPINFO* pExcepInfo, UINT* puArgErr) {
-    if (!(wFlags & DISPATCH_PROPERTYGET) && !(wFlags & DISPATCH_METHOD))
-        return DISP_E_MEMBERNOTFOUND;
+    const int isGet = (wFlags & DISPATCH_PROPERTYGET) != 0;
+    const int isPut = (wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    const int isMethod = (wFlags & DISPATCH_METHOD) != 0;
+    if (!isGet && !isPut && !isMethod) return DISP_E_MEMBERNOTFOUND;
+    VARIANT* args = (pDispParams && pDispParams->cArgs > 0) ? pDispParams->rgvarg : NULL;
+    UINT argc = pDispParams ? pDispParams->cArgs : 0;
+    if (pVarResult) VariantInit(pVarResult);
+
+    if (isPut) {
+        if (argc < 1 || !args) return DISP_E_BADPARAMCOUNT;
+        switch (dispIdMember) {
+            case APP_D_Title:
+                vb6_SetAppTitle(args[0].vt == VT_BSTR && args[0].bstrVal ? args[0].bstrVal : L"");
+                return S_OK;
+            case APP_D_TaskVisible:
+                vb6_AppSetTaskVisible(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyTimeout:
+                vb6_AppSetOleServerBusyTimeout(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyRaiseError:
+                vb6_AppSetOleServerBusyRaiseError(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_OleRequestPendingTimeout:
+                vb6_AppSetOleRequestPendingTimeout(app_variantToLong(&args[0]));
+                return S_OK;
+            case APP_D_HelpFile:
+                vb6_AppSetHelpFile(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyMsgTitle:
+                vb6_AppSetOleServerBusyMsgTitle(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleServerBusyMsgText:
+                vb6_AppSetOleServerBusyMsgText(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleRequestPendingMsgTitle:
+                vb6_AppSetOleRequestPendingMsgTitle(app_variantToBstr(&args[0]));
+                return S_OK;
+            case APP_D_OleRequestPendingMsgText:
+                vb6_AppSetOleRequestPendingMsgText(app_variantToBstr(&args[0]));
+                return S_OK;
+            default:
+                return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+
+    if (isMethod && (dispIdMember == APP_D_StartLogging || dispIdMember == APP_D_LogEvent)) {
+        switch (dispIdMember) {
+            case APP_D_StartLogging: {
+                if (argc < 2) return DISP_E_BADPARAMCOUNT;
+                BSTR target = app_variantToBstr(&args[1]);
+                int32_t mode = app_variantToLong(&args[0]);
+                vb6_App_StartLogging(target, mode);
+                return S_OK;
+            }
+            case APP_D_LogEvent: {
+                if (argc < 1) return DISP_E_BADPARAMCOUNT;
+                BSTR msg = (argc >= 2) ? app_variantToBstr(&args[1]) : app_variantToBstr(&args[0]);
+                int32_t ev = (argc >= 2) ? app_variantToLong(&args[0]) : 4;
+                vb6_App_LogEvent(msg, ev);
+                return S_OK;
+            }
+            default:
+                return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+
+    /* 属性读 (DISPATCH_PROPERTYGET) */
     if (!pVarResult) return S_OK;   /* 语句位只求副作用 */
-    VariantInit(pVarResult);
     switch (dispIdMember) {
         case APP_D_Major:        pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appMajor; return S_OK;
         case APP_D_Minor:        pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)g_appMinor; return S_OK;
@@ -515,6 +834,37 @@ static HRESULT STDMETHODCALLTYPE app_Invoke(IDispatch* self, DISPID dispIdMember
         case APP_D_LegalCopyright:  pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LegalCopyright(); return S_OK;
         case APP_D_LegalTrademarks: pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LegalTrademarks(); return S_OK;
         case APP_D_Comments:        pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_Comments(); return S_OK;
+        case APP_D_StartMode:       pVarResult->vt = VT_I2; pVarResult->iVal = (SHORT)vb6_App_StartMode(); return S_OK;
+        case APP_D_TaskVisible:     pVarResult->vt = VT_BOOL;
+                                    pVarResult->boolVal = vb6_App_TaskVisible() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_OleServerBusyTimeout:
+            pVarResult->vt = VT_I4; pVarResult->lVal = vb6_App_OleServerBusyTimeout(); return S_OK;
+        case APP_D_OleServerBusyMsgTitle:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleServerBusyMsgTitle(); return S_OK;
+        case APP_D_OleServerBusyMsgText:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleServerBusyMsgText(); return S_OK;
+        case APP_D_OleServerBusyRaiseError:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_OleServerBusyRaiseError() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_OleRequestPendingTimeout:
+            pVarResult->vt = VT_I4; pVarResult->lVal = vb6_App_OleRequestPendingTimeout(); return S_OK;
+        case APP_D_OleRequestPendingMsgTitle:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleRequestPendingMsgTitle(); return S_OK;
+        case APP_D_OleRequestPendingMsgText:
+            pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_OleRequestPendingMsgText(); return S_OK;
+        case APP_D_NonModalAllowed:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_NonModalAllowed() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_LogMode:
+            pVarResult->vt = VT_I4; pVarResult->lVal = vb6_App_LogMode(); return S_OK;
+        case APP_D_UnattendedApp:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_UnattendedApp() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
+        case APP_D_ThreadID:
+            pVarResult->vt = VT_I4; pVarResult->lVal = (LONG)GetCurrentThreadId(); return S_OK;
+        case APP_D_RetainedProject:
+            pVarResult->vt = VT_BOOL;
+            pVarResult->boolVal = vb6_App_RetainedProject() ? VARIANT_TRUE : VARIANT_FALSE; return S_OK;
         default:
             return DISP_E_MEMBERNOTFOUND;
     }
@@ -538,38 +888,107 @@ void* vb6_App_Object(void) {
 // ============================================================
 // P18-C: Clipboard 对象
 // ============================================================
-void vb6_Clipboard_SetText(BSTR text) {
-    if (!OpenClipboard(NULL)) return;
-    EmptyClipboard();
-    int len = SysStringLen(text);
-    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, (len + 1) * sizeof(wchar_t));
-    if (hMem) {
-        wchar_t* p = (wchar_t*)GlobalLock(hMem);
-        if (p) {
-            memcpy(p, text, len * sizeof(wchar_t));
-            p[len] = 0;
-            GlobalUnlock(hMem);
-            SetClipboardData(CF_UNICODETEXT, hMem);
-        } else {
-            GlobalFree(hMem);
-        }
-    }
-    CloseClipboard();
+// docs/vb6_ctlprops.md Clipboard 段: Clear / GetData / GetFormat / GetText / SetData / SetText。
+// 文本统一走 Unicode (CF_UNICODETEXT); VB6 的 vbCFText(1) 在 C3 里映射到这枚 Unicode 档,
+// 不写 ANSI CF_TEXT (外部仅存 CF_TEXT 时读侧保留兼容折算)。
+#define VB6_CLIP_CF_TEXT          1
+#define VB6_CLIP_CF_BITMAP        2
+#define VB6_CLIP_CF_METAFILEPICT  3
+#define VB6_CLIP_CF_DIB           8
+#define VB6_CLIP_CF_PALETTE       9
+#define VB6_CLIP_CF_ENHMETAFILE   14
+#define VB6_CLIP_CF_HDROP         15
+#define VB6_CLIP_CF_LINK          0xBF00
+#define VB6_CLIP_CF_RTF           0xBF01
+
+/* VB6 的 &HBF00/&HBF01 在源码里是 16 位有符号值 (-16640/-16639)，这里统一折成无符号比较键。 */
+static int32_t clip_normFormat(int32_t format) {
+    uint32_t u = (uint32_t)format & 0xFFFFu;
+    if (u == 0xBF00u) return VB6_CLIP_CF_LINK;
+    if (u == 0xBF01u) return VB6_CLIP_CF_RTF;
+    return format;
 }
 
-BSTR vb6_Clipboard_GetText(void) {
-    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return SysAllocString(L"");
-    if (!OpenClipboard(NULL)) return SysAllocString(L"");
-    HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+static UINT clip_cfRtf(void) {
+    return (UINT)RegisterClipboardFormatW(L"Rich Text Format");
+}
+static UINT clip_cfLink(void) {
+    return (UINT)RegisterClipboardFormatW(L"Link Source");
+}
+
+/* VB6 vbCF* 格式号 -> Win32 剪贴板格式号。返回 0 表示不认识的格式。 */
+static int clip_mapFormat(int32_t format, UINT* outCf) {
+    if (!outCf) return 0;
+    format = clip_normFormat(format);
+    switch (format) {
+        case 1:                     *outCf = CF_UNICODETEXT; return 1;
+        case VB6_CLIP_CF_BITMAP:    *outCf = CF_BITMAP; return 1;
+        case VB6_CLIP_CF_METAFILEPICT: *outCf = CF_METAFILEPICT; return 1;
+        case VB6_CLIP_CF_DIB:       *outCf = CF_DIB; return 1;
+        case VB6_CLIP_CF_PALETTE:   *outCf = CF_PALETTE; return 1;
+        case VB6_CLIP_CF_ENHMETAFILE: *outCf = CF_ENHMETAFILE; return 1;
+        case VB6_CLIP_CF_HDROP:     *outCf = CF_HDROP; return 1;
+        case VB6_CLIP_CF_LINK:      *outCf = clip_cfLink(); return 1;
+        case VB6_CLIP_CF_RTF:       *outCf = clip_cfRtf(); return 1;
+        default: return 0;
+    }
+}
+
+/* 分配一枚以 NUL 结尾的 Unicode 剪贴板全局内存。 */
+static HGLOBAL clip_allocUtf16(const wchar_t* text, int len, int withBom) {
+    if (len < 0) len = 0;
+    size_t chars = (size_t)len + (withBom ? 2 : 1);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, chars * sizeof(wchar_t));
+    if (!hMem) return NULL;
+    wchar_t* p = (wchar_t*)GlobalLock(hMem);
+    if (!p) { GlobalFree(hMem); return NULL; }
+    size_t pos = 0;
+    if (withBom) p[pos++] = 0xFEFF;
+    if (text && len > 0) memcpy(p + pos, text, (size_t)len * sizeof(wchar_t));
+    pos += (size_t)len;
+    p[pos] = 0;
+    GlobalUnlock(hMem);
+    return hMem;
+}
+
+/* 读全局 UTF-16 串 (可跳过自写的 RTF BOM)。 */
+static BSTR clip_readUtf16Handle(HANDLE hData, int skipBom) {
+    if (!hData) return SysAllocString(L"");
+    wchar_t* p = (wchar_t*)GlobalLock(hData);
+    if (!p) return SysAllocString(L"");
+    SIZE_T bytes = GlobalSize(hData);
+    size_t chars = bytes / sizeof(wchar_t);
+    size_t off = 0;
+    if (skipBom && chars > 0 && p[0] == 0xFEFF) off = 1;
+    size_t n = off;
+    while (n < chars && p[n] != 0) n++;
+    BSTR result = SysAllocStringLen(p + off, (UINT)(n - off));
+    GlobalUnlock(hData);
+    return result ? result : SysAllocString(L"");
+}
+
+/* 读 ANSI/ACP 全局串并折成 Unicode BSTR (兼容外部仅放 CF_TEXT/旧 RTF 的剪贴板)。 */
+static BSTR clip_readAnsiHandle(HANDLE hData) {
+    if (!hData) return SysAllocString(L"");
+    const char* p = (const char*)GlobalLock(hData);
+    if (!p) return SysAllocString(L"");
+    SIZE_T bytes = GlobalSize(hData);
+    size_t n = 0;
+    while (n < bytes && p[n] != 0) n++;
+    int wlen = 0;
+    if (n > 0) wlen = MultiByteToWideChar(CP_ACP, 0, p, (int)n, NULL, 0);
     BSTR result = SysAllocString(L"");
-    if (hData) {
-        wchar_t* p = (wchar_t*)GlobalLock(hData);
-        if (p) {
-            result = SysAllocString(p);
-            GlobalUnlock(hData);
+    if (wlen > 0) {
+        wchar_t* wbuf = (wchar_t*)malloc(((size_t)wlen + 1) * sizeof(wchar_t));
+        if (wbuf) {
+            MultiByteToWideChar(CP_ACP, 0, p, (int)n, wbuf, wlen);
+            wbuf[wlen] = 0;
+            BSTR tmp = SysAllocStringLen(wbuf, (UINT)wlen);
+            if (tmp) { SysFreeString(result); result = tmp; }
+            free(wbuf);
         }
     }
-    CloseClipboard();
+    GlobalUnlock(hData);
     return result;
 }
 
@@ -577,43 +996,365 @@ void vb6_Clipboard_Clear(void) {
     if (OpenClipboard(NULL)) { EmptyClipboard(); CloseClipboard(); }
 }
 
-// Fix 056: Clipboard.SetData — copy IPicture bitmap to clipboard
-// <vbeclipse> 补 format: VB6 有 `Clipboard.SetData data, [format]` 二形；
-// format 走 vbCF* 常量 (2=vbCFBitmap, 3=vbCFMetafile, 14=vbCFEMetafile, 8=vbCFDIB)。
-// 0/未指定按 vbCFBitmap 处理 (历史行为)。
-void vb6_Clipboard_SetData(void* pPicture, int32_t format) {
-    if (!pPicture) return;
+void vb6_Clipboard_SetText(BSTR text, int32_t format) {
+    format = clip_normFormat(format);
+    if (format == VB6_CLIP_CF_LINK) { vb6_ErrRaiseNumber(294); return; }
+    if (format != 1 && format != VB6_CLIP_CF_RTF) { vb6_ErrRaiseNumber(460); return; }
+    const wchar_t* src = text ? (const wchar_t*)text : L"";
+    int len = text ? (int)SysStringLen(text) : 0;
+    UINT cf = (format == VB6_CLIP_CF_RTF) ? clip_cfRtf() : CF_UNICODETEXT;
+    int withBom = (format == VB6_CLIP_CF_RTF) ? 1 : 0;
     if (!OpenClipboard(NULL)) return;
     EmptyClipboard();
-    // Try to get bitmap handle from IPicture
-    HBITMAP hBmp = NULL;
-    IPicture* pPic = (IPicture*)pPicture;
-    HANDLE hPal = NULL;
-    OLE_HANDLE hOleHandle = 0;
-    pPic->lpVtbl->get_Handle(pPic, &hOleHandle);
-    hBmp = (HBITMAP)(uintptr_t)hOleHandle;
-    if (hBmp) {
-        UINT cf = CF_BITMAP;
-        if (format == 14) cf = CF_ENHMETAFILE;
-        else if (format == 3) cf = CF_METAFILEPICT;
-        else if (format == 8) cf = CF_DIB;
-        SetClipboardData(cf, hBmp);
+    HGLOBAL hMem = clip_allocUtf16(src, len, withBom);
+    if (hMem) {
+        if (!SetClipboardData(cf, hMem)) GlobalFree(hMem);
     }
     CloseClipboard();
 }
 
-int32_t vb6_Clipboard_GetFormat(int32_t format) {
-    /* format: 1=vbCFText, 2=vbCFBitmap, 3=vbCFMetafile, 8=vbCFDIB, 9=vbCFPalette, &HBF00+=vbCFRtf */
-    UINT cf = CF_UNICODETEXT;
-    if (format == 1 || format == 2) cf = CF_UNICODETEXT;
-    else if (format == 2) cf = CF_BITMAP;
-    else if (format == 3) cf = CF_METAFILEPICT;
-    else if (format == 8) cf = CF_DIB;
-    else if (format == 9) cf = CF_PALETTE;
-    else if (format == 0xBF00) cf = RegisterClipboardFormatW(L"Rich Text Format");
-    return IsClipboardFormatAvailable(cf) ? -1 : 0;
+BSTR vb6_Clipboard_GetText(int32_t format) {
+    format = clip_normFormat(format);
+    if (format == 1) {
+        if (!OpenClipboard(NULL)) return SysAllocString(L"");
+        BSTR result = SysAllocString(L"");
+        if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+            BSTR tmp = clip_readUtf16Handle(GetClipboardData(CF_UNICODETEXT), 0);
+            if (tmp) { SysFreeString(result); result = tmp; }
+        } else if (IsClipboardFormatAvailable(CF_TEXT)) {
+            BSTR tmp = clip_readAnsiHandle(GetClipboardData(CF_TEXT));
+            if (tmp) { SysFreeString(result); result = tmp; }
+        }
+        CloseClipboard();
+        return result ? result : SysAllocString(L"");
+    }
+    if (format == VB6_CLIP_CF_RTF) {
+        UINT cf = clip_cfRtf();
+        if (!IsClipboardFormatAvailable(cf)) return SysAllocString(L"");
+        if (!OpenClipboard(NULL)) return SysAllocString(L"");
+        BSTR result = SysAllocString(L"");
+        HANDLE hData = GetClipboardData(cf);
+        if (hData) {
+            SIZE_T bytes = GlobalSize(hData);
+            wchar_t* p = (wchar_t*)GlobalLock(hData);
+            if (p) {
+                if (bytes >= sizeof(wchar_t) * 2 && p[0] == 0xFEFF) {
+                    BSTR tmp = clip_readUtf16Handle(hData, 1);
+                    GlobalUnlock(hData);
+                    if (tmp) { SysFreeString(result); result = tmp; }
+                    CloseClipboard();
+                    return result ? result : SysAllocString(L"");
+                }
+                GlobalUnlock(hData);
+                BSTR tmp = clip_readAnsiHandle(hData);
+                if (tmp) { SysFreeString(result); result = tmp; }
+            }
+        }
+        CloseClipboard();
+        return result ? result : SysAllocString(L"");
+    }
+    if (format == VB6_CLIP_CF_LINK) return SysAllocString(L"");
+    vb6_ErrRaiseNumber(460);
+    return SysAllocString(L"");
 }
 
+static HGLOBAL clip_bitmapToDib(HBITMAP hBmp) {
+    BITMAP bm;
+    if (!hBmp || !GetObjectW(hBmp, sizeof(bm), &bm)) return NULL;
+    if (bm.bmWidth <= 0 || bm.bmHeight <= 0) return NULL;
+    HDC dc = GetDC(NULL);
+    if (!dc) return NULL;
+    BITMAPINFOHEADER bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.biSize = sizeof(BITMAPINFOHEADER);
+    bi.biWidth = bm.bmWidth;
+    bi.biHeight = bm.bmHeight;
+    bi.biPlanes = 1;
+    bi.biBitCount = 32;
+    bi.biCompression = BI_RGB;
+    DWORD stride = (DWORD)(((bm.bmWidth * 32 + 31) / 32) * 4);
+    DWORD imgSize = stride * (DWORD)bm.bmHeight;
+    bi.biSizeImage = imgSize;
+    SIZE_T total = sizeof(BITMAPINFOHEADER) + imgSize;
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, total);
+    if (!hMem) { ReleaseDC(NULL, dc); return NULL; }
+    void* p = GlobalLock(hMem);
+    if (!p) { GlobalFree(hMem); ReleaseDC(NULL, dc); return NULL; }
+    memset(p, 0, total);
+    memcpy(p, &bi, sizeof(bi));
+    void* bits = (char*)p + sizeof(BITMAPINFOHEADER);
+    if (!GetDIBits(dc, hBmp, 0, (UINT)bm.bmHeight, bits, (BITMAPINFO*)&bi, DIB_RGB_COLORS)) {
+        GlobalUnlock(hMem);
+        GlobalFree(hMem);
+        ReleaseDC(NULL, dc);
+        return NULL;
+    }
+    memcpy(p, &bi, sizeof(bi));
+    GlobalUnlock(hMem);
+    ReleaseDC(NULL, dc);
+    return hMem;
+}
+
+// Clipboard.SetData picture[, format] —— VB6 的格式面 (VB6Mini 实测):
+//   bitmap 图只收 0/2/8 (2=vbCFBitmap, 8=vbCFDIB, 缺省按 2); 3/14/15/1 交 461。
+//   写 CF_BITMAP + CF_DIB 两份, 这样 GetFormat(2)/GetFormat(8) 都答真 (同 VB6 行为);
+//   所有句柄都复制一份再交剪贴板, IPicture 本体仍归调用方。
+void vb6_Clipboard_SetData(void* pPicture, int32_t format) {
+    if (!pPicture) { vb6_ErrRaiseNumber(91); return; }
+    format = clip_normFormat(format);
+    if (format == 0) format = VB6_CLIP_CF_BITMAP;
+    if (format != VB6_CLIP_CF_BITMAP && format != VB6_CLIP_CF_DIB
+        && format != VB6_CLIP_CF_METAFILEPICT && format != VB6_CLIP_CF_ENHMETAFILE) {
+        vb6_ErrRaiseNumber(461);
+        return;
+    }
+    IPicture* pPic = (IPicture*)pPicture;
+    OLE_HANDLE hOle = 0;
+    SHORT ptype = 0;
+    if (pPic->lpVtbl->get_Type) pPic->lpVtbl->get_Type(pPic, &ptype);
+    if (pPic->lpVtbl->get_Handle) pPic->lpVtbl->get_Handle(pPic, &hOle);
+    if (!hOle) { vb6_ErrRaiseNumber(461); return; }
+    if (ptype == 0) ptype = PICTYPE_BITMAP;
+
+    if (ptype == PICTYPE_ENHMETAFILE && format == VB6_CLIP_CF_ENHMETAFILE) {
+        HENHMETAFILE hCopy = CopyEnhMetaFileW((HENHMETAFILE)(uintptr_t)hOle, NULL);
+        if (!hCopy) { vb6_ErrRaiseNumber(461); return; }
+        if (!OpenClipboard(NULL)) { DeleteEnhMetaFile(hCopy); return; }
+        EmptyClipboard();
+        if (!SetClipboardData(CF_ENHMETAFILE, hCopy)) DeleteEnhMetaFile(hCopy);
+        CloseClipboard();
+        return;
+    }
+    if (ptype != PICTYPE_BITMAP
+        || (format != VB6_CLIP_CF_BITMAP && format != VB6_CLIP_CF_DIB)) {
+        vb6_ErrRaiseNumber(461);
+        return;
+    }
+    HBITMAP hSrc = (HBITMAP)(uintptr_t)hOle;
+    HBITMAP hCopy = (HBITMAP)CopyImage((HANDLE)hSrc, IMAGE_BITMAP, 0, 0, 0);
+    HGLOBAL hDib = clip_bitmapToDib(hSrc);
+    if (!hCopy && !hDib) { vb6_ErrRaiseNumber(461); return; }
+    if (!OpenClipboard(NULL)) {
+        if (hCopy) DeleteObject(hCopy);
+        if (hDib) GlobalFree(hDib);
+        return;
+    }
+    EmptyClipboard();
+    if (hCopy) {
+        if (!SetClipboardData(CF_BITMAP, hCopy)) DeleteObject(hCopy);
+    }
+    if (hDib) {
+        if (!SetClipboardData(CF_DIB, hDib)) GlobalFree(hDib);
+    }
+    CloseClipboard();
+}
+
+// Clipboard.GetData([format]) —— VB6 的返回是 Variant(L), 内容是剪贴板句柄数值:
+//   Text/Clear 时 0 句柄的 0/2/3/8/9/14 交 Long 0 (无错); 1/15/&HBF00/&HBF01/负数/未知交 460。
+//   (与 VB6Mini 真机读数一致; 文本请走 GetText, 其内容是 Unicode Text。)
+vb6_VARIANT vb6_Clipboard_GetData(int32_t format) {
+    if (format == 0) format = VB6_CLIP_CF_BITMAP;
+    if (format != VB6_CLIP_CF_BITMAP && format != VB6_CLIP_CF_METAFILEPICT
+        && format != VB6_CLIP_CF_DIB && format != VB6_CLIP_CF_PALETTE
+        && format != VB6_CLIP_CF_ENHMETAFILE) {
+        vb6_ErrRaiseNumber(460);
+        return vb6_VariantEmpty();
+    }
+    UINT cf = 0;
+    if (!clip_mapFormat(format, &cf)) return vb6_VariantLong(0);
+    HANDLE hData = NULL;
+    if (OpenClipboard(NULL)) {
+        hData = GetClipboardData(cf);
+        CloseClipboard();
+    }
+    return vb6_VariantLong((int32_t)(intptr_t)hData);
+}
+
+int32_t vb6_Clipboard_GetFormat(int32_t format) {
+    format = clip_normFormat(format);
+    if (format == 1) {
+        int avail = IsClipboardFormatAvailable(CF_UNICODETEXT)
+                 || IsClipboardFormatAvailable(CF_TEXT)
+                 || IsClipboardFormatAvailable(CF_OEMTEXT);
+        return avail ? -1 : 0;
+    }
+    if (format == 0 || format < 0) return 0;
+    UINT cf = 0;
+    if (clip_mapFormat(format, &cf)) {
+        if (format == VB6_CLIP_CF_LINK) {
+            int avail = IsClipboardFormatAvailable(cf)
+                     || IsClipboardFormatAvailable((UINT)RegisterClipboardFormatW(L"Link"))
+                     || IsClipboardFormatAvailable(CF_HDROP);
+            return avail ? -1 : 0;
+        }
+        return IsClipboardFormatAvailable(cf) ? -1 : 0;
+    }
+    if (format <= 0xFFFF) return IsClipboardFormatAvailable((UINT)format) ? -1 : 0;
+    return 0;
+}
+
+/* ---- Clipboard 晚绑定单例 IDispatch ---- */
+typedef struct vb6_ClipboardDispatch {
+    const IDispatchVtbl* lpVtbl;
+    LONG ref;
+} vb6_ClipboardDispatch;
+
+static vb6_ClipboardDispatch g_clipboardDispatch = { NULL, 1 };
+
+#define CLIP_D_Clear     131072
+#define CLIP_D_GetData   131073
+#define CLIP_D_SetData   131074
+#define CLIP_D_GetText   131075
+#define CLIP_D_SetText   131076
+#define CLIP_D_GetFormat 131077
+
+static const wchar_t* const kClipNames[] = {
+    L"", L"Clear", L"GetData", L"SetData", L"GetText", L"SetText", L"GetFormat"
+};
+static const DISPID kClipIds[] = {
+    0, CLIP_D_Clear, CLIP_D_GetData, CLIP_D_SetData, CLIP_D_GetText, CLIP_D_SetText, CLIP_D_GetFormat
+};
+
+static HRESULT STDMETHODCALLTYPE clip_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE clip_AddRef(IDispatch* self) {
+    vb6_ClipboardDispatch* o = (vb6_ClipboardDispatch*)self;
+    return (ULONG)InterlockedIncrement(&o->ref);
+}
+static ULONG STDMETHODCALLTYPE clip_Release(IDispatch* self) {
+    vb6_ClipboardDispatch* o = (vb6_ClipboardDispatch*)self;
+    LONG n = InterlockedDecrement(&o->ref);
+    if (n < 1) { o->ref = 1; n = 1; }
+    return (ULONG)(n - 1);
+}
+static HRESULT STDMETHODCALLTYPE clip_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE clip_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                   LCID lcid, ITypeInfo** ppTInfo) {
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE clip_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                    LPOLESTR* rgszNames, UINT cNames,
+                                                    LCID lcid, DISPID* rgDispId) {
+    if (!rgDispId || !rgszNames) return E_INVALIDARG;
+    for (UINT i = 0; i < cNames; i++) {
+        rgDispId[i] = DISPID_UNKNOWN;
+        for (int d = 1; d < (int)(sizeof(kClipNames) / sizeof(kClipNames[0])); d++) {
+            if (_wcsicmp(rgszNames[i], kClipNames[d]) == 0) { rgDispId[i] = kClipIds[d]; break; }
+        }
+    }
+    return (rgDispId[0] == DISPID_UNKNOWN) ? DISP_E_UNKNOWNNAME : S_OK;
+}
+static int32_t clip_variantToLong(const VARIANT* v) {
+    if (!v) return 0;
+    return vb6_VariantToLong(*(const vb6_VARIANT*)v);
+}
+static BSTR clip_variantToBstrCopy(const VARIANT* v) {
+    if (!v) return SysAllocString(L"");
+    if (v->vt == VT_BSTR && v->bstrVal) return SysAllocString(v->bstrVal);
+    if (v->vt == VT_EMPTY || v->vt == VT_NULL) return SysAllocString(L"");
+    BSTR s = vb6_VariantToString(*(const vb6_VARIANT*)v);
+    return s ? s : SysAllocString(L"");
+}
+static void* clip_variantToPicture(const VARIANT* v, IPicture** outPic, int* outRelease) {
+    if (outPic) *outPic = NULL;
+    if (outRelease) *outRelease = 0;
+    if (!v) return NULL;
+    IUnknown* unk = NULL;
+    if (v->vt == VT_DISPATCH && v->pdispVal) unk = (IUnknown*)v->pdispVal;
+    else if (v->vt == VT_UNKNOWN && v->punkVal) unk = v->punkVal;
+    if (!unk) return NULL;
+    IPicture* pic = NULL;
+    if (SUCCEEDED(unk->lpVtbl->QueryInterface(unk, &IID_IPicture, (void**)&pic)) && pic) {
+        if (outPic) *outPic = pic;
+        if (outRelease) *outRelease = 1;
+        return (void*)pic;
+    }
+    return NULL;
+}
+static HRESULT STDMETHODCALLTYPE clip_Invoke(IDispatch* self, DISPID dispIdMember,
+                                             REFIID riid, LCID lcid, WORD wFlags,
+                                             DISPPARAMS* pDispParams, VARIANT* pVarResult,
+                                             EXCEPINFO* pExcepInfo, UINT* puArgErr) {
+    if (!(wFlags & (DISPATCH_METHOD | DISPATCH_PROPERTYGET))) return DISP_E_MEMBERNOTFOUND;
+    VARIANT* args = (pDispParams && pDispParams->cArgs > 0) ? pDispParams->rgvarg : NULL;
+    UINT argc = pDispParams ? pDispParams->cArgs : 0;
+    if (pVarResult) VariantInit(pVarResult);
+
+    if (dispIdMember == CLIP_D_Clear) {
+        if (argc != 0) return DISP_E_BADPARAMCOUNT;
+        vb6_Clipboard_Clear();
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_SetText) {
+        if (argc < 1 || argc > 2 || !args) return DISP_E_BADPARAMCOUNT;
+        BSTR text = clip_variantToBstrCopy(&args[argc >= 2 ? 1 : 0]);
+        int32_t fmt = (argc >= 2) ? clip_variantToLong(&args[0]) : 1;
+        vb6_Clipboard_SetText(text, fmt);
+        SysFreeString(text);
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_SetData) {
+        if (argc < 1 || argc > 2 || !args) return DISP_E_BADPARAMCOUNT;
+        int32_t fmt = (argc >= 2) ? clip_variantToLong(&args[0]) : 2;
+        IPicture* pic = NULL; int rel = 0;
+        void* p = clip_variantToPicture(&args[argc >= 2 ? 1 : 0], &pic, &rel);
+        vb6_Clipboard_SetData(p, fmt);
+        if (rel && pic) pic->lpVtbl->Release(pic);
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_GetText) {
+        if (argc > 1 || (argc == 1 && !args)) return DISP_E_BADPARAMCOUNT;
+        int32_t fmt = (argc >= 1) ? clip_variantToLong(&args[0]) : 1;
+        BSTR s = vb6_Clipboard_GetText(fmt);
+        if (pVarResult) { pVarResult->vt = VT_BSTR; pVarResult->bstrVal = s; }
+        else SysFreeString(s);
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_GetFormat) {
+        if (argc != 1 || !args) return DISP_E_BADPARAMCOUNT;
+        int32_t r = vb6_Clipboard_GetFormat(clip_variantToLong(&args[0]));
+        if (pVarResult) { pVarResult->vt = VT_BOOL; pVarResult->boolVal = r ? VARIANT_TRUE : VARIANT_FALSE; }
+        return S_OK;
+    }
+    if (dispIdMember == CLIP_D_GetData) {
+        if (argc > 1 || (argc == 1 && !args)) return DISP_E_BADPARAMCOUNT;
+        int32_t fmt = (argc >= 1) ? clip_variantToLong(&args[0]) : 2;
+        vb6_VARIANT v = vb6_Clipboard_GetData(fmt);
+        if (pVarResult) {
+            pVarResult->vt = VT_EMPTY;
+            if (v.vt == vb6_vtLong) { pVarResult->vt = VT_I4; pVarResult->lVal = v.lVal; }
+        }
+        return S_OK;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+
+static const IDispatchVtbl g_clipboardVtbl = {
+    clip_QueryInterface,
+    clip_AddRef,
+    clip_Release,
+    clip_GetTypeInfoCount,
+    clip_GetTypeInfo,
+    clip_GetIDsOfNames,
+    clip_Invoke
+};
+
+void* vb6_Clipboard_Object(void) {
+    if (!g_clipboardDispatch.lpVtbl) g_clipboardDispatch.lpVtbl = &g_clipboardVtbl;
+    return (void*)&g_clipboardDispatch;
+}
 // ============================================================
 // P18-C: Screen 对象
 // ============================================================
@@ -873,7 +1614,16 @@ int vb6_Forms_QuitPending(void) { return g_formQuitPending; }
 
 /* 生成码 (cgen_form_wndproc_dispatch.inc 的 Fix 144) 在启动窗体 WM_DESTROY 里
  * 调这一枚代替旧的 PostQuitMessage(0)。区别只在于：这条意头**还能被撤销**。 */
-void vb6_Forms_RequestQuit(void) { g_formQuitPending = 1; }
+void vb6_Forms_RequestQuit(void) {
+    /* 账 #305 第四百三刀: 启动窗体销毁 ≠ 程序结束 —— VB6 真实语义是「一个窗体都不剩才退」。
+     * 旧写法无条件置 quit, 于是「先 Show 子窗体再 Unload Me」的转场 (McListBox.ctl cmdDone:
+     * frmListBox.Show 后 Unload Me) 会在子窗体已可见 (g_formCount 仍 >0) 时被误判退出。
+     * WM_DESTROY 里 vb6_Forms_Unregister 已先一步把本窗体摘出列表, 故此处 g_formCount 反映
+     * 「除本窗体外还剩几个」。只在 0 时置 quit, 与 Unregister 的 g_formCount==0 同一口径。
+     * C30-9 的「Unload Me 紧跟 Main.Show」仍成立: 那支里 Unload 时 g_formCount 已 0 → 置位,
+     * 随后 Show 的 Register 清掉; 本改动只挡住「还有别的窗体活着」这一误退。 */
+    if (g_formCount == 0) g_formQuitPending = 1;
+}
 
 void vb6_Forms_Register(void* hwnd_, const char* name) {
     if (g_formCount < VB6_MAX_FORMS) { g_formList[g_formCount++] = (HWND)hwnd_; }

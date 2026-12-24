@@ -49,7 +49,8 @@ $families = @(
     @{ name = 'crypto';  libs = @('crypt32', 'bcrypt', 'ncrypt') },
     @{ name = 'com';     libs = @('ole32', 'oleaut32', 'advapi32', 'comdlg32') },
     @{ name = 'net';     libs = @('ws2_32', 'iphlpapi') },
-    @{ name = 'shell';   libs = @('shell32', 'shlwapi', 'imagehlp') }
+    @{ name = 'shell';   libs = @('shell32', 'shlwapi', 'imagehlp') },
+    @{ name = 'propsys'; libs = @('propsys') }
 )
 $libToFamily = @{}
 foreach ($fam in $families) { foreach ($l in $fam.libs) { $libToFamily[$l] = $fam.name } }
@@ -71,6 +72,7 @@ foreach ($fam in $families) { foreach ($l in $fam.libs) { $libToFamily[$l] = $fa
 $familyIncludes = @{
     'win32'   = @('tlhelp32.h')
     'unknown' = @('icm.h', 'psapi.h', 'setupapi.h', 'wininet.h', 'usp10.h')
+    'propsys' = @('propvarutil.h')
 }
 $unknownLibs = @('imm32', 'msimg32', 'version', 'winspool', 'msvfw32', 'oledlg',
                  'mscms', 'psapi', 'setupapi', 'wininet', 'usp10', 'normaliz', 'ntdll', 'shfolder')
@@ -82,9 +84,10 @@ $unknownLibs = @('imm32', 'msimg32', 'version', 'winspool', 'msvfw32', 'oledlg',
 #   DllGetVersion(Ex)              comctl32's version API is not declared for C.
 #   SHCreateItemFromParsingName    shobjidl_core.h keeps these behind _WIN32_IE >= 0x0700,
 #   SHCreateItemFromIDList         and the driver compiles the RTL with /D_WIN32_IE=0x0600.
+#   AssocGetPerceivedType          shlwapi.h gates it behind _WIN32_IE >= 0x0603.
 #   IWIC*_Proxy, WIC*_Proxy        windowscodecs' C-callable WIC proxies: no SDK header declares
 #     (windowscodecs only)         them; wincodec.h has only the C++ vtable macro of the base name.
-$noDeclApi = @('DllGetVersion', 'DllGetVersionEx', 'SHCreateItemFromParsingName', 'SHCreateItemFromIDList')
+$noDeclApi = @('DllGetVersion', 'DllGetVersionEx', 'SHCreateItemFromParsingName', 'SHCreateItemFromIDList', 'AssocGetPerceivedType')
 
 # ---------- 0b. gdiplus 二级分组 (2026-09-20) ----------
 # gdiplus 家族单文件已达 110 桩/828 行, 按对象域拆 5 份输出到子目录 OutDir\gdiplus\。
@@ -195,13 +198,92 @@ $seen = @{}
 $counts = @{}
 
 # commctrl macros that wrap a real function: they cannot be used as a function-pointer cast
-# target (the identifier is undeclared -> C2065). key = Declare alias; fn = real function to
+# target (the identifier is undeclared -> C2065). Key = Declare alias; fn = real function to
 # call; extra = literal args appended after the original ones.
-#   ImageList_AddIcon(himl,hicon)     -> ImageList_Add(himl,hicon,0)
-#   ImageList_ReplaceIcon(himl,i,hicon) -> ImageList_Replace(himl,i,hicon)
-$macroMap = @{
-    'ImageList_AddIcon'     = @{ fn = 'ImageList_Add';     extra = @('0') }
-    'ImageList_ReplaceIcon' = @{ fn = 'ImageList_Replace'; extra = @() }
+# ImageList_AddIcon / ImageList_ReplaceIcon are handled by $specialBodies below because
+# their correct HICON routing and 64-bit handle zero-extension are not a simple rename.
+$macroMap = @{}
+
+# Semantic fixes that used to live as hand edits in vb6_di_user32_stubs.c. They must stay
+# in the generator so a symbol-level regeneration (add-only carry-over only preserves
+# symbols absent from the new session) cannot silently replace them with raw forwarders:
+#   * HBITMAP/HICON are 32-bit kernel handles carried in VB Long -> zero-extend before call;
+#   * HIMAGELIST is a comctl32 heap pointer -> never truncate it;
+#   * ImageList_AddIcon/ReplaceIcon must reach ImageList_ReplaceIcon (HICON), not
+#     ImageList_Add/Replace (HBITMAP).
+$specialBodies = @{
+    'GetWindowLongA' = @(
+        'intptr_t __stdcall {FN}(intptr_t hWnd, intptr_t nIndex) {',
+        '    /* GWL_WNDPROC(-4): Common-Controls v6 manifest makes the ANSI query return a',
+        '       64-bit user32 WOW64 thunk (0xFFFFxxxx) that a 32-bit process cannot execute;',
+        '       use GetWindowLongW for this index so VB6 subclass thunks get a real address. */',
+        '    if (nIndex == -4)',
+        '        return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindowLongW)(hWnd, nIndex);',
+        '    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetWindowLongA)(hWnd, nIndex);',
+        '}'
+    )
+    'SetWindowLongA' = @(
+        'intptr_t __stdcall {FN}(intptr_t Hwnd, intptr_t nIndex, intptr_t dwNewLong) {',
+        '    /* knife #305 (420th): the return of GWL_WNDPROC(-4) (old proc) must not use the A',
+        '     * variant either - same root cause as GetWindowLongA: under a v6 manifest, the ANSI',
+        '     * form of a system-class window returns a WOW64 ANSI thunk (0xFFFFxxxx, not',
+        '     * executable in a 32-bit process). Use the W variant to return the real proc address. */',
+        '    if (nIndex == -4)',
+        '        return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongW)(Hwnd, nIndex, dwNewLong);',
+        '    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))SetWindowLongA)(Hwnd, nIndex, dwNewLong);',
+        '    if (getenv("C3_GF_TRACE")) {',
+        '        fprintf(stderr, "[SWL] hwnd=%p idx=%ld new=%p old=%p\n",',
+        '                (void*)Hwnd, (long)nIndex, (void*)dwNewLong, (void*)r);',
+        '        fflush(stderr);',
+        '    }',
+        '    return r;',
+        '}'
+    )
+    'ImageList_Add' = @(
+        'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t hBmpImage, intptr_t hBMMask) {',
+        '    /* knife #364: VB StdPicture.Handle is an OLE_HANDLE (uint32, not LONG); a .ctl',
+        '     * calls `ImageList_Add himl, Picture.Handle, 0` where the VB Long -> LongPtr',
+        '     * widening is sign-extended (bit31=1 -> high 32 bits all F). Windows x64 guarantees',
+        '     * HBITMAP lies within the low 4GB (MS docs: "handles are meaningful only in the',
+        '     * low 24 bits") - so zero-extend the three handle params at the DI layer, fixing',
+        '     * ComCtlsDemo where every ImageList-bound icon (ListView/Toolbar/StatusBar/Menu/',
+        '     * TabStrip/TreeView/ImageCombo/CoolBar) failed to display. */',
+        '    hBmpImage = (intptr_t)(uintptr_t)(uint32_t)hBmpImage;',
+        '    hBMMask   = (intptr_t)(uintptr_t)(uint32_t)hBMMask;',
+        '    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_Add)(hImageList, hBmpImage, hBMMask);',
+        '}'
+    )
+    'ImageList_AddIcon' = @(
+        'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t hIcon) {',
+        '    /* knife #305 (374th): do NOT fold hImageList to 32 bits. HIMAGELIST is not a kernel',
+        '       handle (the #364 "handles fit in the low 4GB" holds only for HBITMAP/HICON); it is',
+        '       a comctl32 heap pointer - x64 observed values like 0x1F7_00D8A790, and truncating',
+        '       makes ImageList_ReplaceIcon always return -1. The #371 "icons all lost in',
+        '       Toolbar/ListView/TabStrip after the icon path was added" was exactly this slot:',
+        '       the icon itself is fine (the same HICON draws via DrawIconEx); it is the list',
+        '       handle that got folded. hIcon is still zero-extended (it is an HICON, #364 rule). */',
+        '    hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;',
+        '    /* SDK: ImageList_AddIcon(himl, hicon) is a macro for ImageList_ReplaceIcon(himl, -1, hicon).',
+        '     * The old impl called ImageList_Add(himl, hIcon, 0), which is wrong (ImageList_Add',
+        '     * expects an HBITMAP; passing an HICON is undefined behavior). */',
+        '    return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, -1, (HICON)hIcon);',
+        '}'
+    )
+    'ImageList_AddMasked' = @(
+        'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t hBmpImage, intptr_t crMask) {',
+        '    hBmpImage = (intptr_t)(uintptr_t)(uint32_t)hBmpImage;',
+        '    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))ImageList_AddMasked)(hImageList, hBmpImage, crMask);',
+        '}'
+    )
+    'ImageList_ReplaceIcon' = @(
+        'intptr_t __stdcall {FN}(intptr_t hImageList, intptr_t ImgIndex, intptr_t hIcon) {',
+        '    hIcon = (intptr_t)(uintptr_t)(uint32_t)hIcon;',
+        '    /* old impl called ImageList_Replace (wants two HBITMAPs) instead of',
+        '     * ImageList_ReplaceIcon (wants an HICON). knife #374: hImageList is NOT folded to',
+        '     * 32 bits (HIMAGELIST is a comctl32 heap pointer, see AddIcon above). */',
+        '    return ((intptr_t (WINAPI *)(intptr_t, int, HICON))ImageList_ReplaceIcon)(hImageList, (int)ImgIndex, (HICON)hIcon);',
+        '}'
+    )
 }
 
 foreach ($s in $order) {
@@ -292,6 +374,13 @@ foreach ($s in $order) {
     }
 
     $out = $bodies[$bodyKey]
+    if ($specialBodies.ContainsKey($api)) {
+        $out.Add('/* ' + $api + ' */')
+        foreach ($ln in $specialBodies[$api]) { $out.Add($ln.Replace('{FN}', $s)) }
+        $out.Add('')
+        $counts[$bodyKey]++
+        continue
+    }
     $out.Add('/* ' + ($s -replace '^vb6_di_', '') + ' */')
     # commctrl macro aliases cannot be cast-to-function-pointer; route them through the real
     # underlying function with any literal args the macro injects.

@@ -86,6 +86,10 @@
     if (!projectTitle_.empty()) {
         entry.emitLine("vb6_SetAppTitle(L\"" + escapeWideCString(projectTitle_)
                     + "\");  /* 账 #592/#605: App.Title = .vbp 的 Title */");
+        if (!appHelpFile_.empty()) {
+            entry.emitLine("vb6_SetAppHelpFile(L\"" + escapeWideCString(appHelpFile_)
+                    + "\");  /* App.HelpFile = .vbp 的 HelpFile */");
+        }
         // 第387格: ActiveX DLL 里的 `Set HostApp = App` + `HostApp.Major` 是 VBMAN 的活路径 ——
         // 版本三档/信息串同一位播种（与本块同一道闸: 种子为空一行不发）。
         if (appMajor_ != 1 || appMinor_ != 0 || appRevision_ != 0) {

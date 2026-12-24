@@ -85,12 +85,20 @@ intptr_t __stdcall vb6_di_StrFormatByteSizeW(double srcSize, intptr_t ptrDstStri
     int64_t raw = vb6_di_cur_raw(srcSize);
     return ((intptr_t (WINAPI *)(int64_t, intptr_t, intptr_t))StrFormatByteSizeW)(raw, ptrDstString, sizeDstStringInChars);
 }
-/* WindowFromPoint / ChildWindowFromPoint / LBItemFromPt: Currency (ByVal) 承载打包 POINT */
-intptr_t __stdcall vb6_di_WindowFromPoint(double XY) {
-    return ((intptr_t (WINAPI *)(int64_t))WindowFromPoint)(vb6_di_cur_raw(XY));
+/* WindowFromPoint / ChildWindowFromPoint: Declare 里常见把 ByVal POINTAPI 展成
+ * 两个 ByVal Long 的写法（x86 stdcall 栈布局与 8 字节 POINT 完全相同）：
+ *   Private Declare Function WindowFromPoint Lib "user32" (ByVal xPoint As Long, ByVal yPoint As Long) As Long
+ * 生成码按这条 VB 声明发 `(int32_t xPoint, int32_t yPoint)` 调用；旧桩却按
+ * `double XY` (Currency) 收，x86 下把两个 int32 当 double 读，得到垃圾坐标，
+ * 导致 SnowCalcButton 判断 `WindowFromPoint(...) = UserControl.hWnd` 永假，
+ * Click 事件整条不发（下拉按钮点不开 frmCalculator）。按真实签名收 x/y。 */
+intptr_t __stdcall vb6_di_WindowFromPoint(int32_t xPoint, int32_t yPoint) {
+    POINT pt; pt.x = xPoint; pt.y = yPoint;
+    return (intptr_t)WindowFromPoint(pt);
 }
-intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, double XY) {
-    return ((intptr_t (WINAPI *)(intptr_t, int64_t))ChildWindowFromPoint)(hWndParent, vb6_di_cur_raw(XY));
+intptr_t __stdcall vb6_di_ChildWindowFromPoint(intptr_t hWndParent, int32_t xPoint, int32_t yPoint) {
+    POINT pt; pt.x = xPoint; pt.y = yPoint;
+    return (intptr_t)ChildWindowFromPoint((HWND)hWndParent, pt);
 }
 intptr_t __stdcall vb6_di_LBItemFromPt(intptr_t hLB, double XY, intptr_t bAutoScroll) {
     return ((intptr_t (WINAPI *)(intptr_t, int64_t, intptr_t))LBItemFromPt)(hLB, vb6_di_cur_raw(XY), bAutoScroll);
@@ -198,6 +206,24 @@ intptr_t __stdcall vb6_di_GetWindow(intptr_t hWnd, intptr_t wCmd) {
 intptr_t __stdcall vb6_di_TrackMouseEvent(intptr_t lpEventTrack) {
     return (intptr_t)TrackMouseEvent((LPTRACKMOUSEEVENT)(uintptr_t)lpEventTrack);
 }
+/* 账 #305 第四百七刀 (簇D1): McListBox.ctl:215 `Declare Function TrackMouseEventComCtl Lib
+ * "Comctl32" Alias "_TrackMouseEvent"` —— C3 把带下划线前缀的 Alias 规范成 vb6_di_vb6__TrackMouseEvent
+ * (见 cgen_decl_api.cpp), 生成器 Substring(7) 会得到不存在的 "vb6__TrackMouseEvent" 而误发坏桩
+ * (RTL 里 C2065 连累全体工程)。故此符号留手, 生成器 step-2 检测到 vb6_di_stubs.c 已定义即跳过。
+ * _TrackMouseEvent 在老 SDK 是 commctrl.h 宏、在新 SDK 由 comctl32/uxtheme 按名导出; 为避免宏/链接
+ * 歧义, 走 GetProcAddress 动态解析 (与 SetWindowTheme 同一手法), 先 comctl32 再退 user32。 */
+intptr_t __stdcall vb6_di_vb6__TrackMouseEvent(intptr_t lpEventTrack) {
+    typedef BOOL(WINAPI* fnTrackMouseEvent)(LPTRACKMOUSEEVENT);
+    static fnTrackMouseEvent pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"comctl32.dll");
+        if (!h) h = LoadLibraryW(L"comctl32.dll");
+        if (h) pfn = (fnTrackMouseEvent)GetProcAddress(h, "_TrackMouseEvent");
+        if (!pfn) pfn = TrackMouseEvent;
+    }
+    if (pfn) return (intptr_t)pfn((LPTRACKMOUSEEVENT)(uintptr_t)lpEventTrack);
+    return 0;
+}
 /* SetWindowTheme 在 uxtheme.dll (无 user32 导出), 动态解析避免引入 uxtheme.lib. */
 intptr_t __stdcall vb6_di_SetWindowTheme(intptr_t hWnd, intptr_t pszSubAppName, intptr_t pszSubIdList) {
     typedef intptr_t(WINAPI* fnSetWindowTheme)(intptr_t, intptr_t, intptr_t);
@@ -209,6 +235,31 @@ intptr_t __stdcall vb6_di_SetWindowTheme(intptr_t hWnd, intptr_t pszSubAppName, 
     }
     if (pfn) return pfn(hWnd, pszSubAppName, pszSubIdList);
     return 0;
+}
+
+/* 枚举进程用例 (EnumProc): 三个 Declare 缺桩导致 LNK2019。放在手维护文件里,
+ * 生成器识别 vb6_di_stubs.c 已定义即跳过, regen 不会丢。 */
+/* LocalAlloc (kernel32) — ByVal Long(flags)/LongPtr(size): 逐槽 intptr_t */
+intptr_t __stdcall vb6_di_LocalAlloc(intptr_t uFlags, intptr_t uBytes) {
+    return ((intptr_t (WINAPI *)(UINT, SIZE_T))LocalAlloc)((UINT)uFlags, (SIZE_T)(uintptr_t)uBytes);
+}
+/* QueryDosDeviceW (kernel32) — ByVal LongPtr 名字/目标 + ByVal Long 长度 */
+intptr_t __stdcall vb6_di_QueryDosDeviceW(intptr_t lpDeviceName, intptr_t lpTargetPath, intptr_t ucchMax) {
+    return ((intptr_t (WINAPI *)(LPCWSTR, LPWSTR, DWORD))QueryDosDeviceW)(
+        (LPCWSTR)(uintptr_t)lpDeviceName, (LPWSTR)(uintptr_t)lpTargetPath, (DWORD)(uintptr_t)ucchMax);
+}
+/* NtQuerySystemInformation (ntdll, 私有导出) — 动态解析, 不引 ntdll.lib。
+ * 四个槽: ByVal class + byref/val 指针 + byval len + byref 出参; 均按 intptr_t 承载。 */
+intptr_t __stdcall vb6_di_NtQuerySystemInformation(intptr_t SystemInformationClass, intptr_t SystemInformation, intptr_t SystemInformationLength, intptr_t ReturnLength) {
+    typedef intptr_t(WINAPI* fnNtQuerySI)(intptr_t, void*, intptr_t, void*);
+    static fnNtQuerySI pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"ntdll.dll");
+        if (!h) h = LoadLibraryW(L"ntdll.dll");
+        if (h) pfn = (fnNtQuerySI)GetProcAddress(h, "NtQuerySystemInformation");
+    }
+    if (pfn) return pfn(SystemInformationClass, (void*)(uintptr_t)SystemInformation, SystemInformationLength, (void*)(uintptr_t)ReturnLength);
+    return (intptr_t)0xC0000001; /* STATUS_UNSUCCESSFUL */
 }
 
 
@@ -236,6 +287,46 @@ void* __stdcall vb6_di_ord_12(void* a, intptr_t b) {
     }
     if (pfn) return pfn(a, (int32_t)b);
     return NULL;
+}
+
+/* 账 #305 第49刀 (真语料 VBWebView2): 三枚**按名** Declare 转发桩。C3 对 `Declare ...
+ * Lib "x" Function <name>` 发 `extern <ret> __stdcall vb6_di_<name>(...)`（Fix 076），
+ * RTL 必须给实现，否则链接期 LNK2019。动态 GetProcAddress 解析目标 DLL，不新增 link 依赖。
+ * 原型逐字对齐 C3 生成头（x86 装饰按参数字节 @N；x64 不装饰，按纯名匹配）。
+ *   vb6_di_SHCreateMemStream(void*, int32_t)            @8   ← shlwapi  具名导出
+ *   vb6_di_CreateEventW(int32_t, int32_t, int32_t, int32_t) @16 ← kernel32
+ *   vb6_di_CoWaitForMultipleHandles(int32_t×3, void*, int32_t*) @20 ← ole32 */
+void* __stdcall vb6_di_SHCreateMemStream(void* pInit, int32_t cbInit) {
+    typedef void* (WINAPI *fnSCMS)(const void*, uint32_t);
+    static fnSCMS pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"shlwapi.dll");
+        if (!h) h = LoadLibraryW(L"shlwapi.dll");
+        if (h) pfn = (fnSCMS)GetProcAddress(h, "SHCreateMemStream");
+    }
+    return pfn ? pfn((const void*)pInit, (uint32_t)cbInit) : NULL;
+}
+intptr_t __stdcall vb6_di_CreateEventW(int32_t lpEventAttributes, int32_t bManualReset,
+                                       int32_t bInitialState, int32_t lpName) {
+    /* LPSECURITY_ATTRIBUTES / LPCWSTR 在 VB6 Declare 里被写成 Long (x86 指针截断到 int32，
+       与调用方 C3 交回的实际指针一致); 经由整型回 casts。CreateEventW 由 windows.h 声明。 */
+    return (intptr_t)CreateEventW((LPSECURITY_ATTRIBUTES)(UINT_PTR)lpEventAttributes,
+                                  (BOOL)bManualReset, (BOOL)bInitialState,
+                                  (LPCWSTR)(UINT_PTR)lpName);
+}
+intptr_t __stdcall vb6_di_CoWaitForMultipleHandles(int32_t dwFlags, int32_t dwTimeout,
+                                                   int32_t cHandles, void* pHandles,
+                                                   int32_t* lpdwindex) {
+    typedef int32_t (WINAPI *fnCWFMH)(int32_t, int32_t, int32_t, const void*, int32_t*);
+    static fnCWFMH pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"ole32.dll");
+        if (!h) h = LoadLibraryW(L"ole32.dll");
+        if (h) pfn = (fnCWFMH)GetProcAddress(h, "CoWaitForMultipleHandles");
+    }
+    /* 解析不到: 返回 CO_E_NOTINITIALIZED (0x800401E0) 常量，调用点按 HRESULT 判定不崩。 */
+    return pfn ? (intptr_t)pfn(dwFlags, dwTimeout, cHandles, (const void*)pHandles, lpdwindex)
+               : (intptr_t)0x800401E0L;
 }
 
 /* Fix 093a: COMCTL32 ordinal #413 forwarding stub (DefSubclassProc).
@@ -858,4 +949,218 @@ intptr_t __stdcall vb6_di_WriteConsoleW(intptr_t hConsoleOutput, void* lpBuffer,
 intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t idHook, int32_t lpfn, int32_t hmod, int32_t dwThreadId) {
     return ((intptr_t (WINAPI *)(int, HOOKPROC, HINSTANCE, DWORD))SetWindowsHookExA)
            (idHook, (HOOKPROC)(UINT_PTR)lpfn, (HINSTANCE)(UINT_PTR)hmod, (DWORD)dwThreadId);
+}
+
+/* ================= VBA IDE 互操作 shim (EbMode) =================
+ * VB6 语义：真 VB6 宿主里 vba6.dll 常驻，`EbMode` 用来问“IDE 是否处于中断态”。
+ * cSubclasser 一类机器码（McListBox.ctl:3438-3462）会**无条件**把 pEbMode 的
+ * 相对位移 patch 进代码缓冲。我方运行时没有 vba6 → 地址 0 → thunk 里 call 0
+ * （实测 eip=00000000 / 0xC0000096 @0x610070，x86 专属、概率型）。
+ * 这里按 VB6 语义补上这一格：EbMode 返回 0（运行中），模块名照旧接受。
+ * 这组定义原先内联在 vb6_di_win32_stubs.c；生成器重写族文件时只带走
+ * `vb6_di_*` 转发块，会把它和 nameIs/isVbaModule 助手一并丢掉（C2065）。
+ * 移到手写档后生成器按符号表跳过同名的 GetModuleHandleA/GetProcAddress。 */
+int __stdcall vb6_vba_EbMode(void) { return 0; }
+
+/* 名字比较要同时吃 ANSI 与 Unicode 两种实参：VB6 的 Declare 走 A 版 API 时
+ * ByVal String 交的是窄串，但同一条桩也可能被 Unicode 调用侧用到。 */
+static int vb6_di_nameIs(const void* n, const char* want) {
+    const unsigned char* b = (const unsigned char*)n;
+    if (!b || !b[0]) return 0;
+    if (b[1] == 0) {
+        const wchar_t* w = (const wchar_t*)n;
+        int i = 0;
+        for (; want[i] && i < 63; i++) {
+            wchar_t c = w[i];
+            if (c == 0) return 0;
+            if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
+            if (c != (wchar_t)want[i]) return 0;
+        }
+        return w[i] == 0;
+    } else {
+        int i = 0;
+        for (; want[i] && i < 63; i++) {
+            unsigned char c = b[i];
+            if (c == 0) return 0;
+            if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+            if (c != (unsigned char)want[i]) return 0;
+        }
+        return b[i] == 0;
+    }
+}
+
+static int vb6_di_isVbaModule(const void* n) {
+    return vb6_di_nameIs(n, "vba6") || vb6_di_nameIs(n, "vba6.dll") ||
+           vb6_di_nameIs(n, "vba5") || vb6_di_nameIs(n, "vba5.dll");
+}
+
+intptr_t __stdcall vb6_di_GetModuleHandleA(BSTR lpModuleName) {
+    if (getenv("C3_GF_TRACE") && lpModuleName) {
+        const unsigned char* b = (const unsigned char*)lpModuleName;
+        fprintf(stderr, "[GMA] raw=%02x %02x %02x %02x %02x %02x %02x %02x\n",
+                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+        fflush(stderr);
+    }
+    if (vb6_di_isVbaModule(lpModuleName)) {
+        if (getenv("C3_GF_TRACE")) {
+            fprintf(stderr, "[VBA] GetModuleHandleA(vba) -> EbMode shim %p\n",
+                    (void*)&vb6_vba_EbMode);
+            fflush(stderr);
+        }
+        return (intptr_t)(void*)&vb6_vba_EbMode;
+    }
+    return ((intptr_t (WINAPI *)(BSTR))GetModuleHandleA)(lpModuleName);
+}
+
+/* GetProcAddress */
+intptr_t __stdcall vb6_di_GetProcAddress(intptr_t hModule, BSTR lpProcName) {
+    if ((intptr_t)(void*)&vb6_vba_EbMode == hModule && vb6_di_nameIs(lpProcName, "ebmode")) {
+        if (getenv("C3_GF_TRACE")) {
+            fprintf(stderr, "[VBA] GetProcAddress(EbMode) -> %p\n", (void*)&vb6_vba_EbMode);
+            fflush(stderr);
+        }
+        return (intptr_t)(void*)&vb6_vba_EbMode;
+    }
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetProcAddress)(hModule, lpProcName);
+}
+
+/* ---- Beta 1.3 VBDX9BAS / VBDX9.TLB 用到的 Declare 与 typelib [dllimport] ----
+ * mouse_event / joyGet* 是普通 Declare (user32/winmm)，旧会话生成的桩族里没有这两组，
+ * 这里按手写符号补齐 (gen_di_stubs.ps1 见本文件已有定义会跳过)。
+ * D3DX 系列与 Direct3DCreate9 来自 VBDX9.TLB 的 TKIND_MODULE [dllimport] (d3d9.dll /
+ * d3dx9_39.dll)。项目不链接 DirectX SDK 的 import lib，故按 DLL 名动态取地址转发。 */
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+
+void __stdcall vb6_di_mouse_event(int32_t dwFlags, int32_t dx, int32_t dy,
+                                  int32_t cButtons, int32_t dwExtraInfo) {
+    ((void (WINAPI *)(DWORD, DWORD, DWORD, DWORD, ULONG_PTR))mouse_event)(
+        (DWORD)dwFlags, (DWORD)dx, (DWORD)dy, (DWORD)cButtons, (ULONG_PTR)(intptr_t)dwExtraInfo);
+}
+
+intptr_t __stdcall vb6_di_joyGetNumDevs(void) {
+    return ((intptr_t (WINAPI *)(void))joyGetNumDevs)();
+}
+
+intptr_t __stdcall vb6_di_joyGetPosEx(intptr_t uJoyID, void* pji) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))joyGetPosEx)(uJoyID, pji);
+}
+
+static FARPROC vb6_di_d3dx_proc(const char* name) {
+    static HMODULE mod = NULL;
+    if (!mod) {
+        static const char* const kDlls[] = {
+            "d3dx9_39.dll", "d3dx9_43.dll", "d3dx9_42.dll", "d3dx9_41.dll",
+            "d3dx9_40.dll", "d3dx9_38.dll", "d3dx9_36.dll", "d3dx9.dll"
+        };
+        for (size_t i = 0; i < sizeof(kDlls) / sizeof(kDlls[0]) && !mod; i++) {
+            mod = LoadLibraryA(kDlls[i]);
+        }
+    }
+    return mod ? GetProcAddress(mod, name) : NULL;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateFontW(void* p1, intptr_t p2, intptr_t p3, intptr_t p4,
+                                          intptr_t p5, intptr_t p6, intptr_t p7, intptr_t p8,
+                                          intptr_t p9, intptr_t p10, intptr_t p11, void* p12) {
+    typedef intptr_t (WINAPI *Fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateFontW");
+    return fn ? fn(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12) : (intptr_t)0x8876086C;
+}
+
+intptr_t __stdcall vb6_di_D3DXSaveSurfaceToFileW(intptr_t p1, intptr_t p2, void* p3,
+                                                 void* p4, void* p5) {
+    typedef intptr_t (WINAPI *Fn)(intptr_t, intptr_t, void*, void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXSaveSurfaceToFileW");
+    return fn ? fn(p1, p2, p3, p4, p5) : (intptr_t)0x8876086C;
+}
+
+void* __stdcall vb6_di_Direct3DCreate9(intptr_t sdkVersion) {
+    typedef void* (WINAPI *Fn)(intptr_t);
+    static HMODULE mod = NULL;
+    static Fn fn = NULL;
+    if (!mod) mod = LoadLibraryA("d3d9.dll");
+    if (!fn && mod) fn = (Fn)GetProcAddress(mod, "Direct3DCreate9");
+    return fn ? fn(sdkVersion) : NULL;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateTexture(void* p1, intptr_t p2, intptr_t p3, intptr_t p4,
+                                            intptr_t p5, intptr_t p6, intptr_t p7, void* p8) {
+    typedef intptr_t (WINAPI *Fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  intptr_t, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateTexture");
+    return fn ? fn(p1, p2, p3, p4, p5, p6, p7, p8) : (intptr_t)0x8876086C;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateSprite(void* p1, void* p2) {
+    typedef intptr_t (WINAPI *Fn)(void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateSprite");
+    return fn ? fn(p1, p2) : (intptr_t)0x8876086C;
+}
+
+void __stdcall vb6_di_D3DXMatrixTransformation2D(void* p1, void* p2, float p3, void* p4,
+                                                 void* p5, float p6, void* p7) {
+    typedef void (WINAPI *Fn)(void*, void*, float, void*, void*, float, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXMatrixTransformation2D");
+    if (fn) fn(p1, p2, p3, p4, p5, p6, p7);
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateLine(void* p1, void* p2) {
+    typedef intptr_t (WINAPI *Fn)(void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateLine");
+    return fn ? fn(p1, p2) : (intptr_t)0x8876086C;
+}
+
+intptr_t __stdcall vb6_di_D3DXCreateTextureFromFileExW(
+    void* p1, intptr_t p2, intptr_t p3, intptr_t p4, intptr_t p5, intptr_t p6,
+    intptr_t p7, intptr_t p8, intptr_t p9, intptr_t p10, intptr_t p11,
+    void* p12, void* p13, void* p14) {
+    typedef intptr_t (WINAPI *Fn)(void*, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                  void*, void*, void*);
+    static Fn fn = NULL;
+    if (!fn) fn = (Fn)vb6_di_d3dx_proc("D3DXCreateTextureFromFileExW");
+    return fn ? fn(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14)
+              : (intptr_t)0x8876086C;
+}
+
+/* ---- Additional GDI/User32 Declare stubs used by APIBible ----
+ * A-version String parameters are delivered by generated code as char* ANSI
+ * buffers (vb6_BSTR_ToANSI_cap); keep the incoming pointer verbatim. */
+intptr_t __stdcall vb6_di_SetWindowTextA(intptr_t hwnd, void* lpString) {
+    return ((intptr_t (WINAPI *)(intptr_t, const char*))SetWindowTextA)(
+        hwnd, (const char*)lpString);
+}
+intptr_t __stdcall vb6_di_GetWindowTextA(intptr_t hwnd, void* lpString, intptr_t cch) {
+    return ((intptr_t (WINAPI *)(intptr_t, char*, int))GetWindowTextA)(
+        hwnd, (char*)lpString, (int)cch);
+}
+intptr_t __stdcall vb6_di_FrameRect(intptr_t hDC, void* lpRect, intptr_t hBrush) {
+    return ((intptr_t (WINAPI *)(intptr_t, const RECT*, intptr_t))FrameRect)(
+        hDC, (const RECT*)lpRect, hBrush);
+}
+intptr_t __stdcall vb6_di_SetPixelV(intptr_t hDC, intptr_t X, intptr_t Y, intptr_t crColor) {
+    return ((intptr_t (WINAPI *)(intptr_t, int, int, COLORREF))SetPixelV)(
+        hDC, (int)X, (int)Y, (COLORREF)crColor);
+}
+intptr_t __stdcall vb6_di_CreatePolygonRgn(void* lpPoint, intptr_t nCount, intptr_t nPolyFillMode) {
+    return ((intptr_t (WINAPI *)(const POINT*, int, int))CreatePolygonRgn)(
+        (const POINT*)lpPoint, (int)nCount, (int)nPolyFillMode);
+}
+intptr_t __stdcall vb6_di_GetNearestColor(intptr_t hDC, intptr_t crColor) {
+    return ((intptr_t (WINAPI *)(intptr_t, COLORREF))GetNearestColor)(
+        hDC, (COLORREF)crColor);
+}
+intptr_t __stdcall vb6_di_SaveDC(intptr_t hDC) {
+    return ((intptr_t (WINAPI *)(intptr_t))SaveDC)(hDC);
+}
+intptr_t __stdcall vb6_di_RestoreDC(intptr_t hDC, intptr_t nSavedDC) {
+    return ((intptr_t (WINAPI *)(intptr_t, int))RestoreDC)(hDC, (int)nSavedDC);
 }

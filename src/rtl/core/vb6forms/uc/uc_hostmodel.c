@@ -35,6 +35,69 @@ static int32_t g_host_438_member = 0;
 
 int32_t vb6_Host_Error438Count(void) { return g_host_438_member; }
 
+// === 窗体 Public 成员晚绑定分派 ===
+// 生成码在模块初始化时按 Win32 窗体类名登记；宿主模型在标准属性/方法之前先问这里。
+// `WithEvents wCalc As frmCalculator` 被 cgen 当通用对象走 vb6_ComSetProp/ComCall，
+// 以前 .Style 被下面通用的 `Style -> vb6_SetButtonStyle` 吞掉、.pLoadForm 落未知，
+// 导致计算器永远保持设计期蓝色皮肤、传值也不生效。
+#define VB6_FORM_PUB_MAX 64
+typedef struct {
+    wchar_t cls[128];
+    vb6_FormPubSetPropFn setProp;
+    vb6_FormPubGetPropFn getProp;
+    vb6_FormPubCallFn call;
+} vb6_FormPubRec;
+static vb6_FormPubRec g_formPub[VB6_FORM_PUB_MAX];
+static int32_t g_formPubCount = 0;
+
+void vb6_RegisterFormPublicMembers(const char* className,
+                                   vb6_FormPubSetPropFn setProp,
+                                   vb6_FormPubGetPropFn getProp,
+                                   vb6_FormPubCallFn call) {
+    if (!className || !className[0]) return;
+    wchar_t wc[128];
+    int i = 0;
+    for (; className[i] && i < 127; i++) wc[i] = (wchar_t)(unsigned char)className[i];
+    wc[i] = 0;
+    for (int32_t k = 0; k < g_formPubCount; k++) {
+        if (_wcsicmp(g_formPub[k].cls, wc) == 0) {
+            g_formPub[k].setProp = setProp;
+            g_formPub[k].getProp = getProp;
+            g_formPub[k].call = call;
+            return;
+        }
+    }
+    if (g_formPubCount >= VB6_FORM_PUB_MAX) return;
+    vb6_FormPubRec* r = &g_formPub[g_formPubCount++];
+    wcscpy_s(r->cls, 128, wc);
+    r->setProp = setProp;
+    r->getProp = getProp;
+    r->call = call;
+}
+
+static vb6_FormPubRec* vb6_formPubFind(void* hwnd) {
+    if (!hwnd || !IsWindow((HWND)hwnd)) return NULL;
+    wchar_t cls[128] = {0};
+    if (!GetClassNameW((HWND)hwnd, cls, 127)) return NULL;
+    for (int32_t k = 0; k < g_formPubCount; k++) {
+        if (_wcsicmp(g_formPub[k].cls, cls) == 0) return &g_formPub[k];
+    }
+    return NULL;
+}
+
+int32_t vb6_FormPublicSetProp(void* hwnd, const wchar_t* name, const void* inV) {
+    vb6_FormPubRec* r = vb6_formPubFind(hwnd);
+    return (r && r->setProp) ? r->setProp(hwnd, name, inV) : 0;
+}
+int32_t vb6_FormPublicGetProp(void* hwnd, const wchar_t* name, void* outV) {
+    vb6_FormPubRec* r = vb6_formPubFind(hwnd);
+    return (r && r->getProp) ? r->getProp(hwnd, name, outV) : 0;
+}
+int32_t vb6_FormPublicCall(void* hwnd, const wchar_t* name, int32_t argc, void** argv, void* outV) {
+    vb6_FormPubRec* r = vb6_formPubFind(hwnd);
+    return (r && r->call) ? r->call(hwnd, name, argc, argv, outV) : 0;
+}
+
 // ============================================================
 // 窗体/控件登记 (供宿主对象分派)
 // ============================================================

@@ -19,6 +19,24 @@
     header_ = h_.str();
     source_ = c_.str();
 
+    // 账 #b851 (KafraDesk 簇 D/A3): typelib [dllimport] 函数 (WinSubHook.tlb 的 CopyMemory/
+    //   GetWindowRect/CallWindowProc…) 的 DI 桩 extern 原型。正文里已发 vb6_di_<入口> 调用,
+    //   原型插到本模块头最后一个 #endif 之前 (注意: 生成头在 #endif /* VB6CGEN_X_H */ 之后
+    //   还有 `extern void vb6_mod_X_init(void);`, 所以取 rfind, 仍落在头 guard 内)。
+    if (!typelibDiProtos_.empty()) {
+        std::string protoBlock = "\n/* typelib dllimport DI prototypes (b851) */\n";
+        for (const auto& kv : typelibDiProtos_) {
+            const std::string& tgt = kv.first;
+            std::string guard = "VB6_TLBDI_";
+            for (char c : tgt) guard += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? (char)std::toupper((unsigned char)c) : '_';
+            guard += "_DEFINED";
+            protoBlock += "#ifndef " + guard + "\n#define " + guard + "\n" + kv.second + "\n#endif\n";
+        }
+        const size_t ep = header_.rfind("#endif");
+        if (ep != std::string::npos) header_.insert(ep, protoBlock);
+        else header_ += protoBlock;
+    }
+
     // 账 §56.52: 裁掉本模块没用到的跨模块 include (固定行为, 无开关)。
     // ⚠ 必须排在下面那段「P6.3 前向 typedef」注入**之前** —— 那批 typedef 里带
     // `vb6_cls_<X>` 字样, 若先注入再裁, 兜底文本反查会把它当成「引用了 X」⇒ 白留一个头。
@@ -89,6 +107,23 @@
             typedefBlock += "\n// VB6类类型前向声明\n";
             for (const auto& clsName : usedClassTypes_) {
                 typedefBlock += "typedef struct vb6_cls_" + clsName + " vb6_cls_" + clsName + ";\n";
+            }
+        }
+        for (const auto& u : usedUdtTypes_) ensureRawRecordType(u);
+        if (!usedRawRecordDefOrder_.empty()) {
+            std::string rawDefs = "\n/* VB6_RAW_RECORD_DEFS_BEGIN */\n";
+            for (const auto& rawName : usedRawRecordDefOrder_) {
+                auto dit = usedRawRecordDefs_.find(rawName);
+                if (dit != usedRawRecordDefs_.end()) rawDefs += dit->second;
+            }
+            rawDefs += "/* VB6_RAW_RECORD_DEFS_END */\n";
+            if (!rawDefs.empty()) {
+                std::string rmarker = "#include \"vb6rtl.h\"";
+                size_t rpos = header_.find(rmarker);
+                if (rpos != std::string::npos) {
+                    rpos = header_.find('\n', rpos);
+                    if (rpos != std::string::npos) header_.insert(rpos + 1, rawDefs);
+                }
             }
         }
         // Fix 010: VB6 UDT类型前向声明

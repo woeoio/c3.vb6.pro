@@ -13,15 +13,37 @@
 #include <string>
 #include <map>
 #include <set>
+#include <memory>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <iostream>
 
 namespace vb6c3 {
 
+// 全工程共享的只读名字集合: 内部只持一枚 shared_ptr (539 个模块不各自深拷),
+// count() 保留 .count(...) 调用形态供静态哨兵核对唯一消费点。
+struct SharedNameSet {
+    std::shared_ptr<const std::unordered_set<std::string>> data;
+
+    SharedNameSet() = default;
+    SharedNameSet(std::shared_ptr<const std::unordered_set<std::string>> s)
+        : data(std::move(s)) {}
+    SharedNameSet& operator=(std::shared_ptr<const std::unordered_set<std::string>> s) {
+        data = std::move(s);
+        return *this;
+    }
+    size_t count(const std::string& key) const {
+        return data ? data->count(key) : 0;
+    }
+};
+
 // 成员级 `Implements I.M[, I.N]` 尾子句的定位键 (tB 扩展, ai/022 B02b):
 // (所属过程声明节点, 子句在该声明尾部列表中的序号).
 using IfaceClauseRef = std::pair<const Decl*, size_t>;
+
+// 把 VB6 内置对象/函数/常量注册进给定符号表 (供 Driver 全工程只造一份共享表)
+void registerVb6Builtins(SymbolTable& tab);
 
 // ============================================================
 // 语义分析器
@@ -40,6 +62,8 @@ public:
     // 获取符号表 (供后续阶段使用)
     SymbolTable& symbolTable() { return symTab_; }
     const SymbolTable& symbolTable() const { return symTab_; }
+    // Driver 已通过 sharedScope 挂好全工程共享的内建表时, analyze() 不再本地重注册一份
+    void setSkipBuiltinRegistration(bool skip) { skipBuiltinRegistration_ = skip; }
 
     // 获取类型系统
     TypeSystem& typeSystem() { return typeSys_; }
@@ -163,15 +187,15 @@ public:
     // 各持一份 (名字表很小，复制比lifetime 推理便宜)。分开几条而不是一条: 各位要的事实
     // 不同 (裸名位 / 限定符位)，合成一条就把"模块名"和"过程名"混成一锅。
     // 第三份 (Public Const / Public Enum 成员) 是**位置无关**的: 裸名位就是它的合法位置。
-    void setProjectModuleNames(std::unordered_set<std::string> s) {
+    void setProjectModuleNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projModuleNames_ = std::move(s);
     }
-    void setProjectPublicProcNames(std::unordered_set<std::string> s) {
+    void setProjectPublicProcNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projPublicProcs_ = std::move(s);
     }
     // 账 #278 (§B106): 标准模块的模块级 Public Const / Public Enum 成员 —— VB6 里与 Public
     // 过程同格 (工程级裸名可见)。这份名单只由 driver 从 AST 算一次; 语义层只问, 不自己扫声明。
-    void setProjectPublicConstNames(std::unordered_set<std::string> s) {
+    void setProjectPublicConstNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projPublicConsts_ = std::move(s);
     }
     // 账 #278 (§B118): 标准模块的**模块级 Public 变量** —— 与 Public 过程/常量同格, 裸名位就是
@@ -179,23 +203,25 @@ public:
     // 3693 条的主因), 且类型退化成 Variant。只收 .bas 的 Public: 类/窗体模块的 Public 变量是
     // **实例成员** (必须经对象名访问), 不是工程级裸名; Private 永远不跨模块; Friend 在标准模块
     // 里 VB6 本来就不认, 不收。名单同样只由 driver 从已解析的 AST 算一次。
-    void setProjectPublicVarNames(std::unordered_set<std::string> s) {
+    void setProjectPublicVarNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projPublicVars_ = std::move(s);
     }
     // 账 #278 (§B110): 工程内**窗体模块名**。窗体名在裸名位就是 VB6 的默认实例
     // （`Unload TmForm2` / `Set f = TmForm2`），发码侧 `cgen_expr_ident_symbol.inc` 那条支路答
     // `vb6_form_hwnd_<名>()`，两边同源 = Driver::collectFormModuleNames()（唯一建造点）。
     // 与模块名那份的分别：模块名只在**限定符位**合法（`Mod.成员`），窗体名两个位都合法。
-    void setProjectFormNames(std::unordered_set<std::string> s) {
+    void setProjectFormNames(std::shared_ptr<const std::unordered_set<std::string>> s) {
         projFormNames_ = std::move(s);
     }
     // 当前正在分析的标识符是否站在 `Mod.成员` 的限定符位上 (visit(MemberAccessExpr) 置位)。
     bool memberObjCtx_ = false;
-    std::unordered_set<std::string> projModuleNames_;
-    std::unordered_set<std::string> projPublicProcs_;
-    std::unordered_set<std::string> projPublicConsts_;
-    std::unordered_set<std::string> projPublicVars_;  // 账 #278 §B118: 标准模块 Public 变量
-    std::unordered_set<std::string> projFormNames_;   // 账 #278 §B110: 窗体模块名 (默认实例)
+    // 全工程共读一份 (shared_ptr 由 Driver 持有): 旧实现 539 模块各拷贝 5 张
+    // 名字表 (PhotoDemon 每份数千项, 累计百万级字符串堆分配)。
+    SharedNameSet projModuleNames_;
+    SharedNameSet projPublicProcs_;
+    SharedNameSet projPublicConsts_;
+    SharedNameSet projPublicVars_;  // 账 #278 §B118: 标准模块 Public 变量
+    SharedNameSet projFormNames_;   // 账 #278 §B110: 窗体模块名 (默认实例)
 
     // 类继承 (tB, B08c): `obj.<成员>` 的 Protected 越权判定, 命中即报错并返回 true。
     // 只在"接收者解析得出工程类 + 链上最近的声明者把它声明成 Protected + 当前模块不在那条
@@ -231,6 +257,11 @@ public:
     void setCtorParamCounts(std::map<std::string, int> m) { ctorParams_ = std::move(m); }
     // Interface 契约 (tB, B02): stage 2.7 建好的只读登记表, 供 Implements 分叉判定.
     void setInterfaceRegistry(const IfaceRegistry* reg) { ifaceReg_ = reg; }
+    // 账 #305 第48刀: 已加载 typelib 的接口名集合 (小写全名 + 末段)。Implements 命中即视为
+    // "已知外部接口" → 不再报 VB3044 (纯噪音消除)。刻意不进 ifaceReg_、不改 codegen: 严格逐槽
+    // 校验会把 VB6-safe sink (As Long / 具名对象) 判成 SemInterfaceSignatureMismatch error;
+    // legacy 收割走 clsSym->implementsNames, 与此无关。
+    void setTypelibIfaceNames(const std::set<std::string>* names) { typelibIfaces_ = names; }
     // 委托式实现 (tB, B10): stage 2.7 Pass D 的裁决表; 命中的 (类, 接口) 对整份契约
     // 由被委托对象满足, 逐槽 VB3012 不再报.
     void setViaRegistry(const ViaRegistry* reg) { viaReg_ = reg; }
@@ -250,6 +281,11 @@ public:
     // 物化器注入的特化过程增量分析 (模块常规分析已结束时的补注册路径):
     // 对给定声明按 pass1 注册 + pass2 体分析 走一遍 (与 visit(Module) 同构).
     void analyzeExtraDecls(const std::vector<Decl*>& decls);
+    // b877: 语义 Pass 2 之前预注册跨模块标准模块的 Public 模块级数组变量。
+    // 否则 ReDim 裸名在消费模块里查不到全局数组，会被误当成过程级隐式局部数组，
+    // 遮蔽定义模块的全局数组（CompositionNodes: project_read 的 ReDim node(...)）。
+    void preRegisterExternalPublicArray(const VariableDecl& decl,
+                                        const std::string& sourceModule);
 
     // Fix 197: 枚举成员常量求值的对外入口 — Driver 在 Pass 1 前预注册跨模块
     // Public Enum 成员时调用 (evalOptionalDefault 查符号表发生在 Pass 1 期间,
@@ -312,6 +348,8 @@ private:
 
     // 注册ConstDecl
     void registerConstant(ConstDecl& decl);
+    // b852: 在模块级 Const 注册之后折 UDT 定长数组成员各维上下界。
+    void fillTypeMemberFixedBounds(TypeDecl& node);
 
     // 分析语句列表
     void analyzeStmtList(StmtList& stmts);
@@ -370,6 +408,7 @@ private:
     // 泛型 (tB, G3): 调用点推断 (从模板登记表 AST 形参 + 延后点实参类型绑定)
     const GenRegistry* genReg_ = nullptr;
     const IfaceRegistry* ifaceReg_ = nullptr;  // Interface 契约 (tB, B02)
+    const std::set<std::string>* typelibIfaces_ = nullptr;  // 已知 typelib 接口名 (账#305 #48刀)
     const ViaRegistry* viaReg_ = nullptr;      // 委托式实现 `Implements I Via m_h` (tB, B10)
     const ClassChainRegistry* clsreg_ = nullptr;  // 类继承链 (tB, B07b)
     std::vector<GenInstRequest> genericRequests_;
@@ -386,6 +425,7 @@ private:
 
     // 注册内置对象、函数和常量
     void registerBuiltins();
+    bool skipBuiltinRegistration_ = false;  // Driver 共享内建表时置位 (见 registerVb6Builtins)
 
     // 生成唯一内部名称
     static std::string makeInternalName(const std::string& prefix, const std::string& name);

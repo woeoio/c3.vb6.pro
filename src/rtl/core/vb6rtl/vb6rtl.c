@@ -97,13 +97,9 @@ extern void vb6_ComExit(void);
 // 整除 / 幂运算
 // ============================================================
 
-int32_t vb6_IntDiv(int32_t a, int32_t b) {
-    // VB6 语义: \ 除 0 → 运行期错误 11 ("Division by zero"), 与 '/' 同源
-    // (此前 TODO "raise error" 一直没接, 变量除数静默返回 0)。
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    // VB6 \ 运算符: 截断到整数 (C的整数除法对正负数的行为与VB6一致)
-    return a / b;
-}
+// 整除/取模/浮点除 (vb6_IntDiv / vb6_Num_Div / vb6_Num_Mod 及无符号/64 位档)
+// 已在 vb6rtl_builtin.h 定义为 static inline，生成代码可直接内联并在 /O2 下常量折叠；
+// 语义注释与除零错误 11 见头文件。
 
 double vb6_Pow(double base, double exp) {
     return pow(base, exp);
@@ -237,6 +233,14 @@ void vb6_Init(void) {
     // 初始化随机种子
     srand((unsigned int)time(NULL));
 #ifdef _WIN32
+    /* 账 #305 第四百二十刀: VB6 产物天生不吃 DEP (exe 头无 NX_COMPAT 位, 链接也发
+     * /NXCOMPAT:NO)。但 Windows Server (CI runner) 的 DEP 默认是 OptOut —— 除显式
+     * opt-out 外一律强制开启, 于是"取旧过程→自造机器码 thunk→SetWindowLong(GWL_WNDPROC)"
+     * 这类 VB6 标准子类化 (McListBox.ctl / czUI / ComCtlsDemo) 把 GlobalAlloc 的堆块当
+     * WndProc 时装得上、执行即 EXECUTE(DEP) 崩 (client 上 OptIn 默认关 DEP 故本地不复现)。
+     * 这里在进程起点显式关掉本进程 DEP, 对齐 VB6 语义; OptOut 下 SetProcessDEPPolicy(0)
+     * 成功, AlwaysOn 策略下返回 FALSE 但无副作用。 */
+    SetProcessDEPPolicy(0);
     if (GetEnvironmentVariableA("C3_COM_TRACE", NULL, 0) > 0
         || GetEnvironmentVariableA("C3_CRASH_TRACE", NULL, 0) > 0) {
         AddVectoredExceptionHandler(1, vb6_CrashTraceVEH);
@@ -558,7 +562,7 @@ double vb6_VariantToDouble(vb6_VARIANT v) {
         case vb6_vtSingle:  return (double)v.fltVal;
         case vb6_vtDate:    return v.dblVal;  /* <vbeclipse>: 同上 */
         case vb6_vtDouble:  return v.dblVal;
-        case vb6_vtCurrency:return (double)v.cyVal / 10000.0;
+        case vb6_vtCurrency:return vb6_CurrencyUnscale(v.cyVal);   /* §11.296: 不丢第 4 位小数 */
         case vb6_vtBSTR:    return vb6_Val(v.bstrVal);
         /* 账 #305 §B142: 以前这一档落 default ⇒ `CLng(CDec(5))` / `CDbl(CDec(5))` / `CInt(CDec(2.5))`
          * 全部静默答 0(三枚内置函数都是 vb6_×V 薄壳, 全部转调本函数, 所以一处漏答打掉三条)。
@@ -682,6 +686,16 @@ void vb6_VariantValueFree(vb6_VARIANT* v) {
 #ifndef _WIN64
     /* x86 的 DECIMAL 由 pdecVal 指向外部缓冲, 需释放 (原 rev11 住在这里) */
     if (v->vt == vb6_vtDecimal && v->pdecVal) {
+        /* 探针 C3_FREE_GUARD=1: 这格是 x86 专属且直接进堆释放 —— McListBox 的
+         * 残留崩溃是 x86 专属的 RtlFreeHeap 读野块头（指针页对齐|3），先把这格
+         * 的入参打出来，并挡住 HeapValidate 不认的指针。 */
+        if (getenv("C3_FREE_GUARD")) {
+            void* pd = (void*)v->pdecVal;
+            int ok = HeapValidate(GetProcessHeap(), 0, pd);
+            fprintf(stderr, "[FREEGUARD-DEC] pdec=%p ok=%d\n", pd, ok);
+            fflush(stderr);
+            if (!ok) { v->pdecVal = NULL; v->vt = vb6_vtEmpty; return; }
+        }
         CoTaskMemFree(v->pdecVal);
         v->pdecVal = NULL;
     }
@@ -1476,6 +1490,7 @@ BSTR vb6_ErrDefaultDescription(int32_t errNum) {
         case  457: return vb6_BSTR_FromStr(L"This key is already associated with an element of this collection");
         case  458: return vb6_BSTR_FromStr(L"Variable uses an Automation type not supported in Visual Basic");
         case  459: return vb6_BSTR_FromStr(L"Object or class does not support the set of events");
+        case  294: return vb6_BSTR_FromStr(L"Invalid DDE Link format");
         case  460: return vb6_BSTR_FromStr(L"Invalid clipboard format");
         case  461: return vb6_BSTR_FromStr(L"Method or data member not found");
         case  462: return vb6_BSTR_FromStr(L"The remote server machine does not exist or is unavailable");
@@ -1994,58 +2009,9 @@ void vb6_ErrSetDescription(BSTR value) {
     vb6_err.description = value ? vb6_BSTR_FromStr(value) : NULL;
 }
 
-// Task #44 (SSTabEx): VB6 '/' 与 Mod 的零除数语义是运行期错误 11 ("Division by zero"),
-// 不是 IEEE inf。除数为字面量 0 时 cgen 强制走这两个 helper:
-//  (a) 两侧都是常量时 MSVC 会常量折叠 → C2124 被零除 (frmTest.c:1569 InIde
-//      "Debug.Print 1 / 0" 实证); 换成函数调用即不可折叠。
-//  (b) 走 vb6_ErrRaise: On Error Resume Next 下静默置 Err.Number=11 —— InIde 的
-//      "除零探测错误处理"技巧依赖此行为; 无错误处理时按 VB6 弹框/退出。
-// 账 (除零补全): cgen 现在对 **变量除数** 也统一走 vb6_Num_Div / vb6_Num_Mod /
-// vb6_IntDiv (三者都在 b==0 时 vb6_ErrRaiseNumber(11)), 此前变量除数落裸 C
-// 除法得 IEEE inf / 静默 0 的缺口已闭合。
-double vb6_Num_Div(double a, double b) {
-    if (b == 0.0) { vb6_ErrRaiseNumber(11); return 0.0; }
-    return a / b;
-}
-
-int32_t vb6_Num_Mod(int32_t a, int32_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
-
-// ai/032: 无符号整除/取余 (ULong=32 位 · ULongLong=64 位)。
-//   为什么另开四条: vb6_IntDiv / vb6_Num_Mod 的形参都是 int32_t, 无符号操作数先被
-//   按有符号解释 —— 实测 `&H80000000 As ULong \ 2` 得 3221225472 (应为 1073741824),
-//   因为 (int32_t)&H80000000 = -2147483648。除零语义与上面一致 (运行期错误 11)。
-uint32_t vb6_IntDivULong(uint32_t a, uint32_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a / b;
-}
-uint32_t vb6_Num_ModULong(uint32_t a, uint32_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
-uint64_t vb6_IntDivULongLong(uint64_t a, uint64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a / b;
-}
-uint64_t vb6_Num_ModULongLong(uint64_t a, uint64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
-// ai/032 rev2: 有符号 64 位整除/取余。补这两条是为了让 `\` / `Mod` 的分档完整:
-// 有符号/无符号混算按 VB.NET 的规则会提升到"更宽的有符号型", 32 位异符号的提升结果
-// 正是 64 位有符号 (`&HFFFFFFFF As ULong \ 2` 在 VB.NET 里先升到 Long(64) 再除),
-// 而 vb6_IntDiv 的形参只有 int32_t —— 少了这两条就只能退回 32 位截断。
-// 除零语义与上面一致 (运行期错误 11)。
-int64_t vb6_IntDivLongLong(int64_t a, int64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a / b;
-}
-int64_t vb6_Num_ModLongLong(int64_t a, int64_t b) {
-    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
-    return a % b;
-}
+// Task #44 / ai/032: '/'、Mod、\ 及无符号/64 位档的 helper 已改为
+// vb6rtl_builtin.h 的 static inline（生成代码 /O2 可内联并常量折叠）；零除数语义仍是
+// vb6_ErrRaiseNumber(11)，On Error Resume Next 下记录 Err.Number=11 并返回 0。
 // ============================================================
 // P24-Bug2: Variant比较函数
 // 简化VB6语义: 两端都是字符串→字符串比较, 否则→Double数值比较

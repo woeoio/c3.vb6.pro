@@ -182,6 +182,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 {
                     std::string cls = resolveArrayClassElemType(var.asType.get());
                     if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+                    if (const Symbol* comElem = resolveArrayComElemType(var.asType.get()))
+                        arrayComElemTypes_[lower] = comElem;
                     // 账 #305 §B218 (甲) 第一百五十二刀立的那位登记口; 第一百五十六刀放宽到
                     // **每一档**局部数组 (认不出元素类的也登记, 只是不交回元素), 闸一条不少:
                     // Static 那一格跨调用活着, 出口放手 = 下次进来读已释放块。
@@ -231,6 +233,8 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 {
                     std::string cls = resolveArrayClassElemType(var.asType.get());
                     if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+                    if (const Symbol* comElem = resolveArrayComElemType(var.asType.get()))
+                        arrayComElemTypes_[lower] = comElem;
                     // 账 #305 §B218 (甲) 第一百五十二刀立的那位登记口; 第一百五十六刀放宽到
                     // **每一档**局部数组 (认不出元素类的也登记, 只是不交回元素), 闸一条不少:
                     // Static 那一格跨调用活着, 出口放手 = 下次进来读已释放块。
@@ -484,6 +488,13 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     } else {
                         // Fix 010r-10: map赋值, 存储类名以便方法分发时查找
                         knownClassVars_[lower] = localClsName;
+                        // blade-458: 投影按名表跨过程不清空; 本过程同名局部是工程类实例时,
+                        // 必须撤掉前面过程把同名登记成 COM 接口/对象的那几档, 否则
+                        // oHandler.Init 这类类方法调用会优先走 COM 晚绑定 (`vb6_ComCall`)。
+                        knownTypedComVars_.erase(lower);
+                        knownIfaceVars_.erase(lower);
+                        knownIvrefVars_.erase(lower);
+                        knownObjectVars_.erase(lower);
                         isLocalClassType = true;
                         // 账 #305 §B218 (甲) 腿④: 同上, Static 那一档不登记 (窗体不在这一档:
                         // 窗体槽走 knownFormModuleNames_ 那条访问器路, 压根不是 vb6_cls_F* 槽)。
@@ -588,7 +599,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                     // M22-fix: 注册到knownUdtVars_，防止成员访问被误判为模块名限定
                     std::string udtLower = var.name;
                     std::transform(udtLower.begin(), udtLower.end(), udtLower.begin(), ::tolower);
-                    knownUdtVars_[udtLower] = "vb6_type_" + cIdent(simple.name);
+                    knownUdtVars_[udtLower] = "vb6_type_" + cIdent(udtSym->name);
                 }
                 // Fix 010q: 检查是否是Enum类型 (mapTypeRef映射为int32_t, 但defaultValue返回vb6_VariantEmpty())
                 if (udtSym && udtSym->kind == SymbolKind::EnumType) {

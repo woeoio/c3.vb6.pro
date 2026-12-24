@@ -144,6 +144,9 @@ public:
     std::string name;
     TypeRefPtr type;
     ExprPtr arraySize;  // 定长数组的上界 (可为nullptr)
+    // b852: 定长数组第一维的下界 (`1 To 272` 的 1；未写 To 时为空，缺省 0)。
+    // 以前 parser 把 `lower To upper` 的 lower 直接丢掉，UBound/LBound 无法按声明折值。
+    ExprPtr arrayLower;
     // Fix 037: 动态数组成员标记 (`memberName() As Type`). arraySize 与 isArrayDynamic
     // 互斥: 定长数组 arraySize!=nullptr 且 isArrayDynamic=false; 动态数组 arraySize=nullptr
     // 且 isArrayDynamic=true; 标量字段两者皆 false/nullptr. 用于区分 UDT 动态数组字段

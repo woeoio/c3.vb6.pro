@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form829.frm
+UserControl=Uc829; Uc829.ctl
+Startup="Form829"
+Command32=""
+Name="B829"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

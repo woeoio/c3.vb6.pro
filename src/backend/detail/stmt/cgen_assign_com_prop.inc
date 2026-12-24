@@ -86,10 +86,10 @@
                     std::string valExpr = comMarkerValueForWrite(packFnVal, std::move(lastExpr_));
                     // Fix <vbeclipse> 2026-10-12: 与 SetProp 同一格 —— 右值整枚是
                     // COM 调用结果时先拆堆 VARIANT* (见 comUnpackForPack)。
-                    valExpr = comUnpackForPack(packFnVal, valExpr);
-                    c_.emitLine("vb6_ComSetPropArg(" + objExpr + ", L\"" + memberName + "\", " +
-                                 idxArgsArray + ", " + std::to_string(idxArgc) + ", " +
-                                 packFnVal + "(" + valExpr + "));  /* COM SetPropArg */");
+                     valExpr = comUnpackForPack(packFnVal, valExpr);
+                     c_.emitLine("vb6_ComSetPropArg(" + objExpr + ", L\"" + memberName + "\", " +
+                                  idxArgsArray + ", " + std::to_string(idxArgc) + ", " +
+                                  comPackScalarVsVariant(packFnVal, valExpr) + ");  /* COM SetPropArg */");
                     return;
             }
         }
@@ -219,9 +219,21 @@
                                 one092u = "&" + argExpr;
                             } else {
                                 std::string tv = tmp092u + std::to_string(slot092u++);
-                                c_.emitLine(mapType(pi.type) + " " + tv + " = " + argExpr + ";");
+                                c_.emitLine(mapType(pi.type) + " " + tv + " = "
+                                            + (isVariantSlot(argExpr, argNode)
+                                                   ? "vb6_VariantToLong(" + argExpr + ")"
+                                                   : argExpr) + ";");
                                 one092u = "&" + tv;
                             }
+                        } else if ((pi.type == Vb6Type::Long || pi.type == Vb6Type::Integer
+                                    || pi.type == Vb6Type::Byte)
+                                   && isVariantSlot(argExpr, argNode)) {
+                            // 账 #305 第四百五刀: ByVal 整数形参收一个 Variant 实参时补显式拆箱。
+                            // 索引 Property Let 的值参 (McListBox.ctl `Property Let SBValue(ByVal eBar
+                            // As EFSScrollBarConstants, ByVal iValue As Long)`, :3283) 常接 `IIf(...,0,
+                            // m_SelItem)` —— 两枝 Integer/Long 混型 → C3 发 vb6_IIfVariant (Variant),
+                            // 直塞 int32_t 形参 → C2440。与 String/Variant 分支同一门 (isVariantSlot)。
+                            one092u = "vb6_VariantToLong(" + argExpr + ")";
                         } else {
                             one092u = argExpr;
                         }
@@ -504,6 +516,16 @@
         isComMarker_ = false;
         std::string objExpr = std::move(comObjExpr_);
         std::string memberName = std::move(comMemberName_);
+        // blade-458: WebView2 property put through raw vtable (put slot is
+        // getter slot + 1; the companion typelib only keeps the getter sig).
+        if (isEarlyBoundCom_ && earlyBoundSym_ && isRawVtableSymbol(earlyBoundSym_)) {
+            const Symbol* putSym = earlyBoundSym_;
+            if (emitRawVtablePropPutStmt(putSym, objExpr, memberName, *node.value)) {
+                earlyBoundSym_ = nullptr;
+                isEarlyBoundCom_ = false;
+                return;
+            }
+        }
         // P20-40: StatusBar 原生复刻的**链式写** `StatusBar1.Panels(i).Prop = v`。
         // 必须在 vb6_ComSetProp 之前截住 —— 走 COM 就是拿 HWND 当 IDispatch 去
         // PutProp, 链接都过、运行静默无效 (读那边早已改道, 写这边漏了就只错一半)。
@@ -605,8 +627,8 @@
             // 接闸只改形状不改行为，还会把 tv/tb 两枚 EMITC-SHAPE 针顶红 —— 排除。
             if (bare283 && knownObjectVars_.count(lowW283)
                 && !knownFormControls_.count(lowW283) && !hostPseudoIsObject(lowW283)) {
-                c_.emitLine("{ const int32_t _ew = vb6_ErrSerial(); void* _wv = " + packFn +
-                             "(" + valExpr + "); if (!(void*)" + objExpr +
+                c_.emitLine("{ const int32_t _ew = vb6_ErrSerial(); void* _wv = " + comPackScalarVsVariant(packFn, valExpr) +
+                             "; if (!(void*)" + objExpr +
                              ") { if (vb6_ErrSame(_ew)) vb6_ErrRaiseNumber(91); } else"
                              " if (vb6_ErrSame(_ew)) vb6_ComSetProp((void*)" + objExpr +
                              ", L\"" + memberName + "\", _wv); }  /* COM SetProp (对象接收者 91 闸) */");
@@ -614,7 +636,7 @@
             }
         }
         c_.emitLine("vb6_ComSetProp(" + objExpr + ", L\"" + memberName + "\", " +
-                     packFn + "(" + valExpr + "));  /* COM SetProp */");
+                     comPackScalarVsVariant(packFn, valExpr) + ");  /* COM SetProp */");
         return;
     }
 

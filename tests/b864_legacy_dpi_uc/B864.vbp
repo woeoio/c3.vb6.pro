@@ -1,0 +1,10 @@
+﻿Type=Exe
+Form=Frm864.frm
+Form=FrmLazy864.frm
+UserControl=Uc864.ctl
+Module=Mod864; Mod864.bas
+ResFile32="B864.res"
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Startup="Frm864"
+Name="B864"
+ExeName32="B864.exe"

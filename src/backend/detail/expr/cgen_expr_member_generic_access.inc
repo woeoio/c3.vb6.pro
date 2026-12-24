@@ -11,6 +11,35 @@
         emitExpr(*node.object);
         inMemberObjectEmit_ = savedInObjEmit;
     }
+    // blade-458: raw WebView2 getter returned another raw interface (e.g.
+    // oResponse.Headers -> ICoreWebView2HttpResponseHeaders). Keep the next
+    // member read on the raw vtable instead of struct/IDispatch fallback.
+    auto emitRawChainRead = [&](const std::string& baseExpr) -> bool {
+        if (!lastRawResultIface_ || lastRawResultExpr_ != baseExpr) return false;
+        const Symbol* chainRawIface = lastRawResultIface_;
+        lastRawResultIface_ = nullptr;
+        lastRawResultExpr_.clear();
+        ComSigView svChain = comSigViewOf(chainRawIface, node.memberName);
+        std::string rawChainExpr;
+        bool chainZeroArg = svChain.isGet;
+        if (!chainZeroArg && svChain.found && svChain.sig) {
+            chainZeroArg = true;
+            for (const auto& p : svChain.sig->params) {
+                if (!p.isRetVal) { chainZeroArg = false; break; }
+            }
+        }
+        if (chainZeroArg
+            && emitRawVtableGetterExpr(chainRawIface, baseExpr, node.memberName,
+                                         svChain.sig, rawChainExpr)) {
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            isComMarker_ = false;
+            lastExpr_ = rawChainExpr;
+            return true;
+        }
+        return false;
+    };
+    if (emitRawChainRead(lastExpr_)) return;
 
     // 链式COM调用检测: 如果object求值产生COM标记, 先resolve为对象值
     // (fso.GetFolder("x") → vb6_ComCallObject → 返回IDispatch*)
@@ -55,6 +84,7 @@
         // 检查resolveComValue后的结果是否是对象表达式 (ComCallObject/ComGetObjectProp)
         // 如果是, 说明这是一个链式COM对象访问, 设置新的COM标记
         std::string objExpr = lastExpr_;
+        if (emitRawChainRead(objExpr)) return;
         if (objReady298) {
             // 账 §11.298: `currentLV.ListItems.Count` 的第一层 `currentLV` 交回的正是
             // `vb6_ucFilterList_currentLV((void*)me)`（零参属性读，名字里没有
@@ -99,6 +129,8 @@
             // C29-7: ListView 的两个集合同理 —— 都是真 IDispatch, 成员与方法要走晚绑定。
             objExpr.find("vb6_ListView_ListItems(") == 0 ||
             objExpr.find("vb6_ListView_ColumnHeaders(") == 0 ||
+            // b860: ListView.SelectedItem 返回 ListItem 成员对象, 链上成员继续晚绑定。
+            objExpr.find("vb6_ListView_SelectedItem(") == 0 ||
             // C29-OLE: `OLE1.Object` 返回嵌入对象的 IDispatch* —— 链 `.Something` 走晚绑定。
             objExpr.find("vb6_OleCon_GetObject(") == 0 ||
             // C29-Data: `Data1.Recordset` 的真 IDispatch (memberobj 的 RS 族)。
@@ -148,7 +180,11 @@
             }
         }
         // 非COM对象值, 按结构体字段处理
-        lastExpr_ = objExpr + "." + cIdent(node.memberName);
+        {
+            const std::string udtCT = inferUdtTypeOfExpr(*node.object);
+            lastExpr_ = objExpr + "."
+                + cIdent(canonicalUdtMemberName(udtCT, node.memberName));
+        }
         return;
     }
 
@@ -278,6 +314,8 @@
         // C29-7: ListView 的 ListItems / ColumnHeaders 同理。
         obj.find("vb6_ListView_ListItems(") == 0 ||
         obj.find("vb6_ListView_ColumnHeaders(") == 0 ||
+        // b860: ListView.SelectedItem 的 ListItem 对象同理。
+        obj.find("vb6_ListView_SelectedItem(") == 0 ||
         // C29-OLE: `OLE1.Object` 同理。
         obj.find("vb6_OleCon_GetObject(") == 0 ||
         // C29-Data: `Data1.Recordset` 的真 IDispatch 同理。
@@ -422,10 +460,69 @@
             comObjExpr_ = objExpr;
             comMemberName_ = node.memberName;
             isComMarker_ = true;
+            // b905: 字段实际 C 类型是 vb6_ComIface_X* (类型库 COM 接口/CoClass) 且
+            // 该接口有 raw vtable ABI 时, 必须走前期绑定纯 vtable 调用而不是
+            // vb6_ComCall(IDispatch 晚绑定) — 后者对非 IDispatch 接口必崩
+            // (综合测试 CWPic.Tex As Direct3DTexture9: Pic.Tex.LockRect 返回
+            // 失败、lrc.pBits 为空, 随后 GetMem4(NULL) access violation).
+            // 仅对 raw-vtable 符号开启, 避免影响 Collection 等既有晚绑定路径.
+            {
+                // 被访问对象 node.object 是内层字段访问 (如 Pic.Tex), 从它的 AST
+                // 取字段所属 UDT 与字段名, 再查字段类型引用名 → COM 符号.
+                std::string ownerUdtCType;
+                std::string fieldName;
+                if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+                    const auto& innerMa = static_cast<const MemberAccessExpr&>(*node.object);
+                    fieldName = innerMa.memberName;
+                    if (innerMa.object) ownerUdtCType = inferUdtTypeOfExpr(*innerMa.object);
+                } else if (node.object && node.object->kind == ASTNodeKind::WithMemberExpr) {
+                    const auto& wm = static_cast<const WithMemberExpr&>(*node.object);
+                    fieldName = wm.memberName;
+                    if (!withObjectVars_.empty()) {
+                        auto vit = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+                        if (vit != knownUdtVars_.end()) ownerUdtCType = vit->second;
+                    }
+                }
+                Symbol* comFieldSym = nullptr;
+                const std::string udtPrefix = "vb6_type_";
+                if (ownerUdtCType.rfind(udtPrefix, 0) == 0 && !fieldName.empty()) {
+                    Symbol* udtSym = lookupTypeSymbol(ownerUdtCType.substr(udtPrefix.size()));
+                    if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
+                        const std::string memLower = Symbol::toLower(fieldName);
+                        for (const auto& mi : udtSym->udtMembers) {
+                            if (Symbol::toLower(mi.name) != memLower) continue;
+                            if (!mi.typeRefName.empty()) {
+                                const std::string tn = mi.typeRefName;
+                                std::string shortNm = tn;
+                                size_t dotPos = shortNm.find('.');
+                                if (dotPos != std::string::npos) shortNm = shortNm.substr(dotPos + 1);
+                                Symbol* refSym = lookupTypeSymbol(tn);
+                                if (!refSym) refSym = lookupTypeSymbol(shortNm);
+                                if (!refSym) refSym = symTab_.lookupModule(tn);
+                                if (!refSym) refSym = symTab_.lookupModule(shortNm);
+                                if (!refSym) refSym = symTab_.lookup(shortNm);
+                                if (refSym && (refSym->kind == SymbolKind::ComClass ||
+                                               refSym->kind == SymbolKind::ComInterface)) {
+                                    comFieldSym = refSym;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (comFieldSym && isRawVtableSymbol(comFieldSym)) {
+                    isEarlyBoundCom_ = true;
+                    earlyBoundSym_ = comFieldSym;
+                }
+            }
             lastExpr_ = objExpr;
             return;
         }
         // 兜底 (嵌套 UDT 等非对象标记不应出现) → 普通字段
-        lastExpr_ = objExpr + "." + cIdent(node.memberName);
+        {
+            const std::string udtCT = inferUdtTypeOfExpr(*node.object);
+            lastExpr_ = objExpr + "."
+                + cIdent(canonicalUdtMemberName(udtCT, node.memberName));
+        }
         return;
     }

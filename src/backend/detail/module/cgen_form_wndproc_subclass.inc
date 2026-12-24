@@ -50,6 +50,15 @@
         };
         std::vector<SubclassInfo> subclassCtrls;
         std::unordered_set<std::string> emitted;
+        // 仅当 UC 自定义事件的**形参表与标准事件不一致**时才让位给 sink (Systray.ctl 的
+        // Public Event MouseUp(Button, ID)); 签名标准的事件 (ucSlider 的 MouseEnter 等)
+        // 仍保留原子类化派发形状, 避免误吞 uc 控件数组的运行时下标臂。
+        auto hasStdEvt = [&](const FrmControl& c, const char* evName) -> bool {
+            if (!symTab_.lookup(c.controlName + "_" + evName)) return false;
+            const std::string key = ctrlElemKey(c.controlName, c.index)
+                                  + "." + Symbol::toLower(evName);
+            return ucSinkNonStdEvents_.count(key) == 0;
+        };
         // 账 #305 第376刀: 定义侧原来"顶层 + 容器的直接子控件"两趟手抄, 只覆盖 **1 层**
         // 嵌套; 而安装侧 cgen_form_frame_menu.inc 的 subclassContainerChildren 是**递归**
         // 多层 ⇒ 嵌套 ≥2 层的控件 (CheckBoxCombo demo: optLongestTextMode 在 Form→Frame1→
@@ -83,19 +92,19 @@
                 info.hasLostFocus = symTab_.lookup(ctrl.controlName + "_LostFocus") != nullptr;
             }
             info.hasValidate = symTab_.lookup(ctrl.controlName + "_Validate") != nullptr;
-            info.hasMouseEnter = symTab_.lookup(ctrl.controlName + "_MouseEnter") != nullptr;
-            info.hasMouseLeave = symTab_.lookup(ctrl.controlName + "_MouseLeave") != nullptr;
-            info.hasMouseDown = symTab_.lookup(ctrl.controlName + "_MouseDown") != nullptr;
-            info.hasMouseUp = symTab_.lookup(ctrl.controlName + "_MouseUp") != nullptr;
-            info.hasMouseMove = symTab_.lookup(ctrl.controlName + "_MouseMove") != nullptr;
+            info.hasMouseEnter = hasStdEvt(ctrl, "MouseEnter");
+            info.hasMouseLeave = hasStdEvt(ctrl, "MouseLeave");
+            info.hasMouseDown = hasStdEvt(ctrl, "MouseDown");
+            info.hasMouseUp = hasStdEvt(ctrl, "MouseUp");
+            info.hasMouseMove = hasStdEvt(ctrl, "MouseMove");
             info.hasKeyPress = symTab_.lookup(ctrl.controlName + "_KeyPress") != nullptr;
             info.hasKeyDown = symTab_.lookup(ctrl.controlName + "_KeyDown") != nullptr;
             info.hasKeyUp = symTab_.lookup(ctrl.controlName + "_KeyUp") != nullptr;
-            info.hasDblClick = symTab_.lookup(ctrl.controlName + "_DblClick") != nullptr;
+            info.hasDblClick = hasStdEvt(ctrl, "DblClick");
             info.hasClick = !controlClickFromNativeNotify(ctrl.controlType) &&
-                            !ucSinkEvents_.count(ctrlElemKey(ctrl.controlName, ctrl.index) + ".click") &&
-                            symTab_.lookup(ctrl.controlName + "_Click") != nullptr;
-            info.hasMouseHover = symTab_.lookup(ctrl.controlName + "_MouseHover") != nullptr;
+                            symTab_.lookup(ctrl.controlName + "_Click") != nullptr &&
+                            !ucSinkEvents_.count(ctrlElemKey(ctrl.controlName, ctrl.index) + ".click");
+            info.hasMouseHover = hasStdEvt(ctrl, "MouseHover");
             info.hasPaint = (ctrl.controlType == FrmControlType::PictureBox) &&
                             (symTab_.lookup(ctrl.controlName + "_Paint") != nullptr);
             info.isGraphical = isGraphicalButtonCtrl(ctrl);  // 账 #305 第394刀
@@ -130,19 +139,19 @@
                         info.hasLostFocus = symTab_.lookup(child.controlName + "_LostFocus") != nullptr;
                     }
                     info.hasValidate = symTab_.lookup(child.controlName + "_Validate") != nullptr;
-                    info.hasMouseEnter = symTab_.lookup(child.controlName + "_MouseEnter") != nullptr;
-                    info.hasMouseLeave = symTab_.lookup(child.controlName + "_MouseLeave") != nullptr;
-                    info.hasMouseDown = symTab_.lookup(child.controlName + "_MouseDown") != nullptr;
-                    info.hasMouseUp = symTab_.lookup(child.controlName + "_MouseUp") != nullptr;
-                    info.hasMouseMove = symTab_.lookup(child.controlName + "_MouseMove") != nullptr;
+                    info.hasMouseEnter = hasStdEvt(child, "MouseEnter");
+                    info.hasMouseLeave = hasStdEvt(child, "MouseLeave");
+                    info.hasMouseDown = hasStdEvt(child, "MouseDown");
+                    info.hasMouseUp = hasStdEvt(child, "MouseUp");
+                    info.hasMouseMove = hasStdEvt(child, "MouseMove");
                     info.hasKeyPress = symTab_.lookup(child.controlName + "_KeyPress") != nullptr;
                     info.hasKeyDown = symTab_.lookup(child.controlName + "_KeyDown") != nullptr;
                     info.hasKeyUp = symTab_.lookup(child.controlName + "_KeyUp") != nullptr;
-                    info.hasDblClick = symTab_.lookup(child.controlName + "_DblClick") != nullptr;
+                    info.hasDblClick = hasStdEvt(child, "DblClick");
                     info.hasClick = !controlClickFromNativeNotify(child.controlType) &&
-                                    !ucSinkEvents_.count(ctrlElemKey(child.controlName, child.index) + ".click") &&
-                                    symTab_.lookup(child.controlName + "_Click") != nullptr;
-                    info.hasMouseHover = symTab_.lookup(child.controlName + "_MouseHover") != nullptr;
+                                    symTab_.lookup(child.controlName + "_Click") != nullptr &&
+                                    !ucSinkEvents_.count(ctrlElemKey(child.controlName, child.index) + ".click");
+                    info.hasMouseHover = hasStdEvt(child, "MouseHover");
                     info.hasPaint = (child.controlType == FrmControlType::PictureBox) &&
                                     (symTab_.lookup(child.controlName + "_Paint") != nullptr);
                     info.isGraphical = isGraphicalButtonCtrl(child);  // 账 #305 第394刀
@@ -163,6 +172,7 @@
         }
         // 为每个需要子类化的控件生成 subclass WndProc
         for (const auto& info : subclassCtrls) {
+            knownSubclassCtrls_.insert(Symbol::toLower(info.ctrlName));
             std::string subProcName = "vb6_ctrl_subproc_" + cIdent(info.ctrlName);
             c_.emitLine("// P18-F: Subclass WndProc for " + info.ctrlName);
             c_.emitLine("static LRESULT CALLBACK " + subProcName + "(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {");

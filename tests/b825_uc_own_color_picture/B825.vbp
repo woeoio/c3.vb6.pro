@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form825.frm
+UserControl=Uc825; Uc825.ctl
+Startup="Form825"
+Command32=""
+Name="B825"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

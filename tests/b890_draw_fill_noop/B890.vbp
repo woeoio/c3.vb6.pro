@@ -1,0 +1,4 @@
+Type=Exe
+Form=Fr890.frm
+Startup="Fr890"
+ExeName32="B890.exe"

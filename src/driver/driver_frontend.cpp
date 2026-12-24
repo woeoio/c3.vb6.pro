@@ -349,18 +349,81 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
     typelibParser_ = std::make_unique<TypeLibParser>(*diag_);
 
     // 1. 加载显式引用的TypeLib
-    for (const auto& ref : options.typelibRefs) {
-        // 判断是文件路径还是ProgID
-        if (options.verbose) std::cerr << "C3: Loading TypeLib ref: " << ref << std::endl;
-        if (ref.find('.') != std::string::npos && ref.find('\\') == std::string::npos && ref.find('/') == std::string::npos) {
-            // 含点但不含路径分隔符 → ProgID
-            typelibParser_->loadByProgId(ref);
-        } else if (ref.find('{') != std::string::npos) {
-            // 含花括号 → CLSID
-            typelibParser_->loadByClsid(ref);
-        } else {
-            // 否则视为文件路径
-            typelibParser_->loadByPath(ref);
+    //    两趟加载: 先按【文件路径 / ProgID】载入(把各自 LIBID 填进缓存), 再按【GUID】。
+    //    这样当 vbp 的 Reference=*\G{guid}#..#path# 携带有效路径, 或用户命令行给了
+    //    --typelib <file> 时, 后续那条 {guid} 会在 loadByClsid 里命中缓存 → 免注册加载,
+    //    不再因 HKCR 无此键而报 VB4001。
+    auto refKind = [](const std::string& ref) -> int {
+        if (ref.find('{') != std::string::npos) return 2;   // GUID / CLSID
+        if (ref.find('.') != std::string::npos &&
+            ref.find('\\') == std::string::npos &&
+            ref.find('/') == std::string::npos) return 1;   // ProgID
+        return 0;                                            // 文件路径
+    };
+    // 账 #305 第50刀 (重设计点1): 先单独装载命令行 `--typelib` 显式源并给新缓存项打
+    //   fromExplicitTypelib=true。typelibSinks_ 只吃这些 —— 注册 typelib / vbp Reference 里
+    //   的纯接口 (如 OLE IObjectSafety) 不进表, 避免给本就靠 legacy 跑通的存量工程误发薄 vtable。
+    {
+        size_t _expBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.explicitTypelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading explicit --typelib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        for (size_t i = _expBefore; i < _cache.size(); ++i)
+            if (_cache[i]) _cache[i]->fromExplicitTypelib = true;
+    }
+    // 通用纯 vtable ABI 类型库: 只供客户端原生 vtable 调用取真实签名，不参与
+    // typelibSinks_（服务端薄 vtable）与 VB 声明投影判定。
+    {
+        size_t _abiBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.abiTypelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading --abi-typelib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        for (size_t i = _abiBefore; i < _cache.size(); ++i)
+            if (_cache[i]) _cache[i]->fromAbiTypelib = true;
+    }
+    {
+        size_t _refBefore = typelibParser_->cachedResults().size();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (const auto& ref : options.typelibRefs) {
+                if (refKind(ref) != pass) continue;
+                if (options.verbose) std::cerr << "C3: Loading TypeLib ref: " << ref << std::endl;
+                if (pass == 1)      typelibParser_->loadByProgId(ref);
+                else if (pass == 2) typelibParser_->loadByClsid(ref);
+                else                typelibParser_->loadByPath(ref);
+            }
+        }
+        auto& _cache = typelibParser_->cachedResults();
+        // stdole2.tlb (OLE Automation) 的 IFont/IPicture/IPictureDisp 等在 C3 里是 VB
+        // 宿主/晚绑定投影：StdFont 是普通结构体，由 vb6_ComGetProp/ComCall 的字体分支
+        // 处理。把它们塞进 raw vtable 客户端映射会绕过宿主模型（K271 编译形态与运行时
+        // 都被打穿）。只对 VBP Reference 中的非 stdole2 原生接口开放 raw ABI。
+        auto isOleAutomationLib = [](const TypeLibResult* tl) {
+            if (!tl) return false;
+            std::string libid = tl->libidStr;
+            std::transform(libid.begin(), libid.end(), libid.begin(),
+                           [](unsigned char ch) { return (char)std::tolower(ch); });
+            return libid == "{00020430-0000-0000-c000-000000000046}" ||
+                   tl->name == "OLE Automation";
+        };
+        for (size_t i = _refBefore; i < _cache.size(); ++i) {
+            if (!_cache[i] || _cache[i]->fromExplicitTypelib || _cache[i]->fromAbiTypelib) continue;
+            if (isOleAutomationLib(_cache[i].get())) continue;
+            // VBP Reference/Object/ComLib 载入的类型库：客户端纯 vtable 调用可取 ABI 签名。
+            _cache[i]->fromVbpReference = true;
         }
     }
 
@@ -542,7 +605,291 @@ bool Driver::runTypeLibImport(const CompileOptions& options) {
             std::cerr << "  TL: " << tl->tlbPath << " cclasses=" << tl->coclasses.size() << " ifaces=" << tl->interfaces.size() << " mods=" << tl->modules.size() << std::endl;
         }
     }
+    // 账 #305 第448刀: 收集 typelib 接口名 (小写全名 + 末段)。供语义层 Implements 判"已知外部
+    // 接口" → 命中即不再报 VB3044 (纯噪音消减; legacy 收割走 clsSym->implementsNames, 与此无关)。
+    typelibIfaceNames_.clear();
+    for (auto& tl : typelibParser_->cachedResults()) {
+        for (auto& ifc : tl->interfaces) {
+            if (!ifc) continue;
+            std::string lo = ifc->name;
+            for (char& ch : lo) ch = (char)std::tolower((unsigned char)ch);
+            typelibIfaceNames_.insert(lo);
+            size_t dot = lo.rfind('.');
+            if (dot != std::string::npos) typelibIfaceNames_.insert(lo.substr(dot + 1));
+        }
+    }
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): 收集 typelib **纯 vtable 接口**
+    //   (TKIND_INTERFACE: !isDispatch && !isDual → comVtblBase=3) 的服务端发射表, 供发码层
+    //   专用薄 vtable 发射器 QI 回真 IID + 交 IUnknown 前置的标准槽表。绝不进 ifaces_/语义校验。
+    //   真语料 VBWebView2: IVBWebView2*Handler / IVBWebView2EnvironmentOptions* 皆此族。
+    typelibSinks_.clear();
+    // gate: 只收"工程里真被某模块 Implements 的接口名" (小写全名 + 末段)。否则连 stdole 的
+    //   IFont/IPicture/IEnumVARIANT、SAX 等一堆已加载但无人实现的纯接口都会发薄面对 → 全线膨胀。
+    std::unordered_set<std::string> implIfaceSet;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& impl : mod->implements) {
+            if (!impl) continue;
+            std::string lo = Symbol::toLower(impl->interfaceName);
+            if (lo.empty()) continue;
+            implIfaceSet.insert(lo);
+            size_t dot = lo.rfind('.');
+            if (dot != std::string::npos) implIfaceSet.insert(lo.substr(dot + 1));
+        }
+    }
+    for (auto& tl : typelibParser_->cachedResults()) {
+        if (!tl->fromExplicitTypelib) continue;   // 点1: 只吃 --typelib 显式源 (不吃注册 typelib)
+        for (auto& ifc : tl->interfaces) {
+            if (!ifc) continue;
+            if (ifc->isDispatch || ifc->isDual) continue;   // 只发纯接口; disp/dual 交 IDispatch 路
+            if (ifc->iidStr.empty()) continue;              // 无真 IID 不接 (否则等于 mint)
+            std::string lo = ifc->name;
+            for (char& ch : lo) ch = (char)std::tolower((unsigned char)ch);
+            if (typelibSinks_.count(lo)) continue;          // 首个定义者为准 (跨库重名不覆盖)
+            // 未被任何类 Implements → 不发 (末段匹配点号限定名)
+            std::string lastSeg = (lo.rfind('.') != std::string::npos) ? lo.substr(lo.rfind('.') + 1) : lo;
+            if (!implIfaceSet.count(lo) && !implIfaceSet.count(lastSeg)) continue;
+            TypelibSinkIface sk;
+            sk.name = ifc->name;
+            sk.iid = ifc->iidStr;
+            sk.isDispatch = false;
+            for (auto& m : ifc->members) {
+                TypelibSinkMember sm;
+                const std::string mk = Symbol::toLower(m.name);
+                switch (m.kind) {
+                    case ComMemberKind::PropertyGet:    sm.key = "get_" + mk;     sm.isPropGet = true;    break;
+                    case ComMemberKind::PropertyPut:    sm.key = "put_" + mk;     sm.isPropPut = true;    break;
+                    case ComMemberKind::PropertyPutRef: sm.key = "putref_" + mk;  sm.isPropPutRef = true; break;
+                    default:                            sm.key = mk;                                     break;
+                }
+                sm.realName = m.realName;
+                sm.retType = m.returnType;
+                sm.returnTypeName = m.returnTypeName;
+                sm.memid = m.memid;
+                sm.vtableIndex = m.vtableIndex;
+                for (auto& p : m.params) {
+                    TypelibSinkParam sp;
+                    sp.name = p.name;
+                    sp.type = p.type;
+                    sp.typeName = p.typeName;
+                    sp.isByVal = !(p.direction == ComParamDir::Out
+                                  || p.direction == ComParamDir::InOut
+                                  || p.direction == ComParamDir::RetVal);
+                    sp.isOptional = p.isOptional;
+                    sp.isRetval = (p.direction == ComParamDir::RetVal);  // B3c: [out,retval] → void* 出参
+                    sp.isParamArray = p.isParamArray;
+                    sp.isVariantRef = p.isVariantRef;  // 账 #305 第62刀 (blade-462)
+                    sm.params.push_back(std::move(sp));
+                }
+                sk.members.push_back(std::move(sm));
+            }
+            // 成员按 vtable 真实顺序排 (vtableIndex 升序; -1 落尾, 保持相对声明序)
+            std::stable_sort(sk.members.begin(), sk.members.end(),
+                [](const TypelibSinkMember& a, const TypelibSinkMember& b) {
+                    int ia = a.vtableIndex < 0 ? INT_MAX : a.vtableIndex;
+                    int ib = b.vtableIndex < 0 ? INT_MAX : b.vtableIndex;
+                    return ia < ib;
+                });
+            typelibSinks_.emplace(lo, std::move(sk));
+        }
+    }
+    // 纯 vtable sink 的 IID 一律来自 TypeLib 本身（同名/同 IID 由声明库直接给出），
+    // 不再维护按产品名硬编码的 QI alias 表。
+    // 方案2 路1 (blade-450 B2b): 记下"实现了≥1 typelib 纯 sink 接口"的类名 (小写), 供发码层
+    //   ByRef 类实例→sink 形参那一闸判 `vb6_tv_thin_<cls>` 是否存在。
+    typelibSinkClasses_.clear();
+    {
+        std::unordered_map<std::string, std::vector<std::string>> implByIface;  // (留空, 仅判有无)
+        (void)implByIface;
+        for (auto& mod : modules_) {
+            if (!mod) continue;
+            bool hasSink = false;
+            for (auto& impl : mod->implements) {
+                if (!impl) continue;
+                std::string lo = Symbol::toLower(impl->interfaceName);
+                std::string seg = (lo.rfind('.') != std::string::npos) ? lo.substr(lo.rfind('.') + 1) : lo;
+                if (typelibSinks_.count(lo) || typelibSinks_.count(seg)) { hasSink = true; break; }
+            }
+            if (hasSink) typelibSinkClasses_.insert(Symbol::toLower(mod->moduleName));
+        }
+    }
+    buildRawVtableAbiMaps();
     return true;  // TypeLib加载失败不阻断编译
+}
+
+// ============================================================
+// 通用纯 vtable 客户端调用: 从已加载 TypeLib 建 IID -> ABI 表
+// ============================================================
+void Driver::buildRawVtableAbiMaps() {
+    rawVtableAbis_.clear();
+    rawVtableRecords_.clear();
+    if (!typelibParser_) return;
+
+    auto& cached = typelibParser_->cachedResults();
+
+    // 工程内 `Type`/`Public Type`/`Private Type` 名 (小写)。VB6 语义: 工程内声明优先于
+    // 引用库 → 同名 TypeLib record 一律不导入，避免生成第二份同名的 vb6_type_<Name>。
+    std::unordered_set<std::string> projectUdtLower;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& decl : mod->declarations) {
+            if (decl && decl->kind == ASTNodeKind::TypeDecl) {
+                auto& td = static_cast<TypeDecl&>(*decl);
+                if (!td.name.empty()) projectUdtLower.insert(Symbol::toLower(td.name));
+            }
+        }
+    }
+    auto fillRawFields = [](RawRecord& dst, const ComRecordInfo& src) {
+        for (auto& f : src.fields) {
+            RawRecordField rf;
+            rf.name = f.name;
+            rf.abiType = f.abiType;
+            rf.offset = f.offset;
+            rf.size = f.size;
+            rf.arrayDims = f.arrayDims;
+            dst.fields.push_back(std::move(rf));
+        }
+    };
+
+    // 1) 记录布局: 显式/ABI TypeLib 优先；Reference/自动加载 TypeLib 的 record 只补
+    //    未被占用的名字 (工程同名/显式记录一律跳过，第一份为准)。
+    struct RecSource { RawRecord rec; bool fromAbi = false; };
+    std::vector<RecSource> recSources;
+    for (auto& tl : cached) {
+        if (!tl || (!tl->fromExplicitTypelib && !tl->fromAbiTypelib)) continue;
+        for (auto& rec : tl->records) {
+            if (!rec || rec->name.empty()) continue;
+            RecSource src;
+            src.fromAbi = tl->fromAbiTypelib;
+            src.rec.name = rec->name;
+            src.rec.size = rec->size;
+            fillRawFields(src.rec, *rec);
+            rawVtableRecords_[rec->name] = src.rec;
+            recSources.push_back(std::move(src));
+        }
+    }
+    std::unordered_set<std::string> rawRecordNamesLower;
+    for (auto& kv : rawVtableRecords_) rawRecordNamesLower.insert(Symbol::toLower(kv.first));
+    for (auto& tl : cached) {
+        if (!tl || tl->fromExplicitTypelib || tl->fromAbiTypelib) continue;
+        for (auto& rec : tl->records) {
+            if (!rec || rec->name.empty()) continue;
+            std::string lower = Symbol::toLower(rec->name);
+            if (projectUdtLower.count(lower)) continue;
+            if (rawRecordNamesLower.count(lower)) continue;
+            RawRecord rr;
+            rr.name = rec->name;
+            rr.size = rec->size;
+            rr.fromReference = true;
+            fillRawFields(rr, *rec);
+            rawRecordNamesLower.insert(lower);
+            rawVtableRecords_.emplace(rec->name, std::move(rr));
+        }
+    }
+    // 同布局配对: 原始 ABI record (如 tagRECT/tagPOINT) 匹配 VB 声明库里的
+    // 对应 record (如 APIRECT/APIPOINT)，发码时用 VB 侧的 C 结构体类型。
+    // 仅限显式/ABI 记录；Reference 记录不参与配对，免得被同名布局串名。
+    for (auto& kv : rawVtableRecords_) {
+        RawRecord& rr = kv.second;
+        if (rr.fromReference) continue;
+        for (const auto& src : recSources) {
+            if (src.rec.name == rr.name) continue;
+            if (src.fromAbi) continue;
+            if (src.rec.fields.size() != rr.fields.size() || rr.fields.empty()) continue;
+            bool same = true;
+            for (size_t i = 0; i < rr.fields.size(); ++i) {
+                if (src.rec.fields[i].abiType != rr.fields[i].abiType) { same = false; break; }
+            }
+            if (same) { rr.vbTypeName = src.rec.name; break; }
+        }
+    }
+
+    // 2) 纯 vtable 接口 ABI: 跳过 dual/dispatch；普通声明库先入，--abi-typelib 最终覆盖。
+    auto addIface = [&](const ComInterfaceInfo& ifc) {
+        if (ifc.isDispatch || ifc.isDual || ifc.iidStr.empty()) return;
+        RawVtableIface ri;
+        ri.name = ifc.name;
+        ri.iid = ifc.iidStr;
+        ri.baseIid = ifc.baseIidStr;
+        for (auto& m : ifc.members) {
+            if (m.vtableIndex < 0) continue;
+            // 同一 slot 只保留一条 FUNCDESC 定义（get/put 槽位本身不同，不会撞）。
+            bool dup = false;
+            for (auto& ex : ri.methods) if (ex.slot == m.vtableIndex) { dup = true; break; }
+            if (dup) continue;
+            RawVtableMethod rm;
+            rm.slot = m.vtableIndex;
+            rm.name = m.realName.empty() ? m.name : m.realName;
+            rm.returnsHresult = m.returnsHresult;
+            rm.returnAbiType = m.returnAbiType;
+            for (auto& p : m.params) {
+                RawVtableParam rp;
+                int32_t d = 1;
+                switch (p.direction) {
+                    case ComParamDir::Out:    d = 2; break;
+                    case ComParamDir::InOut:  d = 3; break;
+                    case ComParamDir::RetVal: d = 6; break; // out|retval
+                    default:                  d = 1; break;
+                }
+                if (p.isOptional) d |= 8;
+                rp.dir = d;
+                rp.abiType = p.abiType;
+                rm.params.push_back(std::move(rp));
+            }
+            ri.methods.push_back(std::move(rm));
+        }
+        if (ri.methods.empty()) return;
+        rawVtableAbis_[normalizeRawIid(ri.iid)] = std::move(ri);
+    };
+    // 三趟: 显式声明库 + VBP Reference 库建立，`--abi-typelib` 再覆盖真实 ABI。
+    for (auto& tl : cached) {
+        if (!tl || tl->fromAbiTypelib) continue;
+        if (!tl->fromExplicitTypelib) continue;
+        for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
+    }
+    for (auto& tl : cached) {
+        if (!tl || !tl->fromVbpReference || tl->fromAbiTypelib) continue;
+        for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
+    }
+    for (auto& tl : cached) {
+        if (!tl || !tl->fromAbiTypelib) continue;
+        for (auto& ifc : tl->interfaces) if (ifc) addIface(*ifc);
+    }
+
+    // 继承链合并: 把基接口的 vtable 槽补进派生接口，解决投影接口把上游版本的
+    // 方法拍平进同一 IID、而原始 ABI TypeLib 按版本分层声明的问题。
+    for (int iter = 0; iter < 64; ++iter) {
+        bool changed = false;
+        for (auto& kv : rawVtableAbis_) {
+            if (kv.second.baseIid.empty()) continue;
+            auto bit = rawVtableAbis_.find(normalizeRawIid(kv.second.baseIid));
+            if (bit == rawVtableAbis_.end()) continue;
+            for (const auto& bm : bit->second.methods) {
+                if (kv.second.findSlot(bm.slot)) continue;
+                kv.second.methods.push_back(bm);
+                changed = true;
+            }
+        }
+        if (!changed) break;
+    }
+
+    // 3) 每个 IID 选出源码可见的声明接口名（优先非 ABI 投影库的同 IID 接口，
+    //    这样 raw 调用返回接口指针时能落回 VB 源码使用的接口符号）。
+    for (auto& kv : rawVtableAbis_) {
+        std::string norm = kv.first;
+        for (auto& tl : cached) {
+            if (!tl || tl->fromAbiTypelib) continue;
+            for (auto& ifc : tl->interfaces) {
+                if (!ifc) continue;
+                if (normalizeRawIid(ifc->iidStr) == norm) {
+                    kv.second.symbolName = ifc->name;
+                    break;
+                }
+            }
+            if (!kv.second.symbolName.empty()) break;
+        }
+        if (kv.second.symbolName.empty()) kv.second.symbolName = kv.second.name;
+    }
 }
 
 // ============================================================
@@ -614,6 +961,9 @@ void Driver::dumpComSigs(std::ostream& os, const std::string& filter) {
             bool any = false;
             for (auto& cc : tl->coclasses)
                 if (cc->name.find(filter) != std::string::npos || cc->progId.find(filter) != std::string::npos) any = true;
+            // 具名类型地基: 纯接口库 (无 coclass, 如 VBWebView2Impl) 也要能按接口名命中 filter
+            for (auto& ifc : tl->interfaces)
+                if (ifc->name.find(filter) != std::string::npos) { any = true; break; }
             if (!any) continue;
         }
         os << "TL\t" << tl->name << "\t" << tl->version << "\t" << tl->tlbPath << "\n";
@@ -631,12 +981,44 @@ void Driver::dumpComSigs(std::ostream& os, const std::string& filter) {
             for (auto& m : ifc.members) {
                 os << "MB\t" << cc->name << "\t" << m.realName << "\t" << dumpKindName(m.kind)
                    << "\t" << dumpTypeName(m.returnType) << "\t" << m.memid << "\t" << m.vtableIndex
-                   << "\t" << m.params.size() << "\n";
+                   << "\t" << m.params.size();
+                // 具名类型地基 (账 #305 第446刀): 返回为具名用户类型时追加尾列 (生成器按下标读, 忽略尾列;
+                // scrrun 等无名库不会走到这里 → 既有 builtin_scripting_sigs.inc 逐字节不变)
+                if (!m.returnTypeName.empty()) os << "\tname=" << m.returnTypeName;
+                os << "\n";
                 for (size_t pi = 0; pi < m.params.size(); pi++) {
                     const ComParamInfo& pa = m.params[pi];
                     os << "PA\t" << cc->name << "\t" << m.realName << "\t" << pa.name << "\t"
                        << dumpTypeName(pa.type) << "\t" << dumpDirName(pa.direction) << "\t"
-                       << "opt=" << (pa.isOptional ? 1 : 0) << "\n";
+                       << "opt=" << (pa.isOptional ? 1 : 0);
+                    if (!pa.typeName.empty()) os << "\tname=" << pa.typeName;  // 具名类型地基
+                    os << "\n";
+                }
+            }
+        }
+        // 具名类型地基 (账 #305 第446刀): 独立接口段 (TKIND_INTERFACE/DISPATCH 直接挂在库下,
+        // 非某 coclass 的默认接口)。新前缀 IS/MS/PS, gen_builtin_com_sigs.ps1 只认 CC/IF/MB/PA/TL
+        // 且按下标读 → 这些行被忽略, 既有 builtin_scripting_sigs.inc 逐字节不变。
+        for (auto& ifc : tl->interfaces) {
+            if (!filter.empty() && tl->name.find(filter) == std::string::npos &&
+                tl->tlbPath.find(filter) == std::string::npos &&
+                ifc->name.find(filter) == std::string::npos) continue;
+            os << "IS\t" << ifc->name << "\t" << ifc->iidStr << "\t"
+               << "dual=" << (ifc->isDual ? 1 : 0) << "\tdispatch=" << (ifc->isDispatch ? 1 : 0)
+               << "\n";
+            for (auto& m : ifc->members) {
+                os << "MS\t" << ifc->name << "\t" << m.realName << "\t" << dumpKindName(m.kind)
+                   << "\t" << dumpTypeName(m.returnType) << "\t" << m.memid << "\t" << m.vtableIndex
+                   << "\t" << m.params.size();
+                if (!m.returnTypeName.empty()) os << "\tname=" << m.returnTypeName;
+                os << "\n";
+                for (size_t pi = 0; pi < m.params.size(); pi++) {
+                    const ComParamInfo& pa = m.params[pi];
+                    os << "PS\t" << ifc->name << "\t" << m.realName << "\t" << pa.name << "\t"
+                       << dumpTypeName(pa.type) << "\t" << dumpDirName(pa.direction) << "\t"
+                       << "opt=" << (pa.isOptional ? 1 : 0);
+                    if (!pa.typeName.empty()) os << "\tname=" << pa.typeName;
+                    os << "\n";
                 }
             }
         }

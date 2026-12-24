@@ -605,7 +605,10 @@ if ($packDef -ne 1) { $bad += ("A19 造真数组那枚出口的定义 = " + $pac
 # ⚠ 这条判据的**意图**是「真数组只许一处造 (vb6_ComPackArrayOut), 不许第二个人
 #   自己现造」—— 第三个消费者**正是复用那枚出口**, 意图未被破坏; 变的是消费者
 #   计数, 不是出口数 ($packDef 仍恰好 1)。故这里更新计数口径, 不是放宽阈值。
-if ($packAll - $packDef -ne 3) { $bad += ("A19 调用它的地方 = " + ($packAll - $packDef) + " 处 (恰好 3：PackBorrow 的数组那一臂 + 数组形参的出站回写 + FIX-012 出参槽换真 SAFEARRAY；再多 = 第四个人也开始现造真数组)") }
+# 消费者数 3 -> 4 (b879 晚绑定 ByRef 数组桥): 第四个消费者是 vb6_ComPackArrayRef ——
+#   「整体数组按引用传给晚绑定 COM 方法」前把本仓 1D/ND 描述符转成真 SAFEARRAY 的临时副本，
+#   仍是复用 vb6_ComPackArrayOut 这枚唯一真数组出口，不是第二处现造。
+if ($packAll - $packDef -ne 4) { $bad += ("A19 调用它的地方 = " + ($packAll - $packDef) + " 处 (恰好 4：PackBorrow 的数组那一臂 + 数组形参的出站回写 + FIX-012 出参槽换真 SAFEARRAY + 晚绑定 ByRef 数组桥 vb6_ComPackArrayRef；再多 = 第五个人也开始现造真数组)") }
 # P3 缺口 (2026-11-04): 同一文件里新增了 vb6_VariantToObjectValChecked / vb6_VariantSetCopyChecked
 # 两枚出口, 它们也按 `if (v.vt & vb6_vtArray)` 问阵列位（形态与 PackBorrow 那一问逐字相同）。
 # 本判据问的是「**PackBorrow 里**恰好一问」⇒ 先把函数体切出来再数, 否则新出口会把计数

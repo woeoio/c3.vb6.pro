@@ -16,6 +16,49 @@ void CCodeGen::visit(CallStmt& node) {
     // （C2065 / C2039），运行期压根没有弹出。真实语义：在鼠标位置弹出该菜单，
     // 等用户选一项，按命令 ID 调对应的 `<菜单项>_Click`（用户取消 ⇒ 什么也不发生）。
     // RTL 侧 = vb6_MenuTrackPopup（TrackPopupMenu + TPM_RETURNCMD）；本处负责找 HMENU 与派发。
+    // 账 #b851 (KafraDesk modWndProc: `mnuForm.PopupMenu mnuForm.mnu1` → LNK2019 _PopupMenu):
+    //   跨窗体菜单弹出。限定式 callee 解析成
+    //   IndexOrCallExpr(callee=MemberAccessExpr(<窗体>, PopupMenu), positional=[<菜单>])。
+    //   菜单归另一窗体所有: 用该窗体的菜单代理访问器 vb6_form_ctrl_<Form>_<Menu>() 取
+    //   (HMENU,id) 令牌, 由 RTL vb6_MenuTrackPopupProxy 在该窗体上弹出 —— **不取
+    //   TPM_RETURNCMD**: 选中项由 Windows 发 WM_COMMAND 回该窗体 WndProc, 走它既有的
+    //   菜单命令派发调 Click 处理器 (跨模块的私有 Click 处理器是 static, 本模块直调不到)。
+    //   同模块/裸名 PopupMenu 仍走下面 §11.291 那条精确派发路, 发码不变。
+    if (node.callee && node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& iocX = static_cast<IndexOrCallExpr&>(*node.callee);
+        if (iocX.callee && iocX.callee->kind == ASTNodeKind::MemberAccessExpr
+            && !iocX.positional.empty() && iocX.positional[0]) {
+            auto& maX = static_cast<MemberAccessExpr&>(*iocX.callee);
+            if (Symbol::toLower(maX.memberName) == "popupmenu"
+                && maX.object && maX.object->kind == ASTNodeKind::IdentifierExpr) {
+                std::string ownerFormX = static_cast<IdentifierExpr&>(*maX.object).name;
+                auto itFtvX = knownFormTypeVars_.find(Symbol::toLower(ownerFormX));
+                if (itFtvX != knownFormTypeVars_.end()) ownerFormX = itFtvX->second;
+                const std::string ownerFormLowerX = Symbol::toLower(ownerFormX);
+                if (ownerFormLowerX != Symbol::toLower(moduleName_)
+                    && knownFormModuleNames_.count(ownerFormLowerX)) {
+                    const ASTNode* aX = iocX.positional[0].get();
+                    std::string menuNameX;
+                    if (aX->kind == ASTNodeKind::IdentifierExpr) {
+                        menuNameX = static_cast<const IdentifierExpr&>(*aX).name;
+                    } else if (aX->kind == ASTNodeKind::MemberAccessExpr) {
+                        menuNameX = static_cast<const MemberAccessExpr&>(*aX).memberName;
+                    }
+                    if (!menuNameX.empty()) {
+                        const std::string accX = "vb6_form_ctrl_" + cIdent(ownerFormX) + "_"
+                                               + cIdent(menuNameX);
+                        c_.emitLine("{  /* PopupMenu " + ownerFormX + "." + menuNameX + " */");
+                        c_.indent();
+                        c_.emitLine("vb6_MenuTrackPopupProxy(" + accX + "(), (void*)vb6_form_hwnd_"
+                                    + cIdent(ownerFormX) + "());");
+                        c_.dedent();
+                        c_.emitLine("}");
+                        return;
+                    }
+                }
+            }
+        }
+    }
     if (node.callee) {
         IdentifierExpr* pmIdent291 = nullptr;
         std::vector<ExprPtr>* pmArgs291 = nullptr;
@@ -31,6 +74,32 @@ void CCodeGen::visit(CallStmt& node) {
         if (pmIdent291 && Symbol::toLower(pmIdent291->name) == "popupmenu"
             && pmArgs291 && !pmArgs291->empty()) {
         const ASTNode* a0 = (*pmArgs291)[0].get();
+        // b857: 裸 `PopupMenu mnuForm.mnu1` 的菜单实参带窗体限定 (KafraDesk bg.frm / frmMain
+        // 自身没有菜单, mnu1 挂在隐藏窗体 mnuForm 上)。以前只取 memberName 再用当前窗体
+        // GetMenu(frmMain) → NULL, 右键弹不出任何东西。与 b851 的 `mnuForm.PopupMenu ...`
+        // 同路: 走该菜单宿主窗体的 proxy 访问器 + 该窗体 WndProc 的 WM_COMMAND 派发。
+        if (a0 && a0->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maArg = static_cast<const MemberAccessExpr&>(*a0);
+            if (maArg.object && maArg.object->kind == ASTNodeKind::IdentifierExpr
+                && !maArg.memberName.empty()) {
+                std::string ownerForm = static_cast<const IdentifierExpr&>(*maArg.object).name;
+                auto itFtv = knownFormTypeVars_.find(Symbol::toLower(ownerForm));
+                if (itFtv != knownFormTypeVars_.end()) ownerForm = itFtv->second;
+                const std::string ownerFormLower = Symbol::toLower(ownerForm);
+                if (ownerFormLower != Symbol::toLower(moduleName_)
+                    && knownFormModuleNames_.count(ownerFormLower)) {
+                    const std::string acc = "vb6_form_ctrl_" + cIdent(ownerForm) + "_"
+                                          + cIdent(maArg.memberName);
+                    c_.emitLine("{  /* PopupMenu " + ownerForm + "." + maArg.memberName + " */");
+                    c_.indent();
+                    c_.emitLine("vb6_MenuTrackPopupProxy(" + acc + "(), (void*)vb6_form_hwnd_"
+                                + cIdent(ownerForm) + "());");
+                    c_.dedent();
+                    c_.emitLine("}");
+                    return;
+                }
+            }
+        }
         std::string menuName;
         if (a0 && a0->kind == ASTNodeKind::IdentifierExpr) {
             menuName = static_cast<const IdentifierExpr&>(*a0).name;
@@ -56,8 +125,9 @@ void CCodeGen::visit(CallStmt& node) {
                 int pos = 0;
                 auto posIt = knownMenuPopupPos_.find(menuLower);
                 if (posIt != knownMenuPopupPos_.end()) pos = posIt->second;
-                popupTarget = "(void*)GetSubMenu((HMENU)(" + rootExpr + "), " + std::to_string(pos) + ")";
                 ownerExpr = "(void*)" + knownMenuFormHwnd_;
+                popupTarget = "(void*)vb6_MenuLookupPopup((void*)(" + rootExpr + "), "
+                            + ownerExpr + ", " + std::to_string(pos) + ")";
             }
             const std::string idVar = "_pm" + std::to_string(tempCounter_++);
             c_.emitLine("{  /* PopupMenu " + menuName + " */");
@@ -72,15 +142,31 @@ void CCodeGen::visit(CallStmt& node) {
                 c_.indent();
                 for (const auto& pr : itItems->second) {
                     const std::string& itemName = pr.second;
-                    if (!symTab_.lookupModule(itemName + "_Click")) continue;
+                    Symbol* pmHandler = symTab_.lookupModule(itemName + "_Click");
+                    if (!pmHandler) continue;
+                    bool pmIndexArg = !pmHandler->P().params.empty();
+                    int pmIndex = 0;
+                    auto itBasePm = knownMenuArrayBaseIds_.find(Symbol::toLower(itemName));
+                    if (itBasePm != knownMenuArrayBaseIds_.end()) {
+                        pmIndex = pr.first - itBasePm->second;
+                        if (!pmIndexArg) {
+                            // 菜单控件数组处理器即使未显式声明 Index, 也按标准事件形参转发.
+                            pmIndexArg = true;
+                        }
+                    }
+                    std::string pmIndexLit = "(&(int16_t){" + std::to_string(pmIndex) + "})";
                     c_.emitLine("case " + std::to_string(pr.first) + ":");
                     c_.indent();
+                    // 函数名以符号表里的真实声明拼写为准 (VB6 大小写不敏感, 源里
+                    // 定义可能是 mnuquery_Click 而 PopupMenu 项叫 mnuQuery)。
+                    const std::string pmCanonName = cIdent(pmHandler->name);
                     if (isDesignerModule_) {
-                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
-                                    + "_Click((vb6_cls_" + cIdent(moduleName_) + "*)me);");
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + pmCanonName
+                                    + "((vb6_cls_" + cIdent(moduleName_) + "*)me"
+                                    + (pmIndexArg ? ", " + pmIndexLit : std::string()) + ");");
                     } else {
-                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + cIdent(itemName)
-                                    + "_Click();");
+                        c_.emitLine("vb6_" + cIdent(moduleName_) + "_" + pmCanonName
+                                    + "(" + (pmIndexArg ? pmIndexLit : std::string()) + ");");
                     }
                     c_.emitLine("break;");
                     c_.dedent();
@@ -137,6 +223,20 @@ void CCodeGen::visit(CallStmt& node) {
                 return;
             }
         }
+        // 账 #305 第四百卅九刀 (#3): 裸 `Debug.Print`（callee 是 MemberAccessExpr Debug.Print、
+        // 无实参）此前落到下面 builtin 全局对象成员调用 (785) 拼成 `vb6_DebugPrint()` 0 参 →
+        // C2198（RTL `vb6_DebugPrint` 签名要 1 个 BSTR）。VB6 语义是「打印一个空行」。带实参的
+        // `Debug.Print x` 走上面 IndexOrCallExpr 分支（已逐参 + 末尾 vb6_DebugWriteNewline），
+        // 不经过此拦截。裸形此前无法编译 ⇒ 全语料无人使用 ⇒ 零发码形状漂移。
+        if (node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maDbg39 = static_cast<MemberAccessExpr&>(*node.callee);
+            if (maDbg39.object && maDbg39.object->kind == ASTNodeKind::IdentifierExpr
+                && Symbol::toLower(static_cast<IdentifierExpr&>(*maDbg39.object).name) == "debug"
+                && Symbol::toLower(maDbg39.memberName) == "print") {
+                c_.emitLine("vb6_DebugWriteNewline();");
+                return;
+            }
+        }
         // 检测 Debug.Print 调用: 特殊处理多参数输出
         if (node.callee->kind == ASTNodeKind::IndexOrCallExpr) {
             auto& call = static_cast<IndexOrCallExpr&>(*node.callee);
@@ -185,7 +285,7 @@ void CCodeGen::visit(CallStmt& node) {
                                 "vb6_Trim", "vb6_LTrim", "vb6_RTrim", "vb6_Chr",
                                 "vb6_Str", "vb6_CStr", "vb6_Format", "vb6_Hex", "vb6_Oct",
                                 "vb6_Replace", "vb6_Space", "vb6_String", "vb6_StrReverse",
-                                "vb6_BSTR_Concat", "vb6_BSTR_Empty", "vb6_App_Path", "vb6_App_EXEName", "vb6_App_Title", "vb6_App_HelpFile", "vb6_Command", "vb6_CurDir", "vb6_Environ", "vb6_Dir", "vb6_IIfBSTR", "vb6_GetControlText", "vb6_GetControlCaption",
+                                "vb6_BSTR_Concat", "vb6_BSTR_Empty", "vb6_App_Path", "vb6_App_EXEName", "vb6_App_Title", "vb6_App_HelpFile", "vb6_App_LogPath", "vb6_App_CompanyName", "vb6_App_ProductName", "vb6_App_FileDescription", "vb6_App_LegalCopyright", "vb6_App_LegalTrademarks", "vb6_App_Comments", "vb6_App_OleServerBusyMsgTitle", "vb6_App_OleServerBusyMsgText", "vb6_App_OleRequestPendingMsgTitle", "vb6_App_OleRequestPendingMsgText", "vb6_Command", "vb6_CurDir", "vb6_Environ", "vb6_Dir", "vb6_IIfBSTR", "vb6_GetControlText", "vb6_GetControlCaption",
                                 "vb6_ComCallBSTR",  // Fix 160-com-byref: 早期绑定COM方法返回BSTR (StringOf/StringAt 等) — 按BSTR打印
                                 "vb6_Console_ReadLine", "vb6_Console_ReadKey"  // Fix 161: Console 输入返回 BSTR
                             };
@@ -372,6 +472,25 @@ void CCodeGen::visit(CallStmt& node) {
                                     // 登记在 knownDoubleVars_, isDoubleExpr 会抢先命中并
                                     // 打成序列号 46023; 按 VB6 应是短日期串。
                                     c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrDate((double)(" + val + ")));");
+                                } else if (inferExprType(*call.positional[j]) == Vb6Type::Currency) {
+                                    // 账 #305 §11.296 (第四百五十九刀): Debug.Print 的 Currency 档。
+                                    // Currency 在 C 侧是 double, 这一站以前没有它的格子: 被函数名前缀表
+                                    // (vb6_Abs / vb6_Round / vb6_Int …) 或 knownDoubleVars_ 抢去的按 %g
+                                    // 打六位 ("123.457"), 其余 (c + 10@ / c * k / a(0) / CCur(d) / -c) 一路
+                                    // 落到最后的 DebugWriteLong((int32_t)) 被截成 "133" / "271" / "1"。
+                                    // VB6 口径 = 定点 4 位 (真机 .temp/cur_real 的 A/B/G 段), 主人是
+                                    // vb6_CStrCur。必须排在 Double 那一支之前: 那一支的 isDoubleExpr
+                                    // 是文本前缀判定, 会把 Currency 档的表达式先接走。
+                                    c_.emitLine("vb6_DebugWriteBSTR(vb6_CStrCur(" + val + "));");
+                                } else if (inferExprType(*call.positional[j]) == Vb6Type::Single) {
+                                    // 账 #305 §11.297 (第四百六十刀): Debug.Print 的 Single 档。
+                                    // 以前 Single 变量 / 表达式被 Double 那一支接走 (isDoubleExpr 的
+                                    // knownDoubleVars_ 里也登记着 Single), 而 vb6_DebugWriteDouble 当时
+                                    // 是 "%g" 六位: CSng(2) / 3 打 "0.666667" (真机 "0.6666667")、
+                                    // 10000000! 打 "1e+07" (真机 "1E+07")。VB6 的 Single 恒 7 位有效
+                                    // 数字、1E+07 起才转指数, 与 CStr(single) 同一口径, 所以单独一格。
+                                    // 实参按 double 传 (float → double 精确拓宽), 出字处不做二进制舍入。
+                                    c_.emitLine("vb6_DebugWriteSingle((double)(" + val + "));");
                                 } else if (isDoubleExpr(val)
                                     || inferExprType(*call.positional[j]) == Vb6Type::Double
                                     || inferExprType(*call.positional[j]) == Vb6Type::Single) {
@@ -435,7 +554,8 @@ void CCodeGen::visit(CallStmt& node) {
                                 }
                             }
                             // Fix 161: Console.Write 不换行; Debug.Print / Console.WriteLine 换行
-                            if (!isConsoleWrite || isConsoleWriteLine) {
+                            // 账 #305 第四百卅九刀 (#4): `Debug.Print x;` 尾分号 → 抑制本行换行。
+                            if ((!isConsoleWrite || isConsoleWriteLine) && !call.printTrailingSemi) {
                                 c_.emitLine("vb6_DebugWriteNewline();");
                             }
                         }
@@ -742,8 +862,28 @@ void CCodeGen::visit(CallStmt& node) {
             // 无括号的COM方法调用: obj.Method → vb6_ComCall(obj, L"Method", NULL, 0)
             // 账 042 (RS3): 接收者是 Variant 槽 (`rs.MoveNext` 的 `(*rs)`) 时先取对象指针,
             // 否则 vb6_ComCall 收整只 vb6_VARIANT ⇒ C2172。口径同 variantReceiverToObject。
-            callExpr = "vb6_ComCall(" + variantReceiverToObject(comObjExpr_) + ", L\""
-                     + comMemberName_ + "\", NULL, 0)";
+            // blade-458: WebView2 raw 接口的零参无括号语句 (m_oController.Notify...) 必须
+            // 走 SDK vtable, 不能对非 IDispatch 的裸接口指针发 vb6_ComCall。
+            {
+                bool rawStmtHandled = false;
+                if (earlyBoundSym_ && isRawVtableSymbol(earlyBoundSym_)) {
+                    ComSigView svRawStmt = comSigViewOf(earlyBoundSym_, comMemberName_);
+                    std::string rawCallStmt;
+                    if (svRawStmt.found && svRawStmt.sig
+                        && emitRawVtableCallExpr(earlyBoundSym_, comObjExpr_, comMemberName_,
+                                                   svRawStmt.sig, {}, rawCallStmt)) {
+                        callExpr = rawCallStmt;
+                        isEarlyBoundCom_ = false;
+                        earlyBoundSym_ = nullptr;
+                        isComMarker_ = false;
+                        rawStmtHandled = true;
+                    }
+                }
+                if (!rawStmtHandled) {
+                    callExpr = "vb6_ComCall(" + variantReceiverToObject(comObjExpr_) + ", L\""
+                             + comMemberName_ + "\", NULL, 0)";
+                }
+            }
             comObjExpr_.clear();
             comMemberName_.clear();
         } else if (callExpr == "0") {
@@ -990,6 +1130,25 @@ void CCodeGen::visit(CallStmt& node) {
                 }
                 callExpr = "vb6_FormZOrder(" + zoSelfHwnd + ", "
                          + (bareArgList.empty() ? "0" : bareArgList) + ")";
+            }
+            // 窗体裸零参内建方法 `Hide` / `Refresh` / `SetFocus` (= Me.Hide 等)：
+            // 标识符在符号表查不到，此前发成裸 `Hide()` → LNK2019 _Hide。走与
+            // Me.Hide 相同的 COM 宿主调用出口（uc_hostmodel_call.inc 按名应答）。
+            if (isFormModule_ && !knownFormName_.empty()
+                && node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
+                && bareArgList.empty()) {
+                auto& idFm = static_cast<IdentifierExpr&>(*node.callee);
+                std::string fmLower = Symbol::toLower(idFm.name);
+                if ((fmLower == "hide" || fmLower == "refresh" || fmLower == "setfocus")
+                    && !knownLocalVars_.count(fmLower) && !symTab_.lookupModule(idFm.name)) {
+                    std::string fmSelfHwnd;
+                    auto itFm = knownFormControlOriginalNames_.find(knownFormName_);
+                    if (itFm != knownFormControlOriginalNames_.end())
+                        fmSelfHwnd = "vb6_hwnd_" + cIdent(itFm->second);
+                    else
+                        fmSelfHwnd = "vb6_hwnd_" + moduleName_;
+                    callExpr = "vb6_ComCall(" + fmSelfHwnd + ", L\"" + idFm.name + "\", NULL, 0)";
+                }
             }
         }
 

@@ -174,7 +174,13 @@ void vb6_SetListItem(void* hwnd, int index, void* bstrItem) {
 int vb6_GetSelected(void* hwnd, int index) {
     if (!hwnd || index < 0) return 0;
     if (vb6_IsListBox(hwnd)) {
-        return (int)SendMessageW((HWND)hwnd, LB_GETSEL, (WPARAM)index, 0);
+        /* 账 #305 第65刀: 单选 ListBox 的 Selected(i) 就是 **当前项** (LB_GETCURSEL == i);
+         * LB_GETSEL 只对多选样式有效, 单选窗上恒答 0。 */
+        LONG st = GetWindowLongW((HWND)hwnd, GWL_STYLE);
+        if (st & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL)) {
+            return (int)SendMessageW((HWND)hwnd, LB_GETSEL, (WPARAM)index, 0);
+        }
+        return (int)SendMessageW((HWND)hwnd, LB_GETCURSEL, 0, 0) == index ? 1 : 0;
     }
     return 0;  /* ComboBox: use ListIndex instead */
 }
@@ -182,7 +188,16 @@ int vb6_GetSelected(void* hwnd, int index) {
 void vb6_SetSelected(void* hwnd, int index, int selected) {
     if (!hwnd || index < 0) return;
     if (vb6_IsListBox(hwnd)) {
-        SendMessageW((HWND)hwnd, LB_SETSEL, (WPARAM)(selected ? 1 : 0), (LPARAM)index);
+        /* 账 #305 第65刀: 单选 ListBox 的 `Selected(i) = True` 走 LB_SETCURSEL (置当前项);
+         * LB_SETSEL 在单选窗上被系统静默忽略 (AnimationForm frmMain.Form_Load 的
+         * `lstEffect.Selected(0) = True` 因此既不选中也不高亮)。`Selected(i) = False`
+         * 在单选下是空操作 (VB6 不能靠它取消当前选中)。多选样式照旧走 LB_SETSEL。 */
+        LONG st = GetWindowLongW((HWND)hwnd, GWL_STYLE);
+        if (st & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL)) {
+            SendMessageW((HWND)hwnd, LB_SETSEL, (WPARAM)(selected ? 1 : 0), (LPARAM)index);
+        } else if (selected) {
+            SendMessageW((HWND)hwnd, LB_SETCURSEL, (WPARAM)index, 0);
+        }
     }
 }
 

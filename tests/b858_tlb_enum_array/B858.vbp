@@ -1,0 +1,7 @@
+Type=Exe
+Reference=*\G{5293DA82-FB26-406A-A31B-76AE1AA16A0E}#1.4#0#WinSubHook.tlb#Window/Subclass/Hook/Timer interface 1.4
+Class=C858; C858.cls
+Module=Mod858; Mod858.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B858"

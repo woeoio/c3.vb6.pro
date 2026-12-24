@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB882; ModB882.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B882"
+ExeName32="B882.exe"

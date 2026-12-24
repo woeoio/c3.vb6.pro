@@ -39,7 +39,7 @@
 #      消费者）；三处过程入口放宽档与窄档同数。
 #   R15 「这枚左值有多窄 / 这一档要套哪只范围闸」只许有一个答案（账 #305 §B184，第七十五刀）：
 #      三只闸的名字串只住那张表（3 处 / 1 文件）；表是被**问**的不是被抄的（3 个调用点，改前那枚
-#      手写 cast 在注释剥净的代码里绝迹）；narrowCheckAssign 被 3 站问到（赋值两腿 + With 那一腿）；
+#      手写 cast 在注释剥净的代码里绝迹）；narrowCheckAssign 被 4 站问到（赋值两腿 + With 那一腿 + 跨模块全局那一腿 blade-463）；
 #      成员臂的类字段一问恰好 1 次且住在 §B170 否决之后；With 那一站的裸形状绝迹而站点本身还在。
 # 用法: powershell -File scripts\check_implicit_cstr_station.ps1 [-RootOverride <目录>]  (PASS = exit 0)
 #   -RootOverride 是给负控用的: 把 src\backend 抄到别处再判, 真树一字不动。
@@ -295,9 +295,9 @@ if ($strPtrVarN -ne 1) {
 # 必须相等：以后谁再添一条声明路而只填一张表，这一条就红。
 $aeWriters = @([regex]::Matches($allCode, 'arrayElemTypes_\[\s*\w+\s*\]\s*=\s*elemType')).Count
 $baWriters = @([regex]::Matches($allCode, 'knownByteArrayVars_\.insert')).Count
-if ($aeWriters -ne 7 -or $baWriters -ne 7) {
+if ($aeWriters -ne 8 -or $baWriters -ne 8) {
     $viol += ('R11 数组元素档的登记路数 = ' + $aeWriters + '，字节数组名单的登记路数 = ' + $baWriters +
-              '，两者应各为 7（模块级 2 + 局部 2 + 形参 3）—— 一张表多一条腿而另一张没有，' +
+              '，两者应各为 8（模块级 2 + 局部 2 + 形参 3 + 隐式 ReDim 数组共用 helper 1）—— 一张表多一条腿而另一张没有，' +
               '就是「StrPtr(形参) 交出描述符指针」那一族静默病的成因')
 }
 
@@ -542,12 +542,16 @@ if ($castTotal -ne 0) {
 $ncaByFile = Count-ByLeaf @(Get-CallSites15 'narrowCheckAssign')
 $ncaTotal = 0
 foreach ($v in $ncaByFile.Values) { $ncaTotal += $v }
-if ($ncaTotal -ne 3 -or $ncaByFile['cgen_assign_value_sem.inc'] -ne 2 -or
-    $ncaByFile['cgen_assign_prop_write.inc'] -ne 1) {
+# 账 #305 第64刀 (blade-463): 跨模块全局写 `Mod.x = <Variant>` 的整型族是新的一枚窄化store站,
+#   必须问 narrowCheckAssign (与赋值两腿同源), 不得自写形状 → 站点登记: 2 + With 1 + module-var-leg 1 = 4。
+if ($ncaTotal -ne 4 -or $ncaByFile['cgen_assign_value_sem.inc'] -ne 2 -or
+    $ncaByFile['cgen_assign_prop_write.inc'] -ne 1 -or
+    $ncaByFile['cgen_assign_stmt_special.inc'] -ne 1) {
     $r15Bad += ('R15c narrowCheckAssign call sites = ' + $ncaTotal + ' (assign-legs=' +
                 $ncaByFile['cgen_assign_value_sem.inc'] + ' With=' +
-                $ncaByFile['cgen_assign_prop_write.inc'] +
-                '), want 3 = 2 + 1 - a station that writes its own shape instead of asking')
+                $ncaByFile['cgen_assign_prop_write.inc'] + ' module-var-leg=' +
+                $ncaByFile['cgen_assign_stmt_special.inc'] +
+                '), want 4 = 2 + 1 + 1 - a station that writes its own shape instead of asking')
 }
 
 # ---- R15d ----
@@ -596,18 +600,25 @@ Write-Host ('  R15 narrow-store single authority OK (names 3/1 file, table asked
 # wrapToBSTR 的分档 switch 没有 Currency 臂 ⇒ 落 default 的 vb6_CStrLong((int64_t)double):
 # 10.5 打 "10"、10.5+1 打 "11" (tests/b171_currency_prop_str)。变量那一形以前就对，因为
 # 它的符号档走 Double —— 同一只值两条路两个答案，就是这一条要钉的。
+# R16 revision (2026-12-19, ledger #305 sec 11.296, fixture b459): the Currency arm now has
+# its own formatter vb6_CStrCur (fixed 4 decimals, not the 15-digit Double form: real VB6
+# prints 922337203685477.5807 where vb6_CStrDbl gave 9.22337203685478E+14). Pinned: exactly
+# one Currency arm, it is vb6_CStrCur, and neither CStrLong (truncation) nor CStrDbl is back.
 $r16Bad = @()
 $fmtFiles = @($srcCodeByFile.Keys | Where-Object { (Split-Path -Leaf $_) -eq 'cgen_expr_binary_util.cpp' })
 if ($fmtFiles.Count -ne 1) {
     $r16Bad += ('R16 cgen_expr_binary_util.cpp appeared ' + $fmtFiles.Count + ' time(s) in the census')
 } else {
     $fmt = $srcCodeByFile[$fmtFiles[0]]
-    $curArm = ([regex]::Matches($fmt, [regex]::Escape('case Vb6Type::Currency: return "vb6_CStrDbl('))).Count
+    $curArm = ([regex]::Matches($fmt, [regex]::Escape('case Vb6Type::Currency: return "vb6_CStrCur('))).Count
     if ($curArm -ne 1) {
-        $r16Bad += ('R16 Currency format arm = ' + $curArm + ', want 1 (VB6 Currency rides double here)')
+        $r16Bad += ('R16 Currency format arm (vb6_CStrCur) = ' + $curArm + ', want 1 (fixed 4-decimal Currency text)')
     }
     if ($fmt -match 'case Vb6Type::Currency:\s*return "vb6_CStrLong') {
         $r16Bad += 'R16 Currency is formatted through vb6_CStrLong again - that is the truncation bug'
+    }
+    if ($fmt -match 'case Vb6Type::Currency:\s*return "vb6_CStrDbl\(') {
+        $r16Bad += 'R16 Currency is formatted through the 15-digit Double form again (real VB6 keeps 16 digits / fixed point)'
     }
     $arms = ([regex]::Matches($fmt, 'case Vb6Type::\w+:')).Count
     if ($arms -lt 16) {
@@ -625,10 +636,10 @@ if (-not (Test-Path -LiteralPath $run171)) {
     }
 }
 if ($r16Bad.Count -gt 0) {
-    Write-Host ('FAIL implicit_cstr_station R16 (Currency formats through the double arm): ' + ($r16Bad -join ' | '))
+    Write-Host ('FAIL implicit_cstr_station R16 (Currency must keep its own vb6_CStrCur format arm): ' + ($r16Bad -join ' | '))
     exit 1
 }
-Write-Host ('  R16 Currency<=>Double format arm OK (1 arm, ' + $arms + ' arms total, fixture x64+x86)')
+Write-Host ('  R16 Currency format arm is vb6_CStrCur OK (1 arm, ' + $arms + ' arms total, fixture x64+x86)')
 
 # ---- R17 ----
 # 账 #305 §11.157 (第一百七十四刀): Boolean **数组元素**读的声明档。

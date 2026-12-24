@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB880; ModB880.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B880"
+ExeName32="B880.exe"

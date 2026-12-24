@@ -24,7 +24,8 @@ Symbol* Scope::lookupLocal(const std::string& name) const {
     if (Symbol* own = lookupOwnLocal(name)) return own;
     // 本地用户声明已遮蔽共享层同名内建符号 (define 里删过本地副本) → 不回退
     if (!sharedScope_ || isShadowed(Symbol::toLower(name))) return nullptr;
-    return sharedScope_->lookupOwnLocal(name);
+    // 共享层可以是一条链 (模块 → 内建符号 → 类型库符号): 递归向下找。
+    return sharedScope_->lookupLocal(name);
 }
 
 Symbol* Scope::lookupOwnLocal(const std::string& name) const {
@@ -33,6 +34,17 @@ Symbol* Scope::lookupOwnLocal(const std::string& name) const {
     auto it = symbols_.find(lower);
     if (it != symbols_.end()) {
         return it->second.get();
+    }
+    // 共享内建层在共享化前位于每模块本地表的裸键上 ⇒ 旧行为里它优先于同名
+    // 本地 Property 后缀键。典型: Form 模块里注入外部 `Property Get Left` 后,
+    // 裸 `Left$` 仍须解析到内建 Function（窗体伪属性分支的 builtinCallWins68）
+    // 而不是 vb6_GetControlLeft(hwnd) 后再拼实参（C2197）。仅当本模块未声明
+    // 同名用户符号遮蔽内建时生效（shadowShared）。
+    if (sharedScope_ && sharedScope_->isBuiltinLayer() && !isShadowed(lower)) {
+        auto sit = sharedScope_->symbols_.find(lower);
+        if (sit != sharedScope_->symbols_.end()) {
+            return sit->second.get();
+        }
     }
     // 再查找Property Get (key == lowerName + "$pg") - 默认返回Property Get
     it = symbols_.find(lower + "$pg");
@@ -60,7 +72,7 @@ Symbol* Scope::lookupOwnLocal(const std::string& name) const {
 Symbol* Scope::lookupLocalByKind(const std::string& name, SymbolKind kind) const {
     if (Symbol* own = lookupOwnLocalByKind(name, kind)) return own;
     if (!sharedScope_ || isShadowed(Symbol::toLower(name))) return nullptr;
-    return sharedScope_->lookupOwnLocalByKind(name, kind);
+    return sharedScope_->lookupLocalByKind(name, kind);
 }
 
 Symbol* Scope::lookupOwnLocalByKind(const std::string& name, SymbolKind kind) const {
@@ -416,7 +428,7 @@ Symbol* SymbolTable::lookupModuleOverloadByLoc(const std::string& name,
     // 本地没有裸键 head 时才看共享层 (类型库符号只占裸键, 无 $ov$ 变体)。
     // 名字被本地用户声明遮蔽时同样不回退。
     if (!head && !moduleScope_->isShadowed(lower)) {
-        if (const Scope* sh = moduleScope_->sharedScope()) {
+        for (const Scope* sh = moduleScope_->sharedScope(); sh; sh = sh->sharedScope()) {
             Symbol* shHead = nullptr;
             if (Symbol* hit = scan(*sh, shHead)) return hit;
             if (shHead) return shHead;
@@ -443,10 +455,11 @@ std::vector<Symbol*> SymbolTable::lookupModuleOverloads(const std::string& name)
     scan(*moduleScope_);
     // 本地无裸键 head 时回退共享层 (与共享化之前的单表行为一致); 被遮蔽时不回退。
     if (!head && !moduleScope_->isShadowed(lower)) {
-        if (const Scope* sh = moduleScope_->sharedScope()) {
+        for (const Scope* sh = moduleScope_->sharedScope(); sh; sh = sh->sharedScope()) {
             for (const auto& [key, sym] : sh->symbols()) {
                 if (key == lower) { head = sym.get(); break; }
             }
+            if (head) break;
         }
     }
     if (head) out.insert(out.begin(), head);
@@ -459,10 +472,8 @@ Symbol* SymbolTable::lookupModuleOverloadBySuffix(const std::string& name,
     std::string lower = Symbol::toLower(name);
     auto it = moduleScope_->symbols().find(suffix.empty() ? lower : lower + suffix);
     if (it != moduleScope_->symbols().end()) return it->second.get();
-    // 共享层只可能占裸键 (类型库 storageKey 无 $pg/$pl/$ps/$ov$ 后缀)。
-    if (suffix.empty()) {
-        if (const Scope* sh = moduleScope_->sharedScope()) return sh->peek(lower);
-    }
+    // 共享层只可能占裸键 (类型库/内建 storageKey 无 $pg/$pl/$ps/$ov$ 后缀)。
+    if (suffix.empty()) return moduleScope_->peek(lower);
     return nullptr;
 }
 

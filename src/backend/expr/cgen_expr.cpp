@@ -436,12 +436,11 @@ void CCodeGen::visit(NewExpr& node) {
                 lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
             }
         } else {
-            std::string projNew = comNewExprFor(clsSym);
-            if (!projNew.empty()) {
-                lastExpr_ = projNew;
-            } else {
-                lastExpr_ = "(void*)vb6_NewObject(L\"" + progId + "\")";
-            }
+            // 统一走 comNewObjectExpr: `Set x = New <coclass>` 与 `Dim x As New <coclass>`
+            // 同口径（有 coclass CLSID 时发 vb6_NewObjectClsid）。否则 typelib 合成的
+            // ProgID（如 QuartzTypeLib.FilgraphManager）未注册时会误报 429。
+            std::string newExpr = comNewObjectExpr(clsSym);
+            lastExpr_ = newExpr.empty() ? ("(void*)vb6_NewObject(L\"" + progId + "\")") : newExpr;
         }
     } else {
         // Fix <vbeclipse>: 名字在本模块符号表里既不是 Class 也不是 ComClass —— 最常见的

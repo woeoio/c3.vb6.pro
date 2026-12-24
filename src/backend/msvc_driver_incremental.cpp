@@ -419,7 +419,11 @@ bool MsvcDriver::compileAndLinkIncremental(const MsvcDriverOptions& options) {
     // 因此链接阶段直接调用 link.exe (vcvarsall 后位于 PATH)。
     std::string linkExe = "link.exe";
     std::ostringstream linkCmd;
-    linkCmd << linkExe << " /NOLOGO";
+    linkCmd << linkExe << " /NOLOGO /NXCOMPAT:NO";
+    /* 账 #305 第四百x刀: VB6 编译产物默认不参与 DEP（VB6.exe 的 exe 头无 NXCOMPAT 位）。
+     * McListBox 这类「GlobalAlloc 一段机器码 + SetWindowLong(GWL_WNDPROC)」的工程只有在
+     * 堆可执行时才能跑：否则 Windows 调那枚 wndproc 就是 EXECUTE(DEP) AV
+     * （实测 eip=0x011BDF98，栈 Controls.Add → CreateControl）。 */
     if (options.isDll) {
         linkCmd << " /DLL";
     } else if (options.isGui) {

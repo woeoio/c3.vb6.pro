@@ -117,6 +117,23 @@
                         formCtrlNotOwned43 = false;  // 控件自有 UserControl 类属性
                     }
                 }
+                // 窗体默认实例 / 窗体类型别名变量: 成员属性只能属于该窗体自身。
+                // 否则按成员名全局命中他类同名 Property Let/Put 会把窗体 HWND
+                // 当类实例指针（同类 bug: Set frmX.Icon = mbnX.Icon）。
+                if (!formCtrlNotOwned43 && propLetSym->isExternal) {
+                    std::string formName43;
+                    if (knownFormModuleNames_.count(objLower)) {
+                        formName43 = objLower;
+                    } else {
+                        auto itFtv43 = knownFormTypeVars_.find(objLower);
+                        if (itFtv43 != knownFormTypeVars_.end())
+                            formName43 = Symbol::toLower(itFtv43->second);
+                    }
+                    if (!formName43.empty()
+                        && Symbol::toLower(propLetSym->sourceModule) != formName43) {
+                        formCtrlNotOwned43 = true;
+                    }
+                }
                 if (!formCtrlNotOwned43 && !objIsComVar092b && !knownUdtVars_.count(objLower) && objClassMatchesProp &&
                     (!objClass.empty() || propLetSym->isExternal)) {
                     // 生成Property Let调用: vb6_prop_let_Name(obj, value)
@@ -272,7 +289,22 @@
                                 // → C2440. VB6 这里把 Date/数值隐式转字符串 (CStr 规则).
                                 // 对数值/日期类 RHS 同样 wrapToBSTR (wrapToBSTR 按类型
                                 // 用 vb6_CStrDate/CStrDbl/CStrLong 等).
-                                if (isVariantSlot(valExpr, nullptr)) {  // P1.3: ast 不可得 (valExpr 距 emitExpr 超 5 行)
+                                bool valIsComRes266 = false;
+                                {
+                                    const size_t s266 = valExpr.find_first_not_of(" \t\r\n(");
+                                    static const char* const comRes266[] = {
+                                        "vb6_ComCall(", "vb6_ComCallByDispid(",
+                                        "vb6_ComGetProp(", "vb6_ComGetPropArg("
+                                    };
+                                    for (const char* pr266 : comRes266) {
+                                        if (s266 != std::string::npos
+                                            && valExpr.compare(s266, strlen(pr266), pr266) == 0) {
+                                            valIsComRes266 = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (isVariantSlot(valExpr, nullptr) || valIsComRes266) {  // P1.3: ast 不可得 (valExpr 距 emitExpr 超 5 行)
                                     valExpr = wrapToBSTR(valExpr, *node.value);
                                 } else if (node.value) {
                                     const Vb6Type vt160w = inferExprType(*node.value);
@@ -447,6 +479,15 @@
             Symbol* propSym = nullptr;
             if (!isLocalTarget) propSym = symTab_.lookupModuleByKind(tgtId.name, SymbolKind::PropertyLet);
             if (!propSym && !isLocalTarget) propSym = symTab_.lookupModuleByKind(tgtId.name, SymbolKind::PropertySet);
+            // 裸属性名不能命中别的类模块的 Property Let/Set（VB6 必须 obj.Prop 限定）。
+            // 典型：MyListBox.ctl 里裸写 `MousePointer = vbCustom`，全局符号表里
+            // 先有 MyButton 的同名属性 → 误发 vb6_MyButton_prop_let_MousePointer(me,..)，
+            // 把 MyListBox* 当 MyButton* 解引用直接 AV。标准模块的全局属性不受影响。
+            if (propSym && propSym->isExternal && !propSym->sourceModule.empty()
+                && Symbol::toLower(propSym->sourceModule) != Symbol::toLower(moduleName_)
+                && !projectClassNameOf(propSym->sourceModule).empty()) {
+                propSym = nullptr;
+            }
             if (propSym) {
                 // 属性过程内部 PropertyName = value 是设置返回值, 不是PropertyLet调用
                 // (如 Property Get pvThunkGlobalData 内: pvThunkGlobalData = Val(...) → vb6_ret_xxx = ...)
@@ -551,6 +592,23 @@
                 }
             }
             if (!bareParamShadow329) {
+                // 裸窗体对象属性 Icon / MouseIcon（Form_Load 里 `Icon = Nothing`）：
+                // 它们是 Picture 对象型属性，写表里没有标量 setter 条目，但宿主模型的
+                // SetPropRef 已接 Icon/MouseIcon（vb6_FormSetIconProp）。此前未拦截时
+                // 标识符穿透成未声明变量 `Icon = NULL;`（C2065）。走 form HWND 的
+                // COM/host 属性写出口 vb6_ComSetRef(hwnd, L"Icon", obj/NULL)。
+                if (tgtLower == "icon" || tgtLower == "mouseicon") {
+                    std::string bareFormHwndObj = "vb6_hwnd_" + moduleName_;
+                    auto bareOrigObj = knownFormControlOriginalNames_.find(knownFormName_);
+                    if (bareOrigObj != knownFormControlOriginalNames_.end())
+                        bareFormHwndObj = "vb6_hwnd_" + cIdent(bareOrigObj->second);
+                    emitExpr(*node.value);
+                    std::string bareObjVal = std::move(lastExpr_);
+                    if (isComMarker_) bareObjVal = resolveComValue("Object");
+                    c_.emitLine("vb6_ComSetRef(" + bareFormHwndObj + ", L\"" + tgtId.name
+                                + "\", " + bareObjVal + ");  /* bare form object prop: " + tgtId.name + " */");
+                    return;
+                }
                 std::string bareWriteFn = getControlPropWriteFn(FrmControlType::Form, tgtId.name);
                 if (!bareWriteFn.empty()) {
                     std::string bareFormHwnd = "vb6_hwnd_" + moduleName_;
@@ -698,7 +756,7 @@
                 return;
             }
             c_.emitLine("vb6_ComSetProp(" + tempVar + ", L\"" + wmExpr.memberName + "\", " +
-                         packFn + "(" + valExpr + "));  /* With COM SetProp */");
+                         comPackScalarVsVariant(packFn, valExpr) + ");  /* With COM SetProp */");
             return;
         }
         case WithObjKind::ClassInstance: {
@@ -1056,7 +1114,7 @@
             // COM 调用结果时先拆堆 VARIANT* (见 comUnpackForPack)。
             valExpr = comUnpackForPack(packFn, valExpr);
             c_.emitLine("vb6_ComSetProp(" + tempVar + ", L\"" + wmExpr.memberName + "\", " +
-                         packFn + "(" + valExpr + "));  /* With class .unknown COM SetProp */");
+                         comPackScalarVsVariant(packFn, valExpr) + ");  /* With class .unknown COM SetProp */");
             return;
         }
         case WithObjKind::BuiltinObject: {

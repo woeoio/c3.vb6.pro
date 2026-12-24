@@ -90,6 +90,12 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     // 全局 ⇒ C2065 ×2 (LabelW.c 1608/1618)。补行 + 补 RTL 声明与定义 (int32_t/Long,
     // 与同一族的 BackColor/ForeColor 逐字同款, 也满足 check_host_pseudo_table 的类型配对)。
     {"UserControl", "backstyle",       "BackStyle",       Vb6Type::Long,     HPF_NONE},
+    // 账 #305 第四百二刀: UserControl.BorderStyle / FillColor —— McListBox Hybrid McListBox.ctl
+    // 里 `UserControl.BorderStyle = 1`(:953) 与 `UserControl.FillColor = …`(:1958/1988/2315…)。
+    // 仿 Fix 255 BackStyle 那一族: 表行 (Long) + vb6rtl_userctl.h extern int32_t + vb6rtl_com.c
+    // 定义, 否则发码走 hostPseudoRtlSymbol 拼出裸名 → C2065。FillColor 还有**读**(:2315
+    // `m_PicComplete.BackColor = UserControl.FillColor`), 故表行须答 Long 让读侧按标量取回而非装箱。
+    {"UserControl", "borderstyle",     "BorderStyle",     Vb6Type::Long,     HPF_NONE},
     {"UserControl", "cancelasyncread", "CancelAsyncRead", Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "cls",             "Cls",             Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "containedcontrols", "ContainedControls", Vb6Type::Unknown, HPF_NONE},
@@ -99,12 +105,19 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "enabled",         "Enabled",         Vb6Type::Boolean,  HPF_BARE},
     {"UserControl", "eventsfrozen",    "EventsFrozen",    Vb6Type::Boolean,  HPF_NONE},
     {"UserControl", "extender",        "Extender",        Vb6Type::Unknown,  HPF_NONE},
+    {"UserControl", "fillcolor",       "FillColor",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "forecolor",       "ForeColor",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "hdc",             "hDC",             Vb6Type::LongPtr,  HPF_BARE},
-    {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_NONE},
+    {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_BARE},
     {"UserControl", "hwnd",            "hWnd",            Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "mouseicon",       "MouseIcon",       Vb6Type::Unknown,  HPF_NONE},
-    {"UserControl", "mousepointer",    "MousePointer",    Vb6Type::Long,     HPF_NONE},
+    // 账 #305 第四百三刀: MousePointer 从 HPF_NONE 改 HPF_BARE —— McListBox.ctl 在**非** MousePointer
+    // 属性的过程里裸写 `MousePointer = vbArrow/vbCustom`(:1619/1621), VB6 里裸宿主伪成员 = UserControl.
+    // 同名成员。HPF_BARE 让裸**读**走 hostPseudoBareName → vb6_UserControl_MousePointer; 裸**写**由
+    // cgen_assign_stmt_special.inc 的宿主伪裸写块 → vb6_UC_SetMousePointer (它先写全局再落实例+光标,
+    // 故随后裸读能往返)。既有 ComCtls 的 `MousePointer = PropMousePointer` 全在 `Property Get
+    // MousePointer()` 内 (retSlot), 被裸写块的 isRetSlot 守卫排除, 不改其发码。
+    {"UserControl", "mousepointer",    "MousePointer",    Vb6Type::Long,     HPF_BARE},
     {"UserControl", "name",            "Name",            Vb6Type::String,   HPF_NONE},
     {"UserControl", "oledrag",         "OLEDrag",         Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "oledropmode",     "OLEDropMode",     Vb6Type::Long,     HPF_NONE},
@@ -120,11 +133,11 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "size",            "Size",            Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "textheight",      "TextHeight",      Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "textwidth",       "TextWidth",       Vb6Type::Unknown,  HPF_METHOD},
-    {"UserControl", "width",           "Width",           Vb6Type::Long,     HPF_NONE},    // 对象成员只登记用于**拼写规范化**; 值面一律不答 (各有专用通道: Controls 集合走
+    {"UserControl", "width",           "Width",           Vb6Type::Long,     HPF_BARE},    // 对象成员只登记用于**拼写规范化**; 值面一律不答 (各有专用通道: Controls 集合走
     // vb6_UC_Controls()、Parent 链由 Fix 133u 在 cgen_base.cpp 改写、Font 是
     // vb6_ComIface_Font*, 装箱比较本来就不该按标量发)。
     {"UserControl", "ambient",         "Ambient",         Vb6Type::Unknown,  HPF_NONE},
-    {"UserControl", "font",            "Font",            Vb6Type::Unknown,  HPF_NONE},
+    {"UserControl", "font",            "Font",            Vb6Type::Object,   HPF_NONE},
     // 账 #257: ParentControls 的真实答复是 vb6_UC_ParentControls() (父容器的集合,
     // uc_controls.c), 恒 NULL 的空桩 vb6_UserControl_ParentControls 不该被发码 ——
     // `UserControl.ParentControls.Count` 以前发成 vb6_ComGetIntProp((void*)NULL, L"Count")
@@ -144,6 +157,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     // 刻意不复用 `vb6_PropertyPage_Controls` —— 那枚是恒 NULL 的空桩，发出去是"枚举得空集"。
     {"PropertyPage", "controls",         "Controls",         Vb6Type::Unknown, HPF_BARE | HPF_CHANNEL, "vb6_UC_Controls"},
     {"PropertyPage", "hwnd",             "hWnd",             Vb6Type::LongPtr, HPF_BARE},
+    {"PropertyPage", "refresh",          "Refresh",          Vb6Type::Unknown,  HPF_METHOD},
     {"PropertyPage", "scaleheight",      "ScaleHeight",      Vb6Type::Long,    HPF_BARE},
     {"PropertyPage", "scalemode",        "ScaleMode",        Vb6Type::Long,    HPF_BARE},
     {"PropertyPage", "selectedcontrols", "SelectedControls", Vb6Type::Unknown, HPF_BARE | HPF_METHOD},
@@ -173,7 +187,7 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"Ambient", "displayasdefault", "DisplayAsDefault", Vb6Type::Boolean,  HPF_NONE},
     {"Ambient", "displayname", "DisplayName", Vb6Type::String,   HPF_NONE},
     {"Ambient", "forecolor",   "ForeColor",   Vb6Type::Long,     HPF_NONE},
-    {"Ambient", "font",        "Font",        Vb6Type::Unknown,  HPF_NONE},
+    {"Ambient", "font",        "Font",        Vb6Type::Object,   HPF_NONE},
     {"Ambient", "righttoleft", "RightToLeft", Vb6Type::Integer,  HPF_NONE},
     {"Ambient", "usermode",    "UserMode",    Vb6Type::Boolean,  HPF_NONE},};
 

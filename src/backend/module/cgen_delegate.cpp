@@ -57,7 +57,17 @@ std::string thunkArgsFromParams(const std::string& params) {
             : p.substr(nameStart + 1, nameEnd - nameStart);
         if (!first) args += ", ";
         first = false;
-        args += nm;
+        // 账 #305 第四百卅八刀 (S2/路线 B): 回调形参若是新式接口薄指针 vb6_ivref_<I>*，OS/调用方
+        // 递回来的值可能是接口 ObjPtr 存的 shadow 句柄。转调前经 vb6_ShadowToIface 还原成 ivref；
+        // 非 shadow 时恒等 ⇒ 既有 AddressOf/委托桩 (递真 ivref) 一字不变。
+        std::string typ = p.substr(0, p.size() - nm.size());
+        size_t te = typ.find_last_not_of(" \t");
+        if (te != std::string::npos) typ = typ.substr(0, te + 1);
+        if (typ.find("vb6_ivref_") != std::string::npos) {
+            args += "(" + typ + ")vb6_ShadowToIface((void*)" + nm + ")";
+        } else {
+            args += nm;
+        }
     }
     return args;
 }

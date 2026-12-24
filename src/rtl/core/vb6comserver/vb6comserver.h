@@ -171,6 +171,8 @@ vb6_ComObject* vb6_ComObject_Create(const vb6_CoClassDesc* desc, HRESULT* pFailH
 // 前置条件: 实例所在类的结构体首字段是 __comObj (ExeComBridge 01 起所有类模块
 // 都有该字段, DLL 与 EXE 工程一致).
 vb6_ComObject* vb6_ComObject_FromInstance(const vb6_CoClassDesc* desc, void* instance);
+// b879: 判定接收者是否是本工程 C3 COM 类包装对象（晚绑定 ByRef 数组才需要穿 BYREF 桥）。
+int vb6_ComIsProjectObject(void* disp);
 // Fix 188: 包装**宿主已拥有**的实例 (Public 对象字段 getter / 方法返回工程类实例).
 // 释放语义与 FromInstance 不同: 客户端释放到 0 只回收包装器, 不销毁 VB6 实例.
 vb6_ComObject* vb6_ComObject_FromBorrowedInstance(const vb6_CoClassDesc* desc, void* instance);

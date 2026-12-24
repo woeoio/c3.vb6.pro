@@ -158,6 +158,85 @@ const Symbol* lookupOwnModuleSymbol(const SymbolTable& symTab, const std::string
 }  // namespace
 
 
+bool Driver::collectModuleReferenceNames(
+        const Module& module, std::unordered_set<std::string>& out) const {
+    out.clear();
+    if (module.filename.empty()) return false;
+    std::ifstream in = ifstreamUtf8(module.filename, std::ios::binary);
+    if (!in) return false;
+    std::string src((std::istreambuf_iterator<char>(in)),
+                    std::istreambuf_iterator<char>());
+    if (src.empty() && !in.eof()) return false;
+
+    auto isIdChar = [](unsigned char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9') || c == '_' || c >= 0x80;
+    };
+    auto lowerAppend = [&](const char* p, size_t n) {
+        if (!n) return;
+        std::string t;
+        t.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+            unsigned char c = static_cast<unsigned char>(p[i]);
+            t.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a')
+                                               : static_cast<char>(c));
+        }
+        out.insert(std::move(t));
+    };
+
+    size_t i = 0;
+    const size_t n = src.size();
+    while (i < n) {
+        unsigned char c = static_cast<unsigned char>(src[i]);
+        if (isIdChar(c)) {
+            size_t b = i;
+            while (i < n && isIdChar(static_cast<unsigned char>(src[i]))) ++i;
+            lowerAppend(src.data() + b, i - b);
+            continue;
+        }
+        // 方括号转义名可以含空格/符号 (`[a b]`): 整段小写后也登记一份。
+        if (c == '[') {
+            size_t e = i + 1;
+            while (e < n && src[e] != ']' && src[e] != '\r' && src[e] != '\n') ++e;
+            if (e < n && src[e] == ']') {
+                size_t b = i + 1, t = e;
+                while (b < t && (src[b] == ' ' || src[b] == '\t')) ++b;
+                while (t > b && (src[t - 1] == ' ' || src[t - 1] == '\t')) --t;
+                if (t > b) lowerAppend(src.data() + b, t - b);
+            }
+        }
+        ++i;
+    }
+    return true;
+}
+
+namespace {
+// 符号名是否在模块引用集合中 (大小写不敏感; 兼容 [Name] 转义形式;
+// 泛型物化扁名 Base_G<n>_Arg... 还要回看基名 Base —— 调用点写的是基名/OF 实参).
+bool nameReferenced(const std::unordered_set<std::string>& refs,
+                    const std::string& lowerName) {
+    auto matchOne = [&](const std::string& nm) -> bool {
+        if (refs.count(nm)) return true;
+        for (size_t i = 1; i + 3 < nm.size(); ++i) {
+            if (nm[i] != '_' || nm[i + 1] != 'g') continue;
+            size_t j = i + 2;
+            if (j >= nm.size() ||
+                nm[j] < '0' || nm[j] > '9') continue;
+            while (j < nm.size() && nm[j] >= '0' && nm[j] <= '9') ++j;
+            if (j < nm.size() && nm[j] == '_' && refs.count(nm.substr(0, i))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (lowerName.size() >= 2 && lowerName.front() == '['
+        && lowerName.back() == ']') {
+        return matchOne(lowerName.substr(1, lowerName.size() - 2));
+    }
+    return matchOne(lowerName);
+}
+}  // namespace
+
 bool Driver::runCrossModuleResolution() {
     if (modules_.size() != analyzers_.size()) return false;
 
@@ -323,11 +402,25 @@ bool Driver::runCrossModuleResolution() {
 
     for (size_t i = 0; i < analyzers_.size(); i++) {
         SymbolTable& symTab = analyzers_[i]->symbolTable();
+        // 只注入本模块源码真正引用到的外部 Public 符号。旧实现把全工程 Public
+        // 符号逐模块各造一份 (PhotoDemon: ~2500 符号 × 539 模块 ≈ 130 万个 Symbol
+        // 副本, 吃数 GB 内存 + 十几秒)。未引用符号对语义/发码没有消费点; Class 仍
+        // 全量注入, 保住 DLL/CoClass 收集等按类名枚举的路径。
+        std::unordered_set<std::string> refNames;
+        const bool filterRefs =
+            collectModuleReferenceNames(*modules_[i], refNames);
 
         for (const auto& [sKey, entry] : globalPublicSyms) {
             auto [srcIdx, srcSym] = entry;
             // 跳过本模块导出的符号
             if (srcIdx == i) continue;
+            if (filterRefs
+                && srcSym->kind != SymbolKind::Class
+                && srcSym->kind != SymbolKind::UserDefinedType
+                && srcSym->kind != SymbolKind::EnumType
+                && !nameReferenced(refNames, srcSym->lowerName)) {
+                continue;
+            }
 
             // === ai/023 S03: 包导出边界 ===
             // 注入是跨模块符号可见的唯一通道, 在此过滤与 Private 的
@@ -528,9 +621,17 @@ bool Driver::runCrossModuleResolution() {
     for (size_t i = 0; i < analyzers_.size(); i++) {
         SymbolTable& symTab = analyzers_[i]->symbolTable();
         if (!symTab.moduleScope()) continue;
+        std::unordered_set<std::string> refNames;
+        const bool filterRefs =
+            collectModuleReferenceNames(*modules_[i], refNames);
         for (const auto& [qKey, qEntry] : formQualifiedSyms) {
             auto [qSrcIdx, qSym] = qEntry;
             if (qSrcIdx == i) continue;   // 本模块自己的过程, 裸键已可见
+            if (filterRefs &&
+                !(nameReferenced(refNames, Symbol::toLower(moduleBaseNames[qSrcIdx]))
+                  && nameReferenced(refNames, qSym->lowerName))) {
+                continue;
+            }
             auto qExt = std::make_unique<Symbol>(
                 qSym->kind, qSym->name, qSym->type, qSym->location, qSym->access);
             qExt->isExternal = true;
@@ -548,10 +649,18 @@ bool Driver::runCrossModuleResolution() {
     for (size_t i = 0; i < analyzers_.size(); i++) {
         SymbolTable& symTab = analyzers_[i]->symbolTable();
         if (!symTab.moduleScope()) continue;
+        std::unordered_set<std::string> refNames;
+        const bool filterRefs =
+            collectModuleReferenceNames(*modules_[i], refNames);
         for (const auto& [qKey, qEntry] : qualifiedProcSyms) {
             auto [qSrcIdx, qSym] = qEntry;
             if (qSrcIdx == i) continue;   // 本模块自己的过程, 裸键已可见
             if (!qSym || qSym->isOverloadVariant) continue;
+            if (filterRefs &&
+                !(nameReferenced(refNames, Symbol::toLower(moduleBaseNames[qSrcIdx]))
+                  && nameReferenced(refNames, qSym->lowerName))) {
+                continue;
+            }
             auto qExt = std::make_unique<Symbol>(
                 qSym->kind, qSym->name, qSym->type, qSym->location, qSym->access);
             qExt->isExternal = true;

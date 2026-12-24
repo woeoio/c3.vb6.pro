@@ -50,6 +50,40 @@ typedef struct {
 static Vb6MenuProxySlot g_menuProxy[256];
 static int32_t g_menuProxyCount = 0;
 
+typedef struct {
+    void*   owner;   /* 宿主窗体 HWND */
+    int32_t pos;     /* 顶层菜单槽位 (设计器顺序, 与 knownMenuPopupPos_ 同源) */
+    void*   hPopup;  /* 顶层弹出菜单 HMENU */
+} Vb6HiddenPopupSlot;
+static Vb6HiddenPopupSlot g_hiddenPopups[256];
+static int32_t g_hiddenPopupCount = 0;
+
+void vb6_MenuRegisterPopup(void* ownerHwnd, int32_t pos, void* hPopup) {
+    int32_t i;
+    if (!ownerHwnd || !hPopup) return;
+    for (i = 0; i < g_hiddenPopupCount; i++) {
+        if (g_hiddenPopups[i].owner == ownerHwnd && g_hiddenPopups[i].pos == pos) {
+            g_hiddenPopups[i].hPopup = hPopup;
+            return;
+        }
+    }
+    if (g_hiddenPopupCount >= (int32_t)(sizeof(g_hiddenPopups) / sizeof(g_hiddenPopups[0]))) return;
+    g_hiddenPopups[g_hiddenPopupCount].owner = ownerHwnd;
+    g_hiddenPopups[g_hiddenPopupCount].pos = pos;
+    g_hiddenPopups[g_hiddenPopupCount].hPopup = hPopup;
+    g_hiddenPopupCount++;
+}
+
+void* vb6_MenuLookupPopup(void* menuBar, void* ownerHwnd, int32_t pos) {
+    int32_t i;
+    for (i = g_hiddenPopupCount - 1; i >= 0; i--) {
+        if (g_hiddenPopups[i].owner == ownerHwnd && g_hiddenPopups[i].pos == pos)
+            return g_hiddenPopups[i].hPopup;
+    }
+    if (menuBar && pos >= 0) return (void*)GetSubMenu((HMENU)menuBar, (int)pos);
+    return NULL;
+}
+
 /* 取\建令牌。同一个 (hMenu,id) 只发一枚 —— 令牌地址被生成码长期持有,
  * 每调一次就新开一格会把表撑爆。 */
 void* vb6_MenuProxyMake(void* hMenu, int32_t id) {
@@ -113,6 +147,33 @@ int32_t vb6_MenuTrackPopup(void* hMenu, void* ownerHwnd, int32_t x, int32_t y) {
     /* TrackPopupMenu 的已知怪癖：不发 WM_NULL 时菜单有时会残留（同上 Remarks）。 */
     PostMessageW((HWND)ownerHwnd, WM_NULL, 0, 0);
     return (int32_t)cmd;
+}
+
+/* 账 #b851 (KafraDesk modWndProc: `mnuForm.PopupMenu mnuForm.mnu1` 的 LNK2019 _PopupMenu):
+ * 跨窗体菜单弹出。proxyToken 来自另一窗体的菜单访问器
+ * `vb6_form_ctrl_<Form>_<Menu>()` (vb6_MenuProxyMake(hMenuBar, id), id<0 = 顶层弹出菜单,
+ * 位置 = -1-id)。宿主窗口交该窗体的 HWND; **不带 TPM_RETURNCMD**: 选中后 Windows 把
+ * WM_COMMAND 发回该窗体 WndProc, 由其既有菜单命令派发调 Click 处理器 (跨模块的菜单
+ * Click 处理器是 private/static, 本模块直接调不到)。用户取消/点外面 ⇒ 不发 WM_COMMAND,
+ * 与 VB6 一致。坐标同 vb6_MenuTrackPopup 缺省: 当前鼠标位置。 */
+void vb6_MenuTrackPopupProxy(void* proxyToken, void* ownerHwnd) {
+    void* hMenu = NULL;
+    int32_t id = 0;
+    POINT pt;
+    HMENU popup;
+    if (!proxyToken || !ownerHwnd) return;
+    if (!vb6_MenuProxyDecode(proxyToken, &hMenu, &id)) return;
+    if (id < 0) {
+        popup = (HMENU)vb6_MenuLookupPopup(hMenu, ownerHwnd, (int32_t)(-1 - id));
+    } else {
+        popup = (HMENU)hMenu;
+    }
+    if (!popup) return;
+    if (!GetCursorPos(&pt)) return;
+    SetForegroundWindow((HWND)ownerHwnd);
+    TrackPopupMenu(popup, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+                   pt.x, pt.y, 0, (HWND)ownerHwnd, NULL);
+    PostMessageW((HWND)ownerHwnd, WM_NULL, 0, 0);
 }
 
 /* 写属性。value_void 是 vb6_ComPack* 出来的 VARIANT*。返回 1 = 已处理。
@@ -206,4 +267,181 @@ void* vb6_MenuProxyGetProp(void* hMenu, int32_t id, const wchar_t* propName) {
     pv->vt = VT_I4;
     pv->lVal = lv;
     return (void*)pv;
+}
+
+/* 动态菜单项的真实 Win32 命令 ID 映射。
+   为什么不能直接用 logical = base+index: cgen 给静态菜单分配的 1000+ 自增号是连续的，
+   菜单数组后面的"另存为"往往正好拿走 base+1/2；动态 Load 出来的项如果也占 base+index
+   就会撞号（点 exampleFrost.node 触发的是另存为）。这里给每个动态项发 0x8000+ 的
+   空闲真实 ID，生成码仍按逻辑 base+index 读写标题/属性，由本表换算；WM_COMMAND 再按
+   vb6_MenuDynamicIndex 反查数组下标。 */
+typedef struct {
+    void*   hMenu;     /* 根菜单栏句柄 */
+    int32_t logicalId; /* 数组逻辑 ID (0x40000000 + arrayOrdinal*256 + index) */
+    UINT    actualId;  /* 实际 AppendMenu 的命令 ID (设计期=静态 1001..., 动态=0x8000+) */
+    int32_t isDynamic; /* 1=运行期 Load 出来的动态项 (WM_COMMAND 反查数组下标只认这些) */
+} Vb6MenuDynIdSlot;
+static Vb6MenuDynIdSlot g_menuDynIds[1024];
+static int32_t g_menuDynIdCount = 0;
+
+void vb6_MenuRegisterAlias(void* hMenu, int32_t logicalId, int32_t actualId) {
+    int32_t i;
+    if (!hMenu || logicalId <= 0 || actualId <= 0) return;
+    for (i = 0; i < g_menuDynIdCount; i++) {
+        if (g_menuDynIds[i].hMenu == hMenu && g_menuDynIds[i].logicalId == logicalId) {
+            g_menuDynIds[i].actualId = (UINT)actualId;
+            g_menuDynIds[i].isDynamic = 0;
+            return;
+        }
+    }
+    if (g_menuDynIdCount < (int32_t)(sizeof(g_menuDynIds) / sizeof(g_menuDynIds[0]))) {
+        g_menuDynIds[g_menuDynIdCount].hMenu = hMenu;
+        g_menuDynIds[g_menuDynIdCount].logicalId = logicalId;
+        g_menuDynIds[g_menuDynIdCount].actualId = (UINT)actualId;
+        g_menuDynIds[g_menuDynIdCount].isDynamic = 0;
+        g_menuDynIdCount++;
+    }
+}
+
+int32_t vb6_MenuResolveCommandId(void* hMenu, int32_t id) {
+    int32_t i;
+    if (!hMenu || id <= 0) return id;
+    for (i = 0; i < g_menuDynIdCount; i++) {
+        if (g_menuDynIds[i].hMenu == hMenu && g_menuDynIds[i].logicalId == id)
+            return (int32_t)g_menuDynIds[i].actualId;
+    }
+    return id;
+}
+
+int32_t vb6_MenuDynamicIndex(void* hMenu, int32_t baseId, int32_t actualId) {
+    int32_t i;
+    if (!hMenu || actualId <= 0) return -1;
+    for (i = 0; i < g_menuDynIdCount; i++) {
+        if (g_menuDynIds[i].isDynamic && g_menuDynIds[i].hMenu == hMenu
+                && (int32_t)g_menuDynIds[i].actualId == actualId) {
+            int32_t idx = (int32_t)g_menuDynIds[i].logicalId - baseId;
+            if (idx >= 0) return idx;
+        }
+    }
+    return -1;
+}
+
+static int32_t vb6_MenuIdUsedInTree(HMENU menu, UINT id) {
+    int i, n;
+    if (!menu || !id) return 0;
+    n = GetMenuItemCount(menu);
+    for (i = 0; i < n; i++) {
+        UINT mid = GetMenuItemID(menu, i);
+        if (mid == id) return 0; /* used */
+        HMENU sub = GetSubMenu(menu, i);
+        if (sub && !vb6_MenuIdUsedInTree(sub, id)) return 0;
+    }
+    return 1;
+}
+
+static UINT vb6_MenuAllocDynamicActual(void* hMenu, int32_t logicalId) {
+    int32_t i;
+    UINT actual = 0x8000;
+    for (i = 0; i < g_menuDynIdCount; i++) {
+        if (g_menuDynIds[i].hMenu == hMenu && g_menuDynIds[i].logicalId == logicalId)
+            return g_menuDynIds[i].actualId;
+    }
+    while (actual < 0xFFFE && !vb6_MenuIdUsedInTree((HMENU)hMenu, actual)) actual++;
+    if (g_menuDynIdCount < (int32_t)(sizeof(g_menuDynIds) / sizeof(g_menuDynIds[0]))) {
+        g_menuDynIds[g_menuDynIdCount].hMenu = hMenu;
+        g_menuDynIds[g_menuDynIdCount].logicalId = logicalId;
+        g_menuDynIds[g_menuDynIdCount].actualId = actual;
+        g_menuDynIds[g_menuDynIdCount].isDynamic = 1;
+        g_menuDynIdCount++;
+    }
+    return actual;
+}
+
+/* 账 #305 第68刀 (b873/b874, CompositionNodes 文件菜单):
+   - 菜单控件数组的动态 Load/Unload: 通过模板 proxy token (hMenuBar + baseId)
+     递归找到其父弹出 HMENU，按 baseId + newIndex 追加/删除同一父菜单里的菜单项。
+   - 顶层弹出菜单 Click: Windows 在展开弹出菜单前发 WM_INITMENUPOPUP，按 (owner, popup)
+     找到 VB6 侧 menuFile_Click 这类回调并调用（VB6 用它动态重建"打开"列表）。 */
+static HMENU vb6_MenuFindParentById(HMENU menu, int32_t id, int32_t* outPos) {
+    if (!menu || id <= 0) return NULL;
+    int n = GetMenuItemCount(menu);
+    for (int i = 0; i < n; i++) {
+        UINT mid = GetMenuItemID(menu, i);
+        if (mid != (UINT)-1 && (int32_t)mid == id) {
+            if (outPos) *outPos = i;
+            return menu;
+        }
+        HMENU sub = GetSubMenu(menu, i);
+        if (sub) {
+            HMENU hit = vb6_MenuFindParentById(sub, id, outPos);
+            if (hit) return hit;
+        }
+    }
+    return NULL;
+}
+
+int32_t vb6_MenuProxyDynamicAdd(void* templateToken, int32_t templateIndex,
+                                int32_t newIndex, void** outToken) {
+    void* hMenu = NULL;
+    int32_t templateId = 0;
+    if (!vb6_MenuProxyDecode(templateToken, &hMenu, &templateId)) return 0;
+    int32_t baseId = templateId - templateIndex;
+    int32_t logicalId = baseId + newIndex;
+    int32_t templateActualId = vb6_MenuResolveCommandId(hMenu, templateId);
+    UINT newId = vb6_MenuAllocDynamicActual(hMenu, logicalId);
+    HMENU parent = vb6_MenuFindParentById((HMENU)hMenu, templateActualId, NULL);
+    if (!parent) return 0;
+    if (GetMenuState(parent, newId, MF_BYCOMMAND) == (UINT)-1) {
+        wchar_t cap[512];
+        cap[0] = L'\0';
+        GetMenuStringW(parent, (UINT)templateActualId, cap, 512, MF_BYCOMMAND);
+        if (!AppendMenuW(parent, MF_STRING, newId, cap)) return 0;
+    }
+    if (outToken) *outToken = vb6_MenuProxyMake(hMenu, logicalId);
+    return 1;
+}
+
+void vb6_MenuProxyDynamicRemove(void* token) {
+    void* hMenu = NULL;
+    int32_t id = 0;
+    if (!vb6_MenuProxyDecode(token, &hMenu, &id)) return;
+    int32_t actualId = vb6_MenuResolveCommandId(hMenu, id);
+    HMENU parent = vb6_MenuFindParentById((HMENU)hMenu, actualId, NULL);
+    if (parent) DeleteMenu(parent, (UINT)actualId, MF_BYCOMMAND);
+}
+
+typedef struct {
+    void* owner;
+    void* popup;
+    void* fn;
+} Vb6MenuInitCallback;
+static Vb6MenuInitCallback g_vb6MenuInitCallbacks[128];
+static int32_t g_vb6MenuInitCallbackCount = 0;
+
+void vb6_MenuRegisterInitCallback(void* ownerHwnd, void* hPopup, void* fn) {
+    if (!ownerHwnd || !hPopup || !fn) return;
+    for (int32_t i = 0; i < g_vb6MenuInitCallbackCount; i++) {
+        if (g_vb6MenuInitCallbacks[i].owner == ownerHwnd &&
+            g_vb6MenuInitCallbacks[i].popup == hPopup) {
+            g_vb6MenuInitCallbacks[i].fn = fn;
+            return;
+        }
+    }
+    if (g_vb6MenuInitCallbackCount < 128) {
+        Vb6MenuInitCallback* e = &g_vb6MenuInitCallbacks[g_vb6MenuInitCallbackCount++];
+        e->owner = ownerHwnd;
+        e->popup = hPopup;
+        e->fn = fn;
+    }
+}
+
+void vb6_MenuDispatchInit(void* ownerHwnd, void* hPopup) {
+    if (!ownerHwnd || !hPopup) return;
+    for (int32_t i = 0; i < g_vb6MenuInitCallbackCount; i++) {
+        if (g_vb6MenuInitCallbacks[i].owner == ownerHwnd &&
+            g_vb6MenuInitCallbacks[i].popup == hPopup) {
+            void (*fn)(void) = (void (*)(void))g_vb6MenuInitCallbacks[i].fn;
+            fn();
+        }
+    }
 }

@@ -6,6 +6,7 @@
 #include "semantics/symbol_table.hpp"
 #include "semantics/type_system.hpp"
 #include "com/typelib_parser.hpp"
+#include "common/raw_vtable_abi.hpp"
 #include "project/frm_parser.hpp"
 #include "driver/static_lib.hpp"    // ai/024: 静态库寻址 (LibSearchPaths)
 #include "backend/asm_proc.hpp"     // ai/vb-asm-extension-spec: Asm 过程降级元数据
@@ -20,7 +21,9 @@
 #include <vector>
 #include <memory>
 #include <map>
+#include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include "common/encoding.hpp"
 #include "common/member_array_decl.hpp"   // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表
 
@@ -61,7 +64,7 @@ struct CompileOptions {
     std::vector<std::string> defines;        // -d:NAME=VALUE 或 --define NAME=VALUE
 
     // 优化
-    int optimizationLevel = 0;               // 0=无, 1/2/3
+    int optimizationLevel = 2;               // 默认 /O2 发布优化；-O 0 可退回 /Od
 
     // 调试
     bool debugInfo = false;
@@ -71,6 +74,13 @@ struct CompileOptions {
 
     // COM TypeLib引用 (P6.3, 前期绑定)
     std::vector<std::string> typelibRefs;    // TypeLib路径或ProgID列表
+    // 账 #305 第50刀 (blade-450 重设计点1): 仅命令行 `--typelib` 显式给的引用 (typelibRefs 的
+    //   子集)。typelibSinks_ 只收这些源里的纯接口 —— 不吃 vbp Reference=/注册 typelib (否则
+    //   IObjectSafety 这类注册纯接口被误收 → 给存量工程新发薄 vtable → 回归, 见 revert 78975eb8)。
+    std::vector<std::string> explicitTypelibRefs;
+    // 通用纯 vtable 客户端调用：命令行 `--abi-typelib` 指定真实 ABI 类型库。
+    // 与 `--typelib` 声明的 VB 友好投影接口按 IID 配对，代码生成只从该库取 ABI 签名。
+    std::vector<std::string> abiTypelibRefs;
     bool autoTypelib = true;                 // 自动从源码中提取COM类型并加载TypeLib
 
     // C30-11 第十一刀（只读诊断）: 把已加载类型库的 coclass/默认接口成员逐条打印出来后退出。
@@ -169,6 +179,8 @@ private:
     // 声明在 analyzers_ 之前: 析构顺序 = 逆声明序 ⇒ analyzers_ 先销毁, 不会留下
     // 指向已销毁共享层的裸指针。
     std::unique_ptr<SymbolTable> typelibTable_;
+    // 内建对象/函数/常量共享层 (只造一份; 共享链: 模块 → builtinTable_ → typelibTable_)
+    std::unique_ptr<SymbolTable> builtinTable_;
 
     // 语义分析产出 (供代码生成使用)
     std::vector<std::unique_ptr<SemanticAnalyzer>> analyzers_;
@@ -214,9 +226,14 @@ private:
     // 经 setFormModuleNames 下发给每台 cgen）与语义层的"这名字工程里有"必须是同一个答案 ——
     // 两边各扫一遍 modules_ 就是两份权威，将来谁改判据谁漏改另一边。
     std::unordered_set<std::string> collectFormModuleNames() const;
+    // 账 #b848: 已加载 typelib 的限定名集合 (小写), 经 setTypelibLibNames 下发每台 cgen。
+    std::unordered_set<std::string> collectTypelibLibNames() const;
     // 账 §56.48: 工程内**用户控件 (.ctl) 模块名**（小写）的唯一建造点（同 collectFormModuleNames 的形）。
     // 消费方 = 发码侧「这个 WithEvents 的源类是不是 UC」那一问。
     std::unordered_set<std::string> collectControlModuleNames() const;
+    // b820: 工程内所有**非-wide Declare 的 VB 名**（小写）的唯一建造点 —— 跨模块 ANSI 编组
+    // (ByVal String→LPSTR) 判据的共享名单, 下发给每个 CCodeGen (补 knownDeclareAnsi_ 的跨模块缺口)。
+    std::unordered_set<std::string> collectDeclareAnsiNames() const;
     void buildMemberAccessTable();
     // ai/084c: 类名(小写) → Class_Initialize 形参个数 (buildMemberAccessTable 顺带扫描,
     // 经 setCtorParamCounts 下发; 表内缺席 = 非本工程类, New 带实参在语义层报错)。
@@ -238,6 +255,16 @@ private:
     // 三处消费者（新式接口 vtable 的 QI、dll_entry 的 IID 表、类型库）从此只读这一张表 ——
     // "一个接口在一次编译里只许一枚 GUID" 的落地形式。
     std::unordered_map<std::string, std::string> ifaceIds_;
+    // 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口服务端只读表,
+    //   从 typelibParser_->cachedResults() 建, 只注入发码层专用薄 vtable 发射器 (不进 ifaces_
+    //   /语义校验)。key=接口名小写。见 interfaces_registry.hpp TypelibSinkMap 注释。
+    TypelibSinkMap typelibSinks_;
+    // 通用纯 vtable 客户端调用 ABI 表：IID(归一化) -> 真实 vtable/参数 ABI，
+    // 以及 TKIND_RECORD 布局表。由 runTypeLibImport 从所有显式/ABI TypeLib 构建。
+    RawVtableAbiMap rawVtableAbis_;
+    RawRecordMap rawVtableRecords_;
+    // 方案2 路1: 实现了≥1 typelib 纯 sink 接口的类名集合 (小写), 供 ByRef 转换那一闸。
+    std::unordered_set<std::string> typelibSinkClasses_;
     // vbp 的 Name= 字段（ProgID 默认值与确定性 mint 的 <Proj>，与 projectBaseName_ 分叉，见 D46）
     std::string vbpProjectName_;
 
@@ -316,6 +343,10 @@ private:
     // runTypeLibImport 收集, cgen 烘焙进产物入口点 (vb6_ComLibRegister).
     std::vector<std::array<std::string, 4>> comLibRefs_;
 
+    // 账 #305 第448刀: 已加载 typelib 的接口名集合 (小写全名 + 末段)。runTypeLibImport 收集,
+    // 语义层 Implements 命中则不再报 VB3044 (已知外部接口; 不改 codegen, legacy 路照旧)。
+    std::set<std::string> typelibIfaceNames_;
+
     // === ai/023 S03: 包导出边界 ===
     // S02 加载时 (driver_compile) 填充, S03 跨模块注入处 (driver_crossmod) 消费。
     struct PackageExportInfo {
@@ -364,6 +395,7 @@ private:
     std::string verLegalTrademarks_;
     std::string verOriginalFileName_;
     std::string verTitle_;
+    std::string verHelpFile_;          // .vbp HelpFile= (App.HelpFile 种子)
     std::string userResFile_;         // P23-03: VBP ResFile= .res path (absolute)
     // 账 #305 第328刀: 应用图标的来处。VB6 按 IconForm= 找那枚窗体、没写才看 Startup=，
     // 窗体 .frm 里的 `Icon = "<名>.frx":NNNN` 才是字节的家 (读法见 driver/project_form_icon.cpp)。
@@ -391,6 +423,7 @@ private:
     bool runPreprocess(const CompileOptions& options);
     bool runParser(const CompileOptions& options);
     bool runTypeLibImport(const CompileOptions& options);  // P6.3: 加载TypeLib+注册COM类型
+    void buildRawVtableAbiMaps();  // 从已加载 TypeLib 建通用纯 vtable ABI 表
 
     // C30-11 第十一刀: --dump-com-sigs 的唯一实现 —— 把已加载类型库的 coclass/默认接口/
     // 成员逐条打到 os（tab 分隔，生成内建签名表用）。filter 非空时只打名字含它的类型库/coclass。
@@ -399,6 +432,11 @@ private:
     // typelibTable_, 各模块 SymbolTable 以非拥有回退方式共享 (见 SymbolTable::setSharedScope)。
     void buildSharedTypelibSymbols();
     bool runSemanticAnalysis(const CompileOptions& options);
+    // 收集模块源码中出现的所有标识符 (小写; 含方括号名内文)。跨模块预注册/注入按此
+    // 过滤未引用符号, 避免 N 个模块 × 全工程 Public 符号的 O(N²) 拷贝。读不到源文件
+    // 返回 false (调用方按"全部可见"保守处理)。
+    bool collectModuleReferenceNames(const Module& module,
+                                     std::unordered_set<std::string>& out) const;
     bool runGenericsPrepass();  // 泛型 (tB): 模板登记 + 使用点物化 (G2)
     // Interface (tB, B02): stage 2.7 建接口契约登记表 (名字/Extends 链/展平槽表)
     // options 只被 Pass F 用一项: EXE 工程不能注册为 COM 服务器 (ai/022 D48, B11/C03a).

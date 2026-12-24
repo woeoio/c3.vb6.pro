@@ -1,0 +1,8 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=Mod815; Mod815.bas
+UserControl=TmC; TmC.ctl
+Form=TmHost.frm
+Startup="Sub Main"
+Name="B815Proj"
+ExeName32="b815.exe"

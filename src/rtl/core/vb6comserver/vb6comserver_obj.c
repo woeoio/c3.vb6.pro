@@ -504,6 +504,103 @@ static HRESULT STDMETHODCALLTYPE ComObj_Invoke(vb6_ComObject* self, DISPID dispI
     return S_OK;
 }
 
+/* b888: 工程类包装器（As Object 里装的 classNode 系、classFrameBuffer 等）按名直调快路。
+ * 走完整 IDispatch 的代价：GetIDsOfNames 线性扫、Invoke 再线性扫、CoTaskMemAlloc 三枚
+ * 临时阵列、每参数 Variant 复制/换算。CompositionNodes layout_draw 每帧每节点要读
+ * get_inputs/get_output/get_title/buffer，选中节点还要逐引脚 get_type/get_name；
+ * 这些方法全是 0/1 个标量实参、结果只有 I4/I2/BOOL/BSTR/DISPATCH。
+ * 这里只接这一档：命中即直接调用生成的 invokeFunc（仍套与 ComObj_Invoke 相同的
+ * VB 错误帧 + vb6_VariantPackCopyInto 带权装箱），未命中/数组/多参/复形一律
+ * handled=0 交回原路，行为与错误口径不变。 */
+HRESULT vb6_ComObject_TryInvokeFast(void* disp, const wchar_t* methodName, WORD wFlags,
+                                    void* args_void, int32_t argc,
+                                    VARIANT* pVarResult, EXCEPINFO* pExcepInfo,
+                                    int32_t* pHandled) {
+    if (pHandled) *pHandled = 0;
+    if (!disp || !methodName) return S_OK;
+    if (!vb6_ComObject_IsVb6Wrapper(disp)) return S_OK;
+    vb6_ComObject* self = (vb6_ComObject*)disp;
+    if (!self->desc || !self->desc->methods || self->desc->methodCount <= 0) return S_OK;
+    if (argc < 0 || argc > 1) return S_OK;
+
+    const vb6_DispMethodDesc* method = NULL;
+    for (int i = 0; i < self->desc->methodCount; i++) {
+        const vb6_DispMethodDesc* m = &self->desc->methods[i];
+        if (!m->name || wcscmp(m->name, methodName) != 0) continue;
+        if (m->invkind == 1 && (wFlags & DISPATCH_METHOD)) { method = m; break; }
+        if (m->invkind == 2 && (wFlags & DISPATCH_PROPERTYGET)) { method = m; break; }
+    }
+    if (!method || !method->invokeFunc) return S_OK;
+    if (method->paramVtCount != argc) return S_OK;
+    if (argc > 0 && !method->paramVts) return S_OK;
+
+    VARIANT localArg;
+    VariantInit(&localArg);
+    void* argPtrs[1];
+    if (argc == 1) {
+        if (!args_void) return S_OK;
+        VARIANT* av = ((VARIANT**)args_void)[0];
+        if (!av) return S_OK;
+        VARTYPE want = method->paramVts[0];
+        if (want == VT_I4) {
+            if (av->vt == (VT_BYREF | VT_I4)) {
+                if (!av->plVal) return S_OK;
+                localArg.vt = VT_I4;
+                localArg.lVal = *av->plVal;
+            } else if (av->vt == VT_I4) {
+                localArg.vt = VT_I4;
+                localArg.lVal = av->lVal;
+            } else return S_OK;
+        } else if (want == VT_I2) {
+            if (av->vt == (VT_BYREF | VT_I2)) {
+                if (!av->piVal) return S_OK;
+                localArg.vt = VT_I2;
+                localArg.iVal = *av->piVal;
+            } else if (av->vt == VT_I2) {
+                localArg.vt = VT_I2;
+                localArg.iVal = av->iVal;
+            } else return S_OK;
+        } else if (want == VT_BOOL) {
+            if (av->vt == (VT_BYREF | VT_BOOL)) {
+                if (!av->pboolVal) return S_OK;
+                localArg.vt = VT_BOOL;
+                localArg.boolVal = *av->pboolVal;
+            } else if (av->vt == VT_BOOL) {
+                localArg.vt = VT_BOOL;
+                localArg.boolVal = av->boolVal;
+            } else return S_OK;
+        } else {
+            return S_OK;   /* 只接简单标量；数组/对象/字符串等交给原路 */
+        }
+        argPtrs[0] = &localArg;
+    }
+
+    typedef struct { uint64_t v[3]; } vb6_FastSlot;
+    vb6_FastSlot tmpRet;
+    memset(&tmpRet, 0, sizeof(tmpRet));
+    int32_t srvErrNum = 0;
+    jmp_buf srvJmp;
+    vb6_SaveErrState();
+    if (setjmp(srvJmp) != 0) {
+        srvErrNum = vb6_ErrNumber();
+    } else {
+        vb6_error_jmp_ptr = &srvJmp;
+        vb6_error_jmp_set = 1;
+        vb6_err_jmp_active = 1;
+        vb6_err_resume_next = 0;
+        vb6_err_landing_stamp();
+        method->invokeFunc(self->vb6Instance, argc ? argPtrs : NULL, argc, &tmpRet);
+    }
+    vb6_RestoreErrState();
+    if (pHandled) *pHandled = 1;
+    if (srvErrNum != 0) {
+        return vb6_ComFailExcep(pExcepInfo, srvErrNum, vb6_ErrDescription(), L"COM server error");
+    }
+    if (pVarResult) vb6_VariantPackCopyInto(&tmpRet, pVarResult);
+    vb6_VariantClear((vb6_VARIANT*)&tmpRet);
+    return S_OK;
+}
+
 // IDispatch vtable instance
 //
 // 账 #<ucSlider> 探针护栏: LaVolpe 式 clsSubClass 的 zAddressOf 用
@@ -616,6 +713,13 @@ vb6_ComObject* vb6_ComObject_Create(const vb6_CoClassDesc* desc, HRESULT* pFailH
 // 前置条件: 实例所在类的结构体首字段必须是 __comObj —— 自 ExeComBridge 01 起**所有**类模块
 // 的结构体都有这一格 (工厂里那句 me->__comObj = NULL 是无条件发的), 所以本函数不只服务 DLL
 // 侧的字段 getter; 但 EXE 里今天既不装箱也没人查登记表 (§B187), 真走到它的仍只有 ActiveX 那一路。
+int vb6_ComIsProjectObject(void* disp) {
+    if (!disp) return 0;
+    extern int32_t vb6_Host_IsHostObject(void* obj);
+    if (vb6_Host_IsHostObject(disp)) return 0;
+    return ((vb6_ComObject*)disp)->vtable == &g_ComObjectVtable;
+}
+
 vb6_ComObject* vb6_ComObject_FromInstance(const vb6_CoClassDesc* desc, void* instance) {
     void** ppComObj;
     vb6_ComObject* existing;

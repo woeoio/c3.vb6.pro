@@ -24,6 +24,8 @@ bool TypeLibParser::parseTypeLib(void* pTypeLib, TypeLibResult& result) {
         // 版本
         result.version = std::to_string(pTlbAttr->wMajorVerNum) + "." +
                          std::to_string(pTlbAttr->wMinorVerNum);
+        // LIBID: 供 loadByClsid 免注册缓存命中 (命令行 --typelib <file> / vbp 携带有效路径时)
+        result.libidStr = iidToString((const uint8_t*)&pTlbAttr->guid);
         pTL->ReleaseTLibAttr(pTlbAttr);
     }
 
@@ -98,8 +100,14 @@ bool TypeLibParser::parseTypeLib(void* pTypeLib, TypeLibResult& result) {
                 }
                 break;
             }
+            case TKIND_RECORD: {
+                auto rec = parseRecord(pTI, typeName);
+                if (rec) {
+                    result.records.push_back(std::move(rec));
+                }
+                break;
+            }
             case TKIND_ALIAS:
-            case TKIND_RECORD:
             default:
                 break;
         }
@@ -153,7 +161,7 @@ bool TypeLibParser::parseTypeLib(void* pTypeLib, TypeLibResult& result) {
     }
 
     return !result.interfaces.empty() || !result.coclasses.empty()
-        || !result.modules.empty() || !result.enums.empty();
+        || !result.modules.empty() || !result.enums.empty() || !result.records.empty();
 }
 
 // ============================================================
@@ -183,14 +191,23 @@ std::unique_ptr<ComInterfaceInfo> TypeLibParser::parseInterface(void* pTypeInfo,
     }
 
     // vtable起始偏移 (IUnknown=3, IDispatch=4+3=7)
-    int vtableBase = 7;  // 对于dispinterface, vtable从第7个槽开始
-    if (pTypeAttr->typekind == TKIND_INTERFACE) {
-        // 纯IUnknown派生, vtable从第3个槽开始
-        // 但如果有基接口, 需要调整
-        if (pTypeAttr->cImplTypes > 0) {
-            // 假设基接口是IUnknown, 3个方法
-            vtableBase = 3;
+    int vtableBase = (pTypeAttr->typekind == TKIND_INTERFACE) ? 3 : 7;
+
+    // 基接口 IID (用于通用纯 vtable 继承链合并). 只记录第一个非 source 接口.
+    for (UINT i = 0; i < pTypeAttr->cImplTypes && iface->baseIidStr.empty(); ++i) {
+        INT implFlags = 0;
+        if (FAILED(pTI->GetImplTypeFlags(i, &implFlags))) continue;
+        if (implFlags & IMPLTYPEFLAG_FSOURCE) continue;
+        HREFTYPE refType = 0;
+        if (FAILED(pTI->GetRefTypeOfImplType(i, &refType))) continue;
+        ITypeInfo* pBaseTI = nullptr;
+        if (FAILED(pTI->GetRefTypeInfo(refType, &pBaseTI)) || !pBaseTI) continue;
+        TYPEATTR* pBaseAttr = nullptr;
+        if (SUCCEEDED(pBaseTI->GetTypeAttr(&pBaseAttr)) && pBaseAttr) {
+            iface->baseIidStr = iidToString((const uint8_t*)&pBaseAttr->guid);
+            pBaseTI->ReleaseTypeAttr(pBaseAttr);
         }
+        pBaseTI->Release();
     }
 
     // 保存需要的值后释放
@@ -210,7 +227,8 @@ std::unique_ptr<ComInterfaceInfo> TypeLibParser::parseInterface(void* pTypeInfo,
         // vtable索引: 统一使用FUNCDESC.oVft / sizeof(void*)
         // 注意: 对于dispinterface/dual, 枚举序号i不等于vtable位置,
         // oVft才是正确的vtable字节偏移 (包含IUnknown+IDispatch槽位)
-        if (pFuncDesc->oVft > 0) {
+        if ((typeKindSaved == TKIND_INTERFACE && pFuncDesc->oVft >= 0)
+            || pFuncDesc->oVft > 0) {
             member.vtableIndex = pFuncDesc->oVft / (int)sizeof(void*);
         } else {
             // 兜底: 对于没有oVft的接口, 使用计算值
@@ -419,6 +437,30 @@ std::unique_ptr<ComModuleInfo> TypeLibParser::parseModule(void* pTypeInfo,
         ComMemberInfo member = parseFuncDesc(pTI, pFuncDesc, i);
         // 模块函数无vtable概念
         member.vtableIndex = -1;
+        // 账 #b851 (KafraDesk 簇 D/A3): 抓 [dllimport] 入口 (WinSubHook.tlb 的模块函数就是
+        //   VB6 的全局 Win32 API 声明)。GetDllEntry 给出真实 DLL + 导出名 (Alias 之后),
+        //   失败 = 普通 ActiveX DLL 模块函数, 保持原行为。
+        {
+            BSTR dllNameB = nullptr;
+            BSTR entryNameB = nullptr;
+            if (SUCCEEDED(pTI->GetDllEntry(pFuncDesc->memid, pFuncDesc->invkind,
+                                           &dllNameB, &entryNameB, nullptr))) {
+                auto bstrToAscii = [](BSTR b) -> std::string {
+                    std::string s;
+                    if (b) {
+                        for (UINT k = 0; k < SysStringLen(b); k++) s += (char)b[k];
+                        SysFreeString(b);
+                    }
+                    return s;
+                };
+                member.dllName = bstrToAscii(dllNameB);
+                member.dllEntry = bstrToAscii(entryNameB);
+                member.hasDllEntry = !member.dllEntry.empty();
+            } else {
+                if (dllNameB) SysFreeString(dllNameB);
+                if (entryNameB) SysFreeString(entryNameB);
+            }
+        }
         mod->functions.push_back(std::move(member));
         pTI->ReleaseFuncDesc(pFuncDesc);
     }
@@ -503,6 +545,73 @@ std::unique_ptr<ComEnumInfo> TypeLibParser::parseEnum(void* pTypeInfo,
     }
 
     return en;
+}
+
+// ============================================================
+// 通用纯 vtable 客户端调用: 解析 TKIND_RECORD (字段序/偏移/ABI 类型)
+// ============================================================
+
+std::unique_ptr<ComRecordInfo> TypeLibParser::parseRecord(void* pTypeInfo,
+                                                           const std::string& name) {
+    ITypeInfo* pTI = static_cast<ITypeInfo*>(pTypeInfo);
+    auto rec = std::make_unique<ComRecordInfo>();
+    rec->name = name;
+
+    TYPEATTR* pTypeAttr = nullptr;
+    HRESULT hr = pTI->GetTypeAttr(&pTypeAttr);
+    if (FAILED(hr) || !pTypeAttr) return nullptr;
+    UINT cVars = pTypeAttr->cVars;
+    pTI->ReleaseTypeAttr(pTypeAttr);
+
+    uint32_t end = 0;
+    for (UINT i = 0; i < cVars; i++) {
+        VARDESC* pVarDesc = nullptr;
+        hr = pTI->GetVarDesc(i, &pVarDesc);
+        if (FAILED(hr) || !pVarDesc) continue;
+        if (pVarDesc->varkind == VAR_PERINSTANCE) {
+            ComRecordFieldInfo f;
+            BSTR varName = nullptr;
+            pTI->GetDocumentation(pVarDesc->memid, &varName, nullptr, nullptr, nullptr);
+            if (varName) {
+                for (UINT j = 0; j < SysStringLen(varName); j++) f.name += (char)varName[j];
+                SysFreeString(varName);
+            }
+            TYPEDESC* pFieldTd = &pVarDesc->elemdescVar.tdesc;
+            if (((pFieldTd->vt & VT_TYPEMASK) == VT_CARRAY) && pFieldTd->lpadesc) {
+                // 定长数组字段 (如 UUID.Data4(7) As Byte): 元素类型 + 各维元素数。
+                ARRAYDESC* pAd = pFieldTd->lpadesc;
+                f.abiType = abiTypeOf(&pAd->tdescElem, pTI);
+                uint32_t total = 1;
+                for (USHORT d = 0; d < pAd->cDims; d++) {
+                    uint32_t cnt = pAd->rgbounds[d].cElements;
+                    if (cnt == 0) cnt = 1;
+                    f.arrayDims.push_back(cnt);
+                    total *= cnt;
+                }
+                f.size = abiTypeSize(f.abiType) * total;
+            } else {
+                f.abiType = abiTypeOf(pFieldTd, pTI);
+                f.size = abiTypeSize(f.abiType);
+            }
+#ifdef NONAMELESSUNION
+            f.offset = static_cast<uint32_t>(pVarDesc->u.oInst);
+#else
+            f.offset = static_cast<uint32_t>(pVarDesc->oInst);
+#endif
+            rec->fields.push_back(std::move(f));
+            // 只按已解析字段估算 record 大小；常见 Win32/COM 小记录均无嵌套 record。
+            uint32_t fsz = rec->fields.back().size;
+            if (fsz == 0) {
+                // 记录字段（嵌套 record/未知指针）保守按指针宽度或 8 字节处理
+                fsz = 4;
+            }
+            if (rec->fields.back().offset + fsz > end)
+                end = rec->fields.back().offset + fsz;
+        }
+        pTI->ReleaseVarDesc(pVarDesc);
+    }
+    rec->size = end;
+    return rec;
 }
 
 } // namespace vb6c3

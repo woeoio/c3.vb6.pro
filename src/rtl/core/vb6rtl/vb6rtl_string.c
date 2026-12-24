@@ -695,6 +695,26 @@ BSTR vb6_StrDbl(double x) {
     return vb6_StrFromNumText(vb6_CStrDbl(x));
 }
 
+// 账 #305 §11.296 (第四百五十九刀): Str$(Currency)。数值那一半问 Currency 的主人
+// vb6_CStrCur (定点 4 位, 不受 15 位约束; 真机 G29: 123456789012345.6719), 前导空格 /
+// 去前导零仍由 vb6_StrFromNumText 统一负责 (真机 E04: Str(123.4567@ 变量) = " 123.4567")。
+// 改前与 Double 共用 vb6_StrDbl: 大值打成 " 1E+14"、123456789012.3456 打成 " 123456789012.346"。
+BSTR vb6_StrCur(double x) {
+    return vb6_StrFromNumText(vb6_CStrCur(x));
+}
+
+// 账 #305 §11.297 (第四百六十刀): Str$ 的 64 位整数档。改前这两档在发码侧落
+// vb6_Str(int32_t) 被截成 32 位 (探针 .temp/numprobe C76/C78: Str(999999999999999) 打
+// "-1530494977"、Str(123456789012345) 打 "-2045911175", 而同值的 CStr 是对的)。
+// VB6 没有 LongLong, 这里对齐的是本仓自己的 64 位整数语义: 十进制全位 + 非负数前一个空格,
+// 与变体位 vb6_StrV 的 VT_I8 一格 (vb6_StrFromNumText(vb6_CStrLongLong(...))) 同文。
+BSTR vb6_StrLongLong(int64_t x) {
+    return vb6_StrFromNumText(vb6_CStrLongLong(x));
+}
+BSTR vb6_StrULongLong(uint64_t x) {
+    return vb6_StrFromNumText(vb6_CStrULongLong(x));
+}
+
 // C30-10 第五十六刀: Str$(Boolean)。
 // §11.264 (第二百八十二刀) 按真机 P300 S09/S25 改口径：`Str(True)` = **"True"**、
 // `Str(False)` = **"False"**，**没有**前导空格（第五十六刀那张 A06 表把它记成 " True"，
@@ -1294,7 +1314,9 @@ vb6_VARIANT vb6_StrV(vb6_VARIANT n) {
         return vb6_VariantString(vb6_BSTR_FromStr(n.boolVal ? L"True" : L"False"));
     case vb6_vtDouble:  return vb6_VariantString(vb6_StrDbl(n.dblVal));
     case vb6_vtSingle:  return vb6_VariantString(vb6_StrDbl((double)n.fltVal));
-    case vb6_vtCurrency:return vb6_VariantString(vb6_StrDbl((double)(n.cyVal / 10000.0)));
+    case vb6_vtCurrency:/* 账 #305 §11.296: 按 cyVal 定标整数出字 (§11.296 之前走 StrDbl 的 double,
+                          丢第 16 位有效数字)。 */
+        return vb6_VariantString(vb6_StrFromNumText(vb6_CStrCurScaled(n.cyVal)));
     /* 串那档：VB6 先当数值看（"5" ⇒ " 5"），非数值串是 13 ——
        §11.264: 数值的唯一主人是 vb6_NumVal（与字面量串槽 vb6_StrStr 同一口径）；
        旧写法 vb6_VariantToDouble 是 vb6_Val 的宽松口径（"abc" 静默给 " 0"）。 */

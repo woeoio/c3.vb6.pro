@@ -62,6 +62,10 @@
     // 块内 #ifndef 守卫 -> 同一 TU 多次包含无害; 无新式接口的工程零输出.
     emitIfaceContractTypedefs();
 
+    // 账 #305 第50刀 (blade-450): typelib 纯 vtable sink 接口的工程级薄面对 (真 IID)。每模块头
+    // 一发 + #ifndef 守卫; 无 typelib sink 的工程零输出 (typelibSinks_ 空)。与上面同一套符号命名。
+    emitTypelibSinkContractTypedefs();
+
     // 账 #305 新账 #464: legacy VB6 接口 (.cls 宿主、没进 tB 登记表) 的槽表类型. 同样每份
     // 模块头一发 + 块内 #ifndef 守卫; 形状来自 driver 预扫描, 不再跟着实现类跑.
     // 无 legacy 接口的工程零输出.

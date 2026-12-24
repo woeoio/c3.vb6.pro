@@ -10,9 +10,16 @@
         // VB6 语义: As Any ByVal 即按值传整型载荷; Variant 的整型载荷
         // (LongPtr/Long 指针值, 如 pElems 存 IFontDisp** 数组头) 用
         // vb6_VariantToLongPtr 提取再压回 void* 实参.
+        // b818: 旧 160w 只用文本 isVariantSlot(argVal,nullptr), 认不出「本函数 Variant 形参/
+        // 局部的解引用」(如 ListView_RedrawItems 里 ByVal iLast, iLast 无 As → Variant,
+        // argVal=(*iLast)) → As Any + ByVal Variant 实参漏装箱 → 裸传 vb6_VARIANT 给 LPARAM
+        // → C2172。修法: 把真实 AST 交给**槽问句** isVariantSlot —— 其 AST 那半 (内部经权威
+        // variantOperandAST→isDefinitelyVariantExpr 链路) 自会认下 Variant 形参; 不在本文件另
+        // 开按类型分派站点 (守 R10c: cgen_expr_call_arg_variant.inc 类型问句总数恒 1)。
         if (!isByRef && i < calleeParams.size()
             && calleeParams[i].type == Vb6Type::Unknown
-            && argHasByValOverride && isVariantSlot(argVal, nullptr)) {  // P1.3: ast 不可得 (argVal 距 emitExpr 超 5 行)
+            && argHasByValOverride
+            && isVariantSlot(argVal, (i < node.positional.size() && node.positional[i]) ? node.positional[i].get() : nullptr)) {
             argVal = "(void*)(intptr_t)vb6_VariantToLongPtr(" + argVal + ")";
         }
 
@@ -302,7 +309,10 @@
                         // 按 VB6 口径 Null 该给 **94**（读数：Asc 94 / Replace 94 /
                         // Join 分隔符 94 / Split 源 94），旧写法 vb6_VariantToString 静默给空串
                         // ⇒ 第五十九刀记的 J14（Join(arr, Null) 真 94 / 我们 0）就是这里。
-                        argVal = "vb6_CStrStrict(" + argVal + ")";
+                        if (argVal.rfind("vb6_VariantFromComResult(", 0) == 0)
+                            argVal = "vb6_CStrStrict(vb6_ComDefaultVariant(" + argVal + "))";
+                        else
+                            argVal = "vb6_CStrStrict(" + argVal + ")";
                         }
                     }
                     }
@@ -321,7 +331,10 @@
                     // 以免引入新的 directions 错误。
                     bool argIsVariantVal227 = isVariantSlot(argVal, nullptr);  // P1.3: ast 不可得 (argVal 距 emitExpr 超 5 行)
                     bool argIsClassInst227 =
-                        !argIsVariantVal227 && !inferClassTypeOfExpr(*node.positional[i]).empty();
+                        !argIsVariantVal227
+                        && (!inferClassTypeOfExpr(*node.positional[i]).empty()
+                            || argVal == "vb6_UserControl_Font"
+                            || argVal == "vb6_Ambient_Font");
                     if (argIsClassInst227) {
                         argVal = "(void*)(" + argVal + ")";
                     } else {
@@ -925,7 +938,12 @@
             // "raise 即不进入" 打回病形 (b250 那格正是如此)。
             simpleByRefLvalue = (node.positional[i]->kind == ASTNodeKind::IdentifierExpr);
         }
-        if (!stmtCallArgSerial_.empty() && (int)i <= stmtCallArgLastRaise_
+        // Load/Unload 控件数组元素: 实参形状本身就是 vb6_CtrlArr_GetAt(...)，不能被
+        // 提升成 _agN 临时量（后面的 builtin_fixup 只认这个形状来改发 CtrlArr_Load/Unload）。
+        const bool ctrlArrLoadArg102 =
+            (callee == "vb6_LoadForm" || callee == "vb6_UnloadForm")
+            && argVal.rfind("vb6_CtrlArr_GetAt(", 0) == 0;
+        if (!ctrlArrLoadArg102 && !stmtCallArgSerial_.empty() && (int)i <= stmtCallArgLastRaise_
             && argNestDepth_ == 1
             && !simpleByRefLvalue
             && !(argVal.size() > 1 && argVal[0] == '&')) {
@@ -943,10 +961,29 @@
             const bool argIsAddrLiteral =
                    (argVal.size() >= 2 && argVal.compare(0, 2, "(&") == 0);
             std::string gtyp102 = "int32_t";
-            if (i < calleeParams.size()) {
+            if (i < calleeParams.size() && !calleeParams[i].isParamArray) {
                 gtyp102 = mapType(calleeParams[i].type);
             } else if (i < node.positional.size() && node.positional[i]) {
                 gtyp102 = mapType(inferExprType(*node.positional[i]));
+            }
+            // 账 #b823 (BSNOWCALC 簇 C 闸 ii): 内建调用 (calleeParams 未填, 如
+            //   Clipboard.SetText Val(lbL.Caption)) 的抬升临时量, 类型走了原始实参
+            //   推断 (Val→double), 但 argVal 早已按 String 形参串化成 vb6_CStrDbl/
+            //   vb6_CStr(…) (BSTR) → 存 BSTR 进 double 临时量 C2440。临时量类型必须
+            //   跟"实际存入的值"走。仅当前 C2440 形态: 值为 BSTR 返回式且算出的是数值型
+            //   → BSTR。非数值 (void*/struct/已是 BSTR) 一律不动 → 既有工程零漂移。
+            {
+                bool valIsBstr102 =
+                       argVal.rfind("vb6_CStrDbl(", 0) == 0
+                    || argVal.rfind("vb6_CStr(", 0) == 0
+                    || argVal.rfind("vb6_BSTR_", 0) == 0
+                    || argVal.rfind("vb6_VariantToString(", 0) == 0;
+                bool gtypNum102 =
+                       gtyp102 == "double"  || gtyp102 == "float"
+                    || gtyp102 == "int32_t" || gtyp102 == "uint32_t"
+                    || gtyp102 == "int64_t" || gtyp102 == "uint64_t"
+                    || gtyp102 == "int16_t" || gtyp102 == "uint16_t";
+                if (valIsBstr102 && gtypNum102) gtyp102 = "BSTR";
             }
             // 落不到标量/串/对象类型的（Variant / UDT）不提升，留着当登记缺口。
             if (gtyp102 != "vb6_VARIANT" && !argIsAddrLiteral) {

@@ -110,6 +110,18 @@ void CCodeGen::visit(RaiseEventStmt& node) {
         }
     }
 
+    if (isFormModule_ && node.args.empty()) {
+        // 窗体不是工程类实例: 事件经模块级 vb6_form_events_set_<Form> 注册的宿主分发器送出。
+        const std::string fwId = cIdent(moduleName_);
+        c_.emitLine("if (vb6_form_events_dispatch_" + fwId + ") {");
+        c_.emitLine("    vb6_form_events_dispatch_" + fwId + "(vb6_form_events_handler_" + fwId
+                    + ", L\"" + node.eventName + "\");");
+        c_.emitLine("} else {");
+        c_.emitLine("    vb6_UCEventMiss(L\"" + node.eventName + "\");");
+        c_.emitLine("}");
+        return;
+    }
+
     c_.emitLine("if (me->events && me->events->" + callbackName + ") {");
     c_.indent();
     // 生成回调调用
@@ -258,6 +270,15 @@ void CCodeGen::visit(RaiseEventStmt& node) {
                 else if (pvt362 == Vb6Type::Double)  argVal = "vb6_VariantToDouble(" + argVal + ")";
                 else if (pvt362 == Vb6Type::Single)  argVal = "(float)vb6_VariantToDouble(" + argVal + ")";
                 else if (pvt362 == Vb6Type::Byte)    argVal = "(uint8_t)vb6_VariantToLong(" + argVal + ")";
+                // 账 #305 第49刀: **typelib 枚举形参** (`RaiseEvent GotFocus(vEvent(1))` 对应
+                //   事件声明 `ByVal Reason As eWebView2FocusReason`) —— mapTypeRef 把枚映射成
+                //   int32_t (= Long), 但 resolveTypeName 认不出枚枚名 (枚举类型名在前端不可解析,
+                //   与 comPackExpr §1079 同一事实) ⇒ pvt362 落 Object/Unknown, 上面六档全不命中
+                //   → 裸 vb6_VARIANT 递给 int32_t 回调 = C2440。改按回调形参的**实际 C 型**兜底解包:
+                //   这一格此前必然 C2440 (标量形参 × VARIANT 实参未拆), 故只可能坏→好, 不动任何
+                //   已编过的组合。枚举按 VB6/typelib 一律 32 位值 → VariantToLong。
+                else if (pCType == "int32_t")        argVal = "vb6_VariantToLong("   + argVal + ")";
+                else if (pCType == "int16_t")        argVal = "(int16_t)vb6_VariantToLong(" + argVal + ")";
             }
         }
         call += ", " + argVal;
@@ -700,13 +721,22 @@ std::vector<CCodeGen::UcEventSpec> CCodeGen::parseUcPublicEvents(const FrmFile* 
     // mapTypeRef。它顺带登记的类指针前向声明走 usedClassTypes_, 注入点在 .h 顶部
     // (#include 之后), 所以这一趟登记也来得及。
     size_t pos = 0;
-    while (true) {
-        size_t e = lowCode.find("public event ", pos);
-        if (e == std::string::npos) break;
-        size_t nameStart = e + 13;
+    while (pos < lowCode.size()) {
+        size_t lineEnd = lowCode.find('\n', pos);
+        if (lineEnd == std::string::npos) lineEnd = lowCode.size();
+        size_t ls = pos;
+        while (ls < lineEnd && (lowCode[ls] == ' ' || lowCode[ls] == '\t')) ls++;
+        size_t nameStart = std::string::npos;
+        if (lowCode.compare(ls, 13, "public event ") == 0) nameStart = ls + 13;
+        else if (lowCode.compare(ls, 6, "event ") == 0) nameStart = ls + 6;
+        if (nameStart == std::string::npos) { pos = lineEnd + 1; continue; }
+        // VB6 事件声明的默认访问级别就是 Public（SnowCalcButton.ctl 写的是
+        // `Event Click()`，没有显式 `Public`）；旧查找只认 "public event "，
+        // 于是这类 UC 的 Click/MouseDown 全被漏掉，容器里的 cmdDrop_Click
+        // 永远不被接线。两种写法都要认。
+        size_t eol = lineEnd;
         size_t lp = lowCode.find('(', nameStart);
-        size_t eol = lowCode.find('\n', nameStart);
-        if (lp == std::string::npos || (eol != std::string::npos && lp > eol)) { pos = nameStart; continue; }
+        if (lp == std::string::npos || lp > eol) { pos = lineEnd + 1; continue; }
         UcEventSpec ev;
         ev.name = ucSpec->codeSection.substr(nameStart, lp - nameStart);
         ev.lowName = Symbol::toLower(ev.name);
@@ -779,7 +809,7 @@ std::vector<CCodeGen::UcEventSpec> CCodeGen::parseUcPublicEvents(const FrmFile* 
         for (const auto& prev : ucEventsPre)
             if (prev.lowName == ev.lowName) { dup = true; break; }
         if (!dup && !ev.name.empty()) ucEventsPre.push_back(ev);
-        pos = nameStart;
+        pos = lineEnd + 1;
     }
     return ucEventsPre;
 }

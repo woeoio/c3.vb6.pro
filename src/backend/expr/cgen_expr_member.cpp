@@ -34,6 +34,34 @@ namespace vb6c3 {
 // 它们不是独立编译单元，单独 include 会编译不过。片段内容逐行未改（含原缩进层级）→ 零行为改动。
 
 void CCodeGen::visit(MemberAccessExpr& node) {
+    // 账 #b850 (KafraDesk 簇 A1 续): typelib 三段限定枚举/常量 `Lib.EnumType.Member`。
+    //   b848 的 m22 闸只折两段 `Lib.Member`; 三段如 `WinSubHook.eWindowClass.AS_WINDOWCLASS`
+    //   的中间层 `WinSubHook.eWindowClass` 命中 EnumType(非 const) → 发成未声明
+    //   `vb6_WinSubHook_eWindowClass` 再 `.AS_WINDOWCLASS` → C2224。
+    //   这里在链顶一刀截住: **仅当 node.object 本身是成员访问(3+段)** 且 链根标识符∈已知
+    //   typelib 库名集合 且 叶成员按裸符号查是带 const 值的 EnumMember/Constant → 整链内联该值
+    //   (枚举成员由 driver 按裸名登记, 见 b818)。窄门控: 集合空/非链/叶非 const 一律不碰
+    //   → 2 段仍走 b848、既有链式 (obj.Method / VBMAN.HttpClient.Fetch 叶是函数) 逐字不变。
+    if (!knownTypelibLibNames_.empty() && !asCallCallee_
+        && node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        const ASTNode* root850 = &node;
+        while (root850 && root850->kind == ASTNodeKind::MemberAccessExpr) {
+            root850 = static_cast<const MemberAccessExpr&>(*root850).object.get();
+        }
+        if (root850 && root850->kind == ASTNodeKind::IdentifierExpr) {
+            std::string rootLower850 = Symbol::toLower(
+                static_cast<const IdentifierExpr&>(*root850).name);
+            if (knownTypelibLibNames_.count(rootLower850)) {
+                const Symbol* leaf850 = symTab_.lookup(Symbol::toLower(node.memberName));
+                if (leaf850 && leaf850->hasConstValue
+                    && (leaf850->kind == SymbolKind::EnumMember
+                        || leaf850->kind == SymbolKind::Constant)) {
+                    lastExpr_ = std::to_string(leaf850->constIntValue);
+                    return;
+                }
+            }
+        }
+    }
     // C30-2: TabStrip 的集合链读（`<ctrl>.Tabs.Count` / `Tabs(i|Key).m` / `SelectedItem.m`）
     // **在 AST 入口一刀截住**。
     // 为什么不能在消费面拦：读侧现有三处 resolver 各管一条路 —— 赋值语句走
@@ -88,6 +116,29 @@ void CCodeGen::visit(MemberAccessExpr& node) {
                 pendingChainObj_.clear();
                 lastExpr_ = "vb6_ComGetProp(" + pic262 + ", L\""
                           + node.memberName + "\")";
+                return;
+            }
+        }
+    }
+    // COM 早期绑定数组元素 (`arr(i).Method` / `arr(i).Prop`): 元素 C 槽是 void*
+    // (VB6_SA_AT(void*, arr, i))，但声明元素是 ComClass/ComInterface（含纯接口如
+    // D3DXFont）。登记接收者的 COM 类型符号，让后续成员访问/调用走 raw vtable，
+    // 而不是落 `void*.Member` (C2224)。
+    if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto& icComArr = static_cast<const IndexOrCallExpr&>(*node.object);
+        if (icComArr.callee && icComArr.callee->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string arrL = Symbol::toLower(
+                static_cast<const IdentifierExpr&>(*icComArr.callee).name);
+            auto itAC = arrayComElemTypes_.find(arrL);
+            if (itAC != arrayComElemTypes_.end() && itAC->second
+                && knownArrays_.count(arrL)) {
+                emitExpr(*node.object);
+                comObjExpr_ = lastExpr_;
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = true;
+                earlyBoundSym_ = itAC->second;
+                lastExpr_ = lastExpr_;
                 return;
             }
         }
@@ -156,15 +207,30 @@ void CCodeGen::visit(MemberAccessExpr& node) {
                 formNameC = itFtvC->second;
             const std::string formLowerC = Symbol::toLower(formNameC);
             const std::string memLowerC = Symbol::toLower(node.memberName);
-            if (memLowerC == "count"
+            // 账 #b851 (KafraDesk frmMain:911): 同一条跨窗体控件数组元成员路补齐
+            //   `Form.Ctrl.UBound` / `.LBound` (KafraDesk: `For i = 0 To mnuForm.mnuKafraSwitch.UBound`)。
+            //   此前只接 Count; UBound/LBound 落外层通用成员路, 内层 `Form.Ctrl` 被发成
+            //   零参 vb6_form_ctrl_<F>_<C>() (原型带 int32_t idx) ⇒ C2198。
+            //   计数访问器 vb6_form_ctrl_count_<F>_<C>() 返回元素个数; 控件数组下标从 0 起
+            //   ⇒ UBound = Count - 1, LBound = 0。Count 分支发码与管理文本逐字不变。
+            (void)0;
+            if ((memLowerC == "count" || memLowerC == "ubound" || memLowerC == "lbound")
                 && formLowerC != Symbol::toLower(moduleName_)
                 && knownFormModuleNames_.count(formLowerC)) {
                 if (const FrmControl* extC = findExternalFormControl(
                         formLowerC, innerC.memberName)) {
                     if (extC->index >= 0) {
-                        lastExpr_ = "vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
-                                    + cIdent(innerC.memberName)
-                                    + "()  /* external ctrl array Count */";
+                        if (memLowerC == "count") {
+                            lastExpr_ = "vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
+                                        + cIdent(innerC.memberName)
+                                        + "()  /* external ctrl array Count */";
+                        } else if (memLowerC == "lbound") {
+                            lastExpr_ = "0  /* external ctrl array LBound */";
+                        } else {
+                            lastExpr_ = "(vb6_form_ctrl_count_" + cIdent(formNameC) + "_"
+                                        + cIdent(innerC.memberName)
+                                        + "() - 1)  /* external ctrl array UBound */";
+                        }
                         return;
                     }
                 }

@@ -94,6 +94,25 @@
                 lastExpr_ = makeCtrlHwndArg(ctrlLowerMe, itCtrlMe->second);
                 return;
             }
+            // ImageList 无窗口, 它的槽本来就是对象指针 `vb6_com_X` (现在实现为
+            // 真 IDispatch)。链中接收者 `frmPopup.ImageList1.ListImages(...)`
+            // 不能落进"未知 Form 成员 → 宿主属性"那条兜底 (那会把 "ImageList1"
+            // 当窗体的宿主属性去问 HWND, 拿回 NULL); 这里按「对象值已就绪」
+            // 立空成员名标记, 让外层直接对 ImageList 对象续链 ListImages。
+            if (itCtrlMe != knownFormControls_.end()
+                && !knownControlArrays_.count(ctrlLowerMe)
+                && inMemberObjectEmit_
+                && itCtrlMe->second == FrmControlType::ImageList) {
+                std::string ilSlotMe = makeCtrlHwndArg(ctrlLowerMe, itCtrlMe->second);
+                comObjExpr_ = ilSlotMe;
+                comMemberName_.clear();
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                pendingChainObj_.clear();
+                lastExpr_ = ilSlotMe;
+                return;
+            }
         }
         // C2065 族①: `Me.<本窗体过程>` —— 窗体的自有 Sub/Function 用 Me 显式限定
         // (`Me.ApplySepiaEffect params, True, pdFxPreview`, PhotoDemon 十余个效果窗体)。
@@ -175,21 +194,29 @@
             if (memLower == "legalcopyright") { lastExpr_ = "vb6_App_LegalCopyright()"; return; }
             if (memLower == "legaltrademarks") { lastExpr_ = "vb6_App_LegalTrademarks()"; return; }
             if (memLower == "comments") { lastExpr_ = "vb6_App_Comments()"; return; }
+            // 其余 App 属性 (VB6Mini 实测类型/默认值/可写性见 vb6rtl_system.c)
+            if (memLower == "startmode") { lastExpr_ = "vb6_App_StartMode()"; return; }
+            if (memLower == "taskvisible") { lastExpr_ = "vb6_App_TaskVisible()"; return; }
+            if (memLower == "oleserverbusytimeout") { lastExpr_ = "vb6_App_OleServerBusyTimeout()"; return; }
+            if (memLower == "oleserverbusymsgtitle") { lastExpr_ = "vb6_App_OleServerBusyMsgTitle()"; return; }
+            if (memLower == "oleserverbusymsgtext") { lastExpr_ = "vb6_App_OleServerBusyMsgText()"; return; }
+            if (memLower == "oleserverbusyraiseerror") { lastExpr_ = "vb6_App_OleServerBusyRaiseError()"; return; }
+            if (memLower == "olerequestpendingtimeout") { lastExpr_ = "vb6_App_OleRequestPendingTimeout()"; return; }
+            if (memLower == "olerequestpendingmsgtitle") { lastExpr_ = "vb6_App_OleRequestPendingMsgTitle()"; return; }
+            if (memLower == "olerequestpendingmsgtext") { lastExpr_ = "vb6_App_OleRequestPendingMsgText()"; return; }
+            if (memLower == "nonmodalallowed") { lastExpr_ = "vb6_App_NonModalAllowed()"; return; }
+            if (memLower == "unattendedapp") { lastExpr_ = "vb6_App_UnattendedApp()"; return; }
+            if (memLower == "retainedproject") { lastExpr_ = "vb6_App_RetainedProject()"; return; }
             // Fix 056b: App.ThreadID - 当前线程ID (windows.h 已包含)
             if (memLower == "threadid") { lastExpr_ = "(int32_t)GetCurrentThreadId()"; return; }
-            // Fix 086: 补齐 App.LogMode / App.LogEvent (ToolsIDE/clsSubClass 引用)
-            // §56.68: LogMode 必须为 1 —— VB6/MSDN 口径: IDE 里**恒为** 0 (vbLogAuto),
-            // 编译成独立 EXE 后交回工程属性那一档, 默认 1 (vbLogOff). 本仓产物就是
-            // 独立 EXE ⇒ 1.
-            // Fix 164y 当时改成 0 是为绕开 VBFlexGridDemo 的 `If App.LogMode <> 0`
-            // 分支 (TRELEASE 假 vtable hack) 崩; 但真 VB6 编出来的同一工程也走那条
-            // 分支 ⇒ 那是"应支持而没支持", 不能用谎报 LogMode 盖住. PhotoDemon 的
-            // `OS.IsProgramCompiled() = (App.LogMode = 1)` 正是被 0 骗成 IDE, 于是
-            // Form_Resize 走 `Message "Window size: ..."` 的 IDE-only 路径 (冒烟崩点).
-            if (memLower == "logmode") { lastExpr_ = "(int32_t)1"; return; }
+            // 第?格: App.LogMode 默认 1 (vbLogOff), 调用 StartLogging 后由 RTL 状态回答。
+            if (memLower == "logmode") { lastExpr_ = "vb6_App_LogMode()"; return; }
             if (memLower == "logevent") {
-                // RTL 无 LogEvent — 转发到调试输出 (首参为消息文本, 类型参数忽略)
-                lastExpr_ = "((void(*)(BSTR,int32_t))vb6_DebugWriteBSTR)";
+                lastExpr_ = asCallCallee_ ? "vb6_App_LogEvent" : "vb6_App_LogEvent(NULL, 4)";
+                return;
+            }
+            if (memLower == "startlogging") {
+                lastExpr_ = asCallCallee_ ? "vb6_App_StartLogging" : "vb6_App_StartLogging(NULL, 3)";
                 return;
             }
         }
@@ -291,9 +318,26 @@
                 lastExpr_ = "vb6_form_show_" + cIdent(objFormName331) + "(NULL)";
                 return;
             }
+            if (memLower == "refresh") {
+                lastExpr_ = "vb6_ControlRefresh(" + extFormHwnd + ")  /* external form refresh */";
+                return;
+            }
             std::string extReadFn = getControlPropReadFn(FrmControlType::Form, node.memberName);
             if (!extReadFn.empty()) {
                 lastExpr_ = extReadFn + "(" + extFormHwnd + ")  /* external form prop */";
+                return;
+            }
+            // 窗体的对象型标准属性 Icon / MouseIcon: 读走 COM GetProp, 写走
+            // COM SetProp/SetRef → 宿主模型 (vb6_FormSetIconProp / MouseIcon)。
+            // 不能落回普通标识符/成员兜底 (否则 `Set frmX.Icon = ctl.Icon` 曾被
+            // 属性写分支按全局名字误配到别的类的 prop_set_Icon)。
+            if (memLower == "icon" || memLower == "mouseicon") {
+                comObjExpr_ = extFormHwnd;
+                comMemberName_ = node.memberName;
+                isComMarker_ = true;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                lastExpr_ = extFormHwnd;
                 return;
             }
             // 第三百五十八刀: `Form1.Font` —— 窗体外的窗体字体。VB6 里 Form 的 Font 是
@@ -333,6 +377,23 @@
                                     + "_" + cIdent(node.memberName) + "()";
                     if (extCtrl->controlType == FrmControlType::TreeView)
                         externalTreeViewAccs_[acc] = acc;
+                    /* 账 #305 第65刀: 跨窗体裸控件作**值**时按 VB6 取默认属性 ——
+                     * `Val(frmMain.txtTime)` (AnimationForm frmTest) 此前交出裸 HWND
+                     * (`vb6_Val(vb6_form_ctrl_frmMain_txtTime())`), 与同模块 `Val(txtTime)`
+                     * 的 `vb6_Val(vb6_GetControlText(vb6_hwnd_txtTime))` 不一致。
+                     * 只在值上下文折 (成员接收者 / 左值目标 / 对象实参 / With 目标 / Set
+                     * 右值都由各自的抑制闸挡住, 那些形仍交控件本身)。 */
+                    if (!inMemberObjectEmit_ && !suppressDefaultProp_ && !memberLvalue_
+                        && !suppressVirtDispatch_) {
+                        const char* defProp = getDefaultPropertyName(extCtrl->controlType);
+                        std::string defRead = defProp
+                            ? getControlPropReadFn(extCtrl->controlType, defProp) : std::string();
+                        if (!defRead.empty()) {
+                            lastExpr_ = defRead + "(" + acc + ")  /* default prop: ."
+                                      + std::string(defProp) + " */";
+                            return;
+                        }
+                    }
                     lastExpr_ = acc;
                     return;
                 }
@@ -470,14 +531,32 @@
             }
         }
 
-        // P18-C: Clipboard 对象
+        // P18-C: Clipboard 对象 (docs/vb6_ctlprops.md: Clear/GetData/GetFormat/GetText/SetData/SetText)
         if (objLower == "clipboard") {
-            if (memLower == "settext") { lastExpr_ = "vb6_Clipboard_SetText"; return; }
-            if (memLower == "gettext") { lastExpr_ = "vb6_Clipboard_GetText()"; return; }
-            if (memLower == "clear") { lastExpr_ = "vb6_Clipboard_Clear"; return; }
-            if (memLower == "getformat") { lastExpr_ = "vb6_Clipboard_GetFormat"; return; }
-            // Fix 056: SetData method for Clipboard.SetData picture
-            if (memLower == "setdata") { lastExpr_ = "vb6_Clipboard_SetData"; return; }
+            if (memLower == "settext") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_SetText" : "vb6_Clipboard_SetText(NULL, 1)";
+                return;
+            }
+            if (memLower == "gettext") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_GetText" : "vb6_Clipboard_GetText(1)";
+                return;
+            }
+            if (memLower == "getdata") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_GetData" : "vb6_Clipboard_GetData(2)";
+                return;
+            }
+            if (memLower == "clear") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_Clear" : "vb6_Clipboard_Clear()";
+                return;
+            }
+            if (memLower == "getformat") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_GetFormat" : "vb6_Clipboard_GetFormat(0)";
+                return;
+            }
+            if (memLower == "setdata") {
+                lastExpr_ = asCallCallee_ ? "vb6_Clipboard_SetData" : "vb6_Clipboard_SetData(NULL, 0)";
+                return;
+            }
         }
 
         // P18-C: Screen 对象

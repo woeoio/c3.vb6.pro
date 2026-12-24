@@ -81,7 +81,10 @@
         bool anyNotify = false;
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::SSTab) {
-                if (!symTab_.lookup(ctrl.controlName + "_Click")) continue;
+                // 账 #305 第四百廿八刀: SSTab 切页显隐是**内在行为**, 与有没有写
+                // <控件>_Click 无关 —— VB6 点 tab 自动按页 ShowWindow 子控件。改前
+                // 只有存在 _Click 才 anyNotify=true, 于是没写 Click 的 SSTab (McListBox
+                // frmListBox) 整条 WM_NOTIFY 分支不生成 → 切页从不刷新, 永远停在初始页。
                 anyNotify = true;
                 break;
             }
@@ -154,9 +157,11 @@
             c_.emitLine("if (!pNM42) break;");
             for (const auto& ctrl : frmDesc.formControl.children) {
                 if (ctrl.controlType != FrmControlType::SSTab) continue;
+                // 账 #305 第四百廿八刀: OnSelChange (切页显隐) 对**每个** SSTab 无条件发射;
+                // 仅当存在 <控件>_Click 时才额外调用户事件。改前整段被 `if(!clickSym) continue;`
+                // 挡住, 没写 Click 的 SSTab 连显隐都没有。
                 auto* clickSym = symTab_.lookup(ctrl.controlName + "_Click");
-                if (!clickSym) continue;
-                std::string clickFn = cProcName(clickSym->name, AccessLevel::Private);
+                std::string clickFn = clickSym ? cProcName(clickSym->name, AccessLevel::Private) : "";
                 std::string ctlNLower = ctrl.controlName;
                 std::transform(ctlNLower.begin(), ctlNLower.end(), ctlNLower.begin(), ::tolower);
                 std::string hwndVar = knownControlArrays_.count(ctlNLower)
@@ -166,17 +171,23 @@
                 c_.emitLine("if (pNM42->code == -551 && (void*)pNM42->hwndFrom == "
                             + hwndVar + ") {");
                 c_.indent();
-                c_.emitLine("extern void " + clickFn + "(int16_t*);");
+                if (clickSym) {
+                    // extern 声明位置与旧版逐字一致 (OnSelChange 之前), 保持有 _Click 的
+                    // 窗体 (ctrlsstab) emit 字节不变 → 形状门不因此漂。
+                    c_.emitLine("extern void " + clickFn + "(int16_t*);");
+                }
                 c_.emitLine("int16_t vb6_prev42 = (int16_t)vb6_SSTab_OnSelChange((void*)"
                             + hwndVar + ");");
-                // 页号没变就不触发: 重建标签项 (Tabs/TabVisible 改动后) 时 comctl32
-                // 会自发一条 prev==cur 的噪声 TCN_SELCHANGE, VB6 语义里"没切换"不算 Click。
-                c_.emitLine("if (vb6_prev42 != (int16_t)vb6_SSTab_GetTab((void*)"
-                            + hwndVar + ")) {");
-                c_.indent();
-                c_.emitLine(clickFn + "(&vb6_prev42);");
-                c_.dedent();
-                c_.emitLine("}");
+                if (clickSym) {
+                    // 页号没变就不触发: 重建标签项 (Tabs/TabVisible 改动后) 时 comctl32
+                    // 会自发一条 prev==cur 的噪声 TCN_SELCHANGE, VB6 语义里"没切换"不算 Click。
+                    c_.emitLine("if (vb6_prev42 != (int16_t)vb6_SSTab_GetTab((void*)"
+                                + hwndVar + ")) {");
+                    c_.indent();
+                    c_.emitLine(clickFn + "(&vb6_prev42);");
+                    c_.dedent();
+                    c_.emitLine("}");
+                }
                 c_.dedent();
                 c_.emitLine("}");
             }
@@ -534,7 +545,9 @@
     {
         std::string formUnloadFn = cProcName(std::string(formEvtBase334) + "_Unload", AccessLevel::Private);
         auto* formUnloadSym2 = symTab_.lookup(std::string(formEvtBase334) + "_Unload");
-        if (formUnloadSym2) {
+        std::string queryUnloadFn = cProcName(std::string(formEvtBase334) + "_QueryUnload", AccessLevel::Private);
+        auto* quSym = symTab_.lookup(std::string(formEvtBase334) + "_QueryUnload");
+        if (formUnloadSym2 || quSym) {
             // 生成trampoline: 桥接 int(*)(void) 回调和 void(int16_t*) VB6签名
             std::string trampoline = formUnloadFn + "_trampoline";
             // czUI fix (3DMenu 关闭卡顿): 先标记"卸载中"。Form_Unload 里常见的
@@ -542,24 +555,26 @@
             // vb6_UnloadForm 再发 WM_CLOSE ⇒ WM_CLOSE→Form_Unload→Unload Me→WM_CLOSE
             // 无限重入, 关窗卡一拍。RTL 的 vb6_UnloadForm 见此标记直接返回。
             c_.emitLine("SetPropW(hwnd, L\"VB6_Unloading\", (HANDLE)1);");
-            // P18-B: Form_QueryUnload - check if close is allowed before Unload
-            {
-                std::string queryUnloadFn = cProcName(std::string(formEvtBase334) + "_QueryUnload", AccessLevel::Private);
-                auto* quSym = symTab_.lookup(std::string(formEvtBase334) + "_QueryUnload");
-                if (quSym) {
-                    c_.emitLine("{ int16_t vb6_cancel = 0; int16_t vb6_unloadmode = 0; /* 0=vbFormControlMenu */");
-                    c_.emitLine("extern void " + queryUnloadFn + "(int16_t*, int16_t*); " + queryUnloadFn + "(&vb6_cancel, &vb6_unloadmode);");
-                    c_.emitLine("if (vb6_cancel != 0) { RemovePropW(hwnd, L\"VB6_Unloading\"); return 0; } /* Cancel close */ }");
-                }
+            // P18-B: Form_QueryUnload - check if close is allowed before Unload.
+            // 必须独立于 Form_Unload 是否实现：只有 QueryUnload 的窗体（如未保存提示）
+            // 同样要在 WM_CLOSE 时执行并可取消关闭。
+            if (quSym) {
+                c_.emitLine("{ int16_t vb6_cancel = 0; int16_t vb6_unloadmode = 0; /* 0=vbFormControlMenu */");
+                c_.emitLine("extern void " + queryUnloadFn + "(int16_t*, int16_t*); " + queryUnloadFn + "(&vb6_cancel, &vb6_unloadmode);");
+                c_.emitLine("if (vb6_cancel != 0) { RemovePropW(hwnd, L\"VB6_Unloading\"); return 0; } /* Cancel close */ }");
             }
-            c_.emitLine("vb6_SetFormUnloadCallback((void*)" + trampoline + ");");
-            c_.emitLine("if (vb6_QueryFormUnload() == 0) {");
-            c_.indent();
-            c_.emitLine("DestroyWindow(hwnd);");
-            c_.dedent();
-            c_.emitLine("} else {");
-            c_.emitLine("  RemovePropW(hwnd, L\"VB6_Unloading\");  /* 关闭被 Form_Unload 取消, 解除标记 */");
-            c_.emitLine("}");
+            if (formUnloadSym2) {
+                c_.emitLine("vb6_SetFormUnloadCallback((void*)" + trampoline + ");");
+                c_.emitLine("if (vb6_QueryFormUnload() == 0) {");
+                c_.indent();
+                c_.emitLine("DestroyWindow(hwnd);");
+                c_.dedent();
+                c_.emitLine("} else {");
+                c_.emitLine("  RemovePropW(hwnd, L\"VB6_Unloading\");  /* 关闭被 Form_Unload 取消, 解除标记 */");
+                c_.emitLine("}");
+            } else {
+                c_.emitLine("DestroyWindow(hwnd);");
+            }
         } else {
             c_.emitLine("DestroyWindow(hwnd);");
         }
@@ -719,6 +734,9 @@
     bool hasScrollBar = !scrollCtrlsM3.empty();
     if (hasScrollBar) {
     c_.emitLine("{ void* scrollHwnd = (void*)lParam; int scrollCode = LOWORD(wParam);");
+    // b830: 原生 ScrollBar 的用户滚动通知先按 Win32 标准语义把位置落到控件上，
+    // 再派发 VB6 的 Change/Scroll，否则 _Change 里读 Value 仍是旧值。
+    c_.emitLine("vb6_ScrollBarApplyNotify(scrollHwnd, wParam);");
     // C29-SL-k: VB6 的 Slider 在拖滑块时把那颗气泡摆出来（ISlider.Text = 0x0010 就是气泡里那句
     // 串），而原生轨道条自己那枚 TBS_TOOLTIPS 服务不了自定义串（实测 slmeasure17.c：它自带一条
     // 工具、TTM_POP 无头里什么都不触发）⇒ 气泡由 RTL 自己持一枚 TRACK 型 tooltip 来摆。
@@ -1032,9 +1050,23 @@
         if (hasActivate || hasDeactivate) {
             c_.emitLine("case WM_ACTIVATE: {");
             c_.indent();
+            // 运行期验收 (KafraDesk frmPopup): CreateWindow 期间控件创建/激活会先把
+            // WM_ACTIVATE 送进来, 而 Form_Load 是 0x7FF0 延迟执行的 ⇒ Form_Activate 在
+            // Form_Load 之前跑: 模块级状态还是 0 (curMsg=0 而非 -1)、hwnd 槽也还没赋,
+            // `SetAlwaysOnTop Me` / `memo(curMsg)` 直接错误 13/9。与 WM_SIZE 同一道门
+            // (Fix 112): 有 Form_Load 的窗体等 vb6_formLoaded_<F> 置位后才派发 Activate。
+            if (symTab_.lookup(std::string(formEvtBase334) + "_Load")) {
+                c_.emitLine("if (!vb6_formLoaded_" + cIdent(formName) + ") break;");
+            }
             if (hasActivate) {
                 std::string activateFn = cProcName(actSym43->name, AccessLevel::Private);
-                c_.emitLine("if (LOWORD(wParam) != WA_INACTIVE) { extern void " + activateFn + "(); " + activateFn + "(); }");
+                // KafraDesk frmPopup: 同线程另一扇窗体 Show/激活时, Windows 会把
+                // WM_ACTIVATE(WA_ACTIVE) 送到这扇**尚未可见**的窗体; 此前不看可见性,
+                // Form_Activate 在隐藏态就跑起来 (Kafra 的 SetAlwaysOnTop 带
+                // SWP_SHOWWINDOW, 于是启动就把记事簿提前弹出来, 且激活态错位)。
+                // VB6 语义: 隐藏窗体不触发 Activate, ShowWindow 之后 (WS_VISIBLE 已置)
+                // 的激活消息才派发。 */
+                c_.emitLine("if (LOWORD(wParam) != WA_INACTIVE && IsWindowVisible(hwnd)) { extern void " + activateFn + "(); " + activateFn + "(); }");
             }
             if (hasDeactivate) {
                 std::string deactivateFn = cProcName(deactSym43->name, AccessLevel::Private);

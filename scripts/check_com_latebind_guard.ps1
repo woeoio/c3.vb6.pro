@@ -208,9 +208,11 @@ foreach ($e in $exits) {
         }
         $nMoveApply = Count-In262 $body 'vb6_UC_ExtenderMoveApply(v4[0]'
         $nMoveDrop  = Count-In262 $body 'vb6_ComDropPackedArgs(args, argc);'
-        if ($nMoveApply -ne 1 -or $nMoveDrop -ne 3) {
+        # b888: 加第四处 = 工程类包装器直调快路（vb6_ComObject_TryInvokeFast handled 后
+        # vb6_ComDropPackedArgs(args, argc) 收标量打包盒）; 前三处（Move/Extender/dispid）不变。
+        if ($nMoveApply -ne 1 -or $nMoveDrop -ne 4) {
             $fail += ("R1 vb6_ComCallRcv Move arm: apply=" + $nMoveApply + " drop=" + $nMoveDrop +
-                      " (want 1 + 3: Move 支、Extender 丢弃支、dispid 认不出支 各清点一次)")
+                      " (want 1 + 4: Move 支、Extender 丢弃支、dispid 认不出支、b888 快路标量支 各清点一次)")
         }
     }
     $iGuard = Index-Of262 $body 'vb6_ComLateBindMiss('
@@ -711,7 +713,7 @@ if ($nVG3moveDef -ne 1) { $fail += ('R17 definition of vb6_UC_ExtenderMoveApply 
 $nVG3moveBody = ([regex]::Matches($collCode, 'vb6_UC_ExtenderMoveApply\(double L[\s\S]{0,600}?vb6_ControlMove\(')).Count
 if ($nVG3moveBody -ne 1) { $fail += ('R17 the Move apply hands the four slots to vb6_ControlMove = ' + $nVG3moveBody + ' (want 1; 0 = 又自己摆窗, 单位/缓存两本账)') }
 $nVG3drop = ([regex]::Matches($vg2Inv, 'vb6_ComDropPackedArgs\(args, argc\);')).Count
-if ($nVG3drop -ne 4) { $fail += ('R17 stations that drop the packed args before leaving = ' + $nVG3drop + ' (want 4 = ComCall 认不出名字 + ComCall 的 Move 支 + ComGetPropArg + Extender 丢弃臂; 少一枚 = §B164 那一形又漏)') }
+if ($nVG3drop -ne 5) { $fail += ('R17 stations that drop the packed args before leaving = ' + $nVG3drop + ' (want 5 = ComCall 认不出名字 + ComCall 的 Move 支 + ComCall 的 b888 快路标量支 + ComGetPropArg + Extender 丢弃臂; 少一枚 = §B164 那一形又漏)') }
 $nVG3dropdef = ([regex]::Matches($vg2Inv, 'static void vb6_ComDropPackedArgs\(')).Count
 if ($nVG3dropdef -ne 1) { $fail += ('R17 definition of vb6_ComDropPackedArgs = ' + $nVG3dropdef + ' (want 1)') }
 # ---- R18: 第二百九十刀那一档 (带实参的晚绑定调用: 旗标 + 按形参档收窄) 的形状 ----

@@ -1,0 +1,6 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\WINDOWS\system32\stdole2.tlb#OLE Automation
+Form=Form409.frm
+UserControl=Uc409; Uc409.ctl
+Module=Mod409; Mod409.bas
+Startup="Sub Main"

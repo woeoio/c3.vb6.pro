@@ -242,6 +242,7 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     saved->fontBold = vb6_UserControl_FontBold;
     saved->fontUnderline = vb6_UserControl_FontUnderline;
     saved->current = vb6_ucCurrent;
+    saved->foreColor = vb6_UserControl_ForeColor;
     saved->displayName = (void*)vb6_Ambient_DisplayName;
 
     vb6_uc_defaultFont();
@@ -290,6 +291,7 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     vb6_UserControl_Extender.Index = r->index;      // §56: 控件数组下标 (-1=非数组)
     vb6_UserControl_FontBold = r->fontBold;
     vb6_UserControl_FontUnderline = r->fontUnderline;
+    vb6_UserControl_ForeColor = r->foreColor;
     vb6_ucCurrent = r;
 
     // Fix 116: Ambient.DisplayName = 控件实例名 (VB6 语义)。
@@ -324,6 +326,7 @@ void vb6_uc_pop(const vb6_UCSaved* saved) {
     vb6_UserControl_Extender = saved->ext;           // Fix 133u
     vb6_UserControl_FontBold = saved->fontBold;
     vb6_UserControl_FontUnderline = saved->fontUnderline;
+    vb6_UserControl_ForeColor = saved->foreColor;
     vb6_ucCurrent = saved->current;
     vb6_Ambient_DisplayName = (BSTR)saved->displayName;   // Fix 116
     vb6_uc_syncParentControls();
@@ -486,6 +489,10 @@ void vb6_UC_SetAutoRedraw(void* value) {
 // 版 z 序: 27 个兄弟里 TabStrip 排第 28 = 最底, Picture3/Animation 都在它上面。
 // C3 按创建顺序排 ⇒ TabStrip 压在 Picture3 上, 一整页控件全被它的白底盖掉。
 // 只在窗体画第一帧前沉一次 (之后用户可以自己改 z 序, 不再抢)。
+void vb6_UC_SetControlContainer(void* hwnd) {
+    if (hwnd) SetPropW((HWND)hwnd, L"VB6_ControlContainer", (HANDLE)1);
+}
+
 void vb6_UC_SinkTabBackdrops(void* parentHwnd) {
     HWND parent = (HWND)parentHwnd;
     if (!parent || GetPropW(parent, L"VB6_TabBackdropsSunk")) return;
@@ -495,7 +502,11 @@ void vb6_UC_SinkTabBackdrops(void* parentHwnd) {
         if (!r->hwnd || r->parent != parent || !r->desc || !r->desc->typeName) continue;
         const char* p = strrchr(r->desc->typeName, '.');
         if (!p) p = r->desc->typeName; else p++;
-        if (_stricmp(p, "TabStrip") != 0) continue;
+        /* 账 #305 第二百九十二刀: TabStrip 永远在页控件下面；工程内
+           UserControl 头里写了 ControlContainer = -1 的同理 (ctlTabs 在
+           frmOption 里被它盖住第一页内容)。 */
+        if (_stricmp(p, "TabStrip") != 0
+            && !GetPropW(r->hwnd, L"VB6_ControlContainer")) continue;
         SetWindowPos(r->hwnd, HWND_BOTTOM, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
@@ -916,12 +927,21 @@ int32_t vb6_UC_OwnMethodCall(void* obj, const wchar_t* name, int32_t argc,
 }
 
 // ---- 设计器子控件: .ctl 设计面上的 TextBox → 每实例一个真实 EDIT 子窗口 ----
+static void vb6_UC_ApplyDesignEditFontAndOwner(HWND edit, HWND parent) {
+    vb6_UC_ApplyFontToWindow(edit, NULL);
+    vb6_GeomOwnerStamp(edit, parent);
+}
+
 void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t height) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    /* VB6 设计面 TextBox 默认 Visible=True：只有 .ctl 显式写 Visible=0 时才隐藏
+       （cgen 在创建后发 vb6_SetControlVisible(...,0) 覆盖）。此前这里默认把 EDIT
+       建成隐藏，SnowCalcBox.ctl 的 Txt 又没有写 Visible，于是整个输入框永远不可见
+       —— 主界面每个下拉框里的数值区空白，计算器回填 Txt.Text 也看不到。 */
     HWND edit = CreateWindowExW(0, L"EDIT", L"",
-                                WS_CHILD | ES_AUTOHSCROLL,  /* 初始隐藏, 由控件代码控制 Visible */
+                                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
                                 vb6_TwipToX(left), vb6_TwipToY(top),
                                 vb6_TwipToX(width), vb6_TwipToY(height),
                                 parent, NULL, hInst, NULL);
@@ -933,8 +953,7 @@ void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t 
         // 早就问主人拿了 -11/MS Sans Serif —— 同一棵窗口树两套字体，就是这个缺口的形状)。
         // 走主人顺带拿到它那份所有权账：Create/WM_SETFONT/存/删旧都在 `vb6_SetControlFontFromLogFont`
         // 一处，不许把缓存句柄递给 WM_SETFONT 那条禁令也一起生效。
-        vb6_UC_ApplyFontToWindow(edit, NULL);
-        vb6_GeomOwnerStamp(edit, parent);   /* 账 #305 299 */
+        vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);   /* 账 #305 299 */
     }
     return edit;
 }
@@ -953,6 +972,7 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
     vb6_GeomOwnerStamp(pic, parent);        /* 账 #305 299 */
+    { extern void vb6_InstallImageSubclass(void* hwnd); vb6_InstallImageSubclass(pic); }
     return pic;
 }
 
@@ -1062,6 +1082,10 @@ void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int3
 // 复用 Controls.Add 走的 vb6_UC_HostCreate (它自带 push/pop 宿主上下文, 可安全递归)。
 // typeName 不是已登记 UC (如第三方 OCX 子控件) 时 findDesc 返回 NULL → 本函数返回
 // NULL, 与"从没建"一致, 不会更糟。parent = 当前 UC 的宿主窗口。
+// 与 frmMain 里的工程 UC 子控件同一口径: HostCreate 后必须 ActivateHost，否则
+// pendingActivate 永不清、r->ready 恒 false —— 子 UC 的鼠标消息全部被 uc_host_window
+// 的鼠标分支 (`if (!r->ready) break`) 丢掉（SnowCalcBox 里 cmdDrop 点不开计算器）。
+void vb6_UC_ActivateHost(void* hwnd);
 void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
                                      int32_t left, int32_t top, int32_t width, int32_t height) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
@@ -1072,6 +1096,7 @@ void* vb6_UC_CreateDesignUserControl(const char* typeName, const char* ctrlName,
        `.ctl` 设计面 (ucFolder 的 ViewTabs = ucTabStrip authored 在 ucFolder 自己身上),
        authored 容器就是 parent ⇒ 按精确容器覆盖回来。后写的那一戳赢。 */
     vb6_GeomOwnerStamp(hw, parent);
+    if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
 
@@ -1090,6 +1115,7 @@ void* vb6_UC_CreateDesignUserControlIn(const char* typeName, const char* ctrlNam
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, -1);
     vb6_GeomOwnerStamp(hw, parent);
+    if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
 
@@ -1103,8 +1129,102 @@ void* vb6_UC_CreateDesignUserControlInIdx(const char* typeName, const char* ctrl
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     void* hw = vb6_UC_HostCreate(typeName, left, top, width, height, parent, hInst, ctrlName, index);
     vb6_GeomOwnerStamp(hw, parent);
+    if (hw) vb6_UC_ActivateHost(hw);
     return hw;
 }
+// 容器子控件 (PictureBox/Frame 等) 内再嵌的标准子控件: 父窗由调用方给, 坐标仍是
+// 相对父容器的缇 (与 .ctl 设计器一致的坐标系)。
+void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                void* parentHwnd, int32_t multiline, int32_t locked) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    /* 多行编辑框不能带 ES_AUTOHSCROLL: 带它 Windows 会关闭自动换行并改成
+     * 横向滚动 (995 字的长段只显示首行前 22 字, 其余被裁到窗口外)。 */
+    DWORD st = WS_CHILD | WS_VISIBLE;
+    if (multiline) st |= ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
+    else st |= ES_AUTOHSCROLL;
+    if (locked) st |= ES_READONLY;
+    HWND edit = CreateWindowExW(0, L"EDIT", L"", st,
+                                vb6_TwipToX(left), vb6_TwipToY(top),
+                                vb6_TwipToX(width), vb6_TwipToY(height),
+                                parent, NULL, hInst, NULL);
+    if (edit) {
+        vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);
+    }
+    return edit;
+}
+
+void* vb6_UC_CreateDesignPictureIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                   void* parentHwnd) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    HWND pic = CreateWindowExW(0, L"STATIC", L"",
+                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_NOTIFY,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    vb6_GeomOwnerStamp(pic, parent);
+    /* PictureBox 也是 STATIC 窗口类, 同时是容器: 必须装 Image 子类, 否则
+     * 子 Label/只读 Edit 的 WM_CTLCOLOR* 落到 DefWindowProc, 标签不绘制 /
+     * 只读编辑框变灰底。 */
+    { extern void vb6_InstallImageSubclass(void* hwnd); vb6_InstallImageSubclass(pic); }
+    return pic;
+}
+
+void* vb6_UC_CreateDesignLabelIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 void* parentHwnd, int32_t alignment, int32_t autosize) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    DWORD st = WS_CHILD | WS_VISIBLE;
+    if (alignment == 2) st |= SS_CENTER;
+    else if (alignment == 1) st |= SS_RIGHT;
+    else st |= SS_LEFT;
+    HWND lbl = CreateWindowExW(0, L"STATIC", L"", st,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    vb6_GeomOwnerStamp(lbl, parent);
+    vb6_UC_ApplyFontToWindow(lbl, NULL);
+    if (autosize) SetPropW(lbl, L"VB6_AutoSize", (HANDLE)1);
+    return lbl;
+}
+
+void* vb6_UC_CreateDesignImageIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 void* parentHwnd) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    HWND img = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+                               vb6_TwipToX(left), vb6_TwipToY(top),
+                               vb6_TwipToX(width), vb6_TwipToY(height),
+                               parent, NULL, hInst, NULL);
+    vb6_GeomOwnerStamp(img, parent);
+    return img;
+}
+
+void* vb6_UC_CreateDesignComboIn(int32_t left, int32_t top, int32_t width, int32_t height,
+                                 void* parentHwnd, int32_t style) {
+    HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
+    if (!parent) return NULL;
+    HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
+    DWORD st = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL;
+    if (style == 2) st |= CBS_DROPDOWNLIST;
+    else if (style == 1) st |= CBS_SIMPLE;
+    else st |= CBS_DROPDOWN;
+    HWND cb = CreateWindowExW(0, L"COMBOBOX", L"", st,
+                              vb6_TwipToX(left), vb6_TwipToY(top),
+                              vb6_TwipToX(width), vb6_TwipToY(height),
+                              parent, NULL, hInst, NULL);
+    if (cb) {
+        vb6_UC_ApplyFontToWindow(cb, NULL);
+        vb6_GeomOwnerStamp(cb, parent);
+    }
+    return cb;
+}
+
 // 隐藏窗口 + 真实 SetTimer; WM_TIMER 时按 VB6_TimerEnabled/Interval 属性决定
 // 是否回调 (vb6_SetTimerEnabled/Interval 已把这些值写进窗口属性)。
 // 这让 czUI 的 toggle 滑动动画 / 全屏自动隐藏标题栏真正运转起来。

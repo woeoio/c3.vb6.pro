@@ -1,0 +1,5 @@
+Type=Exe
+Form=Fr816Main.frm
+Form=Fr816Test.frm
+Startup="Fr816Main"
+ExeName32="B816.exe"

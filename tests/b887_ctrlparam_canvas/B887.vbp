@@ -1,0 +1,5 @@
+Type=Exe
+Form=Fr887.frm
+Module=Mod887; Mod887.bas
+Startup="Fr887"
+ExeName32="B887.exe"

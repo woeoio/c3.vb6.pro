@@ -376,6 +376,15 @@ HRESULT vb6_ComFailExcep(EXCEPINFO* pexcep, int32_t errNum,
     }
     return DISP_E_EXCEPTION;
 }
+int32_t vb6_RawComCheckHr(int32_t hr, const wchar_t* context) {
+    if (FAILED((HRESULT)hr)) {
+        EXCEPINFO ex;
+        ZeroMemory(&ex, sizeof(ex));
+        vb6_ComCheckError((HRESULT)hr, &ex, context);
+    }
+    return hr;
+}
+
 // C-style vtable helpers for IUnknown (avoid C++ IUnknown method call issues)
 // ============================================================
 HRESULT vb6_UnknownQI(void* obj, REFIID riid, void** ppv) {
@@ -1267,6 +1276,25 @@ BSTR vb6_ComCreatedTypeNameBStr(void* disp) {
     return NULL;
 }
 
+/* 经典 DirectShow FilgraphManager coclass: 对象支持 IMediaControl（dual：vtable 前缀即
+ * IDispatch），但 CoCreateInstance(IID_IDispatch) 返回 E_NOINTERFACE（VB6 的
+ * `Dim g As New FilgraphManager` 走 coclass 默认接口 IID_IMediaControl）。拿到
+ * IMediaControl* 后其 IDispatch 前缀可直接用于晚绑定 RenderFile/Run/Stop。 */
+static const GUID kIID_MediaControl_ = {0x56a868b1, 0x0ad4, 0x11ce,
+    {0xb0, 0x3a, 0x00, 0x20, 0xaf, 0x0b, 0xa7, 0x70}};
+
+static HRESULT vb6_ComCoCreateWithLegacyFallback_(REFCLSID clsid, const wchar_t* hintName,
+                                                   IDispatch** ppDisp) {
+    *ppDisp = NULL;
+    HRESULT hr = CoCreateInstance(clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER,
+                                  &IID_IDispatch, (void**)ppDisp);
+    if (hr == E_NOINTERFACE && hintName && wcsstr(hintName, L"FilgraphManager")) {
+        hr = CoCreateInstance(clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER,
+                              &kIID_MediaControl_, (void**)ppDisp);
+    }
+    return hr;
+}
+
 void* vb6_CreateObject(const wchar_t* progId) {
     if (!progId) return NULL;
 
@@ -1343,8 +1371,7 @@ void* vb6_CreateObject(const wchar_t* progId) {
     }
 
     IDispatch* pDisp = NULL;
-    hr = CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER,
-                          &IID_IDispatch, (void**)&pDisp);
+    hr = vb6_ComCoCreateWithLegacyFallback_(&clsid, progId, &pDisp);
     if (FAILED(hr)) {
         vb6_ComFailCreate(hr, progId);
         return NULL;
@@ -1379,8 +1406,7 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
     HRESULT hr = CLSIDFromString((LPOLESTR)clsidStr, &clsid);
     if (FAILED(hr)) { vb6_ComFailCreate(hr, clsidStr); return NULL; }
     IDispatch* pDisp = NULL;
-    hr = CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER,
-                          &IID_IDispatch, (void**)&pDisp);
+    hr = vb6_ComCoCreateWithLegacyFallback_(&clsid, className, &pDisp);
     if (FAILED(hr)) { vb6_ComFailCreate(hr, clsidStr); return NULL; }
     /* fix fl-rs-typename: 按 CLSID 建出来的前期绑定对象也要登记**类名**，否则
      * `TypeName(rs)` 落到 vb6_TypeName 的「外部 IDispatch」那一档答 "Object"，

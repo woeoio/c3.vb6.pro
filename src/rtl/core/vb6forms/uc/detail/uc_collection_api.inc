@@ -57,11 +57,10 @@ int32_t vb6_Collection_Release(void* p) {
         vb6_VARIANT* v = &items[i];
         vb6_VariantValueFree(v);
         if (v->vt == vb6_vtDispatch && v->pdispVal) {
-            if (vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
-                vb6_ReleaseObject(&v->pdispVal);
-                v->pdispVal = NULL;
+            if (vb6_UC_IsHostWrap((void*)v->pdispVal)) {
+                vb6_coll_dropHostWrap(v);
             } else {
-                vb6_coll_dropHostWrap(v);   /* 第 354 格: 宿主包装器那一档 */
+                vb6_ReleaseObject((void**)&v->pdispVal);
             }
         }
         if (c->keys && c->keys[i]) { SysFreeString(c->keys[i]); c->keys[i] = NULL; }
@@ -100,8 +99,12 @@ static void vb6_coll_push(void* coll, const vb6_VARIANT* v, const wchar_t* key) 
        此前这里借用不计数, 打包方那次 VariantClear 就把 vb6_ComObject 包装器
        free 掉了, 集合里的 pdispVal 随即悬空: ucTreeView 的 For Each 读回
        vb6Instance=NULL, 实测 rva=0x117CE av read target=0x84
-       (RecursiveDraw 里 N->Height)。加引用与 Remove 的释放配对。 */
-    if (dst->vt == vb6_vtDispatch && dst->pdispVal && vb6_ComObject_IsVb6Wrapper(dst->pdispVal))
+       (RecursiveDraw 里 N->Height)。加引用与 Remove 的释放配对。
+       第四百二十刀: 扩大到**真实 COM 对象** (IPicture 等) —— 原判据只认 vb6_ComObject
+       包装器, 导致 Declare As IUnknown 出的 raw IPicture 集合不计数, 调用方 Set p=...
+       释放后集合悬空 → UAF → 0xC0000374 堆损坏 (McListBox ReDrawList 图标链)。
+       排除宿主包装器 (Vb6HostWrap 寿命由宿主环管, czUI 双份教训)。 */
+    if (dst->vt == vb6_vtDispatch && dst->pdispVal && !vb6_UC_IsHostWrap((void*)dst->pdispVal))
         vb6_ComAddRefDispatch(dst->pdispVal);
     if (c->keys) c->keys[c->count] = key ? SysAllocString(key) : NULL;
     c->count++;
@@ -116,6 +119,17 @@ static void vb6_coll_push(void* coll, const vb6_VARIANT* v, const wchar_t* key) 
 // 且不影响 vb6_Host_FromWinVariant 自身"ByRef 不收"的既有口径。
 static void vb6_coll_fromWin(const void* winVar, vb6_VARIANT* out) {
     const VARIANT* wv = (const VARIANT*)winVar;
+    if (wv && (wv->vt & VT_ARRAY)) {
+        /* Collection.Add 可以存入整枚数组（如事件队列的 Variant 参数数组）。
+           vb6_Host_FromWinVariant 刻意把数组折成 Empty；集合这里需要真保留数组，
+           走服务端入站同一枚数组槽转换，并把新描述符标成 OWNED 交给 Clear 释放。 */
+        extern void vb6_VariantBorrowIntoSlot(const VARIANT* src, void* slot);
+        memset(out, 0, sizeof(*out));
+        vb6_VariantBorrowIntoSlot(wv, out);
+        if ((out->vt & vb6_vtArray) && out->parray && vb6_SaIs1D(out->parray))
+            ((vb6_SafeArray1D*)out->parray)->fFeatures = (uint16_t)VB6_SA1D_FFEATURES_OWNED;
+        return;
+    }
     if (wv && (wv->vt & VT_BYREF)) {
         VARIANT tmp;
         VariantInit(&tmp);
@@ -211,13 +225,13 @@ void vb6_Collection_Remove(void* coll, int32_t idx1) {
     vb6_VARIANT* v = &items[idx1 - 1];
     vb6_VariantValueFree(v);   /* 账 #305 §B165: 释放口径与 vb6_coll_push 同源(对象档照旧不动) */
     /* 与 coll_push 的 AddRef 配对: 集合自己那一份引用在这里放掉。
-       第 354 格: 宿主包装器那一档同样要放 (打包方言里那枚引用是移交给集合的)。 */
+       第四百二十刀: 宿主包装器走 dropHostWrap，真实 COM 对象 / 工程类包装器 / 字体
+       一律走 vb6_ReleaseObject (内含 isColl/isFont/IsDispatchable 分派)。 */
     if (v->vt == vb6_vtDispatch && v->pdispVal) {
-        if (vb6_ComObject_IsVb6Wrapper(v->pdispVal)) {
-            vb6_ReleaseObject(&v->pdispVal);
-            v->pdispVal = NULL;
-        } else {
+        if (vb6_UC_IsHostWrap((void*)v->pdispVal)) {
             vb6_coll_dropHostWrap(v);
+        } else {
+            vb6_ReleaseObject((void**)&v->pdispVal);
         }
     }
     if (c->keys) {
@@ -245,7 +259,9 @@ static void vb6_coll_itemCopy(const vb6_VARIANT* src, vb6_VARIANT* out) {
     memset(out, 0, sizeof(*out));
     vb6_VariantValueCopy(out, src);   /* 账 #305 §B165: 与 vb6_coll_push 同一枚出口 */
     /* 取回的那一格自己持有一份 (见下方 Item 注释): 掌管道随后按同一口径放掉,
-       所以对象档必须在这里加引用, 否则放掉的是集合自己那一份。 */
+       所以对象档必须在这里加引用, 否则放掉的是集合自己那一份。
+       第四百二十刀: 同 push 扩大 —— 真实 COM 对象 (IPicture) 在 Item 取出时也需计数,
+       调用方 vb6_ReleaseObject 才能与集合的持久引用解耦。 */
     if (out->vt == vb6_vtDispatch && out->pdispVal) {
         /* 第 353 格: 元素常常是**宿主包装器** (`vb6_ComObject_IsVb6Wrapper` 不认),
            而调用方经 `vb6_ComUnpackObject` 拿到的是**解包后的裸 Collection**, 随后
@@ -255,7 +271,7 @@ static void vb6_coll_itemCopy(const vb6_VARIANT* src, vb6_VARIANT* out) {
         void* host = vb6_UC_UnwrapHost(out->pdispVal);
         if (host && vb6_uc_isColl(host)) {
             vb6_Collection_AddRef(host);
-        } else if (vb6_ComObject_IsVb6Wrapper(out->pdispVal)) {
+        } else if (!vb6_UC_IsHostWrap((void*)out->pdispVal)) {
             vb6_ComAddRefDispatch(out->pdispVal);
         }
     }
@@ -309,4 +325,133 @@ int32_t vb6_Collection_EnumNext(void* enumPtr, void* outV) {
     if (!vb6_uc_isColl(c) || e[1] >= c->count) return 0;
     vb6_coll_itemCopy(&((const vb6_VARIANT*)c->items)[e[1]++], out);
     return 1;
+}
+
+// blade-458: bridge raw companion IVbCollection vtable calls onto C3's
+// internal vb6_CollRec object (used by New Collection). The companion TLB
+// exposes VB6 Collection in a PreserveSig-style ABI where Item returns an
+// HRESULT status (>= 0 when found) instead of raising VB error 5 when the
+// optional out Variant is NULL. External COM Collection objects still use
+// their real vtable below.
+static int32_t vb6_coll_rawIndex(vb6_CollRec* c, void* pindex, int32_t* perr) {
+    *perr = 5;
+    if (!c || !pindex) return -1;
+    const VARIANT* wv = (const VARIANT*)pindex;
+    const VARTYPE vt = (VARTYPE)(wv->vt & 0x0FFF);
+    if (vt == VT_BSTR && wv->bstrVal) {
+        if (c->keys) {
+            for (int32_t i = 0; i < c->count; i++) {
+                if (c->keys[i] && _wcsicmp(c->keys[i], wv->bstrVal) == 0) {
+                    *perr = 0;
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+    int32_t n = 0;
+    if (vt == VT_I4) n = (int32_t)wv->lVal;
+    else if (vt == VT_I2) n = (int32_t)wv->iVal;
+    else if (vt == VT_UI4) n = (int32_t)wv->ulVal;
+    else if (vt == VT_R8) n = (int32_t)wv->dblVal;
+    else {
+        vb6_VARIANT hv;
+        memset(&hv, 0, sizeof(hv));
+        vb6_coll_fromWin(pindex, &hv);
+        n = vb6_VariantToLong(hv);
+        vb6_Host_ClearVariant(&hv);
+    }
+    if (n < 1 || n > c->count) {
+        *perr = 9;
+        return -1;
+    }
+    *perr = 0;
+    return n - 1;
+}
+
+int32_t vb6_IVbCollectionRawCall(void* coll, int32_t slot,
+                                 void* a0, void* a1, void* a2, void* a3) {
+    if (vb6_uc_isColl(coll)) {
+        vb6_CollRec* c = (vb6_CollRec*)coll;
+        switch (slot) {
+            case 7: {  /* Item(Index, pvarRet Optional) */
+                int32_t perr = 0;
+                int32_t at = vb6_coll_rawIndex(c, a0, &perr);
+                if (perr) return (int32_t)0x80070057;  /* E_INVALIDARG (< 0) */
+                if (a1) {
+                    vb6_coll_itemCopy(&((const vb6_VARIANT*)c->items)[at],
+                                      (vb6_VARIANT*)a1);
+                }
+                return 0;
+            }
+            case 8: {  /* Add(Item, Key Optional, Before Optional, After Optional) */
+                (void)a2; (void)a3;
+                if (!a0) return (int32_t)0x80070057;
+                const wchar_t* key = NULL;
+                if (a1) {
+                    const VARIANT* kv = (const VARIANT*)a1;
+                    if ((kv->vt & 0x0FFF) == VT_BSTR) key = kv->bstrVal;
+                }
+                if (key && c->keys) {
+                    for (int32_t i = 0; i < c->count; i++) {
+                        if (c->keys[i] && _wcsicmp(c->keys[i], key) == 0)
+                            return (int32_t)0x80070057;
+                    }
+                }
+                vb6_VARIANT hv;
+                memset(&hv, 0, sizeof(hv));
+                vb6_coll_fromWin(a0, &hv);
+                vb6_coll_push(coll, &hv, key);
+                vb6_Host_ClearVariant(&hv);
+                return 0;
+            }
+            case 9:  /* count(pcRet) */
+                if (a0) *(int32_t*)a0 = c->count;
+                return 0;
+            case 10: {  /* Remove(Index) */
+                int32_t perr = 0;
+                int32_t at = vb6_coll_rawIndex(c, a0, &perr);
+                if (perr) return (int32_t)0x80070057;
+                vb6_Collection_Remove(coll, at + 1);
+                return 0;
+            }
+            case 11:  /* NewEnum(ppunk): internal C3 collection has no COM enumerator */
+                if (a0) *(void**)a0 = NULL;
+                return (int32_t)0x80004001;  /* E_NOTIMPL */
+            default:
+                break;
+        }
+    }
+    if (!coll) return (int32_t)0x80004003;  /* E_POINTER */
+    void** vtbl = *(void***)coll;
+    if (!vtbl) return (int32_t)0x80004003;
+    switch (slot) {
+        case 7: {
+            int32_t (__stdcall *fn)(void*, void*, void*) =
+                (int32_t (__stdcall *)(void*, void*, void*))vtbl[7];
+            return fn(coll, a0, a1);
+        }
+        case 8: {
+            int32_t (__stdcall *fn)(void*, void*, void*, void*, void*) =
+                (int32_t (__stdcall *)(void*, void*, void*, void*, void*))vtbl[8];
+            return fn(coll, a0, a1, a2, a3);
+        }
+        case 9: {
+            int32_t (__stdcall *fn)(void*, void*) =
+                (int32_t (__stdcall *)(void*, void*))vtbl[9];
+            return fn(coll, a0);
+        }
+        case 10: {
+            int32_t (__stdcall *fn)(void*, void*) =
+                (int32_t (__stdcall *)(void*, void*))vtbl[10];
+            return fn(coll, a0);
+        }
+        case 11: {
+            int32_t (__stdcall *fn)(void*, void*) =
+                (int32_t (__stdcall *)(void*, void*))vtbl[11];
+            return fn(coll, a0);
+        }
+        default:
+            return (int32_t)0x80004001;
+    }
 }

@@ -62,6 +62,14 @@ extern int32_t vb6_UserControl_ScaleMode;    // 1=Twip 3=Pixel
 // ucSlider (Proyecto1.vbp): UserControl.DrawWidth (VB6 缺省 1; 与 ScaleWidth 同族,
 // push/pop 按实例存取). 绘制本身走 GDI+, 该值只承载宿主状态.
 extern int32_t vb6_UserControl_DrawWidth;
+// 账 #305 第445刀 (EnumProc 后新探的 VB6-WebBrowser.ctl:301-302 `UserControl.CurrentX = sngX`):
+// VB6 UserControl.CurrentX / CurrentY 是绘制游标 (Single, 可读写, 单位随 ScaleMode)。cgen 的
+// host-pseudo 通路把裸赋值发成 `vb6_UserControl_CurrentX = <float>;`，此前既无 extern 声明又无
+// 定义 → C2065。与 ScaleWidth/DrawWidth 同档: 进程级可读写槽承载宿主状态即可 (本 RTL 的
+// UserControl.Line/Circle 绘制方法本就是 no-op, 由重绘路径负责成像, 故写处不额外 MoveToEx DC)。
+// 类型取 float 对齐 VB6 Single 与生成的 `= sngX` (sngX As Single)。
+extern float vb6_UserControl_CurrentX;
+extern float vb6_UserControl_CurrentY;
 extern void*   vb6_UserControl_hDC;          // 绘制 DC (Windowless: 容器客户区 DC)
 // Fix <vbeclipse>: UserControl.HasDC (ucTab.ctl:89 `HasDC = UserControl.HasDC`).
 // VB6 语义 = 当前是否有可用绘制 DC; 生成代码按**变量**读 (vb6_ret_HasDC = ...),
@@ -90,6 +98,11 @@ extern void*   vb6_UserControl_Picture;        // IPictureDisp* (Set 读写)
 extern int32_t vb6_UserControl_BackColor;      // OLE_COLOR
 extern int32_t vb6_UserControl_BackStyle;      // Fix 255: 0=Transparent 1=Opaque (与 BackColor 同族)
 extern int32_t vb6_UserControl_ForeColor;      // OLE_COLOR
+// 账 #305 第四百二刀 (仿 Fix 255 BackStyle 族): UserControl.BorderStyle / FillColor。McListBox
+// Hybrid 的 .ctl 用 `UserControl.BorderStyle = …` 与 `UserControl.FillColor = …` (并读回 FillColor)。
+// 与 BackColor/BackStyle 同档: 可读写 int32_t 宿主状态槽 (BorderStyle 0=None/1 单线; FillColor OLE_COLOR)。
+extern int32_t vb6_UserControl_BorderStyle;    // 0=None 1=单线 (UC 宿主边框)
+extern int32_t vb6_UserControl_FillColor;      // OLE_COLOR (UC 填充色, self-subclasser/paint 读回)
 extern int16_t vb6_UserControl_RightToLeft;    // TriState: 0/1/-1
 extern void*   vb6_UserControl_ParentControls; // Controls 集合 (For Each)
 extern void*   vb6_UserControl_Controls;       // Fix <vbeclipse>: UserControl.Controls (未建模, NULL)
@@ -100,6 +113,11 @@ struct vb6_UserControl_Ambient_Type { vb6_ComIface_Font* Font; };
 extern struct vb6_UserControl_Ambient_Type vb6_UserControl_Ambient;
 
 void vb6_UserControl_Refresh(void);
+// `UserControl.PaintPicture pic, dx, dy, dw, dh, sx, sy, sw, sh, [opcode]`
+// 坐标单位为 UserControl.ScaleMode (默认缇); 画到当前 UserControl.hDC。
+void vb6_UserControl_PaintPicture(void* picture, float destX, float destY,
+                                  float destW, float destH, float srcX,
+                                  float srcY, float srcW, float srcH, ...);
 // Fix <vbeclipse>: `UserControl.Line (x1,y1)-(x2,y2), [color], [mode]`
 // (ucTab.ctl:231-241). 生成端把 `-` 连写的坐标对拍平为 5 个固定实参, 末参
 // `, B` / `, BF` 模式常量按 Fix 102 口径原样追加 → 需变参承接 (5 参与 6 参
@@ -110,6 +128,9 @@ void vb6_UserControl_Line(double x1, double y1, double x2, double y2, int32_t co
 // 生成 vb6_UserControl_Size(w, h), 此前无声明 → C2065/C2064.
 void vb6_UserControl_Size(double width, double height);
 void vb6_UserControl_CancelAsyncRead(BSTR propName);
+// 账 #305 第49刀 (VBWebView2): `UserControl.Print sLabel` → vb6_UserControl_Print(BSTR)。
+// 无图形宿主 no-op, 定义见 vb6rtl_com.c。此前无声明 → C4013 + LNK2019。
+void vb6_UserControl_Print(BSTR text);
 int32_t vb6_UserControl_TextWidth(BSTR text);
 int32_t vb6_UserControl_TextHeight(BSTR text);
 
@@ -323,7 +344,9 @@ void vb6_UC_SetExtenderMember(const wchar_t* name, void* value);
 void vb6_UC_SetAutoRedraw(void* value);
 /* 账 <font-color>: `UserControl.ForeColor = v` 的代码生成侧入口 —— 写全局 + 立刻
    设当前 paint DC 的文本色 (VB6 的 UserControl.hDC 吃这个色)。 */
-void vb6_UC_SetForeColor(int32_t ole);
+ void vb6_UC_SetForeColor(int32_t ole);
+ /* 账 #305 第四百廿九刀: `UserControl.FillColor = v` 落 DC brush (McListBox 选中项铺 SelColor)。 */
+ void vb6_UC_SetFillColor(int32_t ole);
 /* 缺陷 1: `UserControl.MousePointer = v` 的代码生成侧入口 —— 存进本实例记录并
    把光标应用到宿主窗口 (vbNoDrop => IDC_NO 等系统光标)。 */
 void vb6_UC_SetMousePointer(int32_t pointer);
@@ -334,12 +357,16 @@ extern int16_t vb6_UserControl_FontBold;
 extern int16_t vb6_UserControl_FontUnderline;
 /* `Set UserControl.Font = v` / `UserControl.FontBold = v` 的代码生成侧入口:
    写全局并立刻把派生 HFONT 选进当前 paint DC (VB6 的 hDC 立即吃新字体)。 */
-void vb6_UC_SetFont(void* font);
-void vb6_UC_SetFontFlag(int32_t which, int32_t value);   /* which: 0=Bold 1=Underline */
+ void vb6_UC_SetFont(void* font);
+ void vb6_UC_SetFontFlag(int32_t which, int32_t value);   /* which: 0=Bold 1=Underline */
+ /* 账 #305 第四百廿七刀: `UserControl.BackColor = v` 落 host 窗口 (修列表底色灰)。 */
+ void vb6_UC_SetHostBackColor(int32_t color);
+void vb6_UC_SetHostBorderStyle(int32_t borderStyle);
 /* `UserControl.Extender.ZOrder v` 的实现 (HWND_TOP / HWND_BOTTOM)。 */
 void vb6_UC_ExtenderZOrder(int32_t* value, int32_t hasValue);
 /* 同上: 窗体第一帧之前把 TabStrip 宿主沉到父窗口最底 (VB6 实测 z 序)。 */
 void vb6_UC_SinkTabBackdrops(void* parentHwnd);
+void vb6_UC_SetControlContainer(void* hwnd);
 int32_t vb6_UC_GetExtenderMemberNum(const wchar_t* name);
 BSTR    vb6_UC_GetExtenderMemberStr(const wchar_t* name);
 
@@ -350,6 +377,7 @@ extern int32_t vb6_PropertyPage_ScaleMode;
 extern int32_t vb6_PropertyPage_ScaleHeight;
 extern int16_t vb6_PropertyPage_Changed;     // PropertyPage 内建 Changed 属性
                                                // (生成 C 直接引用裸名 Changed)
+static inline void vb6_PropertyPage_Refresh(void) { vb6_UserControl_Refresh(); }
 
 // Fix 153: PropertyPage.SelectedControls(index) — 设计期属性页取"当前被编辑控件"
 // 集合中的第 index 个 Control. 在 Standard EXE 运行期属性页永不加载, 该集合恒空,

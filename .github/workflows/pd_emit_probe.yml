@@ -202,6 +202,11 @@ jobs:
           "EXE_BYTES=$exeSize" | Out-File -FilePath .build\pd_build.meta -Encoding ascii -Append
           "PEAK_WORKING_SET_MB=$peakWS" | Out-File -FilePath .build\pd_build.meta -Encoding ascii -Append
           Write-Host "x86 build exit=$code exe=$exeSize bytes in $([math]::Round($sw.Elapsed.TotalSeconds,1))s peakWS=${peakWS}MB"
+          $errlog = Join-Path $outDir "c3-error.log"
+          if ($code -ne 0 -and (Test-Path $errlog)) {
+            Write-Host "--- first c3-error.log error lines ---"
+            Select-String -Path $errlog -Pattern "error C[0-9]+|error LNK[0-9]+|fatal error" | Select-Object -First 120 | ForEach-Object { Write-Host $_.Line }
+          }
       - name: Regression gate (ratchet vs committed baseline)
         if: always()
         run: |
@@ -308,5 +313,6 @@ jobs:
             .build/pd_build.out
             .build/pd_build.err
             .build/pd_build.meta
+            .build/pd_build/c3-error.log
           if-no-files-found: warn
           retention-days: 7

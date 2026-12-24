@@ -113,7 +113,7 @@ vb6_VARIANT vb6_AbsV(vb6_VARIANT v) {
     case vb6_vtSingle:  return vb6_VariantSingle(fabsf(v.fltVal));
     case vb6_vtDouble:  return vb6_VariantDouble(fabs(v.dblVal));
     case vb6_vtCurrency: {
-        double d = (double)v.cyVal / 10000.0;
+        const double d = vb6_CurrencyUnscale(v.cyVal);
         return vb6_VariantCur(fabs(d));
     }
     case vb6_vtBoolean: return vb6_VariantInt(v.boolVal ? 1 : 0);
@@ -242,101 +242,149 @@ double vb6_Round(double x, int32_t decimals) {
 // 此前一律用 "%.15g" 打印 double, 于是 Single 的二进制误差被完整暴露 ——
 // Charts 2020 的 ucPieChart 标签 ("{P}%" ← Percent As Single) 因此显示成
 // 21.100000381 / 32.700000763。
-BSTR vb6_NumToBSTRDefault(double v, int isSingle) {
-    if (v != v) return vb6_BSTR_FromStr(L"");   // NaN → 空串 (VB6 不会出现 NaN)
+// 账 #305 §11.297 (第四百六十刀): 两档合成一条算法, 定点/指数的分界换成「需要多少位小数」。
+// 真机读数 (VB6Mini 6.00.9782, 探针 .temp/numprobe 的 A 段 78 格 / D 段 41 格):
+//   设 P = 有效位数 (Double 15 / Single 7), 把值舍到 P 位有效数字并去尾零, 记
+//   nsig = 剩下的有效数字位数, decpt = exp10 + 1 (小数点前的位数; 0.x 为 0 或负):
+//     定点 <=> decpt <= P 且 nsig - decpt <= P (即小数点后需要 <= P 位); 否则指数 (大写 E + 至少两位)。
+//   两个边界各对一格:
+//     Double: 0.000123456789012 定点 / 0.0001234567890123 → 1.234567890123E-04
+//             0.000012345678901 定点 / 0.0000123456789012 → 1.23456789012E-05
+//             0.0123456789012345 → 1.23456789012345E-02   0.123456789012345 定点
+//             1E-15 定点 / 1.5E-15 指数 / 1E-16 指数
+//             999999999999999 定点 / 999999999999999.9、1E+15 指数
+//     Single: 0.0001234! 定点 / 0.00012345! → 1.2345E-04
+//             0.0000001! 定点 / 0.00000001! → 1E-08
+//             0.1234567! 定点 / 0.01234567! → 1.234567E-02
+//             1234567! 定点 / 12345678! → 1.234568E+07
+//   改前两档各按「指数区间」判 (Double [-15, 14] / Single 只有 >= 1e7 才指数、低位一律定点),
+//   对「数值小 + 有效数字多」这一类判错: CStr(0.000123456789012345) 打定点 (真机 1.23456789012345E-04)、
+//   CStr(1E-20!) 打 21 位小数 (真机 1E-20)。Print # 那一路 (vb6rtl_file.c) 自带一份「最短往返」
+//   搜索, 另有自己的毛病 (见下方 vb6_NumToTextA), 改前两路对同一个值各说各话; 现在 Print # /
+//   Write # 也走下面这同一个主人 —— CStr / Str / Format / Debug.Print / Print # / Write # 一处口径。
+// 次正规数 A20 读数 4.94065645841247E-324 (恒 15 位): 「最短往返」会打 "5E-324", 那是 Print #
+// 改前的读数, 现在同为 15 位。
+// 去掉尾数串 (已剥掉 e±XX, 带符号与小数点) 的尾零, 返回剩余有效数字的位数。
+// "1.23000000000000" → "1.23", 2; "1.000000" → "1", 1; 对定点串同理 (只动小数点之后)。
+static int vb6_num_trim_zeros(char* m) {
+    char* dot = strchr(m, '.');
+    if (dot) {
+        char* z = m + strlen(m) - 1;
+        while (z > dot && *z == '0') *z-- = 0;
+        if (z == dot) *z = 0;
+    }
+    int n = 0;
+    for (const char* p = m; *p; ++p) {
+        if (*p >= '0' && *p <= '9') ++n;
+    }
+    return n;
+}
+
+// 默认数值文本的**窄字符主人**: BSTR 出口 vb6_NumToBSTRDefault (下面) 与 Print # / Write # 的
+// vb6_FileNumText (vb6rtl_file.c) 同问这一处 —— 改前那一路自带一份「最短往返」搜索, 两份实现
+// 对同一个值各说各话 (真机 .temp/numprobe 的 B / E 段: Print # 的 Single 0.0001! 打 "0.00010"、
+// 0.0123456789012345 打定点, 真机是 0.0001 / 1.23456789012345E-02)。
+// 往 nbuf 写文本 (cap 含结尾 0), 返回字符数; NaN → 空串。
+int32_t vb6_NumToTextA(char* nbuf, int32_t cap, double v, int isSingle) {
+    if (cap < 2) return 0;
+    if (v != v) { nbuf[0] = 0; return 0; }      // NaN → 空串 (VB6 不会出现 NaN)
     // C30-10 第五十六刀: 旧值域启发式（「恰可被 float 精确表示且非整数 ⇒ 按 Single 打 7 位」）
     // **已删**。真 VB6 第二轮读数把它钉死了: D02 `CStr(1234567.5#)` = "1234567.5"（8 位有效
     // 数字），而旧启发式会命中它打成 "1234568"。噪声与真值在**值域上不可分**（两者都是
     // float 精确值），所以这条兜底只能靠发码侧「这枚 Double 是 Single 提升来的」标记，
     // 不靠值反推 —— 那一位属于过程入口/发码的问题（账 §11.25），不在本刀。
-    char nbuf[128] = "0";
-    if (isSingle) {
-        // C30-10 第四十七刀: 真 VB6 probe H 的 22 行读数（ai/039 §11.24）。三条口径：
-        //   ① 有效数字恒 **7 位**（1/3 → 0.3333333、1234567.5 → 1234568）；
-        //      不是「最短且能往返」—— 1/7 在 VB6 是 0.1428571，不是 0.14285715。
-        //   ② 只有**高位**才转指数：7 位舍入后 |x| >= 1e7 ⇒ "1E+07" / "1.677722E+07"；
-        //      低位一律定点（0.00001 → "0.00001"，不是 "1E-05"）。
-        //   ③ 指数是大写 E + 两位（"3.4E+38"）。
-        if (v == 0.0) {
-            nbuf[0] = '0'; nbuf[1] = 0;
-        } else {
-            char ebuf[64];
-            snprintf(ebuf, sizeof(ebuf), "%.6e", v);   /* 7 位有效数字 */
-            char* ep = strchr(ebuf, 'e');
-            int exp10 = ep ? atoi(ep + 1) : 0;
-            if (ep) *ep = 0;                            /* ebuf = 尾数（含符号与小数点） */
-            if (exp10 >= 7) {
-                char m[64];
-                strcpy(m, ebuf);
-                char* dot = strchr(m, '.');
-                if (dot) {
-                    char* z = m + strlen(m) - 1;
-                    while (z > dot && *z == '0') *z-- = 0;
-                    if (z == dot) *z = 0;
-                }
-                snprintf(nbuf, sizeof(nbuf), "%sE%+03d", m, exp10);
-            } else {
-                int dec = 6 - exp10;
-                if (dec < 0) dec = 0;
-                if (dec > 20) dec = 20;
-                snprintf(nbuf, sizeof(nbuf), "%.*f", dec, v);
-                char* dot = strchr(nbuf, '.');
-                if (dot) {
-                    char* z = nbuf + strlen(nbuf) - 1;
-                    while (z > dot && *z == '0') *z-- = 0;
-                    if (z == dot) *z = 0;
-                }
-            }
-        }
-    } else if (v == 0.0) {
-        nbuf[0] = '0'; nbuf[1] = 0;
-    } else {
-        // C30-10 第五十六刀: Double 的 CStr 口径 —— 真 VB6 第二轮读数 (A/B/C 段) 钉的三条:
-        //   ① 有效数字恒 **15 位**（1/3 → 0.333333333333333、0.12345678901234567 →
-        //      0.123456789012346、123456789012346 落回 15 位整数）；
-        //   ② 定点区间 = 舍入后的十进制指数 exp10 在 **[-15, 14]**：
-        //      1E-15 → "0.000000000000001"（定点）、1E-16 → "1E-16"（指数），
-        //      999999999999999 (15 个 9) → 定点，回 1E+15 起为指数（见③）。
-        //   ③ 阈值必须用**舍入之后**的指数判：H01 `999999999999999.9` 本身 <1E+15，
-        //      先舍到 15 位有效数字变成 1.00000000000000E+15 才转指数（读数 "1E+15"）。
-        //      旧的 `av >= 1e15 || av < 1e-4` 两个门槛都不对：-4 太低（真机到 -15 还是定点）、
-        //      1e15 判在舍入前（H01 漏判）。
-        //   ④ 指数走**大写 E + 符号 + 至少两位**（%+03d）: "1E+07"/"1E-20"/"1E-300"。
-        //      旧路径用 %.*g 兜底，直接吐小写 e。
+    nbuf[0] = '0'; nbuf[1] = 0;
+    if (v != 0.0) {
+        // C30-10 第四十七刀 / 第五十六刀钉的两档有效位数: 恒 P 位 (Double 15 / Single 7) 再剥尾零,
+        // 不是「最短往返」—— 1/7 在 VB6 是 0.1428571, 不是 0.14285715。
+        // 阈值必须用**舍入之后**的指数判: 999999999999999.9 本身 <1E+15, 先舍到 15 位有效数字
+        // 变成 1.00000000000000E+15 才转指数 (真机读数 "1E+15")。
+        const int prec = isSingle ? 7 : 15;
         char ebuf[64];
-        // 位数不用「最短往返」搜: 真 VB6 是**恒 15 位有效数字再剥尾零**。两种写法只在次正规数上分家
-        // —— A20 读数: 4.94065645841247E-324 (15 位)；而「最短往返」在 1 位就满足
-        // ("5e-324" 能往返解回同一枚次正规数)，于是打成 "5E-324"。也正因为是 15 位后剥零，
-        // 1234567.5 / 2.675 / 1.005 / 0.1+0.2 才会各自落回 "1234567.5"/"2.675"/"1.005"/"0.3"。
-        const int prec = 15;
         snprintf(ebuf, sizeof(ebuf), "%.*e", prec - 1, v);
         char* ep = strchr(ebuf, 'e');
         int exp10 = ep ? atoi(ep + 1) : 0;
-        if (ep) *ep = 0;                                        // ebuf = 尾数（带符号）
-        if (exp10 >= -15 && exp10 <= 14) {
+        if (ep) *ep = 0;                            /* ebuf = 尾数（带符号与小数点） */
+        const int nsig = vb6_num_trim_zeros(ebuf);
+        const int decpt = exp10 + 1;                /* 小数点前的位数（0.x 为 0 或负） */
+        if (decpt <= prec && nsig - decpt <= prec) {
             int dec = prec - 1 - exp10;
             if (dec < 0) dec = 0;
             if (dec > 60) dec = 60;
-            snprintf(nbuf, sizeof(nbuf), "%.*f", dec, v);
-            char* dot = strchr(nbuf, '.');
-            if (dot) {
-                char* z = nbuf + strlen(nbuf) - 1;
-                while (z > dot && *z == '0') *z-- = 0;
-                if (z == dot) *z = 0;
-            }
+            snprintf(nbuf, (size_t)cap, "%.*f", dec, v);
+            vb6_num_trim_zeros(nbuf);
         } else {
-            char* dot = strchr(ebuf, '.');
-            if (dot) {
-                char* z = ebuf + strlen(ebuf) - 1;
-                while (z > dot && *z == '0') *z-- = 0;
-                if (z == dot) *z = 0;
-            }
-            snprintf(nbuf, sizeof(nbuf), "%sE%+03d", ebuf, exp10);
+            snprintf(nbuf, (size_t)cap, "%sE%+03d", ebuf, exp10);
         }
     }
+    return (int32_t)strlen(nbuf);
+}
+
+BSTR vb6_NumToBSTRDefault(double v, int isSingle) {
+    char nbuf[128];
     wchar_t wbuf[128];
+    if (vb6_NumToTextA(nbuf, sizeof(nbuf), v, isSingle) == 0) return vb6_BSTR_FromStr(L"");
     MultiByteToWideChar(CP_ACP, 0, nbuf, -1, wbuf, 128);
     return vb6_BSTR_FromStr(wbuf);
+}
+
+// 账 #305 §11.296 (第四百五十九刀): Currency → 默认数值文本的**唯一主人**。
+// 真机读数 (VB6Mini 6.00.9782, 探针 .temp/cur_real 的 A/B/E/G 段): Currency 出字恒为
+// 定点、最多 4 位小数、去尾零, 而且**不受 15 位有效数字的约束**:
+//   922337203685477.5807@ → "922337203685477.5807"    100000000000000@ → "100000000000000"
+//   123456789012345.6789@ → "123456789012345.6789"    0.0001@ → "0.0001"   2.00@ → "2"
+// Print / CStr / Format(x, "") / 拼串同一口径 (E01/E03/E07); 负零不出现 (CCur("-0.00001") = "0")。
+// 改前三条路都把它当 Double 走 15 位: Debug.Print 的 %g 打 "9.22337e+14", CStr 打
+// "9.22337203685478E+14", 123456789012.3456 打 "123456789012.346" (丢第 16 位), 1E+14 打 "1E+14"。
+// 入参是**定标整数** (值 × 10000): Variant 里的 cyVal 直接交, double 承载的值先过
+// vb6_CurrencyScale (§11.159 那一位主人) —— 这里不另写取整。
+int32_t vb6_CurScaledTextA(char* buf, int32_t cap, int64_t scaled) {
+    if (scaled == 0) {
+        if (cap > 0) { buf[0] = '0'; buf[1] = '\0'; }
+        return 1;
+    }
+    const int neg = scaled < 0;
+    /* INT64_MIN 取负会溢出: 先 +1 再取反、再补回 1 (与 INT64_MIN = -9223372036854775808 对得上)。 */
+    const uint64_t m = neg ? (uint64_t)(-(scaled + 1)) + 1u : (uint64_t)scaled;
+    const uint64_t q = m / 10000u;
+    const uint64_t r = m % 10000u;
+    int n;
+    if (r == 0) {
+        n = snprintf(buf, (size_t)cap, neg ? "-%llu" : "%llu", (unsigned long long)q);
+    } else {
+        /* 尾零剥到第一个非零位: 5000 → "5"、4500 → "45"、450 → "045" (fd = 保留的小数位数)。 */
+        uint64_t shown = r;
+        int fd = 4;
+        while (shown % 10u == 0) { shown /= 10u; fd--; }
+        n = snprintf(buf, (size_t)cap, neg ? "-%llu.%0*llu" : "%llu.%0*llu",
+                     (unsigned long long)q, fd, (unsigned long long)shown);
+    }
+    return (n > 0) ? n : 0;
+}
+
+BSTR vb6_CStrCurScaled(int64_t scaled) {
+    char nbuf[48];
+    vb6_CurScaledTextA(nbuf, sizeof(nbuf), scaled);
+    wchar_t wbuf[48];
+    MultiByteToWideChar(CP_ACP, 0, nbuf, -1, wbuf, 48);
+    return vb6_BSTR_FromStr(wbuf);
+}
+
+// _Generic 分派的两枚入口 (与 vb6_CStrDbl 那一对同款, 见 vb6rtl_builtin.h): Currency 档的
+// 属性读在拼接语境下同样可能交回 BSTR / VARIANT, 出口不许比 Double 那一支更窄。
+BSTR vb6_CStrCurFromBSTR(BSTR s) {
+    return vb6_CStrCur(vb6_Val(s));
+}
+BSTR vb6_CStrCurFromVariant(vb6_VARIANT v) {
+    // 槽里本来就是 VT_CY 时按定标整数出字 (不先落 double 丢第 16 位); 其余档走数值强制。
+    if (v.vt == vb6_vtCurrency) return vb6_CStrCurScaled(v.cyVal);
+    return vb6_CStrCur(vb6_VariantToDouble(v));
+}
+#ifdef vb6_CStrCur
+#undef vb6_CStrCur   // vb6rtl_builtin.h 的 _Generic 宏在定义处必须关闭
+#endif
+BSTR vb6_CStrCur(double v) {
+    return vb6_CStrCurScaled(vb6_CurrencyScale(v));
 }
 // Fix 135 / Fix RND-SEQ: VB6 Rnd/Randomize 的**真实**实现。
 // 依据 = MSVBVM60.dll 反汇编 (rtcRandomize @ RVA 0x486B1 / rtcRandomNext @ 0x4871A,
@@ -603,6 +651,18 @@ BSTR vb6_CStr(vb6_VARIANT x) {
 // 宽松成 0，按宿主差异记账，不当真值）。
 // 为什么单独开一枚而不改 vb6_CStr：`&` 与 Debug.Print 仍走宽松口径
 // （前者 VB6 是 Null 传播、后者打印文本 "Null"，两格都另算）。
+extern void* vb6_ComGetDefaultValue(void* disp);
+extern vb6_VARIANT vb6_VariantFromComResult(void* v);
+// 值上下文里拿到 COM 调用返回的对象（如 Recordset.Fields(0)）: VB6 自动取默认成员
+// (Fields(n).Value)，这里只在结果确实是 dispatch 对象时做一次默认成员取值。
+vb6_VARIANT vb6_ComDefaultVariant(vb6_VARIANT v) {
+    if (v.vt == vb6_vtDispatch && v.pdispVal) {
+        void* dv = vb6_ComGetDefaultValue((void*)v.pdispVal);
+        if (dv) return vb6_VariantFromComResult(dv);
+    }
+    return v;
+}
+
 BSTR vb6_CStrStrict(vb6_VARIANT x) {
     if (x.vt == vb6_vtNull) {
         vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Conversion"),
@@ -910,34 +970,8 @@ int32_t vb6_IsNumeric(vb6_VARIANT v) {
     }
 }
 
-int32_t vb6_IsNull(vb6_VARIANT v) { return v.vt == vb6_vtNull ? -1 : 0; }
-int32_t vb6_IsEmpty(vb6_VARIANT v) { return v.vt == vb6_vtEmpty ? -1 : 0; }
-int32_t vb6_IsObject(vb6_VARIANT v) {
-    /* VB6 语义: 问的是"这枚 Variant 的 VarType 是不是 vbObject(9)"
-       —— **与指针是否为空无关**: `Set v = Nothing` 之后 VarType(v) 仍是 9,
-       IsObject(v) 是 **True** (MSDN: "IsObject returns True if the variant
-       contains an object reference", Nothing 也是对象引用)。
-       实证: ComCtlsDemo/Builds/CoolBar/CbrBands.cls 的 `Add`:
-         If IsMissing(Child) Or PropUserMode = False Then ... ElseIf IsObject(Child) Then
-             ... Else Err.Raise 380
-       而它自己的 UserControl_ReadProperties 恰恰传 **Nothing** 给 Child
-       (`Me.Bands.Add(i, .., NewRow, Nothing, Visible)`) ⇒ 若 Nothing 答 False
-       就自己 Err.Raise 380 ("Invalid property value") 把整只进程带走。
-       以前这里多写了 `&& v.pdispVal != NULL` ⇒ 设计期 band 重放必炸。 */
-    return (v.vt == vb6_vtDispatch) ? -1 : 0;
-}
-int32_t vb6_IsArray(vb6_VARIANT v) { return (v.vt & 0x2000) ? -1 : 0; }  // VT_ARRAY=0x2000
-int32_t vb6_IsDate(vb6_VARIANT v) {
-    if (v.vt == vb6_vtDate) return -1;
-    /* 账 #418 (§B192): 文本那一档以前直接落进「不是日期」—— VB6 的 IsDate 判的是
-     * 「这串折不折得成日期」(实测 IsDate("2026/1/1") 真、IsDate("46000") 假、
-     * IsDate("abc") 假，尺 .build/k253_isfam.vbs)。后果是实物：VBFlexGrid 那两形
-     * `If IsDate(Text) Then … = CDate(Text)` 的 Then 那一支在本仓从没执行过
-     * (#417 修好了 CDate，可这一扇门一直没人开)。问的是成功、不报错。 */
-    if (v.vt == vb6_vtBSTR) return vb6_DateCanParse(v.bstrVal);
-    return 0;
-}
-int32_t vb6_IsError(vb6_VARIANT v) { return v.vt == vb6_vtError ? -1 : 0; }
+/* vb6_IsNull/vb6_IsEmpty/vb6_IsObject/vb6_IsArray/vb6_IsDate/vb6_IsError/vb6_VarType
+   已迁到 vb6rtl_builtin.h 的 static inline（b886: 热循环省按值 VARIANT 拷贝与跨 TU 调用）。 */
 // P21-09: CVErr — create VT_ERROR Variant
 vb6_VARIANT vb6_CVErr(int32_t errorNumber) {
     vb6_VARIANT v;
@@ -948,8 +982,7 @@ vb6_VARIANT vb6_CVErr(int32_t errorNumber) {
 }
 
 
-// P8.4: VarType - 返回Variant的VT类型码
-int32_t vb6_VarType(vb6_VARIANT v) { return (int32_t)v.vt; }
+// P8.4: VarType - 已在 vb6rtl_builtin.h 内联
 
 // P8.4: TypeName - 返回Variant类型的VB6类型名
 // 账 #305 §B155 格②（第四十六刀）: 这张标量名单以前内联在 vb6_TypeName 里；数组那一支
@@ -996,6 +1029,8 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
      * （vb6rtl_system.c 的单例），但它是运行期自带模型，没有类名登记表可问，所以在这里认。 */
     if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_App_Object())
         return vb6_BSTR_FromStr(L"App");
+    if (v.vt == vb6_vtDispatch && v.pdispVal == vb6_Clipboard_Object())
+        return vb6_BSTR_FromStr(L"Clipboard");
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font) 返回 VB6 类型名 */
     if (v.vt == vb6_vtDispatch && v.pdispVal) {
         const wchar_t* hostName = vb6_Host_TypeNameOf(v.pdispVal);
@@ -1033,6 +1068,27 @@ BSTR vb6_TypeName(vb6_VARIANT v) {
 // ============================================================
 // Debug对象
 // ============================================================
+
+// 账 #305 第四百十八刀 前置: C3_DEBUG_FILE 环境变量把 Debug.Print 落一份到文件。
+//   VB6 里 Debug.Print 走 OutputDebugString, IDE 里可见; 独立 exe 只能靠 DbgView。
+//   C3 编译的 GUI exe 默认没分配控制台, 原 wprintf / vb6_ConWriteOutW 到 stdout 就丢了。
+//   开一个环境变量, 设了就把每条 Debug.Print 逐行追加到指定路径, 便于本机诊断脚本抓取。
+//   未设置 = 原行为, 零开销。落点接在**唯一被 cgen 发射**的那族函数 (vb6_DebugWrite*)
+//   上; vb6_Debug_Print / vb6_DebugPrintStr 那两枚**旧接口** (未被 cgen 走) 原样保留,
+//   以免动到 owned_temp_keeps K5 快照 (账 #305 第四百十八刀 归因)。
+static FILE* vb6_debug_file_handle(void) {
+    static FILE* fp = NULL;
+    static int inited = 0;
+    if (!inited) {
+        inited = 1;
+        char env[4096] = {0};
+        DWORD n = GetEnvironmentVariableA("C3_DEBUG_FILE", env, sizeof(env) - 1);
+        if (n > 0 && n < sizeof(env) - 1) {
+            fp = fopen(env, "a");
+        }
+    }
+    return fp;
+}
 
 void vb6_Debug_Print(BSTR s) {
     if (s) {
@@ -1282,6 +1338,11 @@ void vb6_ConWriteErrW(const wchar_t* s, int len) {
 }
 
 void vb6_DebugPrintStr(BSTR s) {
+    // 账 #305 第四百十八刀 归因: 旧版这里曾想接 C3_DEBUG_FILE 出口, 但那会把
+    //   `handoff-reads:vb6_BSTR_Len` 改成 `handoff-to-plain:vb6_debug_emit`,
+    //   K5 快照漂移 2 行被 CI 挡下。cgen 实际发射 Debug.Print **不走这一路**
+    //   (走 vb6_DebugWriteBSTR + vb6_DebugWriteNewline), 故此出口原样保留,
+    //   C3_DEBUG_FILE 落点只挂在 DebugWrite* 那一族 (见下方 vb6_debug_write_piece)。
     if (s) {
         vb6_ConWriteOutW((const wchar_t*)s, (int)vb6_BSTR_Len(s));
     }
@@ -1289,29 +1350,75 @@ void vb6_DebugPrintStr(BSTR s) {
     fflush(stdout);
 }
 
-// Debug.Print 分项输出
-void vb6_DebugWriteBSTR(BSTR s) {
-    if (s) vb6_ConWriteOutW((const wchar_t*)s, (int)vb6_BSTR_Len(s));
+// Debug.Print 分项输出 —— cgen 把 `Debug.Print x, y, "text"` 拆成若干
+// vb6_DebugWriteBSTR / vb6_DebugWriteLong / vb6_DebugWriteDouble, 最后一条 vb6_DebugWriteNewline。
+// 账 #305 第四百十八刀: 每一枚都要过 C3_DEBUG_FILE 那一路。
+static void vb6_debug_write_piece(const wchar_t* wtext, int len) {
+    vb6_ConWriteOutW(wtext, len);
     fflush(stdout);
+    FILE* fp = vb6_debug_file_handle();
+    if (fp && wtext && len > 0) {
+        int mb = WideCharToMultiByte(CP_UTF8, 0, wtext, len, NULL, 0, NULL, NULL);
+        if (mb > 0) {
+            char* buf = (char*)malloc((size_t)mb + 1);
+            if (buf) {
+                WideCharToMultiByte(CP_UTF8, 0, wtext, len, buf, mb, NULL, NULL);
+                buf[mb] = 0;
+                fputs(buf, fp);
+                free(buf);
+            }
+        }
+    }
+}
+
+void vb6_DebugWriteBSTR(BSTR s) {
+    if (s) vb6_debug_write_piece((const wchar_t*)s, (int)vb6_BSTR_Len(s));
 }
 
 void vb6_DebugWriteLong(int32_t n) {
     wchar_t buf[32];
-    swprintf(buf, 32, L"%d", (int)n);
-    vb6_ConWriteOutW(buf, (int)wcslen(buf));
-    fflush(stdout);
+    int len = swprintf(buf, 32, L"%d", (int)n);
+    if (len > 0) vb6_debug_write_piece(buf, len);
+}
+
+// 账 #305 §11.297 (第四百六十刀): Debug.Print 的 Double / Single 片段问 CStr 的同一条主人。
+// 改前这里是 swprintf "%g" —— 6 位有效数字 + 小写 e, 与 CStr / Print # 两路各说各话:
+//   2 / 3       → "0.666667"    (真机 "0.666666666666667")
+//   1E+15       → "1e+15"       (真机 "1E+15")
+//   100000.5    → "100000"      (真机 "100000.5")
+//   1000000#    → "1e+06"       (真机 "1000000")
+//   CSng(2) / 3 → "0.666667"    (真机 "0.6666667", Single 档恒 7 位)
+// 真机读数 (VB6Mini 6.00.9782, 探针 .temp/cur_real 的 D / H / J 段): Debug.Print 的数值文本
+// 与 CStr(x) 逐格同文, 所以两枚片段都走 vb6_NumToTextA (CStr / Print # 的同一个主人),
+// 不再另起一套格式; 栈上出字, 不铸 BSTR。
+static void vb6_debug_write_number(double v, int isSingle) {
+    char nbuf[128];
+    wchar_t wbuf[128];
+    int32_t len = vb6_NumToTextA(nbuf, sizeof(nbuf), v, isSingle);
+    if (len > 0) {
+        MultiByteToWideChar(CP_ACP, 0, nbuf, -1, wbuf, 128);
+        vb6_debug_write_piece(wbuf, len);
+    }
 }
 
 void vb6_DebugWriteDouble(double d) {
-    wchar_t buf[64];
-    swprintf(buf, 64, L"%g", d);
-    vb6_ConWriteOutW(buf, (int)wcslen(buf));
-    fflush(stdout);
+    vb6_debug_write_number(d, 0);
+}
+
+// Single 档 (恒 7 位有效数字; 需要的小数位 > 7 或整数位 > 7 才转指数)。实参按 double 传:
+// float → double 是精确拓宽, 而 Single 参与的算术在发码侧本来就留在 double 里算 (真机
+// J07–J09 / J33: sg * 2、sg / 3、sg * sg 的读数与 double 算下来按 7 位出字一致);
+// **不在这里再 (float) 截一次** —— 那等于先做二进制 24 位舍入、再做十进制 7 位舍入,
+// 两者相对精度同量级 (2^-24 附近), 偶发会把第 7 位翻掉。
+void vb6_DebugWriteSingle(double v) {
+    vb6_debug_write_number(v, 1);
 }
 
 void vb6_DebugWriteNewline(void) {
-    vb6_ConWriteOutW(L"\n", 1);
+    vb6_debug_write_piece(L"\n", 1);
     fflush(stdout);
+    FILE* fp = vb6_debug_file_handle();
+    if (fp) fflush(fp);
 }
 
 void vb6_DebugOutputFmt(const char* fmt, ...) {

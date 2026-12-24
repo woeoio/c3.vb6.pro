@@ -307,6 +307,38 @@ typedef struct vb6_UserControlDesc {
     // 头部那一行整个被丢弃 ⇒ ucTreeViewPlus 的 Update/Draw 在 `hdc` 拿到 NULL,
     // GDI+ 画到空 DC, 屏幕上只剩宿主铺的灰底 (实测 nodes=3 但树区全 240)。
     int32_t     autoRedraw;
+
+    // ---- 账 #305 第四百十刀: UC 的消息处理桥 (同样**只许追加到末尾**) ----
+    // 被应用自己的机器码 WndProc 子类化之后, 宿主窗口收到的 WM_TIMER/WM_* 要回到控件层
+    // 的公有处理方法 (McListBox 就是 `zSubclass_Proc` → `ReDrawList`)。那条方法带 ByRef
+    // 形参且过 4 参上限, 进不了 vb6_UcMethodDesc 那张按名表 (cgen_form_uc_methods.inc:
+    // «>4 个形参不发» + «ByRef 回写丢弃»), 所以由发码侧另发一条**原生 C 桥**填这一槽:
+    // ByRef 在 C 层天然回写。NULL = 该 UC 没有消息处理方法。
+    //   before  : 0=窗口过程被调用前 (VB6 的 bBefore=False, cSubclasser 只用这一支)
+    //   handled : 出参, 非 0 ⇒ 消息已处理, 调用方不应再 DefWindowProc
+    //   ret     : 出参, handled 时要返回给窗口过程的 LRESULT
+    void      (*msgHook)(void* me, int32_t before, int32_t* handled, int32_t* ret,
+                         void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp);
+
+    // ---- 账 #305 第四百卅三刀: UC 自身的 GotFocus/LostFocus 转发 (只许追加到末尾) ----
+    // VB6 宿主窗口收到 WM_SETFOCUS/WM_KILLFOCUS 会转成 UserControl_GotFocus/LostFocus。
+    // 此前这两条**完全没接** ⇒ McListBox 的 m_HasFocus 永远 False ⇒ 选中项 icon 周围那句
+    // `DrawFocusRect` (条件含 m_HasFocus) 从不执行, 选中 icon 没有虚线焦点框 (参考有)。
+    // 旧 cgen 对无这两个事件的 UC 不发这两槽 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*gotFocus)(void* me);
+    void      (*lostFocus)(void* me);
+
+    // ---- UC 设计面子控件的通知事件 (只许追加到末尾) ----
+    // TextBox 的 Change 走父窗口 WM_COMMAND 的 EN_CHANGE，而不是 EDIT 自身消息；
+    // 由 UC 宿主在转发 WM_COMMAND 前调用本槽，cgen 生成的 thunk 按子控件名转给
+    // `<Ctrl>_Change`。旧 cgen 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*designNotify)(void* me, void* hwndChild, int32_t notifyCode);
+
+    // ---- 设计面子控件 ScrollBar 的通知事件 (只许追加到末尾) ----
+    // 标准 VScrollBar/HScrollBar 的 WM_VSCROLL/WM_HSCROLL 发给父窗 (UC 宿主),
+    // cgen 发的 thunk 按子控件名转给 `<Ctrl>_Change` / `<Ctrl>_Scroll`。
+    // 旧 cgen 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*designScroll)(void* me, void* hwndChild, int32_t scrollCode);
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)
@@ -395,6 +427,12 @@ void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t 
 void* vb6_UC_CreateDesignTimer(void (*cb)(void*), void* ctx);
 // Fix <vbeclipse>: 设计器子控件 VB.PictureBox → STATIC 子窗 (视图窗体 SetParent 的容器)
 void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32_t height);
+// 容器子控件内嵌标准控件 (父窗显式传入)
+void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd, int32_t multiline, int32_t locked);
+void* vb6_UC_CreateDesignPictureIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd);
+void* vb6_UC_CreateDesignLabelIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd, int32_t alignment, int32_t autosize);
+void* vb6_UC_CreateDesignImageIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd);
+void* vb6_UC_CreateDesignComboIn(int32_t left, int32_t top, int32_t width, int32_t height, void* parentHwnd, int32_t style);
 
 // Fix <vbeclipse> rev32: 设计器 Label / Image 子控件 (ucTab 的 lblCaption / imgIcon)。
 // 此前 ucHostInit 的发射循环不覆盖这两个种类 ⇒ ucTab 的两个子控件恒 NULL ⇒
@@ -452,6 +490,9 @@ void  vb6_UC_BagPutFont(void* bag, const wchar_t* name, void* font);
 // 运行期 `PropBag.Contents = <该字节数组>` 时由 uc_propbag.c 解析成扁平的
 // InitXCount / InitXText<i> ... 项 (VB6 PropertyBag 序列化格式)。
 void  vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t len);
+// 设计期 StdPicture 属性 (Picture/PictureMouseOn/PictureDown) 进属性包为可用的
+// IPictureDisp 对象: bytes = .frx 里 StdPicture 流 (CLSID + 'lt' + 图片数据)。
+void  vb6_UC_BagPutPicture(void* bag, const wchar_t* name, const char* bytes, int32_t len);
 // Fix 125: 字体对象身份判定 + 字段定位 (供 COM 属性读写层直接操作字体字段)
 int32_t vb6_UC_IsFont(const void* p);
 void*   vb6_UC_FontField(void* p, const wchar_t* name, int32_t* kind);

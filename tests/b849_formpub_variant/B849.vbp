@@ -1,0 +1,7 @@
+Type=Exe
+Form=FormB849.frm
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#stdole2.tlb#OLE Automation
+Startup="FormB849"
+HelpFileID=0
+Name="B849"
+ExeName32="B849.exe"

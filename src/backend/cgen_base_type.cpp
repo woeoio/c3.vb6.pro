@@ -554,6 +554,13 @@ bool CCodeGen::bridgeByRefLateSlotArg(const ParameterInfo& p, const std::string&
                                       const ASTNode* actualAst) {
     if (slot.empty() || !actualAst) return false;
     if (p.isByVal) return false;
+    /* Me 是只读的 this 指针，不是可写回调用方的普通变量槽。将它就地装箱会
+       把 me 改成临时 vb6_ComObject 包装器：调用后的字段写入落到包装器上，
+       且包装器随调用释放后回调持有悬空指针。这里保持原始 me 指针传址。 */
+    if ((actualAst->kind == ASTNodeKind::IdentifierExpr
+         && Symbol::toLower(static_cast<const IdentifierExpr&>(*actualAst).name) == "me")
+        || actualAst->kind == ASTNodeKind::MeExpr)
+        return false;
     if (cParamLateSlotType(p).empty()) return false;   // 形参声明档: 与 ByVal 那一腿同一把尺
     // 只有"实参自己那枚槽是工程类类型的左值"才桥得起来:
     //   · 泛对象变量 (`Dim v As Object`) 里装的本来就是交换档，剥回去等于把装箱腿
@@ -818,9 +825,11 @@ std::string CCodeGen::mapTypeRef(ASTNode* typeRef) {
             // Fix 107: 同 clsSym, 用类型感知查找避免同名过程遮蔽.
             auto* udtSym = lookupTypeSymbol(lookupName);
             if (udtSym && udtSym->kind == SymbolKind::UserDefinedType) {
-                // Fix 010: 收集UDT类型名用于前向声明
-                usedUdtTypes_.insert(cIdent(simple.name));
-                return "vb6_type_" + cIdent(simple.name);
+                // UDT 符号用规范名 (TypeLib record 如 `oleexp.SIZE`/大小写差异 → `SIZE`):
+                // 与 ensureRawRecordType 的 `vb6_type_<Name>` 定义同名同大小写。
+                const std::string udtCanon = udtSym->name.empty() ? simple.name : udtSym->name;
+                usedUdtTypes_.insert(cIdent(udtCanon));
+                return "vb6_type_" + cIdent(udtCanon);
             }
             // 检查是否是枚举类型 → 基础类型int32_t (VB6枚举底层是Long)
             if (udtSym && udtSym->kind == SymbolKind::EnumType) {
@@ -1028,6 +1037,28 @@ bool CCodeGen::tryEvalConstInt(ASTNode* expr, int64_t& result) {
         default:
             return false;  // 比较、连接等不适用于enum常量
         }
+    }
+    case ASTNodeKind::MemberAccessExpr: {
+        // 账 #b824 (BSNOWCALC 1088): VB6 限定枚举成员访问 `EnumType.Member` 是编译期整型常量。
+        //   语义层 (visit EnumDecl) 把每个成员按**裸名**登记为 EnumMember + constIntValue,
+        //   emitExpr 也据此发出整数 (如 `#define m_def_Style (1)`), 但本折叠器此前无
+        //   MemberAccessExpr 分支 → 落 default:false → 无 As 的 `Const X = EnumType.M` 在
+        //   cgen_decl.cpp 被误登 knownVariantVars_ → 数值目标赋值包 vb6_VariantToLong(<int 宏>)
+        //   → C2440。补这一支使后端折叠与 emitExpr/语义层同口径。判据极窄: object 解析为
+        //   EnumType 且 memberName 解析为带 const 值的 EnumMember 才折, 不碰 arr.Field/obj.Prop。
+        auto* ma = static_cast<MemberAccessExpr*>(expr);
+        if (ma->object && ma->object->kind == ASTNodeKind::IdentifierExpr) {
+            auto* owner = static_cast<IdentifierExpr*>(ma->object.get());
+            const Symbol* enumTy = symTab_.lookup(owner->name);
+            if (enumTy && enumTy->kind == SymbolKind::EnumType) {
+                const Symbol* em = symTab_.lookup(ma->memberName);
+                if (em && em->kind == SymbolKind::EnumMember && em->hasConstValue) {
+                    result = em->constIntValue;
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     case ASTNodeKind::IndexOrCallExpr: {
         // 处理 vb6_Pow(base, exp) 调用

@@ -237,6 +237,7 @@ void CCodeGen::visit(BinaryExpr& node) {
         auto isBstrCExpr113g = [](const std::string& e) -> bool {
             return e.rfind("vb6_BSTR_", 0) == 0 || e.rfind("vb6_CStr", 0) == 0
                 || e.rfind("vb6_Chr(", 0) == 0 || e.rfind("vb6_Trim", 0) == 0
+                || e.rfind("vb6_GetControlText(", 0) == 0
                 || (e.size() >= 2 && e[0] == 'L' && e[1] == '"');
         };
         auto isNumericType113g = [](Vb6Type t) -> bool {
@@ -299,7 +300,8 @@ void CCodeGen::visit(BinaryExpr& node) {
             "vb6_Chr(", "vb6_ChrW(", "vb6_Mid(", "vb6_Left(", "vb6_Right(",
             "vb6_Trim(", "vb6_LTrim(", "vb6_RTrim(", "vb6_UCase(", "vb6_LCase(",
             "vb6_Replace(", "vb6_String(", "vb6_Space(", "vb6_StrConv(",
-            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_"};
+            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_",
+            "vb6_GetControlText("};
         for (auto* bcp092i : bstrReturnCalls092i) {
             if (right.compare(0, strlen(bcp092i), bcp092i) == 0) {
                 addIsConcat092i = true;
@@ -318,7 +320,8 @@ void CCodeGen::visit(BinaryExpr& node) {
             "vb6_Chr(", "vb6_ChrW(", "vb6_Mid(", "vb6_Left(", "vb6_Right(",
             "vb6_Trim(", "vb6_LTrim(", "vb6_RTrim(", "vb6_UCase(", "vb6_LCase(",
             "vb6_Replace(", "vb6_String(", "vb6_Space(", "vb6_StrConv(",
-            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_"};
+            "vb6_Format(", "vb6_VariantToString(", "vb6_BSTR_",
+            "vb6_GetControlText("};
         for (auto* bcp092i : bstrReturnLefts092i) {
             if (left.compare(0, strlen(bcp092i), bcp092i) == 0) {
                 addIsConcat092i = true;
@@ -502,9 +505,18 @@ void CCodeGen::visit(BinaryExpr& node) {
         // (PhotoDemon pdPalette.c 600/730: `CLng(CStr(g) / 39.0625)`)。
         auto divOperand = [&](const std::string& cExpr, Expr* astExpr) -> std::string {
             std::string folded = toDoubleIfVariant(cExpr, astExpr);
-            if (folded == cExpr && astExpr && inferExprType(*astExpr) == Vb6Type::String) {
-                return "vb6_NumVal(" + cExpr + ")";
+            if (folded != cExpr) return folded;            // Variant→double 已收口
+            bool strOp = astExpr && inferExprType(*astExpr) == Vb6Type::String;
+            // 账 #b822: 裸控件名 (Label 的默认成员 .Caption = String) 作除/被除数时
+            //   inferExprType 不答 String (全仓已知: 裸控件默认成员型, 见 cgen_select 第369刀)。
+            //   补问 ctrlDefaultPropOf —— 折出的默认成员确为 String 即视作字符串操作数,
+            //   包 vb6_NumVal。非字符串 / int 操作数原样交 → 既有工程逐字节不变 (零漂移)。
+            if (!strOp && astExpr && astExpr->kind == ASTNodeKind::IdentifierExpr) {
+                auto& idOp = static_cast<IdentifierExpr&>(*astExpr);
+                const CtrlDefaultProp& cdpOp = ctrlDefaultPropOf(Symbol::toLower(idOp.name));
+                if (cdpOp.folds && TypeSystem::isString(cdpOp.valueType)) strOp = true;
             }
+            if (strOp) return "vb6_NumVal(" + cExpr + ")";
             return folded;
         };
         lastExpr_ = "vb6_Num_Div((double)(" + divOperand(left, node.left.get())

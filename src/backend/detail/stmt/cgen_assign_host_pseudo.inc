@@ -52,10 +52,15 @@
                 auto& innerHp = static_cast<const MemberAccessExpr&>(*maHp->object);
                 if (innerHp.object && innerHp.object->kind == ASTNodeKind::IdentifierExpr
                     && Symbol::toLower(
-                           static_cast<const IdentifierExpr&>(*innerHp.object).name) == "usercontrol"
-                    && Symbol::toLower(innerHp.memberName) == "parent"
-                    && !knownLocalVars_.count("parent")) {
-                    objNameHp = "parent";
+                           static_cast<const IdentifierExpr&>(*innerHp.object).name) == "usercontrol") {
+                    const std::string innerMemHp = Symbol::toLower(innerHp.memberName);
+                    if (innerMemHp == "parent" && !knownLocalVars_.count("parent")) {
+                        objNameHp = "parent";
+                    } else if (innerMemHp == "ambient" && !knownLocalVars_.count("ambient")) {
+                        objNameHp = "ambient";
+                    } else if (innerMemHp == "extender" && !knownLocalVars_.count("extender")) {
+                        objNameHp = "extender";
+                    }
                 }
             }
             const std::string objLowerHp = Symbol::toLower(objNameHp);
@@ -87,6 +92,14 @@
                 if (isVariantSlot(valHp, nullptr) && hostPseudoIsNumeric(objLowerHp, maHp->memberName)) {  // P1.3: ast 不可得 (valHp 距 emitExpr 超 5 行)
                     valHp = "vb6_VariantToLong(" + valHp + ")";
                 }
+                // 账 <font-color>: 右值可能是 late-bound COM 方法调用 (`PropBag.ReadProperty`
+                // → vb6_ComCall，返回堆上 VARIANT*)。此前直接 `(int32_t)(intptr_t)` 截指针低位
+                // 当颜色/数值：ForeColor 从白色 0xFFFFFF 变成堆地址低位 ⇒ 重绘字色青绿。
+                // 目标槽是数值时先按 VARIANT 取 Long，与 isVariantSlot 同一条口径。
+                if (valHp.compare(0, 12, "vb6_ComCall(") == 0
+                    && hostPseudoIsNumeric(objLowerHp, maHp->memberName)) {
+                    valHp = "vb6_VariantToLong(vb6_VariantFromComResult(" + valHp + "))";
+                }
                 /* Fix 294 / 3a: 目标是 vb6_Extender_* 全局时换通道, 别发裸赋值。
                    通道(vb6_UC_ExtenderField)已改指 vb6_UCRec.ext*, 裸写 vb6_Extender_X = v
                    进不去 => 用户代码改 Extender.Height/Width/Left/Top 静默不生效。
@@ -100,7 +113,11 @@
                     // 先按 VB6 隐式转换取 BSTR，再搬指针。
                     Vb6Type extType3 = Vb6Type::Unknown;
                     if (hostPseudoValueType("Extender", maHp->memberName, extType3, false)
-                        && extType3 == Vb6Type::String && isVariantType(node.value.get())) {
+                        && extType3 == Vb6Type::String
+                        && (isVariantType(node.value.get())
+                            || isVariantSlot(a3, nullptr)
+                            || a3 == "vb6_VariantEmpty()"
+                            || a3 == "vb6_VariantNull()")) {
                         a3 = "vb6_VariantToString(" + a3 + ")";
                     }
                     if (hostPseudoIsNumeric("Extender", maHp->memberName) && isVariantSlot(a3, nullptr)) {  // P1.3: ast 不可得 (a3 为 valHp 局部副本)
@@ -124,6 +141,14 @@
                 if (tgtHp == "vb6_UserControl_ForeColor") {
                     c_.emitLine("vb6_UC_SetForeColor((int32_t)(intptr_t)" + valHp +
                                 ");  /* UserControl.ForeColor = v (DC 文本色) */");
+                    return;
+                }
+                /* 账 #305 第四百廿九刀: `UserControl.FillColor = v` 落 DC brush。McListBox
+                   选中项靠它 + Win32 Rectangle 铺 SelColor 背景; 改前裸写死全局 → Rectangle
+                   用默认刷, 选中格只有边框、白字落白底看不见。仿 ForeColor 走 setter。 */
+                if (tgtHp == "vb6_UserControl_FillColor") {
+                    c_.emitLine("vb6_UC_SetFillColor((int32_t)(intptr_t)" + valHp +
+                                ");  /* UserControl.FillColor = v (DC brush) */");
                     return;
                 }
                 /* 缺陷 1: MousePointer 也要落进实例记录并应用到宿主窗口。以前裸写全局,
@@ -173,6 +198,33 @@
                                 + (tgtHp == "vb6_UserControl_Width" ? "Width" : "Height")
                                 + "((int32_t)(" + valHp
                                 + "));  /* UserControl.Width/Height = v (实例窗口) */");
+                    return;
+                }
+                /* 账 #305 第四百廿七刀: `UserControl.BackColor = v` 落 host 窗口。
+                   改前只写全局 vb6_UserControl_BackColor (死变量, RTL 从不读), 于是靠
+                   UserControl.Cls 铺底的 UC (McListBox 列表) 读到 host 无 BackColorSet
+                   → 回落 COLOR_BTNFACE 灰, 而 VB6 是 UC 自己的白 BackColor。与 Font /
+                   Width/Height 同法, 加一条专门出口走 vb6_UC_SetHostBackColor。 */
+                if (tgtHp == "vb6_UserControl_BackColor") {
+                    if (isVariantSlot(valHp, nullptr)) {  // P1.3: ast 不可得
+                        valHp = "vb6_VariantToLong(" + valHp + ")";
+                    }
+                    c_.emitLine("vb6_UC_SetHostBackColor((int32_t)(" + valHp
+                                + "));  /* UserControl.BackColor = v (落 host 窗口) */");
+                    return;
+                }
+                /* UserControl.BorderStyle = 1 (Fixed Single)：设计期大部分 UC（如
+                   SnowCalcBox）把边框写在 .ctl 头/属性包里，ReadProperties 里落到
+                   `UserControl.BorderStyle`。以前只写全局变量，host 窗口没有任何
+                   WS_BORDER ⇒ 每一行下拉框没有外框，和 VB6 主界面对不上。落 WS_BORDER
+                   同时让 client rect 内缩 1px，后续 UserControl_Resize 的 Txt/cmdDrop
+                   布局也跟着缩进，正好在边框以内。 */
+                if (tgtHp == "vb6_UserControl_BorderStyle") {
+                    if (isVariantSlot(valHp, nullptr)) {  // P1.3: ast 不可得
+                        valHp = "vb6_VariantToLong(" + valHp + ")";
+                    }
+                    c_.emitLine("vb6_UC_SetHostBorderStyle((int32_t)(" + valHp
+                                + "));  /* UserControl.BorderStyle = v (host 边框) */");
                     return;
                 }
                 c_.emitLine(tgtHp + " = " + valHp + ";  /* <host pseudo>.<prop> = v */");

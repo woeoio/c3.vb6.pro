@@ -450,6 +450,64 @@ void CCodeGen::visit(AssignmentStmt& node) {
                 memObjLetScalar_ = savedLetScalar;
                 return;
             }
+            // App 其余可写属性 (VB6Mini 实测可写集: Title/TaskVisible/OleServerBusy*/
+            // OleRequestPending*/HelpFile)。其余 App 成员只读。
+            if (objAt == "app" && !knownLocalVars_.count(objAt)) {
+                auto emitAppBool = [&]() -> std::string {
+                    emitExpr(*node.value);
+                    if (isComMarker_) resolveComValue();
+                    std::string v = std::move(lastExpr_);
+                    Vb6Type vt = inferExprType(*node.value);
+                    if (isVariantSlot(v, node.value.get()) || vt == Vb6Type::Variant)
+                        return "vb6_VariantToBool(" + v + ")";
+                    if (vt == Vb6Type::String)
+                        return "vb6_VariantToBool(vb6_VariantString(" + v + "))";
+                    return "(int32_t)(" + v + ")";
+                };
+                auto emitAppLong = [&]() -> std::string {
+                    emitExpr(*node.value);
+                    if (isComMarker_) resolveComValue();
+                    std::string v = std::move(lastExpr_);
+                    Vb6Type vt = inferExprType(*node.value);
+                    if (isVariantSlot(v, node.value.get()) || vt == Vb6Type::Variant)
+                        return "vb6_VariantToLong(" + v + ")";
+                    if (vt == Vb6Type::String)
+                        return "vb6_VariantToLong(vb6_VariantString(" + v + "))";
+                    return "(int32_t)(" + v + ")";
+                };
+                if (memAt == "taskvisible") {
+                    c_.emitLine("vb6_AppSetTaskVisible(" + emitAppBool() + ");");
+                    memObjLetScalar_ = savedLetScalar;
+                    return;
+                }
+                if (memAt == "oleserverbusyraiseerror") {
+                    c_.emitLine("vb6_AppSetOleServerBusyRaiseError(" + emitAppBool() + ");");
+                    memObjLetScalar_ = savedLetScalar;
+                    return;
+                }
+                if (memAt == "oleserverbusytimeout") {
+                    c_.emitLine("vb6_AppSetOleServerBusyTimeout(" + emitAppLong() + ");");
+                    memObjLetScalar_ = savedLetScalar;
+                    return;
+                }
+                if (memAt == "olerequestpendingtimeout") {
+                    c_.emitLine("vb6_AppSetOleRequestPendingTimeout(" + emitAppLong() + ");");
+                    memObjLetScalar_ = savedLetScalar;
+                    return;
+                }
+                const char* appBstrSetter = nullptr;
+                if (memAt == "helpfile") appBstrSetter = "vb6_AppSetHelpFile";
+                else if (memAt == "oleserverbusymsgtitle") appBstrSetter = "vb6_AppSetOleServerBusyMsgTitle";
+                else if (memAt == "oleserverbusymsgtext") appBstrSetter = "vb6_AppSetOleServerBusyMsgText";
+                else if (memAt == "olerequestpendingmsgtitle") appBstrSetter = "vb6_AppSetOleRequestPendingMsgTitle";
+                else if (memAt == "olerequestpendingmsgtext") appBstrSetter = "vb6_AppSetOleRequestPendingMsgText";
+                if (appBstrSetter) {
+                    std::string rhsApp = emitBSTRValue();
+                    c_.emitLine(std::string(appBstrSetter) + "(" + rhsApp + ");");
+                    memObjLetScalar_ = savedLetScalar;
+                    return;
+                }
+            }
             // §11.218 (第二百三十五刀): `Err.Source = v` / `Err.Description = v`。
             // 真机 .temp/k226p/p330.txt 的 A1/A4/A5/A7/A10: 赋值只动那一格文本，`Err.Number` 不动；
             // `Err.Clear` 才把两格一起清掉。以前这里把读取侧的折算当左值：

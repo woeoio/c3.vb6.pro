@@ -31,9 +31,9 @@ Private Sub UserControl_Initialize()
         ' Walk the stub as a vtable: read 3 entries at PTR_SIZE stride. Pre-fix this read faults
         ' on x64 because vtbl had its high dword zeroed.
         Dim q0 As LongPtr, q1 As LongPtr, q2 As LongPtr
-        CopyMemory q0, ByVal vtbl, 8
-        CopyMemory q1, ByVal (vtbl + 8), 8
-        CopyMemory q2, ByVal (vtbl + 16), 8
+        CopyMemory q0, ByVal vtbl, Len(q0)
+        CopyMemory q1, ByVal (vtbl + Len(q0)), Len(q1)
+        CopyMemory q2, ByVal (vtbl + Len(q0) + Len(q1)), Len(q2)
         Debug.Print "B400-VTBL-OK"
     Else
         Debug.Print "B400-VTBL-NULL"

@@ -107,6 +107,12 @@ BSTR vb6_StrSng(float x);
 //   Str$(0.000001)  = " .000001"   Str$(1E-16) = " 1E-16"
 //   Str$(True)      = " True"      （CStr(True) = "True"，差的就是那个前导空格）
 BSTR vb6_StrDbl(double x);
+// 账 #305 §11.296: Str$(Currency) —— Currency 口径 (vb6_CStrCur) + Str 的前导空格 / 去前导 0。
+BSTR vb6_StrCur(double x);
+// 账 #305 §11.297: Str$(LongLong / ULongLong) —— 64 位整数全位 + Str 的前导空格 (改前被
+// vb6_Str(int32_t) 截成 32 位)。
+BSTR vb6_StrLongLong(int64_t x);
+BSTR vb6_StrULongLong(uint64_t x);
 BSTR vb6_StrBool(int16_t x);
 BSTR vb6_Format(vb6_VARIANT expr, BSTR fmt, int32_t firstDayOfWeek, int32_t firstWeekOfYear);
 // 账 #428 (§B202): 这枚出口被内置表点名，cgen 把它**直接发进用户 TU**。头里没声明时 C 只当它「返回 int 的隐式声明」—— 两台都照编照链，所以这一格从形状上看不见: x86 把截断后的低 32 位当指针用恰好还通，x64 交出去的就是废指针 ⇒ vb6_BSTR_AssignMove 一解引用就 AV(0xC0000005)。判据里那枚 VarType 针把它在两台上都钉住: 缺声明时答 3 (VT_I4)，有了才答 8 (VT_BSTR)。
@@ -176,8 +182,11 @@ double vb6_Round(double x, int32_t decimals);
 vb6_VARIANT vb6_RoundV(vb6_VARIANT v, int32_t decimals);
 // §11.206: 「半到偶」的唯一主人 —— Round 与浮点→窄整型 (vb6_FltToLng) 同问这一处。
 double vb6_RoundHalfEven(double x);
-// Fix 117: VB6 默认数值→字符串 (最短往返表示; Single 最多 7 位有效数字)
+// Fix 117: VB6 默认数值→字符串 (恒 P 位有效数字再剥尾零, P = Double 15 / Single 7;
+// 定点 <=> 去尾零后需要的小数位 <= P 且整数位 <= P, 否则大写 E 指数; 账 #305 §11.297)
 BSTR vb6_NumToBSTRDefault(double v, int isSingle);
+// §11.297: 同一条口径的窄字符主人 (BSTR 出口与 Print # / Write # 都调它), 返回字符数。
+int32_t vb6_NumToTextA(char* nbuf, int32_t cap, double v, int isSingle);
 // Fix RND-SEQ: 与 VB6 逐值一致 (24-bit LCG + Randomize 折半 XOR)。seed 收 double:
 //   有参 Randomize 取 double 高 32 位; Rnd(<0) 取 (float)seed 的位型; Rnd(0) 不推进。
 float vb6_Rnd(double seed);
@@ -197,6 +206,8 @@ BSTR vb6_CStr(vb6_VARIANT x);
 // 与 vb6_CStr 分开的理由: & 运算与 Debug.Print 仍然按"宽松"走(各自另有口径,
 // 后者 VB6 打的是文本 "Null"), 不能一刀切。
 BSTR vb6_CStrStrict(vb6_VARIANT x);
+// 值上下文里的 COM 调用结果: 若为 dispatch 对象则取默认成员 (VB6 隐式默认属性)。
+vb6_VARIANT vb6_ComDefaultVariant(vb6_VARIANT v);
 // §11.225 (第二百四十三刀): `&` 的两个出口。
 //   vb6_AmpStr: 一侧能是 Null 时，把这一侧折成 BSTR —— Null ⇒ NULL（当空串用）、
 //               Empty ⇒ 空串、其余照 vb6_CStr。
@@ -241,6 +252,13 @@ BSTR vb6_CStrULongLong(uint64_t x);
 BSTR vb6_CStrDbl(double x);
 BSTR vb6_CStrDblFromBSTR(BSTR s);      // vbeclipse: BSTR 实参 (后期绑定 COM 数值属性读) → vb6_Val 解析
 BSTR vb6_CStrDblFromVariant(vb6_VARIANT v);  // Fix 158q 同款: _Generic 的 Variant 解包入口
+// 账 #305 §11.296: Currency → 默认数值文本的唯一主人 (定点 4 位、去尾零、不受 15 位约束)。
+// double 承载的值先过 vb6_CurrencyScale; Variant 里的 cyVal 直接交 *Scaled 那一枚。
+int32_t vb6_CurScaledTextA(char* buf, int32_t cap, int64_t scaled);
+BSTR vb6_CStrCurScaled(int64_t scaled);
+BSTR vb6_CStrCur(double x);
+BSTR vb6_CStrCurFromBSTR(BSTR s);            // _Generic 的 BSTR 档 (同 vb6_CStrDblFromBSTR)
+BSTR vb6_CStrCurFromVariant(vb6_VARIANT v);  // _Generic 的 Variant 档
 // Fix 117c: Single 专用 (VT_R4, 7 位有效数字 + 最短往返)
 BSTR vb6_CStrSingle(float x);
 BSTR vb6_CStrBool(int16_t x);
@@ -313,19 +331,41 @@ static inline intptr_t vb6_CLngPtrV(vb6_VARIANT v) { return vb6_CLngPtr(vb6_Vari
 // 不给这一档会被 default 的 double 形参拒收 (C2440)。
 static inline intptr_t vb6_CLngPtrFromPtr(void* p) { return (intptr_t)(uintptr_t)p; }
 
-// 类型检查
+// 类型检查: 这些谓词只是读 Variant 的 vt 字段，热循环里高频调用；放头文件 static inline
+// 让 /O2 省掉按值传 24 字节 VARIANT 的拷贝与跨 TU 调用开销（见 b886 基准/夹具）。
 int32_t vb6_IsNumeric(vb6_VARIANT v);
-int32_t vb6_IsNull(vb6_VARIANT v);
-int32_t vb6_IsEmpty(vb6_VARIANT v);
-int32_t vb6_IsObject(vb6_VARIANT v);
-int32_t vb6_IsArray(vb6_VARIANT v);
-int32_t vb6_IsDate(vb6_VARIANT v);
-int32_t vb6_IsError(vb6_VARIANT v);
+static inline int32_t vb6_IsNull(vb6_VARIANT v) {
+    return v.vt == vb6_vtNull ? -1 : 0;
+}
+static inline int32_t vb6_IsEmpty(vb6_VARIANT v) {
+    return v.vt == vb6_vtEmpty ? -1 : 0;
+}
+// IsObject asks whether VarType is vbObject(9): `Set v = Nothing` is still True.
+static inline int32_t vb6_IsObject(vb6_VARIANT v) {
+    return v.vt == vb6_vtDispatch ? -1 : 0;
+}
+static inline int32_t vb6_IsArray(vb6_VARIANT v) {
+    return (v.vt & 0x2000) ? -1 : 0;
+}
+// 账 #418 (§B192): 同一句问「像不像」而不是「折出几号」—— IsDate 的文本档问这一枚，
+// 它**不报错**（判据不是一次转换），收下集合就是那条唯一解析站点的成功集。
+int32_t vb6_DateCanParse(BSTR s);
+static inline int32_t vb6_IsDate(vb6_VARIANT v) {
+    if (v.vt == vb6_vtDate) return -1;
+    // String operand asks whether vb6_DateCanParse accepts it (IsDate("2026/1/1") True).
+    if (v.vt == vb6_vtBSTR) return vb6_DateCanParse(v.bstrVal);
+    return 0;
+}
+static inline int32_t vb6_IsError(vb6_VARIANT v) {
+    return v.vt == vb6_vtError ? -1 : 0;
+}
 // P21-09: CVErr — create VT_ERROR Variant
 vb6_VARIANT vb6_CVErr(int32_t errorNumber);
 
 BSTR vb6_TypeName(vb6_VARIANT v);
-int32_t vb6_VarType(vb6_VARIANT v);
+static inline int32_t vb6_VarType(vb6_VARIANT v) {
+    return (int32_t)v.vt;
+}
 
 // 内置对象
 void vb6_Debug_Print(BSTR s);
@@ -342,7 +382,8 @@ void vb6_DebugPrintStr(BSTR s);
 // Debug.Print 分项输出: 逐参数输出不换行, 最后统一换行
 void vb6_DebugWriteBSTR(BSTR s);       // 输出BSTR片段(不换行)
 void vb6_DebugWriteLong(int32_t n);    // 输出整数片段(不换行)
-void vb6_DebugWriteDouble(double d);   // 输出浮点片段(不换行)
+void vb6_DebugWriteDouble(double d);   // 输出浮点片段(不换行; CStr 的 15 位口径)
+void vb6_DebugWriteSingle(double v);   // 输出 Single 档片段(不换行; 7 位口径, 实参按 double 传)
 void vb6_DebugWriteNewline(void);      // 输出换行
 
 // 控制台输出: 宽字符走控制台原生路径 (WriteConsoleW, 与 chcp 无关); 重定向时写 UTF-8 字节。
@@ -366,28 +407,58 @@ void vb6_Console_WriteLine(BSTR s);
 BSTR vb6_Console_ReadLine(void);
 BSTR vb6_Console_ReadKey(void);
 
-// 整除
-int32_t vb6_IntDiv(int32_t a, int32_t b);
+// 整除 / 取模 / 浮点除: 热循环里每一步都会调用，定义放头文件 static inline，
+// 配合默认 /O2 让常量除数（如 i \ 7）在调用方直接强度削减；除零仍走冷路径
+// vb6_ErrRaiseNumber(11)（On Error Resume Next 下记录 Err.Number=11 并返回 0）。
+void vb6_ErrRaiseNumber(int32_t errNum);
+static inline int32_t vb6_IntDiv(int32_t a, int32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
 
 // Task #44: VB6 '/' 与 Mod 的字面量 0 除数 → 运行期错误 11
 // (常量折叠 C2124 规避 + On Error Resume Next 语义, 见 vb6rtl.c 实现)
-double vb6_Num_Div(double a, double b);
-int32_t vb6_Num_Mod(int32_t a, int32_t b);
+static inline double vb6_Num_Div(double a, double b) {
+    if (b == 0.0) { vb6_ErrRaiseNumber(11); return 0.0; }
+    return a / b;
+}
+static inline int32_t vb6_Num_Mod(int32_t a, int32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
 
 // ai/032: 无符号整除/取余 (ULong=32 位 · ULongLong=64 位)。vb6_IntDiv / vb6_Num_Mod
 // 的形参是 int32_t, 无符号操作数会被先按有符号解释 (实测 `&H80000000 As ULong \ 2`
 // 得 3221225472 而非 1073741824), 所以这两档必须另走无符号版。除零同样是错误 11。
-uint32_t vb6_IntDivULong(uint32_t a, uint32_t b);
-uint32_t vb6_Num_ModULong(uint32_t a, uint32_t b);
-uint64_t vb6_IntDivULongLong(uint64_t a, uint64_t b);
-uint64_t vb6_Num_ModULongLong(uint64_t a, uint64_t b);
+static inline uint32_t vb6_IntDivULong(uint32_t a, uint32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
+static inline uint32_t vb6_Num_ModULong(uint32_t a, uint32_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
+static inline uint64_t vb6_IntDivULongLong(uint64_t a, uint64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
+static inline uint64_t vb6_Num_ModULongLong(uint64_t a, uint64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
 
 // ai/032 rev2: 有符号 64 位整除/取余。`\` / `Mod` 的档位由 CCodeGen::intDivResultType
 // 一处给出: 32 位异符号 (如 ULong \ Long) 按 VB.NET 的提升规则要升到 64 位**有符号**
 // 再除, 而 vb6_IntDiv 只有 int32_t 形参 —— 少了这两条就只能退回 32 位截断。
 // 除零同样是运行期错误 11。
-int64_t vb6_IntDivLongLong(int64_t a, int64_t b);
-int64_t vb6_Num_ModLongLong(int64_t a, int64_t b);
+static inline int64_t vb6_IntDivLongLong(int64_t a, int64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a / b;
+}
+static inline int64_t vb6_Num_ModLongLong(int64_t a, int64_t b) {
+    if (b == 0) { vb6_ErrRaiseNumber(11); return 0; }
+    return a % b;
+}
 
 // C3 扩展 (ai/032): `<<` / `>>` 移位。cgen 一律包成这三个 inline 之一, 而不是直接
 // 发 C 的 `a << b`, 因为 C 的移位在三处与 VB.NET 语义不同 —— 其中两处是 UB:
@@ -538,9 +609,6 @@ double vb6_DateVal(BSTR s);
 // §11.191 (第二百零八刀): 静默版的“文本→日期序列” (Variant 比较那一档用 —— 真机 Z4 答假且
 // 不报错, 所以不能复用会报 13 的 vb6_DateVal)。返回 0 = 解不开。
 int32_t vb6_TryDateValQuiet(BSTR s, double* out);
-// 账 #418 (§B192): 同一句问「像不像」而不是「折出几号」—— IsDate 的文本档问这一枚，
-// 它**不报错**（判据不是一次转换），收下集合就是那条唯一解析站点的成功集。
-int32_t vb6_DateCanParse(BSTR s);
 
 // P14.3.4: App全局对象属性
 BSTR vb6_App_Path(void);     // App.Path - EXE所在目录
@@ -568,10 +636,35 @@ void vb6_SetAppVersion(int32_t major, int32_t minor, int32_t revision);
 void vb6_SetAppInfo(const wchar_t* company, const wchar_t* product,
                     const wchar_t* fileDescription, const wchar_t* legalCopyright,
                     const wchar_t* legalTrademarks, const wchar_t* comments);
+void vb6_SetAppHelpFile(const wchar_t* helpFile);
 int32_t vb6_App_Major(void);
 int32_t vb6_App_Minor(void);
 int32_t vb6_App_Revision(void);
-BSTR vb6_App_LogPath(void);        // VB6Mini 实测为空串（同机读数 LP=[]）
+int32_t vb6_App_StartMode(void);                 // 0 = vbSModeStandalone (只读)
+int32_t vb6_App_TaskVisible(void);               // Boolean 默认 True, 可读写
+void    vb6_AppSetTaskVisible(int32_t v);
+int32_t vb6_App_OleServerBusyTimeout(void);      // Long 默认 10000, 可读写 (>=0)
+void    vb6_AppSetOleServerBusyTimeout(int32_t v);
+BSTR    vb6_App_OleServerBusyMsgTitle(void);     // 默认跟随 App.Title, 可读写 (空串=跟随)
+void    vb6_AppSetOleServerBusyMsgTitle(BSTR v);
+BSTR    vb6_App_OleServerBusyMsgText(void);      // 默认 "", 可读写
+void    vb6_AppSetOleServerBusyMsgText(BSTR v);
+int32_t vb6_App_OleServerBusyRaiseError(void);   // Boolean 默认 False, 可读写
+void    vb6_AppSetOleServerBusyRaiseError(int32_t v);
+int32_t vb6_App_OleRequestPendingTimeout(void);  // Long 默认 5000, 可读写 (>=0)
+void    vb6_AppSetOleRequestPendingTimeout(int32_t v);
+BSTR    vb6_App_OleRequestPendingMsgTitle(void); // 默认跟随 App.Title, 可读写
+void    vb6_AppSetOleRequestPendingMsgTitle(BSTR v);
+BSTR    vb6_App_OleRequestPendingMsgText(void);  // 默认 "", 可读写
+void    vb6_AppSetOleRequestPendingMsgText(BSTR v);
+int32_t vb6_App_NonModalAllowed(void);           // 只读 True
+int32_t vb6_App_UnattendedApp(void);             // 只读 False
+int32_t vb6_App_RetainedProject(void);           // 只读 False
+void    vb6_AppSetHelpFile(BSTR v);
+int32_t vb6_App_LogMode(void);                   // 默认 1 (vbLogOff), StartLogging 后变化
+BSTR vb6_App_LogPath(void);                      // vbLogToFile 时的日志路径, 否则空串
+void vb6_App_StartLogging(BSTR path, int32_t mode);
+void vb6_App_LogEvent(BSTR buffer, int32_t eventType);
 BSTR vb6_App_CompanyName(void);
 BSTR vb6_App_ProductName(void);
 BSTR vb6_App_FileDescription(void);
@@ -580,12 +673,14 @@ BSTR vb6_App_LegalTrademarks(void);
 BSTR vb6_App_Comments(void);
 void* vb6_App_Object(void);        // 裸 App 的值：进程级单例 IDispatch（引用计数只记不释放）
 
-// P18-C: Clipboard 对象
-void   vb6_Clipboard_SetText(BSTR text);
-BSTR   vb6_Clipboard_GetText(void);
+// P18-C: Clipboard 对象 (docs/vb6_ctlprops.md: Clear/GetData/GetFormat/GetText/SetData/SetText)
 void   vb6_Clipboard_Clear(void);
-void   vb6_Clipboard_SetData(void* pPicture, int32_t format);  // format: 0=auto, 2=vbCFBitmap, 14=vbCFEMetafile
+void   vb6_Clipboard_SetText(BSTR text, int32_t format);  // format: 1=vbCFText(Unicode), &HBF01=vbCFRTF
+BSTR   vb6_Clipboard_GetText(int32_t format);
+void   vb6_Clipboard_SetData(void* pPicture, int32_t format);  // format: 0/2=vbCFBitmap, 8=vbCFDIB, 14=vbCFEMetafile
+vb6_VARIANT vb6_Clipboard_GetData(int32_t format);
 int32_t vb6_Clipboard_GetFormat(int32_t format);  // 1=vbCFText, 2=vbCFBitmap, etc.
+void*  vb6_Clipboard_Object(void);        // 裸 Clipboard 的值：进程级单例 IDispatch
 
 // P18-C: Screen 对象
 int32_t vb6_Screen_Width(void);      // Screen.Width (twips)
@@ -780,6 +875,19 @@ void*    vb6_StrPtr(BSTR s);
 // 只有「实参本身是槽」时才走这一枚 (理由与读数见 §B180 —— 无条件按位号答槽会打坏 1679 处)。
 void*    vb6_StrPtrVar(vb6_VARIANT v);
 uintptr_t vb6_ObjPtr(void* obj);       // ObjPtr: address of object
+// 账 #305 第四百卅八刀 (独立专项 S2 / 设计 ai/C3_DISPATCHABLE_OBJPTR_ARCH.md §3.A, 路线 B):
+//   「接口类型的 ObjPtr 被手写字节码当 VB6 组合 vtable 直调」这一窄人群的通道。**不改** vb6_ObjPtr /
+//   UC 全零桩 / COM 裸接口表 —— 这三样照常。仅发码把 `ObjPtr(As <Itf>)` 站点改发下面这枚新入口。
+//   - vb6_ObjPtrDispatchable: 入参是一枚 ivref 薄指针 vb6_ivref_<I>*。若它的 ->vt 已在启动期
+//     经 vb6_RegisterVtbl6 登记过一张 VB6 组合布局表, 交回一枚**每 ivref 稳定**的 shadow 句柄:
+//     其首字 = 该组合表 (使 shellcode `[obj]`→组合表、`[组合表+0x1C]`→槽 7 的 stdcall trampoline)。
+//     未登记 (非 Implements 接口 / 任何旧用途) → **原样返回 ivref** (与 vb6_ObjPtr 同值, 零行为变化)。
+//   - vb6_ShadowToIface: 子类身份往返 (PtrToObj / Fix 215) 的还原口 —— shadow → 原 ivref;
+//     非 shadow → 原值 (恒等), 故未走本专项的既有代码一字不变。
+//   - vb6_RegisterVtbl6: 由发码在每个 (类/窗体 × 接口) 的模块 init 里登记 裸 ivtbl → 组合表 映射。
+uintptr_t vb6_ObjPtrDispatchable(void* ivref);
+void*     vb6_ShadowToIface(void* p);
+void      vb6_RegisterVtbl6(const void* ivtbl, void* vtbl6);
 BSTR   vb6_LSet(BSTR str, int32_t length);  // LSet: left-justify
 BSTR   vb6_RSet(BSTR str, int32_t length);  // RSet: right-justify
 // 账 #118: 定长串赋值 (`Dim s As String * N: s = 值`) 的收口函数 —— LSet 同款
@@ -866,6 +974,12 @@ static inline int32_t vb6_CLngFromPtr(void* p) { return (int32_t)(intptr_t)p; }
     BSTR: vb6_CStrDblFromBSTR, \
     vb6_VARIANT: vb6_CStrDblFromVariant, \
     default: vb6_CStrDbl)((x))
+// 账 #305 §11.296: CStrCur 与 CStrDbl 同款分派 —— Currency 档的属性读在拼接语境下同样会
+// 交回 BSTR / VARIANT; 换出口时不许比 Double 那一支更窄, 否则原本编得过的形状会 C2440。
+#define vb6_CStrCur(x) _Generic((x), \
+    BSTR: vb6_CStrCurFromBSTR, \
+    vb6_VARIANT: vb6_CStrCurFromVariant, \
+    default: vb6_CStrCur)((x))
 // ComCtlsDemo: CStrDate 补 BSTR 分派 (默认分支不变, 既有 double 调用点行为一字不改).
 // 背景同 vb6_CStrDbl: 后期绑定 COM 的 Date 属性在 BSTR 语境下被读成
 // vb6_ComGetStringProp (BSTR) 再套 vb6_CStrDate → C2440. 这一档此前是

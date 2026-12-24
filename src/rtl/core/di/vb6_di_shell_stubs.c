@@ -3,16 +3,19 @@
 // Win32 forwarding stubs for VB6 `Declare ... Lib "x"` (Fix 076 scheme: C3 emits
 // `extern <ret> __stdcall vb6_di_<alias>(...)` and the RTL implements it).
 //
-// Family: shell   (libs: shell32, shlwapi, imagehlp)   stubs: 102
+// Family: shell   (libs: shell32, shlwapi, imagehlp)   stubs: 130
 //
-// Each stub reproduces C3's own generated prototype verbatim (that is the ABI the
-// caller uses: ByVal Long is widened to intptr_t, ByVal Single stays float, ByRef
-// Long stays int32_t*) and forwards 1:1 to the real API through a function-pointer
+// Each stub reproduces C3's own generated prototype's **slot widths** and forwards
+// 1:1 to the real API through a function-pointer cast. ByVal Long is int32_t at the
+// caller (twinBASIC / VBA7 semantics) while ByRef Long stays int32_t*; a by-value
+// integer slot is taken as intptr_t here so that ONE definition serves both the Long
+// and the LongPtr spellings of the same API (x86: same width; x64: narrow values are
+// right-justified, so the callee only reads the low 32 bits). ByVal Single stays float.
 // cast. The cast keeps the compiler from complaining about unrelated API parameter
 // types while preserving the register/memory passing class of every argument.
 //
 // generated from: a C3 compile session (pass -SessionDir to regenerate)
-// date: 2026-12-06 23:50
+// date: 2026-12-20 08:54
 //
 // Hand-maintained special cases stay in vb6_di_stubs.c (ordinals, msvbvm60 runtime,
 // dynamically loaded DLLs). Re-run the generator after a build exposes new symbols.
@@ -65,75 +68,68 @@ static void* vb6_di_dllproc(const char* dll, const char* name) {
     return (void*)GetProcAddress(mod, name);
 }
 
-/* SHCreateItemFromParsingName */
-intptr_t __stdcall vb6_di_SHCreateItemFromParsingName(intptr_t pszPath, intptr_t pBC, intptr_t rIID, int32_t* pUnk) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_dllproc("shell32.dll", "SHCreateItemFromParsingName");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(pszPath, pBC, rIID, pUnk);
+/* PathFileExistsA */
+intptr_t __stdcall vb6_di_PathFileExistsA(BSTR pszPath) {
+    return ((intptr_t (WINAPI *)(BSTR))PathFileExistsA)(pszPath);
 }
 
-/* SHParseDisplayName */
-intptr_t __stdcall vb6_di_SHParseDisplayName(intptr_t pszName, intptr_t pBC, int32_t* ppidl, intptr_t sfgaoIn, int32_t* psfgaoOut) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*, intptr_t, int32_t*))SHParseDisplayName)(pszName, pBC, ppidl, sfgaoIn, psfgaoOut);
+/* SHBrowseForFolderA */
+intptr_t __stdcall vb6_di_SHBrowseForFolderA(void* lpBrowseInfo) {
+    return ((intptr_t (WINAPI *)(void*))SHBrowseForFolderA)(lpBrowseInfo);
 }
 
-/* SHCreateItemFromIDList */
-intptr_t __stdcall vb6_di_SHCreateItemFromIDList(intptr_t pIDL, intptr_t rIID, int32_t* pUnk) {
-    intptr_t (WINAPI *fn)(intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))vb6_di_dllproc("shell32.dll", "SHCreateItemFromIDList");
-    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
-    return fn(pIDL, rIID, pUnk);
+/* SHBrowseForFolderW */
+intptr_t __stdcall vb6_di_SHBrowseForFolderW(void* lpBrowseInfo) {
+    return ((intptr_t (WINAPI *)(void*))SHBrowseForFolderW)(lpBrowseInfo);
 }
 
-/* SHILCreateFromPath */
-intptr_t __stdcall vb6_di_SHILCreateFromPath(intptr_t pszPath, int32_t* ppidl, int32_t* rgflnOut) {
-    return ((intptr_t (WINAPI *)(intptr_t, int32_t*, int32_t*))SHILCreateFromPath)(pszPath, ppidl, rgflnOut);
+/* ILCombine */
+intptr_t __stdcall vb6_di_ILCombine(intptr_t pidl1, intptr_t pidl2) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))ILCombine)(pidl1, pidl2);
 }
 
 /* ILCreateFromPathW */
-intptr_t __stdcall vb6_di_ILCreateFromPathW(intptr_t lpFileName) {
-    return ((intptr_t (WINAPI *)(intptr_t))ILCreateFromPathW)(lpFileName);
+intptr_t __stdcall vb6_di_ILCreateFromPathW(intptr_t pwszPath) {
+    return ((intptr_t (WINAPI *)(intptr_t))ILCreateFromPathW)(pwszPath);
 }
 
-/* SHOpenFolderAndSelectItems */
-intptr_t __stdcall vb6_di_SHOpenFolderAndSelectItems(intptr_t pidlFolder, intptr_t cidl, intptr_t apidl, intptr_t dwFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SHOpenFolderAndSelectItems)(pidlFolder, cidl, apidl, dwFlags);
+/* ILFindLastID */
+intptr_t __stdcall vb6_di_ILFindLastID(intptr_t pidl) {
+    return ((intptr_t (WINAPI *)(intptr_t))ILFindLastID)(pidl);
 }
 
-/* StrFormatByteSizeW: Currency 形参见 vb6_di_stubs.c (手写符号, 生成器跳过) */
-
-/* PathCanonicalizeW */
-intptr_t __stdcall vb6_di_PathCanonicalizeW(intptr_t out_pszBuf, intptr_t in_pszPath) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))PathCanonicalizeW)(out_pszBuf, in_pszPath);
+/* SHGetDesktopFolder */
+intptr_t __stdcall vb6_di_SHGetDesktopFolder(void** ppshf) {
+    return ((intptr_t (WINAPI *)(void**))SHGetDesktopFolder)(ppshf);
 }
 
-/* PathCommonPrefixW */
-intptr_t __stdcall vb6_di_PathCommonPrefixW(intptr_t pszFile1, intptr_t pszFile2, intptr_t achPath) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))PathCommonPrefixW)(pszFile1, pszFile2, achPath);
+/* SHGetPathFromIDListW */
+intptr_t __stdcall vb6_di_SHGetPathFromIDListW(intptr_t pidl, intptr_t pszPath) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SHGetPathFromIDListW)(pidl, pszPath);
 }
 
-/* PathCompactPathExW */
-intptr_t __stdcall vb6_di_PathCompactPathExW(intptr_t pszOutPointer, intptr_t pszSrcPointer, intptr_t cchMax, intptr_t dwFlags) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))PathCompactPathExW)(pszOutPointer, pszSrcPointer, cchMax, dwFlags);
+/* AssocGetPerceivedType */
+intptr_t __stdcall vb6_di_AssocGetPerceivedType(intptr_t pszExt, int32_t* ptype, int32_t* pflag, int32_t* ppszType) {
+    intptr_t (WINAPI *fn)(intptr_t, int32_t*, int32_t*, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*, int32_t*, int32_t*))vb6_di_dllproc("shlwapi.dll", "AssocGetPerceivedType");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pszExt, ptype, pflag, ppszType);
 }
 
-/* PathStripToRootW */
-intptr_t __stdcall vb6_di_PathStripToRootW(intptr_t pszPath) {
-    return ((intptr_t (WINAPI *)(intptr_t))PathStripToRootW)(pszPath);
+/* SHCreateItemFromIDList */
+intptr_t __stdcall vb6_di_SHCreateItemFromIDList(intptr_t pidl, void* riid, void* ppv) {
+    intptr_t (WINAPI *fn)(intptr_t, void*, void*) = (intptr_t (WINAPI *)(intptr_t, void*, void*))vb6_di_dllproc("shell32.dll", "SHCreateItemFromIDList");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pidl, riid, ppv);
 }
 
-/* PathCompactPathW */
-intptr_t __stdcall vb6_di_PathCompactPathW(intptr_t hDC, intptr_t ptrToMaxPathString, intptr_t maxSizeInPixels) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))PathCompactPathW)(hDC, ptrToMaxPathString, maxSizeInPixels);
+/* SHGetImageList */
+intptr_t __stdcall vb6_di_SHGetImageList(intptr_t iImageList, void* riid, void* ppv) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*, void*))SHGetImageList)(iImageList, riid, ppv);
 }
 
-/* StrStrW */
-intptr_t __stdcall vb6_di_StrStrW(intptr_t pszFirst, intptr_t pszSrch) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))StrStrW)(pszFirst, pszSrch);
-}
-
-/* StrStrIW */
-intptr_t __stdcall vb6_di_StrStrIW(intptr_t pszFirst, intptr_t pszSrch) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))StrStrIW)(pszFirst, pszSrch);
+/* SHGetFileInfoA */
+intptr_t __stdcall vb6_di_SHGetFileInfoA(void* pszPath, intptr_t dwFileAttributes, void* psfi, intptr_t cbFileInfo, intptr_t uFlags) {
+    return ((intptr_t (WINAPI *)(void*, intptr_t, void*, intptr_t, intptr_t))SHGetFileInfoA)(pszPath, dwFileAttributes, psfi, cbFileInfo, uFlags);
 }
 
 /* DragAcceptFiles */
@@ -164,6 +160,22 @@ intptr_t __stdcall vb6_di_InitNetworkAddressControl() {
 intptr_t __stdcall vb6_di_MakeSureDirectoryPathExists(BSTR DirPath) {
     return ((intptr_t (WINAPI *)(BSTR))MakeSureDirectoryPathExists)(DirPath);
 }
+/* PathCanonicalizeW */
+intptr_t __stdcall vb6_di_PathCanonicalizeW(intptr_t out_pszBuf, intptr_t in_pszPath) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))PathCanonicalizeW)(out_pszBuf, in_pszPath);
+}
+/* PathCommonPrefixW */
+intptr_t __stdcall vb6_di_PathCommonPrefixW(intptr_t pszFile1, intptr_t pszFile2, intptr_t achPath) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))PathCommonPrefixW)(pszFile1, pszFile2, achPath);
+}
+/* PathCompactPathExW */
+intptr_t __stdcall vb6_di_PathCompactPathExW(intptr_t pszOutPointer, intptr_t pszSrcPointer, intptr_t cchMax, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))PathCompactPathExW)(pszOutPointer, pszSrcPointer, cchMax, dwFlags);
+}
+/* PathCompactPathW */
+intptr_t __stdcall vb6_di_PathCompactPathW(intptr_t hDC, intptr_t ptrToMaxPathString, intptr_t maxSizeInPixels) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))PathCompactPathW)(hDC, ptrToMaxPathString, maxSizeInPixels);
+}
 /* PathGetArgsW */
 intptr_t __stdcall vb6_di_PathGetArgsW(intptr_t lpszPath) {
     return ((intptr_t (WINAPI *)(intptr_t))PathGetArgsW)(lpszPath);
@@ -180,29 +192,31 @@ intptr_t __stdcall vb6_di_PathIsURLA(BSTR pszPath) {
 intptr_t __stdcall vb6_di_PathMatchSpecW(intptr_t pszFileParam, intptr_t pszSpec) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))PathMatchSpecW)(pszFileParam, pszSpec);
 }
+/* PathStripToRootW */
+intptr_t __stdcall vb6_di_PathStripToRootW(intptr_t pszPath) {
+    return ((intptr_t (WINAPI *)(intptr_t))PathStripToRootW)(pszPath);
+}
 /* SHBrowseForFolder */
 intptr_t __stdcall vb6_di_SHBrowseForFolder(void* lpbi) {
     return ((intptr_t (WINAPI *)(void*))SHBrowseForFolder)(lpbi);
-}
-/* SHBrowseForFolderA */
-intptr_t __stdcall vb6_di_SHBrowseForFolderA(void* lpbi) {
-    return ((intptr_t (WINAPI *)(void*))SHBrowseForFolderA)(lpbi);
-}
-/* SHBrowseForFolderW */
-intptr_t __stdcall vb6_di_SHBrowseForFolderW(void* lpBrowseInfo) {
-    return ((intptr_t (WINAPI *)(void*))SHBrowseForFolderW)(lpBrowseInfo);
 }
 /* SHCreateDataObject */
 intptr_t __stdcall vb6_di_SHCreateDataObject(intptr_t pIDLFolder, intptr_t cIDL, intptr_t apIDL, void* pDataInner, void* riid, void** ppDataObject) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*, void*, void**))SHCreateDataObject)(pIDLFolder, cIDL, apIDL, pDataInner, riid, ppDataObject);
 }
+/* SHCreateItemFromParsingName */
+intptr_t __stdcall vb6_di_SHCreateItemFromParsingName(intptr_t pszPath, intptr_t pBC, intptr_t rIID, int32_t* pUnk) {
+    intptr_t (WINAPI *fn)(intptr_t, intptr_t, intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, int32_t*))vb6_di_dllproc("shell32.dll", "SHCreateItemFromParsingName");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(pszPath, pBC, rIID, pUnk);
+}
+/* Shell_NotifyIconA */
+intptr_t __stdcall vb6_di_Shell_NotifyIconA(int32_t dwMessage, void* lpData) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))Shell_NotifyIconA)(dwMessage, lpData);
+}
 /* ShellExecuteA */
 intptr_t __stdcall vb6_di_ShellExecuteA(intptr_t hwnd, BSTR lpOperation, BSTR lpFile, BSTR lpParameters, BSTR lpDirectory, intptr_t nShowCmd) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR, BSTR, BSTR, BSTR, intptr_t))ShellExecuteA)(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd);
-}
-/* SHGetFileInfoA — ClsTreeExplorer.cls；原型取自 C3 生成头（实测） */
-intptr_t __stdcall vb6_di_SHGetFileInfoA(BSTR pszPath, intptr_t dwFileAttributes, void* psfi, intptr_t cbFileInfo, intptr_t uFlags) {
-    return ((intptr_t (WINAPI *)(BSTR, intptr_t, void*, intptr_t, intptr_t))SHGetFileInfoA)(pszPath, dwFileAttributes, psfi, cbFileInfo, uFlags);
 }
 /* SHGetFolderLocation */
 intptr_t __stdcall vb6_di_SHGetFolderLocation(intptr_t hWndOwner, intptr_t nFolder, intptr_t hToken, intptr_t dwReserved, intptr_t* lpIDList) {
@@ -212,15 +226,31 @@ intptr_t __stdcall vb6_di_SHGetFolderLocation(intptr_t hWndOwner, intptr_t nFold
 intptr_t __stdcall vb6_di_SHGetPathFromIDListA(intptr_t pidl, BSTR pszPath) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR))SHGetPathFromIDListA)(pidl, pszPath);
 }
-/* SHGetPathFromIDListW */
-intptr_t __stdcall vb6_di_SHGetPathFromIDListW(intptr_t lpIDList, intptr_t lpBuffer) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SHGetPathFromIDListW)(lpIDList, lpBuffer);
-}
 /* SHGetSpecialFolderLocation */
 intptr_t __stdcall vb6_di_SHGetSpecialFolderLocation(intptr_t hwndOwner, intptr_t nFolder, void* pidl) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))SHGetSpecialFolderLocation)(hwndOwner, nFolder, pidl);
 }
+/* SHILCreateFromPath */
+intptr_t __stdcall vb6_di_SHILCreateFromPath(intptr_t pszPath, int32_t* ppidl, int32_t* rgflnOut) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t*, int32_t*))SHILCreateFromPath)(pszPath, ppidl, rgflnOut);
+}
+/* SHOpenFolderAndSelectItems */
+intptr_t __stdcall vb6_di_SHOpenFolderAndSelectItems(intptr_t pidlFolder, intptr_t cidl, intptr_t apidl, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))SHOpenFolderAndSelectItems)(pidlFolder, cidl, apidl, dwFlags);
+}
+/* SHParseDisplayName */
+intptr_t __stdcall vb6_di_SHParseDisplayName(intptr_t pszName, intptr_t pBC, int32_t* ppidl, intptr_t sfgaoIn, int32_t* psfgaoOut) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*, intptr_t, int32_t*))SHParseDisplayName)(pszName, pBC, ppidl, sfgaoIn, psfgaoOut);
+}
 /* StrCmpLogicalW */
 intptr_t __stdcall vb6_di_StrCmpLogicalW(intptr_t lpString1, intptr_t lpString2) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))StrCmpLogicalW)(lpString1, lpString2);
+}
+/* StrStrIW */
+intptr_t __stdcall vb6_di_StrStrIW(intptr_t pszFirst, intptr_t pszSrch) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))StrStrIW)(pszFirst, pszSrch);
+}
+/* StrStrW */
+intptr_t __stdcall vb6_di_StrStrW(intptr_t pszFirst, intptr_t pszSrch) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))StrStrW)(pszFirst, pszSrch);
 }

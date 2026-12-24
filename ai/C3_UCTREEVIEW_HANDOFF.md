@@ -4212,3 +4212,22 @@ PhotoDemon 线把 643 份新夹具 `git add` 后尚未 commit，本线在同一�
 **核对时的在途状态（说明为何 `src/**` 未入提交）**：`git status` 彼时与本轮均显示 15 个
 `src/**` + `tests/run_tests.ps1` 处于未提交修改，属 PhotoDemon 线在途改动，本线一律未 touch。
 
+
+## blade-430 tab 软边实验 (2026-12-16, 本机 cl 隔离实验 exptab2.exe)
+
+DIB(32bpp)+DrawText 各 (face,quality) 结果 (mid=中间灰阶像素, levels=不同灰度级数, FRINGE=subpixel 彩边像素):
+
+| face | q | mid | levels | FRINGE | 判定 |
+|---|---|---|---|---|---|
+| Tahoma | 0/1/2/5/6 (DEFAULT/DRAFT/PROOF/CLEARTYPE/NATURAL) | 129 | 6 | 222 | 软但**subpixel 彩边** |
+| Tahoma | 3/4 (NONANTIALIASED/ANTIALIASED) | 0 | 1 | 0 | **硬边** (levels=1) |
+| Arial | 4 | 0 | 1 | 0 | 硬边 |
+| MS Sans Serif | 4 | 0 | 1 | 0 | 硬边 (位图) |
+| **Segoe UI** | **4 (ANTIALIASED)** | 95 | **14** | **0** | **软 + 纯灰阶 = 参考同族** |
+| Segoe UI | 5 (CLEARTYPE) | 123 | 6 | 225 | 软但彩边 |
+
+结论:
+1. 参考 mclistbox_ref_vb.png tab 文字 = 软 + 无彩边 → 对应 **Segoe UI + ANTIALIASED_QUALITY** (levels=14, fringe=0)。
+2. comctl SysTabControl32 的 DrawThemeText **无视 WM_GETFONT 的 lfQuality** (换 Segoe UI q=4 发到控件, PrintWindow 截图仍 gray=0 硬边) → 软边**只能 owner-draw 自绘 DIB**。
+3. blade-430 首版 owner-draw 用 SSTab 的 WM_GETFONT=Tahoma q=4 画 DIB → levels=1 硬边 (白忙)。改用**显式 Segoe UI q=4** 画 DIB 才软。
+4. 遗留: Segoe UI 比 Tahoma 宽 → 固定宽 cell (avail/6) 放不下 "Hybrid Modes" 会裁字; 需 SelectClipRgn 到 item rect + 省略号, 或缩字号/放宽 cell。

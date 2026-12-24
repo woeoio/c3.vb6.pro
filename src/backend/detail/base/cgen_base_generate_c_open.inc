@@ -130,6 +130,23 @@
             // ⇒ 实测 0xC0000374 堆损坏 (CI 的 vbp 片全红)。单开一格 ⇒ 出厂只放自己那枚。
             h_.emitLine("    struct " + sinkName + "* eventsOwned;  /* 账 §56.48: 堆上那枚汇, 归本实例所有 */");
         }
+        // b855: 类/用户控件 `Implements` legacy COM 接口时, 给每个接口留一枚持久
+        // 接口视图 (vtbl + obj=me)。cSubclass/cWindow 这类壳代码按 COM 对象布局
+        // (`*self == vtbl`) 直接调槽, 不能用栈上的 `vb6_iface_*` 值结构体。
+        for (auto& impl : module.implements) {
+            if (!impl) continue;
+            const std::string& ifaceName = impl->interfaceName;
+            if (ivLookupIface(ifaceName)) continue;
+            std::vector<LegacyIfaceSlot> legacySlots = legacyIfaceSlots(ifaceName);
+            std::string ifaceShort = ifaceName;
+            const size_t lastDot = ifaceName.rfind('.');
+            if (lastDot != std::string::npos) ifaceShort = ifaceName.substr(lastDot + 1);
+            if (legacySlots.empty() && ifaceShort != ifaceName)
+                legacySlots = legacyIfaceSlots(ifaceShort);
+            if (legacySlots.empty()) continue;
+            const std::string ifaceId = cIdent(ifaceShort);
+            h_.emitLine("    vb6_iface_" + ifaceId + " __legacy_com_" + ifaceId + ";");
+        }
         h_.emitLine("} " + clsStruct + ";");
         h_.emitBlank();
 
@@ -169,6 +186,7 @@
         if (!module.implements.empty()) {
             emitInterfaceVtable(module);
             emitIfaceImplTables(module);  // tB Interface 契约 (B04): 新式接口另发一套表
+            emitTypelibSinkImplTables(module);  // 账 #305 第50刀 (blade-450 B2): typelib 纯 vtable sink 薄 vtable
         }
 
         // P6.5: 生成事件接收器表 (事件源类的回调函数指针表)
@@ -183,4 +201,29 @@
     // —— 过程体里的 `Me` 引用 `&vb6_ivref_<I>_for_<Form>`, 这里顺带补实现函数的前置声明。
     if (isFormModule_ && !module.implements.empty())
         emitFormIfaceImplTables(module);
+    if (isFormModule_ && !module.implements.empty())
+        emitFormLegacyComIfaceImplTables(module);
+
+    // 窗体自定义事件 (Event ... / RaiseEvent ...): 窗体不是工程类实例, 没有 me->events;
+    // 用一枚模块级分配函数把事件转给 WithEvents 宿主模块的 <var>_<Event> 处理器。
+    if (isFormModule_ && !isClassModule_) {
+        bool formHasEvents = false;
+        for (auto& decl : module.declarations) {
+            if (decl && decl->kind == ASTNodeKind::EventDecl) { formHasEvents = true; break; }
+        }
+        if (formHasEvents) {
+            const std::string fwId = cIdent(moduleName_);
+            h_.emitLine("void vb6_form_events_set_" + fwId
+                        + "(void* handler, void (*dispatch)(void*, const wchar_t*));");
+            c_.emitLine("static void* vb6_form_events_handler_" + fwId + " = NULL;");
+            c_.emitLine("static void (*vb6_form_events_dispatch_" + fwId
+                        + ")(void*, const wchar_t*) = NULL;");
+            c_.emitLine("void vb6_form_events_set_" + fwId
+                        + "(void* handler, void (*dispatch)(void*, const wchar_t*)) {");
+            c_.emitLine("    vb6_form_events_handler_" + fwId + " = handler;");
+            c_.emitLine("    vb6_form_events_dispatch_" + fwId + " = dispatch;");
+            c_.emitLine("}");
+            c_.emitBlank();
+        }
+    }
 

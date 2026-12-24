@@ -39,3 +39,62 @@
   - 不用 7 独有特性：三元 ? : 、空合 ?? 、管道链 && / || 、-Parallel、Get-Error、-noinfo 之类。
   - 别把 bash/cmd 习惯混进 pwsh（如 %% 当命令、sed 当 cmdlet）。
 - **改完两头都验再提交**：用 powershell.exe（5.1）与 pwsh（7）分别 [Parser]::ParseFile 得 0 错误，再跑 pwsh scripts/check_ps51_joinpath.ps1 必须绿。
+
+
+## Debug.Print 与运行时环境变量（每刀都会用到）
+
+**VB6 的 `Debug.Print` 在 C3 编译产物里的落点**（账 #305 第四百十八刀 blade-424 起）：
+
+- cgen 把 `Debug.Print x, "lit", y` 拆成若干 `vb6_DebugWriteBSTR` / `_Long` / `_Double`，最后一条 `vb6_DebugWriteNewline`。落点在 `src/rtl/core/vb6rtl/vb6rtl_conv.c: vb6_debug_write_piece`。
+- **stdout 那一路照旧写**（`vb6_ConWriteOutW` + `fflush(stdout)`），与旧版行为一字不差。**任何老用例 / CI / 依赖 stdout 的判据不受影响。**
+- **额外一路**：只有当被调 exe 的进程环境里设了 `C3_DEBUG_FILE=<绝对路径>`，才在同一枚 `vb6_debug_write_piece` 里 utf-8 追加一行到该文件；未设 = 零开销、零行为变化。
+- **为什么加这一路**：C3 编出的 GUI exe 默认没分配控制台，`wprintf` / `ConWriteOutW` 到 stdout 就丢了；VB6 IDE 里 `Debug.Print` 走 `OutputDebugString` 又只能被 DbgView 抓到。开一个环境变量把 UC/Form 的 `Debug.Print` 落盘，本机能直接 `Get-Content` 追现场（账 #305 第四百十八刀定位 McListBox `ScanPath` err=5 就是靠这个）。
+- **用法**：
+  ```powershell
+  $env:C3_DEBUG_FILE = "$env:TEMP\trace.log"
+  .\SomeExe.exe
+  Get-Content $env:C3_DEBUG_FILE
+  ```
+  `Start-Process` 时子进程默认继承，PowerShell `$env:` 就够；.NET `ProcessStartInfo.EnvironmentVariables['C3_DEBUG_FILE'] = ...` 也行。
+- **回退 / 移除**：不设变量 = 完全走老路径；这枚 sink 不改 `vb6_Debug_Print` / `vb6_DebugPrintStr` 两枚旧接口（cgen 不走那两路，动它们会触发 `owned_temp_keeps` K5 快照漂移，第一次 CI 就红在这）。
+
+**其他运行时环境变量清单（都是可选，未设 = 原行为）**：
+
+| 变量 | 生效面 | 用途 |
+|------|--------|------|
+| `C3_DEBUG_FILE=<path>` | VB 层 `Debug.Print` | 副出口写文件（本刀新加） |
+| `C3_CRASH_TRACE=1` | 未处理异常 | dbghelp 栈回溯 + SEH 现场（历史约定，见 README 九、C3_FIX_HANDOFF §C2） |
+| `C3_COM_TRACE=1` | `vb6_com_*` | CreateObject / ProgID / 装箱决策追踪 |
+| `C3_ERR_TRACE=1` | 错误 raise 站 | `Err.Raise` / longjmp 落点栈 |
+| `C3_FORMS_TRACE=1` | `vb6forms.c` | CreateFormWindow / RegisterClassEx 现场 |
+| `C3_BAG_TRACE=1` | `uc_propbag.c` | PropBag 的 ReadProperty / WriteProperty 命中表 |
+| `C3_UCP_TRACE=1` | UC 生命周期 | UserControl 装载 / Terminate 序列 |
+| `C3_HOST_MEMBER_MISS` / `C3_HOST_438` / `C3_LATEBIND_MISS` | 宿主成员晚绑定 | 缺臂点名（stderr 直出，无需开关，出现即知） |
+| `C3_OCX_TRACE=1` | Ocx 装载 | 外部 OCX 装载路径 |
+| `C3_SA_TRACE=1` | SafeArray 边界 | 数组越界 / 类型不匹配现场 |
+| `C3_PAGEHEAP=1` | GDI/USER 页堆 | 打开 Application Verifier 风格的页堆（配合崩溃复现） |
+
+**排查一刀的推荐路径**（账 #305 通用姿势）：
+1. 先跑 `Start-Process` + 设 `C3_DEBUG_FILE` 抓 VB 侧 `Debug.Print`；
+2. 若 VB 层看不到关键，`--emit-c --keep-for-debug` 或 `--dump-symbols` 看发码；
+3. 若怀疑晚绑定 / PropBag / UC 装载，加对应 `C3_*_TRACE=1` 再跑一次；
+4. 崩了就叠 `C3_CRASH_TRACE=1` 拿栈。
+
+## 本地增量构建「改了没生效」（中文 MSVC + ninja deps 失效）
+
+本机 MSVC 只有中文(2052)语言包、无英文(1033) MUI → ninja `deps=msvc` 解析不了中文 `注意: 包含文件:` → **所有 `.cpp.obj` 头依赖记成 0** → 改共享头 / `.inc` 片段 / PCH 类头（`cgen.hpp`→`cgen_helpers.inc`）都不触发依赖 TU 重编，用陈旧 obj（症状：报「no matching member / 不是成员 / 找不到标识符」，且编译器把声明指到编辑前行号；`ninja` 直接 `no work to do`）。**仅本机增量受影响**，CI（英文 MSVC+clean）与全量构建无碍。
+
+- 诊断 / 兜底（opt-in，不改 build.bat/CI）：`pwsh scripts/check_stale_build.ps1`（判 `#deps` 0/低 → 失效，exit 1；可信 → no-op）。
+- 改过头/片段后，强制下次构建一定吃到：`pwsh scripts/check_stale_build.ps1 -Fix`（只 touch 全部 `.cpp` + 各 `cmake_pch.hxx` 的 mtime，不删文件），再跑 `build.bat`；或一步到位 `-Fix -Build`。
+- 临时手操：touch 受影响的父 `.cpp`（`.inc` 由某 `.cpp` 体内 `#include`）或直接删该 obj 再 build。
+- 彻底修（需本人）：给 VS 装英文语言包后构建环境 `set VSLANG=1033`，增量自愈。详见 `ai/C3_DISPATCHABLE_OBJPTR_ARCH.md` §13.15。
+
+## 编译新工程时的属性/事件补齐方法论（禁止硬编码）
+
+编译 VB6 工程时，设计器（.frm/.frx）声明的**属性与事件缺什么必须补什么**，且一律走通用路径，不许再往 `cgen_form_ctrl_style_apply.inc` 加一次性特判硬编码：
+
+1. **权威清单**：每控件的全部属性/事件/枚举见 `ai/112`（总量表）与 `docs/vb6_ctlprops.{json,md}`（typelib 导出，脚本 `scripts/dump_vb6_typelib.ps1`）。缺什么以 typelib 为准，不靠语料猜。
+2. **缺口发现**：编译期 `[C3_DESIGN_PROP_UNHANDLED cls=… name=… value=…]`（stderr）就是补齐队列——新工程出现即对照 ai/112 第三节登记，然后补。
+3. **补齐姿势**：按 `ai/111` 三层管线设计推进——正交属性走表驱动（`{属性名, 类谓词, 发射器}`），样式位走归一表，异型集合（Panels/Tabs/List+ItemData）才留分支；新属性先查 RTL 有没有 setter，没有就补 RTL 再接表，**不做只服务单个工程的点杀**。
+4. **事件同理**：控件事件缺口对照 ai/112 事件列逐项核对；补事件走 wndproc 分发通用机制，不逐个硬编码。
+5. **完成后**：更新 ai/112 进度表（✔/◐/☐/✘）并在缺口列留 UNHANDLED 证据；受 `.inc` 影响的重构建走 `check_stale_build.ps1 -Fix -Build`。

@@ -1,0 +1,14 @@
+Type=Exe
+Module=mod896; mod896.bas
+Startup="Sub Main"
+Command32=""
+Name="B896"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+CompilationType=0
+OptimizationType=0
+Overwrite="0"

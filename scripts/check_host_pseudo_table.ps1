@@ -74,8 +74,13 @@ $rows = @(Select-String -Path $tblPath -Pattern $rowRe -CaseSensitive)
 #   表里没有这一行时 hostPseudoRtlSymbol 会按 `vb6_<对象>_<成员名>` 硬拼出
 #   vb6_UserControl_BackStyle, 而 RTL 没这枚全局 ⇒ C2065 ×2 (LabelW.c 1608/1618)。
 #   同批补了 RTL 的 extern int32_t 与定义 (长 1 行的 .h/.c 两侧), 故数目 +1。
-if ($rows.Count -ne 63) {
-    $viol += ("TABLE-ROWS: parsed {0} rows (want exactly 63 - a deleted or reformatted row makes the per-row RTL checks spin)" -f $rows.Count)
+# +2 -> 65: 账 #305 第四百二刀 补 `UserControl.BorderStyle` / `UserControl.FillColor`
+#   (McListBox Hybrid McListBox.ctl: `UserControl.BorderStyle = 1` :953,
+#    `UserControl.FillColor = …` :1958/1988/2315…, 含一处读回 :2315) —— 同 Fix 255 那一族:
+#   表里补两行 (Vb6Type::Long, HPF_NONE) + vb6rtl_userctl.h 两枚 extern int32_t +
+#   vb6rtl_com.c 两枚定义, 否则 hostPseudoRtlSymbol 拼裸名 → C2065。数目 +2。
+if ($rows.Count -ne 66) {
+    $viol += ("TABLE-ROWS: parsed {0} rows (want exactly 66 - a deleted or reformatted row makes the per-row RTL checks spin)" -f $rows.Count)
 }
 
 # ---------- 2) 读 RTL 声明 (指针全局 / struct 全局 / 值全局 / 函数) ----------

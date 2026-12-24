@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form844.frm
+UserControl=Uc844; Uc844.ctl
+Startup="Form844"
+Command32=""
+Name="B844"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

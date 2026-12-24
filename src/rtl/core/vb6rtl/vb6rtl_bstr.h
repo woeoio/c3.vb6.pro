@@ -69,6 +69,29 @@ static inline BSTR vb6_BSTR_FromStr(const wchar_t* s) {
 #endif
 }
 
+// 账 #305 第50刀 (blade-455): 给「外部 COM 方 (如 WebView2 Options get_*)」的 out-BSTR。
+// MS 的 ICoreWebView2*::get_Xxx(BSTR* value) ABI 约定: 交回的串由 **CoTaskMemAlloc** 分配
+// (返回指针 == 分配基址, 无 SysAllocString 的 4 字节长度前缀), 调用方用 **CoTaskMemFree** 释放。
+// 若误交 vb6_BSTR_FromStr(SysAllocString) 的 BSTR: 它的分配基址是 (返回指针-4), 而 WebView2
+// telemetry 直接对返回指针做 CoTaskMemFree → 释放地址比分配基址高 4 字节 → 页堆报
+// "corrupted start stamp" (HEAPS_CORRUPTED_HEAP_BLOCK_START_STAMP, 实测崩溃码 c0000374)。
+// 本函数按 MS 原生 SDK 口径: 纯 CoTaskMemAlloc 一块 null-terminated 宽缓冲, 返回指针即基址。
+static inline BSTR vb6_ComOutBSTR(const wchar_t* s) {
+    if (!s) return NULL;
+#ifdef _WIN32
+    size_t cch = wcslen(s);
+    size_t cb = (cch + 1) * sizeof(wchar_t);
+    BSTR bstr = (BSTR)CoTaskMemAlloc(cb);
+    if (bstr) memcpy(bstr, s, cb);
+    return bstr;
+#else
+    size_t len = wcslen(s);
+    BSTR bstr = (BSTR)malloc((len + 1) * sizeof(wchar_t));
+    if (bstr) memcpy(bstr, s, (len + 1) * sizeof(wchar_t));
+    return bstr;
+#endif
+}
+
 // 从**定长**宽串创建 BSTR —— 走 SysAllocStringLen, 不按 NUL 截断。
 // 专给含**内嵌 NUL** 的串常量用 (VB6 `vbNullChar` / Chr$(0) 拼出的串):
 // 普通 vb6_BSTR_FromStr 走 wcslen, 会把内嵌 NUL 当串尾 ⇒ 长度丢失,
@@ -120,6 +143,17 @@ static inline BSTR vb6_BSTR_FromBSTR(BSTR bstr) {
 static inline void vb6_BSTR_Free(BSTR bstr) {
     if (bstr) {
 #ifdef _WIN32
+        /* 探针 C3_FREE_GUARD=1：交进 SysFreeString 之前先问堆这块是不是真块。
+         * McListBox 的残留崩溃是 KERNEL32 RtlFreeHeap 读块头 AV（指针低位带 3），
+         * 要分清「真块被二次释放」还是「根本不是 SysAllocString 的指针」。 */
+        if (getenv("C3_FREE_GUARD")) {
+            void* base = (void*)((char*)bstr - 4);
+            if (!HeapValidate(GetProcessHeap(), 0, base)) {
+                fprintf(stderr, "[FREEGUARD] bad BSTR %p base=%p\n", (void*)bstr, base);
+                fflush(stderr);
+                return;
+            }
+        }
         SysFreeString(bstr);
 #else
         uint32_t* p = ((uint32_t*)bstr) - 1;
@@ -157,6 +191,23 @@ static inline char* vb6_BSTR_ToANSI(BSTR bstr) {
 // M22: Free ANSI string buffer
 static inline void vb6_FreeANSI(char* ansi) {
     free(ansi);
+}
+
+// ANSI 转换后的字节数 (不含结尾 NUL), 与 vb6_BSTR_ToANSI_cap 产出的缓冲容量一致。
+// ByVal String 作可写缓冲回写时容量必须按 **ANSI 字节**算 (中文串 9 字符 = 18 字节);
+// 早先取 vb6_Len (字符数 9) → FromANSIBufFixed 只转回前 9 个 GBK 字节 ⇒ 长中文标题
+// 在第一次 Declare 调用 (DrawTextA) 回写时被腰斩成 "1.0 版经"。
+static inline int32_t vb6_BSTR_ToANSILen(BSTR bstr) {
+    if (!bstr) return 0;
+#ifdef _WIN32
+    UINT clen = SysStringLen(bstr);
+    if (clen == 0) return 0;
+    int len = WideCharToMultiByte(CP_ACP, 0, bstr, (int)clen, NULL, 0, NULL, NULL);
+    return len > 0 ? (int32_t)len : 0;
+#else
+    size_t clen = wcslen(bstr);
+    return (int32_t)clen;
+#endif
 }
 
 // Fix 161b-decl-out: Declare A 版 ByVal String 当**可写缓冲**时的 ANSI 转换。
@@ -250,17 +301,28 @@ static inline BSTR vb6_BSTR_FromANSIBufFixed(const char* buf, int32_t n) {
 // 账 #118 续: UDT 定长串字段 (`As String * N`) 的 ABI 表示是内联 `char[N]`
 // (VB6 在 UDT 里存 ANSI 字节, 见 cgen_decl.cpp 结构体侧)。下面两枚是它与 BSTR
 // 之间的唯一换算出口: 读侧按 NUL 截到 cap 以内, 写侧按 N 右补空格/右截断。
+// 账 #305 第四百十八刀 (blade-424): UDT 定长串字段 (`Type T: f As String * N`) 的读侧
+//   出口。VB6 真语义: 定长串是**内联 N 字节 ANSI 缓冲** (`SHGetFileInfo` / `FindFirstFile`
+//   写完后, 尾部 NUL 也是变量内容的一部分); 于是 `InStr(r.f, Chr$(0))` 找得到 NUL 位置,
+//   `Left$(r.f, InStr(...)-1)` 截出真名。改前 `vb6_FixedStrToBSTR → vb6_BSTR_FromANSIBuf`
+//   在第一个 NUL 处**截断**, 于是 McListBox 的 `cFileName` 交回长度 1 的 "." (无 NUL),
+//   下一站 `Left$(".", 0-1)` 报 err=5, 整个 ScanPath 直接空表 —— 主列表空 (账 #305 第四百十八刀)。
+//   与 265 行 `As String * N` Declare 出参回写 (`vb6_BSTR_FromANSIBufFixed`) 同一条口径。
 static inline BSTR vb6_FixedStrToBSTR(const char* buf, int32_t cap) {
-    return vb6_BSTR_FromANSIBuf(buf, cap);
+    return vb6_BSTR_FromANSIBufFixed(buf, cap);
 }
 static inline void vb6_FixedStrAssign(char* buf, int32_t cap, BSTR value) {
     if (!buf || cap <= 0) return;
     for (int32_t i = 0; i < cap; i++) buf[i] = ' ';
     if (!value) return;
+    // b862: 按 BSTR 的完整字符数转换并拷贝 (含内嵌 vbNullChar)。
+    // 旧实现遇到第一个 NUL 就停, 把 `"text" & vbNullChar` 赋给 UDT 的 String * N
+    // 字段时丢掉 NUL 并用空格填满 → Win32 ANSI 结构体 (NOTIFYICONDATA.szTip)
+    // 没有 NUL 终止; 保留内嵌 NUL 才与 VB6 定长串语义一致。
     char* src = vb6_BSTR_ToANSI_cap(value);
     if (!src) return;
-    int32_t n = 0;
-    while (n < cap && src[n] != '\0') n++;
+    int32_t srcLen = vb6_BSTR_ToANSILen(value);
+    int32_t n = srcLen < cap ? srcLen : cap;
     if (n > 0) memcpy(buf, src, (size_t)n);
     vb6_FreeANSI(src);
 }
@@ -270,6 +332,31 @@ static inline void vb6_FixedStrAssignFree(char* buf, int32_t cap, BSTR value) {
     vb6_BSTR_Free(value);
 }
 
+/* 账 #305 第四百x刀: 「对象被当 BSTR 直接赋」的兜底 —— 实测 McListBox
+ * `mArray(X) = mDrv`（mArray() As String / mDrv As Object）发成裸
+ * `vb6_BSTR_Assign(&slot, mDrv)`，把 IDispatch* 当 BSTR 交给 memcpy：
+ * 读 src-4 的"长度"字段就是野地址（READ 0x0398CFA4）。
+ * 判据：BSTR 头（src-4 的字节长）必须"偶、<=64MB、首尾都可读"；
+ * 不像 BSTR 的指针按 VB6 语义走「默认成员 → 串」（Drive 的默认成员是 Path）。 */
+static inline int vb6_BSTR_IsPlausible(const wchar_t* s) {
+    MEMORY_BASIC_INFORMATION mbi;
+    uint32_t bytes;
+    if (!s) return 1;
+    if (VirtualQuery((const char*)s - 4, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != MEM_COMMIT) return 0;
+    if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    bytes = *(const uint32_t*)((const char*)s - 4);
+    if ((bytes & 1u) != 0u) return 0;
+    if (bytes > 0x04000000u) return 0;
+    if (bytes >= 2) {
+        if (VirtualQuery((const char*)s + bytes - 2, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+        if (mbi.State != MEM_COMMIT) return 0;
+        if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    }
+    return 1;
+}
+BSTR vb6_BSTR_DefaultMemberString(void* obj);
+
 // BSTR赋值 (释放旧值, 复制新值, 防止悬垂指针和双重释放)
 // §11.224 (第二百四十二刀): **NULL 要保真**. 真机 .temp/k232p/P348:
 //   `s = vbNullString` ⇒ StrPtr(s)=0 (N1/N3), 而 `s = ""` ⇒ 非 0 (N2);
@@ -278,6 +365,12 @@ static inline void vb6_FixedStrAssignFree(char* buf, int32_t cap, BSTR value) {
 // 改前这一句把 NULL 洗成 vb6_BSTR_Empty() ⇒ 所有 NULL 源头在第一次赋值就丢干净。
 static inline void vb6_BSTR_Assign(BSTR* target, BSTR source) {
     if (target) {
+        if (source && !vb6_BSTR_IsPlausible(source)) {
+            BSTR conv = vb6_BSTR_DefaultMemberString((void*)source);
+            vb6_BSTR_Assign(target, conv);   /* conv 已是合法 BSTR：走原路 */
+            vb6_BSTR_Free(conv);
+            return;
+        }
         BSTR copy = source ? vb6_BSTR_FromBSTR(source) : NULL;
         vb6_BSTR_Free(*target);
         *target = copy;

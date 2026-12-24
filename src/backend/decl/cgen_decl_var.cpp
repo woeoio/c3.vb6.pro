@@ -118,6 +118,8 @@ void CCodeGen::visit(VariableDecl& node) {
         {
             std::string cls = resolveArrayClassElemType(node.asType.get());
             if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+            if (const Symbol* comElem = resolveArrayComElemType(node.asType.get()))
+                arrayComElemTypes_[lower] = comElem;
         }
         if (!trackOnly_) knownLocalVars_.insert(lower);
         return;
@@ -162,6 +164,8 @@ void CCodeGen::visit(VariableDecl& node) {
         {
             std::string cls = resolveArrayClassElemType(node.asType.get());
             if (!cls.empty()) arrayClassElemTypes_[lower] = cls;
+            if (const Symbol* comElem = resolveArrayComElemType(node.asType.get()))
+                arrayComElemTypes_[lower] = comElem;
         }
         if (!trackOnly_) knownLocalVars_.insert(lower);
         return;
@@ -234,7 +238,7 @@ void CCodeGen::visit(VariableDecl& node) {
         if (udtSymDecl && udtSymDecl->kind == SymbolKind::UserDefinedType) {
             std::string udtLower = node.name;
             std::transform(udtLower.begin(), udtLower.end(), udtLower.begin(), ::tolower);
-            knownUdtVars_[udtLower] = "vb6_type_" + cIdent(simpleUdt.name);
+            knownUdtVars_[udtLower] = "vb6_type_" + cIdent(udtSymDecl->name);
             // Fix 233: 与 UDT 互斥的那几张表全程不清空 (全后端无一处 .clear()), 同名
             // 条目会从别的模块/过程泄漏过来。变量名复用极常见 —— 实测 ComCtlsDemo
             // ToolBar.ctl 里 `NewButton` 既是 `Friend Sub FButtonsAdd(ByVal NewButton
@@ -319,6 +323,7 @@ void CCodeGen::visit(VariableDecl& node) {
             std::string ftvLower = Symbol::toLower(ftvName);
             if (knownFormModuleNames_.count(ftvLower)) {
                 knownFormTypeVars_[lower] = ftvName;
+                if (node.isWithEvents) knownWithEventsFormVars_[lower] = ftvName;
             }
         }
         // 项目类实例 (Dim b As Button / Dim WithEvents b As Button) 的 C 类型同样是 void*,

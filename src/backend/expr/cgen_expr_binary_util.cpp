@@ -27,6 +27,10 @@ static const char* kBstrReturningCalls[] = {
     "vb6_Console_ReadLine(", "vb6_Console_ReadKey(",  // Fix 161: Console 输入返回 BSTR
     "vb6_ErrDescription(", "vb6_ErrSource(",
     "vb6_App_Path(", "vb6_App_EXEName(", "vb6_App_Title(", "vb6_App_HelpFile(",
+    "vb6_App_LogPath(", "vb6_App_CompanyName(", "vb6_App_ProductName(", "vb6_App_FileDescription(",
+    "vb6_App_LegalCopyright(", "vb6_App_LegalTrademarks(", "vb6_App_Comments(",
+    "vb6_App_OleServerBusyMsgTitle(", "vb6_App_OleServerBusyMsgText(",
+    "vb6_App_OleRequestPendingMsgTitle(", "vb6_App_OleRequestPendingMsgText(",
     "vb6_GetControlText(", "vb6_GetControlCaption(",
     // Fix 194: 下列 RTL 取值函数的 C 声明是 `void*`(RTL 统一风格), **语义上是 BSTR**。
     // 漏登记会被判成 Variant → `vb6_CStr(vb6_VariantFromValue(void*))` → _Generic 无
@@ -264,13 +268,13 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
                + expr + ")))";
     }
     if (expr.find("vb6_ComCall(") == 0 || expr.find("vb6_ComCallByDispid(") == 0) {
-        return "vb6_CStrStrict(vb6_VariantFromComResult(" + expr + "))";
+        return "vb6_CStrStrict(vb6_ComDefaultVariant(vb6_VariantFromComResult(" + expr + ")))";
     }
     // Fix 092w: 链式默认属性访问结果 (vb6_VariantFromComResult(vb6_ComCall(...))) 是
     // vb6_VARIANT — BSTR 上下文需提取为字符串, 否则 C2440 (Demo_Database 506)。
     // 必须放在 vb6_BSTR 子串检查之前 (实参中可能含 vb6_BSTR_FromStr)。
     if (expr.find("vb6_VariantFromComResult(") == 0) {
-        return "vb6_CStrStrict(" + expr + ")";
+        return "vb6_CStrStrict(vb6_ComDefaultVariant(" + expr + "))";
     }
     // P24-01: COM属性返回int/double, 需转BSTR
     // ⚠ 必须是**顶层前缀**判定 (与 Fix 100a / 100d 同一族修法)。原来这里是未锚定的
@@ -395,10 +399,11 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
         // memberReturnTypes 答 Currency (cgen_util_type.cpp:652), 本 switch 没有
         // Currency 臂 ⇒ 落 default 的 vb6_CStrLong((int64_t)double): 10.5 打 "10",
         // 10.5+1 打 "11"。实测 tests/b170.../B170Box.C1 (Currency 属性)。
-        // 与 Double 同一条格式化出口 —— 表示本来就一致, 不另开一条路。
-        // 在册: VB6 的 Currency 赋值会先圈到 4 位小数, 本仓的 double 承载不圈;
-        //       那是表示层的老账, 与本处选哪枚格式化函数无关。
-        case Vb6Type::Currency: return "vb6_CStrDbl(" + expr + ")";
+        // 账 #305 §11.296 (第四百五十九刀): 出口从 vb6_CStrDbl 换成 Currency 的主人
+        // vb6_CStrCur —— 15 位 Double 口径对 Currency 是错的: 922337203685477.5807 打
+        // "9.22337203685478E+14"、123456789012.3456 丢第 16 位打 "123456789012.346"
+        // (真机 A10/A16/E03)。4 位以内的常见值两枚出口同文, 形状漂移由 bless 登记。
+        case Vb6Type::Currency: return "vb6_CStrCur(" + expr + ")";
         case Vb6Type::Boolean: return "vb6_CStrBool(" + expr + ")";
         case Vb6Type::Byte:   return "vb6_CStrByte(" + expr + ")";
         case Vb6Type::Date:   return "vb6_CStrDate(" + expr + ")";
@@ -452,7 +457,11 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
         // (点「Collection Lookup Sort」/「IListItem Hack」两个单选即复现)。
         // 两支 setter 的第二形参都是 void* bstrText/bstrTag，语义同为 BSTR。
         || writeFn.find("SetControlTag") != std::string::npos
-        || writeFn.find("SetToolTipText") != std::string::npos) {
+        || writeFn.find("SetToolTipText") != std::string::npos
+        // 账 #399 扩展: FontName 写入直连 vb6_SetControlFontName(hwnd, BSTR) 后，
+        // 右值可能是宽字面量 / 普通串；必须按 BSTR 包好（RTL 内部 SysStringLen）。
+        || writeFn.find("SetControlFontName") != std::string::npos
+        || writeFn == "vb6_SetSelText") {
         return wrapToBSTR(valExpr, valueNode);
     }
     // Fix <vbeclipse> 2026-10-06: Picture 属性写遇到 Variant 载体实参 (如
@@ -522,6 +531,49 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
             return writeFn == "vb6_SetSelected"
                        ? ("vb6_VariantToBool(" + valExpr + ")")
                        : ("vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))");
+        }
+    }
+    // .ctl 的 UserControl_ReadProperties 里大量形如
+    //   Txt.BackColor = PropBag.ReadProperty("BackColor", ...)
+    //   Txt.ForeColor = PropBag.ReadProperty("ForeColor", ...)
+    //   Txt.Alignment = PropBag.ReadProperty("Alignment", 0)
+    // 右值直接是 vb6_ComCall(PropBag, L"ReadProperty", ...)（堆上 VARIANT*，不是
+    // vb6_VARIANT 槽，isVariantSlot 不认）。以前裸传给整数形参，取的是指针低位当
+    // 颜色/对齐值 —— SnowCalcBox 的 Txt 背景变成各不相同的随机纯色（绿/橄榄/橙…）。
+    // 对这些数值型控件 setter 统一拆 VARIANT→Long。
+    {
+        const size_t sRawCom = valExpr.find_first_not_of(" \t\r\n(");
+        bool rawCom = false;
+        if (sRawCom != std::string::npos) {
+            static const char* const rawComPrefixes[] = {
+                "vb6_ComCall(", "vb6_ComCallByDispid(",
+                "vb6_ComGetProp(", "vb6_ComGetPropArg("
+            };
+            for (const char* pr : rawComPrefixes) {
+                if (valExpr.compare(sRawCom, strlen(pr), pr) == 0) { rawCom = true; break; }
+            }
+        }
+        if (rawCom) {
+            if (writeFn == "vb6_SetControlBackColor"
+                || writeFn == "vb6_SetControlForeColor"
+                || writeFn == "vb6_SetAlignment"
+                || writeFn == "vb6_SetControlEnabled"
+                || writeFn == "vb6_SetControlVisible"
+                || writeFn == "vb6_SetBorderStyle"
+                || writeFn == "vb6_SetMousePointer"
+                || writeFn == "vb6_SetTabIndex"
+                || writeFn == "vb6_SetTabStop"
+                || writeFn == "vb6_SetTimerInterval"
+                || writeFn == "vb6_SetTimerEnabled"
+                || writeFn == "vb6_SetMultiLine"
+                || writeFn == "vb6_SetScrollBars"
+                || writeFn == "vb6_SetMaxLength"
+                || writeFn == "vb6_SetLocked"
+                || writeFn == "vb6_SetSelStart"
+                || writeFn == "vb6_SetSelLength"
+                || writeFn == "vb6_SetListIndex") {
+                return "vb6_VariantToLong(vb6_VariantFromComResult(" + valExpr + "))";
+            }
         }
     }
     return valExpr;

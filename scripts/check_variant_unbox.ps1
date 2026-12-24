@@ -43,7 +43,10 @@ $pSetlet    = Join-Path $Root 'src\backend\stmt\cgen_setlet.cpp'
 $pCtrl      = Join-Path $Root 'src\backend\cgen_util_ctrl.cpp'
 $pBinary    = Join-Path $Root 'src\backend\expr\cgen_expr_binary.cpp'
 $pNamedArgs = Join-Path $Root 'src\backend\detail\expr\cgen_expr_call_named_args.inc'
-foreach ($p in @($pClasstype, $pHelpers, $pType, $pAssign, $pSetlet, $pCtrl, $pBinary, $pNamedArgs)) {
+# 账 #305 第63刀 (blade-462b): ParamArray 打包提为唯一主人 packParamArrayTail (在 cgen_expr_call.cpp),
+#   named-args 段与 ivref 直调侧都调它 —— R6 的「PA 那站问 AST」判据随之挪到这个主人文件。
+$pExprCall  = Join-Path $Root 'src\backend\expr\cgen_expr_call.cpp'
+foreach ($p in @($pClasstype, $pHelpers, $pType, $pAssign, $pSetlet, $pCtrl, $pBinary, $pNamedArgs, $pExprCall)) {
     if (-not (Test-Path -LiteralPath $p)) { Write-Host ('FAIL: 读不到 ' + $p); exit 1 }
 }
 
@@ -55,6 +58,7 @@ $set = [IO.File]::ReadAllText($pSetlet)
 $ctl = [IO.File]::ReadAllText($pCtrl)
 $bin = [IO.File]::ReadAllText($pBinary)
 $nam = [IO.File]::ReadAllText($pNamedArgs)
+$exp = [IO.File]::ReadAllText($pExprCall)
 
 $viol = @()
 
@@ -131,9 +135,13 @@ if ($bin -match 'vb6_Num_Mod\(\(int32_t\)\(') {
     $viol += 'R5 Mod 那一支还在用裸 (int32_t)() 强转 —— Variant 结构体不能这么转'
 }
 
-# ---- R6: ParamArray 实参那一站问 AST ----
-if ($nam -notmatch 'isVariantSlot\(paArgExpr, node\.positional\[argIdx\]\.get\(\)\)') {
-    $viol += 'R6 ParamArray 实参那一站没问 AST (isVariantSlot(paArgExpr, node.positional[argIdx].get()))'
+# ---- R6: ParamArray 实参那一站问 AST (账 #305 第63刀: 主人挪到 packParamArrayTail/cgen_expr_call.cpp) ----
+if ($exp -notmatch 'isVariantSlot\(paArgExpr, positional\[argIdx\]\.get\(\)\)') {
+    $viol += 'R6 ParamArray 打包主人 packParamArrayTail 没问 AST (isVariantSlot(paArgExpr, positional[argIdx].get()))'
+}
+# 反钉: 主人不许退回只问文本 (nullptr AST)
+if ($exp -match 'isVariantSlot\(paArgExpr, nullptr\)') {
+    $viol += 'R6 packParamArrayTail 还在用只问文本那一半 (nullptr AST) —— AST 丢了'
 }
 
 # ---- R7: census ----
@@ -141,7 +149,7 @@ $census = [pscustomobject]@{
     astAsk = $astAsk; nullAsk = $nullAsk
     defR3 = $defR3; declR3 = $declR3; useR3 = $useR3
 }
-$minLen = @($cls, $hlp, $typ, $asg, $set, $ctl, $bin, $nam) | ForEach-Object { $_.Length } | Measure-Object -Minimum
+$minLen = @($cls, $hlp, $typ, $asg, $set, $ctl, $bin, $nam, $exp) | ForEach-Object { $_.Length } | Measure-Object -Minimum
 if ($minLen.Minimum -lt 1000) {
     $viol += 'R7 源文件读出过短 —— 扫描读空, 不是一条绿着的判据'
 }

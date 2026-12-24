@@ -121,7 +121,7 @@ if (@([regex]::Matches($ctrlText, 'return\s+\(int\)vb6_ScalePxToUser')).Count -n
 }
 
 # ---- S6: 像素闸还在 ----
-$mRead = [regex]::Match($ctrlText, 'int vb6_GeomCacheRead\([\s\S]*?\r?\n\}')
+$mRead = [regex]::Match($ctrlText, '(?:int|double)\s+vb6_GeomCacheRead\([\s\S]*?\r?\n\}')
 if (-not $mRead.Success) {
     $bad += "S6 vb6_GeomCacheRead definition not found"
 } elseif (@([regex]::Matches($mRead.Value, 'vb6_ScaleUserToPx\(')).Count -lt 1) {

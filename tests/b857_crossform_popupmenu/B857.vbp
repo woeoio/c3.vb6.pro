@@ -1,0 +1,7 @@
+Type=Exe
+Form=F1.frm
+Form=F2.frm
+Module=Mod857; Mod857.bas
+Startup="F1"
+HelpFileID=0
+Name="B857"

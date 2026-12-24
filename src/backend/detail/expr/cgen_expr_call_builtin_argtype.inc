@@ -287,26 +287,54 @@
             && node.positional[0] && node.positional[0]->kind == ASTNodeKind::IdentifierExpr) {
             std::string aLower = args[0];
             std::transform(aLower.begin(), aLower.end(), aLower.begin(), ::tolower);
-            if (knownIfaceVars_.count(aLower)) {
-                // Fix 241: 上面的 `.obj` 改写只对 **legacy 胖值结构体**
-                // (vb6_iface_<I>, 字段 obj + vtbl) 成立。新式 ivref 表示
-                // (vb6_ivref_<I>*, 结构体里**只有** vt, 见 ai/022 B04) 没有 .obj
-                // ⇒ 生成 `(This).obj` 直接 C2039。ivref 的薄指针本来就是接口引用
-                // 的地址，与 Fix 215 的 `PtrToObj` 往返同口径 —— 存进去什么、
-                // 取回来就是什么，所以只需把裸指针当 void* 交出去。
-                // 实测 ComCtlsDemo Builds/ListView/ListView.ctl:5226
-                // `ByVal ObjPtr(This)` (This As ISubclass 形参，C 侧 vb6_ivref_ISubclass*)
-                // 与 Builds/ComCtlsBase.bas:786 `ObjPtr(This)`：
-                // 修复前 ListView.c:7552 / ComCtlsBase.c:783 发 `vb6_ObjPtr((This).obj)`
-                // ⇒ C2039×5 + C2198×5。
-                const std::string ifaceNm241 = knownIfaceVars_[aLower];
-                if (!ivrefCType(ifaceNm241).empty()) {
-                    std::string newVal = "(void*)(" + args[0] + ")";
-                    replaceInArgList108c(args[0], newVal);
-                    args[0] = newVal;
-                    argsFixed108c = true;
-                } else {
-                    std::string newVal = "(" + args[0] + ").obj";
+            // 账 #305 第四百卅八刀 (独立专项 S2, 设计 §3.A 路线 B): 「这枚表达式是不是新式接口
+            // 视图薄指针」用唯一主人 ifaceViewOfExpr 问 (先查新式名册 knownIvrefVars_, 再退
+            // inferClassTypeOfExpr+ivrefCType)。此前本支只查 legacy knownIfaceVars_, 漏掉
+            // CTimer.Create(ByVal Owner As ITimer) 的 Owner —— 它登记进的是新式那张 roster。
+            // 命中新式 ivref → 交 shadow 可分派入口 vb6_ObjPtrDispatchable (未登记组合表时运行期
+            // 回落成原 ivref, 与 vb6_ObjPtr 同值 ⇒ 在 #2 生成组合表之前本刀行为一字不变)。
+            const std::string ivNm438 = ifaceViewOfExpr(*node.positional[0]);
+            if (!ivNm438.empty() && !ivrefCType(ivNm438).empty()) {
+                // Fix 241: ivref 的薄指针本来就是接口引用的地址 (结构体只有 vt 一格, 无 .obj),
+                // 把裸指针当 void* 交出去, 与 Fix 215 的 PtrToObj 往返同口径。
+                std::string newVal = "(void*)(" + args[0] + ")";
+                replaceInArgList108c(args[0], newVal);
+                args[0] = newVal;
+                callee = "vb6_ObjPtrDispatchable";
+                argsFixed108c = true;
+            } else if (knownIfaceVars_.count(aLower)) {
+                // legacy 胖值结构体 vb6_iface_<I> { vtbl, obj }: ObjPtr 交 .obj (Fix 108c-3 原样,
+                // callee 仍是 vb6_ObjPtr, 不扩面)。
+                std::string newVal = "(" + args[0] + ").obj";
+                replaceInArgList108c(args[0], newVal);
+                args[0] = newVal;
+                argsFixed108c = true;
+            } else if (tvSinkClasses_ && !tvSinkClasses_->empty()) {
+                // 账 #305 第50刀 (blade-457): `ObjPtr(<实现了 typelib 纯 vtable sink 的类实例>)`。
+                //   类类型变量 → 前两支都不命中 (既非 ivref 视图, 也不在 knownIfaceVars_), 旧版直落
+                //   `vb6_ObjPtr(裸 vb6_cls_*)` → 交的是对象基址 (+0=__comObj, New 后 NULL) → 外部 COM 方
+                //   (WebView2) 拿它当接口指针 QI → [*obj]=0 → 空指针 AV / handler Invoke 落错槽。
+                //   native VB6 的 ObjPtr 走 EVENT_SINK 交真 COM 对象。这里对 sink 类改道 `vb6_tv_thin_<cls>`
+                //   (emitTypelibSinkImplTables 已发: 实例 → &me->__iv_<canon>, 其 QI 应答本类全部 sink 真 IID)。
+                //   门控死在 tvSinkClasses_ (仅"实现≥1 typelib 纯 sink 的类") ⇒ 普通类/控件 ObjPtr 逐字节不变。
+                const std::string tvCls457 = inferClassTypeOfExpr(*node.positional[0]);
+                // blade-457: 仅当操作数是**真正的类实例** (其声明类型是工程 Class 符号) 才改道 canon 薄指针。
+                //   接口类型变量/形参 (As IVBWebView2...) 的 ObjPtr 不该再 canonicalize —— 它已是该接口的薄
+                //   ivref (由 class→interface 实参转换按目标接口填好), 直落 vb6_ObjPtr((*var)) 交回该接口指针。
+                //   否则 knownClassVars_ 按名漏答 (同名类形/局部) 会把接口形参误判成类 → 塌回 canon。
+                bool operandIsClassInst457 = false;
+                if (!tvCls457.empty()) {
+                    const IdentifierExpr& idn457 = static_cast<const IdentifierExpr&>(*node.positional[0]);
+                    const Symbol* sym457 = symTab_.lookup(idn457.name);
+                    if (sym457 && !sym457->variableTypeName.empty()
+                        && (sym457->kind == SymbolKind::Variable || sym457->kind == SymbolKind::Parameter)) {
+                        const Symbol* clsSym457 = symTab_.lookup(sym457->variableTypeName);
+                        operandIsClassInst457 = (clsSym457 && clsSym457->kind == SymbolKind::Class);
+                    }
+                }
+                if (!tvCls457.empty() && operandIsClassInst457
+                    && tvSinkClasses_->count(Symbol::toLower(tvCls457))) {
+                    std::string newVal = "vb6_tv_thin_" + cIdent(tvCls457) + "((void*)(" + args[0] + "))";
                     replaceInArgList108c(args[0], newVal);
                     args[0] = newVal;
                     argsFixed108c = true;

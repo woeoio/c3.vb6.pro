@@ -25,7 +25,10 @@
 emit_exit = 0
 error_count = 0
 stdout_min_bytes = 50000000
+# 2026-12-24: default /O2 (b883) shrinks the x86 PhotoDemon.exe from ~13.5 MB to 9547264 bytes
+# (run 51489588468, EMIT_EXIT=0/error-diags=0/BUILD_EXIT=0; only old 12 MB floor tripped).
+# Floor lowered to 9000000 (~6% below observed) so missing/early-crash exe still fails.
 # build: the real cl/link x86 build. 0 = a clean build is required; any non-zero build_exit fails.
-# exe_min_bytes: floor below the known-good 13513728-byte PhotoDemon.exe.
+# exe_min_bytes: floor below the observed 9547264-byte /O2 PhotoDemon.exe.
 build_exit = 0
-exe_min_bytes = 12000000
+exe_min_bytes = 9000000

@@ -439,11 +439,11 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 45
-    # 账 #305 工具刀 (2026-11-25, 不占刀号): gui 那一格不阻塞。
-    # 那一族的判据是 CopyFromScreen 抳真桌面 + 墨水计数/几何 (DPI/主题/字体版本一动就漂)，
-    # 当阻塞门用就是拿环境噪声当回归信号；它仍会跑、仍会把每条失败写成 ::error::，
-    # 只是不许把整条流水线拉红。
-    continue-on-error: ${{ matrix.category == 'gui' }}
+    # 账 #305 工具刀 (2026-11-25, 不占刀号): gui 整张表不阻塞 —— 判据是 CopyFromScreen
+    # 抓真桌面 + 墨水计数/几何 (DPI/主题/字体版本一动就漂)，当阻塞门用就是拿环境噪声
+    # 当回归信号；它仍会跑、仍会把每条失败写成 ::error::。continue-on-error 挂在下面
+    # "Run regression" 那一步上（不再挂 job 上）；随后单独一步只跑确定性回归夹具
+    # uc_print_container，该步无 continue-on-error，红就真拦。
     defaults:
       run:
         shell: pwsh
@@ -610,6 +610,8 @@ jobs:
       # store 是 runner 本地的、跑完即弃 ⇒ 产 obj 的机器与用 obj 的机器同一台，不跨机错配。
       # 编译器自己的默认路径仍是关的；要退回今天这条老路，删掉这个开关即可。
       - name: "Run regression (${{ matrix.category }}${{ matrix.shard && format(' #{0}', matrix.shard) || '' }})"
+        # 整张 GUI 表继续非阻塞；确定性夹具 uc_print_container 在下一步单独阻塞跑。
+        continue-on-error: ${{ matrix.category == 'gui' }}
         shell: pwsh
         run: |
           # §B92：门红的时候本机只拿得到「exit code 1」—— job 日志与 artifact 端点要 actions:read，
@@ -691,6 +693,36 @@ jobs:
             Write-Host "::error::no run_tests Results line -- naming is not trustworthy (the run may have stopped before the summary)"
           } elseif ($named.Count -lt $tally) {
             Write-Host ("::error::harness tallied " + $tally + " failures but naming found only " + $named.Count + " -- some failure lines are outside the matcher, fix this cell")
+          }
+          exit $rc
+
+      # 账 #305 后补: 定向阻塞回归。整张 gui 表仍非阻塞 (continue-on-error 在上一步),
+      # 但 uc_print_container 是确定性夹具（无单实例竞争/不依赖外部 OCX，判据只有两条：
+      # UserControl.Print 的 tab 文本暗像素、ControlContainer 沉底后页面红底可见），
+      # 单独重跑这一例且无 continue-on-error —— 回归时真拦，不让它混在非阻塞表里被忽略。
+      - name: "Targeted regression (uc_print_container)"
+        if: ${{ matrix.category == 'gui' }}
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1 -Category gui -GuiCase uc_print_container -Incremental -Verbose
+          $rc = $LASTEXITCODE
+          if ($rc -eq 2) {
+            Write-Host "::error::uc_print_container SKIP (无交互桌面，不能把像素判据降级为绿)"
+            exit 2
+          }
+          exit $rc
+
+      # 定向阻塞回归: UC ambient 默认 BTNFACE 背景，以及外部 COM 对象字段 Destroy 走 ReleaseObject
+      # （防止 frmOption 属性页白块与关闭时 0xC000041D 崩溃回归）。
+      - name: "Targeted regression (uc_ambient_default)"
+        if: ${{ matrix.category == 'gui' }}
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1 -Category gui -GuiCase uc_ambient_default -Incremental -Verbose
+          $rc = $LASTEXITCODE
+          if ($rc -eq 2) {
+            Write-Host "::error::uc_ambient_default SKIP (no interactive desktop; pixel criterion must not be downgraded)"
+            exit 2
           }
           exit $rc
 

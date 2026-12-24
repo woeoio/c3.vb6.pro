@@ -11,7 +11,7 @@
         sym->constType = type;
         sym->constIntValue = intVal;
         sym->isBuiltin = true;
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
 
     // MsgBox 返回值常量
@@ -75,7 +75,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
         sym->constType = Vb6Type::String;
         sym->constStringValue = val;
         sym->isBuiltin = true;
-        symTab_.define(std::move(sym));
+        tab.define(std::move(sym));
     };
     addStrConst("vbCr", "\r");
     addStrConst("vbLf", "\n");
@@ -381,7 +381,7 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     // (本文件其余 addConst 无此问题: 每模块独立 SymbolTable, 各自 registerBuiltins
     // 恰好一次; 只有"typelib 先注册了同名"这一种撞法。)
     auto addConstIfAbsent44 = [&](const char* name, Vb6Type type, long long intVal) {
-        if (symTab_.lookupModule(Symbol::toLower(name))) return;
+        if (tab.lookupModule(Symbol::toLower(name))) return;
         addConst(name, type, intVal);
     };
 
@@ -483,9 +483,9 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConstIfAbsent44("vbfirstdayofweek", Vb6Type::Long, 1);
     addConstIfAbsent44("vbfirstweekofyear", Vb6Type::Long, 1);
     addConstIfAbsent44("vblogeventtypeconstant", Vb6Type::Long, 1);
-    addConstIfAbsent44("vblogeventtypeerror", Vb6Type::Long, 4);
-    addConstIfAbsent44("vblogeventtypeinformation", Vb6Type::Long, 2);
-    addConstIfAbsent44("vblogeventtypewarning", Vb6Type::Long, 3);
+    addConstIfAbsent44("vblogeventtypeerror", Vb6Type::Long, 1);
+    addConstIfAbsent44("vblogeventtypeinformation", Vb6Type::Long, 4);
+    addConstIfAbsent44("vblogeventtypewarning", Vb6Type::Long, 2);
     addConstIfAbsent44("vbsimple", Vb6Type::Long, 256);
     addConstIfAbsent44("vbsrcand", Vb6Type::Long, 8913094);
     addConstIfAbsent44("vbsrccopy", Vb6Type::Long, 13369376);
@@ -508,3 +508,32 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConstIfAbsent44("vbPicTypeIcon", Vb6Type::Long, 3);
     addConstIfAbsent44("vbPicTypeMetafile", Vb6Type::Long, 2);
     addConstIfAbsent44("vbPicTypeNone", Vb6Type::Long, 0);
+
+    // VBA.MsgBoxStyle 枚举: APIBible 使用 VbMsgBoxStyle.vbCritical.
+    // 枚举成员引用由后端 enumMemberValues 内联成整数常量.
+    {
+        auto msgBoxEnum = std::make_unique<Symbol>(SymbolKind::EnumType, "VbMsgBoxStyle",
+            Vb6Type::Long, SourceLocation{}, AccessLevel::Public);
+        msgBoxEnum->isBuiltin = true;
+        msgBoxEnum->enumMemberValues["vbokonly"] = 0;
+        msgBoxEnum->enumMemberValues["vbokcancel"] = 1;
+        msgBoxEnum->enumMemberValues["vbabortretryignore"] = 2;
+        msgBoxEnum->enumMemberValues["vbyesnocancel"] = 3;
+        msgBoxEnum->enumMemberValues["vbyesno"] = 4;
+        msgBoxEnum->enumMemberValues["vbretrycancel"] = 5;
+        msgBoxEnum->enumMemberValues["vbcritical"] = 16;
+        msgBoxEnum->enumMemberValues["vbquestion"] = 32;
+        msgBoxEnum->enumMemberValues["vbexclamation"] = 48;
+        msgBoxEnum->enumMemberValues["vbinformation"] = 64;
+        msgBoxEnum->enumMemberValues["vbdefaultbutton1"] = 0;
+        msgBoxEnum->enumMemberValues["vbdefaultbutton2"] = 256;
+        msgBoxEnum->enumMemberValues["vbdefaultbutton3"] = 512;
+        msgBoxEnum->enumMemberValues["vbdefaultbutton4"] = 768;
+        msgBoxEnum->enumMemberValues["vbapplicationmodal"] = 0;
+        msgBoxEnum->enumMemberValues["vbsystemmodal"] = 4096;
+        msgBoxEnum->enumMemberValues["vbmsgboxhelpbutton"] = 16384;
+        msgBoxEnum->enumMemberValues["vbmsgboxsetforeground"] = 65536;
+        msgBoxEnum->enumMemberValues["vbmsgboxright"] = 524288;
+        msgBoxEnum->enumMemberValues["vbmsgboxrtlreading"] = 1048576;
+        tab.define(std::move(msgBoxEnum));
+    }

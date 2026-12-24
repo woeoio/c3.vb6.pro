@@ -57,6 +57,30 @@
                 static_cast<IdentifierExpr&>(*node.positional[i]).name);
             if (knownFormModuleNames_.count(formArg2113)) suppressDefaultProp_ = true;
         }
+        if ((callee == "vb6_LoadForm" || callee == "vb6_UnloadForm")
+            && node.positional[i] && node.positional[i]->kind == ASTNodeKind::IndexOrCallExpr) {
+            // `Load Me.cmdList(i)` / `Unload Frame(i)`: 实参是控件数组元素对象,
+            // 不能折默认属性（否则 ReadProperty/Text 被送去 Load）。
+            auto& ixArg = static_cast<IndexOrCallExpr&>(*node.positional[i]);
+            std::string caNameArg;
+            if (ixArg.callee && ixArg.callee->kind == ASTNodeKind::IdentifierExpr) {
+                caNameArg = static_cast<IdentifierExpr&>(*ixArg.callee).name;
+            } else if (ixArg.callee && ixArg.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& maArg = static_cast<MemberAccessExpr&>(*ixArg.callee);
+                if (maArg.object && maArg.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                    bool baseSelf = (maArg.object->kind == ASTNodeKind::MeExpr);
+                    if (maArg.object->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string bl = Symbol::toLower(static_cast<IdentifierExpr&>(*maArg.object).name);
+                        baseSelf = (bl == "me" || bl == "usercontrol"
+                                    || bl == Symbol::toLower(moduleName_)
+                                    || (!knownFormName_.empty() && bl == knownFormName_));
+                    }
+                    if (baseSelf) caNameArg = maArg.memberName;
+                }
+            }
+            if (!caNameArg.empty() && knownControlArrays_.count(Symbol::toLower(caNameArg)))
+                suppressDefaultProp_ = true;
+        }
         // 账 #305 第三百八十七刀: 形参是**标准控件类** (`As ListBox`/`As ComboBox`/…)
         // 与 `As Object` 同档对象槽 —— VB6 `Sub SetScroll(ByVal lBx As ListBox)` +
         // `Call SetScroll(lstListCheckBox)` 交出的是控件对象引用 (callee 里 `lBx.hWnd`
@@ -88,6 +112,45 @@
                 suppressDefaultProp_ = true;
             }
         }
+        /* 控件数组元素作实参 (`GetWord(TxtShow(Index), pos)`, 形参 `As TextBox`) 与
+         * 裸控件名同一档: VB6 交的是控件对象引用, 不是元素默认属性 `.Text`。
+         * 旧发码把 `TxtShow(Index)` 折成 `.Text` 的 BSTR 再装进 VARIANT 传给
+         * `void** txt`, 被调方 `*txt` 读到的不是控件句柄 -> MouseMove 悬停即
+         * 0xC0000005 (API_Bible MyMultiTextBox.GetWord)。 */
+        if (paramObjLike387 && node.positional[i]
+            && node.positional[i]->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& ixArg387 = static_cast<IndexOrCallExpr&>(*node.positional[i]);
+            bool isCtrlArrElemArg387 = false;
+            if (ixArg387.callee && ixArg387.callee->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string caLower387 = Symbol::toLower(
+                    static_cast<IdentifierExpr&>(*ixArg387.callee).name);
+                if (knownControlArrays_.count(caLower387)) isCtrlArrElemArg387 = true;
+            } else if (ixArg387.callee && ixArg387.callee->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& maArg387ca = static_cast<MemberAccessExpr&>(*ixArg387.callee);
+                const std::string caLower387 = Symbol::toLower(maArg387ca.memberName);
+                const std::string formScope387 = maArg387ca.object
+                    ? formNameOfRefExpr(*maArg387ca.object) : std::string();
+                if ((!formScope387.empty()
+                     && ctrlArrayElemDefaultProp(formScope387, maArg387ca.memberName).folds)
+                    || (formScope387.empty() && knownControlArrays_.count(caLower387))) {
+                    isCtrlArrElemArg387 = true;
+                }
+            }
+            if (isCtrlArrElemArg387) suppressDefaultProp_ = true;
+        }
+        /* 账 #305 第65刀: 同一档的跨窗体形 (`Call f(frmMain.picAsh)` 传 Object 形参) ——
+         * 交控件对象本身, 不折默认属性。 */
+        if (paramObjLike387 && node.positional[i]
+            && node.positional[i]->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maArg387 = static_cast<MemberAccessExpr&>(*node.positional[i]);
+            if (maArg387.object) {
+                const std::string formArg387 = formNameOfRefExpr(*maArg387.object);
+                if (!formArg387.empty()
+                    && findExternalFormControl(formArg387, maArg387.memberName) != nullptr) {
+                    suppressDefaultProp_ = true;
+                }
+            }
+        }
         // 账 §42: 形参是**工程内 UserControl**（`ByRef tudSource As pdSpinner`）时与 Object 同档。
         // 判据问 cParamClassPtrType —— "这个槽收不收类实例指针"的唯一口径：类形参在语义层被
         // 折成 Variant，typeRefName 是空的，只有它答得出 `vb6_cls_X*`。
@@ -106,7 +169,19 @@
                 }
             }
         }
-        emitExpr(*node.positional[i]);
+        {
+            // b878: 被调方是 ByRef 数组形参时，整体数组实参要让 prelude 发载体左值本身
+            // （即使是 2D 动态数组，也不能在实参位被折成 vb6_VariantArray 临时对象），
+            // 否则下方只能对临时值取址，调用方数组槽永远不被 Clear/ReDim 写回。
+            bool savedWholeArrLv = wholeArrayLvalue_;
+            if (i < calleeParams.size() && node.positional[i]
+                && (static_cast<uint16_t>(calleeParams[i].type) & static_cast<uint16_t>(Vb6Type::Array))
+                && isWholeArrayRef(node.positional[i].get())) {
+                wholeArrayLvalue_ = true;
+            }
+            emitExpr(*node.positional[i]);
+            wholeArrayLvalue_ = savedWholeArrLv;
+        }
         suppressDefaultProp_ = savedSuppressProp;
       // COM属性标记残留: MsgBox dic.Count 等场景 — 参数是COM属性读取但标记未被消费
         // 统一用后期绑定(IDispatch), 避免vtable签名不匹配问题
@@ -139,11 +214,24 @@
                 isEarlyBoundCom_ = false;
                 const Symbol* comSym = earlyBoundSym_;
                 earlyBoundSym_ = nullptr;
-                std::string getter = comGetterExpr(comSigViewOf(comSym, memName), objExpr, memName);
-                // 表里没有确认的 getter ⇒ 这枚成员读按 VARIANT 收（原本就是这条兜底）。
-                lastExpr_ = getter.empty()
-                    ? "vb6_VariantFromComResult(vb6_ComGetProp(" + objExpr + ", L\"" + memName + "\"))"
-                    : getter;
+                bool rawArgDone = false;
+                if (isRawVtableSymbol(comSym)) {
+                    ComSigView svRawArg = comSigViewOf(comSym, memName);
+                    std::string rawGetArg;
+                    if (svRawArg.isGet
+                        && emitRawVtableGetterExpr(comSym, objExpr, memName, svRawArg.sig, rawGetArg)) {
+                        isComMarker_ = false;
+                        lastExpr_ = rawGetArg;
+                        rawArgDone = true;
+                    }
+                }
+                if (!rawArgDone) {
+                    std::string getter = comGetterExpr(comSigViewOf(comSym, memName), objExpr, memName);
+                    // 表里没有确认的 getter ⇒ 这枚成员读按 VARIANT 收（原本就是这条兜底）。
+                    lastExpr_ = getter.empty()
+                        ? "vb6_VariantFromComResult(vb6_ComGetProp(" + objExpr + ", L\"" + memName + "\"))"
+                        : getter;
+                }
             } else {
                 lastExpr_ = "vb6_VariantFromComResult(vb6_ComGetProp(" + objExpr + ", L\"" + memName + "\"))";  /* P25: late-bound VARIANT */
             }
@@ -383,8 +471,24 @@
                 // ClsTreeExplorer.GetSpecialFolder 正是这样读的。
                 const std::string argFsLenPre = (i < node.positional.size() && node.positional[i])
                     ? fixedStrLenOfExpr(*node.positional[i]) : std::string();
-                ansiOutParams_.push_back({ansiVar, argVal,
-                    argFsLenPre.empty() ? "0" : argFsLenPre});
+                // 账 #305 第四百十三刀: 变长 `Dim s As String` 缓冲 (预填 String$(n,0))
+                // 也必须**整幅保留原长回写 (含尾部 NUL)**, 与定长串同口径 —— VB6 里
+                // ByVal String 作可写缓冲, API 就地写字节不改字符串长度, 于是
+                // `Left$(sBuf, InStr(sBuf, Chr$(0)) - 1)` 能定位终止符 (McListBox
+                // GetVolumeLabel 正是这一形; 旧按 NUL 截断把尾部 NUL 丢了 → InStr=0
+                // → Left$(-1) err=5 → 列表循环 abort)。此处运行时原长 = API 调用前
+                // argVal 的 BSTR 长度 (此刻 argVal 尚未被回写, vb6_Len 安全重取;
+                // 定长/字面量已在上面分支处理, 这条只覆盖变长可赋值左值)。
+                std::string capExprOut;
+                if (!argFsLenPre.empty()) {
+                    capExprOut = argFsLenPre;                       /* 定长串: 编译期 N */
+                } else {
+                    const std::string capVar = "_abcap_" + std::to_string(ansiCounter_++);
+                    c_.emitLine("int32_t " + capVar + " = vb6_BSTR_ToANSILen(" + argVal +
+                        ");  /* 账 #305 第四百十三刀: 变长 ByVal String 缓冲保留运行时 ANSI 字节长 */");
+                    capExprOut = capVar;
+                }
+                ansiOutParams_.push_back({ansiVar, argVal, capExprOut});
             }
             argVal = ansiVar;
           }
@@ -550,6 +654,55 @@
         }
         bool calleeParamIsArray = (i < calleeParams.size()
             && (static_cast<uint16_t>(calleeParams[i].type) & static_cast<uint16_t>(Vb6Type::Array)));
+        // 账 #305 第50刀 (blade-450 方案2 路1): ByRef 形参类型是 typelib 纯 vtable sink 接口, 且实参
+        //   是"实现了该 sink 的类实例" → 交回该实例的**规范薄 COM 指针** (`vb6_tv_thin_<cls>(var)`)
+        //   到一个临时量, 传 `&_t`。于是被调方 `vb6_ObjPtr(*oHandler)` 拿到的是合法 IUnknown →
+        //   WebView2 QI 命中真 IID (emitTypelibSinkImplTables 已让 QI 认所有兄弟 sink 真 IID)。
+        //   真语料 VBWebView2: pvCreateWebView2Environment(..., oHandler As IVBWebView2...Handler)
+        //   收 cWebView2Callback 实例, 再 CreateCoreWebView2EnvironmentWithOptions(..., ObjPtr(oHandler))。
+        //   刻意窄: 只在"形参名∈typelibSinks_ ∧ 实参类∈tvSinkClasses_"时接管, 其余 ByRef 一律不碰。
+        if (isByRef && !calleeParamIsArray && i < calleeParams.size() && i < node.positional.size()
+            && node.positional[i] && tvSinkClasses_ && !tvSinkClasses_->empty()) {
+            const std::string tvSnk = tvSinkNameOfType(calleeParams[i].typeRefName);
+            const std::string tvCls = inferClassTypeOfExpr(*node.positional[i]);
+            if (!tvSnk.empty() && !tvCls.empty()
+                && tvSinkClasses_->count(Symbol::toLower(tvCls))) {
+                const std::string tTv = "vb6_argtmp_tv_" + cIdent(tvCls) + "_"
+                                        + std::to_string(tempCounter_++);
+                // blade-457 遗留1: 按**形参目标 sink 接口**(tvSnk)取该实例内对应 `__iv_<tvSnk>` 字段,
+                //   不再统一交 canon(=first sink)。否则 oOptions/oHandler 都塌成同一 canon, WebView2
+                //   直接按 handler vtable slot3 调 Invoke 会落到 options 成员 → completion 丢失。
+                c_.addPending("void* " + tTv + " = vb6_tv_thin_" + cIdent(tvCls) + "_"
+                              + cIdent(tvSnk) + "((void*)(" + argVal + "));  /* blade-457: 类实例→指定 sink 薄指针 */");
+                argVal = "&" + tTv;
+                isByRef = false;   // 已自带 &
+            }
+        }
+        // 账 #305 第四百卅十一刀 (#1): VB6 经典"括号陷阱"——`SubName (x)`（或 `SubName((x))`）
+        // 使实参按**表达式**求值 ⇒ ByRef 形参收到**副本**（调用方 x 不被回写）。parser 给被
+        // 括号裹的可寻址实参标 parenthesized（见 parser_stmt_assign 末尾 / parseParenthesizedExpr）。
+        // 这里把这类实参发成**数值标量副本地址** `&(T){x}`（复合字面量，与既有 rvalue-byref 同族），
+        // 而非 `&x`。**刻意只吃数值标量(Int*/UInt*/float/double/bool)的简单可寻址实参**：BSTR/
+        // Variant/Object/数组/UDT/表达式实参一律留各自既有路（BSTR 交给 Variant→BSTR 转换、
+        // Variant/Object 有引用语义浅拷贝会双释放），把影响面锁死在最安全的数值副本，避免
+        // 误伤 VBFlexGrid 一类 `Sub (variantAsStr)` 的既有正确转换。
+        if (isByRef && !calleeParamIsArray && i < calleeParams.size()
+            && i < node.positional.size() && node.positional[i]
+            && node.positional[i]->parenthesized) {
+            auto ak411 = node.positional[i]->kind;
+            bool simpleLvalue411 = (ak411 == ASTNodeKind::IdentifierExpr
+                || ak411 == ASTNodeKind::MemberAccessExpr
+                || ak411 == ASTNodeKind::WithMemberExpr);
+            std::string vt411 = mapType(calleeParams[i].type);
+            bool numericScalar411 = (vt411 == "double" || vt411 == "float"
+                || vt411 == "int32_t" || vt411 == "int64_t" || vt411 == "int16_t"
+                || vt411 == "int8_t" || vt411 == "uint32_t" || vt411 == "uint64_t"
+                || vt411 == "uint16_t" || vt411 == "uint8_t" || vt411 == "bool");
+            if (simpleLvalue411 && numericScalar411) {
+                argVal = "&((" + vt411 + "){" + argVal + "})";
+                isByRef = false;   // 已自带 &，跳过下面各 byref 取址分支
+            }
+        }
         // Fix 431: 隐式 String → 数值实参 (工程内过程的 ByVal 数值形参)。
         // VB6 允许 `Foo "123"` / 把 String 变量交给 ByVal Long 形参, 运行期按 CLng
         // 规则解析; C 侧 BSTR 是 wchar_t*, 裸交给 int32_t 只会把指针低位截断成数
@@ -628,7 +781,16 @@
             //   (*Data) 形态由下方 (*x) 分支还原为 Data, 不在此处处理 (其还原走
             //   calleeParamIsArray 分支把 (*x) → x).
             bool wholeArr158 = false;
-            if (calleeParamIsArray && argVal.rfind("VB6_SA_AT(", 0) == 0) {
+            // b878: 整体数组实参已由 prelude 发成载体左值（arr / me->field / VB6_SA_AT(...).field）
+            // 时，ByRef 数组形参要的是「载体槽地址」。上方 Fix 158b 只覆盖 VB6_SA_AT(T, arr, 0)
+            // 的三段形，这里统一为整枚数组左值取址，避免又落回复合字面量临时对象。
+            if (calleeParamIsArray && node.positional[i]
+                && isWholeArrayRef(node.positional[i].get())
+                && !(argVal.size() > 3 && argVal.substr(0, 2) == "(*" && argVal.back() == ')')) {
+                argVal = "&(" + argVal + ")";
+                wholeArr158 = true;
+            }
+            if (calleeParamIsArray && !wholeArr158 && argVal.rfind("VB6_SA_AT(", 0) == 0) {
                 std::string inner158 = argVal.substr(10);
                 if (!inner158.empty() && inner158.back() == ')') inner158.pop_back();
                 std::vector<std::string> parts158;
@@ -848,7 +1010,10 @@
                 // 典型: PolyPolygon(hDC, uPoints(0), aSizes(0), nCount)
                 //   uPoints(0) → VB6_SA_AT(vb6_type_POINTAPI, uPoints, 0)
                 //   应生成 (void*)&(VB6_SA_AT(...)) 而非 (&(vb6_VARIANT){.bstrVal=...})
-                bool isSaAtExpr = (argValLv.find("VB6_SA_AT(") == 0);
+                bool isSaAtExpr = (argValLv.find("VB6_SA_AT(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT2(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT3(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT4(") == 0);
                 if (isSaAtExpr && !isAsAnyParam && !isUdtByRefParam) {
                     // 数组元素作为 ByRef 参数: 当 calleeParams 缺失或类型不匹配时,
                     // 对 Declare 函数的 As Any 参数一律传 void*
@@ -898,7 +1063,10 @@
                         }
                         if (chainSubscriptDepth != 0) isUdtFieldChain = false;
                     }
-                    bool isSaAt = (argValLv.find("VB6_SA_AT(") == 0);
+                    bool isSaAt = (argValLv.find("VB6_SA_AT(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT2(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT3(") == 0
+                                   || argValLv.find("VB6_SA_ND_AT4(") == 0);
                     // Fix 086: 宏常量/NULL 不是左值 — TLS_LOCAL_LEGACY_VERSION 是
                     // #define, &(宏) → C2101; NULL 同理.
                     bool isConstMacro = (argValLv == "NULL") || isConstIdent(argValLv);
@@ -1116,6 +1284,11 @@
                             break;
                         }
                     }
+                }
+                if (argVal == "vb6_UserControl_ScaleWidth"
+                    || argVal == "vb6_UserControl_ScaleHeight") {
+                    // 宏展开是函数调用, 不可取址 — 走复合字面量分支.
+                    isSimpleIdent = false;
                 }
                 if (isSimpleIdent && !argVal.empty()) {
                     // Fix 079: If the simple identifier is a ByRef param of the current function,
@@ -1628,6 +1801,11 @@
                         argValLv092z = argValLv092z.substr(0, lvCmPos092z);
                     }
                     bool isLvChain092z = !argValLv092z.empty() && (std::isalpha(static_cast<unsigned char>(argValLv092z[0])) || argValLv092z[0] == '_');
+                    // b903 (VBDX9 CWLoadPic: D3DXCreateTextureFromFileExW(..., Pic.Tex)):
+                    // 解引用字段链 `(*p).Field` 同样可寻址。旧扫描不认括号，会把上面
+                    // Fix 090k 判出的 true 又扫回 false，落到 `(&(intptr_t){(*Pic).Tex})`
+                    // 复合字面量副本 —— 出参纹理指针写进临时量即丢，Pic.Tex 永远 NULL。
+                    size_t scanStart092z = 0;
                     if (!isLvChain092z && argValLv092z.size() > 2 && argValLv092z[0] == '(' && argValLv092z[1] == '*') {
                         // Fix 090k: (*ptr)->field / (*ptr).field 解引用字段链也是左值
                         int depth092z = 0;
@@ -1642,6 +1820,7 @@
                                          (argValLv092z[ci092z + 1] == '-' && ci092z + 2 < argValLv092z.size()
                                           && argValLv092z[ci092z + 2] == '>'))) {
                                         isLvChain092z = true;
+                                        scanStart092z = ci092z + 1;  // 跳过 (*...) 组，只校验后续字段链
                                     }
                                     break;
                                 }
@@ -1683,12 +1862,17 @@
                             }
                         }
                     }
+                    // UC 文件顶部把这两个宏定义成 vb6_UC_Scale*Of((void*)me), 不是左值, 不能取址.
+                    if (argValLv092z == "vb6_UserControl_ScaleWidth"
+                        || argValLv092z == "vb6_UserControl_ScaleHeight") {
+                        isLvChain092z = false;
+                    }
                     if (isSaAtField113f) isLvChain092z = true;
                     if (isLvChain092z && !isSaAtField113f) {
-                        for (size_t ci092z = 0; ci092z < argVal.size(); ci092z++) {
-                            char c092z = argVal[ci092z];
+                        for (size_t ci092z = scanStart092z; ci092z < argValLv092z.size(); ci092z++) {
+                            char c092z = argValLv092z[ci092z];
                             if (std::isalnum(static_cast<unsigned char>(c092z)) || c092z == '_' || c092z == '.') continue;
-                            if (c092z == '-' && ci092z + 1 < argVal.size() && argVal[ci092z + 1] == '>') { ci092z++; continue; }
+                            if (c092z == '-' && ci092z + 1 < argValLv092z.size() && argValLv092z[ci092z + 1] == '>') { ci092z++; continue; }
                             isLvChain092z = false;
                             break;
                         }
@@ -1741,6 +1925,17 @@
                     bool isClassSlot092r = false;
                     if (i < calleeParams.size()) {
                         cType = mapType(calleeParams[i].type);
+                        // 与定义侧 makeParamCType 同口径: 标准控件类形参 (As TextBox) 的
+                        // 符号表 type 被折成 Variant, mapType 给出 vb6_VARIANT; 实际 C
+                        // 形参是 void**。控件数组元素 `TxtShow(Index)` / 裸控件实参必须
+                        // 按声明名映射成 void*, 否则被被调方按 void** 解引用时读到的是
+                        // VARIANT 的 vt 字段而非控件句柄 (API_Bible GetWord 悬停 AV)。
+                        if (paramObjLike387 && cType == "vb6_VARIANT"
+                            && !calleeParams[i].typeRefName.empty()) {
+                            const std::string declaredCtlType =
+                                cTypeForDeclaredTypeName(calleeParams[i].typeRefName);
+                            if (declaredCtlType == "void*") cType = declaredCtlType;
+                        }
                         // Fix 092e: ByRef 数组形参 (如 cToolsUtf8.Decode(ByRef
                         // Utf() As Byte)) 的 C 形参是 vb6_SafeArray1D** (Fix 078
                         // rev2), 复合字面量类型必须一致 — mapType(Byte|Array)
@@ -2155,6 +2350,80 @@
                     std::string ivField = "__iv_" + cIdent(ivFix->name);
                     argVal = "(vb6_ivref_" + cIdent(ivFix->name) + "*)&((" + argVal
                            + ")->" + ivField + ")";
+                }
+            }
+        }
+
+        // KafraDesk 运行期验收: 窗体 `Me` 传给 legacy/typelib COM 接口形参
+        // (`mySubClass.Subclass Me.hWnd, Me`, 形参 `Owner As WinSubHook.iSubclass`,
+        // C 侧 `vb6_ComIface_iSubclass**`)。旧发码把 `&vb6_hwnd_frmPopup` (HWND 的
+        // 地址) 直接顶成接口指针 ⇒ cSubclass 里 `ObjPtr(Owner)` 解引用 HWND 崩 AV。
+        // 改成交 `emitFormLegacyComIfaceImplTables` 发在同 TU 的静态薄接口对象指针
+        // 变量的地址 (ByVal 则传其值), 槽 7/8 的 stdcall thunk 接住壳代码回调。
+        if (isFormModule_ && !formImplIfaces_.empty()
+            && i < calleeParams.size()
+            && node.positional[i] && node.positional[i]->kind == ASTNodeKind::MeExpr
+            && cTypeIvfix.empty() && !calleeParams[i].typeRefName.empty()
+            && !ivLookupIface(calleeParams[i].typeRefName)) {
+            const std::string ifaceRaw = calleeParams[i].typeRefName;
+            const std::string ifaceLow = Symbol::toLower(ifaceRaw);
+            const size_t lastDot = ifaceRaw.rfind('.');
+            const std::string ifaceShort =
+                (lastDot == std::string::npos) ? ifaceRaw : ifaceRaw.substr(lastDot + 1);
+            const std::string ifaceShortLow = Symbol::toLower(ifaceShort);
+            const bool formImpl =
+                std::find(formImplIfaces_.begin(), formImplIfaces_.end(), ifaceLow)
+                    != formImplIfaces_.end()
+                || std::find(formImplIfaces_.begin(), formImplIfaces_.end(), ifaceShortLow)
+                    != formImplIfaces_.end();
+            const bool isComIface = !cParamTypedComIfaceCType(calleeParams[i]).empty();
+            if (formImpl && isComIface) {
+                const std::string ifVar = "vb6_comiface_" + cIdent(moduleName_) + "_"
+                                        + cIdent(ifaceShort);
+                argVal = calleeParams[i].isByVal ? ifVar : ("&" + ifVar);
+            }
+        }
+
+        // b855: 类/用户控件模块 `Me` 传给 legacy COM 接口形参 (cSubclass.Subclass 等)。
+        // 这些调用最终由壳代码按真 COM 对象布局
+        // (`[obj]==vtbl`, 槽 7/8 = 0x1c/0x20) 回调, 不能交裸 `vb6_cls_*`
+        // 也不能交栈上的 `vb6_iface_*` 值结构体。类结构体里每接口有一枚
+        // `__legacy_com_<I>`, 这里只把 Me 换成它的持久适配视图指针。
+        if (isClassModule_ && i < calleeParams.size()
+            && node.positional[i] && node.positional[i]->kind == ASTNodeKind::MeExpr
+            && cTypeIvfix.empty() && !calleeParams[i].typeRefName.empty()
+            && !ivLookupIface(calleeParams[i].typeRefName)) {
+            const std::string comCT = cParamTypedComIfaceCType(calleeParams[i]);
+            if (!comCT.empty()) {
+                const std::string ifaceRaw = calleeParams[i].typeRefName;
+                std::string ifaceShort = ifaceRaw;
+                const size_t dotPos = ifaceRaw.rfind('.');
+                if (dotPos != std::string::npos) ifaceShort = ifaceRaw.substr(dotPos + 1);
+                bool moduleImpl = false;
+                if (currentModule_) {
+                    for (auto& impl : currentModule_->implements) {
+                        if (!impl) continue;
+                        const std::string& iname = impl->interfaceName;
+                        const size_t d = iname.rfind('.');
+                        const std::string ishort = (d == std::string::npos) ? iname : iname.substr(d + 1);
+                        if (Symbol::toLower(iname) == Symbol::toLower(ifaceRaw)
+                            || Symbol::toLower(ishort) == Symbol::toLower(ifaceShort)) {
+                            moduleImpl = true;
+                            break;
+                        }
+                    }
+                }
+                const bool hasSlots = !legacyIfaceSlots(ifaceRaw).empty()
+                    || !legacyIfaceSlots(ifaceShort).empty();
+                if (moduleImpl && hasSlots) {
+                    const std::string ifaceId = cIdent(ifaceShort);
+                    const std::string helper = "vb6_legacy_com_iface_" + cIdent(moduleName_) + "_" + ifaceId;
+                    const std::string asIface = "(vb6_ComIface_" + ifaceId + "*)";
+                    if (calleeParams[i].isByVal) {
+                        argVal = asIface + helper + "(me)";
+                    } else {
+                        argVal = "&(vb6_ComIface_" + ifaceId + "*){ " + asIface + helper + "(me) }";
+                    }
                 }
             }
         }

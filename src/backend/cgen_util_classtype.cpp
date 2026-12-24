@@ -68,6 +68,23 @@ std::string CCodeGen::inferCallReceiverClassForParams(const ASTNode& obj) const 
                 if (baseIsThisForm) recvLower = Symbol::toLower(qa.memberName);
             }
         }
+    } else if (obj.kind == ASTNodeKind::MemberAccessExpr) {
+        // 限定单枚控件接收者：`Me.chkAlignPixelGrid.AssignTooltip` / `Form.Ctrl.Method`。
+        // 与 P7.6d 同一判据：只认本模块的 Me/UserControl/窗体名限定。不认这一形时
+        // 形参表落到 class-unaware lookupModule，按同名成员（如 pdUCSupport.AssignTooltip）
+        // 补缺省参数与 `_has_` 尾标志 ⇒ 实参个数与真实 UC 方法原型不一致 (C2197)。
+        const auto& ma = static_cast<const MemberAccessExpr&>(obj);
+        if (ma.object && ma.object->kind != ASTNodeKind::IndexOrCallExpr) {
+            bool baseIsThisModule = (ma.object->kind == ASTNodeKind::MeExpr);
+            if (ma.object->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string baseLower =
+                    Symbol::toLower(static_cast<const IdentifierExpr&>(*ma.object).name);
+                baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                    || baseLower == Symbol::toLower(moduleName_)
+                                    || (!knownFormName_.empty() && baseLower == knownFormName_));
+            }
+            if (baseIsThisModule) recvLower = Symbol::toLower(ma.memberName);
+        }
     }
     if (recvLower.empty()) return "";
     auto it = knownUserControlCtrlVars_.find(recvLower);
@@ -108,6 +125,10 @@ bool CCodeGen::tryAdoptReceiverClassParams(const ASTNode& recv,
 // 与 findModuleQualifiedNoArgFunction 同一张表、同一匹配口径（external 的 sourceModule
 // 或本模块名），只放开"形参表为空"这一条 —— 那一问服务的是 E1/E2 的值上下文补 `()`，
 // 这里服务的是接收者类推断。
+bool CCodeGen::isZeroArgValueCallable(const Symbol* fn) {
+    return fn && (fn->kind == SymbolKind::Function || fn->kind == SymbolKind::PropertyGet);
+}
+
 const Symbol* CCodeGen::findModuleQualifiedFunction(const ASTNode& obj) const {
     if (obj.kind != ASTNodeKind::MemberAccessExpr) return nullptr;
     const auto& ma = static_cast<const MemberAccessExpr&>(obj);
@@ -1283,6 +1304,21 @@ std::string CCodeGen::ndAtnSubscriptArg(const std::vector<std::string>& idxExprs
 // resolveTypeRef 把 mi.type 兜底成 Variant (同 arg_emit Fix 210 那条同源问题), 若
 // 装箱就发出 `field = vb6_VariantFromValue(This)` → 字段是 typed ptr 收 VARIANT →
 // C2440。用**声明名**做判据: 只要非空, 这条槽就不是 Variant 容器。
+std::string CCodeGen::canonicalUdtMemberName(const std::string& udtCType,
+                                             const std::string& memberName) const {
+    const std::string prefix = "vb6_type_";
+    if (memberName.empty() || udtCType.size() <= prefix.size()
+        || udtCType.compare(0, prefix.size(), prefix) != 0)
+        return memberName;
+    Symbol* udtSym = lookupTypeSymbol(udtCType.substr(prefix.size()));
+    if (!udtSym || udtSym->kind != SymbolKind::UserDefinedType) return memberName;
+    const std::string memLower = Symbol::toLower(memberName);
+    for (const auto& mi : udtSym->udtMembers) {
+        if (Symbol::toLower(mi.name) == memLower) return mi.name;
+    }
+    return memberName;
+}
+
 std::string CCodeGen::udtFieldTypeRefNameOfTarget(const ASTNode* target) const {
     if (!target) return std::string();
     std::string udtCType, memName;
@@ -1543,16 +1579,39 @@ std::string CCodeGen::fixedStrLenOfExpr(const ASTNode& expr,
     // ② UDT 字段: `r.f` —— 先求对象是哪个 UDT (inferUdtTypeOfExpr 认得裸 UDT 变量、
     //    嵌套 UDT 字段、SA_AT 数组元素等既有形状), 再查该 UDT 的定长字段表。
     //    刻意**不问**字段名跨 UDT 是否唯一: 类型来自对象, 同名不同 UDT 各查各的。
+    // b862: udtFixedStrFieldLen_ 在生成每个模块前清空, 声明模块之外查不到。
+    // 跨模块 (如 NOTIFYICONDATA 在 modAPI.bas 声明、frmTray.frm 的 With 块里赋
+    // .szTip) 回退符号表 UdtMemberInfo::fixedStringLen, 否则目标被当 BSTR 发
+    // vb6_BSTR_AssignMove 写进 char[N]。
+    auto lookupFixedStrLen = [&](const std::string& udtCType,
+                                 const std::string& memberName) -> std::string {
+        auto uit = udtFixedStrFieldLen_.find(udtCType);
+        if (uit != udtFixedStrFieldLen_.end()) {
+            auto mit = uit->second.find(Symbol::toLower(memberName));
+            if (mit != uit->second.end() && !mit->second.empty()) return mit->second;
+        }
+        const Symbol* sym = nullptr;
+        if (udtCType.rfind("vb6_type_", 0) == 0 && udtCType.size() > 9) {
+            const Symbol* s = symTab_.lookupModule(udtCType.substr(9));
+            if (s && s->kind == SymbolKind::UserDefinedType) sym = s;
+        }
+        if (sym && sym->kind == SymbolKind::UserDefinedType) {
+            const std::string lower = Symbol::toLower(memberName);
+            for (const auto& mi : sym->udtMembers) {
+                if (Symbol::toLower(mi.name) == lower
+                    && mi.isFixedString && mi.fixedStringLen > 0) {
+                    return std::to_string(mi.fixedStringLen);
+                }
+            }
+        }
+        return "";
+    };
     if (expr.kind == ASTNodeKind::MemberAccessExpr) {
         auto& ma = static_cast<const MemberAccessExpr&>(expr);
         if (!ma.object) return "";
         const std::string objUdt = inferUdtTypeOfExpr(*ma.object);
         if (objUdt.rfind("vb6_type_", 0) != 0) return "";
-        auto uit = udtFixedStrFieldLen_.find(objUdt);
-        if (uit == udtFixedStrFieldLen_.end()) return "";
-        auto mit = uit->second.find(Symbol::toLower(ma.memberName));
-        if (mit == uit->second.end()) return "";
-        return mit->second;
+        return lookupFixedStrLen(objUdt, ma.memberName);
     }
     // ③ With 块成员: `.f` (WithMemberExpr) —— 对象是 With 临时指针, 其类型由
     //    knownUdtVars_ 按临时名查到 (与 visit(WithMemberExpr&) 的 Unknown 档同一把尺),
@@ -1566,11 +1625,7 @@ std::string CCodeGen::fixedStrLenOfExpr(const ASTNode& expr,
         auto& wmFs = static_cast<const WithMemberExpr&>(expr);
         auto vit = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
         if (vit == knownUdtVars_.end()) return "";
-        auto uit = udtFixedStrFieldLen_.find(vit->second);
-        if (uit == udtFixedStrFieldLen_.end()) return "";
-        auto mit = uit->second.find(Symbol::toLower(wmFs.memberName));
-        if (mit == uit->second.end()) return "";
-        return mit->second;
+        return lookupFixedStrLen(vit->second, wmFs.memberName);
     }
     // ④ §11.232 (第二百五十刀): 定长串**数组元素** `a(1)` / `b(1,2)` —— 基名在
     //    fixedStrArrayElemLen_ 里 (数组声明处登记, 模块级那份跨过程恢复)。
@@ -1597,7 +1652,8 @@ std::string CCodeGen::appendUdtObjFieldMarker(const std::string& objExpr,
                                               const std::string& member,
                                               const std::string& accessOp) const {
     std::string fieldCType = udtFieldObjCType(udtCType, Symbol::toLower(member));
-    std::string fieldAccess = objExpr + accessOp + cIdent(member);
+    std::string fieldAccess = objExpr + accessOp
+        + cIdent(canonicalUdtMemberName(udtCType, member));
     // 仅对象字段 (项目类 vb6_cls_* / Collection·COM void*) 才追加标记;
     // 嵌套 UDT (vb6_type_*) 与标量/字符串等原样返回 — 嵌套 UDT 继续由
     // inferUdtTypeOfExpr / 普通字段拼接处理, 标记残留会干扰函数参数等上下文.

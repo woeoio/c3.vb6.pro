@@ -204,7 +204,7 @@ namespace {
         std::ostringstream cmd;
         if (options.isDll) {
             // P6.6: ActiveX DLL链接
-            cmd << " /link /DLL";
+            cmd << " /link /DLL /NXCOMPAT:NO";
             if (!options.typelibResFile.empty()) {
                 cmd << " \"" << options.typelibResFile << "\"";
             }
@@ -221,7 +221,7 @@ namespace {
         } else if (options.isGui) {
             // P7: GUI程序 (Win32窗口)
             // Fix 165: /ENTRY 取决于代码生成实际发出的入口 (窗体启动=WinMain / Sub Main=main)
-            cmd << " /link /SUBSYSTEM:WINDOWS";
+            cmd << " /link /NXCOMPAT:NO /SUBSYSTEM:WINDOWS";
             if (options.entryIsMain) cmd << " /ENTRY:mainCRTStartup";
             if (!options.typelibResFile.empty()) {
                 cmd << " \"" << options.typelibResFile << "\"";
@@ -238,7 +238,7 @@ namespace {
             cmd << " user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib advapi32.lib comctl32.lib version.lib";
         } else {
             // 控制台程序
-            cmd << " /link /SUBSYSTEM:CONSOLE";
+            cmd << " /link /NXCOMPAT:NO /SUBSYSTEM:CONSOLE";
             if (!options.typelibResFile.empty()) {
                 cmd << " \"" << options.typelibResFile << "\"";
             }

@@ -8503,6 +8503,14 @@ ConWrite → free）。
   本地 x64/x86 全 `Y`；VBFlexGridDemo x86 编译通过（Currency Declares 最密的夹具）。
 - emit 清单：本地 `scripts/emit_manifest.ps1 -Bless` 重算（新增 b703 两行，另 6 行随方案
   回落）；CI 期待恢复一致。
+- **后续更新（2026-12-19，账 #305 第59/60刀 b459 / b460）**：VB **语言侧**的 Currency 已修——
+  出字（定点 4 位，主人 `vb6_CStrCur`）、`@` 字面量的定型与编译期折位、装箱 VT_CY、
+  `vb6_CurrencyScale`（整数部 int64 + 小数部半到偶 + 假平局 FMA 判别）；连同全类型的数值出字
+  口径（Debug.Print 的 Double / Single 档、定点↔指数分界、Print # 并入同一主人 `vb6_NumToTextA`）。
+  读数与残留见 `ai/C3_DISPATCHABLE_OBJPTR_ARCH.md` §13.10。**本节那条挂账（动态、非桩 Declare
+  的 Currency，x64 ByVal 缺口）不在其内，仍然挂着**；另：本节 14 枚桩里的 `llround(v*10000)` /
+  `raw/10000.0` 与 `vb6_CurrencyScale` 的「半到偶 + 精确整数定标」不是同一口径（只在平局点
+  分叉），桩族是生成文件，要改得从 canonical session 重生成，未动。
 - 冒烟读数：
   - 47990664381（`4719fdee`，第一版）：`EXIT=0`（不再 0xC000041D），日志里
     **`zero-length` 全部消失**；卡在 FormMain_Load #9。

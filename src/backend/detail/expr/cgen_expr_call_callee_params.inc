@@ -290,6 +290,23 @@
                 funcSym = vbaQualifiedCallee216 ? nullptr
                                                 : symTab_.lookupModule(maExpr.memberName);
             }
+            // 账 #b851: 库限定的 typelib [dllimport] 函数 (`WinSubHook.CopyMemory`) ——
+            //   本模块自己的同名 Declare 会先被 lookupModule 命中 (KafraDesk cSubclass
+            //   有 Private Declare CopyMemory, 而限定调用的目标是 typelib 入口),
+            //   限定符是已加载 typelib 库名时以共享层里的 typelib 符号为准。
+            if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr) {
+                const std::string qualLowerT = Symbol::toLower(
+                    static_cast<IdentifierExpr&>(*maExpr.object).name);
+                if (knownTypelibLibNames_.count(qualLowerT)) {
+                    const Scope* shT = symTab_.sharedScope();
+                    Symbol* tlSymT = shT ? shT->lookupLocal(maExpr.memberName) : nullptr;
+                    if (tlSymT && !tlSymT->typelibDiTarget.empty()
+                        && (tlSymT->kind == SymbolKind::DeclareSub
+                            || tlSymT->kind == SymbolKind::DeclareFunc)) {
+                        funcSym = tlSymT;
+                    }
+                }
+            }
             // Fix 084y-7: VBA 内置函数 (VBA.Replace / VBA.Mid$ / VBA.Val 等) 注册在
             // 全局内置符号表, 不在模块作用域 — lookupModule 必然失败. 回退全表
             // lookup (去 $ 后缀: Mid$ → Mid), 拿到含 Optional 的完整形参表,
@@ -344,8 +361,12 @@
                     // 丢掉形参表，于是 Optional 的 `_has_` 尾标记一枚不发 ⇒
                     // C2198「vb6_Common_Version: 用于调用的参数太少」
                     // （cVBMAN.c:11/17 实测两处）。
-                    const bool ownQualifier383 = !funcSym->sourceModule.empty()
-                        && Symbol::toLower(funcSym->sourceModule) == qualLowerQ;
+                    // 账 #b851 (KafraDesk 簇 D/A3): typelib [dllimport] 函数符号 (WinSubHook.tlb)
+                    //   不属于任何 VB 声明模块 (isExternal=false/sourceModule 空), 但它的形参表
+                    //   是取址/As Any/ANSI 编组的唯一依据 —— 必须保留, 不按"借到别家同名过程"丢弃。
+                    const bool ownQualifier383 = (!funcSym->sourceModule.empty()
+                        && Symbol::toLower(funcSym->sourceModule) == qualLowerQ)
+                        || !funcSym->typelibDiTarget.empty();
                     if (!funcSym->isExternal && !ownQualifier383) {
                         // 第383格 (VBMAN ActiveX DLL): 丢掉那枚同名符号后**按限定符重取**。
                         // `Common.Version(HostApp)` 全表 lookup 先命中 cVBMAN 自己的
@@ -460,7 +481,26 @@
         auto& idExpr = static_cast<IdentifierExpr&>(*node.callee);
         std::string funcLower = idExpr.name;
         std::transform(funcLower.begin(), funcLower.end(), funcLower.begin(), ::tolower);
-        if (knownDeclareAnsi_.count(funcLower)) isDeclareAnsiCall = true;
+        // b820: 必须**同时**满足 (1) callee 真解析成 DLL Declare(DeclareFunc/DeclareSub) 且
+        // (2) 该名字在「非-wide Declare」集内 —— 缺一不可:
+        //   * 只看名字集会把同名 VB 过程误当 Declare 编组 (McListBox.ctl 的 `Sub DrawText` 撞上
+        //     McImageList 的 `Declare DrawText`, lpStr 被转 char* → 列表文本画不出, McListBoxHybrid gui 红);
+        //   * 只看 calleeIsDeclare 会连 DeclareWide 一起转 (wide 该原样传 BSTR), 故 name-set 仍要,
+        //     它只登记非-wide Declare (cgen_decl_api 处 node.isWide 时 erase)。
+        if (calleeIsDeclare && knownDeclareAnsi_.count(funcLower)) isDeclareAnsiCall = true;
+    } else if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+        // 账 #b851 (KafraDesk 簇 D/A3): 库限定的 typelib [dllimport] 函数
+        //   (`WinSubHook.CreateWindowEx(..., "Edit", ...)`) —— 与裸名同判: 仅当 callee
+        //   真解析成 Declare (typelib 内置 DeclareSub/DeclareFunc) + 限定符是已加载 typelib
+        //   库名 + 该名字在 ANSI 名集内, 才做 BSTR→ANSI 编组。普通 VB 模块限定不受影响。
+        auto& maExprA = static_cast<MemberAccessExpr&>(*node.callee);
+        if (calleeIsDeclare && maExprA.object && maExprA.object->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string qualLowerA = Symbol::toLower(
+                static_cast<IdentifierExpr&>(*maExprA.object).name);
+            const std::string funcLower = Symbol::toLower(maExprA.memberName);
+            if (knownTypelibLibNames_.count(qualLowerA) && knownDeclareAnsi_.count(funcLower))
+                isDeclareAnsiCall = true;
+        }
     }
 
     std::vector<std::string> args;

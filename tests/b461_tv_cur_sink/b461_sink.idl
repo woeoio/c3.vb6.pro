@@ -1,0 +1,20 @@
+// b461_sink.idl -- blade-461 typelib-sink probe: pure-vtable interface whose
+// methods carry CY in/out and a CY propget retval (VB6 native = 8-byte scaled
+// int64 across the vtable). The sink stubs must present raw ABI (int64_t /
+// int64_t*) and fold to the VB double-modeled bodies at the boundary.
+import "oaidl.idl";
+import "ocidl.idl";
+
+[uuid(9B610001-4610-4C01-9001-00000000B461), version(1.0)]
+library FakeCur {
+    importlib("stdole2.tlb");
+    [uuid(9B610002-4610-4C01-9001-00000000B461), version(1.0), pointer_default(unique)]
+    interface IFakeCur : IUnknown {
+        HRESULT M3([in] long a, [in, out] CY* cur);
+        [propget] HRESULT Amt([out, retval] CY* value);
+        HRESULT S4([in] CY cin, [in, out] CY* cout);
+        HRESULT VR([in, out] VARIANT* v);
+        HRESULT VB([in] VARIANT v);
+        HRESULT PA([in] long n, [in, optional] SAFEARRAY(VARIANT)* args);
+    };
+};

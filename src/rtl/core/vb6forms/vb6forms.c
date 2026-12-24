@@ -35,6 +35,8 @@
 /* 账 #163/#168 的自研跳格：实现写在 `vb6_Form_SetInitialFocus` 之前那一段，而两条泵在文件里
    更靠前 ⇒ 先给个前向声明（C 的用法，不另开 .h —— 这条只给泵用，不进代码生成的接口面）。 */
 static int vb6_TabNavKey(const MSG *msg);
+/* App.TaskVisible = False 时窗体创建阶段也不进任务栏 (定义在 vb6rtl_system.c) */
+extern int32_t vb6_App_TaskVisible(void);
 
 
 // 全局变量
@@ -166,9 +168,16 @@ static HFONT vb6_Vb6DefaultGuiFont(void) {
     lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
     lf.lfClipPrecision = CLIP_DEFAULT_PRECIS;
     // VB6 的 MS Sans Serif 是点阵字体, 从不抗锯齿; 开了 ClearType 会比参考图更宽更糊
-    lf.lfQuality = NONANTIALIASED_QUALITY;
+    // 账 #305 第四百廿六刀 (blade-429): lfFaceName 换 "Tahoma", lfQuality 同步改
+    // ANTIALIASED_QUALITY —— VB6 项目在 Win11 主题下 GDI 把 "MS Sans Serif" 别名
+    // 到 Tahoma (TTF), 参考图 mclistbox_ref_vb.png 里 A8/D8/E9 那套 grayscale
+    // AA 中间灰阶就是 Tahoma+ANTIALIASED 的组合。以前 NONANTIALIASED_QUALITY +
+    // 位图名让 native 控件 (SSTab / Static / Button) 全渲染硬黑 (无中间灰阶);
+    // 探针实测 blade-429 form q=4 (从 UC 路径), SSTab 从 vb6_Vb6DefaultGuiFont
+    // 兜底路径 q=3, 现改 q=ANTIALIASED (=4) 与 form 同族。
+    lf.lfQuality = ANTIALIASED_QUALITY;
     lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
-    wcscpy(lf.lfFaceName, L"MS Sans Serif");
+    wcscpy(lf.lfFaceName, L"Tahoma");
     hFont = CreateFontIndirectW(&lf);
     if (!hFont) hFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
     return hFont;
@@ -262,6 +271,7 @@ double vb6_ScaleUnitsPerPx(int32_t mode, int vert) {
         case 5:  return    1.0 / dpi;               // Inch
         case 6:  return   25.4 / dpi;               // Millimeter
         case 7:  return    2.54 / dpi;              // Centimeter
+        case 8:  return vb6_PxToHimetricF(1.0f, (float)dpi);  // HiMetric: 每像素的 0.01mm 数 = 2540/dpi, 复用权威 vb6_PxToHimetricF (第四百二十刀: ScaleX 省略 fromScale 默认即此档; 公式只住权威一处)
         default: return    1.0;                     // 3=Pixel; 0=User/4=Character 暂按像素
     }
 }
@@ -403,9 +413,16 @@ int vb6_Forms_QueryClassFore(const char* className) {
     return i >= 0 ? g_formBg[i].fg : -1;
 }
 
+void* vb6_CreateFormWindowEx(const char* className, const char* formName,
+    int x, int y, int width, int height, void* hInstance, void* userData,
+    int borderStyle, int showInTaskbar, int controlBox);
+
 void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle);
+    int borderStyle, int controlBox) {
+    return vb6_CreateFormWindowEx(className, formName, x, y, width, height,
+                                  hInstance, userData, borderStyle, 1, controlBox);
+}
 
 // §56.73: VB6 编译产物的隐藏 ThunderMain 窗 (class "ThunderRT6Main", 标题 = App.Title,
 // 0x0 且不可见) 是所有顶层窗体的 owner —— 参考 VB6 exe 的 EnumWindows 里永远有这一条。
@@ -456,12 +473,12 @@ void* vb6_Forms_GetOwnerOverride(void* hwndV) {
 void* vb6_CreateFormWindow(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData) {
     return vb6_CreateFormWindowB(className, formName, x, y, width, height,
-                                 hInstance, userData, 2 /* Sizable */);
+                                 hInstance, userData, 2 /* Sizable */, 1 /* ControlBox */);
 }
 
-void* vb6_CreateFormWindowB(const char* className, const char* formName,
+void* vb6_CreateFormWindowEx(const char* className, const char* formName,
     int x, int y, int width, int height, void* hInstance, void* userData,
-    int borderStyle) {
+    int borderStyle, int showInTaskbar, int controlBox) {
     // VB6坐标是缇, 转为像素
     int pw = vb6_TwipToX(width);
     int ph = vb6_TwipToY(height);
@@ -475,13 +492,26 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
     // 而离屏 dump 一切正常)。
     DWORD style;
     DWORD exStyle = 0;
+    BOOL stripDlgFrame = FALSE;
     switch (borderStyle) {
         case 0:  /* None */
             style = WS_POPUP | WS_CLIPCHILDREN;
             exStyle = WS_EX_APPWINDOW;   /* 仍在任务栏显示 */
             break;
-        case 1: case 3:  /* Fixed Single / Fixed Dialog */
+        case 1:  /* Fixed Single */
             style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            break;
+        case 3:  /* Fixed Dialog */
+            if (!controlBox) {
+                /* VB6 BorderStyle=3 + ControlBox=False：无标题栏的固定对话框。
+                   参考 frmSplash style=0x16800080（WS_BORDER，无 WS_CAPTION），
+                   ex=0x101（WS_EX_WINDOWEDGE），外框 = 客户区 + 6px。 */
+                style = WS_BORDER | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+                exStyle = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE;
+                stripDlgFrame = TRUE;
+            } else {
+                style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            }
             break;
         case 4: case 5:  /* ToolWindow */
             style = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
@@ -489,6 +519,16 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
         default:         /* 2 = Sizable (VB6 标准) */
             style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
             break;
+    }
+    // b863: Form.ShowInTaskbar=False。不能只摘 WS_EX_APPWINDOW —— 无主顶层窗
+    // 仍会被任务栏收进去；用 WS_EX_TOOLWINDOW 让任务栏/Alt+Tab 都不列（与 VB6
+    // 参考 exe 里这几扇窗无 APPWINDOW + owner=隐藏 ThunderMain 的任务栏结果同形）。
+    // 不把真 owner 设成 ThunderMain：那会让 .NET Process.MainWindowHandle 认不出
+    // 主窗口（见上面 §56.73 的 2026-12-07 实测），宿主 GUI 套件会集体超时。
+    if (!vb6_App_TaskVisible()) showInTaskbar = 0;
+    if (!showInTaskbar) {
+        exStyle &= ~WS_EX_APPWINDOW;
+        exStyle |= WS_EX_TOOLWINDOW;
     }
 
     // 调整窗口大小使客户区匹配指定大小
@@ -498,10 +538,25 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
     int winH = rc.bottom - rc.top;
 
     int px, py;
-    if (x == -1 && y == -1) {
-        // M22-Issue2: CenterScreen -- 用窗口实际尺寸计算居中位置
-        px = (GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
-        py = (GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+    if ((x == -1 && y == -1) || (x == -2 && y == -2)) {
+        // M22-Issue2: CenterScreen (-1,-1) / StartUpPosition=1 CenterOwner (-2,-2).
+        // Owner = userData (生成码传 vb6_Forms_GetActive())；owner 不可用时回落
+        // CenterScreen。frmSplash 在隐藏的 frmMain.Form_Load 里创建，此时看不到
+        // owner 但它的窗口矩形已是最终位置，VB6 参考 splash 正是按它居中。
+        BOOL centered = FALSE;
+        if (x == -2 && y == -2 && userData && IsWindow((HWND)userData)) {
+            RECT ownerRc;
+            if (GetWindowRect((HWND)userData, &ownerRc) &&
+                ownerRc.right > ownerRc.left && ownerRc.bottom > ownerRc.top) {
+                px = ownerRc.left + (ownerRc.right - ownerRc.left - winW) / 2;
+                py = ownerRc.top + (ownerRc.bottom - ownerRc.top - winH) / 2;
+                centered = TRUE;
+            }
+        }
+        if (!centered) {
+            px = (GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
+            py = (GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+        }
     } else {
         px = (x == CW_USEDEFAULT) ? CW_USEDEFAULT : vb6_TwipToX(x);
         py = (y == CW_USEDEFAULT) ? CW_USEDEFAULT : vb6_TwipToY(y);
@@ -525,6 +580,31 @@ void* vb6_CreateFormWindowB(const char* className, const char* formName,
         userData  // 传递给WM_CREATE
     );
 
+    if (hwnd && stripDlgFrame) {
+        /* CreateWindowEx 会把裸 WS_BORDER 自动补成 WS_CAPTION（加 WS_DLGFRAME），
+           VB6 的无标题 Fixed Dialog 是事后去掉 WS_DLGFRAME —— 照做，边框尺寸由
+           WS_EX_DLGMODALFRAME|WS_EX_WINDOWEDGE 的 3px 提供，外框=客户区+6。 */
+        LONG_PTR st = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, st & ~WS_DLGFRAME);
+        SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE |
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /* 账 #305 第84刀 / b906: StartUpPosition=2/1 的居中要在 Form_Load 改完尺寸之后、
+       首次显示之前按**最终窗口尺寸**重算一次 (VB6 的实测行为: 参考 exe 客户区 1000x750
+       时外框仍居中于屏幕, 而不是按设计期 5055x2985 的小尺寸居中后再从左上角长大)。
+       记下建窗时的位置: 若 Form_Load 里显式改过 Left/Top 就不再覆盖。 */
+    if (hwnd && ((x == -1 && y == -1) || (x == -2 && y == -2))) {
+        SetPropW(hwnd, L"VB6_StartupCenterMode", (HANDLE)(INT_PTR)(x == -2 ? 2 : 1));
+        if (x == -2 && userData && IsWindow((HWND)userData))
+            SetPropW(hwnd, L"VB6_StartupCenterOwner", (HANDLE)userData);
+        RECT initWr;
+        if (GetWindowRect(hwnd, &initWr)) {
+            SetPropW(hwnd, L"VB6_StartupPosX", (HANDLE)(INT_PTR)(initWr.left + 1));
+            SetPropW(hwnd, L"VB6_StartupPosY", (HANDLE)(INT_PTR)(initWr.top + 1));
+        }
+    }
     if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0) {
         wchar_t pb[64] = {0};
         GetWindowTextW(hwnd, pb, 64);
@@ -815,10 +895,37 @@ void* vb6_CreateControl(const char* win32Class, const char* controlName,
             hFont = CreateFontW(
                 -11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                DEFAULT_QUALITY, FF_DONTCARE, L"MS Sans Serif"
+                DEFAULT_QUALITY, FF_DONTCARE, L"Tahoma"
             );
         }
         SendMessage(hwnd, WM_SETFONT, (WPARAM)hFont, MAKELPARAM(FALSE, 0));
+        /* 账 #305 第四百廿六刀 (blade-429): VB6_CtrlFontName prop 也要跟着传下来 ——
+           vb6_SetControlFontFromLogFont 那一站存了 parent 的 VB6 语义 face 名, 但这条
+           native 子控件创建路径**不走**那位主人 (它直接 CreateFontIndirect + WM_SETFONT,
+           不经 SetControlFontFromLogFont, 避免旧句柄 Delete 逻辑), 因此 child 的
+           VB6_CtrlFontName prop 得手工从 parent 复制。否则 vb6_GetControlFontName
+           会退回读物理 HFONT 的 lfFaceName = "Tahoma", 与 VB6 语义的 "MS Sans Serif"
+           不一致, dcsurf FR01 断言会红。
+           ⚠ 创建时序: vb6_CreateFormWindowB 在 WM_CREATE (CreateWindowExW 内同步) 里
+             触发 vb6_form_create_DcForm 建子控件, 而 vb6_UC_ApplyFontToWindow 要到
+             CreateWindowExW **返回之后**才在 vb6forms.c:547 那一句跑 —— 也就是子控件
+             创建的那一刻, 父窗的 VB6_CtrlFontName prop **还没设**。因此当 parent 那一格
+             为空 (native 子控件在 form 顶层落字前) 时, 我们退回 VB6 的默认档:
+             "MS Sans Serif" (与参考机 vb6_Vb6DefaultGuiFont 那格的 VB6 语义一致)。 */
+        if (hParent) {
+            BSTR parentName = (BSTR)GetPropW((HWND)hParent, L"VB6_CtrlFontName");
+            if (parentName) {
+                BSTR oldChildName = (BSTR)RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+                if (oldChildName) SysFreeString(oldChildName);
+                SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(parentName));
+            } else {
+                /* parent 还没落字体 (顶层 form 在 UC_ApplyFontToWindow 之前) ——
+                   退回 VB6 默认档 "MS Sans Serif" 作为语义面。 */
+                BSTR oldChildName = (BSTR)RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+                if (oldChildName) SysFreeString(oldChildName);
+                SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(L"MS Sans Serif"));
+            }
+        }
         // 账 #204: 发出去还要**存下来**。STATIC / BUTTON 这一类窗口不答 `WM_GETFONT`（#200 探针钉的），
         // 只发不存 ⇒ 从没被写过字体的控件在 `vb6_ControlFont` 那一处两问皆空：`.FontName` 读空串、
         // `.FontSize` 读 0、`FontPixelHeight` 读 0、`TextHeight` 按 DC 默认字体给 16（VB6 该是 MS Sans
@@ -1211,6 +1318,11 @@ int vb6_MessageLoop(void) {
                     }
                     continue;   /* 落点继续在位 (下一轮重新 setjmp) */
                 }
+                if (GetEnvironmentVariableA("C3_MSG_TRACE", NULL, 0) > 0) {
+                    fprintf(stderr, "[C3_MSG] hwnd=%p msg=0x%04X\n",
+                            (void*)msg.hwnd, (unsigned)msg.message);
+                    fflush(stderr);
+                }
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
                 if (!oleFired44) {
@@ -1300,6 +1412,13 @@ static int vb6_RePostQuitIfTaken(const MSG* m) {
 int vb6_DoEvents(void) {
     MSG msg;
     int count = 0;
+    /* b882: 连续短突发 DoEvents（逐行渲染、逐像素进度泵等）不能每次空队列都固定睡 15.6ms；
+     * CompositionNodes 渲染全部约 3000 次 DoEvents 因此耗 47s。
+     * 但纯 SwitchToThread 空转时 5001 次轮询会在 ~0.5s 内烧完，XMLHTTP 等异步完成的
+     * 外网请求还没回来就被 polls>5000 判超时（urlpic_net）。阈值取 4096：CompositionNodes
+     * 渲染全部约 3000 次仍全走快路径，5001 次紧轮询则在后段恢复 10ms 等待等外部完成。 */
+    static int idleStreak = 0;
+    const int idleThreshold = 4096;
     while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
         // 259: 抽到 quit 就投回去并停泵 —— 这条 quit 是给最外层主循环的退出信号。
         if (msg.message == WM_QUIT) {
@@ -1320,12 +1439,14 @@ int vb6_DoEvents(void) {
         // 安全限制: 防止无限循环 (VB6 DoEvents行为: 处理完就返回)
         if (count > 1000) break;
     }
-    // Fix <c3-menu3d> 2026-10-07: 队列空时让出时间片。WaitKeyMenu 那类
-    // `Do While ... DoEvents ... Loop` 忙等 (3DMenu 常驻状态) 会把一个核打满,
-    // 整机发卡。VB6 的 DoEvents 本质是让 CPU 给系统; 这里队列空就最多等 10ms,
-    // 有消息 (按键/Timer 到点) 立即醒来, 不影响响应性。
     if (count == 0) {
-        MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
+        idleStreak++;
+        if (idleStreak > idleThreshold) {
+            // 真正空转忙等：10ms 节流（队列有消息立即醒），避免 WaitKeyMenu 等循环把核打满。
+            MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
+        } else {
+            SwitchToThread();
+        }
     }
     return count;
 }
@@ -1861,6 +1982,7 @@ int32_t vb6_InvokeFormResize(void* hwnd) {
     if (!hwnd) return 0;
     HWND h = (HWND)hwnd;
     if (g_formResizeIn == (void*)h) return 1;      // 同窗体重入 ⇒ 跳过
+    vb6_ApplyChildDocks(hwnd);   /* 刀B #111: 先按 VB6_Align 重停靠, Form_Resize 看到停靠后几何 */
     HANDLE fn = GetPropW(h, VB6_FORM_RESIZE_PROP);
     if (!fn) return 0;                              // 没 Form_Resize 过程
     void* prev = g_formResizeIn;
@@ -1888,6 +2010,49 @@ static void vb6_timeMark(const char* tag) {
     fflush(stderr);
 }
 
+static void vb6_applyStartupCenter(HWND hw) {
+    HANDLE hm = GetPropW(hw, L"VB6_StartupCenterMode");
+    if (!hm) return;
+    int mode = (int)(INT_PTR)hm;
+    RemovePropW(hw, L"VB6_StartupCenterMode");
+    RECT wr;
+    if (!GetWindowRect(hw, &wr)) { RemovePropW(hw, L"VB6_StartupCenterOwner"); return; }
+    HANDLE hpx = GetPropW(hw, L"VB6_StartupPosX");
+    HANDLE hpy = GetPropW(hw, L"VB6_StartupPosY");
+    if (hpx && hpy) {
+        int ox = (int)(INT_PTR)hpx - 1;
+        int oy = (int)(INT_PTR)hpy - 1;
+        if (wr.left != ox || wr.top != oy) {
+            /* Form_Load 里显式摆过位置: 尊重代码, 不再居中。 */
+            RemovePropW(hw, L"VB6_StartupCenterOwner");
+            RemovePropW(hw, L"VB6_StartupPosX");
+            RemovePropW(hw, L"VB6_StartupPosY");
+            return;
+        }
+    }
+    RemovePropW(hw, L"VB6_StartupPosX");
+    RemovePropW(hw, L"VB6_StartupPosY");
+    int ww = (int)(wr.right - wr.left);
+    int wh = (int)(wr.bottom - wr.top);
+    int px = 0, py = 0;
+    BOOL placed = FALSE;
+    if (mode == 2) {
+        HWND owner = (HWND)GetPropW(hw, L"VB6_StartupCenterOwner");
+        RECT orc;
+        if (owner && IsWindow(owner) && GetWindowRect(owner, &orc) &&
+            orc.right > orc.left && orc.bottom > orc.top) {
+            px = orc.left + ((orc.right - orc.left) - ww) / 2;
+            py = orc.top + ((orc.bottom - orc.top) - wh) / 2;
+            placed = TRUE;
+        }
+    }
+    RemovePropW(hw, L"VB6_StartupCenterOwner");
+    if (!placed) {
+        px = (GetSystemMetrics(SM_CXSCREEN) - ww) / 2;
+        py = (GetSystemMetrics(SM_CYSCREEN) - wh) / 2;
+    }
+    SetWindowPos(hw, NULL, px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
 void vb6_ShowForm(void* hwnd, int modal) {
     vb6_timeMark("showform-in");
     vb6_installCrashTrace();
@@ -1955,6 +2120,7 @@ void vb6_ShowForm(void* hwnd, int modal) {
         }
     }
 
+    vb6_applyStartupCenter((HWND)hwnd);
     ShowWindow((HWND)hwnd, SW_SHOWDEFAULT);
     UpdateWindow((HWND)hwnd);
     vb6_timeMark("shown");

@@ -1,0 +1,6 @@
+Type=Exe
+Reference=*\G{2684085F-5C59-4214-890B-3E393C5970B1}#0.0#0#VBDX9.TLB#Direct3D9 VB6 Type Library (Test Only!!!)
+Module=mod904; mod904.bas
+Startup="Sub Main"
+ExeName32="B904.exe"
+Name="B904Proj"

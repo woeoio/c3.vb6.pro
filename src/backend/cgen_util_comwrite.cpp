@@ -555,7 +555,7 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                             const bool alreadyAddr9 =
                                 value.empty() || value == "NULL" || value == "0"
                                 || (value[0] == '&')
-                                || value.find("vb6_ComPack") != std::string::npos;
+                                || value.rfind("vb6_ComPack", 0) == 0;
                             if (!alreadyAddr9) wrapSetSlotAddr9 = true;
                         }
                     }

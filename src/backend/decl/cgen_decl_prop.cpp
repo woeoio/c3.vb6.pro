@@ -104,6 +104,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     // 账 #305 第399刀: 擦掉上一过程登记的控件类型形参档 (按过程重开, 同 procClassFormals_)。
     for (const std::string& cvf399 : ctrlVarFormals_) ctrlVarType_.erase(cvf399);
     ctrlVarFormals_.clear();
+    formObjFormals_.clear();
     procClassFormals_.clear();  // 账 #305 §B218 (甲): 与上面那张同一条"按过程重开"
     // 账 #305 #408: 模块级那一档先恢复进来, 下面形参那一档的遮蔽才只吃本过程。
     knownClassVars_.insert(moduleClassVars_.begin(), moduleClassVars_.end());
@@ -168,7 +169,7 @@ void CCodeGen::visit(PropertyDecl& node) {
                 if (!projClsP092r.empty()) registerClassFormal(pLower, projClsP092r);
             }
             if (pSym && pSym->kind == SymbolKind::UserDefinedType) {
-                knownUdtVars_[pLower] = "vb6_type_" + cIdent(simpleP.name);
+                knownUdtVars_[pLower] = "vb6_type_" + cIdent(pSym->name.empty() ? simpleP.name : pSym->name);
             } else if (pSym && pSym->kind == SymbolKind::Class) {
                 registerClassFormal(pLower, pSym->name);
             } else if (pSym && (pSym->kind == SymbolKind::ComClass || pSym->kind == SymbolKind::ComInterface)) {
@@ -195,6 +196,11 @@ void CCodeGen::visit(PropertyDecl& node) {
             // 账 #305 第399刀: `As <标准控件类>` 形参 → 登记 ctrlVarType_ (成员读/索引/方法/写各点认它)。
             { FrmControlType cvc399 = controlTypeFromName(simpleP.name);
               if (cvc399 != FrmControlType::Unknown) { ctrlVarType_[pLower] = cvc399; ctrlVarFormals_.insert(pLower); } }
+            {
+                std::string pFormTy = Symbol::toLower(simpleP.name);
+                if (pFormTy.compare(0, 3, "vb.") == 0) pFormTy = pFormTy.substr(3);
+                if (pFormTy == "form" || pFormTy == "mdiform") formObjFormals_.insert(pLower);
+            }
             // 注册BSTR/Double/Long类型参数到类型跟踪集合
             Vb6Type paramType = typeSys_.resolveTypeName(simpleP.name);
             if (paramType == Vb6Type::String) knownBstrVars_.insert(pLower);
@@ -305,6 +311,8 @@ void CCodeGen::visit(PropertyDecl& node) {
             {
                 std::string cls = resolveArrayClassElemType(p->asType.get());
                 if (!cls.empty()) arrayClassElemTypes_[pLower] = cls;
+                if (const Symbol* comElem = resolveArrayComElemType(p->asType.get()))
+                    arrayComElemTypes_[pLower] = comElem;
             }
             // 账 #305 B181 (knife 71): a ByRef Byte() FORMAL used to reach none of the two
             // byte-array name sets (only module-level + local declaration paths write them),
@@ -418,6 +426,16 @@ void CCodeGen::visit(PropertyDecl& node) {
                 }
             }
         }
+        auto* implArr = symTab_.implicitArrayVarsFor(Symbol::toLower(moduleName_),
+                                                     Symbol::toLower(currentProc_->name));
+        if (implArr) {
+            for (const auto& kv : *implArr) {
+                const std::string& nLower = kv.first;
+                const std::string& n = kv.second.first;
+                if (knownLocalVars_.count(nLower)) continue;
+                emitImplicitReDimArrayDecl(n, nLower, kv.second.second);
+            }
+        }
     }
     // 账 #179: 控件代码运行在自己的宿主上下文里 (与下面的 PopInstance 成对)。
     if (ucCtxScoped()) c_.emitLine("vb6_UC_PushInstance((void*)me);");
@@ -464,7 +482,10 @@ void CCodeGen::visit(PropertyDecl& node) {
     if (ucCtxScoped()) c_.emitLine("vb6_UC_PopInstance();");
 
     // Property Get: 隐式返回 vb6_ret_<propName>
-    if (node.propKind == ProcKind::PropertyGet && node.returnType) {
+    // 未写 `As <Type>` 的 Property Get 返回默认 Variant（retType 在上方已补成 vb6_VARIANT），
+    // 这里也必须补 return，否则 MSVC 走未定义返回槽 —— 运行期拿到空 Variant，
+    // 典型如 RagButtonResource.ImageResource（`Property Get ImageResource()`）返回 Nothing。
+    if (node.propKind == ProcKind::PropertyGet) {
         c_.emitLine("return " + currentReturnVar_ + ";");
     } else if (procExitLabelUsed_) {
         // Property Let/Set: 无返回值。给 vb6_proc_exit 一个后继语句 (标签后必须有语句)。

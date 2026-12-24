@@ -54,6 +54,7 @@ void vb6_SetButtonStyle(void* hwnd, int32_t val) {
 
 void* vb6_GetMenuCaption(void* menuHandle, int menuId) {
     if (!menuHandle) return SysAllocString(L"");
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     MENUITEMINFOW mii;
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
@@ -74,12 +75,16 @@ void* vb6_GetMenuCaption(void* menuHandle, int menuId) {
 }
 
 void vb6_SetMenuCaption(void* menuHandle, int menuId, void* bstrCaption) {
-    if (!menuHandle || !bstrCaption) return;
+    if (!menuHandle) return;
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
+    /* 账 #305 第68刀: VB6 `Caption = vbNullString` 传入 NULL BSTR，语义是清空标题；
+       以前直接 return 会留下上一轮文件名（CompositionNodes 菜单重开时越积越旧）。 */
+    LPCWSTR cap = bstrCaption ? (LPCWSTR)bstrCaption : L"";
     MENUITEMINFOW mii;
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
     mii.fMask = MIIM_STRING;
-    mii.dwTypeData = (BSTR)bstrCaption;
+    mii.dwTypeData = (LPWSTR)cap;
     // 账 §11.291: menuId < 0 ⇒ 顶层弹出菜单，按**位置**改；必须带 MF_POPUP + 子菜单句柄，
     // 否则 SetMenuItemInfoW 会把原来的子菜单一起改没（同 vb6forms_menuproxy.c 的口径）。
     if (menuId < 0) {
@@ -88,7 +93,7 @@ void vb6_SetMenuCaption(void* menuHandle, int menuId, void* bstrCaption) {
         if (sub) {
             ModifyMenuW((HMENU)menuHandle, pos,
                         MF_BYPOSITION | MF_POPUP | MF_STRING,
-                        (UINT_PTR)sub, (LPCWSTR)bstrCaption);
+                        (UINT_PTR)sub, cap);
         }
         return;
     }
@@ -97,6 +102,7 @@ void vb6_SetMenuCaption(void* menuHandle, int menuId, void* bstrCaption) {
 
 int32_t vb6_GetMenuChecked(void* menuHandle, int menuId) {
     if (!menuHandle) return 0;
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     MENUITEMINFOW mii;
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
@@ -109,6 +115,7 @@ int32_t vb6_GetMenuChecked(void* menuHandle, int menuId) {
 
 void vb6_SetMenuChecked(void* menuHandle, int menuId, int32_t val) {
     if (!menuHandle) return;
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     if (menuId < 0) {
         CheckMenuItem((HMENU)menuHandle, (UINT)(-1 - menuId),
                       MF_BYPOSITION | (val ? MF_CHECKED : MF_UNCHECKED));
@@ -119,6 +126,7 @@ void vb6_SetMenuChecked(void* menuHandle, int menuId, int32_t val) {
 
 int32_t vb6_GetMenuEnabled(void* menuHandle, int menuId) {
     if (!menuHandle) return -1;
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     MENUITEMINFOW mii;
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
@@ -131,6 +139,7 @@ int32_t vb6_GetMenuEnabled(void* menuHandle, int menuId) {
 
 void vb6_SetMenuEnabled(void* menuHandle, int menuId, int32_t val) {
     if (!menuHandle) return;
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     if (menuId < 0) {
         EnableMenuItem((HMENU)menuHandle, (UINT)(-1 - menuId),
                        MF_BYPOSITION | (val ? MF_ENABLED : (MF_DISABLED | MF_GRAYED)));
@@ -141,6 +150,7 @@ void vb6_SetMenuEnabled(void* menuHandle, int menuId, int32_t val) {
 
 int32_t vb6_GetMenuVisible(void* menuHandle, int menuId) {
     if (!menuHandle) return -1;
+    if (menuId >= 0) menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     MENUITEMINFOW mii;
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
@@ -156,6 +166,7 @@ void vb6_SetMenuVisible(void* menuHandle, int menuId, int32_t val) {
     // 账 §11.291: 顶层弹出菜单（menuId < 0）的 Visible 在 Win32 里没有可靠 API
     // （必须重建菜单栏）。与 vb6forms_menuproxy.c 同一口径：不接，默默忽略。
     if (menuId < 0) return;
+    menuId = vb6_MenuResolveCommandId(menuHandle, menuId);
     // Win32 doesn't have a native "hide menu item" - we remove/insert
     // For simplicity, use MF_BYCOMMAND with DeleteMenu/InsertMenu
     // But that's too destructive. Store visibility as property.

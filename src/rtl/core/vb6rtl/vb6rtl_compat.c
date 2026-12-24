@@ -733,6 +733,43 @@ typedef struct vb6_VtblStubRec {
     void* owner;
     uintptr_t* stub;
 } vb6_VtblStubRec;
+
+/* VB6 UserControl vtable 第 489 槽（字节偏移 0x7A4）的替身："无消息钩子"。
+ *
+ * ⚠ 调用口径（实测字节码）：thunk 调该槽前压了 8 个实参
+ *   lea [ebp+14]/[ebp+10]/[ebp+0C]/[ebp+08]/[ebp-04]/[ebp-08] + edx + ObjPtr(Me)，
+ *   返回后紧跟 `C3`(ret) —— **callee 清栈**。
+ *   先前写成 0 参 `ret`，8 个 dword 留在栈上，后续 ret 跳到野地址执行到 int3：
+ *   实测 `0x80000003 @ buffer+0xD0`（McListBox 运行几秒~二十几秒后退出）。 */
+static intptr_t g_vb6MsgHookRet = -1;   /* -1: 未定；0/1: 实测口径 */
+
+static void vb6_uc_msgHookTrace(void) {
+    if (g_vb6MsgHookRet < 0) {
+        const char* e = getenv("C3_HOOK_RET");
+        g_vb6MsgHookRet = e ? (intptr_t)atoi(e) : 0;
+    }
+    if (getenv("C3_GF_TRACE")) {
+        fprintf(stderr, "[HOOK] vtbl+0x7A4 called -> %ld\n", (long)g_vb6MsgHookRet);
+        fflush(stderr);
+    }
+}
+
+#if defined(_M_IX86)
+static __declspec(naked) intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
+    __asm {
+        pushad
+        call vb6_uc_msgHookTrace
+        popad
+        xor eax, eax            /* 0 = 不处理，交回原始 WndProc */
+        ret 32                  /* 8 个 dword 实参由 callee 清 */
+    }
+}
+#else
+static intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
+    vb6_uc_msgHookTrace();
+    return 0;
+}
+#endif
 static vb6_VtblStubRec* g_vb6VtblStubs = NULL;
 static int g_vb6VtblStubCount = 0;
 static int g_vb6VtblStubCap = 0;
@@ -745,6 +782,16 @@ static uintptr_t* vb6_vtblStubFor(void* owner) {
     s = (uintptr_t*)calloc(0x200, sizeof(uintptr_t));
     if (!s) return NULL;
     s[0] = (uintptr_t)&s[1];
+    /* 账 #305 第四百x刀 (续): cSubclasser 一族（McListBox.ctl PATCH_0A=186）把
+     * `ObjPtr(Me)` 当 COM 对象用：
+     *   B8 <objptr> / 50 / 8B 00 / FF 90 A4 07 00 00  = call dword ptr [vtbl+0x7A4]
+     * 真 VB6 的 UserControl vtable 第 489 槽是窗口消息钩子；我方这张桩表是 calloc
+     * 的，该槽是 0 ⇒ `call 0`（实测 eip=00000000），或被复用的堆内容当指令
+     * （0xC0000096 @0x610070）。这里补一个「不处理」的空钩子（返 0 → thunk 会
+     * 转给原始 WndProc），把这条路径从崩溃变回语义可用。 */
+    s[490] = (uintptr_t)&vb6_uc_msgHookSlotStub;   /* 1 (vtable 基址偏移) + 489 */
+    /* A/B 开关：C3_HOOK_SLOT_OFF=1 回到旧形态（calloc 全 0 → 该槽 = 0）。 */
+    if (getenv("C3_HOOK_SLOT_OFF")) s[490] = 0;
     if (g_vb6VtblStubCount >= g_vb6VtblStubCap) {
         int nc = g_vb6VtblStubCap ? g_vb6VtblStubCap * 2 : 16;
         vb6_VtblStubRec* p = (vb6_VtblStubRec*)realloc(g_vb6VtblStubs, (size_t)nc * sizeof(*g_vb6VtblStubs));
@@ -777,6 +824,11 @@ uintptr_t vb6_ObjPtr(void* obj) {
        已在 cgen_expr_call_arg_variant.inc:884-912 发码侧走 `(void*)0` 兜底、与本 RTL 互不重叠。
        见上方 vb6_VtblStubRec 声明处的完整账条。 */
     if (obj) {
+        /* cgen 会把 Me 临时装箱成 vb6_ComObject 包装器，直接返回包装器指针会在
+           包装器释放后悬空。先把包装器还原成实例（非包装器原样交回）。 */
+        extern void* vb6_ComObject_UnboxVb6Instance(void* v);
+        void* unboxed = vb6_ComObject_UnboxVb6Instance(obj);
+        if (unboxed != obj) return (uintptr_t)unboxed;
         void* first = *(void**)obj;
         if (first == NULL && vb6_uc_findByInstance(obj)) {
             uintptr_t* s = vb6_vtblStubFor(obj);
@@ -784,6 +836,122 @@ uintptr_t vb6_ObjPtr(void* obj) {
         }
     }
     return (uintptr_t)obj;
+}
+
+/* ---- 账 #305 第四百卅八刀 (独立专项 S2, 设计 §3.A 路线 B): 接口 ObjPtr 的 shadow 可分派通道 ----
+   完整账条见 vb6rtl_builtin.h 同名声明处。要点:
+   - 组合表是发码为每个 (类/窗体 × Implements 接口) mint 的一张 VB6 组合 vtable
+     (IUnknown 槽 0-2 + IDispatch 占位槽 3-6 + 接口方法自槽 7=0x1C 起), 内容是 stdcall
+     trampoline, 转调既有 vb6_iimpl_<cls>_<itf>_<m>。**裸 ivtbl / COM 派发原样不动**。
+   - shadow 记录地址必须**稳定** (交回给 app 存进 shellcode ObjectPointer / 子类数据槽,
+     长期持有), 故每枚单独 calloc; 索引自 blade-442 起用两张指针→指针哈希 (见下), 不再用数组。
+   - 未登记的 ivref (非 Implements 接口 / 任何旧用途) → vb6_ObjPtrDispatchable 原样返回,
+     vb6_ShadowToIface 恒等 → 既有 203 站点与 subclassing 族 (b400/b810) 一字不变。 */
+typedef struct vb6Vtbl6Entry { const void* ivtbl; void* vtbl6; } vb6Vtbl6Entry;
+static vb6Vtbl6Entry* g_vtbl6Entries = NULL;
+static int g_vtbl6N = 0, g_vtbl6Cap = 0;
+
+void vb6_RegisterVtbl6(const void* ivtbl, void* vtbl6) {
+    int i;
+    if (!ivtbl || !vtbl6) return;
+    for (i = 0; i < g_vtbl6N; i++)
+        if (g_vtbl6Entries[i].ivtbl == ivtbl) return;  /* 幂等: 同一裸表只登一次 */
+    if (g_vtbl6N >= g_vtbl6Cap) {
+        int nc = g_vtbl6Cap ? g_vtbl6Cap * 2 : 8;
+        vb6Vtbl6Entry* p = (vb6Vtbl6Entry*)realloc(g_vtbl6Entries, (size_t)nc * sizeof(*p));
+        if (!p) return;
+        g_vtbl6Entries = p; g_vtbl6Cap = nc;
+    }
+    g_vtbl6Entries[g_vtbl6N].ivtbl = ivtbl;
+    g_vtbl6Entries[g_vtbl6N].vtbl6 = vtbl6;
+    g_vtbl6N++;
+}
+
+/* shadow 记录: 首字 = 组合表 (shellcode `[shadow]` 取它), 次字 = 原 ivref (trampoline/还原取它)。
+   账 #305 blade-442 (#4 优化): 原 g_shadowNodes 线性反查在「海量不同 ivref 反复 ObjPtr」下 O(N)/次
+   → 累积 O(N²) (设计 §13.7 实测 80k→5.6s、再 80k→17.9s)。改为两张 **指针→指针** 开放寻址哈希:
+     g_shadowByIvref: ivref -> rec*   (vb6_ObjPtrDispatchable 前向, 均摊 O(1))
+     g_shadowByRec:   rec*  -> ivref  (vb6_ShadowToIface 反向, 均摊 O(1))
+   rec 仍每枚单独 calloc (地址稳定, 交回 app 长期持有); key 永不为 NULL (空槽以 NULL key 作哨兵)。
+   本刀只消 O(N²) 时间; 「不回收」语义不变 (无 Release 侧钩子, 保留节点地址稳定)。 */
+typedef struct vb6ShadowRec { void* vtbl6; void* ivref; } vb6ShadowRec;
+typedef struct vb6PtrMapCell { void* key; void* val; } vb6PtrMapCell;
+typedef struct { vb6PtrMapCell* cells; size_t cap; size_t mask; size_t n; } vb6PtrMap;
+static vb6PtrMap g_shadowByIvref = { NULL, 0, 0, 0 };
+static vb6PtrMap g_shadowByRec   = { NULL, 0, 0, 0 };
+
+static size_t vb6PtrMap_hash(void* p) {
+    uintptr_t x = (uintptr_t)p >> 4;              /* 指针至少 8/16 对齐, 丢低位噪声 */
+    x *= (uintptr_t)0x9E3779B97F4A7C15ull;        /* Knuth 64 位黄金比 */
+    x ^= x >> 29;
+    return (size_t)x;
+}
+/* 找 key 所在 cell; 未命中返回首个空 cell (可作插入点)。前置: cells 非空、cap 为 2 的幂。 */
+static vb6PtrMapCell* vb6PtrMap_slot(vb6PtrMap* m, void* key) {
+    size_t i = vb6PtrMap_hash(key) & m->mask;
+    for (;;) {
+        if (m->cells[i].key == NULL || m->cells[i].key == key) return &m->cells[i];
+        i = (i + 1) & m->mask;
+    }
+}
+/* 扩容并 rehash 现存 cell。 */
+static void vb6PtrMap_grow(vb6PtrMap* m) {
+    size_t newcap = m->cap ? m->cap * 2 : 32;
+    size_t oldcap = m->cap;
+    vb6PtrMapCell* oc = m->cells;
+    vb6PtrMapCell* ncells = (vb6PtrMapCell*)calloc(newcap, sizeof(vb6PtrMapCell));
+    size_t i;
+    if (!ncells) return;                          /* OOM: 保持旧表 (退化仍正确, 只丢扩容) */
+    m->cells = ncells; m->cap = newcap; m->mask = newcap - 1; m->n = 0;
+    for (i = 0; oc && i < oldcap; i++)
+        if (oc[i].key) { vb6PtrMapCell* c = vb6PtrMap_slot(m, oc[i].key); *c = oc[i]; m->n++; }
+    free(oc);
+}
+/* 插入/更新 (调用方保证 key 非 NULL)。 */
+static void vb6PtrMap_put(vb6PtrMap* m, void* key, void* val) {
+    vb6PtrMapCell* c;
+    if (!m->cells) { m->cap = 32; m->mask = 31; m->cells = (vb6PtrMapCell*)calloc(m->cap, sizeof(vb6PtrMapCell)); if (!m->cells) return; }
+    if ((m->n + 1) * 2 > m->cap) { vb6PtrMap_grow(m); if (!m->cells) return; }
+    c = vb6PtrMap_slot(m, key);
+    if (c->key == NULL) { c->key = key; c->val = val; m->n++; }
+    else c->val = val;
+}
+/* 查找; 未命中返回 NULL。 */
+static void* vb6PtrMap_get(vb6PtrMap* m, void* key) {
+    vb6PtrMapCell* c;
+    if (!m->cells || !key) return NULL;
+    c = vb6PtrMap_slot(m, key);
+    return c->key ? c->val : NULL;
+}
+
+uintptr_t vb6_ObjPtrDispatchable(void* ivref) {
+    const void* vt;
+    void* vtbl6 = NULL;
+    int i;
+    if (!ivref) return 0;
+    vt = *(const void* const*)ivref;              /* ivref->vt = 裸 ivtbl */
+    for (i = 0; i < g_vtbl6N; i++)
+        if (g_vtbl6Entries[i].ivtbl == vt) { vtbl6 = g_vtbl6Entries[i].vtbl6; break; }
+    if (!vtbl6) return (uintptr_t)ivref;          /* 未登记 → 与 vb6_ObjPtr 同值, 零变化 */
+    {
+        void* hit = vb6PtrMap_get(&g_shadowByIvref, ivref);
+        if (hit) return (uintptr_t)hit;
+    }
+    {
+        vb6ShadowRec* rec = (vb6ShadowRec*)calloc(1, sizeof(*rec));
+        if (!rec) return (uintptr_t)ivref;
+        rec->vtbl6 = vtbl6; rec->ivref = ivref;
+        vb6PtrMap_put(&g_shadowByIvref, ivref, rec);
+        vb6PtrMap_put(&g_shadowByRec, (void*)rec, ivref);
+        return (uintptr_t)rec;
+    }
+}
+
+void* vb6_ShadowToIface(void* p) {
+    void* iv;
+    if (!p) return p;
+    iv = vb6PtrMap_get(&g_shadowByRec, p);
+    return iv ? iv : p;                           /* 非 shadow → 恒等 (既有往返不受影响) */
 }
 
 BSTR vb6_LSet(BSTR str, int32_t length) {

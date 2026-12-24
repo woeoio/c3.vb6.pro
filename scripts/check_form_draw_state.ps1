@@ -183,11 +183,18 @@ if ($printDefs.Count -ne 1) {
 
 # ---- S7: 单位换算只许是码头, 而且必须点名纵/横 (账 #237) ----
 $mU = [regex]::Match($d, 'static double vb6_DrawUserToPx\([\s\S]*?\r?\n\}')
+$mUM = [regex]::Match($d, 'static double vb6_DrawUserToPxMode\([\s\S]*?\r?\n\}')
 $mP = [regex]::Match($d, 'static double vb6_DrawPxToUser\([\s\S]*?\r?\n\}')
-if (-not $mU.Success -or ($mU.Value.IndexOf("vb6_ScaleUserToPx(") -lt 0)) {
+$mPM = [regex]::Match($d, 'static double vb6_DrawPxToUserMode\([\s\S]*?\r?\n\}')
+# b889: DrawUserToPx 可把单位换算委派给 vb6_DrawUserToPxMode (Line/Circle 预问一次 ScaleMode
+# 复用它；Pixel 档直接按 vb6_ScaleUserToPx 同舍入口径，其余档仍点名 vb6_ScaleUserToPx)。
+if (-not $mU.Success -or (($mU.Value.IndexOf("vb6_ScaleUserToPx(") -lt 0) -and
+                          -not ($mUM.Success -and ($mUM.Value.IndexOf("vb6_ScaleUserToPx(") -ge 0)))) {
     $bad += "S7 vb6_DrawUserToPx no longer delegates to vb6_ScaleUserToPx"
 }
-if (-not $mP.Success -or ($mP.Value.IndexOf("vb6_ScalePxToUser(") -lt 0)) {
+# b891: DrawPxToUser 同样可委派给 vb6_DrawPxToUserMode (Print 预问一次 ScaleMode 后共用).
+if (-not $mP.Success -or (($mP.Value.IndexOf("vb6_ScalePxToUser(") -lt 0) -and
+                          -not ($mPM.Success -and ($mPM.Value.IndexOf("vb6_ScalePxToUser(") -ge 0)))) {
     $bad += "S7 vb6_DrawPxToUser no longer delegates to vb6_ScalePxToUser"
 }
 # Every call of the two docks must name its axis (0 = x, 1 = y): the pre-237 helper had

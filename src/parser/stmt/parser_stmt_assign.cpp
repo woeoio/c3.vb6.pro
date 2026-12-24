@@ -961,6 +961,9 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
                 call->positional.push_back(parseValueExpression());
                 continue;
             }
+            // 账 #305 第四百卅九刀 (#4): 分号后被吃光、无更多参数 ⇒ 这是**末尾分号**
+            // (`Debug.Print x;`) ⇒ 记 printTrailingSemi，cgen 据此抑制本行换行。
+            if (sawSemi) call->printTrailingSemi = true;
             // 没有更多参数
             break;
         }
@@ -974,6 +977,22 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     }
 
     // 否则就是调用语句 (可能带括号也可能不带)
+    // 账 #305 第四百卅十一刀 (#1): VB6 裸语句写成 `SubName (args)`（带括号、无 `Call`）
+    // 时圆括号使实参按**表达式**求值 ⇒ ByRef 形参收到副本（调用方不被回写）。到这里的
+    // expr 若是 IndexOrCallExpr，即"带括号的裸语句调用"（`Call Foo(x)` 走 parseCallStmt、
+    // 无括号 `Foo x` 走上面 871 建调用路，均不经此）⇒ 把可寻址的位置实参标 parenthesized，
+    // codegen 的 byref 窄门据此传副本地址。表达式实参本就是右值，标了也无碍（仍建 temp）。
+    if (expr && expr->kind == ASTNodeKind::IndexOrCallExpr) {
+        auto* c411 = static_cast<IndexOrCallExpr*>(expr.get());
+        for (auto& arg411 : c411->positional) {
+            if (!arg411) continue;
+            auto k411 = arg411->kind;
+            if (k411 == ASTNodeKind::IdentifierExpr || k411 == ASTNodeKind::MemberAccessExpr
+                || k411 == ASTNodeKind::WithMemberExpr || k411 == ASTNodeKind::IndexOrCallExpr) {
+                arg411->parenthesized = true;
+            }
+        }
+    }
     return std::make_unique<CallStmt>(loc, std::move(expr));
 }
 

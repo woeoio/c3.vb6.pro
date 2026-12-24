@@ -39,8 +39,12 @@ std::string CCodeGen::printWriteTextExpr(Expr& expr, const std::string& val, boo
         case Vb6Type::Single:
             return "vb6_FileNumText((double)(" + val + "), 1, " + mode + ")";
         case Vb6Type::Double:
-        case Vb6Type::Currency:
             return "vb6_FileNumText((double)(" + val + "), 0, " + mode + ")";
+        // 账 #305 §11.296 (第四百五十九刀): Currency 自己一档 —— 定点 4 位、不受 15 位约束
+        // (真机 A10/A11/A12/A19: 922337203685477.5807 / 100000000000000)。之前与 Double 共用
+        // vb6_FileNumText 的 15 位口径: 1E+14 打 " 1E+14 "、丢第 16 位有效数字。
+        case Vb6Type::Currency:
+            return "vb6_FileCurText((double)(" + val + "), " + mode + ")";
         case Vb6Type::Date:
             return "vb6_FileDateText((double)(" + val + "), " + mode + ")";
         case Vb6Type::Boolean:
@@ -275,7 +279,12 @@ void CCodeGen::visit(GetStmt& node) {
     } else if (knownLongVars_.count(bareName)) {
         sizeExpr = "sizeof(int32_t)";
     } else {
-        sizeExpr = "sizeof(int32_t)";  // 默认: Long
+        // 默认按实际左值 C 类型取大小: CompositionNodes 的 classFrameBuffer /
+        // classNodeGradient 字段是 float4 (16 字节 UDT), 旧代码默认 sizeof(int32_t)
+        // 每次 Get/Put 少读/写 12 字节, 读第二个节点时文件指针错位 (type 读成 1.0f),
+        // project_read 随即拿错类型的 None 核触发未处理错误 9。sizeof(varExpr) 同时
+        // 覆盖成员 Double/Single/UDT/数组元素等, 不需要再维护名字表。
+        sizeExpr = "sizeof(" + varExpr + ")";  // 默认: 左值实际 C 类型
     }
     if (node.recordNumber) {
         emitExpr(*node.recordNumber);
@@ -317,6 +326,16 @@ void CCodeGen::visit(PutStmt& node) {
         c_.emitLine("vb6_PutArray(" + fnum + ", " + recnum + ", " + varExpr + ");");
         return;
     }
+    // `Put #f, , ConstLong` —— VB6 允许把常量（或任意标量表达式）写进二进制文件；
+    // emitExpr 对常量直接内联成字面量（如 `1701080942`），此前拼 `&1701080942`
+    // 触发 C2101（常量上不能取 &）。非左值改成复合字面量，地址合法且值同前。
+    auto isScalarLiteralExpr = [](const std::string& s) -> bool {
+        size_t p = 0;
+        while (p < s.size() && std::isspace(static_cast<unsigned char>(s[p]))) ++p;
+        if (p >= s.size()) return false;
+        unsigned char ch = static_cast<unsigned char>(s[p]);
+        return std::isdigit(ch) || ch == '-' || ch == '+';
+    };
     // 确定变量大小: 根据变量名查询已知类型
     std::string varLower = varExpr;
     std::transform(varLower.begin(), varLower.end(), varLower.begin(), ::tolower);
@@ -329,14 +348,31 @@ void CCodeGen::visit(PutStmt& node) {
     } else if (knownLongVars_.count(bareName)) {
         sizeExpr = "sizeof(int32_t)";
     } else {
-        sizeExpr = "sizeof(int32_t)";  // 默认: Long
+        // 默认按实际左值 C 类型取大小: CompositionNodes 的 classFrameBuffer /
+        // classNodeGradient 字段是 float4 (16 字节 UDT), 旧代码默认 sizeof(int32_t)
+        // 每次 Get/Put 少读/写 12 字节, 读第二个节点时文件指针错位 (type 读成 1.0f),
+        // project_read 随即拿错类型的 None 核触发未处理错误 9。sizeof(varExpr) 同时
+        // 覆盖成员 Double/Single/UDT/数组元素等, 不需要再维护名字表。
+        sizeExpr = "sizeof(" + varExpr + ")";  // 默认: 左值实际 C 类型
+    }
+    std::string addrExpr = "&" + varExpr;
+    if (isScalarLiteralExpr(varExpr)) {
+        std::string ctype = "int32_t";
+        if (inferExprType(*node.varName) == Vb6Type::Double) {
+            ctype = "double"; sizeExpr = "sizeof(double)";
+        } else if (inferExprType(*node.varName) == Vb6Type::Single) {
+            ctype = "float"; sizeExpr = "sizeof(float)";
+        } else {
+            sizeExpr = "sizeof(int32_t)";
+        }
+        addrExpr = "(&(" + ctype + "){(" + varExpr + ")})";
     }
     if (node.recordNumber) {
         emitExpr(*node.recordNumber);
         std::string recnum = std::move(lastExpr_);
-        c_.emitLine("vb6_Put(" + fnum + ", " + recnum + ", &" + varExpr + ", " + sizeExpr + ");");
+        c_.emitLine("vb6_Put(" + fnum + ", " + recnum + ", " + addrExpr + ", " + sizeExpr + ");");
     } else {
-        c_.emitLine("vb6_Put(" + fnum + ", 0, &" + varExpr + ", " + sizeExpr + ");");
+        c_.emitLine("vb6_Put(" + fnum + ", 0, " + addrExpr + ", " + sizeExpr + ");");
     }
 }
 void CCodeGen::visit(SeekStmt& node) {

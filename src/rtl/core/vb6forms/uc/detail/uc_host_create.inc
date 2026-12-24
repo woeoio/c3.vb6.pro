@@ -6,7 +6,7 @@
     // 最前面**取: 后面 desc->init 内部还会为设计子控件再走一次 HostCreate, 那些实例要按
     // 原行为立即 Show/Resize (它们没有 bag, 也就没有"之后再激活"的机会)。
     int deferActivate = vb6_uc_deferActivateTake();
-    int ambientBackForInst = -1;   // Fix ucSlider 2026-11-08: 本实例的容器底色 (见下)
+    int ambientBackForInst = 0x8000000F;   // Fix ucSlider 2026-11-08: 本实例的容器底色 (默认系统 BTNFACE)
 
     vb6_uc_trace("create.begin", typeName, NULL);
     const vb6_UserControlDesc* desc = vb6_uc_findDesc(typeName);
@@ -33,8 +33,15 @@
                与类名路径同源)。 */
             if (bg < 0 && GetPropW((HWND)hParent, L"VB6_BackColorSet"))
                 bg = vb6_GetControlBackColor((void*)hParent);
-            if (bg >= 0) { vb6_Ambient_BackColor = bg; ambientBackForInst = bg; }
-            if (ambientBackForInst < 0) ambientBackForInst = vb6_Ambient_BackColor;
+            if (bg >= 0) ambientBackForInst = bg;
+            else {
+                /* 类背景表未登记且容器没显式设过 BackColor (含未声明 BackColor 的窗体,
+                   如 frmOption): VB6 的容器/窗体默认底色是系统 BTNFACE，不能沿用上一条
+                   实例留下的全局 vb6_Ambient_BackColor (曾残留 0x00FFFFFF 白，ctlTabs 的
+                   自适应 tab 条尾部于是被 Cls 刷成白块)。 */
+                ambientBackForInst = 0x8000000F;
+            }
+            vb6_Ambient_BackColor = ambientBackForInst;
             // 账 <ambient-fore>: Ambient.ForeColor = **容器**的 ForeColor。.ctl 里
             // `m_TextColor = .ReadProperty("TextColor", Ambient.ForeColor)` 就吃这一条 ——
             // 以前全局恒 0(黑), 深色主题 (Form6 ForeColor=白) 的节点文字被画成黑字:

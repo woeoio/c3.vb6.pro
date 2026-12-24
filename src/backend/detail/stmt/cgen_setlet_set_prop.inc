@@ -1,4 +1,4 @@
-﻿// cgen_setlet_set_prop.inc - visit(SetStmt&) 函数体片段：目标侧分派（Nothing / 属性 / COM / 接口引用）
+// cgen_setlet_set_prop.inc - visit(SetStmt&) 函数体片段：目标侧分派（Nothing / 属性 / COM / 接口引用）
 // 由 src/backend/stmt/cgen_setlet.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 12~321 行，逐行未改。
 
@@ -437,7 +437,12 @@
                         && !_rhsRawName.empty()) {
                         _rhsRhsIsComPicture = true;
                     }
-                    emitSetObjectRhs(node.value);
+                    {
+                        // Picture 目的属性: Image/PictureBox 控件作右值折默认 .Picture。
+                        const std::string _picMem = Symbol::toLower(_setMa.memberName);
+                        emitSetObjectRhs(node.value, _setWriteFn.find("SetControlPicture") != std::string::npos
+                                                     || _picMem.find("picture") != std::string::npos);
+                    }
                     // Resolve COM marker on RHS
                     // Bug #3 fix: also detect vb6_ComIface_Picture* function return
                     bool _rhsIsComPicture = _rhsRhsIsComPicture;
@@ -529,6 +534,28 @@
                    static_cast<IdentifierExpr&>(*_ma.object).name))) {
             _psSym = nullptr;
         }
+        // 窗体默认实例 (frmX) / 窗体类型别名变量的成员若不属于该窗体自身, 不能按
+        // 成员名全局命中别的类的 Property Set/Let。实测 `Set frmColorPicker.Icon =
+        // mbnColorPicker.Icon` 命中 MyButton.prop_set_Icon, 把窗体 HWND 当
+        // vb6_cls_MyButton* 解引用并写 m_Icon → 随机 AV。窗体标准 Icon/MouseIcon
+        // 交给下方 COM SetRef (宿主模型 vb6_FormSetIconProp 已接)。
+        if (_psSym && _psSym->isExternal && _ma.object
+            && _ma.object->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string _oidForm = Symbol::toLower(
+                static_cast<IdentifierExpr&>(*_ma.object).name);
+            std::string _formNameForProp;
+            if (knownFormModuleNames_.count(_oidForm)) {
+                _formNameForProp = _oidForm;
+            } else {
+                auto _itFtvForm = knownFormTypeVars_.find(_oidForm);
+                if (_itFtvForm != knownFormTypeVars_.end())
+                    _formNameForProp = Symbol::toLower(_itFtvForm->second);
+            }
+            if (!_formNameForProp.empty()
+                && Symbol::toLower(_psSym->sourceModule) != _formNameForProp) {
+                _psSym = nullptr;
+            }
+        }
         if (_psSym && _ma.object && !inferUdtTypeOfExpr(*_ma.object).empty()) {
             _psSym = nullptr;
         }
@@ -599,20 +626,73 @@
                 //     → vb6_VBFlexGrid_prop_set_CellPicture(VBFlexGrid1, …)
                 //   同函数下一行的 Let 却是 (vb6_cls_VBFlexGrid*)vb6_UC_InstanceOf(…)
                 // this 是宿主窗口实例, 必须经 InstanceOf 反查:
-                if (_ma.object && _ma.object->kind == ASTNodeKind::IdentifierExpr) {
-                    auto& _oid160 = static_cast<IdentifierExpr&>(*_ma.object);
-                    std::string _oidLower160 = Symbol::toLower(_oid160.name);
-                    auto itUC160 = knownUserControlCtrlVars_.find(_oidLower160);
+                if (_ma.object) {
+                    // 接受者可能是裸控件名 (VBFlexGrid1) 或宿主限定控件
+                    // (UserControl.cmdDrop / Me.cmdDrop); 二者都登记在
+                    // knownUserControlCtrlVars_ 里, 实参必须是实例指针而非 HWND。
+                    std::string _ctrlLower160;
+                    std::string _ctrlOrig160;
+                    if (_ma.object->kind == ASTNodeKind::IdentifierExpr) {
+                        auto& _oid160 = static_cast<IdentifierExpr&>(*_ma.object);
+                        _ctrlOrig160 = _oid160.name;
+                        _ctrlLower160 = Symbol::toLower(_oid160.name);
+                    } else if (_ma.object->kind == ASTNodeKind::MemberAccessExpr) {
+                        auto& _ma160 = static_cast<MemberAccessExpr&>(*_ma.object);
+                        if (_ma160.object && _ma160.object->kind == ASTNodeKind::IdentifierExpr) {
+                            const std::string _rootLower160 = Symbol::toLower(
+                                static_cast<IdentifierExpr&>(*_ma160.object).name);
+                            if (_rootLower160 == "usercontrol" || _rootLower160 == "me"
+                                || knownFormModuleNames_.count(_rootLower160)) {
+                                _ctrlOrig160 = _ma160.memberName;
+                                _ctrlLower160 = Symbol::toLower(_ma160.memberName);
+                            }
+                        }
+                    } else if (_ma.object->kind == ASTNodeKind::IndexOrCallExpr) {
+                        // 控件数组元素 `ctlArr(idx)` 作 Property Set 接收者:
+                        // emitExpr 给出 vb6_CtrlArr_GetAt(&vb6_arr_<名>, idx)（宿主窗口指针），
+                        // 与普通控件名同样需要经 vb6_UC_InstanceOf 反查成 UserControl 实例指针。
+                        auto& _ic160 = static_cast<const IndexOrCallExpr&>(*_ma.object);
+                        if (_ic160.callee && _ic160.callee->kind == ASTNodeKind::IdentifierExpr) {
+                            const std::string _arrName160 = static_cast<const IdentifierExpr&>(
+                                *_ic160.callee).name;
+                            const std::string _arrLower160 = Symbol::toLower(_arrName160);
+                            if (knownControlArrays_.count(_arrLower160)) {
+                                _ctrlOrig160 = _arrName160;
+                                _ctrlLower160 = _arrLower160;
+                            }
+                        }
+                    }
+                    auto itUC160 = _ctrlLower160.empty()
+                        ? knownUserControlCtrlVars_.end()
+                        : knownUserControlCtrlVars_.find(_ctrlLower160);
                     if (itUC160 != knownUserControlCtrlVars_.end()) {
-                        auto itCtrl160 = knownFormControls_.find(_oidLower160);
-                        std::string hwnd160 = (itCtrl160 != knownFormControls_.end())
-                            ? makeCtrlHwndArg(_oidLower160, itCtrl160->second)
-                            : ("vb6_hwnd_" + cIdent(_oid160.name));
+                        const bool _isCtrlArr160 = knownControlArrays_.count(_ctrlLower160) > 0;
+                        std::string hwnd160;
+                        if (_isCtrlArr160) {
+                            hwnd160 = _objE;
+                        } else {
+                            auto itCtrl160 = knownFormControls_.find(_ctrlLower160);
+                            hwnd160 = (itCtrl160 != knownFormControls_.end())
+                                ? makeCtrlHwndArg(_ctrlLower160, itCtrl160->second)
+                                : ("vb6_hwnd_" + cIdent(_ctrlOrig160));
+                        }
                         _objE = "(vb6_cls_" + cIdent(itUC160->second)
                               + "*)vb6_UC_InstanceOf(" + hwnd160 + ")";
                     }
                 }
-                emitSetObjectRhs(node.value);
+                {
+                    // 目标 Property Set 形参是 Picture/StdPicture 一族时, Image/PictureBox
+                    // 控件作右值按默认属性 .Picture 取值 (VB6 `Set cmd.Picture = imgButton(0)`)。
+                    bool _foldPic160 = Symbol::toLower(_ma.memberName).find("picture") != std::string::npos;
+                    if (!_psSym->P().params.empty()) {
+                        const std::string _pt160 = Symbol::toLower(_psSym->P().params.back().typeRefName);
+                        if (_pt160 == "picture" || _pt160 == "stdpicture"
+                            || _pt160 == "ipicturedisp" || _pt160 == "ipicture") {
+                            _foldPic160 = true;
+                        }
+                    }
+                    emitSetObjectRhs(node.value, _foldPic160);
+                }
                 std::string _valE = std::move(lastExpr_);
                 // Task #43: RHS 是窗体控件属性读 (Set iDlg.Font = SSTabEx1.Font)
                 // 时, Fix 023e/089d 兜底只留下裸 hwnd + isComMarker_ — 不消费则
@@ -703,7 +783,7 @@
                     // 装箱走 boxToVariant 这一权威 (按 VB 声明类型选档)。
                     _arg2 = boxToVariant(node.value.get(), _valE);
                 } else if (_arg2 != "NULL" && _arg2 != "0" && _arg2[0] != '&'
-                           && _arg2.find("vb6_ComPack") == std::string::npos
+                           && _arg2.rfind("vb6_ComPack", 0) != 0
                            && !_psValByVal166) {
                     _arg2 = "&(void*){" + _valE + "}";
                 }
@@ -799,7 +879,9 @@
                 return;
             }
         }
-    emitSetObjectRhs(node.value);
+    // 动态控件变量 Set i.Picture = Me.imgButton(3): 目标属性名是 Picture 时，
+    // Image/PictureBox 控件数组元素作右值要按默认属性 .Picture 取值，不能把 HWND 当 StdPicture 传给 ComSetRef。
+    emitSetObjectRhs(node.value, Symbol::toLower(memberName).find("picture") != std::string::npos);
     // COM属性值: 如果右侧是COM属性, 解析为值
     // 账 (Outlook2013 frmMain:830): Set 的右值是**对象** —— 默认档 String 会发
     // vb6_ComGetStringProp (Icons 集合被当 BSTR 取) 再塞进 vb6_ComSetRef ⇒
@@ -1011,7 +1093,8 @@
                     }
                     value = ivPtr;
                 } else if (value.find("vb6_Common_PtrToObj(") != std::string::npos ||
-                           value.find("vb6_ObjPtr(") != std::string::npos) {
+                           value.find("vb6_ObjPtr(") != std::string::npos ||
+                           value.find("vb6_ObjPtrDispatchable(") != std::string::npos) {
                     // Fix 215: `Set <接口变量> = PtrToObj(<LongPtr>)` —— 真实 VB6 工程把
                     // 接口引用塞进窗口/控件数据槽、稍后再取回来的标准手法:
                     // ComCtlsDemo Builds/ComCtlsBase.bas:786 `SetWindowSubclass hWnd,
@@ -1048,7 +1131,12 @@
                                 " = PtrToObj/ObjPtr 往返 (Fix 215) */");
                     c_.indent();
                     c_.emitLine(ivCType215 + " " + ivOld215 + " = " + target + ";");
-                    c_.emitLine(target + " = (vb6_ivref_" + cIdent(v->name) + "*)" + value + ";");
+                    // 账 #305 第四百卅八刀 (S2/路线 B): value 可能是 shadow 句柄 (接口 ObjPtr 现发
+                    // vb6_ObjPtrDispatchable)。经 vb6_ShadowToIface 还原成原 ivref —— 非 shadow 时恒等
+                    // (未登记组合表 / 任何旧 PtrToObj 往返一字不变)。还原后 target 是正常 ivref，
+                    // 上面 AddRef / 下面 ->vt->方法 走的是**裸接口表** (未动)。
+                    c_.emitLine(target + " = (vb6_ivref_" + cIdent(v->name) + "*)" +
+                                "vb6_ShadowToIface((void*)(" + value + ")));");
                     c_.emitLine("if (" + target + ") " + target + "->vt->AddRef(" + target + ");");
                     c_.emitLine("if (" + ivOld215 + ") " + ivOld215 + "->vt->Release(" + ivOld215 + ");");
                     c_.dedent();

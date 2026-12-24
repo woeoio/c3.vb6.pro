@@ -45,6 +45,34 @@ struct ComParamInfo {
     ComParamDir direction = ComParamDir::In;  // 参数方向
     bool isOptional = false;   // Optional参数
     bool hasDefault = false;   // 有默认值
+    // 账 #305 第62刀 (blade-462): TYPEDESC = VT_PTR → (VT_SAFEARRAY | VT_ARRAY 元素)。
+    // VB6 ParamArray 的 wire 是 &psa (LPSAFEARRAY*), MIDL 对 SAFEARRAY(VARIANT)* 的 C 绑定同为
+    // SAFEARRAY** —— 此标志让 sink 桩/客户端按双指针摆槽, 进体解层交 SAFEARRAY* (vb6_PA_* 主人)。
+    bool isParamArray = false;
+    // 账 #305 第62刀 (blade-462): VT_PTR→VT_VARIANT 精确链 ([in,out] VARIANT* / [retval] VARIANT*)——
+    //   wire=指针; 与裸 VT_VARIANT (MIDL struct 按值) 分档, 不得互串 (wqweto 型 tlb 全是指针链)。
+    bool isVariantRef = false;
+    // 账 #305 第446刀 (具名类型地基): 具名用户类型原名 (接口/UDT/enum 的 TKIND 名), 内置=空。
+    std::string typeName;
+    // 通用纯 vtable 客户端调用：TypeLib TYPEDESC 还原出的真实 C ABI 类型
+    // (如 int32_t*、ICoreWebView2Settings**、wchar_t*、CURRENCY*、tagRECT)。
+    std::string abiType;
+};
+
+struct ComRecordFieldInfo {
+    std::string name;
+    // 数组字段 (VT_CARRAY) 存**元素类型**，维度另存 arrayDims；非数组字段即字段本身类型。
+    std::string abiType;
+    uint32_t offset = 0;
+    uint32_t size = 0;
+    // 定长数组各维元素数 (VB 顺序, 外→内)；非数组为空。
+    std::vector<uint32_t> arrayDims;
+};
+
+struct ComRecordInfo {
+    std::string name;
+    std::vector<ComRecordFieldInfo> fields;
+    uint32_t size = 0;
 };
 
 struct ComMemberInfo {
@@ -58,10 +86,27 @@ struct ComMemberInfo {
     // 29620/6971/50156, 换台工具链编出的二进制就落进另一个档 ⇒ 同一笔提交的发码分家
     // (泛型 ComGetProp ⇄ vb6_ComGetIntProp, 而 Name 是 BSTR)。初值 = Variant = "不知道"。
     Vb6Type returnType = Vb6Type::Variant;  // 返回类型 (Method/PropertyGet)
+    std::string returnTypeName;  // 账 #305 第446刀 (具名类型地基): 返回具名用户类型原名, 内置=空
+    // 通用纯 vtable 客户端调用：FUNCDESC.elemdescFunc 的真实 C ABI 返回类型，
+    // 以及它是否 HRESULT（COM 标准返回槽，需要检查 HRESULT 并在失败时抛错）。
+    std::string returnAbiType;
+    bool returnsHresult = false;
     std::vector<ComParamInfo> params;  // 参数列表
     int32_t memid = 0;          // DISPID (成员ID)
     int32_t vtableIndex = -1;   // vtable偏移 (前期绑定用)
     CallConv callConv = CallConv::StdCall;  // 调用约定
+    // 账 #b847 (KafraDesk 簇 B): 模块级 VAR_CONST 常量值。此前 parseVarDesc 只抽名字/类型,
+    //   没带值 → driver_semantics 即便登记 mod->constants 也无值可用 (COL_SYS_MASK 等裸用 C2065)。
+    bool hasConstValue = false;
+    int64_t constIntValue = 0;
+    // 账 #b851 (KafraDesk 簇 D/A3): TKIND_MODULE 函数的 [dllimport] 入口元数据
+    //   (ITypeInfo::GetDllEntry)。WinSubHook.tlb 的 Gdi32/Kernel32/User32 模块用它声明
+    //   全局可调用的 Win32 API (CopyMemory→kernel32.dll:RtlMoveMemory、
+    //   GetVersionEx→GetVersionExA、RegisterClassEx→RegisterClassExA …)。
+    //   空 = 非 dllimport 函数 (普通 ActiveX DLL 模块函数)。
+    bool hasDllEntry = false;
+    std::string dllName;
+    std::string dllEntry;       // 真实导出名 (Alias 之后, 大小写敏感)
 };
 
 // ============================================================
@@ -71,6 +116,7 @@ struct ComMemberInfo {
 struct ComInterfaceInfo {
     std::string name;           // 接口名 (如 "IFileSystem3")
     std::string iidStr;         // IID字符串 (如 "{2A0A3E20-...}")
+    std::string baseIidStr;     // 基接口 IID (纯 vtable 继承链用)
     bool isDual = false;        // 双重接口 (dispinterface + vtable)
     bool isDispatch = false;    // 纯IDispatch接口
     std::vector<ComMemberInfo> members;  // 方法/属性列表
@@ -160,14 +206,26 @@ struct ComEnumInfo {
 struct TypeLibResult {
     std::string name;           // 类型库名 (如 "Microsoft Scripting Runtime")
     std::string version;        // 版本 (如 "1.0")
+    std::string libidStr;       // TypeLib LIBID (大写带花括号, iidToString 口径), 供 loadByClsid 免注册缓存命中
     std::string tlbPath;        // 类型库文件路径
     std::string canonPath;      // P24-05: 规范化路径(小写长路径, 用于缓存去重)
     std::string typeLibProjectName;  // P24-04: TypeLib项目名 (VB6工程Name=, 如"VBMANLIB")
+    // 账 #305 第50刀 (blade-450 重设计点1): 该 typelib 是否来自命令行 `--typelib` 显式源。
+    // typelibSinks_ 只收 fromExplicitTypelib=true 的纯接口 —— 不吃注册/vbp Reference typelib,
+    // 避免给本就靠 legacy 跑通的存量工程 (如 IObjectSafety) 误发原生薄 vtable (见 revert)。
+    bool fromExplicitTypelib = false;
+    // 通用纯 vtable 客户端调用：命令行 `--abi-typelib` 显式提供的真实 ABI 类型库
+    // (例如 SDK 原生 COM 接口库)。它的接口签名覆盖同 IID 的 VB 友好投影声明。
+    bool fromAbiTypelib = false;
+    // VBP Reference=/Object=/ComLib= 载入的类型库（非命令行显式源）。
+    // 仅用于给客户端纯 vtable 调用提供 ABI 签名；不参与 typelibSinks_ 服务端薄 vtable。
+    bool fromVbpReference = false;
 
     std::vector<std::unique_ptr<ComInterfaceInfo>> interfaces;
     std::vector<std::unique_ptr<ComCoClassInfo>> coclasses;
     std::vector<std::unique_ptr<ComModuleInfo>> modules;  // P24-04: TKIND_MODULE
     std::vector<std::unique_ptr<ComEnumInfo>> enums;      // Fix 018: TKIND_ENUM
+    std::vector<std::unique_ptr<ComRecordInfo>> records;  // TKIND_RECORD (ABI 布局/UB 类型)
 
     // 按名称查找coclass (不区分大小写)
     ComCoClassInfo* findCoClass(const std::string& name) const {
@@ -288,14 +346,31 @@ private:
     std::unique_ptr<ComEnumInfo> parseEnum(void* pTypeInfo,
                                             const std::string& name);
 
+    // 通用纯 vtable 客户端调用：解析 TKIND_RECORD 并保留字段顺序/偏移/ABI 类型。
+    std::unique_ptr<ComRecordInfo> parseRecord(void* pTypeInfo,
+                                               const std::string& name);
+
     // 从FUNCDESC解析方法/属性
     ComMemberInfo parseFuncDesc(void* pTypeInfo, void* pFuncDesc, int index);
 
     // 从VARDESC解析属性
     ComMemberInfo parseVarDesc(void* pTypeInfo, void* pVarDesc);
 
+    // TYPEDESC → 通用 C ABI 类型文本 (指针/接口/UDT/VT_LPWSTR/枚举别名都还原成真实宽度).
+    // 输出示例: int32_t, int32_t*, double, wchar_t*, wchar_t**, CURRENCY*, tagRECT,
+    // ICoreWebView2Settings**。该文本只描述平台 ABI，与具体库无关。
+    std::string abiTypeOf(void* pTypeDesc, void* pTypeInfo, int depth = 0);
+
+    // 该 ABI 类型文本的字节宽度 (仅用于记录字段布局；未知返回 0).
+    static uint32_t abiTypeSize(const std::string& abiType);
+
     // TYPEDESC → Vb6Type 映射
-    Vb6Type mapTypeDesc(void* pTypeDesc, void* pTypeInfo);
+    // 账 #305 第446刀 (具名类型地基): outNamedType 非空时, 若解析出的是**具名用户类型**
+    // (VT_USERDEFINED 命中 TKIND_INTERFACE/DISPATCH/RECORD/ENUM, 或经 VT_PTR/VT_BYREF/
+    //  TKIND_ALIAS 递归到那样一枚), 把其原始类型名写进去; 内置标量/String/Object/Variant 留空。
+    // Vb6Type 返回值口径一字不变 (具名接口仍 → Object 等), 名字是【额外】信息, 仅供后续
+    // 严格 Implements/真 IID 合成接口槽时还原 `As <IfaceName>` 用。
+    Vb6Type mapTypeDesc(void* pTypeDesc, void* pTypeInfo, std::string* outNamedType = nullptr);
 
     // ELEMDESC → ComParamInfo
     ComParamInfo mapElemDesc(void* pElemDesc, const std::string& name, void* pTypeInfo);

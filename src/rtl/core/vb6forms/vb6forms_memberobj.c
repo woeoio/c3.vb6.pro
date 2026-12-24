@@ -108,7 +108,7 @@ static const IDispatchVtbl g_memCollVtbl;
 static const IEnumVARIANTVtbl g_memEnumVtbl;
 
 // ===================== 名字表 (DISPID = 下标 + 1) =====================
-static const wchar_t* kListImageNames[] = { L"Key", L"Index", L"Picture", NULL };
+static const wchar_t* kListImageNames[] = { L"Key", L"Index", L"Picture", L"Draw", NULL };
 // ListView 的 ListItem。**没有 Icon/SmallIcon 的读**: 扁平 RTL 那层没提供取图标的入口,
 // 名字表里放进去只会"看着支持、实则答错", 所以干脆不登记 (边界写进手册)。
 static const wchar_t* kListItemNames[] = {
@@ -159,6 +159,7 @@ static const wchar_t* kRsFieldNames[] = {
 #define VB6_MEMD_INDEX      2
 #define VB6_MEMD_TEXT       3
 #define VB6_MEMD_PICTURE    3   // ListImage.Picture —— 与 ListItem/ColumnHeader.Text 同号, 按 kind 分派
+#define VB6_MEMD_LISTIMAGE_DRAW 4   // ListImage.Draw hDC, x, y[, style]
 #define VB6_MEMD_SUBITEMS   4   // ListItem.SubItems(i) —— 参数化属性
 #define VB6_MEMD_WIDTH      4   // ColumnHeader.Width (同一 dispid, 按 kind 分派)
 #define VB6_MEMD_SELECTED   5
@@ -520,7 +521,7 @@ static int32_t memParseIndexOrKey(VARIANT* v, const wchar_t** outKey) {
 }
 
 // ===================== 成员对象: 分 kind 的取值 =====================
-static HRESULT memInvokeListImage(Vb6MemObj* p, int dispid, VARIANT* out) {
+static HRESULT memInvokeListImage(Vb6MemObj* p, int dispid, VARIANT* out, DISPPARAMS* dp) {
     switch (dispid) {
     case VB6_MEMD_KEY:
         memSetStr(out, (const wchar_t*)vb6_GetImageListKeyAt(p->owner, p->index));
@@ -531,6 +532,18 @@ static HRESULT memInvokeListImage(Vb6MemObj* p, int dispid, VARIANT* out) {
     case VB6_MEMD_PICTURE: {
         void* pic = vb6_ImageList_PictureAt(p->owner, p->index);
         if (pic) memSetObj(out, pic);
+        return S_OK;
+    }
+    case VB6_MEMD_LISTIMAGE_DRAW: {
+        VARIANT* aHdc = memArg(dp, 0);
+        VARIANT* aX   = memArg(dp, 1);
+        VARIANT* aY   = memArg(dp, 2);
+        VARIANT* aSty = memArg(dp, 3);
+        void* hdc = (void*)(UINT_PTR)(uint32_t)memVariantToI4(aHdc);
+        int32_t x = memVariantToI4(aX);
+        int32_t y = memVariantToI4(aY);
+        int32_t style = memArgIsMissing(aSty) ? 0 : memVariantToI4(aSty);
+        vb6_ImageList_DrawAt(p->owner, p->index, hdc, x, y, style);
         return S_OK;
     }
     default:
@@ -1027,7 +1040,7 @@ static HRESULT STDMETHODCALLTYPE memObj_Invoke(IDispatch* This, DISPID dispid, R
     VARIANT* out = result;
     memSetEmpty(out);
     switch (p->kind) {
-    case VB6_MEMK_LISTIMAGE:    return memInvokeListImage(p, (int)dispid, out);
+    case VB6_MEMK_LISTIMAGE:    return memInvokeListImage(p, (int)dispid, out, dp);
     case VB6_MEMK_LISTITEM:     return memInvokeListItem(p, (int)dispid, out, dp);
     case VB6_MEMK_COLUMNHEADER: return memInvokeColumnHeader(p, (int)dispid, out);
     case VB6_MEMK_PANEL:        return memInvokePanel(p, (int)dispid, out);
@@ -1379,6 +1392,18 @@ void* vb6_ImageList_ListImages_Add(void* slot, int32_t index, const wchar_t* key
     return (void*)memObjNew(VB6_MEMK_LISTIMAGE, slot, idx);
 }
 
+// b854: ImageList 本体 IDispatch 的单参 ListImages(arg) 形态（现有 cgen 把
+// `myImageList.ListImages("key")` 发成一次带参调用，而非先取集合再 Item）。
+void* vb6_MemberObj_ImageList_Item(void* slot, void* variant) {
+    if (!slot || !variant) return NULL;
+    const wchar_t* key = NULL;
+    int32_t r = memParseIndexOrKey((VARIANT*)variant, &key);
+    int32_t idx = r;
+    if (r < 0 && key && *key) idx = vb6_ImageListIndexByKey(slot, key);
+    if (idx <= 0) return NULL;
+    return (void*)memObjNew(VB6_MEMK_LISTIMAGE, slot, idx);
+}
+
 // ListView1.ListItems / .ColumnHeaders —— owner 是 **HWND** (真窗口, 与 ImageList 不同)。
 void* vb6_ListView_ListItems(void* hwnd) {
     if (!hwnd) return NULL;
@@ -1415,6 +1440,12 @@ void* vb6_ListView_ListItemAt(void* hwnd, int32_t index) {
     if (!hwnd || index < 1) return NULL;
     if (index > vb6_ListView_GetItemCount(hwnd)) return NULL;
     return (void*)memObjNew(VB6_MEMK_LISTITEM, hwnd, index);
+}
+// b860: ListView.SelectedItem —— 当前选中行对应的 ListItem 对象 (无选中交 NULL)。
+void* vb6_ListView_SelectedItem(void* hwnd) {
+    int32_t idx = vb6_ListView_GetSelectedIndex(hwnd);
+    if (idx < 1) return NULL;
+    return vb6_ListView_ListItemAt(hwnd, idx);
 }
 void* vb6_ListView_ColumnHeaderAt(void* hwnd, int32_t index) {
     if (!hwnd || index < 1) return NULL;

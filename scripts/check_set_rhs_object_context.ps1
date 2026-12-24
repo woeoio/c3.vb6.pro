@@ -82,7 +82,7 @@ function Count-CodePat([string]$pattern, [string]$fileName) {
 $s1 = Count-Pat 'emitSetObjectRhs\s*\('
 if ($s1 -ne 9) { $bad += ("S1 emitSetObjectRhs sites = " + $s1 + " (need exactly 9: decl + def + 7 Set RHS sites)") }
 # 7 个发码点的形状也必须都还在 (全仓只有这一种调用写法); 少一处 = 某一类 Set 右值又绕过了唯一出口。
-$s1c = Count-Pat 'emitSetObjectRhs\(node\.value\);'
+$s1c = Count-Pat 'emitSetObjectRhs\(node\.value(?:,\s*[^;]+)?\);'
 if ($s1c -ne 7) { $bad += ("S1 emitSetObjectRhs(node.value) call sites = " + $s1c +
                             " (need exactly 7; a station that stopped asking the authority, or a second copy of it)") }
 

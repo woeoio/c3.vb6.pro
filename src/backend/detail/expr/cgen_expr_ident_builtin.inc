@@ -35,12 +35,28 @@
         }
     }
     if (it != builtinFuncs.end() && !explicitDeclareWins) {
+        // b859: 裸 `a = Dir` 是 VB6 的「续读下一条」写法 (KafraDesk ShowItems 两趟遍历
+        // 都这么写); 以前落进 else 发成函数指针 vb6_Dir 交给 vb6_BSTR_Assign,
+        // 第一次之后读不到下一条 ⇒ 列表只列首项。与 Dir(path, attrs) 的 RTL 签名
+        // (BSTR pathname, int32_t attributes) 对齐: NULL 路径 = 续读, 属性用首调缓存。
+        // 只在非 callee 上下文拦 (asCallCallee_=false): `Dir(path, attrs)` 调用路径
+        // 发 callee 时 asCallCallee_=true, 必须保持裸 `vb6_Dir` 让外层拼实参。
+        if (lower == "dir" && !asCallCallee_) {
+            lastExpr_ = "vb6_Dir(NULL, 0)";
+            return;
+        }
         // 无参内置函数: VB6允许省略括号(如 Now, Date, Time)
         // 当IdentifierExpr引用这些函数时，必须生成调用(带括号)
         static const std::unordered_set<std::string> zeroArgBuiltinFuncs = {
             "now", "date", "time", "freefile", "command", "curdir", "timer",
-            "rnd", "erl", "doevents"
+            "rnd", "erl", "doevents", "loadpicture"
         };
+        if (lower == "loadpicture" && asCallCallee_) {
+            // `LoadPicture("")`: callee 上下文必须保持裸符号让外层拼实参;
+            // 零参默认只属于无括号引用/空括号调用本身。
+            lastExpr_ = it->second;
+            return;
+        }
         if (zeroArgBuiltinFuncs.count(lower)) {
             // Fix 041: Rnd() requires 1 arg (int32_t seed). Emit vb6_Rnd(1) not vb6_Rnd().
             if (lower == "rnd") {
@@ -105,12 +121,28 @@
         }
         // Declare函数: 使用VB6函数名的cIdent形式 (通过#define映射到导出名)
         if (sym->kind == SymbolKind::DeclareSub || sym->kind == SymbolKind::DeclareFunc) {
+            // 跨模块 Declare: 调用点最终展开成声明模块头里的 static __inline 包装 +
+            // `#define <VB名> vb6_lw_*`(别名路为 vb6_lwa_*)。调用方模块若没 include
+            // 声明模块的头, 这个宏/原型都不可见 → 生成代码退化成裸 C 名 (ImageList_Add
+            // 在 mGDIP.c 实测 LNK2019)。与变量分支同一口径, 发码时登记归属模块。
+            if (sym->isExternal && !sym->sourceModule.empty()) {
+                noteExternalModule(sym->sourceModule);
+            }
             // Fix 161b-decl-out: 有显式 Alias 时**用 Alias 名**发射。原因: VB 名
             // 可能恰是 SDK 的 A/W 宏名 (WinBase.h `#define GetUserName GetUserNameW`),
             // 此时 cgen 生成的 `#ifndef GetUserName` 守卫为假 ⇒ 调用点被 SDK 宏改写
             // 成宽版, 而我们按 VB6 语义生成的是 ANSI(char*) 编组 → 窄缓冲交给宽 API,
             // 写入 UTF-16 后按 NUL 截断只读到首字符。用 Alias 名 (GetUserNameA) 天然
             // 绕开 SDK 的 A/W 宏。
+            // 账 #b851 (KafraDesk 簇 D/A3): typelib TKIND_MODULE 的 [dllimport] 函数
+            //   (WinSubHook.tlb 的 CopyMemory/GetTickCount/GetWindowRect…)。driver 已把它
+            //   登记成内置 Declare 符号并给出 RTL DI 桩目标; 这里直接发目标名 + 登记
+            //   extern 原型 (它没有 VB 源声明, 不走别名表/声明模块宏), 其后的零参裸引用
+            //   补 ()、调用点取址/As Any/ByRef/ANSI 编组原样复用 Declare 通路。
+            if (!sym->typelibDiTarget.empty()) {
+                ensureTypelibDiProto(*sym);
+                lastExpr_ = sym->typelibDiTarget;
+            } else {
             auto itAlias = declareAliasMap_.find(lower);
             if (itAlias != declareAliasMap_.end()) {
                 lastExpr_ = itAlias->second;  // 已清洗好的 C 标识符 (含 ord_ 前缀等)
@@ -123,6 +155,7 @@
                 auto& diTargets = CCodeGen::declareDiTargets();
                 auto itDi = diTargets.find(lower);
                 lastExpr_ = (itDi != diTargets.end()) ? itDi->second : cIdent(node.name);
+            }
             }
         } else if (sym->isExternal) {
             // 跨模块函数: 使用 vb6_<ModuleName>_<ProcName> 格式

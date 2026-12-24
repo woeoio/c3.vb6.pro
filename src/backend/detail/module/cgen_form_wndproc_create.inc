@@ -1,4 +1,4 @@
-// cgen_form_wndproc_create.inc - emitFormFramework 函数体片段：WndProc 前半 —— WM_CREATE / 延迟 Form_Load / WM_COMMAND / WithEvents 派发
+﻿// cgen_form_wndproc_create.inc - emitFormFramework 函数体片段：WndProc 前半 —— WM_CREATE / 延迟 Form_Load / WM_COMMAND / WithEvents 派发
 // 由 src/backend/module/cgen_form.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 598~921 行，逐行未改。
 
@@ -186,10 +186,10 @@
     for (const auto& ctrl : frmDesc.formControl.children) {
         if (ctrl.controlType == FrmControlType::Timer) {
             int interval = 1000;
-            auto pIt = ctrl.properties.find("Interval");
+            auto pIt = c3FindProp(ctrl.properties, "Interval");
             if (pIt != ctrl.properties.end()) interval = (int)pIt->second.intValue;
             int enabled = 1;
-            pIt = ctrl.properties.find("Enabled");
+            pIt = c3FindProp(ctrl.properties, "Enabled");
             if (pIt != ctrl.properties.end()) enabled = (int)pIt->second.intValue;
             std::string timerFn = eventHandlerFn(ctrl.controlName, "_Timer");
             // C29-T: 改之前"设计期 Enabled=0 就整段不发"，于是运行期 `Timer1.Enabled = True`
@@ -213,34 +213,20 @@
     c_.emitLine("}");
 
     // M12-FIX: Form.Picture background via WM_ERASEBKGND (single display at 0,0)
+    // 刀B #111: 画法收敛到 RTL vb6_FormEraseBackground —— 旧内联只认裸 HBITMAP,
+    // OleLoadPicture 的 IPicture (JPEG/GIF/EMF) GetObjectType 不中 → break 平涂;
+    // 且平涂色硬编码 COLOR_BTNFACE 而非 BackColor。VB6 语义 = BackColor 铺满 +
+    // Picture 原尺寸锚定 0,0 (不拉伸, 控件之下)。
     {
         auto picIt = frmDesc.formControl.properties.find("Picture");
         if (picIt != frmDesc.formControl.properties.end() && picIt->second.type == FrmValueType::FrxReference && frxLoaded) {
             c_.emitLine("case WM_ERASEBKGND: {");
             c_.indent();
             // Fix <vbeclipse> 2026-10-07: AutoRedraw 窗体不改页面 — 记忆 DC 是唯一真相,
-            // 擦除填充 (BTNFACE) 会在下一次镜像前把合成内容盖白 (3DMenu 50ms 刷一次
-            // Refresh 正是这个擦除主导了空白画面)。VB6: AutoRedraw 窗体不做背景擦除。
-            // Fix <c3-menu3d>: 必须直接 return 1 —— break 会落进 DefWindowProc 用类刷
-            // 把整幅客户区擦一遍再被 ARDC blit 盖掉 = 每帧一闪。
+            // 擦除填充会在下一次镜像前把合成内容盖白 (3DMenu 50ms 刷 Refresh 即此)。
+            // VB6: AutoRedraw 窗体不做背景擦除; 必须 return 1, break 会再被类刷擦一遍。
             c_.emitLine("if (GetPropW(hwnd, L\"VB6_AutoRedrawDC\")) return 1;");
-            c_.emitLine("HANDLE vb6_bg = GetPropW(hwnd, L\"VB6_Picture\");");
-            c_.emitLine("if (vb6_bg && GetObjectType((HGDIOBJ)vb6_bg) == OBJ_BITMAP) {");
-            c_.indent();
-            c_.emitLine("HDC hdc = (HDC)(WPARAM)wParam;");
-            c_.emitLine("RECT rc; GetClientRect(hwnd, &rc);");
-            c_.emitLine("HBRUSH hBr = (HBRUSH)(COLOR_BTNFACE+1); FillRect(hdc, &rc, hBr);");
-            c_.emitLine("HDC memDC = CreateCompatibleDC(hdc);");
-            c_.emitLine("HBITMAP hBmp = (HBITMAP)vb6_bg;");
-            c_.emitLine("BITMAP bm; GetObjectW(hBmp, sizeof(bm), &bm);");
-            c_.emitLine("HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, hBmp);");
-            c_.emitLine("BitBlt(hdc, 0, 0, bm.bmWidth, bm.bmHeight, memDC, 0, 0, SRCCOPY);");
-            c_.emitLine("SelectObject(memDC, oldBmp);");
-            c_.emitLine("DeleteDC(memDC);");
-            c_.emitLine("return 1;");
-            c_.dedent();
-            c_.emitLine("}");
-            c_.emitLine("break;");
+            c_.emitLine("return vb6_FormEraseBackground(hwnd, (void*)(HDC)(WPARAM)wParam);");
             c_.dedent();
             c_.emitLine("}");
         }
@@ -335,6 +321,16 @@
     //   真正的修法在 cgen_form_wndproc_dispatch.inc 的 WM_SIZE 转发上:
     //   "等 Form_Load 完成"这个门**只对真的有 Form_Load 的窗体**存在。
     //   没有 Form_Load 的窗体, Form_Resize 由每次 WM_SIZE 直接驱动 (VB6 语义)。
+
+    // 账 #305 第68刀 (b873/b874): VB6 顶层菜单 Click 在弹出菜单展开前触发。
+    // Windows 的对应消息是 WM_INITMENUPOPUP（wParam=即将展开的 HMENU）；转发给
+    // 建菜单时登记的回调，CompositionNodes 据此刻重建"打开"的 .node 文件列表。
+    c_.emitLine("case WM_INITMENUPOPUP: {");
+    c_.indent();
+    c_.emitLine("vb6_MenuDispatchInit((void*)hwnd, (void*)wParam);");
+    c_.emitLine("break;");
+    c_.dedent();
+    c_.emitLine("}");
 
     // WM_COMMAND: 按钮点击等 (P7.6: 支持控件数组Index参数)
     c_.emitLine("case WM_COMMAND: {");
@@ -733,5 +729,64 @@
             if (ctrl.controlType == FrmControlType::Menu) {
                 emitMenuClickDispatch(ctrl, menuId);
             }
+        }
+    }
+    // 账 #305 第68刀 (b874): 菜单控件数组运行期 Load 出来的动态元素使用 RTL 分配的
+    // 0x8000+ 真实命令 ID（避免与后续静态菜单项撞号），按 logical base 反查 index
+    // 再路由到同一个 `<数组>_Click(Index)` 处理器（如 itemOpen_Click 加载 .node）。
+    {
+        std::unordered_set<std::string> seenDynMenuArrays;
+        std::function<void(const FrmControl&)> emitDynMenuDispatch =
+            [&](const FrmControl& mc) {
+            std::string mLower = Symbol::toLower(mc.controlName);
+            if (mc.index >= 0 && knownControlArrays_.count(mLower)
+                    && seenDynMenuArrays.insert(mLower).second) {
+                Symbol* clickSym = symTab_.lookupModule(mc.controlName + "_Click");
+                if (clickSym && (clickSym->kind == SymbolKind::Sub
+                        || clickSym->kind == SymbolKind::Function)) {
+                    int baseId = -1;
+                    auto itLogB = knownMenuArrayLogicalBaseIds_.find(mLower);
+                    if (itLogB != knownMenuArrayLogicalBaseIds_.end()) baseId = itLogB->second;
+                    else {
+                        auto itBase = knownMenuArrayBaseIds_.find(mLower);
+                        if (itBase != knownMenuArrayBaseIds_.end()) baseId = itBase->second;
+                        else {
+                            auto itId = knownMenuIds_.find(mLower);
+                            if (itId != knownMenuIds_.end()) baseId = itId->second;
+                        }
+                    }
+                    if (baseId >= 0) {
+                        std::string clickFn = eventHandlerFn(mc.controlName, "_Click");
+                        c_.emitLine("{");
+                        c_.indent();
+                        c_.emitLine("int vb6_dyn_menu_idx = vb6_MenuDynamicIndex((void*)GetMenu((HWND)hwnd), "
+                                  + std::to_string(baseId) + ", id);");
+                        c_.emitLine("if (vb6_dyn_menu_idx >= 0) {");
+                        c_.indent();
+                        if (!clickSym->P().params.empty()) {
+                            const ParameterInfo& p0 = clickSym->P().params[0];
+                            std::string cty = mapType(p0.type);
+                            if (p0.isByVal) {
+                                c_.emitLine("{ extern void " + clickFn + "(" + cty + "); " + clickFn
+                                          + "((" + cty + ")vb6_dyn_menu_idx); }");
+                            } else {
+                                c_.emitLine("{ " + cty + " vb6_dyn_menu_arg = (" + cty
+                                          + ")vb6_dyn_menu_idx; extern void " + clickFn + "(" + cty
+                                          + "*); " + clickFn + "(&vb6_dyn_menu_arg); }");
+                            }
+                        } else {
+                            c_.emitLine("{ extern void " + clickFn + "(); " + clickFn + "(); }");
+                        }
+                        c_.dedent();
+                        c_.emitLine("}");
+                        c_.dedent();
+                        c_.emitLine("}");
+                    }
+                }
+            }
+            for (const auto& ch : mc.children) emitDynMenuDispatch(ch);
+        };
+        for (const auto& ctrl : frmDesc.formControl.children) {
+            if (ctrl.controlType == FrmControlType::Menu) emitDynMenuDispatch(ctrl);
         }
     }

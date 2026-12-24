@@ -1,0 +1,5 @@
+Type=Exe
+Module=ModB859; ModB859.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B859"

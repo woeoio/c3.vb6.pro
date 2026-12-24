@@ -1,0 +1,15 @@
+Type=Exe
+Reference=*\G{2684085F-5C59-4214-890B-3E393C5970B1}#0.0#0#VBDX9.TLB#Direct3D9 VB6 Type Library (Test Only!!!)
+Module=mod898; mod898.bas
+Startup="Sub Main"
+Command32=""
+Name="B898"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+CompilationType=0
+OptimizationType=0
+Overwrite="0"

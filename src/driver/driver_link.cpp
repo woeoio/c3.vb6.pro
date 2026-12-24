@@ -910,6 +910,8 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_com_stubs.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_net_stubs.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_shell_stubs.c");
+    // 2026-12-20: propsys 家族 (PropVariantToVariant 等) 独立编译单元
+    msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_propsys_stubs.c");
     // Fix 160y: unknown 族 (无 vb6_di_lib 标记的杂项符号: Imm/version/TransparentBlt/msvbvm60)
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_unknown_stubs.c");
     // 092z-3 + Fix 112: vb6forms 组对**所有**工程类型都链接 —— vb6rtl/vb6com 的
@@ -1161,16 +1163,25 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
         // (加载器直接报错)，所以解析不出结论时**保守让位** —— 与旧行为一致，绝不叠加。
     {
         bool userHasManifest = false;
+        /* 经典 VB6 工程自带 .res (常见是图标/版本/字符串) 但没有 #1 清单时:
+         * 原版 VB6 产物是 DPI-unaware 的, 由 Windows 做 96dpi 位图虚拟化。C3 若给
+         * 这类工程补上内置 dpiAware=true, 那些按 15 缇/像素写的遗留代码 (KafraDesk
+         * modAFS.SetAlwaysOnTop 的 /15、RagButton 的 /15 换肤坐标) 会在 120dpi 下
+         * 算错: 窗口每次 Activate 缩 0.8 倍, 按钮皮肤也铺不满。内置清单仍补 comctl6
+         * (主题不退化), 只是对这类遗留 .res 工程不再强塞 dpiAware, 保持 VB6 原语义。 */
+        bool legacyUserResNoManifest = false;
         if (!userResFile_.empty()) {
             ResFileProbe probe;
             if (probe.loadFromPath(userResFile_)) {
                 userHasManifest = probe.hasAppManifest;
+                legacyUserResNoManifest = !userHasManifest;
                 // 走 stderr 的 `C3:` 行：note 级信息在成功的编译里不会整体打印出来，
                 // stdout 那一路更不稳 ⇒ 判据要能在这轮构建里被 grep 到就得走这里。
                 std::cerr << "C3: application manifest: "
                           << (userHasManifest
                                   ? "user-supplied .res carries #1 -> using theirs"
                                   : "user .res has no #1 (" + probe.why + ") -> injecting the built-in one")
+                          << (legacyUserResNoManifest ? " (comctl6 only, DPI-unaware legacy VB6)" : "")
                           << std::endl;
             } else {
                 userHasManifest = true;    // 认不动 ⇒ 保守让位 (见上)
@@ -1205,16 +1216,20 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
                          << " publicKeyToken=\"6595b64144ccf1df\" language=\"*\" />\n";
                 maniFile << "    </dependentAssembly>\n";
                 maniFile << "  </dependency>\n";
-                // 第363刀: DPI-aware (System)。VB6 IDE 生成的 manifest 一直带这一段
-                // (实测参考样本 D:\vb_yqt4qPac\ComCtlsDemo\ComCtlsDemo.exe 偏移 5060936)，
-                // C3 之前只有 comctl6 那一档 ⇒ 高 DPI 屏上 VB6 版清晰、C3 版被位图拉伸发糊。
-                // 值选 "true" (= System Aware，与 VB6 一致)；Per-Monitor v2 需要 v4 命名空间
-                // 且 VB6 从未发过，不越权。
-                maniFile << "  <application xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n";
-                maniFile << "    <windowsSettings>\n";
-                maniFile << "      <dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">true</dpiAware>\n";
-                maniFile << "    </windowsSettings>\n";
-                maniFile << "  </application>\n";
+                if (!legacyUserResNoManifest) {
+                    // 第363刀: DPI-aware (System)。VB6 IDE 生成的 manifest 一直带这一段
+                    // (实测参考样本 D:\vb_yqt4qPac\ComCtlsDemo\ComCtlsDemo.exe 偏移 5060936)，
+                    // C3 之前只有 comctl6 那一档 ⇒ 高 DPI 屏上 VB6 版清晰、C3 版被位图拉伸发糊。
+                    // 值选 "true" (= System Aware，与 VB6 一致)；Per-Monitor v2 需要 v4 命名空间
+                    // 且 VB6 从未发过，不越权。
+                    // 例外见上面 legacyUserResNoManifest: 自带无清单 .res 的经典 VB6 工程
+                    // (如 KafraDesk) 原版就是 DPI-unaware, 保留 dpiAware 会把 /15 类代码算缩。
+                    maniFile << "  <application xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n";
+                    maniFile << "    <windowsSettings>\n";
+                    maniFile << "      <dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">true</dpiAware>\n";
+                    maniFile << "    </windowsSettings>\n";
+                    maniFile << "  </application>\n";
+                }
                 maniFile << "</assembly>\n";
             }
         }

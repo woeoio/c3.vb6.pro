@@ -1,0 +1,13 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=Mod866; Mod866.bas
+Startup="Sub Main"
+ExeName32=b866.exe
+Name="b866"
+Title="App866 Default Title"
+HelpFile="app866.hlp"
+MajorVer=2
+MinorVer=3
+RevisionVer=4
+CompilationType=0
+OptimizationType=0

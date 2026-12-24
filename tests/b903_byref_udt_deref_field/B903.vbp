@@ -1,0 +1,5 @@
+Type=Exe
+Module=mod903; mod903.bas
+Startup="Sub Main"
+ExeName32="B903.exe"
+Name="B903Proj"

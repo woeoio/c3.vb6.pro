@@ -70,7 +70,12 @@
         case vb6_vtByte:
             numVal = (double)expr.bVal; isNumeric = 1; break;
         case vb6_vtCurrency:
-            numVal = expr.cyVal / 10000.0; isNumeric = 1; break;
+            /* 账 #305 §11.296 (第四百五十九刀): 无格式串走 Currency 的精确出口 —— cyVal 的
+               第 16 位有效数字不丢 (真机 G08/G12: 123456789012.3456 / 123456789012345.6789)。
+               改前 numVal 先落 double 再走 15 位 ⇒ "123456789012.346" / "123456789012346"。
+               形状照上面 VT_I8 / VT_DECIMAL 两条先例: 带格式串才进通用数值分支。 */
+            if (!fmt || vb6_BSTR_Len(fmt) == 0) return vb6_CStrCurScaled(expr.cyVal);
+            numVal = vb6_CurrencyUnscale(expr.cyVal); isNumeric = 1; break;
         case vb6_vtDate: {
             // Fix 118: 带日期/时间格式串时走日期格式化 (此前落进数值分支 →
             // Format(DateSerial(2020,1,1),"mmm") 输出 "43831")

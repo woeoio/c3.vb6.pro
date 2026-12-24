@@ -1,0 +1,6 @@
+Type=Exe
+Module=ModB878; ModB878.bas
+Startup="Sub Main"
+HelpFileID=0
+Name="B878"
+ExeName32="B878.exe"

@@ -1,0 +1,8 @@
+Type=Exe
+Module=ModB888; ModB888.bas
+Class=clsKernel; clsKernel.cls
+Class=clsBuf; clsBuf.cls
+Startup="Sub Main"
+HelpFileID=0
+Name="B888"
+ExeName32="B888.exe"

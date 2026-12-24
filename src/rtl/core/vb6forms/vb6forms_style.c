@@ -79,6 +79,26 @@ void vb6_SetControlAlign(void* hwnd, int align) {
     SetWindowPos((HWND)hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+// 刀B #111: 窗体 WM_SIZE/首 Resize 的通用重停靠 —— 把父窗口**直接**子控件里
+// 存有 VB6_Align(1..4) 的按当前客户区重新停靠。vb6_SetControlAlign 只在创建时
+// 停靠一次, 窗体随后被拉大/最大化时客户区变了而子控件不跟随 (AnimationForm
+// picLeft Align=3 实证: 高度停在创建时刻)。vb6_InvokeFormResize 顶部调用本函数,
+// 保证 Form_Resize 里的测量代码看到的是停靠后的几何。仅直接子控件 (GetParent
+// == parent), 不递归; 多个停靠控件的次序按枚举顺序 (VB6 的 z-order 停靠规则
+// 未实现, 现有工程单停靠控件不受影响)。
+static BOOL CALLBACK vb6_dock_child_cb(HWND h, LPARAM lp) {
+    HWND parent = (HWND)lp;
+    if (GetParent(h) != parent) return TRUE;
+    INT_PTR a = (INT_PTR)GetPropW(h, L"VB6_Align");
+    if (a >= 1 && a <= 4) vb6_SetControlAlign((void*)h, (int)a);
+    return TRUE;
+}
+
+void vb6_ApplyChildDocks(void* parent) {
+    if (!parent) return;
+    EnumChildWindows((HWND)parent, vb6_dock_child_cb, (LPARAM)(HWND)parent);
+}
+
 // ============================================================
 // P13.6: TabIndex/TabStop
 // ============================================================
@@ -332,11 +352,118 @@ int vb6_GetBorderStyle(void* hwnd) {
     HANDLE hProp = GetPropW(hw, L"VB6_BorderStyle");
     if (hProp) return (int)(INT_PTR)hProp - 1;
     // Form default is 2 (Sizable)
-    if (wcsicmp(className, L"VB6_Form") == 0 || 
+    if (wcsncmp(className, L"VB6_Form", 8) == 0 ||
         GetWindowLongW(hw, GWL_STYLE) & WS_OVERLAPPEDWINDOW) {
         return 2;
     }
     return 1;  // Default Fixed Single for most controls
+}
+
+extern int32_t vb6_App_TaskVisible(void);
+
+static int vb6_styleIsFormHwnd(HWND hw) {
+    wchar_t cls[64];
+    if (!hw || !GetClassNameW(hw, cls, 64)) return 0;
+    return wcsncmp(cls, L"VB6_Form_", 9) == 0 || _wcsicmp(cls, L"VB6_Form") == 0;
+}
+
+/* 运行时切 Form.BorderStyle (账 #305 第84刀 / b906):
+   VB6 切换 BorderStyle 是真的换窗口边框样式, 且**保持客户区大小不变** ——
+   外层窗口随新边框/标题栏增减。CWVBDX9Initialization 的经典序列
+   `BorderStyle=0 -> Width/Height=800/600 -> BorderStyle=1` 就靠这条:
+   BorderStyle=0 时 Width 即客户区 800x600; 切回 1 后客户区仍是 800x600,
+   若只改属性不换样式, 外层被限在 800x600 而客户区缩水成 982x703 (@125% DPI),
+   D3D 画面被非等比拉伸、下方旋转文字框被裁掉。 */
+static void vb6_applyFormBorderStyle(HWND hw, int style) {
+    LONG_PTR oldStyle = GetWindowLongPtrW(hw, GWL_STYLE);
+    LONG_PTR exStyle = GetWindowLongPtrW(hw, GWL_EXSTYLE);
+    BOOL hadCaption = (oldStyle & WS_CAPTION) == WS_CAPTION;
+
+    /* ControlBox/MinButton/MaxButton 在无边框态从样式位读不到, 把最近一次有标题栏时
+       的能力位记在窗口属性里; 标题栏态每次重新采集 (期间 SetControlBox/MinButton 等
+       可能改过样式位)。 */
+    HANDLE hFlags = GetPropW(hw, L"VB6_StyleFlags");
+    int flags;
+    if (hFlags && !hadCaption) {
+        flags = (int)(INT_PTR)hFlags - 1;
+    } else {
+        if (hadCaption) {
+            flags = ((oldStyle & WS_SYSMENU) ? 1 : 0)
+                  | ((oldStyle & WS_MINIMIZEBOX) ? 2 : 0)
+                  | ((oldStyle & WS_MAXIMIZEBOX) ? 4 : 0);
+        } else {
+            flags = 1 | 2 | (style == 2 ? 4 : 0);
+        }
+        SetPropW(hw, L"VB6_StyleFlags", (HANDLE)(INT_PTR)(flags + 1));
+    }
+    int controlBox = (flags & 1) ? 1 : 0;
+    int minBox = (flags & 2) ? 1 : 0;
+    int maxBox = (flags & 4) ? 1 : 0;
+
+    DWORD newStyle;
+    switch (style) {
+        case 0: /* None */
+            newStyle = WS_POPUP | WS_CLIPCHILDREN;
+            break;
+        case 1: /* Fixed Single */
+        case 3: /* Fixed Dialog */
+            newStyle = WS_CAPTION | WS_CLIPCHILDREN;
+            if (controlBox) newStyle |= WS_SYSMENU;
+            if (minBox) newStyle |= WS_MINIMIZEBOX;
+            if (maxBox) newStyle |= WS_MAXIMIZEBOX;
+            break;
+        case 4: case 5: /* ToolWindow */
+            newStyle = WS_CAPTION | WS_CLIPCHILDREN;
+            if (controlBox) newStyle |= WS_SYSMENU;
+            if (minBox) newStyle |= WS_MINIMIZEBOX;
+            if (maxBox) newStyle |= WS_MAXIMIZEBOX;
+            break;
+        default: /* 2 = Sizable */
+            newStyle = WS_OVERLAPPED | WS_CAPTION | WS_THICKFRAME | WS_CLIPCHILDREN;
+            if (controlBox) newStyle |= WS_SYSMENU;
+            if (minBox) newStyle |= WS_MINIMIZEBOX;
+            if (maxBox) newStyle |= WS_MAXIMIZEBOX;
+            break;
+    }
+    if (oldStyle & WS_VISIBLE) newStyle |= WS_VISIBLE;
+
+    int taskVisible = vb6_App_TaskVisible() ? 1 : 0;
+    if (style == 0) {
+        exStyle &= ~WS_EX_TOOLWINDOW;
+        if (taskVisible) exStyle |= WS_EX_APPWINDOW;
+        else { exStyle &= ~WS_EX_APPWINDOW; exStyle |= WS_EX_TOOLWINDOW; }
+    } else {
+        exStyle &= ~WS_EX_APPWINDOW;
+        if (!taskVisible) exStyle |= WS_EX_TOOLWINDOW;
+    }
+
+    RECT cr;
+    if (!GetClientRect(hw, &cr)) return;
+    int cw = cr.right - cr.left;
+    int ch = cr.bottom - cr.top;
+
+    SetWindowLongPtrW(hw, GWL_STYLE, (LONG_PTR)newStyle);
+    SetWindowLongPtrW(hw, GWL_EXSTYLE, exStyle);
+
+    RECT wr = {0, 0, cw, ch};
+    AdjustWindowRectEx(&wr, newStyle, FALSE, (DWORD)exStyle);
+    int ww = wr.right - wr.left;
+    int wh = wr.bottom - wr.top;
+    SetWindowPos(hw, NULL, 0, 0, ww, wh,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+
+    /* 框架刷新后校正一次, 确保客户区与切换前逐像素一致。 */
+    RECT cr2;
+    if (GetClientRect(hw, &cr2)) {
+        int dw = cw - (cr2.right - cr2.left);
+        int dh = ch - (cr2.bottom - cr2.top);
+        if (dw || dh) {
+            RECT r;
+            GetWindowRect(hw, &r);
+            SetWindowPos(hw, NULL, 0, 0, (r.right - r.left) + dw, (r.bottom - r.top) + dh,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
 }
 
 void vb6_SetBorderStyle(void* hwnd, int style) {
@@ -345,7 +472,12 @@ void vb6_SetBorderStyle(void* hwnd, int style) {
     WCHAR className[256] = {0};
     GetClassNameW(hw, className, 256);
 
-    if (wcsicmp(className, L"Edit") == 0 || wcsicmp(className, L"RICHEDIT50W") == 0) {
+    if (vb6_styleIsFormHwnd(hw)) {
+        vb6_applyFormBorderStyle(hw, style);
+        SetPropW(hw, L"VB6_BorderStyle", (HANDLE)(INT_PTR)(style + 1));
+        return;
+    }
+if (wcsicmp(className, L"Edit") == 0 || wcsicmp(className, L"RICHEDIT50W") == 0) {
         // TextBox / RichTextBox: only 0 or 1
         LONG exStyle = GetWindowLongW(hw, GWL_EXSTYLE);
         if (style == 0) {

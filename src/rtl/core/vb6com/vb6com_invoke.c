@@ -243,11 +243,50 @@ static void vb6_ComDispViewOut(void* owned) {
    VT_BYREF 那一档的内容指向调用方的存储, 与成功路径 rgvarg 那圈同一个规矩: 不清内容。
    (在册: ComGetPropArg 的**成功**尾巴也从没 free 过结构体, ComSetProp/ComSetPropArg 只 free
     结构体不清内容 —— 那些路今天没有读数, 且要先证调用方不 reuse 那枚数组, 不在这一格动。 */
+/* 账 #305 第四百x刀: 伪对象（字体代理 / 无真 vtable 的包装器）不能交给 OLEAUT32 的
+ * VariantClear —— 它按 `pdispVal->lpVtbl->Release` 释放，而本项目把 Font 建模成
+ * `vb6_ComIface_Font` 结构体（首字段是 BSTR Name）。实测 McListBox:
+ * `PropBag.ReadProperty("Font", Ambient.Font)` 的实参/结果走这里清参时
+ * `call [Name+4]` → EXECUTE(DEP) @0x0061006D。字体自己有一套引用计数，这一格跳过。 */
+static int vb6_ComIsPseudoObject(const VARIANT* v) {
+    extern int32_t vb6_UC_IsFont(const void*);
+    extern int32_t vb6_ComIsDispatchable(const void*);
+    void* p;
+    void** vt;
+    MEMORY_BASIC_INFORMATION mbi;
+    /* A/B 探针：C3_LEGACY_CLEAR=1 回到“伪对象也交给 OLEAUT32 清”的旧档。 */
+    if (getenv("C3_LEGACY_CLEAR")) return 0;
+    if (!v) return 0;
+    if (v->vt == VT_DISPATCH) p = (void*)v->pdispVal;
+    else if (v->vt == VT_UNKNOWN) p = (void*)v->punkVal;
+    else return 0;
+    if (!p) return 1;
+    if (vb6_UC_IsFont(p)) return 1;
+    if (!vb6_ComIsDispatchable(p)) return 1;
+    /* 账 #305 第四百x刀 (续): vtable 必须落在**模块映像**里，且 AddRef 槽可执行。
+     * 实测 McListBox: 一枚伪对象的"vtable"指向模块数据段（模块内 rva 0xA0070），
+     * OLEAUT32 按 vtbl[1] 释放就跳进数据 → 0xC0000096 (PRIVILEGED_INSTRUCTION)。
+     * 真 COM 对象的 vtable 在它自己的模块映像（MEM_IMAGE），堆里现造的假 vtable 不是。 */
+    vt = *(void***)p;
+    if (!vt) return 1;
+    if (VirtualQuery(vt, &mbi, sizeof(mbi)) != sizeof(mbi)) return 1;
+    if (mbi.State != MEM_COMMIT || mbi.Type != MEM_IMAGE) return 1;
+    if (!vt[1]) return 1;
+    if (VirtualQuery(vt[1], &mbi, sizeof(mbi)) != sizeof(mbi)) return 1;
+    if (mbi.State != MEM_COMMIT) return 1;
+    {
+        DWORD prot = mbi.Protect & 0xFF;
+        if (!(prot == PAGE_EXECUTE || prot == PAGE_EXECUTE_READ ||
+              prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY)) return 1;
+    }
+    return 0;
+}
+
 static void vb6_ComDropPackedArgs(VARIANT** a, int32_t argc) {
     if (!a) return;
     for (int32_t i = 0; i < argc; i++) {
         if (!a[i]) continue;
-        if (!(a[i]->vt & VT_BYREF)) VariantClear(a[i]);
+        if (!(a[i]->vt & VT_BYREF) && !vb6_ComIsPseudoObject(a[i])) VariantClear(a[i]);
         free(a[i]);
     }
 }
@@ -258,7 +297,7 @@ static void vb6_ComDropPackedArgs(VARIANT** a, int32_t argc) {
 static void vb6_ComDropPackedOne(void* pv) {
     VARIANT* v = (VARIANT*)pv;
     if (!v) return;
-    if (!(v->vt & VT_BYREF)) VariantClear(v);
+    if (!(v->vt & VT_BYREF) && !vb6_ComIsPseudoObject(v)) VariantClear(v);
     free(v);
 }
 
@@ -606,6 +645,10 @@ static void vb6_ComNarrowArgs(IDispatch* pDisp, DISPID dispid, VARIANT** args, i
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
 }
 
+extern void vb6_ComArrayRefFinish(void* packedVariant);   /* b879: 晚绑定 ByRef 数组实参回写 */
+extern int vb6_ComArrayRefPrepare(void* packedVariant, int passByRef);
+extern int vb6_ComIsProjectObject(void* disp);
+
 static DISPID vb6_ComDefaultDispid(void* disp);
 
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
@@ -624,6 +667,34 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         if (!methodName) return NULL;
     }
     if (!disp) return NULL;
+    /* b888: 工程类包装器的简单方法（0/1 个标量实参——layout_draw 的 get_type(j)
+     * 等）走 vb6comserver_obj.c 的直调快路：不查 DISPID、不建 DP 阵列、不做
+     * CoTaskMem 分配。未命中/数组/多参仍交回原路，b879 数组桥不受影响。 */
+    if (methodName) {
+        VARIANT fastOut;
+        EXCEPINFO fastEx;
+        int32_t fastHandled = 0;
+        memset(&fastEx, 0, sizeof(fastEx));
+        VariantInit(&fastOut);
+        HRESULT fastHr = vb6_ComObject_TryInvokeFast(disp, methodName, DISPATCH_METHOD,
+                                                     args_void, argc, &fastOut,
+                                                     &fastEx, &fastHandled);
+        if (fastHandled) {
+            vb6_ComDropPackedArgs(args, argc);
+            if (FAILED(fastHr)) {
+                vb6_ComCheckError(fastHr, &fastEx, L"ComCall");
+                VariantClear(&fastOut);
+                return NULL;
+            }
+            VARIANT* fheap = (VARIANT*)calloc(1, sizeof(VARIANT));
+            if (!fheap) {
+                VariantClear(&fastOut);
+                return NULL;
+            }
+            *fheap = fastOut;   /* 所有权随结构体转移，不再清 fastOut */
+            return (void*)fheap;
+        }
+    }
     /* 账 (Outlook2013 启动 0xC0000005): 名字交 NULL = **默认成员调用** `coll(idx)`。
        cgen 对宿主控件槽的未知集合成员走通用兜底 —— `vb6_ComCallObject(recv, NULL, …)`
        见 cgen_expr_call_com_bind.inc 的 axSlot 兜底; 这套调用一旦落在**值语境**
@@ -742,6 +813,15 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
     }
     IDispatch* pDisp = (IDispatch*)disp;
 
+    /* b879: 数组实参打包盒按接收者分流 —— 本工程 C3 COM 类按引用(可回写),
+     * 外部 COM (Scripting.Dictionary 等) 维持旧按值语义。 */
+    {
+        int passArrayByRef = vb6_ComIsProjectObject(disp);
+        for (int32_t ai = 0; ai < argc; ai++) {
+            if (args && args[ai]) vb6_ComArrayRefPrepare(args[ai], passArrayByRef);
+        }
+    }
+
     if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
         fprintf(stderr, "[C3_COM] ComCall fallback to IDispatch: disp=%p isFont=%d method=%ls\n",
                 disp, vb6_UC_IsFont(disp), methodName); fflush(stderr);
@@ -859,6 +939,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
             // Fix 160-com-byref: VT_BYREF 出参指向调用方存储, 引用归调用方所有,
             // 这里不能 VariantClear (否则会Release掉方法新写入的对象, 或释放调用方变量)。
             if (dp.rgvarg[i].vt & VT_BYREF) continue;
+            if (vb6_ComIsPseudoObject(&dp.rgvarg[i])) continue;   /* 账 #305 第四百x刀: 字体/伪对象不交给 OLEAUT32 Release */
             VariantClear(&dp.rgvarg[i]);
         }
         free(dp.rgvarg);
@@ -870,6 +951,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
     if (args) {
         for (int32_t i = 0; i < argc; i++) {
             if (args[i]) {
+                vb6_ComArrayRefFinish(args[i]);   /* b879: 先回写数组再释放打包盒 */
                 free(args[i]);  // 仅释放结构体, 内容已在dp.rgvarg清理
             }
         }
@@ -939,7 +1021,7 @@ static void* vb6_ComCallByDispidRcv(void* disp, int32_t dispid,
     }
     if (args) {
         for (int32_t i = 0; i < argc; i++) {
-            if (args[i]) { free(args[i]); }
+            if (args[i]) { vb6_ComArrayRefFinish(args[i]); free(args[i]); }
         }
     }
 
@@ -1068,6 +1150,20 @@ void* vb6_ComObjectTypeCast(void* obj, const wchar_t* typeName) {
     if (vb6_OcxHost_TypeNameOf(obj, ctrlType, 128) && _wcsicmp(ctrlType, typeName) != 0)
         return NULL;
     return obj;
+}
+
+/* `Set <接口变量> = <另一 COM 接口变量>`：VB6 语义按目标 IID 做 QueryInterface。
+   返回 AddRef 后的目标接口指针；QI 失败返回 NULL（调用点报错误 13）。
+   仅由生成码在两侧都是 TypeLib COM 接口变量时调用，因此这里的接收者
+   一定是带 IUnknown vtable 的真 COM 接口指针（不是 C3 工程类实例结构）。 */
+void* vb6_ComInterfaceCastIid(void* obj, const wchar_t* iidStr) {
+    if (!obj || !iidStr) return NULL;
+    IID iid;
+    if (FAILED(IIDFromString((LPOLESTR)iidStr, &iid))) return NULL;
+    void* out = NULL;
+    IUnknown* unk = (IUnknown*)obj;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &iid, &out))) return NULL;
+    return out;
 }
 
 /* 账 (B3 StatusBar.Visible): VB6 对"带窗口的对象"用的是**宿主 Extender 语义** ——

@@ -75,7 +75,10 @@ Private Sub tGo_Timer()
 
     ' 5) EOF：NUL 读到 0 字节 ⇒ 读线程报 EOF；EOFEnable=True 时 CommEvent=comEvEOF(7)
     Dim i As Long
-    For i = 1 To 200
+    ' b882 起空队列前 4096 次 DoEvents 只 SwitchToThread 不等待：原 200 次在 CI 负载下
+    ' 可能先于 MSComm 读线程投递 EOF 事件跑完 (MC5-ev=0/MC6-cnt=False)。越过阈值让
+    ' 后续 DoEvents 进入 10ms MsgWait，等到 OnComm 到达即退出。
+    For i = 1 To 4500
         DoEvents
         If gLast <> 0 Then Exit For
     Next

@@ -38,8 +38,10 @@
         auto& lastAnalyzer = analyzers_.back();
         CCodeGen comEntryCgen(*diag_, lastAnalyzer->symbolTable(), lastAnalyzer->typeSystem(),
                               &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
-        comEntryCgen.setFormModuleNames(formModuleNames);  // Fix 086
+        comEntryCgen.setFormModuleNames(formModuleNames);
+        comEntryCgen.setTypelibLibNames(typelibLibNames);  // b848  // Fix 086
         comEntryCgen.setControlModuleNames(controlModuleNames);  // §B217: 装箱行不能收 .ctl
+        comEntryCgen.setDeclareAnsiNames(declareAnsiNames);  // b820: 跨模块 Declare ANSI 编组名
         comEntryCgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086
         comEntryCgen.setDesignerFiles(&frmFiles_);  // Fix 112
         comEntryCgen.setStaticModuleVarNames(&dupModuleVarNames);  // Fix 093b: 撞名模块级变量转 static

@@ -139,7 +139,11 @@ $constAllowedFiles = @(
     "src\semantics\builtin\builtin_funcs.inc",
     "src\driver\driver_crossmod.cpp",
     # Fix 047 跨模块枚举成员预登记 (fresh msym/alias, 不是共享层符号)
-    "src\driver\driver_semantics.cpp"
+    "src\driver\driver_semantics.cpp",
+    # 账 #b847 (KafraDesk 簇 B): typelib 模块常量声明期取值。parseVarDesc 在 VAR_CONST 分支
+    #   把值写进 ComMemberInfo.hasConstValue/constIntValue (与 parseEnum 取 m.value 同族),
+    #   属"解析 typelib 声明"的合法 const 写入点。
+    "src\com\typelib_parser_desc.cpp"
 )
 
 function New-WriteRegex([string[]]$fields) {

@@ -1,0 +1,5 @@
+Type=Exe
+Form=Frm854.frm
+Module=Mod854; Mod854.bas
+UserControl=RagRes854.ctl
+Startup="Sub Main"

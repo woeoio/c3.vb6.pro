@@ -105,6 +105,31 @@ src/
 └── (其他)
 ```
 
+## 运行时调试环境变量
+
+> **默认全部未设 = 零行为变化、零开销**，只在排查时打开。完整表格 + VB 层 `Debug.Print` 落点见 `AGENTS.md` 的「Debug.Print 与运行时环境变量」一节。
+
+| 变量 | 打开的效果 | 常用场景 |
+|------|------------|----------|
+| `C3_DEBUG_FILE=<path>` | VB 层 `Debug.Print` 除 stdout 外**再追加一份** utf-8 到该文件（stdout 那一路一字未动） | GUI exe 无控制台抓现场；账 #305 第四百十八刀定位 McListBox `ScanPath` err=5 |
+| `C3_CRASH_TRACE=1` | 未处理异常时 dbghelp 栈回溯 | 崩溃复现 / 栈定位 |
+| `C3_COM_TRACE=1` | `CreateObject` / ProgID / 装箱决策追踪 | 429 / 类识别问题 |
+| `C3_ERR_TRACE=1` | `Err.Raise` / longjmp 落点栈 | On Error 走向排查 |
+| `C3_FORMS_TRACE=1` | `CreateFormWindow` / `RegisterClassEx` 现场 | 窗体创建失败 / 类未注册 |
+| `C3_BAG_TRACE=1` | `PropBag.ReadProperty` / `WriteProperty` 命中表 | UC 设计期属性丢失 / 类型不匹配 |
+| `C3_UCP_TRACE=1` | UserControl 装载 / Terminate 序列 | UC 生命周期问题 |
+| `C3_OCX_TRACE=1` | 外部 OCX 装载路径 | OCX 加载失败 |
+| `C3_SA_TRACE=1` | SafeArray 边界 / 类型不匹配现场 | 数组越界 / Variant 数组 |
+| `C3_PAGEHEAP=1` | 打开 GDI/USER 页堆（配合崩溃复现） | UAF 类 AV 定位 |
+
+**PowerShell 用法示例：**
+```powershell
+$env:C3_DEBUG_FILE = "$env:TEMP\trace.log"
+$env:C3_BAG_TRACE  = "1"
+.\SomeExe.exe
+Get-Content $env:C3_DEBUG_FILE
+```
+
 ## 当前开发阶段
 
 - **P10 RTL内嵌与编译流程封闭** 基本完成

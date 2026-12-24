@@ -139,6 +139,40 @@
             return;
         }
     }
+    // 账 #305 第四百三刀: .ctl/.pag 里裸写宿主伪成员 MousePointer (VB6: 裸名 = UserControl.<成员>,
+    // McListBox.ctl:1619/1621 `MousePointer = vbArrow/vbCustom` 在**非** MousePointer 属性的过程里)。
+    // 此前裸写目标不是 MemberAccess → 不进 cgen_assign_host_pseudo 的限定分支 → 落通用标识符赋值 →
+    // 发裸名 MousePointer → C2065。守卫: designer 模块 + 裸标识符 + 非当前函数 retSlot + 本模块**未**
+    // 自带 MousePointer 属性 (ComCtls 那些定义了自己的 Property Get/Let MousePointer, 裸名归其属性,
+    // 由 ownMember/retSlot 守卫排除, 不改其发码)。写走 vb6_UC_SetMousePointer (与限定写同一出口: 先写
+    // 全局 vb6_UserControl_MousePointer + 落实例 + 应用光标), 配 host_pseudo 行的 HPF_BARE 让裸读往返。
+    if (node.target->kind == ASTNodeKind::IdentifierExpr && isDesignerModule_) {
+        auto& tgtMp = static_cast<IdentifierExpr&>(*node.target);
+        const std::string tgtLowerMp = Symbol::toLower(tgtMp.name);
+        const bool isRetSlotMp = currentProc_ && Symbol::toLower(currentProc_->name) == tgtLowerMp;
+        bool ownMemberMp = false;
+        if (symTab_.moduleScope()) {
+            const std::string lowerMp = Symbol::toLower(tgtMp.name);
+            for (const auto& kvMp : symTab_.moduleScope()->symbols()) {
+                const Symbol* osMp = kvMp.second.get();
+                if (!osMp || osMp->isExternal || osMp->lowerName != lowerMp) continue;
+                if (osMp->kind == SymbolKind::PropertyGet
+                    || osMp->kind == SymbolKind::PropertyLet) {
+                    ownMemberMp = true;
+                    break;
+                }
+            }
+        }
+        if (tgtLowerMp == "mousepointer" && !isRetSlotMp && !ownMemberMp
+            && !knownLocalVars_.count(tgtLowerMp)) {
+            emitExpr(*node.value);
+            std::string valMp = std::move(lastExpr_);
+            if (isVariantSlot(valMp, node.value.get())) valMp = "vb6_VariantToLong(" + valMp + ")";
+            c_.emitLine("vb6_UC_SetMousePointer((int32_t)(intptr_t)" + valMp
+                        + ");  /* UserControl.MousePointer = v (bare) */");
+            return;
+        }
+    }
     // P22: Date$/Time$ statement interception (Date$ = "12-31-2025" / Time$ = "23:59:59")
     if (node.target->kind == ASTNodeKind::IdentifierExpr) {
         auto& _tgtId22 = static_cast<IdentifierExpr&>(*node.target);
@@ -190,6 +224,10 @@
                     if (isVariantSlot(midValue, node.value.get())) {
                         // §11.231: Null 替换串必报 94（与 visit(MidStmt) 同一条严格站）。
                         midValue = "vb6_CStrStrict(" + midValue + ")";
+                    } else {
+                        // 数值/日期等标量替换串按 VB6 隐式转字符串 (CStr(Value) → "1")，
+                        // 不能把整数当 BSTR 指针传给 vb6_MidSet (AV)。
+                        midValue = wrapToBSTR(midValue, *node.value);
                     }
                     c_.emitLine("vb6_MidSet(&" + midTarget + ", " + midStart + ", " + midLen + ", " + (call.positional.size() >= 3 ? "1" : "0") + ", " + midValue + ");  /* Mid$ statement */");
                     return;
@@ -243,8 +281,8 @@
                 std::string writeFn = defProp
                     ? getControlPropWriteFn(caType, defProp) : std::string();
                 if (!writeFn.empty()) {
-                    emitExpr(*caP.positional[0]);
-                    std::string idxArg = std::move(lastExpr_);
+                    // 账 #305 第381刀复用: 控件数组下标 Variant 才包 VariantToLong。
+                    std::string idxArg = ctrlIndexIntArg(*caP.positional[0]);
                     emitExpr(*node.value);
                     std::string valExpr = std::move(lastExpr_);
                     // Fix 194: 统一入口 (原为手写 SetControlText/SetMenuCaption 判断)
@@ -495,8 +533,8 @@
                             std::string valExpr = std::move(lastExpr_);
                             std::string idxArg;
                             if (!idxExpr.positional.empty()) {
-                                emitExpr(*idxExpr.positional[0]);
-                                idxArg = std::move(lastExpr_);
+                                // 账 #305 第381刀复用: Variant 下标才包 VariantToLong。
+                                idxArg = ctrlIndexIntArg(*idxExpr.positional[0]);
                                 // Re-emit value because we just clobbered lastExpr_
                                 emitExpr(*node.value);
                                 // Fix 142: RHS 是 COM 属性读 (OCX 控件数组元素属性,
@@ -515,6 +553,53 @@
                             // 非 0 时被当指针解引用 (0xC000041D), 为 0 时静默不生效。
                             valExpr = controlPropValueExpr(writeFn, valExpr, *node.value);
                             c_.emitLine(writeFn + "(" + ctrlArrWriteCalleeArgs(writeFn, ctrlArrText, idxArg) + ", " + valExpr + ");  /* Control Array Property */");
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        // P7.6d 写侧: 限定单枚控件属性写 —— `Me.VScroll1.Enabled = False` /
+        // `Me.Picture1.Height = n` / 默认实例名与 UserControl 限定。以前 maExpr.object
+        // 是 MemberAccess(Me, Ctrl), 不命中下方 IdentifierExpr 分支 ⇒ 落 COM SetProp
+        // 去问窗体 HWND "VScroll1"（438）。这里直接按 bare `Ctrl.Prop` 的 setter 出口。
+        if (maExpr.object && maExpr.object->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& qa = static_cast<MemberAccessExpr&>(*maExpr.object);
+            if (qa.object && qa.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                bool baseIsThisModule = (qa.object->kind == ASTNodeKind::MeExpr);
+                if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+                    baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                        || baseLower == Symbol::toLower(moduleName_)
+                                        || (!knownFormName_.empty() && baseLower == knownFormName_));
+                }
+                if (baseIsThisModule) {
+                    std::string ctrlLower = Symbol::toLower(qa.memberName);
+                    auto itCtrlQ = knownFormControls_.find(ctrlLower);
+                    if (itCtrlQ != knownFormControls_.end()
+                        && !knownControlArrays_.count(ctrlLower)) {
+                        // 工程内 UserControl 的宿主属性 (Visible/Enabled 等) 也要走 setter;
+                        // 仅当 .ctl 自己声明了同名可写成员时让回 UC 实例/COM 通道。
+                        bool isUCQ = knownUserControlCtrlVars_.count(ctrlLower) != 0;
+                        bool ucOwnsQ = false;
+                        if (isUCQ) {
+                            auto itUcQ = knownUserControlCtrlVars_.find(ctrlLower);
+                            if (itUcQ != knownUserControlCtrlVars_.end()) {
+                                std::vector<ParameterInfo> wpQ;
+                                ucOwnsQ = findClassMemberWriteParams(itUcQ->second, maExpr.memberName, false, wpQ)
+                                       || findClassMemberWriteParams(itUcQ->second, maExpr.memberName, true, wpQ);
+                            }
+                        }
+                        std::string writeFnQ = (isUCQ && ucOwnsQ)
+                            ? std::string()
+                            : getControlPropWriteFn(itCtrlQ->second, maExpr.memberName);
+                        if (!writeFnQ.empty()) {
+                            emitExpr(*node.value);
+                            if (isComMarker_) resolveComValue();
+                            std::string valExprQ = std::move(lastExpr_);
+                            valExprQ = controlPropValueExpr(writeFnQ, valExprQ, *node.value);
+                            c_.emitLine(writeFnQ + "(" + makeCtrlHwndArg(ctrlLower, itCtrlQ->second)
+                                        + ", " + valExprQ + ");  /* qualified Control Property */");
                             return;
                         }
                     }
@@ -559,6 +644,27 @@
                     valExprLv = controlPropValueExpr(writeFnLv, valExprLv, *node.value);
                     c_.emitLine(writeFnLv + "((void*)" + objLower + ", " + valExprLv + ");  /* ListView slot prop write */");
                     return;
+                }
+            }
+            // 账 #399 扩展: `As <标准控件类>` 形参/局部 (`target As PictureBox`) 的普通属性写。
+            // 声明期登记 ctrlVarType_ 但不在 knownFormControls_；不接会落 vb6_ComSetProp(裸 HWND)。
+            // 接收者用 emitExpr 交付 (ByRef 形参是 `(*target)`，与形参 C 类型一致)。
+            if (!knownFormControls_.count(objLower)
+                && !knownUserControlCtrlVars_.count(objLower)) {
+                FrmControlType writeTv = ctrlVarTypeOf(objLower);
+                if (writeTv != FrmControlType::Unknown) {
+                    std::string writeFnTv = getControlPropWriteFn(writeTv, maExpr.memberName);
+                    if (!writeFnTv.empty()) {
+                        emitExpr(*maExpr.object);
+                        std::string hwTv = std::move(lastExpr_);
+                        emitExpr(*node.value);
+                        if (isComMarker_) resolveComValue();
+                        std::string valTv = std::move(lastExpr_);
+                        valTv = controlPropValueExpr(writeFnTv, valTv, *node.value);
+                        c_.emitLine(writeFnTv + "((void*)" + hwTv + ", " + valTv
+                                    + ");  /* ctrl-typed var prop write */");
+                        return;
+                    }
                 }
             }
             auto itCtrl = knownFormControls_.find(objLower);
@@ -982,19 +1088,77 @@
                 std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
                 // M22: Check if cross-module variable is BSTR type
                 // knownBstrVars_ only has current module's BSTR vars, so also check symbol table
+                // 账 #305 第64刀 (blade-463): memSym 上提 —— 目标声明档既用于判 BSTR, 也用于
+                //   下面的「跨模块全局 ← Variant」按目标档折算 (此前裸发 `x = <vb6_VARIANT>` → C2440)。
+                Symbol* memSym = symTab_.lookupModule(maExpr.memberName);
+                if (!memSym) memSym = symTab_.lookup(maExpr.memberName);
                 bool isBstrVar = knownBstrVars_.count(memLower) > 0;
-                if (!isBstrVar) {
-                    Symbol* memSym = symTab_.lookupModule(maExpr.memberName);
-                    if (!memSym) memSym = symTab_.lookup(maExpr.memberName);
-                    if (memSym && memSym->kind == SymbolKind::Variable && memSym->type == Vb6Type::String) {
-                        isBstrVar = true;
+                if (!isBstrVar && memSym && memSym->kind == SymbolKind::Variable
+                    && memSym->type == Vb6Type::String) {
+                    isBstrVar = true;
+                }
+                // 账 #305 第64刀 (blade-463): 跨模块全局 `Mod.x = <Variant>` 补按目标声明档折算,
+                //   逐族对齐局部/字段那条主人 (cgen_assign_value_sem.inc:640~667 / 836~901 / 908~931)
+                //   的同款出口: String/Boolean/Double → `vb6_*_AssignFromVariant(&tgt, v)`;
+                //   Single/Currency/Date/LongPtr/Object/整型族 → `tgt = <VariantToX(v)>` (整型再过
+                //   narrowCheckAssign)。闸口 `isVariantSlot(valExpr, value)` 只认「已经发出来确是整只
+                //   Variant」那一段 (信文本∪AST, 与 §11.137 同纪律), 且目标非 Variant/未知/数组才动
+                //   ⇒ 存量「右值已是具体档 / 目标是 Variant」的写法逐字节不变。
+                const std::string cmt463 = ";  /* Module." + maExpr.memberName + " */";
+                // 安全谓词与 cgen_assign_value_sem.inc:356~361 同一口径: isVariantSlot 问文本为主
+                //   (读口已交回具体标量那段答 false), 裸标识符再补问 knownVariantVars_; 末了反钉
+                //   isScalarComReadText —— 声明是 Variant 但已发成具体标量读 (`vb6_ComCallInt(...)`)
+                //   时不折, 否则套 VariantToLong(int) 又 C2440 (§11.139 同纪律: 信已经发出来的文本)。
+                bool rhsVar463 = false;
+                if (node.value) {
+                    if (isVariantSlot(valExpr, node.value.get())) {
+                        rhsVar463 = true;
+                    } else if (node.value->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string idl463 = static_cast<IdentifierExpr&>(*node.value).name;
+                        std::transform(idl463.begin(), idl463.end(), idl463.begin(), ::tolower);
+                        if (knownVariantVars_.count(idl463)) rhsVar463 = true;
                     }
+                    if (rhsVar463 && isScalarComReadText(valExpr)) rhsVar463 = false;
                 }
-                if (isBstrVar) {
-                    c_.emitLine("vb6_BSTR_Assign(&" + memberAccess + ", " + valExpr + ");  /* Module." + maExpr.memberName + " */");
-                } else {
-                    c_.emitLine(memberAccess + " = " + valExpr + ";  /* Module." + maExpr.memberName + " */");
+                const Vb6Type tgtT463 = (memSym && memSym->kind == SymbolKind::Variable)
+                                         ? memSym->type : Vb6Type::Unknown;
+                const bool tgtArr463 = (static_cast<uint16_t>(tgtT463)
+                                         & static_cast<uint16_t>(Vb6Type::Array)) != 0;
+                if (isBstrVar || tgtT463 == Vb6Type::String) {
+                    if (rhsVar463)
+                        c_.emitLine("vb6_BSTR_AssignFromVariant(&" + memberAccess + ", " + valExpr + ")" + cmt463);
+                    else
+                        c_.emitLine("vb6_BSTR_Assign(&" + memberAccess + ", " + valExpr + ")" + cmt463);
+                    return;
                 }
+                if (rhsVar463 && !isBstrVar && tgtT463 != Vb6Type::Unknown
+                    && tgtT463 != Vb6Type::Variant && !tgtArr463) {
+                    switch (tgtT463) {
+                    case Vb6Type::Boolean:
+                        c_.emitLine("vb6_Bool_AssignFromVariant(&" + memberAccess + ", " + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Double:
+                        c_.emitLine("vb6_Dbl_AssignFromVariant(&" + memberAccess + ", " + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Single:
+                        emitGuardedStore(memberAccess + " = vb6_VariantToDouble(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Currency:
+                        emitGuardedStore(memberAccess + " = vb6_CCur(vb6_VariantToDouble(" + valExpr + "))" + cmt463); break;
+                    case Vb6Type::Date:
+                        emitGuardedStore(memberAccess + " = vb6_CDate(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::LongPtr: case Vb6Type::LongLong: case Vb6Type::ULongLong:
+                        emitGuardedStore(memberAccess + " = vb6_VariantToLongPtr(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Object:
+                        emitGuardedStore(memberAccess + " = vb6_VariantToObjectVal(" + valExpr + ")" + cmt463); break;
+                    case Vb6Type::Long: case Vb6Type::ULong: case Vb6Type::Integer:
+                    case Vb6Type::UInteger: case Vb6Type::Byte: case Vb6Type::SByte:
+                        emitGuardedStore(memberAccess + " = " + narrowCheckAssign(
+                            node.target.get(), node.value.get(),
+                            "vb6_VariantToLong(" + valExpr + ")") + cmt463); break;
+                    default:
+                        c_.emitLine(memberAccess + " = " + valExpr + cmt463); break;
+                    }
+                    return;
+                }
+                c_.emitLine(memberAccess + " = " + valExpr + cmt463);
                 return;
             }
         }

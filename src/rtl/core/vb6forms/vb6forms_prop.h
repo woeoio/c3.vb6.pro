@@ -74,25 +74,26 @@ int  vb6_Form_IsLoading(void* hwndAny);
 
 // P11.8: Position/Size attributes (all visible controls, in pixels)
 // VB6 uses twips internally, but Win32 uses pixels; RTL handles conversion
-int vb6_GetControlLeft(void* hwnd);
-void vb6_SetControlLeft(void* hwnd, int left);
-int vb6_GetControlTop(void* hwnd);
-void vb6_SetControlTop(void* hwnd, int top);
-int vb6_GetControlWidth(void* hwnd);
-void vb6_SetControlWidth(void* hwnd, int width);
-int vb6_GetControlHeight(void* hwnd);
-void vb6_SetControlHeight(void* hwnd, int height);
+double vb6_GetControlLeft(void* hwnd);
+void vb6_SetControlLeft(void* hwnd, double left);
+double vb6_GetControlTop(void* hwnd);
+void vb6_SetControlTop(void* hwnd, double top);
+double vb6_GetControlWidth(void* hwnd);
+void vb6_SetControlWidth(void* hwnd, double width);
+double vb6_GetControlHeight(void* hwnd);
+void vb6_SetControlHeight(void* hwnd, double height);
 
 // 账 #230: 控件几何的 VB 侧读数（详见 vb6forms_ctrl.c 那段注释）。四个 getter 与 Move
 // 都问这一处，**没有第二份存储**。写侧三个来路：属性赋值、Move、建窗（设计值）。
 enum { VB6_GEOM_LEFT = 0, VB6_GEOM_TOP = 1, VB6_GEOM_WIDTH = 2, VB6_GEOM_HEIGHT = 3 };
 void vb6_GeomCacheWrite(void* hwnd, int slot, int value, int32_t mode);
-int  vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, int fallback);
+double vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, double fallback);
 // Fix 162a: obj.Move l[,t[,w[,h]]] —— twips 进; mask 位 1=L 2=T 4=W 8=H, 缺失位不变
 void vb6_ControlMove(void* hwnd, double l, double t, double w, double h, int mask);
 // 账 (prjNewAniGif): 工程内 UserControl **实例** 作 `With` 目标时的 `.Move`
 // (容器 Extender 方法, .ctl 类里没有) —— 四个位置参数全给, 内部按 mask=15 落地。
 void vb6_UCInstMove(void* hwnd, double l, double t, double w, double h);
+void vb6_ControlRefresh(void* hwnd);
 // `obj.ZOrder [position]` —— 控件/窗体语言级方法, 0=置顶(缺省) 1=置底。
 // 与 vb6_FormZOrder 同一口径 (SetWindowPos, 不激活/不移动/不改尺寸); 入参可以是
 // OCX 控件对象 (vb6_hwnd_<name>), 内部换回该控件在窗体里的顶层代表窗。

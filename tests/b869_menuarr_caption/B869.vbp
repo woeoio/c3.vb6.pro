@@ -1,0 +1,5 @@
+Type=Exe
+Form=Form1.frm
+Startup="Form1"
+Name="B869"
+ExeName32="B869.exe"

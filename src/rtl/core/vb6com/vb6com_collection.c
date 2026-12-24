@@ -37,7 +37,18 @@
 // vb6_CollEntry / vb6_BuiltinCollection / vb6_CollEnum 与枚举器 vtable 声明
 // 见 vb6com_internal.h —— 本文件与 vb6com_collection_enum.c 两个编译单元共用。
 
-static IDispatchVtbl   g_collVtbl;
+// Companion IVbCollection raw vtable extends IDispatch with the VB6 Collection
+// methods in their native slots: Item(7), Add(8), count(9), Remove(10), NewEnum(11).
+typedef struct vb6_CollVtblFull {
+    IDispatchVtbl base;
+    HRESULT (STDMETHODCALLTYPE *Item)(IDispatch*, VARIANT*, VARIANT*);
+    HRESULT (STDMETHODCALLTYPE *Add)(IDispatch*, VARIANT*, VARIANT*, VARIANT*, VARIANT*);
+    HRESULT (STDMETHODCALLTYPE *Count)(IDispatch*, LONG*);
+    HRESULT (STDMETHODCALLTYPE *Remove)(IDispatch*, VARIANT*);
+    HRESULT (STDMETHODCALLTYPE *NewEnum)(IDispatch*, IUnknown**);
+} vb6_CollVtblFull;
+
+static vb6_CollVtblFull g_collVtbl;
 
 // ============================================================
 // 错误上报
@@ -280,10 +291,18 @@ static HRESULT coll_doNewEnum(vb6_BuiltinCollection* c, VARIANT* pResult) {
 // IDispatch (Collection)
 // ============================================================
 
+// Companion IVbCollection IID: {A4C46780-499F-101B-BB78-00AA00383CBB}.
+// Native VB6 Collection exposes this interface; accepting it in QI lets the
+// same built-in object satisfy both IDispatch and raw companion-TLB callers.
+static const GUID kCollRawIid = {
+    0xA4C46780, 0x499F, 0x101B, {0xBB, 0x78, 0x00, 0xAA, 0x00, 0x38, 0x3C, 0xBB}
+};
+
 static HRESULT STDMETHODCALLTYPE coll_QueryInterface(IDispatch* pDisp, REFIID riid, void** ppv) {
     if (!ppv) return E_POINTER;
     *ppv = NULL;
-    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)
+        || IsEqualIID(riid, &kCollRawIid)) {
         *ppv = (void*)pDisp;
         pDisp->lpVtbl->AddRef(pDisp);
         return S_OK;
@@ -372,24 +391,101 @@ static HRESULT STDMETHODCALLTYPE coll_Invoke(IDispatch* pDisp, DISPID dispIdMemb
 }
 
 // ============================================================
+// Raw companion IVbCollection slots (VB6 Collection native ABI)
+// ============================================================
+// These slots are called directly through the vtable by codegen when a VB6
+// variable is typed as IVbCollection from the companion typelib.  They mirror
+// native VB6 Collection semantics: Item returns an HRESULT status (>= 0 when
+// the key exists) without raising a VB error when pvarRet is NULL.
+
+static HRESULT STDMETHODCALLTYPE coll_rawItem(IDispatch* pDisp, VARIANT* pIndex,
+                                              VARIANT* pResult) {
+    vb6_BuiltinCollection* c = (vb6_BuiltinCollection*)pDisp;
+    int32_t perr = 0;
+    int32_t at = coll_resolveIndex(c, pIndex, &perr);
+    if (perr) return E_INVALIDARG;
+    if (!pResult) return S_OK;
+    return VariantCopy(pResult, &c->entries[at].value);
+}
+
+static HRESULT STDMETHODCALLTYPE coll_rawAdd(IDispatch* pDisp, VARIANT* pItem,
+                                             VARIANT* pKey, VARIANT* pBefore,
+                                             VARIANT* pAfter) {
+    vb6_BuiltinCollection* c = (vb6_BuiltinCollection*)pDisp;
+    if (!pItem) return E_INVALIDARG;
+    BSTR key = NULL;
+    if (pKey && V_VT(pKey) == VT_BSTR && V_BSTR(pKey) && V_BSTR(pKey)[0] != L'\0') {
+        if (coll_findKey(c, V_BSTR(pKey)) >= 0) return E_INVALIDARG;
+        key = SysAllocString(V_BSTR(pKey));
+    }
+    if (pBefore && pAfter) {
+        if (key) SysFreeString(key);
+        return E_INVALIDARG;
+    }
+    int32_t at = c->count;
+    int32_t perr = 0;
+    if (pBefore) at = coll_resolvePos(c, pBefore, 0, &perr);
+    else if (pAfter) at = coll_resolvePos(c, pAfter, 1, &perr);
+    if (perr) {
+        if (key) SysFreeString(key);
+        return E_INVALIDARG;
+    }
+    if (!coll_insertAt(c, at, key, pItem)) return E_OUTOFMEMORY;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE coll_rawCount(IDispatch* pDisp, LONG* pcRet) {
+    vb6_BuiltinCollection* c = (vb6_BuiltinCollection*)pDisp;
+    if (!pcRet) return E_POINTER;
+    *pcRet = (LONG)c->count;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE coll_rawRemove(IDispatch* pDisp, VARIANT* pIndex) {
+    vb6_BuiltinCollection* c = (vb6_BuiltinCollection*)pDisp;
+    int32_t perr = 0;
+    int32_t at = coll_resolveIndex(c, pIndex, &perr);
+    if (perr) return E_INVALIDARG;
+    coll_removeAt(c, at);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE coll_rawNewEnum(IDispatch* pDisp, IUnknown** ppunk) {
+    vb6_BuiltinCollection* c = (vb6_BuiltinCollection*)pDisp;
+    if (!ppunk) return E_POINTER;
+    VARIANT v;
+    VariantInit(&v);
+    HRESULT hr = coll_doNewEnum(c, &v);
+    if (SUCCEEDED(hr)) *ppunk = (IUnknown*)V_UNKNOWN(&v);
+    return hr;
+}
+
+// ============================================================
 // vtable 装配与对外入口
 // ============================================================
 
-static IDispatchVtbl g_collVtbl = {
-    coll_QueryInterface,
-    coll_AddRef,
-    coll_Release,
-    coll_GetTypeInfoCount,
-    coll_GetTypeInfo,
-    coll_GetIDsOfNames,
-    coll_Invoke,
+static vb6_CollVtblFull g_collVtbl = {
+    {
+        coll_QueryInterface,
+        coll_AddRef,
+        coll_Release,
+        coll_GetTypeInfoCount,
+        coll_GetTypeInfo,
+        coll_GetIDsOfNames,
+        coll_Invoke,
+    },
+    coll_rawItem,
+    coll_rawAdd,
+    coll_rawCount,
+    coll_rawRemove,
+    coll_rawNewEnum,
 };
 
 // 创建内建 Collection 实例, 返回 IDispatch* (引用计数 1), 失败返回 NULL
 void* vb6_NewBuiltinCollection(void) {
     vb6_BuiltinCollection* c = (vb6_BuiltinCollection*)calloc(1, sizeof(vb6_BuiltinCollection));
     if (!c) return NULL;
-    c->lpVtbl   = &g_collVtbl;
+    c->lpVtbl   = (IDispatchVtbl*)&g_collVtbl;
     c->refCount = 1;
     return (void*)c;
 }

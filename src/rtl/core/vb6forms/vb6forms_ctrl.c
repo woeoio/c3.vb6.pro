@@ -69,6 +69,28 @@ void vb6_SetControlText(void* hwnd, void* bstr) {
         // 尝试作为BSTR处理 (VB6字符串)
         BSTR bs = (BSTR)bstr;
         SetWindowTextW((HWND)hwnd, bs);
+        // Label AutoSize=-1: 按新标题实际宽度调整静态框宽度 (否则 .ctl 里
+        // 只给了 90 缇宽度的 lblTitle 会把 "关于软件" 裁得只剩 1 个像素)。
+        if (GetPropW((HWND)hwnd, L"VB6_AutoSize")) {
+            HDC dc = GetDC((HWND)hwnd);
+            if (dc) {
+                HFONT f = vb6_ControlFont((HWND)hwnd);
+                HGDIOBJ old = f ? SelectObject(dc, f) : NULL;
+                RECT rc = {0, 0, 0, 0};
+                int n = bs ? (int)wcslen(bs) : 0;
+                DrawTextW(dc, bs, n, &rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                if (old) SelectObject(dc, old);
+                ReleaseDC((HWND)hwnd, dc);
+                int w = rc.right - rc.left + 2;
+                if (w < 2) w = 2;
+                /* 只改宽度: 必须保留当前窗口高度, 传 0 会把标签压成 0 高不可见 */
+                RECT cur = {0, 0, 0, 0};
+                GetWindowRect((HWND)hwnd, &cur);
+                int hh = cur.bottom - cur.top;
+                SetWindowPos((HWND)hwnd, NULL, 0, 0, w, hh,
+                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
     }
 }
 
@@ -281,7 +303,7 @@ void vb6_GeomCacheWrite(void* hwnd, int slot, int value, int32_t mode) {
     SetPropW((HWND)hwnd, vb6_GeomSlotName(slot), (HANDLE)(INT_PTR)((INT_PTR)value * 2 + 1));
 }
 
-int vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, int fallback) {
+double vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, double fallback) {
     if (!hwnd) return fallback;
     HANDLE hm = GetPropW((HWND)hwnd, L"VB6_GeomMode");
     if (!hm) return fallback;
@@ -291,10 +313,10 @@ int vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, int fall
     int v = (int)(((INT_PTR)hv - 1) / 2);
     /* slot & 1 = 竖直那一轴（TOP/HEIGHT 都是奇数档），与下面各 getter 传 vert 的口径一致 */
     if (vb6_ScaleUserToPx((double)v, mode, slot & 1) != actualPx) return fallback;
-    return v;
+    return (double)v;
 }
 
-int vb6_GetControlLeft(void* hwnd) {
+double vb6_GetControlLeft(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_LEFT);   /* windowless: 站点账本 */
@@ -303,13 +325,13 @@ int vb6_GetControlLeft(void* hwnd) {
     POINT pt = { rc.left, rc.top };
     ScreenToClient(GetParent((HWND)hwnd), &pt);
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
-    int r0 = vb6_GeomCacheRead(hwnd, VB6_GEOM_LEFT, pt.x, cm,
-                             (int)vb6_ScalePxToUser((double)pt.x, cm, 0));
-    vb6_geomLog("GetLeft", ctlObj, hwnd, pt.x, cm, r0);
+    double r0 = vb6_GeomCacheRead(hwnd, VB6_GEOM_LEFT, pt.x, cm,
+                             vb6_ScalePxToUser((double)pt.x, cm, 0));
+    vb6_geomLog("GetLeft", ctlObj, hwnd, pt.x, cm, (int)r0);
     return r0;
 }
 
-void vb6_SetControlLeft(void* hwnd, int left) {
+void vb6_SetControlLeft(void* hwnd, double left) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -327,10 +349,10 @@ void vb6_SetControlLeft(void* hwnd, int left) {
     SetWindowPos((HWND)hwnd, NULL, vb6_ScaleUserToPx((double)left, cm, 0),
                  pt.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_LEFT, left, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_LEFT, (int)left, cm);
 }
 
-int vb6_GetControlTop(void* hwnd) {
+double vb6_GetControlTop(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_TOP);   /* windowless: 站点账本 */
@@ -340,10 +362,10 @@ int vb6_GetControlTop(void* hwnd) {
     ScreenToClient(GetParent((HWND)hwnd), &pt);
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
     return vb6_GeomCacheRead(hwnd, VB6_GEOM_TOP, pt.y, cm,
-                             (int)vb6_ScalePxToUser((double)pt.y, cm, 1));
+                             vb6_ScalePxToUser((double)pt.y, cm, 1));
 }
 
-void vb6_SetControlTop(void* hwnd, int top) {
+void vb6_SetControlTop(void* hwnd, double top) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -362,10 +384,10 @@ void vb6_SetControlTop(void* hwnd, int top) {
                  vb6_ScaleUserToPx((double)top, cm, 1),
                  0, 0, SWP_NOSIZE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_TOP, top, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_TOP, (int)top, cm);
 }
 
-int vb6_GetControlWidth(void* hwnd) {
+double vb6_GetControlWidth(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_WIDTH);   /* windowless: 站点账本 */
@@ -373,13 +395,13 @@ int vb6_GetControlWidth(void* hwnd) {
     GetWindowRect((HWND)hwnd, &rc);
     int px = rc.right - rc.left;
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
-    int r2 = vb6_GeomCacheRead(hwnd, VB6_GEOM_WIDTH, px, cm,
-                             (int)vb6_ScalePxToUser((double)px, cm, 0));
-    vb6_geomLog("GetWidth", ctlObj, hwnd, px, cm, r2);
+    double r2 = vb6_GeomCacheRead(hwnd, VB6_GEOM_WIDTH, px, cm,
+                             vb6_ScalePxToUser((double)px, cm, 0));
+    vb6_geomLog("GetWidth", ctlObj, hwnd, px, cm, (int)r2);
     return r2;
 }
 
-void vb6_SetControlWidth(void* hwnd, int width) {
+void vb6_SetControlWidth(void* hwnd, double width) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -399,7 +421,7 @@ void vb6_SetControlWidth(void* hwnd, int width) {
                  vb6_ScaleUserToPx((double)width, cm, 0),
                  rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_WIDTH, width, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_WIDTH, (int)width, cm);
     /* czUI fix (3DMenu 方块): AutoRedraw 控件运行时改 Width 时, VB6 会按新客户区
      * 重建持久位图, 这里此前不动 ARDC —— 3DMenu 的 ImgMenuBack (AutoSize+AutoRedraw,
      * Form_Load 里 .Width = ImgMenu(0).Width) 窗口已 127x127 而 ARDC 停在设计期
@@ -408,7 +430,7 @@ void vb6_SetControlWidth(void* hwnd, int width) {
     if (GetPropW((HWND)hwnd, L"VB6_AutoRedrawDC")) vb6_AutoRedrawRefit(hwnd);
 }
 
-int vb6_GetControlHeight(void* hwnd) {
+double vb6_GetControlHeight(void* hwnd) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return vb6_OcxHost_GetUserCoord(ctlObj, VB6_GEOM_HEIGHT);   /* windowless: 站点账本 */
@@ -417,10 +439,10 @@ int vb6_GetControlHeight(void* hwnd) {
     int px = rc.bottom - rc.top;
     int32_t cm = vb6_ContainerScaleMode(vb6_UC_ContainerWindowOf(hwnd));
     return vb6_GeomCacheRead(hwnd, VB6_GEOM_HEIGHT, px, cm,
-                             (int)vb6_ScalePxToUser((double)px, cm, 1));
+                             vb6_ScalePxToUser((double)px, cm, 1));
 }
 
-void vb6_SetControlHeight(void* hwnd, int height) {
+void vb6_SetControlHeight(void* hwnd, double height) {
     void* ctlObj = hwnd;
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) {
@@ -437,7 +459,7 @@ void vb6_SetControlHeight(void* hwnd, int height) {
                  vb6_ScaleUserToPx((double)height, cm, 1),
                  SWP_NOMOVE | SWP_NOZORDER);
     vb6_OcxHost_SyncRects(ctlObj);
-    vb6_GeomCacheWrite(hwnd, VB6_GEOM_HEIGHT, height, cm);
+    vb6_GeomCacheWrite(hwnd, VB6_GEOM_HEIGHT, (int)height, cm);
     /* czUI fix: 同 vb6_SetControlWidth —— 运行时改 Height 也要重建 ARDC。 */
     if (GetPropW((HWND)hwnd, L"VB6_AutoRedrawDC")) vb6_AutoRedrawRefit(hwnd);
 }
@@ -453,6 +475,16 @@ void vb6_SetControlHeight(void* hwnd, int height) {
 // 口径与 vb6_ControlMove 完全一致, mask 固定 15。
 void vb6_UCInstMove(void* hwnd, double L, double T, double W, double H) {
     vb6_ControlMove(hwnd, L, T, W, H, 15);
+}
+
+// VB6 `Form.Refresh` / `Control.Refresh`: force an immediate repaint.
+void vb6_ControlRefresh(void* hwnd) {
+    hwnd = vb6_CtlWin(hwnd);
+    HWND hW = (HWND)hwnd;
+    if (hW && IsWindow(hW)) {
+        InvalidateRect(hW, NULL, TRUE);
+        UpdateWindow(hW);
+    }
 }
 
 void vb6_ControlMove(void* hwnd, double L, double T, double W, double H, int mask) {
@@ -510,6 +542,10 @@ void vb6_ControlMove(void* hwnd, double L, double T, double W, double H, int mas
      *   (ucFolder.ViewArea_Resize 里自己就 Move 视图窗体)。*/
     int sizeChanged = ((w != rc.right - rc.left) || (h != rc.bottom - rc.top));
     SetWindowPos(hW, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    /* AutoRedraw 控件运行时被 Move 放大/缩小时，VB6 会按新客户区重建持久位图。
+       与 SetControlWidth/Height 同口径：否则 Form_Resize 里 Move 满窗的
+       PictureBox 记忆位图仍停在设计期尺寸，背景重绘会被旧尺寸裁切。 */
+    if (sizeChanged && GetPropW(hW, L"VB6_AutoRedrawDC")) vb6_AutoRedrawRefit(hW);
     /* 账 (Outlook2013 日历只铺 561px): 原地激活的 OCX 要 SetObjectRects 才会重排
        自己的客户区 —— 只挪控件窗口, 内层 XTPCalendar 仍停在设计尺寸。 */
     vb6_OcxHost_SyncRects(ctlObj);
@@ -658,6 +694,10 @@ static BOOL CALLBACK vb6_ucFontReleaseCb(HWND hw, LPARAM lp) {
         fprintf(stderr, "[FONT_REL] hw=%p font=%p\n", (void*)hw, (void*)h);
     if (h && GetObjectType(h) == OBJ_FONT) DeleteObject(h);
     RemovePropW(hw, L"VB6_CtrlFont");
+    /* 账 #305 第四百廿六刀 (blade-429): VB6_CtrlFontName 是 vb6_SetControlFontFromLogFont
+       在 SetProp 前挂的 BSTR, 释放时要 SysFreeString。 */
+    BSTR nm = (BSTR)RemovePropW(hw, L"VB6_CtrlFontName");
+    if (nm) SysFreeString(nm);
     return TRUE;
 }
 
@@ -684,12 +724,57 @@ static int vb6_GetControlLogFont(void* hwnd, LOGFONTW* plf) {
 // 第二位消费者 (UC 宿主窗口与窗体顶层以前压根没人给它们发字体)。**不抄第二份**, 只在头里露出来。
 void vb6_SetControlFontFromLogFont(void* hwnd, const LOGFONTW* plf) {
     if (!hwnd || !plf) return;
-    HFONT hNewFont = CreateFontIndirectW(plf);
-    if (!hNewFont) return;
-    // 旧字体先按"我们存过的那张"找，找不到才退回问窗口 —— 顺序反了会双删：
+    /* 账 #305 第四百廿六刀 (blade-429): 存 VB6 语义 face name + 造 HFONT 前把
+       "MS Sans Serif" 位图别名映射到 "Tahoma" (TTF)。
+       **语义层** (plf->lfFaceName) 记 VB6 项目里那枚声明的字体名 —— 存进
+       VB6_CtrlFontName prop 供 vb6_GetControlFontName 读回 (与参考机 VB6 一致,
+       K276 face-M=True / dcsurf FR01 "MS Sans Serif" 都靠它)。
+       **渲染层** (CreateFontIndirectW 拿到的那份) 换成 "Tahoma" —— VB6 项目在
+       Win11 主题下 GDI 的字体映射也是这么做的: "MS Sans Serif" 是点阵 .fon
+       名, lfQuality 位对它无效 (wingdi.h: 位图 ANTIALIASED/NONANTIALIASED/
+       CLEARTYPE quality 一律等同 DEFAULT_QUALITY), 而位图本身无 grayscale AA;
+       VB6 参考图里 07/18/2C/41/52/78/A8/C4/D8/E9 那一整套中间灰阶来自 Tahoma
+       TTF 的 smooth AA。C3 之前直接把 "MS Sans Serif" 塞 CreateFontIndirectW,
+       渲染硬黑 (000000 / F3F3F3, 无中间灰阶), 与 VB6 不等价。
+       ⚠ 只有 vb6_GetControlLogFont (WM_GETFONT + GetObject 那条) 才拿到
+         物理层的 "Tahoma"; 语义层的 VB6_CtrlFontName prop 是**独立的一格**,
+         用户 `.Font.Name = "Foo"` 走 vb6_SetControlFontName → 又走到本函数,
+         prop 会被覆写回 "Foo", 一致。 */
+    LOGFONTW lf = *plf;
+    {
+        /* 存 VB6 语义 face 名 (LF_FACESIZE 以内, 空串不存) —— b889: 同名不再
+           SysAllocString/RemovePropW 重造 (布局每帧每节点都设一次同名字体)。 */
+        if (plf->lfFaceName[0]) {
+            BSTR old = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+            if (!old || lstrcmpW(old, plf->lfFaceName) != 0) {
+                if (old) {
+                    RemovePropW((HWND)hwnd, L"VB6_CtrlFontName");
+                    SysFreeString(old);
+                }
+                SetPropW((HWND)hwnd, L"VB6_CtrlFontName", (HANDLE)SysAllocString(plf->lfFaceName));
+            }
+        }
+        /* 位图别名映射 (只影响渲染层) */
+        if (lstrcmpW(lf.lfFaceName, L"MS Sans Serif") == 0) {
+            wcscpy(lf.lfFaceName, L"Tahoma");
+        }
+    }
+    // b889: 旧字体先按"我们存过的那张"找，找不到才退回问窗口 —— 顺序反了会双删：
     // 真记字体的那几类控件（EDIT/BUTTON…）WM_GETFONT 回来的就是我们上一轮存进去的那张。
     HFONT hOldFont = vb6_ControlFontStored((HWND)hwnd);
     if (!hOldFont) hOldFont = vb6_ControlFont((HWND)hwnd);
+    // b889: 请求的 LOGFONT 与当前字体逐字段相同 ⇒ 只更新了上面的语义名，无需
+    // CreateFontIndirectW + WM_SETFONT + DeleteObject + InvalidateRect(TRUE)。
+    // 布局热路径同值反复设 FontName/FontSize (每帧每节点 7 / 选中引脚 6) 正是这一档。
+    if (hOldFont) {
+        LOGFONTW curLf;
+        if (GetObjectW(hOldFont, sizeof(curLf), &curLf) == (int)sizeof(curLf) &&
+            memcmp(&curLf, &lf, sizeof(lf)) == 0) {
+            return;
+        }
+    }
+    HFONT hNewFont = CreateFontIndirectW(&lf);
+    if (!hNewFont) return;
     SendMessageW((HWND)hwnd, WM_SETFONT, (WPARAM)hNewFont, (LPARAM)TRUE);
     vb6_ControlFontStore((HWND)hwnd, hNewFont);
     // Force redraw
@@ -703,6 +788,15 @@ void vb6_SetControlFontFromLogFont(void* hwnd, const LOGFONTW* plf) {
 }
 
 void* vb6_GetControlFontName(void* hwnd) {
+    /* 账 #305 第四百廿六刀 (blade-429): 优先读 VB6_CtrlFontName prop —— 那是
+       vb6_SetControlFontFromLogFont 存下的 VB6 语义 face 名 (如 "MS Sans Serif"),
+       而 WM_GETFONT 拿到的 HFONT 里 lfFaceName 是渲染层的实际字体名 (可能被
+       别名映射到 "Tahoma")。参考机 VB6 的 Font.Name 走的是语义层, dcsurf FR01
+       和 K276 face-M 都靠这条。prop 为空时回退原口径。 */
+    BSTR nameProp = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+    if (nameProp) {
+        return SysAllocString(nameProp);
+    }
     LOGFONTW lf;
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         WCHAR empty[] = {0};
@@ -713,6 +807,17 @@ void* vb6_GetControlFontName(void* hwnd) {
 
 void vb6_SetControlFontName(void* hwnd, void* bstrName) {
     if (!hwnd || !bstrName) return;
+    BSTR bs = (BSTR)bstrName;
+    int len = SysStringLen(bs);
+    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
+    // b890: 同语义 face 名直接返回 —— 布局每帧 target.FontName = "Small Fonts"，
+    // 旧路径每次 GetObjectW 取当前 LOGFONT、入 SetControlFontFromLogFont 再取一次。
+    {
+        BSTR cur = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+        if (cur && (int)SysStringLen(cur) == len &&
+            (len == 0 || memcmp(cur, bs, (size_t)len * sizeof(WCHAR)) == 0))
+            return;
+    }
     LOGFONTW lf;
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         // No existing font, create a default LOGFONT
@@ -724,10 +829,7 @@ void vb6_SetControlFontName(void* hwnd, void* bstrName) {
         lf.lfQuality = DEFAULT_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
     }
-    BSTR bs = (BSTR)bstrName;
-    int len = SysStringLen(bs);
-    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
-    memcpy(lf.lfFaceName, bs, len * sizeof(WCHAR));
+    memcpy(lf.lfFaceName, bs, (size_t)len * sizeof(WCHAR));
     lf.lfFaceName[len] = L'\0';
     vb6_SetControlFontFromLogFont(hwnd, &lf);
 }
@@ -739,6 +841,15 @@ void vb6_SetControlFontNameW(void* hwnd, const wchar_t* name) {
     LOGFONTW lf;
     int len;
     if (!hwnd || !name || !name[0]) return;
+    len = lstrlenW(name);
+    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
+    // b890: 与 vb6_SetControlFontName 同口径，同语义 face 名不重取 LOGFONT/比字体。
+    {
+        BSTR cur = (BSTR)GetPropW((HWND)hwnd, L"VB6_CtrlFontName");
+        if (cur && (int)SysStringLen(cur) == len &&
+            memcmp(cur, name, (size_t)len * sizeof(WCHAR)) == 0)
+            return;
+    }
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         memset(&lf, 0, sizeof(lf));
         lf.lfHeight = -13;  // Default ~10pt
@@ -748,9 +859,7 @@ void vb6_SetControlFontNameW(void* hwnd, const wchar_t* name) {
         lf.lfQuality = DEFAULT_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
     }
-    len = lstrlenW(name);
-    if (len > LF_FACESIZE - 1) len = LF_FACESIZE - 1;
-    memcpy(lf.lfFaceName, name, len * sizeof(WCHAR));
+    memcpy(lf.lfFaceName, name, (size_t)len * sizeof(WCHAR));
     lf.lfFaceName[len] = L'\0';
     vb6_SetControlFontFromLogFont(hwnd, &lf);
 }
@@ -794,6 +903,17 @@ int vb6_ControlFontPixelHeight(void* hwnd) {
 
 void vb6_SetControlFontSize(void* hwnd, float sizePt) {
     if (!hwnd) return;
+    // b890: 同值字号不取 LOGFONT、不比对 HFONT、不重写两枚 FontPt 属性。
+    // 布局每帧每节点 `target.FontSize = 7`，选中引脚标签 `= 6`，b889 已让
+    // SetControlFontFromLogFont 同值早退，这里再把进门前那一趟 GetObjectW
+    // 与两枚 SetPropW 也省掉 (字号自存值即上一次成功应用的值)。
+    {
+        DWORD bits;
+        memcpy(&bits, &sizePt, sizeof(bits));
+        if (GetPropW((HWND)hwnd, kFontPtSetProp) &&
+            (DWORD)(DWORD_PTR)GetPropW((HWND)hwnd, kFontPtProp) == bits)
+            return;
+    }
     LOGFONTW lf;
     if (!vb6_GetControlLogFont(hwnd, &lf)) {
         memset(&lf, 0, sizeof(lf));
@@ -803,9 +923,8 @@ void vb6_SetControlFontSize(void* hwnd, float sizePt) {
         lf.lfQuality = DEFAULT_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
     }
-    HDC hdc = GetDC(NULL);
-    int dpi = GetDeviceCaps(hdc, LOGPIXELSY);
-    ReleaseDC(NULL, hdc);
+    /* b889: 走缓存的 vb6_DpiY，不再每次 GetDC(NULL)+GetDeviceCaps+ReleaseDC */
+    int dpi = vb6_DpiY();
     if (dpi <= 0) dpi = 96;
     // Convert points to pixel height (negative for character height)
     lf.lfHeight = vb6_UC_FontHeightPx((double)sizePt, dpi);   /* 同一位主人, 不再自己四舍五入 */
@@ -960,6 +1079,9 @@ int vb6_GetControlForeColor(void* hwnd) {
 
 void vb6_SetControlForeColor(void* hwnd, int color) {
     if (!hwnd) return;
+    // b890: 同色写入不再 SetPropW + 整窗 InvalidateRect(TRUE)。CompositionNodes
+    // layout_draw 每帧 target.ForeColor = vbWhite，同色也排一次擦底重绘是纯浪费。
+    if (vb6_GetControlForeColor(hwnd) == color) return;
     SetPropW((HWND)hwnd, L"VB6_ForeColor", (HANDLE)(INT_PTR)color);
     /* 原生控件里有一族不看窗口属性、只认自己的消息: SysTreeView32 的文字色就是
        TVM_SETTEXTCOLOR。不发给它, tree.ForeColor=&H444444 在原生树上恒为黑
@@ -981,19 +1103,34 @@ int vb6_GetControlBackColor(void* hwnd) {
 
 void vb6_SetControlBackColor(void* hwnd, int color) {
     if (!hwnd) return;
-    SetPropW((HWND)hwnd, L"VB6_BackColor", (HANDLE)(INT_PTR)color);
-    vb6_NativeTreeColorMsg(hwnd, TVM_SETBKCOLOR, color);
+    HWND h = (HWND)hwnd;
+    int hadColor = GetPropW(h, L"VB6_BackColorSet") != NULL;
+    int oldColor = hadColor ? (int)(INT_PTR)GetPropW(h, L"VB6_BackColor")
+                            : (int)(INT_PTR)GetSysColor(COLOR_BTNFACE);
+    SetPropW(h, L"VB6_BackColor", (HANDLE)(INT_PTR)color);
+    vb6_NativeTreeColorMsg(h, TVM_SETBKCOLOR, color);
+    /* ReadOnly Edit 默认按 COLOR_BTNFACE 灰底绘制; VB6 Locked TextBox 仍是 BackColor
+       白底, 必须用 EM_SETBKGNDCOLOR 把真实背景刷下发 (仅设窗口属性无效)。 */
+    {
+        wchar_t clsBC[32];
+        if (GetClassNameW(h, clsBC, 32) && _wcsicmp(clsBC, L"Edit") == 0)
+            SendMessageW(h, 0x0443 /* EM_SETBKGNDCOLOR */, 0, (LPARAM)vb6_ColorToColorRef(color));
+    }
     // Fix 187: 「Set 过」哨兵必须独立于值本身 — color=0 (黑色) 经
     // (HANDLE)(INT_PTR)0 转换后是 NULL, 与「未设置」同构, 宿主判空检查会把
     // 黑色误判为未设置 (颜色对话框默认选黑 → OK 后色块不动的直接原因)。
-    SetPropW((HWND)hwnd, L"VB6_BackColorSet", (HANDLE)1);
+    SetPropW(h, L"VB6_BackColorSet", (HANDLE)1);
+    /* UserControl.Paint 里常见 `UserControl.BackColor = 同色`（MyButton.Refresh
+       每帧都设一次）。同色再刷背景并 InvalidateRect 会让 WM_PAINT 自己把自己
+       无限排回队列（100% CPU + 图标刚画到窗口 DC 就被下一次重绘盖掉）。 */
+    if (hadColor && oldColor == color) return;
     // Fix 187: 背景色变化后必须失效 WM_CTLCOLORSTATIC 侧的刷子缓存
     // (vb6_ApplyCtlColorStatic 缓存在 VB6_BgBrush), 否则色块变完一次颜色后
     // 再变其他颜色永远显示第一把刷子。
-    HBRUSH oldBr = (HBRUSH)GetPropW((HWND)hwnd, L"VB6_BgBrush");
+    HBRUSH oldBr = (HBRUSH)GetPropW(h, L"VB6_BgBrush");
     if (oldBr) {
         DeleteObject(oldBr);
-        RemovePropW((HWND)hwnd, L"VB6_BgBrush");
+        RemovePropW(h, L"VB6_BgBrush");
     }
     if (GetEnvironmentVariableA("C3_FORMS_TRACE", NULL, 0) > 0)
         fprintf(stderr, "[C3_F187] SetBackColor hwnd=%p color=%06X\r\n",
@@ -1001,8 +1138,8 @@ void vb6_SetControlBackColor(void* hwnd, int color) {
     // Fix <ucTreeView 五窗> 2026-11-07: AutoRedraw 控件/窗体的记忆位图是唯一绘图面,
     // 改底色必须把那张位图重刷成新底色 (VB6 语义); 否则随后 Print 的内容与 .Image
     // 交出去的图都停在创建时那一版 (Agenda 66 枚头像底色全 F0F0F0 的直接来源)。
-    vb6_AutoRedrawRepaintBackground(hwnd);
-    InvalidateRect((HWND)hwnd, NULL, TRUE);
+    vb6_AutoRedrawRepaintBackground(h);
+    InvalidateRect(h, NULL, TRUE);
 }
 
 // ============================================================
@@ -1191,19 +1328,19 @@ HDC vb6_ControlDrawDC(HWND hw, BOOL* pFromPaint) {
 intptr_t vb6_GetControlHDC(void* hwnd) {
     if (!hwnd) return 0;
     HWND hw = (HWND)hwnd;
-    BOOL fromPaint = FALSE;
-    HDC hdc = vb6_ControlDrawDC(hw, &fromPaint);   // 口径只有上面那一处
-    if (!hdc) return 0;
-    if (fromPaint) return (intptr_t)hdc;           // 派发期那张：既不缓存也不释放
-    // Fix <vbeclipse> 2026-10-07: AutoRedraw 控件/窗体的 `.hDC` = 记忆 DC (VB6 语义)。
-    // 旧版回落 GetDC(窗口) —— 对**隐藏 / 从未画过**的 PictureBox，那张 DC 恒为空，
-    // 于是 `TransBltNow(Me.hdc, …, ImgMenu(Num).hdc, …)` 从空源合成，图标永远画不出来
-    // (3DMenu 全套 AutoRedraw=True 实测)。镜像 (vb6forms_picture_prop.c 的
-    // vb6_MirrorPictureToAutoRedraw) 已经把 Picture 画进 VB6_AutoRedrawDC，
-    // 这里只需把它交还出去。若本进程连 ARDC 都没有再落旧路。
+    // b891: 先看派发期的 PaintDC；不在 Paint 里时先看 AutoRedraw 记忆 DC，命中就不必
+    // GetDC+ReleaseDC 白拿白还一张窗口 DC (旧路径每次取 .hDC 都先 GetDC 再放)。
+    HDC paintDC = (HDC)GetPropW(hw, L"VB6_PaintDC");
+    if (paintDC) return (intptr_t)paintDC;
     HDC ard = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
     if (ard) {
-        ReleaseDC(hw, hdc);
+        /* VB6 .hdc 是带控件当前 Font / ForeColor 的 DC: 直接对 PictureBox.hdc 调
+         * TextOut 的代码 (RagButton2.ctl 的 WriteText) 依赖这层状态; 否则 ARDC 用
+         * CreateCompatibleDC 的 stock 字体和默认色, 文字尺寸/颜色都错。 */
+        HFONT hF = vb6_ControlFont(hw);
+        if (hF) SelectObject(ard, hF);
+        SetTextColor(ard, vb6_ColorToColorRef(vb6_GetControlForeColor(hw)));
+        SetBkMode(ard, TRANSPARENT);
         /* VB6 语义: 往 AutoRedraw 记忆 DC 画完, 屏幕会在泵里跟着重绘 (Cls/hdc 绘制
          * 都不显式 Refresh, 环形菜单的定时器动画全靠这一点上屏)。C3 此前缺这一步:
          * ARDC 内容每 10ms 都在更新, 但没人 InvalidateRect → 窗口停在首次 WM_PAINT
@@ -1212,6 +1349,10 @@ intptr_t vb6_GetControlHDC(void* hwnd) {
         InvalidateRect(hw, NULL, FALSE);
         return (intptr_t)ard;
     }
+    BOOL fromPaint = FALSE;
+    HDC hdc = vb6_ControlDrawDC(hw, &fromPaint);   // 口径只有上面那一处
+    if (!hdc) return 0;
+    if (fromPaint) return (intptr_t)hdc;           // 派发期那张：既不缓存也不释放
     HDC held = (HDC)GetPropW(hw, L"VB6_ObjectDC");
     if (held) { ReleaseDC(hw, hdc); return (intptr_t)held; }   // 刚才那张是白拿的
     SetPropW(hw, L"VB6_ObjectDC", (HANDLE)hdc);
@@ -1230,7 +1371,16 @@ static int vb6_ControlMeasureTextPx(void* hwnd, BSTR text, int wantWidth) {
     int len = text ? (int)SysStringLen(text) : 0;
     if (!len) return 0;
     BOOL fromPaint = FALSE;
-    HDC hdc = vb6_ControlDrawDC(hw, &fromPaint);
+    // b891: AutoRedraw 控件/窗体的 TextWidth/TextHeight 直接用记忆 DC 量字，
+    // 不再每次 GetDC(hw)+ReleaseDC；量字只问字体/DC，不依赖窗口 DC 状态。
+    HDC hdc = (HDC)GetPropW(hw, L"VB6_PaintDC");
+    if (hdc) {
+        fromPaint = TRUE;
+    } else {
+        hdc = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+        if (hdc) fromPaint = TRUE;
+        else hdc = vb6_ControlDrawDC(hw, &fromPaint);
+    }
     if (!hdc) return 0;
     HFONT hFont = vb6_ControlFont(hw);   // 账 #200: 字体只从 vb6_ControlFont 那一处问
     HFONT hOld = hFont ? (HFONT)SelectObject(hdc, hFont) : NULL;

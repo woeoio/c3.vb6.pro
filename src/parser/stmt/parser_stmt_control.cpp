@@ -2,6 +2,7 @@
 // VB6 块语句 + 单行语句
 
 #include "parser/parser.hpp"
+#include "ast/ast_clone.hpp"
 
 namespace vb6c3 {
 
@@ -119,6 +120,7 @@ void Parser::consumeNextClause(const std::string& /*loopVar*/) {
     if (cur_.kind != TokenKind::Next) {
         if (!pendingNextVars_.empty()) {
             pendingNextVars_.erase(pendingNextVars_.begin());
+            syntheticNextClosed_ = true;
             return;
         }
         expect(TokenKind::Next, DiagnosticID::ParseMismatchedBlock,
@@ -137,11 +139,19 @@ void Parser::consumeNextClause(const std::string& /*loopVar*/) {
     }
 }
 
-std::unique_ptr<ForStmt> Parser::parseForStmt() {
+StmtPtr Parser::parseForStmt() {
     auto loc = currentLoc();
     advance(); // consume 'For'
 
-    auto varTok = expectName("expected variable name after 'For'");
+    // VB6 允许 For 计数器是成员左值：`For Music.ID = 1 To N`（UDT 字段 / 属性 / With 成员）。
+    // 简单标识符仍走原有 ForStmt；复杂左值脱糖成临时 Long 循环变量 + 每轮读写目标，
+    // 这样赋值目标沿用 AssignmentStmt 的完整分派（UDT 字段 / 类属性 / COM 属性）。
+    auto target = parseExpression(9); // '=' 是赋值号，不进入表达式
+    bool targetIsSimple = target && target->kind == ASTNodeKind::IdentifierExpr;
+    std::string varName;
+    if (targetIsSimple) {
+        varName = static_cast<IdentifierExpr&>(*target).name;
+    }
     expect(TokenKind::Equals, DiagnosticID::ParseInvalidFor,
            "expected '=' in For statement");
 
@@ -159,11 +169,57 @@ std::unique_ptr<ForStmt> Parser::parseForStmt() {
     // 起始处的 skipStatementSeparators() 处理 (冒号 ≡ 换行)。
     auto body = parseBlockUntil({TokenKind::Next});
 
-    // Next [var] — 必须消费 Next, 可选的循环变量
-    consumeNextClause(varTok.text);
+    if (targetIsSimple) {
+        // Next [var] — 必须消费 Next, 可选的循环变量
+        consumeNextClause(varName);
+        return std::make_unique<ForStmt>(loc, varName,
+            std::move(start), std::move(end), std::move(step), std::move(body));
+    }
 
-    return std::make_unique<ForStmt>(loc, varTok.text,
-        std::move(start), std::move(end), std::move(step), std::move(body));
+    std::string tmp = "__c3_for_tmp_" + std::to_string(++forTargetTmpCounter_);
+    consumeNextClause(tmp);
+
+    auto makeTmpIdent = [&]() {
+        return std::make_unique<IdentifierExpr>(loc, tmp);
+    };
+    auto cloneTarget = [&]() -> ExprPtr {
+        ASTCloner cloner;
+        return cloner.cloneExpr(target.get());
+    };
+    auto cloneExpr = [&](const ExprPtr& e) -> ExprPtr {
+        if (!e) return nullptr;
+        ASTCloner cloner;
+        return cloner.cloneExpr(e.get());
+    };
+
+    auto tmpDeclType = std::make_unique<SimpleTypeRef>(loc, "Long");
+    auto tmpDecl = std::make_unique<VariableDecl>(loc, AccessLevel::Private, tmp,
+        false, false, false, std::move(tmpDeclType), nullptr,
+        std::vector<VariableDecl::Dimension>{}, false);
+    auto localDecl = std::make_unique<LocalDeclStmt>(loc, std::move(tmpDecl));
+
+    // VB6: 先执行一次 target = start（即使循环条件一开始就为假）。
+    auto preAssign = std::make_unique<AssignmentStmt>(loc, cloneTarget(), cloneExpr(start));
+
+    StmtList desugaredBody;
+    // 每轮把临时计数器的当前值写回目标（循环体内读到的目标与 VB6 一致）。
+    desugaredBody.push_back(std::make_unique<AssignmentStmt>(loc, cloneTarget(), makeTmpIdent()));
+    for (auto& s : body) desugaredBody.push_back(std::move(s));
+    // 循环体可能改写目标；Next 的累加基于目标当前值，先抄回临时计数器。
+    desugaredBody.push_back(std::make_unique<AssignmentStmt>(loc, makeTmpIdent(), cloneTarget()));
+
+    auto forNode = std::make_unique<ForStmt>(loc, tmp,
+        std::move(start), std::move(end), std::move(step), std::move(desugaredBody));
+
+    // 循环结束后目标保留越过上界（或 Exit For 时）的计数值。
+    auto postAssign = std::make_unique<AssignmentStmt>(loc, cloneTarget(), makeTmpIdent());
+
+    StmtList blockStmts;
+    blockStmts.push_back(std::move(localDecl));
+    blockStmts.push_back(std::move(preAssign));
+    blockStmts.push_back(std::move(forNode));
+    blockStmts.push_back(std::move(postAssign));
+    return std::make_unique<Block>(loc, std::move(blockStmts));
 }
 
 std::unique_ptr<ForEachStmt> Parser::parseForEachStmt() {

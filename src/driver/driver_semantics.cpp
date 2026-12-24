@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <unordered_set>
+#include <unordered_map>
 
 namespace vb6c3 {
 
@@ -34,6 +35,154 @@ bool comSigReadShapeDiffers(const Symbol::ComMethodSig& oldSig, const Symbol::Co
         if (oldSig.params[i].isByVal != newSig.params[i].isByVal) return true;
     }
     return false;
+}
+
+// 账 #b851 (KafraDesk 簇 D/A3): typelib TKIND_MODULE 里带 [dllimport] 入口的函数
+//   (WinSubHook.tlb 的 Gdi32/Kernel32/User32 模块函数 = VB6 的全局 Win32 API 声明) →
+//   内置 DeclareSub/DeclareFunc 符号, 指向 RTL 转发桩 vb6_di_<入口>。
+//   放在注入块外构造 Symbol: scripts/check_typelib_payload_writers.ps1 只扫描
+//   buildSharedTypelibSymbols 函数体里的 `auto X = make_unique<Symbol>` 字段写点,
+//   这里写 params 不会把 params 误收进"核心 payload 字段"名单。
+static Vb6Type typelibAbiToVb6(const std::string& abi, const std::string& typeName,
+                               const std::unordered_map<std::string, std::string>& records) {
+    if (abi.empty()) return Vb6Type::Long;
+    if (abi == "void") return Vb6Type::Void;
+    if (abi == "int8_t") return Vb6Type::SByte;
+    if (abi == "uint8_t") return Vb6Type::Byte;
+    if (abi == "int16_t") return Vb6Type::Integer;
+    if (abi == "uint16_t") return Vb6Type::UInteger;
+    if (abi == "int32_t") return Vb6Type::Long;
+    if (abi == "uint32_t") return Vb6Type::ULong;
+    if (abi == "int64_t") return Vb6Type::LongLong;
+    if (abi == "uint64_t") return Vb6Type::ULongLong;
+    if (abi == "float") return Vb6Type::Single;
+    if (abi == "double") return Vb6Type::Double;
+    if (abi == "BSTR") return Vb6Type::String;
+    if (abi == "VARIANT") return Vb6Type::Variant;
+    if (!abi.empty() && abi.back() == '*') return Vb6Type::LongPtr;
+    if (!typeName.empty()) {
+        auto rit = records.find(Symbol::toLower(typeName));
+        if (rit != records.end()) return Vb6Type::UserDefinedType;
+    }
+    return Vb6Type::Long;
+}
+
+// DI 桩 extern 原型里的 C 形参类型: 指针一律 void* (调用点已按 Declare 口径发 (void*)&…/
+// char* 缓冲, 与 RTL 桩体各形参宽度一致); 标量一律 intptr_t (x86 与 int32_t 同宽, 与
+// gen_di_stubs 产出的桩签名同口径); 浮点保持原样。
+static std::string typelibDiProtoType(const std::string& abi) {
+    if (abi == "float" || abi == "double") return abi;
+    if (abi.empty()) return "intptr_t";
+    if (abi == "char*" || abi == "wchar_t*" || abi.back() == '*') return "void*";
+    return "intptr_t";
+}
+
+static std::unique_ptr<Symbol> makeTypelibDllImportSymbol(
+    const ComMemberInfo& func,
+    const std::unordered_map<std::string, std::string>& records,
+    std::string& outTarget, std::string& outProto) {
+    if (!func.hasDllEntry || func.dllEntry.empty()) return nullptr;
+    std::string sanitized;
+    for (char c : func.dllEntry) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_') sanitized += c;
+        else sanitized += '_';
+    }
+    if (sanitized.empty()) return nullptr;
+    if (std::isdigit(static_cast<unsigned char>(sanitized[0]))) sanitized = "ord_" + sanitized;
+    outTarget = "vb6_di_" + sanitized;
+
+    const bool isVoidRet = (func.returnAbiType == "void" || func.returnAbiType.empty());
+    Vb6Type retVb6 = isVoidRet
+        ? Vb6Type::Void
+        : typelibAbiToVb6(func.returnAbiType, func.returnTypeName, records);
+    auto sym = std::make_unique<Symbol>(
+        isVoidRet ? SymbolKind::DeclareSub : SymbolKind::DeclareFunc,
+        func.realName.empty() ? func.name : func.realName,
+        retVb6, SourceLocation{}, AccessLevel::Public);
+    sym->isBuiltin = true;
+
+    std::vector<ParameterInfo> pis;
+    std::string protoParams;
+    for (size_t pi = 0; pi < func.params.size(); pi++) {
+        const ComParamInfo& param = func.params[pi];
+        const std::string& abi = param.abiType;
+        ParameterInfo info;
+        info.name = param.name.empty() ? ("p" + std::to_string(pi)) : param.name;
+        info.isOptional = param.isOptional;
+        if (abi == "char*" || abi == "wchar_t*") {
+            // ByVal String (LPSTR/LPWSTR): LPSTR 由 isDeclareAnsiCall 做 BSTR→ANSI 编组,
+            // LPWSTR 原样传 BSTR 指针 (两者 ABI 都是单个指针, 原型统一 void*)。
+            info.type = Vb6Type::String;
+            info.typeRefName = "String";
+            info.isByVal = true;
+        } else if (abi.empty() || abi == "void*") {
+            // As Any (ByRef Any): 调用点走 Declare 的 As Any 取址分支 (变量/字段链取址)。
+            info.type = Vb6Type::Unknown;
+            info.isByVal = false;
+            info.comAbiPointer = true;
+        } else if (param.direction == ComParamDir::In
+                   && !param.typeName.empty()
+                   && abi.size() == param.typeName.size() + 2
+                   && abi.compare(0, param.typeName.size(), param.typeName) == 0
+                   && abi.compare(param.typeName.size(), 2, "**") == 0) {
+            // TLB [in] interface pointer (e.g. D3DXCreateSprite(pDevice As Direct3DDevice9, ...)):
+            // abiTypeOf() already appends '*' for TKIND_INTERFACE and VT_PTR appends another '*',
+            // producing "Direct3DDevice9**". VB passes the interface pointer ByVal; treating it
+            // as ByRef LongPtr emitted `&CWD3DDevice9` (address of the pointer variable) and
+            // d3dx9 dereferenced garbage. Keep it an Object ByVal arg (same as single-'*' case).
+            info.type = Vb6Type::Object;
+            info.typeRefName = param.typeName;
+            info.isByVal = true;
+            info.comAbiPointer = false;
+        } else if (abi.back() == '*') {
+            // 指针形参 = ByRef: 记录指针 → ByRef UDT (调用点发 (void*)&(var));
+            // 标量指针 → ByRef 标量; COM 接口指针 → ByVal 对象指针。
+            info.comAbiPointer = true;
+            info.isByVal = false;
+            std::string base = abi.substr(0, abi.size() - 1);
+            auto rit = records.find(Symbol::toLower(base));
+            if (rit != records.end()) {
+                info.type = Vb6Type::UserDefinedType;
+                info.typeRefName = rit->second;
+            } else if (base == "BSTR") {
+                info.type = Vb6Type::String;
+                info.typeRefName = "String";
+            } else if (base == "VARIANT") {
+                info.type = Vb6Type::Variant;
+            } else if (base == "IUnknown" || base == "IDispatch"
+                       || (!param.typeName.empty() && base == param.typeName)) {
+                info.type = Vb6Type::Object;
+                info.typeRefName = param.typeName;
+                info.isByVal = true;
+                info.comAbiPointer = false;
+            } else {
+                info.type = typelibAbiToVb6(base, std::string(), records);
+            }
+        } else {
+            info.isByVal = true;
+            info.type = typelibAbiToVb6(abi, param.typeName, records);
+            if (info.type == Vb6Type::UserDefinedType) {
+                info.typeRefName = records.at(Symbol::toLower(param.typeName));
+            } else if (info.type == Vb6Type::String) {
+                info.typeRefName = "String";
+            }
+        }
+        pis.push_back(std::move(info));
+        if (pi > 0) protoParams += ", ";
+        protoParams += typelibDiProtoType(abi);
+    }
+    sym->W().params = std::move(pis);
+
+    std::string retC = isVoidRet ? "void" : typelibDiProtoType(func.returnAbiType);
+    // 返回值窄整型 (RegisterClassEx → ATOM/int16_t) 与 RTL 桩返回类型逐字一致;
+    // 其余标量/句柄统一 intptr_t (与 RTL DI 桩族同口径)。
+    if (!isVoidRet && (func.returnAbiType == "int16_t" || func.returnAbiType == "uint16_t"
+                       || func.returnAbiType == "int8_t" || func.returnAbiType == "uint8_t")) {
+        retC = func.returnAbiType;
+    }
+    outProto = "extern " + retC + " __stdcall " + outTarget + "("
+             + (protoParams.empty() ? "void" : protoParams) + ");";
+    return sym;
 }
 
 void insertComMethod(Symbol& sym, const std::string& key, Symbol::ComMethodSig sig,
@@ -87,6 +236,38 @@ std::unordered_set<std::string> Driver::collectFormModuleNames() const {
     return names;
 }
 
+// 账 #b848 (KafraDesk 簇 A1): 已加载 typelib 的"限定名"集合 (小写), 下发给每台 cgen。
+//   VB6 允许 `LibName.Member` / `LibName.EnumType.Member` 用类型库名作限定符 (如 WinSubHook)。
+//   收集每个已加载 typelib 的: 库文档名(name)、VB 工程名(typeLibProjectName)、各 TKIND_MODULE
+//   名、以及 .tlb 文件名 stem —— 这些都是 VB6 里可能出现在 `.` 左侧的限定名。空集 = cgen 不激活
+//   这条识别 → 既有工程零漂移。
+std::unordered_set<std::string> Driver::collectTypelibLibNames() const {
+    std::unordered_set<std::string> names;
+    if (!typelibParser_) return names;
+    auto addLower = [&](const std::string& s) {
+        std::string lo = Symbol::toLower(s);
+        if (lo.empty()) return;
+        // 限定名必须是单一标识符样 (无空格/标点); "Microsoft Scripting Runtime" 之类跳过。
+        for (char c : lo) {
+            if (!(c == '_' || c == '$' || c == '?' || c == '@' ||
+                  std::isalnum(static_cast<unsigned char>(c)))) return;
+        }
+        names.insert(lo);
+    };
+    for (const auto& tl : typelibParser_->cachedResults()) {
+        if (!tl) continue;
+        addLower(tl->name);
+        addLower(tl->typeLibProjectName);
+        for (const auto& mod : tl->modules) if (mod) addLower(mod->name);
+        // .tlb 文件名 stem (WinSubHook.tlb -> WinSubHook)
+        if (!tl->tlbPath.empty()) {
+            std::filesystem::path p(utf8ToPath(tl->tlbPath));
+            addLower(p.stem().u8string());
+        }
+    }
+    return names;
+}
+
 // 账 §56.48: 工程内**用户控件 (.ctl) 模块名**（小写）的**唯一**建造点 —— 与
 // collectFormModuleNames 同形: 驱动扫一遍 modules_ 建一张表, 下发给每台 cgen。
 // 发码侧那一问「这个 WithEvents 的源类是不是 UC」只读它 (不许第二处各扫一遍 modules_
@@ -96,6 +277,42 @@ std::unordered_set<std::string> Driver::collectControlModuleNames() const {
     for (const auto& module : modules_) {
         if (module && module->isUserControlDoc() && !module->moduleName.empty()) {
             names.insert(Symbol::toLower(module->moduleName));
+        }
+    }
+    return names;
+}
+
+// b820: 跨模块 Declare ANSI 编组名集 —— 扫描所有模块的 DeclareDecl, 收非-wide 的 VB 名。
+// 与 cgen_decl_api.cpp 发码处 `knownDeclareAnsi_.insert(funcLower)` 同源 (那边只覆盖
+// 声明所在模块; 此并集下发给每个 CCodeGen, 修跨模块调用如 libxl 的 String→LPSTR 缺口)。
+std::unordered_set<std::string> Driver::collectDeclareAnsiNames() const {
+    std::unordered_set<std::string> names;
+    for (const auto& module : modules_) {
+        if (!module) continue;
+        for (const auto& d : module->declarations) {
+            if (!d || d->kind != ASTNodeKind::DeclareDecl) continue;
+            auto& dd = static_cast<DeclareDecl&>(*d);
+            if (dd.isWide || dd.name.empty()) continue;  // ai/024: DeclareWide 不做 ANSI 转换
+            names.insert(Symbol::toLower(dd.name));
+        }
+    }
+    // 账 #b851: typelib TKIND_MODULE 里带 [dllimport] 入口、且带 LPSTR (abiType "char*")
+    //   ByVal 字符串形参的函数 (WinSubHook 的 CreateWindowEx/GetModuleHandle/GetProcAddress/
+    //   LoadLibrary/UnregisterClass) 同样进名集 —— 调用点要按 ByVal String 做 BSTR→ANSI 编组。
+    if (typelibParser_) {
+        for (const auto& tl : typelibParser_->cachedResults()) {
+            if (!tl) continue;
+            for (const auto& mod : tl->modules) {
+                if (!mod) continue;
+                for (const auto& f : mod->functions) {
+                    if (!f.hasDllEntry || f.dllEntry.empty() || f.name.empty()) continue;
+                    bool hasAnsiStr = false;
+                    for (const auto& p : f.params) {
+                        if (p.abiType == "char*") { hasAnsiStr = true; break; }
+                    }
+                    if (hasAnsiStr) names.insert(Symbol::toLower(f.name));
+                }
+            }
         }
     }
     return names;
@@ -156,6 +373,12 @@ void Driver::buildSharedTypelibSymbols() {
                         pi.type = param.type;
                         pi.isByVal = (param.direction == ComParamDir::In);
                         pi.isOptional = param.isOptional;
+                        pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                        pi.isComOut = (param.direction == ComParamDir::Out
+                                    || param.direction == ComParamDir::InOut
+                                    || param.direction == ComParamDir::RetVal);
+                        pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                         sig.params.push_back(std::move(pi));
                     }
                     insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -187,6 +410,12 @@ void Driver::buildSharedTypelibSymbols() {
                             pi.type = param.type;
                             pi.isByVal = (param.direction == ComParamDir::In);
                             pi.isOptional = param.isOptional;
+                            pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                            pi.isComOut = (param.direction == ComParamDir::Out
+                                        || param.direction == ComParamDir::InOut
+                                        || param.direction == ComParamDir::RetVal);
+                            pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                             sig.params.push_back(pi);
                         }
                         sym->W().comSourceMethods[Symbol::toLower(member.name)] = std::move(sig);
@@ -221,6 +450,12 @@ void Driver::buildSharedTypelibSymbols() {
                     pi.type = param.type;
                     pi.isByVal = (param.direction == ComParamDir::In);
                     pi.isOptional = param.isOptional;
+                    pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                    pi.isComOut = (param.direction == ComParamDir::Out
+                                || param.direction == ComParamDir::InOut
+                                || param.direction == ComParamDir::RetVal);
+                    pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                     sig.params.push_back(std::move(pi));
                 }
                 insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -229,38 +464,38 @@ void Driver::buildSharedTypelibSymbols() {
             tab.define(std::move(sym));
         }
 
-        // Fix 018: 注册COM枚举成员为EnumMember符号 (TextCompare/adStateClosed 等)
+        // Fix 018 → b818: 注册COM枚举成员为EnumMember符号 (TextCompare/adStateClosed 等)
         // COM 类型库的 TKIND_ENUM 解析后, 成员作为全局可见命名常量注入符号表.
         // hasConstValue=true 使 cgen 发出数值 (经 Fix 017-P1/P3 路径), 避免裸名 C2065.
-        // Volume guard: 跳过枚举成员过多的类型库 (如 MSHTML 数千成员), 避免命名空间
-        // 污染、内存膨胀 (125 模块 × N 成员) 和跨 enum 同名碰撞. 小型库 (Scripting ~30,
-        // ADO ~200) 正常注册, 覆盖 TextCompare / adXXX 等已知 C2065.
-        size_t totalEnumMembers = 0;
-        for (auto& en : tl->enums) totalEnumMembers += en->members.size();
-        if (totalEnumMembers <= 1000) {
-            for (auto& en : tl->enums) {
-                // 枚举**类型名**也注册 (EnumType): 限定形式 `EnumType.成员`
-                // (XTPCommandBarsSpecialCommands.XTP_ID_RIBBONCONTROLTAB) 靠
-                // m22 Fix 084y-8 拦截, 判据是 object 标识符的符号 kind==EnumType。
-                // 此前只注册成员 ⇒ 类型名未声明 (VB3001) 且限定式发成
-                // vb6_<Enum>_<Member> 平铺名 (C2065, Outlook2013 frmMain:1080)。
-                {
-                    auto enumTypeSym = std::make_unique<Symbol>(
-                        SymbolKind::EnumType, en->name, Vb6Type::Long,
-                        SourceLocation{}, AccessLevel::Public);
-                    enumTypeSym->isBuiltin = true;
-                    tab.define(std::move(enumTypeSym));
-                }
-                for (auto& m : en->members) {
-                    auto enumSym = std::make_unique<Symbol>(
-                        SymbolKind::EnumMember, m.name, Vb6Type::Long,
-                        SourceLocation{}, AccessLevel::Public);
-                    enumSym->isBuiltin = true;
-                    enumSym->hasConstValue = true;
-                    enumSym->constIntValue = m.value;
-                    enumSym->constType = Vb6Type::Long;
-                    tab.define(std::move(enumSym));
-                }
+        // b818: 对齐 VB6 —— 引用类型库时整个库的 public enum 成员都纳入工程命名空间
+        // (与是否被引用无关), 故去掉旧「整库 totalEnumMembers<=1000」上限. oleexp.tlb
+        // 有 2324 enum / 21601 成员, 旧 guard 会一刀切砍掉 SFGAO_/SIGDN_/SIIGBF_/
+        // IEIFLAG_/GIL_/MAX_PATH/S_OK/NOERROR 等 shell 常量 → VB3001 + 生成 C2065.
+        // tab.define 已内建「同名先到先得 + 工程内声明优先于引用库」, 全量注册无需额外
+        // 去重; 既有小库 (stdole/ComctlLib/Scripting/… 均 <1000, 本就已全量注册) 行为
+        // 不变, 无 emit 漂移. 保留单 enum 级判据以防御未来 MSHTML 式超大单 enum.
+        for (auto& en : tl->enums) {
+            // 枚举**类型名**也注册 (EnumType): 限定形式 `EnumType.成员`
+            // (XTPCommandBarsSpecialCommands.XTP_ID_RIBBONCONTROLTAB) 靠
+            // m22 Fix 084y-8 拦截, 判据是 object 标识符的符号 kind==EnumType。
+            // 此前只注册成员 ⇒ 类型名未声明 (VB3001) 且限定式发成
+            // vb6_<Enum>_<Member> 平铺名 (C2065, Outlook2013 frmMain:1080)。
+            {
+                auto enumTypeSym = std::make_unique<Symbol>(
+                    SymbolKind::EnumType, en->name, Vb6Type::Long,
+                    SourceLocation{}, AccessLevel::Public);
+                enumTypeSym->isBuiltin = true;
+                tab.define(std::move(enumTypeSym));
+            }
+            for (auto& m : en->members) {
+                auto enumSym = std::make_unique<Symbol>(
+                    SymbolKind::EnumMember, m.name, Vb6Type::Long,
+                    SourceLocation{}, AccessLevel::Public);
+                enumSym->isBuiltin = true;
+                enumSym->hasConstValue = true;
+                enumSym->constIntValue = m.value;
+                enumSym->constType = Vb6Type::Long;
+                tab.define(std::move(enumSym));
             }
         }
         // Fix 084m: ADODB 非标准别名。类型库 ExecuteOptionEnum 只有 adAsyncExecute(=16),
@@ -292,6 +527,64 @@ void Driver::buildSharedTypelibSymbols() {
         }
     }
 
+    // 通用纯 vtable / TypeLib 支持：把 TypeLib 导出的 TKIND_RECORD 注册为内置 UDT 符号，
+    // 供 VB 源码使用（如 oleexp.tlb 的 UUID / POINT / RECT / SIZE / PROPERTYKEY）。
+    // 优先级: 工程内 `Type` 声明 > TypeLib record —— 与工程类型同名的 record 跳过注册
+    // (以及 buildRawVtableAbiMaps 不导入)，否则会给工程类型再生成一份同名 vb6_type_*。
+    std::unordered_set<std::string> projectUdtLower;
+    for (auto& mod : modules_) {
+        if (!mod) continue;
+        for (auto& decl : mod->declarations) {
+            if (decl && decl->kind == ASTNodeKind::TypeDecl) {
+                auto& td = static_cast<TypeDecl&>(*decl);
+                if (!td.name.empty()) projectUdtLower.insert(Symbol::toLower(td.name));
+            }
+        }
+    }
+    std::unordered_map<std::string, std::string> typelibRecordCanonical;
+    for (auto& tlRec : typelibParser_->cachedResults()) {
+        if (!tlRec) continue;
+        for (auto& rec : tlRec->records) {
+            if (!rec || rec->name.empty()) continue;
+            std::string lo = Symbol::toLower(rec->name);
+            if (!typelibRecordCanonical.count(lo)) typelibRecordCanonical.emplace(lo, rec->name);
+        }
+    }
+    for (auto& tlRec : typelibParser_->cachedResults()) {
+        if (!tlRec) continue;
+        for (auto& rec : tlRec->records) {
+            if (!rec || rec->name.empty()) continue;
+            std::string recLower = Symbol::toLower(rec->name);
+            if (projectUdtLower.count(recLower)) continue;
+            if (tab.lookupModule(recLower)) continue;
+            std::unique_ptr<Symbol> recSym(new Symbol(
+                SymbolKind::UserDefinedType, rec->name, Vb6Type::UserDefinedType,
+                SourceLocation{}, AccessLevel::Public));
+            recSym->isBuiltin = true;
+            for (auto& f : rec->fields) {
+                Symbol::UdtMemberInfo mi;
+                mi.name = f.name;
+                auto recField = typelibRecordCanonical.find(Symbol::toLower(f.abiType));
+                if (recField != typelibRecordCanonical.end()) {
+                    mi.type = Vb6Type::UserDefinedType;
+                    mi.typeRefName = recField->second;
+                }
+                else if (f.abiType == "double" || f.abiType == "float") mi.type = Vb6Type::Double;
+                else if (f.abiType == "int16_t" || f.abiType == "uint16_t") mi.type = Vb6Type::Integer;
+                else if (f.abiType == "int8_t" || f.abiType == "uint8_t") mi.type = Vb6Type::Byte;
+                else if (f.abiType == "int64_t" || f.abiType == "uint64_t"
+                         || f.abiType.find('*') != std::string::npos) mi.type = Vb6Type::LongPtr;
+                else mi.type = Vb6Type::Long;
+                if (!f.arrayDims.empty()) {
+                    mi.arraySize = 1;
+                    mi.arrayRank = static_cast<int32_t>(f.arrayDims.size());
+                }
+                recSym->udtMembers.emplace_back(std::move(mi));
+            }
+            tab.define(std::move(recSym));
+        }
+    }
+
     // P24-04: 注册ComModule符号 (TKIND_MODULE → ActiveX DLL全局函数命名空间)
     // VBMAN.Version() 这种调用: VBMAN是工程名/模块名, Version是全局函数
     for (auto& tl : typelibParser_->cachedResults()) {
@@ -316,9 +609,44 @@ void Driver::buildSharedTypelibSymbols() {
                     pi.type = param.type;
                     pi.isByVal = (param.direction == ComParamDir::In);
                     pi.isOptional = param.isOptional;
+                    pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                    pi.isComOut = (param.direction == ComParamDir::Out
+                                || param.direction == ComParamDir::InOut
+                                || param.direction == ComParamDir::RetVal);
+                    pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                     sig.params.push_back(std::move(pi));
                 }
                 sym->W().comModuleFunctions[func.name] = std::move(sig);
+            }
+            // 账 #b847 (KafraDesk 簇 B): 模块级 Public Const (VAR_CONST) 也登记成裸常量符号。
+            //   此前只登记 mod->functions, 漏了 mod->constants → ucShadow 裸用 COL_SYS_MASK/
+            //   COL_BTNFACE/… 报 C2065。镜像枚举成员那套 (hasConstValue=true → cgen 直接折值,
+            //   b818 已证不 C2065)。仅整型可折值的登记; 非整型常量 (hasConstValue=false) 留后续臂。
+            for (auto& c : mod->constants) {
+                if (!c.hasConstValue) continue;
+                auto csym = std::make_unique<Symbol>(
+                    SymbolKind::EnumMember, c.name, Vb6Type::Long,
+                    SourceLocation{}, AccessLevel::Public);
+                csym->isBuiltin = true;
+                csym->hasConstValue = true;
+                csym->constIntValue = c.constIntValue;
+                csym->constType = Vb6Type::Long;
+                tab.define(std::move(csym));
+            }
+            // 账 #b851 (KafraDesk 簇 D/A3): 带 [dllimport] 入口的模块函数 (WinSubHook.tlb 的
+            //   Gdi32/Kernel32/User32 = VB6 全局 Win32 API 声明) 也登记成内置 Declare 符号:
+            //   裸名 (CopyMemory/GetWindowRect/GetTickCount…) 与库名限定 (WinSubHook.CopyMemory)
+            //   皆可见, 目标为 RTL DI 桩 vb6_di_<入口>; 取址/As Any/BSTR→ANSI 编组全复用现有
+            //   Declare 通路。无 dllimport 入口 (普通 ActiveX DLL 模块函数) 不登记, 行为原样。
+            for (auto& func : mod->functions) {
+                if (!func.hasDllEntry || func.dllEntry.empty()) continue;
+                std::string diTarget, diProto;
+                auto fnSym = makeTypelibDllImportSymbol(func, typelibRecordCanonical, diTarget, diProto);
+                if (!fnSym) continue;
+                fnSym->typelibDiTarget = diTarget;
+                fnSym->typelibDiProto = diProto;
+                tab.define(std::move(fnSym));
             }
             tab.define(std::move(sym));
         }
@@ -372,6 +700,12 @@ void Driver::buildSharedTypelibSymbols() {
                     pi.type = param.type;
                     pi.isByVal = (param.direction == ComParamDir::In);
                     pi.isOptional = param.isOptional;
+                    pi.isRetVal = (param.direction == ComParamDir::RetVal);
+                    pi.isComOut = (param.direction == ComParamDir::Out
+                                || param.direction == ComParamDir::InOut
+                                || param.direction == ComParamDir::RetVal);
+                    pi.comTypeName = param.typeName;
+                    pi.comAbiPointer = (!param.abiType.empty() && param.abiType.back() == '*');
                     sig.params.push_back(std::move(pi));
                 }
                 insertComMethod(*sym, member.name, std::move(sig), member.kind);
@@ -470,6 +804,14 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                 case ASTNodeKind::PropertyDecl: {
                     auto& s = static_cast<PropertyDecl&>(*d); nm = s.name; acc = s.access; break;
                 }
+                case ASTNodeKind::DeclareDecl: {
+                    // 账 #b851 (KafraDesk 簇 C): 标准模块的 Public Declare (modAPI.bas 的
+                    //   `Public Declare Sub ReleaseCapture Lib "user32" ()`) 也是工程级可见名。
+                    //   此前只收 Sub/Function/PropertyDecl → 无 Option Explicit 的窗体
+                    //   (frmAbout/frmNewTrunk) 把裸调用 `ReleaseCapture` 当成未声明隐式
+                    //   Variant (`vb6_VARIANT ReleaseCapture; ReleaseCapture();` → C2063)。
+                    auto& s = static_cast<DeclareDecl&>(*d); nm = s.name; acc = s.access; break;
+                }
                 default: continue;
             }
             // 账 #278 §B117: 这一档以前只认 Public。VB6 里标准模块的 Friend 过程**就是
@@ -493,19 +835,36 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
     // 同一时刻 (每个模块的 analyzer 在 analyze() 之前都能查到它们)。
     buildSharedTypelibSymbols();
 
+    // 内建符号 (常量/函数/内置对象) 全工程只造一份, 各模块按
+    // 模块本地 → builtinTable_ → typelibTable_ 的共享链只读回退。
+    builtinTable_ = std::make_unique<SymbolTable>(*diag_);
+    builtinTable_->moduleScope()->setBuiltinLayer(true);
+    if (typelibTable_) {
+        builtinTable_->setSharedScope(typelibTable_->moduleScope());
+    }
+    registerVb6Builtins(*builtinTable_);
+
+    // 工程级 5 张名字表全工程共享一份 (shared_ptr); 旧实现每模块按值传参各深拷一份。
+    auto spProjModNames = std::make_shared<const std::unordered_set<std::string>>(std::move(projModNames));
+    auto spProjPubProcs = std::make_shared<const std::unordered_set<std::string>>(std::move(projPubProcs));
+    auto spProjPubConsts = std::make_shared<const std::unordered_set<std::string>>(std::move(projPubConsts));
+    auto spProjPubVars = std::make_shared<const std::unordered_set<std::string>>(std::move(projPubVars));
+    auto spProjFormNames = std::make_shared<const std::unordered_set<std::string>>(std::move(projFormNames));
     for (auto& module : modules_) {
         auto analyzer = std::make_unique<SemanticAnalyzer>(*diag_, options.verbose);
         // <vbeclipse>: 工程级名字表 (见上面两份的注释)
-        analyzer->setProjectModuleNames(projModNames);
-        analyzer->setProjectPublicProcNames(projPubProcs);
-        analyzer->setProjectPublicConstNames(projPubConsts);
-        analyzer->setProjectPublicVarNames(projPubVars);
+        analyzer->setProjectModuleNames(spProjModNames);
+        analyzer->setProjectPublicProcNames(spProjPubProcs);
+        analyzer->setProjectPublicConstNames(spProjPubConsts);
+        analyzer->setProjectPublicVarNames(spProjPubVars);
         // 账 #278 §B110: 第四份 = 工程内窗体模块名（裸名位 = VB6 的默认实例引用）
-        analyzer->setProjectFormNames(projFormNames);
+        analyzer->setProjectFormNames(spProjFormNames);
         // 泛型 (tB, G3): 调用点推断需要模板只读视图 (runGenericsPrepass 已构建)
         analyzer->setGenericRegistry(&genView_);
         // Interface 契约 (tB, B02): stage 2.7 建好的只读登记表
         analyzer->setInterfaceRegistry(&ifaces_);
+        // 账 #305 第48刀: 免注册 typelib 接口名 → Implements 命中即消 VB3044 (不进 ifaceReg_)
+        analyzer->setTypelibIfaceNames(&typelibIfaceNames_);
         // 委托式实现 (tB, B10): stage 2.7 Pass D 建好的裁决表 (整份契约转交给持有字段)
         analyzer->setViaRegistry(&vias_);
         // 类继承 (tB, B07b): stage 2.8 建好的只读链登记表 (裸名继承成员判定)
@@ -536,10 +895,15 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
             if (!blockedCls.empty()) analyzer->setBlockedPackageClasses(std::move(blockedCls));
         }
 
-        // P6.3 (共享化): 类型库符号只造一份 (typelibTable_), 本模块以非拥有只读回退
-        // 方式共享它。本地符号永远优先命中 (Scope::lookupLocal 的"本地→共享"顺序),
-        // 模块内同名遮蔽语义不变。
-        if (typelibTable_) analyzer->symbolTable().setSharedScope(typelibTable_->moduleScope());
+        // P6.3 (共享化): 内建/类型库符号只造一份, 本模块以非拥有只读回退方式共享
+        // (链路: 模块本地 → builtinTable_ → typelibTable_)。本地符号永远优先命中
+        // (Scope::lookupLocal 的"本地→共享"顺序), 模块内同名遮蔽语义不变。
+        if (builtinTable_) {
+            analyzer->symbolTable().setSharedScope(builtinTable_->moduleScope());
+            analyzer->setSkipBuiltinRegistration(true);
+        } else if (typelibTable_) {
+            analyzer->symbolTable().setSharedScope(typelibTable_->moduleScope());
+        }
         // P7.5: 注册窗体控件名为符号 (否则语义分析报"未声明的标识符")
         auto frmIt = frmFiles_.find(module->moduleName);
         if (frmIt != frmFiles_.end()) {
@@ -593,6 +957,21 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
         // to Long/UserDefinedType during Pass 1 (before runCrossModuleResolution).
         // Without this, cross-module Enum/UDT parameter types are resolved as Variant,
         // causing false-positive vb6_VariantFromValue() wrapping at call sites → C2440.
+        //
+        // 2026-12 性能: 只预注册本模块源码真正出现过的类型/枚举成员名。旧实现把全工程
+        // 243 个 Enum × ~2279 个成员 + UDT 逐模块各造一份 (PhotoDemon ~140 万个 Symbol),
+        // 是 11GB 峰值的大头。名字按原始源码词法扫描 (含注释/方括号名) 保守收集。
+        std::unordered_set<std::string> refNames;
+        const bool filterRefs = collectModuleReferenceNames(*module, refNames);
+        auto refHas = [&](const std::string& lower) -> bool {
+            if (!filterRefs) return true;
+            if (refNames.count(lower)) return true;
+            if (lower.size() >= 2 && lower.front() == '['
+                && lower.back() == ']') {
+                return refNames.count(lower.substr(1, lower.size() - 2)) != 0;
+            }
+            return false;
+        };
         for (auto& otherModule : modules_) {
             if (otherModule.get() == module.get()) continue;
             // 泛型模板类 (G4): 本体声明不外泄 (特化副本另有扁名, 各自正常预注册)
@@ -603,6 +982,8 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                     // AccessLevel::Default == Public, so all non-Private enums are public
                     if (enumDecl.access != AccessLevel::Private) {
                         std::string lower = Symbol::toLower(enumDecl.name);
+                        // 枚举类型名即使未在本模块源码出现, 也可能经函数返回/形参类型
+                        // 间接用到 (cgen 需要类型符号), 始终预注册; 只过滤成员。
                         if (!analyzer->symbolTable().lookupModule(lower)) {
                             auto sym = std::make_unique<Symbol>(
                                 SymbolKind::EnumType, enumDecl.name,
@@ -634,7 +1015,29 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                         }
                         for (auto& member : enumDecl.members) {
                             std::string mLower = Symbol::toLower(member->name);
-                            if (!analyzer->symbolTable().lookupModule(mLower)) {
+                            // 值始终按声明序求值 (跨模块被引用成员的值依赖前面未引用成员)
+                            int64_t evaluated = 0;
+                            if (member->value
+                                && SemanticAnalyzer::evalEnumConstIntForDriver(
+                                       member->value.get(), evaluated, &analyzer->symbolTable(),
+                                       &localConsts)) {
+                                nextValue = evaluated;
+                            }
+                            const int64_t memberValue = nextValue;
+                            nextValue++;
+                            // 方括号转义名与裸名同值同物 (同 semantic_analyzer_decl_type.cpp 那处):
+                            // 跨模块裸名引用 `sGoogle` 必须能解析, 否则退化为隐式 Variant 变量。
+                            const std::string rawName = member->name;
+                            const bool bracketedName = rawName.size() >= 2
+                                && rawName.front() == '[' && rawName.back() == ']';
+                            const std::string plainName = bracketedName
+                                ? rawName.substr(1, rawName.size() - 2) : std::string();
+                            const bool needMember = refHas(mLower);
+                            const bool needAlias = bracketedName
+                                && refHas(Symbol::toLower(plainName));
+                            if (!needMember && !needAlias) continue;
+                            if (needMember
+                                && !analyzer->symbolTable().lookupModule(mLower)) {
                                 auto msym = std::make_unique<Symbol>(
                                     SymbolKind::EnumMember, member->name,
                                     Vb6Type::Long, member->loc, AccessLevel::Public
@@ -643,36 +1046,23 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                                 msym->sourceModule = otherModule->moduleName;
                                 msym->hasConstValue = true;
                                 msym->constType = Vb6Type::Long;
-                                int64_t evaluated = 0;
-                                if (member->value
-                                    && SemanticAnalyzer::evalEnumConstIntForDriver(
-                                           member->value.get(), evaluated, &analyzer->symbolTable(),
-                                           &localConsts)) {
-                                    nextValue = evaluated;
-                                }
-                                msym->constIntValue = nextValue;
-                                nextValue++;
-                                // 方括号转义名与裸名同值同物 (同 semantic_analyzer_decl_type.cpp 那处):
-                                // 跨模块裸名引用 `sGoogle` 必须能解析, 否则退化为隐式 Variant 变量。
-                                const std::string rawName = member->name;
-                                if (rawName.size() >= 2 && rawName.front() == '['
-                                    && rawName.back() == ']') {
-                                    const std::string plainName =
-                                        rawName.substr(1, rawName.size() - 2);
-                                    if (!analyzer->symbolTable().lookupModule(Symbol::toLower(plainName))) {
-                                        auto alias = std::make_unique<Symbol>(
-                                            SymbolKind::EnumMember, plainName,
-                                            Vb6Type::Long, member->loc, AccessLevel::Public
-                                        );
-                                        alias->isExternal = true;
-                                        alias->sourceModule = otherModule->moduleName;
-                                        alias->hasConstValue = true;
-                                        alias->constType = Vb6Type::Long;
-                                        alias->constIntValue = msym->constIntValue;
-                                        analyzer->symbolTable().defineExternal(std::move(alias));
-                                    }
-                                }
+                                msym->constIntValue = memberValue;
                                 analyzer->symbolTable().defineExternal(std::move(msym));
+                            }
+                            if (needAlias) {
+                                const std::string plainLower = Symbol::toLower(plainName);
+                                if (!analyzer->symbolTable().lookupModule(plainLower)) {
+                                    auto alias = std::make_unique<Symbol>(
+                                        SymbolKind::EnumMember, plainName,
+                                        Vb6Type::Long, member->loc, AccessLevel::Public
+                                    );
+                                    alias->isExternal = true;
+                                    alias->sourceModule = otherModule->moduleName;
+                                    alias->hasConstValue = true;
+                                    alias->constType = Vb6Type::Long;
+                                    alias->constIntValue = memberValue;
+                                    analyzer->symbolTable().defineExternal(std::move(alias));
+                                }
                             }
                         }
                     }
@@ -683,6 +1073,8 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                     if (typeDecl.typeParams.empty() &&
                         typeDecl.access != AccessLevel::Private) {
                         std::string lower = Symbol::toLower(typeDecl.name);
+                        // UDT 同理始终预注册占位 (成员表由 crossmod 回填), 否则未直写
+                        // 类型名的消费模块 (方法返回 UDT 链式访问 `.Left`) 会拿到空结构体。
                         if (!analyzer->symbolTable().lookupModule(lower)) {
                             auto sym = std::make_unique<Symbol>(
                                 SymbolKind::UserDefinedType, typeDecl.name,
@@ -694,6 +1086,52 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                         }
                     }
                 }
+            }
+        }
+
+        // b877: 预注册其他标准模块导出的 Public 模块级数组变量，必须在 analyze()
+        // 的 Pass 2 之前完成：ReDim 裸名在消费模块里若查不到全局数组，会被语义层
+        // 误判为过程级隐式数组并遮蔽定义模块的全局数组（CompositionNodes 的
+        // project_read -> ReDim node(...) 遮蔽 moduleGraph.node 后 view_scale 访问
+        // 全局 NULL 数组抛错误 9）。类型预注册循环已在上方完成，此处可解析 UDT 元素类型。
+        std::unordered_set<std::string> localDeclNames;
+        for (auto& decl : module->declarations) {
+            switch (decl->kind) {
+                case ASTNodeKind::VariableDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<VariableDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::ConstDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<ConstDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::SubDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<SubDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::FunctionDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<FunctionDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::PropertyDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<PropertyDecl&>(*decl).name));
+                    break;
+                case ASTNodeKind::DeclareDecl:
+                    localDeclNames.insert(Symbol::toLower(static_cast<DeclareDecl&>(*decl).name));
+                    break;
+                default:
+                    break;
+            }
+        }
+        for (auto& otherModule : modules_) {
+            if (otherModule.get() == module.get()) continue;
+            if (otherModule->isClassModule || otherModule->isFormModule) continue;
+            if (!otherModule->classTypeParams.empty()) continue;
+            for (auto& decl : otherModule->declarations) {
+                if (decl->kind != ASTNodeKind::VariableDecl) continue;
+                auto& varDecl = static_cast<VariableDecl&>(*decl);
+                if (varDecl.access == AccessLevel::Private) continue;
+                if (varDecl.dimensions.empty() && !varDecl.isDynamicArray) continue;
+                const std::string lower = Symbol::toLower(varDecl.name);
+                if (localDeclNames.count(lower)) continue;
+                if (!refHas(lower)) continue;
+                analyzer->preRegisterExternalPublicArray(varDecl, otherModule->moduleName);
             }
         }
 

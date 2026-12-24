@@ -1,0 +1,12 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Module=AsmIdent; asm_identifier.bas
+Startup="Sub Main"
+Command32=""
+Name="AsmIdent"
+HelpContextID="0"
+CompatibleMode="0"
+ExeName32="asm_identifier.exe"
+VersionMajor32=1
+VersionMinor32=0
+VersionRevision32=0

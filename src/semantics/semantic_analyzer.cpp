@@ -30,8 +30,8 @@ bool SemanticAnalyzer::analyze(Module& module) {
     currentModule_ = &module;
     symTab_.setModuleName(module.moduleName);
 
-    // 注册内置对象、函数和常量
-    registerBuiltins();
+    // 注册内置对象、函数和常量 (Driver 可要求跳过: 内建表已全工程共享一份)
+    if (!skipBuiltinRegistration_) registerBuiltins();
 
     // 如果是类模块，注册类符号 (让其他模块可以通过类名引用)
     if (module.isClassModule) {
@@ -250,6 +250,12 @@ bool SemanticAnalyzer::analyze(Module& module) {
     for (auto& decl : module.declarations) {
         registerDecl(*decl);
     }
+    // b852: TypeDecl 预扫描早于 Const 注册，UDT 定长数组上下界在 Const 就绪后补折。
+    for (auto& decl : module.declarations) {
+        if (decl->kind == ASTNodeKind::TypeDecl) {
+            fillTypeMemberFixedBounds(static_cast<TypeDecl&>(*decl));
+        }
+    }
     // 处理 Option 语句
     for (auto& opt : module.options) {
         visit(*opt);
@@ -298,8 +304,24 @@ bool SemanticAnalyzer::analyze(Module& module) {
                 // 查找接口类符号
                 auto* ifaceSym = symTab_.lookupModule(ifaceName);
                 if (!ifaceSym || ifaceSym->kind != SymbolKind::Class) {
-                    diag_.warn(DiagnosticID::SemImplementsInterfaceNotFound, impl->loc,
-                        "Implements: interface '" + ifaceName + "' not found");
+                    // 账 #305 第48刀: 来自 --typelib 的外部接口 (免注册早绑定) 天生不在本工程
+                    // 模块表里, 但已在 runTypeLibImport 登记为"已知接口"。命中即视为契约由
+                    // typelib 提供 → 不再报 VB3044。仍 continue: 它本就不在 symTab_, 此处无别的事
+                    // 可做, 发码由 legacy clsSym->implementsNames 收割, 与本判断无关 → codegen 零变化。
+                    bool knownTypelib = false;
+                    if (typelibIfaces_) {
+                        const std::string lo = Symbol::toLower(ifaceName);
+                        knownTypelib = typelibIfaces_->count(lo) != 0;
+                        if (!knownTypelib) {
+                            size_t dot = lo.rfind('.');
+                            if (dot != std::string::npos)
+                                knownTypelib = typelibIfaces_->count(lo.substr(dot + 1)) != 0;
+                        }
+                    }
+                    if (!knownTypelib) {
+                        diag_.warn(DiagnosticID::SemImplementsInterfaceNotFound, impl->loc,
+                            "Implements: interface '" + ifaceName + "' not found");
+                    }
                     continue;
                 }
                 // 标记接口类

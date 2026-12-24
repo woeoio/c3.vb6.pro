@@ -257,37 +257,58 @@
     // 不处理时 callee 的 IdentifierExpr 会先展开成默认属性读取
     // `vb6_GetControlText(vb6_hwnd_TxtARGB)`, 再被拼上 `(0)` →
     // `vb6_GetControlText(vb6_hwnd_TxtARGB)(0)` (C2064 / C2106).
-    if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
-        && !node.positional.empty()) {
-        auto& caId110 = static_cast<IdentifierExpr&>(*node.callee);
-        std::string caLower110 = caId110.name;
-        std::transform(caLower110.begin(), caLower110.end(), caLower110.begin(), ::tolower);
-        if (knownControlArrays_.count(caLower110)) {
-            auto itCtrl110 = knownFormControls_.find(caLower110);
-            if (itCtrl110 != knownFormControls_.end()) {
-                const char* defProp110 = getDefaultPropertyName(itCtrl110->second);
-                std::string readFn110 = defProp110
-                    ? getControlPropReadFn(itCtrl110->second, defProp110) : std::string();
-                if (suppressDefaultProp_) {
-                    // Fix <c3-menu3d>: 控件数组元素作 **With 目标** (With ImgMenu(ImgNum)):
-                    // VB6 绑定控件对象而非其默认属性 Picture. 此处分流交付元素 HWND 访问器,
-                    // 让 cgen_with 生成 `HWND _vb6_with_N = (HWND)vb6_CtrlArr_GetAt(...)`,
-                    // 块内 .Picture/.AutoRedraw/.Visible 等经 With 控件属性表写回控件本身.
-                    emitExpr(*node.positional[0]);
-                    std::string idxArg110w = std::move(lastExpr_);
-                    std::string orig110w = knownFormControlOriginalNames_.count(caLower110)
-                        ? knownFormControlOriginalNames_[caLower110] : caId110.name;
-                    lastExpr_ = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(orig110w)
-                              + ", " + idxArg110w + ")  /* ctrl array elem hwnd (With base) */";
-                    return;
+    // P7.6e: 同形 Me 限定 `Me.cmdList(i)` / 默认实例名 / UserControl 限定 ——
+    // 此前 callee 是 MemberAccessExpr 直接落 COM 调窗体 HWND "cmdList"（438，
+    // SnowCalcBox `Load Me.cmdList(i)` 实测）。
+    if (!node.positional.empty()) {
+        std::string caName110;
+        if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr) {
+            caName110 = static_cast<IdentifierExpr&>(*node.callee).name;
+        } else if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maCa110 = static_cast<MemberAccessExpr&>(*node.callee);
+            if (maCa110.object && maCa110.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                bool baseIsThisModule = (maCa110.object->kind == ASTNodeKind::MeExpr);
+                if (maCa110.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLower = Symbol::toLower(
+                        static_cast<IdentifierExpr&>(*maCa110.object).name);
+                    baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                        || baseLower == Symbol::toLower(moduleName_)
+                                        || (!knownFormName_.empty() && baseLower == knownFormName_));
                 }
-                if (!readFn110.empty()) {
-                    emitExpr(*node.positional[0]);
-                    std::string idxArg110 = std::move(lastExpr_);
+                if (baseIsThisModule) caName110 = maCa110.memberName;
+            }
+        }
+        if (!caName110.empty()) {
+            std::string caLower110 = Symbol::toLower(caName110);
+            if (knownControlArrays_.count(caLower110)) {
+                auto itCtrl110 = knownFormControls_.find(caLower110);
+                if (itCtrl110 != knownFormControls_.end()) {
+                    const char* defProp110 = getDefaultPropertyName(itCtrl110->second);
+                    std::string readFn110 = defProp110
+                        ? getControlPropReadFn(itCtrl110->second, defProp110) : std::string();
                     std::string orig110 = knownFormControlOriginalNames_.count(caLower110)
-                        ? knownFormControlOriginalNames_[caLower110] : caId110.name;
-                    lastExpr_ = readFn110 + "(vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(orig110)
-                              + ", " + idxArg110 + "))  /* ctrl array default prop */";
+                        ? knownFormControlOriginalNames_[caLower110] : caName110;
+                    if (suppressDefaultProp_) {
+                        // Fix <c3-menu3d>: 控件数组元素作 **With 目标** (With ImgMenu(ImgNum)):
+                        // VB6 绑定控件对象而非其默认属性 Picture. 此处分流交付元素 HWND 访问器,
+                        // 让 cgen_with 生成 `HWND _vb6_with_N = (HWND)vb6_CtrlArr_GetAt(...)`,
+                        // 块内 .Picture/.AutoRedraw/.Visible 等经 With 控件属性表写回控件本身.
+                        std::string idxArg110w = ctrlIndexIntArg(*node.positional[0]);
+                        lastExpr_ = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(orig110)
+                                  + ", " + idxArg110w + ")  /* ctrl array elem hwnd (With base) */";
+                        return;
+                    }
+                    if (!readFn110.empty()) {
+                        std::string idxArg110 = ctrlIndexIntArg(*node.positional[0]);
+                        lastExpr_ = readFn110 + "(vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(orig110)
+                                  + ", " + idxArg110 + "))  /* ctrl array default prop */";
+                        return;
+                    }
+                    // 无默认属性读函数的控件数组元素 (如工程内 UserControl) 作值/实参时
+                    // 直接交付元素句柄，不走窗体 COM GetProp。
+                    std::string idxArg110h = ctrlIndexIntArg(*node.positional[0]);
+                    lastExpr_ = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(orig110)
+                              + ", " + idxArg110h + ")  /* ctrl array elem hwnd */";
                     return;
                 }
             }
@@ -903,7 +924,18 @@
         const uint32_t cvRecvDraw = looksLikePrinter ? CR_CANVAS_PRINTER : CR_CANVAS_FORM;
         const std::string cvDrawFn = canvasDrawEntry(mDraw, cvRecvDraw);
         bool isPrinterDraw = !cvDrawFn.empty();
-        if (isPrinterDraw && (isFormModule_ || looksLikePrinter)) {
+        // 账 #399 扩展: 控件类型形参/局部 (`target As PictureBox / Form`) 的画布接收者。
+        // 它们未命中上面的 Print/Cls 与 PictureBox.Line 码头 (Circle/PSet/Point 只登记在
+        // DRAW 族), 但在非窗体模块里也应当走同一套 vb6_Form_* 直连，而不是落回晚绑定 COM。
+        bool cvTypedDraw = false;
+        if (isPrinterDraw && !looksLikePrinter) {
+            FrmControlType cvTd = FrmControlType::Unknown;
+            std::string cvHd;
+            if (formCtrlSlot(comObjExpr_, cvTd, cvHd)
+                && (cvTd == FrmControlType::Form || cvTd == FrmControlType::PictureBox))
+                cvTypedDraw = true;
+        }
+        if (isPrinterDraw && (isFormModule_ || isDesignerModule_ || looksLikePrinter || cvTypedDraw)) {
             isComMarker_ = false;
             isEarlyBoundCom_ = false;
             earlyBoundSym_ = nullptr;

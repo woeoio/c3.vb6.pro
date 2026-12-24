@@ -1,0 +1,4 @@
+Type=Exe
+Form=Fr817Main.frm
+Startup="Fr817Main"
+ExeName32="B817.exe"

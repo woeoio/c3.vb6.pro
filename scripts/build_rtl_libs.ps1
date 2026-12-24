@@ -47,7 +47,7 @@ $rtlSrcs = @(
   'vb6_di_stubs.c','vb6_di_win32_stubs.c','vb6_di_user32_stubs.c','vb6_di_gdiplus_draw_stubs.c',
   'vb6_di_gdiplus_text_stubs.c','vb6_di_gdiplus_image_stubs.c','vb6_di_gdiplus_brush_stubs.c',
   'vb6_di_gdiplus_path_stubs.c','vb6_di_crypto_stubs.c','vb6_di_com_stubs.c','vb6_di_net_stubs.c',
-  'vb6_di_shell_stubs.c','vb6_di_unknown_stubs.c',
+  'vb6_di_shell_stubs.c','vb6_di_unknown_stubs.c','vb6_di_propsys_stubs.c',
   'vb6comserver.c','vb6comserver_obj.c','vb6comserver_factory.c','vb6comserver_cp.c','vb6comserver_pci.c'
 )
 

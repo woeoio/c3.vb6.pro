@@ -73,7 +73,24 @@
     // key = moduleLower + '\x1f' + lower(typeName)
     std::unordered_map<std::string, UdtRec> projectUdtDefs;        // 全部定义 (含私有)
     std::unordered_map<std::string, UdtRec> projectPublicUdtDefs;  // 仅 Public, 按类型名
+    // TypeLib record 的 C 定义 (键 = lower("vb6_type_X"))：项目 UDT 字段可能按值引用
+    // 类型库 record (如 CWPic.PICSize As D3DRECT)，注入项目 UDT 定义时要一并带上。
+    std::unordered_map<std::string, std::string> projectRawRecordDefs;
     auto lowerName = [](const std::string& s) { return Symbol::toLower(s); };
+
+    // b861: 全工程 Declare 别名目标预登记。必须在第一个模块 generate 之前完成 ——
+    // 否则调用模块先于声明模块时会查不到 DI 目标，退回裸 VB 名并被 SDK A/W 宏改写。
+    {
+        std::vector<const DeclareDecl*> declareAliasDecls;
+        for (const auto& m : modules_) {
+            if (!m || !m->classTypeParams.empty()) continue;
+            for (const auto& d : m->declarations) {
+                if (d && d->kind == ASTNodeKind::DeclareDecl)
+                    declareAliasDecls.push_back(static_cast<const DeclareDecl*>(d.get()));
+            }
+        }
+        CCodeGen::preRegisterDeclareAliasTargets(declareAliasDecls);
+    }
 
     for (size_t i = 0; i < modules_.size(); i++) {
         auto& module = modules_[i];
@@ -124,9 +141,11 @@
         // Fix 023: 传入 void* 字段表供 cgen_expr.cpp fallback 路径查询
         CCodeGen cgen(*diag_, analyzer->symbolTable(), analyzer->typeSystem(),
                       &classVoidFieldMap, &classTypedFieldMap, &variantReturnFuncs, options.verbose);
-        cgen.setFormModuleNames(formModuleNames);  // Fix 086: 跨模块窗体默认实例引用
+        cgen.setFormModuleNames(formModuleNames);
+        cgen.setTypelibLibNames(typelibLibNames);  // b848  // Fix 086: 跨模块窗体默认实例引用
         // 账 §56.48: 「这个 WithEvents 的源类是不是 UC」那一问的名单 (工程内 .ctl 模块名)。
         cgen.setControlModuleNames(controlModuleNames);
+        cgen.setDeclareAnsiNames(declareAnsiNames);  // b820: 跨模块 Declare ANSI 编组名
         // 账 #305 第320刀 (账 #592): App.Title 真值 = .vbp 的 Title（空则工程 Name）。
         // 单文件编译（无 .vbp）时为空 ⇒ 入口点一行不发，读取侧退 EXEName（旧口径）。
         // 第330刀 (账 #605) + 第三百五十九刀: 算法仍只住 appTitleSeed() 一处 (DLL 的
@@ -140,6 +159,7 @@
         cgen.setProjectAppVersion(verMajor_, verMinor_, verRevision_);
         cgen.setProjectAppInfo(verCompanyName_, verProductName_, verFileDescription_,
                                verLegalCopyright_, verLegalTrademarks_, verComments_);
+        cgen.setProjectHelpFile(verHelpFile_);
         cgen.setStartupObject(startupObject);      // Fix 142: 启动对象 (入口点归属模块)
         cgen.setModulePublicConsts(&modulePublicConsts);  // Fix 086: 跨模块常量内联
         cgen.setDesignerFiles(&frmFiles_);  // Fix 112: 工程内 UserControl 设计器描述
@@ -164,6 +184,9 @@
         cgen.setProjectImplementedNames(&projectImplementedNames);  // 账 #305 §B189 第二档: 接口视图那一族不许按声明档折 TypeName
         cgen.setInterfaceRegistry(&ifaces_);  // tB Interface 契约 (B04): stage 2.7 只读登记表
         cgen.setInterfaceIidMap(&ifaceIds_);  // tB 接口 IID 唯一出口 (B13c): 同一个 Pass E 建的表
+        cgen.setTypelibSinks(&typelibSinks_);  // 账 #305 第50刀 (blade-450): typelib 纯 vtable 接口服务端表 (仅发码层, 不进语义层)
+        cgen.setRawVtableAbis(&rawVtableAbis_, &rawVtableRecords_);  // TypeLib 驱动的通用纯 vtable 客户端调用 ABI 表
+        cgen.setTypelibSinkClasses(&typelibSinkClasses_);  // 方案2 路1: 有 sink 的类名 (ByRef 转换闸)
         cgen.setViaRegistry(&vias_);          // tB 委托式实现 (B10): stage 2.7 Pass D 裁决表
         cgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
         cgen.setClassFieldKindMap(&classFieldKindMap);  // 账 #305 §B168/§B169: 工程级「类 → 标量字段 → 声明档」表
@@ -212,6 +235,12 @@
                                              UdtRec{rec.moduleLower, rec.typeName, rec.block});
             }
         }
+        for (const auto& rawKey : cgen.rawRecordDefOrder()) {
+            auto rit = cgen.rawRecordDefs().find(rawKey);
+            if (rit != cgen.rawRecordDefs().end()) {
+                projectRawRecordDefs.emplace(lowerName(rawKey), rit->second);
+            }
+        }
     }
 
     // ===== 阶段 2 (账 §G1 / §G1b): 让每个 .h 自足, 再落盘 =====
@@ -242,7 +271,28 @@
         if (usedTypes.empty()) continue;
         const std::string curMod = lowerName(art.moduleName);
         std::set<std::string> emitted;
+        std::set<std::string> emittedRaw;
         std::string block;
+        // TypeLib record (如 D3DRECT) 的定义块：项目 UDT 字段按值引用它时，仅靠
+        // projectUdtDefs/Public 表找不到（它来自 typelib，不在 VB Type 列表里），
+        // 需要把后端为该 record 生成的定义块一并注入消费方 .h。
+        std::function<void(const std::string&)> emitRaw = [&](const std::string& token) {
+            const std::string rkey = lowerName("vb6_type_" + token);
+            if (!emittedRaw.insert(rkey).second) return;
+            auto rit = projectRawRecordDefs.find(rkey);
+            if (rit == projectRawRecordDefs.end()) return;
+            std::set<std::string> rdeps;
+            collectTokens(rit->second, "vb6_type_", rdeps);
+            for (const auto& rd : rdeps) {
+                if (lowerName("vb6_type_" + rd) == rkey) continue;
+                emitRaw(rd);
+            }
+            const std::string& rb = rit->second;
+            const size_t nl = rb.find('\n');
+            const std::string guardLine = rb.substr(0, nl == std::string::npos ? rb.size() : nl);
+            if (hdr.find(guardLine) != std::string::npos) return;  // 本头已含
+            block += rb;
+        };
         // ownerMod: 该定义块所属模块 —— 依赖先在同一模块里找 (公共 Type 可以引用
         // 同模块的私有 Type), 找不到再退回 Public 表。
         std::function<void(const UdtRec&, const std::string&)> emitOne =
@@ -259,8 +309,11 @@
                     continue;
                 }
                 auto pubDep = projectPublicUdtDefs.find(lowerName(d));
-                if (pubDep != projectPublicUdtDefs.end())
+                if (pubDep != projectPublicUdtDefs.end()) {
                     emitOne(pubDep->second, pubDep->second.moduleLower);
+                    continue;
+                }
+                emitRaw(d);
             }
             block += rec.block;
         };
@@ -315,6 +368,14 @@
         size_t insertAt = hdr.find('\n', incPos);
         if (insertAt == std::string::npos) insertAt = incPos + std::strlen("#include \"vb6rtl.h\"");
         else insertAt += 1;
+        // TypeLib record C 定义由后端插在 include 行后；项目 UDT 定义（可能引用
+        // record 字段类型，如 APIMSG.pt As APIPOINT）必须排在它后面。
+        const std::string rawEndMarker = "/* VB6_RAW_RECORD_DEFS_END */";
+        const size_t rawEndPos = hdr.find(rawEndMarker);
+        if (rawEndPos != std::string::npos) {
+            const size_t rawEndLine = hdr.find('\n', rawEndPos);
+            if (rawEndLine != std::string::npos) insertAt = rawEndLine + 1;
+        }
         hdr.insert(insertAt, pre + block);
     }
 

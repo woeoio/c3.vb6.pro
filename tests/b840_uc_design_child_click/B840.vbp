@@ -1,0 +1,15 @@
+Type=Exe
+Form=Form840.frm
+UserControl=UcInner; UcInner.ctl
+UserControl=UcOuter; UcOuter.ctl
+Startup="Form840"
+Command32=""
+Name="B840"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

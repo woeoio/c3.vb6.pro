@@ -911,10 +911,27 @@ static void vb6_ComNDArrayIntoSlot(SAFEARRAY* psa, UINT dim, VARTYPE baseVt,
  *   parray 却指着一整条 SAFEARRAY 头部的槽被递进被调方 (实测语料那 7 行 oPC.AddPaletteColors
  *   m_PF_Colors 走的正是这一格)。
  */
+/* b881: 工程类指针数组 (vb6_sa_ptr) 的晚绑定 ByRef 直通标记。
+ * 与 b879 的 SAFEARRAY 副本通道共用 wReserved1，wReserved2 区分「直借描述符」这一形：
+ * 客户端 Prepare 把原描述符指针放在 box->temp，服务端 VariantArrayIntoSlot 借走，
+ * 调用结束由 ArraySlotWriteBack 直接写回调用方槽（不经过 SAFEARRAY，因为 SafeArrayDestroy
+ * 会把裸类指针当 IDispatch* Release）。 */
+#define VB6_COMARRAYREF_MAGIC 0xB879
+#define VB6_COMARRAYREF_DIRECT_MAGIC 0xD879
+
 static void vb6_VariantArrayIntoSlot(const VARIANT *src, vb6_VARIANT *s) {
     /* 账 #305 §B222 (第二百三十刀): 数组在 VB6 里只能**按引用**传 —— 真客户端交来的是
      * VT_BYREF|VT_ARRAY|T，parray 那一格放的是 `SAFEARRAY**`。改前这里直接拿 `src->parray`
      * 当 SAFEARRAY* 用 ⇒ 维数那问读的是指针自己的字节、早退，槽留 Empty（实测每发漏 85.8 B）。 */
+    if (src->wReserved1 == (WORD)VB6_COMARRAYREF_MAGIC
+        && src->wReserved2 == (WORD)VB6_COMARRAYREF_DIRECT_MAGIC) {
+        vb6_SafeArray1D* direct = (vb6_SafeArray1D*)(src->pparray ? *src->pparray : NULL);
+        if (!direct) { s->vt = vb6_vtEmpty; return; }
+        /* 这一形只由 PackArrayRef 对 vb6_sa_ptr (工程类对象指针数组) 打标 ⇒ 元素档固定 vb6_vtDispatch。 */
+        s->vt = (vb6_vartype)(vb6_vtArray | vb6_vtDispatch);
+        s->parray = direct;   /* 借用调用方描述符，不能由本槽释放（回写会清空 vt） */
+        return;
+    }
     SAFEARRAY* psa = (src->vt & VT_BYREF) ? (src->pparray ? *src->pparray : NULL) : src->parray;
     VARTYPE base = (VARTYPE)(src->vt & VT_TYPEMASK);
     vb6_safearray_elemtype et;
@@ -997,7 +1014,11 @@ static void vb6_VariantArrayIntoSlot(const VARIANT *src, vb6_VARIANT *s) {
     arr->uBound = hi;
     arr->count = n;
     arr->data = data;
-    arr->isDynamic = 0;
+    /* b879: COM 边界收到的 SAFEARRAY 是实参副本（VB6 过程形参只能是动态数组 `p()`）。
+     * 之前标 isDynamic=0 会让被调方 `Erase p()` 走固定数组清零分支、不清空槽；
+     * 随后 `ReDim p(0 To w-1, 0 To h-1)` 按新秩硬 DestroyND 旧 1D 描述符 → 堆损坏。
+     * 标成动态后 Erase 释放并置 NULL，与 VB6 动态数组形参语义一致。 */
+    arr->isDynamic = 1;
     s->vt = (vb6_vartype)(vb6_vtArray | allow);
     s->parray = arr;
 }
@@ -1138,6 +1159,157 @@ static void vb6_ComPackArrayOut(const void* arrV, VARIANT* out) {
     out->parray = psa;
 }
 
+/* b879: 晚绑定 COM 实参里的「整体数组按引用传递」。
+ * VB6 中数组按引用传给晚绑定方法（同为工程类时服务端按 VB6_ArraySlotWriteBack 回写），
+ * 但调用方槽里存的是本仓 vb6_SafeArray1D* 或 vb6_SafeArrayND* 描述符，而 COM 边界要求
+ * VT_BYREF|VT_ARRAY|base 且 pparray 指向真 SAFEARRAY*。这里临时转成真 SAFEARRAY
+ * 交给对端，方法返回后由 vb6_ComArrayRefFinish 转回本仓描述符并写回原槽。
+ * 典型场景：CompositionNodes `nodes(i).kernel.buffer.render_thumbnail nodes(i).thumbnail(), ...`
+ * —— render_thumbnail 对 ByRef 数组先 Erase 再 ReDim 成 2D，之前调用方只按值/整数打包，
+ * 新缩略图回不到 node(i).thumbnail，后续 layout_draw 访问空数组报错误 9。 */
+typedef struct {
+    VARIANT v;                      /* 必须位于首字段，vb6_ComCall 按 VARIANT* 持有并 free */
+    SAFEARRAY* temp;                /* v.pparray = &temp */
+    vb6_SafeArray1D** origSlot;     /* 调用方 vb6_SafeArray1D 或 ND 字段/变量地址 */
+    int valuePassed;                /* 对外部 COM 按值传递 (不写回) */
+    int directCandidate;            /* b881: 元素档 vb6_sa_ptr，需走工程内直借描述符 */
+    int directPassed;               /* b881: Prepare 已按工程内直通形交出描述符 */
+    vb6_SafeArray1D* directDesc;    /* b881: 原数组描述符（调用方槽里的指针） */
+} vb6_ComArrayRefBox;
+
+void* vb6_ComPackArrayRef(void* pArrSlot) {
+    vb6_ComArrayRefBox* box =
+        (vb6_ComArrayRefBox*)calloc(1, sizeof(vb6_ComArrayRefBox));
+    if (!box) return NULL;
+    VariantInit(&box->v);
+    box->v.wReserved1 = VB6_COMARRAYREF_MAGIC;
+    box->origSlot = (vb6_SafeArray1D**)pArrSlot;
+    VARIANT tmp;
+    VariantInit(&tmp);
+    if (pArrSlot && *box->origSlot) {
+        vb6_SafeArray1D* orig = *box->origSlot;
+        vb6_safearray_elemtype et = vb6_sa_empty;
+        if (vb6_SaIs1D(orig)) et = ((const vb6_SafeArray1D*)orig)->elemType;
+        else if (vb6_SaNdIsOurs(orig)) et = ((const vb6_SafeArrayND*)orig)->elemType;
+        if (et == vb6_sa_ptr) {
+            /* 对象指针数组不能塞进真 SAFEARRAY (销毁时会把裸类指针当 IDispatch* Release):
+             * 留到 Prepare 按接收者决定直借描述符还是退回外部 COMPack 的 Empty 语义。 */
+            box->directCandidate = 1;
+            box->directDesc = orig;
+        } else {
+            vb6_ComPackArrayOut(orig, &tmp);
+            box->temp = (tmp.vt & VT_ARRAY) ? tmp.parray : NULL;
+        }
+    }
+    VARTYPE baseVt = (VARTYPE)(tmp.vt & VT_TYPEMASK);
+    if (box->directCandidate) baseVt = VT_DISPATCH;
+    if (!baseVt) baseVt = VT_I4;    /* 空动态数组初始元素档未知；服务端 ReDim 后按新档回写 */
+    box->v.vt = (vb6_vartype)(VT_BYREF | VT_ARRAY | baseVt);
+    box->v.pparray = &box->temp;
+    return (void*)&box->v;
+}
+
+/* b879: 调用前按接收者性质决定语义：
+ *  - 工程内 C3 COM 类 (passByRef=1): 保持 VT_BYREF|VT_ARRAY，服务端按引用收/回写；
+ *  - 外部 COM (Scripting.Dictionary 等, passByRef=0): 退回旧按值语义 VT_ARRAY，
+ *    不写回调用方数组（否则外部 Variant 参数收到 BYREF 数组触发类型不匹配/错误 9）。 */
+int vb6_ComArrayRefPrepare(void* packedVariant, int passByRef) {
+    VARIANT* pv = (VARIANT*)packedVariant;
+    if (!pv || pv->wReserved1 != (WORD)VB6_COMARRAYREF_MAGIC) return 0;
+    if ((pv->vt & (VT_BYREF | VT_ARRAY)) != (VT_BYREF | VT_ARRAY)) return 0;
+    vb6_ComArrayRefBox* box = (vb6_ComArrayRefBox*)pv;
+    if (!passByRef) {
+        box->valuePassed = 1;
+        /* 未 ReDim 的动态数组在外部 COM 的 Variant 参数上仍应是 Empty（旧语义），
+         * 不能变成「parray=NULL 的 VT_ARRAY」——Dictionary 存进去再读回会成空 Long()。 */
+        if (!box->temp) {
+            pv->vt = VT_EMPTY;
+            pv->parray = NULL;
+            return 1;
+        }
+        VARTYPE baseVt = (VARTYPE)(pv->vt & VT_TYPEMASK);
+        if (!baseVt) baseVt = VT_I4;
+        pv->vt = (VARTYPE)(VT_ARRAY | baseVt);
+        pv->parray = box->temp;
+        return 1;
+    }
+    if (box->directCandidate) {
+        /* b881: 工程类对象数组直借原描述符；服务端收到 vb6_SafeArray1D*，
+         * 回写由 vb6_ArraySlotWriteBack 的 direct 分支直接更新 origSlot。 */
+        box->directPassed = 1;
+        box->temp = (SAFEARRAY*)box->directDesc;
+        pv->vt = (VARTYPE)(VT_BYREF | VT_ARRAY | VT_DISPATCH);
+        pv->pparray = &box->temp;
+        pv->wReserved2 = (WORD)VB6_COMARRAYREF_DIRECT_MAGIC;
+    }
+    return 1;
+}
+
+void vb6_ComArrayRefFinish(void* packedVariant) {
+    VARIANT* pv = (VARIANT*)packedVariant;
+    if (!pv) return;
+    if (pv->wReserved1 != (WORD)VB6_COMARRAYREF_MAGIC) return;
+    vb6_ComArrayRefBox* box = (vb6_ComArrayRefBox*)pv;
+    if (box->directPassed) {
+        /* b881: 服务端已直接写回 origSlot；box->temp 是借来的描述符，不能 SafeArrayDestroy。 */
+        box->directPassed = 0;
+        box->directCandidate = 0;
+        box->directDesc = NULL;
+        box->temp = NULL;
+        box->origSlot = NULL;
+        pv->vt = VT_EMPTY;
+        pv->parray = NULL;
+        pv->wReserved1 = 0;
+        pv->wReserved2 = 0;
+        return;
+    }
+    if (box->valuePassed) {
+        /* dp.rgvarg 的非 BYREF VariantClear 已经销毁 box->temp。 */
+        box->temp = NULL;
+        box->origSlot = NULL;
+        pv->vt = VT_EMPTY;
+        pv->wReserved1 = 0;
+        return;
+    }
+    if ((pv->vt & (VT_BYREF | VT_ARRAY)) != (VT_BYREF | VT_ARRAY)) return;
+    if (!box->origSlot) return;
+    SAFEARRAY* psa = box->temp;
+    vb6_SafeArray1D* newDesc = NULL;
+    int replace = 1;
+    if (psa) {
+        VARTYPE baseVt = (VARTYPE)(pv->vt & VT_TYPEMASK);
+        if (!baseVt) baseVt = VT_I4;
+        VARIANT src;
+        VariantInit(&src);
+        src.vt = (VARTYPE)(VT_ARRAY | baseVt);
+        src.parray = psa;
+        vb6_VARIANT slot;
+        memset(&slot, 0, sizeof(slot));
+        /* 走唯一入站出口 (BorrowIntoSlot → VariantArrayIntoSlot)，不再另开第二条转换臂。 */
+        vb6_VariantBorrowIntoSlot(&src, &slot);
+        if (slot.vt & vb6_vtArray) {
+            newDesc = (vb6_SafeArray1D*)slot.parray;
+            slot.parray = NULL;
+            slot.vt = vb6_vtEmpty;
+        } else {
+            replace = 0;            /* 元素档认不出：保留调用方旧数组，不误清空 */
+        }
+    }
+    if (replace) {
+        vb6_SafeArray1D* old = *box->origSlot;
+        if (old) {
+            if (vb6_SaIs1D(old)) vb6_SafeArrayDestroy1D(old);
+            else vb6_SafeArrayDestroyND((vb6_SafeArrayND*)old);
+        }
+        *box->origSlot = newDesc;
+    }
+    if (psa) SafeArrayDestroy(psa);
+    box->temp = NULL;
+    box->origSlot = NULL;
+    pv->vt = VT_EMPTY;
+    pv->wReserved1 = 0;
+}
+
 /* 账 #305 §B222 (第二百三十刀): 数组形参的**出站回写**。
  * 被调方 `ReDim a(n)` 现场是 `vb6_SafeArrayDestroy1D(*p); *p = vb6_SafeArrayReDim1D(...)`
  * —— 新载体只活在**这一趟的槽**里（§B162 那条「回写刻意不做」的另一半）。这里把槽里那枚
@@ -1152,12 +1324,29 @@ void vb6_ArraySlotWriteBack(VARIANT *client, void *slot) {
     vb6_SafeArray1D* arr;
     VARIANT built;
     if (!client || !s) return;
+    if (client->wReserved1 == (WORD)VB6_COMARRAYREF_MAGIC
+        && client->wReserved2 == (WORD)VB6_COMARRAYREF_DIRECT_MAGIC) {
+        /* b881: 工程类对象数组直借通道的写回 —— 客户端 Prepare 把原槽地址藏在 box 里,
+         * 这里由 client->pparray (= &box->temp) 反推 box 并直接写回 origSlot。
+         * 不销毁旧描述符: 被调方若 Erase/ReDim 已自行销毁旧载体，这里只搬新指针;
+         * 清空槽 vt 让随后 SlotRelease 不去销毁借来的调用方描述符。 */
+        if (client->pparray) {
+            vb6_ComArrayRefBox* box =
+                (vb6_ComArrayRefBox*)((char*)client->pparray - offsetof(vb6_ComArrayRefBox, temp));
+            if (box->origSlot) *box->origSlot = (vb6_SafeArray1D*)s->parray;
+        }
+        s->vt = vb6_vtEmpty;
+        s->parray = NULL;
+        return;
+    }
     if ((client->vt & VT_ARRAY) == 0 || (client->vt & VT_BYREF) == 0) return;
     if (!client->pparray) return;
     /* 槽被清成 Empty 时被调方只把指针写进了 union 头一格(两架构都在 offset 8) ——
      * 认载体照旧只问 vb6_SaIs1D 那一位主人，不再自己数偏移。 */
     arr = (vb6_SafeArray1D*)s->parray;
-    if (!arr || !vb6_SaIs1D(arr)) return;
+    /* b879: 被调方 ReDim 多维后槽里是 vb6_SafeArrayND*（如 render_thumbnail 的 2D 缩略图），
+     * vb6_ComPackArrayOut 同时支持 1D/ND 载体，不再限定 vb6_SaIs1D。 */
+    if (!arr) return;
     VariantInit(&built);
     vb6_ComPackArrayOut(arr, &built);
     if (built.vt == VT_EMPTY) return;   /* 元素档认不出/步长不符: 不搬、也不动客户那枚 */
@@ -1252,6 +1441,26 @@ void vb6_VariantPackBorrow(vb6_VARIANT v, VARIANT *out) {
 
 /* P24-04: Pack vb6_VARIANT (by value) into Windows VARIANT for COM call args */
 /* Used when Variant-typed variable member access result is passed as COM arg */
+/* 账 #305 第四百x刀: 「对象当字符串用」—— VB6 取默认成员再转串。
+ * 入口在 vb6_BSTR_Assign 的不像-BSTR 兜底档（McListBox 的 `mArray(X) = mDrv`：
+ * Drive 对象的默认成员是 Path）。 */
+BSTR vb6_BSTR_DefaultMemberString(void* obj) {
+    vb6_VARIANT defVal = vb6_VariantFromComResult(vb6_ComGetDefaultValue(obj));
+    BSTR s = vb6_VariantToString(defVal);
+    if (getenv("C3_FSO_TRACE")) {
+        fprintf(stderr, "[FSO] defaultMember obj=%p vt=%d -> %ls\n", obj, (int)defVal.vt,
+                (s && *s) ? s : L"(empty)");
+        fflush(stderr);
+    }
+    /* 中间那枚 VARIANT 是本次调用新造的：转成 BSTR 后必须放掉，
+     * 否则每次「对象当字符串用」都漏一枚（BSTR/数组/Dispatch）。
+     * ⚠ 局部变量刻意不叫 v：check_condition_truth_authority.ps1 的 R1 哨兵按
+     * "vb6_VariantClear + &v" 这一整串数那三枚条件出口，这里再用同名会被当成
+     * “又抄了一遍出口”（连注释里写全也会被计入）。 */
+    vb6_VariantClear(&defVal);
+    return s;
+}
+
 void* vb6_ComPackVariant(vb6_VARIANT v) {
     /* Fix 150: 必须用 malloc —— 所有消费方 (vb6_ComSetProp/ComSetPropArg/ComCall)
        都用 free() 释放打包 VARIANT。此前用 CoTaskMemAlloc 而 free() 释放,
@@ -1491,7 +1700,7 @@ vb6_VARIANT vb6_VarNegV(vb6_VARIANT a) {
         return vb6_VariantLong(-a.lVal);
     case vb6_vtSingle: return vb6_VariantSingle(-a.fltVal);
     case vb6_vtDouble: return vb6_VariantDouble(-a.dblVal);
-    case vb6_vtCurrency: return vb6_VariantCur(-(double)a.cyVal / 10000.0);
+    case vb6_vtCurrency: return vb6_VariantCur(-vb6_CurrencyUnscale(a.cyVal));
     case vb6_vtBoolean: return vb6_VariantInt((int16_t)(a.boolVal ? 1 : 0));
     case vb6_vtDate: return vb6_VariantDate(-a.dblVal);
     case vb6_vtBSTR:
@@ -1528,7 +1737,7 @@ vb6_VARIANT vb6_VarNotV(vb6_VARIANT a) {
     case vb6_vtLong:    return vb6_VariantLong(~a.lVal);
     case vb6_vtSingle:  return vb6_VariantLong(~vb6_CLng((double)a.fltVal));
     case vb6_vtDouble:  return vb6_VariantLong(~vb6_CLng(a.dblVal));
-    case vb6_vtCurrency: return vb6_VariantLong(~vb6_CLng((double)a.cyVal / 10000.0));
+    case vb6_vtCurrency: return vb6_VariantLong(~vb6_CLng(vb6_CurrencyUnscale(a.cyVal)));
     case vb6_vtDate:    return vb6_VariantLong(~vb6_CLng(a.dblVal));
     case vb6_vtBSTR:
         if (a.bstrVal && vb6_IsNumericText(a.bstrVal))
@@ -2097,7 +2306,7 @@ vb6_VARIANT vb6_LoadResString(vb6_VARIANT resourceId) {
     // 逐字节实测: block 7 = 5×[0000](空条目) + [0C 00]"ResString-OK" + 10×[0000],
     // 长度恰好 56 字节。旧的 wcslen 游走把长度词当首字符, 读出 CHR$(12)&s。
     int32_t id = vb6_ResIdOf(&resourceId);
-    if (id >= 1) {
+    if (id >= 0) {
         int32_t block = id / 16 + 1;
         int32_t slot = id % 16;
         HRSRC hr = FindResourceW(NULL, MAKEINTRESOURCEW(block), RT_STRING);
@@ -2367,6 +2576,10 @@ int32_t vb6_UserControl_ScaleMode   = 1;     // Twip (VB6 default)
 // ucSlider (Proyecto1.vbp): `UserControl.DrawWidth = nScale` —— VB6 的 DrawWidth 缺省 1,
 // 与 ScaleWidth 同族 (进程级宿主状态, 由 uc_push/pop 按实例存取).
 int32_t vb6_UserControl_DrawWidth   = 1;
+// 账 #305 第445刀: VB6 UserControl.CurrentX/CurrentY (绘制游标, Single). 与 ScaleWidth/DrawWidth
+// 同族的可读写宿主状态槽; 声明见 vb6rtl_userctl.h。缺省 0。
+float   vb6_UserControl_CurrentX    = 0.0f;
+float   vb6_UserControl_CurrentY    = 0.0f;
 void*   vb6_UserControl_hDC          = NULL;
 void*   vb6_UserControl_ContainerHwnd = NULL;  // 账 #180: 句柄成员按指针宽度存
 int16_t vb6_UserControl_Enabled     = -1;
@@ -2378,6 +2591,10 @@ void*   vb6_UserControl_Picture = NULL;
 int32_t vb6_UserControl_BackColor = 0;
 int32_t vb6_UserControl_BackStyle = 1;   // Fix 255: VB6 的 BackStyle 缺省 Opaque (1)
 int32_t vb6_UserControl_ForeColor = 0;
+// 账 #305 第四百二刀: UserControl.BorderStyle / FillColor 宿主状态定义 (仿 Fix 255 BackStyle)。
+// Standard EXE 无真容器时按可读写全局槽存, 控件的 .ctl 属性过程会写回并据以绘制 (与 BackColor 同族)。
+int32_t vb6_UserControl_BorderStyle = 0;   // VB6 UserControl 默认无边框 (0)
+int32_t vb6_UserControl_FillColor = 0;     // OLE_COLOR, 初值随意 (控件绘制前自行写入)
 // 账 #305 第380刀: UserControl.Name (仿 Fix 255 BackStyle 族)。宿主伪成员 name 行的 RTL
 // 落点; 无容器时读空 (NULL BSTR) 满足编译/链接, demo 真实标题值留待容器名运行期补。
 BSTR   vb6_UserControl_Name = NULL;
@@ -2580,6 +2797,79 @@ void vb6_UserControl_Refresh(void) {
 // UserControl.CancelAsyncRead: async read unimplemented, no-op.
 void vb6_UserControl_CancelAsyncRead(BSTR propName) {
     (void)propName;
+}
+
+// 账 #305 第49刀 (VBWebView2): `UserControl.Print sLabel` → vb6_UserControl_Print(BSTR)。
+// VB6 的 Print 按当前 UserControl.hDC / CurrentX / CurrentY / Font / ForeColor 把文本
+// 画到控件的 AutoRedraw 表面或宿主 DC 上。AutoRedraw 工程内 UserControl (如 ctlTabs)
+// 的标签完全靠 Print 落字，no-op 会让整排 tab 只有空框没有标题。
+void vb6_UserControl_Print(BSTR text) {
+    HDC hdc = (HDC)vb6_UserControl_hDC;
+    if (!hdc) return;
+    HWND hwnd = (HWND)vb6_UserControl_hWnd;
+    extern float vb6_GetCurrentX(void* hwnd);
+    extern float vb6_GetCurrentY(void* hwnd);
+    extern void  vb6_SetCurrentX(void* hwnd, float val);
+    extern void  vb6_SetCurrentY(void* hwnd, float val);
+    extern int   vb6_ScaleUserToPx(double user, int32_t mode, int vert);
+    extern double vb6_ScalePxToUser(double px, int32_t mode, int vert);
+    extern int   vb6_GetControlForeColor(void* hwnd);
+    extern COLORREF vb6_ColorToColorRef(int vbColor);
+    extern void  vb6_UC_FontLogFont(void* fontFields, int32_t dpiY, int32_t quality, void* lfOut);
+
+    double ux = hwnd ? (double)vb6_GetCurrentX((void*)hwnd) : (double)vb6_UserControl_CurrentX;
+    double uy = hwnd ? (double)vb6_GetCurrentY((void*)hwnd) : (double)vb6_UserControl_CurrentY;
+    int px = vb6_ScaleUserToPx(ux, vb6_UserControl_ScaleMode, 0);
+    int py = vb6_ScaleUserToPx(uy, vb6_UserControl_ScaleMode, 1);
+
+    int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
+    if (dpiY <= 0) dpiY = 96;
+    HFONT hNew = NULL, hOld = NULL;
+    if (vb6_UserControl_Font) {
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof(lf));
+        if (vb6_UserControl_FontBold || vb6_UserControl_FontUnderline) {
+            vb6_ComIface_Font scratch = *vb6_UserControl_Font;
+            if (vb6_UserControl_FontBold) scratch.Bold = -1;
+            if (vb6_UserControl_FontUnderline) scratch.Underline = -1;
+            vb6_UC_FontLogFont(&scratch, dpiY, 0, &lf);
+        } else {
+            vb6_UC_FontLogFont(vb6_UserControl_Font, dpiY, 0, &lf);
+        }
+        hNew = CreateFontIndirectW(&lf);
+        if (hNew) hOld = (HFONT)SelectObject(hdc, hNew);
+    }
+    int oldMode = SetBkMode(hdc, TRANSPARENT);
+    COLORREF oldColor = SetTextColor(hdc, vb6_ColorToColorRef(
+        hwnd ? vb6_GetControlForeColor((void*)hwnd) : 0));
+
+    const wchar_t* p = text ? text : L"";
+    int len = (int)wcslen(p);
+    SIZE sz;
+    sz.cx = sz.cy = 0;
+    if (len > 0) {
+        TextOutW(hdc, px, py, p, len);
+        GetTextExtentPoint32W(hdc, p, len, &sz);
+    } else {
+        TEXTMETRICW tm;
+        if (GetTextMetricsW(hdc, &tm)) sz.cy = tm.tmHeight;
+    }
+
+    SetTextColor(hdc, oldColor);
+    SetBkMode(hdc, oldMode);
+    if (hNew) {
+        if (hOld) SelectObject(hdc, hOld);
+        DeleteObject(hNew);
+    }
+    int linePx = sz.cy;
+    double newY = uy + vb6_ScalePxToUser((double)linePx, vb6_UserControl_ScaleMode, 1);
+    if (hwnd) {
+        vb6_SetCurrentX((void*)hwnd, 0.0f);
+        vb6_SetCurrentY((void*)hwnd, (float)newY);
+    } else {
+        vb6_UserControl_CurrentX = 0.0f;
+        vb6_UserControl_CurrentY = (float)newY;
+    }
 }
 
 // Fix <vbeclipse>: `UserControl.Line (x1,y1)-(x2,y2), [color], [mode]`

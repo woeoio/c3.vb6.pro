@@ -25,6 +25,16 @@ inline bool ucInvisibleAtRuntime(const FrmFile* spec) {
     return it->second.intValue != 0;
 }
 
+// `UserControl.ControlContainer = True`: VB6 把这类控件当作容器背板，宿主窗口
+// 永远沉在同级页控件下面（实测 ctlTabs 在 frmOption 中被它盖住第一页内容）。
+inline bool ucIsControlContainer(const FrmFile* spec) {
+    if (!spec) return false;
+    const auto& props = spec->form.formControl.properties;
+    auto it = props.find("ControlContainer");
+    if (it == props.end()) return false;
+    return it->second.intValue != 0;
+}
+
 }  // namespace vb6c3
 
 #endif  // C3_COMMON_INVISIBLE_AT_RUNTIME_HPP

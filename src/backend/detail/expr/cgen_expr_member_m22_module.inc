@@ -8,6 +8,26 @@
         auto& objIdent2 = static_cast<IdentifierExpr&>(*node.object);
         std::string objLower2 = objIdent2.name;
         std::transform(objLower2.begin(), objLower2.end(), objLower2.begin(), ::tolower);
+        // 账 #305 第四百八刀 (簇D2-Controls.Add): 窗体代码里**裸写** `Controls.Add(ProgID, Name)`
+        // (frmListBox.cmdNew_Click) —— 接收者 `Controls` 不是变量/模块/宿主伪对象, 会一路落到下面
+        // 第 185 行的"模块名限定符"兜底, 拼成 `vb6_Controls_Add` (无 RTL 定义) → x86 LNK2019。
+        // 而 `ident_builtin.inc:292` 早已把**裸读** `Controls` 认成窗体的 Controls 集合
+        // (vb6_ComGetObjectProp(vb6_hwnd_<Form>, L"Controls")), 集合的 `.Add` 再由
+        // cgen_expr_call_com_bind.inc:718 (Fix 057) 折成 vb6_Form_ControlsAdd。此处只是当
+        // `Controls` 作为**成员访问的接收者**出现时, 走同一座码头 —— 交回 COM 标记, 让下游
+        // com_bind 用既有的 vb6_Form_ControlsAdd 出口, 而不是发一个不存在的自由函数名。
+        // 判据与 292 逐字对齐 (Form 模块、非设计器、非同名局部变量), 故与裸读同一语义, 无新面。
+        if (isFormModule_ && !isDesignerModule_ && objLower2 == "controls"
+            && !knownLocalVars_.count(objLower2)
+            && !knownFormControls_.count(objLower2)) {
+            comObjExpr_ = "vb6_ComGetObjectProp(vb6_hwnd_" + moduleName_ + ", L\"Controls\")";
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            lastExpr_ = comObjExpr_;
+            return;
+        }
         bool isVarName2 = false;
         auto* objSym2 = symTab_.lookup(objIdent2.name);
         if (!objSym2) objSym2 = symTab_.lookupModule(objIdent2.name);
@@ -117,6 +137,46 @@
                     if (!qsym->isExternal || Symbol::toLower(qsym->sourceModule) != modLower2) continue;
                     qSym = qsym.get();
                     break;
+                }
+            }
+            // 账 #b848 (KafraDesk 簇 A1): obj 是已加载 typelib 的库限定名 → 裸枚举/常量成员按
+            //   driver 登记的 hasConstValue 内联 (WinSubHook.MSG_BEFORE → 其值)。上面 qSym 只认
+            //   isExternal && sourceModule==mod, 而 driver 登记 typelib 枚举成员未设这俩 → 命中不到,
+            //   才落 `vb6_WinSubHook_MSG_BEFORE` C2065。此处直接按裸名查已登记符号折值。仅 modLower2
+            //   命中 knownTypelibLibNames_ (非空) 才激活 → 既有 VB 模块限定工程逐字节不变 (零漂移)。
+            //   3 段 Lib.Enum.Member (eWindowClass.X) 归 b849。
+            if (!qSym && !knownTypelibLibNames_.empty() && knownTypelibLibNames_.count(modLower2)) {
+                Symbol* bs848 = symTab_.lookup(Symbol::toLower(node.memberName));
+                // 账 #b851: 本模块同名 Declare/过程会遮蔽共享层的 typelib 符号
+                //   (KafraDesk cSubclass 有 Private Declare CopyMemory, 而 `WinSubHook.CopyMemory`
+                //   限定的是 typelib 入口); 库限定调用以共享层里的 typelib 符号为准。
+                if (const Scope* shTl851 = symTab_.sharedScope()) {
+                    Symbol* shSym851 = shTl851->lookupLocal(node.memberName);
+                    if (shSym851
+                        && (shSym851->kind == SymbolKind::DeclareSub
+                            || shSym851->kind == SymbolKind::DeclareFunc)
+                        && !shSym851->typelibDiTarget.empty()) {
+                        bs848 = shSym851;
+                    }
+                }
+                if (bs848 && bs848->hasConstValue
+                    && (bs848->kind == SymbolKind::EnumMember || bs848->kind == SymbolKind::Constant)) {
+                    lastExpr_ = std::to_string(bs848->constIntValue);
+                    return;
+                }
+                // 账 #b851 (KafraDesk 簇 D/A3): 库限定的 typelib [dllimport] 函数
+                //   (`WinSubHook.CopyMemory(...)` / `WinSubHook.CallWindowProc(...)` /
+                //   `WinSubHook.SetWindowLong(...)` …)。driver 已登记成内置 Declare 符号
+                //   (typelibDiTarget 非空); 这里直发 RTL DI 桩名 + 登记 extern 原型, 与裸名
+                //   走同一条 Declare 通路 (前面 callee_params 保留形参表 → 取址/As Any/ANSI
+                //   编组全部生效)。此前落 `vb6_WinSubHook_<F>` 未声明 (C4013→LNK2019)。
+                if (bs848 && (bs848->kind == SymbolKind::DeclareSub || bs848->kind == SymbolKind::DeclareFunc)
+                    && !bs848->typelibDiTarget.empty()) {
+                    ensureTypelibDiProto(*bs848);
+                    lastExpr_ = bs848->typelibDiTarget;
+                    if (bs848->kind == SymbolKind::DeclareFunc && bs848->P().params.empty() && !asCallCallee_)
+                        lastExpr_ += "()";
+                    return;
                 }
             }
             if (qSym && qSym->kind == SymbolKind::Constant && qSym->hasConstValue) {

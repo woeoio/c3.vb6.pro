@@ -122,6 +122,24 @@ void SemanticAnalyzer::visit(IdentifierExpr& node) {
 
     // 在符号表中查找
     auto* sym = symTab_.lookup(node.name);
+    if (!sym) {
+        // Windows API generic 名回退: `Declare Function FooW` / `FooA` 存在而代码调用
+        // 裸 `Foo` 时, 按 W(Unicode) 优先、A 兜底绑定到同一模块里的 Declare 符号。
+        // 典型: Module1.bas 只声明 SHGetPathFromIDListW, 却在 BrowseCallbackProc
+        // 写 `SHGetPathFromIDList(lParam, sBuffer)`。不绑定时发码层落成裸 C 名
+        // `_SHGetPathFromIDList`(LNK2019), 而且绕过 vb6_di_* 包装/LastDllError。
+        // 只接受 Declare* 符号, 避免把普通变量/过程误当 A/W 别名。
+        for (const char* sfx : {"W", "A"}) {
+            Symbol* cand = symTab_.lookup(node.name + sfx);
+            if (!cand) cand = symTab_.lookupModule(node.name + sfx);
+            if (cand && !cand->isBuiltin
+                && (cand->kind == SymbolKind::DeclareFunc || cand->kind == SymbolKind::DeclareSub)) {
+                node.name += sfx;
+                sym = cand;
+                break;
+            }
+        }
+    }
     if (sym) {
         sym->isReferenced = true;
         // 虚方法 (tB, B08d): 裸名引用自家的可覆盖成员 —— 只有 Me./obj. 那条解析路接了派发。
@@ -402,6 +420,21 @@ void SemanticAnalyzer::visit(IndexOrCallExpr& node) {
     // 判断是函数调用还是数组索引
     if (auto* ident = dynamic_cast<IdentifierExpr*>(node.callee.get())) {
         auto* sym = symTab_.lookup(ident->name);
+        if (!sym) {
+            // Windows API generic 名回退: 调用点在这里直接查符号表, 不走
+            // visit(IdentifierExpr)。与那一处同口径: `FooW`/`FooA` 的 Declare
+            // 存在时把 callee 名称改成该声明名, 后续参数校验和发码都按 Declare 走。
+            for (const char* sfx : {"W", "A"}) {
+                Symbol* cand = symTab_.lookup(ident->name + sfx);
+                if (!cand) cand = symTab_.lookupModule(ident->name + sfx);
+                if (cand && !cand->isBuiltin
+                    && (cand->kind == SymbolKind::DeclareFunc || cand->kind == SymbolKind::DeclareSub)) {
+                    ident->name += sfx;
+                    sym = cand;
+                    break;
+                }
+            }
+        }
         // 账 §56.50: VB6 **保留语句关键字** (Randomize/Kill/Load/Unload) 在语句位置
         // 永远是内建语句, 工程里同名的成员顶不掉它 —— 那枚成员只能靠限定接收者调
         // (PD pdRandomizeUI.ctl:301 `Me.Randomize`)。这里不挡一下, 同模块那枚 0 参成员

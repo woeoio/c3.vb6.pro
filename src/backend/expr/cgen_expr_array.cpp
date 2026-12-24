@@ -70,6 +70,24 @@ Vb6Type CCodeGen::resolveArrayElemType(ASTNode* typeRef) const {
     if (typeRef->kind == ASTNodeKind::FixedStringTypeRef) return Vb6Type::String;
     if (typeRef->kind == ASTNodeKind::SimpleTypeRef) {
         auto& simple = static_cast<SimpleTypeRef&>(*typeRef);
+        // b858: 类型库限定枚举类型 (`As WinSubHook.eMsg`) 的数组元素。
+        //  driver 按裸名登记 typelib TKIND_ENUM 为 EnumType(Long)，但 resolveArrayElemType
+        //  原先只拿整串 "WinSubHook.eMsg" 查符号 → miss → 回落 Variant/Object ⇒
+        //  `aMsgTbl() As WinSubHook.eMsg` 被发成 vb6_sa_ptr（Object 数组），元素里存的是
+        //  消息号整数，读出时 vb6_ObjectScalarDouble 把它当活对象 → 运行期 450。
+        //  窄门控：点号前缀 ∈ knownTypelibLibNames_ 且裸名在类型符号表里是 EnumType → Long。
+        {
+            const size_t dot858 = simple.name.rfind('.');
+            if (dot858 != std::string::npos && !knownTypelibLibNames_.empty()) {
+                std::string lib858 = simple.name.substr(0, dot858);
+                std::transform(lib858.begin(), lib858.end(), lib858.begin(), ::tolower);
+                if (knownTypelibLibNames_.count(lib858)) {
+                    if (auto* enum858 = lookupTypeSymbol(simple.name.substr(dot858 + 1))) {
+                        if (enum858->kind == SymbolKind::EnumType) return Vb6Type::Long;
+                    }
+                }
+            }
+        }
         Vb6Type t = typeSys_.resolveTypeName(simple.name);
         if (t != Vb6Type::Unknown) return t;
         // Fix 090by: VB6 内置对象类型 (VBA 标准对象, 无 typelib 符号) —
@@ -367,11 +385,11 @@ std::string CCodeGen::resolveArrayUdtElemCType(ASTNode* typeRef) const {
         // 需要在符号表中查找是否为 UserDefinedType 符号
         auto* sym = symTab_.lookup(simple.name);
         if (sym && (sym->type == Vb6Type::UserDefinedType || sym->kind == SymbolKind::UserDefinedType)) {
-            return "vb6_type_" + cIdent(simple.name);
+            return "vb6_type_" + cIdent(sym->name.empty() ? simple.name : sym->name);
         }
         sym = symTab_.lookupModule(simple.name);
         if (sym && (sym->type == Vb6Type::UserDefinedType || sym->kind == SymbolKind::UserDefinedType)) {
-            return "vb6_type_" + cIdent(simple.name);
+            return "vb6_type_" + cIdent(sym->name.empty() ? simple.name : sym->name);
         }
     }
     return "";
@@ -402,6 +420,28 @@ std::string CCodeGen::resolveArrayClassElemType(ASTNode* typeRef) const {
     // 引向并不存在的 vb6_<Cls>_<Method> 早绑定符号 —— 按"宁少列不可多列"排除。
     if (sym->kind == SymbolKind::Class) return simple.name;
     return "";
+}
+
+// 数组元素是类型库 COM 类型 (ComClass / ComInterface) 时返回该符号，否则 nullptr。
+// 与 resolveArrayClassElemType 对称：纯接口 (如 VBDX9.TLB 的 D3DXFont) 没有 coclass，
+// 同样只能从声明获取元素类型，`arr(i).Method` 才能按 raw vtable 早绑定发码。
+const Symbol* CCodeGen::resolveArrayComElemType(ASTNode* typeRef) const {
+    if (!typeRef) return nullptr;
+    if (typeRef->kind == ASTNodeKind::ArrayTypeRef) {
+        auto& arrType = static_cast<ArrayTypeRef&>(*typeRef);
+        return resolveArrayComElemType(arrType.elementType.get());
+    }
+    if (typeRef->kind != ASTNodeKind::SimpleTypeRef) return nullptr;
+    auto& simple = static_cast<const SimpleTypeRef&>(*typeRef);
+    if (simple.name.empty()) return nullptr;
+    // 工程内同名类优先于类型库 (与 cgen_decl_var 的前期绑定登记口径一致)。
+    if (!projectClassNameOf(simple.name).empty()) return nullptr;
+    const Symbol* sym = lookupTypeQualified(simple.name);
+    if (sym && (sym->kind == SymbolKind::ComClass
+                || sym->kind == SymbolKind::ComInterface)) {
+        return sym;
+    }
+    return nullptr;
 }
 
 } // namespace vb6c3

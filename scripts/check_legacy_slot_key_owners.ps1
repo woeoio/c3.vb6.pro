@@ -83,20 +83,23 @@ foreach ($pair in @(@('"get_"', 'return "get_"'), @('"put_"', 'return "put_"'), 
 }
 
 $p3 = CountWhere "ifaceSlotKeyNamed(" ""
-if ($p3 -ne 9) {
-    $fail += ("P3 槽键主人位数: 期望 9 = 定义 + ifaceSlotKey 转调 + legacy 那五站 + 第 186 刀带参写槽查询 + 新读者 (650b7bac), 实到 " + $p3)
+if ($p3 -ne 10) {
+    $fail += ("P3 槽键主人位数: 期望 10 = 定义 + ifaceSlotKey 转调 + legacy 那五站 + 第 186 刀带参写槽查询 + 新读者 (650b7bac) + 窗体 legacy Implements 槽键匹配 (b853), 实到 " + $p3)
 }
 foreach ($fn in @("driver_codegen_dup_module_vars.inc", "cgen_com.cpp")) {
     $c = CountWhere "ifaceSlotKeyNamed(" $fn
     if ($c -ne 1) { $fail += ("P3 legacy 那一站 " + $fn + ": 只许问一次槽键主人, 实到 " + $c) }
 }
-# cgen_iface_vtbl.cpp = 2: 铸槽键那一发 (:480 `s.slotKey = ifaceSlotKeyNamed(ifaceLower(written), d.kind, dir)`)
+# cgen_iface_vtbl.cpp = 3: 铸槽键那一发 (:480 `s.slotKey = ifaceSlotKeyNamed(ifaceLower(written), d.kind, dir)`)
 #   + 新读者那一发 (:1178 `ifaceSlotKeyNamed(ifaceLower(memberName), ASTNodeKind::PropertyDecl, setKind)`,
-#   提交 650b7bac = 视图接收者的零参裸读走 canonical 槽)。两处问的是**同一把去重键**
+#   提交 650b7bac = 视图接收者的零参裸读走 canonical 槽)
+#   + b853 窗体 legacy Implements 槽键匹配 (emitFormLegacyComIfaceImplTables:
+#   `implOfSlot.emplace(ifaceSlotKeyNamed(rest, kind, pk), declPtr.get())`, 实现成员
+#   `iSubclass_After/Before` 与 vtable 槽按同一把 canonical 键配对)。三处问的是**同一把去重键**
 #   —— 同问同一权威, 不是放宽 (台账 §56.38 A7 先例); 任何一处自己拼第二把键, 这个数会变并被点名。
 $p3v = CountWhere "ifaceSlotKeyNamed(" "cgen_iface_vtbl.cpp"
-if ($p3v -ne 2) {
-    $fail += ("P3 cgen_iface_vtbl.cpp: 期望 2 处 (铸槽键 :480 + 新读者 :1178, 提交 650b7bac), 实到 " + $p3v)
+if ($p3v -ne 3) {
+    $fail += ("P3 cgen_iface_vtbl.cpp: 期望 3 处 (铸槽键 :480 + 新读者 :1178, 提交 650b7bac + b853 窗体 legacy 槽键匹配), 实到 " + $p3v)
 }
 if ((CountWhere "ifaceSlotKeyNamed(" "cgen_util_classtype.cpp") -ne 3) {
     $fail += "P3 那一份文件: 读侧/写侧/带参写槽查询三位读者各问一次槽键主人, 别处再问就是第二位主人"

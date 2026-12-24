@@ -166,6 +166,41 @@ void vb6_UC_SetFont(void* font) {
     vb6_uc_applyFontNow();
 }
 
+/* 账 #305 第四百廿七刀 (blade-430 附带修列表底色): `UserControl.BackColor = v` 以前
+   只写全局 vb6_UserControl_BackColor (死变量, RTL 从不读), 没落到 host 窗口。于是
+   McListBox 这类靠 `UserControl.Cls` 铺底的 UC, Cls 走 vb6_GetControlBackColor(host)
+   → host 无 VB6_BackColorSet → 回落 COLOR_BTNFACE 灰, 而 VB6 里应是 UC 自己的白 BackColor
+   (参考 mclistbox_ref_vb.png 左/中列表纯白)。这里把赋值同时落到 host 窗口 (vb6_SetControlBackColor
+   自带 AutoRedraw 重铺 + 失效), 全局仍写一份给 `Me.BackColor` 读侧。
+   ⚠ 用 vb6_UserControl_hWnd (当前 UC 的 host, uc_host.c:277 在 UC 代码执行期设好),
+     与 vb6_UC_SetFont 走 vb6_ucCurrent 同一时机。 */
+void vb6_UC_SetHostBackColor(int32_t color) {
+    vb6_UserControl_BackColor = color;
+    HWND h = (HWND)vb6_UserControl_hWnd;
+    if (h) vb6_SetControlBackColor((void*)h, color);
+}
+
+/* UserControl.BorderStyle: 0=None, 1=Fixed Single。VB6 的 Fixed Single 是 1px
+   黑/灰经典外框，并把控件客户区向内缩 1px（ScaleWidth/ScaleHeight 相应变小）。
+   以前这里只写全局变量，host 窗口永远没边：SnowCalcBox 主面板 9 行控件因此
+   全部“裸奔”，看不到每行独立边框。落 WS_BORDER + SWP_FRAMECHANGED 让系统
+   重算 NC 区域，WM_SIZE 随后把新的 client 尺寸写进实例记录，UserControl_Resize
+   里的 Txt/cmdDrop 布局自动缩进。 */
+void vb6_UC_SetHostBorderStyle(int32_t borderStyle) {
+    vb6_UserControl_BorderStyle = borderStyle;
+    HWND h = (HWND)vb6_UserControl_hWnd;
+    if (!h || !IsWindow(h)) return;
+    LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
+    LONG_PTR want = (borderStyle == 1) ? (style | WS_BORDER)
+                                       : (style & ~((LONG_PTR)WS_BORDER));
+    if (want == style) return;
+    SetWindowLongPtrW(h, GWL_STYLE, want);
+    SetWindowPos(h, NULL, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                 | SWP_FRAMECHANGED);
+    InvalidateRect(h, NULL, TRUE);
+}
+
 void vb6_UC_SetFontFlag(int32_t which, int32_t value) {
     if (which == 0) {
         vb6_UserControl_FontBold = value ? -1 : 0;
@@ -248,7 +283,15 @@ void vb6_uc_autoRedrawSet(vb6_UCRec* r, int32_t on) {
 
 void vb6_uc_autoRedrawCls(vb6_UCRec* r) {
     if (!r || !r->adSurf.memDC) return;
-    vb6_uc_fillAmbient(r->adSurf.memDC, r->adSurf.w, r->adSurf.h, r->ambientBack);
+    /* 账 #305 第四百廿七刀: VB6 的 `UserControl.Cls` 用**控件自身**的 BackColor 铺底,
+       不是容器 ambient。McListBox 这类 UC 的 .ctl BackColor=白, 但改前这里一律填
+       r->ambientBack (容器灰 F0F0F0) → 列表底灰。vb6_UC_SetHostBackColor 已把 UC 的
+       UserControl.BackColor 落到 host 窗口 (VB6_BackColorSet), 故优先读它; 没设过
+       BackColor 的 UC (BackStyle=0 透明类, 如 czUI/ucSlider) 仍走 ambientBack, 零回归。 */
+    int32_t ole = r->ambientBack;
+    if (r->hwnd && GetPropW((HWND)r->hwnd, L"VB6_BackColorSet"))
+        ole = vb6_GetControlBackColor((void*)r->hwnd);
+    vb6_uc_fillAmbient(r->adSurf.memDC, r->adSurf.w, r->adSurf.h, ole);
 }
 
 /* 当前正在绘制的 UC 目标 DC (NULL = 不在绘制中)。见 vb6_UC_SetForeColor。 */
@@ -259,10 +302,49 @@ static HDC vb6_uc_activePaintDC = NULL;
    (见 cgen_assign_host_pseudo.inc), 不再只写全局变量。 */
 void vb6_UC_SetForeColor(int32_t ole) {
     vb6_UserControl_ForeColor = ole;
+    if (vb6_ucCurrent) vb6_ucCurrent->foreColor = ole;
     /* 目标 DC 不止 paint 那一档: ucTreeView 的 Draw 发生在事件里, 画在 AutoRedraw
        持久表面 (UserControl.hDC) 上, 那才是此刻要改色的 DC。 */
     HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
-    if (dc) SetTextColor(dc, vb6_uc_resolve_color(ole));
+    if (dc) {
+        COLORREF c = vb6_uc_resolve_color(ole);
+        SetTextColor(dc, c);
+        /* VB6 的 UserControl.ForeColor 同时决定 Print 文本色与 Line 画笔色。只设
+           SetTextColor 时 LineTo 仍用 DC 默认黑笔, 经典 3D 按钮的亮/暗边全黑。 */
+        HPEN np = CreatePen(PS_SOLID, 1, c);
+        if (np) {
+            SelectObject(dc, np);
+            vb6_UCRec* r = vb6_ucCurrent;
+            if (r) {
+                if (r->forePen) DeleteObject(r->forePen);
+                r->forePen = np;
+            } else {
+                DeleteObject(np);
+            }
+        }
+    }
+}
+
+/* 账 #305 第四百廿九刀: `UserControl.FillColor = v` 落 DC brush。
+   McListBox 选中项用 `UserControl.FillColor = TmpSelCol1` + Win32 `Rectangle hDC,...`
+   铺 SelColor 背景 (文字再画 m_SelForeColor 白)。改前 FillColor 只写死全局
+   vb6_UserControl_FillColor (写值即弃), hDC 里没有对应 brush → Rectangle 用默认刷
+   (白/空) 填 → 选中格只有边框、内部没铺 SelColor, 白字落白底看不见 (用户见"方框")。
+   仿 vb6_UC_SetForeColor: 把 solid brush 选进当前 DC, 并跟踪本实例上一枚 brush 删除。
+   ⚠ 只 SelectObject 不 DeleteObject 旧刷 = 每画一项漏一枚 GDI 对象 (ReDrawList 每行
+     都设 FillColor), 故必须删上一枚。 */
+void vb6_UC_SetFillColor(int32_t ole) {
+    vb6_UserControl_FillColor = ole;
+    HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
+    if (!dc) return;
+    HBRUSH nb = CreateSolidBrush(vb6_uc_resolve_color(ole));
+    if (!nb) return;
+    SelectObject(dc, nb);
+    vb6_UCRec* r = vb6_ucCurrent;
+    if (r) {
+        if (r->fillBrush) DeleteObject(r->fillBrush);   /* 已被 nb 换下, 安全删 */
+        r->fillBrush = nb;
+    }
 }
 
 /* ---------------------------------------------------------------------------
@@ -414,17 +496,6 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
        一个站点设一次，三条 DC 路径 (AutoRedraw / DIB / 目标) 都吃到。 */
     SetBkMode(dc, TRANSPARENT);
 
-    /* 账 <font-color>: 真 VB6 里 `UserControl.ForeColor = v` 会落到 hDC 的文本色,
-       控件里的 `DrawTextW UserControl.hDC, ...` 因此吃 ForeColor / SelectedForeColor。
-       C3 以前只把它写进 vb6_UserControl_ForeColor 全局, DC 文本色永远是黑的 ——
-       实测 uc12 选中页签标题 (SelectedForeColor=#CE00EF 品红) 与 uc9 "OPEN EDITOR"
-       (ForeColor=vbHighlightText 白) 全被画成黑字 (问题 1)。这里每条 DC 路径都先
-       按全局值设一次, 控件随后的赋值 (vb6_UC_SetForeColor) 再逐段覆盖。 */
-    {
-        int32_t fc = vb6_UserControl_ForeColor;
-        COLORREF cr = vb6_ColorToColorRef(fc);
-        SetTextColor(dc, cr);
-    }
     /* 嵌套绘制 (透明 UC 的 composeBelow 会给兄弟发 WM_PRINTCLIENT) 会进到这里:
        保存外层 DC, 回来后还原, 否则外层控件随后的 ForeColor 赋值落不到自己的 DC。 */
     HDC prevPaintDC = vb6_uc_activePaintDC;
@@ -434,7 +505,13 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
         if (transparent && composeBelow) {
             if (useDib) vb6_uc_composeBelow(hwnd, dc, cw, ch, r->ambientBack);
         } else if (!transparent) {
-            vb6_uc_fillAmbient(dc, cw, ch, r->ambientBack);
+            /* UC 自有 BackColor 优先于容器 ambient 底色: `UserControl.BackColor = v`
+               (如 SnowCalcButton 经典皮肤设 vbButtonFace) 必须真正铺满宿主窗口,
+               否则只写全局/host 属性而每次 WM_PAINT 仍被 ambient 盖回。 */
+            int32_t bg = r->ambientBack;
+            if (r->hwnd && GetPropW((HWND)r->hwnd, L"VB6_BackColorSet"))
+                bg = vb6_GetControlBackColor((void*)r->hwnd);
+            vb6_uc_fillAmbient(dc, cw, ch, bg);
         }
         /* 停写 AutoRedraw 之后那张位图当底图贴回去 (VB6 用 Picture=.Image 达到同一效果)。*/
         if (r->adSurf.memDC)
@@ -446,6 +523,11 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
     r->hdc = dc;
     vb6_UCSaved saved;
     vb6_uc_push(r, &saved);
+    /* 账 <font-color>: 真 VB6 里 `UserControl.ForeColor = v` 会落到 hDC 的文本色,
+       控件里的 `DrawTextW UserControl.hDC, ...` 因此吃 ForeColor / SelectedForeColor。
+       每实例 ForeColor 已迁进 r->foreColor (push 后会还原到全局), 这里在 push 之后
+       按当前实例值设 DC 文本色, 否则后建/后改的控件会把先前控件的字色污染掉。 */
+    SetTextColor(dc, vb6_uc_resolve_color(vb6_UserControl_ForeColor));
     vb6_uc_trace("paint.begin", r->desc->typeName, r->me);
     r->desc->paint(r->me);
     vb6_uc_trace("paint.end", r->desc->typeName, r->me);
@@ -491,7 +573,7 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
     vb6_uc_activePaintDC = prevPaintDC;
 }
 
-static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+static LRESULT CALLBACK vb6_uc_wndproc_core(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     vb6_UCRec* r = (vb6_UCRec*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
         case WM_NCCREATE: {
@@ -598,6 +680,12 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             // 捕获鼠标, 保证按下后拖出窗口仍能收到 UP/MOVE (VB6 隐式行为)
             if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) SetCapture(hwnd);
             else if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP) ReleaseCapture();
+            /* 账 #305 第四百卅三刀: VB6 里点控件即夺焦点 ⇒ 宿主窗口收到点击时主动 SetFocus,
+               让 WM_SETFOCUS → UserControl_GotFocus 触发 (McListBox 靠 m_HasFocus 画选中 icon
+               的虚线焦点框)。**仅当该 UC 真有 gotFocus 处理器才夺焦点** —— 否则会给无焦点事件的
+               UC (如 b722_uc_input 的输入子类化测试) 凭空插入 WM_SETFOCUS/KILLFOCUS, 打乱其
+               子类 hook 观察到的消息流 (实测 b722 Got 多出 PROC-IN msg=513/514 → output mismatch)。 */
+            if ((msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) && r->desc->gotFocus) SetFocus(hwnd);
             float sx = (float)(short)LOWORD(lParam);
             float sy = (float)(short)HIWORD(lParam);
             // 坐标换算到控件当前 ScaleMode 单位 (账 #175: 与 ScaleWidth/Move 同一个权威)
@@ -639,6 +727,33 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
         case WM_CAPTURECHANGED:
             break;
+        /* 账 #305 第四百卅三刀: WM_SETFOCUS/WM_KILLFOCUS → UserControl_GotFocus/LostFocus。
+           McListBox 靠 GotFocus 置 m_HasFocus=True, 才会在 ReDrawList 里对选中项 icon 画
+           DrawFocusRect 虚线框 (VB6 参考有此框, C3 此前焦点事件整条没接 ⇒ m_HasFocus 恒 False
+           ⇒ 无框)。仿鼠标那一路: push/pop 上下文 + 置空 hDC + 回调后重绘。无这两个事件的
+           UC, desc 槽为 NULL, 这里不转调, 行为不变。 */
+        case WM_SETFOCUS:
+            if (r && r->ready && r->desc && r->desc->gotFocus && r->me) {
+                vb6_UCSaved svf433;
+                vb6_uc_push(r, &svf433);
+                vb6_UserControl_hDC = NULL;
+                r->desc->gotFocus(r->me);
+                vb6_uc_pop(&svf433);
+                InvalidateRect(hwnd, NULL, FALSE);
+                UpdateWindow(hwnd);
+            }
+            return 0;
+        case WM_KILLFOCUS:
+            if (r && r->ready && r->desc && r->desc->lostFocus && r->me) {
+                vb6_UCSaved svf433;
+                vb6_uc_push(r, &svf433);
+                vb6_UserControl_hDC = NULL;
+                r->desc->lostFocus(r->me);
+                vb6_uc_pop(&svf433);
+                InvalidateRect(hwnd, NULL, FALSE);
+                UpdateWindow(hwnd);
+            }
+            return 0;
         /* 账 #305 第三百七刀: 宿主窗口里那批**属于容器窗体**的设计期子控件, 通知发给
            直接父窗口 = 本 UC 宿主。ComCtlsDemo 的 MainForm 就把 `Command4`("Pager Demo")
            authored 在 `ComCtlsDemo.CoolBar CoolBar1` 的 Begin 块里 —— 它的事件处理器
@@ -648,6 +763,16 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
            VB6 的 UserControl 宿主对"不属于自己"的子控件通知就是原样上抛, 这里照做。
            不会误伤 UC 自己的设计期子控件: 那些由 CreateDesign* 建, 控件 id 恒 0
            (hMenu 传 NULL), 窗体派发表里没有 0 这一格。 */
+        case WM_VSCROLL:
+        case WM_HSCROLL:
+            /* 设计面子控件 VScrollBar/HScrollBar: 滚动消息发给父窗 (本宿主),
+               先按 Win32 标准语义把位置落到控件上, 再派发 <Ctrl>_Change / _Scroll。 */
+            if (r && r->ready && r->desc && r->desc->designScroll && lParam) {
+                vb6_ScrollBarApplyNotify((void*)lParam, wParam);
+                r->desc->designScroll(r->me, (void*)lParam, (int32_t)(wParam & 0xFFFF));
+                return 0;
+            }
+            break;
         case WM_DRAWITEM:
             /* 账 #305 第390刀: 下拉弹窗那枚 owner-draw listbox 的通知仍落在本宿主
              * (见 uc_combo_mirror388.c 里 vb6_UC_ComboPopupOwnerDraw390 的注释),
@@ -657,6 +782,11 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_MEASUREITEM:
             break;
         case WM_COMMAND:
+            /* b829: 设计面子控件 (Edit) 的通知事件。EDIT 的 EN_CHANGE 发给父窗口
+             * (UC 宿主)，不经过 EDIT 自己的 WndProc；这里在向窗体转发前交给 cgen 发的
+             * designNotify 槽，按子控件名派发 <Ctrl>_Change。 */
+            if (r && r->ready && r->desc && r->desc->designNotify && (wParam & 0xFFFF0000u))
+                r->desc->designNotify(r->me, (void*)lParam, (int32_t)HIWORD(wParam));
             /* 账 #305 第391刀: 下拉镜像的 combo 自然 undrop → CBN_CLOSEUP 收我们的弹窗。
              * 只做收起, **不吞消息** —— 紧接着仍按原逻辑上抛给窗体, VB6 UC 自己的 combo 事件照跑。 */
             vb6_UC_ComboPopupCloseUp391((void*)hwnd, msg, (unsigned)wParam, (void*)lParam);
@@ -796,6 +926,62 @@ static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             break;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/* 账 #305: myButton 等 VB6 cSubclasser 控件把鼠标状态 (bInCtrl) 和部分滚轮/定时器逻辑
+ * 写在公有 zSubclass_Proc 里。宿主窗口过程跑完原处理之后，把这些消息回送给控件层，
+ * 对应 VB6 的 MSG_AFTER。此前只在 WM_TIMER 上转发，MyButton 收不到 WM_MOUSEMOVE ⇒
+ * bInCtrl 永远 False ⇒ MouseUp 里的 RaiseEvent Click 永不触发。
+ * A/B: C3_UC_MSGHOOK_OFF=1 关闭整条回送。 */
+static int vb6_uc_msgHookEnabled(void) {
+    static int msgHookOff = -1;
+    if (msgHookOff < 0) {
+        const char* e = getenv("C3_UC_MSGHOOK_OFF");
+        msgHookOff = (e && *e && *e != '0') ? 1 : 0;
+    }
+    return !msgHookOff;
+}
+
+static LRESULT CALLBACK vb6_uc_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    LRESULT lr = vb6_uc_wndproc_core(hwnd, msg, wParam, lParam);
+    switch (msg) {
+        case WM_TIMER:
+        case WM_MOUSEMOVE:
+        case WM_MOUSELEAVE:
+        case WM_MOUSEHOVER:
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
+        case WM_MOUSEWHEEL:
+        case WM_VSCROLL:
+        case WM_HSCROLL:
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+        case WM_KILLFOCUS:
+        case WM_SETFOCUS:
+        case WM_WINDOWPOSCHANGING:
+        case WM_WINDOWPOSCHANGED:
+        case WM_GETMINMAXINFO:
+        case WM_SIZE:
+            break;
+        default:
+            return lr;
+    }
+    if (!vb6_uc_msgHookEnabled()) return lr;
+    vb6_UCRec* r = (vb6_UCRec*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!r || !r->ready || !r->desc || !r->desc->msgHook || !r->me) return lr;
+    int32_t handled = 0, ret = 0;
+    vb6_UCSaved savedMh;
+    vb6_uc_push(r, &savedMh);
+    r->desc->msgHook(r->me, 0, &handled, &ret, (void*)hwnd, (uint32_t)msg,
+                     (uintptr_t)wParam, (intptr_t)lParam);
+    vb6_uc_pop(&savedMh);
+    if (handled) {
+        InvalidateRect(hwnd, NULL, FALSE);
+        return (LRESULT)ret;
+    }
+    return lr;
 }
 
 // Fix 112b: GDI+ 进程级初始化. 图表控件的绘制走 GdipCreateFromHDC, 而

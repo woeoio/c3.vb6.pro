@@ -61,6 +61,9 @@ inline const OwnedTempException* ownedTempExceptions() {
         //（目标不写），没变就转手写进目标。两条路都把 source 收下 ⇒ 与 AssignMove 同档。
         { "vb6_BSTR_AssignMoveIfOk", 1, '1', "store" },
         { "vb6_CDec",             0, '1', "ret" },
+        // by-value VARIANT 入参、按值返回 VARIANT（读取默认成员值）: 推导侧看到形参
+        // 原样返回 ⇒ '1'/'ret', 登记为例外 = 不提名; 与 scripts/owned_temp_keeps_164.txt 同源。
+        { "vb6_ComDefaultVariant", 0, '1', "ret" },
         { "vb6_DecimalAsVariant", 0, '1', "write" },
         { "vb6_DecimalToBSTR",    0, '1', "store" },
         { "vb6_DecimalToR8",      0, '1', "store" },
@@ -99,6 +102,9 @@ inline const OwnedTempException* ownedTempExceptions() {
         { "vb6_LoadResPicture",   1, '1', "write" },
         { "vb6_LoadResString",    0, '1', "write" },
         { "vb6_OctV",             0, '1', "store" },
+        // blade-458: raw-vtable Int64 参数适配（Variant → int64）。按值收 VARIANT 后
+        // 转交 vb6_VariantToLongPtr，推导侧记 '1'/'store' ⇒ 登记例外，不提名。
+        { "vb6_RawArgI64_V",      0, '1', "store" },
         { "vb6_RaiseError",       1, '1', "store" },
         { "vb6_SendKeys",         0, '1', "write" },
         { "vb6_VariantArrayGetVal",0, '1', "write" },
@@ -269,11 +275,16 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_App_LegalCopyright",
         "vb6_App_LegalTrademarks",
         "vb6_App_LogPath",
+        "vb6_App_OleRequestPendingMsgText",
+        "vb6_App_OleRequestPendingMsgTitle",
+        "vb6_App_OleServerBusyMsgText",
+        "vb6_App_OleServerBusyMsgTitle",
         "vb6_App_Path",
         "vb6_App_ProductName",
         "vb6_App_Title",
         "vb6_BSTR_Concat",
         "vb6_BSTR_ConcatFree",
+        "vb6_BSTR_DefaultMemberString",
         "vb6_BSTR_Empty",
         "vb6_BSTR_FixedSTR",
         "vb6_BSTR_FromANSIBuf",
@@ -287,6 +298,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_ChrB",
         "vb6_ChrW",
         "vb6_Clipboard_GetText",
+        "vb6_Clipboard_GetData",
+        // blade-455: WebView2 options get_* 的 out-BSTR —— CoTaskMemAlloc 新造、调用方(CoTaskMemFree)所有。
+        "vb6_ComOutBSTR",
         "vb6_Command",
         "vb6_ConReadKey",
         "vb6_ConReadLine",
@@ -301,6 +315,12 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_CStrByte",
         "vb6_CStrDate",
         "vb6_CStrDateFromBSTR",
+        // 账 #305 §11.296 (第四百五十九刀): Currency 的出字主人 (定点 4 位) —— 与 CStrDbl
+        // 那一对同形的三枚 + 定标整数入口, 交出去的都是现造的 BSTR, 归调用方所有。
+        "vb6_CStrCur",
+        "vb6_CStrCurFromBSTR",
+        "vb6_CStrCurFromVariant",
+        "vb6_CStrCurScaled",
         "vb6_CStrDbl",
         "vb6_CStrDblFromBSTR",
         "vb6_CStrDblFromVariant",
@@ -353,6 +373,9 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_ErrDefaultDescription",
         // Print#/Write# 的格式化族（交出去的都是新造的 BSTR，归调用方所有）
         "vb6_FileBoolText",
+        // 账 #305 §11.296: Currency 档的 Print#/Write# 出字 (同族, 现造 BSTR)。
+        "vb6_FileCurScaledText",
+        "vb6_FileCurText",
         "vb6_FileDateText",
         "vb6_FileLongText",
         "vb6_FileNumText",
@@ -424,6 +447,11 @@ inline const char* const* ownedTempOwnedReturnExits() {
         // C30-10 第五十六刀: Str$ 的两枚新出口同样是「mint 一枚新 BSTR」的站，
         // 不进这张表就没人管它的所有权（单实参调用会被 hoistOwnedTemp 放掉）。
         "vb6_StrDbl",
+        // 账 #305 §11.296: Str$(Currency) 同样是 mint 一枚新 BSTR 的站。
+        "vb6_StrCur",
+        // 账 #305 §11.297: Str$(LongLong / ULongLong) 同样是 mint 一枚新 BSTR 的站。
+        "vb6_StrLongLong",
+        "vb6_StrULongLong",
         "vb6_StrBool",
         // §11.264 (第二百八十二刀): `Str(<字符串>)` 的串槽 —— 返回侧同样是**现造一枚 BSTR**
         // (vb6_StrFromNumText 新造)。不进这张表就会被 hoistOwnedTemp 当成面外。
@@ -488,6 +516,7 @@ inline const char* const* ownedTempOwnedVariantExits() {
         "vb6_VarNotV",      // C30-10 第五十三刀: Not(Variant) 交出一枚**新造**的 VARIANT
         "vb6_AbsV",          // C30-10 第五十二刀: Abs(Variant) 交出一枚**新造**的 VARIANT
         "vb6_CallByName",
+        "vb6_Clipboard_GetData",
         "vb6_CVErr",
         // C30-11 第六十四刀: Int/Fix 的变体位各交出一枚新造的 VARIANT（其余四枚 HexV/OctV
         // 推导为 alias/store，走 ownedTempExceptions）。

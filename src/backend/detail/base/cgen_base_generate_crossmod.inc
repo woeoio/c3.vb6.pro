@@ -49,19 +49,37 @@
                 } else if (clsSym && clsSym->kind == SymbolKind::Class && clsSym->isInterface) {
                     knownIfaceVars_[varLower] = clsSym->name;
                 } else {
-                    // 账 #305 §11.108 (第一百二十六刀): 类模块的 Public 字段会被 stage 3.5
-                    // 跨模块注入成 `isExternal=true, sourceModule=<类名>` 的「模块级变量」符号
-                    // (实测 .temp/k125: FBox.cls 的 `Public A/B As Object` 在 FMain7 与 FC 两个
-                    // 消费模块里都成了 a/b)。它们**不是**全局变量 —— 裸名在消费模块里根本不可写,
-                    // 只有 `obj.A` 这种成员访问才成立 —— 让它们进 knownObjectVars_ 就是 §11.104
-                    // 那条「名字表里混着别的类的成员名」的污染源。标准模块的 Public Object 变量
-                    // (Fix 089) 仍走下面这一行。
-                    auto* srcMod = sym->sourceModule.empty() ? nullptr : symTab_.lookup(sym->sourceModule);
-                    const bool srcIsClassModule = srcMod && srcMod->kind == SymbolKind::Class;
-                    if (!srcIsClassModule) {
-                        knownObjectVars_.insert(varLower);
+                        // TypeLib 纯接口全局变量（如 VBDX9BAS 的 `Public CWD3DDevice9 As
+                        // Direct3DDevice9`）：与同模块 cgen_decl_var 的 P6.3 同口径登记到
+                        // knownTypedComVars_，否则消费模块把它当晚绑定 void*，生成
+                        // vb6_ComGetProp/ComCall 打向非 IDispatch 接口（Form1 里
+                        // CWD3DDevice9.TestCooperativeLevel 运行时崩在 vtable）。
+                        const Symbol* ifaceSymX = clsSym;
+                        if (!ifaceSymX || (ifaceSymX->kind != SymbolKind::ComClass
+                                           && ifaceSymX->kind != SymbolKind::ComInterface)) {
+                            ifaceSymX = lookupTypeQualified(sym->variableTypeName);
+                        }
+                        if (ifaceSymX && ifaceSymX->kind == SymbolKind::ComInterface) {
+                            knownTypedComVars_[varLower] = ifaceSymX;
+                            knownObjectVars_.erase(varLower);
+                        } else if (ifaceSymX && ifaceSymX->kind == SymbolKind::ComClass) {
+                            knownTypedComVars_[varLower] = ifaceSymX;
+                            knownObjectVars_.erase(varLower);
+                        } else {
+                        // 账 #305 §11.108 (第一百二十六刀): 类模块的 Public 字段会被 stage 3.5
+                        // 跨模块注入成 `isExternal=true, sourceModule=<类名>` 的「模块级变量」符号
+                        // (实测 .temp/k125: FBox.cls 的 `Public A/B As Object` 在 FMain7 与 FC 两个
+                        // 消费模块里都成了 a/b)。它们**不是**全局变量 —— 裸名在消费模块里根本不可写,
+                        // 只有 `obj.A` 这种成员访问才成立 —— 让它们进 knownObjectVars_ 就是 §11.104
+                        // 那条「名字表里混着别的类的成员名」的污染源。标准模块的 Public Object 变量
+                        // (Fix 089) 仍走下面这一行。
+                        auto* srcMod = sym->sourceModule.empty() ? nullptr : symTab_.lookup(sym->sourceModule);
+                        const bool srcIsClassModule = srcMod && srcMod->kind == SymbolKind::Class;
+                        if (!srcIsClassModule) {
+                            knownObjectVars_.insert(varLower);
+                        }
+                        }
                     }
-                }
             }
             else if (sym->isArray && sym->type == Vb6Type::UserDefinedType && !sym->variableTypeName.empty()) {
                 // Cross-module Public UDT *array* (`Public Tracers(0 To XRES-1) As TTracePoint`).

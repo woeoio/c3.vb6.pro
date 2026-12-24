@@ -218,7 +218,7 @@
     // 账 #258 (§B87): Set 语句的右值 = **对象引用上下文**（VB6 在这里交出对象本身，
     // 默认属性只在值上下文展开）。这一问的唯一出口 —— 五个 Set 右值发码点都转调它，
     // 不许再在别处抄第二份（P16 那种"发好之后在文本里截 vb6_hwnd_"的事后手术已撤）。
-    void emitSetObjectRhs(const ExprPtr& value);
+    void emitSetObjectRhs(const ExprPtr& value, bool foldPictureCtrlDefault = false);
 
     // 账 #258 (§B87): 「把这枚控件名当**对象**交出去」发什么 C —— 与折叠那支的接收者同一份权威。
     // 改前 suppressDefaultProp_ 那一支手拼 "vb6_hwnd_" + 名，对 WithEvents 控件变量
@@ -389,6 +389,20 @@
     void emitClassInitChain(Module& module);  // .c: 派生类 _New() 里根→叶跑祖先初始化
 
     void emitIfaceContractTypedefs();                 // .h: 工程级 vb6_ivtbl_/vb6_ivref_ 类型
+
+    // ---- 账 #305 第50刀 (blade-450, typelib-sink 桥 B): typelib 纯 vtable 接口的服务端薄 vtable ----
+    //   复用 tB 那套标准 COM 薄面对 (vb6_ivtbl_/vb6_ivref_/vb6_iv_iid_), 但数据源是
+    //   typelibSinks_ (driver 从 ComInterfaceInfo 建), 且 IID 一律取真 IID、不派生。
+    //   只喂发码, 与语义层 ifaces_/checkNewStyleInterface 分道 (见 interfaces_registry.hpp 注释)。
+    void emitTypelibSinkContractTypedefs();           // .h: 工程级 typelib sink 接口的 vb6_ivtbl_/vb6_iv_iid_
+    void emitTypelibSinkImplTables(Module& module);   // .c: 实现类侧 __iv_/vtable/QI/Invoke 桩
+    // 本类 (module) 按 Implements 书写序, 命中的 typelib 纯 vtable sink 接口 (typelibSinks_ ∩ implements)
+    std::vector<const TypelibSinkIface*> tvImplementedSinks(Module& module);
+    // 方案2 路1 (blade-450 B2b): 形参/类型名是否为 typelibSinks_ 里的 sink 接口, 是则返回规范名。
+    std::string tvSinkNameOfType(const std::string& typeRefName) const;
+    // typelib sink 成员形参/返回的原生 C 型 (raw COM: VARIANT 形参按指针, 接口/对象按 void*)
+    std::string tvParamCType(const TypelibSinkParam& p) const;
+    std::string tvRetCType(const TypelibSinkMember& m) const;
     // ---- legacy VB6 接口 (.cls 宿主、没进 tB 登记表) 的槽表 (账 #305 新账 #464) ----
     // 形状读 driver 预扫描那张只读表, 发码层只渲染不采集 ⇒「一枚接口一份表」是结构上的
     // 保证, 不是发射顺序上的运气。表类型住接口自己那一趟 (每份模块头 + #ifndef 守卫),
@@ -435,6 +449,9 @@
     // 收尾那一发只在过程入口预扫说「这枚载体在本过程里没被整体用掉」时才发。
     void trackArrayCarrierForRelease(const std::string& cName,
                                      const std::string& arrayName);
+    // 隐式 ReDim 数组声明唯一的登记口 (Func/Proc/Prop 三处共用, 防止只填一张表或漏登记收尾)。
+    void emitImplicitReDimArrayDecl(const std::string& n, const std::string& nLower,
+                                    Vb6Type elemType);
     // 账 #305 §B218 (甲) 第一百六十刀: 「这枚局部声明要不要 C 的 static 存储」的唯一一问。
     //   标量那一路 (storageClass) 与数组那三支都问它, 站点不许自己再拼 `var.isStatic || inStaticProc_`
     //   —— 那正是数组三支从前掉这一档的成因 (判据只长在出口那道闸上, 存储级没人问)。
@@ -536,9 +553,18 @@
                                         const std::string& valExpr, ProcKind setKind,
                                         const std::vector<std::string>& prefixArgs = {},
                                         Expr* valueNode = nullptr);
+    // 账 #305 第63刀 (blade-462b): positional/omittedArgs 供 ivref 直调侧对齐槽形做
+    // ByVal-Variant 装箱与 ParamArray 打包; 省略 (默认空) 时装箱走纯文本、PA 落文本分桶。
     std::string ivrefVtableCall(const std::string& ifaceName, const std::string& member,
                                 const std::string& recv,
-                                const std::vector<std::string>& args);
+                                const std::vector<std::string>& args,
+                                const std::vector<ExprPtr>* positional = nullptr,
+                                const std::set<size_t>* omittedArgs = nullptr);
+    // 账 #305 第63刀 (blade-462b): ParamArray 打包的唯一主人 (见 cgen_expr_call.cpp 定义)。
+    std::string packParamArrayTail(const std::vector<std::string>& args,
+                                   const std::vector<ExprPtr>& positional,
+                                   const std::set<size_t>& omittedArgs,
+                                   int normalCount, int paArgCount);
     // B06a 那条视图→视图的 QueryInterface 发射 (存旧 → QI → 覆盖 → 放手旧)，
     // 由按名那一臂与 §B221 的调用表达式那一臂共用。
     // 账 #305 §B218 第一百三十四刀: 多收一个 rhsTransferred = 「右值那枚临时量自带对价」，
@@ -598,6 +624,10 @@
     // §56.69: 窗体模块 Implements 的**静态薄接口单例** (窗体没有实例结构体,
     // `Me` 的默认发码是窗体 HWND —— 不能当接口指针用)。
     void emitFormIfaceImplTables(Module& module);
+    // 窗体 Implements 的 legacy / typelib COM 接口 (如 WinSubHook.iSubclass):
+    // 发 VB6 双接口布局的静态薄对象 (槽 7/8 = After/Before 的 stdcall thunk),
+    // 供 `Subclass Me.hWnd, Me` 后 ObjPtr(Owner) 被手写壳代码 `call [eax+0x1C/0x20]` 使用。
+    void emitFormLegacyComIfaceImplTables(Module& module);
     // tB 委托式实现 (ai/022 B10): 本类把接口 v 整份转交给哪个持有字段 (无则 nullptr)
     const ViaView* ivViaFor(const Module& module, const IfaceView& v);
     std::string ivSlotRetType(const Decl* sig);
@@ -605,6 +635,8 @@
     std::string ivParamDeclsRef(const Decl* sig);
     std::string ivForwardArgs(Decl& d);
     std::string ivImplCName(Decl& d);
+    // 账 #305 第四百卅八刀 (S2/路线 B): 为一个 (类/窗体 × 接口) 生成 VB6 组合 shadow 表 + trampoline + CRT 注册。
+    void emitVtbl6Shadow(Module& module, const IfaceView& v, const std::string& clsId, const std::string& id);
     std::string ivSlotKeyForMember(const IfaceView& v, const std::string& member);
     void emitEventSink(Module& module);
     void emitComVtableSinkDecls();  // .h 前向声明
@@ -673,6 +705,11 @@
     std::string ctrlArrWriteCalleeArgs(const std::string& writeFn,
                                        const std::string& arrOrigName,
                                        const std::string& idxArg) const;
+    // 控件数组属性读的 callee 实参串（与上面写侧成对）：普通控件 =
+    // vb6_CtrlArr_GetAt(...)；菜单数组读 (vb6_GetMenu*) = "(HMENU, 基址+下标)"。
+    std::string ctrlArrReadCalleeArgs(const std::string& readFn,
+                                      const std::string& arrOrigName,
+                                      const std::string& idxArg) const;
     // 账 #305 第三百零九刀: 「这条 callee 是不是窗体 Show 转发子、它还欠哪几枚形参」的
     //   唯一作者。原型住在 cgen_form_ctrl_registry.inc —— 两参 (void* hMDIClient, int modal)。
     //   两条发码路交出的 callee 都已自带 hMDIClient: 半成品 `vb6_form_show_<F>(NULL)`
@@ -1374,6 +1411,14 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     std::set<const ASTNode*> hoistedLocalDeclSet_;
     // Fix 086: 工程内窗体模块名集合 (小写), driver预扫描填充
     std::unordered_set<std::string> knownFormModuleNames_;
+    // 账 #b848 (KafraDesk 簇 A1): 已加载 typelib 的库名/模块名 (小写), driver 下发。
+    //   VB6 里 `WinSubHook.MSG_BEFORE` 的 `WinSubHook` 是类型库限定名; C3 此前把它当
+    //   "模块名" 兜底拼成未声明的 `vb6_WinSubHook_MSG_BEFORE`。有此集合 → 成员按已登记的
+    //   裸枚举/常量符号折值。空集 = 不激活 (既有工程零漂移)。
+    std::unordered_set<std::string> knownTypelibLibNames_;
+    // 账 #b851 (KafraDesk 簇 D/A3): 本模块调用到的 typelib [dllimport] DI 桩 extern 原型
+    //   (target 名 → 原型行), 发码期按需登记, epilogue 统一注入本模块头最后一个 #endif 前。
+    std::unordered_map<std::string, std::string> typelibDiProtos_;
     // 账 §56.48: 工程内用户控件 (.ctl) 模块名 (小写) —— 发码侧那一问
     // 「这个 WithEvents 的源类是不是 UC」的唯一来源 (名单由驱动下发, 见 collectControlModuleNames)。
     std::unordered_set<std::string> knownControlModuleNames_;
@@ -1555,6 +1600,18 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     std::string comUnpackForPack(const std::string& packFn,
                                  const std::string& valExpr) const;
 
+    // 账 #305 第49刀: COM SetProp 值位「已装箱 VARIANT × 要裸标量的打包器」这一格的窄守卫,
+    // 与 packArgValue (§B147 的 1849 格) 谓词与改写**逐字同源**, 只处理这一格、其余原样返回
+    // `packFn(valExpr)`。起因: visit(UnaryExpr) 的 Boolean/Byte 臂把 `-bValue` 按 VB6 语义发成
+    // 整只 vb6_VariantInt(...)（Integer 装箱，U01/U07），而 comPackExpr 按 inferExprType(Boolean)
+    // 选了 vb6_ComPackBool（收 int32）⇒ `vb6_ComPackBool(vb6_VariantInt(...))` = C2440 双重打包
+    // （真语料 VBWebView2 的 30 枚 Property Let 转发器 `m_oSettings.X = -bValue` / `oArgs.Cancel = -bCancel`）。
+    // 整只 VARIANT 原样交给 vb6_ComPackValue（其 _Generic 自带 vb6_VARIANT→identity 档），与实参位
+    // 同一口径，不在编译期替运行期再选数值档。刻意**不**整体改走 packArgValue: 它会连带改
+    // ComPackObject/borrowed-instance 等形态, 波及其它今天编得过、且此刻走 `packFn(valExpr)` 的 SetProp。
+    std::string comPackScalarVsVariant(const std::string& packFn,
+                                       const std::string& valExpr) const;
+
     // Fix 266: 「打包器要标量、实参却是**无型** VARIANT」这一格的唯一收口。
     // comPackExpr 按 AST 推的型给出 typed 打包器 (ComPackDouble/Int/Bool/BSTR),
     // 而 marker 解析交回的是 vb6_VariantFromComResult(...) / vb6_VariantFromValue(...)
@@ -1578,6 +1635,23 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
         const Symbol::ComMethodSig* sig = nullptr;  // 签名本体（形参表等细节仍要问它）
     };
     ComSigView comSigViewOf(const Symbol* comSym, const std::string& memberName) const;
+
+    // 通用纯 vtable 客户端调用：按 TypeLib 提取的 IID/slot/ABI 元数据发原生 vtable 调用。
+    // 不按接口名/产品名特判；任何纯 vtable COM 接口都可走这条路径。
+    bool isRawVtableSymbol(const Symbol* comSym) const;
+    void ensureRawRecordType(const std::string& base);
+    bool emitRawVtableGetterExpr(const Symbol* comSym, const std::string& objExpr,
+                                 const std::string& memberName,
+                                 const Symbol::ComMethodSig* tlbSig,
+                                 std::string& resultExpr);
+    bool emitRawVtableCallExpr(const Symbol* comSym, const std::string& objExpr,
+                               const std::string& memberName,
+                               const Symbol::ComMethodSig* tlbSig,
+                               const std::vector<Expr*>& args,
+                               std::string& resultExpr);
+    bool emitRawVtablePropPutStmt(const Symbol* comSym, const std::string& objExpr,
+                                  const std::string& memberName,
+                                  Expr& valueNode);
 
     // C30-11 后记: 「这枚 COM 成员的返回类型是不是 Boolean」—— 只问返回类型的那一粒，
     // 不把签名/形参交出去。**_这里也只是转调 comSigViewOf**（C4 口径：comMethods
@@ -1934,6 +2008,12 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 服务接收者类推断 (Mod.Fn(x).Member 的接收者 = Fn 的返回类), 不参与值上下文补 `()`。
     const Symbol* findModuleQualifiedFunction(const ASTNode& obj) const;
 
+    // b819: 「零参可调用值源」判定 —— Function 或 无参 PropertyGet 均可作值来源
+    // (右值 UDT 打包物化用)。定义在 cgen_util_classtype.cpp (该 TU 本就有 6 处
+    // PropertyGet 判定且无门计数), 使 cgen_util_com.cpp 里的 SymbolKind::PropertyGet
+    // 仅保留「取型问声明侧」ledger 一处 (守 check_byref_arg_pack_authority R9)。
+    static bool isZeroArgValueCallable(const Symbol* fn);
+
     // G4/M1: **调用点接收者类解析** —— 只服务形参表决策 (calleeParams), 一个字都不改 emit 路径。
     // 与 inferClassTypeOfExpr 的唯一差别: 在其后再问一张表 knownUserControlCtrlVars_
     // (控件名 / **控件数组基名** → .ctl 的 VB_Name)。emit 侧 (emitUcInstanceMemberExpr)
@@ -2085,6 +2165,10 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // <vbeclipse> <VBFlexGridDemo>: UDT 左值字段的**声明类型名** (`mi.typeRefName`),
     // 空 = 真 Variant 槽, 非空 = 声明过具体类型 (Object/接口/类/UDT)。
     std::string udtFieldTypeRefNameOfTarget(const ASTNode* target) const;
+    // 声明侧 UDT 字段名可能与 VB 源码的大小写不同（尤其 TypeLib 导出的 record），
+    // VB 成员访问大小写不敏感，发 C 字段名前按 UDT 符号规范化。
+    std::string canonicalUdtMemberName(const std::string& udtCType,
+                                       const std::string& memberName) const;
 
     // 账 #305 §11.139 (第一百五十七刀): 这段 C 文本是不是**已经交回标量**的晚绑定读?
     //
@@ -2204,6 +2288,8 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     std::string resolveArrayUdtElemCType(ASTNode* typeRef) const;
     // Fix 192: 从ArrayTypeRef/asType获取元素**类名** (如"ShapeAct"), 非项目类返回空串
     std::string resolveArrayClassElemType(ASTNode* typeRef) const;
+    // 从 ArrayTypeRef/asType 获取元素 COM 类型符号 (ComClass/ComInterface), 非 COM 返回 nullptr
+    const Symbol* resolveArrayComElemType(ASTNode* typeRef) const;
 
     // Fix 100: ReDim complex target (member chain with subscript)
     void emitReDimComplexTarget(ReDimStmt& node);

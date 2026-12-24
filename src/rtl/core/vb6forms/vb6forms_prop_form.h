@@ -56,6 +56,9 @@ void vb6_SetLabelWordWrap(void* hwnd, int32_t val);
 int32_t vb6_GetLabelBackStyle(void* hwnd);
 void vb6_SetLabelBackStyle(void* hwnd, int32_t val);
 // Menu属性 (P20-36)
+int32_t vb6_MenuResolveCommandId(void* menuHandle, int32_t menuId);
+int32_t vb6_MenuDynamicIndex(void* menuHandle, int32_t baseId, int32_t actualId);
+void vb6_MenuRegisterAlias(void* menuHandle, int32_t logicalId, int32_t actualId);
 void* vb6_GetMenuCaption(void* menuHandle, int menuId);
 void vb6_SetMenuCaption(void* menuHandle, int menuId, void* bstrCaption);
 int32_t vb6_GetMenuChecked(void* menuHandle, int menuId);
@@ -69,6 +72,15 @@ void vb6_SetMenuVisible(void* menuHandle, int menuId, int32_t val);
 // x < 0 / y < 0 表示“用当前鼠标位置”（VB6 缺省口径）。
 // `ownerHwnd` 是给 TrackPopupMenu 的宿主窗口（窗体 HWND 或 UserControl 的 HWND）。
 int32_t vb6_MenuTrackPopup(void* hMenu, void* ownerHwnd, int32_t x, int32_t y);
+// 可见性为 False 的顶层弹出菜单不挂到菜单栏 (VB6 不显示), 但仍要能作为
+// PopupMenu 参数弹出; 用 (ownerHwnd, 顶层菜单槽位) 注册/查找其 HMENU。
+void vb6_MenuRegisterPopup(void* ownerHwnd, int32_t pos, void* hPopup);
+void* vb6_MenuLookupPopup(void* menuBar, void* ownerHwnd, int32_t pos);
+/* 账 #305 第68刀: 顶层/子弹出菜单展开前 (WM_INITMENUPOPUP) 触发 VB6 menu*_Click 动态建项 */
+void vb6_MenuRegisterInitCallback(void* ownerHwnd, void* hPopup, void* fn);
+void vb6_MenuDispatchInit(void* ownerHwnd, void* hPopup);
+/* 账 #b851: 跨窗体 `FormX.PopupMenu FormX.Menu` —— proxyToken 来自 vb6_form_ctrl_<F>_<M>() */
+void vb6_MenuTrackPopupProxy(void* proxyToken, void* ownerHwnd);
 // 按钮Style属性 (P20-38)
 int32_t vb6_GetButtonStyle(void* hwnd);
 void vb6_SetButtonStyle(void* hwnd, int32_t val);

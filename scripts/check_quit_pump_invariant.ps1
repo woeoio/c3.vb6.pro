@@ -166,8 +166,20 @@ if ($bad.Count -eq 0) {
     $nRq = Count-Of $c2 'void vb6_Forms_RequestQuit\(void\)'
     if ($nQp -ne 1) { $bad += ("P5b vb6_Forms_QuitPending definition = " + $nQp + " (want 1: 两个主泵每轮问的就是它)") }
     if ($nRq -ne 1) { $bad += ("P5b vb6_Forms_RequestQuit definition = " + $nRq + " (want 1: 发码侧退出意头的唯一出口)") }
-    if ($c2 -notmatch 'void vb6_Forms_RequestQuit\(void\)\s*\{\s*g_formQuitPending = 1;\s*\}') {
-        $bad += 'P5b vb6_Forms_RequestQuit no longer just raises the pending intent (g_formQuitPending = 1) - 投一条撤不回的 quit 就是 C30-9 那个退出码 0'
+    # P5b vb6_Forms_RequestQuit: 只能"置可撤销的挂起意头", 绝不能再投裸 quit。
+    #   原始哨兵把整个函数体钉成 `void vb6_Forms_RequestQuit(void) { g_formQuitPending = 1; }`。
+    #   账 #305 第四百三刀把这条改成**按签名门控** (if (g_formCount == 0) g_formQuitPending = 1;):
+    #   VB6 真实语义是「最后一个窗体卸载才退程序」, 启动窗体 WM_DESTROY 时若还留着别的可见
+    #   窗体 (McListBox cmdDone: frmListBox.Show 后 Unload Me), 无条件置位会误判退出 (进程收摊)。
+    #   放宽不放松: 函数必须存在且唯一、体内仍置 `g_formQuitPending = 1;` (意头)、且绝不出现
+    #   `PostQuitMessage` —— 投裸 quit 的真回归仍被这条 (加上 P5a 全局 PostQuitMessage=0) 拦住。
+    $mRq = [regex]::Match($c2, '(?s)void vb6_Forms_RequestQuit\(void\)\s*\{.*?\}')
+    if (-not $mRq.Success) {
+        $bad += 'P5b vb6_Forms_RequestQuit body not found (剥注释后)'
+    } elseif ($mRq.Value -notmatch 'g_formQuitPending\s*=\s*1;') {
+        $bad += 'P5b vb6_Forms_RequestQuit no longer raises the pending intent (g_formQuitPending = 1) - 不置意头, 关最后一个窗体后没人告诉泵收工'
+    } elseif ($mRq.Value -match 'PostQuitMessage') {
+        $bad += 'P5b vb6_Forms_RequestQuit posts a raw (un-cancellable) quit again - 那正是 C30-9 登录转场那个撤不回、退出码 0'
     }
     $mReg = [regex]::Match($c2, 'void vb6_Forms_Register\([\s\S]*?\r?\n\}')
     if (-not $mReg.Success) { $bad += 'P5b vb6_Forms_Register body not found' }

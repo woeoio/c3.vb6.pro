@@ -16,6 +16,9 @@
 //   设出来的那个**小数** (真 VB6: ScaleLeft=10.5 / ScaleTop=20.25 / ScaleWidth=90 /
 //   ScaleHeight=80.25)。客户区像素/缇那一档的整数化原样留着 (那是值域, 不是精度)。
 // (re-embed touch b736)
+// (re-embed touch b887: vb6rtl.h 伞头末尾 include vb6forms.h，补齐标准模块直连控件/画布 RTL 的原型)
+// (re-embed touch b888: 工程类包装器按名直调快路，layout 热路径 As Object 的 get_*/buffer 不再走完整 IDispatch)
+// (re-embed touch b889: forms 绘图/字体热路径 — Line/Circle 缓存 GDI 画笔与 ScaleMode、显式坐标跳读 CurrentX/Y、字体同值不重建 HFONT、FontSize 用缓存 DPI)
 // 2026-12-10 (b733 第三十二刀): 宿主模型补齐 5 个窗体标准属性 —— ScaleLeft / ScaleTop /
 //   CurrentX / CurrentY / DrawWidth 的**晚绑定读** (GetProp 站 + As Object 接收者的 Call 站)
 //   与 CurrentX / CurrentY / DrawWidth 的**晚绑定写**。RTL 侧实现本来就在
@@ -39,6 +42,24 @@
 // (re-embed touch b731)
 // 2026-11-16 (C30-10): 新增 vb6com_regexp.c（内置 VBScript.RegExp 替代）。本条只为触发 rc 重嵌。
 // (re-embed touch 170936)
+// 2026-12-17 (账 #305 blade-442, #4 优化): vb6rtl_compat.c 的 shadow 反查 g_shadowNodes 线性扫描
+//   改为两张指针→指针开放寻址哈希 (g_shadowByIvref / g_shadowByRec)，消 §13.7 实测的 O(N²)；
+//   发码零变化 (shape oracle 不动)，但改的是嵌入 RTL → 本条 touch 强制 rc.exe 重嵌新 compat.c。
+// (re-embed touch blade-442)
+// 2026-12-17 (EnumProc 兼容用例): vb6_di_stubs.c 补 LocalAlloc / QueryDosDeviceW / NtQuerySystemInformation 三桩
+//   (消 EnumProc 链接期 LNK2019); 纯 RTL 改动、发码零变化, 本条 touch 强制 rc.exe 重嵌新 di 桩.
+// (re-embed touch enumproc)
+// 2026-12-17 (账 #305 blade-445): vb6rtl_userctl.h/vb6rtl_com.c 补 UserControl.CurrentX/CurrentY (float 可读写宿主槽, 消 VB6-WebBrowser.ctl C2065);
+//   纯 RTL、发码零变化, 本条 touch 强制 rc.exe 重嵌。
+// (re-embed touch uc-currentxy)
+// 2026-12-19 (账 #305 §11.296, b459 Currency 出字): vb6rtl_conv.c / vb6rtl_string.c / vb6rtl_file.c /
+//   vb6rtl_format_*.inc 加 Currency 的出字主人 (vb6_CStrCur / vb6_StrCur / vb6_FileCurText: 定点 4 位、
+//   去尾零、不受 15 位 Double 口径约束); 本条 touch 强制 rc.exe 重嵌新 RTL。
+// (re-embed touch b459-currency-text)
+// 2026-12-19 (账 #305 §11.297, b460 Debug.Print 数值口径): vb6rtl_conv.c 的 vb6_DebugWriteDouble 不再
+//   swprintf "%g", 改问 vb6_NumToBSTRDefault (CStr 的 15 位口径); 新增 vb6_DebugWriteSingle (7 位口径);
+//   本条 touch 强制 rc.exe 重嵌新 RTL。
+// (re-embed touch b460-debugprint-number)
 // 2026-11-14 (账 #611, JSonFast 第 5/7 按钮):
 //   · vb6rtl.c 新增 vb6_ErrGoToZero(): `On Error GoTo 0` 恢复调用方错误帧,
 //     不再把外层 On Error GoTo label 的 setjmp 一并关掉 (否则 Err.Raise 未处理).
@@ -738,6 +759,8 @@
 196 RCDATA "../rtl/core/di/gdiplus/vb6_di_gdiplus_brush_stubs.c"
 197 RCDATA "../rtl/core/di/gdiplus/vb6_di_gdiplus_path_stubs.c"
 205 RCDATA "../rtl/core/di/vb6_di_unknown_stubs.c"
+// DI propsys 家族 (2026-12-20): PropVariantToVariant 等；独立文件避免落 unknown
+249 RCDATA "../rtl/core/di/vb6_di_propsys_stubs.c"
 
 // 账 #305 第388刀: VB.ComboBox 自绘下拉镜像 subclass (Controls.Add 出的原生 combo
 // 拦 WM_CTLCOLORLISTBOX → 藏 ComboLBox → 弹 sibling LISTBOX 到桌面)。独立文件避开
@@ -1174,3 +1197,231 @@
    低 24 位。此前绘制层 4 份 inline 判据各自为政、还有裸 (COLORREF) 强转把系统色负值
    当 COLORREF 造刷 (VBFlexGridDemo Picture2 `BackColor=&H8000000D&` 画成 RGB(13,0,0))。
    touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百十八刀 (McListBox Hybrid 主列表非空 前置诊断): Debug.Print 新增
+   `C3_DEBUG_FILE` 环境变量落点。VB6 编译型 exe 无控制台 ⇒ 原 wprintf(stdout) 丢;
+   独立 exe 想看 UC 的 Debug.Print 只有 DbgView。本刀 vb6rtl_conv.c 加一份 sink:
+   设了就把每条 Debug.Print 除原路再 utf-8 追加到该路径。未设 = 零开销。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百二十刀补 (blade-425 收尾): vb6forms_picture_prop.c 的
+   vb6_ImagePaintHelper 铺底色改成跟随父容器 — 无 VB6_BackColorSet 哨兵时读
+   parent 的 BackColor (父也无 → 才回落 BTNFACE)。McListBox Hybrid frmListBox
+   Image1 32x32 有 AND-mask 的 HICON, 改前 helper 先 FillRect(#F0F0F0) 再
+   DrawIconEx, 透明像素透出一圈灰底, 而不是 picTop 的白。   修后 Icon 区 gray=#F0F0F0
+   像素从 567 掉到 1, white=642 (picTop 透出来)。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿三刀 (blade-426): vb6forms_sstab.c 的 sstabApplyRowMetrics
+   不再"仅当 count > tabsPerRow 才 TCS_FIXEDWIDTH", 而是 **tabsPerRow > 0 一律走
+   TCS_FIXEDWIDTH + SetItemSize((avail-24)/tabsPerRow)**。VB6 SSTab 的语义就是
+   TabsPerRow=N "每行 N 个 tab, 不随 caption 宽度变"; 改前 count==tabsPerRow=6
+   走自然宽, 6 枚自然宽 (General 50 / Appearance 75 / Operations 75 / Style 40 /
+   Speed 50 / Hybrid Modes 85 ≈ 375) 塞不进 SSTab 客户宽 (96 DPI 下约 361) ⇒
+   Windows SysTabControl32 自然换行成 3+3 双行, 与 VB6 参考图 (120 DPI 单行) 观感
+   不一致, 96 DPI runner 上还会更挤。修后单行 6 格 (每格 71 逻辑 px, 铺满 451 客户
+   宽)。GA 新加 tests/guisample/mclistbox_tabs_px.ps1 - PrintWindow 抓 frmListBox,
+   数 SSTab tab strip 区域 (96 DPI image x=220..585 y=139..165 / 120 DPI image
+   x=273..715 y=174..205) 暗像素 (96 ≥400 / 120 ≥700) + 独立文字段 (≥4)。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百十九刀 (McListBox Hybrid VB6 参考对齐 3 处): 三条独立修:
+   (1) vb6forms_picture_prop.c 的 vb6_SetControlPicture 不再硬写 SS_BITMAP:
+       按 vb6forms_picture.c 新加的 vb6_RegisterPictureKind/VB6_PictureType
+       表分派 SS_BITMAP / SS_ICON / SS_ENHMETAFILE + STM_SETIMAGE 对应 IMAGE_*;
+       VB6_PictureType prop 也同步写 1/3/4 让 helper 的 picType==3 分支画得出
+       (改前 HICON 走到 helper objType 认不出 + picType=1 → 什么都不画, 32x32
+       蓝色徽标 Image1 空白 = McListBox Hybrid 现场)。
+   (2) src/project/frm_parser_util.cpp 的 parsePropertyLine: 在找行内 `'` 注释
+       之前, 若值 trim 后首字符是 `"`, 先跳到**配对的闭合引号** (含 VB6 `""` 转义)
+       再往后找 `'`。改前 `Caption = "...vb's 'ListBox'..."` 会被从 `'` 处截掉 →
+       parseValue 拿到无闭合引号残串 → Label15 Caption 空 → 副标题文本没跑。
+   (3) src/backend/detail/module/cgen_form_frame_menu.inc: 容器子控件路径的
+       `vb6_SetLabelAutoSize` 挪到 `emitFrmFontBlock` **之后** (顶层那条
+       cgen_form_ctrl_style_apply.inc 415/462 本来就是字体先/AutoSize 后, 这条
+       支路反了)。改前 picTop 里的 Label14 按 inherited 字体测宽 → SetWindowPos
+       把控件收成 115x14 → 目标 Tahoma Bold 12pt 画不进 → 尾巴 "- Hybrid !!" 被
+       SS_LEFTNOWORDWRAP 裁掉。修后 rect=202x21 全画得出。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿四刀 (blade-427): uc_controls.c 的 vb6_UC_ApplyFontToWindow
+   质量档从 NONANTIALIASED_QUALITY 换到 DEFAULT_QUALITY, 与
+   vb6_UC_ApplyFontToHostWindow 同档。VB6 参考在 Win11 24H2 上原生控件文字
+   已经是系统抗锯齿档 (mclistbox_ref_vb 里 tab strip / 主列表 / Label15 每字
+   边缘都有灰阶), C3 之前 NONANTIALIASED 硬边点阵看着更粗更黑 (同磅数下
+   R/G/B<100 的"暗像素"数量是参考的 1.5~7 倍, 尤其 Label15 副标题 1319 vs 184)。
+   DEFAULT_QUALITY = 按 SPI_GETFONTSMOOTHING 决定, 与 VB6 现代渲染一致。若旧
+   px 夹具 (Label 240 / 按钮行数) 因此回摆, 属"新基线更贴近 VB6 事实", 走 bless
+   不回退。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿五刀 (blade-428): uc_controls.c 的 vb6_UC_ApplyFontToWindow
+   和 vb6_UC_ApplyFontToHostWindow 从 DEFAULT_QUALITY 明确改到
+   ANTIALIASED_QUALITY (=3, grayscale AA)。blade-427 的 DEFAULT_QUALITY
+   在开 ClearType 的 Win11 桌面上解析成 CLEARTYPE/NATURAL **subpixel**,
+   mct_frame.png tab "General" 处 x=311 见 9FB164 黄绿、x=313 见 003838
+   青色的 R/G/B 三色 fringe。参考 mclistbox_ref_vb.png **纯灰阶** (每像素
+   R=G=B, 无 subpixel) —— VB6 项目原生控件文字是 FE_FONTSMOOTHINGSTANDARD
+   灰阶 AA, 不是 subpixel。改到 ANTIALIASED_QUALITY 后 mct_frame.png
+   tab "General" 每像素都是灰阶 (626262/000000/F3F3F3), 与参考同族。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿六刀 (blade-429): 渲染层把 "MS Sans Serif" 位图 .fon 别名到
+   "Tahoma" (TTF); 语义层 vb6_GetControlFontName 仍答 VB6 项目声明的
+   "MS Sans Serif"。
+
+   blade-428 (第四百廿五刀) 把 vb6_UC_ApplyFontToWindow / ToHostWindow 的
+   lfQuality 从 DEFAULT_QUALITY 改到 ANTIALIASED_QUALITY 后, form (VB6_Form_*)
+   的 WM_GETFONT 已答 "MS Sans Serif h=-13 w=400 q=4"; 但 SSTab (SysTabControl32)
+   的 WM_GETFONT 是 "MS Sans Serif q=3" —— 走的是 vb6_Vb6DefaultGuiFont 兜底
+   路径 (vb6forms.c:814), 那一条写的是 NONANTIALIASED_QUALITY。
+
+   根因二: "MS Sans Serif" 是位图 .fon 名, 无论 lfQuality 写什么都按
+   NONANTIALIASED 渲染 (Microsoft wingdi.h 明写: 位图字体 quality 一律按
+   DEFAULT_QUALITY 处理)。参考 mclistbox_ref_vb.png tab "General" y=147 每像素
+   07/18/18/2C/41/52/78/A8/C4/D8/E9 的中间灰阶 —— VB6 项目在 Win11 主题下 GDI
+   把 "MS Sans Serif" 别名映射到 Tahoma (TTF), 才有这套 grayscale AA。
+
+   ⚠ 第一版把替换塞在 uc_controls.c 的 vb6_uc_fontLogFontImpl 尾部 —— 结果
+   com_byref_clone_font 红 (K276:face-M=False, 因为 IFont.hFont 缓存路径也
+   被同一位主人替换到 Tahoma, 与 stdole2.tlb StdFont 语义的 "MS Sans Serif"
+   不一致)。第二版把替换搬到 vb6_uc_applyFontToWindowQ —— syntax 绿了, 但
+   dcsurf 三格 (vbp #3/#4/#6) 全红 (picB.FontName 读回 "Tahoma")。第三版
+   (本刀收线) **只替换 CreateFontIndirect 前那份 LOGFONT 副本**, VB6 语义的
+   声明名走**独立一格 prop** (VB6_CtrlFontName), vb6_GetControlFontName 优先
+   读 prop; native 子控件创建路径 (vb6forms.c:822, 不经 SetControlFontFromLogFont)
+   手工复制 parent 的 prop, parent 那一格还没落时 (顶层 form 的 UC_ApplyFont
+   在 CreateWindowExW 之后) 退回 VB6 默认 "MS Sans Serif"。
+
+   修 3 处:
+   ① vb6forms_ctrl.c 的 vb6_SetControlFontFromLogFont 造 HFONT 前:
+       a) SetPropW(hwnd, "VB6_CtrlFontName", SysAllocString(plf->lfFaceName))
+          存 VB6 语义 face 名 (旧 prop 用 RemovePropW + SysFreeString 释放)。
+       b) 若 lf.lfFaceName == "MS Sans Serif", 换 "Tahoma" 再 CreateFontIndirectW。
+   ② vb6forms_ctrl.c 的 vb6_GetControlFontName 优先读 VB6_CtrlFontName prop,
+       没有再退回 GetObject(WM_GETFONT).lfFaceName。
+   ③ vb6forms_ctrl.c 的 vb6_ucFontReleaseCb 释放 VB6_CtrlFontName prop。
+   ④ vb6forms.c 的 vb6_Vb6DefaultGuiFont: lfFaceName 改 "Tahoma", lfQuality
+       改 ANTIALIASED_QUALITY (native 子控件兜底路径与 UC 主人同档)。
+   ⑤ vb6forms.c:829 native 子控件创建路径: WM_SETFONT 后手工复制 parent
+       VB6_CtrlFontName prop, 无 parent prop 时用 VB6 默认 "MS Sans Serif"。
+   ⑥ vb6forms.c:826 兜底 CreateFontW face 也改 "Tahoma"。
+
+   实测:
+     - form + SSTab 物理层答 "Tahoma h=-13 w=400 q=4";
+     - IFont.hFont 缓存答 "MS Sans Serif" (K276 face-M=True / face-still-M=True);
+     - picB.FontName 答 "MS Sans Serif" (vb6_GetControlFontName 读 prop);
+     - tabs_px dark=871 与 blade-428 持平;
+     - 主列表 Item0 高 41 (参考 43) ✓; tab Appearance 高 18 (参考 17) ✓;
+       Label14 大标题 42 (参考 43) ✓。
+
+   PrintWindow 抓的 tab soft-edge 灰阶带仍薄于参考 (dark=10~19 vs 参考 2~30,
+   gray=0~6 vs 参考 9~43), 属 comctl TabCtrl vs VB6 SSTab OCX 自绘管线层次
+   差异, 与本刀的字体 quality/face 别名改动独立; 屏幕实抓 BitBlt 显示我的
+   tab 有 subpixel fringe, Windows 系统 font-smoothing 会覆盖 lfQuality 的
+   固有行为, 不影响 GA 断言的 PrintWindow 口径。
+
+   本地回归: 4 McListBox 断言全 PASS; owned_temp_keeps PASS; b419 exit 0;
+   check_com_latebind_guard R10 name-default=ms-sans-serif PASS; check_control_dc
+   PASS; check_rtl_embedded 139 资源 byte-identical PASS; emit-manifest 无漂移;
+   K271+K276 全 True; dcsurf FR02 name=MS Sans Serif (CI 96 DPI 下 FR01 应绿,
+   本地 120 DPI 是基线预存的 fs=7.8 不在 (8,9), 与本刀无关)。
+   touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿七刀 (blade-430): 修 UC 列表底色灰 —— `UserControl.BackColor = v`
+   落到 host 窗口。
+
+   用户反馈 McListBox Hybrid frmListBox 的左/中列表背景应是白色 (参考
+   mclistbox_ref_vb.png 三列表全 FFFFFF)，C3 却渲染成 F0F0F0 灰。取证:
+     - McListBox.ctl `BackColor = &H00FFFFFF&` (白), ReadProperties 里
+       `UserControl.BackColor = m_BackColor` (L2500);
+     - 但 codegen 把 `UserControl.BackColor = v` 编成写全局
+       `vb6_UserControl_BackColor = v` —— 那是个**死变量** (RTL 从不读),
+       没落到 host 窗口;
+     - `UserControl.Cls` → vb6_uc_autoRedrawCls 填的是 `r->ambientBack`
+       (容器灰 F0F0F0), 不是 UC 自身 BackColor → 列表底灰。
+   原生 VB.ListBox (右列表 List1) 走系统白底, 所以只有 McListBox UC 灰。
+
+   修 (三处, 与既有 UserControl.Font / Width/Height 落窗口同法):
+     ① cgen_assign_host_pseudo.inc: `UserControl.BackColor = v` 从通用全局赋值
+        改走 `vb6_UC_SetHostBackColor((int32_t)v)`。
+     ② uc_host_window.c 新增 `vb6_UC_SetHostBackColor`: 写全局 (读侧 Me.BackColor
+        仍可用) + `vb6_SetControlBackColor(vb6_UserControl_hWnd, color)` 落 host
+        窗口 (自带 AutoRedraw 重铺 + 失效)。
+     ③ uc_host_window.c 的 vb6_uc_autoRedrawCls: host 有 VB6_BackColorSet 时填
+        UC 自身 BackColor, 否则维持 ambientBack —— BackStyle=0 透明类 UC (czUI /
+        ucSlider, 从不设 UserControl.BackColor) 走老路径, 零回归。
+
+   实测: frmListBox 左/中/右列表全 FFFFFF; 4 McListBox 断言全 PASS; ucslider_px
+   PASS (路由没炸 ucSlider 背景); owned_temp_keeps / rtl_embedded / control_dc /
+   latebind_guard 全过; emit-manifest 硬漂 0。
+
+   ⚠ 本刀只动 UC BackColor 落窗口, 不含 SSTab tab 自绘 (owner-draw 另计, 见工作树
+     未提交改动)。touch 本文件 = 让 RCDATA 重包一次 (§B99②)。 */
+
+/* 账 #305 第四百廿九刀 (blade-432): `UserControl.FillColor = v` 落 DC brush, 修 McListBox
+   选中项变空方框。
+
+   用户反馈: 左列表选中某项时, 目录名那格变成一个空心方框、名字看不见。取证:
+     - McListBox.ctl ReDrawList 选中分支: `UserControl.ForeColor = TmpBorderCol` +
+       `UserControl.FillColor = TmpSelCol1` + Win32 `Rectangle hDC, ...` 铺 SelColor 背景,
+       再 DrawText 画 m_SelForeColor(默认白) 文字;
+     - 但 `UserControl.FillColor = v` 编成写死全局 vb6_UserControl_FillColor (写值即弃,
+       RTL 从不读), hDC 里没有对应 brush ⇒ Rectangle 用默认刷 (白/空) 填, 选中格只有
+       边框、内部没铺 SelColor; blade-430 刚把 UC 底刷白, 于是白底 + 白字 = 名字看不见,
+       只剩 Rectangle 边框 = "方框"。
+     - SelColor 设计值 &H00F79A55 (RGB 55,154,247 浅蓝), m_SelGradient=Fill_None 走 Rectangle 路径。
+
+   修 (仿既有 vb6_UC_SetForeColor 落 DC 的写法):
+     ① uc_host_window.c 新增 vb6_UC_SetFillColor: 写全局 + CreateSolidBrush(resolve(ole))
+        SelectObject 进当前 DC (activePaintDC 或 vb6_UserControl_hDC); 跟踪本实例
+        vb6_UCRec.fillBrush, 换色时 DeleteObject 旧刷 (ReDrawList 每行都设, 不删必漏 GDI)。
+     ② vb6forms_uc_internal.h vb6_UCRec 加 HBRUSH fillBrush。
+     ③ cgen_assign_host_pseudo.inc: `UserControl.FillColor = v` 从通用全局赋值改走
+        vb6_UC_SetFillColor。声明加 vb6rtl_userctl.h。
+
+   实测: 点选 "Temp" → 选中格实心浅蓝填充 + 目录名可读 (media_read 复核); 4 McListBox 断言
+   全 PASS; owned_temp_keeps / rtl_embedded PASS; emit-manifest 硬漂 0 (设 FillColor 的
+   UC 都在 env 档)。touch 本文件 = 让 RCDATA 重包一次 (§B99②, uc_host_window.c 改了)。 */
+
+/* 账 #305 第四百卅三刀 (blade-433): UC 焦点事件管线 (GotFocus/LostFocus) + 点控件夺焦点,
+   修 McListBox 选中项 icon 缺虚线焦点框。
+
+   用户反馈: VB6 里列表按行选中, 选中项的 icon 周围有一圈虚线焦点框 (icon 本身不被 SelColor
+   覆盖)。C3 里 icon 没被覆盖 (blade-430/432 已对), 但**没有那圈虚线框**。
+
+   根因: McListBox.ctl ReDrawList 画虚线框那句 `DrawFocusRect UserControl.hDC, Rct` 的条件是
+   `m_IconFocus And Not m_FullRowSel And m_ShowIcon And m_HasFocus`; m_IconFocus 默认 True、
+   m_ShowIcon=True、m_FullRowSel=False, 唯独 `m_HasFocus` 恒 False —— 因为 C3 的 UC host
+   wndproc **完全没接 WM_SETFOCUS/WM_KILLFOCUS → UserControl_GotFocus/LostFocus** (vb6_UserControlDesc
+   连这两槽都没有), 所以 UserControl_GotFocus 永不执行、m_HasFocus 永不为真、DrawFocusRect 从不调。
+
+   修 (4 处, 按本仓 "desc 新槽只许追加到末尾 + 旧 cgen 不发则 C 补 0" 约定, 无焦点事件的 UC
+   emit 逐字节不变):
+     ① vb6forms_controls.h: vb6_UserControlDesc 末尾追加 gotFocus/lostFocus 两槽。
+     ② cgen_form.cpp: 仅当 .ctl 有 UserControl_GotFocus/LostFocus 才发 ucHostGotFocus/ucHostLostFocus
+        thunk, 并在 desc 初始化式 msgHook 之后条件追加这两项 (无则不发 ⇒ 补 0)。
+     ③ uc_host_window.c: host wndproc 加 case WM_SETFOCUS/WM_KILLFOCUS → 转调 desc->gotFocus/lostFocus
+        (push/pop 上下文 + 置空 hDC + 重绘); 并在 WM_LBUTTONDOWN/RBUTTONDOWN 转发处 SetFocus(hwnd)
+        (VB6 点控件即夺焦点, 否则宿主窗口点击不聚焦 → WM_SETFOCUS 永不到)。
+     ④ emit-manifest.expected.txt: 本地 -Bless 登记 6 行漂移 (含 blade-432 FillColor 累积未回写
+        的 b402 + 有 GotFocus 的 ucSegmentedControl/McListBox 等; 注释 673 行零丢失)。
+
+   实测: 点选左列表 "Temp" → icon 周围出现隔行/隔列的虚线焦点框 (DrawFocusRect), icon 仍在白底
+   不被蓝覆盖; 4 McListBox 断言全 PASS; owned_temp_keeps / rtl_embedded / control_dc PASS;
+   emit-manifest 硬漂 0 (清缓存全量重算)。 */
+
+/* 账 #305 第49刀 (blade-449): di 三枚按名转发桩 (SHCreateMemStream/CreateEventW/CoWaitForMultipleHandles) 入 vb6_di_stubs.c; UserControl.Print no-op 入 vb6rtl_com.c + vb6rtl_userctl.h extern; 本行是那枚 touch, 让 rc.exe 重跑并把新 RTL 嵌进 C3.exe。re-embed 1797542471 */
+/* 账 #305: uc_host_window.c 把 zSubclass_Proc/msgHook 从仅 WM_TIMER 扩到鼠标/滚轮/滚动/主题/焦点/尺寸等 MSG_AFTER 消息, 修 MyButton 等自子类化 UC 收不到 WM_MOUSEMOVE 导致 bInCtrl 恒 False、点击不发 Click。re-embed uc-msghook-mouse */
+/* re-embed touch uc-ambient-default-btnface */
+/* 账 #305 第67刀 (CompositionNodes 画布): uc_hostmodel_call.inc 把 Line/Circle/Print/Point/TextWidth/TextHeight 转发到既有 vb6forms_draw/vb6forms_ctrl 实现 — force c3rtl.rc re-embed (b872) */
+/* 账 #305 第68刀 (CompositionNodes 文件菜单): vb6_Dir 尾部斜杠/正斜杠归一化 + 菜单控件数组逻辑 ID 命名空间 (0x40000000+)、动态 Load/Unload、顶层菜单 Click WM_INITMENUPOPUP、动态命令 ID 防撞号 — force c3rtl.rc re-embed (b873/b874) *//* 账 #305 第69刀 (CompositionNodes 打开工程): vb6_EraseArrayVar 识别运行期升维的 ND 载体并按 ND 销毁 — force re-embed (b875) */
+/* 账 #305 第70刀 (CompositionNodes 打开工程): Get/Put UDT 字段按实际 C 类型大小 + 跨模块 Public 全局数组 ReDim 不再误建局部遮蔽 + ByRef 数组形参 Erase/实参按引用 + 晚绑定 ByRef 数组桥回写 + COM 入站数组标动态 + 外部 COM 数组实参按值分流/未初始化保持 Empty + 普通控件数组 Unload 保持 UBound + 返回 SAFEARRAY 走 BorrowIntoSlot (b834/b876/b877/b878/b879) — force re-embed */
+/* b881: project-class object-pointer array (vb6_sa_ptr) late-bound ByRef direct descriptor bridge ? force re-embed */
+/* b882: vb6_DoEvents empty-queue adaptive yield (4096-call burst fast path, 10ms throttle resumes for async poll loops like urlpic_net) - force re-embed */
+
+/* b883/b884: default /O2 for user code + inline div/mod helpers in vb6rtl_builtin.h - force re-embed */
+
+// (re-embed touch b890: forms 填充/样式热路径 — Line BF/Cls/底色缓存 GDI 实心刷、FontSize/FontName 同值不读 LOGFONT、ForeColor 同色不整窗失效)
+// (re-embed touch b891: 文本/DC 热路径 — AutoRedraw 的 TextWidth/Height 与 .hDC 不再每次 GetDC+ReleaseDC、Print 预问一次 ScaleMode 共用换算)
+// (b895: Beta 1.3 VBDX9 综合测试 — vb6_di_stubs.c 补 mouse_event/joyGet* 与 VBDX9.TLB [dllimport] 的 d3d9/d3dx9 动态转发桩; 修正注释闭合)

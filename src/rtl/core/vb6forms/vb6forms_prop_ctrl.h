@@ -67,6 +67,8 @@ void vb6_SetAlignment(void* hwnd, int align);
 // 0=vbAlignNone, 1=vbAlignTop, 2=vbAlignBottom, 3=vbAlignLeft, 4=vbAlignRight
 int vb6_GetControlAlign(void* hwnd);
 void vb6_SetControlAlign(void* hwnd, int align);
+/* 刀B #111: 窗体尺寸变化时按 VB6_Align 重停靠全部直接子控件 (vb6_InvokeFormResize 调) */
+void vb6_ApplyChildDocks(void* parent);
 
 // P13.6: TabIndex/TabStop
 int vb6_GetTabIndex(void* hwnd);
@@ -125,6 +127,7 @@ void vb6_SetSmallChange(void* hwnd, int change);
 // 残差 #6: 给 SCROLLBAR 子类化，按 VB6 ThunderRT6*ScrollBar 的实测观感自绘
 //（240 底 + 左边 1px 白 + 中线 1px 白）。原生控件在 33x31 放不下两根箭头，一个像素都不画。
 void vb6_InstallScrollBarSubclass(void* hwnd);
+void vb6_ScrollBarApplyNotify(void* hwnd, WPARAM wp);
 
 // P13.11b: ProgressBar properties (VB6 ProgressBar / msctls_progress32)
 // Min/Max/Value: VB6 默认 0 / 100 / 0
@@ -186,6 +189,11 @@ void*  vb6_ImageList_ListImages(void* slot);               // ImageList1.ListIma
 void*  vb6_ImageList_ListImages_Add(void* slot, int32_t index, const wchar_t* key, void* pic);
                                                            // ListImages.Add(..) → ListImage 对象
 void*  vb6_ImageList_PictureAt(void* slot, int32_t index);  // ListImage.Picture (1 基)
+// b854: ImageList 本体也是 IDispatch（RagButtonResource.ImageResource 返回它，
+// myImageList.ListImages("key").Draw 要晚绑定到 ListImages 属性 + ListImage.Draw）。
+// ListImages(key) 单参形态由 vb6_MemberObj_ImageList_Item 直接交回 ListImage 对象。
+void*  vb6_MemberObj_ImageList_Item(void* slot, void* variant);
+void   vb6_ImageList_DrawAt(void* slot, int32_t index, void* hdc, int32_t x, int32_t y, int32_t style);
 
 // P13.11d: StatusBar properties (VB6 StatusBar / msctls_status32, 见 vb6forms_statusbar.c)
 // 复刻口径: **不加载 mscomctl.ocx**, 用 comctl32 的 msctls_status32 自己算面板文本
@@ -271,6 +279,7 @@ void    vb6_ListView_Init(void* hwnd, int32_t view, int32_t gridLines, int32_t f
                           int32_t multiSelect, int32_t checkBoxes, int32_t hideHeaders,
                           int32_t allowColReorder, int32_t labelEdit);
 int32_t vb6_ListView_GetView(void* hwnd);
+int32_t vb6_ListView_GetArrange(void* hwnd);
 int32_t vb6_ListView_GetGridLines(void* hwnd);
 int32_t vb6_ListView_GetFullRowSelect(void* hwnd);
 int32_t vb6_ListView_GetMultiSelect(void* hwnd);
@@ -282,6 +291,7 @@ int32_t vb6_ListView_GetSorted(void* hwnd);
 int32_t vb6_ListView_GetSortKey(void* hwnd);
 int32_t vb6_ListView_GetSortOrder(void* hwnd);
 void    vb6_ListView_SetView(void* hwnd, int32_t val);
+void    vb6_ListView_SetArrange(void* hwnd, int32_t val);
 void    vb6_ListView_SetGridLines(void* hwnd, int32_t val);
 void    vb6_ListView_SetFullRowSelect(void* hwnd, int32_t val);
 void    vb6_ListView_SetMultiSelect(void* hwnd, int32_t val);
@@ -371,6 +381,7 @@ wchar_t*  vb6_OleCon_GetClass(void* hwnd);
 wchar_t*  vb6_OleCon_GetSourceDoc(void* hwnd);
 wchar_t*  vb6_OleCon_GetSourceItem(void* hwnd);
 void*   vb6_ListView_ListItemAt(void* hwnd, int32_t index);
+void*   vb6_ListView_SelectedItem(void* hwnd);
 void*   vb6_ListView_ColumnHeaderAt(void* hwnd, int32_t index);
 void*   vb6_ListView_GetColumnKey(void* hwnd, int32_t idx);
 int32_t vb6_ListView_GetColumnIndexByKey(void* hwnd, void* keyBstr);

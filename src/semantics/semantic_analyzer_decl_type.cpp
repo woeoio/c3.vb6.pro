@@ -118,6 +118,72 @@ static bool evalEnumMemberConstInt(ASTNode* expr, int64_t& result, const Scope* 
 }
 
 
+// b852: constants are not registered yet during the Type/Enum/Delegate pre-scan
+// (semantic_analyzer.cpp Pass 1 runs the pre-scan before registerDecl), so UDT
+// fixed-array bounds are folded in a second pass right after registerDecl.
+void SemanticAnalyzer::fillTypeMemberFixedBounds(TypeDecl& node) {
+    Symbol* typeSym = symTab_.lookupModule(node.name);
+    if (!typeSym || typeSym->kind != SymbolKind::UserDefinedType) return;
+    for (const auto& memberPtr : node.members) {
+        auto itMi = std::find_if(typeSym->udtMembers.begin(), typeSym->udtMembers.end(),
+            [&](const Symbol::UdtMemberInfo& m) {
+                return Symbol::toLower(m.name) == Symbol::toLower(memberPtr->name);
+            });
+        if (itMi == typeSym->udtMembers.end()) continue;
+        Symbol::UdtMemberInfo& mi = *itMi;
+        // b862: 定长串标量成员的 N 也在这里补折 (声明模块之外的 udtFixedStrFieldLen_
+        // 为空, 跨模块赋值目标判定需要符号表里的长度)。
+        if (memberPtr->type && memberPtr->type->kind == ASTNodeKind::FixedStringTypeRef
+            && !memberPtr->arraySize && !memberPtr->isArrayDynamic) {
+            if (mi.isFixedString) {
+                auto& fsType = static_cast<FixedStringTypeRef&>(*memberPtr->type);
+                int64_t fsLen = 0;
+                if (fsType.length
+                    && evalEnumMemberConstInt(fsType.length.get(), fsLen,
+                                              symTab_.currentScope())
+                    && fsLen > 0) {
+                    mi.fixedStringLen = (int32_t)fsLen;
+                }
+            }
+            continue;
+        }
+        if (!memberPtr->arraySize) continue;
+        if (mi.arrayRank <= 0) continue;
+        std::vector<int64_t> fL, fU;
+        bool boundsOk = true;
+        int64_t lb = 0, ub = 0;
+        if (memberPtr->arrayLower) {
+            if (!evalEnumMemberConstInt(memberPtr->arrayLower.get(), lb,
+                                        symTab_.currentScope())) boundsOk = false;
+        }
+        if (boundsOk && evalEnumMemberConstInt(memberPtr->arraySize.get(), ub,
+                                               symTab_.currentScope())) {
+            fL.push_back(lb);
+            fU.push_back(ub);
+        } else {
+            boundsOk = false;
+        }
+        for (const auto& md : memberPtr->moreDims) {
+            if (!boundsOk) break;
+            lb = 0; ub = 0;
+            if (md.lower && !evalEnumMemberConstInt(md.lower.get(), lb,
+                                                    symTab_.currentScope())) {
+                boundsOk = false; break;
+            }
+            if (!md.upper || !evalEnumMemberConstInt(md.upper.get(), ub,
+                                                     symTab_.currentScope())) {
+                boundsOk = false; break;
+            }
+            fL.push_back(lb);
+            fU.push_back(ub);
+        }
+        if (boundsOk && fL.size() == (size_t)mi.arrayRank) {
+            mi.fixedLBounds = std::move(fL);
+            mi.fixedUBounds = std::move(fU);
+        }
+    }
+}
+
 void SemanticAnalyzer::visit(TypeDecl& node) {
     // 泛型模板 (tB, G2): 不进符号表 —— 泛型器已按使用点注入特化副本,
     // 模板本体对下游不存在 (未实例化即被引用会在符号查找处自然失败).
@@ -164,6 +230,7 @@ void SemanticAnalyzer::visit(TypeDecl& node) {
                 // 账 #262: 只传**秩** (维数)。各维格数不在这里算 —— 那是发码侧
                 // tryEvalConstInt 的活，这里留一份就成了第二张真相。
                 mi.arrayRank = 1 + (int32_t)memberPtr->moreDims.size();
+                // b852: 上下界由 fillTypeMemberFixedBounds 在 registerDecl 之后折。
             }
             // Fix 037: 传播动态数组标记 (`() As Type`) — UdtMemberInfo.isArrayDynamic
             if (memberPtr->isArrayDynamic) {

@@ -246,8 +246,14 @@
                             h_.emitLine("/* C30-8: 菜单项代理令牌 (实现在 vb6forms_menuproxy.c) */");
                             h_.emitLine("void* vb6_MenuProxyMake(void* hMenu, int32_t id);");
                         }
+                        std::string menuArrLogicalBase = menuBaseId;
+                        auto itLogArrBase = knownMenuArrayLogicalBaseIds_.find(Symbol::toLower(ctrl.controlName));
+                        if (itLogArrBase != knownMenuArrayLogicalBaseIds_.end()) {
+                            menuArrLogicalBase = std::to_string(itLogArrBase->second);
+                        }
                         c_.emitLine("void* " + acc + "(int32_t idx) { return vb6_MenuProxyMake((void*)GetMenu((HWND)vb6_form_hwnd_"
-                                  + cIdent(formName) + "()), " + menuBaseId + " + idx); }");
+                                  + cIdent(formName) + "()), " + menuArrLogicalBase
+                                  + " + idx); }");
                         c_.emitLine("void* " + alias + "(int32_t idx) { return " + acc + "(idx); }");
                         c_.emitLine("int32_t " + cntAcc + "(void) { return "
                                   + cntBody() + "; }");

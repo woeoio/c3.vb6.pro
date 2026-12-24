@@ -1,0 +1,15 @@
+Type=Exe
+Module=modDecl; modDecl.bas
+Module=modUse; modUse.bas
+Startup="Sub Main"
+Command32=""
+Name="B902"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+CompilationType=0
+OptimizationType=0
+Overwrite="0"

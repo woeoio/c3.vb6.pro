@@ -28,13 +28,21 @@ FrmValue FrmParser::parseValue(const std::string& s) {
     std::string t = trim(s);
     if (t.empty()) return FrmValue::fromInt(0, "");
 
+    // VB6 .frm 里 .frx 引用/字符串前可带 `$` 前缀（例如 Label1.Caption =
+    // $"frmMain.frx":F3E5，多行文本）。以前不认这个前缀 ⇒ 整段落成 Identifier，
+    // Label1 的整块多行标题静默丢失。去掉前缀后走同一套 frx/字符串判定。
+    std::string tDollar = t;
+    if (tDollar.size() >= 2 && tDollar[0] == '$' && tDollar[1] == '"') {
+        tDollar.erase(tDollar.begin());
+    }
+
     // .frx 二进制资源引用: "filename.frx":HEXOFFSET
     // 格式: "Form1.frx":0000  或  "Form1.frx":10CA
-    if (t.size() >= 8 && t.front() == '"') {
-        size_t colon = t.find("\":");
-        if (colon != std::string::npos && colon + 2 < t.size()) {
-            std::string fileName = t.substr(1, colon - 1);  // 去掉前引号
-            std::string offsetStr = t.substr(colon + 2);
+    if (tDollar.size() >= 8 && tDollar.front() == '"') {
+        size_t colon = tDollar.find("\":");
+        if (colon != std::string::npos && colon + 2 < tDollar.size()) {
+            std::string fileName = tDollar.substr(1, colon - 1);  // 去掉前引号
+            std::string offsetStr = tDollar.substr(colon + 2);
             // 验证偏移是十六进制
             bool validHex = !offsetStr.empty();
             for (char c : offsetStr) {
@@ -48,8 +56,8 @@ FrmValue FrmParser::parseValue(const std::string& s) {
     }
 
     // 字符串字面量
-    if (t.size() >= 2 && t.front() == '"') {
-        return FrmValue::fromString(t);
+    if (tDollar.size() >= 2 && tDollar.front() == '"') {
+        return FrmValue::fromString(tDollar);
     }
 
     // VB6 十六进制/八进制整数字面量: &H00FF8021&, &HFF& (尾随 &/%%/@ 为类型符)
@@ -125,9 +133,38 @@ bool FrmParser::parsePropertyLine(const std::string& line,
     key = trim(line.substr(0, eqPos));
     if (key.empty()) return false;
 
-    // 跳过属性值后的注释: ' Windows Default
     std::string valuePart = line.substr(eqPos + 1);
-    auto commentPos = valuePart.find('\'');
+
+    // 账 #305 第四百十九刀 (blade-425): 跳过行内注释 `'` 前**必须**先识别字符串字面量,
+    //   否则像 `Caption = "A perfect replacement for vb's 'ListBox' control"` 这种**双引号
+    //   内**带单引号的 caption, 会被下面 find('\'') 当注释起点整段截走 → parseValue 拿到
+    //   `"A perfect replacement for vb` (无闭合) → fromString 剥引号失败 → 空串。
+    //   表现: McListBox Hybrid 的 frmListBox.Label15 副标题文本不渲染 (3x2 尺寸), 因为
+    //   Caption 被吃成 "". 修法: 从 valuePart 头 trim 后判 `'` 前, 若首字符是 `"`,
+    //   跳到与之配对的下一个 `"` 之后再找 `'`。VB6 字符串里成对 `""` 是转义 (答单个 `"`),
+    //   所以匹配下一 `"` 时若紧邻也是 `"` 要跳 2 格继续找真正的闭合。
+    size_t scanFrom = 0;
+    {
+        // 先跳过前导空白, 定位到值的第一个字符
+        size_t i = 0;
+        while (i < valuePart.size() && (valuePart[i] == ' ' || valuePart[i] == '\t')) i++;
+        if (i < valuePart.size() && valuePart[i] == '"') {
+            size_t j = i + 1;
+            while (j < valuePart.size()) {
+                if (valuePart[j] == '"') {
+                    if (j + 1 < valuePart.size() && valuePart[j + 1] == '"') {
+                        j += 2;   // 转义的双引号, 跳两格继续
+                        continue;
+                    }
+                    j++;          // 真正的闭合引号, 消费掉
+                    break;
+                }
+                j++;
+            }
+            scanFrom = j;
+        }
+    }
+    auto commentPos = valuePart.find('\'', scanFrom);
     if (commentPos != std::string::npos) {
         valuePart = valuePart.substr(0, commentPos);
     }

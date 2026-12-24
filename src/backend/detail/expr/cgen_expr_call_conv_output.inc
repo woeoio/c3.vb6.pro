@@ -16,6 +16,11 @@
     // 下面那三段 (MsgBox arity 改道 / Format 首参装箱 / CStr 兜底) 问的是**另一件事**
     // (补默认实参、把值装进 VARIANT 形参、按实参类型挑 CStr 出口), 与本问无关, 一字未动。
 
+    // App.LogEvent msg[, eventtype] — EventType 可省略, VB6 缺省 = 4 (vbLogEventTypeInformation)
+    if (callee == "vb6_App_LogEvent" && node.positional.size() == 1) {
+        argList += ", 4";
+    }
+
     // MsgBox(prompt) -> vb6_MsgBox1(prompt)
     // MsgBox(prompt, buttons) -> vb6_MsgBox(prompt, buttons, NULL)
     if (callee == "vb6_MsgBox") {

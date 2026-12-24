@@ -20,6 +20,31 @@
         args.clear();
     }
 
+    // 账 #305 第四百四刀: 补齐 ScaleX/ScaleY 的 VB6 可选 from/to 实参。
+    // VB6 `object.ScaleX(length, [scaleFrom], [scaleTo])` —— scaleFrom/scaleTo 省略时有默认;
+    // 第四百二十刀修正: 省略 scaleFrom 时 VB6 的默认是 **HIMETRIC(8)**，不是 twips(1)。
+    // 权威据: MS "Converting Scales" —— "If fromScale is omitted, the scale mode for value
+    // is HIMETRIC"，且原文示例正是 `Form1.ScaleX(MyPic.Picture.Width)`（Picture.Width 是
+    // HIMETRIC）。McListBox.ctl:2198 的 `ScaleX(mPicture.Width)` 因此必须按 HIMETRIC 换算，
+    // 旧档 from=1 把 423(HIMETRIC,=16px) 当 423 缇(=35px) → 图标尺寸算大 → 居中公式把 X 推到
+    // 负值 → DrawIconEx 画到可视区外 → 盘符图标不可见。to 仍按控件常见档 pixels(3)。
+    // RTL 侧 vb6_UserControl_ScaleX/Y 是**三参** _Generic 宏; McListBox.ctl 的
+    // `picWidth = ScaleX(mPicture.Width)`(:2198/2199) 裸写只给 1 参, 落通用调用点发成
+    // `vb6_UserControl_ScaleX(<x>)` → C4003(宏参数太少)+C2059。只在缺省时补, 已显式给的
+    // from/to 原样保留。命中判定: callee 以 ScaleX/ScaleY 结尾 (覆盖 vb6_UserControl_ScaleX/Y
+    // 与窗体 vb6_Form_ScaleX 等)。刻意**不写** vb6_ScaleUnitX/Y 的字面名 —— 那是
+    // check_rtl_proto_arity 认定的单一名 (NAME-COPIED 禁在 cgen 里再抄), 且其调用点已自备三参。
+    if (callee.size() >= 6
+        && (callee.compare(callee.size() - 6, 6, "ScaleX") == 0
+            || callee.compare(callee.size() - 6, 6, "ScaleY") == 0)
+        && args.size() < 3) {
+        std::string s0 = args.size() > 0 ? args[0] : std::string("0");
+        std::string s1 = args.size() > 1 ? args[1] : std::string("8");
+        std::string s2 = args.size() > 2 ? args[2] : std::string("3");
+        argList = s0 + ", " + s1 + ", " + s2;
+        args.clear();
+    }
+
 
     // Fix <vbeclipse>: `Load <控件数组>(i)` / `Unload <控件数组>(i)` 发码接入。
     // 控件数组元素的表达式路发的是 `vb6_CtrlArr_GetAt(&vb6_arr_<名>, <idx>)`
@@ -58,22 +83,104 @@
                     while (!idxArg224.empty() && (idxArg224.back() == ' ' || idxArg224.back() == '\t')) idxArg224.pop_back();
                     if (callee == "vb6_LoadForm") {
                         std::string parent224 = "NULL";
+                        std::string formOrig224 = knownFormName_;
                         if (isFormModule_ && !knownFormName_.empty()) {
                             auto itF224 = knownFormControlOriginalNames_.find(knownFormName_);
-                            parent224 = "(void*)vb6_hwnd_"
-                                      + cIdent(itF224 != knownFormControlOriginalNames_.end()
-                                                 ? itF224->second : knownFormName_);
+                            if (itF224 != knownFormControlOriginalNames_.end())
+                                formOrig224 = itF224->second;
+                            parent224 = "(void*)vb6_hwnd_" + cIdent(formOrig224);
                         } else if (isDesignerModule_) {
+                            // .ctl/.pag 设计面没有 emitFormFramework 的窗体框架：本模块标识符
+                            // 取 moduleName_（UC 的 VB_Name），才能对上 emitDesignerControlDecls
+                            // 补发的 vb6_form_uc_ctrl_load_<UC>_<控件> 加载器；此前留空 ⇒ 发成
+                            // vb6_form_uc_ctrl_load__<控件> ⇒ LNK2019 (PhotoDemon pdCanvas.cmdRecent)。
+                            formOrig224 = moduleName_;
                             parent224 = "(void*)vb6_UserControl_ContainerHwnd";
                         }
-                        callee = "vb6_CtrlArr_Load";
-                        argList = "&vb6_arr_" + arrName224 + ", " + idxArg224
-                                + ", " + parent224 + ", (void*)GetModuleHandleW(NULL)";
+                        // 工程内 UserControl 的控件数组: 走每个数组专属的加载器
+                        // (HostCreate + 设计属性包 ReadProps + 事件子类)，普通控件的
+                        // 数组仍走通用 vb6_CtrlArr_Load 复制同 class 子窗。
+                        auto itUcArr224 = knownUserControlCtrlVars_.find(Symbol::toLower(arrName224));
+                        if (itUcArr224 != knownUserControlCtrlVars_.end()) {
+                            std::string ctrlOrig224 = arrName224;
+                            auto itCn224 = knownFormControlOriginalNames_.find(Symbol::toLower(arrName224));
+                            if (itCn224 != knownFormControlOriginalNames_.end())
+                                ctrlOrig224 = itCn224->second;
+                            callee = "vb6_form_uc_ctrl_load_" + cIdent(formOrig224)
+                                   + "_" + cIdent(ctrlOrig224);
+                            argList = idxArg224 + ", " + parent224
+                                    + ", (void*)GetModuleHandleW(NULL)";
+                        } else {
+                            callee = "vb6_CtrlArr_Load";
+                            argList = "&vb6_arr_" + arrName224 + ", " + idxArg224
+                                    + ", " + parent224 + ", (void*)GetModuleHandleW(NULL)";
+                        }
                     } else {
                         callee = "vb6_CtrlArr_Unload";
                         argList = "&vb6_arr_" + arrName224 + ", " + idxArg224;
                     }
                     args.clear();
+                }
+            }
+        }
+    }
+
+    // b852: UDT 内联定长数组成员（C 字段是裸数组，不是 SafeArray1D*）的
+    // UBound/LBound —— 维号是编译期常量且落在声明秩内时直接折成声明上下界。
+    // 以前把裸数组地址交给 vb6_UBound，函数按 SafeArray1D 读首字段 ⇒
+    // vb6_SaIsUninit 当场抛错误 9（KafraDesk cSubclass.Class_Initialize 的
+    // `For i = ARRAY_LB To UBound(.Buf)` 启动即死）。
+    // 只认常量维号（缺省 = 1）；动态/变量维号与越界维号保持原路，不猜。
+    if ((callee == "vb6_UBound" || callee == "vb6_LBound")
+        && node.positional.size() >= 1 && node.positional.size() <= 2
+        && node.positional[0]) {
+        const ASTNode* argAst852 = node.positional[0].get();
+        // 兼容 `UBound(m.Buf())` 这种空括号整体引用：剥出成员访问本身。
+        if (argAst852->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& call852 = static_cast<const IndexOrCallExpr&>(*argAst852);
+            if (call852.positional.empty() && call852.callee
+                && (call852.callee->kind == ASTNodeKind::MemberAccessExpr
+                    || call852.callee->kind == ASTNodeKind::WithMemberExpr)) {
+                argAst852 = call852.callee.get();
+            }
+        }
+        std::string ownerUdt852, memName852;
+        if (argAst852->kind == ASTNodeKind::WithMemberExpr) {
+            if (!withObjectInfoStack_.empty() && !withObjectVars_.empty()
+                && withObjectInfoStack_.back().kind == WithObjKind::Unknown) {
+                auto itW = knownUdtVars_.find(Symbol::toLower(withObjectVars_.back()));
+                if (itW != knownUdtVars_.end()) ownerUdt852 = itW->second;
+            }
+            memName852 = static_cast<const WithMemberExpr&>(*argAst852).memberName;
+        } else if (argAst852->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& ma852 = static_cast<const MemberAccessExpr&>(*argAst852);
+            if (ma852.object) ownerUdt852 = inferUdtTypeOfExpr(*ma852.object);
+            memName852 = ma852.memberName;
+        }
+        const std::string kUdtPrefix852 = "vb6_type_";
+        if (ownerUdt852.size() > kUdtPrefix852.size()
+            && ownerUdt852.compare(0, kUdtPrefix852.size(), kUdtPrefix852) == 0
+            && !memName852.empty()) {
+            Symbol* udtSym852 = lookupTypeSymbol(ownerUdt852.substr(kUdtPrefix852.size()));
+            if (udtSym852 && udtSym852->kind == SymbolKind::UserDefinedType) {
+                const std::string memLower852 = Symbol::toLower(memName852);
+                for (const auto& mi852 : udtSym852->udtMembers) {
+                    if (Symbol::toLower(mi852.name) != memLower852) continue;
+                    if (mi852.arraySize <= 0 || mi852.fixedLBounds.empty()
+                        || mi852.fixedLBounds.size() != mi852.fixedUBounds.size()) break;
+                    int64_t dim852 = 1;
+                    if (node.positional.size() == 2) {
+                        if (!tryEvalConstInt(node.positional[1].get(), dim852)) break;
+                    }
+                    if (dim852 < 1 || dim852 > (int64_t)mi852.fixedUBounds.size()) break;
+                    const int64_t bound852 = (callee == "vb6_UBound")
+                        ? mi852.fixedUBounds[(size_t)dim852 - 1]
+                        : mi852.fixedLBounds[(size_t)dim852 - 1];
+                    lastExpr_ = std::to_string(bound852)
+                        + (callee == "vb6_UBound"
+                           ? "  /* udt fixed array UBound */"
+                           : "  /* udt fixed array LBound */");
+                    return;
                 }
             }
         }
@@ -397,6 +504,9 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     static const char* const kOD_StrConv[]     = { nullptr, nullptr, "0" };
     static const char* const kOD_FormatNum[]   = { nullptr, "-1", "-1", "0", "-1" };
     static const char* const kOD_ClipSet[]     = { nullptr, "0" };
+    static const char* const kOD_ClipSetText[] = { nullptr, "1" };
+    static const char* const kOD_ClipGetText[] = { "1" };
+    static const char* const kOD_ClipGetData[] = { "2" };
     static const char* const kOD_ErrRaise[]    = { nullptr, "(BSTR)0", "(BSTR)0", "(BSTR)0", "0" };
     // 账 #305 第二百四十一刀 (甲): 这一族每档的 VB 形参名，口径取自仓里的 VB6 手册
     // docs/vb6-manual/07-方法/Raise 方法.md —— `Raise number, source, description, helpfile, helpcontext`，
@@ -450,7 +560,10 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     //   三家共用 kOD_FormatNum（位置 0 是 value，其余 1..4 省略档 = "-1" = 各用自己的默认）。
     { "vb6_FormatCurrency", kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
     { "vb6_FormatPercent",  kOD_FormatNum,   sizeof(kOD_FormatNum) / sizeof(kOD_FormatNum[0]),     true  },
-        { "vb6_Clipboard_SetData", kOD_ClipSet,   sizeof(kOD_ClipSet) / sizeof(kOD_ClipSet[0]),         true  },
+        { "vb6_Clipboard_SetText", kOD_ClipSetText, sizeof(kOD_ClipSetText) / sizeof(kOD_ClipSetText[0]), true, nullptr },
+        { "vb6_Clipboard_GetText", kOD_ClipGetText, sizeof(kOD_ClipGetText) / sizeof(kOD_ClipGetText[0]), true, nullptr },
+        { "vb6_Clipboard_GetData", kOD_ClipGetData, sizeof(kOD_ClipGetData) / sizeof(kOD_ClipGetData[0]), true, nullptr },
+        { "vb6_Clipboard_SetData", kOD_ClipSet,   sizeof(kOD_ClipSet) / sizeof(kOD_ClipSet[0]),         true, nullptr },
         { "vb6_ErrRaiseEx",     kOD_ErrRaise,    sizeof(kOD_ErrRaise) / sizeof(kOD_ErrRaise[0]),       true,  kNames_ErrRaise },
         { "vb6_DeleteSetting",   kOD_DelSetting,  sizeof(kOD_DelSetting) / sizeof(kOD_DelSetting[0]),   false },
     };
@@ -619,9 +732,12 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     //
     // C30-10 第五十六刀: 分流表按**静态档**铺开（真 VB6 第二轮读数）:
     //   Single             → vb6_StrSng  (7 位)
-    //   Double / Currency   → vb6_StrDbl  (CStr 口径 + 前导空格；Currency 在 C 侧就是
-    //                         double，CStr 也走 vb6_CStrDbl，两处口径因此一致)
+    //   Double              → vb6_StrDbl  (CStr 口径 + 前导空格)
+    //   Currency            → vb6_StrCur  (账 #305 §11.296: 定点 4 位、不受 15 位约束; 之前与
+    //                         Double 共用 vb6_StrDbl, 大值打 " 1E+14"、丢第 16 位有效数字)
     //   Boolean             → vb6_StrBool (" True"/" False")，否则被当成 int16 打 " -1"
+    //   LongLong/ULongLong  → vb6_StrLongLong / vb6_StrULongLong (账 #305 §11.297: 之前落
+    //                         vb6_Str(int32_t) 被截成 32 位, Str(999999999999999) 打 "-1530494977")
     //   其余整数档 (Integer/Long/Byte/SByte/UInteger/ULong) 一律留 vb6_Str(int32_t)。
     // 只动静态档确实判得出的那几形；判不准的 (Variant 槽/UDT 字段失配) 保持 int32 旧路。
     // §11.223 (第二百四十一刀): `Error(n)` 实参就是 VB6 的 CLng 语义（银行家舍入 / 13 / 94），
@@ -630,9 +746,11 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     // _Generic 落到 default 把地址当号 ⇒ `Error("abc")` 报 6 而不是 13（实测过）。
     if (callee == "vb6_Str" && !node.positional.empty()) {
         switch (inferExprType(*node.positional[0])) {            case Vb6Type::Single:   callee = "vb6_StrSng";  break;
-            case Vb6Type::Double:
-            case Vb6Type::Currency: callee = "vb6_StrDbl";  break;
+            case Vb6Type::Double:   callee = "vb6_StrDbl";  break;
+            case Vb6Type::Currency: callee = "vb6_StrCur";  break;
             case Vb6Type::Boolean:  callee = "vb6_StrBool"; break;
+            case Vb6Type::LongLong:  callee = "vb6_StrLongLong";  break;
+            case Vb6Type::ULongLong: callee = "vb6_StrULongLong"; break;
             // §11.264 (第二百八十二刀): 串槽。旧写法直接落 vb6_Str(int32_t) —— BSTR 是
             // `wchar_t*`，与 int32_t 同宽，C 侧静默把**指针**当号（真机 P300 S01 读回
             // " 5"，改前 C3 打的是 2117656520 这种地址值）。真机口径 = 严格数值解析

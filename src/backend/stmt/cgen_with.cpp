@@ -765,10 +765,20 @@ auto& idExpr = static_cast<IdentifierExpr&>(*callExpr.callee);
         }
     }
 
+    /* 账 #305 第65刀: 跨窗体裸控件作 With 目标 (`With frmMain.txtTime`) 同样交控件本身。 */
+    bool withExtCtrlX = false;
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& wmXe = static_cast<MemberAccessExpr&>(*node.object);
+        if (wmXe.object) {
+            const std::string wfXe = formNameOfRefExpr(*wmXe.object);
+            if (!wfXe.empty() && findExternalFormControl(wfXe, wmXe.memberName) != nullptr)
+                withExtCtrlX = true;
+        }
+    }
     // P17.1: 抑制With对象表达式的默认属性解析
     bool prevSuppress = suppressDefaultProp_;
     if (withInfo.kind == WithObjKind::FormControl || withInfo.kind == WithObjKind::WithEventsCtrl
-        || withCtrlArrX) {
+        || withCtrlArrX || withExtCtrlX) {
         suppressDefaultProp_ = true;
     }
 

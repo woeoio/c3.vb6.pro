@@ -1,4 +1,4 @@
-// cgen_form_frame_menu.inc - emitFormFramework 函数体片段：Frame 子控件 / 控件子类化安装 / Win32 菜单构建
+﻿// cgen_form_frame_menu.inc - emitFormFramework 函数体片段：Frame 子控件 / 控件子类化安装 / Win32 菜单构建
 // 由 src/backend/module/cgen_form.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 1773~1937 行，逐行未改。
 
@@ -15,6 +15,17 @@
             return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(c.controlName) + ", "
                  + std::to_string(c.index >= 0 ? c.index : 0) + ")";
         }
+        // 账 #305 第四百六刀: ImageList 类控件的槽是实例指针 vb6_com_<name>, 不是 HWND。
+        // 声明侧 emitControlHandleDecls (cgen_form.cpp:172) 与创建侧 emitUserControlChild
+        // (本文件 :112) 都按 `controlType == ImageList → vb6_com_` 走; 但 childHwndRead 此前
+        // 一律回 vb6_hwnd_<name>。于是**嵌套在容器(如 SSTab)里**的工程内 ImageList 型 UserControl
+        // (McListBox Hybrid 的 McImageList1: Begin ListBox.McImageList, 建到 vb6_com_McImageList1)
+        // 的 HostObj_Register(:374)/父窗口递归(:387)/设计期属性(Style/State/Font)全部指向
+        // 从未声明的 vb6_hwnd_McImageList1 → C2065。此处与声明/创建同一判据; 顶层与原生 ImageList
+        // 亦从不拥有 vb6_hwnd_ 声明, 故此改不会让任何现通过项退回去。
+        if (c.controlType == FrmControlType::ImageList) {
+            return "vb6_com_" + cIdent(c.controlName);
+        }
         return "vb6_hwnd_" + cIdent(c.controlName);
     };
 
@@ -28,13 +39,13 @@
         c_.emitLine("{ extern void vb6_" + cIdent(ctlClass) + "_RegisterHost(void);"
                   + " vb6_" + cIdent(ctlClass) + "_RegisterHost(); }");
         int ucL = 0, ucT = 0, ucW = 1000, ucH = 300;
-        auto ucP = uc.properties.find("Left");
+        auto ucP = c3FindProp(uc.properties, "Left");
         if (ucP != uc.properties.end()) ucL = (int)ucP->second.intValue;
-        ucP = uc.properties.find("Top");
+        ucP = c3FindProp(uc.properties, "Top");
         if (ucP != uc.properties.end()) ucT = (int)ucP->second.intValue;
-        ucP = uc.properties.find("Width");
+        ucP = c3FindProp(uc.properties, "Width");
         if (ucP != uc.properties.end()) ucW = (int)ucP->second.intValue;
-        ucP = uc.properties.find("Height");
+        ucP = c3FindProp(uc.properties, "Height");
         if (ucP != uc.properties.end()) ucH = (int)ucP->second.intValue;
 
         std::string ctlLower = Symbol::toLower(uc.controlName);
@@ -104,6 +115,9 @@
                 + "\", " + std::to_string(idx) + ");");
             c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(uc.controlName) + ", "
                        + std::to_string(idx) + ", vb6_uc_h); }");
+            if (ucIsControlContainer(spUc258))
+                c_.emitLine("vb6_UC_SetControlContainer(vb6_CtrlArr_GetAt(&vb6_arr_"
+                          + cIdent(uc.controlName) + ", " + std::to_string(idx) + "));");
             if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
             if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
             hwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(uc.controlName) + ", "
@@ -120,6 +134,8 @@
                 + ", " + parentHwnd + ", hInstance, \"" + uc.controlName + "\", -1);");
             if (ucWindowless258) c_.emitLine("vb6_UC_SetWindowless(0);");
             if (ucSkipInitProps) c_.emitLine("vb6_UC_SetSkipInitProps(0);");
+            if (ucIsControlContainer(spUc258))
+                c_.emitLine("vb6_UC_SetControlContainer(" + slot220 + ");");
             hwndExpr = slot220;
         }
         {
@@ -205,6 +221,8 @@
                     }
                     if (!isStr) continue;
                 }
+                // 刀A 边界收口 #111: 这一趟真的发出了类 setter 的属性 = 已消费
+                c3UsedProps.insert(pn);
                 if (isStr) {
                     if (textVal.size() >= 2 && textVal.front() == '"' && textVal.back() == '"')
                         textVal = textVal.substr(1, textVal.size() - 2);
@@ -223,6 +241,15 @@
                             ? std::to_string(kv.second.intValue) : kv.second.rawText;
                     if (p114RealVariant && p114.isByVal) {
                         valExpr = "vb6_VariantFromValue(" + valExpr + ")";
+                    }
+                    if (!p114.isByVal && p114.type != Vb6Type::Variant) {
+                        const std::string cType114 = mapComType(p114.type);
+                        if (!cType114.empty() && cType114 != "void" && cType114 != "void*") {
+                            c_.emitLine("{ " + cType114 + " _v114 = (" + cType114 + ")("
+                                      + valExpr + "); " + setter + "(" + meExpr
+                                      + ", &_v114); }");
+                            continue;
+                        }
                     }
                     c_.emitLine(setter + "(" + meExpr + ", " + valExpr + ");");
                 }
@@ -256,9 +283,10 @@
                     c_.emitLine("{ void* _bag = vb6_UC_PropBagCreate();");
                     // Fix: .frx 属性包块 (UserControl 持久化 PropertyBag) —— 交原始字节,
                     // 运行期由 RTL 的 PropertyBag.Contents 解析 (见 uc_propbag.c)。
-                    auto emitFrxBagBlob = [&](const std::string& litName,
+                    auto emitFrxBagBlob = [&](const std::string& putFn,
+                                              const std::string& litName,
                                               const std::vector<uint8_t>& bytes) {
-                        c_.emitLine("vb6_UC_BagPutBin(_bag, " + litName + ",");
+                        c_.emitLine(putFn + "(_bag, " + litName + ",");
                         std::string line = "\"";
                         for (unsigned char b : bytes) {
                             if (b == '"')        line += "\\\"";
@@ -280,6 +308,8 @@
                         bool skip114 = false;
                         for (const char* sk : kSkip) if (_stricmp(pn114.c_str(), sk) == 0) { skip114 = true; break; }
                         if (skip114) continue;
+                        // 刀A 边界收口 #111: PropertyBag 通道整体消费
+                        c3UsedProps.insert(pn114);
                         std::string litName = "L\"" + escapeWideCString(pn114) + "\"";
                         if (kvb.second.type == FrmValueType::Integer) {
                             c_.emitLine("vb6_UC_BagPutInt(_bag, " + litName + ", " + std::to_string((int)kvb.second.intValue) + ");");
@@ -295,9 +325,14 @@
                             if (idl == "true")  c_.emitLine("vb6_UC_BagPutBool(_bag, " + litName + ", -1);");
                             else if (idl == "false") c_.emitLine("vb6_UC_BagPutBool(_bag, " + litName + ", 0);");
                         } else if (kvb.second.type == FrmValueType::FrxReference && frxLoaded) {
+                            FrxBlobBytes spB114 = FrxReader::readStdPicturePayload(kvb.second.frxOffset);
+                            if (spB114.found) {
+                                emitFrxBagBlob("vb6_UC_BagPutPicture", litName, spB114.bytes);
+                                continue;
+                            }
                             FrxPropBagBlob pbB114 = FrxReader::readPropBagBlob(kvb.second.frxOffset);
                             if (pbB114.found) {
-                                emitFrxBagBlob(litName, pbB114.bytes);
+                                emitFrxBagBlob("vb6_UC_BagPutBin", litName, pbB114.bytes);
                             } else {
                             /* Fix ucSlider 2026-11-08: 容器内子控件的二进制属性 (`arrimgknob`
                                这类图片槽) 走的是 .frx 的 **DocProperty** 块, 负载是 PNG/JPEG
@@ -309,7 +344,7 @@
                             FrxBlobBytes dbB114 = FrxReader::readDocBlobBytes(kvb.second.frxOffset);
                             if (dbB114.found && FrxReader::detectFormat(dbB114.bytes.data(), dbB114.bytes.size())
                                     != FrxImageFormat::Unknown) {
-                                emitFrxBagBlob(litName, dbB114.bytes);
+                                emitFrxBagBlob("vb6_UC_BagPutBin", litName, dbB114.bytes);
                             } else {
                             FrxTextData dsB114 = FrxReader::readDocString(kvb.second.frxOffset);
                             if (!dsB114.text.empty()) {
@@ -326,6 +361,19 @@
                           + "*)vb6_UC_InstanceOf(" + hwndExpr + "), &_bag);");
                     c_.emitLine("vb6_UC_PropBagFree(_bag); }");
                 }
+            }
+            // 刀A 边界收口 #111: 容器子控件(UC 子)的 UNHANDLED 兜底 —— 设计器声明
+            // 但整条创建链(几何 find / 类 setter 通用趟 / PropertyBag 通道)都未
+            // 消费的属性同样曝光, 与顶层控件同一判据。
+            for (const auto& kvPr : uc.properties) {
+                if (c3UsedProps.count(kvPr.first) || c3BaselineUsed.count(kvPr.first)) continue;
+                if (kvPr.first.size() >= 10 && _strnicmp(kvPr.first.c_str(), "TabCaption", 10) == 0) continue;
+                c3UnhandledCount++;
+                std::string vraw = kvPr.second.rawText;
+                if (vraw.size() >= 2 && vraw.front() == '"' && vraw.back() == '"')
+                    vraw = vraw.substr(1, vraw.size() - 2);
+                fprintf(stderr, "[C3_DESIGN_PROP_UNHANDLED cls=%s name=%s value=%s]\n",
+                        uc.controlTypeName.c_str(), kvPr.first.c_str(), vraw.c_str());
             }
             if (ucSkipInitProps) c_.emitLine("vb6_UC_ActivateHost(" + hwndExpr + ");");
         }
@@ -388,6 +436,16 @@
                     }
                     continue;
                 }
+                // b856: 容器内嵌的无窗口 ImageList (如 frmAbout.picPopup 里的 ImageList1)
+                // 之前落进 `if (!childClass) continue` → vb6_com_ImageList1 恒 NULL，
+                // 运行期 `ImageList1.ListImages("closeoff").Picture` 全 latebind miss。
+                // 必须排在工程内 UserControl 判定之后: 名为 MyImageList 的 .ctl 会被
+                // controlTypeToWin32Class 归成 ImageList (b406), 不能在这里误认成原生 ImageList。
+                if (child.controlType == FrmControlType::ImageList) {
+                    emitNativeImageListInit(child);
+                    childCtrlId++;
+                    continue;
+                }
                 const char* childClass = FrmParser::controlTypeToWin32Class(child.controlType);
                 if (!childClass) continue;
                 int cLeft = 0, cTop = 0, cWidth = 2000, cHeight = 300;
@@ -441,6 +499,10 @@
                 if (ccIt != child.properties.end() && ccIt->second.type == FrmValueType::String) {
                     std::string raw = ccIt->second.rawText;
                     if (raw.size() >= 2 && raw.front() == 0x22 && raw.back() == 0x22) childCaption = raw.substr(1, raw.size() - 2);
+                } else if (ccIt != child.properties.end()
+                           && ccIt->second.type == FrmValueType::FrxReference && frxLoaded) {
+                    auto capTxt = FrxReader::readText(ccIt->second.frxOffset);
+                    if (!capTxt.text.empty()) childCaption = capTxt.text;
                 }
                 auto ctIt2 = child.properties.find("Text");
                 if (ctIt2 != child.properties.end() && ctIt2->second.type == FrmValueType::String) {
@@ -453,7 +515,7 @@
                     // 账 #83(b2): 扩展样式与顶层同出口 —— 容器嵌在容器里时，**这一条路**也得给它
                     // WS_EX_CONTROLPARENT，否则嵌在 Frame 里的 Frame 仍然走不进 tab 序。
                     std::string createArgs =
-                        "\"" + std::string(childClass) + "\", \"" + childCaption + "\","
+                        "\"" + std::string(childClass) + "\", \"" + escapeCString(childCaption) + "\","
                         + std::to_string(childStyle) + "L, "
                         + std::to_string(controlContainerExStyleBit(child)) + "L,"
                         + std::to_string(cLeft) + ", " + std::to_string(cTop) + ", "
@@ -489,12 +551,23 @@
 
                 emitDesignerStateProps(child, childHwndRead(child));  // 账 #125: 与顶层同口径
                 emitDesignerStringProps(child, childHwndRead(child));  // 账 #142: 同上（第二条创建路）
-                // Fix 162d-extlist (VbEclipse 批次): 容器子控件此前**从不**走 style_apply
-                // 那条路 —— Label2-4.AutoSize=-1 全部落空 (顶层路径 Fix 162c 只覆盖顶层控件)。
-                // 这里按同一口径补发 Label 的 AutoSize: 度量文本宽度并 SetWindowPos。
                 // 注: Enabled/Visible/Value 由上面那条 emitDesignerStateProps 发 (它认
                 // CheckBox 的 Grayed(2), 并且先判 properties 的 type 是不是 Integer);
                 // 合并 github/dev 时删掉了本批次原先重复发的那一次同参调用。
+
+                emitDesignerFontProps(child, childHwndRead(child));    // 账 #154: 同上（字体两条也两路都发）
+                emitFrmFontBlock(child, childHwndRead(child));         // 残差 #8: 容器子控件的 BeginProperty Font
+
+                // Fix 162d-extlist (VbEclipse 批次): 容器子控件此前**从不**走 style_apply
+                // 那条路 —— Label2-4.AutoSize=-1 全部落空 (顶层路径 Fix 162c 只覆盖顶层控件)。
+                // 这里按同一口径补发 Label 的 AutoSize: 度量文本宽度并 SetWindowPos。
+                // 账 #305 第四百十九刀 (blade-425): AutoSize **必须排在字体之后**, 否则
+                //   vb6_SetLabelAutoSize 用 GetDC + vb6_ControlFont 量文本, 那一刻窗口还没
+                //   有 BeginProperty Font ⇒ vb6_ControlFont 交回 inherited/默认 (小字号),
+                //   算出的宽度短一截, SetWindowPos 把 label 收得比目标字体窄 ⇒ SS_LEFTNOWORDWRAP
+                //   裁字。McListBox Hybrid frmListBox 顶部 picTop 里 Label14 只画 "McListBox 3.2"、
+                //   Label15 尾巴 "and 'ListIcons'" 被切, 现场就是这条。顶层那路 (style_apply.inc
+                //   415-416 字体块 / 462 AutoSize 块) 顺序本来就对, 只这条容器支路反了。
                 {
                     auto asIt162d = child.properties.find("AutoSize");
                     if (asIt162d != child.properties.end() &&
@@ -515,9 +588,6 @@
                                   + ", -1);  /* design AutoSize */");
                     }
                 }
-
-                emitDesignerFontProps(child, childHwndRead(child));    // 账 #154: 同上（字体两条也两路都发）
-                emitFrmFontBlock(child, childHwndRead(child));         // 残差 #8: 容器子控件的 BeginProperty Font
                 emitDesignerTabIndexProp(child, childHwndRead(child), childTi);  // 账 #160: 第二条创建路同样要发这一句
                 emitDesignerScaleModeProp(child, childHwndRead(child));  // 账 #197: 第二条创建路同样要发这一句
                 // Fix 187 的第二条创建路: 设计期 ForeColor/BackColor 此前只在**顶层**发
@@ -683,11 +753,27 @@
             c_.emitBlank();
             c_.emitLine("// P7.8: Menu construction");
             c_.emitLine("HMENU hMenuBar = CreateMenu();");
+            int topMenuPos = 0;
+            bool anyVisibleMenu = false;
 
             for (const auto& ctrl : frmDesc.formControl.children) {
                 if (ctrl.controlType != FrmControlType::Menu) continue;
 
                 // Top-level menu item -> popup menu
+                bool menuVisible = true;
+                auto visIt = ctrl.properties.find("Visible");
+                if (visIt != ctrl.properties.end()) {
+                    const FrmValue& v = visIt->second;
+                    if (v.type == FrmValueType::Integer) {
+                        menuVisible = (v.intValue != 0);
+                    } else {
+                        std::string s = v.rawText;
+                        if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+                            s = s.substr(1, s.size() - 2);
+                        std::string sl = Symbol::toLower(s);
+                        menuVisible = !(sl == "0" || sl == "false");
+                    }
+                }
                 std::string caption = ctrl.controlName;
                 auto capIt = ctrl.properties.find("Caption");
                 if (capIt != ctrl.properties.end() && capIt->second.type == FrmValueType::String) {
@@ -698,7 +784,10 @@
                 }
 
                 if (ctrl.children.empty()) {
-                    c_.emitLine("AppendMenuW(hMenuBar, MF_STRING, " + std::to_string(menuId) + ", L\"" + escapeWideCString(caption) + "\");");
+                    if (menuVisible) {
+                        c_.emitLine("AppendMenuW(hMenuBar, MF_STRING, " + std::to_string(menuId) + ", L\"" + escapeWideCString(caption) + "\");");
+                        anyVisibleMenu = true;
+                    }
                     menuId++;
                 } else {
                     // Fix 092a (C2374): 同 cgen_form_menu.cpp —— 菜单控件数组要带 Index,
@@ -711,11 +800,91 @@
                         emitMenuItem(popupVar, child, menuId);
                     }
 
-                    c_.emitLine("AppendMenuW(hMenuBar, MF_POPUP, (UINT_PTR)" + popupVar + ", L\"" + escapeWideCString(caption) + "\");");
+                    // 顶层弹出菜单按设计器槽位注册; PopupMenu 与跨窗体菜单代理
+                    // 都靠它拿 HMENU, 从而不受可见菜单在菜单栏里的实际位置影响。
+                    c_.emitLine("vb6_MenuRegisterPopup((void*)hwnd, " + std::to_string(topMenuPos)
+                              + ", (void*)" + popupVar + ");");
+                    /* 账 #305 第68刀: VB6 顶层菜单自身的 Click (如 menuFile_Click) 在菜单展开前
+                       触发，用来动态重建子菜单(打开 -> .node 文件列表)。Windows 对应
+                       WM_INITMENUPOPUP；此处按 (hwnd, popup HMENU) 注册回调，WndProc 转发。 */
+                    if (ctrl.index < 0) {
+                        Symbol* mnuClickSym = symTab_.lookupModule(ctrl.controlName + "_Click");
+                        if (mnuClickSym && (mnuClickSym->kind == SymbolKind::Sub
+                                || mnuClickSym->kind == SymbolKind::Function)) {
+                            std::string mnuClickFn = eventHandlerFn(ctrl.controlName, "_Click");
+                            c_.emitLine("{ extern void " + mnuClickFn + "(void); vb6_MenuRegisterInitCallback((void*)hwnd, (void*)"
+                                      + popupVar + ", (void*)" + mnuClickFn + "); }");
+                        }
+                    }
+                    if (menuVisible) {
+                        c_.emitLine("AppendMenuW(hMenuBar, MF_POPUP, (UINT_PTR)" + popupVar + ", L\"" + escapeWideCString(caption) + "\");");
+                        anyVisibleMenu = true;
+                    }
                 }
+                topMenuPos++;
             }
 
-            c_.emitLine("SetMenu((HWND)hwnd, hMenuBar);");
+            // VB6 中 Visible=False 的顶层菜单不进菜单栏; 若全部隐藏, 连空菜单栏也不装
+            // (否则窗口仍会多出一条菜单栏高度)。
+            if (anyVisibleMenu) {
+                c_.emitLine("SetMenu((HWND)hwnd, hMenuBar);");
+                /* 账 #305 第68刀: 设计期菜单控件数组 (如 itemOpen(0)) 必须把元素登记进
+                   vb6_CtrlArr，否则 UBound=-1/0 错乱、Load itemOpen(i) 找不到模板、Unload 无项可删。
+                   槽位存菜单 proxy 令牌 (hMenuBar + baseId + index)，由 CtrlArr_Load/Unload
+                   在运行期动态追加/删除同父弹出菜单中的项。 */
+                {
+                    std::unordered_set<std::string> initMenuArrays;
+                    std::function<void(const FrmControl&)> initMenuArr =
+                        [&](const FrmControl& mc) {
+                        std::string mLower = Symbol::toLower(mc.controlName);
+                        std::string mCap = mc.controlName;
+                        auto mcCapIt = mc.properties.find("Caption");
+                        if (mcCapIt != mc.properties.end() && mcCapIt->second.type == FrmValueType::String) {
+                            std::string raw = mcCapIt->second.rawText;
+                            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+                                mCap = raw.substr(1, raw.size() - 2);
+                        }
+                        if (mc.index >= 0 && mCap != "-" && knownControlArrays_.count(mLower)) {
+                            bool haveBase = false;
+                            int baseId = 0;
+                            auto itBase = knownMenuArrayBaseIds_.find(mLower);
+                            if (itBase != knownMenuArrayBaseIds_.end()) {
+                                baseId = itBase->second;
+                                haveBase = true;
+                            } else {
+                                auto itId = knownMenuIds_.find(mLower);
+                                if (itId != knownMenuIds_.end()) {
+                                    baseId = itId->second;
+                                    haveBase = true;
+                                }
+                            }
+                            if (haveBase) {
+                                int logicalBaseId = baseId;
+                                auto itLogB = knownMenuArrayLogicalBaseIds_.find(mLower);
+                                if (itLogB != knownMenuArrayLogicalBaseIds_.end())
+                                    logicalBaseId = itLogB->second;
+                                if (initMenuArrays.insert(mLower).second) {
+                                    c_.emitLine("vb6_CtrlArr_Init(&vb6_arr_" + cIdent(mc.controlName) + ");");
+                                }
+                                /* 逻辑命名空间 -> 设计期真实静态 ID 的别名；令牌按逻辑 ID 存，
+                                   之后读/写 Caption 与动态 Load 都在同一逻辑命名空间扩展。 */
+                                c_.emitLine("vb6_MenuRegisterAlias((void*)hMenuBar, "
+                                          + std::to_string(logicalBaseId + mc.index) + ", "
+                                          + std::to_string(baseId + mc.index) + ");");
+                                c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(mc.controlName) + ", "
+                                          + std::to_string(mc.index) + ", vb6_MenuProxyMake((void*)hMenuBar, "
+                                          + std::to_string(logicalBaseId + mc.index) + "));");
+                            }
+                        }
+                        for (const auto& ch : mc.children) initMenuArr(ch);
+                    };
+                    for (const auto& ctrl : frmDesc.formControl.children) {
+                        if (ctrl.controlType == FrmControlType::Menu) initMenuArr(ctrl);
+                    }
+                }
+            } else {
+                c_.emitLine("DestroyMenu(hMenuBar);");
+            }
             c_.emitBlank();
         }
     }

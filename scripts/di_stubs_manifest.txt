@@ -1,7 +1,7 @@
-﻿# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
+# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1086 个。
+# 共 1152 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -10,6 +10,7 @@ vb6_di_AddFontResourceExW
 vb6_di_AdjustTokenPrivileges
 vb6_di_AnimateWindow
 vb6_di_AppendMenuW
+vb6_di_AssocGetPerceivedType
 vb6_di_AttachThreadInput
 vb6_di_BCryptCloseAlgorithmProvider
 vb6_di_BCryptDecrypt
@@ -19,6 +20,7 @@ vb6_di_BCryptGenerateSymmetricKey
 vb6_di_BCryptGetProperty
 vb6_di_BCryptOpenAlgorithmProvider
 vb6_di_BCryptSetProperty
+vb6_di_BeginBufferedPaint
 vb6_di_BeginDeferWindowPos
 vb6_di_BeginPaint
 vb6_di_bind
@@ -77,6 +79,7 @@ vb6_di_CopyRect
 vb6_di_CoTaskMemAlloc
 vb6_di_CoTaskMemFree
 vb6_di_CountClipboardFormats
+vb6_di_CoWaitForMultipleHandles
 vb6_di_CreateAcceleratorTableW
 vb6_di_CreateActCtxW
 vb6_di_CreateBitmap
@@ -88,9 +91,11 @@ vb6_di_CreateDCA
 vb6_di_CreateDCW
 vb6_di_CreateDIBitmap
 vb6_di_CreateDIBSection
+vb6_di_CreateDirectoryA
 vb6_di_CreateDirectoryW
 vb6_di_CreateEnhMetaFileW
 vb6_di_CreateEventA
+vb6_di_CreateEventW
 vb6_di_CreateFileA
 vb6_di_CreateFileMappingW
 vb6_di_CreateFileW
@@ -145,6 +150,7 @@ vb6_di_cur_val
 vb6_di_DeactivateActCtx
 vb6_di_DeferWindowPos
 vb6_di_DefSubclassProc
+vb6_di_DefWindowProcA
 vb6_di_DefWindowProcW
 vb6_di_DeleteDC
 vb6_di_DeleteEnhMetaFile
@@ -176,6 +182,7 @@ vb6_di_DrawFrameControl
 vb6_di_DrawIconEx
 vb6_di_DrawMenuBar
 vb6_di_DrawStateW
+vb6_di_DrawTextA
 vb6_di_DrawTextExW
 vb6_di_DrawTextW
 vb6_di_DrawThemeBackground
@@ -187,6 +194,7 @@ vb6_di_DwmIsCompositionEnabled
 vb6_di_DwmSetWindowAttribute
 vb6_di_EmptyClipboard
 vb6_di_EnableMenuItem
+vb6_di_EnableScrollBar
 vb6_di_EnableWindow
 vb6_di_EndDeferWindowPos
 vb6_di_EndDoc
@@ -202,6 +210,7 @@ vb6_di_EnumWindows
 vb6_di_EscapeCommFunction
 vb6_di_ExcludeClipRect
 vb6_di_ExitProcess
+vb6_di_ExtCreateRegion
 vb6_di_ExtSelectClipRgn
 vb6_di_ExtTextOutW
 vb6_di_FileTimeToDosDateTime
@@ -214,12 +223,18 @@ vb6_di_FindFirstFileA
 vb6_di_FindFirstFileW
 vb6_di_FindNextFileA
 vb6_di_FindNextFileW
+vb6_di_FindResourceA
 vb6_di_FindResourceW
 vb6_di_FindTextW
 vb6_di_FindWindowExA
 vb6_di_FindWindowExW
 vb6_di_FindWindowW
 vb6_di_FlashWindowEx
+vb6_di_FlatSB_EnableScrollBar
+vb6_di_FlatSB_GetScrollInfo
+vb6_di_FlatSB_SetScrollInfo
+vb6_di_FlatSB_SetScrollProp
+vb6_di_FlatSB_ShowScrollBar
 vb6_di_FlushViewOfFile
 vb6_di_FoldStringW
 vb6_di_FormatMessageA
@@ -263,6 +278,7 @@ vb6_di_GdipCombineRegionRect
 vb6_di_GdipCombineRegionRectI
 vb6_di_GdipCombineRegionRegion
 vb6_di_GdipConvertToEmfPlus
+vb6_di_GdipCreateBitmapFromFile
 vb6_di_GdipCreateBitmapFromGdiDib
 vb6_di_GdipCreateBitmapFromHBITMAP
 vb6_di_GdipCreateBitmapFromHICON
@@ -282,6 +298,8 @@ vb6_di_GdipCreateLineBrushFromRectWithAngle
 vb6_di_GdipCreateLineBrushFromRectWithAngleI
 vb6_di_GdipCreateLineBrushI
 vb6_di_GdipCreateMatrix
+vb6_di_GdipCreateMetafileFromEmf
+vb6_di_GdipCreateMetafileFromWmf
 vb6_di_GdipCreatePath
 vb6_di_GdipCreatePathGradientFromPath
 vb6_di_GdipCreatePen1
@@ -351,6 +369,8 @@ vb6_di_GdipGetFontCollectionFamilyCount
 vb6_di_GdipGetFontCollectionFamilyList
 vb6_di_GdipGetGenericFontFamilySansSerif
 vb6_di_GdipGetGenericFontFamilySerif
+vb6_di_GdipGetImageDecoders
+vb6_di_GdipGetImageDecodersSize
 vb6_di_GdipGetImageDimension
 vb6_di_GdipGetImageEncoders
 vb6_di_GdipGetImageEncodersSize
@@ -515,6 +535,7 @@ vb6_di_GetDesktopWindow
 vb6_di_GetDeviceCaps
 vb6_di_GetDIBits
 vb6_di_GetDoubleClickTime
+vb6_di_GetDriveTypeA
 vb6_di_GetEnvironmentVariableW
 vb6_di_GetExitCodeProcess
 vb6_di_GetFileAttributesExW
@@ -582,6 +603,7 @@ vb6_di_GetProcessMemoryInfo
 vb6_di_GetProfileStringW
 vb6_di_GetPropA
 vb6_di_GetPropW
+vb6_di_GetRegionData
 vb6_di_GetSaveFileNameA
 vb6_di_GetSaveFileNameW
 vb6_di_GetScrollInfo
@@ -624,6 +646,7 @@ vb6_di_GetUserNameA
 vb6_di_GetUserNameW
 vb6_di_GetVersionExA
 vb6_di_GetVersionExW
+vb6_di_GetVolumeInformationA
 vb6_di_GetVolumeInformationW
 vb6_di_GetVolumePathNameW
 vb6_di_GetWindow
@@ -646,30 +669,51 @@ vb6_di_GlobalSize
 vb6_di_GlobalUnlock
 vb6_di_HeapAlloc
 vb6_di_HeapFree
+vb6_di_HIMAGELIST_QueryInterface
 vb6_di_HtmlHelpA
 vb6_di_HtmlHelpW
 vb6_di_htonl
 vb6_di_htons
 vb6_di_HttpQueryInfoW
 vb6_di_IIDFromString
+vb6_di_ILCombine
 vb6_di_ILCreateFromPath
 vb6_di_ILCreateFromPathW
+vb6_di_ILFindLastID
 vb6_di_ImageList_Add
 vb6_di_ImageList_AddIcon
 vb6_di_ImageList_AddMasked
+vb6_di_ImageList_BeginDrag
 vb6_di_ImageList_Copy
 vb6_di_ImageList_Create
 vb6_di_ImageList_Destroy
+vb6_di_ImageList_DragEnter
+vb6_di_ImageList_DragLeave
+vb6_di_ImageList_DragMove
+vb6_di_ImageList_DragShowNolock
 vb6_di_ImageList_Draw
 vb6_di_ImageList_DrawEx
+vb6_di_ImageList_DrawIndirect
+vb6_di_ImageList_Duplicate
+vb6_di_ImageList_EndDrag
+vb6_di_ImageList_GetBkColor
+vb6_di_ImageList_GetDragImage
 vb6_di_ImageList_GetIcon
 vb6_di_ImageList_GetIconSize
 vb6_di_ImageList_GetImageCount
+vb6_di_ImageList_GetImageInfo
+vb6_di_ImageList_LoadImageW
+vb6_di_ImageList_Merge
+vb6_di_ImageList_Read
 vb6_di_ImageList_Remove
 vb6_di_ImageList_Replace
 vb6_di_ImageList_ReplaceIcon
 vb6_di_ImageList_SetBkColor
+vb6_di_ImageList_SetDragCursorImage
+vb6_di_ImageList_SetIconSize
+vb6_di_ImageList_SetImageCount
 vb6_di_ImageList_SetOverlayImage
+vb6_di_ImageList_Write
 vb6_di_ImmAssociateContext
 vb6_di_ImmCreateContext
 vb6_di_ImmDestroyContext
@@ -685,6 +729,7 @@ vb6_di_inet_ntoa
 vb6_di_InflateRect
 vb6_di_InitCommonControls
 vb6_di_InitCommonControlsEx
+vb6_di_InitializeFlatSB
 vb6_di_InitNetworkAddressControl
 vb6_di_InsertMenuItemA
 vb6_di_InsertMenuItemW
@@ -710,6 +755,7 @@ vb6_di_IsProcessorFeaturePresent
 vb6_di_IsRealComObject
 vb6_di_IsThemeActive
 vb6_di_IsThemeBackgroundPartiallyTransparent
+vb6_di_isVbaModule
 vb6_di_IsWindow
 vb6_di_IsWindowEnabled
 vb6_di_IsWindowUnicode
@@ -737,10 +783,12 @@ vb6_di_LoadCursorW
 vb6_di_LoadImageA
 vb6_di_LoadImageW
 vb6_di_LoadLibraryA
+vb6_di_LoadLibraryExA
 vb6_di_LoadLibraryExW
 vb6_di_LoadLibraryW
 vb6_di_LoadResource
 vb6_di_LoadStringW
+vb6_di_LocalAlloc
 vb6_di_LocalFileTimeToFileTime
 vb6_di_LocalFree
 vb6_di_LockResource
@@ -771,6 +819,7 @@ vb6_di_MoveToEx
 vb6_di_MoveWindow
 vb6_di_MulDiv
 vb6_di_MultiByteToWideChar
+vb6_di_nameIs
 vb6_di_NCryptDecrypt
 vb6_di_NCryptFreeObject
 vb6_di_NCryptGetProperty
@@ -780,6 +829,7 @@ vb6_di_NCryptSignHash
 vb6_di_NormalizeString
 vb6_di_ntohl
 vb6_di_ntohs
+vb6_di_NtQuerySystemInformation
 vb6_di_OemToCharBuffA
 vb6_di_OffsetRect
 vb6_di_OffsetRgn
@@ -815,6 +865,7 @@ vb6_di_PathCanonicalizeW
 vb6_di_PathCommonPrefixW
 vb6_di_PathCompactPathExW
 vb6_di_PathCompactPathW
+vb6_di_PathFileExistsA
 vb6_di_PathGetArgsW
 vb6_di_PathIsDirectoryA
 vb6_di_PathIsURLA
@@ -839,6 +890,7 @@ vb6_di_Process32First
 vb6_di_Process32FirstW
 vb6_di_Process32Next
 vb6_di_Process32NextW
+vb6_di_PropVariantToVariant
 vb6_di_PtInRect
 vb6_di_PurgeComm
 vb6_di_PutMem1
@@ -847,6 +899,7 @@ vb6_di_PutMem4
 vb6_di_PutMem8
 vb6_di_PutMemPtr
 vb6_di_qsort
+vb6_di_QueryDosDeviceW
 vb6_di_QueryPerformanceCounter
 vb6_di_QueryPerformanceFrequency
 vb6_di_ReadFile
@@ -855,7 +908,10 @@ vb6_di_recv
 vb6_di_recvfrom
 vb6_di_RedrawWindow
 vb6_di_RegCloseKey
+vb6_di_RegCreateKeyExA
+vb6_di_RegDeleteValueA
 vb6_di_RegisterApplicationRestart
+vb6_di_RegisterClassExA
 vb6_di_RegisterClassExW
 vb6_di_RegisterClipboardFormatW
 vb6_di_RegisterDeviceNotificationW
@@ -864,6 +920,7 @@ vb6_di_RegOpenKeyExA
 vb6_di_RegOpenKeyExW
 vb6_di_RegQueryValueExA
 vb6_di_RegQueryValueExW
+vb6_di_RegSetValueExA
 vb6_di_ReleaseActCtx
 vb6_di_ReleaseCapture
 vb6_di_ReleaseDC
@@ -876,6 +933,7 @@ vb6_di_RemoveWindowSubclass
 vb6_di_ReplaceFileW
 vb6_di_ReplaceTextW
 vb6_di_ResetEvent
+vb6_di_resolveVtblStub
 vb6_di_RevokeDragDrop
 vb6_di_RtlCompareMemory
 vb6_di_RtlFillMemory
@@ -901,6 +959,7 @@ vb6_di_SendMessageW
 vb6_di_SendNotifyMessageW
 vb6_di_sendto
 vb6_di_SetActiveWindow
+vb6_di_SetBitmapDimensionEx
 vb6_di_SetBkColor
 vb6_di_SetBkMode
 vb6_di_SetBrushOrgEx
@@ -978,11 +1037,14 @@ vb6_di_SHBrowseForFolderW
 vb6_di_SHCreateDataObject
 vb6_di_SHCreateItemFromIDList
 vb6_di_SHCreateItemFromParsingName
+vb6_di_SHCreateMemStream
 vb6_di_ShellExecuteA
 vb6_di_ShellExecuteW
+vb6_di_SHGetDesktopFolder
 vb6_di_SHGetFileInfoA
 vb6_di_SHGetFolderLocation
 vb6_di_SHGetFolderPathW
+vb6_di_SHGetImageList
 vb6_di_SHGetPathFromIDListA
 vb6_di_SHGetPathFromIDListW
 vb6_di_SHGetSpecialFolderLocation
@@ -990,6 +1052,7 @@ vb6_di_SHILCreateFromPath
 vb6_di_SHOpenFolderAndSelectItems
 vb6_di_ShowCaret
 vb6_di_ShowCursor
+vb6_di_ShowScrollBar
 vb6_di_ShowWindow
 vb6_di_SHParseDisplayName
 vb6_di_shutdown
@@ -1039,9 +1102,11 @@ vb6_di_TransmitCommChar
 vb6_di_TransparentBlt
 vb6_di_TzSpecificLocalTimeToSystemTime
 vb6_di_UnhookWindowsHookEx
+vb6_di_UninitializeFlatSB
 vb6_di_UnionRect
 vb6_di_UnmapViewOfFile
 vb6_di_UnregisterApplicationRestart
+vb6_di_UnregisterClassA
 vb6_di_UnregisterClassW
 vb6_di_UnregisterDeviceNotification
 vb6_di_UpdateLayeredWindow
@@ -1059,6 +1124,7 @@ vb6_di_VarPtr
 vb6_di_vb6___vbaObjAddref
 vb6_di_vb6___vbaObjSet
 vb6_di_vb6___vbaObjSetAddref
+vb6_di_vb6__TrackMouseEvent
 vb6_di_VerQueryValueW
 vb6_di_VirtualAlloc
 vb6_di_VirtualFree

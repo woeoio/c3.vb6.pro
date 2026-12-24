@@ -48,15 +48,21 @@
 typedef struct {
     wchar_t* key;   // 未命名则 NULL
     void*    pic;   // AddRef 过的 IPicture*; 与 key 同生命周期
+    HBITMAP  orig;  // b854: 原图位图副本 (保留原尺寸; 小图进不了 comctl32 时仍能 Draw/Picture)
+    int      bw, bh;
 } Vb6ImageEntry;
 
 typedef struct {
+    const IDispatchVtbl* lpVtbl;  // b854: 本体真 IDispatch（必须是首槽）
+    LONG      ref;
     HIMAGELIST himl;         // comctl32 真句柄
     Vb6ImageEntry* ents;
     int       count;
     int       cap;
     int       w, h;          // ImageWidth / ImageHeight
 } Vb6ImageList;
+
+static const IDispatchVtbl g_vb6ImageListVtbl;
 
 static void IlPicRelease(void* pic) {
     if (pic) vb6_ReleasePicture(pic);
@@ -71,6 +77,8 @@ static void IlEntClear(Vb6ImageEntry* e) {
     if (!e) return;
     free(e->key); e->key = NULL;
     IlPicRelease(e->pic); e->pic = NULL;
+    if (e->orig) { DeleteObject(e->orig); e->orig = NULL; }
+    e->bw = e->bh = 0;
 }
 
 static void IlEntsFree(Vb6ImageList* il) {
@@ -87,7 +95,7 @@ static int IlReserve(Vb6ImageList* il, int need) {
     while (ncap < need) ncap *= 2;
     Vb6ImageEntry* ne = (Vb6ImageEntry*)realloc(il->ents, (size_t)ncap * sizeof(Vb6ImageEntry));
     if (!ne) return -1;
-    for (int i = il->cap; i < ncap; i++) { ne[i].key = NULL; ne[i].pic = NULL; }
+    for (int i = il->cap; i < ncap; i++) { ne[i].key = NULL; ne[i].pic = NULL; ne[i].orig = NULL; ne[i].bw = ne[i].bh = 0; }
     il->ents = ne; il->cap = ncap;
     return 0;
 }
@@ -96,18 +104,24 @@ static int IlPushTail(Vb6ImageList* il) {
     if (IlReserve(il, il->count + 1) != 0) return -1;
     il->ents[il->count].key = NULL;
     il->ents[il->count].pic = NULL;
+    il->ents[il->count].orig = NULL;
+    il->ents[il->count].bw = il->ents[il->count].bh = 0;
     il->count++;
     return 0;
 }
 
 // 在 pos 处插入 (后面的整体后移), `Add index, key` 的语义。
 // pic 是**已 AddRef** 的对象, 所有权直接转进来。
-static int IlInsertAt(Vb6ImageList* il, int pos, const wchar_t* key, void* pic) {
+static int IlInsertAt(Vb6ImageList* il, int pos, const wchar_t* key, void* pic,
+                      HBITMAP orig, int bw, int bh) {
     if (pos < 0 || pos > il->count) return -1;
     if (IlReserve(il, il->count + 1) != 0) return -1;
     for (int i = il->count; i > pos; i--) il->ents[i] = il->ents[i - 1];
     il->ents[pos].key = key && key[0] ? _wcsdup(key) : NULL;
     il->ents[pos].pic = pic;
+    il->ents[pos].orig = orig;
+    il->ents[pos].bw = bw;
+    il->ents[pos].bh = bh;
     il->count++;
     return pos;
 }
@@ -169,7 +183,14 @@ static HBITMAP IlBitmapFromMem(const void* data, int size) {
 
     if (size >= 54 && d[0] == 'B' && d[1] == 'M') {              // ① 带 14B 文件头
         bh = (const BITMAPINFOHEADER*)(const void*)(d + 14);
-        if (bh->biSize >= 40) bits = d + 14 + bh->biSize;
+        /* b865: 像素起点必须取 bfOffBits, 不能写死 14+biSize。8bpp 图标/按钮图
+         * (KafraDesk frmPopup.frx ImageList2 的 26x20 图, clrUsed=55、bfOffBits=274)
+         * 在信息头之后还有调色板; 此前把调色板字节当像素喂给 CreateDIBitmap,
+         * 三个图标变成黑块、hover 图整块全黑。 */
+        if (bh->biSize >= 40) {
+            DWORD off = *(const DWORD*)(const void*)(d + 10);
+            if (off >= 14 + (DWORD)bh->biSize && off < (DWORD)size) bits = d + off;
+        }
     } else if (IlLooksLikeDib(d, size)) {                        // ② 裸 DIB (.frx)
         bh = (const BITMAPINFOHEADER*)(const void*)d;
         bits = d + IlDibBitsOffset(bh);
@@ -192,6 +213,109 @@ static HBITMAP IlBitmapFromMem(const void* data, int size) {
     return NULL;
 }
 
+// ===================== IDispatch 包装 (b854) =====================
+// 之前 vb6_com_<ImageList> 是裸 Vb6ImageList*（首槽 HIMAGELIST），既不是 IDispatch，
+// 又被 RagButtonResource.ImageResource 以 Object 返回、SuperRagButton.myImageList 晚绑定
+// 调 ListImages(...).Draw ⇒ C3_LATEBIND_MISS 708 条。这里把本体做成真 IDispatch：
+//   ListImages     属性读：无参 → 集合对象 (vb6_ImageList_ListImages)；
+//                  带 1 参 → 直接交回 ListImage 对象（兼容现有生成码的合并调用形态）
+//   ImageWidth/Height 只读（带参写不在本类型上走）
+static ULONG STDMETHODCALLTYPE il_AddRef(IUnknown* This) {
+    Vb6ImageList* il = (Vb6ImageList*)This;
+    return (ULONG)InterlockedIncrement(&il->ref);
+}
+
+static void IlDispose(Vb6ImageList* il) {
+    if (!il) return;
+    if (il->himl) { ImageList_Destroy(il->himl); il->himl = NULL; }
+    IlEntsFree(il);
+    free(il);
+}
+
+static ULONG STDMETHODCALLTYPE il_Release(IUnknown* This) {
+    Vb6ImageList* il = (Vb6ImageList*)This;
+    if (!il) return 0;
+    LONG r = InterlockedDecrement(&il->ref);
+    if (r <= 0) { IlDispose(il); return 0; }
+    return (ULONG)r;
+}
+
+static HRESULT STDMETHODCALLTYPE il_QueryInterface(IUnknown* This, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = (void*)This;
+        il_AddRef(This);
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT STDMETHODCALLTYPE il_GetTypeInfoCount(IDispatch* This, UINT* pctinfo) {
+    (void)This;
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE il_GetTypeInfo(IDispatch* This, UINT iTInfo, LCID lcid, ITypeInfo** ppTInfo) {
+    (void)This; (void)iTInfo; (void)lcid;
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE il_GetIDsOfNames(IDispatch* This, REFIID riid, LPOLESTR* rgszNames,
+                                                  UINT cNames, LCID lcid, DISPID* rgDispId) {
+    (void)This; (void)riid; (void)lcid;
+    if (!rgszNames || cNames < 1 || !rgszNames[0] || !rgDispId) return DISP_E_UNKNOWNNAME;
+    if (_wcsicmp(rgszNames[0], L"ListImages") == 0) { rgDispId[0] = 1; return S_OK; }
+    if (_wcsicmp(rgszNames[0], L"ImageWidth") == 0) { rgDispId[0] = 2; return S_OK; }
+    if (_wcsicmp(rgszNames[0], L"ImageHeight") == 0) { rgDispId[0] = 3; return S_OK; }
+    return DISP_E_UNKNOWNNAME;
+}
+
+static HRESULT STDMETHODCALLTYPE il_Invoke(IDispatch* This, DISPID dispid, REFIID riid, LCID lcid,
+                                          WORD flags, DISPPARAMS* dp, VARIANT* result,
+                                          EXCEPINFO* ei, UINT* ae) {
+    (void)riid; (void)lcid; (void)flags; (void)ei; (void)ae;
+    Vb6ImageList* il = (Vb6ImageList*)This;
+    if (result) VariantInit(result);
+    if (!il) return E_POINTER;
+    if (dispid == 1) {
+        void* obj = NULL;
+        VARIANT* a0 = (dp && dp->cArgs > 0 && dp->rgvarg) ? &dp->rgvarg[dp->cArgs - 1] : NULL;
+        int hasArg = (a0 && a0->vt != VT_EMPTY && a0->vt != VT_ERROR);
+        if (hasArg) {
+            obj = vb6_MemberObj_ImageList_Item((void*)il, (void*)a0);
+        } else {
+            obj = vb6_ImageList_ListImages((void*)il);
+        }
+        if (result) {
+            if (obj) { result->vt = VT_DISPATCH; result->pdispVal = (IDispatch*)obj; }
+            else result->vt = VT_EMPTY;
+        }
+        return S_OK;
+    }
+    if (dispid == 2) {
+        if (result) { result->vt = VT_I4; result->lVal = il->w; }
+        return S_OK;
+    }
+    if (dispid == 3) {
+        if (result) { result->vt = VT_I4; result->lVal = il->h; }
+        return S_OK;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+
+static const IDispatchVtbl g_vb6ImageListVtbl = {
+    (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))il_QueryInterface,
+    il_AddRef,
+    il_Release,
+    (HRESULT (STDMETHODCALLTYPE*)(IDispatch*, UINT*))il_GetTypeInfoCount,
+    (HRESULT (STDMETHODCALLTYPE*)(IDispatch*, UINT, LCID, ITypeInfo**))il_GetTypeInfo,
+    (HRESULT (STDMETHODCALLTYPE*)(IDispatch*, REFIID, LPOLESTR*, UINT, LCID, DISPID*))il_GetIDsOfNames,
+    (HRESULT (STDMETHODCALLTYPE*)(IDispatch*, DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*))il_Invoke
+};
+
 // ===================== 对外 API =====================
 
 // 创建: 先按 ImageWidth/ImageHeight 建空表, 之后由第一张图定最终尺寸 (与 VB6 一致)。
@@ -200,6 +324,8 @@ void vb6_ImageList_Create(void** slot, int32_t width, int32_t height) {
     if (!slot) return;
     Vb6ImageList* il = (Vb6ImageList*)calloc(1, sizeof(Vb6ImageList));
     if (!il) return;
+    il->lpVtbl = &g_vb6ImageListVtbl;
+    il->ref = 1;
 
     il->w = width  > 0 ? width  : 16;    // VB6 ImageList 默认 16x16
     il->h = height > 0 ? height : 16;
@@ -211,11 +337,8 @@ void vb6_ImageList_Create(void** slot, int32_t width, int32_t height) {
 }
 
 void vb6_ImageList_Destroy(void* slot) {
-    Vb6ImageList* il = (Vb6ImageList*)slot;
-    if (!il) return;
-    if (il->himl) ImageList_Destroy(il->himl);
-    IlEntsFree(il);
-    free(il);
+    if (!slot) return;
+    il_Release((IUnknown*)slot);
 }
 
 int32_t vb6_GetImageListImageWidth(void* slot) {
@@ -241,7 +364,7 @@ void vb6_SetImageListImageHeight(void* slot, int32_t val) {
 // pos<0 = 追加; pos>=0 = 插到该位置并把后面的往后推 (VB6 `Add index, key, picture`)。
 // keepPic 是**已 AddRef** 的 IPicture (可为 NULL = 设计期字节烤出来的位图), 会挂在本条上。
 static int32_t IlAddHandle(Vb6ImageList* il, int pos, const wchar_t* key, HANDLE hpic,
-                           int isIcon, void* keepPic) {
+                           int isIcon, void* keepPic, HBITMAP orig, int bw, int bh) {
     if (!il || !il->himl || !hpic) return 0;
 
     // VB6: index 越界 (大于当前数量) 退化为追加 —— 与 comctl32 的钳位行为一致。
@@ -250,19 +373,39 @@ static int32_t IlAddHandle(Vb6ImageList* il, int pos, const wchar_t* key, HANDLE
 
     int idx = isIcon ? ImageList_AddIcon(il->himl, (HICON)hpic)
                      : ImageList_Add(il->himl, (HBITMAP)hpic, NULL);
-    if (idx < 0) return 0;
+    if (idx < 0) {
+        // b854: MSComctlLib 允许 ListImage 原图比 ImageWidth/Height 小 (KafraDesk
+        // RagButtonResource.ImageList1: 8x20 的表里塞 2x20 的 mid/midup 皮肤条,
+        // 1 像素一铺)。comctl32 ImageList_Add 对宽度不足 cx 的位图直接失败, 这里
+        // 塞一张 cx×cy 透明占位图保持下标与 ents 严格平行, 真图放 entry.orig 供
+        // ListImage.Draw / .Picture 用。
+        HDC sdc = GetDC(NULL);
+        HBITMAP blank = CreateCompatibleBitmap(sdc, il->w, il->h);
+        ReleaseDC(NULL, sdc);
+        if (blank) {
+            idx = ImageList_Add(il->himl, blank, NULL);
+            DeleteObject(blank);
+        }
+        if (idx < 0) return 0;
+    }
 
     // key/pic 表的维护: 插到中间就插入+后移; 追加就挂尾; 落到已有下标上则原地替换。
     if (pos >= 0 && pos < have) {
-        if (IlInsertAt(il, pos, key, keepPic) < 0) return 0;
+        if (IlInsertAt(il, pos, key, keepPic, orig, bw, bh) < 0) return 0;
     } else if (idx >= il->count) {
         if (IlPushTail(il) < 0) return 0;
         il->ents[il->count - 1].key = key && key[0] ? _wcsdup(key) : NULL;
         il->ents[il->count - 1].pic = keepPic;
+        il->ents[il->count - 1].orig = orig;
+        il->ents[il->count - 1].bw = bw;
+        il->ents[il->count - 1].bh = bh;
     } else {
         IlEntClear(&il->ents[idx]);   // 原地替换: 旧 key/picture 一起放掉
         il->ents[idx].key = key && key[0] ? _wcsdup(key) : NULL;
         il->ents[idx].pic = keepPic;
+        il->ents[idx].orig = orig;
+        il->ents[idx].bw = bw;
+        il->ents[idx].bh = bh;
     }
     return idx + 1;   // VB6 Index 1 基
 }
@@ -285,8 +428,20 @@ int32_t vb6_ImageList_AddPicture(void* slot, int32_t index, const wchar_t* key,
     IPicture* p = (IPicture*)picture;
     p->lpVtbl->AddRef(p);
     int pos = (index > 0) ? (int)index - 1 : -1;
-    int32_t r = IlAddHandle(il, pos, key, hpic, kind == 3, p);
-    if (r == 0) vb6_ReleasePicture(p);   // Add 失败, 把刚加的引用还回去, 别泄漏
+    HBITMAP orig = NULL;
+    int bw = 0, bh = 0;
+    if (kind == 1) {
+        orig = (HBITMAP)CopyImage((HANDLE)hpic, IMAGE_BITMAP, 0, 0, 0);
+        if (orig) {
+            BITMAP bm;
+            if (GetObject(orig, sizeof(bm), &bm)) { bw = bm.bmWidth; bh = bm.bmHeight; }
+        }
+    }
+    int32_t r = IlAddHandle(il, pos, key, hpic, kind == 3, p, orig, bw, bh);
+    if (r == 0) {
+        if (orig) DeleteObject(orig);
+        vb6_ReleasePicture(p);   // Add 失败, 把刚加的引用还回去, 别泄漏
+    }
     return r;
 }
 
@@ -297,7 +452,14 @@ int32_t vb6_ImageList_AddDesignTimeImage(void* slot, const wchar_t* key,
     if (!il || !il->himl || !data || size <= 0) return 0;
     HBITMAP hbmp = IlBitmapFromMem(data, (int)size);
     if (!hbmp) return 0;
-    int32_t r = IlAddHandle(il, -1, key, hbmp, 0, NULL);
+    HBITMAP orig = (HBITMAP)CopyImage(hbmp, IMAGE_BITMAP, 0, 0, 0);
+    int bw = 0, bh = 0;
+    if (orig) {
+        BITMAP bm;
+        if (GetObject(orig, sizeof(bm), &bm)) { bw = bm.bmWidth; bh = bm.bmHeight; }
+    }
+    int32_t r = IlAddHandle(il, -1, key, hbmp, 0, NULL, orig, bw, bh);
+    if (r == 0 && orig) DeleteObject(orig);
     DeleteObject(hbmp);   // 临时位图已经拷进 himl, 加完就可以销毁
     return r;
 }
@@ -360,9 +522,62 @@ void* vb6_GetImageListKeyAt(void* slot, int32_t index) {
 void* vb6_ImageList_PictureAt(void* slot, int32_t index) {
     Vb6ImageList* il = (Vb6ImageList*)slot;
     int i = (int)index - 1;
-    if (!il || i < 0 || i >= il->count || !il->ents[i].pic) return NULL;
-    IlPicAddRef(il->ents[i].pic);
-    return il->ents[i].pic;
+    if (!il || i < 0 || i >= il->count) return NULL;
+    Vb6ImageEntry* e = &il->ents[i];
+    if (e->pic) { IlPicAddRef(e->pic); return e->pic; }
+    // b854: 设计期 .frx/.ctx 烤进来的图之前只进 himl、entry.pic 为 NULL,
+    // frmPopup 里 `ImageList1.ListImages("closeoff").Picture` 会拿到 Nothing,
+    // 按钮运行时换肤全部失效。这里用原图副本现造一枚 IPicture（自己持有一份
+    // 位图副本, fOwn=TRUE）交回。
+    if (e->orig) {
+        HBITMAP copy = (HBITMAP)CopyImage(e->orig, IMAGE_BITMAP, 0, 0, 0);
+        if (!copy) return NULL;
+        PICTDESC pd;
+        memset(&pd, 0, sizeof(pd));
+        pd.cbSizeofstruct = sizeof(pd);
+        pd.picType = PICTYPE_BITMAP;
+        pd.bmp.hbitmap = copy;
+        void* pic = NULL;
+        if (SUCCEEDED(OleCreatePictureIndirect(&pd, &IID_IPicture, TRUE, &pic)) && pic) return pic;
+        DeleteObject(copy);
+    }
+    return NULL;
+}
+
+// b854: ListImage.Draw hDC, x, y[, Style] —— 把指定图直接画到目标 HDC。
+// KafraDesk SuperRagButton.DrawBG 用 `myImageList.ListImages("mid").Draw picButtonMain.hdc, x, 0`
+// 拼三段皮肤; mid/midup 原始尺寸 2x20 < ImageWidth 8, 进 comctl32 表是占位图,
+// 这里按 entry.orig 的**原尺寸** BitBlt（VB6 的 ListImage.Draw 就是画原图）。
+void vb6_ImageList_DrawAt(void* slot, int32_t index, void* hdc, int32_t x, int32_t y,
+                          int32_t style) {
+    (void)style;
+    Vb6ImageList* il = (Vb6ImageList*)slot;
+    int i = (int)index - 1;
+    if (!il || !il->himl || !hdc || i < 0 || i >= il->count) return;
+    /* VB6 ListImage.Draw 的 x/y 是**缇** (ListView/PictureBox 同族): RagButton2.ctl
+     * 用 `(8+i)*15` 拼三段皮肤, 15 缇 = 96dpi 下 1 像素。此前原样当像素传给 BitBlt,
+     * 于是 mid 从 x=120 才起笔, 一颗 53px 宽的按钮只能看到 left 那 8px。按目标 DC
+     * 的 DPI 折成像素, 无清单工程 96dpi 下逐像素等价, 120dpi 下按屏幕比例落位。 */
+    {
+        int dpiX = GetDeviceCaps((HDC)hdc, LOGPIXELSX);
+        int dpiY = GetDeviceCaps((HDC)hdc, LOGPIXELSY);
+        if (dpiX <= 0) dpiX = 96;
+        if (dpiY <= 0) dpiY = 96;
+        x = MulDiv(x, dpiX, 1440);
+        y = MulDiv(y, dpiY, 1440);
+    }
+    Vb6ImageEntry* e = &il->ents[i];
+    if (e->orig && e->bw > 0 && e->bh > 0) {
+        HDC mdc = CreateCompatibleDC((HDC)hdc);
+        if (mdc) {
+            HGDIOBJ old = SelectObject(mdc, e->orig);
+            BitBlt((HDC)hdc, x, y, e->bw, e->bh, mdc, 0, 0, SRCCOPY);
+            SelectObject(mdc, old);
+            DeleteDC(mdc);
+            return;
+        }
+    }
+    ImageList_Draw(il->himl, i, (HDC)hdc, x, y, ILD_NORMAL);
 }
 
 // ListImages("KeyString") —— VB6 允许**按 Key 取项**, 生成的表达式里 Item 的实参是个

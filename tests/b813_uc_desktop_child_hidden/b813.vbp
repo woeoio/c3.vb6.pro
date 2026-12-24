@@ -1,0 +1,10 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Module=Mod813; Mod813.bas
+UserControl=OffC; OffC.ctl
+Form=OffHost.frm
+Startup="Sub Main"
+Name="B813Proj"
+ExeName32="b813.exe"
+CompilationType=0
+OptimizationType=0

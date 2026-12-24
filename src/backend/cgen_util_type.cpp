@@ -313,8 +313,16 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
             // 于是 `1.5!` 从字面量到装箱一路都是 VT_R8。
             if (lit.literalKind == LiteralKind::Single) return Vb6Type::Single;
             if (lit.literalKind == LiteralKind::Double
-                || lit.literalKind == LiteralKind::Currency || lit.literalKind == LiteralKind::Decimal)
+                || lit.literalKind == LiteralKind::Decimal)
                 return Vb6Type::Double;
+            // 账 #305 §11.296 (第四百五十九刀): `12.34@` 是 **Currency**。真机 (VB6Mini,
+            // .temp/cur_real 的 C01/C04..C06/C17/C27/C30..C33): TypeName(12.34@) = "Currency"、
+            // VarType(c * 2@) = 6、VarType(1.1@ * 2@) = 6、VarType(3 * 19.9999@) = 6。
+            // 改前这里答 Double ⇒ 字面量装箱走 vb6_VariantDouble (5|Double), 连
+            // `c * 2@` / `1.1@ * 2@` 也被乘法那一条规则 (Currency × Single/Double ⇒ Double)
+            // 判成 Double。与语义层 semantic_analyzer_expr.cpp 的 LiteralExpr 臂同口径
+            // (那边一直答 Currency, 是后端这份 oracle 走散了)。
+            if (lit.literalKind == LiteralKind::Currency) return Vb6Type::Currency;
             if (lit.literalKind == LiteralKind::Boolean) return Vb6Type::Boolean;
             if (lit.literalKind == LiteralKind::Date) return Vb6Type::Date;
             // 装不进 32 位的 Long 字面量, cgen 实际发的是 64 位 (LL 后缀), 这里
@@ -684,6 +692,17 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                         && comMemberReturnsBoolean(itc->second, ma.memberName)) {
                         return Vb6Type::Boolean;
                     }
+                    // Raw WebView2 getters: mirror the companion TLB return type so the
+                    // caller's argument/coercion pass does not mistake a Long pointer
+                    // return (e.g. DocumentTitle) for a same-named class String property
+                    // via the lookupModule(memberName) fallback below.
+                    if (itc != knownTypedComVars_.end()
+                        && isRawVtableSymbol(itc->second)) {
+                        ComSigView sv = comSigViewOf(itc->second, ma.memberName);
+                        if (sv.found && sv.sig && sv.sig->returnType != Vb6Type::Unknown) {
+                            return sv.sig->returnType;
+                        }
+                    }
                 }
             }
             // C30-2: TabStrip 集合链的类型 —— 必须排在下面所有分支之前。
@@ -749,17 +768,40 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     if (memLower == "logpath" || memLower == "companyname" ||
                         memLower == "productname" || memLower == "filedescription" ||
                         memLower == "legalcopyright" || memLower == "legaltrademarks" ||
-                        memLower == "comments") return Vb6Type::String;
-                    if (memLower == "previnstance") return Vb6Type::Boolean;
+                        memLower == "comments" ||
+                        memLower == "oleserverbusymsgtitle" ||
+                        memLower == "oleserverbusymsgtext" ||
+                        memLower == "olerequestpendingmsgtitle" ||
+                        memLower == "olerequestpendingmsgtext") return Vb6Type::String;
+                    if (memLower == "previnstance" ||
+                        memLower == "taskvisible" ||
+                        memLower == "oleserverbusyraiseerror" ||
+                        memLower == "nonmodalallowed" ||
+                        memLower == "unattendedapp" ||
+                        memLower == "retainedproject") return Vb6Type::Boolean;
                     // 第389格: 版本三档在 VB6 里是 **Integer**、hInstance 是 **Long**
                     // （真机 TypeName 读数 A/B/C=Integer、D=Long）。不登记时它们答 Unknown，
                     // `TypeName(App.Major)` 会经 VariantFromValue(int32) 答 Long。
                     if (memLower == "major" || memLower == "minor" ||
-                        memLower == "revision") return Vb6Type::Integer;
+                        memLower == "revision" || memLower == "startmode") return Vb6Type::Integer;
+                    if (memLower == "oleserverbusytimeout" ||
+                        memLower == "olerequestpendingtimeout" ||
+                        memLower == "logmode" || memLower == "threadid") return Vb6Type::Long;
                     // 句柄档：**LongPtr**，不是 Long。VB6 是 32 位，但 C3 要同时出 x86/x64；
                     // x64 上的句柄/指针是 64 位，按 Long 截断会丢高ز 32 位。
                     // （TypeName 因此会随架构变，夹具不断言这一点。）
                     if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::LongPtr;
+                }
+                // Clipboard 对象成员返回档: GetText -> String, GetFormat -> Boolean,
+                // GetData -> Variant (句柄数值按 Variant 返回，同 VB6Mini 实测 TypeName=Long)。
+                if (objLower == "clipboard") {
+                    std::string memLower = ma.memberName;
+                    std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
+                    if (memLower == "gettext") return Vb6Type::String;
+                    if (memLower == "getformat") return Vb6Type::Boolean;
+                    if (memLower == "getdata") return Vb6Type::Variant;
+                    if (memLower == "clear" || memLower == "settext" || memLower == "setdata")
+                        return Vb6Type::Unknown;
                 }
             }
             // 账 #159: 限定形态的宿主伪成员 (<UserControl|PropertyPage|Extender|
@@ -1075,7 +1117,14 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
                 // 命中不住时虽然仍答 false, 但命中同名 Variant 符号时就会误包装。
                 || knownNarrowIntVars_.count(lower)
                 || knownObjectVars_.count(lower)
-                || knownClassVars_.count(lower)) {
+                || knownClassVars_.count(lower)
+                // 账 #b851 (KafraDesk 簇 A4): 类型化 COM 接口形参/变量 (`Owner As WinSubHook.iSubclass`)
+                //   C 侧是 vb6_ComIface_<I>* 薄指针, 不是 vb6_VARIANT。限定类型名让
+                //   typeSys_.resolveTypeName 落空回 Variant, 形参登记时又进了 knownVariantVars_
+                //   (cgen_decl_proc.cpp:272 等), 于是 ObjPtr(Owner) 被包
+                //   vb6_VariantToObjectVal((*Owner)) ⇒ C2440 (cSubclass.c:112/114)。
+                //   与 knownObjectVars_/knownClassVars_ 同一条挡板: 确定不是 Variant。
+                || knownTypedComVars_.count(lower)) {
                 return false;
             }
             // 符号表查询
@@ -1182,6 +1231,11 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
                 if (objLower == "err") {
                     // Err.* 的具体类型见 inferExprType, 均为具体类型 (Long/String), 非 Variant
                     return false;
+                }
+                if (objLower == "clipboard") {
+                    std::string memLower = ma.memberName;
+                    std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
+                    return memLower == "getdata";   // GetData 交整枚 Variant; GetText/GetFormat 是标量
                 }
             }
             // Fix 090l: UDT 字段访问 — 字段声明 As Variant (如 cZipArchive
@@ -1504,7 +1558,11 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         // (GUISample frmMain:574 `Clipboard.SetText ActiveForm.rtfText.SelRTF`)
         // 交回 vb6_VARIANT —— Fix 175 闸按 cExprIsVariant 让位, 但本表此前没这
         // 一行, VARIANT 那条提取臂也进不来 ⇒ C2440。VB6 语义按当前子类型折字符串。
-        {"vb6_Clipboard_SetText", {"BSTR"}},
+        {"vb6_Clipboard_SetText", {"BSTR", "int32_t"}},
+        {"vb6_Clipboard_GetText", {"int32_t"}},
+        {"vb6_Clipboard_GetData", {"int32_t"}},
+        {"vb6_Clipboard_GetFormat", {"int32_t"}},
+        {"vb6_Clipboard_SetData", {"", "int32_t"}},
         // ucSlider (Proyecto1.vbp): `UserControl.TextWidth(i + Min)` —— TextWidth 的原型是
         // `vb6_UC_TextWidthOf((void*)me, BSTR)`, 数值实参在 VB6 里按 CStr 隐式折算;
         // 此前这一位没有登记 ⇒ 裸送 float ⇒ C2440 (ucSlider.c TextW = ...)。
@@ -1514,6 +1572,8 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         {"vb6_SaveSetting",   {"BSTR", "BSTR", "BSTR", "BSTR"}},   // (app, section, key, setting)
         {"vb6_DeleteSetting", {"BSTR", "BSTR", "BSTR"}},           // (app, section[, key])
         {"vb6_GetAllSettings", {"BSTR", "BSTR"}},                  // (app[, section])
+        {"vb6_App_StartLogging", {"BSTR", "int32_t"}},             // App 日志: 目标, 模式
+        {"vb6_App_LogEvent", {"BSTR", "int32_t"}},                 // App 日志: 消息, 事件类型(缺省由 conv_output 补 4)
         {"vb6_MsgBox",        {"BSTR", "int32_t", "BSTR", "BSTR", "int32_t"}},  // 账 #490 §B178:
                                                                     //   1 = buttons; 3/4 = helpfile/context
                                                                     //   (原型已收满五参, 缺位由 conv_output 补)
@@ -1934,6 +1994,8 @@ bool CCodeGen::isVariantSlot(const std::string& cExpr, const Expr* ast) const {
         }
     }
     if (start >= cExpr.size()) return false;
+
+    if (cExpr == "vb6_UserControl_Font" || cExpr == "vb6_Ambient_Font") return false;
 
     // 账 #305 §B171 (第六十二刀): 类字段的 Variant 槽读 —— 此前这一问只认得「函数交槽」那一族
     //   (下面的前缀表) 与「数组元素是槽」那一族, 成员读一律答否, 于是实参装箱的两站把整只
@@ -2465,6 +2527,9 @@ std::string CCodeGen::getRuntimeParamCType(const std::string& funcName, size_t p
         // 收到 vb6_VARIANT (如 ObjPtr(ParentControls.Item(0)) 的 COM 结果) 时不做
         // 提取, 把结构体裸传给 void* 形参 → C2172 "实参不是指针". 改为真实形参类型.
         {"vb6_ObjPtr",          {"void*"}},
+        // 账 #305 第四百卅八刀 (S2/路线 B): 接口类型 ObjPtr 改发的 shadow 通道入口, 形参同 void*。
+        // 未登记的 ivref 运行期回落成原指针 ⇒ 与 vb6_ObjPtr 等价 (subclassing/旧用途零行为变化)。
+        {"vb6_ObjPtrDispatchable", {"void*"}},
         {"vb6_ReleaseObject",   {"void**"}},
         {"vb6_NewObject",       {"const wchar_t*"}},
         {"vb6_CallByName",      {"void*", "BSTR", "int32_t"}},

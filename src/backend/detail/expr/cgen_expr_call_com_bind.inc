@@ -65,7 +65,7 @@
         // (ucSegmentedControl11_ItemClick 的 Solid/Transparent 整段被截断)。
         // VB6 这里是明确的内建方法, 直接发 RTL 入口 (argv 与宿主 call 臂同形:
         // vb6_VARIANT* 顺序参数)。
-        if (comObjExpr_.find("vb6_hwnd_") == 0
+        if ((comObjExpr_.find("vb6_hwnd_") == 0 || comObjExpr_ == "vb6_UserControl_hWnd")
             && Symbol::toLower(comMemberName_) == "paintpicture"
             && !node.positional.empty()) {
             // 先把接收者摘下来、把 marker 消费掉, 再求值实参 —— 否则递归访问
@@ -105,8 +105,12 @@
         // 一模一样 —— 不抢先就被吞成 ComCallObject(getprop "SimNodeClick", Item(2)):
         // 编得过、跑起来什么都不发 (实测踩过)。这里也不能用后面那两个 objExpr/memberName，
         // 此刻还在 marker 形态上，读 comObjExpr_/comMemberName_。
-        if (comObjExpr_.find("vb6_hwnd_") == 0) {
-            std::string tvBare = comObjExpr_.substr(9);
+        FrmControlType cvGuardTypeBind = FrmControlType::Unknown;
+        std::string cvGuardHwndBind;
+        const bool cvGuardSlotBind = formCtrlSlot(comObjExpr_, cvGuardTypeBind, cvGuardHwndBind);
+        if (comObjExpr_.find("vb6_hwnd_") == 0 || cvGuardSlotBind) {
+            std::string tvBare = comObjExpr_.find("vb6_hwnd_") == 0
+                ? comObjExpr_.substr(9) : std::string();
             std::string tvMem = Symbol::toLower(comMemberName_);
             bool tvSim = treeViewVars_.count(tvBare) > 0
                 && (tvMem == "simnodeclick" || tvMem == "simexpand");
@@ -402,7 +406,9 @@
                     sc.push_back(lastExpr_);
                 }
                 std::string sa0 = sc.size() > 0 ? sc[0] : std::string("0");
-                std::string sa1 = sc.size() > 1 ? sc[1] : std::string("1");
+                // 第四百二十刀: 省略 fromScale 时 VB6 默认 HIMETRIC(8)，非 twips(1)。
+                // 见 cgen_expr_call_builtin_fixup.inc 同刀注释 (MS "Converting Scales")。
+                std::string sa1 = sc.size() > 1 ? sc[1] : std::string("8");
                 std::string sa2 = sc.size() > 2 ? sc[2] : std::string("3");
                 // 与这一族其他"自己拼完整调用"的出口同一动作：标记位要清掉，
                 // 否则语句路会以为还有一个 COM 成员调用没消费（#143 那一族的另一半）。
@@ -760,7 +766,9 @@
                     emitExpr(*named.value);
                     ivArgs.push_back(lastExpr_);
                 }
-                const std::string ivCall = ivrefVtableCall(ivIface, memberName, objExpr, ivArgs);
+                const std::string ivCall =
+                    ivrefVtableCall(ivIface, memberName, objExpr, ivArgs,
+                                    &node.positional, &node.omittedArgs);
                 if (!ivCall.empty()) {
                     lastExpr_ = ivCall;
                     return;
@@ -798,7 +806,8 @@
                 }
                 const std::string p64Call = isLegacyView454
                     ? legacyViewCallExpr(objExpr, memberName, callArgs)
-                    : ivrefVtableCall(ifaceR4454, memberName, objExpr, callArgs);
+                    : ivrefVtableCall(ifaceR4454, memberName, objExpr, callArgs,
+                                      &node.positional, &node.omittedArgs);
                 if (!p64Call.empty()) {
                     lastExpr_ = p64Call;
                     return;
@@ -818,6 +827,20 @@
             ComSigView sv = comSigViewOf(comSym, memberName);
             bool hasArgs = (!node.positional.empty() || !node.named.empty());
 
+            // blade-458: runtime-returned WebView2 interfaces are raw IUnknown
+            // vtables (never IDispatch). Dispatch by the authoritative SDK ABI,
+            // not by the companion typelib's VB-friendly signature projection.
+            if (isRawVtableSymbol(comSym) && sv.found && sv.sig) {
+                std::vector<Expr*> rawArgs;
+                rawArgs.reserve(node.positional.size());
+                for (const auto& a : node.positional) rawArgs.push_back(a.get());
+                std::string rawCall;
+                if (emitRawVtableCallExpr(comSym, objExpr, memberName, sv.sig, rawArgs, rawCall)) {
+                    isComMarker_ = false;
+                    lastExpr_ = rawCall;
+                    return;
+                }
+            }
 
             // 无参属性Get: 用后期绑定属性读取，根据返回类型选函数
             if (sv.found && sv.isGet && !hasArgs) {
@@ -1300,13 +1323,34 @@
                             propSym86 = symTab_.lookupModuleByKind(propName,
                                                                    SymbolKind::PropertyGet);
                         }
-                        if (propSym86 && propSym86->P().params.empty()) {
+                        // 隐式默认成员（如 `LangInfo("LangList")` → cJson.Root）的成员名
+                        // 没在源码里出现，driver_crossmod 的引用过滤不会把该 PropertyGet
+                        // 符号注入本模块作用域 ⇒ 上面的符号表扫描找不到 propSym86。
+                        // 回退问 Class 符号自带的 memberParams/memberReturnTypes 表：
+                        // 这是同一份权威数据，且不受引用过滤影响。否则会把
+                        // `prop_get_Root(obj, "LangList")` 直接回退成合并实参（旧本机
+                        // cl 只报 C4020，新 cl 报 C2197）并静默丢掉内层实参。
+                        bool propNoParams86 = false;
+                        std::string propRetName86;
+                        if (propSym86) {
+                            propNoParams86 = propSym86->P().params.empty();
+                            propRetName86 = propSym86->variableTypeName;
+                        } else if (!clsPrefix86.empty()) {
+                            std::vector<ParameterInfo> ppFallback86;
+                            bool ibFallback86 = false;
+                            if (findClassMemberCallParams(clsPrefix86, propName,
+                                                          ppFallback86, ibFallback86)) {
+                                propNoParams86 = ppFallback86.empty();
+                                propRetName86 = getClassMethodReturnType(clsPrefix86, propName);
+                            }
+                        }
+                        if (propNoParams86) {
                             innerIsChainedObj = true;
                             // Fix 242b: 该无参属性返回**项目类集合**时记下项目类 Item 发射
                             // 函数 (下方走项目类路径)。判据用 getClassMethodReturnType(返回名,
                             // "Item") 非空 = 返回名前确实是一个项目 Class 且它有 Item 成员。
-                            if (!propSym86->variableTypeName.empty()) {
-                                const std::string retName242b = propSym86->variableTypeName;
+                            if (!propRetName86.empty()) {
+                                const std::string retName242b = propRetName86;
                                 if (!getClassMethodReturnType(retName242b, "Item").empty()) {
                                     const std::string itemFn242b =
                                         resolveClassMemberCall(retName242b, "Item");
