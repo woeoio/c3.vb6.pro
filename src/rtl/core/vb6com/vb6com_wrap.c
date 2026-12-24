@@ -409,8 +409,11 @@ void* vb6_ComCreateTyped(const wchar_t* progId, const char* iidStr) {
 
 void vb6_ComReleaseTyped(void** objPtr) {
     if (objPtr && *objPtr) {
-        vb6_UnknownRelease(*objPtr);
-        *objPtr = NULL;
+        /* b907: 统一走安全释放 —— 生成码的 `Set x = Nothing (early bound)` 会把
+         * UserControl.Font 这类宿主伪对象（首字段是 BSTR，不是 vtable）递进来；
+         * 旧实现直接 vb6_UnknownRelease 解 lpVtbl->Release ⇒ 跳字体名字串 0x61006D。 */
+        extern void vb6_ReleaseObject(void** objPtr);
+        vb6_ReleaseObject(objPtr);
     }
 }
 

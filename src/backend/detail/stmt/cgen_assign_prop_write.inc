@@ -717,6 +717,15 @@
                 if (tgtHp == "vb6_UserControl_AutoRedraw") {
                     c_.emitLine("vb6_UC_SetAutoRedraw((void*)(intptr_t)" + valHp +
                                 ");  /* With host pseudo .AutoRedraw = v */");
+                } else if (tgtHp == "vb6_UserControl_ForeColor") {
+                    c_.emitLine("vb6_UC_SetForeColor((int32_t)(intptr_t)" + valHp +
+                                ");  /* With host pseudo .ForeColor = v (DC 文本/画笔色) */");
+                } else if (tgtHp == "vb6_UserControl_FillColor") {
+                    c_.emitLine("vb6_UC_SetFillColor((int32_t)(intptr_t)" + valHp +
+                                ");  /* With host pseudo .FillColor = v (DC 刷) */");
+                } else if (tgtHp == "vb6_UserControl_BackColor") {
+                    c_.emitLine("vb6_UC_SetHostBackColor((int32_t)(" + valHp +
+                                "));  /* With host pseudo .BackColor = v (host 窗口) */");
                 } else {
                     c_.emitLine(tgtHp + " = " + valHp + ";  /* With host pseudo ." +
                                 wmExpr.memberName + " = v */");

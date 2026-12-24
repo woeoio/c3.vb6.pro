@@ -30,13 +30,18 @@ void CCodeGen::visit(CallStmt& node) {
             && !iocX.positional.empty() && iocX.positional[0]) {
             auto& maX = static_cast<MemberAccessExpr&>(*iocX.callee);
             if (Symbol::toLower(maX.memberName) == "popupmenu"
-                && maX.object && maX.object->kind == ASTNodeKind::IdentifierExpr) {
-                std::string ownerFormX = static_cast<IdentifierExpr&>(*maX.object).name;
+                && maX.object && (maX.object->kind == ASTNodeKind::IdentifierExpr
+                                  || maX.object->kind == ASTNodeKind::MeExpr)) {
+                std::string ownerFormX = maX.object->kind == ASTNodeKind::MeExpr
+                    ? moduleName_
+                    : static_cast<IdentifierExpr&>(*maX.object).name;
+                if (Symbol::toLower(ownerFormX) == "me" && !isDesignerModule_) ownerFormX = moduleName_;
                 auto itFtvX = knownFormTypeVars_.find(Symbol::toLower(ownerFormX));
                 if (itFtvX != knownFormTypeVars_.end()) ownerFormX = itFtvX->second;
                 const std::string ownerFormLowerX = Symbol::toLower(ownerFormX);
-                if (ownerFormLowerX != Symbol::toLower(moduleName_)
-                    && knownFormModuleNames_.count(ownerFormLowerX)) {
+                if ((ownerFormLowerX == Symbol::toLower(moduleName_)
+                     || (ownerFormLowerX != Symbol::toLower(moduleName_) && knownFormModuleNames_.count(ownerFormLowerX)))
+                    && !isDesignerModule_) {
                     const ASTNode* aX = iocX.positional[0].get();
                     std::string menuNameX;
                     if (aX->kind == ASTNodeKind::IdentifierExpr) {

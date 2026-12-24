@@ -256,7 +256,11 @@ intptr_t __stdcall vb6_di_OleSetContainedObject(void* pUnknown, intptr_t fContai
 }
 /* OleTranslateColor */
 intptr_t __stdcall vb6_di_OleTranslateColor(intptr_t lOleColor, intptr_t lHPalette, intptr_t lColorRef) {
-    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))OleTranslateColor)(lOleColor, lHPalette, lColorRef);
+    intptr_t _r;
+    int _in = lColorRef ? *(int32_t*)lColorRef : 0;
+    _r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))OleTranslateColor)(lOleColor, lHPalette, lColorRef);
+    if (getenv("C3_UC_FG_TRACE")) fprintf(stderr, "[DI-OTC] in=%08X pal=%08X pre=%08X post=%08X ret=%08X\n", (unsigned)lOleColor, (unsigned)lHPalette, (unsigned)_in, lColorRef ? (unsigned)*(int32_t*)lColorRef : 0u, (unsigned)(int32_t)_r);
+    return _r;
 }
 /* OpenProcessToken */
 intptr_t __stdcall vb6_di_OpenProcessToken(intptr_t ProcessHandle, intptr_t DesiredAccess, int32_t* TokenHandle) {

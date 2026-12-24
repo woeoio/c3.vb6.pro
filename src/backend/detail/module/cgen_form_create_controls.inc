@@ -860,6 +860,17 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                             const std::string& pn114 = kvb.first;
                             bool skip114 = false;
                             for (const char* sk : kSkip) if (_stricmp(pn114.c_str(), sk) == 0) { skip114 = true; break; }
+                            // 账 <uc-designer-enabled>: 设计期 Enabled/Visible 不在 prop_let 直发
+                            // 名单里 (kSkip)，但 UC 的 UserControl_ReadProperties 往往从 own
+                            // PropertyBag 读取这两个属性且默认值可能是 False (vkTimer.ctl:
+                            // `Me.Enabled = .ReadProperty("Enabled", False)`) ⇒ 若 bag 也跳过，
+                            // .frm 里 `Enabled = -1` 永远读不到，timer 永不 SetTimer。把这两条
+                            // 显式写过的状态属性放进 bag，由 ReadProperties 自己消费。
+                            if (skip114 && kvb.second.type == FrmValueType::Integer
+                                && (_stricmp(pn114.c_str(), "Enabled") == 0
+                                    || _stricmp(pn114.c_str(), "Visible") == 0)) {
+                                skip114 = false;
+                            }
                             // kSkip 里的 Font/IconFont/... 是给 BeginProperty 复合块让路用的;
                             // 但设计期 StdFont 也可能以 `.frx` 引用出现 (`font = "Form3.frx":0000`),
                             // 这时没有 propertyBlock, 再不放进 bag 就整块丢了。按 StdFont GUID 精确识别。

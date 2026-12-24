@@ -1,4 +1,4 @@
-﻿#include "backend/cgen.hpp"
+#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -42,6 +42,12 @@ void CCodeGen::visit(FunctionDecl& node) {
     }
 
     c_.indent();
+    // b907: 对 Nothing 调用类 Function 在 VB6 抛运行时错误 91，不是读 NULL me。
+    if (isClassModule_) {
+        std::string nullRet = mapTypeRef(node.returnType.get());
+        c_.emitLine("if (!me) { vb6_ErrRaise(91, NULL, NULL); " + nullRet
+                    + " vb6_null_ret_ = {0}; return vb6_null_ret_; }");
+    }
 
     // 查找符号获取参数信息 (重载组内按声明位置取本变体, 无重载时等价旧 lookupModule)
     auto* sym = symTab_.lookupModuleOverloadByLoc(node.name, node.loc);
@@ -69,6 +75,7 @@ void CCodeGen::visit(FunctionDecl& node) {
     knownNarrowIntVars_.clear(); // ai/032: SByte/UInteger/ULong/ULongLong 专属表
     knownLongVars_.clear();
     knownLongPtrVars_.clear();  // Bug #2 fix: 也清空LongPtr集合
+    knownPictureVars_.clear();
     knownVariantVars_.clear();
     procObjectVars_.clear();  // §11.280: 本过程 Object 变量/形参表 —— 与变体表同点清
     // M22-fix: 只清空UDT变量map(旧条目会冲突), set类型不清空(WithEvents等模块级条目需跨过程保留)
@@ -132,6 +139,7 @@ void CCodeGen::visit(FunctionDecl& node) {
 
     // M22-fix: 注册参数中的UDT/类/接口变量到跟踪集合
     for (auto& p : node.params) {
+        { std::string lk = p->name; std::transform(lk.begin(), lk.end(), lk.begin(), ::tolower); knownLocalVars_.insert(lk); }  /* 形参也是局部名: 遮蔽同名全局符号 (ByVal String 出参回写判定) */
         // Fix 081g: Register ByRef params for For-loop dereference fix
         if (!p->isByVal) {
             std::string brKey = p->name;
@@ -344,6 +352,7 @@ void CCodeGen::visit(FunctionDecl& node) {
                 // Fix 082: COM interface pointer types (vb6_ComIface_*) are pointer-sized on x64
                 else if (paramCType.find("vb6_ComIface_") != std::string::npos) {
                     if (!knownLongPtrVars_.count(pLower)) knownLongPtrVars_.insert(pLower);
+                    if (paramCType.find("Picture") != std::string::npos) knownPictureVars_.insert(pLower);  /* b910 */
                 }
             }
         } else if (p->asType && p->asType->kind == ASTNodeKind::ArrayTypeRef) {
@@ -706,3 +715,5 @@ void CCodeGen::visit(FunctionDecl& node) {
 }
 
 } // namespace vb6c3
+
+

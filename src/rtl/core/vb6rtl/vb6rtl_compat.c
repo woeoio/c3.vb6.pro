@@ -770,6 +770,25 @@ static intptr_t __stdcall vb6_uc_msgHookSlotStub(void) {
     return 0;
 }
 #endif
+
+/* b907: vkUserControlsXP 自子类化 thunk 的目标槽 (vtable[489])。
+ * thunk 栈布局 (callee 清 24 字节):
+ *   [esp+4]=ObjPtr(Me) 桩指针, +8=hwnd, +12=msg, +16=wp, +20=lp, +24=RetVal 槽。
+ * 桩指针反查 owner -> desc->windowProc(真实 me,...)，把返回值写进 RetVal 槽。 */
+extern void* vb6_UC_GetWindowProcFor(void* owner);
+int vb6_VtblStubOwner(uintptr_t p, void** out);
+typedef int32_t (*vb6_UcWinProcFn)(void* me, int32_t hwnd, int32_t msg, int32_t wp, int32_t lp);
+static int32_t __stdcall vb6_uc_windowProcSlotStub(uintptr_t selfAlias, int32_t hwnd, int32_t msg,
+                                                   int32_t wp, int32_t lp, int32_t* retSlot) {
+    void* owner = NULL;
+    int32_t rv = 0;
+    vb6_VtblStubOwner(selfAlias, &owner);
+    void* fn = owner ? vb6_UC_GetWindowProcFor(owner) : NULL;
+    if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[HOOKBR] self=%p owner=%p fn=%p hwnd=%x msg=%x\n", (void*)selfAlias, owner, fn, (unsigned)hwnd, (unsigned)msg); fflush(stderr); }
+    if (fn) rv = ((vb6_UcWinProcFn)fn)(owner, hwnd, msg, wp, lp);
+    if (retSlot) *retSlot = rv;
+    return rv;
+}
 static vb6_VtblStubRec* g_vb6VtblStubs = NULL;
 static int g_vb6VtblStubCount = 0;
 static int g_vb6VtblStubCap = 0;
@@ -789,7 +808,13 @@ static uintptr_t* vb6_vtblStubFor(void* owner) {
      * 的，该槽是 0 ⇒ `call 0`（实测 eip=00000000），或被复用的堆内容当指令
      * （0xC0000096 @0x610070）。这里补一个「不处理」的空钩子（返 0 → thunk 会
      * 转给原始 WndProc），把这条路径从崩溃变回语义可用。 */
-    s[490] = (uintptr_t)&vb6_uc_msgHookSlotStub;   /* 1 (vtable 基址偏移) + 489 */
+    /* b907: 有私有 WindowProc 的 UC (vkUserControlsXP 等) 把槽填到桥接器，
+     * 无则退回原「无消息钩子」桩 (McListBox 等旧路径逐字节不变)。 */
+    {
+        void* ucwp = vb6_UC_GetWindowProcFor(owner);
+        s[490] = ucwp ? (uintptr_t)&vb6_uc_windowProcSlotStub : (uintptr_t)&vb6_uc_msgHookSlotStub;
+        if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[STUB] owner=%p ucwp=%p slot=%p stub=%p\n", owner, ucwp, (void*)s[490], (void*)s); fflush(stderr); }
+    }
     /* A/B 开关：C3_HOOK_SLOT_OFF=1 回到旧形态（calloc 全 0 → 该槽 = 0）。 */
     if (getenv("C3_HOOK_SLOT_OFF")) s[490] = 0;
     if (g_vb6VtblStubCount >= g_vb6VtblStubCap) {
@@ -829,8 +854,11 @@ uintptr_t vb6_ObjPtr(void* obj) {
         extern void* vb6_ComObject_UnboxVb6Instance(void* v);
         void* unboxed = vb6_ComObject_UnboxVb6Instance(obj);
         if (unboxed != obj) return (uintptr_t)unboxed;
-        void* first = *(void**)obj;
-        if (first == NULL && vb6_uc_findByInstance(obj)) {
+        /* b907: 已登记的 UserControl 实例一律给出每实例 vtable 桩 —— 不再要求
+         * 首字 __comObj == NULL。vkUserControlsXP 的控件在别处被 COM 包装过之后
+         * __comObj 非 0，旧条件会让 ObjPtr(Me) 退回真实 me，随后 .ctl 读
+         * vtable[489] 读到 __comObj 数据里的 0x46 当函数指针 ⇒ call 0x46。 */
+        if (vb6_uc_findByInstance(obj)) {
             uintptr_t* s = vb6_vtblStubFor(obj);
             if (s) return (uintptr_t)s;
         }

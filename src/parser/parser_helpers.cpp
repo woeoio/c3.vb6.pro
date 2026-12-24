@@ -74,6 +74,8 @@ bool Parser::isSoftKeyword(TokenKind kind) const {
         // 其他
         case TokenKind::Resume:    case TokenKind::Stop:
         case TokenKind::Let:       case TokenKind::Set:
+        // VB6 允许 Alias 作枚举成员名/标识符 (Declare Alias 语法处仍显式 match)。
+        case TokenKind::Alias:
             return true;
         default:
             return false;

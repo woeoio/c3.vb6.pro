@@ -231,6 +231,11 @@
                     }
                 } else if (paramBase == Vb6Type::Long || paramBase == Vb6Type::Integer
                            || paramBase == Vb6Type::Byte || paramBase == Vb6Type::Boolean) {
+                    if (argVal.rfind("vb6_GetControlPicture(", 0) == 0) {
+                        // 控件 Picture 对象当 Long 形参用 (SelectObject SrcDC, Image1.Picture)：
+                        // VB6 StdPicture 默认属性 Handle，转 IPicture::get_Handle 而非 VariantToLong。
+                        argVal = "(int64_t)(intptr_t)vb6_PictureHandleOf((void*)(" + argVal + "), (int32_t*)0)";
+                    } else {
                     const std::string vexitNumeric = (i == 0) ? nullFamilyVExitCName(node) : std::string();
                     if (!vexitNumeric.empty()) {
                         callee = vexitNumeric;
@@ -242,6 +247,7 @@
                         argVal = "vb6_VariantCharCode(" + argVal + ")";
                     } else {
                         argVal = "vb6_VariantToLong(" + argVal + ")";
+                    }
                     }
                 } else if (paramBase == Vb6Type::LongPtr || paramBase == Vb6Type::ULong) {
                     // Fix 092r (Charts 2020 x64): LongPtr/ULong ByVal 形参接收 Variant

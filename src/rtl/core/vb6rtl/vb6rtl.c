@@ -340,10 +340,13 @@ int vb6_StrCmpT(const wchar_t* a, const wchar_t* b) {
 // 旧实现走 wcscmp ⇒ 遇 NUL 截断, 上面那一族全错成 True。长度从 BSTR 头取 (两侧都是 BSTR,
 // 发码侧已包过 vb6_BSTR_FromStr / CStr 族)。
 int vb6_StrCmpL(const wchar_t* a, const wchar_t* b) {
-    if (!a) a = L"";
-    if (!b) b = L"";
-    int32_t la = vb6_BSTR_Len((BSTR)a);
-    int32_t lb = vb6_BSTR_Len((BSTR)b);
+    /* b907: NULL BSTR（vbNullString / 未赋值 String）不得替换成 L"" 再按 BSTR 读
+     * 长度前缀 —— L"" 是普通宽字面量，没有 BSTR 的 4 字节长度头，读 [-1] 会越过
+     * .rdata 页界 (vkListBox.GetFileKey 的 Case vbNullString ⇒ StrCmpL(NULL, NULL)
+     * 实测 AV read @0x811000)。空档在下面直接按长度 0 处理。 */
+    if (!a && !b) return 0;
+    int32_t la = a ? vb6_BSTR_Len((BSTR)a) : 0;
+    int32_t lb = b ? vb6_BSTR_Len((BSTR)b) : 0;
     int32_t n = la < lb ? la : lb;
     // 逐字符比 (不能 memcmp: 小端下高位字节先比, U+0100 vs U+00FF 会答反)。
     for (int32_t i = 0; i < n; i++) {

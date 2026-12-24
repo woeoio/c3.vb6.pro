@@ -247,6 +247,8 @@ void vb6_ComVarFree(void* variant);
 // 一体化COM辅助函数 (内部处理临时VARIANT清理, cgen直接使用)
 
 // COM方法调用→对象 (内部UnpackObject+VarFree)
+void* vb6_GetControlPicture(void* hwnd);
+void* vb6_PictureHandleOf(void* picture, int32_t* kind);
 void* vb6_ComCallObject(void* disp, const wchar_t* methodName,
                         void* args, int32_t argc);
 // COM**默认成员**调用→对象: `coll(idx)` 的 VB6 语义是 DISPID_VALUE(0), 不是按名

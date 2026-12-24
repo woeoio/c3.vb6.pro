@@ -552,9 +552,10 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                         if (isObjPtrSlot9) {
                             // RHS 已是槽地址 (&x) / 复合字面量 (&(T){..}) / ComPack
                             // 结果 / NULL ⇒ 原样交付, 别套第二层。
+                            // b907: NULL/0 是空对象指针，不是槽地址 —— ByRef 对象槽
+                            // 必须收 &(void*){NULL}，否则 setter 解引用 (*NewPic) 崩在 0。
                             const bool alreadyAddr9 =
-                                value.empty() || value == "NULL" || value == "0"
-                                || (value[0] == '&')
+                                value.empty() || (value[0] == '&')
                                 || value.rfind("vb6_ComPack", 0) == 0;
                             if (!alreadyAddr9) wrapSetSlotAddr9 = true;
                         }
@@ -637,7 +638,13 @@ bool CCodeGen::tryRewriteCOMLvalue(const std::string& target, const std::string&
                 }
                 // Fix <vbeclipse> rev9 (账 #305 第一百九十七刀搬到这里): ByRef 对象/类槽
                 // 交的是**槽地址**，套在值档答完之后。
-                if (wrapSetSlotAddr9) valArg = "&(void*){" + valArg + "}";
+                if (wrapSetSlotAddr9) {
+                    size_t p9 = valArg.find_first_not_of(" \t\r\n");
+                    bool alreadySlotArg = p9 != std::string::npos
+                        && (valArg[p9] == '&'
+                            || valArg.compare(p9, 10, "vb6_ComPack") == 0);
+                    if (!alreadySlotArg) valArg = "&(void*){" + valArg + "}";
+                }
                 // Fix 090ad: 只写属性 (无 Get, 如 Dictionary.key(OldKey)=NewKey) 的 LHS
                 // target — emitExpr 按 prop_let_/prop_set_ 完整调用生成时 (读上下文
                 // fallback 到 Let/Set), 对缺失的 value 形参也 pad 了默认值
@@ -756,6 +763,28 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
             if (lastP.isByVal) return "(int32_t)(" + val + ")";
             return "(&(int32_t){(" + val + ")})";
         }
+    }
+    // b907: 属性 Let/Set 的类实例/字体/控件接口形参默认 ByRef (C 侧 T**)。
+    // 所有走 packLetValueArg 的站 (With 块、090h、With direct 等) 此前对 class 档
+    // 只在默认分支原样返回：`With Item: .Font = UserControl.Font` 发成
+    // prop_let_Font(item, vb6_UserControl_Font) ⇒ 被调方 `(*Font)` 把 Font 结构体
+    // 首字 (Name BSTR) 当字体指针存进 tFont，随后 DrawItem 读坏地址 0x610054。
+    // 与 Pattern C/D2 的 writeValArgForParamSlot 同口径: 先换对象出口, 再包临时槽地址。
+    std::string clsPtr = cParamClassPtrType(lastP);
+    if (clsPtr.empty() && !lastP.typeRefName.empty()) {
+        std::string t = cTypeForDeclaredTypeName(lastP.typeRefName);
+        if (t.compare(0, 13, "vb6_ComIface_") == 0) clsPtr = t;
+    }
+    if (!clsPtr.empty()) {
+        std::string inner = deliverToClassSlot(clsPtr, val, valueExpr);
+        if (!lastP.isByVal) {
+            size_t p0 = inner.find_first_not_of(" \t\r\n");
+            bool alreadySlot = p0 != std::string::npos
+                && (inner[p0] == '&'
+                    || inner.compare(p0, 10, "vb6_ComPack") == 0);
+            if (!alreadySlot) inner = "&(" + clsPtr + "){" + inner + "}";
+        }
+        return inner;
     }
     if (lastP.type != Vb6Type::Variant) {
         // Fix 185: ByRef 值类型形参 (Property Let v As String/Boolean/Long/...)
@@ -969,7 +998,26 @@ std::string CCodeGen::writeValArgForParamSlot(const ParameterInfo& lastP,
     const std::string slotC = lastP.typeRefName.empty()
         ? std::string() : cTypeForDeclaredTypeName(lastP.typeRefName);
     // ① 类实例 / 薄指针槽
-    if (!cParamClassPtrType(lastP).empty()) return value;
+    // b907: Pattern C/D2 是把 RHS 文本原样拼进 prop_let_/prop_set_ 调用，不经过
+    // 普通实参站的 deliverToClassSlot/取址。这里补上同一组两步:
+    //   · RHS 是 vb6_ComCall(...)（堆 VARIANT*）→ 换对象出口 vb6_ComCallObject(...);
+    //   · 形参是默认 ByRef 类槽（C 侧 T**）→ 包成 &(T){对象} 临时槽地址。
+    std::string clsPtr = cParamClassPtrType(lastP);
+    if (clsPtr.empty() && !lastP.typeRefName.empty()) {
+        std::string t = cTypeForDeclaredTypeName(lastP.typeRefName);
+        if (t.compare(0, 13, "vb6_ComIface_") == 0) clsPtr = t;
+    }
+    if (!clsPtr.empty()) {
+        std::string inner = deliverToClassSlot(clsPtr, value, valueExpr);
+        if (!lastP.isByVal) {
+            size_t p0 = inner.find_first_not_of(" \t\r\n");
+            bool alreadySlot = p0 != std::string::npos
+                && (inner[p0] == '&'
+                    || inner.compare(p0, 10, "vb6_ComPack") == 0);
+            if (!alreadySlot) inner = "&(" + clsPtr + "){" + inner + "}";
+        }
+        return inner;
+    }
     // ② 装箱只许在槽真是 vb6_VARIANT 时发生。同一条守卫在实参那一站早有先例：
     //    cgen_expr_call_arg_variant.inc 的 Fix <vbeclipse> 「判据看 mapTypeRef 那份 C 类型
     //    是不是 vb6_VARIANT，不是才不装」。

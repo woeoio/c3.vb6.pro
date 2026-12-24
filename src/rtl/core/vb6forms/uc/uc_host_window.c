@@ -272,6 +272,14 @@ HDC vb6_uc_autoRedrawDC(vb6_UCRec* r) {
     return r->adSurf.memDC;
 }
 
+/* vb6forms_draw.c 的 vb6_DrawAcquire 用: 若 hw 是已开 AutoRedraw 的 UC host，
+   返回它的持久位图 DC；否则 NULL 走原路径。 */
+HDC vb6_UC_AutoRedrawDCForHwnd(void* hw) {
+    vb6_UCRec* r = hw ? vb6_uc_findByHwnd(hw) : NULL;
+    if (!r || !r->adOn || !r->adSurf.memDC) return NULL;
+    return r->adSurf.memDC;
+}
+
 void vb6_uc_autoRedrawSet(vb6_UCRec* r, int32_t on) {
     if (!r) return;
     r->adOn = on ? 1 : 0;
@@ -303,6 +311,10 @@ static HDC vb6_uc_activePaintDC = NULL;
 void vb6_UC_SetForeColor(int32_t ole) {
     vb6_UserControl_ForeColor = ole;
     if (vb6_ucCurrent) vb6_ucCurrent->foreColor = ole;
+    /* `Line ...` (省略颜色) 走 vb6_Form_Line(host hwnd) → vb6_GetControlForeColor(host)，
+       它只认 host 上的 VB6_ForeColor 窗口属性；不落这一格箭头/线条会恒黑。 */
+    if (vb6_UserControl_hWnd)
+        SetPropW((HWND)vb6_UserControl_hWnd, L"VB6_ForeColor", (HANDLE)(INT_PTR)ole);
     /* 目标 DC 不止 paint 那一档: ucTreeView 的 Draw 发生在事件里, 画在 AutoRedraw
        持久表面 (UserControl.hDC) 上, 那才是此刻要改色的 DC。 */
     HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
@@ -313,8 +325,26 @@ void vb6_UC_SetForeColor(int32_t ole) {
            SetTextColor 时 LineTo 仍用 DC 默认黑笔, 经典 3D 按钮的亮/暗边全黑。 */
         HPEN np = CreatePen(PS_SOLID, 1, c);
         if (np) {
-            SelectObject(dc, np);
+            HGDIOBJ old = SelectObject(dc, np);
             vb6_UCRec* r = vb6_ucCurrent;
+            if (getenv("C3_UC_FG_TRACE")) {
+                static int fgTraceN, fgLastOle, fgChangeN;
+                if ((r && r->desc && strcmp(r->desc->typeName, "vkFrame") == 0)) {
+                    fgTraceN++;
+                    if (fgTraceN <= 12 || (fgTraceN >= 395 && fgTraceN <= 425) || ole != fgLastOle) {
+                        fgLastOle = ole;
+                        if (fgTraceN > 3) fgChangeN++;
+                        POINT pos = { -1, -1 };
+                        GetCurrentPositionEx(dc, &pos);
+                        fprintf(stderr, "[UC-FG] #%d chg=%d type=%s ole=%08X cref=%06X pos=%d,%d dc=%p hDC=%p adc=%p old=%p np=%p sw=%d rw=%d tppx=%d\n",
+                                fgTraceN, fgChangeN, r->desc->typeName, (unsigned)ole, (unsigned)c,
+                                (int)pos.x, (int)pos.y, (void*)dc, (void*)vb6_UserControl_hDC,
+                                (void*)vb6_uc_activePaintDC, (void*)old, (void*)np,
+                                (int)vb6_UserControl_ScaleWidth, r ? (int)r->scaleWidth : -1,
+                                (int)vb6_Screen_TwipsPerPixelX());
+                    }
+                }
+            }
             if (r) {
                 if (r->forePen) DeleteObject(r->forePen);
                 r->forePen = np;
@@ -531,6 +561,16 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
     vb6_uc_trace("paint.begin", r->desc->typeName, r->me);
     r->desc->paint(r->me);
     vb6_uc_trace("paint.end", r->desc->typeName, r->me);
+    if (getenv("C3_UC_FG_TRACE")) {
+        static int fgPxN;
+        if (r->desc && strcmp(r->desc->typeName, "vkFrame") == 0 && fgPxN++ < 5) {
+            fprintf(stderr, "[UC-FGPX] type=vkFrame dc=%p", (void*)dc);
+            for (int yy = 1; yy < 24; yy += 5)
+                for (int xx = 0; xx < 80; xx += 20)
+                    fprintf(stderr, " (%d,%d)=%06X", xx, yy, (unsigned)GetPixel(dc, xx, yy));
+            fprintf(stderr, "\n");
+        }
+    }
     vb6_uc_pop(&saved);
 
     int bltOk = 0;

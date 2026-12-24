@@ -984,7 +984,18 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                         std::string lower = Symbol::toLower(enumDecl.name);
                         // 枚举类型名即使未在本模块源码出现, 也可能经函数返回/形参类型
                         // 间接用到 (cgen 需要类型符号), 始终预注册; 只过滤成员。
-                        if (!analyzer->symbolTable().lookupModule(lower)) {
+                        // 只判本地模块作用域是否已有同名类型 —— lookupModule 会回退共享层，
+                        // 若内建类型库恰好有同名枚举（如 PictureAlignment），会把工程 Public Enum
+                        // 误判为已存在而不预注册，消费模块里该类型落成 void*。
+                        bool hasLocalEnum = false;
+                        if (auto* ms = analyzer->symbolTable().moduleScope()) {
+                            const auto& syms = ms->symbols();
+                            auto itB = syms.find(lower);
+                            if (itB != syms.end() && itB->second && itB->second->kind == SymbolKind::EnumType) hasLocalEnum = true;
+                            auto itT = syms.find(lower + "$ty");
+                            if (itT != syms.end() && itT->second && itT->second->kind == SymbolKind::EnumType) hasLocalEnum = true;
+                        }
+                        if (!hasLocalEnum) {
                             auto sym = std::make_unique<Symbol>(
                                 SymbolKind::EnumType, enumDecl.name,
                                 Vb6Type::Long, enumDecl.loc, AccessLevel::Public
@@ -1075,7 +1086,15 @@ bool Driver::runSemanticAnalysis(const CompileOptions& options) {
                         std::string lower = Symbol::toLower(typeDecl.name);
                         // UDT 同理始终预注册占位 (成员表由 crossmod 回填), 否则未直写
                         // 类型名的消费模块 (方法返回 UDT 链式访问 `.Left`) 会拿到空结构体。
-                        if (!analyzer->symbolTable().lookupModule(lower)) {
+                        bool hasLocalUd = false;
+                        if (auto* ms = analyzer->symbolTable().moduleScope()) {
+                            const auto& syms = ms->symbols();
+                            auto itB = syms.find(lower);
+                            if (itB != syms.end() && itB->second && itB->second->kind == SymbolKind::UserDefinedType) hasLocalUd = true;
+                            auto itT = syms.find(lower + "$ty");
+                            if (itT != syms.end() && itT->second && itT->second->kind == SymbolKind::UserDefinedType) hasLocalUd = true;
+                        }
+                        if (!hasLocalUd) {
                             auto sym = std::make_unique<Symbol>(
                                 SymbolKind::UserDefinedType, typeDecl.name,
                                 Vb6Type::UserDefinedType, typeDecl.loc, AccessLevel::Public

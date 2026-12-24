@@ -254,3 +254,7 @@ intptr_t __stdcall vb6_di_StrStrIW(intptr_t pszFirst, intptr_t pszSrch) {
 intptr_t __stdcall vb6_di_StrStrW(intptr_t pszFirst, intptr_t pszSrch) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))StrStrW)(pszFirst, pszSrch);
 }
+/* PathStripPathA (b907 vkUserControlsXP: Declare in vkListBox.ctl) */
+void __stdcall vb6_di_PathStripPathA(BSTR pszPath) {
+    ((void (WINAPI *)(BSTR))PathStripPathA)(pszPath);
+}

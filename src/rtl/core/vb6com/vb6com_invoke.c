@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "vb6com_internal.h"
+#include "vb6comserver.h"   /* 裸工程类实例 → 借用型 IDispatch 视图 (FromBorrowedInstance) */
 #include "vb6forms.h"   /* Fix 112: 宿主对象分派 */
 
 
@@ -209,6 +210,16 @@ static void* vb6_ComDispViewIn(void* disp, void** owned) {
        **不能**在这里解引用 —— 原样交回, 由宿主模型应答。 */
     if (vb6_ComLateBindIsPseudo(disp)) return disp;
     if (!vb6_ComIsDispatchable(disp)) {
+        /* 裸工程类实例（如 clsFastCollection.Item 从 ObjPtr 存回的 vkListItem*）：
+         * VB6 里 `Col.Item(x).Height` 是合法晚绑定，C 侧拿到的是裸实例指针，
+         * 首字 __comObj 为 0 ⇒ 旧逻辑判 notdispatchable 后属性全读空。这里临时包成
+         * IDispatch 视图（借用型包装器，owns=false），由 DispViewOut 释放。 */
+        extern const void* vb6_FindProjectClassDescRaw(const void* inst);
+        const void* pdesc = vb6_FindProjectClassDescRaw(disp);
+        if (pdesc) {
+            void* w = (void*)vb6_ComObject_FromBorrowedInstance((const vb6_CoClassDesc*)pdesc, disp);
+            if (w) { *owned = w; return w; }
+        }
         vb6_ComLateBindMiss(L"DispView", L"(receiver)", disp);
         return disp;
     }

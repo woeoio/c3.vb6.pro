@@ -279,6 +279,8 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
 
     // Bug #2 fix: 已知LongPtr/intptr_t变量名集合 (小写) - 用于直接比较而非VarCmpLong
     std::unordered_set<std::string> knownLongPtrVars_;
+    // b910: 已知 StdPicture/IPictureDisp 变量名集合 (小写) —— 传给 Long/hIcon 形参时折默认成员 Handle
+    std::unordered_set<std::string> knownPictureVars_;
 
 
     // P8.4: 已知Variant变量名集合 (小写) - 用于赋值时包装值
@@ -1803,3 +1805,4 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     std::string targetArch_ = "x64";
     // 混排 (项2): 每个过程体清零; 给降级出来的 Asm 辅助过程/标签起唯一序号。
     int asmMixedBlockCounter_ = 0;
+

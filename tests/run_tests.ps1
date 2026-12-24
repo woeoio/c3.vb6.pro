@@ -1,4 +1,4 @@
-﻿# c3 编译器自动化测试框架
+# c3 编译器自动化测试框架
 # 用途: .\run_tests.ps1 [-Category <all|compile|run|syntax>] [-Verbose]
 #
 # 参数说明:
@@ -8631,6 +8631,15 @@ if ($Category -in @("all", "run", "vbp")) {
     $b618Needles = @("618-a=3|[1][2][3]", "618-b=2|[x][y]", "618-c=0|", "618-d=3|0=p;1=q;2=r;")
     Test-Vbp 'b618_paramarray_foreach' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles
     Test-Vbp 'b618_paramarray_foreach_x86' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles -Arch "x86"
+
+    # b910: 形参 `Path` 被同名全局 Sub 遮蔽时仍须认作局部左值 —— Declare ByVal String 出参 (PathStripPath) 回写
+    $b910Needles = @("910-base=b.txt")
+    Test-Vbp 'b910_pathstrip_shadow' "$Tests\b910_pathstrip_shadow\B910.vbp" $b910Needles
+    Test-Vbp 'b910_pathstrip_shadow_x86' "$Tests\b910_pathstrip_shadow\B910.vbp" $b910Needles -Arch "x86"
+
+    # b910: `As Object` 槽里存的是裸工程类实例 (ObjPtr/快集合) 时，`col.Item(1).Height` 晚绑定须临时包 IDispatch 视图
+    $b910DispNeedles = @("disp-h=42|t=raw-ok")
+    Test-Vbp 'b910_dispview_raw' "$Tests\b910_dispview_raw\B910Disp.vbp" $b910DispNeedles -Arch "x86"
 
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——

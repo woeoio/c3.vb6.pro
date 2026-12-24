@@ -293,9 +293,38 @@ void vb6_SetAutoRedraw(void* hwnd, int32_t val) {
  * 格子只剩 BackColor。按新客户区重建记忆位图 (与 SetAutoRedraw 同口径)。 */
 void vb6_AutoRedrawRefit(void* hwnd) {
     if (!hwnd) return;
-    if (!GetPropW((HWND)hwnd, L"VB6_AutoRedrawDC")) return;
-    vb6_SetAutoRedraw(hwnd, 0);
-    vb6_SetAutoRedraw(hwnd, 1);
+    HANDLE hOldDC = GetPropW((HWND)hwnd, L"VB6_AutoRedrawDC");
+    if (!hOldDC) return;
+    RECT rc;
+    GetClientRect((HWND)hwnd, &rc);
+    HANDLE hOldBmp = GetPropW((HWND)hwnd, L"VB6_AutoRedrawBmp");
+    BITMAP bmOld;
+    memset(&bmOld, 0, sizeof(bmOld));
+    if (hOldBmp) GetObjectW((HBITMAP)hOldBmp, sizeof(bmOld), &bmOld);
+    /* 尺寸没变就不重建 —— vkBar.Refresh 收尾会把 .Width/.Height 再赋一遍同值,
+     * 旧实现每次都 Delete+Create ARDC 并把刚画好的进度条清成 BackColor。 */
+    if (bmOld.bmWidth == rc.right && bmOld.bmHeight == rc.bottom) return;
+    /* VB6 语义: AutoRedraw 记忆位图在控件缩放后保留原内容(左上对齐), 新增区域填
+     * BackColor; 不能整张重建后清空。 */
+    HDC hdc = GetDC((HWND)hwnd);
+    HDC memDC = CreateCompatibleDC(hdc);
+    HBITMAP memBmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+    HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, memBmp);
+    HBRUSH bgBrush = CreateSolidBrush(vb6_ColorToColorRef(vb6_GetControlBackColor(hwnd)));
+    if (bgBrush) { FillRect(memDC, &rc, bgBrush); DeleteObject(bgBrush); }
+    if (bmOld.bmWidth > 0 && bmOld.bmHeight > 0) {
+        int cw = bmOld.bmWidth < rc.right ? bmOld.bmWidth : rc.right;
+        int ch = bmOld.bmHeight < rc.bottom ? bmOld.bmHeight : rc.bottom;
+        if (cw > 0 && ch > 0) BitBlt(memDC, 0, 0, cw, ch, (HDC)hOldDC, 0, 0, SRCCOPY);
+    }
+    ReleaseDC((HWND)hwnd, hdc);
+    SetPropW((HWND)hwnd, L"VB6_AutoRedrawDC", (HANDLE)memDC);
+    SetPropW((HWND)hwnd, L"VB6_AutoRedrawBmp", (HANDLE)memBmp);
+    SelectObject((HDC)hOldDC, (HGDIOBJ)GetStockObject(WHITE_BRUSH));
+    DeleteDC((HDC)hOldDC);
+    if (hOldBmp) DeleteObject((HBITMAP)hOldBmp);
+    /* 新位图换上去后立即重画到屏幕 */
+    InvalidateRect((HWND)hwnd, NULL, FALSE);
 }
 
 int32_t vb6_GetScaleMode(void* hwnd) {

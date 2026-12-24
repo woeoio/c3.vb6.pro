@@ -111,8 +111,11 @@ Vb6Type SemanticAnalyzer::resolveTypeRef(ASTNode* typeRef) {
                     && vb6BuiltinObjTypes.count(typeName.substr(typeNameDot + 1))) {
                     return Vb6Type::Object;
                 }
-                                // 可能是用户自定义类型 -> 在符号表中查找
+                                // 类型名与过程/属性同名时（VB6 合法：Direction/PictureAlignment 枚举 + 同名属性），
                 std::string lower = Symbol::toLower(simple.name);
+                // generic lookupModule 经 $pg 找到属性而不是 $ty 的类型符号；类型引用按 kind 查。
+                if (symTab_.lookupModuleByKind(lower, SymbolKind::EnumType)) return Vb6Type::Long;
+                if (symTab_.lookupModuleByKind(lower, SymbolKind::UserDefinedType)) return Vb6Type::UserDefinedType;
                 if (auto* sym = symTab_.lookupModule(lower)) {
                     if (sym->kind == SymbolKind::UserDefinedType)
                         return Vb6Type::UserDefinedType;

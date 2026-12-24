@@ -1,4 +1,4 @@
-﻿#include "backend/cgen.hpp"
+#include "backend/cgen.hpp"
 #include "semantics/interface_sig.hpp"  // ifaceLower (Fix <vbeclipse>: 接口桩槽键)
 #include <algorithm>
 #include <cctype>
@@ -18,6 +18,20 @@ void CCodeGen::visit(PropertyDecl& node) {
     // 类模块: 第一个参数为 me 指针
     std::string sig = makePropertySignature(node);
     c_.emitLine(sig + " {");
+    // b907: VB6 对 Nothing 调用类成员必须是运行时错误 91（可被调用方 On Error Resume Next
+    // 捕获），而不是解引用 NULL me。vkListBox.Refresh 的 `On Error Resume Next` 会让
+    // `Col.Item(0)` = Nothing 后仍进入 DrawItem，首个 `Item.Icon` 在真机是 91 并 Resume Next；
+    // 此前 C 直接走 getter 读 me->tIcon ⇒ AV @0x28，宿主回调以 0xC000041D 结束。
+    if (isClassModule_) {
+        if (node.propKind == ProcKind::PropertyGet) {
+            std::string nullRet = node.returnType ? mapTypeRef(node.returnType.get())
+                                                  : std::string("vb6_VARIANT");
+            c_.emitLine("if (!me) { vb6_ErrRaise(91, NULL, NULL); " + nullRet
+                        + " vb6_null_ret_ = {0}; return vb6_null_ret_; }");
+        } else {
+            c_.emitLine("if (!me) { vb6_ErrRaise(91, NULL, NULL); return; }");
+        }
+    }
 
     // P6.6修复: 设置currentProc_ (与SubDecl/FunctionDecl相同)
     // 这确保IdentifierExpr中的类模块变量加me->前缀, PropertyGet返回值赋值正确
@@ -63,6 +77,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     knownNarrowIntVars_.clear(); // ai/032: SByte/UInteger/ULong/ULongLong 专属表
     knownLongVars_.clear();
     knownLongPtrVars_.clear();  // Bug #2 fix: 也清空LongPtr集合
+    knownPictureVars_.clear();
     knownVariantVars_.clear();
     procObjectVars_.clear();  // §11.280: 本过程 Object 变量/形参表 —— 与变体表同点清
     // M22-fix: 只清空UDT变量map(旧条目会冲突), set类型不清空(WithEvents等模块级条目需跨过程保留)
@@ -129,6 +144,7 @@ void CCodeGen::visit(PropertyDecl& node) {
 
     // M22-fix: 注册参数中的UDT/类/接口变量到跟踪集合
     for (auto& p : node.params) {
+        { std::string lk = p->name; std::transform(lk.begin(), lk.end(), lk.begin(), ::tolower); knownLocalVars_.insert(lk); }  /* 形参也是局部名: 遮蔽同名全局符号 (ByVal String 出参回写判定) */
         // Fix 081g: Register ByRef params for For-loop dereference fix
         if (!p->isByVal) {
             std::string brKey = p->name;
@@ -293,6 +309,7 @@ void CCodeGen::visit(PropertyDecl& node) {
                 // Fix 082: COM interface pointer types (vb6_ComIface_*) are pointer-sized on x64
                 else if (paramCType.find("vb6_ComIface_") != std::string::npos) {
                     if (!knownLongPtrVars_.count(pLower)) knownLongPtrVars_.insert(pLower);
+                    if (paramCType.find("Picture") != std::string::npos) knownPictureVars_.insert(pLower);  /* b910 */
                 }
             }
         } else if (p->asType && p->asType->kind == ASTNodeKind::ArrayTypeRef) {
@@ -722,3 +739,5 @@ std::string CCodeGen::classHandlerCast() const {
 
 
 } // namespace vb6c3
+
+

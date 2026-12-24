@@ -101,6 +101,8 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "containedcontrols", "ContainedControls", Vb6Type::Unknown, HPF_NONE},
     {"UserControl", "containerhwnd",   "ContainerHwnd",   Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "controls",        "Controls",        Vb6Type::Unknown,  HPF_BARE | HPF_CHANNEL, "vb6_UC_Controls"},
+    {"UserControl", "currentx",        "CurrentX",        Vb6Type::Single,   HPF_BARE},
+    {"UserControl", "currenty",        "CurrentY",        Vb6Type::Single,   HPF_BARE},
     {"UserControl", "drawstyle",       "DrawStyle",       Vb6Type::Long,     HPF_NONE},
     {"UserControl", "enabled",         "Enabled",         Vb6Type::Boolean,  HPF_BARE},
     {"UserControl", "eventsfrozen",    "EventsFrozen",    Vb6Type::Boolean,  HPF_NONE},
@@ -110,6 +112,8 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "hdc",             "hDC",             Vb6Type::LongPtr,  HPF_BARE},
     {"UserControl", "height",          "Height",          Vb6Type::Long,     HPF_BARE},
     {"UserControl", "hwnd",            "hWnd",            Vb6Type::LongPtr,  HPF_BARE},
+    {"UserControl", "maskpicture",     "MaskPicture",     Vb6Type::Object,   HPF_BARE},
+    {"UserControl", "image",           "Image",           Vb6Type::Object,   HPF_BARE},
     {"UserControl", "mouseicon",       "MouseIcon",       Vb6Type::Unknown,  HPF_NONE},
     // 账 #305 第四百三刀: MousePointer 从 HPF_NONE 改 HPF_BARE —— McListBox.ctl 在**非** MousePointer
     // 属性的过程里裸写 `MousePointer = vbArrow/vbCustom`(:1619/1621), VB6 里裸宿主伪成员 = UserControl.

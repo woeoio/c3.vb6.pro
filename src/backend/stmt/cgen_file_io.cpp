@@ -153,11 +153,18 @@ void CCodeGen::visit(PrintStmt& node) {
         // M22-Issue6: Form surface Print - "Print expr" in form module
         // Generate: vb6_Form_Print(formHwnd, bstrExpr) for each output item
         std::string formHwnd = isFormModule_ ? ("vb6_hwnd_" + cIdent(formName_)) : "NULL";
+        // .ctl 里的裸 `Print` = `UserControl.Print`（画到当前 UC 的 hDC / 笔位）。
+        // 此前一律发 vb6_Form_Print(NULL, ...) —— NULL hwnd 直接 return，vkTextBox
+        // 的行号与竖排 legend 文本全部丢失。
+        const bool ucPrint = currentModule_ && currentModule_->isUserControlDoc();
         for (auto& expr : node.outputList) {
             emitExpr(*expr);
             std::string val = lastExpr_;
             // Use wrapToBSTR for proper type conversion (Date→CStrDate, etc.)
-            c_.emitLine("vb6_Form_Print(" + formHwnd + ", " + fileOutArgBstrExpr(val, *expr) + ");");
+            if (ucPrint)
+                c_.emitLine("vb6_UserControl_Print(" + fileOutArgBstrExpr(val, *expr) + ");");
+            else
+                c_.emitLine("vb6_Form_Print(" + formHwnd + ", " + fileOutArgBstrExpr(val, *expr) + ");");
         }
         return;
     }

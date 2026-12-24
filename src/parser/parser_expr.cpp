@@ -510,6 +510,9 @@ ExprPtr Parser::parseIdentifierOrCall() {
     auto loc = currentLoc();
     auto nameTok = advance();
     std::string name = nameTok.text;
+    // 方括号转义标识符 `[Transparent]` 引用侧去掉括号再查符号（声明侧保留原名）。
+    if (name.size() >= 2 && name.front() == '[' && name.back() == ']')
+        name = name.substr(1, name.size() - 2);
     // Task #40: 使用点类型后缀剥离 — 与声明侧 (parseVariableDecl/parseConstDecl
     // 的 Fix 028 stripTypeSuffix) 对齐。`dl& = ...` 的 token 文本含 &, cIdent
     // 会把 & 改成 _ → dl_ (C2065, 而声明名是 dl)。$ 后缀同样剥: 声明 `Dim s$`

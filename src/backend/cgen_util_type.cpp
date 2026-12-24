@@ -2647,6 +2647,18 @@ bool CCodeGen::isWholeArrayRef(const Expr* e) const {
         //   只否决「本过程明确声明它是非数组」这一种, 不新增第三种答案: 名册那条路一字不变
         //   (模块级数组 / 形参数组 / 没走 Dim 的循环变量都还从 knownArrays_ 那一问走)。
         if (procNonArrayLocalVars_.count(bareLower)) return false;
+        // b907: 类字段同名遮蔽 —— 同一模块另一过程里的 `Dim lGroup(255) As Long`
+        // 会把 knownArrays_["lgroup"] 留成脏条目；当前属性过程 `lGroup = Group`
+        // 的 lGroup 实为 Private lGroup As Byte 类字段 ⇒ 误发 vb6_ArrayAssign1D(NULL,
+        // (*Group))，把 Byte* 当 SafeArray* 解引用崩在 target=0x3。字段档问 classFieldKind
+        // / resolveMemberArrayDecl 唯一主人，排在按名册 knownArrays_ 之前。
+        if (!moduleName_.empty()) {
+            MemberArrayDecl madB907;
+            if (resolveMemberArrayDecl(std::string(), moduleName_, bare.name, madB907))
+                return true;
+            if (classFieldKind(moduleName_, bare.name) != Vb6Type::Unknown)
+                return false;
+        }
         if (knownArrays_.count(bareLower)) return true;
         Symbol* bsym = symTab_.lookupModule(bare.name);
         return bsym && bsym->kind == SymbolKind::Variable && bsym->isArray;

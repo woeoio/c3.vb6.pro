@@ -1,4 +1,4 @@
-﻿#include "backend/cgen.hpp"
+#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -312,6 +312,7 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
                 std::string lower = var.name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
                 knownLongPtrVars_.insert(lower);
+                if (cType.find("Picture") != std::string::npos) knownPictureVars_.insert(lower);  /* b910: StdPicture 折 Handle */
             } else if (cType == "vb6_VARIANT") {
                 // P8.4: 记录Variant类型全局变量
                 std::string lower = var.name;
@@ -872,3 +873,4 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
 }
 
 } // namespace vb6c3
+
