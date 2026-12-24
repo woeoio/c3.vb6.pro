@@ -646,6 +646,27 @@
                     return;
                 }
             }
+            // 账 #399 扩展: `As <标准控件类>` 形参/局部 (`target As PictureBox`) 的普通属性写。
+            // 声明期登记 ctrlVarType_ 但不在 knownFormControls_；不接会落 vb6_ComSetProp(裸 HWND)。
+            // 接收者用 emitExpr 交付 (ByRef 形参是 `(*target)`，与形参 C 类型一致)。
+            if (!knownFormControls_.count(objLower)
+                && !knownUserControlCtrlVars_.count(objLower)) {
+                FrmControlType writeTv = ctrlVarTypeOf(objLower);
+                if (writeTv != FrmControlType::Unknown) {
+                    std::string writeFnTv = getControlPropWriteFn(writeTv, maExpr.memberName);
+                    if (!writeFnTv.empty()) {
+                        emitExpr(*maExpr.object);
+                        std::string hwTv = std::move(lastExpr_);
+                        emitExpr(*node.value);
+                        if (isComMarker_) resolveComValue();
+                        std::string valTv = std::move(lastExpr_);
+                        valTv = controlPropValueExpr(writeFnTv, valTv, *node.value);
+                        c_.emitLine(writeFnTv + "((void*)" + hwTv + ", " + valTv
+                                    + ");  /* ctrl-typed var prop write */");
+                        return;
+                    }
+                }
+            }
             auto itCtrl = knownFormControls_.find(objLower);
             if (itCtrl != knownFormControls_.end()) {
                 // Fix 292: 同 cgen_setlet.cpp —— 同名 UserControl 必须优先走 .ctl 实例,

@@ -924,7 +924,18 @@
         const uint32_t cvRecvDraw = looksLikePrinter ? CR_CANVAS_PRINTER : CR_CANVAS_FORM;
         const std::string cvDrawFn = canvasDrawEntry(mDraw, cvRecvDraw);
         bool isPrinterDraw = !cvDrawFn.empty();
-        if (isPrinterDraw && (isFormModule_ || isDesignerModule_ || looksLikePrinter)) {
+        // 账 #399 扩展: 控件类型形参/局部 (`target As PictureBox / Form`) 的画布接收者。
+        // 它们未命中上面的 Print/Cls 与 PictureBox.Line 码头 (Circle/PSet/Point 只登记在
+        // DRAW 族), 但在非窗体模块里也应当走同一套 vb6_Form_* 直连，而不是落回晚绑定 COM。
+        bool cvTypedDraw = false;
+        if (isPrinterDraw && !looksLikePrinter) {
+            FrmControlType cvTd = FrmControlType::Unknown;
+            std::string cvHd;
+            if (formCtrlSlot(comObjExpr_, cvTd, cvHd)
+                && (cvTd == FrmControlType::Form || cvTd == FrmControlType::PictureBox))
+                cvTypedDraw = true;
+        }
+        if (isPrinterDraw && (isFormModule_ || isDesignerModule_ || looksLikePrinter || cvTypedDraw)) {
             isComMarker_ = false;
             isEarlyBoundCom_ = false;
             earlyBoundSym_ = nullptr;

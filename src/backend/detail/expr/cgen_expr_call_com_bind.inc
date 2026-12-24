@@ -105,8 +105,12 @@
         // 一模一样 —— 不抢先就被吞成 ComCallObject(getprop "SimNodeClick", Item(2)):
         // 编得过、跑起来什么都不发 (实测踩过)。这里也不能用后面那两个 objExpr/memberName，
         // 此刻还在 marker 形态上，读 comObjExpr_/comMemberName_。
-        if (comObjExpr_.find("vb6_hwnd_") == 0) {
-            std::string tvBare = comObjExpr_.substr(9);
+        FrmControlType cvGuardTypeBind = FrmControlType::Unknown;
+        std::string cvGuardHwndBind;
+        const bool cvGuardSlotBind = formCtrlSlot(comObjExpr_, cvGuardTypeBind, cvGuardHwndBind);
+        if (comObjExpr_.find("vb6_hwnd_") == 0 || cvGuardSlotBind) {
+            std::string tvBare = comObjExpr_.find("vb6_hwnd_") == 0
+                ? comObjExpr_.substr(9) : std::string();
             std::string tvMem = Symbol::toLower(comMemberName_);
             bool tvSim = treeViewVars_.count(tvBare) > 0
                 && (tvMem == "simnodeclick" || tvMem == "simexpand");

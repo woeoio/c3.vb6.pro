@@ -532,6 +532,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         // 那条 tempVar + "." + 成员名 的兜底 = C2039 (实测 ucTreeMaps PropPagFMR.c 74/75/76)。
         if (propLower == "currentx") return "vb6_GetCurrentX";
         if (propLower == "currenty") return "vb6_GetCurrentY";
+        if (propLower == "drawwidth") return "vb6_Form_DrawGetWidth";
         // 账 #196: `.hDC` 的出口。跟 currentx 一样**不给通用行** —— VB6 只在画得上去的
         // 那几枚上有 hDC，给成通用 ⇒ `List1.hDC` 也答一个数就是伪造成功。
         if (propLower == "hdc") return "vb6_GetControlHDC";
@@ -1223,6 +1224,7 @@ std::string CCodeGen::getControlPropWriteFn(FrmControlType ctrlType, const std::
         // 账 #192: 与读表成对（只给读侧的话 `.CurrentX = 0` 会落到 HWND 结构体字段上）。
 if (propLower == "currentx") return "vb6_SetCurrentX";
         if (propLower == "currenty") return "vb6_SetCurrentY";
+        if (propLower == "drawwidth") return "vb6_Form_DrawSetWidth";
         if (propLower == "scalemode") return "vb6_SetScaleMode";  // �� #197: �����ɶ�
         if (propLower == "autoredraw") return "vb6_SetAutoRedraw";  // P23-1: With img .AutoRedraw
         if (propLower == "caption") return "vb6_SetControlText";
@@ -1923,6 +1925,7 @@ bool CCodeGen::formCtrlSlot(const std::string& objExpr, FrmControlType& outType,
     static const std::string kSlot = "vb6_hwnd_";
     static const std::string kArr  = "vb6_CtrlArr_GetAt(&vb6_hwnd_";
     std::string bare;
+    bool typedSlot = false;
     if (objExpr.compare(0, kArr.size(), kArr) == 0) {
         size_t e = objExpr.find(',', kArr.size());
         if (e == std::string::npos) return false;
@@ -1932,21 +1935,42 @@ bool CCodeGen::formCtrlSlot(const std::string& objExpr, FrmControlType& outType,
         if (objExpr.find_first_of("[(.", kSlot.size()) != std::string::npos) return false;
         bare = objExpr.substr(kSlot.size());
         outHwndExpr = objExpr;
+    } else if (objExpr.size() > 4 && objExpr.compare(0, 2, "(*") == 0 && objExpr.back() == ')') {
+        // ByRef object formal (`target As PictureBox` → C `void** target`) 的 C 表达式是
+        // `(*target)`：不是 vb6_hwnd_ 槽，但声明期已登记进 ctrlVarType_。这里直接认
+        // 解引用形态，outHwndExpr 原样交回 C 表达式，供画布/属性码头直连。
+        bare = objExpr.substr(2, objExpr.size() - 3);
+        if (bare.empty() || bare.find_first_of("[(. \t") != std::string::npos) return false;
+        outHwndExpr = objExpr;
+        typedSlot = true;
     } else if (objExpr.find_first_of("[(.") == std::string::npos) {
         bare = objExpr;
+        typedSlot = true;
     } else {
         return false;
     }
     std::string lower = Symbol::toLower(bare);
     auto it = knownFormControls_.find(lower);
-    if (it == knownFormControls_.end()) return false;
-    outType = it->second;
-    if (outHwndExpr.empty()) {
-        auto org = knownFormControlOriginalNames_.find(lower);
-        outHwndExpr = kSlot + cIdent(org != knownFormControlOriginalNames_.end()
-                                        ? org->second : bare);
+    if (it != knownFormControls_.end()) {
+        outType = it->second;
+        if (outHwndExpr.empty()) {
+            auto org = knownFormControlOriginalNames_.find(lower);
+            outHwndExpr = kSlot + cIdent(org != knownFormControlOriginalNames_.end()
+                                            ? org->second : bare);
+        }
+        return true;
     }
-    return true;
+    // 账 #399 标准控件类型形参/局部：声明期登记 ctrlVarType_（不在 knownFormControls_）。
+    // C 侧槽本身就是 HWND 值（`target` 或 `(*target)`），直接原样当接收者表达式。
+    if (typedSlot) {
+        auto itv = ctrlVarType_.find(lower);
+        if (itv != ctrlVarType_.end()) {
+            outType = itv->second;
+            if (outHwndExpr.empty()) outHwndExpr = objExpr;
+            return true;
+        }
+    }
+    return false;
 }
 
 // 账 #278 §B72: 表交名字，也交「这条出口在 C 里收几枚实参」—— 两者必须同一行回答。
@@ -1993,6 +2017,12 @@ std::string CCodeGen::controlZeroArgMethod(FrmControlType ctrlType,
                 return "";
         }
     }
+    // 账 #399 扩展: Form / PictureBox 的 Refresh 走既有的 vb6_ControlRefresh（原先落在
+    // 通用 COM 晚绑定 vb6_ComCall(hwnd, L"Refresh", NULL, 0)）。宿主 uc_hostmodel_call
+    // 对 Refresh 的语义就是这条 RTL 出口（用户自定义 .ctl Refresh 不在 Form/PictureBox 档）。
+    if (memberLower == "refresh"
+        && (ctrlType == FrmControlType::Form || ctrlType == FrmControlType::PictureBox))
+        return controlExit("vb6_ControlRefresh", 1, outArgc);
     if (memberLower == "clearsel" && ctrlType == FrmControlType::Slider)
         return controlExit("vb6_intrSlider_ClearSel", 1, outArgc);
     // ⚠ `.Cls` **不登记在本表**：它属于画布家族 (Cls / Print / Line)，出口名只许出自

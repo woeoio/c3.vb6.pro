@@ -458,6 +458,9 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
         // 两支 setter 的第二形参都是 void* bstrText/bstrTag，语义同为 BSTR。
         || writeFn.find("SetControlTag") != std::string::npos
         || writeFn.find("SetToolTipText") != std::string::npos
+        // 账 #399 扩展: FontName 写入直连 vb6_SetControlFontName(hwnd, BSTR) 后，
+        // 右值可能是宽字面量 / 普通串；必须按 BSTR 包好（RTL 内部 SysStringLen）。
+        || writeFn.find("SetControlFontName") != std::string::npos
         || writeFn == "vb6_SetSelText") {
         return wrapToBSTR(valExpr, valueNode);
     }

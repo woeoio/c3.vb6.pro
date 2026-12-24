@@ -10011,6 +10011,27 @@ Test-Vbp 'b871_bare_form_method_x86' "$Tests\b871_bare_form_method\B871.vbp" $b8
 $b872Needles = @("B872-BG=True", "B872-RED=True", "B872-BLUE=True", "B872-FG=True", "B872-CIRCLE=True", "B872-TW=True", "B872-PRINTY=True", "B872-DONE")
 Test-Vbp 'b872_pic_host_draw' "$Tests\b872_pic_host_draw\B872.vbp" $b872Needles
 Test-Vbp 'b872_pic_host_draw_x86' "$Tests\b872_pic_host_draw\B872.vbp" $b872Needles -Arch "x86"
+# b887: 标准模块 ByRef PictureBox 形参画布/属性直连 forms RTL（CompositionNodes moduleLayout）——
+# 旧码全走 vb6_ComCall/vb6_ComSetProp 晚绑定；且标准模块前奏缺 forms 原型，隐式声明会让 x86 double 错槽、x64 读回 0。
+# 修复：formCtrlSlot 认类型化形参/局部 + 属性/方法直连 + vb6rtl.h 末尾补 vb6forms.h 原型。
+Test-CodegenNote "ctrlparam_canvas_direct" @("$Tests\b887_ctrlparam_canvas\B887.vbp") @(
+    'vb6_Form_Line((void*)(*target), ',
+    'vb6_Form_Circle((void*)(*target), ',
+    'vb6_Form_Point((void*)(*target), 10, 10)',
+    'vb6_ControlPrint((void*)(*target), vb6_BSTR_FromStr(L"Hi"))',
+    'vb6_ControlTextWidth((void*)(*target), vb6_BSTR_FromStr(L"Hi"))',
+    'vb6_Form_DrawSetWidth((void*)(*target), 4)',
+    'vb6_Form_DrawGetWidth((void*)(*target))',
+    'vb6_SetControlFontName((void*)(*target), vb6_BSTR_FromStr(L"Arial"))',
+    'vb6_SetControlFontSize((void*)(*target), 11)',
+    'vb6_GetControlFontSize((void*)(*target))',
+    'vb6_SetCurrentX((void*)(*target), 3)',
+    'vb6_GetCurrentX((void*)(*target))',
+    'vb6_ControlRefresh((void*)(*target));') @(
+    'vb6_ComCall((*target', 'vb6_ComSetProp((*target', 'vb6_ComGetObjectProp((*target')
+$b887Needles = @("B887-PIX=True", "B887-RED=True", "B887-DW=4", "B887-FS=11", "B887-CUR=3,4", "B887-TW=True", "B887-DONE")
+Test-Vbp 'b887_ctrlparam_canvas' "$Tests\b887_ctrlparam_canvas\B887.vbp" $b887Needles
+Test-Vbp 'b887_ctrlparam_canvas_x86' "$Tests\b887_ctrlparam_canvas\B887.vbp" $b887Needles -Arch "x86"
 # b873: vb6_Dir 尾部路径分隔符 `/` 或 `\` 归一化并补 `*`（CompositionNodes windowWorkspace.frm menuFile_Click）——
 # 旧实现把 `App.Path & "/"` 直接交给 FindFirstFile 导致空列表；正/反斜杠目录枚举结果一致。
 $b873Needles = @("B873-FWD node=2 sub=0 txt=1", "B873-BACK node=2 sub=0 txt=1", "B873-DIR node=2 sub=1 txt=1", "B873-DONE")
