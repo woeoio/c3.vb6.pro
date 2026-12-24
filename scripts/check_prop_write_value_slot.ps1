@@ -111,8 +111,13 @@ if ((Count-Of $owner "setP268.back().type == Vb6Type::Variant") -ne 0) {
 }
 
 # ---- R5 取址套在值档之后 ----
-if ((Count-Of $owner 'if (wrapSetSlotAddr9) valArg') -ne 1) {
-    $script:bad += "R5 泛对象槽取址那一发不在两臂之后 (要恰好 1 处 if (wrapSetSlotAddr9) valArg)"
+# b907: 泛对象槽取址这一发仍唯一且在两臂之后，但先跳过已经是地址 / 已装箱的实参
+# (NULL/0 空对象指针也要包成 &(void*){NULL}，而已有 & / vb6_ComPack 不能二次取址)。
+if ((Count-Of $owner 'if (wrapSetSlotAddr9) {') -ne 1) {
+    $script:bad += "R5 泛对象槽取址那一发不在两臂之后 (要恰好 1 处 if (wrapSetSlotAddr9) {)"
+}
+if ((Count-Of $owner 'if (!alreadySlotArg) valArg = "&(void*){" + valArg + "}";') -ne 1) {
+    $script:bad += "R5 泛对象槽取址的 alreadySlotArg 守卫不再唯一 (要恰好 1 处 if (!alreadySlotArg) valArg = ...)"
 }
 if ((Count-Of $owner "std::string valArg = wrapSetSlotAddr9") -ne 0) {
     $script:bad += "R5 旧形回来了 (valArg 初值就套 &(...), 装箱会把它整个丢掉)"
