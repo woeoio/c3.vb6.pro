@@ -90,11 +90,11 @@ if (-not $rtl.Contains('vb6_error_jmp_depth = caller->jmp_depth;')) {
     $bad += "R2 ErrGoToZero does not hand the caller's depth stamp back with the caller's landing"
 }
 
-# ---- R3: **每一处装帧点都要打戳** (六处: 发码两处 + RTL 一处 + comserver 三处) ----
+# ---- R3: **每一处装帧点都要打戳** (七处: 发码两处 + RTL 一处 + comserver 四处; b888 新增 vb6_ComObject_TryInvokeFast) ----
 $sites = @(
     @{ name = 'cgen_jumps.cpp'; code = $jmp; expect = 2 },
     @{ name = 'vb6rtl.c';       code = $rtl; expect = 1 },
-    @{ name = 'vb6comserver_obj.c'; code = $com; expect = 3 }
+    @{ name = 'vb6comserver_obj.c'; code = $com; expect = 4 }
 )
 foreach ($s in $sites) {
     $nInstall = Count-Code $s.code 'vb6_error_jmp_ptr = &'
