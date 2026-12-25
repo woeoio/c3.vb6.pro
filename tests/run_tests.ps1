@@ -8672,6 +8672,14 @@ Test-Vbp 'b916_autoredraw_image_paint_x86' "$Tests\b916_autoredraw_image_paint\B
 $b918Needles = @('B918-ICON=True', 'B918-DONE', 'B919-WL-HWND=True')
 Test-Vbp 'b918_with_set_prop' "$Tests\b918_with_set_prop\B918.vbp" $b918Needles
 Test-Vbp 'b918_with_set_prop_x86' "$Tests\b918_with_set_prop\B918.vbp" $b918Needles -Arch 'x86'
+    # b920: 自子类化 UC (私有 WindowProc，vkUserControlsXP 那族) 在 WindowProc 的
+    # WM_LBUTTONDOWN 里先 RaiseEvent Click 再进宿主旧 WndProc；Click 里弹模态对话框
+    # (vkCommand12 "改变路径" → SHBrowseForFolder) 返回时键已抬起，旧 RTL 仍补
+    # SetCapture/SetFocus ⇒ 捕获永久扣在该控件，之后点任何按钮都被它吃掉变成再弹
+    # 文件对话框。合成键已抬起落点不得补捕获/抢焦点；双架构运行期判据。
+    $b920Needles = @('B920-HWND=True', 'B920-PRIV-NOCAP=True', 'B920-PRIV-NOFOCUS=True', 'B920-DONE')
+    Test-Vbp 'b920_uc_privwndproc_capture' "$Tests\b920_uc_privwndproc_capture\b920.vbp" $b920Needles
+    Test-Vbp 'b920_uc_privwndproc_capture_x86' "$Tests\b920_uc_privwndproc_capture\b920.vbp" $b920Needles -Arch 'x86'
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
     # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换

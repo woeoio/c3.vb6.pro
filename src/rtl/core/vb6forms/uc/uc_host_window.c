@@ -735,14 +735,25 @@ static LRESULT CALLBACK vb6_uc_wndproc_core(HWND hwnd, UINT msg, WPARAM wParam, 
             }
             if (!hook) break;
             // 捕获鼠标, 保证按下后拖出窗口仍能收到 UP/MOVE (VB6 隐式行为)
-            if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) SetCapture(hwnd);
+            // b920: 有私有 WindowProc 的自子类化 UC (vkUserControlsXP 那族: desc->windowProc
+            // 非空) 在 WindowProc 的 WM_LBUTTONDOWN 里先 RaiseEvent Click，再 CallWindowProc
+            // 落到这里。若 Click 里弹了模态对话框 (vkCommand12 "改变路径" → SHBrowseForFolder)，
+            // 对话框激活时物理键早已松开，返回后此处若无条件 SetCapture 就永远没人 ReleaseCapture
+            // ⇒ 之后整线程的鼠标点击全被这枚控件捕获，表现成「点过改变路径后所有按钮都变成弹
+            // 文件对话框」。迟到的按下落点若键已抬起就不再补捕获/抢焦点；普通 UC 与合成消息
+            // (无 windowProc 的 UC) 维持原样。
+            const int ucSelfSub = (r->desc->windowProc != NULL);
+            const int ucMouseDown = (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN);
+            const int ucKeyDown = (GetKeyState(VK_LBUTTON) & 0x8000) || (GetKeyState(VK_RBUTTON) & 0x8000);
+            const int ucDoCapture = ucMouseDown && (!ucSelfSub || ucKeyDown);
+            if (ucDoCapture) SetCapture(hwnd);
             else if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP) ReleaseCapture();
             /* 账 #305 第四百卅三刀: VB6 里点控件即夺焦点 ⇒ 宿主窗口收到点击时主动 SetFocus,
                让 WM_SETFOCUS → UserControl_GotFocus 触发 (McListBox 靠 m_HasFocus 画选中 icon
                的虚线焦点框)。**仅当该 UC 真有 gotFocus 处理器才夺焦点** —— 否则会给无焦点事件的
                UC (如 b722_uc_input 的输入子类化测试) 凭空插入 WM_SETFOCUS/KILLFOCUS, 打乱其
                子类 hook 观察到的消息流 (实测 b722 Got 多出 PROC-IN msg=513/514 → output mismatch)。 */
-            if ((msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) && r->desc->gotFocus) SetFocus(hwnd);
+            if (ucDoCapture && r->desc->gotFocus) SetFocus(hwnd);
             float sx = (float)(short)LOWORD(lParam);
             float sy = (float)(short)HIWORD(lParam);
             // 坐标换算到控件当前 ScaleMode 单位 (账 #175: 与 ScaleWidth/Move 同一个权威)
