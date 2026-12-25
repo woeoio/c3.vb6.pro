@@ -1,0 +1,13 @@
+Type=Control
+Name="B918Lib"
+Class=B918Other.cls
+UserControl=B918Uc.ctl
+Command32=""
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

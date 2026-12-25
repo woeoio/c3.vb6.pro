@@ -1,0 +1,14 @@
+Type=Exe
+Name="B918"
+Form=Form918.frm
+Object=*\ALib\B918Lib.vbp
+Startup="Form918"
+Command32=""
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

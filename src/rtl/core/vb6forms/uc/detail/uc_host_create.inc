@@ -178,5 +178,23 @@ if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C
     // 账 #305 第二百五十八刀: 无窗宿主 (InvisibleAtRuntime) 没有 Show/Resize 可发 (VB6 那台
     // 同样不发), 而调用方那枚槽还要做成员访问 ⇒ 交回**实例**而不是句柄;
     // vb6_UC_InstanceOf 那头跟着认实例 (见 uc_host.c)。
-    if (windowless) return (void*)r->me;
+    // b918: 但 `UserControl.HWnd` 在 VB6 里仍要有真句柄 (vkSysTray.ctl 的
+    // UserControl_ReadProperties → LaunchKeyMouseEvents 要拿它 SetWindowLong 子类化，
+    // AddToTray 要拿它当 NOTIFYICONDATA.hwnd；给 0 时 Shell_NotifyIcon 直接失败，托盘
+    // 图标不出现)。这里在 desc->init 之后补一枚不带 WS_VISIBLE 的隐藏子窗：初始化期
+    // `vb6_UserControl_hWnd == NULL` 的闸仍保留 (设计期子控件不建窗，b258 原意不变)。
+    if (windowless) {
+        HWND hidden = CreateWindowExW(0, L"VB6_UserControlHost", L"",
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            vb6_TwipToX(left), vb6_TwipToY(top),
+            vb6_TwipToX(width), vb6_TwipToY(height),
+            (HWND)hParent, NULL, (HINSTANCE)hInstance, r);
+        vb6_uc_trace("window.created.hidden", typeName, hidden);
+        if (hidden) {
+            r->hwnd = hidden;
+            if (vb6_ucHoCount) vb6_ucHo[vb6_ucHoCount - 1].hwnd = (void*)hidden;
+            vb6_GeomOwnerStamp(hidden, vb6_GeomAuthoredOwner(hParent));
+        }
+        return (void*)r->me;
+    }
     return (void*)hwnd;

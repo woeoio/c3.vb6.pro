@@ -8666,6 +8666,11 @@ Test-Vbp 'b915_modal_timer_x86' "$Tests\b915_modal_timer\B915.vbp" $b915Needles 
 $b916Needles = @('B916-SRC=True', 'B916-RED=True', 'B916-ARDC=True', 'B916-DONE')
 Test-Vbp 'b916_autoredraw_image_paint' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles
 Test-Vbp 'b916_autoredraw_image_paint_x86' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles -Arch 'x86'
+# b918: With 写同名属性 (Project.Class Property Get/Set 同名、Get 无参) 时，读方向形参表被跨模块  抢占的别类 Get 污染，
+# 会给 prop_get_ 补假参再改写成 prop_set_(..., 假参, 真值) ⇒ Setter 收到 NULL。b918 夹具断言 With Set .Icon 能读回。
+$b918Needles = @('B918-ICON=True', 'B918-DONE', 'B919-WL-HWND=True')
+Test-Vbp 'b918_with_set_prop' "$Tests\b918_with_set_prop\B918.vbp" $b918Needles
+Test-Vbp 'b918_with_set_prop_x86' "$Tests\b918_with_set_prop\B918.vbp" $b918Needles -Arch 'x86'
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
     # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换

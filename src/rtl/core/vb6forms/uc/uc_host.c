@@ -339,6 +339,11 @@ void vb6_uc_pop(const vb6_UCSaved* saved) {
 // (vb6_ucChartBar_AddSerie(...) 内部会读 ScaleWidth / 调 UserControl.Refresh)。
 void vb6_UC_Enter(void* hwnd) {
     vb6_UCRec* r = vb6_uc_findByHwnd(hwnd);
+    // b918: 无窗宿主 (InvisibleAtRuntime) 的实例槽里装的是 r->me 而非 HWND
+    // (见 HostCreate 末尾 return (void*)r->me)，这里要跟着认一次实例，否则
+    // cgen 的 vb6_UC_Enter(vb6_hwnd_vkSysTray1) 静默早退，ReadProperties 里
+    // UserControl.HWnd / ContainerHwnd 全是旧的 0。
+    if (!r && hwnd) r = vb6_uc_findByInstance(hwnd);
     if (!r) return;
     vb6_UCSaved saved;
     vb6_uc_push(r, &saved);   // 有意不弹栈: "当前实例"语义 = 最近进入者

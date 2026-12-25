@@ -240,6 +240,17 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
             return "vb6_FixedStrToBSTR(" + expr + ", " + fsLen + ")";
         }
     }
+    // b919: 宿主伪对象的窗口/DC 句柄全局是 void*（C 存储），但 VB6 语义是数值句柄
+    // (UserControl.HWnd/ContainerHwnd/hDC 都是 Long)。落 fallback 的
+    // vb6_CStr(vb6_VariantFromValue(expr)) 时，_Generic 把 void* 装成 VT_DISPATCH
+    // 活对象，vb6_CStr 按 §11.276 报 450。实测 LAUNCH ME 的 vkSysTray.AddToTray
+    // 尾部 "_" & CStr(HWnd) & CStr(ID) 每次点击弹 VB6 Runtime Error（托盘已加仍报错）。
+    // 这里按句柄整数转十进制串（x86 HWND/HANDLE 32 位，与真机 CStr(HWnd) 同文）。
+    if (expr == "vb6_UserControl_hWnd" || expr == "vb6_UserControl_ContainerHwnd"
+        || expr == "vb6_UserControl_hDC"
+        || expr == "vb6_PropertyPage_hwnd" || expr == "vb6_PropertyPage_hWnd") {
+        return "vb6_CStrLongLong((int64_t)(intptr_t)(" + expr + "))";
+    }
     // P24-01: 后期绑定COM调用返回VARIANT*, 需解包为BSTR(必须在vb6_BSTR检查之前)
     // P24-02: Variant数组索引返回vb6_VARIANT, 需转BSTR
     if (isVariantSlotElemRead(expr)) {
