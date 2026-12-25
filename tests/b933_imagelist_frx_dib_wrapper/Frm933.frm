@@ -16,6 +16,7 @@ Begin VB.Form Frm933
       ImageHeight     =   4
       ListImages
          .ListImage(1, "dib", "B933.frx":00000000)
+         .ListImage(2, "dib8", "B933.frx":0000009C)
       End
    End
    Begin VB.PictureBox Picture1 
@@ -54,6 +55,13 @@ Private Sub Form_Load()
     Debug.Print "B933-PIC=" & CStr(GetPixel(Picture1.hdc, 0, 0))
     ImageList1.ListImages("dib").Draw Picture2.hdc, 0, 0
     Debug.Print "B933-DRAW=" & CStr(GetPixel(Picture2.hdc, 0, 0))
+    Picture1.Cls
+    Set Picture1.Picture = ImageList1.ListImages("dib8").Picture
+    Picture1.Refresh
+    Debug.Print "B933-PIC8=" & CStr(GetPixel(Picture1.hdc, 0, 0))
+    Picture2.Cls
+    ImageList1.ListImages("dib8").Draw Picture2.hdc, 0, 0
+    Debug.Print "B933-DRAW8=" & CStr(GetPixel(Picture2.hdc, 0, 0))
     Debug.Print "B933-DONE"
     Unload Me
 End Sub

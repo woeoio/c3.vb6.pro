@@ -8687,8 +8687,8 @@ if ($Category -in @("all", "run", "vbp")) {
     $b932Needles = @('B932-DONE')
     Test-Vbp 'b932_form_event_case' "$Tests\b932_form_event_case\B932Res.vbp" $b932Needles -Arch 'x86'
 
-    # b933: legacy 22B-wrapped ImageList .frx DIB + LoadPicture GDI-handle fallback (no IPicture deref crash)
-    $b933Needles = @('B933-PIC=255', 'B933-DRAW=255', 'B933-DONE')
+    # b933: legacy 22B-wrapped ImageList .frx DIB (24bpp + 8bpp) + LoadPicture GDI-handle fallback (no IPicture deref crash)
+    $b933Needles = @('B933-PIC=255', 'B933-DRAW=255', 'B933-PIC8=16711680', 'B933-DRAW8=16711680', 'B933-DONE')
     Test-Vbp 'b933_imagelist_frx_dib_wrapper' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles
     Test-Vbp 'b933_imagelist_frx_dib_wrapper_x86' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles -Arch 'x86'
 

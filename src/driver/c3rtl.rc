@@ -1429,3 +1429,4 @@
 // rtl-touch: 2026-12-25 b914 Variant picture handle;;
 // rtl-touch: 2026-12-25 b915 AutoRedraw ARDC paint + Image cache + modal pump timer + picture refcount;
 // rtl-touch: 2026-12-26 b933 ImageList legacy 22B-wrapped DIB + LoadPicture handle-kind fallback;
+// rtl-touch: 2026-12-26 b933 palette 8bpp wrapped DIB;

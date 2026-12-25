@@ -181,15 +181,22 @@ static HBITMAP IlBitmapFromFrxsWrapper(const unsigned char* d, int size) {
     if (dibOff < 22 || dibOff > (DWORD)size || (DWORD)size - dibOff < 40) return NULL;
     const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*)(const void*)(d + dibOff);
     if (bh->biSize < 40 || bh->biWidth != w || bh->biHeight != h * 2) return NULL;
-    if (bh->biBitCount != 24 || bh->biCompression != BI_RGB) return NULL;
-    DWORD colorStride = (((DWORD)w * 24 + 31) / 32) * 4;
+    if (bh->biCompression != BI_RGB) return NULL;
+    int bpp = bh->biBitCount;
+    if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24 && bpp != 32) return NULL;
+    DWORD palCount = 0;
+    if (bpp <= 8) palCount = bh->biClrUsed ? bh->biClrUsed : (1u << bpp);
+    if (palCount > 256) return NULL;
+    DWORD palBytes = palCount * 4;
+    DWORD colorStride = (((DWORD)w * (DWORD)bpp + 31) / 32) * 4;
     DWORD maskStride = (((DWORD)w + 31) / 32) * 4;
     DWORD payload = (DWORD)h * colorStride + (DWORD)h * maskStride;
-    if (bh->biSizeImage != payload) return NULL;
-    if (dibSize != bh->biSize + payload) return NULL;
+    if (bh->biSizeImage != 0 && bh->biSizeImage != payload) return NULL;
+    if (dibSize != bh->biSize + palBytes + payload) return NULL;
     if (dibOff + dibSize > (DWORD)size) return NULL;
 
-    const unsigned char* color = (const unsigned char*)bh + bh->biSize;
+    const unsigned char* pal = (const unsigned char*)bh + bh->biSize;
+    const unsigned char* color = pal + palBytes;
     const unsigned char* mask = color + (DWORD)h * colorStride;
 
     BITMAPINFO bmi;
@@ -214,10 +221,24 @@ static HBITMAP IlBitmapFromFrxsWrapper(const unsigned char* d, int size) {
         const unsigned char* mrow = mask + (size_t)srcRow * maskStride;
         unsigned char* drow = dstBits + (size_t)y * (size_t)w * 4;
         for (int x = 0; x < w; x++) {
+            unsigned char b = 0, g = 0, r = 0;
+            if (bpp == 24) {
+                b = srow[x * 3 + 0]; g = srow[x * 3 + 1]; r = srow[x * 3 + 2];
+            } else if (bpp == 32) {
+                b = srow[x * 4 + 0]; g = srow[x * 4 + 1]; r = srow[x * 4 + 2];
+            } else {
+                unsigned idx = 0;
+                if (bpp == 8) idx = srow[x];
+                else if (bpp == 4) idx = (srow[x >> 1] >> ((x & 1) ? 0 : 4)) & 0x0F;
+                else idx = (srow[x >> 3] & (0x80 >> (x & 7))) ? 1u : 0u;
+                if (idx < palCount) {
+                    b = pal[idx * 4 + 0]; g = pal[idx * 4 + 1]; r = pal[idx * 4 + 2];
+                }
+            }
             int transparent = (mrow[x >> 3] & (0x80 >> (x & 7))) ? 1 : 0;
-            drow[x * 4 + 0] = srow[x * 3 + 0];
-            drow[x * 4 + 1] = srow[x * 3 + 1];
-            drow[x * 4 + 2] = srow[x * 3 + 2];
+            drow[x * 4 + 0] = b;
+            drow[x * 4 + 1] = g;
+            drow[x * 4 + 2] = r;
             drow[x * 4 + 3] = transparent ? 0 : 255;
         }
     }
