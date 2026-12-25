@@ -8641,6 +8641,10 @@ if ($Category -in @("all", "run", "vbp")) {
     $b910DispNeedles = @("disp-h=42|t=raw-ok")
     Test-Vbp 'b910_dispview_raw' "$Tests\b910_dispview_raw\B910Disp.vbp" $b910DispNeedles -Arch "x86"
 
+# b921: 工程类登记表超过旧 512 格后, 第 513+ 枚裸工程类实例晚绑定仍须能找回描述符 (否则 Icon/Height 读 0)。
+    $b921Needles = @('B921=77|late-600', 'B921-DONE')
+    Test-Vbp 'b921_projclass_table_full' "$Tests\b921_projclass_table_full\B921Full.vbp" $b921Needles -Arch 'x86'
+
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
 Test-Vbp 'b911_prop_let_byref' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles

@@ -854,7 +854,11 @@ const vb6_CoClassDesc* vb6_FindCoClassDesc(const char* classVariable) {
 //      那圈另外夹住 VB6_PROJCLASS_MAX; 而计数是在夹界检查之前自增、放弃登记那一路不回退
 //      ⇒ 计数无上界, 从第 514 枚实例起登记腿就在读数组外面的相邻静态数据 (巧合命中时还会
 //      往外面写)。现在两圈都只问 vb6_ProjClassScanLimit() 这一处。
-#define VB6_PROJCLASS_MAX 512
+/* b921: 512 只够夹具量级; LAUNCH ME 的 vkListBox 一次「添加 1000 条记录」就建 1000 枚
+ * 同时存活的 vkListItem (Col 只存裸指针, 靠本表晚绑定找回描述符), 第 513 枚起登记失败 ⇒
+ * 后续新条目的 Icon/Height 晚绑定读 0, 新追加的 100 条图标记录全挤在同一个 y 且无图标。
+ * 抬到 65536 (1 MiB BSS) 覆盖常规大列表; 注销腿空位仍可复用, 不改变扫描/夹界口径。 */
+#define VB6_PROJCLASS_MAX 65536
 static struct { void* inst; const vb6_CoClassDesc* desc; } g_vb6_projClass[VB6_PROJCLASS_MAX];
 static volatile LONG g_vb6_projClassCount = 0;
 

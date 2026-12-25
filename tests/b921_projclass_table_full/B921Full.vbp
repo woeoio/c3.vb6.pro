@@ -1,0 +1,6 @@
+﻿Type=Exe
+Class=vkListItem; vkListItem.cls
+Class=clsFastCollection; clsFastCollection.cls
+Module=Main; Main.bas
+Startup="Sub Main"
+ExeName32="B921Full.exe"
