@@ -1,0 +1,6 @@
+Type=Exe
+Class=B924Holder; B924Holder.cls
+Class=B924Item; B924Item.cls
+Module=B924Main; B924Main.bas
+Startup="Sub Main"
+ExeName32="B924Res.exe"

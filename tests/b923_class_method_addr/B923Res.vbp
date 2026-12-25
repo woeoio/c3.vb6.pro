@@ -1,0 +1,5 @@
+Type=Exe
+Class=B923Addr; B923Addr.cls
+Module=B923Main; B923Main.bas
+Startup="Sub Main"
+ExeName32="B923Res.exe"

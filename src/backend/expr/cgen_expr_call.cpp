@@ -52,12 +52,14 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
     // Delegate 直调 (tB 扩展): op(a,b) → ((vb6_del_t_op)(op))(a,b), 独立短路径
     if (node.isDelegateCall) { emitDelegateCall(node); return; }
     // blade-458: VB6 member-address idiom. The project stores a class method address
-    // in a module-level Long via `pvAddressOfFoo.Foo` (receiver name starts with
-    // "pvAddressOf"). Emit the C function address instead of a zero-arg COM/vtable
-    // call on the Long receiver; AddRef and Release use the same helper convention.
+    // in a module-level Long via `pvAddressOfFoo.Foo(...)` (receiver name starts with
+    // "pvAddressOf"). Emit the C function address instead of a COM/vtable call on the
+    // receiver; AddRef and Release use the same helper convention.
+    // b923: when decl pass generated a VB6-ABI (`__stdcall(this, args..., retptr)`)
+    // adapter for that member, hand out the adapter address.  The raw C body is cdecl
+    // and returns the value in EAX, so it cannot be called directly by OS/COM thunks.
     if (!node.isDelegateCall && node.callee
-        && node.callee->kind == ASTNodeKind::MemberAccessExpr
-        && node.positional.empty() && node.named.empty() && !moduleName_.empty()) {
+        && node.callee->kind == ASTNodeKind::MemberAccessExpr && !moduleName_.empty()) {
         auto& maAddr = static_cast<MemberAccessExpr&>(*node.callee);
         std::string recvNameAddr;
         if (maAddr.object) {
@@ -69,10 +71,18 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
         }
         const std::string recvLowerAddr = Symbol::toLower(recvNameAddr);
         if (recvLowerAddr.rfind("pvaddressof", 0) == 0) {
-            const std::string addrFn = resolveClassMemberCall(moduleName_, maAddr.memberName);
-            if (!addrFn.empty()) {
-                lastExpr_ = "(int32_t)(intptr_t)&" + addrFn;
+            const std::string memberLower = Symbol::toLower(maAddr.memberName);
+            if (methodAddrThunks_.count(memberLower)) {
+                lastExpr_ = "(int32_t)(intptr_t)&"
+                    + methodAddrThunkName(moduleName_, memberLower);
                 return;
+            }
+            if (node.positional.empty() && node.named.empty()) {
+                const std::string addrFn = resolveClassMemberCall(moduleName_, maAddr.memberName);
+                if (!addrFn.empty()) {
+                    lastExpr_ = "(int32_t)(intptr_t)&" + addrFn;
+                    return;
+                }
             }
         }
     }

@@ -96,6 +96,27 @@
                 // `Player.ammo(i)` is emitted as an array index, not a function call.
                 moduleUdtMembers_[varLower] = "vb6_type_" + cIdent(sym->variableTypeName);
             }
+            // b922: 外部 `Public ... As New Collection` / `As New <COM类型>` 也要登记
+            // 进 moduleNewVars_ (供消费模块入口带入 knownNewVars_ 发 `if (!X) X = ..._New();`
+            // 惰性实例化守卫). 上面的大分支只有 project Class / builtin ComClass 登记了
+            // moduleNewVars_; 内建 Collection (variableTypeName="Collection") 落到
+            // knownObjectVars_, 外部 COM 类型落到 knownTypedComVars_, 之前都漏了这一步:
+            // 同模块 ToolsTimer.bas 里 `timers` 有守卫, 跨模块 cTimer.cls 里却直接拿 NULL
+            // 做 ObjectRequireSet → 运行期 ERR 91 (VBMan Helloworld 启动失败).
+            if (sym->isNewVar && moduleNewVars_.find(varLower) == moduleNewVars_.end()) {
+                std::string tnLower = Symbol::toLower(sym->variableTypeName);
+                if (tnLower == "collection") {
+                    moduleNewVars_[varLower] = "Collection";
+                } else if (knownTypedComVars_.count(varLower) && !sym->variableTypeName.empty()) {
+                    moduleNewVars_[varLower] = cIdent(sym->variableTypeName);
+                } else if (!sym->variableTypeName.empty() && sym->variableTypeName.find('.') != std::string::npos) {
+                    moduleNewVars_[varLower] = sym->variableTypeName;
+                    moduleNewProgIdVars_[varLower] = sym->variableTypeName;
+                }
+                if (moduleNewVars_.count(varLower) && !sym->sourceModule.empty()) {
+                    moduleNewVarOwners_[varLower] = sym->sourceModule;
+                }
+            }
         }
     }
 

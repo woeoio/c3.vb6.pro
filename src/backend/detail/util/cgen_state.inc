@@ -393,6 +393,10 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // (classFieldIsVariantSlot / classFieldIsBstrSlot / classFieldIsScalarData) 也都问它。
     const std::unordered_map<std::string, std::unordered_map<std::string, Vb6Type>>*
         classFieldKindMap_ = nullptr;
+    // Driver 预扫描的「类 → WithEvents 字段 → 源类/事件/已写处理器」表。
+    // 用于跨对象 WithEvents 字段赋值（Set other.Field = New Source）时把源实例的
+    // events 汇接到接收者实例，否则处理器形同虚设（VBMAN cClientCallback.Socket）。
+    const ClassWithEventsFieldMap* classWithEventsFieldMap_ = nullptr;
     // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (driver 同一次扫描另运一份, 只运
     // 语法不运档位)。上面那张表刻意不收数组字段, `clsreg_` 在无继承工程里不建表 ⇒ 类字段
     // 那一腿只有这一份来源; 档位到 C 元素类型的映射在 resolveMemberArrayDecl 里做。
@@ -1794,6 +1798,9 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
 
     // AddressOf 回调桩 (账 #184): 同上, 与委托桩同批后置发射
     std::vector<std::string> addressOfThunkDefs_;
+    // b923: 当前类模块里已生成 VB6 ABI 适配桩的成员名（小写）。调用点只在命中此表时
+    // 走桩地址，其余 `pvAddressOf*` 形态保持原路径，避免对未知签名发半成品桩。
+    std::unordered_set<std::string> methodAddrThunks_;
 
     // 重载调用变体 (O2): IndexOrCallExpr 发射 callee ident 前置入的符号键后缀,
     // 由 ident 发射路径消费并清空 ("" = 裸键 head, 产出不受影响)

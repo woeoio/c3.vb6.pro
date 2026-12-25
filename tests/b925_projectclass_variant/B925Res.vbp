@@ -1,0 +1,6 @@
+Type=Exe
+Class=B925Item; B925Item.cls
+Class=B925Sink; B925Sink.cls
+Module=B925Main; B925Main.bas
+Startup="Sub Main"
+ExeName32="B925Res.exe"

@@ -1,0 +1,6 @@
+Type=Exe
+Module=B922Main; B922Main.bas
+Module=B922Global; B922Global.bas
+Class=B922User; B922User.cls
+Startup="Sub Main"
+ExeName32="B922Res.exe"

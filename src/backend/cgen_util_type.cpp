@@ -2821,7 +2821,8 @@ std::string CCodeGen::wrapWholeArrayAssign(const std::string& target,
                                            const Expr* targetNode) const {
     static const std::vector<std::string> freshCarrier = {
         "vb6_StringToByteArray(", "vb6_StrConvToByteArray(",
-        "vb6_ArrayCreate(", "vb6_ArrayAssign1D(", "vb6_ComCallByteArray(",
+        "vb6_ArrayCreate(", "vb6_ArrayAssign1D(", "vb6_SafeArrayCreate1D(",
+        "vb6_ComCallByteArray(",
         "vb6_VariantArray(", "vb6_Split(", "vb6_Filter(",
     };
     // 跳过空白与左括号/解引用 (`(*Arr)` 形态的 ByRef 参数取的是载体本身)

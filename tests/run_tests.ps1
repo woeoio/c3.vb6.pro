@@ -8644,6 +8644,29 @@ if ($Category -in @("all", "run", "vbp")) {
 # b921: 工程类登记表超过旧 512 格后, 第 513+ 枚裸工程类实例晚绑定仍须能找回描述符 (否则 Icon/Height 读 0)。
     $b921Needles = @('B921=77|late-600', 'B921-DONE')
     Test-Vbp 'b921_projclass_table_full' "$Tests\b921_projclass_table_full\B921Full.vbp" $b921Needles -Arch 'x86'
+    # b922: cross-module `Public ... As New Collection` must be registered in moduleNewVars_
+    $b922Needles = @('B922-COUNT=2', 'B922-DONE')
+    Test-Vbp 'b922_crossmod_asnew_collection' "$Tests\b922_crossmod_asnew_collection\B922Res.vbp" $b922Needles -Arch 'x86'
+
+    # b923: `pvAddressOfX.Method` class method address must emit a vb6_aoM thunk
+    $b923Needles = @('B923-VAL=5', 'B923-DONE')
+    Test-Vbp 'b923_class_method_addr' "$Tests\b923_class_method_addr\B923Res.vbp" $b923Needles -Arch 'x86'
+
+    # b924: late-bound COM invoke adapter for ByRef project-class formal unboxes the instance
+    $b924Needles = @('B924-H=42', 'B924-DONE')
+    Test-Vbp 'b924_byref_class_arg' "$Tests\b924_byref_class_arg\B924Res.vbp" $b924Needles -Arch 'x86'
+
+    # b925: project-class instance passed to a Variant formal keeps a COM wrapper alive
+    $b925Needles = @('B925-V=7', 'B925-DONE')
+    Test-Vbp 'b925_projectclass_variant' "$Tests\b925_projectclass_variant\B925Res.vbp" $b925Needles -Arch 'x86'
+
+    # b926: assigning vbNullString/empty string to a dynamic Byte array yields allocated empty array (UBound=-1)
+    $b926Needles = @('B926-UB=-1', 'B926-UB2=-1', 'B926-DONE')
+    Test-Vbp 'b926_bytearray_emptystring' "$Tests\b926_bytearray_emptystring\B926Res.vbp" $b926Needles -Arch 'x86'
+
+    # b927: WithEvents field wired on cross-object `Set obj.Field = New Source`
+    $b927Needles = @('B927-GOT=7', 'B927-DONE')
+    Test-Vbp 'b927_withevents_field_set' "$Tests\b927_withevents_field_set\B927Res.vbp" $b927Needles -Arch 'x86'
 
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')

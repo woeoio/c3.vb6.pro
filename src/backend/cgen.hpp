@@ -22,6 +22,7 @@
 #include "semantics/class_chain_registry.hpp"  // tB 类继承发码 (ai/022 B07b)
 #include "common/diagnostics.hpp"
 #include "common/member_array_decl.hpp"   // 账 #476 §B190: 类动态数组成员声明语法表 (driver 运来)
+#include "common/class_withevents_field.hpp"  // WithEvents 字段跨对象 Set 接线表 (driver 运来)
 #include "common/raw_vtable_abi.hpp"       // TypeLib 驱动的通用纯 vtable 客户端调用 ABI 表
 #include "semantics/coclass_identity.hpp"  // CoClass 身份唯一出口 (ai/022 B13b)
 #include "project/frm_parser.hpp"

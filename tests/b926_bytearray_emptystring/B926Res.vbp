@@ -1,0 +1,4 @@
+Type=Exe
+Module=B926Main; B926Main.bas
+Startup="Sub Main"
+ExeName32="B926Res.exe"

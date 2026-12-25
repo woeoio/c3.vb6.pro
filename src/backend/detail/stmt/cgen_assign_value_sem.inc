@@ -957,7 +957,24 @@
             }
             // Fix 092w: Byte 数组目标 + 具体值 (StrConv/字符串) → 字节数组语义
             if (tgtIsByteArray092w && !tgtIsVariant091l && !value.empty()) {
-                value = rewriteByteArrayValue(value);
+                // VBMAN cTlsReMaster.pvState / Class_Initialize 用 `m_baRecvBuffer = vbNullString`
+                // 清空字节数组，随后 `UBound(m_baRecvBuffer)` 判空。VB6 里这得到一枚**已分配、
+                // 零元素**的 Byte()（UBound = -1）；此前 vbNullString 发成 NULL，被
+                // vb6_ArrayAssign1D(NULL, NULL) 留成未分配描述符，UBound 按真机语义抛错误 9，
+                // 导致 OnReceive/OnSend 每次都落 EH（HTTP 环回无响应）。
+                bool rhsEmptyStr = false;
+                if (node.value && node.value->kind == ASTNodeKind::IdentifierExpr
+                    && Symbol::toLower(static_cast<const IdentifierExpr&>(*node.value).name)
+                           == "vbnullstring") {
+                    rhsEmptyStr = true;
+                } else if (node.value && node.value->kind == ASTNodeKind::LiteralExpr
+                           && static_cast<const LiteralExpr&>(*node.value).literalKind
+                                  == LiteralKind::String
+                           && static_cast<const LiteralExpr&>(*node.value).rawText == "\"\"") {
+                    rhsEmptyStr = true;
+                }
+                value = rhsEmptyStr ? "vb6_SafeArrayCreate1D(vb6_sa_byte, 0, -1)"
+                                    : rewriteByteArrayValue(value);
             }
             // Fix 170: 整体数组目标 (`A() = expr`) 右侧若非新建载体则深拷贝, 不制造别名
             if (tgtIsWholeArray170 && !value.empty())
