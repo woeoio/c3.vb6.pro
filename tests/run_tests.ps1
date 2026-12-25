@@ -6761,7 +6761,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         # §11.278 (第二百九十六刀): Let 值拷贝现在先过读值闸 —— 右值先收进一枚
         # 具名临时量 _vlN，闸答 1 才搬。旧形 `vb6_VariantAssign(&keep,
         # vb6_VariantFromValue(e));` 已不存在（临时量下标是全工程计数器，只能钉前缀）。
-        'if (vb6_VariantLetOK(_vl',
+        'if (vb6_VariantLetPrepare(&_vl',
         'vb6_VariantAssign(&keep, _vl'
     )
     # 账 #624 b820: 跨模块 Declare 的 ByVal String → LPSTR ANSI 编组 (libxl 等第三方 DLL
@@ -6887,7 +6887,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         'vb6_VariantAssign(&sA, vb6_VariantFromValue(VB6_SA_AT(BSTR, strArr, 0)));',
         'vb6_VariantAssign(&sA, vb6_VariantString(VB6_SA_AT(BSTR, gStrArr, 0)));',
         # §11.278: 只有「右值是变体变量标识符」那一形过闸（sB = sA 就是它）
-        'if (vb6_VariantLetOK(_vl',
+        'if (vb6_VariantLetPrepare(&_vl',
         'vb6_VariantAssign(&sB, _vl',
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
@@ -8654,7 +8654,7 @@ $b913Needles = @('B913-HITS=1')
 Test-Vbp 'b913_nested_uc_event' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles
 Test-Vbp 'b913_nested_uc_event_x86' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles -Arch 'x86'
 # b914: Variant Let 右侧是带默认属性的对象 (StdPicture→Handle / 工程类默认成员) 时取默认值，不再误报 450。
-$b914Needles = @('B914-PICTURE=True', 'B914-DEFAULT=77', 'B914-PROP=True', 'B914-DONE')
+$b914Needles = @('B914-PICTURE=True', 'B914-DEFAULT=77', 'B914-PROP=True', 'B914-PARAM=True', 'B914-DONE')
 Test-Vbp 'b914_variant_let_default' "$Tests\b914_variant_let_default\B914.vbp" $b914Needles
 Test-Vbp 'b914_variant_let_default_x86' "$Tests\b914_variant_let_default\B914.vbp" $b914Needles -Arch 'x86'
 # b915: 主窗体模态循环只把键盘消息交给 IsDialogMessageW；线程级 WM_TIMER(SetTimer(0,0,...,TimerProc)) 不再被吞。

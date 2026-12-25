@@ -324,6 +324,17 @@ void CCodeGen::emitLocalDeclCode(LocalDeclStmt& node) {
             if (cType == "void*") {
                 std::string lower = var.name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                // b917: `Dim p As StdPicture/Picture/IPictureDisp` 的 C 槽也是 void*。
+                // 登记进 knownPictureVars_，packLetValueArg 才能把它按 VT_DISPATCH 交给
+                // ByRef Variant 属性形参（否则按 BSTR 兜底 → 0xC0000005）。
+                if (var.asType && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                    std::string tn917 = Symbol::toLower(
+                        static_cast<SimpleTypeRef&>(*var.asType).name);
+                    if (tn917 == "stdpicture" || tn917 == "picture"
+                        || tn917 == "ipicturedisp") {
+                        knownPictureVars_.insert(lower);
+                    }
+                }
                 // 项目类实例 (Dim b As Button / Dim WithEvents b As Button) 的 C 类型同样
                 // 是 void*, 但它不是 COM 后期绑定对象, 方法调用必须走直接分发
                 // (vb6_Button_DoClick(...)). 若误注册进 knownObjectVars_, cgen_expr 的

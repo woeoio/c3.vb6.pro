@@ -334,6 +334,15 @@ void CCodeGen::visit(FunctionDecl& node) {
                 std::string paramCType = mapTypeRef(p->asType.get());
                 if (paramCType == "void*") {
                     knownObjectVars_.insert(pLower);
+                    // b917: StdPicture/Picture/IPictureDisp 形参的 C 槽同样是 void*。
+                    if (p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {
+                        std::string tn917 = Symbol::toLower(
+                            static_cast<SimpleTypeRef&>(*p->asType).name);
+                        if (tn917 == "stdpicture" || tn917 == "picture"
+                            || tn917 == "ipicturedisp") {
+                            knownPictureVars_.insert(pLower);
+                        }
+                    }
             // §11.280: 只收**字面声明为 Object** 的形参 —— 枚举/未知类型在 C 侧同样是 `void*`,
             // 但它们参与二元运算时是整数（`nTheme = xtpAppearance...`），不是对象值站。
             if (p->asType && p->asType->kind == ASTNodeKind::SimpleTypeRef) {

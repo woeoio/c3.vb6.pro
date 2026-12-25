@@ -319,6 +319,12 @@ void* vb6_PictureHandleOf(void* picture, int32_t* kind) {
 int vb6_PictureTryHandle(void* picture, void** outHandle) {
     if (outHandle) *outHandle = NULL;
     if (!picture) return 0;
+    /* 宿主伪对象 (Collection / 工程类实例等) 不是真 IUnknown，直接拿首槽当
+     * lpVtbl->QueryInterface 会跳到宿主伪 vtable 的第 0 槽 → 0xC0000005
+     * (b306 K02 `v2 = v` live Collection)。与 vb6_ComGetDefaultValue 同一道门。 */
+    extern int32_t vb6_Host_IsHostObject(void* obj);
+    extern int32_t vb6_ComIsDispatchable(const void* disp);
+    if (vb6_Host_IsHostObject(picture) || !vb6_ComIsDispatchable(picture)) return 0;
     static const GUID local_IID_IPicture502 =
         {0x7BF80980, 0xBF32, 0x101A, {0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB}};
     IPicture* p = NULL;

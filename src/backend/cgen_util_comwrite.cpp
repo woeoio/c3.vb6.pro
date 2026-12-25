@@ -947,6 +947,21 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
         || val.rfind("vb6_ComCallObject(", 0) == 0) {
         return "(&(vb6_VARIANT){.vt=VT_DISPATCH, .pdispVal=(IDispatch*)" + val + "})";
     }
+    // 账 #305 第五百零二刀续: 局部 StdPicture/IPictureDisp 变量 (局部符号表不可达，
+    // inferExprType 答 Variant) 交给 ByRef Variant 属性形参时，旧 default 会按
+    // {.vt=VT_BSTR, .bstrVal=<IPicture*>} 兜底 —— 被调方 Let 拷贝把图片指针当
+    // BSTR 解引用 → 0xC0000005 (b914: it.Icon = p，p 为 LoadPicture 的 StdPicture)。
+    // 对象实参在 Variant 里是 VT_DISPATCH (与上面 COM 对象读那一档同口径)。
+    if (vtT == Vb6Type::Object) {
+        return "(&(vb6_VARIANT){.vt=VT_DISPATCH, .pdispVal=(IDispatch*)" + val + "})";
+    }
+    if (valueExpr && valueExpr->kind == ASTNodeKind::IdentifierExpr) {
+        const std::string objNm = Symbol::toLower(
+            static_cast<IdentifierExpr*>(valueExpr)->name);
+        if (knownPictureVars_.count(objNm)) {
+            return "(&(vb6_VARIANT){.vt=VT_DISPATCH, .pdispVal=(IDispatch*)" + val + "})";
+        }
+    }
     switch (vtT) {
         case Vb6Type::String:
             return "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + val + "})";
