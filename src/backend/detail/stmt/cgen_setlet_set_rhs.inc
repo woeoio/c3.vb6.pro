@@ -753,6 +753,71 @@
 
     // P6.5: WithEvents变量事件连接
     // Set obj = newInst -> 如果obj是WithEvents变量, 设置事件接收器
+    // 跨对象 WithEvents 字段赋值：Set targetObj.Field = New Source / obj
+    // 下面那段只认本模块裸变量或 me->field；当外部类给**别的类的** WithEvents 字段赋值
+    // （VBMAN cHttpServer: `Set oCallback.Socket = New cTlsReMaster`），源实例的 events 汇
+    // 未被接到接收者类 cClientCallback 的 Socket_DataArrival 家族处理器，事件形同虚设。
+    // 用 driver 预扫描表定位接收者类字段，handler 指向 receiver 实例，回调取该模块已生成的包装器。
+    bool crossWithEventsWired = false;
+    if (node.target && node.target->kind == ASTNodeKind::MemberAccessExpr
+        && classWithEventsFieldMap_) {
+        auto& maWE = static_cast<MemberAccessExpr&>(*node.target);
+        const std::string recvClsWE = maWE.object ? inferClassTypeOfExpr(*maWE.object) : std::string();
+        if (!recvClsWE.empty()) {
+            auto itClsWE = classWithEventsFieldMap_->find(Symbol::toLower(recvClsWE));
+            if (itClsWE != classWithEventsFieldMap_->end()) {
+                const std::string fldLowerWE = Symbol::toLower(maWE.memberName);
+                auto itFldWE = itClsWE->second.find(fldLowerWE);
+                if (itFldWE == itClsWE->second.end())
+                    itFldWE = itClsWE->second.find("m_" + fldLowerWE);
+                if (itFldWE != itClsWE->second.end()
+                    && Symbol::toLower(moduleName_) != Symbol::toLower(recvClsWE)) {
+                    const WithEventsFieldInfo& weInfo = itFldWE->second;
+                    std::string ownerWE = target;
+                    size_t arrowWE = ownerWE.rfind("->");
+                    if (arrowWE != std::string::npos) {
+                        ownerWE = ownerWE.substr(0, arrowWE);
+                    } else {
+                        size_t dotWE = ownerWE.rfind('.');
+                        if (dotWE != std::string::npos) ownerWE = ownerWE.substr(0, dotWE);
+                    }
+                    const std::string srcStructWE = "vb6_cls_" + cIdent(weInfo.sourceClass);
+                    const std::string sinkNameWE = "vb6_events_" + cIdent(weInfo.sourceClass);
+                    const std::string srcVarWE = "__src48_x_" + fldLowerWE;
+                    c_.emitLine("if (" + target + ") {");
+                    c_.indent();
+                    c_.emitLine(srcStructWE + "* " + srcVarWE + " = (" + srcStructWE + "*)" + target + ";");
+                    c_.emitLine("if (!" + srcVarWE + "->events) " + srcVarWE + "->events = ("
+                                + sinkNameWE + "*)vb6_Alloc(sizeof(" + sinkNameWE + "));");
+                    c_.emitLine("if (" + srcVarWE + "->events) " + srcVarWE + "->eventsOwned = "
+                                + srcVarWE + "->events;");
+                    c_.emitLine("if (" + srcVarWE + "->events) {");
+                    c_.indent();
+                    c_.emitLine(srcVarWE + "->events->handler = (void*)" + ownerWE + ";");
+                    for (const auto& evtName : weInfo.sourceEvents) {
+                        bool handledWE = false;
+                        for (const auto& hEvt : weInfo.handledEvents) {
+                            if (Symbol::toLower(hEvt) == Symbol::toLower(evtName)) {
+                                handledWE = true;
+                                break;
+                            }
+                        }
+                        std::string cbWE = "NULL";
+                        if (handledWE) {
+                            cbWE = "vb6_evt_wrap_" + cIdent(recvClsWE) + "_"
+                                   + fldLowerWE + "_" + cIdent(evtName);
+                        }
+                        c_.emitLine(srcVarWE + "->events->on" + cIdent(evtName) + " = " + cbWE + ";");
+                    }
+                    c_.dedent();
+                    c_.emitLine("}");
+                    c_.dedent();
+                    c_.emitLine("}");
+                    crossWithEventsWired = true;
+                }
+            }
+        }
+    }
     {
         // 账 §56.48: **类成员**的 WithEvents 变量, 这一站的 target 文本是 "me->m_Src",
         // 而登记表的键是**裸变量名** "m_src" ⇒ 改前那一下查表必然落空 ⇒ 事件汇从来没接上线
@@ -766,7 +831,7 @@
         std::string targetLower = weVarName;
         std::transform(targetLower.begin(), targetLower.end(), targetLower.begin(), ::tolower);
         auto itWE = knownWithEventsVars_.find(targetLower);
-        if (itWE != knownWithEventsVars_.end()) {
+        if (!crossWithEventsWired && itWE != knownWithEventsVars_.end()) {
             std::string sourceClass = itWE->second;
             std::string sinkName = "vb6_events_" + cIdent(sourceClass);
             // 查找源类符号，区分内部类与外部COM类

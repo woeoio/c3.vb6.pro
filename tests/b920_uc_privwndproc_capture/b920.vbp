@@ -1,0 +1,10 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Form=Form920.frm
+UserControl=UcPriv.ctl
+Module=Mod920; Mod920.bas
+Startup="Sub Main"
+Name="B920Proj"
+ExeName32="b920.exe"
+CompilationType=0
+OptimizationType=0

@@ -144,6 +144,29 @@
             memberLvalue_ = savedMemberLvalue;
             suppressVirtDispatch_ = savedVirtLhs;
             std::string target = std::move(lastExpr_);
+            if (isDesignerModule_ && node.target
+                && (node.target->kind == ASTNodeKind::IdentifierExpr
+                    || node.target->kind == ASTNodeKind::WithMemberExpr)) {
+                const std::string bareLower = Symbol::toLower(
+                    node.target->kind == ASTNodeKind::IdentifierExpr
+                        ? static_cast<IdentifierExpr&>(*node.target).name
+                        : static_cast<WithMemberExpr&>(*node.target).memberName);
+                std::string rtlBare;
+                if (!knownLocalVars_.count(bareLower)
+                    && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
+                    target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+                }
+            }
+            if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
+                emitSetObjectRhs(node.value);
+                c_.emitLine("(void)(" + lastExpr_ + ");  /* VB6 Extender/Ambient 只读：忽略不可写回的对象赋值 */");
+                return;
+            }
+            if (target.rfind("vb6_clsFastCollection_Item(", 0) == 0) {
+                emitSetObjectRhs(node.value);
+                c_.emitLine("(void)(" + lastExpr_ + ");  /* Set Col.Item(i)=obj: 项目集合无 setter，忽略引用重绑 */");
+                return;
+            }
 
             // COM属性SetRef Nothing: Set obj.Property = Nothing → vb6_ComSetRef(obj, L"Property", NULL)
             if (isComMarker_) {
@@ -461,7 +484,10 @@
                     // Fix 110z9: RHS 是标识符变量时直接用变量名作 COM 指针,
                     // 避免 emitExpr 把 StdPicture 变量误当 .Width/默认属性
                     // (生成 vb6_ComGetIntProp(pic, L"Width") 截断句柄 → 崩溃).
-                    if (!_rhsRawName.empty() && _writeFnRaw.find("SetControlPicture") != std::string::npos) {
+                    // b907: ByRef 对象形参（C 侧 void** NewPic）不能拿裸名当 COM 指针；
+                    // emitSetObjectRhs 已经发 `(*NewPic)`，保留它。裸名快路只给本地/ByVal 变量。
+                    if (!_rhsRawName.empty() && _writeFnRaw.find("SetControlPicture") != std::string::npos
+                        && !knownByRefParams_.count(Symbol::toLower(_rhsRawName))) {
                         _setValExpr = _rhsRawName;
                     }
                     // Use SetControlPictureFromCom for COM IPictureDisp
@@ -766,7 +792,10 @@
                     _valE = comObjectRefFromCallExpr(_valE);
                     _arg2 = _valE;  /* 上面 _arg2 的初值取自改道前的 _valE, 同步回来 */
                 }
-                if (_psValTypedPtr236) {
+                // b907: typed-ptr 分支只在形参确实 ByVal（C 侧单指针）时成立。
+                // Picture 等名字映射 void*、语义层折 Variant 的 ByRef Property Set
+                // （C 侧 void** NewPic）仍须走下面 &(void*){...} 槽地址包装。
+                if (_psValTypedPtr236 && _psValByVal166) {
                     _arg2 = _valIsVar159 ? ("vb6_VariantToObjectVal(" + _valE + ")")
                                          : _valE;
                 } else if (_valIsVar159 && _psValVariant159) {
@@ -834,6 +863,29 @@
     memberLvalue_ = savedMemberLvalue;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
+    if (isDesignerModule_ && node.target
+        && (node.target->kind == ASTNodeKind::IdentifierExpr
+            || node.target->kind == ASTNodeKind::WithMemberExpr)) {
+        const std::string bareLower = Symbol::toLower(
+            node.target->kind == ASTNodeKind::IdentifierExpr
+                ? static_cast<IdentifierExpr&>(*node.target).name
+                : static_cast<WithMemberExpr&>(*node.target).memberName);
+        std::string rtlBare;
+        if (!knownLocalVars_.count(bareLower)
+            && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
+            target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+        }
+            }
+    if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
+        emitSetObjectRhs(node.value);
+        c_.emitLine("(void)(" + lastExpr_ + ");  /* VB6 Extender/Ambient 只读：忽略不可写回的对象赋值 */");
+        return;
+    }
+    if (target.rfind("vb6_clsFastCollection_Item(", 0) == 0) {
+        emitSetObjectRhs(node.value);
+        c_.emitLine("(void)(" + lastExpr_ + ");  /* Set Col.Item(i)=obj: 项目集合无 setter，忽略引用重绑 */");
+        return;
+    }
 
     // 账 #305 第三百三十五刀: `Set <裸对象变量> = ...` 的目标发射 (typed COM 变量
     // → 裸名) 不立也不清 COM marker; 但**前文残留**的 marker (With 目标求值

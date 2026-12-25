@@ -320,6 +320,11 @@
     std::string addressOfTargetCName(const Symbol* sym, const std::string& procCName);
     void emitAddressOfThunkDecls(Module& module);   // decl pass: 桩原型
     void emitAddressOfThunkDefs();                  // epilogue: 桩定义
+    // b923: VB6 成员地址惯用法 (`pvAddressOfX.Member(args...)`) 的 VB6 ABI 适配桩。
+    // decl pass 扫描当前类模块里的调用点，为每个被取址的类方法发一枚
+    // `__stdcall(this, args..., hidden retptr)` 转发桩（类方法本体仍是 cdecl）。
+    void emitMethodAddrThunkDecls(Module& module);
+    std::string methodAddrThunkName(const std::string& className, const std::string& memberLower);
     void emitDelegateCall(IndexOrCallExpr& node);
     // 委托桩目标过程声明查找 (O2: procFp 非空时按重载变体指纹精确匹配)
     Decl* findDelegateTargetDecl(Module& module, const std::string& name,

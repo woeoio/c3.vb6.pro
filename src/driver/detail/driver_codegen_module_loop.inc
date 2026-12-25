@@ -190,6 +190,7 @@
         cgen.setViaRegistry(&vias_);          // tB 委托式实现 (B10): stage 2.7 Pass D 裁决表
         cgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
         cgen.setClassFieldKindMap(&classFieldKindMap);  // 账 #305 §B168/§B169: 工程级「类 → 标量字段 → 声明档」表
+        cgen.setClassWithEventsFieldMap(&classWithEventsFieldMap);  // 「类 → WithEvents 字段 → 源类事件/处理器」表
         cgen.setClassNewFieldMap(&classNewFieldMap);   // 第392格: 「类 → As New 字段 → 目标类名」表 (字段直读的惰性实例化)
         cgen.setClassComNewFieldMap(&classComNewFieldMap);  // 第398格: 「类 → 外部 COM As New 字段 → COM 类型名」表 (With 接收者惰性构造)
         cgen.setClassMemberArrayMap(&classMemberArrayMap);  // 账 #476 §B190: 「类 → 动态数组成员 → 声明语法」表 (只运语法, 档位在出口里映射)

@@ -193,6 +193,16 @@
             // (Charts 2020 柱图/面积图 Y 轴数字大 100 倍; ferock 0.10.6 同修复,
             //  此处合并为并集: 含 ComCallByDispid/ComGetObjectProp)。
             const std::string& a0 = args[0];
+            // b919: 宿主伪对象的 HWnd/ContainerHwnd/hDC 全局在 C 侧是 void*，但 VB6
+            // 语义是数值句柄 (Long)。落 vb6_VariantFromValue 会被 _Generic 装成
+            // VT_DISPATCH 活对象，vb6_CStr 按 §11.276 报 450（实测 LAUNCH ME 的
+            // vkSysTray.AddToTray："_" & CStr(HWnd) & CStr(ID) 每次点击弹
+            // VB6 Runtime Error）。按 LongPtr 档转十进制串。
+            if (a0 == "vb6_UserControl_hWnd" || a0 == "vb6_UserControl_ContainerHwnd"
+                || a0 == "vb6_UserControl_hDC") {
+                lastExpr_ = "vb6_CStrLongLong((int64_t)(intptr_t)(" + a0 + "))";
+                return;
+            }
             // §11.215 (第二百三十二刀): CStr(<整只 Variant 槽>) / CStr(Null) 一律走**严格**出口。
             // 真机 .temp/k225p/P327 的十八格说的是一句话：CStr 收到 Null（不论消费者是谁）
             // 都是 **94**，值消费得一个字不剩：

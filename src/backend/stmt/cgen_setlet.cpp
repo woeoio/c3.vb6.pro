@@ -274,6 +274,23 @@ void CCodeGen::visit(LetStmt& node) {
     memberLvalue_ = savedMemberLvalueLhs;
     suppressVirtDispatch_ = savedVirtLhs;
     std::string target = std::move(lastExpr_);
+    // .ctl/.pag 内裸写宿主内建对象成员 (Set MaskPicture = ... / Set Picture = ...) 等价于 UserControl.<成员>。
+    if (isDesignerModule_ && node.target && (node.target->kind == ASTNodeKind::IdentifierExpr
+        || node.target->kind == ASTNodeKind::WithMemberExpr)) {
+        const std::string bareLower = Symbol::toLower(node.target->kind == ASTNodeKind::IdentifierExpr
+            ? static_cast<IdentifierExpr&>(*node.target).name
+            : static_cast<WithMemberExpr&>(*node.target).memberName);
+        std::string rtlBare;
+        if (!knownLocalVars_.count(bareLower)
+            && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
+            target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+        }
+    }
+    if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
+        emitExpr(*node.value);
+        c_.emitLine("(void)(" + lastExpr_ + ");  /* VB6 Extender/Ambient 只读：忽略不可写回的对象赋值 */");
+        return;
+    }
     emitExpr(*node.value);
     // COM属性值: 根据目标变量类型解封
     if (isComMarker_) {

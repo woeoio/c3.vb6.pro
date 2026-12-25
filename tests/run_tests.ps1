@@ -6761,7 +6761,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         # §11.278 (第二百九十六刀): Let 值拷贝现在先过读值闸 —— 右值先收进一枚
         # 具名临时量 _vlN，闸答 1 才搬。旧形 `vb6_VariantAssign(&keep,
         # vb6_VariantFromValue(e));` 已不存在（临时量下标是全工程计数器，只能钉前缀）。
-        'if (vb6_VariantLetOK(_vl',
+        'if (vb6_VariantLetPrepare(&_vl',
         'vb6_VariantAssign(&keep, _vl'
     )
     # 账 #624 b820: 跨模块 Declare 的 ByVal String → LPSTR ANSI 编组 (libxl 等第三方 DLL
@@ -6887,7 +6887,7 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         'vb6_VariantAssign(&sA, vb6_VariantFromValue(VB6_SA_AT(BSTR, strArr, 0)));',
         'vb6_VariantAssign(&sA, vb6_VariantString(VB6_SA_AT(BSTR, gStrArr, 0)));',
         # §11.278: 只有「右值是变体变量标识符」那一形过闸（sB = sA 就是它）
-        'if (vb6_VariantLetOK(_vl',
+        'if (vb6_VariantLetPrepare(&_vl',
         'vb6_VariantAssign(&sB, _vl',
         # 第五十八刀那一枚例外名单: 顶层是调用, 但这两枚 RTL 出口交回的是 Err 自己那只块。
         'vb6_VariantAssign(&sA, vb6_VariantString(vb6_ErrDescription()));',
@@ -8632,6 +8632,105 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b618_paramarray_foreach' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles
     Test-Vbp 'b618_paramarray_foreach_x86' "$Tests\b618_paramarray_foreach\B618.vbp" $b618Needles -Arch "x86"
 
+    # b910: 形参 `Path` 被同名全局 Sub 遮蔽时仍须认作局部左值 —— Declare ByVal String 出参 (PathStripPath) 回写
+    $b910Needles = @("910-base=b.txt")
+    Test-Vbp 'b910_pathstrip_shadow' "$Tests\b910_pathstrip_shadow\B910.vbp" $b910Needles
+    Test-Vbp 'b910_pathstrip_shadow_x86' "$Tests\b910_pathstrip_shadow\B910.vbp" $b910Needles -Arch "x86"
+
+    # b910: `As Object` 槽里存的是裸工程类实例 (ObjPtr/快集合) 时，`col.Item(1).Height` 晚绑定须临时包 IDispatch 视图
+    $b910DispNeedles = @("disp-h=42|t=raw-ok")
+    Test-Vbp 'b910_dispview_raw' "$Tests\b910_dispview_raw\B910Disp.vbp" $b910DispNeedles -Arch "x86"
+
+# b921: 工程类登记表超过旧 512 格后, 第 513+ 枚裸工程类实例晚绑定仍须能找回描述符 (否则 Icon/Height 读 0)。
+    $b921Needles = @('B921=77|late-600', 'B921-DONE')
+    Test-Vbp 'b921_projclass_table_full' "$Tests\b921_projclass_table_full\B921Full.vbp" $b921Needles -Arch 'x86'
+    # b922: cross-module `Public ... As New Collection` must be registered in moduleNewVars_
+    $b922Needles = @('B922-COUNT=2', 'B922-DONE')
+    Test-Vbp 'b922_crossmod_asnew_collection' "$Tests\b922_crossmod_asnew_collection\B922Res.vbp" $b922Needles -Arch 'x86'
+
+    # b923: `pvAddressOfX.Method` class method address must emit a vb6_aoM thunk
+    $b923Needles = @('B923-VAL=5', 'B923-DONE')
+    Test-Vbp 'b923_class_method_addr' "$Tests\b923_class_method_addr\B923Res.vbp" $b923Needles -Arch 'x86'
+
+    # b924: late-bound COM invoke adapter for ByRef project-class formal unboxes the instance
+    $b924Needles = @('B924-H=42', 'B924-DONE')
+    Test-Vbp 'b924_byref_class_arg' "$Tests\b924_byref_class_arg\B924Res.vbp" $b924Needles -Arch 'x86'
+
+    # b925: project-class instance passed to a Variant formal keeps a COM wrapper alive
+    $b925Needles = @('B925-V=7', 'B925-DONE')
+    Test-Vbp 'b925_projectclass_variant' "$Tests\b925_projectclass_variant\B925Res.vbp" $b925Needles -Arch 'x86'
+
+    # b926: assigning vbNullString/empty string to a dynamic Byte array yields allocated empty array (UBound=-1)
+    $b926Needles = @('B926-UB=-1', 'B926-UB2=-1', 'B926-DONE')
+    Test-Vbp 'b926_bytearray_emptystring' "$Tests\b926_bytearray_emptystring\B926Res.vbp" $b926Needles -Arch 'x86'
+
+    # b927: WithEvents field wired on cross-object `Set obj.Field = New Source`
+    $b927Needles = @('B927-GOT=7', 'B927-DONE')
+    Test-Vbp 'b927_withevents_field_set' "$Tests\b927_withevents_field_set\B927Res.vbp" $b927Needles -Arch 'x86'
+    # b928: untyped For/ForEach loop variable in non-Option-Explicit code gets an implicit Variant local
+    $b928Needles = @('B928-SUM=10', 'B928-DONE')
+    Test-Vbp 'b928_implicit_for_var' "$Tests\b928_implicit_for_var\B928Res.vbp" $b928Needles -Arch 'x86'
+
+    # b929: case-insensitive reference to cross-module Public variable must emit declared C identifier
+    $b929Needles = @('B929-OK', 'B929-DONE')
+    Test-Vbp 'b929_public_var_case' "$Tests\b929_public_var_case\B929Res.vbp" $b929Needles -Arch 'x86'
+
+    # b930: DTPicker date setter with string RHS must convert via vb6_CDate
+    $b930Needles = @('B930-DONE')
+    Test-Vbp 'b930_dtp_string_value' "$Tests\b930_dtp_string_value\B930Res.vbp" $b930Needles -Arch 'x86'
+
+    # b931: late-bound object-returning COM call in arithmetic must fold default value into Variant add
+    $b931Needles = @('B931-DONE')
+    Test-Vbp 'b931_com_object_arith' "$Tests\b931_com_object_arith\B931Res.vbp" $b931Needles -Arch 'x86'
+
+    # b932: lowercase form event procedure name must link with wndproc dispatch
+    $b932Needles = @('B932-DONE')
+    Test-Vbp 'b932_form_event_case' "$Tests\b932_form_event_case\B932Res.vbp" $b932Needles -Arch 'x86'
+
+    # b933: legacy 22B-wrapped ImageList .frx DIB (24bpp + 8bpp) + LoadPicture GDI-handle fallback (no IPicture deref crash)
+    $b933Needles = @('B933-PIC=255', 'B933-DRAW=255', 'B933-PIC8=16711680', 'B933-DRAW8=16711680', 'B933-DONE')
+    Test-Vbp 'b933_imagelist_frx_dib_wrapper' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles
+    Test-Vbp 'b933_imagelist_frx_dib_wrapper_x86' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles -Arch 'x86'
+
+# b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
+$b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
+Test-Vbp 'b911_prop_let_byref' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles
+Test-Vbp 'b911_prop_let_byref_x86' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles -Arch 'x86'
+# b912: UserControl AutoRedraw 持久表面在窗口缩放时保留已画像素；属性过程/Form_Load 手工绘制时 hDC 必须有效并可读回。
+$b912Needles = @('B912-HDC=True', 'B912-1=True', 'B912-2=True', 'B912-DONE')
+Test-Vbp 'b912_uc_autoredraw_resize' "$Tests\b912_uc_autoredraw_resize\B912.vbp" $b912Needles
+Test-Vbp 'b912_uc_autoredraw_resize_x86' "$Tests\b912_uc_autoredraw_resize\B912.vbp" $b912Needles -Arch 'x86'
+# b913: 嵌套在窗体容器(Frame/PictureBox/工程内UC)里的 UserControl 事件也要在窗体接线；不然容器内控件的处理器永不触发。
+$b913Needles = @('B913-HITS=1')
+Test-Vbp 'b913_nested_uc_event' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles
+Test-Vbp 'b913_nested_uc_event_x86' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles -Arch 'x86'
+# b914: Variant Let 右侧是带默认属性的对象 (StdPicture→Handle / 工程类默认成员) 时取默认值，不再误报 450。
+$b914Needles = @('B914-PICTURE=True', 'B914-DEFAULT=77', 'B914-PROP=True', 'B914-PARAM=True', 'B914-DONE')
+Test-Vbp 'b914_variant_let_default' "$Tests\b914_variant_let_default\B914.vbp" $b914Needles
+Test-Vbp 'b914_variant_let_default_x86' "$Tests\b914_variant_let_default\B914.vbp" $b914Needles -Arch 'x86'
+# b915: 主窗体模态循环只把键盘消息交给 IsDialogMessageW；线程级 WM_TIMER(SetTimer(0,0,...,TimerProc)) 不再被吞。
+$b915Needles = @('B915-TICKS=5', 'B915-DONE')
+Test-Vbp 'b915_modal_timer' "$Tests\b915_modal_timer\B915.vbp" $b915Needles
+Test-Vbp 'b915_modal_timer_x86' "$Tests\b915_modal_timer\B915.vbp" $b915Needles -Arch 'x86'
+# b916: AutoRedraw PictureBox 反复 dst.Picture = src.Image(缓存 IPicture, 引用计数平衡) 后向 dst 覆盖绘制，
+# DoEvents/WM_PAINT 不得用 Picture 抹掉 ARDC 上的红/蓝线，也不得因引用计数泄漏崩溃。
+$b916Needles = @('B916-SRC=True', 'B916-RED=True', 'B916-ARDC=True', 'B916-DONE')
+Test-Vbp 'b916_autoredraw_image_paint' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles
+Test-Vbp 'b916_autoredraw_image_paint_x86' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles -Arch 'x86'
+# b918 fixture 的控件工程 (经 B918.vbp Object=* 引用一起编译): tests\b918_with_set_prop\Lib\B918Lib.vbp
+# b918: With 写同名属性 (Project.Class Property Get/Set 同名、Get 无参) 时，读方向形参表被跨模块  抢占的别类 Get 污染，
+# 会给 prop_get_ 补假参再改写成 prop_set_(..., 假参, 真值) ⇒ Setter 收到 NULL。b918 夹具断言 With Set .Icon 能读回。
+$b918Needles = @('B918-ICON=True', 'B918-DONE', 'B919-WL-HWND=True')
+Test-Vbp 'b918_with_set_prop' "$Tests\b918_with_set_prop\B918.vbp" $b918Needles
+Test-Vbp 'b918_with_set_prop_x86' "$Tests\b918_with_set_prop\B918.vbp" $b918Needles -Arch 'x86'
+    # b920: 自子类化 UC (私有 WindowProc，vkUserControlsXP 那族) 在 WindowProc 的
+    # WM_LBUTTONDOWN 里先 RaiseEvent Click 再进宿主旧 WndProc；Click 里弹模态对话框
+    # (vkCommand12 "改变路径" → SHBrowseForFolder) 返回时键已抬起，旧 RTL 仍补
+    # SetCapture/SetFocus ⇒ 捕获永久扣在该控件，之后点任何按钮都被它吃掉变成再弹
+    # 文件对话框。合成键已抬起落点不得补捕获/抢焦点；双架构运行期判据。
+    $b920Needles = @('B920-HWND=True', 'B920-PRIV-NOCAP=True', 'B920-PRIV-NOFOCUS=True', 'B920-DONE')
+    Test-Vbp 'b920_uc_privwndproc_capture' "$Tests\b920_uc_privwndproc_capture\b920.vbp" $b920Needles
+    Test-Vbp 'b920_uc_privwndproc_capture_x86' "$Tests\b920_uc_privwndproc_capture\b920.vbp" $b920Needles -Arch 'x86'
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
     # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换
@@ -18792,7 +18891,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_ReleaseObject((void**)&vo1); vo1 = _vref',
         'vb6_ReleaseObject((void**)&vo4); vo4 = _vref',
         'v1 = vb6_VariantFromValue((void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Impl"), (void*)vb6_cls_B216Impl_New()));',
-        'v2 = vb6_VariantFromValue((void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Impl"), (void*)a));',
+        'v2 = vb6_VariantObjectTransfer((void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Impl"), (void*)a));',
         '(void*)vb6_ComObject_FromInstance(vb6_FindCoClassDesc("B216Plain"), (void*)vb6_cls_B216Plain_New())',
         '(void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("B216Plain"), (void*)mP)',
         'vb6_ReleaseObject((void**)&po1); po1 = _vref',

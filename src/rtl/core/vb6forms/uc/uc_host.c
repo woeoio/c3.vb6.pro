@@ -260,8 +260,11 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     vb6_UserControl_ScaleMode = ucMode175;
     /* 账 #305 第二百九十二刀: 非 WM_PAINT 期间的 UserControl.hDC = AutoRedraw 持久表面
        (VB6 语义). 没写过 .AutoRedraw = True 的控件仍旧是 NULL, 老行为不变。*/
+    /* 账 #305 第五百刀: 创建期 .ctl AutoRedraw 建面时窗口常还是 0 尺寸 ⇒ adEnsure 早退, 
+       adSurf.memDC 为空。这里 adOn 为真就按需 ensure (窗口已定尺寸)，否则 hDC 会是 NULL，
+       RefreshPrivate 里的渐变/边框/Print 全部丢弃。 */
     vb6_UserControl_hDC = r->hdc ? r->hdc
-                        : (r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : NULL);
+                        : (r->adOn || r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : NULL);
     vb6_UserControl_ContainerHwnd = r->parent;   // 账 #180: 不再折成 int32_t
     vb6_UserControl_Enabled = r->enabled;
     if (r->font) {
@@ -336,6 +339,11 @@ void vb6_uc_pop(const vb6_UCSaved* saved) {
 // (vb6_ucChartBar_AddSerie(...) 内部会读 ScaleWidth / 调 UserControl.Refresh)。
 void vb6_UC_Enter(void* hwnd) {
     vb6_UCRec* r = vb6_uc_findByHwnd(hwnd);
+    // b918: 无窗宿主 (InvisibleAtRuntime) 的实例槽里装的是 r->me 而非 HWND
+    // (见 HostCreate 末尾 return (void*)r->me)，这里要跟着认一次实例，否则
+    // cgen 的 vb6_UC_Enter(vb6_hwnd_vkSysTray1) 静默早退，ReadProperties 里
+    // UserControl.HWnd / ContainerHwnd 全是旧的 0。
+    if (!r && hwnd) r = vb6_uc_findByInstance(hwnd);
     if (!r) return;
     vb6_UCSaved saved;
     vb6_uc_push(r, &saved);   // 有意不弹栈: "当前实例"语义 = 最近进入者
@@ -471,7 +479,21 @@ void vb6_UserControl_Cls(void) {
     // 账 #305 第二百九十二刀: 例外是 AutoRedraw 控件 —— 它的表面是常驻的, Cls 必须
     // 真的把它清成 ambient 底色 (FrameW 的 DrawFrame 就以 Cls 开头)。
     vb6_UCRec* r = vb6_ucCurrent;
-    if (r && r->adSurf.memDC) vb6_uc_autoRedrawCls(r);
+    if (!r) return;
+    /* 账 #305 第五百刀: VB6 的 UserControl.hDC 在 WM_PAINT 之外也有效 —— 控件在属性过程
+       里 `bNotOk=False: UserControl_Paint: bNotOk=True` 手工调绘制、并用 Cls 开头时，
+       绘制落在常驻表面上，下一次 WM_PAINT 由宿主贴回 (vkTextBox 的图例渐变/边框/旋转字
+       整块缺失)。以前非 AutoRedraw 控件 hDC=NULL ⇒ Cls 空转、之后所有 GDI 调用丢弃。
+       这里在 WM_PAINT 之外的 Cls 按需建表面并交回 hDC；透明控件保持原路径。 */
+    if (!r->adSurf.memDC && !r->hdc && r->hwnd &&
+        !(r->desc && r->desc->transparent)) {
+        HDC adc = vb6_uc_autoRedrawDC(r);
+        if (adc) { vb6_UserControl_hDC = adc; return; }
+    }
+    if (r->adSurf.memDC) {
+        vb6_uc_autoRedrawCls(r);
+        if (!r->hdc) vb6_UserControl_hDC = vb6_uc_autoRedrawDC(r);
+    }
 }
 // 账 #305 第二百九十二刀: 代码生成侧的 `UserControl.AutoRedraw = v` 落到这里
 // (判据同 Extender 那条通道: 写侧出口在 cgen 里只此一处, RTL 只留这一个入口)。
@@ -932,30 +954,47 @@ static void vb6_UC_ApplyDesignEditFontAndOwner(HWND edit, HWND parent) {
     vb6_GeomOwnerStamp(edit, parent);
 }
 
-void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t height) {
+void* vb6_UC_CreateDesignEditEx(int32_t left, int32_t top, int32_t width, int32_t height,
+                                int32_t multiline, int32_t scrollbars, int32_t borderStyle,
+                                int32_t alignment, int32_t locked, int32_t enabled) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
-    /* VB6 设计面 TextBox 默认 Visible=True：只有 .ctl 显式写 Visible=0 时才隐藏
-       （cgen 在创建后发 vb6_SetControlVisible(...,0) 覆盖）。此前这里默认把 EDIT
-       建成隐藏，SnowCalcBox.ctl 的 Txt 又没有写 Visible，于是整个输入框永远不可见
-       —— 主界面每个下拉框里的数值区空白，计算器回填 Txt.Text 也看不到。 */
-    HWND edit = CreateWindowExW(0, L"EDIT", L"",
-                                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+    /* VB6 TextBox 设计期风格: MultiLine / ScrollBars / BorderStyle / Alignment 都是
+       建窗时就要带的 EDIT 风格位 —— 事后改不了 ES_MULTILINE。此前一律单行无边框，
+       vkTextBox 的多行正文因此只显示首行并被右边界裁掉。 */
+    DWORD st = WS_CHILD | WS_VISIBLE;
+    if (borderStyle != 0) st |= WS_BORDER;
+    if (multiline) {
+        st |= ES_MULTILINE | ES_WANTRETURN;
+        if (scrollbars == 1) {            /* vbHorizontal */
+            st |= WS_HSCROLL | ES_AUTOHSCROLL;
+        } else if (scrollbars == 2) {     /* vbVertical: 自动换行 */
+            st |= WS_VSCROLL | ES_AUTOVSCROLL;
+        } else if (scrollbars == 3) {     /* vbBoth */
+            st |= WS_VSCROLL | WS_HSCROLL | ES_AUTOVSCROLL | ES_AUTOHSCROLL;
+        } else {
+            st |= ES_AUTOVSCROLL;
+        }
+    } else {
+        st |= ES_AUTOHSCROLL;
+    }
+    if (locked) st |= ES_READONLY;
+    if (alignment == 1) st |= ES_RIGHT;
+    else if (alignment == 2) st |= ES_CENTER;
+    HWND edit = CreateWindowExW(0, L"EDIT", L"", st,
                                 vb6_TwipToX(left), vb6_TwipToY(top),
                                 vb6_TwipToX(width), vb6_TwipToY(height),
                                 parent, NULL, hInst, NULL);
     if (edit) {
-        // 账 #305 第332刀 (台账 §B12): 设计面 EDIT 的字体从此问那位主人，不再自己
-        // `GetStockObject(DEFAULT_GUI_FONT)` —— VB6 的控件默认字体是 MS Sans Serif 8.25pt
-        // (第278刀那一站的 fontFields=NULL 那一档)，而 stock 对象在这台机器上答回来的是
-        // **SimSun -12** (实测 czFormDemo 的 11 枚设计面 EDIT 全 -12，而它们的宿主那 11 枚
-        // 早就问主人拿了 -11/MS Sans Serif —— 同一棵窗口树两套字体，就是这个缺口的形状)。
-        // 走主人顺带拿到它那份所有权账：Create/WM_SETFONT/存/删旧都在 `vb6_SetControlFontFromLogFont`
-        // 一处，不许把缓存句柄递给 WM_SETFONT 那条禁令也一起生效。
-        vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);   /* 账 #305 299 */
+        vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);
+        if (!enabled) EnableWindow(edit, FALSE);
     }
     return edit;
+}
+
+void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t height) {
+    return vb6_UC_CreateDesignEditEx(left, top, width, height, 0, 0, 1, 0, 0, 1);
 }
 
 // ---- Fix <vbeclipse>: 设计器子控件 VB.PictureBox → 每实例一个 STATIC 子窗口 ----
@@ -1327,6 +1366,32 @@ void** vb6_UC_DesignSlotOf(void* inst, const char* name) {
     return slot ? slot : &orphan;
 }
 
+/* 逐实例 UC 设计面子控件数组 (cgen 把 .ctl 内的 `vb6_arr_<name>` 宏定义为
+   `(*vb6_UC_CtrlArrOf(me, "<name>"))`) — 无上下文时退到共享 orphan，与旧全局等价。 */
+vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name) {
+    static vb6_CtrlArr orphan;
+    static int orphanReady = 0;
+    if (!orphanReady) { vb6_CtrlArr_Init(&orphan); orphanReady = 1; }
+    if (!inst || !name) return &orphan;
+    vb6_UCRec* r = vb6_uc_findByInstance(inst);
+    if (!r) r = vb6_ucCurrent;
+    if (!r) return &orphan;
+    for (int32_t i = 0; i < r->ctrlArrCount; i++) {
+        if (strcmp(r->ctrlArrs[i].name, name) == 0 && r->ctrlArrs[i].arr)
+            return r->ctrlArrs[i].arr;
+    }
+    if (r->ctrlArrCount < VB6_UC_CTRLARRS) {
+        vb6_CtrlArr* a = (vb6_CtrlArr*)calloc(1, sizeof(vb6_CtrlArr));
+        if (!a) return &orphan;
+        vb6_CtrlArr_Init(a);
+        Vb6UcCtrlArrSlot* s = &r->ctrlArrs[r->ctrlArrCount++];
+        snprintf(s->name, sizeof(s->name), "%s", name);
+        s->arr = a;
+        return a;
+    }
+    return &orphan;
+}
+
 // Fix <vbeclipse> rev22: 给定一个**设计期子控件窗口**, 反查它属于哪个 UC 实例 +
 // 它在设计期槽位里的名字。vb6_ControlMove 改完尺寸后用它决定要不要触发
 // `<Ctrl>_Resize` 事件 (VB6 语义: 该控件尺寸变化 ⇒ 其 Resize 事件跑一次)。
@@ -1595,9 +1660,19 @@ void** vb6_UC_DesignSlot(const char* name) {
 // 路径 (vb6_UC_HostCreate 里的 InitProperties 等尚无 me 的场景) 的原行为。
 int32_t vb6_UC_ScaleWidthOf(void* inst) {
     vb6_UCRec* r = inst ? vb6_uc_findByInstance(inst) : NULL;
-    if (r) return (int32_t)vb6_ScalePxToUser((double)r->scaleWidth,
-                                             r->desc ? r->desc->scaleMode : 1, 0);
-    return vb6_UserControl_ScaleWidth;
+    int32_t retSW = r ? (int32_t)vb6_ScalePxToUser((double)r->scaleWidth,
+                                                   r->desc ? r->desc->scaleMode : 1, 0)
+                      : vb6_UserControl_ScaleWidth;
+    if (getenv("C3_UC_FG_TRACE")) {
+        static int swN;
+        if (r && r->desc && strcmp(r->desc->typeName, "vkFrame") == 0 && retSW < 100 && swN++ < 30)
+            fprintf(stderr, "[UC-SW-LOW] type=%s inst=%p r=%p rw=%d mode=%d global=%d ret=%d tppx=%d tppy=%d\n",
+                    (r && r->desc) ? r->desc->typeName : "?", inst, (void*)r,
+                    r ? (int)r->scaleWidth : -1, (r && r->desc) ? (int)r->desc->scaleMode : -1,
+                    (int)vb6_UserControl_ScaleWidth, (int)retSW,
+                    (int)vb6_Screen_TwipsPerPixelX(), (int)vb6_Screen_TwipsPerPixelY());
+    }
+    return retSW;
 }
 
 int32_t vb6_UC_ScaleHeightOf(void* inst) {
@@ -1664,3 +1739,20 @@ void* vb6_UC_CreateDesignTimer(void (*cb)(void*), void* ctx) {
 #ifdef __cplusplus
 } // extern "C"
 #endif
+
+/* b907: vkUserControlsXP 这类 .ctl 在 UserControl_Initialize 里用
+ * CopyMemory(Ptr, ByVal ObjPtr(Me), 4) + vtable[489*4] 读出私有 WindowProc
+ * 的函数指针，再在 mAsm 里拼一段原生 x86 thunk 调它自子类化宿主窗口。
+ * 真 VB6 的 UserControl vtable[489] 就是该实例的 WindowProc；C3 实例没有
+ * 这张表，所以 vb6_vtblStubFor 建桩时通过这里拿到本 desc 的原生
+ * WindowProc 指针填进桩槽，thunk 调回来时再由桥接器换回真实 me。 */
+void* vb6_UC_GetWindowProcFor(void* owner) {
+    /* HostCreate 里 desc->init 跑在 vb6_ucRecCount++ 之前，此期间 findByInstance
+     * 还扫不到当前记录 —— 用 vb6_ucCurrent (vb6_uc_push 已换入) 兜底。 */
+    vb6_UCRec* r = (vb6_ucCurrent && vb6_ucCurrent->me == owner)
+                       ? vb6_ucCurrent
+                       : (owner ? vb6_uc_findByInstance(owner) : NULL);
+    if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[UCWP] owner=%p cur=%p curme=%p r=%p desc=%p wp=%p\n", owner, (void*)vb6_ucCurrent, vb6_ucCurrent?(void*)vb6_ucCurrent->me:NULL, (void*)r, r?(void*)r->desc:NULL, (r&&r->desc)?(void*)r->desc->windowProc:NULL); fflush(stderr); }
+    if (r && r->desc && r->desc->windowProc) return (void*)(r->desc->windowProc);
+    return NULL;
+}

@@ -35,6 +35,7 @@ void WINAPI RtlCopyMemory(void*, const void*, size_t);
 void WINAPI RtlFillMemory(void*, size_t, unsigned char);
 void WINAPI RtlZeroMemory(void*, size_t);
 #include <stdint.h>
+#include <string.h>
 #include <shlwapi.h>
 #include <shlobj.h>
 #include <mmsystem.h>
@@ -88,7 +89,27 @@ intptr_t __stdcall vb6_di_GetTickCount() {
 }
 
 /* RtlMoveMemory */
+/* 账 <uc-objptr-unwrap>: 自子类化 UserControl 的 ObjPtr(Me) 交回的是每实例 vtable 桩
+ * (给 .ctl 读 vtable[489] 用)。代码里把 ObjPtr(Me) 存进 Long/Collection 再 CopyMemory
+ * 回对象指针时 (vkTimer.AddTimer / vkSysTray.AddVkTray 等回调派发), 若不还原成真实
+ * 实例, 回调拿到桩指针去读 events 字段恒为空 ⇒ 事件全 miss (Timer 永不 ValueIsMax)。
+ * 拷贝指针宽度且源值恰是已知桩指针时, 还原为 owner。 */
+extern int vb6_VtblStubOwner(uintptr_t p, void** out);
 void __stdcall vb6_di_RtlMoveMemory(void* Destination, void* Source, intptr_t Length) {
+    if (Destination && Source && Length == (intptr_t)sizeof(uintptr_t)) {
+        /* 仅当目标在调用者栈上 (局部对象变量) 时做桩→实例还原；写进 mAsm 字节数组
+           (MovL Ofs, ObjPtr(Me)) 的目标在堆上，必须保留桩立即数给 WindowProc 桥。 */
+        uintptr_t dst = (uintptr_t)Destination;
+        uintptr_t anchor = (uintptr_t)&Length;
+        if (dst < anchor + 0x8000u && dst + 0x8000u > anchor) {
+            uintptr_t v = 0;
+            memcpy(&v, Source, sizeof(v));
+            void* owner = NULL;
+            if (vb6_VtblStubOwner(v, &owner)) v = (uintptr_t)owner;
+            memcpy(Destination, &v, sizeof(v));
+            return;
+        }
+    }
     ((void (WINAPI *)(void*, void*, intptr_t))RtlMoveMemory)(Destination, Source, Length);
 }
 

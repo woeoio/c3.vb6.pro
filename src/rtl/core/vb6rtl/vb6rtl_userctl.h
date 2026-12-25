@@ -95,6 +95,8 @@ extern BSTR vb6_UserControl_Name;
 // 无容器运行期读空/写 no-op 即可满足编译 (Standard EXE 里 UserControl 由宿主
 // 驱动, 这些成员的真实值来自容器). 命名大小写与 cIdent 保持一致.
 extern void*   vb6_UserControl_Picture;        // IPictureDisp* (Set 读写)
+extern void*   vb6_UserControl_MaskPicture;    // IPictureDisp* 透明遮罩图
+extern void*   vb6_UserControl_Image;          // IPictureDisp* 当前绘制位图
 extern int32_t vb6_UserControl_BackColor;      // OLE_COLOR
 extern int32_t vb6_UserControl_BackStyle;      // Fix 255: 0=Transparent 1=Opaque (与 BackColor 同族)
 extern int32_t vb6_UserControl_ForeColor;      // OLE_COLOR

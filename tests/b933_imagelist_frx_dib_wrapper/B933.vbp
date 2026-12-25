@@ -1,0 +1,5 @@
+Type=Exe
+Form=Frm933.frm
+Startup="Frm933"
+Name="B933"
+ExeName32="B933.exe"

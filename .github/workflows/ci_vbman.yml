@@ -97,7 +97,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "C3.exe broken" }
 
       - name: clone vbman（gitcode 匿名 HTTPS）
-        run: git clone --depth 1 https://gitcode.com/woeoio/vbman.git tests_github/vbman
+        shell: pwsh
+        run: |
+          function Clone-GitRetry([string]$url, [string]$dest) {
+            for ($i = 1; $i -le 4; $i++) {
+              if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+              git -c http.version=HTTP/1.1 clone --depth 1 $url $dest
+              if ($LASTEXITCODE -eq 0) { return }
+              Write-Host "git clone failed (attempt $i/4): $url"
+              Start-Sleep -Seconds (2 * $i)
+            }
+            throw "git clone failed after 4 attempts: $url"
+          }
+          Clone-GitRetry 'https://gitcode.com/woeoio/vbman.git' 'tests_github/vbman'
 
       - name: 编译 VBMAN.vbp（129 模块, 输出到 dist\DLL 供 demo 相对引用）
         shell: pwsh
@@ -239,6 +251,21 @@ jobs:
           name: vbman-dll
           path: _dl/
 
+      - name: clone vbman 与 vbman-demo（gitcode 匿名 HTTPS, 目录平级）
+        run: |
+          function Clone-GitRetry([string]$url, [string]$dest) {
+            for ($i = 1; $i -le 4; $i++) {
+              if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+              git -c http.version=HTTP/1.1 clone --depth 1 $url $dest
+              if ($LASTEXITCODE -eq 0) { return }
+              Write-Host "git clone failed (attempt $i/4): $url"
+              Start-Sleep -Seconds (2 * $i)
+            }
+            throw "git clone failed after 4 attempts: $url"
+          }
+          Clone-GitRetry 'https://gitcode.com/woeoio/vbman.git' 'tests_github/vbman'
+          Clone-GitRetry 'https://gitcode.com/woeoio/vbman-demo.git' 'tests_github/vbman-demo'
+
       - name: 归位产物（dll -> vbman\dist\DLL, C3.exe -> .build）
         run: |
           New-Item -ItemType Directory -Force -Path tests_github\vbman\dist\DLL, .build | Out-Null
@@ -247,11 +274,6 @@ jobs:
           if (-not $dll -or -not $exe) { throw "artifact 内容缺失: VBMAN.dll / C3.exe" }
           Move-Item $dll.FullName tests_github\vbman\dist\DLL\VBMAN.dll -Force
           Move-Item $exe.FullName .build\C3.exe -Force
-
-      - name: clone vbman 与 vbman-demo（gitcode 匿名 HTTPS, 目录平级）
-        run: |
-          git clone --depth 1 https://gitcode.com/woeoio/vbman.git tests_github/vbman
-          git clone --depth 1 https://gitcode.com/woeoio/vbman-demo.git tests_github/vbman-demo
 
       - name: 物化 VBMAN.dll 到 demo 期望的各深度路径
         run: |
@@ -327,6 +349,21 @@ jobs:
           name: vbman-dll
           path: _dl/
 
+      - name: clone vbman 与 vbman-demo（gitcode 匿名 HTTPS, 目录平级）
+        run: |
+          function Clone-GitRetry([string]$url, [string]$dest) {
+            for ($i = 1; $i -le 4; $i++) {
+              if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+              git -c http.version=HTTP/1.1 clone --depth 1 $url $dest
+              if ($LASTEXITCODE -eq 0) { return }
+              Write-Host "git clone failed (attempt $i/4): $url"
+              Start-Sleep -Seconds (2 * $i)
+            }
+            throw "git clone failed after 4 attempts: $url"
+          }
+          Clone-GitRetry 'https://gitcode.com/woeoio/vbman.git' 'tests_github/vbman'
+          Clone-GitRetry 'https://gitcode.com/woeoio/vbman-demo.git' 'tests_github/vbman-demo'
+
       - name: 归位产物（dll -> vbman\dist\DLL, C3.exe -> .build）
         run: |
           New-Item -ItemType Directory -Force -Path tests_github\vbman\dist\DLL, .build | Out-Null
@@ -335,11 +372,6 @@ jobs:
           if (-not $dll -or -not $exe) { throw "artifact 内容缺失: VBMAN.dll / C3.exe" }
           Move-Item $dll.FullName tests_github\vbman\dist\DLL\VBMAN.dll -Force
           Move-Item $exe.FullName .build\C3.exe -Force
-
-      - name: clone vbman 与 vbman-demo（gitcode 匿名 HTTPS, 目录平级）
-        run: |
-          git clone --depth 1 https://gitcode.com/woeoio/vbman.git tests_github/vbman
-          git clone --depth 1 https://gitcode.com/woeoio/vbman-demo.git tests_github/vbman-demo
 
       - name: 物化 VBMAN.dll 到 demo 期望的各深度路径
         run: |

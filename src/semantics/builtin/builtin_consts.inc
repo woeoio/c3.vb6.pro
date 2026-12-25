@@ -216,9 +216,11 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConst("vbSizableToolWindow", Vb6Type::Long, 4);
     addConst("vbFixedToolWindow", Vb6Type::Long, 5);
 
-    // OrientationConstants (滚动条/拆分块方向)
-    addConst("vbHorizontal", Vb6Type::Long, 0);
-    addConst("vbVertical", Vb6Type::Long, 1);
+    // ScrollBarConstants (VB6 实测: vbSBNone=0, vbHorizontal=1, vbVertical=2, vbBoth=3)
+    // 此前 vbHorizontal/vbVertical 误填成 0/1，导致 .ctl 里 `tScrollBars = vbVertical`
+    // 对设计期 ScrollBars=2 恒假（vkTextBox 的 VS/HS 滚动条永不显示）。
+    addConst("vbHorizontal", Vb6Type::Long, 1);
+    addConst("vbVertical", Vb6Type::Long, 2);
     addConst("vbBoth", Vb6Type::Long, 3);
 
     // OLEDropModeConstants (控件 OLEDropMode)

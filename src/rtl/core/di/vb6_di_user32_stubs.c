@@ -1707,3 +1707,27 @@ intptr_t __stdcall vb6_di_WinHelpA(intptr_t hWnd, intptr_t lpHelpFile, intptr_t 
 intptr_t __stdcall vb6_di_WinHelpW(intptr_t hWnd, intptr_t lpHelpFile, intptr_t wCommand, intptr_t dwData) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t))WinHelpW)(hWnd, lpHelpFile, wCommand, dwData);
 }
+/* GetTabbedTextExtentA (b907 vkUserControlsXP: ANSI Declare in mdlDeclarations.bas) */
+intptr_t __stdcall vb6_di_GetTabbedTextExtentA(intptr_t hDc, BSTR lpString, intptr_t nCount, intptr_t nTabPositions, int32_t* lpnTabStopPositions) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, intptr_t, int32_t*))GetTabbedTextExtentA)(hDc, lpString, nCount, nTabPositions, lpnTabStopPositions);
+}
+
+/* FrameRgn (b907 vkUserControlsXP: ANSI Declare in mdlDeclarations.bas) */
+intptr_t __stdcall vb6_di_FrameRgn(intptr_t hDc, intptr_t hRgn, intptr_t hBrush, intptr_t nWidth, intptr_t nHeight) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))FrameRgn)(hDc, hRgn, hBrush, nWidth, nHeight);
+}
+
+/* CreateFontIndirectA (b907 vkUserControlsXP: ANSI Declare in mdlDeclarations.bas) */
+intptr_t __stdcall vb6_di_CreateFontIndirectA(void* lpLogFont) {
+    return ((intptr_t (WINAPI *)(void*))CreateFontIndirectA)(lpLogFont);
+}
+
+/* SetDIBits (b907 vkUserControlsXP: ANSI Declare in mdlGray.bas) */
+intptr_t __stdcall vb6_di_SetDIBits(intptr_t hDc, intptr_t hBitmap, intptr_t nStartScan, intptr_t nNumScans, void* lpBits, void* lpBI, intptr_t wUsage) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, void*, void*, intptr_t))SetDIBits)(hDc, hBitmap, nStartScan, nNumScans, lpBits, lpBI, wUsage);
+}
+
+/* RegisterWindowMessageA (b907 vkUserControlsXP: ANSI Declare in vkSysTray.ctl) */
+intptr_t __stdcall vb6_di_RegisterWindowMessageA(BSTR lpString) {
+    return ((intptr_t (WINAPI *)(BSTR))RegisterWindowMessageA)(lpString);
+}

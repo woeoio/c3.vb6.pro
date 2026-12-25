@@ -340,10 +340,13 @@ int vb6_StrCmpT(const wchar_t* a, const wchar_t* b) {
 // 旧实现走 wcscmp ⇒ 遇 NUL 截断, 上面那一族全错成 True。长度从 BSTR 头取 (两侧都是 BSTR,
 // 发码侧已包过 vb6_BSTR_FromStr / CStr 族)。
 int vb6_StrCmpL(const wchar_t* a, const wchar_t* b) {
-    if (!a) a = L"";
-    if (!b) b = L"";
-    int32_t la = vb6_BSTR_Len((BSTR)a);
-    int32_t lb = vb6_BSTR_Len((BSTR)b);
+    /* b907: NULL BSTR（vbNullString / 未赋值 String）不得替换成 L"" 再按 BSTR 读
+     * 长度前缀 —— L"" 是普通宽字面量，没有 BSTR 的 4 字节长度头，读 [-1] 会越过
+     * .rdata 页界 (vkListBox.GetFileKey 的 Case vbNullString ⇒ StrCmpL(NULL, NULL)
+     * 实测 AV read @0x811000)。空档在下面直接按长度 0 处理。 */
+    if (!a && !b) return 0;
+    int32_t la = a ? vb6_BSTR_Len((BSTR)a) : 0;
+    int32_t lb = b ? vb6_BSTR_Len((BSTR)b) : 0;
     int32_t n = la < lb ? la : lb;
     // 逐字符比 (不能 memcmp: 小端下高位字节先比, U+0100 vs U+00FF 会答反)。
     for (int32_t i = 0; i < n; i++) {
@@ -399,6 +402,12 @@ int32_t vb6_VariantToLong(vb6_VARIANT v) {
          * 判据只喂整数 Decimal —— 平局取整的口径还没人拍(§B77 那一格)。 */
         case vb6_vtDecimal: { double dv = 0.0; vb6_DecimalToR8(v, &dv); return (int32_t)round(dv); }
         case vb6_vtCurrency:return (int32_t)(v.cyVal / 10000);
+        case vb6_vtDispatch: {
+            // 账 #305 第五百零二刀: Variant 装 StdPicture 时进整数槽 = 取默认属性 Handle
+            // (vkListBox.DrawItemIcon 的 `SelectObject SrcDC, Item.Icon`); 非 picture 仍答 0。
+            void* h502 = vb6_PictureHandleIfPicture(v.pdispVal);
+            return (int32_t)(intptr_t)h502;
+        }
         case vb6_vtBSTR:    return (int32_t)vb6_Val(v.bstrVal);
         default:            return 0;
     }
@@ -780,6 +789,41 @@ int vb6_VariantLetOK(vb6_VARIANT v) {
     return 0;
 }
 
+// 账 #305 第五百零二刀: §11.278 的 `Let v2 = v` 闸在 RHS 是「带默认属性的对象」
+// (典型: StdPicture → 默认属性 Handle) 时不能一刀报 450 —— 真机 Let 取默认属性值。
+// 这里先把临时副本就地归一成默认值 (Long 句柄 / 默认成员结果)，返回 0 时已按
+// 91 (Nothing) / 450 (活对象无默认成员) 抛错，调用方的 if 跳过赋值。
+int vb6_VariantLetPrepare(vb6_VARIANT* v) {
+    if (!v) return 0;
+    if (v->vt != vb6_vtDispatch) return 1;
+    if (v->pdispVal == NULL) { vb6_ErrRaise(91, NULL, NULL); return 0; }
+    void* picHandle = NULL;
+    if (vb6_PictureTryHandle(v->pdispVal, &picHandle)) {
+        v->vt = vb6_vtLong;
+        v->lVal = (int32_t)(intptr_t)picHandle;
+        return 1;
+    }
+    extern const wchar_t* vb6_ClassDefaultMemberOf(void* obj);
+    extern void* vb6_ComGetProp(void* disp, const wchar_t* propName);
+    extern void* vb6_ComGetDefaultValue(void* disp);
+    const wchar_t* defName = vb6_ClassDefaultMemberOf(v->pdispVal);
+    if (defName && defName[0]) {
+        void* r = vb6_ComGetProp(v->pdispVal, defName);
+        if (r) {
+            vb6_VARIANT got = vb6_VariantFromComResult(r);
+            *v = got;   /* 接管默认值 (不 Clear 借用别名) */
+            return 1;
+        }
+    }
+    void* dv = vb6_ComGetDefaultValue(v->pdispVal);
+    if (dv) {
+        vb6_VARIANT got = vb6_VariantFromComResult(dv);
+        *v = got;
+        return 1;
+    }
+    vb6_ErrRaise(450, NULL, NULL);
+    return 0;
+}
 // ============================================================
 // §11.277 (第二百九十五刀): **静态 Object 变量**进取值站。
 // 真机 P326 十五格：Nothing（NULL 指针）⇒ **91**、活对象 ⇒ **450**，两者都交回空档

@@ -245,8 +245,15 @@ bool SymbolTable::define(std::unique_ptr<Symbol> sym) {
     // types resolve correctly. When the local module's own Pass 1 registers the same
     // Enum/UDT, the external symbol must be replaced by the local definition.
     {
+        auto isTypeSym = [](SymbolKind k) {
+            return k == SymbolKind::Class || k == SymbolKind::UserDefinedType ||
+                   k == SymbolKind::EnumType || k == SymbolKind::ComClass ||
+                   k == SymbolKind::ComInterface || k == SymbolKind::ComModule ||
+                   k == SymbolKind::ComGlobalNs || k == SymbolKind::Delegate;
+        };
         auto* existing = current_->lookupLocal(lowerName);
-        if (existing && existing->isExternal && !sym->isExternal) {
+        if (existing && existing->isExternal && !sym->isExternal
+                && !(isTypeSym(existing->kind) && !isTypeSym(sym->kind))) {
             current_->symbols_.erase(existing->storageKey());
         }
     }

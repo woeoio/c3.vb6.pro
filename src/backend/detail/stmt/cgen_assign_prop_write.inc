@@ -717,6 +717,15 @@
                 if (tgtHp == "vb6_UserControl_AutoRedraw") {
                     c_.emitLine("vb6_UC_SetAutoRedraw((void*)(intptr_t)" + valHp +
                                 ");  /* With host pseudo .AutoRedraw = v */");
+                } else if (tgtHp == "vb6_UserControl_ForeColor") {
+                    c_.emitLine("vb6_UC_SetForeColor((int32_t)(intptr_t)" + valHp +
+                                ");  /* With host pseudo .ForeColor = v (DC 文本/画笔色) */");
+                } else if (tgtHp == "vb6_UserControl_FillColor") {
+                    c_.emitLine("vb6_UC_SetFillColor((int32_t)(intptr_t)" + valHp +
+                                ");  /* With host pseudo .FillColor = v (DC 刷) */");
+                } else if (tgtHp == "vb6_UserControl_BackColor") {
+                    c_.emitLine("vb6_UC_SetHostBackColor((int32_t)(" + valHp +
+                                "));  /* With host pseudo .BackColor = v (host 窗口) */");
                 } else {
                     c_.emitLine(tgtHp + " = " + valHp + ";  /* With host pseudo ." +
                                 wmExpr.memberName + " = v */");
@@ -814,7 +823,26 @@
                     }
                 }
                 if (!letFn.empty()) {
-                    emitExpr(*node.value);
+                    emitExpr(*node.value);                    // 账 #305 第五百零二刀: With 块类属性 Let 的实参是 COM 成员读 (例如
+                    //   .Icon = IMG.ListImages.Item(i).Picture) 时, emitExpr 只留下接收者
+                    //   表达式, 成员名还挂在 comMemberName_ 上。以前不消费 marker, 于是
+                    //   packLetValueArg 拿到的是 Item 对象本体且按 BSTR 兜底, 运行期把
+                    //   IDispatch 当 BSTR 解引用 → 0xC0000005 (LAUNCH ME 添加 100 条图标
+                    //   记录按钮点击即退)。按目标属性参数语义解封成员 (Object 槽)。
+                    if (isComMarker_) {
+                        std::string hint502 = "Object";
+                        if (letPropSym && !letPropSym->P().params.empty()) {
+                            const Vb6Type lt502 = letPropSym->P().params.back().type;
+                            if (lt502 == Vb6Type::String) hint502 = "BSTR";
+                            else if (lt502 == Vb6Type::Double || lt502 == Vb6Type::Single
+                                     || lt502 == Vb6Type::Date || lt502 == Vb6Type::Currency)
+                                hint502 = "Double";
+                            else if (lt502 == Vb6Type::Long || lt502 == Vb6Type::Integer
+                                     || lt502 == Vb6Type::Byte || lt502 == Vb6Type::Boolean)
+                                hint502 = "Long";
+                        }
+                        resolveComValue(hint502);
+                    }
                     // Fix 090x: With 块 .Expires = vb6_DateAdd(...) — 属性
                     // Property Let Expires(v As Variant) ByRef 值参是 vb6_VARIANT*,
                     // double/BSTR/int 实参裸拼 → C2440 (cHttpServer.c 913). 与

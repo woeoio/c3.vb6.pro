@@ -3810,8 +3810,11 @@ void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
     std::string guard278;
     if (letGuard278) {
         guard278 = "_vl" + std::to_string(tempCounter_++);
-        c_.emitLine("const vb6_VARIANT " + guard278 + " = " + wrappedValue + ";");
-        c_.emitLine("if (vb6_VariantLetOK(" + guard278 + ")) {");
+        // 账 #305 第五百零二刀: 用可变临时副本 + LetPrepare: RHS 装的对象若有默认属性
+        // (StdPicture → Handle)，先就地提成默认值再赋值 (VB6 Let 口径)；Nothing 仍 91 /
+        // 无默认成员对象仍 450 (§11.278 夹具 b153/b613 口径不变)。
+        c_.emitLine("vb6_VARIANT " + guard278 + " = " + wrappedValue + ";");
+        c_.emitLine("if (vb6_VariantLetPrepare(&" + guard278 + ")) {");
         wrappedValue = guard278;
     }
     // Fix <vbeclipse> rev16: Variant **数组元素**槽位走"接管"语义。
@@ -5452,6 +5455,44 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
     // 已经是 VARIANT 的表达式交给 _Generic 的 vb6_VariantIdentity 档恒等直传,
     // 绝不再按 VB 类型强装 (否则就是上面那条双装)。
     if (cExprIsVariantCarrier(cExpr)) return "vb6_VariantFromValue(" + cExpr + ")";
+    // b925: 工程类实例进 Variant 装箱站（ByVal Variant 形参 / Variant 赋值）——
+    // 以前落 default -> vb6_VariantFromValue(裸 vb6_cls_X*)，_Generic 的
+    // vb6_VariantObject 对裸实例首字段 __comObj(NULL) 判不可分派 => 不 AddRef，
+    // Variant 里只剩一枚不属于它的裸指针。VBMAN cHttpServer.m_oServer_ConnectionRequest
+    // 实测: `m_cConnPool.Add sockHandle, oCallback` (Dictionary.Add ByVal Item As Variant)
+    // 入表后作用域尾 vb6_cls_cClientCallback_Release 就把 oCallback 拆了，字典里留悬空
+    // 指针；随后 accepted socket 的 OnReceive 回调写进已释放的 cTlsReMaster，读字段全是
+    // 垃圾并在 RaiseEvent DataArrival 处 0xC0000005。改为走唯一装箱腿 boxIntoLateSlot
+    // 交借用型包装器 (同名类已有包装器则复用并 AddRef)，再用转移档接管这一枚引用。
+    {
+        const std::string boxCls924 = inferClassTypeOfExpr(*expr);
+        // 只在**显式 Variant 变量**上收手：局部工程类变量的 symbol->type 常被登记成
+        // Variant（inferExprType 因此答 12），但它在编译单元里已经是 vb6_cls_X*；
+        // 早先的 inferExprType != Variant 护栏会把这类局部变量全挡回去（VBMAN
+        // cHttpServer.m_oServer_ConnectionRequest 的 oCallback 即如此）。真正的
+        // Variant 变量由 knownVariantVars_ 点名，用它排掉同名污染即可。
+        bool boxIsVariantVar924 = false;
+        if (expr->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string boxVarLower924 =
+                Symbol::toLower(static_cast<const IdentifierExpr&>(*expr).name);
+            boxIsVariantVar924 = knownVariantVars_.count(boxVarLower924) > 0;
+        }
+        const bool alreadyWrapper925 =
+            cExpr.find("vb6_ComObject_From") != std::string::npos;
+        if (!boxCls924.empty() && classHasCoClassDesc(boxCls924)
+            && !boxIsVariantVar924
+            && !varHoldsComWrapper(cExpr)) {
+            // 调用方已经交来一枚现成的包装器（如 `Set v = it` 的 Set 站先 boxIntoLateSlot）：
+            // 只接管它的引用计数，绝不能再套第二层（会把包装器的 vtable 字段当 __comObj 回填）。
+            if (alreadyWrapper925) {
+                return "vb6_VariantObjectTransfer(" + cExpr + ")";
+            }
+            const std::string boxed924 = boxIntoLateSlot(cExpr, expr);
+            if (boxed924 != cExpr) {
+                return "vb6_VariantObjectTransfer(" + boxed924 + ")";
+            }
+        }
+    }
     // C30-10 第五十二刀: `Abs(Variant)` 的**变体位**（装箱站）走运行时子类型阶梅（C23）。
     // 真 VB6 GProbe AB 段: Abs(Byte)=Byte(17) / Abs(Integer)=Integer / Abs(CInt(-32768))=Long /
     // Abs(Long)=Long / Abs(Single)=Single / Abs(Double)=Double / Abs(Currency)=Currency /

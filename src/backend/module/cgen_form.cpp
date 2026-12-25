@@ -388,11 +388,17 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 const std::string ctlId = cIdent(moduleName_);
                 const std::string cId = cIdent(ctrl.controlName);
                 const std::string fn = "vb6_form_uc_ctrl_load_" + ctlId + "_" + cId;
-                c_.emitLine("void* " + fn + "(int32_t idx, void* parent, void* hinst) {");
+                // b911: 设计面控件数组是逐实例表 (见下面 vb6_arr_<name> 宏)，加载器必须
+                // 收 me 并直接问 vb6_UC_CtrlArrOf，不能落回文件级 static 全局表 ——
+                // 否则 ucHostInit 建 Items_0 写逐实例表，Load Items(1) 写全局表，
+                // 随后 Items(1).GetValue() 从逐实例表取到 NULL 抛 91。调用点带 (void*)me。
+                c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
+                c_.emitLine("void* " + fn + "(void* inst, int32_t idx, void* parent, void* hinst) {");
                 c_.indent();
                 c_.emitLine("(void)hinst;");
                 c_.emitLine("if (idx < 0 || idx >= VB6_CTRLARR_MAX) return NULL;");
-                c_.emitLine("void* _cur = vb6_CtrlArr_GetAt(&vb6_arr_" + cId + ", idx);");
+                c_.emitLine("vb6_CtrlArr* _arr = vb6_UC_CtrlArrOf(inst, \"" + escapeCString(ctrl.controlName) + "\");");
+                c_.emitLine("void* _cur = vb6_CtrlArr_GetAt(_arr, idx);");
                 c_.emitLine("if (_cur) return _cur;");
                 c_.emitLine("char _nm[160];");
                 c_.emitLine("wsprintfA(_nm, \"%s_%d\", \"" + escapeCString(ctrl.controlName) + "\", (int)idx);");
@@ -402,7 +408,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             + std::to_string(w) + ", " + std::to_string(h)
                             + ", parent, idx);");
                 c_.emitLine("if (!_hw) return NULL;");
-                c_.emitLine("vb6_CtrlArr_SetAt(&vb6_arr_" + cId + ", idx, _hw);");
+                c_.emitLine("vb6_CtrlArr_SetAt(_arr, idx, _hw);");
                 // 新 Load 出来的 UC 元素同样重放设计期属性 (模板的图标/标题/样式)
                 emitNestedUcBagReplay(ctrl, "_hw", "");
                 c_.emitLine("return _hw;");
@@ -425,6 +431,19 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         c_.emitLine("#undef vb6_hwnd_" + n114);
         c_.emitLine("#define vb6_hwnd_" + n114
                   + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+    }
+    // 账 (vkTextBox 多实例): .ctl 设计面子控件数组 (Index 0..n) 同样必须逐实例。
+    // 生成码原先共享文件级 `static vb6_CtrlArr vb6_arr_<name>` — 两个 vkTextBox 实例
+    // 共用同一张 Text1 表，后创建者覆盖，前者的 Text1(...).Text/Visible/Resize 全打到
+    // 后者的子窗上。宏展开成按 me 取的 RTL 逐实例表，完全复用现有发码点。
+    for (const auto& child : frmDesc.formControl.children) {
+        const std::string ctlLower = Symbol::toLower(child.controlName);
+        if (knownControlArrays_.count(ctlLower) == 0) continue;
+        std::string nArr = cIdent(child.controlName);
+        c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
+        c_.emitLine("#undef vb6_arr_" + nArr);
+        c_.emitLine("#define vb6_arr_" + nArr
+                  + " (*vb6_UC_CtrlArrOf(me, \"" + child.controlName + "\"))");
     }
     // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 也必须是逐实例槽。
     // `.ctl` 设计面里「容器子控件内再嵌工程内 UC」此前只有 emitControlHandleDecls 递归发过
@@ -815,9 +834,11 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             if (!editInfos.empty() || !scrollInfos.empty()) {
                 c_.emitLine("extern int32_t vb6_UC_DesignCtrlOwner(const void* hwnd, void** outInst, const char** outName);");
                 c_.emitLine("extern void vb6_InstallControlSubclass(void* hwnd, void* subclassProc);");
+                std::set<std::string> emittedDesignSubProcs;
                 for (const auto& ei : editInfos) {
                     const bool hasSub = designEditSubMap.count(ei.ctrl->controlName) != 0;
                     if (hasSub) {
+                        if (!emittedDesignSubProcs.insert(ei.subProc).second) continue;  // 控件数组共用同形回调
                         const std::string clsPtr = "(vb6_cls_" + ctl + "*)";
                         c_.emitLine("static LRESULT CALLBACK " + ei.subProc + "(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {");
                         if (ei.ctrl->controlType == FrmControlType::PictureBox) {
@@ -836,13 +857,16 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                         }
                         c_.emitLine("    void* vb6_inst = NULL;");
                         c_.emitLine("    if (vb6_UC_DesignCtrlOwner((void*)hwnd, &vb6_inst, NULL) && vb6_inst) {");
+                        const std::string arrIdxArg = ei.ctrl->index >= 0
+                            ? ("&(int16_t){" + std::to_string(ei.ctrl->index) + "}, ") : std::string();
+                        const bool designArrH = ei.ctrl->index >= 0;
                         if (!ei.mouseDownFn.empty() || !ei.mouseUpFn.empty()) {
                             c_.emitLine("        if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN) {");
                             c_.emitLine("            int16_t vb6_button = (msg == WM_LBUTTONDOWN) ? 1 : ((msg == WM_RBUTTONDOWN) ? 2 : 4);");
                             c_.emitLine("            int16_t vb6_shift = 0; if (wp & MK_SHIFT) vb6_shift |= 1; if (wp & MK_CONTROL) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
                             c_.emitLine("            float vb6_x = (float)(int16_t)LOWORD(lp), vb6_y = (float)(int16_t)HIWORD(lp);");
                             if (!ei.mouseDownFn.empty())
-                                c_.emitLine("            " + ei.mouseDownFn + "(" + clsPtr + "vb6_inst, &vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
+                                c_.emitLine("            " + ei.mouseDownFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             c_.emitLine("        }");
                         }
                         if (!ei.mouseMoveFn.empty()) {
@@ -850,7 +874,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             c_.emitLine("            int16_t vb6_button = 0; if (wp & MK_LBUTTON) vb6_button |= 1; if (wp & MK_RBUTTON) vb6_button |= 2; if (wp & MK_MBUTTON) vb6_button |= 4;");
                             c_.emitLine("            int16_t vb6_shift = 0; if (wp & MK_SHIFT) vb6_shift |= 1; if (wp & MK_CONTROL) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
                             c_.emitLine("            float vb6_x = (float)(int16_t)LOWORD(lp), vb6_y = (float)(int16_t)HIWORD(lp);");
-                            c_.emitLine("            " + ei.mouseMoveFn + "(" + clsPtr + "vb6_inst, &vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
+                            c_.emitLine("            " + ei.mouseMoveFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             c_.emitLine("        }");
                         }
                         if (!ei.mouseUpFn.empty() || !ei.clickFn.empty()) {
@@ -859,24 +883,24 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             c_.emitLine("            int16_t vb6_shift = 0; if (wp & MK_SHIFT) vb6_shift |= 1; if (wp & MK_CONTROL) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
                             c_.emitLine("            float vb6_x = (float)(int16_t)LOWORD(lp), vb6_y = (float)(int16_t)HIWORD(lp);");
                             if (!ei.mouseUpFn.empty())
-                                c_.emitLine("            " + ei.mouseUpFn + "(" + clsPtr + "vb6_inst, &vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
+                                c_.emitLine("            " + ei.mouseUpFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             if (!ei.clickFn.empty())
-                                c_.emitLine("            if (msg == WM_LBUTTONUP) " + ei.clickFn + "(" + clsPtr + "vb6_inst);");
+                                c_.emitLine("            if (msg == WM_LBUTTONUP) " + ei.clickFn + "(" + clsPtr + "vb6_inst" + (designArrH ? ", " + arrIdxArg.substr(0, arrIdxArg.size() - 2) : "") + ");");
                             c_.emitLine("        }");
                         }
                         if (!ei.dblFn.empty()) {
-                            c_.emitLine("        if (msg == WM_LBUTTONDBLCLK) " + ei.dblFn + "(" + clsPtr + "vb6_inst);");
+                            c_.emitLine("        if (msg == WM_LBUTTONDBLCLK) " + ei.dblFn + "(" + clsPtr + "vb6_inst" + (designArrH ? ", " + arrIdxArg.substr(0, arrIdxArg.size() - 2) : "") + ");");
                         }
                         if (!ei.keyDownFn.empty() || !ei.keyUpFn.empty()) {
                             if (!ei.keyDownFn.empty())
-                                c_.emitLine("        if (msg == WM_KEYDOWN) { int16_t kc = (int16_t)wp; int16_t sh = 0; if (GetKeyState(VK_SHIFT) & 0x8000) sh |= 1; if (GetKeyState(VK_CONTROL) & 0x8000) sh |= 2; if (GetKeyState(VK_MENU) & 0x8000) sh |= 4; " + ei.keyDownFn + "(" + clsPtr + "vb6_inst, &kc, &sh); }");
+                                c_.emitLine("        if (msg == WM_KEYDOWN) { int16_t kc = (int16_t)wp; int16_t sh = 0; if (GetKeyState(VK_SHIFT) & 0x8000) sh |= 1; if (GetKeyState(VK_CONTROL) & 0x8000) sh |= 2; if (GetKeyState(VK_MENU) & 0x8000) sh |= 4; " + ei.keyDownFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&kc, &sh); }");
                             if (!ei.keyUpFn.empty())
-                                c_.emitLine("        if (msg == WM_KEYUP) { int16_t kc = (int16_t)wp; int16_t sh = 0; if (GetKeyState(VK_SHIFT) & 0x8000) sh |= 1; if (GetKeyState(VK_CONTROL) & 0x8000) sh |= 2; if (GetKeyState(VK_MENU) & 0x8000) sh |= 4; " + ei.keyUpFn + "(" + clsPtr + "vb6_inst, &kc, &sh); }");
+                                c_.emitLine("        if (msg == WM_KEYUP) { int16_t kc = (int16_t)wp; int16_t sh = 0; if (GetKeyState(VK_SHIFT) & 0x8000) sh |= 1; if (GetKeyState(VK_CONTROL) & 0x8000) sh |= 2; if (GetKeyState(VK_MENU) & 0x8000) sh |= 4; " + ei.keyUpFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&kc, &sh); }");
                         }
                         if (!ei.keyPressFn.empty()) {
                             c_.emitLine("        if (msg == WM_CHAR) {");
                             c_.emitLine("            int16_t vb6_keyascii = (int16_t)(unsigned char)wp;");
-                            c_.emitLine("            " + ei.keyPressFn + "(" + clsPtr + "vb6_inst, &vb6_keyascii);");
+                            c_.emitLine("            " + ei.keyPressFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_keyascii);");
                             c_.emitLine("            if (vb6_keyascii == 0) return 0;");
                             c_.emitLine("            wp = (WPARAM)(unsigned char)vb6_keyascii;");
                             c_.emitLine("        }");
@@ -900,7 +924,9 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     for (const auto& ei : editInfos) {
                         if (ei.changeFn.empty()) continue;
                         c_.emitLine("    if (strcmp(vb6_name, \"" + ei.ctrl->controlName + "\") == 0) { "
-                                    + ei.changeFn + "((vb6_cls_" + ctl + "*)vb6_owner); return; }");
+                                    + ei.changeFn + "((vb6_cls_" + ctl + "*)vb6_owner"
+                                    + (ei.ctrl->index >= 0 ? ", &(int16_t){" + std::to_string(ei.ctrl->index) + "}" : std::string())
+                                    + "); return; }");
                     }
                     c_.emitLine("}");
                 }
@@ -1202,13 +1228,31 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 }
                 c_.emitLine("    }");
             } else if (!noKids && child.controlType == FrmControlType::TextBox) {
-                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignEdit("
+                const std::string edCreator = "vb6_UC_CreateDesignEditEx("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
-                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 400)) + ");");
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 400)) + ", "
+                    + std::to_string(iprop("MultiLine", 0)) + ", "
+                    + std::to_string(iprop("ScrollBars", 0)) + ", "
+                    + std::to_string(iprop("BorderStyle", 1)) + ", "
+                    + std::to_string(iprop("Alignment", 0)) + ", "
+                    + std::to_string(iprop("Locked", 0)) + ", "
+                    + std::to_string(iprop("Enabled", -1)) + ")";
+                const bool edArr = knownControlArrays_.count(Symbol::toLower(child.controlName)) != 0;
+                const int edIdx = child.index >= 0 ? child.index : 0;
+                if (edArr) {
+                    c_.emitLine("    { void* vb6_kid_h = " + edCreator + ";");
+                    c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                                + std::to_string(edIdx) + ", vb6_kid_h); }");
+                    kidHwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                                  + std::to_string(edIdx) + ")";
+                } else {
+                    c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = " + edCreator + ";");
+                    kidHwndExpr = "vb6_hwnd_" + cIdent(child.controlName);
+                }
                 auto subIt = designEditSubMap.find(child.controlName);
                 if (subIt != designEditSubMap.end()) {
-                    c_.emitLine("    if (vb6_hwnd_" + cIdent(child.controlName)
-                                + ") vb6_InstallControlSubclass((void*)vb6_hwnd_" + cIdent(child.controlName)
+                    c_.emitLine("    if (" + kidHwndExpr
+                                + ") vb6_InstallControlSubclass((void*)" + kidHwndExpr
                                 + ", (void*)" + subIt->second + ");");
                 }
                 madeKid = true;
@@ -1249,9 +1293,22 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             } else if (!noKids && child.controlType == FrmControlType::PictureBox) {
                 // Fix <vbeclipse>: ucFolder.ViewArea 等 PictureBox 设计子控件 → STATIC 子窗,
                 // 视图窗体靠 SetParent 挂进它。旧循环不建 → ViewArea 恒 NULL → 面板全空。
-                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignPicture("
+                // 设计面 PictureBox 控件数组 (vkListBox.pic(0..5) 图标模板) 必须进 vb6_arr_*。
+                const std::string pbCreator = "vb6_UC_CreateDesignPicture("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
-                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ");");
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ")";
+                const bool pbArr = knownControlArrays_.count(Symbol::toLower(child.controlName)) != 0;
+                const int pbIdx = child.index >= 0 ? child.index : 0;
+                if (pbArr) {
+                    c_.emitLine("    { void* vb6_kid_h = " + pbCreator + ";");
+                    c_.emitLine("  vb6_CtrlArr_SetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                                + std::to_string(pbIdx) + ", vb6_kid_h); }");
+                    kidHwndExpr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(child.controlName) + ", "
+                                  + std::to_string(pbIdx) + ")";
+                } else {
+                    c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = " + pbCreator + ";");
+                    kidHwndExpr = "vb6_hwnd_" + cIdent(child.controlName);
+                }
                 // .ctl 设计面 PictureBox 的 AutoSize / AutoRedraw (RagButton2.ctl 的
                 // picButtonMain: AutoRedraw=-1 AutoSize=-1; 初始化里直接对 .hdc 画图并
                 // Refresh, 没有 ARDC 就会被 STATIC 擦底抹成空白)。与 .frm 的
@@ -1259,32 +1316,32 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 {
                     auto asIt = child.properties.find("AutoSize");
                     if (asIt != child.properties.end() && asIt->second.intValue != 0) {
-                        c_.emitLine("    vb6_SetPictureAutoSize((void*)vb6_hwnd_" + cIdent(child.controlName) + ", -1);  /* design AutoSize */");
+                        c_.emitLine("    vb6_SetPictureAutoSize((void*)" + kidHwndExpr + ", -1);  /* design AutoSize */");
                     }
                     auto arIt = child.properties.find("AutoRedraw");
                     if (arIt != child.properties.end() && arIt->second.intValue != 0) {
-                        c_.emitLine("    vb6_SetAutoRedraw((void*)vb6_hwnd_" + cIdent(child.controlName) + ", -1);  /* design AutoRedraw */");
+                        c_.emitLine("    vb6_SetAutoRedraw((void*)" + kidHwndExpr + ", -1);  /* design AutoRedraw */");
                     }
                 }
                 // b855: 设计期 PictureBox 的 Click/Mouse* 是 .ctl 里的真实事件源
                 // (SuperRagButton.picButtonMain)。子类化后经 vb6_UC_DesignCtrlOwner 反查实例。
                 auto subIt = designEditSubMap.find(child.controlName);
                 if (subIt != designEditSubMap.end()) {
-                    c_.emitLine("    if (vb6_hwnd_" + cIdent(child.controlName)
-                                + ") vb6_InstallControlSubclass((void*)vb6_hwnd_" + cIdent(child.controlName)
+                    c_.emitLine("    if (" + kidHwndExpr
+                                + ") vb6_InstallControlSubclass((void*)" + kidHwndExpr
                                 + ", (void*)" + subIt->second + ");");
                 }
                 madeKid = true;
-                emitDesignerScaleModeProp(child, "vb6_hwnd_" + cIdent(child.controlName));
+                emitDesignerScaleModeProp(child, kidHwndExpr);
                 {
                     auto bcIt = child.properties.find("BackColor");
                     if (bcIt != child.properties.end() && bcIt->second.type == FrmValueType::Integer)
-                        c_.emitLine("vb6_SetControlBackColor((void*)vb6_hwnd_" + cIdent(child.controlName)
+                        c_.emitLine("vb6_SetControlBackColor((void*)" + kidHwndExpr
                                     + ", " + std::to_string((int)bcIt->second.intValue)
                                     + ");  /* design BackColor */");
                 }
                 for (auto git = child.children.rbegin(); git != child.children.rend(); ++git)
-                    emitNestedStdKids(*git, "vb6_hwnd_" + cIdent(child.controlName));
+                    emitNestedStdKids(*git, kidHwndExpr);
             } else if (!noKids && child.controlType == FrmControlType::Label) {
                 // Fix <vbeclipse> rev32: 设计子控件里的 **VB.Label** (ucTab.lblCaption)。
                 // 此前这个种类不在发射循环里 ⇒ ucTab 的设计面一个子控件都没建
@@ -1651,6 +1708,24 @@ if (hasLostFocus) {
     if (ucHasDesignScroll) {
         c_.emitLine("    , vb6_" + ctl + "_ucHostDesignScroll  /* 设计面 ScrollBar Change/Scroll 事件 */");
     }
+    // b907: 补齐 windowProc 之前被条件省略的尾部槽位（gotFocus/lostFocus/
+    // designNotify/designScroll）——否则 windowProc 指针会错位落进 designNotify。
+    if (hasProc("WindowProc")) {
+        const bool anyTail = hasGotFocus || hasLostFocus || ucHasDesignNotify || ucHasDesignScroll;
+        if (!anyTail) {
+            c_.emitLine("    , NULL, NULL, NULL, NULL  /* b907: got/lost/designNotify/designScroll 占位 */");
+        } else if (!ucHasDesignNotify && !ucHasDesignScroll) {
+            c_.emitLine("    , NULL, NULL  /* b907: designNotify/designScroll 占位 */");
+        } else if (ucHasDesignNotify && !ucHasDesignScroll) {
+            c_.emitLine("    , NULL  /* b907: designScroll 占位 */");
+        }
+    }
+    // b907: UC 私有 WindowProc 原生指针 (vkUserControlsXP 自子类化 thunk 从
+    // vtable[489*4] 读它)。必须位于结构体最后，旧 cgen 不发时 C 自动补 0。
+    c_.emitLine("    , " + (hasProc("WindowProc")
+                ? ("(int32_t (*)(void*, int32_t, int32_t, int32_t, int32_t))vb6_" + ctl + "_WindowProc")
+                : std::string("NULL"))
+                + "  /* b907: UC 私有 WindowProc 槽 */");
     c_.emitLine("};");
         c_.emitLine("void vb6_" + ctl + "_RegisterHost(void) { vb6_UC_Register(&vb6_" + ctl + "_ucHostDesc); }");
         // Fix <vbeclipse> rev14: 让每个 .ctl 在**本模块的 init 函数**里自注册宿主描述。

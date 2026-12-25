@@ -88,6 +88,11 @@ extern "C" {
    （3.4 倍余量，512 实例 ≈ 2.2MB BSS）。 */
 #define VB6_UC_DESIGN_SLOTS 64
 typedef struct Vb6UcDesignSlot { char name[64]; void* value; } Vb6UcDesignSlot;
+/* UC 设计面子控件数组 (如 vkTextBox 的 Text1(0..2)): 必须逐实例一份。
+   此前生成码的 `vb6_arr_Text1` 是文件级 static — 同工程两个 vkTextBox 实例共用
+   同一张表，后创建者覆盖前者 ⇒ 前者的 Text1(...).Text/Visible/尺寸全写到别人家。 */
+#define VB6_UC_CTRLARRS 8
+typedef struct Vb6UcCtrlArrSlot { char name[64]; vb6_CtrlArr* arr; } Vb6UcCtrlArrSlot;
 
 // Fix 113h: 离屏 DIB（定义在 uc_debug.c，uc_host_window.c 的 WM_PAINT 调试路径也要用）
 typedef struct vb6_UCDib {
@@ -104,6 +109,8 @@ typedef struct vb6_UCRec {
     HWND   hwnd;
     Vb6UcDesignSlot design[VB6_UC_DESIGN_SLOTS];  // czUI fix: 设计器子控件按实例存取
     int32_t designCount;
+    Vb6UcCtrlArrSlot ctrlArrs[VB6_UC_CTRLARRS];
+    int32_t ctrlArrCount;
     HWND   parent;
     int32_t scaleWidth;   // ScaleMode 单位
     int32_t scaleHeight;

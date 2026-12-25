@@ -494,7 +494,25 @@
                     // 以前 Long/Integer/Byte 三档一律 `&lVal` —— union 同偏移所以测试过得去，但
                     // Integer/Byte 形参收到的是 LONG* (C4133)，靠“写入总在偏移 0”侥幸成立。
                     // 这里让每一档取自己的那一格，并补上 Currency / Date 两档。
-                    if (pType == Vb6Type::Long) {
+                    // b924: ByRef 工程类形参 —— 晚绑定（As Object 接收者）进来时槽里装的是
+                    // COM 包装器（vb6_ComObject*），而被调方 C 签名要的是 vb6_cls_X**。
+                    // 直接取 &pdispVal 会把包装器当实例传进去（VBMAN cTlsSocket.Accept →
+                    // m_oSocket.Accept(ConnectedSocket.Socket) 实测：Attach 收到包装器，
+                    // m_hSocket 读成包装器首字段 ≠ INVALID_SOCKET ⇒ 立刻返回 False，
+                    // accepted socket 从未注册进 helper window，FD_READ 全按监听槽 0 处理）。
+                    // 与上方 ByVal 类槽同一个剥壳口径：先 Unbox 成实例指针再落进按引用槽。
+                    const std::string cpClsRef = cParamClassPtrType(prm);
+                    if (cpClsRef.compare(0, 8, "vb6_cls_") == 0) {
+                        // 带 `struct` 关键字：工程里的 UserControl（.ctl，如 ucTreeViewPlus）
+                        // 不在 com_entry 的 typedef 表里，裸 `vb6_cls_X*` 会 C2065；带标签只要求
+                        // 结构体前向标签可用（上面原型同一条口径）。
+                        const std::string cpClsRefTagged = "struct " + cpClsRef;
+                        entry.emitLine(cpClsRefTagged + " _vb6_carg" + idx + " = (" + cpClsRefTagged
+                                       + ")vb6_ComObject_UnboxVb6Instance(" + guard
+                                       + " ? ((VARIANT*)args[" + idx + "])->pdispVal : NULL);");
+                        provided = "&_vb6_carg" + idx;
+                        missing = "&_vb6_carg" + idx;
+                    } else if (pType == Vb6Type::Long) {
                         provided = "&((VARIANT*)args[" + idx + "])->lVal";
                         missing = "&(int32_t){0}";
                     } else if (pType == Vb6Type::Integer) {

@@ -70,6 +70,10 @@
     // 出口里做, 与发射类结构体字段同一枚)。上面那张表刻意不收数组字段, 而 `clsreg_` 在无
     // 继承的工程里根本不建表 ⇒ 类字段那一腿以前在发码侧没有答案 (§B190 的 11 处 C2064)。
     ClassMemberArrayMap classMemberArrayMap;
+    // 同一趟扫描另运「类 → WithEvents 字段 → 源类事件 / 该类已写的 Field_Event 处理器」。
+    // 跨对象 `Set obj.Field = New Source` 在接收者类外发生，发码侧需要知道字段是
+    // WithEvents 且知道接收者类里哪些处理器存在，才能把源实例 events 汇接上线。
+    ClassWithEventsFieldMap classWithEventsFieldMap;
     auto classFieldBucket = [](const VariableDecl& var, const TypeSystem& typeSys,
                                SymbolTable& symTab) -> Vb6Type {
         if (var.isDynamicArray || !var.dimensions.empty()) return Vb6Type::Unknown;
@@ -98,9 +102,44 @@
         if (!module->isClassModule && !module->isFormModule) continue;
         if (module->moduleName.empty()) continue;
         std::unordered_map<std::string, Vb6Type> kindByName;
+        std::unordered_set<std::string> procNames;
+        for (const auto& decl : module->declarations) {
+            if (decl->kind == ASTNodeKind::SubDecl) {
+                procNames.insert(Symbol::toLower(static_cast<const SubDecl&>(*decl).name));
+            } else if (decl->kind == ASTNodeKind::FunctionDecl) {
+                procNames.insert(Symbol::toLower(static_cast<const FunctionDecl&>(*decl).name));
+            } else if (decl->kind == ASTNodeKind::PropertyDecl) {
+                procNames.insert(Symbol::toLower(static_cast<const PropertyDecl&>(*decl).name));
+            }
+        }
+        const std::string classLowerWE = Symbol::toLower(module->moduleName);
         for (const auto& decl : module->declarations) {
             if (decl->kind != ASTNodeKind::VariableDecl) continue;
             const auto& var = static_cast<const VariableDecl&>(*decl);
+            if (var.isWithEvents && var.asType
+                && var.asType->kind == ASTNodeKind::SimpleTypeRef) {
+                std::string srcNameWE =
+                    static_cast<const SimpleTypeRef*>(var.asType.get())->name;
+                size_t weDot = srcNameWE.find_last_of('.');
+                if (weDot != std::string::npos) srcNameWE = srcNameWE.substr(weDot + 1);
+                Symbol* srcSymWE =
+                    analyzers_[i]->symbolTable().lookupModule(srcNameWE);
+                if (srcSymWE && srcSymWE->kind == SymbolKind::Class
+                    && !srcSymWE->eventNames.empty()) {
+                    WithEventsFieldInfo weInfo;
+                    weInfo.sourceClass = srcSymWE->name;
+                    weInfo.sourceEvents = srcSymWE->eventNames;
+                    for (const auto& evtName : weInfo.sourceEvents) {
+                        if (procNames.count(Symbol::toLower(var.name + "_" + evtName))) {
+                            weInfo.handledEvents.push_back(evtName);
+                        }
+                    }
+                    const std::string fldLowerWE = Symbol::toLower(var.name);
+                    classWithEventsFieldMap[classLowerWE][fldLowerWE] = weInfo;
+                    classWithEventsFieldMap[classLowerWE]["m_" + fldLowerWE] = weInfo;
+                    classWithEventsFieldMap[classLowerWE][classLowerWE + "." + fldLowerWE] = weInfo;
+                }
+            }
             // 账 #476 §B190: 动态数组成员**另外**记一份语法 (与 kindByName 同一循环、同一来源,
             // 不新开一趟扫描)。只收 `Field() As T` 这一形; 定长数组 (`Field(2)`) 不归 §B190
             // —— 那一形的元素访问走 Pattern A (C 多维数组), 出口也只认动态。

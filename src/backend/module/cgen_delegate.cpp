@@ -220,6 +220,90 @@ void CCodeGen::emitAddressOfThunkDefs() {
     addressOfThunkDefs_.clear();
 }
 
+// --- b923: VB6 class-method address idiom (`pvAddressOfFoo.Foo(...)`) ---
+
+namespace {
+// Collect member names called on a receiver whose name starts with "pvAddressOf".
+// VB6 clients use such a receiver (a fake object returned by a thunk) only as an
+// address-of idiom; the generated call returns a callable pointer instead of
+// invoking the method body.
+struct MethodAddrCallCollector : public ASTVisitor {
+    std::vector<std::string> members;
+    std::unordered_set<std::string> seen;
+
+    void visit(IndexOrCallExpr& node) override {
+        if (!node.callee || node.callee->kind != ASTNodeKind::MemberAccessExpr) return;
+        auto& ma = static_cast<MemberAccessExpr&>(*node.callee);
+        std::string recvName;
+        if (ma.object) {
+            if (ma.object->kind == ASTNodeKind::IdentifierExpr) {
+                recvName = static_cast<IdentifierExpr&>(*ma.object).name;
+            } else if (ma.object->kind == ASTNodeKind::MemberAccessExpr) {
+                recvName = static_cast<MemberAccessExpr&>(*ma.object).memberName;
+            }
+        }
+        if (Symbol::toLower(recvName).rfind("pvaddressof", 0) != 0) return;
+        if (ma.memberName.empty()) return;
+        const std::string lower = Symbol::toLower(ma.memberName);
+        if (seen.insert(lower).second) members.push_back(lower);
+    }
+};
+} // namespace
+
+std::string CCodeGen::methodAddrThunkName(const std::string& className,
+                                          const std::string& memberLower) {
+    return "vb6_aoM_" + cIdent(className) + "_" + cIdent(memberLower);
+}
+
+// A VB6 class method exposed through a member-address thunk is called by the OS/COM
+// with the VB6 stdcall ABI: `HRESULT __stdcall(this, args..., hidden_return_ptr)`.
+// C3 class methods are emitted as cdecl and return the VB value directly.  Emit one
+// tiny stdcall adapter per addressed member that forwards to the real cdecl body,
+// stores its result into the hidden pointer, and returns S_OK.
+void CCodeGen::emitMethodAddrThunkDecls(Module& module) {
+    methodAddrThunks_.clear();
+    if (!module.isClassModule || moduleName_.empty()) return;
+
+    MethodAddrCallCollector col;
+    traverseAST(module, col);
+    for (const std::string& lower : col.members) {
+        FunctionDecl* fn = nullptr;
+        for (auto& d : module.declarations) {
+            if (d->kind != ASTNodeKind::FunctionDecl) continue;
+            auto& f = static_cast<FunctionDecl&>(*d);
+            if (Symbol::toLower(f.name) == lower) { fn = &f; break; }
+        }
+        if (!fn) continue;
+        bool unsupported = false;
+        for (auto& p : fn->params) {
+            if (p->isOptional || p->isParamArray) { unsupported = true; break; }
+        }
+        if (unsupported) continue;
+
+        std::string sig = makeProcSignature(*fn);
+        std::string ret, target, params;
+        if (!splitProcSignature(sig, &ret, &target, &params)) continue;
+        if (ret.empty() || ret == "void") continue;
+
+        std::string inner = params.size() >= 2
+            ? params.substr(1, params.size() - 2) : std::string();
+        std::string wparams = "(";
+        if (!inner.empty() && inner != "void") wparams += inner + ", ";
+        wparams += ret + "* vb6_ao_retptr_)";
+
+        const std::string args = thunkArgsFromParams(params);
+        const std::string wname = methodAddrThunkName(moduleName_, lower);
+        const std::string proto = "static int32_t __stdcall " + wname + wparams + ";";
+        h_.emitLine(proto);
+
+        std::string def = "static int32_t __stdcall " + wname + wparams + " { "
+            + ret + " vb6_ao_r_ = " + target + "(" + args + "); "
+            + "if (vb6_ao_retptr_) *vb6_ao_retptr_ = vb6_ao_r_; return 0; }";
+        addressOfThunkDefs_.push_back(std::move(def));
+        methodAddrThunks_.insert(lower);
+    }
+}
+
 // 委托变量直调 op(a, b): ((vb6_del_t_<del>)(op))(a, b)
 void CCodeGen::emitDelegateCall(IndexOrCallExpr& node) {
     auto* ident = dynamic_cast<IdentifierExpr*>(node.callee.get());

@@ -92,15 +92,17 @@ foreach ($f299 in $files299) {
 #            账 #305 第385刀新增的 CreateDesignListBox) + 5 枚容器内设计子控件 CreateDesign*In
 #            (Edit/Picture/Label/Image/Combo; Edit 两项共用 helper 的一处落戳) +
 #            CreateDesignUserControl + 孙辈两支 CreateDesignUserControlIn/InIdx = 14;
-# vb6forms.c / ctrlarr / webview / uc_host_create.inc 各 1 处落戳 = 4; window.h 1 声明 ⇒ 19
-if ($nStamp299 -ne 19) {
-    $viol += ("geom-owner stamps = " + $nStamp299 + " (want 19: 1 定义 + 1 声明 + 17 处创建落戳)")
+# vb6forms.c / ctrlarr / webview / uc_host_create.inc 各 1 处落戳 = 4; window.h 1 声明;
+# b918 uc_host_create.inc windowless 隐藏宿主 1 处落戳 ⇒ 20
+if ($nStamp299 -ne 20) {
+    $viol += ("geom-owner stamps = " + $nStamp299 + " (want 20: 1 定义 + 1 声明 + 18 处创建落戳)")
 }
 # 「.frm 那一族该跳过 UC 宿主层」也只许一位主人: 1 定义 (uc_host.c) + 4 个 .frm 落点
-# (vb6forms.c / ctrlarr / webview / uc_host_create.inc) + 1 声明 (window.h) = 6。
+# (vb6forms.c / ctrlarr / webview / uc_host_create.inc) + 1 声明 (window.h) = 6
+# + b918 uc_host_create.inc windowless 隐藏宿主落戳 1 = 7。
 # `.ctl` 设计面那六枚 CreateDesign* 不许调它 —— 那一路按精确容器直戳。
-if ($nAuth299 -ne 6) {
-    $viol += ("geom-authored-owner 主人 = " + $nAuth299 + " (want 6: 1 定义 + 4 个 .frm 落点 + 1 声明)")
+if ($nAuth299 -ne 7) {
+    $viol += ("geom-authored-owner 主人 = " + $nAuth299 + " (want 7: 1 定义 + 4 个 .frm 落点 + 1 声明 + 1 windowless 隐藏宿主)")
 }
 # 那枚窗口属性名只许在 uc_host.c 里出现两次 (写一次 + 读一次); 别处出现 = 第二问
 $nProp299 = 0

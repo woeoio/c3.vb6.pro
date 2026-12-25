@@ -1,0 +1,5 @@
+Type=Exe
+Module=B910Main; B910Main.bas
+Module=B910Glob; B910Glob.bas
+Startup="Sub Main"
+ExeName32="B910.exe"

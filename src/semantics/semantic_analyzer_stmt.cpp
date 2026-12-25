@@ -112,16 +112,20 @@ void SemanticAnalyzer::visit(ElseIfClause& node) {
 
 void SemanticAnalyzer::visit(ForStmt& node) {
     // 循环变量
-    if (optionExplicit_) {
-        auto* sym = symTab_.lookup(node.varName);
-        if (!sym) {
-            diag_.warn(DiagnosticID::SemUndeclaredIdentifier, node.loc,
-                "未声明的变量: '" + node.varName + "' (可能来自其他模块)");
-        } else {
-            sym->isReferenced = true;
-        }
-    } else {
-        markReferenced(node.varName);
+    Symbol* forVarSym = symTab_.lookup(node.varName);
+    if (forVarSym) {
+        forVarSym->isReferenced = true;
+    } else if (optionExplicit_) {
+        diag_.warn(DiagnosticID::SemUndeclaredIdentifier, node.loc,
+            "未声明的变量: '" + node.varName + "' (可能来自其他模块)");
+    } else if (pass_ == 2 && currentProc_ && currentModule_) {
+        // VB6 宽松模式: For 循环变量首次出现同样算隐式 Variant 局部变量。
+        auto v = std::make_unique<Symbol>(SymbolKind::Variable, node.varName,
+            Vb6Type::Variant, node.loc, AccessLevel::Private);
+        v->isReferenced = true;
+        symTab_.define(std::move(v));
+        symTab_.addImplicitVar(Symbol::toLower(currentModule_->moduleName),
+                               Symbol::toLower(currentProc_->name), node.varName);
     }
 
     // 起始/终止/步长应为数值
@@ -137,7 +141,17 @@ void SemanticAnalyzer::visit(ForStmt& node) {
 }
 
 void SemanticAnalyzer::visit(ForEachStmt& node) {
-    markReferenced(node.varName);
+    Symbol* feVarSym = symTab_.lookup(node.varName);
+    if (feVarSym) {
+        feVarSym->isReferenced = true;
+    } else if (pass_ == 2 && !optionExplicit_ && currentProc_ && currentModule_) {
+        auto v = std::make_unique<Symbol>(SymbolKind::Variable, node.varName,
+            Vb6Type::Variant, node.loc, AccessLevel::Private);
+        v->isReferenced = true;
+        symTab_.define(std::move(v));
+        symTab_.addImplicitVar(Symbol::toLower(currentModule_->moduleName),
+                               Symbol::toLower(currentProc_->name), node.varName);
+    }
     Vb6Type collType = analyzeExpr(*node.collection);
     analyzeStmtList(node.body);
 }

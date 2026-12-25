@@ -221,14 +221,19 @@
                 }
             }
         }
-        for (const auto& child : frmDesc.formControl.children) {
+        /* 账 #305 第五百零一刀: 嵌套在窗体容器 (如 vkFrame4) 里的工程内 UC 事件同样要在
+           这一趟接线 —— 以前只遍历 formControl.children 顶层 ⇒ vkFrame4 内的 vkCommand4..11 /
+           vkCheck1..4 全无 _sink/thunk，Form1.frm 里的 vkCommand5_Click 等处理器从未被调用
+           (LAUNCH ME “添加 1000 条记录”点了没反应)。递归到容器子控件并保留原有顺序。 */
+        auto wireUcEventsPre = [&](auto&& self, const FrmControl& child) -> void {
+          do {
             const FrmFile* ucSpecEvt = findUserControlSpec(child.controlTypeName);
-            if (!ucSpecEvt) continue;
+            if (!ucSpecEvt) break;
             // 解析 Public Event 声明 —— 账 b722 (第二十一刀): 与 `.ctl` 容器车道同问一位主人
             // (parseUcPublicEvents)。实现连同账 #222 / #259 / #305-256 的三段教训注释一起
             // 搬去 cgen_com_events.cpp, 窗体车道这里只消费答案。
             std::vector<UcEventSpec> ucEventsPre = parseUcPublicEvents(ucSpecEvt);
-            if (ucEventsPre.empty()) continue;
+            if (ucEventsPre.empty()) break;
             std::string ucShort = child.controlTypeName;
             size_t dotUc = ucShort.rfind('.');
             if (dotUc != std::string::npos) ucShort = ucShort.substr(dotUc + 1);
@@ -310,7 +315,10 @@
                 ucEventAttach_[attachKey].lines = attachLines;
                 ucEventAttach_[attachKey].sinkVar = sinkVar;
             }
-        }
+          } while (false);
+          for (const auto& grand : child.children) self(self, grand);
+        };
+        for (const auto& child : frmDesc.formControl.children) wireUcEventsPre(wireUcEventsPre, child);
     }
 
     // P24: Form.Icon from .frx

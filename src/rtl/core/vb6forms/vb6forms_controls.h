@@ -339,6 +339,12 @@ typedef struct vb6_UserControlDesc {
     // cgen 发的 thunk 按子控件名转给 `<Ctrl>_Change` / `<Ctrl>_Scroll`。
     // 旧 cgen 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
     void      (*designScroll)(void* me, void* hwndChild, int32_t scrollCode);
+
+    // ---- b907: UC 私有 Public Function WindowProc(hwnd,msg,wp,lp) 原生入口 ----
+    // vkUserControlsXP 的 .ctl 自子类化: ObjPtr(Me) 读出 vtable[489*4] 得函数
+    // 指针，mAsm 里写 x86 thunk 调它。C3 实例无 VB6 vtable，由 vb6_vtblStubFor
+    // 建桩时把此槽填到桩 vtable[489]，桥接器换回真实 me 后调用。只许追加到末尾。
+    int32_t   (*windowProc)(void* me, int32_t hwnd, int32_t msg, int32_t wp, int32_t lp);
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)
@@ -423,6 +429,12 @@ void  vb6_UC_FirePendingShows(void* parentHwnd);
 // 在 ucHostInit (宿主实例初始化) 期间调用, 以当前 UC 宿主窗口为父创建真实子窗口。
 // left/top/width/height 单位为缇。返回子窗口句柄 (NULL = 失败)。
 void* vb6_UC_CreateDesignEdit(int32_t left, int32_t top, int32_t width, int32_t height);
+// 带设计期风格位 (MultiLine/ScrollBars/BorderStyle/Alignment/Locked/Enabled)
+void* vb6_UC_CreateDesignEditEx(int32_t left, int32_t top, int32_t width, int32_t height,
+                                int32_t multiline, int32_t scrollbars, int32_t borderStyle,
+                                int32_t alignment, int32_t locked, int32_t enabled);
+// 逐实例 UC 设计面子控件数组 (vb6_arr_<name> 宏用)
+struct vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);
 // 设计器 Timer: cb(ctx) 在每次 WM_TIMER 触发 (受 vb6_SetTimerEnabled/Interval 属性控制)
 void* vb6_UC_CreateDesignTimer(void (*cb)(void*), void* ctx);
 // Fix <vbeclipse>: 设计器子控件 VB.PictureBox → STATIC 子窗 (视图窗体 SetParent 的容器)

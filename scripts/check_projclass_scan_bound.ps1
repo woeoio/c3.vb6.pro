@@ -110,13 +110,15 @@ if ($verify -ne 0) {
              " times in code text - that function does not exist; the claim belongs in a comment at most")
 }
 
-# ---- P5 (账 #305 §B187 第二格, 2026-10-15 拍定的分档) ----
-# 登记腿只许在 ActiveX 那一档发: 那一句 emit 必须恰好 1 处, 且它上面一行就是 if (isDll_) { 。
-# 撤掉这层夹 = 非 ActiveX 工程又开始喂那张表 (读者 0 枚 ⇒ 白付每实例一格), 或者两处各发一遍。
+# ---- P5 (账 #305 §B187 第二格, 2026-10-15 拍定的分档; b909 扩档到 EXE) ----
+# b909 起标准 EXE 也登记: DispView 晚绑定入口要拿这张表把裸工程类实例包成 IDispatch 视图
+# (b910_dispview_raw / b687 夹具), 且 EXE 已链完整 coclass 表。因此不再有 isDll_ 闸；
+# 登记的窄门改成 classDesc 查不到就不登记: FindCoClassDesc 发码必须紧挨在登记行上面一行。
+# 仍然只许一处发码、只许一条登记腿 (两处各发一遍照样红)。
 $cgenRel = 'src\backend\module\cgen_com.cpp'
 $cgen = Join-Path $Root $cgenRel
 if (-not (Test-Path -LiteralPath $cgen)) {
-    $bad += ("P5 missing " + $cgenRel + " - the registration leg's project-type gate is not where B187 says it is")
+    $bad += ("P5 missing " + $cgenRel + " - the registration leg is not where B187 says it is")
 } else {
     $cgenAll = Get-CodeText187 (Get-Content -Raw -Encoding UTF8 $cgen)
     $regAll = @([regex]::Matches($cgenAll, 'vb6_RegisterProjectClassInstance')).Count
@@ -126,15 +128,15 @@ if (-not (Test-Path -LiteralPath $cgen)) {
     $cl = @($cgenAll -split "`n")
     $at = -1
     for ($j = 0; $j -lt $cl.Count; $j++) { if ($cl[$j] -match 'vb6_RegisterProjectClassInstance') { $at = $j; break } }
-    $gated = ($at -ge 2 -and ($cl[$at - 1] -match 'if \(isDll_\) \{' -or $cl[$at - 2] -match 'if \(isDll_\) \{'))
-    if ($at -ge 1 -and -not $gated) {
-        $bad += ("P5 the registration leg is not gated by the single project-type answer (want if (isDll_) { within the 2 lines above) - reads: " + $cl[$at - 1].Trim())
+    $descGated = ($at -ge 1 -and $cl[$at - 1] -match 'vb6_FindCoClassDesc\(')
+    if ($at -ge 1 -and -not $descGated) {
+        $bad += ("P5 the registration leg is not gated by the classDesc lookup (want vb6_FindCoClassDesc on the line above; b909 registers EXE too) - reads: " + $cl[$at - 1].Trim())
     }
 }
 
 # ---- P6 (账 #481 = 第一百八十二刀): 注销腿与登记腿配对 ----
-# 表是弱映射, 实例拆掉前必须撤登记; 而它只许在 ActiveX 那一档发 (与 P5 同一道闸)。
-# 三处: .c 定义 1 / .h 声明 1 / cgen_com.cpp 里发码 1 处且上一行是 if (isDll_) { 。
+# 表是弱映射, 实例拆掉前必须撤登记; b909 起与登记腿同档扩到 EXE, 不再有 isDll_ 闸。
+# 三处: .c 定义 1 / .h 声明 1 / cgen_com.cpp 里发码 1 处且紧挨在 vb6_Free(me) 上一行。
 $unregDef = @([regex]::Matches($objCode, 'void vb6_UnregisterProjectClassInstance\(void\* inst\) \{')).Count
 if ($unregDef -ne 1) { $bad += ("P6 vb6_UnregisterProjectClassInstance definitions = " + $unregDef + " (want 1)") }
 $unregDecl = @([regex]::Matches($hdrCode, 'void vb6_UnregisterProjectClassInstance\(')).Count
@@ -147,14 +149,15 @@ if (-not (Test-Path -LiteralPath $cgen)) {
     $ul = @($cgenAll -split "`n")
     $uat = -1
     for ($j = 0; $j -lt $ul.Count; $j++) { if ($ul[$j] -match 'vb6_UnregisterProjectClassInstance') { $uat = $j; break } }
-    if ($uat -ge 1 -and -not ($ul[$uat - 1] -match 'if \(isDll_\) \{')) {
-        $bad += ("P6 the unregister leg is not gated by the single project-type answer (want if (isDll_) { on the line above) - reads: " + $ul[$uat - 1].Trim())
+    $gateAt = $uat - 1
+    if ($gateAt -ge 0 -and ($ul[$gateAt] -match 'if \(isDll_\) \{')) {
+        $bad += ("P6 b909 后注销腿不再套 isDll_ 闸 (当前上一行仍是 if (isDll_) {) - 登记/注销必须同档: " + $ul[$gateAt].Trim())
     }
-    # 落点: 必须紧挨在 vb6_Free(me) 那一发之前 (先撤登记再释放, 别让地址留在表里)
+    # 落点: 必须紧挨在 vb6_Free(me) 那一发上一行 (先撤登记再释放, 别让地址留在表里)
     $freeAt = -1
     for ($j = 0; $j -lt $ul.Count; $j++) { if ($ul[$j] -match '"vb6_Free\(me\);') { $freeAt = $j; break } }
-    if ($freeAt -lt 2 -or $ul[$freeAt - 2] -notmatch 'vb6_UnregisterProjectClassInstance') {
-        $bad += ("P6 the unregister emit is not the statement two lines above vb6_Free(me) (want: emit unregister, then closing brace, then emit free)")
+    if ($freeAt -lt 1 -or $ul[$freeAt - 1] -notmatch 'vb6_UnregisterProjectClassInstance') {
+        $bad += ("P6 the unregister emit is not the line above vb6_Free(me) (want: emit unregister, then emit free)")
     }
 }
 
@@ -162,6 +165,6 @@ if ($bad.Count -gt 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) }
     exit 1
 }
-Write-Host ("PASS check_projclass_scan_bound: loops=3 raw-bound=0 helper=1 cap=5/4lines bail=1 c-mentions=4(readers=2/raw=1) verify-in-code=0 reg-site=1 gated=isDll_ unreg-def=1 decl=1 site=1 pair-before-free=1")
+Write-Host ("PASS check_projclass_scan_bound: loops=3 raw-bound=0 helper=1 cap=5/4lines bail=1 c-mentions=4(readers=2/raw=1) verify-in-code=0 reg-site=1 gated=desc unreg-def=1 decl=1 site=1 pair-before-free=1")
 exit 0
 

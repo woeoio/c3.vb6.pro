@@ -248,16 +248,30 @@ static void vb6_uc_adEnsure(vb6_UCRec* r) {
     int32_t w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w <= 0 || h <= 0) return;
     if (r->adSurf.memDC && r->adSurf.w == w && r->adSurf.h == h) return;
-    vb6_uc_dibDestroy(&r->adSurf);
+    /* 账 #305 第五百刀: AutoRedraw 表面随宿主窗口缩放时保留旧像素 (VB6 的重设位图
+       会保留已画内容)。以前直接 destroy+create ⇒ 只画一次、之后 bNotOk=True 不再
+       重画的控件 (vkListBox 空列表里的 VS 滚动条) 在 Resize 后整块变空白。 */
+    vb6_UCDib oldSurf = r->adSurf;
+    memset(&r->adSurf, 0, sizeof(r->adSurf));
     vb6_uc_dibCreate(&r->adSurf, NULL, w, h);
     if (r->adSurf.memDC) {
         vb6_uc_fillAmbient(r->adSurf.memDC, w, h, r->ambientBack);
+        if (oldSurf.memDC) {
+            int32_t cw = oldSurf.w < w ? oldSurf.w : w;
+            int32_t ch = oldSurf.h < h ? oldSurf.h : h;
+            if (cw > 0 && ch > 0)
+                BitBlt(r->adSurf.memDC, 0, 0, cw, ch, oldSurf.memDC, 0, 0, SRCCOPY);
+        }
         /* VB6 的 hDC 默认 TRANSPARENT (GDI 新 DC 的默认是 OPAQUE + 白底), 且文本色
            跟着 UserControl.ForeColor。AutoRedraw 的绘制全发生在这张持久表面上,
            少这一步就会把每个字画成白底方块。 */
         SetBkMode(r->adSurf.memDC, TRANSPARENT);
         SetTextColor(r->adSurf.memDC, vb6_uc_resolve_color(vb6_UserControl_ForeColor));
+    } else {
+        r->adSurf = oldSurf;
+        memset(&oldSurf, 0, sizeof(oldSurf));
     }
+    if (oldSurf.memDC) vb6_uc_dibDestroy(&oldSurf);
     if (getenv("C3_AD_TRACE")) {
         fprintf(stderr, "[AD-ensure] type=%s hwnd=%p w=%d h=%d\n",
                 r->desc ? r->desc->typeName : "?", (void*)r->hwnd, (int)w, (int)h);
@@ -269,6 +283,17 @@ HDC vb6_uc_autoRedrawDC(vb6_UCRec* r) {
     vb6_uc_adEnsure(r);
     if (!r || !r->adSurf.memDC) return NULL;
     vb6_uc_selectOwnFont(r->adSurf.memDC, r->hwnd);   /* 账 #305 300: 交出去的那张 DC 得带自己的字体 */
+    return r->adSurf.memDC;
+}
+
+/* vb6forms_draw.c 的 vb6_DrawAcquire 用: 若 hw 是已开 AutoRedraw 的 UC host，
+   返回它的持久位图 DC；否则 NULL 走原路径。 */
+HDC vb6_UC_AutoRedrawDCForHwnd(void* hw) {
+    vb6_UCRec* r = hw ? vb6_uc_findByHwnd(hw) : NULL;
+    /* 账 #305 第五百刀: 常驻表面只要存在就是 UC 的绘图面 (含 WM_PAINT 外 Cls 按需建的
+       那一档，以及 AutoRedraw 关掉后留下当底图的表面)。以前还要求 r->adOn ⇒ 非
+       AutoRedraw 控件 Cls 建面后，Line/Print 仍落到屏幕 DC，下一帧被表面贴图盖掉。 */
+    if (!r || !r->adSurf.memDC) return NULL;
     return r->adSurf.memDC;
 }
 
@@ -303,6 +328,10 @@ static HDC vb6_uc_activePaintDC = NULL;
 void vb6_UC_SetForeColor(int32_t ole) {
     vb6_UserControl_ForeColor = ole;
     if (vb6_ucCurrent) vb6_ucCurrent->foreColor = ole;
+    /* `Line ...` (省略颜色) 走 vb6_Form_Line(host hwnd) → vb6_GetControlForeColor(host)，
+       它只认 host 上的 VB6_ForeColor 窗口属性；不落这一格箭头/线条会恒黑。 */
+    if (vb6_UserControl_hWnd)
+        SetPropW((HWND)vb6_UserControl_hWnd, L"VB6_ForeColor", (HANDLE)(INT_PTR)ole);
     /* 目标 DC 不止 paint 那一档: ucTreeView 的 Draw 发生在事件里, 画在 AutoRedraw
        持久表面 (UserControl.hDC) 上, 那才是此刻要改色的 DC。 */
     HDC dc = vb6_uc_activePaintDC ? vb6_uc_activePaintDC : (HDC)vb6_UserControl_hDC;
@@ -313,8 +342,26 @@ void vb6_UC_SetForeColor(int32_t ole) {
            SetTextColor 时 LineTo 仍用 DC 默认黑笔, 经典 3D 按钮的亮/暗边全黑。 */
         HPEN np = CreatePen(PS_SOLID, 1, c);
         if (np) {
-            SelectObject(dc, np);
+            HGDIOBJ old = SelectObject(dc, np);
             vb6_UCRec* r = vb6_ucCurrent;
+            if (getenv("C3_UC_FG_TRACE")) {
+                static int fgTraceN, fgLastOle, fgChangeN;
+                if ((r && r->desc && strcmp(r->desc->typeName, "vkFrame") == 0)) {
+                    fgTraceN++;
+                    if (fgTraceN <= 12 || (fgTraceN >= 395 && fgTraceN <= 425) || ole != fgLastOle) {
+                        fgLastOle = ole;
+                        if (fgTraceN > 3) fgChangeN++;
+                        POINT pos = { -1, -1 };
+                        GetCurrentPositionEx(dc, &pos);
+                        fprintf(stderr, "[UC-FG] #%d chg=%d type=%s ole=%08X cref=%06X pos=%d,%d dc=%p hDC=%p adc=%p old=%p np=%p sw=%d rw=%d tppx=%d\n",
+                                fgTraceN, fgChangeN, r->desc->typeName, (unsigned)ole, (unsigned)c,
+                                (int)pos.x, (int)pos.y, (void*)dc, (void*)vb6_UserControl_hDC,
+                                (void*)vb6_uc_activePaintDC, (void*)old, (void*)np,
+                                (int)vb6_UserControl_ScaleWidth, r ? (int)r->scaleWidth : -1,
+                                (int)vb6_Screen_TwipsPerPixelX());
+                    }
+                }
+            }
             if (r) {
                 if (r->forePen) DeleteObject(r->forePen);
                 r->forePen = np;
@@ -531,6 +578,16 @@ static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
     vb6_uc_trace("paint.begin", r->desc->typeName, r->me);
     r->desc->paint(r->me);
     vb6_uc_trace("paint.end", r->desc->typeName, r->me);
+    if (getenv("C3_UC_FG_TRACE")) {
+        static int fgPxN;
+        if (r->desc && strcmp(r->desc->typeName, "vkFrame") == 0 && fgPxN++ < 5) {
+            fprintf(stderr, "[UC-FGPX] type=vkFrame dc=%p", (void*)dc);
+            for (int yy = 1; yy < 24; yy += 5)
+                for (int xx = 0; xx < 80; xx += 20)
+                    fprintf(stderr, " (%d,%d)=%06X", xx, yy, (unsigned)GetPixel(dc, xx, yy));
+            fprintf(stderr, "\n");
+        }
+    }
     vb6_uc_pop(&saved);
 
     int bltOk = 0;
@@ -678,14 +735,25 @@ static LRESULT CALLBACK vb6_uc_wndproc_core(HWND hwnd, UINT msg, WPARAM wParam, 
             }
             if (!hook) break;
             // 捕获鼠标, 保证按下后拖出窗口仍能收到 UP/MOVE (VB6 隐式行为)
-            if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) SetCapture(hwnd);
+            // b920: 有私有 WindowProc 的自子类化 UC (vkUserControlsXP 那族: desc->windowProc
+            // 非空) 在 WindowProc 的 WM_LBUTTONDOWN 里先 RaiseEvent Click，再 CallWindowProc
+            // 落到这里。若 Click 里弹了模态对话框 (vkCommand12 "改变路径" → SHBrowseForFolder)，
+            // 对话框激活时物理键早已松开，返回后此处若无条件 SetCapture 就永远没人 ReleaseCapture
+            // ⇒ 之后整线程的鼠标点击全被这枚控件捕获，表现成「点过改变路径后所有按钮都变成弹
+            // 文件对话框」。迟到的按下落点若键已抬起就不再补捕获/抢焦点；普通 UC 与合成消息
+            // (无 windowProc 的 UC) 维持原样。
+            const int ucSelfSub = (r->desc->windowProc != NULL);
+            const int ucMouseDown = (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN);
+            const int ucKeyDown = (GetKeyState(VK_LBUTTON) & 0x8000) || (GetKeyState(VK_RBUTTON) & 0x8000);
+            const int ucDoCapture = ucMouseDown && (!ucSelfSub || ucKeyDown);
+            if (ucDoCapture) SetCapture(hwnd);
             else if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP) ReleaseCapture();
             /* 账 #305 第四百卅三刀: VB6 里点控件即夺焦点 ⇒ 宿主窗口收到点击时主动 SetFocus,
                让 WM_SETFOCUS → UserControl_GotFocus 触发 (McListBox 靠 m_HasFocus 画选中 icon
                的虚线焦点框)。**仅当该 UC 真有 gotFocus 处理器才夺焦点** —— 否则会给无焦点事件的
                UC (如 b722_uc_input 的输入子类化测试) 凭空插入 WM_SETFOCUS/KILLFOCUS, 打乱其
                子类 hook 观察到的消息流 (实测 b722 Got 多出 PROC-IN msg=513/514 → output mismatch)。 */
-            if ((msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) && r->desc->gotFocus) SetFocus(hwnd);
+            if (ucDoCapture && r->desc->gotFocus) SetFocus(hwnd);
             float sx = (float)(short)LOWORD(lParam);
             float sy = (float)(short)HIWORD(lParam);
             // 坐标换算到控件当前 ScaleMode 单位 (账 #175: 与 ScaleWidth/Move 同一个权威)

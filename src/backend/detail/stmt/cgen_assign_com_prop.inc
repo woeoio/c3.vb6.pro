@@ -511,6 +511,27 @@
     std::string target = std::move(lastExpr_);
     wholeArrayLvalue_ = false;
 
+    // 晚绑定对象临时值的属性写：`Col.Item(i).Text = s` / `Col.Item(i).Icon = n`。
+    // Item 返回 void* 项目对象，C 侧不是结构体成员左值 —— 走 IDispatch SetProp。
+    if (target.find("vb6_clsFastCollection_Item(") != std::string::npos
+        && node.target && node.target->kind == ASTNodeKind::MemberAccessExpr) {
+        const size_t p0 = target.find("vb6_clsFastCollection_Item(");
+        int depth = 0; size_t p1 = p0;
+        for (; p1 < target.size(); ++p1) {
+            if (target[p1] == '(') ++depth;
+            else if (target[p1] == ')') { if (--depth == 0) break; }
+        }
+        if (p1 < target.size()) {
+            const std::string objLb = target.substr(p0, p1 - p0 + 1);
+            const std::string memLb = static_cast<MemberAccessExpr&>(*node.target).memberName;
+            emitExpr(*node.value);
+            const std::string valLb = std::move(lastExpr_);
+            c_.emitLine("vb6_ComSetProp((void*)" + objLb + ", L\"" + escapeWideCString(memLb)
+                        + "\", vb6_ComPackValue(" + valLb + "));  /* late-bound item property write */");
+            return;
+        }
+    }
+
     // COM属性赋值检测 (P6.2): obj.Property = value → vb6_ComSetProp(obj, L"Property", pack(value))
     if (isComMarker_) {
         isComMarker_ = false;

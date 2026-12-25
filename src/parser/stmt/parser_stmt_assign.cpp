@@ -509,7 +509,7 @@ StmtPtr Parser::parseLabelOrAssignmentOrCall() {
     // 检查是否是标签: Name 后面紧跟冒号
     // 在语句起始位置, identifier: 只能是标签（VB6 规则）
     // 但在单行 If 内, colon 是语句分隔符 (If x Then a: b: c)
-    if (inSingleLineIf_ == 0 && canBeName(cur_.kind) && next_.kind == TokenKind::Colon) {
+    if (inSingleLineIf_ == 0 && prevTok_.line != cur_.line && canBeName(cur_.kind) && next_.kind == TokenKind::Colon) {
         auto nameTok = advance();  // consume label name
         // 账 §11.288: **冒号留给块级 expectEndOfStatement 收**。VB6 允许标签后面
         // 直接跟语句 (`init: ReDim ary(0): ary(0) = Value`)，而 expectEndOfStatement

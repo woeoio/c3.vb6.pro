@@ -162,6 +162,115 @@ static DWORD IlDibBitsOffset(const BITMAPINFOHEADER* bh) {
     return (DWORD)bh->biSize + c * 4;
 }
 
+extern int32_t vb6_QueryPictureKind(void* hPicture);
+
+// b933: 旧版 VB6 ImageList .frx 图片 = 22B 包装头 + 24bpp 颜色 DIB + 1bpp AND mask。
+// Homefinancing frm_main.frx 的 ImageList1 13 张图标全是这个形态：
+//   +6/+7  宽/高字节
+//   +14    DIB 块大小 (biSize + 颜色行 + mask 行)
+//   +18    DIB 偏移 (22)
+// DIB 头里 biHeight 写的是 2*h、biSizeImage = 颜色+mask 紧凑字节数，并不是标准
+// 32*h 的 24bpp 扫描线。直接喂 CreateDIBitmap/OleLoadPicture 都会读错甚至崩。
+// 这里按宽高重建一张 32bpp top-down DIB，mask=1 的像素 alpha=0，供 ILC_COLOR32 用。
+static HBITMAP IlBitmapFromFrxsWrapper(const unsigned char* d, int size) {
+    if (size < 22 + 40) return NULL;
+    int w = d[6], h = d[7];
+    if (w <= 0 || h <= 0) return NULL;
+    DWORD dibOff = *(const DWORD*)(const void*)(d + 18);
+    DWORD dibSize = *(const DWORD*)(const void*)(d + 14);
+    if (dibOff < 22 || dibOff > (DWORD)size || (DWORD)size - dibOff < 40) return NULL;
+    const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*)(const void*)(d + dibOff);
+    if (bh->biSize < 40 || bh->biWidth != w || bh->biHeight != h * 2) return NULL;
+    if (bh->biCompression != BI_RGB) return NULL;
+    int bpp = bh->biBitCount;
+    if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24 && bpp != 32) return NULL;
+    DWORD palCount = 0;
+    if (bpp <= 8) palCount = bh->biClrUsed ? bh->biClrUsed : (1u << bpp);
+    if (palCount > 256) return NULL;
+    DWORD palBytes = palCount * 4;
+    DWORD colorStride = (((DWORD)w * (DWORD)bpp + 31) / 32) * 4;
+    DWORD maskStride = (((DWORD)w + 31) / 32) * 4;
+    DWORD payload = (DWORD)h * colorStride + (DWORD)h * maskStride;
+    if (bh->biSizeImage != 0 && bh->biSizeImage != payload) return NULL;
+    if (dibSize != bh->biSize + palBytes + payload) return NULL;
+    if (dibOff + dibSize > (DWORD)size) return NULL;
+
+    const unsigned char* pal = (const unsigned char*)bh + bh->biSize;
+    const unsigned char* color = pal + palBytes;
+    const unsigned char* mask = color + (DWORD)h * colorStride;
+
+    BITMAPINFO bmi;
+    ZeroMemory(&bmi, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;       // top-down DIB section
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = NULL;
+    HDC hdc = GetDC(NULL);
+    HBITMAP hbmp = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+    ReleaseDC(NULL, hdc);
+    if (!hbmp || !bits) { if (hbmp) DeleteObject(hbmp); return NULL; }
+
+    unsigned char* dstBits = (unsigned char*)bits;
+    for (int y = 0; y < h; y++) {
+        int srcRow = h - 1 - y;        // 源颜色/mask 也是 bottom-up
+        const unsigned char* srow = color + (size_t)srcRow * colorStride;
+        const unsigned char* mrow = mask + (size_t)srcRow * maskStride;
+        unsigned char* drow = dstBits + (size_t)y * (size_t)w * 4;
+        for (int x = 0; x < w; x++) {
+            unsigned char b = 0, g = 0, r = 0;
+            if (bpp == 24) {
+                b = srow[x * 3 + 0]; g = srow[x * 3 + 1]; r = srow[x * 3 + 2];
+            } else if (bpp == 32) {
+                b = srow[x * 4 + 0]; g = srow[x * 4 + 1]; r = srow[x * 4 + 2];
+            } else {
+                unsigned idx = 0;
+                if (bpp == 8) idx = srow[x];
+                else if (bpp == 4) idx = (srow[x >> 1] >> ((x & 1) ? 0 : 4)) & 0x0F;
+                else idx = (srow[x >> 3] & (0x80 >> (x & 7))) ? 1u : 0u;
+                if (idx < palCount) {
+                    b = pal[idx * 4 + 0]; g = pal[idx * 4 + 1]; r = pal[idx * 4 + 2];
+                }
+            }
+            int transparent = (mrow[x >> 3] & (0x80 >> (x & 7))) ? 1 : 0;
+            drow[x * 4 + 0] = b;
+            drow[x * 4 + 1] = g;
+            drow[x * 4 + 2] = r;
+            drow[x * 4 + 3] = transparent ? 0 : 255;
+        }
+    }
+    return hbmp;
+}
+
+static HBITMAP IlIconToBitmap(HICON hicon) {
+    if (!hicon) return NULL;
+    ICONINFO ii;
+    if (!GetIconInfo(hicon, &ii)) return NULL;
+    BITMAP bm;
+    if (!ii.hbmColor || !GetObjectW(ii.hbmColor, sizeof(bm), &bm)) {
+        if (ii.hbmColor) DeleteObject(ii.hbmColor);
+        if (ii.hbmMask) DeleteObject(ii.hbmMask);
+        return NULL;
+    }
+    int w = bm.bmWidth, h = bm.bmHeight;
+    HDC scr = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(scr);
+    HBITMAP out = CreateCompatibleBitmap(scr, w, h);
+    if (dc && out) {
+        HGDIOBJ old = SelectObject(dc, out);
+        DrawIconEx(dc, 0, 0, hicon, 0, 0, 0, NULL, DI_NORMAL);
+        SelectObject(dc, old);
+    } else if (out) { DeleteObject(out); out = NULL; }
+    if (dc) DeleteDC(dc);
+    ReleaseDC(NULL, scr);
+    DeleteObject(ii.hbmColor);
+    DeleteObject(ii.hbmMask);
+    return out;
+}
+
 // 粗判"这串字节像不像一个尺寸自洽的裸 DIB": 头是 40 字节版, 宽高和体积能对得上。
 static int IlLooksLikeDib(const unsigned char* d, int size) {
     if (size < 40) return 0;
@@ -203,13 +312,25 @@ static HBITMAP IlBitmapFromMem(const void* data, int size) {
         if (hbmp) return hbmp;
     }
 
-    // ③ 兜底: OleLoadPicture 是唯一能救 JPEG/GIF/PNG/ICO/EMF/WMF 的路。
-    void* pic = vb6_LoadPictureFromMemory(data, size);
-    if (!pic) return NULL;
-    IPicture* pPic = (IPicture*)pic;
-    HANDLE h = NULL;
-    if (SUCCEEDED(pPic->lpVtbl->get_Handle(pPic, &h)) && h) return (HBITMAP)h;
-    pPic->lpVtbl->Release(pPic);
+    /* b933: 旧版 ImageList .frx 图片 = 22B 包装头 + 24bpp 颜色 + 1bpp mask */
+    {
+        HBITMAP hbmp = IlBitmapFromFrxsWrapper(d, size);
+        if (hbmp) return hbmp;
+    }
+
+    // ③ 兜底: JPEG/GIF/PNG/ICO/EMF/WMF。注意 vb6_LoadPictureFromMemory 的
+    // 返回值是 **裸 GDI 句柄**（BMP=HBITMAP / ICO=HICON / 元文件=HENHMETAFILE），
+    // 不是 IPicture* —— 旧代码拿它当 COM 对象读 lpVtbl 会直接 0xc0000005。
+    void* loaded = vb6_LoadPictureFromMemory(data, size);
+    if (!loaded) return NULL;
+    int32_t kind = vb6_QueryPictureKind(loaded);
+    if (kind == 1) return (HBITMAP)loaded;                    /* VB6_PICTYPE_BITMAP */
+    if (kind == 2) {                                          /* VB6_PICTYPE_ICON */
+        HBITMAP hbmp = IlIconToBitmap((HICON)loaded);
+        DestroyIcon((HICON)loaded);
+        return hbmp;
+    }
+    if (kind == 3) DeleteEnhMetaFile((HENHMETAFILE)loaded);   /* ENHMETAFILE */
     return NULL;
 }
 

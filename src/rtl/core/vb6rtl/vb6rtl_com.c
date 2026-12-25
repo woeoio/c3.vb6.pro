@@ -282,17 +282,66 @@ int vb6_PictureIsRegistered(const void* picture) {
 // 注意 IPicture::Handle 在对象存活期才有效, 别把句柄单独存起来脱离 picture。
 void* vb6_PictureHandleOf(void* picture, int32_t* kind) {
     if (!picture) return NULL;
-    IPicture* p = (IPicture*)picture;
+    /* picture 既可能是 IPicture* (LoadPicture 产物) 也可能是 IPictureDisp*
+     * (控件 .Picture 属性交出的 OleCreatePictureIndirect 包装)。后者的 vtable
+     * 是 IDispatch (7 槽), 直接按 IPicture vtable 取槽 3 会误调 GetTypeInfoCount。
+     * 统一 QI 到 IPicture 再从真 vtable 取 Handle/Type。 */
+    static const GUID local_IID_IPicture =
+        {0x7BF80980, 0xBF32, 0x101A, {0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB}};
+    IPicture* p = NULL;
+    IUnknown* unk = (IUnknown*)picture;
+    if (SUCCEEDED(unk->lpVtbl->QueryInterface(unk, &local_IID_IPicture, (void**)&p)) && p) {
+        OLE_HANDLE h = 0;
+        HRESULT hr = p->lpVtbl->get_Handle(p, &h);
+        if (kind) {
+            short t = 0;
+            if (p->lpVtbl->get_Type(p, &t) == S_OK) *kind = (int32_t)t;
+            else *kind = 1;
+        }
+        p->lpVtbl->Release(p);
+        if (hr != S_OK || !h) return NULL;
+        return (void*)(intptr_t)h;
+    }
+    IPicture* q = (IPicture*)picture;
     OLE_HANDLE h = 0;
-    if (p->lpVtbl->get_Handle(p, &h) != S_OK || !h) return NULL;
+    if (q->lpVtbl->get_Handle(q, &h) != S_OK || !h) return NULL;
     if (kind) {
         short t = 0;
-        if (p->lpVtbl->get_Type(p, &t) == S_OK) *kind = (int32_t)t;
+        if (q->lpVtbl->get_Type(q, &t) == S_OK) *kind = (int32_t)t;
         else *kind = 1;
     }
     return (void*)(intptr_t)h;
 }
 
+// 账 #305 第五百零二刀: Variant 里装 StdPicture (VT_DISPATCH) 被当 Long/句柄读取时
+// (例如 vkListBox 的 `SelectObject SrcDC, Item.Icon`) 的窄出口: 只对确实实现
+// IID_IPicture 的对象返回 Handle, 其它 IDispatch 一律 NULL (保持 VariantToLong 旧口径 0)。
+int vb6_PictureTryHandle(void* picture, void** outHandle) {
+    if (outHandle) *outHandle = NULL;
+    if (!picture) return 0;
+    /* 宿主伪对象 (Collection / 工程类实例等) 不是真 IUnknown，直接拿首槽当
+     * lpVtbl->QueryInterface 会跳到宿主伪 vtable 的第 0 槽 → 0xC0000005
+     * (b306 K02 `v2 = v` live Collection)。与 vb6_ComGetDefaultValue 同一道门。 */
+    extern int32_t vb6_Host_IsHostObject(void* obj);
+    extern int32_t vb6_ComIsDispatchable(const void* disp);
+    if (vb6_Host_IsHostObject(picture) || !vb6_ComIsDispatchable(picture)) return 0;
+    static const GUID local_IID_IPicture502 =
+        {0x7BF80980, 0xBF32, 0x101A, {0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB}};
+    IPicture* p = NULL;
+    IUnknown* unk = (IUnknown*)picture;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &local_IID_IPicture502, (void**)&p)) || !p)
+        return 0;
+    OLE_HANDLE h = 0;
+    HRESULT hr = p->lpVtbl->get_Handle(p, &h);
+    p->lpVtbl->Release(p);
+    if (hr != S_OK) return 0;
+    if (outHandle) *outHandle = (void*)(intptr_t)h;
+    return 1;
+}
+void* vb6_PictureHandleIfPicture(void* picture) {
+    void* h = NULL;
+    return vb6_PictureTryHandle(picture, &h) ? h : NULL;
+}
 // 释放 LoadPicture 返回的 picture 对象 (Release)。
 void vb6_ReleasePicture(void* picture) {
     if (!picture) return;
@@ -2588,6 +2637,8 @@ void*   vb6_UserControl_MouseIcon   = NULL;
 int32_t vb6_UserControl_OLEDropMode = 0;
 // Fix 154-B: UserControl 其余宿主属性定义 (设计期/宿主状态, 初值随意).
 void*   vb6_UserControl_Picture = NULL;
+void*   vb6_UserControl_MaskPicture = NULL;
+void*   vb6_UserControl_Image = NULL;
 int32_t vb6_UserControl_BackColor = 0;
 int32_t vb6_UserControl_BackStyle = 1;   // Fix 255: VB6 的 BackStyle 缺省 Opaque (1)
 int32_t vb6_UserControl_ForeColor = 0;
@@ -2806,42 +2857,22 @@ void vb6_UserControl_CancelAsyncRead(BSTR propName) {
 void vb6_UserControl_Print(BSTR text) {
     HDC hdc = (HDC)vb6_UserControl_hDC;
     if (!hdc) return;
-    HWND hwnd = (HWND)vb6_UserControl_hWnd;
-    extern float vb6_GetCurrentX(void* hwnd);
-    extern float vb6_GetCurrentY(void* hwnd);
-    extern void  vb6_SetCurrentX(void* hwnd, float val);
-    extern void  vb6_SetCurrentY(void* hwnd, float val);
     extern int   vb6_ScaleUserToPx(double user, int32_t mode, int vert);
     extern double vb6_ScalePxToUser(double px, int32_t mode, int vert);
-    extern int   vb6_GetControlForeColor(void* hwnd);
-    extern COLORREF vb6_ColorToColorRef(int vbColor);
-    extern void  vb6_UC_FontLogFont(void* fontFields, int32_t dpiY, int32_t quality, void* lfOut);
 
-    double ux = hwnd ? (double)vb6_GetCurrentX((void*)hwnd) : (double)vb6_UserControl_CurrentX;
-    double uy = hwnd ? (double)vb6_GetCurrentY((void*)hwnd) : (double)vb6_UserControl_CurrentY;
-    int px = vb6_ScaleUserToPx(ux, vb6_UserControl_ScaleMode, 0);
-    int py = vb6_ScaleUserToPx(uy, vb6_UserControl_ScaleMode, 1);
+    /* 笔位只有一份存储: 生成码写 `vb6_UserControl_CurrentX/CurrentY` 全局
+       (见 vkTextBox ChangeNum / RefreshPrivate 的 CurrentX=30, CurrentY=...)。 */
+    double ux = (double)vb6_UserControl_CurrentX;
+    double uy = (double)vb6_UserControl_CurrentY;
+    int mode = vb6_UserControl_ScaleMode;
+    int px = vb6_ScaleUserToPx(ux, mode, 0);
+    int py = vb6_ScaleUserToPx(uy, mode, 1);
 
-    int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
-    if (dpiY <= 0) dpiY = 96;
-    HFONT hNew = NULL, hOld = NULL;
-    if (vb6_UserControl_Font) {
-        LOGFONTW lf;
-        memset(&lf, 0, sizeof(lf));
-        if (vb6_UserControl_FontBold || vb6_UserControl_FontUnderline) {
-            vb6_ComIface_Font scratch = *vb6_UserControl_Font;
-            if (vb6_UserControl_FontBold) scratch.Bold = -1;
-            if (vb6_UserControl_FontUnderline) scratch.Underline = -1;
-            vb6_UC_FontLogFont(&scratch, dpiY, 0, &lf);
-        } else {
-            vb6_UC_FontLogFont(vb6_UserControl_Font, dpiY, 0, &lf);
-        }
-        hNew = CreateFontIndirectW(&lf);
-        if (hNew) hOld = (HFONT)SelectObject(hdc, hNew);
-    }
+    /* 不再自己按 vb6_UserControl_Font 重建字体、也不覆盖文字色: Font/ForeColor 的
+       写入侧 (vb6_UC_SetFont / vb6_UC_SetForeColor) 已落到当前 DC；.ctl 里还会
+       直接 SelectObject(hDc, CreateFontIndirect(旋转字体)) 再 Print（vkTextBox 的
+       竖排 legend），这里再覆盖字体就会把旋转/自选字体冲掉。 */
     int oldMode = SetBkMode(hdc, TRANSPARENT);
-    COLORREF oldColor = SetTextColor(hdc, vb6_ColorToColorRef(
-        hwnd ? vb6_GetControlForeColor((void*)hwnd) : 0));
 
     const wchar_t* p = text ? text : L"";
     int len = (int)wcslen(p);
@@ -2854,22 +2885,10 @@ void vb6_UserControl_Print(BSTR text) {
         TEXTMETRICW tm;
         if (GetTextMetricsW(hdc, &tm)) sz.cy = tm.tmHeight;
     }
-
-    SetTextColor(hdc, oldColor);
     SetBkMode(hdc, oldMode);
-    if (hNew) {
-        if (hOld) SelectObject(hdc, hOld);
-        DeleteObject(hNew);
-    }
     int linePx = sz.cy;
-    double newY = uy + vb6_ScalePxToUser((double)linePx, vb6_UserControl_ScaleMode, 1);
-    if (hwnd) {
-        vb6_SetCurrentX((void*)hwnd, 0.0f);
-        vb6_SetCurrentY((void*)hwnd, (float)newY);
-    } else {
-        vb6_UserControl_CurrentX = 0.0f;
-        vb6_UserControl_CurrentY = (float)newY;
-    }
+    vb6_UserControl_CurrentX = 0.0f;
+    vb6_UserControl_CurrentY = (float)(uy + vb6_ScalePxToUser((double)linePx, mode, 1));
 }
 
 // Fix <vbeclipse>: `UserControl.Line (x1,y1)-(x2,y2), [color], [mode]`

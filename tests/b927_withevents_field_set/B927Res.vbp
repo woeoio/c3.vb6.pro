@@ -1,0 +1,6 @@
+Type=Exe
+Class=B927Sink; B927Sink.cls
+Class=B927Source; B927Source.cls
+Module=B927Main; B927Main.bas
+Startup="Sub Main"
+ExeName32="B927Res.exe"

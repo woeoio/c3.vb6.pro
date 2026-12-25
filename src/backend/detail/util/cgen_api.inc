@@ -506,6 +506,10 @@
     void setClassFieldKindMap(const std::unordered_map<std::string, std::unordered_map<std::string, Vb6Type>>* m) {
         classFieldKindMap_ = m;
     }
+    // WithEvents 字段跨对象 Set 接线表 (driver 同一趟预扫描).
+    void setClassWithEventsFieldMap(const ClassWithEventsFieldMap* m) {
+        classWithEventsFieldMap_ = m;
+    }
     // 第392格: 「类 → As New 字段 → 目标类名」表 —— 与上面那张同形、同一个建表趟。
     void setClassNewFieldMap(const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>* m) {
         classNewFieldMap_ = m;

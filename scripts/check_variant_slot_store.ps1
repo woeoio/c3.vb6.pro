@@ -303,7 +303,9 @@ foreach ($v in $bstrByFile169.Values) { $bstrTotal169 += $v }
 # 第六十二刀 (§B171) 的第三站是**同一问的第三个读点** (isDefinitelyVariantExpr 的成员读分支), 不是新抄一份答案; 它同时把「尾注 variant 词」收进 cExprIsVariantSlotFieldRead 一处 (见 R9).
 # §11.144/§11.145 (第 162/163 刀): 晚绑定 ByRef 实参那一问 —— 类字段 (MemberAccessExpr) 与
 # With 成员 (WithMemberExpr) 各问一次「这枚字段是哪一档」，与读侧那三站同一个出口，不是新抄一份答案。
-$WantReadAsk170 = [ordered]@{ 'cgen_util_type.cpp' = 4; 'cgen_util_com.cpp' = 2 }
+# b907/b910 (账 #305 第 85 刀): isWholeArrayRef 的类字段遮蔽判定也问一次同一张表
+# (类内字段与全局同名数组时先认类字段，不能按裸名当全局数组取 BaseName) —— 第 5 站，不是新表。
+$WantReadAsk170 = [ordered]@{ 'cgen_util_type.cpp' = 5; 'cgen_util_com.cpp' = 2 }
 $KnownAskFiles170 = @('cgen_api.inc', 'cgen_state.inc', 'driver_codegen_fieldkind_scan.inc',
                       'cgen_assign_prop_write.inc', 'cgen_util_type.cpp', 'cgen_util_com.cpp')
 $askByFile170 = @{}
@@ -316,7 +318,7 @@ foreach ($k in $WantReadAsk170.Keys) {
     $g170 = 0
     if ($askByFile170.ContainsKey($k)) { $g170 = $askByFile170[$k] }
     if ($g170 -ne $WantReadAsk170[$k]) {
-        $bad += ('R8 ' + $k + ' 问 classFieldKind ' + $g170 + ' 处, 名单钉的是 ' + $WantReadAsk170[$k] + ' (点号 + With + 认槽三站读侧 + §B184 写侧那一问)')
+        $bad += ('R8 ' + $k + ' 问 classFieldKind ' + $g170 + ' 处, 名单钉的是 ' + $WantReadAsk170[$k] + ' (点号 + With + 认槽三站读侧 + §B184 写侧那一问 + b907 类字段遮蔽数组认槽)')
     }
 }
 foreach ($k in $askByFile170.Keys) {

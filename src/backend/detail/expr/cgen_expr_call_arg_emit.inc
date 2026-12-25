@@ -251,6 +251,24 @@
            VariantToString / wrapToBSTR / boxToVariant 那一层包装全在下面, 于是包装套在
            读入口**外面**, 与 4a "外层 vb6_ChkInt 照旧套着" 同款。 */
         argVal = extenderMemberReadExpr(argVal);
+        // b910: StdPicture / IPictureDisp 变量传给整数/句柄形参 (如 DrawIconEx 的 hIcon
+        // As Long): VB6 折对象默认成员 StdPicture.Handle，C 侧必须取 IPicture::get_Handle，
+        // 不能把 IPicture* 指针当 HICON 传 (vkListBox.DrawItemIcon 文件/文件夹/磁盘图标全丢)。
+        if (i < calleeParams.size() && !argVal.empty()
+            && argVal.find("vb6_PictureHandleOf") == std::string::npos
+            && (calleeParams[i].type == Vb6Type::Long || calleeParams[i].type == Vb6Type::Integer
+                || calleeParams[i].type == Vb6Type::LongPtr)) {
+            std::string pv = argVal;
+            bool pvOk = !pv.empty() && (std::isalpha((unsigned char)pv[0]) || pv[0] == '_');
+            for (char ch : pv) {
+                if (!(std::isalnum((unsigned char)ch) || ch == '_' || ch == '.' || ch == '>' || ch == '-')) { pvOk = false; break; }
+            }
+            if (pvOk) {
+                for (char& ch : pv) ch = (char)std::tolower((unsigned char)ch);
+                if (knownPictureVars_.count(pv))
+                    argVal = "(int64_t)(intptr_t)vb6_PictureHandleOf((void*)(" + argVal + "), (int32_t*)0)";
+            }
+        }
         // Fix RND-SEQ: `Rnd(v)` / `Randomize v` 的种子在 VB6 运行期按 Variant→double 取
         // (rtcRandomize 收 VARIANT*, rtcRandomNext 收 Single)。这两枚内置没登记
         // calleeParams (见 builtin_funcs.inc 的说明), 所以 Variant 实参在这里显式提值 ——
@@ -329,6 +347,14 @@
                     // 不能取地址写入): `&(TOOLTIPS_CLASS)` → C2102 "&"要求左值
                     // (ucTreeView ClsTreeExplorer.c:249 实证)。只有变量类符号才是左值。
                     auto* ie = static_cast<IdentifierExpr*>(pa);
+                    // 局部变量/形参优先于同名全局符号（VB6 名字遮蔽）：
+                    // vkListBox.GetFileName 的形参 `Path` 被工程里同名全局符号遮蔽，旧逻辑
+                    // 误判成"非左值"，ByVal String 出参（PathStripPath）不回写。
+                    {
+                        std::string lname = ie->name;
+                        std::transform(lname.begin(), lname.end(), lname.begin(), ::tolower);
+                        if (knownLocalVars_.count(lname) || currentParamNames_.count(lname)) return true;
+                    }
                     const Symbol* is = symTab_.lookup(ie->name);
                     /* 局部变量/形参不在全局符号表 (symTab_) 里 —— 查不到时按旧行为当左值。
                        此前 return false 误伤了 Declare 的 ByRef String 出参:
@@ -2293,7 +2319,32 @@
                                 if (!propRW148) {
                                     const std::string addr253 = byRefElementAddressExpr(argVal, cType);
                                     if (addr253.empty()) {
-                                        argVal = "(&(" + cType + "){" + argVal + "})";
+                                        // Fix (5.1 综合测试 vkFrame 渐变全白/饱和): Declare 的 ByRef 数值标量实参
+                                        // （典型 `MoveToEx hdc, x, y, 0&`，声明是 ByRef Long，但 GDI 按
+                                        // POINT*(8 字节) 写 lpPoint）—— 原先发 `&(int32_t){0L}` 只有 4 字节，
+                                        // API 回写 8/16 字节会踩掉编译器紧邻摆放的其它局部量（实测踩掉
+                                        // FillGradientW 的 lSigne/斜率，渐变退化成纯色或 4px 内饱和成白）。
+                                        // VB6 的 ByRef 临时量是带余量的实栈存储，这里同样落一枚 16 字节、
+                                        // 8 字节对齐的实临时，先按形参类型写入初值再取址，语义不变且不再越界。
+                                        bool padByRefDeclare = false;
+                                        if (calleeIsDeclare && !isClassSlot092r) {
+                                            padByRefDeclare = (cType == "int32_t" || cType == "int16_t"
+                                                || cType == "int8_t" || cType == "uint32_t"
+                                                || cType == "uint16_t" || cType == "uint8_t"
+                                                || cType == "int64_t" || cType == "uint64_t"
+                                                || cType == "float" || cType == "double"
+                                                || cType == "bool");
+                                        }
+                                        if (padByRefDeclare) {
+                                            std::string padTmp = "_vb6_argpad" + std::to_string(tempCounter_++);
+                                            c_.addPending("union { int64_t _i[2]; double _d[2]; unsigned char _b[16]; } "
+                                                          + padTmp + " = {0};");
+                                            c_.addPending("*(" + cType + "*)" + padTmp + "._b = (" + cType
+                                                          + ")(" + argVal + ");");
+                                            argVal = "((" + cType + "*)" + padTmp + "._b)";
+                                        } else {
+                                            argVal = "(&(" + cType + "){" + argVal + "})";
+                                        }
                                     } else {
                                         argVal = addr253;
                                     }
@@ -2427,3 +2478,7 @@
                 }
             }
         }
+
+
+
+

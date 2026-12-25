@@ -107,10 +107,12 @@ void CCodeGen::emitClassFactory(Module& module) {
     // (`vb6_FindCoClassDesc("<模块名>")`), 不需要在类工厂里再存一份 desc。
     // 未进 coclass 表的类 (Instancing 不是 MultiUse/SingleUse、无 Public 成员等) 查不到
     // → 传 NULL → 不登记。
-    if (isDll_) {
+    // b909: 标准 EXE 也登记 —— 晚绑定 DispView 入口 (vb6_ComDispViewIn) 靠这张弱表
+    // 把 `As Object` 槽里存的裸工程类实例（如 clsFastCollection.Item(x)）临时包成
+    // IDispatch 视图，否则 `Col.Item(x).Height` 全判 notdispatchable 读空。
+    // EXE 同样链了完整 coclass 表 (ExeComBridge 01)，查不到 desc 的类仍不登记。
     c_.emitLine("{ const vb6_CoClassDesc* _d = vb6_FindCoClassDesc(\"" + cIdent(module.moduleName) + "\");");
-    c_.emitLine("  if (_d) vb6_RegisterProjectClassInstance((void*)me, _d);  /* Fix <vbeclipse> rev30 */ }");
-    }
+    c_.emitLine("  if (_d) vb6_RegisterProjectClassInstance((void*)me, _d);  /* Fix <vbeclipse> rev30 / b909 */ }");
     emitIfaceNewInit(module);  // tB Interface 契约 (B04): me->__iv_<I>.vt = &vb6_ivtbl_<I>_for_<C>
     emitClassVirtNewInit(module);  // tB Inherits (B08d): me->__cvtbl = &vb6_cvtbl_<本类>_impl
 
@@ -382,9 +384,7 @@ void CCodeGen::emitClassFactory(Module& module) {
     // 登记了就必须在实例真被拆掉之前撤下来。否则地址留在表里 (地址复用后按旧指针查会答旧类),
     // 且登记计数只增不减 ⇒ 累计建过 VB6_PROJCLASS_MAX 枚实例之后新实例一个都登记不进去。
     // 闸与登记腿同一道 isDll_ (非 ActiveX 从来没喂过那张表, 也就不发这一行 ⇒ 产物零移动)。
-    if (isDll_) {
-    c_.emitLine("vb6_UnregisterProjectClassInstance((void*)me);  /* (b) 档注销腿: 与登记同一道闸 */");
-    }
+    c_.emitLine("vb6_UnregisterProjectClassInstance((void*)me);  /* (b) 档注销腿: 与登记同一道闸 / b909 */");
     c_.emitLine("vb6_Free(me);");
     if (destroyHasTerm) {
         // 尾巴拆完了, 号才交出去: COM 出厂那一腿由 ComObj_Release 的帧接住(照旧记一条带号诊断),

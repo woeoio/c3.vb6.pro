@@ -1425,3 +1425,8 @@
 // (re-embed touch b890: forms 填充/样式热路径 — Line BF/Cls/底色缓存 GDI 实心刷、FontSize/FontName 同值不读 LOGFONT、ForeColor 同色不整窗失效)
 // (re-embed touch b891: 文本/DC 热路径 — AutoRedraw 的 TextWidth/Height 与 .hDC 不再每次 GetDC+ReleaseDC、Print 预问一次 ScaleMode 共用换算)
 // (b895: Beta 1.3 VBDX9 综合测试 — vb6_di_stubs.c 补 mouse_event/joyGet* 与 VBDX9.TLB [dllimport] 的 d3d9/d3dx9 动态转发桩; 修正注释闭合)
+// rtl-touch: 2026-12-25 vkTextBox hm;
+// rtl-touch: 2026-12-25 b914 Variant picture handle;;
+// rtl-touch: 2026-12-25 b915 AutoRedraw ARDC paint + Image cache + modal pump timer + picture refcount;
+// rtl-touch: 2026-12-26 b933 ImageList legacy 22B-wrapped DIB + LoadPicture handle-kind fallback;
+// rtl-touch: 2026-12-26 b933 palette 8bpp wrapped DIB;

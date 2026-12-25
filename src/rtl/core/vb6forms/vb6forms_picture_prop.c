@@ -223,14 +223,24 @@ static IPictureDisp* vb6_WrapGdiHandleAsPictureDisp(HWND hw, HANDLE hGdi) {
     return pNew;
 }
 
-/* 存一枚 IPictureDisp 到窗口 (含保险引用); 旧的那枚连保险引用一并归还。 */
+/* 存一枚 IPictureDisp 到窗口: 接管调用方的 QI 引用, 再加一枚保险引用 ——
+ * 窗口属性上始终持有 2 枚引用 (缓存 + 保险), 替换/清空时一并归还两枚。
+ * b915: 以前 Store 只 AddRef 一次 (+保险) 后调用方又 Release 一次自己 QI 来的引用,
+ * 属性里实际只剩 1 枚, 而替换/清空却 Release 两枚 → 每 tick 少一枚引用计数,
+ * 同一 StdPicture 对象被提前释放, VB6_IPicture 变悬垂指针, ImagePaintHelper
+ * 调 get_Width 时在已复用堆块上崩溃 (C3_OCX_NO_DLGMSG=1 下 vkTimer 一跑就 0xC0000374/AV)。 */
 static void vb6_StorePictureDisp(HWND hw, IPictureDisp* pDisp) {
-    if (!hw) return;
+    if (!hw) { if (pDisp) pDisp->lpVtbl->Release(pDisp); return; }
     IPictureDisp* pOld = (IPictureDisp*)GetPropW(hw, L"VB6_IPictureDisp");
-    if (pDisp) pDisp->lpVtbl->AddRef(pDisp);
-    if (!SetPropW(hw, L"VB6_IPictureDisp", (HANDLE)pDisp)) {
-        if (pDisp) pDisp->lpVtbl->Release(pDisp);
-        return;
+    if (pDisp) {
+        pDisp->lpVtbl->AddRef(pDisp);   /* 保险引用: 调用方的 QI 引用直接归缓存 + 这枚保险 = 2 */
+        if (!SetPropW(hw, L"VB6_IPictureDisp", (HANDLE)pDisp)) {
+            pDisp->lpVtbl->Release(pDisp);   /* 保险 */
+            pDisp->lpVtbl->Release(pDisp);   /* 调用方移交的 QI 引用 */
+            return;
+        }
+    } else {
+        if (!SetPropW(hw, L"VB6_IPictureDisp", (HANDLE)NULL)) return;
     }
     if (pOld) { pOld->lpVtbl->Release(pOld); pOld->lpVtbl->Release(pOld); }
 }
@@ -319,7 +329,8 @@ void vb6_SetControlPicture(void* hwnd, void* hPicture) {
     WCHAR className[256] = {0};
     GetClassNameW(hw, className, 256);
     
-    if (wcsicmp(className, L"STATIC") == 0) {
+    HDC arRaw = (HDC)GetPropW(hw, L"VB6_AutoRedrawDC");
+    if (wcsicmp(className, L"STATIC") == 0 && !arRaw) {
         /* STATIC 承载 Picture, 依 kind 分派 SS_* + STM_SETIMAGE。 */
         if (hPicture) {
             LONG style = GetWindowLongW(hw, GWL_STYLE);
@@ -349,6 +360,9 @@ void vb6_SetControlPicture(void* hwnd, void* hPicture) {
     }
 
     vb6_MirrorPictureToAutoRedraw(hw);
+    /* b915: AutoRedraw 控件 (有 ARDC) 不走 STATIC/STM_SETIMAGE 同步上屏，
+     * 只镜像进记忆位图并无擦除地标脏，WM_PAINT 从 ARDC 整幅贴出 → 无白闪。 */
+    if (arRaw) InvalidateRect(hw, NULL, FALSE);
 
     /* AutoSize: if enabled, resize to fit picture */
     int autoSize = vb6_GetPictureAutoSize(hwnd);
@@ -430,8 +444,7 @@ void vb6_SetControlPictureFromCom(void* hwnd, void* pPictureDisp) {
         HRESULT hrD = pUnk->lpVtbl->QueryInterface(pUnk, &local_IID_IPictureDisp2,
                                                    (void**)&pDispIn);
         if (SUCCEEDED(hrD) && pDispIn) {
-            vb6_StorePictureDisp(hw, pDispIn);
-            pDispIn->lpVtbl->Release(pDispIn);   /* 缓存里已含引用 */
+            vb6_StorePictureDisp(hw, pDispIn);   /* 接管这里 QI 得到的引用 + 一枚保险 */
         }
     }
 
@@ -470,7 +483,7 @@ void vb6_SetControlPictureFromCom(void* hwnd, void* pPictureDisp) {
     }
 
     if (!fFormAutoRedraw) vb6_InstallImageSubclass(hwnd);
-    InvalidateRect(hw, NULL, TRUE);
+    InvalidateRect(hw, NULL, GetPropW(hw, L"VB6_AutoRedrawDC") ? FALSE : TRUE);
 
     /* Fix <c3-menu3d>: COM 路径的 AutoRedraw 镜像缺位。PictureBox 设 Visible=False
      * (3DMenu Form_Load 里 With ImgMenu(i) : .Visible=False) 时 WM_PAINT 永不触发,
@@ -806,16 +819,15 @@ static LRESULT CALLBACK vb6_ImageSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
             // 两边一致，改了反而多一层风险。
             {
                 HDC arPaint = (HDC)GetPropW(hwnd, L"VB6_AutoRedrawDC");
-                int hasPic = (GetPropW(hwnd, L"VB6_IPicture") != NULL
-                              || GetPropW(hwnd, L"VB6_Picture") != NULL);
-                if (arPaint && !hasPic && arPaint != hdc) {
+                /* b915: AutoRedraw 控件上屏一律以记忆位图 (ARDC) 为唯一真相 ——
+                 * Picture 与用户 Line/Print/StretchBlt 都同步落入 ARDC；以前有
+                 * Picture 时改走 ImagePaintHelper 从 Picture 重造画面，既抹掉覆盖
+                 * 其上的绘制，又造成 vkBar 进度条逐帧白闪。无 ARDC 才走旧路。 */
+                if (arPaint && arPaint != hdc) {
                     RECT rcPaint; GetClientRect(hwnd, &rcPaint);
                     BitBlt(hdc, 0, 0, rcPaint.right, rcPaint.bottom, arPaint, 0, 0, SRCCOPY);
                 } else {
                     vb6_ImagePaintHelper(hwnd, hdc);
-                    /* Fix P-BMP-3D: 屏幕画完再补一张进 AutoRedraw 记忆位图, 保证
-                     * `.hdc` 来源 (VB6_AutoRedrawDC) 与所见一致 — 也覆盖 AutoRedraw
-                     * 在 .Picture 指派之后才建记忆 DC 的场景。 */
                     if (arPaint && arPaint != hdc) vb6_ImagePaintHelper(hwnd, arPaint);
                 }
             }
@@ -830,9 +842,7 @@ static LRESULT CALLBACK vb6_ImageSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
              * 记忆位图贴 (PrintWindow/打印抓的就是这一趟; 否则截图里永远是背景色,
              * 与屏上不一致)。 */
             HDC arPrint = (HDC)GetPropW(hwnd, L"VB6_AutoRedrawDC");
-            int hasPicPrint = (GetPropW(hwnd, L"VB6_IPicture") != NULL
-                               || GetPropW(hwnd, L"VB6_Picture") != NULL);
-            if (arPrint && !hasPicPrint && arPrint != hdc) {
+            if (arPrint && arPrint != hdc) {
                 RECT rcPrint; GetClientRect(hwnd, &rcPrint);
                 BitBlt(hdc, 0, 0, rcPrint.right, rcPrint.bottom, arPrint, 0, 0, SRCCOPY);
             } else {
@@ -872,6 +882,11 @@ static LRESULT CALLBACK vb6_ImageSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LP
         if (pPic) {
             pPic->lpVtbl->Release(pPic);
             RemovePropW(hwnd, L"VB6_IPicture");
+        }
+        {   /* b915: Image 属性缓存 (FormGetImagePicture) 随窗口释放 */
+            IPicture* pImgCache = (IPicture*)GetPropW(hwnd, L"VB6_ImagePictureCache");
+            if (pImgCache) { RemovePropW(hwnd, L"VB6_ImagePictureCache"); pImgCache->lpVtbl->Release(pImgCache); }
+            RemovePropW(hwnd, L"VB6_ImagePictureCacheBmp");
         }
         /* Fix <Command2>: 懒包出来的 IPictureDisp 缓存也在这里归还 */
         vb6_ClearPictureDisp(hwnd);
@@ -1172,13 +1187,44 @@ void* vb6_FormGetImagePicture(void* hwnd) {
         fprintf(stderr, "[FPP] GetImage hw=%p bmp=%p\n", hw, (void*)hbm);
         fflush(stderr);
     }
-    if (!hbm) return NULL;
+    if (!hbm) {
+        IPicture* old = (IPicture*)GetPropW(hw, L"VB6_ImagePictureCache");
+        if (old) { RemovePropW(hw, L"VB6_ImagePictureCache"); old->lpVtbl->Release(old); }
+        RemovePropW(hw, L"VB6_ImagePictureCacheBmp");
+        return NULL;
+    }
+    /* b915: 每窗口缓存一枚 IPicture 并登记进 Picture 注册表 ——
+     * 以前每次都新建且不登记，`pct.Picture = tpn.Image` 把 IPicture* 当裸
+     * HBITMAP 喂给 STATIC / ImagePaintHelper，逐帧白闪。缓存让返回指针可借
+     * 给 SetControlPictureFromCom (由它 AddRef) 且不再每 tick 泄漏对象。 */
+    {   IPicture* cached = (IPicture*)GetPropW(hw, L"VB6_ImagePictureCache");
+        HBITMAP cachedBmp = (HBITMAP)GetPropW(hw, L"VB6_ImagePictureCacheBmp");
+        if (cached && cachedBmp == hbm) return (void*)cached;
+        if (cached) {
+            RemovePropW(hw, L"VB6_ImagePictureCache");
+            cached->lpVtbl->Release(cached);
+        }
+        RemovePropW(hw, L"VB6_ImagePictureCacheBmp");
+    }
     ZeroMemory(&pd, sizeof(pd));
     pd.cbSizeofstruct = sizeof(pd);
     pd.picType = PICTYPE_BITMAP;
     pd.bmp.hbitmap = hbm;
     pd.bmp.hpal = NULL;
     if (FAILED(OleCreatePictureIndirect(&pd, &IID_IPicture, FALSE, (void**)&pPic))) return NULL;
+    vb6_PictureRegister((void*)pPic);
+    SetPropW(hw, L"VB6_ImagePictureCache", (HANDLE)pPic);
+    SetPropW(hw, L"VB6_ImagePictureCacheBmp", (HANDLE)hbm);
     return (void*)pPic;
+}
+
+/* b915: SetAutoRedraw 建好 ARDC 后把已存在的 Picture 镜进去 —— 否则
+ * AutoRedraw 控件 WM_PAINT 以 ARDC 为唯一真相时，先设 Picture 后开
+ * AutoRedraw 的控件会丢图。 */
+void vb6_AutoRedrawMirrorExisting(void* hwnd) {
+    HWND hw = (HWND)hwnd;
+    if (!hw) return;
+    if (GetPropW(hw, L"VB6_IPicture") || GetPropW(hw, L"VB6_Picture"))
+        vb6_MirrorPictureToAutoRedraw(hw);
 }
 

@@ -1,0 +1,5 @@
+Type=Exe
+Module=B911Main; B911Main.bas
+Class=B911Bar; B911Bar.cls
+Startup="Sub Main"
+ExeName32="B911Res.exe"

@@ -56,6 +56,15 @@ static vb6_draw_dc_t vb6_DrawAcquire(void* hwndOrNull) {
     out.fromPaint = FALSE;
     // Printer 那一路传进来的不是 HWND (由 vb6_DrawAcquirePrinter 单独处理)。
     if (!hw) return out;
+    // UC 带 AutoRedraw 时唯一的绘图面是它自己的持久位图 (r->adSurf.memDC)；
+    // 生成码里 UC 内部的裸 Line/PSet/Circle 仍以 host hwnd 调用 vb6_Form_Line，
+    // 不接这一档就会画到屏幕 DC、下一帧 WM_PAINT 又被 adSurf 盖回底色
+    // (vkVScrollPrivate/vkHScrollPrivate 的滚动条整块变灰的直接原因)。
+    {
+        extern HDC vb6_UC_AutoRedrawDCForHwnd(void* hw);
+        HDC ucad = vb6_UC_AutoRedrawDCForHwnd(hw);
+        if (ucad) { out.dc = ucad; out.fromPaint = TRUE; return out; }
+    }
     // 账 #234: 「这枚窗口的绘图 DC 从哪儿来」不在本文件再答一遍 —— 派发期先问
     // VB6_PaintDC、否则 GetDC、fromPaint 那张不 Release, 这一整条口径的唯一权威是
     // vb6forms_ctrl.c 的 vb6_ControlDrawDC (账 #185/#196 收口)。以前这里另写了一份,

@@ -394,9 +394,28 @@ void CCodeGen::visit(WithMemberExpr& node) {
                 if (!asCallCallee_) {
                     std::vector<ParameterInfo> params;
                     bool isBuiltin = false;
-                    if (findClassMemberCallParams(info.className, node.memberName,
-                                                   params, isBuiltin)
-                        && !params.empty() && !isBuiltin) {
+                    bool gotParams = false;
+                    // b918: Property Get 与 Property Set 同名且 Get 无参
+                    // (vkSysTray.ctl `Property Get Icon() As Picture` /
+                    //  `Property Set Icon(NewPic As Picture)`) 时，
+                    // findClassMemberCallParams 在跨模块符号链上会拿到写方向
+                    // (Set) 的形参表，给无参 getter 硬补一枚 `&(void*){0}`：
+                    //   vb6_vkSysTray_prop_get_Icon(with) → prop_get_Icon(with, &(void*){0})
+                    // 随后 SetStmt 的 Pattern C/D2 把这段文本改写成
+                    //   prop_set_Icon(with, &(void*){0}, <Picture>)
+                    // 被调方把第 2 实参当 NewPic（= NULL）→ tPic 永远 Nothing，
+                    // LAUNCH ME 点“托盘1/托盘2” AddToTray 在 `If tPic Is Nothing`
+                    // 处静默退出，托盘图标不出现。读方向必须问读方向主人
+                    // findClassMemberGetParams（与 Fix 240b 同一条尺）。
+                    if (funcName.find("_prop_get_") != std::string::npos) {
+                        gotParams = findClassMemberGetParams(info.className,
+                                                             node.memberName, params);
+                    } else {
+                        gotParams = findClassMemberCallParams(info.className,
+                                                              node.memberName,
+                                                              params, isBuiltin);
+                    }
+                    if (gotParams && !params.empty() && !isBuiltin) {
                         std::string argList = tempVar;
                         for (size_t i = 0; i < params.size(); i++) {
                             const auto& param = params[i];

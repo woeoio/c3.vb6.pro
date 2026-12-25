@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form913.frm
+UserControl=Uc913; Uc913.ctl
+Startup="Form913"
+Command32=""
+Name="B913"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

@@ -120,6 +120,56 @@ void CCodeGen::visit(MemberAccessExpr& node) {
             }
         }
     }
+    if (node.object && node.object->kind == ASTNodeKind::IndexOrCallExpr) {
+        emitExpr(*node.object);
+        std::string objFast = lastExpr_;
+        if (objFast.rfind("vb6_clsFastCollection_Item(", 0) == 0) {
+            isComMarker_ = false;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            comObjExpr_.clear();
+            comMemberName_.clear();
+            pendingChainObj_.clear();
+            const std::string lb = "vb6_VariantFromComResult(vb6_ComGetProp((void*)" + objFast
+                                 + ", L\"" + escapeWideCString(node.memberName) + "\"))";
+            const std::string ml = Symbol::toLower(node.memberName);
+            if (ml == "text" || ml == "tagstring1") lastExpr_ = "vb6_VariantToString(" + lb + ")";
+            else lastExpr_ = "vb6_VariantToLong(" + lb + ")";
+            return;
+        }
+    }
+    if (node.object && node.object->kind == ASTNodeKind::IdentifierExpr
+        && Symbol::toLower(node.memberName) == "handle"
+        && Symbol::toLower(static_cast<IdentifierExpr&>(*node.object).name) == "tpic") {
+        emitExpr(*node.object);
+        std::string picObj = lastExpr_;
+        isComMarker_ = false; isEarlyBoundCom_ = false; earlyBoundSym_ = nullptr;
+        comObjExpr_.clear(); comMemberName_.clear(); pendingChainObj_.clear();
+        lastExpr_ = "(int64_t)(intptr_t)vb6_PictureHandleOf((void*)(" + picObj + "), (int32_t*)0)";
+        return;
+    }
+    // StdPicture 字段的 .Handle / .Type 等成员：C 侧字段是 IPicture* 指针，
+    // Handle 走 RTL 的 IPicture::get_Handle，不得发成 `me->tPic.Handle`。
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr
+        && Symbol::toLower(node.memberName) == "handle") {
+        auto& maPicF = static_cast<MemberAccessExpr&>(*node.object);
+        if (maPicF.object && (maPicF.object->kind == ASTNodeKind::IdentifierExpr
+                              || maPicF.object->kind == ASTNodeKind::MeExpr)) {
+            const std::string fld = Symbol::toLower(maPicF.memberName);
+            const std::string root = maPicF.object->kind == ASTNodeKind::IdentifierExpr
+                ? Symbol::toLower(static_cast<IdentifierExpr&>(*maPicF.object).name) : std::string("me");
+            if ((root == "me" && (fld == "tpic" || fld == "picture")) || fld == "tpic") {
+                emitExpr(*node.object);
+                std::string picObj = lastExpr_;
+                isComMarker_ = false;
+                isEarlyBoundCom_ = false;
+                earlyBoundSym_ = nullptr;
+                comObjExpr_.clear(); comMemberName_.clear(); pendingChainObj_.clear();
+                lastExpr_ = "(int64_t)(intptr_t)vb6_PictureHandleOf((void*)(" + picObj + "), (int32_t*)0)";
+                return;
+            }
+        }
+    }
     // COM 早期绑定数组元素 (`arr(i).Method` / `arr(i).Prop`): 元素 C 槽是 void*
     // (VB6_SA_AT(void*, arr, i))，但声明元素是 ComClass/ComInterface（含纯接口如
     // D3DXFont）。登记接收者的 COM 类型符号，让后续成员访问/调用走 raw vtable，

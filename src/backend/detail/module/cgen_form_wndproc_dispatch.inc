@@ -897,8 +897,10 @@
 
     // P14.4.1e: WM_KEYDOWN/WM_CHAR -> Form_KeyDown/KeyPress (仅当处理器存在时)
     {
-        std::string keyDownFn = cProcName("Form_KeyDown", AccessLevel::Private);
-        if (symTab_.lookup(formName + "_KeyDown") || symTab_.lookup("Form_KeyDown")) {
+        Symbol* keyDownSym = symTab_.lookup(formName + "_KeyDown");
+        if (!keyDownSym) keyDownSym = symTab_.lookup("Form_KeyDown");
+        std::string keyDownFn = cProcName(keyDownSym ? keyDownSym->name : "Form_KeyDown", AccessLevel::Private);
+        if (keyDownSym) {
             c_.emitLine("case WM_KEYDOWN: {");
             c_.indent();
             c_.emitLine("{ int16_t vb6_keyCode = (int16_t)wParam; int16_t vb6_shift = 0; if (GetKeyState(VK_SHIFT) & 0x8000) vb6_shift |= 1; if (GetKeyState(VK_CONTROL) & 0x8000) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
@@ -909,8 +911,10 @@
         }
     }
     {
-        std::string keyPressFn = cProcName("Form_KeyPress", AccessLevel::Private);
-        if (symTab_.lookup(formName + "_KeyPress") || symTab_.lookup("Form_KeyPress")) {
+        Symbol* keyPressSym = symTab_.lookup(formName + "_KeyPress");
+        if (!keyPressSym) keyPressSym = symTab_.lookup("Form_KeyPress");
+        std::string keyPressFn = cProcName(keyPressSym ? keyPressSym->name : "Form_KeyPress", AccessLevel::Private);
+        if (keyPressSym) {
             c_.emitLine("case WM_CHAR: {");
             c_.indent();
             c_.emitLine("{ int16_t vb6_keyAscii = (int16_t)wParam;");
@@ -922,8 +926,10 @@
     }
     // P18-B: Form_KeyUp (WM_KEYUP)
     {
-        std::string keyUpFn = cProcName("Form_KeyUp", AccessLevel::Private);
-        if (symTab_.lookup(formName + "_KeyUp") || symTab_.lookup("Form_KeyUp")) {
+        Symbol* keyUpSym = symTab_.lookup(formName + "_KeyUp");
+        if (!keyUpSym) keyUpSym = symTab_.lookup("Form_KeyUp");
+        std::string keyUpFn = cProcName(keyUpSym ? keyUpSym->name : "Form_KeyUp", AccessLevel::Private);
+        if (keyUpSym) {
             c_.emitLine("case WM_KEYUP: {");
             c_.indent();
             c_.emitLine("{ int16_t vb6_keyCode = (int16_t)wParam; int16_t vb6_shift = 0; if (GetKeyState(VK_SHIFT) & 0x8000) vb6_shift |= 1; if (GetKeyState(VK_CONTROL) & 0x8000) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
@@ -935,12 +941,18 @@
     }
     // P18-B: Form_MouseDown/MouseUp/MouseMove (WM_LBUTTONDOWN/UP/MOVE)
     {
-        std::string mouseDownFn = cProcName("Form_MouseDown", AccessLevel::Private);
-        std::string mouseUpFn = cProcName("Form_MouseUp", AccessLevel::Private);
-        std::string mouseMoveFn = cProcName("Form_MouseMove", AccessLevel::Private);
-        bool hasMouseDown = symTab_.lookup(formName + "_MouseDown") || symTab_.lookup("Form_MouseDown");
-        bool hasMouseUp = symTab_.lookup(formName + "_MouseUp") || symTab_.lookup("Form_MouseUp");
-        bool hasMouseMove = symTab_.lookup(formName + "_MouseMove") || symTab_.lookup("Form_MouseMove");
+        Symbol* mouseDownSym = symTab_.lookup(formName + "_MouseDown");
+        if (!mouseDownSym) mouseDownSym = symTab_.lookup("Form_MouseDown");
+        Symbol* mouseUpSym = symTab_.lookup(formName + "_MouseUp");
+        if (!mouseUpSym) mouseUpSym = symTab_.lookup("Form_MouseUp");
+        Symbol* mouseMoveSym = symTab_.lookup(formName + "_MouseMove");
+        if (!mouseMoveSym) mouseMoveSym = symTab_.lookup("Form_MouseMove");
+        std::string mouseDownFn = cProcName(mouseDownSym ? mouseDownSym->name : "Form_MouseDown", AccessLevel::Private);
+        std::string mouseUpFn = cProcName(mouseUpSym ? mouseUpSym->name : "Form_MouseUp", AccessLevel::Private);
+        std::string mouseMoveFn = cProcName(mouseMoveSym ? mouseMoveSym->name : "Form_MouseMove", AccessLevel::Private);
+        bool hasMouseDown = mouseDownSym != nullptr;
+        bool hasMouseUp = mouseUpSym != nullptr;
+        bool hasMouseMove = mouseMoveSym != nullptr;
         // P20-43: Form_Click —— VB6 在"按下并抬起"时触发。WM_LBUTTONUP 与 MouseUp
         // 是同一条消息, **不能各自发一个 case** (C2196 case 值重复), 必须并进同一组:
         // 有 MouseUp 处理器就共用它那组 case, 在里面补一次 Click 调用。
