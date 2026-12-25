@@ -8666,6 +8666,7 @@ Test-Vbp 'b915_modal_timer_x86' "$Tests\b915_modal_timer\B915.vbp" $b915Needles 
 $b916Needles = @('B916-SRC=True', 'B916-RED=True', 'B916-ARDC=True', 'B916-DONE')
 Test-Vbp 'b916_autoredraw_image_paint' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles
 Test-Vbp 'b916_autoredraw_image_paint_x86' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles -Arch 'x86'
+# b918 fixture 的控件工程 (经 B918.vbp Object=* 引用一起编译): tests\b918_with_set_prop\Lib\B918Lib.vbp
 # b918: With 写同名属性 (Project.Class Property Get/Set 同名、Get 无参) 时，读方向形参表被跨模块  抢占的别类 Get 污染，
 # 会给 prop_get_ 补假参再改写成 prop_set_(..., 假参, 真值) ⇒ Setter 收到 NULL。b918 夹具断言 With Set .Icon 能读回。
 $b918Needles = @('B918-ICON=True', 'B918-DONE', 'B919-WL-HWND=True')
