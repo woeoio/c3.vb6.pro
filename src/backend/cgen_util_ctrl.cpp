@@ -5477,9 +5477,16 @@ std::string CCodeGen::boxToVariant(Expr* expr, const std::string& cExpr) const {
                 Symbol::toLower(static_cast<const IdentifierExpr&>(*expr).name);
             boxIsVariantVar924 = knownVariantVars_.count(boxVarLower924) > 0;
         }
+        const bool alreadyWrapper925 =
+            cExpr.find("vb6_ComObject_From") != std::string::npos;
         if (!boxCls924.empty() && classHasCoClassDesc(boxCls924)
             && !boxIsVariantVar924
             && !varHoldsComWrapper(cExpr)) {
+            // 调用方已经交来一枚现成的包装器（如 `Set v = it` 的 Set 站先 boxIntoLateSlot）：
+            // 只接管它的引用计数，绝不能再套第二层（会把包装器的 vtable 字段当 __comObj 回填）。
+            if (alreadyWrapper925) {
+                return "vb6_VariantObjectTransfer(" + cExpr + ")";
+            }
             const std::string boxed924 = boxIntoLateSlot(cExpr, expr);
             if (boxed924 != cExpr) {
                 return "vb6_VariantObjectTransfer(" + boxed924 + ")";

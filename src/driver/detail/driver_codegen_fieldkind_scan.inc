@@ -128,8 +128,8 @@
                     && !srcSymWE->eventNames.empty()) {
                     WithEventsFieldInfo weInfo;
                     weInfo.sourceClass = srcSymWE->name;
-                    weInfo.eventNames = srcSymWE->eventNames;
-                    for (const auto& evtName : weInfo.eventNames) {
+                    weInfo.sourceEvents = srcSymWE->eventNames;
+                    for (const auto& evtName : weInfo.sourceEvents) {
                         if (procNames.count(Symbol::toLower(var.name + "_" + evtName))) {
                             weInfo.handledEvents.push_back(evtName);
                         }

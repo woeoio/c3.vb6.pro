@@ -13,7 +13,7 @@
 #       5 处 = 唯一发码处 1 + ByRef 桥的进场那一句 1 + 站点那条 boxedHere 前缀判据 1 +
 #       cgen_com.cpp 的 getter 2; 其中 **按值发出**包装器的那一句
 #       (`return "(void*)vb6_ComObject_FromBorrowedInstance`) 恰好 1 处。
-#       `boxIntoLateSlot(` 恰好 5 处 = 声明 1 + 定义 1 + 站点 3 (Set / 位置实参 / 命名实参);
+#       `boxIntoLateSlot(` 恰好 7 处 = 声明 1 + 定义 1 + 站点 5 (Set / 位置实参 / 命名实参 / b216 Variant 槽 / b925 Variant 装箱站);
 #       `cParamLateSlotType(` 恰好 5 处 = 声明 1 + 定义 1 + ByVal 实参站点 2 + ByRef 桥那一问 1
 #       (桥与 ByVal 那一档**共用同一把形参声明尺**, 不许另立)。
 #   B2  「coclass 表里占一行」与「能不能装箱」是**两问** (§11.100, 第一百一十八刀):
@@ -26,8 +26,8 @@
 #       ->isLateBindClass() 恰好 3 处 (建表收集 / As New 那一支 / driver 那份工程级装箱名单)
 #       —— 少一处就是有人又开始手抄判据, 多一处回去问错那一问就是又把私有类挡在装箱外。
 #   B3  「这枚**变量**此刻装着包装器吗」只有 varHoldsComWrapper 一处回答 (cgen_api.inc): src 代码行
-#       恰好 8 处 = 定义 1 + 消费 7 (读者① typed 目标 / 读者② 类槽实参 / 读者③ Is 两臂 /
-#       登记块 / 别名复制 / 唯一发码处的槽→槽负条件); 直查 `wrappedComVars_.count` 只许剩定义
+#       恰好 9 处 = 定义 1 + 消费 8 (读者① typed 目标 / 读者② 类槽实参 / 读者③ Is 两臂 /
+#       登记块 / 别名复制 / 唯一发码处的槽→槽负条件 / b925 Variant 装箱站已包装器闸); 直查 `wrappedComVars_.count` 只许剩定义
 #       体内那 1 处, 别处必须 0 —— 179b 改问它之前那里就是一处手抄。
 #   B4  登记表只有一处写、两处销: `wrappedComVars_.insert` 恰好 1 处, `wrappedComVars_.erase`
 #       恰好 2 处 (非包装器那一支 + Variant 槽那一支)。多一处 insert 就会留下过期答案, 少一处
@@ -171,7 +171,7 @@ $nBoxFn = Count-InFiles "src\backend" $srcExts "boxIntoLateSlot\s*\("
 $nSlotParam = Count-InFiles "src\backend" $srcExts "cParamLateSlotType\s*\("
 if ($nBorrow -ne 5) { $script:bad += ("B1 FromBorrowedInstance 在 src/backend 代码行 = $nBorrow (要 5: 发码处 + ByRef 桥进场 + 站点前缀判据 + getter 2)") }
 if ($nEmit -ne 1) { $script:bad += ("B1 发出包装器那一句 = $nEmit (要 1, 只许住在唯一发码处)") }
-if ($nBoxFn -ne 6) { $script:bad += ("B1 boxIntoLateSlot( = $nBoxFn (要 6: 声明 1 + 定义 1 + 站点 4 = Set 目标槽 / Set Variant 槽 (§B216 格②) / 位置实参 / 命名实参)") }
+if ($nBoxFn -ne 7) { $script:bad += ("B1 boxIntoLateSlot( = $nBoxFn (要 7: 声明 1 + 定义 1 + 站点 5 = Set 目标槽 / Set Variant 槽 (§B216 格②) / 位置实参 / 命名实参 / b925 Variant 装箱站)") }
 if ($nSlotParam -ne 5) { $script:bad += ("B1 cParamLateSlotType( = $nSlotParam (要 5: 声明 1 + 定义 1 + ByVal 站点 2 + ByRef 桥 1)") }
 
 # B2
@@ -194,8 +194,8 @@ $nAsk = Count-InFiles "src" $srcExts "varHoldsComWrapper\s*\("
 $nAskDef = @([regex]::Matches((Text-Of $apiRel), "varHoldsComWrapper\s*\(")).Count
 $nRawElse = Count-InFiles "src\backend" $srcExts "wrappedComVars_\.count" $apiRel
 $nRawDef = @([regex]::Matches((Text-Of $apiRel), "wrappedComVars_\.count")).Count
-if ($nAsk -ne 8 -or $nAskDef -ne 1) {
-    $script:bad += ("B3 varHoldsComWrapper 全 src/定义内 = $nAsk/$nAskDef (要 8/1: 定义 1 + 消费 7)")
+if ($nAsk -ne 9 -or $nAskDef -ne 1) {
+    $script:bad += ("B3 varHoldsComWrapper 全 src/定义内 = $nAsk/$nAskDef (要 9/1: 定义 1 + 消费 8)")
 }
 if ($nRawElse -ne 0 -or $nRawDef -ne 1) {
     $script:bad += ("B3 直查 wrappedComVars_.count 别处/定义内 = $nRawElse/$nRawDef (要 0/1)")

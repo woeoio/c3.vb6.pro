@@ -794,7 +794,7 @@
                     c_.emitLine("if (" + srcVarWE + "->events) {");
                     c_.indent();
                     c_.emitLine(srcVarWE + "->events->handler = (void*)" + ownerWE + ";");
-                    for (const auto& evtName : weInfo.eventNames) {
+                    for (const auto& evtName : weInfo.sourceEvents) {
                         bool handledWE = false;
                         for (const auto& hEvt : weInfo.handledEvents) {
                             if (Symbol::toLower(hEvt) == Symbol::toLower(evtName)) {

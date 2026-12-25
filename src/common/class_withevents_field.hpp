@@ -11,7 +11,7 @@
 // `Field_Event` handlers (generated in the receiver class's own module).
 struct WithEventsFieldInfo {
     std::string sourceClass;               // event source class name
-    std::vector<std::string> eventNames;   // all Public Event names of source class
+    std::vector<std::string> sourceEvents;  // all Public Event names of source class
     std::vector<std::string> handledEvents; // subset that has a Field_Event handler
 };
 
