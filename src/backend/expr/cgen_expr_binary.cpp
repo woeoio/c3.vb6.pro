@@ -438,9 +438,34 @@ void CCodeGen::visit(BinaryExpr& node) {
         }
         return false;
     };
+    // 裸晚期绑定 COM 读取 (vb6_ComCall / vb6_ComCallByDispid / vb6_ComGetProp 等) 在 C 侧
+    // 交回的是 VARIANT*/IDispatch*, 不是 vb6_VARIANT 槽。未先折成默认成员 Variant 就进
+    // 算术/字符串包装，会生成 `vb6_ComCall(...) + 1`（void* 指针算术）并被外层
+    // `vb6_VariantFromComResult(...)` 误当 COM 返回值 (Homefinancing `Count1.Fields(7) + 1`)。
+    // 1 = 主 VARIANT 出口; 2 = IDispatch* 对象出口 (需要先取 DISPID_VALUE 默认成员)。
+    auto bareComValueKind86 = [](const std::string& s) -> int {
+        const size_t p = s.find_first_not_of(" \t\r\n");
+        if (p == std::string::npos) return 0;
+        const std::string e = s.substr(p);
+        if (e.compare(0, 18, "vb6_ComCallObject(") == 0
+            || e.compare(0, 21, "vb6_ComGetObjectProp(") == 0) return 2;
+        if (e.compare(0, 12, "vb6_ComCall(") == 0
+            || e.compare(0, 20, "vb6_ComCallByDispid(") == 0
+            || e.compare(0, 15, "vb6_ComGetProp(") == 0
+            || e.compare(0, 18, "vb6_ComGetPropArg(") == 0) return 1;
+        // 裸标识符前可能带一元解引用/取址等外层括号，仅识别顶层前缀形式。
+        return 0;
+    };
+    auto wrapBareComVariant86 = [&](const std::string& cExpr) -> std::string {
+        if (bareComValueKind86(cExpr) == 2) {
+            return "vb6_VariantFromComResult(vb6_ComGetDefaultValue(" + cExpr + "))";
+        }
+        return "vb6_ComDefaultVariant(vb6_VariantFromComResult(" + cExpr + "))";
+    };
     // 装箱: 已经是 Variant 的直接交出去，其余按 vb6_VariantFromValue 的 _Generic 造一枚槽
     // （它自带 vb6_VARIANT 那档的恒等臂，所以两头都不用知道对方是什么）。
     auto boxVariant86 = [&](const std::string& cExpr, const Expr* astExpr) -> std::string {
+        if (bareComValueKind86(cExpr) != 0) return wrapBareComVariant86(cExpr);
         if (isVariantOperand86(cExpr, astExpr)) return cExpr;
         // C30-10 第四十六刀: Integer 档的实参进 Variant 算术要装 **VT_I2**，否则
         // `vb6_VariantFromValue` 的 _Generic 把 int 装成 VT_I4 ⇒ VarAdd 升格成 Long
@@ -461,6 +486,7 @@ void CCodeGen::visit(BinaryExpr& node) {
         // Variant 算术改道。改前这里按 AST 的声明档 (Variant) 改道，却用
         // `vb6_VariantFromValue(<int32_t>)` 装箱 ⇒ C2440（整份工程编不过）。
         if (isScalarComReadText(cExpr)) return false;
+        if (bareComValueKind86(cExpr) != 0) return true;
         return isVariantOperand86(cExpr, astExpr) || isVariantType(astExpr);
     };
 
@@ -478,9 +504,14 @@ void CCodeGen::visit(BinaryExpr& node) {
         || node.op == BinaryOp::Mul || node.op == BinaryOp::Div) {
         const bool strL86 = (inferExprType(*node.left) == Vb6Type::String);
         const bool strR86 = (inferExprType(*node.right) == Vb6Type::String);
-        const bool anyVar86 = routeOperand86(left, node.left.get())
+        // 裸 COM 读取的静态推断可能是 String/未知, 但运行期子类型只有 VARIANT 知道:
+        // 一律按 Variant 算术收口, 否则 `Fields(7) + 1` 会掉进裸 C 指针加法。
+        const bool comL86 = bareComValueKind86(left) != 0;
+        const bool comR86 = bareComValueKind86(right) != 0;
+        const bool anyVar86 = comL86 || comR86
+                           || routeOperand86(left, node.left.get())
                            || routeOperand86(right, node.right.get());
-        if (anyVar86 && !strL86 && !strR86) {
+        if (anyVar86 && ((!strL86 && !strR86) || comL86 || comR86)) {
             const char* fn86 = node.op == BinaryOp::Add  ? "vb6_VarAddV"
                              : node.op == BinaryOp::Sub  ? "vb6_VarSubV"
                              : node.op == BinaryOp::Mul  ? "vb6_VarMulV"

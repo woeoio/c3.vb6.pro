@@ -8667,6 +8667,25 @@ if ($Category -in @("all", "run", "vbp")) {
     # b927: WithEvents field wired on cross-object `Set obj.Field = New Source`
     $b927Needles = @('B927-GOT=7', 'B927-DONE')
     Test-Vbp 'b927_withevents_field_set' "$Tests\b927_withevents_field_set\B927Res.vbp" $b927Needles -Arch 'x86'
+    # b928: untyped For/ForEach loop variable in non-Option-Explicit code gets an implicit Variant local
+    $b928Needles = @('B928-SUM=10', 'B928-DONE')
+    Test-Vbp 'b928_implicit_for_var' "$Tests\b928_implicit_for_var\B928Res.vbp" $b928Needles -Arch 'x86'
+
+    # b929: case-insensitive reference to cross-module Public variable must emit declared C identifier
+    $b929Needles = @('B929-OK', 'B929-DONE')
+    Test-Vbp 'b929_public_var_case' "$Tests\b929_public_var_case\B929Res.vbp" $b929Needles -Arch 'x86'
+
+    # b930: DTPicker date setter with string RHS must convert via vb6_CDate
+    $b930Needles = @('B930-DONE')
+    Test-Vbp 'b930_dtp_string_value' "$Tests\b930_dtp_string_value\B930Res.vbp" $b930Needles -Arch 'x86'
+
+    # b931: late-bound object-returning COM call in arithmetic must fold default value into Variant add
+    $b931Needles = @('B931-DONE')
+    Test-Vbp 'b931_com_object_arith' "$Tests\b931_com_object_arith\B931Res.vbp" $b931Needles -Arch 'x86'
+
+    # b932: lowercase form event procedure name must link with wndproc dispatch
+    $b932Needles = @('B932-DONE')
+    Test-Vbp 'b932_form_event_case' "$Tests\b932_form_event_case\B932Res.vbp" $b932Needles -Arch 'x86'
 
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')

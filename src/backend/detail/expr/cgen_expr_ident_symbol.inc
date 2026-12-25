@@ -187,6 +187,18 @@
             }
             // 字符串常量和其他类型: 不内联, 让代码继续走标识符路径引用 #define 宏
         }
+        // 跨模块标准模块 Public 变量/字符串常量: 定义方头文件里是裸名 (e.g. Module1.h
+        // `extern int16_t AA;`), C 标识符大小写敏感。VB6 源码常以任意大小写引用
+        // (`If aa = True`), 旧路径落到末尾 cIdent(node.name) 发小写 `aa` → C2065。
+        // 这里按符号声明名规范化大小写; 仅放行标准模块 — 类成员由后续 110u 拦截。
+        if (foundSym->isExternal && !foundSym->sourceModule.empty()) {
+            Symbol* srcModSymCanon = symTab_.lookupModule(foundSym->sourceModule);
+            if (!(srcModSymCanon && srcModSymCanon->kind == SymbolKind::Class)) {
+            // Keep flowing through the normal variable path so As New guards and
+            // class-member handling still run; only canonicalize the C identifier.
+            cName = cIdent(foundSym->name);
+            }
+        }
         // P11.7: 如果是内置Object类型变量(=窗体控件), 优先走默认属性读取
         if (foundSym->isBuiltin && foundSym->type == Vb6Type::Object) {
             // P17.1: With块内抑制默认属性解析, 返回HWND引用

@@ -1,4 +1,4 @@
-﻿#include "backend/cgen.hpp"
+#include "backend/cgen.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -473,6 +473,21 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
         || writeFn.find("SetControlFontName") != std::string::npos
         || writeFn == "vb6_SetSelText") {
         return wrapToBSTR(valExpr, valueNode);
+    }
+    // DTPicker/MonthView 的日期型 setter (Value/MinDate/MaxDate) 在 C 侧收 double 日期序列。
+    // VB6 源常把字符串 (Date 文本 / MSHFlexGrid.TextMatrix 等 BSTR 回值) 直接赋过去；
+    // 裸 BSTR 指针传给 double 形参编译期 C2440，运行期也拿不到日期。统一经 vb6_CDate
+    // 换算 (字符串走 VariantString 装箱; 非法日期按 VB6 运行期错误 13 处理)。
+    if (writeFn == "vb6_DTP_SetValue" || writeFn == "vb6_DTP_SetMinDate"
+        || writeFn == "vb6_DTP_SetMaxDate" || writeFn == "vb6_MV_SetValue") {
+        const bool rhsStr = inferExprType(valueNode) == Vb6Type::String
+            || valExpr.compare(0, 8, "vb6_BSTR") == 0
+            || valExpr.find("GetTextMatrix") != std::string::npos;
+        if (rhsStr) {
+            return "vb6_CDate(vb6_VariantString((BSTR)(const void*)(" + valExpr + ")))";
+        }
+        // Non-string operands (bare Date double / Long) keep the original shape.
+        return valExpr;
     }
     // Fix <vbeclipse> 2026-10-06: Picture 属性写遇到 Variant 载体实参 (如
     // `Set imgA.Picture = LoadResPicture(...)` — LoadRes* 实装后返回 vb6_VARIANT)

@@ -1,0 +1,5 @@
+Type=Exe
+Form=B930Form.frm
+Module=B930Main; B930Main.bas
+Startup="Sub Main"
+ExeName32="B930Res.exe"

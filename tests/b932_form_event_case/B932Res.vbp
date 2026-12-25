@@ -1,0 +1,5 @@
+Type=Exe
+Form=B932Form.frm
+Module=B932Main; B932Main.bas
+Startup="Sub Main"
+ExeName32="B932Res.exe"
