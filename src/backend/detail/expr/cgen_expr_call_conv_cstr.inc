@@ -199,8 +199,7 @@
             // vkSysTray.AddToTray："_" & CStr(HWnd) & CStr(ID) 每次点击弹
             // VB6 Runtime Error）。按 LongPtr 档转十进制串。
             if (a0 == "vb6_UserControl_hWnd" || a0 == "vb6_UserControl_ContainerHwnd"
-                || a0 == "vb6_UserControl_hDC"
-                || a0 == "vb6_PropertyPage_hwnd" || a0 == "vb6_PropertyPage_hWnd") {
+                || a0 == "vb6_UserControl_hDC") {
                 lastExpr_ = "vb6_CStrLongLong((int64_t)(intptr_t)(" + a0 + "))";
                 return;
             }
