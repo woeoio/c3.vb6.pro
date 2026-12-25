@@ -503,7 +503,11 @@
                     // 与上方 ByVal 类槽同一个剥壳口径：先 Unbox 成实例指针再落进按引用槽。
                     const std::string cpClsRef = cParamClassPtrType(prm);
                     if (cpClsRef.compare(0, 8, "vb6_cls_") == 0) {
-                        entry.emitLine(cpClsRef + " _vb6_carg" + idx + " = (" + cpClsRef
+                        // 带 `struct` 关键字：工程里的 UserControl（.ctl，如 ucTreeViewPlus）
+                        // 不在 com_entry 的 typedef 表里，裸 `vb6_cls_X*` 会 C2065；带标签只要求
+                        // 结构体前向标签可用（上面原型同一条口径）。
+                        const std::string cpClsRefTagged = "struct " + cpClsRef;
+                        entry.emitLine(cpClsRefTagged + " _vb6_carg" + idx + " = (" + cpClsRefTagged
                                        + ")vb6_ComObject_UnboxVb6Instance(" + guard
                                        + " ? ((VARIANT*)args[" + idx + "])->pdispVal : NULL);");
                         provided = "&_vb6_carg" + idx;
