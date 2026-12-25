@@ -8687,6 +8687,11 @@ if ($Category -in @("all", "run", "vbp")) {
     $b932Needles = @('B932-DONE')
     Test-Vbp 'b932_form_event_case' "$Tests\b932_form_event_case\B932Res.vbp" $b932Needles -Arch 'x86'
 
+    # b933: legacy 22B-wrapped ImageList .frx DIB + LoadPicture GDI-handle fallback (no IPicture deref crash)
+    $b933Needles = @('B933-PIC=255', 'B933-DRAW=255', 'B933-DONE')
+    Test-Vbp 'b933_imagelist_frx_dib_wrapper' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles
+    Test-Vbp 'b933_imagelist_frx_dib_wrapper_x86' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles -Arch 'x86'
+
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
 Test-Vbp 'b911_prop_let_byref' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles
