@@ -68,6 +68,8 @@ vb6_VARIANT vb6_GetAllSettings(BSTR appName, BSTR section);
 void* vb6_LoadPictureEx(BSTR pathname);
 // 取 picture 的图形句柄 (不销毁 picture); *kind 出 1=BITMAP 2=METAFILE 3=ICON
 void* vb6_PictureHandleOf(void* picture, int32_t* kind);
+void* vb6_PictureHandleIfPicture(void* picture);
+int   vb6_PictureTryHandle(void* picture, void** outHandle);
 void  vb6_ReleasePicture(void* picture);
 
 // Picture 双支持: vb6_LoadPictureEx 产出的 IPicture 对象登记进哈希表,

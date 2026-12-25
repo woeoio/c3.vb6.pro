@@ -940,6 +940,13 @@ std::string CCodeGen::packLetValueArg(const ParameterInfo& lastP, Expr* valueExp
     // 不能用另一个结构值初始化 → C2440 "vb6_VARIANT→vb6_vartype"), 必须按实参
     // VB 类型字段式构造 (与 cgen_expr M22 ByRef Variant 参数分支一致).
     Vb6Type vtT = valueExpr ? inferExprType(*valueExpr) : Vb6Type::Variant;
+    // 账 #305 第五百零二刀: RHS 是 COM 成员对象读 (With .Icon = IMG.ListImages.Item(i).Picture) 时,
+    // val 是 vb6_ComGetObjectProp/vb6_ComCallObject 交回的拥有型 IDispatch*/IPicture*, 必须按 VT_DISPATCH 交付,
+    // 不能继续掉进 default 的 BSTR 兜底 (运行期把 IDispatch 当 BSTR → AV)。
+    if (val.rfind("vb6_ComGetObjectProp(", 0) == 0
+        || val.rfind("vb6_ComCallObject(", 0) == 0) {
+        return "(&(vb6_VARIANT){.vt=VT_DISPATCH, .pdispVal=(IDispatch*)" + val + "})";
+    }
     switch (vtT) {
         case Vb6Type::String:
             return "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + val + "})";

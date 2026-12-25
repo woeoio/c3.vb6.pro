@@ -3810,8 +3810,11 @@ void CCodeGen::emitVariantSlotAssign(const std::string& target, Expr* rhs,
     std::string guard278;
     if (letGuard278) {
         guard278 = "_vl" + std::to_string(tempCounter_++);
-        c_.emitLine("const vb6_VARIANT " + guard278 + " = " + wrappedValue + ";");
-        c_.emitLine("if (vb6_VariantLetOK(" + guard278 + ")) {");
+        // 账 #305 第五百零二刀: 用可变临时副本 + LetPrepare: RHS 装的对象若有默认属性
+        // (StdPicture → Handle)，先就地提成默认值再赋值 (VB6 Let 口径)；Nothing 仍 91 /
+        // 无默认成员对象仍 450 (§11.278 夹具 b153/b613 口径不变)。
+        c_.emitLine("vb6_VARIANT " + guard278 + " = " + wrappedValue + ";");
+        c_.emitLine("if (vb6_VariantLetPrepare(&" + guard278 + ")) {");
         wrappedValue = guard278;
     }
     // Fix <vbeclipse> rev16: Variant **数组元素**槽位走"接管"语义。

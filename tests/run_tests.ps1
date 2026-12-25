@@ -8653,6 +8653,19 @@ Test-Vbp 'b912_uc_autoredraw_resize_x86' "$Tests\b912_uc_autoredraw_resize\B912.
 $b913Needles = @('B913-HITS=1')
 Test-Vbp 'b913_nested_uc_event' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles
 Test-Vbp 'b913_nested_uc_event_x86' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles -Arch 'x86'
+# b914: Variant Let 右侧是带默认属性的对象 (StdPicture→Handle / 工程类默认成员) 时取默认值，不再误报 450。
+$b914Needles = @('B914-PICTURE=True', 'B914-DEFAULT=77', 'B914-PROP=True', 'B914-DONE')
+Test-Vbp 'b914_variant_let_default' "$Tests\b914_variant_let_default\B914.vbp" $b914Needles
+Test-Vbp 'b914_variant_let_default_x86' "$Tests\b914_variant_let_default\B914.vbp" $b914Needles -Arch 'x86'
+# b915: 主窗体模态循环只把键盘消息交给 IsDialogMessageW；线程级 WM_TIMER(SetTimer(0,0,...,TimerProc)) 不再被吞。
+$b915Needles = @('B915-TICKS=5', 'B915-DONE')
+Test-Vbp 'b915_modal_timer' "$Tests\b915_modal_timer\B915.vbp" $b915Needles
+Test-Vbp 'b915_modal_timer_x86' "$Tests\b915_modal_timer\B915.vbp" $b915Needles -Arch 'x86'
+# b916: AutoRedraw PictureBox 反复 dst.Picture = src.Image(缓存 IPicture, 引用计数平衡) 后向 dst 覆盖绘制，
+# DoEvents/WM_PAINT 不得用 Picture 抹掉 ARDC 上的红/蓝线，也不得因引用计数泄漏崩溃。
+$b916Needles = @('B916-SRC=True', 'B916-RED=True', 'B916-ARDC=True', 'B916-DONE')
+Test-Vbp 'b916_autoredraw_image_paint' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles
+Test-Vbp 'b916_autoredraw_image_paint_x86' "$Tests\b916_autoredraw_image_paint\B916.vbp" $b916Needles -Arch 'x86'
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
     # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换

@@ -773,6 +773,7 @@ void vb6_VariantRequireScalar(vb6_VARIANT v);
 //   （三格都是 v2 仍是 7）。只给 Let（值语义）那一族用：`Set v = o` 走
 //   vb6_VariantAssign，不过这一间。答 1 = 可以写，0 = 已报错、别写。
 int  vb6_VariantLetOK(vb6_VARIANT v);
+int  vb6_VariantLetPrepare(vb6_VARIANT* v);
 // P8.4: Variant深拷贝(复制BSTR)
 void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src);
 // Fix <vbeclipse> rev16: Variant **槽位赋值**(接管语义) —— 先释放 dst 旧内容, 再把

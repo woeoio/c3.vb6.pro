@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form915.frm
+Module=Mod915; Mod915.bas
+Startup="Form915"
+Command32=""
+Name="B915"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

@@ -278,6 +278,7 @@ void vb6_SetAutoRedraw(void* hwnd, int32_t val) {
         SetPropW((HWND)hwnd, L"VB6_AutoRedrawDC", (HANDLE)memDC);
         SetPropW((HWND)hwnd, L"VB6_AutoRedrawBmp", (HANDLE)memBmp);
         ReleaseDC((HWND)hwnd, hdc);
+        { extern void vb6_AutoRedrawMirrorExisting(void* h); vb6_AutoRedrawMirrorExisting(hwnd); }
     } else {
         RemovePropW((HWND)hwnd, L"VB6_AutoRedraw");
         // 清理内存位图

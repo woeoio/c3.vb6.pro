@@ -313,6 +313,29 @@ void* vb6_PictureHandleOf(void* picture, int32_t* kind) {
     return (void*)(intptr_t)h;
 }
 
+// 账 #305 第五百零二刀: Variant 里装 StdPicture (VT_DISPATCH) 被当 Long/句柄读取时
+// (例如 vkListBox 的 `SelectObject SrcDC, Item.Icon`) 的窄出口: 只对确实实现
+// IID_IPicture 的对象返回 Handle, 其它 IDispatch 一律 NULL (保持 VariantToLong 旧口径 0)。
+int vb6_PictureTryHandle(void* picture, void** outHandle) {
+    if (outHandle) *outHandle = NULL;
+    if (!picture) return 0;
+    static const GUID local_IID_IPicture502 =
+        {0x7BF80980, 0xBF32, 0x101A, {0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB}};
+    IPicture* p = NULL;
+    IUnknown* unk = (IUnknown*)picture;
+    if (FAILED(unk->lpVtbl->QueryInterface(unk, &local_IID_IPicture502, (void**)&p)) || !p)
+        return 0;
+    OLE_HANDLE h = 0;
+    HRESULT hr = p->lpVtbl->get_Handle(p, &h);
+    p->lpVtbl->Release(p);
+    if (hr != S_OK) return 0;
+    if (outHandle) *outHandle = (void*)(intptr_t)h;
+    return 1;
+}
+void* vb6_PictureHandleIfPicture(void* picture) {
+    void* h = NULL;
+    return vb6_PictureTryHandle(picture, &h) ? h : NULL;
+}
 // 释放 LoadPicture 返回的 picture 对象 (Release)。
 void vb6_ReleasePicture(void* picture) {
     if (!picture) return;

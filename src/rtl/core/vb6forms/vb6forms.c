@@ -1365,7 +1365,11 @@ int vb6_MessageLoop(void) {
                 if (useTabNavMain && vb6_TabNavKey(&msg)) continue;
                 // 账 #83(b)：主泵也接管对话框式键盘导航
                 HWND act = useDlgMsgMain ? GetActiveWindow() : NULL;
-                if (!act || !IsDialogMessageW(act, &msg)) {
+                /* b915: 只在键盘消息上跑 IsDialogMessage —— 此前把线程级 WM_TIMER
+                 * (hwnd=NULL, lParam=回调) 也喂进去，被返回 TRUE 吞掉，vkTimer 的
+                 * 进度条定时器永远收不到 tick。 */
+                int isDlgKey = (msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST);
+                if (!act || !isDlgKey || !msg.hwnd || !IsDialogMessageW(act, &msg)) {
                     TranslateMessage(&msg);
                     DispatchMessage(&msg);
                 }
@@ -2266,7 +2270,11 @@ void vb6_ShowForm(void* hwnd, int modal) {
             if (useTabNav && vb6_TabNavKey(&msg)) continue;
             // P24-Timer: WM_TIMER现在由WndProc分发, 模态循环不再拦截
             // 模态Tab键导航 (IsDialogMessage处理对话框键盘导航)
-            if (!useDlgMsg || !IsDialogMessageW((HWND)hwnd, &msg)) {
+            /* b915: 与主泵同口径 —— 只把键盘消息交给 IsDialogMessageW。线程级
+             * WM_TIMER (msg.hwnd=NULL, lParam=TimerProc) 之前也被喂进去、被返回
+             * TRUE 吞掉，主窗体模态循环里 vkTimer 永不触发。 */
+            int isDlgKeyM = (msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST);
+            if (!useDlgMsg || !isDlgKeyM || !msg.hwnd || !IsDialogMessageW((HWND)hwnd, &msg)) {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
