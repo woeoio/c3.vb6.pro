@@ -8649,6 +8649,10 @@ Test-Vbp 'b911_prop_let_byref_x86' "$Tests\b911_prop_let_byref\B911Res.vbp" $b91
 $b912Needles = @('B912-HDC=True', 'B912-1=True', 'B912-2=True', 'B912-DONE')
 Test-Vbp 'b912_uc_autoredraw_resize' "$Tests\b912_uc_autoredraw_resize\B912.vbp" $b912Needles
 Test-Vbp 'b912_uc_autoredraw_resize_x86' "$Tests\b912_uc_autoredraw_resize\B912.vbp" $b912Needles -Arch 'x86'
+# b913: 嵌套在窗体容器(Frame/PictureBox/工程内UC)里的 UserControl 事件也要在窗体接线；不然容器内控件的处理器永不触发。
+$b913Needles = @('B913-HITS=1')
+Test-Vbp 'b913_nested_uc_event' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles
+Test-Vbp 'b913_nested_uc_event_x86' "$Tests\b913_nested_uc_event\B913.vbp" $b913Needles -Arch 'x86'
     # 账 042 (第350格): **Variant 槽当 COM 接收者**。`ByRef v As Variant` 在 C 侧
     # 是整只 vb6_VARIANT, 而 ComGetIntProp/ComCallObject/ComCall 收的是 IDispatch* ——
     # 直接发就是 C2172; 修后统一经 variantReceiverToObject 换
