@@ -115,6 +115,10 @@ typedef struct vb6_UCRec {
     int32_t scaleWidth;   // ScaleMode 单位
     int32_t scaleHeight;
     HDC    hdc;
+    // b946: 非 AutoRedraw UC 在 WM_PAINT 之外也必须有有效的 UserControl.hDC
+    // (VB6 语义: ReadProperties/Load/Refresh 里 CreateCompatibleDC/GetDeviceCaps 都吃它)。
+    // 在宿主窗口创建后按需 GetDC，WM_DESTROY 释放。
+    HDC    hdcIdle;
     int16_t enabled;
     void*  font;          // vb6_ComIface_Font*
     int32_t extLeft;      // Extender.Left/Top (容器坐标, 缇)

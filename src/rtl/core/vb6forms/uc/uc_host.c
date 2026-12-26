@@ -254,8 +254,15 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     /* 账 #305 第五百刀: 创建期 .ctl AutoRedraw 建面时窗口常还是 0 尺寸 ⇒ adEnsure 早退, 
        adSurf.memDC 为空。这里 adOn 为真就按需 ensure (窗口已定尺寸)，否则 hDC 会是 NULL，
        RefreshPrivate 里的渐变/边框/Print 全部丢弃。 */
+    /* b946: 非 AutoRedraw UC 在 WM_PAINT 之外也有有效 hDC —— VB6 的 UserControl.hDC
+       是控件客户区 DC (ReadProperties/Load/Refresh 里 CreateDrawPlane/CreateFont 都依赖)。
+       以前这里给 NULL, 于是 CreateCompatibleBitmap(NULL,...) 失败、m_hDCBack 留 1x1 单色位图,
+       GetDeviceCaps(NULL, LOGPIXELSY) 得 0 令字体高/ItemHeight 为 0: 列表整块画不出来。
+       只在没有 paint DC / AutoRedraw 表面时按需缓存窗口 DC，WM_DESTROY 释放。 */
+    if (!r->hdc && !r->adOn && !r->adSurf.memDC && r->hwnd && IsWindow((HWND)r->hwnd) && !r->hdcIdle)
+        r->hdcIdle = GetDC((HWND)r->hwnd);
     vb6_UserControl_hDC = r->hdc ? r->hdc
-                        : (r->adOn || r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : NULL);
+                        : (r->adOn || r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : r->hdcIdle);
     vb6_UserControl_ContainerHwnd = r->parent;   // 账 #180: 不再折成 int32_t
     vb6_UserControl_Enabled = r->enabled;
     if (r->font) {

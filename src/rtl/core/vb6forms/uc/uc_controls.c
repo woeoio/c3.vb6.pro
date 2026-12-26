@@ -285,6 +285,7 @@ void vb6_uc_releaseHost(void* hwnd) {
     }
     for (int32_t i = 0; i < vb6_ucRecCount; i++) {
         if ((void*)vb6_ucRecs[i].hwnd == hwnd) {
+            if (vb6_ucRecs[i].hdcIdle) ReleaseDC((HWND)hwnd, vb6_ucRecs[i].hdcIdle);
             if (vb6_ucRecs[i].adSurf.memDC) vb6_uc_dibDestroy(&vb6_ucRecs[i].adSurf);
             if (vb6_ucCurrent == &vb6_ucRecs[i]) vb6_ucCurrent = NULL;
             vb6_ucRecs[i] = vb6_ucRecs[--vb6_ucRecCount];
