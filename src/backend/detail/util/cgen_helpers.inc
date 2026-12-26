@@ -1747,6 +1747,12 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 由 scripts/check_host_pseudo_table.ps1 逐行钉 (含负控)。
     bool hostPseudoBareName(const std::string& pseudoObj, const std::string& memberName,
                             std::string& outRtlName) const;
+    // b938: 设计器模块里一个裸 LHS 标识符是否应改写成宿主伪成员 RTL 全局
+    // (UserControl.Picture / Width / ...)。门与发码侧 IdentifierExpr 同口径：
+    // 无同名局部、无本模块/可见符号、且不是当前 PropertyGet/Function 的返回槽
+    // (否则 `Property Get Picture: Set Picture = ...` 会被误写成全局)。
+    bool designerBareHostPseudoTarget(const std::string& bareLower,
+                                       std::string& outRtlSymbol) const;
     // 裸写的方法行 (只带 HPF_METHOD, 如 Cls/Refresh/OLEDrag): 名字同上, 但**不加**调用的括号
     // —— 由调用点补 (, 值上下文才补 () —— 见 cgen_util_com.cpp 的注释。
     bool hostPseudoMethodRtlName(const std::string& pseudoObj, const std::string& memberName,

@@ -926,6 +926,32 @@ bool CCodeGen::hostPseudoBareName(const std::string& pseudoObj,
     return true;
 }
 
+// b938: 裸 LHS 标识符改写成宿主伪成员的总闸门 — 与 IdentifierExpr 发码的门同口径。
+// 特别要保住本模块自己的属性/返回槽（`Property Get Picture` 里的 `Set Picture = m_P`），
+// 不能被刚登记进表的 UserControl.Picture 抢走；同时照 Fix 110u 抹掉别类外泄成员。
+bool CCodeGen::designerBareHostPseudoTarget(const std::string& bareLower,
+                                             std::string& outRtlSymbol) const {
+    if (!isDesignerModule_ || knownLocalVars_.count(bareLower)) return false;
+    const std::string hostObj = isPropertyPageDesigner_ ? "PropertyPage" : "UserControl";
+    std::string rtlBare;
+    if (!hostPseudoBareName(hostObj, bareLower, rtlBare)) return false;
+    if (currentProc_ && !currentReturnVar_.empty()
+        && (currentProc_->kind == SymbolKind::Function
+            || currentProc_->kind == SymbolKind::PropertyGet)
+        && Symbol::toLower(currentProc_->name) == bareLower) {
+        return false;
+    }
+    Symbol* sym = symTab_.lookupModule(bareLower);
+    if (sym && sym->isExternal && !sym->sourceModule.empty()
+        && Symbol::toLower(sym->sourceModule) != Symbol::toLower(moduleName_)) {
+        Symbol* srcModSym = symTab_.lookupModule(sym->sourceModule);
+        if (srcModSym && srcModSym->kind == SymbolKind::Class) sym = nullptr;
+    }
+    if (sym) return false;
+    outRtlSymbol = hostPseudoRtlSymbol(hostObj, bareLower);
+    return true;
+}
+
 // .ctl/.pag 里**裸写**的宿主伪对象方法 (Cls / Refresh / OLEDrag / Size …)。
 // 表里这些行只带 HPF_METHOD —— 裸名那一路 (hostPseudoBareName) 要求 HPF_BARE,
 // 于是旧代码落到"发射裸标识符"兜底 ⇒ `Cls()` ⇒ LNK2019 `_Cls`

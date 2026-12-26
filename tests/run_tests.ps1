@@ -9161,6 +9161,17 @@ Test-CodegenNote "uc_own_refresh_shadow_shape" @("$Tests\b937_uc_own_refresh_sha
     'vb6_UserControl_Refresh(-1, 0)',
     'vb6_UserControl_TextWidth()',
     'vb6_UserControl_Size()')
+# b938: APIBible MySysTray.ctl writes bare `Picture` inside a designer UserControl
+# (Set TrayIcon = Picture / .ReadProperty("TrayIcon", Picture)). It must resolve to
+# vb6_UserControl_Picture (HPF_BARE Object) and stay a void* object in COM Variant
+# packing, not fall into implicit VariantEmpty or get wrapped in VariantToObjectVal
+# (old C2440s at MySysTray.c:142/167). Test-VbpBuild also catches the cl C2440.
+Test-CodegenNote "uc_bare_picture_host_pseudo_shape" @("$Tests\b938_uc_bare_picture\B938.vbp") @(
+    '&(void*){vb6_UserControl_Picture}',
+    'vb6_ComPackObject(vb6_UserControl_Picture)') @(
+    '&(void*){vb6_VariantEmpty()}',
+    'vb6_VariantToObjectVal(vb6_UserControl_Picture)')
+Test-VbpBuild "b938_uc_bare_picture_x86" "$Tests\b938_uc_bare_picture\B938.vbp" -Arch "x86"
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=

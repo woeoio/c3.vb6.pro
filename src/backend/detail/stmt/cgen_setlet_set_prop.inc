@@ -152,9 +152,8 @@
                         ? static_cast<IdentifierExpr&>(*node.target).name
                         : static_cast<WithMemberExpr&>(*node.target).memberName);
                 std::string rtlBare;
-                if (!knownLocalVars_.count(bareLower)
-                    && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
-                    target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+                if (designerBareHostPseudoTarget(bareLower, rtlBare)) {
+                    target = rtlBare;
                 }
             }
             if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
@@ -871,9 +870,8 @@
                 ? static_cast<IdentifierExpr&>(*node.target).name
                 : static_cast<WithMemberExpr&>(*node.target).memberName);
         std::string rtlBare;
-        if (!knownLocalVars_.count(bareLower)
-            && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
-            target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+        if (designerBareHostPseudoTarget(bareLower, rtlBare)) {
+            target = rtlBare;
         }
             }
     if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {

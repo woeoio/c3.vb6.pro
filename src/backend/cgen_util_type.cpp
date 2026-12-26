@@ -1127,6 +1127,19 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
                 || knownTypedComVars_.count(lower)) {
                 return false;
             }
+            // b938: 与 inferExprType 同口径 — 设计器模块裸写的宿主伪成员 (含
+            // HPF_BARE 的 Picture) 是 RTL 全局 (Picture 是 void*)，不是 Variant。
+            // 放在局部/形参集合之后、符号表回退之前：同名形参/局部 (如 Variant
+            // 参数 Width) 仍保留 Variant；这里只挡住被别类外泄的 Picture 符号
+            // (Property Get Picture As Variant) 或符号表回退误判，否则 COM 实参位多发
+            // vb6_VariantToObjectVal(vb6_UserControl_Picture) → C2440 (MySysTray.c:167)。
+            if (isDesignerModule_ && !knownLocalVars_.count(lower)) {
+                Vb6Type hpT = Vb6Type::Unknown;
+                if (hostPseudoValueType(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl",
+                                        lower, hpT, true)) {
+                    return hpT == Vb6Type::Variant;
+                }
+            }
             // 符号表查询
             auto* sym = symTab_.lookup(id.name);
             if (!sym) sym = symTab_.lookupModule(id.name);
