@@ -9146,6 +9146,15 @@ Test-CodegenNote "activecontrol_bare_fold_shape" @("$Tests\b795_activecontrol_ba
 Test-CodegenNote "uc_name_host_pseudo_shape" @("$Tests\b796_uc_name_host_pseudo\B796.vbp") @(
     'vb6_UserControl_Name') @(
     'vb6_UserControl_name')
+# b937 (账 #305 第512刀): a UserControl declares its own Public Sub Refresh(Optional ...)
+# (vkCommand.ctl) and also calls the qualified built-in `UserControl.Refresh` from inside it.
+# The built-in vb6_UserControl_Refresh(void) must not borrow the class method's Optional param
+# table (old shape: vb6_UserControl_Refresh(-1, 0), rejected by new MSVC C2197). Bare
+# `Refresh(False)` still calls the class's own vb6_Uc937_Refresh((void*)me, 0, 1).
+Test-CodegenNote "uc_own_refresh_shadow_shape" @("$Tests\b937_uc_own_refresh_shadow\B937.vbp") @(
+    'vb6_UserControl_Refresh();',
+    'vb6_Uc937_Refresh((void*)me, 0, 1)') @(
+    'vb6_UserControl_Refresh(-1, 0)')
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
