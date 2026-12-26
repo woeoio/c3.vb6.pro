@@ -1,0 +1,193 @@
+﻿# tests_github/run_examples.ps1 - scheduled real-world example regression (GitHub CI only)
+#
+# Trigger: .github/workflows/ci_t0.yml job "examples" (tag github-test-* / nightly cron /
+# workflow_dispatch).  It runs after t0 and in parallel with the t1/t2 test matrix, so it
+# adds regression coverage without extending the critical path of GitHub Tests T0+T1+T2.
+#
+# Cases (all x86, compile + 3s GUI startup survival check, same GUI policy as run_t2.ps1):
+#   1. CompositionNodes  example_cases\CompositionNodes\applicationNode.vbp -> processing.exe
+#   2. MacXScroll        example_cases\MacXScroll\Project1.vbp              -> Project1.exe
+#   3. LaunchMe          example_cases\LaunchMe\Source\Test.vbp             -> Projet1.exe
+#      (LaunchMe's LAUNCH ME !!.vbg names Source\Test.vbp as StartupProject;
+#       C3 compiles the .vbp entry directly.)
+#
+# Interactive GUI behavior is not automated here: compile + 3s alive smoke is the repository
+# convention for interactive GUI projects.  Runtime files needed next to the compiled exe
+# (CompositionNodes example*.node) are copied into the per-case output directory.
+#
+# Usage: pwsh -File tests_github\run_examples.ps1 [-C3Path .build\C3.exe] [-Verbose] [-Incremental]
+
+param(
+    [string]$C3Path = "",
+    [switch]$Verbose,
+    [switch]$Incremental
+)
+
+$ErrorActionPreference = "SilentlyContinue"
+if ($Incremental) { $IncArg = @('--incremental') } else { $IncArg = @() }
+
+$Root = Split-Path -Parent $PSScriptRoot
+if (-not $C3Path) { $C3Path = Join-Path $Root ".build\C3.exe" }
+$CasesDir = Join-Path $PSScriptRoot "example_cases"
+$OutRoot = Join-Path $Root "output\examples"
+
+if (-not (Test-Path -LiteralPath $C3Path)) {
+    Write-Host "[ERROR] C3.exe not found: $C3Path (build first or pass -C3Path)" -ForegroundColor Red
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $CasesDir)) {
+    Write-Host "[ERROR] example cases directory not found: $CasesDir" -ForegroundColor Red
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $OutRoot)) {
+    New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null
+}
+
+# === MSVC environment (same discovery / injection as run_t2.ps1) ===
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+$VcVars = $env:C3_VCVARSALL
+if (-not $VcVars -and (Test-Path $vswhere)) {
+    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    if ($vsPath) {
+        $candidate = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+        if (Test-Path $candidate) { $VcVars = $candidate }
+    }
+}
+if (-not $VcVars) {
+    Write-Host "[ERROR] vcvarsall.bat not found (example projects require MSVC)" -ForegroundColor Red
+    exit 1
+}
+$envLines = cmd /c "call `"$VcVars`" x64 >nul 2>&1 && set" 2>$null
+foreach ($line in $envLines) {
+    if ($line -match '^([^=]+)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+    }
+}
+Write-Host "MSVC env: $VcVars"
+
+$script:pass = 0
+$script:fail = 0
+
+$examples = @(
+    @{
+        Name    = "CompositionNodes"
+        Project = "CompositionNodes\applicationNode.vbp"
+        Exe     = "processing.exe"
+        Runtime = @("example*.node")
+    },
+    @{
+        Name    = "MacXScroll"
+        Project = "MacXScroll\Project1.vbp"
+        Exe     = "Project1.exe"
+        Runtime = @()
+    },
+    @{
+        Name    = "LaunchMe"
+        Project = "LaunchMe\Source\Test.vbp"
+        Exe     = "Projet1.exe"
+        Runtime = @()
+    }
+)
+
+if ($examples.Count -ne 3) {
+    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected 3)" -ForegroundColor Red
+    exit 1
+}
+foreach ($ex in $examples) {
+    $projPath = Join-Path $CasesDir $ex.Project
+    if (-not (Test-Path -LiteralPath $projPath)) {
+        Write-Host "[ERROR] example project missing: $projPath" -ForegroundColor Red
+        exit 1
+    }
+}
+
+Write-Host ""
+Write-Host "========================================" -ForegroundColor Cyan
+Write-Host "  Real-World Example Regression (tests_github)" -ForegroundColor Cyan
+Write-Host "  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" -ForegroundColor Cyan
+Write-Host "========================================" -ForegroundColor Cyan
+Write-Host ""
+
+foreach ($ex in $examples) {
+    $name = $ex.Name
+    $projPath = Join-Path $CasesDir $ex.Project
+    $projDir = Split-Path -Parent $projPath
+    $workDir = Join-Path $OutRoot $name
+    if (Test-Path -LiteralPath $workDir) { Remove-Item -LiteralPath $workDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+
+    Write-Host -NoNewline "  [EXAMPLE-COMPILE] $name ... "
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $result = & $C3Path $projPath --arch x86 --output-dir $workDir @IncArg 2>&1
+    $code = $LASTEXITCODE
+    $sw.Stop()
+    $compileText = (@($result | ForEach-Object { "$_" }) -join "`r`n")
+    [IO.File]::WriteAllText((Join-Path $workDir "compile.txt"), $compileText, [Text.Encoding]::UTF8)
+
+    if ($code -ne 0) {
+        $script:fail++
+        Write-Host "FAIL (compile, exit=$code, $([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Red
+        $errPat = 'error\s+[CDL][0-9]+|fatal\s+error|unresolved\s+external|Permission\s+denied|cannot\s+open|C[0-9]{4}\s*:'
+        $errLines = @($result | ForEach-Object { "$_" } | Where-Object { $_ -match $errPat } | Select-Object -First 15)
+        if ($errLines.Count -gt 0) {
+            Write-Host "  --- error-pattern matches (stdout+stderr) ---"
+            $errLines | ForEach-Object { Write-Host "  $_" }
+        }
+        $result | Select-Object -Last 25 | ForEach-Object { Write-Host "  $_" }
+        $c3err = Join-Path $workDir "c3-error.log"
+        if (Test-Path -LiteralPath $c3err) {
+            Write-Host "  --- c3-error.log tail 40 ---"
+            Get-Content -LiteralPath $c3err -Tail 40 | ForEach-Object { Write-Host "  $_" }
+        }
+        continue
+    }
+
+    $exePath = Join-Path $workDir $ex.Exe
+    if (-not (Test-Path -LiteralPath $exePath)) {
+        $script:fail++
+        Write-Host "FAIL (expected exe not found: $($ex.Exe))" -ForegroundColor Red
+        $result | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }
+        continue
+    }
+    Write-Host "PASS ($([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Green
+
+    # Copy runtime data files (for example, CompositionNodes directory listing scans App.Path\*.node).
+    foreach ($pat in $ex.Runtime) {
+        Copy-Item -Path (Join-Path $projDir $pat) -Destination $workDir -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host -NoNewline "  [EXAMPLE-RUN3S] $name ... "
+    $alive = $false
+    $detail = ""
+    try {
+        $proc = Start-Process -FilePath $exePath -WorkingDirectory $workDir -PassThru -ErrorAction Stop
+        $exited = $proc.WaitForExit(3000)
+        if ($exited) {
+            $detail = "exited early, code=$($proc.ExitCode)"
+        } else {
+            $alive = $true
+            try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { }
+            try { [void]$proc.WaitForExit(5000) } catch { }
+            $detail = "alive 3s, killed"
+        }
+    } catch {
+        $detail = "launch error: $($_.Exception.Message)"
+    }
+    [IO.File]::WriteAllText((Join-Path $workDir "smoke.txt"), $detail, [Text.Encoding]::UTF8)
+    if ($alive) {
+        $script:pass++
+        Write-Host "PASS ($detail)" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL ($detail)" -ForegroundColor Red
+    }
+}
+Write-Host ""
+
+$total = $script:pass + $script:fail
+Write-Host "========================================" -ForegroundColor Cyan
+Write-Host "  Examples Results: PASS=$($script:pass) FAIL=$($script:fail) TOTAL=$total" -ForegroundColor $(if ($script:fail -gt 0) { "Red" } else { "Green" })
+Write-Host "========================================" -ForegroundColor Cyan
+Write-Host ""
+
+if ($script:fail -gt 0) { exit 1 } else { exit 0 }
