@@ -3251,6 +3251,21 @@ std::string CCodeGen::narrowCheckAssign(Expr* target, Expr* value,
     if (!fn) return cValue;
 
     Vb6Type vt = value ? inferExprType(*value) : Vb6Type::Unknown;
+    // 整只 Variant 槽 (含 ParamArray 元素 vb6_PA_GetVariant / UDT 成员数组元素读)
+    // 直接进 vb6_ChkLong(...) 会 C2440 (VB6_VARIANT → int64_t): 先按目标窄整数档
+    // 解包。常见于 `With pb : .Params(i) = ParmLongs(i)` (cCDECL.cls)。
+    if (isVariantSlot(cValue, nullptr)) {
+        switch (tt) {
+            case Vb6Type::Long:
+                return "vb6_VariantToLong(" + cValue + ")";
+            case Vb6Type::Integer:
+                return "vb6_ChkInt((int32_t)(vb6_VariantToLong(" + cValue + ")))";
+            case Vb6Type::Byte:
+                return "vb6_ChkByte((int32_t)(vb6_VariantToLong(" + cValue + ")))";
+            default:
+                break;
+        }
+    }
     // 账 #248: 浮点源**必须在这一套检查之前先过那一份取整出口**。
     // 直接把 double 递进 vb6_ChkLong(int64_t) 会让 C 在调用边界上截断 —— 实测
     // `l = 6.73` 交 6、`l = 7 / 2` 交 3，而**同一句**写成 `l = CLng(7 / 2)` 交 4

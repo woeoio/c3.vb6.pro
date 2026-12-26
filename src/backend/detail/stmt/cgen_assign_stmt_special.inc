@@ -1077,6 +1077,29 @@
                 std::string varName = cIdent(maExpr.memberName);
                 std::string modLower = modName;
                 std::transform(modLower.begin(), modLower.end(), modLower.begin(), ::tolower);
+                // 标准模块 Public Property Let: `modSortCallback.SortColumn = Column`
+                // 等带模块前缀的赋值原来落进 Module.varName 通用分支 →
+                // `SortColumn = Column;` 未声明 (C2065)。命中外部模块 Property Let
+                // 时直接调 vb6_<Mod>_prop_let_<Member>(value)。
+                {
+                    Symbol* modPropLet = symTab_.lookupModuleByKind(
+                        maExpr.memberName, SymbolKind::PropertyLet);
+                    if (!modPropLet) modPropLet = symTab_.lookupModuleByKind(
+                        maExpr.memberName, SymbolKind::PropertySet);
+                    if (modPropLet) {
+                        std::string propMod = modPropLet->sourceModule;
+                        if (propMod.empty()) propMod = modName;
+                        if (Symbol::toLower(propMod) == modLower) {
+                            emitExpr(*node.value);
+                            std::string propVal = std::move(lastExpr_);
+                            std::string propFn = cProcName(
+                                "prop_let_" + modPropLet->name,
+                                modPropLet->access, propMod);
+                            c_.emitLine(propFn + "(" + propVal + ");");
+                            return;
+                        }
+                    }
+                }
                 bool isIncluded = false;
                 for (const auto& extMod : externalModules_) {
                     std::string extLower = extMod;

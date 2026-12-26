@@ -553,8 +553,15 @@ ExprPtr Parser::parseNewExpr() {
     // Qualified class name: New Scripting.Dictionary, New MSComctlLib.ImageList, etc.
     while (cur_.kind == TokenKind::Dot) {
         advance(); // consume '.'
-        auto nextTok = expectName("expected class name after '.'");
-        className += "." + nextTok.text;
+        if (canBeName(cur_.kind) || (!cur_.text.empty() && cur_.kind != TokenKind::EndOfFile &&
+                                     cur_.kind != TokenKind::NewLine && cur_.kind != TokenKind::Colon &&
+                                     cur_.kind != TokenKind::LeftParen && cur_.kind != TokenKind::RightParen &&
+                                     cur_.kind != TokenKind::Comma)) {
+            className += "." + advance().text;
+        } else {
+            expectName("expected class name after '.'");
+            break;
+        }
     }
     // 泛型使用点 (tB): New Foo(Of Long) — 扁名化, 泛型器据此特化类模块
     tryFlattenGenericName(className);
@@ -605,8 +612,16 @@ ExprPtr Parser::parseTypeOfExpr() {
     std::string typeName = typeTok.text;
     while (cur_.kind == TokenKind::Dot) {
         advance(); // consume '.'
-        auto nextTok = expectName("expected type name after '.'");
-        typeName += "." + nextTok.text;
+        // VB6 允许硬关键字作限定类型名组件: VB.Global / ADODB.Command / ADODB.Error.
+        if (canBeName(cur_.kind) || (!cur_.text.empty() && cur_.kind != TokenKind::EndOfFile &&
+                                     cur_.kind != TokenKind::NewLine && cur_.kind != TokenKind::Colon &&
+                                     cur_.kind != TokenKind::LeftParen && cur_.kind != TokenKind::RightParen &&
+                                     cur_.kind != TokenKind::Comma)) {
+            typeName += "." + advance().text;
+        } else {
+            expectName("expected type name after '.'");
+            break;
+        }
     }
     auto e = std::make_unique<TypeOfExpr>(loc, std::move(obj), typeName);
     if (negated) {

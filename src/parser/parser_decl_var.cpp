@@ -396,19 +396,10 @@ std::unique_ptr<ParameterDecl> Parser::parseParameter() {
 TypeRefPtr Parser::parseTypeRef() {
     auto loc = currentLoc();
 
-    // 简单类型名: Long, String, MyClass 等
-    // (C3 扩展 ai/032: SByte/UInteger/ULong/ULongLong 追加在同一条接受集里 —— 它们
-    //  在语义层按类型名解析, 在词法层是软关键字, 与 LongLong/LongPtr 完全同构)
-    if (cur_.kind == TokenKind::Identifier || cur_.kind == TokenKind::Boolean ||
-        cur_.kind == TokenKind::Byte || cur_.kind == TokenKind::Integer ||
-        cur_.kind == TokenKind::Long || cur_.kind == TokenKind::LongLong ||
-        cur_.kind == TokenKind::LongPtr || cur_.kind == TokenKind::Single ||
-        cur_.kind == TokenKind::Double || cur_.kind == TokenKind::Currency ||
-        cur_.kind == TokenKind::Decimal || cur_.kind == TokenKind::Date ||
-        cur_.kind == TokenKind::Object || cur_.kind == TokenKind::String ||
-        cur_.kind == TokenKind::Variant ||
-        cur_.kind == TokenKind::SByte || cur_.kind == TokenKind::UInteger ||
-        cur_.kind == TokenKind::ULong || cur_.kind == TokenKind::ULongLong) {
+    // 简单类型名: Long, String, MyClass, RGB 等。
+    // VB6 允许内置函数名 (RGB/MsgBox/Format 等软关键字) 同时被工程声明成 UDT/类名,
+    // 所以这里与 canBeName 同一口径接受全部软关键字 (类型名是否已声明交给语义层判)。
+    if (canBeName(cur_.kind)) {
         auto tok = advance();
         auto typeRef = std::make_unique<SimpleTypeRef>(loc, tok.text);
 

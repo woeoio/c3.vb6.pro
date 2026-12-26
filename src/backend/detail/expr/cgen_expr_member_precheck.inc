@@ -289,6 +289,44 @@
             if (_memLower == "printer")  { lastExpr_ = "vb6_Printer_Object()";      return; }
             if (_memLower == "printers") { lastExpr_ = "vb6_Printers_Collection()"; return; }
         }
+        // VB6 全局枚举 SystemColorConstants.<成员> (VB6 自带类型库里的系统色常量模块；
+        // 裸名 vbWindowBackground 等已在 builtin_consts 中，带模块前缀这一形原来会落到
+        // vb6_SystemColorConstants_xxx 未声明 C2065，ListView.ctl 实测)。
+        if (_objLower == "systemcolorconstants") {
+            static const std::unordered_map<std::string, std::string> kSysColorConsts = {
+                {"vbscrollbars",           "((int32_t)0x80000000u)"},
+                {"vbdesktop",              "((int32_t)0x80000001u)"},
+                {"vbactivetitlebar",       "((int32_t)0x80000002u)"},
+                {"vbinactivetitlebar",     "((int32_t)0x80000003u)"},
+                {"vbmenubar",              "((int32_t)0x80000004u)"},
+                {"vbmenu",                 "((int32_t)0x80000004u)"},
+                {"vbwindowbackground",     "((int32_t)0x80000005u)"},
+                {"vbwindowframe",          "((int32_t)0x80000006u)"},
+                {"vbmenutext",             "((int32_t)0x80000007u)"},
+                {"vbwindowtext",           "((int32_t)0x80000008u)"},
+                {"vbwindowtitle",          "((int32_t)0x80000008u)"},
+                {"vbtitlebartext",         "((int32_t)0x80000009u)"},
+                {"vbactiveborder",         "((int32_t)0x8000000au)"},
+                {"vbinactiveborder",       "((int32_t)0x8000000bu)"},
+                {"vbapplicationworkspace", "((int32_t)0x8000000cu)"},
+                {"vbhighlight",            "((int32_t)0x8000000du)"},
+                {"vbhighlighttext",        "((int32_t)0x8000000eu)"},
+                {"vbbuttonface",           "((int32_t)0x8000000fu)"},
+                {"vb3dface",               "((int32_t)0x8000000fu)"},
+                {"vbbuttonshadow",         "((int32_t)0x80000010u)"},
+                {"vb3dshadow",             "((int32_t)0x80000010u)"},
+                {"vbgraytext",             "((int32_t)0x80000011u)"},
+                {"vbbuttontext",           "((int32_t)0x80000012u)"},
+                {"vbinactivecaptiontext",  "((int32_t)0x80000013u)"},
+                {"vb3dhighlight",          "((int32_t)0x80000014u)"},
+                {"vb3ddkshadow",           "((int32_t)0x80000015u)"},
+                {"vb3dlight",              "((int32_t)0x80000016u)"},
+                {"vbinfotext",             "((int32_t)0x80000017u)"},
+                {"vbinfobackground",       "((int32_t)0x80000018u)"},
+            };
+            auto itSys = kSysColorConsts.find(_memLower);
+            if (itSys != kSysColorConsts.end()) { lastExpr_ = itSys->second; return; }
+        }
 
         if (_objLower == "err" || _objLower == "lasterror") {
             // Fix 056b: LastError 属性返回 VBA.ErrObject (全局单例),
