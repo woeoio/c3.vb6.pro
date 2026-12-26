@@ -42,14 +42,15 @@ function Has($what, $cond) {
 $fc = Read-Text $formCpp
 Has "R1 设计子控件事件循环纳 PictureBox" (
     $fc.Contains('const bool isPicB = child.controlType == FrmControlType::PictureBox;') -and
-    $fc.Contains('(isPicB ? "_ucDesignPicProc_" : "_ucDesignEditProc_")'))
+    $fc.Contains('(isPicB ? "_ucDesignPicProc_"') -and
+    $fc.Contains('"_ucDesignEditProc_"'))
 Has "R1 PictureBox 分支挂接子类 WndProc" (
     $fc.Contains('auto subIt = designEditSubMap.find(child.controlName);') -and
     # b907: 设计面子控件句柄统一走 kidHwndExpr (普通控件 vb6_hwnd_<name> / 控件数组
     # vb6_CtrlArr_GetAt(&vb6_arr_<name>, idx))，两者都必须挂同一枚子类 WndProc。
     $fc.Contains('vb6_InstallControlSubclass((void*)" + kidHwndExpr'))
 Has "R1 PictureBox 不接 Key*/Change 语义" (
-    $fc.Contains('if (!isPicB) ei.changeFn = eventHandlerFn(child.controlName, "_Change");'))
+    $fc.Contains('if (!isPicB && !isImg) ei.changeFn = eventHandlerFn(child.controlName, "_Change");'))
 
 $cc = Read-Text $comCpp
 Has "R2 类 legacy 接口生成 COM 适配 thunk 与 7 空槽表" (
