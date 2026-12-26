@@ -1,0 +1,12 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Form=Form945.frm
+UserControl=Uc945; Uc945.ctl
+UserControl=ListView; ListView.ctl
+Class=I945; I945.cls
+Class=Holder945; Holder945.cls
+Module=Mod945; Mod945.bas
+Module=ModAPI945; ModAPI945.bas
+Module=ModColor945; ModColor945.bas
+Module=ModProps945; ModProps945.bas
+Startup="Sub Main"

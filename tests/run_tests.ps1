@@ -9239,6 +9239,22 @@ Test-CodegenNote "com_hotpath_cache_shape" @("$Tests\b944_com_hotpath_cache\B944
 $b944Needles = @('B944-FIRST=R001', 'B944-LAST=R200', 'B944-ROWS=200', 'B944-COL=200:V1:V200', 'B944-COL-EMPTY=0', 'B944-REUSE=AGAIN', 'B944-DONE')
 Test-Vbp 'b944_com_hotpath_cache' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles
 Test-Vbp 'b944_com_hotpath_cache_x86' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles -Arch 'x86'
+# b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
+# Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
+# 标准模块 Property Let 跨模块赋值、VB.Global 伪对象、软关键字 UDT 类型名、DI 桩).
+Test-CodegenNote "rmlv_compat_shape" @("$Tests\b945_rmlv_compat\b945.vbp") @(
+    '#define CreatePen(...) vb6_lw_CreatePen(__VA_ARGS__)',
+    'vb6_VariantToLong(vb6_PA_GetVariant(args, 0))',
+    'vb6_VB_Global',
+    '((int32_t)0x80000005u)',
+    'vb6_ModProps945_prop_let_SortColumn(77);',
+    'static void vb6_Form945_Uc9451_Action(int16_t Button, int16_t Shift, float X, float Y);',
+    'vb6_Holder945_prop_set_Cb(h, &vb6_ivref_I945_for_Form945);') @(
+    '#define CreatePen vb6_lw_CreatePen', 'vb6_SystemColorConstants_',
+    'vb6_Holder945_prop_set_Cb(h, vb6_hwnd_Form945)')
+$b945Needles = @('B945-RGB=7', 'B945-VARIANT=42', 'B945-VBGLOBAL=1', 'B945-SYSCOL=1', 'B945-DECLARE=1', 'B945-PROP=77', 'B945-EVENT=3:4:15:25', 'B945-IFSET=4242', 'B945-DONE')
+Test-Vbp 'b945_rmlv_compat' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles
+Test-Vbp 'b945_rmlv_compat_x86' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
