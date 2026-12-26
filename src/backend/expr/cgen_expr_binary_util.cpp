@@ -558,6 +558,22 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
                        : ("vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))");
         }
     }
+    // b935: 滚动条/进度条数值属性 setter 形参是 int / int32_t. 右值可能是 b931 改发的
+    // vb6_VarSubV(...) / vb6_VarDivV(...) 等 C 类型为 vb6_VARIANT 的裸 COM 算术
+    // (ucSegmentedControl PropPagSC: VScroll1.Max = oSC.Object.Height - ScaleHeight),
+    // 裸传给 int 形参 C2440. 与上方几何/布尔档同一口径: Variant 解箱到 Long.
+    if (writeFn == "vb6_SetScrollMax" || writeFn == "vb6_SetScrollMin"
+        || writeFn == "vb6_SetScrollValue" || writeFn == "vb6_SetSmallChange"
+        || writeFn == "vb6_SetLargeChange"
+        || writeFn == "vb6_SetProgressBarMin" || writeFn == "vb6_SetProgressBarMax"
+        || writeFn == "vb6_SetProgressBarValue"
+        || writeFn == "vb6_SetProgressBarOrientation"
+        || writeFn == "vb6_SetProgressBarScrolling") {
+        if (isVariantSlot(valExpr, nullptr) ||
+            inferExprType(valueNode) == Vb6Type::Variant) {
+            return "vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))";
+        }
+    }
     // .ctl 的 UserControl_ReadProperties 里大量形如
     //   Txt.BackColor = PropBag.ReadProperty("BackColor", ...)
     //   Txt.ForeColor = PropBag.ReadProperty("ForeColor", ...)

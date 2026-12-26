@@ -247,6 +247,28 @@ inline bool hostPseudoBareCallEligible(const std::string& pseudoObj, const std::
     return r != nullptr && (r->flags & (HPF_BARE | HPF_METHOD)) != 0;
 }
 
+// 账 #305 第五百一十二刀 (b937): 显式限定写法的宿主伪方法 (`UserControl.Refresh` /
+// `PropertyPage.Refresh` / `UserControl.Cls` ...) 落到的是 RTL 里固定原型的那枚
+// vb6_<obj>_<member>，形参表由 RTL 决定，**不是**当前 UserControl 类的同名成员。
+// vkCommand.ctl 自己声明了 `Public Sub Refresh(Optional ByVal ShowFocusRects As Boolean = True)`
+// 并在 Refresh 体内写 `Call UserControl.Refresh`：调用点形参表若借了本类 Refresh 的一参表，
+// 就会给零参的 vb6_UserControl_Refresh 补 `(-1, 0)` (旧 MSVC 只警告，新 MSVC C2197 硬错)。
+// 调用点形参采纳必须对这种"限定宿主伪零参方法"交回空表，不借本类同名成员。
+// 只收 RTL 原型确为 void f(void) 的 4+1+1 个方法：带参数的固定 RTL 方法
+// (TextWidth/Size/SelectedControls/CancelAsyncRead) 仍须照常发实参；Extender.Drag/ZOrder
+// 还依赖本类同名成员签名补 `_has_` 标志，绝不能一并吞掉（否则会截空实参或 C2198）。
+inline bool hostPseudoFixedZeroArgRtlMethod(const std::string& pseudoObj, const std::string& memberName) {
+    const HostPseudoRow* r = hostPseudoFind(pseudoObj, memberName);
+    if (!r || (r->flags & HPF_METHOD) == 0) return false;
+    const std::string key = hostPseudoLower(pseudoObj) + "." + hostPseudoLower(memberName);
+    return key == "usercontrol.refresh"
+        || key == "usercontrol.cls"
+        || key == "usercontrol.oledrag"
+        || key == "usercontrol.setfocus"
+        || key == "propertypage.refresh"
+        || key == "extender.setfocus";
+}
+
 // 账 #305 第二百九十二刀: 这一档能不能当"可写的标量全局"用 (With 体内的属性写
 // `.AutoRedraw = v` 这类)。答 true 的才改写成 RTL 全局赋值/专用入口 —— 答不出类型
 // (Unknown) 或本身是方法/码头的一律维持原 COM 晚绑定, 不猜。

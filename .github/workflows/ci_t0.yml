@@ -10,6 +10,8 @@
 #   + compile) 与 run_t2.ps1 (vbp 8 + GUI 5) 按 -Shard/-ShardTotal 切给多 runner, 每 runner 内
 #   再 -Jobs 20 并行 (每 worker 独立输出目录) —— 关键路径从 t0→t1→t2 串行压到 t0 + max(shard)。
 #   用例均 cp 自 tests/, tests_github 自包含。shard 数是可调旋钮 (参照 ci.yml 的实测注释)。
+#   examples job = 三个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME)
+#   的 x86 编译 + 3 秒存活冒烟; needs t0 后与 tests 矩阵并行跑, 不拉长主链关键路径。
 # 触发: tag github-test-* / 夜间 cron / 手动 dispatch, 见 on: 块。
 
 name: GitHub Tests T0+T1+T2
@@ -311,5 +313,59 @@ jobs:
             output/**/*.err
             output/**/*.txt
             output/**/scores.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  examples:
+    name: "Examples (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME)"
+    needs: t0
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # 交给脚本的 vswhere 自动发现 vcvarsall (无需显式设置)
+      C3_VCVARSALL: ""
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 下载 C3.exe 产物（来自 T0）
+        uses: actions/download-artifact@v8
+        with:
+          name: c3-exe
+          path: .build/
+
+      - name: 校验下载的 C3.exe
+        run: |
+          & .build\C3.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "downloaded C3.exe broken" }
+
+      # 内容寻址增量 obj store: 本 job 自己的 key 命中后直接热起步; 首次运行兜底
+      # 复用上一轮 t2 shard 1 的缓存 (含 x86 RTL obj), 尽量不把冷编译时间带进本轮墙钟。
+      - name: Cache C3 incremental obj store (per-job, content-addressed)
+        uses: actions/cache@v6
+        with:
+          path: C:\Users\runneradmin\AppData\Local\C3\objcache
+          key: c3objcache-${{ runner.os }}-examples-${{ hashFiles('src/**', 'CMakeLists.txt', 'cmake/**') }}
+          restore-keys: |
+            c3objcache-${{ runner.os }}-examples-
+            c3objcache-${{ runner.os }}-t21-
+            c3objcache-${{ runner.os }}-
+
+      - name: 运行实景示例回归（tests_github/run_examples.ps1）
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests_github/run_examples.ps1 -Incremental -Verbose
+
+      - name: 上传实景示例日志
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: examples-logs
+          path: |
+            output/examples/**/compile.txt
+            output/examples/**/smoke.txt
+            output/examples/**/c3-error.log
           if-no-files-found: warn
           retention-days: 14

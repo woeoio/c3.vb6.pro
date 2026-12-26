@@ -775,6 +775,33 @@ static LRESULT CALLBACK vb6_GroupBoxSubclassProc(HWND hwnd, UINT msg, WPARAM wp,
 // 控件创建
 // ============================================================
 
+/* b934: VB6 设计期 z-order —— .frm / .ctl 中先声明的控件在最上层.
+   Win32 CreateWindowExW 恒把新子窗放在同父窗 Z-order 顶部, 直接按声明顺序创建会
+   得到相反的叠放顺序 (Project1 的五块 RMenu PictureBox 全叠在同一位置, 于是后声明
+   的面板盖在前面并发虚). 在 CreateControls / UserControl 设计子控件创建期间打开
+   本开关, 每建一枚子窗就插到同父窗上一枚已建子窗之下 (直接调用 CreateWindowExW 的
+   UC 宿主同样经 vb6_DeclZOrderNote 记一笔), 使先声明者恒居上.
+   运行期 Controls.Add 不在该模式下, 仍保持「后加者在新/顶部」的既有语义. */
+static int g_vb6_declZOrderDepth = 0;
+void vb6_DeclZOrderBegin(void) { g_vb6_declZOrderDepth++; }
+void vb6_DeclZOrderEnd(void) {
+    if (g_vb6_declZOrderDepth > 0) g_vb6_declZOrderDepth--;
+}
+void vb6_DeclZOrderNote(void* hwndv) {
+    if (g_vb6_declZOrderDepth <= 0) return;
+    HWND hwnd = (HWND)hwndv;
+    if (!hwnd || !IsWindow(hwnd)) return;
+    HWND parent = GetParent(hwnd);
+    if (!parent) return;
+    /* 上一枚子窗记在父窗属性上, 父窗销毁时自然清掉; 若已失效则当首枚子窗处理. */
+    HWND prev = (HWND)GetPropW(parent, L"VB6_DeclZOrderLastChild");
+    if (prev && IsWindow(prev) && GetParent(prev) == parent) {
+        SetWindowPos(hwnd, prev, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+    SetPropW(parent, L"VB6_DeclZOrderLastChild", (HANDLE)hwnd);
+}
+
 void* vb6_CreateControl(const char* win32Class, const char* controlName,
     long style, long exStyle,
     int x, int y, int width, int height,
@@ -829,6 +856,7 @@ void* vb6_CreateControl(const char* win32Class, const char* controlName,
         NULL
     );
     free(wname);
+    if (hwnd) vb6_DeclZOrderNote(hwnd);
 
     /* 账 #163/#168：把**创建时**的 WS_TABSTOP 决定记在窗口属性上。运行期不能只看样式位 —— 
        BS_AUTORADIOBUTTON 那一族的 WS_TABSTOP 会被系统自己挪到「勾选那枚」身上（裸码探针

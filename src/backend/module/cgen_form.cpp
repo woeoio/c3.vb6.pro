@@ -800,14 +800,17 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             }
             for (const auto& child : frmDesc.formControl.children) {
                 const bool isPicB = child.controlType == FrmControlType::PictureBox;
-                if (child.controlType != FrmControlType::TextBox && !isPicB) continue;
+                const bool isImg  = child.controlType == FrmControlType::Image;
+                if (child.controlType != FrmControlType::TextBox && !isPicB && !isImg) continue;
                 DesignEditEvtInfo ei;
                 ei.ctrl = &child;
-                ei.subProc = "vb6_" + ctl + (isPicB ? "_ucDesignPicProc_" : "_ucDesignEditProc_")
+                // b934: 设计面 Image (.ctl 的 Thumb 等) 的鼠标/点击事件与 PictureBox 同口径接线.
+                ei.subProc = "vb6_" + ctl + (isPicB ? "_ucDesignPicProc_"
+                                                   : (isImg ? "_ucDesignImgProc_" : "_ucDesignEditProc_"))
                              + cIdent(child.controlName);
                 ei.clickFn = eventHandlerFn(child.controlName, "_Click");
                 ei.dblFn = eventHandlerFn(child.controlName, "_DblClick");
-                if (!isPicB) {
+                if (!isPicB && !isImg) {
                     ei.keyDownFn = eventHandlerFn(child.controlName, "_KeyDown");
                     ei.keyPressFn = eventHandlerFn(child.controlName, "_KeyPress");
                     ei.keyUpFn = eventHandlerFn(child.controlName, "_KeyUp");
@@ -815,7 +818,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 ei.mouseDownFn = eventHandlerFn(child.controlName, "_MouseDown");
                 ei.mouseMoveFn = eventHandlerFn(child.controlName, "_MouseMove");
                 ei.mouseUpFn = eventHandlerFn(child.controlName, "_MouseUp");
-                if (!isPicB) ei.changeFn = eventHandlerFn(child.controlName, "_Change");
+                if (!isPicB && !isImg) ei.changeFn = eventHandlerFn(child.controlName, "_Change");
                 // 设计期 PictureBox 的 AutoRedraw=True 也要装子类化: ARDC 记忆位图
                 // 需要 WM_PAINT 里整幅 BitBlt 上屏 (与 .frm 的 vb6_ImageSubclassProc 同口径),
                 // 否则没有鼠标事件的 AutoRedraw 设计子控件也画不出来。
@@ -860,32 +863,38 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                         const std::string arrIdxArg = ei.ctrl->index >= 0
                             ? ("&(int16_t){" + std::to_string(ei.ctrl->index) + "}, ") : std::string();
                         const bool designArrH = ei.ctrl->index >= 0;
-                        if (!ei.mouseDownFn.empty() || !ei.mouseUpFn.empty()) {
+                        if (!ei.mouseDownFn.empty() || !ei.mouseUpFn.empty() || !ei.mouseMoveFn.empty()) {
                             c_.emitLine("        if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN) {");
                             c_.emitLine("            int16_t vb6_button = (msg == WM_LBUTTONDOWN) ? 1 : ((msg == WM_RBUTTONDOWN) ? 2 : 4);");
                             c_.emitLine("            int16_t vb6_shift = 0; if (wp & MK_SHIFT) vb6_shift |= 1; if (wp & MK_CONTROL) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
-                            c_.emitLine("            float vb6_x = (float)(int16_t)LOWORD(lp), vb6_y = (float)(int16_t)HIWORD(lp);");
+                            c_.emitLine("            int32_t vb6_sm = vb6_ContainerScaleMode((void*)GetParent(hwnd));");
+                            c_.emitLine("            float vb6_x = (float)vb6_ScalePxToUser((double)(int16_t)LOWORD(lp), vb6_sm, 0), vb6_y = (float)vb6_ScalePxToUser((double)(int16_t)HIWORD(lp), vb6_sm, 1);");
                             if (!ei.mouseDownFn.empty())
                                 c_.emitLine("            " + ei.mouseDownFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
+                            if (!ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty())
+                                c_.emitLine("            SetCapture(hwnd);  /* b934: 按住后拖出子窗仍持续收 Move/Up */");
                             c_.emitLine("        }");
                         }
                         if (!ei.mouseMoveFn.empty()) {
                             c_.emitLine("        if (msg == WM_MOUSEMOVE) {");
                             c_.emitLine("            int16_t vb6_button = 0; if (wp & MK_LBUTTON) vb6_button |= 1; if (wp & MK_RBUTTON) vb6_button |= 2; if (wp & MK_MBUTTON) vb6_button |= 4;");
                             c_.emitLine("            int16_t vb6_shift = 0; if (wp & MK_SHIFT) vb6_shift |= 1; if (wp & MK_CONTROL) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
-                            c_.emitLine("            float vb6_x = (float)(int16_t)LOWORD(lp), vb6_y = (float)(int16_t)HIWORD(lp);");
+                            c_.emitLine("            int32_t vb6_sm = vb6_ContainerScaleMode((void*)GetParent(hwnd));");
+                            c_.emitLine("            float vb6_x = (float)vb6_ScalePxToUser((double)(int16_t)LOWORD(lp), vb6_sm, 0), vb6_y = (float)vb6_ScalePxToUser((double)(int16_t)HIWORD(lp), vb6_sm, 1);");
                             c_.emitLine("            " + ei.mouseMoveFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             c_.emitLine("        }");
                         }
-                        if (!ei.mouseUpFn.empty() || !ei.clickFn.empty()) {
+                        if (!ei.mouseUpFn.empty() || !ei.clickFn.empty() || !ei.mouseMoveFn.empty()) {
                             c_.emitLine("        if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP || msg == WM_MBUTTONUP) {");
                             c_.emitLine("            int16_t vb6_button = (msg == WM_LBUTTONUP) ? 1 : ((msg == WM_RBUTTONUP) ? 2 : 4);");
                             c_.emitLine("            int16_t vb6_shift = 0; if (wp & MK_SHIFT) vb6_shift |= 1; if (wp & MK_CONTROL) vb6_shift |= 2; if (GetKeyState(VK_MENU) & 0x8000) vb6_shift |= 4;");
-                            c_.emitLine("            float vb6_x = (float)(int16_t)LOWORD(lp), vb6_y = (float)(int16_t)HIWORD(lp);");
+                            c_.emitLine("            int32_t vb6_sm = vb6_ContainerScaleMode((void*)GetParent(hwnd));");
+                            c_.emitLine("            float vb6_x = (float)vb6_ScalePxToUser((double)(int16_t)LOWORD(lp), vb6_sm, 0), vb6_y = (float)vb6_ScalePxToUser((double)(int16_t)HIWORD(lp), vb6_sm, 1);");
                             if (!ei.mouseUpFn.empty())
                                 c_.emitLine("            " + ei.mouseUpFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             if (!ei.clickFn.empty())
                                 c_.emitLine("            if (msg == WM_LBUTTONUP) " + ei.clickFn + "(" + clsPtr + "vb6_inst" + (designArrH ? ", " + arrIdxArg.substr(0, arrIdxArg.size() - 2) : "") + ");");
+                            c_.emitLine("            if (GetCapture() == hwnd) ReleaseCapture();  /* b934 */");
                             c_.emitLine("        }");
                         }
                         if (!ei.dblFn.empty()) {
@@ -1114,11 +1123,10 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                                     + ");  /* design ForeColor */");
                     madeKids.push_back({ &kid, slot });
                 }
-                /* VB6 设计面 z-order: .ctl 里先声明的控件在上层。Windows 新建子窗口
-                 * 依次插到 Z-order 顶部 ⇒ 反序创建才能让先声明者最终居上 (否则
-                 * lblTitle(0) 会被后声明的 InterfaceImage2 盖住, 标题文字不可见)。 */
-                for (auto git = kid.children.rbegin(); git != kid.children.rend(); ++git)
-                    emitNestedStdKids(*git, slot);
+                /* b934: 统一按 .ctl 声明顺序创建; 声明顺序 z-order (先声明者在上)
+                 * 由 RTL 的 vb6_DeclZOrderBegin/Note 模式维护, 不再靠反序创建抵消. */
+                for (const auto& sub : kid.children)
+                    emitNestedStdKids(sub, slot);
             };
         for (const auto& child : frmDesc.formControl.children) {
             auto iprop = [&](const char* k, int defv) -> int {
@@ -1340,8 +1348,8 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                                     + ", " + std::to_string((int)bcIt->second.intValue)
                                     + ");  /* design BackColor */");
                 }
-                for (auto git = child.children.rbegin(); git != child.children.rend(); ++git)
-                    emitNestedStdKids(*git, kidHwndExpr);
+                for (const auto& sub : child.children)
+                    emitNestedStdKids(sub, kidHwndExpr);
             } else if (!noKids && child.controlType == FrmControlType::Label) {
                 // Fix <vbeclipse> rev32: 设计子控件里的 **VB.Label** (ucTab.lblCaption)。
                 // 此前这个种类不在发射循环里 ⇒ ucTab 的设计面一个子控件都没建
@@ -1369,6 +1377,16 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                                   + std::to_string(kidIdx) + ")";
                 } else {
                     c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = " + creator + ";");
+                }
+                // b934: 设计面 Image 的 Click/MouseDown/Move/Up 接线 (iScroll.ctl 的
+                // Thumb 拖动滑块全靠这三枚 Mouse* 事件; 之前只生成了 C 函数没挂子类).
+                {
+                    auto subIt = designEditSubMap.find(child.controlName);
+                    if (subIt != designEditSubMap.end()) {
+                        c_.emitLine("    if (" + kidHwndExpr
+                                    + ") vb6_InstallControlSubclass((void*)" + kidHwndExpr
+                                    + ", (void*)" + subIt->second + ");");
+                    }
                 }
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::ListBox) {
@@ -1479,6 +1497,14 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 && child.controlType == FrmControlType::Unknown) {
                 c_.emitLine("    vb6_ComSetProp(" + dh + ", L\"Orientation\", vb6_ComPackInt("
                     + std::to_string(orIt->second.intValue) + "));  /* design Orientation */");
+            }
+            // b936: .ctl/.pag 设计面子控件的 Image.Stretch（iScroll.ctl 的 Picture5
+            // 轨道图 Stretch=-1 靠它铺满整条轨道；此前只 .frm 路径发过，.ctl 全丢）。
+            if (child.controlType == FrmControlType::Image) {
+                auto stIt = child.properties.find("Stretch");
+                if (stIt != child.properties.end() && stIt->second.intValue != 0) {
+                    c_.emitLine("    vb6_SetImageStretch((void*)" + dh + ", 1);  /* design Stretch */");
+                }
             }
             // 设计面子控件 Picture（.ctl/.pag 的 .ctx/.pgx）：SnowCalcBox.ctl 的隐藏
             // imgButton 数组靠它们的图片给 SnowCalcButton 换肤；此前只建窗口不加载

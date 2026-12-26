@@ -116,6 +116,13 @@ void* vb6_CreateControl(const char* win32Class, const char* controlName,
     int x, int y, int width, int height,
     int id, void* hParent, void* hInstance);
 
+// 设计期声明顺序 z-order (VB6: .frm/.ctl 先声明者在上层).
+// 在 Form CreateControls / UserControl 设计子控件创建期间开启; 每个新子窗插到同一父窗
+// 上一枚已建子窗之下, 从而让先声明者保持最上. 运行期 Controls.Add 等不走此模式.
+void vb6_DeclZOrderBegin(void);
+void vb6_DeclZOrderEnd(void);
+void vb6_DeclZOrderNote(void* hwnd);
+
 // 控件ID分配器 (每个窗体独立ID空间)
 int vb6_NextControlId(void);
 

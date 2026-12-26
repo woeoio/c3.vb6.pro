@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include "common/host_pseudo.hpp"  // b937: hostPseudoFixedRtlMethod (qualified host-pseudo method call params)
 #include "semantics/interface_sig.hpp"  // 账 #305 新账 #489: ifaceSlotKeyNamed (legacy 槽键与 D2 同源的位主人)
 
 namespace vb6c3 {
@@ -98,6 +99,20 @@ bool CCodeGen::tryAdoptReceiverClassParams(const ASTNode& recv,
                                            const std::string& member,
                                            std::vector<ParameterInfo>& outParams,
                                            bool& outBuiltin) const {
+    // b937: an explicit host-pseudo receiver of a fixed zero-arg RTL method
+    // (`UserControl.Refresh`, `UserControl.Cls`, `PropertyPage.Refresh`, ...) calls the
+    // zero-parameter RTL helper, never the current class's same-named member. Return
+    // "adopted" with an empty parameter list so callers skip the class-unaware
+    // lookupModule fallback and emit the RTL call with no Optional padding.
+    if (recv.kind == ASTNodeKind::IdentifierExpr) {
+        const std::string recvLower =
+            Symbol::toLower(static_cast<const IdentifierExpr&>(recv).name);
+        if (hostPseudoIsObject(recvLower) && hostPseudoFixedZeroArgRtlMethod(recvLower, member)) {
+            outParams.clear();
+            outBuiltin = false;
+            return true;
+        }
+    }
     const std::string recvCls = inferCallReceiverClassForParams(recv);
     if (recvCls.empty()) return false;
     // Fix 240b 同款方向闸: emit 侧把该成员解成 `prop_get_` 时, 形参表要取**读方向**那一份

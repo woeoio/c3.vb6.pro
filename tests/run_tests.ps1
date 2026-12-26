@@ -525,6 +525,38 @@ function Test-KafraRuntime {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-B934DeclZOrderUcImage {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] decl_zorder_uc_image_b934 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b934_decl_zorder_uc_image_events.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-B936UcDesignImageStretch {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_design_image_stretch_b936 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b936_uc_design_image_stretch.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-ImageListDispatchB854 {
     $script:total++
     Write-Host -NoNewline "  [STATIC] imagelist_dispatch_b854 ... "
@@ -8692,6 +8724,26 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b933_imagelist_frx_dib_wrapper' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles
     Test-Vbp 'b933_imagelist_frx_dib_wrapper_x86' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles -Arch 'x86'
 
+    # b934: design-time z-order (first declared on top) + .ctl design Image mouse wiring +
+    # nested control array late-bound host Call (Parent.Scroll(2).Top).
+    $b934Needles = @('B934-ZORDER=1', 'B934-CTLZ=1', 'B934-MMOVE', 'B934-THUMBCHG=1', 'B934-SCROLLCHG=1', 'B934-DONE')
+    Test-Vbp 'b934_uc_design_image_scroll' "$Tests\b934_uc_design_image_scroll\B934.vbp" $b934Needles
+    Test-Vbp 'b934_uc_design_image_scroll_x86' "$Tests\b934_uc_design_image_scroll\B934.vbp" $b934Needles -Arch 'x86'
+
+    # b935: b931 bare-COM arithmetic emits vb6_Var*V(Variant); On Error Resume Next call-arg temp
+    # (Charts 2020 ClsResizer.cls CallByName) and VScroll numeric setters (ucSegmentedControl
+    # PropPagSC VScroll1.Max/SmallChange) must not store Variant into AST-typed scalar temp/param.
+    $b935Needles = @('B935-MAXPOS=True', 'B935-SMALLPOS=True', 'B935-DONE')
+    Test-Vbp 'b935_com_arith_scalar_consumers' "$Tests\b935_com_arith_scalar_consumers\B935.vbp" $b935Needles
+    Test-Vbp 'b935_com_arith_scalar_consumers_x86' "$Tests\b935_com_arith_scalar_consumers\B935.vbp" $b935Needles -Arch 'x86'
+
+    # b936: .ctl design child windows need WS_CLIPSIBLINGS (sibling repaint used to erase
+    # the overlapping higher-z Thumb), and .ctl design Image.Stretch=-1 must emit
+    # vb6_SetImageStretch (iScroll Picture5 track fills the whole track).
+    $b936Needles = @('B936-REDBEFORE=True', 'B936-REDAFTER=True', 'B936-STRETCH=True', 'B936-DONE')
+    Test-Vbp 'b936_uc_design_image_stretch' "$Tests\b936_uc_design_image_stretch\B936.vbp" $b936Needles
+    Test-Vbp 'b936_uc_design_image_stretch_x86' "$Tests\b936_uc_design_image_stretch\B936.vbp" $b936Needles -Arch 'x86'
+
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
 Test-Vbp 'b911_prop_let_byref' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles
@@ -9094,6 +9146,21 @@ Test-CodegenNote "activecontrol_bare_fold_shape" @("$Tests\b795_activecontrol_ba
 Test-CodegenNote "uc_name_host_pseudo_shape" @("$Tests\b796_uc_name_host_pseudo\B796.vbp") @(
     'vb6_UserControl_Name') @(
     'vb6_UserControl_name')
+# b937 (账 #305 第512刀): a UserControl declares its own Public Sub Refresh(Optional ...)
+# (vkCommand.ctl) and also calls the qualified built-in `UserControl.Refresh` from inside it.
+# The built-in vb6_UserControl_Refresh(void) must not borrow the class method's Optional param
+# table (old shape: vb6_UserControl_Refresh(-1, 0), rejected by new MSVC C2197). Bare
+# `Refresh(False)` still calls the class's own vb6_Uc937_Refresh((void*)me, 0, 1).
+# Other fixed host-pseudo RTL methods with explicit args (TextWidth/Size) must keep their args
+# (an over-wide guard emptied them into vb6_UserControl_TextWidth()/Size(), cl C2198/C2059).
+Test-CodegenNote "uc_own_refresh_shadow_shape" @("$Tests\b937_uc_own_refresh_shadow\B937.vbp") @(
+    'vb6_UserControl_Refresh();',
+    'vb6_Uc937_Refresh((void*)me, 0, 1)',
+    'vb6_UserControl_TextWidth(',
+    'vb6_UserControl_Size(') @(
+    'vb6_UserControl_Refresh(-1, 0)',
+    'vb6_UserControl_TextWidth()',
+    'vb6_UserControl_Size()')
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
@@ -20433,6 +20500,8 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-KafraRuntime }
     if (Enter-StaticShard) { Test-ImageListDispatchB854 }
     if (Enter-StaticShard) { Test-UcDesignPictureEventsB855 }
+    if (Enter-StaticShard) { Test-B934DeclZOrderUcImage }
+    if (Enter-StaticShard) { Test-B936UcDesignImageStretch }
     if (Enter-StaticShard) { Test-NestedImageListB856 }
     if (Enter-StaticShard) { Test-CrossformPopupB857 }
     if (Enter-StaticShard) { Test-TlbEnumArrayB858 }

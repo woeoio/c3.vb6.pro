@@ -1,0 +1,6 @@
+Type=Exe
+Form=Form934.frm
+UserControl=ScrollCtl934.ctl
+Module=Mod934; Mod934.bas
+Startup="Sub Main"
+Name="B934"
