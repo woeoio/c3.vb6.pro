@@ -351,7 +351,7 @@ int32_t vb6_ListView_GetColumnCount(void* hwnd) {
 
 // ColumnHeaders.Add [index], [key], [text], [width], [alignment]
 // idx 是**插入位** (1 基); <=0 或 > count 时追加 (VB6 语义)。
-int32_t vb6_ListView_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                                int32_t width, int32_t align) {
     Vb6ListView* v = lvEnsure((HWND)hwnd);
     if (!v) return 0;
@@ -452,7 +452,7 @@ int32_t vb6_ListView_GetColumnIndexByKey(void* hwnd, void* keyBstr) {
 }
 // ColumnHeaders.Remove(i) —— 删掉第 i 列 (1 基)。与 IlRemoveAt 同一条纪律:
 // 尾巴上那份的内存已经搬走/释放过了, 只能补一个空壳, **不能再 free 一遍**。
-void vb6_ListView_RemoveColumn(void* hwnd, int32_t idx) {
+void vb6_ListViewCtrl_RemoveColumn(void* hwnd, int32_t idx) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->colCount) return;
     int at = (int)idx - 1;
@@ -510,7 +510,7 @@ static int lvItemEnsureSub(Vb6LVItem* it, int need) {
 }
 
 // ListItems.Add [index], [key], [text], [icon], [smallicon] → 返回 1 基 Index
-int32_t vb6_ListView_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                              int32_t icon, int32_t smallIcon) {
     Vb6ListView* v = lvEnsure((HWND)hwnd);
     if (!v) return 0;
@@ -633,7 +633,7 @@ void vb6_ListView_ClearItemSubs(void* hwnd, int32_t idx) {
     it->subCount = 0;
     lvSyncAll(v);
 }
-void vb6_ListView_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub) {
+void vb6_ListViewCtrl_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->itemCount || sub < 1) return;
     Vb6LVItem* it = &v->items[idx - 1];
@@ -719,7 +719,7 @@ int32_t vb6_ListView_GetSelectedIndex(void* hwnd) {
     for (int i = 0; i < v->itemCount; i++) if (v->items[i].selected) return i + 1;
     return 0;
 }
-void vb6_ListView_RemoveItem(void* hwnd, int32_t idx) {
+void vb6_ListViewCtrl_RemoveItem(void* hwnd, int32_t idx) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->itemCount) return;
     int at = (int)idx - 1;

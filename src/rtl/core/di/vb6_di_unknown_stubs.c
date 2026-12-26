@@ -81,6 +81,18 @@ static void* vb6_di_dllproc(const char* dll, const char* name) {
     return (void*)GetProcAddress(mod, name);
 }
 
+/* AlphaBlend (msimg32) */
+intptr_t __stdcall vb6_di_AlphaBlend(intptr_t hdcDest, intptr_t nXOriginDest, intptr_t nYOriginDest,
+                                      intptr_t nWidthDest, intptr_t nHeightDest, intptr_t hdcSrc,
+                                      intptr_t nXOriginSrc, intptr_t nYOriginSrc,
+                                      intptr_t nWidthSrc, intptr_t nHeightSrc, intptr_t blendFunction) {
+    typedef intptr_t (WINAPI *pfn_t)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t,
+                                     intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t);
+    return ((pfn_t)AlphaBlend)(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest,
+                               hdcSrc, nXOriginSrc, nYOriginSrc, nWidthSrc, nHeightSrc,
+                               blendFunction);
+}
+
 /* GetColorDirectoryW */
 intptr_t __stdcall vb6_di_GetColorDirectoryW(intptr_t pMachineName, intptr_t ptrToBuffer, int32_t* pdwSize) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))GetColorDirectoryW)(pMachineName, ptrToBuffer, pdwSize);

@@ -304,7 +304,7 @@ void    vb6_ListView_SetSortKey(void* hwnd, int32_t val);
 void    vb6_ListView_SetSortOrder(void* hwnd, int32_t val);
 //   列头
 int32_t vb6_ListView_GetColumnCount(void* hwnd);
-int32_t vb6_ListView_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                                int32_t width, int32_t align);
 void*   vb6_ListView_GetColumnText(void* hwnd, int32_t idx);
 void    vb6_ListView_SetColumnText(void* hwnd, int32_t idx, void* bstr);
@@ -312,7 +312,7 @@ int32_t vb6_ListView_GetColumnWidth(void* hwnd, int32_t idx);
 void    vb6_ListView_SetColumnWidth(void* hwnd, int32_t idx, int32_t w);
 int32_t vb6_ListView_GetColumnAlign(void* hwnd, int32_t idx);
 void    vb6_ListView_SetColumnAlign(void* hwnd, int32_t idx, int32_t val);
-void    vb6_ListView_RemoveColumn(void* hwnd, int32_t idx);
+void    vb6_ListViewCtrl_RemoveColumn(void* hwnd, int32_t idx);
 // C29-7 事件面: WM_NOTIFY 的 LVN_* → 1 基下标 (0 = 与本控件无关), 再由下标取成员对象。
 // 生成代码在 WM_NOTIFY 分支里用 (见 cgen_form_wndproc_dispatch.inc)。
 int32_t vb6_ListView_OnNotify(void* hwnd, int32_t code, void* lParam);
@@ -388,7 +388,7 @@ int32_t vb6_ListView_GetColumnIndexByKey(void* hwnd, void* keyBstr);
 void    vb6_ListView_ClearColumns(void* hwnd);
 //   行 + SubItems
 int32_t vb6_ListView_GetItemCount(void* hwnd);
-int32_t vb6_ListView_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                              int32_t icon, int32_t smallIcon);
 void*   vb6_ListView_GetItemText(void* hwnd, int32_t idx);
 void    vb6_ListView_SetItemText(void* hwnd, int32_t idx, void* bstr);
@@ -404,7 +404,7 @@ int32_t vb6_ListView_GetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub);
 void    vb6_ListView_SetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub, int32_t rgb);
 int32_t vb6_ListView_AddSubItem(void* hwnd, int32_t idx, void* textBstr);
 void    vb6_ListView_ClearItemSubs(void* hwnd, int32_t idx);
-void    vb6_ListView_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub);
+void    vb6_ListViewCtrl_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub);
 int32_t vb6_ListView_GetItemIndexByKey(void* hwnd, void* keyBstr);
 void*   vb6_ListView_GetItemSub(void* hwnd, int32_t idx, int32_t sub);
 void    vb6_ListView_SetItemSub(void* hwnd, int32_t idx, int32_t sub, void* bstr);
@@ -414,7 +414,7 @@ void    vb6_ListView_SetItemSelected(void* hwnd, int32_t idx, int32_t val);
 int32_t vb6_ListView_GetItemChecked(void* hwnd, int32_t idx);
 void    vb6_ListView_SetItemChecked(void* hwnd, int32_t idx, int32_t val);
 int32_t vb6_ListView_GetSelectedIndex(void* hwnd);
-void    vb6_ListView_RemoveItem(void* hwnd, int32_t idx);
+void    vb6_ListViewCtrl_RemoveItem(void* hwnd, int32_t idx);
 void    vb6_ListView_ClearItems(void* hwnd);
 void    vb6_ListView_SetImageList(void* hwnd, void* himl, int32_t which);
 

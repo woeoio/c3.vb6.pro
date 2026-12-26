@@ -1107,7 +1107,7 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
         // C2628 "int32_t 后面接 char 是非法的" —— 报错行还会指向上/下一行, 极难认。
         // 同族的宏还有 `hyper`(→__int64)。`smallIcon` 这类**完整标识符**不受影响。
         int32_t smallIdx = memArgIsMissing(a4) ? 0 : memVariantToI4(a4);
-        int32_t newIdx = vb6_ListView_AddItem(owner, idx, (void*)key, (void*)text, iconIdx, smallIdx);
+        int32_t newIdx = vb6_ListViewCtrl_AddItem(owner, idx, (void*)key, (void*)text, iconIdx, smallIdx);
         if (newIdx <= 0) return 0;
         Vb6MemObj* o = memObjNew(VB6_MEMK_LISTITEM, owner, newIdx);
         if (!o) return 0;
@@ -1118,7 +1118,7 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
         const wchar_t* text = memArgStr(a2);
         int32_t width = memArgIsMissing(a3) ? 0 : memVariantToI4(a3);
         int32_t align = memArgIsMissing(a4) ? 0 : memVariantToI4(a4);
-        int32_t newIdx = vb6_ListView_AddColumn(owner, idx, (void*)key, (void*)text, width, align);
+        int32_t newIdx = vb6_ListViewCtrl_AddColumn(owner, idx, (void*)key, (void*)text, width, align);
         if (newIdx <= 0) return 0;
         Vb6MemObj* o = memObjNew(VB6_MEMK_COLUMNHEADER, owner, newIdx);
         if (!o) return 0;
@@ -1181,7 +1181,7 @@ static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp, int32_t ind
     if (kind == VB6_MEMCK_LISTSUBITEMS) {
         const wchar_t* dummy = NULL;
         int32_t sub = memParseIndexOrKey(memArg(dp, 0), &dummy);
-        if (sub > 0) vb6_ListView_RemoveItemSub(owner, index2OfColl, sub);
+        if (sub > 0) vb6_ListViewCtrl_RemoveItemSub(owner, index2OfColl, sub);
         return;
     }
     const wchar_t* key = NULL;
@@ -1202,8 +1202,8 @@ static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp, int32_t ind
     }
     if (idx <= 0) return;
     switch (kind) {
-    case VB6_MEMCK_LISTITEMS:     vb6_ListView_RemoveItem(owner, idx); break;
-    case VB6_MEMCK_COLUMNHEADERS: vb6_ListView_RemoveColumn(owner, idx); break;
+    case VB6_MEMCK_LISTITEMS:     vb6_ListViewCtrl_RemoveItem(owner, idx); break;
+    case VB6_MEMCK_COLUMNHEADERS: vb6_ListViewCtrl_RemoveColumn(owner, idx); break;
     case VB6_MEMCK_NODES:         vb6_TreeView_RemoveNode(owner, idx); break;
     case VB6_MEMCK_BUTTONS:     vb6_Toolbar_RemoveButton(owner, idx); break;
     case VB6_MEMCK_PANELS:        break;  /* P20-40 已有特例直译; 这里不重复 */
@@ -1418,7 +1418,7 @@ void* vb6_ListView_ColumnHeaders(void* hwnd) {
 void* vb6_ListView_ListItems_Add(void* hwnd, int32_t index, const wchar_t* key,
                                  const wchar_t* text, int32_t iconIdx, int32_t smallIcon) {
     if (!hwnd) return NULL;
-    int32_t idx = vb6_ListView_AddItem(hwnd, index, (void*)key, (void*)text, iconIdx, smallIcon);
+    int32_t idx = vb6_ListViewCtrl_AddItem(hwnd, index, (void*)key, (void*)text, iconIdx, smallIcon);
     if (idx <= 0) return NULL;
     return (void*)memObjNew(VB6_MEMK_LISTITEM, hwnd, idx);
 }
@@ -1427,7 +1427,7 @@ void* vb6_ListView_ListItems_Add(void* hwnd, int32_t index, const wchar_t* key,
 void* vb6_ListView_ColumnHeaders_Add(void* hwnd, int32_t index, const wchar_t* key,
                                      const wchar_t* text, int32_t width, int32_t align) {
     if (!hwnd) return NULL;
-    int32_t idx = vb6_ListView_AddColumn(hwnd, index, (void*)key, (void*)text, width, align);
+    int32_t idx = vb6_ListViewCtrl_AddColumn(hwnd, index, (void*)key, (void*)text, width, align);
     if (idx <= 0) return NULL;
     return (void*)memObjNew(VB6_MEMK_COLUMNHEADER, hwnd, idx);
 }

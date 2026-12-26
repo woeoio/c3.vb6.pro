@@ -432,6 +432,10 @@ intptr_t __stdcall vb6_di_GetUserNameW(intptr_t lpBuffer, intptr_t pnSize) {
 intptr_t __stdcall vb6_di_GetVersionExA(void* lpVersionInformation) {
     return ((intptr_t (WINAPI *)(void*))GetVersionExA)(lpVersionInformation);
 }
+/* GetVersion */
+intptr_t __stdcall vb6_di_GetVersion(void) {
+    return ((intptr_t (WINAPI *)(void))GetVersion)();
+}
 /* GetVersionExW */
 intptr_t __stdcall vb6_di_GetVersionExW(void* lpVersionInformation) {
     return ((intptr_t (WINAPI *)(void*))GetVersionExW)(lpVersionInformation);

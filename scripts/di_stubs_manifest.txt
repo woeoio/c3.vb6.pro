@@ -1,13 +1,14 @@
 # DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1152 个。
+# 共 1184 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
 vb6_di_AddFontMemResourceEx
 vb6_di_AddFontResourceExW
 vb6_di_AdjustTokenPrivileges
+vb6_di_AlphaBlend
 vb6_di_AnimateWindow
 vb6_di_AppendMenuW
 vb6_di_AssocGetPerceivedType
@@ -100,6 +101,7 @@ vb6_di_CreateFileA
 vb6_di_CreateFileMappingW
 vb6_di_CreateFileW
 vb6_di_CreateFontA
+vb6_di_CreateFontIndirectA
 vb6_di_CreateFontIndirectW
 vb6_di_CreateIconFromResource
 vb6_di_CreateIconFromResourceEx
@@ -110,6 +112,7 @@ vb6_di_CreatePalette
 vb6_di_CreatePatternBrush
 vb6_di_CreatePen
 vb6_di_CreatePipe
+vb6_di_CreatePolygonRgn
 vb6_di_CreatePopupMenu
 vb6_di_CreateProcessA
 vb6_di_CreateProcessW
@@ -147,6 +150,14 @@ vb6_di_CryptStringToBinaryW
 vb6_di_ctd_proc
 vb6_di_cur_raw
 vb6_di_cur_val
+vb6_di_d3dx_proc
+vb6_di_D3DXCreateFontW
+vb6_di_D3DXCreateLine
+vb6_di_D3DXCreateSprite
+vb6_di_D3DXCreateTexture
+vb6_di_D3DXCreateTextureFromFileExW
+vb6_di_D3DXMatrixTransformation2D
+vb6_di_D3DXSaveSurfaceToFileW
 vb6_di_DeactivateActCtx
 vb6_di_DeferWindowPos
 vb6_di_DefSubclassProc
@@ -163,6 +174,7 @@ vb6_di_DestroyIcon
 vb6_di_DestroyMenu
 vb6_di_DestroyWindow
 vb6_di_DeviceCapabilitiesA
+vb6_di_Direct3DCreate9
 vb6_di_DisconnectNamedPipe
 vb6_di_DispatchMessageA
 vb6_di_DispatchMessageW
@@ -239,6 +251,8 @@ vb6_di_FlushViewOfFile
 vb6_di_FoldStringW
 vb6_di_FormatMessageA
 vb6_di_FormatMessageW
+vb6_di_FrameRect
+vb6_di_FrameRgn
 vb6_di_FreeLibrary
 vb6_di_GdiAlphaBlend
 vb6_di_GdipAddPathArc
@@ -369,6 +383,7 @@ vb6_di_GdipGetFontCollectionFamilyCount
 vb6_di_GdipGetFontCollectionFamilyList
 vb6_di_GdipGetGenericFontFamilySansSerif
 vb6_di_GdipGetGenericFontFamilySerif
+vb6_di_GdipGetImageBounds
 vb6_di_GdipGetImageDecoders
 vb6_di_GdipGetImageDecodersSize
 vb6_di_GdipGetImageDimension
@@ -575,6 +590,7 @@ vb6_di_GetMenu
 vb6_di_GetMenuBarInfo
 vb6_di_GetMenuInfo
 vb6_di_GetMenuItemCount
+vb6_di_GetMenuItemID
 vb6_di_GetMenuItemInfoW
 vb6_di_GetMenuState
 vb6_di_GetMessagePos
@@ -586,6 +602,7 @@ vb6_di_GetModuleHandleW
 vb6_di_GetMonitorInfoW
 vb6_di_GetMouseMovePointsEx
 vb6_di_GetNativeSystemInfo
+vb6_di_GetNearestColor
 vb6_di_GetNearestPaletteIndex
 vb6_di_GetObjectA
 vb6_di_GetObjectType
@@ -624,6 +641,7 @@ vb6_di_GetSystemPowerStatus
 vb6_di_GetSystemTime
 vb6_di_GetSystemTimeAsFileTime
 vb6_di_GetSystemWindowsDirectoryW
+vb6_di_GetTabbedTextExtentA
 vb6_di_GetTabbedTextExtentW
 vb6_di_GetTempPathW
 vb6_di_GetTextAlign
@@ -644,6 +662,7 @@ vb6_di_GetUserDefaultLCID
 vb6_di_GetUserDefaultUILanguage
 vb6_di_GetUserNameA
 vb6_di_GetUserNameW
+vb6_di_GetVersion
 vb6_di_GetVersionExA
 vb6_di_GetVersionExW
 vb6_di_GetVolumeInformationA
@@ -657,6 +676,7 @@ vb6_di_GetWindowLongW
 vb6_di_GetWindowPlacement
 vb6_di_GetWindowRect
 vb6_di_GetWindowRgn
+vb6_di_GetWindowTextA
 vb6_di_GetWindowTextLengthW
 vb6_di_GetWindowTextW
 vb6_di_GetWindowTheme
@@ -770,6 +790,8 @@ vb6_di_IWICFormatConverter_Initialize_Proxy
 vb6_di_IWICImagingFactory_CreateBitmapScaler_Proxy
 vb6_di_IWICImagingFactory_CreateDecoderFromFilename_Proxy
 vb6_di_IWICImagingFactory_CreateFormatConverter_Proxy
+vb6_di_joyGetNumDevs
+vb6_di_joyGetPosEx
 vb6_di_K32GetProcessMemoryInfo
 vb6_di_keybd_event
 vb6_di_KillTimer
@@ -779,6 +801,7 @@ vb6_di_LCMapStringW
 vb6_di_LineTo
 vb6_di_listen
 vb6_di_LoadCursorA
+vb6_di_LoadCursorFromFileA
 vb6_di_LoadCursorW
 vb6_di_LoadImageA
 vb6_di_LoadImageW
@@ -814,6 +837,7 @@ vb6_di_MessageBoxW
 vb6_di_MonitorFromPoint
 vb6_di_MonitorFromRect
 vb6_di_MonitorFromWindow
+vb6_di_mouse_event
 vb6_di_MoveFileExW
 vb6_di_MoveToEx
 vb6_di_MoveWindow
@@ -870,6 +894,7 @@ vb6_di_PathGetArgsW
 vb6_di_PathIsDirectoryA
 vb6_di_PathIsURLA
 vb6_di_PathMatchSpecW
+vb6_di_PathStripPathA
 vb6_di_PathStripToRootW
 vb6_di_PeekMessageA
 vb6_di_PeekMessageW
@@ -915,6 +940,7 @@ vb6_di_RegisterClassExA
 vb6_di_RegisterClassExW
 vb6_di_RegisterClipboardFormatW
 vb6_di_RegisterDeviceNotificationW
+vb6_di_RegisterWindowMessageA
 vb6_di_RegisterWindowMessageW
 vb6_di_RegOpenKeyExA
 vb6_di_RegOpenKeyExW
@@ -934,11 +960,13 @@ vb6_di_ReplaceFileW
 vb6_di_ReplaceTextW
 vb6_di_ResetEvent
 vb6_di_resolveVtblStub
+vb6_di_RestoreDC
 vb6_di_RevokeDragDrop
 vb6_di_RtlCompareMemory
 vb6_di_RtlFillMemory
 vb6_di_RtlMoveMemory
 vb6_di_RtlZeroMemory
+vb6_di_SaveDC
 vb6_di_ScreenToClient
 vb6_di_ScriptBreak
 vb6_di_ScriptFreeCache
@@ -977,6 +1005,7 @@ vb6_di_SetCommTimeouts
 vb6_di_SetCursor
 vb6_di_SetCursorPos
 vb6_di_SetDefaultPrinterW
+vb6_di_SetDIBits
 vb6_di_SetDIBitsToDevice
 vb6_di_SetEndOfFile
 vb6_di_SetEnvironmentVariableW
@@ -999,6 +1028,7 @@ vb6_di_SetMenuItemBitmaps
 vb6_di_SetMenuItemInfoW
 vb6_di_SetParent
 vb6_di_SetPixel
+vb6_di_SetPixelV
 vb6_di_SetProcessDEPPolicy
 vb6_di_SetProcessDPIAware
 vb6_di_SetPropA
@@ -1030,6 +1060,7 @@ vb6_di_SetWindowRgn
 vb6_di_SetWindowsHookExA
 vb6_di_SetWindowsHookExW
 vb6_di_SetWindowSubclass
+vb6_di_SetWindowTextA
 vb6_di_SetWindowTheme
 vb6_di_SHBrowseForFolder
 vb6_di_SHBrowseForFolderA
@@ -1038,6 +1069,7 @@ vb6_di_SHCreateDataObject
 vb6_di_SHCreateItemFromIDList
 vb6_di_SHCreateItemFromParsingName
 vb6_di_SHCreateMemStream
+vb6_di_Shell_NotifyIconA
 vb6_di_ShellExecuteA
 vb6_di_ShellExecuteW
 vb6_di_SHGetDesktopFolder

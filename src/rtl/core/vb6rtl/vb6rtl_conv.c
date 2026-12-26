@@ -1197,6 +1197,10 @@ int32_t vb6_TypeOf(void* obj, const wchar_t* typeName) {
      对窗体调用 ⇒ 438 (smoke 47814710509: FormMain_Load #438, 之后 AV)。
      Form 有安全的正向判据: 宿主登记表的 isForm 位 (窗口类 VB6_Form_* 的登记点)。
      包装器先解包 (与宿主模型同一出口), 其余类型名仍维持原口径。 */
+    if (_wcsicmp(typeName, L"VB.Global") == 0 || _wcsicmp(typeName, L"Global") == 0) {
+        extern void* vb6_VB_Global;
+        return obj == vb6_VB_Global ? -1 : 0;
+    }
     if (_wcsicmp(typeName, L"Form") == 0) {
         extern void* vb6_UC_UnwrapHost(void* obj);
         extern int32_t vb6_HostObj_IsForm(void* hwnd);
