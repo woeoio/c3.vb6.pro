@@ -8714,6 +8714,13 @@ if ($Category -in @("all", "run", "vbp")) {
     Test-Vbp 'b934_uc_design_image_scroll' "$Tests\b934_uc_design_image_scroll\B934.vbp" $b934Needles
     Test-Vbp 'b934_uc_design_image_scroll_x86' "$Tests\b934_uc_design_image_scroll\B934.vbp" $b934Needles -Arch 'x86'
 
+    # b935: b931 bare-COM arithmetic emits vb6_Var*V(Variant); On Error Resume Next call-arg temp
+    # (Charts 2020 ClsResizer.cls CallByName) and VScroll numeric setters (ucSegmentedControl
+    # PropPagSC VScroll1.Max/SmallChange) must not store Variant into AST-typed scalar temp/param.
+    $b935Needles = @('B935-MAXPOS=True', 'B935-SMALLPOS=True', 'B935-DONE')
+    Test-Vbp 'b935_com_arith_scalar_consumers' "$Tests\b935_com_arith_scalar_consumers\B935.vbp" $b935Needles
+    Test-Vbp 'b935_com_arith_scalar_consumers_x86' "$Tests\b935_com_arith_scalar_consumers\B935.vbp" $b935Needles -Arch 'x86'
+
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
 Test-Vbp 'b911_prop_let_byref' "$Tests\b911_prop_let_byref\B911Res.vbp" $b911Needles

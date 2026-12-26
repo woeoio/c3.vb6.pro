@@ -991,6 +991,14 @@
                     || gtyp102 == "int16_t" || gtyp102 == "uint16_t";
                 if (valIsBstr102 && gtypNum102) gtyp102 = "BSTR";
             }
+            // b935: 带 On Error Resume Next 的实参提升. b931 把含裸 COM 读的算术改发
+            // vb6_VarAddV/SubV/MulV/DivV(...) (C 值整只 vb6_VARIANT), 但 AST 推断仍可能
+            // 答数值 (Charts 2020 ClsResizer.cls: CallByName 实参 → double _ag = vb6_VarDivV(...);
+            // ucSegmentedControl PropPagSC: VScroll1.Max/SmallChange setter 实参 → int ← Variant)。
+            // 临时量必须按**实际 C 值类型**选 vb6_VARIANT, 否则 C2440.
+            const bool valIsVariantResult102 =
+                gtyp102 != "vb6_VARIANT" && isVariantSlot(argVal, nullptr);
+            if (valIsVariantResult102) gtyp102 = "vb6_VARIANT";
             // 落不到标量/串/对象类型的（Variant / UDT）不提升，留着当登记缺口。
             if (gtyp102 != "vb6_VARIANT" && !argIsAddrLiteral) {
                 if (!stmtCallArgEmitted_) {
@@ -1003,13 +1011,15 @@
                             + gtmp102 + " = " + argVal + "; }");
                 argVal = gtmp102;
             } else if (i < node.positional.size() && node.positional[i]
-                       && mapType(inferExprType(*node.positional[i])) == "vb6_VARIANT"
+                       && ((mapType(inferExprType(*node.positional[i])) == "vb6_VARIANT")
+                           || valIsVariantResult102)
                        // 第一百九十一刀 (§11.174): 聚合体提升**只留给晚绑定读**。
                        // 只是"会 raise"的实参（调用 / New / 算术）如果也走这一臂，
                        // 接口视图那种实参 (`vb6_argtmp_vb6_ivref_*`，C 类型是指针)
                        // 就会被写成 `vb6_VARIANT _asX = <指针>` —— C2440，
                        // 被调方收的也不是 Variant (b448 实测就是这个)。
-                       && exprHasLateBoundComRead(node.positional[i].get())
+                       && (exprHasLateBoundComRead(node.positional[i].get())
+                           || valIsVariantResult102)
                        && !argIsPointerish
                        // 账 §56.59（C2440 桶 E）: 「实参推断成 Variant」不等于「实参的 C 值
                        // 就是一只槽」。`(o.Count + 100)` 这种算术因内含晚绑定读被测成
