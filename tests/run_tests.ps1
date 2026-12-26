@@ -9255,6 +9255,12 @@ Test-CodegenNote "rmlv_compat_shape" @("$Tests\b945_rmlv_compat\b945.vbp") @(
 $b945Needles = @('B945-RGB=7', 'B945-VARIANT=42', 'B945-VBGLOBAL=1', 'B945-SYSCOL=1', 'B945-DECLARE=1', 'B945-PROP=77', 'B945-EVENT=3:4:15:25', 'B945-IFSET=4242', 'B945-DONE')
 Test-Vbp 'b945_rmlv_compat' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles
 Test-Vbp 'b945_rmlv_compat_x86' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles -Arch 'x86'
+# b946: 非 AutoRedraw UserControl 在 ReadProperties / 非 WM_PAINT 路径也必须拿到有效
+# UserControl.hDC (VB6 GetDeviceCaps/CreateCompatibleDC/CreateCompatibleBitmap 均吃它).
+# 旧行为 hDC=NULL ⇒ DPI=0、CreateCompatibleBitmap 失败、ListView 字体高/ItemHeight=0 空白。
+$b946Needles = @('B946-HDC=1', 'B946-DPI=1', 'B946-BMP=1', 'B946-IDLE=1', 'B946-DONE')
+Test-Vbp 'b946_uc_idle_hdc' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles
+Test-Vbp 'b946_uc_idle_hdc_x86' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
