@@ -53,7 +53,8 @@
                             && Symbol::toLower(currentProc_->name) == tgtLower333;
         auto itDef333 = knownTypedComVars_.find(tgtLower333);
         auto& bin333 = static_cast<BinaryExpr&>(*node.value);
-        if (!isRetSlot333 && itDef333 != knownTypedComVars_.end() && itDef333->second
+        if (!isRetSlot333 && !knownArrays_.count(tgtLower333)
+            && itDef333 != knownTypedComVars_.end() && itDef333->second
             && !itDef333->second->comDefaultMemberRealName.empty()) {
             // 臂折叠: 裸名 typed COM 变量 (带默认成员) → 默认属性读; 返回空串 = 标量
             auto armFold333 = [&](ASTNode* opNode) -> std::string {
@@ -97,7 +98,8 @@
         bool isRetSlotScalar = currentProc_
                                && Symbol::toLower(currentProc_->name) == tgtLowerScalar;
         auto itDefScalar = knownTypedComVars_.find(tgtLowerScalar);
-        if (!isRetSlotScalar && itDefScalar != knownTypedComVars_.end()
+        if (!isRetSlotScalar && !knownArrays_.count(tgtLowerScalar)
+            && itDefScalar != knownTypedComVars_.end()
             && itDefScalar->second
             && !itDefScalar->second->comDefaultMemberRealName.empty()) {
             std::string rhsScalar;

@@ -246,8 +246,31 @@
             }
             if (isBstrResult(trueVal) || isBstrResult(falseVal)
                 || (iifArgIsStr(1) && iifArgIsStr(2))) {
-                extractVariantArg(trueVal, 1, "vb6_VariantToString");
-                extractVariantArg(falseVal, 2, "vb6_VariantToString");
+                // b940: 选 IIfBSTR 形时，两支都必须是真正的 BSTR 实参。
+                // 原实现只对 knownVariant 槽抽 vb6_VariantToString，其他非 BSTR 支
+                // 原样塞进 vb6_IIfBSTR(BSTR) 形参 —— APIBible GetFunction：
+                //   strTempText(0) = IIf(IsNull(Fields(0)), "", Fields(0))
+                // 的 false 支是 vb6_ComCallObject(...) 交回的 ADODB.Field 对象指针，
+                // C 隐式转 BSTR 后把对象结构体当字符串读/替换（字段全 Null 时也一样），
+                // 列表点击函数在 GetFunction 里断流、右侧详情完全不刷新。
+                // 对 ComCallObject 先取默认成员 (Field.Value) 再走宽松 & 串化：
+                // 未被选中的 Null 支保持空串，不触发严格 94。
+                auto coerceIifBstr = [&](std::string& val, int idx) {
+                    if (iifArgIsVariant(idx)) {
+                        val = "vb6_VariantToString(" + val + ")";
+                        return;
+                    }
+                    if (isBstrResult(val)) return;
+                    if (val.compare(0, 18, "vb6_ComCallObject(") == 0) {
+                        val = "vb6_AmpStr(vb6_VariantFromComResult(vb6_ComGetDefaultValue("
+                              + val + ")))";
+                        return;
+                    }
+                    if (idx < (int)node.positional.size() && node.positional[idx])
+                        val = wrapToBSTR(val, *node.positional[idx]);
+                };
+                coerceIifBstr(trueVal, 1);
+                coerceIifBstr(falseVal, 2);
                 lastExpr_ = "vb6_IIfBSTR(" + cond + ", " + trueVal + ", " + falseVal + ")";
             } else if (trueVal.find('.') != std::string::npos || falseVal.find('.') != std::string::npos) {
                 extractVariantArg(trueVal, 1, "vb6_VariantToDouble");

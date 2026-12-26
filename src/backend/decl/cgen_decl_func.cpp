@@ -371,6 +371,15 @@ void CCodeGen::visit(FunctionDecl& node) {
             std::string pLower = p->name;
             std::transform(pLower.begin(), pLower.end(), pLower.begin(), ::tolower);
             knownArrays_.insert(pLower);
+            // b943: 同 cgen_decl_proc.cpp —— 清掉同名非数组变量的残留互斥登记
+            // （APIBible ResultItem() 与早期形参 ResultItem As Recordset 撞名）。
+            knownClassVars_.erase(pLower);
+            knownTypedComVars_.erase(pLower);
+            knownIfaceVars_.erase(pLower);
+            knownIvrefVars_.erase(pLower);
+            knownObjectVars_.erase(pLower);
+            knownVariantVars_.erase(pLower);
+            knownUdtVars_.erase(pLower);
             arrayElemTypes_[pLower] = elemType;
             arrayDimCounts_[pLower] = 1;
             // Fix 055: 注册UDT数组元素C类型

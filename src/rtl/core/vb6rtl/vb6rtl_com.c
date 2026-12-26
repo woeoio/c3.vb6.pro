@@ -595,6 +595,12 @@ int16_t vb6_IIfCondObj(void* p) {
         vb6_RaiseError(91, SysAllocString(L"Object variable or With block variable not set"));
         return 0;
     }
+    /* b941: VB6 对象进 IIf 的 Boolean 条件位：有默认成员的活对象（如 ADODB.Field，
+       `IIf(rs.Fields(2), "Function ", "Sub ")`）取默认成员（Field.Value）再定真假，
+       不能一律 13；只有无默认成员的活对象才是 Type mismatch。
+       vb6_ComGetDefaultValue 对宿主伪对象/非派发者也返 NULL，下面照旧报 13。 */
+    void* dv = vb6_ComGetDefaultValue(p);
+    if (dv) return vb6_IIfCondVar(dv);
     vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
     return 0;
 }

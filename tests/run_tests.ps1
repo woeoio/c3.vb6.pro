@@ -9172,6 +9172,47 @@ Test-CodegenNote "uc_bare_picture_host_pseudo_shape" @("$Tests\b938_uc_bare_pict
     '&(void*){vb6_VariantEmpty()}',
     'vb6_VariantToObjectVal(vb6_UserControl_Picture)')
 Test-VbpBuild "b938_uc_bare_picture_x86" "$Tests\b938_uc_bare_picture\B938.vbp" -Arch "x86"
+# b939: APIBible MyImageList.ListImages(ByVal vIndex As Long) is a parameterized
+# Public Property Get on a UserControl invoked late-bound (`m_ImageList.ListImages(idx)`).
+# Old UC host method bridge dropped parameterized Property Gets -> 438, empty tree.
+Test-CodegenNote "uc_arg_propget_bridge_shape" @("$Tests\b939_uc_arg_propget_bridge\B939.vbp") @(
+    'static int32_t vb6_Uc939Img_ucMeth_ListImages(void* inst, int32_t argc, const void* argv[], void* outRet)',
+    'vb6_Uc939Img_prop_get_ListImages(me, a0)',
+    '{ L"ListImages", 1, vb6_Uc939Img_ucMeth_ListImages },')
+$b939Needles = @('B939-VAL=one')
+Test-Vbp 'b939_uc_arg_propget_bridge' "$Tests\b939_uc_arg_propget_bridge\B939.vbp" $b939Needles
+Test-Vbp 'b939_uc_arg_propget_bridge_x86' "$Tests\b939_uc_arg_propget_bridge\B939.vbp" $b939Needles -Arch 'x86'
+# b940/b941: ADODB.Field object in IIf string branch must use its default member
+# (vb6_ComGetDefaultValue -> Variant) instead of passing the raw Field pointer as BSTR;
+# and IIf's object condition must evaluate a live object's default member (Field.Value)
+# instead of raising 13 for every non-NULL object.
+Test-CodegenNote "iif_com_field_default_shape" @("$Tests\b940_iif_com_default\B940.vbp") @(
+    'vb6_AmpStr(vb6_VariantFromComResult(vb6_ComGetDefaultValue(vb6_ComCallObject(rs, L"Fields", (void*[]){vb6_ComPackInt(0)}, 1))))',
+    'vb6_IIfCondObj((void*)(intptr_t)(vb6_ComCallObject(rs, L"Fields", (void*[]){vb6_ComPackInt(0)}, 1)))') @(
+    'vb6_BSTR_FromStr(L""), vb6_ComCallObject(')
+$b940Needles = @('B941-COND=True', 'B940-STR=True', 'B940-FALSE=True', 'B940-DONE')
+Test-Vbp 'b940_iif_com_default' "$Tests\b940_iif_com_default\B940.vbp" $b940Needles
+Test-Vbp 'b940_iif_com_default_x86' "$Tests\b940_iif_com_default\B940.vbp" $b940Needles -Arch 'x86'
+# b942: UserControl design children nested inside a container (Panel) need per-instance
+# design slots / control-array tables too; otherwise multiple MyMultiTextBox-style instances
+# share file-level statics (Combo1/child array from last-created instance).
+Test-CodegenNote "uc_nested_design_slots_shape" @("$Tests\b942_uc_nested_design_slots\B942.vbp") @(
+    '#define vb6_hwnd_Panel1 (*vb6_UC_DesignSlotOf(me, "Panel1"))',
+    '#define vb6_hwnd_Lbl1 (*vb6_UC_DesignSlotOf(me, "Lbl1"))',
+    '#define vb6_hwnd_Txt (*vb6_UC_DesignSlotOf(me, "Txt"))',
+    '#define vb6_arr_Txt (*vb6_UC_CtrlArrOf(me, "Txt"))')
+$b942Needles = @('B942-A-LBL=A-L', 'B942-B-LBL=B-L', 'B942-A-TXT=A-T', 'B942-B-TXT=B-T')
+Test-Vbp 'b942_uc_nested_design_slots' "$Tests\b942_uc_nested_design_slots\B942.vbp" $b942Needles
+Test-Vbp 'b942_uc_nested_design_slots_x86' "$Tests\b942_uc_nested_design_slots\B942.vbp" $b942Needles -Arch 'x86'
+# b943: array formal with same name as an earlier procedure's typed COM formal must clear
+# stale per-module COM ownership; `ResultItem = tmp` must be an array assignment, not a
+# COM default-property write (`vb6_ComSetProp((void*)ResultItem, L"Fields", ...)`).
+Test-CodegenNote "array_param_stale_com_shape" @("$Tests\b943_array_param_stale_com\B943.vbp") @(
+    '(*ResultItem) = vb6_ArrayAssign1D(NULL, tmp);') @(
+    'vb6_ComSetProp((void*)ResultItem', 'L"Fields"')
+$b943Needles = @('B943-OK=True', 'B943-VAL=X,Y|1', 'B943-DONE')
+Test-Vbp 'b943_array_param_stale_com' "$Tests\b943_array_param_stale_com\B943.vbp" $b943Needles
+Test-Vbp 'b943_array_param_stale_com_x86' "$Tests\b943_array_param_stale_com\B943.vbp" $b943Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=

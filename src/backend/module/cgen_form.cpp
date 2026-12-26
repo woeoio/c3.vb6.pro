@@ -426,53 +426,33 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
     // 此时全局 vb6_ucCurrent 已 pop 成 NULL, 只按上下文的旧签名会退化成共享
     // orphan 槽 (恒 NULL), 面板 SetParent/Move 全部落空。
     c_.emitLine("extern void** vb6_UC_DesignSlotOf(void* inst, const char* name);");
-    for (const auto& child : frmDesc.formControl.children) {
-        std::string n114 = cIdent(child.controlName);
-        c_.emitLine("#undef vb6_hwnd_" + n114);
-        c_.emitLine("#define vb6_hwnd_" + n114
-                  + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
-    }
-    // 账 (vkTextBox 多实例): .ctl 设计面子控件数组 (Index 0..n) 同样必须逐实例。
-    // 生成码原先共享文件级 `static vb6_CtrlArr vb6_arr_<name>` — 两个 vkTextBox 实例
-    // 共用同一张 Text1 表，后创建者覆盖，前者的 Text1(...).Text/Visible/Resize 全打到
-    // 后者的子窗上。宏展开成按 me 取的 RTL 逐实例表，完全复用现有发码点。
-    for (const auto& child : frmDesc.formControl.children) {
-        const std::string ctlLower = Symbol::toLower(child.controlName);
-        if (knownControlArrays_.count(ctlLower) == 0) continue;
-        std::string nArr = cIdent(child.controlName);
-        c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
-        c_.emitLine("#undef vb6_arr_" + nArr);
-        c_.emitLine("#define vb6_arr_" + nArr
-                  + " (*vb6_UC_CtrlArrOf(me, \"" + child.controlName + "\"))");
-    }
-    // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 也必须是逐实例槽。
-    // `.ctl` 设计面里「容器子控件内再嵌工程内 UC」此前只有 emitControlHandleDecls 递归发过
-    // `static void* vb6_hwnd_sldFrame = NULL;`，而 per-instance 槽宏只覆盖顶层 children
-    // ⇒ `pdNavigator.ctl:436 sldFrame.UpdateAgainstCurrentTheme` 展开成
-    // `vb6_UC_InstanceOf(NULL)` ⇒ 方法体读 `NULL+0x9c` 崩 (0xC0000005)。
-    // 只给「工程内 UC / 带点限定名」的孙辈补宏：.pag 语料的孙辈全是 VB.* 标准控件，
-    // 不受影响 ⇒ 发码零漂移。数组孙辈 (btnPlay/lblTitle/cmdStart) 走 vb6_arr_，无此宏。
+    // b942: 逐实例槽宏必须覆盖**全部后代控件**，不止顶层 children。
+    // APIBible 的 MyMultiTextBox.ctl 把 Combo1 / TxtShow / mbnClose 等全放在
+    // Panel 容器里；旧发码只给顶层 tmrMouse/VScroll/Panel 发宏，Panel 里的
+    // 普通控件仍用文件级 static 全局、子控件数组仍用文件级 vb6_CtrlArr，
+    // 3 个 MyMultiTextBox 实例互相覆盖（Combo1 指向最后创建实例，ListIndex
+    // 赋值打到别的实例上且数组也串台）。这里递归给每个非数组控件发
+    // vb6_hwnd_* 宏、给每个控件数组发 vb6_arr_* 宏（同顶层口径）。
     {
-        std::function<void(const FrmControl&)> defineNestedUcSlots = [&](const FrmControl& parent) {
-            for (const auto& child : parent.children) {
-                std::string childLeaf;
-                const size_t dot1 = child.controlTypeName.rfind('.');
-                if (dot1 != std::string::npos) childLeaf = child.controlTypeName.substr(dot1 + 1);
-                std::string lower1 = child.controlName;
-                std::transform(lower1.begin(), lower1.end(), lower1.begin(), ::tolower);
-                const bool isPuc = !childLeaf.empty() && !projectClassNameOf(childLeaf).empty();
-                const bool isDottedUnknown = child.controlType == FrmControlType::Unknown
-                    && dot1 != std::string::npos;
-                if ((isPuc || isDottedUnknown) && !knownControlArrays_.count(lower1)) {
-                    std::string n1 = cIdent(child.controlName);
-                    c_.emitLine("#undef vb6_hwnd_" + n1);
-                    c_.emitLine("#define vb6_hwnd_" + n1
-                              + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+        std::unordered_set<std::string> emittedSlotMacros;
+        std::function<void(const FrmControl&)> defineSlotRec = [&](const FrmControl& child) {
+            const std::string slotLower = Symbol::toLower(child.controlName);
+            if (emittedSlotMacros.insert(slotLower).second) {
+                std::string n1 = cIdent(child.controlName);
+                c_.emitLine("#undef vb6_hwnd_" + n1);
+                c_.emitLine("#define vb6_hwnd_" + n1
+                          + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+                if (knownControlArrays_.count(slotLower)) {
+                    std::string nArr = cIdent(child.controlName);
+                    c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
+                    c_.emitLine("#undef vb6_arr_" + nArr);
+                    c_.emitLine("#define vb6_arr_" + nArr
+                              + " (*vb6_UC_CtrlArrOf(me, \"" + child.controlName + "\"))");
                 }
-                defineNestedUcSlots(child);
             }
+            for (const auto& grand : child.children) defineSlotRec(grand);
         };
-        for (const auto& child : frmDesc.formControl.children) defineNestedUcSlots(child);
+        for (const auto& child : frmDesc.formControl.children) defineSlotRec(child);
     }
     // Fix <vbeclipse> rev20: ScaleWidth/ScaleHeight 同样必须**按实例**取, 否则
     // 多实例共享进程级全局 (vb6_uc_push/pop 维护) ⇒ 子控件 Move 拿到别的实例的

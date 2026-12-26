@@ -44,6 +44,7 @@
         std::string name;
         std::string fn;                                       // 生成的 thunk 名
         bool        isFn = false;                             // 无类型 Function (返回 Variant)
+        bool        isPropGet = false;                        // 带参 Property Get (按名/晚绑定调用)
         // G3: 返回槽的装箱形态 (0=原生就返回 vb6_VARIANT, 原样搬; 1=原生返回工程类
         // 裸实例指针; 2=原生返回 void* 的 COM 对象)。判据见下面 pick 段那格注释。
         int32_t     retBox = 0;
@@ -143,8 +144,17 @@
         for (auto& kv : symTab_.moduleScope()->symbols()) {
             Symbol* ps = kv.second.get();
             if (!ps) continue;
-            if (ps->kind != SymbolKind::Sub && ps->kind != SymbolKind::Function) continue;
+            if (ps->kind != SymbolKind::Sub && ps->kind != SymbolKind::Function
+                && ps->kind != SymbolKind::PropertyGet) continue;
             if (ps->access != AccessLevel::Public) continue;
+            // b939: 带参 Public Property Get 也要进按名方法表。
+            // 0 参 Property Get 已由 cgen_form_uc_props.inc 的 props 桥覆盖；
+            // 带参 getter (`obj.ListImages(i)` 这类晚绑定读) 此前既不在 props 表
+            // (无参签名对不上), 也不在 methods 表 (只收 Sub/Function) ⇒ 宿主 Call 站
+            // 回 438 (APIBible MyListBox.ReDrawList 读 m_ImageList.ListImages 失败,
+            // 整张列表在画第一行后中断)。这里把它当有返回值的「方法」发 thunk/表项。
+            const bool isPropGetPick = (ps->kind == SymbolKind::PropertyGet);
+            if (isPropGetPick && ps->P().params.empty()) continue;
             // 同 props 桥: moduleScope 里混着 driver_crossmod 注入的外部副本,
             // 收了会给别的模块的方法发 thunk → LNK2019。
             if (ps->isExternal) continue;
@@ -159,7 +169,7 @@
             // 只收**无显式返回类型**的 Function (VB6 默认 Variant) —— thunk 把原生
             // 返回的 vb6_VARIANT 原样写进 outRet; 有显式类型的返回值要按类型装箱,
             // 不发 (缺席 = 旧行为, 不会更糟)。
-            const bool isFnPick = (ps->kind == SymbolKind::Function);
+            const bool isFnPick = (ps->kind == SymbolKind::Function || isPropGetPick);
             /* 旧判据「有显式返回类型就不发」把**返回工程类 / 工程内 UserControl** 的公有
                Function 也挡在表外 —— 语义层认得出 B678Ret 这类工程内 .ctl 名，`ps->type`
                就不是 Variant。实测（本仓夹具）：`Public Function Self() As B678Ret` 根本
@@ -258,6 +268,7 @@
             UcMethPick pick;
             pick.name = ps->name;
             pick.isFn = isFnPick;
+            pick.isPropGet = isPropGetPick;
             bool ok = true;
             std::vector<bool> isOpt;
             for (const ParameterInfo& pi : ps->P().params) {
@@ -357,7 +368,8 @@
                 : unboxArg(types[i], i);
             c_.emitLine("    " + cT + " a" + std::to_string(i) + " = " + uB + ";");
         }
-        std::string call = "vb6_" + ctl + "_" + cIdent(m.name) + "(me";
+        std::string call = "vb6_" + ctl + "_"
+            + (m.isPropGet ? propFnSegment("prop_get_", m.name) : cIdent(m.name)) + "(me";
         for (int32_t i = 0; i < n; i++) {
             // ucTreeView: ByRef 标量位传局部临时量的地址 (回写丢弃, 见上面判据处注释)
             const bool byRefI = (i < static_cast<int32_t>(m.byRef.size())) && m.byRef[i];

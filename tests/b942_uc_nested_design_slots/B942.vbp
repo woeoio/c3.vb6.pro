@@ -1,0 +1,5 @@
+Type=Exe
+Form=Fr942.frm
+UserControl=Uc942; Uc942.ctl
+Startup="Fr942"
+Name="B942"
