@@ -1,0 +1,6 @@
+Type=Exe
+Form=Form936.frm
+UserControl=ScrollCtl936.ctl
+Module=Mod936; Mod936.bas
+Startup="Sub Main"
+Name="B936"

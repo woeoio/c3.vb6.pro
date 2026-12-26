@@ -949,7 +949,7 @@ void* vb6_UC_CreateDesignEditEx(int32_t left, int32_t top, int32_t width, int32_
     /* VB6 TextBox 设计期风格: MultiLine / ScrollBars / BorderStyle / Alignment 都是
        建窗时就要带的 EDIT 风格位 —— 事后改不了 ES_MULTILINE。此前一律单行无边框，
        vkTextBox 的多行正文因此只显示首行并被右边界裁掉。 */
-    DWORD st = WS_CHILD | WS_VISIBLE;
+    DWORD st = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
     if (borderStyle != 0) st |= WS_BORDER;
     if (multiline) {
         st |= ES_MULTILINE | ES_WANTRETURN;
@@ -993,7 +993,7 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     HWND pic = CreateWindowExW(0, L"STATIC", L"",
-                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_NOTIFY,
+                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | SS_NOTIFY,
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
@@ -1014,7 +1014,7 @@ void* vb6_UC_CreateDesignLabel(int32_t left, int32_t top, int32_t width, int32_t
     HWND parent = (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
-    HWND lbl = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT,
+    HWND lbl = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_LEFT,
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
@@ -1026,7 +1026,7 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
     HWND parent = (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
-    HWND img = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+    HWND img = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_NOTIFY,
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
@@ -1052,7 +1052,7 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
 void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32_t height,
                                  int32_t style, int32_t hidden) {
     HWND parent = (HWND)vb6_UserControl_hWnd;
-    DWORD dwStyle = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY;
+    DWORD dwStyle = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_BORDER | WS_VSCROLL | LBS_NOTIFY;
     if (!parent) return NULL;
     if (style == 1) {
         dwStyle |= LBS_MULTIPLESEL;
@@ -1090,7 +1090,7 @@ void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int3
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     // View: 0=Icon 1=SmallIcon 2=List 3=Report (与 .frm 的 View 属性同号)。
-    DWORD style = WS_CHILD | WS_VISIBLE | LVS_SHOWSELALWAYS;
+    DWORD style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | LVS_SHOWSELALWAYS;
     if (view == 1)      style |= LVS_SMALLICON;
     else if (view == 2) style |= LVS_LIST;
     else if (view == 3) style |= LVS_REPORT;
@@ -1172,7 +1172,7 @@ void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     /* 多行编辑框不能带 ES_AUTOHSCROLL: 带它 Windows 会关闭自动换行并改成
      * 横向滚动 (995 字的长段只显示首行前 22 字, 其余被裁到窗口外)。 */
-    DWORD st = WS_CHILD | WS_VISIBLE;
+    DWORD st = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
     if (multiline) st |= ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
     else st |= ES_AUTOHSCROLL;
     if (locked) st |= ES_READONLY;
@@ -1193,7 +1193,7 @@ void* vb6_UC_CreateDesignPictureIn(int32_t left, int32_t top, int32_t width, int
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
     HWND pic = CreateWindowExW(0, L"STATIC", L"",
-                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_NOTIFY,
+                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | SS_NOTIFY,
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
@@ -1211,7 +1211,7 @@ void* vb6_UC_CreateDesignLabelIn(int32_t left, int32_t top, int32_t width, int32
     HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
-    DWORD st = WS_CHILD | WS_VISIBLE;
+    DWORD st = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
     if (alignment == 2) st |= SS_CENTER;
     else if (alignment == 1) st |= SS_RIGHT;
     else st |= SS_LEFT;
@@ -1231,7 +1231,7 @@ void* vb6_UC_CreateDesignImageIn(int32_t left, int32_t top, int32_t width, int32
     HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
-    HWND img = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+    HWND img = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_NOTIFY,
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
@@ -1245,7 +1245,7 @@ void* vb6_UC_CreateDesignComboIn(int32_t left, int32_t top, int32_t width, int32
     HWND parent = parentHwnd ? (HWND)parentHwnd : (HWND)vb6_UserControl_hWnd;
     if (!parent) return NULL;
     HINSTANCE hInst = (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE);
-    DWORD st = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL;
+    DWORD st = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP | WS_VSCROLL;
     if (style == 2) st |= CBS_DROPDOWNLIST;
     else if (style == 1) st |= CBS_SIMPLE;
     else st |= CBS_DROPDOWN;

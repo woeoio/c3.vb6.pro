@@ -541,6 +541,22 @@ function Test-B934DeclZOrderUcImage {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-B936UcDesignImageStretch {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc_design_image_stretch_b936 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b936_uc_design_image_stretch.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-ImageListDispatchB854 {
     $script:total++
     Write-Host -NoNewline "  [STATIC] imagelist_dispatch_b854 ... "
@@ -8720,6 +8736,13 @@ if ($Category -in @("all", "run", "vbp")) {
     $b935Needles = @('B935-MAXPOS=True', 'B935-SMALLPOS=True', 'B935-DONE')
     Test-Vbp 'b935_com_arith_scalar_consumers' "$Tests\b935_com_arith_scalar_consumers\B935.vbp" $b935Needles
     Test-Vbp 'b935_com_arith_scalar_consumers_x86' "$Tests\b935_com_arith_scalar_consumers\B935.vbp" $b935Needles -Arch 'x86'
+
+    # b936: .ctl design child windows need WS_CLIPSIBLINGS (sibling repaint used to erase
+    # the overlapping higher-z Thumb), and .ctl design Image.Stretch=-1 must emit
+    # vb6_SetImageStretch (iScroll Picture5 track fills the whole track).
+    $b936Needles = @('B936-REDBEFORE=True', 'B936-REDAFTER=True', 'B936-STRETCH=True', 'B936-DONE')
+    Test-Vbp 'b936_uc_design_image_stretch' "$Tests\b936_uc_design_image_stretch\B936.vbp" $b936Needles
+    Test-Vbp 'b936_uc_design_image_stretch_x86' "$Tests\b936_uc_design_image_stretch\B936.vbp" $b936Needles -Arch 'x86'
 
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
@@ -20463,6 +20486,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-ImageListDispatchB854 }
     if (Enter-StaticShard) { Test-UcDesignPictureEventsB855 }
     if (Enter-StaticShard) { Test-B934DeclZOrderUcImage }
+    if (Enter-StaticShard) { Test-B936UcDesignImageStretch }
     if (Enter-StaticShard) { Test-NestedImageListB856 }
     if (Enter-StaticShard) { Test-CrossformPopupB857 }
     if (Enter-StaticShard) { Test-TlbEnumArrayB858 }

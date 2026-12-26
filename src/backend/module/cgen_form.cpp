@@ -1498,6 +1498,14 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 c_.emitLine("    vb6_ComSetProp(" + dh + ", L\"Orientation\", vb6_ComPackInt("
                     + std::to_string(orIt->second.intValue) + "));  /* design Orientation */");
             }
+            // b936: .ctl/.pag 设计面子控件的 Image.Stretch（iScroll.ctl 的 Picture5
+            // 轨道图 Stretch=-1 靠它铺满整条轨道；此前只 .frm 路径发过，.ctl 全丢）。
+            if (child.controlType == FrmControlType::Image) {
+                auto stIt = child.properties.find("Stretch");
+                if (stIt != child.properties.end() && stIt->second.intValue != 0) {
+                    c_.emitLine("    vb6_SetImageStretch((void*)" + dh + ", 1);  /* design Stretch */");
+                }
+            }
             // 设计面子控件 Picture（.ctl/.pag 的 .ctx/.pgx）：SnowCalcBox.ctl 的隐藏
             // imgButton 数组靠它们的图片给 SnowCalcButton 换肤；此前只建窗口不加载
             // Picture ⇒ 所有样式拿到空图，下拉按钮一片空白。
