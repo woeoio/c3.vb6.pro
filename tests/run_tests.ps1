@@ -9151,10 +9151,16 @@ Test-CodegenNote "uc_name_host_pseudo_shape" @("$Tests\b796_uc_name_host_pseudo\
 # The built-in vb6_UserControl_Refresh(void) must not borrow the class method's Optional param
 # table (old shape: vb6_UserControl_Refresh(-1, 0), rejected by new MSVC C2197). Bare
 # `Refresh(False)` still calls the class's own vb6_Uc937_Refresh((void*)me, 0, 1).
+# Other fixed host-pseudo RTL methods with explicit args (TextWidth/Size) must keep their args
+# (an over-wide guard emptied them into vb6_UserControl_TextWidth()/Size(), cl C2198/C2059).
 Test-CodegenNote "uc_own_refresh_shadow_shape" @("$Tests\b937_uc_own_refresh_shadow\B937.vbp") @(
     'vb6_UserControl_Refresh();',
-    'vb6_Uc937_Refresh((void*)me, 0, 1)') @(
-    'vb6_UserControl_Refresh(-1, 0)')
+    'vb6_Uc937_Refresh((void*)me, 0, 1)',
+    'vb6_UserControl_TextWidth(',
+    'vb6_UserControl_Size(') @(
+    'vb6_UserControl_Refresh(-1, 0)',
+    'vb6_UserControl_TextWidth()',
+    'vb6_UserControl_Size()')
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=

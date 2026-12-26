@@ -112,7 +112,7 @@
         // 不需要重复 emit obj 表达式即可推断 className. 复杂链式 obj 留给原回退路径.
         bool classAwareResolved = false;
         if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-            && !hostPseudoFixedRtlMethod(
+            && !hostPseudoFixedZeroArgRtlMethod(
                 static_cast<IdentifierExpr&>(*maExpr.object).name, maExpr.memberName)) {
             std::string className;
             auto& idObj = static_cast<IdentifierExpr&>(*maExpr.object);

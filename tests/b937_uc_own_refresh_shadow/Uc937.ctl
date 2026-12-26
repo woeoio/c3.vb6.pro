@@ -30,3 +30,8 @@ End Sub
 Public Sub DoBuiltinNoCall()
     UserControl.Refresh
 End Sub
+Public Sub DoBuiltinArgs()
+    Dim tw As Long
+    tw = UserControl.TextWidth("abc")
+    UserControl.Size 12, 34
+End Sub

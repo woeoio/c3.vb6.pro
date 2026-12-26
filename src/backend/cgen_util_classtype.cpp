@@ -99,14 +99,15 @@ bool CCodeGen::tryAdoptReceiverClassParams(const ASTNode& recv,
                                            const std::string& member,
                                            std::vector<ParameterInfo>& outParams,
                                            bool& outBuiltin) const {
-    // b937: an explicit host-pseudo receiver (`UserControl.Refresh`, `PropertyPage.Refresh`,
-    // `UserControl.Cls`, ...) calls the fixed-arity RTL helper, never the current class's
-    // same-named member. Return "adopted" with an empty parameter list so callers skip the
-    // class-unaware lookupModule fallback and emit the RTL call with no Optional padding.
+    // b937: an explicit host-pseudo receiver of a fixed zero-arg RTL method
+    // (`UserControl.Refresh`, `UserControl.Cls`, `PropertyPage.Refresh`, ...) calls the
+    // zero-parameter RTL helper, never the current class's same-named member. Return
+    // "adopted" with an empty parameter list so callers skip the class-unaware
+    // lookupModule fallback and emit the RTL call with no Optional padding.
     if (recv.kind == ASTNodeKind::IdentifierExpr) {
         const std::string recvLower =
             Symbol::toLower(static_cast<const IdentifierExpr&>(recv).name);
-        if (hostPseudoIsObject(recvLower) && hostPseudoFixedRtlMethod(recvLower, member)) {
+        if (hostPseudoIsObject(recvLower) && hostPseudoFixedZeroArgRtlMethod(recvLower, member)) {
             outParams.clear();
             outBuiltin = false;
             return true;
