@@ -935,9 +935,8 @@ bool CCodeGen::designerBareHostPseudoTarget(const std::string& bareLower,
     const std::string hostObj = isPropertyPageDesigner_ ? "PropertyPage" : "UserControl";
     std::string rtlBare;
     if (!hostPseudoBareName(hostObj, bareLower, rtlBare)) return false;
+    // currentReturnVar_ 只在本过程是 Function/PropertyGet 时非空，与发码侧返回槽同口径。
     if (currentProc_ && !currentReturnVar_.empty()
-        && (currentProc_->kind == SymbolKind::Function
-            || currentProc_->kind == SymbolKind::PropertyGet)
         && Symbol::toLower(currentProc_->name) == bareLower) {
         return false;
     }
