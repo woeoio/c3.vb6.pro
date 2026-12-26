@@ -120,6 +120,7 @@
        (windowless, 第二百五十八刀) 时 hwnd 为 NULL ⇒ vb6_GeomOwnerStamp 自己早退。 */
     vb6_GeomOwnerStamp(hwnd, vb6_GeomAuthoredOwner(hParent));
     vb6_ucRecCount++;
+    vb6_ucIdentityBump();
 
     // b934: 设计期 z 序 (先声明者在上) 统一由 vb6_DeclZOrderNote 维护;
     // 宿主每次初始化内部设计子控件时也打开声明序模式, 使动态创建的 UC 子控件同样正确.
@@ -143,6 +144,7 @@
             for (size_t i = 0; i < n; i++) h->typeName[i] = (wchar_t)(unsigned char)p[i];
             h->typeName[n] = 0;
         }
+        vb6_ucIdentityBump();
     }
 
     // 实例化 + 初始化 (换入宿主状态, 让 UserControl_Initialize 读到正确的 ScaleMode)
@@ -151,6 +153,7 @@
         vb6_uc_push(r, &saved);
 if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C3_UC] HostCreate stage=create type=%s\n", typeName); fflush(stderr); }
     r->me = desc->create ? desc->create() : NULL;
+    vb6_ucIdentityBump();
     vb6_heap_probe("after-create", typeName);
     if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C3_UC] HostCreate stage=init type=%s me=%p\n", typeName, (void*)r->me); fflush(stderr); }
     vb6_DeclZOrderBegin();   /* b934: 内部设计子控件按 .ctl 声明顺序叠放 */
@@ -162,6 +165,7 @@ if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C
         vb6_uc_trace("instance.ready", desc->typeName, r->me);
         vb6_uc_pop(&saved);
         if (vb6_ucHoCount) vb6_ucHo[vb6_ucHoCount - 1].instance = r->me;
+        vb6_ucIdentityBump();
     }
 
     if (!windowless) ShowWindow(hwnd, SW_SHOW);
@@ -196,6 +200,7 @@ if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C
         if (hidden) {
             r->hwnd = hidden;
             if (vb6_ucHoCount) vb6_ucHo[vb6_ucHoCount - 1].hwnd = (void*)hidden;
+            vb6_ucIdentityBump();
             vb6_GeomOwnerStamp(hidden, vb6_GeomAuthoredOwner(hParent));
         }
         return (void*)r->me;

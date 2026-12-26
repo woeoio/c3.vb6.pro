@@ -32,7 +32,7 @@
            `vb6_ComGetObjectProp(<字段>, L"<字段名>")` 这种「拿对象问它自己叫不叫自己」。 */
         return -1;
     }
-    if (vb6_uc_isFont(obj)) {
+    if (vb6_UC_IsFont(obj)) {
         /* 账 #305 第二百七十六刀: 认得就答、认不出**先报数** —— 第二百七十三刀给方法
            那一臂装的那位主人, 属性这一臂当时没跟着接 (第二百七十五刀点出的那格洞:
            靶工程 34 发 `name=hFont` 在 C3_HOST_MEMBER_MISS 名册里一条也没有)。

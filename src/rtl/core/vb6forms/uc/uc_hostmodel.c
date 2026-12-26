@@ -138,6 +138,7 @@ void vb6_HostObj_Register(void* hwnd, const char* name, const char* vbTypeName,
             if (!h || IsWindow((HWND)h)) continue;
             vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount];
         }
+        vb6_ucIdentityBump();
     }
     if (vb6_ucHoCount >= VB6_UC_MAX_OBJ) return;
     vb6_HostObjRec* h = &vb6_ucHo[vb6_ucHoCount++];
@@ -150,6 +151,7 @@ void vb6_HostObj_Register(void* hwnd, const char* name, const char* vbTypeName,
         const char* dot = strrchr(vbTypeName, '.');
         ho_fillField(h->typeName, dot ? dot + 1 : vbTypeName);
     }
+    vb6_ucIdentityBump();
 }
 
 // Fix 148: 宿主对象登记表只读访问器 —— 供容器/控件对象模型使用 (axcontainer.c 调用)
@@ -188,30 +190,48 @@ static int g_uc_wrapCount = 0, g_uc_wrapCap = 0;
 
 int32_t vb6_Host_IsHostObject(void* obj) {
     if (!obj) return 0;
+    /* b944: APIBible 未分类列表加载 5935 行时, 每行 4 次晚绑定调用都要问
+     * Host_IsHostObject; 对 Recordset/Field 这类真 COM 对象, 旧路每次都要
+     * 扫 wrap/UC/Font 表并做 VirtualQuery, 占掉大半个加载耗时。按 (指针, UI 身份
+     * 表代际) 直接映射缓存结果 —— 表有增减/补写时代际变化, 自动失效。 */
+    enum { VB6_HOST_ID_CACHE = 64 };
+    static struct { void* obj; uint32_t rev; int32_t result; } cache[VB6_HOST_ID_CACHE];
+    static uint32_t seenRev = 0;
+    if (seenRev != vb6_ucIdentityRev) {
+        memset(cache, 0, sizeof(cache));
+        seenRev = vb6_ucIdentityRev;
+    }
+    uint32_t slot = (uint32_t)(((uintptr_t)obj >> 4) ^ ((uintptr_t)obj >> 12)) & (VB6_HOST_ID_CACHE - 1);
+    if (cache[slot].obj == obj && cache[slot].rev == vb6_ucIdentityRev)
+        return cache[slot].result;
+    int32_t result = 0;
     {   // czUI fix: 包装器视为宿主对象 (含内部透明解包)
         for (int i = 0; i < g_uc_wrapCount; i++)
-            if (g_uc_wraps[i].wrap == obj) return 1;
+            if (g_uc_wraps[i].wrap == obj) { result = 1; break; }
     }
-    // 真实窗口 (窗体/标准控件) HWND: IsWindow 仅查句柄表, 不解引用, 对任意指针安全
-    if (IsWindow((HWND)obj)) return 1;
-    if (vb6_uc_isControls(obj)) return 1;
-    if (vb6_uc_isFont(obj)) return 1;
-    if (vb6_uc_isColl(obj)) return 1;   // Fix 112c: RTL 内建 Collection
-    if (vb6_uc_findByHwnd(obj)) return 1;
-    // Fix <vbeclipse> rev18: UserControl 的**实例指针**也算宿主对象。
-    // 晚绑定调用点 (`Dim x As Variant: Set x = Controls.Item(id)` 之后 `x.Move` /
-    // `x.LeftPos`) 传进来的是原生 `vb6_cls_X*`, 不是 HWND 也不是包装器; 少了这一条
-    // vb6_ComCall/ComGetProp 会落进 IDispatch 路径 (把实例首字段 `__comObj` 当 lpVtbl,
-    // 经包装器再问一次名字) ⇒ 宿主模型永远接不到, Move / LeftPos 全部落空 ——
-    // 正是 7 个 ucFolder 宿主停在设计期 569x441 重叠的原因。
-    // 判据用 vb6_uc_findByInstance: 只比指针, 对任意指针安全。
-    if (vb6_uc_findByInstance(obj)) return 1;
-    return vb6_ho_find(obj) != NULL;
+    if (!result && IsWindow((HWND)obj)) result = 1;
+    if (!result && vb6_uc_isControls(obj)) result = 1;
+    if (!result && vb6_UC_IsFont(obj)) result = 1;
+    if (!result && vb6_uc_isColl(obj)) result = 1;   // Fix 112c: RTL 内建 Collection
+    if (!result && vb6_uc_findByHwnd(obj)) result = 1;
+    /* Fix <vbeclipse> rev18: UserControl 的**实例指针**也算宿主对象。
+     * 晚绑定调用点 (`Dim x As Variant: Set x = Controls.Item(id)` 之后 `x.Move` /
+     * `x.LeftPos`) 传进来的是原生 `vb6_cls_X*`, 不是 HWND 也不是包装器; 少了这一条
+     * vb6_ComCall/ComGetProp 会落进 IDispatch 路径 (把实例首字段 `__comObj` 当 lpVtbl,
+     * 经包装器再问一次名字) ⇒ 宿主模型永远接不到, Move / LeftPos 全部落空 ——
+     * 正是 7 个 ucFolder 宿主停在设计期 569x441 重叠的原因。
+     * 判据用 vb6_uc_findByInstance: 只比指针, 对任意指针安全。 */
+    if (!result && vb6_uc_findByInstance(obj)) result = 1;
+    if (!result && vb6_ho_find(obj)) result = 1;
+    cache[slot].obj = obj;
+    cache[slot].rev = vb6_ucIdentityRev;
+    cache[slot].result = result;
+    return result;
 }
 
 const wchar_t* vb6_Host_TypeNameOf(void* obj) {
     if (vb6_uc_isControls(obj)) return L"Collection";
-    if (vb6_uc_isFont(obj)) return L"Font";
+    if (vb6_UC_IsFont(obj)) return L"Font";
     if (vb6_uc_isColl(obj)) return L"Collection";   // Fix 112c
     vb6_HostObjRec* h = vb6_ho_find(obj);
     if (h) {
@@ -676,6 +696,7 @@ static void vb6_UC_DropWrapPair(void* wrap) {
     for (int i = 0; i < g_uc_wrapCount; i++) {
         if (g_uc_wraps[i].wrap == wrap) {
             g_uc_wraps[i] = g_uc_wraps[--g_uc_wrapCount];  /* 末位填补：查表按指针，次序无意义 */
+            vb6_ucIdentityBump();
             return;
         }
     }
@@ -780,13 +801,30 @@ void* vb6_UC_WrapHostObject(void* obj) {
         g_uc_wraps[g_uc_wrapCount].wrap = w;
         g_uc_wraps[g_uc_wrapCount].target = obj;
         g_uc_wrapCount++;
+        vb6_ucIdentityBump();
     }
     return w;
 }
 
 void* vb6_UC_UnwrapHost(void* obj) {
+    /* b944: 宿主方法/属性分派每次入口都要解包装; 旧路每次线性扫 g_uc_wraps。
+     * 包装器表只在登记/回收时变化 (均已递增值), 按 (指针, 代际) 缓存结果。 */
+    if (!obj) return NULL;
+    enum { VB6_UNWRAP_CACHE = 64 };
+    static struct { void* obj; void* target; uint32_t rev; int32_t valid; } cache[VB6_UNWRAP_CACHE];
+    static uint32_t seenRev = 0;
+    if (seenRev != vb6_ucIdentityRev) { memset(cache, 0, sizeof(cache)); seenRev = vb6_ucIdentityRev; }
+    uint32_t slot = (uint32_t)(((uintptr_t)obj >> 4) ^ ((uintptr_t)obj >> 11)) & (VB6_UNWRAP_CACHE - 1);
+    if (cache[slot].valid && cache[slot].obj == obj && cache[slot].rev == vb6_ucIdentityRev)
+        return cache[slot].target;
     for (int i = 0; i < g_uc_wrapCount; i++)
-        if (g_uc_wraps[i].wrap == obj) return g_uc_wraps[i].target;
+        if (g_uc_wraps[i].wrap == obj) {
+            cache[slot].obj = obj; cache[slot].target = g_uc_wraps[i].target;
+            cache[slot].rev = vb6_ucIdentityRev; cache[slot].valid = 1;
+            return g_uc_wraps[i].target;
+        }
+    cache[slot].obj = obj; cache[slot].target = obj;
+    cache[slot].rev = vb6_ucIdentityRev; cache[slot].valid = 1;
     return obj;
 }
 

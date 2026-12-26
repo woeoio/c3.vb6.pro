@@ -9,6 +9,35 @@
 #include "vb6comserver.h"   /* 裸工程类实例 → 借用型 IDispatch 视图 (FromBorrowedInstance) */
 #include "vb6forms.h"   /* Fix 112: 宿主对象分派 */
 
+/* b944: 这些环境变量只决定诊断日志开不开。旧路每次晚绑定调用都进一次
+ * GetEnvironmentVariableW / getenv, 像 ADODB.Recordset 逐行读字段时一个列表就
+ * 白跑几万次内核查询; 启动后只读一次即可 (测试都在子进程启动前注入环境块)。 */
+static int vb6_ComEnvOn(const wchar_t* name) {
+    static int trace = -1, ocx = -1, lateMiss = -1, legacy = -1;
+    int* slot = NULL;
+    if (wcscmp(name, L"C3_COM_TRACE") == 0) slot = &trace;
+    else if (wcscmp(name, L"C3_OCX_TRACE") == 0) slot = &ocx;
+    else if (wcscmp(name, L"C3_LATEBIND_MISS") == 0) slot = &lateMiss;
+    else if (wcscmp(name, L"C3_LEGACY_CLEAR") == 0) slot = &legacy;
+    if (slot && *slot >= 0) return *slot;
+    int on;
+    if (wcscmp(name, L"C3_LATEBIND_MISS") == 0 || wcscmp(name, L"C3_LEGACY_CLEAR") == 0) {
+        char ansi[32];
+        int i = 0;
+        for (; name[i] && i < 31; i++) ansi[i] = (char)name[i];
+        ansi[i] = 0;
+        on = getenv(ansi) ? 1 : 0;
+    } else {
+        on = GetEnvironmentVariableW(name, NULL, 0) > 0 ? 1 : 0;
+    }
+    if (slot) *slot = on;
+    return on;
+}
+static int vb6_ComTraceOn(void) { return vb6_ComEnvOn(L"C3_COM_TRACE"); }
+static int vb6_ComOcxTraceOn(void) { return vb6_ComEnvOn(L"C3_OCX_TRACE"); }
+static int vb6_ComLateMissTraceOn(void) { return vb6_ComEnvOn(L"C3_LATEBIND_MISS"); }
+static int vb6_ComLegacyClearOn(void) { return vb6_ComEnvOn(L"C3_LEGACY_CLEAR"); }
+
 
 // ============================================================
 // COM后期绑定: IDispatch::Invoke
@@ -47,6 +76,8 @@ static int32_t vb6_ComIsReadable(const void* p, size_t n) {
     if (mbi.State != MEM_COMMIT) return 0;
     DWORD prot = mbi.Protect & 0xFF;
     if (prot == PAGE_NOACCESS) return 0;
+    /* b944: 同一区域内直接一次判定, 省掉每枚指针的第二、三次 VirtualQuery。 */
+    if ((const char*)mbi.BaseAddress + mbi.RegionSize >= (const char*)p + n) return 1;
     if (n > 1) return vb6_ComIsReadable((const char*)p + n - 1, 1);
     return 1;
 }
@@ -56,6 +87,30 @@ static int32_t vb6_ComIsCodePtr(const void* p) {
     if (!p || VirtualQuery(p, &mbi, sizeof(mbi)) == 0) return 0;
     return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ
                          | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
+/* b944: 可分派性判定的 vtable 级缓存。真 COM 对象每次晚绑定调用都要被问
+ * 多次; 旧路每次都做 1 次 IsWindow + 9~11 次 VirtualQuery 验证对象/vtable/槽。
+ * 现在对每个验证通过的 vtable 只沉淀「类级可用」结论, 后续仍需 1 次 IsWindow
+ * + 1 次对象可读检查 (防止失效指针), 但 vtable 与 5 个槽的查询全部省掉。 */
+#define VB6_DISP_VTBL_CACHE 64
+static void* g_dispVtblCache[VB6_DISP_VTBL_CACHE];
+static int32_t g_dispVtblCacheCount = 0;
+
+static int32_t vb6_ComDispVtblKnown(const void* vtbl) {
+    for (int32_t i = 0; i < g_dispVtblCacheCount; i++)
+        if (g_dispVtblCache[i] == vtbl) return 1;
+    return 0;
+}
+static void vb6_ComDispVtblRemember(const void* vtbl) {
+    if (vb6_ComDispVtblKnown(vtbl)) return;
+    /* 只沉淀映像内的真 COM vtable: 手写伪 vtable (VTableHandle 一族) 的槽表在
+     * VB 数组堆上, 数组释放后地址可能被复用; 那一档不缓存, 每次仍走全量验槽。 */
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!vtbl || VirtualQuery(vtbl, &mbi, sizeof(mbi)) != sizeof(mbi)) return;
+    if (mbi.Type != MEM_IMAGE) return;
+    if (g_dispVtblCacheCount < VB6_DISP_VTBL_CACHE)
+        g_dispVtblCache[g_dispVtblCacheCount++] = (void*)vtbl;
 }
 
 int32_t vb6_ComIsDispatchable(const void* disp) {
@@ -69,13 +124,19 @@ int32_t vb6_ComIsDispatchable(const void* disp) {
     if (IsWindow((HWND)disp)) return 0;
     if (!vb6_ComIsReadable(disp, sizeof(void*))) return 0;
     void* vtbl = *(void**)disp;
+    if (!vtbl) return 0;
+    if (vb6_ComDispVtblKnown(vtbl)) return 1;
     /* IDispatch: QueryInterface/AddRef/Release/GetTypeInfoCount/
      * GetTypeInfo/GetIDsOfNames/Invoke — 前 7 槽必须在可执行页里 */
-    if (!vtbl || !vb6_ComIsReadable(vtbl, 7 * sizeof(void*))) return 0;
+    if (!vb6_ComIsReadable(vtbl, 7 * sizeof(void*))) return 0;
     void** slot = (void**)vtbl;
-    return vb6_ComIsCodePtr(slot[0]) && vb6_ComIsCodePtr(slot[1])
+    if (vb6_ComIsCodePtr(slot[0]) && vb6_ComIsCodePtr(slot[1])
         && vb6_ComIsCodePtr(slot[2]) && vb6_ComIsCodePtr(slot[5])
-        && vb6_ComIsCodePtr(slot[6]);
+        && vb6_ComIsCodePtr(slot[6])) {
+        vb6_ComDispVtblRemember(vtbl);
+        return 1;
+    }
+    return 0;
 }
 
 /* 账 #305 第二百六十二刀 (丙): 晚绑定出口的「非 IDispatch 接收者」护栏。
@@ -135,7 +196,7 @@ static int32_t vb6_ComLateBindIsMiss(const void* disp) {
  * 还是真 IDispatch、`StatusBar` 是不是被宿主臂截走, 都靠它。默认关闭, 零成本。 */
 static void vb6_ComTraceRcv(const char* site, void* disp, const wchar_t* name) {
     static int on = -1;
-    if (on < 0) on = GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0;
+    if (on < 0) on = vb6_ComTraceOn();
     if (!on) return;
     wchar_t cls[96]; cls[0] = 0;
     int isWin = (disp && IsWindow((HWND)disp)) ? 1 : 0;
@@ -234,7 +295,7 @@ static void* vb6_ComDispViewIn(void* disp, void** owned) {
             return disp;
         }
         /* 异视图: 偏移按实例变, 不缓存; 直接持有 QI 给的这枚引用 */
-        if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+        if (vb6_ComTraceOn()) {
             fprintf(stderr, "[C3_COM] DispView alt vtbl=%p disp=%p view=%p\n", vtbl, disp, d);
             fflush(stderr);
         }
@@ -268,7 +329,7 @@ static int vb6_ComIsPseudoObject(const VARIANT* v) {
     void** vt;
     MEMORY_BASIC_INFORMATION mbi;
     /* A/B 探针：C3_LEGACY_CLEAR=1 回到“伪对象也交给 OLEAUT32 清”的旧档。 */
-    if (getenv("C3_LEGACY_CLEAR")) return 0;
+    if (vb6_ComLegacyClearOn()) return 0;
     if (!v) return 0;
     if (v->vt == VT_DISPATCH) p = (void*)v->pdispVal;
     else if (v->vt == VT_UNKNOWN) p = (void*)v->punkVal;
@@ -349,7 +410,7 @@ static DISPID vb6_getDispid(IDispatch* pDisp, const wchar_t* name) {
         }
     }
     if (!vb6_ComIsDispatchable(pDisp)) {
-        if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+        if (vb6_ComTraceOn()) {
             fwprintf(stderr, L"[C3_COM] getDispid(\"%ls\"): NOT dispatchable (rejected by vb6_ComIsDispatchable)\n", name);
             fflush(stderr);
         }
@@ -395,13 +456,13 @@ static DISPID vb6_getDispid(IDispatch* pDisp, const wchar_t* name) {
     for (int li = 0; li < 4; li++) {
         hr = pDisp->lpVtbl->GetIDsOfNames(pDisp, &IID_NULL, names, 1,
                                           tryLcids[li], &dispid);
-        if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+        if (vb6_ComTraceOn()) {
             fwprintf(stderr, L"[C3_COM] getDispid(\"%ls\") lcid=0x%04lX hr=0x%08lX dispid=%ld\n",
                      name, (unsigned long)tryLcids[li], (unsigned long)hr, (long)dispid);
             fflush(stderr);
         }
         if (SUCCEEDED(hr)) {
-            if (li != 0 && GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+            if (li != 0 && vb6_ComTraceOn()) {
                 fwprintf(stderr, L"[C3_COM] GetIDsOfNames(\"%ls\") ok with lcid 0x%04lX (USER failed)\n",
                          name, (unsigned long)tryLcids[li]);
                 fflush(stderr);
@@ -496,6 +557,24 @@ static int vb6_ComIntParamVt(ITypeInfo* ti, const TYPEDESC* td) {
 static struct { IDispatch* disp; ITypeInfo* ti; } vb6_ti_cache[VB6_TI_CACHE_SIZE];
 static int vb6_ti_cache_count = 0;
 
+/* b944: 每枚对象取一次 GetTypeInfo(0) 并记住 —— 绘制路径一秒能问几十次。
+ * 成员旗标 / 默认成员这两问以前每发都要 GetTypeAttr 并逐枚 GetFuncDesc 扫完
+ * 整个 typelib 函数表; ADODB.Recordset 的 Fields(0) 读一次字段就白扫几十枚。
+ * ITypeInfo* 由 vb6_ti_cache 永久持有引用, 指针不会复用, 可安全做键。 */
+#define VB6_COM_FLAGS_CACHE_SIZE 64
+static struct {
+    ITypeInfo* ti;
+    DISPID dispid;
+    WORD flags;
+    int32_t valid;
+} vb6_ComFlagsCache[VB6_COM_FLAGS_CACHE_SIZE];
+#define VB6_COM_DFLT_CACHE_SIZE 64
+static struct {
+    ITypeInfo* ti;
+    int32_t has;      /* -1 = 未知/未缓存, 0/1 = 答案 */
+    int32_t valid;
+} vb6_ComDfltCache[VB6_COM_DFLT_CACHE_SIZE];
+
 static ITypeInfo* vb6_ComTypeInfoOf(IDispatch* pDisp) {
     for (int i = 0; i < vb6_ti_cache_count; i++)
         if (vb6_ti_cache[i].disp == pDisp) return vb6_ti_cache[i].ti;
@@ -524,6 +603,12 @@ static WORD vb6_ComFlagsFor(IDispatch* pDisp, DISPID dispid, int32_t argc) {
     if (argc <= 0) return dflt;
     ITypeInfo* ti = vb6_ComTypeInfoOf(pDisp);
     if (!ti) return dflt;
+    uint32_t fslot = (uint32_t)(((uintptr_t)ti >> 4) ^ ((uint32_t)dispid * 2654435761u))
+                     & (VB6_COM_FLAGS_CACHE_SIZE - 1);
+    if (vb6_ComFlagsCache[fslot].valid
+        && vb6_ComFlagsCache[fslot].ti == ti
+        && vb6_ComFlagsCache[fslot].dispid == dispid)
+        return vb6_ComFlagsCache[fslot].flags;
     TYPEATTR* ta = NULL;
     if (FAILED(ti->lpVtbl->GetTypeAttr(ti, &ta)) || !ta) return dflt;
     WORD fl = 0;
@@ -538,7 +623,12 @@ static WORD vb6_ComFlagsFor(IDispatch* pDisp, DISPID dispid, int32_t argc) {
         ti->lpVtbl->ReleaseFuncDesc(ti, fd);
     }
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
-    return fl ? fl : dflt;
+    WORD answer = fl ? fl : dflt;
+    vb6_ComFlagsCache[fslot].ti = ti;
+    vb6_ComFlagsCache[fslot].dispid = dispid;
+    vb6_ComFlagsCache[fslot].flags = answer;
+    vb6_ComFlagsCache[fslot].valid = 1;
+    return answer;
 }
 
 /* 账 #305 §11.146 (第一百六十四刀): Byte / Currency / Date 三档的**降值**。
@@ -735,7 +825,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
            VB6 在这里抛 438 "Object doesn't support this property or method"。
            与 GetProp 岔口同口径: 抛完仍交一枚空 VARIANT, 让调用方继续 (Resume Next 语义)。 */
         if (hhandled < 0) {
-            if (getenv("C3_LATEBIND_MISS")) {
+            if (vb6_ComLateMissTraceOn()) {
                 fprintf(stderr, "[C3_438] site=Call name=\"%ls\" disp=%p\n",
                         methodName ? methodName : L"<null>", disp);
                 fflush(stderr);
@@ -790,7 +880,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
             return NULL;
         }
         vb6_ComLateBindMiss(L"ExtenderCall", methodName, disp);
-        if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+        if (vb6_ComOcxTraceOn()) {
             fwprintf(stderr, L"[C3_EXT] Call name=\"%ls\" argc=%ld dropped=1\n",
                      methodName ? methodName : L"(null)", (long)argc);
             fflush(stderr);
@@ -835,7 +925,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         }
     }
 
-    if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+    if (vb6_ComTraceOn()) {
         fprintf(stderr, "[C3_COM] ComCall fallback to IDispatch: disp=%p isFont=%d method=%ls\n",
                 disp, vb6_UC_IsFont(disp), methodName); fflush(stderr);
     }
@@ -861,7 +951,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
         if (SUCCEEDED(hrDef336) && defv336.vt == VT_DISPATCH && defv336.pdispVal
             && (void*)defv336.pdispVal != (void*)pDisp && defMemberDepth336 == 0) {
             defMemberDepth336 = 1;
-            if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+            if (vb6_ComTraceOn()) {
                 fprintf(stderr, "[C3_COM] defmember hit: %ls disp=%p defobj=%p\n",
                         methodName, (void*)pDisp, (void*)defv336.pdispVal); fflush(stderr);
             }
@@ -870,7 +960,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
             VariantClear(&defv336);
             return r336;
         }
-        if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+        if (vb6_ComTraceOn()) {
             fprintf(stderr, "[C3_COM] defmember miss: %ls disp=%p hr=0x%08lX vt=%d\n",
                     methodName, (void*)pDisp, (unsigned long)hrDef336, defv336.vt); fflush(stderr);
         }
@@ -922,7 +1012,7 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
     WORD callFlags = vb6_ComFlagsFor(pDisp, dispid, argc);
     HRESULT hr = vb6_ComInvoke(pDisp, dispid, callFlags, &dp, result, &excep, &argErr);
 
-    if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+    if (vb6_ComOcxTraceOn()) {
         long val = -1;
         if (result) {
             if (result->vt == VT_I4) val = result->lVal;
@@ -1062,6 +1152,9 @@ static void* vb6_ComCallByDispidRcv(void* disp, int32_t dispid,
 static int vb6_ComHasDefaultMemid(IDispatch* pDisp) {
     ITypeInfo* ti = vb6_ComTypeInfoOf(pDisp);
     if (!ti) return -1;                       /* 无类型信息: 认不出, 交回老口径 */
+    uint32_t dslot = (uint32_t)(((uintptr_t)ti >> 4) * 2654435761u) & (VB6_COM_DFLT_CACHE_SIZE - 1);
+    if (vb6_ComDfltCache[dslot].valid && vb6_ComDfltCache[dslot].ti == ti)
+        return vb6_ComDfltCache[dslot].has;
     TYPEATTR* ta = NULL;
     if (FAILED(ti->lpVtbl->GetTypeAttr(ti, &ta)) || !ta) return -1;
     int has = 0;
@@ -1073,6 +1166,9 @@ static int vb6_ComHasDefaultMemid(IDispatch* pDisp) {
         if (has) break;
     }
     ti->lpVtbl->ReleaseTypeAttr(ti, ta);
+    vb6_ComDfltCache[dslot].ti = ti;
+    vb6_ComDfltCache[dslot].has = has;
+    vb6_ComDfltCache[dslot].valid = 1;
     return has;
 }
 
@@ -1252,7 +1348,7 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
         }
     }
     /* Fix 164z2-dbg: C3_COM_TRACE 入口日志 */
-    if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+    if (vb6_ComTraceOn()) {
         fprintf(stderr, "[C3_COM] GetProp entry: disp=%p isFont=%d isHost=%d name=%ls\n",
                 disp, vb6_UC_IsFont(disp), vb6_Host_IsHostObject(disp), propName);
         fflush(stderr);
@@ -1339,7 +1435,7 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
            由 On Error Resume Next 吞掉; 以前答 Empty 后链上 `.SelLength` 再记一条
            latebind miss ⇒ GUISample 里 rtfText/SelLength 成对噪声 (274×2)。 */
         if (hgot < 0) {
-            if (getenv("C3_LATEBIND_MISS")) {
+            if (vb6_ComLateMissTraceOn()) {
                 fprintf(stderr, "[C3_438] site=GetProp name=\"%ls\" disp=%p\n",
                         propName ? propName : L"<null>", disp);
                 fflush(stderr);
@@ -1357,7 +1453,7 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
     /* 账 #182: 这条 "fallback to IDispatch" 以前打在字体/Extender/宿主三个岔口**之前**，
      * 于是三条都不走 IDispatch 的路径也照打不误 —— 用它定位崩溃时会把嫌疑引向
      * 根本没执行过的调用。挪到这里只在真要下 IDispatch 时打印。 */
-    if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) {
+    if (vb6_ComTraceOn()) {
         fprintf(stderr, "[C3_COM] GetProp fallback to IDispatch: disp=%p isFont=%d name=%ls\n",
                 disp, vb6_UC_IsFont(disp), propName);
         fflush(stderr);
@@ -1390,7 +1486,7 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
 
     HRESULT hr = vb6_ComInvoke(pDisp, dispid, (DISPATCH_METHOD | DISPATCH_PROPERTYGET), &dp, result, &excep, &argErr);
 
-    if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+    if (vb6_ComOcxTraceOn()) {
         long val = -1;
         if (result) {
             if (result->vt == VT_I4) val = result->lVal;
@@ -1560,7 +1656,7 @@ static void vb6_ComSetPropRcv(void* disp, const wchar_t* propName, void* value_v
     { void* ocxRcv = vb6_ComOcxRcvOf(disp, propName); if (ocxRcv) disp = ocxRcv; }
     /* Fix 112: 宿主对象分派 (见 vb6_ComCall 注释) */
     if (disp && vb6_Host_IsHostObject(disp)) {
-        if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+        if (vb6_ComOcxTraceOn()) {
             fprintf(stderr, "[C3_COM] SetProp '%ls' rcv=%p -> HOST\n", propName, disp);
             fflush(stderr);
         }
@@ -1608,7 +1704,7 @@ static void vb6_ComSetPropRcv(void* disp, const wchar_t* propName, void* value_v
 
     HRESULT hr = vb6_ComInvoke(pDisp, dispid, DISPATCH_PROPERTYPUT, &dp, NULL, &excep, &argErr);
 
-    if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+    if (vb6_ComOcxTraceOn()) {
         fprintf(stderr, "[C3_COM] SetProp '%ls' rcv=%p -> COM dispid=%ld hr=0x%08lX\n",
                 propName, disp, (long)dispid, (unsigned long)hr);
         fflush(stderr);
@@ -1711,7 +1807,7 @@ static void vb6_ComSetRefRcv(void* disp, const wchar_t* propName, void* objRef) 
     const wchar_t* dispName = (propName && propName[0]) ? propName : L"Item";
     { void* ocxRcv = vb6_ComOcxRcvOf(disp, dispName); if (ocxRcv) disp = ocxRcv; }
     if (vb6_Host_IsHostObject(disp)) {
-        if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+        if (vb6_ComOcxTraceOn()) {
             fprintf(stderr, "[C3_COM] SetRef '%ls' rcv=%p -> HOST\n", dispName, disp);
             fflush(stderr);
         }
@@ -1758,7 +1854,7 @@ static void vb6_ComSetRefRcv(void* disp, const wchar_t* propName, void* objRef) 
         hr = vb6_ComInvoke(pDisp, dispid, DISPATCH_PROPERTYPUT, &dp, NULL, &excep, &argErr);
     }
 
-    if (GetEnvironmentVariableW(L"C3_OCX_TRACE", NULL, 0) > 0) {
+    if (vb6_ComOcxTraceOn()) {
         fprintf(stderr, "[C3_COM] SetRef '%ls' rcv=%p -> COM dispid=%ld hr=0x%08lX\n",
                 propName, disp, (long)dispid, (unsigned long)hr);
         fflush(stderr);

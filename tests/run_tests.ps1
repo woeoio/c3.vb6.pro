@@ -3787,6 +3787,21 @@ function Test-ObjectSlotBoxing {
     }
 }
 
+# b944: 晚绑定/宿主身份热路径缓存的结构哨兵 (代际 bump 点 + 缓存命中键 + MEM_IMAGE 限制)
+function Test-ComHotpathCache {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] com_hotpath_cache ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b944_com_hotpath_cache.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # 账 #305 §B217 (第一百二十一刀): ByRef Variant 实参那枚临时槽的语句末收回只许一处登记 + 顺序必须晚于最后一次引用
 # 账 #305 第一百九十七刀: 属性写的值槽档位只许一处回答 (writeValArgForParamSlot) + 解箱表只许一份
 function Test-DeclAliasGuard {
@@ -9213,6 +9228,17 @@ Test-CodegenNote "array_param_stale_com_shape" @("$Tests\b943_array_param_stale_
 $b943Needles = @('B943-OK=True', 'B943-VAL=X,Y|1', 'B943-DONE')
 Test-Vbp 'b943_array_param_stale_com' "$Tests\b943_array_param_stale_com\B943.vbp" $b943Needles
 Test-Vbp 'b943_array_param_stale_com_x86' "$Tests\b943_array_param_stale_com\B943.vbp" $b943Needles -Arch 'x86'
+# b944: 晚绑定/宿主身份热路径缓存 (APIBible 未分类列表加载 4.3-6.0s -> ~0.7s).
+# 锁住缓存快速路径仍然必经的调用形状, 以及 Collection/ADODB 的默认成员与宿主分派语义。
+Test-CodegenNote "com_hotpath_cache_shape" @("$Tests\b944_com_hotpath_cache\B944.vbp") @(
+    'vb6_CStrStrict(vb6_ComDefaultVariant(vb6_VariantFromComResult(vb6_ComCall(rs, L"Fields", (void*[]){vb6_ComPackInt(0)}, 1))))',
+    'vb6_ComCall(rs, L"MoveNext", NULL, 0)',
+    'vb6_ComGetProp(col, L"Count")',
+    'vb6_ComCallByDispid(col, 0, (void*[]){vb6_ComPackInt(1)}, 1)') @(
+    'vb6_ComGetProp(rs, L"EOF")')
+$b944Needles = @('B944-FIRST=R001', 'B944-LAST=R200', 'B944-ROWS=200', 'B944-COL=200:V1:V200', 'B944-COL-EMPTY=0', 'B944-REUSE=AGAIN', 'B944-DONE')
+Test-Vbp 'b944_com_hotpath_cache' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles
+Test-Vbp 'b944_com_hotpath_cache_x86' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
@@ -20693,6 +20719,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-ComServerErrorFrame }
     if (Enter-StaticShard) { Test-ProjClassScanBound }
     if (Enter-StaticShard) { Test-ObjectSlotBoxing }
+    if (Enter-StaticShard) { Test-ComHotpathCache }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

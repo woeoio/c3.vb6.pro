@@ -279,6 +279,7 @@ void vb6_uc_releaseHost(void* hwnd) {
     for (int32_t i = 0; i < vb6_ucHoCount; i++) {
         if (vb6_ucHo[i].hwnd == hwnd) {
             vb6_ucHo[i] = vb6_ucHo[--vb6_ucHoCount];
+            vb6_ucIdentityBump();
             break;
         }
     }
@@ -287,6 +288,7 @@ void vb6_uc_releaseHost(void* hwnd) {
             if (vb6_ucRecs[i].adSurf.memDC) vb6_uc_dibDestroy(&vb6_ucRecs[i].adSurf);
             if (vb6_ucCurrent == &vb6_ucRecs[i]) vb6_ucCurrent = NULL;
             vb6_ucRecs[i] = vb6_ucRecs[--vb6_ucRecCount];
+            vb6_ucIdentityBump();
             break;
         }
     }
@@ -486,6 +488,7 @@ void* vb6_UC_NewFont(void) {
     fr->refs = 1;          /* 第三百五十五刀: 创建者持的那一份 */
     fr->next = vb6_ucFonts;
     vb6_ucFonts = fr;
+    vb6_ucIdentityBump();
     return f; // 与 cgen 的 vb6_ComIface_Font* 直接字段访问保持一致
 }
 
@@ -540,6 +543,7 @@ int32_t vb6_UC_FontRelease(void* p) {
     for (vb6_UCFontRec** pp = &vb6_ucFonts; *pp; pp = &(*pp)->next) {
         if (*pp == r) { *pp = r->next; break; }
     }
+    vb6_ucIdentityBump();
     if (r->font) {
         vb6_ComIface_Font* f = (vb6_ComIface_Font*)r->font;
         vb6_uc_fontDropCache(f);
@@ -656,7 +660,24 @@ vb6_ComIface_Font* vb6_uc_fontOf(void* p) {
 // ucProgressCircular 的 Caption1_Font/Caption2_Font (14.25/8.25) 一直无法应用。
 // 这里向 COM 层暴露"身份判定 + 字段定位", 由 vb6com_invoke.c 直接读写字段。
 int32_t vb6_UC_IsFont(const void* p) {
-    return vb6_uc_fontOf((void*)p) != NULL;
+    if (!p) return 0;
+    /* b944: 字体身份判定在每次晚绑定调用的伪对象护栏里都会走一次; 字体表
+     * 很小但真 COM 接收者每次都要把它扫完。按 (指针, 身份表代际) 缓存答案。 */
+    enum { VB6_FONT_ID_CACHE = 32 };
+    static struct { const void* p; uint32_t rev; int32_t result; } cache[VB6_FONT_ID_CACHE];
+    static uint32_t seenRev = 0;
+    if (seenRev != vb6_ucIdentityRev) {
+        memset(cache, 0, sizeof(cache));
+        seenRev = vb6_ucIdentityRev;
+    }
+    uint32_t slot = (uint32_t)(((uintptr_t)p >> 4) ^ ((uintptr_t)p >> 11)) & (VB6_FONT_ID_CACHE - 1);
+    if (cache[slot].p == p && cache[slot].rev == vb6_ucIdentityRev)
+        return cache[slot].result;
+    int32_t result = (vb6_uc_fontOf((void*)p) != NULL);
+    cache[slot].p = p;
+    cache[slot].rev = vb6_ucIdentityRev;
+    cache[slot].result = result;
+    return result;
 }
 
 /* 账 #305 第二百七十六刀: 「八档 → LOGFONT」这一问的**唯一主人**。

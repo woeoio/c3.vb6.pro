@@ -154,6 +154,11 @@ vb6_HostObjRec* vb6_ho_find(const void* hwnd) {
     return NULL;
 }
 
+// b944: 身份表代际。任何会改变「指针是不是宿主/UC/包装器/字体」答案的登记、
+// 回收或字段补写都要递增它, 否则按指针缓存会把旧答案留给复用地址的新对象。
+uint32_t vb6_ucIdentityRev = 1;
+void vb6_ucIdentityBump(void) { vb6_ucIdentityRev++; }
+
 /* 账 #305 第二百八十二刀: 按**实例**找登记记录 —— 第二百五十八刀那种无窗宿主
    (InvisibleAtRuntime) 的 `hwnd` 就是 NULL, vb6_ho_find 那一把钥匙永远开不了它的门。
    刻意另开一位主人而**不给 ho_find 加第二条钥匙**: 实例指针与 HWND 住在同一地址空间,

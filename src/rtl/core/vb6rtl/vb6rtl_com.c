@@ -539,10 +539,14 @@ vb6_VARIANT vb6_VariantFromComResult(void* variant_ptr) {
         return empty;
     }
     vb6_VARIANT result = vb6_ComVariantIntoSlot(pv, 1);
-    if (getenv("C3_SLOT_TRACE")) fprintf(stderr, "[SLOT3] into-slot ok vt=%d\n", (int)result.vt);
+    { static int slotTrace = -1;
+      if (slotTrace < 0) slotTrace = getenv("C3_SLOT_TRACE") ? 1 : 0;
+      if (slotTrace) fprintf(stderr, "[SLOT3] into-slot ok vt=%d\n", (int)result.vt); }
     VariantClear(pv);  // 清理原始VARIANT (BSTR/pdispVal 已转移的那几格是 NULL)
     free(pv);
-    if (getenv("C3_SLOT_TRACE")) fprintf(stderr, "[SLOT4] free ok vt=%d\n", (int)result.vt);
+    { static int slotTrace2 = -1;
+      if (slotTrace2 < 0) slotTrace2 = getenv("C3_SLOT_TRACE") ? 1 : 0;
+      if (slotTrace2) fprintf(stderr, "[SLOT4] free ok vt=%d\n", (int)result.vt); }
     return result;
 }
 
