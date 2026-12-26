@@ -10,7 +10,7 @@
 #   + compile) 与 run_t2.ps1 (vbp 8 + GUI 5) 按 -Shard/-ShardTotal 切给多 runner, 每 runner 内
 #   再 -Jobs 20 并行 (每 worker 独立输出目录) —— 关键路径从 t0→t1→t2 串行压到 t0 + max(shard)。
 #   用例均 cp 自 tests/, tests_github 自包含。shard 数是可调旋钮 (参照 ci.yml 的实测注释)。
-#   examples job = 三个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME)
+#   examples job = 四个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME / APIBible)
 #   的 x86 编译 + 3 秒存活冒烟; needs t0 后与 tests 矩阵并行跑, 不拉长主链关键路径。
 # 触发: tag github-test-* / 夜间 cron / 手动 dispatch, 见 on: 块。
 
@@ -317,7 +317,7 @@ jobs:
           retention-days: 14
 
   examples:
-    name: "Examples (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME)"
+    name: "Examples (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME / APIBible)"
     needs: t0
     runs-on: windows-latest
     timeout-minutes: 30

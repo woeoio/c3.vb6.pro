@@ -10,10 +10,14 @@
 #   3. LaunchMe          example_cases\LaunchMe\Source\Test.vbp             -> Projet1.exe
 #      (LaunchMe's LAUNCH ME !!.vbg names Source\Test.vbp as StartupProject;
 #       C3 compiles the .vbp entry directly.)
+#   4. APIBible          example_cases\APIBible\API_Bible.vbp               -> API_Bible.exe
+#      (real-world ADO/Jet Access user controls; runtime copies APIDatabase.mdb,
+#       INI files and 资源\ next to the exe so startup opens the database.)
 #
 # Interactive GUI behavior is not automated here: compile + 3s alive smoke is the repository
 # convention for interactive GUI projects.  Runtime files needed next to the compiled exe
-# (CompositionNodes example*.node) are copied into the per-case output directory.
+# (CompositionNodes example*.node; APIBible mdb/INI/资源) are copied into the per-case output
+# directory; APIBible's required runtime entries are checked before compiling.
 #
 # Usage: pwsh -File tests_github\run_examples.ps1 [-C3Path .build\C3.exe] [-Verbose] [-Incremental]
 
@@ -82,15 +86,37 @@ $examples = @(
         Runtime = @()
     },
     @{
-        Name    = "LaunchMe"
-        Project = "LaunchMe\Source\Test.vbp"
-        Exe     = "Projet1.exe"
-        Runtime = @()
+        Name            = "LaunchMe"
+        Project         = "LaunchMe\Source\Test.vbp"
+        Exe             = "Projet1.exe"
+        Runtime         = @()
+        RuntimeRequired = @()
+    },
+    @{
+        Name            = "APIBible"
+        Project         = "APIBible\API_Bible.vbp"
+        Exe             = "API_Bible.exe"
+        Runtime         = @(
+            "APIDatabase.mdb",
+            "API_Bible.INI",
+            "超级API函数浏览器.INI",
+            "资源",
+            "使用说明.txt",
+            "关于.txt",
+            "鸣谢.txt",
+            "更新.txt",
+            "你能做些什么.txt",
+            "注意事项.txt",
+            "给 枕善居 发邮件.url",
+            "枕善居VB.NET源码博客.url",
+            "枕善居VB源码博客.url"
+        )
+        RuntimeRequired = @("APIDatabase.mdb", "API_Bible.INI", "超级API函数浏览器.INI", "资源")
     }
 )
 
-if ($examples.Count -ne 3) {
-    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected 3)" -ForegroundColor Red
+if ($examples.Count -ne 4) {
+    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected 4)" -ForegroundColor Red
     exit 1
 }
 foreach ($ex in $examples) {
@@ -98,6 +124,17 @@ foreach ($ex in $examples) {
     if (-not (Test-Path -LiteralPath $projPath)) {
         Write-Host "[ERROR] example project missing: $projPath" -ForegroundColor Red
         exit 1
+    }
+    $reqList = @($ex.RuntimeRequired)
+    if ($reqList.Count -eq 0) {
+        $reqList = @($ex.Runtime | Where-Object { $_ -notmatch '[*?]' })
+    }
+    foreach ($req in $reqList) {
+        $reqPath = Join-Path (Split-Path -Parent $projPath) $req
+        if (-not (Test-Path -LiteralPath $reqPath)) {
+            Write-Host "[ERROR] example runtime asset missing: $reqPath" -ForegroundColor Red
+            exit 1
+        }
     }
 }
 
@@ -151,9 +188,9 @@ foreach ($ex in $examples) {
     }
     Write-Host "PASS ($([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Green
 
-    # Copy runtime data files (for example, CompositionNodes directory listing scans App.Path\*.node).
+    # Copy runtime data files/directories (CompositionNodes example*.node; APIBible mdb/INI/资源/help).
     foreach ($pat in $ex.Runtime) {
-        Copy-Item -Path (Join-Path $projDir $pat) -Destination $workDir -Force -ErrorAction SilentlyContinue
+        Copy-Item -Path (Join-Path $projDir $pat) -Destination $workDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     Write-Host -NoNewline "  [EXAMPLE-RUN3S] $name ... "
