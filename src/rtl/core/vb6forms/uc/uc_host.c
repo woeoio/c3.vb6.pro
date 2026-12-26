@@ -99,22 +99,8 @@ int  vb6_UC_SkipInitPropsConsume(void) {
     return v;
 }
 
-// Fix 122: VB6 的 z 序规则 —— .frm 中**先声明**的控件在**最上层**。
-// cgen 按 .frm 顺序创建子窗口, 而 Win32 是"后创建者在上" → 顺序恰好相反:
-// Form2 里 LabelPlus1 (最后声明) 于是盖住了先声明的三个 ucProgressCircular 圆环,
-// 用户看到的就是"圆环不见了"。这里把每个新宿主插到"上一个宿主"**之下**, 使先声明者
-// 保持在上 (同父窗口内才处理, 避免跨容器错插)。
-static HWND g_uc_lastHost = NULL;
-static HWND g_uc_lastHostParent = NULL;
-
-static void vb6_uc_fixZOrder(HWND hwnd) {
-    HWND parent = GetParent(hwnd);
-    if (g_uc_lastHost && g_uc_lastHostParent == parent && IsWindow(g_uc_lastHost))
-        SetWindowPos(hwnd, g_uc_lastHost, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-    g_uc_lastHost = hwnd;
-    g_uc_lastHostParent = parent;
-}
+/* Fix 122 的 UC 专用 z 序修正 (先声明者在上) 已并入通用的 vb6_DeclZOrderNote:
+   .frm 的普通控件与 UC 宿主混排时也按同一父窗的声明顺序处理 (b934). */
 
 // ============================================================
 // 宿主对象登记表: hwnd → VB6 名 / 类型名
@@ -987,6 +973,7 @@ void* vb6_UC_CreateDesignEditEx(int32_t left, int32_t top, int32_t width, int32_
                                 vb6_TwipToX(width), vb6_TwipToY(height),
                                 parent, NULL, hInst, NULL);
     if (edit) {
+        vb6_DeclZOrderNote((void*)edit);
         vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);
         if (!enabled) EnableWindow(edit, FALSE);
     }
@@ -1010,6 +997,7 @@ void* vb6_UC_CreateDesignPicture(int32_t left, int32_t top, int32_t width, int32
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
+    if (pic) vb6_DeclZOrderNote((void*)pic);
     vb6_GeomOwnerStamp(pic, parent);        /* 账 #305 299 */
     { extern void vb6_InstallImageSubclass(void* hwnd); vb6_InstallImageSubclass(pic); }
     return pic;
@@ -1030,6 +1018,7 @@ void* vb6_UC_CreateDesignLabel(int32_t left, int32_t top, int32_t width, int32_t
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
+    if (lbl) vb6_DeclZOrderNote((void*)lbl);
     vb6_GeomOwnerStamp(lbl, parent);        /* 账 #305 299 */
     return lbl;
 }
@@ -1041,6 +1030,7 @@ void* vb6_UC_CreateDesignImage(int32_t left, int32_t top, int32_t width, int32_t
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
+    if (img) vb6_DeclZOrderNote((void*)img);
     vb6_GeomOwnerStamp(img, parent);        /* 账 #305 299 */
     return img;
 }
@@ -1075,6 +1065,7 @@ void* vb6_UC_CreateDesignListBox(int32_t left, int32_t top, int32_t width, int32
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
     if (lst) {
+        vb6_DeclZOrderNote((void*)lst);
         vb6_UC_ApplyFontToWindow(lst, NULL);   /* 与 Edit 同: 字体问宿主, 别自造 SimSun */
         vb6_GeomOwnerStamp(lst, parent);        /* 账 #305 299 */
     }
@@ -1109,6 +1100,7 @@ void* vb6_UC_CreateDesignListView(int32_t left, int32_t top, int32_t width, int3
                               vb6_TwipToX(width), vb6_TwipToY(height),
                               parent, NULL, hInst, NULL);
     if (!lv) return NULL;
+    vb6_DeclZOrderNote((void*)lv);
     vb6_GeomOwnerStamp(lv, parent);         /* 账 #305 299 */
     vb6_UC_ApplyFontToWindow(lv, NULL);     /* 与设计面 EDIT 同一处字体主人 */
     vb6_ListView_Init((void*)lv, view, gridLines, fullRowSelect, multiSelect,
@@ -1189,6 +1181,7 @@ void* vb6_UC_CreateDesignEditIn(int32_t left, int32_t top, int32_t width, int32_
                                 vb6_TwipToX(width), vb6_TwipToY(height),
                                 parent, NULL, hInst, NULL);
     if (edit) {
+        vb6_DeclZOrderNote((void*)edit);
         vb6_UC_ApplyDesignEditFontAndOwner(edit, parent);
     }
     return edit;
@@ -1204,6 +1197,7 @@ void* vb6_UC_CreateDesignPictureIn(int32_t left, int32_t top, int32_t width, int
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
+    if (pic) vb6_DeclZOrderNote((void*)pic);
     vb6_GeomOwnerStamp(pic, parent);
     /* PictureBox 也是 STATIC 窗口类, 同时是容器: 必须装 Image 子类, 否则
      * 子 Label/只读 Edit 的 WM_CTLCOLOR* 落到 DefWindowProc, 标签不绘制 /
@@ -1225,6 +1219,7 @@ void* vb6_UC_CreateDesignLabelIn(int32_t left, int32_t top, int32_t width, int32
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
+    if (lbl) vb6_DeclZOrderNote((void*)lbl);
     vb6_GeomOwnerStamp(lbl, parent);
     vb6_UC_ApplyFontToWindow(lbl, NULL);
     if (autosize) SetPropW(lbl, L"VB6_AutoSize", (HANDLE)1);
@@ -1240,6 +1235,7 @@ void* vb6_UC_CreateDesignImageIn(int32_t left, int32_t top, int32_t width, int32
                                vb6_TwipToX(left), vb6_TwipToY(top),
                                vb6_TwipToX(width), vb6_TwipToY(height),
                                parent, NULL, hInst, NULL);
+    if (img) vb6_DeclZOrderNote((void*)img);
     vb6_GeomOwnerStamp(img, parent);
     return img;
 }
@@ -1258,6 +1254,7 @@ void* vb6_UC_CreateDesignComboIn(int32_t left, int32_t top, int32_t width, int32
                               vb6_TwipToX(width), vb6_TwipToY(height),
                               parent, NULL, hInst, NULL);
     if (cb) {
+        vb6_DeclZOrderNote((void*)cb);
         vb6_UC_ApplyFontToWindow(cb, NULL);
         vb6_GeomOwnerStamp(cb, parent);
     }

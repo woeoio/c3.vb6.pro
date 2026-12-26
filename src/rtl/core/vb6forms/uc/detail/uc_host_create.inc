@@ -121,8 +121,9 @@
     vb6_GeomOwnerStamp(hwnd, vb6_GeomAuthoredOwner(hParent));
     vb6_ucRecCount++;
 
-    // Fix 122: 修正 VB6 z 序 (先声明者在上)
-    if (!windowless) vb6_uc_fixZOrder(hwnd);
+    // b934: 设计期 z 序 (先声明者在上) 统一由 vb6_DeclZOrderNote 维护;
+    // 宿主每次初始化内部设计子控件时也打开声明序模式, 使动态创建的 UC 子控件同样正确.
+    if (!windowless) vb6_DeclZOrderNote(hwnd);
 
     // 登记: 供 Controls 枚举 / TypeName / 宿主对象分派
     if (vb6_ucHoCount < VB6_UC_MAX_OBJ) {
@@ -151,8 +152,10 @@
 if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C3_UC] HostCreate stage=create type=%s\n", typeName); fflush(stderr); }
     r->me = desc->create ? desc->create() : NULL;
     vb6_heap_probe("after-create", typeName);
-    if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C3_UC] HostCreate stage=init type=%s me=%p\n", typeName, r->me); fflush(stderr); }
+    if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C3_UC] HostCreate stage=init type=%s me=%p\n", typeName, (void*)r->me); fflush(stderr); }
+    vb6_DeclZOrderBegin();   /* b934: 内部设计子控件按 .ctl 声明顺序叠放 */
     if (r->me && desc->init) desc->init(r->me);
+    vb6_DeclZOrderEnd();
     vb6_heap_probe("after-init", typeName);
     if (GetEnvironmentVariableW(L"C3_COM_TRACE", NULL, 0) > 0) { fprintf(stderr, "[C3_UC] HostCreate stage=init-done type=%s\n", typeName); fflush(stderr); }
         r->ready = 1;   // Fix 112: 之后窗口消息 (Resize/Show/Paint) 才允许进入实例

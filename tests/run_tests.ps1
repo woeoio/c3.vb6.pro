@@ -525,6 +525,22 @@ function Test-KafraRuntime {
         $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
     }
 }
+function Test-B934DeclZOrderUcImage {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] decl_zorder_uc_image_b934 ... "
+    $psExe = "powershell"
+    $ps7 = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($ps7) { $psExe = $ps7.Source }
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b934_decl_zorder_uc_image_events.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-ImageListDispatchB854 {
     $script:total++
     Write-Host -NoNewline "  [STATIC] imagelist_dispatch_b854 ... "
@@ -8691,6 +8707,12 @@ if ($Category -in @("all", "run", "vbp")) {
     $b933Needles = @('B933-PIC=255', 'B933-DRAW=255', 'B933-PIC8=16711680', 'B933-DRAW8=16711680', 'B933-DONE')
     Test-Vbp 'b933_imagelist_frx_dib_wrapper' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles
     Test-Vbp 'b933_imagelist_frx_dib_wrapper_x86' "$Tests\b933_imagelist_frx_dib_wrapper\B933.vbp" $b933Needles -Arch 'x86'
+
+    # b934: design-time z-order (first declared on top) + .ctl design Image mouse wiring +
+    # nested control array late-bound host Call (Parent.Scroll(2).Top).
+    $b934Needles = @('B934-ZORDER=1', 'B934-CTLZ=1', 'B934-MMOVE', 'B934-THUMBCHG=1', 'B934-SCROLLCHG=1', 'B934-DONE')
+    Test-Vbp 'b934_uc_design_image_scroll' "$Tests\b934_uc_design_image_scroll\B934.vbp" $b934Needles
+    Test-Vbp 'b934_uc_design_image_scroll_x86' "$Tests\b934_uc_design_image_scroll\B934.vbp" $b934Needles -Arch 'x86'
 
 # b911: Property Let 值形参默认 ByRef (无 ByVal) 时，属性赋值/读-改-写实参写回必须跟声明 ABI 递地址。
 $b911Needles = @('B911-1=1.5', 'B911-2=7', 'B911-3=12', 'B911-4=hi', 'B911-5=4.5', 'B911-6=43', 'B911-7=ab!', 'B911-DONE')
@@ -20433,6 +20455,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-KafraRuntime }
     if (Enter-StaticShard) { Test-ImageListDispatchB854 }
     if (Enter-StaticShard) { Test-UcDesignPictureEventsB855 }
+    if (Enter-StaticShard) { Test-B934DeclZOrderUcImage }
     if (Enter-StaticShard) { Test-NestedImageListB856 }
     if (Enter-StaticShard) { Test-CrossformPopupB857 }
     if (Enter-StaticShard) { Test-TlbEnumArrayB858 }

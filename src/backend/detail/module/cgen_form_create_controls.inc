@@ -88,6 +88,8 @@
         c_.emitLine("vb6_Form_SetLoading((void*)hwnd, 1);  /* 设计期灌入期间不触发 Change/Click */");
     }
     c_.emitLine("vb6_ResetControlId();");
+    // b934: 声明顺序 z-order (VB6 先声明者在上): 建控件期间新子窗插到上一枚之下.
+    c_.emitLine("vb6_DeclZOrderBegin();");
     c_.emitBlank();
 
     // P7.6: 初始化控件数组

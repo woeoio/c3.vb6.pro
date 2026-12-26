@@ -405,6 +405,37 @@
         }
         /* 名字查不到: 不在这里另起一个 report438 站点, 落到下面的统一护栏 (com_latebind_guard 哨兵)。 */
     }
+    /* b934: 晚绑定 **控件数组成员** —— `Parent.Scroll(Label6)`（As Object 的窗体
+       接收者 + 嵌套容器里的控件数组）。VB6 把 .frm/.ctl 里声明的每一枚控件（哪怕
+       authored 在 PictureBox/Frame 内层容器）都作为窗体模块成员暴露，`Frm.Scroll(2)`
+       直接命中该数组元素；此前宿主 Call 表只认窗体标准方法/属性名，这一发落 438
+       被 On Error Resume Next 吞掉，iScroll 拖动时滑块动了但 Scroll(2).Top 不滚。
+       按登记表 (vb6_ucHo) 找 name 相同、index 相同、属于该窗体子树的那枚窗口。
+       索引实参可能是数值也可能是字符串（`Label6.Caption` 默认属性给 BSTR "2"）。 */
+    if (argc == 1 && argv[0] && IsWindow((HWND)obj) && name && name[0]) {
+        vb6_VARIANT* a0 = (vb6_VARIANT*)argv[0];
+        int32_t wantIdx = -1;
+        int32_t haveIdx = 0;
+        if (a0 && (a0->vt == vb6_vtBSTR || a0->vt == (vb6_vartype)(VT_BSTR | VT_BYREF))) {
+            BSTR s = vb6_ho_variantToBstr(a0);
+            if (s) { wantIdx = _wtoi(s); haveIdx = 1; SysFreeString(s); }
+        } else if (a0) {
+            wantIdx = vb6_ho_variantToLong(a0);
+            haveIdx = 1;
+        }
+        if (haveIdx && wantIdx >= 0) {
+            for (int32_t i = 0; i < vb6_ucHoCount; i++) {
+                vb6_HostObjRec* r = &vb6_ucHo[i];
+                if (!r->hwnd || r->isForm || r->index != wantIdx) continue;
+                if (_wcsicmp(r->name, name) != 0) continue;
+                HWND h = (HWND)r->hwnd;
+                if (!IsWindow(h)) continue;
+                if (GetAncestor(h, GA_ROOT) != (HWND)obj && !IsChild((HWND)obj, h)) continue;
+                vb6_ho_setVariantObject(out, r->hwnd);
+                return 1;
+            }
+        }
+    }
     /* 零参调用形属性读：cgen 对晚绑定 `Frm.Caption` / `Frm.Height` 等会发
        vb6_ComCall(Frm, L"Caption", NULL, 0)（与调用同形），宿主 Call 表只接方法名，
        属性名在这里回落到 GetProp，避免误报 438（综合测试 CWVBDX9Initialization 的
