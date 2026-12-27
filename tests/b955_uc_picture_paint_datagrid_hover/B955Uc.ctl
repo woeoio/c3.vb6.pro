@@ -78,6 +78,17 @@ Public Sub RunTest()
     Set dgGrid.DataSource = rs
     DoEvents
 
+    ' b958: 网格几何与鼠标事件坐标必须同用真实 DPI（120 DPI 下 1px=12 缇），
+    ' 否则 RowHeight=225 缇画成 15px 而行命中按 225/12≈19px，hover 黑行错位 1~2 行。
+    Dim tpp As Long
+    Dim rowPx As Long
+    Dim expRow As Long
+    Dim b3 As Long
+    tpp = CLng(Screen.TwipsPerPixelY)
+    rowPx = Int(CLng(dgGrid.RowHeight) / tpp + 0.5)
+    expRow = (75 - rowPx) \ rowPx
+    Debug.Print "B955-ROW-DPI=" & CStr(IIf(dgGrid.RowContaining(75 * tpp) = expRow And expRow >= 0, 1, 0))
+
     Debug.Print "B955-SB0=" & CStr(dgGrid.SelBookmarks.Count)
     SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((40 * 65536) + 20)
     DoEvents
@@ -99,6 +110,7 @@ Public Sub RunTest()
     SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((80 * 65536) + 20)
     upd = GetUpdateRect(dgGrid.hWnd, rcUpd, 0)
     Debug.Print "B955-HOVER-INVALID=" & CStr(IIf(upd <> 0 And (rcUpd.Right - rcUpd.Left) > 100 And (rcUpd.Bottom - rcUpd.Top) > 0 And (rcUpd.Bottom - rcUpd.Top) <= 40, 1, 0))
+    Debug.Print "B955-ROW-PX=" & CStr(IIf((rcUpd.Bottom - rcUpd.Top) = rowPx, 1, 0))
     DoEvents
 
     ' b956: 设计面 DataGrid 不得在 WM_LBUTTON* 自动 SetCapture/ReleaseCapture，
@@ -108,6 +120,17 @@ Public Sub RunTest()
     DoEvents
     Debug.Print "B955-CAPTURE=" & CStr(IIf(GetCapture() = dgGrid.hWnd, 1, 0))
     Call ReleaseCapture()
+
+    ' b958: 滚轮/滚动条下滚 topRow 后，RowContaining 必须返回绝对行号（加 topRow），
+    ' 否则 hover 书签落回顶部不可见行，黑行高亮失效。
+    SendMessage dgGrid.hWnd, &H115, 1, 0
+    SendMessage dgGrid.hWnd, &H115, 1, 0
+    SendMessage dgGrid.hWnd, &H115, 1, 0
+    DoEvents
+    SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((40 * 65536) + 20)
+    DoEvents
+    b3 = CLng(dgGrid.SelBookmarks(0))
+    Debug.Print "B955-SCROLL-HOVER=" & CStr(IIf(b3 = b1 + 3, 1, 0))
 
     ' b956: 原生 SetWindowPos(..., 0,0,0,0, SWP_HIDEWINDOW) 把窗口收成 0x0 后
     ' （ComBoxGrid HideDropDown 的真实路径），VB 侧 Width/Height 仍应保持上次赋值，

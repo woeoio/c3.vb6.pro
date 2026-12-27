@@ -37,7 +37,7 @@ struct vb6_Grid {
     int32_t   headers;              // ColumnHeaders
     int32_t   allowAddNew, allowUpdate, allowDelete;
     int32_t   allowArrows, scrollBars, borderStyle, headLines, tabAction;
-    int32_t   rowHeightTw;          // 存**缇**（VB6 口径），画的时候 /15 换像素
+    int32_t   rowHeightTw;          // 存**缇**（VB6 口径），按真实 DPI 换像素
     int32_t   colWidthTw;           // 同上
     int32_t   colW[VB6_GRID_MAXCOL];
     int32_t   colVisible[VB6_GRID_MAXCOL];
@@ -102,9 +102,10 @@ static struct vb6_Grid* gridSlot(HWND hwnd) {
     return NULL;
 }
 
-// 缇 → 像素（96 dpi 下 1 px = 15 缇）
+// 缇 → 像素（b958：按真实 DPI 折算；120 DPI 下 1 px = 12 缇，不能写死 /15，
+// 否则 rowHeightTw=225 画成 15px 而鼠标事件 y 按 12 缇/px 换算，hover 行错位 1~2 行）
 static int gridPx(int tw) {
-    int px = tw / 15;
+    int px = vb6_TwipToY(tw);
     if (px < 8) px = 8;
     return px;
 }
@@ -115,7 +116,7 @@ static int gridColPx(struct vb6_Grid* g, int c) {
     if (!g->colVisible[c]) return 0;
     tw = g->colW[c];
     if (tw <= 0) tw = g->colWidthTw;
-    return tw / 15;
+    return vb6_TwipToX(tw);
 }
 
 static void gridSyncCounts(struct vb6_Grid* g) {
@@ -1199,23 +1200,25 @@ int32_t vb6_DataGrid_HostSetProp(void* obj, const wchar_t* name, const void* inV
 }
 
 static int32_t dgRowContaining(struct vb6_Grid* g, double yTw) {
-    int headH, rowH, r;
+    int headH, rowH, yPx, r;
     gridSyncCounts(g);
-    rowH = g->rowHeightTw > 0 ? g->rowHeightTw : 300;
+    rowH = gridPx(g->rowHeightTw > 0 ? g->rowHeightTw : 300);
     headH = g->headers ? rowH : 0;
-    if (yTw < headH) return -1;
-    r = (int)((yTw - headH) / rowH);
+    yPx = vb6_TwipToY((int)yTw);
+    if (yPx < headH) return -1;
+    r = g->topRow + (yPx - headH) / rowH;
     if (r < 0 || r >= g->rows) return -1;
     return r;
 }
 
 static int32_t dgColContaining(struct vb6_Grid* g, double xTw) {
-    int c, acc = 0;
+    int c, acc = 0, xPx;
     gridSyncCounts(g);
+    xPx = vb6_TwipToX((int)xTw);
     for (c = 0; c < g->cols; c++) {
-        int w = gridColPx(g, c) * 15;
+        int w = gridColPx(g, c);
         if (w <= 0) continue;
-        if (xTw >= acc && xTw < acc + w) return c;
+        if (xPx >= acc && xPx < acc + w) return c;
         acc += w;
     }
     return -1;

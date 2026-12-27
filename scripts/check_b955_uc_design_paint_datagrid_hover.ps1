@@ -69,6 +69,13 @@ Need-AtLeast 'R3c double buffer bitmap' $gridC 'CreateCompatibleBitmap(dc, w, h)
 Need-AtLeast 'R3c double buffer blt' $gridC 'BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);' 1
 Need-AtLeast 'R3c paint uses mem buffer' $gridC 'gridPaint(g, mem, rc);' 1
 
+# R3d b958: 网格几何与鼠标事件的缇↔像素折算统一走真实 DPI；RowContaining 加 topRow
+Need-AtLeast 'R3d gridPx real dpi' $gridC 'int px = vb6_TwipToY(tw);' 1
+Need-AtLeast 'R3d gridColPx real dpi' $gridC 'return vb6_TwipToX(tw);' 1
+Need-AtLeast 'R3d rowcontaining pixel' $gridC 'yPx = vb6_TwipToY((int)yTw);' 1
+Need-AtLeast 'R3d rowcontaining topRow' $gridC 'r = g->topRow + (yPx - headH) / rowH;' 1
+Need-AtLeast 'R3d colcontaining pixel' $gridC 'xPx = vb6_TwipToX((int)xTw);' 1
+
 # R4 fixture + harness
 Need-AtLeast 'R4 fixture paint handler' $fixtureUc 'Private Sub picMark_Paint()' 1
 Need-AtLeast 'R4 fixture grid MouseMove' $fixtureUc 'Private Sub dgGrid_MouseMove(' 1
@@ -83,8 +90,15 @@ Need-AtLeast 'R4 fixture SetWindowPos declare' $fixtureMod 'Declare Function Set
 Need-AtLeast 'R4 fixture hover update rect' $fixtureUc 'GetUpdateRect(dgGrid.hWnd, rcUpd, 0)' 1
 Need-AtLeast 'R4 fixture hover rect assert' $fixtureUc 'B955-HOVER-INVALID=' 1
 Need-AtLeast 'R4 fixture GetUpdateRect declare' $fixtureMod 'Declare Function GetUpdateRect' 1
+Need-AtLeast 'R4 fixture row dpi assert' $fixtureUc 'B955-ROW-DPI=' 1
+Need-AtLeast 'R4 fixture row px assert' $fixtureUc 'B955-ROW-PX=' 1
+Need-AtLeast 'R4 fixture scroll hover assert' $fixtureUc 'B955-SCROLL-HOVER=' 1
+Need-AtLeast 'R4 fixture vscroll send' $fixtureUc 'SendMessage dgGrid.hWnd, &H115, 1, 0' 3
 Need-AtLeast 'R4 harness geom needle' $harness "'B955-GEOM-KEEP=4500x2400'" 1
 Need-AtLeast 'R4 harness hover rect needle' $harness "'B955-HOVER-INVALID=1'" 1
+Need-AtLeast 'R4 harness row dpi needle' $harness "'B955-ROW-DPI=1'" 1
+Need-AtLeast 'R4 harness row px needle' $harness "'B955-ROW-PX=1'" 1
+Need-AtLeast 'R4 harness scroll hover needle' $harness "'B955-SCROLL-HOVER=1'" 1
 Need-AtLeast 'R4 harness x64' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover'" 1
 Need-AtLeast 'R4 harness x86' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86'" 1
 Need-AtLeast 'R4 harness needles' $harness "'B955-PAINT=1'" 1
