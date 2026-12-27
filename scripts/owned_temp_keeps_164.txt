@@ -387,6 +387,7 @@ vb6_WriteText|1	0	handoff-reads:vb6_BSTR_Len	0	open	BSTR
 [own] vb6_CurDir BSTR
 [own] vb6_CVErr VARIANT
 [own] vb6_DecimalToBSTR BSTR
+[own] vb6_DictAccess VARIANT
 [own] vb6_Dir BSTR
 [own] vb6_Environ BSTR
 [own] vb6_ErrDefaultDescription BSTR

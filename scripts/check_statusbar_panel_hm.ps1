@@ -410,8 +410,8 @@ if ($minDef -ne 1) { $viol += ('R7-MINW-DEF RTL must define SetPanelMinWidthHm e
 if ($minDecl -ne 1) { $viol += ('R7-MINW-DECL header must declare SetPanelMinWidthHm exactly once, got ' + $minDecl) }
 # 单位这一格用代码形状钉（不靠注释）：排版那一趟必须把 e->width **折**一次才递给 SB_SETPARTS
 # —— 这一行存在就说明存储档不是像素（像素档是第十八刀那一版，它这里直接用 e->width）。
-$unitFold = ([regex]::Matches($sbTxt, 'want\[i\] = e->width > 0 \? vb6_TwipToX\(e->width\)')).Count
-if ($unitFold -ne 1) { $viol += ('R7-UNIT the layout must fold e->width through vb6_TwipToX exactly once (storage is not pixels), got ' + $unitFold) }
+$unitFold = ([regex]::Matches($sbTxt, 'want\[i\] = vb6_TwipToX\(tw\) \+ addPx;')).Count
+if ($unitFold -ne 1) { $viol += ('R7-UNIT the layout must fold e->width (via tw) through vb6_TwipToX exactly once (storage is not pixels), got ' + $unitFold) }
 
 # ---------- R8: 账 #303 (§B132) —— 要占位的那两档各从剩余空间里扣一次，不多不少 ----------
 # 病名（第二十二刀把 getter 改成交排版结果才露面的存量）：`SbLayout` 第一遍把内容档的实测宽写进

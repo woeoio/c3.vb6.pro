@@ -1010,6 +1010,7 @@
                     if (idx <= 0) idx = pOrd;
                     std::string key = litOf(p.properties, "Key");
                     std::string txt = litOf(p.properties, "Text");
+                    if (txt.empty()) txt = litOf(p.properties, "TextSave");
                     c_.emitLine("vb6_StatusBar_AddPanel((void*)" + sbHwnd + ", "
                               + std::to_string(idx) + ", "
                               + (key.empty() ? std::string("NULL") : ("L\"" + key + "\"")) + ", "

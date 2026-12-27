@@ -264,15 +264,21 @@ static int SbLayout(Vb6StatusBar* sb, int* outOffsets, int outCap) {
             fixedTotal += want[i];
         } else {
             // 存缇、排像素: 这一道折只走 vb6_TwipToX 那一枚权威 (#184 收成一处的那对)。
-            if (e->width > 0) {
-                want[i] = vb6_TwipToX(e->width);
-            } else if (e->width <= 0 &&
-                       (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS)) {
-                // 参考 exe 实测: 未写 Width 的固定系统面板默认宽 97px (1440 缇 + 1px 分隔)。
-                want[i] = vb6_TwipToX(1440) + 1;
-            } else if (e->width <= 0 && e->picture) {
-                // VB6 固定面板默认宽 97px，Picture 面板再给图标留 16px (参考 exe 日期格 113px)。
-                want[i] = vb6_TwipToX(1440) + 1 + 16;
+            int tw = e->width;
+            int addPx = 0;
+            if (tw <= 0) {
+                if (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS) {
+                    // 参考 exe 实测: 未写 Width 的固定系统面板默认宽 97px (1440 缇 + 1px 分隔)。
+                    tw = 1440;
+                    addPx = 1;
+                } else if (e->picture) {
+                    // VB6 固定面板默认宽 97px，Picture 面板再给图标留 16px (参考 exe 日期格 113px)。
+                    tw = 1440;
+                    addPx = 1 + 16;
+                }
+            }
+            if (tw > 0) {
+                want[i] = vb6_TwipToX(tw) + addPx;
             } else {
                 want[i] = SbMeasureText(sb->hwnd, SbDisplayText(e));
             }
@@ -918,8 +924,9 @@ void* vb6_StatusBar_GetPanelText(void* hwnd, int32_t index) {
     Vb6PanelEntry* e = SbAt(sb, index);
     if (!e) return NULL;
     // sbrTime/sbrDate 这类面板 VB6 读回来就是它显示的那个值; sbrNum/sbrCaps 则
-    // 保留用户写进去的 Text (设计期 .frm 里 `Panels(2) = "Tip"` 就是这份)。
-    const wchar_t* t = SbDisplayText(e);
+    // 保留用户写进去的 Text (设计期 .frm 里 `Panels(2) = "Tip"` 或 TextSave 就是这份)。
+    const wchar_t* t = (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS)
+                           ? e->text : SbDisplayText(e);
     if (!t || !t[0]) return NULL;
     return (void*)vb6_BSTR_FromStr(t);
 }
@@ -943,7 +950,9 @@ void* vb6_StatusBar_GetPanelTextByKey(void* hwnd, const wchar_t* key) {
     if (!sb || !key || !key[0]) return NULL;
     int i = SbFindKey(sb, key);
     if (i < 0) return NULL;
-    const wchar_t* t = SbDisplayText(&sb->ents[i]);
+    Vb6PanelEntry* e = &sb->ents[i];
+    const wchar_t* t = (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS)
+                           ? e->text : SbDisplayText(e);
     if (!t || !t[0]) return NULL;
     return (void*)vb6_BSTR_FromStr(t);
 }
