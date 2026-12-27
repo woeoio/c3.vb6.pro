@@ -9266,6 +9266,15 @@ Test-Vbp 'b946_uc_idle_hdc_x86' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles 
 $b947Needles = @('B947-OPEN=1', 'B947-SIZE=9', 'B947-FIRST=66', 'B947-DONE')
 Test-Vbp 'b947_open_access_read' "$Tests\b947_open_access_read\b947.vbp" $b947Needles
 Test-Vbp 'b947_open_access_read_x86' "$Tests\b947_open_access_read\b947.vbp" $b947Needles -Arch 'x86'
+# b948: (1) Optional enum-member default (eMsgWhen.MSG_AFTER pattern) must emit the
+# callee default backfill; old evalOptionalDefault only handled literals/idents/unary,
+# so Subclasser.AddMsg got When=0 and never added a single message hook.
+# (2) Compiled-exe GetModuleHandleA("vba6") must return 0 (no fake EbMode shim handle),
+# otherwise cSubclasser/Subclasser thunks take EbMode()==0 as "IDE stopped" and
+# self-free on the first message, crashing UnSubclass during window close.
+$b948Needles = @('B948-ENUMDEFAULT=2', 'B948-VBAMOD=0', 'B948-EBMODE=0', 'B948-K32=1', 'B948-DONE')
+Test-Vbp 'b948_optional_enum_default_vba_module' "$Tests\b948_optional_enum_default_vba_module\b948.vbp" $b948Needles
+Test-Vbp 'b948_optional_enum_default_vba_module_x86' "$Tests\b948_optional_enum_default_vba_module\b948.vbp" $b948Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
