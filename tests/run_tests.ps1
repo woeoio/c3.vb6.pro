@@ -12909,6 +12909,21 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         "SB37-SETAUTOSZ=0", "SB38-SETTIP=hello", "SB39-SETSTYLE=6",
         "SB40-AFTERCLR=0", "CTRLSTATUSBAR-DONE")
 
+    # EPM 企业人事管理系统对齐夹具 (b950): MDI 子窗命令转发/标题合并/原生停靠条、StatusBar
+    # Panels(i) 赋值与 Picture 面板宽度、TreeView 容器内 Style/ImageList、ListView
+    # ColumnHeaders.Add= 与首行自动选中、Toolbar TextAlignment/1 基图片、CommandButton.Value。
+    $epmMdiNeedles = @(
+        "E-SB-COUNT=5", "E-SB-ITEMPUT=Assigned", "E-SB-P4=Operator",
+        "E-SB-NUM=NUM", "E-SB-CAPS=CAPS", "E-TB-TEXTSTYLE=1",
+        "E-TB-BTN1-CAP=Add", "E-TB-BTN1-IMG=1", "E-BTN-CLICK=1",
+        "E-TV-STYLE=7", "E-TV-LINESTYLE=1", "E-TV-COUNT=2",
+        "E-LV-COLS=2", "E-LV-W1=1200", "E-LV-COUNT=2",
+        "E-LV-SEL1=-1", "E-LV-SEL2=0", "E-COMBO-CLICK=1",
+        "E-MDI-CAP=EpmMain - [ChildMain]", "E-MDI-TB-TOP=0", "E-MDI-DOCK=True",
+        "E-SB-WIDTHS=True", "EPMMDI-DONE")
+    Test-Vbp "epmmdi" "$Tests\epmmdi\EpmMdi.vbp" $epmMdiNeedles
+    Test-Vbp "epmmdi_x86" "$Tests\epmmdi\EpmMdi.vbp" $epmMdiNeedles -Arch "x86"
+
     # 账 #205: 状态条那两处问字体（sbrContents 的排版宽 + 画文字）以前都裸问窗口，而状态条是
     # RTL 自注册的窗口类 ⇒ 恒回 NULL，实测同一串文字在 8pt 与 20pt 两枚上量出同一个宽(140)。
     # 排版结果从 VB 没有现成的门（Panels(i).Width 读的是**请求值**，不是排版后的宽），
