@@ -3875,6 +3875,20 @@ function Test-DataGridSnapshotCompat {
 
 # 账 #305 §B217 (第一百二十一刀): ByRef Variant 实参那枚临时槽的语句末收回只许一处登记 + 顺序必须晚于最后一次引用
 # 账 #305 第一百九十七刀: 属性写的值槽档位只许一处回答 (writeValArgForParamSlot) + 解箱表只许一份
+# b955: UC 设计期 PictureBox _Paint 初始派发 + DataGrid SelBookmarks hover 黑行结构哨兵
+function Test-UcDesignPaintDataGridHoverCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc-design-paint-datagrid-hover ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b955_uc_design_paint_datagrid_hover.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -9337,7 +9351,11 @@ Test-Vbp 'b954_datagrid_vbg_group_x86' "$Tests\b954_datagrid_ado_snapshot\B954Da
 # 原生宿主方法走 vb6_ComCall，不能退化成 GetObjectProp(方法名)+默认成员下标 ⇒ 438。
 Test-Vbp 'b954_datagrid_no_ocx_tlb' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles
 Test-Vbp 'b954_datagrid_no_ocx_tlb_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles -Arch 'x86'
-# b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
+# b955: UC 设计期 PictureBox 初始 _Paint 派发 (GridCombo 下拉箭头无需激活即显示) +
+# 设计期 DataGrid 鼠标事件子类与 SelBookmarks 黑色 hover 行。
+$b955Needles = @('B955-PAINT=1', 'B955-SB0=0', 'B955-MOVE1=1', 'B955-SB1=1', 'B955-BM1-VALID=1', 'B955-MOVE2=2', 'B955-SB2=1', 'B955-BM-DIFF=1', 'B955-DONE')
+Test-Vbp 'b955_uc_design_paint_datagrid_hover' "$Tests\b955_uc_picture_paint_datagrid_hover\B955PaintHover.vbp" $b955Needles
+Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86' "$Tests\b955_uc_picture_paint_datagrid_hover\B955PaintHover.vbp" $b955Needles -Arch 'x86'# b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
 # Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
 # 标准模块 Property Let 跨模块赋值、VB.Global 伪对象、软关键字 UDT 类型名、DI 桩).
 Test-CodegenNote "rmlv_compat_shape" @("$Tests\b945_rmlv_compat\b945.vbp") @(
@@ -20873,6 +20891,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-SstabCaptionWidth }
     if (Enter-StaticShard) { Test-ImageComboCompat }
     if (Enter-StaticShard) { Test-DataGridSnapshotCompat }
+    if (Enter-StaticShard) { Test-UcDesignPaintDataGridHoverCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

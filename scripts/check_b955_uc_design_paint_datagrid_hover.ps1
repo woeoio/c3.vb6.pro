@@ -1,0 +1,74 @@
+﻿# check_b955_uc_design_paint_datagrid_hover.ps1 - UC design paint + DataGrid hover gates
+#
+# Rules:
+#   R1 cgen: UserControl design-time PictureBox dispatches _Paint on WM_PAINT /
+#      WM_PRINTCLIENT with VB6_PaintDC set around below-proc self paint.
+#   R2 cgen: UserControl design-time DataGrid installs the event subclass and routes
+#      MouseMove/MouseDown/Click/Key events to the .ctl handlers.
+#   R3 RTL: DataGrid paints SelBookmarks rows black with white text and invalidates
+#      on Add/Remove/Clear.
+#   R4 fixture + harness: tests\b955_uc_picture_paint_datagrid_hover + x64/x86 Test-Vbp.
+#
+# Usage: powershell -File scripts\check_b955_uc_design_paint_datagrid_hover.ps1 [-Root <dir>]  (PASS = exit 0)
+
+param([string]$Root = "")
+$ErrorActionPreference = 'Stop'
+if ($Root -eq "") { $Root = Split-Path -Parent $PSScriptRoot }
+$fail = @()
+
+function Read-Root([string]$rel) {
+    $p = Join-Path $Root $rel
+    if (-not (Test-Path -LiteralPath $p)) { $script:fail += ("missing " + $rel); return "" }
+    return [System.IO.File]::ReadAllText($p)
+}
+function Need-AtLeast([string]$what, [string]$t, [string]$lit, [int]$n) {
+    if ($t.Length -eq 0) { $script:fail += ("$what source empty"); return }
+    $c = ([regex]::Matches($t, [regex]::Escape($lit))).Count
+    if ($c -lt $n) { $script:fail += ("$what expected >=$n occurrence(s) of [$lit], got $c") }
+}
+
+$cgenForm = Read-Root 'src\backend\module\cgen_form.cpp'
+$gridC = Read-Root 'src\rtl\core\vb6forms\vb6forms_grid.c'
+$fixtureUc = Read-Root 'tests\b955_uc_picture_paint_datagrid_hover\B955Uc.ctl'
+$fixtureMod = Read-Root 'tests\b955_uc_picture_paint_datagrid_hover\Mod955.bas'
+$harness = Read-Root 'tests\run_tests.ps1'
+
+# R1 design PictureBox _Paint dispatch
+Need-AtLeast 'R1 paintFn field' $cgenForm 'paintFn' 6
+Need-AtLeast 'R1 _Paint handler fn' $cgenForm '"_Paint"' 1
+Need-AtLeast 'R1 PaintDC set' $cgenForm 'VB6_PaintDC' 3
+Need-AtLeast 'R1 below proc call' $cgenForm 'vb6_GetOriginalWndProc' 2
+Need-AtLeast 'R1 UC owner lookup' $cgenForm 'vb6_UC_DesignCtrlOwner' 3
+Need-AtLeast 'R1 PaintDC remove' $cgenForm 'RemovePropW' 2
+
+# R2 design DataGrid event subclass
+Need-AtLeast 'R2 design grid proc' $cgenForm '"_ucDesignGridProc_"' 1
+Need-AtLeast 'R2 DataGrid in design sub loop' $cgenForm 'child.controlType == FrmControlType::DataGrid' 2
+Need-AtLeast 'R2 install subclass' $cgenForm 'vb6_InstallControlSubclass' 3
+Need-AtLeast 'R2 grid MouseMove event' $cgenForm '"_MouseMove"' 1
+
+# R3 DataGrid hover black row
+Need-AtLeast 'R3 bookmark helper' $gridC 'static int gridRowBookmarked(struct vb6_Grid* g, int r)' 1
+Need-AtLeast 'R3 helper call' $gridC 'int rowBookmarked = gridRowBookmarked(g, r);' 1
+Need-AtLeast 'R3 black fill' $gridC 'CreateSolidBrush(RGB(0, 0, 0))' 1
+Need-AtLeast 'R3 white text?' $gridC 'RGB(255, 255, 255)' 1
+Need-AtLeast 'R3 selbookmark invalidates' $gridC 'if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);' 3
+
+# R4 fixture + harness
+Need-AtLeast 'R4 fixture paint handler' $fixtureUc 'Private Sub picMark_Paint()' 1
+Need-AtLeast 'R4 fixture grid MouseMove' $fixtureUc 'Private Sub dgGrid_MouseMove(' 1
+Need-AtLeast 'R4 fixture RunTest' $fixtureUc 'Public Sub RunTest()' 1
+Need-AtLeast 'R4 fixture SelBookmarks' $fixtureUc 'dgGrid.SelBookmarks.Add dgGrid.RowBookmark(r)' 1
+Need-AtLeast 'R4 fixture no-arg call' $fixtureMod 'Call Form955.Uc1.RunTest' 1
+Need-AtLeast 'R4 harness x64' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover'" 1
+Need-AtLeast 'R4 harness x86' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86'" 1
+Need-AtLeast 'R4 harness needles' $harness "'B955-PAINT=1'" 1
+Need-AtLeast 'R4 harness static helper' $harness 'Test-UcDesignPaintDataGridHoverCompat' 2
+
+if ($fail.Count -gt 0) {
+    $fail | ForEach-Object { Write-Host ("FAIL: " + $_) }
+    Write-Host ("b955_uc_design_paint_datagrid_hover: FAIL (" + $fail.Count + ")")
+    exit 1
+}
+Write-Host "b955_uc_design_paint_datagrid_hover: PASS"
+exit 0

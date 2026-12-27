@@ -223,6 +223,18 @@ static void gridSnapshot(struct vb6_Grid* g) {
     gridClampSel(g);
 }
 
+static int gridRowBookmarked(struct vb6_Grid* g, int r) {
+    int i;
+    double bm;
+    if (!g || r < 0) return 0;
+    bm = (double)(r + 1);
+    for (i = 0; i < g->selCount && i < 32; i++) {
+        double v = g->sel[i];
+        if (v > bm - 0.001 && v < bm + 0.001) return 1;
+    }
+    return 0;
+}
+
 static void gridPaint(struct vb6_Grid* g, HDC dc, RECT rcClient) {
     int x, y, r, c, colX;
     int rowH, headH, w, h;
@@ -252,6 +264,18 @@ static void gridPaint(struct vb6_Grid* g, HDC dc, RECT rcClient) {
     /* 数据格 */
     y = rcClient.top + headH;
     for (r = g->topRow; r < g->rows && y < bottom; r++) {
+        int rowBookmarked = gridRowBookmarked(g, r);
+        if (rowBookmarked) {
+            /* b955: SelBookmarks 选中的行按 VB6 DataGrid 悬停效果整行涂黑/白字 */
+            RECT rowRc;
+            rowRc.left = rcClient.left;
+            rowRc.top = y;
+            rowRc.right = right;
+            rowRc.bottom = y + rowH;
+            hb = CreateSolidBrush(RGB(0, 0, 0));
+            FillRect(dc, &rowRc, hb);
+            DeleteObject(hb);
+        }
         colX = rcClient.left;
         for (c = 0; c < g->cols; c++) {
             int cw = gridColPx(g, c);
@@ -263,7 +287,9 @@ static void gridPaint(struct vb6_Grid* g, HDC dc, RECT rcClient) {
                 cell.top = y;
                 cell.right = colX + cw;
                 cell.bottom = y + rowH;
-                if (r == g->rowSel && c == g->colSel) {
+                if (rowBookmarked) {
+                    SetTextColor(dc, RGB(255, 255, 255));
+                } else if (r == g->rowSel && c == g->colSel) {
                     hb = CreateSolidBrush(RGB(0, 120, 215));
                     FillRect(dc, &cell, hb);
                     DeleteObject(hb);
@@ -977,6 +1003,7 @@ static HRESULT STDMETHODCALLTYPE dgInvoke(IDispatch* self, DISPID id, REFIID rii
         }
         if (id == 3) { /* Add */
             if (g->selCount < 32) g->sel[g->selCount++] = dgArgDouble(a0);
+            if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);
             return S_OK;
         }
         if (id == 4) { /* Remove */
@@ -986,9 +1013,14 @@ static HRESULT STDMETHODCALLTYPE dgInvoke(IDispatch* self, DISPID id, REFIID rii
                 for (k = idx; k + 1 < g->selCount; k++) g->sel[k] = g->sel[k + 1];
                 g->selCount--;
             }
+            if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);
             return S_OK;
         }
-        if (id == 5) { g->selCount = 0; return S_OK; }
+        if (id == 5) {
+            g->selCount = 0;
+            if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);
+            return S_OK;
+        }
         return DISP_E_MEMBERNOTFOUND;
     }
     return DISP_E_MEMBERNOTFOUND;
