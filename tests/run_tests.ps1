@@ -9261,6 +9261,11 @@ Test-Vbp 'b945_rmlv_compat_x86' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles 
 $b946Needles = @('B946-HDC=1', 'B946-DPI=1', 'B946-BMP=1', 'B946-IDLE=1', 'B946-DONE')
 Test-Vbp 'b946_uc_idle_hdc' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles
 Test-Vbp 'b946_uc_idle_hdc_x86' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles -Arch 'x86'
+# b947: Open <file> For Binary Access Read 必须尊重 Access 子句用 "rb" 打开只读文件;
+# 旧 RTL 忽略 Access 一律 r+b -> w+b, 只读图标(OKShield.ico / Search.ico)报错 53.
+$b947Needles = @('B947-OPEN=1', 'B947-SIZE=9', 'B947-FIRST=66', 'B947-DONE')
+Test-Vbp 'b947_open_access_read' "$Tests\b947_open_access_read\b947.vbp" $b947Needles
+Test-Vbp 'b947_open_access_read_x86' "$Tests\b947_open_access_read\b947.vbp" $b947Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
