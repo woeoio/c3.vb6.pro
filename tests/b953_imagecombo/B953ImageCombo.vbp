@@ -1,0 +1,6 @@
+Type=Exe
+Form=B953Form.frm
+Object={831FDD16-0C5C-11D2-A9FC-0000F8754DA1}#2.0#0; MSCOMCTL.OCX
+Startup="B953Form"
+Name="B953ImageCombo"
+ExeName32="B953ImageCombo"

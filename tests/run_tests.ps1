@@ -1385,6 +1385,11 @@ $script:GuiCases = @(
     @{ Name = "b952_sstab_caption_width"; Vbp = "$Tests\b952_sstab_caption_width\B952SSTab.vbp";
        Mode = "self"; WindowTitle = "B952SSTab";
        Needles = @("B952-SSTAB-CAPTION-WIDTH-OK=1", "B952-DONE=1") },
+    # b953: ImageCombo 原生内建 (容器窗 + 内嵌 owner-draw combo; ComboItems/SelectedItem/ImageList/事件).
+    @{ Name = "b953_imagecombo"; Vbp = "$Tests\b953_imagecombo\B953ImageCombo.vbp";
+       Mode = "self"; WindowTitle = "B953ImageCombo";
+       DataFiles = @("il_red.bmp", "il_green.bmp", "il_blue.bmp");
+       Needles = @("B953-IMAGECOMBO-OK=1", "B953-DONE=1") },
     # TeeChart Pro v5 官方示例 (厂商源码已复制进 tests\TeeChartChartDisplay, 不依赖本机安装路径)。
     # C30-10 第十九刀：TeeChart.TChart 已是内置控件，**不再加载 TeeChart5.ocx** ——
     # 以前靠 RequiresFiles 把“CI 缺商业 OCX”做成 SKIP（本地有 OCX 才跑），现在两边都真跑。
@@ -3828,6 +3833,21 @@ function Test-SstabCaptionWidth {
     $script:total++
     Write-Host -NoNewline "  [STATIC] sstab_caption_width ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b952_sstab_caption_width.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# b953: ImageCombo 原生内建结构哨兵 (parser/cgen/RTL/memberobj/构建登记/夹具登记)
+function Test-ImageComboCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] imagecombo ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b953_imagecombo.ps1" 2>&1
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -9283,6 +9303,11 @@ Test-Vbp 'b951_dispid_cache_vtbl_x86' "$Tests\b951_dispid_cache_vtbl\B951.vbp" $
 $b952Needles = @('B952-SSTAB-CAPTION-WIDTH-OK=1', 'B952-DONE=1')
 Test-Vbp 'b952_sstab_caption_width' "$Tests\b952_sstab_caption_width\B952SSTab.vbp" $b952Needles
 Test-Vbp 'b952_sstab_caption_width_x86' "$Tests\b952_sstab_caption_width\B952SSTab.vbp" $b952Needles -Arch 'x86'
+# b953: ImageCombo 原生内建 (容器窗 + 内嵌 owner-draw combo; ComboItems/SelectedItem/ImageList/事件).
+Copy-Item "$Tests\b953_imagecombo\*.bmp" $OutDir -Force
+$b953Needles = @('B953-IMAGECOMBO-OK=1', 'B953-DONE=1')
+Test-Vbp 'b953_imagecombo' "$Tests\b953_imagecombo\B953ImageCombo.vbp" $b953Needles
+Test-Vbp 'b953_imagecombo_x86' "$Tests\b953_imagecombo\B953ImageCombo.vbp" $b953Needles -Arch 'x86'
 # b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
 # Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
 # 标准模块 Property Let 跨模块赋值、VB.Global 伪对象、软关键字 UDT 类型名、DI 桩).
@@ -20817,6 +20842,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-ComHotpathCache }
     if (Enter-StaticShard) { Test-DispidCacheKey }
     if (Enter-StaticShard) { Test-SstabCaptionWidth }
+    if (Enter-StaticShard) { Test-ImageComboCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }
