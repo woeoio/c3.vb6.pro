@@ -951,15 +951,15 @@ intptr_t __stdcall vb6_di_SetWindowsHookExA(int32_t idHook, int32_t lpfn, int32_
            (idHook, (HOOKPROC)(UINT_PTR)lpfn, (HINSTANCE)(UINT_PTR)hmod, (DWORD)dwThreadId);
 }
 
-/* ================= VBA IDE 互操作 shim (EbMode) =================
- * VB6 语义：真 VB6 宿主里 vba6.dll 常驻，`EbMode` 用来问“IDE 是否处于中断态”。
- * cSubclasser 一类机器码（McListBox.ctl:3438-3462）会**无条件**把 pEbMode 的
- * 相对位移 patch 进代码缓冲。我方运行时没有 vba6 → 地址 0 → thunk 里 call 0
- * （实测 eip=00000000 / 0xC0000096 @0x610070，x86 专属、概率型）。
- * 这里按 VB6 语义补上这一格：EbMode 返回 0（运行中），模块名照旧接受。
- * 这组定义原先内联在 vb6_di_win32_stubs.c；生成器重写族文件时只带走
- * `vb6_di_*` 转发块，会把它和 nameIs/isVbaModule 助手一并丢掉（C2065）。
- * 移到手写档后生成器按符号表跳过同名的 GetModuleHandleA/GetProcAddress。 */
+/* ================= VBA IDE 互操作 (EbMode) =================
+ * 编译版 VB6 EXE 进程里没有加载 vba6.dll，`GetModuleHandleA("vba6")` 返回 0，
+ * 于是 `GetProcAddress(GetModuleHandle("vba6"), "EbMode")` 也返回 0。
+ * cSubclasser/Subclasser 一类 thunk 就是靠这个 0 走“无 IDE 保护”的正常路径；
+ * 若此处伪造非零模块句柄 + EbMode 桩，thunk 会把 EbMode()==0 误判成“IDE 已停止”，
+ * 在第一条消息上就自动还原 WndProc 并 VirtualFree 自身，Terminate 再 UnSubclass
+ * 时访问已释放/被复用的 thunk 地址 → 关闭窗口 0xC0000005（见 b948）。
+ * 真需要 IDE 判定的代码在编译版里本来就应当得到 0；保留 vb6_vba_EbMode 符号仅为
+ * 兼容旧 manifest/夹具引用。 */
 int __stdcall vb6_vba_EbMode(void) { return 0; }
 
 /* 名字比较要同时吃 ANSI 与 Unicode 两种实参：VB6 的 Declare 走 A 版 API 时
@@ -1000,27 +1000,16 @@ intptr_t __stdcall vb6_di_GetModuleHandleA(BSTR lpModuleName) {
         fprintf(stderr, "[GMA] raw=%02x %02x %02x %02x %02x %02x %02x %02x\n",
                 b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
         fflush(stderr);
-    }
-    if (vb6_di_isVbaModule(lpModuleName)) {
-        if (getenv("C3_GF_TRACE")) {
-            fprintf(stderr, "[VBA] GetModuleHandleA(vba) -> EbMode shim %p\n",
-                    (void*)&vb6_vba_EbMode);
+        if (vb6_di_isVbaModule(lpModuleName)) {
+            fprintf(stderr, "[VBA] GetModuleHandleA(vba) -> real lookup (compiled exe: 0)\n");
             fflush(stderr);
         }
-        return (intptr_t)(void*)&vb6_vba_EbMode;
     }
     return ((intptr_t (WINAPI *)(BSTR))GetModuleHandleA)(lpModuleName);
 }
 
 /* GetProcAddress */
 intptr_t __stdcall vb6_di_GetProcAddress(intptr_t hModule, BSTR lpProcName) {
-    if ((intptr_t)(void*)&vb6_vba_EbMode == hModule && vb6_di_nameIs(lpProcName, "ebmode")) {
-        if (getenv("C3_GF_TRACE")) {
-            fprintf(stderr, "[VBA] GetProcAddress(EbMode) -> %p\n", (void*)&vb6_vba_EbMode);
-            fflush(stderr);
-        }
-        return (intptr_t)(void*)&vb6_vba_EbMode;
-    }
     return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetProcAddress)(hModule, lpProcName);
 }
 

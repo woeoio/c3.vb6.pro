@@ -619,7 +619,34 @@ std::string SemanticAnalyzer::evalOptionalDefault(ASTNode* defaultValue, Vb6Type
         // 未知标识符, 暂不处理
         return "";
     }
-    
+
+    // MemberAccessExpr: 限定枚举成员默认值 (eMsgWhen.MSG_AFTER / EnumType.Member)。
+    // Subclasser.AddMsg 等 Optional When As eMsgWhen = eMsgWhen.MSG_AFTER 在 VB6 里是 2,
+    // 此前落空串 → 过程体不发缺省回填，调用点发 When=0，消息表一条都挂不上。
+    auto* ma = dynamic_cast<MemberAccessExpr*>(defaultValue);
+    if (ma && ma->object && ma->object->kind == ASTNodeKind::IdentifierExpr) {
+        auto* owner = static_cast<IdentifierExpr*>(ma->object.get());
+        Symbol* enumTy = symTab_.lookup(owner->name);
+        if (enumTy && enumTy->kind == SymbolKind::EnumType) {
+            Symbol* em = symTab_.lookup(ma->memberName);
+            if (em && em->kind == SymbolKind::EnumMember && em->hasConstValue) {
+                switch (em->constType) {
+                case Vb6Type::Long:
+                case Vb6Type::Integer: {
+                    std::string it = std::to_string(em->constIntValue);
+                    return box ? ("vb6_VariantLong(" + it + ")") : it;
+                }
+                case Vb6Type::Boolean: {
+                    std::string bv = em->constBoolValue ? "-1" : "0";
+                    return box ? ("vb6_VariantBool(" + bv + ")") : bv;
+                }
+                default:
+                    break;
+                }
+            }
+        }
+    }
+
     // 其他非字面量表达式 -> 暂不支持, 返回空让cgen用类型零值
     return "";
 }
