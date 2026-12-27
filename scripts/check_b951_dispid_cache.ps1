@@ -1,4 +1,15 @@
-﻿param([string]$Root = "")
+﻿# check_b951_dispid_cache.ps1 — b951 DISPID 缓存键 (obj, vtbl) + 宿主包装器释放清缓存哨兵
+#
+# 规则:
+#   R1 缓存条目同时存 obj 与 vtbl 键字段。
+#   R2 查缓存必须同时比对 obj 与 vtbl。
+#   R3 两处写缓存都必须同时写 obj 与 vtbl。
+#   R4 vb6_DispidCacheDropObject 定义在册, HW_Release 在 free(w) 前调用它。
+#   R5 tests/b951_dispid_cache_vtbl 夹具与 run_tests 登记在册。
+#
+# 用法: powershell -File scripts\check_b951_dispid_cache.ps1 [-Root <目录>]   (PASS = exit 0)
+
+param([string]$Root = "")
 $ErrorActionPreference = 'Stop'
 if ($Root -eq "") { $Root = Split-Path -Parent $PSScriptRoot }
 $fail = @()
