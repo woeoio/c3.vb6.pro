@@ -2179,6 +2179,20 @@ std::string CCodeGen::controlScaleMethod(FrmControlType ctrlType,
 // 是让本表与宿主模型那份名单对齐, 专档缺席时也不会退化成属性读。
 bool CCodeGen::formBuiltinIsMethod(FrmControlType ctrlType,
                                    const std::string& memberLower) const {
+    // b954: DataGrid 是 C3 原生宿主控件（vb6forms_grid.c）。带参方法在
+    //   无 MSDATGRD.OCX 类型库的构建机上不能被识别成 COM method，
+    //   否则会落进「取属性 + 默认成员下标」的 axSlotObj 兜底，生成
+    //   `vb6_ComCallObject(vb6_ComGetObjectProp(hwnd, "RowBookmark"), ...)`
+    //   ⇒ 运行期 Host_GetProp 找不到方法名报 438。这里按 RTL
+    //   vb6_DataGrid_HostCall 的成员名单兜住；Columns 故意不收——它仍走
+    //   「取 Columns 伪集合 + 默认成员下标」的通路。
+    if (ctrlType == FrmControlType::DataGrid) {
+        return memberLower == "rowbookmark" || memberLower == "rowcontaining"
+            || memberLower == "colcontaining" || memberLower == "clearfields"
+            || memberLower == "clearselrows" || memberLower == "clearselcols"
+            || memberLower == "refresh" || memberLower == "rebind"
+            || memberLower == "scroll";
+    }
     if (ctrlType != FrmControlType::Form && ctrlType != FrmControlType::MDIForm)
         return false;
     return memberLower == "show" || memberLower == "hide"

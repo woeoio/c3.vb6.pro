@@ -1,0 +1,9 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\SysWOW64\stdole2.tlb#OLE Automation
+Reference=*\G{00000201-0000-0010-8000-00AA006D2EA4}#2.1#0#C:\Program Files\Common Files\system\ado\msado21.tlb#Microsoft ActiveX Data Objects 2.1 Library
+Form=B954Form.frm
+Startup="B954Form"
+Name="B954DataGridNoOcx"
+ExeName32="B954DataGridNoOcx.exe"
+
+[End of file.]

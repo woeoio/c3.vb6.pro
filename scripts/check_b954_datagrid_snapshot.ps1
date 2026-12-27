@@ -50,6 +50,7 @@ $hostSetInc = Read-Root 'src\rtl\core\vb6forms\uc\detail\uc_hostmodel_setprop.in
 $driverCompile = Read-Root 'src\driver\driver_compile.cpp'
 $fixture = Read-Root 'tests\b954_datagrid_ado_snapshot\B954Form.frm'
 $vbgFixture = Read-Root 'tests\b954_datagrid_ado_snapshot\B954DataGrid.vbg'
+$noOcxVbp = Read-Root 'tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp'
 $harness = Read-Root 'tests\run_tests.ps1'
 
 # R1 pseudo IDispatch / Column vtable / DISPID collision
@@ -115,6 +116,9 @@ Need-AtLeast 'R3 constant arithmetic fold' $semReg 'case BinaryOp::IntDiv: v43 =
 Need-AtLeast 'R3 UC host call DataGrid' $hostCallInc 'vb6_DataGrid_HostCall' 1
 Need-AtLeast 'R3 UC host get DataGrid' $hostGetInc 'vb6_DataGrid_HostGetProp' 1
 Need-AtLeast 'R3 UC host set DataGrid' $hostSetInc 'vb6_DataGrid_HostSetProp' 1
+Need-AtLeast 'R3 DataGrid method fallback' $ctrlCpp 'if (ctrlType == FrmControlType::DataGrid)' 1
+Need-AtLeast 'R3 DataGrid RowBookmark method' $ctrlCpp 'memberLower == "rowbookmark"' 1
+Need-AtLeast 'R3 DataGrid RowContaining method' $ctrlCpp 'memberLower == "rowcontaining"' 1
 Need-AtLeast 'R5 vbg startup key' $driverCompile 'key == "startupproject"' 1
 Need-AtLeast 'R5 vbg project fallback' $driverCompile 'startup = firstProject;' 1
 Need-AtLeast 'R5 vbg extension' $driverCompile '".VBG"' 1
@@ -127,10 +131,14 @@ Need-AtLeast 'R4 fixture rows' $fixture 'For i = 0 To 20' 1
 Need-AtLeast 'R4 fixture columns count' $fixture 'DG.Columns.Count' 1
 Need-AtLeast 'R4 fixture selbookmarks' $fixture 'sb.Add 3' 1
 Need-AtLeast 'R4 fixture done' $fixture 'B954-DONE' 1
+Need-Absent 'R4 no-OCX fixture omits MSDATGRD typelib' $noOcxVbp 'MSDATGRD.OCX'
+Need-AtLeast 'R4 no-OCX fixture form' $noOcxVbp 'Form=B954Form.frm' 1
 Need-AtLeast 'R4 vbg startup' $vbgFixture 'StartupProject=B954DataGrid.vbp' 1
 Need-AtLeast 'R4 harness x64' $harness "Test-Vbp 'b954_datagrid_ado_snapshot'" 1
 Need-AtLeast 'R4 harness x86' $harness '"$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbp" $b954Needles -Arch ''x86''' 1
 Need-AtLeast 'R4 harness vbg' $harness 'b954_datagrid_vbg_group' 2
+Need-AtLeast 'R4 harness no-ocx x64' $harness "Test-Vbp 'b954_datagrid_no_ocx_tlb'" 1
+Need-AtLeast 'R4 harness no-ocx x86' $harness "Test-Vbp 'b954_datagrid_no_ocx_tlb_x86'" 1
 Need-AtLeast 'R4 harness needles' $harness "'B954-SB2=3'" 1
 Need-AtLeast 'R4 harness static' $harness 'Test-DataGridSnapshotCompat' 2
 

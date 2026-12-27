@@ -9332,6 +9332,11 @@ Test-Vbp 'b954_datagrid_ado_snapshot' "$Tests\b954_datagrid_ado_snapshot\B954Dat
 Test-Vbp 'b954_datagrid_ado_snapshot_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbp" $b954Needles -Arch 'x86'
 Test-Vbp 'b954_datagrid_vbg_group' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbg" $b954Needles
 Test-Vbp 'b954_datagrid_vbg_group_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbg" $b954Needles -Arch 'x86'
+# b954 无 OCX 类型库面: CI 上没有注册 MSDATGRD.OCX，工程里带 Object= 也读不到
+# MSDataGridLib 类型库；DataGrid 带参方法（RowBookmark/RowContaining/...）必须按
+# 原生宿主方法走 vb6_ComCall，不能退化成 GetObjectProp(方法名)+默认成员下标 ⇒ 438。
+Test-Vbp 'b954_datagrid_no_ocx_tlb' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles
+Test-Vbp 'b954_datagrid_no_ocx_tlb_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles -Arch 'x86'
 # b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
 # Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
 # 标准模块 Property Let 跨模块赋值、VB.Global 伪对象、软关键字 UDT 类型名、DI 桩).
