@@ -13,11 +13,14 @@
 #   4. APIBible          example_cases\APIBible\API_Bible.vbp               -> API_Bible.exe
 #      (real-world ADO/Jet Access user controls; runtime copies APIDatabase.mdb,
 #       INI files and 资源\ next to the exe so startup opens the database.)
+#   5. RMListView        example_cases\RMListView\test\Projekt1.vbp         -> Projekt2.exe
+#      (real-world ListView UserControl demo; runtime copies test\icons next to
+#       the exe for the Grosse Icons view.)
 #
 # Interactive GUI behavior is not automated here: compile + 3s alive smoke is the repository
 # convention for interactive GUI projects.  Runtime files needed next to the compiled exe
-# (CompositionNodes example*.node; APIBible mdb/INI/资源) are copied into the per-case output
-# directory; APIBible's required runtime entries are checked before compiling.
+# (CompositionNodes example*.node; APIBible mdb/INI/资源; RMListView icons) are copied into
+# the per-case output directory; APIBible's required runtime entries are checked before compiling.
 #
 # Usage: pwsh -File tests_github\run_examples.ps1 [-C3Path .build\C3.exe] [-Verbose] [-Incremental]
 
@@ -112,11 +115,18 @@ $examples = @(
             "枕善居VB源码博客.url"
         )
         RuntimeRequired = @("APIDatabase.mdb", "API_Bible.INI", "超级API函数浏览器.INI", "资源")
+    },
+    @{
+        Name            = "RMListView"
+        Project         = "RMListView\test\Projekt1.vbp"
+        Exe             = "Projekt2.exe"
+        Runtime         = @("icons")
+        RuntimeRequired = @("icons\OKShield.ico", "icons\Search.ico")
     }
 )
 
-if ($examples.Count -ne 4) {
-    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected 4)" -ForegroundColor Red
+if ($examples.Count -ne 5) {
+    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected 5)" -ForegroundColor Red
     exit 1
 }
 foreach ($ex in $examples) {
@@ -188,7 +198,7 @@ foreach ($ex in $examples) {
     }
     Write-Host "PASS ($([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Green
 
-    # Copy runtime data files/directories (CompositionNodes example*.node; APIBible mdb/INI/资源/help).
+    # Copy runtime data files/directories (CompositionNodes example*.node; APIBible mdb/INI/资源/help; RMListView icons).
     foreach ($pat in $ex.Runtime) {
         Copy-Item -Path (Join-Path $projDir $pat) -Destination $workDir -Recurse -Force -ErrorAction SilentlyContinue
     }
