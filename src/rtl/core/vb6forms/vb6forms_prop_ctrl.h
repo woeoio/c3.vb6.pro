@@ -971,9 +971,21 @@ void*       vb6_Adodc_Engine(void* hwnd);                // 隐藏引擎窗句�
 // 绑定走 vb6_DataGrid_Bind(格窗, 引擎窗)：设计期 `DataSource = "Adodc1"` 由 cgen 解析成
 // vb6_Adodc_Engine(...)/Data 控件自身。单元格取值走 vb6_Data_FieldValueAt。
 void  vb6_RegisterDataGridClass(void* hInstance);
+void  vb6_DataGrid_SetDesignProps(void* hwnd, int32_t rowHeight, int32_t columnCount,
+                                  int32_t allowAddNew, int32_t allowUpdate, int32_t allowDelete,
+                                  int32_t allowArrows, int32_t columnHeaders, int32_t scrollBars,
+                                  int32_t borderStyle, int32_t headLines, int32_t tabAction);
 void  vb6_DataGrid_Bind(void* hwnd, void* srcEngineHwnd);
 void  vb6_DataGrid_SetDataSourceName(void* hwnd, const wchar_t* name);
 const void* vb6_DataGrid_GetDataSourceName(void* hwnd);   // BSTR
+// b954: 运行时对象数据源 (Set DataGrid.DataSource = ADODB.Recordset / Nothing)
+void* vb6_DataGrid_GetDataSourceObj(void* hwnd);
+void  vb6_DataGrid_SetDataSourceObj(void* hwnd, void* obj);
+// b954: host 晚绑定成员面 (Columns/SelBookmarks/Bookmark/VisibleRows/...)
+int32_t vb6_DataGrid_HostGetProp(void* obj, const wchar_t* name, void* outV);
+int32_t vb6_DataGrid_HostSetProp(void* obj, const wchar_t* name, const void* inV);
+int32_t vb6_DataGrid_HostCall(void* obj, const wchar_t* name, int32_t argc,
+                              void** argv, void* outV);
 int32_t vb6_DataGrid_GetRowCount(void* hwnd);
 int32_t vb6_DataGrid_GetColCount(void* hwnd);
 int32_t vb6_DataGrid_GetRow(void* hwnd);

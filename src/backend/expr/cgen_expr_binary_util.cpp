@@ -546,6 +546,15 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
             return "vb6_VariantToBool(" + valExpr + ")";
         }
     }
+    if (writeFn == "vb6_SetSelStart" || writeFn == "vb6_SetSelLength"
+        || writeFn == "vb6_SetListIndex") {
+        // b954: `Text1.SelStart = IIf(Text1.SelStart = 0, 0, Text1.SelStart - 1)`
+        // 的右值是 Variant 回值 (vb6_IIfVariant)；setter 收 int32_t，裸递 C2440。
+        if (isVariantSlot(valExpr, nullptr)
+            || inferExprType(valueNode) == Vb6Type::Variant) {
+            return "vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))";
+        }
+    }
     if (writeFn == "vb6_SetSelected" || writeFn == "vb6_SetItemData") {
         // 账 #305 第381刀: `.Selected(i) = <Variant>` / `.ItemData(i) = <Variant>` 的右值常是
         // Variant 回值 (如 `IIf(...)` → vb6_IIfVariant)。vb6_SetSelected(hwnd,int,int selected)/

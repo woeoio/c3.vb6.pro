@@ -114,7 +114,10 @@ Vb6Type CCodeGen::controlPropType(FrmControlType ctrlType, const std::string& pr
     // C30-5: DataGrid 的属性面。Text / DataSource 是 String；ColumnHeaders/Allow* 是 Boolean；
     // Row/Col/RowCount/ColCount/RowHeight/DefColWidth 是 Long。
     if (ctrlType == FrmControlType::DataGrid) {
-        if (p == "text" || p == "datasource") return Vb6Type::String;
+        // b954: DataSource 是对象（运行时 Set DataGrid.DataSource = ADODB.Recordset）；
+        // 旧表按 String 处理会把 `Set ... = Nothing` 发成 ReleaseObject(Getter临时值)。
+        if (p == "text") return Vb6Type::String;
+        if (p == "datasource") return Vb6Type::Object;
         if (p == "columnheaders" || p == "allowaddnew" || p == "allowupdate"
             || p == "allowdelete") return Vb6Type::Boolean;
         if (p == "row" || p == "col" || p == "rowcount" || p == "colcount"
@@ -727,7 +730,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         if (propLower == "recordset")     return "vb6_Adodc_Recordset";
         break;
     case FrmControlType::DataGrid:  // C30-5: 自绘表格
-        if (propLower == "datasource")    return "vb6_DataGrid_GetDataSourceName";
+        if (propLower == "datasource")    return "vb6_DataGrid_GetDataSourceObj";
         if (propLower == "rowcount")      return "vb6_DataGrid_GetRowCount";
         if (propLower == "colcount")      return "vb6_DataGrid_GetColCount";
         if (propLower == "row")           return "vb6_DataGrid_GetRow";
@@ -1326,7 +1329,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
         if (propLower == "eofaction")     return "vb6_Adodc_SetEOFAction";
         break;
     case FrmControlType::DataGrid:  // C30-5 写表（RowCount/ColCount/Text 只读）
-        if (propLower == "datasource")    return "vb6_DataGrid_SetDataSourceName";
+        if (propLower == "datasource")    return "vb6_DataGrid_SetDataSourceObj";
         if (propLower == "row")           return "vb6_DataGrid_SetRow";
         if (propLower == "col")           return "vb6_DataGrid_SetCol";
         if (propLower == "columnheaders") return "vb6_DataGrid_SetColumnHeaders";

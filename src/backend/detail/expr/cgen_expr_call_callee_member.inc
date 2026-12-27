@@ -847,6 +847,95 @@
             }
         }
 
+        // ---- b954: UDT 对象字段上的方法调用 (pData.PictureCtl.Refresh) ----
+        // UDT 里的控件/对象字段在 C 里是 void* / vb6_ComIface_* 裸指针；cgen 以前
+        // 落到底层通用路发成 `pData.PictureCtl.Refresh()` (C2224 左边不是结构/联合)。
+        // 与 Pattern H 同口径走晚绑定 vb6_ComCall。
+        if (!handled && maExpr.object
+            && maExpr.object->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& inner = static_cast<const MemberAccessExpr&>(*maExpr.object);
+            if (inner.object) {
+                std::string ownerUdt = inferUdtTypeOfExpr(*inner.object);
+                if (ownerUdt.empty() && inner.object->kind == ASTNodeKind::IdentifierExpr) {
+                    const Symbol* vs = symTab_.lookup(
+                        static_cast<const IdentifierExpr&>(*inner.object).name);
+                    if (!vs) vs = symTab_.lookupModule(
+                        static_cast<const IdentifierExpr&>(*inner.object).name);
+                    if (vs && !vs->variableTypeName.empty()) {
+                        const Symbol* ts = lookupTypeSymbol(vs->variableTypeName);
+                        if (ts && ts->kind == SymbolKind::UserDefinedType)
+                            ownerUdt = "vb6_type_" + cIdent(vs->variableTypeName);
+                    }
+                }
+                if (!ownerUdt.empty()) {
+                    const std::string fldCType = udtFieldObjCType(
+                        ownerUdt, Symbol::toLower(inner.memberName));
+                    if (fldCType == "void*" || fldCType.rfind("vb6_ComIface_", 0) == 0) {
+                        emitExpr(*maExpr.object);
+                        std::string objExpr = std::move(lastExpr_);
+                        std::vector<std::string> packedArgs;
+                        for (size_t i = 0; i < node.positional.size(); i++) {
+                            std::string packFn = comPackExpr(*node.positional[i]);
+                            emitExpr(*node.positional[i]);
+                            { std::string resolved = resolveComMarkerForPack(packFn);
+                              if (!resolved.empty()) lastExpr_ = resolved; }
+                            packedArgs.push_back(packArgValue(packFn, lastExpr_, node.positional[i].get()));
+                        }
+                        int32_t argc = (int32_t)packedArgs.size();
+                        std::string argsArray = argc > 0 ? "(void*[]){" : "NULL";
+                        for (int i = 0; i < argc; i++) {
+                            if (i > 0) argsArray += ", ";
+                            argsArray += packedArgs[i];
+                        }
+                        if (argc > 0) argsArray += "}";
+                        lastExpr_ = "vb6_ComCall(" + objExpr + ", L\"" + maExpr.memberName
+                                  + "\", " + argsArray + ", " + std::to_string(argc) + ")";
+                        handled = true;
+                    }
+                }
+            }
+        }
+
+        // ---- b954: 函数返回外部 COM 对象上的成员调用 (DSRecordSet(...).Fields(i)) ----
+        // 返回类型是 ADODB.Recordset 之类的 vb6_ComIface_* 裸指针，直接按 C 结构体
+        // 写 `Fn(...).Fields(i)` 会 C2037 (左边不是结构/联合)。按晚绑定 vb6_ComCall 发。
+        if (!handled && maExpr.object && maExpr.object->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& call = static_cast<const IndexOrCallExpr&>(*maExpr.object);
+            if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+                auto& id = static_cast<const IdentifierExpr&>(*call.callee);
+                Symbol* fnSym = symTab_.lookupModule(id.name);
+                if (!fnSym) fnSym = symTab_.lookup(id.name);
+                if (fnSym && fnSym->kind == SymbolKind::Function
+                    && !fnSym->variableTypeName.empty()) {
+                    ParameterInfo retPi;
+                    retPi.typeRefName = fnSym->variableTypeName;
+                    const std::string ifaceRet = cParamTypedComIfaceCType(retPi);
+                    if (!ifaceRet.empty()) {
+                        emitExpr(*maExpr.object);
+                        std::string objExpr = std::move(lastExpr_);
+                        std::vector<std::string> packedArgs;
+                        for (size_t i = 0; i < node.positional.size(); i++) {
+                            std::string packFn = comPackExpr(*node.positional[i]);
+                            emitExpr(*node.positional[i]);
+                            { std::string resolved = resolveComMarkerForPack(packFn);
+                              if (!resolved.empty()) lastExpr_ = resolved; }
+                            packedArgs.push_back(packArgValue(packFn, lastExpr_, node.positional[i].get()));
+                        }
+                        int32_t argc = (int32_t)packedArgs.size();
+                        std::string argsArray = argc > 0 ? "(void*[]){" : "NULL";
+                        for (int i = 0; i < argc; i++) {
+                            if (i > 0) argsArray += ", ";
+                            argsArray += packedArgs[i];
+                        }
+                        if (argc > 0) argsArray += "}";
+                        lastExpr_ = "vb6_ComCall(" + objExpr + ", L\"" + maExpr.memberName
+                                  + "\", " + argsArray + ", " + std::to_string(argc) + ")";
+                        handled = true;
+                    }
+                }
+            }
+        }
+
         // ---- Pattern C/D: 类实例字段访问 ----
         if (!handled && maExpr.object) {
             std::string className = inferClassTypeOfExpr(*maExpr.object);

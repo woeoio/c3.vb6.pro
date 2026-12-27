@@ -93,11 +93,70 @@ CompileResult Driver::compile(const CompileOptions& options) {
     CompileOptions effectiveOpts = options;
     if (options.sourceFiles.size() == 1) {
         const auto& srcFile = options.sourceFiles[0];
+        bool isVbg = false;
+        std::string projectInput = srcFile;
         if (srcFile.size() >= 4 &&
+            (srcFile.compare(srcFile.size()-4, 4, ".vbg") == 0 ||
+             srcFile.compare(srcFile.size()-4, 4, ".VBG") == 0)) {
+            isVbg = true;
+        }
+        if (isVbg) {
+            // b954: VB6 project group (.vbg) entry. A group is a tiny text descriptor;
+            // compile its StartupProject (fallback: first Project=) resolved next to
+            // the .vbg file. This keeps C3 usable with grpTestDGC.vbg directly.
+            std::string startup;
+            std::string firstProject;
+            std::ifstream vbgIn(std::filesystem::u8path(srcFile), std::ios::binary);
+            std::string line;
+            bool firstLine = true;
+            while (std::getline(vbgIn, line)) {
+                if (firstLine && line.size() >= 3 &&
+                    (unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB &&
+                    (unsigned char)line[2] == 0xBF) {
+                    line.erase(0, 3);
+                }
+                firstLine = false;
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                auto eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                std::string key = line.substr(0, eq);
+                std::string val = line.substr(eq + 1);
+                auto trim = [](std::string& s) {
+                    const char* ws = " \t\r\n\"";
+                    auto b = s.find_first_not_of(ws);
+                    auto e = s.find_last_not_of(ws);
+                    s = (b == std::string::npos) ? std::string() : s.substr(b, e - b + 1);
+                };
+                trim(key);
+                trim(val);
+                std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+                if (key == "startupproject" && !val.empty()) startup = val;
+                else if (key == "project" && !val.empty() && firstProject.empty()) firstProject = val;
+            }
+            if (startup.empty()) startup = firstProject;
+            if (startup.empty()) {
+                std::cerr << "C3: 错误: .vbg文件中没有StartupProject/Project: " << srcFile << std::endl;
+                result.errorCount = 1;
+                return result;
+            }
+            std::filesystem::path vbpPath = std::filesystem::u8path(srcFile).parent_path()
+                / std::filesystem::u8path(startup);
+            if (!std::filesystem::exists(vbpPath)) {
+                std::cerr << "C3: 错误: .vbg引用的工程不存在: " << pathToUtf8(vbpPath) << std::endl;
+                result.errorCount = 1;
+                return result;
+            }
+            projectInput = pathToUtf8(vbpPath);
+            if (options.verbose) {
+                std::cout << "C3: 加载工程组: " << srcFile << " -> " << startup << std::endl;
+            }
+        }
+        bool isVbp = srcFile.size() >= 4 &&
             (srcFile.compare(srcFile.size()-4, 4, ".vbp") == 0 ||
-             srcFile.compare(srcFile.size()-4, 4, ".VBP") == 0)) {
+             srcFile.compare(srcFile.size()-4, 4, ".VBP") == 0);
+        if (isVbp || isVbg) {
 
-            VbpProject project = VbpParser::parse(srcFile);
+            VbpProject project = VbpParser::parse(projectInput);
             if (project.sources.empty()) {
                 std::cerr << "C3: 错误: .vbp文件中没有源文件: " << srcFile << std::endl;
                 result.errorCount = 1;
@@ -164,7 +223,7 @@ CompileResult Driver::compile(const CompileOptions& options) {
             } else {
                 // srcFile 是 UTF-8, 必须用 utf8ToPath 构造; 直接用 path(const char*)
                 // 会让 Windows 按 ACP 解释, 中文被破坏成 '?' -> 输出文件名非法 -> LNK1104
-                std::filesystem::path vbpPath(utf8ToPath(srcFile));
+                std::filesystem::path vbpPath(utf8ToPath(projectInput));
                 projectBaseName_ = pathToUtf8(vbpPath.stem());
             }
             // 注意: 不再设置effectiveOpts.outputFile, 让runLinker通过projectBaseName_统一处理
@@ -186,8 +245,8 @@ CompileResult Driver::compile(const CompileOptions& options) {
             // 默认根排在最后, 保证"显式总赢过隐式"。
             {
                 std::error_code ec;
-                std::filesystem::path vbpAbs = std::filesystem::absolute(utf8ToPath(srcFile), ec);
-                if (ec) vbpAbs = utf8ToPath(srcFile);
+                std::filesystem::path vbpAbs = std::filesystem::absolute(utf8ToPath(projectInput), ec);
+                if (ec) vbpAbs = utf8ToPath(projectInput);
                 staticLibPaths_.setBaseDir(pathToUtf8(vbpAbs.parent_path()));
                 for (const auto& d : project.libDirs) {
                     staticLibPaths_.addRoot(pathToUtf8(project.resolvePath(d)));

@@ -891,10 +891,15 @@ void CCodeGen::visit(BinaryExpr& node) {
         // 包装; 裸 vb6_ComCall( 结果是 VARIANT*, 须走 VariantFromComResult
         // 解引用 (与 Fix 132 同规则).
         auto wrapVariantRvalue196 = [&](const std::string& e) -> std::string {
-            if ((e.find("vb6_ComCall(") != std::string::npos
-                 || e.find("vb6_ComCallByDispid(") != std::string::npos)
-                && e.find("vb6_VariantFromComResult(") == std::string::npos)
+            // b954: 顶层是 COM 调用（返回堆上 VARIANT*）时必须包
+            // vb6_VariantFromComResult——即使实参里已经嵌套了别的
+            // vb6_VariantFromComResult（如 RowBookmark(RowContaining(x))），
+            // 旧逻辑用子串匹配会误判成“已包过”，把 void* 直接塞进 vb6_VARIANT。
+            if (e.rfind("vb6_ComCall(", 0) == 0 || e.rfind("vb6_ComCallByDispid(", 0) == 0)
                 return "vb6_VariantFromComResult(" + e + ")";
+            if (e.rfind("vb6_VariantFromComResult(", 0) == 0
+                || e.rfind("vb6_VariantFromValue(", 0) == 0)
+                return e;
             if (e.find("vb6_VariantFromComResult(") != std::string::npos
                 || e.find("vb6_VariantFromValue(") != std::string::npos)
                 return e;
@@ -1169,6 +1174,11 @@ void CCodeGen::visit(BinaryExpr& node) {
             // 使 `If coll.Item(i) <= 0` 恒真 (TreeMaps 所有值被判 <=0 而写成 0.0001,
             // 蓝色梯度消失)。COM 结果必须走 vb6_VariantFromComResult 解引用。
             auto wrapOperand132 = [&](const std::string& e, Expr* ast) -> std::string {
+                if (e.rfind("vb6_ComCall(", 0) == 0 || e.rfind("vb6_ComCallByDispid(", 0) == 0)
+                    return "vb6_VariantFromComResult(" + e + ")";
+                if (e.rfind("vb6_VariantFromComResult(", 0) == 0
+                    || e.rfind("vb6_VariantFromValue(", 0) == 0)
+                    return e;
                 if ((e.find("vb6_ComCall(") != std::string::npos
                      || e.find("vb6_ComCallByDispid(") != std::string::npos)
                     && e.find("vb6_VariantFromComResult(") == std::string::npos)

@@ -530,6 +530,11 @@
         extern int32_t vb6_TChart_HostGetProp(void*, const wchar_t*, void*);
         if (vb6_TChart_HostGetProp(obj, name, out)) return 1;
     }
+    /* DataGrid 的成员面（Columns / SelBookmarks / Bookmark / VisibleRows / 数据源绑定）。 */
+    {
+        extern int32_t vb6_DataGrid_HostGetProp(void*, const wchar_t*, void*);
+        if (vb6_DataGrid_HostGetProp(obj, name, out)) return 1;
+    }
     /* 账 (438 语义刀续): UC 的 **Public Function 无参取值**。VB6 里 `ctrl.Foo`（Foo 是
        .ctl 里的 Public Function 且零参）就是一次函数调用；本文件以前只查 Property 表，
        方法只由 Call 站 (vb6_UC_OwnMethodCall 在 uc_hostmodel_call.inc) 查 ⇒ 值语境

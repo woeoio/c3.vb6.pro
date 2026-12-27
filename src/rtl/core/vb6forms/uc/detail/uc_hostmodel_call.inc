@@ -373,6 +373,11 @@
         extern int32_t vb6_TChart_HostCall(void*, const wchar_t*, int32_t, void**, void*);
         if (vb6_TChart_HostCall(obj, name, argc, argv, out)) return 1;
     }
+    /* DataGrid 方法面（RowContaining / ColContaining / RowBookmark / ClearFields / Columns(...) 等）。 */
+    {
+        extern int32_t vb6_DataGrid_HostCall(void*, const wchar_t*, int32_t, void**, void*);
+        if (vb6_DataGrid_HostCall(obj, name, argc, argv, out)) return 1;
+    }
     /* `Form.Controls(name)` / `Form.Controls(index)` —— VB6 的 Controls 默认成员就是 Item,
        对窗体/容器**直接下标** = 按名/按序取控件。PhotoDemon VB_Hacks.bas:239 的
          `InControlArray = Not Ctl.Parent.Controls(Ctl.Name) Is Ctl`

@@ -315,6 +315,21 @@ int16_t __stdcall vb6_di_ImageList_Write(intptr_t himl, void** pstm) {
 
 /* SendMessageA */
 intptr_t __stdcall vb6_di_SendMessageA(intptr_t hwnd, intptr_t wMsg, intptr_t wParam, void* lParam) {
+    if (wMsg == 12 && lParam) {  /* WM_SETTEXT: VB String 是 BSTR(宽字符), A 版 API 要 ANSI */
+        int n = WideCharToMultiByte(CP_ACP, 0, (const wchar_t*)lParam, -1, NULL, 0, NULL, NULL);
+        if (n > 0) {
+            char tmp[512];
+            char* ansi = (n <= (int)sizeof(tmp)) ? tmp : (char*)malloc((size_t)n);
+            if (ansi) {
+                WideCharToMultiByte(CP_ACP, 0, (const wchar_t*)lParam, -1, ansi, n, NULL, NULL);
+                {
+                    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SendMessageA)(hwnd, wMsg, wParam, ansi);
+                    if (ansi != tmp) free(ansi);
+                    return r;
+                }
+            }
+        }
+    }
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SendMessageA)(hwnd, wMsg, wParam, lParam);
 }
 

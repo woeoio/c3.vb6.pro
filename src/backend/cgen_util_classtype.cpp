@@ -1448,6 +1448,10 @@ std::string CCodeGen::udtFieldObjCType(const std::string& udtCType,
         if (mi.type == Vb6Type::Variant && !mi.typeRefName.empty()) {
             std::string tn = mi.typeRefName;
             if (tn.size() > 4 && tn.compare(0, 4, "VBA.") == 0) tn = tn.substr(4);
+            /* b954: 控件类型字段 (PictureCtl As PictureBox 等) 在语义表里落 Variant
+               + typeRefName，结构体字段发射成 void*（控件句柄槽），这里必须同口径认成
+               对象槽，否则 pData.PictureCtl.Refresh 这类调用不会走晚绑定。 */
+            if (controlTypeFromName(tn) != FrmControlType::Unknown) return "void*";
             Symbol* refSym = symTab_.lookupModule(tn);
             if (refSym && refSym->kind == SymbolKind::Class) {
                 std::string clsCanon = !refSym->sourceModule.empty()

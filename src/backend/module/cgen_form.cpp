@@ -1408,6 +1408,31 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(lvBool("AllowColumnReorder")) + ", "
                     + std::to_string(lvInt("LabelEdit", 0)) + ");");
                 madeKid = true;
+            } else if (!noKids && child.controlType == FrmControlType::DataGrid) {
+                // b954: 设计面 DataGrid (GridCombo.ctl 的 DataGridCntl)。之前 UC 宿主
+                // 创建循环整块漏掉 DataGrid → vb6_hwnd_DataGridCntl 恒 NULL，
+                // 下拉表格既无窗口也无法挂晚绑定属性。
+                c_.emitLine("    vb6_RegisterDataGridClass((void*)GetModuleHandleW(NULL));");
+                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName)
+                    + " = vb6_CreateControl(\"VB6_DATAGRID\", \"\", 0x50000000L, 0, "
+                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ", "
+                    + "0, (void*)vb6_UserControl_hWnd, (void*)GetModuleHandleW(NULL));");
+                c_.emitLine("    if (vb6_hwnd_" + cIdent(child.controlName) + ") {");
+                c_.emitLine("        vb6_DataGrid_SetDesignProps(vb6_hwnd_" + cIdent(child.controlName) + ", "
+                    + std::to_string(iprop("RowHeight", 15)) + ", "
+                    + std::to_string(iprop("ColumnCount", 2)) + ", "
+                    + std::to_string(iprop("AllowAddNew", 0)) + ", "
+                    + std::to_string(iprop("AllowUpdate", 0)) + ", "
+                    + std::to_string(iprop("AllowDelete", 0)) + ", "
+                    + std::to_string(iprop("AllowArrows", -1)) + ", "
+                    + std::to_string(iprop("ColumnHeaders", -1)) + ", "
+                    + std::to_string(iprop("ScrollBars", 0)) + ", "
+                    + std::to_string(iprop("BorderStyle", 1)) + ", "
+                    + std::to_string(iprop("HeadLines", 1)) + ", "
+                    + std::to_string(iprop("TabAction", 0)) + ");");
+                c_.emitLine("    }");
+                madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::Unknown
                        && child.controlTypeName.find('.') != std::string::npos) {
                 // Fix <vbeclipse>: 设计子控件里"工程内 UserControl" (parseControlType 认不出的

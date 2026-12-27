@@ -296,6 +296,11 @@
         extern int32_t vb6_TChart_HostSetProp(void*, const wchar_t*, const void*);
         if (vb6_TChart_HostSetProp(obj, name, v)) return 1;
     }
+    /* DataGrid 写面（Bookmark / DataSource / 列数 / 滚动条等）。 */
+    {
+        extern int32_t vb6_DataGrid_HostSetProp(void*, const wchar_t*, const void*);
+        if (vb6_DataGrid_HostSetProp(obj, name, v)) return 1;
+    }
 
     /* 账 #305 第二百六十二刀 (丙): 同 Call 那条 —— 不认识的属性名以前静默忽略。 */
     vb6_ho_reportUnknown(L"SetProp", name, obj);
