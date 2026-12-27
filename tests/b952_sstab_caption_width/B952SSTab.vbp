@@ -1,0 +1,6 @@
+Type=Exe
+Form=B952Form.frm
+Object={BDC217C8-ED16-11CD-956C-0000C04E4C0A}#1.1#0; TABCTL32.OCX
+Startup="B952Form"
+Name="B952SSTab"
+ExeName32="B952SSTab"
