@@ -50,7 +50,7 @@ Has "R1 PictureBox 分支挂接子类 WndProc" (
     # vb6_CtrlArr_GetAt(&vb6_arr_<name>, idx))，两者都必须挂同一枚子类 WndProc。
     $fc.Contains('vb6_InstallControlSubclass((void*)" + kidHwndExpr'))
 Has "R1 PictureBox 不接 Key*/Change 语义" (
-    $fc.Contains('if (!isPicB && !isImg) ei.changeFn = eventHandlerFn(child.controlName, "_Change");'))
+    $fc.Contains('if (!isPicB && !isImg && !isDg) ei.changeFn = eventHandlerFn(child.controlName, "_Change");'))
 
 $cc = Read-Text $comCpp
 Has "R2 类 legacy 接口生成 COM 适配 thunk 与 7 空槽表" (
