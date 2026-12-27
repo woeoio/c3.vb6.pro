@@ -608,8 +608,8 @@ void CCodeGen::visit(CallStmt& node) {
         }
         pendingChainObj_.clear();
         /* b954: 无括号无参语句 `pData.PictureCtl.Refresh` —— parser 交 CallStmt(callee 是
-           裸 MemberAccessExpr), 不进 IndexOrCallExpr。UDT 对象字段 (void* / COM 接口指针)
-           上没有 C 结构体方法, 必须走晚绑定 vb6_ComCall。 */
+           裸 MemberAccessExpr), 不进 IndexOrCallExpr。UDT 控件字段 (void*) 上没有 C
+           结构体方法, 必须走晚绑定 vb6_ComCall；类型库 COM 接口字段仍保留 raw vtable 快路。 */
         if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr) {
             auto& maSt = static_cast<MemberAccessExpr&>(*node.callee);
             if (maSt.object && maSt.object->kind == ASTNodeKind::MemberAccessExpr) {
@@ -630,7 +630,8 @@ void CCodeGen::visit(CallStmt& node) {
                     if (!ownerUdt.empty()) {
                         const std::string fldCType = udtFieldObjCType(
                             ownerUdt, Symbol::toLower(innerSt.memberName));
-                        if (fldCType == "void*" || fldCType.rfind("vb6_ComIface_", 0) == 0) {
+                        if (fldCType == "void*" &&
+                            !udtFieldIsRawVtableCom(ownerUdt, Symbol::toLower(innerSt.memberName))) {
                             emitExpr(*maSt.object);
                             std::string objExpr = std::move(lastExpr_);
                             c_.emitLine("vb6_ComVarFree((void*)vb6_ComCall(" + objExpr

@@ -1403,6 +1403,33 @@ std::string CCodeGen::udtFieldCTypeOfTarget(const ASTNode* target) const {
 // ============================================================
 // Fix 085: UDT 对象字段类型推断
 // ============================================================
+bool CCodeGen::udtFieldIsRawVtableCom(const std::string& udtCType,
+                                      const std::string& memberLower) const {
+    const std::string prefix = "vb6_type_";
+    if (udtCType.size() <= prefix.size() || udtCType.compare(0, prefix.size(), prefix) != 0)
+        return false;
+    Symbol* udtSym = lookupTypeSymbol(udtCType.substr(prefix.size()));
+    if (!udtSym || udtSym->kind != SymbolKind::UserDefinedType) return false;
+    const std::string memLower = Symbol::toLower(memberLower);
+    for (const auto& mi : udtSym->udtMembers) {
+        if (Symbol::toLower(mi.name) != memLower) continue;
+        if (mi.typeRefName.empty()) return false;
+        const std::string tn = mi.typeRefName;
+        std::string shortNm = tn;
+        const size_t dotPos = shortNm.find('.');
+        if (dotPos != std::string::npos) shortNm = shortNm.substr(dotPos + 1);
+        const Symbol* refSym = lookupTypeSymbol(tn);
+        if (!refSym) refSym = lookupTypeSymbol(shortNm);
+        if (!refSym) refSym = symTab_.lookupModule(tn);
+        if (!refSym) refSym = symTab_.lookupModule(shortNm);
+        if (!refSym) refSym = symTab_.lookup(shortNm);
+        return refSym && (refSym->kind == SymbolKind::ComClass ||
+                          refSym->kind == SymbolKind::ComInterface) &&
+               isRawVtableSymbol(refSym);
+    }
+    return false;
+}
+
 std::string CCodeGen::udtFieldObjCType(const std::string& udtCType,
                                        const std::string& memberLower) const {
     const std::string prefix = "vb6_type_";

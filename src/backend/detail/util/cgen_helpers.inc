@@ -2117,6 +2117,11 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 依据语义阶段 TypeDecl 在 udtMembers 中登记的 type/typeRefName.
     std::string udtFieldObjCType(const std::string& udtCType,
                                  const std::string& memberLower) const;
+    // b954: UDT 字段 typeRefName 指向带 raw vtable ABI 的类型库 COM 接口/CoClass
+    // (如 b905 CWPic.Tex As Direct3DTexture9) 时为 true。此类字段虽以 void* 存储，
+    // 但调用必须走既有 raw vtable 前期绑定路径，不能被 b954 控件字段晚绑定截胡。
+    bool udtFieldIsRawVtableCom(const std::string& udtCType,
+                                const std::string& memberLower) const;
 
     // ---- 账 #118: 定长串 (String * N) 的长度查询 ----
     // 给定一个表达式, 若它是**定长串**则返回其长度的 C 表达式 (如 "8"), 否则返回空串。

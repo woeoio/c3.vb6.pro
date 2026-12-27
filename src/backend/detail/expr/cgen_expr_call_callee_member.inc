@@ -848,9 +848,10 @@
         }
 
         // ---- b954: UDT 对象字段上的方法调用 (pData.PictureCtl.Refresh) ----
-        // UDT 里的控件/对象字段在 C 里是 void* / vb6_ComIface_* 裸指针；cgen 以前
+        // UDT 里的控件字段 (PictureCtl As PictureBox / DataGrid) 在 C 里是 void*；cgen 以前
         // 落到底层通用路发成 `pData.PictureCtl.Refresh()` (C2224 左边不是结构/联合)。
-        // 与 Pattern H 同口径走晚绑定 vb6_ComCall。
+        // 注意: 类型库 COM 接口字段 (vb6_ComIface_*, 如 b905 CWPic.Tex) 必须保留
+        // raw vtable 快路，不能截成晚绑定 (b905 形状哨兵)。
         if (!handled && maExpr.object
             && maExpr.object->kind == ASTNodeKind::MemberAccessExpr) {
             auto& inner = static_cast<const MemberAccessExpr&>(*maExpr.object);
@@ -870,7 +871,8 @@
                 if (!ownerUdt.empty()) {
                     const std::string fldCType = udtFieldObjCType(
                         ownerUdt, Symbol::toLower(inner.memberName));
-                    if (fldCType == "void*" || fldCType.rfind("vb6_ComIface_", 0) == 0) {
+                    if (fldCType == "void*" &&
+                        !udtFieldIsRawVtableCom(ownerUdt, Symbol::toLower(inner.memberName))) {
                         emitExpr(*maExpr.object);
                         std::string objExpr = std::move(lastExpr_);
                         std::vector<std::string> packedArgs;

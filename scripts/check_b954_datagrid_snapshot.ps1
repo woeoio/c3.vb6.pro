@@ -97,7 +97,12 @@ Need-AtLeast 'R3 DataSource getter' $ctrlCpp '"vb6_DataGrid_GetDataSourceObj"' 1
 Need-AtLeast 'R3 DataSource setter' $ctrlCpp '"vb6_DataGrid_SetDataSourceObj"' 1
 Need-AtLeast 'R3 control field ctype' $classtype 'if (controlTypeFromName(tn) != FrmControlType::Unknown) return "void*";' 1
 Need-AtLeast 'R3 UDT obj method expr' $cgenMember 'UDT' 1
+Need-AtLeast 'R3 UDT raw-vtable guard expr' $cgenMember 'udtFieldIsRawVtableCom(ownerUdt, Symbol::toLower(inner.memberName))' 1
 Need-AtLeast 'R3 UDT noarg call' $cgenCall '/* UDT' 1
+Need-AtLeast 'R3 UDT raw-vtable guard stmt' $cgenCall 'udtFieldIsRawVtableCom(ownerUdt, Symbol::toLower(innerSt.memberName))' 1
+Need-AtLeast 'R3 raw-vtable helper decl' (Read-Root 'src\backend\detail\util\cgen_helpers.inc') 'bool udtFieldIsRawVtableCom(const std::string& udtCType' 1
+Need-AtLeast 'R3 raw-vtable helper impl' $classtype 'bool CCodeGen::udtFieldIsRawVtableCom(' 1
+Need-AtLeast 'R3 raw-vtable symbol guard' $classtype 'isRawVtableSymbol(refSym)' 1
 Need-AtLeast 'R3 wrap prefix ComCall' $cgenBin 'e.rfind("vb6_ComCall(", 0) == 0 || e.rfind("vb6_ComCallByDispid(", 0) == 0' 2
 Need-AtLeast 'R3 VariantFromComResult' $cgenBin 'return "vb6_VariantFromComResult(" + e + ")";' 1
 Need-AtLeast 'R3 SelStart Variant unwrap' $cgenBinUtil 'vb6_VariantToLong(vb6_VariantFromValue(' 1
