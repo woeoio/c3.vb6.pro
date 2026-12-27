@@ -3804,6 +3804,21 @@ function Test-ComHotpathCache {
     }
 }
 
+# b951: DISPID 缓存键必须含 (obj, vtbl)，共用 vtable 的宿主包装器释放前必须清缓存
+function Test-DispidCacheKey {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dispid_cache_key ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b951_dispid_cache.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # 账 #305 §B217 (第一百二十一刀): ByRef Variant 实参那枚临时槽的语句末收回只许一处登记 + 顺序必须晚于最后一次引用
 # 账 #305 第一百九十七刀: 属性写的值槽档位只许一处回答 (writeValArgForParamSlot) + 解箱表只许一份
 function Test-DeclAliasGuard {
@@ -9241,6 +9256,10 @@ Test-CodegenNote "com_hotpath_cache_shape" @("$Tests\b944_com_hotpath_cache\B944
 $b944Needles = @('B944-FIRST=R001', 'B944-LAST=R200', 'B944-ROWS=200', 'B944-COL=200:V1:V200', 'B944-COL-EMPTY=0', 'B944-REUSE=AGAIN', 'B944-DONE')
 Test-Vbp 'b944_com_hotpath_cache' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles
 Test-Vbp 'b944_com_hotpath_cache_x86' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles -Arch 'x86'
+# b951: DISPID 缓存不按 obj 指针单键 (地址被另一类 COM 对象复用后会拿错 DISPID -> 3704/438).
+$b951Needles = @('B951-BAD=0', 'B951-DONE')
+Test-Vbp 'b951_dispid_cache_vtbl' "$Tests\b951_dispid_cache_vtbl\B951.vbp" $b951Needles
+Test-Vbp 'b951_dispid_cache_vtbl_x86' "$Tests\b951_dispid_cache_vtbl\B951.vbp" $b951Needles -Arch 'x86'
 # b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
 # Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
 # 标准模块 Property Let 跨模块赋值、VB.Global 伪对象、软关键字 UDT 类型名、DI 桩).
@@ -20773,6 +20792,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-ProjClassScanBound }
     if (Enter-StaticShard) { Test-ObjectSlotBoxing }
     if (Enter-StaticShard) { Test-ComHotpathCache }
+    if (Enter-StaticShard) { Test-DispidCacheKey }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

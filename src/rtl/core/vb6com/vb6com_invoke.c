@@ -44,8 +44,15 @@ static int vb6_ComLegacyClearOn(void) { return vb6_ComEnvOn(L"C3_LEGACY_CLEAR");
 // ============================================================
 
 // DISPID缓存 (MVP: 线性查找)
+// 账 b951: 旧键只有 `obj` 指针本身 —— 对象销毁后 COM 分配器会把同一地址复用给
+// **另一个类** (EPM frmXTSZ 每切一页 New/Release 一对 ADODB.Connection / Recordset,
+// 地址复用后命中的是上一类的 DISPID: Invoke 拨到错成员 → 偶发 438/3704).
+// 键改成 (obj, 虚表指针): 同一个活对象的缓存照旧命中; 地址被另一类复用时 vtbl 不符,
+// 不再串类. 宿主包装器 (g_vb6HostWrapVtbl 全类共用一张 vtable) 的 DISPID 表是
+// 每实例动态排的, 释放时另由 HW_Release 调 vb6_DispidCacheDropObject(w) 清掉.
 typedef struct vb6_DispidCacheEntry {
     void*   obj;
+    void*   vtbl;
     wchar_t name[64];
     DISPID  dispid;
 } vb6_DispidCacheEntry;
@@ -53,6 +60,16 @@ typedef struct vb6_DispidCacheEntry {
 #define VB6_DISPID_CACHE_SIZE 256
 static vb6_DispidCacheEntry vb6_dispid_cache[VB6_DISPID_CACHE_SIZE];
 static int32_t vb6_dispid_cache_count = 0;
+// b951: 宿主包装器这类「共用 vtable、每实例动态 DISPID」的对象在释放前清掉自己的条目.
+void vb6_DispidCacheDropObject(void* obj) {
+    int32_t w = 0;
+    for (int32_t i = 0; i < vb6_dispid_cache_count; i++) {
+        if (vb6_dispid_cache[i].obj == obj) continue;
+        if (w != i) vb6_dispid_cache[w] = vb6_dispid_cache[i];
+        w++;
+    }
+    vb6_dispid_cache_count = w;
+}
 
 // Fix 191: 按名后期绑定的接收者必须真的是 COM 对象, 否则 `pDisp->lpVtbl->...`
 // 就是一次野指针解引用 —— 进程直接 0xC0000005 死掉, 而不是像 VB6 那样把
@@ -402,11 +419,16 @@ static DISPID vb6_getDispid(IDispatch* pDisp, const wchar_t* name) {
     // NULL 名字是「默认成员」的写法（见 vb6_ComSetPropArgRcv 的默认成员分支）。
     // 这里必须当场挡掉：下面的缓存遍历用 wcscmp(..., name)，NULL 会读 0x0（曾经就是这样 AV 的）。
     if (!name) return DISPID_UNKNOWN;
-    // 先查缓存
-    for (int32_t i = 0; i < vb6_dispid_cache_count; i++) {
-        if (vb6_dispid_cache[i].obj == (void*)pDisp &&
-            wcscmp(vb6_dispid_cache[i].name, name) == 0) {
-            return vb6_dispid_cache[i].dispid;
+    // 先查缓存 (键 = obj + 虚表指针 + 名, 见 vb6_DispidCacheEntry 处 b951 说明).
+    void* cacheVtbl = vb6_ComIsReadable((const void*)pDisp, sizeof(void*))
+                    ? *(void**)pDisp : NULL;
+    if (cacheVtbl) {
+        for (int32_t i = 0; i < vb6_dispid_cache_count; i++) {
+            if (vb6_dispid_cache[i].obj == (void*)pDisp &&
+                vb6_dispid_cache[i].vtbl == cacheVtbl &&
+                wcscmp(vb6_dispid_cache[i].name, name) == 0) {
+                return vb6_dispid_cache[i].dispid;
+            }
         }
     }
     if (!vb6_ComIsDispatchable(pDisp)) {
@@ -431,8 +453,9 @@ static DISPID vb6_getDispid(IDispatch* pDisp, const wchar_t* name) {
             ti160->lpVtbl->Release(ti160);
             if (SUCCEEDED(hrTI)) {
                 DISPID dispid = (DISPID)memid160;
-                if (vb6_dispid_cache_count < VB6_DISPID_CACHE_SIZE) {
+                if (cacheVtbl && vb6_dispid_cache_count < VB6_DISPID_CACHE_SIZE) {
                     vb6_dispid_cache[vb6_dispid_cache_count].obj = (void*)pDisp;
+                    vb6_dispid_cache[vb6_dispid_cache_count].vtbl = cacheVtbl;
                     wcsncpy(vb6_dispid_cache[vb6_dispid_cache_count].name, name, 63);
                     vb6_dispid_cache[vb6_dispid_cache_count].name[63] = L'\0';
                     vb6_dispid_cache[vb6_dispid_cache_count].dispid = dispid;
@@ -473,8 +496,9 @@ static DISPID vb6_getDispid(IDispatch* pDisp, const wchar_t* name) {
     if (FAILED(hr)) return DISPID_UNKNOWN;
 
     // 存入缓存
-    if (vb6_dispid_cache_count < VB6_DISPID_CACHE_SIZE) {
+    if (cacheVtbl && vb6_dispid_cache_count < VB6_DISPID_CACHE_SIZE) {
         vb6_dispid_cache[vb6_dispid_cache_count].obj = (void*)pDisp;
+        vb6_dispid_cache[vb6_dispid_cache_count].vtbl = cacheVtbl;
         wcsncpy(vb6_dispid_cache[vb6_dispid_cache_count].name, name, 63);
         vb6_dispid_cache[vb6_dispid_cache_count].name[63] = L'\0';
         vb6_dispid_cache[vb6_dispid_cache_count].dispid = dispid;

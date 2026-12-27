@@ -705,6 +705,8 @@ static ULONG STDMETHODCALLTYPE HW_Release(IDispatch* self) {
     Vb6HostWrap* w = (Vb6HostWrap*)self;
     ULONG r = --w->refs;
     if (r == 0) {
+        extern void vb6_DispidCacheDropObject(void* obj);   /* b951: 包装器共用 vtable，释放前清旧 DISPID */
+        vb6_DispidCacheDropObject(w);
         if (w->ownsTarget && w->target) {
             extern int32_t vb6_Collection_Release(void* p);
             vb6_Collection_Release(w->target);   /* 与 vb6_ComPackObject 那一份 AddRef 配对 */
