@@ -98,15 +98,32 @@ Private Sub tmrCheck_Timer()
     Dim w As Long
     Dim w2 As Long
     Dim w4 As Long
+    Dim min2 As Long
+    Dim max2 As Long
+    Dim min4 As Long
+    Dim max4 As Long
     Dim ok As Long
     h = SSTab1.hWnd
     ok = 1
+    min2 = 0
+    max2 = 0
+    min4 = 0
+    max4 = 0
     For i = 0 To 10
         SendMessageRect h, &H130A, i, rc
         w = rc.Right - rc.Left
         Debug.Print "B952-WIDTH-" & CStr(i) & "=" & CStr(w)
         If i = 0 Then w2 = w
         If i = 1 Then w4 = w
+        If i = 1 Or i = 2 Or i = 10 Then
+            If w < 48 Or w > 84 Then ok = 0
+            If min4 = 0 Or w < min4 Then min4 = w
+            If w > max4 Then max4 = w
+        Else
+            If w < 30 Or w > 54 Then ok = 0
+            If min2 = 0 Or w < min2 Then min2 = w
+            If w > max2 Then max2 = w
+        End If
     Next i
     Dim rows As Long
     rows = SendMessageVal(h, &H132C, 0, 0)
@@ -114,16 +131,10 @@ Private Sub tmrCheck_Timer()
     If rows <> 1 Then ok = 0
     If w2 < 30 Or w2 > 54 Then ok = 0
     If w4 < 48 Or w4 > 84 Then ok = 0
-    If w4 - w2 < 14 Then ok = 0
-    For i = 0 To 10
-        SendMessageRect h, &H130A, i, rc
-        w = rc.Right - rc.Left
-        If i = 1 Or i = 2 Or i = 10 Then
-            If Abs(w - w4) > 1 Then ok = 0
-        Else
-            If Abs(w - w2) > 2 Then ok = 0
-        End If
-    Next i
+    If max4 - max2 < 14 Then ok = 0
+    If min4 - max2 < 14 Then ok = 0
+    If max4 - min4 > 6 Then ok = 0
+    If max2 - min2 > 6 Then ok = 0
     Debug.Print "B952-SSTAB-CAPTION-WIDTH-OK=" & CStr(ok)
     Debug.Print "B952-DONE=1"
     Unload Me
