@@ -124,6 +124,8 @@ Private Sub Form_Load()
     Debug.Print "TS7-SET0=" & SSTab1.Tab
     SSTab1.Tab = 2
     Debug.Print "TS8-SET2=" & SSTab1.Tab
+    ' 账 b951: SSTab 的 .Caption 是**当前页**标签文字 (TABCTL32 语义), 不是窗口标题。
+    Debug.Print "TS8B-ACTCAP=" & SSTab1.Caption
     ' 越界不改值
     SSTab1.Tab = 9
     Debug.Print "TS9-OOR=" & SSTab1.Tab
@@ -157,6 +159,12 @@ Private Sub Form_Load()
     Debug.Print "TS18-CAP0=" & SSTab1.TabCaption(0)
     SSTab1.TabCaption(0) = "改过"
     Debug.Print "TS19-CAP0B=" & SSTab1.TabCaption(0)
+    ' 账 b951: 活动页 (此时为页 1) 的 .Caption 读回 + 写入 (写回同一页标签再复原)。
+    Debug.Print "TS19B-ACTCAP=" & SSTab1.Caption
+    SSTab1.Caption = "视图2"
+    Debug.Print "TS19C-ACTCAP=" & SSTab1.Caption
+    SSTab1.Caption = "视图"
+    Debug.Print "TS19D-ACTCAP=" & SSTab1.Caption
     Debug.Print "TS20-VIS1=" & SSTab1.TabVisible(1)
     SSTab1.TabVisible(1) = 0
     Debug.Print "TS21-VIS1B=" & SSTab1.TabVisible(1)
@@ -177,6 +185,7 @@ Private Sub tmrCheck_Timer()
     ' 否则切到 1 会被"不能切到隐藏页"挡下, 切到 2 又越界 —— 看着像显隐失效。
     SSTab1.Tabs = 3
     SSTab1.TabVisible(1) = -1
+    SSTab1.TabCaption(2) = "高级"
     Debug.Print "TS25B-TABS=" & SSTab1.Tabs & " VIS1=" & SSTab1.TabVisible(1)
     SSTab1.Tab = 0
     Debug.Print "TS26-AT0-P0VIS=" & lblPage0.Visible & " P1VIS=" & lblPage1.Visible & " P2VIS=" & lblPage2.Visible
@@ -212,7 +221,7 @@ Debug.Print "CTRLSSTAB-CLICKDONE"
 End Sub
 
 Private Sub SSTab1_Click(PreviousTab As Integer)
-    Debug.Print "TS30-CLICK-PREV=" & PreviousTab & " NOW=" & SSTab1.Tab
+    Debug.Print "TS30-CLICK-PREV=" & PreviousTab & " NOW=" & SSTab1.Tab & " CAP=" & SSTab1.Caption
 End Sub
 
 ' 账 #167 的证人：**容器清单只许有一处权威**。收成单一 `controlIsContainerType` 之前，创建侧

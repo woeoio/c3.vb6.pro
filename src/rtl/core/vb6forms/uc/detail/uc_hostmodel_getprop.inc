@@ -412,6 +412,20 @@
         // Fix 190: 窗口层是 Unicode —— 必须 GetWindowTextW。旧代码用 GetWindowTextA
         // 再逐字节提升为 wchar_t (= 按 Latin-1 解码 ACP 字节), 中文读回来就是乱码,
         // UserControl 里 `Parent.Caption` 一类的读取全受影响。
+        /* 账 b951: TabDlg.SSTab 的 `.Caption` = **当前页的标签文字** (TABCTL32 语义),
+           不是窗口标题。SSTab 复刻是 SysTabControl32 且窗口文本恒为空 ⇒ 以前
+           `Me.SSTab1.Caption` 晚绑定读回 ""，frmXTSZ 切页后 txtXM 与 addLIST 的
+           项目键全成空串、下方列表清空。答案与强类型 `TabCaption(i)` 同一处权威
+           (vb6_SSTab_GetTabCaption; 返回新 BSTR，交给 setVariantBstr 接管)。 */
+        if (_wcsicmp(name, L"Caption") == 0) {
+            wchar_t clsCap[64] = {0};
+            GetClassNameW((HWND)obj, clsCap, 63);
+            if (_wcsicmp(clsCap, L"SysTabControl32") == 0) {
+                BSTR cap = (BSTR)vb6_SSTab_GetTabCaption(obj, vb6_SSTab_GetTab(obj));
+                vb6_ho_setVariantBstr(out, cap ? cap : SysAllocString(L""));
+                return 1;
+            }
+        }
         wchar_t wbuf[512] = {0};
         GetWindowTextW((HWND)obj, wbuf, 511);
         vb6_ho_setVariantBstr(out, vb6_BSTR_FromStr(wbuf)); return 1;

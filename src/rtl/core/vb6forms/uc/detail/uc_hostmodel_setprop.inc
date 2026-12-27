@@ -77,6 +77,16 @@
     }
     if (_wcsicmp(name, L"Caption") == 0 || _wcsicmp(name, L"Text") == 0) {
         BSTR s = vb6_ho_variantToBstr(v);
+        /* 账 b951: TabDlg.SSTab 的 `.Caption = s` 写的是当前页标签 (与读侧同一处权威);
+           SysTabControl32 的窗口文本不是标签文字, 原先 SetWindowTextW 改不到标签。 */
+        if (_wcsicmp(name, L"Caption") == 0 && IsWindow((HWND)obj)) {
+            wchar_t clsCapS[64] = {0};
+            GetClassNameW((HWND)obj, clsCapS, 63);
+            if (_wcsicmp(clsCapS, L"SysTabControl32") == 0) {
+                vb6_SSTab_SetTabCaption(obj, vb6_SSTab_GetTab(obj), (void*)s);
+                return 1;
+            }
+        }
         if (s) SetWindowTextW((HWND)obj, s);
         InvalidateRect((HWND)obj, NULL, TRUE);
         return 1;
