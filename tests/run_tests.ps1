@@ -10093,7 +10093,7 @@ Test-EmitcShape 'b860_lv_selecteditem_shape' @("$Tests\b860_lv_selecteditem\B860
 Test-EmitcAbsent 'b860_lv_selecteditem_no_hwnd_getprop' @("$Tests\b860_lv_selecteditem\B860.vbp") @(
     'vb6_ComGetObjectProp(vb6_hwnd_ListView1, L"SelectedItem")'
 )
-$b860Needles = @("B860-PRE-NOTHING=True", "B860-POST-NOTHING=False", "B860-SEL-TEXT=beta", "B860-SEL-INDEX=2", "B860-CLEAR-NOTHING=True", "B860-DONE")
+$b860Needles = @("B860-AUTOSEL-INDEX=1", "B860-AUTOSEL-TEXT=alpha", "B860-PRE-NOTHING=True", "B860-POST-NOTHING=False", "B860-SEL-TEXT=beta", "B860-SEL-INDEX=2", "B860-CLEAR-NOTHING=True", "B860-DONE")
 Test-Vbp 'b860_lv_selecteditem' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles
 Test-Vbp 'b860_lv_selecteditem_x86' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles -Arch "x86"
 # b861: 跨模块 Declare 别名目标全工程预登记 —— 调用模块排在声明模块之前时，
