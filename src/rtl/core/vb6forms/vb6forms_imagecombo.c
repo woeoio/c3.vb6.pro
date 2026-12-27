@@ -26,6 +26,7 @@
 #include "vb6forms_internal.h"
 #include "vb6forms_prop_ctrl.h"
 #include "vb6rtl_bstr.h"
+#include "vb6rtl_variant.h"
 #include <oleauto.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,32 +153,8 @@ static HWND icFindForm(HWND hwnd) {
 // Image 规格解析 (Variant -> 存储规格 / 规格 -> 1 基下标)
 // ---------------------------------------------------------------------------
 static int icVarToInt(const VARIANT* v, int def) {
-    if (!v) return def;
-    if (v->vt & VT_BYREF) {
-        if ((v->vt & VT_TYPEMASK) == VT_VARIANT && v->pvarVal) return icVarToInt(v->pvarVal, def);
-        return def;
-    }
-    switch (v->vt) {
-        case VT_I1: return (int)v->cVal;
-        case VT_UI1: return (int)v->bVal;
-        case VT_I2: return (int)v->iVal;
-        case VT_UI2: return (int)v->uiVal;
-        case VT_I4: return (int)v->lVal;
-        case VT_UI4: return (int)v->ulVal;
-        case VT_INT: return (int)v->intVal;
-        case VT_UINT: return (int)v->uintVal;
-        case VT_R4: return (int)v->fltVal;
-        case VT_R8: return (int)v->dblVal;
-        case VT_BOOL: return v->boolVal ? 1 : 0;
-        case VT_BSTR: {
-            if (!v->bstrVal) return def;
-            wchar_t* end = NULL;
-            long x = wcstol(v->bstrVal, &end, 10);
-            if (end && end != v->bstrVal && *end == 0) return (int)x;
-            return def;
-        }
-        default: return def;
-    }
+    if (!v || v->vt == VT_EMPTY || v->vt == VT_NULL) return def;
+    return (int)vb6_VariantToLong(*(vb6_VARIANT*)v);
 }
 
 static const wchar_t* icVarToWide(const VARIANT* v) {
@@ -235,8 +212,8 @@ static int icCalcItemHeight(IcState* st) {
         HDC dc = GetDC(st->container);
         if (dc) {
             HFONT useFont = st->font;
-            if (!useFont && st->combo) useFont = (HFONT)SendMessageW(st->combo, WM_GETFONT, 0, 0);
-            if (!useFont) useFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+            if (!useFont) useFont = vb6_ControlFont(st->container);
+            if (!useFont && st->combo) useFont = vb6_ControlFont(st->combo);
             if (useFont) {
                 HGDIOBJ old = SelectObject(dc, useFont);
                 TEXTMETRICW tm;
@@ -458,7 +435,8 @@ static LRESULT icDrawItem(IcState* st, DRAWITEMSTRUCT* dis) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, fg);
         HFONT useFont = st->font;
-        if (!useFont && st->combo) useFont = (HFONT)SendMessageW(st->combo, WM_GETFONT, 0, 0);
+        if (!useFont) useFont = vb6_ControlFont(st->container);
+        if (!useFont && st->combo) useFont = vb6_ControlFont(st->combo);
         HGDIOBJ oldf = useFont ? SelectObject(hdc, useFont) : NULL;
         DrawTextW(hdc, text, -1, &trc,
                   DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -523,12 +501,6 @@ static LRESULT CALLBACK icContainerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                     icSyncComboList(st);
                 }
                 return 0;
-            }
-            break;
-        case WM_GETFONT:
-            if (st) {
-                if (st->font) return (LRESULT)st->font;
-                if (st->combo) return SendMessageW(st->combo, WM_GETFONT, 0, 0);
             }
             break;
         case WM_COMMAND: {
