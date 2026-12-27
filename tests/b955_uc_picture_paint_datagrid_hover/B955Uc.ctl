@@ -93,6 +93,23 @@ Public Sub RunTest()
     b2 = CLng(dgGrid.SelBookmarks(0))
     Debug.Print "B955-BM-DIFF=" & CStr(IIf(b1 <> b2, 1, 0))
 
+    ' b956: 设计面 DataGrid 不得在 WM_LBUTTON* 自动 SetCapture/ReleaseCapture，
+    ' 否则 ComBoxGrid 下拉的 SetCapture 会在松手时被清掉并触发 HideDropDown。
+    Call SetCapture(dgGrid.hWnd)
+    SendMessage dgGrid.hWnd, &H202, 0, CLngPtr((20 * 65536) + 20)
+    DoEvents
+    Debug.Print "B955-CAPTURE=" & CStr(IIf(GetCapture() = dgGrid.hWnd, 1, 0))
+    Call ReleaseCapture()
+
+    ' b956: 原生 SetWindowPos(..., 0,0,0,0, SWP_HIDEWINDOW) 把窗口收成 0x0 后
+    ' （ComBoxGrid HideDropDown 的真实路径），VB 侧 Width/Height 仍应保持上次赋值，
+    ' 否则再次打开 GetRECTForGrid 用 0 尺寸算下拉框，表现为“再点也不弹出来”。
+    dgGrid.Width = 4500
+    dgGrid.Height = 2400
+    Call SetWindowPos(dgGrid.hWnd, 0, 0, 0, 0, 0, &H80)
+    DoEvents
+    Debug.Print "B955-GEOM-KEEP=" & CStr(dgGrid.Width) & "x" & CStr(dgGrid.Height)
+
     Set dgGrid.DataSource = Nothing
     Set rs = Nothing
 End Sub

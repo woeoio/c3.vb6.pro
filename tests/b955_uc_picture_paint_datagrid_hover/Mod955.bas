@@ -2,6 +2,10 @@ Attribute VB_Name = "Mod955"
 Option Explicit
 
 Public Declare Function SendMessage Lib "user32" Alias "SendMessageA" (ByVal hWnd As LongPtr, ByVal wMsg As Long, ByVal wParam As LongPtr, ByVal lParam As LongPtr) As LongPtr
+Public Declare Function SetCapture Lib "user32" (ByVal hWnd As LongPtr) As LongPtr
+Public Declare Function GetCapture Lib "user32" () As LongPtr
+Public Declare Function ReleaseCapture Lib "user32" () As Long
+Public Declare Function SetWindowPos Lib "user32" (ByVal hWnd As LongPtr, ByVal hWndInsertAfter As LongPtr, ByVal X As Long, ByVal Y As Long, ByVal cx As Long, ByVal cy As Long, ByVal uFlags As Long) As Long
 
 Public Sub Main()
     Form955.Show

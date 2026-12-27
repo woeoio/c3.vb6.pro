@@ -332,6 +332,12 @@ double vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, doubl
     HANDLE hv = GetPropW((HWND)hwnd, vb6_GeomSlotName(slot));
     if (!hv) return fallback;
     int v = (int)(((INT_PTR)hv - 1) / 2);
+    /* b956: 控件窗口被原生 SetWindowPos/ShowWindow 收成 0x0 时（ComBoxGrid
+       HideDropDown 末尾 `SetWindowPos(..., 0,0,0,0, SWP_HIDEWINDOW)` 就会），
+       VB 侧属性 Width/Height/Top/Left 仍保持上次赋值，不该把 0 像素投影当成
+       "别人挪过" 而回落成 0 —— 否则再次打开用 `Width/12` 算出 0 尺寸的下拉框。
+       仅 0 像素这一档保留缓存值；非零尺寸仍按投影口径自愈。 */
+    if (actualPx == 0) return (double)v;
     /* slot & 1 = 竖直那一轴（TOP/HEIGHT 都是奇数档），与下面各 getter 传 vert 的口径一致 */
     if (vb6_ScaleUserToPx((double)v, mode, slot & 1) != actualPx) return fallback;
     return (double)v;

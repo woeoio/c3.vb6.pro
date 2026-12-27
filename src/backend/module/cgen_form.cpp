@@ -834,6 +834,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                         const std::string arrIdxArg = ei.ctrl->index >= 0
                             ? ("&(int16_t){" + std::to_string(ei.ctrl->index) + "}, ") : std::string();
                         const bool designArrH = ei.ctrl->index >= 0;
+                        const bool designIsGrid = ei.ctrl && ei.ctrl->controlType == FrmControlType::DataGrid;
                         c_.emitLine("static LRESULT CALLBACK " + ei.subProc + "(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {");
                         if (ei.ctrl->controlType == FrmControlType::PictureBox) {
                             // AutoRedraw 的 PictureBox: .hdc 是常驻记忆位图, WM_PAINT /
@@ -891,7 +892,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             c_.emitLine("            float vb6_x = (float)vb6_ScalePxToUser((double)(int16_t)LOWORD(lp), vb6_sm, 0), vb6_y = (float)vb6_ScalePxToUser((double)(int16_t)HIWORD(lp), vb6_sm, 1);");
                             if (!ei.mouseDownFn.empty())
                                 c_.emitLine("            " + ei.mouseDownFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
-                            if (!ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty())
+                            if (!designIsGrid && (!ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty()))
                                 c_.emitLine("            SetCapture(hwnd);  /* b934: 按住后拖出子窗仍持续收 Move/Up */");
                             c_.emitLine("        }");
                         }
@@ -914,7 +915,11 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                                 c_.emitLine("            " + ei.mouseUpFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             if (!ei.clickFn.empty())
                                 c_.emitLine("            if (msg == WM_LBUTTONUP) " + ei.clickFn + "(" + clsPtr + "vb6_inst" + (designArrH ? ", " + arrIdxArg.substr(0, arrIdxArg.size() - 2) : "") + ");");
-                            c_.emitLine("            if (GetCapture() == hwnd) ReleaseCapture();  /* b934 */");
+                            /* b956: DataGrid/ActiveX 自己管理鼠标捕获 (ComBoxGrid 下拉 SetCapture
+                               + WM_CAPTURECHANGED -> HideDropDown)，设计面事件层不得自动 ReleaseCapture，
+                               否则松手就会把刚打开的下拉列表关掉。 */
+                            if (!designIsGrid)
+                                c_.emitLine("            if (GetCapture() == hwnd) ReleaseCapture();  /* b934 */");
                             c_.emitLine("        }");
                         }
                         if (!ei.dblFn.empty()) {

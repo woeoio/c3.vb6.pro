@@ -29,6 +29,7 @@ function Need-AtLeast([string]$what, [string]$t, [string]$lit, [int]$n) {
 
 $cgenForm = Read-Root 'src\backend\module\cgen_form.cpp'
 $gridC = Read-Root 'src\rtl\core\vb6forms\vb6forms_grid.c'
+$ctrlC = Read-Root 'src\rtl\core\vb6forms\vb6forms_ctrl.c'
 $fixtureUc = Read-Root 'tests\b955_uc_picture_paint_datagrid_hover\B955Uc.ctl'
 $fixtureMod = Read-Root 'tests\b955_uc_picture_paint_datagrid_hover\Mod955.bas'
 $harness = Read-Root 'tests\run_tests.ps1'
@@ -41,8 +42,10 @@ Need-AtLeast 'R1 below proc call' $cgenForm 'vb6_GetOriginalWndProc' 2
 Need-AtLeast 'R1 UC owner lookup' $cgenForm 'vb6_UC_DesignCtrlOwner' 3
 Need-AtLeast 'R1 PaintDC remove' $cgenForm 'RemovePropW' 2
 
-# R2 design DataGrid event subclass
+# R2 design DataGrid event subclass (b956: never auto Set/ReleaseCapture; own capture)
 Need-AtLeast 'R2 design grid proc' $cgenForm '"_ucDesignGridProc_"' 1
+Need-AtLeast 'R2 no auto capture on DataGrid' $cgenForm 'if (!designIsGrid && (!ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty()))' 1
+Need-AtLeast 'R2 no auto release on DataGrid' $cgenForm 'if (!designIsGrid)' 1
 Need-AtLeast 'R2 DataGrid in design sub loop' $cgenForm 'child.controlType == FrmControlType::DataGrid' 2
 Need-AtLeast 'R2 install subclass' $cgenForm 'vb6_InstallControlSubclass' 3
 Need-AtLeast 'R2 grid MouseMove event' $cgenForm '"_MouseMove"' 1
@@ -54,12 +57,21 @@ Need-AtLeast 'R3 black fill' $gridC 'CreateSolidBrush(RGB(0, 0, 0))' 1
 Need-AtLeast 'R3 white text?' $gridC 'RGB(255, 255, 255)' 1
 Need-AtLeast 'R3 selbookmark invalidates' $gridC 'if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);' 3
 
+# R3b b956: 窗口被原生 SetWindowPos 收成 0x0 后 VB 属性几何保持缓存（ComBoxGrid 再次打开）
+Need-AtLeast 'R3b zero-px keeps cached geometry' $ctrlC 'if (actualPx == 0) return (double)v;' 1
+
 # R4 fixture + harness
 Need-AtLeast 'R4 fixture paint handler' $fixtureUc 'Private Sub picMark_Paint()' 1
 Need-AtLeast 'R4 fixture grid MouseMove' $fixtureUc 'Private Sub dgGrid_MouseMove(' 1
 Need-AtLeast 'R4 fixture RunTest' $fixtureUc 'Public Sub RunTest()' 1
 Need-AtLeast 'R4 fixture SelBookmarks' $fixtureUc 'dgGrid.SelBookmarks.Add dgGrid.RowBookmark(r)' 1
 Need-AtLeast 'R4 fixture no-arg call' $fixtureMod 'Call Form955.Uc1.RunTest' 1
+Need-AtLeast 'R4 fixture capture preserved' $fixtureUc 'Call SetCapture(dgGrid.hWnd)' 1
+Need-AtLeast 'R4 fixture capture assert' $fixtureUc 'B955-CAPTURE=' 1
+Need-AtLeast 'R4 fixture geom keep' $fixtureUc 'Call SetWindowPos(dgGrid.hWnd, 0, 0, 0, 0, 0, &H80)' 1
+Need-AtLeast 'R4 fixture geom assert' $fixtureUc 'B955-GEOM-KEEP=' 1
+Need-AtLeast 'R4 fixture SetWindowPos declare' $fixtureMod 'Declare Function SetWindowPos' 1
+Need-AtLeast 'R4 harness geom needle' $harness "'B955-GEOM-KEEP=4500x2400'" 1
 Need-AtLeast 'R4 harness x64' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover'" 1
 Need-AtLeast 'R4 harness x86' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86'" 1
 Need-AtLeast 'R4 harness needles' $harness "'B955-PAINT=1'" 1
