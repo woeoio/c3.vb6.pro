@@ -255,7 +255,6 @@ int32_t vb6_FileAttr(int32_t filenumber, int32_t attribute) {
 }
 
 int32_t vb6_Open(BSTR pathname, int32_t mode, int32_t access, int32_t filenumber, int32_t reclength) {
-    (void)access;  // 简化: 忽略access参数
     if (filenumber < 1 || filenumber >= VB6_MAX_FILES) return 0;
     if (vb6_file_table[filenumber]) return 0;  // 已打开
 
@@ -271,12 +270,21 @@ int32_t vb6_Open(BSTR pathname, int32_t mode, int32_t access, int32_t filenumber
 
     vb6_path path = vb6_path_from(pathname);
 
-    // Random/Binary模式需要文件存在才能r+b, 否则先创建
+    // Random/Binary模式需要读写, 尝试打开已有文件, 不存在则创建.
+    // b947: 必须尊重 Access 子句 —— Access Read 用 "rb" 打开;
+    // 旧代码一律 "r+b" 再退回 "w+b", 只读文件(如 ReadOnly 图标)必失败.
     FILE* f = NULL;
     if (mode == 4 || mode == 16) {
-        // Random/Binary模式需要读写, 尝试打开已有文件, 不存在则创建
-        f = vb6_path_open(&path, "r+b");
-        if (!f) f = vb6_path_open(&path, "w+b");
+        int32_t acc = (access == 0) ? 3 : access;  // 未写 Access: Binary/Random 默认 Read Write
+        if (acc == 1) {
+            f = vb6_path_open(&path, "rb");
+        } else if (acc == 2) {
+            f = vb6_path_open(&path, "r+b");
+            if (!f) f = vb6_path_open(&path, "wb");
+        } else {
+            f = vb6_path_open(&path, "r+b");
+            if (!f) f = vb6_path_open(&path, "w+b");
+        }
     } else {
         f = vb6_path_open(&path, modeStr);
     }
