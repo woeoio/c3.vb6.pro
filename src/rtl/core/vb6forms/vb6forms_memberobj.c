@@ -1238,8 +1238,47 @@ static int32_t memObjKindOfColl(int32_t collKind) {
 static HRESULT STDMETHODCALLTYPE memColl_Invoke(IDispatch* This, DISPID dispid, REFIID riid, LCID lcid,
                                                 WORD flags, DISPPARAMS* dp, VARIANT* result,
                                                 EXCEPINFO* ei, UINT* ae) {
-    (void)riid; (void)lcid; (void)flags; (void)ei; (void)ae;
+    (void)riid; (void)lcid; (void)ei; (void)ae;
     Vb6MemColl* p = (Vb6MemColl*)This;
+    /* VB6 惯用写法 `.ColumnHeaders.Add = "编号"` / `.ListItems.Add = "x"`:
+       对 Add 做属性赋值 = 新增一项并给它的默认属性（Text）赋值。vb6_ComSetProp
+       发来 PROPERTYPUT + pVarResult=NULL，旧实现下面 `if (!result) return S_OK`
+       把整条语句静默吞掉，企业人事管理系统 frmJCDA 的 17 个列头因此全没建出来。
+       这里把赋值转换成 Add([, , text])（Nodes 的 text 在第 4 个实参 a3）。 */
+    /* VB6 的集合索引属性赋值: `StatusBar1.Panels(i) = "文本"` 走
+   vb6_ComSetPropArg(Panels, L"Item", args={i}, value) —— result=NULL、dispid=Item。
+   旧实现 line below `if (!result) return S_OK` 把整条赋值吞掉，EPM MDIfrm 的
+   `StatusBar1.Panels(1) = gGsmc` / `Panels(4) = "操作员：" & gCzy` 后状态栏文字
+   一直是空的。这里把 Item 赋值落到 Panel 的默认属性 Text。 */
+    if (!result && (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) &&
+        p->kind == VB6_MEMCK_PANELS &&
+        ((int)dispid == VB6_MEMCD_ITEM || dispid == DISPID_VALUE)) {
+        const wchar_t* key = NULL;
+        int32_t r = memParseIndexOrKey(memArg(dp, 0), &key);
+        int32_t idx = r;
+        if (r < 0 && key && *key) idx = vb6_StatusBar_GetPanelIndexByKey(p->owner, key);
+        VARIANT* val = (dp && dp->cArgs > 0) ? memArg(dp, (int)dp->cArgs - 1) : NULL;
+        if (idx > 0 && val) vb6_StatusBar_SetPanelText(p->owner, idx, memArgStr(val));
+        return S_OK;
+    }
+    if (!result && (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) &&
+        (int)dispid == VB6_MEMCD_ADD) {
+        VARIANT* v = memArg(dp, 0);
+        if (v) {
+            VARIANT av[4];
+            for (int i = 0; i < 4; i++) { VariantInit(&av[i]); av[i].vt = VT_ERROR; av[i].scode = DISP_E_PARAMNOTFOUND; }
+            int nargs = (p->kind == VB6_MEMCK_NODES) ? 4 : 3;
+            av[0] = *v;  // DISPPARAMS 逆序：rgvarg[0] 是最后一个实参（text）
+            DISPPARAMS adp;
+            memset(&adp, 0, sizeof(adp));
+            adp.rgvarg = av;
+            adp.cArgs = (UINT)nargs;
+            void* newObj = NULL;
+            memCollAdd(p->kind, p->owner, &adp, &newObj, p->index2);
+            if (newObj) ((IDispatch*)newObj)->lpVtbl->Release((IDispatch*)newObj);
+        }
+        return S_OK;
+    }
     if (!result) return S_OK;
     VARIANT* out = result;
     memSetEmpty(out);

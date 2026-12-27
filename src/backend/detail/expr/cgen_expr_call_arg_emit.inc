@@ -1598,9 +1598,11 @@
                                 // vb6_CtrlArrToVariantArray (与单枚同源, 借出包装器)。
                                 if (!isObjVar92y && !argLs92y.empty()
                                     && knownControlArrays_.count(argLs92y)) {
-                                    // 数组变量名按**原拼写** (cgen_form 的声明就是
-                                    // `vb6_arr_<原拼写>`; cIdent 会折小写 ⇒ 大小写不符 = C2065)。
-                                    const std::string caOrig92y = argVal;
+                                    // 数组变量名按设计期拼写（声明就是 `vb6_arr_<设计名>`）；
+                                    // 源码里 `Text1` 与设计名 `text1` 大小写不同，直接发源码拼写会 C2065。
+                                    auto itCaCanon = knownFormControlOriginalNames_.find(argLs92y);
+                                    const std::string caOrig92y = (itCaCanon != knownFormControlOriginalNames_.end())
+                                        ? itCaCanon->second : argVal;
                                     const std::string tmpCA92y = "_vb6_vararg_"
                                         + std::to_string(ansiCounter_++);
                                     c_.emitLine("vb6_VARIANT " + tmpCA92y

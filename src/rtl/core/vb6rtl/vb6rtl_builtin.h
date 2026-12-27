@@ -495,7 +495,7 @@ int32_t vb6_TypeOf(void* obj, const wchar_t* typeName);
  * 工程类反查表 (vb6_FindProjectClassDesc, 裸实例落进 void* 槽那一格)。
  * 表外一律 0 (假) —— 不碰 QI 那条腿, 也不把"猜不出"说成"是"。 */
 int32_t vb6_TypeOfProject(void* obj, const wchar_t* typeName);
-void* vb6_DictAccess(void* obj, const wchar_t* key);
+vb6_VARIANT vb6_DictAccess(void* obj, const wchar_t* key);
 // C30-7: `rst!Field = v`（Recordset 字段写）。vb6_DictAccess 是读侧糖，函数调用
 // 不是左值，赋值必须另走这里（否则 C2106）。实现见 vb6rtl_conv.c。
 void vb6_DictAssign(void* obj, const wchar_t* key, void* value);

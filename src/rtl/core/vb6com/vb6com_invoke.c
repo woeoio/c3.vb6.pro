@@ -756,6 +756,39 @@ static DISPID vb6_ComDefaultDispid(void* disp);
 
 // COM方法调用 (返回VARIANT*, 调用方需vb6_ComVarClear释放)
 // args_void: VARIANT*[] (指向已分配VARIANT的指针数组), 每个元素由vb6_ComPackXxx分配
+/* 原生控件集合属性晚绑定桥：TreeView.Nodes / ListView.ColumnHeaders|ListItems /
+   Toolbar.Buttons / StatusBar.Panels。`With Me.ListView1`、`ByVal TVW As TreeView`
+   等路径里接收者是控件 HWND，不是 IDispatch；宿主模型没有集合成员，会把这类读
+   落成 438。这里按窗口类换算到 vb6forms_memberobj 的集合对象。 */
+static void* vb6_NativeCtlColl_Get(void* disp, const wchar_t* propName) {
+    wchar_t cls[64] = {0};
+    if (!disp || !propName || !IsWindow((HWND)disp)) return NULL;
+    GetClassNameW((HWND)disp, cls, 63);
+    extern void* vb6_TreeView_Nodes(void* hwnd);
+    extern void* vb6_ListView_ListItems(void* hwnd);
+    extern void* vb6_ListView_ColumnHeaders(void* hwnd);
+    extern void* vb6_Toolbar_Buttons(void* hwnd);
+    extern void* vb6_StatusBar_Panels(void* hwnd);
+    if (_wcsicmp(cls, L"SysTreeView32") == 0) {
+        if (_wcsicmp(propName, L"Nodes") == 0) return vb6_TreeView_Nodes(disp);
+        return NULL;
+    }
+    if (_wcsicmp(cls, L"SysListView32") == 0) {
+        if (_wcsicmp(propName, L"ListItems") == 0) return vb6_ListView_ListItems(disp);
+        if (_wcsicmp(propName, L"ColumnHeaders") == 0) return vb6_ListView_ColumnHeaders(disp);
+        return NULL;
+    }
+    if (_wcsicmp(cls, L"ToolbarWindow32") == 0) {
+        if (_wcsicmp(propName, L"Buttons") == 0) return vb6_Toolbar_Buttons(disp);
+        return NULL;
+    }
+    if (_wcsicmp(cls, L"msctls_status32") == 0) {
+        if (_wcsicmp(propName, L"Panels") == 0) return vb6_StatusBar_Panels(disp);
+        return NULL;
+    }
+    return NULL;
+}
+
 static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
                             void* args_void, int32_t argc) {
     VARIANT** args = (VARIANT**)args_void;
@@ -816,6 +849,10 @@ static void* vb6_ComCallRcv(void* disp, const wchar_t* methodName,
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Controls 集合, Font 代理) 不是 IDispatch,
      * 直接解引用 lpVtbl 会 AV. 用 Win32 语义的宿主分派应答. */
     if (vb6_Host_IsHostObject(disp)) {
+        {
+            void* ncoll = vb6_NativeCtlColl_Get(disp, methodName);
+            if (ncoll) return vb6_ComCall(ncoll, L"Item", args_void, argc);
+        }
         char hout[64];   /* vb6_VARIANT (vb6com 单元用 Windows VARIANT, 不见 vb6_VARIANT 类型) */
         int32_t hhandled = vb6_Host_Call(disp, methodName, argc, args_void, hout);
         vb6_ComDropPackedHostArgs(args, argc);
@@ -1428,6 +1465,16 @@ static void* vb6_ComGetPropRcv(void* disp, const wchar_t* propName) {
     { void* ocxRcv = vb6_ComOcxRcvOf(disp, propName); if (ocxRcv) disp = ocxRcv; }
     /* Fix 112: 宿主对象分派 (见 vb6_ComCall 注释) */
     if (vb6_Host_IsHostObject(disp)) {
+        {
+            void* ncoll = vb6_NativeCtlColl_Get(disp, propName);
+            if (ncoll) {
+                VARIANT* nres = (VARIANT*)calloc(1, sizeof(VARIANT));
+                if (!nres) return NULL;
+                nres->vt = VT_DISPATCH;
+                nres->pdispVal = (IDispatch*)ncoll;
+                return (void*)nres;
+            }
+        }
         char hout[64];
         int32_t hgot = vb6_Host_GetProp(disp, propName, hout);
         /* 账 (438 语义刀): -1 = 宿主模型没有这个成员 (uc_hostmodel_getprop.inc 末尾)。

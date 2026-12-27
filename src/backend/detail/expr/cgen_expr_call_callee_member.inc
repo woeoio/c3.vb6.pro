@@ -623,6 +623,26 @@
         std::string memLower = Symbol::toLower(maExpr.memberName);
         std::string memLowerM = "m_" + memLower;
         bool handled = false;
+        // 控件名解析：裸 `Ctrl(…)` 或本窗体限定的 `Me.Ctrl(…)`/`Form.Ctrl(…)`。
+        auto ctrlNameOfIndexedObj = [&](Expr* objExpr) -> std::string {
+            if (!objExpr) return std::string();
+            if (objExpr->kind == ASTNodeKind::IdentifierExpr) {
+                return Symbol::toLower(static_cast<IdentifierExpr&>(*objExpr).name);
+            }
+            if (objExpr->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& qm = static_cast<MemberAccessExpr&>(*objExpr);
+                if (!qm.object || qm.object->kind == ASTNodeKind::IndexOrCallExpr) return std::string();
+                bool baseThis = (qm.object->kind == ASTNodeKind::MeExpr);
+                if (qm.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLow = Symbol::toLower(static_cast<IdentifierExpr&>(*qm.object).name);
+                    baseThis = (baseLow == "me" || baseLow == "usercontrol"
+                        || baseLow == Symbol::toLower(moduleName_)
+                        || (!knownFormName_.empty() && baseLow == Symbol::toLower(knownFormName_)));
+                }
+                if (baseThis) return Symbol::toLower(qm.memberName);
+            }
+            return std::string();
+        };
 
         // ---- P20-42: SSTab 的带下标索引属性 TabCaption(i) / TabVisible(i) ----
         // 与 StatusBar 的 `Panels(i).Text` 不是一回事: 那个是"集合对象再取成员属性",
@@ -630,12 +650,10 @@
         // 不拦就会掉到下面的 COM 派发, 生成 vb6_ComCall(vb6_hwnd_SSTab1, L"TabCaption", …)
         // —— 可本机 hwnd 不是 IDispatch, 运行期静默答错或直接崩。
         // 写完这一侧还要配 cgen_util_comwrite.cpp 的对应写分支 (Get→Set)。
-        if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-            && node.positional.size() == 1) {
-            auto& objIdTs = static_cast<IdentifierExpr&>(*maExpr.object);
-            std::string objLowerTs = Symbol::toLower(objIdTs.name);
+        if (node.positional.size() == 1) {
+            std::string objLowerTs = ctrlNameOfIndexedObj(maExpr.object.get());
             auto itCtlTs = knownFormControls_.find(objLowerTs);
-            if (itCtlTs != knownFormControls_.end()
+            if (!objLowerTs.empty() && itCtlTs != knownFormControls_.end()
                 && itCtlTs->second == FrmControlType::SSTab) {
                 std::string fnTs;
                 if (memLower == "tabcaption")      fnTs = "vb6_SSTab_GetTabCaption";
@@ -656,12 +674,10 @@
         // 不拦的后果与 SSTab 那组一样：掉到下面 COM 派发，发成 vb6_ComCall(vb6_hwnd_xxx, …)；
         // 本地 hwnd 不是 IDispatch ⇒ 运行期静默空串。
         // 写侧配 cgen_util_comwrite.cpp 的 Get→Set 改写（那边只换函数名、实参原样带）。
-        if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-            && (node.positional.size() == 1 || node.positional.size() == 2)) {
-            auto& objIdFg = static_cast<IdentifierExpr&>(*maExpr.object);
-            std::string objLowerFg = Symbol::toLower(objIdFg.name);
+        if (node.positional.size() == 1 || node.positional.size() == 2) {
+            std::string objLowerFg = ctrlNameOfIndexedObj(maExpr.object.get());
             auto itCtlFg = knownFormControls_.find(objLowerFg);
-            if (itCtlFg != knownFormControls_.end()
+            if (!objLowerFg.empty() && itCtlFg != knownFormControls_.end()
                 && itCtlFg->second == FrmControlType::MshFlexGrid) {
                 std::string fnFg;
                 size_t nargFg = node.positional.size();

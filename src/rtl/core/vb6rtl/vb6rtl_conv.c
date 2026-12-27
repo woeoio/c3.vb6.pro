@@ -1246,9 +1246,34 @@ int32_t vb6_TypeOfProject(void* obj, const wchar_t* typeName) {
     return (nm[i] == 0 && typeName[i] == L'\0') ? -1 : 0;   /* VB6 True = -1 */
 }
 
-void* vb6_DictAccess(void* obj, const wchar_t* key) {
-    (void)obj; (void)key;
-    return NULL;
+vb6_VARIANT vb6_DictAccess(void* obj, const wchar_t* key) {
+    if (!obj || !key) {
+        vb6_RaiseError(91, vb6_BSTR_FromStr(L"Object variable or With block variable not set"));
+        return vb6_VariantEmpty();
+    }
+    /* rst!F ≡ rst.Fields("F").Value；Dictionary/Collection 没有 Fields 属性，
+       退回到 obj.Item(key) 的默认成员读。 */
+    {
+        void* fields = vb6_ComGetObjectProp(obj, L"Fields");
+        if (fields) {
+            void* args[1];
+            void* field;
+            void* vp;
+            args[0] = vb6_ComPackBSTR(key);
+            field = vb6_ComCallObject(fields, L"Item", args, 1);
+            if (field) {
+                vp = vb6_ComGetProp(field, L"Value");
+                if (vp) return vb6_VariantFromComResult(vp);
+            }
+        }
+    }
+    {
+        void* args[1];
+        void* vp;
+        args[0] = vb6_ComPackBSTR(key);
+        vp = vb6_ComCall(obj, L"Item", args, 1);
+        return vb6_VariantFromComResult(vp);
+    }
 }
 
 // ============================================================

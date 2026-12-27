@@ -461,6 +461,7 @@ void*   vb6_StatusBar_GetPanelKey(void* hwnd, int32_t index);
 void*   vb6_StatusBar_GetPanelKeyByKey(void* hwnd, const wchar_t* key);
 void    vb6_StatusBar_SetPanelKey(void* hwnd, int32_t index, const wchar_t* key);
 void    vb6_StatusBar_SetPanelText(void* hwnd, int32_t index, const wchar_t* text);
+void    vb6_StatusBar_SetPanelPicture(void* hwnd, int32_t index, void* pic);
 int32_t vb6_StatusBar_GetPanelIndexByKey(void* hwnd, const wchar_t* key);  // 0 = 未找到
 void*           vb6_StatusBar_Panels(void* hwnd);        // 集合对象 (真 IDispatch, 账 #299)
 int32_t vb6_StatusBar_GetPanelIndex(void* hwnd, int32_t index);  // 账 #300: 数字下标那一形, 0 = 无此面板
@@ -548,6 +549,8 @@ void    vb6_TreeView_Init(void* hwnd, int32_t lineStyle, int32_t indentation,
                           int32_t checkboxes, int32_t hotTracking, int32_t hideSelection);
 int32_t vb6_TreeView_GetLineStyle(void* hwnd);
 void    vb6_TreeView_SetLineStyle(void* hwnd, int32_t val);
+int32_t vb6_TreeView_GetStyle(void* hwnd);       /* MSComctlLib TreeView.Style 位掩码 */
+void    vb6_TreeView_SetStyle(void* hwnd, int32_t val);
 int32_t vb6_TreeView_GetCheckBoxes(void* hwnd);
 void    vb6_TreeView_SetCheckBoxes(void* hwnd, int32_t val);
 int32_t vb6_TreeView_GetHotTracking(void* hwnd);
@@ -565,6 +568,7 @@ void    vb6_TreeView_SetIconSize(void* hwnd, int32_t px);
 // 命令号调 GetImage(Command, Width) 取 IImageManagerIcon.Handle() 的 HICON, 自建图列;
 // Node.Image 本身就是命令号, 由 vb6_TvApplyImage 翻成 iImage。取不到图就不装 (不造假)。
 void    vb6_TreeView_SetIcons(void* hwnd, void* pIcons);
+void    vb6_TreeView_SetImageList(void* hwnd, void* himl);
 
 // ===================== Toolbar (ai/029 C29-5a) =====================
 //   VB6 Toolbar 的窗口 + 标量属性 + 设计期按钮，原生 ToolbarWindow32（不加载 OCX）。
@@ -573,6 +577,7 @@ void    vb6_TreeView_SetIcons(void* hwnd, void* pIcons);
 //   Buttons 的逐项 VB 侧读写与 ButtonClick 留给 5b（等成员对象机制）。True = -1。
 void    vb6_Toolbar_Init(void* hwnd, int32_t showTips, int32_t textStyle,
                          int32_t allowCustomize, int32_t align);
+void    vb6_Toolbar_SetImageList(void* hwnd, void* himl);
 int32_t vb6_Toolbar_GetShowTips(void* hwnd);
 void    vb6_Toolbar_SetShowTips(void* hwnd, int32_t val);
 int32_t vb6_Toolbar_GetTextStyle(void* hwnd);

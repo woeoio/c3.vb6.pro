@@ -30,6 +30,9 @@ void vb6_SetCheckValue(void* hwnd, int value);
 // 而 CheckBox 的是三态 Integer；写侧必须把非 0 折回 BST_CHECKED(1)，因为 BM_SETCHECK 不吃 -1。
 int vb6_GetOptionValue(void* hwnd);
 void vb6_SetOptionValue(void* hwnd, int value);
+// CommandButton.Value (Boolean): 读按下态 / 写 True 发一次 BN_CLICKED 触发 Click。
+int vb6_GetCommandValue(void* hwnd);
+void vb6_SetCommandValue(void* hwnd, int value);
 
 // Visible属性
 int vb6_GetControlVisible(void* hwnd);

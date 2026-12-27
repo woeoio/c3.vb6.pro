@@ -299,9 +299,14 @@ int vb6_Toolbar_AddButton(void* hwnd, int32_t index, const wchar_t* key, const w
     TBBUTTONW bt;
     ZeroMemory(&bt, sizeof(bt));
     bt.iBitmap   = sep ? (INT_PTR)width                       // 分隔符: iBitmap 就是宽度
-                       : ((image >= 0) ? (INT_PTR)image : (INT_PTR)I_IMAGENONE);
+                       // VB6 ImageIndex/Image 是 1 基，原生 TB 的 iBitmap 是 0 基
+                       : ((image > 0) ? (INT_PTR)(image - 1) : (INT_PTR)I_IMAGENONE);
     bt.idCommand = (int)(slot + 1);                            // 1 基: 5b 的 ButtonClick 靠它回推
     bt.fsStyle   = (BYTE)vb6_TbNativeStyle((int)style);
+    // VB6 Toolbar 的文字：TBSTYLE_LIST (TextAlignment=1 文字在右) 下没有
+    // BTNS_SHOWTEXT 原生工具栏不画文字；BTNS_AUTOSIZE 让按钮宽度跟着图标+文字走
+    // (VB6 也是这样，设计期 ButtonWidth 只是基准值)。分隔符不参与。
+    if (!sep) bt.fsStyle |= (BTNS_SHOWTEXT | BTNS_AUTOSIZE);
     bt.fsState   = sep ? (BYTE)0 : (BYTE)TBSTATE_ENABLED;
     // 文字进控件自己的字符串表, iString 存它给的偏移 (分隔符不配图)。
     bt.iString   = sep ? 0
@@ -353,6 +358,14 @@ void vb6_Toolbar_Init(void* hwnd, int32_t showTips, int32_t textStyle,
     if (textStyle      != -999) vb6_Toolbar_SetTextStyle(hwnd, textStyle);
     if (allowCustomize != -999) vb6_Toolbar_SetAllowCustomize(hwnd, allowCustomize);
     if (align          != -999) vb6_Toolbar_SetAlign(hwnd, align);
+}
+
+// 设计期 `Toolbar.ImageList = "ImageList1"` —— 把 HIMAGELIST 关联到原生 ToolbarWindow32，
+// 之后 AddButton 里的 VB6 1 基 ImageIndex 才能按图标画出（此前一律 I_IMAGENONE 纯文字）。
+void vb6_Toolbar_SetImageList(void* hwnd, void* himl) {
+    if (!hwnd || !himl) return;
+    SendMessageW((HWND)hwnd, TB_SETIMAGELIST, 0, (LPARAM)himl);
+    SendMessageW((HWND)hwnd, TB_AUTOSIZE, 0, 0);
 }
 
 /* ============================================================================
@@ -450,7 +463,7 @@ int32_t vb6_Toolbar_GetButtonImage(void* hwnd, int32_t idx) {
     if (!hwnd) return -1;
     TBBUTTONINFOW bi;
     if (!vb6_TbGetInfo((HWND)hwnd, idx, &bi, TBIF_IMAGE)) return -1;
-    return (bi.iImage == (int)I_IMAGENONE) ? -1 : (int32_t)bi.iImage;
+    return (bi.iImage < 0) ? -1 : (int32_t)(bi.iImage + 1);
 }
 
 void vb6_Toolbar_SetButtonImage(void* hwnd, int32_t idx, int32_t v) {
@@ -460,7 +473,7 @@ void vb6_Toolbar_SetButtonImage(void* hwnd, int32_t idx, int32_t v) {
     TBBUTTONINFOW bi;
     ZeroMemory(&bi, sizeof(bi));
     bi.dwMask = TBIF_IMAGE;
-    bi.iImage = (v >= 0) ? (int)v : (int)I_IMAGENONE;
+    bi.iImage = (v > 0) ? (int)(v - 1) : (int)I_IMAGENONE;
     vb6_TbSetInfo((HWND)hwnd, idx, &bi);
 }
 

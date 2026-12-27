@@ -218,8 +218,13 @@
     // 且平涂色硬编码 COLOR_BTNFACE 而非 BackColor。VB6 语义 = BackColor 铺满 +
     // Picture 原尺寸锚定 0,0 (不拉伸, 控件之下)。
     {
-        auto picIt = frmDesc.formControl.properties.find("Picture");
-        if (picIt != frmDesc.formControl.properties.end() && picIt->second.type == FrmValueType::FrxReference && frxLoaded) {
+        // 无条件发 WM_ERASEBKGND：设计期 Picture 只占一半场景，运行期
+        // `Me.Picture = LoadPicture(...)`（企业人事管理系统 MDIForm_Load 设 bg.jpg）
+        // 同样要靠 RTL 按当前 BackColor + Picture 擦背景；以前只有设计期带 .frx
+        // 图片的窗体才有这条，MDI 主窗因而永远画不出背景图。
+        bool hasDesignPic = (frmDesc.formControl.properties.find("Picture") !=
+                             frmDesc.formControl.properties.end());
+        (void)hasDesignPic;
             c_.emitLine("case WM_ERASEBKGND: {");
             c_.indent();
             // Fix <vbeclipse> 2026-10-07: AutoRedraw 窗体不改页面 — 记忆 DC 是唯一真相,
@@ -229,7 +234,6 @@
             c_.emitLine("return vb6_FormEraseBackground(hwnd, (void*)(HDC)(WPARAM)wParam);");
             c_.dedent();
             c_.emitLine("}");
-        }
     }
 
     // Fix 187: STATIC 类子控件 (picBackColor 等色块/Label) 通过 WM_CTLCOLORSTATIC

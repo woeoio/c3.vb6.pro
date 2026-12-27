@@ -28,6 +28,74 @@
         }
     }
 
+    // ============================================================
+    // 本窗体限定控件的方法/成员：`Me.Combo1.AddItem` / `Me.txtXM.SetFocus` /
+    // `Me.Toolbar1.Buttons(1).Enabled = ...`。外层 node.object 是 MemberAccess(Me|<本窗体名>, 控件)；
+    // 若不在前面 P7.6d 的属性读表里（方法或未登记成员），必须把接收者还原成设计期控件名
+    // 交标记，让下游 IndexOrCall/语句码头/集合识别器发原生控件调用。否则内层落入
+    // "未知 Form 成员 → COM dispatch"，生成 vb6_ComGetObjectProp(窗体 HWND, "Combo1")，
+    // 运行期宿主窗体不暴露子控件 ⇒ 438（EPMsystem frmLogin Form_Load 实测）。
+    if (isFormModule_ && node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& qCtrlObj = static_cast<MemberAccessExpr&>(*node.object);
+        if (qCtrlObj.object && qCtrlObj.object->kind != ASTNodeKind::IndexOrCallExpr) {
+            bool qBaseThisForm = (qCtrlObj.object->kind == ASTNodeKind::MeExpr);
+            if (qCtrlObj.object->kind == ASTNodeKind::IdentifierExpr) {
+                std::string qBaseLower = Symbol::toLower(
+                    static_cast<IdentifierExpr&>(*qCtrlObj.object).name);
+                qBaseThisForm = (qBaseLower == "me" || qBaseLower == "usercontrol"
+                    || qBaseLower == Symbol::toLower(moduleName_)
+                    || (!knownFormName_.empty() && qBaseLower == Symbol::toLower(knownFormName_)));
+            }
+            if (qBaseThisForm) {
+                std::string qCtrlLower = Symbol::toLower(qCtrlObj.memberName);
+                auto itQCtrl = knownFormControls_.find(qCtrlLower);
+                if (itQCtrl != knownFormControls_.end()
+                    && !knownControlArrays_.count(qCtrlLower)) {
+                    // 控件属性读优先（与裸控件、P7.6d 同一张表）。
+                    std::string qCtrlRead = getControlPropReadFn(itQCtrl->second, node.memberName);
+                    if (!qCtrlRead.empty()) {
+                        lastExpr_ = qCtrlRead + "("
+                                  + makeCtrlHwndArg(qCtrlLower, itQCtrl->second)
+                                  + ")  /* qualified ctrl prop read */";
+                        return;
+                    }
+                    // 方法 / 集合成员：交原生控件标记。哪些消费侧按 knownFormControls_
+                    // 查裸小写名（ListBox/ComboBox 方法、CommonDialog/Winsock/RichTextBox/
+                    // WebBrowser/Adodc/DataGrid/MshFlexGrid 专用码头发码），哪些走
+                    // vb6_hwnd_X 表达式（集合识别器 / formCtrlSlot），与裸控件分支保持同口径。
+                    FrmControlType qCtrlType = itQCtrl->second;
+                    bool qBareNameMarker = false;
+                    switch (qCtrlType) {
+                    case FrmControlType::ListBox:
+                    case FrmControlType::ComboBox:
+                    case FrmControlType::WebBrowser:
+                    case FrmControlType::Adodc:
+                    case FrmControlType::DataGrid:
+                    case FrmControlType::MshFlexGrid:
+                    case FrmControlType::CommonDialog:
+                    case FrmControlType::Winsock:
+                    case FrmControlType::RichTextBox:
+                        qBareNameMarker = true;
+                        break;
+                    default:
+                        break;
+                    }
+                    std::string qMemLower = Symbol::toLower(node.memberName);
+                    std::string qMarkerExpr = qBareNameMarker
+                        ? qCtrlLower
+                        : makeCtrlHwndArg(qCtrlLower, qCtrlType);
+                    comObjExpr_ = qMarkerExpr;
+                    comMemberName_ = qBareNameMarker ? qMemLower : node.memberName;
+                    isComMarker_ = true;
+                    isEarlyBoundCom_ = false;
+                    earlyBoundSym_ = nullptr;
+                    lastExpr_ = qMarkerExpr;
+                    return;
+                }
+            }
+        }
+    }
+
     // Fix 023e: Form-module Me.member access — handle Form-specific properties
     // (Height/Width/hwnd/Left/Top/Caption/Visible/Enabled/...) via vb6_GetControlXxx
     // helpers and route unknown members (ScaleHeight/ScaleWidth/Move/Refresh/Show/Cls/...)
@@ -91,6 +159,19 @@
                 // `vb6_hwnd_cboLabelsPositions.ListIndex = 0` (对 void* 取成员, C2224,
                 // Charts 2020/ucPieChart Form1:247 实测)。那一形留给原来的路。
                 && !inMemberObjectEmit_) {
+                // 值上下文里裸 `Me.<控件>` 与同窗体裸 `<控件>`、外部窗体 `frm.<控件>`
+                // 同口径：取控件默认属性（`Format(Me.txtJSSJ, ...)` → Text）。
+                // 成员接收者/左值/对象实参/With/Set 右值由各自的抑制闸挡住。
+                if (!suppressDefaultProp_ && !memberLvalue_ && !suppressVirtDispatch_) {
+                    const char* defPropMe = getDefaultPropertyName(itCtrlMe->second);
+                    std::string defReadMe = defPropMe
+                        ? getControlPropReadFn(itCtrlMe->second, defPropMe) : std::string();
+                    if (!defReadMe.empty()) {
+                        lastExpr_ = defReadMe + "(" + makeCtrlHwndArg(ctrlLowerMe, itCtrlMe->second)
+                                  + ")  /* default prop: ." + std::string(defPropMe) + " */";
+                        return;
+                    }
+                }
                 lastExpr_ = makeCtrlHwndArg(ctrlLowerMe, itCtrlMe->second);
                 return;
             }

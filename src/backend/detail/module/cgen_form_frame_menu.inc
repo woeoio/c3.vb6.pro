@@ -619,6 +619,31 @@
                 if (child.controlType == FrmControlType::UpDown) {
                     emitUpDownDesignTimeInit(child, childHwndRead(child));
                 }
+                // 容器里的 TreeView 以前完全不过 style_apply: EPM frmJCDA 的
+                // TreeView1 在 PicLEFT 里，Style=7(图标+加减框+树线) 与 LineStyle
+                // 一条都没下发，节点前既没有展开框也没有树线。与顶层同口径。
+                if (child.controlType == FrmControlType::TreeView) {
+                    int tvLineStyle = -999, tvIndent = -999, tvChk = -999, tvHot = -999, tvHide = -999;
+                    int tvStyle = -999;
+                    auto tvGet = [&](const char* key, int& slot) {
+                        auto tvIt = c3FindProp(child.properties, key);
+                        if (tvIt != child.properties.end()) slot = (int)tvIt->second.intValue;
+                    };
+                    tvGet("LineStyle", tvLineStyle);
+                    tvGet("Indentation", tvIndent);
+                    tvGet("CheckBoxes", tvChk);
+                    tvGet("HotTracking", tvHot);
+                    tvGet("HideSelection", tvHide);
+                    tvGet("Style", tvStyle);
+                    std::string tvH = childHwndRead(child);
+                    c_.emitLine("vb6_TreeView_Init((void*)" + tvH + ", "
+                              + std::to_string(tvLineStyle) + ", " + std::to_string(tvIndent) + ", "
+                              + std::to_string(tvChk) + ", " + std::to_string(tvHot) + ", "
+                              + std::to_string(tvHide) + ");");
+                    if (tvStyle != -999)
+                        c_.emitLine("vb6_TreeView_SetStyle((void*)" + tvH + ", "
+                                  + std::to_string(tvStyle) + ");");
+                }
                 // 注册控件名到knownFormControls_(供属性访问)
                 {
                     std::string childNameLower = child.controlName;
@@ -887,6 +912,63 @@
             }
             c_.emitBlank();
         }
+    }
+
+    // 设计期 ImageList 关联：TreeView.ImageList / Toolbar.ImageList / ListView.SmallIcons/Icons。
+    // 必须放在**所有控件创建完之后**：容器子控件（如 frmJCDA 的 TreeView1）由本文件
+    // 下面的容器创建循环才 emit 出来，放在 cgen_form_ctrl_style_apply.inc 末尾会提前
+    // 发到尚未创建的窗口（HANDLE 为 NULL，静默失败），TreeView 节点因此无图标。
+    {
+        std::map<std::string, std::string> ilSlotByName;
+        std::function<void(const FrmControl&)> collectIl = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::ImageList)
+                ilSlotByName[Symbol::toLower(c.controlName)] = cIdent(c.controlName);
+            for (const auto& ch : c.children) collectIl(ch);
+        };
+        collectIl(frmDesc.formControl);
+        auto strPropRaw = [&](const FrmControl& c, const char* key) -> std::string {
+            auto it = c3FindProp(c.properties, key);
+            if (it == c.properties.end()) return std::string();
+            std::string s = it->second.rawText;
+            if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+                s = s.substr(1, s.size() - 2);
+            return s;
+        };
+        auto ctrlHwndVar = [&](const FrmControl& c) -> std::string {
+            std::string lo = c.controlName;
+            std::transform(lo.begin(), lo.end(), lo.begin(), ::tolower);
+            if (knownControlArrays_.count(lo)) {
+                return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(c.controlName) + ", "
+                     + std::to_string(c.index >= 0 ? c.index : 0) + ")";
+            }
+            return "vb6_hwnd_" + cIdent(c.controlName);
+        };
+        std::function<void(const FrmControl&)> emitIlBind = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::TreeView ||
+                c.controlType == FrmControlType::Toolbar ||
+                c.controlType == FrmControlType::ListView) {
+                auto bindOne = [&](const char* propKey, const char* callPrefix, const char* tail) {
+                    std::string il = strPropRaw(c, propKey);
+                    if (il.empty()) return;
+                    auto it = ilSlotByName.find(Symbol::toLower(il));
+                    if (it == ilSlotByName.end()) return;
+                    c_.emitLine(std::string(callPrefix) + "((void*)" + ctrlHwndVar(c)
+                              + ", vb6_GetImageListHandle((void*)vb6_com_" + it->second + ")"
+                              + tail + ");");
+                };
+                if (c.controlType == FrmControlType::TreeView) {
+                    bindOne("ImageList", "vb6_TreeView_SetImageList", "");
+                } else if (c.controlType == FrmControlType::Toolbar) {
+                    bindOne("ImageList", "vb6_Toolbar_SetImageList", "");
+                } else {
+                    bindOne("SmallIcons", "vb6_ListView_SetImageList", ", 1");
+                    bindOne("Icons", "vb6_ListView_SetImageList", ", 0");
+                    bindOne("ColumnHeaderIcons", "vb6_ListView_SetImageList", ", 2");
+                }
+            }
+            for (const auto& ch : c.children) emitIlBind(ch);
+        };
+        for (const auto& c : frmDesc.formControl.children) emitIlBind(c);
     }
 
     c_.emitLine("vb6_DeclZOrderEnd();");

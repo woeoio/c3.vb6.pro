@@ -425,10 +425,27 @@
     // SetStmt的emitExpr左侧走属性读取路径, 但Picture赋值需要写函数
     if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
         auto& _setMa = static_cast<MemberAccessExpr&>(*node.target);
+        std::string _setObjName;
         if (_setMa.object && _setMa.object->kind == ASTNodeKind::IdentifierExpr) {
-            auto& _setId = static_cast<IdentifierExpr&>(*_setMa.object);
-            std::string _setObjLower = _setId.name;
-            std::transform(_setObjLower.begin(), _setObjLower.end(), _setObjLower.begin(), ::tolower);
+            _setObjName = static_cast<IdentifierExpr&>(*_setMa.object).name;
+        } else if (_setMa.object && _setMa.object->kind == ASTNodeKind::MemberAccessExpr) {
+            // `Set Me.mshZJ.DataSource = rs` / `Set frmX.mshZJ.DataSource = rs`:
+            // 外层 object 是 MemberAccess(Me/当前窗体, 控件名)，内层才是控件对象。
+            auto& _setObjMa = static_cast<MemberAccessExpr&>(*_setMa.object);
+            if (_setObjMa.object && _setObjMa.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                bool _setBaseIsThisForm = (_setObjMa.object->kind == ASTNodeKind::MeExpr);
+                if (_setObjMa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string _baseLower = Symbol::toLower(
+                        static_cast<IdentifierExpr&>(*_setObjMa.object).name);
+                    _setBaseIsThisForm = (_baseLower == "me" || _baseLower == "usercontrol"
+                        || _baseLower == Symbol::toLower(moduleName_)
+                        || (!knownFormName_.empty() && _baseLower == knownFormName_));
+                }
+                if (_setBaseIsThisForm) _setObjName = _setObjMa.memberName;
+            }
+        }
+        if (!_setObjName.empty()) {
+            std::string _setObjLower = Symbol::toLower(_setObjName);
             auto _setItCtrl = knownFormControls_.find(_setObjLower);
             if (_setItCtrl != knownFormControls_.end()) {
                 std::string _setWriteFn = getControlPropWriteFn(_setItCtrl->second, _setMa.memberName);

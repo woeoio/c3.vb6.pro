@@ -69,6 +69,8 @@ void vb6_SetControlText(void* hwnd, void* bstr) {
         // 尝试作为BSTR处理 (VB6字符串)
         BSTR bs = (BSTR)bstr;
         SetWindowTextW((HWND)hwnd, bs);
+        extern void vb6_MDI_UpdateFrameCaption(void* child);
+        vb6_MDI_UpdateFrameCaption(hwnd);   /* MDI 子窗 Caption → 合并到 MDI 框架标题 */
         // Label AutoSize=-1: 按新标题实际宽度调整静态框宽度 (否则 .ctl 里
         // 只给了 90 缇宽度的 lblTitle 会把 "关于软件" 裁得只剩 1 个像素)。
         if (GetPropW((HWND)hwnd, L"VB6_AutoSize")) {
@@ -159,6 +161,25 @@ void vb6_SetOptionValue(void* hwnd, int value) {
         if (parent)
             SendMessageW(parent, WM_COMMAND,
                          MAKEWPARAM((WORD)GetDlgCtrlID(hw), BN_CLICKED), (LPARAM)hw);
+    }
+}
+
+// CommandButton.Value 在 VB6 是 Boolean：默认属性/控件值是 Value（不是 Caption）。
+// 读：按下态返回 True(-1)；写：非 0 等价于触发一次 Click（发 BN_CLICKED，事件链与
+// 鼠标点击/BM_CLICK 相同，由窗体 WndProc 统一派发给 _Click 处理器）。
+int vb6_GetCommandValue(void* hwnd) {
+    if (!hwnd) return 0;
+    return (SendMessageW((HWND)hwnd, BM_GETSTATE, 0, 0) & BST_PUSHED) ? -1 : 0;
+}
+
+void vb6_SetCommandValue(void* hwnd, int value) {
+    if (!hwnd || !value) return;
+    HWND hw = (HWND)hwnd;
+    if (vb6_Form_IsLoading(hw)) return;
+    HWND parent = GetParent(hw);
+    if (parent) {
+        SendMessageW(parent, WM_COMMAND,
+                     MAKEWPARAM((WORD)GetDlgCtrlID(hw), BN_CLICKED), (LPARAM)hw);
     }
 }
 

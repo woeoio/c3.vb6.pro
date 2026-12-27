@@ -359,7 +359,7 @@ Vb6Type CCodeGen::controlPropType(FrmControlType ctrlType, const std::string& pr
     if (ctrlType == FrmControlType::Toolbar) {
         // C29-5a: 同一口径 —— 这四条的 RTL getter 都是 int32_t, 判成 Variant/String
         // 就跟 C 层不匹配 (SSTab1.Tab 那次 AV 的同族)。
-        if (p == "showtips" || p == "textstyle" || p == "allowcustomize" || p == "align") {
+        if (p == "showtips" || p == "textstyle" || p == "textalignment" || p == "allowcustomize" || p == "align") {
             return Vb6Type::Long;
         }
         // `tb1.Buttons.Count` 的读函数在 cgen_util_com.cpp 里改道, 那条路不查控件属性表,
@@ -483,6 +483,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         break;
     case FrmControlType::CommandButton:
         if (propLower == "caption") return "vb6_GetControlText";
+        if (propLower == "value") return "vb6_GetCommandValue";
         if (propLower == "default") return "vb6_GetDefaultButton";
         if (propLower == "cancel") return "vb6_GetCancelButton";
         if (propLower == "visible") return "vb6_GetControlVisible";
@@ -809,6 +810,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
     // Style / LabelEdit / Sorted / PathSeparator / Nodes 一族留 C29-8b (等成员对象机制)。
     case FrmControlType::TreeView:
         if (propLower == "linestyle") return "vb6_TreeView_GetLineStyle";
+        if (propLower == "style") return "vb6_TreeView_GetStyle";
         if (propLower == "indentation") return "vb6_TreeView_GetIndentation";
         if (propLower == "iconsize") return "vb6_TreeView_GetIconSize";
         if (propLower == "checkboxes") return "vb6_TreeView_GetCheckBoxes";
@@ -955,7 +957,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
     // ShowTips / TextStyle / AllowCustomize 的真值在 GWL_STYLE 上，Align 存窗口属性。
     case FrmControlType::Toolbar:
         if (propLower == "showtips") return "vb6_Toolbar_GetShowTips";
-        if (propLower == "textstyle") return "vb6_Toolbar_GetTextStyle";
+        if (propLower == "textstyle" || propLower == "textalignment") return "vb6_Toolbar_GetTextStyle";
         if (propLower == "allowcustomize") return "vb6_Toolbar_GetAllowCustomize";
         if (propLower == "align") return "vb6_Toolbar_GetAlign";
         if (propLower == "visible") return "vb6_GetControlVisible";
@@ -1099,6 +1101,7 @@ std::string CCodeGen::getControlPropWriteFn(FrmControlType ctrlType, const std::
         break;
     case FrmControlType::CommandButton:
         if (propLower == "caption") return "vb6_SetControlText";
+        if (propLower == "value") return "vb6_SetCommandValue";
         if (propLower == "default") return "vb6_SetDefaultButton";
         if (propLower == "cancel") return "vb6_SetCancelButton";
         if (propLower == "visible") return "vb6_SetControlVisible";
@@ -1359,6 +1362,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
     // (复选框位改的是每个节点的度量)，所以运行期赋值立刻见效，不是"只改了张表"。
     case FrmControlType::TreeView:
         if (propLower == "linestyle") return "vb6_TreeView_SetLineStyle";
+        if (propLower == "style") return "vb6_TreeView_SetStyle";
         if (propLower == "indentation") return "vb6_TreeView_SetIndentation";
         if (propLower == "iconsize") return "vb6_TreeView_SetIconSize";
         if (propLower == "checkboxes") return "vb6_TreeView_SetCheckBoxes";
@@ -1480,7 +1484,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
     // C29-5a: Toolbar 写侧 (与读侧同一批四条 + 通用两条)。
     case FrmControlType::Toolbar:
         if (propLower == "showtips") return "vb6_Toolbar_SetShowTips";
-        if (propLower == "textstyle") return "vb6_Toolbar_SetTextStyle";
+        if (propLower == "textstyle" || propLower == "textalignment") return "vb6_Toolbar_SetTextStyle";
         if (propLower == "allowcustomize") return "vb6_Toolbar_SetAllowCustomize";
         if (propLower == "align") return "vb6_Toolbar_SetAlign";
         if (propLower == "visible") return "vb6_SetControlVisible";
@@ -2208,7 +2212,12 @@ std::string CCodeGen::controlCanvasMethod(FrmControlType ctrlType,
 // 与账 #157 同族：句柄类表达式必须走 vb6_arr_*，不许凭空拼 vb6_hwnd_。
 std::string CCodeGen::ctrlArrayMetaMemberExpr(const std::string& arrName,
                                               const std::string& memberLower) const {
-    std::string arg = "&vb6_arr_" + cIdent(arrName);
+    // 控件数组载体声明用设计期拼写（`vb6_arr_text1`），而调用点可能来自源码里的
+    // `Text1`（VB6 标识符大小写不敏感）。C 标识符大小写敏感，统一经设计名映射落定。
+    std::string arrCanon = arrName;
+    auto itCanon = knownFormControlOriginalNames_.find(Symbol::toLower(arrName));
+    if (itCanon != knownFormControlOriginalNames_.end()) arrCanon = itCanon->second;
+    std::string arg = "&vb6_arr_" + cIdent(arrCanon);
     if (memberLower == "count") return "vb6_CtrlArr_GetCount(" + arg + ")  /* ctrl array Count */";
     if (memberLower == "lbound") return "vb6_CtrlArr_LBound(" + arg + ")  /* ctrl array LBound */";
     if (memberLower == "ubound") return "vb6_CtrlArr_UBound(" + arg + ")  /* ctrl array UBound */";
@@ -2855,7 +2864,10 @@ std::string CCodeGen::ctrlArrWriteCalleeArgs(const std::string& writeFn,
         if (rootExpr292.empty()) rootExpr292 = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
         return rootExpr292 + ", " + idExpr;
     }
-    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
+    std::string arrCanon = arrOrigName;
+    auto itCanon = knownFormControlOriginalNames_.find(Symbol::toLower(arrOrigName));
+    if (itCanon != knownFormControlOriginalNames_.end()) arrCanon = itCanon->second;
+    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrCanon) + ", " + idxArg + ")";
 }
 
 std::string CCodeGen::ctrlArrReadCalleeArgs(const std::string& readFn,
@@ -2881,7 +2893,10 @@ std::string CCodeGen::ctrlArrReadCalleeArgs(const std::string& readFn,
         if (rootExpr.empty()) rootExpr = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
         return rootExpr + ", " + idExpr;
     }
-    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
+    std::string arrCanon = arrOrigName;
+    auto itCanon = knownFormControlOriginalNames_.find(Symbol::toLower(arrOrigName));
+    if (itCanon != knownFormControlOriginalNames_.end()) arrCanon = itCanon->second;
+    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrCanon) + ", " + idxArg + ")";
 }
 
 // Fix <vbeclipse>: 在其他窗体的设计器描述里找控件 (frmViewViews.tvwViews)。
@@ -2912,7 +2927,8 @@ const char* CCodeGen::getDefaultPropertyName(FrmControlType ctrlType) {
     // C30-3: MaskEdBox 的默认成员也是 Text（`MaskEdBox1 = "138..."` 落到掩码上）
     case FrmControlType::MaskEdBox:    return "Text";
     case FrmControlType::Label:        return "Caption";
-    case FrmControlType::CommandButton: return "Caption";
+    // VB6 CommandButton 的默认/值属性是 Value（Boolean），不是 Caption。
+    case FrmControlType::CommandButton: return "Value";
     case FrmControlType::CheckBox:     return "Value";
     case FrmControlType::OptionButton: return "Value";
     case FrmControlType::ListBox:      return "Text";
@@ -2949,10 +2965,10 @@ Vb6Type CCodeGen::defaultPropType(FrmControlType ctrlType) {
     case FrmControlType::ListBox:
     case FrmControlType::ComboBox:
     case FrmControlType::Label:
-    case FrmControlType::CommandButton:
     case FrmControlType::Frame:
     case FrmControlType::Form:
     case FrmControlType::MDIForm:      return Vb6Type::String;
+    case FrmControlType::CommandButton: return Vb6Type::Boolean;
     case FrmControlType::CheckBox:     return Vb6Type::Integer;
     case FrmControlType::OptionButton: return Vb6Type::Boolean;
     case FrmControlType::HScrollBar:

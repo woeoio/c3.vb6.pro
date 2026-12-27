@@ -323,22 +323,44 @@
     if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr
         && !node.positional.empty()) {
         auto& maC131 = static_cast<MemberAccessExpr&>(*node.callee);
-        if (maC131.object && maC131.object->kind == ASTNodeKind::IdentifierExpr) {
-            auto& mcId131 = static_cast<IdentifierExpr&>(*maC131.object);
-            std::string mcLower131 = mcId131.name;
-            std::transform(mcLower131.begin(), mcLower131.end(), mcLower131.begin(), ::tolower);
+        if (maC131.object) {
+            // 支持裸控件 `List1.List(i)` 与本窗体限定 `Me.List1.List(i)` /
+            // `frmMain.List1.List(i)`（后者内层是 MemberAccess(Me/frm, List1)）。
+            std::string mcCtrlName131;
+            bool mcIsLocalCtrlVar131 = false;
+            if (maC131.object->kind == ASTNodeKind::IdentifierExpr) {
+                auto& mcId131 = static_cast<IdentifierExpr&>(*maC131.object);
+                mcCtrlName131 = mcId131.name;
+                mcIsLocalCtrlVar131 = true;
+            } else if (maC131.object->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& qa131 = static_cast<MemberAccessExpr&>(*maC131.object);
+                if (qa131.object && qa131.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                    bool baseIsThisForm131 = (qa131.object->kind == ASTNodeKind::MeExpr);
+                    if (qa131.object->kind == ASTNodeKind::IdentifierExpr) {
+                        std::string baseLower131 = Symbol::toLower(
+                            static_cast<IdentifierExpr&>(*qa131.object).name);
+                        baseIsThisForm131 = (baseLower131 == "me" || baseLower131 == "usercontrol"
+                            || baseLower131 == Symbol::toLower(moduleName_)
+                            || (!knownFormName_.empty() && baseLower131 == knownFormName_));
+                    }
+                    if (baseIsThisForm131) mcCtrlName131 = qa131.memberName;
+                }
+            }
+            std::string mcLower131 = Symbol::toLower(mcCtrlName131);
             auto itCtrl131 = knownFormControls_.find(mcLower131);
             // 账 #305 第399刀 (方案A, 索引读面): 控件类型形参/变量的 `.List(i)`/`.ItemData(i)`/`.Selected(i)`
             // —— 不在 knownFormControls_, 但 ctrlVarTypeOf 认它 → 用裸变量 (形参就是 HWND) 当 hwnd。
             // 仅读语境 (LHS 写交写面, 否则 getter 赋值 → C2106)。
             FrmControlType cvT131 = (itCtrl131 != knownFormControls_.end())
                 ? itCtrl131->second : ctrlVarTypeOf(mcLower131);
-            const bool cvVar131 = !suppressVirtDispatch_ && (itCtrl131 == knownFormControls_.end())
+            const bool cvVar131 = mcIsLocalCtrlVar131 && !suppressVirtDispatch_
+                && (itCtrl131 == knownFormControls_.end())
                 && cvT131 != FrmControlType::Unknown;
             // C29-1b: 文件系统三控件的原生窗口就是 LISTBOX / COMBOBOX, 可索引属性
             // 与 ListBox 完全同一批 RTL 读函数, 所以拦截面必须一起放宽 —— 否则
             // dirList.List(0) 落到成员读函数那条单参路径, 发成 vb6_GetListItem(hwnd)(0)。
-            if ((itCtrl131 != knownFormControls_.end() || cvVar131)
+            if (!mcLower131.empty()
+                && (itCtrl131 != knownFormControls_.end() || cvVar131)
                 && (cvT131 == FrmControlType::ListBox
                     || cvT131 == FrmControlType::ComboBox
                     || cvT131 == FrmControlType::DirListBox
@@ -353,11 +375,17 @@
                 if (fn131) {
                     std::string hwnd131;
                     if (cvVar131) {
-                        hwnd131 = "(void*)" + mcId131.name;   // 形参原大小写裸名 (就是 HWND)
+                        hwnd131 = "(void*)" + mcCtrlName131;   // 形参原大小写裸名 (就是 HWND)
                     } else {
                         std::string orig131 = knownFormControlOriginalNames_.count(mcLower131)
-                            ? knownFormControlOriginalNames_[mcLower131] : mcId131.name;
-                        hwnd131 = "(void*)vb6_hwnd_" + cIdent(orig131);
+                            ? knownFormControlOriginalNames_[mcLower131] : mcCtrlName131;
+                        if (knownControlArrays_.count(mcLower131)) {
+                            // `Me.Arr(i).List(...)` isn't this shape (member is List on array
+                            // object itself only in invalid VB6); keep single-handle path.
+                            hwnd131 = "(void*)vb6_hwnd_" + cIdent(orig131);
+                        } else {
+                            hwnd131 = "(void*)vb6_hwnd_" + cIdent(orig131);
+                        }
                     }
                     std::string idx131 = ctrlIndexIntArg(*node.positional[0]);
                     lastExpr_ = std::string(fn131) + "(" + hwnd131

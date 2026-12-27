@@ -749,6 +749,24 @@
             // `vb6_GetBorderStyle(hwnd) = 3` (C2106 非左值)。
             if (objLower != Symbol::toLower(moduleName_)
                 && knownFormModuleNames_.count(objLower)) {
+                // 跨窗体控件的默认属性赋值：`frmJCDA.cmdQuery = True` 在 VB6 里是
+                // CommandButton.Value 写（触发 _Click），不是写给窗体自身的属性/模块变量。
+                if (const FrmControl* extDefCtrl = findExternalFormControl(objIdent.name, maExpr.memberName)) {
+                    const char* extDefProp = getDefaultPropertyName(extDefCtrl->controlType);
+                    std::string extDefWrite = extDefProp
+                        ? getControlPropWriteFn(extDefCtrl->controlType, extDefProp) : std::string();
+                    if (!extDefWrite.empty()) {
+                        std::string extDefHwnd = "vb6_form_ctrl_" + cIdent(objIdent.name)
+                            + "_" + cIdent(extDefCtrl->controlName) + "()";
+                        emitExpr(*node.value);
+                        std::string valExtDef = std::move(lastExpr_);
+                        valExtDef = controlPropValueExpr(extDefWrite, valExtDef, *node.value);
+                        c_.emitLine(extDefWrite + "(" + extDefHwnd + ", " + valExtDef
+                                    + ");  /* external form ctrl default prop write: ."
+                                    + std::string(extDefProp) + " */");
+                        return;
+                    }
+                }
                 std::string wfEf = getControlPropWriteFn(FrmControlType::Form, maExpr.memberName);
                 if (!wfEf.empty()) {
                     std::string hwndEf = "vb6_form_hwnd_" + cIdent(objIdent.name) + "()";

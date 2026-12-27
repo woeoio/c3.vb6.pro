@@ -550,7 +550,10 @@
                     } else {
                         idxArg = "0";
                     }
-                    std::string ctrlHwndArr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrlArrText) + ", " + idxArg + ")";
+                    std::string arrCanon = ctrlArrText;
+                    auto itArrCanon = knownFormControlOriginalNames_.find(arrNameLower);
+                    if (itArrCanon != knownFormControlOriginalNames_.end()) arrCanon = itArrCanon->second;
+                    std::string ctrlHwndArr = "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrCanon) + ", " + idxArg + ")";
                     // 账 #191: 工程内 UserControl 的**数组元素** —— 方法/属性必须与单枚控件走同一个
                     // 出口 (`emitUcInstanceMemberExpr`, Fix 112 抽出来的那一个)。以前这条路上没有它,
                     // `ucChartBar1(i).AddSerie ...` 就整条落进 COM 兜底 ⇒ 交回空值 (真工程实测)。
