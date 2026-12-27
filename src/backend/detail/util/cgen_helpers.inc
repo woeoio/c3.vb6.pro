@@ -899,6 +899,8 @@
     static void lineRectFromEndpoints(const FrmControl& ctrl,
                                       int& l, int& t, int& w, int& h);
     void emitShapeLineProps(const FrmControl& ctrl, const std::string& hwndExpr);
+// ImageCombo 设计期初始化: Style/Locked/Indentation/Text (创建后落到 RTL 容器/内嵌 combo 上)。
+void emitImageComboDesignProps(const FrmControl& ctrl, const std::string& hwndExpr);
     // 控件初始化时的句柄表达式: 控件数组走 CtrlArr_GetAt, 其余走 vb6_hwnd_<名>。
     // (Shape/Line 的设计期初始化以前硬写 vb6_hwnd_*, 控件数组那条路会打到空句柄上)
     std::string ctrlHwndExprForInit(const FrmControl& ctrl) const;

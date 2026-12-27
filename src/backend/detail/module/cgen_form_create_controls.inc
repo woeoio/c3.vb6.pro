@@ -114,6 +114,12 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
         bool hasGrid = false;    // C30-5 DataGrid（要真画格线/表头/选中行）
         bool hasMfg = false;     // C30-6 MSHFlexGrid（字符串矩阵 + 自绘 + 键盘编辑）
         bool hasTc = false;      // C30-10 TeeChart（内置图表: 自绘 Panel/Axes/Legend/Series）
+        bool hasIc = false;      // ImageCombo（自注册容器 VB6_IMAGECOMBO + 内嵌 owner-draw COMBOBOX）
+        std::function<void(const FrmControl&)> scanIc = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::ImageCombo) hasIc = true;
+            for (const auto& ch : c.children) scanIc(ch);
+        };
+        scanIc(frmDesc.formControl);
         for (const auto& ctrl : frmDesc.formControl.children) {
             if (ctrl.controlType == FrmControlType::Shape) hasShape = true;
             if (ctrl.controlType == FrmControlType::Line) hasLine = true;
@@ -169,6 +175,9 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
         }
         if (hasTc) {
             c_.emitLine("vb6_RegisterTChartClass((void*)hInstance);");
+        }
+        if (hasIc) {
+            c_.emitLine("vb6_RegisterImageComboClass((void*)hInstance);");
         }
     }
     // 为每个控件生成CreateWindow调用

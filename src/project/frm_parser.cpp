@@ -497,6 +497,7 @@ static bool frmTypeIsKnownNonContainer(FrmControlType t) {
     case FrmControlType::DataGrid:
     case FrmControlType::MshFlexGrid:
     case FrmControlType::TeeChart:
+    case FrmControlType::ImageCombo:
         return true;
     default:
         return false;

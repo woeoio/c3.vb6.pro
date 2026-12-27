@@ -306,6 +306,12 @@
                 style |= updownStyleBits(ctrl);
                 break;
             }
+            case FrmControlType::ImageCombo:
+                // 自注册容器窗 (VB6_IMAGECOMBO) + 内嵌 owner-draw COMBOBOX；容器自身无外观。
+                // Style/ImageList/Text/集合等设计期属性由 emitImageComboDesignProps / bind pass 落。
+                createCaption = "";
+                style |= 0x02000000L;   // WS_CLIPCHILDREN
+                break;
             case FrmControlType::RichTextBox: {
                 // C29-RT-a: RICHEDIT50W 的创建样式。
                 //   · ES_MULTILINE 一律挂上：原生这枚控件不是多行就没有滚动条一说（与 TextBox
@@ -410,6 +416,13 @@
                         + "\", \"" + ctrl.controlTypeName + "\", 0, "
                         + std::to_string(ctrl.index) + ");  /* VB identity */");
             emitDesignerStyleProps(ctrl, dsHwnd);
+            emitImageComboDesignProps(ctrl, dsHwnd);  // ImageCombo: Style/Locked/Indentation/Text
+            if (ctrl.controlType == FrmControlType::ImageCombo) {
+                // 这些键由 emitImageComboDesignProps / bind pass / 通用 Style 消费; 记账防误报未处理。
+                c3UsedProps.insert("Style"); c3UsedProps.insert("Locked");
+                c3UsedProps.insert("Indentation"); c3UsedProps.insert("Text");
+                c3UsedProps.insert("ImageList");
+            }
             emitDesignerStateProps(ctrl, dsHwnd);  // 账 #125: Enabled / Visible / Value
             emitDesignerStringProps(ctrl, dsHwnd);  // 账 #142: ToolTipText / Tag（非空才发）
             emitDesignerFontProps(ctrl, dsHwnd);    // 账 #154: FontName / FontSize（写过才发）

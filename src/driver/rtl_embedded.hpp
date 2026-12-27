@@ -220,6 +220,9 @@ enum RtlResourceID {
     // ai/029 C30-10: TeeChart 内置图表（自绘窗口类 VB6_TCHART，不加载 TeeChart5.ocx）
     // ⚠ id 必须与 src/driver/c3rtl.rc 的 247 对上。
     RTL_VB6FORMS_TEECHART_C                = 247,
+    // ImageCombo (MSComctlLib.ImageCombo 原生复刻: 容器窗 VB6_IMAGECOMBO + 内嵌 owner-draw COMBOBOX)
+    // ⚠ id 必须与 src/driver/c3rtl.rc 的 250 对上。
+    RTL_VB6FORMS_IMAGECOMBO_C              = 250,
     // 账 #181: 崩溃轨迹每进程只记一次的闸 (零依赖头, 见文件头注释)
     RTL_VB6RTL_CRASH_H                     = 222,
 

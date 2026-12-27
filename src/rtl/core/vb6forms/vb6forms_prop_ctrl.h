@@ -1337,6 +1337,58 @@ void vb6_MshFlexGrid_Clear(void* hwnd);
 void vb6_MshFlexGrid_ClearStructure(void* hwnd);
 void vb6_MshFlexGrid_Refresh(void* hwnd);
 
+// ===================== ImageCombo (MSComctlLib.ImageCombo, 原生容器 + 内嵌 owner-draw combo) =====================
+void    vb6_RegisterImageComboClass(void* hInstance);
+void    vb6_ImageCombo_SetStyle(void* hwnd, int32_t style);
+int32_t vb6_ImageCombo_GetStyle(void* hwnd);
+void    vb6_ImageCombo_SetText(void* hwnd, const wchar_t* text);
+void*   vb6_ImageCombo_GetText(void* hwnd);            // BSTR
+void    vb6_ImageCombo_SetLocked(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetLocked(void* hwnd);
+void    vb6_ImageCombo_SetIndentation(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetIndentation(void* hwnd);
+void    vb6_ImageCombo_SetImageList(void* hwnd, void* imageListSlot);
+void*   vb6_ImageCombo_GetImageList(void* hwnd);
+void    vb6_ImageCombo_SetEnabled(void* hwnd, int32_t v);
+void    vb6_ImageCombo_SetTabStop(void* hwnd, int32_t v);
+void    vb6_ImageCombo_SetBackColor(void* hwnd, int32_t c);
+int32_t vb6_ImageCombo_GetBackColor(void* hwnd);
+void    vb6_ImageCombo_SetForeColor(void* hwnd, int32_t c);
+int32_t vb6_ImageCombo_GetForeColor(void* hwnd);
+void    vb6_ImageCombo_SetSelStart(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetSelStart(void* hwnd);
+void    vb6_ImageCombo_SetSelLength(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetSelLength(void* hwnd);
+void    vb6_ImageCombo_SetSelText(void* hwnd, const wchar_t* s);
+void*   vb6_ImageCombo_GetSelText(void* hwnd);         // BSTR
+
+// 集合/条目成员对象 (经 vb6forms_memberobj.c 的 IDispatch 提供)
+void*   vb6_ImageCombo_ComboItems(void* hwnd);
+void*   vb6_ImageCombo_SelectedItem(void* hwnd);
+void*   vb6_ImageCombo_ItemAt(void* hwnd, int32_t index);   // 1 基
+int32_t vb6_ImageCombo_GetItemCount(void* hwnd);
+int32_t vb6_ImageCombo_ItemIndexByKey(void* hwnd, const wchar_t* key);
+int32_t vb6_ImageCombo_AddItem(void* hwnd, int32_t index, const wchar_t* key, const wchar_t* text,
+                               void* imageVariant, void* selImageVariant, int32_t indentation);
+void    vb6_ImageCombo_RemoveItem(void* hwnd, int32_t index);
+void    vb6_ImageCombo_ClearItems(void* hwnd);
+const wchar_t* vb6_ImageCombo_GetItemText(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemText(void* hwnd, int32_t index, const wchar_t* text);
+int32_t vb6_ImageCombo_GetItemIndex(void* hwnd, int32_t index);
+const wchar_t* vb6_ImageCombo_GetItemKey(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemKey(void* hwnd, int32_t index, const wchar_t* key);
+int32_t vb6_ImageCombo_GetItemSelected(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemSelected(void* hwnd, int32_t index, int32_t v);
+int32_t vb6_ImageCombo_GetItemIndentation(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemIndentation(void* hwnd, int32_t index, int32_t v);
+void    vb6_ImageCombo_GetItemImageVariant(void* hwnd, int32_t index, int32_t sel, void* outVariant);
+void    vb6_ImageCombo_SetItemImageVariant(void* hwnd, int32_t index, int32_t sel, const void* variant);
+int32_t vb6_ImageCombo_GetItemTag(void* hwnd, int32_t index, void* outVariant);
+int32_t vb6_ImageCombo_SetItemTag(void* hwnd, int32_t index, const void* variant);
+int32_t vb6_ImageCombo_ItemIndexOfPtr(void* hwnd, void* itemObj);  // 由条目 IDispatch 反查 1 基下标
+int32_t vb6_ImageCombo_GetSelectedIndex(void* hwnd);
+void    vb6_ImageCombo_SetSelectedIndex(void* hwnd, int32_t index);
+
 
 #ifdef __cplusplus
 }

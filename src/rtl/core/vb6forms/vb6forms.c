@@ -1802,6 +1802,12 @@ static int vb6_tabCanTakeFocus(HWND hwnd) {
     HANDLE ts;
     if ((st & (WS_CHILD | WS_VISIBLE)) != (WS_CHILD | WS_VISIBLE)) return 0;
     if (!IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd)) return 0;
+    /* ImageCombo 容器窗只是宿主: 真正的输入焦点落在内嵌 combo 子窗上 (它有 WS_TABSTOP),
+       容器自己不进站, 否则 Tab 导航会在 ImageCombo 上停两次。 */
+    {
+        wchar_t cls[32] = {0};
+        if (GetClassNameW(hwnd, cls, 31) && wcscmp(cls, L"VB6_IMAGECOMBO") == 0) return 0;
+    }
     /* 进站与否以**创建时**那一份为准（上面 VB6_TabStop 的注释）；不是走 vb6_CreateControl
        建起来的窗口没有这份属性，退回读实时样式位。 */
     ts = GetPropW(hwnd, L"VB6_TabStop");

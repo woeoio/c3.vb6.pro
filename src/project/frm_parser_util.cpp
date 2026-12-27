@@ -278,6 +278,11 @@ FrmControlType FrmParser::parseControlType(const std::string& typeName) {
     if (lower.find("teechart") != std::string::npos
         || lower.find("tchart") != std::string::npos) return FrmControlType::TeeChart;
 
+    // 内置 ImageCombo（MSComctlLib.ImageCombo / MSCOMCTL.OCX）：与其它 MSComctl 控件同型，
+    // 不加载 OCX，由 RTL 自注册 VB6_IMAGECOMBO 容器 + owner-draw COMBOBOX 复刻。
+    // "imagecombo" 与上面任何一条互不为子串（imagelist 不含 combo）。排在 Unknown 之前即可。
+    if (lower.find("imagecombo") != std::string::npos) return FrmControlType::ImageCombo;
+
     return FrmControlType::Unknown;
 }
 
@@ -384,6 +389,8 @@ const char* FrmParser::controlTypeToWin32Class(FrmControlType type) {
     case FrmControlType::MshFlexGrid:   return "VB6_MSHFLEXGRID";
     // C30-10: TeeChart —— 自注册窗口类 (comctl32 里没有这个类, 必须先注册)。
     case FrmControlType::TeeChart:      return "VB6_TCHART";
+    // ImageCombo —— 自注册容器窗 (内嵌 owner-draw COMBOBOX; 绘制/集合/事件由 RTL 管)。
+    case FrmControlType::ImageCombo:    return "VB6_IMAGECOMBO";
         case FrmControlType::Menu:         return nullptr;       // 菜单, 非窗口
         case FrmControlType::WebBrowser:  return nullptr;       // WebView2, 运行时动态创建
         default:                           return nullptr;
@@ -420,7 +427,9 @@ const char* FrmParser::controlTypeToVb6Name(FrmControlType type) {
         case FrmControlType::MSComm:       return "MSComm";
         case FrmControlType::Adodc:        return "Adodc";
         case FrmControlType::DataGrid:     return "DataGrid";
-    case FrmControlType::MshFlexGrid:  return "MSHFlexGrid";
+    case FrmControlType::TeeChart:      return "TeeChart";
+        case FrmControlType::ImageCombo:    return "ImageCombo";
+        case FrmControlType::MshFlexGrid:  return "MSHFlexGrid";
         case FrmControlType::RichTextBox:  return "RichTextBox";
         case FrmControlType::Toolbar:      return "Toolbar";
         case FrmControlType::Shape:        return "Shape";

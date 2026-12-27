@@ -28,6 +28,11 @@
                     // EN_SETFOCUS=256, EN_KILLFOCUS=512
                     if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 256) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
                     if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 512 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 512) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
+                } else if (ctrl.controlType == FrmControlType::ImageCombo) {
+                    // ImageCombo 焦点同样走内嵌 combo 的 CBN_SETFOCUS=3 / CBN_KILLFOCUS=4,
+                    // 由 RTL 容器按容器控件 ID 转发成 WM_COMMAND。
+                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 3) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
+                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
                 } else if (ctrl.controlType == FrmControlType::ComboBox) {
                     // 账 #158：这里原本发的是 1024 / 2048 —— 那是 **CBEM_*（发给 ComboBoxEx 窗口的
                     // 消息号）**，根本不是 WM_COMMAND 的 notification code，所以这两个分支永远等不到。

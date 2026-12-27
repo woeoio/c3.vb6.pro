@@ -548,6 +548,12 @@
                 emitShapeLineProps(child, ctrlHwndExprForInit(child));
                 // 设计期 BorderStyle / Alignment (容器子控件)
                 emitDesignerStyleProps(child, childHwndRead(child));
+                emitImageComboDesignProps(child, childHwndRead(child));  // ImageCombo 第二条创建路
+                if (child.controlType == FrmControlType::ImageCombo) {
+                    c3UsedProps.insert("Style"); c3UsedProps.insert("Locked");
+                    c3UsedProps.insert("Indentation"); c3UsedProps.insert("Text");
+                    c3UsedProps.insert("ImageList");
+                }
 
                 emitDesignerStateProps(child, childHwndRead(child));  // 账 #125: 与顶层同口径
                 emitDesignerStringProps(child, childHwndRead(child));  // 账 #142: 同上（第二条创建路）
@@ -944,6 +950,18 @@
             return "vb6_hwnd_" + cIdent(c.controlName);
         };
         std::function<void(const FrmControl&)> emitIlBind = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::ImageCombo) {
+                // ImageCombo.ImageList 存的是槽指针 (画图标/按 key 解析都要用 vtbl+key 表),
+                // 不是裸 HIMAGELIST —— 传 vb6_com_<名> 实例指针。
+                std::string il = strPropRaw(c, "ImageList");
+                if (!il.empty()) {
+                    auto it = ilSlotByName.find(Symbol::toLower(il));
+                    if (it != ilSlotByName.end()) {
+                        c_.emitLine("vb6_ImageCombo_SetImageList((void*)" + ctrlHwndVar(c)
+                                  + ", (void*)vb6_com_" + it->second + ");");
+                    }
+                }
+            }
             if (c.controlType == FrmControlType::TreeView ||
                 c.controlType == FrmControlType::Toolbar ||
                 c.controlType == FrmControlType::ListView) {

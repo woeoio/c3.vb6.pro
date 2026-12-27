@@ -793,6 +793,13 @@ static void* vb6_NativeCtlColl_Get(void* disp, const wchar_t* propName) {
     extern void* vb6_ListView_ColumnHeaders(void* hwnd);
     extern void* vb6_Toolbar_Buttons(void* hwnd);
     extern void* vb6_StatusBar_Panels(void* hwnd);
+    extern void* vb6_ImageCombo_ComboItems(void* hwnd);
+    extern void* vb6_ImageCombo_SelectedItem(void* hwnd);
+    if (_wcsicmp(cls, L"VB6_IMAGECOMBO") == 0) {
+        if (_wcsicmp(propName, L"ComboItems") == 0) return vb6_ImageCombo_ComboItems(disp);
+        if (_wcsicmp(propName, L"SelectedItem") == 0) return vb6_ImageCombo_SelectedItem(disp);
+        return NULL;
+    }
     if (_wcsicmp(cls, L"SysTreeView32") == 0) {
         if (_wcsicmp(propName, L"Nodes") == 0) return vb6_TreeView_Nodes(disp);
         return NULL;

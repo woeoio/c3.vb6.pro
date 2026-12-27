@@ -131,6 +131,9 @@
             objExpr.find("vb6_ListView_ColumnHeaders(") == 0 ||
             // b860: ListView.SelectedItem 返回 ListItem 成员对象, 链上成员继续晚绑定。
             objExpr.find("vb6_ListView_SelectedItem(") == 0 ||
+            // ImageCombo: ComboItems 集合 / SelectedItem 成员对象同理。
+            objExpr.find("vb6_ImageCombo_ComboItems(") == 0 ||
+            objExpr.find("vb6_ImageCombo_SelectedItem(") == 0 ||
             // C29-OLE: `OLE1.Object` 返回嵌入对象的 IDispatch* —— 链 `.Something` 走晚绑定。
             objExpr.find("vb6_OleCon_GetObject(") == 0 ||
             // C29-Data: `Data1.Recordset` 的真 IDispatch (memberobj 的 RS 族)。
@@ -316,6 +319,9 @@
         obj.find("vb6_ListView_ColumnHeaders(") == 0 ||
         // b860: ListView.SelectedItem 的 ListItem 对象同理。
         obj.find("vb6_ListView_SelectedItem(") == 0 ||
+        // ImageCombo: ComboItems 集合 / SelectedItem 成员对象同理。
+        obj.find("vb6_ImageCombo_ComboItems(") == 0 ||
+        obj.find("vb6_ImageCombo_SelectedItem(") == 0 ||
         // C29-OLE: `OLE1.Object` 同理。
         obj.find("vb6_OleCon_GetObject(") == 0 ||
         // C29-Data: `Data1.Recordset` 的真 IDispatch 同理。

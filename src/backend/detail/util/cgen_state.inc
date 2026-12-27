@@ -1031,6 +1031,21 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
     // 与控件名集合 listViewVars_ (那是窗体设计期控件, 要拼 vb6_hwnd_<名>) 分开存,
     // 因为拼法不同 —— 形参直接就是槽变量名, 不能再加 vb6_hwnd_ 前缀。
     std::unordered_set<std::string> listViewSlotVars_;
+    // ImageCombo: 真窗口容器槽 vb6_hwnd_<名>；ComboItems/SelectedItem 集合对象认宿主用。
+    std::unordered_set<std::string> imageComboVars_;
+    std::string imageComboHwndExprOf(const std::string& objExpr) const {
+        for (const auto& n : imageComboVars_) {
+            const std::string hwnd = "vb6_hwnd_" + n;
+            size_t p0 = objExpr.find(hwnd);
+            while (p0 != std::string::npos) {
+                size_t e = p0 + hwnd.size();
+                if (e >= objExpr.size() || !(isalnum((unsigned char)objExpr[e]) || objExpr[e] == '_'))
+                    return hwnd;
+                p0 = objExpr.find(hwnd, e);
+            }
+        }
+        return "";
+    }
 
     // 账 #305 第399刀 (方案A): "As <标准控件类>" 的形参/局部 (如 `Sub Sort(ByVal lBx As ListBox)`)。
     // 声明期登记 name→FrmControlType, 让成员读/索引/方法/写各点认它是控件 (走具体访问器而非泛型 host-COM)。
@@ -1297,6 +1312,8 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
             "vb6_ListView_ListItems(", "vb6_ListView_ColumnHeaders(",
             // 账 #299: StatusBar 的 Panels 集合对象 (与上面几族同一个 memberobj 机制)。
             "vb6_StatusBar_Panels(",
+            // ImageCombo.ComboItems 集合对象 (同样由 memberobj 提供)。
+            "vb6_ImageCombo_ComboItems(",
         };
         for (const auto& h : heads) {
             if (expr.size() >= h.size() && expr.compare(0, h.size(), h) == 0) return true;
@@ -1323,6 +1340,9 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
             || expr.rfind("vb6_ListView_ColumnHeaders(", 0) == 0) return true;
         // b860: ListView.SelectedItem 返回 ListItem 成员对象 (void* IDispatch)，同样是对象值。
         if (expr.rfind("vb6_ListView_SelectedItem(", 0) == 0) return true;
+        // ImageCombo: ComboItems 集合 / SelectedItem 成员对象都是 void* 真 IDispatch。
+        if (expr.rfind("vb6_ImageCombo_ComboItems(", 0) == 0) return true;
+        if (expr.rfind("vb6_ImageCombo_SelectedItem(", 0) == 0) return true;
         if (expr.rfind("vb6_", 0) != 0) return false;
         const size_t pg = expr.find("_prop_get_");
         if (pg == std::string::npos) return false;
@@ -1387,8 +1407,15 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
         }
         if (mem == "selecteditem") {                             // b860: ListView 当前选中项对象
             std::string lvHwnd = listViewHwndExprOf(hostExpr);
-            if (lvHwnd.empty()) return "";
-            return "vb6_ListView_SelectedItem((void*)" + lvHwnd + ")";
+            if (!lvHwnd.empty()) return "vb6_ListView_SelectedItem((void*)" + lvHwnd + ")";
+            std::string icHwnd = imageComboHwndExprOf(hostExpr);
+            if (!icHwnd.empty()) return "vb6_ImageCombo_SelectedItem((void*)" + icHwnd + ")";
+            return "";
+        }
+        if (mem == "comboitems") {                               // ImageCombo 条目集合
+            std::string icHwnd = imageComboHwndExprOf(hostExpr);
+            if (!icHwnd.empty()) return "vb6_ImageCombo_ComboItems((void*)" + icHwnd + ")";
+            return "";
         }
         return "";
     }

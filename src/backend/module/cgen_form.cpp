@@ -123,6 +123,8 @@ void CCodeGen::emitFormFramework(const FrmFormDesc& frmDesc, Module& module) {
             // 才能改道到 vb6_TreeView_Nodes( 的真 IDispatch 集合 (不认就发
             // vb6_ComGetObjectProp(vb6_hwnd_tv1, L"Nodes") = 拿 HWND 当 IDispatch 用)。
             if (c.controlType == FrmControlType::TreeView) treeViewVars_.insert(c.controlName);
+            // ImageCombo: ComboItems / SelectedItem 集合对象认宿主用 (真窗口, vb6_hwnd_ 槽)。
+            if (c.controlType == FrmControlType::ImageCombo) imageComboVars_.insert(c.controlName);
             for (const auto& ch : c.children) regLV(ch);
         };
         regLV(frmDesc.formControl);

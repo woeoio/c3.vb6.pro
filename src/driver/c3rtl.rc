@@ -677,6 +677,8 @@
 // C30-10 (2026-11-16): TeeChart 内置图表 —— 自绘窗口类 VB6_TCHART，不加载 TeeChart5.ocx。
 // 动因：OCX 只有 32 位，--arch x64 永远链不上；内置后两档架构同一条路。
 247 RCDATA "../rtl/core/vb6forms/vb6forms_teechart.c"
+// ImageCombo: MSComctlLib.ImageCombo 原生复刻 (容器窗 VB6_IMAGECOMBO + 内嵌 owner-draw COMBOBOX)
+250 RCDATA "../rtl/core/vb6forms/vb6forms_imagecombo.c"
 
 // DI 转发桩按 Lib 家族拆分 (2026-09-17): 由 scripts/gen_di_stubs.ps1 生成
 // 每个文件对应一组 DLL 家族, 由 C3 生成头里的 `/* vb6_di_lib: <lib> */` 标记驱动
