@@ -93,6 +93,14 @@ Public Sub RunTest()
     b2 = CLng(dgGrid.SelBookmarks(0))
     Debug.Print "B955-BM-DIFF=" & CStr(IIf(b1 <> b2, 1, 0))
 
+    ' b957: hover 移动时 Remove 0 + Add 同一书签只能失效该行条带，不能整表刷白。
+    Dim rcUpd As RECT955
+    Dim upd As Long
+    SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((80 * 65536) + 20)
+    upd = GetUpdateRect(dgGrid.hWnd, rcUpd, 0)
+    Debug.Print "B955-HOVER-INVALID=" & CStr(IIf(upd <> 0 And (rcUpd.Right - rcUpd.Left) > 100 And (rcUpd.Bottom - rcUpd.Top) > 0 And (rcUpd.Bottom - rcUpd.Top) <= 40, 1, 0))
+    DoEvents
+
     ' b956: 设计面 DataGrid 不得在 WM_LBUTTON* 自动 SetCapture/ReleaseCapture，
     ' 否则 ComBoxGrid 下拉的 SetCapture 会在松手时被清掉并触发 HideDropDown。
     Call SetCapture(dgGrid.hWnd)

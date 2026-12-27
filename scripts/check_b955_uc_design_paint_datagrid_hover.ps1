@@ -55,10 +55,19 @@ Need-AtLeast 'R3 bookmark helper' $gridC 'static int gridRowBookmarked(struct vb
 Need-AtLeast 'R3 helper call' $gridC 'int rowBookmarked = gridRowBookmarked(g, r);' 1
 Need-AtLeast 'R3 black fill' $gridC 'CreateSolidBrush(RGB(0, 0, 0))' 1
 Need-AtLeast 'R3 white text?' $gridC 'RGB(255, 255, 255)' 1
-Need-AtLeast 'R3 selbookmark invalidates' $gridC 'if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);' 3
+Need-AtLeast 'R3 hover row invalidation helper' $gridC 'static void gridInvalidateRow(struct vb6_Grid* g, int r)' 1
+Need-AtLeast 'R3 add invalidates row' $gridC 'if (!already) gridInvalidateRow(g, (int)bm - 1);' 1
+Need-AtLeast 'R3 remove invalidates row' $gridC 'gridInvalidateRow(g, (int)removed - 1);' 1
+Need-AtLeast 'R3 clear invalidates rows' $gridC 'gridInvalidateRow(g, (int)g->sel[k] - 1);' 1
 
 # R3b b956: 窗口被原生 SetWindowPos 收成 0x0 后 VB 属性几何保持缓存（ComBoxGrid 再次打开）
 Need-AtLeast 'R3b zero-px keeps cached geometry' $ctrlC 'if (actualPx == 0) return (double)v;' 1
+
+# R3c b957: hover 移动时双缓冲整幅 BitBlt + 只失效书签行条带，消除下拉列表闪烁
+Need-AtLeast 'R3c double buffer memDC' $gridC 'CreateCompatibleDC(dc)' 1
+Need-AtLeast 'R3c double buffer bitmap' $gridC 'CreateCompatibleBitmap(dc, w, h)' 1
+Need-AtLeast 'R3c double buffer blt' $gridC 'BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);' 1
+Need-AtLeast 'R3c paint uses mem buffer' $gridC 'gridPaint(g, mem, rc);' 1
 
 # R4 fixture + harness
 Need-AtLeast 'R4 fixture paint handler' $fixtureUc 'Private Sub picMark_Paint()' 1
@@ -71,7 +80,11 @@ Need-AtLeast 'R4 fixture capture assert' $fixtureUc 'B955-CAPTURE=' 1
 Need-AtLeast 'R4 fixture geom keep' $fixtureUc 'Call SetWindowPos(dgGrid.hWnd, 0, 0, 0, 0, 0, &H80)' 1
 Need-AtLeast 'R4 fixture geom assert' $fixtureUc 'B955-GEOM-KEEP=' 1
 Need-AtLeast 'R4 fixture SetWindowPos declare' $fixtureMod 'Declare Function SetWindowPos' 1
+Need-AtLeast 'R4 fixture hover update rect' $fixtureUc 'GetUpdateRect(dgGrid.hWnd, rcUpd, 0)' 1
+Need-AtLeast 'R4 fixture hover rect assert' $fixtureUc 'B955-HOVER-INVALID=' 1
+Need-AtLeast 'R4 fixture GetUpdateRect declare' $fixtureMod 'Declare Function GetUpdateRect' 1
 Need-AtLeast 'R4 harness geom needle' $harness "'B955-GEOM-KEEP=4500x2400'" 1
+Need-AtLeast 'R4 harness hover rect needle' $harness "'B955-HOVER-INVALID=1'" 1
 Need-AtLeast 'R4 harness x64' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover'" 1
 Need-AtLeast 'R4 harness x86' $harness "Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86'" 1
 Need-AtLeast 'R4 harness needles' $harness "'B955-PAINT=1'" 1

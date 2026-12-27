@@ -235,6 +235,25 @@ static int gridRowBookmarked(struct vb6_Grid* g, int r) {
     return 0;
 }
 
+/* b957: 只失效书签变化的那一行（整列宽），ComBoxGrid 的 DataGridCntl_MouseMove
+ * 每次 Remove 0 + Add 同一书签时不再把整个网格刷白重画。 */
+static void gridInvalidateRow(struct vb6_Grid* g, int r) {
+    RECT rc;
+    RECT rr;
+    int rowH, headH, y;
+    if (!g || !g->hwnd || r < 0) return;
+    GetClientRect(g->hwnd, &rc);
+    rowH = gridPx(g->rowHeightTw);
+    headH = g->headers ? rowH : 0;
+    y = rc.top + headH + (r - g->topRow) * rowH;
+    if (y >= rc.bottom || y + rowH <= rc.top) return;
+    rr.left = rc.left;
+    rr.right = rc.right;
+    rr.top = y < rc.top ? rc.top : y;
+    rr.bottom = y + rowH > rc.bottom ? rc.bottom : y + rowH;
+    InvalidateRect(g->hwnd, &rr, FALSE);
+}
+
 static void gridPaint(struct vb6_Grid* g, HDC dc, RECT rcClient) {
     int x, y, r, c, colX;
     int rowH, headH, w, h;
@@ -400,7 +419,26 @@ static LRESULT CALLBACK vb6_GridWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             HDC dc = BeginPaint(hwnd, &ps);
             RECT rc;
             GetClientRect(hwnd, &rc);
-            if (g) gridPaint(g, dc, rc);
+            if (g) {
+                /* b957: 双缓冲整幅绘制后一次 BitBlt，消除鼠标在下拉表内移动时
+                 * 直接往窗口 DC 逐格 FillRect/DrawText 造成的闪烁。 */
+                int w = rc.right - rc.left;
+                int h = rc.bottom - rc.top;
+                HDC mem = CreateCompatibleDC(dc);
+                HBITMAP bmp = NULL;
+                if (mem && w > 0 && h > 0)
+                    bmp = CreateCompatibleBitmap(dc, w, h);
+                if (mem && bmp) {
+                    HBITMAP old = (HBITMAP)SelectObject(mem, bmp);
+                    gridPaint(g, mem, rc);
+                    BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+                    SelectObject(mem, old);
+                } else {
+                    gridPaint(g, dc, rc);
+                }
+                if (bmp) DeleteObject(bmp);
+                if (mem) DeleteDC(mem);
+            }
             EndPaint(hwnd, &ps);
         }
         return 0;
@@ -1002,23 +1040,32 @@ static HRESULT STDMETHODCALLTYPE dgInvoke(IDispatch* self, DISPID id, REFIID rii
             return S_OK;
         }
         if (id == 3) { /* Add */
-            if (g->selCount < 32) g->sel[g->selCount++] = dgArgDouble(a0);
-            if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);
+            double bm = dgArgDouble(a0);
+            int already = gridRowBookmarked(g, (int)bm - 1);
+            if (g->selCount < 32) g->sel[g->selCount++] = bm;
+            if (!already) gridInvalidateRow(g, (int)bm - 1);
             return S_OK;
         }
         if (id == 4) { /* Remove */
             int idx = dgArgLong(a0);
+            double removed = 0.0;
+            int had = 0;
             if (idx >= 0 && idx < g->selCount) {
                 int k;
+                removed = g->sel[idx];
+                had = 1;
                 for (k = idx; k + 1 < g->selCount; k++) g->sel[k] = g->sel[k + 1];
                 g->selCount--;
             }
-            if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);
+            if (had && !gridRowBookmarked(g, (int)removed - 1))
+                gridInvalidateRow(g, (int)removed - 1);
             return S_OK;
         }
         if (id == 5) {
+            int k;
+            for (k = 0; k < g->selCount; k++)
+                gridInvalidateRow(g, (int)g->sel[k] - 1);
             g->selCount = 0;
-            if (g->hwnd) InvalidateRect(g->hwnd, NULL, FALSE);
             return S_OK;
         }
         return DISP_E_MEMBERNOTFOUND;

@@ -9353,7 +9353,7 @@ Test-Vbp 'b954_datagrid_no_ocx_tlb' "$Tests\b954_datagrid_ado_snapshot\B954DataG
 Test-Vbp 'b954_datagrid_no_ocx_tlb_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles -Arch 'x86'
 # b955: UC 设计期 PictureBox 初始 _Paint 派发 (GridCombo 下拉箭头无需激活即显示) +
 # 设计期 DataGrid 鼠标事件子类与 SelBookmarks 黑色 hover 行。
-$b955Needles = @('B955-PAINT=1', 'B955-SB0=0', 'B955-MOVE1=1', 'B955-SB1=1', 'B955-BM1-VALID=1', 'B955-MOVE2=2', 'B955-SB2=1', 'B955-BM-DIFF=1', 'B955-CAPTURE=1', 'B955-GEOM-KEEP=4500x2400', 'B955-DONE')
+$b955Needles = @('B955-PAINT=1', 'B955-SB0=0', 'B955-MOVE1=1', 'B955-SB1=1', 'B955-BM1-VALID=1', 'B955-MOVE2=2', 'B955-SB2=1', 'B955-BM-DIFF=1', 'B955-HOVER-INVALID=1', 'B955-CAPTURE=1', 'B955-GEOM-KEEP=4500x2400', 'B955-DONE')
 Test-Vbp 'b955_uc_design_paint_datagrid_hover' "$Tests\b955_uc_picture_paint_datagrid_hover\B955PaintHover.vbp" $b955Needles
 Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86' "$Tests\b955_uc_picture_paint_datagrid_hover\B955PaintHover.vbp" $b955Needles -Arch 'x86'# b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
 # Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
