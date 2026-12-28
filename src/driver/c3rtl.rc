@@ -1436,3 +1436,4 @@
 // rtl-touch: 2026-12-26 b933 palette 8bpp wrapped DIB;
 
 // rtl-touch: 2026-12-28 b961 native ADODB raw object model;
+/* b961 re-embed-2: vb6rtl_conv.c ADO externs (x64 pointer truncation fix) + vb6forms_ado.c gate fixes */

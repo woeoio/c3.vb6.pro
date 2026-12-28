@@ -38,6 +38,10 @@ extern void* vb6_NewBuiltinObject(const wchar_t* className);
 extern void* vb6_UC_PropBagCreate(void);   /* VB6 内建 PropertyBag (vb6forms_uc/uc_propbag.c) */
 extern void* vb6_GetObject(const wchar_t* pathName, const wchar_t* progId);
 extern int32_t vb6_IsNothing(void* obj);
+// b961: native ADO creation (vb6forms_ado.c) — must be declared here; without a
+// prototype C assumes `int` return and x64 truncates the object pointer.
+extern int32_t vb6_Ado_IsProgramId(const wchar_t* progId);
+extern void* vb6_Ado_NewFromProgId(const wchar_t* progId);
 extern void vb6_ReleaseObject(void** objPtr);
 extern void* vb6_ComCall(void* disp, const wchar_t* methodName, void* args, int32_t argc);
 extern void* vb6_ComCallObject(void* disp, const wchar_t* methodName, void* args, int32_t argc);

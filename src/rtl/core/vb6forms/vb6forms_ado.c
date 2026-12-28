@@ -26,6 +26,9 @@
 #include <stdarg.h>
 #include "vb6com.h"
 
+// vb6rtl_com.c (vb6rtl_variant.h) — declared here to keep this file on native VARIANT headers.
+HRESULT vb6_ComChangeType(VARIANT *dest, const VARIANT *src, VARTYPE want);
+
 #ifndef SQL_C_WCHAR
 #define SQL_C_WCHAR 0xFFFF
 #endif
@@ -231,7 +234,7 @@ static wchar_t* adoVariantToNewStr(const VARIANT* v) {
             double d = 0;
             // DECIMAL is uncommon in Access; best-effort via VariantChangeType below.
             VARIANT tmp; VariantInit(&tmp);
-            if (SUCCEEDED(VariantChangeType(&tmp, (VARIANT*)v, 0, VT_BSTR))) {
+            if (SUCCEEDED(vb6_ComChangeType(&tmp, v, VT_BSTR))) {
                 wchar_t* r = adoDup(tmp.bstrVal ? tmp.bstrVal : L"");
                 VariantClear(&tmp);
                 return r;
@@ -243,7 +246,7 @@ static wchar_t* adoVariantToNewStr(const VARIANT* v) {
             return NULL;
         default: {
             VARIANT tmp; VariantInit(&tmp);
-            if (SUCCEEDED(VariantChangeType(&tmp, (VARIANT*)v, 0, VT_BSTR))) {
+            if (SUCCEEDED(vb6_ComChangeType(&tmp, v, VT_BSTR))) {
                 wchar_t* r = adoDup(tmp.bstrVal ? tmp.bstrVal : L"");
                 VariantClear(&tmp);
                 return r;
@@ -256,6 +259,8 @@ static wchar_t* adoVariantToNewStr(const VARIANT* v) {
 static long adoArgLong(VARIANT* v, long defVal) {
     if (!v) return defVal;
     switch (v->vt) {
+        case VT_I1: return (long)v->cVal;
+        case VT_UI1: return (long)v->bVal;
         case VT_I2: return v->iVal;
         case VT_I4: return v->lVal;
         case VT_I8: return (long)v->llVal;
@@ -265,6 +270,13 @@ static long adoArgLong(VARIANT* v, long defVal) {
         case VT_R8: return (long)v->dblVal;
         case VT_BOOL: return v->boolVal ? -1 : 0;
         case VT_BSTR: return v->bstrVal ? wcstol(v->bstrVal, NULL, 10) : defVal;
+        case VT_DECIMAL: {
+            VARIANT tmp; VariantInit(&tmp);
+            long r = defVal;
+            if (SUCCEEDED(VariantChangeType(&tmp, v, 0, VT_I4))) r = tmp.lVal;
+            VariantClear(&tmp);
+            return r;
+        }
         case VT_EMPTY: case VT_NULL: case VT_ERROR: return defVal;
         default: {
             VARIANT tmp; VariantInit(&tmp);
