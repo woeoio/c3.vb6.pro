@@ -20251,6 +20251,12 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Add-BasTest "b960_ongoto_implicit_var" "$Tests\b960_ongoto_implicit_var.bas" $b960Expected
     Add-BasTest "b960_ongoto_implicit_var_x86" "$Tests\b960_ongoto_implicit_var.bas" $b960Expected -Arch "x86"
 
+    # b960: DataGrid 作为 UDT 字段/形参类型，无 MSDATGRD.OCX 类型库时也须走对象槽晚绑定
+    # (ComBoxGrid GridCombo.ctl `DataGridCntl As DataGrid`，CI runner 实测 C2224)。
+    $b960GridExpected = @("B960-GRIDTYPE=1", "B960-GRIDTYPE-DONE")
+    Add-BasTest "b960_datagrid_typed_field" "$Tests\b960_datagrid_typed_field.bas" $b960GridExpected
+    Add-BasTest "b960_datagrid_typed_field_x86" "$Tests\b960_datagrid_typed_field.bas" $b960GridExpected -Arch "x86"
+
     # B5 回归: 本工程类实例**变量**传进晚绑定 COM 实参 (Dictionary.Add).
     # 修复前实测 `Dim h As bHello: d.Add "x", h` → 0xC0000005 (裸 vb6_cls_bHello*
     # 被当作 VT_DISPATCH, 对端 AddRef 读首字段 __comObj 当 vtable).
