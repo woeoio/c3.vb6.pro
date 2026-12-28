@@ -92,10 +92,10 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
-| Value | Object | R | 0 |  | Y |
+| Value | Object | RW | 0 |  | Y |
 | Name | String | R | 1610743810 |  | Y |
 | Type | ADODB.DataTypeEnum | R | 1610743811 |  | Y |
-| Attributes | Int32 | R | 1610743812 |  | Y |
+| Attributes | Int32 | RW | 1610743812 |  | Y |
 
 ### 2.5 Properties
 - GUID: `{00000504-0000-0010-8000-00AA006D2EA4}`
@@ -104,7 +104,7 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Count | Int32 | R | 1 |  | Y |
-| Item | ADODB.Property | R | 0 |  | Y |
+| Item | ADODB.Property | R | 0 | Object Index[In MarshalAs=27] | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -131,7 +131,7 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Count | Int32 | R | 1 |  | Y |
-| Item | ADODB.Error | R | 0 |  | Y |
+| Item | ADODB.Error | R | 0 | Object Index[In MarshalAs=27] | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -146,17 +146,17 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| ConnectionString | String | R | 0 |  | Y |
-| CommandTimeout | Int32 | R | 2 |  | Y |
-| ConnectionTimeout | Int32 | R | 3 |  | Y |
+| ConnectionString | String | RW | 0 |  | Y |
+| CommandTimeout | Int32 | RW | 2 |  | Y |
+| ConnectionTimeout | Int32 | RW | 3 |  | Y |
 | Version | String | R | 4 |  | Y |
 | Errors | ADODB.Errors | R | 11 |  | Y |
-| DefaultDatabase | String | R | 12 |  | Y |
-| IsolationLevel | ADODB.IsolationLevelEnum | R | 13 |  | - |
-| Attributes | Int32 | R | 14 |  | Y |
-| CursorLocation | ADODB.CursorLocationEnum | R | 15 |  | Y |
-| Mode | ADODB.ConnectModeEnum | R | 16 |  | Y |
-| Provider | String | R | 17 |  | Y |
+| DefaultDatabase | String | RW | 12 |  | Y |
+| IsolationLevel | ADODB.IsolationLevelEnum | RW | 13 |  | - |
+| Attributes | Int32 | RW | 14 |  | Y |
+| CursorLocation | ADODB.CursorLocationEnum | RW | 15 |  | Y |
+| Mode | ADODB.ConnectModeEnum | RW | 16 |  | Y |
+| Provider | String | RW | 17 |  | Y |
 | State | Int32 | R | 18 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
@@ -177,17 +177,17 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| ConnectionString | String | R | 0 |  | Y |
-| CommandTimeout | Int32 | R | 2 |  | Y |
-| ConnectionTimeout | Int32 | R | 3 |  | Y |
+| ConnectionString | String | RW | 0 |  | Y |
+| CommandTimeout | Int32 | RW | 2 |  | Y |
+| ConnectionTimeout | Int32 | RW | 3 |  | Y |
 | Version | String | R | 4 |  | Y |
 | Errors | ADODB.Errors | R | 11 |  | Y |
-| DefaultDatabase | String | R | 12 |  | Y |
-| IsolationLevel | ADODB.IsolationLevelEnum | R | 13 |  | - |
-| Attributes | Int32 | R | 14 |  | Y |
-| CursorLocation | ADODB.CursorLocationEnum | R | 15 |  | Y |
-| Mode | ADODB.ConnectModeEnum | R | 16 |  | Y |
-| Provider | String | R | 17 |  | Y |
+| DefaultDatabase | String | RW | 12 |  | Y |
+| IsolationLevel | ADODB.IsolationLevelEnum | RW | 13 |  | - |
+| Attributes | Int32 | RW | 14 |  | Y |
+| CursorLocation | ADODB.CursorLocationEnum | RW | 15 |  | Y |
+| Mode | ADODB.ConnectModeEnum | RW | 16 |  | Y |
+| Provider | String | RW | 17 |  | Y |
 | State | Int32 | R | 18 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
@@ -265,17 +265,17 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| ActiveConnection | ADODB.Connection | R | 1 |  | Y |
-| CommandText | String | R | 2 |  | Y |
-| CommandTimeout | Int32 | R | 3 |  | Y |
-| Prepared | Boolean | R | 4 |  | Y |
+| ActiveConnection | ADODB.Connection | RW | 1 |  | Y |
+| CommandText | String | RW | 2 |  | Y |
+| CommandTimeout | Int32 | RW | 3 |  | Y |
+| Prepared | Boolean | RW | 4 |  | Y |
 | Parameters | ADODB.Parameters | R | 0 |  | Y |
-| CommandType | ADODB.CommandTypeEnum | R | 7 |  | Y |
-| Name | String | R | 8 |  | Y |
+| CommandType | ADODB.CommandTypeEnum | RW | 7 |  | Y |
+| Name | String | RW | 8 |  | Y |
 | State | Int32 | R | 9 |  | Y |
-| CommandStream | Object | R | 11 |  | - |
-| Dialect | String | R | 12 |  | - |
-| NamedParameters | Boolean | R | 13 |  | - |
+| CommandStream | Object | RW | 11 |  | - |
+| Dialect | String | RW | 12 |  | - |
+| NamedParameters | Boolean | RW | 13 |  | - |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -291,13 +291,13 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| ActiveConnection | ADODB.Connection | R | 1 |  | Y |
-| CommandText | String | R | 2 |  | Y |
-| CommandTimeout | Int32 | R | 3 |  | Y |
-| Prepared | Boolean | R | 4 |  | Y |
+| ActiveConnection | ADODB.Connection | RW | 1 |  | Y |
+| CommandText | String | RW | 2 |  | Y |
+| CommandTimeout | Int32 | RW | 3 |  | Y |
+| Prepared | Boolean | RW | 4 |  | Y |
 | Parameters | ADODB.Parameters | R | 0 |  | Y |
-| CommandType | ADODB.CommandTypeEnum | R | 7 |  | Y |
-| Name | String | R | 8 |  | Y |
+| CommandType | ADODB.CommandTypeEnum | RW | 7 |  | Y |
+| Name | String | RW | 8 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -312,13 +312,13 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| ActiveConnection | ADODB.Connection | R | 1 |  | Y |
-| CommandText | String | R | 2 |  | Y |
-| CommandTimeout | Int32 | R | 3 |  | Y |
-| Prepared | Boolean | R | 4 |  | Y |
+| ActiveConnection | ADODB.Connection | RW | 1 |  | Y |
+| CommandText | String | RW | 2 |  | Y |
+| CommandTimeout | Int32 | RW | 3 |  | Y |
+| Prepared | Boolean | RW | 4 |  | Y |
 | Parameters | ADODB.Parameters | R | 0 |  | Y |
-| CommandType | ADODB.CommandTypeEnum | R | 7 |  | Y |
-| Name | String | R | 8 |  | Y |
+| CommandType | ADODB.CommandTypeEnum | RW | 7 |  | Y |
+| Name | String | RW | 8 |  | Y |
 | State | Int32 | R | 9 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
@@ -339,34 +339,34 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| AbsolutePosition | ADODB.PositionEnum_Param | R | 1000 |  | Y |
-| ActiveConnection | Object | R | 1001 |  | Y |
+| AbsolutePosition | ADODB.PositionEnum_Param | RW | 1000 |  | Y |
+| ActiveConnection | Object | RW | 1001 |  | Y |
 | BOF | Boolean | R | 1002 |  | Y |
-| Bookmark | Object | R | 1003 |  | Y |
-| CacheSize | Int32 | R | 1004 |  | - |
-| CursorType | ADODB.CursorTypeEnum | R | 1005 |  | Y |
+| Bookmark | Object | RW | 1003 |  | Y |
+| CacheSize | Int32 | RW | 1004 |  | - |
+| CursorType | ADODB.CursorTypeEnum | RW | 1005 |  | Y |
 | EOF | Boolean | R | 1006 |  | Y |
 | Fields | ADODB.Fields | R | 0 |  | Y |
-| LockType | ADODB.LockTypeEnum | R | 1008 |  | Y |
-| MaxRecords | Int32 | R | 1009 |  | Y |
+| LockType | ADODB.LockTypeEnum | RW | 1008 |  | Y |
+| MaxRecords | Int32 | RW | 1009 |  | Y |
 | RecordCount | Int32 | R | 1010 |  | Y |
-| Source | Object | R | 1011 |  | Y |
-| AbsolutePage | ADODB.PositionEnum_Param | R | 1047 |  | Y |
+| Source | Object | RW | 1011 |  | Y |
+| AbsolutePage | ADODB.PositionEnum_Param | RW | 1047 |  | Y |
 | EditMode | ADODB.EditModeEnum | R | 1026 |  | Y |
-| Filter | Object | R | 1030 |  | Y |
+| Filter | Object | RW | 1030 |  | Y |
 | PageCount | Int32 | R | 1050 |  | Y |
-| PageSize | Int32 | R | 1048 |  | Y |
-| Sort | String | R | 1031 |  | Y |
+| PageSize | Int32 | RW | 1048 |  | Y |
+| Sort | String | RW | 1031 |  | Y |
 | Status | Int32 | R | 1029 |  | Y |
 | State | Int32 | R | 1054 |  | Y |
-| CursorLocation | ADODB.CursorLocationEnum | R | 1051 |  | Y |
-| Collect | Object | R | -8 |  | - |
-| MarshalOptions | ADODB.MarshalOptionsEnum | R | 1053 |  | - |
-| DataSource | Object | R | 1056 |  | - |
+| CursorLocation | ADODB.CursorLocationEnum | RW | 1051 |  | Y |
+| Collect | Object | RW | -8 | Object Index[In MarshalAs=27] | - |
+| MarshalOptions | ADODB.MarshalOptionsEnum | RW | 1053 |  | - |
+| DataSource | Object | RW | 1056 |  | - |
 | ActiveCommand | Object | R | 1061 |  | - |
-| StayInSync | Boolean | R | 1063 |  | - |
-| DataMember | String | R | 1064 |  | - |
-| Index | String | R | 1067 |  | Y |
+| StayInSync | Boolean | RW | 1063 |  | - |
+| DataMember | String | RW | 1064 |  | - |
+| Index | String | RW | 1067 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -408,29 +408,29 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| AbsolutePosition | ADODB.PositionEnum_Param | R | 1000 |  | Y |
-| ActiveConnection | Object | R | 1001 |  | Y |
+| AbsolutePosition | ADODB.PositionEnum_Param | RW | 1000 |  | Y |
+| ActiveConnection | Object | RW | 1001 |  | Y |
 | BOF | Boolean | R | 1002 |  | Y |
-| Bookmark | Object | R | 1003 |  | Y |
-| CacheSize | Int32 | R | 1004 |  | - |
-| CursorType | ADODB.CursorTypeEnum | R | 1005 |  | Y |
+| Bookmark | Object | RW | 1003 |  | Y |
+| CacheSize | Int32 | RW | 1004 |  | - |
+| CursorType | ADODB.CursorTypeEnum | RW | 1005 |  | Y |
 | EOF | Boolean | R | 1006 |  | Y |
 | Fields | ADODB.Fields | R | 0 |  | Y |
-| LockType | ADODB.LockTypeEnum | R | 1008 |  | Y |
-| MaxRecords | Int32 | R | 1009 |  | Y |
+| LockType | ADODB.LockTypeEnum | RW | 1008 |  | Y |
+| MaxRecords | Int32 | RW | 1009 |  | Y |
 | RecordCount | Int32 | R | 1010 |  | Y |
-| Source | Object | R | 1011 |  | Y |
-| AbsolutePage | ADODB.PositionEnum_Param | R | 1047 |  | Y |
+| Source | Object | RW | 1011 |  | Y |
+| AbsolutePage | ADODB.PositionEnum_Param | RW | 1047 |  | Y |
 | EditMode | ADODB.EditModeEnum | R | 1026 |  | Y |
-| Filter | Object | R | 1030 |  | Y |
+| Filter | Object | RW | 1030 |  | Y |
 | PageCount | Int32 | R | 1050 |  | Y |
-| PageSize | Int32 | R | 1048 |  | Y |
-| Sort | String | R | 1031 |  | Y |
+| PageSize | Int32 | RW | 1048 |  | Y |
+| Sort | String | RW | 1031 |  | Y |
 | Status | Int32 | R | 1029 |  | Y |
 | State | Int32 | R | 1054 |  | Y |
-| CursorLocation | ADODB.CursorLocationEnum | R | 1051 |  | Y |
-| Collect | Object | R | -8 |  | - |
-| MarshalOptions | ADODB.MarshalOptionsEnum | R | 1053 |  | - |
+| CursorLocation | ADODB.CursorLocationEnum | RW | 1051 |  | Y |
+| Collect | Object | RW | -8 | Object Index[In MarshalAs=27] | - |
+| MarshalOptions | ADODB.MarshalOptionsEnum | RW | 1053 |  | - |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -464,33 +464,33 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| AbsolutePosition | ADODB.PositionEnum_Param | R | 1000 |  | Y |
-| ActiveConnection | Object | R | 1001 |  | Y |
+| AbsolutePosition | ADODB.PositionEnum_Param | RW | 1000 |  | Y |
+| ActiveConnection | Object | RW | 1001 |  | Y |
 | BOF | Boolean | R | 1002 |  | Y |
-| Bookmark | Object | R | 1003 |  | Y |
-| CacheSize | Int32 | R | 1004 |  | - |
-| CursorType | ADODB.CursorTypeEnum | R | 1005 |  | Y |
+| Bookmark | Object | RW | 1003 |  | Y |
+| CacheSize | Int32 | RW | 1004 |  | - |
+| CursorType | ADODB.CursorTypeEnum | RW | 1005 |  | Y |
 | EOF | Boolean | R | 1006 |  | Y |
 | Fields | ADODB.Fields | R | 0 |  | Y |
-| LockType | ADODB.LockTypeEnum | R | 1008 |  | Y |
-| MaxRecords | Int32 | R | 1009 |  | Y |
+| LockType | ADODB.LockTypeEnum | RW | 1008 |  | Y |
+| MaxRecords | Int32 | RW | 1009 |  | Y |
 | RecordCount | Int32 | R | 1010 |  | Y |
-| Source | Object | R | 1011 |  | Y |
-| AbsolutePage | ADODB.PositionEnum_Param | R | 1047 |  | Y |
+| Source | Object | RW | 1011 |  | Y |
+| AbsolutePage | ADODB.PositionEnum_Param | RW | 1047 |  | Y |
 | EditMode | ADODB.EditModeEnum | R | 1026 |  | Y |
-| Filter | Object | R | 1030 |  | Y |
+| Filter | Object | RW | 1030 |  | Y |
 | PageCount | Int32 | R | 1050 |  | Y |
-| PageSize | Int32 | R | 1048 |  | Y |
-| Sort | String | R | 1031 |  | Y |
+| PageSize | Int32 | RW | 1048 |  | Y |
+| Sort | String | RW | 1031 |  | Y |
 | Status | Int32 | R | 1029 |  | Y |
 | State | Int32 | R | 1054 |  | Y |
-| CursorLocation | ADODB.CursorLocationEnum | R | 1051 |  | Y |
-| Collect | Object | R | -8 |  | - |
-| MarshalOptions | ADODB.MarshalOptionsEnum | R | 1053 |  | - |
-| DataSource | Object | R | 1056 |  | - |
+| CursorLocation | ADODB.CursorLocationEnum | RW | 1051 |  | Y |
+| Collect | Object | RW | -8 | Object Index[In MarshalAs=27] | - |
+| MarshalOptions | ADODB.MarshalOptionsEnum | RW | 1053 |  | - |
+| DataSource | Object | RW | 1056 |  | - |
 | ActiveCommand | Object | R | 1061 |  | - |
-| StayInSync | Boolean | R | 1063 |  | - |
-| DataMember | String | R | 1064 |  | - |
+| StayInSync | Boolean | RW | 1063 |  | - |
+| DataMember | String | RW | 1064 |  | - |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -530,34 +530,34 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| AbsolutePosition | ADODB.PositionEnum_Param | R | 1000 |  | Y |
-| ActiveConnection | Object | R | 1001 |  | Y |
+| AbsolutePosition | ADODB.PositionEnum_Param | RW | 1000 |  | Y |
+| ActiveConnection | Object | RW | 1001 |  | Y |
 | BOF | Boolean | R | 1002 |  | Y |
-| Bookmark | Object | R | 1003 |  | Y |
-| CacheSize | Int32 | R | 1004 |  | - |
-| CursorType | ADODB.CursorTypeEnum | R | 1005 |  | Y |
+| Bookmark | Object | RW | 1003 |  | Y |
+| CacheSize | Int32 | RW | 1004 |  | - |
+| CursorType | ADODB.CursorTypeEnum | RW | 1005 |  | Y |
 | EOF | Boolean | R | 1006 |  | Y |
 | Fields | ADODB.Fields | R | 0 |  | Y |
-| LockType | ADODB.LockTypeEnum | R | 1008 |  | Y |
-| MaxRecords | Int32 | R | 1009 |  | Y |
+| LockType | ADODB.LockTypeEnum | RW | 1008 |  | Y |
+| MaxRecords | Int32 | RW | 1009 |  | Y |
 | RecordCount | Int32 | R | 1010 |  | Y |
-| Source | Object | R | 1011 |  | Y |
-| AbsolutePage | ADODB.PositionEnum_Param | R | 1047 |  | Y |
+| Source | Object | RW | 1011 |  | Y |
+| AbsolutePage | ADODB.PositionEnum_Param | RW | 1047 |  | Y |
 | EditMode | ADODB.EditModeEnum | R | 1026 |  | Y |
-| Filter | Object | R | 1030 |  | Y |
+| Filter | Object | RW | 1030 |  | Y |
 | PageCount | Int32 | R | 1050 |  | Y |
-| PageSize | Int32 | R | 1048 |  | Y |
-| Sort | String | R | 1031 |  | Y |
+| PageSize | Int32 | RW | 1048 |  | Y |
+| Sort | String | RW | 1031 |  | Y |
 | Status | Int32 | R | 1029 |  | Y |
 | State | Int32 | R | 1054 |  | Y |
-| CursorLocation | ADODB.CursorLocationEnum | R | 1051 |  | Y |
-| Collect | Object | R | -8 |  | - |
-| MarshalOptions | ADODB.MarshalOptionsEnum | R | 1053 |  | - |
-| DataSource | Object | R | 1056 |  | - |
+| CursorLocation | ADODB.CursorLocationEnum | RW | 1051 |  | Y |
+| Collect | Object | RW | -8 | Object Index[In MarshalAs=27] | - |
+| MarshalOptions | ADODB.MarshalOptionsEnum | RW | 1053 |  | - |
+| DataSource | Object | RW | 1056 |  | - |
 | ActiveCommand | Object | R | 1061 |  | - |
-| StayInSync | Boolean | R | 1063 |  | - |
-| DataMember | String | R | 1064 |  | - |
-| Index | String | R | 1067 |  | Y |
+| StayInSync | Boolean | RW | 1063 |  | - |
+| DataMember | String | RW | 1064 |  | - |
+| Index | String | RW | 1067 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -669,7 +669,7 @@
 | DefinedSize | Int32 | R | 1103 |  | Y |
 | Name | String | R | 1100 |  | Y |
 | Type | ADODB.DataTypeEnum | R | 1102 |  | Y |
-| Value | Object | R | 0 |  | Y |
+| Value | Object | RW | 0 |  | Y |
 | Precision | Byte | R | 1112 |  | Y |
 | NumericScale | Byte | R | 1113 |  | Y |
 | OriginalValue | Object | R | 1104 |  | Y |
@@ -688,16 +688,16 @@
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
 | ActualSize | Int32 | R | 1109 |  | Y |
-| Attributes | Int32 | R | 1114 |  | Y |
-| DefinedSize | Int32 | R | 1103 |  | Y |
+| Attributes | Int32 | RW | 1114 |  | Y |
+| DefinedSize | Int32 | RW | 1103 |  | Y |
 | Name | String | R | 1100 |  | Y |
-| Type | ADODB.DataTypeEnum | R | 1102 |  | Y |
-| Value | Object | R | 0 |  | Y |
-| Precision | Byte | R | 1112 |  | Y |
-| NumericScale | Byte | R | 1113 |  | Y |
+| Type | ADODB.DataTypeEnum | RW | 1102 |  | Y |
+| Value | Object | RW | 0 |  | Y |
+| Precision | Byte | RW | 1112 |  | Y |
+| NumericScale | Byte | RW | 1113 |  | Y |
 | OriginalValue | Object | R | 1104 |  | Y |
 | UnderlyingValue | Object | R | 1105 |  | Y |
-| DataFormat | Object | R | 1115 |  | - |
+| DataFormat | Object | RW | 1115 |  | - |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -712,16 +712,16 @@
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
 | ActualSize | Int32 | R | 1109 |  | Y |
-| Attributes | Int32 | R | 1114 |  | Y |
-| DefinedSize | Int32 | R | 1103 |  | Y |
+| Attributes | Int32 | RW | 1114 |  | Y |
+| DefinedSize | Int32 | RW | 1103 |  | Y |
 | Name | String | R | 1100 |  | Y |
-| Type | ADODB.DataTypeEnum | R | 1102 |  | Y |
-| Value | Object | R | 0 |  | Y |
-| Precision | Byte | R | 1112 |  | Y |
-| NumericScale | Byte | R | 1113 |  | Y |
+| Type | ADODB.DataTypeEnum | RW | 1102 |  | Y |
+| Value | Object | RW | 0 |  | Y |
+| Precision | Byte | RW | 1112 |  | Y |
+| NumericScale | Byte | RW | 1113 |  | Y |
 | OriginalValue | Object | R | 1104 |  | Y |
 | UnderlyingValue | Object | R | 1105 |  | Y |
-| DataFormat | Object | R | 1115 |  | - |
+| DataFormat | Object | RW | 1115 |  | - |
 | Status | Int32 | R | 1116 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
@@ -736,7 +736,7 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Count | Int32 | R | 1 |  | Y |
-| Item | ADODB.Field | R | 0 |  | Y |
+| Item | ADODB.Field | R | 0 | Object Index[In MarshalAs=27] | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -750,7 +750,7 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Count | Int32 | R | 1 |  | Y |
-| Item | ADODB.Field | R | 0 |  | Y |
+| Item | ADODB.Field | R | 0 | Object Index[In MarshalAs=27] | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -766,7 +766,7 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Count | Int32 | R | 1 |  | Y |
-| Item | ADODB.Field | R | 0 |  | Y |
+| Item | ADODB.Field | R | 0 | Object Index[In MarshalAs=27] | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -786,14 +786,14 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| Name | String | R | 1 |  | Y |
-| Value | Object | R | 0 |  | Y |
-| Type | ADODB.DataTypeEnum | R | 2 |  | Y |
-| Direction | ADODB.ParameterDirectionEnum | R | 3 |  | Y |
-| Precision | Byte | R | 4 |  | Y |
-| NumericScale | Byte | R | 5 |  | Y |
-| Size | Int32 | R | 6 |  | Y |
-| Attributes | Int32 | R | 8 |  | Y |
+| Name | String | RW | 1 |  | Y |
+| Value | Object | RW | 0 |  | Y |
+| Type | ADODB.DataTypeEnum | RW | 2 |  | Y |
+| Direction | ADODB.ParameterDirectionEnum | RW | 3 |  | Y |
+| Precision | Byte | RW | 4 |  | Y |
+| NumericScale | Byte | RW | 5 |  | Y |
+| Size | Int32 | RW | 6 |  | Y |
+| Attributes | Int32 | RW | 8 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -810,7 +810,7 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Count | Int32 | R | 1 |  | Y |
-| Item | ADODB.Parameter | R | 0 |  | Y |
+| Item | ADODB.Parameter | R | 0 | Object Index[In MarshalAs=27] | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -826,12 +826,12 @@
 |---|---|---|---|---|---|
 | Size | Int32 | R | 1 |  | Y |
 | EOS | Boolean | R | 2 |  | Y |
-| Position | Int32 | R | 3 |  | Y |
-| Type | ADODB.StreamTypeEnum | R | 4 |  | Y |
-| LineSeparator | ADODB.LineSeparatorEnum | R | 5 |  | Y |
+| Position | Int32 | RW | 3 |  | Y |
+| Type | ADODB.StreamTypeEnum | RW | 4 |  | Y |
+| LineSeparator | ADODB.LineSeparatorEnum | RW | 5 |  | Y |
 | State | ADODB.ObjectStateEnum | R | 6 |  | Y |
-| Mode | ADODB.ConnectModeEnum | R | 7 |  | Y |
-| Charset | String | R | 8 |  | Y |
+| Mode | ADODB.ConnectModeEnum | RW | 7 |  | Y |
+| Charset | String | RW | 8 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b961) |
 |---|---|---|---|---|
@@ -860,10 +860,10 @@
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
 | Properties | ADODB.Properties | R | 500 |  | Y |
-| ActiveConnection | Object | R | 1 |  | Y |
+| ActiveConnection | Object | RW | 1 |  | Y |
 | State | ADODB.ObjectStateEnum | R | 2 |  | Y |
-| Source | Object | R | 3 |  | Y |
-| Mode | ADODB.ConnectModeEnum | R | 4 |  | Y |
+| Source | Object | RW | 3 |  | Y |
+| Mode | ADODB.ConnectModeEnum | RW | 4 |  | Y |
 | ParentURL | String | R | 5 |  | - |
 | Fields | ADODB.Fields | R | 0 |  | Y |
 | RecordType | ADODB.RecordTypeEnum | R | 11 |  | - |
@@ -914,31 +914,31 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
-| OLEDBCommand | Object | R | 1610678272 |  | - |
+| OLEDBCommand | Object | RW | 1610678272 |  | - |
 
 ### 2.42 ADORecordsetConstruction
 - GUID: `{00000283-0000-0010-8000-00AA006D2EA4}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
-| Rowset | Object | R | 1610743808 |  | - |
-| Chapter | Int32 | R | 1610743810 |  | - |
-| RowPosition | Object | R | 1610743812 |  | - |
+| Rowset | Object | RW | 1610743808 |  | - |
+| Chapter | Int32 | RW | 1610743810 |  | - |
+| RowPosition | Object | RW | 1610743812 |  | - |
 
 ### 2.43 ADORecordConstruction
 - GUID: `{00000567-0000-0010-8000-00AA006D2EA4}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
-| Row | Object | R | 1610743808 |  | - |
-| ParentRow | Object | R | 1610743810 |  | - |
+| Row | Object | RW | 1610743808 |  | - |
+| ParentRow | Object | RW | 1610743810 |  | - |
 
 ### 2.44 ADOStreamConstruction
 - GUID: `{00000568-0000-0010-8000-00AA006D2EA4}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b961) |
 |---|---|---|---|---|---|
-| Stream | Object | R | 1610743808 |  | Y |
+| Stream | Object | RW | 1610743808 |  | Y |
 
 ## 3. 枚举全量（54 个枚举类型，427 个成员值）
 
@@ -1605,7 +1605,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Tables | ADOX.Tables | R | 0 |  |
-| ActiveConnection | Object | R | 1 |  |
+| ActiveConnection | Object | RW | 1 |  |
 | Procedures | ADOX.Procedures | R | 2 |  |
 | Views | ADOX.Views | R | 3 |  |
 | Groups | ADOX.Groups | R | 4 |  |
@@ -1629,7 +1629,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Table | R | 0 |  |
+| Item | ADOX.Table | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1644,14 +1644,14 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Columns | ADOX.Columns | R | 0 |  |
-| Name | String | R | 1 |  |
+| Name | String | RW | 1 |  |
 | Type | String | R | 2 |  |
 | Indexes | ADOX.Indexes | R | 3 |  |
 | Keys | ADOX.Keys | R | 4 |  |
 | Properties | ADOX.Properties | R | 5 |  |
 | DateCreated | Object | R | 6 |  |
 | DateModified | Object | R | 7 |  |
-| ParentCatalog | ADOX.Catalog | R | 8 |  |
+| ParentCatalog | ADOX.Catalog | RW | 8 |  |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1668,7 +1668,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Column | R | 0 |  |
+| Item | ADOX.Column | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1682,16 +1682,16 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
-| Attributes | ADOX.ColumnAttributesEnum | R | 1 |  |
-| DefinedSize | Int32 | R | 3 |  |
-| NumericScale | Byte | R | 4 |  |
-| Precision | Int32 | R | 5 |  |
-| RelatedColumn | String | R | 6 |  |
-| SortOrder | ADOX.SortOrderEnum | R | 7 |  |
-| Type | ADOX.DataTypeEnum | R | 8 |  |
+| Name | String | RW | 0 |  |
+| Attributes | ADOX.ColumnAttributesEnum | RW | 1 |  |
+| DefinedSize | Int32 | RW | 3 |  |
+| NumericScale | Byte | RW | 4 |  |
+| Precision | Int32 | RW | 5 |  |
+| RelatedColumn | String | RW | 6 |  |
+| SortOrder | ADOX.SortOrderEnum | RW | 7 |  |
+| Type | ADOX.DataTypeEnum | RW | 8 |  |
 | Properties | ADOX.Properties | R | 9 |  |
-| ParentCatalog | ADOX.Catalog | R | 10 |  |
+| ParentCatalog | ADOX.Catalog | RW | 10 |  |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1708,7 +1708,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Index | R | 0 |  |
+| Item | ADOX.Index | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1722,11 +1722,11 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
-| Clustered | Boolean | R | 1 |  |
-| IndexNulls | ADOX.AllowNullsEnum | R | 2 |  |
-| PrimaryKey | Boolean | R | 3 |  |
-| Unique | Boolean | R | 4 |  |
+| Name | String | RW | 0 |  |
+| Clustered | Boolean | RW | 1 |  |
+| IndexNulls | ADOX.AllowNullsEnum | RW | 2 |  |
+| PrimaryKey | Boolean | RW | 3 |  |
+| Unique | Boolean | RW | 4 |  |
 | Columns | ADOX.Columns | R | 5 |  |
 | Properties | ADOX.Properties | R | 6 |  |
 
@@ -1741,7 +1741,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Key | R | 0 |  |
+| Item | ADOX.Key | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1755,11 +1755,11 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
-| DeleteRule | ADOX.RuleEnum | R | 1 |  |
-| Type | ADOX.KeyTypeEnum | R | 2 |  |
-| RelatedTable | String | R | 3 |  |
-| UpdateRule | ADOX.RuleEnum | R | 4 |  |
+| Name | String | RW | 0 |  |
+| DeleteRule | ADOX.RuleEnum | RW | 1 |  |
+| Type | ADOX.KeyTypeEnum | RW | 2 |  |
+| RelatedTable | String | RW | 3 |  |
+| UpdateRule | ADOX.RuleEnum | RW | 4 |  |
 | Columns | ADOX.Columns | R | 5 |  |
 
 ### 5.14 Key
@@ -1773,7 +1773,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Procedure | R | 0 |  |
+| Item | ADOX.Procedure | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1787,7 +1787,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Command | Object | R | 0 |  |
+| Command | Object | RW | 0 |  |
 | Name | String | R | 1 |  |
 | DateCreated | Object | R | 2 |  |
 | DateModified | Object | R | 3 |  |
@@ -1803,7 +1803,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.View | R | 0 |  |
+| Item | ADOX.View | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1817,7 +1817,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Command | Object | R | 0 |  |
+| Command | Object | RW | 0 |  |
 | Name | String | R | 1 |  |
 | DateCreated | Object | R | 2 |  |
 | DateModified | Object | R | 3 |  |
@@ -1833,7 +1833,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.User | R | 0 |  |
+| Item | ADOX.User | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1848,10 +1848,10 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
+| Name | String | RW | 0 |  |
 | Groups | ADOX.Groups | R | 5 |  |
 | Properties | ADOX.Properties | R | 6 |  |
-| ParentCatalog | ADOX.Catalog | R | 7 |  |
+| ParentCatalog | ADOX.Catalog | RW | 7 |  |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1865,7 +1865,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
+| Name | String | RW | 0 |  |
 | Groups | ADOX.Groups | R | 5 |  |
 
 | 方法 | 返回 | 参数 | DID |
@@ -1885,7 +1885,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Group | R | 0 |  |
+| Item | ADOX.Group | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1900,10 +1900,10 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
+| Name | String | RW | 0 |  |
 | Users | ADOX.Users | R | 4 |  |
 | Properties | ADOX.Properties | R | 5 |  |
-| ParentCatalog | ADOX.Catalog | R | 6 |  |
+| ParentCatalog | ADOX.Catalog | RW | 6 |  |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1916,7 +1916,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Name | String | R | 0 |  |
+| Name | String | RW | 0 |  |
 | Users | ADOX.Users | R | 4 |  |
 
 | 方法 | 返回 | 参数 | DID |
@@ -1939,7 +1939,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743808 |  |
-| Item | ADOX.Property | R | 0 |  |
+| Item | ADOX.Property | R | 0 | Object Item[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -1951,10 +1951,10 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| Value | Object | R | 0 |  |
+| Value | Object | RW | 0 |  |
 | Name | String | R | 1 |  |
 | Type | ADOX.DataTypeEnum | R | 2 |  |
-| Attributes | Int32 | R | 3 |  |
+| Attributes | Int32 | RW | 3 |  |
 
 ### 5.C ADOX CoClass
 | CoClass | CLSID | 默认接口 | 实现接口 | ProgID |
@@ -2112,7 +2112,7 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
 | Count | Int32 | R | 1610743810 |  |
-| Item | JRO.Filter | R | 0 |  |
+| Item | JRO.Filter | R | 0 | Object Index[In MarshalAs=27] |
 
 | 方法 | 返回 | 参数 | DID |
 |---|---|---|---|
@@ -2134,14 +2134,14 @@ LibId `{00000600-0000-0010-8000-00AA006D2EA4}`；ProgID 族 `ADOX.Catalog` 等�
 
 | 属性 | 类型 | 访问 | DID | 索引参数 |
 |---|---|---|---|---|
-| ActiveConnection | Object | R | 1610743808 |  |
-| ConflictFunction | String | R | 1610743811 |  |
+| ActiveConnection | Object | RW | 1610743808 |  |
+| ConflictFunction | String | RW | 1610743811 |  |
 | ConflictTables | ADODB.Recordset | R | 1610743813 |  |
-| DesignMasterId | Object | R | 1610743814 |  |
+| DesignMasterId | Object | RW | 1610743814 |  |
 | Priority | Int32 | R | 1610743816 |  |
 | ReplicaId | Object | R | 1610743817 |  |
 | ReplicaType | JRO.ReplicaTypeEnum | R | 1610743818 |  |
-| RetentionPeriod | Int32 | R | 1610743819 |  |
+| RetentionPeriod | Int32 | RW | 1610743819 |  |
 | Visibility | JRO.VisibilityEnum | R | 1610743821 |  |
 | Filters | JRO.Filters | R | 1610743828 |  |
 
