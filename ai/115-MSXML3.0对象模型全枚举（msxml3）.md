@@ -2635,6 +2635,7 @@ out = proc.output
 
 - `src/rtl/core/vb6forms/vb6forms_msxml.c` 实现 **native MSXML 对象模型**（raw IDispatch，进程内，不加载 msxml3.dll/msxml6.dll）：DOM 树/解析器/序列化器、XPath 子集、最小 XSLT 1.0 引擎、XMLHTTP/ServerXMLHTTP（动态 `winhttp.dll`）、XSLTemplate/XSLProcessor、XMLSchemaCache、MXXMLWriter/MXHTMLWriter、ParseError/ParseError2/Collection、NodeList/Selection/NamedNodeMap/CharacterData/Element/Attribute/PI/DocumentType/Entity/Notation/Implementation。
 - **忽略版本号**：`vb6_Msxml_IsProgramId/NewFromProgId` 去掉库前缀（`Msxml2.`/`MSXML.`/`Microsoft.`）、版本后缀（`.3.0`/`.6.0`/...）、类名尾部的 `Class` 与数字（`DOMDocument30`/`DOMDocument60`/`DOMDocument26` → `DOMDocument`）；`vb6_Msxml_NewFromClsid` 内置 3.0 / 6.0 / 旧世代 CLSID 表（DOMDocument/FreeThreadedDOMDocument/XMLHTTP/ServerXMLHTTP/XSLTemplate/XMLSchemaCache/MXXMLWriter/MXHTMLWriter）。`vb6_CreateObject`、`vb6_NewObjectClsid`、`vb6_NewVb6RuntimeClass` 三入口均先命中 native 构造器；`TypeName` 统一为无版本类名（`DOMDocument` 等）。
+- 默认 `preserveWhiteSpace = False`（真 msxml6 实测：默认不保留空白文本节点；本机 A/B 可用 `C3_MSXML_PREFER_MS=1` 回退注册表 COM 对照）。
 - 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异步)/ServerXMLHTTP/responseXML/responseBody。
 
 ### 7.2 覆盖率（机械统计：成员名以 `L"name"` 出现在 vb6forms_msxml.c 记为已接）
