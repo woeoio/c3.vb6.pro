@@ -4878,7 +4878,8 @@ function Test-MsxmlXhr {
         [string]$Name,
         [string]$Arch = "",
         [string[]]$Needles = @(),
-        [int]$Port = 8772
+        [int]$Port = 8772,
+        [string]$Src = "b965_msxml_xhr.bas"
     )
     $script:total++
     Write-Host -NoNewline "  [MSXML-XHR] $Name ... "
@@ -4912,7 +4913,7 @@ function Test-MsxmlXhr {
         return
     }
     try {
-        $src = Join-Path $Tests "b965_msxml_xhr.bas"
+        $src = Join-Path $Tests $Src
         $archArgs = @()
         if ($Arch) { $archArgs = @("--arch", $Arch) }
         $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
@@ -4922,7 +4923,7 @@ function Test-MsxmlXhr {
             if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
             return
         }
-        $exe = Join-Path $outDir "b965_msxml_xhr.exe"
+        $exe = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($Src) + ".exe")
         if (-not (Test-Path $exe)) {
             $script:fail++
             Write-Host "FAIL (no exe)" -ForegroundColor Red
@@ -9081,6 +9082,18 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-MsxmlXhr "b965_msxml_xhr_x64" "" $b965Needles
     Test-MsxmlXhr "b965_msxml_xhr_x86" "x86" $b965Needles
+
+    # b967: XMLHTTP gzip auto-decompress + process-wide cookie jar
+    $b967Needles = @(
+        "B967-GZIP-STATUS=200",
+        "B967-GZIP-TEXT=B967-GZIP-OK",
+        "B967-COOKIE-SET=200",
+        "B967-COOKIE-GET=COOKIE:b967=1",
+        "B967-COOKIE-GET2=COOKIE:b967=1",
+        "B967-DONE"
+    )
+    Test-MsxmlXhr "b967_msxml_xhr_http_x64" "" $b967Needles -Src "b967_msxml_xhr_http.bas"
+    Test-MsxmlXhr "b967_msxml_xhr_http_x86" "x86" $b967Needles -Src "b967_msxml_xhr_http.bas"
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(

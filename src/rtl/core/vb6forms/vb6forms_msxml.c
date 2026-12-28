@@ -3673,6 +3673,113 @@ static void mxXhrSetReady(MxXhr* x, int rs) {
     if (changed) mxXhrFireReadyState(x);
 }
 
+// b967: process-wide cookie jar (XMLHTTP / ServerXMLHTTP)
+#define MX_COOKIE_MAX 64
+typedef struct MxCookie {
+    wchar_t host[128];
+    wchar_t name[64];
+    wchar_t value[256];
+    wchar_t path[128];
+} MxCookie;
+static MxCookie g_mxCookies[MX_COOKIE_MAX];
+static int g_mxCookieCount = 0;
+static CRITICAL_SECTION* g_mxCookieCs = NULL;
+
+static void mxCookieLock(void) {
+    if (!g_mxCookieCs) {
+        CRITICAL_SECTION* cs = (CRITICAL_SECTION*)malloc(sizeof(CRITICAL_SECTION));
+        if (cs) { InitializeCriticalSection(cs); g_mxCookieCs = cs; }
+    }
+    if (g_mxCookieCs) EnterCriticalSection(g_mxCookieCs);
+}
+static void mxCookieUnlock(void) { if (g_mxCookieCs) LeaveCriticalSection(g_mxCookieCs); }
+
+static void mxCookieStoreSet(const wchar_t* host, const wchar_t* rawHeaders) {
+    if (!host || !host[0] || !rawHeaders) return;
+    const wchar_t* p = rawHeaders;
+    while (*p) {
+        const wchar_t* nl = wcschr(p, L'\n');
+        int len = nl ? (int)(nl - p) : (int)wcslen(p);
+        if (len > 11 && _wcsnicmp(p, L"Set-Cookie:", 11) == 0) {
+            const wchar_t* v = p + 11;
+            const wchar_t* e = p + len;
+            while (v < e && (*v == L' ' || *v == L'\t')) v++;
+            const wchar_t* semi = v;
+            while (semi < e && *semi != L';' && *semi != L'\r') semi++;
+            const wchar_t* eq = v;
+            while (eq < semi && *eq != L'=') eq++;
+            if (eq < semi) {
+                wchar_t name[64]; wchar_t val[256]; wchar_t path[128];
+                int nlen = (int)(eq - v); if (nlen > 63) nlen = 63;
+                wmemcpy(name, v, (size_t)nlen); name[nlen] = 0;
+                int vlen = (int)(semi - eq - 1);
+                if (vlen < 0) vlen = 0;
+                if (vlen > 255) vlen = 255;
+                wmemcpy(val, eq + 1, (size_t)vlen); val[vlen] = 0;
+                while (vlen > 0 && (val[vlen - 1] == L' ' || val[vlen - 1] == L'\r')) val[--vlen] = 0;
+                path[0] = 0;
+                const wchar_t* a = semi;
+                while (a < e) {
+                    while (a < e && (*a == L';' || *a == L' ' || *a == L'\r' || *a == L'\t')) a++;
+                    if (a >= e) break;
+                    const wchar_t* as = a;
+                    while (a < e && *a != L';' && *a != L'\r') a++;
+                    if ((a - as) > 5 && _wcsnicmp(as, L"Path=", 5) == 0) {
+                        int pl = (int)(a - as - 5);
+                        if (pl > 127) pl = 127;
+                        wmemcpy(path, as + 5, (size_t)pl); path[pl] = 0;
+                    }
+                }
+                if (!path[0]) wcscpy(path, L"/");
+                // trim trailing spaces on name
+                while (nlen > 0 && name[nlen - 1] == L' ') name[--nlen] = 0;
+                mxCookieLock();
+                int slot = -1;
+                for (int i = 0; i < g_mxCookieCount && i < MX_COOKIE_MAX; i++) {
+                    if (_wcsicmp(g_mxCookies[i].host, host) == 0 &&
+                        wcscmp(g_mxCookies[i].name, name) == 0 &&
+                        wcscmp(g_mxCookies[i].path, path) == 0) { slot = i; break; }
+                }
+                if (slot < 0) {
+                    if (g_mxCookieCount < MX_COOKIE_MAX) slot = g_mxCookieCount++;
+                    else slot = 0; /* full: overwrite slot 0 */
+                }
+                wcsncpy(g_mxCookies[slot].host, host, 127); g_mxCookies[slot].host[127] = 0;
+                wcsncpy(g_mxCookies[slot].name, name, 63); g_mxCookies[slot].name[63] = 0;
+                wcsncpy(g_mxCookies[slot].value, val, 255); g_mxCookies[slot].value[255] = 0;
+                wcsncpy(g_mxCookies[slot].path, path, 127); g_mxCookies[slot].path[127] = 0;
+                mxCookieUnlock();
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+}
+
+static void mxCookieAppendHeader(const wchar_t* host, const wchar_t* path, MxBuf* hdr) {
+    if (!host || !path || !hdr) return;
+    wchar_t line[1024]; line[0] = 0;
+    mxCookieLock();
+    for (int i = 0; i < g_mxCookieCount && i < MX_COOKIE_MAX; i++) {
+        MxCookie* c = &g_mxCookies[i];
+        if (_wcsicmp(c->host, host) != 0) continue;
+        size_t pl = wcslen(c->path);
+        if (pl > 0 && wcsncmp(path, c->path, pl) != 0) continue;
+        size_t need = wcslen(c->name) + wcslen(c->value) + 4;
+        if (wcslen(line) + need >= 1020) break;
+        if (line[0]) wcscat(line, L"; ");
+        wcscat(line, c->name);
+        wcscat(line, L"=");
+        wcscat(line, c->value);
+    }
+    mxCookieUnlock();
+    if (line[0]) {
+        mxBufPut(hdr, L"Cookie: ");
+        mxBufPut(hdr, line);
+        mxBufPut(hdr, L"\r\n");
+    }
+}
+
 static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t* contentType) {
     if (!mxWhLoad()) return 0;
     if (!x->url || !x->url[0]) return 0;
@@ -3726,6 +3833,11 @@ static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t*
     if (!hReq) {
         g_mxWh.CloseHandle(hConnect); g_mxWh.CloseHandle(hSession); return 0;
     }
+    // b967: gzip / deflate 自动解压（WinHTTP 8.1+；未认此选项时失败无害）
+    {
+        DWORD dec = WINHTTP_DECOMPRESSION_FLAG_ALL;
+        g_mxWh.SetOption(hReq, WINHTTP_OPTION_DECOMPRESSION, &dec, sizeof(dec));
+    }
     // headers
     MxBuf hdr; mxBufInit(&hdr);
     if (x->reqHeaders.p && x->reqHeaders.len > 0) mxBufPut(&hdr, x->reqHeaders.p);
@@ -3736,6 +3848,11 @@ static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t*
             mxBufPut(&hdr, L"\r\n");
         }
     }
+    // b967: gzip/deflate（没自己设 Accept-Encoding 时自动加）+ cookie jar
+    if (!(x->reqHeaders.p && wcsstr(x->reqHeaders.p, L"Accept-Encoding"))) {
+        mxBufPut(&hdr, L"Accept-Encoding: gzip, deflate\r\n");
+    }
+    mxCookieAppendHeader(host, fullPath, &hdr);
     BOOL ok = g_mxWh.SendRequest(hReq, hdr.p ? hdr.p : WINHTTP_NO_ADDITIONAL_HEADERS,
                                  hdr.p ? (DWORD)-1L : 0, (LPVOID)body, bodyLen, bodyLen, 0);
     mxBufFree(&hdr);
@@ -3762,6 +3879,7 @@ static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t*
                             raw, &sz, WINHTTP_NO_HEADER_INDEX)) {
         raw[8191] = 0;
         mxSetStr(&x->respHeaders, raw);
+        mxCookieStoreSet(host, raw);
     }
     // body
     unsigned char* bodyData = NULL;
