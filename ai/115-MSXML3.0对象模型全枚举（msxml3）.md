@@ -2194,8 +2194,8 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| ondataavailable | Void |  | 198 | - |
-| onreadystatechange | Void |  | -609 | - |
+| ondataavailable | Void |  | 198 | Y |
+| onreadystatechange | Void |  | -609 | Y |
 
 #### 113 XMLDOMDocumentEvents_Event
 - 事件 (互操作产物): ondataavailable, onreadystatechange
@@ -2636,7 +2636,8 @@ out = proc.output
 - `src/rtl/core/vb6forms/vb6forms_msxml.c` 实现 **native MSXML 对象模型**（raw IDispatch，进程内，不加载 msxml3.dll/msxml6.dll）：DOM 树/解析器/序列化器、XPath 子集、最小 XSLT 1.0 引擎、XMLHTTP/ServerXMLHTTP（动态 `winhttp.dll`）、XSLTemplate/XSLProcessor、XMLSchemaCache、MXXMLWriter/MXHTMLWriter、ParseError/ParseError2/Collection、NodeList/Selection/NamedNodeMap/CharacterData/Element/Attribute/PI/DocumentType/Entity/Notation/Implementation。
 - **忽略版本号**：`vb6_Msxml_IsProgramId/NewFromProgId` 去掉库前缀（`Msxml2.`/`MSXML.`/`Microsoft.`）、版本后缀（`.3.0`/`.6.0`/...）、类名尾部的 `Class` 与数字（`DOMDocument30`/`DOMDocument60`/`DOMDocument26` → `DOMDocument`）；`vb6_Msxml_NewFromClsid` 内置 3.0 / 6.0 / 旧世代 CLSID 表（DOMDocument/FreeThreadedDOMDocument/XMLHTTP/ServerXMLHTTP/XSLTemplate/XMLSchemaCache/MXXMLWriter/MXHTMLWriter）。`vb6_CreateObject`、`vb6_NewObjectClsid`、`vb6_NewVb6RuntimeClass` 三入口均先命中 native 构造器；`TypeName` 统一为无版本类名（`DOMDocument` 等）。
 - 默认 `preserveWhiteSpace = False`（真 msxml6 实测：默认不保留空白文本节点；本机 A/B 可用 `C3_MSXML_PREFER_MS=1` 回退注册表 COM 对照）。
-- 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异步)/ServerXMLHTTP/responseXML/responseBody。
+- 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异
+- b964：DOMDocument `WithEvents` 连接点（`XMLDOMDocumentEvents`）：`IConnectionPointContainer`/`IConnectionPoint` 只挂在 `MX_K_DOC` 对象上（非 doc 仍 `E_NOINTERFACE`），夹具 `tests/b964_msxml_events/`（`B964.vbp` 带 msxml3 typelib 引用 + 本地 `/xml`），`Test-MsxmlEvents` x64+x86。步)/ServerXMLHTTP/responseXML/responseBody。
 
 ### 7.2 覆盖率（机械统计：成员名以 `L"name"` 出现在 vb6forms_msxml.c 记为已接）
 
@@ -2767,7 +2768,7 @@ out = proc.output
 1. **未 native 的类**：SAX 族（`SAXXMLReader`/`SAXAttributes`）、`DSOControl`、`XMLParser`、`MXNamespaceManager`、legacy SOM（`Msxml`/`XMLDocument`/`IXMLDocument`/`IXMLElement`）、`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。
 2. **XPath 子集**：支持 `/` `//` `.` `..` `@` `*` 命名空间前缀（`selectionNamespaces`）、谓词（数字/位置/比较/and/or/not/contains/starts-with/count/name/local-name/text/node/comment/string/number/boolean/concat/substring/normalize-space/string-length），轴 child/descendant(-or-self)/self/parent/ancestor/following-sibling/preceding-sibling/attribute；未实现 XPath 全函数库与全部轴组合。
 3. **XSLT 子集**：模板/apply-templates/value-of/for-each/if/choose/text/attribute/element/copy/copy-of/comment/processing-instruction/variable/call-template/with-param/number、AVT、output method(xml/html/text)/omit-xml-declaration；未实现 xsl:sort/xsl:import/xsl:include/xsl:key/xsl:decimal-format/namespace-alias 与完整模式匹配（match 用 XPath 集合判定）。
-4. **事件**：`XMLDOMDocumentEvents`（ondataavailable/onreadystatechange）未接连接点（`WithEvents DOMDocument` 不触发）；`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
+4. **事件**：`XMLDOMDocumentEvents` 已接连接点（b964）：DOMDocument 对象实现 `IConnectionPointContainer`/`IConnectionPoint`，源 IID `{3EFAA427-272F-11D2-836F-0000F87A7782}`；`async=True` 时 `readyState` 变化触发 `onreadystatechange`（DID -609），URL 加载触发 `ondataavailable`（DID 198），进 `vb6_CreateEventSink` 的 dispinterface sink。同步加载不发事件（与真 MSXML 一致）。`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
 5. **XMLHTTP/ServerXMLHTTP**：`send` 同步完成（`async=True` 也立即到 readyState=4，轮询循环立刻退出）；`responseStream` 返回 Nothing；`ServerXMLHTTP` 的 `setOption`/`setProxy` 仅存值，TLS 默认 TLS1.2|TLS1.3（回退 TLS1.2）；不支持 `res://`、cookie 持久化、gzip 自动解压。
 6. **Schema**：`XMLSchemaCache` 仅做命名空间→文档的登记/取回/枚举，不做 XSD 校验（`validate` 不校验）。
 
