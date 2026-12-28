@@ -37,6 +37,12 @@ int   vb6_Ado_IsProgramId(const wchar_t* progId);
 void* vb6_Ado_NewFromProgId(const wchar_t* progId);
 int   vb6_Ado_IsClsid(const wchar_t* clsidStr);
 void* vb6_Ado_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
+// b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) — raw IDispatch over winhttp.dll.
+// 不加载 winhttpcom.dll；现代 TLS 默认 (TLS1.2|TLS1.3)。见 ai/114。
+int   vb6_WinHttp_IsProgramId(const wchar_t* progId);
+void* vb6_WinHttp_NewFromProgId(const wchar_t* progId);
+int   vb6_WinHttp_IsClsid(const wchar_t* clsidStr);
+void* vb6_WinHttp_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
 void* vb6_Fso_New(void);
 int   vb6_Fso_IsProgramId(const wchar_t* progId);
 int   vb6_Fso_IsClassName(const wchar_t* className);

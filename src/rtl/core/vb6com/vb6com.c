@@ -1342,6 +1342,13 @@ void* vb6_CreateObject(const wchar_t* progId) {
         if (ado) return ado;
     }
 
+    // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) — raw IDispatch over winhttp.dll,
+    // never CoCreateInstance winhttpcom.dll. 现代 TLS 默认 (TLS1.2|TLS1.3) 见 ai/114 §3.3。
+    if (vb6_WinHttp_IsProgramId(progId)) {
+        void* wh = vb6_WinHttp_NewFromProgId(progId);
+        if (wh) return wh;
+    }
+
     // Fix 160: ComLib= 免注册 — 本地 DLL 优先 (LoadLibrary+DllGetClassObject, 绕开注册表).
     // 表未声明 (ComLib= 为空) 时 vb6_ComLibLookup 恒返 NULL, 该块整体跳过,
     // 后续注册表路径与改动前完全一致 — 未声明组件零变化.
@@ -1414,6 +1421,11 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
     {
         void* ado = vb6_Ado_NewFromClsid(clsidStr, className);
         if (ado) return ado;
+    }
+    // b962: WinHttpRequestClass CLSID -> native raw WinHTTP object.
+    {
+        void* wh = vb6_WinHttp_NewFromClsid(clsidStr, className);
+        if (wh) return wh;
     }
     CLSID clsid;
     HRESULT hr = CLSIDFromString((LPOLESTR)clsidStr, &clsid);

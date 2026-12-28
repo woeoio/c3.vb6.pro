@@ -356,6 +356,7 @@ ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_maskededit.c # C30-3:
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_adodc.c # C30-5: Adodc (ACE 底座, ODBC 层)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_grid.c # C30-5: DataGrid (自绘表格)
   ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_ado.c # b961: native ADODB raw object model
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_winhttp.c # b962: native WinHTTP raw object model
 ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_mshflexgrid.c # C30-6: MSHFlexGrid (字符串矩阵, 不依赖 ACE)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_teechart.c # C30-10: TeeChart 内置图表 (自绘, 不加载 TeeChart5.ocx)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_imagecombo.c # ImageCombo (原生容器 + 内嵌 owner-draw combo)

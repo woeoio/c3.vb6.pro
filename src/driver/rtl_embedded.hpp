@@ -225,6 +225,8 @@ enum RtlResourceID {
     RTL_VB6FORMS_IMAGECOMBO_C              = 250,
     // b961: native ADODB object model (no msado*.dll/OCX). id must match c3rtl.rc 251.
     RTL_VB6FORMS_ADO_C                     = 251,
+    // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll). id must match c3rtl.rc 252.
+    RTL_VB6FORMS_WINHTTP_C                 = 252,
     // 账 #181: 崩溃轨迹每进程只记一次的闸 (零依赖头, 见文件头注释)
     RTL_VB6RTL_CRASH_H                     = 222,
 

@@ -4688,6 +4688,91 @@ function Test-UrlPicture {
     }
 }
 
+# === b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll) ==============
+# 本地回环 HTTP 服务 tests/b962_winhttp_serve.ps1 + tests/b962_winhttp_native.bas。
+# 绑定/监听失败时记 SKIP 并写明（不当 PASS）；真跑失败一律 FAIL。
+function Test-WinHttpLocal {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8767
+    )
+    $script:total++
+    Write-Host -NoNewline "  [WINHTTP] $Name ... "
+    $outDir = Join-Path $OutDir ("winhttp_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $srv = $null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b962_winhttp_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests "b962_winhttp_native.bas"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "b962_winhttp_native.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -ArgumentList @("http://127.0.0.1:$Port") -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # === 纯 .bas 用例串行执行 (默认路径; 与 Tests 逐个调用 Test-Run 等价) ===
 function Invoke-BasSetSerial {
     param([object[]]$Items)
@@ -8503,6 +8588,32 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
 
     # 账 #417: URL 图片加载链 —— 本地 loopback 真跑 (必须 PASS), 外网带 asset/network 门控。
     # 读数钉到每一站: 对象 / readyState / Status / responseBody VarType / Byte() 边界 / 首 4 字节。
+    # b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll) -- local loopback HTTP, x64 + x86.
+    Write-Host "--- Native WinHTTP (b962) ---" -ForegroundColor Yellow
+    $b962Needles = @(
+        "B962-TYPE=WinHttpRequest",
+        "B962-OPT9-DEFAULT=10240",
+        "B962-OPT9-SET=2048",
+        "B962-OPT9-MODERN=10240",
+        "B962-OPT6=True",
+        "B962-STATUS=200",
+        "B962-STATUSTEXT=OK",
+        "B962-TEXT=B962-HELLO",
+        "B962-HDR=yes",
+        "B962-ALLHDR=True",
+        "B962-BODY-UB=9",
+        "B962-BODY0=66",
+        "B962-WAIT-SYNC=True",
+        "B962-WAIT-ASYNC=True",
+        "B962-ASYNC-STATUS=200",
+        "B962-ASYNC-TEXT=B962-HELLO",
+        "B962-POST=ECHO:PING|X-B962=post-hdr",
+        "B962-404=404",
+        "B962-DONE"
+    )
+    Test-WinHttpLocal "b962_winhttp_native_x64" "" $b962Needles
+    Test-WinHttpLocal "b962_winhttp_native_x86" "x86" $b962Needles
+
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
         "S1 create obj=1 err=0",
