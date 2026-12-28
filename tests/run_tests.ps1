@@ -4773,6 +4773,94 @@ function Test-WinHttpLocal {
     }
 }
 
+# === b962-events: WithEvents + 4 events via IConnectionPointContainer ==============
+function Test-WinHttpEvents {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8768
+    )
+    $script:total++
+    Write-Host -NoNewline "  [WINHTTP-EVT] $Name ... "
+    $outDir = Join-Path $OutDir ("winhttp_evt_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b962_winhttp_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests "b962_winhttp_events\WinHttpEvents.vbp"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "WinHttpEvents.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if (-not $p.WaitForExit(15000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $script:fail++
+            Write-Host "FAIL (timeout waiting for event handlers)" -ForegroundColor Red
+            return
+        }
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # === 纯 .bas 用例串行执行 (默认路径; 与 Tests 逐个调用 Test-Run 等价) ===
 function Invoke-BasSetSerial {
     param([object[]]$Items)
@@ -8629,6 +8717,16 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-Vbp 'b962_winhttp_early' "$Tests\b962_winhttp_early\WinHttpEarly.vbp" $b962EarlyNeedles
     Test-Vbp 'b962_winhttp_early_x86' "$Tests\b962_winhttp_early\WinHttpEarly.vbp" $b962EarlyNeedles -Arch "x86"
+
+    # WithEvents + 4 events (IWinHttpRequestEvents) via IConnectionPointContainer
+    $b962EvtNeedles = @(
+        "B962EV-START=200|text/plain; charset=utf-8",
+        "B962EV-DATA",
+        "B962EV-FINISHED=200|B962-HELLO",
+        "B962EV-DONE"
+    )
+    Test-WinHttpEvents "b962_winhttp_events_x64" "" $b962EvtNeedles
+    Test-WinHttpEvents "b962_winhttp_events_x86" "x86" $b962EvtNeedles
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(

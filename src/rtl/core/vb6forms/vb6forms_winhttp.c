@@ -41,6 +41,7 @@
 #include <winhttp.h>
 #include <oleauto.h>
 #include <oaidl.h>
+#include <ocidl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,6 +142,22 @@ static int whLoad(void) {
 // ---------------------------------------------------------------------------
 // 对象
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// 事件连接点（WithEvents / IWinHttpRequestEvents）
+// ---------------------------------------------------------------------------
+// ai/114 §2.2: 事件源接口 IWinHttpRequestEvents {F97F4E15-B787-4212-80D1-D380CBBF982E},
+// vtable 顺序 OnResponseStart(3) / OnResponseDataAvailable(4) / OnResponseFinished(5) / OnError(6)
+// （前 3 格是 IUnknown）。VB6 WithEvents 的接入点是:
+//   vb6_ComAdvise → obj->QI(IConnectionPointContainer) → FindConnectionPoint(源 IID)
+//                 → IConnectionPoint::Advise(sink,&cookie)
+static const IID IID_WhCpc = {0xB196B284, 0xBAB4, 0x101A, {0xB6,0x9C,0x00,0xAA,0x00,0x34,0x1D,0x07}};
+static const IID IID_WhCp  = {0xB196B286, 0xBAB4, 0x101A, {0xB6,0x9C,0x00,0xAA,0x00,0x34,0x1D,0x07}};
+static const IID IID_WhEvt = {0xF97F4E15, 0xB787, 0x4212, {0x80,0xD1,0xD3,0x80,0xCB,0xBF,0x98,0x2E}};
+
+#ifndef CONNECT_E_NOCONNECTION
+#define CONNECT_E_NOCONNECTION ((HRESULT)0x80040200L)
+#endif
+
 #define WH_K_REQ 1
 
 #define WH_OPT_COUNT 20
@@ -149,7 +166,11 @@ static int whLoad(void) {
 // 现代默认: TLS1.2 | TLS1.3（不再含 SSL2/SSL3/TLS1.0/TLS1.1）
 #define WH_TLS_MODERN (WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3)
 
-typedef struct WhObj {
+typedef struct WhObj WhObj;
+typedef struct WhCpc { IConnectionPointContainerVtbl* lpVtbl; WhObj* owner; } WhCpc;
+typedef struct WhCp  { IConnectionPointVtbl* lpVtbl; WhObj* owner; } WhCp;
+
+struct WhObj {
     IDispatchVtbl* lpVtbl;
     LONG  ref;
     int   kind;
@@ -190,9 +211,18 @@ typedef struct WhObj {
     DWORD     bodyCap;
     wchar_t*  respText;
     void*     stream;         // IStream*, 懒建
-} WhObj;
+
+    // b962-events: WithEvents 事件连接点
+    void*     eventSink;      // Advise 进来的 sink（vtable sink vt[3..6] = 4 事件）
+    DWORD     eventCookie;
+    DWORD     nextCookie;
+    WhCpc     cpc;
+    WhCp      cp;
+};
 
 static const IDispatchVtbl g_whVtbl;
+static const IConnectionPointContainerVtbl g_whCpcVtbl;
+static const IConnectionPointVtbl g_whCpVtbl;
 
 static void whFreeObj(WhObj* o);
 
@@ -253,6 +283,10 @@ static WhObj* whNewObj(void) {
     o->autoLogonPolicy = -1;
     whInitOpts(o);
     o->doneEvent = CreateEventW(NULL, TRUE, TRUE, NULL);
+    o->cpc.lpVtbl = &g_whCpcVtbl;
+    o->cpc.owner = o;
+    o->cp.lpVtbl = &g_whCpVtbl;
+    o->cp.owner = o;
     return o;
 }
 
@@ -319,6 +353,11 @@ static void whFreeObj(WhObj* o) {
     free(o->password);
     free(o->clientCert);
     for (int i = 0; i < WH_OPT_COUNT; i++) VariantClear(&o->opts[i]);
+    if (o->eventSink) {
+        IUnknown* u = (IUnknown*)o->eventSink;
+        o->eventSink = NULL;
+        u->lpVtbl->Release(u);
+    }
     if (o->doneEvent) CloseHandle(o->doneEvent);
     free(o);
 }
@@ -465,6 +504,64 @@ static int whHeaderLookup(WhObj* o, const wchar_t* name, wchar_t** out) {
     return 0;
 }
 
+// b962-events: 触发 4 个事件（vtable sink: vt[3]=OnResponseStart / [4]=OnResponseDataAvailable /
+// [5]=OnResponseFinished / [6]=OnError，与 cgen_com_events.cpp 生成的 vb6_vsink_<var>_vtable 顺序一致）
+typedef HRESULT (__stdcall *WhSinkStart)(void*, int32_t, BSTR);
+typedef HRESULT (__stdcall *WhSinkData)(void*, SAFEARRAY*);
+typedef HRESULT (__stdcall *WhSinkFin)(void*);
+typedef HRESULT (__stdcall *WhSinkErr)(void*, int32_t, BSTR);
+
+static void whFireStart(WhObj* o, DWORD status, const wchar_t* contentType) {
+    if (!o->eventSink) return;
+    void** vt = *(void***)o->eventSink;
+    if (!vt || !vt[3]) return;
+    BSTR b = SysAllocString(contentType ? contentType : L"");
+    ((WhSinkStart)vt[3])(o->eventSink, (int32_t)status, b);
+    SysFreeString(b);
+}
+static void whFireData(WhObj* o, const unsigned char* data, DWORD len) {
+    if (!o->eventSink) return;
+    void** vt = *(void***)o->eventSink;
+    if (!vt || !vt[4]) return;
+    SAFEARRAY* sa = SafeArrayCreateVector(VT_UI1, 0, (ULONG)len);
+    if (!sa) return;
+    if (len) {
+        void* p = NULL;
+        if (SUCCEEDED(SafeArrayAccessData(sa, &p))) {
+            memcpy(p, data, len);
+            SafeArrayUnaccessData(sa);
+        }
+    }
+    ((WhSinkData)vt[4])(o->eventSink, sa);
+    SafeArrayDestroy(sa);
+}
+static void whFireFinished(WhObj* o) {
+    if (!o->eventSink) return;
+    void** vt = *(void***)o->eventSink;
+    if (vt && vt[5]) ((WhSinkFin)vt[5])(o->eventSink);
+}
+static void whFireError(WhObj* o, int32_t num, const wchar_t* desc) {
+    if (!o->eventSink) return;
+    void** vt = *(void***)o->eventSink;
+    if (!vt || !vt[6]) return;
+    BSTR b = SysAllocString(desc ? desc : L"");
+    ((WhSinkErr)vt[6])(o->eventSink, num, b);
+    SysFreeString(b);
+}
+static void whFireErrorLast(WhObj* o) {
+    if (!o->async || !o->eventSink) return;
+    DWORD e = GetLastError();
+    LONG hr = (LONG)HRESULT_FROM_WIN32(e);
+    wchar_t desc[256];
+    desc[0] = 0;
+    DWORD n = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                             NULL, e, 0, desc, 256, NULL);
+    if (n) {
+        while (n > 0 && (desc[n - 1] == L'\r' || desc[n - 1] == L'\n' || desc[n - 1] == L' ')) desc[--n] = 0;
+    }
+    whFireError(o, (int32_t)hr, desc);
+}
+
 static void whReadBody(WhObj* o) {
     if (!o->hRequest) return;
     for (;;) {
@@ -482,16 +579,25 @@ static void whReadBody(WhObj* o) {
         DWORD got = 0;
         if (!g_wh.ReadData(o->hRequest, o->body + o->bodyLen, avail, &got)) break;
         if (got == 0) break;
+        if (o->async && o->eventSink) whFireData(o, o->body + o->bodyLen, got);
         o->bodyLen += got;
     }
 }
 
 // 读完之后: status/text/headers/body 一次抓齐
+// b962-events: 只有 Async=True 才发事件（VB6 WinHttpRequest 语义）
 static void whReadResponse(WhObj* o) {
     whFreeResponse(o);
     whQueryStatus(o);
     whQueryRawHeaders(o);
+    if (o->async && o->eventSink) {
+        wchar_t* ct = NULL;
+        whHeaderLookup(o, L"Content-Type", &ct);
+        whFireStart(o, o->status, ct ? ct : L"");
+        free(ct);
+    }
     whReadBody(o);
+    if (o->async && o->eventSink) whFireFinished(o);
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +619,19 @@ static void whApplyRequestOptions(WhObj* o) {
     if (v15) g_wh.SetOption(o->hRequest, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, &v15, sizeof(v15));
     DWORD v16 = (DWORD)whOptLong(o, 16, 0);
     if (v16) g_wh.SetOption(o->hRequest, WINHTTP_OPTION_MAX_RESPONSE_DRAIN_SIZE, &v16, sizeof(v16));
+    // 14: MaxAutomaticRedirects -> WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS
+    {
+        DWORD v14 = (DWORD)whOptLong(o, 14, 10);
+        if (!v14) v14 = 10;
+        g_wh.SetOption(o->hRequest, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &v14, sizeof(v14));
+    }
+    // 17: EnableHttp1_1 (False -> 请求用 HTTP/1.0) -> WINHTTP_OPTION_HTTP_VERSION
+    if (!whOptBool(o, 17, 1)) {
+        HTTP_VERSION_INFO hvi;
+        hvi.dwMajorVersion = 1;
+        hvi.dwMinorVersion = 0;
+        g_wh.SetOption(o->hRequest, WINHTTP_OPTION_HTTP_VERSION, &hvi, sizeof(hvi));
+    }
     // 18: EnableCertificateRevocationCheck — 有对应选项才用（老 SDK 无此常量时跳过）
 #ifdef WINHTTP_OPTION_ENABLE_CERT_REVOCATION_CHECK
     {
@@ -539,9 +658,9 @@ static int whExecute(WhObj* o, const unsigned char* body, DWORD bodyLen) {
     const wchar_t* hdrs = (o->reqHeaders && o->reqHeaders[0]) ? o->reqHeaders : NULL;
     BOOL ok = g_wh.SendRequest(o->hRequest, hdrs, (DWORD)-1L,
                                (LPVOID)(body ? body : NULL), bodyLen, bodyLen, 0);
-    if (!ok) return 0;
+    if (!ok) { whFireErrorLast(o); return 0; }
     if (InterlockedCompareExchange(&o->aborted, 1, 1) == 1) return 0;
-    if (!g_wh.ReceiveResponse(o->hRequest, NULL)) return 0;
+    if (!g_wh.ReceiveResponse(o->hRequest, NULL)) { whFireErrorLast(o); return 0; }
     whReadResponse(o);
     o->sent = 1;
     return 1;
@@ -650,6 +769,11 @@ static int whDoOpen(WhObj* o, const wchar_t* method, const wchar_t* url, int asy
 
     // 现代 TLS 默认 + 超时 + autologon
     whApplyTls(o, hs);
+    // 18: EnableCertificateRevocationCheck -> WINHTTP_OPTION_DISABLE_FEATURE | WINHTTP_ENABLE_SSL_REVOCATION
+    if (whOptBool(o, 18, 0) && g_wh.SetOption) {
+        DWORD rev = WINHTTP_ENABLE_SSL_REVOCATION;
+        g_wh.SetOption(hs, WINHTTP_OPTION_DISABLE_FEATURE, &rev, sizeof(rev));
+    }
     if (o->timeoutsSet && g_wh.SetTimeouts) {
         g_wh.SetTimeouts(hs, o->tmoResolve, o->tmoConnect, o->tmoSend, o->tmoReceive);
     }
@@ -837,10 +961,12 @@ static const wchar_t* const kWhNames[] = {
 };
 
 static HRESULT STDMETHODCALLTYPE wh_QI(IUnknown* This, REFIID riid, void** ppv) {
-    (void)riid;
+    WhObj* o = (WhObj*)This;
     if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_WhCpc)) { *ppv = &o->cpc; return S_OK; }
+    if (IsEqualIID(riid, &IID_WhCp))  { *ppv = &o->cp;  return S_OK; }
     *ppv = This;
-    whAddRef((WhObj*)This);
+    whAddRef(o);
     return S_OK;
 }
 static ULONG STDMETHODCALLTYPE wh_AddRefFn(IUnknown* This) {
@@ -1090,6 +1216,111 @@ static HRESULT STDMETHODCALLTYPE wh_Invoke(IDispatch* This, DISPID id, REFIID ri
         return DISP_E_MEMBERNOTFOUND;
     }
 }
+
+// ---------------------------------------------------------------------------
+// b962-events: 事件连接点实现（IConnectionPointContainer + IConnectionPoint）
+// ---------------------------------------------------------------------------
+static HRESULT STDMETHODCALLTYPE whCpc_QI(IUnknown* This, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_WhCpc) || IsEqualIID(riid, &IID_IUnknown)) {
+        *ppv = This;
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE whCpc_AddRef(IUnknown* This) { (void)This; return 1; }
+static ULONG STDMETHODCALLTYPE whCpc_Release(IUnknown* This) { (void)This; return 1; }
+static HRESULT STDMETHODCALLTYPE whCpc_EnumConnectionPoints(IConnectionPointContainer* This, IEnumConnectionPoints** pp) {
+    (void)This;
+    if (pp) *pp = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE whCpc_FindConnectionPoint(IConnectionPointContainer* This, REFIID riid, IConnectionPoint** ppCP) {
+    WhCpc* c = (WhCpc*)This;
+    if (!ppCP) return E_POINTER;
+    *ppCP = NULL;
+    if (!c || !c->owner) return E_FAIL;
+    if (!IsEqualIID(riid, &IID_WhEvt)) return CONNECT_E_NOCONNECTION;
+    *ppCP = (IConnectionPoint*)&c->owner->cp;
+    return S_OK;
+}
+static const IConnectionPointContainerVtbl g_whCpcVtbl = {
+    (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))whCpc_QI,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))whCpc_AddRef,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))whCpc_Release,
+    whCpc_EnumConnectionPoints,
+    whCpc_FindConnectionPoint
+};
+
+static HRESULT STDMETHODCALLTYPE whCp_QI(IUnknown* This, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_WhCp) || IsEqualIID(riid, &IID_IUnknown)) {
+        *ppv = This;
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE whCp_AddRef(IUnknown* This) { (void)This; return 1; }
+static ULONG STDMETHODCALLTYPE whCp_Release(IUnknown* This) { (void)This; return 1; }
+static HRESULT STDMETHODCALLTYPE whCp_GetConnectionInterface(IConnectionPoint* This, IID* pIID) {
+    (void)This;
+    if (!pIID) return E_POINTER;
+    *pIID = IID_WhEvt;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE whCp_GetConnectionPointContainer(IConnectionPoint* This, IConnectionPointContainer** ppCPC) {
+    WhCp* c = (WhCp*)This;
+    if (!ppCPC) return E_POINTER;
+    *ppCPC = (c && c->owner) ? &c->owner->cpc : NULL;
+    return (c && c->owner) ? S_OK : E_FAIL;
+}
+static HRESULT STDMETHODCALLTYPE whCp_Advise(IConnectionPoint* This, IUnknown* sink, DWORD* cookie) {
+    WhCp* c = (WhCp*)This;
+    WhObj* o = c ? c->owner : NULL;
+    if (!o || !sink || !cookie) return E_POINTER;
+    if (o->eventSink) {
+        IUnknown* old = (IUnknown*)o->eventSink;
+        o->eventSink = NULL;
+        o->eventCookie = 0;
+        old->lpVtbl->Release(old);
+    }
+    o->eventSink = sink;
+    sink->lpVtbl->AddRef(sink);
+    DWORD n = ++o->nextCookie;
+    if (!n) n = ++o->nextCookie;
+    if (!n) n = 1;
+    o->eventCookie = n;
+    *cookie = n;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE whCp_Unadvise(IConnectionPoint* This, DWORD cookie) {
+    WhCp* c = (WhCp*)This;
+    WhObj* o = c ? c->owner : NULL;
+    if (!o) return E_POINTER;
+    if (!o->eventSink || cookie != o->eventCookie) return CONNECT_E_NOCONNECTION;
+    IUnknown* old = (IUnknown*)o->eventSink;
+    o->eventSink = NULL;
+    o->eventCookie = 0;
+    old->lpVtbl->Release(old);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE whCp_EnumConnections(IConnectionPoint* This, IEnumConnections** pp) {
+    (void)This;
+    if (pp) *pp = NULL;
+    return E_NOTIMPL;
+}
+static const IConnectionPointVtbl g_whCpVtbl = {
+    (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))whCp_QI,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))whCp_AddRef,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))whCp_Release,
+    whCp_GetConnectionInterface,
+    whCp_GetConnectionPointContainer,
+    whCp_Advise,
+    whCp_Unadvise,
+    whCp_EnumConnections
+};
 
 static const IDispatchVtbl g_whVtbl = {
     (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))wh_QI,
