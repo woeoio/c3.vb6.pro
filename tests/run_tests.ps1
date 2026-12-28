@@ -4813,7 +4813,7 @@ function Test-WinHttpEvents {
         return
     }
     try {
-        $src = Join-Path $Tests "b962_winhttp_events\WinHttpEvents.vbp"
+        $src = "$Tests\b962_winhttp_events\WinHttpEvents.vbp"
         $archArgs = @()
         if ($Arch) { $archArgs = @("--arch", $Arch) }
         $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
