@@ -683,6 +683,8 @@
 251 RCDATA "../rtl/core/vb6forms/vb6forms_ado.c"
 // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) -- raw IDispatch over winhttp.dll
 252 RCDATA "../rtl/core/vb6forms/vb6forms_winhttp.c"
+// b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP) -- version-agnostic
+253 RCDATA "../rtl/core/vb6forms/vb6forms_msxml.c"
 
 // DI 转发桩按 Lib 家族拆分 (2026-09-17): 由 scripts/gen_di_stubs.ps1 生成
 // 每个文件对应一组 DLL 家族, 由 C3 生成头里的 `/* vb6_di_lib: <lib> */` 标记驱动

@@ -5,7 +5,7 @@
 > - 抽取方法：与 ai/113、ai/114 相同——`oleaut32!LoadTypeLibEx`（REGISTER_NEVER）→ `TypeLibConverter` → 反射全枚举；原始 dump：`.build/msxml_enum/msxml_dump.txt`。
 > - 实测环境：Windows 11 24H2，`msxml3.dll` 文件版本 **8.110.26100.8328**，描述 "MSXML 3.0"；32 位（SysWOW64）导出，64 位同名 DLL 在 System32 亦存在。
 > - 规模：**24 枚举 / 113 接口 / 30 真 CoClass / 268 枚举值 / 540 方法 / 729 属性**——C3 语料里最大的系统 COM 库之一。
-> - C3 现状：**无 native 实现**，经通用 IDispatch 消费（源码留痕见 §5）。
+> - C3 现状：b963 起**已有 native 实现**（`src/rtl/core/vb6forms/vb6forms_msxml.c`，忽略版本号；覆盖 DOM/XPath/XSLT/XMLHTTP/Writer/SchemaCache 主要对象，见 §7）。未覆盖对象仍走通用 IDispatch 晚绑定。
 
 ## 0. 库身份与注册表
 
@@ -102,972 +102,972 @@
 - GUID: `{2933BF85-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| name | String | R | 118 |  |
-| value | Object | RW | 120 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| name | String | R | 118 |  | Y |
+| value | Object | RW | 120 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 2 IXMLDOMCDATASection
 - GUID: `{2933BF8A-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMText`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| data | String | RW | 109 |  |
-| length | Int32 | R | 110 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| data | String | RW | 109 |  | Y |
+| length | Int32 | R | 110 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| substringData | String | Int32 offset[In]; Int32 count[In] | 111 |
-| appendData | Void | String data[In MarshalAs=19] | 112 |
-| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 |
-| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 |
-| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 |
-| splitText | MSXML3.IXMLDOMText | Int32 offset[In] | 123 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| substringData | String | Int32 offset[In]; Int32 count[In] | 111 | Y |
+| appendData | Void | String data[In MarshalAs=19] | 112 | Y |
+| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 | Y |
+| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 | Y |
+| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 | Y |
+| splitText | MSXML3.IXMLDOMText | Int32 offset[In] | 123 | Y |
 
 #### 3 IXMLDOMCharacterData
 - GUID: `{2933BF84-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| data | String | RW | 109 |  |
-| length | Int32 | R | 110 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| data | String | RW | 109 |  | Y |
+| length | Int32 | R | 110 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| substringData | String | Int32 offset[In]; Int32 count[In] | 111 |
-| appendData | Void | String data[In MarshalAs=19] | 112 |
-| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 |
-| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 |
-| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| substringData | String | Int32 offset[In]; Int32 count[In] | 111 | Y |
+| appendData | Void | String data[In MarshalAs=19] | 112 | Y |
+| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 | Y |
+| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 | Y |
+| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 | Y |
 
 #### 4 IXMLDOMComment
 - GUID: `{2933BF88-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMCharacterData`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| data | String | RW | 109 |  |
-| length | Int32 | R | 110 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| data | String | RW | 109 |  | Y |
+| length | Int32 | R | 110 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| substringData | String | Int32 offset[In]; Int32 count[In] | 111 |
-| appendData | Void | String data[In MarshalAs=19] | 112 |
-| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 |
-| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 |
-| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| substringData | String | Int32 offset[In]; Int32 count[In] | 111 | Y |
+| appendData | Void | String data[In MarshalAs=19] | 112 | Y |
+| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 | Y |
+| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 | Y |
+| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 | Y |
 
 #### 5 IXMLDOMDocument
 - GUID: `{2933BF81-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| doctype | MSXML3.IXMLDOMDocumentType | R | 38 |  |
-| implementation | MSXML3.IXMLDOMImplementation | R | 39 |  |
-| documentElement | MSXML3.IXMLDOMElement | RW | 40 |  |
-| readyState | Int32 | R | -525 |  |
-| parseError | MSXML3.IXMLDOMParseError | R | 59 |  |
-| url | String | R | 60 |  |
-| async | Boolean | RW | 61 |  |
-| validateOnParse | Boolean | RW | 65 |  |
-| resolveExternals | Boolean | RW | 66 |  |
-| preserveWhiteSpace | Boolean | RW | 67 |  |
-| onreadystatechange | Object | RW | 68 |  |
-| ondataavailable | Object | RW | 69 |  |
-| ontransformnode | Object | RW | 70 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| doctype | MSXML3.IXMLDOMDocumentType | R | 38 |  | Y |
+| implementation | MSXML3.IXMLDOMImplementation | R | 39 |  | Y |
+| documentElement | MSXML3.IXMLDOMElement | RW | 40 |  | Y |
+| readyState | Int32 | R | -525 |  | Y |
+| parseError | MSXML3.IXMLDOMParseError | R | 59 |  | Y |
+| url | String | R | 60 |  | Y |
+| async | Boolean | RW | 61 |  | Y |
+| validateOnParse | Boolean | RW | 65 |  | Y |
+| resolveExternals | Boolean | RW | 66 |  | Y |
+| preserveWhiteSpace | Boolean | RW | 67 |  | Y |
+| onreadystatechange | Object | RW | 68 |  | Y |
+| ondataavailable | Object | RW | 69 |  | Y |
+| ontransformnode | Object | RW | 70 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| createElement | MSXML3.IXMLDOMElement | String tagName[In MarshalAs=19] | 41 |
-| createDocumentFragment | MSXML3.IXMLDOMDocumentFragment |  | 42 |
-| createTextNode | MSXML3.IXMLDOMText | String data[In MarshalAs=19] | 43 |
-| createComment | MSXML3.IXMLDOMComment | String data[In MarshalAs=19] | 44 |
-| createCDATASection | MSXML3.IXMLDOMCDATASection | String data[In MarshalAs=19] | 45 |
-| createProcessingInstruction | MSXML3.IXMLDOMProcessingInstruction | String target[In MarshalAs=19]; String data[In MarshalAs=19] | 46 |
-| createAttribute | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 47 |
-| createEntityReference | MSXML3.IXMLDOMEntityReference | String name[In MarshalAs=19] | 49 |
-| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 50 |
-| createNode | MSXML3.IXMLDOMNode | Object type[In MarshalAs=27]; String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 54 |
-| nodeFromID | MSXML3.IXMLDOMNode | String idString[In MarshalAs=19] | 56 |
-| load | Boolean | Object xmlSource[In MarshalAs=27] | 58 |
-| abort | Void |  | 62 |
-| loadXML | Boolean | String bstrXML[In MarshalAs=19] | 63 |
-| save | Void | Object destination[In MarshalAs=27] | 64 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| createElement | MSXML3.IXMLDOMElement | String tagName[In MarshalAs=19] | 41 | Y |
+| createDocumentFragment | MSXML3.IXMLDOMDocumentFragment |  | 42 | Y |
+| createTextNode | MSXML3.IXMLDOMText | String data[In MarshalAs=19] | 43 | Y |
+| createComment | MSXML3.IXMLDOMComment | String data[In MarshalAs=19] | 44 | Y |
+| createCDATASection | MSXML3.IXMLDOMCDATASection | String data[In MarshalAs=19] | 45 | Y |
+| createProcessingInstruction | MSXML3.IXMLDOMProcessingInstruction | String target[In MarshalAs=19]; String data[In MarshalAs=19] | 46 | Y |
+| createAttribute | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 47 | Y |
+| createEntityReference | MSXML3.IXMLDOMEntityReference | String name[In MarshalAs=19] | 49 | Y |
+| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 50 | Y |
+| createNode | MSXML3.IXMLDOMNode | Object type[In MarshalAs=27]; String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 54 | Y |
+| nodeFromID | MSXML3.IXMLDOMNode | String idString[In MarshalAs=19] | 56 | Y |
+| load | Boolean | Object xmlSource[In MarshalAs=27] | 58 | Y |
+| abort | Void |  | 62 | Y |
+| loadXML | Boolean | String bstrXML[In MarshalAs=19] | 63 | Y |
+| save | Void | Object destination[In MarshalAs=27] | 64 | Y |
 
 #### 6 IXMLDOMDocument2
 - GUID: `{2933BF95-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMDocument`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| doctype | MSXML3.IXMLDOMDocumentType | R | 38 |  |
-| implementation | MSXML3.IXMLDOMImplementation | R | 39 |  |
-| documentElement | MSXML3.IXMLDOMElement | RW | 40 |  |
-| readyState | Int32 | R | -525 |  |
-| parseError | MSXML3.IXMLDOMParseError | R | 59 |  |
-| url | String | R | 60 |  |
-| async | Boolean | RW | 61 |  |
-| validateOnParse | Boolean | RW | 65 |  |
-| resolveExternals | Boolean | RW | 66 |  |
-| preserveWhiteSpace | Boolean | RW | 67 |  |
-| onreadystatechange | Object | RW | 68 |  |
-| ondataavailable | Object | RW | 69 |  |
-| ontransformnode | Object | RW | 70 |  |
-| namespaces | MSXML3.IXMLDOMSchemaCollection | R | 201 |  |
-| schemas | Object | RW | 202 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| doctype | MSXML3.IXMLDOMDocumentType | R | 38 |  | Y |
+| implementation | MSXML3.IXMLDOMImplementation | R | 39 |  | Y |
+| documentElement | MSXML3.IXMLDOMElement | RW | 40 |  | Y |
+| readyState | Int32 | R | -525 |  | Y |
+| parseError | MSXML3.IXMLDOMParseError | R | 59 |  | Y |
+| url | String | R | 60 |  | Y |
+| async | Boolean | RW | 61 |  | Y |
+| validateOnParse | Boolean | RW | 65 |  | Y |
+| resolveExternals | Boolean | RW | 66 |  | Y |
+| preserveWhiteSpace | Boolean | RW | 67 |  | Y |
+| onreadystatechange | Object | RW | 68 |  | Y |
+| ondataavailable | Object | RW | 69 |  | Y |
+| ontransformnode | Object | RW | 70 |  | Y |
+| namespaces | MSXML3.IXMLDOMSchemaCollection | R | 201 |  | Y |
+| schemas | Object | RW | 202 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| createElement | MSXML3.IXMLDOMElement | String tagName[In MarshalAs=19] | 41 |
-| createDocumentFragment | MSXML3.IXMLDOMDocumentFragment |  | 42 |
-| createTextNode | MSXML3.IXMLDOMText | String data[In MarshalAs=19] | 43 |
-| createComment | MSXML3.IXMLDOMComment | String data[In MarshalAs=19] | 44 |
-| createCDATASection | MSXML3.IXMLDOMCDATASection | String data[In MarshalAs=19] | 45 |
-| createProcessingInstruction | MSXML3.IXMLDOMProcessingInstruction | String target[In MarshalAs=19]; String data[In MarshalAs=19] | 46 |
-| createAttribute | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 47 |
-| createEntityReference | MSXML3.IXMLDOMEntityReference | String name[In MarshalAs=19] | 49 |
-| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 50 |
-| createNode | MSXML3.IXMLDOMNode | Object type[In MarshalAs=27]; String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 54 |
-| nodeFromID | MSXML3.IXMLDOMNode | String idString[In MarshalAs=19] | 56 |
-| load | Boolean | Object xmlSource[In MarshalAs=27] | 58 |
-| abort | Void |  | 62 |
-| loadXML | Boolean | String bstrXML[In MarshalAs=19] | 63 |
-| save | Void | Object destination[In MarshalAs=27] | 64 |
-| validate | MSXML3.IXMLDOMParseError |  | 203 |
-| setProperty | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 204 |
-| getProperty | Object | String name[In MarshalAs=19] | 205 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| createElement | MSXML3.IXMLDOMElement | String tagName[In MarshalAs=19] | 41 | Y |
+| createDocumentFragment | MSXML3.IXMLDOMDocumentFragment |  | 42 | Y |
+| createTextNode | MSXML3.IXMLDOMText | String data[In MarshalAs=19] | 43 | Y |
+| createComment | MSXML3.IXMLDOMComment | String data[In MarshalAs=19] | 44 | Y |
+| createCDATASection | MSXML3.IXMLDOMCDATASection | String data[In MarshalAs=19] | 45 | Y |
+| createProcessingInstruction | MSXML3.IXMLDOMProcessingInstruction | String target[In MarshalAs=19]; String data[In MarshalAs=19] | 46 | Y |
+| createAttribute | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 47 | Y |
+| createEntityReference | MSXML3.IXMLDOMEntityReference | String name[In MarshalAs=19] | 49 | Y |
+| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 50 | Y |
+| createNode | MSXML3.IXMLDOMNode | Object type[In MarshalAs=27]; String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 54 | Y |
+| nodeFromID | MSXML3.IXMLDOMNode | String idString[In MarshalAs=19] | 56 | Y |
+| load | Boolean | Object xmlSource[In MarshalAs=27] | 58 | Y |
+| abort | Void |  | 62 | Y |
+| loadXML | Boolean | String bstrXML[In MarshalAs=19] | 63 | Y |
+| save | Void | Object destination[In MarshalAs=27] | 64 | Y |
+| validate | MSXML3.IXMLDOMParseError |  | 203 | Y |
+| setProperty | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 204 | Y |
+| getProperty | Object | String name[In MarshalAs=19] | 205 | Y |
 
 #### 7 IXMLDOMDocument3
 - GUID: `{2933BF96-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMDocument2`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| doctype | MSXML3.IXMLDOMDocumentType | R | 38 |  |
-| implementation | MSXML3.IXMLDOMImplementation | R | 39 |  |
-| documentElement | MSXML3.IXMLDOMElement | RW | 40 |  |
-| readyState | Int32 | R | -525 |  |
-| parseError | MSXML3.IXMLDOMParseError | R | 59 |  |
-| url | String | R | 60 |  |
-| async | Boolean | RW | 61 |  |
-| validateOnParse | Boolean | RW | 65 |  |
-| resolveExternals | Boolean | RW | 66 |  |
-| preserveWhiteSpace | Boolean | RW | 67 |  |
-| onreadystatechange | Object | RW | 68 |  |
-| ondataavailable | Object | RW | 69 |  |
-| ontransformnode | Object | RW | 70 |  |
-| namespaces | MSXML3.IXMLDOMSchemaCollection | R | 201 |  |
-| schemas | Object | RW | 202 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| doctype | MSXML3.IXMLDOMDocumentType | R | 38 |  | Y |
+| implementation | MSXML3.IXMLDOMImplementation | R | 39 |  | Y |
+| documentElement | MSXML3.IXMLDOMElement | RW | 40 |  | Y |
+| readyState | Int32 | R | -525 |  | Y |
+| parseError | MSXML3.IXMLDOMParseError | R | 59 |  | Y |
+| url | String | R | 60 |  | Y |
+| async | Boolean | RW | 61 |  | Y |
+| validateOnParse | Boolean | RW | 65 |  | Y |
+| resolveExternals | Boolean | RW | 66 |  | Y |
+| preserveWhiteSpace | Boolean | RW | 67 |  | Y |
+| onreadystatechange | Object | RW | 68 |  | Y |
+| ondataavailable | Object | RW | 69 |  | Y |
+| ontransformnode | Object | RW | 70 |  | Y |
+| namespaces | MSXML3.IXMLDOMSchemaCollection | R | 201 |  | Y |
+| schemas | Object | RW | 202 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| createElement | MSXML3.IXMLDOMElement | String tagName[In MarshalAs=19] | 41 |
-| createDocumentFragment | MSXML3.IXMLDOMDocumentFragment |  | 42 |
-| createTextNode | MSXML3.IXMLDOMText | String data[In MarshalAs=19] | 43 |
-| createComment | MSXML3.IXMLDOMComment | String data[In MarshalAs=19] | 44 |
-| createCDATASection | MSXML3.IXMLDOMCDATASection | String data[In MarshalAs=19] | 45 |
-| createProcessingInstruction | MSXML3.IXMLDOMProcessingInstruction | String target[In MarshalAs=19]; String data[In MarshalAs=19] | 46 |
-| createAttribute | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 47 |
-| createEntityReference | MSXML3.IXMLDOMEntityReference | String name[In MarshalAs=19] | 49 |
-| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 50 |
-| createNode | MSXML3.IXMLDOMNode | Object type[In MarshalAs=27]; String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 54 |
-| nodeFromID | MSXML3.IXMLDOMNode | String idString[In MarshalAs=19] | 56 |
-| load | Boolean | Object xmlSource[In MarshalAs=27] | 58 |
-| abort | Void |  | 62 |
-| loadXML | Boolean | String bstrXML[In MarshalAs=19] | 63 |
-| save | Void | Object destination[In MarshalAs=27] | 64 |
-| validate | MSXML3.IXMLDOMParseError |  | 203 |
-| setProperty | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 204 |
-| getProperty | Object | String name[In MarshalAs=19] | 205 |
-| validateNode | MSXML3.IXMLDOMParseError | MSXML3.IXMLDOMNode node[In MarshalAs=28] | 208 |
-| importNode | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode node[In MarshalAs=28]; Boolean deep[In] | 209 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| createElement | MSXML3.IXMLDOMElement | String tagName[In MarshalAs=19] | 41 | Y |
+| createDocumentFragment | MSXML3.IXMLDOMDocumentFragment |  | 42 | Y |
+| createTextNode | MSXML3.IXMLDOMText | String data[In MarshalAs=19] | 43 | Y |
+| createComment | MSXML3.IXMLDOMComment | String data[In MarshalAs=19] | 44 | Y |
+| createCDATASection | MSXML3.IXMLDOMCDATASection | String data[In MarshalAs=19] | 45 | Y |
+| createProcessingInstruction | MSXML3.IXMLDOMProcessingInstruction | String target[In MarshalAs=19]; String data[In MarshalAs=19] | 46 | Y |
+| createAttribute | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 47 | Y |
+| createEntityReference | MSXML3.IXMLDOMEntityReference | String name[In MarshalAs=19] | 49 | Y |
+| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 50 | Y |
+| createNode | MSXML3.IXMLDOMNode | Object type[In MarshalAs=27]; String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 54 | Y |
+| nodeFromID | MSXML3.IXMLDOMNode | String idString[In MarshalAs=19] | 56 | Y |
+| load | Boolean | Object xmlSource[In MarshalAs=27] | 58 | Y |
+| abort | Void |  | 62 | Y |
+| loadXML | Boolean | String bstrXML[In MarshalAs=19] | 63 | Y |
+| save | Void | Object destination[In MarshalAs=27] | 64 | Y |
+| validate | MSXML3.IXMLDOMParseError |  | 203 | Y |
+| setProperty | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 204 | Y |
+| getProperty | Object | String name[In MarshalAs=19] | 205 | Y |
+| validateNode | MSXML3.IXMLDOMParseError | MSXML3.IXMLDOMNode node[In MarshalAs=28] | 208 | Y |
+| importNode | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode node[In MarshalAs=28]; Boolean deep[In] | 209 | Y |
 
 #### 8 IXMLDOMDocumentFragment
 - GUID: `{3EFAA413-272F-11D2-836F-0000F87A7782}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 9 IXMLDOMDocumentType
 - GUID: `{2933BF8B-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| name | String | R | 131 |  |
-| entities | MSXML3.IXMLDOMNamedNodeMap | R | 132 |  |
-| notations | MSXML3.IXMLDOMNamedNodeMap | R | 133 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| name | String | R | 131 |  | Y |
+| entities | MSXML3.IXMLDOMNamedNodeMap | R | 132 |  | Y |
+| notations | MSXML3.IXMLDOMNamedNodeMap | R | 133 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 10 IXMLDOMElement
 - GUID: `{2933BF86-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| tagName | String | R | 97 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| tagName | String | R | 97 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| getAttribute | Object | String name[In MarshalAs=19] | 99 |
-| setAttribute | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 100 |
-| removeAttribute | Void | String name[In MarshalAs=19] | 101 |
-| getAttributeNode | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 102 |
-| setAttributeNode | MSXML3.IXMLDOMAttribute | MSXML3.IXMLDOMAttribute DOMAttribute[In MarshalAs=28] | 103 |
-| removeAttributeNode | MSXML3.IXMLDOMAttribute | MSXML3.IXMLDOMAttribute DOMAttribute[In MarshalAs=28] | 104 |
-| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 105 |
-| normalize | Void |  | 106 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| getAttribute | Object | String name[In MarshalAs=19] | 99 | Y |
+| setAttribute | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 100 | Y |
+| removeAttribute | Void | String name[In MarshalAs=19] | 101 | Y |
+| getAttributeNode | MSXML3.IXMLDOMAttribute | String name[In MarshalAs=19] | 102 | Y |
+| setAttributeNode | MSXML3.IXMLDOMAttribute | MSXML3.IXMLDOMAttribute DOMAttribute[In MarshalAs=28] | 103 | Y |
+| removeAttributeNode | MSXML3.IXMLDOMAttribute | MSXML3.IXMLDOMAttribute DOMAttribute[In MarshalAs=28] | 104 | Y |
+| getElementsByTagName | MSXML3.IXMLDOMNodeList | String tagName[In MarshalAs=19] | 105 | Y |
+| normalize | Void |  | 106 | Y |
 
 #### 11 IXMLDOMEntity
 - GUID: `{2933BF8D-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| publicId | Object | R | 140 |  |
-| systemId | Object | R | 141 |  |
-| notationName | String | R | 142 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| publicId | Object | R | 140 |  | Y |
+| systemId | Object | R | 141 |  | Y |
+| notationName | String | R | 142 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 12 IXMLDOMEntityReference
 - GUID: `{2933BF8E-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 13 IXMLDOMImplementation
 - GUID: `{2933BF8F-7B36-11D2-B20E-00C04F983E60}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| hasFeature | Boolean | String feature[In MarshalAs=19]; String version[In MarshalAs=19] | 145 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| hasFeature | Boolean | String feature[In MarshalAs=19]; String version[In MarshalAs=19] | 145 | Y |
 
 #### 14 IXMLDOMNamedNodeMap
 - GUID: `{2933BF83-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | MSXML3.IXMLDOMNode | R | 0 | Int32 index[In] |
-| length | Int32 | R | 74 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | MSXML3.IXMLDOMNode | R | 0 | Int32 index[In] | Y |
+| length | Int32 | R | 74 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getNamedItem | MSXML3.IXMLDOMNode | String name[In MarshalAs=19] | 83 |
-| setNamedItem | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newItem[In MarshalAs=28] | 84 |
-| removeNamedItem | MSXML3.IXMLDOMNode | String name[In MarshalAs=19] | 85 |
-| getQualifiedItem | MSXML3.IXMLDOMNode | String baseName[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 87 |
-| removeQualifiedItem | MSXML3.IXMLDOMNode | String baseName[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 88 |
-| nextNode | MSXML3.IXMLDOMNode |  | 89 |
-| reset | Void |  | 90 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getNamedItem | MSXML3.IXMLDOMNode | String name[In MarshalAs=19] | 83 | Y |
+| setNamedItem | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newItem[In MarshalAs=28] | 84 | Y |
+| removeNamedItem | MSXML3.IXMLDOMNode | String name[In MarshalAs=19] | 85 | Y |
+| getQualifiedItem | MSXML3.IXMLDOMNode | String baseName[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 87 | Y |
+| removeQualifiedItem | MSXML3.IXMLDOMNode | String baseName[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 88 | Y |
+| nextNode | MSXML3.IXMLDOMNode |  | 89 | Y |
+| reset | Void |  | 90 | Y |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
 
 #### 15 IXMLDOMNode
 - GUID: `{2933BF80-7B36-11D2-B20E-00C04F983E60}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 16 IXMLDOMNodeList
 - GUID: `{2933BF82-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | MSXML3.IXMLDOMNode | R | 0 | Int32 index[In] |
-| length | Int32 | R | 74 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | MSXML3.IXMLDOMNode | R | 0 | Int32 index[In] | Y |
+| length | Int32 | R | 74 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| nextNode | MSXML3.IXMLDOMNode |  | 76 |
-| reset | Void |  | 77 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| nextNode | MSXML3.IXMLDOMNode |  | 76 | Y |
+| reset | Void |  | 77 | Y |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
 
 #### 17 IXMLDOMNotation
 - GUID: `{2933BF8C-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| publicId | Object | R | 136 |  |
-| systemId | Object | R | 137 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| publicId | Object | R | 136 |  | Y |
+| systemId | Object | R | 137 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 18 IXMLDOMParseError
 - GUID: `{3EFAA426-272F-11D2-836F-0000F87A7782}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| errorCode | Int32 | R | 0 |  |
-| url | String | R | 179 |  |
-| reason | String | R | 180 |  |
-| srcText | String | R | 181 |  |
-| line | Int32 | R | 182 |  |
-| linepos | Int32 | R | 183 |  |
-| filepos | Int32 | R | 184 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| errorCode | Int32 | R | 0 |  | Y |
+| url | String | R | 179 |  | Y |
+| reason | String | R | 180 |  | Y |
+| srcText | String | R | 181 |  | Y |
+| line | Int32 | R | 182 |  | Y |
+| linepos | Int32 | R | 183 |  | Y |
+| filepos | Int32 | R | 184 |  | Y |
 
 #### 19 IXMLDOMParseError2
 - GUID: `{3EFAA428-272F-11D2-836F-0000F87A7782}`
 - 直接父接口: `IXMLDOMParseError`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| errorCode | Int32 | R | 0 |  |
-| url | String | R | 179 |  |
-| reason | String | R | 180 |  |
-| srcText | String | R | 181 |  |
-| line | Int32 | R | 182 |  |
-| linepos | Int32 | R | 183 |  |
-| filepos | Int32 | R | 184 |  |
-| errorXPath | String | R | 190 |  |
-| allErrors | MSXML3.IXMLDOMParseErrorCollection | R | 187 |  |
-| errorParametersCount | Int32 | R | 189 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| errorCode | Int32 | R | 0 |  | Y |
+| url | String | R | 179 |  | Y |
+| reason | String | R | 180 |  | Y |
+| srcText | String | R | 181 |  | Y |
+| line | Int32 | R | 182 |  | Y |
+| linepos | Int32 | R | 183 |  | Y |
+| filepos | Int32 | R | 184 |  | Y |
+| errorXPath | String | R | 190 |  | Y |
+| allErrors | MSXML3.IXMLDOMParseErrorCollection | R | 187 |  | Y |
+| errorParametersCount | Int32 | R | 189 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| errorParameters | String | Int32 index[In] | 188 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| errorParameters | String | Int32 index[In] | 188 | Y |
 
 #### 20 IXMLDOMParseErrorCollection
 - GUID: `{3EFAA429-272F-11D2-836F-0000F87A7782}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | MSXML3.IXMLDOMParseError2 | R | 0 | Int32 index[In] |
-| length | Int32 | R | 193 |  |
-| next | MSXML3.IXMLDOMParseError2 | R | 194 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | MSXML3.IXMLDOMParseError2 | R | 0 | Int32 index[In] | Y |
+| length | Int32 | R | 193 |  | Y |
+| next | MSXML3.IXMLDOMParseError2 | R | 194 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| reset | Void |  | 195 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| reset | Void |  | 195 | Y |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
 
 #### 21 IXMLDOMProcessingInstruction
 - GUID: `{2933BF89-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| target | String | R | 127 |  |
-| data | String | RW | 128 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| target | String | R | 127 |  | Y |
+| data | String | RW | 128 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
 
 #### 22 IXMLDOMSchemaCollection
 - GUID: `{373984C8-B845-449B-91E7-45AC83036ADE}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| length | Int32 | R | 6 |  |
-| namespaceURI | String | R | 0 | Int32 index[In] |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| length | Int32 | R | 6 |  | Y |
+| namespaceURI | String | R | 0 | Int32 index[In] | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| add | Void | String namespaceURI[In MarshalAs=19]; Object var[In MarshalAs=27] | 3 |
-| get | MSXML3.IXMLDOMNode | String namespaceURI[In MarshalAs=19] | 4 |
-| remove | Void | String namespaceURI[In MarshalAs=19] | 5 |
-| addCollection | Void | MSXML3.IXMLDOMSchemaCollection otherCollection[In MarshalAs=28] | 8 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| add | Void | String namespaceURI[In MarshalAs=19]; Object var[In MarshalAs=27] | 3 | Y |
+| get | MSXML3.IXMLDOMNode | String namespaceURI[In MarshalAs=19] | 4 | Y |
+| remove | Void | String namespaceURI[In MarshalAs=19] | 5 | Y |
+| addCollection | Void | MSXML3.IXMLDOMSchemaCollection otherCollection[In MarshalAs=28] | 8 | Y |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
 
 #### 23 IXMLDOMSchemaCollection2
 - GUID: `{50EA08B0-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `IXMLDOMSchemaCollection`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| length | Int32 | R | 6 |  |
-| namespaceURI | String | R | 0 | Int32 index[In] |
-| validateOnLoad | Boolean | RW | 1420 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| length | Int32 | R | 6 |  | Y |
+| namespaceURI | String | R | 0 | Int32 index[In] | Y |
+| validateOnLoad | Boolean | RW | 1420 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| add | Void | String namespaceURI[In MarshalAs=19]; Object var[In MarshalAs=27] | 3 |
-| get | MSXML3.IXMLDOMNode | String namespaceURI[In MarshalAs=19] | 4 |
-| remove | Void | String namespaceURI[In MarshalAs=19] | 5 |
-| addCollection | Void | MSXML3.IXMLDOMSchemaCollection otherCollection[In MarshalAs=28] | 8 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
-| validate | Void |  | 1419 |
-| getSchema | MSXML3.ISchema | String namespaceURI[In MarshalAs=19] | 1421 |
-| getDeclaration | MSXML3.ISchemaItem | MSXML3.IXMLDOMNode node[In MarshalAs=28] | 1422 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| add | Void | String namespaceURI[In MarshalAs=19]; Object var[In MarshalAs=27] | 3 | Y |
+| get | MSXML3.IXMLDOMNode | String namespaceURI[In MarshalAs=19] | 4 | Y |
+| remove | Void | String namespaceURI[In MarshalAs=19] | 5 | Y |
+| addCollection | Void | MSXML3.IXMLDOMSchemaCollection otherCollection[In MarshalAs=28] | 8 | Y |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
+| validate | Void |  | 1419 | Y |
+| getSchema | MSXML3.ISchema | String namespaceURI[In MarshalAs=19] | 1421 | Y |
+| getDeclaration | MSXML3.ISchemaItem | MSXML3.IXMLDOMNode node[In MarshalAs=28] | 1422 | Y |
 
 #### 24 IXMLDOMSelection
 - GUID: `{AA634FC7-5888-44A7-A257-3A47150D3A0E}`
 - 直接父接口: `IXMLDOMNodeList`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | MSXML3.IXMLDOMNode | R | 0 | Int32 index[In] |
-| length | Int32 | R | 74 |  |
-| expr | String | RW | 81 |  |
-| context | MSXML3.IXMLDOMNode | RW | 82 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | MSXML3.IXMLDOMNode | R | 0 | Int32 index[In] | Y |
+| length | Int32 | R | 74 |  | Y |
+| expr | String | RW | 81 |  | Y |
+| context | MSXML3.IXMLDOMNode | RW | 82 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| nextNode | MSXML3.IXMLDOMNode |  | 76 |
-| reset | Void |  | 77 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
-| peekNode | MSXML3.IXMLDOMNode |  | 83 |
-| matches | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 84 |
-| removeNext | MSXML3.IXMLDOMNode |  | 85 |
-| removeAll | Void |  | 86 |
-| clone | MSXML3.IXMLDOMSelection |  | 87 |
-| getProperty | Object | String name[In MarshalAs=19] | 88 |
-| setProperty | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 89 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| nextNode | MSXML3.IXMLDOMNode |  | 76 | Y |
+| reset | Void |  | 77 | Y |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
+| peekNode | MSXML3.IXMLDOMNode |  | 83 | Y |
+| matches | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 84 | Y |
+| removeNext | MSXML3.IXMLDOMNode |  | 85 | Y |
+| removeAll | Void |  | 86 | Y |
+| clone | MSXML3.IXMLDOMSelection |  | 87 | Y |
+| getProperty | Object | String name[In MarshalAs=19] | 88 | Y |
+| setProperty | Void | String name[In MarshalAs=19]; Object value[In MarshalAs=27] | 89 | Y |
 
 #### 25 IXMLDOMText
 - GUID: `{2933BF87-7B36-11D2-B20E-00C04F983E60}`
 - 直接父接口: `IXMLDOMCharacterData`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
-| data | String | RW | 109 |  |
-| length | Int32 | R | 110 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | Y |
+| nodeValue | Object | RW | 3 |  | Y |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | Y |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | Y |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | Y |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | Y |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | Y |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | Y |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | Y |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | Y |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | Y |
+| nodeTypeString | String | R | 21 |  | Y |
+| text | String | RW | 24 |  | Y |
+| specified | Boolean | R | 22 |  | Y |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | Y |
+| nodeTypedValue | Object | RW | 25 |  | Y |
+| dataType | Object | RW | 26 |  | Y |
+| xml | String | R | 27 |  | Y |
+| parsed | Boolean | R | 31 |  | Y |
+| namespaceURI | String | R | 32 |  | Y |
+| prefix | String | R | 33 |  | Y |
+| baseName | String | R | 34 |  | Y |
+| data | String | RW | 109 |  | Y |
+| length | Int32 | R | 110 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| substringData | String | Int32 offset[In]; Int32 count[In] | 111 |
-| appendData | Void | String data[In MarshalAs=19] | 112 |
-| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 |
-| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 |
-| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 |
-| splitText | MSXML3.IXMLDOMText | Int32 offset[In] | 123 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | Y |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | Y |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | Y |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | Y |
+| hasChildNodes | Boolean |  | 17 | Y |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | Y |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | Y |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
+| substringData | String | Int32 offset[In]; Int32 count[In] | 111 | Y |
+| appendData | Void | String data[In MarshalAs=19] | 112 | Y |
+| insertData | Void | Int32 offset[In]; String data[In MarshalAs=19] | 113 | Y |
+| deleteData | Void | Int32 offset[In]; Int32 count[In] | 114 | Y |
+| replaceData | Void | Int32 offset[In]; Int32 count[In]; String data[In MarshalAs=19] | 115 | Y |
+| splitText | MSXML3.IXMLDOMText | Int32 offset[In] | 123 | Y |
 
 
 ### 2.2 DOM coclass aliases
@@ -1112,85 +1112,85 @@
 #### 35 IXSLProcessor
 - GUID: `{2933BF92-7B36-11D2-B20E-00C04F983E60}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| input | Object | RW | 2 |  |
-| ownerTemplate | MSXML3.IXSLTemplate | R | 3 |  |
-| startMode | String | R | 5 |  |
-| startModeURI | String | R | 6 |  |
-| output | Object | RW | 7 |  |
-| readyState | Int32 | R | 10 |  |
-| stylesheet | MSXML3.IXMLDOMNode | R | 13 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| input | Object | RW | 2 |  | Y |
+| ownerTemplate | MSXML3.IXSLTemplate | R | 3 |  | Y |
+| startMode | String | R | 5 |  | Y |
+| startModeURI | String | R | 6 |  | Y |
+| output | Object | RW | 7 |  | Y |
+| readyState | Int32 | R | 10 |  | Y |
+| stylesheet | MSXML3.IXMLDOMNode | R | 13 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| setStartMode | Void | String mode[In MarshalAs=19]; String namespaceURI[In Optional Default=""] | 4 |
-| transform | Boolean |  | 8 |
-| reset | Void |  | 9 |
-| addParameter | Void | String baseName[In MarshalAs=19]; Object parameter[In MarshalAs=27]; String namespaceURI[In Optional Default=""] | 11 |
-| addObject | Void | Object obj[In MarshalAs=26]; String namespaceURI[In MarshalAs=19] | 12 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| setStartMode | Void | String mode[In MarshalAs=19]; String namespaceURI[In Optional Default=""] | 4 | Y |
+| transform | Boolean |  | 8 | Y |
+| reset | Void |  | 9 | Y |
+| addParameter | Void | String baseName[In MarshalAs=19]; Object parameter[In MarshalAs=27]; String namespaceURI[In Optional Default=""] | 11 | Y |
+| addObject | Void | Object obj[In MarshalAs=26]; String namespaceURI[In MarshalAs=19] | 12 | Y |
 
 #### 36 IXSLTemplate
 - GUID: `{2933BF93-7B36-11D2-B20E-00C04F983E60}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| stylesheet | MSXML3.IXMLDOMNode | RW | 2 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| stylesheet | MSXML3.IXMLDOMNode | RW | 2 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| createProcessor | MSXML3.IXSLProcessor |  | 3 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| createProcessor | MSXML3.IXSLProcessor |  | 3 | Y |
 
 #### 37 IXTLRuntime
 - GUID: `{3EFAA425-272F-11D2-836F-0000F87A7782}`
 - 直接父接口: `IXMLDOMNode`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| nodeName | String | R | 2 |  |
-| nodeValue | Object | RW | 3 |  |
-| nodeType | MSXML3.DOMNodeType | R | 4 |  |
-| parentNode | MSXML3.IXMLDOMNode | R | 6 |  |
-| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  |
-| firstChild | MSXML3.IXMLDOMNode | R | 8 |  |
-| lastChild | MSXML3.IXMLDOMNode | R | 9 |  |
-| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  |
-| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  |
-| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  |
-| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  |
-| nodeTypeString | String | R | 21 |  |
-| text | String | RW | 24 |  |
-| specified | Boolean | R | 22 |  |
-| definition | MSXML3.IXMLDOMNode | R | 23 |  |
-| nodeTypedValue | Object | RW | 25 |  |
-| dataType | Object | RW | 26 |  |
-| xml | String | R | 27 |  |
-| parsed | Boolean | R | 31 |  |
-| namespaceURI | String | R | 32 |  |
-| prefix | String | R | 33 |  |
-| baseName | String | R | 34 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| nodeName | String | R | 2 |  | - |
+| nodeValue | Object | RW | 3 |  | - |
+| nodeType | MSXML3.DOMNodeType | R | 4 |  | - |
+| parentNode | MSXML3.IXMLDOMNode | R | 6 |  | - |
+| childNodes | MSXML3.IXMLDOMNodeList | R | 7 |  | - |
+| firstChild | MSXML3.IXMLDOMNode | R | 8 |  | - |
+| lastChild | MSXML3.IXMLDOMNode | R | 9 |  | - |
+| previousSibling | MSXML3.IXMLDOMNode | R | 10 |  | - |
+| nextSibling | MSXML3.IXMLDOMNode | R | 11 |  | - |
+| attributes | MSXML3.IXMLDOMNamedNodeMap | R | 12 |  | - |
+| ownerDocument | MSXML3.IXMLDOMDocument | R | 18 |  | - |
+| nodeTypeString | String | R | 21 |  | - |
+| text | String | RW | 24 |  | - |
+| specified | Boolean | R | 22 |  | - |
+| definition | MSXML3.IXMLDOMNode | R | 23 |  | - |
+| nodeTypedValue | Object | RW | 25 |  | - |
+| dataType | Object | RW | 26 |  | - |
+| xml | String | R | 27 |  | - |
+| parsed | Boolean | R | 31 |  | - |
+| namespaceURI | String | R | 32 |  | - |
+| prefix | String | R | 33 |  | - |
+| baseName | String | R | 34 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 |
-| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 |
-| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 |
-| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 |
-| hasChildNodes | Boolean |  | 17 |
-| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 |
-| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 |
-| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 |
-| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 |
-| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 |
-| uniqueID | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 187 |
-| depth | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 188 |
-| childNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 189 |
-| ancestorChildNumber | Int32 | String bstrNodeName[In MarshalAs=19]; MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 190 |
-| absoluteChildNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 191 |
-| formatIndex | String | Int32 lIndex[In]; String bstrFormat[In MarshalAs=19] | 192 |
-| formatNumber | String | Double dblNumber[In]; String bstrFormat[In MarshalAs=19] | 193 |
-| formatDate | String | Object varDate[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 194 |
-| formatTime | String | Object varTime[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 195 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| insertBefore | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; Object refChild[In MarshalAs=27] | 13 | - |
+| replaceChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28]; MSXML3.IXMLDOMNode oldChild[In MarshalAs=28] | 14 | - |
+| removeChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode childNode[In MarshalAs=28] | 15 | - |
+| appendChild | MSXML3.IXMLDOMNode | MSXML3.IXMLDOMNode newChild[In MarshalAs=28] | 16 | - |
+| hasChildNodes | Boolean |  | 17 | - |
+| cloneNode | MSXML3.IXMLDOMNode | Boolean deep[In] | 19 | - |
+| transformNode | String | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28] | 28 | - |
+| selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | - |
+| selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | - |
+| transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | - |
+| uniqueID | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 187 | - |
+| depth | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 188 | - |
+| childNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 189 | - |
+| ancestorChildNumber | Int32 | String bstrNodeName[In MarshalAs=19]; MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 190 | - |
+| absoluteChildNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 191 | - |
+| formatIndex | String | Int32 lIndex[In]; String bstrFormat[In MarshalAs=19] | 192 | - |
+| formatNumber | String | Double dblNumber[In]; String bstrFormat[In MarshalAs=19] | 193 | - |
+| formatDate | String | Object varDate[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 194 | - |
+| formatTime | String | Object varTime[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 195 | - |
 
 #### 38 XSLTemplate
 - GUID: `{2933BF93-7B36-11D2-B20E-00C04F983E60}`
@@ -1210,82 +1210,82 @@
 - GUID: `{2E9196BF-13BA-4DD4-91CA-6C571F281495}`
 - 直接父接口: `IXMLHTTPRequest`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| status | Int32 | R | 7 |  |
-| statusText | String | R | 8 |  |
-| responseXML | Object | R | 9 |  |
-| responseText | String | R | 10 |  |
-| responseBody | Object | R | 11 |  |
-| responseStream | Object | R | 12 |  |
-| readyState | Int32 | R | 13 |  |
-| onreadystatechange | Object | RW | 14 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| status | Int32 | R | 7 |  | Y |
+| statusText | String | R | 8 |  | Y |
+| responseXML | Object | R | 9 |  | Y |
+| responseText | String | R | 10 |  | Y |
+| responseBody | Object | R | 11 |  | Y |
+| responseStream | Object | R | 12 |  | Y |
+| readyState | Int32 | R | 13 |  | Y |
+| onreadystatechange | Object | RW | 14 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| open | Void | String bstrMethod[In MarshalAs=19]; String bstrUrl[In MarshalAs=19]; Object varAsync[In MarshalAs=27]; Object bstrUser[In MarshalAs=27]; Object bstrPassword[In MarshalAs=27] | 1 |
-| setRequestHeader | Void | String bstrHeader[In MarshalAs=19]; String bstrValue[In MarshalAs=19] | 2 |
-| getResponseHeader | String | String bstrHeader[In MarshalAs=19] | 3 |
-| getAllResponseHeaders | String |  | 4 |
-| send | Void | Object varBody[In MarshalAs=27] | 5 |
-| abort | Void |  | 6 |
-| setTimeouts | Void | Int32 resolveTimeout[In]; Int32 connectTimeout[In]; Int32 sendTimeout[In]; Int32 receiveTimeout[In] | 15 |
-| waitForResponse | Boolean | Object timeoutInSeconds[In MarshalAs=27] | 16 |
-| getOption | Object | MSXML3.SERVERXMLHTTP_OPTION option[In] | 17 |
-| setOption | Void | MSXML3.SERVERXMLHTTP_OPTION option[In]; Object value[In MarshalAs=27] | 18 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| open | Void | String bstrMethod[In MarshalAs=19]; String bstrUrl[In MarshalAs=19]; Object varAsync[In MarshalAs=27]; Object bstrUser[In MarshalAs=27]; Object bstrPassword[In MarshalAs=27] | 1 | Y |
+| setRequestHeader | Void | String bstrHeader[In MarshalAs=19]; String bstrValue[In MarshalAs=19] | 2 | Y |
+| getResponseHeader | String | String bstrHeader[In MarshalAs=19] | 3 | Y |
+| getAllResponseHeaders | String |  | 4 | Y |
+| send | Void | Object varBody[In MarshalAs=27] | 5 | Y |
+| abort | Void |  | 6 | Y |
+| setTimeouts | Void | Int32 resolveTimeout[In]; Int32 connectTimeout[In]; Int32 sendTimeout[In]; Int32 receiveTimeout[In] | 15 | Y |
+| waitForResponse | Boolean | Object timeoutInSeconds[In MarshalAs=27] | 16 | Y |
+| getOption | Object | MSXML3.SERVERXMLHTTP_OPTION option[In] | 17 | Y |
+| setOption | Void | MSXML3.SERVERXMLHTTP_OPTION option[In]; Object value[In MarshalAs=27] | 18 | Y |
 
 #### 42 IServerXMLHTTPRequest2
 - GUID: `{2E01311B-C322-4B0A-BD77-B90CFDC8DCE7}`
 - 直接父接口: `IServerXMLHTTPRequest`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| status | Int32 | R | 7 |  |
-| statusText | String | R | 8 |  |
-| responseXML | Object | R | 9 |  |
-| responseText | String | R | 10 |  |
-| responseBody | Object | R | 11 |  |
-| responseStream | Object | R | 12 |  |
-| readyState | Int32 | R | 13 |  |
-| onreadystatechange | Object | RW | 14 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| status | Int32 | R | 7 |  | Y |
+| statusText | String | R | 8 |  | Y |
+| responseXML | Object | R | 9 |  | Y |
+| responseText | String | R | 10 |  | Y |
+| responseBody | Object | R | 11 |  | Y |
+| responseStream | Object | R | 12 |  | Y |
+| readyState | Int32 | R | 13 |  | Y |
+| onreadystatechange | Object | RW | 14 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| open | Void | String bstrMethod[In MarshalAs=19]; String bstrUrl[In MarshalAs=19]; Object varAsync[In MarshalAs=27]; Object bstrUser[In MarshalAs=27]; Object bstrPassword[In MarshalAs=27] | 1 |
-| setRequestHeader | Void | String bstrHeader[In MarshalAs=19]; String bstrValue[In MarshalAs=19] | 2 |
-| getResponseHeader | String | String bstrHeader[In MarshalAs=19] | 3 |
-| getAllResponseHeaders | String |  | 4 |
-| send | Void | Object varBody[In MarshalAs=27] | 5 |
-| abort | Void |  | 6 |
-| setTimeouts | Void | Int32 resolveTimeout[In]; Int32 connectTimeout[In]; Int32 sendTimeout[In]; Int32 receiveTimeout[In] | 15 |
-| waitForResponse | Boolean | Object timeoutInSeconds[In MarshalAs=27] | 16 |
-| getOption | Object | MSXML3.SERVERXMLHTTP_OPTION option[In] | 17 |
-| setOption | Void | MSXML3.SERVERXMLHTTP_OPTION option[In]; Object value[In MarshalAs=27] | 18 |
-| setProxy | Void | MSXML3.SXH_PROXY_SETTING proxySetting[In]; Object varProxyServer[In MarshalAs=27]; Object varBypassList[In MarshalAs=27] | 19 |
-| setProxyCredentials | Void | String bstrUserName[In MarshalAs=19]; String bstrPassword[In MarshalAs=19] | 20 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| open | Void | String bstrMethod[In MarshalAs=19]; String bstrUrl[In MarshalAs=19]; Object varAsync[In MarshalAs=27]; Object bstrUser[In MarshalAs=27]; Object bstrPassword[In MarshalAs=27] | 1 | Y |
+| setRequestHeader | Void | String bstrHeader[In MarshalAs=19]; String bstrValue[In MarshalAs=19] | 2 | Y |
+| getResponseHeader | String | String bstrHeader[In MarshalAs=19] | 3 | Y |
+| getAllResponseHeaders | String |  | 4 | Y |
+| send | Void | Object varBody[In MarshalAs=27] | 5 | Y |
+| abort | Void |  | 6 | Y |
+| setTimeouts | Void | Int32 resolveTimeout[In]; Int32 connectTimeout[In]; Int32 sendTimeout[In]; Int32 receiveTimeout[In] | 15 | Y |
+| waitForResponse | Boolean | Object timeoutInSeconds[In MarshalAs=27] | 16 | Y |
+| getOption | Object | MSXML3.SERVERXMLHTTP_OPTION option[In] | 17 | Y |
+| setOption | Void | MSXML3.SERVERXMLHTTP_OPTION option[In]; Object value[In MarshalAs=27] | 18 | Y |
+| setProxy | Void | MSXML3.SXH_PROXY_SETTING proxySetting[In]; Object varProxyServer[In MarshalAs=27]; Object varBypassList[In MarshalAs=27] | 19 | Y |
+| setProxyCredentials | Void | String bstrUserName[In MarshalAs=19]; String bstrPassword[In MarshalAs=19] | 20 | Y |
 
 #### 43 IXMLHTTPRequest
 - GUID: `{ED8C108D-4349-11D2-91A4-00C04F7969E8}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| status | Int32 | R | 7 |  |
-| statusText | String | R | 8 |  |
-| responseXML | Object | R | 9 |  |
-| responseText | String | R | 10 |  |
-| responseBody | Object | R | 11 |  |
-| responseStream | Object | R | 12 |  |
-| readyState | Int32 | R | 13 |  |
-| onreadystatechange | Object | RW | 14 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| status | Int32 | R | 7 |  | Y |
+| statusText | String | R | 8 |  | Y |
+| responseXML | Object | R | 9 |  | Y |
+| responseText | String | R | 10 |  | Y |
+| responseBody | Object | R | 11 |  | Y |
+| responseStream | Object | R | 12 |  | Y |
+| readyState | Int32 | R | 13 |  | Y |
+| onreadystatechange | Object | RW | 14 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| open | Void | String bstrMethod[In MarshalAs=19]; String bstrUrl[In MarshalAs=19]; Object varAsync[In MarshalAs=27]; Object bstrUser[In MarshalAs=27]; Object bstrPassword[In MarshalAs=27] | 1 |
-| setRequestHeader | Void | String bstrHeader[In MarshalAs=19]; String bstrValue[In MarshalAs=19] | 2 |
-| getResponseHeader | String | String bstrHeader[In MarshalAs=19] | 3 |
-| getAllResponseHeaders | String |  | 4 |
-| send | Void | Object varBody[In MarshalAs=27] | 5 |
-| abort | Void |  | 6 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| open | Void | String bstrMethod[In MarshalAs=19]; String bstrUrl[In MarshalAs=19]; Object varAsync[In MarshalAs=27]; Object bstrUser[In MarshalAs=27]; Object bstrPassword[In MarshalAs=27] | 1 | Y |
+| setRequestHeader | Void | String bstrHeader[In MarshalAs=19]; String bstrValue[In MarshalAs=19] | 2 | Y |
+| getResponseHeader | String | String bstrHeader[In MarshalAs=19] | 3 | Y |
+| getAllResponseHeaders | String |  | 4 | Y |
+| send | Void | Object varBody[In MarshalAs=27] | 5 | Y |
+| abort | Void |  | 6 | Y |
 
 #### 44 ServerXMLHTTP
 - GUID: `{2E9196BF-13BA-4DD4-91CA-6C571F281495}`
@@ -1312,272 +1312,272 @@
 #### 49 ISAXAttributes
 - GUID: `{F078ABE1-45D2-4832-91EA-4466CE2F25C9}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getLength | Int32 |  |  |
-| getURI | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out] |  |
-| getLocalName | Void | Int32 nIndex[In]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out] |  |
-| getQName | Void | Int32 nIndex[In]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  |
-| getName | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  |
-| getIndexFromName | Int32 | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In] |  |
-| getIndexFromQName | Int32 | UInt16& pwchQName[In]; Int32 cchQName[In] |  |
-| getType | Void | Int32 nIndex[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  |
-| getTypeFromName | Void | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  |
-| getTypeFromQName | Void | UInt16& pwchQName[In]; Int32 cchQName[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  |
-| getValue | Void | Int32 nIndex[In]; IntPtr ppwchValue[Out]; Int32& pcchValue[Out] |  |
-| getValueFromName | Void | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; IntPtr ppwchValue[Out]; Int32& pcchValue[Out] |  |
-| getValueFromQName | Void | UInt16& pwchQName[In]; Int32 cchQName[In]; IntPtr ppwchValue[Out]; Int32& pcchValue[Out] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getLength | Int32 |  |  | - |
+| getURI | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out] |  | - |
+| getLocalName | Void | Int32 nIndex[In]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out] |  | - |
+| getQName | Void | Int32 nIndex[In]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  | - |
+| getName | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  | - |
+| getIndexFromName | Int32 | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In] |  | - |
+| getIndexFromQName | Int32 | UInt16& pwchQName[In]; Int32 cchQName[In] |  | - |
+| getType | Void | Int32 nIndex[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  | - |
+| getTypeFromName | Void | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  | - |
+| getTypeFromQName | Void | UInt16& pwchQName[In]; Int32 cchQName[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  | - |
+| getValue | Void | Int32 nIndex[In]; IntPtr ppwchValue[Out]; Int32& pcchValue[Out] |  | - |
+| getValueFromName | Void | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; IntPtr ppwchValue[Out]; Int32& pcchValue[Out] |  | - |
+| getValueFromQName | Void | UInt16& pwchQName[In]; Int32 cchQName[In]; IntPtr ppwchValue[Out]; Int32& pcchValue[Out] |  | - |
 
 #### 50 ISAXContentHandler
 - GUID: `{1545CDFA-9E4E-4497-A8A4-2BF7D0112C44}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| putDocumentLocator | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28] |  |
-| startDocument | Void |  |  |
-| endDocument | Void |  |  |
-| startPrefixMapping | Void | UInt16& pwchPrefix[In]; Int32 cchPrefix[In]; UInt16& pwchUri[In]; Int32 cchUri[In] |  |
-| endPrefixMapping | Void | UInt16& pwchPrefix[In]; Int32 cchPrefix[In] |  |
-| startElement | Void | UInt16& pwchNamespaceUri[In]; Int32 cchNamespaceUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; UInt16& pwchQName[In]; Int32 cchQName[In]; MSXML3.ISAXAttributes pAttributes[In MarshalAs=28] |  |
-| endElement | Void | UInt16& pwchNamespaceUri[In]; Int32 cchNamespaceUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; UInt16& pwchQName[In]; Int32 cchQName[In] |  |
-| characters | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  |
-| ignorableWhitespace | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  |
-| processingInstruction | Void | UInt16& pwchTarget[In]; Int32 cchTarget[In]; UInt16& pwchData[In]; Int32 cchData[In] |  |
-| skippedEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| putDocumentLocator | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28] |  | - |
+| startDocument | Void |  |  | - |
+| endDocument | Void |  |  | - |
+| startPrefixMapping | Void | UInt16& pwchPrefix[In]; Int32 cchPrefix[In]; UInt16& pwchUri[In]; Int32 cchUri[In] |  | - |
+| endPrefixMapping | Void | UInt16& pwchPrefix[In]; Int32 cchPrefix[In] |  | - |
+| startElement | Void | UInt16& pwchNamespaceUri[In]; Int32 cchNamespaceUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; UInt16& pwchQName[In]; Int32 cchQName[In]; MSXML3.ISAXAttributes pAttributes[In MarshalAs=28] |  | - |
+| endElement | Void | UInt16& pwchNamespaceUri[In]; Int32 cchNamespaceUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In]; UInt16& pwchQName[In]; Int32 cchQName[In] |  | - |
+| characters | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  | - |
+| ignorableWhitespace | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  | - |
+| processingInstruction | Void | UInt16& pwchTarget[In]; Int32 cchTarget[In]; UInt16& pwchData[In]; Int32 cchData[In] |  | - |
+| skippedEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | - |
 
 #### 51 ISAXDeclHandler
 - GUID: `{862629AC-771A-47B2-8337-4E6843C1BE90}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| elementDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchModel[In]; Int32 cchModel[In] |  |
-| attributeDecl | Void | UInt16& pwchElementName[In]; Int32 cchElementName[In]; UInt16& pwchAttributeName[In]; Int32 cchAttributeName[In]; UInt16& pwchType[In]; Int32 cchType[In]; UInt16& pwchValueDefault[In]; Int32 cchValueDefault[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  |
-| internalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  |
-| externalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| elementDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchModel[In]; Int32 cchModel[In] |  | - |
+| attributeDecl | Void | UInt16& pwchElementName[In]; Int32 cchElementName[In]; UInt16& pwchAttributeName[In]; Int32 cchAttributeName[In]; UInt16& pwchType[In]; Int32 cchType[In]; UInt16& pwchValueDefault[In]; Int32 cchValueDefault[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  | - |
+| internalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  | - |
+| externalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | - |
 
 #### 52 ISAXDTDHandler
 - GUID: `{E15C1BAF-AFB3-4D60-8C36-19A8C45DEFED}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| notationDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  |
-| unparsedEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In]; UInt16& pwchNotationName[In]; Int32 cchNotationName[In] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| notationDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | - |
+| unparsedEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In]; UInt16& pwchNotationName[In]; Int32 cchNotationName[In] |  | - |
 
 #### 53 ISAXEntityResolver
 - GUID: `{99BCA7BD-E8C4-4D5F-A0CF-6D907901FF07}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| resolveEntity | Object | UInt16& pwchPublicId[In]; UInt16& pwchSystemId[In] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| resolveEntity | Object | UInt16& pwchPublicId[In]; UInt16& pwchSystemId[In] |  | - |
 
 #### 54 ISAXErrorHandler
 - GUID: `{A60511C4-CCF5-479E-98A3-DC8DC545B7D0}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| error | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  |
-| fatalError | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  |
-| ignorableWarning | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| error | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | - |
+| fatalError | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | - |
+| ignorableWarning | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | - |
 
 #### 55 ISAXLexicalHandler
 - GUID: `{7F85D5F5-47A8-4497-BDA5-84BA04819EA6}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| startDTD | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  |
-| endDTD | Void |  |  |
-| startEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  |
-| endEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  |
-| startCDATA | Void |  |  |
-| endCDATA | Void |  |  |
-| comment | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| startDTD | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | - |
+| endDTD | Void |  |  | - |
+| startEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | - |
+| endEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | - |
+| startCDATA | Void |  |  | - |
+| endCDATA | Void |  |  | - |
+| comment | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  | - |
 
 #### 56 ISAXLocator
 - GUID: `{9B7E472A-0DE4-4640-BFF3-84D38A051C31}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getColumnNumber | Int32 |  |  |
-| getLineNumber | Int32 |  |  |
-| getPublicId | IntPtr |  |  |
-| getSystemId | IntPtr |  |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getColumnNumber | Int32 |  |  | - |
+| getLineNumber | Int32 |  |  | - |
+| getPublicId | IntPtr |  |  | - |
+| getSystemId | IntPtr |  |  | - |
 
 #### 57 ISAXXMLFilter
 - GUID: `{70409222-CA09-4475-ACB8-40312FE8D145}`
 - 直接父接口: `ISAXXMLReader`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getFeature | Boolean | UInt16& pwchName[In] |  |
-| putFeature | Void | UInt16& pwchName[In]; Boolean vfValue[In] |  |
-| getProperty | Object | UInt16& pwchName[In] |  |
-| putProperty | Void | UInt16& pwchName[In]; Object varValue[In MarshalAs=27] |  |
-| getEntityResolver | MSXML3.ISAXEntityResolver |  |  |
-| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  |
-| getContentHandler | MSXML3.ISAXContentHandler |  |  |
-| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  |
-| getDTDHandler | MSXML3.ISAXDTDHandler |  |  |
-| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  |
-| getErrorHandler | MSXML3.ISAXErrorHandler |  |  |
-| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  |
-| getBaseURL | IntPtr |  |  |
-| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  |
-| getSecureBaseURL | IntPtr |  |  |
-| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  |
-| parse | Void | Object varInput[In MarshalAs=27] |  |
-| parseURL | Void | UInt16& pwchUrl[In] |  |
-| getParent | MSXML3.ISAXXMLReader |  |  |
-| putParent | Void | MSXML3.ISAXXMLReader pReader[In MarshalAs=28] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getFeature | Boolean | UInt16& pwchName[In] |  | - |
+| putFeature | Void | UInt16& pwchName[In]; Boolean vfValue[In] |  | - |
+| getProperty | Object | UInt16& pwchName[In] |  | - |
+| putProperty | Void | UInt16& pwchName[In]; Object varValue[In MarshalAs=27] |  | - |
+| getEntityResolver | MSXML3.ISAXEntityResolver |  |  | - |
+| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  | - |
+| getContentHandler | MSXML3.ISAXContentHandler |  |  | - |
+| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  | - |
+| getDTDHandler | MSXML3.ISAXDTDHandler |  |  | - |
+| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  | - |
+| getErrorHandler | MSXML3.ISAXErrorHandler |  |  | - |
+| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  | - |
+| getBaseURL | IntPtr |  |  | - |
+| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  | - |
+| getSecureBaseURL | IntPtr |  |  | - |
+| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  | - |
+| parse | Void | Object varInput[In MarshalAs=27] |  | - |
+| parseURL | Void | UInt16& pwchUrl[In] |  | - |
+| getParent | MSXML3.ISAXXMLReader |  |  | - |
+| putParent | Void | MSXML3.ISAXXMLReader pReader[In MarshalAs=28] |  | - |
 
 #### 58 ISAXXMLReader
 - GUID: `{A4F96ED0-F829-476E-81C0-CDC7BD2A0802}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getFeature | Boolean | UInt16& pwchName[In] |  |
-| putFeature | Void | UInt16& pwchName[In]; Boolean vfValue[In] |  |
-| getProperty | Object | UInt16& pwchName[In] |  |
-| putProperty | Void | UInt16& pwchName[In]; Object varValue[In MarshalAs=27] |  |
-| getEntityResolver | MSXML3.ISAXEntityResolver |  |  |
-| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  |
-| getContentHandler | MSXML3.ISAXContentHandler |  |  |
-| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  |
-| getDTDHandler | MSXML3.ISAXDTDHandler |  |  |
-| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  |
-| getErrorHandler | MSXML3.ISAXErrorHandler |  |  |
-| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  |
-| getBaseURL | IntPtr |  |  |
-| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  |
-| getSecureBaseURL | IntPtr |  |  |
-| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  |
-| parse | Void | Object varInput[In MarshalAs=27] |  |
-| parseURL | Void | UInt16& pwchUrl[In] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getFeature | Boolean | UInt16& pwchName[In] |  | - |
+| putFeature | Void | UInt16& pwchName[In]; Boolean vfValue[In] |  | - |
+| getProperty | Object | UInt16& pwchName[In] |  | - |
+| putProperty | Void | UInt16& pwchName[In]; Object varValue[In MarshalAs=27] |  | - |
+| getEntityResolver | MSXML3.ISAXEntityResolver |  |  | - |
+| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  | - |
+| getContentHandler | MSXML3.ISAXContentHandler |  |  | - |
+| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  | - |
+| getDTDHandler | MSXML3.ISAXDTDHandler |  |  | - |
+| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  | - |
+| getErrorHandler | MSXML3.ISAXErrorHandler |  |  | - |
+| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  | - |
+| getBaseURL | IntPtr |  |  | - |
+| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  | - |
+| getSecureBaseURL | IntPtr |  |  | - |
+| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  | - |
+| parse | Void | Object varInput[In MarshalAs=27] |  | - |
+| parseURL | Void | UInt16& pwchUrl[In] |  | - |
 
 #### 59 IVBSAXAttributes
 - GUID: `{10DC0586-132B-4CAC-8BB3-DB00AC8B7EE0}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| length | Int32 | R | 1344 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| length | Int32 | R | 1344 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getURI | String | Int32 nIndex[In] | 1345 |
-| getLocalName | String | Int32 nIndex[In] | 1346 |
-| getQName | String | Int32 nIndex[In] | 1347 |
-| getIndexFromName | Int32 | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19] | 1348 |
-| getIndexFromQName | Int32 | String strQName[In MarshalAs=19] | 1349 |
-| getType | String | Int32 nIndex[In] | 1350 |
-| getTypeFromName | String | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19] | 1351 |
-| getTypeFromQName | String | String strQName[In MarshalAs=19] | 1352 |
-| getValue | String | Int32 nIndex[In] | 1353 |
-| getValueFromName | String | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19] | 1354 |
-| getValueFromQName | String | String strQName[In MarshalAs=19] | 1355 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getURI | String | Int32 nIndex[In] | 1345 | - |
+| getLocalName | String | Int32 nIndex[In] | 1346 | - |
+| getQName | String | Int32 nIndex[In] | 1347 | - |
+| getIndexFromName | Int32 | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19] | 1348 | - |
+| getIndexFromQName | Int32 | String strQName[In MarshalAs=19] | 1349 | - |
+| getType | String | Int32 nIndex[In] | 1350 | - |
+| getTypeFromName | String | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19] | 1351 | - |
+| getTypeFromQName | String | String strQName[In MarshalAs=19] | 1352 | - |
+| getValue | String | Int32 nIndex[In] | 1353 | - |
+| getValueFromName | String | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19] | 1354 | - |
+| getValueFromQName | String | String strQName[In MarshalAs=19] | 1355 | - |
 
 #### 60 IVBSAXContentHandler
 - GUID: `{2ED7290A-4DD5-4B46-BB26-4E4155E77FAA}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| documentLocator | MSXML3.IVBSAXLocator | RW | 1322 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| documentLocator | MSXML3.IVBSAXLocator | RW | 1322 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| startDocument | Void |  | 1323 |
-| endDocument | Void |  | 1324 |
-| startPrefixMapping | Void | String& strPrefix[In Out MarshalAs=19]; String& strURI[In Out MarshalAs=19] | 1325 |
-| endPrefixMapping | Void | String& strPrefix[In Out MarshalAs=19] | 1326 |
-| startElement | Void | String& strNamespaceURI[In Out MarshalAs=19]; String& strLocalName[In Out MarshalAs=19]; String& strQName[In Out MarshalAs=19]; MSXML3.IVBSAXAttributes oAttributes[In MarshalAs=28] | 1327 |
-| endElement | Void | String& strNamespaceURI[In Out MarshalAs=19]; String& strLocalName[In Out MarshalAs=19]; String& strQName[In Out MarshalAs=19] | 1328 |
-| characters | Void | String& strChars[In Out MarshalAs=19] | 1329 |
-| ignorableWhitespace | Void | String& strChars[In Out MarshalAs=19] | 1330 |
-| processingInstruction | Void | String& strTarget[In Out MarshalAs=19]; String& strData[In Out MarshalAs=19] | 1331 |
-| skippedEntity | Void | String& strName[In Out MarshalAs=19] | 1332 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| startDocument | Void |  | 1323 | - |
+| endDocument | Void |  | 1324 | - |
+| startPrefixMapping | Void | String& strPrefix[In Out MarshalAs=19]; String& strURI[In Out MarshalAs=19] | 1325 | - |
+| endPrefixMapping | Void | String& strPrefix[In Out MarshalAs=19] | 1326 | - |
+| startElement | Void | String& strNamespaceURI[In Out MarshalAs=19]; String& strLocalName[In Out MarshalAs=19]; String& strQName[In Out MarshalAs=19]; MSXML3.IVBSAXAttributes oAttributes[In MarshalAs=28] | 1327 | - |
+| endElement | Void | String& strNamespaceURI[In Out MarshalAs=19]; String& strLocalName[In Out MarshalAs=19]; String& strQName[In Out MarshalAs=19] | 1328 | - |
+| characters | Void | String& strChars[In Out MarshalAs=19] | 1329 | - |
+| ignorableWhitespace | Void | String& strChars[In Out MarshalAs=19] | 1330 | - |
+| processingInstruction | Void | String& strTarget[In Out MarshalAs=19]; String& strData[In Out MarshalAs=19] | 1331 | - |
+| skippedEntity | Void | String& strName[In Out MarshalAs=19] | 1332 | - |
 
 #### 61 IVBSAXDeclHandler
 - GUID: `{E8917260-7579-4BE1-B5DD-7AFBFA6F077B}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| elementDecl | Void | String& strName[In Out MarshalAs=19]; String& strModel[In Out MarshalAs=19] | 1367 |
-| attributeDecl | Void | String& strElementName[In Out MarshalAs=19]; String& strAttributeName[In Out MarshalAs=19]; String& strType[In Out MarshalAs=19]; String& strValueDefault[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1368 |
-| internalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1369 |
-| externalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1370 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| elementDecl | Void | String& strName[In Out MarshalAs=19]; String& strModel[In Out MarshalAs=19] | 1367 | - |
+| attributeDecl | Void | String& strElementName[In Out MarshalAs=19]; String& strAttributeName[In Out MarshalAs=19]; String& strType[In Out MarshalAs=19]; String& strValueDefault[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1368 | - |
+| internalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1369 | - |
+| externalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1370 | - |
 
 #### 62 IVBSAXDTDHandler
 - GUID: `{24FB3297-302D-4620-BA39-3A732D850558}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| notationDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1335 |
-| unparsedEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19]; String& strNotationName[In Out MarshalAs=19] | 1336 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| notationDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1335 | - |
+| unparsedEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19]; String& strNotationName[In Out MarshalAs=19] | 1336 | - |
 
 #### 63 IVBSAXEntityResolver
 - GUID: `{0C05D096-F45B-4ACA-AD1A-AA0BC25518DC}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| resolveEntity | Object | String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1319 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| resolveEntity | Object | String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1319 | - |
 
 #### 64 IVBSAXErrorHandler
 - GUID: `{D963D3FE-173C-4862-9095-B92F66995F52}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| error | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1339 |
-| fatalError | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1340 |
-| ignorableWarning | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1341 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| error | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1339 | - |
+| fatalError | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1340 | - |
+| ignorableWarning | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1341 | - |
 
 #### 65 IVBSAXLexicalHandler
 - GUID: `{032AAC35-8C0E-4D9D-979F-E3B702935576}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| startDTD | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1358 |
-| endDTD | Void |  | 1359 |
-| startEntity | Void | String& strName[In Out MarshalAs=19] | 1360 |
-| endEntity | Void | String& strName[In Out MarshalAs=19] | 1361 |
-| startCDATA | Void |  | 1362 |
-| endCDATA | Void |  | 1363 |
-| comment | Void | String& strChars[In Out MarshalAs=19] | 1364 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| startDTD | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1358 | - |
+| endDTD | Void |  | 1359 | - |
+| startEntity | Void | String& strName[In Out MarshalAs=19] | 1360 | - |
+| endEntity | Void | String& strName[In Out MarshalAs=19] | 1361 | - |
+| startCDATA | Void |  | 1362 | - |
+| endCDATA | Void |  | 1363 | - |
+| comment | Void | String& strChars[In Out MarshalAs=19] | 1364 | - |
 
 #### 66 IVBSAXLocator
 - GUID: `{796E7AC5-5AA2-4EFF-ACAD-3FAAF01A3288}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| columnNumber | Int32 | R | 1313 |  |
-| lineNumber | Int32 | R | 1314 |  |
-| publicId | String | R | 1315 |  |
-| systemId | String | R | 1316 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| columnNumber | Int32 | R | 1313 |  | - |
+| lineNumber | Int32 | R | 1314 |  | - |
+| publicId | String | R | 1315 |  | - |
+| systemId | String | R | 1316 |  | - |
 
 #### 67 IVBSAXXMLFilter
 - GUID: `{1299EB1B-5B88-433E-82DE-82CA75AD4E04}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| parent | MSXML3.IVBSAXXMLReader | RW | 1309 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| parent | MSXML3.IVBSAXXMLReader | RW | 1309 |  | - |
 
 #### 68 IVBSAXXMLReader
 - GUID: `{8C033CAA-6CD6-4F73-B728-4531AF74945F}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| entityResolver | MSXML3.IVBSAXEntityResolver | RW | 1286 |  |
-| contentHandler | MSXML3.IVBSAXContentHandler | RW | 1287 |  |
-| dtdHandler | MSXML3.IVBSAXDTDHandler | RW | 1288 |  |
-| errorHandler | MSXML3.IVBSAXErrorHandler | RW | 1289 |  |
-| baseURL | String | RW | 1290 |  |
-| secureBaseURL | String | RW | 1291 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| entityResolver | MSXML3.IVBSAXEntityResolver | RW | 1286 |  | - |
+| contentHandler | MSXML3.IVBSAXContentHandler | RW | 1287 |  | - |
+| dtdHandler | MSXML3.IVBSAXDTDHandler | RW | 1288 |  | - |
+| errorHandler | MSXML3.IVBSAXErrorHandler | RW | 1289 |  | - |
+| baseURL | String | RW | 1290 |  | - |
+| secureBaseURL | String | RW | 1291 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getFeature | Boolean | String strName[In MarshalAs=19] | 1282 |
-| putFeature | Void | String strName[In MarshalAs=19]; Boolean fValue[In] | 1283 |
-| getProperty | Object | String strName[In MarshalAs=19] | 1284 |
-| putProperty | Void | String strName[In MarshalAs=19]; Object varValue[In MarshalAs=27] | 1285 |
-| parse | Void | Object varInput[In MarshalAs=27] | 1292 |
-| parseURL | Void | String strURL[In MarshalAs=19] | 1293 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getFeature | Boolean | String strName[In MarshalAs=19] | 1282 | - |
+| putFeature | Void | String strName[In MarshalAs=19]; Boolean fValue[In] | 1283 | - |
+| getProperty | Object | String strName[In MarshalAs=19] | 1284 | - |
+| putProperty | Void | String strName[In MarshalAs=19]; Object varValue[In MarshalAs=27] | 1285 | - |
+| parse | Void | Object varInput[In MarshalAs=27] | 1292 | - |
+| parseURL | Void | String strURL[In MarshalAs=19] | 1293 | - |
 
 #### 69 SAXAttributes
 - GUID: `{F10D27CC-3EC0-415C-8ED8-77AB1C5E7262}`
@@ -1600,118 +1600,118 @@
 #### 73 IMXAttributes
 - GUID: `{F10D27CC-3EC0-415C-8ED8-77AB1C5E7262}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| addAttribute | Void | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19]; String strQName[In MarshalAs=19]; String strType[In MarshalAs=19]; String strValue[In MarshalAs=19] | 1373 |
-| addAttributeFromIndex | Void | Object varAtts[In MarshalAs=27]; Int32 nIndex[In] | 1383 |
-| clear | Void |  | 1374 |
-| removeAttribute | Void | Int32 nIndex[In] | 1375 |
-| setAttribute | Void | Int32 nIndex[In]; String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19]; String strQName[In MarshalAs=19]; String strType[In MarshalAs=19]; String strValue[In MarshalAs=19] | 1376 |
-| setAttributes | Void | Object varAtts[In MarshalAs=27] | 1377 |
-| setLocalName | Void | Int32 nIndex[In]; String strLocalName[In MarshalAs=19] | 1378 |
-| setQName | Void | Int32 nIndex[In]; String strQName[In MarshalAs=19] | 1379 |
-| setType | Void | Int32 nIndex[In]; String strType[In MarshalAs=19] | 1380 |
-| setURI | Void | Int32 nIndex[In]; String strURI[In MarshalAs=19] | 1381 |
-| setValue | Void | Int32 nIndex[In]; String strValue[In MarshalAs=19] | 1382 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| addAttribute | Void | String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19]; String strQName[In MarshalAs=19]; String strType[In MarshalAs=19]; String strValue[In MarshalAs=19] | 1373 | - |
+| addAttributeFromIndex | Void | Object varAtts[In MarshalAs=27]; Int32 nIndex[In] | 1383 | - |
+| clear | Void |  | 1374 | - |
+| removeAttribute | Void | Int32 nIndex[In] | 1375 | - |
+| setAttribute | Void | Int32 nIndex[In]; String strURI[In MarshalAs=19]; String strLocalName[In MarshalAs=19]; String strQName[In MarshalAs=19]; String strType[In MarshalAs=19]; String strValue[In MarshalAs=19] | 1376 | - |
+| setAttributes | Void | Object varAtts[In MarshalAs=27] | 1377 | - |
+| setLocalName | Void | Int32 nIndex[In]; String strLocalName[In MarshalAs=19] | 1378 | - |
+| setQName | Void | Int32 nIndex[In]; String strQName[In MarshalAs=19] | 1379 | - |
+| setType | Void | Int32 nIndex[In]; String strType[In MarshalAs=19] | 1380 | - |
+| setURI | Void | Int32 nIndex[In]; String strURI[In MarshalAs=19] | 1381 | - |
+| setValue | Void | Int32 nIndex[In]; String strValue[In MarshalAs=19] | 1382 | - |
 
 #### 74 IMXNamespaceManager
 - GUID: `{C90352F6-643C-4FBC-BB23-E996EB2D51FD}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| putAllowOverride | Void | Boolean fOverride[In] |  |
-| getAllowOverride | Boolean |  |  |
-| reset | Void |  |  |
-| pushContext | Void |  |  |
-| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In] |  |
-| popContext | Void |  |  |
-| declarePrefix | Void | String prefix[In MarshalAs=21]; String namespaceURI[In MarshalAs=21] |  |
-| getDeclaredPrefix | Void | Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  |
-| getPrefix | Void | String pwszNamespaceURI[In MarshalAs=21]; Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  |
-| getURI | Void | String pwchPrefix[In MarshalAs=21]; MSXML3.IXMLDOMNode pContextNode[In MarshalAs=28]; UInt16& pwchUri[In Out]; Int32& pcchUri[In Out] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| putAllowOverride | Void | Boolean fOverride[In] |  | - |
+| getAllowOverride | Boolean |  |  | - |
+| reset | Void |  |  | - |
+| pushContext | Void |  |  | - |
+| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In] |  | - |
+| popContext | Void |  |  | - |
+| declarePrefix | Void | String prefix[In MarshalAs=21]; String namespaceURI[In MarshalAs=21] |  | - |
+| getDeclaredPrefix | Void | Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  | - |
+| getPrefix | Void | String pwszNamespaceURI[In MarshalAs=21]; Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  | - |
+| getURI | Void | String pwchPrefix[In MarshalAs=21]; MSXML3.IXMLDOMNode pContextNode[In MarshalAs=28]; UInt16& pwchUri[In Out]; Int32& pcchUri[In Out] |  | - |
 
 #### 75 IMXNamespacePrefixes
 - GUID: `{C90352F4-643C-4FBC-BB23-E996EB2D51FD}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | String | R | 0 | Int32 index[In] |
-| length | Int32 | R | 1416 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | String | R | 0 | Int32 index[In] | - |
+| length | Int32 | R | 1416 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| GetEnumerator | Collections.IEnumerator |  | -4 | - |
 
 #### 76 IMXReaderControl
 - GUID: `{808F4E35-8D5A-4FBE-8466-33A41279ED30}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| abort | Void |  | 1398 |
-| resume | Void |  | 1399 |
-| suspend | Void |  | 1400 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| abort | Void |  | 1398 | - |
+| resume | Void |  | 1399 | - |
+| suspend | Void |  | 1400 | - |
 
 #### 77 IMXSchemaDeclHandler
 - GUID: `{FA4BB38C-FAF9-4CCA-9302-D1DD0FE520DB}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| schemaElementDecl | Void | MSXML3.ISchemaElement oSchemaElement[In MarshalAs=28] | 1403 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| schemaElementDecl | Void | MSXML3.ISchemaElement oSchemaElement[In MarshalAs=28] | 1403 | - |
 
 #### 78 IMXWriter
 - GUID: `{4D7FF4BA-1565-4EA8-94E1-6E724A46F98D}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| output | Object | RW | 1385 |  |
-| encoding | String | RW | 1387 |  |
-| byteOrderMark | Boolean | RW | 1388 |  |
-| indent | Boolean | RW | 1389 |  |
-| standalone | Boolean | RW | 1390 |  |
-| omitXMLDeclaration | Boolean | RW | 1391 |  |
-| version | String | RW | 1392 |  |
-| disableOutputEscaping | Boolean | RW | 1393 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| output | Object | RW | 1385 |  | Y |
+| encoding | String | RW | 1387 |  | Y |
+| byteOrderMark | Boolean | RW | 1388 |  | Y |
+| indent | Boolean | RW | 1389 |  | Y |
+| standalone | Boolean | RW | 1390 |  | Y |
+| omitXMLDeclaration | Boolean | RW | 1391 |  | Y |
+| version | String | RW | 1392 |  | Y |
+| disableOutputEscaping | Boolean | RW | 1393 |  | Y |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| flush | Void |  | 1394 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| flush | Void |  | 1394 | Y |
 
 #### 79 IMXXMLFilter
 - GUID: `{C90352F7-643C-4FBC-BB23-E996EB2D51FD}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| entityResolver | Object | RW | 1421 |  |
-| contentHandler | Object | RW | 1419 |  |
-| dtdHandler | Object | RW | 1420 |  |
-| errorHandler | Object | RW | 1422 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| entityResolver | Object | RW | 1421 |  | - |
+| contentHandler | Object | RW | 1419 |  | - |
+| dtdHandler | Object | RW | 1420 |  | - |
+| errorHandler | Object | RW | 1422 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| getFeature | Boolean | String strName[In MarshalAs=19] | 1423 |
-| putFeature | Void | String strName[In MarshalAs=19]; Boolean fValue[In] | 1425 |
-| getProperty | Object | String strName[In MarshalAs=19] | 1424 |
-| putProperty | Void | String strName[In MarshalAs=19]; Object varValue[In MarshalAs=27] | 1426 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| getFeature | Boolean | String strName[In MarshalAs=19] | 1423 | - |
+| putFeature | Void | String strName[In MarshalAs=19]; Boolean fValue[In] | 1425 | - |
+| getProperty | Object | String strName[In MarshalAs=19] | 1424 | - |
+| putProperty | Void | String strName[In MarshalAs=19]; Object varValue[In MarshalAs=27] | 1426 | - |
 
 #### 80 IVBMXNamespaceManager
 - GUID: `{C90352F5-643C-4FBC-BB23-E996EB2D51FD}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| allowOverride | Boolean | RW | 1406 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| allowOverride | Boolean | RW | 1406 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| reset | Void |  | 1407 |
-| pushContext | Void |  | 1408 |
-| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In Optional Default=True] | 1409 |
-| popContext | Void |  | 1410 |
-| declarePrefix | Void | String prefix[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1411 |
-| getDeclaredPrefixes | MSXML3.IMXNamespacePrefixes |  | 1412 |
-| getPrefixes | MSXML3.IMXNamespacePrefixes | String namespaceURI[In MarshalAs=19] | 1413 |
-| getURI | Object | String prefix[In MarshalAs=19] | 1414 |
-| getURIFromNode | Object | String strPrefix[In MarshalAs=19]; MSXML3.IXMLDOMNode contextNode[In MarshalAs=28] | 1415 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| reset | Void |  | 1407 | - |
+| pushContext | Void |  | 1408 | - |
+| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In Optional Default=True] | 1409 | - |
+| popContext | Void |  | 1410 | - |
+| declarePrefix | Void | String prefix[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1411 | - |
+| getDeclaredPrefixes | MSXML3.IMXNamespacePrefixes |  | 1412 | - |
+| getPrefixes | MSXML3.IMXNamespacePrefixes | String namespaceURI[In MarshalAs=19] | 1413 | - |
+| getURI | Object | String prefix[In MarshalAs=19] | 1414 | - |
+| getURIFromNode | Object | String strPrefix[In MarshalAs=19]; MSXML3.IXMLDOMNode contextNode[In MarshalAs=28] | 1415 | - |
 
 #### 81 MXHTMLWriter
 - GUID: `{4D7FF4BA-1565-4EA8-94E1-6E724A46F98D}`
@@ -1750,11 +1750,11 @@
 #### 89 IDSOControl
 - GUID: `{310AFA62-0575-11D2-9CA9-0060B0EC3D39}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| XMLDocument | MSXML3.IXMLDOMDocument | RW | 65537 |  |
-| JavaDSOCompatible | Int32 | RW | 65538 |  |
-| readyState | Int32 | R | -525 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| XMLDocument | MSXML3.IXMLDOMDocument | RW | 65537 |  | - |
+| JavaDSOCompatible | Int32 | RW | 65538 |  | - |
+| readyState | Int32 | R | -525 |  | - |
 
 
 ### 2.8 XML Data Binding SOM + Schema object model
@@ -1762,419 +1762,419 @@
 - GUID: `{50EA08B4-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| targetNamespace | String | R | 1474 |  |
-| version | String | R | 1481 |  |
-| types | MSXML3.ISchemaItemCollection | R | 1477 |  |
-| elements | MSXML3.ISchemaItemCollection | R | 1434 |  |
-| attributes | MSXML3.ISchemaItemCollection | R | 1427 |  |
-| attributeGroups | MSXML3.ISchemaItemCollection | R | 1426 |  |
-| modelGroups | MSXML3.ISchemaItemCollection | R | 1456 |  |
-| notations | MSXML3.ISchemaItemCollection | R | 1460 |  |
-| schemaLocations | MSXML3.ISchemaStringCollection | R | 1468 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| targetNamespace | String | R | 1474 |  | - |
+| version | String | R | 1481 |  | - |
+| types | MSXML3.ISchemaItemCollection | R | 1477 |  | - |
+| elements | MSXML3.ISchemaItemCollection | R | 1434 |  | - |
+| attributes | MSXML3.ISchemaItemCollection | R | 1427 |  | - |
+| attributeGroups | MSXML3.ISchemaItemCollection | R | 1426 |  | - |
+| modelGroups | MSXML3.ISchemaItemCollection | R | 1456 |  | - |
+| notations | MSXML3.ISchemaItemCollection | R | 1460 |  | - |
+| schemaLocations | MSXML3.ISchemaStringCollection | R | 1468 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 91 ISchemaAny
 - GUID: `{50EA08BC-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaParticle`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| minOccurs | Object | R | 1455 |  |
-| maxOccurs | Object | R | 1451 |  |
-| namespaces | MSXML3.ISchemaStringCollection | R | 1458 |  |
-| processContents | MSXML3.SCHEMAPROCESSCONTENTS | R | 1463 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| minOccurs | Object | R | 1455 |  | - |
+| maxOccurs | Object | R | 1451 |  | - |
+| namespaces | MSXML3.ISchemaStringCollection | R | 1458 |  | - |
+| processContents | MSXML3.SCHEMAPROCESSCONTENTS | R | 1463 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 92 ISchemaAttribute
 - GUID: `{50EA08B6-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| type | MSXML3.ISchemaType | R | 1476 |  |
-| scope | MSXML3.ISchemaComplexType | R | 1469 |  |
-| defaultValue | String | R | 1431 |  |
-| fixedValue | String | R | 1438 |  |
-| use | MSXML3.SCHEMAUSE | R | 1479 |  |
-| isReference | Boolean | R | 1444 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| type | MSXML3.ISchemaType | R | 1476 |  | - |
+| scope | MSXML3.ISchemaComplexType | R | 1469 |  | - |
+| defaultValue | String | R | 1431 |  | - |
+| fixedValue | String | R | 1438 |  | - |
+| use | MSXML3.SCHEMAUSE | R | 1479 |  | - |
+| isReference | Boolean | R | 1444 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 93 ISchemaAttributeGroup
 - GUID: `{50EA08BA-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  |
-| attributes | MSXML3.ISchemaItemCollection | R | 1427 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  | - |
+| attributes | MSXML3.ISchemaItemCollection | R | 1427 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 94 ISchemaComplexType
 - GUID: `{50EA08B9-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaType`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  |
-| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  |
-| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  |
-| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  |
-| minExclusive | String | R | 1452 |  |
-| minInclusive | String | R | 1453 |  |
-| maxExclusive | String | R | 1448 |  |
-| maxInclusive | String | R | 1449 |  |
-| totalDigits | Object | R | 1475 |  |
-| fractionDigits | Object | R | 1439 |  |
-| length | Object | R | 1447 |  |
-| minLength | Object | R | 1454 |  |
-| maxLength | Object | R | 1450 |  |
-| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  |
-| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  |
-| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  |
-| isAbstract | Boolean | R | 1442 |  |
-| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  |
-| attributes | MSXML3.ISchemaItemCollection | R | 1427 |  |
-| contentType | MSXML3.SCHEMACONTENTTYPE | R | 1430 |  |
-| contentModel | MSXML3.ISchemaModelGroup | R | 1429 |  |
-| prohibitedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1464 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  | - |
+| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  | - |
+| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  | - |
+| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  | - |
+| minExclusive | String | R | 1452 |  | - |
+| minInclusive | String | R | 1453 |  | - |
+| maxExclusive | String | R | 1448 |  | - |
+| maxInclusive | String | R | 1449 |  | - |
+| totalDigits | Object | R | 1475 |  | - |
+| fractionDigits | Object | R | 1439 |  | - |
+| length | Object | R | 1447 |  | - |
+| minLength | Object | R | 1454 |  | - |
+| maxLength | Object | R | 1450 |  | - |
+| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  | - |
+| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  | - |
+| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  | - |
+| isAbstract | Boolean | R | 1442 |  | - |
+| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  | - |
+| attributes | MSXML3.ISchemaItemCollection | R | 1427 |  | - |
+| contentType | MSXML3.SCHEMACONTENTTYPE | R | 1430 |  | - |
+| contentModel | MSXML3.ISchemaModelGroup | R | 1429 |  | - |
+| prohibitedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1464 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
-| isValid | Boolean | String data[In MarshalAs=19] | 1445 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| isValid | Boolean | String data[In MarshalAs=19] | 1445 | - |
 
 #### 95 ISchemaElement
 - GUID: `{50EA08B7-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaParticle`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| minOccurs | Object | R | 1455 |  |
-| maxOccurs | Object | R | 1451 |  |
-| type | MSXML3.ISchemaType | R | 1476 |  |
-| scope | MSXML3.ISchemaComplexType | R | 1469 |  |
-| defaultValue | String | R | 1431 |  |
-| fixedValue | String | R | 1438 |  |
-| isNillable | Boolean | R | 1443 |  |
-| identityConstraints | MSXML3.ISchemaItemCollection | R | 1441 |  |
-| substitutionGroup | MSXML3.ISchemaElement | R | 1471 |  |
-| substitutionGroupExclusions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1472 |  |
-| disallowedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1433 |  |
-| isAbstract | Boolean | R | 1442 |  |
-| isReference | Boolean | R | 1444 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| minOccurs | Object | R | 1455 |  | - |
+| maxOccurs | Object | R | 1451 |  | - |
+| type | MSXML3.ISchemaType | R | 1476 |  | - |
+| scope | MSXML3.ISchemaComplexType | R | 1469 |  | - |
+| defaultValue | String | R | 1431 |  | - |
+| fixedValue | String | R | 1438 |  | - |
+| isNillable | Boolean | R | 1443 |  | - |
+| identityConstraints | MSXML3.ISchemaItemCollection | R | 1441 |  | - |
+| substitutionGroup | MSXML3.ISchemaElement | R | 1471 |  | - |
+| substitutionGroupExclusions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1472 |  | - |
+| disallowedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1433 |  | - |
+| isAbstract | Boolean | R | 1442 |  | - |
+| isReference | Boolean | R | 1444 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 96 ISchemaIdentityConstraint
 - GUID: `{50EA08BD-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| selector | String | R | 1470 |  |
-| fields | MSXML3.ISchemaStringCollection | R | 1436 |  |
-| referencedKey | MSXML3.ISchemaIdentityConstraint | R | 1466 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| selector | String | R | 1470 |  | - |
+| fields | MSXML3.ISchemaStringCollection | R | 1436 |  | - |
+| referencedKey | MSXML3.ISchemaIdentityConstraint | R | 1466 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 97 ISchemaItem
 - GUID: `{50EA08B3-DD1B-4664-9A50-C2F40F4BD79A}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 98 ISchemaItemCollection
 - GUID: `{50EA08B2-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | MSXML3.ISchemaItem | R | 0 | Int32 index[In] |
-| length | Int32 | R | 1447 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | MSXML3.ISchemaItem | R | 0 | Int32 index[In] | - |
+| length | Int32 | R | 1447 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| itemByName | MSXML3.ISchemaItem | String name[In MarshalAs=19] | 1423 |
-| itemByQName | MSXML3.ISchemaItem | String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1424 |
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| itemByName | MSXML3.ISchemaItem | String name[In MarshalAs=19] | 1423 | - |
+| itemByQName | MSXML3.ISchemaItem | String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1424 | - |
+| GetEnumerator | Collections.IEnumerator |  | -4 | - |
 
 #### 99 ISchemaModelGroup
 - GUID: `{50EA08BB-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaParticle`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| minOccurs | Object | R | 1455 |  |
-| maxOccurs | Object | R | 1451 |  |
-| particles | MSXML3.ISchemaItemCollection | R | 1461 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| minOccurs | Object | R | 1455 |  | - |
+| maxOccurs | Object | R | 1451 |  | - |
+| particles | MSXML3.ISchemaItemCollection | R | 1461 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 100 ISchemaNotation
 - GUID: `{50EA08BE-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| systemIdentifier | String | R | 1473 |  |
-| publicIdentifier | String | R | 1465 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| systemIdentifier | String | R | 1473 |  | - |
+| publicIdentifier | String | R | 1465 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 101 ISchemaParticle
 - GUID: `{50EA08B5-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| minOccurs | Object | R | 1455 |  |
-| maxOccurs | Object | R | 1451 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| minOccurs | Object | R | 1455 |  | - |
+| maxOccurs | Object | R | 1451 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
 
 #### 102 ISchemaStringCollection
 - GUID: `{50EA08B1-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| item | String | R | 0 | Int32 index[In] |
-| length | Int32 | R | 1447 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| item | String | R | 0 | Int32 index[In] | - |
+| length | Int32 | R | 1447 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| GetEnumerator | Collections.IEnumerator |  | -4 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| GetEnumerator | Collections.IEnumerator |  | -4 | - |
 
 #### 103 ISchemaType
 - GUID: `{50EA08B8-DD1B-4664-9A50-C2F40F4BD79A}`
 - 直接父接口: `ISchemaItem`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 1457 |  |
-| namespaceURI | String | R | 1459 |  |
-| schema | MSXML3.ISchema | R | 1467 |  |
-| id | String | R | 1440 |  |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  |
-| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  |
-| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  |
-| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  |
-| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  |
-| minExclusive | String | R | 1452 |  |
-| minInclusive | String | R | 1453 |  |
-| maxExclusive | String | R | 1448 |  |
-| maxInclusive | String | R | 1449 |  |
-| totalDigits | Object | R | 1475 |  |
-| fractionDigits | Object | R | 1439 |  |
-| length | Object | R | 1447 |  |
-| minLength | Object | R | 1454 |  |
-| maxLength | Object | R | 1450 |  |
-| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  |
-| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  |
-| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 1457 |  | - |
+| namespaceURI | String | R | 1459 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | - |
+| id | String | R | 1440 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  | - |
+| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  | - |
+| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  | - |
+| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  | - |
+| minExclusive | String | R | 1452 |  | - |
+| minInclusive | String | R | 1453 |  | - |
+| maxExclusive | String | R | 1448 |  | - |
+| maxInclusive | String | R | 1449 |  | - |
+| totalDigits | Object | R | 1475 |  | - |
+| fractionDigits | Object | R | 1439 |  | - |
+| length | Object | R | 1447 |  | - |
+| minLength | Object | R | 1454 |  | - |
+| maxLength | Object | R | 1450 |  | - |
+| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  | - |
+| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  | - |
+| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 |
-| isValid | Boolean | String data[In MarshalAs=19] | 1445 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| isValid | Boolean | String data[In MarshalAs=19] | 1445 | - |
 
 #### 104 IXMLAttribute
 - GUID: `{D4D4A0FC-3B73-11D1-B2B4-00C04FB92596}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| name | String | R | 65937 |  |
-| value | String | R | 65938 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| name | String | R | 65937 |  | - |
+| value | String | R | 65938 |  | - |
 
 #### 105 IXMLDocument
 - GUID: `{F52E2B61-18A1-11D1-B105-00805F49916B}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| root | MSXML3.IXMLElement | R | 65637 |  |
-| fileSize | String | R | 65638 |  |
-| fileModifiedDate | String | R | 65639 |  |
-| fileUpdatedDate | String | R | 65640 |  |
-| url | String | RW | 65641 |  |
-| mimeType | String | R | 65642 |  |
-| readyState | Int32 | R | 65643 |  |
-| charset | String | RW | 65645 |  |
-| version | String | R | 65646 |  |
-| doctype | String | R | 65647 |  |
-| dtdURL | String | R | 65648 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| root | MSXML3.IXMLElement | R | 65637 |  | - |
+| fileSize | String | R | 65638 |  | - |
+| fileModifiedDate | String | R | 65639 |  | - |
+| fileUpdatedDate | String | R | 65640 |  | - |
+| url | String | RW | 65641 |  | - |
+| mimeType | String | R | 65642 |  | - |
+| readyState | Int32 | R | 65643 |  | - |
+| charset | String | RW | 65645 |  | - |
+| version | String | R | 65646 |  | - |
+| doctype | String | R | 65647 |  | - |
+| dtdURL | String | R | 65648 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| createElement | MSXML3.IXMLElement | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] | 65644 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| createElement | MSXML3.IXMLElement | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] | 65644 | - |
 
 #### 106 IXMLDocument2
 - GUID: `{2B8DE2FE-8D2D-11D1-B2FC-00C04FD915A9}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| root | MSXML3.IXMLElement2 | R | 65637 |  |
-| fileSize | String | R | 65638 |  |
-| fileModifiedDate | String | R | 65639 |  |
-| fileUpdatedDate | String | R | 65640 |  |
-| url | String | RW | 65641 |  |
-| mimeType | String | R | 65642 |  |
-| readyState | Int32 | R | 65643 |  |
-| charset | String | RW | 65645 |  |
-| version | String | R | 65646 |  |
-| doctype | String | R | 65647 |  |
-| dtdURL | String | R | 65648 |  |
-| async | Boolean | RW | 65649 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| root | MSXML3.IXMLElement2 | R | 65637 |  | - |
+| fileSize | String | R | 65638 |  | - |
+| fileModifiedDate | String | R | 65639 |  | - |
+| fileUpdatedDate | String | R | 65640 |  | - |
+| url | String | RW | 65641 |  | - |
+| mimeType | String | R | 65642 |  | - |
+| readyState | Int32 | R | 65643 |  | - |
+| charset | String | RW | 65645 |  | - |
+| version | String | R | 65646 |  | - |
+| doctype | String | R | 65647 |  | - |
+| dtdURL | String | R | 65648 |  | - |
+| async | Boolean | RW | 65649 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| createElement | MSXML3.IXMLElement2 | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| createElement | MSXML3.IXMLElement2 | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] |  | - |
 
 #### 107 IXMLElement
 - GUID: `{3F7F31AC-E15F-11D0-9C25-00C04FC99C8E}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| tagName | String | RW | 65737 |  |
-| parent | MSXML3.IXMLElement | R | 65738 |  |
-| children | MSXML3.IXMLElementCollection | R | 65742 |  |
-| type | Int32 | R | 65743 |  |
-| text | String | RW | 65744 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| tagName | String | RW | 65737 |  | - |
+| parent | MSXML3.IXMLElement | R | 65738 |  | - |
+| children | MSXML3.IXMLElementCollection | R | 65742 |  | - |
+| type | Int32 | R | 65743 |  | - |
+| text | String | RW | 65744 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 |
-| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 |
-| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 |
-| addChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 |
-| removeChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28] | 65746 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 | - |
+| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 | - |
+| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 | - |
+| addChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 | - |
+| removeChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28] | 65746 | - |
 
 #### 108 IXMLElement2
 - GUID: `{2B8DE2FF-8D2D-11D1-B2FC-00C04FD915A9}`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| tagName | String | RW | 65737 |  |
-| parent | MSXML3.IXMLElement2 | R | 65738 |  |
-| children | MSXML3.IXMLElementCollection | R | 65742 |  |
-| type | Int32 | R | 65743 |  |
-| text | String | RW | 65744 |  |
-| attributes | MSXML3.IXMLElementCollection | R | 65747 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| tagName | String | RW | 65737 |  | - |
+| parent | MSXML3.IXMLElement2 | R | 65738 |  | - |
+| children | MSXML3.IXMLElementCollection | R | 65742 |  | - |
+| type | Int32 | R | 65743 |  | - |
+| text | String | RW | 65744 |  | - |
+| attributes | MSXML3.IXMLElementCollection | R | 65747 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 |
-| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 |
-| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 |
-| addChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 |
-| removeChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28] | 65746 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 | - |
+| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 | - |
+| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 | - |
+| addChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 | - |
+| removeChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28] | 65746 | - |
 
 #### 109 IXMLElementCollection
 - GUID: `{65725580-9B5D-11D0-9BFE-00C04FC99C8E}`
 - 直接父接口: `IEnumerable`
 
-| 属性 | 类型 | 访问 | DID | 索引参数 |
-|---|---|---|---|---|
-| length | Int32 | RW | 65537 |  |
+| 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
+|---|---|---|---|---|---|
+| length | Int32 | RW | 65537 |  | - |
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| GetEnumerator | Collections.IEnumerator |  | -4 |
-| item | Object | Object var1[In MarshalAs=27]; Object var2[In MarshalAs=27] | 65539 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| GetEnumerator | Collections.IEnumerator |  | -4 | - |
+| item | Object | Object var1[In MarshalAs=27]; Object var2[In MarshalAs=27] | 65539 | - |
 
 #### 110 XMLDocument
 - GUID: `{2B8DE2FE-8D2D-11D1-B2FC-00C04FD915A9}`
@@ -2185,17 +2185,17 @@
 #### 111 IXMLError
 - GUID: `{948C5AD3-C58D-11D0-9C0B-00C04FC99C8E}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| GetErrorInfo | Void | MSXML3._xml_error& pErrorReturn[] |  |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| GetErrorInfo | Void | MSXML3._xml_error& pErrorReturn[] |  | - |
 
 #### 112 XMLDOMDocumentEvents
 - GUID: `{3EFAA427-272F-11D2-836F-0000F87A7782}`
 
-| 方法 | 返回 | 参数 | DID |
-|---|---|---|---|
-| ondataavailable | Void |  | 198 |
-| onreadystatechange | Void |  | -609 |
+| 方法 | 返回 | 参数 | DID | C3(b963) |
+|---|---|---|---|---|
+| ondataavailable | Void |  | 198 | - |
+| onreadystatechange | Void |  | -609 | - |
 
 #### 113 XMLDOMDocumentEvents_Event
 - 事件 (互操作产物): ondataavailable, onreadystatechange
@@ -2605,7 +2605,7 @@ out = proc.output
 7. **MSXML6 差异雷区**（语料带 `.6.0` 后缀时）：命名空间默认处理、`IXMLHTTPRequest2`（仅 6.0 SP 后，6.0 专属）、`DOMDocument60` ProgID 指向 msxml6——本文档只担保 3.0 typelib。
 ## 5. C3 现状与路线建议
 
-**现状**：无 native 实现；语料经**通用 IDispatch 晚绑定**消费，源码已有两处与 MSXML 直接相关的处理：
+**现状**：b963 起已有 **native 实现**（见 §7）；未覆盖对象仍经**通用 IDispatch 晚绑定**消费。源码与 MSXML 直接相关的两处处理仍在：
 - `src/rtl/core/vb6forms/vb6forms.c`（b882 DoEvents 预算）：明确为 **"XMLHTTP 等异步完成"的轮询节奏**调过 `idleThreshold=4096`——语料存在 `async` + `readyState` 轮询的真实用法（与本库 §4 第 3 条的"无事件源、只能轮询"结论互为印证）。
 - `src/rtl/core/vb6com/vb6com_invoke.c`（DispView 缓存注释）：记录过 **MSXML6 DOM 节点对象的 vtable 布局雷区**——QI(IID_IDispatch) 返回的偏移可能是"伪视图"（+0x2cd8/+0x6048 双视图），盲信首个偏移会 `AddRef` AV；已改为只信经核销的 vtable。说明 MSXML DOM 对象在 C3 的 `vb6_ComGetProp/Call` 热路径上被高频使用。
 - 前端 `driver_frontend.cpp commonProgIds` 含 `MSXML2.DOMDocument`（auto-typelib 探测）。
@@ -2616,7 +2616,7 @@ out = proc.output
 |---|---|
 | A. 晚绑定真 COM（现状） | **维持即可**。msxml3 双位注册、ProgID 稳定，429 风险低；重点是 §4-3b 的大小写成员名与 `setProperty/getParameter` Variant 装箱、`responseBody` Byte() 回传三类热路径回归。 |
 | B. 早绑定 + typelib | 引用 `{F5078F18-…}` 3.0 的 .vbp 语料可直接吃 b847/b848/b850 常量/枚举线（§3 的 24 枚举、268 值可折叠）；**注意 interop 重名警告族**（§6），早期绑定名 `getBaseURL` 等在 typelib 原名为无 get 前缀方法，折叠时以 dump 的 METH 原名为准。 |
-| C. native 复刻 | **不建议**：DOM+XPath+命名空间+XSLT 体量数百倍于 b961 ADO 面。若只为离线 XML 生成，`MXXMLWriter`/字符串拼接子集更划算；HTTP 部分应走 ai/114 §6-C 的 winhttp.dll 原生路线而非包 XMLHTTP。 |
+| C. native 复刻 | **b963 已落地主要对象模型**（DOM/XPath/XSLT/XMLHTTP/Writer/SchemaCache，见 §7）。剩余边界：SAX/DSOControl/XMLParser/MXNamespaceManager/ISchema* SOM 未 native；XPath/XSLT 为常用子集。 |
 
 **夹具建议**（如开 MSXML 刀）：`Msxml2.DOMDocument.3.0` loadXml + `selectSingleNode` XPath（带 `setProperty "SelectionNamespaces"`）+ `parseError.errorCode/reason` + `XMLHTTP.open/send/status`（本地 `res://` 或 127.0.0.1 起环回）四件套；异步轮询用例配合 b882 的 DoEvents 计数断言。
 ## 6. 导注与勘误（抽取注意事项）
@@ -2627,6 +2627,149 @@ out = proc.output
 4. 113 接口中的 `XMLDOMDocumentEvents_Event`、`IWinHttpRequest` 式的 `_Event` 变体是 interop 产物（§2.9 单独列出，不计入原始对象模型）；真源接口是 `XMLDOMDocumentEvents`。
 5. `IXMLDOMDocument` 系的成员在 DOMDocument/DOMDocument26/DOMDocument30 别名接口上按继承展开（§2.2 只列自有成员，父链见"直接父接口"）。
 6. 本文所有数据未查 msdn 二手表格，一切以 8.110.26100.8328 版 `msxml3.dll` typelib 反射输出为准；跨 Windows 版本该 typelib 自 XP 以来未变。
+
+
+## 7. C3 现状对照（b963 native MSXML）
+
+### 7.1 现状
+
+- `src/rtl/core/vb6forms/vb6forms_msxml.c` 实现 **native MSXML 对象模型**（raw IDispatch，进程内，不加载 msxml3.dll/msxml6.dll）：DOM 树/解析器/序列化器、XPath 子集、最小 XSLT 1.0 引擎、XMLHTTP/ServerXMLHTTP（动态 `winhttp.dll`）、XSLTemplate/XSLProcessor、XMLSchemaCache、MXXMLWriter/MXHTMLWriter、ParseError/ParseError2/Collection、NodeList/Selection/NamedNodeMap/CharacterData/Element/Attribute/PI/DocumentType/Entity/Notation/Implementation。
+- **忽略版本号**：`vb6_Msxml_IsProgramId/NewFromProgId` 去掉库前缀（`Msxml2.`/`MSXML.`/`Microsoft.`）、版本后缀（`.3.0`/`.6.0`/...）、类名尾部的 `Class` 与数字（`DOMDocument30`/`DOMDocument60`/`DOMDocument26` → `DOMDocument`）；`vb6_Msxml_NewFromClsid` 内置 3.0 / 6.0 / 旧世代 CLSID 表（DOMDocument/FreeThreadedDOMDocument/XMLHTTP/ServerXMLHTTP/XSLTemplate/XMLSchemaCache/MXXMLWriter/MXHTMLWriter）。`vb6_CreateObject`、`vb6_NewObjectClsid`、`vb6_NewVb6RuntimeClass` 三入口均先命中 native 构造器；`TypeName` 统一为无版本类名（`DOMDocument` 等）。
+- 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异步)/ServerXMLHTTP/responseXML/responseBody。
+
+### 7.2 覆盖率（机械统计：成员名以 `L"name"` 出现在 vb6forms_msxml.c 记为已接）
+
+（口径同 ai/113 §7.2：仅按成员名去重匹配，未按对象种类细分；同名成员在不同接口出现时会同时标记。）
+
+| 接口 | 属性 | 方法 | 已接 | 未接 | % |
+|---|---|---|---|---|---|
+| IXMLDOMAttribute | 24 | 10 | 34 | 0 | 100% |
+| IXMLDOMCDATASection | 24 | 16 | 40 | 0 | 100% |
+| IXMLDOMCharacterData | 24 | 15 | 39 | 0 | 100% |
+| IXMLDOMComment | 24 | 15 | 39 | 0 | 100% |
+| IXMLDOMDocument | 35 | 25 | 60 | 0 | 100% |
+| IXMLDOMDocument2 | 37 | 28 | 65 | 0 | 100% |
+| IXMLDOMDocument3 | 37 | 30 | 67 | 0 | 100% |
+| IXMLDOMDocumentFragment | 22 | 10 | 32 | 0 | 100% |
+| IXMLDOMDocumentType | 25 | 10 | 35 | 0 | 100% |
+| IXMLDOMElement | 23 | 18 | 41 | 0 | 100% |
+| IXMLDOMEntity | 25 | 10 | 35 | 0 | 100% |
+| IXMLDOMEntityReference | 22 | 10 | 32 | 0 | 100% |
+| IXMLDOMImplementation | 0 | 1 | 1 | 0 | 100% |
+| IXMLDOMNamedNodeMap | 2 | 8 | 10 | 0 | 100% |
+| IXMLDOMNode | 22 | 10 | 32 | 0 | 100% |
+| IXMLDOMNodeList | 2 | 3 | 5 | 0 | 100% |
+| IXMLDOMNotation | 24 | 10 | 34 | 0 | 100% |
+| IXMLDOMParseError | 7 | 0 | 7 | 0 | 100% |
+| IXMLDOMParseError2 | 10 | 1 | 11 | 0 | 100% |
+| IXMLDOMParseErrorCollection | 3 | 2 | 5 | 0 | 100% |
+| IXMLDOMProcessingInstruction | 24 | 10 | 34 | 0 | 100% |
+| IXMLDOMSchemaCollection | 2 | 5 | 7 | 0 | 100% |
+| IXMLDOMSchemaCollection2 | 3 | 8 | 11 | 0 | 100% |
+| IXMLDOMSelection | 4 | 10 | 14 | 0 | 100% |
+| IXMLDOMText | 24 | 16 | 40 | 0 | 100% |
+| DOMDocument | 0 | 0 | 0 | 0 | - |
+| DOMDocument26 | 0 | 0 | 0 | 0 | - |
+| DOMDocument30 | 0 | 0 | 0 | 0 | - |
+| FreeThreadedDOMDocument | 0 | 0 | 0 | 0 | - |
+| FreeThreadedDOMDocument26 | 0 | 0 | 0 | 0 | - |
+| FreeThreadedDOMDocument30 | 0 | 0 | 0 | 0 | - |
+| XMLSchemaCache | 0 | 0 | 0 | 0 | - |
+| XMLSchemaCache26 | 0 | 0 | 0 | 0 | - |
+| XMLSchemaCache30 | 0 | 0 | 0 | 0 | - |
+| IXSLProcessor | 7 | 5 | 12 | 0 | 100% |
+| IXSLTemplate | 1 | 1 | 2 | 0 | 100% |
+| IXTLRuntime | 22 | 19 | 0 | 41 | 0% |
+| XSLTemplate | 0 | 0 | 0 | 0 | - |
+| XSLTemplate26 | 0 | 0 | 0 | 0 | - |
+| XSLTemplate30 | 0 | 0 | 0 | 0 | - |
+| IServerXMLHTTPRequest | 8 | 10 | 18 | 0 | 100% |
+| IServerXMLHTTPRequest2 | 8 | 12 | 20 | 0 | 100% |
+| IXMLHTTPRequest | 8 | 6 | 14 | 0 | 100% |
+| ServerXMLHTTP | 0 | 0 | 0 | 0 | - |
+| ServerXMLHTTP30 | 0 | 0 | 0 | 0 | - |
+| XMLHTTP | 0 | 0 | 0 | 0 | - |
+| XMLHTTP26 | 0 | 0 | 0 | 0 | - |
+| XMLHTTP30 | 0 | 0 | 0 | 0 | - |
+| ISAXAttributes | 0 | 13 | 0 | 13 | 0% |
+| ISAXContentHandler | 0 | 11 | 0 | 11 | 0% |
+| ISAXDeclHandler | 0 | 4 | 0 | 4 | 0% |
+| ISAXDTDHandler | 0 | 2 | 0 | 2 | 0% |
+| ISAXEntityResolver | 0 | 1 | 0 | 1 | 0% |
+| ISAXErrorHandler | 0 | 3 | 0 | 3 | 0% |
+| ISAXLexicalHandler | 0 | 7 | 0 | 7 | 0% |
+| ISAXLocator | 0 | 4 | 0 | 4 | 0% |
+| ISAXXMLFilter | 0 | 20 | 0 | 20 | 0% |
+| ISAXXMLReader | 0 | 18 | 0 | 18 | 0% |
+| IVBSAXAttributes | 1 | 11 | 0 | 12 | 0% |
+| IVBSAXContentHandler | 1 | 10 | 0 | 11 | 0% |
+| IVBSAXDeclHandler | 0 | 4 | 0 | 4 | 0% |
+| IVBSAXDTDHandler | 0 | 2 | 0 | 2 | 0% |
+| IVBSAXEntityResolver | 0 | 1 | 0 | 1 | 0% |
+| IVBSAXErrorHandler | 0 | 3 | 0 | 3 | 0% |
+| IVBSAXLexicalHandler | 0 | 7 | 0 | 7 | 0% |
+| IVBSAXLocator | 4 | 0 | 0 | 4 | 0% |
+| IVBSAXXMLFilter | 1 | 0 | 0 | 1 | 0% |
+| IVBSAXXMLReader | 6 | 6 | 0 | 12 | 0% |
+| SAXAttributes | 0 | 0 | 0 | 0 | - |
+| SAXAttributes30 | 0 | 0 | 0 | 0 | - |
+| SAXXMLReader | 0 | 0 | 0 | 0 | - |
+| SAXXMLReader30 | 0 | 0 | 0 | 0 | - |
+| IMXAttributes | 0 | 11 | 0 | 11 | 0% |
+| IMXNamespaceManager | 0 | 10 | 0 | 10 | 0% |
+| IMXNamespacePrefixes | 2 | 1 | 0 | 3 | 0% |
+| IMXReaderControl | 0 | 3 | 0 | 3 | 0% |
+| IMXSchemaDeclHandler | 0 | 1 | 0 | 1 | 0% |
+| IMXWriter | 8 | 1 | 9 | 0 | 100% |
+| IMXXMLFilter | 4 | 4 | 0 | 8 | 0% |
+| IVBMXNamespaceManager | 1 | 9 | 0 | 10 | 0% |
+| MXHTMLWriter | 0 | 0 | 0 | 0 | - |
+| MXHTMLWriter30 | 0 | 0 | 0 | 0 | - |
+| MXNamespaceManager | 0 | 0 | 0 | 0 | - |
+| MXXMLWriter | 0 | 0 | 0 | 0 | - |
+| MXXMLWriter30 | 0 | 0 | 0 | 0 | - |
+| DSOControl | 0 | 0 | 0 | 0 | - |
+| DSOControl26 | 0 | 0 | 0 | 0 | - |
+| DSOControl30 | 0 | 0 | 0 | 0 | - |
+| IDSOControl | 3 | 0 | 0 | 3 | 0% |
+| ISchema | 15 | 1 | 0 | 16 | 0% |
+| ISchemaAny | 10 | 1 | 0 | 11 | 0% |
+| ISchemaAttribute | 12 | 1 | 0 | 13 | 0% |
+| ISchemaAttributeGroup | 8 | 1 | 0 | 9 | 0% |
+| ISchemaComplexType | 28 | 2 | 0 | 30 | 0% |
+| ISchemaElement | 19 | 1 | 0 | 20 | 0% |
+| ISchemaIdentityConstraint | 9 | 1 | 0 | 10 | 0% |
+| ISchemaItem | 6 | 1 | 0 | 7 | 0% |
+| ISchemaItemCollection | 2 | 3 | 0 | 5 | 0% |
+| ISchemaModelGroup | 9 | 1 | 0 | 10 | 0% |
+| ISchemaNotation | 8 | 1 | 0 | 9 | 0% |
+| ISchemaParticle | 8 | 1 | 0 | 9 | 0% |
+| ISchemaStringCollection | 2 | 1 | 0 | 3 | 0% |
+| ISchemaType | 22 | 2 | 0 | 24 | 0% |
+| IXMLAttribute | 2 | 0 | 0 | 2 | 0% |
+| IXMLDocument | 11 | 1 | 0 | 12 | 0% |
+| IXMLDocument2 | 12 | 1 | 0 | 13 | 0% |
+| IXMLElement | 5 | 5 | 0 | 10 | 0% |
+| IXMLElement2 | 6 | 5 | 0 | 11 | 0% |
+| IXMLElementCollection | 1 | 2 | 0 | 3 | 0% |
+| XMLDocument | 0 | 0 | 0 | 0 | - |
+| IXMLError | 0 | 1 | 0 | 1 | 0% |
+| XMLDOMDocumentEvents | 0 | 2 | 0 | 2 | 0% |
+| XMLDOMDocumentEvents_Event | 0 | 0 | 0 | 0 | - |
+
+**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1）：属性 489（已接 489）、方法 316（已接 316），成员 805，命中 805，覆盖率 **100.0%**。
+
+全表 113 接口合计：成员 1265，名字命中 805，覆盖率 63.6%（未 native 的 SAX/DSO/SOM/Schema 对象模型行按未接计）。
+
+### 7.3 边界与未接面
+
+1. **未 native 的类**：SAX 族（`SAXXMLReader`/`SAXAttributes`）、`DSOControl`、`XMLParser`、`MXNamespaceManager`、legacy SOM（`Msxml`/`XMLDocument`/`IXMLDocument`/`IXMLElement`）、`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。
+2. **XPath 子集**：支持 `/` `//` `.` `..` `@` `*` 命名空间前缀（`selectionNamespaces`）、谓词（数字/位置/比较/and/or/not/contains/starts-with/count/name/local-name/text/node/comment/string/number/boolean/concat/substring/normalize-space/string-length），轴 child/descendant(-or-self)/self/parent/ancestor/following-sibling/preceding-sibling/attribute；未实现 XPath 全函数库与全部轴组合。
+3. **XSLT 子集**：模板/apply-templates/value-of/for-each/if/choose/text/attribute/element/copy/copy-of/comment/processing-instruction/variable/call-template/with-param/number、AVT、output method(xml/html/text)/omit-xml-declaration；未实现 xsl:sort/xsl:import/xsl:include/xsl:key/xsl:decimal-format/namespace-alias 与完整模式匹配（match 用 XPath 集合判定）。
+4. **事件**：`XMLDOMDocumentEvents`（ondataavailable/onreadystatechange）未接连接点（`WithEvents DOMDocument` 不触发）；`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
+5. **XMLHTTP/ServerXMLHTTP**：`send` 同步完成（`async=True` 也立即到 readyState=4，轮询循环立刻退出）；`responseStream` 返回 Nothing；`ServerXMLHTTP` 的 `setOption`/`setProxy` 仅存值，TLS 默认 TLS1.2|TLS1.3（回退 TLS1.2）；不支持 `res://`、cookie 持久化、gzip 自动解压。
+6. **Schema**：`XMLSchemaCache` 仅做命名空间→文档的登记/取回/枚举，不做 XSD 校验（`validate` 不校验）。
+
 
 ---
 

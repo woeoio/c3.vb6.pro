@@ -93,6 +93,8 @@ static void addFormsSources(MsvcDriverOptions& opts, const std::string& rtlDir) 
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_ado.c");
     // b962: native WinHTTP (raw IDispatch over winhttp.dll, no winhttpcom.dll).
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_winhttp.c");
+    // b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP, version-agnostic).
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_msxml.c");
     // 2026-10-06: Form/Printer 绘图方法家族 (PSet/Line/Circle/Point/Cls) ——
     // **第六处登记**。前五处 (c3rtl.rc / rtl_embedded.hpp 的 ID /
     // rtl_embedded.cpp 的清单 / vb6forms.h 的挂头 / .h 自身) 全对时,

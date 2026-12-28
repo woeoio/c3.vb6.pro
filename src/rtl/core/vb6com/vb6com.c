@@ -1349,6 +1349,12 @@ void* vb6_CreateObject(const wchar_t* progId) {
         if (wh) return wh;
     }
 
+    // b963: native MSXML (Msxml2.DOMDocument / XMLHTTP / XSLTemplate / ... any version suffix).
+    if (vb6_Msxml_IsProgramId(progId)) {
+        void* mx = vb6_Msxml_NewFromProgId(progId);
+        if (mx) return mx;
+    }
+
     // Fix 160: ComLib= 免注册 — 本地 DLL 优先 (LoadLibrary+DllGetClassObject, 绕开注册表).
     // 表未声明 (ComLib= 为空) 时 vb6_ComLibLookup 恒返 NULL, 该块整体跳过,
     // 后续注册表路径与改动前完全一致 — 未声明组件零变化.
@@ -1426,6 +1432,11 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
     {
         void* wh = vb6_WinHttp_NewFromClsid(clsidStr, className);
         if (wh) return wh;
+    }
+    // b963: MSXML coclasses (any version CLSID/class name) -> native raw objects.
+    {
+        void* mx = vb6_Msxml_NewFromClsid(clsidStr, className);
+        if (mx) return mx;
     }
     CLSID clsid;
     HRESULT hr = CLSIDFromString((LPOLESTR)clsidStr, &clsid);

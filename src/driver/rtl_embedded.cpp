@@ -185,6 +185,8 @@ static const RtlFileEntry kRtlFiles[] = {
     { RTL_VB6FORMS_ADO_C,          "vb6forms_ado.c" },
     // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll)
     { RTL_VB6FORMS_WINHTTP_C,      "vb6forms_winhttp.c" },
+    // b963: native MSXML object model (version-agnostic DOM/XPath/XSLT/XMLHTTP)
+    { RTL_VB6FORMS_MSXML_C,        "vb6forms_msxml.c" },
 
     // 2026-10-06: Form/Printer 绘图方法家族。放在 slider 之后而不是紧邻 widget,
     // 因为它 include vb6forms.h (自身经 vb6forms_draw.h 互含), 排在后面时

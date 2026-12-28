@@ -42,6 +42,8 @@ extern int32_t vb6_IsNothing(void* obj);
 // prototype C assumes `int` return and x64 truncates the object pointer.
 extern int32_t vb6_Ado_IsProgramId(const wchar_t* progId);
 extern void* vb6_Ado_NewFromProgId(const wchar_t* progId);
+extern int32_t vb6_Msxml_IsProgramId(const wchar_t* progId);
+extern void* vb6_Msxml_NewFromProgId(const wchar_t* progId);
 extern void vb6_ReleaseObject(void** objPtr);
 extern void* vb6_ComCall(void* disp, const wchar_t* methodName, void* args, int32_t argc);
 extern void* vb6_ComCallObject(void* disp, const wchar_t* methodName, void* args, int32_t argc);
@@ -1177,6 +1179,10 @@ void* vb6_NewVb6RuntimeClass(const wchar_t* className) {
     // b961: native Microsoft ActiveX Data Objects (ADODB.*, incl. .6.0 suffixes).
     if (vb6_Ado_IsProgramId(className)) {
         return vb6_Ado_NewFromProgId(className);
+    }
+    // b963: native MSXML classes (DOMDocument / XMLHTTP / XSLTemplate / ...; versions ignored).
+    if (vb6_Msxml_IsProgramId(className)) {
+        return vb6_Msxml_NewFromProgId(className);
     }
     // Fix 103: VB6 内建对象 (Collection 等) 实现于运行时内部, 不注册 ProgID —— 直接查
     // 注册表必然失败并抛 429 (实测 New Collection: ProgID: Collection, 0x800401F3)。

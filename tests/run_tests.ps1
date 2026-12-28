@@ -2163,6 +2163,20 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-MsxmlNativeAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_native_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_native_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-StaleBuildDiag {
     $script:total++
     Write-Host -NoNewline "  [STATIC] stale_build_diag ... "
@@ -4742,6 +4756,90 @@ function Test-WinHttpLocal {
             return
         }
         $exe = Join-Path $outDir "b962_winhttp_native.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -ArgumentList @("http://127.0.0.1:$Port") -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# === b963: native MSXML (DOM/XPath/XSLT/XMLHTTP, version-agnostic) ==================
+# loopback HTTP server tests/b963_msxml_serve.ps1 + tests/b963_msxml_native.bas.
+function Test-MsxmlNative {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8770
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $srv = $null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b963_msxml_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests "b963_msxml_native.bas"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "b963_msxml_native.exe"
         if (-not (Test-Path $exe)) {
             $script:fail++
             Write-Host "FAIL (no exe)" -ForegroundColor Red
@@ -8729,6 +8827,40 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-WinHttpEvents "b962_winhttp_events_x64" "" $b962EvtNeedles
     Test-WinHttpEvents "b962_winhttp_events_x86" "x86" $b962EvtNeedles
+
+    # b963: native MSXML (DOM/XPath/XSLT/XMLHTTP, version-agnostic) -- local loopback HTTP, x64 + x86.
+    Write-Host "--- Native MSXML (b963) ---" -ForegroundColor Yellow
+    $b963Needles = @(
+        "B963-TYPE=DOMDocument",
+        "B963-LOAD=True",
+        "B963-ROOT=root|root|1",
+        "B963-NL=2|one|two",
+        "B963-XP=two|2|True",
+        "B963-AT=id|2|2",
+        "B963-GEBTN=2",
+        "B963-EACH=2",
+        'B963-ADD=<added k="v">hello &amp; &lt;world&gt;</added>|added|hello & <world>',
+        "B963-TEXT-ESC=hello & <world>",
+        "B963-NS=1|urn:my|a|p",
+        "B963-BAD-TYPE=DOMDocument",
+        "B963-BAD-LOAD=False",
+        "B963-BAD-ERR=True|True|1",
+        "B963-VERS=DOMDocument|DOMDocument|DOMDocument|True",
+        "B963-XSL-TN=<out><v>1:one</v><v>2:two</v></out>",
+        "B963-XSL-TR=True|<out><v>1:one</v><v>2:two</v></out>",
+        "B963-WRITER=<w><c>hi</c></w>",
+        "B963-FILE=-1|seven|root",
+        "B963-MISSING=0|True",
+        "B963-SCHEMA=1|urn:s|True",
+        "B963-XHR=200|OK|B962-HELLO|4|yes",
+        "B963-XHR-BODY=10|66|57",
+        "B963-XHR-ASYNC=200|B962-HELLO",
+        "B963-SXHR=200|ECHO:ping|X-B962=msxml",
+        "B963-XHR-XML=200|r|42",
+        "B963-DONE"
+    )
+    Test-MsxmlNative "b963_msxml_native_x64" "" $b963Needles
+    Test-MsxmlNative "b963_msxml_native_x86" "x86" $b963Needles
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
@@ -21033,6 +21165,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-CrossformCtrlListAuthority }
     if (Enter-StaticShard) { Test-StaleBuildDiag }
+    if (Enter-StaticShard) { Test-MsxmlNativeAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }
