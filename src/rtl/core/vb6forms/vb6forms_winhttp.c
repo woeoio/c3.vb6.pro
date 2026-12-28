@@ -48,6 +48,9 @@
 #include <stdint.h>
 #include "vb6com.h"
 
+// vb6rtl_com.c — 目的档转换的唯一主人（check_variant_to_string_authority R1）
+HRESULT vb6_ComChangeType(VARIANT *dest, const VARIANT *src, VARTYPE want);
+
 #ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
 #define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
 #endif
@@ -339,7 +342,8 @@ static BSTR whArgBstr(const VARIANT* a) {
         out = SysAllocString(v.bstrVal ? v.bstrVal : L"");
     } else {
         VARIANT t; VariantInit(&t);
-        if (SUCCEEDED(VariantChangeType(&t, &v, 0, VT_BSTR))) out = t.bstrVal;
+        /* 账: 目的档 BSTR 一律问 vb6_ComChangeType (check_variant_to_string_authority R1) */
+        if (SUCCEEDED(vb6_ComChangeType(&t, &v, VT_BSTR))) out = t.bstrVal;
     }
     VariantClear(&v);
     return out;
@@ -791,7 +795,7 @@ static unsigned char* whPackBody(const VARIANT* v, DWORD* outLen) {
     }
     {
         VARIANT t; VariantInit(&t);
-        if (SUCCEEDED(VariantChangeType(&t, &cv, 0, VT_BSTR))) {
+        if (SUCCEEDED(vb6_ComChangeType(&t, &cv, VT_BSTR))) {
             const wchar_t* s = t.bstrVal ? t.bstrVal : L"";
             int need = WideCharToMultiByte(CP_UTF8, 0, s, -1, NULL, 0, NULL, NULL);
             if (need > 0) {
