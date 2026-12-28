@@ -1,4 +1,4 @@
-param(
+﻿param(
     [int]$Port = 8770
 )
 # b963: loopback HTTP server for the native MSXML fixture.
@@ -47,6 +47,11 @@ while ($true) {
         } elseif ($path -eq '/xml') {
             $body = '<r><v>42</v></r>'
             $ctype = 'text/xml; charset=utf-8'
+            $code = '200 OK'
+        } elseif ($path -eq '/slow') {
+            Start-Sleep -Milliseconds 400
+            $body = 'B962-HELLO'
+            $ctype = 'text/plain; charset=utf-8'
             $code = '200 OK'
         } else {
             $body = 'NOTFOUND'

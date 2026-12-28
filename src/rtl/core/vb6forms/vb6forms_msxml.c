@@ -3154,6 +3154,9 @@ typedef struct MxXhr {
     wchar_t* proxyPass;
     int options[8];
     int hasOptions;
+    void* rsCallback;        // b965: onreadystatechange object (IDispatch*), AddRef'd
+    HANDLE doneEvent;        // b965: async completion event
+    volatile LONG asyncRunning;
 } MxXhr;
 
 typedef struct MxXslTpl {
@@ -3204,6 +3207,8 @@ static void mxFreeXhrObj(MxObj* o) {
     free(x->proxyServer); free(x->proxyBypass); free(x->proxyUser); free(x->proxyPass);
     if (x->responseXML) { MxObj* c = x->responseXML; x->responseXML = NULL; c->persistent = 0; c->ref = 0; mxFreeObj(c); }
     if (x->onreadystatechange) { MxObj* c = x->onreadystatechange; x->onreadystatechange = NULL; c->persistent = 0; c->ref = 0; mxFreeObj(c); }
+    if (x->rsCallback) { IUnknown* u = (IUnknown*)x->rsCallback; x->rsCallback = NULL; u->lpVtbl->Release(u); }
+    if (x->doneEvent) CloseHandle(x->doneEvent);
     free(x);
 }
 
@@ -3214,6 +3219,7 @@ static MxXhr* mxNewXhr(int isServer) {
     x->proxySetting = -1;
     x->timeouts[0] = 30000; x->timeouts[1] = 30000; x->timeouts[2] = 30000; x->timeouts[3] = 30000;
     x->statusText = mxDup(L"");
+    x->doneEvent = CreateEventW(NULL, TRUE, TRUE, NULL);
     return x;
 }
 
@@ -3336,6 +3342,25 @@ static void mxXhrSetBody(MxXhr* x, const unsigned char* data, DWORD len) {
 }
 
 // Simple synchronous HTTP fetch; returns 1 on HTTP exchange completed.
+// b965: XMLHTTP readyState 变化 -> 若 onreadystatechange 属性设了对象，调它的默认成员 (DISPID_VALUE)
+static void mxXhrFireReadyState(MxXhr* x) {
+    if (!x || !x->rsCallback) return;
+    IDispatch* cb = (IDispatch*)x->rsCallback;
+    DISPPARAMS dp;
+    memset(&dp, 0, sizeof(dp));
+    VARIANT res;
+    VariantInit(&res);
+    cb->lpVtbl->Invoke(cb, DISPID_VALUE, &IID_NULL, LOCALE_USER_DEFAULT,
+                       DISPATCH_METHOD | DISPATCH_PROPERTYGET, &dp, &res, NULL, NULL);
+    VariantClear(&res);
+}
+static void mxXhrSetReady(MxXhr* x, int rs) {
+    if (!x) return;
+    int changed = (x->readyState != rs);
+    x->readyState = rs;
+    if (changed) mxXhrFireReadyState(x);
+}
+
 static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t* contentType) {
     if (!mxWhLoad()) return 0;
     if (!x->url || !x->url[0]) return 0;
@@ -3407,7 +3432,7 @@ static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t*
         g_mxWh.CloseHandle(hReq); g_mxWh.CloseHandle(hConnect); g_mxWh.CloseHandle(hSession);
         return 0;
     }
-    x->readyState = 3;
+    mxXhrSetReady(x, 3);
     // status
     DWORD status = 0, sz = sizeof(status);
     g_mxWh.QueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
@@ -3448,8 +3473,38 @@ static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t*
     g_mxWh.CloseHandle(hReq);
     g_mxWh.CloseHandle(hConnect);
     g_mxWh.CloseHandle(hSession);
-    x->readyState = 4;
+    mxXhrSetReady(x, 4);
     return 1;
+}
+
+// b965: send 工作体（同步直接调；async 由线程调）
+static void mxXhrSendWorker(MxXhr* x, unsigned char* body, DWORD bodyLen, const wchar_t* contentType) {
+    int ok = mxXhrDoSend(x, body, bodyLen, contentType);
+    if (!ok) {
+        x->status = 0;
+        mxSetStr(&x->statusText, L"");
+        free(x->respText); x->respText = mxDup(L"");
+        mxXhrSetReady(x, 4);
+    }
+}
+
+typedef struct MxXhrAsyncArg {
+    MxXhr* x;
+    unsigned char* body;
+    DWORD bodyLen;
+    const wchar_t* contentType;
+} MxXhrAsyncArg;
+
+static DWORD WINAPI mxXhrAsyncProc(LPVOID p) {
+    MxXhrAsyncArg* a = (MxXhrAsyncArg*)p;
+    if (a && a->x) {
+        mxXhrSendWorker(a->x, a->body, a->bodyLen, a->contentType);
+        InterlockedExchange(&a->x->asyncRunning, 0);
+        if (a->x->doneEvent) SetEvent(a->x->doneEvent);
+        mxRelease((MxObj*)a->x);
+    }
+    if (a) { free(a->body); free(a); }
+    return 0;
 }
 
 // ===========================================================================
@@ -5095,7 +5150,10 @@ static wchar_t* mxXhrGetHeader(MxXhr* x, const wchar_t* name) {
 static HRESULT mxInvokeXhr(MxXhr* x, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
     int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
     if (isPut) {
-        if (dispid == 14) { // onreadystatechange (not a connect point in XMLHTTP)
+        if (dispid == 14) { // onreadystatechange = object (script callback; not a connect point)
+            void* o = mxArgObj(mxPutVal(dp));
+            if (x->rsCallback) { IUnknown* old = (IUnknown*)x->rsCallback; x->rsCallback = NULL; old->lpVtbl->Release(old); }
+            if (o) { x->rsCallback = o; ((IUnknown*)o)->lpVtbl->AddRef((IUnknown*)o); }
             return S_OK;
         }
         return S_OK;
@@ -5114,7 +5172,7 @@ static HRESULT mxInvokeXhr(MxXhr* x, int dispid, WORD flags, DISPPARAMS* dp, VAR
         if (user && user[0]) mxSetStr(&x->user, user);
         if (pass && pass[0]) mxSetStr(&x->pass, pass);
         x->opened = 1;
-        x->readyState = 1;
+        mxXhrSetReady(x, 1);
         if (ow0) free(ow0); if (ow1) free(ow1); if (ow3) free(ow3); if (ow4) free(ow4);
         mxSetEmpty(result);
         return S_OK;
@@ -5172,20 +5230,35 @@ static HRESULT mxInvokeXhr(MxXhr* x, int dispid, WORD flags, DISPPARAMS* dp, VAR
                 (void)lb;
             }
         }
-        x->readyState = 2;
         x->aborted = 0;
-        int ok = mxXhrDoSend(x, body, bodyLen, contentType);
-        if (!ok) {
-            x->status = 0;
-            mxSetStr(&x->statusText, L"");
-            free(x->respText); x->respText = mxDup(L"");
-            x->readyState = 4;
+        mxXhrSetReady(x, 2);
+        if (x->async) {
+            MxXhrAsyncArg* a = (MxXhrAsyncArg*)calloc(1, sizeof(MxXhrAsyncArg));
+            HANDLE th = NULL;
+            if (a) {
+                a->x = x;
+                a->body = body;
+                a->bodyLen = bodyLen;
+                a->contentType = contentType;
+                mxAddRef((MxObj*)x);
+                if (x->doneEvent) ResetEvent(x->doneEvent);
+                InterlockedExchange(&x->asyncRunning, 1);
+                th = CreateThread(NULL, 0, mxXhrAsyncProc, a, 0, NULL);
+                if (th) CloseHandle(th);
+            }
+            if (!th) {
+                if (a) { InterlockedExchange(&x->asyncRunning, 0); mxRelease((MxObj*)x); free(a); }
+                mxXhrSendWorker(x, body, bodyLen, contentType);
+                free(body);
+            }
+        } else {
+            mxXhrSendWorker(x, body, bodyLen, contentType);
+            free(body);
         }
-        free(body);
         mxSetEmpty(result);
         return S_OK;
     }
-    case 6: x->aborted = 1; x->readyState = 0; mxSetEmpty(result); return S_OK;
+    case 6: x->aborted = 1; mxXhrSetReady(x, 0); mxSetEmpty(result); return S_OK;
     case 7: mxSetInt(result, (int)x->status); return S_OK;
     case 8: mxSetBstr(result, x->statusText ? x->statusText : L""); return S_OK;
     case 9: { // responseXML
@@ -5209,9 +5282,41 @@ static HRESULT mxInvokeXhr(MxXhr* x, int dispid, WORD flags, DISPPARAMS* dp, VAR
     }
     case 10: mxSetBstr(result, mxXhrResponseText(x)); return S_OK;
     case 11: mxSetByteArray(result, x->body, x->bodyLen); return S_OK;
-    case 12: mxSetObj(result, NULL); return S_OK; // responseStream (not implemented)
+    case 12: { // responseStream -> IStream over the response body bytes
+        IStream* st = NULL;
+        if (SUCCEEDED(CreateStreamOnHGlobal(NULL, TRUE, &st)) && st) {
+            if (x->body && x->bodyLen > 0) {
+                ULONG wr = 0;
+                st->lpVtbl->Write(st, x->body, x->bodyLen, &wr);
+            }
+            LARGE_INTEGER zero;
+            zero.QuadPart = 0;
+            st->lpVtbl->Seek(st, zero, STREAM_SEEK_SET, NULL);
+            if (result) {
+                VariantInit(result);
+                result->vt = VT_UNKNOWN;
+                result->punkVal = (IUnknown*)st;
+            } else {
+                ((IUnknown*)st)->lpVtbl->Release((IUnknown*)st);
+            }
+        } else {
+            mxSetObj(result, NULL);
+        }
+        return S_OK;
+    }
     case 13: mxSetInt(result, x->readyState); return S_OK;
-    case 14: mxSetObj(result, NULL); return S_OK;
+    case 14:
+        if (x->rsCallback) {
+            mxSetEmpty(result);
+            if (result) {
+                ((IUnknown*)x->rsCallback)->lpVtbl->AddRef((IUnknown*)x->rsCallback);
+                result->vt = VT_DISPATCH;
+                result->pdispVal = (IDispatch*)x->rsCallback;
+            }
+        } else {
+            mxSetObj(result, NULL);
+        }
+        return S_OK;
     case 15: // setTimeouts(resolve, connect, send, receive)
         x->timeouts[0] = mxArgLong(mxArgAt(dp, 0), x->timeouts[0]);
         x->timeouts[1] = mxArgLong(mxArgAt(dp, 1), x->timeouts[1]);
@@ -5219,9 +5324,16 @@ static HRESULT mxInvokeXhr(MxXhr* x, int dispid, WORD flags, DISPPARAMS* dp, VAR
         x->timeouts[3] = mxArgLong(mxArgAt(dp, 3), x->timeouts[3]);
         mxSetEmpty(result);
         return S_OK;
-    case 16: // waitForResponse([timeout])
-        mxSetBool(result, x->readyState == 4 ? -1 : 0);
+    case 16: { // waitForResponse([timeoutInSeconds])
+        if (!x->async) { mxSetBool(result, x->readyState == 4 ? -1 : 0); return S_OK; }
+        LONG secs = -1;
+        VARIANT* a0 = mxArgAt(dp, 0);
+        if (a0 && a0->vt != VT_ERROR && a0->vt != VT_EMPTY && a0->vt != VT_NULL) secs = mxArgLong(a0, -1);
+        DWORD ms = (secs < 0) ? INFINITE : (DWORD)secs * 1000u;
+        DWORD wr = x->doneEvent ? WaitForSingleObject(x->doneEvent, ms) : WAIT_FAILED;
+        mxSetBool(result, wr == WAIT_OBJECT_0 ? -1 : 0);
         return S_OK;
+    }
     case 17: { // getOption(option)
         int opt = mxArgLong(mxArgAt(dp, 0), 0);
         if (opt == -1) { mxSetBstr(result, x->url ? x->url : L""); return S_OK; }

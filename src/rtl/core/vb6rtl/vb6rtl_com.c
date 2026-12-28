@@ -479,6 +479,14 @@ static vb6_VARIANT vb6_ComVariantIntoSlot(VARIANT* pv, int steal) {
                 vb6_ComAddRefDispatch(pv->pdispVal);
             }
             break;
+        case vb6_vtUnknown: /* b965: IUnknown 派生对象 (IStream 等), 与 VT_DISPATCH 同槽 */
+            result.pdispVal = pv->punkVal;
+            if (steal) {
+                pv->punkVal = NULL;
+            } else if (pv->punkVal) {
+                pv->punkVal->lpVtbl->AddRef(pv->punkVal);
+            }
+            break;
         case VT_BOOL:   result.boolVal = pv->boolVal; break;
         case VT_UI1:    result.bVal = pv->bVal; break;
         case VT_ERROR:  result.lVal = pv->scode; break;
@@ -724,7 +732,7 @@ void vb6_VariantClearWin(VARIANT* pv) {
 /* otherwise return NULL. Used when Variant-typed vars access COM members. */
 void* vb6_VariantToObject(vb6_VARIANT* v) {
     if (!v) return NULL;
-    if (v->vt == vb6_vtDispatch) return v->pdispVal;
+    if (v->vt == vb6_vtDispatch || v->vt == vb6_vtUnknown) return v->pdispVal;
     return NULL;
 }
 

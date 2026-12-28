@@ -4871,6 +4871,88 @@ function Test-MsxmlNative {
     }
 }
 
+# === b965: XMLHTTP responseStream / async readyState / onreadystatechange ==========
+function Test-MsxmlXhr {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8772
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML-XHR] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_xhr_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b963_msxml_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests "b965_msxml_xhr.bas"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "b965_msxml_xhr.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -ArgumentList @("http://127.0.0.1:$Port") -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # === b964: DOMDocument WithEvents (XMLDOMDocumentEvents via IConnectionPointContainer) ===
 function Test-MsxmlEvents {
     param(
@@ -8961,6 +9043,26 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-MsxmlEvents "b964_msxml_events_x64" "" $b964Needles
     Test-MsxmlEvents "b964_msxml_events_x86" "x86" $b964Needles
+
+    # b965: XMLHTTP responseStream (IStream) + async readyState stages + onreadystatechange callback
+    $b965Needles = @(
+        "B965-SYNC-RS-AFTER-OPEN=1",
+        "B965-SYNC-STATUS=200",
+        "B965-SYNC-RS=4",
+        "B965-STREAM-NOTHING=False",
+        "B965-STREAM-TYPE=Object",
+        "B965-CB-SET=True",
+        "B965-CB-SYNC-STATUS=200",
+        "B965-CB-SYNC-RS=4",
+        "B965-ASYNC-RS-OPEN=1",
+        "B965-ASYNC-RS-SEND=2",
+        "B965-ASYNC-WAIT=True",
+        "B965-ASYNC-RS-DONE=4",
+        "B965-ASYNC-TEXT=B962-HELLO",
+        "B965-DONE"
+    )
+    Test-MsxmlXhr "b965_msxml_xhr_x64" "" $b965Needles
+    Test-MsxmlXhr "b965_msxml_xhr_x86" "x86" $b965Needles
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
