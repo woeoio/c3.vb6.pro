@@ -1334,6 +1334,14 @@ void* vb6_CreateObject(const wchar_t* progId) {
         if (fo) { vb6_ComRememberProgID(fo, progId); return fo; }
     }
 
+    // b961: native ADO (ADODB.*) — raw IDispatch + ODBC, never CoCreateInstance msado*.dll.
+    // Constructors register the unversioned "ADODB.<Kind>" ProgID themselves so TypeName
+    // stays "Connection"/"Recordset" even for "ADODB.Recordset.6.0".
+    if (vb6_Ado_IsProgramId(progId)) {
+        void* ado = vb6_Ado_NewFromProgId(progId);
+        if (ado) return ado;
+    }
+
     // Fix 160: ComLib= 免注册 — 本地 DLL 优先 (LoadLibrary+DllGetClassObject, 绕开注册表).
     // 表未声明 (ComLib= 为空) 时 vb6_ComLibLookup 恒返 NULL, 该块整体跳过,
     // 后续注册表路径与改动前完全一致 — 未声明组件零变化.
@@ -1401,6 +1409,11 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
     {
         void* builtin = vb6_NewVb6RuntimeClass(className);
         if (builtin) return builtin;
+    }
+    // b961: ADODB coclasses -> native raw objects (Connection/Recordset/Command/Stream/...).
+    {
+        void* ado = vb6_Ado_NewFromClsid(clsidStr, className);
+        if (ado) return ado;
     }
     CLSID clsid;
     HRESULT hr = CLSIDFromString((LPOLESTR)clsidStr, &clsid);

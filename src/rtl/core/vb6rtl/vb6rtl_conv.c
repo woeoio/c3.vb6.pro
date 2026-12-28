@@ -663,6 +663,18 @@ vb6_VARIANT vb6_ComDefaultVariant(vb6_VARIANT v) {
     return v;
 }
 
+// b961: IsNull(obj) helper — evaluate the object's default member (Field.Value for
+// ADODB.Field) and test whether it is Null.  Returns VB6 Boolean (-1/0).
+int32_t vb6_IsNullDispatchValue(void* disp) {
+    if (!disp) return 0;
+    void* dv = vb6_ComGetDefaultValue(disp);
+    if (!dv) return 0;
+    vb6_VARIANT got = vb6_VariantFromComResult(dv);
+    int32_t r = (got.vt == vb6_vtNull) ? -1 : 0;
+    vb6_VariantClear(&got);
+    return r;
+}
+
 BSTR vb6_CStrStrict(vb6_VARIANT x) {
     if (x.vt == vb6_vtNull) {
         vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Conversion"),
@@ -1157,6 +1169,10 @@ void* vb6_NewVb6RuntimeClass(const wchar_t* className) {
     // 复用 uc_propbag.c 那枚轻量 IDispatch bag (与外层 PropBag 同族, 同一张 vtbl)。
     if (_wcsicmp(className, L"PropertyBag") == 0 || _wcsicmp(className, L"VBA.PropertyBag") == 0) {
         return vb6_UC_PropBagCreate();
+    }
+    // b961: native Microsoft ActiveX Data Objects (ADODB.*, incl. .6.0 suffixes).
+    if (vb6_Ado_IsProgramId(className)) {
+        return vb6_Ado_NewFromProgId(className);
     }
     // Fix 103: VB6 内建对象 (Collection 等) 实现于运行时内部, 不注册 ProgID —— 直接查
     // 注册表必然失败并抛 429 (实测 New Collection: ProgID: Collection, 0x800401F3)。

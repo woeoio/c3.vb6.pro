@@ -32,6 +32,11 @@ int   vb6_Dict_IsInstance(void* obj);
 
 // C30-11: 内置 Scripting.FileSystemObject（ai/040）。第一刀只落纯路径面与存在性；
 // 默认**关**（仍走 scrrun，语料 12 份行为一格不变），C3_FSO_NATIVE=1 才抢先拦截。
+// b961: native Microsoft ActiveX Data Objects (ADODB) object model.  No msado*.dll/OCX.
+int   vb6_Ado_IsProgramId(const wchar_t* progId);
+void* vb6_Ado_NewFromProgId(const wchar_t* progId);
+int   vb6_Ado_IsClsid(const wchar_t* clsidStr);
+void* vb6_Ado_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
 void* vb6_Fso_New(void);
 int   vb6_Fso_IsProgramId(const wchar_t* progId);
 int   vb6_Fso_IsClassName(const wchar_t* className);

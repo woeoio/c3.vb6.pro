@@ -679,6 +679,8 @@
 247 RCDATA "../rtl/core/vb6forms/vb6forms_teechart.c"
 // ImageCombo: MSComctlLib.ImageCombo 原生复刻 (容器窗 VB6_IMAGECOMBO + 内嵌 owner-draw COMBOBOX)
 250 RCDATA "../rtl/core/vb6forms/vb6forms_imagecombo.c"
+// b961: native ADODB object model (raw IDispatch + ODBC, no msado*.dll/OCX)
+251 RCDATA "../rtl/core/vb6forms/vb6forms_ado.c"
 
 // DI 转发桩按 Lib 家族拆分 (2026-09-17): 由 scripts/gen_di_stubs.ps1 生成
 // 每个文件对应一组 DLL 家族, 由 C3 生成头里的 `/* vb6_di_lib: <lib> */` 标记驱动
@@ -1432,3 +1434,5 @@
 // rtl-touch: 2026-12-25 b915 AutoRedraw ARDC paint + Image cache + modal pump timer + picture refcount;
 // rtl-touch: 2026-12-26 b933 ImageList legacy 22B-wrapped DIB + LoadPicture handle-kind fallback;
 // rtl-touch: 2026-12-26 b933 palette 8bpp wrapped DIB;
+
+// rtl-touch: 2026-12-28 b961 native ADODB raw object model;

@@ -35,7 +35,7 @@ $rtlSrcs = @(
   'vb6forms_dtpicker.c','vb6forms_monthview.c','vb6forms_richtextbox.c','vb6forms_winsock.c',
   'vb6forms_slider.c','vb6forms_updown.c','vb6forms_maskededit.c','vb6forms_mscomm.c',
   'vb6forms_adodc.c','vb6forms_grid.c','vb6forms_mshflexgrid.c','vb6forms_teechart.c',
-  'vb6forms_imagecombo.c',
+  'vb6forms_imagecombo.c','vb6forms_ado.c',
   'vb6forms_draw.c','ax_site.c','ax_site_ext.c','ax_propbag.c','ax_load.c','ax_host.c',
   'uc_host.c','uc_host_window.c','uc_hostmodel.c','uc_controls.c','uc_collection.c',
   'uc_debug.c','uc_propbag.c','uc_combo_mirror388.c','vb6forms_axcontainer.c',

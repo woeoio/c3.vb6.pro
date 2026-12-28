@@ -89,6 +89,8 @@ static void addFormsSources(MsvcDriverOptions& opts, const std::string& rtlDir) 
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_teechart.c");
     // ImageCombo —— 同第六处登记（少这一行 = 解包/内嵌都对，cl 不编它）。
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_imagecombo.c");
+    // b961: native ADODB object model (raw IDispatch + ODBC, no msado*.dll/OCX).
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_ado.c");
     // 2026-10-06: Form/Printer 绘图方法家族 (PSet/Line/Circle/Point/Cls) ——
     // **第六处登记**。前五处 (c3rtl.rc / rtl_embedded.hpp 的 ID /
     // rtl_embedded.cpp 的清单 / vb6forms.h 的挂头 / .h 自身) 全对时,

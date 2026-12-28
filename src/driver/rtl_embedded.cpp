@@ -181,6 +181,8 @@ static const RtlFileEntry kRtlFiles[] = {
     { RTL_VB6FORMS_TEECHART_C,     "vb6forms_teechart.c" },
     // ImageCombo 原生复刻 (容器窗 + 内嵌 owner-draw combo)
     { RTL_VB6FORMS_IMAGECOMBO_C,   "vb6forms_imagecombo.c" },
+    // b961: native ADODB object model
+    { RTL_VB6FORMS_ADO_C,          "vb6forms_ado.c" },
 
     // 2026-10-06: Form/Printer 绘图方法家族。放在 slider 之后而不是紧邻 widget,
     // 因为它 include vb6forms.h (自身经 vb6forms_draw.h 互含), 排在后面时

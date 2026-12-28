@@ -2379,3 +2379,5 @@ sha256=e5085fda20f341595c319c11bdd8cbf6e2e5645e1fcaf044dcdfdaf6176ed9a2 ascii256
 # 2026-12-26: b938 register tests/b938_uc_bare_picture (B938.vbp) — UserControl bare `Picture` resolves to vb6_UserControl_Picture (HPF_BARE Object) and stays void* in COM packing (APIBible MySysTray.ctl C2440s).
 # 2026-12-28: b955 register tests/b955_uc_picture_paint_datagrid_hover (B955PaintHover.vbp + Mod955.bas) — UC design-time PictureBox _Paint initial dispatch (GridCombo dropdown arrow) and DataGrid SelBookmarks black hover row; existing corpus rows unchanged.
 # 2026-12-28: b960 register tests/b960_ongoto_implicit_var.bas — semantic analysis dispatches OnGoToStmt/OnGoSubStmt/MidStmt and converts Variant implicit On index via vb6_VariantToLong (EPM frmXZDA On erron GoTo Errline); existing corpus rows unchanged.
+sha256=5e89ecc7f7442b6ae5e5206e44a108719dbe3b09d2ca0f48e1c1092448d71c54 ascii256=9f9126014809926359ce82387902086d6cf7a76beeb4105d76a89d02d969e716 rc=0 bytes=16213 tests/b961_adodb_raw.bas
+# 2026-12-28: b961 add tests/b961_adodb_raw.bas — native ADO (raw IDispatch) unit fixture for Connection/Recordset/Fields/Command/Stream/IsNull without msado.

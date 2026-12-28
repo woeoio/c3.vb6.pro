@@ -20256,6 +20256,28 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     $b960GridExpected = @("B960-GRIDTYPE=1", "B960-GRIDTYPE-DONE")
     Add-BasTest "b960_datagrid_typed_field" "$Tests\b960_datagrid_typed_field.bas" $b960GridExpected
     Add-BasTest "b960_datagrid_typed_field_x86" "$Tests\b960_datagrid_typed_field.bas" $b960GridExpected -Arch "x86"
+    # b961: native ADO object model (raw IDispatch; offline Recordset/Fields/Field,
+    # Command/Parameters, Stream; no msado*.dll dependency)
+    $b961AdoExpected = @(
+        "B961-RS-TYPE=Recordset",
+        "B961-RS-COLS=3",
+        "B961-RS-COUNT=21",
+        "B961-RS-FIRST=A1|B1|1",
+        "B961-RS-LAST=A21|21",
+        "B961-RS-BM=A1",
+        "B961-RS-ABS=A11",
+        "B961-RS-MOVE=A9",
+        "B961-ISNULL-STR=False",
+        "B961-ISNULL-NULL=True",
+        "B961-CMD-TYPE=Command",
+        "B961-CMD-PARAMS=1|id|7",
+        "B961-STREAM-POS=9|9",
+        "B961-STREAM=hello-ado",
+        "B961-CONN=Connection|0|0",
+        "B961-DONE"
+    )
+    Add-BasTest "b961_adodb_raw" "$Tests\b961_adodb_raw.bas" $b961AdoExpected
+    Add-BasTest "b961_adodb_raw_x86" "$Tests\b961_adodb_raw.bas" $b961AdoExpected -Arch "x86"
 
     # B5 回归: 本工程类实例**变量**传进晚绑定 COM 实参 (Dictionary.Add).
     # 修复前实测 `Dim h As bHello: d.Add "x", h` → 0xC0000005 (裸 vb6_cls_bHello*
