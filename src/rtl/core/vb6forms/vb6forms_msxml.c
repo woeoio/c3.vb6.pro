@@ -1428,6 +1428,8 @@ static const wchar_t* mxNodeNsUri(MxNode* n) {
 static void mxXpSelect(MxNode* context, const wchar_t* expr, MxDoc* doc, MxVarCtx* vc, MxNodeSet* out);
 static void mxXpStringValue(MxNode* node, int pos, int size, const wchar_t* expr, MxDoc* doc,
                             MxVarCtx* vc, MxBuf* out);
+static int mxXpEvalBoolAt(MxNode* node, int pos, int size, const wchar_t* s, int len,
+                          MxDoc* doc, MxVarCtx* vc);
 
 static int mxIsDigitW(wchar_t c) { return c >= L'0' && c <= L'9'; }
 
@@ -1692,9 +1694,6 @@ static void mxXpApplyStep(MxNodeSet* cur, int axis, int test, const wchar_t* nam
 
 // Evaluate boolean predicate expression on context node.
 static int mxXpEvalBoolAt(MxNode* node, int pos, int size, const wchar_t* s, int len,
-                          MxDoc* doc, MxVarCtx* vc);
-
-static int mxXpEvalBoolAt(MxNode* node, int pos, int size, const wchar_t* s, int len,
                           MxDoc* doc, MxVarCtx* vc) {
     mxTrimRange(s, len, &s, &len);
     if (len <= 0) return 0;
@@ -1792,7 +1791,9 @@ static int mxXpEvalBoolAt(MxNode* node, int pos, int size, const wchar_t* s, int
         }
         // string-length / number / string / boolean / name / local-name
         MxBuf v; mxBufInit(&v);
-        mxXpStringValue(node, pos, size, s, len, doc, vc, &v);
+        wchar_t* tmpS = mxDupN(s, len);
+        mxXpStringValue(node, pos, size, tmpS, doc, vc, &v);
+        free(tmpS);
         int r = (v.p && v.p[0]) ? 1 : 0;
         mxBufFree(&v);
         return r;
