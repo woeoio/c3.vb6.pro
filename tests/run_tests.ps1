@@ -4794,7 +4794,8 @@ function Test-MsxmlNative {
         [string]$Name,
         [string]$Arch = "",
         [string[]]$Needles = @(),
-        [int]$Port = 8770
+        [int]$Port = 8770,
+        [string]$Src = "b963_msxml_native.bas"
     )
     $script:total++
     Write-Host -NoNewline "  [MSXML] $Name ... "
@@ -4829,7 +4830,7 @@ function Test-MsxmlNative {
         return
     }
     try {
-        $src = Join-Path $Tests "b963_msxml_native.bas"
+        $src = Join-Path $Tests $Src
         $archArgs = @()
         if ($Arch) { $archArgs = @("--arch", $Arch) }
         $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
@@ -4839,7 +4840,7 @@ function Test-MsxmlNative {
             if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
             return
         }
-        $exe = Join-Path $outDir "b963_msxml_native.exe"
+        $exe = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($Src) + ".exe")
         if (-not (Test-Path $exe)) {
             $script:fail++
             Write-Host "FAIL (no exe)" -ForegroundColor Red
@@ -9031,6 +9032,23 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-MsxmlNative "b963_msxml_native_x64" "" $b963Needles
     Test-MsxmlNative "b963_msxml_native_x86" "x86" $b963Needles
+
+    # b966: XPath/XSLT extensions (functions/axes + xsl:sort/key/include/import)
+    $b966Needles = @(
+        "B966-SLEN=3",
+        "B966-NORM=1",
+        "B966-FOLLOW-SIB=2",
+        "B966-PREC-SIB=2",
+        "B966-ANC-OR-SELF=2",
+        "B966-FOLLOWING=2",
+        "B966-PRECEDING=2",
+        "B966-XSL=SUM=35|FL=3,4,3|TR=xyz|SB=a,b|LEN=5|NRM=a b|SORT=2,1,3,|SORTD=3,1,2,|KEY=5",
+        "B966-INCLUDE=123",
+        "B966-IMPORT=M1M2M3",
+        "B966-DONE"
+    )
+    Test-MsxmlNative "b966_msxml_xpath_xslt_x64" "" $b966Needles -Src "b966_msxml_xpath_xslt.bas"
+    Test-MsxmlNative "b966_msxml_xpath_xslt_x86" "x86" $b966Needles -Src "b966_msxml_xpath_xslt.bas"
 
     # b964: DOMDocument WithEvents (XMLDOMDocumentEvents) via IConnectionPointContainer
     $b964Needles = @(
