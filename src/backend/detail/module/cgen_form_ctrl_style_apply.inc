@@ -312,6 +312,12 @@
                 createCaption = "";
                 style |= 0x02000000L;   // WS_CLIPCHILDREN
                 break;
+            case FrmControlType::DataGrid:
+                // b959: 自绘 DataGrid 用标准非客户区竖向滚动条；缺 WS_VSCROLL 时
+                // SetScrollInfo 仍显示条带，但命中/拖动不进 WM_VSCROLL（鼠标拖不动）。
+                style |= kWsVscroll;
+                createCaption = "";
+                break;
             case FrmControlType::RichTextBox: {
                 // C29-RT-a: RICHEDIT50W 的创建样式。
                 //   · ES_MULTILINE 一律挂上：原生这枚控件不是多行就没有滚动条一说（与 TextBox

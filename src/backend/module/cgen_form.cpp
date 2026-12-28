@@ -1456,8 +1456,10 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 // 创建循环整块漏掉 DataGrid → vb6_hwnd_DataGridCntl 恒 NULL，
                 // 下拉表格既无窗口也无法挂晚绑定属性。
                 c_.emitLine("    vb6_RegisterDataGridClass((void*)GetModuleHandleW(NULL));");
+                // b959: 必须带 WS_VSCROLL(0x00200000) —— 只靠 SetScrollInfo 能画出条带，
+                // 但缺样式位时 DefWindowProc 不做非客户区滚动条命中，鼠标拖不动滑块。
                 c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName)
-                    + " = vb6_CreateControl(\"VB6_DATAGRID\", \"\", 0x50000000L, 0, "
+                    + " = vb6_CreateControl(\"VB6_DATAGRID\", \"\", 0x50200000L, 0, "
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
                     + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ", "
                     + "0, (void*)vb6_UserControl_hWnd, (void*)GetModuleHandleW(NULL));");

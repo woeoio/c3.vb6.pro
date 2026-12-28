@@ -30,6 +30,8 @@ function Need-AtLeast([string]$what, [string]$t, [string]$lit, [int]$n) {
 $cgenForm = Read-Root 'src\backend\module\cgen_form.cpp'
 $gridC = Read-Root 'src\rtl\core\vb6forms\vb6forms_grid.c'
 $ctrlC = Read-Root 'src\rtl\core\vb6forms\vb6forms_ctrl.c'
+$styleInc = Read-Root 'src\backend\detail\module\cgen_form_ctrl_style_apply.inc'
+$utilC = Read-Root 'src\backend\cgen_util_ctrl.cpp'
 $fixtureUc = Read-Root 'tests\b955_uc_picture_paint_datagrid_hover\B955Uc.ctl'
 $fixtureMod = Read-Root 'tests\b955_uc_picture_paint_datagrid_hover\Mod955.bas'
 $harness = Read-Root 'tests\run_tests.ps1'
@@ -76,6 +78,13 @@ Need-AtLeast 'R3d rowcontaining pixel' $gridC 'yPx = vb6_TwipToY((int)yTw);' 1
 Need-AtLeast 'R3d rowcontaining topRow' $gridC 'r = g->topRow + (yPx - headH) / rowH;' 1
 Need-AtLeast 'R3d colcontaining pixel' $gridC 'xPx = vb6_TwipToX((int)xTw);' 1
 
+# R3e b959: 标准竖向滚动条可拖动（创建样式 WS_VSCROLL + 拇指消息）
+Need-AtLeast 'R3e ShowScrollBar visibility' $gridC 'ShowScrollBar(g->hwnd, SB_VERT, g->rows > visibleRows);' 1
+Need-AtLeast 'R3e SB_THUMBPOSITION' $gridC 'case SB_THUMBPOSITION:' 1
+Need-AtLeast 'R2b design DataGrid WS_VSCROLL' $cgenForm '0x50200000L' 1
+Need-AtLeast 'R2b top-level DataGrid WS_VSCROLL' $styleInc 'b959: 自绘 DataGrid 用标准非客户区竖向滚动条' 1
+Need-AtLeast 'R2b container DataGrid WS_VSCROLL' $utilC 'b959: 与顶层创建样式同口径' 1
+
 # R4 fixture + harness
 Need-AtLeast 'R4 fixture paint handler' $fixtureUc 'Private Sub picMark_Paint()' 1
 Need-AtLeast 'R4 fixture grid MouseMove' $fixtureUc 'Private Sub dgGrid_MouseMove(' 1
@@ -94,6 +103,13 @@ Need-AtLeast 'R4 fixture row dpi assert' $fixtureUc 'B955-ROW-DPI=' 1
 Need-AtLeast 'R4 fixture row px assert' $fixtureUc 'B955-ROW-PX=' 1
 Need-AtLeast 'R4 fixture scroll hover assert' $fixtureUc 'B955-SCROLL-HOVER=' 1
 Need-AtLeast 'R4 fixture vscroll send' $fixtureUc 'SendMessage dgGrid.hWnd, &H115, 1, 0' 3
+Need-AtLeast 'R4 fixture scrollstyle assert' $fixtureUc 'B955-SCROLLSTYLE=' 1
+Need-AtLeast 'R4 fixture thumbtrack assert' $fixtureUc 'B955-THUMBTRACK=' 1
+Need-AtLeast 'R4 fixture thumbpos assert' $fixtureUc 'B955-THUMBPOS=' 1
+Need-AtLeast 'R4 fixture GetWindowLong declare' $fixtureMod 'Declare Function GetWindowLong' 1
+Need-AtLeast 'R4 harness scrollstyle needle' $harness "'B955-SCROLLSTYLE=1'" 1
+Need-AtLeast 'R4 harness thumbtrack needle' $harness "'B955-THUMBTRACK=1'" 1
+Need-AtLeast 'R4 harness thumbpos needle' $harness "'B955-THUMBPOS=1'" 1
 Need-AtLeast 'R4 harness geom needle' $harness "'B955-GEOM-KEEP=4500x2400'" 1
 Need-AtLeast 'R4 harness hover rect needle' $harness "'B955-HOVER-INVALID=1'" 1
 Need-AtLeast 'R4 harness row dpi needle' $harness "'B955-ROW-DPI=1'" 1

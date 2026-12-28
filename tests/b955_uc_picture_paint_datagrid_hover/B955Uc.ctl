@@ -70,7 +70,7 @@ Public Sub RunTest()
     rs.Fields.Append "F1", adChar, 8, adFldFixed
     rs.Fields.Append "F2", adChar, 8, adFldFixed
     rs.Open
-    For i = 0 To 9
+    For i = 0 To 19
         rs.AddNew
         rs(0) = CStr(i) & "AA"
         rs(1) = CStr(i) & "BB"
@@ -88,6 +88,7 @@ Public Sub RunTest()
     rowPx = Int(CLng(dgGrid.RowHeight) / tpp + 0.5)
     expRow = (75 - rowPx) \ rowPx
     Debug.Print "B955-ROW-DPI=" & CStr(IIf(dgGrid.RowContaining(75 * tpp) = expRow And expRow >= 0, 1, 0))
+    Debug.Print "B955-SCROLLSTYLE=" & CStr(IIf((GetWindowLong(dgGrid.hWnd, -16) And &H200000) <> 0, 1, 0))
 
     Debug.Print "B955-SB0=" & CStr(dgGrid.SelBookmarks.Count)
     SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((40 * 65536) + 20)
@@ -131,6 +132,18 @@ Public Sub RunTest()
     DoEvents
     b3 = CLng(dgGrid.SelBookmarks(0))
     Debug.Print "B955-SCROLL-HOVER=" & CStr(IIf(b3 = b1 + 3, 1, 0))
+
+    ' b959: 真实拖动滚动条走 SB_THUMBTRACK/SB_THUMBPOSITION，topRow 必须跟到拇指位置。
+    SendMessage dgGrid.hWnd, &H115, CLngPtr((7 * 65536) + 5), 0
+    SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((40 * 65536) + 20)
+    DoEvents
+    b3 = CLng(dgGrid.SelBookmarks(0))
+    Debug.Print "B955-THUMBTRACK=" & CStr(IIf(b3 = b1 + 7, 1, 0))
+    SendMessage dgGrid.hWnd, &H115, CLngPtr((5 * 65536) + 4), 0
+    SendMessage dgGrid.hWnd, &H200, 0, CLngPtr((40 * 65536) + 20)
+    DoEvents
+    b3 = CLng(dgGrid.SelBookmarks(0))
+    Debug.Print "B955-THUMBPOS=" & CStr(IIf(b3 = b1 + 5, 1, 0))
 
     ' b956: 原生 SetWindowPos(..., 0,0,0,0, SWP_HIDEWINDOW) 把窗口收成 0x0 后
     ' （ComBoxGrid HideDropDown 的真实路径），VB 侧 Width/Height 仍应保持上次赋值，

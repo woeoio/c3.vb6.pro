@@ -34,6 +34,7 @@ struct vb6_Grid {
     int32_t   snapRows, snapCols;   // 本地快照
     int32_t   rowSel, colSel;       // 0 基
     int32_t   topRow;               // 视口第一行（0 基）
+    int32_t   scrollDrag, scrollDragOff; // b959: 捕获期间自管竖向滚动条拖动
     int32_t   headers;              // ColumnHeaders
     int32_t   allowAddNew, allowUpdate, allowDelete;
     int32_t   allowArrows, scrollBars, borderStyle, headLines, tabAction;
@@ -385,6 +386,42 @@ static void gridPaint(struct vb6_Grid* g, HDC dc, RECT rcClient) {
     (void)w; (void)h;
 }
 
+static int gridVisibleRows(struct vb6_Grid* g) {
+    RECT rc;
+    int rowH = gridPx(g->rowHeightTw), vis;
+    if (rowH < 1) rowH = 1;
+    GetClientRect(g->hwnd, &rc);
+    vis = (rc.bottom - rc.top - (g->headers ? rowH : 0)) / rowH;
+    return vis < 1 ? 1 : vis;
+}
+
+static void gridScrollMetrics(struct vb6_Grid* g, int* pTrackTop, int* pThumbTop, int* pThumbH, int* pMaxScroll) {
+    RECT rc;
+    int ch, sb, trackTop, trackH, rows, page, thumbH, maxScroll, thumbTop;
+    GetClientRect(g->hwnd, &rc);
+    ch = rc.bottom - rc.top;
+    sb = GetSystemMetrics(SM_CXVSCROLL);
+    if (sb < 1) sb = 17;
+    trackTop = sb;
+    trackH = ch - 2 * sb;
+    if (trackH < 1) trackH = 1;
+    rows = g->rows > 0 ? g->rows : 1;
+    page = gridVisibleRows(g);
+    if (page > rows) page = rows;
+    thumbH = (int)((long long)trackH * page / rows);
+    if (thumbH < sb) thumbH = sb;
+    if (thumbH > trackH) thumbH = trackH;
+    maxScroll = g->rows - gridVisibleRows(g);
+    if (maxScroll < 0) maxScroll = 0;
+    thumbTop = trackTop;
+    if (maxScroll > 0 && trackH > thumbH)
+        thumbTop = trackTop + (int)((long long)(trackH - thumbH) * g->topRow / maxScroll);
+    if (pTrackTop) *pTrackTop = trackTop;
+    if (pThumbTop) *pThumbTop = thumbTop;
+    if (pThumbH) *pThumbH = thumbH;
+    if (pMaxScroll) *pMaxScroll = maxScroll;
+}
+
 static void gridUpdateScroll(struct vb6_Grid* g) {
     SCROLLINFO si;
     RECT rc;
@@ -403,6 +440,8 @@ static void gridUpdateScroll(struct vb6_Grid* g) {
     if (g->topRow < 0) g->topRow = 0;
     si.nPos = g->topRow;
     SetScrollInfo(g->hwnd, SB_VERT, &si, TRUE);
+    /* b959: 真正挂上标准竖向滚动条（创建样式含 WS_VSCROLL）；行数不足时隐藏。 */
+    ShowScrollBar(g->hwnd, SB_VERT, g->rows > visibleRows);
 }
 
 static LRESULT CALLBACK vb6_GridWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -445,12 +484,66 @@ static LRESULT CALLBACK vb6_GridWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_LBUTTONUP:
+        if (g && g->scrollDrag) { g->scrollDrag = 0; return 0; }
+        break;
+    case WM_MOUSEMOVE:
+        if (g && g->scrollDrag) {
+            int y = GET_Y_LPARAM(lp);
+            if (!(wp & MK_LBUTTON)) { g->scrollDrag = 0; break; }
+            {
+                RECT rc;
+                int ch, sb, tt, ty, th, maxS, trackH, denom, rel, newTop = 0;
+                GetClientRect(hwnd, &rc);
+                ch = rc.bottom - rc.top;
+                sb = GetSystemMetrics(SM_CXVSCROLL);
+                if (sb < 1) sb = 17;
+                gridScrollMetrics(g, &tt, &ty, &th, &maxS);
+                trackH = ch - 2 * sb;
+                if (trackH < 1) trackH = 1;
+                denom = trackH - th;
+                rel = (y - g->scrollDragOff) - tt;
+                if (rel < 0) rel = 0;
+                if (rel > denom) rel = denom;
+                if (maxS > 0 && denom > 0)
+                    newTop = (int)(((long long)rel * maxS + denom / 2) / denom);
+                if (newTop != g->topRow) {
+                    g->topRow = newTop;
+                    gridUpdateScroll(g);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN:
         if (g) {
             int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
             int rowH = gridPx(g->rowHeightTw), headH = g->headers ? rowH : 0;
             int c, cx;
+            RECT rc;
             gridSyncCounts(g);
+            /* b959: ComBoxGrid 下拉期间鼠标捕获在网格上，点击非客户区竖向滚动条
+             * 会被系统当作客户端 WM_LBUTTONDOWN 送来(坐标 x >= 客户区宽度)；
+             * 这里按标准滚动条几何自行处理箭头/翻页/滑块拖动，且不改选中行。 */
+            GetClientRect(hwnd, &rc);
+            if (x >= rc.right && g->rows > gridVisibleRows(g)) {
+                int sb = GetSystemMetrics(SM_CXVSCROLL);
+                int tt, ty, th, maxS, ch = rc.bottom - rc.top;
+                if (sb < 1) sb = 17;
+                gridScrollMetrics(g, &tt, &ty, &th, &maxS);
+                if (y < sb) g->topRow--;
+                else if (y >= ch - sb) g->topRow++;
+                else if (y >= ty && y < ty + th) { g->scrollDrag = 1; g->scrollDragOff = y - ty; }
+                else if (y < ty) g->topRow -= gridVisibleRows(g);
+                else g->topRow += gridVisibleRows(g);
+                if (g->scrollDrag) return 0;
+                if (g->topRow < 0) g->topRow = 0;
+                if (g->topRow > maxS) g->topRow = maxS;
+                gridUpdateScroll(g);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (y >= headH) {
                 int r = g->topRow + (y - headH) / rowH;
                 if (r >= 0 && r < g->rows) g->rowSel = r;
@@ -480,7 +573,10 @@ static LRESULT CALLBACK vb6_GridWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             case SB_LINEDOWN: g->topRow++; break;
             case SB_PAGEUP: g->topRow -= visibleRows; break;
             case SB_PAGEDOWN: g->topRow += visibleRows; break;
-            case SB_THUMBTRACK: g->topRow = HIWORD(wp); break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+                g->topRow = HIWORD(wp);
+                break;
             case SB_TOP: g->topRow = 0; break;
             case SB_BOTTOM: g->topRow = g->rows - visibleRows; break;
             }

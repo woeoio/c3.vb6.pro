@@ -2605,6 +2605,10 @@ long CCodeGen::controlTypeStyleBits(const FrmControl& ctrl) const {
         case FrmControlType::Label:
             style |= kSsLeft | kSsNotify;
             break;
+        case FrmControlType::DataGrid:
+            // b959: 与顶层创建样式同口径，标准竖向滚动条可拖动。
+            style |= kWsVscroll;
+            break;
         case FrmControlType::CheckBox: {
             style |= kBsAutoChk;
             auto it = ctrl.properties.find("Style");

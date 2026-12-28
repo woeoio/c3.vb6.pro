@@ -13,6 +13,7 @@ Public Type RECT955
     Bottom As Long
 End Type
 Public Declare Function GetUpdateRect Lib "user32" (ByVal hWnd As LongPtr, ByRef lpRect As RECT955, ByVal bErase As Long) As Long
+Public Declare Function GetWindowLong Lib "user32" Alias "GetWindowLongW" (ByVal hWnd As LongPtr, ByVal nIndex As Long) As Long
 
 Public Sub Main()
     Form955.Show
