@@ -8701,6 +8701,8 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         "B962-EARLY-OPT9=10240",
         "B962-EARLY-STATUS=200",
         "B962-EARLY-TEXT=B962-HELLO",
+        "B962-CLIENTCERT-STATUS=200",
+        "B962-CLIENTCERT-BADPATH-STATUS=200",
         "B962-DONE"
     )
     Test-WinHttpLocal "b962_winhttp_native_x64" "" $b962Needles

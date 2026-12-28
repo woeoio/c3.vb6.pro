@@ -42,6 +42,7 @@
 #include <oleauto.h>
 #include <oaidl.h>
 #include <ocidl.h>
+#include <wincrypt.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -603,8 +604,68 @@ static void whReadResponse(WhObj* o) {
 // ---------------------------------------------------------------------------
 // 请求选项
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SetClientCertificate: 按 "LOCATION\STORE\SUBJECT" 从证书库取证书，供请求作客户端证书
+// (crypt32.dll 动态装载，零 import lib)
+// ---------------------------------------------------------------------------
+typedef HCERTSTORE (WINAPI *WH_CERT_OPEN_STORE)(LPCSTR, DWORD, HCRYPTPROV_LEGACY, DWORD, const void*);
+typedef PCCERT_CONTEXT (WINAPI *WH_CERT_FIND)(HCERTSTORE, DWORD, DWORD, DWORD, const void*, PCCERT_CONTEXT);
+typedef BOOL (WINAPI *WH_CERT_CLOSE)(HCERTSTORE, DWORD);
+typedef BOOL (WINAPI *WH_CERT_FREE)(PCCERT_CONTEXT);
+
+static HMODULE g_cryptMod;
+static WH_CERT_OPEN_STORE g_certOpenStore;
+static WH_CERT_FIND g_certFind;
+static WH_CERT_CLOSE g_certClose;
+static WH_CERT_FREE g_certFree;
+
+static int whLoadCrypt(void) {
+    if (g_certOpenStore && g_certFind && g_certClose && g_certFree) return 1;
+    HMODULE m = g_cryptMod ? g_cryptMod : LoadLibraryW(L"crypt32.dll");
+    if (!m) return 0;
+    g_cryptMod = m;
+    g_certOpenStore = (WH_CERT_OPEN_STORE)GetProcAddress(m, "CertOpenStore");
+    g_certFind = (WH_CERT_FIND)GetProcAddress(m, "CertFindCertificateInStore");
+    g_certClose = (WH_CERT_CLOSE)GetProcAddress(m, "CertCloseStore");
+    g_certFree = (WH_CERT_FREE)GetProcAddress(m, "CertFreeCertificateContext");
+    return g_certOpenStore && g_certFind && g_certClose && g_certFree;
+}
+
+static void whApplyClientCert(WhObj* o) {
+    if (!o->hRequest || !o->clientCert || !o->clientCert[0]) return;
+    if (!whLoadCrypt()) return;
+    wchar_t buf[512];
+    wcsncpy(buf, o->clientCert, 511);
+    buf[511] = 0;
+    wchar_t* p1 = wcschr(buf, L'\\');
+    if (!p1) return;
+    *p1 = 0;
+    wchar_t* loc = buf;
+    wchar_t* p2 = wcschr(p1 + 1, L'\\');
+    if (!p2) return;
+    *p2 = 0;
+    wchar_t* storeName = p1 + 1;
+    wchar_t* subject = p2 + 1;
+    if (!storeName[0] || !subject[0]) return;
+    DWORD flags;
+    if (_wcsicmp(loc, L"LOCAL_MACHINE") == 0) flags = CERT_SYSTEM_STORE_LOCAL_MACHINE;
+    else if (_wcsicmp(loc, L"CURRENT_USER") == 0) flags = CERT_SYSTEM_STORE_CURRENT_USER;
+    else return;
+    HCERTSTORE hs = g_certOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, flags, storeName);
+    if (!hs) return;
+    PCCERT_CONTEXT cert = g_certFind(hs, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0,
+                                     CERT_FIND_SUBJECT_STR_W, subject, NULL);
+    if (cert) {
+        g_wh.SetOption(o->hRequest, WINHTTP_OPTION_CLIENT_CERT_CONTEXT,
+                       (LPVOID)cert, sizeof(CERT_CONTEXT));
+        g_certFree(cert);
+    }
+    g_certClose(hs, 0);
+}
+
 static void whApplyRequestOptions(WhObj* o) {
     if (!o->hRequest) return;
+    whApplyClientCert(o);
     // 4: SslErrorIgnoreFlags -> WINHTTP_OPTION_SECURITY_FLAGS
     DWORD sec = (DWORD)whOptLong(o, 4, 0);
     if (sec) g_wh.SetOption(o->hRequest, WINHTTP_OPTION_SECURITY_FLAGS, &sec, sizeof(sec));

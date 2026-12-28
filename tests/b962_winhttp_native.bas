@@ -73,5 +73,17 @@ Sub Main()
     Debug.Print "B962-EARLY-STATUS=" & CStr(e.Status)
     Debug.Print "B962-EARLY-TEXT=" & e.ResponseText
 
+    ' SetClientCertificate: 库路径解析 (不存在的证书 / 非法路径均不崩, 普通请求照常)
+    Dim cc As New WinHttp.WinHttpRequest
+    cc.SetClientCertificate "CURRENT_USER\MY\B962-NoSuchCert"
+    cc.Open "GET", url & "/text", False
+    cc.Send
+    Debug.Print "B962-CLIENTCERT-STATUS=" & CStr(cc.Status)
+    Dim cc2 As New WinHttp.WinHttpRequest
+    cc2.SetClientCertificate "nonsense"
+    cc2.Open "GET", url & "/text", False
+    cc2.Send
+    Debug.Print "B962-CLIENTCERT-BADPATH-STATUS=" & CStr(cc2.Status)
+
     Debug.Print "B962-DONE"
 End Sub
