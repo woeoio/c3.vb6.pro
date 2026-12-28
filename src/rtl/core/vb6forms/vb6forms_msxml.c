@@ -25,6 +25,7 @@
 #include <windows.h>
 #include <oleauto.h>
 #include <oaidl.h>
+#include <ocidl.h>
 #include <winhttp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,6 +316,19 @@ struct MxNode {
     int specified;
 };
 
+// b964: DOMDocument WithEvents 连接点（XMLDOMDocumentEvents {3EFAA427-272F-11D2-836F-0000F87A7782}）
+static const IID IID_MxCpc = {0xB196B284, 0xBAB4, 0x101A, {0xB6,0x9C,0x00,0xAA,0x00,0x34,0x1D,0x07}};
+static const IID IID_MxCp  = {0xB196B286, 0xBAB4, 0x101A, {0xB6,0x9C,0x00,0xAA,0x00,0x34,0x1D,0x07}};
+static const IID IID_MxDocEvents = {0x3EFAA427, 0x272F, 0x11D2, {0x83,0x6F,0x00,0x00,0xF8,0x7A,0x77,0x82}};
+#ifndef CONNECT_E_NOCONNECTION
+#define CONNECT_E_NOCONNECTION ((HRESULT)0x80040200L)
+#endif
+
+typedef struct MxCpc { IConnectionPointContainerVtbl* lpVtbl; MxDoc* owner; } MxCpc;
+typedef struct MxCp  { IConnectionPointVtbl* lpVtbl; MxDoc* owner; } MxCp;
+static const IConnectionPointContainerVtbl g_mxCpcVtbl;
+static const IConnectionPointVtbl g_mxCpVtbl;
+
 struct MxDoc {
     MxNode base;          // ntype = MX_N_DOCUMENT
     int async;
@@ -335,6 +349,13 @@ struct MxDoc {
     MxObj* ondataavailable;
     MxObj* ontransformnode;
     MxObj* implObj;       // persistent
+
+    // b964: WithEvents sink via IConnectionPointContainer（XMLDOMDocumentEvents）
+    void*   eventSink;    // IDispatch* of the advised sink
+    DWORD   eventCookie;
+    DWORD   nextCookie;
+    MxCpc   cpc;
+    MxCp    cp;
 };
 
 // Live document registry: nodes hold a weak MxDoc*; ownerDocument checks this
@@ -395,6 +416,8 @@ static MxDoc* mxNewDoc(void) {
     d->validateOnParse = 1;
     d->resolveExternals = 0;
     d->selLanguage = mxDup(L"XPath");
+    d->cpc.lpVtbl = &g_mxCpcVtbl; d->cpc.owner = d;
+    d->cp.lpVtbl = &g_mxCpVtbl;   d->cp.owner = d;
     mxRegisterDoc(d);
     return d;
 }
@@ -447,6 +470,7 @@ static void mxFreeNode(MxNode* n) {
         if (d->onreadystatechange) { MxObj* x = d->onreadystatechange; d->onreadystatechange = NULL; x->persistent = 0; x->ref = 0; mxFreeObj(x); }
         if (d->ondataavailable) { MxObj* x = d->ondataavailable; d->ondataavailable = NULL; x->persistent = 0; x->ref = 0; mxFreeObj(x); }
         if (d->ontransformnode) { MxObj* x = d->ontransformnode; d->ontransformnode = NULL; x->persistent = 0; x->ref = 0; mxFreeObj(x); }
+        if (d->eventSink) { IUnknown* u = (IUnknown*)d->eventSink; d->eventSink = NULL; d->eventCookie = 0; u->lpVtbl->Release(u); }
         free(d->url);
         free(d->selNamespaces);
         free(d->selLanguage);
@@ -1151,6 +1175,27 @@ static MxNode* mxParseElement(MxParser* p) {
     return NULL;
 }
 
+// b964: DOMDocument WithEvents 事件（XMLDOMDocumentEvents）
+//   ondataavailable     = 198
+//   onreadystatechange  = -609
+static void mxDocFireEvent(MxDoc* d, DISPID dispid) {
+    if (!d || !d->eventSink) return;
+    IDispatch* sink = (IDispatch*)d->eventSink;
+    DISPPARAMS dp;
+    memset(&dp, 0, sizeof(dp));
+    VARIANT res;
+    VariantInit(&res);
+    sink->lpVtbl->Invoke(sink, dispid, &IID_NULL, LOCALE_USER_DEFAULT,
+                         DISPATCH_METHOD, &dp, &res, NULL, NULL);
+    VariantClear(&res);
+}
+static void mxDocSetReady(MxDoc* d, int rs) {
+    if (!d) return;
+    int changed = (d->readyState != rs);
+    d->readyState = rs;
+    if (changed && d->async) mxDocFireEvent(d, (DISPID)-609);
+}
+
 static int mxParseIntoDoc(MxDoc* d, const wchar_t* text) {
     MxParser p;
     memset(&p, 0, sizeof(p));
@@ -1165,6 +1210,7 @@ static int mxParseIntoDoc(MxDoc* d, const wchar_t* text) {
     free(d->xmlDecl); d->xmlDecl = NULL;
     d->parsed = 0;
     d->base.doc = d;
+    if (d->async) mxDocSetReady(d, 1);
 
     // prolog: XML declaration + misc
     if (p.pos + 5 < p.len && wcsncmp(p.s + p.pos, L"<?xml", 5) == 0 &&
@@ -1207,13 +1253,13 @@ static int mxParseIntoDoc(MxDoc* d, const wchar_t* text) {
                                    const wchar_t* url, const wchar_t* src, int line, int col, int filepos);
     if (p.error) {
         d->parsed = 0;
-        d->readyState = 4;
+        mxDocSetReady(d, 4);
         mxDocClearChildren(d);
         mxDocSetParseError(d, (int)0xC00CE556, p.errReason, d->url, p.s, p.errLine, p.errCol, p.errPos);
         return 0;
     }
     d->parsed = 1;
-    d->readyState = 4;
+    mxDocSetReady(d, 4);
     mxDocSetParseError(d, 0, L"", d->url ? d->url : L"", L"", 0, 0, 0);
     return 1;
 }
@@ -3726,10 +3772,12 @@ static int mxDocLoadVariant(MxDoc* d, VARIANT* src) {
         text = mxReadFileText(s, NULL);
     }
     mxSetStr(&d->url, s);
+    if (text && d->async && (mxStarts(s, L"http://") || mxStarts(s, L"https://")))
+        mxDocFireEvent(d, (DISPID)198);
     if (!text) {
         mxDocClearChildren(d);
         d->parsed = 0;
-        d->readyState = 4;
+        mxDocSetReady(d, 4);
         mxDocSetParseError(d, (int)0x800C0005, L"The system cannot locate the resource specified.", s, L"", 0, 0, 0);
         if (owned) free(owned);
         return 0;
@@ -5344,11 +5392,14 @@ static HRESULT STDMETHODCALLTYPE mx_QI(IUnknown* This, REFIID riid, void** ppv) 
     if (!ppv) return E_POINTER;
     *ppv = NULL;
     if (riid) {
-        // Never claim IConnectionPointContainer/IConnectionPoint: vb6_ComAdvise would
-        // treat the IDispatch vtable as a connection-point vtable and call slot 4/5.
-        static const IID iidCpc = {0xB196B284, 0xBAB4, 0x101A, {0xB6,0x9C,0x00,0xAA,0x00,0x34,0x1D,0x07}};
-        static const IID iidCp  = {0xB196B286, 0xBAB4, 0x101A, {0xB6,0x9C,0x00,0xAA,0x00,0x34,0x1D,0x07}};
-        if (IsEqualIID(riid, &iidCpc) || IsEqualIID(riid, &iidCp)) return E_NOINTERFACE;
+        if (IsEqualIID(riid, &IID_MxCpc)) {
+            if (((MxObj*)This)->kind == MX_K_DOC) { *ppv = &((MxDoc*)This)->cpc; return S_OK; }
+            return E_NOINTERFACE;
+        }
+        if (IsEqualIID(riid, &IID_MxCp)) {
+            if (((MxObj*)This)->kind == MX_K_DOC) { *ppv = &((MxDoc*)This)->cp; return S_OK; }
+            return E_NOINTERFACE;
+        }
     }
     *ppv = This;
     mxAddRef((MxObj*)This);
@@ -5419,6 +5470,105 @@ static HRESULT STDMETHODCALLTYPE mx_Invoke(IDispatch* This, DISPID dispid, REFII
     default:             return DISP_E_MEMBERNOTFOUND;
     }
 }
+
+// ---------------------------------------------------------------------------
+// b964: DOMDocument WithEvents 连接点实现（IConnectionPointContainer + IConnectionPoint）
+// ---------------------------------------------------------------------------
+static HRESULT STDMETHODCALLTYPE mxCpc_QI(IUnknown* This, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_MxCpc) || IsEqualIID(riid, &IID_IUnknown)) { *ppv = This; return S_OK; }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE mxCpc_AddRef(IUnknown* This) { (void)This; return 1; }
+static ULONG STDMETHODCALLTYPE mxCpc_Release(IUnknown* This) { (void)This; return 1; }
+static HRESULT STDMETHODCALLTYPE mxCpc_EnumConnectionPoints(IConnectionPointContainer* This, IEnumConnectionPoints** pp) {
+    (void)This;
+    if (pp) *pp = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE mxCpc_FindConnectionPoint(IConnectionPointContainer* This, REFIID riid, IConnectionPoint** ppCP) {
+    MxCpc* c = (MxCpc*)This;
+    if (!ppCP) return E_POINTER;
+    *ppCP = NULL;
+    if (!c || !c->owner) return E_FAIL;
+    if (!IsEqualIID(riid, &IID_MxDocEvents)) return CONNECT_E_NOCONNECTION;
+    *ppCP = (IConnectionPoint*)&c->owner->cp;
+    return S_OK;
+}
+static const IConnectionPointContainerVtbl g_mxCpcVtbl = {
+    (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))mxCpc_QI,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))mxCpc_AddRef,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))mxCpc_Release,
+    mxCpc_EnumConnectionPoints,
+    mxCpc_FindConnectionPoint
+};
+
+static HRESULT STDMETHODCALLTYPE mxCp_QI(IUnknown* This, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_MxCp) || IsEqualIID(riid, &IID_IUnknown)) { *ppv = This; return S_OK; }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE mxCp_AddRef(IUnknown* This) { (void)This; return 1; }
+static ULONG STDMETHODCALLTYPE mxCp_Release(IUnknown* This) { (void)This; return 1; }
+static HRESULT STDMETHODCALLTYPE mxCp_GetConnectionInterface(IConnectionPoint* This, IID* pIID) {
+    (void)This;
+    if (!pIID) return E_POINTER;
+    *pIID = IID_MxDocEvents;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE mxCp_GetConnectionPointContainer(IConnectionPoint* This, IConnectionPointContainer** ppCPC) {
+    MxCp* c = (MxCp*)This;
+    if (!ppCPC) return E_POINTER;
+    *ppCPC = (c && c->owner) ? &c->owner->cpc : NULL;
+    return (c && c->owner) ? S_OK : E_FAIL;
+}
+static HRESULT STDMETHODCALLTYPE mxCp_Advise(IConnectionPoint* This, IUnknown* sink, DWORD* cookie) {
+    MxCp* c = (MxCp*)This;
+    MxDoc* d = c ? c->owner : NULL;
+    if (!d || !sink || !cookie) return E_POINTER;
+    if (d->eventSink) {
+        IUnknown* old = (IUnknown*)d->eventSink;
+        d->eventSink = NULL;
+        d->eventCookie = 0;
+        old->lpVtbl->Release(old);
+    }
+    d->eventSink = sink;
+    sink->lpVtbl->AddRef(sink);
+    DWORD n = ++d->nextCookie;
+    if (!n) n = ++d->nextCookie;
+    if (!n) n = 1;
+    d->eventCookie = n;
+    *cookie = n;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE mxCp_Unadvise(IConnectionPoint* This, DWORD cookie) {
+    MxCp* c = (MxCp*)This;
+    MxDoc* d = c ? c->owner : NULL;
+    if (!d) return E_POINTER;
+    if (!d->eventSink || cookie != d->eventCookie) return CONNECT_E_NOCONNECTION;
+    IUnknown* old = (IUnknown*)d->eventSink;
+    d->eventSink = NULL;
+    d->eventCookie = 0;
+    old->lpVtbl->Release(old);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE mxCp_EnumConnections(IConnectionPoint* This, IEnumConnections** pp) {
+    (void)This;
+    if (pp) *pp = NULL;
+    return E_NOTIMPL;
+}
+static const IConnectionPointVtbl g_mxCpVtbl = {
+    (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))mxCp_QI,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))mxCp_AddRef,
+    (ULONG (STDMETHODCALLTYPE*)(IUnknown*))mxCp_Release,
+    mxCp_GetConnectionInterface,
+    mxCp_GetConnectionPointContainer,
+    mxCp_Advise,
+    mxCp_Unadvise,
+    mxCp_EnumConnections
+};
 
 static const IDispatchVtbl g_mxVtbl = {
     (HRESULT (STDMETHODCALLTYPE*)(IUnknown*, REFIID, void**))mx_QI,

@@ -4871,6 +4871,94 @@ function Test-MsxmlNative {
     }
 }
 
+# === b964: DOMDocument WithEvents (XMLDOMDocumentEvents via IConnectionPointContainer) ===
+function Test-MsxmlEvents {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8771
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML-EVT] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_evt_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b963_msxml_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = "$Tests\b964_msxml_events\B964.vbp"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "B964.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if (-not $p.WaitForExit(15000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $script:fail++
+            Write-Host "FAIL (timeout waiting for event handlers)" -ForegroundColor Red
+            return
+        }
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # === b962-events: WithEvents + 4 events via IConnectionPointContainer ==============
 function Test-WinHttpEvents {
     param(
@@ -8861,6 +8949,18 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-MsxmlNative "b963_msxml_native_x64" "" $b963Needles
     Test-MsxmlNative "b963_msxml_native_x86" "x86" $b963Needles
+
+    # b964: DOMDocument WithEvents (XMLDOMDocumentEvents) via IConnectionPointContainer
+    $b964Needles = @(
+        "B964-RS=1",
+        "B964-RS=4",
+        "B964-AFTER-LOADXML=4",
+        "B964-DATA",
+        "B964-AFTER-LOAD=4|r",
+        "B964-DONE"
+    )
+    Test-MsxmlEvents "b964_msxml_events_x64" "" $b964Needles
+    Test-MsxmlEvents "b964_msxml_events_x86" "x86" $b964Needles
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
