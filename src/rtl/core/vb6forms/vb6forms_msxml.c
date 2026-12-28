@@ -391,7 +391,7 @@ static MxDoc* mxNewDoc(void) {
     d->base.ntype = MX_N_DOCUMENT;
     d->base.doc = d;
     d->base.specified = 1;
-    d->preserveWhiteSpace = 1;
+    d->preserveWhiteSpace = 0;   /* MSXML default is False (measured against real msxml6) */
     d->validateOnParse = 1;
     d->resolveExternals = 0;
     d->selLanguage = mxDup(L"XPath");
@@ -5562,6 +5562,9 @@ static const wchar_t* mxCanonicalProgId(int kind) {
 }
 
 int vb6_Msxml_IsProgramId(const wchar_t* progId) {
+    static int preferMs = -1;
+    if (preferMs < 0) preferMs = GetEnvironmentVariableW(L"C3_MSXML_PREFER_MS", NULL, 0) > 0 ? 1 : 0;
+    if (preferMs) return 0;   /* A/B switch: fall back to the registered msxml COM server */
     return mxClassKind(progId) != 0;
 }
 
