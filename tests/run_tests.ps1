@@ -8609,10 +8609,26 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
         "B962-ASYNC-TEXT=B962-HELLO",
         "B962-POST=ECHO:PING|X-B962=post-hdr",
         "B962-404=404",
+        "B962-EARLY-TYPE=WinHttpRequest",
+        "B962-EARLY-OPT9=10240",
+        "B962-EARLY-STATUS=200",
+        "B962-EARLY-TEXT=B962-HELLO",
         "B962-DONE"
     )
     Test-WinHttpLocal "b962_winhttp_native_x64" "" $b962Needles
     Test-WinHttpLocal "b962_winhttp_native_x86" "x86" $b962Needles
+
+    # 前期申明 (带 winhttpcom typelib 引用): Dim x As New WinHttp.WinHttpRequest 等三形态
+    $b962EarlyNeedles = @(
+        "B962E-NEW-TYPE=WinHttpRequest",
+        "B962E-OPT9-DEFAULT=10240",
+        "B962E-OPT9-SET=2048",
+        "B962E-NEW2-TYPE=WinHttpRequest",
+        "B962E-SET-TYPE=WinHttpRequest",
+        "B962E-DONE"
+    )
+    Test-Vbp 'b962_winhttp_early' "$Tests\b962_winhttp_early\WinHttpEarly.vbp" $b962EarlyNeedles
+    Test-Vbp 'b962_winhttp_early_x86' "$Tests\b962_winhttp_early\WinHttpEarly.vbp" $b962EarlyNeedles -Arch "x86"
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(

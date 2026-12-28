@@ -64,5 +64,14 @@ Sub Main()
     n.Send
     Debug.Print "B962-404=" & CStr(n.Status)
 
+    ' 前期申明 (不引用 typelib, 直接编译 .bas): Dim ... As New WinHttp.WinHttpRequest
+    Dim e As New WinHttp.WinHttpRequest
+    Debug.Print "B962-EARLY-TYPE=" & TypeName(e)
+    Debug.Print "B962-EARLY-OPT9=" & CStr(CLng(e.Option(9)))
+    e.Open "GET", url & "/text", False
+    e.Send
+    Debug.Print "B962-EARLY-STATUS=" & CStr(e.Status)
+    Debug.Print "B962-EARLY-TEXT=" & e.ResponseText
+
     Debug.Print "B962-DONE"
 End Sub
