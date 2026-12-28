@@ -20245,6 +20245,12 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
                       "HITS=2", "DONE")
     Test-Vbp 'b594_ongoto_numeric' "$Tests\b594_ongoto_numeric\B594.vbp" $b594Expected -ExpectExitCode 0
 
+    # b960: 无 Option Explicit 时 `On erron GoTo Errline` (EPM frmXZDA 实测) 的索引变量
+    # 必须登记 implicitVar，否则生成的 C 引用未声明 erron (C2065)。erron=Empty/0 ⇒ 不跳转。
+    $b960Expected = @("B960-PASS", "B960-DONE")
+    Add-BasTest "b960_ongoto_implicit_var" "$Tests\b960_ongoto_implicit_var.bas" $b960Expected
+    Add-BasTest "b960_ongoto_implicit_var_x86" "$Tests\b960_ongoto_implicit_var.bas" $b960Expected -Arch "x86"
+
     # B5 回归: 本工程类实例**变量**传进晚绑定 COM 实参 (Dictionary.Add).
     # 修复前实测 `Dim h As bHello: d.Add "x", h` → 0xC0000005 (裸 vb6_cls_bHello*
     # 被当作 VT_DISPATCH, 对端 AddRef 读首字段 __comObj 当 vtable).

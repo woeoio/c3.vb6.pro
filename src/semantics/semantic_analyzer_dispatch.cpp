@@ -66,9 +66,9 @@ void dispatchStmt(Stmt& stmt, SemanticAnalyzer& analyzer) {
         case ASTNodeKind::GetStmt:         analyzer.visit(static_cast<GetStmt&>(stmt)); break;
         case ASTNodeKind::PutStmt:         analyzer.visit(static_cast<PutStmt&>(stmt)); break;
         case ASTNodeKind::GoSubStmt:        analyzer.visit(static_cast<GoSubStmt&>(stmt)); break;
-case ASTNodeKind::OnGoSubStmt:      /* P17.4: OnGoSub labels validated in GoSub validation pass */ break;
-        case ASTNodeKind::OnGoToStmt:      /* P18-A: OnGoTo labels validated in GoSub validation pass */ break;
-        case ASTNodeKind::MidStmt:        /* P18-A: Mid$ statement */ break;
+case ASTNodeKind::OnGoSubStmt:      analyzer.visit(static_cast<OnGoSubStmt&>(stmt)); break;
+        case ASTNodeKind::OnGoToStmt:       analyzer.visit(static_cast<OnGoToStmt&>(stmt)); break;
+        case ASTNodeKind::MidStmt:          analyzer.visit(static_cast<MidStmt&>(stmt)); break;
         case ASTNodeKind::ReturnStmt:       analyzer.visit(static_cast<ReturnStmt&>(stmt)); break;
         // 其他语句暂不处理
         default: break;

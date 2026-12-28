@@ -216,6 +216,10 @@ void SemanticAnalyzer::visit(GoSubStmt& node) {
 }
 // P17.4: OnGoSub label validation
 void SemanticAnalyzer::visit(OnGoSubStmt& node) {
+    // 账 #309 (b960): 索引表达式必须分析 —— 否则无 Option Explicit 时的隐式变量
+    // (如 EPM frmXZDA 的 `On erron GoTo Errline`) 不会被登记为 implicitVar，
+    // 后端 C 代码引用未声明标识符。OnGoTo 同理。
+    if (node.index) analyzeExpr(*node.index);
     if (pass_ == 2) {
         for (auto& label : node.labels) {
             gosubTargetLabels_.push_back({label, node.loc});
@@ -225,6 +229,7 @@ void SemanticAnalyzer::visit(OnGoSubStmt& node) {
 
 void SemanticAnalyzer::visit(OnGoToStmt& node) {
     // P18-A: OnGoTo labels validated in GoSub validation pass (same as OnGoSub)
+    if (node.index) analyzeExpr(*node.index);
     if (pass_ == 2) {
         for (auto& label : node.labels) {
             gosubTargetLabels_.push_back({label, node.loc});

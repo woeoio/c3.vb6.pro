@@ -410,6 +410,8 @@ void CCodeGen::visit(OnGoSubStmt& node) {
     // Evaluate index and dispatch to selected label
     emitExpr(*node.index);
     std::string idxVar = std::move(lastExpr_);
+    // b960: 无 Option Explicit 的隐式索引变量是 Variant 槽；直接赋给 int 会 C2440。
+    if (isVariantSlot(idxVar, node.index.get())) idxVar = "vb6_VariantToLong(" + idxVar + ")";
     c_.emitLine("{");
     c_.indent();
     c_.emitLine("int _gosub_idx = " + idxVar + ";");
@@ -434,6 +436,7 @@ void CCodeGen::visit(OnGoToStmt& node) {
     // P18-A: On x GoTo label1, label2, ... - computed goto
     emitExpr(*node.index);
     std::string idxVar = std::move(lastExpr_);
+    if (isVariantSlot(idxVar, node.index.get())) idxVar = "vb6_VariantToLong(" + idxVar + ")";
     c_.emitLine("{");
     c_.indent();
     c_.emitLine("int _goto_idx = " + idxVar + ";");
