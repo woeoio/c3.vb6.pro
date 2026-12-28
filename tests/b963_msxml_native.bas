@@ -61,7 +61,9 @@ Sub Main()
     Set tpl.stylesheet = xsl
     Set proc = tpl.createProcessor()
     proc.input = d
-    Debug.Print "B963-XSL-TR=" & CStr(proc.transform()) & "|" & proc.output
+    Dim xr As Boolean
+    xr = proc.transform()
+    Debug.Print "B963-XSL-TR=" & CStr(xr) & "|" & proc.output
 
     Dim w As Object
     Set w = CreateObject("Msxml2.MXXMLWriter.3.0")
