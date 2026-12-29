@@ -5963,14 +5963,11 @@ static int mxSxValidateSimple(MxSchema* s, MxNode* typeNode, const wchar_t* type
         }
     } else if (b) {
         int ok = 1;
-        switch (b->vt) {
-        case 2: ok = mxSxIsIntText(data); break;
-        case 3: case 5: ok = mxSxIsDecText(data); break;
-        case 4: ok = (data && (_wcsicmp(data, L"true") == 0 || _wcsicmp(data, L"false") == 0
-                              || wcscmp(data, L"1") == 0 || wcscmp(data, L"0") == 0)); break;
-        case 6: ok = mxSxIsDateText(data); break;
-        default: ok = 1; break;
-        }
+        if (b->vt == 2) ok = mxSxIsIntText(data);
+        else if (b->vt == 3 || b->vt == 5) ok = mxSxIsDecText(data);
+        else if (b->vt == 4) ok = (data && (_wcsicmp(data, L"true") == 0 || _wcsicmp(data, L"false") == 0
+                                            || wcscmp(data, L"1") == 0 || wcscmp(data, L"0") == 0));
+        else if (b->vt == 6) ok = mxSxIsDateText(data);
         if (!ok) {
             mxSxFail(reason, cap, L"value '%ls' is not valid for type '%ls'", data ? data : L"", b->name);
             return 0;
