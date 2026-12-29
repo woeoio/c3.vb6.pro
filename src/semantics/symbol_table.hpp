@@ -135,6 +135,7 @@ struct ImplIfaceMethod {
     std::string ifaceName;
     std::string memberName;
     ComMethodSig sig;
+    Vb6Type vbRetType = Vb6Type::Void;   // VB 实现过程的真实返回档（Sub = Void；由 collect 查符号表填）
 };
 
 // 语义层在 AddressOf 绑定成功时登记的静态目标 (v1 限同模块过程).

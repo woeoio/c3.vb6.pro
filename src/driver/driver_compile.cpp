@@ -906,6 +906,9 @@ CompileResult Driver::compile(const CompileOptions& options) {
                         }
                     }
                     if (!isym || isym->kind != SymbolKind::ComInterface) continue;
+                    // 纯 vtable sink（ISAXXMLReader/WebView2 handler 等）走 typelibSinks_ 薄 vtable 路径；
+                    // 只有 dual/dispatch 接口才投影到 COM 包装器方法表（SAX IVBSAX* 回调路线）。
+                    if (!isym->comIsDual && isym->comVtblBase != 7) continue;
                     // 只投影**本类真的实现**的成员（VB 源里声明了 `<接口短名>_<成员>` 的过程），
                     // 并跳过 IUnknown/IDispatch 七枚继承方法（它们不是 SAX/接口契约成员）。
                     std::unordered_set<std::string> declNames;

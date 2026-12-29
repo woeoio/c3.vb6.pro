@@ -1913,8 +1913,10 @@ static void vb6_ComSetRefRcv(void* disp, const wchar_t* propName, void* objRef) 
     VariantInit(&varObj);
     varObj.vt = VT_DISPATCH;
     /* b970: 工程类实例（Implements sink 等）作为 COM 属性值 → 交 IDispatch 包装器；
-     * 真 COM 对象/宿主对象/已是包装器原样交回。 */
-    varObj.pdispVal = (IDispatch*)vb6_ComWrapProjectInstance(objRef);
+     * 真 COM 对象/宿主对象/已是包装器原样交回。包装器那一枚引用归本趟持有，Invoke
+     * 收尾要还（否则借用包装器泄漏 ⇒ 实例引用永远不归零、Terminate 不触发）。 */
+    void* wrappedObj = vb6_ComWrapProjectInstance(objRef);
+    varObj.pdispVal = (IDispatch*)wrappedObj;
 
     DISPID putId = DISPID_PROPERTYPUT;
     DISPPARAMS dp;
@@ -1942,6 +1944,10 @@ static void vb6_ComSetRefRcv(void* disp, const wchar_t* propName, void* objRef) 
 
     if (FAILED(hr)) {
         vb6_ComCheckError(hr, &excep, L"ComSetRef");
+    }
+    if (wrappedObj && wrappedObj != objRef) {
+        IUnknown* u = (IUnknown*)wrappedObj;
+        u->lpVtbl->Release(u);
     }
 }
 

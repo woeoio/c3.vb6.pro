@@ -188,6 +188,15 @@
                 info.implementsNames = authCls.implementsNames;
                 // b970: Implements 的 typelib 接口成员（dual/纯接口）→ COM 包装器方法
                 info.implMethods = authCls.P().implIfaceMethods;
+                if (ownTab) {
+                    for (auto& im : info.implMethods) {
+                        std::string ifaceShort = im.ifaceName;
+                        size_t d = ifaceShort.rfind('.');
+                        if (d != std::string::npos) ifaceShort = ifaceShort.substr(d + 1);
+                        Symbol* msym = ownTab->lookupModule(ifaceShort + "_" + im.memberName);
+                        if (msym) im.vbRetType = msym->type;
+                    }
+                }
                 // ai/022 B16: 本类是否实现**新式接口** —— 判据与 cgen_iface_vtbl 发码
                 // 时用的那条逐字相同（ivLookupIface 命中：登记表里有、链没断、有槽），
                 // 因为这一位决定 dll_entry.c 要不要引用 vb6_iv_thin_<类> /
@@ -687,7 +696,9 @@
                 for (auto& prm : im.sig.params) {
                     if (prm.type == Vb6Type::String || prm.type == Vb6Type::Long
                         || prm.type == Vb6Type::Integer || prm.type == Vb6Type::Byte
-                        || prm.type == Vb6Type::Boolean) continue;
+                        || prm.type == Vb6Type::Boolean || prm.type == Vb6Type::Double
+                        || prm.type == Vb6Type::Single || prm.type == Vb6Type::Currency
+                        || prm.type == Vb6Type::Date || prm.type == Vb6Type::Variant) continue;
                     std::string shortIface = prm.comTypeName;
                     size_t d2 = shortIface.rfind('.');
                     if (d2 != std::string::npos) shortIface = shortIface.substr(d2 + 1);
@@ -709,7 +720,11 @@
             if (idot != std::string::npos) ifaceShort = ifaceShort.substr(idot + 1);
             std::string ifaceId = cIdent(ifaceShort);
             std::string adapter = "vb6_disp_" + iClsId + "_impl_" + ifaceId + "_" + cIdent(im.memberName) + "_invoke";
-            std::string callee = "vb6_" + iClsId + "_" + ifaceId + "_" + cIdent(im.memberName);
+            std::string propPrefix;
+            if (im.sig.isPropertyGet) propPrefix = "prop_get_";
+            else if (im.sig.isPropertyPut) propPrefix = "prop_let_";
+            else if (im.sig.isPropertyPutRef) propPrefix = "prop_set_";
+            std::string callee = "vb6_" + iClsId + "_" + propPrefix + ifaceId + "_" + cIdent(im.memberName);
             entry.emitLine("static void " + adapter + "(void* instance, void** args, int32_t argc, void* result) {");
             entry.indent();
             entry.emitLine("struct " + iClsStruct + "* me = (struct " + iClsStruct + "*)instance;");
@@ -726,6 +741,13 @@
                 } else if (prm.type == Vb6Type::Long || prm.type == Vb6Type::Integer || prm.type == Vb6Type::Byte || prm.type == Vb6Type::Boolean) {
                     entry.emitLine("int32_t " + var + " = " + guard + " ? (int32_t)((VARIANT*)args[" + idx + "])->lVal : 0;");
                     callArgs += ", &" + var;
+                } else if (prm.type == Vb6Type::Double || prm.type == Vb6Type::Single
+                           || prm.type == Vb6Type::Currency || prm.type == Vb6Type::Date) {
+                    entry.emitLine("double " + var + " = " + guard + " ? ((VARIANT*)args[" + idx + "])->dblVal : 0.0;");
+                    callArgs += ", &" + var;
+                } else if (prm.type == Vb6Type::Variant) {
+                    entry.emitLine("vb6_VARIANT " + var + "; memset(&" + var + ", 0, sizeof(" + var + ")); if (" + guard + ") memcpy(&" + var + ", args[" + idx + "], sizeof(VARIANT));");
+                    callArgs += ", &" + var;
                 } else {
                     std::string shortIface = prm.comTypeName.empty() ? std::string() : prm.comTypeName;
                     size_t d2 = shortIface.rfind('.');
@@ -740,7 +762,31 @@
                     }
                 }
             }
-            entry.emitLine(callee + "(" + callArgs + ");");
+            const Vb6Type vret = im.vbRetType;
+            if (vret == Vb6Type::Void || vret == Vb6Type::Empty) {
+                entry.emitLine(callee + "(" + callArgs + ");");
+            } else {
+                std::string retC = mapType(vret);
+                entry.emitLine(retC + " _r = " + callee + "(" + callArgs + ");");
+                entry.emitLine("if (result) {");
+                entry.indent();
+                if (vret == Vb6Type::String) {
+                    entry.emitLine("((VARIANT*)result)->vt = VT_BSTR; ((VARIANT*)result)->bstrVal = _r;");
+                } else if (vret == Vb6Type::Double || vret == Vb6Type::Single
+                           || vret == Vb6Type::Currency || vret == Vb6Type::Date) {
+                    entry.emitLine("((VARIANT*)result)->vt = VT_R8; ((VARIANT*)result)->dblVal = (double)_r;");
+                } else if (vret == Vb6Type::Boolean) {
+                    entry.emitLine("((VARIANT*)result)->vt = VT_BOOL; ((VARIANT*)result)->boolVal = _r ? VARIANT_TRUE : VARIANT_FALSE;");
+                } else if (vret == Vb6Type::Variant) {
+                    entry.emitLine("memcpy(result, &_r, sizeof(vb6_VARIANT));");
+                } else if (vret == Vb6Type::Object) {
+                    entry.emitLine("((VARIANT*)result)->vt = VT_DISPATCH; ((VARIANT*)result)->pdispVal = (IDispatch*)_r;");
+                } else {
+                    entry.emitLine("((VARIANT*)result)->vt = VT_I4; ((VARIANT*)result)->lVal = (int32_t)_r;");
+                }
+                entry.dedent();
+                entry.emitLine("}");
+            }
             entry.dedent();
             entry.emitLine("}");
             entry.emitBlank();

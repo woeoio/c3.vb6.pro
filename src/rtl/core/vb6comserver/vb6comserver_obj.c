@@ -981,7 +981,7 @@ void* vb6_ComWrapProjectInstance(void* obj) {
         extern int32_t vb6_Host_IsHostObject(void* o);
         if (vb6_Host_IsHostObject(obj)) return obj;
     }
-    desc = vb6_FindProjectClassDesc(obj);
+    desc = (const vb6_CoClassDesc*)vb6_FindProjectClassDescRaw(obj);
     if (!desc) return obj;
     {
         vb6_ComObject* w = vb6_ComObject_FromBorrowedInstance(desc, obj);

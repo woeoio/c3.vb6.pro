@@ -7175,6 +7175,18 @@ static MxSaxReader* mxNewSaxReader(void) {
     return r;
 }
 
+// 外部 IDispatch*（非 MxObj，如 C3 类 COM 包装器）→ VARIANT：必须走 IUnknown::AddRef，
+// 不能走 mxSetObj/mxAddRef（那是 MxObj 布局的 ref 字段，会把包装器 vtable/refCount 读错位）。
+static void mxSetExtObj(VARIANT* r, void* o) {
+    if (!r) return;
+    VariantInit(r);
+    if (!o) { r->vt = VT_DISPATCH; r->pdispVal = NULL; return; }
+    IUnknown* u = (IUnknown*)o;
+    u->lpVtbl->AddRef(u);
+    r->vt = VT_DISPATCH;
+    r->pdispVal = (IDispatch*)o;
+}
+
 static void mxSaxSetHandler(void** slot, void* obj) {
     if (*slot) { IUnknown* u = (IUnknown*)*slot; *slot = NULL; u->lpVtbl->Release(u); }
     if (obj) { IUnknown* u = (IUnknown*)obj; u->lpVtbl->AddRef(u); *slot = obj; }
@@ -7338,10 +7350,10 @@ static HRESULT mxInvokeSaxReader(MxSaxReader* r, int dispid, WORD flags, DISPPAR
     case 1283: mxSetEmpty(result); return S_OK;            // putFeature
     case 1284: mxSetNull(result); return S_OK;             // getProperty
     case 1285: mxSetEmpty(result); return S_OK;            // putProperty
-    case 1286: mxSetObj(result, (MxObj*)r->entityResolver); return S_OK;
-    case 1287: mxSetObj(result, (MxObj*)r->contentHandler); return S_OK;
-    case 1288: mxSetObj(result, (MxObj*)r->dtdHandler); return S_OK;
-    case 1289: mxSetObj(result, (MxObj*)r->errorHandler); return S_OK;
+    case 1286: mxSetExtObj(result, r->entityResolver); return S_OK;
+    case 1287: mxSetExtObj(result, r->contentHandler); return S_OK;
+    case 1288: mxSetExtObj(result, r->dtdHandler); return S_OK;
+    case 1289: mxSetExtObj(result, r->errorHandler); return S_OK;
     case 1290: mxSetBstr(result, r->baseURL ? r->baseURL : L""); return S_OK;
     case 1291: mxSetBstr(result, r->secureBaseURL ? r->secureBaseURL : L""); return S_OK;
     case 1292: { // parse(varInput)
