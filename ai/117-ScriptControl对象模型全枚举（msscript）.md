@@ -208,4 +208,30 @@ sc.ExecuteStatement "Host.Caption = ""done"""
 
 ---
 
+## 10. C3 实现：QuickJS 后端（2026-12-29）与差异标注
+
+C3 已内建原生 `MSScriptControl.ScriptControl`（ComLib 注册；裸 `ScriptControl` 同样路由），**不依赖 msscript.ocx / vbscript.dll / jscript.dll**，x64 与 x86 均可运行。实现：`src/rtl/core/vb6com/vb6com_script.c`；脚本引擎为 vendored **QuickJS-ng v0.19.0**（`src/rtl/core/quickjs/`，MIT）。测试夹具：`tests/scriptcontrol_qjs/sc_qjs.vbp`（`run_tests.ps1` 的 `scriptcontrol_qjs` / `scriptcontrol_qjs_x86`）。
+
+**Language 选项一律忽略（用户决定）**：`Language` 属性照常可读可写（读回最后一次写入值；从未设置时返回 `"JScript"`），但无论设置 `"VBScript"`、`"JScript"` 还是其它值，实际执行的永远是 QuickJS 的 **JavaScript（ES2025）语法**。VBScript 语法与旧 js9 专有扩展（`ActiveXObject` 等）不兼容——两者语法均已过时，统一到现代 JS。
+
+与微软 msscript 的行为差异（语义以 QuickJS 为准）：
+
+| 项 | 微软 msscript | C3 实现（QuickJS） |
+|---|---|---|
+| 脚本语言 | Language 选择 VBScript / JScript | **Language 忽略**，恒为 QuickJS JS（ES2025） |
+| 脚本错误码 | `0x800A…` 域（如语法错 0x800A03EA） | `Err.Number` 恒为 **1000**（`Error.Number` 同）；`Error.Source="QuickJS"`；`Line`/`Column` 取自 QuickJS 异常栈；`Description` 为 `"<ErrorName>: <message>"` |
+| 越界下标（Procedures(i)/Modules(i)） | 0x800A0009 | 沿用 9（"下标越界"） |
+| 枚举 `_NewEnum` | 有（支持 For Each） | **无 `_NewEnum`**；集合按 1-based 索引或名字取值 |
+| `Modules` | Global + 代码块模块 | 仅 `Global`（`Modules.Count=1`） |
+| `Procedures` | 过程目录 | globalThis 上非内建函数（内建名在建引擎时快照剔除）；`NumArgs` = JS `function.length`；`HasReturnValue` = 是否返回非 undefined |
+| `CodeObject` | 模块级代码对象 | 读写 globalThis 变量（未定义返回 Empty） |
+| `AddObject` 注入对象 | IDispatch 属性/方法 | 经 JS Proxy 暴露：属性读/写、方法调用、默认成员调用 `Host('k')`、`Host.Item('k')` 均可用；**零参成员按属性取值**（`Host.Keys` 返回数组；`Host.Keys()` 会报 "not a function"） |
+| 返回值转换 | VARIANT | JS 数组→Variant 数组（1-based SAFEARRAY of VARIANT，可作 `Run` 参数回传）；字符串/数字/布尔/null→对应 VARIANT；对象→VT_DISPATCH |
+| `Timeout` | 毫秒 | 毫秒（默认 10000），用 `JS_SetInterruptHandler` 中断超时脚本 |
+| `Reset` | 清代码/对象 | 销毁并重建 QuickJS 引擎，释放全部 AddObject 宿主引用 |
+| `Run` | `Run "F", a, b` / 数组 | 两者皆可；支持 `Run "F"`（无参）、过程名大小写敏感（JS 全局） |
+| `State` / `SiteHWND` / `AllowUI` / `UseSafeSubset` | 有状态机 / OCR 安全子集 | 仅存值（`State` 恒 0；`AllowUI`/`UseSafeSubset` 不影响执行） |
+
+---
+
 *接口/类/GUID/DID/枚举为 msscript.ocx typelib 反射机械导出；§0 注册表、§4 全部行为、§8 依赖链为 32 位活体实测（2026-12-28）。原始 dump：`.build/sc_enum/sc_dump.txt`。*

@@ -229,6 +229,27 @@ enum RtlResourceID {
     RTL_VB6FORMS_WINHTTP_C                 = 252,
     // b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP). id must match c3rtl.rc 253.
     RTL_VB6FORMS_MSXML_C                   = 253,
+    // native ScriptControl over QuickJS (b973). ids must match c3rtl.rc 254..273.
+    RTL_QUICKJS_C                          = 254,
+    RTL_QUICKJS_H                          = 255,
+    RTL_QUICKJS_ATOM_H                     = 256,
+    RTL_QUICKJS_OPCODE_H                   = 257,
+    RTL_QUICKJS_C_ATOMICS_H                = 258,
+    RTL_QUICKJS_MSVC_ATOMICS_H             = 259,
+    RTL_QUICKJS_BUILTIN_ARRAY_FROMASYNC_H  = 260,
+    RTL_QUICKJS_BUILTIN_ITERATOR_ZIP_H     = 261,
+    RTL_QUICKJS_BUILTIN_ITERATOR_ZIP_KEYED_H = 262,
+    RTL_QUICKJS_CUTILS_H                   = 263,
+    RTL_QUICKJS_LIST_H                     = 264,
+    RTL_QUICKJS_DTOA_C                     = 265,
+    RTL_QUICKJS_DTOA_H                     = 266,
+    RTL_QUICKJS_LIBREGEXP_C                = 267,
+    RTL_QUICKJS_LIBREGEXP_H                = 268,
+    RTL_QUICKJS_LIBREGEXP_OPCODE_H         = 269,
+    RTL_QUICKJS_LIBUNICODE_C               = 270,
+    RTL_QUICKJS_LIBUNICODE_H               = 271,
+    RTL_QUICKJS_LIBUNICODE_TABLE_H         = 272,
+    RTL_VB6COM_SCRIPT_C                    = 273,
     // 账 #181: 崩溃轨迹每进程只记一次的闸 (零依赖头, 见文件头注释)
     RTL_VB6RTL_CRASH_H                     = 222,
 

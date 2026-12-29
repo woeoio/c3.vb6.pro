@@ -11543,6 +11543,10 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     # Generic classes (G4): .cls `Class Name(Of T)` header template + whole-module
     # specialization clone (two specializations coexist; self-referential LNode).
     Test-Vbp "gen_cls" "$Tests\gen_cls\gen_cls.vbp" @("GC1=42", "GC2=box:42", "GC3=hey", "GC4=box:hey", "GC5=33", "GC6=y", "GCLS-DONE")
+    # Native MSScriptControl.ScriptControl over QuickJS (x64 default + x86):
+    # Language is ignored (QuickJS JS / ES2025 always used); host objects via AddObject.
+    Test-Vbp "scriptcontrol_qjs" "$Tests\scriptcontrol_qjs\sc_qjs.vbp" @("SC0=ScriptControl", "SC-LANG=Whatever", "SC1=6", "SC2=15", "SC3=42", "SC4=100/100", "SC5=1/Add3/3", "SC6=1/Global", "SC7=7/99", "SC8=1000/1/True", "SC9=0", "SC-DONE")
+    Test-Vbp "scriptcontrol_qjs_x86" "$Tests\scriptcontrol_qjs\sc_qjs.vbp" @("SC0=ScriptControl", "SC-LANG=Whatever", "SC1=6", "SC2=15", "SC3=42", "SC4=100/100", "SC5=1/Add3/3", "SC6=1/Global", "SC7=7/99", "SC8=1000/1/True", "SC9=0", "SC-DONE") -Arch "x86"
 
     # Fix 194: 控件属性的字符串写入值必须转 BSTR (控件数组元素具名属性曾生成
     # `vb6_SetControlText(hwnd, (BSTR)ListCount)` 直接段错误), 且 List(j) 参与

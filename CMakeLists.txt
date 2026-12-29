@@ -358,6 +358,27 @@ ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_maskededit.c # C30-3:
   ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_ado.c # b961: native ADODB raw object model
   ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_winhttp.c # b962: native WinHTTP raw object model
   ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_msxml.c # b963: native MSXML raw object model
+  # b973: native ScriptControl over QuickJS
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-atom.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-opcode.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-c-atomics.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-msvc-atomics.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/builtin-array-fromasync.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/builtin-iterator-zip.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/builtin-iterator-zip-keyed.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/cutils.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/list.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/dtoa.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/dtoa.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libregexp.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libregexp.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libregexp-opcode.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libunicode.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libunicode.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libunicode-table.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6com/vb6com_script.c # b973: native ScriptControl over QuickJS
 ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_mshflexgrid.c # C30-6: MSHFlexGrid (字符串矩阵, 不依赖 ACE)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_teechart.c # C30-10: TeeChart 内置图表 (自绘, 不加载 TeeChart5.ocx)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_imagecombo.c # ImageCombo (原生容器 + 内嵌 owner-draw combo)

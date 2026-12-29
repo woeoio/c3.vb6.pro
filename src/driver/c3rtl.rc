@@ -685,6 +685,27 @@
 252 RCDATA "../rtl/core/vb6forms/vb6forms_winhttp.c"
 // b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP) -- version-agnostic
 253 RCDATA "../rtl/core/vb6forms/vb6forms_msxml.c"
+// native ScriptControl over QuickJS (b973)
+254 RCDATA "../rtl/core/quickjs/quickjs.c"
+255 RCDATA "../rtl/core/quickjs/quickjs.h"
+256 RCDATA "../rtl/core/quickjs/quickjs-atom.h"
+257 RCDATA "../rtl/core/quickjs/quickjs-opcode.h"
+258 RCDATA "../rtl/core/quickjs/quickjs-c-atomics.h"
+259 RCDATA "../rtl/core/quickjs/quickjs-msvc-atomics.h"
+260 RCDATA "../rtl/core/quickjs/builtin-array-fromasync.h"
+261 RCDATA "../rtl/core/quickjs/builtin-iterator-zip.h"
+262 RCDATA "../rtl/core/quickjs/builtin-iterator-zip-keyed.h"
+263 RCDATA "../rtl/core/quickjs/cutils.h"
+264 RCDATA "../rtl/core/quickjs/list.h"
+265 RCDATA "../rtl/core/quickjs/dtoa.c"
+266 RCDATA "../rtl/core/quickjs/dtoa.h"
+267 RCDATA "../rtl/core/quickjs/libregexp.c"
+268 RCDATA "../rtl/core/quickjs/libregexp.h"
+269 RCDATA "../rtl/core/quickjs/libregexp-opcode.h"
+270 RCDATA "../rtl/core/quickjs/libunicode.c"
+271 RCDATA "../rtl/core/quickjs/libunicode.h"
+272 RCDATA "../rtl/core/quickjs/libunicode-table.h"
+273 RCDATA "../rtl/core/vb6com/vb6com_script.c"
 
 // DI 转发桩按 Lib 家族拆分 (2026-09-17): 由 scripts/gen_di_stubs.ps1 生成
 // 每个文件对应一组 DLL 家族, 由 C3 生成头里的 `/* vb6_di_lib: <lib> */` 标记驱动

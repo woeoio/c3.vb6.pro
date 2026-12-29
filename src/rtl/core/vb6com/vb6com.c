@@ -1325,6 +1325,12 @@ void* vb6_CreateObject(const wchar_t* progId) {
         }
     }
 
+    // b973: native ScriptControl over QuickJS (MSScriptControl.ScriptControl / .1 / bare ScriptControl)
+    if (vb6_Script_IsProgramId(progId)) {
+        void* sc = vb6_Script_New();
+        if (sc) { vb6_ComRememberProgID(sc, progId); return sc; }
+    }
+
     // C30-11 第一刀：内置 FileSystemObject。
     // **默认关**（vb6_Fso_NativeEnabled() 只认 C3_FSO_NATIVE=1）—— 成员面还在刀1，
     // 现在抢先拦截就会把 GetFolder/Drives/OpenTextFile 那几格变成 438。

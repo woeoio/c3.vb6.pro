@@ -30,6 +30,12 @@ int   vb6_Dict_IsProgramId(const wchar_t* progId);
 int   vb6_Dict_IsClassName(const wchar_t* className);
 int   vb6_Dict_IsInstance(void* obj);
 
+// b973: native ScriptControl over QuickJS (MSScriptControl.ScriptControl) - Language ignored, JS only
+void* vb6_Script_New(void);
+int   vb6_Script_IsProgramId(const wchar_t* progId);
+int   vb6_Script_IsClassName(const wchar_t* className);
+int   vb6_Script_IsInstance(void* obj);
+
 // C30-11: 内置 Scripting.FileSystemObject（ai/040）。第一刀只落纯路径面与存在性；
 // 默认**关**（仍走 scrrun，语料 12 份行为一格不变），C3_FSO_NATIVE=1 才抢先拦截。
 // b961: native Microsoft ActiveX Data Objects (ADODB) object model.  No msado*.dll/OCX.
