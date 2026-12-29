@@ -18,6 +18,7 @@
 //   5. XSLTemplate / XSLProcessor / XMLSchemaCache / MXXMLWriter
 //   6. b968: MXNamespaceManager (prefix/URI context stack), XMLParser, legacy
 //      MSXML 1.0 SOM (Msxml / XMLDocument / IXMLElement / IXMLElementCollection)
+//   7. b969: DSOControl (IDSOControl) and res:// URLs (XMLHTTP / DOMDocument.load)
 //
 // Raw IDispatch object layout mirrors vb6forms_ado.c / vb6forms_winhttp.c so
 // the existing late-binding RTL (vb6_ComCall / vb6_ComGetProp / ...) works
@@ -151,6 +152,7 @@ static BSTR mxBstr(const wchar_t* s) { return SysAllocString(s ? s : L""); }
 #define MX_K_NSMGR     20
 #define MX_K_NSPREFIX  21
 #define MX_K_XMLPARSER 22
+#define MX_K_DSO       23
 
 typedef struct MxObj MxObj;
 typedef struct MxNode MxNode;
@@ -1512,6 +1514,9 @@ static int mxXpEvalBoolAt(MxNode* node, int pos, int size, const wchar_t* s, int
                           MxDoc* doc, MxVarCtx* vc);
 static int mxXsltMatchScore(const wchar_t* pattern, MxNode* node, MxDoc* doc);
 static wchar_t* mxFetchUrlText(const wchar_t* url);
+// b969: res:// URL helpers (defined near the XHR block)
+static int mxResToPath(const wchar_t* url, wchar_t* out, int cap);
+static unsigned char* mxReadFileBytesAlloc(const wchar_t* path, DWORD* outLen);
 
 // b966: xsl:key 定义（key() 函数用，全局由 mxTransformAlloc 在每次转换时重填）
 typedef struct MxXsltKeyDef { wchar_t* name; wchar_t* match; wchar_t* use; } MxXsltKeyDef;
@@ -3162,6 +3167,13 @@ typedef struct MxXmlParser {
     wchar_t* reason;
 } MxXmlParser;
 
+// b969: DSOControl (IDSOControl: XMLDocument / JavaDSOCompatible / readyState)
+typedef struct MxDso {
+    MxObj base;
+    MxObj* xmlDoc;     // native DOMDocument (kind MX_K_DOC) or NULL; ref held
+    int javaCompatible;
+} MxDso;
+
 static void mxFreeXslObj(MxObj* o);
 static void mxFreeXhrObj(MxObj* o);
 
@@ -3260,6 +3272,12 @@ static void mxFreeOtherObj(MxObj* o) {
         free(xp->charset);
         free(xp->reason);
         free(xp);
+        break;
+    }
+    case MX_K_DSO: {
+        MxDso* ds = (MxDso*)o;
+        if (ds->xmlDoc) mxRelease(ds->xmlDoc);
+        free(ds);
         break;
     }
     default:
@@ -3893,8 +3911,23 @@ static void mxCookieAppendHeader(const wchar_t* host, const wchar_t* path, MxBuf
 }
 
 static int mxXhrDoSend(MxXhr* x, const void* body, DWORD bodyLen, const wchar_t* contentType) {
-    if (!mxWhLoad()) return 0;
     if (!x->url || !x->url[0]) return 0;
+    // b969: res:// -- local resource via file read (no WinHTTP involved)
+    if (_wcsnicmp(x->url, L"res://", 6) == 0) {
+        wchar_t rpath[4096];
+        if (!mxResToPath(x->url, rpath, 4096)) return 0;
+        DWORD len = 0;
+        unsigned char* data = mxReadFileBytesAlloc(rpath, &len);
+        if (!data) return 0;
+        x->status = 200;
+        mxSetStr(&x->statusText, L"OK");
+        mxSetStr(&x->respHeaders, L"Content-Type: text/xml\r\n");
+        mxXhrSetBody(x, data, len);
+        free(data);
+        mxXhrSetReady(x, 4);
+        return 1;
+    }
+    if (!mxWhLoad()) return 0;
     URL_COMPONENTS uc;
     memset(&uc, 0, sizeof(uc));
     uc.dwStructSize = sizeof(uc);
@@ -4224,6 +4257,10 @@ static const MxNameDid kMxXmlParserNames[] = {
     { L"charset", 13 }, { L"url", 14 }, { L"line", 15 }, { L"linepos", 16 },
     { L"filepos", 17 }, { L"errorCode", 18 }, { L"reason", 19 },
 };
+// b969: DSOControl (IDSOControl)
+static const MxNameDid kMxDsoNames[] = {
+    { L"XMLDocument", 65537 }, { L"JavaDSOCompatible", 65538 }, { L"readyState", -525 },
+};
 
 static int mxLookupName(int kind, const wchar_t* name) {
     if (!name) return MX_DID_NONE;
@@ -4269,6 +4306,8 @@ static int mxLookupName(int kind, const wchar_t* name) {
         return mxLookupTable(kMxNsPrefixNames, MX_ARRAY_COUNT(kMxNsPrefixNames), name);
     case MX_K_XMLPARSER:
         return mxLookupTable(kMxXmlParserNames, MX_ARRAY_COUNT(kMxXmlParserNames), name);
+    case MX_K_DSO:
+        return mxLookupTable(kMxDsoNames, MX_ARRAY_COUNT(kMxDsoNames), name);
     default:
         return MX_DID_NONE;
     }
@@ -4424,6 +4463,9 @@ static int mxDocLoadVariant(MxDoc* d, VARIANT* src) {
     wchar_t* text = NULL;
     if (mxStarts(s, L"http://") || mxStarts(s, L"https://")) {
         text = mxFetchUrlText(s);
+    } else if (_wcsnicmp(s, L"res://", 6) == 0) {
+        wchar_t rpath[4096];
+        text = mxResToPath(s, rpath, 4096) ? mxReadFileText(rpath, NULL) : NULL;
     } else if (s[0] == L'<') {
         text = mxDup(s);
     } else {
@@ -6923,6 +6965,84 @@ static HRESULT mxInvokeNsPrefix(MxNsPrefix* p, int dispid, WORD flags, DISPPARAM
     }
 }
 
+// ---- DSOControl (b969) ----------------------------------------------------
+
+static MxDso* mxNewDso(void) {
+    MxDso* s = (MxDso*)mxNewObj(MX_K_DSO, sizeof(MxDso));
+    return s;
+}
+
+static HRESULT mxInvokeDso(MxDso* s, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    if (isPut) {
+        VARIANT* v = mxPutVal(dp);
+        switch (dispid) {
+        case 65537: { // XMLDocument =
+            void* o = mxArgObj(v);
+            if (o && (((MxObj*)o)->kind == MX_K_DOC || ((MxObj*)o)->kind == MX_K_LEGDOC)) {
+                MxObj* no = (MxObj*)o;
+                mxAddRef(no);
+                if (s->xmlDoc) mxRelease(s->xmlDoc);
+                s->xmlDoc = no;
+            } else if (!o) {
+                if (s->xmlDoc) { mxRelease(s->xmlDoc); s->xmlDoc = NULL; }
+            }
+            return S_OK;
+        }
+        case 65538: s->javaCompatible = mxArgBool(v, 0) ? 1 : 0; return S_OK;
+        default: return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (dispid) {
+    case 65537: mxSetObj(result, s->xmlDoc); return S_OK;
+    case 65538: mxSetBool(result, s->javaCompatible ? -1 : 0); return S_OK;
+    case -525: { // readyState
+        int rs = 0;
+        if (s->xmlDoc && s->xmlDoc->kind == MX_K_DOC) rs = ((MxDoc*)s->xmlDoc)->readyState;
+        mxSetInt(result, rs);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+// ---- b969: res:// URL support --------------------------------------------
+
+// res://C://dir//f.xml or res:///C:/dir/f.xml -> local filesystem path
+static int mxResToPath(const wchar_t* url, wchar_t* out, int cap) {
+    if (!url || !out || cap < 4) return 0;
+    if (_wcsnicmp(url, L"res://", 6) != 0) return 0;
+    const wchar_t* p = url + 6;
+    while (*p == L'/' || *p == L'\\') p++;
+    if (!*p) return 0;
+    int k = 0;
+    while (*p && k < cap - 1) {
+        wchar_t c = *p++;
+        if (c == L'/') c = L'\\';
+        out[k++] = c;
+    }
+    out[k] = 0;
+    return k > 0;
+}
+
+static unsigned char* mxReadFileBytesAlloc(const wchar_t* path, DWORD* outLen) {
+    if (outLen) *outLen = 0;
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    DWORD sz = GetFileSize(h, NULL);
+    if (sz == INVALID_FILE_SIZE || sz > 64 * 1024 * 1024) { CloseHandle(h); return NULL; }
+    unsigned char* buf = (unsigned char*)malloc((size_t)sz + 1);
+    if (!buf) { CloseHandle(h); return NULL; }
+    DWORD got = 0;
+    BOOL ok = ReadFile(h, buf, sz, &got, NULL);
+    CloseHandle(h);
+    if (!ok) { free(buf); return NULL; }
+    buf[got] = 0;
+    if (outLen) *outLen = got;
+    return buf;
+}
+
 // ---- XMLParser (C3 IDispatch surface) -------------------------------------
 
 static MxXmlParser* mxNewXmlParser(void) {
@@ -7059,6 +7179,7 @@ static HRESULT STDMETHODCALLTYPE mx_Invoke(IDispatch* This, DISPID dispid, REFII
     case MX_K_NSMGR:     return mxInvokeNsMgr((MxNsMgr*)o, dispid, flags, dp, result);
     case MX_K_NSPREFIX:  return mxInvokeNsPrefix((MxNsPrefix*)o, dispid, flags, dp, result);
     case MX_K_XMLPARSER: return mxInvokeXmlParser((MxXmlParser*)o, dispid, flags, dp, result);
+    case MX_K_DSO:       return mxInvokeDso((MxDso*)o, dispid, flags, dp, result);
     default:             return DISP_E_MEMBERNOTFOUND;
     }
 }
@@ -7222,6 +7343,7 @@ static int mxClassKind(const wchar_t* raw) {
     if (wcscmp(c, L"xmldocument") == 0) return 7;          // legacy SOM (Msxml / XMLDocumentClass)
     if (wcscmp(c, L"mxnamespacemanager") == 0) return 8;    // MXNamespaceManager{60}
     if (wcscmp(c, L"xmlparser") == 0) return 9;             // XMLParser{30}
+    if (wcscmp(c, L"dsocontrol") == 0 || wcscmp(c, L"xmldso") == 0) return 10; // DSOControl{26,30} / Microsoft.XMLDSO
     return 0;
 }
 
@@ -7276,6 +7398,10 @@ static const MxClsidEntry kMxClsids[] = {
     { L"{F5078F19-C551-11D3-89B9-0000F81FE221}", 9 },
     { L"{F5078F31-C551-11D3-89B9-0000F81FE221}", 9 },
     { L"{D2423620-51A0-11D2-9CAF-0060B0EC3D39}", 9 },
+    // DSOControl family (2.6 / 3.0 / legacy)
+    { L"{F6D90F14-9C73-11D3-B32E-00C04F990BB4}", 10 },
+    { L"{F5078F1F-C551-11D3-89B9-0000F81FE221}", 10 },
+    { L"{F5078F39-C551-11D3-89B9-0000F81FE221}", 10 },
 };
 
 static int mxClsidKind(const wchar_t* clsid) {
@@ -7304,6 +7430,7 @@ static void* mxCreateByKind(int kind) {
     case 7: return (void*)mxNewLegDoc();
     case 8: return (void*)mxNewNsMgr();
     case 9: return (void*)mxNewXmlParser();
+    case 10: return (void*)mxNewDso();
     default: return NULL;
     }
 }
@@ -7319,6 +7446,7 @@ static const wchar_t* mxCanonicalProgId(int kind) {
     case 7: return L"Msxml.XMLDocument";
     case 8: return L"Msxml2.MXNamespaceManager";
     case 9: return L"Msxml2.XMLParser";
+    case 10: return L"Msxml2.DSOControl";
     default: return NULL;
     }
 }

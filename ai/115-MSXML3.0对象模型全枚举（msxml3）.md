@@ -1752,9 +1752,9 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| XMLDocument | MSXML3.IXMLDOMDocument | RW | 65537 |  | - |
-| JavaDSOCompatible | Int32 | RW | 65538 |  | - |
-| readyState | Int32 | R | -525 |  | - |
+| XMLDocument | MSXML3.IXMLDOMDocument | RW | 65537 |  | Y |
+| JavaDSOCompatible | Int32 | RW | 65538 |  | Y |
+| readyState | Int32 | R | -525 |  | Y |
 
 
 ### 2.8 XML Data Binding SOM + Schema object model
@@ -2637,6 +2637,7 @@ out = proc.output
 - **忽略版本号**：`vb6_Msxml_IsProgramId/NewFromProgId` 去掉库前缀（`Msxml2.`/`MSXML.`/`Microsoft.`）、版本后缀（`.3.0`/`.6.0`/...）、类名尾部的 `Class` 与数字（`DOMDocument30`/`DOMDocument60`/`DOMDocument26` → `DOMDocument`）；`vb6_Msxml_NewFromClsid` 内置 3.0 / 6.0 / 旧世代 CLSID 表（DOMDocument/FreeThreadedDOMDocument/XMLHTTP/ServerXMLHTTP/XSLTemplate/XMLSchemaCache/MXXMLWriter/MXHTMLWriter）。`vb6_CreateObject`、`vb6_NewObjectClsid`、`vb6_NewVb6RuntimeClass` 三入口均先命中 native 构造器；`TypeName` 统一为无版本类名（`DOMDocument` 等）。
 - 默认 `preserveWhiteSpace = False`（真 msxml6 实测：默认不保留空白文本节点；本机 A/B 可用 `C3_MSXML_PREFER_MS=1` 回退注册表 COM 对照）。
 - b968：**MXNamespaceManager**（`Msxml2.MXNamespaceManager{,.6.0}`，IVBMXNamespaceManager 10 成员 + IMXNamespaceManager 原始成员 + IMXNamespacePrefixes 3 成员：上下文栈 pushContext/pushNodeContext/popContext/reset、declarePrefix、allowOverride、getURI/getURIFromNode/getDeclaredPrefixes/getPrefixes、内置 xml 前缀；allowOverride=False 重复声明不同 URI 抛 E_FAIL、根层无 pushContext 时抛 E_INVALIDARG，与真 msxml6 实测一致）、**XMLParser**（`Msxml2.XMLParser{,.3.0}` / `Microsoft.XMLParser.1.0`；真对象只实现 IUnknown（QI IDispatch=E_NOINTERFACE），C3 给一套 IDispatch 表面：version/parse/load/loadXML/xml/documentElement/parseError/readyState/async/validateOnParse/resolveExternals/preserveWhiteSpace/charset/url/line/linepos/filepos/errorCode/reason）、**legacy MSXML 1.0 SOM**（`Msxml` / `XMLDocumentClass`，IXMLDocument/IXMLDocument2 13 成员 + IXMLElement/IXMLElement2 11 成员 + IXMLElementCollection 3 成员 + IXMLAttribute 2 成员；createElement(vType, var1)、set/get/removeAttribute、addChild/removeChild、children/attributes 集合（item 按索引或名字）、For Each 枚举；标签/属性名按真对象大写；真 XMLDocumentClass 无 load 入口，C3 扩展 load/loadXML/xml，且 createElement 的首个 ELEMENT 自动成为 root）。夹具 `tests/b968_msxml_ns_parser_som.bas`（`Test-MsxmlLocal` x64+x86）。
+- b969：**DSOControl**（`Msxml2.DSOControl{,.3.0}` / `Microsoft.XMLDSO`，IDSOControl：`XMLDocument` RW 接 native DOMDocument（返回同一对象；未设/清空返回 Nothing）、`JavaDSOCompatible` RW（存值）、`readyState`（取 doc 的 readyState，未设 0）；真对象是 ActiveX 控件，窗体嵌入/数据绑定未实现）；**`res://` 协议**（XMLHTTP/ServerXMLHTTP `open`+`send` 与 `DOMDocument.load` 支持 `res://C://dir//f.xml` 与 `res:///C:/dir/f.xml`：读本地文件，`status=200`/`statusText=OK`、`responseText`/`responseBody` 可用，不经过 WinHTTP）。夹具 `tests/b969_msxml_dso_res.bas`（`Test-MsxmlLocal` x64+x86）。
 - 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异
 - b964：DOMDocument `WithEvents` 连接点（`XMLDOMDocumentEvents`）：`IConnectionPointContainer`/`IConnectionPoint` 只挂在 `MX_K_DOC` 对象上（非 doc 仍 `E_NOINTERFACE`），夹具 `tests/b964_msxml_events/`（`B964.vbp` 带 msxml3 typelib 引用 + 本地 `/xml`），`Test-MsxmlEvents` x64+x86。步)/ServerXMLHTTP/responseXML/responseBody。
 
@@ -2734,7 +2735,7 @@ out = proc.output
 | DSOControl | 0 | 0 | 0 | 0 | - |
 | DSOControl26 | 0 | 0 | 0 | 0 | - |
 | DSOControl30 | 0 | 0 | 0 | 0 | - |
-| IDSOControl | 3 | 0 | 0 | 3 | 0% |
+| IDSOControl | 3 | 0 | 3 | 0 | 100% |
 | ISchema | 15 | 1 | 0 | 16 | 0% |
 | ISchemaAny | 10 | 1 | 0 | 11 | 0% |
 | ISchemaAttribute | 12 | 1 | 0 | 13 | 0% |
@@ -2762,17 +2763,18 @@ out = proc.output
 
 **主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1 + MXNamespaceManager 族 3 + legacy SOM 6）：属性 529（已接 529）、方法 350（已接 350），成员 879，命中 879，覆盖率 **100.0%**。
 
-全表 113 接口合计：成员 1265，名字命中 881，覆盖率 69.6%（未 native 的 SAX/DSO/ISchema* 对象模型行按未接计）。
+全表 113 接口合计：成员 1265，名字命中 884，覆盖率 69.9%（未 native 的 SAX/ISchema* 对象模型行按未接计）。
 
 ### 7.3 边界与未接面
 
-1. **未 native 的类**：SAX 族（`SAXXMLReader`/`SAXAttributes`，含 IVBSAX* 回调路线）、`DSOControl`、`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。MXNamespaceManager、XMLParser、legacy SOM 已在 b968 native。
+1. **未 native 的类**：SAX 族（`SAXXMLReader`/`SAXAttributes`，含 IVBSAX* 回调路线）、`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。MXNamespaceManager、XMLParser、legacy SOM 已在 b968 native；DSOControl 已在 b969 native。
 2. **XPath 子集**：支持 `/` `//` `.` `..` `@` `*` 命名空间前缀（`selectionNamespaces`）、谓词（数字/位置/比较/and/or/not/contains/starts-with/count/name/local-name/text/node/comment/string/number/boolean/concat/substring/normalize-space/string-length），轴 child/descendant(-or-self)/self/parent/ancestor/ancestor-or-self/following-sibling/preceding-sibling/following/preceding/attribute；b966 补 `translate`/`substring-before`/`substring-after`/`sum`/`floor`/`ceiling`/`round`/`namespace-uri` 与 `ancestor-or-self`/`following`/`preceding` 轴，并修正 `string-length`/`normalize-space`/`processing-instruction`/`following-sibling`/`preceding-sibling` 的长度判据（原条件永不命中）；未实现 XPath 全函数库与全部轴组合。
 3. **XSLT 子集**：模板/apply-templates/value-of/for-each/if/choose/text/attribute/element/copy/copy-of/comment/processing-instruction/variable/call-template/with-param/number、AVT、output method(xml/html/text)/omit-xml-declaration；b966 补 `xsl:sort`（for-each/apply-templates，data-type=number、order=descending）、`xsl:key`+`key()`、`xsl:include`/`xsl:import`（href 相对样式表文档 url 或 http(s)，import 优先级低于主模板）；未实现 xsl:decimal-format/namespace-alias 与完整模式匹配（match 用 XPath 集合判定）。
 4. **事件**：`XMLDOMDocumentEvents` 已接连接点（b964）：DOMDocument 对象实现 `IConnectionPointContainer`/`IConnectionPoint`，源 IID `{3EFAA427-272F-11D2-836F-0000F87A7782}`；`async=True` 时 `readyState` 变化触发 `onreadystatechange`（DID -609），URL 加载触发 `ondataavailable`（DID 198），进 `vb6_CreateEventSink` 的 dispinterface sink。同步加载不发事件（与真 MSXML 一致）。`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
-5. **XMLHTTP/ServerXMLHTTP**：b965 起 `responseStream` 返回真实 IStream（`CreateStreamOnHGlobal`，内容为响应体字节；运行时 `vb6_vtUnknown` 已接入 Variant→槽/ToObject/Clear/Copy，`vb6_ComGetObjectProp` 在 `QI(IDispatch)` 失败时回交 IUnknown）；`async=True` 时 `send` 在线程上跑（`doneEvent`/`asyncRunning`），`readyState` 按 1(open)→2(send)→3(headers)→4(done) 变化并触发 `onreadystatechange`（可写对象属性，经 `DISPID_VALUE` 调其默认成员，不是 connect point）；`waitForResponse(timeout)` 等完成事件；`ServerXMLHTTP` 的 `setOption`/`setProxy` 仅存值，TLS 默认 TLS1.2|TLS1.3（回退 TLS1.2）；b967 起自动加 `Accept-Encoding: gzip, deflate`（除非调用方自设）并设 `WINHTTP_OPTION_DECOMPRESSION` 自动解压；进程内 cookie jar（至 64 条，host+path 匹配，解析 Set-Cookie 并自动附 Cookie 头）；仍不支持 `res://`。
+5. **XMLHTTP/ServerXMLHTTP**：b965 起 `responseStream` 返回真实 IStream（`CreateStreamOnHGlobal`，内容为响应体字节；运行时 `vb6_vtUnknown` 已接入 Variant→槽/ToObject/Clear/Copy，`vb6_ComGetObjectProp` 在 `QI(IDispatch)` 失败时回交 IUnknown）；`async=True` 时 `send` 在线程上跑（`doneEvent`/`asyncRunning`），`readyState` 按 1(open)→2(send)→3(headers)→4(done) 变化并触发 `onreadystatechange`（可写对象属性，经 `DISPID_VALUE` 调其默认成员，不是 connect point）；`waitForResponse(timeout)` 等完成事件；`ServerXMLHTTP` 的 `setOption`/`setProxy` 仅存值，TLS 默认 TLS1.2|TLS1.3（回退 TLS1.2）；b967 起自动加 `Accept-Encoding: gzip, deflate`（除非调用方自设）并设 `WINHTTP_OPTION_DECOMPRESSION` 自动解压；进程内 cookie jar（至 64 条，host+path 匹配，解析 Set-Cookie 并自动附 Cookie 头）；b969 起支持 `res://`（`res://C://dir//f.xml` 与 `res:///C:/dir/f.xml`，读本地文件，status=200，responseBody/responseText 可用）。
 6. **Schema**：`XMLSchemaCache` 仅做命名空间→文档的登记/取回/枚举，不做 XSD 校验（`validate` 不校验）。
 7. **b968 补充/差异**：`IMXNamespaceManager` 原始 vtable 成员（putAllowOverride/getAllowOverride/getDeclaredPrefix/getPrefix）以负 DID 经 IDispatch 暴露（真对象需 QI 到 IMXNamespaceManager 才可调）；`IXMLError` 未接（GetErrorInfo 0/1）；`XMLParser` 的真对象不实现 IDispatch，C3 的成员集合是 C3 约定（真 VB6 无法晚绑定创建它）；legacy `createElement(vType, var1)` 支持 0..6 全部 XMLELEM_TYPE，真对象只接受 0/4/5；`IXMLDocument.url`/`charset` 写与 `IXMLElement.text` 写在真 msxml3 兼容壳上报 DISP_E_PARAMNOTFOUND，C3 正常支持写。
+8. **b969 补充**：`DSOControl` 仅实现 IDSOControl 对象模型（无窗口/无数据绑定消费端）；`res://` 只读本地文件（不做主机/UNC 解析）；`XMLHTTP` 的 `res://` 响应头为 `Content-Type: text/xml`。
 
 
 ---
