@@ -208,16 +208,16 @@ return parseLineInputStmt();
             }
             return parseKillStmt();
         }
-        // EBuilder: VB6 lets `MkDir` be a Function/Sub name (EBComOBJ\FileObj.cls
-        // `Public Function MKDir(...)` returns via `MKDir = False`). `MkDir = expr`
-        // / `MkDir(...)` / `MkDir.member` is then assignment/call, not the statement.
+        // EBuilder: VB6 lets `MkDir` be a Function name (EBComOBJ\FileObj.cls
+        // `Public Function MKDir(...)` returns via `MKDir = False`). Only the `MkDir = expr`
+        // assignment form is stolen by the identifier path: `MkDir (App.Path & "\backup")`
+        // (EPMsystem gPublic.bas) is still the MkDir statement with a parenthesized arg —
+        // routing `(` to a call produced LNK2019 on an undefined `_MkDir`.
         case TokenKind::MkDir:
         case TokenKind::RmDir:
         case TokenKind::ChDir:
         case TokenKind::ChDrive: {
-            if (next_.kind == TokenKind::Equals ||
-                next_.kind == TokenKind::LeftParen ||
-                next_.kind == TokenKind::Dot) {
+            if (next_.kind == TokenKind::Equals) {
                 return parseLabelOrAssignmentOrCall();
             }
             if (cur_.kind == TokenKind::MkDir) return parseMkDirStmt();
