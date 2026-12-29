@@ -129,7 +129,12 @@ if ($plEmit -ne 3) { $viol += ('R1-LEFT-EMIT want exactly 3 (the three Panels(i)
 $rtlRoot = Join-Path $Root 'src\rtl'
 $perFile = @{}
 $rtlFiles = 0
+# vendored 第三方源码目录（QuickJS-ng，账：原生 ScriptControl 引擎）：Unicode 数据表里
+# 出现字面量 `0x2540`（U+2540 码位），不是 himetric 折算；它不参与 R2 的 2540 扫描。
+# 只豁免这一个目录，不是放宽名单 —— 第一方 RTL 多一份文件照旧红。
+$vendorSkip = (Join-Path $rtlRoot 'core\quickjs') + '\'
 Get-ChildItem -Path $rtlRoot -Recurse -File -Include *.c, *.h, *.inc | ForEach-Object {
+    if ($_.FullName.StartsWith($vendorSkip, [System.StringComparison]::OrdinalIgnoreCase)) { return }
     $rtlFiles++
     $txt = [System.IO.File]::ReadAllText($_.FullName)
     $n = 0
