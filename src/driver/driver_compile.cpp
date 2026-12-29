@@ -885,6 +885,69 @@ CompileResult Driver::compile(const CompileOptions& options) {
         }
     }
 
+    // === 阶段3.6b (b970): Implements 的 typelib 接口成员 → 类符号 ===
+    // 类 `Implements MSXML2.IVBSAXContentHandler` 等方法实现的是外部 typelib 接口成员。
+    // 把接口成员（真 DISPID/名字/参数）投影到类符号，后端据此给类 COM 包装器补方法表项 +
+    // 适配器，使 native/COM 对端按 IDispatch 回调能命中 VB 实现（IVBSAX* 回调路线）。
+    if (typelibTable_) {
+        for (size_t i = 0; i < analyzers_.size(); i++) {
+            SymbolTable& symTab = analyzers_[i]->symbolTable();
+            for (auto& [key, sym] : symTab.moduleScope()->symbols()) {
+                if (sym->kind != SymbolKind::Class || sym->implementsNames.empty()) continue;
+                for (const auto& ifaceName : sym->implementsNames) {
+                    Symbol* isym = typelibTable_->lookupModule(ifaceName);
+                    if (!isym) isym = typelibTable_->lookup(ifaceName);
+                    if (!isym) {
+                        size_t dot = ifaceName.rfind('.');
+                        if (dot != std::string::npos) {
+                            std::string seg = ifaceName.substr(dot + 1);
+                            isym = typelibTable_->lookupModule(seg);
+                            if (!isym) isym = typelibTable_->lookup(seg);
+                        }
+                    }
+                    if (!isym || isym->kind != SymbolKind::ComInterface) continue;
+                    // 只投影**本类真的实现**的成员（VB 源里声明了 `<接口短名>_<成员>` 的过程），
+                    // 并跳过 IUnknown/IDispatch 七枚继承方法（它们不是 SAX/接口契约成员）。
+                    std::unordered_set<std::string> declNames;
+                    if (i < modules_.size() && modules_[i]) {
+                        for (const auto& dd : modules_[i]->declarations) {
+                            if (!dd) continue;
+                            if (dd->kind == ASTNodeKind::SubDecl)
+                                declNames.insert(Symbol::toLower(static_cast<const SubDecl&>(*dd).name));
+                            else if (dd->kind == ASTNodeKind::FunctionDecl)
+                                declNames.insert(Symbol::toLower(static_cast<const FunctionDecl&>(*dd).name));
+                            else if (dd->kind == ASTNodeKind::PropertyDecl)
+                                declNames.insert(Symbol::toLower(static_cast<const PropertyDecl&>(*dd).name));
+                        }
+                    }
+                    std::string ifaceLow = Symbol::toLower(ifaceName);
+                    std::string ifaceShortLow = ifaceLow;
+                    {
+                        size_t dot = ifaceLow.rfind('.');
+                        if (dot != std::string::npos) ifaceShortLow = ifaceLow.substr(dot + 1);
+                    }
+                    static const char* kSkipNames[] = { "queryinterface", "addref", "release",
+                        "gettypeinfocount", "gettypeinfo", "getidsofnames", "invoke" };
+                    for (const auto& kv : isym->P().comMethods) {
+                        const ComMethodSig& sg = kv.second;
+                        std::string mname = sg.realName.empty() ? kv.first : sg.realName;
+                        std::string mlow = Symbol::toLower(mname);
+                        bool skip = false;
+                        for (const char* sn : kSkipNames) if (mlow == sn) { skip = true; break; }
+                        if (skip) continue;
+                        if (!declNames.count(ifaceShortLow + "_" + mlow)
+                            && !declNames.count(ifaceLow + "_" + mlow)) continue;
+                        ImplIfaceMethod im;
+                        im.ifaceName = isym->name;
+                        im.memberName = mname;
+                        im.sig = sg;
+                        sym->W().implIfaceMethods.push_back(std::move(im));
+                    }
+                }
+            }
+        }
+    }
+
     c3PhaseMark("crossmod+generics+marks");
     // 如果只做语法检查, 到此结束
     if (effectiveOpts.syntaxOnly) {

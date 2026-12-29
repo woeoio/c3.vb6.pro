@@ -35,7 +35,7 @@ void CCodeGen::visit(FunctionDecl& node) {
     // Fix 055: Form事件处理函数不能为static, 因为wndproc用extern引用它们
     bool isFormEventFunc = isFormModule_ && node.name.find("Form_") == 0;
     // Fix 089e: 仅 Private 成员编译为 static (Friend/Public 跨模块可调用)
-    if (node.access == AccessLevel::Private && !isFormEventFunc) {
+    if (node.access == AccessLevel::Private && !isFormEventFunc && !isImplementsProcName(node.name)) {
         c_.emitLine("static " + sig + " {");
     } else {
         c_.emitLine(sig + " {");

@@ -8,7 +8,7 @@
         std::string methodsVar = "g_vb6_disp_" + clsId + "Methods";
 
         // Fix 099: 有 Public 字段 (无方法) 时也要生成表 —— 字段被暴露为 Property Get/Let
-        if (cc.publicMethodNames.empty() && cc.publicFields.empty()) {
+        if (cc.publicMethodNames.empty() && cc.publicFields.empty() && cc.implMethods.empty()) {
             continue;  // No public methods/fields - skip method table
         }
 
@@ -110,6 +110,18 @@ std::string wideName = "L\"" + bareName + "\"";
                         ", " + std::to_string(invkind) + ", " + invokeName + ", " + argVtRef + ", " +
                         (argVtRef == "NULL" ? std::string("0")
                              : std::to_string((int)methodSym->P().params.size())) + " },");
+        }
+
+        // b970: Implements 的 typelib 接口成员行（名字=接口成员名, DISPID=真 DISPID）
+        for (auto& im : cc.implMethods) {
+            std::string ifaceShort = im.ifaceName;
+            size_t idot = ifaceShort.rfind('.');
+            if (idot != std::string::npos) ifaceShort = ifaceShort.substr(idot + 1);
+            std::string ifaceId = cIdent(ifaceShort);
+            std::string adapter = "vb6_disp_" + clsId + "_impl_" + ifaceId + "_" + cIdent(im.memberName) + "_invoke";
+            int invkind = im.sig.isPropertyGet ? 2 : (im.sig.isPropertyPut ? 4 : 1);
+            methodRowLines.push_back("{ L\"" + im.memberName + "\", " + std::to_string((int32_t)im.sig.memid)
+                                     + ", " + std::to_string(invkind) + ", " + adapter + ", NULL, 0 },");
         }
 
         for (auto& arrayLine : argVtArrayLines) entry.emitLine(arrayLine);
@@ -286,11 +298,11 @@ std::string wideName = "L\"" + bareName + "\"";
         entry.emitLine("NULL,  /* dispatchVtable */");
         // Fix 099: Public 字段占 2 条 (Get + Let), methodCount 要把它们算进去 —
         // GetIDsOfNames / Invoke 都是遍历 methods[0..methodCount) 匹配的.
-        if (cc.publicMethodNames.empty() && cc.publicFields.empty()) {
+        if (cc.publicMethodNames.empty() && cc.publicFields.empty() && cc.implMethods.empty()) {
             entry.emitLine("0,  /* methodCount */");
             entry.emitLine("NULL,  /* methods */");
         } else {
-            size_t totalMethodEntries = cc.publicMethodNames.size() + cc.publicFields.size() * 2;
+            size_t totalMethodEntries = cc.publicMethodNames.size() + cc.publicFields.size() * 2 + cc.implMethods.size();
             entry.emitLine(std::to_string(totalMethodEntries) + ",  /* methodCount */");
             entry.emitLine("g_vb6_disp_" + clsId + "Methods,  /* methods */");
         }

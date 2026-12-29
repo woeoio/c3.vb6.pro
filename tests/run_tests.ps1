@@ -2163,6 +2163,20 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-MsxmlSaxAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_sax_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_sax_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-MsxmlDsoResAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] msxml_dso_res_authority ... "
@@ -9225,6 +9239,21 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-MsxmlLocal "b969_msxml_dso_res_x64" "" $b969Needles -Src "b969_msxml_dso_res.bas"
     Test-MsxmlLocal "b969_msxml_dso_res_x86" "x86" $b969Needles -Src "b969_msxml_dso_res.bas"
+
+    # b970: native SAX (SAXXMLReader/SAXAttributes) + Implements typelib-sink callback route
+    $b970Needles = @(
+        "B970-TYPE=SAXXMLReader",
+        "B970-EV1=S[r a=1 b=2][b]{hi}[/b][c]{yo}[/c][/r]E",
+        "B970-HANDLER=True",
+        "B970-EV2=S[r a=1 b=2][b]{hi}[/b][c]{yo}[/c][/r]ES[x][/x]E",
+        "B970-ATTR-TYPE=SAXAttributes|0",
+        "B970-ATTR=2|v1|q|0|v2",
+        "B970-ATTR2=1|v9|-1",
+        "B970-ERR=True|True",
+        "B970-DONE"
+    )
+    Test-Vbp 'b970_msxml_sax' "$Tests\b970_msxml_sax\B970.vbp" $b970Needles
+    Test-Vbp 'b970_msxml_sax_x86' "$Tests\b970_msxml_sax\B970.vbp" $b970Needles -Arch "x86"
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
@@ -21532,6 +21561,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-MsxmlNativeAuthority }
     if (Enter-StaticShard) { Test-MsxmlNsSomAuthority }
     if (Enter-StaticShard) { Test-MsxmlDsoResAuthority }
+    if (Enter-StaticShard) { Test-MsxmlSaxAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }

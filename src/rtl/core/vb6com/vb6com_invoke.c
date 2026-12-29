@@ -1912,7 +1912,9 @@ static void vb6_ComSetRefRcv(void* disp, const wchar_t* propName, void* objRef) 
     VARIANT varObj;
     VariantInit(&varObj);
     varObj.vt = VT_DISPATCH;
-    varObj.pdispVal = (IDispatch*)objRef;
+    /* b970: 工程类实例（Implements sink 等）作为 COM 属性值 → 交 IDispatch 包装器；
+     * 真 COM 对象/宿主对象/已是包装器原样交回。 */
+    varObj.pdispVal = (IDispatch*)vb6_ComWrapProjectInstance(objRef);
 
     DISPID putId = DISPID_PROPERTYPUT;
     DISPPARAMS dp;

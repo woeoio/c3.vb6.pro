@@ -970,6 +970,26 @@ const void* vb6_FindProjectClassDescRaw(const void* inst) {
 // Fix 099: 从 IDispatch 取回其 VB6 类实例裸指针 (Public 对象字段的 Property Let/Set
 // 桥接用: 把客户端传来的对象写进字段). 只认本 RTL 产出的 vb6_ComObject (用自身
 // vtable 指针判定), 外部 COM 对象/非对象返回 NULL (字段置空, 与 VB6 传 Nothing 等效).
+// b970: 工程类实例作为 COM 对象属性值/回调 sink（`Set obj.contentHandler = h`，h 为 Implements 类实例）
+// → 包装成 IDispatch 包装器（FromBorrowedInstance：不接管 VB 变量的实例所有权）。对端按
+// IDispatch 回调（SAX IVBSAX* 回调路线）。非工程类实例/宿主对象/已是包装器原样交回。
+void* vb6_ComWrapProjectInstance(void* obj) {
+    const vb6_CoClassDesc* desc;
+    if (!obj) return NULL;
+    if (vb6_ComObject_IsVb6Wrapper(obj)) return obj;
+    {
+        extern int32_t vb6_Host_IsHostObject(void* o);
+        if (vb6_Host_IsHostObject(obj)) return obj;
+    }
+    desc = vb6_FindProjectClassDesc(obj);
+    if (!desc) return obj;
+    {
+        vb6_ComObject* w = vb6_ComObject_FromBorrowedInstance(desc, obj);
+        if (w) return (void*)w;
+    }
+    return obj;
+}
+
 void* vb6_ComObject_GetInstance(void* pdisp) {
     vb6_ComObject* obj;
     if (!pdisp) return NULL;

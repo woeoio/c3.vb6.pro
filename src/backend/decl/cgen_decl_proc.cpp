@@ -44,7 +44,7 @@ void CCodeGen::visit(SubDecl& node) {
     // (VB6 Friend = 工程内可见, 如 cHttpServer.OnDataArrival 被
     // cClientCallback 调用 / cSerialConfig.BuildTimeouts 被 cSerialPort
     // 调用), 若 static 则调用方 TU 中"声明但未定义" → C2129.
-    if (node.access == AccessLevel::Private && !isFormEventProc) {
+    if (node.access == AccessLevel::Private && !isFormEventProc && !isImplementsProcName(node.name)) {
         c_.emitLine("static " + sig + " {");
     } else {
         c_.emitLine(sig + " {");

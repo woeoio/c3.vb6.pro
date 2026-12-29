@@ -185,6 +185,9 @@
     // VB6标识符 → C全局函数名
     // 本模块: vb6_<ProcName>
     // 跨模块(外部): vb6_<ModuleName>_<ProcName>
+    // b970: 类模块里名字形如 `<Implements接口末段>_<成员>` 的过程（Implements 实现）——
+    // COM 包装器适配器要跨 TU 调用它们，定义/声明不能是 static。
+    bool isImplementsProcName(const std::string& procName) const;
     std::string cProcName(const std::string& procName, AccessLevel access,
                           const std::string& sourceModule = "") const;
 

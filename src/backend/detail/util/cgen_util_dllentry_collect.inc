@@ -186,6 +186,8 @@
                 }
                 // P12.1: 收集 Implements 接口列表
                 info.implementsNames = authCls.implementsNames;
+                // b970: Implements 的 typelib 接口成员（dual/纯接口）→ COM 包装器方法
+                info.implMethods = authCls.P().implIfaceMethods;
                 // ai/022 B16: 本类是否实现**新式接口** —— 判据与 cgen_iface_vtbl 发码
                 // 时用的那条逐字相同（ivLookupIface 命中：登记表里有、链没断、有槽），
                 // 因为这一位决定 dll_entry.c 要不要引用 vb6_iv_thin_<类> /
@@ -670,6 +672,75 @@
                 entry.emitLine("if (argc > " + as + ") ((vb6_VARIANT*)args[" + as
                                + "])->parray = (struct vb6_SafeArray1D*)_vb6_ap" + as + ";");
             }
+            entry.dedent();
+            entry.emitLine("}");
+            entry.emitBlank();
+        }
+    }
+
+    // b970: Implements 的 typelib 接口成员 → COM 包装器适配器（对端按 IDispatch 回调进 VB 实现）
+    {
+        // 接口类型前向声明统一在文件作用域发一次（适配器是函数体，typedef 放里面只对首个函数可见）
+        std::unordered_set<std::string> fwdEmitted;
+        for (auto& cc : coClasses) {
+            for (auto& im : cc.implMethods) {
+                for (auto& prm : im.sig.params) {
+                    if (prm.type == Vb6Type::String || prm.type == Vb6Type::Long
+                        || prm.type == Vb6Type::Integer || prm.type == Vb6Type::Byte
+                        || prm.type == Vb6Type::Boolean) continue;
+                    std::string shortIface = prm.comTypeName;
+                    size_t d2 = shortIface.rfind('.');
+                    if (d2 != std::string::npos) shortIface = shortIface.substr(d2 + 1);
+                    if (shortIface.empty()) continue;
+                    std::string ifaceT = "vb6_ComIface_" + cIdent(shortIface);
+                    if (fwdEmitted.insert(ifaceT).second)
+                        entry.emitLine("typedef struct " + ifaceT + " " + ifaceT + ";");
+                }
+            }
+        }
+    }
+    for (auto& cc : coClasses) {
+        if (cc.implMethods.empty()) continue;
+        std::string iClsId = cIdent(cc.moduleName);
+        std::string iClsStruct = "vb6_cls_" + iClsId;
+        for (auto& im : cc.implMethods) {
+            std::string ifaceShort = im.ifaceName;
+            size_t idot = ifaceShort.rfind('.');
+            if (idot != std::string::npos) ifaceShort = ifaceShort.substr(idot + 1);
+            std::string ifaceId = cIdent(ifaceShort);
+            std::string adapter = "vb6_disp_" + iClsId + "_impl_" + ifaceId + "_" + cIdent(im.memberName) + "_invoke";
+            std::string callee = "vb6_" + iClsId + "_" + ifaceId + "_" + cIdent(im.memberName);
+            entry.emitLine("static void " + adapter + "(void* instance, void** args, int32_t argc, void* result) {");
+            entry.indent();
+            entry.emitLine("struct " + iClsStruct + "* me = (struct " + iClsStruct + "*)instance;");
+            entry.emitLine("(void)result;");
+            std::string callArgs = "me";
+            for (size_t pi = 0; pi < im.sig.params.size(); pi++) {
+                const ParameterInfo& prm = im.sig.params[pi];
+                std::string idx = std::to_string(pi);
+                std::string var = "_i" + idx;
+                std::string guard = "(argc > " + idx + " && args[" + idx + "])";
+                if (prm.type == Vb6Type::String) {
+                    entry.emitLine("BSTR " + var + " = " + guard + " ? ((VARIANT*)args[" + idx + "])->bstrVal : NULL;");
+                    callArgs += ", &" + var;
+                } else if (prm.type == Vb6Type::Long || prm.type == Vb6Type::Integer || prm.type == Vb6Type::Byte || prm.type == Vb6Type::Boolean) {
+                    entry.emitLine("int32_t " + var + " = " + guard + " ? (int32_t)((VARIANT*)args[" + idx + "])->lVal : 0;");
+                    callArgs += ", &" + var;
+                } else {
+                    std::string shortIface = prm.comTypeName.empty() ? std::string() : prm.comTypeName;
+                    size_t d2 = shortIface.rfind('.');
+                    if (d2 != std::string::npos) shortIface = shortIface.substr(d2 + 1);
+                    if (!shortIface.empty()) {
+                        std::string ifaceT = "vb6_ComIface_" + cIdent(shortIface);
+                        entry.emitLine(ifaceT + "* " + var + " = " + guard + " ? (" + ifaceT + "*)((VARIANT*)args[" + idx + "])->pdispVal : NULL;");
+                        callArgs += ", &" + var;
+                    } else {
+                        entry.emitLine("void* " + var + " = " + guard + " ? (void*)((VARIANT*)args[" + idx + "])->pdispVal : NULL;");
+                        callArgs += ", &" + var;
+                    }
+                }
+            }
+            entry.emitLine(callee + "(" + callArgs + ");");
             entry.dedent();
             entry.emitLine("}");
             entry.emitBlank();

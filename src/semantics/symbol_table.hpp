@@ -129,6 +129,14 @@ struct ComMethodSig {
     std::vector<ParameterInfo> params;  // 参数列表(含方向/类型)
 };
 
+// b970: 类 `Implements <typelib 接口>` 的成员投影（dual/纯接口）—— COM 包装器方法表与
+// 适配器生成用：类实例作为 IDispatch 交给 native/COM 对端时，对端按接口 DISPID/成员名回调。
+struct ImplIfaceMethod {
+    std::string ifaceName;
+    std::string memberName;
+    ComMethodSig sig;
+};
+
 // 语义层在 AddressOf 绑定成功时登记的静态目标 (v1 限同模块过程).
 // cgen 按对子生成调用桩: 桩用委托约定的签名, 体内转调 cdecl 过程本体.
 struct DelegateTarget {
@@ -172,6 +180,7 @@ struct SymbolPayload {
     // --- COM 方法签名表 / Delegate 签名 (第二刀) ---
     std::unordered_map<std::string, ComMethodSig> comMethods;          // key=小写方法名
     std::unordered_map<std::string, ComMethodSig> comSourceMethods;    // source interface 方法签名
+    std::vector<ImplIfaceMethod> implIfaceMethods;  // b970: Implements 的 typelib 接口成员
     std::unordered_map<std::string, ComMethodSig> comModuleFunctions;  // P24-04: COM Module全局函数
     ProcKind delegateProcKind = ProcKind::Sub;
     CallConv delegateCallConv = CallConv::StdCall;
