@@ -457,6 +457,12 @@ static void mxNodeClearDocPtrs(MxNode* n, MxDoc* d) {
 static void mxFreeNode(MxNode* n);
 static void mxFreeObj(MxObj* o) {
     if (!o) return;
+    /* b968: all native MSXML objects share one IDispatch vtable (g_mxVtbl), so the
+     * RTL dispid cache key (obj, vtbl, name) cannot tell two kinds apart after an
+     * address is reused: a freed NsPrefix/NodeList entry (item=0) was hit by a new
+     * legacy collection (item=65539) on CI x64 -> Invoke(0) -> 438.  Drop our cache
+     * entries before the memory goes back to the allocator. */
+    vb6_DispidCacheDropObject(o);
     if (o->kind == MX_K_DOC || o->kind == MX_K_LEGDOC) {
         MxDoc* d = (MxDoc*)o;
         if (o->kind == MX_K_LEGDOC) mxLegDocFreeExtra((MxLegDoc*)o);
@@ -6504,12 +6510,6 @@ static HRESULT mxInvokeLegElem(MxNode* n, int dispid, WORD flags, DISPPARAMS* dp
 
 static HRESULT mxInvokeLegColl(MxLegColl* c, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
     MxNode* p = c->parent;
-    fprintf(stderr, "[b968dbg] LegColl dispid=%d cArgs=%d attr=%d p=%p pnkids=%d pnattrs=%d a0vt=%d a0s=[%ls]\n",
-            dispid, dp ? (int)dp->cArgs : -1, c->attrMode, (void*)p,
-            p ? p->nkids : -1, p ? p->nattrs : -1,
-            (dp && dp->cArgs > 0) ? (int)dp->rgvarg[0].vt : -1,
-            (dp && dp->cArgs > 0 && dp->rgvarg[0].vt == VT_BSTR && dp->rgvarg[0].bstrVal) ? dp->rgvarg[0].bstrVal : L"?");
-    fflush(stderr);
     if (!p) { mxSetObj(result, NULL); return S_OK; }
     int count = c->attrMode ? p->nattrs : p->nkids;
     int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;

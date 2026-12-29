@@ -45,6 +45,8 @@ int   vb6_WinHttp_IsClsid(const wchar_t* clsidStr);
 void* vb6_WinHttp_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
 // b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP), version suffixes ignored.
 void  vb6_ComRememberProgID(void* disp, const wchar_t* progId);
+// b968: drop RTL dispid-cache entries for an object that is about to be freed (shared-vtable native objects).
+void  vb6_DispidCacheDropObject(void* obj);
 int   vb6_Msxml_IsProgramId(const wchar_t* progId);
 void* vb6_Msxml_NewFromProgId(const wchar_t* progId);
 int   vb6_Msxml_IsClsid(const wchar_t* clsidStr);

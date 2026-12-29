@@ -5,6 +5,7 @@
 # R4 free paths cover the new kinds (legacy doc extra fields, legacy elem, collections, ns mgr, prefixes, parser)
 # R5 live fixture tests/b968_msxml_ns_parser_som.bas is registered in run_tests.ps1 (x64 + x86) with needles
 # R6 ai/115 C3 column + section 7 reflect b968 (MXNamespaceManager / legacy SOM rows are Y)
+# R7 mxFreeObj drops RTL dispid-cache entries (shared vtable + address reuse); no temp diag left; header decl present
 # Usage: powershell -File scripts\check_msxml_ns_som_authority.ps1   (0 = green, 1 = red)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -15,13 +16,19 @@ function Read-Utf8([string]$rel) {
     return [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
 }
 $msxml = Read-Utf8 'src\rtl\core\vb6forms\vb6forms_msxml.c'
+$vbhdr = Read-Utf8 'src\rtl\core\vb6com\vb6com.h'
 $run = Read-Utf8 'tests\run_tests.ps1'
 $docPath = @(Get-ChildItem -LiteralPath (Join-Path $root 'ai') -Filter '115-*.md' -File | Select-Object -First 1)
 $doc = $null
 if ($docPath.Count -gt 0) { $doc = [IO.File]::ReadAllText($docPath[0].FullName, [Text.Encoding]::UTF8) }
-foreach ($p in @(@('vb6forms_msxml.c',$msxml),@('run_tests.ps1',$run),@('ai/115',$doc))) {
+foreach ($p in @(@('vb6forms_msxml.c',$msxml),@('vb6com.h',$vbhdr),@('run_tests.ps1',$run),@('ai/115',$doc))) {
     if ($null -eq $p[1]) { $bad += ('missing ' + $p[0]) }
 }
+# R7
+if ($msxml.IndexOf('vb6_DispidCacheDropObject(o)') -lt 0) { $bad += 'R7 mxFreeObj must drop RTL dispid cache entries' }
+if ($msxml.IndexOf('[b968dbg]') -ge 0) { $bad += 'R7 temporary b968 debug trace left in source' }
+if ($null -ne $vbhdr -and $vbhdr.IndexOf('vb6_DispidCacheDropObject') -lt 0) { $bad += 'R7 vb6com.h declaration missing' }
+
 if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host ('FAIL ' + $_) -ForegroundColor Red }; exit 1 }
 
 # R1
@@ -105,5 +112,5 @@ if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host ('  - ' + $_) -ForegroundColor Red }
     exit 1
 }
-Write-Host 'PASS msxml_ns_som_authority (R1..R6)' -ForegroundColor Green
+Write-Host 'PASS msxml_ns_som_authority (R1..R7)' -ForegroundColor Green
 exit 0
