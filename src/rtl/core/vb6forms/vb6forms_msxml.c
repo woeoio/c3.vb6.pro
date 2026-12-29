@@ -6504,7 +6504,13 @@ static HRESULT mxInvokeLegElem(MxNode* n, int dispid, WORD flags, DISPPARAMS* dp
 
 static HRESULT mxInvokeLegColl(MxLegColl* c, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
     MxNode* p = c->parent;
-    if (!p) return DISP_E_MEMBERNOTFOUND;
+    fprintf(stderr, "[b968dbg] LegColl dispid=%d cArgs=%d attr=%d p=%p pnkids=%d pnattrs=%d a0vt=%d a0s=[%ls]\n",
+            dispid, dp ? (int)dp->cArgs : -1, c->attrMode, (void*)p,
+            p ? p->nkids : -1, p ? p->nattrs : -1,
+            (dp && dp->cArgs > 0) ? (int)dp->rgvarg[0].vt : -1,
+            (dp && dp->cArgs > 0 && dp->rgvarg[0].vt == VT_BSTR && dp->rgvarg[0].bstrVal) ? dp->rgvarg[0].bstrVal : L"?");
+    fflush(stderr);
+    if (!p) { mxSetObj(result, NULL); return S_OK; }
     int count = c->attrMode ? p->nattrs : p->nkids;
     int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
     if (isPut) {
@@ -6535,23 +6541,36 @@ static HRESULT mxInvokeLegColl(MxLegColl* c, int dispid, WORD flags, DISPPARAMS*
         VARIANT* a0 = mxArgAt(dp, 0);
         VARIANT* a1 = mxArgAt(dp, 1);
         MxNode* hit = NULL;
-        if (a0 && a0->vt == VT_BSTR) {
-            const wchar_t* nm = a0->bstrVal ? a0->bstrVal : L"";
-            int nth = 0;
-            if (a1 && !mxArgIsMissing(a1)) nth = mxArgLong(a1, 0);
-            if (nth < 0) nth = 0;
-            int seen = 0;
-            for (int i = 0; i < count; i++) {
-                MxNode* k = c->attrMode ? p->attrs[i] : p->kids[i];
-                if (!k || !k->name) continue;
-                if (mxEq(k->name, nm)) {
-                    if (seen == nth) { hit = k; break; }
-                    seen++;
+        if (a0) {
+            int numeric = 0;
+            int idx = -1;
+            VARTYPE avt = a0->vt;
+            if (avt == VT_I4) { numeric = 1; idx = (int)a0->lVal; }
+            else if (avt == VT_I2) { numeric = 1; idx = (int)a0->iVal; }
+            else if (avt == VT_UI4) { numeric = 1; idx = (int)a0->ulVal; }
+            else if (avt == VT_R8) { numeric = 1; idx = (int)a0->dblVal; }
+            else if (avt == VT_BOOL) { numeric = 1; idx = a0->boolVal ? -1 : 0; }
+            else if (avt == (VT_BYREF | VT_I4) && a0->plVal) { numeric = 1; idx = (int)*a0->plVal; }
+            if (numeric) {
+                if (idx >= 0 && idx < count) hit = c->attrMode ? p->attrs[idx] : p->kids[idx];
+            } else {
+                wchar_t* ow = NULL;
+                const wchar_t* nm = mxArgStr(a0, &ow);
+                if (!nm) nm = L"";
+                int nth = 0;
+                if (a1 && !mxArgIsMissing(a1)) nth = mxArgLong(a1, 0);
+                if (nth < 0) nth = 0;
+                int seen = 0;
+                for (int i = 0; i < count; i++) {
+                    MxNode* k = c->attrMode ? p->attrs[i] : p->kids[i];
+                    if (!k || !k->name) continue;
+                    if (mxEq(k->name, nm)) {
+                        if (seen == nth) { hit = k; break; }
+                        seen++;
+                    }
                 }
+                if (ow) free(ow);
             }
-        } else {
-            int idx = mxArgLong(a0, -1);
-            if (idx >= 0 && idx < count) hit = c->attrMode ? p->attrs[idx] : p->kids[idx];
         }
         if (!hit) { mxSetObj(result, NULL); return S_OK; }
         if (c->attrMode) {
