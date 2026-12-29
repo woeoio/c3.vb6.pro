@@ -1182,15 +1182,15 @@
 | selectNodes | MSXML3.IXMLDOMNodeList | String queryString[In MarshalAs=19] | 29 | Y |
 | selectSingleNode | MSXML3.IXMLDOMNode | String queryString[In MarshalAs=19] | 30 | Y |
 | transformNodeToObject | Void | MSXML3.IXMLDOMNode stylesheet[In MarshalAs=28]; Object outputObject[In MarshalAs=27] | 35 | Y |
-| uniqueID | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 187 | - |
-| depth | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 188 | - |
-| childNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 189 | - |
-| ancestorChildNumber | Int32 | String bstrNodeName[In MarshalAs=19]; MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 190 | - |
-| absoluteChildNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 191 | - |
-| formatIndex | String | Int32 lIndex[In]; String bstrFormat[In MarshalAs=19] | 192 | - |
-| formatNumber | String | Double dblNumber[In]; String bstrFormat[In MarshalAs=19] | 193 | - |
-| formatDate | String | Object varDate[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 194 | - |
-| formatTime | String | Object varTime[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 195 | - |
+| uniqueID | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 187 | Y |
+| depth | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 188 | Y |
+| childNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 189 | Y |
+| ancestorChildNumber | Int32 | String bstrNodeName[In MarshalAs=19]; MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 190 | Y |
+| absoluteChildNumber | Int32 | MSXML3.IXMLDOMNode pNode[In MarshalAs=28] | 191 | Y |
+| formatIndex | String | Int32 lIndex[In]; String bstrFormat[In MarshalAs=19] | 192 | Y |
+| formatNumber | String | Double dblNumber[In]; String bstrFormat[In MarshalAs=19] | 193 | Y |
+| formatDate | String | Object varDate[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 194 | Y |
+| formatTime | String | Object varTime[In MarshalAs=27]; String bstrFormat[In MarshalAs=19]; Object varDestLocale[In MarshalAs=27] | 195 | Y |
 
 #### 38 XSLTemplate
 - GUID: `{2933BF93-7B36-11D2-B20E-00C04F983E60}`
@@ -1314,11 +1314,11 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| getLength | Int32 |  |  | - |
+| getLength | Int32 |  |  | Y |
 | getURI | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out] |  | Y |
 | getLocalName | Void | Int32 nIndex[In]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out] |  | Y |
 | getQName | Void | Int32 nIndex[In]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  | Y |
-| getName | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  | - |
+| getName | Void | Int32 nIndex[In]; IntPtr ppwchUri[Out]; Int32& pcchUri[Out]; IntPtr ppwchLocalName[Out]; Int32& pcchLocalName[Out]; IntPtr ppwchQName[Out]; Int32& pcchQName[Out] |  | Y |
 | getIndexFromName | Int32 | UInt16& pwchUri[In]; Int32 cchUri[In]; UInt16& pwchLocalName[In]; Int32 cchLocalName[In] |  | Y |
 | getIndexFromQName | Int32 | UInt16& pwchQName[In]; Int32 cchQName[In] |  | Y |
 | getType | Void | Int32 nIndex[In]; IntPtr ppwchType[Out]; Int32& pcchType[Out] |  | Y |
@@ -1333,7 +1333,7 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| putDocumentLocator | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28] |  | - |
+| putDocumentLocator | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28] |  | Y |
 | startDocument | Void |  |  | Y |
 | endDocument | Void |  |  | Y |
 | startPrefixMapping | Void | UInt16& pwchPrefix[In]; Int32 cchPrefix[In]; UInt16& pwchUri[In]; Int32 cchUri[In] |  | Y |
@@ -1350,46 +1350,46 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| elementDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchModel[In]; Int32 cchModel[In] |  | - |
-| attributeDecl | Void | UInt16& pwchElementName[In]; Int32 cchElementName[In]; UInt16& pwchAttributeName[In]; Int32 cchAttributeName[In]; UInt16& pwchType[In]; Int32 cchType[In]; UInt16& pwchValueDefault[In]; Int32 cchValueDefault[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  | - |
-| internalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  | - |
-| externalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | - |
+| elementDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchModel[In]; Int32 cchModel[In] |  | Y |
+| attributeDecl | Void | UInt16& pwchElementName[In]; Int32 cchElementName[In]; UInt16& pwchAttributeName[In]; Int32 cchAttributeName[In]; UInt16& pwchType[In]; Int32 cchType[In]; UInt16& pwchValueDefault[In]; Int32 cchValueDefault[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  | Y |
+| internalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchValue[In]; Int32 cchValue[In] |  | Y |
+| externalEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | Y |
 
 #### 52 ISAXDTDHandler
 - GUID: `{E15C1BAF-AFB3-4D60-8C36-19A8C45DEFED}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| notationDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | - |
-| unparsedEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In]; UInt16& pwchNotationName[In]; Int32 cchNotationName[In] |  | - |
+| notationDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | Y |
+| unparsedEntityDecl | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In]; UInt16& pwchNotationName[In]; Int32 cchNotationName[In] |  | Y |
 
 #### 53 ISAXEntityResolver
 - GUID: `{99BCA7BD-E8C4-4D5F-A0CF-6D907901FF07}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| resolveEntity | Object | UInt16& pwchPublicId[In]; UInt16& pwchSystemId[In] |  | - |
+| resolveEntity | Object | UInt16& pwchPublicId[In]; UInt16& pwchSystemId[In] |  | Y |
 
 #### 54 ISAXErrorHandler
 - GUID: `{A60511C4-CCF5-479E-98A3-DC8DC545B7D0}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| error | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | - |
+| error | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | Y |
 | fatalError | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | Y |
-| ignorableWarning | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | - |
+| ignorableWarning | Void | MSXML3.ISAXLocator pLocator[In MarshalAs=28]; UInt16& pwchErrorMessage[In]; Int32 hrErrorCode[In MarshalAs=45] |  | Y |
 
 #### 55 ISAXLexicalHandler
 - GUID: `{7F85D5F5-47A8-4497-BDA5-84BA04819EA6}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| startDTD | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | - |
-| endDTD | Void |  |  | - |
-| startEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | - |
-| endEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | - |
-| startCDATA | Void |  |  | - |
-| endCDATA | Void |  |  | - |
+| startDTD | Void | UInt16& pwchName[In]; Int32 cchName[In]; UInt16& pwchPublicId[In]; Int32 cchPublicId[In]; UInt16& pwchSystemId[In]; Int32 cchSystemId[In] |  | Y |
+| endDTD | Void |  |  | Y |
+| startEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | Y |
+| endEntity | Void | UInt16& pwchName[In]; Int32 cchName[In] |  | Y |
+| startCDATA | Void |  |  | Y |
+| endCDATA | Void |  |  | Y |
 | comment | Void | UInt16& pwchChars[In]; Int32 cchChars[In] |  | Y |
 
 #### 56 ISAXLocator
@@ -1397,10 +1397,10 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| getColumnNumber | Int32 |  |  | - |
-| getLineNumber | Int32 |  |  | - |
-| getPublicId | IntPtr |  |  | - |
-| getSystemId | IntPtr |  |  | - |
+| getColumnNumber | Int32 |  |  | Y |
+| getLineNumber | Int32 |  |  | Y |
+| getPublicId | IntPtr |  |  | Y |
+| getSystemId | IntPtr |  |  | Y |
 
 #### 57 ISAXXMLFilter
 - GUID: `{70409222-CA09-4475-ACB8-40312FE8D145}`
@@ -1412,22 +1412,22 @@
 | putFeature | Void | UInt16& pwchName[In]; Boolean vfValue[In] |  | Y |
 | getProperty | Object | UInt16& pwchName[In] |  | Y |
 | putProperty | Void | UInt16& pwchName[In]; Object varValue[In MarshalAs=27] |  | Y |
-| getEntityResolver | MSXML3.ISAXEntityResolver |  |  | - |
-| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  | - |
-| getContentHandler | MSXML3.ISAXContentHandler |  |  | - |
-| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  | - |
-| getDTDHandler | MSXML3.ISAXDTDHandler |  |  | - |
-| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  | - |
-| getErrorHandler | MSXML3.ISAXErrorHandler |  |  | - |
-| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  | - |
-| getBaseURL | IntPtr |  |  | - |
-| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  | - |
-| getSecureBaseURL | IntPtr |  |  | - |
-| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  | - |
+| getEntityResolver | MSXML3.ISAXEntityResolver |  |  | Y |
+| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  | Y |
+| getContentHandler | MSXML3.ISAXContentHandler |  |  | Y |
+| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  | Y |
+| getDTDHandler | MSXML3.ISAXDTDHandler |  |  | Y |
+| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  | Y |
+| getErrorHandler | MSXML3.ISAXErrorHandler |  |  | Y |
+| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  | Y |
+| getBaseURL | IntPtr |  |  | Y |
+| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  | Y |
+| getSecureBaseURL | IntPtr |  |  | Y |
+| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  | Y |
 | parse | Void | Object varInput[In MarshalAs=27] |  | Y |
 | parseURL | Void | UInt16& pwchUrl[In] |  | Y |
-| getParent | MSXML3.ISAXXMLReader |  |  | - |
-| putParent | Void | MSXML3.ISAXXMLReader pReader[In MarshalAs=28] |  | - |
+| getParent | MSXML3.ISAXXMLReader |  |  | Y |
+| putParent | Void | MSXML3.ISAXXMLReader pReader[In MarshalAs=28] |  | Y |
 
 #### 58 ISAXXMLReader
 - GUID: `{A4F96ED0-F829-476E-81C0-CDC7BD2A0802}`
@@ -1438,18 +1438,18 @@
 | putFeature | Void | UInt16& pwchName[In]; Boolean vfValue[In] |  | Y |
 | getProperty | Object | UInt16& pwchName[In] |  | Y |
 | putProperty | Void | UInt16& pwchName[In]; Object varValue[In MarshalAs=27] |  | Y |
-| getEntityResolver | MSXML3.ISAXEntityResolver |  |  | - |
-| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  | - |
-| getContentHandler | MSXML3.ISAXContentHandler |  |  | - |
-| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  | - |
-| getDTDHandler | MSXML3.ISAXDTDHandler |  |  | - |
-| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  | - |
-| getErrorHandler | MSXML3.ISAXErrorHandler |  |  | - |
-| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  | - |
-| getBaseURL | IntPtr |  |  | - |
-| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  | - |
-| getSecureBaseURL | IntPtr |  |  | - |
-| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  | - |
+| getEntityResolver | MSXML3.ISAXEntityResolver |  |  | Y |
+| putEntityResolver | Void | MSXML3.ISAXEntityResolver pResolver[In MarshalAs=28] |  | Y |
+| getContentHandler | MSXML3.ISAXContentHandler |  |  | Y |
+| putContentHandler | Void | MSXML3.ISAXContentHandler pHandler[In MarshalAs=28] |  | Y |
+| getDTDHandler | MSXML3.ISAXDTDHandler |  |  | Y |
+| putDTDHandler | Void | MSXML3.ISAXDTDHandler pHandler[In MarshalAs=28] |  | Y |
+| getErrorHandler | MSXML3.ISAXErrorHandler |  |  | Y |
+| putErrorHandler | Void | MSXML3.ISAXErrorHandler pHandler[In MarshalAs=28] |  | Y |
+| getBaseURL | IntPtr |  |  | Y |
+| putBaseURL | Void | UInt16& pwchBaseUrl[In] |  | Y |
+| getSecureBaseURL | IntPtr |  |  | Y |
+| putSecureBaseURL | Void | UInt16& pwchSecureBaseUrl[In] |  | Y |
 | parse | Void | Object varInput[In MarshalAs=27] |  | Y |
 | parseURL | Void | UInt16& pwchUrl[In] |  | Y |
 
@@ -1499,46 +1499,46 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| elementDecl | Void | String& strName[In Out MarshalAs=19]; String& strModel[In Out MarshalAs=19] | 1367 | - |
-| attributeDecl | Void | String& strElementName[In Out MarshalAs=19]; String& strAttributeName[In Out MarshalAs=19]; String& strType[In Out MarshalAs=19]; String& strValueDefault[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1368 | - |
-| internalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1369 | - |
-| externalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1370 | - |
+| elementDecl | Void | String& strName[In Out MarshalAs=19]; String& strModel[In Out MarshalAs=19] | 1367 | Y |
+| attributeDecl | Void | String& strElementName[In Out MarshalAs=19]; String& strAttributeName[In Out MarshalAs=19]; String& strType[In Out MarshalAs=19]; String& strValueDefault[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1368 | Y |
+| internalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strValue[In Out MarshalAs=19] | 1369 | Y |
+| externalEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1370 | Y |
 
 #### 62 IVBSAXDTDHandler
 - GUID: `{24FB3297-302D-4620-BA39-3A732D850558}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| notationDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1335 | - |
-| unparsedEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19]; String& strNotationName[In Out MarshalAs=19] | 1336 | - |
+| notationDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1335 | Y |
+| unparsedEntityDecl | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19]; String& strNotationName[In Out MarshalAs=19] | 1336 | Y |
 
 #### 63 IVBSAXEntityResolver
 - GUID: `{0C05D096-F45B-4ACA-AD1A-AA0BC25518DC}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| resolveEntity | Object | String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1319 | - |
+| resolveEntity | Object | String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1319 | Y |
 
 #### 64 IVBSAXErrorHandler
 - GUID: `{D963D3FE-173C-4862-9095-B92F66995F52}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| error | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1339 | - |
+| error | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1339 | Y |
 | fatalError | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1340 | Y |
-| ignorableWarning | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1341 | - |
+| ignorableWarning | Void | MSXML3.IVBSAXLocator oLocator[In MarshalAs=28]; String& strErrorMessage[In Out MarshalAs=19]; Int32 nErrorCode[In] | 1341 | Y |
 
 #### 65 IVBSAXLexicalHandler
 - GUID: `{032AAC35-8C0E-4D9D-979F-E3B702935576}`
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| startDTD | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1358 | - |
-| endDTD | Void |  | 1359 | - |
-| startEntity | Void | String& strName[In Out MarshalAs=19] | 1360 | - |
-| endEntity | Void | String& strName[In Out MarshalAs=19] | 1361 | - |
-| startCDATA | Void |  | 1362 | - |
-| endCDATA | Void |  | 1363 | - |
+| startDTD | Void | String& strName[In Out MarshalAs=19]; String& strPublicId[In Out MarshalAs=19]; String& strSystemId[In Out MarshalAs=19] | 1358 | Y |
+| endDTD | Void |  | 1359 | Y |
+| startEntity | Void | String& strName[In Out MarshalAs=19] | 1360 | Y |
+| endEntity | Void | String& strName[In Out MarshalAs=19] | 1361 | Y |
+| startCDATA | Void |  | 1362 | Y |
+| endCDATA | Void |  | 1363 | Y |
 | comment | Void | String& strChars[In Out MarshalAs=19] | 1364 | Y |
 
 #### 66 IVBSAXLocator
@@ -1657,7 +1657,7 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| schemaElementDecl | Void | MSXML3.ISchemaElement oSchemaElement[In MarshalAs=28] | 1403 | - |
+| schemaElementDecl | Void | MSXML3.ISchemaElement oSchemaElement[In MarshalAs=28] | 1403 | Y |
 
 #### 78 IMXWriter
 - GUID: `{4D7FF4BA-1565-4EA8-94E1-6E724A46F98D}`
@@ -2187,7 +2187,7 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| GetErrorInfo | Void | MSXML3._xml_error& pErrorReturn[] |  | - |
+| GetErrorInfo | Void | MSXML3._xml_error& pErrorReturn[] |  | Y |
 
 #### 112 XMLDOMDocumentEvents
 - GUID: `{3EFAA427-272F-11D2-836F-0000F87A7782}`
@@ -2640,6 +2640,7 @@ out = proc.output
 - b969：**DSOControl**（`Msxml2.DSOControl{,.3.0}` / `Microsoft.XMLDSO`，IDSOControl：`XMLDocument` RW 接 native DOMDocument（返回同一对象；未设/清空返回 Nothing）、`JavaDSOCompatible` RW（存值）、`readyState`（取 doc 的 readyState，未设 0）；真对象是 ActiveX 控件，窗体嵌入/数据绑定未实现）；**`res://` 协议**（XMLHTTP/ServerXMLHTTP `open`+`send` 与 `DOMDocument.load` 支持 `res://C://dir//f.xml` 与 `res:///C:/dir/f.xml`：读本地文件，`status=200`/`statusText=OK`、`responseText`/`responseBody` 可用，不经过 WinHTTP）。夹具 `tests/b969_msxml_dso_res.bas`（`Test-MsxmlLocal` x64+x86）。
 - b970：**SAX 原生模型 + Implements typelib-sink 回调路线**：`Msxml2.SAXXMLReader{,.3.0}`（IVBSAXXMLReader 12 成员 + IMXReaderControl 3 成员：entityResolver/contentHandler/dtdHandler/errorHandler/baseURL/secureBaseURL、getFeature/putFeature/getProperty/putProperty、parse/parseURL、abort/resume/suspend）、`Msxml2.SAXAttributes{,.3.0}`（IVBSAXAttributes 12 成员 + IMXAttributes 11 成员）、IVBSAXLocator（4 成员）。parse 解析 XML 后按真 DISPID（1323..1332；名字回退）回调 contentHandler，错误回调 errorHandler.fatalError（1340）；SAXAttributes/Locator 作为参数对象传入。C3 侧：`Implements <typelib 接口>` 的成员由 driver 投影到类符号（ImplIfaceMethod，只投影本类真实现的成员并跳过 IUnknown/IDispatch 七名），cgen 给类 COM 包装器补方法表行（成员名 + 真 DISPID）与适配器（BSTR*/接口指针按 VB 实现签名传址），Implements 实现过程改为非 static；`Set obj.Prop = clsInstance` 由 RTL `vb6_ComWrapProjectInstance` 把工程类实例包装成 IDispatch 包装器交给对端。夹具 `tests/b970_msxml_sax/`（B970.vbp 带 msxml3 typelib 引用 + cSax/cErr + modB970；Test-Vbp x64+x86）。
 - b971：**`ISchema*` 对象模型 + `XMLSchemaCache` 最小 XSD 校验**：`getSchema`/`getDeclaration` 返回 native `ISchema`/`ISchemaItem` 对象（基类 name/namespaceURI/schema/id/itemType/unhandledAttributes/writeAnnotation；ISchema 的 targetNamespace/version/types/elements/attributes/attributeGroups/modelGroups/notations/schemaLocations；ISchemaType 的 baseTypes/final/variety/derivedBy/isValid；ISchemaComplexType 的 contentType/isAbstract/anyAttribute/attributes/contentModel；ISchemaParticle 的 minOccurs/maxOccurs；ISchemaElement 的 type/scope/defaultValue/fixedValue/isNillable/identityConstraints/substitutionGroup/isReference；ISchemaAttribute 的 type/use/defaultValue/fixedValue/isReference；ISchemaModelGroup 的 particles；ISchemaAny 的 namespaces/processContents；ISchemaIdentityConstraint 的 selector/fields；ISchemaNotation 的 systemIdentifier/publicIdentifier；ISchemaSimpleType 的 facets length/minLength/maxLength/enumeration/patterns/whitespace/minInclusive 等；`ISchemaItemCollection` item/length/itemByName/itemByQName/For Each、`ISchemaStringCollection` item/length/For Each）。校验为最小 XSD 子集：`XMLSchemaCache.validate` 做 schema 结构检查（root=schema、element/attribute 需 name|ref、type 引用可解析、minOccurs/maxOccurs 非负、全局 type 需 name，失败抛 `0xC00CE508`）；`validateOnParse=True` + `schemas` 在 parse 后按根元素全局声明校验（sequence/choice/all 内容模型与 minOccurs/maxOccurs、required/prohibited/未知属性、xs:integer/decimal/boolean/date 值格式、restriction facets length/minLength/maxLength/enumeration/minInclusive/maxInclusive/minExclusive/maxExclusive），失败置 parseError（`0xC00CE508`）且 parse 返回 False；`doc.validate`/`doc.validateNode` 返回 parseError；`getDeclaration` 按 schema 文档节点（name 属性）查全局 element/complexType/simpleType/attribute。夹具 `tests/b971_msxml_schema/`（B971.vbp + modB971.bas；Test-Vbp x64+x86）。
+- b972：补齐 ai/115 剩余未 native 面（SAX 回调补全 + IXTLRuntime + IMXSchemaDeclHandler + IXMLError，覆盖表达 100%）：① SAX 回调：`putProperty("http://xml.org/sax/properties/lexical-handler", h)` / `(".../declaration-handler", h)` 挂 `IVBSAXLexicalHandler`/`IVBSAXDeclHandler`；解析 DOCTYPE 内联子集（`<!ELEMENT>`/`<!ATTLIST>`/`<!ENTITY>`（内部/外部/NDATA）/`<!NOTATION>`）与外部 ID（SYSTEM/PUBLIC）后按真 DISPID 回调 lexical（startDTD 1358/endDTD 1359/startEntity 1360/endEntity 1361/startCDATA 1362/endCDATA 1363/comment 1364）、decl（elementDecl 1367/attributeDecl 1368/internalEntityDecl 1369/externalEntityDecl 1370）、dtd（notationDecl 1335/unparsedEntityDecl 1336）、entityResolver（resolveEntity 1319）；parse 开始向 contentHandler 交付 documentLocator（属性 put 1322，失败再试 putDocumentLocator 1334 方法）；errorHandler error(1339)/fatalError(1340)/ignorableWarning(1341) 名字表齐备（解析器只产生致命错误，fatalError 实发）；② SAX reader 增 vtable 风格访问器名 get*/put*（getEntityResolver…putParent、lexicalHandler/declHandler）与 ISAXXMLReader/ISAXXMLFilter/ISAXAttributes（getLength/getName）/ISAXLocator（getColumnNumber…getSystemId）成员名，均可经 IDispatch 调用；③ IXTLRuntime：DOM 节点经 IDispatch 提供 9 个方法（真 DID 187..195）：uniqueID(pNode)（前序元素序号 idN）、depth(pNode)、childNumber(pNode)（同名兄弟序号）、ancestorChildNumber(name,pNode)、absoluteChildNumber(pNode)、formatIndex(index,fmt)、formatNumber(num,fmt)（#/0/分组/,/小数/%、前后缀）、formatDate/formatTime（VT_DATE + yyyy/yy/MM/M/dd/d/HH/H/mm/m/ss/s）；④ IMXSchemaDeclHandler：XMLSchemaCache 增 `schemaDeclHandler` 属性（C3 扩展），`validate` 成功后对每个全局 element 以 ISchemaElement（SOMITEM_ELEMENT 16387）回调 `schemaElementDecl`(1403)；driver 3.6b 扩展：携带真 DISPID 的纯 vtable 接口（IMXSchemaDeclHandler/IXTLRuntime）也投影到类 COM 包装器方法表，无 DISPID 的纯 vtable 接口（ISAX*/WebView2 handler）仍走 typelibSinks_；⑤ IXMLError：legacy `XMLDocument.GetErrorInfo`（C3 适配：返回 native ParseError 对象）。夹具 `tests/b972_msxml_rest/`（B972.vbp + cSax2/cLex/cDeclH/cDtd/cRes/cErr2/cSch + modB972；Test-Vbp x64+x86）。
 - 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异
 - b964：DOMDocument `WithEvents` 连接点（`XMLDOMDocumentEvents`）：`IConnectionPointContainer`/`IConnectionPoint` 只挂在 `MX_K_DOC` 对象上（非 doc 仍 `E_NOINTERFACE`），夹具 `tests/b964_msxml_events/`（`B964.vbp` 带 msxml3 typelib 引用 + 本地 `/xml`），`Test-MsxmlEvents` x64+x86。步)/ServerXMLHTTP/responseXML/responseBody。
 
@@ -2685,7 +2686,7 @@ out = proc.output
 | XMLSchemaCache30 | 0 | 0 | 0 | 0 | - |
 | IXSLProcessor | 7 | 5 | 12 | 0 | 100% |
 | IXSLTemplate | 1 | 1 | 2 | 0 | 100% |
-| IXTLRuntime | 22 | 19 | 32 | 9 | 78% |
+| IXTLRuntime | 22 | 19 | 41 | 0 | 100% |
 | XSLTemplate | 0 | 0 | 0 | 0 | - |
 | XSLTemplate26 | 0 | 0 | 0 | 0 | - |
 | XSLTemplate30 | 0 | 0 | 0 | 0 | - |
@@ -2697,23 +2698,23 @@ out = proc.output
 | XMLHTTP | 0 | 0 | 0 | 0 | - |
 | XMLHTTP26 | 0 | 0 | 0 | 0 | - |
 | XMLHTTP30 | 0 | 0 | 0 | 0 | - |
-| ISAXAttributes | 0 | 13 | 11 | 2 | 85% |
-| ISAXContentHandler | 0 | 11 | 10 | 1 | 91% |
-| ISAXDeclHandler | 0 | 4 | 0 | 4 | 0% |
-| ISAXDTDHandler | 0 | 2 | 0 | 2 | 0% |
-| ISAXEntityResolver | 0 | 1 | 0 | 1 | 0% |
-| ISAXErrorHandler | 0 | 3 | 1 | 2 | 33% |
-| ISAXLexicalHandler | 0 | 7 | 1 | 6 | 14% |
-| ISAXLocator | 0 | 4 | 0 | 4 | 0% |
-| ISAXXMLFilter | 0 | 20 | 6 | 14 | 30% |
-| ISAXXMLReader | 0 | 18 | 6 | 12 | 33% |
+| ISAXAttributes | 0 | 13 | 13 | 0 | 100% |
+| ISAXContentHandler | 0 | 11 | 11 | 0 | 100% |
+| ISAXDeclHandler | 0 | 4 | 4 | 0 | 100% |
+| ISAXDTDHandler | 0 | 2 | 2 | 0 | 100% |
+| ISAXEntityResolver | 0 | 1 | 1 | 0 | 100% |
+| ISAXErrorHandler | 0 | 3 | 3 | 0 | 100% |
+| ISAXLexicalHandler | 0 | 7 | 7 | 0 | 100% |
+| ISAXLocator | 0 | 4 | 4 | 0 | 100% |
+| ISAXXMLFilter | 0 | 20 | 20 | 0 | 100% |
+| ISAXXMLReader | 0 | 18 | 18 | 0 | 100% |
 | IVBSAXAttributes | 1 | 11 | 12 | 0 | 100% |
 | IVBSAXContentHandler | 1 | 10 | 11 | 0 | 100% |
-| IVBSAXDeclHandler | 0 | 4 | 0 | 4 | 0% |
-| IVBSAXDTDHandler | 0 | 2 | 0 | 2 | 0% |
-| IVBSAXEntityResolver | 0 | 1 | 0 | 1 | 0% |
-| IVBSAXErrorHandler | 0 | 3 | 1 | 2 | 33% |
-| IVBSAXLexicalHandler | 0 | 7 | 1 | 6 | 14% |
+| IVBSAXDeclHandler | 0 | 4 | 4 | 0 | 100% |
+| IVBSAXDTDHandler | 0 | 2 | 2 | 0 | 100% |
+| IVBSAXEntityResolver | 0 | 1 | 1 | 0 | 100% |
+| IVBSAXErrorHandler | 0 | 3 | 3 | 0 | 100% |
+| IVBSAXLexicalHandler | 0 | 7 | 7 | 0 | 100% |
 | IVBSAXLocator | 4 | 0 | 4 | 0 | 100% |
 | IVBSAXXMLFilter | 1 | 0 | 1 | 0 | 100% |
 | IVBSAXXMLReader | 6 | 6 | 12 | 0 | 100% |
@@ -2725,7 +2726,7 @@ out = proc.output
 | IMXNamespaceManager | 0 | 10 | 10 | 0 | 100% |
 | IMXNamespacePrefixes | 2 | 1 | 3 | 0 | 100% |
 | IMXReaderControl | 0 | 3 | 3 | 0 | 100% |
-| IMXSchemaDeclHandler | 0 | 1 | 0 | 1 | 0% |
+| IMXSchemaDeclHandler | 0 | 1 | 1 | 0 | 100% |
 | IMXWriter | 8 | 1 | 9 | 0 | 100% |
 | IMXXMLFilter | 4 | 4 | 8 | 0 | 100% |
 | IVBMXNamespaceManager | 1 | 9 | 10 | 0 | 100% |
@@ -2759,17 +2760,17 @@ out = proc.output
 | IXMLElement2 | 6 | 5 | 11 | 0 | 100% |
 | IXMLElementCollection | 1 | 2 | 3 | 0 | 100% |
 | XMLDocument | 0 | 0 | 0 | 0 | - |
-| IXMLError | 0 | 1 | 0 | 1 | 0% |
+| IXMLError | 0 | 1 | 1 | 0 | 100% |
 | XMLDOMDocumentEvents | 0 | 2 | 2 | 0 | 100% |
 | XMLDOMDocumentEvents_Event | 0 | 0 | 0 | 0 | - |
 
-**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1 + MXNamespaceManager 族 3 + legacy SOM 6 + SAX 族 6 + Schema 族 14）：属性 699（已接 699）、方法 409（已接 409），成员 1108，命中 1108，覆盖率 **100.0%**。
+**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1 + MXNamespaceManager 族 3 + legacy SOM 6 + SAX 族 16 + Schema 族 14 + ISAX 族 10 + IXTLRuntime/IMXSchemaDeclHandler/IXMLError 3）：属性 729（已接 729）、方法 536（已接 536），成员 1265，命中 1265，覆盖率 **100.0%**。
 
-全表 113 接口合计：成员 1265，名字命中 1191，覆盖率 94.2%（剩余未接为纯 vtable 的 ISAX*/IXTLRuntime 与 IMXSchemaDeclHandler/IXMLError）。
+全表 113 接口合计：成员 1265，名字命中 1265，覆盖率 100.0%。
 
 ### 7.3 边界与未接面
 
-1. **类覆盖**：全部 30 个真 CoClass 的 ProgID/CLSID 均已 native 拦截（DOM/XSL/XMLHTTP/SchemaCache/Writer/NamespaceManager/XMLParser/legacy SOM/DSOControl/SAX/ISchema*），不再落注册表 COM（`C3_MSXML_PREFER_MS=1` 可回退真 COM 对照）。
+1. **类/接口覆盖**：全部 30 个真 CoClass 的 ProgID/CLSID 均已 native 拦截；ai/115 §2 全部 113 接口成员名 100% 命中（纯 vtable 的 ISAX*/IMXSchemaDeclHandler/IXTLRuntime/IXMLError 以 C3 的 IDispatch 表面/适配器提供，见第 11 条）。不再落注册表 COM（`C3_MSXML_PREFER_MS=1` 可回退真 COM 对照）。
 2. **XPath 子集**：支持 `/` `//` `.` `..` `@` `*` 命名空间前缀（`selectionNamespaces`）、谓词（数字/位置/比较/and/or/not/contains/starts-with/count/name/local-name/text/node/comment/string/number/boolean/concat/substring/normalize-space/string-length），轴 child/descendant(-or-self)/self/parent/ancestor/ancestor-or-self/following-sibling/preceding-sibling/following/preceding/attribute；b966 补 `translate`/`substring-before`/`substring-after`/`sum`/`floor`/`ceiling`/`round`/`namespace-uri` 与 `ancestor-or-self`/`following`/`preceding` 轴，并修正 `string-length`/`normalize-space`/`processing-instruction`/`following-sibling`/`preceding-sibling` 的长度判据（原条件永不命中）；未实现 XPath 全函数库与全部轴组合。
 3. **XSLT 子集**：模板/apply-templates/value-of/for-each/if/choose/text/attribute/element/copy/copy-of/comment/processing-instruction/variable/call-template/with-param/number、AVT、output method(xml/html/text)/omit-xml-declaration；b966 补 `xsl:sort`（for-each/apply-templates，data-type=number、order=descending）、`xsl:key`+`key()`、`xsl:include`/`xsl:import`（href 相对样式表文档 url 或 http(s)，import 优先级低于主模板）；未实现 xsl:decimal-format/namespace-alias 与完整模式匹配（match 用 XPath 集合判定）。
 4. **事件**：`XMLDOMDocumentEvents` 已接连接点（b964）：DOMDocument 对象实现 `IConnectionPointContainer`/`IConnectionPoint`，源 IID `{3EFAA427-272F-11D2-836F-0000F87A7782}`；`async=True` 时 `readyState` 变化触发 `onreadystatechange`（DID -609），URL 加载触发 `ondataavailable`（DID 198），进 `vb6_CreateEventSink` 的 dispinterface sink。同步加载不发事件（与真 MSXML 一致）。`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
@@ -2779,6 +2780,7 @@ out = proc.output
 8. **b969 补充**：`DSOControl` 仅实现 IDSOControl 对象模型（无窗口/无数据绑定消费端）；`res://` 只读本地文件（不做主机/UNC 解析）；`XMLHTTP` 的 `res://` 响应头为 `Content-Type: text/xml`。
 9. **b970 补充/边界**：SAX 回调走 IDispatch（C3 Implements 类包装器按 DISPID/名字命中）；`ISAXXMLReader`/`ISAX*` 纯 vtable 客户端未接（需 QI 自定义 vtable 对象，不是 IDispatch）；DTDHandler/LexicalHandler/EntityResolver 仅存属性、未发回调；parse 输入为 BSTR XML 文本或 DOMDocument 对象；parseURL 支持本地文件/`res://`/http(s)；未实现 feature/property 语义（getFeature 恒 False、getProperty 返回 Null）。
 10. **b971 补充**：`getDeclaration` 按传入 schema 文档节点的 `name` 属性查全局声明（不是实例文档节点）；`schemaLocations` 返回 include/import/redefine 的 schemaLocation 字符串；`ISchemaItemCollection.itemByQName` 的命名空间参数按单 schema targetNamespace 比较；`ISchemaType.isValid(text)` 对 simpleType/builtin 类型做值检查，complexType 恒 True。
+11. **b972 补充/边界**：纯 vtable 接口按 C3 的 IDispatch 表面实现：`ISAXAttributes.getLength()/getName(index)`（getName 返回 QName）、`ISAXLocator.getColumnNumber()/getLineNumber()/getPublicId()/getSystemId()`、`ISAXXMLReader`/`ISAXXMLFilter` 的 get*/put* 方法名与属性名共用同一存储；早期绑定（`Dim r As MSXML2.ISAXXMLReader`）的 vtable 直调未提供（真 MSXML 的 LPWSTR/VARIANT 形参在 C3 typelib 直调路径下尚未对齐，仍走 IDispatch 晚绑定）；`IXTLRuntime` 以 DOM 节点方法提供（不做 IXTLRuntime 单独 CoClass）；`IXMLError.GetErrorInfo` 返回 native ParseError 而非 `_xml_error` UDT；`IMXSchemaDeclHandler.schemaElementDecl` 仅由 `XMLSchemaCache.validate` 触发；DOCTYPE 内联子集扫描为最小实现（不解析外部 DTD、不展开实体，实体引用按文本输出，故 startEntity/endEntity 仅在存在 ENTITYREF 节点时触发）；error/ignorableWarning 仅暴露接口（解析器只报 fatalError）。
 
 
 ---

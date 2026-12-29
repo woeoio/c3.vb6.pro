@@ -303,6 +303,11 @@ static void* mxArgObj(VARIANT* v) {
     return NULL;
 }
 
+// b972: shared IDispatch callback invoke helpers (defined with the SAX section)
+static int mxSaxInvoke(void* handler, int dispid, const wchar_t* name, int argc, VARIANT* args, VARIANT* out);
+static void mxSaxSetHandler(void** slot, void* obj);
+static void mxSetExtObj(VARIANT* r, void* o);
+
 // ===========================================================================
 // DOM node model
 // ===========================================================================
@@ -3119,6 +3124,7 @@ typedef struct MxSchema {
     int validateOnLoad;
     struct MxSchemaEntry { wchar_t* ns; MxNode* node; } entries[64];
     int count;
+    void* declHandler;   // b972: IMXSchemaDeclHandler sink (IDispatch*, AddRef held)
 } MxSchema;
 
 // b971: ISchema* object model — wraps an XSD declaration node inside a registered schema.
@@ -3233,6 +3239,8 @@ typedef struct MxSaxReader {
     void* dtdHandler;
     void* errorHandler;
     void* entityResolver;
+    void* lexicalHandler;   // b972: IVBSAXLexicalHandler (putProperty "lexical-handler")
+    void* declHandler;      // b972: IVBSAXDeclHandler (putProperty "declaration-handler")
     wchar_t* baseURL;
     wchar_t* secureBaseURL;
     int aborted;
@@ -3276,6 +3284,7 @@ static void mxFreeOtherObj(MxObj* o) {
             free(s->entries[i].ns);
             if (s->entries[i].node) mxRelease((MxObj*)s->entries[i].node);
         }
+        if (s->declHandler) { IUnknown* u = (IUnknown*)s->declHandler; s->declHandler = NULL; u->lpVtbl->Release(u); }
         free(s);
         break;
     }
@@ -3371,6 +3380,8 @@ static void mxFreeOtherObj(MxObj* o) {
         if (r->dtdHandler) { IUnknown* u = (IUnknown*)r->dtdHandler; r->dtdHandler = NULL; u->lpVtbl->Release(u); }
         if (r->errorHandler) { IUnknown* u = (IUnknown*)r->errorHandler; r->errorHandler = NULL; u->lpVtbl->Release(u); }
         if (r->entityResolver) { IUnknown* u = (IUnknown*)r->entityResolver; r->entityResolver = NULL; u->lpVtbl->Release(u); }
+        if (r->lexicalHandler) { IUnknown* u = (IUnknown*)r->lexicalHandler; r->lexicalHandler = NULL; u->lpVtbl->Release(u); }
+        if (r->declHandler) { IUnknown* u = (IUnknown*)r->declHandler; r->declHandler = NULL; u->lpVtbl->Release(u); }
         free(r->baseURL);
         free(r->secureBaseURL);
         free(r);
@@ -4232,6 +4243,11 @@ static const MxNameDid kMxNodeNames[] = {
     { L"name", 131 }, { L"value", 120 }, { L"target", 127 },
     { L"entities", 132 }, { L"notations", 133 },
     { L"publicId", 140 }, { L"systemId", 141 }, { L"notationName", 142 },
+    // b972: IXTLRuntime methods (node-level XSLT runtime helpers; real DIDs 187..195)
+    { L"uniqueID", 187 }, { L"depth", 188 }, { L"childNumber", 189 },
+    { L"ancestorChildNumber", 190 }, { L"absoluteChildNumber", 191 },
+    { L"formatIndex", 192 }, { L"formatNumber", 193 },
+    { L"formatDate", 194 }, { L"formatTime", 195 },
 };
 
 static const MxNameDid kMxDocNames[] = {
@@ -4283,6 +4299,7 @@ static const MxNameDid kMxSchemaNames[] = {
     { L"length", 6 }, { L"addCollection", 8 }, { L"validate", 1419 },
     { L"validateOnLoad", 1420 }, { L"getSchema", 1421 },
     { L"getDeclaration", 1422 }, { L"GetEnumerator", -4 },
+    { L"schemaDeclHandler", 1490 },
 };
 // b971: ISchema* object model (ISchemaItem + all derived) / ISchemaItemCollection / ISchemaStringCollection
 static const MxNameDid kMxSchemaObjNames[] = {
@@ -4364,6 +4381,7 @@ static const MxNameDid kMxLegDocNames[] = {
     { L"version", 65646 }, { L"doctype", 65647 }, { L"dtdURL", 65648 },
     { L"async", 65649 },
     { L"load", 65650 }, { L"loadXML", 65651 }, { L"xml", 65652 },
+    { L"GetErrorInfo", 65653 },
 };
 static const MxNameDid kMxLegElemNames[] = {
     { L"tagName", 65737 }, { L"parent", 65738 }, { L"setAttribute", 65739 },
@@ -4410,6 +4428,15 @@ static const MxNameDid kMxSaxReaderNames[] = {
     { L"dtdHandler", 1288 }, { L"errorHandler", 1289 }, { L"baseURL", 1290 },
     { L"secureBaseURL", 1291 }, { L"parse", 1292 }, { L"parseURL", 1293 },
     { L"abort", 1398 }, { L"resume", 1399 }, { L"suspend", 1400 },
+    // b972: vtable-style ISAXXMLReader / ISAXXMLFilter accessors + lexical/decl handler properties
+    { L"getEntityResolver", 1501 }, { L"putEntityResolver", 1502 },
+    { L"getContentHandler", 1503 }, { L"putContentHandler", 1504 },
+    { L"getDTDHandler", 1505 }, { L"putDTDHandler", 1506 },
+    { L"getErrorHandler", 1507 }, { L"putErrorHandler", 1508 },
+    { L"getBaseURL", 1509 }, { L"putBaseURL", 1510 },
+    { L"getSecureBaseURL", 1511 }, { L"putSecureBaseURL", 1512 },
+    { L"getParent", 1513 }, { L"putParent", 1514 },
+    { L"lexicalHandler", 1515 }, { L"declHandler", 1516 },
 };
 static const MxNameDid kMxSaxAttrsNames[] = {
     { L"length", 1344 }, { L"getURI", 1345 }, { L"getLocalName", 1346 },
@@ -4420,9 +4447,12 @@ static const MxNameDid kMxSaxAttrsNames[] = {
     { L"removeAttribute", 1375 }, { L"setAttribute", 1376 }, { L"setAttributes", 1377 },
     { L"setLocalName", 1378 }, { L"setQName", 1379 }, { L"setType", 1380 },
     { L"setURI", 1381 }, { L"setValue", 1382 },
+    { L"getLength", 1344 }, { L"getName", 1356 },
 };
 static const MxNameDid kMxSaxLocNames[] = {
     { L"columnNumber", 1313 }, { L"lineNumber", 1314 }, { L"publicId", 1315 }, { L"systemId", 1316 },
+    { L"getColumnNumber", 1313 }, { L"getLineNumber", 1314 },
+    { L"getPublicId", 1315 }, { L"getSystemId", 1316 },
 };
 
 static int mxLookupName(int kind, const wchar_t* name) {
@@ -4677,6 +4707,162 @@ static int mxDocSaveVariant(MxDoc* d, VARIANT* dest) {
     free(xml);
     if (owned) free(owned);
     return ok;
+}
+
+// b972: IXTLRuntime runtime helpers (exposed on native DOM nodes by real DIDs 187..195)
+static int mxNodeFindPreorder(MxNode* n, MxNode* target, int* counter) {
+    if (!n) return 0;
+    if (n->ntype == MX_N_ELEMENT) {
+        (*counter)++;
+        if (n == target) return *counter;
+    }
+    for (int i = 0; i < n->nkids; i++) {
+        int r = mxNodeFindPreorder(n->kids[i], target, counter);
+        if (r) return r;
+    }
+    return 0;
+}
+static int mxNodePreorderIndex(MxNode* target) {
+    if (!target) return 0;
+    MxNode* root = target;
+    while (root->parent) root = root->parent;
+    int c = 0;
+    return mxNodeFindPreorder(root, target, &c);
+}
+static int mxNodeDepthOf(MxNode* x) {
+    int d = 0;
+    if (!x) return 0;
+    for (MxNode* p = x->parent; p; p = p->parent) d++;
+    return d;
+}
+static int mxNodeChildNumberOf(MxNode* x) {
+    if (!x || !x->parent) return 0;
+    MxNode* p = x->parent;
+    int n = 0;
+    for (int i = 0; i < p->nkids; i++) {
+        MxNode* k = p->kids[i];
+        if (!k) continue;
+        if (x->ntype == MX_N_ELEMENT) {
+            if (k->ntype != MX_N_ELEMENT) continue;
+            if (!mxEq(mxLocalName(k->name ? k->name : L""), mxLocalName(x->name ? x->name : L""))) continue;
+        } else if (k->ntype != x->ntype) continue;
+        n++;
+        if (k == x) return n;
+    }
+    return 0;
+}
+static int mxNodeAbsChildNumber(MxNode* x) {
+    if (!x || !x->parent) return 0;
+    MxNode* p = x->parent;
+    for (int i = 0; i < p->nkids; i++) if (p->kids[i] == x) return i + 1;
+    return 0;
+}
+static int mxNodeAncestorChildNumber(MxNode* x, const wchar_t* name) {
+    if (!x || !name || !*name) return 0;
+    for (MxNode* p = x; p; p = p->parent) {
+        if (p->ntype != MX_N_ELEMENT) continue;
+        if (mxEq(mxLocalName(p->name ? p->name : L""), mxLocalName(name))) return mxNodeChildNumberOf(p);
+    }
+    return 0;
+}
+static wchar_t* mxFmtIntAlloc(int val, const wchar_t* fmt) {
+    int width = 0;
+    if (fmt) for (const wchar_t* q = fmt; *q; q++) if (*q >= L'0' && *q <= L'9') width++;
+    if (width < 1) width = 1;
+    if (width > 16) width = 16;
+    wchar_t tmp[64];
+    _snwprintf(tmp, 63, L"%0*d", width, val);
+    tmp[63] = 0;
+    return mxDup(tmp);
+}
+static wchar_t* mxFmtNumberAlloc(double v, const wchar_t* fmt) {
+    if (!fmt) fmt = L"0";
+    int percent = wcschr(fmt, L'%') != NULL;
+    if (percent) v *= 100.0;
+    const wchar_t* p = fmt;
+    const wchar_t* cs = NULL;
+    const wchar_t* ce = NULL;
+    for (const wchar_t* q = p; *q; q++) {
+        if (*q == L'#' || *q == L'0') { if (!cs) cs = q; ce = q + 1; }
+        else if ((*q == L'.' || *q == L',') && cs) ce = q + 1;
+    }
+    if (!cs) cs = ce = p;
+    wchar_t prefix[64]; wchar_t suffix[64];
+    int pl = (int)(cs - p); if (pl > 63) pl = 63;
+    for (int i = 0; i < pl; i++) prefix[i] = p[i];
+    prefix[pl] = 0;
+    int sl = (int)wcslen(ce); if (sl > 63) sl = 63;
+    for (int i = 0; i < sl; i++) suffix[i] = ce[i];
+    suffix[sl] = 0;
+    int grouping = 0, dec = 0, minInt = 0, seenDot = 0;
+    for (const wchar_t* q = cs; q < ce; q++) {
+        if (*q == L'.') { seenDot = 1; continue; }
+        if (!seenDot) { if (*q == L',') grouping = 1; else if (*q == L'0') minInt++; }
+        else { if (*q == L'0' || *q == L'#') dec++; }
+    }
+    if (minInt < 1) minInt = 1;
+    if (dec > 12) dec = 12;
+    wchar_t num[160];
+    _snwprintf(num, 159, L"%.*f", dec, v);
+    num[159] = 0;
+    int negFlag = 0;
+    wchar_t* digits = num;
+    if (digits[0] == L'-') { negFlag = 1; digits++; }
+    wchar_t* dp = wcschr(digits, L'.');
+    if (dp) *dp = 0;
+    int ilen = (int)wcslen(digits);
+    while (ilen < minInt && ilen < 60) {
+        memmove(digits + 1, digits, (size_t)(ilen + 1) * sizeof(wchar_t));
+        digits[0] = L'0';
+        ilen++;
+    }
+    MxBuf out; mxBufInit(&out);
+    if (negFlag) mxBufPut(&out, L"-");
+    mxBufPut(&out, prefix);
+    if (grouping) {
+        for (int i = 0; i < ilen; i++) {
+            if (i > 0 && (ilen - i) % 3 == 0) mxBufPutC(&out, L',');
+            mxBufPutC(&out, digits[i]);
+        }
+    } else mxBufPut(&out, digits);
+    if (dec > 0 && dp) {
+        mxBufPutC(&out, L'.');
+        for (const wchar_t* q = dp + 1; *q; q++) mxBufPutC(&out, *q);
+    }
+    mxBufPut(&out, suffix);
+    wchar_t* res = mxDup(out.p ? out.p : L"");
+    mxBufFree(&out);
+    return res;
+}
+static wchar_t* mxFmtDateVariantAlloc(VARIANT* v, const wchar_t* fmt) {
+    if (!v) return mxDup(L"");
+    SYSTEMTIME st;
+    memset(&st, 0, sizeof(st));
+    int have = 0;
+    if (v->vt == VT_DATE) { if (VariantTimeToSystemTime(v->date, &st)) have = 1; }
+    else if (v->vt == VT_R8) { if (VariantTimeToSystemTime(v->dblVal, &st)) have = 1; }
+    else if (v->vt == VT_BSTR && v->bstrVal) return mxDup(v->bstrVal);
+    if (!have) return mxDup(L"");
+    if (!fmt) fmt = L"yyyy-MM-dd";
+    MxBuf out; mxBufInit(&out);
+    for (const wchar_t* q = fmt; *q;) {
+        if (q[0] == L'y' && q[1] == L'y' && q[2] == L'y' && q[3] == L'y') { wchar_t b[8]; _snwprintf(b, 7, L"%04d", st.wYear); mxBufPut(&out, b); q += 4; }
+        else if (q[0] == L'y' && q[1] == L'y') { wchar_t b[8]; _snwprintf(b, 7, L"%02d", st.wYear % 100); mxBufPut(&out, b); q += 2; }
+        else if (q[0] == L'M' && q[1] == L'M') { wchar_t b[8]; _snwprintf(b, 7, L"%02d", st.wMonth); mxBufPut(&out, b); q += 2; }
+        else if (q[0] == L'M') { wchar_t b[8]; _snwprintf(b, 7, L"%d", st.wMonth); mxBufPut(&out, b); q += 1; }
+        else if (q[0] == L'd' && q[1] == L'd') { wchar_t b[8]; _snwprintf(b, 7, L"%02d", st.wDay); mxBufPut(&out, b); q += 2; }
+        else if (q[0] == L'd') { wchar_t b[8]; _snwprintf(b, 7, L"%d", st.wDay); mxBufPut(&out, b); q += 1; }
+        else if (q[0] == L'H' && q[1] == L'H') { wchar_t b[8]; _snwprintf(b, 7, L"%02d", st.wHour); mxBufPut(&out, b); q += 2; }
+        else if (q[0] == L'H') { wchar_t b[8]; _snwprintf(b, 7, L"%d", st.wHour); mxBufPut(&out, b); q += 1; }
+        else if (q[0] == L'm' && q[1] == L'm') { wchar_t b[8]; _snwprintf(b, 7, L"%02d", st.wMinute); mxBufPut(&out, b); q += 2; }
+        else if (q[0] == L'm') { wchar_t b[8]; _snwprintf(b, 7, L"%d", st.wMinute); mxBufPut(&out, b); q += 1; }
+        else if (q[0] == L's' && q[1] == L's') { wchar_t b[8]; _snwprintf(b, 7, L"%02d", st.wSecond); mxBufPut(&out, b); q += 2; }
+        else if (q[0] == L's') { wchar_t b[8]; _snwprintf(b, 7, L"%d", st.wSecond); mxBufPut(&out, b); q += 1; }
+        else { mxBufPutC(&out, *q); q++; }
+    }
+    wchar_t* res = mxDup(out.p ? out.p : L"");
+    mxBufFree(&out);
+    return res;
 }
 
 // --- Node Invoke ---
@@ -5131,6 +5317,81 @@ static HRESULT mxInvokeNode(MxNode* n, int dispid, WORD flags, DISPPARAMS* dp, V
         }
         free(out);
         mxSetEmpty(result);
+        return S_OK;
+    }
+    // b972: IXTLRuntime methods (real DIDs 187..195)
+    case 187: { // uniqueID(pNode)
+        MxNode* t = (MxNode*)mxArgObj(mxArgAt(dp, 0));
+        if (!t) t = n;
+        int idx = mxNodePreorderIndex(t);
+        wchar_t b[32];
+        _snwprintf(b, 31, L"id%d", idx);
+        b[31] = 0;
+        mxSetBstr(result, b);
+        return S_OK;
+    }
+    case 188: { // depth(pNode)
+        MxNode* t = (MxNode*)mxArgObj(mxArgAt(dp, 0));
+        if (!t) t = n;
+        mxSetInt(result, mxNodeDepthOf(t));
+        return S_OK;
+    }
+    case 189: { // childNumber(pNode)
+        MxNode* t = (MxNode*)mxArgObj(mxArgAt(dp, 0));
+        if (!t) t = n;
+        mxSetInt(result, mxNodeChildNumberOf(t));
+        return S_OK;
+    }
+    case 190: { // ancestorChildNumber(bstrNodeName, pNode)
+        wchar_t* ow = NULL;
+        const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow);
+        MxNode* t = (MxNode*)mxArgObj(mxArgAt(dp, 1));
+        if (!t) t = n;
+        mxSetInt(result, mxNodeAncestorChildNumber(t, nm));
+        if (ow) free(ow);
+        return S_OK;
+    }
+    case 191: { // absoluteChildNumber(pNode)
+        MxNode* t = (MxNode*)mxArgObj(mxArgAt(dp, 0));
+        if (!t) t = n;
+        mxSetInt(result, mxNodeAbsChildNumber(t));
+        return S_OK;
+    }
+    case 192: { // formatIndex(lIndex, bstrFormat)
+        int idx = mxArgLong(mxArgAt(dp, 0), 0);
+        wchar_t* ow = NULL;
+        const wchar_t* fmt = mxArgStr(mxArgAt(dp, 1), &ow);
+        wchar_t* str = mxFmtIntAlloc(idx, fmt);
+        if (ow) free(ow);
+        mxSetBstrTake(result, SysAllocString(str ? str : L""));
+        free(str);
+        return S_OK;
+    }
+    case 193: { // formatNumber(dblNumber, bstrFormat)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        double dv = 0.0;
+        if (a0) {
+            if (a0->vt == VT_R8) dv = a0->dblVal;
+            else if (a0->vt == VT_I4) dv = (double)a0->lVal;
+            else if (a0->vt == VT_I2) dv = (double)a0->iVal;
+            else if (a0->vt == VT_BSTR) dv = wcstod(a0->bstrVal ? a0->bstrVal : L"", NULL);
+        }
+        wchar_t* ow = NULL;
+        const wchar_t* fmt = mxArgStr(mxArgAt(dp, 1), &ow);
+        wchar_t* str = mxFmtNumberAlloc(dv, fmt);
+        if (ow) free(ow);
+        mxSetBstrTake(result, SysAllocString(str ? str : L""));
+        free(str);
+        return S_OK;
+    }
+    case 194: case 195: { // formatDate/formatTime(varDate, bstrFormat, varDestLocale)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        wchar_t* ow = NULL;
+        const wchar_t* fmt = mxArgStr(mxArgAt(dp, 1), &ow);
+        wchar_t* str = mxFmtDateVariantAlloc(a0, fmt);
+        if (ow) free(ow);
+        mxSetBstrTake(result, SysAllocString(str ? str : L""));
+        free(str);
         return S_OK;
     }
     default:
@@ -6876,6 +7137,7 @@ static HRESULT mxInvokeSchema(MxSchema* s, int dispid, WORD flags, DISPPARAMS* d
     int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
     if (isPut) {
         if (dispid == 1420) s->validateOnLoad = mxArgBool(mxPutVal(dp), 0);
+        else if (dispid == 1490) mxSaxSetHandler(&s->declHandler, mxArgObj(mxPutVal(dp)));
         return S_OK;
     }
     switch (dispid) {
@@ -6996,10 +7258,29 @@ static HRESULT mxInvokeSchema(MxSchema* s, int dispid, WORD flags, DISPPARAMS* d
                 break;
             }
         }
+        if (s->declHandler) {
+            for (int i = 0; i < s->count; i++) {
+                MxNode* root = mxSxSchemaRoot(s, i);
+                if (!root) continue;
+                for (int k = 0; k < root->nkids; k++) {
+                    MxNode* c = root->kids[k];
+                    if (!mxSxIsElem(c, L"element")) continue;
+                    MxSchemaObj* eo = mxSxObjNew(s, c, MX_SOM_ELEMENT, NULL);
+                    if (!eo) continue;
+                    VARIANT arg;
+                    VariantInit(&arg);
+                    arg.vt = VT_DISPATCH;
+                    arg.pdispVal = (IDispatch*)eo;
+                    mxSaxInvoke(s->declHandler, 1403, L"schemaElementDecl", 1, &arg, NULL);
+                    mxRelease((MxObj*)eo);
+                }
+            }
+        }
         mxSetEmpty(result);
         return S_OK;
     }
     case 1420: mxSetBool(result, s->validateOnLoad ? -1 : 0); return S_OK;
+    case 1490: mxSetExtObj(result, s->declHandler); return S_OK;
     case 1421: { // getSchema(namespaceURI)
         wchar_t* ow = NULL;
         const wchar_t* ns = mxArgStr(mxArgAt(dp, 0), &ow);
@@ -7823,6 +8104,10 @@ static HRESULT mxInvokeLegDoc(MxLegDoc* ld, int dispid, WORD flags, DISPPARAMS* 
         mxSetBool(result, ok ? -1 : 0);
         return S_OK;
     }
+    case 65653: { // GetErrorInfo (C3 adaptation: returns the native ParseError object)
+        mxSetObj(result, (MxObj*)mxDocEnsureParseErr(d));
+        return S_OK;
+    }
     case 65652: { // xml (C3 extension)
         wchar_t* xml = mxSerializeAlloc(dn);
         mxSetBstrTake(result, SysAllocString(xml ? xml : L""));
@@ -8526,10 +8811,47 @@ static void mxSaxSetHandler(void** slot, void* obj) {
     if (obj) { IUnknown* u = (IUnknown*)obj; u->lpVtbl->AddRef(u); *slot = obj; }
 }
 
+// b972: real DISPID -> member name map for SAX callback interfaces (IVBSAX* / ISAX*).
+static const wchar_t* mxSaxCbName(int dispid) {
+    switch (dispid) {
+    case 1319: return L"resolveEntity";
+    case 1322: return L"documentLocator";
+    case 1323: return L"startDocument";
+    case 1324: return L"endDocument";
+    case 1325: return L"startPrefixMapping";
+    case 1326: return L"endPrefixMapping";
+    case 1327: return L"startElement";
+    case 1328: return L"endElement";
+    case 1329: return L"characters";
+    case 1330: return L"ignorableWhitespace";
+    case 1331: return L"processingInstruction";
+    case 1332: return L"skippedEntity";
+    case 1334: return L"putDocumentLocator";
+    case 1335: return L"notationDecl";
+    case 1336: return L"unparsedEntityDecl";
+    case 1339: return L"error";
+    case 1340: return L"fatalError";
+    case 1341: return L"ignorableWarning";
+    case 1358: return L"startDTD";
+    case 1359: return L"endDTD";
+    case 1360: return L"startEntity";
+    case 1361: return L"endEntity";
+    case 1362: return L"startCDATA";
+    case 1363: return L"endCDATA";
+    case 1364: return L"comment";
+    case 1367: return L"elementDecl";
+    case 1368: return L"attributeDecl";
+    case 1369: return L"internalEntityDecl";
+    case 1370: return L"externalEntityDecl";
+    default: return NULL;
+    }
+}
+
 // Invoke a SAX handler member: real DISPID first, name fallback for generic IDispatch sinks.
 static int mxSaxInvoke(void* handler, int dispid, const wchar_t* name, int argc, VARIANT* args, VARIANT* out) {
     if (out) VariantInit(out);
     if (!handler) return 0;
+    if (!name) name = mxSaxCbName(dispid);
     IDispatch* d = (IDispatch*)handler;
     VARIANT res; VariantInit(&res);
     DISPPARAMS dp; memset(&dp, 0, sizeof(dp));
@@ -8615,6 +8937,297 @@ static void mxSaxPI(MxSaxReader* r, const wchar_t* target, const wchar_t* data) 
     mxSaxClearArgs(args, 2);
 }
 
+// b972: property-put invoke (documentLocator delivery on IVBSAXContentHandler).
+static int mxSaxInvokePut(void* handler, int dispid, const wchar_t* name, VARIANT* val) {
+    if (!handler) return 0;
+    IDispatch* d = (IDispatch*)handler;
+    VARIANT res;
+    VariantInit(&res);
+    DISPPARAMS dp;
+    memset(&dp, 0, sizeof(dp));
+    VARIANT rg;
+    rg = *val;
+    dp.rgvarg = &rg;
+    dp.cArgs = 1;
+    HRESULT hr = d->lpVtbl->Invoke(d, (DISPID)dispid, &IID_NULL, LOCALE_USER_DEFAULT,
+                                   DISPATCH_PROPERTYPUT, &dp, &res, NULL, NULL);
+    if (FAILED(hr) && name) {
+        DISPID did = 0;
+        OLECHAR* nm = (OLECHAR*)name;
+        if (SUCCEEDED(d->lpVtbl->GetIDsOfNames(d, &IID_NULL, &nm, 1, LOCALE_USER_DEFAULT, &did))) {
+            VariantClear(&res);
+            hr = d->lpVtbl->Invoke(d, did, &IID_NULL, LOCALE_USER_DEFAULT,
+                                   DISPATCH_PROPERTYPUT, &dp, &res, NULL, NULL);
+        }
+    }
+    VariantClear(&res);
+    return SUCCEEDED(hr) ? 1 : 0;
+}
+
+static void mxSaxNotify(MxSaxReader* r, void* handler, int dispid, int argc, VARIANT* args) {
+    (void)r;
+    if (!handler) return;
+    mxSaxInvoke(handler, dispid, NULL, argc, args, NULL);
+}
+
+// b972: minimal DTD internal-subset scanner -> lexical/decl/dtd/entityResolver callbacks.
+static const wchar_t* mxSaxSkipWs(const wchar_t* p) {
+    if (!p) return L"";
+    while (*p == L' ' || *p == L'\t' || *p == L'\r' || *p == L'\n') p++;
+    return p;
+}
+static const wchar_t* mxSaxReadQuoted(const wchar_t* p, wchar_t* out, int cap) {
+    if (out && cap > 0) out[0] = 0;
+    if (!p || (*p != L'"' && *p != L'\'')) return p;
+    wchar_t q = *p++;
+    int n = 0;
+    while (*p && *p != q) {
+        if (out && n < cap - 1) out[n++] = *p;
+        p++;
+    }
+    if (out && cap > 0) out[n] = 0;
+    if (*p == q) p++;
+    return p;
+}
+static const wchar_t* mxSaxReadToken(const wchar_t* p, wchar_t* out, int cap) {
+    p = mxSaxSkipWs(p);
+    int n = 0;
+    while (*p && *p != L' ' && *p != L'\t' && *p != L'\r' && *p != L'\n' &&
+           *p != L'<' && *p != L'>' && *p != L'[' && *p != L']' &&
+           *p != L'(' && *p != L')' && *p != L'"' && *p != L'\'') {
+        if (out && n < cap - 1) out[n++] = *p;
+        p++;
+    }
+    if (out && cap > 0) out[n] = 0;
+    return p;
+}
+static const wchar_t* mxSaxReadParen(const wchar_t* p, wchar_t* out, int cap) {
+    p = mxSaxSkipWs(p);
+    if (*p != L'(') return mxSaxReadToken(p, out, cap);
+    int n = 0;
+    while (*p && *p != L')') {
+        if (out && n < cap - 1) out[n++] = *p;
+        p++;
+    }
+    if (*p == L')') {
+        if (out && n < cap - 1) out[n++] = *p;
+        p++;
+    }
+    if (out && cap > 0) out[n] = 0;
+    return p;
+}
+
+static void mxSaxDoctype(MxSaxReader* r, MxNode* dt) {
+    if (!r || !dt) return;
+    wchar_t pub[256];
+    wchar_t sys[256];
+    pub[0] = 0;
+    sys[0] = 0;
+    const wchar_t* p = mxSaxSkipWs(dt->value ? dt->value : L"");
+    if (_wcsnicmp(p, L"PUBLIC", 6) == 0) {
+        p += 6;
+        p = mxSaxSkipWs(p);
+        p = mxSaxReadQuoted(p, pub, 256);
+        p = mxSaxSkipWs(p);
+        p = mxSaxReadQuoted(p, sys, 256);
+    } else if (_wcsnicmp(p, L"SYSTEM", 6) == 0) {
+        p += 6;
+        p = mxSaxSkipWs(p);
+        p = mxSaxReadQuoted(p, sys, 256);
+    }
+    {
+        VARIANT a[3];
+        VariantInit(&a[0]);
+        VariantInit(&a[1]);
+        VariantInit(&a[2]);
+        mxSetBstr(&a[0], dt->name ? dt->name : L"");
+        mxSetBstr(&a[1], pub);
+        mxSetBstr(&a[2], sys);
+        mxSaxNotify(r, r->lexicalHandler, 1358, 3, a);
+        mxSaxClearArgs(a, 3);
+    }
+    if (r->entityResolver && (pub[0] || sys[0])) {
+        VARIANT a[2];
+        VariantInit(&a[0]);
+        VariantInit(&a[1]);
+        mxSetBstr(&a[0], pub);
+        mxSetBstr(&a[1], sys);
+        mxSaxInvoke(r->entityResolver, 1319, NULL, 2, a, NULL);
+        mxSaxClearArgs(a, 2);
+    }
+    p = mxSaxSkipWs(p);
+    if (*p == L'[') {
+        p++;
+        while (p && *p) {
+            p = mxSaxSkipWs(p);
+            if (!*p || *p == L']') break;
+            if (p[0] == L'<' && p[1] == L'!') {
+                p += 2;
+                wchar_t kw[32];
+                p = mxSaxReadToken(p, kw, 32);
+                if (_wcsicmp(kw, L"ELEMENT") == 0) {
+                    wchar_t nm[128];
+                    p = mxSaxReadToken(p, nm, 128);
+                    const wchar_t* ms = mxSaxSkipWs(p);
+                    wchar_t model[256];
+                    int mn = 0;
+                    const wchar_t* q = ms;
+                    while (*q && *q != L'>') {
+                        if (mn < 255) model[mn++] = *q;
+                        q++;
+                    }
+                    model[mn] = 0;
+                    while (mn > 0 && (model[mn - 1] == L' ' || model[mn - 1] == L'\t' ||
+                                      model[mn - 1] == L'\r' || model[mn - 1] == L'\n')) model[--mn] = 0;
+                    p = (*q == L'>') ? q + 1 : q;
+                    VARIANT a[2];
+                    VariantInit(&a[0]);
+                    VariantInit(&a[1]);
+                    mxSetBstr(&a[0], nm);
+                    mxSetBstr(&a[1], model);
+                    mxSaxNotify(r, r->declHandler, 1367, 2, a);
+                    mxSaxClearArgs(a, 2);
+                } else if (_wcsicmp(kw, L"ATTLIST") == 0) {
+                    wchar_t elem[128];
+                    p = mxSaxReadToken(p, elem, 128);
+                    while (p && *p) {
+                        p = mxSaxSkipWs(p);
+                        if (!*p || *p == L'>' || *p == L']') break;
+                        wchar_t attr[128];
+                        p = mxSaxReadToken(p, attr, 128);
+                        if (!attr[0]) { p++; continue; }
+                        wchar_t type[128];
+                        p = mxSaxReadParen(p, type, 128);
+                        p = mxSaxSkipWs(p);
+                        wchar_t deft[64];
+                        wchar_t val[128];
+                        deft[0] = 0;
+                        val[0] = 0;
+                        if (*p == L'#') {
+                            p = mxSaxReadToken(p, deft, 64);
+                            if (_wcsicmp(deft, L"#FIXED") == 0) {
+                                p = mxSaxSkipWs(p);
+                                p = mxSaxReadQuoted(p, val, 128);
+                            }
+                        } else if (*p == L'"' || *p == L'\'') {
+                            wcscpy(deft, L"#DEFAULT");
+                            p = mxSaxReadQuoted(p, val, 128);
+                        } else {
+                            p = mxSaxReadQuoted(p, val, 128);
+                        }
+                        VARIANT a[5];
+                        for (int i = 0; i < 5; i++) VariantInit(&a[i]);
+                        mxSetBstr(&a[0], elem);
+                        mxSetBstr(&a[1], attr);
+                        mxSetBstr(&a[2], type);
+                        mxSetBstr(&a[3], deft);
+                        mxSetBstr(&a[4], val);
+                        mxSaxNotify(r, r->declHandler, 1368, 5, a);
+                        mxSaxClearArgs(a, 5);
+                    }
+                    if (*p == L'>') p++;
+                } else if (_wcsicmp(kw, L"ENTITY") == 0) {
+                    wchar_t nm[128];
+                    p = mxSaxReadToken(p, nm, 128);
+                    p = mxSaxSkipWs(p);
+                    if (*p == L'"' || *p == L'\'') {
+                        wchar_t val[512];
+                        p = mxSaxReadQuoted(p, val, 512);
+                        VARIANT a[2];
+                        VariantInit(&a[0]);
+                        VariantInit(&a[1]);
+                        mxSetBstr(&a[0], nm);
+                        mxSetBstr(&a[1], val);
+                        mxSaxNotify(r, r->declHandler, 1369, 2, a);
+                        mxSaxClearArgs(a, 2);
+                        p = mxSaxSkipWs(p);
+                        if (*p == L'>') p++;
+                    } else {
+                        wchar_t epub[128];
+                        wchar_t esys[128];
+                        wchar_t notation[128];
+                        epub[0] = 0;
+                        esys[0] = 0;
+                        notation[0] = 0;
+                        if (_wcsnicmp(p, L"PUBLIC", 6) == 0) {
+                            p += 6;
+                            p = mxSaxSkipWs(p);
+                            p = mxSaxReadQuoted(p, epub, 128);
+                            p = mxSaxSkipWs(p);
+                            p = mxSaxReadQuoted(p, esys, 128);
+                        } else if (_wcsnicmp(p, L"SYSTEM", 6) == 0) {
+                            p += 6;
+                            p = mxSaxSkipWs(p);
+                            p = mxSaxReadQuoted(p, esys, 128);
+                        }
+                        p = mxSaxSkipWs(p);
+                        if (_wcsnicmp(p, L"NDATA", 5) == 0) {
+                            p += 5;
+                            p = mxSaxReadToken(p, notation, 128);
+                        }
+                        while (*p && *p != L'>') p++;
+                        if (*p == L'>') p++;
+                        VARIANT a[3];
+                        for (int i = 0; i < 3; i++) VariantInit(&a[i]);
+                        mxSetBstr(&a[0], nm);
+                        mxSetBstr(&a[1], epub);
+                        mxSetBstr(&a[2], esys);
+                        mxSaxNotify(r, r->declHandler, 1370, 3, a);
+                        mxSaxClearArgs(a, 3);
+                        if (notation[0]) {
+                            VARIANT b[4];
+                            for (int i = 0; i < 4; i++) VariantInit(&b[i]);
+                            mxSetBstr(&b[0], nm);
+                            mxSetBstr(&b[1], epub);
+                            mxSetBstr(&b[2], esys);
+                            mxSetBstr(&b[3], notation);
+                            mxSaxNotify(r, r->dtdHandler, 1336, 4, b);
+                            mxSaxClearArgs(b, 4);
+                        }
+                    }
+                } else if (_wcsicmp(kw, L"NOTATION") == 0) {
+                    wchar_t nm[128];
+                    p = mxSaxReadToken(p, nm, 128);
+                    wchar_t npub[128];
+                    wchar_t nsys[128];
+                    npub[0] = 0;
+                    nsys[0] = 0;
+                    p = mxSaxSkipWs(p);
+                    if (_wcsnicmp(p, L"PUBLIC", 6) == 0) {
+                        p += 6;
+                        p = mxSaxSkipWs(p);
+                        p = mxSaxReadQuoted(p, npub, 128);
+                        p = mxSaxSkipWs(p);
+                        if (*p == L'"' || *p == L'\'') p = mxSaxReadQuoted(p, nsys, 128);
+                    } else if (_wcsnicmp(p, L"SYSTEM", 6) == 0) {
+                        p += 6;
+                        p = mxSaxSkipWs(p);
+                        p = mxSaxReadQuoted(p, nsys, 128);
+                    }
+                    while (*p && *p != L'>') p++;
+                    if (*p == L'>') p++;
+                    VARIANT a[3];
+                    for (int i = 0; i < 3; i++) VariantInit(&a[i]);
+                    mxSetBstr(&a[0], nm);
+                    mxSetBstr(&a[1], npub);
+                    mxSetBstr(&a[2], nsys);
+                    mxSaxNotify(r, r->dtdHandler, 1335, 3, a);
+                    mxSaxClearArgs(a, 3);
+                } else {
+                    while (*p && *p != L'>') p++;
+                    if (*p == L'>') p++;
+                }
+            } else if (*p == L']') {
+                p++;
+                break;
+            } else {
+                p++;
+            }
+        }
+    }
+    mxSaxNotify(r, r->lexicalHandler, 1359, 0, NULL);
+}
+
 static void mxSaxWalk(MxSaxReader* r, MxNode* n) {
     if (!r || !n) return;
     for (int i = 0; i < n->nkids; i++) {
@@ -8624,10 +9237,33 @@ static void mxSaxWalk(MxSaxReader* r, MxNode* n) {
             mxSaxStartElement(r, k);
             mxSaxWalk(r, k);
             mxSaxEndElement(r, k);
-        } else if (k->ntype == MX_N_TEXT || k->ntype == MX_N_CDATA) {
+        } else if (k->ntype == MX_N_DOCTYPE) {
+            mxSaxDoctype(r, k);
+        } else if (k->ntype == MX_N_COMMENT) {
+            if (r->lexicalHandler) {
+                VARIANT a[1];
+                VariantInit(&a[0]);
+                mxSetBstr(&a[0], k->value ? k->value : L"");
+                mxSaxNotify(r, r->lexicalHandler, 1364, 1, a);
+                mxSaxClearArgs(a, 1);
+            }
+        } else if (k->ntype == MX_N_CDATA) {
+            mxSaxNotify(r, r->lexicalHandler, 1362, 0, NULL);
+            if (k->value && k->value[0]) mxSaxCharacters(r, k->value);
+            mxSaxNotify(r, r->lexicalHandler, 1363, 0, NULL);
+        } else if (k->ntype == MX_N_TEXT) {
             if (k->value && k->value[0]) mxSaxCharacters(r, k->value);
         } else if (k->ntype == MX_N_PI) {
             mxSaxPI(r, k->name ? k->name : L"", k->value ? k->value : L"");
+        } else if (k->ntype == MX_N_ENTITYREF) {
+            if (r->lexicalHandler) {
+                VARIANT a[1];
+                VariantInit(&a[0]);
+                mxSetBstr(&a[0], k->name ? k->name : L"");
+                mxSaxNotify(r, r->lexicalHandler, 1360, 1, a);
+                mxSaxNotify(r, r->lexicalHandler, 1361, 1, a);
+                mxSaxClearArgs(a, 1);
+            }
         }
     }
 }
@@ -8639,6 +9275,21 @@ static int mxSaxParseText(MxSaxReader* r, const wchar_t* text) {
     int ok = mxParseIntoDoc(doc, text);
     if (ok) {
         if (r->contentHandler) {
+            MxSaxLoc* loc = mxNewSaxLoc();
+            if (loc) {
+                loc->line = 1;
+                loc->col = 0;
+                mxSetStr(&loc->systemId, doc->url ? doc->url : L"");
+            }
+            VARIANT lv;
+            VariantInit(&lv);
+            if (loc) {
+                lv.vt = VT_DISPATCH;
+                lv.pdispVal = (IDispatch*)loc;
+            }
+            if (!mxSaxInvokePut(r->contentHandler, 1322, L"documentLocator", &lv))
+                mxSaxInvoke(r->contentHandler, 1334, L"putDocumentLocator", 1, &lv, NULL);
+            if (loc) mxRelease((MxObj*)loc);
             mxSaxInvoke(r->contentHandler, 1323, L"startDocument", 0, NULL, NULL);
             mxSaxWalk(r, (MxNode*)doc);
             mxSaxInvoke(r->contentHandler, 1324, L"endDocument", 0, NULL, NULL);
@@ -8676,6 +9327,15 @@ static HRESULT mxInvokeSaxReader(MxSaxReader* r, int dispid, WORD flags, DISPPAR
         case 1289: mxSaxSetHandler(&r->errorHandler, mxArgObj(v)); return S_OK;
         case 1290: { wchar_t* ow = NULL; const wchar_t* t = mxArgStr(v, &ow); mxSetStr(&r->baseURL, t ? t : L""); if (ow) free(ow); return S_OK; }
         case 1291: { wchar_t* ow = NULL; const wchar_t* t = mxArgStr(v, &ow); mxSetStr(&r->secureBaseURL, t ? t : L""); if (ow) free(ow); return S_OK; }
+        case 1502: mxSaxSetHandler(&r->entityResolver, mxArgObj(v)); return S_OK;
+        case 1504: mxSaxSetHandler(&r->contentHandler, mxArgObj(v)); return S_OK;
+        case 1506: mxSaxSetHandler(&r->dtdHandler, mxArgObj(v)); return S_OK;
+        case 1508: mxSaxSetHandler(&r->errorHandler, mxArgObj(v)); return S_OK;
+        case 1510: { wchar_t* ow = NULL; const wchar_t* t = mxArgStr(v, &ow); mxSetStr(&r->baseURL, t ? t : L""); if (ow) free(ow); return S_OK; }
+        case 1512: { wchar_t* ow = NULL; const wchar_t* t = mxArgStr(v, &ow); mxSetStr(&r->secureBaseURL, t ? t : L""); if (ow) free(ow); return S_OK; }
+        case 1514: return S_OK;
+        case 1515: mxSaxSetHandler(&r->lexicalHandler, mxArgObj(v)); return S_OK;
+        case 1516: mxSaxSetHandler(&r->declHandler, mxArgObj(v)); return S_OK;
         default: return DISP_E_MEMBERNOTFOUND;
         }
     }
@@ -8683,7 +9343,18 @@ static HRESULT mxInvokeSaxReader(MxSaxReader* r, int dispid, WORD flags, DISPPAR
     case 1282: mxSetBool(result, 0); return S_OK;          // getFeature
     case 1283: mxSetEmpty(result); return S_OK;            // putFeature
     case 1284: mxSetNull(result); return S_OK;             // getProperty
-    case 1285: mxSetEmpty(result); return S_OK;            // putProperty
+    case 1285: { // putProperty(name, value) -- b972: lexical/declaration handler properties
+        wchar_t* ow = NULL;
+        const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow);
+        VARIANT* v = mxArgAt(dp, 1);
+        if (nm) {
+            if (mxEnds(nm, L"lexical-handler")) mxSaxSetHandler(&r->lexicalHandler, mxArgObj(v));
+            else if (mxEnds(nm, L"declaration-handler")) mxSaxSetHandler(&r->declHandler, mxArgObj(v));
+        }
+        if (ow) free(ow);
+        mxSetEmpty(result);
+        return S_OK;
+    }
     case 1286: mxSetExtObj(result, r->entityResolver); return S_OK;
     case 1287: mxSetExtObj(result, r->contentHandler); return S_OK;
     case 1288: mxSetExtObj(result, r->dtdHandler); return S_OK;
@@ -8727,6 +9398,41 @@ static HRESULT mxInvokeSaxReader(MxSaxReader* r, int dispid, WORD flags, DISPPAR
     case 1398: r->aborted = 1; mxSetEmpty(result); return S_OK;   // abort
     case 1399: r->aborted = 0; mxSetEmpty(result); return S_OK;   // resume
     case 1400: mxSetEmpty(result); return S_OK;                   // suspend
+    // b972: vtable-style ISAXXMLReader / ISAXXMLFilter accessors
+    case 1501: mxSetExtObj(result, r->entityResolver); return S_OK;
+    case 1503: mxSetExtObj(result, r->contentHandler); return S_OK;
+    case 1505: mxSetExtObj(result, r->dtdHandler); return S_OK;
+    case 1507: mxSetExtObj(result, r->errorHandler); return S_OK;
+    case 1509: mxSetBstr(result, r->baseURL ? r->baseURL : L""); return S_OK;
+    case 1511: mxSetBstr(result, r->secureBaseURL ? r->secureBaseURL : L""); return S_OK;
+    case 1513: mxSetObj(result, NULL); return S_OK;
+    case 1515: mxSetExtObj(result, r->lexicalHandler); return S_OK;
+    case 1516: mxSetExtObj(result, r->declHandler); return S_OK;
+    case 1502: case 1504: case 1506: case 1508: {
+        void** slot = (dispid == 1502) ? &r->entityResolver
+                    : (dispid == 1504) ? &r->contentHandler
+                    : (dispid == 1506) ? &r->dtdHandler : &r->errorHandler;
+        mxSaxSetHandler(slot, mxArgObj(mxArgAt(dp, 0)));
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1510: {
+        wchar_t* ow = NULL;
+        const wchar_t* t = mxArgStr(mxArgAt(dp, 0), &ow);
+        mxSetStr(&r->baseURL, t ? t : L"");
+        if (ow) free(ow);
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1512: {
+        wchar_t* ow = NULL;
+        const wchar_t* t = mxArgStr(mxArgAt(dp, 0), &ow);
+        mxSetStr(&r->secureBaseURL, t ? t : L"");
+        if (ow) free(ow);
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1514: mxSetEmpty(result); return S_OK;
     default: return DISP_E_MEMBERNOTFOUND;
     }
 }
@@ -8856,6 +9562,12 @@ static HRESULT mxInvokeSaxAttrs(MxSaxAttrs* a, int dispid, WORD flags, DISPPARAM
                              src->items[idx].type, src->items[idx].value);
         }
         mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1356: { // getName(index) -> QName (C3 IDispatch adaptation of ISAXAttributes::getName)
+        int idx = mxArgLong(mxArgAt(dp, 0), -1);
+        if (idx < 0 || idx >= a->count) { mxSetBstr(result, L""); return S_OK; }
+        mxSetBstr(result, a->items[idx].qname ? a->items[idx].qname : L"");
         return S_OK;
     }
     case 1378: case 1379: case 1380: case 1381: case 1382: { // setLocalName/setQName/setType/setURI/setValue(index, s)

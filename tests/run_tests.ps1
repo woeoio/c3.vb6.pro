@@ -2177,6 +2177,20 @@ function Test-MsxmlSaxAuthority {
     }
 }
 
+function Test-MsxmlRestAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_rest_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_rest_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-MsxmlSchemaAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] msxml_schema_authority ... "
@@ -9309,6 +9323,30 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-Vbp 'b971_msxml_schema' "$Tests\b971_msxml_schema\B971.vbp" $b971Needles
     Test-Vbp 'b971_msxml_schema_x86' "$Tests\b971_msxml_schema\B971.vbp" $b971Needles -Arch "x86"
+
+    # b972: SAX callbacks (lexical/decl/dtd/entityResolver) + IXTLRuntime + IMXSchemaDeclHandler + IXMLError
+    $b972Needles = @(
+        "B972-SAX=S[root id=1][item]{&ent;}{cd}[/item][/root]E",
+        "B972-LEX=DTD(root||ext.dtd);ENDDTD;CMT(c);CDS;CDE;",
+        "B972-DECL=EL(root|(item));AT(root|id|CDATA|#IMPLIED|);IE(ent|hello);EE(ext||x.bin);",
+        "B972-DTD=UNP(ext||x.bin|note);NOT(note||note.bin);",
+        "B972-RES=RES(|ext.dtd);",
+        "B972-ERR=FATAL(1|True);",
+        "B972-RDR=http://base/|https://sec/|True|True",
+        "B972-ATTR=2|p:k|q",
+        "B972-RT-UID=id4",
+        "B972-RT-DEPTH=1|3",
+        "B972-RT-CH=1|1|2|1",
+        "B972-RT-ABS=2|3",
+        "B972-RT-ANC=1|1|0",
+        "B972-RT-FMT=03|12|1,234.50|25%",
+        "B972-RT-DT=2026-12-29|13:45:30",
+        "B972-SCH=root:16387;other:16387;",
+        "B972-ERRINFO=True|True",
+        "B972-DONE"
+    )
+    Test-Vbp 'b972_msxml_rest' "$Tests\b972_msxml_rest\B972.vbp" $b972Needles
+    Test-Vbp 'b972_msxml_rest_x86' "$Tests\b972_msxml_rest\B972.vbp" $b972Needles -Arch "x86"
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
@@ -21618,6 +21656,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-MsxmlDsoResAuthority }
     if (Enter-StaticShard) { Test-MsxmlSaxAuthority }
     if (Enter-StaticShard) { Test-MsxmlSchemaAuthority }
+    if (Enter-StaticShard) { Test-MsxmlRestAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }
