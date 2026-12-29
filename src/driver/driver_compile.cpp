@@ -913,6 +913,9 @@ CompileResult Driver::compile(const CompileOptions& options) {
                     // interfaces with no DISPIDs stay on the typelibSinks_ thin vtable path.
                     bool vtblWithDid = false;
                     if (!isym->comIsDual && isym->comVtblBase != 7) {
+                        // explicit --typelib pure-vtable sinks are served by the typelibSinks_ thin
+                        // vtable path; do not duplicate them as IDispatch wrapper rows.
+                        if (typelibSinks_.count(Symbol::toLower(isym->name))) continue;
                         for (const auto& kv : isym->P().comMethods) {
                             if (kv.second.memid > 0) { vtblWithDid = true; break; }
                         }

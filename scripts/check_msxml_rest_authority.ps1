@@ -77,6 +77,7 @@ if ($msxml.IndexOf('mxSaxInvoke(s->declHandler, 1403, L"schemaElementDecl", 1, &
 if ($msxml.IndexOf('L"GetErrorInfo", 65653') -lt 0) { $bad += 'R4 legacy GetErrorInfo name missing' }
 if ($msxml.IndexOf('case 65653: { // GetErrorInfo') -lt 0) { $bad += 'R4 legacy GetErrorInfo case missing' }
 if ($dcomp.IndexOf('bool vtblWithDid = false;') -lt 0) { $bad += 'R4 driver DID-bearing pure vtable projection missing' }
+if ($dcomp.IndexOf('if (typelibSinks_.count(Symbol::toLower(isym->name))) continue;') -lt 0) { $bad += 'R4 driver typelibSinks precedence guard missing' }
 if ($dcomp.IndexOf('if (!vtblWithDid) continue;') -lt 0) { $bad += 'R4 driver pure-vtable skip gate missing' }
 if ($dcomp.IndexOf('if (!isym->comIsDual && isym->comVtblBase != 7 && sg.memid <= 0) continue;') -lt 0) {
     $bad += 'R4 driver memid filter missing'
