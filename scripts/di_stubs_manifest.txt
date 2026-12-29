@@ -1,17 +1,20 @@
 # DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1184 个。
+# 共 1215 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
 vb6_di_AddFontMemResourceEx
 vb6_di_AddFontResourceExW
+vb6_di_AddPrinterConnectionA
 vb6_di_AdjustTokenPrivileges
+vb6_di_AllocConsole
 vb6_di_AlphaBlend
 vb6_di_AnimateWindow
 vb6_di_AppendMenuW
 vb6_di_AssocGetPerceivedType
+vb6_di_AttachConsole
 vb6_di_AttachThreadInput
 vb6_di_BCryptCloseAlgorithmProvider
 vb6_di_BCryptDecrypt
@@ -167,6 +170,8 @@ vb6_di_DeleteDC
 vb6_di_DeleteEnhMetaFile
 vb6_di_DeleteFileW
 vb6_di_DeleteObject
+vb6_di_DeletePrinterConnectionA
+vb6_di_DeregisterEventSource
 vb6_di_DestroyAcceleratorTable
 vb6_di_DestroyCaret
 vb6_di_DestroyCursor
@@ -216,12 +221,14 @@ vb6_di_EnumChildWindows
 vb6_di_EnumClipboardFormats
 vb6_di_EnumDisplayDevicesW
 vb6_di_EnumFontFamiliesExW
+vb6_di_EnumPrintersA
 vb6_di_EnumResourceNamesW
 vb6_di_EnumThreadWindows
 vb6_di_EnumWindows
 vb6_di_EscapeCommFunction
 vb6_di_ExcludeClipRect
 vb6_di_ExitProcess
+vb6_di_ExpandEnvironmentStringsA
 vb6_di_ExtCreateRegion
 vb6_di_ExtSelectClipRgn
 vb6_di_ExtTextOutW
@@ -253,6 +260,8 @@ vb6_di_FormatMessageA
 vb6_di_FormatMessageW
 vb6_di_FrameRect
 vb6_di_FrameRgn
+vb6_di_FreeConsole
+vb6_di_FreeEnvironmentStringsA
 vb6_di_FreeLibrary
 vb6_di_GdiAlphaBlend
 vb6_di_GdipAddPathArc
@@ -536,6 +545,8 @@ vb6_di_GetCommModemStatus
 vb6_di_GetCommProperties
 vb6_di_GetCommState
 vb6_di_GetCommTimeouts
+vb6_di_GetComputerNameA
+vb6_di_GetCurrentDirectoryA
 vb6_di_GetCurrentObject
 vb6_di_GetCurrentProcess
 vb6_di_GetCurrentProcessId
@@ -551,6 +562,8 @@ vb6_di_GetDeviceCaps
 vb6_di_GetDIBits
 vb6_di_GetDoubleClickTime
 vb6_di_GetDriveTypeA
+vb6_di_GetEnvironmentStringsA
+vb6_di_GetEnvironmentVariableA
 vb6_di_GetEnvironmentVariableW
 vb6_di_GetExitCodeProcess
 vb6_di_GetFileAttributesExW
@@ -661,6 +674,7 @@ vb6_di_GetUserDefaultLangID
 vb6_di_GetUserDefaultLCID
 vb6_di_GetUserDefaultUILanguage
 vb6_di_GetUserNameA
+vb6_di_GetUserNameExA
 vb6_di_GetUserNameW
 vb6_di_GetVersion
 vb6_di_GetVersionExA
@@ -826,12 +840,14 @@ vb6_di_lstrlenA
 vb6_di_lstrlenW
 vb6_di_MakeSureDirectoryPathExists
 vb6_di_MapViewOfFile
+vb6_di_MapVirtualKeyA
 vb6_di_MapVirtualKeyExW
 vb6_di_MapVirtualKeyW
 vb6_di_MapWindowPoints
 vb6_di_mciSendStringW
 vb6_di_MCIWndRegisterClass
 vb6_di_MessageBeep
+vb6_di_MessageBoxA
 vb6_di_MessageBoxIndirectW
 vb6_di_MessageBoxW
 vb6_di_MonitorFromPoint
@@ -934,12 +950,15 @@ vb6_di_recvfrom
 vb6_di_RedrawWindow
 vb6_di_RegCloseKey
 vb6_di_RegCreateKeyExA
+vb6_di_RegDeleteKeyA
 vb6_di_RegDeleteValueA
+vb6_di_RegEnumValueA
 vb6_di_RegisterApplicationRestart
 vb6_di_RegisterClassExA
 vb6_di_RegisterClassExW
 vb6_di_RegisterClipboardFormatW
 vb6_di_RegisterDeviceNotificationW
+vb6_di_RegisterEventSourceA
 vb6_di_RegisterWindowMessageA
 vb6_di_RegisterWindowMessageW
 vb6_di_RegOpenKeyExA
@@ -958,6 +977,7 @@ vb6_di_RemovePropW
 vb6_di_RemoveWindowSubclass
 vb6_di_ReplaceFileW
 vb6_di_ReplaceTextW
+vb6_di_ReportEventA
 vb6_di_ResetEvent
 vb6_di_resolveVtblStub
 vb6_di_RestoreDC
@@ -983,6 +1003,7 @@ vb6_di_send
 vb6_di_SendDlgItemMessageW
 vb6_di_SendInput
 vb6_di_SendMessageA
+vb6_di_SendMessageTimeoutA
 vb6_di_SendMessageW
 vb6_di_SendNotifyMessageW
 vb6_di_sendto
@@ -1002,12 +1023,15 @@ vb6_di_SetCommBreak
 vb6_di_SetCommMask
 vb6_di_SetCommState
 vb6_di_SetCommTimeouts
+vb6_di_SetCurrentDirectoryA
 vb6_di_SetCursor
 vb6_di_SetCursorPos
+vb6_di_SetDefaultPrinterA
 vb6_di_SetDefaultPrinterW
 vb6_di_SetDIBits
 vb6_di_SetDIBitsToDevice
 vb6_di_SetEndOfFile
+vb6_di_SetEnvironmentVariableA
 vb6_di_SetEnvironmentVariableW
 vb6_di_SetErrorMode
 vb6_di_SetEvent
@@ -1080,6 +1104,7 @@ vb6_di_SHGetImageList
 vb6_di_SHGetPathFromIDListA
 vb6_di_SHGetPathFromIDListW
 vb6_di_SHGetSpecialFolderLocation
+vb6_di_SHGetSpecialFolderPathA
 vb6_di_SHILCreateFromPath
 vb6_di_SHOpenFolderAndSelectItems
 vb6_di_ShowCaret
@@ -1161,6 +1186,7 @@ vb6_di_VerQueryValueW
 vb6_di_VirtualAlloc
 vb6_di_VirtualFree
 vb6_di_VirtualProtect
+vb6_di_VkKeyScanA
 vb6_di_VkKeyScanW
 vb6_di_WaitCommEvent
 vb6_di_WaitForSingleObject
@@ -1177,6 +1203,11 @@ vb6_di_WindowFromDC
 vb6_di_WindowFromPoint
 vb6_di_WinHelpA
 vb6_di_WinHelpW
+vb6_di_WNetAddConnection2A
+vb6_di_WNetCancelConnection2A
+vb6_di_WNetCloseEnum
+vb6_di_WNetEnumResourceA
+vb6_di_WNetOpenEnumA
 vb6_di_WriteConsoleW
 vb6_di_WriteFile
 vb6_di_WritePrivateProfileStringA

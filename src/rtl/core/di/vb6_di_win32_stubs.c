@@ -49,6 +49,7 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #include <vfw.h>
 #include <oledlg.h>
 #include <tlhelp32.h>
+char* WINAPI GetEnvironmentStringsA(void);
 /* NOTE: gdiplus.h is C++-only (class Gdiplus...). The GDI+ flat API is
  * resolved with GetProcAddress instead - see below. */
 
@@ -823,4 +824,48 @@ intptr_t __stdcall vb6_di_waveOutWrite(intptr_t hWaveOut, void* lpWaveOutHdr, in
 /* WritePrivateProfileStringA */
 intptr_t __stdcall vb6_di_WritePrivateProfileStringA(BSTR lpApplicationName, BSTR lpKeyName, BSTR lpString, BSTR lpFileName) {
     return ((intptr_t (WINAPI *)(BSTR, BSTR, BSTR, BSTR))WritePrivateProfileStringA)(lpApplicationName, lpKeyName, lpString, lpFileName);
+}
+/* AllocConsole */
+intptr_t __stdcall vb6_di_AllocConsole() {
+    return ((intptr_t (WINAPI *)(void))AllocConsole)();
+}
+/* AttachConsole */
+intptr_t __stdcall vb6_di_AttachConsole(intptr_t dwProcessId) {
+    return ((intptr_t (WINAPI *)(intptr_t))AttachConsole)(dwProcessId);
+}
+/* ExpandEnvironmentStringsA */
+intptr_t __stdcall vb6_di_ExpandEnvironmentStringsA(BSTR lpSrc, BSTR lpDst, intptr_t nSize) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, intptr_t))ExpandEnvironmentStringsA)(lpSrc, lpDst, nSize);
+}
+/* FreeConsole */
+intptr_t __stdcall vb6_di_FreeConsole() {
+    return ((intptr_t (WINAPI *)(void))FreeConsole)();
+}
+/* FreeEnvironmentStringsA */
+intptr_t __stdcall vb6_di_FreeEnvironmentStringsA(intptr_t p) {
+    return ((intptr_t (WINAPI *)(intptr_t))FreeEnvironmentStringsA)(p);
+}
+/* GetComputerNameA */
+intptr_t __stdcall vb6_di_GetComputerNameA(BSTR lpBuffer, int32_t* nSize) {
+    return ((intptr_t (WINAPI *)(BSTR, int32_t*))GetComputerNameA)(lpBuffer, nSize);
+}
+/* GetCurrentDirectoryA */
+intptr_t __stdcall vb6_di_GetCurrentDirectoryA(intptr_t nBufferLength, BSTR lpBuffer) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))GetCurrentDirectoryA)(nBufferLength, lpBuffer);
+}
+/* GetEnvironmentStringsA */
+intptr_t __stdcall vb6_di_GetEnvironmentStringsA() {
+    return ((intptr_t (WINAPI *)(void))GetEnvironmentStringsA)();
+}
+/* GetEnvironmentVariableA */
+intptr_t __stdcall vb6_di_GetEnvironmentVariableA(BSTR lpName, BSTR lpBuffer, intptr_t nSize) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, intptr_t))GetEnvironmentVariableA)(lpName, lpBuffer, nSize);
+}
+/* SetCurrentDirectoryA */
+intptr_t __stdcall vb6_di_SetCurrentDirectoryA(BSTR lpPathName) {
+    return ((intptr_t (WINAPI *)(BSTR))SetCurrentDirectoryA)(lpPathName);
+}
+/* SetEnvironmentVariableA */
+intptr_t __stdcall vb6_di_SetEnvironmentVariableA(BSTR lpName, void* lpValue) {
+    return ((intptr_t (WINAPI *)(BSTR, void*))SetEnvironmentVariableA)(lpName, lpValue);
 }

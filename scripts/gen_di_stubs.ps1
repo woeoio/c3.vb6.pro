@@ -75,7 +75,16 @@ $familyIncludes = @{
     'propsys' = @('propvarutil.h')
 }
 $unknownLibs = @('imm32', 'msimg32', 'version', 'winspool', 'msvfw32', 'oledlg',
-                 'mscms', 'psapi', 'setupapi', 'wininet', 'usp10', 'normaliz', 'ntdll', 'shfolder')
+                 'mscms', 'psapi', 'setupapi', 'wininet', 'usp10', 'normaliz', 'ntdll', 'shfolder',
+                 'mpr', 'secur32')
+# $familyForwardDecls: explicit-A entry points that NO SDK header prototypes under /DUNICODE
+#   win32  GetEnvironmentStringsA   (sysinfoapi.h declares the generic form only)
+#   unknown GetUserNameExA          (secext.h needs subauth.h types; declaring it costs two headers)
+# The cast-name would otherwise be C2065. Keep signatures matching the real exports.
+$familyForwardDecls = @{
+    'win32'   = @('char* WINAPI GetEnvironmentStringsA(void);')
+    'unknown' = @('int WINAPI GetUserNameExA(int NameFormat, char* lpNameBuffer, unsigned long* nSize);')
+}
 
 # ---------- 0a2. APIs with no usable SDK declaration: resolved by name ----------
 # A stub forwards by casting the SDK's own declaration to C3's prototype. These APIs have no
@@ -495,6 +504,10 @@ function New-Banner([string]$family, [string[]]$libs, [bool]$needDynamic, [int]$
     $b += '#include <oledlg.h>'
     # headers this family needs beyond the common prelude (see $familyIncludes)
     foreach ($h in $extraIncludes) { $b += ('#include <' + $h + '>') }
+    # explicit-A prototypes no header gives under /DUNICODE (see $familyForwardDecls)
+    if ($familyForwardDecls.ContainsKey($family)) {
+        foreach ($d in $familyForwardDecls[$family]) { $b += $d }
+    }
     $b += '/* NOTE: gdiplus.h is C++-only (class Gdiplus...). The GDI+ flat API is'
     $b += ' * resolved with GetProcAddress instead - see below. */'
     $b += ''

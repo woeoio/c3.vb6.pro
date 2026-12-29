@@ -1746,3 +1746,20 @@ intptr_t __stdcall vb6_di_SetDIBits(intptr_t hDc, intptr_t hBitmap, intptr_t nSt
 intptr_t __stdcall vb6_di_RegisterWindowMessageA(BSTR lpString) {
     return ((intptr_t (WINAPI *)(BSTR))RegisterWindowMessageA)(lpString);
 }
+
+/* MapVirtualKeyA */
+intptr_t __stdcall vb6_di_MapVirtualKeyA(intptr_t uCode, intptr_t uMapType) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))MapVirtualKeyA)(uCode, uMapType);
+}
+/* MessageBoxA */
+intptr_t __stdcall vb6_di_MessageBoxA(intptr_t hWnd, BSTR lpText, BSTR lpCaption, intptr_t uType) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, BSTR, intptr_t))MessageBoxA)(hWnd, lpText, lpCaption, uType);
+}
+/* SendMessageTimeoutA */
+intptr_t __stdcall vb6_di_SendMessageTimeoutA(intptr_t hWnd, intptr_t Msg, intptr_t wParam, intptr_t lParam, intptr_t fuFlags, intptr_t uTimeout, int32_t* lpdwResult) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))SendMessageTimeoutA)(hWnd, Msg, wParam, lParam, fuFlags, uTimeout, lpdwResult);
+}
+/* VkKeyScanA */
+int16_t __stdcall vb6_di_VkKeyScanA(uint8_t ch) {
+    return ((int16_t (WINAPI *)(uint8_t))VkKeyScanA)(ch);
+}

@@ -49,6 +49,7 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #include <setupapi.h>
 #include <wininet.h>
 #include <usp10.h>
+int WINAPI GetUserNameExA(int NameFormat, char* lpNameBuffer, unsigned long* nSize);
 /* NOTE: gdiplus.h is C++-only (class Gdiplus...). The GDI+ flat API is
  * resolved with GetProcAddress instead - see below. */
 
@@ -68,6 +69,8 @@ void WINAPI RtlZeroMemory(void*, size_t);
 #pragma comment(lib, "normaliz.lib")
 #pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "shfolder.lib")
+#pragma comment(lib, "mpr.lib")
+#pragma comment(lib, "secur32.lib")
 #pragma comment(lib, "comdlg32.lib")
 
 /* DllGetVersion is not declared by the SDK headers for C, so resolve it by
@@ -371,4 +374,44 @@ intptr_t __stdcall vb6_di_TransparentBlt(intptr_t hDestDC, intptr_t X, intptr_t 
 /* VerQueryValueW */
 intptr_t __stdcall vb6_di_VerQueryValueW(intptr_t lpBlock, intptr_t lpSubBlock, intptr_t* lplpBuffer, intptr_t* puLen) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t*, intptr_t*))VerQueryValueW)(lpBlock, lpSubBlock, lplpBuffer, puLen);
+}
+/* AddPrinterConnectionA */
+intptr_t __stdcall vb6_di_AddPrinterConnectionA(BSTR pName) {
+    return ((intptr_t (WINAPI *)(BSTR))AddPrinterConnectionA)(pName);
+}
+/* DeletePrinterConnectionA */
+intptr_t __stdcall vb6_di_DeletePrinterConnectionA(BSTR pName) {
+    return ((intptr_t (WINAPI *)(BSTR))DeletePrinterConnectionA)(pName);
+}
+/* EnumPrintersA */
+intptr_t __stdcall vb6_di_EnumPrintersA(intptr_t Flags, BSTR Name, intptr_t Level, void* lpPrinterEnum, intptr_t cbBuf, int32_t* pcbNeeded, int32_t* pcReturned) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, void*, intptr_t, int32_t*, int32_t*))EnumPrintersA)(Flags, Name, Level, lpPrinterEnum, cbBuf, pcbNeeded, pcReturned);
+}
+/* GetUserNameExA */
+intptr_t __stdcall vb6_di_GetUserNameExA(intptr_t NameFormat, BSTR lpNameBuffer, int32_t* nSize) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, int32_t*))GetUserNameExA)(NameFormat, lpNameBuffer, nSize);
+}
+/* SetDefaultPrinterA */
+intptr_t __stdcall vb6_di_SetDefaultPrinterA(BSTR pPrinterName) {
+    return ((intptr_t (WINAPI *)(BSTR))SetDefaultPrinterA)(pPrinterName);
+}
+/* WNetAddConnection2A */
+intptr_t __stdcall vb6_di_WNetAddConnection2A(void* lpNetResource, void* lpPassword, void* lpUsername, intptr_t dwFlags) {
+    return ((intptr_t (WINAPI *)(void*, void*, void*, intptr_t))WNetAddConnection2A)(lpNetResource, lpPassword, lpUsername, dwFlags);
+}
+/* WNetCancelConnection2A */
+intptr_t __stdcall vb6_di_WNetCancelConnection2A(BSTR lpName, intptr_t dwFlags, intptr_t fForce) {
+    return ((intptr_t (WINAPI *)(BSTR, intptr_t, intptr_t))WNetCancelConnection2A)(lpName, dwFlags, fForce);
+}
+/* WNetCloseEnum */
+intptr_t __stdcall vb6_di_WNetCloseEnum(intptr_t hEnum) {
+    return ((intptr_t (WINAPI *)(intptr_t))WNetCloseEnum)(hEnum);
+}
+/* WNetEnumResourceA */
+intptr_t __stdcall vb6_di_WNetEnumResourceA(intptr_t hEnum, int32_t* lpcCount, void* lpBuffer, int32_t* lpBufferSize) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t*, void*, int32_t*))WNetEnumResourceA)(hEnum, lpcCount, lpBuffer, lpBufferSize);
+}
+/* WNetOpenEnumA */
+intptr_t __stdcall vb6_di_WNetOpenEnumA(intptr_t dwScope, intptr_t dwType, intptr_t dwUsage, intptr_t lpNetResource, int32_t* lphEnum) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))WNetOpenEnumA)(dwScope, dwType, dwUsage, lpNetResource, lphEnum);
 }
