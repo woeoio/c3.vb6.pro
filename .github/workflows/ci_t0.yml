@@ -7,7 +7,7 @@
 # 内容: t0 job = build-once: 构建 C3.exe + 上传 c3-exe artifact + 跑完整 run_t0.ps1
 #   门禁 (语法全量 + smoke e2e, 不分片, 保证 build/syntax/smoke 三段一次到位)。
 #   tests job = 矩阵 fan-out (tier × shard): 复用 c3-exe artifact, 把 run_t1.ps1 (bas 64 任务
-#   + compile) 与 run_t2.ps1 (vbp 8 + GUI 5) 按 -Shard/-ShardTotal 切给多 runner, 每 runner 内
+#   + compile) 与 run_t2.ps1 (vbp 9 + GUI 5) 按 -Shard/-ShardTotal 切给多 runner, 每 runner 内
 #   再 -Jobs 20 并行 (每 worker 独立输出目录) —— 关键路径从 t0→t1→t2 串行压到 t0 + max(shard)。
 #   用例均 cp 自 tests/, tests_github 自包含。shard 数是可调旋钮 (参照 ci.yml 的实测注释)。
 #   examples job = 五个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME / APIBible / RMListView)
@@ -230,7 +230,7 @@ jobs:
           #
           # t1: bas 64 任务 (每 runner 内再 -Jobs 20 并行) 是 T0+T1+T2 的主要墙钟 → 切 4 片。
           #     compile 10 + smoke e2e 在 run_t1.ps1 里已锁 shard 1, 其余片自动跳过 (不减检查)。
-          # t2: vbp 8 + GUI 5 = 13 工程编译 → 切 2 片 (每片约 7 例), 再加 -Jobs 并行。
+          # t2: vbp 9 + GUI 5 = 14 工程编译 → 切 2 片 (每片约 7 例), 再加 -Jobs 并行。
           # 分片数按调用次序连续切片, 加用例不必改这里 (总数写不进代码)。
           # 2026-10-24 提速（挂上 objcache 之后的读数，见上面那一步的注释）：bas 四片从
           # 418/271/271/247s 降到 240/207/270/275s ——「每个 runner 自己重编 65 个 RTL .c」

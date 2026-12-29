@@ -2,7 +2,7 @@
 #
 # 触发: .github/workflows/ci_t0.yml 的 t2 job (tag github-test-* / 夜间 cron / 手动 dispatch)
 # 内容两类 (口径 2026-09-20 与用户对齐: 有交互的 GUI 不做自动化, GUI 用例只编译):
-#   1. vbp 控制台工程 8 个: 编译 + 运行 + 输出断言 (无 GUI, 纯 stdout; 串行)
+#   1. vbp 控制台工程 9 个: 编译 + 运行 + 输出断言 (无 GUI, 纯 stdout; 串行)
 #      test_vbman (VBMANLIB) / test_exe_com_bridge (Scripting.Dictionary) 依赖外部 COM, 未注册自动 SKIP
 #   2. GUI vbp 工程 4 个: 只编译不运行 (窗体验证留给本机 T3/L1-L3 体系)
 # 与 tests\run_tests.ps1 的关系: 用例 2026-09-20 cp 自 tests\ (复制而非引用) ——
@@ -13,7 +13,7 @@
 #       [-Shard K -ShardTotal M]
 #   -Jobs 1 (默认) = 今天的串行行为, 逐字输出不变; >1 时 vbp/GUI 在本 runner 内并行 (每 worker
 #   独立输出目录, 判定全部内联)。-Shard/-ShardTotal (默认 0/1 = 不分片) 把 vbp+GUI 切给多 runner。
-#   8/5 清单守卫始终对完整清单校验, 之后只切"执行集"。
+# 9/5 清单守卫始终对完整清单校验, 之后只切"执行集"。
 
 param(
     [string]$C3Path = "",
@@ -257,9 +257,10 @@ Add-VbpTest "test_vbman" "test_vbman\test_vbman.vbp" @("P24-04a:OK", "P24-04b:OK
 # ExeComBridge 03 回归: EXE 工程类实例过 COM 边界 (New bHello 作 Add 的 Variant 实参,
 #   对端 CallByName 晚绑定调用). 修复前在 Add 处 0xC0000005, 修复后 PING-OK + Echo 往返.
 Add-VbpTest "test_exe_com_bridge" "test_exe_com_bridge\test_exe_com_bridge.vbp" @("PING-OK", "EXEB:2/2", "EXE-COM-BRIDGE PASSED") -RequiresCom "Scripting.Dictionary"
+Add-VbpTest "wshom_native" "WSHOMNative\demo\demoWSHOM.vbp" @("Windows Script Host", "Shortcut saved", "ProcessID", "WshNetwork", "UserDomain") -Arch "x86"
 
-if ($script:vbpQueue.Count -ne 8) {
-    Write-Host "[ERROR] vbp 清单数量异常: $($script:vbpQueue.Count) (应为 8)" -ForegroundColor Red
+if ($script:vbpQueue.Count -ne 9) {
+    Write-Host "[ERROR] vbp 清单数量异常: $($script:vbpQueue.Count) (应为 9)" -ForegroundColor Red
     exit 1
 }
 $missing = @($script:vbpQueue | Where-Object { -not (Test-Path $_.VbpFile) })
