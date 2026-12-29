@@ -291,10 +291,22 @@ void CCodeGen::visit(BinaryExpr& node) {
     // error 13); C would emit `int * BSTR` (C2297). Fold String sides through the strict
     // numeric entry vb6_NumVal (same owner as Div / IntDiv / Mod).
     if (node.op == BinaryOp::Sub || node.op == BinaryOp::Mul) {
-        if (inferExprType(*node.left) == Vb6Type::String) {
+        // Only fold sides whose emitted C really is a BSTR. inferExprType alone is not
+        // enough: `With pag` `.Left` falls back to the builtin Left() -> String, yet the
+        // emitter produces vb6_GetControlLeft() (int32_t) — wrapping that in vb6_NumVal
+        // gave C2440 (gifcontrol frmUCtest).
+        auto strSideForNumVal = [&](const std::string& c, const Expr* e) -> bool {
+            if (isBstrReturningCall(c)) return true;
+            if (c.compare(0, 2, "L\"") == 0) return true;
+            if (e && e->kind == ASTNodeKind::IdentifierExpr) {
+                return inferExprType(*const_cast<Expr*>(e)) == Vb6Type::String;
+            }
+            return false;
+        };
+        if (strSideForNumVal(left, node.left.get())) {
             left = "vb6_NumVal(" + left + ")";
         }
-        if (inferExprType(*node.right) == Vb6Type::String) {
+        if (strSideForNumVal(right, node.right.get())) {
             right = "vb6_NumVal(" + right + ")";
         }
     }

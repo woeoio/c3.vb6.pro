@@ -569,24 +569,30 @@
                     if (b == std::string::npos) return false;
                     t = t.substr(b);
                     while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) t.pop_back();
-                    if (t.size() >= 2 && t.front() == '(' && t.back() == ')') {
-                        int d = 0; bool whole = true;
+                    if (t.size() >= 2 && t.front() == '(') {
+                        int d = 0; bool enclosesWhole = false;
                         for (size_t k = 0; k < t.size(); ++k) {
                             if (t[k] == '(') d++;
-                            else if (t[k] == ')') { if (--d == 0 && k + 1 < t.size()) { whole = false; break; } }
+                            else if (t[k] == ')') { d--; if (d == 0) { enclosesWhole = (k + 1 == t.size()); break; } }
                         }
-                        if (!whole) break;
-                        t = t.substr(1, t.size() - 2);
-                        continue;
+                        if (enclosesWhole) { t = t.substr(1, t.size() - 2); continue; }
                     }
                     break;
                 }
-                int d = 0;
+                // Top-level *binary* arithmetic only. `(*data)` / `*p` is a pointer
+                // dereference, not multiplication — treating its leading '*' as an
+                // operator wrapped BSTR args (StrConv/LCase/Len...) into vb6_CStr.
+                int d = 0; bool prevOperand = false;
                 for (size_t k = 0; k < t.size(); ++k) {
                     char c = t[k];
-                    if (c == '(') d++;
-                    else if (c == ')') d--;
-                    else if (d == 0 && (c == '*' || c == '/' || c == '%' || c == '+' || c == '-')) return true;
+                    if (c == '(') { d++; prevOperand = true; continue; }
+                    if (c == ')') { d--; prevOperand = true; continue; }
+                    if (d != 0) continue;
+                    if (c == '*' || c == '/' || c == '%' || c == '+' || c == '-') {
+                        if (prevOperand) return true;
+                    }
+                    if (c == ' ' || c == '\t') continue;
+                    prevOperand = !(c == '*' || c == '&' || c == '!');
                 }
                 return t.compare(0, 18, "vb6_ComGetIntProp(") == 0
                     || t.compare(0, 21, "vb6_ComGetDoubleProp(") == 0
@@ -2257,15 +2263,15 @@
                                     //   `WriteVariantValue vArr(i)` 递归, roles/owner 交 ""、
                                     //   active 交 "True" (参考 exe 交 ["admin","auditor"] 与 true)。
                                     // EBuilder ExpEvaluate: `Push Op2 - Op1` emits the variant
-                                    // value as `(vb6_VarSubV(Op2, Op1))` — isVariantSlot strips
-                                    // the leading '(' but isVariantValueText does not, so it
-                                    // fell into the VT_BSTR arm below (C2440 double→BSTR).
-                                    std::string argValP = argVal;
-                                    while (!argValP.empty() && (argValP[0] == '(' || argValP[0] == ' '))
-                                        argValP.erase(0, 1);
-                                    if (isVariantValueText(argVal) || isVariantValueText(argValP)
-                                        || (node.positional[i]
-                                            && node.positional[i]->kind == ASTNodeKind::BinaryExpr)) {
+                                    // value as `(vb6_VarSubV(Op2, Op1))` — isVariantValueText
+                                    // does not see the leading '('. Route it through the
+                                    // vb6_CVar value wrapper so the original value arm below
+                                    // takes the compound-literal path (identity for VARIANT).
+                                    if (!isVariantValueText(argVal) && node.positional[i]
+                                        && node.positional[i]->kind == ASTNodeKind::BinaryExpr) {
+                                        argVal = "vb6_CVar(" + argVal + ")";
+                                    }
+                                    if (isVariantValueText(argVal)) {
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     } else {
                                         argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(" + argVal + ")})";
