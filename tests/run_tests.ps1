@@ -2177,6 +2177,20 @@ function Test-MsxmlSaxAuthority {
     }
 }
 
+function Test-MsxmlSchemaAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_schema_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_schema_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-MsxmlDsoResAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] msxml_dso_res_authority ... "
@@ -9254,6 +9268,47 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-Vbp 'b970_msxml_sax' "$Tests\b970_msxml_sax\B970.vbp" $b970Needles
     Test-Vbp 'b970_msxml_sax_x86' "$Tests\b970_msxml_sax\B970.vbp" $b970Needles -Arch "x86"
+
+    # b971: ISchema* object model + XMLSchemaCache minimal XSD validation
+    $b971Needles = @(
+        "B971-CACHE-TYPE=XMLSchemaCache",
+        "B971-CACHE=1|urn:t|xs:schema",
+        "B971-VALIDATE-OK=True",
+        "B971-HAS-SCHEMA=True|1",
+        "B971-GETS=True|4096|urn:t|urn:t|1.0|0",
+        "B971-GETS-NONE=True",
+        "B971-EL=1|root|16387|root|True|True",
+        "B971-TYPES=3|Kind|8704|Code|8704",
+        "B971-ATTRS=1|aid|4097",
+        "B971-MISC=0|0|0|0",
+        "B971-DECL=True|16387|root|1|1|False|False|",
+        "B971-DECL-SCHEMA=4096|urn:t|1.0",
+        "B971-CT=9216|0|2|False",
+        "B971-CM=16643|2|item|kind",
+        "B971-P0=item|1|unbounded|8468|integer|True|False",
+        "B971-P1=kind|0|1|8704|Kind",
+        "B971-CTATTR=1|id|2|integer",
+        "B971-ST-KIND=0|0|2|a|b|True|False",
+        "B971-ST-SCHEMA=4096|urn:t",
+        "B971-ST-CODE=2|4|1|[A-Z]+|True|False|False",
+        "B971-ST-KIND2=1|Kind|8704|1|True|False",
+        "B971-VOP-OK=True|0",
+        "B971-VOP-ATTR=False|True|required attribute 'id' is missing",
+        "B971-VOP-INT=False|value 'x' is not valid for type 'integer'",
+        "B971-VOP-AINT=False|value 'abc' is not valid for type 'integer'",
+        "B971-VOP-ENUM=False|value 'z' is not in enumeration",
+        "B971-VOP-EXTRA=False|unexpected element 'bogus'",
+        "B971-VOP-MISS=False|missing required element 'item'",
+        "B971-VALID=0|0",
+        "B971-VALID-BAD=True|unexpected element 'bogus'",
+        "B971-VNODE-BAD=True|unexpected element 'bogus'",
+        "B971-VNODE-OK=0|0",
+        "B971-SCV-BAD=True",
+        "B971-SCV-TYPE=True",
+        "B971-DONE"
+    )
+    Test-Vbp 'b971_msxml_schema' "$Tests\b971_msxml_schema\B971.vbp" $b971Needles
+    Test-Vbp 'b971_msxml_schema_x86' "$Tests\b971_msxml_schema\B971.vbp" $b971Needles -Arch "x86"
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
@@ -21562,6 +21617,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-MsxmlNsSomAuthority }
     if (Enter-StaticShard) { Test-MsxmlDsoResAuthority }
     if (Enter-StaticShard) { Test-MsxmlSaxAuthority }
+    if (Enter-StaticShard) { Test-MsxmlSchemaAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }

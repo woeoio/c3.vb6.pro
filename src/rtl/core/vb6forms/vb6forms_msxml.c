@@ -157,6 +157,10 @@ static BSTR mxBstr(const wchar_t* s) { return SysAllocString(s ? s : L""); }
 #define MX_K_SAXREADER 24
 #define MX_K_SAXATTRS  25
 #define MX_K_SAXLOC    26
+// b971: ISchema* object model (wraps an XSD node) + collections
+#define MX_K_SCHEMAOBJ   27
+#define MX_K_SCHEMAICOLL 28
+#define MX_K_SCHEMASTRCOLL 29
 
 typedef struct MxObj MxObj;
 typedef struct MxNode MxNode;
@@ -1236,6 +1240,7 @@ static void mxDocSetReady(MxDoc* d, int rs) {
     if (changed && d->async) mxDocFireEvent(d, (DISPID)-609);
 }
 
+static int mxDocValidateSchema(MxDoc* d);   // b971 (defined with the schema object model)
 static int mxParseIntoDoc(MxDoc* d, const wchar_t* text) {
     MxParser p;
     memset(&p, 0, sizeof(p));
@@ -1301,6 +1306,10 @@ static int mxParseIntoDoc(MxDoc* d, const wchar_t* text) {
     d->parsed = 1;
     mxDocSetReady(d, 4);
     mxDocSetParseError(d, 0, L"", d->url ? d->url : L"", L"", 0, 0, 0);
+    // b971: validateOnParse — only when a schema cache with entries is attached
+    if (d->validateOnParse && d->schemas && ((MxObj*)d->schemas)->kind == MX_K_SCHEMA) {
+        if (!mxDocValidateSchema(d)) { d->parsed = 0; return 0; }
+    }
     return 1;
 }
 
@@ -3112,6 +3121,25 @@ typedef struct MxSchema {
     int count;
 } MxSchema;
 
+// b971: ISchema* object model — wraps an XSD declaration node inside a registered schema.
+typedef struct MxSchemaObj {
+    MxObj base;
+    MxSchema* owner;   // ref held (persistent child; pins the schema doc)
+    MxNode* node;      // XSD node (ref held) or NULL for built-in types
+    int somType;       // SOMITEM_* value
+    wchar_t* name;     // override name (built-in types) or NULL
+} MxSchemaObj;
+
+typedef struct MxSchemaColl {
+    MxObj base;
+    MxObj* owner;      // ref held (MxSchema)
+    MxNode** nodes;    // item collection nodes
+    int* somTypes;     // parallel SOMITEM_* per node
+    wchar_t** strs;    // string collection
+    int count;
+    int strMode;
+} MxSchemaColl;
+
 typedef struct MxImpl {
     MxObj base;
     MxDoc* doc;     // weak
@@ -3249,6 +3277,27 @@ static void mxFreeOtherObj(MxObj* o) {
             if (s->entries[i].node) mxRelease((MxObj*)s->entries[i].node);
         }
         free(s);
+        break;
+    }
+    case MX_K_SCHEMAOBJ: {
+        MxSchemaObj* so = (MxSchemaObj*)o;
+        if (so->owner) mxRelease((MxObj*)so->owner);
+        if (so->node) mxRelease((MxObj*)so->node);
+        free(so->name);
+        free(so);
+        break;
+    }
+    case MX_K_SCHEMAICOLL:
+    case MX_K_SCHEMASTRCOLL: {
+        MxSchemaColl* c = (MxSchemaColl*)o;
+        if (c->owner) mxRelease(c->owner);
+        free(c->nodes);
+        free(c->somTypes);
+        if (c->strs) {
+            for (int i = 0; i < c->count; i++) free(c->strs[i]);
+            free(c->strs);
+        }
+        free(c);
         break;
     }
     case MX_K_IMPL:
@@ -4235,6 +4284,36 @@ static const MxNameDid kMxSchemaNames[] = {
     { L"validateOnLoad", 1420 }, { L"getSchema", 1421 },
     { L"getDeclaration", 1422 }, { L"GetEnumerator", -4 },
 };
+// b971: ISchema* object model (ISchemaItem + all derived) / ISchemaItemCollection / ISchemaStringCollection
+static const MxNameDid kMxSchemaObjNames[] = {
+    { L"name", 1457 }, { L"namespaceURI", 1459 }, { L"schema", 1467 }, { L"id", 1440 },
+    { L"itemType", 1446 }, { L"unhandledAttributes", 1478 },
+    { L"targetNamespace", 1474 }, { L"version", 1481 }, { L"types", 1477 },
+    { L"elements", 1434 }, { L"attributes", 1427 }, { L"attributeGroups", 1426 },
+    { L"modelGroups", 1456 }, { L"notations", 1460 }, { L"schemaLocations", 1468 },
+    { L"minOccurs", 1455 }, { L"maxOccurs", 1451 }, { L"type", 1476 }, { L"scope", 1469 },
+    { L"defaultValue", 1431 }, { L"fixedValue", 1438 }, { L"isNillable", 1443 },
+    { L"identityConstraints", 1441 }, { L"substitutionGroup", 1471 },
+    { L"substitutionGroupExclusions", 1472 }, { L"disallowedSubstitutions", 1433 },
+    { L"isReference", 1444 }, { L"use", 1479 },
+    { L"baseTypes", 1428 }, { L"final", 1437 }, { L"variety", 1480 }, { L"derivedBy", 1432 },
+    { L"minExclusive", 1452 }, { L"minInclusive", 1453 }, { L"maxExclusive", 1448 }, { L"maxInclusive", 1449 },
+    { L"totalDigits", 1475 }, { L"fractionDigits", 1439 }, { L"length", 1447 }, { L"minLength", 1454 },
+    { L"maxLength", 1450 }, { L"enumeration", 1435 }, { L"whitespace", 1482 }, { L"patterns", 1462 },
+    { L"isAbstract", 1442 }, { L"anyAttribute", 1425 }, { L"contentType", 1430 }, { L"contentModel", 1429 },
+    { L"prohibitedSubstitutions", 1464 }, { L"isValid", 1445 },
+    { L"namespaces", 1458 }, { L"processContents", 1463 }, { L"particles", 1461 },
+    { L"selector", 1470 }, { L"fields", 1436 }, { L"referencedKey", 1466 },
+    { L"systemIdentifier", 1473 }, { L"publicIdentifier", 1465 },
+    { L"writeAnnotation", 1483 },
+};
+static const MxNameDid kMxSchemaICollNames[] = {
+    { L"item", 0 }, { L"length", 1447 }, { L"itemByName", 1423 }, { L"itemByQName", 1424 },
+    { L"GetEnumerator", -4 },
+};
+static const MxNameDid kMxSchemaStrCollNames[] = {
+    { L"item", 0 }, { L"length", 1447 }, { L"GetEnumerator", -4 },
+};
 
 static const MxNameDid kMxImplNames[] = {
     { L"hasFeature", 145 },
@@ -4366,6 +4445,12 @@ static int mxLookupName(int kind, const wchar_t* name) {
         return mxLookupTable(kMxErrColNames, MX_ARRAY_COUNT(kMxErrColNames), name);
     case MX_K_SCHEMA:
         return mxLookupTable(kMxSchemaNames, MX_ARRAY_COUNT(kMxSchemaNames), name);
+    case MX_K_SCHEMAOBJ:
+        return mxLookupTable(kMxSchemaObjNames, MX_ARRAY_COUNT(kMxSchemaObjNames), name);
+    case MX_K_SCHEMAICOLL:
+        return mxLookupTable(kMxSchemaICollNames, MX_ARRAY_COUNT(kMxSchemaICollNames), name);
+    case MX_K_SCHEMASTRCOLL:
+        return mxLookupTable(kMxSchemaStrCollNames, MX_ARRAY_COUNT(kMxSchemaStrCollNames), name);
     case MX_K_IMPL:
         return mxLookupTable(kMxImplNames, MX_ARRAY_COUNT(kMxImplNames), name);
     case MX_K_XHR:
@@ -5260,7 +5345,22 @@ static HRESULT mxInvokeDoc(MxDoc* d, int dispid, WORD flags, DISPPARAMS* dp, VAR
     case 68: case 69: case 70: mxSetObj(result, NULL); return S_OK;
     case 201: mxSetObj(result, (MxObj*)mxDocEnsureSchema(d, 0)); return S_OK;
     case 202: mxSetObj(result, (MxObj*)mxDocEnsureSchema(d, 1)); return S_OK;
-    case 203: case 208: mxSetObj(result, (MxObj*)mxDocEnsureParseErr(d)); return S_OK;
+    case 203: { // validate (against attached schema cache)
+        mxDocValidateSchema(d);
+        mxSetObj(result, (MxObj*)mxDocEnsureParseErr(d));
+        return S_OK;
+    }
+    case 208: { // validateNode(node)
+        void* obj = mxArgObj(mxArgAt(dp, 0));
+        MxNode* node = NULL;
+        if (obj) {
+            int k = ((MxObj*)obj)->kind;
+            if (k == MX_K_NODE || k == MX_K_DOC || k == MX_K_LEGELEM || k == MX_K_LEGDOC) node = (MxNode*)obj;
+        }
+        mxDocValidateNode(d, node);
+        mxSetObj(result, (MxObj*)mxDocEnsureParseErr(d));
+        return S_OK;
+    }
     case 204: { // setProperty(name, value)
         wchar_t* ow0 = NULL; wchar_t* ow1 = NULL;
         const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow0);
@@ -5597,6 +5697,1184 @@ static HRESULT mxInvokeErrCol(MxErrCol* c, int dispid, WORD flags, DISPPARAMS* d
     }
 }
 
+
+// ===========================================================================
+// b971: ISchema* object model + minimal XSD validation
+// ===========================================================================
+
+#define MX_SOM_SCHEMA 4096
+#define MX_SOM_ATTRIBUTE 4097
+#define MX_SOM_ATTRIBUTEGROUP 4098
+#define MX_SOM_NOTATION 4099
+#define MX_SOM_KEY 4353
+#define MX_SOM_KEYREF 4354
+#define MX_SOM_UNIQUE 4355
+#define MX_SOM_SIMPLETYPE 8704
+#define MX_SOM_COMPLEXTYPE 9216
+#define MX_SOM_ANY 16385
+#define MX_SOM_ANYATTRIBUTE 16386
+#define MX_SOM_ELEMENT 16387
+#define MX_SOM_GROUP 16640
+#define MX_SOM_ALL 16641
+#define MX_SOM_CHOICE 16642
+#define MX_SOM_SEQUENCE 16643
+
+typedef struct MxBuiltin { const wchar_t* name; int som; int vt; } MxBuiltin;
+// vt: 0 anyType, 1 string, 2 integer, 3 decimal, 4 bool, 5 float, 6 date
+static const MxBuiltin kMxBuiltins[] = {
+    { L"string", 8485, 1 }, { L"normalizedString", 8480, 1 }, { L"token", 8487, 1 }, { L"anyURI", 8450, 1 },
+    { L"boolean", 8452, 4 }, { L"decimal", 8457, 3 }, { L"float", 8462, 5 }, { L"double", 8458, 5 },
+    { L"integer", 8468, 2 }, { L"int", 8467, 2 }, { L"long", 8470, 2 }, { L"short", 8484, 2 },
+    { L"byte", 8453, 2 }, { L"positiveInteger", 8482, 2 }, { L"nonNegativeInteger", 8478, 2 },
+    { L"negativeInteger", 8475, 2 }, { L"nonPositiveInteger", 8479, 2 }, { L"unsignedInt", 8489, 2 },
+    { L"unsignedLong", 8490, 2 }, { L"unsignedShort", 8491, 2 }, { L"unsignedByte", 8488, 2 },
+    { L"date", 8454, 6 }, { L"dateTime", 8455, 6 }, { L"time", 8486, 6 },
+    { L"base64Binary", 8451, 1 }, { L"hexBinary", 8463, 1 }, { L"NMTOKEN", 8476, 1 },
+    { L"NCName", 8474, 1 }, { L"Name", 8473, 1 }, { L"ID", 8464, 1 },
+    { L"anyType", 8449, 0 }, { L"anySimpleType", 8703, 0 },
+};
+
+static const wchar_t* mxSxLocal(const wchar_t* qname) {
+    if (!qname) return L"";
+    const wchar_t* c = wcschr(qname, L':');
+    return c ? c + 1 : qname;
+}
+static int mxSxNameIs(const wchar_t* qname, const wchar_t* local) {
+    return mxEq(mxSxLocal(qname), local);
+}
+static int mxSxIsElem(MxNode* n, const wchar_t* local) {
+    return n && n->ntype == MX_N_ELEMENT && mxSxNameIs(n->name, local);
+}
+static const wchar_t* mxSxAttr(MxNode* n, const wchar_t* name) {
+    if (!n) return NULL;
+    for (int i = 0; i < n->nattrs; i++) {
+        MxNode* a = n->attrs[i];
+        if (a && a->name && mxEq(a->name, name)) return a->value ? a->value : L"";
+    }
+    return NULL;
+}
+static MxNode* mxSxChild(MxNode* n, const wchar_t* local) {
+    if (!n) return NULL;
+    for (int i = 0; i < n->nkids; i++) {
+        MxNode* k = n->kids[i];
+        if (mxSxIsElem(k, local)) return k;
+    }
+    return NULL;
+}
+static const MxBuiltin* mxSxBuiltin(const wchar_t* qname) {
+    if (!qname || !*qname) return NULL;
+    const wchar_t* loc = mxSxLocal(qname);
+    for (int i = 0; i < MX_ARRAY_COUNT(kMxBuiltins); i++)
+        if (mxEq(kMxBuiltins[i].name, loc)) return &kMxBuiltins[i];
+    return NULL;
+}
+static int mxSxNodeSom(MxNode* n) {
+    if (!n || n->ntype != MX_N_ELEMENT) return 0;
+    const wchar_t* l = mxSxLocal(n->name ? n->name : L"");
+    if (mxEq(l, L"schema")) return MX_SOM_SCHEMA;
+    if (mxEq(l, L"element")) return MX_SOM_ELEMENT;
+    if (mxEq(l, L"attribute")) return MX_SOM_ATTRIBUTE;
+    if (mxEq(l, L"attributeGroup")) return MX_SOM_ATTRIBUTEGROUP;
+    if (mxEq(l, L"complexType")) return MX_SOM_COMPLEXTYPE;
+    if (mxEq(l, L"simpleType")) return MX_SOM_SIMPLETYPE;
+    if (mxEq(l, L"group")) return MX_SOM_GROUP;
+    if (mxEq(l, L"notation")) return MX_SOM_NOTATION;
+    if (mxEq(l, L"any")) return MX_SOM_ANY;
+    if (mxEq(l, L"anyAttribute")) return MX_SOM_ANYATTRIBUTE;
+    if (mxEq(l, L"sequence")) return MX_SOM_SEQUENCE;
+    if (mxEq(l, L"choice")) return MX_SOM_CHOICE;
+    if (mxEq(l, L"all")) return MX_SOM_ALL;
+    if (mxEq(l, L"key")) return MX_SOM_KEY;
+    if (mxEq(l, L"keyref")) return MX_SOM_KEYREF;
+    if (mxEq(l, L"unique")) return MX_SOM_UNIQUE;
+    return 0;
+}
+static MxNode* mxSxSchemaRoot(MxSchema* s, int idx) {
+    if (!s || idx < 0 || idx >= s->count) return NULL;
+    MxNode* n = s->entries[idx].node;
+    if (!n) return NULL;
+    if (n->ntype == MX_N_DOCUMENT) {
+        for (int i = 0; i < n->nkids; i++)
+            if (n->kids[i] && n->kids[i]->ntype == MX_N_ELEMENT) return n->kids[i];
+        return NULL;
+    }
+    return n;
+}
+static MxNode* mxSxFindGlobal(MxSchema* s, const wchar_t* kindLocal, const wchar_t* name) {
+    if (!s || !name || !*name) return NULL;
+    for (int i = 0; i < s->count; i++) {
+        MxNode* root = mxSxSchemaRoot(s, i);
+        if (!root) continue;
+        for (int k = 0; k < root->nkids; k++) {
+            MxNode* c = root->kids[k];
+            if (!mxSxIsElem(c, kindLocal)) continue;
+            const wchar_t* nm = mxSxAttr(c, L"name");
+            if (nm && mxEq(nm, name)) return c;
+        }
+    }
+    return NULL;
+}
+static MxNode* mxSxFindTypeDecl(MxSchema* s, const wchar_t* typeName, int* isComplex) {
+    const wchar_t* loc = mxSxLocal(typeName);
+    MxNode* n = mxSxFindGlobal(s, L"complexType", loc);
+    if (n) { if (isComplex) *isComplex = 1; return n; }
+    n = mxSxFindGlobal(s, L"simpleType", loc);
+    if (n) { if (isComplex) *isComplex = 0; return n; }
+    return NULL;
+}
+
+static MxSchemaObj* mxSxObjNew(MxSchema* owner, MxNode* node, int somType, const wchar_t* nameOverride) {
+    MxSchemaObj* o = (MxSchemaObj*)mxNewObj(MX_K_SCHEMAOBJ, sizeof(MxSchemaObj));
+    if (!o) return NULL;
+    if (owner) { mxAddRef((MxObj*)owner); o->owner = owner; }
+    if (node) { mxAddRef((MxObj*)node); o->node = node; }
+    o->somType = somType;
+    if (nameOverride) o->name = mxDup(nameOverride);
+    return o;
+}
+static MxSchemaColl* mxSxCollNew(MxObj* owner, int strMode) {
+    MxSchemaColl* c = (MxSchemaColl*)mxNewObj(strMode ? MX_K_SCHEMASTRCOLL : MX_K_SCHEMAICOLL, sizeof(MxSchemaColl));
+    if (!c) return NULL;
+    if (owner) { mxAddRef(owner); c->owner = owner; }
+    c->strMode = strMode;
+    return c;
+}
+static void mxSxCollAddNode(MxSchemaColl* c, MxNode* n, int somType) {
+    if (!c || !n) return;
+    MxNode** nn = (MxNode**)realloc(c->nodes, (size_t)(c->count + 1) * sizeof(MxNode*));
+    if (!nn) return;
+    c->nodes = nn;
+    int* nt = (int*)realloc(c->somTypes, (size_t)(c->count + 1) * sizeof(int));
+    if (!nt) return;
+    c->somTypes = nt;
+    c->nodes[c->count] = n;
+    c->somTypes[c->count] = somType;
+    mxAddRef((MxObj*)n);
+    c->count++;
+}
+static void mxSxCollAddStr(MxSchemaColl* c, const wchar_t* s) {
+    if (!c) return;
+    wchar_t** ns = (wchar_t**)realloc(c->strs, (size_t)(c->count + 1) * sizeof(wchar_t*));
+    if (!ns) return;
+    c->strs = ns;
+    c->strs[c->count] = mxDup(s ? s : L"");
+    c->count++;
+}
+static MxSchemaColl* mxSxChildrenColl(MxSchema* owner, MxNode* parent, const wchar_t* local, int somOverride) {
+    MxSchemaColl* c = mxSxCollNew((MxObj*)owner, 0);
+    if (!c || !parent) return c;
+    for (int i = 0; i < parent->nkids; i++) {
+        MxNode* k = parent->kids[i];
+        if (!mxSxIsElem(k, local)) continue;
+        mxSxCollAddNode(c, k, somOverride ? somOverride : mxSxNodeSom(k));
+    }
+    return c;
+}
+static MxSchemaObj* mxSxOwnerSchemaObj(MxSchemaObj* o) {
+    if (!o || !o->owner) return NULL;
+    MxNode* root = mxSxSchemaRoot(o->owner, 0);
+    return mxSxObjNew(o->owner, root, MX_SOM_SCHEMA, NULL);
+}
+static MxSchemaObj* mxSxTypeObj(MxSchema* owner, MxNode* decl) {
+    if (!owner || !decl) return NULL;
+    MxNode* ct = mxSxChild(decl, L"complexType");
+    if (ct) return mxSxObjNew(owner, ct, MX_SOM_COMPLEXTYPE, NULL);
+    MxNode* st = mxSxChild(decl, L"simpleType");
+    if (st) return mxSxObjNew(owner, st, MX_SOM_SIMPLETYPE, NULL);
+    const wchar_t* tn = mxSxAttr(decl, L"type");
+    if (!tn || !*tn) return NULL;
+    const MxBuiltin* b = mxSxBuiltin(tn);
+    if (b) return mxSxObjNew(owner, NULL, b->som, b->name);
+    int isC = 0;
+    MxNode* g = mxSxFindTypeDecl(owner, tn, &isC);
+    if (g) return mxSxObjNew(owner, g, isC ? MX_SOM_COMPLEXTYPE : MX_SOM_SIMPLETYPE, NULL);
+    return NULL;
+}
+
+static void mxSxFail(wchar_t* reason, int cap, const wchar_t* fmt, ...) {
+    if (!reason || cap < 2) return;
+    va_list ap;
+    va_start(ap, fmt);
+    _vsnwprintf(reason, cap - 1, fmt, ap);
+    va_end(ap);
+    reason[cap - 1] = 0;
+}
+static int mxSxIsIntText(const wchar_t* t) {
+    if (!t) return 0;
+    while (*t == L' ' || *t == L'\t' || *t == L'\r' || *t == L'\n') t++;
+    if (*t == L'+' || *t == L'-') t++;
+    if (!*t) return 0;
+    int n = 0;
+    while (*t >= L'0' && *t <= L'9') { t++; n++; }
+    while (*t == L' ' || *t == L'\t' || *t == L'\r' || *t == L'\n') t++;
+    return n > 0 && *t == 0;
+}
+static int mxSxIsDecText(const wchar_t* t) {
+    if (!t) return 0;
+    while (*t == L' ' || *t == L'\t' || *t == L'\r' || *t == L'\n') t++;
+    if (*t == L'+' || *t == L'-') t++;
+    int digits = 0, dot = 0;
+    while (*t) {
+        if (*t >= L'0' && *t <= L'9') { digits++; t++; }
+        else if (*t == L'.' && !dot) { dot = 1; t++; }
+        else break;
+    }
+    while (*t == L' ' || *t == L'\t' || *t == L'\r' || *t == L'\n') t++;
+    return digits > 0 && *t == 0;
+}
+static int mxSxIsDateText(const wchar_t* t) {
+    if (!t) return 0;
+    if (wcslen(t) < 10) return 0;
+    for (int i = 0; i < 10; i++) {
+        if (i == 4 || i == 7) { if (t[i] != L'-') return 0; }
+        else if (t[i] < L'0' || t[i] > L'9') return 0;
+    }
+    return 1;
+}
+static int mxSxValidateSimple(MxSchema* s, MxNode* typeNode, const wchar_t* typeName, const wchar_t* data,
+                              wchar_t* reason, int cap, int depth) {
+    if (depth > 8) return 1;
+    const wchar_t* base = typeName;
+    MxNode* restr = NULL;
+    MxNode* tn = typeNode;
+    if (tn && mxSxIsElem(tn, L"simpleType")) {
+        restr = mxSxChild(tn, L"restriction");
+        if (restr) base = mxSxAttr(restr, L"base");
+        else {
+            MxNode* list = mxSxChild(tn, L"list");
+            if (list) base = mxSxAttr(list, L"itemType");
+            else return 1;   // union / empty simpleType: skip
+        }
+    } else if (tn && mxSxIsElem(tn, L"complexType")) {
+        MxNode* sc = mxSxChild(tn, L"simpleContent");
+        if (!sc) return 1;
+        MxNode* ext = mxSxChild(sc, L"extension");
+        MxNode* res = mxSxChild(sc, L"restriction");
+        if (ext) base = mxSxAttr(ext, L"base");
+        else if (res) { base = mxSxAttr(res, L"base"); restr = res; }
+    }
+    const wchar_t* baseLoc = base ? mxSxLocal(base) : NULL;
+    const MxBuiltin* b = baseLoc ? mxSxBuiltin(baseLoc) : NULL;
+    if (!b && base && *base) {
+        int isC = 0;
+        MxNode* g = mxSxFindTypeDecl(s, base, &isC);
+        if (g && !isC) {
+            if (!mxSxValidateSimple(s, g, NULL, data, reason, cap, depth + 1)) return 0;
+        }
+    } else if (b) {
+        int ok = 1;
+        switch (b->vt) {
+        case 2: ok = mxSxIsIntText(data); break;
+        case 3: case 5: ok = mxSxIsDecText(data); break;
+        case 4: ok = (data && (_wcsicmp(data, L"true") == 0 || _wcsicmp(data, L"false") == 0
+                              || wcscmp(data, L"1") == 0 || wcscmp(data, L"0") == 0)); break;
+        case 6: ok = mxSxIsDateText(data); break;
+        default: ok = 1; break;
+        }
+        if (!ok) {
+            mxSxFail(reason, cap, L"value '%ls' is not valid for type '%ls'", data ? data : L"", b->name);
+            return 0;
+        }
+    }
+    if (restr) {
+        int len = data ? (int)wcslen(data) : 0;
+        int hasEnum = 0, enumHit = 0;
+        for (int i = 0; i < restr->nkids; i++) {
+            MxNode* f = restr->kids[i];
+            if (!f || f->ntype != MX_N_ELEMENT) continue;
+            const wchar_t* fl = mxSxLocal(f->name ? f->name : L"");
+            const wchar_t* val = mxSxAttr(f, L"value");
+            if (!val) continue;
+            if (mxEq(fl, L"enumeration")) {
+                hasEnum = 1;
+                if (data && wcscmp(val, data) == 0) enumHit = 1;
+            } else if (mxEq(fl, L"length")) {
+                if (len != wcstol(val, NULL, 10)) {
+                    mxSxFail(reason, cap, L"length of '%ls' must be %ls", data ? data : L"", val);
+                    return 0;
+                }
+            } else if (mxEq(fl, L"minLength")) {
+                if (len < wcstol(val, NULL, 10)) {
+                    mxSxFail(reason, cap, L"length of '%ls' is less than %ls", data ? data : L"", val);
+                    return 0;
+                }
+            } else if (mxEq(fl, L"maxLength")) {
+                if (len > wcstol(val, NULL, 10)) {
+                    mxSxFail(reason, cap, L"length of '%ls' exceeds %ls", data ? data : L"", val);
+                    return 0;
+                }
+            } else if (mxEq(fl, L"minInclusive") || mxEq(fl, L"maxInclusive")
+                       || mxEq(fl, L"minExclusive") || mxEq(fl, L"maxExclusive")) {
+                double dv = data ? wcstod(data, NULL) : 0.0;
+                double fv = wcstod(val, NULL);
+                if (mxEq(fl, L"minInclusive") && dv < fv) { mxSxFail(reason, cap, L"value '%ls' is less than minInclusive %ls", data ? data : L"", val); return 0; }
+                if (mxEq(fl, L"maxInclusive") && dv > fv) { mxSxFail(reason, cap, L"value '%ls' exceeds maxInclusive %ls", data ? data : L"", val); return 0; }
+                if (mxEq(fl, L"minExclusive") && dv <= fv) { mxSxFail(reason, cap, L"value '%ls' must be greater than %ls", data ? data : L"", val); return 0; }
+                if (mxEq(fl, L"maxExclusive") && dv >= fv) { mxSxFail(reason, cap, L"value '%ls' must be less than %ls", data ? data : L"", val); return 0; }
+            }
+        }
+        if (hasEnum && !enumHit) {
+            mxSxFail(reason, cap, L"value '%ls' is not in enumeration", data ? data : L"");
+            return 0;
+        }
+    }
+    return 1;
+}
+static int mxSxTypeIsValid(MxSchema* s, MxNode* typeNode, MxSchemaObj* obj, const wchar_t* data) {
+    wchar_t reason[256];
+    reason[0] = 0;
+    if (obj && obj->name) return mxSxValidateSimple(s, NULL, obj->name, data, reason, 256, 0);
+    if (typeNode) return mxSxValidateSimple(s, typeNode, NULL, data, reason, 256, 0);
+    return 1;
+}
+
+static int mxSxCheckSchemaDoc(MxSchema* s, MxNode* root, wchar_t* reason, int cap) {
+    if (!root || root->ntype != MX_N_ELEMENT || !mxSxIsElem(root, L"schema")) {
+        mxSxFail(reason, cap, L"Root element must be 'schema'");
+        return 0;
+    }
+    for (int i = 0; i < root->nkids; i++) {
+        MxNode* k = root->kids[i];
+        if (!k || k->ntype != MX_N_ELEMENT) continue;
+        if (mxSxIsElem(k, L"element")) {
+            const wchar_t* nm = mxSxAttr(k, L"name");
+            const wchar_t* rf = mxSxAttr(k, L"ref");
+            if ((!nm || !*nm) && (!rf || !*rf)) { mxSxFail(reason, cap, L"element declaration requires name or ref"); return 0; }
+            const wchar_t* tn = mxSxAttr(k, L"type");
+            if (tn && *tn && !mxSxBuiltin(tn)) {
+                int isC = 0;
+                if (!mxSxFindTypeDecl(s, tn, &isC)) {
+                    mxSxFail(reason, cap, L"undefined type '%ls' for element '%ls'", tn, nm ? nm : L"?");
+                    return 0;
+                }
+            }
+            const wchar_t* mn = mxSxAttr(k, L"minOccurs");
+            const wchar_t* mx = mxSxAttr(k, L"maxOccurs");
+            if (mn && *mn && wcstol(mn, NULL, 10) < 0) { mxSxFail(reason, cap, L"invalid minOccurs '%ls'", mn); return 0; }
+            if (mx && *mx && _wcsicmp(mx, L"unbounded") != 0 && wcstol(mx, NULL, 10) < 0) { mxSxFail(reason, cap, L"invalid maxOccurs '%ls'", mx); return 0; }
+        } else if (mxSxIsElem(k, L"attribute")) {
+            const wchar_t* nm = mxSxAttr(k, L"name");
+            const wchar_t* rf = mxSxAttr(k, L"ref");
+            if ((!nm || !*nm) && (!rf || !*rf)) { mxSxFail(reason, cap, L"attribute declaration requires name or ref"); return 0; }
+            const wchar_t* tn = mxSxAttr(k, L"type");
+            if (tn && *tn && !mxSxBuiltin(tn)) {
+                int isC = 0;
+                if (!mxSxFindTypeDecl(s, tn, &isC)) {
+                    mxSxFail(reason, cap, L"undefined type '%ls' for attribute '%ls'", tn, nm ? nm : L"?");
+                    return 0;
+                }
+            }
+        } else if (mxSxIsElem(k, L"complexType") || mxSxIsElem(k, L"simpleType")) {
+            const wchar_t* nm = mxSxAttr(k, L"name");
+            if (!nm || !*nm) { mxSxFail(reason, cap, L"global type requires a name"); return 0; }
+            if (mxSxIsElem(k, L"simpleType")) {
+                MxNode* r = mxSxChild(k, L"restriction");
+                if (r) {
+                    const wchar_t* base = mxSxAttr(r, L"base");
+                    if (base && *base && !mxSxBuiltin(base)) {
+                        int isC = 0;
+                        if (!mxSxFindTypeDecl(s, base, &isC)) { mxSxFail(reason, cap, L"undefined base type '%ls'", base); return 0; }
+                    }
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+static MxNode* mxSxResolveElementDecl(MxSchema* s, MxNode* decl) {
+    if (!decl) return NULL;
+    const wchar_t* ref = mxSxAttr(decl, L"ref");
+    if (ref && *ref) {
+        MxNode* g = mxSxFindGlobal(s, L"element", mxSxLocal(ref));
+        if (g) return g;
+    }
+    return decl;
+}
+static const wchar_t* mxSxDeclName(MxNode* decl) {
+    if (!decl) return NULL;
+    const wchar_t* nm = mxSxAttr(decl, L"name");
+    if (nm && *nm) return mxSxLocal(nm);
+    const wchar_t* ref = mxSxAttr(decl, L"ref");
+    if (ref && *ref) return mxSxLocal(ref);
+    return NULL;
+}
+static int mxSxOccurs(MxNode* decl, int isMax) {
+    const wchar_t* v = mxSxAttr(decl, isMax ? L"maxOccurs" : L"minOccurs");
+    if (!v || !*v) return 1;
+    if (isMax && _wcsicmp(v, L"unbounded") == 0) return 1000000;
+    int n = (int)wcstol(v, NULL, 10);
+    return n < 0 ? 0 : n;
+}
+static int mxSxValidateElement(MxSchema* s, MxNode* el, MxNode* decl, wchar_t* reason, int cap, int depth);
+
+static int mxSxValidateContentModel(MxSchema* s, MxNode* el, MxNode* model, wchar_t* reason, int cap, int depth) {
+    int kidCount = 0;
+    for (int i = 0; i < el->nkids; i++)
+        if (el->kids[i] && el->kids[i]->ntype == MX_N_ELEMENT) kidCount++;
+    int isSeq = mxSxIsElem(model, L"sequence");
+    int isChoice = mxSxIsElem(model, L"choice");
+    int isAll = mxSxIsElem(model, L"all");
+    MxNode* decls[256];
+    int nd = 0;
+    for (int i = 0; i < model->nkids && nd < 256; i++) {
+        MxNode* k = model->kids[i];
+        if (mxSxIsElem(k, L"element") || mxSxIsElem(k, L"any")) decls[nd++] = k;
+    }
+    if (isSeq) {
+        int ki = 0;
+        for (int di = 0; di < nd; di++) {
+            MxNode* d = decls[di];
+            int mn = mxSxOccurs(d, 0);
+            int mx = mxSxOccurs(d, 1);
+            int cnt = 0;
+            if (mxSxIsElem(d, L"any")) {
+                while (ki < el->nkids && cnt < mx) {
+                    MxNode* kid = el->kids[ki];
+                    ki++;
+                    if (kid && kid->ntype == MX_N_ELEMENT) cnt++;
+                }
+            } else {
+                const wchar_t* dn = mxSxDeclName(d);
+                while (cnt < mx) {
+                    while (ki < el->nkids && (!el->kids[ki] || el->kids[ki]->ntype != MX_N_ELEMENT)) ki++;
+                    if (ki >= el->nkids) break;
+                    MxNode* kid = el->kids[ki];
+                    if (!dn || !mxEq(mxSxLocal(kid->name ? kid->name : L""), dn)) break;
+                    if (!mxSxValidateElement(s, kid, mxSxResolveElementDecl(s, d), reason, cap, depth + 1)) return 0;
+                    ki++;
+                    cnt++;
+                }
+            }
+            if (cnt < mn) {
+                mxSxFail(reason, cap, L"missing required element '%ls'", mxSxDeclName(d) ? mxSxDeclName(d) : L"?");
+                return 0;
+            }
+        }
+        while (ki < el->nkids && (!el->kids[ki] || el->kids[ki]->ntype != MX_N_ELEMENT)) ki++;
+        if (ki < el->nkids) {
+            MxNode* kid = el->kids[ki];
+            mxSxFail(reason, cap, L"unexpected element '%ls'", mxSxLocal(kid->name ? kid->name : L""));
+            return 0;
+        }
+        return 1;
+    }
+    if (isChoice) {
+        int mn = mxSxOccurs(model, 0);
+        int mx = mxSxOccurs(model, 1);
+        if (kidCount < mn || kidCount > mx) {
+            mxSxFail(reason, cap, L"choice particle count %d out of range", kidCount);
+            return 0;
+        }
+        for (int i = 0; i < el->nkids; i++) {
+            MxNode* kid = el->kids[i];
+            if (!kid || kid->ntype != MX_N_ELEMENT) continue;
+            int matched = 0;
+            for (int di = 0; di < nd; di++) {
+                MxNode* d = decls[di];
+                if (mxSxIsElem(d, L"any")) { matched = 1; break; }
+                const wchar_t* dn = mxSxDeclName(d);
+                if (dn && mxEq(mxSxLocal(kid->name ? kid->name : L""), dn)) {
+                    if (!mxSxValidateElement(s, kid, mxSxResolveElementDecl(s, d), reason, cap, depth + 1)) return 0;
+                    matched = 1;
+                    break;
+                }
+            }
+            if (!matched) {
+                mxSxFail(reason, cap, L"element '%ls' not allowed in choice", mxSxLocal(kid->name ? kid->name : L""));
+                return 0;
+            }
+        }
+        return 1;
+    }
+    if (isAll) {
+        int seen[256];
+        memset(seen, 0, sizeof(seen));
+        for (int i = 0; i < el->nkids; i++) {
+            MxNode* kid = el->kids[i];
+            if (!kid || kid->ntype != MX_N_ELEMENT) continue;
+            int matched = 0;
+            for (int di = 0; di < nd; di++) {
+                const wchar_t* dn = mxSxDeclName(decls[di]);
+                if (dn && mxEq(mxSxLocal(kid->name ? kid->name : L""), dn)) {
+                    if (seen[di]) { mxSxFail(reason, cap, L"element '%ls' occurs more than once", dn); return 0; }
+                    seen[di] = 1;
+                    if (!mxSxValidateElement(s, kid, mxSxResolveElementDecl(s, decls[di]), reason, cap, depth + 1)) return 0;
+                    matched = 1;
+                    break;
+                }
+            }
+            if (!matched) {
+                mxSxFail(reason, cap, L"element '%ls' not allowed in all", mxSxLocal(kid->name ? kid->name : L""));
+                return 0;
+            }
+        }
+        for (int di = 0; di < nd; di++) {
+            int mn = mxSxOccurs(decls[di], 0);
+            if (mn > 0 && !seen[di]) {
+                mxSxFail(reason, cap, L"missing required element '%ls'", mxSxDeclName(decls[di]) ? mxSxDeclName(decls[di]) : L"?");
+                return 0;
+            }
+        }
+        return 1;
+    }
+    return 1;
+}
+
+static int mxSxValidateElement(MxSchema* s, MxNode* el, MxNode* decl, wchar_t* reason, int cap, int depth) {
+    if (depth > 32) return 1;
+    decl = mxSxResolveElementDecl(s, decl);
+    if (!decl) return 1;
+    MxNode* inlineCT = mxSxChild(decl, L"complexType");
+    MxNode* inlineST = mxSxChild(decl, L"simpleType");
+    const wchar_t* typeName = mxSxAttr(decl, L"type");
+    MxNode* ctNode = NULL;
+    MxNode* stNode = NULL;
+    if (inlineCT) ctNode = inlineCT;
+    else if (inlineST) stNode = inlineST;
+    else if (typeName && *typeName) {
+        const MxBuiltin* b = mxSxBuiltin(typeName);
+        if (b) {
+            if (b->vt == 0) return 1;
+            for (int i = 0; i < el->nkids; i++)
+                if (el->kids[i] && el->kids[i]->ntype == MX_N_ELEMENT) {
+                    mxSxFail(reason, cap, L"element '%ls' of simple type '%ls' has child elements",
+                             mxSxLocal(el->name ? el->name : L""), b->name);
+                    return 0;
+                }
+            wchar_t* text = mxNodeTextAlloc(el);
+            int ok = mxSxValidateSimple(s, NULL, b->name, text ? text : L"", reason, cap, 0);
+            free(text);
+            return ok;
+        }
+        int isC = 0;
+        MxNode* g = mxSxFindTypeDecl(s, typeName, &isC);
+        if (g) { if (isC) ctNode = g; else stNode = g; }
+        else return 1;
+    } else {
+        return 1;
+    }
+    if (stNode) {
+        for (int i = 0; i < el->nkids; i++)
+            if (el->kids[i] && el->kids[i]->ntype == MX_N_ELEMENT) {
+                mxSxFail(reason, cap, L"element '%ls' of simple type has child elements",
+                         mxSxLocal(el->name ? el->name : L""));
+                return 0;
+            }
+        wchar_t* text = mxNodeTextAlloc(el);
+        int ok = mxSxValidateSimple(s, stNode, NULL, text ? text : L"", reason, cap, 0);
+        free(text);
+        return ok;
+    }
+    if (ctNode) {
+        MxNode* sc = mxSxChild(ctNode, L"simpleContent");
+        if (sc) {
+            MxNode* ext = mxSxChild(sc, L"extension");
+            MxNode* res = mxSxChild(sc, L"restriction");
+            const wchar_t* base = ext ? mxSxAttr(ext, L"base") : (res ? mxSxAttr(res, L"base") : NULL);
+            if (base && *base) {
+                const MxBuiltin* b = mxSxBuiltin(base);
+                if (b && b->vt != 0) {
+                    wchar_t* text = mxNodeTextAlloc(el);
+                    int ok = mxSxValidateSimple(s, NULL, b->name, text ? text : L"", reason, cap, 0);
+                    free(text);
+                    if (!ok) return 0;
+                } else if (!b) {
+                    int isC = 0;
+                    MxNode* g = mxSxFindTypeDecl(s, base, &isC);
+                    if (g && !isC) {
+                        wchar_t* text = mxNodeTextAlloc(el);
+                        int ok = mxSxValidateSimple(s, g, NULL, text ? text : L"", reason, cap, 0);
+                        free(text);
+                        if (!ok) return 0;
+                    }
+                }
+            }
+        }
+        int hasAnyAttr = mxSxChild(ctNode, L"anyAttribute") != NULL;
+        MxNode* attrs[128];
+        int na = 0;
+        for (int i = 0; i < ctNode->nkids && na < 128; i++) {
+            MxNode* k = ctNode->kids[i];
+            if (mxSxIsElem(k, L"attribute")) attrs[na++] = k;
+            else if (mxSxIsElem(k, L"complexContent") || mxSxIsElem(k, L"simpleContent")) {
+                MxNode* ext = mxSxChild(k, L"extension");
+                MxNode* res = mxSxChild(k, L"restriction");
+                MxNode* h = ext ? ext : res;
+                if (h) for (int j = 0; j < h->nkids && na < 128; j++)
+                    if (mxSxIsElem(h->kids[j], L"attribute")) attrs[na++] = h->kids[j];
+            }
+        }
+        for (int ai = 0; ai < na; ai++) {
+            MxNode* ad = attrs[ai];
+            const wchar_t* use = mxSxAttr(ad, L"use");
+            int required = use && _wcsicmp(use, L"required") == 0;
+            const wchar_t* nm = mxSxAttr(ad, L"name");
+            if (!nm || !*nm) {
+                const wchar_t* rf = mxSxAttr(ad, L"ref");
+                nm = rf ? mxSxLocal(rf) : NULL;
+            }
+            if (!nm) continue;
+            MxNode* av = mxAttrFind(el, nm);
+            if (!av) {
+                if (required) { mxSxFail(reason, cap, L"required attribute '%ls' is missing", nm); return 0; }
+                continue;
+            }
+            const wchar_t* at = mxSxAttr(ad, L"type");
+            if (at && *at) {
+                const MxBuiltin* b = mxSxBuiltin(at);
+                if (b && b->vt != 0) {
+                    if (!mxSxValidateSimple(s, NULL, b->name, av->value ? av->value : L"", reason, cap, 0)) return 0;
+                } else if (!b) {
+                    int isC = 0;
+                    MxNode* g = mxSxFindTypeDecl(s, at, &isC);
+                    if (g && !isC && !mxSxValidateSimple(s, g, NULL, av->value ? av->value : L"", reason, cap, 0)) return 0;
+                }
+            }
+        }
+        if (!hasAnyAttr) {
+            for (int ai = 0; ai < el->nattrs; ai++) {
+                MxNode* a = el->attrs[ai];
+                if (!a || !a->name) continue;
+                if (_wcsnicmp(a->name, L"xmlns", 5) == 0) continue;
+                if (a->name[0] == L'x' && a->name[1] == L's' && a->name[2] == L'i' && a->name[3] == L':') continue;
+                int found = 0;
+                for (int k = 0; k < na; k++) {
+                    const wchar_t* nm = mxSxAttr(attrs[k], L"name");
+                    if (!nm || !*nm) {
+                        const wchar_t* rf = mxSxAttr(attrs[k], L"ref");
+                        nm = rf ? mxSxLocal(rf) : NULL;
+                    }
+                    if (nm && mxEq(nm, a->name)) { found = 1; break; }
+                }
+                if (!found) { mxSxFail(reason, cap, L"attribute '%ls' is not allowed", a->name); return 0; }
+            }
+        }
+        MxNode* model = mxSxChild(ctNode, L"sequence");
+        if (!model) model = mxSxChild(ctNode, L"choice");
+        if (!model) model = mxSxChild(ctNode, L"all");
+        if (!model) {
+            MxNode* cc = mxSxChild(ctNode, L"complexContent");
+            if (cc) {
+                MxNode* ext = mxSxChild(cc, L"extension");
+                MxNode* res = mxSxChild(cc, L"restriction");
+                MxNode* h = ext ? ext : res;
+                if (h) {
+                    model = mxSxChild(h, L"sequence");
+                    if (!model) model = mxSxChild(h, L"choice");
+                    if (!model) model = mxSxChild(h, L"all");
+                }
+            }
+        }
+        if (model) {
+            if (!mxSxValidateContentModel(s, el, model, reason, cap, depth)) return 0;
+        } else {
+            for (int i = 0; i < el->nkids; i++)
+                if (el->kids[i] && el->kids[i]->ntype == MX_N_ELEMENT) {
+                    mxSxFail(reason, cap, L"element '%ls' is not allowed",
+                             mxSxLocal(el->kids[i]->name ? el->kids[i]->name : L""));
+                    return 0;
+                }
+        }
+    }
+    return 1;
+}
+
+static int mxDocValidateSchema(MxDoc* d) {
+    if (!d || !d->schemas) return 1;
+    if (((MxObj*)d->schemas)->kind != MX_K_SCHEMA) return 1;
+    MxSchema* s = (MxSchema*)d->schemas;
+    if (s->count == 0) return 1;
+    MxNode* root = NULL;
+    for (int i = 0; i < ((MxNode*)d)->nkids; i++)
+        if (((MxNode*)d)->kids[i] && ((MxNode*)d)->kids[i]->ntype == MX_N_ELEMENT) { root = ((MxNode*)d)->kids[i]; break; }
+    wchar_t reason[256];
+    reason[0] = 0;
+    if (!root) {
+        mxSxFail(reason, 256, L"document has no root element");
+    } else {
+        const wchar_t* rn = mxSxLocal(root->name ? root->name : L"");
+        MxNode* decl = mxSxFindGlobal(s, L"element", rn);
+        if (!decl) mxSxFail(reason, 256, L"No matching global declaration for element '%ls'", rn);
+        else if (!mxSxValidateElement(s, root, decl, reason, 256, 0)) { /* reason set */ }
+    }
+    if (reason[0]) {
+        mxDocSetParseError(d, (int)0xC00CE508, reason, d->url ? d->url : L"", L"", 0, 0, 0);
+        return 0;
+    }
+    mxDocSetParseError(d, 0, L"", d->url ? d->url : L"", L"", 0, 0, 0);
+    return 1;
+}
+
+static int mxDocValidateNode(MxDoc* d, MxNode* node) {
+    if (!d || !node) return 0;
+    if (node->ntype == MX_N_DOCUMENT) return mxDocValidateSchema(d);
+    MxSchema* s = (d->schemas && ((MxObj*)d->schemas)->kind == MX_K_SCHEMA) ? (MxSchema*)d->schemas : NULL;
+    wchar_t reason[256];
+    reason[0] = 0;
+    if (!s || s->count == 0) {
+        mxDocSetParseError(d, 0, L"", d->url ? d->url : L"", L"", 0, 0, 0);
+        return 1;
+    }
+    const wchar_t* rn = mxSxLocal(node->name ? node->name : L"");
+    MxNode* decl = mxSxFindGlobal(s, L"element", rn);
+    if (!decl) mxSxFail(reason, 256, L"No matching global declaration for element '%ls'", rn);
+    else if (!mxSxValidateElement(s, node, decl, reason, 256, 0)) { /* reason set */ }
+    if (reason[0]) {
+        mxDocSetParseError(d, (int)0xC00CE508, reason, d->url ? d->url : L"", L"", 0, 0, 0);
+        return 0;
+    }
+    mxDocSetParseError(d, 0, L"", d->url ? d->url : L"", L"", 0, 0, 0);
+    return 1;
+}
+
+static HRESULT mxInvokeSchemaObj(MxSchemaObj* o, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    (void)flags;
+    MxNode* n = o->node;
+    MxSchema* s = o->owner;
+    MxNode* root = mxSxSchemaRoot(s, 0);
+    switch (dispid) {
+    case 1457: { // name
+        if (o->name) { mxSetBstr(result, o->name); return S_OK; }
+        if (o->somType == MX_SOM_SCHEMA) { mxSetBstr(result, L""); return S_OK; }
+        const wchar_t* nm = n ? mxSxAttr(n, L"name") : NULL;
+        if (!nm || !*nm) {
+            const wchar_t* rf = n ? mxSxAttr(n, L"ref") : NULL;
+            nm = rf ? mxSxLocal(rf) : L"";
+        }
+        mxSetBstr(result, nm ? nm : L"");
+        return S_OK;
+    }
+    case 1459: { // namespaceURI
+        const wchar_t* tns = root ? mxSxAttr(root, L"targetNamespace") : NULL;
+        mxSetBstr(result, tns ? tns : L"");
+        return S_OK;
+    }
+    case 1467: { // schema
+        mxSetObjTake(result, (MxObj*)mxSxOwnerSchemaObj(o));
+        return S_OK;
+    }
+    case 1440: {
+        const wchar_t* id = n ? mxSxAttr(n, L"id") : NULL;
+        mxSetBstr(result, id ? id : L"");
+        return S_OK;
+    }
+    case 1446: mxSetInt(result, o->somType); return S_OK;
+    case 1478: mxSetObj(result, NULL); return S_OK;
+    case 1483: mxSetBool(result, 0); return S_OK;
+    case 1474: {
+        const wchar_t* t = n ? mxSxAttr(n, L"targetNamespace") : NULL;
+        mxSetBstr(result, t ? t : L"");
+        return S_OK;
+    }
+    case 1481: {
+        const wchar_t* v = n ? mxSxAttr(n, L"version") : NULL;
+        mxSetBstr(result, v ? v : L"");
+        return S_OK;
+    }
+    case 1434: mxSetObjTake(result, (MxObj*)mxSxChildrenColl(s, n, L"element", MX_SOM_ELEMENT)); return S_OK;
+    case 1427: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 0);
+        if (c && n) {
+            for (int i = 0; i < n->nkids; i++) {
+                MxNode* k = n->kids[i];
+                if (mxSxIsElem(k, L"attribute")) mxSxCollAddNode(c, k, MX_SOM_ATTRIBUTE);
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1477: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 0);
+        if (c && n) {
+            for (int i = 0; i < n->nkids; i++) {
+                MxNode* k = n->kids[i];
+                if (mxSxIsElem(k, L"complexType")) mxSxCollAddNode(c, k, MX_SOM_COMPLEXTYPE);
+                else if (mxSxIsElem(k, L"simpleType")) mxSxCollAddNode(c, k, MX_SOM_SIMPLETYPE);
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1426: mxSetObjTake(result, (MxObj*)mxSxChildrenColl(s, n, L"attributeGroup", MX_SOM_ATTRIBUTEGROUP)); return S_OK;
+    case 1456: mxSetObjTake(result, (MxObj*)mxSxChildrenColl(s, n, L"group", MX_SOM_GROUP)); return S_OK;
+    case 1460: mxSetObjTake(result, (MxObj*)mxSxChildrenColl(s, n, L"notation", MX_SOM_NOTATION)); return S_OK;
+    case 1468: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 1);
+        if (c && n) {
+            for (int i = 0; i < n->nkids; i++) {
+                MxNode* k = n->kids[i];
+                if (mxSxIsElem(k, L"include") || mxSxIsElem(k, L"import") || mxSxIsElem(k, L"redefine")) {
+                    const wchar_t* sl = mxSxAttr(k, L"schemaLocation");
+                    if (sl) mxSxCollAddStr(c, sl);
+                }
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1455: {
+        const wchar_t* v = n ? mxSxAttr(n, L"minOccurs") : NULL;
+        mxSetInt(result, v && *v ? (int)wcstol(v, NULL, 10) : 1);
+        return S_OK;
+    }
+    case 1451: {
+        const wchar_t* v = n ? mxSxAttr(n, L"maxOccurs") : NULL;
+        if (v && _wcsicmp(v, L"unbounded") == 0) mxSetBstr(result, L"unbounded");
+        else mxSetInt(result, v && *v ? (int)wcstol(v, NULL, 10) : 1);
+        return S_OK;
+    }
+    case 1476: mxSetObjTake(result, (MxObj*)mxSxTypeObj(s, n)); return S_OK;
+    case 1469: mxSetObj(result, NULL); return S_OK;
+    case 1431: {
+        const wchar_t* v = n ? mxSxAttr(n, L"default") : NULL;
+        mxSetBstr(result, v ? v : L"");
+        return S_OK;
+    }
+    case 1438: {
+        const wchar_t* v = n ? mxSxAttr(n, L"fixed") : NULL;
+        mxSetBstr(result, v ? v : L"");
+        return S_OK;
+    }
+    case 1443: {
+        const wchar_t* v = n ? mxSxAttr(n, L"nillable") : NULL;
+        mxSetBool(result, v && _wcsicmp(v, L"true") == 0 ? -1 : 0);
+        return S_OK;
+    }
+    case 1444: {
+        const wchar_t* v = n ? mxSxAttr(n, L"ref") : NULL;
+        mxSetBool(result, v && *v ? -1 : 0);
+        return S_OK;
+    }
+    case 1479: {
+        const wchar_t* v = n ? mxSxAttr(n, L"use") : NULL;
+        int u = 0;
+        if (v && _wcsicmp(v, L"required") == 0) u = 2;
+        else if (v && _wcsicmp(v, L"prohibited") == 0) u = 1;
+        mxSetInt(result, u);
+        return S_OK;
+    }
+    case 1441: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 0);
+        if (c && n) {
+            for (int i = 0; i < n->nkids; i++) {
+                MxNode* k = n->kids[i];
+                if (mxSxIsElem(k, L"key")) mxSxCollAddNode(c, k, MX_SOM_KEY);
+                else if (mxSxIsElem(k, L"keyref")) mxSxCollAddNode(c, k, MX_SOM_KEYREF);
+                else if (mxSxIsElem(k, L"unique")) mxSxCollAddNode(c, k, MX_SOM_UNIQUE);
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1471: mxSetObj(result, NULL); return S_OK;
+    case 1472: case 1433: case 1437: case 1464: mxSetInt(result, 0); return S_OK;
+    case 1428: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 0);
+        if (c && n) {
+            const wchar_t* base = NULL;
+            MxNode* restr = mxSxChild(n, L"restriction");
+            if (restr) base = mxSxAttr(restr, L"base");
+            MxNode* ext = mxSxChild(n, L"extension");
+            if (ext) base = mxSxAttr(ext, L"base");
+            MxNode* sc = mxSxChild(n, L"simpleContent");
+            if (sc) {
+                MxNode* e2 = mxSxChild(sc, L"extension");
+                MxNode* r2 = mxSxChild(sc, L"restriction");
+                if (e2) base = mxSxAttr(e2, L"base");
+                if (r2) base = mxSxAttr(r2, L"base");
+            }
+            if (base && *base && !mxSxBuiltin(base)) {
+                int isC = 0;
+                MxNode* g = mxSxFindTypeDecl(s, base, &isC);
+                if (g) mxSxCollAddNode(c, g, isC ? MX_SOM_COMPLEXTYPE : MX_SOM_SIMPLETYPE);
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1480: {
+        int v = -1;
+        if (o->somType == MX_SOM_SIMPLETYPE) v = 0;
+        mxSetInt(result, v);
+        return S_OK;
+    }
+    case 1432: {
+        int d = 0;
+        if (n && mxSxChild(n, L"restriction")) d = 4;
+        else if (n && mxSxChild(n, L"extension")) d = 2;
+        mxSetInt(result, d);
+        return S_OK;
+    }
+    case 1452: case 1453: case 1448: case 1449: {
+        const wchar_t* want = (dispid == 1452) ? L"minExclusive" : (dispid == 1453) ? L"minInclusive"
+                            : (dispid == 1448) ? L"maxExclusive" : L"maxInclusive";
+        const wchar_t* val = NULL;
+        if (n) {
+            MxNode* f = mxSxChild(n, want);
+            if (!f) { MxNode* r = mxSxChild(n, L"restriction"); if (r) f = mxSxChild(r, want); }
+            if (f) val = mxSxAttr(f, L"value");
+        }
+        if (val) mxSetBstr(result, val); else mxSetNull(result);
+        return S_OK;
+    }
+    case 1475: case 1439: case 1447: case 1454: case 1450: {
+        const wchar_t* want = (dispid == 1475) ? L"totalDigits" : (dispid == 1439) ? L"fractionDigits"
+                            : (dispid == 1447) ? L"length" : (dispid == 1454) ? L"minLength" : L"maxLength";
+        const wchar_t* val = NULL;
+        if (n) {
+            MxNode* f = mxSxChild(n, want);
+            if (!f) { MxNode* r = mxSxChild(n, L"restriction"); if (r) f = mxSxChild(r, want); }
+            if (f) val = mxSxAttr(f, L"value");
+        }
+        if (val) mxSetInt(result, (int)wcstol(val, NULL, 10)); else mxSetNull(result);
+        return S_OK;
+    }
+    case 1435: case 1462: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 1);
+        const wchar_t* want = (dispid == 1435) ? L"enumeration" : L"pattern";
+        if (c && n) {
+            MxNode* holder = n;
+            MxNode* r = mxSxChild(n, L"restriction");
+            if (r) holder = r;
+            for (int i = 0; i < holder->nkids; i++) {
+                MxNode* k = holder->kids[i];
+                if (!mxSxIsElem(k, want)) continue;
+                const wchar_t* val = mxSxAttr(k, L"value");
+                if (val) mxSxCollAddStr(c, val);
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1482: {
+        const wchar_t* val = NULL;
+        if (n) {
+            MxNode* f = mxSxChild(n, L"whitespace");
+            if (!f) { MxNode* r = mxSxChild(n, L"restriction"); if (r) f = mxSxChild(r, L"whitespace"); }
+            if (f) val = mxSxAttr(f, L"value");
+        }
+        int w = -1;
+        if (val) {
+            if (_wcsicmp(val, L"preserve") == 0) w = 0;
+            else if (_wcsicmp(val, L"replace") == 0) w = 1;
+            else if (_wcsicmp(val, L"collapse") == 0) w = 2;
+        }
+        mxSetInt(result, w);
+        return S_OK;
+    }
+    case 1442: {
+        const wchar_t* v = n ? mxSxAttr(n, L"abstract") : NULL;
+        mxSetBool(result, v && _wcsicmp(v, L"true") == 0 ? -1 : 0);
+        return S_OK;
+    }
+    case 1425: {
+        MxNode* aa = n ? mxSxChild(n, L"anyAttribute") : NULL;
+        mxSetObjTake(result, aa ? (MxObj*)mxSxObjNew(s, aa, MX_SOM_ANYATTRIBUTE, NULL) : NULL);
+        return S_OK;
+    }
+    case 1430: {
+        int ct = 0;
+        if (o->somType == MX_SOM_COMPLEXTYPE && n) {
+            if (mxSxChild(n, L"simpleContent")) ct = 1;
+            else if (mxSxChild(n, L"sequence") || mxSxChild(n, L"choice") || mxSxChild(n, L"all")) ct = 2;
+            else if (n->nkids > 0) ct = 2;
+        }
+        mxSetInt(result, ct);
+        return S_OK;
+    }
+    case 1429: {
+        MxNode* mg = NULL;
+        if (n) {
+            mg = mxSxChild(n, L"sequence");
+            if (!mg) mg = mxSxChild(n, L"choice");
+            if (!mg) mg = mxSxChild(n, L"all");
+        }
+        mxSetObjTake(result, mg ? (MxObj*)mxSxObjNew(s, mg, mxSxNodeSom(mg), NULL) : NULL);
+        return S_OK;
+    }
+    case 1458: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 1);
+        if (c && n) {
+            const wchar_t* ns = mxSxAttr(n, L"namespace");
+            if (ns && *ns) {
+                const wchar_t* p = ns;
+                while (*p) {
+                    const wchar_t* sp = p;
+                    while (*sp && *sp != L' ') sp++;
+                    if (sp > p) {
+                        wchar_t* t = mxDupN(p, (int)(sp - p));
+                        mxSxCollAddStr(c, t);
+                        free(t);
+                    }
+                    p = (*sp) ? sp + 1 : sp;
+                }
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1463: {
+        const wchar_t* v = n ? mxSxAttr(n, L"processContents") : NULL;
+        int pc = 3;
+        if (v) {
+            if (_wcsicmp(v, L"none") == 0) pc = 0;
+            else if (_wcsicmp(v, L"skip") == 0) pc = 1;
+            else if (_wcsicmp(v, L"lax") == 0) pc = 2;
+            else if (_wcsicmp(v, L"strict") == 0) pc = 3;
+        }
+        mxSetInt(result, pc);
+        return S_OK;
+    }
+    case 1461: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 0);
+        if (c && n) {
+            for (int i = 0; i < n->nkids; i++) {
+                MxNode* k = n->kids[i];
+                if (k->ntype != MX_N_ELEMENT) continue;
+                if (mxSxIsElem(k, L"element") || mxSxIsElem(k, L"any") || mxSxIsElem(k, L"sequence")
+                    || mxSxIsElem(k, L"choice") || mxSxIsElem(k, L"all") || mxSxIsElem(k, L"group"))
+                    mxSxCollAddNode(c, k, mxSxNodeSom(k));
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1470: {
+        const wchar_t* v = NULL;
+        if (n) {
+            MxNode* sel = mxSxChild(n, L"selector");
+            if (sel) v = mxSxAttr(sel, L"xpath");
+        }
+        mxSetBstr(result, v ? v : L"");
+        return S_OK;
+    }
+    case 1436: {
+        MxSchemaColl* c = mxSxCollNew((MxObj*)s, 1);
+        if (c && n) {
+            for (int i = 0; i < n->nkids; i++) {
+                MxNode* k = n->kids[i];
+                if (!mxSxIsElem(k, L"field")) continue;
+                const wchar_t* v = mxSxAttr(k, L"xpath");
+                if (v) mxSxCollAddStr(c, v);
+            }
+        }
+        mxSetObjTake(result, (MxObj*)c);
+        return S_OK;
+    }
+    case 1466: mxSetObj(result, NULL); return S_OK;
+    case 1473: {
+        const wchar_t* v = n ? mxSxAttr(n, L"system") : NULL;
+        mxSetBstr(result, v ? v : L"");
+        return S_OK;
+    }
+    case 1465: {
+        const wchar_t* v = n ? mxSxAttr(n, L"public") : NULL;
+        mxSetBstr(result, v ? v : L"");
+        return S_OK;
+    }
+    case 1445: {
+        wchar_t* ow = NULL;
+        const wchar_t* data = mxArgStr(mxArgAt(dp, 0), &ow);
+        int ok = mxSxTypeIsValid(s, n, o, data ? data : L"");
+        if (ow) free(ow);
+        mxSetBool(result, ok ? -1 : 0);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static HRESULT mxInvokeSchemaColl(MxSchemaColl* c, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    (void)flags;
+    if (c->strMode) {
+        switch (dispid) {
+        case 0: {
+            int idx = mxArgLong(mxArgAt(dp, 0), -1);
+            if (idx >= 0 && idx < c->count) mxSetBstr(result, c->strs[idx] ? c->strs[idx] : L"");
+            else mxSetBstr(result, L"");
+            return S_OK;
+        }
+        case 1447: mxSetInt(result, c->count); return S_OK;
+        case -4: {
+            MxEnum* e = mxEnumNew(c->count);
+            if (!e) return E_OUTOFMEMORY;
+            for (int i = 0; i < c->count; i++) {
+                e->items[i].vt = VT_BSTR;
+                e->items[i].bstrVal = SysAllocString(c->strs[i] ? c->strs[i] : L"");
+            }
+            mxSetEnumResult(result, (IEnumVARIANT*)e);
+            return S_OK;
+        }
+        default: return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (dispid) {
+    case 0: {
+        int idx = mxArgLong(mxArgAt(dp, 0), -1);
+        if (idx >= 0 && idx < c->count) {
+            MxSchemaObj* o = mxSxObjNew((MxSchema*)c->owner, c->nodes[idx], c->somTypes[idx], NULL);
+            mxSetObjTake(result, (MxObj*)o);
+        } else mxSetObj(result, NULL);
+        return S_OK;
+    }
+    case 1447: mxSetInt(result, c->count); return S_OK;
+    case 1423: {
+        wchar_t* ow = NULL;
+        const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow);
+        MxNode* hit = NULL;
+        int hidx = 0;
+        for (int i = 0; i < c->count && nm; i++) {
+            MxNode* n = c->nodes[i];
+            const wchar_t* a = n ? mxSxAttr(n, L"name") : NULL;
+            if (a && mxEq(a, nm)) { hit = n; hidx = i; break; }
+        }
+        if (ow) free(ow);
+        if (hit) mxSetObjTake(result, (MxObj*)mxSxObjNew((MxSchema*)c->owner, hit, c->somTypes[hidx], NULL));
+        else mxSetObj(result, NULL);
+        return S_OK;
+    }
+    case 1424: {
+        wchar_t* ow0 = NULL;
+        wchar_t* ow1 = NULL;
+        const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow0);
+        const wchar_t* ns = mxArgStr(mxArgAt(dp, 1), &ow1);
+        MxNode* hit = NULL;
+        int hidx = 0;
+        for (int i = 0; i < c->count && nm; i++) {
+            MxNode* n = c->nodes[i];
+            const wchar_t* a = n ? mxSxAttr(n, L"name") : NULL;
+            if (!a || !mxEq(a, nm)) continue;
+            if (ns && *ns) {
+                MxNode* root = mxSxSchemaRoot((MxSchema*)c->owner, 0);
+                const wchar_t* t = root ? mxSxAttr(root, L"targetNamespace") : NULL;
+                if (!t || !mxEq(t, ns)) continue;
+            }
+            hit = n;
+            hidx = i;
+            break;
+        }
+        if (ow0) free(ow0);
+        if (ow1) free(ow1);
+        if (hit) mxSetObjTake(result, (MxObj*)mxSxObjNew((MxSchema*)c->owner, hit, c->somTypes[hidx], NULL));
+        else mxSetObj(result, NULL);
+        return S_OK;
+    }
+    case -4: {
+        MxEnum* e = mxEnumNew(c->count);
+        if (!e) return E_OUTOFMEMORY;
+        for (int i = 0; i < c->count; i++) {
+            MxSchemaObj* o = mxSxObjNew((MxSchema*)c->owner, c->nodes[i], c->somTypes[i], NULL);
+            e->items[i].vt = VT_DISPATCH;
+            e->items[i].pdispVal = (IDispatch*)o;
+        }
+        mxSetEnumResult(result, (IEnumVARIANT*)e);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
 static HRESULT mxInvokeSchema(MxSchema* s, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
     int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
     if (isPut) {
@@ -5710,9 +6988,68 @@ static HRESULT mxInvokeSchema(MxSchema* s, int dispid, WORD flags, DISPPARAMS* d
         mxSetEmpty(result);
         return S_OK;
     }
-    case 1419: mxSetEmpty(result); return S_OK;
+    case 1419: { // validate: minimal XSD structural check of every registered schema
+        wchar_t reason[256];
+        reason[0] = 0;
+        for (int i = 0; i < s->count; i++) {
+            MxNode* root = mxSxSchemaRoot(s, i);
+            if (!mxSxCheckSchemaDoc(s, root, reason, 256)) {
+                extern void vb6_RaiseError(int32_t errNum, BSTR description);
+                vb6_RaiseError((int32_t)0xC00CE508, SysAllocString(reason));
+                break;
+            }
+        }
+        mxSetEmpty(result);
+        return S_OK;
+    }
     case 1420: mxSetBool(result, s->validateOnLoad ? -1 : 0); return S_OK;
-    case 1421: case 1422: mxSetObj(result, NULL); return S_OK;
+    case 1421: { // getSchema(namespaceURI)
+        wchar_t* ow = NULL;
+        const wchar_t* ns = mxArgStr(mxArgAt(dp, 0), &ow);
+        MxNode* root = NULL;
+        if (ns) {
+            for (int i = 0; i < s->count; i++) {
+                if (mxEq(s->entries[i].ns, ns)) { root = mxSxSchemaRoot(s, i); break; }
+            }
+        } else if (s->count > 0) root = mxSxSchemaRoot(s, 0);
+        if (ow) free(ow);
+        mxSetObjTake(result, root ? (MxObj*)mxSxObjNew(s, root, MX_SOM_SCHEMA, NULL) : NULL);
+        return S_OK;
+    }
+    case 1422: { // getDeclaration(node)
+        void* obj = mxArgObj(mxArgAt(dp, 0));
+        MxNode* node = NULL;
+        if (obj) {
+            int k = ((MxObj*)obj)->kind;
+            if (k == MX_K_NODE || k == MX_K_DOC || k == MX_K_LEGELEM || k == MX_K_LEGDOC) node = (MxNode*)obj;
+        }
+        if (node && node->ntype == MX_N_DOCUMENT) {
+            MxNode* r = NULL;
+            for (int i = 0; i < node->nkids; i++)
+                if (node->kids[i] && node->kids[i]->ntype == MX_N_ELEMENT) { r = node->kids[i]; break; }
+            node = r;
+        }
+        MxSchemaObj* out = NULL;
+        if (node) {
+            if (node->ntype == MX_N_ELEMENT) {
+                const wchar_t* nm = mxSxAttr(node, L"name");
+                if (nm && *nm) {
+                    MxNode* d = mxSxFindGlobal(s, L"element", nm);
+                    if (d) out = mxSxObjNew(s, d, MX_SOM_ELEMENT, NULL);
+                    if (!out) { d = mxSxFindGlobal(s, L"complexType", nm); if (d) out = mxSxObjNew(s, d, MX_SOM_COMPLEXTYPE, NULL); }
+                    if (!out) { d = mxSxFindGlobal(s, L"simpleType", nm); if (d) out = mxSxObjNew(s, d, MX_SOM_SIMPLETYPE, NULL); }
+                }
+            } else if (node->ntype == MX_N_ATTR) {
+                const wchar_t* nm = node->name;
+                if (nm && *nm) {
+                    MxNode* d = mxSxFindGlobal(s, L"attribute", mxSxLocal(nm));
+                    if (d) out = mxSxObjNew(s, d, MX_SOM_ATTRIBUTE, NULL);
+                }
+            }
+        }
+        mxSetObjTake(result, (MxObj*)out);
+        return S_OK;
+    }
     case -4: return mxEnumFromStrings(s, result);
     default: return DISP_E_MEMBERNOTFOUND;
     }
@@ -7677,6 +9014,9 @@ static HRESULT STDMETHODCALLTYPE mx_Invoke(IDispatch* This, DISPID dispid, REFII
     case MX_K_PARSEERR:  return mxInvokeParseErr((MxParseErr*)o, dispid, flags, dp, result);
     case MX_K_ERRCOL:    return mxInvokeErrCol((MxErrCol*)o, dispid, flags, dp, result);
     case MX_K_SCHEMA:    return mxInvokeSchema((MxSchema*)o, dispid, flags, dp, result);
+    case MX_K_SCHEMAOBJ: return mxInvokeSchemaObj((MxSchemaObj*)o, dispid, flags, dp, result);
+    case MX_K_SCHEMAICOLL:
+    case MX_K_SCHEMASTRCOLL: return mxInvokeSchemaColl((MxSchemaColl*)o, dispid, flags, dp, result);
     case MX_K_IMPL:      return mxInvokeImpl((MxImpl*)o, dispid, flags, dp, result);
     case MX_K_WRITER:    return mxInvokeWriter((MxWriter*)o, dispid, flags, dp, result);
     case MX_K_XHR:       return mxInvokeXhr((MxXhr*)o, dispid, flags, dp, result);

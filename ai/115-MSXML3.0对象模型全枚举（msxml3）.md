@@ -1766,23 +1766,23 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| targetNamespace | String | R | 1474 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| targetNamespace | String | R | 1474 |  | Y |
 | version | String | R | 1481 |  | Y |
-| types | MSXML3.ISchemaItemCollection | R | 1477 |  | - |
-| elements | MSXML3.ISchemaItemCollection | R | 1434 |  | - |
+| types | MSXML3.ISchemaItemCollection | R | 1477 |  | Y |
+| elements | MSXML3.ISchemaItemCollection | R | 1434 |  | Y |
 | attributes | MSXML3.ISchemaItemCollection | R | 1427 |  | Y |
-| attributeGroups | MSXML3.ISchemaItemCollection | R | 1426 |  | - |
-| modelGroups | MSXML3.ISchemaItemCollection | R | 1456 |  | - |
+| attributeGroups | MSXML3.ISchemaItemCollection | R | 1426 |  | Y |
+| modelGroups | MSXML3.ISchemaItemCollection | R | 1456 |  | Y |
 | notations | MSXML3.ISchemaItemCollection | R | 1460 |  | Y |
-| schemaLocations | MSXML3.ISchemaStringCollection | R | 1468 |  | - |
+| schemaLocations | MSXML3.ISchemaStringCollection | R | 1468 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 91 ISchemaAny
 - GUID: `{50EA08BC-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1792,18 +1792,18 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| minOccurs | Object | R | 1455 |  | - |
-| maxOccurs | Object | R | 1451 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| minOccurs | Object | R | 1455 |  | Y |
+| maxOccurs | Object | R | 1451 |  | Y |
 | namespaces | MSXML3.ISchemaStringCollection | R | 1458 |  | Y |
-| processContents | MSXML3.SCHEMAPROCESSCONTENTS | R | 1463 |  | - |
+| processContents | MSXML3.SCHEMAPROCESSCONTENTS | R | 1463 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 92 ISchemaAttribute
 - GUID: `{50EA08B6-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1813,20 +1813,20 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
 | type | MSXML3.ISchemaType | R | 1476 |  | Y |
-| scope | MSXML3.ISchemaComplexType | R | 1469 |  | - |
-| defaultValue | String | R | 1431 |  | - |
-| fixedValue | String | R | 1438 |  | - |
+| scope | MSXML3.ISchemaComplexType | R | 1469 |  | Y |
+| defaultValue | String | R | 1431 |  | Y |
+| fixedValue | String | R | 1438 |  | Y |
 | use | MSXML3.SCHEMAUSE | R | 1479 |  | Y |
-| isReference | Boolean | R | 1444 |  | - |
+| isReference | Boolean | R | 1444 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 93 ISchemaAttributeGroup
 - GUID: `{50EA08BA-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1836,16 +1836,16 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  | Y |
 | attributes | MSXML3.ISchemaItemCollection | R | 1427 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 94 ISchemaComplexType
 - GUID: `{50EA08B9-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1855,37 +1855,37 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  | - |
-| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  | - |
-| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  | - |
-| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  | - |
-| minExclusive | String | R | 1452 |  | - |
-| minInclusive | String | R | 1453 |  | - |
-| maxExclusive | String | R | 1448 |  | - |
-| maxInclusive | String | R | 1449 |  | - |
-| totalDigits | Object | R | 1475 |  | - |
-| fractionDigits | Object | R | 1439 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  | Y |
+| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  | Y |
+| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  | Y |
+| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  | Y |
+| minExclusive | String | R | 1452 |  | Y |
+| minInclusive | String | R | 1453 |  | Y |
+| maxExclusive | String | R | 1448 |  | Y |
+| maxInclusive | String | R | 1449 |  | Y |
+| totalDigits | Object | R | 1475 |  | Y |
+| fractionDigits | Object | R | 1439 |  | Y |
 | length | Object | R | 1447 |  | Y |
-| minLength | Object | R | 1454 |  | - |
-| maxLength | Object | R | 1450 |  | - |
-| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  | - |
-| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  | - |
-| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  | - |
-| isAbstract | Boolean | R | 1442 |  | - |
-| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  | - |
+| minLength | Object | R | 1454 |  | Y |
+| maxLength | Object | R | 1450 |  | Y |
+| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  | Y |
+| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  | Y |
+| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  | Y |
+| isAbstract | Boolean | R | 1442 |  | Y |
+| anyAttribute | MSXML3.ISchemaAny | R | 1425 |  | Y |
 | attributes | MSXML3.ISchemaItemCollection | R | 1427 |  | Y |
-| contentType | MSXML3.SCHEMACONTENTTYPE | R | 1430 |  | - |
-| contentModel | MSXML3.ISchemaModelGroup | R | 1429 |  | - |
-| prohibitedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1464 |  | - |
+| contentType | MSXML3.SCHEMACONTENTTYPE | R | 1430 |  | Y |
+| contentModel | MSXML3.ISchemaModelGroup | R | 1429 |  | Y |
+| prohibitedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1464 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
-| isValid | Boolean | String data[In MarshalAs=19] | 1445 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
+| isValid | Boolean | String data[In MarshalAs=19] | 1445 | Y |
 
 #### 95 ISchemaElement
 - GUID: `{50EA08B7-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1895,27 +1895,27 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| minOccurs | Object | R | 1455 |  | - |
-| maxOccurs | Object | R | 1451 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| minOccurs | Object | R | 1455 |  | Y |
+| maxOccurs | Object | R | 1451 |  | Y |
 | type | MSXML3.ISchemaType | R | 1476 |  | Y |
-| scope | MSXML3.ISchemaComplexType | R | 1469 |  | - |
-| defaultValue | String | R | 1431 |  | - |
-| fixedValue | String | R | 1438 |  | - |
-| isNillable | Boolean | R | 1443 |  | - |
-| identityConstraints | MSXML3.ISchemaItemCollection | R | 1441 |  | - |
-| substitutionGroup | MSXML3.ISchemaElement | R | 1471 |  | - |
-| substitutionGroupExclusions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1472 |  | - |
-| disallowedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1433 |  | - |
-| isAbstract | Boolean | R | 1442 |  | - |
-| isReference | Boolean | R | 1444 |  | - |
+| scope | MSXML3.ISchemaComplexType | R | 1469 |  | Y |
+| defaultValue | String | R | 1431 |  | Y |
+| fixedValue | String | R | 1438 |  | Y |
+| isNillable | Boolean | R | 1443 |  | Y |
+| identityConstraints | MSXML3.ISchemaItemCollection | R | 1441 |  | Y |
+| substitutionGroup | MSXML3.ISchemaElement | R | 1471 |  | Y |
+| substitutionGroupExclusions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1472 |  | Y |
+| disallowedSubstitutions | MSXML3.SCHEMADERIVATIONMETHOD | R | 1433 |  | Y |
+| isAbstract | Boolean | R | 1442 |  | Y |
+| isReference | Boolean | R | 1444 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 96 ISchemaIdentityConstraint
 - GUID: `{50EA08BD-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1925,17 +1925,17 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| selector | String | R | 1470 |  | - |
-| fields | MSXML3.ISchemaStringCollection | R | 1436 |  | - |
-| referencedKey | MSXML3.ISchemaIdentityConstraint | R | 1466 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| selector | String | R | 1470 |  | Y |
+| fields | MSXML3.ISchemaStringCollection | R | 1436 |  | Y |
+| referencedKey | MSXML3.ISchemaIdentityConstraint | R | 1466 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 97 ISchemaItem
 - GUID: `{50EA08B3-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1944,14 +1944,14 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 98 ISchemaItemCollection
 - GUID: `{50EA08B2-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1964,8 +1964,8 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| itemByName | MSXML3.ISchemaItem | String name[In MarshalAs=19] | 1423 | - |
-| itemByQName | MSXML3.ISchemaItem | String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1424 | - |
+| itemByName | MSXML3.ISchemaItem | String name[In MarshalAs=19] | 1423 | Y |
+| itemByQName | MSXML3.ISchemaItem | String name[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1424 | Y |
 | GetEnumerator | Collections.IEnumerator |  | -4 | Y |
 
 #### 99 ISchemaModelGroup
@@ -1976,17 +1976,17 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| minOccurs | Object | R | 1455 |  | - |
-| maxOccurs | Object | R | 1451 |  | - |
-| particles | MSXML3.ISchemaItemCollection | R | 1461 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| minOccurs | Object | R | 1455 |  | Y |
+| maxOccurs | Object | R | 1451 |  | Y |
+| particles | MSXML3.ISchemaItemCollection | R | 1461 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 100 ISchemaNotation
 - GUID: `{50EA08BE-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -1996,16 +1996,16 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| systemIdentifier | String | R | 1473 |  | - |
-| publicIdentifier | String | R | 1465 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| systemIdentifier | String | R | 1473 |  | Y |
+| publicIdentifier | String | R | 1465 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 101 ISchemaParticle
 - GUID: `{50EA08B5-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -2015,16 +2015,16 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| minOccurs | Object | R | 1455 |  | - |
-| maxOccurs | Object | R | 1451 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| minOccurs | Object | R | 1455 |  | Y |
+| maxOccurs | Object | R | 1451 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
 
 #### 102 ISchemaStringCollection
 - GUID: `{50EA08B1-DD1B-4664-9A50-C2F40F4BD79A}`
@@ -2047,31 +2047,31 @@
 |---|---|---|---|---|---|
 | name | String | R | 1457 |  | Y |
 | namespaceURI | String | R | 1459 |  | Y |
-| schema | MSXML3.ISchema | R | 1467 |  | - |
+| schema | MSXML3.ISchema | R | 1467 |  | Y |
 | id | String | R | 1440 |  | Y |
-| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | - |
-| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | - |
-| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  | - |
-| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  | - |
-| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  | - |
-| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  | - |
-| minExclusive | String | R | 1452 |  | - |
-| minInclusive | String | R | 1453 |  | - |
-| maxExclusive | String | R | 1448 |  | - |
-| maxInclusive | String | R | 1449 |  | - |
-| totalDigits | Object | R | 1475 |  | - |
-| fractionDigits | Object | R | 1439 |  | - |
+| itemType | MSXML3.SOMITEMTYPE | R | 1446 |  | Y |
+| unhandledAttributes | MSXML3.IVBSAXAttributes | R | 1478 |  | Y |
+| baseTypes | MSXML3.ISchemaItemCollection | R | 1428 |  | Y |
+| final | MSXML3.SCHEMADERIVATIONMETHOD | R | 1437 |  | Y |
+| variety | MSXML3.SCHEMATYPEVARIETY | R | 1480 |  | Y |
+| derivedBy | MSXML3.SCHEMADERIVATIONMETHOD | R | 1432 |  | Y |
+| minExclusive | String | R | 1452 |  | Y |
+| minInclusive | String | R | 1453 |  | Y |
+| maxExclusive | String | R | 1448 |  | Y |
+| maxInclusive | String | R | 1449 |  | Y |
+| totalDigits | Object | R | 1475 |  | Y |
+| fractionDigits | Object | R | 1439 |  | Y |
 | length | Object | R | 1447 |  | Y |
-| minLength | Object | R | 1454 |  | - |
-| maxLength | Object | R | 1450 |  | - |
-| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  | - |
-| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  | - |
-| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  | - |
+| minLength | Object | R | 1454 |  | Y |
+| maxLength | Object | R | 1450 |  | Y |
+| enumeration | MSXML3.ISchemaStringCollection | R | 1435 |  | Y |
+| whitespace | MSXML3.SCHEMAWHITESPACE | R | 1482 |  | Y |
+| patterns | MSXML3.ISchemaStringCollection | R | 1462 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | - |
-| isValid | Boolean | String data[In MarshalAs=19] | 1445 | - |
+| writeAnnotation | Boolean | Object annotationSink[In MarshalAs=25] | 1483 | Y |
+| isValid | Boolean | String data[In MarshalAs=19] | 1445 | Y |
 
 #### 104 IXMLAttribute
 - GUID: `{D4D4A0FC-3B73-11D1-B2B4-00C04FB92596}`
@@ -2639,6 +2639,7 @@ out = proc.output
 - b968：**MXNamespaceManager**（`Msxml2.MXNamespaceManager{,.6.0}`，IVBMXNamespaceManager 10 成员 + IMXNamespaceManager 原始成员 + IMXNamespacePrefixes 3 成员：上下文栈 pushContext/pushNodeContext/popContext/reset、declarePrefix、allowOverride、getURI/getURIFromNode/getDeclaredPrefixes/getPrefixes、内置 xml 前缀；allowOverride=False 重复声明不同 URI 抛 E_FAIL、根层无 pushContext 时抛 E_INVALIDARG，与真 msxml6 实测一致）、**XMLParser**（`Msxml2.XMLParser{,.3.0}` / `Microsoft.XMLParser.1.0`；真对象只实现 IUnknown（QI IDispatch=E_NOINTERFACE），C3 给一套 IDispatch 表面：version/parse/load/loadXML/xml/documentElement/parseError/readyState/async/validateOnParse/resolveExternals/preserveWhiteSpace/charset/url/line/linepos/filepos/errorCode/reason）、**legacy MSXML 1.0 SOM**（`Msxml` / `XMLDocumentClass`，IXMLDocument/IXMLDocument2 13 成员 + IXMLElement/IXMLElement2 11 成员 + IXMLElementCollection 3 成员 + IXMLAttribute 2 成员；createElement(vType, var1)、set/get/removeAttribute、addChild/removeChild、children/attributes 集合（item 按索引或名字）、For Each 枚举；标签/属性名按真对象大写；真 XMLDocumentClass 无 load 入口，C3 扩展 load/loadXML/xml，且 createElement 的首个 ELEMENT 自动成为 root）。夹具 `tests/b968_msxml_ns_parser_som.bas`（`Test-MsxmlLocal` x64+x86）。
 - b969：**DSOControl**（`Msxml2.DSOControl{,.3.0}` / `Microsoft.XMLDSO`，IDSOControl：`XMLDocument` RW 接 native DOMDocument（返回同一对象；未设/清空返回 Nothing）、`JavaDSOCompatible` RW（存值）、`readyState`（取 doc 的 readyState，未设 0）；真对象是 ActiveX 控件，窗体嵌入/数据绑定未实现）；**`res://` 协议**（XMLHTTP/ServerXMLHTTP `open`+`send` 与 `DOMDocument.load` 支持 `res://C://dir//f.xml` 与 `res:///C:/dir/f.xml`：读本地文件，`status=200`/`statusText=OK`、`responseText`/`responseBody` 可用，不经过 WinHTTP）。夹具 `tests/b969_msxml_dso_res.bas`（`Test-MsxmlLocal` x64+x86）。
 - b970：**SAX 原生模型 + Implements typelib-sink 回调路线**：`Msxml2.SAXXMLReader{,.3.0}`（IVBSAXXMLReader 12 成员 + IMXReaderControl 3 成员：entityResolver/contentHandler/dtdHandler/errorHandler/baseURL/secureBaseURL、getFeature/putFeature/getProperty/putProperty、parse/parseURL、abort/resume/suspend）、`Msxml2.SAXAttributes{,.3.0}`（IVBSAXAttributes 12 成员 + IMXAttributes 11 成员）、IVBSAXLocator（4 成员）。parse 解析 XML 后按真 DISPID（1323..1332；名字回退）回调 contentHandler，错误回调 errorHandler.fatalError（1340）；SAXAttributes/Locator 作为参数对象传入。C3 侧：`Implements <typelib 接口>` 的成员由 driver 投影到类符号（ImplIfaceMethod，只投影本类真实现的成员并跳过 IUnknown/IDispatch 七名），cgen 给类 COM 包装器补方法表行（成员名 + 真 DISPID）与适配器（BSTR*/接口指针按 VB 实现签名传址），Implements 实现过程改为非 static；`Set obj.Prop = clsInstance` 由 RTL `vb6_ComWrapProjectInstance` 把工程类实例包装成 IDispatch 包装器交给对端。夹具 `tests/b970_msxml_sax/`（B970.vbp 带 msxml3 typelib 引用 + cSax/cErr + modB970；Test-Vbp x64+x86）。
+- b971：**`ISchema*` 对象模型 + `XMLSchemaCache` 最小 XSD 校验**：`getSchema`/`getDeclaration` 返回 native `ISchema`/`ISchemaItem` 对象（基类 name/namespaceURI/schema/id/itemType/unhandledAttributes/writeAnnotation；ISchema 的 targetNamespace/version/types/elements/attributes/attributeGroups/modelGroups/notations/schemaLocations；ISchemaType 的 baseTypes/final/variety/derivedBy/isValid；ISchemaComplexType 的 contentType/isAbstract/anyAttribute/attributes/contentModel；ISchemaParticle 的 minOccurs/maxOccurs；ISchemaElement 的 type/scope/defaultValue/fixedValue/isNillable/identityConstraints/substitutionGroup/isReference；ISchemaAttribute 的 type/use/defaultValue/fixedValue/isReference；ISchemaModelGroup 的 particles；ISchemaAny 的 namespaces/processContents；ISchemaIdentityConstraint 的 selector/fields；ISchemaNotation 的 systemIdentifier/publicIdentifier；ISchemaSimpleType 的 facets length/minLength/maxLength/enumeration/patterns/whitespace/minInclusive 等；`ISchemaItemCollection` item/length/itemByName/itemByQName/For Each、`ISchemaStringCollection` item/length/For Each）。校验为最小 XSD 子集：`XMLSchemaCache.validate` 做 schema 结构检查（root=schema、element/attribute 需 name|ref、type 引用可解析、minOccurs/maxOccurs 非负、全局 type 需 name，失败抛 `0xC00CE508`）；`validateOnParse=True` + `schemas` 在 parse 后按根元素全局声明校验（sequence/choice/all 内容模型与 minOccurs/maxOccurs、required/prohibited/未知属性、xs:integer/decimal/boolean/date 值格式、restriction facets length/minLength/maxLength/enumeration/minInclusive/maxInclusive/minExclusive/maxExclusive），失败置 parseError（`0xC00CE508`）且 parse 返回 False；`doc.validate`/`doc.validateNode` 返回 parseError；`getDeclaration` 按 schema 文档节点（name 属性）查全局 element/complexType/simpleType/attribute。夹具 `tests/b971_msxml_schema/`（B971.vbp + modB971.bas；Test-Vbp x64+x86）。
 - 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异
 - b964：DOMDocument `WithEvents` 连接点（`XMLDOMDocumentEvents`）：`IConnectionPointContainer`/`IConnectionPoint` 只挂在 `MX_K_DOC` 对象上（非 doc 仍 `E_NOINTERFACE`），夹具 `tests/b964_msxml_events/`（`B964.vbp` 带 msxml3 typelib 引用 + 本地 `/xml`），`Test-MsxmlEvents` x64+x86。步)/ServerXMLHTTP/responseXML/responseBody。
 
@@ -2737,20 +2738,20 @@ out = proc.output
 | DSOControl26 | 0 | 0 | 0 | 0 | - |
 | DSOControl30 | 0 | 0 | 0 | 0 | - |
 | IDSOControl | 3 | 0 | 3 | 0 | 100% |
-| ISchema | 15 | 1 | 6 | 10 | 38% |
-| ISchemaAny | 10 | 1 | 4 | 7 | 36% |
-| ISchemaAttribute | 12 | 1 | 5 | 8 | 38% |
-| ISchemaAttributeGroup | 8 | 1 | 4 | 5 | 44% |
-| ISchemaComplexType | 28 | 2 | 5 | 25 | 17% |
-| ISchemaElement | 19 | 1 | 4 | 16 | 20% |
-| ISchemaIdentityConstraint | 9 | 1 | 3 | 7 | 30% |
-| ISchemaItem | 6 | 1 | 3 | 4 | 43% |
-| ISchemaItemCollection | 2 | 3 | 3 | 2 | 60% |
-| ISchemaModelGroup | 9 | 1 | 3 | 7 | 30% |
-| ISchemaNotation | 8 | 1 | 3 | 6 | 33% |
-| ISchemaParticle | 8 | 1 | 3 | 6 | 33% |
+| ISchema | 15 | 1 | 16 | 0 | 100% |
+| ISchemaAny | 10 | 1 | 11 | 0 | 100% |
+| ISchemaAttribute | 12 | 1 | 13 | 0 | 100% |
+| ISchemaAttributeGroup | 8 | 1 | 9 | 0 | 100% |
+| ISchemaComplexType | 28 | 2 | 30 | 0 | 100% |
+| ISchemaElement | 19 | 1 | 20 | 0 | 100% |
+| ISchemaIdentityConstraint | 9 | 1 | 10 | 0 | 100% |
+| ISchemaItem | 6 | 1 | 7 | 0 | 100% |
+| ISchemaItemCollection | 2 | 3 | 5 | 0 | 100% |
+| ISchemaModelGroup | 9 | 1 | 10 | 0 | 100% |
+| ISchemaNotation | 8 | 1 | 9 | 0 | 100% |
+| ISchemaParticle | 8 | 1 | 9 | 0 | 100% |
 | ISchemaStringCollection | 2 | 1 | 3 | 0 | 100% |
-| ISchemaType | 22 | 2 | 4 | 20 | 17% |
+| ISchemaType | 22 | 2 | 24 | 0 | 100% |
 | IXMLAttribute | 2 | 0 | 2 | 0 | 100% |
 | IXMLDocument | 11 | 1 | 12 | 0 | 100% |
 | IXMLDocument2 | 12 | 1 | 13 | 0 | 100% |
@@ -2762,21 +2763,22 @@ out = proc.output
 | XMLDOMDocumentEvents | 0 | 2 | 2 | 0 | 100% |
 | XMLDOMDocumentEvents_Event | 0 | 0 | 0 | 0 | - |
 
-**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1 + MXNamespaceManager 族 3 + legacy SOM 6 + SAX 族 6）：属性 541（已接 541）、方法 391（已接 391），成员 932，命中 932，覆盖率 **100.0%**。
+**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1 + MXNamespaceManager 族 3 + legacy SOM 6 + SAX 族 6 + Schema 族 14）：属性 699（已接 699）、方法 409（已接 409），成员 1108，命中 1108，覆盖率 **100.0%**。
 
-全表 113 接口合计：成员 1265，名字命中 1068，覆盖率 84.4%（未 native 的 ISchema* 对象模型行按未接计）。
+全表 113 接口合计：成员 1265，名字命中 1191，覆盖率 94.2%（剩余未接为纯 vtable 的 ISAX*/IXTLRuntime 与 IMXSchemaDeclHandler/IXMLError）。
 
 ### 7.3 边界与未接面
 
-1. **未 native 的类**：`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。MXNamespaceManager、XMLParser、legacy SOM 已在 b968 native；DSOControl 已在 b969 native；SAX（SAXXMLReader/SAXAttributes）已在 b970 native。
+1. **类覆盖**：全部 30 个真 CoClass 的 ProgID/CLSID 均已 native 拦截（DOM/XSL/XMLHTTP/SchemaCache/Writer/NamespaceManager/XMLParser/legacy SOM/DSOControl/SAX/ISchema*），不再落注册表 COM（`C3_MSXML_PREFER_MS=1` 可回退真 COM 对照）。
 2. **XPath 子集**：支持 `/` `//` `.` `..` `@` `*` 命名空间前缀（`selectionNamespaces`）、谓词（数字/位置/比较/and/or/not/contains/starts-with/count/name/local-name/text/node/comment/string/number/boolean/concat/substring/normalize-space/string-length），轴 child/descendant(-or-self)/self/parent/ancestor/ancestor-or-self/following-sibling/preceding-sibling/following/preceding/attribute；b966 补 `translate`/`substring-before`/`substring-after`/`sum`/`floor`/`ceiling`/`round`/`namespace-uri` 与 `ancestor-or-self`/`following`/`preceding` 轴，并修正 `string-length`/`normalize-space`/`processing-instruction`/`following-sibling`/`preceding-sibling` 的长度判据（原条件永不命中）；未实现 XPath 全函数库与全部轴组合。
 3. **XSLT 子集**：模板/apply-templates/value-of/for-each/if/choose/text/attribute/element/copy/copy-of/comment/processing-instruction/variable/call-template/with-param/number、AVT、output method(xml/html/text)/omit-xml-declaration；b966 补 `xsl:sort`（for-each/apply-templates，data-type=number、order=descending）、`xsl:key`+`key()`、`xsl:include`/`xsl:import`（href 相对样式表文档 url 或 http(s)，import 优先级低于主模板）；未实现 xsl:decimal-format/namespace-alias 与完整模式匹配（match 用 XPath 集合判定）。
 4. **事件**：`XMLDOMDocumentEvents` 已接连接点（b964）：DOMDocument 对象实现 `IConnectionPointContainer`/`IConnectionPoint`，源 IID `{3EFAA427-272F-11D2-836F-0000F87A7782}`；`async=True` 时 `readyState` 变化触发 `onreadystatechange`（DID -609），URL 加载触发 `ondataavailable`（DID 198），进 `vb6_CreateEventSink` 的 dispinterface sink。同步加载不发事件（与真 MSXML 一致）。`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
 5. **XMLHTTP/ServerXMLHTTP**：b965 起 `responseStream` 返回真实 IStream（`CreateStreamOnHGlobal`，内容为响应体字节；运行时 `vb6_vtUnknown` 已接入 Variant→槽/ToObject/Clear/Copy，`vb6_ComGetObjectProp` 在 `QI(IDispatch)` 失败时回交 IUnknown）；`async=True` 时 `send` 在线程上跑（`doneEvent`/`asyncRunning`），`readyState` 按 1(open)→2(send)→3(headers)→4(done) 变化并触发 `onreadystatechange`（可写对象属性，经 `DISPID_VALUE` 调其默认成员，不是 connect point）；`waitForResponse(timeout)` 等完成事件；`ServerXMLHTTP` 的 `setOption`/`setProxy` 仅存值，TLS 默认 TLS1.2|TLS1.3（回退 TLS1.2）；b967 起自动加 `Accept-Encoding: gzip, deflate`（除非调用方自设）并设 `WINHTTP_OPTION_DECOMPRESSION` 自动解压；进程内 cookie jar（至 64 条，host+path 匹配，解析 Set-Cookie 并自动附 Cookie 头）；b969 起支持 `res://`（`res://C://dir//f.xml` 与 `res:///C:/dir/f.xml`，读本地文件，status=200，responseBody/responseText 可用）。
-6. **Schema**：`XMLSchemaCache` 仅做命名空间→文档的登记/取回/枚举，不做 XSD 校验（`validate` 不校验）。
+6. **Schema / XSD 校验**：b971 起 `XMLSchemaCache.validate` 做结构检查、`validateOnParse`/`validate`/`validateNode` 做实例校验，校验引擎为**最小 XSD 子集**：支持全局/内联 complexType、simpleType（restriction 内建 base）、sequence/choice/all（含 minOccurs/maxOccurs、xs:any 占位）、attribute（use=required/prohibited、type）、simpleContent extension/restriction 文本值、内建类型 integer/decimal/float/double/boolean/date/dateTime/time 文本格式、facets length/minLength/maxLength/enumeration/minInclusive/maxInclusive/minExclusive/maxExclusive；不支持：命名空间前缀感知的 type/ref 解析（按 local-name 匹配）、element ref 跨文件/import/include 解析、group/attributeGroup 展开、complexContent 扩展/限制继承、identity constraints （key/keyref/unique 仅暴露对象模型不校验）、pattern 正则校验（仅经 ISchemaSimpleType.patterns 暴露）、totalDigits/fractionDigits/whitespace 校验、xs:list/xs:union。ISchemaItem 若干属性为占位（scope/unhandledAttributes/substitutionGroup/referencedKey 返回 Nothing，final/derivedBy 等返回 0）。
 7. **b968 补充/差异**：`IMXNamespaceManager` 原始 vtable 成员（putAllowOverride/getAllowOverride/getDeclaredPrefix/getPrefix）以负 DID 经 IDispatch 暴露（真对象需 QI 到 IMXNamespaceManager 才可调）；`IXMLError` 未接（GetErrorInfo 0/1）；`XMLParser` 的真对象不实现 IDispatch，C3 的成员集合是 C3 约定（真 VB6 无法晚绑定创建它）；legacy `createElement(vType, var1)` 支持 0..6 全部 XMLELEM_TYPE，真对象只接受 0/4/5；`IXMLDocument.url`/`charset` 写与 `IXMLElement.text` 写在真 msxml3 兼容壳上报 DISP_E_PARAMNOTFOUND，C3 正常支持写。
 8. **b969 补充**：`DSOControl` 仅实现 IDSOControl 对象模型（无窗口/无数据绑定消费端）；`res://` 只读本地文件（不做主机/UNC 解析）；`XMLHTTP` 的 `res://` 响应头为 `Content-Type: text/xml`。
 9. **b970 补充/边界**：SAX 回调走 IDispatch（C3 Implements 类包装器按 DISPID/名字命中）；`ISAXXMLReader`/`ISAX*` 纯 vtable 客户端未接（需 QI 自定义 vtable 对象，不是 IDispatch）；DTDHandler/LexicalHandler/EntityResolver 仅存属性、未发回调；parse 输入为 BSTR XML 文本或 DOMDocument 对象；parseURL 支持本地文件/`res://`/http(s)；未实现 feature/property 语义（getFeature 恒 False、getProperty 返回 Null）。
+10. **b971 补充**：`getDeclaration` 按传入 schema 文档节点的 `name` 属性查全局声明（不是实例文档节点）；`schemaLocations` 返回 include/import/redefine 的 schemaLocation 字符串；`ISchemaItemCollection.itemByQName` 的命名空间参数按单 schema targetNamespace 比较；`ISchemaType.isValid(text)` 对 simpleType/builtin 类型做值检查，complexType 恒 True。
 
 
 ---
