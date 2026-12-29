@@ -2779,10 +2779,27 @@ bool CCodeGen::ctrlTypeOfMemberObject(const Expr* obj, FrmControlType& outType) 
         name = Symbol::toLower(static_cast<const IdentifierExpr&>(*obj).name);
     } else if (obj->kind == ASTNodeKind::IndexOrCallExpr) {
         // 控件数组的元素 (`uArr(1).Left`)：对象位是 `名字(下标)`，与单枚同一条规则。
-        auto& call = static_cast<const IndexOrCallExpr&>(*obj);
+        const auto& call = static_cast<const IndexOrCallExpr&>(*obj);
         if (!call.callee || call.callee->kind != ASTNodeKind::IdentifierExpr ||
             call.positional.size() != 1) return false;
         name = Symbol::toLower(static_cast<const IdentifierExpr&>(*call.callee).name);
+    } else if (obj->kind == ASTNodeKind::MemberAccessExpr) {
+        // EBuilder FrmPrjDlg: `Me.DTPickerS.Value` — qualified control read. The member
+        // emitter (cgen_expr_member_precheck P7.6d) already resolves `Me.<Ctrl>.<Prop>`
+        // to the control getter, but the type oracle did not recognize `Me.<Ctrl>` as a
+        // control, so inferExprType answered Unknown for the Date property and the
+        // String-target store emitted vb6_BSTR_Assign(&s, double) (C2440).
+        const auto& qa = static_cast<const MemberAccessExpr&>(*obj);
+        if (!qa.object) return false;
+        bool baseIsThisModule = (qa.object->kind == ASTNodeKind::MeExpr);
+        if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+            std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+            baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                || baseLower == Symbol::toLower(moduleName_)
+                                || (!knownFormName_.empty() && baseLower == knownFormName_));
+        }
+        if (!baseIsThisModule) return false;
+        name = Symbol::toLower(qa.memberName);
     } else {
         return false;
     }

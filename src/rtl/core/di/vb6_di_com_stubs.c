@@ -398,3 +398,11 @@ intptr_t __stdcall vb6_di_RegisterEventSourceA(intptr_t lpUNCServerName, BSTR lp
 intptr_t __stdcall vb6_di_ReportEventA(intptr_t hEventLog, intptr_t wType, intptr_t wCategory, intptr_t dwEventID, intptr_t lpUserSid, intptr_t wNumStrings, intptr_t dwDataSize, int32_t* lpStrings, intptr_t lpRawData) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*, intptr_t))ReportEventA)(hEventLog, wType, wCategory, dwEventID, lpUserSid, wNumStrings, dwDataSize, lpStrings, lpRawData);
 }
+/* EBuilder EBComOBJ (RegObj.cls): RegOpenKeyA */
+intptr_t __stdcall vb6_di_RegOpenKeyA(int32_t hKey, BSTR lpSubKey, int32_t* phkResult) {
+    return ((intptr_t (WINAPI *)(int32_t, BSTR, int32_t*))RegOpenKeyA)(hKey, lpSubKey, phkResult);
+}
+/* EBuilder EBComOBJ (SYSObj.cls): LookupPrivilegeValueA */
+intptr_t __stdcall vb6_di_LookupPrivilegeValueA(BSTR lpSystemName, BSTR lpName, void* lpLuid) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, void*))LookupPrivilegeValueA)(lpSystemName, lpName, lpLuid);
+}

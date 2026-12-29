@@ -208,10 +208,23 @@ return parseLineInputStmt();
             }
             return parseKillStmt();
         }
-        case TokenKind::MkDir:    return parseMkDirStmt();
-        case TokenKind::RmDir:    return parseRmDirStmt();
-        case TokenKind::ChDir:    return parseChDirStmt();
-        case TokenKind::ChDrive:  return parseChDriveStmt();
+        // EBuilder: VB6 lets `MkDir` be a Function/Sub name (EBComOBJ\FileObj.cls
+        // `Public Function MKDir(...)` returns via `MKDir = False`). `MkDir = expr`
+        // / `MkDir(...)` / `MkDir.member` is then assignment/call, not the statement.
+        case TokenKind::MkDir:
+        case TokenKind::RmDir:
+        case TokenKind::ChDir:
+        case TokenKind::ChDrive: {
+            if (next_.kind == TokenKind::Equals ||
+                next_.kind == TokenKind::LeftParen ||
+                next_.kind == TokenKind::Dot) {
+                return parseLabelOrAssignmentOrCall();
+            }
+            if (cur_.kind == TokenKind::MkDir) return parseMkDirStmt();
+            if (cur_.kind == TokenKind::RmDir) return parseRmDirStmt();
+            if (cur_.kind == TokenKind::ChDir) return parseChDirStmt();
+            return parseChDriveStmt();
+        }
 
         // --- 杂项 ---
         case TokenKind::Beep:

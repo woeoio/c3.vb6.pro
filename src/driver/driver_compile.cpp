@@ -95,6 +95,7 @@ CompileResult Driver::compile(const CompileOptions& options) {
         const auto& srcFile = options.sourceFiles[0];
         bool isVbg = false;
         std::string projectInput = srcFile;
+        std::vector<std::string> groupProjects;  // every `Project=` member of a .vbg
         if (srcFile.size() >= 4 &&
             (srcFile.compare(srcFile.size()-4, 4, ".vbg") == 0 ||
              srcFile.compare(srcFile.size()-4, 4, ".VBG") == 0)) {
@@ -131,7 +132,10 @@ CompileResult Driver::compile(const CompileOptions& options) {
                 trim(val);
                 std::transform(key.begin(), key.end(), key.begin(), ::tolower);
                 if (key == "startupproject" && !val.empty()) startup = val;
-                else if (key == "project" && !val.empty() && firstProject.empty()) firstProject = val;
+                else if (key == "project" && !val.empty()) {
+                    groupProjects.push_back(val);
+                    if (firstProject.empty()) firstProject = val;
+                }
             }
             if (startup.empty()) startup = firstProject;
             if (startup.empty()) {
@@ -196,6 +200,86 @@ CompileResult Driver::compile(const CompileOptions& options) {
                 if (options.verbose) {
                     std::cout << "C3: project reference " << refPath
                               << " (" << refProject.sources.size() << " 个源文件)" << std::endl;
+                }
+            }
+            // EBuilder (.vbg): project-group source references.
+            // A startup project whose `Reference=*\G{...}#...#EBComOBJ\EBComOBJ.dll#`
+            // names a group member's ActiveX output binds to that member's *source* in
+            // the VB6 IDE project group. Fold the member's sources into this compile
+            // (same as projectRefs above) and drop the binary typelib reference, so the
+            // result is one exe that directly calls the vbp source without shipping or
+            // registering an ActiveX DLL.
+            if (isVbg && !groupProjects.empty()) {
+                auto baseLower = [](const std::string& p) {
+                    std::string s = p;
+                    auto pos = s.find_last_of("\\/");
+                    if (pos != std::string::npos) s = s.substr(pos + 1);
+                    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+                    return s;
+                };
+                auto normPathLower = [](std::filesystem::path p) {
+                    std::string s = pathToUtf8(p.lexically_normal());
+                    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+                    return s;
+                };
+                const std::string startupNorm = normPathLower(std::filesystem::u8path(projectInput));
+                std::vector<std::string> foldedOutputs;  // member output basenames consumed by Reference=
+                for (const auto& grpRel : groupProjects) {
+                    auto grpAbs = std::filesystem::u8path(srcFile).parent_path()
+                        / std::filesystem::u8path(grpRel);
+                    if (!std::filesystem::exists(grpAbs)) continue;
+                    if (normPathLower(grpAbs) == startupNorm) continue;
+                    VbpProject member = VbpParser::parse(pathToUtf8(grpAbs));
+                    std::vector<std::string> memberOuts;
+                    if (!member.exeName.empty()) memberOuts.push_back(baseLower(member.exeName));
+                    if (!member.projectName.empty()) {
+                        std::string pn = member.projectName;
+                        std::transform(pn.begin(), pn.end(), pn.begin(), ::tolower);
+                        memberOuts.push_back(pn + ".dll");
+                        memberOuts.push_back(pn + ".exe");
+                    }
+                    // Is this member referenced by the startup project's binary Reference= lines?
+                    bool referenced = false;
+                    for (const auto& ref : project.references) {
+                        if (ref.path.empty()) continue;
+                        const std::string rb = baseLower(ref.path);
+                        for (const auto& mo : memberOuts) {
+                            if (!mo.empty() && rb == mo) { referenced = true; break; }
+                        }
+                        if (referenced) break;
+                    }
+                    if (!referenced) continue;
+                    for (const auto& mo : memberOuts) foldedOutputs.push_back(mo);
+                    for (const auto& entry : member.sources) {
+                        effectiveOpts.sourceFiles.push_back(
+                            pathToUtf8(member.resolvePath(entry.filePath)));
+                    }
+                    for (const auto& entry : member.sources) {
+                        if (!entry.clsidStr.empty()) {
+                            std::string lowerName = entry.moduleName;
+                            std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
+                            classClsidMap_[lowerName] = entry.clsidStr;
+                        }
+                    }
+                    if (options.verbose) {
+                        std::cout << "C3: project group source reference " << grpRel
+                                  << " (" << member.sources.size() << " 个源文件)" << std::endl;
+                    }
+                }
+                if (!foldedOutputs.empty()) {
+                    // Drop the matching binary Reference= entries so the typelib import
+                    // pipeline does not also try to load the ActiveX DLL.
+                    project.references.erase(
+                        std::remove_if(project.references.begin(), project.references.end(),
+                            [&](const VbpProject::Reference& ref) {
+                                if (ref.path.empty()) return false;
+                                const std::string rb = baseLower(ref.path);
+                                for (const auto& mo : foldedOutputs) {
+                                    if (!mo.empty() && rb == mo) return true;
+                                }
+                                return false;
+                            }),
+                        project.references.end());
                 }
             }
             for (const auto& entry : project.sources) {

@@ -32,6 +32,8 @@ static const char* kBstrReturningCalls[] = {
     "vb6_App_OleServerBusyMsgTitle(", "vb6_App_OleServerBusyMsgText(",
     "vb6_App_OleRequestPendingMsgTitle(", "vb6_App_OleRequestPendingMsgText(",
     "vb6_GetControlText(", "vb6_GetControlCaption(",
+    // EBuilder FrmAddM: MaskEdBox.Text getter is a BSTR (CInt(...) must bridge via NumVal).
+    "vb6_MaskEd_GetText(",
     // Fix 194: 下列 RTL 取值函数的 C 声明是 `void*`(RTL 统一风格), **语义上是 BSTR**。
     // 漏登记会被判成 Variant → `vb6_CStr(vb6_VariantFromValue(void*))` → _Generic 无
     // void* 分支, 落到 default `vb6_VariantObject` → CStr 得空串。

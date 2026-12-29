@@ -286,6 +286,19 @@ void CCodeGen::visit(BinaryExpr& node) {
         }
     }
 
+    // EBuilder FrmMain: numeric `-` / `*` with a statically-String operand
+    // (`DS("MPrice").Value * CStr(...)`). VB6 parses the string as a number (non-numeric ⇒
+    // error 13); C would emit `int * BSTR` (C2297). Fold String sides through the strict
+    // numeric entry vb6_NumVal (same owner as Div / IntDiv / Mod).
+    if (node.op == BinaryOp::Sub || node.op == BinaryOp::Mul) {
+        if (inferExprType(*node.left) == Vb6Type::String) {
+            left = "vb6_NumVal(" + left + ")";
+        }
+        if (inferExprType(*node.right) == Vb6Type::String) {
+            right = "vb6_NumVal(" + right + ")";
+        }
+    }
+
     // P14.1.1: VB6 + 运算符 — 两端String时等同&拼接
     // VB6允许 "a" + "b" 作为字符串连接，语义与 & 相同
     // Fix 092i: 右操作数是返回 BSTR 的内建调用 (Chr$/Mid/Trim/...) 时,
@@ -295,6 +308,19 @@ void CCodeGen::visit(BinaryExpr& node) {
     //     vb6_BSTR_Assign 参数太少; 而同处 288 的 GB_UrlDecode + c (c As String)
     //     正常走 Concat. 左操作数为 String 且右侧是 BSTR 返回调用时按拼接处理.
     bool addIsConcat092i = (inferExprType(node) == Vb6Type::String);
+    // EBuilder FrmMain: `Button.Caption + "说明：" + Button.Description` — late-bound COM
+    // string property reads emit vb6_ComGetStringProp(...) (BSTR) but inferExprType can't
+    // answer String for them, so both sides fell through to C pointer `+` (C2110).
+    // The authoritative BSTR-returning-call table already lists vb6_ComGetStringProp and
+    // vb6_BSTR_* (inner concat); consult it before the legacy prefix lists.
+    if (!addIsConcat092i) {
+        auto sideBstr092i = [&](const std::string& c, Expr& e) {
+            return inferExprType(e) == Vb6Type::String || isBstrReturningCall(c);
+        };
+        if (sideBstr092i(left, *node.left) && sideBstr092i(right, *node.right)) {
+            addIsConcat092i = true;
+        }
+    }
     if (!addIsConcat092i && inferExprType(*node.left) == Vb6Type::String) {
         static const char* bstrReturnCalls092i[] = {
             "vb6_Chr(", "vb6_ChrW(", "vb6_Mid(", "vb6_Left(", "vb6_Right(",

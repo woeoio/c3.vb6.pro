@@ -479,6 +479,9 @@ bool CCodeGen::hasResumeInStmts(StmtList& stmts) const {
                 if (hasResumeInStmts(c->body)) return true;
             }
             if (hasResumeInStmts(sel.elseCase)) return true;
+        } else if (stmt->kind == ASTNodeKind::WithStmt) {
+            // EBuilder FrmWStyleDlg: Resume inside With (same as hasResumeNextInStmts).
+            if (hasResumeInStmts(static_cast<WithStmt&>(*stmt).body)) return true;
         }
     }
     return false;
@@ -657,6 +660,11 @@ bool CCodeGen::hasOnErrorInStmts(StmtList& stmts) const {
                 if (hasOnErrorInStmts(c->body)) return true;
             }
             if (hasOnErrorInStmts(sel.elseCase)) return true;
+        } else if (stmt->kind == ASTNodeKind::WithStmt) {
+            // EBuilder FrmWStyleDlg CMDDel_Click: `On Error GoTo ErrExec` sits inside
+            // `With Me.MSHFlexGrid1` -> `If ... Then`; without recursion the jmp_buf
+            // local was never declared. Same口径 as hasResumeNextInStmts.
+            if (hasOnErrorInStmts(static_cast<WithStmt&>(*stmt).body)) return true;
         }
     }
     return false;

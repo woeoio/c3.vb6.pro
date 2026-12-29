@@ -869,3 +869,15 @@ intptr_t __stdcall vb6_di_SetCurrentDirectoryA(BSTR lpPathName) {
 intptr_t __stdcall vb6_di_SetEnvironmentVariableA(BSTR lpName, void* lpValue) {
     return ((intptr_t (WINAPI *)(BSTR, void*))SetEnvironmentVariableA)(lpName, lpValue);
 }
+/* EBuilder EBComOBJ (FileObj.cls): WritePrivateProfileSectionA */
+intptr_t __stdcall vb6_di_WritePrivateProfileSectionA(BSTR lpAppName, BSTR lpString, BSTR lpFileName) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, BSTR))WritePrivateProfileSectionA)(lpAppName, lpString, lpFileName);
+}
+/* EBuilder EBComOBJ (SYSObj.cls): SetComputerNameA */
+intptr_t __stdcall vb6_di_SetComputerNameA(BSTR lpComputerName) {
+    return ((intptr_t (WINAPI *)(BSTR))SetComputerNameA)(lpComputerName);
+}
+/* EBuilder EBComOBJ (SYSObj.cls): ExitWindowsEx */
+intptr_t __stdcall vb6_di_ExitWindowsEx(int32_t uFlags, int32_t dwReserved) {
+    return ((intptr_t (WINAPI *)(int32_t, int32_t))ExitWindowsEx)(uFlags, dwReserved);
+}

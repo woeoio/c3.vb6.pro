@@ -448,6 +448,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     hoistLocalDecls(node.body);
     // Fix <vbeclipse>: VB6 隐式变量 (无 Option Explicit 时未声明即使用) ——
     // 语义层登记的名字在此预声明为 Variant C 局部并注册 knownVariantVars_。
+    implicitMacroNames_.clear();
     if (currentProc_) {
         auto* impl = symTab_.implicitVarsFor(Symbol::toLower(moduleName_),
                                              Symbol::toLower(currentProc_->name));
@@ -457,6 +458,11 @@ void CCodeGen::visit(PropertyDecl& node) {
                 if (!knownLocalVars_.count(nLower)) {
                     knownLocalVars_.insert(nLower);
                     knownVariantVars_.insert(nLower);
+                    // Same Win32-macro isolation as cgen_decl_proc (implicit var named
+                    // TOKEN_QUERY etc. would otherwise expand inside the declaration).
+                    c_.emitLine("#pragma push_macro(\"" + n + "\")");
+                    c_.emitLine("#undef " + n);
+                    implicitMacroNames_.push_back(n);
                     c_.emitLine("vb6_VARIANT " + cIdent(n) + " = vb6_VariantEmpty();  /* 隐式变量 */");
                 }
             }

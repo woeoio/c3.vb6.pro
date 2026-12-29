@@ -1,7 +1,7 @@
 # DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1215 个。
+# 共 1220 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -228,6 +228,7 @@ vb6_di_EnumWindows
 vb6_di_EscapeCommFunction
 vb6_di_ExcludeClipRect
 vb6_di_ExitProcess
+vb6_di_ExitWindowsEx
 vb6_di_ExpandEnvironmentStringsA
 vb6_di_ExtCreateRegion
 vb6_di_ExtSelectClipRgn
@@ -831,6 +832,7 @@ vb6_di_LocalFree
 vb6_di_LockResource
 vb6_di_LockWindowUpdate
 vb6_di_LookupIconIdFromDirectoryEx
+vb6_di_LookupPrivilegeValueA
 vb6_di_LookupPrivilegeValueW
 vb6_di_lstrcmpiW
 vb6_di_lstrcmpW
@@ -961,6 +963,7 @@ vb6_di_RegisterDeviceNotificationW
 vb6_di_RegisterEventSourceA
 vb6_di_RegisterWindowMessageA
 vb6_di_RegisterWindowMessageW
+vb6_di_RegOpenKeyA
 vb6_di_RegOpenKeyExA
 vb6_di_RegOpenKeyExW
 vb6_di_RegQueryValueExA
@@ -1023,6 +1026,7 @@ vb6_di_SetCommBreak
 vb6_di_SetCommMask
 vb6_di_SetCommState
 vb6_di_SetCommTimeouts
+vb6_di_SetComputerNameA
 vb6_di_SetCurrentDirectoryA
 vb6_di_SetCursor
 vb6_di_SetCursorPos
@@ -1210,6 +1214,7 @@ vb6_di_WNetEnumResourceA
 vb6_di_WNetOpenEnumA
 vb6_di_WriteConsoleW
 vb6_di_WriteFile
+vb6_di_WritePrivateProfileSectionA
 vb6_di_WritePrivateProfileStringA
 vb6_di_WSAAsyncGetHostByName
 vb6_di_WSAAsyncSelect

@@ -558,6 +558,42 @@
                 strSlot175 = builtinNoParamTableStringSlot(
                     callee, node.positional.size(), i, first175);
             }
+            // EBuilder FrmMain: `Trim(DS("MPrice").Value * CStr(...))` — the Mul's true type
+            // oracle answers Variant (Recordset.Value is Variant) although the emitted C is
+            // a plain numeric expression (vb6_ComGetIntProp(...) * vb6_NumVal(...)). Recognize
+            // an unmistakably numeric C arg so the String-slot formatting still fires.
+            auto argLooksNumericC175 = [](const std::string& s) -> bool {
+                std::string t = s;
+                for (;;) {
+                    size_t b = t.find_first_not_of(" \t");
+                    if (b == std::string::npos) return false;
+                    t = t.substr(b);
+                    while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) t.pop_back();
+                    if (t.size() >= 2 && t.front() == '(' && t.back() == ')') {
+                        int d = 0; bool whole = true;
+                        for (size_t k = 0; k < t.size(); ++k) {
+                            if (t[k] == '(') d++;
+                            else if (t[k] == ')') { if (--d == 0 && k + 1 < t.size()) { whole = false; break; } }
+                        }
+                        if (!whole) break;
+                        t = t.substr(1, t.size() - 2);
+                        continue;
+                    }
+                    break;
+                }
+                int d = 0;
+                for (size_t k = 0; k < t.size(); ++k) {
+                    char c = t[k];
+                    if (c == '(') d++;
+                    else if (c == ')') d--;
+                    else if (d == 0 && (c == '*' || c == '/' || c == '%' || c == '+' || c == '-')) return true;
+                }
+                return t.compare(0, 18, "vb6_ComGetIntProp(") == 0
+                    || t.compare(0, 21, "vb6_ComGetDoubleProp(") == 0
+                    || t.compare(0, 23, "vb6_ComGetLongPtrProp(") == 0
+                    || t.compare(0, 11, "vb6_NumVal(") == 0
+                    || t.compare(0, 9, "vb6_Pow(") == 0;
+            };
             if (strSlot175 && (typeTakesImplicitCStr(inferExprType(*node.positional[i]))
                     // 账 (prjNewAniGif ucGIF.LoadGIF): 定长串实参要换算 —— 但**只限成员访问**
                     // (UDT 定长串字段的 C ABI 才是 char[N])。裸定长串变量
@@ -566,7 +602,9 @@
                     || ((node.positional[i]->kind == ASTNodeKind::MemberAccessExpr
                          || node.positional[i]->kind == ASTNodeKind::WithMemberExpr)
                         && inferExprType(*node.positional[i]) == Vb6Type::String
-                        && !fixedStrLenOfExpr(*node.positional[i], "").empty()))) {
+                        && !fixedStrLenOfExpr(*node.positional[i], "").empty())
+                    || (inferExprType(*node.positional[i]) == Vb6Type::Variant
+                        && argLooksNumericC175(argVal)))) {
                 argVal = wrapToBSTR(argVal, *node.positional[i]);
             }
         }
@@ -2218,7 +2256,16 @@
                                     // 实测 JSonFast #7: WriteTypedArrayFallback 里
                                     //   `WriteVariantValue vArr(i)` 递归, roles/owner 交 ""、
                                     //   active 交 "True" (参考 exe 交 ["admin","auditor"] 与 true)。
-                                    if (isVariantValueText(argVal)) {
+                                    // EBuilder ExpEvaluate: `Push Op2 - Op1` emits the variant
+                                    // value as `(vb6_VarSubV(Op2, Op1))` — isVariantSlot strips
+                                    // the leading '(' but isVariantValueText does not, so it
+                                    // fell into the VT_BSTR arm below (C2440 double→BSTR).
+                                    std::string argValP = argVal;
+                                    while (!argValP.empty() && (argValP[0] == '(' || argValP[0] == ' '))
+                                        argValP.erase(0, 1);
+                                    if (isVariantValueText(argVal) || isVariantValueText(argValP)
+                                        || (node.positional[i]
+                                            && node.positional[i]->kind == ASTNodeKind::BinaryExpr)) {
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     } else {
                                         argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=vb6_VariantToString(" + argVal + ")})";
@@ -2244,7 +2291,12 @@
                                     if (isVariantValueText(argVal))
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     else
-                                        argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
+                                        // EBuilder ExpEvaluate: `Push Op2 ^ Op1` — static VB type
+                                        // is Variant (inferExprType Pow w/ Variant operand) but the
+                                        // emitted C is `vb6_Pow(double,double)`. Old arm wrapped it
+                                        // as VT_BSTR/.bstrVal=double → C2440. Box by the actual C
+                                        // value type via the _Generic constructor.
+                                        argVal = "&((vb6_VARIANT[]){vb6_VariantFromValue(" + argVal + ")})[0]";
                                 }
                                 break;
                         }

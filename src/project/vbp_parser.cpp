@@ -220,7 +220,13 @@ VbpProject VbpParser::parseString(const std::string& content, const std::string&
             }
             // VBP Reference: GUID#version#lcid#path#desc (5 fields standard)
             // Also: GUID#major#minor#lcid#path#desc (6 fields)
-            if (parts.size() == 5) {
+            if (parts.size() == 4) {
+                // VB6 writes `Reference=*\G{GUID}#ver#lcid#path#` when the description is
+                // empty (trailing '#' yields no 5th token from getline). EBuilder:
+                // `#5.0#0#EBComOBJ\EBComOBJ.dll#` — without this the path was dropped and
+                // the group member reference could never be resolved.
+                ref.path = parts[3];
+            } else if (parts.size() == 5) {
                 ref.path = parts[3];
                 ref.description = parts[4];
             } else if (parts.size() >= 6) {

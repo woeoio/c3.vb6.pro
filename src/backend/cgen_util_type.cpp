@@ -488,6 +488,14 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                 // ⚠ 只拦「Currency × Single/Double」这一对。不能写成「有一侧是
                 // Single/Double 就答 Double」—— 那会把 Single*Single (VB6 仍是
                 // Single 4) 一并拉成 Double, 实测全语料 16 条发码漂移全是这个误伤。
+                // EBuilder FrmMain: `num * CStr(...)` / `num - CStr(...)` — VB6 treats a
+                // String operand of `-` / `*` as a number (cgen folds it via vb6_NumVal ⇒
+                // double). Without this, promote(Long, String) answered Variant and the
+                // enclosing Trim(...) saw a Variant arg and skipped numeric→BSTR folding.
+                if (bin.op == BinaryOp::Sub || bin.op == BinaryOp::Mul) {
+                    if (lt == Vb6Type::String) lt = Vb6Type::Double;
+                    if (rt == Vb6Type::String) rt = Vb6Type::Double;
+                }
                 if (bin.op == BinaryOp::Mul) {
                     const bool lCur15 = (lt == Vb6Type::Currency);
                     const bool rCur15 = (rt == Vb6Type::Currency);
