@@ -1,0 +1,5 @@
+Type=OleDll
+Class=Helper; Helper.cls
+Name="LibPrj"
+ExeName32="LibPrj.dll"
+CompatibleEXE32="LibPrj.dll"

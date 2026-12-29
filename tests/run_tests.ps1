@@ -11548,6 +11548,25 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     Test-Vbp "scriptcontrol_qjs" "$Tests\scriptcontrol_qjs\sc_qjs.vbp" @("SC0=ScriptControl", "SC-LANG=Whatever", "SC1=6", "SC2=15", "SC3=42", "SC4=100/100", "SC5=1/Add3/3", "SC6=1/Global", "SC7=7/99", "SC8=1000/1/True", "SC9=0", "SC-DONE")
     Test-Vbp "scriptcontrol_qjs_x86" "$Tests\scriptcontrol_qjs\sc_qjs.vbp" @("SC0=ScriptControl", "SC-LANG=Whatever", "SC1=6", "SC2=15", "SC3=42", "SC4=100/100", "SC5=1/Add3/3", "SC6=1/Global", "SC7=7/99", "SC8=1000/1/True", "SC9=0", "SC-DONE") -Arch "x86"
 
+    # EBuilder .vbg group-source folding + recent compiler fixes regression fixture.
+    # Fixture vbp paths (both must be registered with the census):
+    #   tests\ebuilder_vbg_group\App.vbp
+    #   tests\ebuilder_vbg_group\Lib\LibPrj.vbp
+    # App.vbg starts App.vbp whose binary Reference= (4-token form, empty description:
+    # `Reference=*\G{GUID}#1.0#0#Lib\LibPrj.dll#`) points at the group member project's
+    # output. C3 must fold Lib\LibPrj.vbp sources into the one exe (no LibPrj.dll exists)
+    # so `New LibPrj.Helper` resolves. Also covers: Function/Property named MKDir returning
+    # via `MKDir = ...` plus `MkDir (expr)` statement; With-body On Error GoTo / Resume Next
+    # (jmp_buf declaration); implicit Variant names colliding with Win32 macros in Function
+    # and Property (push_macro/undef); Me.<Ctrl>.<Prop> numeric->String type oracle
+    # (frmProbe compile-only); Trim(number), Sub/Mul String-side numeric folding; ByRef
+    # Variant argument boxing for `o2 - o1` and `o2 ^ o1`.
+    Test-Vbp "ebuilder_vbg_group" "$Tests\ebuilder_vbg_group\App.vbg" @(
+        "VBG-CLS=42", "VBG-MKDIR-TRUE=True", "VBG-MKDIR-FALSE=False",
+        "VBG-WITH-ERR=5/7", "VBG-PROP-MACRO=5", "VBG-MACRO=12",
+        "VBG-TRIM=3", "VBG-TRIM2=5", "VBG-MULSTR=42",
+        "VBG-PUSH=-5", "VBG-PUSH=262144", "VBG-MKDIR-STMT=OK", "VBG-DONE")
+
     # Fix 194: 控件属性的字符串写入值必须转 BSTR (控件数组元素具名属性曾生成
     # `vb6_SetControlText(hwnd, (BSTR)ListCount)` 直接段错误), 且 List(j) 参与
     # 字符串相等比较要按 BSTR 处理 (RTL 声明是 void* → 曾判成 VariantObject, 比较恒假)。
