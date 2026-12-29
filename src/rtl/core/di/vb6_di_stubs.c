@@ -776,6 +776,25 @@ intptr_t __stdcall vb6_di_ord_740(intptr_t pIDLFolder, intptr_t cIDL, intptr_t a
     return 0;
 }
 
+/* ============================================================
+ * LimitInputEditUC (modLimitInput.bas): shell32 #754 转发桩
+ * ------------------------------------------------------------
+ *   Public Declare PtrSafe Function SHLimitInputEditWithFlags Lib "shell32" Alias "#754" _
+ *       (ByVal hwndEdit As LongPtr, pil As LIMITINPUT) As Long
+ * shell32 只按序号导出 (GetProcAddress by name = NULL)，运行时按序号 754 取地址；
+ * 参数按 ABI 收 (intptr_t, void*)（LIMITINPUT* 指针）。 */
+typedef intptr_t (WINAPI* vb6_di_SHLimitInputEditWithFlags_fn)(intptr_t, void*);
+intptr_t __stdcall vb6_di_ord_754(intptr_t hwndEdit, void* pil) {
+    static vb6_di_SHLimitInputEditWithFlags_fn pfn = NULL;
+    if (!pfn) {
+        HMODULE h = GetModuleHandleW(L"shell32.dll");
+        if (!h) h = LoadLibraryW(L"shell32.dll");
+        if (h) pfn = (vb6_di_SHLimitInputEditWithFlags_fn)GetProcAddress(h, (LPCSTR)754);
+    }
+    if (pfn) return pfn(hwndEdit, pil);
+    return 0;
+}
+
 /* ------------------------------------------------------------------
  * 账 §11.286: cTaskDialog 工程（真实世界工程 cTaskDialog.vbp）用到的 Declare。
  * 每一枚都按**规范 ABI**手写：参数一律 intptr_t（x86/x64 均为指针尺寸），
