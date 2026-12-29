@@ -1619,16 +1619,16 @@
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| putAllowOverride | Void | Boolean fOverride[In] |  | - |
-| getAllowOverride | Boolean |  |  | - |
-| reset | Void |  |  | - |
-| pushContext | Void |  |  | - |
-| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In] |  | - |
-| popContext | Void |  |  | - |
-| declarePrefix | Void | String prefix[In MarshalAs=21]; String namespaceURI[In MarshalAs=21] |  | - |
-| getDeclaredPrefix | Void | Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  | - |
-| getPrefix | Void | String pwszNamespaceURI[In MarshalAs=21]; Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  | - |
-| getURI | Void | String pwchPrefix[In MarshalAs=21]; MSXML3.IXMLDOMNode pContextNode[In MarshalAs=28]; UInt16& pwchUri[In Out]; Int32& pcchUri[In Out] |  | - |
+| putAllowOverride | Void | Boolean fOverride[In] |  | Y |
+| getAllowOverride | Boolean |  |  | Y |
+| reset | Void |  |  | Y |
+| pushContext | Void |  |  | Y |
+| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In] |  | Y |
+| popContext | Void |  |  | Y |
+| declarePrefix | Void | String prefix[In MarshalAs=21]; String namespaceURI[In MarshalAs=21] |  | Y |
+| getDeclaredPrefix | Void | Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  | Y |
+| getPrefix | Void | String pwszNamespaceURI[In MarshalAs=21]; Int32 nIndex[In]; UInt16& pwchPrefix[In Out]; Int32& pcchPrefix[In Out] |  | Y |
+| getURI | Void | String pwchPrefix[In MarshalAs=21]; MSXML3.IXMLDOMNode pContextNode[In MarshalAs=28]; UInt16& pwchUri[In Out]; Int32& pcchUri[In Out] |  | Y |
 
 #### 75 IMXNamespacePrefixes
 - GUID: `{C90352F4-643C-4FBC-BB23-E996EB2D51FD}`
@@ -1636,12 +1636,12 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| item | String | R | 0 | Int32 index[In] | - |
-| length | Int32 | R | 1416 |  | - |
+| item | String | R | 0 | Int32 index[In] | Y |
+| length | Int32 | R | 1416 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| GetEnumerator | Collections.IEnumerator |  | -4 | - |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
 
 #### 76 IMXReaderControl
 - GUID: `{808F4E35-8D5A-4FBE-8466-33A41279ED30}`
@@ -1699,19 +1699,19 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| allowOverride | Boolean | RW | 1406 |  | - |
+| allowOverride | Boolean | RW | 1406 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| reset | Void |  | 1407 | - |
-| pushContext | Void |  | 1408 | - |
-| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In Optional Default=True] | 1409 | - |
-| popContext | Void |  | 1410 | - |
-| declarePrefix | Void | String prefix[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1411 | - |
-| getDeclaredPrefixes | MSXML3.IMXNamespacePrefixes |  | 1412 | - |
-| getPrefixes | MSXML3.IMXNamespacePrefixes | String namespaceURI[In MarshalAs=19] | 1413 | - |
-| getURI | Object | String prefix[In MarshalAs=19] | 1414 | - |
-| getURIFromNode | Object | String strPrefix[In MarshalAs=19]; MSXML3.IXMLDOMNode contextNode[In MarshalAs=28] | 1415 | - |
+| reset | Void |  | 1407 | Y |
+| pushContext | Void |  | 1408 | Y |
+| pushNodeContext | Void | MSXML3.IXMLDOMNode contextNode[In MarshalAs=28]; Boolean fDeep[In Optional Default=True] | 1409 | Y |
+| popContext | Void |  | 1410 | Y |
+| declarePrefix | Void | String prefix[In MarshalAs=19]; String namespaceURI[In MarshalAs=19] | 1411 | Y |
+| getDeclaredPrefixes | MSXML3.IMXNamespacePrefixes |  | 1412 | Y |
+| getPrefixes | MSXML3.IMXNamespacePrefixes | String namespaceURI[In MarshalAs=19] | 1413 | Y |
+| getURI | Object | String prefix[In MarshalAs=19] | 1414 | Y |
+| getURIFromNode | Object | String strPrefix[In MarshalAs=19]; MSXML3.IXMLDOMNode contextNode[In MarshalAs=28] | 1415 | Y |
 
 #### 81 MXHTMLWriter
 - GUID: `{4D7FF4BA-1565-4EA8-94E1-6E724A46F98D}`
@@ -2078,90 +2078,90 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| name | String | R | 65937 |  | - |
-| value | String | R | 65938 |  | - |
+| name | String | R | 65937 |  | Y |
+| value | String | R | 65938 |  | Y |
 
 #### 105 IXMLDocument
 - GUID: `{F52E2B61-18A1-11D1-B105-00805F49916B}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| root | MSXML3.IXMLElement | R | 65637 |  | - |
-| fileSize | String | R | 65638 |  | - |
-| fileModifiedDate | String | R | 65639 |  | - |
-| fileUpdatedDate | String | R | 65640 |  | - |
-| url | String | RW | 65641 |  | - |
-| mimeType | String | R | 65642 |  | - |
-| readyState | Int32 | R | 65643 |  | - |
-| charset | String | RW | 65645 |  | - |
-| version | String | R | 65646 |  | - |
-| doctype | String | R | 65647 |  | - |
-| dtdURL | String | R | 65648 |  | - |
+| root | MSXML3.IXMLElement | R | 65637 |  | Y |
+| fileSize | String | R | 65638 |  | Y |
+| fileModifiedDate | String | R | 65639 |  | Y |
+| fileUpdatedDate | String | R | 65640 |  | Y |
+| url | String | RW | 65641 |  | Y |
+| mimeType | String | R | 65642 |  | Y |
+| readyState | Int32 | R | 65643 |  | Y |
+| charset | String | RW | 65645 |  | Y |
+| version | String | R | 65646 |  | Y |
+| doctype | String | R | 65647 |  | Y |
+| dtdURL | String | R | 65648 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| createElement | MSXML3.IXMLElement | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] | 65644 | - |
+| createElement | MSXML3.IXMLElement | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] | 65644 | Y |
 
 #### 106 IXMLDocument2
 - GUID: `{2B8DE2FE-8D2D-11D1-B2FC-00C04FD915A9}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| root | MSXML3.IXMLElement2 | R | 65637 |  | - |
-| fileSize | String | R | 65638 |  | - |
-| fileModifiedDate | String | R | 65639 |  | - |
-| fileUpdatedDate | String | R | 65640 |  | - |
-| url | String | RW | 65641 |  | - |
-| mimeType | String | R | 65642 |  | - |
-| readyState | Int32 | R | 65643 |  | - |
-| charset | String | RW | 65645 |  | - |
-| version | String | R | 65646 |  | - |
-| doctype | String | R | 65647 |  | - |
-| dtdURL | String | R | 65648 |  | - |
-| async | Boolean | RW | 65649 |  | - |
+| root | MSXML3.IXMLElement2 | R | 65637 |  | Y |
+| fileSize | String | R | 65638 |  | Y |
+| fileModifiedDate | String | R | 65639 |  | Y |
+| fileUpdatedDate | String | R | 65640 |  | Y |
+| url | String | RW | 65641 |  | Y |
+| mimeType | String | R | 65642 |  | Y |
+| readyState | Int32 | R | 65643 |  | Y |
+| charset | String | RW | 65645 |  | Y |
+| version | String | R | 65646 |  | Y |
+| doctype | String | R | 65647 |  | Y |
+| dtdURL | String | R | 65648 |  | Y |
+| async | Boolean | RW | 65649 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| createElement | MSXML3.IXMLElement2 | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] |  | - |
+| createElement | MSXML3.IXMLElement2 | Object vType[In MarshalAs=27]; Object var1[In MarshalAs=27] |  | Y |
 
 #### 107 IXMLElement
 - GUID: `{3F7F31AC-E15F-11D0-9C25-00C04FC99C8E}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| tagName | String | RW | 65737 |  | - |
-| parent | MSXML3.IXMLElement | R | 65738 |  | - |
-| children | MSXML3.IXMLElementCollection | R | 65742 |  | - |
-| type | Int32 | R | 65743 |  | - |
-| text | String | RW | 65744 |  | - |
+| tagName | String | RW | 65737 |  | Y |
+| parent | MSXML3.IXMLElement | R | 65738 |  | Y |
+| children | MSXML3.IXMLElementCollection | R | 65742 |  | Y |
+| type | Int32 | R | 65743 |  | Y |
+| text | String | RW | 65744 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 | - |
-| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 | - |
-| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 | - |
-| addChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 | - |
-| removeChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28] | 65746 | - |
+| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 | Y |
+| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 | Y |
+| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 | Y |
+| addChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 | Y |
+| removeChild | Void | MSXML3.IXMLElement pChildElem[In MarshalAs=28] | 65746 | Y |
 
 #### 108 IXMLElement2
 - GUID: `{2B8DE2FF-8D2D-11D1-B2FC-00C04FD915A9}`
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| tagName | String | RW | 65737 |  | - |
-| parent | MSXML3.IXMLElement2 | R | 65738 |  | - |
-| children | MSXML3.IXMLElementCollection | R | 65742 |  | - |
-| type | Int32 | R | 65743 |  | - |
-| text | String | RW | 65744 |  | - |
-| attributes | MSXML3.IXMLElementCollection | R | 65747 |  | - |
+| tagName | String | RW | 65737 |  | Y |
+| parent | MSXML3.IXMLElement2 | R | 65738 |  | Y |
+| children | MSXML3.IXMLElementCollection | R | 65742 |  | Y |
+| type | Int32 | R | 65743 |  | Y |
+| text | String | RW | 65744 |  | Y |
+| attributes | MSXML3.IXMLElementCollection | R | 65747 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 | - |
-| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 | - |
-| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 | - |
-| addChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 | - |
-| removeChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28] | 65746 | - |
+| setAttribute | Void | String strPropertyName[In MarshalAs=19]; Object PropertyValue[In MarshalAs=27] | 65739 | Y |
+| getAttribute | Object | String strPropertyName[In MarshalAs=19] | 65740 | Y |
+| removeAttribute | Void | String strPropertyName[In MarshalAs=19] | 65741 | Y |
+| addChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28]; Int32 lIndex[]; Int32 lReserved[] | 65745 | Y |
+| removeChild | Void | MSXML3.IXMLElement2 pChildElem[In MarshalAs=28] | 65746 | Y |
 
 #### 109 IXMLElementCollection
 - GUID: `{65725580-9B5D-11D0-9BFE-00C04FC99C8E}`
@@ -2169,12 +2169,12 @@
 
 | 属性 | 类型 | 访问 | DID | 索引参数 | C3(b963) |
 |---|---|---|---|---|---|
-| length | Int32 | RW | 65537 |  | - |
+| length | Int32 | RW | 65537 |  | Y |
 
 | 方法 | 返回 | 参数 | DID | C3(b963) |
 |---|---|---|---|---|
-| GetEnumerator | Collections.IEnumerator |  | -4 | - |
-| item | Object | Object var1[In MarshalAs=27]; Object var2[In MarshalAs=27] | 65539 | - |
+| GetEnumerator | Collections.IEnumerator |  | -4 | Y |
+| item | Object | Object var1[In MarshalAs=27]; Object var2[In MarshalAs=27] | 65539 | Y |
 
 #### 110 XMLDocument
 - GUID: `{2B8DE2FE-8D2D-11D1-B2FC-00C04FD915A9}`
@@ -2636,6 +2636,7 @@ out = proc.output
 - `src/rtl/core/vb6forms/vb6forms_msxml.c` 实现 **native MSXML 对象模型**（raw IDispatch，进程内，不加载 msxml3.dll/msxml6.dll）：DOM 树/解析器/序列化器、XPath 子集、最小 XSLT 1.0 引擎、XMLHTTP/ServerXMLHTTP（动态 `winhttp.dll`）、XSLTemplate/XSLProcessor、XMLSchemaCache、MXXMLWriter/MXHTMLWriter、ParseError/ParseError2/Collection、NodeList/Selection/NamedNodeMap/CharacterData/Element/Attribute/PI/DocumentType/Entity/Notation/Implementation。
 - **忽略版本号**：`vb6_Msxml_IsProgramId/NewFromProgId` 去掉库前缀（`Msxml2.`/`MSXML.`/`Microsoft.`）、版本后缀（`.3.0`/`.6.0`/...）、类名尾部的 `Class` 与数字（`DOMDocument30`/`DOMDocument60`/`DOMDocument26` → `DOMDocument`）；`vb6_Msxml_NewFromClsid` 内置 3.0 / 6.0 / 旧世代 CLSID 表（DOMDocument/FreeThreadedDOMDocument/XMLHTTP/ServerXMLHTTP/XSLTemplate/XMLSchemaCache/MXXMLWriter/MXHTMLWriter）。`vb6_CreateObject`、`vb6_NewObjectClsid`、`vb6_NewVb6RuntimeClass` 三入口均先命中 native 构造器；`TypeName` 统一为无版本类名（`DOMDocument` 等）。
 - 默认 `preserveWhiteSpace = False`（真 msxml6 实测：默认不保留空白文本节点；本机 A/B 可用 `C3_MSXML_PREFER_MS=1` 回退注册表 COM 对照）。
+- b968：**MXNamespaceManager**（`Msxml2.MXNamespaceManager{,.6.0}`，IVBMXNamespaceManager 10 成员 + IMXNamespaceManager 原始成员 + IMXNamespacePrefixes 3 成员：上下文栈 pushContext/pushNodeContext/popContext/reset、declarePrefix、allowOverride、getURI/getURIFromNode/getDeclaredPrefixes/getPrefixes、内置 xml 前缀；allowOverride=False 重复声明不同 URI 抛 E_FAIL、根层无 pushContext 时抛 E_INVALIDARG，与真 msxml6 实测一致）、**XMLParser**（`Msxml2.XMLParser{,.3.0}` / `Microsoft.XMLParser.1.0`；真对象只实现 IUnknown（QI IDispatch=E_NOINTERFACE），C3 给一套 IDispatch 表面：version/parse/load/loadXML/xml/documentElement/parseError/readyState/async/validateOnParse/resolveExternals/preserveWhiteSpace/charset/url/line/linepos/filepos/errorCode/reason）、**legacy MSXML 1.0 SOM**（`Msxml` / `XMLDocumentClass`，IXMLDocument/IXMLDocument2 13 成员 + IXMLElement/IXMLElement2 11 成员 + IXMLElementCollection 3 成员 + IXMLAttribute 2 成员；createElement(vType, var1)、set/get/removeAttribute、addChild/removeChild、children/attributes 集合（item 按索引或名字）、For Each 枚举；标签/属性名按真对象大写；真 XMLDocumentClass 无 load 入口，C3 扩展 load/loadXML/xml，且 createElement 的首个 ELEMENT 自动成为 root）。夹具 `tests/b968_msxml_ns_parser_som.bas`（`Test-MsxmlLocal` x64+x86）。
 - 夹具：`tests/b963_msxml_native.bas` + `tests/b963_msxml_serve.ps1`，`run_tests.ps1` 的 `Test-MsxmlNative`（x64 + x86）覆盖 DOM/XPath/命名空间/parseError/For Each/文件 load+save/XSLT/Writer/SchemaCache/XMLHTTP(同步+异
 - b964：DOMDocument `WithEvents` 连接点（`XMLDOMDocumentEvents`）：`IConnectionPointContainer`/`IConnectionPoint` 只挂在 `MX_K_DOC` 对象上（非 doc 仍 `E_NOINTERFACE`），夹具 `tests/b964_msxml_events/`（`B964.vbp` 带 msxml3 typelib 引用 + 本地 `/xml`），`Test-MsxmlEvents` x64+x86。步)/ServerXMLHTTP/responseXML/responseBody。
 
@@ -2718,13 +2719,13 @@ out = proc.output
 | SAXXMLReader | 0 | 0 | 0 | 0 | - |
 | SAXXMLReader30 | 0 | 0 | 0 | 0 | - |
 | IMXAttributes | 0 | 11 | 0 | 11 | 0% |
-| IMXNamespaceManager | 0 | 10 | 0 | 10 | 0% |
-| IMXNamespacePrefixes | 2 | 1 | 0 | 3 | 0% |
+| IMXNamespaceManager | 0 | 10 | 10 | 0 | 100% |
+| IMXNamespacePrefixes | 2 | 1 | 3 | 0 | 100% |
 | IMXReaderControl | 0 | 3 | 0 | 3 | 0% |
 | IMXSchemaDeclHandler | 0 | 1 | 0 | 1 | 0% |
 | IMXWriter | 8 | 1 | 9 | 0 | 100% |
 | IMXXMLFilter | 4 | 4 | 0 | 8 | 0% |
-| IVBMXNamespaceManager | 1 | 9 | 0 | 10 | 0% |
+| IVBMXNamespaceManager | 1 | 9 | 10 | 0 | 100% |
 | MXHTMLWriter | 0 | 0 | 0 | 0 | - |
 | MXHTMLWriter30 | 0 | 0 | 0 | 0 | - |
 | MXNamespaceManager | 0 | 0 | 0 | 0 | - |
@@ -2748,29 +2749,30 @@ out = proc.output
 | ISchemaParticle | 8 | 1 | 0 | 9 | 0% |
 | ISchemaStringCollection | 2 | 1 | 0 | 3 | 0% |
 | ISchemaType | 22 | 2 | 0 | 24 | 0% |
-| IXMLAttribute | 2 | 0 | 0 | 2 | 0% |
-| IXMLDocument | 11 | 1 | 0 | 12 | 0% |
-| IXMLDocument2 | 12 | 1 | 0 | 13 | 0% |
-| IXMLElement | 5 | 5 | 0 | 10 | 0% |
-| IXMLElement2 | 6 | 5 | 0 | 11 | 0% |
-| IXMLElementCollection | 1 | 2 | 0 | 3 | 0% |
+| IXMLAttribute | 2 | 0 | 2 | 0 | 100% |
+| IXMLDocument | 11 | 1 | 12 | 0 | 100% |
+| IXMLDocument2 | 12 | 1 | 13 | 0 | 100% |
+| IXMLElement | 5 | 5 | 10 | 0 | 100% |
+| IXMLElement2 | 6 | 5 | 11 | 0 | 100% |
+| IXMLElementCollection | 1 | 2 | 3 | 0 | 100% |
 | XMLDocument | 0 | 0 | 0 | 0 | - |
 | IXMLError | 0 | 1 | 0 | 1 | 0% |
-| XMLDOMDocumentEvents | 0 | 2 | 0 | 2 | 0% |
+| XMLDOMDocumentEvents | 0 | 2 | 2 | 0 | 100% |
 | XMLDOMDocumentEvents_Event | 0 | 0 | 0 | 0 | - |
 
-**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1）：属性 489（已接 489）、方法 316（已接 316），成员 805，命中 805，覆盖率 **100.0%**。
+**主力 native 接口**（DOM 25 + XSL 2 + XMLHTTP/ServerXMLHTTP 3 + IMXWriter 1 + MXNamespaceManager 族 3 + legacy SOM 6）：属性 529（已接 529）、方法 350（已接 350），成员 879，命中 879，覆盖率 **100.0%**。
 
-全表 113 接口合计：成员 1265，名字命中 805，覆盖率 63.6%（未 native 的 SAX/DSO/SOM/Schema 对象模型行按未接计）。
+全表 113 接口合计：成员 1265，名字命中 881，覆盖率 69.6%（未 native 的 SAX/DSO/ISchema* 对象模型行按未接计）。
 
 ### 7.3 边界与未接面
 
-1. **未 native 的类**：SAX 族（`SAXXMLReader`/`SAXAttributes`）、`DSOControl`、`XMLParser`、`MXNamespaceManager`、legacy SOM（`Msxml`/`XMLDocument`/`IXMLDocument`/`IXMLElement`）、`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。
+1. **未 native 的类**：SAX 族（`SAXXMLReader`/`SAXAttributes`，含 IVBSAX* 回调路线）、`DSOControl`、`ISchema*` 架构对象模型（`getSchema`/`getDeclaration` 返回 Nothing）——这些 ProgID/CLSID 不拦截，仍落注册表真 COM（本机已注册时可用；注册缺失则 429，与 b961/b962 前状态一致）。MXNamespaceManager、XMLParser、legacy SOM 已在 b968 native。
 2. **XPath 子集**：支持 `/` `//` `.` `..` `@` `*` 命名空间前缀（`selectionNamespaces`）、谓词（数字/位置/比较/and/or/not/contains/starts-with/count/name/local-name/text/node/comment/string/number/boolean/concat/substring/normalize-space/string-length），轴 child/descendant(-or-self)/self/parent/ancestor/ancestor-or-self/following-sibling/preceding-sibling/following/preceding/attribute；b966 补 `translate`/`substring-before`/`substring-after`/`sum`/`floor`/`ceiling`/`round`/`namespace-uri` 与 `ancestor-or-self`/`following`/`preceding` 轴，并修正 `string-length`/`normalize-space`/`processing-instruction`/`following-sibling`/`preceding-sibling` 的长度判据（原条件永不命中）；未实现 XPath 全函数库与全部轴组合。
 3. **XSLT 子集**：模板/apply-templates/value-of/for-each/if/choose/text/attribute/element/copy/copy-of/comment/processing-instruction/variable/call-template/with-param/number、AVT、output method(xml/html/text)/omit-xml-declaration；b966 补 `xsl:sort`（for-each/apply-templates，data-type=number、order=descending）、`xsl:key`+`key()`、`xsl:include`/`xsl:import`（href 相对样式表文档 url 或 http(s)，import 优先级低于主模板）；未实现 xsl:decimal-format/namespace-alias 与完整模式匹配（match 用 XPath 集合判定）。
 4. **事件**：`XMLDOMDocumentEvents` 已接连接点（b964）：DOMDocument 对象实现 `IConnectionPointContainer`/`IConnectionPoint`，源 IID `{3EFAA427-272F-11D2-836F-0000F87A7782}`；`async=True` 时 `readyState` 变化触发 `onreadystatechange`（DID -609），URL 加载触发 `ondataavailable`（DID 198），进 `vb6_CreateEventSink` 的 dispinterface sink。同步加载不发事件（与真 MSXML 一致）。`XMLHTTP.onreadystatechange` 只是可写属性（与真 MSXML 一致，不是 connect point）。
 5. **XMLHTTP/ServerXMLHTTP**：b965 起 `responseStream` 返回真实 IStream（`CreateStreamOnHGlobal`，内容为响应体字节；运行时 `vb6_vtUnknown` 已接入 Variant→槽/ToObject/Clear/Copy，`vb6_ComGetObjectProp` 在 `QI(IDispatch)` 失败时回交 IUnknown）；`async=True` 时 `send` 在线程上跑（`doneEvent`/`asyncRunning`），`readyState` 按 1(open)→2(send)→3(headers)→4(done) 变化并触发 `onreadystatechange`（可写对象属性，经 `DISPID_VALUE` 调其默认成员，不是 connect point）；`waitForResponse(timeout)` 等完成事件；`ServerXMLHTTP` 的 `setOption`/`setProxy` 仅存值，TLS 默认 TLS1.2|TLS1.3（回退 TLS1.2）；b967 起自动加 `Accept-Encoding: gzip, deflate`（除非调用方自设）并设 `WINHTTP_OPTION_DECOMPRESSION` 自动解压；进程内 cookie jar（至 64 条，host+path 匹配，解析 Set-Cookie 并自动附 Cookie 头）；仍不支持 `res://`。
 6. **Schema**：`XMLSchemaCache` 仅做命名空间→文档的登记/取回/枚举，不做 XSD 校验（`validate` 不校验）。
+7. **b968 补充/差异**：`IMXNamespaceManager` 原始 vtable 成员（putAllowOverride/getAllowOverride/getDeclaredPrefix/getPrefix）以负 DID 经 IDispatch 暴露（真对象需 QI 到 IMXNamespaceManager 才可调）；`IXMLError` 未接（GetErrorInfo 0/1）；`XMLParser` 的真对象不实现 IDispatch，C3 的成员集合是 C3 约定（真 VB6 无法晚绑定创建它）；legacy `createElement(vType, var1)` 支持 0..6 全部 XMLELEM_TYPE，真对象只接受 0/4/5；`IXMLDocument.url`/`charset` 写与 `IXMLElement.text` 写在真 msxml3 兼容壳上报 DISP_E_PARAMNOTFOUND，C3 正常支持写。
 
 
 ---

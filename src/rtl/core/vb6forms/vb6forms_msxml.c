@@ -16,6 +16,8 @@
 //      for-each / if / choose / attribute / element / copy / copy-of / text)
 //   4. XMLHTTP / ServerXMLHTTP over winhttp.dll (dynamically loaded, no import lib)
 //   5. XSLTemplate / XSLProcessor / XMLSchemaCache / MXXMLWriter
+//   6. b968: MXNamespaceManager (prefix/URI context stack), XMLParser, legacy
+//      MSXML 1.0 SOM (Msxml / XMLDocument / IXMLElement / IXMLElementCollection)
 //
 // Raw IDispatch object layout mirrors vb6forms_ado.c / vb6forms_winhttp.c so
 // the existing late-binding RTL (vb6_ComCall / vb6_ComGetProp / ...) works
@@ -141,6 +143,14 @@ static BSTR mxBstr(const wchar_t* s) { return SysAllocString(s ? s : L""); }
 #define MX_K_IMPL      12
 #define MX_K_ERRCOL    13
 #define MX_K_ENUM      14
+// b968: MXNamespaceManager / XMLParser / legacy MSXML 1.0 SOM (Msxml.XMLDocument)
+#define MX_K_LEGDOC    15
+#define MX_K_LEGELEM   16
+#define MX_K_LEGCOLL   17
+#define MX_K_LEGATTR   18
+#define MX_K_NSMGR     20
+#define MX_K_NSPREFIX  21
+#define MX_K_XMLPARSER 22
 
 typedef struct MxObj MxObj;
 typedef struct MxNode MxNode;
@@ -359,6 +369,22 @@ struct MxDoc {
     MxCp    cp;
 };
 
+// b968: legacy MSXML 1.0 SOM document (Msxml / XMLDocumentClass).  The first
+// member is a full MxDoc so the shared node tree / parser / error machinery is
+// reused; the extra fields carry the IXMLDocument(2) properties.
+typedef struct MxLegDoc {
+    MxDoc doc;
+    wchar_t* charset;
+    wchar_t* mimeType;
+    wchar_t* doctypeName;
+    wchar_t* dtdURL;
+    int legReady;
+    int legFileSize;
+    wchar_t* modDate;
+    wchar_t* updDate;
+} MxLegDoc;
+static void mxLegDocFreeExtra(MxLegDoc* ld);
+
 // Live document registry: nodes hold a weak MxDoc*; ownerDocument checks this
 // list before dereferencing, so a freed doc can never be touched.
 #define MX_MAX_LIVE_DOCS 256
@@ -431,14 +457,15 @@ static void mxNodeClearDocPtrs(MxNode* n, MxDoc* d) {
 static void mxFreeNode(MxNode* n);
 static void mxFreeObj(MxObj* o) {
     if (!o) return;
-    if (o->kind == MX_K_DOC) {
+    if (o->kind == MX_K_DOC || o->kind == MX_K_LEGDOC) {
         MxDoc* d = (MxDoc*)o;
+        if (o->kind == MX_K_LEGDOC) mxLegDocFreeExtra((MxLegDoc*)o);
         mxNodeClearDocPtrs((MxNode*)d, d);
         mxUnregisterDoc(d);
         mxFreeNode((MxNode*)d);
         return;
     }
-    if (o->kind == MX_K_NODE) {
+    if (o->kind == MX_K_NODE || o->kind == MX_K_LEGELEM) {
         mxFreeNode((MxNode*)o);
         return;
     }
@@ -3091,6 +3118,44 @@ typedef struct MxEnum {
     int count, pos;
 } MxEnum;
 
+typedef struct MxLegColl {
+    MxObj base;
+    MxNode* parent;   // ref held
+    int attrMode;     // 0 = children, 1 = attributes
+} MxLegColl;
+
+typedef struct MxLegAttr {
+    MxObj base;
+    wchar_t* name;
+    wchar_t* value;
+} MxLegAttr;
+
+#define MX_NS_MAX_DEPTH 64
+typedef struct MxNsEntry { wchar_t* prefix; wchar_t* uri; } MxNsEntry;
+typedef struct MxNsFrame { MxNsEntry* entries; int count, cap; } MxNsFrame;
+typedef struct MxNsMgr {
+    MxObj base;
+    int allowOverride;
+    MxNsFrame frames[MX_NS_MAX_DEPTH];
+    int depth;
+} MxNsMgr;
+typedef struct MxNsPrefix {
+    MxObj base;
+    wchar_t** items;
+    int count;
+} MxNsPrefix;
+
+typedef struct MxXmlParser {
+    MxObj base;
+    MxDoc* doc;        // owned (kind MX_K_DOC)
+    wchar_t* srcText;
+    wchar_t* charset;
+    int readyState;
+    int line, linepos, filepos;
+    int errorCode;
+    wchar_t* reason;
+} MxXmlParser;
+
 static void mxFreeXslObj(MxObj* o);
 static void mxFreeXhrObj(MxObj* o);
 
@@ -3150,6 +3215,47 @@ static void mxFreeOtherObj(MxObj* o) {
     case MX_K_XHR:
         mxFreeXhrObj(o);
         break;
+    case MX_K_LEGCOLL: {
+        MxLegColl* c = (MxLegColl*)o;
+        if (c->parent) mxRelease((MxObj*)c->parent);
+        free(c);
+        break;
+    }
+    case MX_K_LEGATTR: {
+        MxLegAttr* a = (MxLegAttr*)o;
+        free(a->name);
+        free(a->value);
+        free(a);
+        break;
+    }
+    case MX_K_NSMGR: {
+        MxNsMgr* m = (MxNsMgr*)o;
+        for (int i = 0; i < m->depth; i++) {
+            for (int j = 0; j < m->frames[i].count; j++) {
+                free(m->frames[i].entries[j].prefix);
+                free(m->frames[i].entries[j].uri);
+            }
+            free(m->frames[i].entries);
+        }
+        free(m);
+        break;
+    }
+    case MX_K_NSPREFIX: {
+        MxNsPrefix* p = (MxNsPrefix*)o;
+        for (int i = 0; i < p->count; i++) free(p->items[i]);
+        free(p->items);
+        free(p);
+        break;
+    }
+    case MX_K_XMLPARSER: {
+        MxXmlParser* xp = (MxXmlParser*)o;
+        if (xp->doc) mxRelease((MxObj*)xp->doc);
+        free(xp->srcText);
+        free(xp->charset);
+        free(xp->reason);
+        free(xp);
+        break;
+    }
     default:
         free(o);
         break;
@@ -4066,6 +4172,53 @@ static const MxNameDid kMxWriterNames[] = {
     { L"documentLocator", 1322 },
 };
 
+// b968: legacy MSXML 1.0 SOM (Msxml.XMLDocument / IXMLDocument(2) / IXMLElement(2) /
+// IXMLElementCollection / IXMLAttribute).  Real DIDs from msxml3 typelib; the
+// load/loadXML/xml entries are C3 extensions (the real XMLDocumentClass has no
+// load path at all -- measured: GetIDsOfNames("load") returns DISP_E_UNKNOWNNAME).
+static const MxNameDid kMxLegDocNames[] = {
+    { L"root", 65637 }, { L"fileSize", 65638 }, { L"fileModifiedDate", 65639 },
+    { L"fileUpdatedDate", 65640 }, { L"url", 65641 }, { L"mimeType", 65642 },
+    { L"readyState", 65643 }, { L"createElement", 65644 }, { L"charset", 65645 },
+    { L"version", 65646 }, { L"doctype", 65647 }, { L"dtdURL", 65648 },
+    { L"async", 65649 },
+    { L"load", 65650 }, { L"loadXML", 65651 }, { L"xml", 65652 },
+};
+static const MxNameDid kMxLegElemNames[] = {
+    { L"tagName", 65737 }, { L"parent", 65738 }, { L"setAttribute", 65739 },
+    { L"getAttribute", 65740 }, { L"removeAttribute", 65741 },
+    { L"children", 65742 }, { L"type", 65743 }, { L"text", 65744 },
+    { L"addChild", 65745 }, { L"removeChild", 65746 }, { L"attributes", 65747 },
+};
+static const MxNameDid kMxLegCollNames[] = {
+    { L"length", 65537 }, { L"item", 65539 }, { L"GetEnumerator", -4 },
+};
+static const MxNameDid kMxLegAttrNames[] = {
+    { L"name", 65937 }, { L"value", 65938 },
+};
+// b968: MXNamespaceManager (IVBMXNamespaceManager + IMXNamespaceManager raw members)
+static const MxNameDid kMxNsMgrNames[] = {
+    { L"allowOverride", 1406 }, { L"reset", 1407 }, { L"pushContext", 1408 },
+    { L"pushNodeContext", 1409 }, { L"popContext", 1410 }, { L"declarePrefix", 1411 },
+    { L"getDeclaredPrefixes", 1412 }, { L"getPrefixes", 1413 }, { L"getURI", 1414 },
+    { L"getURIFromNode", 1415 },
+    { L"putAllowOverride", -1001 }, { L"getAllowOverride", -1002 },
+    { L"getDeclaredPrefix", -1003 }, { L"getPrefix", -1004 },
+};
+static const MxNameDid kMxNsPrefixNames[] = {
+    { L"item", 0 }, { L"length", 1416 }, { L"GetEnumerator", -4 },
+};
+// b968: XMLParser (C3 IDispatch surface; the real Msxml2.XMLParser object only
+// implements IUnknown -- QI(IDispatch) returns E_NOINTERFACE, measured).
+static const MxNameDid kMxXmlParserNames[] = {
+    { L"version", 1 }, { L"parse", 2 }, { L"load", 3 }, { L"loadXML", 4 },
+    { L"xml", 5 }, { L"documentElement", 6 }, { L"parseError", 7 },
+    { L"readyState", 8 }, { L"async", 9 }, { L"validateOnParse", 10 },
+    { L"resolveExternals", 11 }, { L"preserveWhiteSpace", 12 },
+    { L"charset", 13 }, { L"url", 14 }, { L"line", 15 }, { L"linepos", 16 },
+    { L"filepos", 17 }, { L"errorCode", 18 }, { L"reason", 19 },
+};
+
 static int mxLookupName(int kind, const wchar_t* name) {
     if (!name) return MX_DID_NONE;
     if (_wcsicmp(name, L"_NewEnum") == 0) return -4;
@@ -4096,6 +4249,20 @@ static int mxLookupName(int kind, const wchar_t* name) {
         return mxLookupTable(kMxXslProcNames, MX_ARRAY_COUNT(kMxXslProcNames), name);
     case MX_K_WRITER:
         return mxLookupTable(kMxWriterNames, MX_ARRAY_COUNT(kMxWriterNames), name);
+    case MX_K_LEGDOC:
+        return mxLookupTable(kMxLegDocNames, MX_ARRAY_COUNT(kMxLegDocNames), name);
+    case MX_K_LEGELEM:
+        return mxLookupTable(kMxLegElemNames, MX_ARRAY_COUNT(kMxLegElemNames), name);
+    case MX_K_LEGCOLL:
+        return mxLookupTable(kMxLegCollNames, MX_ARRAY_COUNT(kMxLegCollNames), name);
+    case MX_K_LEGATTR:
+        return mxLookupTable(kMxLegAttrNames, MX_ARRAY_COUNT(kMxLegAttrNames), name);
+    case MX_K_NSMGR:
+        return mxLookupTable(kMxNsMgrNames, MX_ARRAY_COUNT(kMxNsMgrNames), name);
+    case MX_K_NSPREFIX:
+        return mxLookupTable(kMxNsPrefixNames, MX_ARRAY_COUNT(kMxNsPrefixNames), name);
+    case MX_K_XMLPARSER:
+        return mxLookupTable(kMxXmlParserNames, MX_ARRAY_COUNT(kMxXmlParserNames), name);
     default:
         return MX_DID_NONE;
     }
@@ -5988,6 +6155,863 @@ static HRESULT STDMETHODCALLTYPE mx_GetIDsOfNames(IDispatch* This, REFIID riid, 
     }
     return S_OK;
 }
+
+// ===========================================================================
+// b968: MXNamespaceManager / XMLParser / legacy MSXML 1.0 SOM (Msxml)
+// ===========================================================================
+
+static int mxNsPrefixEq(const wchar_t* a, const wchar_t* b) {
+    if (!a) a = L"";
+    if (!b) b = L"";
+    return wcscmp(a, b) == 0;
+}
+
+static wchar_t* mxUpperDup(const wchar_t* s) {
+    if (!s) return NULL;
+    size_t n = wcslen(s);
+    wchar_t* d = (wchar_t*)malloc((n + 1) * sizeof(wchar_t));
+    if (!d) return NULL;
+    for (size_t i = 0; i < n; i++) {
+        wchar_t c = s[i];
+        if (c >= L'a' && c <= L'z') c = (wchar_t)(c - L'a' + L'A');
+        d[i] = c;
+    }
+    d[n] = 0;
+    return d;
+}
+
+static void mxLegDocFreeExtra(MxLegDoc* ld) {
+    if (!ld) return;
+    free(ld->charset); ld->charset = NULL;
+    free(ld->mimeType); ld->mimeType = NULL;
+    free(ld->doctypeName); ld->doctypeName = NULL;
+    free(ld->dtdURL); ld->dtdURL = NULL;
+    free(ld->modDate); ld->modDate = NULL;
+    free(ld->updDate); ld->updDate = NULL;
+}
+
+static MxLegDoc* mxNewLegDoc(void) {
+    MxLegDoc* ld = (MxLegDoc*)calloc(1, sizeof(MxLegDoc));
+    if (!ld) return NULL;
+    MxDoc* d = &ld->doc;
+    d->base.base.lpVtbl = &g_mxVtbl;
+    d->base.base.ref = 1;
+    d->base.base.kind = MX_K_LEGDOC;
+    d->base.ntype = MX_N_DOCUMENT;
+    d->base.doc = d;
+    d->base.specified = 1;
+    d->preserveWhiteSpace = 0;
+    d->validateOnParse = 1;
+    d->resolveExternals = 0;
+    d->selLanguage = mxDup(L"XPath");
+    ld->charset = mxDup(L"UTF-8");
+    ld->mimeType = mxDup(L"text/xml");
+    ld->legReady = 0;
+    mxRegisterDoc(d);
+    return ld;
+}
+
+static void mxLegMarkTree(MxNode* n) {
+    if (!n) return;
+    if (n->ntype != MX_N_DOCUMENT && n->base.kind == MX_K_NODE) n->base.kind = MX_K_LEGELEM;
+    for (int i = 0; i < n->nkids; i++) mxLegMarkTree(n->kids[i]);
+    for (int i = 0; i < n->nattrs; i++) mxLegMarkTree(n->attrs[i]);
+}
+
+static void mxLegUpperTree(MxNode* n) {
+    if (!n) return;
+    if (n->name) {
+        wchar_t* u = mxUpperDup(n->name);
+        if (u) { free(n->name); n->name = u; }
+    }
+    for (int i = 0; i < n->nkids; i++) mxLegUpperTree(n->kids[i]);
+    for (int i = 0; i < n->nattrs; i++) mxLegUpperTree(n->attrs[i]);
+}
+
+static MxNode* mxLegNewNode(MxLegDoc* ld, int ntype, const wchar_t* name, const wchar_t* value) {
+    MxNode* n = mxNewNode(ntype);
+    if (!n) return NULL;
+    n->base.kind = MX_K_LEGELEM;
+    if (name) n->name = mxUpperDup(name);
+    if (value) n->value = mxDup(value);
+    n->doc = (MxDoc*)ld;
+    return n;
+}
+
+static MxLegColl* mxNewLegColl(MxNode* parent, int attrMode) {
+    MxLegColl* c = (MxLegColl*)mxNewObj(MX_K_LEGCOLL, sizeof(MxLegColl));
+    if (!c) return NULL;
+    c->parent = parent;
+    c->attrMode = attrMode;
+    if (parent) mxAddRef((MxObj*)parent);
+    return c;
+}
+
+static HRESULT mxInvokeLegDoc(MxLegDoc* ld, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    MxDoc* d = &ld->doc;
+    MxNode* dn = (MxNode*)d;
+    int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    if (isPut) {
+        VARIANT* v = mxPutVal(dp);
+        switch (dispid) {
+        case 65641: { // url =
+            wchar_t* ow = NULL; const wchar_t* s = mxArgStr(v, &ow);
+            mxSetStr(&d->url, s ? s : L"");
+            if (ow) free(ow);
+            return S_OK;
+        }
+        case 65645: { // charset =
+            wchar_t* ow = NULL; const wchar_t* s = mxArgStr(v, &ow);
+            mxSetStr(&ld->charset, s ? s : L"");
+            if (ow) free(ow);
+            return S_OK;
+        }
+        case 65649: d->async = mxArgBool(v, 0) ? 1 : 0; return S_OK;
+        default: return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (dispid) {
+    case 65637: { // root
+        MxNode* root = NULL;
+        for (int i = 0; i < dn->nkids; i++)
+            if (dn->kids[i] && dn->kids[i]->ntype == MX_N_ELEMENT) { root = dn->kids[i]; break; }
+        mxSetObj(result, root ? (MxObj*)root : NULL);
+        return S_OK;
+    }
+    case 65638: { // fileSize
+        wchar_t buf[32];
+        _snwprintf(buf, 31, L"%d", ld->legFileSize);
+        buf[31] = 0;
+        mxSetBstr(result, buf);
+        return S_OK;
+    }
+    case 65639: mxSetBstr(result, ld->modDate ? ld->modDate : L""); return S_OK;
+    case 65640: mxSetBstr(result, ld->updDate ? ld->updDate : L""); return S_OK;
+    case 65641: mxSetBstr(result, d->url ? d->url : L""); return S_OK;
+    case 65642: mxSetBstr(result, ld->mimeType ? ld->mimeType : L"text/xml"); return S_OK;
+    case 65643: mxSetInt(result, ld->legReady); return S_OK;
+    case 65644: { // createElement(vType, var1)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        VARIANT* a1 = mxArgAt(dp, 1);
+        wchar_t* ow1 = NULL;
+        const wchar_t* nm = NULL;
+        int vt = 0;
+        if (a0 && a0->vt == VT_BSTR && a0->bstrVal) {
+            nm = a0->bstrVal;
+            vt = 0;
+        } else {
+            vt = mxArgLong(a0, 0);
+            nm = mxArgStr(a1, &ow1);
+        }
+        if (vt == 3) { // document itself
+            if (ow1) free(ow1);
+            mxSetObj(result, (MxObj*)d);
+            return S_OK;
+        }
+        int ntype = MX_N_ELEMENT;
+        if (vt == 1) ntype = MX_N_TEXT;
+        else if (vt == 2) ntype = MX_N_COMMENT;
+        else if (vt == 4) ntype = MX_N_DOCTYPE;
+        else if (vt == 5) ntype = MX_N_PI;
+        else if (vt == 6) ntype = MX_N_FRAGMENT;
+        MxNode* el = NULL;
+        if (ntype == MX_N_ELEMENT || ntype == MX_N_DOCTYPE || ntype == MX_N_PI)
+            el = mxLegNewNode(ld, ntype, nm ? nm : L"", (ntype == MX_N_PI) ? L"" : NULL);
+        else
+            el = mxLegNewNode(ld, ntype, NULL, nm ? nm : L"");
+        if (el && ntype == MX_N_ELEMENT) {
+            int hasRoot = 0;
+            for (int i = 0; i < dn->nkids; i++)
+                if (dn->kids[i] && dn->kids[i]->ntype == MX_N_ELEMENT) { hasRoot = 1; break; }
+            if (!hasRoot) mxNodeAppend(dn, el);
+        }
+        if (ow1) free(ow1);
+        mxSetObjTake(result, el ? (MxObj*)el : NULL);
+        return S_OK;
+    }
+    case 65645: mxSetBstr(result, ld->charset ? ld->charset : L""); return S_OK;
+    case 65646: mxSetBstr(result, L"1.0"); return S_OK;
+    case 65647: mxSetBstr(result, ld->doctypeName ? ld->doctypeName : L""); return S_OK;
+    case 65648: mxSetBstr(result, ld->dtdURL ? ld->dtdURL : L""); return S_OK;
+    case 65649: mxSetBool(result, d->async ? -1 : 0); return S_OK;
+    case 65650: { // load (C3 extension)
+        int ok = mxDocLoadVariant(d, mxArgAt(dp, 0));
+        if (ok) { mxLegMarkTree(dn); mxLegUpperTree(dn); ld->legReady = 4; }
+        mxSetBool(result, ok ? -1 : 0);
+        return S_OK;
+    }
+    case 65651: { // loadXML (C3 extension)
+        wchar_t* ow = NULL; const wchar_t* s = mxArgStr(mxArgAt(dp, 0), &ow);
+        int ok = 0;
+        if (s) {
+            ok = mxParseIntoDoc(d, s);
+            if (ok) { mxLegMarkTree(dn); mxLegUpperTree(dn); ld->legReady = 4; }
+        }
+        if (ow) free(ow);
+        mxSetBool(result, ok ? -1 : 0);
+        return S_OK;
+    }
+    case 65652: { // xml (C3 extension)
+        wchar_t* xml = mxSerializeAlloc(dn);
+        mxSetBstrTake(result, SysAllocString(xml ? xml : L""));
+        free(xml);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static HRESULT mxInvokeLegElem(MxNode* n, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    if (isPut) {
+        VARIANT* v = mxPutVal(dp);
+        switch (dispid) {
+        case 65737: { // tagName =
+            wchar_t* ow = NULL; const wchar_t* s = mxArgStr(v, &ow);
+            if (s) {
+                wchar_t* u = mxUpperDup(s);
+                mxNodeSetName(n, u ? u : L"");
+                free(u);
+            }
+            if (ow) free(ow);
+            return S_OK;
+        }
+        case 65744: { // text =
+            wchar_t* ow = NULL; const wchar_t* s = mxArgStr(v, &ow);
+            if (n->ntype == MX_N_ELEMENT || n->ntype == MX_N_DOCUMENT || n->ntype == MX_N_FRAGMENT) {
+                while (n->nkids > 0) {
+                    MxNode* k = n->kids[n->nkids - 1];
+                    if (!k) break;
+                    mxNodeDetach(k);
+                }
+                if (s && s[0]) {
+                    MxNode* t = mxNewNode(MX_N_TEXT);
+                    if (t) {
+                        t->base.kind = MX_K_LEGELEM;
+                        t->value = mxDup(s);
+                        t->doc = mxDocOfNode(n);
+                        mxNodeAppend(n, t);
+                        mxRelease((MxObj*)t);
+                    }
+                }
+            } else {
+                mxNodeSetValue(n, s ? s : L"");
+            }
+            if (ow) free(ow);
+            return S_OK;
+        }
+        default: return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (dispid) {
+    case 65737: mxSetBstr(result, n->name ? n->name : L""); return S_OK;
+    case 65738: { // parent
+        MxNode* p = n->parent;
+        if (!p || p->ntype == MX_N_DOCUMENT) mxSetObj(result, NULL);
+        else mxSetObj(result, (MxObj*)p);
+        return S_OK;
+    }
+    case 65739: { // setAttribute(name, value)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        VARIANT* a1 = mxArgAt(dp, 1);
+        wchar_t* ow0 = NULL; wchar_t* ow1 = NULL;
+        const wchar_t* nm = mxArgStr(a0, &ow0);
+        const wchar_t* val = mxArgStr(a1, &ow1);
+        if (nm && n->ntype == MX_N_ELEMENT) {
+            wchar_t* u = mxUpperDup(nm);
+            mxAttrSet(n, u ? u : nm, val ? val : L"", NULL);
+            free(u);
+        }
+        if (ow0) free(ow0);
+        if (ow1) free(ow1);
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 65740: { // getAttribute(name)
+        wchar_t* ow = NULL; const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow);
+        MxNode* a = nm ? mxAttrFind(n, nm) : NULL;
+        if (ow) free(ow);
+        if (a) mxSetBstr(result, a->value ? a->value : L"");
+        else mxSetEmpty(result);
+        return S_OK;
+    }
+    case 65741: { // removeAttribute(name)
+        wchar_t* ow = NULL; const wchar_t* nm = mxArgStr(mxArgAt(dp, 0), &ow);
+        if (nm) mxAttrRemove(n, nm);
+        if (ow) free(ow);
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 65742: { // children
+        if (n->nkids > 0) mxSetObjTake(result, (MxObj*)mxNewLegColl(n, 0));
+        else mxSetObj(result, NULL);
+        return S_OK;
+    }
+    case 65743: { // type (XMLELEM_TYPE)
+        int t = 6;
+        switch (n->ntype) {
+        case MX_N_ELEMENT: t = 0; break;
+        case MX_N_TEXT: t = 1; break;
+        case MX_N_COMMENT: t = 2; break;
+        case MX_N_DOCUMENT: t = 3; break;
+        case MX_N_DOCTYPE: t = 4; break;
+        case MX_N_PI: t = 5; break;
+        default: t = 6; break;
+        }
+        mxSetInt(result, t);
+        return S_OK;
+    }
+    case 65744: { // text
+        if (n->ntype == MX_N_ELEMENT || n->ntype == MX_N_DOCUMENT || n->ntype == MX_N_FRAGMENT) {
+            wchar_t* t = mxNodeTextAlloc(n);
+            mxSetBstrTake(result, SysAllocString(t ? t : L""));
+            free(t);
+        } else {
+            mxSetBstr(result, n->value ? n->value : L"");
+        }
+        return S_OK;
+    }
+    case 65745: { // addChild(child, lIndex?, lReserved?)
+        void* o = mxArgObj(mxArgAt(dp, 0));
+        if (!o) return S_OK;
+        MxObj* co = (MxObj*)o;
+        if (co->kind != MX_K_LEGELEM && co->kind != MX_K_NODE) return S_OK;
+        MxNode* child = (MxNode*)co;
+        VARIANT* a1 = mxArgAt(dp, 1);
+        int idx = -1;
+        if (a1 && !mxArgIsMissing(a1)) idx = mxArgLong(a1, -1);
+        mxNodeInsert(n, child, idx < 0 ? n->nkids : idx);
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 65746: { // removeChild(child)
+        void* o = mxArgObj(mxArgAt(dp, 0));
+        if (o) {
+            MxNode* child = (MxNode*)o;
+            if (child->parent == n) mxNodeDetach(child);
+        }
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 65747: { // attributes
+        if (n->nattrs > 0) mxSetObjTake(result, (MxObj*)mxNewLegColl(n, 1));
+        else mxSetObj(result, NULL);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static HRESULT mxInvokeLegColl(MxLegColl* c, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    MxNode* p = c->parent;
+    if (!p) return DISP_E_MEMBERNOTFOUND;
+    int count = c->attrMode ? p->nattrs : p->nkids;
+    int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    if (isPut) {
+        VARIANT* v = mxPutVal(dp);
+        if (dispid == 65537 && v) {
+            int n = mxArgLong(v, 0);
+            if (n < 0) n = 0;
+            if (!c->attrMode) {
+                while (p->nkids > n) {
+                    MxNode* k = p->kids[p->nkids - 1];
+                    if (!k) break;
+                    mxNodeDetach(k);
+                }
+            } else {
+                while (p->nattrs > n) {
+                    MxNode* a = p->attrs[p->nattrs - 1];
+                    if (!a) { p->nattrs--; continue; }
+                    mxAttrRemove(p, a->name ? a->name : L"");
+                }
+            }
+            return S_OK;
+        }
+        return DISP_E_MEMBERNOTFOUND;
+    }
+    switch (dispid) {
+    case 65537: mxSetInt(result, count); return S_OK;
+    case 65539: { // item(var1, var2)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        VARIANT* a1 = mxArgAt(dp, 1);
+        MxNode* hit = NULL;
+        if (a0 && a0->vt == VT_BSTR) {
+            const wchar_t* nm = a0->bstrVal ? a0->bstrVal : L"";
+            int nth = 0;
+            if (a1 && !mxArgIsMissing(a1)) nth = mxArgLong(a1, 0);
+            if (nth < 0) nth = 0;
+            int seen = 0;
+            for (int i = 0; i < count; i++) {
+                MxNode* k = c->attrMode ? p->attrs[i] : p->kids[i];
+                if (!k || !k->name) continue;
+                if (mxEq(k->name, nm)) {
+                    if (seen == nth) { hit = k; break; }
+                    seen++;
+                }
+            }
+        } else {
+            int idx = mxArgLong(a0, -1);
+            if (idx >= 0 && idx < count) hit = c->attrMode ? p->attrs[idx] : p->kids[idx];
+        }
+        if (!hit) { mxSetObj(result, NULL); return S_OK; }
+        if (c->attrMode) {
+            MxLegAttr* at = (MxLegAttr*)mxNewObj(MX_K_LEGATTR, sizeof(MxLegAttr));
+            if (at) {
+                at->name = mxDup(hit->name ? hit->name : L"");
+                at->value = mxDup(hit->value ? hit->value : L"");
+            }
+            mxSetObjTake(result, (MxObj*)at);
+        } else {
+            mxSetObj(result, (MxObj*)hit);
+        }
+        return S_OK;
+    }
+    case -4: { // _newEnum / GetEnumerator
+        MxEnum* e = mxEnumNew(count);
+        if (!e) return E_OUTOFMEMORY;
+        for (int i = 0; i < count; i++) {
+            MxNode* it = c->attrMode ? p->attrs[i] : p->kids[i];
+            if (c->attrMode) {
+                MxLegAttr* at = (MxLegAttr*)mxNewObj(MX_K_LEGATTR, sizeof(MxLegAttr));
+                if (at) {
+                    at->name = mxDup(it && it->name ? it->name : L"");
+                    at->value = mxDup(it && it->value ? it->value : L"");
+                }
+                e->items[i].vt = VT_DISPATCH;
+                e->items[i].pdispVal = (IDispatch*)at;
+            } else {
+                e->items[i].vt = VT_DISPATCH;
+                e->items[i].pdispVal = (IDispatch*)it;
+                if (it) mxAddRef((MxObj*)it);
+            }
+        }
+        mxSetEnumResult(result, (IEnumVARIANT*)e);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static HRESULT mxInvokeLegAttr(MxLegAttr* a, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    (void)flags; (void)dp;
+    switch (dispid) {
+    case 65937: mxSetBstr(result, a->name ? a->name : L""); return S_OK;
+    case 65938: mxSetBstr(result, a->value ? a->value : L""); return S_OK;
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+// ---- MXNamespaceManager ----------------------------------------------------
+
+static MxNsMgr* mxNewNsMgr(void) {
+    MxNsMgr* m = (MxNsMgr*)mxNewObj(MX_K_NSMGR, sizeof(MxNsMgr));
+    if (!m) return NULL;
+    m->allowOverride = 1;
+    m->depth = 1;
+    return m;
+}
+
+static void mxNsFrameClear(MxNsFrame* f) {
+    if (!f) return;
+    for (int i = 0; i < f->count; i++) {
+        free(f->entries[i].prefix);
+        free(f->entries[i].uri);
+    }
+    f->count = 0;
+}
+
+static void mxNsFrameSet(MxNsFrame* f, const wchar_t* prefix, const wchar_t* uri) {
+    if (!f) return;
+    if (!prefix) prefix = L"";
+    if (!uri) uri = L"";
+    for (int i = 0; i < f->count; i++) {
+        if (mxNsPrefixEq(f->entries[i].prefix, prefix)) {
+            mxSetStr(&f->entries[i].uri, uri);
+            return;
+        }
+    }
+    if (f->count >= f->cap) {
+        int nc = f->cap ? f->cap * 2 : 8;
+        MxNsEntry* ne = (MxNsEntry*)realloc(f->entries, (size_t)nc * sizeof(MxNsEntry));
+        if (!ne) return;
+        f->entries = ne;
+        f->cap = nc;
+    }
+    f->entries[f->count].prefix = mxDup(prefix);
+    f->entries[f->count].uri = mxDup(uri);
+    f->count++;
+}
+
+static const wchar_t* mxNsMgrLookup(MxNsMgr* m, const wchar_t* prefix) {
+    if (!prefix) prefix = L"";
+    for (int i = m->depth - 1; i >= 0; i--) {
+        MxNsFrame* f = &m->frames[i];
+        for (int j = f->count - 1; j >= 0; j--) {
+            if (mxNsPrefixEq(f->entries[j].prefix, prefix)) return f->entries[j].uri ? f->entries[j].uri : L"";
+        }
+    }
+    if (mxNsPrefixEq(prefix, L"xml")) return L"http://www.w3.org/XML/1998/namespace";
+    return NULL;
+}
+
+static const wchar_t* mxNsLookupNode(MxNode* node, const wchar_t* prefix) {
+    if (!prefix) prefix = L"";
+    if (!node) return NULL;
+    if (node->ntype == MX_N_ATTR && node->attrOwner) node = node->attrOwner;
+    for (MxNode* cur = node; cur; cur = cur->parent) {
+        if (cur->ntype != MX_N_ELEMENT) continue;
+        for (int i = 0; i < cur->nattrs; i++) {
+            MxNode* a = cur->attrs[i];
+            if (!a || !a->name) continue;
+            if (prefix[0] == 0) {
+                if (_wcsicmp(a->name, L"xmlns") == 0) return a->value ? a->value : L"";
+            } else if (_wcsnicmp(a->name, L"xmlns:", 6) == 0 && mxNsPrefixEq(a->name + 6, prefix)) {
+                return a->value ? a->value : L"";
+            }
+        }
+    }
+    if (mxNsPrefixEq(prefix, L"xml")) return L"http://www.w3.org/XML/1998/namespace";
+    return NULL;
+}
+
+static MxNsPrefix* mxNsPrefixNew(int cap) {
+    MxNsPrefix* p = (MxNsPrefix*)mxNewObj(MX_K_NSPREFIX, sizeof(MxNsPrefix));
+    if (!p) return NULL;
+    if (cap > 0) p->items = (wchar_t**)calloc((size_t)cap, sizeof(wchar_t*));
+    return p;
+}
+
+static void mxNsPrefixAdd(MxNsPrefix* p, const wchar_t* s) {
+    if (!p) return;
+    for (int i = 0; i < p->count; i++) if (mxNsPrefixEq(p->items[i], s)) return;
+    wchar_t** ni = (wchar_t**)realloc(p->items, (size_t)(p->count + 1) * sizeof(wchar_t*));
+    if (!ni) return;
+    p->items = ni;
+    p->items[p->count++] = mxDup(s ? s : L"");
+}
+
+static MxNsPrefix* mxNsCollectDeclared(MxNsMgr* m) {
+    MxNsPrefix* p = mxNsPrefixNew(8);
+    if (!p) return NULL;
+    for (int i = 0; i < m->depth; i++) {
+        MxNsFrame* f = &m->frames[i];
+        for (int j = 0; j < f->count; j++) mxNsPrefixAdd(p, f->entries[j].prefix ? f->entries[j].prefix : L"");
+    }
+    mxNsPrefixAdd(p, L"xml");
+    return p;
+}
+
+static MxNsPrefix* mxNsCollectForUri(MxNsMgr* m, const wchar_t* uri) {
+    MxNsPrefix* p = mxNsPrefixNew(8);
+    if (!p) return NULL;
+    if (!uri) uri = L"";
+    MxNsPrefix* all = mxNsCollectDeclared(m);
+    if (all) {
+        for (int i = 0; i < all->count; i++) {
+            const wchar_t* pre = all->items[i];
+            const wchar_t* u = mxNsMgrLookup(m, pre);
+            if (u && wcscmp(u, uri) == 0) mxNsPrefixAdd(p, pre);
+        }
+        mxRelease((MxObj*)all);
+    }
+    return p;
+}
+
+static HRESULT mxInvokeNsMgr(MxNsMgr* m, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    if (isPut) {
+        VARIANT* v = mxPutVal(dp);
+        if (dispid == 1406 || dispid == -1001) { m->allowOverride = mxArgBool(v, 1) ? 1 : 0; return S_OK; }
+        return DISP_E_MEMBERNOTFOUND;
+    }
+    switch (dispid) {
+    case 1406: case -1002: // allowOverride / getAllowOverride
+        mxSetBool(result, m->allowOverride ? -1 : 0);
+        return S_OK;
+    case 1407: { // reset
+        for (int i = 0; i < m->depth; i++) mxNsFrameClear(&m->frames[i]);
+        m->depth = 1;
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1408: { // pushContext
+        if (m->depth < MX_NS_MAX_DEPTH) {
+            mxNsFrameClear(&m->frames[m->depth]);
+            m->depth++;
+        }
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1409: { // pushNodeContext(contextNode, fDeep=True)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        VARIANT* a1 = mxArgAt(dp, 1);
+        int deep = 1;
+        if (a1 && !mxArgIsMissing(a1)) deep = mxArgBool(a1, 1) ? 1 : 0;
+        MxNode* node = (MxNode*)mxArgObj(a0);
+        if (m->depth >= MX_NS_MAX_DEPTH) { mxSetEmpty(result); return S_OK; }
+        mxNsFrameClear(&m->frames[m->depth]);
+        MxNsFrame* f = &m->frames[m->depth];
+        m->depth++;
+        if (node) {
+            if (node->ntype == MX_N_ATTR && node->attrOwner) node = node->attrOwner;
+            MxNode* chain[128];
+            int nc = 0;
+            for (MxNode* cur = node; cur && nc < 128; cur = cur->parent) {
+                if (cur->ntype == MX_N_ELEMENT) chain[nc++] = cur;
+                if (!deep) break;
+            }
+            for (int ci = nc - 1; ci >= 0; ci--) {
+                MxNode* el = chain[ci];
+                for (int i = 0; i < el->nattrs; i++) {
+                    MxNode* a = el->attrs[i];
+                    if (!a || !a->name) continue;
+                    if (_wcsicmp(a->name, L"xmlns") == 0) mxNsFrameSet(f, L"", a->value ? a->value : L"");
+                    else if (_wcsnicmp(a->name, L"xmlns:", 6) == 0) mxNsFrameSet(f, a->name + 6, a->value ? a->value : L"");
+                }
+            }
+        }
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1410: { // popContext
+        if (m->depth > 1) {
+            m->depth--;
+            mxNsFrameClear(&m->frames[m->depth]);
+        }
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1411: { // declarePrefix(prefix, namespaceURI)
+        VARIANT* a0 = mxArgAt(dp, 0);
+        VARIANT* a1 = mxArgAt(dp, 1);
+        wchar_t* ow0 = NULL; wchar_t* ow1 = NULL;
+        const wchar_t* pre = mxArgStr(a0, &ow0);
+        const wchar_t* uri = mxArgStr(a1, &ow1);
+        if (!pre) pre = L"";
+        if (!uri) uri = L"";
+        if (m->depth <= 1 && !m->allowOverride) {
+            if (ow0) free(ow0);
+            if (ow1) free(ow1);
+            return E_INVALIDARG;
+        }
+        MxNsFrame* f = &m->frames[m->depth - 1];
+        if (!m->allowOverride) {
+            for (int i = 0; i < f->count; i++) {
+                if (mxNsPrefixEq(f->entries[i].prefix, pre) && !mxNsPrefixEq(f->entries[i].uri, uri)) {
+                    if (ow0) free(ow0);
+                    if (ow1) free(ow1);
+                    return E_FAIL;
+                }
+            }
+        }
+        mxNsFrameSet(f, pre, uri);
+        if (ow0) free(ow0);
+        if (ow1) free(ow1);
+        mxSetEmpty(result);
+        return S_OK;
+    }
+    case 1412: { // getDeclaredPrefixes
+        MxNsPrefix* p = mxNsCollectDeclared(m);
+        mxSetObjTake(result, (MxObj*)p);
+        return S_OK;
+    }
+    case 1413: { // getPrefixes(namespaceURI)
+        wchar_t* ow = NULL; const wchar_t* uri = mxArgStr(mxArgAt(dp, 0), &ow);
+        MxNsPrefix* p = mxNsCollectForUri(m, uri ? uri : L"");
+        if (ow) free(ow);
+        mxSetObjTake(result, (MxObj*)p);
+        return S_OK;
+    }
+    case 1414: { // getURI(prefix) or IMX getURI(prefix, contextNode, ...)
+        int nargs = dp ? (int)dp->cArgs : 0;
+        wchar_t* ow = NULL; const wchar_t* pre = mxArgStr(mxArgAt(dp, 0), &ow);
+        if (!pre) pre = L"";
+        const wchar_t* uri = NULL;
+        if (nargs >= 2) {
+            MxNode* node = (MxNode*)mxArgObj(mxArgAt(dp, 1));
+            uri = mxNsLookupNode(node, pre);
+            if (nargs >= 4) {
+                VARIANT* outBuf = mxArgAt(dp, 2);
+                VARIANT* outLen = mxArgAt(dp, 3);
+                if (uri && outBuf && outBuf->vt == (VT_BYREF | VT_BSTR) && outBuf->pbstrVal) {
+                    SysFreeString(*outBuf->pbstrVal);
+                    *outBuf->pbstrVal = SysAllocString(uri);
+                }
+                if (outLen && outLen->vt == (VT_BYREF | VT_I4) && outLen->plVal)
+                    *outLen->plVal = uri ? (int)wcslen(uri) : 0;
+            }
+        } else {
+            uri = mxNsMgrLookup(m, pre);
+        }
+        if (ow) free(ow);
+        if (uri) mxSetBstr(result, uri);
+        else mxSetNull(result);
+        return S_OK;
+    }
+    case 1415: { // getURIFromNode(strPrefix, contextNode)
+        wchar_t* ow = NULL; const wchar_t* pre = mxArgStr(mxArgAt(dp, 0), &ow);
+        MxNode* node = (MxNode*)mxArgObj(mxArgAt(dp, 1));
+        if (!pre) pre = L"";
+        const wchar_t* uri = mxNsLookupNode(node, pre);
+        if (ow) free(ow);
+        if (uri) mxSetBstr(result, uri);
+        else mxSetNull(result);
+        return S_OK;
+    }
+    case -1003: { // IMXNamespaceManager::getDeclaredPrefix(nIndex)
+        int idx = mxArgLong(mxArgAt(dp, 0), -1);
+        MxNsPrefix* p = mxNsCollectDeclared(m);
+        if (p && idx >= 0 && idx < p->count) mxSetBstr(result, p->items[idx] ? p->items[idx] : L"");
+        else mxSetEmpty(result);
+        if (p) mxRelease((MxObj*)p);
+        return S_OK;
+    }
+    case -1004: { // IMXNamespaceManager::getPrefix(pwszNamespaceURI, nIndex)
+        wchar_t* ow = NULL; const wchar_t* uri = mxArgStr(mxArgAt(dp, 0), &ow);
+        int idx = mxArgLong(mxArgAt(dp, 1), -1);
+        MxNsPrefix* p = mxNsCollectForUri(m, uri ? uri : L"");
+        if (p && idx >= 0 && idx < p->count) mxSetBstr(result, p->items[idx] ? p->items[idx] : L"");
+        else mxSetEmpty(result);
+        if (p) mxRelease((MxObj*)p);
+        if (ow) free(ow);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static HRESULT mxInvokeNsPrefix(MxNsPrefix* p, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    (void)flags;
+    switch (dispid) {
+    case 0: { // item(index) -- default property
+        int idx = mxArgLong(mxArgAt(dp, 0), -1);
+        if (idx >= 0 && idx < p->count) mxSetBstr(result, p->items[idx] ? p->items[idx] : L"");
+        else mxSetNull(result);
+        return S_OK;
+    }
+    case 1416: mxSetInt(result, p->count); return S_OK;
+    case -4: {
+        MxEnum* e = mxEnumNew(p->count);
+        if (!e) return E_OUTOFMEMORY;
+        for (int i = 0; i < p->count; i++) {
+            e->items[i].vt = VT_BSTR;
+            e->items[i].bstrVal = SysAllocString(p->items[i] ? p->items[i] : L"");
+        }
+        mxSetEnumResult(result, (IEnumVARIANT*)e);
+        return S_OK;
+    }
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+// ---- XMLParser (C3 IDispatch surface) -------------------------------------
+
+static MxXmlParser* mxNewXmlParser(void) {
+    MxXmlParser* xp = (MxXmlParser*)mxNewObj(MX_K_XMLPARSER, sizeof(MxXmlParser));
+    if (!xp) return NULL;
+    xp->doc = mxNewDoc();
+    if (!xp->doc) { mxRelease((MxObj*)xp); return NULL; }
+    xp->charset = mxDup(L"UTF-8");
+    xp->reason = mxDup(L"");
+    xp->readyState = 0;
+    return xp;
+}
+
+static void mxXpSyncErr(MxXmlParser* xp, int ok) {
+    MxParseErr* pe = mxDocEnsureParseErr(xp->doc);
+    xp->readyState = 4;
+    if (ok) {
+        xp->errorCode = 0;
+        mxSetStr(&xp->reason, L"");
+        xp->line = xp->linepos = xp->filepos = 0;
+    } else if (pe) {
+        xp->errorCode = pe->errorCode;
+        mxSetStr(&xp->reason, pe->reason ? pe->reason : L"");
+        xp->line = pe->line;
+        xp->linepos = pe->linepos;
+        xp->filepos = pe->filepos;
+    }
+}
+
+static HRESULT mxInvokeXmlParser(MxXmlParser* xp, int dispid, WORD flags, DISPPARAMS* dp, VARIANT* result) {
+    MxDoc* d = xp->doc;
+    int isPut = (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+    if (isPut) {
+        VARIANT* v = mxPutVal(dp);
+        switch (dispid) {
+        case 9: d->async = mxArgBool(v, 0) ? 1 : 0; return S_OK;
+        case 10: d->validateOnParse = mxArgBool(v, 0) ? 1 : 0; return S_OK;
+        case 11: d->resolveExternals = mxArgBool(v, 0) ? 1 : 0; return S_OK;
+        case 12: d->preserveWhiteSpace = mxArgBool(v, 0) ? 1 : 0; return S_OK;
+        case 13: {
+            wchar_t* ow = NULL; const wchar_t* s = mxArgStr(v, &ow);
+            mxSetStr(&xp->charset, s ? s : L"");
+            if (ow) free(ow);
+            return S_OK;
+        }
+        case 14: {
+            wchar_t* ow = NULL; const wchar_t* s = mxArgStr(v, &ow);
+            mxSetStr(&d->url, s ? s : L"");
+            if (ow) free(ow);
+            return S_OK;
+        }
+        default: return DISP_E_MEMBERNOTFOUND;
+        }
+    }
+    switch (dispid) {
+    case 1: mxSetBstr(result, L"3.0"); return S_OK;
+    case 2: case 4: { // parse / loadXML
+        wchar_t* ow = NULL; const wchar_t* s = mxArgStr(mxArgAt(dp, 0), &ow);
+        int ok = 0;
+        if (s) {
+            mxSetStr(&xp->srcText, s);
+            ok = mxParseIntoDoc(d, s);
+        }
+        mxXpSyncErr(xp, ok);
+        if (ow) free(ow);
+        mxSetBool(result, ok ? -1 : 0);
+        return S_OK;
+    }
+    case 3: { // load
+        int ok = mxDocLoadVariant(d, mxArgAt(dp, 0));
+        mxXpSyncErr(xp, ok);
+        mxSetBool(result, ok ? -1 : 0);
+        return S_OK;
+    }
+    case 5: { // xml
+        if (xp->srcText && xp->srcText[0]) {
+            mxSetBstr(result, xp->srcText);
+        } else {
+            wchar_t* x = mxSerializeAlloc((MxNode*)d);
+            mxSetBstrTake(result, SysAllocString(x ? x : L""));
+            free(x);
+        }
+        return S_OK;
+    }
+    case 6: { // documentElement
+        MxNode* root = NULL;
+        for (int i = 0; i < ((MxNode*)d)->nkids; i++)
+            if (((MxNode*)d)->kids[i] && ((MxNode*)d)->kids[i]->ntype == MX_N_ELEMENT) { root = ((MxNode*)d)->kids[i]; break; }
+        mxSetObj(result, root ? (MxObj*)root : NULL);
+        return S_OK;
+    }
+    case 7: mxSetObj(result, (MxObj*)mxDocEnsureParseErr(d)); return S_OK;
+    case 8: mxSetInt(result, xp->readyState); return S_OK;
+    case 9: mxSetBool(result, d->async ? -1 : 0); return S_OK;
+    case 10: mxSetBool(result, d->validateOnParse ? -1 : 0); return S_OK;
+    case 11: mxSetBool(result, d->resolveExternals ? -1 : 0); return S_OK;
+    case 12: mxSetBool(result, d->preserveWhiteSpace ? -1 : 0); return S_OK;
+    case 13: mxSetBstr(result, xp->charset ? xp->charset : L""); return S_OK;
+    case 14: mxSetBstr(result, d->url ? d->url : L""); return S_OK;
+    case 15: mxSetInt(result, xp->line); return S_OK;
+    case 16: mxSetInt(result, xp->linepos); return S_OK;
+    case 17: mxSetInt(result, xp->filepos); return S_OK;
+    case 18: mxSetInt(result, xp->errorCode); return S_OK;
+    case 19: mxSetBstr(result, xp->reason ? xp->reason : L""); return S_OK;
+    default: return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
 static HRESULT STDMETHODCALLTYPE mx_Invoke(IDispatch* This, DISPID dispid, REFIID riid, LCID lcid,
                                            WORD flags, DISPPARAMS* dp, VARIANT* result,
                                            EXCEPINFO* excep, UINT* argErr) {
@@ -6009,6 +7033,13 @@ static HRESULT STDMETHODCALLTYPE mx_Invoke(IDispatch* This, DISPID dispid, REFII
     case MX_K_XHR:       return mxInvokeXhr((MxXhr*)o, dispid, flags, dp, result);
     case MX_K_XSLTPL:    return mxInvokeXslTpl((MxXslTpl*)o, dispid, flags, dp, result);
     case MX_K_XSLPROC:   return mxInvokeXslProc((MxXslProc*)o, dispid, flags, dp, result);
+    case MX_K_LEGDOC:    return mxInvokeLegDoc((MxLegDoc*)o, dispid, flags, dp, result);
+    case MX_K_LEGELEM:   return mxInvokeLegElem((MxNode*)o, dispid, flags, dp, result);
+    case MX_K_LEGCOLL:   return mxInvokeLegColl((MxLegColl*)o, dispid, flags, dp, result);
+    case MX_K_LEGATTR:   return mxInvokeLegAttr((MxLegAttr*)o, dispid, flags, dp, result);
+    case MX_K_NSMGR:     return mxInvokeNsMgr((MxNsMgr*)o, dispid, flags, dp, result);
+    case MX_K_NSPREFIX:  return mxInvokeNsPrefix((MxNsPrefix*)o, dispid, flags, dp, result);
+    case MX_K_XMLPARSER: return mxInvokeXmlParser((MxXmlParser*)o, dispid, flags, dp, result);
     default:             return DISP_E_MEMBERNOTFOUND;
     }
 }
@@ -6157,6 +7188,8 @@ static void mxNormClass(const wchar_t* raw, wchar_t* out, int cap) {
 // returns: 1=DOMDocument, 2=XMLHTTP, 3=ServerXMLHTTP, 4=XSLTemplate,
 //          5=XMLSchemaCache, 6=MXXMLWriter, 0=not ours
 static int mxClassKind(const wchar_t* raw) {
+    // b968: bare "Msxml" (legacy XMLDocumentClass) -- mxNormClass would strip it to empty
+    if (raw && _wcsicmp(raw, L"msxml") == 0) return 7;
     wchar_t c[64];
     mxNormClass(raw, c, 64);
     if (!c[0]) return 0;
@@ -6167,6 +7200,9 @@ static int mxClassKind(const wchar_t* raw) {
     if (wcscmp(c, L"xsltemplate") == 0) return 4;
     if (wcscmp(c, L"xmlschemacache") == 0) return 5;
     if (wcscmp(c, L"mxxmlwriter") == 0 || wcscmp(c, L"mxhtmlwriter") == 0) return 6;
+    if (wcscmp(c, L"xmldocument") == 0) return 7;          // legacy SOM (Msxml / XMLDocumentClass)
+    if (wcscmp(c, L"mxnamespacemanager") == 0) return 8;    // MXNamespaceManager{60}
+    if (wcscmp(c, L"xmlparser") == 0) return 9;             // XMLParser{30}
     return 0;
 }
 
@@ -6212,6 +7248,15 @@ static const MxClsidEntry kMxClsids[] = {
     { L"{A4C23EC3-6B70-4466-9127-550077239978}", 6 },
     { L"{853D1540-C1A7-4AA9-A226-4D3BD301146D}", 6 },
     { L"{88D96A10-F192-11D4-A65F-0040963251E5}", 6 },
+    // legacy Msxml XMLDocumentClass (MSXML 1.0 SOM entry)
+    { L"{CFC399AF-D876-11D0-9C10-00C04FC99C8E}", 7 },
+    // MXNamespaceManager family (3.0 / 6.0)
+    { L"{88D969D5-F192-11D4-A65F-0040963251E5}", 8 },
+    { L"{88D96A11-F192-11D4-A65F-0040963251E5}", 8 },
+    // XMLParser family (Msxml2.XMLParser / .3.0 / Microsoft.XMLParser.1.0)
+    { L"{F5078F19-C551-11D3-89B9-0000F81FE221}", 9 },
+    { L"{F5078F31-C551-11D3-89B9-0000F81FE221}", 9 },
+    { L"{D2423620-51A0-11D2-9CAF-0060B0EC3D39}", 9 },
 };
 
 static int mxClsidKind(const wchar_t* clsid) {
@@ -6237,6 +7282,9 @@ static void* mxCreateByKind(int kind) {
         return (void*)s;
     }
     case 6: return (void*)mxNewWriter();
+    case 7: return (void*)mxNewLegDoc();
+    case 8: return (void*)mxNewNsMgr();
+    case 9: return (void*)mxNewXmlParser();
     default: return NULL;
     }
 }
@@ -6249,6 +7297,9 @@ static const wchar_t* mxCanonicalProgId(int kind) {
     case 4: return L"Msxml2.XSLTemplate";
     case 5: return L"Msxml2.XMLSchemaCache";
     case 6: return L"Msxml2.MXXMLWriter";
+    case 7: return L"Msxml.XMLDocument";
+    case 8: return L"Msxml2.MXNamespaceManager";
+    case 9: return L"Msxml2.XMLParser";
     default: return NULL;
     }
 }

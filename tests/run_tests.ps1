@@ -2163,6 +2163,20 @@ function Test-CtrlParamMemberAuthority {
     }
 }
 
+function Test-MsxmlNsSomAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_ns_som_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_ns_som_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-MsxmlNativeAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] msxml_native_authority ... "
@@ -4873,6 +4887,56 @@ function Test-MsxmlNative {
 }
 
 # === b965: XMLHTTP responseStream / async readyState / onreadystatechange ==========
+function Test-MsxmlLocal {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [string]$Src = "b968_msxml_ns_parser_som.bas"
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $src = Join-Path $Tests $Src
+    $archArgs = @()
+    if ($Arch) { $archArgs = @("--arch", $Arch) }
+    $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $script:fail++
+        Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+        return
+    }
+    $exe = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($Src) + ".exe")
+    if (-not (Test-Path $exe)) {
+        $script:fail++
+        Write-Host "FAIL (no exe)" -ForegroundColor Red
+        return
+    }
+    $stdout = Join-Path $outDir "run.out.txt"
+    $stderr = Join-Path $outDir "run.err.txt"
+    $p = Start-Process -FilePath $exe -NoNewWindow -Wait -PassThru `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $lines = @()
+    if (Test-Path $stdout) { $lines = Get-Content $stdout }
+    $miss = @()
+    foreach ($n in $Needles) {
+        if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+    }
+    if ($miss.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+        if ($Verbose) {
+            Write-Host ("  Miss: " + ($miss -join " | "))
+            Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+        }
+    }
+}
+
 function Test-MsxmlXhr {
     param(
         [string]$Name,
@@ -9094,6 +9158,41 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Test-MsxmlXhr "b967_msxml_xhr_http_x64" "" $b967Needles -Src "b967_msxml_xhr_http.bas"
     Test-MsxmlXhr "b967_msxml_xhr_http_x86" "x86" $b967Needles -Src "b967_msxml_xhr_http.bas"
+
+    # b968: MXNamespaceManager + XMLParser + legacy MSXML 1.0 SOM (Msxml)
+    $b968Needles = @(
+        "B968-NS-TYPE=MXNamespaceManager",
+        "B968-NS-OVR=True",
+        "B968-NS-XML=http://www.w3.org/XML/1998/namespace",
+        "B968-NS-NONE-VT=1",
+        "B968-NS-URI=urn:one|urn:two",
+        "B968-NS-DECL=3|p|q|xml",
+        "B968-NS-PREF=1|p",
+        "B968-NS-EACH=1|p",
+        "B968-NS-POP-VT=1",
+        "B968-NS-NODE=urn:one|1",
+        "B968-NS-FROM=urn:one|1|urn:two",
+        "B968-NS-OVR2=True|urn:one",
+        "B968-SOM-TYPE=XMLDocument",
+        "B968-SOM-VER=1.0|UTF-8|0",
+        "B968-SOM-TAG=ROOT|0|True",
+        "B968-SOM-ROOT=ROOT",
+        "B968-SOM-ATTR=7|0",
+        "B968-SOM-ALEN=1|ID|7|7",
+        "B968-SOM-EACH=1",
+        "B968-SOM-KIDS=1|ITEM|hello|hello",
+        "B968-SOM-KID2=hello",
+        "B968-SOM-TXT=1|zz",
+        "B968-SOM-RM=True|True",
+        "B968-SOM-RMA=0",
+        "B968-SOM-LX=True|A|2|t",
+        "B968-XP-TYPE=XMLParser|3.0",
+        "B968-XP-PARSE=True|r|1",
+        "B968-XP-ERR=False|True|4|True",
+        "B968-DONE"
+    )
+    Test-MsxmlLocal "b968_msxml_ns_parser_som_x64" "" $b968Needles
+    Test-MsxmlLocal "b968_msxml_ns_parser_som_x86" "x86" $b968Needles
 
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
@@ -21399,6 +21498,7 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-CrossformCtrlListAuthority }
     if (Enter-StaticShard) { Test-StaleBuildDiag }
     if (Enter-StaticShard) { Test-MsxmlNativeAuthority }
+    if (Enter-StaticShard) { Test-MsxmlNsSomAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }
