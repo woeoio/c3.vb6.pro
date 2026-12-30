@@ -403,6 +403,12 @@
                 lastExpr_ = "vb6_ControlRefresh(" + extFormHwnd + ")  /* external form refresh */";
                 return;
             }
+            // CS Internet Tools FrmMain: `FrmSettings.Hide` (previously emitted a bare
+            // `Hide()` call -> LNK2019 _Hide).  Same COM Hide as Me.Hide.
+            if (memLower == "hide") {
+                lastExpr_ = "vb6_ComCall(" + extFormHwnd + ", L\"Hide\", NULL, 0)";
+                return;
+            }
             // CS Internet Tools FrmNetStat: `FrmNetStat1.SetFocus` — forward to the form
             // window (previously fell through to bare `SetFocus()` Windows API call).
             if (memLower == "setfocus") {
@@ -464,8 +470,11 @@
                               << " df=" << (designerFiles_ ? "set" : "null") << std::endl;
                 }
                 if (extCtrl) {
+                    // Use the designer's original control name: VB6 is case-insensitive,
+                    // so `FrmPortScanner.txtip` must map to accessor `..._txtIP` emitted
+                    // from the .frm (`txtIP`); cIdent(node.memberName) kept the call site case.
                     std::string acc = "vb6_form_ctrl_" + cIdent(objFormName331)
-                                    + "_" + cIdent(node.memberName) + "()";
+                                    + "_" + cIdent(extCtrl->controlName) + "()";
                     if (extCtrl->controlType == FrmControlType::TreeView)
                         externalTreeViewAccs_[acc] = acc;
                     /* 账 #305 第65刀: 跨窗体裸控件作**值**时按 VB6 取默认属性 ——

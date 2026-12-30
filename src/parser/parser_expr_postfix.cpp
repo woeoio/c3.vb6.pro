@@ -271,7 +271,9 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
                 // 两坐标尾巴 —— `x - (y)` 是普通减法，绝不能被吃掉)；真正的吸收交给
                 // absorbCanvasLineTail，与左括号那一档共用一位主人。
                 if (!isTwoPointCanvasVerb(expr)) return expr;   // 普通中缀减法
-                if (next_.kind != TokenKind::LeftParen) return expr;
+                // CS Internet Tools PRO.bas: `myForm.Line -Step(dx, dy), color`
+                // (start omitted, end point relative to CurrentX/CurrentY).
+                if (next_.kind != TokenKind::LeftParen && next_.kind != TokenKind::Step) return expr;
                 auto loc = currentLoc();
                 auto call = std::make_unique<IndexOrCallExpr>(loc, std::move(expr));
                 // 「起点省略」是**语法事实**: 这一形的源码里 `-` 之前没有 `(x1, y1)`。

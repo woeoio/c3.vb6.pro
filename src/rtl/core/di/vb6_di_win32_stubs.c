@@ -881,3 +881,13 @@ intptr_t __stdcall vb6_di_SetComputerNameA(BSTR lpComputerName) {
 intptr_t __stdcall vb6_di_ExitWindowsEx(int32_t uFlags, int32_t dwReserved) {
     return ((intptr_t (WINAPI *)(int32_t, int32_t))ExitWindowsEx)(uFlags, dwReserved);
 }
+/* CS Internet Tools: ModSound/PRO.bas sndPlaySoundA, PRO.bas GetShortPathNameA, FrmTime SetSystemTime */
+intptr_t __stdcall vb6_di_sndPlaySoundA(BSTR lpszSoundName, intptr_t uFlags) {
+    return ((intptr_t (WINAPI *)(BSTR, intptr_t))sndPlaySoundA)(lpszSoundName, uFlags);
+}
+intptr_t __stdcall vb6_di_GetShortPathNameA(BSTR lpszLongPath, BSTR lpszShortPath, intptr_t cchBuffer) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, intptr_t))GetShortPathNameA)(lpszLongPath, lpszShortPath, cchBuffer);
+}
+intptr_t __stdcall vb6_di_SetSystemTime(void* lpSystemTime) {
+    return ((intptr_t (WINAPI *)(void*))SetSystemTime)(lpSystemTime);
+}

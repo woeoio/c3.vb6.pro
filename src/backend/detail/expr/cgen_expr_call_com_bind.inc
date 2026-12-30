@@ -403,6 +403,10 @@
                 std::vector<std::string> sc;
                 for (size_t i = 0; i < node.positional.size(); i++) {
                     emitExpr(*node.positional[i]);
+                    // Chained COM property as ScaleX/ScaleY arg (CS Internet Tools
+                    // `MDIPictureToTile.ScaleX(MDIMainfrm.Picture.Height, 8, 1)`):
+                    // finish the pending COM marker into a numeric property read.
+                    if (isComMarker_) resolveComValue("Double");
                     sc.push_back(lastExpr_);
                 }
                 std::string sa0 = sc.size() > 0 ? sc[0] : std::string("0");
@@ -1430,7 +1434,13 @@
                             emitExpr(*node.positional[i]);
                             std::string one242b = std::move(lastExpr_);
                             if (collParams242b[i].type == Vb6Type::Variant) {
-                                one242b = boxToVariant(node.positional[i].get(), one242b);
+                                // A Variant class method/property param is ByRef (C: vb6_VARIANT*)
+                                // unless declared ByVal: pass a compound-literal temporary address
+                                // (CS Internet Tools `m_objIpHelper.Interfaces(1)` -> CInterfaces.Item).
+                                std::string boxed242b = boxToVariant(node.positional[i].get(), one242b);
+                                one242b = collParams242b[i].isByVal
+                                    ? boxed242b
+                                    : ("&(vb6_VARIANT[]){" + boxed242b + "}[0]");
                             }
                             if (i) args242b += ", ";
                             args242b += one242b;

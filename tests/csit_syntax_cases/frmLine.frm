@@ -28,4 +28,7 @@ Public Sub ProbeLine()
     Picture1.Line (0, 0)-(10, 10), , BF
     ' CS Internet Tools PRO.bas: second point with -Step(...)
     Picture1.Line (0, 0)-Step(10, 10), , BF
+    ' CS Internet Tools PRO.bas (Draw_Make3d): chained COM property as ScaleX arg
+    Me.ScaleX Me.Picture.Height, 8, 1
+    Me.ScaleY Me.Picture.Width, 8, 1
 End Sub

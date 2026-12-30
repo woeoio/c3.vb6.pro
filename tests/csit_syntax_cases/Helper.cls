@@ -16,3 +16,13 @@ Public Function IsBraceGuid(ByVal v As Variant) As Boolean
     ' PhotoDemon shape: Left$(Variant class field) -> vb6_LeftV(me->field, 1)
     If Left$(m_DefaultFolder, 1) = "{" Then IsBraceGuid = True Else IsBraceGuid = False
 End Function
+
+Public Property Get Self() As Helper
+    Set Self = Me
+End Property
+
+' CS Internet Tools CIpHelper.Interfaces(1): default member Item takes ByRef Variant.
+Public Property Get Item(vntIndexKey As Variant) As Long
+Attribute Item.VB_UserMemId = 0
+    Item = 0
+End Property

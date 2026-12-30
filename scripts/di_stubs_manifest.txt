@@ -1,7 +1,7 @@
-# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
+﻿# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1221 个。
+# 共 1242 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -65,6 +65,7 @@ vb6_di_CloseClipboard
 vb6_di_CloseEnhMetaFile
 vb6_di_CloseHandle
 vb6_di_ClosePrinter
+vb6_di_closesocket
 vb6_di_CloseThemeData
 vb6_di_CLSIDFromString
 vb6_di_CoCreateGuid
@@ -579,12 +580,16 @@ vb6_di_GetForegroundWindow
 vb6_di_GetGlyphOutlineW
 vb6_di_GetGuiResources
 vb6_di_GetHGlobalFromStream
+vb6_di_gethostbyaddr
 vb6_di_gethostbyname
 vb6_di_gethostname
 vb6_di_GetICMProfileW
+vb6_di_GetIcmpStatistics
 vb6_di_GetIconInfo
+vb6_di_GetIfTable
 vb6_di_GetInputState
 vb6_di_GetIpForwardTable
+vb6_di_GetIpStatistics
 vb6_di_GetKeyboardLayout
 vb6_di_GetKeyboardState
 vb6_di_GetKeyNameTextW
@@ -618,6 +623,7 @@ vb6_di_GetMouseMovePointsEx
 vb6_di_GetNativeSystemInfo
 vb6_di_GetNearestColor
 vb6_di_GetNearestPaletteIndex
+vb6_di_GetNetworkParams
 vb6_di_GetObjectA
 vb6_di_GetObjectType
 vb6_di_GetObjectW
@@ -634,11 +640,14 @@ vb6_di_GetProcessMemoryInfo
 vb6_di_GetProfileStringW
 vb6_di_GetPropA
 vb6_di_GetPropW
+vb6_di_getprotobyname
 vb6_di_GetRegionData
 vb6_di_GetSaveFileNameA
 vb6_di_GetSaveFileNameW
 vb6_di_GetScrollInfo
 vb6_di_GetScrollPos
+vb6_di_getservbyname
+vb6_di_GetShortPathNameA
 vb6_di_GetShortPathNameW
 vb6_di_getsockname
 vb6_di_getsockopt
@@ -657,6 +666,8 @@ vb6_di_GetSystemTimeAsFileTime
 vb6_di_GetSystemWindowsDirectoryW
 vb6_di_GetTabbedTextExtentA
 vb6_di_GetTabbedTextExtentW
+vb6_di_GetTcpStatistics
+vb6_di_GetTcpTable
 vb6_di_GetTempPathW
 vb6_di_GetTextAlign
 vb6_di_GetTextColor
@@ -670,6 +681,7 @@ vb6_di_GetThemePartSize
 vb6_di_GetThemeTextExtent
 vb6_di_GetTickCount
 vb6_di_GetTimeZoneInformation
+vb6_di_GetUdpStatistics
 vb6_di_GetUpdateRect
 vb6_di_GetUserDefaultLangID
 vb6_di_GetUserDefaultLCID
@@ -692,6 +704,7 @@ vb6_di_GetWindowPlacement
 vb6_di_GetWindowRect
 vb6_di_GetWindowRgn
 vb6_di_GetWindowTextA
+vb6_di_GetWindowTextLengthA
 vb6_di_GetWindowTextLengthW
 vb6_di_GetWindowTextW
 vb6_di_GetWindowTheme
@@ -952,6 +965,7 @@ vb6_di_recv
 vb6_di_recvfrom
 vb6_di_RedrawWindow
 vb6_di_RegCloseKey
+vb6_di_RegCreateKeyA
 vb6_di_RegCreateKeyExA
 vb6_di_RegDeleteKeyA
 vb6_di_RegDeleteValueA
@@ -1068,6 +1082,7 @@ vb6_di_SetROP2
 vb6_di_SetScrollInfo
 vb6_di_setsockopt
 vb6_di_SetStretchBltMode
+vb6_di_SetSystemTime
 vb6_di_SetTextAlign
 vb6_di_SetTextColor
 vb6_di_SetTimer
@@ -1101,6 +1116,7 @@ vb6_di_SHCreateMemStream
 vb6_di_Shell_NotifyIconA
 vb6_di_ShellExecuteA
 vb6_di_ShellExecuteW
+vb6_di_SHFileOperationA
 vb6_di_SHGetDesktopFolder
 vb6_di_SHGetFileInfoA
 vb6_di_SHGetFolderLocation
@@ -1120,6 +1136,8 @@ vb6_di_SHParseDisplayName
 vb6_di_shutdown
 vb6_di_SizeofResource
 vb6_di_Sleep
+vb6_di_sndPlaySoundA
+vb6_di_socket
 vb6_di_StartDocW
 vb6_di_StartPage
 vb6_di_StgCreateDocfile
@@ -1220,6 +1238,9 @@ vb6_di_WritePrivateProfileStringA
 vb6_di_WSAAsyncGetHostByName
 vb6_di_WSAAsyncSelect
 vb6_di_WSACancelAsyncRequest
+vb6_di_WSACancelBlockingCall
 vb6_di_WSACleanup
+vb6_di_WSAGetLastError
+vb6_di_WSAIsBlocking
 vb6_di_WSASocketW
 vb6_di_WSAStartup

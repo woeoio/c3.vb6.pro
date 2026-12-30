@@ -406,3 +406,7 @@ intptr_t __stdcall vb6_di_RegOpenKeyA(int32_t hKey, BSTR lpSubKey, int32_t* phkR
 intptr_t __stdcall vb6_di_LookupPrivilegeValueA(BSTR lpSystemName, BSTR lpName, void* lpLuid) {
     return ((intptr_t (WINAPI *)(BSTR, BSTR, void*))LookupPrivilegeValueA)(lpSystemName, lpName, lpLuid);
 }
+/* CS Internet Tools (PRO.bas): RegCreateKeyA */
+intptr_t __stdcall vb6_di_RegCreateKeyA(intptr_t hKey, BSTR lpszSubKey, int32_t* phkResult) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, int32_t*))RegCreateKeyA)(hKey, lpszSubKey, phkResult);
+}

@@ -61,6 +61,7 @@
     // Variant, EnsureLoad(ByRef f As Variant)): (*f) is a vb6_VARIANT struct, not HWND.
     if (callee == "vb6_LoadForm" && args.size() == 1 && args[0].compare(0, 2, "(*") == 0) {
         args[0] = "NULL";
+        argList = "NULL";
     }
     if ((callee == "vb6_LoadForm" || callee == "vb6_UnloadForm") && args.size() == 1) {
         static const std::string kGetAtArr224 = "vb6_CtrlArr_GetAt(&vb6_arr_";

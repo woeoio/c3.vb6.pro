@@ -1763,3 +1763,7 @@ intptr_t __stdcall vb6_di_SendMessageTimeoutA(intptr_t hWnd, intptr_t Msg, intpt
 int16_t __stdcall vb6_di_VkKeyScanA(uint8_t ch) {
     return ((int16_t (WINAPI *)(uint8_t))VkKeyScanA)(ch);
 }
+/* CS Internet Tools (PRO.bas): GetWindowTextLengthA */
+intptr_t __stdcall vb6_di_GetWindowTextLengthA(intptr_t hwnd) {
+    return ((intptr_t (WINAPI *)(intptr_t))GetWindowTextLengthA)(hwnd);
+}
