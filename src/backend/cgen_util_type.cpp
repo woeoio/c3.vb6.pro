@@ -67,12 +67,13 @@ static Vb6Type cgenTypeForShadowedBuiltin(const std::string& idName) {
 // `hWnd` 会掉进"按裸成员名查模块符号"的兜底并答 Variant ⇒ 比较面把 HWND 装箱成
 // VariantObject ⇒ vb6_VarCmpLongEq 答 0 ⇒ `focused` 恒为 False ⇒ VBWolf 吞掉所有按键。
 bool CCodeGen::ctrlMemberPropType(const Expr* obj, const std::string& memberName,
-                                  Vb6Type& outType) const {
+                                  Vb6Type& outType, FrmControlType* outCtrlType) const {
     FrmControlType ctlType = FrmControlType::Unknown;
     if (!ctrlTypeOfMemberObject(obj, ctlType)) return false;
     Vb6Type pt = controlPropType(ctlType, memberName);
     if (pt == Vb6Type::Unknown) return false;
     outType = pt;
+    if (outCtrlType) *outCtrlType = ctlType;
     return true;
 }
 

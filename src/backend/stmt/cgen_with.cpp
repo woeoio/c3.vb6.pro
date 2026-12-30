@@ -463,7 +463,9 @@ void CCodeGen::visit(WithStmt& node) {
             {
                 FrmControlType collRcvType = FrmControlType::Unknown;
                 bool isCtrlColl = false;
-                if (memExpr.object && ctrlTypeOfMemberObject(memExpr.object.get(), collRcvType)) {
+                Vb6Type ctrlVisType = Vb6Type::Unknown;
+                if (memExpr.object
+                    && ctrlMemberPropType(memExpr.object.get(), "Visible", ctrlVisType, &collRcvType)) {
                     if (collRcvType == FrmControlType::ListView
                         && (memberLower == "listitems" || memberLower == "columnheaders")) isCtrlColl = true;
                     else if (collRcvType == FrmControlType::TreeView && memberLower == "nodes") isCtrlColl = true;
