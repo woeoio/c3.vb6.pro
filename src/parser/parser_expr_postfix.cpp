@@ -397,21 +397,22 @@ bool Parser::absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call) 
     if (!isTwoPointCanvasVerb(call->callee)) return false;
     // 账 #232⑥: VB6 的第二点**也**可以带 Step（`Line (x1,y1) Step -(x2,y2)`）—— 与第一点那一格
     // 一样是语法事实，记在同一枚调用上（canvasStep2），与第一点各自独立。
+    bool step2Absorbed = false;
     if (cur_.kind == TokenKind::Step && next_.kind == TokenKind::Minus) {
         advance();  // 消费 'Step' (第二点的前缀)
-        call->canvasStep2 = true;
-    }
-    if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::Step) {
+        step2Absorbed = true;
+    } else if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::Step) {
         // CS Internet Tools PRO.bas: `f.Line (x1,y1)-Step(w,h), color, BF`
         advance();  // 消费 '-'
         advance();  // 消费 'Step'
-        call->canvasStep2 = true;
-    } else if (cur_.kind != TokenKind::Minus || next_.kind != TokenKind::LeftParen) {
-        return false;
-    } else {
-        advance();  // 消费 '-'
+        step2Absorbed = true;
     }
-    if (cur_.kind != TokenKind::LeftParen) return false;
+    if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::LeftParen) {
+        advance();  // 消费 '-'
+    } else if (cur_.kind != TokenKind::LeftParen) {
+        return false;
+    }
+    if (step2Absorbed) call->canvasStep2 = true;
     advance();  // 消费 '('
     auto x2 = parseExpression();
     expect(TokenKind::Comma, DiagnosticID::ParseExpectedToken,
