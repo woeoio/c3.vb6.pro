@@ -538,15 +538,25 @@
 
         // Fix 162c-extlist: Label 设计期 AutoSize=True —— 此前从不消费
         // (extlist 的 Label2/3/4 按设计期 caption "Label2" 的宽度留在原地)。
+        // LimitInputEditUC Label9/2/6: AutoSize=True + WordWrap=True —— WordWrap 此前
+        // 从未发射 (vb6_SetLabelWordWrap 只自存属性), AutoSize 又按单行 DT_CALCRECT
+        // 把标签拉成一条长行。先把 WordWrap 发给 RTL, AutoSize 才会按当前宽度折行算高。
         if (ctrl.controlType == FrmControlType::Label) {
+            std::string lblNLower = ctrl.controlName;
+            std::transform(lblNLower.begin(), lblNLower.end(), lblNLower.begin(), ::tolower);
+            std::string lblHwnd = knownControlArrays_.count(lblNLower) ?
+                ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
+                 std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
+                ("vb6_hwnd_" + cIdent(ctrl.controlName));
+            auto wwIt = c3FindProp(ctrl.properties, "WordWrap");
+            if (wwIt != ctrl.properties.end()) {
+                c_.emitLine("vb6_SetLabelWordWrap((void*)" + lblHwnd + ", "
+                            + std::string(wwIt->second.intValue != 0 ? "-1" : "0")
+                            + ");  /* design WordWrap */");
+            }
             auto asIt162c = c3FindProp(ctrl.properties, "AutoSize");
             if (asIt162c != ctrl.properties.end() && asIt162c->second.intValue != 0) {
-                std::string asNLower = ctrl.controlName; std::transform(asNLower.begin(), asNLower.end(), asNLower.begin(), ::tolower);
-                std::string asHwnd = knownControlArrays_.count(asNLower) ?
-                    ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
-                     std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
-                    ("vb6_hwnd_" + cIdent(ctrl.controlName));
-                c_.emitLine("vb6_SetLabelAutoSize((void*)" + asHwnd + ", -1);  /* design AutoSize */");
+                c_.emitLine("vb6_SetLabelAutoSize((void*)" + lblHwnd + ", -1);  /* design AutoSize */");
             }
         }
 

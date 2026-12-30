@@ -575,6 +575,16 @@
                 //   Label15 尾巴 "and 'ListIcons'" 被切, 现场就是这条。顶层那路 (style_apply.inc
                 //   415-416 字体块 / 462 AutoSize 块) 顺序本来就对, 只这条容器支路反了。
                 {
+                    // LimitInputEditUC Label9/2/6 (AutoSize+WordWrap): WordWrap before AutoSize
+                    if (child.controlType == FrmControlType::Label) {
+                        auto wwIt2 = child.properties.find("WordWrap");
+                        if (wwIt2 != child.properties.end() &&
+                            wwIt2->second.type == FrmValueType::Integer) {
+                            c_.emitLine("vb6_SetLabelWordWrap((void*)" + childHwndRead(child)
+                                      + ", " + (wwIt2->second.intValue != 0 ? "-1" : "0")
+                                      + ");  /* design WordWrap */");
+                        }
+                    }
                     auto asIt162d = child.properties.find("AutoSize");
                     if (asIt162d != child.properties.end() &&
                         asIt162d->second.type == FrmValueType::Integer &&

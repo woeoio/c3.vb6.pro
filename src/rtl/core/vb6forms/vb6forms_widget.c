@@ -421,10 +421,23 @@ void vb6_SetLabelAutoSize(void* hwnd, int32_t val) {
         // AutoSize=True 会按最长行定宽、按实际行数定高 —— DrawTextW(DT_CALCRECT)
         // 正是这个语义（CRLF 换行、不强制折行）。
         RECT rc = {0, 0, 0, 0};
+        int wordWrap = GetPropW((HWND)hwnd, L"VB6_WordWrap") != NULL;
+        int keepWidth = 0;
         if (text[0]) {
-            DrawTextW(hdc, text, -1, &rc, DT_CALCRECT | DT_LEFT | DT_NOPREFIX);
+            if (wordWrap) {
+                /* LimitInputEditUC Label9/2/6: VB6 AutoSize=True + WordWrap=True 保持
+                 * 设计宽度不变, 只按该宽度折行后的高度调整 Height (单行 DT_CALCRECT
+                 * 会把长文本拉成一条超宽单行, 覆盖设计宽度并冲出父窗口)。 */
+                RECT wr;
+                GetClientRect((HWND)hwnd, &wr);
+                keepWidth = wr.right - wr.left;
+                if (keepWidth > 0) rc.right = keepWidth;
+            }
+            DrawTextW(hdc, text, -1, &rc,
+                      DT_CALCRECT | DT_LEFT | DT_NOPREFIX | (wordWrap ? DT_WORDBREAK : 0));
             nw = rc.right - rc.left;
             nh = rc.bottom - rc.top;
+            if (wordWrap && keepWidth > 0) nw = keepWidth;
         }
         if (nw <= 0 || nh <= 0) {
             SIZE sz;
@@ -438,7 +451,9 @@ void vb6_SetLabelAutoSize(void* hwnd, int32_t val) {
          * 4x2 的细条, 否则运行期 Form_Load 里再赋 Caption 时高度只剩 2px 被裁没
          * (frmMain.lblInfoShowBar 的底部 “中国开源博客室荣誉出品” 就整个不可见)。 */
         if (nw > 0 && nh > 0)
-            SetWindowPos((HWND)hwnd, NULL, 0, 0, nw + 4, nh + 2, SWP_NOMOVE | SWP_NOZORDER);
+            SetWindowPos((HWND)hwnd, NULL, 0, 0,
+                         wordWrap && keepWidth > 0 ? keepWidth : nw + 4,
+                         nh + 2, SWP_NOMOVE | SWP_NOZORDER);
     } else {
         RemovePropW((HWND)hwnd, L"VB6_AutoSize");
     }
