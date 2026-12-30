@@ -170,9 +170,14 @@ namespace {
 
         // P24-09: x86 RTL libraries are built with /MT (static CRT); match it to avoid LNK2038
         if (options.arch == "x86") {
-            // 账 #257 第十八层后: C3_DEBUG_CRT=1 ⇒ 静态调试 CRT (/MTd + /D_DEBUG), 让 CRT 调试堆
-            // (_CRTDBG_CHECK_ALWAYS_DF + RTL report hook) 抓堆越界/坏释放。默认仍 /MT。
+            // ? #257 ?????: C3_DEBUG_CRT=1 ? ???? CRT (/MTd + /D_DEBUG), ? CRT ???
+            // (_CRTDBG_CHECK_ALWAYS_DF + RTL report hook) ????/??????? /MT?
             cmd << (getenv("C3_DEBUG_CRT") ? " /MTd /D_DEBUG" : " /MT");
+        }
+
+        // P10 RTL pruning: disable optional RTL feature modules not used by this project.
+        for (const auto& d : options.featureDefines) {
+            if (!d.empty()) cmd << " /D" << d;
         }
 
         return cmd.str();

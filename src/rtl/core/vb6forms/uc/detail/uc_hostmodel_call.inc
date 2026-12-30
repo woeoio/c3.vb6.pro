@@ -369,10 +369,12 @@
        vb6_ComCallRcv 的宿主分支按 VB6 语义抛 438, 交 On Error Resume Next 吞掉。
        认得的成员仍在上面各臂 return 1, 行为不变。 */
     /* C30-10: 内置 TChart 的方法面（AddSeries / Repaint / RemoveAllSeries）。 */
+#ifndef C3_RTL_NO_TEECHART
     {
         extern int32_t vb6_TChart_HostCall(void*, const wchar_t*, int32_t, void**, void*);
         if (vb6_TChart_HostCall(obj, name, argc, argv, out)) return 1;
     }
+#endif
     /* DataGrid 方法面（RowContaining / ColContaining / RowBookmark / ClearFields / Columns(...) 等）。 */
     {
         extern int32_t vb6_DataGrid_HostCall(void*, const wchar_t*, int32_t, void**, void*);

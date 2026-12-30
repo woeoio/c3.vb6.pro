@@ -422,7 +422,19 @@ void* vb6_ComCreateTyped(const wchar_t* progId, const char* iidStr) {
      * `Dim fso As FileSystemObject` 生成的就是 vb6_ComCreateTyped(progId, IFileSystem3 的 IID)，
      * 我们只答 IDispatch ⇒ QI 失败 ⇒ 槽位 NULL ⇒ GL 日志记 3/2 条 C3_LATEBIND_MISS
      * （run 44212135311 的 bas#2 就是这么红的）。跟 Dictionary/RegExp 同一条口径：交回自己。 */
-    if (vb6_Dict_IsInstance(disp) || vb6_RegExp_IsInstance(disp) || vb6_Fso_IsInstance(disp)) return disp;
+    {
+        int isBuiltinInstance = 0;
+#ifndef C3_RTL_NO_DICT
+        if (vb6_Dict_IsInstance(disp)) isBuiltinInstance = 1;
+#endif
+#ifndef C3_RTL_NO_REGEXP
+        if (!isBuiltinInstance && vb6_RegExp_IsInstance(disp)) isBuiltinInstance = 1;
+#endif
+#ifndef C3_RTL_NO_FSO
+        if (!isBuiltinInstance && vb6_Fso_IsInstance(disp)) isBuiltinInstance = 1;
+#endif
+        if (isBuiltinInstance) return disp;
+    }
     void* iface = vb6_ComQI(disp, iidStr);
     vb6_UnknownRelease(disp);
     return iface;

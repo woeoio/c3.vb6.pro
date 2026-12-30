@@ -26,6 +26,9 @@ namespace vb6c3 {
 
 struct MsvcDriverOptions {
     std::vector<std::string> sourceFiles;  // .c file paths
+    // Per-project RTL pruning macros (e.g. C3_RTL_NO_SCRIPT): optional RTL sources
+    // are omitted from sourceFiles and the remaining RTL is compiled with these.
+    std::vector<std::string> featureDefines;
     std::string outputFile;                 // output .exe/.dll path
     std::string rtlDir;                     // directory containing vb6rtl.h / .c (RTL sources)
     bool verbose = false;

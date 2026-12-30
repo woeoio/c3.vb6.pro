@@ -1177,13 +1177,17 @@ void* vb6_NewVb6RuntimeClass(const wchar_t* className) {
         return vb6_UC_PropBagCreate();
     }
     // b961: native Microsoft ActiveX Data Objects (ADODB.*, incl. .6.0 suffixes).
+#ifndef C3_RTL_NO_ADO
     if (vb6_Ado_IsProgramId(className)) {
         return vb6_Ado_NewFromProgId(className);
     }
+#endif
     // b963: native MSXML classes (DOMDocument / XMLHTTP / XSLTemplate / ...; versions ignored).
+#ifndef C3_RTL_NO_MSXML
     if (vb6_Msxml_IsProgramId(className)) {
         return vb6_Msxml_NewFromProgId(className);
     }
+#endif
     // Fix 103: VB6 内建对象 (Collection 等) 实现于运行时内部, 不注册 ProgID —— 直接查
     // 注册表必然失败并抛 429 (实测 New Collection: ProgID: Collection, 0x800401F3)。
     // 这一档接 VBA.Collection 与将来新加的内建名 (vb6com_collection.c 那张名单的主人)。

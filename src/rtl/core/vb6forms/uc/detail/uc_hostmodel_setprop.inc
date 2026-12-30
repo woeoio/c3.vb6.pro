@@ -292,10 +292,12 @@
     if (VB6_UC_OWN_SET(obj, name, v)) return 1;
 
     /* C30-10: 内置 TChart 的写面（目前只 HeaderText）。 */
+#ifndef C3_RTL_NO_TEECHART
     {
         extern int32_t vb6_TChart_HostSetProp(void*, const wchar_t*, const void*);
         if (vb6_TChart_HostSetProp(obj, name, v)) return 1;
     }
+#endif
     /* DataGrid 写面（Bookmark / DataSource / 列数 / 滚动条等）。 */
     {
         extern int32_t vb6_DataGrid_HostSetProp(void*, const wchar_t*, const void*);

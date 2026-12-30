@@ -526,10 +526,12 @@
     }
     /* C30-10: 内置 TChart 的成员面（Series 集合 / Series / AddSeries）。
        认不出返回 0 ⇒ 继续往下走原来的 438 分支，别的控件行为不变。 */
+#ifndef C3_RTL_NO_TEECHART
     {
         extern int32_t vb6_TChart_HostGetProp(void*, const wchar_t*, void*);
         if (vb6_TChart_HostGetProp(obj, name, out)) return 1;
     }
+#endif
     /* DataGrid 的成员面（Columns / SelBookmarks / Bookmark / VisibleRows / 数据源绑定）。 */
     {
         extern int32_t vb6_DataGrid_HostGetProp(void*, const wchar_t*, void*);

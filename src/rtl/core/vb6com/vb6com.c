@@ -1301,6 +1301,7 @@ void* vb6_CreateObject(const wchar_t* progId) {
     // C30-10: 内置正则引擎 —— CreateObject("VBScript.RegExp") 不再走 vbscript.dll。
     // 与 TeeChart 内置控件同一条路线：先把已知 ProgID 接进自带实现，未命中才查注册表。
     // 回退开关：C3_REGEXP_PREFER_MS=1 时照旧用 Microsoft 的组件（对照组用）。
+#ifndef C3_RTL_NO_REGEXP
     {
         static int preferMs = -1;
         if (preferMs < 0)
@@ -1310,11 +1311,13 @@ void* vb6_CreateObject(const wchar_t* progId) {
             if (re) { vb6_ComRememberProgID(re, progId); return re; }
         }
     }
+#endif
 
     // C30-10 第二十六刀：内置 Dictionary —— CreateObject("Scripting.Dictionary") 不再走 scrrun.dll。
     // 与正则同一形状（含回退开关 C3_DICT_PREFER_MS=1，给「用 Microsoft 组件当对照组」留口）。
     // 注意这一处只管**晚绑定**；`New Scripting.Dictionary` 走的是 vb6_NewObject /
     // vb6_NewObjectClsid -> vb6_NewVb6RuntimeClass -> vb6_NewBuiltinObject 另一条腿。
+#ifndef C3_RTL_NO_DICT
     {
         static int preferMsDict = -1;
         if (preferMsDict < 0)
@@ -1324,42 +1327,53 @@ void* vb6_CreateObject(const wchar_t* progId) {
             if (dd) { vb6_ComRememberProgID(dd, progId); return dd; }
         }
     }
+#endif
 
     // b973: native ScriptControl over QuickJS (MSScriptControl.ScriptControl / .1 / bare ScriptControl)
+#ifndef C3_RTL_NO_SCRIPT
     if (vb6_Script_IsProgramId(progId)) {
         void* sc = vb6_Script_New();
         if (sc) { vb6_ComRememberProgID(sc, progId); return sc; }
     }
+#endif
 
     // C30-11 第一刀：内置 FileSystemObject。
     // **默认关**（vb6_Fso_NativeEnabled() 只认 C3_FSO_NATIVE=1）—— 成员面还在刀1，
     // 现在抢先拦截就会把 GetFolder/Drives/OpenTextFile 那几格变成 438。
     // 刀5 成员面盖住语料后才翻默认，并让 C3_FSO_PREFER_MS 当对照组（ai/040 §7.5）。
+#ifndef C3_RTL_NO_FSO
     if (vb6_Fso_NativeEnabled() && vb6_Fso_IsProgramId(progId)) {
         void* fo = vb6_Fso_New();
         if (fo) { vb6_ComRememberProgID(fo, progId); return fo; }
     }
+#endif
 
     // b961: native ADO (ADODB.*) — raw IDispatch + ODBC, never CoCreateInstance msado*.dll.
     // Constructors register the unversioned "ADODB.<Kind>" ProgID themselves so TypeName
     // stays "Connection"/"Recordset" even for "ADODB.Recordset.6.0".
+#ifndef C3_RTL_NO_ADO
     if (vb6_Ado_IsProgramId(progId)) {
         void* ado = vb6_Ado_NewFromProgId(progId);
         if (ado) return ado;
     }
+#endif
 
     // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) — raw IDispatch over winhttp.dll,
     // never CoCreateInstance winhttpcom.dll. 现代 TLS 默认 (TLS1.2|TLS1.3) 见 ai/114 §3.3。
+#ifndef C3_RTL_NO_WINHTTP
     if (vb6_WinHttp_IsProgramId(progId)) {
         void* wh = vb6_WinHttp_NewFromProgId(progId);
         if (wh) return wh;
     }
+#endif
 
     // b963: native MSXML (Msxml2.DOMDocument / XMLHTTP / XSLTemplate / ... any version suffix).
+#ifndef C3_RTL_NO_MSXML
     if (vb6_Msxml_IsProgramId(progId)) {
         void* mx = vb6_Msxml_NewFromProgId(progId);
         if (mx) return mx;
     }
+#endif
 
     // Fix 160: ComLib= 免注册 — 本地 DLL 优先 (LoadLibrary+DllGetClassObject, 绕开注册表).
     // 表未声明 (ComLib= 为空) 时 vb6_ComLibLookup 恒返 NULL, 该块整体跳过,
@@ -1430,20 +1444,26 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
         if (builtin) return builtin;
     }
     // b961: ADODB coclasses -> native raw objects (Connection/Recordset/Command/Stream/...).
+#ifndef C3_RTL_NO_ADO
     {
         void* ado = vb6_Ado_NewFromClsid(clsidStr, className);
         if (ado) return ado;
     }
+#endif
     // b962: WinHttpRequestClass CLSID -> native raw WinHTTP object.
+#ifndef C3_RTL_NO_WINHTTP
     {
         void* wh = vb6_WinHttp_NewFromClsid(clsidStr, className);
         if (wh) return wh;
     }
+#endif
     // b963: MSXML coclasses (any version CLSID/class name) -> native raw objects.
+#ifndef C3_RTL_NO_MSXML
     {
         void* mx = vb6_Msxml_NewFromClsid(clsidStr, className);
         if (mx) return mx;
     }
+#endif
     CLSID clsid;
     HRESULT hr = CLSIDFromString((LPOLESTR)clsidStr, &clsid);
     if (FAILED(hr)) { vb6_ComFailCreate(hr, clsidStr); return NULL; }

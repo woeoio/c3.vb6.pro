@@ -742,6 +742,45 @@ static bool embedFormIcon(const std::string& exePath, const std::string& iconFrm
 }
 #endif
 
+// P10 RTL pruning helpers: scan generated C (already written to intermediatesDir)
+// for optional feature usage.  This is deliberately conservative: any dynamic
+// CreateObject/NewObject-style call (non-literal ProgID) keeps every optional RTL
+// module linked, so runtime-constructed ProgIDs never lose native implementations.
+static std::string c3ReadLowerText(const std::string& path) {
+    std::ifstream f(utf8ToPath(path), std::ios::binary);
+    std::string txt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    for (char& ch : txt) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return txt;
+}
+
+static bool c3HasDynamicOptionalFactory(const std::string& lowerText, const std::string& fnLower) {
+    size_t pos = 0;
+    while ((pos = lowerText.find(fnLower, pos)) != std::string::npos) {
+        size_t p = pos + fnLower.size();
+        while (p < lowerText.size() && (lowerText[p] == ' ' || lowerText[p] == '\t')) ++p;
+        if (p < lowerText.size() && lowerText[p] == '(') {
+            ++p;
+            while (p < lowerText.size() && (lowerText[p] == ' ' || lowerText[p] == '\t')) ++p;
+            const bool looksDecl = lowerText.compare(p, 6, "const ") == 0
+                || lowerText.compare(p, 8, "wchar_t ") == 0
+                || lowerText.compare(p, 5, "char ") == 0
+                || lowerText.compare(p, 5, "void*") == 0
+                || lowerText.compare(p, 5, "void ") == 0
+                || lowerText.compare(p, 4, "int ") == 0;
+            if (!looksDecl && lowerText.compare(p, 17, "vb6_bstr_fromstr(") != 0) return true;
+        }
+        pos = p;
+    }
+    return false;
+}
+
+static bool c3TextHasAny(const std::string& text, std::initializer_list<const char*> needles) {
+    for (const char* n : needles) {
+        if (n && *n && text.find(n) != std::string::npos) return true;
+    }
+    return false;
+}
+
 bool Driver::runLinker(const CompileOptions& options, const std::string& outputDir,
                        const std::string& intermediatesDir, SessionManager& session) {
     // --emit-c mode: no linking needed
@@ -874,6 +913,75 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
 
     // RTL 源码编译 (P10 恢复): 会话目录释放的 RTL .c 与生成代码一起编译,
     // 不再链接预编译 .lib —— 修改 RTL 源码后重编 C3.exe 即生效
+    // P10 RTL pruning: inspect generated C for optional RTL feature use.  If a
+    // project never mentions ScriptControl/MSXML/ADO/WinHTTP/FSO/RegExp/Dictionary/
+    // TeeChart (and has no dynamic CreateObject), omit those RTL source modules and
+    // compile the remaining RTL with C3_RTL_NO_* guards so the central dispatch
+    // stops referencing them.  Typical VB6 apps (e.g. CS Internet Tools) drop
+    // QuickJS (~560 KB code) + MSXML (~180 KB) + tiny optional COM modules.
+    std::string generatedLowerText;
+    for (const auto& src : msvcOpts.sourceFiles) {
+        std::string lower = c3ReadLowerText(src);
+        if (!lower.empty()) { generatedLowerText += lower; generatedLowerText.push_back('\n'); }
+    }
+    bool keepAllOptionalRtl = false;
+    for (const char* dynFn : {"vb6_createobject(", "vb6_newobject(", "vb6_newbuiltinobject(",
+                              "vb6_newobjectclsid(", "vb6_comglobalinstance(", "vb6_getobject("}) {
+        if (c3HasDynamicOptionalFactory(generatedLowerText, dynFn)) {
+            keepAllOptionalRtl = true;
+            break;
+        }
+    }
+    const bool useScriptRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"scriptcontrol", "vb6_script_", "quickjs"});
+    const bool useMsxmlRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"msxml", "vb6_msxml_"});
+    const bool useAdoRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"adodb", "vb6_ado_"});
+    const bool useWinHttpRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"winhttp", "vb6_winhttp_"});
+    const bool useFsoRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"filesystemobject", "vb6_fso_"});
+    const bool useRegexpRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"vbscript.regexp", "vb6_regexp_", "\"regexp\""});
+    const bool useDictRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"scripting.dictionary", "vb6_dict_", "\"dictionary\""});
+    const bool useTeeChartRtl = keepAllOptionalRtl
+        || c3TextHasAny(generatedLowerText, {"teechart", "vb6_tchart_", "vb6_registertchartclass"});
+    std::vector<std::string> prunedRtlFiles;
+    if (!useScriptRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_SCRIPT");
+        prunedRtlFiles.insert(prunedRtlFiles.end(),
+            {"vb6com_script.c", "quickjs.c", "libregexp.c", "libunicode.c", "dtoa.c"});
+    }
+    if (!useMsxmlRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_MSXML");
+        prunedRtlFiles.push_back("vb6forms_msxml.c");
+    }
+    if (!useAdoRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_ADO");
+        prunedRtlFiles.push_back("vb6forms_ado.c");
+    }
+    if (!useWinHttpRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_WINHTTP");
+        prunedRtlFiles.push_back("vb6forms_winhttp.c");
+    }
+    if (!useFsoRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_FSO");
+        prunedRtlFiles.push_back("vb6com_fso.c");
+    }
+    if (!useRegexpRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_REGEXP");
+        prunedRtlFiles.push_back("vb6com_regexp.c");
+    }
+    if (!useDictRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_DICT");
+        prunedRtlFiles.push_back("vb6com_dict.c");
+    }
+    if (!useTeeChartRtl) {
+        msvcOpts.featureDefines.push_back("C3_RTL_NO_TEECHART");
+        prunedRtlFiles.push_back("vb6forms_teechart.c");
+    }
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6rtl.c");
     // vb6rtl.c 按家族拆分 (2026-09-17): 13 个族实现与主文件同批编译
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6rtl_string.c");
@@ -947,6 +1055,29 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     //   com_entry.c → 仅 EXE 链入, 无条件加会让 DLL 的 cl 报 C1083.
     if (!msvcOpts.isDll) {
         msvcOpts.sourceFiles.push_back(intermediatesDir + "/com_entry.c");
+    }
+
+    // Drop pruned optional RTL sources (only under rtlDir; never user-generated C).
+    if (!prunedRtlFiles.empty()) {
+        std::unordered_set<std::string> pruneSet(prunedRtlFiles.begin(), prunedRtlFiles.end());
+        auto isPrunedRtl = [&](const std::string& src) -> bool {
+            if (src.size() <= rtlDir.size() + 1 || src.compare(0, rtlDir.size(), rtlDir) != 0) return false;
+            size_t slash = src.find_last_of("/\\");
+            if (slash == std::string::npos) return false;
+            return pruneSet.count(src.substr(slash + 1)) != 0;
+        };
+        msvcOpts.sourceFiles.erase(
+            std::remove_if(msvcOpts.sourceFiles.begin(), msvcOpts.sourceFiles.end(), isPrunedRtl),
+            msvcOpts.sourceFiles.end());
+        if (options.verbose) {
+            std::cout << "C3: RTL pruning: omitted " << prunedRtlFiles.size()
+                      << " optional module(s) (";
+            for (size_t i = 0; i < prunedRtlFiles.size(); ++i) {
+                if (i) std::cout << ", ";
+                std::cout << prunedRtlFiles[i];
+            }
+            std::cout << ")" << std::endl;
+        }
     }
 
     msvcOpts.verbose = options.verbose;

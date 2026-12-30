@@ -180,6 +180,12 @@ std::string flagsKeyFor(bool isRtl, const MsvcDriverOptions& o) {
     // TBBUTTONINFOW/类名宏) ⇒ 产物不同，必须进键，否则缓存会把 v5 声明下编出的 obj
     // 端给 v6 声明的编译 (ai/029 C29-5c 那条实测的正是这一族)。
     s += "|ver=" C3_V6_VERSION_DEFS;
+    // Feature-pruning macros change RTL (and TU) preprocessed output: bind them
+    // into the obj cache key so a pruned RTL object can never be reused when the
+    // macro set differs.
+    for (const auto& d : o.featureDefines) {
+        s += "|/D" + d;
+    }
     return s;
 }
 
@@ -209,6 +215,10 @@ std::string compileFlagsFor(bool isRtl, const MsvcDriverOptions& o,
     // P10 恢复: RTL 源码直接编译, /Gy 函数级链接配合 /OPT:REF 剔除未引用 RTL 代码
     c << " /Gy";
     if (o.arch == "x86") c << (getenv("C3_DEBUG_CRT") ? " /MTd /D_DEBUG" : " /MT");
+    // P10 RTL pruning: optional feature modules omitted from sourceFiles.
+    for (const auto& d : o.featureDefines) {
+        if (!d.empty()) c << " /D" << d;
+    }
     return c.str();
 }
 
