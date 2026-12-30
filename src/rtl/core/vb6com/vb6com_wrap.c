@@ -268,7 +268,14 @@ void* vb6_ComGetObjectProp(void* disp, const wchar_t* propName) {
                 obj = (void*)fast.pdispVal;
                 fast.vt = VT_EMPTY;          /* 引用所有权转交调用方，不再 Release */
             } else if (fast.vt == VT_UNKNOWN) {
-                fast.punkVal->lpVtbl->QueryInterface(fast.punkVal, &IID_IDispatch, &obj);
+                if (fast.punkVal) {
+                    HRESULT hrq = fast.punkVal->lpVtbl->QueryInterface(fast.punkVal, &IID_IDispatch, &obj);
+                    if (FAILED(hrq) || !obj) {
+                        /* b965: 非 IDispatch 的 IUnknown (IStream 等) 直接交 IUnknown */
+                        obj = (void*)fast.punkVal;
+                        fast.vt = VT_EMPTY;
+                    }
+                }
             } else if (fast.vt != VT_EMPTY && fast.vt != VT_NULL) {
                 obj = NULL;
             }
@@ -282,7 +289,14 @@ void* vb6_ComGetObjectProp(void* disp, const wchar_t* propName) {
     if (pv->vt == VT_DISPATCH) {
         obj = (void*)pv->pdispVal;
     } else if (pv->vt == VT_UNKNOWN) {
-        pv->punkVal->lpVtbl->QueryInterface(pv->punkVal, &IID_IDispatch, &obj);
+        if (pv->punkVal) {
+            HRESULT hrq = pv->punkVal->lpVtbl->QueryInterface(pv->punkVal, &IID_IDispatch, &obj);
+            if (FAILED(hrq) || !obj) {
+                /* b965: 非 IDispatch 的 IUnknown (IStream 等) 直接交 IUnknown */
+                obj = (void*)pv->punkVal;
+                pv->punkVal = NULL;
+            }
+        }
         }
     /* 账 #305 第三百四十刀: 标量 (I4/BSTR/...) 一律不算对象。原先对
      * VT_EMPTY/NULL 以外的档做 VariantChangeType(.., VT_DISPATCH) —— 数值会被
@@ -343,7 +357,14 @@ void* vb6_ComGetPropertyObject(void* disp, const wchar_t* propName,
     if (pv->vt == VT_DISPATCH) {
         obj = (void*)pv->pdispVal;
     } else if (pv->vt == VT_UNKNOWN) {
-        pv->punkVal->lpVtbl->QueryInterface(pv->punkVal, &IID_IDispatch, &obj);
+        if (pv->punkVal) {
+            HRESULT hrq = pv->punkVal->lpVtbl->QueryInterface(pv->punkVal, &IID_IDispatch, &obj);
+            if (FAILED(hrq) || !obj) {
+                /* b965: 非 IDispatch 的 IUnknown (IStream 等) 直接交 IUnknown */
+                obj = (void*)pv->punkVal;
+                pv->punkVal = NULL;
+            }
+        }
         }
     /* 账 #305 第三百四十刀: 标量 (I4/BSTR/...) 一律不算对象。原先对
      * VT_EMPTY/NULL 以外的档做 VariantChangeType(.., VT_DISPATCH) —— 数值会被

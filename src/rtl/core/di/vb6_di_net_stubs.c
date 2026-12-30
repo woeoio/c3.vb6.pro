@@ -174,3 +174,64 @@ intptr_t __stdcall vb6_di_WSASocketW(intptr_t lAf, intptr_t lType, intptr_t lPro
 intptr_t __stdcall vb6_di_WSAStartup(intptr_t wVersionRequired, void* lpWSAData) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))WSAStartup)(wVersionRequired, lpWSAData);
 }
+/* CS Internet Tools (WSKSOCK.bas / CIpHelper.cls / FrmWhois.frm): winsock + iphlpapi */
+/* socket */
+intptr_t __stdcall vb6_di_socket(intptr_t af, intptr_t s_type, intptr_t protocol) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t))socket)(af, s_type, protocol);
+}
+/* closesocket */
+intptr_t __stdcall vb6_di_closesocket(intptr_t s) {
+    return ((intptr_t (WINAPI *)(intptr_t))closesocket)(s);
+}
+/* gethostbyaddr */
+intptr_t __stdcall vb6_di_gethostbyaddr(int32_t* addr, intptr_t addr_len, intptr_t addr_type) {
+    return ((intptr_t (WINAPI *)(int32_t*, intptr_t, intptr_t))gethostbyaddr)(addr, addr_len, addr_type);
+}
+/* getservbyname */
+intptr_t __stdcall vb6_di_getservbyname(BSTR serv_name, BSTR proto) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR))getservbyname)(serv_name, proto);
+}
+/* getprotobyname */
+intptr_t __stdcall vb6_di_getprotobyname(BSTR proto_name) {
+    return ((intptr_t (WINAPI *)(BSTR))getprotobyname)(proto_name);
+}
+/* WSAGetLastError */
+intptr_t __stdcall vb6_di_WSAGetLastError() {
+    return ((intptr_t (WINAPI *)(void))WSAGetLastError)();
+}
+/* WSAIsBlocking */
+intptr_t __stdcall vb6_di_WSAIsBlocking() {
+    return ((intptr_t (WINAPI *)(void))WSAIsBlocking)();
+}
+/* WSACancelBlockingCall */
+intptr_t __stdcall vb6_di_WSACancelBlockingCall() {
+    return ((intptr_t (WINAPI *)(void))WSACancelBlockingCall)();
+}
+/* GetIfTable */
+intptr_t __stdcall vb6_di_GetIfTable(void* pIfRowTable, int32_t* pdwSize, intptr_t bOrder) {
+    return ((intptr_t (WINAPI *)(void*, int32_t*, intptr_t))GetIfTable)(pIfRowTable, pdwSize, bOrder);
+}
+/* GetNetworkParams */
+intptr_t __stdcall vb6_di_GetNetworkParams(void* FixedInfo, int32_t* pOutBufLen) {
+    return ((intptr_t (WINAPI *)(void*, int32_t*))GetNetworkParams)(FixedInfo, pOutBufLen);
+}
+/* GetTcpTable */
+intptr_t __stdcall vb6_di_GetTcpTable(void* pTcpTable, int32_t* pdwSize, int32_t* bOrder) {
+    return ((intptr_t (WINAPI *)(void*, int32_t*, int32_t*))GetTcpTable)(pTcpTable, pdwSize, bOrder);
+}
+/* GetIpStatistics */
+intptr_t __stdcall vb6_di_GetIpStatistics(void* pStats) {
+    return ((intptr_t (WINAPI *)(void*))GetIpStatistics)(pStats);
+}
+/* GetIcmpStatistics */
+intptr_t __stdcall vb6_di_GetIcmpStatistics(void* pStats) {
+    return ((intptr_t (WINAPI *)(void*))GetIcmpStatistics)(pStats);
+}
+/* GetTcpStatistics */
+intptr_t __stdcall vb6_di_GetTcpStatistics(void* pStats) {
+    return ((intptr_t (WINAPI *)(void*))GetTcpStatistics)(pStats);
+}
+/* GetUdpStatistics */
+intptr_t __stdcall vb6_di_GetUdpStatistics(void* pStats) {
+    return ((intptr_t (WINAPI *)(void*))GetUdpStatistics)(pStats);
+}

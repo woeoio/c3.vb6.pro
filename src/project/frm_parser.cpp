@@ -434,6 +434,91 @@ FrmFile FrmParser::parse(const std::string& frmFilePath) {
     return parseString(readResult.content, frmFilePath);
 }
 
+// VB6 的 .frm 里，MSComctlLib.Toolbar 等**非容器** ActiveX 控件的块内偶尔会夹着
+// 后续放置的普通控件（实测 企业人事管理系统 frmJCDA.frm：Picture1 及其内部
+// Combo1/TextBox/Button 写在 Toolbar1 的 Begin...End 之中）。VB6 运行时把这些
+// 子块按**窗体直接子控件**创建（z 序在该 ActiveX 控件之下），并不真挂到
+// ToolbarWindow32 上 —— 否则句柄/坐标/事件转发全错。parseControlBlock 只看缩进
+// 递归，会把它们塞进 Toolbar1.children，而创建/派发侧只对容器递归 ⇒ 整棵子树
+// 丢失（Combo1 未创建、ListIndex=0 无法发 Click、档案列表空白）。
+// 这里在解析完成后按 VB6 语义规整：已知非容器控件下的 Begin 子块，按原顺序
+// 提升为父（窗体/容器）的直接子项，并排在该控件**之前**（z 序在下）。
+static bool frmTypeCanHostChildBlocks(FrmControlType t) {
+    switch (t) {
+    case FrmControlType::Form:
+    case FrmControlType::MDIForm:
+    case FrmControlType::Frame:
+    case FrmControlType::PictureBox:
+    case FrmControlType::SSTab:
+    case FrmControlType::Menu:          // VB6 子菜单在 .frm 里也是嵌套 Begin VB.Menu
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool frmTypeIsKnownNonContainer(FrmControlType t) {
+    switch (t) {
+    case FrmControlType::CommandButton:
+    case FrmControlType::TextBox:
+    case FrmControlType::Label:
+    case FrmControlType::CheckBox:
+    case FrmControlType::OptionButton:
+    case FrmControlType::ListBox:
+    case FrmControlType::ComboBox:
+    case FrmControlType::Timer:
+    case FrmControlType::HScrollBar:
+    case FrmControlType::VScrollBar:
+    case FrmControlType::Image:
+    case FrmControlType::Shape:
+    case FrmControlType::Line:
+    case FrmControlType::Data:
+    case FrmControlType::DriveListBox:
+    case FrmControlType::DirListBox:
+    case FrmControlType::FileListBox:
+    case FrmControlType::WebBrowser:
+    case FrmControlType::Toolbar:
+    case FrmControlType::StatusBar:
+    case FrmControlType::CommonDialog:
+    case FrmControlType::ImageList:
+    case FrmControlType::ProgressBar:
+    case FrmControlType::TabStrip:
+    case FrmControlType::ListView:
+    case FrmControlType::TreeView:
+    case FrmControlType::DTPicker:
+    case FrmControlType::MonthView:
+    case FrmControlType::RichTextBox:
+    case FrmControlType::Winsock:
+    case FrmControlType::Slider:
+    case FrmControlType::UpDown:
+    case FrmControlType::MaskEdBox:
+    case FrmControlType::MSComm:
+    case FrmControlType::Adodc:
+    case FrmControlType::DataGrid:
+    case FrmControlType::MshFlexGrid:
+    case FrmControlType::TeeChart:
+    case FrmControlType::ImageCombo:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void frmNormalizeNonContainerChildren(FrmControl& parent) {
+    std::vector<FrmControl> out;
+    out.reserve(parent.children.size());
+    for (auto& ch : parent.children) {
+        frmNormalizeNonContainerChildren(ch);
+        if (frmTypeIsKnownNonContainer(ch.controlType) && !ch.children.empty()) {
+            // 提到父级、排在 ch 之前：创建顺序 = z 序，ch 后建所以浮在这些控件之上。
+            for (auto& lifted : ch.children) out.push_back(std::move(lifted));
+            ch.children.clear();
+        }
+        out.push_back(std::move(ch));
+    }
+    parent.children = std::move(out);
+}
+
 FrmFile FrmParser::parseString(const std::string& content, const std::string& frmFilePath) {
     FrmFile frmFile;
     if (!frmFilePath.empty()) {
@@ -493,6 +578,9 @@ FrmFile FrmParser::parseString(const std::string& content, const std::string& fr
                 // 可能不是VB.Form (如VB.MDIForm), 仍保留
                 frmFile.form.formName = formCtrl.controlName;
             }
+
+            // 规整非容器控件块内夹带的兄弟控件（VB6 .frm 序列化怪癖）
+            frmNormalizeNonContainerChildren(formCtrl);
 
             frmFile.form.formControl = std::move(formCtrl);
 

@@ -115,6 +115,10 @@ typedef struct vb6_UCRec {
     int32_t scaleWidth;   // ScaleMode 单位
     int32_t scaleHeight;
     HDC    hdc;
+    // b946: 非 AutoRedraw UC 在 WM_PAINT 之外也必须有有效的 UserControl.hDC
+    // (VB6 语义: ReadProperties/Load/Refresh 里 CreateCompatibleDC/GetDeviceCaps 都吃它)。
+    // 在宿主窗口创建后按需 GetDC，WM_DESTROY 释放。
+    HDC    hdcIdle;
     int16_t enabled;
     void*  font;          // vb6_ComIface_Font*
     int32_t extLeft;      // Extender.Left/Top (容器坐标, 缇)
@@ -284,6 +288,11 @@ extern int32_t vb6_ucHoCount;
 // --- Font 链表头（uc_controls.c）---
 extern vb6_UCFontRec* vb6_ucFonts;
 
+// b944: UI 身份表版本号 —— 宿主对象/UC 实例/包装器/字体登记有增减时递增,
+// 供 vb6_Host_IsHostObject / vb6_UC_IsFont 的按指针结果缓存失效。
+extern uint32_t vb6_ucIdentityRev;
+void vb6_ucIdentityBump(void);
+
 // --- 字体单例（定义在 vb6rtl_com.c，uc_controls.c 依赖其地址做身份判定）---
 extern vb6_ComIface_Font vb6_UserControl_FontObj;
 
@@ -374,6 +383,7 @@ void* vb6_UC_UnwrapHost(void* obj);
 int32_t vb6_uc_ptrReadable(const void* p, size_t n);
 int32_t vb6_uc_isControls(const void* p);
 int32_t vb6_uc_isFont(const void* p);
+int32_t vb6_UC_IsFont(const void* p);   /* b944: 带代际缓存的字体身份判定 */
 int32_t vb6_uc_isColl(const void* p);
 
 // --- 查表 / 构造辅助 ---

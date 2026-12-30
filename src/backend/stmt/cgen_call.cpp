@@ -607,6 +607,42 @@ void CCodeGen::visit(CallStmt& node) {
             }
         }
         pendingChainObj_.clear();
+        /* b954: 无括号无参语句 `pData.PictureCtl.Refresh` —— parser 交 CallStmt(callee 是
+           裸 MemberAccessExpr), 不进 IndexOrCallExpr。UDT 控件字段 (void*) 上没有 C
+           结构体方法, 必须走晚绑定 vb6_ComCall；类型库 COM 接口字段仍保留 raw vtable 快路。 */
+        if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& maSt = static_cast<MemberAccessExpr&>(*node.callee);
+            if (maSt.object && maSt.object->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& innerSt = static_cast<MemberAccessExpr&>(*maSt.object);
+                if (innerSt.object) {
+                    std::string ownerUdt = inferUdtTypeOfExpr(*innerSt.object);
+                    if (ownerUdt.empty() && innerSt.object->kind == ASTNodeKind::IdentifierExpr) {
+                        const Symbol* vs = symTab_.lookup(
+                            static_cast<const IdentifierExpr&>(*innerSt.object).name);
+                        if (!vs) vs = symTab_.lookupModule(
+                            static_cast<const IdentifierExpr&>(*innerSt.object).name);
+                        if (vs && !vs->variableTypeName.empty()) {
+                            const Symbol* ts = lookupTypeSymbol(vs->variableTypeName);
+                            if (ts && ts->kind == SymbolKind::UserDefinedType)
+                                ownerUdt = "vb6_type_" + cIdent(vs->variableTypeName);
+                        }
+                    }
+                    if (!ownerUdt.empty()) {
+                        const std::string fldCType = udtFieldObjCType(
+                            ownerUdt, Symbol::toLower(innerSt.memberName));
+                        if (fldCType == "void*" &&
+                            !udtFieldIsRawVtableCom(ownerUdt, Symbol::toLower(innerSt.memberName))) {
+                            emitExpr(*maSt.object);
+                            std::string objExpr = std::move(lastExpr_);
+                            c_.emitLine("vb6_ComVarFree((void*)vb6_ComCall(" + objExpr
+                                        + ", L\"" + escapeWideCString(maSt.memberName)
+                                        + "\", NULL, 0));  /* UDT 对象字段无参方法 (晚绑定) */");
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         bool savedAsCallCallee = asCallCallee_;
         // 账 #305 §11.147/§11.148: 只有语句位置这棵被调方表达式树里，属性读当 ByRef
         // 实参才登记读-改-写（下面那条尾巴有“调用前/调用后”两个位置）。

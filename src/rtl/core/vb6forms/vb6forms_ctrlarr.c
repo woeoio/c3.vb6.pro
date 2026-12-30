@@ -314,6 +314,34 @@ int vb6_RegisterMDIFormClass(const char* className, void* wndProc, void* hInstan
  *   -> Call 'ShowTabWorkspace' pdisp=00000000)。
  * 现在由发码侧在 WM_CREATE 开头先调 vb6_MDI_CreateClientEarly, 包装层
  * vb6_CreateMDIFormWindow 只认这一枚, 不再建第二枚。 */
+// 画父窗体背景（BackColor + Picture）—— 实现在 vb6forms_picture_prop.c
+extern int vb6_FormEraseBackground(void* hwnd, void* hdc);
+
+static LRESULT CALLBACK vb6_mdi_client_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    WNDPROC orig = (WNDPROC)(void*)GetPropW(hwnd, L"VB6_MDIClientOldProc");
+    if (msg == WM_ERASEBKGND) {
+        HWND parent = GetParent(hwnd);
+        if (parent && wp) {
+            POINT pt = {0, 0};
+            ClientToScreen(hwnd, &pt);
+            ScreenToClient(parent, &pt);
+            HDC hdc = (HDC)wp;
+            POINT oldOrg;
+            SetViewportOrgEx(hdc, -pt.x, -pt.y, &oldOrg);
+            vb6_FormEraseBackground((void*)parent, (void*)hdc);
+            SetViewportOrgEx(hdc, oldOrg.x, oldOrg.y, NULL);
+            return 1;
+        }
+    }
+    if (msg == WM_NCDESTROY) {
+        if (orig) SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
+        RemovePropW(hwnd, L"VB6_MDIClientOldProc");
+        return orig ? CallWindowProcW(orig, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    if (orig) return CallWindowProcW(orig, hwnd, msg, wp, lp);
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 static HWND vb6_MDICreateClientImpl(HWND hwnd, HINSTANCE hInst) {
     CLIENTCREATESTRUCT ccs = {0};
     ccs.hWindowMenu = NULL;   /* P7.8菜单系统实现后填充 */
@@ -335,6 +363,15 @@ static HWND vb6_MDICreateClientImpl(HWND hwnd, HINSTANCE hInst) {
     if (!hMDIClient) return NULL;
     ShowWindow(hMDIClient, SW_SHOW);
     SetPropW(hwnd, L"VB6_MDIClient", hMDIClient);
+    // MDI 背景图/背景色：MDICLIENT 默认用系统 AppWorkspace 灰色刷底，会把
+    // MDIForm.Picture（运行期 Me.Picture = LoadPicture(bg\bg.jpg)）整片盖住。
+    // 子类化 MDICLIENT 的 WM_ERASEBKGND，用父窗体的背景（BackColor + Picture）
+    // 按父坐标偏移绘制，得到 VB6 的 MDI 背景观感。
+    {
+        WNDPROC oldProc = (WNDPROC)SetWindowLongPtrW(hMDIClient, GWLP_WNDPROC,
+                                                     (LONG_PTR)vb6_mdi_client_proc);
+        if (oldProc) SetPropW(hMDIClient, L"VB6_MDIClientOldProc", (HANDLE)oldProc);
+    }
     return hMDIClient;
 }
 
@@ -589,6 +626,54 @@ static BOOL CALLBACK vb6_mdi_splitter_cb(HWND h, LPARAM lp) {
     return TRUE;
 }
 
+extern int32_t vb6_Toolbar_GetAlign(void* hwnd);
+extern int32_t vb6_StatusBar_GetAlign(void* hwnd);
+
+// MDIForm 里的原生命中工具栏 / 状态栏（ToolbarWindow32 / msctls_statusbar32）停靠。
+// 原生 MDI 工程里它们虽是窗体直接子窗，但没有 XTPDockBar 的自我布局；MDIClient
+// 从窗体顶铺到底，把两条都盖住（企业人事管理系统主窗体：工具栏/状态栏完全不可见）。
+// 这里按 Align 把它们摆到顶/底，并把占用的高度记进 BandCtx，后续 MDIClient 内缩沿用。
+static BOOL CALLBACK vb6_mdi_native_bar_cb(HWND h, LPARAM lp) {
+    VB6_MdiBandCtx* c = (VB6_MdiBandCtx*)lp;
+    if (!c || GetParent(h) != c->form) return TRUE;
+    wchar_t cls[64] = {0};
+    GetClassNameW(h, cls, 63);
+    int align = 0;
+    if (wcscmp(cls, L"ToolbarWindow32") == 0)
+        align = vb6_Toolbar_GetAlign((void*)h);
+    else if (wcscmp(cls, L"msctls_statusbar32") == 0 || wcscmp(cls, L"msctls_status32") == 0)
+        align = vb6_StatusBar_GetAlign((void*)h);
+    else
+        return TRUE;
+    if (align == 0 || !IsWindowVisible(h)) return TRUE;
+    RECT rcl; GetClientRect(c->form, &rcl);
+    RECT rc; GetWindowRect(h, &rc);
+    int bw = rc.right - rc.left, bh = rc.bottom - rc.top;
+    if (bh <= 0) bh = 24;
+    if (align == 1) {                    // 靠上
+        int y = c->top;
+        c->top += bh;
+        SetWindowPos(h, NULL, 0, y, rcl.right, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        c->xtp = TRUE;
+    } else if (align == 2) {             // 靠下
+        c->bottom += bh;
+        int y = rcl.bottom - c->bottom;
+        SetWindowPos(h, NULL, 0, y, rcl.right, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        c->xtp = TRUE;
+    } else if (align == 3) {             // 靠左
+        if (bw <= 0) bw = 24;
+        SetWindowPos(h, NULL, 0, c->top, bw, rcl.bottom - c->top - c->bottom,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        c->xtp = TRUE;
+    } else if (align == 4) {             // 靠右
+        if (bw <= 0) bw = 24;
+        SetWindowPos(h, NULL, rcl.right - bw, c->top, bw, rcl.bottom - c->top - c->bottom,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        c->xtp = TRUE;
+    }
+    return TRUE;
+}
+
 void vb6_MDI_RelayoutClient(void* hMDIForm) {
     HWND hForm = (HWND)hMDIForm;
     if (!hForm || !IsWindow(hForm)) return;
@@ -596,6 +681,7 @@ void vb6_MDI_RelayoutClient(void* hMDIForm) {
     if (!hClient || !IsWindow(hClient)) return;
     VB6_MdiBandCtx ctx;
     ctx.form = hForm; ctx.top = 0; ctx.bottom = 0; ctx.xtp = FALSE;
+    EnumChildWindows(hForm, vb6_mdi_native_bar_cb, (LPARAM)&ctx);
     EnumChildWindows(hForm, vb6_mdi_band_cb, (LPARAM)&ctx);
     if (!ctx.xtp) return;
     RECT rc; GetClientRect(hForm, &rc);

@@ -125,7 +125,10 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "name",            "Name",            Vb6Type::String,   HPF_NONE},
     {"UserControl", "oledrag",         "OLEDrag",         Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "oledropmode",     "OLEDropMode",     Vb6Type::Long,     HPF_NONE},
-    {"UserControl", "picture",         "Picture",         Vb6Type::Unknown,  HPF_NONE},
+    // b938: .ctl 里裸写 `Picture`（APIBible Systray.ctl `Set TrayIcon = Picture`）
+    // 必须与 MaskPicture/Image 同档映射到 vb6_UserControl_Picture；此前 HPF_NONE 使裸名
+    // 跌进隐式 Variant Empty，b907 包 ByRef 对象槽后成为 &(Picture*){vb6_VariantEmpty()} → C2440。
+    {"UserControl", "picture",         "Picture",         Vb6Type::Object,   HPF_BARE},
     {"UserControl", "propertychanged", "PropertyChanged", Vb6Type::Unknown,  HPF_BARE | HPF_METHOD},
     {"UserControl", "refresh",         "Refresh",         Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "righttoleft",     "RightToLeft",     Vb6Type::Integer,  HPF_NONE},

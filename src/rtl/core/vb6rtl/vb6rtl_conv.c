@@ -38,6 +38,12 @@ extern void* vb6_NewBuiltinObject(const wchar_t* className);
 extern void* vb6_UC_PropBagCreate(void);   /* VB6 内建 PropertyBag (vb6forms_uc/uc_propbag.c) */
 extern void* vb6_GetObject(const wchar_t* pathName, const wchar_t* progId);
 extern int32_t vb6_IsNothing(void* obj);
+// b961: native ADO creation (vb6forms_ado.c) — must be declared here; without a
+// prototype C assumes `int` return and x64 truncates the object pointer.
+extern int32_t vb6_Ado_IsProgramId(const wchar_t* progId);
+extern void* vb6_Ado_NewFromProgId(const wchar_t* progId);
+extern int32_t vb6_Msxml_IsProgramId(const wchar_t* progId);
+extern void* vb6_Msxml_NewFromProgId(const wchar_t* progId);
 extern void vb6_ReleaseObject(void** objPtr);
 extern void* vb6_ComCall(void* disp, const wchar_t* methodName, void* args, int32_t argc);
 extern void* vb6_ComCallObject(void* disp, const wchar_t* methodName, void* args, int32_t argc);
@@ -663,6 +669,18 @@ vb6_VARIANT vb6_ComDefaultVariant(vb6_VARIANT v) {
     return v;
 }
 
+// b961: IsNull(obj) helper — evaluate the object's default member (Field.Value for
+// ADODB.Field) and test whether it is Null.  Returns VB6 Boolean (-1/0).
+int32_t vb6_IsNullDispatchValue(void* disp) {
+    if (!disp) return 0;
+    void* dv = vb6_ComGetDefaultValue(disp);
+    if (!dv) return 0;
+    vb6_VARIANT got = vb6_VariantFromComResult(dv);
+    int32_t r = (got.vt == vb6_vtNull) ? -1 : 0;
+    vb6_VariantClear(&got);
+    return r;
+}
+
 BSTR vb6_CStrStrict(vb6_VARIANT x) {
     if (x.vt == vb6_vtNull) {
         vb6_ErrRaise(94, vb6_BSTR_FromStr(L"VBA.Conversion"),
@@ -1158,6 +1176,14 @@ void* vb6_NewVb6RuntimeClass(const wchar_t* className) {
     if (_wcsicmp(className, L"PropertyBag") == 0 || _wcsicmp(className, L"VBA.PropertyBag") == 0) {
         return vb6_UC_PropBagCreate();
     }
+    // b961: native Microsoft ActiveX Data Objects (ADODB.*, incl. .6.0 suffixes).
+    if (vb6_Ado_IsProgramId(className)) {
+        return vb6_Ado_NewFromProgId(className);
+    }
+    // b963: native MSXML classes (DOMDocument / XMLHTTP / XSLTemplate / ...; versions ignored).
+    if (vb6_Msxml_IsProgramId(className)) {
+        return vb6_Msxml_NewFromProgId(className);
+    }
     // Fix 103: VB6 内建对象 (Collection 等) 实现于运行时内部, 不注册 ProgID —— 直接查
     // 注册表必然失败并抛 429 (实测 New Collection: ProgID: Collection, 0x800401F3)。
     // 这一档接 VBA.Collection 与将来新加的内建名 (vb6com_collection.c 那张名单的主人)。
@@ -1197,6 +1223,10 @@ int32_t vb6_TypeOf(void* obj, const wchar_t* typeName) {
      对窗体调用 ⇒ 438 (smoke 47814710509: FormMain_Load #438, 之后 AV)。
      Form 有安全的正向判据: 宿主登记表的 isForm 位 (窗口类 VB6_Form_* 的登记点)。
      包装器先解包 (与宿主模型同一出口), 其余类型名仍维持原口径。 */
+    if (_wcsicmp(typeName, L"VB.Global") == 0 || _wcsicmp(typeName, L"Global") == 0) {
+        extern void* vb6_VB_Global;
+        return obj == vb6_VB_Global ? -1 : 0;
+    }
     if (_wcsicmp(typeName, L"Form") == 0) {
         extern void* vb6_UC_UnwrapHost(void* obj);
         extern int32_t vb6_HostObj_IsForm(void* hwnd);
@@ -1242,9 +1272,34 @@ int32_t vb6_TypeOfProject(void* obj, const wchar_t* typeName) {
     return (nm[i] == 0 && typeName[i] == L'\0') ? -1 : 0;   /* VB6 True = -1 */
 }
 
-void* vb6_DictAccess(void* obj, const wchar_t* key) {
-    (void)obj; (void)key;
-    return NULL;
+vb6_VARIANT vb6_DictAccess(void* obj, const wchar_t* key) {
+    if (!obj || !key) {
+        vb6_RaiseError(91, vb6_BSTR_FromStr(L"Object variable or With block variable not set"));
+        return vb6_VariantEmpty();
+    }
+    /* rst!F ≡ rst.Fields("F").Value；Dictionary/Collection 没有 Fields 属性，
+       退回到 obj.Item(key) 的默认成员读。 */
+    {
+        void* fields = vb6_ComGetObjectProp(obj, L"Fields");
+        if (fields) {
+            void* args[1];
+            void* field;
+            void* vp;
+            args[0] = vb6_ComPackBSTR(key);
+            field = vb6_ComCallObject(fields, L"Item", args, 1);
+            if (field) {
+                vp = vb6_ComGetProp(field, L"Value");
+                if (vp) return vb6_VariantFromComResult(vp);
+            }
+        }
+    }
+    {
+        void* args[1];
+        void* vp;
+        args[0] = vb6_ComPackBSTR(key);
+        vp = vb6_ComCall(obj, L"Item", args, 1);
+        return vb6_VariantFromComResult(vp);
+    }
 }
 
 // ============================================================

@@ -82,6 +82,8 @@ typedef struct {
     int      minWidth;   // MinWidth (**缇**, 弹簧面板的下限)
     int      autoSize;   // 0 fixed / 1 spring / 2 contents
     int      style;      // 0 text / 1 caps / 2 num / 5 time / 6 date
+    void*    picture;    // Panel.Picture (HBITMAP/HICON, 本条目独占一份)
+    int      picKind;    // vb6_QueryPictureKind 结果 (1=bitmap, 2=icon)
 } Vb6PanelEntry;
 
 typedef struct {
@@ -113,6 +115,12 @@ static void SbEntClear(Vb6PanelEntry* e) {
     free(e->text);  e->text = NULL;
     free(e->shown); e->shown = NULL;
     free(e->tip);   e->tip = NULL;
+    if (e->picture) {
+        if (e->picKind == 2) DestroyIcon((HICON)e->picture);
+        else DeleteObject((HGDIOBJ)e->picture);
+        e->picture = NULL;
+    }
+    e->picKind = 0;
 }
 
 static void SbEntsFree(Vb6StatusBar* sb) {
@@ -132,6 +140,8 @@ static int SbReserve(Vb6StatusBar* sb, int need) {
         ne[i].key = NULL; ne[i].text = NULL; ne[i].shown = NULL; ne[i].tip = NULL;
         ne[i].width = 0; ne[i].minWidth = 0; ne[i].autoSize = VB6_SBR_FIXED;
         ne[i].style = VB6_SBR_TEXT;
+        ne[i].picture = NULL;
+        ne[i].picKind = 0;
     }
     sb->ents = ne; sb->cap = ncap;
     return 0;
@@ -177,17 +187,15 @@ static void SbFillAutoText(Vb6StatusBar* sb, int i) {
     wchar_t buf[64];
     switch (kind) {
         case VB6_SBR_CAPS: {
-            // Caps Lock 开 = 显示 "CAPS", 关 = 空串 (VB6 就是这样, 不是 "sbrCaps" 字眼)。
-            int on = (GetKeyState(VK_CAPITAL) & 1) != 0;
-            if (on) wcsncpy(buf, L"CAPS", 32);
-            else    buf[0] = L'\0';
+            // MSComctlLib StatusBar 的 sbrCaps 始终显示 "CAPS" (锁关时用
+            // COLOR_GRAYTEXT 灰字，而不是隐藏)；参考 exe 实测 CapsLock/NumLock
+            // 都为关时两格仍显示灰字 "CAPS"/"NUM"。
+            wcsncpy(buf, L"CAPS", 32);
             buf[32] = L'\0';
             break;
         }
         case VB6_SBR_NUM: {
-            int on = (GetKeyState(VK_NUMLOCK) & 1) != 0;
-            const wchar_t* p = on ? L"NUM" : L"";
-            wcsncpy(buf, p, 32); buf[32] = L'\0';
+            wcsncpy(buf, L"NUM", 32); buf[32] = L'\0';
             break;
         }
         case VB6_SBR_TIME: {
@@ -214,8 +222,10 @@ static const wchar_t* SbDisplayText(Vb6PanelEntry* e) {
 }
 
 // 把某面板的当前文本刷进 msctls_status32。
+// SB_SETTEXT 的 part 下标是 **0 基** —— 这里以前传 i+1 把全部面板文本错位一格：
+// panel 1 永远空、最后一格文本溢出到 count 之外，状态栏看起来一片空白。
 static void SbPushText(Vb6StatusBar* sb, int i) {
-    SendMessageW(sb->hwnd, SB_SETTEXTW, (WPARAM)(i + 1),
+    SendMessageW(sb->hwnd, SB_SETTEXTW, (WPARAM)i,
                  (LPARAM)SbDisplayText(&sb->ents[i]));
 }
 
@@ -245,7 +255,7 @@ static int SbLayout(Vb6StatusBar* sb, int* outOffsets, int outCap) {
             want[i] = 0;
             springs++;
         } else if (e->autoSize == VB6_SBR_CONTENTS) {
-            want[i] = SbMeasureText(sb->hwnd, SbDisplayText(e));
+            want[i] = SbMeasureText(sb->hwnd, SbDisplayText(e)) + (e->picture ? 30 : 0);
             // 账 #303 (§B132): 内容档也是**占位**的一格, 以前只有固定档累加进 fixedTotal,
             // 于是弹簧把同一格宽吃两次 —— 末格右边界越过客户区 (夹具实测 sum=6630 而 bar=6000,
             // 差的 630 缇 = 42 像素正好是那枚 sbrTime 面板的文本宽)。状态条各格铺满客户区,
@@ -254,8 +264,24 @@ static int SbLayout(Vb6StatusBar* sb, int* outOffsets, int outCap) {
             fixedTotal += want[i];
         } else {
             // 存缇、排像素: 这一道折只走 vb6_TwipToX 那一枚权威 (#184 收成一处的那对)。
-            want[i] = e->width > 0 ? vb6_TwipToX(e->width)
-                                   : SbMeasureText(sb->hwnd, SbDisplayText(e));
+            int tw = e->width;
+            int addPx = 0;
+            if (tw <= 0) {
+                if (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS) {
+                    // 参考 exe 实测: 未写 Width 的固定系统面板默认宽 97px (1440 缇 + 1px 分隔)。
+                    tw = 1440;
+                    addPx = 1;
+                } else if (e->picture) {
+                    // VB6 固定面板默认宽 97px，Picture 面板再给图标留 16px (参考 exe 日期格 113px)。
+                    tw = 1440;
+                    addPx = 1 + 16;
+                }
+            }
+            if (tw > 0) {
+                want[i] = vb6_TwipToX(tw) + addPx;
+            } else {
+                want[i] = SbMeasureText(sb->hwnd, SbDisplayText(e));
+            }
             fixedTotal += want[i];
         }
     }
@@ -296,7 +322,8 @@ static void SbApplyParts(Vb6StatusBar* sb) {
 static int SbHasClock(Vb6StatusBar* sb) {
     for (int i = 0; i < sb->count; i++) {
         int s = sb->ents[i].style;
-        if (s == VB6_SBR_TIME || s == VB6_SBR_DATE) return 1;
+        if (s == VB6_SBR_CAPS || s == VB6_SBR_NUM ||
+            s == VB6_SBR_TIME || s == VB6_SBR_DATE) return 1;
     }
     return 0;
 }
@@ -304,7 +331,7 @@ static int SbHasClock(Vb6StatusBar* sb) {
 static void SbRefreshClock(Vb6StatusBar* sb) {
     for (int i = 0; i < sb->count; i++) {
         int s = sb->ents[i].style;
-        if (s != VB6_SBR_TIME && s != VB6_SBR_DATE) continue;
+        if (s == VB6_SBR_TEXT) continue;
         SbFillAutoText(sb, i);
         SbPushText(sb, i);
     }
@@ -331,8 +358,8 @@ static void SbUpdateClock(Vb6StatusBar* sb) {
 // 若 comctl32 哪天真注册了 (别的机器 / 别的 comctl32 版本), 就让它赢, 这里跳过。
 // SDK 10.0.19041.0 的 winuser.h / commctrl.h 也没有这两个 (BDR_/BF_ 与
 // SB_GETMINHEIGHT 都没给全), 按 comctl32 的既有约定补上。
-#ifndef BF_ADJUSTRECT
-#define BF_ADJUSTRECT    0x1000   // 画完边框再把矩形收进去
+#ifndef BF_ADJUST
+#define BF_ADJUST       0x2000   // 画完边框再把矩形收进去 (BF_SOFT=0x1000 是柔和边)
 #endif
 #ifndef SB_GETMINHEIGHT
 #define SB_GETMINHEIGHT  (WM_USER+5)   // WM_USER+5 在 SB_* 里是空号 (SDK 只定义到 +20)
@@ -403,13 +430,11 @@ static void C3SbWinFree(Vb6SbWin* w) {
     free(w->rights); free(w->texts); free(w->flags); free(w->icons); free(w);
 }
 
-static void C3SbPaint(HWND hw) {
+static void C3SbPaintContent(HWND hw, HDC hdc) {
     Vb6SbWin* w = C3SbWin(hw);
+    Vb6StatusBar* sb = vb6_SbFromHwnd(hw);
     RECT rc;
     GetClientRect(hw, &rc);
-    PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(hw, &ps);
-    if (!hdc) return;
     HBRUSH bk = GetSysColorBrush(COLOR_BTNFACE);
     // 账 #205: 画的那一遍与量的那一遍必须问同一处，否则格宽按一张字画按另一张。
     HFONT font = vb6_ControlFont(hw);
@@ -427,21 +452,57 @@ static void C3SbPaint(HWND hw) {
         int noBorders = (flags & SBT_NOBORDERS) || (w->simple != 0);
         if (!noBorders)
             DrawEdge(hdc, &pr, BDR_SUNKENOUTER | BDR_RAISEDINNER,
-                     BF_RECT | BF_ADJUSTRECT);
+                     BF_RECT | BF_ADJUST);
         FillRect(hdc, &pr, bk);
         InflateRect(&pr, -2, -2);
-        if (w->icons[i] && !w->simple)
+        /* Panel.Picture: VB6 把 16x16 位图/图标画在面板最左侧，文字紧跟其后。 */
+        if (sb && !w->simple && i < sb->count && sb->ents[i].picture) {
+            Vb6PanelEntry* e = &sb->ents[i];
+            int y = (h - 16) / 2;
+            if (e->picKind == 2) {
+                DrawIconEx(hdc, pr.left, y, (HICON)e->picture, 16, 16, 0, NULL, DI_NORMAL);
+            } else {
+                HDC mem = CreateCompatibleDC(hdc);
+                if (mem) {
+                    HGDIOBJ old = SelectObject(mem, (HGDIOBJ)e->picture);
+                    BitBlt(hdc, pr.left, y, 16, 16, mem, 0, 0, SRCCOPY);
+                    if (old) SelectObject(mem, old);
+                    DeleteDC(mem);
+                }
+            }
+            pr.left += 18;
+        }
+        if (w->icons[i] && !w->simple) {
             DrawIconEx(hdc, pr.left, pr.top, w->icons[i], 16, 16, 0, NULL, DI_NORMAL);
-        const wchar_t* t = w->texts[i];
+            pr.left += 18;
+        }
+        const wchar_t* t = (sb && !w->simple && i < sb->count &&
+                            sb->ents[i].style != VB6_SBR_TEXT)
+            ? SbDisplayText(&sb->ents[i]) : w->texts[i];
         if (t && *t) {
             UINT dt = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
             if (flags & C3_SBT_CENTER)                                dt |= DT_CENTER;
             else if ((flags & 0x000F) >= C3_SBT_RIGHT)                dt |= DT_RIGHT;
             else                                                      dt |= DT_LEFT;
+            COLORREF oldTc = CLR_INVALID;
+            if (sb && !w->simple && i < sb->count) {
+                int st = sb->ents[i].style;
+                int off = (st == VB6_SBR_CAPS && !(GetAsyncKeyState(VK_CAPITAL) & 1)) ||
+                          (st == VB6_SBR_NUM  && !(GetAsyncKeyState(VK_NUMLOCK) & 1));
+                if (off) oldTc = SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
+            }
             DrawTextW(hdc, t, (int)wcslen(t), &pr, dt);
+            if (oldTc != CLR_INVALID) SetTextColor(hdc, oldTc);
         }
     }
     if (oldFont) SelectObject(hdc, oldFont);
+}
+
+static void C3SbPaint(HWND hw) {
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(hw, &ps);
+    if (!hdc) return;
+    C3SbPaintContent(hw, hdc);
     EndPaint(hw, &ps);
 }
 
@@ -459,6 +520,14 @@ static LRESULT CALLBACK vb6_StatusBarWndProc(HWND hw, UINT msg,
     case WM_PAINT:
         C3SbPaint(hw);
         return 0;
+    case WM_PRINTCLIENT:
+        if (wp) C3SbPaintContent(hw, (HDC)wp);
+        return 0;
+    case WM_PRINT: {
+        HDC hdc = (HDC)wp;
+        if (hdc && (lp & PRF_CLIENT)) C3SbPaintContent(hw, hdc);
+        return 0;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_SIZE:
@@ -596,9 +665,13 @@ static LRESULT CALLBACK vb6_StatusBarSub(HWND hw, UINT msg, WPARAM wp, LPARAM lp
         SbApplyParts(sb);
     }
     void* orig = vb6_GetOriginalWndProc((void*)hw);
-    if (orig)
-        return CallWindowProcW((WNDPROC)orig, hw, msg, wp, lp);
-    return DefWindowProcW(hw, msg, wp, lp);
+    LRESULT ret = orig
+        ? CallWindowProcW((WNDPROC)orig, hw, msg, wp, lp)
+        : DefWindowProcW(hw, msg, wp, lp);
+    /* 窗体 / MDI 停靠条在创建期把状态条拉到真实宽度后, 面板右边界必须按新客户区
+       重算 (原实现只在加面板那刻算过一次, 还是 600px 设计宽)。 */
+    if (msg == WM_SIZE && sb) SbApplyParts(sb);
+    return ret;
 }
 
 // ===================== 对外接口 =====================
@@ -628,7 +701,7 @@ void vb6_StatusBar_Init(void* hwnd, int32_t style, int32_t align) {
     vb6_InstallControlSubclass(hwnd, (void*)vb6_StatusBarSub);
     if (sb->style == VB6_SBR_SIMPLE) {
         const wchar_t* t = sb->simpleText ? sb->simpleText : L"";
-        SendMessageW(hw, SB_SETTEXTW, (WPARAM)1, (LPARAM)t);
+        SendMessageW(hw, SB_SETTEXTW, (WPARAM)SB_SIMPLEID, (LPARAM)t);
     }
 }
 
@@ -655,7 +728,7 @@ void vb6_StatusBar_SetStyle(void* hwnd, int32_t val) {
     sb->style = (val == 1) ? VB6_SBR_SIMPLE : VB6_SBR_NORMAL;
     if (sb->style == VB6_SBR_SIMPLE) {
         const wchar_t* t = sb->simpleText ? sb->simpleText : L"";
-        SendMessageW(sb->hwnd, SB_SETTEXTW, (WPARAM)1, (LPARAM)t);
+        SendMessageW(sb->hwnd, SB_SETTEXTW, (WPARAM)SB_SIMPLEID, (LPARAM)t);
     }
 }
 
@@ -672,7 +745,7 @@ void vb6_StatusBar_SetSimpleText(void* hwnd, const wchar_t* text) {
     sb->simpleText = (text && text[0]) ? _wcsdup(text) : NULL;
     if (sb->style == VB6_SBR_SIMPLE) {
         const wchar_t* t = sb->simpleText ? sb->simpleText : L"";
-        SendMessageW(sb->hwnd, SB_SETTEXTW, (WPARAM)1, (LPARAM)t);
+        SendMessageW(sb->hwnd, SB_SETTEXTW, (WPARAM)SB_SIMPLEID, (LPARAM)t);
     }
 }
 
@@ -698,6 +771,37 @@ void vb6_StatusBar_SetAlign(void* hwnd, int32_t val) {
 }
 
 // --- Panels 集合 ---
+extern int32_t vb6_QueryPictureKind(void* hPicture);
+
+/* Panel.Picture: 复制一份句柄由本面板持有 (调用方 LoadPicture 的临时句柄通常不释放)。 */
+void vb6_StatusBar_SetPanelPicture(void* hwnd, int32_t index, void* pic) {
+    Vb6StatusBar* sb = vb6_SbFromHwnd(hwnd);
+    if (!sb || index < 1 || index > sb->count) return;
+    Vb6PanelEntry* e = &sb->ents[index - 1];
+    if (e->picture) {
+        if (e->picKind == 2) DestroyIcon((HICON)e->picture);
+        else DeleteObject((HGDIOBJ)e->picture);
+        e->picture = NULL; e->picKind = 0;
+    }
+    if (pic) {
+        int32_t kind = vb6_QueryPictureKind(pic);
+        if (kind == 2) {
+            HICON dup = CopyIcon((HICON)pic);
+            if (dup) { e->picture = (void*)dup; e->picKind = 2; }
+        } else {
+            HBITMAP hb = (HBITMAP)pic;
+            BITMAP bm;
+            if (hb && GetObjectW(hb, sizeof(bm), &bm) != 0) {
+                HBITMAP dup = (HBITMAP)CopyImage(hb, IMAGE_BITMAP,
+                                                 bm.bmWidth, bm.bmHeight, 0);
+                if (dup) { e->picture = (void*)dup; e->picKind = 1; }
+            }
+        }
+    }
+    SbApplyParts(sb);
+    if (sb && sb->hwnd) InvalidateRect(sb->hwnd, NULL, TRUE);
+}
+
 int32_t vb6_StatusBar_GetPanelsCount(void* hwnd) {
     Vb6StatusBar* sb = vb6_SbFromHwnd(hwnd);
     return sb ? (int32_t)sb->count : 0;
@@ -758,6 +862,7 @@ int32_t vb6_StatusBar_AddPanel(void* hwnd, int32_t index, const wchar_t* key,
         e->text = (text && text[0]) ? _wcsdup(text) : NULL;
         e->width = 0; e->minWidth = 0;
         e->autoSize = VB6_SBR_FIXED; e->style = VB6_SBR_TEXT;
+        e->picture = NULL; e->picKind = 0;
     }
     sb->count++;
 
@@ -819,8 +924,9 @@ void* vb6_StatusBar_GetPanelText(void* hwnd, int32_t index) {
     Vb6PanelEntry* e = SbAt(sb, index);
     if (!e) return NULL;
     // sbrTime/sbrDate 这类面板 VB6 读回来就是它显示的那个值; sbrNum/sbrCaps 则
-    // 保留用户写进去的 Text (设计期 .frm 里 `Panels(2) = "Tip"` 就是这份)。
-    const wchar_t* t = SbDisplayText(e);
+    // 保留用户写进去的 Text (设计期 .frm 里 `Panels(2) = "Tip"` 或 TextSave 就是这份)。
+    const wchar_t* t = (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS)
+                           ? e->text : SbDisplayText(e);
     if (!t || !t[0]) return NULL;
     return (void*)vb6_BSTR_FromStr(t);
 }
@@ -844,7 +950,9 @@ void* vb6_StatusBar_GetPanelTextByKey(void* hwnd, const wchar_t* key) {
     if (!sb || !key || !key[0]) return NULL;
     int i = SbFindKey(sb, key);
     if (i < 0) return NULL;
-    const wchar_t* t = SbDisplayText(&sb->ents[i]);
+    Vb6PanelEntry* e = &sb->ents[i];
+    const wchar_t* t = (e->style == VB6_SBR_NUM || e->style == VB6_SBR_CAPS)
+                           ? e->text : SbDisplayText(e);
     if (!t || !t[0]) return NULL;
     return (void*)vb6_BSTR_FromStr(t);
 }

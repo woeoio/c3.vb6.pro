@@ -764,8 +764,27 @@ std::vector<CCodeGen::UcEventSpec> CCodeGen::parseUcPublicEvents(const FrmFile* 
             }
             rp = (scan259 < lowCode.size()) ? scan259 : std::string::npos;
         }
-        if (rp != std::string::npos && (eol == std::string::npos || rp < eol)) {
-            std::string args = ucSpec->codeSection.substr(lp + 1, rp - lp - 1);
+        if (rp != std::string::npos) {
+            // VB6 事件声明常跨行 (`Public Event MouseUp(ByVal Button As Integer, _\r\n
+            // ByVal Shift As Integer, ...)`)：先把续行符 `_` 折成空格再切形参，
+            // 否则 rz 条件只看同一行 ⇒ ptypes 为空 ⇒ thunk 少传实参 (C2198)。
+            const std::string argsRaw = ucSpec->codeSection.substr(lp + 1, rp - lp - 1);
+            std::string args;
+            args.reserve(argsRaw.size());
+            for (size_t k = 0; k < argsRaw.size(); ++k) {
+                if (argsRaw[k] == '_') {
+                    size_t n = k + 1;
+                    while (n < argsRaw.size() && (argsRaw[n] == ' ' || argsRaw[n] == '\t')) n++;
+                    if (n < argsRaw.size() && (argsRaw[n] == '\r' || argsRaw[n] == '\n')) {
+                        while (n < argsRaw.size() && (argsRaw[n] == '\r' || argsRaw[n] == '\n'
+                                                      || argsRaw[n] == ' ' || argsRaw[n] == '\t')) n++;
+                        args.push_back(' ');
+                        k = n - 1;
+                        continue;
+                    }
+                }
+                args.push_back((argsRaw[k] == '\r' || argsRaw[k] == '\n') ? ' ' : argsRaw[k]);
+            }
             std::string argsLow = Symbol::toLower(args);
             size_t pcur = 0;
             while (true) {
@@ -776,7 +795,8 @@ std::vector<CCodeGen::UcEventSpec> CCodeGen::parseUcPublicEvents(const FrmFile* 
                 while (tEnd < args.size() && args[tEnd] != ',') tEnd++;
                 std::string ty = args.substr(tStart, tEnd - tStart);
                 while (!ty.empty() && ty.front() == ' ') ty.erase(ty.begin());
-                while (!ty.empty() && (ty.back() == ' ' || ty.back() == '\r')) ty.pop_back();
+                while (!ty.empty() && (ty.back() == ' ' || ty.back() == '\r'
+                                       || ty.back() == '\n' || ty.back() == '\t')) ty.pop_back();
                 // Fix 259: 数组形参的 `()` 挂在**形参名**上 (在 `As` 之前),
                 // 所以类型文本 (ty) 里看不见它 —— 但它决定 C 侧是 SAFEARRAY*
                 // (typedef 那头就是这个)。截出本形参从上一个逗号到 ` as ` 的

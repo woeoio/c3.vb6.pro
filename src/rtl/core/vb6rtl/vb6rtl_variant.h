@@ -26,6 +26,7 @@ typedef enum vb6_vartype {
     vb6_vtError = 10,
     vb6_vtBoolean = 11,
     vb6_vtVariant = 12,
+    vb6_vtUnknown = 13,
     vb6_vtDecimal = 14,
     vb6_vtByte = 17,
     vb6_vtArray = 0x2000,

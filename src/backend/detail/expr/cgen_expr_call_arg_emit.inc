@@ -461,8 +461,17 @@
 
         // M22: Declare ANSI函数 - ByVal String参数需要BSTR->ANSI转换
         // 生成临时char*变量, 调用后释放, 无内存泄露
+        // `As Any` is parsed as Vb6Type::Unknown. When the actual argument is a
+        // String expression (e.g. FrmSettings `CStr(szEntry)` passed to
+        // GetPrivateProfileStringA's ByVal lpKeyName As Any), VB6 still passes an
+        // ANSI char* pointer. Passing raw BSTR (UTF-16) lets the A API see only
+        // "m" instead of "maximized", so every INI setting reads back as empty.
+        const bool anyParamStringArg = i < calleeParams.size()
+            && calleeParams[i].type == Vb6Type::Unknown
+            && i < node.positional.size() && node.positional[i]
+            && inferExprType(*node.positional[i]) == Vb6Type::String;
         if (isDeclareAnsiCall && i < calleeParams.size() && calleeParams[i].isByVal
-            && calleeParams[i].type == Vb6Type::String) {
+            && (calleeParams[i].type == Vb6Type::String || anyParamStringArg)) {
           // 账 #(2026-11-07): Variant 实参也必须编组成 ANSI, 不能只解包成 BSTR 就交给
           // 转发桩。ucTreeViewPlus.ctl 的 `PathIsURL(SrcImg)` (SrcImg As Variant) 正是
           // 这条: 旧路把 BSTR 原样递给 PathIsURLA (LPCSTR), 它看到的是 UTF-16 的
@@ -558,6 +567,52 @@
                 strSlot175 = builtinNoParamTableStringSlot(
                     callee, node.positional.size(), i, first175);
             }
+            // EBuilder FrmMain: `Trim(DS("MPrice").Value * CStr(...))` — the Mul's true type
+            // oracle answers Variant (Recordset.Value is Variant) although the emitted C is
+            // a plain numeric expression (vb6_ComGetIntProp(...) * vb6_NumVal(...)). Recognize
+            // an unmistakably numeric C arg so the String-slot formatting still fires.
+            auto argLooksNumericC175 = [](const std::string& s) -> bool {
+                std::string t = s;
+                for (;;) {
+                    size_t b = t.find_first_not_of(" \t");
+                    if (b == std::string::npos) return false;
+                    t = t.substr(b);
+                    while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) t.pop_back();
+                    if (t.size() >= 2 && t.front() == '(') {
+                        int d = 0; bool enclosesWhole = false;
+                        for (size_t k = 0; k < t.size(); ++k) {
+                            if (t[k] == '(') d++;
+                            else if (t[k] == ')') { d--; if (d == 0) { enclosesWhole = (k + 1 == t.size()); break; } }
+                        }
+                        if (enclosesWhole) { t = t.substr(1, t.size() - 2); continue; }
+                    }
+                    break;
+                }
+                // Top-level *binary* arithmetic only. `(*data)` / `*p` is a pointer
+                // dereference, not multiplication — treating its leading '*' as an
+                // operator wrapped BSTR args (StrConv/LCase/Len...) into vb6_CStr.
+                int d = 0; bool prevOperand = false;
+                for (size_t k = 0; k < t.size(); ++k) {
+                    char c = t[k];
+                    if (c == '(') { d++; prevOperand = true; continue; }
+                    if (c == ')') { d--; prevOperand = true; continue; }
+                    if (d != 0) continue;
+                    // `me->m_Field`: the '-' of `->` is member access, not subtraction
+                    // (PhotoDemon cFileDialogVista `Left$(m_DefaultFolder, 1)` got wrapped
+                    // into vb6_LeftV(BSTR) -> C2440).
+                    if (c == '-' && k + 1 < t.size() && t[k + 1] == '>') continue;
+                    if (c == '*' || c == '/' || c == '%' || c == '+' || c == '-') {
+                        if (prevOperand) return true;
+                    }
+                    if (c == ' ' || c == '\t') continue;
+                    prevOperand = !(c == '*' || c == '&' || c == '!');
+                }
+                return t.compare(0, 18, "vb6_ComGetIntProp(") == 0
+                    || t.compare(0, 21, "vb6_ComGetDoubleProp(") == 0
+                    || t.compare(0, 23, "vb6_ComGetLongPtrProp(") == 0
+                    || t.compare(0, 11, "vb6_NumVal(") == 0
+                    || t.compare(0, 9, "vb6_Pow(") == 0;
+            };
             if (strSlot175 && (typeTakesImplicitCStr(inferExprType(*node.positional[i]))
                     // 账 (prjNewAniGif ucGIF.LoadGIF): 定长串实参要换算 —— 但**只限成员访问**
                     // (UDT 定长串字段的 C ABI 才是 char[N])。裸定长串变量
@@ -566,7 +621,9 @@
                     || ((node.positional[i]->kind == ASTNodeKind::MemberAccessExpr
                          || node.positional[i]->kind == ASTNodeKind::WithMemberExpr)
                         && inferExprType(*node.positional[i]) == Vb6Type::String
-                        && !fixedStrLenOfExpr(*node.positional[i], "").empty()))) {
+                        && !fixedStrLenOfExpr(*node.positional[i], "").empty())
+                    || (inferExprType(*node.positional[i]) == Vb6Type::Variant
+                        && argLooksNumericC175(argVal)))) {
                 argVal = wrapToBSTR(argVal, *node.positional[i]);
             }
         }
@@ -1598,9 +1655,11 @@
                                 // vb6_CtrlArrToVariantArray (与单枚同源, 借出包装器)。
                                 if (!isObjVar92y && !argLs92y.empty()
                                     && knownControlArrays_.count(argLs92y)) {
-                                    // 数组变量名按**原拼写** (cgen_form 的声明就是
-                                    // `vb6_arr_<原拼写>`; cIdent 会折小写 ⇒ 大小写不符 = C2065)。
-                                    const std::string caOrig92y = argVal;
+                                    // 数组变量名按设计期拼写（声明就是 `vb6_arr_<设计名>`）；
+                                    // 源码里 `Text1` 与设计名 `text1` 大小写不同，直接发源码拼写会 C2065。
+                                    auto itCaCanon = knownFormControlOriginalNames_.find(argLs92y);
+                                    const std::string caOrig92y = (itCaCanon != knownFormControlOriginalNames_.end())
+                                        ? itCaCanon->second : argVal;
                                     const std::string tmpCA92y = "_vb6_vararg_"
                                         + std::to_string(ansiCounter_++);
                                     c_.emitLine("vb6_VARIANT " + tmpCA92y
@@ -2216,6 +2275,15 @@
                                     // 实测 JSonFast #7: WriteTypedArrayFallback 里
                                     //   `WriteVariantValue vArr(i)` 递归, roles/owner 交 ""、
                                     //   active 交 "True" (参考 exe 交 ["admin","auditor"] 与 true)。
+                                    // EBuilder ExpEvaluate: `Push Op2 - Op1` emits the variant
+                                    // value as `(vb6_VarSubV(Op2, Op1))` — isVariantValueText
+                                    // does not see the leading '('. Route it through the
+                                    // vb6_CVar value wrapper so the original value arm below
+                                    // takes the compound-literal path (identity for VARIANT).
+                                    if (!isVariantValueText(argVal) && node.positional[i]
+                                        && node.positional[i]->kind == ASTNodeKind::BinaryExpr) {
+                                        argVal = "vb6_CVar(" + argVal + ")";
+                                    }
                                     if (isVariantValueText(argVal)) {
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     } else {
@@ -2242,7 +2310,12 @@
                                     if (isVariantValueText(argVal))
                                         argVal = "&((vb6_VARIANT[]){" + argVal + "})[0]";
                                     else
-                                        argVal = "(&(vb6_VARIANT){.vt=VT_BSTR, .bstrVal=" + argVal + "})";
+                                        // EBuilder ExpEvaluate: `Push Op2 ^ Op1` — static VB type
+                                        // is Variant (inferExprType Pow w/ Variant operand) but the
+                                        // emitted C is `vb6_Pow(double,double)`. Old arm wrapped it
+                                        // as VT_BSTR/.bstrVal=double → C2440. Box by the actual C
+                                        // value type via the _Generic constructor.
+                                        argVal = "&((vb6_VARIANT[]){vb6_VariantFromValue(" + argVal + ")})[0]";
                                 }
                                 break;
                         }

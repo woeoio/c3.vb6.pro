@@ -115,6 +115,29 @@ int32_t vb6_TreeView_GetLineStyle(void* hwnd) {
     return (vb6_TvStyle(hwnd) & TVS_LINESATROOT) ? 1 : 0;
 }
 
+/* MSComctlLib TreeView.Style: 位掩码 —— 1=显示图片位, 2=Show +/- buttons, 4=树线。
+ * 设计期 Style=7 (EPM frmJCDA) 少了这一条: 原生风格只带了 TVS_HASLINES，
+ * 节点前没有展开/折叠方框，ImageList 也无从显示。 */
+int32_t vb6_TreeView_GetStyle(void* hwnd) {
+    if (!hwnd) return 0;
+    HANDLE h = GetPropW((HWND)hwnd, L"VB6_TreeViewStyle");
+    if (h) return (int32_t)(intptr_t)h - 1;
+    DWORD st = vb6_TvStyle(hwnd);
+    int32_t v = 0;
+    if (st & TVS_HASBUTTONS) v |= 2;
+    if (st & TVS_HASLINES)   v |= 4;
+    return v;
+}
+
+void vb6_TreeView_SetStyle(void* hwnd, int32_t val) {
+    if (!hwnd) return;
+    if (val < 0) val = 0;
+    SetPropW((HWND)hwnd, L"VB6_TreeViewStyle", (HANDLE)(intptr_t)(val + 1));
+    vb6_TvSetBit(hwnd, TVS_HASBUTTONS, (val & 2) != 0);
+    vb6_TvSetBit(hwnd, TVS_HASLINES, (val & 4) != 0);
+    if (!(val & 4)) vb6_TvSetBit(hwnd, TVS_LINESATROOT, 0);
+}
+
 // ---------------- CheckBoxes ----------------
 void vb6_TreeView_SetCheckBoxes(void* hwnd, int32_t val) {
     vb6_TvSetBit(hwnd, TVS_CHECKBOXES, val != 0);
@@ -525,10 +548,18 @@ static int vb6_TvResolveCmd(Vb6TvTree* t, int cmd) {
 
 static void vb6_TvApplyImage(Vb6TvTree* t, Vb6TvNode* nd) {
     if (!t || !nd || !nd->used || nd->image <= 0) return;
-    int idx = vb6_TvResolveCmd(t, nd->image);
-    if (idx < 0) return;
-    int sel = (nd->selImage > 0) ? vb6_TvResolveCmd(t, nd->selImage) : idx;
-    if (sel < 0) sel = idx;
+    int idx, sel;
+    if (t->icons) {
+        /* Codejock Icons（运行期 Set Icons）：节点存的是命令号，要经 GetImage 解析 */
+        idx = vb6_TvResolveCmd(t, nd->image);
+        if (idx < 0) return;
+        sel = (nd->selImage > 0) ? vb6_TvResolveCmd(t, nd->selImage) : idx;
+        if (sel < 0) sel = idx;
+    } else {
+        /* 设计期 ImageList 挂到原生 TVM_SETIMAGELIST：节点存的就是 1 基图像下标 */
+        idx = nd->image - 1;
+        sel = (nd->selImage > 0) ? nd->selImage - 1 : idx;
+    }
     TVITEMW it;
     ZeroMemory(&it, sizeof(it));
     it.mask = TVIF_IMAGE | TVIF_SELECTEDIMAGE;
@@ -537,6 +568,22 @@ static void vb6_TvApplyImage(Vb6TvTree* t, Vb6TvNode* nd) {
     it.iSelectedImage = sel;
     SendMessageW(t->hwnd, TVM_SETITEMW, 0, (LPARAM)&it);
     nd->imgApplied = 1;
+}
+
+// 设计期 `TreeView.ImageList = "ImageList1"` —— 把 ImageList 的 HIMAGELIST 挂到原生
+// SysTreeView32 (TVM_SETIMAGELIST)。必须在节点创建之前完成，节点 Add 后按 1 基下标直接设图。
+void vb6_TreeView_SetImageList(void* hwnd, void* himl) {
+    if (!hwnd || !himl) return;
+    Vb6TvTree* t = vb6_TvTree((HWND)hwnd);
+    SendMessageW((HWND)hwnd, TVM_SETIMAGELIST, TVSIL_NORMAL, (LPARAM)himl);
+    if (!t) return;
+    t->himl = (HIMAGELIST)himl;
+    t->himlOwned = 0;   // 归 ImageList 所有，本树不 Destroy
+    /* 若节点已先建（运行期换 ImageList），按新表重刷一遍 */
+    for (int i = 0; i < VB6_TV_NODE_MAX; i++) {
+        if (t->n[i].used && t->n[i].image > 0) vb6_TvApplyImage(t, &t->n[i]);
+    }
+    InvalidateRect((HWND)hwnd, NULL, TRUE);
 }
 
 /* 图列是**运行期**才灌进 Codejock 的 (`GlobalSettings.Icons.LoadBitmap` 在窗体的

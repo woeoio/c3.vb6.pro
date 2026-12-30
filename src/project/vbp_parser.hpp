@@ -144,6 +144,11 @@ struct VbpProject {
     // VBA References 失效和注册表残留堆积
     std::string libidStr;
 
+    // C3 扩展: DpiAware=0/1 (-1 = 未指定, 保持内置 dpiAware=true 的默认)
+    // DpiAware=0 与 VB6 原版一致: 产物清单不写 dpiAware -> DPI-unaware,
+    // 由 Windows 按 96dpi 逻辑位图缩放 (字体/控件/换行与 VB6 完全一致)。
+    int dpiAware = -1;
+
     // .vbp 文件路径 (用于解析相对路径)
     std::filesystem::path vbpFilePath;
 

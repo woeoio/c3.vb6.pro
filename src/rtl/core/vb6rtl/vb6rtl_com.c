@@ -479,6 +479,14 @@ static vb6_VARIANT vb6_ComVariantIntoSlot(VARIANT* pv, int steal) {
                 vb6_ComAddRefDispatch(pv->pdispVal);
             }
             break;
+        case vb6_vtUnknown: /* b965: IUnknown 派生对象 (IStream 等), 与 VT_DISPATCH 同槽 */
+            result.pdispVal = pv->punkVal;
+            if (steal) {
+                pv->punkVal = NULL;
+            } else if (pv->punkVal) {
+                pv->punkVal->lpVtbl->AddRef(pv->punkVal);
+            }
+            break;
         case VT_BOOL:   result.boolVal = pv->boolVal; break;
         case VT_UI1:    result.bVal = pv->bVal; break;
         case VT_ERROR:  result.lVal = pv->scode; break;
@@ -539,10 +547,14 @@ vb6_VARIANT vb6_VariantFromComResult(void* variant_ptr) {
         return empty;
     }
     vb6_VARIANT result = vb6_ComVariantIntoSlot(pv, 1);
-    if (getenv("C3_SLOT_TRACE")) fprintf(stderr, "[SLOT3] into-slot ok vt=%d\n", (int)result.vt);
+    { static int slotTrace = -1;
+      if (slotTrace < 0) slotTrace = getenv("C3_SLOT_TRACE") ? 1 : 0;
+      if (slotTrace) fprintf(stderr, "[SLOT3] into-slot ok vt=%d\n", (int)result.vt); }
     VariantClear(pv);  // 清理原始VARIANT (BSTR/pdispVal 已转移的那几格是 NULL)
     free(pv);
-    if (getenv("C3_SLOT_TRACE")) fprintf(stderr, "[SLOT4] free ok vt=%d\n", (int)result.vt);
+    { static int slotTrace2 = -1;
+      if (slotTrace2 < 0) slotTrace2 = getenv("C3_SLOT_TRACE") ? 1 : 0;
+      if (slotTrace2) fprintf(stderr, "[SLOT4] free ok vt=%d\n", (int)result.vt); }
     return result;
 }
 
@@ -595,6 +607,12 @@ int16_t vb6_IIfCondObj(void* p) {
         vb6_RaiseError(91, SysAllocString(L"Object variable or With block variable not set"));
         return 0;
     }
+    /* b941: VB6 对象进 IIf 的 Boolean 条件位：有默认成员的活对象（如 ADODB.Field，
+       `IIf(rs.Fields(2), "Function ", "Sub ")`）取默认成员（Field.Value）再定真假，
+       不能一律 13；只有无默认成员的活对象才是 Type mismatch。
+       vb6_ComGetDefaultValue 对宿主伪对象/非派发者也返 NULL，下面照旧报 13。 */
+    void* dv = vb6_ComGetDefaultValue(p);
+    if (dv) return vb6_IIfCondVar(dv);
     vb6_RaiseError(13, SysAllocString(L"Type mismatch"));
     return 0;
 }
@@ -714,7 +732,7 @@ void vb6_VariantClearWin(VARIANT* pv) {
 /* otherwise return NULL. Used when Variant-typed vars access COM members. */
 void* vb6_VariantToObject(vb6_VARIANT* v) {
     if (!v) return NULL;
-    if (v->vt == vb6_vtDispatch) return v->pdispVal;
+    if (v->vt == vb6_vtDispatch || v->vt == vb6_vtUnknown) return v->pdispVal;
     return NULL;
 }
 
@@ -2578,6 +2596,101 @@ vb6_VARIANT vb6_LoadResData(vb6_VARIANT resourceId, vb6_VARIANT resourceType) {
     memcpy(arr->data, data, size);
     return vb6_VariantArray(arr);
 }
+
+// ============================================================
+// VB.Global 伪对象 (VB6 全局资源访问对象)
+//   Dim o As VB.Global : Set o = VB.Global
+//   o.LoadResData(id, type) / o.LoadResPicture(id, type) / o.LoadResString(id)
+// c32bppDIB.cls 等库代码用它取资源；给一个最小 IDispatch 单例，把方法转发到
+// 上面三枚 RTL LoadRes*。GetTypeInfoCount=0，晚绑定走 GetIDsOfNames+Invoke。
+// ============================================================
+typedef struct vb6_VBGlobalObj {
+    IDispatchVtbl* lpVtbl;
+    LONG refCount;
+} vb6_VBGlobalObj;
+
+static HRESULT STDMETHODCALLTYPE vbglobal_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE vbglobal_AddRef(IDispatch* self) {
+    return (ULONG)InterlockedIncrement(&((vb6_VBGlobalObj*)self)->refCount);
+}
+static ULONG STDMETHODCALLTYPE vbglobal_Release(IDispatch* self) {
+    return (ULONG)InterlockedDecrement(&((vb6_VBGlobalObj*)self)->refCount);
+}
+static HRESULT STDMETHODCALLTYPE vbglobal_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    (void)self;
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vbglobal_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                       LCID lcid, ITypeInfo** ppTInfo) {
+    (void)self; (void)iTInfo; (void)lcid;
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE vbglobal_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                         LPOLESTR* rgszNames, UINT cNames,
+                                                         LCID lcid, DISPID* rgDispId) {
+    (void)self; (void)riid; (void)lcid;
+    if (!rgszNames || !rgDispId) return E_POINTER;
+    for (UINT i = 0; i < cNames; i++) {
+        const wchar_t* n = rgszNames[i];
+        if (!n) { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
+        if      (_wcsicmp(n, L"LoadResData")    == 0) rgDispId[i] = 1;
+        else if (_wcsicmp(n, L"LoadResPicture") == 0) rgDispId[i] = 2;
+        else if (_wcsicmp(n, L"LoadResString")  == 0) rgDispId[i] = 3;
+        else { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
+    }
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vbglobal_Invoke(IDispatch* self, DISPID dispIdMember,
+                                                 REFIID riid, LCID lcid, WORD wFlags,
+                                                 DISPPARAMS* pdp, VARIANT* pVarResult,
+                                                 EXCEPINFO* pexcep, UINT* puArgErr) {
+    (void)self; (void)riid; (void)lcid; (void)wFlags; (void)pexcep; (void)puArgErr;
+    if (!pdp || !pdp->rgvarg) return E_INVALIDARG;
+    /* COM 约定: rgvarg 逆序，首个形参在 rgvarg[cArgs-1] */
+    if (dispIdMember == 3) {
+        if (pdp->cArgs < 1) return E_INVALIDARG;
+        vb6_VARIANT a0; memcpy(&a0, &pdp->rgvarg[pdp->cArgs - 1], sizeof(a0));
+        vb6_VARIANT out = vb6_LoadResString(a0);
+        if (pVarResult) memcpy(pVarResult, &out, sizeof(out));
+        else vb6_VariantClear(&out);
+        return S_OK;
+    }
+    if (dispIdMember == 1 || dispIdMember == 2) {
+        if (pdp->cArgs < 2) return E_INVALIDARG;
+        vb6_VARIANT a0, a1;
+        memcpy(&a0, &pdp->rgvarg[pdp->cArgs - 1], sizeof(a0));
+        memcpy(&a1, &pdp->rgvarg[pdp->cArgs - 2], sizeof(a1));
+        vb6_VARIANT out = (dispIdMember == 1)
+            ? vb6_LoadResData(a0, a1)
+            : vb6_LoadResPicture(a0, a1);
+        if (pVarResult) memcpy(pVarResult, &out, sizeof(out));
+        else vb6_VariantClear(&out);
+        return S_OK;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+static IDispatchVtbl g_vbGlobalVtbl = {
+    vbglobal_QueryInterface,
+    vbglobal_AddRef,
+    vbglobal_Release,
+    vbglobal_GetTypeInfoCount,
+    vbglobal_GetTypeInfo,
+    vbglobal_GetIDsOfNames,
+    vbglobal_Invoke,
+};
+static vb6_VBGlobalObj g_vbGlobalObj = { &g_vbGlobalVtbl, 1 };
+void* vb6_VB_Global = &g_vbGlobalObj;
 
 // ============================================================
 // Fix 093a: P21-14 / P21-15 — SavePicture / Load 语句

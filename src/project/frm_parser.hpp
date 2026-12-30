@@ -133,6 +133,7 @@ enum class FrmControlType {
     DataGrid,           // MSDataGridLib.DataGrid — 自绘表格, 绑定 Adodc/Data 的记录集, C30-5
     MshFlexGrid,        // MSHFlexGrid / MSFlexGrid — 字符串矩阵表格 (Rows×Cols 自存), C30-6
     TeeChart,           // TeeChart.TChart — 内置图表 (自注册窗口类 VB6_TCHART), 无 OCX, 可 x64
+    ImageCombo,         // MSComctlLib.ImageCombo — 带图标/缩进的下拉框 (自注册容器 VB6_IMAGECOMBO + owner-draw COMBOBOX), 无 OCX
     Unknown,            // 未识别的控件类型
 };
 

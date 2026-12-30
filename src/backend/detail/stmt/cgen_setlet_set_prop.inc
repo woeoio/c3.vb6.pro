@@ -152,9 +152,8 @@
                         ? static_cast<IdentifierExpr&>(*node.target).name
                         : static_cast<WithMemberExpr&>(*node.target).memberName);
                 std::string rtlBare;
-                if (!knownLocalVars_.count(bareLower)
-                    && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
-                    target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+                if (designerBareHostPseudoTarget(bareLower, rtlBare)) {
+                    target = rtlBare;
                 }
             }
             if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {
@@ -426,10 +425,27 @@
     // SetStmt的emitExpr左侧走属性读取路径, 但Picture赋值需要写函数
     if (node.target->kind == ASTNodeKind::MemberAccessExpr) {
         auto& _setMa = static_cast<MemberAccessExpr&>(*node.target);
+        std::string _setObjName;
         if (_setMa.object && _setMa.object->kind == ASTNodeKind::IdentifierExpr) {
-            auto& _setId = static_cast<IdentifierExpr&>(*_setMa.object);
-            std::string _setObjLower = _setId.name;
-            std::transform(_setObjLower.begin(), _setObjLower.end(), _setObjLower.begin(), ::tolower);
+            _setObjName = static_cast<IdentifierExpr&>(*_setMa.object).name;
+        } else if (_setMa.object && _setMa.object->kind == ASTNodeKind::MemberAccessExpr) {
+            // `Set Me.mshZJ.DataSource = rs` / `Set frmX.mshZJ.DataSource = rs`:
+            // 外层 object 是 MemberAccess(Me/当前窗体, 控件名)，内层才是控件对象。
+            auto& _setObjMa = static_cast<MemberAccessExpr&>(*_setMa.object);
+            if (_setObjMa.object && _setObjMa.object->kind != ASTNodeKind::IndexOrCallExpr) {
+                bool _setBaseIsThisForm = (_setObjMa.object->kind == ASTNodeKind::MeExpr);
+                if (_setObjMa.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string _baseLower = Symbol::toLower(
+                        static_cast<IdentifierExpr&>(*_setObjMa.object).name);
+                    _setBaseIsThisForm = (_baseLower == "me" || _baseLower == "usercontrol"
+                        || _baseLower == Symbol::toLower(moduleName_)
+                        || (!knownFormName_.empty() && _baseLower == knownFormName_));
+                }
+                if (_setBaseIsThisForm) _setObjName = _setObjMa.memberName;
+            }
+        }
+        if (!_setObjName.empty()) {
+            std::string _setObjLower = Symbol::toLower(_setObjName);
             auto _setItCtrl = knownFormControls_.find(_setObjLower);
             if (_setItCtrl != knownFormControls_.end()) {
                 std::string _setWriteFn = getControlPropWriteFn(_setItCtrl->second, _setMa.memberName);
@@ -727,6 +743,30 @@
                 if (isComMarker_) {
                     _valE = resolveComValue("Object");
                 }
+                // §56.69 属性 Set 路径: 窗体 `Me` 作为自己 Implements 的接口属性右值
+                // (`Set ListView1.DrawCallback = Me` / `Set h.Cb = Me`) 时，emitSetObjectRhs
+                // 对窗体 Me 默认发窗口句柄 (`vb6_hwnd_<Form>`)。但 Property Set 形参是
+                // `vb6_ivref_<I>*` 时，必须换成同一 TU 的静态薄接口单例
+                // `&vb6_ivref_<I>_for_<Form>`；否则被调体拿 HWND 当 `vt` 指针解引用，
+                // 实测 Form1 打开即 AV read target=<HWND>。与调用点
+                // cgen_expr_call_arg_emit.inc 的 Me→ivref 规则同源。
+                if (node.value && node.value->kind == ASTNodeKind::MeExpr
+                    && isFormModule_ && !formImplIfaces_.empty()
+                    && !_psSym->P().params.empty()) {
+                    const std::string _ivTargetC = ivrefCType(
+                        _psSym->P().params.back().typeRefName);
+                    if (!_ivTargetC.empty()
+                        && _ivTargetC.find("**") == std::string::npos) {
+                        const std::string _ivMeName = ivrefNameOfCType(_ivTargetC);
+                        if (!_ivMeName.empty()
+                            && std::find(formImplIfaces_.begin(), formImplIfaces_.end(),
+                                         Symbol::toLower(_ivMeName))
+                                   != formImplIfaces_.end()) {
+                            _valE = "&vb6_ivref_" + cIdent(_ivMeName) + "_for_"
+                                  + cIdent(moduleName_);
+                        }
+                    }
+                }
                 // Object 形参 (void** ByRef 槽): 对象指针实参包装为 &(void*){...}
                 // 复合字面量, 与 cgen_expr 的 ByRef 实参规则一致.
                 std::string _arg2 = _valE;
@@ -871,9 +911,8 @@
                 ? static_cast<IdentifierExpr&>(*node.target).name
                 : static_cast<WithMemberExpr&>(*node.target).memberName);
         std::string rtlBare;
-        if (!knownLocalVars_.count(bareLower)
-            && hostPseudoBareName(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower, rtlBare)) {
-            target = hostPseudoRtlSymbol(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl", bareLower);
+        if (designerBareHostPseudoTarget(bareLower, rtlBare)) {
+            target = rtlBare;
         }
             }
     if (target == "vb6_UserControl_Extender" || target == "vb6_UserControl_Ambient") {

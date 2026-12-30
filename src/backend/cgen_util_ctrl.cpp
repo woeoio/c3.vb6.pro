@@ -71,6 +71,12 @@ Vb6Type CCodeGen::controlPropType(FrmControlType ctrlType, const std::string& pr
     if (p == "visible" || p == "enabled") {
         return Vb6Type::Boolean;
     }
+    if (ctrlType == FrmControlType::ImageCombo) {
+        if (p == "text" || p == "seltext") return Vb6Type::String;
+        if (p == "locked") return Vb6Type::Boolean;
+        if (p == "style" || p == "indentation" || p == "selstart" || p == "sellength"
+            || p == "backcolor" || p == "forecolor") return Vb6Type::Long;
+    }
     // C30-3: MaskEdBox 的属性面。Text/ClipText/Mask/PromptChar 都走 RTL 的 BSTR
     // （String）；PromptInclude 在 VB6 那边是 Boolean；Sel* 与编辑控件同口径。
     // 没有这一格时，`s = m.ClipText` 会被当成 Variant 走打包路 → 拿到的是空串
@@ -108,7 +114,10 @@ Vb6Type CCodeGen::controlPropType(FrmControlType ctrlType, const std::string& pr
     // C30-5: DataGrid 的属性面。Text / DataSource 是 String；ColumnHeaders/Allow* 是 Boolean；
     // Row/Col/RowCount/ColCount/RowHeight/DefColWidth 是 Long。
     if (ctrlType == FrmControlType::DataGrid) {
-        if (p == "text" || p == "datasource") return Vb6Type::String;
+        // b954: DataSource 是对象（运行时 Set DataGrid.DataSource = ADODB.Recordset）；
+        // 旧表按 String 处理会把 `Set ... = Nothing` 发成 ReleaseObject(Getter临时值)。
+        if (p == "text") return Vb6Type::String;
+        if (p == "datasource") return Vb6Type::Object;
         if (p == "columnheaders" || p == "allowaddnew" || p == "allowupdate"
             || p == "allowdelete") return Vb6Type::Boolean;
         if (p == "row" || p == "col" || p == "rowcount" || p == "colcount"
@@ -359,7 +368,7 @@ Vb6Type CCodeGen::controlPropType(FrmControlType ctrlType, const std::string& pr
     if (ctrlType == FrmControlType::Toolbar) {
         // C29-5a: 同一口径 —— 这四条的 RTL getter 都是 int32_t, 判成 Variant/String
         // 就跟 C 层不匹配 (SSTab1.Tab 那次 AV 的同族)。
-        if (p == "showtips" || p == "textstyle" || p == "allowcustomize" || p == "align") {
+        if (p == "showtips" || p == "textstyle" || p == "textalignment" || p == "allowcustomize" || p == "align") {
             return Vb6Type::Long;
         }
         // `tb1.Buttons.Count` 的读函数在 cgen_util_com.cpp 里改道, 那条路不查控件属性表,
@@ -417,6 +426,21 @@ static uint32_t formPseudoKindBits(FrmControlType ctrlType) {
 std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::string& propName) const {
     std::string propLower = propName;
     std::transform(propLower.begin(), propLower.end(), propLower.begin(), ::tolower);
+
+    // ImageCombo: 自带控件状态 (可编辑/只读 combo 的行为不是容器窗口自身属性可覆盖的),
+    // 以及默认色 (ImageCombo 默认 BackColor=Window/ForeColor=WindowText, 不是通用 BTNFACE)。
+    // ComboItems / SelectedItem 不在这里登记 —— 交给 memberCollectionObjectExpr 的真集合对象。
+    if (ctrlType == FrmControlType::ImageCombo) {
+        if (propLower == "text")       return "vb6_ImageCombo_GetText";
+        if (propLower == "backcolor")  return "vb6_ImageCombo_GetBackColor";
+        if (propLower == "forecolor")  return "vb6_ImageCombo_GetForeColor";
+        if (propLower == "locked")     return "vb6_ImageCombo_GetLocked";
+        if (propLower == "style")      return "vb6_ImageCombo_GetStyle";
+        if (propLower == "indentation")return "vb6_ImageCombo_GetIndentation";
+        if (propLower == "selstart")   return "vb6_ImageCombo_GetSelStart";
+        if (propLower == "sellength")  return "vb6_ImageCombo_GetSelLength";
+        if (propLower == "seltext")    return "vb6_ImageCombo_GetSelText";
+    }
 
     // P11.8 / P13.x / D6 / C29-9 / C29-SL-p / C29-1a / Fix 056: 属性名 → 读函数**只有一处登记**,
     // 在 src/common/form_pseudo.hpp 的 kFormPseudoRows（账 #278 §B109）。原通用段与窗体臂的
@@ -483,6 +507,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         break;
     case FrmControlType::CommandButton:
         if (propLower == "caption") return "vb6_GetControlText";
+        if (propLower == "value") return "vb6_GetCommandValue";
         if (propLower == "default") return "vb6_GetDefaultButton";
         if (propLower == "cancel") return "vb6_GetCancelButton";
         if (propLower == "visible") return "vb6_GetControlVisible";
@@ -650,6 +675,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         if (propLower == "state")          return "vb6_Ws_GetState";
         if (propLower == "localport")      return "vb6_Ws_GetLocalPort";
         if (propLower == "localip")        return "vb6_Ws_GetLocalIP";
+        if (propLower == "localhostname")  return "vb6_Ws_GetLocalHostName";
         if (propLower == "remotehost")     return "vb6_Ws_GetRemoteHost";
         if (propLower == "remoteport")     return "vb6_Ws_GetRemotePort";
         if (propLower == "bytesreceived")  return "vb6_Ws_GetBytesReceived";
@@ -705,7 +731,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         if (propLower == "recordset")     return "vb6_Adodc_Recordset";
         break;
     case FrmControlType::DataGrid:  // C30-5: 自绘表格
-        if (propLower == "datasource")    return "vb6_DataGrid_GetDataSourceName";
+        if (propLower == "datasource")    return "vb6_DataGrid_GetDataSourceObj";
         if (propLower == "rowcount")      return "vb6_DataGrid_GetRowCount";
         if (propLower == "colcount")      return "vb6_DataGrid_GetColCount";
         if (propLower == "row")           return "vb6_DataGrid_GetRow";
@@ -809,6 +835,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
     // Style / LabelEdit / Sorted / PathSeparator / Nodes 一族留 C29-8b (等成员对象机制)。
     case FrmControlType::TreeView:
         if (propLower == "linestyle") return "vb6_TreeView_GetLineStyle";
+        if (propLower == "style") return "vb6_TreeView_GetStyle";
         if (propLower == "indentation") return "vb6_TreeView_GetIndentation";
         if (propLower == "iconsize") return "vb6_TreeView_GetIconSize";
         if (propLower == "checkboxes") return "vb6_TreeView_GetCheckBoxes";
@@ -955,7 +982,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
     // ShowTips / TextStyle / AllowCustomize 的真值在 GWL_STYLE 上，Align 存窗口属性。
     case FrmControlType::Toolbar:
         if (propLower == "showtips") return "vb6_Toolbar_GetShowTips";
-        if (propLower == "textstyle") return "vb6_Toolbar_GetTextStyle";
+        if (propLower == "textstyle" || propLower == "textalignment") return "vb6_Toolbar_GetTextStyle";
         if (propLower == "allowcustomize") return "vb6_Toolbar_GetAllowCustomize";
         if (propLower == "align") return "vb6_Toolbar_GetAlign";
         if (propLower == "visible") return "vb6_GetControlVisible";
@@ -1011,6 +1038,23 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
 std::string CCodeGen::getControlPropWriteFn(FrmControlType ctrlType, const std::string& propName) const {
     std::string propLower = propName;
     std::transform(propLower.begin(), propLower.end(), propLower.begin(), ::tolower);
+
+    // ImageCombo: 必须在通用属性段之前拦截 —— enabled/tabstop/颜色等要同步到内嵌子 combo，
+    // text/locked/style/imagelist 等是 ImageCombo 自己的状态。
+    if (ctrlType == FrmControlType::ImageCombo) {
+        if (propLower == "text")        return "vb6_ImageCombo_SetText";
+        if (propLower == "backcolor")   return "vb6_ImageCombo_SetBackColor";
+        if (propLower == "forecolor")   return "vb6_ImageCombo_SetForeColor";
+        if (propLower == "enabled")     return "vb6_ImageCombo_SetEnabled";
+        if (propLower == "tabstop")     return "vb6_ImageCombo_SetTabStop";
+        if (propLower == "locked")      return "vb6_ImageCombo_SetLocked";
+        if (propLower == "style")       return "vb6_ImageCombo_SetStyle";
+        if (propLower == "imagelist")   return "vb6_ImageCombo_SetImageList";
+        if (propLower == "indentation") return "vb6_ImageCombo_SetIndentation";
+        if (propLower == "selstart")    return "vb6_ImageCombo_SetSelStart";
+        if (propLower == "sellength")   return "vb6_ImageCombo_SetSelLength";
+        if (propLower == "seltext")     return "vb6_ImageCombo_SetSelText";
+    }
 
         // P11.8: Common properties for all visible controls (checked before switch)
     if (propLower == "left") return "vb6_SetControlLeft";
@@ -1099,6 +1143,7 @@ std::string CCodeGen::getControlPropWriteFn(FrmControlType ctrlType, const std::
         break;
     case FrmControlType::CommandButton:
         if (propLower == "caption") return "vb6_SetControlText";
+        if (propLower == "value") return "vb6_SetCommandValue";
         if (propLower == "default") return "vb6_SetDefaultButton";
         if (propLower == "cancel") return "vb6_SetCancelButton";
         if (propLower == "visible") return "vb6_SetControlVisible";
@@ -1246,6 +1291,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
         if (propLower == "protocol")   return "vb6_Ws_SetProtocol";
         if (propLower == "remotehost") return "vb6_Ws_SetRemoteHost";
         if (propLower == "remoteport") return "vb6_Ws_SetRemotePort";
+        if (propLower == "localport")  return "vb6_Ws_SetLocalPort";
         break;
     case FrmControlType::MSComm:  // C30-4 写表。只读那几条（CommEvent / InBufferCount 读侧、
         // CTS·DSR·CDHolding）没有写口 —— 发一条"写得动但不改"的 setter 比不发更难查。
@@ -1285,7 +1331,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
         if (propLower == "eofaction")     return "vb6_Adodc_SetEOFAction";
         break;
     case FrmControlType::DataGrid:  // C30-5 写表（RowCount/ColCount/Text 只读）
-        if (propLower == "datasource")    return "vb6_DataGrid_SetDataSourceName";
+        if (propLower == "datasource")    return "vb6_DataGrid_SetDataSourceObj";
         if (propLower == "row")           return "vb6_DataGrid_SetRow";
         if (propLower == "col")           return "vb6_DataGrid_SetCol";
         if (propLower == "columnheaders") return "vb6_DataGrid_SetColumnHeaders";
@@ -1359,6 +1405,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
     // (复选框位改的是每个节点的度量)，所以运行期赋值立刻见效，不是"只改了张表"。
     case FrmControlType::TreeView:
         if (propLower == "linestyle") return "vb6_TreeView_SetLineStyle";
+        if (propLower == "style") return "vb6_TreeView_SetStyle";
         if (propLower == "indentation") return "vb6_TreeView_SetIndentation";
         if (propLower == "iconsize") return "vb6_TreeView_SetIconSize";
         if (propLower == "checkboxes") return "vb6_TreeView_SetCheckBoxes";
@@ -1480,7 +1527,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
     // C29-5a: Toolbar 写侧 (与读侧同一批四条 + 通用两条)。
     case FrmControlType::Toolbar:
         if (propLower == "showtips") return "vb6_Toolbar_SetShowTips";
-        if (propLower == "textstyle") return "vb6_Toolbar_SetTextStyle";
+        if (propLower == "textstyle" || propLower == "textalignment") return "vb6_Toolbar_SetTextStyle";
         if (propLower == "allowcustomize") return "vb6_Toolbar_SetAllowCustomize";
         if (propLower == "align") return "vb6_Toolbar_SetAlign";
         if (propLower == "visible") return "vb6_SetControlVisible";
@@ -1817,6 +1864,8 @@ bool CCodeGen::controlFocusFromNativeNotify(FrmControlType ctrlType) {
     case FrmControlType::TextBox:
     case FrmControlType::MaskEdBox:   // C30-3: EDIT 类，EN_SETFOCUS/EN_KILLFOCUS 走 WM_COMMAND
     case FrmControlType::ComboBox:
+    case FrmControlType::ImageCombo:  // ImageCombo 焦点经内嵌 combo 的 CBN_SETFOCUS/KILLFOCUS
+                                      // 由 RTL 转成 WM_COMMAND (code=3/4) 到窗体的同一条路
     case FrmControlType::ListBox:
     case FrmControlType::CommandButton:
     case FrmControlType::CheckBox:
@@ -2012,6 +2061,8 @@ std::string CCodeGen::controlZeroArgMethod(FrmControlType ctrlType,
             case FrmControlType::DTPicker:
             case FrmControlType::MonthView:
             case FrmControlType::RichTextBox:
+            case FrmControlType::ImageCombo:
+            case FrmControlType::Form:
                 return controlExit("vb6_SetControlFocus", 1, outArgc);
             default:
                 return "";
@@ -2021,7 +2072,8 @@ std::string CCodeGen::controlZeroArgMethod(FrmControlType ctrlType,
     // 通用 COM 晚绑定 vb6_ComCall(hwnd, L"Refresh", NULL, 0)）。宿主 uc_hostmodel_call
     // 对 Refresh 的语义就是这条 RTL 出口（用户自定义 .ctl Refresh 不在 Form/PictureBox 档）。
     if (memberLower == "refresh"
-        && (ctrlType == FrmControlType::Form || ctrlType == FrmControlType::PictureBox))
+        && (ctrlType == FrmControlType::Form || ctrlType == FrmControlType::PictureBox
+            || ctrlType == FrmControlType::ImageCombo))
         return controlExit("vb6_ControlRefresh", 1, outArgc);
     if (memberLower == "clearsel" && ctrlType == FrmControlType::Slider)
         return controlExit("vb6_intrSlider_ClearSel", 1, outArgc);
@@ -2130,6 +2182,20 @@ std::string CCodeGen::controlScaleMethod(FrmControlType ctrlType,
 // 是让本表与宿主模型那份名单对齐, 专档缺席时也不会退化成属性读。
 bool CCodeGen::formBuiltinIsMethod(FrmControlType ctrlType,
                                    const std::string& memberLower) const {
+    // b954: DataGrid 是 C3 原生宿主控件（vb6forms_grid.c）。带参方法在
+    //   无 MSDATGRD.OCX 类型库的构建机上不能被识别成 COM method，
+    //   否则会落进「取属性 + 默认成员下标」的 axSlotObj 兜底，生成
+    //   `vb6_ComCallObject(vb6_ComGetObjectProp(hwnd, "RowBookmark"), ...)`
+    //   ⇒ 运行期 Host_GetProp 找不到方法名报 438。这里按 RTL
+    //   vb6_DataGrid_HostCall 的成员名单兜住；Columns 故意不收——它仍走
+    //   「取 Columns 伪集合 + 默认成员下标」的通路。
+    if (ctrlType == FrmControlType::DataGrid) {
+        return memberLower == "rowbookmark" || memberLower == "rowcontaining"
+            || memberLower == "colcontaining" || memberLower == "clearfields"
+            || memberLower == "clearselrows" || memberLower == "clearselcols"
+            || memberLower == "refresh" || memberLower == "rebind"
+            || memberLower == "scroll";
+    }
     if (ctrlType != FrmControlType::Form && ctrlType != FrmControlType::MDIForm)
         return false;
     return memberLower == "show" || memberLower == "hide"
@@ -2208,7 +2274,12 @@ std::string CCodeGen::controlCanvasMethod(FrmControlType ctrlType,
 // 与账 #157 同族：句柄类表达式必须走 vb6_arr_*，不许凭空拼 vb6_hwnd_。
 std::string CCodeGen::ctrlArrayMetaMemberExpr(const std::string& arrName,
                                               const std::string& memberLower) const {
-    std::string arg = "&vb6_arr_" + cIdent(arrName);
+    // 控件数组载体声明用设计期拼写（`vb6_arr_text1`），而调用点可能来自源码里的
+    // `Text1`（VB6 标识符大小写不敏感）。C 标识符大小写敏感，统一经设计名映射落定。
+    std::string arrCanon = arrName;
+    auto itCanon = knownFormControlOriginalNames_.find(Symbol::toLower(arrName));
+    if (itCanon != knownFormControlOriginalNames_.end()) arrCanon = itCanon->second;
+    std::string arg = "&vb6_arr_" + cIdent(arrCanon);
     if (memberLower == "count") return "vb6_CtrlArr_GetCount(" + arg + ")  /* ctrl array Count */";
     if (memberLower == "lbound") return "vb6_CtrlArr_LBound(" + arg + ")  /* ctrl array LBound */";
     if (memberLower == "ubound") return "vb6_CtrlArr_UBound(" + arg + ")  /* ctrl array UBound */";
@@ -2408,6 +2479,9 @@ long CCodeGen::controlContainerExStyleBit(const FrmControl& ctrl) const {
     // NOPARENTNOTIFY 只影响父窗通知、与外形无关，这里不立（少一位就少一条看不见的副作用）。
     constexpr long kWsExClientEdge = 0x00000200L;     // WS_EX_CLIENTEDGE（winuser.h）
     if (controlIsContainerType(ctrl)) return kWsExControlParent;
+    // ImageCombo 是"容器窗 + 内嵌 combo"的组合：宿主要挂 WS_EX_CONTROLPARENT 让 tab
+    // 采集器走进子 combo，但容器自身在 vb6_tabCanTakeFocus 里被排除（只让子 combo 进站）。
+    if (ctrl.controlType == FrmControlType::ImageCombo) return kWsExControlParent;
     if (ctrl.controlType == FrmControlType::TextBox) return kWsExClientEdge;
     return 0L;
 }
@@ -2534,6 +2608,10 @@ long CCodeGen::controlTypeStyleBits(const FrmControl& ctrl) const {
         case FrmControlType::Label:
             style |= kSsLeft | kSsNotify;
             break;
+        case FrmControlType::DataGrid:
+            // b959: 与顶层创建样式同口径，标准竖向滚动条可拖动。
+            style |= kWsVscroll;
+            break;
         case FrmControlType::CheckBox: {
             style |= kBsAutoChk;
             auto it = ctrl.properties.find("Style");
@@ -2601,6 +2679,11 @@ long CCodeGen::controlTypeStyleBits(const FrmControl& ctrl) const {
         case FrmControlType::UpDown:
             style |= updownStyleBits(ctrl);
             break;
+        case FrmControlType::ImageCombo:
+            // 容器自身无边框/不画字，视觉与文本全交给内嵌的 owner-draw COMBOBOX。
+            // Style/字体/颜色等由创建后的设计期 init 落到子 combo 上。
+            style |= 0x02000000L;   // WS_CLIPCHILDREN
+            break;
         default:
             break;
     }
@@ -2613,7 +2696,9 @@ bool CCodeGen::controlTypeClearsCaption(const FrmControl& ctrl) const {
            // C29-1a: Shape / Line 是自绘控件, 窗口文字没有任何视觉效果, 但留着控件名
            // 当 caption 会让子类化/工具提示那几条路把它当有文本的控件看待。
            ctrl.controlType == FrmControlType::Shape ||
-           ctrl.controlType == FrmControlType::Line;
+           ctrl.controlType == FrmControlType::Line ||
+           // ImageCombo 的文字走 vb6_ImageCombo_SetText 落到内嵌子 combo，容器自身不存标题。
+           ctrl.controlType == FrmControlType::ImageCombo;
 }
 
 // C29-1a: Line 的窗口矩形就是四个端点的包围盒 (单位 = 容器缇值, 与 .frm 存的一致)。
@@ -2697,10 +2782,27 @@ bool CCodeGen::ctrlTypeOfMemberObject(const Expr* obj, FrmControlType& outType) 
         name = Symbol::toLower(static_cast<const IdentifierExpr&>(*obj).name);
     } else if (obj->kind == ASTNodeKind::IndexOrCallExpr) {
         // 控件数组的元素 (`uArr(1).Left`)：对象位是 `名字(下标)`，与单枚同一条规则。
-        auto& call = static_cast<const IndexOrCallExpr&>(*obj);
+        const auto& call = static_cast<const IndexOrCallExpr&>(*obj);
         if (!call.callee || call.callee->kind != ASTNodeKind::IdentifierExpr ||
             call.positional.size() != 1) return false;
         name = Symbol::toLower(static_cast<const IdentifierExpr&>(*call.callee).name);
+    } else if (obj->kind == ASTNodeKind::MemberAccessExpr) {
+        // EBuilder FrmPrjDlg: `Me.DTPickerS.Value` — qualified control read. The member
+        // emitter (cgen_expr_member_precheck P7.6d) already resolves `Me.<Ctrl>.<Prop>`
+        // to the control getter, but the type oracle did not recognize `Me.<Ctrl>` as a
+        // control, so inferExprType answered Unknown for the Date property and the
+        // String-target store emitted vb6_BSTR_Assign(&s, double) (C2440).
+        const auto& qa = static_cast<const MemberAccessExpr&>(*obj);
+        if (!qa.object) return false;
+        bool baseIsThisModule = (qa.object->kind == ASTNodeKind::MeExpr);
+        if (qa.object->kind == ASTNodeKind::IdentifierExpr) {
+            std::string baseLower = Symbol::toLower(static_cast<IdentifierExpr&>(*qa.object).name);
+            baseIsThisModule = (baseLower == "me" || baseLower == "usercontrol"
+                                || baseLower == Symbol::toLower(moduleName_)
+                                || (!knownFormName_.empty() && baseLower == knownFormName_));
+        }
+        if (!baseIsThisModule) return false;
+        name = Symbol::toLower(qa.memberName);
     } else {
         return false;
     }
@@ -2736,6 +2838,7 @@ bool CCodeGen::controlClickFromNativeNotify(FrmControlType ctrlType) {
     case FrmControlType::OptionButton:
     case FrmControlType::ListBox:
     case FrmControlType::ComboBox:
+    case FrmControlType::ImageCombo:  // 点击/选择/下拉/焦点走 RTL 转发的 WM_COMMAND
     case FrmControlType::DriveListBox:
     case FrmControlType::DirListBox:
     case FrmControlType::FileListBox:
@@ -2771,6 +2874,38 @@ void CCodeGen::emitShapeLineProps(const FrmControl& ctrl, const std::string& hwn
         emitInt("BorderWidth", "vb6_SetLineBorderWidth", 1);
         emitInt("BorderStyle", "vb6_SetLineBorderStyle", 1);
         emitInt("BorderColor", "vb6_SetLineColor", 0);
+    }
+}
+
+// ImageCombo 设计期 init: 两条创建路 (顶层 / 容器子控件) 共用。
+// 只发 .frm 里实际存在的属性；Style 会重建内嵌子 combo, 必须排在文本/字体/颜色之前。
+void CCodeGen::emitImageComboDesignProps(const FrmControl& ctrl, const std::string& hwndExpr) {
+    if (ctrl.controlType != FrmControlType::ImageCombo) return;
+    auto findProp = [&](const char* key) -> const FrmValue* {
+        auto it = ctrl.properties.find(key);
+        if (it != ctrl.properties.end()) return &it->second;
+        for (const auto& kv : ctrl.properties) {
+            if (_stricmp(kv.first.c_str(), key) == 0) return &kv.second;
+        }
+        return nullptr;
+    };
+    auto emitInt = [&](const char* prop, const char* fn) {
+        const FrmValue* fv = findProp(prop);
+        if (!fv || fv->type != FrmValueType::Integer) return;
+        c_.emitLine(std::string(fn) + "((void*)" + hwndExpr + ", "
+                    + std::to_string((int)fv->intValue) + ");");
+    };
+    emitInt("Style", "vb6_ImageCombo_SetStyle");
+    emitInt("Locked", "vb6_ImageCombo_SetLocked");
+    emitInt("Indentation", "vb6_ImageCombo_SetIndentation");
+    const FrmValue* tx = findProp("Text");
+    if (tx && tx->type == FrmValueType::String) {
+        std::string tv = tx->rawText;
+        if (tv.size() >= 2 && tv.front() == '"' && tv.back() == '"')
+            tv = tv.substr(1, tv.size() - 2);
+        if (!tv.empty())
+            c_.emitLine("vb6_ImageCombo_SetText((void*)" + hwndExpr
+                        + ", L\"" + escapeWideCString(tv) + "\");");
     }
 }
 
@@ -2855,7 +2990,10 @@ std::string CCodeGen::ctrlArrWriteCalleeArgs(const std::string& writeFn,
         if (rootExpr292.empty()) rootExpr292 = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
         return rootExpr292 + ", " + idExpr;
     }
-    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
+    std::string arrCanon = arrOrigName;
+    auto itCanon = knownFormControlOriginalNames_.find(Symbol::toLower(arrOrigName));
+    if (itCanon != knownFormControlOriginalNames_.end()) arrCanon = itCanon->second;
+    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrCanon) + ", " + idxArg + ")";
 }
 
 std::string CCodeGen::ctrlArrReadCalleeArgs(const std::string& readFn,
@@ -2881,7 +3019,10 @@ std::string CCodeGen::ctrlArrReadCalleeArgs(const std::string& readFn,
         if (rootExpr.empty()) rootExpr = "(void*)GetMenu((HWND)" + knownMenuFormHwnd_ + ")";
         return rootExpr + ", " + idExpr;
     }
-    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrOrigName) + ", " + idxArg + ")";
+    std::string arrCanon = arrOrigName;
+    auto itCanon = knownFormControlOriginalNames_.find(Symbol::toLower(arrOrigName));
+    if (itCanon != knownFormControlOriginalNames_.end()) arrCanon = itCanon->second;
+    return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(arrCanon) + ", " + idxArg + ")";
 }
 
 // Fix <vbeclipse>: 在其他窗体的设计器描述里找控件 (frmViewViews.tvwViews)。
@@ -2912,7 +3053,8 @@ const char* CCodeGen::getDefaultPropertyName(FrmControlType ctrlType) {
     // C30-3: MaskEdBox 的默认成员也是 Text（`MaskEdBox1 = "138..."` 落到掩码上）
     case FrmControlType::MaskEdBox:    return "Text";
     case FrmControlType::Label:        return "Caption";
-    case FrmControlType::CommandButton: return "Caption";
+    // VB6 CommandButton 的默认/值属性是 Value（Boolean），不是 Caption。
+    case FrmControlType::CommandButton: return "Value";
     case FrmControlType::CheckBox:     return "Value";
     case FrmControlType::OptionButton: return "Value";
     case FrmControlType::ListBox:      return "Text";
@@ -2949,10 +3091,10 @@ Vb6Type CCodeGen::defaultPropType(FrmControlType ctrlType) {
     case FrmControlType::ListBox:
     case FrmControlType::ComboBox:
     case FrmControlType::Label:
-    case FrmControlType::CommandButton:
     case FrmControlType::Frame:
     case FrmControlType::Form:
     case FrmControlType::MDIForm:      return Vb6Type::String;
+    case FrmControlType::CommandButton: return Vb6Type::Boolean;
     case FrmControlType::CheckBox:     return Vb6Type::Integer;
     case FrmControlType::OptionButton: return Vb6Type::Boolean;
     case FrmControlType::HScrollBar:
@@ -3449,6 +3591,12 @@ void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
     // 记账这一支改没改成 (给下面 #122 那支看): 值本身是 Byte() 数组 ⇒ inferExprType 会
     // 报 Byte, 但那已经是**转好的字符串**了, 再套一层 CStrByte 是错的 (实测把
     // LabelPlus 的 `Caption = m_Caption` 发成 vb6_CStrByte(vb6_ByteArrayToString(..)))。
+    // WSKSOCK IrcGetLongIp: `Func = CVar(expr)` assigned to a String return -> CVar yields
+    // vb6_VARIANT, BSTR target needs VariantToString (was C2440 variant->BSTR).
+    if (value.compare(0, 9, "vb6_CVar(") == 0) {
+        value = "vb6_VariantToString(" + value + ")";
+        valueIsVariant = false;
+    }
     bool wrappedByteArr140 = false;
     if (!valueIsVariant) {
         std::string rhs140 = value;

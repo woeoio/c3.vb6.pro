@@ -28,6 +28,10 @@ Option Explicit
 Private Sub Form_Load()
     ListView1.ListItems.Add , , "alpha"
     ListView1.ListItems.Add , , "beta"
+    ' b950 真 VB6 实测: 空表首枚 Add 会自动选中第一行 (EPM 参考 exe 亦如此)
+    Debug.Print "B860-AUTOSEL-INDEX=" & CStr(ListView1.SelectedItem.Index)
+    Debug.Print "B860-AUTOSEL-TEXT=" & ListView1.SelectedItem.Text
+    ListView1.ListItems(1).Selected = False
     Debug.Print "B860-PRE-NOTHING=" & CStr(ListView1.SelectedItem Is Nothing)
     ListView1.ListItems(2).Selected = True
     Debug.Print "B860-POST-NOTHING=" & CStr(ListView1.SelectedItem Is Nothing)

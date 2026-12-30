@@ -1,0 +1,6 @@
+Type=Exe
+Module=modArrow; modArrow.bas
+Class=Helper; Helper.cls
+Startup="Sub Main"
+Name="ArrowLeft"
+ExeName32="ArrowLeft.exe"

@@ -549,9 +549,24 @@ int32_t vb6_Ws_GetLocalPort(void* hwnd) {
     return e ? e->localPort : 0;
 }
 
+void vb6_Ws_SetLocalPort(void* hwnd, int32_t v) {
+    struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
+    if (!e) return;
+    if (e->sock != INVALID_SOCKET || e->listenSock != INVALID_SOCKET) return;  // VB6: active socket -> read-only
+    e->localPort = v;
+}
+
 const void* vb6_Ws_GetLocalIP(void* hwnd) {
     struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
     return (const void*)SysAllocString(e ? e->localIP : L"");
+}
+
+const void* vb6_Ws_GetLocalHostName(void* hwnd) {
+    wchar_t buf[256];
+    DWORD sz = 256;
+    (void)hwnd;
+    if (GetComputerNameW(buf, &sz)) return (const void*)SysAllocString(buf);
+    return (const void*)SysAllocString(L"");
 }
 
 const void* vb6_Ws_GetRemoteHost(void* hwnd) {
@@ -701,8 +716,13 @@ static void vb6_WsItow(int v, wchar_t* dst) {
 
 void vb6_Ws_Listen(void* hwnd) {
     struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
-    if (!e || e->protocol != VB6_WS_TCP) return;   // UDP 没有"监听"这一格
-    if (e->sock == INVALID_SOCKET) return;         // 得先 Bind 定下本地端口（VB6 同：否则报错）
+    if (!e || e->protocol != VB6_WS_TCP) return;   // UDP 没有"监听"这一说
+    if (e->sock == INVALID_SOCKET) {
+        // VB6 Listen without an explicit Bind() auto-binds the current LocalPort
+        // (0 = ephemeral), e.g. `ws1.LocalPort = 99 : ws1.Listen`.
+        vb6_Ws_Bind(hwnd, e->localPort, NULL);
+        if (e->sock == INVALID_SOCKET) return;
+    }
     if (listen(e->sock, SOMAXCONN) != 0) {
         SOCKET ls = e->sock;
         int lerr = WSAGetLastError();                  // 同上：先抓号，再关

@@ -225,3 +225,18 @@
     for (const auto& [varName, owners] : allVarOwners) {
         if (owners.size() > 1) shadowModuleVarNames.insert(varName);
     }
+    // Project UDT member names (lowercase): the shadow `#define Status ...` macro
+    // would also rewrite UDT field accesses `p->Status`, so those names must skip it.
+    std::unordered_set<std::string> udtFieldNamesLower;
+    for (const auto& modp : modules_) {
+        if (!modp) continue;
+        for (const auto& decl : modp->declarations) {
+            if (!decl || decl->kind != ASTNodeKind::TypeDecl) continue;
+            for (const auto& mem : static_cast<const TypeDecl&>(*decl).members) {
+                if (!mem || mem->name.empty()) continue;
+                std::string lower = mem->name;
+                std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                udtFieldNamesLower.insert(lower);
+            }
+        }
+    }

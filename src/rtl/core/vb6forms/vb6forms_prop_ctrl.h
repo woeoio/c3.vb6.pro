@@ -304,7 +304,7 @@ void    vb6_ListView_SetSortKey(void* hwnd, int32_t val);
 void    vb6_ListView_SetSortOrder(void* hwnd, int32_t val);
 //   列头
 int32_t vb6_ListView_GetColumnCount(void* hwnd);
-int32_t vb6_ListView_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                                int32_t width, int32_t align);
 void*   vb6_ListView_GetColumnText(void* hwnd, int32_t idx);
 void    vb6_ListView_SetColumnText(void* hwnd, int32_t idx, void* bstr);
@@ -312,7 +312,7 @@ int32_t vb6_ListView_GetColumnWidth(void* hwnd, int32_t idx);
 void    vb6_ListView_SetColumnWidth(void* hwnd, int32_t idx, int32_t w);
 int32_t vb6_ListView_GetColumnAlign(void* hwnd, int32_t idx);
 void    vb6_ListView_SetColumnAlign(void* hwnd, int32_t idx, int32_t val);
-void    vb6_ListView_RemoveColumn(void* hwnd, int32_t idx);
+void    vb6_ListViewCtrl_RemoveColumn(void* hwnd, int32_t idx);
 // C29-7 事件面: WM_NOTIFY 的 LVN_* → 1 基下标 (0 = 与本控件无关), 再由下标取成员对象。
 // 生成代码在 WM_NOTIFY 分支里用 (见 cgen_form_wndproc_dispatch.inc)。
 int32_t vb6_ListView_OnNotify(void* hwnd, int32_t code, void* lParam);
@@ -388,7 +388,7 @@ int32_t vb6_ListView_GetColumnIndexByKey(void* hwnd, void* keyBstr);
 void    vb6_ListView_ClearColumns(void* hwnd);
 //   行 + SubItems
 int32_t vb6_ListView_GetItemCount(void* hwnd);
-int32_t vb6_ListView_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                              int32_t icon, int32_t smallIcon);
 void*   vb6_ListView_GetItemText(void* hwnd, int32_t idx);
 void    vb6_ListView_SetItemText(void* hwnd, int32_t idx, void* bstr);
@@ -404,7 +404,7 @@ int32_t vb6_ListView_GetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub);
 void    vb6_ListView_SetItemSubForeColor(void* hwnd, int32_t idx, int32_t sub, int32_t rgb);
 int32_t vb6_ListView_AddSubItem(void* hwnd, int32_t idx, void* textBstr);
 void    vb6_ListView_ClearItemSubs(void* hwnd, int32_t idx);
-void    vb6_ListView_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub);
+void    vb6_ListViewCtrl_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub);
 int32_t vb6_ListView_GetItemIndexByKey(void* hwnd, void* keyBstr);
 void*   vb6_ListView_GetItemSub(void* hwnd, int32_t idx, int32_t sub);
 void    vb6_ListView_SetItemSub(void* hwnd, int32_t idx, int32_t sub, void* bstr);
@@ -414,7 +414,7 @@ void    vb6_ListView_SetItemSelected(void* hwnd, int32_t idx, int32_t val);
 int32_t vb6_ListView_GetItemChecked(void* hwnd, int32_t idx);
 void    vb6_ListView_SetItemChecked(void* hwnd, int32_t idx, int32_t val);
 int32_t vb6_ListView_GetSelectedIndex(void* hwnd);
-void    vb6_ListView_RemoveItem(void* hwnd, int32_t idx);
+void    vb6_ListViewCtrl_RemoveItem(void* hwnd, int32_t idx);
 void    vb6_ListView_ClearItems(void* hwnd);
 void    vb6_ListView_SetImageList(void* hwnd, void* himl, int32_t which);
 
@@ -461,6 +461,7 @@ void*   vb6_StatusBar_GetPanelKey(void* hwnd, int32_t index);
 void*   vb6_StatusBar_GetPanelKeyByKey(void* hwnd, const wchar_t* key);
 void    vb6_StatusBar_SetPanelKey(void* hwnd, int32_t index, const wchar_t* key);
 void    vb6_StatusBar_SetPanelText(void* hwnd, int32_t index, const wchar_t* text);
+void    vb6_StatusBar_SetPanelPicture(void* hwnd, int32_t index, void* pic);
 int32_t vb6_StatusBar_GetPanelIndexByKey(void* hwnd, const wchar_t* key);  // 0 = 未找到
 void*           vb6_StatusBar_Panels(void* hwnd);        // 集合对象 (真 IDispatch, 账 #299)
 int32_t vb6_StatusBar_GetPanelIndex(void* hwnd, int32_t index);  // 账 #300: 数字下标那一形, 0 = 无此面板
@@ -548,6 +549,8 @@ void    vb6_TreeView_Init(void* hwnd, int32_t lineStyle, int32_t indentation,
                           int32_t checkboxes, int32_t hotTracking, int32_t hideSelection);
 int32_t vb6_TreeView_GetLineStyle(void* hwnd);
 void    vb6_TreeView_SetLineStyle(void* hwnd, int32_t val);
+int32_t vb6_TreeView_GetStyle(void* hwnd);       /* MSComctlLib TreeView.Style 位掩码 */
+void    vb6_TreeView_SetStyle(void* hwnd, int32_t val);
 int32_t vb6_TreeView_GetCheckBoxes(void* hwnd);
 void    vb6_TreeView_SetCheckBoxes(void* hwnd, int32_t val);
 int32_t vb6_TreeView_GetHotTracking(void* hwnd);
@@ -565,6 +568,7 @@ void    vb6_TreeView_SetIconSize(void* hwnd, int32_t px);
 // 命令号调 GetImage(Command, Width) 取 IImageManagerIcon.Handle() 的 HICON, 自建图列;
 // Node.Image 本身就是命令号, 由 vb6_TvApplyImage 翻成 iImage。取不到图就不装 (不造假)。
 void    vb6_TreeView_SetIcons(void* hwnd, void* pIcons);
+void    vb6_TreeView_SetImageList(void* hwnd, void* himl);
 
 // ===================== Toolbar (ai/029 C29-5a) =====================
 //   VB6 Toolbar 的窗口 + 标量属性 + 设计期按钮，原生 ToolbarWindow32（不加载 OCX）。
@@ -573,6 +577,7 @@ void    vb6_TreeView_SetIcons(void* hwnd, void* pIcons);
 //   Buttons 的逐项 VB 侧读写与 ButtonClick 留给 5b（等成员对象机制）。True = -1。
 void    vb6_Toolbar_Init(void* hwnd, int32_t showTips, int32_t textStyle,
                          int32_t allowCustomize, int32_t align);
+void    vb6_Toolbar_SetImageList(void* hwnd, void* himl);
 int32_t vb6_Toolbar_GetShowTips(void* hwnd);
 void    vb6_Toolbar_SetShowTips(void* hwnd, int32_t val);
 int32_t vb6_Toolbar_GetTextStyle(void* hwnd);
@@ -966,9 +971,21 @@ void*       vb6_Adodc_Engine(void* hwnd);                // 隐藏引擎窗句�
 // 绑定走 vb6_DataGrid_Bind(格窗, 引擎窗)：设计期 `DataSource = "Adodc1"` 由 cgen 解析成
 // vb6_Adodc_Engine(...)/Data 控件自身。单元格取值走 vb6_Data_FieldValueAt。
 void  vb6_RegisterDataGridClass(void* hInstance);
+void  vb6_DataGrid_SetDesignProps(void* hwnd, int32_t rowHeight, int32_t columnCount,
+                                  int32_t allowAddNew, int32_t allowUpdate, int32_t allowDelete,
+                                  int32_t allowArrows, int32_t columnHeaders, int32_t scrollBars,
+                                  int32_t borderStyle, int32_t headLines, int32_t tabAction);
 void  vb6_DataGrid_Bind(void* hwnd, void* srcEngineHwnd);
 void  vb6_DataGrid_SetDataSourceName(void* hwnd, const wchar_t* name);
 const void* vb6_DataGrid_GetDataSourceName(void* hwnd);   // BSTR
+// b954: 运行时对象数据源 (Set DataGrid.DataSource = ADODB.Recordset / Nothing)
+void* vb6_DataGrid_GetDataSourceObj(void* hwnd);
+void  vb6_DataGrid_SetDataSourceObj(void* hwnd, void* obj);
+// b954: host 晚绑定成员面 (Columns/SelBookmarks/Bookmark/VisibleRows/...)
+int32_t vb6_DataGrid_HostGetProp(void* obj, const wchar_t* name, void* outV);
+int32_t vb6_DataGrid_HostSetProp(void* obj, const wchar_t* name, const void* inV);
+int32_t vb6_DataGrid_HostCall(void* obj, const wchar_t* name, int32_t argc,
+                              void** argv, void* outV);
 int32_t vb6_DataGrid_GetRowCount(void* hwnd);
 int32_t vb6_DataGrid_GetColCount(void* hwnd);
 int32_t vb6_DataGrid_GetRow(void* hwnd);
@@ -1004,7 +1021,9 @@ int32_t     vb6_Ws_GetProtocol(void* hwnd);
 void        vb6_Ws_SetProtocol(void* hwnd, int32_t v);
 int32_t     vb6_Ws_GetState(void* hwnd);
 int32_t     vb6_Ws_GetLocalPort(void* hwnd);
+void        vb6_Ws_SetLocalPort(void* hwnd, int32_t v);
 const void* vb6_Ws_GetLocalIP(void* hwnd);            // BSTR（未绑 = 空串）
+const void* vb6_Ws_GetLocalHostName(void* hwnd);      // BSTR (computer name)
 const void* vb6_Ws_GetRemoteHost(void* hwnd);         // BSTR
 void        vb6_Ws_SetRemoteHost(void* hwnd, const void* bstr);
 int32_t     vb6_Ws_GetRemotePort(void* hwnd);
@@ -1331,6 +1350,58 @@ void vb6_MshFlexGrid_RemoveItem(void* hwnd, int32_t index);
 void vb6_MshFlexGrid_Clear(void* hwnd);
 void vb6_MshFlexGrid_ClearStructure(void* hwnd);
 void vb6_MshFlexGrid_Refresh(void* hwnd);
+
+// ===================== ImageCombo (MSComctlLib.ImageCombo, 原生容器 + 内嵌 owner-draw combo) =====================
+void    vb6_RegisterImageComboClass(void* hInstance);
+void    vb6_ImageCombo_SetStyle(void* hwnd, int32_t style);
+int32_t vb6_ImageCombo_GetStyle(void* hwnd);
+void    vb6_ImageCombo_SetText(void* hwnd, const wchar_t* text);
+void*   vb6_ImageCombo_GetText(void* hwnd);            // BSTR
+void    vb6_ImageCombo_SetLocked(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetLocked(void* hwnd);
+void    vb6_ImageCombo_SetIndentation(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetIndentation(void* hwnd);
+void    vb6_ImageCombo_SetImageList(void* hwnd, void* imageListSlot);
+void*   vb6_ImageCombo_GetImageList(void* hwnd);
+void    vb6_ImageCombo_SetEnabled(void* hwnd, int32_t v);
+void    vb6_ImageCombo_SetTabStop(void* hwnd, int32_t v);
+void    vb6_ImageCombo_SetBackColor(void* hwnd, int32_t c);
+int32_t vb6_ImageCombo_GetBackColor(void* hwnd);
+void    vb6_ImageCombo_SetForeColor(void* hwnd, int32_t c);
+int32_t vb6_ImageCombo_GetForeColor(void* hwnd);
+void    vb6_ImageCombo_SetSelStart(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetSelStart(void* hwnd);
+void    vb6_ImageCombo_SetSelLength(void* hwnd, int32_t v);
+int32_t vb6_ImageCombo_GetSelLength(void* hwnd);
+void    vb6_ImageCombo_SetSelText(void* hwnd, const wchar_t* s);
+void*   vb6_ImageCombo_GetSelText(void* hwnd);         // BSTR
+
+// 集合/条目成员对象 (经 vb6forms_memberobj.c 的 IDispatch 提供)
+void*   vb6_ImageCombo_ComboItems(void* hwnd);
+void*   vb6_ImageCombo_SelectedItem(void* hwnd);
+void*   vb6_ImageCombo_ItemAt(void* hwnd, int32_t index);   // 1 基
+int32_t vb6_ImageCombo_GetItemCount(void* hwnd);
+int32_t vb6_ImageCombo_ItemIndexByKey(void* hwnd, const wchar_t* key);
+int32_t vb6_ImageCombo_AddItem(void* hwnd, int32_t index, const wchar_t* key, const wchar_t* text,
+                               void* imageVariant, void* selImageVariant, int32_t indentation);
+void    vb6_ImageCombo_RemoveItem(void* hwnd, int32_t index);
+void    vb6_ImageCombo_ClearItems(void* hwnd);
+const wchar_t* vb6_ImageCombo_GetItemText(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemText(void* hwnd, int32_t index, const wchar_t* text);
+int32_t vb6_ImageCombo_GetItemIndex(void* hwnd, int32_t index);
+const wchar_t* vb6_ImageCombo_GetItemKey(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemKey(void* hwnd, int32_t index, const wchar_t* key);
+int32_t vb6_ImageCombo_GetItemSelected(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemSelected(void* hwnd, int32_t index, int32_t v);
+int32_t vb6_ImageCombo_GetItemIndentation(void* hwnd, int32_t index);
+void    vb6_ImageCombo_SetItemIndentation(void* hwnd, int32_t index, int32_t v);
+void    vb6_ImageCombo_GetItemImageVariant(void* hwnd, int32_t index, int32_t sel, void* outVariant);
+void    vb6_ImageCombo_SetItemImageVariant(void* hwnd, int32_t index, int32_t sel, const void* variant);
+int32_t vb6_ImageCombo_GetItemTag(void* hwnd, int32_t index, void* outVariant);
+int32_t vb6_ImageCombo_SetItemTag(void* hwnd, int32_t index, const void* variant);
+int32_t vb6_ImageCombo_ItemIndexOfPtr(void* hwnd, void* itemObj);  // 由条目 IDispatch 反查 1 基下标
+int32_t vb6_ImageCombo_GetSelectedIndex(void* hwnd);
+void    vb6_ImageCombo_SetSelectedIndex(void* hwnd, int32_t index);
 
 
 #ifdef __cplusplus

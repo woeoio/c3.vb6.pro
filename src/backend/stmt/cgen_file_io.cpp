@@ -470,10 +470,21 @@ void CCodeGen::visit(ChDriveStmt& node) {
 }
 
 void CCodeGen::visit(FileCopyStmt& node) {
-    emitExpr(*node.source);
-    std::string src = std::move(lastExpr_);
-    emitExpr(*node.destination);
-    c_.emitLine("vb6_FileCopy(" + src + ", " + lastExpr_ + ");");
+    // FileCopy 两个形参在 VB6 是 String；源码常用未声明/隐式 Variant 变量
+    // (`Dim newname, datapath`)，C 侧是 vb6_VARIANT，裸传 BSTR 形参 C2440。
+    // Variant 实参统一先解成 BSTR。
+    auto emitFileCopyArg = [&](const ExprPtr& arg) -> std::string {
+        emitExpr(*arg);
+        std::string e = std::move(lastExpr_);
+        if (inferExprType(*arg) == Vb6Type::Variant
+            || isVariantSlot(e, arg.get())) {
+            e = "vb6_VariantToString(" + e + ")";
+        }
+        return e;
+    };
+    std::string src = emitFileCopyArg(node.source);
+    std::string dst = emitFileCopyArg(node.destination);
+    c_.emitLine("vb6_FileCopy(" + src + ", " + dst + ");");
 }
 
 

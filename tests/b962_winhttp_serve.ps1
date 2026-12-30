@@ -1,0 +1,59 @@
+﻿param(
+    [int]$Port = 8767
+)
+# b962: loopback HTTP server for the native WinHTTP fixture.
+# Handles one request per connection: /text (GET), /echo (POST), anything else 404.
+$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
+$listener.Start()
+Write-Output "LISTENING $Port"
+while ($true) {
+    $client = $listener.AcceptTcpClient()
+    try {
+        $stream = $client.GetStream()
+        $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
+        $reqLine = $reader.ReadLine()
+        $contentLength = 0
+        $x = ""
+        while ($true) {
+            $h = $reader.ReadLine()
+            if ($null -eq $h -or $h -eq '') { break }
+            if ($h -like 'Content-Length:*') { $contentLength = [int]$h.Substring(15).Trim() }
+            if ($h -like 'X-B962:*') { $x = $h.Substring($h.IndexOf(':') + 1).Trim() }
+        }
+        $path = ''
+        if ($reqLine) {
+            $parts = $reqLine.Split(' ')
+            if ($parts.Length -ge 2) { $path = $parts[1] }
+        }
+        $reqBody = ''
+        if ($contentLength -gt 0) {
+            $buf = New-Object char[] $contentLength
+            $got = 0
+            while ($got -lt $contentLength) {
+                $n = $reader.Read($buf, $got, $contentLength - $got)
+                if ($n -le 0) { break }
+                $got += $n
+            }
+            if ($got -gt 0) { $reqBody = -join $buf[0..($got - 1)] }
+        }
+        if ($path -eq '/text') {
+            $body = 'B962-HELLO'
+            $head = "HTTP/1.1 200 OK`r`nContent-Type: text/plain; charset=utf-8`r`nX-B962-R: yes`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n"
+        } elseif ($path -eq '/echo') {
+            $body = 'ECHO:' + $reqBody + '|X-B962=' + $x
+            $head = "HTTP/1.1 200 OK`r`nContent-Type: text/plain; charset=utf-8`r`nX-B962-R: yes`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n"
+        } else {
+            $body = 'NOTFOUND'
+            $head = "HTTP/1.1 404 Not Found`r`nContent-Type: text/plain; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n"
+        }
+        $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+        $bb = [System.Text.Encoding]::ASCII.GetBytes($body)
+        $stream.Write($hb, 0, $hb.Length)
+        $stream.Write($bb, 0, $bb.Length)
+        $stream.Flush()
+    } catch {
+        # one bad connection must not stop the server
+    } finally {
+        $client.Close()
+    }
+}

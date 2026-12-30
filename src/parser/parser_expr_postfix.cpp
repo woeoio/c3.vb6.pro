@@ -271,7 +271,9 @@ ExprPtr Parser::parsePostfix(ExprPtr expr) {
                 // 两坐标尾巴 —— `x - (y)` 是普通减法，绝不能被吃掉)；真正的吸收交给
                 // absorbCanvasLineTail，与左括号那一档共用一位主人。
                 if (!isTwoPointCanvasVerb(expr)) return expr;   // 普通中缀减法
-                if (next_.kind != TokenKind::LeftParen) return expr;
+                // CS Internet Tools PRO.bas: `myForm.Line -Step(dx, dy), color`
+                // (start omitted, end point relative to CurrentX/CurrentY).
+                if (next_.kind != TokenKind::LeftParen && next_.kind != TokenKind::Step) return expr;
                 auto loc = currentLoc();
                 auto call = std::make_unique<IndexOrCallExpr>(loc, std::move(expr));
                 // 「起点省略」是**语法事实**: 这一形的源码里 `-` 之前没有 `(x1, y1)`。
@@ -397,13 +399,22 @@ bool Parser::absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call) 
     if (!isTwoPointCanvasVerb(call->callee)) return false;
     // 账 #232⑥: VB6 的第二点**也**可以带 Step（`Line (x1,y1) Step -(x2,y2)`）—— 与第一点那一格
     // 一样是语法事实，记在同一枚调用上（canvasStep2），与第一点各自独立。
+    bool step2Absorbed = false;
     if (cur_.kind == TokenKind::Step && next_.kind == TokenKind::Minus) {
         advance();  // 消费 'Step' (第二点的前缀)
-        call->canvasStep2 = true;
+        step2Absorbed = true;
+    } else if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::Step) {
+        // CS Internet Tools PRO.bas: `f.Line (x1,y1)-Step(w,h), color, BF`
+        advance();  // 消费 '-'
+        advance();  // 消费 'Step'
+        step2Absorbed = true;
     }
-    if (cur_.kind != TokenKind::Minus || next_.kind != TokenKind::LeftParen) return false;
-
-    advance();  // 消费 '-'
+    if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::LeftParen) {
+        advance();  // 消费 '-'
+    } else if (cur_.kind != TokenKind::LeftParen) {
+        return false;
+    }
+    if (step2Absorbed) call->canvasStep2 = true;
     advance();  // 消费 '('
     auto x2 = parseExpression();
     expect(TokenKind::Comma, DiagnosticID::ParseExpectedToken,
@@ -420,6 +431,18 @@ bool Parser::absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call) 
             cur_.kind == TokenKind::Colon ||
             cur_.kind == TokenKind::EndOfFile) {
             break;
+        }
+        // Omitted middle argument: `Line (0, 0)-(x, y), , BF` (color elided, style BF).
+        // Keep the slot position with a placeholder and mark it omitted so codegen
+        // emits hasColor=0 (use ForeColor) instead of treating BF as the color.
+        if (cur_.kind == TokenKind::Comma) {
+            call->omittedArgs.insert(call->positional.size());
+            auto loc0 = currentLoc();
+            auto lit0 = std::make_unique<LiteralExpr>(loc0, LiteralKind::Integer, "0");
+            lit0->intValue = 0;
+            call->positional.push_back(std::move(lit0));
+            trailingIdx++;
+            continue;
         }
         // VB6 的 `Line` 尾参只有 color 与 style 两格，而 style 那格的
         // B / C / F 是**语法旗标**不是名字 (账 #220)。折成数值就地定死：

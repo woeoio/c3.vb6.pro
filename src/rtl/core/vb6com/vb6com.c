@@ -1325,6 +1325,12 @@ void* vb6_CreateObject(const wchar_t* progId) {
         }
     }
 
+    // b973: native ScriptControl over QuickJS (MSScriptControl.ScriptControl / .1 / bare ScriptControl)
+    if (vb6_Script_IsProgramId(progId)) {
+        void* sc = vb6_Script_New();
+        if (sc) { vb6_ComRememberProgID(sc, progId); return sc; }
+    }
+
     // C30-11 第一刀：内置 FileSystemObject。
     // **默认关**（vb6_Fso_NativeEnabled() 只认 C3_FSO_NATIVE=1）—— 成员面还在刀1，
     // 现在抢先拦截就会把 GetFolder/Drives/OpenTextFile 那几格变成 438。
@@ -1332,6 +1338,27 @@ void* vb6_CreateObject(const wchar_t* progId) {
     if (vb6_Fso_NativeEnabled() && vb6_Fso_IsProgramId(progId)) {
         void* fo = vb6_Fso_New();
         if (fo) { vb6_ComRememberProgID(fo, progId); return fo; }
+    }
+
+    // b961: native ADO (ADODB.*) — raw IDispatch + ODBC, never CoCreateInstance msado*.dll.
+    // Constructors register the unversioned "ADODB.<Kind>" ProgID themselves so TypeName
+    // stays "Connection"/"Recordset" even for "ADODB.Recordset.6.0".
+    if (vb6_Ado_IsProgramId(progId)) {
+        void* ado = vb6_Ado_NewFromProgId(progId);
+        if (ado) return ado;
+    }
+
+    // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) — raw IDispatch over winhttp.dll,
+    // never CoCreateInstance winhttpcom.dll. 现代 TLS 默认 (TLS1.2|TLS1.3) 见 ai/114 §3.3。
+    if (vb6_WinHttp_IsProgramId(progId)) {
+        void* wh = vb6_WinHttp_NewFromProgId(progId);
+        if (wh) return wh;
+    }
+
+    // b963: native MSXML (Msxml2.DOMDocument / XMLHTTP / XSLTemplate / ... any version suffix).
+    if (vb6_Msxml_IsProgramId(progId)) {
+        void* mx = vb6_Msxml_NewFromProgId(progId);
+        if (mx) return mx;
     }
 
     // Fix 160: ComLib= 免注册 — 本地 DLL 优先 (LoadLibrary+DllGetClassObject, 绕开注册表).
@@ -1401,6 +1428,21 @@ void* vb6_NewObjectClsid(const wchar_t* clsidStr, const wchar_t* className) {
     {
         void* builtin = vb6_NewVb6RuntimeClass(className);
         if (builtin) return builtin;
+    }
+    // b961: ADODB coclasses -> native raw objects (Connection/Recordset/Command/Stream/...).
+    {
+        void* ado = vb6_Ado_NewFromClsid(clsidStr, className);
+        if (ado) return ado;
+    }
+    // b962: WinHttpRequestClass CLSID -> native raw WinHTTP object.
+    {
+        void* wh = vb6_WinHttp_NewFromClsid(clsidStr, className);
+        if (wh) return wh;
+    }
+    // b963: MSXML coclasses (any version CLSID/class name) -> native raw objects.
+    {
+        void* mx = vb6_Msxml_NewFromClsid(clsidStr, className);
+        if (mx) return mx;
     }
     CLSID clsid;
     HRESULT hr = CLSIDFromString((LPOLESTR)clsidStr, &clsid);

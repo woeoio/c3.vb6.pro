@@ -548,6 +548,12 @@
                 emitShapeLineProps(child, ctrlHwndExprForInit(child));
                 // 设计期 BorderStyle / Alignment (容器子控件)
                 emitDesignerStyleProps(child, childHwndRead(child));
+                emitImageComboDesignProps(child, childHwndRead(child));  // ImageCombo 第二条创建路
+                if (child.controlType == FrmControlType::ImageCombo) {
+                    c3UsedProps.insert("Style"); c3UsedProps.insert("Locked");
+                    c3UsedProps.insert("Indentation"); c3UsedProps.insert("Text");
+                    c3UsedProps.insert("ImageList");
+                }
 
                 emitDesignerStateProps(child, childHwndRead(child));  // 账 #125: 与顶层同口径
                 emitDesignerStringProps(child, childHwndRead(child));  // 账 #142: 同上（第二条创建路）
@@ -569,6 +575,16 @@
                 //   Label15 尾巴 "and 'ListIcons'" 被切, 现场就是这条。顶层那路 (style_apply.inc
                 //   415-416 字体块 / 462 AutoSize 块) 顺序本来就对, 只这条容器支路反了。
                 {
+                    // LimitInputEditUC Label9/2/6 (AutoSize+WordWrap): WordWrap before AutoSize
+                    if (child.controlType == FrmControlType::Label) {
+                        auto wwIt2 = child.properties.find("WordWrap");
+                        if (wwIt2 != child.properties.end() &&
+                            wwIt2->second.type == FrmValueType::Integer) {
+                            c_.emitLine("vb6_SetLabelWordWrap((void*)" + childHwndRead(child)
+                                      + ", " + (wwIt2->second.intValue != 0 ? "-1" : "0")
+                                      + ");  /* design WordWrap */");
+                        }
+                    }
                     auto asIt162d = child.properties.find("AutoSize");
                     if (asIt162d != child.properties.end() &&
                         asIt162d->second.type == FrmValueType::Integer &&
@@ -618,6 +634,31 @@
                 // 连量程都不下发（账 #83）。共用同一个出口，不复制参数序。
                 if (child.controlType == FrmControlType::UpDown) {
                     emitUpDownDesignTimeInit(child, childHwndRead(child));
+                }
+                // 容器里的 TreeView 以前完全不过 style_apply: EPM frmJCDA 的
+                // TreeView1 在 PicLEFT 里，Style=7(图标+加减框+树线) 与 LineStyle
+                // 一条都没下发，节点前既没有展开框也没有树线。与顶层同口径。
+                if (child.controlType == FrmControlType::TreeView) {
+                    int tvLineStyle = -999, tvIndent = -999, tvChk = -999, tvHot = -999, tvHide = -999;
+                    int tvStyle = -999;
+                    auto tvGet = [&](const char* key, int& slot) {
+                        auto tvIt = c3FindProp(child.properties, key);
+                        if (tvIt != child.properties.end()) slot = (int)tvIt->second.intValue;
+                    };
+                    tvGet("LineStyle", tvLineStyle);
+                    tvGet("Indentation", tvIndent);
+                    tvGet("CheckBoxes", tvChk);
+                    tvGet("HotTracking", tvHot);
+                    tvGet("HideSelection", tvHide);
+                    tvGet("Style", tvStyle);
+                    std::string tvH = childHwndRead(child);
+                    c_.emitLine("vb6_TreeView_Init((void*)" + tvH + ", "
+                              + std::to_string(tvLineStyle) + ", " + std::to_string(tvIndent) + ", "
+                              + std::to_string(tvChk) + ", " + std::to_string(tvHot) + ", "
+                              + std::to_string(tvHide) + ");");
+                    if (tvStyle != -999)
+                        c_.emitLine("vb6_TreeView_SetStyle((void*)" + tvH + ", "
+                                  + std::to_string(tvStyle) + ");");
                 }
                 // 注册控件名到knownFormControls_(供属性访问)
                 {
@@ -887,6 +928,75 @@
             }
             c_.emitBlank();
         }
+    }
+
+    // 设计期 ImageList 关联：TreeView.ImageList / Toolbar.ImageList / ListView.SmallIcons/Icons。
+    // 必须放在**所有控件创建完之后**：容器子控件（如 frmJCDA 的 TreeView1）由本文件
+    // 下面的容器创建循环才 emit 出来，放在 cgen_form_ctrl_style_apply.inc 末尾会提前
+    // 发到尚未创建的窗口（HANDLE 为 NULL，静默失败），TreeView 节点因此无图标。
+    {
+        std::map<std::string, std::string> ilSlotByName;
+        std::function<void(const FrmControl&)> collectIl = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::ImageList)
+                ilSlotByName[Symbol::toLower(c.controlName)] = cIdent(c.controlName);
+            for (const auto& ch : c.children) collectIl(ch);
+        };
+        collectIl(frmDesc.formControl);
+        auto strPropRaw = [&](const FrmControl& c, const char* key) -> std::string {
+            auto it = c3FindProp(c.properties, key);
+            if (it == c.properties.end()) return std::string();
+            std::string s = it->second.rawText;
+            if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+                s = s.substr(1, s.size() - 2);
+            return s;
+        };
+        auto ctrlHwndVar = [&](const FrmControl& c) -> std::string {
+            std::string lo = c.controlName;
+            std::transform(lo.begin(), lo.end(), lo.begin(), ::tolower);
+            if (knownControlArrays_.count(lo)) {
+                return "vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(c.controlName) + ", "
+                     + std::to_string(c.index >= 0 ? c.index : 0) + ")";
+            }
+            return "vb6_hwnd_" + cIdent(c.controlName);
+        };
+        std::function<void(const FrmControl&)> emitIlBind = [&](const FrmControl& c) {
+            if (c.controlType == FrmControlType::ImageCombo) {
+                // ImageCombo.ImageList 存的是槽指针 (画图标/按 key 解析都要用 vtbl+key 表),
+                // 不是裸 HIMAGELIST —— 传 vb6_com_<名> 实例指针。
+                std::string il = strPropRaw(c, "ImageList");
+                if (!il.empty()) {
+                    auto it = ilSlotByName.find(Symbol::toLower(il));
+                    if (it != ilSlotByName.end()) {
+                        c_.emitLine("vb6_ImageCombo_SetImageList((void*)" + ctrlHwndVar(c)
+                                  + ", (void*)vb6_com_" + it->second + ");");
+                    }
+                }
+            }
+            if (c.controlType == FrmControlType::TreeView ||
+                c.controlType == FrmControlType::Toolbar ||
+                c.controlType == FrmControlType::ListView) {
+                auto bindOne = [&](const char* propKey, const char* callPrefix, const char* tail) {
+                    std::string il = strPropRaw(c, propKey);
+                    if (il.empty()) return;
+                    auto it = ilSlotByName.find(Symbol::toLower(il));
+                    if (it == ilSlotByName.end()) return;
+                    c_.emitLine(std::string(callPrefix) + "((void*)" + ctrlHwndVar(c)
+                              + ", vb6_GetImageListHandle((void*)vb6_com_" + it->second + ")"
+                              + tail + ");");
+                };
+                if (c.controlType == FrmControlType::TreeView) {
+                    bindOne("ImageList", "vb6_TreeView_SetImageList", "");
+                } else if (c.controlType == FrmControlType::Toolbar) {
+                    bindOne("ImageList", "vb6_Toolbar_SetImageList", "");
+                } else {
+                    bindOne("SmallIcons", "vb6_ListView_SetImageList", ", 1");
+                    bindOne("Icons", "vb6_ListView_SetImageList", ", 0");
+                    bindOne("ColumnHeaderIcons", "vb6_ListView_SetImageList", ", 2");
+                }
+            }
+            for (const auto& ch : c.children) emitIlBind(ch);
+        };
+        for (const auto& c : frmDesc.formControl.children) emitIlBind(c);
     }
 
     c_.emitLine("vb6_DeclZOrderEnd();");

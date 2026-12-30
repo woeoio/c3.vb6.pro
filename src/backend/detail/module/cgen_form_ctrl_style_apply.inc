@@ -306,6 +306,18 @@
                 style |= updownStyleBits(ctrl);
                 break;
             }
+            case FrmControlType::ImageCombo:
+                // 自注册容器窗 (VB6_IMAGECOMBO) + 内嵌 owner-draw COMBOBOX；容器自身无外观。
+                // Style/ImageList/Text/集合等设计期属性由 emitImageComboDesignProps / bind pass 落。
+                createCaption = "";
+                style |= 0x02000000L;   // WS_CLIPCHILDREN
+                break;
+            case FrmControlType::DataGrid:
+                // b959: 自绘 DataGrid 用标准非客户区竖向滚动条；缺 WS_VSCROLL 时
+                // SetScrollInfo 仍显示条带，但命中/拖动不进 WM_VSCROLL（鼠标拖不动）。
+                style |= kWsVscroll;
+                createCaption = "";
+                break;
             case FrmControlType::RichTextBox: {
                 // C29-RT-a: RICHEDIT50W 的创建样式。
                 //   · ES_MULTILINE 一律挂上：原生这枚控件不是多行就没有滚动条一说（与 TextBox
@@ -410,6 +422,13 @@
                         + "\", \"" + ctrl.controlTypeName + "\", 0, "
                         + std::to_string(ctrl.index) + ");  /* VB identity */");
             emitDesignerStyleProps(ctrl, dsHwnd);
+            emitImageComboDesignProps(ctrl, dsHwnd);  // ImageCombo: Style/Locked/Indentation/Text
+            if (ctrl.controlType == FrmControlType::ImageCombo) {
+                // 这些键由 emitImageComboDesignProps / bind pass / 通用 Style 消费; 记账防误报未处理。
+                c3UsedProps.insert("Style"); c3UsedProps.insert("Locked");
+                c3UsedProps.insert("Indentation"); c3UsedProps.insert("Text");
+                c3UsedProps.insert("ImageList");
+            }
             emitDesignerStateProps(ctrl, dsHwnd);  // 账 #125: Enabled / Visible / Value
             emitDesignerStringProps(ctrl, dsHwnd);  // 账 #142: ToolTipText / Tag（非空才发）
             emitDesignerFontProps(ctrl, dsHwnd);    // 账 #154: FontName / FontSize（写过才发）
@@ -519,15 +538,25 @@
 
         // Fix 162c-extlist: Label 设计期 AutoSize=True —— 此前从不消费
         // (extlist 的 Label2/3/4 按设计期 caption "Label2" 的宽度留在原地)。
+        // LimitInputEditUC Label9/2/6: AutoSize=True + WordWrap=True —— WordWrap 此前
+        // 从未发射 (vb6_SetLabelWordWrap 只自存属性), AutoSize 又按单行 DT_CALCRECT
+        // 把标签拉成一条长行。先把 WordWrap 发给 RTL, AutoSize 才会按当前宽度折行算高。
         if (ctrl.controlType == FrmControlType::Label) {
+            std::string lblNLower = ctrl.controlName;
+            std::transform(lblNLower.begin(), lblNLower.end(), lblNLower.begin(), ::tolower);
+            std::string lblHwnd = knownControlArrays_.count(lblNLower) ?
+                ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
+                 std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
+                ("vb6_hwnd_" + cIdent(ctrl.controlName));
+            auto wwIt = c3FindProp(ctrl.properties, "WordWrap");
+            if (wwIt != ctrl.properties.end()) {
+                c_.emitLine("vb6_SetLabelWordWrap((void*)" + lblHwnd + ", "
+                            + std::string(wwIt->second.intValue != 0 ? "-1" : "0")
+                            + ");  /* design WordWrap */");
+            }
             auto asIt162c = c3FindProp(ctrl.properties, "AutoSize");
             if (asIt162c != ctrl.properties.end() && asIt162c->second.intValue != 0) {
-                std::string asNLower = ctrl.controlName; std::transform(asNLower.begin(), asNLower.end(), asNLower.begin(), ::tolower);
-                std::string asHwnd = knownControlArrays_.count(asNLower) ?
-                    ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
-                     std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
-                    ("vb6_hwnd_" + cIdent(ctrl.controlName));
-                c_.emitLine("vb6_SetLabelAutoSize((void*)" + asHwnd + ", -1);  /* design AutoSize */");
+                c_.emitLine("vb6_SetLabelAutoSize((void*)" + lblHwnd + ", -1);  /* design AutoSize */");
             }
         }
 
@@ -710,6 +739,7 @@
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
             int tvLineStyle = -999, tvIndent = -999, tvChk = -999, tvHot = -999, tvHide = -999;
+            int tvStyle = -999;
             auto tvGet = [&](const char* key, int& slot) {
                 auto tvIt = c3FindProp(ctrl.properties, key);
                 if (tvIt != ctrl.properties.end()) slot = (int)tvIt->second.intValue;
@@ -719,10 +749,15 @@
             tvGet("CheckBoxes", tvChk);
             tvGet("HotTracking", tvHot);
             tvGet("HideSelection", tvHide);
+            tvGet("Style", tvStyle);
             c_.emitLine("vb6_TreeView_Init((void*)" + tvHwnd + ", "
                       + std::to_string(tvLineStyle) + ", " + std::to_string(tvIndent) + ", "
                       + std::to_string(tvChk) + ", " + std::to_string(tvHot) + ", "
                       + std::to_string(tvHide) + ");");
+            // MSComctlLib TreeView.Style = 位掩码 (1 图片 / 2 +/- 按钮 / 4 树线)；
+            // EPM frmJCDA 写 Style=7 且 ImageList 挂着：少了按钮位节点前就没有展开框。
+            if (tvStyle != -999)
+                c_.emitLine("vb6_TreeView_SetStyle((void*)" + tvHwnd + ", " + std::to_string(tvStyle) + ");");
         }
 
         // C29-DT-a: DTPicker 设计期 CustomFormat 下发。Format / CheckBox / UpDown 三条
@@ -1004,6 +1039,7 @@
                     if (idx <= 0) idx = pOrd;
                     std::string key = litOf(p.properties, "Key");
                     std::string txt = litOf(p.properties, "Text");
+                    if (txt.empty()) txt = litOf(p.properties, "TextSave");
                     c_.emitLine("vb6_StatusBar_AddPanel((void*)" + sbHwnd + ", "
                               + std::to_string(idx) + ", "
                               + (key.empty() ? std::string("NULL") : ("L\"" + key + "\"")) + ", "
@@ -1039,6 +1075,25 @@
                     std::string tip = litOf(p.properties, "ToolTipText");
                     if (!tip.empty()) c_.emitLine("vb6_StatusBar_SetPanelToolTip((void*)" + sbHwnd
                                           + ", " + std::to_string(idx) + ", L\"" + tip + "\");");
+                    // Panel.Picture (.frm 里的 .frx 引用): EPM MDIfrm 的 5 格面板里
+                    // 第 1/4 格是 16x16 图标、第 5 格是日历位图。以前整条 Picture 被
+                    // 静默忽略，状态栏文字前没有图标。Panel 的 frx 条目带 16B GUID
+                    // 头（同 ImageList），故 readPicture(..., true)。
+                    auto picIt = c3FindProp(p.properties, "Picture");
+                    if (frxLoaded && picIt != p.properties.end() &&
+                        picIt->second.type == FrmValueType::FrxReference) {
+                        auto pic = FrxReader::readPicture(picIt->second.frxOffset, true);
+                        if (!pic.data.empty()) {
+                            std::string varName = "vb6_frx_sbpic_" + cIdent(formName) + "_"
+                                                + cIdent(ctrl.controlName) + "_" + std::to_string(idx);
+                            frxArrayDefs_.push_back(bytesToHexArray(pic.data.data(), pic.data.size(), varName));
+                            h_.emitLine(bytesToHexArrayDecl(varName));
+                            c_.emitLine("{ void* vb6_pic = vb6_LoadPictureFromMemory(" + varName
+                                      + ", " + varName + "_size);");
+                            c_.emitLine("  if (vb6_pic) vb6_StatusBar_SetPanelPicture((void*)" + sbHwnd
+                                      + ", " + std::to_string(idx) + ", vb6_pic); }");
+                        }
+                    }
                 }
                 // **不要 break**: 一个控件里可以有多个同名的集合块 (StatusBar 的 Panels
                 // 一项一个块, 块名都是解析器兜底的 "Items"), break 会把第二项之后的
@@ -1074,6 +1129,10 @@
 
             int tbTips = -999, tbCust = -999;
             int tbText  = tbInt(ctrl.properties, "TextStyle");
+            // VB6 6.0 MSComctlLib 把这条持久化成 TextAlignment (见 EPM frmJCDA.frm:285)。
+            // 只认 TextStyle 时 EPM 的 5 个按钮文字全被当成默认"图标下方"且高度 32px
+            // 装不下两行 ⇒ 工具栏只剩图标。
+            if (tbText < 0) tbText = tbInt(ctrl.properties, "TextAlignment");
             int tbAlign = tbInt(ctrl.properties, "Align");
             // 两条布尔归一到 VB6 的 -1/0; 没写在 .frm 里就保持 -999 (不动窗口)。
             {
@@ -1096,11 +1155,14 @@
                     ord++;
                     int idx = tbInt(b.properties, "Index");
                     if (idx <= 0) idx = ord;
-                    std::string cap  = tbLit(b.properties, "Text");        // 项的裸标题 = Caption
+                    std::string cap  = tbLit(b.properties, "Caption");   // .frm 键名是 Caption
+                    if (cap.empty()) cap = tbLit(b.properties, "Text");
                     std::string key  = tbLit(b.properties, "Key");
                     std::string tip  = tbLit(b.properties, "ToolTipText");
                     int st  = tbInt(b.properties, "Style");   if (st  < 0) st = 0;
-                    int img = tbInt(b.properties, "Image");   if (img < 0) img = -1;
+                    int img = tbInt(b.properties, "ImageIndex"); // .frm 键名是 ImageIndex
+                    if (img < 0) img = tbInt(b.properties, "Image");
+                    if (img < 0) img = -1;
                     int wd  = tbInt(b.properties, "Width");   if (wd  < 0) wd = 0;
                     c_.emitLine("vb6_Toolbar_AddButton((void*)" + tbHwnd + ", "
                               + std::to_string(idx) + ", "
@@ -1719,4 +1781,3 @@ ctrlId++;
         c_.emitLine("vb6_DataGrid_SetDataSourceName((void*)" + gHwnd + ", L\""
                   + escapeWideCString(ds) + "\");");
     }
-

@@ -154,6 +154,11 @@ vb6_HostObjRec* vb6_ho_find(const void* hwnd) {
     return NULL;
 }
 
+// b944: 身份表代际。任何会改变「指针是不是宿主/UC/包装器/字体」答案的登记、
+// 回收或字段补写都要递增它, 否则按指针缓存会把旧答案留给复用地址的新对象。
+uint32_t vb6_ucIdentityRev = 1;
+void vb6_ucIdentityBump(void) { vb6_ucIdentityRev++; }
+
 /* 账 #305 第二百八十二刀: 按**实例**找登记记录 —— 第二百五十八刀那种无窗宿主
    (InvisibleAtRuntime) 的 `hwnd` 就是 NULL, vb6_ho_find 那一把钥匙永远开不了它的门。
    刻意另开一位主人而**不给 ho_find 加第二条钥匙**: 实例指针与 HWND 住在同一地址空间,
@@ -249,8 +254,15 @@ void vb6_uc_push(vb6_UCRec* r, vb6_UCSaved* saved) {
     /* 账 #305 第五百刀: 创建期 .ctl AutoRedraw 建面时窗口常还是 0 尺寸 ⇒ adEnsure 早退, 
        adSurf.memDC 为空。这里 adOn 为真就按需 ensure (窗口已定尺寸)，否则 hDC 会是 NULL，
        RefreshPrivate 里的渐变/边框/Print 全部丢弃。 */
+    /* b946: 非 AutoRedraw UC 在 WM_PAINT 之外也有有效 hDC —— VB6 的 UserControl.hDC
+       是控件客户区 DC (ReadProperties/Load/Refresh 里 CreateDrawPlane/CreateFont 都依赖)。
+       以前这里给 NULL, 于是 CreateCompatibleBitmap(NULL,...) 失败、m_hDCBack 留 1x1 单色位图,
+       GetDeviceCaps(NULL, LOGPIXELSY) 得 0 令字体高/ItemHeight 为 0: 列表整块画不出来。
+       只在没有 paint DC / AutoRedraw 表面时按需缓存窗口 DC，WM_DESTROY 释放。 */
+    if (!r->hdc && !r->adOn && !r->adSurf.memDC && r->hwnd && IsWindow((HWND)r->hwnd) && !r->hdcIdle)
+        r->hdcIdle = GetDC((HWND)r->hwnd);
     vb6_UserControl_hDC = r->hdc ? r->hdc
-                        : (r->adOn || r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : NULL);
+                        : (r->adOn || r->adSurf.memDC ? vb6_uc_autoRedrawDC(r) : r->hdcIdle);
     vb6_UserControl_ContainerHwnd = r->parent;   // 账 #180: 不再折成 int32_t
     vb6_UserControl_Enabled = r->enabled;
     if (r->font) {

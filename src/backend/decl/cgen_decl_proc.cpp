@@ -44,7 +44,7 @@ void CCodeGen::visit(SubDecl& node) {
     // (VB6 Friend = 工程内可见, 如 cHttpServer.OnDataArrival 被
     // cClientCallback 调用 / cSerialConfig.BuildTimeouts 被 cSerialPort
     // 调用), 若 static 则调用方 TU 中"声明但未定义" → C2129.
-    if (node.access == AccessLevel::Private && !isFormEventProc) {
+    if (node.access == AccessLevel::Private && !isFormEventProc && !isImplementsProcName(node.name)) {
         c_.emitLine("static " + sig + " {");
     } else {
         c_.emitLine(sig + " {");
@@ -353,6 +353,17 @@ void CCodeGen::visit(SubDecl& node) {
             std::string pLower = p->name;
             std::transform(pLower.begin(), pLower.end(), pLower.begin(), ::tolower);
             knownArrays_.insert(pLower);
+            // b943: 数组形参在别的过程可能是同名 typed COM / 类 / 对象变量，那些表
+            // 全程不清空；残留条目会让数组赋值 `ResultItem = strTempText` 被误判成
+            // COM 默认属性写（APIBible clsSearchAPI.GetFunction 实测）。与 UDT 形参
+            // 同样口径清掉互斥表里的同名残留。
+            knownClassVars_.erase(pLower);
+            knownTypedComVars_.erase(pLower);
+            knownIfaceVars_.erase(pLower);
+            knownIvrefVars_.erase(pLower);
+            knownObjectVars_.erase(pLower);
+            knownVariantVars_.erase(pLower);
+            knownUdtVars_.erase(pLower);
             arrayElemTypes_[pLower] = elemType;
             arrayDimCounts_[pLower] = 1;
             // Fix 055: 注册UDT数组元素C类型

@@ -258,3 +258,12 @@ intptr_t __stdcall vb6_di_StrStrW(intptr_t pszFirst, intptr_t pszSrch) {
 void __stdcall vb6_di_PathStripPathA(BSTR pszPath) {
     ((void (WINAPI *)(BSTR))PathStripPathA)(pszPath);
 }
+
+/* SHGetSpecialFolderPathA */
+intptr_t __stdcall vb6_di_SHGetSpecialFolderPathA(intptr_t hwndOwner, BSTR lpszPath, intptr_t csidl, intptr_t fCreate) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t, intptr_t))SHGetSpecialFolderPathA)(hwndOwner, lpszPath, csidl, fCreate);
+}
+/* CS Internet Tools (PRO.bas): SHFileOperationA */
+intptr_t __stdcall vb6_di_SHFileOperationA(void* lpFileOp) {
+    return ((intptr_t (WINAPI *)(void*))SHFileOperationA)(lpFileOp);
+}

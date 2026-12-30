@@ -431,12 +431,9 @@ BSTR vb6_Trim(BSTR s) {
     while (start < len && iswspace(s[start])) start++;
     while (end > start && iswspace(s[end - 1])) end--;
     int32_t trimmed = end - start;
-    wchar_t* buf = (wchar_t*)malloc((trimmed + 1) * sizeof(wchar_t));
-    memcpy(buf, s + start, trimmed * sizeof(wchar_t));
-    buf[trimmed] = L'\0';
-    BSTR result = vb6_BSTR_FromStr(buf);
-    free(buf);
-    return result;
+    // Keep embedded NUL bytes (binary strings from Get # / SND_MEMORY WAV data):
+    // vb6_BSTR_FromStr uses wcslen and would truncate at the first NUL.
+    return vb6_BSTR_FromStrN(s + start, trimmed);
 }
 
 // Fix 160w: 定义真函数, 宏展开时 default: 分支经 _Generic 后又展开成同名宏的
@@ -448,7 +445,7 @@ BSTR vb6_LTrim(BSTR s) {
     int32_t len = vb6_BSTR_Len(s);
     int32_t start = 0;
     while (start < len && iswspace(s[start])) start++;
-    return vb6_BSTR_FromStr(s + start);
+    return vb6_BSTR_FromStrN(s + start, len - start);
 }
 
 // Fix 160w: LTrim(<Variant>) — 先 vb6_VariantToString 解包再走真函数.
@@ -460,12 +457,7 @@ BSTR vb6_RTrim(BSTR s) {
     if (!s) return vb6_BSTR_Empty();
     int32_t len = vb6_BSTR_Len(s);
     while (len > 0 && iswspace(s[len - 1])) len--;
-    wchar_t* buf = (wchar_t*)malloc((len + 1) * sizeof(wchar_t));
-    memcpy(buf, s, len * sizeof(wchar_t));
-    buf[len] = L'\0';
-    BSTR result = vb6_BSTR_FromStr(buf);
-    free(buf);
-    return result;
+    return vb6_BSTR_FromStrN(s, len);
 }
 
 // §11.267 (第二百八十五刀): `Chr(n)` 是 **ANSI 口径** —— 按 CP_ACP 映到 Unicode。

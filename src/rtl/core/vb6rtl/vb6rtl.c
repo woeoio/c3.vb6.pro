@@ -661,7 +661,7 @@ void* vb6_VariantToObjectVal(vb6_VARIANT v) {
         fprintf(stderr, "[V2O] vt=%d pdisp=%p\n", (int)v.vt, v.pdispVal);
         fflush(stderr);
     }
-    if (v.vt == vb6_vtDispatch) return v.pdispVal;
+    if (v.vt == vb6_vtDispatch || v.vt == vb6_vtUnknown) return v.pdispVal;
     return NULL;
 }
 
@@ -743,7 +743,7 @@ void vb6_VariantClear(vb6_VARIANT* v) {
     if (!v) return;
     vb6_VariantValueFree(v);   /* 值档: BSTR + (x86)DECIMAL —— 口径只住那一枚出口 (§B165) */
     // 释放IDispatch指针
-    if (v->vt == vb6_vtDispatch && v->pdispVal) {
+    if ((v->vt == vb6_vtDispatch || v->vt == vb6_vtUnknown) && v->pdispVal) {
         vb6_ReleaseObject(&v->pdispVal);
         v->pdispVal = NULL;
     }
@@ -911,7 +911,7 @@ void vb6_VariantCopy(vb6_VARIANT* dst, const vb6_VARIANT* src) {
     if (!dst || !src) return;
     vb6_VariantValueCopy(dst, src);   /* 值档: BSTR/(x86)DECIMAL 另分配 (§B165) */
     // Dispatch需要AddRef
-    if (src->vt == vb6_vtDispatch && src->pdispVal) {
+    if ((src->vt == vb6_vtDispatch || src->vt == vb6_vtUnknown) && src->pdispVal) {
         // Fix <vbeclipse>: 原先注释自认 "COM AddRef would go here; just copy pointer" ——
         // 但 vb6_VariantClear 会对 vb6_vtDispatch 调 vb6_ReleaseObject, 所以浅拷贝 + 双方各
         // Clear 一次 = 过度释放 (0xC0000374)。与 vb6_VariantObject 同口径补 AddRef,

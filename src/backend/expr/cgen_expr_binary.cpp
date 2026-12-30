@@ -286,6 +286,31 @@ void CCodeGen::visit(BinaryExpr& node) {
         }
     }
 
+    // EBuilder FrmMain: numeric `-` / `*` with a statically-String operand
+    // (`DS("MPrice").Value * CStr(...)`). VB6 parses the string as a number (non-numeric ⇒
+    // error 13); C would emit `int * BSTR` (C2297). Fold String sides through the strict
+    // numeric entry vb6_NumVal (same owner as Div / IntDiv / Mod).
+    if (node.op == BinaryOp::Sub || node.op == BinaryOp::Mul) {
+        // Only fold sides whose emitted C really is a BSTR. inferExprType alone is not
+        // enough: `With pag` `.Left` falls back to the builtin Left() -> String, yet the
+        // emitter produces vb6_GetControlLeft() (int32_t) — wrapping that in vb6_NumVal
+        // gave C2440 (gifcontrol frmUCtest).
+        auto strSideForNumVal = [&](const std::string& c, const Expr* e) -> bool {
+            if (isBstrReturningCall(c)) return true;
+            if (c.compare(0, 2, "L\"") == 0) return true;
+            if (e && e->kind == ASTNodeKind::IdentifierExpr) {
+                return inferExprType(*const_cast<Expr*>(e)) == Vb6Type::String;
+            }
+            return false;
+        };
+        if (strSideForNumVal(left, node.left.get())) {
+            left = "vb6_NumVal(" + left + ")";
+        }
+        if (strSideForNumVal(right, node.right.get())) {
+            right = "vb6_NumVal(" + right + ")";
+        }
+    }
+
     // P14.1.1: VB6 + 运算符 — 两端String时等同&拼接
     // VB6允许 "a" + "b" 作为字符串连接，语义与 & 相同
     // Fix 092i: 右操作数是返回 BSTR 的内建调用 (Chr$/Mid/Trim/...) 时,
@@ -295,6 +320,19 @@ void CCodeGen::visit(BinaryExpr& node) {
     //     vb6_BSTR_Assign 参数太少; 而同处 288 的 GB_UrlDecode + c (c As String)
     //     正常走 Concat. 左操作数为 String 且右侧是 BSTR 返回调用时按拼接处理.
     bool addIsConcat092i = (inferExprType(node) == Vb6Type::String);
+    // EBuilder FrmMain: `Button.Caption + "说明：" + Button.Description` — late-bound COM
+    // string property reads emit vb6_ComGetStringProp(...) (BSTR) but inferExprType can't
+    // answer String for them, so both sides fell through to C pointer `+` (C2110).
+    // The authoritative BSTR-returning-call table already lists vb6_ComGetStringProp and
+    // vb6_BSTR_* (inner concat); consult it before the legacy prefix lists.
+    if (!addIsConcat092i) {
+        auto sideBstr092i = [&](const std::string& c, Expr& e) {
+            return inferExprType(e) == Vb6Type::String || isBstrReturningCall(c);
+        };
+        if (sideBstr092i(left, *node.left) && sideBstr092i(right, *node.right)) {
+            addIsConcat092i = true;
+        }
+    }
     if (!addIsConcat092i && inferExprType(*node.left) == Vb6Type::String) {
         static const char* bstrReturnCalls092i[] = {
             "vb6_Chr(", "vb6_ChrW(", "vb6_Mid(", "vb6_Left(", "vb6_Right(",
@@ -891,10 +929,15 @@ void CCodeGen::visit(BinaryExpr& node) {
         // 包装; 裸 vb6_ComCall( 结果是 VARIANT*, 须走 VariantFromComResult
         // 解引用 (与 Fix 132 同规则).
         auto wrapVariantRvalue196 = [&](const std::string& e) -> std::string {
-            if ((e.find("vb6_ComCall(") != std::string::npos
-                 || e.find("vb6_ComCallByDispid(") != std::string::npos)
-                && e.find("vb6_VariantFromComResult(") == std::string::npos)
+            // b954: 顶层是 COM 调用（返回堆上 VARIANT*）时必须包
+            // vb6_VariantFromComResult——即使实参里已经嵌套了别的
+            // vb6_VariantFromComResult（如 RowBookmark(RowContaining(x))），
+            // 旧逻辑用子串匹配会误判成“已包过”，把 void* 直接塞进 vb6_VARIANT。
+            if (e.rfind("vb6_ComCall(", 0) == 0 || e.rfind("vb6_ComCallByDispid(", 0) == 0)
                 return "vb6_VariantFromComResult(" + e + ")";
+            if (e.rfind("vb6_VariantFromComResult(", 0) == 0
+                || e.rfind("vb6_VariantFromValue(", 0) == 0)
+                return e;
             if (e.find("vb6_VariantFromComResult(") != std::string::npos
                 || e.find("vb6_VariantFromValue(") != std::string::npos)
                 return e;
@@ -1169,6 +1212,11 @@ void CCodeGen::visit(BinaryExpr& node) {
             // 使 `If coll.Item(i) <= 0` 恒真 (TreeMaps 所有值被判 <=0 而写成 0.0001,
             // 蓝色梯度消失)。COM 结果必须走 vb6_VariantFromComResult 解引用。
             auto wrapOperand132 = [&](const std::string& e, Expr* ast) -> std::string {
+                if (e.rfind("vb6_ComCall(", 0) == 0 || e.rfind("vb6_ComCallByDispid(", 0) == 0)
+                    return "vb6_VariantFromComResult(" + e + ")";
+                if (e.rfind("vb6_VariantFromComResult(", 0) == 0
+                    || e.rfind("vb6_VariantFromValue(", 0) == 0)
+                    return e;
                 if ((e.find("vb6_ComCall(") != std::string::npos
                      || e.find("vb6_ComCallByDispid(") != std::string::npos)
                     && e.find("vb6_VariantFromComResult(") == std::string::npos)

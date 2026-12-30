@@ -220,7 +220,13 @@ VbpProject VbpParser::parseString(const std::string& content, const std::string&
             }
             // VBP Reference: GUID#version#lcid#path#desc (5 fields standard)
             // Also: GUID#major#minor#lcid#path#desc (6 fields)
-            if (parts.size() == 5) {
+            if (parts.size() == 4) {
+                // VB6 writes `Reference=*\G{GUID}#ver#lcid#path#` when the description is
+                // empty (trailing '#' yields no 5th token from getline). EBuilder:
+                // `#5.0#0#EBComOBJ\EBComOBJ.dll#` — without this the path was dropped and
+                // the group member reference could never be resolved.
+                ref.path = parts[3];
+            } else if (parts.size() == 5) {
                 ref.path = parts[3];
                 ref.description = parts[4];
             } else if (parts.size() >= 6) {
@@ -391,6 +397,12 @@ VbpProject VbpParser::parseString(const std::string& content, const std::string&
             try { project.compatibleMode = std::stoi(value); } catch (...) {}
         } else if (key == "StartMode") {
             try { project.startMode = std::stoi(value); } catch (...) {}
+        } else if (key == "DpiAware") {
+            // C3 扩展: DpiAware=0 -> 产物 DPI-unaware (保持 VB6 原版外观/度量);
+            // 1/缺省 -> 内置清单 dpiAware=true (现有默认不变)。
+            std::string v = unquote(value);
+            for (auto& ch : v) ch = (char)std::tolower((unsigned char)ch);
+            project.dpiAware = (v == "0" || v == "false" || v == "no" || v == "off") ? 0 : 1;
         }
         // C3 扩展: LibID={...} 固定 TypeLib 的 LibID, 跨构建稳定
         // 值格式: "{xxxxxxxx-xxxx-...}" 或裸 GUID (不带引号)

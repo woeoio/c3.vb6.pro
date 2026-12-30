@@ -54,7 +54,9 @@ typedef struct {
 // 即: VB6 这里既不是 0、也不是"按表头文本自适应"(那是 LVSCW_AUTOSIZE_USEHEADER
 // 的语义, 上一版照它实现, col0 被"单列铺满控件"规则污染成 389px), 而是一个
 // **固定默认值** ≈ 1728 缇。
-#define VB6_LV_DEFAULT_COL_W 115
+// 默认列宽 ≈ 115px @96DPI = 1728 缇（ColumnHeader.Width 的 VB6 单位是缇，
+// 真正下发 LVM_INSERTCOLUMNW / LVM_SETCOLUMNWIDTH 时才按当前 DPI 折成像素）。
+#define VB6_LV_DEFAULT_COL_W 1728
 
 // ---------------- 行 ----------------
 typedef struct {
@@ -170,7 +172,7 @@ static void lvInsertColUI(Vb6ListView* v, int i) {
      * ⚠ 不能改成下发 LVSCW_AUTOSIZE_USEHEADER: LVM_INSERTCOLUMNW 不认该常量
      * (传 -2 被当负宽 → 0), 且它的语义 (按表头文本算 / 单列时铺满控件) 与
      * VB6 实际表现的"固定 72px 等宽"不符 (两者都实测过)。 */
-    col.cx = v->cols[i].width;
+    col.cx = vb6_TwipToX(v->cols[i].width);
     col.iSubItem = i;
     col.fmt = (v->cols[i].align == 1) ? LVCFMT_RIGHT
             : (v->cols[i].align == 2) ? LVCFMT_CENTER : LVCFMT_LEFT;
@@ -351,7 +353,7 @@ int32_t vb6_ListView_GetColumnCount(void* hwnd) {
 
 // ColumnHeaders.Add [index], [key], [text], [width], [alignment]
 // idx 是**插入位** (1 基); <=0 或 > count 时追加 (VB6 语义)。
-int32_t vb6_ListView_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddColumn(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                                int32_t width, int32_t align) {
     Vb6ListView* v = lvEnsure((HWND)hwnd);
     if (!v) return 0;
@@ -413,12 +415,15 @@ void vb6_ListView_SetColumnWidth(void* hwnd, int32_t idx, int32_t w) {
     // 进来的除外 —— 那是显式要求按表头自适应, 由 comctl32 算)。
     bool wantAuto = ((int)w == LVSCW_AUTOSIZE_USEHEADER || (int)w == LVSCW_AUTOSIZE);
     v->cols[i0].defaultWidth = false;
-    v->cols[i0].width = wantAuto ? VB6_LV_DEFAULT_COL_W : (int)w;
+    v->cols[i0].width = (int)w;
     if (!v->hwnd || !IsWindow(v->hwnd)) return;
+    int px = wantAuto ? (int)w : vb6_TwipToX((int)w);
     if (i0 < v->syncedCols) {
-        SendMessageW(v->hwnd, LVM_SETCOLUMNWIDTH, (WPARAM)i0, (LPARAM)(int)w);
-        if (wantAuto)
-            v->cols[i0].width = (int)SendMessageW(v->hwnd, LVM_GETCOLUMNWIDTH, (WPARAM)i0, 0);
+        SendMessageW(v->hwnd, LVM_SETCOLUMNWIDTH, (WPARAM)i0, (LPARAM)px);
+        if (wantAuto) {
+            int actualPx = (int)SendMessageW(v->hwnd, LVM_GETCOLUMNWIDTH, (WPARAM)i0, 0);
+            v->cols[i0].width = MulDiv(actualPx, 1440, vb6_DpiX());
+        }
     } else {
         lvSyncAll(v);
     }
@@ -452,7 +457,7 @@ int32_t vb6_ListView_GetColumnIndexByKey(void* hwnd, void* keyBstr) {
 }
 // ColumnHeaders.Remove(i) —— 删掉第 i 列 (1 基)。与 IlRemoveAt 同一条纪律:
 // 尾巴上那份的内存已经搬走/释放过了, 只能补一个空壳, **不能再 free 一遍**。
-void vb6_ListView_RemoveColumn(void* hwnd, int32_t idx) {
+void vb6_ListViewCtrl_RemoveColumn(void* hwnd, int32_t idx) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->colCount) return;
     int at = (int)idx - 1;
@@ -510,7 +515,7 @@ static int lvItemEnsureSub(Vb6LVItem* it, int need) {
 }
 
 // ListItems.Add [index], [key], [text], [icon], [smallicon] → 返回 1 基 Index
-int32_t vb6_ListView_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
+int32_t vb6_ListViewCtrl_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textBstr,
                              int32_t icon, int32_t smallIcon) {
     Vb6ListView* v = lvEnsure((HWND)hwnd);
     if (!v) return 0;
@@ -529,11 +534,16 @@ int32_t vb6_ListView_AddItem(void* hwnd, int32_t idx, void* keyBstr, void* textB
         v->itemCap = nc;
     }
     int at = (idx >= 1 && idx <= v->itemCount) ? (int)idx - 1 : v->itemCount;
+    int wasEmpty = (v->itemCount == 0);
     if (at < v->itemCount)
         memmove(&v->items[at + 1], &v->items[at], sizeof(Vb6LVItem) * (v->itemCount - at));
     ZeroMemory(&v->items[at], sizeof(Vb6LVItem));
     lvSetW(&v->items[at].key, (const wchar_t*)keyBstr);
     lvSetW(&v->items[at].text, (const wchar_t*)textBstr);
+    // VB6 MSComctlLib.ListView 语义: 空列表加入第一条时自动选中它
+    // (EPM frmJCDA 参考 exe 里首行蓝底; 旧实现 selected=0 整表无高亮)。
+    // 之后新增行不抢选中项。
+    if (wasEmpty) v->items[at].selected = 1;
     v->items[at].icon = (int)icon;
     v->items[at].smallIcon = (int)smallIcon;
     v->itemCount++;
@@ -633,7 +643,7 @@ void vb6_ListView_ClearItemSubs(void* hwnd, int32_t idx) {
     it->subCount = 0;
     lvSyncAll(v);
 }
-void vb6_ListView_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub) {
+void vb6_ListViewCtrl_RemoveItemSub(void* hwnd, int32_t idx, int32_t sub) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->itemCount || sub < 1) return;
     Vb6LVItem* it = &v->items[idx - 1];
@@ -719,7 +729,7 @@ int32_t vb6_ListView_GetSelectedIndex(void* hwnd) {
     for (int i = 0; i < v->itemCount; i++) if (v->items[i].selected) return i + 1;
     return 0;
 }
-void vb6_ListView_RemoveItem(void* hwnd, int32_t idx) {
+void vb6_ListViewCtrl_RemoveItem(void* hwnd, int32_t idx) {
     Vb6ListView* v = lvFind((HWND)hwnd);
     if (!v || idx < 1 || idx > v->itemCount) return;
     int at = (int)idx - 1;

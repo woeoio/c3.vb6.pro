@@ -623,6 +623,26 @@
         std::string memLower = Symbol::toLower(maExpr.memberName);
         std::string memLowerM = "m_" + memLower;
         bool handled = false;
+        // 控件名解析：裸 `Ctrl(…)` 或本窗体限定的 `Me.Ctrl(…)`/`Form.Ctrl(…)`。
+        auto ctrlNameOfIndexedObj = [&](Expr* objExpr) -> std::string {
+            if (!objExpr) return std::string();
+            if (objExpr->kind == ASTNodeKind::IdentifierExpr) {
+                return Symbol::toLower(static_cast<IdentifierExpr&>(*objExpr).name);
+            }
+            if (objExpr->kind == ASTNodeKind::MemberAccessExpr) {
+                auto& qm = static_cast<MemberAccessExpr&>(*objExpr);
+                if (!qm.object || qm.object->kind == ASTNodeKind::IndexOrCallExpr) return std::string();
+                bool baseThis = (qm.object->kind == ASTNodeKind::MeExpr);
+                if (qm.object->kind == ASTNodeKind::IdentifierExpr) {
+                    std::string baseLow = Symbol::toLower(static_cast<IdentifierExpr&>(*qm.object).name);
+                    baseThis = (baseLow == "me" || baseLow == "usercontrol"
+                        || baseLow == Symbol::toLower(moduleName_)
+                        || (!knownFormName_.empty() && baseLow == Symbol::toLower(knownFormName_)));
+                }
+                if (baseThis) return Symbol::toLower(qm.memberName);
+            }
+            return std::string();
+        };
 
         // ---- P20-42: SSTab 的带下标索引属性 TabCaption(i) / TabVisible(i) ----
         // 与 StatusBar 的 `Panels(i).Text` 不是一回事: 那个是"集合对象再取成员属性",
@@ -630,12 +650,10 @@
         // 不拦就会掉到下面的 COM 派发, 生成 vb6_ComCall(vb6_hwnd_SSTab1, L"TabCaption", …)
         // —— 可本机 hwnd 不是 IDispatch, 运行期静默答错或直接崩。
         // 写完这一侧还要配 cgen_util_comwrite.cpp 的对应写分支 (Get→Set)。
-        if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-            && node.positional.size() == 1) {
-            auto& objIdTs = static_cast<IdentifierExpr&>(*maExpr.object);
-            std::string objLowerTs = Symbol::toLower(objIdTs.name);
+        if (node.positional.size() == 1) {
+            std::string objLowerTs = ctrlNameOfIndexedObj(maExpr.object.get());
             auto itCtlTs = knownFormControls_.find(objLowerTs);
-            if (itCtlTs != knownFormControls_.end()
+            if (!objLowerTs.empty() && itCtlTs != knownFormControls_.end()
                 && itCtlTs->second == FrmControlType::SSTab) {
                 std::string fnTs;
                 if (memLower == "tabcaption")      fnTs = "vb6_SSTab_GetTabCaption";
@@ -656,12 +674,10 @@
         // 不拦的后果与 SSTab 那组一样：掉到下面 COM 派发，发成 vb6_ComCall(vb6_hwnd_xxx, …)；
         // 本地 hwnd 不是 IDispatch ⇒ 运行期静默空串。
         // 写侧配 cgen_util_comwrite.cpp 的 Get→Set 改写（那边只换函数名、实参原样带）。
-        if (maExpr.object && maExpr.object->kind == ASTNodeKind::IdentifierExpr
-            && (node.positional.size() == 1 || node.positional.size() == 2)) {
-            auto& objIdFg = static_cast<IdentifierExpr&>(*maExpr.object);
-            std::string objLowerFg = Symbol::toLower(objIdFg.name);
+        if (node.positional.size() == 1 || node.positional.size() == 2) {
+            std::string objLowerFg = ctrlNameOfIndexedObj(maExpr.object.get());
             auto itCtlFg = knownFormControls_.find(objLowerFg);
-            if (itCtlFg != knownFormControls_.end()
+            if (!objLowerFg.empty() && itCtlFg != knownFormControls_.end()
                 && itCtlFg->second == FrmControlType::MshFlexGrid) {
                 std::string fnFg;
                 size_t nargFg = node.positional.size();
@@ -828,6 +844,97 @@
                 }
                 lastExpr_ = ivrefVtableCall(ivIface221, maExpr.memberName, ivRecv221, ivArgs221);
                 handled = true;
+            }
+        }
+
+        // ---- b954: UDT 对象字段上的方法调用 (pData.PictureCtl.Refresh) ----
+        // UDT 里的控件字段 (PictureCtl As PictureBox / DataGrid) 在 C 里是 void*；cgen 以前
+        // 落到底层通用路发成 `pData.PictureCtl.Refresh()` (C2224 左边不是结构/联合)。
+        // 注意: 类型库 COM 接口字段 (vb6_ComIface_*, 如 b905 CWPic.Tex) 必须保留
+        // raw vtable 快路，不能截成晚绑定 (b905 形状哨兵)。
+        if (!handled && maExpr.object
+            && maExpr.object->kind == ASTNodeKind::MemberAccessExpr) {
+            auto& inner = static_cast<const MemberAccessExpr&>(*maExpr.object);
+            if (inner.object) {
+                std::string ownerUdt = inferUdtTypeOfExpr(*inner.object);
+                if (ownerUdt.empty() && inner.object->kind == ASTNodeKind::IdentifierExpr) {
+                    const Symbol* vs = symTab_.lookup(
+                        static_cast<const IdentifierExpr&>(*inner.object).name);
+                    if (!vs) vs = symTab_.lookupModule(
+                        static_cast<const IdentifierExpr&>(*inner.object).name);
+                    if (vs && !vs->variableTypeName.empty()) {
+                        const Symbol* ts = lookupTypeSymbol(vs->variableTypeName);
+                        if (ts && ts->kind == SymbolKind::UserDefinedType)
+                            ownerUdt = "vb6_type_" + cIdent(vs->variableTypeName);
+                    }
+                }
+                if (!ownerUdt.empty()) {
+                    const std::string fldCType = udtFieldObjCType(
+                        ownerUdt, Symbol::toLower(inner.memberName));
+                    if (fldCType == "void*" &&
+                        !udtFieldIsRawVtableCom(ownerUdt, Symbol::toLower(inner.memberName))) {
+                        emitExpr(*maExpr.object);
+                        std::string objExpr = std::move(lastExpr_);
+                        std::vector<std::string> packedArgs;
+                        for (size_t i = 0; i < node.positional.size(); i++) {
+                            std::string packFn = comPackExpr(*node.positional[i]);
+                            emitExpr(*node.positional[i]);
+                            { std::string resolved = resolveComMarkerForPack(packFn);
+                              if (!resolved.empty()) lastExpr_ = resolved; }
+                            packedArgs.push_back(packArgValue(packFn, lastExpr_, node.positional[i].get()));
+                        }
+                        int32_t argc = (int32_t)packedArgs.size();
+                        std::string argsArray = argc > 0 ? "(void*[]){" : "NULL";
+                        for (int i = 0; i < argc; i++) {
+                            if (i > 0) argsArray += ", ";
+                            argsArray += packedArgs[i];
+                        }
+                        if (argc > 0) argsArray += "}";
+                        lastExpr_ = "vb6_ComCall(" + objExpr + ", L\"" + maExpr.memberName
+                                  + "\", " + argsArray + ", " + std::to_string(argc) + ")";
+                        handled = true;
+                    }
+                }
+            }
+        }
+
+        // ---- b954: 函数返回外部 COM 对象上的成员调用 (DSRecordSet(...).Fields(i)) ----
+        // 返回类型是 ADODB.Recordset 之类的 vb6_ComIface_* 裸指针，直接按 C 结构体
+        // 写 `Fn(...).Fields(i)` 会 C2037 (左边不是结构/联合)。按晚绑定 vb6_ComCall 发。
+        if (!handled && maExpr.object && maExpr.object->kind == ASTNodeKind::IndexOrCallExpr) {
+            auto& call = static_cast<const IndexOrCallExpr&>(*maExpr.object);
+            if (call.callee && call.callee->kind == ASTNodeKind::IdentifierExpr) {
+                auto& id = static_cast<const IdentifierExpr&>(*call.callee);
+                Symbol* fnSym = symTab_.lookupModule(id.name);
+                if (!fnSym) fnSym = symTab_.lookup(id.name);
+                if (fnSym && fnSym->kind == SymbolKind::Function
+                    && !fnSym->variableTypeName.empty()) {
+                    ParameterInfo retPi;
+                    retPi.typeRefName = fnSym->variableTypeName;
+                    const std::string ifaceRet = cParamTypedComIfaceCType(retPi);
+                    if (!ifaceRet.empty()) {
+                        emitExpr(*maExpr.object);
+                        std::string objExpr = std::move(lastExpr_);
+                        std::vector<std::string> packedArgs;
+                        for (size_t i = 0; i < node.positional.size(); i++) {
+                            std::string packFn = comPackExpr(*node.positional[i]);
+                            emitExpr(*node.positional[i]);
+                            { std::string resolved = resolveComMarkerForPack(packFn);
+                              if (!resolved.empty()) lastExpr_ = resolved; }
+                            packedArgs.push_back(packArgValue(packFn, lastExpr_, node.positional[i].get()));
+                        }
+                        int32_t argc = (int32_t)packedArgs.size();
+                        std::string argsArray = argc > 0 ? "(void*[]){" : "NULL";
+                        for (int i = 0; i < argc; i++) {
+                            if (i > 0) argsArray += ", ";
+                            argsArray += packedArgs[i];
+                        }
+                        if (argc > 0) argsArray += "}";
+                        lastExpr_ = "vb6_ComCall(" + objExpr + ", L\"" + maExpr.memberName
+                                  + "\", " + argsArray + ", " + std::to_string(argc) + ")";
+                        handled = true;
+                    }
+                }
             }
         }
 

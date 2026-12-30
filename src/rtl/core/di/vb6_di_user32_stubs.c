@@ -315,6 +315,21 @@ int16_t __stdcall vb6_di_ImageList_Write(intptr_t himl, void** pstm) {
 
 /* SendMessageA */
 intptr_t __stdcall vb6_di_SendMessageA(intptr_t hwnd, intptr_t wMsg, intptr_t wParam, void* lParam) {
+    if (wMsg == 12 && lParam) {  /* WM_SETTEXT: VB String 是 BSTR(宽字符), A 版 API 要 ANSI */
+        int n = WideCharToMultiByte(CP_ACP, 0, (const wchar_t*)lParam, -1, NULL, 0, NULL, NULL);
+        if (n > 0) {
+            char tmp[512];
+            char* ansi = (n <= (int)sizeof(tmp)) ? tmp : (char*)malloc((size_t)n);
+            if (ansi) {
+                WideCharToMultiByte(CP_ACP, 0, (const wchar_t*)lParam, -1, ansi, n, NULL, NULL);
+                {
+                    intptr_t r = ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SendMessageA)(hwnd, wMsg, wParam, ansi);
+                    if (ansi != tmp) free(ansi);
+                    return r;
+                }
+            }
+        }
+    }
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SendMessageA)(hwnd, wMsg, wParam, lParam);
 }
 
@@ -1730,4 +1745,25 @@ intptr_t __stdcall vb6_di_SetDIBits(intptr_t hDc, intptr_t hBitmap, intptr_t nSt
 /* RegisterWindowMessageA (b907 vkUserControlsXP: ANSI Declare in vkSysTray.ctl) */
 intptr_t __stdcall vb6_di_RegisterWindowMessageA(BSTR lpString) {
     return ((intptr_t (WINAPI *)(BSTR))RegisterWindowMessageA)(lpString);
+}
+
+/* MapVirtualKeyA */
+intptr_t __stdcall vb6_di_MapVirtualKeyA(intptr_t uCode, intptr_t uMapType) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))MapVirtualKeyA)(uCode, uMapType);
+}
+/* MessageBoxA */
+intptr_t __stdcall vb6_di_MessageBoxA(intptr_t hWnd, BSTR lpText, BSTR lpCaption, intptr_t uType) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, BSTR, intptr_t))MessageBoxA)(hWnd, lpText, lpCaption, uType);
+}
+/* SendMessageTimeoutA */
+intptr_t __stdcall vb6_di_SendMessageTimeoutA(intptr_t hWnd, intptr_t Msg, intptr_t wParam, intptr_t lParam, intptr_t fuFlags, intptr_t uTimeout, int32_t* lpdwResult) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))SendMessageTimeoutA)(hWnd, Msg, wParam, lParam, fuFlags, uTimeout, lpdwResult);
+}
+/* VkKeyScanA */
+int16_t __stdcall vb6_di_VkKeyScanA(uint8_t ch) {
+    return ((int16_t (WINAPI *)(uint8_t))VkKeyScanA)(ch);
+}
+/* CS Internet Tools (PRO.bas): GetWindowTextLengthA */
+intptr_t __stdcall vb6_di_GetWindowTextLengthA(intptr_t hwnd) {
+    return ((intptr_t (WINAPI *)(intptr_t))GetWindowTextLengthA)(hwnd);
 }

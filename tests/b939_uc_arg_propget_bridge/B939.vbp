@@ -1,0 +1,5 @@
+Type=Exe
+Form=Fr939.frm
+UserControl=Uc939Img; Uc939Img.ctl
+Startup="Fr939"
+Name="B939"

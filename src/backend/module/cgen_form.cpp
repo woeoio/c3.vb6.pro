@@ -123,6 +123,8 @@ void CCodeGen::emitFormFramework(const FrmFormDesc& frmDesc, Module& module) {
             // 才能改道到 vb6_TreeView_Nodes( 的真 IDispatch 集合 (不认就发
             // vb6_ComGetObjectProp(vb6_hwnd_tv1, L"Nodes") = 拿 HWND 当 IDispatch 用)。
             if (c.controlType == FrmControlType::TreeView) treeViewVars_.insert(c.controlName);
+            // ImageCombo: ComboItems / SelectedItem 集合对象认宿主用 (真窗口, vb6_hwnd_ 槽)。
+            if (c.controlType == FrmControlType::ImageCombo) imageComboVars_.insert(c.controlName);
             for (const auto& ch : c.children) regLV(ch);
         };
         regLV(frmDesc.formControl);
@@ -426,53 +428,33 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
     // 此时全局 vb6_ucCurrent 已 pop 成 NULL, 只按上下文的旧签名会退化成共享
     // orphan 槽 (恒 NULL), 面板 SetParent/Move 全部落空。
     c_.emitLine("extern void** vb6_UC_DesignSlotOf(void* inst, const char* name);");
-    for (const auto& child : frmDesc.formControl.children) {
-        std::string n114 = cIdent(child.controlName);
-        c_.emitLine("#undef vb6_hwnd_" + n114);
-        c_.emitLine("#define vb6_hwnd_" + n114
-                  + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
-    }
-    // 账 (vkTextBox 多实例): .ctl 设计面子控件数组 (Index 0..n) 同样必须逐实例。
-    // 生成码原先共享文件级 `static vb6_CtrlArr vb6_arr_<name>` — 两个 vkTextBox 实例
-    // 共用同一张 Text1 表，后创建者覆盖，前者的 Text1(...).Text/Visible/Resize 全打到
-    // 后者的子窗上。宏展开成按 me 取的 RTL 逐实例表，完全复用现有发码点。
-    for (const auto& child : frmDesc.formControl.children) {
-        const std::string ctlLower = Symbol::toLower(child.controlName);
-        if (knownControlArrays_.count(ctlLower) == 0) continue;
-        std::string nArr = cIdent(child.controlName);
-        c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
-        c_.emitLine("#undef vb6_arr_" + nArr);
-        c_.emitLine("#define vb6_arr_" + nArr
-                  + " (*vb6_UC_CtrlArrOf(me, \"" + child.controlName + "\"))");
-    }
-    // 账 (PD 冒烟 2026-12-08, run 47927301050): **孙辈**工程 UC 也必须是逐实例槽。
-    // `.ctl` 设计面里「容器子控件内再嵌工程内 UC」此前只有 emitControlHandleDecls 递归发过
-    // `static void* vb6_hwnd_sldFrame = NULL;`，而 per-instance 槽宏只覆盖顶层 children
-    // ⇒ `pdNavigator.ctl:436 sldFrame.UpdateAgainstCurrentTheme` 展开成
-    // `vb6_UC_InstanceOf(NULL)` ⇒ 方法体读 `NULL+0x9c` 崩 (0xC0000005)。
-    // 只给「工程内 UC / 带点限定名」的孙辈补宏：.pag 语料的孙辈全是 VB.* 标准控件，
-    // 不受影响 ⇒ 发码零漂移。数组孙辈 (btnPlay/lblTitle/cmdStart) 走 vb6_arr_，无此宏。
+    // b942: 逐实例槽宏必须覆盖**全部后代控件**，不止顶层 children。
+    // APIBible 的 MyMultiTextBox.ctl 把 Combo1 / TxtShow / mbnClose 等全放在
+    // Panel 容器里；旧发码只给顶层 tmrMouse/VScroll/Panel 发宏，Panel 里的
+    // 普通控件仍用文件级 static 全局、子控件数组仍用文件级 vb6_CtrlArr，
+    // 3 个 MyMultiTextBox 实例互相覆盖（Combo1 指向最后创建实例，ListIndex
+    // 赋值打到别的实例上且数组也串台）。这里递归给每个非数组控件发
+    // vb6_hwnd_* 宏、给每个控件数组发 vb6_arr_* 宏（同顶层口径）。
     {
-        std::function<void(const FrmControl&)> defineNestedUcSlots = [&](const FrmControl& parent) {
-            for (const auto& child : parent.children) {
-                std::string childLeaf;
-                const size_t dot1 = child.controlTypeName.rfind('.');
-                if (dot1 != std::string::npos) childLeaf = child.controlTypeName.substr(dot1 + 1);
-                std::string lower1 = child.controlName;
-                std::transform(lower1.begin(), lower1.end(), lower1.begin(), ::tolower);
-                const bool isPuc = !childLeaf.empty() && !projectClassNameOf(childLeaf).empty();
-                const bool isDottedUnknown = child.controlType == FrmControlType::Unknown
-                    && dot1 != std::string::npos;
-                if ((isPuc || isDottedUnknown) && !knownControlArrays_.count(lower1)) {
-                    std::string n1 = cIdent(child.controlName);
-                    c_.emitLine("#undef vb6_hwnd_" + n1);
-                    c_.emitLine("#define vb6_hwnd_" + n1
-                              + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+        std::unordered_set<std::string> emittedSlotMacros;
+        std::function<void(const FrmControl&)> defineSlotRec = [&](const FrmControl& child) {
+            const std::string slotLower = Symbol::toLower(child.controlName);
+            if (emittedSlotMacros.insert(slotLower).second) {
+                std::string n1 = cIdent(child.controlName);
+                c_.emitLine("#undef vb6_hwnd_" + n1);
+                c_.emitLine("#define vb6_hwnd_" + n1
+                          + " (*vb6_UC_DesignSlotOf(me, \"" + child.controlName + "\"))");
+                if (knownControlArrays_.count(slotLower)) {
+                    std::string nArr = cIdent(child.controlName);
+                    c_.emitLine("extern vb6_CtrlArr* vb6_UC_CtrlArrOf(void* inst, const char* name);");
+                    c_.emitLine("#undef vb6_arr_" + nArr);
+                    c_.emitLine("#define vb6_arr_" + nArr
+                              + " (*vb6_UC_CtrlArrOf(me, \"" + child.controlName + "\"))");
                 }
-                defineNestedUcSlots(child);
             }
+            for (const auto& grand : child.children) defineSlotRec(grand);
         };
-        for (const auto& child : frmDesc.formControl.children) defineNestedUcSlots(child);
+        for (const auto& child : frmDesc.formControl.children) defineSlotRec(child);
     }
     // Fix <vbeclipse> rev20: ScaleWidth/ScaleHeight 同样必须**按实例**取, 否则
     // 多实例共享进程级全局 (vb6_uc_push/pop 维护) ⇒ 子控件 Move 拿到别的实例的
@@ -777,6 +759,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 std::string subProc;
                 std::string clickFn, dblFn, keyDownFn, keyPressFn, keyUpFn;
                 std::string mouseDownFn, mouseMoveFn, mouseUpFn;
+                std::string paintFn;
                 std::string changeFn;
             };
             struct DesignScrollEvtInfo {
@@ -801,12 +784,16 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
             for (const auto& child : frmDesc.formControl.children) {
                 const bool isPicB = child.controlType == FrmControlType::PictureBox;
                 const bool isImg  = child.controlType == FrmControlType::Image;
-                if (child.controlType != FrmControlType::TextBox && !isPicB && !isImg) continue;
+                const bool isDg   = child.controlType == FrmControlType::DataGrid;
+                if (child.controlType != FrmControlType::TextBox && !isPicB && !isImg && !isDg) continue;
                 DesignEditEvtInfo ei;
                 ei.ctrl = &child;
                 // b934: 设计面 Image (.ctl 的 Thumb 等) 的鼠标/点击事件与 PictureBox 同口径接线.
+                // b955: 设计面 DataGrid (GridCombo.ctl 的 DataGridCntl) 的 MouseMove/MouseDown
+                // 等事件同样接线, 否则悬停行不会写入 SelBookmarks.
                 ei.subProc = "vb6_" + ctl + (isPicB ? "_ucDesignPicProc_"
-                                                   : (isImg ? "_ucDesignImgProc_" : "_ucDesignEditProc_"))
+                                                   : (isImg ? "_ucDesignImgProc_"
+                                                            : (isDg ? "_ucDesignGridProc_" : "_ucDesignEditProc_")))
                              + cIdent(child.controlName);
                 ei.clickFn = eventHandlerFn(child.controlName, "_Click");
                 ei.dblFn = eventHandlerFn(child.controlName, "_DblClick");
@@ -818,7 +805,8 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 ei.mouseDownFn = eventHandlerFn(child.controlName, "_MouseDown");
                 ei.mouseMoveFn = eventHandlerFn(child.controlName, "_MouseMove");
                 ei.mouseUpFn = eventHandlerFn(child.controlName, "_MouseUp");
-                if (!isPicB && !isImg) ei.changeFn = eventHandlerFn(child.controlName, "_Change");
+                if (isPicB) ei.paintFn = eventHandlerFn(child.controlName, "_Paint");
+                if (!isPicB && !isImg && !isDg) ei.changeFn = eventHandlerFn(child.controlName, "_Change");
                 // 设计期 PictureBox 的 AutoRedraw=True 也要装子类化: ARDC 记忆位图
                 // 需要 WM_PAINT 里整幅 BitBlt 上屏 (与 .frm 的 vb6_ImageSubclassProc 同口径),
                 // 否则没有鼠标事件的 AutoRedraw 设计子控件也画不出来。
@@ -830,7 +818,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 const bool hasSub = !ei.clickFn.empty() || !ei.dblFn.empty()
                     || !ei.keyDownFn.empty() || !ei.keyPressFn.empty() || !ei.keyUpFn.empty()
                     || !ei.mouseDownFn.empty() || !ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty()
-                    || picAutoRedraw;
+                    || !ei.paintFn.empty() || picAutoRedraw;
                 if (hasSub) designEditSubMap[child.controlName] = ei.subProc;
                 if (hasSub || !ei.changeFn.empty()) editInfos.push_back(std::move(ei));
             }
@@ -843,6 +831,10 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     if (hasSub) {
                         if (!emittedDesignSubProcs.insert(ei.subProc).second) continue;  // 控件数组共用同形回调
                         const std::string clsPtr = "(vb6_cls_" + ctl + "*)";
+                        const std::string arrIdxArg = ei.ctrl->index >= 0
+                            ? ("&(int16_t){" + std::to_string(ei.ctrl->index) + "}, ") : std::string();
+                        const bool designArrH = ei.ctrl->index >= 0;
+                        const bool designIsGrid = ei.ctrl && ei.ctrl->controlType == FrmControlType::DataGrid;
                         c_.emitLine("static LRESULT CALLBACK " + ei.subProc + "(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {");
                         if (ei.ctrl->controlType == FrmControlType::PictureBox) {
                             // AutoRedraw 的 PictureBox: .hdc 是常驻记忆位图, WM_PAINT /
@@ -858,11 +850,40 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             c_.emitLine("    if (msg == WM_PRINTCLIENT && wp) { HDC vb6_ard = (HDC)GetPropW(hwnd, L\"VB6_AutoRedrawDC\");");
                             c_.emitLine("        if (vb6_ard) { RECT vb6_rc; GetClientRect(hwnd, &vb6_rc); BitBlt((HDC)wp, 0, 0, vb6_rc.right, vb6_rc.bottom, vb6_ard, 0, 0, SRCCOPY); return 0; } }");
                         }
+                        // b955: 设计面 PictureBox 的 _Paint 事件 (与 .frm 控件 _Paint 同口径):
+                        // 先 BeginPaint 并把 DC 放进 VB6_PaintDC, 转调下层自绘 (底色/图片),
+                        // 再抬用户 _Paint —— 这样 GridCombo.ctl 的 PictCtl_Paint 在首次
+                        // WM_PAINT 就会画下拉箭头, 不再等激活/点击才出现。
+                        if (!ei.paintFn.empty() && ei.ctrl->controlType == FrmControlType::PictureBox) {
+                            c_.emitLine("    if (msg == WM_PAINT) {");
+                            c_.emitLine("        PAINTSTRUCT vb6_ps; HDC vb6_hdc = BeginPaint(hwnd, &vb6_ps);");
+                            c_.emitLine("        if (vb6_hdc) {");
+                            c_.emitLine("            SetPropW(hwnd, L\"VB6_PaintDC\", (HANDLE)vb6_hdc);");
+                            c_.emitLine("            { WNDPROC vb6_below = (WNDPROC)vb6_GetOriginalWndProc((void*)hwnd);");
+                            c_.emitLine("              if (vb6_below) CallWindowProcW(vb6_below, hwnd, msg, wp, lp); }");
+                            c_.emitLine("            void* vb6_inst = NULL;");
+                            c_.emitLine("            if (vb6_UC_DesignCtrlOwner((void*)hwnd, &vb6_inst, NULL) && vb6_inst)");
+                            c_.emitLine("                " + ei.paintFn + "(" + clsPtr + "vb6_inst"
+                                        + (designArrH ? ", &(int16_t){" + std::to_string(ei.ctrl->index) + "}" : "") + ");");
+                            c_.emitLine("            RemovePropW(hwnd, L\"VB6_PaintDC\");");
+                            c_.emitLine("        }");
+                            c_.emitLine("        EndPaint(hwnd, &vb6_ps);");
+                            c_.emitLine("        return 0;");
+                            c_.emitLine("    }");
+                            c_.emitLine("    if (msg == WM_PRINTCLIENT && wp) {");
+                            c_.emitLine("        SetPropW(hwnd, L\"VB6_PaintDC\", (HANDLE)wp);");
+                            c_.emitLine("        { WNDPROC vb6_below = (WNDPROC)vb6_GetOriginalWndProc((void*)hwnd);");
+                            c_.emitLine("          if (vb6_below) CallWindowProcW(vb6_below, hwnd, msg, wp, lp); }");
+                            c_.emitLine("        void* vb6_inst = NULL;");
+                            c_.emitLine("        if (vb6_UC_DesignCtrlOwner((void*)hwnd, &vb6_inst, NULL) && vb6_inst)");
+                            c_.emitLine("            " + ei.paintFn + "(" + clsPtr + "vb6_inst"
+                                        + (designArrH ? ", &(int16_t){" + std::to_string(ei.ctrl->index) + "}" : "") + ");");
+                            c_.emitLine("        RemovePropW(hwnd, L\"VB6_PaintDC\");");
+                            c_.emitLine("        return 0;");
+                            c_.emitLine("    }");
+                        }
                         c_.emitLine("    void* vb6_inst = NULL;");
                         c_.emitLine("    if (vb6_UC_DesignCtrlOwner((void*)hwnd, &vb6_inst, NULL) && vb6_inst) {");
-                        const std::string arrIdxArg = ei.ctrl->index >= 0
-                            ? ("&(int16_t){" + std::to_string(ei.ctrl->index) + "}, ") : std::string();
-                        const bool designArrH = ei.ctrl->index >= 0;
                         if (!ei.mouseDownFn.empty() || !ei.mouseUpFn.empty() || !ei.mouseMoveFn.empty()) {
                             c_.emitLine("        if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN) {");
                             c_.emitLine("            int16_t vb6_button = (msg == WM_LBUTTONDOWN) ? 1 : ((msg == WM_RBUTTONDOWN) ? 2 : 4);");
@@ -871,7 +892,7 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                             c_.emitLine("            float vb6_x = (float)vb6_ScalePxToUser((double)(int16_t)LOWORD(lp), vb6_sm, 0), vb6_y = (float)vb6_ScalePxToUser((double)(int16_t)HIWORD(lp), vb6_sm, 1);");
                             if (!ei.mouseDownFn.empty())
                                 c_.emitLine("            " + ei.mouseDownFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
-                            if (!ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty())
+                            if (!designIsGrid && (!ei.mouseMoveFn.empty() || !ei.mouseUpFn.empty()))
                                 c_.emitLine("            SetCapture(hwnd);  /* b934: 按住后拖出子窗仍持续收 Move/Up */");
                             c_.emitLine("        }");
                         }
@@ -894,7 +915,11 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                                 c_.emitLine("            " + ei.mouseUpFn + "(" + clsPtr + "vb6_inst, " + arrIdxArg + "&vb6_button, &vb6_shift, &vb6_x, &vb6_y);");
                             if (!ei.clickFn.empty())
                                 c_.emitLine("            if (msg == WM_LBUTTONUP) " + ei.clickFn + "(" + clsPtr + "vb6_inst" + (designArrH ? ", " + arrIdxArg.substr(0, arrIdxArg.size() - 2) : "") + ");");
-                            c_.emitLine("            if (GetCapture() == hwnd) ReleaseCapture();  /* b934 */");
+                            /* b956: DataGrid/ActiveX 自己管理鼠标捕获 (ComBoxGrid 下拉 SetCapture
+                               + WM_CAPTURECHANGED -> HideDropDown)，设计面事件层不得自动 ReleaseCapture，
+                               否则松手就会把刚打开的下拉列表关掉。 */
+                            if (!designIsGrid)
+                                c_.emitLine("            if (GetCapture() == hwnd) ReleaseCapture();  /* b934 */");
                             c_.emitLine("        }");
                         }
                         if (!ei.dblFn.empty()) {
@@ -1425,6 +1450,39 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                     + std::to_string(lvBool("HideColumnHeaders")) + ", "
                     + std::to_string(lvBool("AllowColumnReorder")) + ", "
                     + std::to_string(lvInt("LabelEdit", 0)) + ");");
+                madeKid = true;
+            } else if (!noKids && child.controlType == FrmControlType::DataGrid) {
+                // b954: 设计面 DataGrid (GridCombo.ctl 的 DataGridCntl)。之前 UC 宿主
+                // 创建循环整块漏掉 DataGrid → vb6_hwnd_DataGridCntl 恒 NULL，
+                // 下拉表格既无窗口也无法挂晚绑定属性。
+                c_.emitLine("    vb6_RegisterDataGridClass((void*)GetModuleHandleW(NULL));");
+                // b959: 必须带 WS_VSCROLL(0x00200000) —— 只靠 SetScrollInfo 能画出条带，
+                // 但缺样式位时 DefWindowProc 不做非客户区滚动条命中，鼠标拖不动滑块。
+                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName)
+                    + " = vb6_CreateControl(\"VB6_DATAGRID\", \"\", 0x50200000L, 0, "
+                    + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 1500)) + ", "
+                    + "0, (void*)vb6_UserControl_hWnd, (void*)GetModuleHandleW(NULL));");
+                c_.emitLine("    if (vb6_hwnd_" + cIdent(child.controlName) + ") {");
+                c_.emitLine("        vb6_DataGrid_SetDesignProps(vb6_hwnd_" + cIdent(child.controlName) + ", "
+                    + std::to_string(iprop("RowHeight", 15)) + ", "
+                    + std::to_string(iprop("ColumnCount", 2)) + ", "
+                    + std::to_string(iprop("AllowAddNew", 0)) + ", "
+                    + std::to_string(iprop("AllowUpdate", 0)) + ", "
+                    + std::to_string(iprop("AllowDelete", 0)) + ", "
+                    + std::to_string(iprop("AllowArrows", -1)) + ", "
+                    + std::to_string(iprop("ColumnHeaders", -1)) + ", "
+                    + std::to_string(iprop("ScrollBars", 0)) + ", "
+                    + std::to_string(iprop("BorderStyle", 1)) + ", "
+                    + std::to_string(iprop("HeadLines", 1)) + ", "
+                    + std::to_string(iprop("TabAction", 0)) + ");");
+                c_.emitLine("    }");
+                auto dgSubIt = designEditSubMap.find(child.controlName);
+                if (dgSubIt != designEditSubMap.end()) {
+                    c_.emitLine("    if (" + kidHwndExpr
+                                + ") vb6_InstallControlSubclass((void*)" + kidHwndExpr
+                                + ", (void*)" + dgSubIt->second + ");");
+                }
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::Unknown
                        && child.controlTypeName.find('.') != std::string::npos) {

@@ -529,6 +529,11 @@ void* vb6_NewBuiltinObject(const wchar_t* className) {
         if (r) vb6_ComRememberProgID(r, L"VBScript.RegExp");
         return r;
     }
+    if (vb6_Script_IsClassName(className)) {
+        void* sc = vb6_Script_New();
+        if (sc) vb6_ComRememberProgID(sc, L"MSScriptControl.ScriptControl");
+        return sc;
+    }
     if (!vb6_IsBuiltinObjectName(className)) return NULL;
     return vb6_NewBuiltinCollection();
 }

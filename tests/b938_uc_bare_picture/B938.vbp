@@ -1,0 +1,15 @@
+Type=Exe
+Form=Fr938.frm
+Class=ClsLeak938; ClsLeak938.cls
+UserControl=Uc938; Uc938.ctl
+Startup="Fr938"
+Command32=""
+Name="B938"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

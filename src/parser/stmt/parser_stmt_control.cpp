@@ -44,6 +44,8 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt() {
         while (cur_.kind == TokenKind::Colon) {
             advance(); // consume ':'
             if (cur_.kind == TokenKind::Else) break;
+            // VB6 allows a trailing ':' at end of a single-line If (`If c Then GoTo lbl:`)
+            if (cur_.kind == TokenKind::NewLine || cur_.kind == TokenKind::EndOfFile) break;
             auto moreStmt = parseStatement();
             if (moreStmt) thenBody.push_back(std::move(moreStmt));
         }
@@ -55,6 +57,7 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt() {
             // Else 也可以有冒号分隔的多语句
             while (cur_.kind == TokenKind::Colon) {
                 advance(); // consume ':'
+                if (cur_.kind == TokenKind::NewLine || cur_.kind == TokenKind::EndOfFile) break;
                 auto moreStmt = parseStatement();
                 if (moreStmt) elseBody.push_back(std::move(moreStmt));
             }

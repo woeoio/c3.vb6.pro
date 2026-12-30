@@ -23,6 +23,7 @@ $checks = @(
     @{ name = "M5 dpiAware SMI ns";          pat = "schemas\.microsoft\.com/SMI/2005/WindowsSettings" },
     @{ name = "M6 windowsSettings wrapper";  pat = "windowsSettings" },
     @{ name = "M7 asm.v3 application";       pat = "schemas-microsoft-com:asm\.v3" }
+    @{ name = "M8 dpi-unaware gate";        pat = "options\.dpiUnaware" }
 )
 
 $fail = 0

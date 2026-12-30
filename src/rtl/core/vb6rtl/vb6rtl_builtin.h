@@ -334,8 +334,13 @@ static inline intptr_t vb6_CLngPtrFromPtr(void* p) { return (intptr_t)(uintptr_t
 // 类型检查: 这些谓词只是读 Variant 的 vt 字段，热循环里高频调用；放头文件 static inline
 // 让 /O2 省掉按值传 24 字节 VARIANT 的拷贝与跨 TU 调用开销（见 b886 基准/夹具）。
 int32_t vb6_IsNumeric(vb6_VARIANT v);
+// b961: IsNull(Field) on a late-bound ADODB.Field / object expression must inspect
+// the object's default member Value (VB6 default-property propagation), not just vt.
+int32_t vb6_IsNullDispatchValue(void* disp);
 static inline int32_t vb6_IsNull(vb6_VARIANT v) {
-    return v.vt == vb6_vtNull ? -1 : 0;
+    if (v.vt == vb6_vtNull) return -1;
+    if (v.vt == vb6_vtDispatch && v.pdispVal) return vb6_IsNullDispatchValue((void*)v.pdispVal);
+    return 0;
 }
 static inline int32_t vb6_IsEmpty(vb6_VARIANT v) {
     return v.vt == vb6_vtEmpty ? -1 : 0;
@@ -495,7 +500,7 @@ int32_t vb6_TypeOf(void* obj, const wchar_t* typeName);
  * 工程类反查表 (vb6_FindProjectClassDesc, 裸实例落进 void* 槽那一格)。
  * 表外一律 0 (假) —— 不碰 QI 那条腿, 也不把"猜不出"说成"是"。 */
 int32_t vb6_TypeOfProject(void* obj, const wchar_t* typeName);
-void* vb6_DictAccess(void* obj, const wchar_t* key);
+vb6_VARIANT vb6_DictAccess(void* obj, const wchar_t* key);
 // C30-7: `rst!Field = v`（Recordset 字段写）。vb6_DictAccess 是读侧糖，函数调用
 // 不是左值，赋值必须另走这里（否则 C2106）。实现见 vb6rtl_conv.c。
 void vb6_DictAssign(void* obj, const wchar_t* key, void* value);

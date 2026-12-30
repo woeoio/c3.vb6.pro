@@ -328,6 +328,14 @@ void CCodeGen::visit(PropertyDecl& node) {
             std::string pLower = p->name;
             std::transform(pLower.begin(), pLower.end(), pLower.begin(), ::tolower);
             knownArrays_.insert(pLower);
+            // b943: 同 cgen_decl_proc.cpp —— 清掉同名非数组变量的残留互斥登记。
+            knownClassVars_.erase(pLower);
+            knownTypedComVars_.erase(pLower);
+            knownIfaceVars_.erase(pLower);
+            knownIvrefVars_.erase(pLower);
+            knownObjectVars_.erase(pLower);
+            knownVariantVars_.erase(pLower);
+            knownUdtVars_.erase(pLower);
             arrayElemTypes_[pLower] = elemType;
             arrayDimCounts_[pLower] = 1;
             // Fix 055: 注册UDT数组元素C类型
@@ -440,6 +448,7 @@ void CCodeGen::visit(PropertyDecl& node) {
     hoistLocalDecls(node.body);
     // Fix <vbeclipse>: VB6 隐式变量 (无 Option Explicit 时未声明即使用) ——
     // 语义层登记的名字在此预声明为 Variant C 局部并注册 knownVariantVars_。
+    implicitMacroNames_.clear();
     if (currentProc_) {
         auto* impl = symTab_.implicitVarsFor(Symbol::toLower(moduleName_),
                                              Symbol::toLower(currentProc_->name));
@@ -449,6 +458,11 @@ void CCodeGen::visit(PropertyDecl& node) {
                 if (!knownLocalVars_.count(nLower)) {
                     knownLocalVars_.insert(nLower);
                     knownVariantVars_.insert(nLower);
+                    // Same Win32-macro isolation as cgen_decl_proc (implicit var named
+                    // TOKEN_QUERY etc. would otherwise expand inside the declaration).
+                    c_.emitLine("#pragma push_macro(\"" + n + "\")");
+                    c_.emitLine("#undef " + n);
+                    implicitMacroNames_.push_back(n);
                     c_.emitLine("vb6_VARIANT " + cIdent(n) + " = vb6_VariantEmpty();  /* 隐式变量 */");
                 }
             }

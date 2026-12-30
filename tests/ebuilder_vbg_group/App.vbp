@@ -1,0 +1,8 @@
+Type=Exe
+Reference=*\G{7E1C9A11-2B3D-4E5F-8A6B-0C1D2E3F4A5B}#1.0#0#Lib\LibPrj.dll#
+Form=frmProbe.frm
+Module=ModMain; ModMain.bas
+Startup="Sub Main"
+Name="App"
+ExeName32="App.exe"
+CompatibleEXE32="App.exe"

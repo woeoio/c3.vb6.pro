@@ -989,6 +989,11 @@
                 && inferExprType(*node.value) == Vb6Type::String) {
                 // 目标是不是 Double：先问语义档，再回查按名表 (局部变量在语义层可能只答
                 // Unknown —— F1 那一格就是靠 knownDoubleVars_ 才折成 VariantToDouble)。
+                // CS Internet Tools FrmBandwidth: TransferRate (Single) = Format(...) BSTR
+                if (inferExprType(*node.target) == Vb6Type::Single) {
+                    c_.emitLine(target + " = (float)vb6_NumVal((BSTR)(const void*)(" + value + "));");
+                    return;
+                }
                 bool tgtDbl75 = (inferExprType(*node.target) == Vb6Type::Double);
                 if (!tgtDbl75) {
                     std::string t75 = target;

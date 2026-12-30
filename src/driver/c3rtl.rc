@@ -677,6 +677,35 @@
 // C30-10 (2026-11-16): TeeChart 内置图表 —— 自绘窗口类 VB6_TCHART，不加载 TeeChart5.ocx。
 // 动因：OCX 只有 32 位，--arch x64 永远链不上；内置后两档架构同一条路。
 247 RCDATA "../rtl/core/vb6forms/vb6forms_teechart.c"
+// ImageCombo: MSComctlLib.ImageCombo 原生复刻 (容器窗 VB6_IMAGECOMBO + 内嵌 owner-draw COMBOBOX)
+250 RCDATA "../rtl/core/vb6forms/vb6forms_imagecombo.c"
+// b961: native ADODB object model (raw IDispatch + ODBC, no msado*.dll/OCX)
+251 RCDATA "../rtl/core/vb6forms/vb6forms_ado.c"
+// b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) -- raw IDispatch over winhttp.dll
+252 RCDATA "../rtl/core/vb6forms/vb6forms_winhttp.c"
+// b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP) -- version-agnostic
+253 RCDATA "../rtl/core/vb6forms/vb6forms_msxml.c"
+// native ScriptControl over QuickJS (b973)
+254 RCDATA "../rtl/core/quickjs/quickjs.c"
+255 RCDATA "../rtl/core/quickjs/quickjs.h"
+256 RCDATA "../rtl/core/quickjs/quickjs-atom.h"
+257 RCDATA "../rtl/core/quickjs/quickjs-opcode.h"
+258 RCDATA "../rtl/core/quickjs/quickjs-c-atomics.h"
+259 RCDATA "../rtl/core/quickjs/quickjs-msvc-atomics.h"
+260 RCDATA "../rtl/core/quickjs/builtin-array-fromasync.h"
+261 RCDATA "../rtl/core/quickjs/builtin-iterator-zip.h"
+262 RCDATA "../rtl/core/quickjs/builtin-iterator-zip-keyed.h"
+263 RCDATA "../rtl/core/quickjs/cutils.h"
+264 RCDATA "../rtl/core/quickjs/list.h"
+265 RCDATA "../rtl/core/quickjs/dtoa.c"
+266 RCDATA "../rtl/core/quickjs/dtoa.h"
+267 RCDATA "../rtl/core/quickjs/libregexp.c"
+268 RCDATA "../rtl/core/quickjs/libregexp.h"
+269 RCDATA "../rtl/core/quickjs/libregexp-opcode.h"
+270 RCDATA "../rtl/core/quickjs/libunicode.c"
+271 RCDATA "../rtl/core/quickjs/libunicode.h"
+272 RCDATA "../rtl/core/quickjs/libunicode-table.h"
+273 RCDATA "../rtl/core/vb6com/vb6com_script.c"
 
 // DI 转发桩按 Lib 家族拆分 (2026-09-17): 由 scripts/gen_di_stubs.ps1 生成
 // 每个文件对应一组 DLL 家族, 由 C3 生成头里的 `/* vb6_di_lib: <lib> */` 标记驱动
@@ -1430,3 +1459,6 @@
 // rtl-touch: 2026-12-25 b915 AutoRedraw ARDC paint + Image cache + modal pump timer + picture refcount;
 // rtl-touch: 2026-12-26 b933 ImageList legacy 22B-wrapped DIB + LoadPicture handle-kind fallback;
 // rtl-touch: 2026-12-26 b933 palette 8bpp wrapped DIB;
+
+// rtl-touch: 2026-12-28 b961 native ADODB raw object model;
+/* b961 re-embed-2: vb6rtl_conv.c ADO externs (x64 pointer truncation fix) + vb6forms_ado.c gate fixes */

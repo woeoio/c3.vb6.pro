@@ -120,7 +120,8 @@
             // Fix 089e: Friend/Public 成员跨模块可调用 → 非 static 声明
             // tB B08a: Protected 也非 static —— 派生模块 TU 的转发桩要能看见它
             if (sub.access == AccessLevel::Public || sub.access == AccessLevel::Friend ||
-                sub.access == AccessLevel::Protected || isFormEventProc) {
+                sub.access == AccessLevel::Protected || isFormEventProc
+                || isImplementsProcName(sub.name)) {
                 h_.emitLine(sig + ";");
             } else {
                 h_.emitLine("static " + sig + ";");
@@ -132,7 +133,8 @@
             bool isFormEventFunc = module.isFormModule && func.name.find("Form_") == 0;
             // Fix 089e: Friend/Public 成员跨模块可调用 → 非 static 声明
             if (func.access == AccessLevel::Public || func.access == AccessLevel::Friend ||
-                func.access == AccessLevel::Protected || isFormEventFunc) {  // tB B08a
+                func.access == AccessLevel::Protected || isFormEventFunc
+                || isImplementsProcName(func.name)) {  // tB B08a
                 h_.emitLine(sig + ";");
             } else {
                 h_.emitLine("static " + sig + ";");

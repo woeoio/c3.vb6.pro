@@ -179,6 +179,34 @@ static const RtlFileEntry kRtlFiles[] = {
     { RTL_VB6FORMS_MSHFLEXGRID_C,  "vb6forms_mshflexgrid.c" },
     // ai/029 C30-10: TeeChart 内置图表 —— 不加载 TeeChart5.ocx（OCX 只有 32 位，x64 链不上）
     { RTL_VB6FORMS_TEECHART_C,     "vb6forms_teechart.c" },
+    // ImageCombo 原生复刻 (容器窗 + 内嵌 owner-draw combo)
+    { RTL_VB6FORMS_IMAGECOMBO_C,   "vb6forms_imagecombo.c" },
+    // b961: native ADODB object model
+    { RTL_VB6FORMS_ADO_C,          "vb6forms_ado.c" },
+    // b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll)
+    { RTL_VB6FORMS_WINHTTP_C,      "vb6forms_winhttp.c" },
+    // b963: native MSXML object model (version-agnostic DOM/XPath/XSLT/XMLHTTP)
+    { RTL_VB6FORMS_MSXML_C,        "vb6forms_msxml.c" },
+    { RTL_QUICKJS_C,                          "quickjs.c" },
+    { RTL_QUICKJS_H,                          "quickjs.h" },
+    { RTL_QUICKJS_ATOM_H,                     "quickjs-atom.h" },
+    { RTL_QUICKJS_OPCODE_H,                   "quickjs-opcode.h" },
+    { RTL_QUICKJS_C_ATOMICS_H,                "quickjs-c-atomics.h" },
+    { RTL_QUICKJS_MSVC_ATOMICS_H,             "quickjs-msvc-atomics.h" },
+    { RTL_QUICKJS_BUILTIN_ARRAY_FROMASYNC_H,  "builtin-array-fromasync.h" },
+    { RTL_QUICKJS_BUILTIN_ITERATOR_ZIP_H,     "builtin-iterator-zip.h" },
+    { RTL_QUICKJS_BUILTIN_ITERATOR_ZIP_KEYED_H, "builtin-iterator-zip-keyed.h" },
+    { RTL_QUICKJS_CUTILS_H,                   "cutils.h" },
+    { RTL_QUICKJS_LIST_H,                     "list.h" },
+    { RTL_QUICKJS_DTOA_C,                     "dtoa.c" },
+    { RTL_QUICKJS_DTOA_H,                     "dtoa.h" },
+    { RTL_QUICKJS_LIBREGEXP_C,                "libregexp.c" },
+    { RTL_QUICKJS_LIBREGEXP_H,                "libregexp.h" },
+    { RTL_QUICKJS_LIBREGEXP_OPCODE_H,         "libregexp-opcode.h" },
+    { RTL_QUICKJS_LIBUNICODE_C,               "libunicode.c" },
+    { RTL_QUICKJS_LIBUNICODE_H,               "libunicode.h" },
+    { RTL_QUICKJS_LIBUNICODE_TABLE_H,         "libunicode-table.h" },
+    { RTL_VB6COM_SCRIPT_C,                    "vb6com_script.c" },
 
     // 2026-10-06: Form/Printer 绘图方法家族。放在 slider 之后而不是紧邻 widget,
     // 因为它 include vb6forms.h (自身经 vb6forms_draw.h 互含), 排在后面时

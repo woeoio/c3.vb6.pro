@@ -125,6 +125,9 @@ std::pair<CompileOptions, int> Driver::parseArgs(int argc, char* argv[]) {
         else if (arg == "--dll") {
             opts.isDll = true;  // P6.6: 编译为ActiveX DLL
         }
+        else if (arg == "--dpi-unaware") {
+            opts.dpiUnaware = true;  // 内置清单不写 dpiAware, 保持 VB6 原版 DPI-unaware 外观
+        }
         else if (arg == "--progid" && i + 1 < argc) {
             opts.dllProgId = argv[++i];  // P6.6: ProgID前缀
         }
@@ -262,6 +265,7 @@ void Driver::printHelp() {
               << "  --abi-typelib <文件> 真实COM ABI TypeLib (按IID为纯vtable调用提供原生签名)\n"
               << "  --no-auto-typelib   禁用自动TypeLib加载\n"
               << "  --progid <前缀>     ActiveX DLL的ProgID前缀\n"
+              << "  --dpi-unaware       不写 dpiAware (VB6 原版 DPI-unaware 外观/字体度量)\n"
               << "  --libid <字符串>    显式指定TypeLib的LibID\n"
               << "  -ComMode <模式>     免注册COM运行期模式: direct(既有直加载) | manifest(ActCtx,\n"
               << "                      缺 identity/无内嵌清单即失败) | auto(默认, 可回退并记录)\n"

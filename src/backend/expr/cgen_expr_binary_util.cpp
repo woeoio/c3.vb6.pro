@@ -32,6 +32,8 @@ static const char* kBstrReturningCalls[] = {
     "vb6_App_OleServerBusyMsgTitle(", "vb6_App_OleServerBusyMsgText(",
     "vb6_App_OleRequestPendingMsgTitle(", "vb6_App_OleRequestPendingMsgText(",
     "vb6_GetControlText(", "vb6_GetControlCaption(",
+    // EBuilder FrmAddM: MaskEdBox.Text getter is a BSTR (CInt(...) must bridge via NumVal).
+    "vb6_MaskEd_GetText(",
     // Fix 194: 下列 RTL 取值函数的 C 声明是 `void*`(RTL 统一风格), **语义上是 BSTR**。
     // 漏登记会被判成 Variant → `vb6_CStr(vb6_VariantFromValue(void*))` → _Generic 无
     // void* 分支, 落到 default `vb6_VariantObject` → CStr 得空串。
@@ -506,6 +508,14 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
     //   帧 2 (标签 `帧: 2` 不再前进, 1.2s 内 192 采样点 moved=0)。
     // 数值 setter 一律过 Variant 解箱 (BSTR 档走 vb6_Val, 与 VB6 的 CLng 同语义);
     // 字符串落点的 setter 在上面两支已返回, 不受影响。
+    // CS Internet Tools: `ws1.LocalPort = port3.text` (String -> numeric port setter)
+    if (writeFn == "vb6_Ws_SetLocalPort" || writeFn == "vb6_Ws_SetRemotePort") {
+        if (inferExprType(valueNode) == Vb6Type::String
+            || valExpr.rfind("vb6_BSTR", 0) == 0
+            || valExpr.rfind("vb6_GetControlText(", 0) == 0) {
+            return "(int32_t)vb6_Val((BSTR)(const void*)(" + valExpr + "))";
+        }
+    }
     if (valExpr.rfind("vb6_ComGetStringProp(", 0) == 0
         && writeFn.find("SetControlPicture") == std::string::npos
         && writeFn.find("SetControlFontName") == std::string::npos
@@ -543,6 +553,29 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
         if (isVariantSlot(valExpr, nullptr)
             || (inferExprType(valueNode) == Vb6Type::Variant
                 && valExpr.compare(0, modProcPrefix.size(), modProcPrefix) == 0)) {
+            return "vb6_VariantToBool(" + valExpr + ")";
+        }
+    }
+    if (writeFn == "vb6_SetSelStart" || writeFn == "vb6_SetSelLength"
+        || writeFn == "vb6_SetListIndex") {
+        // b954: `Text1.SelStart = IIf(Text1.SelStart = 0, 0, Text1.SelStart - 1)`
+        // 的右值是 Variant 回值 (vb6_IIfVariant)；setter 收 int32_t，裸递 C2440。
+        if (isVariantSlot(valExpr, nullptr)
+            || inferExprType(valueNode) == Vb6Type::Variant) {
+            return "vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))";
+        }
+    }
+    if (writeFn == "vb6_SetCheckValue" || writeFn == "vb6_SetOptionValue"
+        || writeFn == "vb6_SetMenuChecked") {
+        // CS Internet Tools FrmSettings/FrmMain: Check1.Value = maximized (real vb6_VARIANT).
+        // Do NOT box int-returning expressions like vb6_IIfLong(...) that merely infer as
+        // Variant (Charts ucTreeMaps / VBFlexGridDemo regression: C2440 int32_t -> vb6_VARIANT).
+        bool actualVariantVal = isVariantSlot(valExpr, nullptr);
+        if (!actualVariantVal && valueNode.kind == ASTNodeKind::IdentifierExpr) {
+            std::string vLower = Symbol::toLower(static_cast<IdentifierExpr&>(valueNode).name);
+            actualVariantVal = knownVariantVars_.count(vLower) != 0;
+        }
+        if (actualVariantVal) {
             return "vb6_VariantToBool(" + valExpr + ")";
         }
     }

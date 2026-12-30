@@ -205,12 +205,14 @@ static int32_t vb6_text_getc(FILE* f) {
 static BSTR vb6_bytes_to_bstr(const char* buf, int32_t n) {
     if (!buf || n <= 0) return vb6_BSTR_Empty();
 #if defined(_WIN32)
-    int wlen = MultiByteToWideChar(CP_ACP, 0, buf, n, NULL, 0);
-    if (wlen <= 0) return vb6_BSTR_Empty();
-    BSTR r = SysAllocStringLen(NULL, (UINT)wlen);
+    // VB6 binary Get # into String is byte-preserving: each file byte occupies
+    // one character U+0000..U+00FF, including embedded NUL (CS Internet Tools
+    // ModSound.NoiseGet loads a WAV into a String for sndPlaySound SND_MEMORY).
+    // CP_ACP decode here corrupts arbitrary binary bytes and cannot round-trip.
+    BSTR r = SysAllocStringLen(NULL, (UINT)n);
     if (!r) return vb6_BSTR_Empty();
-    MultiByteToWideChar(CP_ACP, 0, buf, n, r, wlen);
-    r[wlen] = L'\0';
+    for (int32_t i = 0; i < n; i++) r[i] = (wchar_t)(unsigned char)buf[i];
+    r[n] = L'\0';
     return r;
 #else
     size_t wlen = mbstowcs(NULL, buf, (size_t)n);
@@ -255,7 +257,6 @@ int32_t vb6_FileAttr(int32_t filenumber, int32_t attribute) {
 }
 
 int32_t vb6_Open(BSTR pathname, int32_t mode, int32_t access, int32_t filenumber, int32_t reclength) {
-    (void)access;  // 简化: 忽略access参数
     if (filenumber < 1 || filenumber >= VB6_MAX_FILES) return 0;
     if (vb6_file_table[filenumber]) return 0;  // 已打开
 
@@ -271,12 +272,21 @@ int32_t vb6_Open(BSTR pathname, int32_t mode, int32_t access, int32_t filenumber
 
     vb6_path path = vb6_path_from(pathname);
 
-    // Random/Binary模式需要文件存在才能r+b, 否则先创建
+    // Random/Binary模式需要读写, 尝试打开已有文件, 不存在则创建.
+    // b947: 必须尊重 Access 子句 —— Access Read 用 "rb" 打开;
+    // 旧代码一律 "r+b" 再退回 "w+b", 只读文件(如 ReadOnly 图标)必失败.
     FILE* f = NULL;
     if (mode == 4 || mode == 16) {
-        // Random/Binary模式需要读写, 尝试打开已有文件, 不存在则创建
-        f = vb6_path_open(&path, "r+b");
-        if (!f) f = vb6_path_open(&path, "w+b");
+        int32_t acc = (access == 0) ? 3 : access;  // 未写 Access: Binary/Random 默认 Read Write
+        if (acc == 1) {
+            f = vb6_path_open(&path, "rb");
+        } else if (acc == 2) {
+            f = vb6_path_open(&path, "r+b");
+            if (!f) f = vb6_path_open(&path, "wb");
+        } else {
+            f = vb6_path_open(&path, "r+b");
+            if (!f) f = vb6_path_open(&path, "w+b");
+        }
     } else {
         f = vb6_path_open(&path, modeStr);
     }

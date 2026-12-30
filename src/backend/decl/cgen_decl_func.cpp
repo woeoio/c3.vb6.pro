@@ -35,7 +35,7 @@ void CCodeGen::visit(FunctionDecl& node) {
     // Fix 055: Form事件处理函数不能为static, 因为wndproc用extern引用它们
     bool isFormEventFunc = isFormModule_ && node.name.find("Form_") == 0;
     // Fix 089e: 仅 Private 成员编译为 static (Friend/Public 跨模块可调用)
-    if (node.access == AccessLevel::Private && !isFormEventFunc) {
+    if (node.access == AccessLevel::Private && !isFormEventFunc && !isImplementsProcName(node.name)) {
         c_.emitLine("static " + sig + " {");
     } else {
         c_.emitLine(sig + " {");
@@ -371,6 +371,15 @@ void CCodeGen::visit(FunctionDecl& node) {
             std::string pLower = p->name;
             std::transform(pLower.begin(), pLower.end(), pLower.begin(), ::tolower);
             knownArrays_.insert(pLower);
+            // b943: 同 cgen_decl_proc.cpp —— 清掉同名非数组变量的残留互斥登记
+            // （APIBible ResultItem() 与早期形参 ResultItem As Recordset 撞名）。
+            knownClassVars_.erase(pLower);
+            knownTypedComVars_.erase(pLower);
+            knownIfaceVars_.erase(pLower);
+            knownIvrefVars_.erase(pLower);
+            knownObjectVars_.erase(pLower);
+            knownVariantVars_.erase(pLower);
+            knownUdtVars_.erase(pLower);
             arrayElemTypes_[pLower] = elemType;
             arrayDimCounts_[pLower] = 1;
             // Fix 055: 注册UDT数组元素C类型
@@ -627,6 +636,7 @@ void CCodeGen::visit(FunctionDecl& node) {
     hoistLocalDecls(node.body);
     // Fix <vbeclipse>: VB6 隐式变量 (无 Option Explicit 时未声明即使用) ——
     // 语义层登记的名字在此预声明为 Variant C 局部并注册 knownVariantVars_。
+    implicitMacroNames_.clear();
     if (currentProc_) {
         auto* impl = symTab_.implicitVarsFor(Symbol::toLower(moduleName_),
                                              Symbol::toLower(currentProc_->name));
@@ -636,6 +646,12 @@ void CCodeGen::visit(FunctionDecl& node) {
                 if (!knownLocalVars_.count(nLower)) {
                     knownLocalVars_.insert(nLower);
                     knownVariantVars_.insert(nLower);
+                    // EBuilder SYSObj.cls AdjustToken: implicit globals named TOKEN_QUERY /
+                    // TOKEN_ADJUST_PRIVILEGES / SE_PRIVILEGE_ENABLED collide with Win32 macros.
+                    // Same isolation as cgen_decl_proc (push_macro/undef here, pop at exit).
+                    c_.emitLine("#pragma push_macro(\"" + n + "\")");
+                    c_.emitLine("#undef " + n);
+                    implicitMacroNames_.push_back(n);
                     c_.emitLine("vb6_VARIANT " + cIdent(n) + " = vb6_VariantEmpty();  /* 隐式变量 */");
                 }
             }

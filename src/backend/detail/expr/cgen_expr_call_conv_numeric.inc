@@ -128,7 +128,9 @@
         bool argIsBstrExpr = firstArgIsBstr;
         if (!argIsBstrExpr && !args.empty()) {
             std::string& a0 = args[0];
-            argIsBstrExpr =
+            // EBuilder FrmAddM: `CInt(Me.MaskEdBoxSL.Text)` emits vb6_MaskEd_GetText(...)
+            // (BSTR, listed in kBstrReturningCalls) — consult the shared table as well.
+            argIsBstrExpr = isBstrReturningCall(a0) ||
                 a0.find("vb6_Trim(") == 0 || a0.find("vb6_LTrim(") == 0 ||
                 a0.find("vb6_RTrim(") == 0 || a0.find("vb6_StrConv(") == 0 ||
                 a0.find("vb6_Mid(") == 0 || a0.find("vb6_Left(") == 0 ||

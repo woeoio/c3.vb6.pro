@@ -18,6 +18,8 @@
         std::vector<std::string> publicFields;
         std::vector<int32_t> publicFieldDispids;  // 与 publicFields 平行; 0=未分配
         std::vector<std::string> implementsNames;  // P12.1: Implements接口列表
+        // b970: Implements 的 typelib 接口成员（COM 包装器回调方法表 + 适配器）
+        std::vector<ImplIfaceMethod> implMethods;
         // P6.6.4: 事件源信息
         std::vector<std::string> eventNames;       // 事件名称列表
         std::string defaultIfaceIid;              // 默认dispinterface IID (用于早绑定QI)

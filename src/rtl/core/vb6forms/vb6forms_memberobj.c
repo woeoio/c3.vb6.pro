@@ -62,6 +62,7 @@
 #define VB6_MEMK_NODE           7   // TreeView 的 Node (C29-8b)
 #define VB6_MEMK_BUTTON         8   // Toolbar 的 Button (C29-5b)
 #define VB6_MEMK_LISTSUBITEM    9   // ListItem.ListSubItems(i) —— 账 §11.299(己)
+#define VB6_MEMK_COMBOITEM     10   // ImageCombo.ComboItems(i) / SelectedItem
 // 成员集合族 (Vb6MemColl)
 #define VB6_MEMCK_LISTIMAGES    1
 #define VB6_MEMCK_LISTITEMS     2
@@ -70,6 +71,7 @@
 #define VB6_MEMCK_NODES         5   // TreeView 的 Nodes (C29-8b)
 #define VB6_MEMCK_BUTTONS       6   // Toolbar 的 Buttons (C29-5b)
 #define VB6_MEMCK_LISTSUBITEMS  7   // ListItem.ListSubItems —— 账 §11.299(己)
+#define VB6_MEMCK_COMBOITEMS    8   // ImageCombo.ComboItems
 // (Recordset/Field 不是集合, RS.Fields 是带参 GET 直接产 Field 对象)
 
 // ===================== 实例 =====================
@@ -142,6 +144,9 @@ static const wchar_t* kButtonNames[] = {
     L"Key", L"Index", L"Caption", L"Tag", L"ToolTipText",
     L"Style", L"Image", L"Enabled", L"Visible", L"Width", L"Value", NULL };
 
+// ImageCombo 的 ComboItem (顺序即 DISPID: Text, Image, Indentation, Index, Key, Selected, SelImage, Tag)
+static const wchar_t* kComboItemNames[] = {
+    L"Text", L"Image", L"Indentation", L"Index", L"Key", L"Selected", L"SelImage", L"Tag", NULL };
 // 三个集合同构: Count / Item / Add / Remove / Clear / _NewEnum
 static const wchar_t* kCollNames[] = {
     L"Count", L"Item", L"Add", L"Remove", L"Clear", L"_NewEnum", NULL };
@@ -168,6 +173,15 @@ static const wchar_t* kRsFieldNames[] = {
 #define VB6_MEMD_ITEM_TAG   7   // ListItem.Tag (kListItemNames 第 7 项)
 #define VB6_MEMD_LISTSUBS   8   // ListItem.ListSubItems
 #define VB6_MEMD_ITEM_FORE  9   // ListItem.ForeColor
+// ComboItem (kComboItemNames 顺序)
+#define VB6_MEMD_CI_TEXT        1
+#define VB6_MEMD_CI_IMAGE       2
+#define VB6_MEMD_CI_INDENT      3
+#define VB6_MEMD_CI_INDEX       4
+#define VB6_MEMD_CI_KEY         5
+#define VB6_MEMD_CI_SELECTED    6
+#define VB6_MEMD_CI_SELIMAGE    7
+#define VB6_MEMD_CI_TAG         8
 // ListSubItem (kListSubItemNames 顺序; 与 ListItem 的表不同号, 这里自己一套)
 #define VB6_MEMD_LSI_TEXT   1
 #define VB6_MEMD_LSI_INDEX  2
@@ -237,6 +251,7 @@ static const wchar_t* const* memObjNamesOf(int32_t kind) {
     case VB6_MEMK_NODE:        return kNodeNames;
     case VB6_MEMK_BUTTON:      return kButtonNames;
     case VB6_MEMK_LISTSUBITEM: return kListSubItemNames;
+    case VB6_MEMK_COMBOITEM:   return kComboItemNames;
     case VB6_MEMK_RS:           return kRsNames;
     case VB6_MEMK_FIELD:        return kRsFieldNames;
     default:                    return kListImageNames;
@@ -354,6 +369,7 @@ static int32_t memCollCount(int32_t kind, void* owner, int32_t index2) {
     case VB6_MEMCK_NODES:       return vb6_TreeView_NodeCount(owner);
     case VB6_MEMCK_BUTTONS:    return vb6_Toolbar_ButtonCount(owner);
     case VB6_MEMCK_LISTSUBITEMS: return vb6_ListView_GetItemSubCount(owner, index2);
+    case VB6_MEMCK_COMBOITEMS: return vb6_ImageCombo_GetItemCount(owner);
     default:                      return vb6_GetImageListCount(owner);
     }
 }
@@ -863,6 +879,40 @@ static HRESULT memInvokeRsField(Vb6MemObj* p, int dispid, VARIANT* out) {
     return DISP_E_MEMBERNOTFOUND;
 }
 
+// ImageCombo.ComboItems(i) 的 ComboItem (Text/Image/Indentation/Index/Key/Selected/SelImage/Tag)
+static HRESULT memInvokeComboItem(Vb6MemObj* p, int dispid, VARIANT* out) {
+    if ((int)dispid == (int)DISPID_VALUE) dispid = VB6_MEMD_CI_TEXT;
+    switch (dispid) {
+    case VB6_MEMD_CI_TEXT:
+        memSetStr(out, vb6_ImageCombo_GetItemText(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_CI_IMAGE:
+        vb6_ImageCombo_GetItemImageVariant(p->owner, p->index, 0, out);
+        return S_OK;
+    case VB6_MEMD_CI_SELIMAGE:
+        vb6_ImageCombo_GetItemImageVariant(p->owner, p->index, 1, out);
+        return S_OK;
+    case VB6_MEMD_CI_INDENT:
+        memSetI4(out, vb6_ImageCombo_GetItemIndentation(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_CI_INDEX:
+        memSetI4(out, vb6_ImageCombo_GetItemIndex(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_CI_KEY:
+        memSetStr(out, vb6_ImageCombo_GetItemKey(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_CI_SELECTED:
+        memSetI4(out, vb6_ImageCombo_GetItemSelected(p->owner, p->index));
+        return S_OK;
+    case VB6_MEMD_CI_TAG:
+        if (!vb6_ImageCombo_GetItemTag(p->owner, p->index, out)) memSetEmpty(out);
+        return S_OK;
+    default:
+        break;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+
 // 成员对象的**属性写** (只给可写的成员: ListItem.Text/Selected/Checked、ColumnHeader.Text/Width/Alignment)
 static void memObjPutProp(Vb6MemObj* p, int dispid, DISPPARAMS* dp) {
     if (!dp || dp->cArgs < 1) return;
@@ -1019,6 +1069,34 @@ static void memObjPutProp(Vb6MemObj* p, int dispid, DISPPARAMS* dp) {
         }
         return;
     }
+    if (p->kind == VB6_MEMK_COMBOITEM) {
+        if (dispid == DISPID_VALUE) dispid = VB6_MEMD_CI_TEXT;
+        switch (dispid) {
+        case VB6_MEMD_CI_TEXT:
+            vb6_ImageCombo_SetItemText(p->owner, p->index, memArgStr(v));
+            break;
+        case VB6_MEMD_CI_IMAGE:
+            vb6_ImageCombo_SetItemImageVariant(p->owner, p->index, 0, v);
+            break;
+        case VB6_MEMD_CI_SELIMAGE:
+            vb6_ImageCombo_SetItemImageVariant(p->owner, p->index, 1, v);
+            break;
+        case VB6_MEMD_CI_INDENT:
+            vb6_ImageCombo_SetItemIndentation(p->owner, p->index, memVariantToI4(v));
+            break;
+        case VB6_MEMD_CI_KEY:
+            vb6_ImageCombo_SetItemKey(p->owner, p->index, memArgStr(v));
+            break;
+        case VB6_MEMD_CI_SELECTED:
+            vb6_ImageCombo_SetItemSelected(p->owner, p->index, memVariantToI4(v));
+            break;
+        case VB6_MEMD_CI_TAG:
+            vb6_ImageCombo_SetItemTag(p->owner, p->index, v);
+            break;
+        default: break;
+        }
+        return;
+    }
 }
 
 static HRESULT STDMETHODCALLTYPE memObj_Invoke(IDispatch* This, DISPID dispid, REFIID riid, LCID lcid,
@@ -1047,6 +1125,7 @@ static HRESULT STDMETHODCALLTYPE memObj_Invoke(IDispatch* This, DISPID dispid, R
     case VB6_MEMK_NODE:        return memInvokeNode(p, (int)dispid, out);
     case VB6_MEMK_BUTTON:      return memInvokeButton(p, (int)dispid, out);
     case VB6_MEMK_LISTSUBITEM: return memInvokeListSubItem(p, (int)dispid, out);
+    case VB6_MEMK_COMBOITEM:   return memInvokeComboItem(p, (int)dispid, out);
     case VB6_MEMK_RS:           return memInvokeRs(p, (int)dispid, out, dp, flags);
     case VB6_MEMK_FIELD:        return memInvokeRsField(p, (int)dispid, out);
     default: break;
@@ -1107,7 +1186,7 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
         // C2628 "int32_t 后面接 char 是非法的" —— 报错行还会指向上/下一行, 极难认。
         // 同族的宏还有 `hyper`(→__int64)。`smallIcon` 这类**完整标识符**不受影响。
         int32_t smallIdx = memArgIsMissing(a4) ? 0 : memVariantToI4(a4);
-        int32_t newIdx = vb6_ListView_AddItem(owner, idx, (void*)key, (void*)text, iconIdx, smallIdx);
+        int32_t newIdx = vb6_ListViewCtrl_AddItem(owner, idx, (void*)key, (void*)text, iconIdx, smallIdx);
         if (newIdx <= 0) return 0;
         Vb6MemObj* o = memObjNew(VB6_MEMK_LISTITEM, owner, newIdx);
         if (!o) return 0;
@@ -1118,7 +1197,7 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
         const wchar_t* text = memArgStr(a2);
         int32_t width = memArgIsMissing(a3) ? 0 : memVariantToI4(a3);
         int32_t align = memArgIsMissing(a4) ? 0 : memVariantToI4(a4);
-        int32_t newIdx = vb6_ListView_AddColumn(owner, idx, (void*)key, (void*)text, width, align);
+        int32_t newIdx = vb6_ListViewCtrl_AddColumn(owner, idx, (void*)key, (void*)text, width, align);
         if (newIdx <= 0) return 0;
         Vb6MemObj* o = memObjNew(VB6_MEMK_COLUMNHEADER, owner, newIdx);
         if (!o) return 0;
@@ -1171,6 +1250,24 @@ static int32_t memCollAdd(int32_t kind, void* owner, DISPPARAMS* dp, void** outO
         *outObj = o;
         return newIdx;
     }
+    case VB6_MEMCK_COMBOITEMS: {
+        // ComboItems.Add(Index, Key, Text, Image, SelImage, Indentation) —— 6 个可选参数
+        VARIANT* a5 = memArg(dp, 5);
+        wchar_t keyBuf[512], textBuf[512];
+        const wchar_t* ks = memArgIsMissing(a1) ? L"" : memArgStr(a1);
+        const wchar_t* ts = memArgIsMissing(a2) ? L"" : memArgStr(a2);
+        _snwprintf(keyBuf, 511, L"%ls", ks ? ks : L"");
+        _snwprintf(textBuf, 511, L"%ls", ts ? ts : L"");
+        int32_t indent = memArgIsMissing(a5) ? 0 : memVariantToI4(a5);
+        VARIANT* imgV = memArgIsMissing(a3) ? NULL : a3;
+        VARIANT* selV = memArgIsMissing(a4) ? NULL : a4;
+        int32_t newIdx = vb6_ImageCombo_AddItem(owner, idx, keyBuf, textBuf, imgV, selV, indent);
+        if (newIdx <= 0) return 0;
+        Vb6MemObj* o = memObjNew(VB6_MEMK_COMBOITEM, owner, newIdx);
+        if (!o) return 0;
+        *outObj = o;
+        return newIdx;
+    }
     default:
         break;
     }
@@ -1181,7 +1278,7 @@ static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp, int32_t ind
     if (kind == VB6_MEMCK_LISTSUBITEMS) {
         const wchar_t* dummy = NULL;
         int32_t sub = memParseIndexOrKey(memArg(dp, 0), &dummy);
-        if (sub > 0) vb6_ListView_RemoveItemSub(owner, index2OfColl, sub);
+        if (sub > 0) vb6_ListViewCtrl_RemoveItemSub(owner, index2OfColl, sub);
         return;
     }
     const wchar_t* key = NULL;
@@ -1197,15 +1294,18 @@ static void memCollRemove(int32_t kind, void* owner, DISPPARAMS* dp, int32_t ind
             idx = vb6_TreeView_NodeIndexByKey(owner, key);
         else if (kind == VB6_MEMCK_BUTTONS)
             idx = vb6_Toolbar_ButtonIndexByKey(owner, key);
+        else if (kind == VB6_MEMCK_COMBOITEMS)
+            idx = vb6_ImageCombo_ItemIndexByKey(owner, key);
         else
             idx = 0;   // ColumnHeader 没有按 Key 取 (扁平层没这条)
     }
     if (idx <= 0) return;
     switch (kind) {
-    case VB6_MEMCK_LISTITEMS:     vb6_ListView_RemoveItem(owner, idx); break;
-    case VB6_MEMCK_COLUMNHEADERS: vb6_ListView_RemoveColumn(owner, idx); break;
+    case VB6_MEMCK_LISTITEMS:     vb6_ListViewCtrl_RemoveItem(owner, idx); break;
+    case VB6_MEMCK_COLUMNHEADERS: vb6_ListViewCtrl_RemoveColumn(owner, idx); break;
     case VB6_MEMCK_NODES:         vb6_TreeView_RemoveNode(owner, idx); break;
     case VB6_MEMCK_BUTTONS:     vb6_Toolbar_RemoveButton(owner, idx); break;
+    case VB6_MEMCK_COMBOITEMS:    vb6_ImageCombo_RemoveItem(owner, idx); break;
     case VB6_MEMCK_PANELS:        break;  /* P20-40 已有特例直译; 这里不重复 */
     default:                      vb6_ImageList_RemoveAtIndex(owner, idx); break;
     }
@@ -1219,6 +1319,7 @@ static void memCollClear(int32_t kind, void* owner, int32_t index2OfColl) {
     case VB6_MEMCK_PANELS:        vb6_StatusBar_ClearPanels(owner); break;
     case VB6_MEMCK_NODES:       vb6_TreeView_ClearNodes(owner); break;
     case VB6_MEMCK_BUTTONS:   vb6_Toolbar_ClearButtons(owner); break;
+    case VB6_MEMCK_COMBOITEMS: vb6_ImageCombo_ClearItems(owner); break;
     default:                      vb6_ImageList_ClearImages(owner); break;
     }
 }
@@ -1231,6 +1332,7 @@ static int32_t memObjKindOfColl(int32_t collKind) {
     case VB6_MEMCK_NODES:       return VB6_MEMK_NODE;
     case VB6_MEMCK_BUTTONS:   return VB6_MEMK_BUTTON;
     case VB6_MEMCK_LISTSUBITEMS: return VB6_MEMK_LISTSUBITEM;
+    case VB6_MEMCK_COMBOITEMS:  return VB6_MEMK_COMBOITEM;
     default:                      return VB6_MEMK_LISTIMAGE;
     }
 }
@@ -1238,11 +1340,64 @@ static int32_t memObjKindOfColl(int32_t collKind) {
 static HRESULT STDMETHODCALLTYPE memColl_Invoke(IDispatch* This, DISPID dispid, REFIID riid, LCID lcid,
                                                 WORD flags, DISPPARAMS* dp, VARIANT* result,
                                                 EXCEPINFO* ei, UINT* ae) {
-    (void)riid; (void)lcid; (void)flags; (void)ei; (void)ae;
+    (void)riid; (void)lcid; (void)ei; (void)ae;
     Vb6MemColl* p = (Vb6MemColl*)This;
+    /* VB6 惯用写法 `.ColumnHeaders.Add = "编号"` / `.ListItems.Add = "x"`:
+       对 Add 做属性赋值 = 新增一项并给它的默认属性（Text）赋值。vb6_ComSetProp
+       发来 PROPERTYPUT + pVarResult=NULL，旧实现下面 `if (!result) return S_OK`
+       把整条语句静默吞掉，企业人事管理系统 frmJCDA 的 17 个列头因此全没建出来。
+       这里把赋值转换成 Add([, , text])（Nodes 的 text 在第 4 个实参 a3）。 */
+    /* VB6 的集合索引属性赋值: `StatusBar1.Panels(i) = "文本"` 走
+   vb6_ComSetPropArg(Panels, L"Item", args={i}, value) —— result=NULL、dispid=Item。
+   旧实现 line below `if (!result) return S_OK` 把整条赋值吞掉，EPM MDIfrm 的
+   `StatusBar1.Panels(1) = gGsmc` / `Panels(4) = "操作员：" & gCzy` 后状态栏文字
+   一直是空的。这里把 Item 赋值落到 Panel 的默认属性 Text。 */
+    if (!result && (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) &&
+        p->kind == VB6_MEMCK_PANELS &&
+        ((int)dispid == VB6_MEMCD_ITEM || dispid == DISPID_VALUE)) {
+        const wchar_t* key = NULL;
+        int32_t r = memParseIndexOrKey(memArg(dp, 0), &key);
+        int32_t idx = r;
+        if (r < 0 && key && *key) idx = vb6_StatusBar_GetPanelIndexByKey(p->owner, key);
+        VARIANT* val = (dp && dp->cArgs > 0) ? memArg(dp, (int)dp->cArgs - 1) : NULL;
+        if (idx > 0 && val) vb6_StatusBar_SetPanelText(p->owner, idx, memArgStr(val));
+        return S_OK;
+    }
+    if (!result && (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) &&
+        p->kind == VB6_MEMCK_COMBOITEMS &&
+        ((int)dispid == VB6_MEMCD_ITEM || dispid == DISPID_VALUE)) {
+        const wchar_t* key = NULL;
+        int32_t r = memParseIndexOrKey(memArg(dp, 0), &key);
+        int32_t idx = r;
+        if (r < 0 && key && *key) idx = vb6_ImageCombo_ItemIndexByKey(p->owner, key);
+        VARIANT* val = (dp && dp->cArgs > 0) ? memArg(dp, (int)dp->cArgs - 1) : NULL;
+        if (idx > 0 && val) vb6_ImageCombo_SetItemText(p->owner, idx, memArgStr(val));
+        return S_OK;
+    }
+    if (!result && (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) &&
+        (int)dispid == VB6_MEMCD_ADD) {
+        VARIANT* v = memArg(dp, 0);
+        if (v) {
+            VARIANT av[4];
+            for (int i = 0; i < 4; i++) { VariantInit(&av[i]); av[i].vt = VT_ERROR; av[i].scode = DISP_E_PARAMNOTFOUND; }
+            int nargs = (p->kind == VB6_MEMCK_NODES) ? 4 : 3;
+            av[0] = *v;  // DISPPARAMS 逆序：rgvarg[0] 是最后一个实参（text）
+            DISPPARAMS adp;
+            memset(&adp, 0, sizeof(adp));
+            adp.rgvarg = av;
+            adp.cArgs = (UINT)nargs;
+            void* newObj = NULL;
+            memCollAdd(p->kind, p->owner, &adp, &newObj, p->index2);
+            if (newObj) ((IDispatch*)newObj)->lpVtbl->Release((IDispatch*)newObj);
+        }
+        return S_OK;
+    }
     if (!result) return S_OK;
     VARIANT* out = result;
     memSetEmpty(out);
+
+    // ImageCombo.ComboItems(1) 这种「直接拿集合默认成员」的调用走 DISPID_VALUE(0)
+    if ((int)dispid == 0 && p->kind == VB6_MEMCK_COMBOITEMS) dispid = (DISPID)VB6_MEMCD_ITEM;
 
     void* owner = p->owner;
 
@@ -1272,6 +1427,7 @@ static HRESULT STDMETHODCALLTYPE memColl_Invoke(IDispatch* This, DISPID dispid, 
             // 账 #299: 集合对象立起来之后, `Panels("k")` 走的就是这一支。以前名单里没有
             // PANELS ⇒ 掉进 `else idx = 0` ⇒ 交回 Nothing, 而 VB6 交的是那一格面板。
             else if (p->kind == VB6_MEMCK_PANELS)   idx = vb6_StatusBar_GetPanelIndexByKey(owner, key);
+            else if (p->kind == VB6_MEMCK_COMBOITEMS) idx = vb6_ImageCombo_ItemIndexByKey(owner, key);
             else                                     idx = 0;
         }
         if (idx <= 0) { memSetEmpty(out); return S_OK; }
@@ -1418,7 +1574,7 @@ void* vb6_ListView_ColumnHeaders(void* hwnd) {
 void* vb6_ListView_ListItems_Add(void* hwnd, int32_t index, const wchar_t* key,
                                  const wchar_t* text, int32_t iconIdx, int32_t smallIcon) {
     if (!hwnd) return NULL;
-    int32_t idx = vb6_ListView_AddItem(hwnd, index, (void*)key, (void*)text, iconIdx, smallIcon);
+    int32_t idx = vb6_ListViewCtrl_AddItem(hwnd, index, (void*)key, (void*)text, iconIdx, smallIcon);
     if (idx <= 0) return NULL;
     return (void*)memObjNew(VB6_MEMK_LISTITEM, hwnd, idx);
 }
@@ -1427,7 +1583,7 @@ void* vb6_ListView_ListItems_Add(void* hwnd, int32_t index, const wchar_t* key,
 void* vb6_ListView_ColumnHeaders_Add(void* hwnd, int32_t index, const wchar_t* key,
                                      const wchar_t* text, int32_t width, int32_t align) {
     if (!hwnd) return NULL;
-    int32_t idx = vb6_ListView_AddColumn(hwnd, index, (void*)key, (void*)text, width, align);
+    int32_t idx = vb6_ListViewCtrl_AddColumn(hwnd, index, (void*)key, (void*)text, width, align);
     if (idx <= 0) return NULL;
     return (void*)memObjNew(VB6_MEMK_COLUMNHEADER, hwnd, idx);
 }
@@ -1507,6 +1663,26 @@ void* vb6_Toolbar_ButtonAt(void* hwnd, int32_t index) {
     if (!hwnd || index < 1) return NULL;
     if (index > vb6_Toolbar_ButtonCount(hwnd)) return NULL;
     return (void*)memObjNew(VB6_MEMK_BUTTON, hwnd, index);
+}
+
+// ImageCombo1.ComboItems —— ComboItem 集合对象 (owner = 容器真窗口 HWND)。
+void* vb6_ImageCombo_ComboItems(void* hwnd) {
+    if (!hwnd) return NULL;
+    return (void*)memCollNew(VB6_MEMCK_COMBOITEMS, hwnd);
+}
+
+void* vb6_ImageCombo_ItemAt(void* hwnd, int32_t index) {
+    if (!hwnd || index < 1) return NULL;
+    if (index > vb6_ImageCombo_GetItemCount(hwnd)) return NULL;
+    return (void*)memObjNew(VB6_MEMK_COMBOITEM, hwnd, index);
+}
+
+// ImageCombo1.SelectedItem —— 当前选中项对应的 ComboItem 对象 (无选中交 NULL)。
+void* vb6_ImageCombo_SelectedItem(void* hwnd) {
+    if (!hwnd) return NULL;
+    int32_t idx = vb6_ImageCombo_GetSelectedIndex(hwnd);
+    if (idx < 1) return NULL;
+    return vb6_ImageCombo_ItemAt(hwnd, idx);
 }
 
 #endif // _WIN32

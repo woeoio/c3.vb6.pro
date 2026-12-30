@@ -355,8 +355,33 @@ ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_maskededit.c # C30-3:
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_mscomm.c # C30-4: MSComm (Win32 串口 API + 读线程)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_adodc.c # C30-5: Adodc (ACE 底座, ODBC 层)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_grid.c # C30-5: DataGrid (自绘表格)
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_ado.c # b961: native ADODB raw object model
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_winhttp.c # b962: native WinHTTP raw object model
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_msxml.c # b963: native MSXML raw object model
+  # b973: native ScriptControl over QuickJS
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-atom.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-opcode.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-c-atomics.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/quickjs-msvc-atomics.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/builtin-array-fromasync.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/builtin-iterator-zip.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/builtin-iterator-zip-keyed.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/cutils.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/list.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/dtoa.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/dtoa.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libregexp.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libregexp.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libregexp-opcode.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libunicode.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libunicode.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/quickjs/libunicode-table.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6com/vb6com_script.c # b973: native ScriptControl over QuickJS
 ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_mshflexgrid.c # C30-6: MSHFlexGrid (字符串矩阵, 不依赖 ACE)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_teechart.c # C30-10: TeeChart 内置图表 (自绘, 不加载 TeeChart5.ocx)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_imagecombo.c # ImageCombo (原生容器 + 内嵌 owner-draw combo)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_axsite.c
 ${CMAKE_CURRENT_SOURCE_DIR}/src/rtl/core/vb6forms/vb6forms_axcontainer.c   # Fix 148/160 补登记 (遗漏, 改它不会触发 .rc 重编)
     # vb6forms_axsite 按族细分 (2026-09-20): 内部头 + axsite/ 下 5 个族编译单元

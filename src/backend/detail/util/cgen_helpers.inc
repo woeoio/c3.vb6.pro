@@ -185,6 +185,9 @@
     // VB6标识符 → C全局函数名
     // 本模块: vb6_<ProcName>
     // 跨模块(外部): vb6_<ModuleName>_<ProcName>
+    // b970: 类模块里名字形如 `<Implements接口末段>_<成员>` 的过程（Implements 实现）——
+    // COM 包装器适配器要跨 TU 调用它们，定义/声明不能是 static。
+    bool isImplementsProcName(const std::string& procName) const;
     std::string cProcName(const std::string& procName, AccessLevel access,
                           const std::string& sourceModule = "") const;
 
@@ -899,6 +902,8 @@
     static void lineRectFromEndpoints(const FrmControl& ctrl,
                                       int& l, int& t, int& w, int& h);
     void emitShapeLineProps(const FrmControl& ctrl, const std::string& hwndExpr);
+// ImageCombo 设计期初始化: Style/Locked/Indentation/Text (创建后落到 RTL 容器/内嵌 combo 上)。
+void emitImageComboDesignProps(const FrmControl& ctrl, const std::string& hwndExpr);
     // 控件初始化时的句柄表达式: 控件数组走 CtrlArr_GetAt, 其余走 vb6_hwnd_<名>。
     // (Shape/Line 的设计期初始化以前硬写 vb6_hwnd_*, 控件数组那条路会打到空句柄上)
     std::string ctrlHwndExprForInit(const FrmControl& ctrl) const;
@@ -1747,6 +1752,12 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 由 scripts/check_host_pseudo_table.ps1 逐行钉 (含负控)。
     bool hostPseudoBareName(const std::string& pseudoObj, const std::string& memberName,
                             std::string& outRtlName) const;
+    // b938: 设计器模块里一个裸 LHS 标识符是否应改写成宿主伪成员 RTL 全局
+    // (UserControl.Picture / Width / ...)。门与发码侧 IdentifierExpr 同口径：
+    // 无同名局部、无本模块/可见符号、且不是当前 PropertyGet/Function 的返回槽
+    // (否则 `Property Get Picture: Set Picture = ...` 会被误写成全局)。
+    bool designerBareHostPseudoTarget(const std::string& bareLower,
+                                       std::string& outRtlSymbol) const;
     // 裸写的方法行 (只带 HPF_METHOD, 如 Cls/Refresh/OLEDrag): 名字同上, 但**不加**调用的括号
     // —— 由调用点补 (, 值上下文才补 () —— 见 cgen_util_com.cpp 的注释。
     bool hostPseudoMethodRtlName(const std::string& pseudoObj, const std::string& memberName,
@@ -2109,6 +2120,11 @@ std::string comCallObjectToVariant(const std::string& cExpr) const;
     // 依据语义阶段 TypeDecl 在 udtMembers 中登记的 type/typeRefName.
     std::string udtFieldObjCType(const std::string& udtCType,
                                  const std::string& memberLower) const;
+    // b954: UDT 字段 typeRefName 指向带 raw vtable ABI 的类型库 COM 接口/CoClass
+    // (如 b905 CWPic.Tex As Direct3DTexture9) 时为 true。此类字段虽以 void* 存储，
+    // 但调用必须走既有 raw vtable 前期绑定路径，不能被 b954 控件字段晚绑定截胡。
+    bool udtFieldIsRawVtableCom(const std::string& udtCType,
+                                const std::string& memberLower) const;
 
     // ---- 账 #118: 定长串 (String * N) 的长度查询 ----
     // 给定一个表达式, 若它是**定长串**则返回其长度的 C 表达式 (如 "8"), 否则返回空串。

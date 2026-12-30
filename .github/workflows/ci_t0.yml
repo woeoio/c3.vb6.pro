@@ -7,10 +7,10 @@
 # 内容: t0 job = build-once: 构建 C3.exe + 上传 c3-exe artifact + 跑完整 run_t0.ps1
 #   门禁 (语法全量 + smoke e2e, 不分片, 保证 build/syntax/smoke 三段一次到位)。
 #   tests job = 矩阵 fan-out (tier × shard): 复用 c3-exe artifact, 把 run_t1.ps1 (bas 64 任务
-#   + compile) 与 run_t2.ps1 (vbp 8 + GUI 5) 按 -Shard/-ShardTotal 切给多 runner, 每 runner 内
+#   + compile) 与 run_t2.ps1 (vbp 9 + GUI 5) 按 -Shard/-ShardTotal 切给多 runner, 每 runner 内
 #   再 -Jobs 20 并行 (每 worker 独立输出目录) —— 关键路径从 t0→t1→t2 串行压到 t0 + max(shard)。
 #   用例均 cp 自 tests/, tests_github 自包含。shard 数是可调旋钮 (参照 ci.yml 的实测注释)。
-#   examples job = 三个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME)
+#   examples job = 五个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME / APIBible / RMListView)
 #   的 x86 编译 + 3 秒存活冒烟; needs t0 后与 tests 矩阵并行跑, 不拉长主链关键路径。
 # 触发: tag github-test-* / 夜间 cron / 手动 dispatch, 见 on: 块。
 
@@ -230,7 +230,7 @@ jobs:
           #
           # t1: bas 64 任务 (每 runner 内再 -Jobs 20 并行) 是 T0+T1+T2 的主要墙钟 → 切 4 片。
           #     compile 10 + smoke e2e 在 run_t1.ps1 里已锁 shard 1, 其余片自动跳过 (不减检查)。
-          # t2: vbp 8 + GUI 5 = 13 工程编译 → 切 2 片 (每片约 7 例), 再加 -Jobs 并行。
+          # t2: vbp 9 + GUI 5 = 14 工程编译 → 切 2 片 (每片约 7 例), 再加 -Jobs 并行。
           # 分片数按调用次序连续切片, 加用例不必改这里 (总数写不进代码)。
           # 2026-10-24 提速（挂上 objcache 之后的读数，见上面那一步的注释）：bas 四片从
           # 418/271/271/247s 降到 240/207/270/275s ——「每个 runner 自己重编 65 个 RTL .c」
@@ -317,7 +317,7 @@ jobs:
           retention-days: 14
 
   examples:
-    name: "Examples (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME)"
+    name: "Examples (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME / APIBible / RMListView)"
     needs: t0
     runs-on: windows-latest
     timeout-minutes: 30
@@ -367,5 +367,58 @@ jobs:
             output/examples/**/compile.txt
             output/examples/**/smoke.txt
             output/examples/**/c3-error.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  examples-extra:
+    name: "Examples Extra (EPMsystem / ComBoxGrid)"
+    needs: t0
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # 交给脚本的 vswhere 自动发现 vcvarsall (无需显式设置)
+      C3_VCVARSALL: ""
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 下载 C3.exe 产物（来自 T0）
+        uses: actions/download-artifact@v8
+        with:
+          name: c3-exe
+          path: .build/
+
+      - name: 校验下载的 C3.exe
+        run: |
+          & .build\C3.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "downloaded C3.exe broken" }
+
+      - name: Cache C3 incremental obj store (per-job, content-addressed)
+        uses: actions/cache@v6
+        with:
+          path: C:\Users\runneradmin\AppData\Local\C3\objcache
+          key: c3objcache-${{ runner.os }}-examples-extra-${{ hashFiles('src/**', 'CMakeLists.txt', 'cmake/**') }}
+          restore-keys: |
+            c3objcache-${{ runner.os }}-examples-extra-
+            c3objcache-${{ runner.os }}-examples-
+            c3objcache-${{ runner.os }}-t21-
+            c3objcache-${{ runner.os }}-
+
+      - name: 运行实景示例回归（EPMsystem / ComBoxGrid）
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests_github/run_examples.ps1 -Incremental -Verbose -Group extra
+
+      - name: 上传实景示例日志
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: examples-extra-logs
+          path: |
+            output/examples-extra/**/compile.txt
+            output/examples-extra/**/smoke.txt
+            output/examples-extra/**/c3-error.log
           if-no-files-found: warn
           retention-days: 14

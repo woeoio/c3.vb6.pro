@@ -1,0 +1,14 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:/Windows/SysWOW64/stdole2.tlb#OLE Automation
+Reference=*\G{F5078F18-C551-11D3-89B9-0000F81FE221}#3.0#0#C:/Windows/SysWOW64/msxml3.dll#Microsoft XML, v3.0
+Class=cSax2; cSax2.cls
+Class=cLex; cLex.cls
+Class=cDeclH; cDeclH.cls
+Class=cDtd; cDtd.cls
+Class=cRes; cRes.cls
+Class=cErr2; cErr2.cls
+Class=cSch; cSch.cls
+Module=modB972; modB972.bas
+Startup="Sub Main"
+Name="B972"
+ExeName32="B972.exe"

@@ -129,7 +129,12 @@ if ($plEmit -ne 3) { $viol += ('R1-LEFT-EMIT want exactly 3 (the three Panels(i)
 $rtlRoot = Join-Path $Root 'src\rtl'
 $perFile = @{}
 $rtlFiles = 0
+# vendored 第三方源码目录（QuickJS-ng，账：原生 ScriptControl 引擎）：Unicode 数据表里
+# 出现字面量 `0x2540`（U+2540 码位），不是 himetric 折算；它不参与 R2 的 2540 扫描。
+# 只豁免这一个目录，不是放宽名单 —— 第一方 RTL 多一份文件照旧红。
+$vendorSkip = (Join-Path $rtlRoot 'core\quickjs') + '\'
 Get-ChildItem -Path $rtlRoot -Recurse -File -Include *.c, *.h, *.inc | ForEach-Object {
+    if ($_.FullName.StartsWith($vendorSkip, [System.StringComparison]::OrdinalIgnoreCase)) { return }
     $rtlFiles++
     $txt = [System.IO.File]::ReadAllText($_.FullName)
     $n = 0
@@ -410,8 +415,8 @@ if ($minDef -ne 1) { $viol += ('R7-MINW-DEF RTL must define SetPanelMinWidthHm e
 if ($minDecl -ne 1) { $viol += ('R7-MINW-DECL header must declare SetPanelMinWidthHm exactly once, got ' + $minDecl) }
 # 单位这一格用代码形状钉（不靠注释）：排版那一趟必须把 e->width **折**一次才递给 SB_SETPARTS
 # —— 这一行存在就说明存储档不是像素（像素档是第十八刀那一版，它这里直接用 e->width）。
-$unitFold = ([regex]::Matches($sbTxt, 'want\[i\] = e->width > 0 \? vb6_TwipToX\(e->width\)')).Count
-if ($unitFold -ne 1) { $viol += ('R7-UNIT the layout must fold e->width through vb6_TwipToX exactly once (storage is not pixels), got ' + $unitFold) }
+$unitFold = ([regex]::Matches($sbTxt, 'want\[i\] = vb6_TwipToX\(tw\) \+ addPx;')).Count
+if ($unitFold -ne 1) { $viol += ('R7-UNIT the layout must fold e->width (via tw) through vb6_TwipToX exactly once (storage is not pixels), got ' + $unitFold) }
 
 # ---------- R8: 账 #303 (§B132) —— 要占位的那两档各从剩余空间里扣一次，不多不少 ----------
 # 病名（第二十二刀把 getter 改成交排版结果才露面的存量）：`SbLayout` 第一遍把内容档的实测宽写进

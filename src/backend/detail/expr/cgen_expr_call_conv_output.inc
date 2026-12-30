@@ -88,8 +88,11 @@
             args[0] = boxToVariant(node.positional[0].get(), args[0]);
         }
         // Fix 036: Format fallback — 未匹配类型 (Currency/Unknown 等, 非 Variant) 用
-        // vb6_VariantFromValue 包装. Variant 类型无需包装 (已是 vb6_VARIANT).
-        else if (argType != Vb6Type::Variant) {
+        // vb6_VariantFromValue 包装. Variant 类型且 C 侧确是整只 vb6_VARIANT 槽才无需包装；
+        // 若类型推断答 Variant 而实际表达式是 BSTR/数值（如 `vb6_GetControlText(...)`），
+        // 裸传给 vb6_Format 会 C2440，必须同样过装箱站。
+        else if (argType != Vb6Type::Variant
+                 || !isVariantSlot(args[0], node.positional[0].get())) {
             // 装箱走 boxToVariant 权威 (上面 Boolean 档已经是它)
             args[0] = boxToVariant(node.positional[0].get(), args[0]);
         }

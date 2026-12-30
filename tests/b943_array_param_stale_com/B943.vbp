@@ -1,0 +1,8 @@
+Type=Exe
+Reference=*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation
+Reference=*\G{00000201-0000-0010-8000-00AA006D2EA4}#2.1#0#C:\Program Files\Common Files\system\ado\msado21.tlb#Microsoft ActiveX Data Objects 2.1 Library
+Class=Cls943; Cls943.cls
+Module=Mod943; Mod943.bas
+Startup="Sub Main"
+ExeName32="B943Res.exe"
+Name="B943"

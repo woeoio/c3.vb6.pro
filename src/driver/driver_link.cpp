@@ -87,6 +87,14 @@ static void addFormsSources(MsvcDriverOptions& opts, const std::string& rtlDir) 
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_mshflexgrid.c");
     // ai/029 C30-10: TeeChart 内置图表 —— 同第六处登记（少这一行 = 解包/内嵌都对，cl 不编它）。
     opts.sourceFiles.push_back(rtlDir + "/vb6forms_teechart.c");
+    // ImageCombo —— 同第六处登记（少这一行 = 解包/内嵌都对，cl 不编它）。
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_imagecombo.c");
+    // b961: native ADODB object model (raw IDispatch + ODBC, no msado*.dll/OCX).
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_ado.c");
+    // b962: native WinHTTP (raw IDispatch over winhttp.dll, no winhttpcom.dll).
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_winhttp.c");
+    // b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP, version-agnostic).
+    opts.sourceFiles.push_back(rtlDir + "/vb6forms_msxml.c");
     // 2026-10-06: Form/Printer 绘图方法家族 (PSet/Line/Circle/Point/Cls) ——
     // **第六处登记**。前五处 (c3rtl.rc / rtl_embedded.hpp 的 ID /
     // rtl_embedded.cpp 的清单 / vb6forms.h 的挂头 / .h 自身) 全对时,
@@ -895,6 +903,12 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     // C30-10: 内置正则引擎（CreateObject("VBScript.RegExp") 抢先拦截，不加载 vbscript.dll）
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_regexp.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_dict.c");
+    // b973: native ScriptControl over QuickJS (MSScriptControl.ScriptControl)
+    msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_script.c");
+    msvcOpts.sourceFiles.push_back(rtlDir + "/quickjs.c");
+    msvcOpts.sourceFiles.push_back(rtlDir + "/libregexp.c");
+    msvcOpts.sourceFiles.push_back(rtlDir + "/libunicode.c");
+    msvcOpts.sourceFiles.push_back(rtlDir + "/dtoa.c");
     // C30-11: 内置 Scripting.FileSystemObject（默认关，C3_FSO_NATIVE=1 开启）
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_fso.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6_di_stubs.c");
@@ -1217,6 +1231,7 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
                 maniFile << "    </dependentAssembly>\n";
                 maniFile << "  </dependency>\n";
                 if (!legacyUserResNoManifest) {
+                    if (!options.dpiUnaware) {
                     // 第363刀: DPI-aware (System)。VB6 IDE 生成的 manifest 一直带这一段
                     // (实测参考样本 D:\vb_yqt4qPac\ComCtlsDemo\ComCtlsDemo.exe 偏移 5060936)，
                     // C3 之前只有 comctl6 那一档 ⇒ 高 DPI 屏上 VB6 版清晰、C3 版被位图拉伸发糊。
@@ -1229,6 +1244,7 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
                     maniFile << "      <dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">true</dpiAware>\n";
                     maniFile << "    </windowsSettings>\n";
                     maniFile << "  </application>\n";
+                    }
                 }
                 maniFile << "</assembly>\n";
             }

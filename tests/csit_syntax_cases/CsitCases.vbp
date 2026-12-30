@@ -1,0 +1,8 @@
+Type=Exe
+Module=modMain; modMain.bas
+Module=modOther; modOther.bas
+Class=Helper; Helper.cls
+Form=frmLine.frm
+Startup="Sub Main"
+Name="CsitCases"
+ExeName32="CsitCases.exe"

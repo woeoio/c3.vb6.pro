@@ -3,12 +3,14 @@
 // 内容 = 原文件第 398~623 行，逐行未改。
 
     // 2. IDispatch方法描述表
+    // b970: 档位答案的唯一调用点收进 lambda（门 R4 只认 cDispatchArgVt 一处站点）
+    auto dispatchArgVtOf = [&](const ParameterInfo& p) { return cDispatchArgVt(p); };
     for (auto& cc : coClasses) {
         std::string clsId = cIdent(cc.moduleName);
         std::string methodsVar = "g_vb6_disp_" + clsId + "Methods";
 
         // Fix 099: 有 Public 字段 (无方法) 时也要生成表 —— 字段被暴露为 Property Get/Let
-        if (cc.publicMethodNames.empty() && cc.publicFields.empty()) {
+        if (cc.publicMethodNames.empty() && cc.publicFields.empty() && cc.implMethods.empty()) {
             continue;  // No public methods/fields - skip method table
         }
 
@@ -96,7 +98,7 @@ std::string wideName = "L\"" + bareName + "\"";
                     std::string init;
                     for (size_t pi = 0; pi < nPrm; pi++) {
                         if (!init.empty()) init += ", ";
-                        init += cDispatchArgVt(methodSym->P().params[pi]);
+                        init += dispatchArgVtOf(methodSym->P().params[pi]);
                     }
                     // 名字直接从 invokeName 派生 —— invokeName 本来就是全模块唯一的真符号，
                     // 再拼一遍类名/后缀就是第二套命名口径。
@@ -110,6 +112,31 @@ std::string wideName = "L\"" + bareName + "\"";
                         ", " + std::to_string(invkind) + ", " + invokeName + ", " + argVtRef + ", " +
                         (argVtRef == "NULL" ? std::string("0")
                              : std::to_string((int)methodSym->P().params.size())) + " },");
+        }
+
+        // b970: Implements 的 typelib 接口成员行（名字=接口成员名, DISPID=真 DISPID; 带声明档数组）
+        for (auto& im : cc.implMethods) {
+            std::string ifaceShort = im.ifaceName;
+            size_t idot = ifaceShort.rfind('.');
+            if (idot != std::string::npos) ifaceShort = ifaceShort.substr(idot + 1);
+            std::string ifaceId = cIdent(ifaceShort);
+            std::string adapter = "vb6_disp_" + clsId + "_impl_" + ifaceId + "_" + cIdent(im.memberName) + "_invoke";
+            int invkind = im.sig.isPropertyGet ? 2 : (im.sig.isPropertyPut ? 4 : 1);
+            std::string argVtRef = "vb6_avt_" + adapter;
+            {
+                const size_t nprm = im.sig.params.size();
+                std::string init;
+                for (size_t pi = 0; pi < nprm; pi++) {
+                    if (!init.empty()) init += ", ";
+                    init += dispatchArgVtOf(im.sig.params[pi]);
+                }
+                if (nprm == 0) init = "0";
+                argVtArrayLines.push_back("static const VARTYPE " + argVtRef + "["
+                                          + std::to_string(nprm ? (int)nprm : 1) + "] = { " + init + " };");
+            }
+            methodRowLines.push_back("{ L\"" + im.memberName + "\", " + std::to_string((int32_t)im.sig.memid)
+                                     + ", " + std::to_string(invkind) + ", " + adapter + ", " + argVtRef + ", "
+                                     + std::to_string((int)im.sig.params.size()) + " },");
         }
 
         for (auto& arrayLine : argVtArrayLines) entry.emitLine(arrayLine);
@@ -286,11 +313,11 @@ std::string wideName = "L\"" + bareName + "\"";
         entry.emitLine("NULL,  /* dispatchVtable */");
         // Fix 099: Public 字段占 2 条 (Get + Let), methodCount 要把它们算进去 —
         // GetIDsOfNames / Invoke 都是遍历 methods[0..methodCount) 匹配的.
-        if (cc.publicMethodNames.empty() && cc.publicFields.empty()) {
+        if (cc.publicMethodNames.empty() && cc.publicFields.empty() && cc.implMethods.empty()) {
             entry.emitLine("0,  /* methodCount */");
             entry.emitLine("NULL,  /* methods */");
         } else {
-            size_t totalMethodEntries = cc.publicMethodNames.size() + cc.publicFields.size() * 2;
+            size_t totalMethodEntries = cc.publicMethodNames.size() + cc.publicFields.size() * 2 + cc.implMethods.size();
             entry.emitLine(std::to_string(totalMethodEntries) + ",  /* methodCount */");
             entry.emitLine("g_vb6_disp_" + clsId + "Methods,  /* methods */");
         }

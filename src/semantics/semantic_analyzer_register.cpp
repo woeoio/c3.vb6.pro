@@ -267,6 +267,34 @@ void SemanticAnalyzer::registerConstant(ConstDecl& decl) {
                     if (sym->type == Vb6Type::Unknown)
                         sym->type = Vb6Type::String;
                 }
+            } else if (bin43->op == BinaryOp::Add || bin43->op == BinaryOp::Sub
+                || bin43->op == BinaryOp::Mul || bin43->op == BinaryOp::IntDiv
+                || bin43->op == BinaryOp::Mod) {
+                // b954: 整型常量算术表达式（WMDG_NOTIFY = WM_USER + 20 等）。
+                // 之前只折位运算，算术常量跨模块使用时 type 仍为 Variant，
+                // 使用点会被错包成 vb6_VariantToLong(常量) / 常量本身。
+                int64_t l43 = 0, r43 = 0;
+                if (fold43(bin43->left.get(), &l43)
+                    && fold43(bin43->right.get(), &r43)) {
+                    if ((bin43->op == BinaryOp::IntDiv || bin43->op == BinaryOp::Mod)
+                        && r43 == 0) {
+                        // 除零交给运行期报错，常量不折叠。
+                    } else {
+                        int64_t v43 = 0;
+                        switch (bin43->op) {
+                            case BinaryOp::Add:    v43 = l43 + r43; break;
+                            case BinaryOp::Sub:    v43 = l43 - r43; break;
+                            case BinaryOp::Mul:    v43 = l43 * r43; break;
+                            case BinaryOp::IntDiv: v43 = l43 / r43; break;
+                            default:               v43 = l43 % r43; break;
+                        }
+                        sym->hasConstValue = true;
+                        sym->constType = Vb6Type::Long;
+                        sym->constIntValue = v43;
+                        if (sym->type == Vb6Type::Unknown)
+                            sym->type = Vb6Type::Long;
+                    }
+                }
             } else if (bin43->op == BinaryOp::Or || bin43->op == BinaryOp::And
                 || bin43->op == BinaryOp::Xor) {
                 int64_t l43 = 0, r43 = 0;

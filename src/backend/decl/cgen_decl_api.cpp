@@ -684,7 +684,7 @@ void CCodeGen::visit(DeclareDecl& node) {
     if (cFuncIdent != callTarget) {
         h_.emitLine("#ifndef " + cFuncIdent);
         if (!isStaticDecl && !aliasedCall) emitLdlWrapper();
-        h_.emitLine("#define " + cFuncIdent + " " + callTarget);
+        h_.emitLine("#define " + cFuncIdent + "(...) " + callTarget + "(__VA_ARGS__)");
         h_.emitLine("#endif");
     }
 }

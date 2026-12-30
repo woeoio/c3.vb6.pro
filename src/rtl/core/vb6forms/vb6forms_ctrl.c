@@ -69,6 +69,8 @@ void vb6_SetControlText(void* hwnd, void* bstr) {
         // 尝试作为BSTR处理 (VB6字符串)
         BSTR bs = (BSTR)bstr;
         SetWindowTextW((HWND)hwnd, bs);
+        extern void vb6_MDI_UpdateFrameCaption(void* child);
+        vb6_MDI_UpdateFrameCaption(hwnd);   /* MDI 子窗 Caption → 合并到 MDI 框架标题 */
         // Label AutoSize=-1: 按新标题实际宽度调整静态框宽度 (否则 .ctl 里
         // 只给了 90 缇宽度的 lblTitle 会把 "关于软件" 裁得只剩 1 个像素)。
         if (GetPropW((HWND)hwnd, L"VB6_AutoSize")) {
@@ -159,6 +161,25 @@ void vb6_SetOptionValue(void* hwnd, int value) {
         if (parent)
             SendMessageW(parent, WM_COMMAND,
                          MAKEWPARAM((WORD)GetDlgCtrlID(hw), BN_CLICKED), (LPARAM)hw);
+    }
+}
+
+// CommandButton.Value 在 VB6 是 Boolean：默认属性/控件值是 Value（不是 Caption）。
+// 读：按下态返回 True(-1)；写：非 0 等价于触发一次 Click（发 BN_CLICKED，事件链与
+// 鼠标点击/BM_CLICK 相同，由窗体 WndProc 统一派发给 _Click 处理器）。
+int vb6_GetCommandValue(void* hwnd) {
+    if (!hwnd) return 0;
+    return (SendMessageW((HWND)hwnd, BM_GETSTATE, 0, 0) & BST_PUSHED) ? -1 : 0;
+}
+
+void vb6_SetCommandValue(void* hwnd, int value) {
+    if (!hwnd || !value) return;
+    HWND hw = (HWND)hwnd;
+    if (vb6_Form_IsLoading(hw)) return;
+    HWND parent = GetParent(hw);
+    if (parent) {
+        SendMessageW(parent, WM_COMMAND,
+                     MAKEWPARAM((WORD)GetDlgCtrlID(hw), BN_CLICKED), (LPARAM)hw);
     }
 }
 
@@ -311,6 +332,12 @@ double vb6_GeomCacheRead(void* hwnd, int slot, int actualPx, int32_t mode, doubl
     HANDLE hv = GetPropW((HWND)hwnd, vb6_GeomSlotName(slot));
     if (!hv) return fallback;
     int v = (int)(((INT_PTR)hv - 1) / 2);
+    /* b956: 控件窗口被原生 SetWindowPos/ShowWindow 收成 0x0 时（ComBoxGrid
+       HideDropDown 末尾 `SetWindowPos(..., 0,0,0,0, SWP_HIDEWINDOW)` 就会），
+       VB 侧属性 Width/Height/Top/Left 仍保持上次赋值，不该把 0 像素投影当成
+       "别人挪过" 而回落成 0 —— 否则再次打开用 `Width/12` 算出 0 尺寸的下拉框。
+       仅 0 像素这一档保留缓存值；非零尺寸仍按投影口径自愈。 */
+    if (actualPx == 0) return (double)v;
     /* slot & 1 = 竖直那一轴（TOP/HEIGHT 都是奇数档），与下面各 getter 传 vert 的口径一致 */
     if (vb6_ScaleUserToPx((double)v, mode, slot & 1) != actualPx) return fallback;
     return (double)v;

@@ -28,6 +28,7 @@ static void vb6_coll_dropHostWrap(vb6_VARIANT* v) {
 void* vb6_Collection_New(void) {
     vb6_CollRec* c = (vb6_CollRec*)calloc(1, sizeof(vb6_CollRec));
     if (c) { c->tag = VB6_UC_COLL_TAG; c->refs = 1; }
+    vb6_ucIdentityBump();   /* b944: Host_IsHostObject 的按指针缓存随集合生命周期失效 */
     return c;
 }
 
@@ -69,6 +70,7 @@ int32_t vb6_Collection_Release(void* p) {
     free(c->keys);
     c->items = NULL; c->keys = NULL; c->count = 0; c->cap = 0;
     c->tag = 0;   /* 先撕标再 free: 第二发 Release 不再认它 */
+    vb6_ucIdentityBump();
     free(c);
     return 1;
 }

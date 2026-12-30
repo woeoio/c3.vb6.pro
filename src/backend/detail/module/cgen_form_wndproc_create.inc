@@ -218,8 +218,13 @@
     // 且平涂色硬编码 COLOR_BTNFACE 而非 BackColor。VB6 语义 = BackColor 铺满 +
     // Picture 原尺寸锚定 0,0 (不拉伸, 控件之下)。
     {
-        auto picIt = frmDesc.formControl.properties.find("Picture");
-        if (picIt != frmDesc.formControl.properties.end() && picIt->second.type == FrmValueType::FrxReference && frxLoaded) {
+        // 无条件发 WM_ERASEBKGND：设计期 Picture 只占一半场景，运行期
+        // `Me.Picture = LoadPicture(...)`（企业人事管理系统 MDIForm_Load 设 bg.jpg）
+        // 同样要靠 RTL 按当前 BackColor + Picture 擦背景；以前只有设计期带 .frx
+        // 图片的窗体才有这条，MDI 主窗因而永远画不出背景图。
+        bool hasDesignPic = (frmDesc.formControl.properties.find("Picture") !=
+                             frmDesc.formControl.properties.end());
+        (void)hasDesignPic;
             c_.emitLine("case WM_ERASEBKGND: {");
             c_.indent();
             // Fix <vbeclipse> 2026-10-07: AutoRedraw 窗体不改页面 — 记忆 DC 是唯一真相,
@@ -229,7 +234,6 @@
             c_.emitLine("return vb6_FormEraseBackground(hwnd, (void*)(HDC)(WPARAM)wParam);");
             c_.dedent();
             c_.emitLine("}");
-        }
     }
 
     // Fix 187: STATIC 类子控件 (picBackColor 等色块/Label) 通过 WM_CTLCOLORSTATIC
@@ -526,6 +530,37 @@
                 c_.dedent();
                 c_.emitLine("}");
             }
+        } else if (ctrl.controlType == FrmControlType::ImageCombo) {
+            // ImageCombo 事件由内嵌 combo 的 WM_COMMAND 经 RTL 容器转发上来 (LOWORD=控件 ID):
+            //   CBN_SELCHANGE(1) -> Click + Change (VB6 选中项变化两者都发)
+            //   CBN_EDITCHANGE(5) -> Change
+            //   CBN_DROPDOWN(7) -> Dropdown
+            {
+                std::string clickFn = eventHandlerFn(ctrl.controlName, "_Click");
+                if (!clickFn.empty()) {
+                    c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 1) {");
+                    c_.indent();
+                    c_.emitLine("{ extern void " + clickFn + "(); " + clickFn + "(); }");
+                    c_.dedent();
+                    c_.emitLine("}");
+                }
+                std::string changeFn = eventHandlerFn(ctrl.controlName, "_Change");
+                if (!changeFn.empty()) {
+                    c_.emitLine("if (id == " + std::to_string(ctrlId) + " && (code == 1 || code == 5)) {");
+                    c_.indent();
+                    c_.emitLine("{ extern void " + changeFn + "(); " + changeFn + "(); }");
+                    c_.dedent();
+                    c_.emitLine("}");
+                }
+                std::string dropFn = eventHandlerFn(ctrl.controlName, "_Dropdown");
+                if (!dropFn.empty()) {
+                    c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 7) {");
+                    c_.indent();
+                    c_.emitLine("{ extern void " + dropFn + "(); " + dropFn + "(); }");
+                    c_.dedent();
+                    c_.emitLine("}");
+                }
+            }
         } else if (ctrl.controlType == FrmControlType::ComboBox) {
             // P14.4.1: CBN_SELCHANGE (code=1) -> _Click() (仅当处理器存在时)
             if (symTab_.lookup(ctrl.controlName + "_Click")) {
@@ -693,6 +728,37 @@
                     c_.emitLine("{ extern void " + dblClickFn + "(); " + dblClickFn + "(); }");
                     c_.dedent();
                     c_.emitLine("}");
+                }
+            } else if (ctrlType == FrmControlType::ImageCombo) {
+                // 与 ComboBox 同型: 选择/编辑/下拉通知都已由 RTL 容器按控件 ID 转发上来。
+                {
+                    auto* clickSym = symTab_.lookup(varLower + "_click");
+                    if (clickSym) {
+                        std::string clickFn = cProcName(clickSym->name, AccessLevel::Private);
+                        c_.emitLine("if (code == 1 && " + varName + " != NULL && " + varName + " == hCtrlWE) {");
+                        c_.indent();
+                        c_.emitLine("{ extern void " + clickFn + "(); " + clickFn + "(); }");
+                        c_.dedent();
+                        c_.emitLine("}");
+                    }
+                    auto* changeSym = symTab_.lookup(varLower + "_change");
+                    if (changeSym) {
+                        std::string changeFn = cProcName(changeSym->name, AccessLevel::Private);
+                        c_.emitLine("if ((code == 1 || code == 5) && " + varName + " != NULL && " + varName + " == hCtrlWE) {");
+                        c_.indent();
+                        c_.emitLine("{ extern void " + changeFn + "(); " + changeFn + "(); }");
+                        c_.dedent();
+                        c_.emitLine("}");
+                    }
+                    auto* dropSym = symTab_.lookup(varLower + "_dropdown");
+                    if (dropSym) {
+                        std::string dropFn = cProcName(dropSym->name, AccessLevel::Private);
+                        c_.emitLine("if (code == 7 && " + varName + " != NULL && " + varName + " == hCtrlWE) {");
+                        c_.indent();
+                        c_.emitLine("{ extern void " + dropFn + "(); " + dropFn + "(); }");
+                        c_.dedent();
+                        c_.emitLine("}");
+                    }
                 }
             } else if (ctrlType == FrmControlType::ComboBox) {
                 // CBN_SELCHANGE (code=1) → _Click()

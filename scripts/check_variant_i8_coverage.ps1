@@ -75,7 +75,9 @@ $must = @(
     # [STATIC] variant_i8_coverage 当场红（I8 / Decimal / I1 / UI2 四档「谁都没认领」）。
     # 补的不是名单而是**档**: VT_I8 落 default 会被 vb6_VariantToLong 截/抛 94 而 LongLong
     # 的 Str$ 该出 " 1099511627776"，所以三枚扩展档现在各有真臂（见 vb6_StrV）。
-    "vb6_StrV"
+    "vb6_StrV",
+    # b961: native ADO argument/variant text helpers (raw VT table; I8/Decimal/I1/UI2 all have real arms)
+    "adoVariantToNewStr", "adoArgLong"
 )
 $exempt = @{
     "vb6_CDec" = "两架构读数本来就相同（CStr(CDec(整数)) 今天就是空串），缺的不是这一档 -> 另立 §B141"
@@ -123,7 +125,8 @@ $decMust = @(
     "vb6_FileVariantText",
     # §11.262: Str(变体槽) 的 Decimal 臂 —— vb6_DecimalToR8 换算后按 Str 尾巴出字（无真机
     # oracle，VB6 的 Variant 装不进 CDec，但本刀的表里确实写了这一臂，所以挂进 must）。
-    "vb6_StrV"
+    "vb6_StrV",
+    "adoVariantToNewStr", "adoArgLong"
 )
 $decExempt = @{
     # 账 #305 §B145: 这一格撤掉——那张 vt 表整个搬进 vb6_VariantPackBorrow(它现在两档都答)，
@@ -163,7 +166,8 @@ $smMust = @(
     # Print#/Write# 的 Variant 档: VT_I1 / VT_UI2 各有独立一臂(不再被 _Generic 接成 VT_I4)
     "vb6_FileVariantText",
     # §11.262: Str(变体槽) 的 SByte / UInteger 两臂（真 VB6 无 oracle，口径按 Long 的十进制短形式）
-    "vb6_StrV"
+    "vb6_StrV",
+    "adoVariantToNewStr", "adoArgLong"
 )
 $smExempt = @{
     "vb6_CDec"            = "造 Decimal 的那一档不是读表；补它等于把同一个问题抄第二遍（与 decExempt 同理由）"

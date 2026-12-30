@@ -92,6 +92,9 @@ vb6_VARIANT vb6_LoadResData(vb6_VARIANT resourceId, vb6_VARIANT resourceType);
 vb6_VARIANT vb6_LoadResPicture(vb6_VARIANT resourceId, vb6_VARIANT resourceType);
 vb6_VARIANT vb6_LoadResString(vb6_VARIANT resourceId);
 
+// VB6 全局资源对象 `VB.Global` (IDispatch 单例，支持 LoadResData/LoadResPicture/LoadResString)
+extern void* vb6_VB_Global;
+
 #ifdef __cplusplus
 }
 #endif

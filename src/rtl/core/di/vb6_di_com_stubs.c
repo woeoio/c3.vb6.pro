@@ -378,3 +378,35 @@ void __stdcall vb6_di_VariantInit(void* pvarg) {
 intptr_t __stdcall vb6_di_VariantTimeToSystemTime(double vTime, void* lpSystemTime) {
     return ((intptr_t (WINAPI *)(double, void*))VariantTimeToSystemTime)(vTime, lpSystemTime);
 }
+/* DeregisterEventSource */
+intptr_t __stdcall vb6_di_DeregisterEventSource(intptr_t hEventLog) {
+    return ((intptr_t (WINAPI *)(intptr_t))DeregisterEventSource)(hEventLog);
+}
+/* RegDeleteKeyA */
+intptr_t __stdcall vb6_di_RegDeleteKeyA(intptr_t hKey, BSTR lpSubKey) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))RegDeleteKeyA)(hKey, lpSubKey);
+}
+/* RegEnumValueA */
+intptr_t __stdcall vb6_di_RegEnumValueA(intptr_t hKey, intptr_t dwIndex, BSTR lpValueName, int32_t* lpcbValueName, intptr_t lpReserved, int32_t* lpType, void* lpData, int32_t* lpcbData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, BSTR, int32_t*, intptr_t, int32_t*, void*, int32_t*))RegEnumValueA)(hKey, dwIndex, lpValueName, lpcbValueName, lpReserved, lpType, lpData, lpcbData);
+}
+/* RegisterEventSourceA */
+intptr_t __stdcall vb6_di_RegisterEventSourceA(intptr_t lpUNCServerName, BSTR lpSourceName) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))RegisterEventSourceA)(lpUNCServerName, lpSourceName);
+}
+/* ReportEventA */
+intptr_t __stdcall vb6_di_ReportEventA(intptr_t hEventLog, intptr_t wType, intptr_t wCategory, intptr_t dwEventID, intptr_t lpUserSid, intptr_t wNumStrings, intptr_t dwDataSize, int32_t* lpStrings, intptr_t lpRawData) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, int32_t*, intptr_t))ReportEventA)(hEventLog, wType, wCategory, dwEventID, lpUserSid, wNumStrings, dwDataSize, lpStrings, lpRawData);
+}
+/* EBuilder EBComOBJ (RegObj.cls): RegOpenKeyA */
+intptr_t __stdcall vb6_di_RegOpenKeyA(int32_t hKey, BSTR lpSubKey, int32_t* phkResult) {
+    return ((intptr_t (WINAPI *)(int32_t, BSTR, int32_t*))RegOpenKeyA)(hKey, lpSubKey, phkResult);
+}
+/* EBuilder EBComOBJ (SYSObj.cls): LookupPrivilegeValueA */
+intptr_t __stdcall vb6_di_LookupPrivilegeValueA(BSTR lpSystemName, BSTR lpName, void* lpLuid) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, void*))LookupPrivilegeValueA)(lpSystemName, lpName, lpLuid);
+}
+/* CS Internet Tools (PRO.bas): RegCreateKeyA */
+intptr_t __stdcall vb6_di_RegCreateKeyA(intptr_t hKey, BSTR lpszSubKey, int32_t* phkResult) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, int32_t*))RegCreateKeyA)(hKey, lpszSubKey, phkResult);
+}

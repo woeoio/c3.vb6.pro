@@ -6,7 +6,7 @@
     const vb6_VARIANT* v = (const vb6_VARIANT*)inV;
     if (!obj || !name) return 0;
     if (IsWindow((HWND)obj) && vb6_FormPublicSetProp(obj, name, v)) return 1;
-    if (vb6_uc_isFont(obj)) {
+    if (vb6_UC_IsFont(obj)) {
         /* 账 #305 第二百七十六刀: 与读侧同一口径 —— 认得就写、认不出先报数再答
            (「写入被忽略」这件事本身与改前一字不差, 只是从此响亮)。
            `Font.hFont = x` 到不了这里: 它在 vb6com_invoke.c 那条 kind 5 臂就被按
@@ -77,6 +77,16 @@
     }
     if (_wcsicmp(name, L"Caption") == 0 || _wcsicmp(name, L"Text") == 0) {
         BSTR s = vb6_ho_variantToBstr(v);
+        /* 账 b951: TabDlg.SSTab 的 `.Caption = s` 写的是当前页标签 (与读侧同一处权威);
+           SysTabControl32 的窗口文本不是标签文字, 原先 SetWindowTextW 改不到标签。 */
+        if (_wcsicmp(name, L"Caption") == 0 && IsWindow((HWND)obj)) {
+            wchar_t clsCapS[64] = {0};
+            GetClassNameW((HWND)obj, clsCapS, 63);
+            if (_wcsicmp(clsCapS, L"SysTabControl32") == 0) {
+                vb6_SSTab_SetTabCaption(obj, vb6_SSTab_GetTab(obj), (void*)s);
+                return 1;
+            }
+        }
         if (s) SetWindowTextW((HWND)obj, s);
         InvalidateRect((HWND)obj, NULL, TRUE);
         return 1;
@@ -285,6 +295,11 @@
     {
         extern int32_t vb6_TChart_HostSetProp(void*, const wchar_t*, const void*);
         if (vb6_TChart_HostSetProp(obj, name, v)) return 1;
+    }
+    /* DataGrid 写面（Bookmark / DataSource / 列数 / 滚动条等）。 */
+    {
+        extern int32_t vb6_DataGrid_HostSetProp(void*, const wchar_t*, const void*);
+        if (vb6_DataGrid_HostSetProp(obj, name, v)) return 1;
     }
 
     /* 账 #305 第二百六十二刀 (丙): 同 Call 那条 —— 不认识的属性名以前静默忽略。 */

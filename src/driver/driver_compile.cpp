@@ -93,11 +93,74 @@ CompileResult Driver::compile(const CompileOptions& options) {
     CompileOptions effectiveOpts = options;
     if (options.sourceFiles.size() == 1) {
         const auto& srcFile = options.sourceFiles[0];
+        bool isVbg = false;
+        std::string projectInput = srcFile;
+        std::vector<std::string> groupProjects;  // every `Project=` member of a .vbg
         if (srcFile.size() >= 4 &&
+            (srcFile.compare(srcFile.size()-4, 4, ".vbg") == 0 ||
+             srcFile.compare(srcFile.size()-4, 4, ".VBG") == 0)) {
+            isVbg = true;
+        }
+        if (isVbg) {
+            // b954: VB6 project group (.vbg) entry. A group is a tiny text descriptor;
+            // compile its StartupProject (fallback: first Project=) resolved next to
+            // the .vbg file. This keeps C3 usable with grpTestDGC.vbg directly.
+            std::string startup;
+            std::string firstProject;
+            std::ifstream vbgIn(std::filesystem::u8path(srcFile), std::ios::binary);
+            std::string line;
+            bool firstLine = true;
+            while (std::getline(vbgIn, line)) {
+                if (firstLine && line.size() >= 3 &&
+                    (unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB &&
+                    (unsigned char)line[2] == 0xBF) {
+                    line.erase(0, 3);
+                }
+                firstLine = false;
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                auto eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                std::string key = line.substr(0, eq);
+                std::string val = line.substr(eq + 1);
+                auto trim = [](std::string& s) {
+                    const char* ws = " \t\r\n\"";
+                    auto b = s.find_first_not_of(ws);
+                    auto e = s.find_last_not_of(ws);
+                    s = (b == std::string::npos) ? std::string() : s.substr(b, e - b + 1);
+                };
+                trim(key);
+                trim(val);
+                std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+                if (key == "startupproject" && !val.empty()) startup = val;
+                else if (key == "project" && !val.empty()) {
+                    groupProjects.push_back(val);
+                    if (firstProject.empty()) firstProject = val;
+                }
+            }
+            if (startup.empty()) startup = firstProject;
+            if (startup.empty()) {
+                std::cerr << "C3: 错误: .vbg文件中没有StartupProject/Project: " << srcFile << std::endl;
+                result.errorCount = 1;
+                return result;
+            }
+            std::filesystem::path vbpPath = std::filesystem::u8path(srcFile).parent_path()
+                / std::filesystem::u8path(startup);
+            if (!std::filesystem::exists(vbpPath)) {
+                std::cerr << "C3: 错误: .vbg引用的工程不存在: " << pathToUtf8(vbpPath) << std::endl;
+                result.errorCount = 1;
+                return result;
+            }
+            projectInput = pathToUtf8(vbpPath);
+            if (options.verbose) {
+                std::cout << "C3: 加载工程组: " << srcFile << " -> " << startup << std::endl;
+            }
+        }
+        bool isVbp = srcFile.size() >= 4 &&
             (srcFile.compare(srcFile.size()-4, 4, ".vbp") == 0 ||
-             srcFile.compare(srcFile.size()-4, 4, ".VBP") == 0)) {
+             srcFile.compare(srcFile.size()-4, 4, ".VBP") == 0);
+        if (isVbp || isVbg) {
 
-            VbpProject project = VbpParser::parse(srcFile);
+            VbpProject project = VbpParser::parse(projectInput);
             if (project.sources.empty()) {
                 std::cerr << "C3: 错误: .vbp文件中没有源文件: " << srcFile << std::endl;
                 result.errorCount = 1;
@@ -139,6 +202,86 @@ CompileResult Driver::compile(const CompileOptions& options) {
                               << " (" << refProject.sources.size() << " 个源文件)" << std::endl;
                 }
             }
+            // EBuilder (.vbg): project-group source references.
+            // A startup project whose `Reference=*\G{...}#...#EBComOBJ\EBComOBJ.dll#`
+            // names a group member's ActiveX output binds to that member's *source* in
+            // the VB6 IDE project group. Fold the member's sources into this compile
+            // (same as projectRefs above) and drop the binary typelib reference, so the
+            // result is one exe that directly calls the vbp source without shipping or
+            // registering an ActiveX DLL.
+            if (isVbg && !groupProjects.empty()) {
+                auto baseLower = [](const std::string& p) {
+                    std::string s = p;
+                    auto pos = s.find_last_of("\\/");
+                    if (pos != std::string::npos) s = s.substr(pos + 1);
+                    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+                    return s;
+                };
+                auto normPathLower = [](std::filesystem::path p) {
+                    std::string s = pathToUtf8(p.lexically_normal());
+                    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+                    return s;
+                };
+                const std::string startupNorm = normPathLower(std::filesystem::u8path(projectInput));
+                std::vector<std::string> foldedOutputs;  // member output basenames consumed by Reference=
+                for (const auto& grpRel : groupProjects) {
+                    auto grpAbs = std::filesystem::u8path(srcFile).parent_path()
+                        / std::filesystem::u8path(grpRel);
+                    if (!std::filesystem::exists(grpAbs)) continue;
+                    if (normPathLower(grpAbs) == startupNorm) continue;
+                    VbpProject member = VbpParser::parse(pathToUtf8(grpAbs));
+                    std::vector<std::string> memberOuts;
+                    if (!member.exeName.empty()) memberOuts.push_back(baseLower(member.exeName));
+                    if (!member.projectName.empty()) {
+                        std::string pn = member.projectName;
+                        std::transform(pn.begin(), pn.end(), pn.begin(), ::tolower);
+                        memberOuts.push_back(pn + ".dll");
+                        memberOuts.push_back(pn + ".exe");
+                    }
+                    // Is this member referenced by the startup project's binary Reference= lines?
+                    bool referenced = false;
+                    for (const auto& ref : project.references) {
+                        if (ref.path.empty()) continue;
+                        const std::string rb = baseLower(ref.path);
+                        for (const auto& mo : memberOuts) {
+                            if (!mo.empty() && rb == mo) { referenced = true; break; }
+                        }
+                        if (referenced) break;
+                    }
+                    if (!referenced) continue;
+                    for (const auto& mo : memberOuts) foldedOutputs.push_back(mo);
+                    for (const auto& entry : member.sources) {
+                        effectiveOpts.sourceFiles.push_back(
+                            pathToUtf8(member.resolvePath(entry.filePath)));
+                    }
+                    for (const auto& entry : member.sources) {
+                        if (!entry.clsidStr.empty()) {
+                            std::string lowerName = entry.moduleName;
+                            std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
+                            classClsidMap_[lowerName] = entry.clsidStr;
+                        }
+                    }
+                    if (options.verbose) {
+                        std::cout << "C3: project group source reference " << grpRel
+                                  << " (" << member.sources.size() << " 个源文件)" << std::endl;
+                    }
+                }
+                if (!foldedOutputs.empty()) {
+                    // Drop the matching binary Reference= entries so the typelib import
+                    // pipeline does not also try to load the ActiveX DLL.
+                    project.references.erase(
+                        std::remove_if(project.references.begin(), project.references.end(),
+                            [&](const VbpProject::Reference& ref) {
+                                if (ref.path.empty()) return false;
+                                const std::string rb = baseLower(ref.path);
+                                for (const auto& mo : foldedOutputs) {
+                                    if (!mo.empty() && rb == mo) return true;
+                                }
+                                return false;
+                            }),
+                        project.references.end());
+                }
+            }
             for (const auto& entry : project.sources) {
                 auto absPath = project.resolvePath(entry.filePath);
                 effectiveOpts.sourceFiles.push_back(pathToUtf8(absPath));
@@ -164,7 +307,7 @@ CompileResult Driver::compile(const CompileOptions& options) {
             } else {
                 // srcFile 是 UTF-8, 必须用 utf8ToPath 构造; 直接用 path(const char*)
                 // 会让 Windows 按 ACP 解释, 中文被破坏成 '?' -> 输出文件名非法 -> LNK1104
-                std::filesystem::path vbpPath(utf8ToPath(srcFile));
+                std::filesystem::path vbpPath(utf8ToPath(projectInput));
                 projectBaseName_ = pathToUtf8(vbpPath.stem());
             }
             // 注意: 不再设置effectiveOpts.outputFile, 让runLinker通过projectBaseName_统一处理
@@ -186,8 +329,8 @@ CompileResult Driver::compile(const CompileOptions& options) {
             // 默认根排在最后, 保证"显式总赢过隐式"。
             {
                 std::error_code ec;
-                std::filesystem::path vbpAbs = std::filesystem::absolute(utf8ToPath(srcFile), ec);
-                if (ec) vbpAbs = utf8ToPath(srcFile);
+                std::filesystem::path vbpAbs = std::filesystem::absolute(utf8ToPath(projectInput), ec);
+                if (ec) vbpAbs = utf8ToPath(projectInput);
                 staticLibPaths_.setBaseDir(pathToUtf8(vbpAbs.parent_path()));
                 for (const auto& d : project.libDirs) {
                     staticLibPaths_.addRoot(pathToUtf8(project.resolvePath(d)));
@@ -358,6 +501,9 @@ CompileResult Driver::compile(const CompileOptions& options) {
             // 且不带 /DLL → CRT 去找 WinMain, 而生成端发的是 ActiveX DLL 入口
             // (com_entry.c: DllGetClassObject/DllRegisterServer/...) → LNK2019 WinMain
             // 无法解析. ActiveXControl 与 ActiveXDLL 同样置 isDll, 扩展名由 outputExt 决定.
+            if (project.dpiAware == 0) {
+                effectiveOpts.dpiUnaware = true;  // DpiAware=0 in .vbp
+            }
             if (!effectiveOpts.isDll &&
                 (project.projectType == VbpProjectType::ActiveXDLL ||
                  project.projectType == VbpProjectType::ActiveXControl)) {
@@ -820,6 +966,85 @@ CompileResult Driver::compile(const CompileOptions& options) {
                         if (ifaceSym && ifaceSym->kind == SymbolKind::Class) {
                             ifaceSym->isInterface = true;
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // === 阶段3.6b (b970): Implements 的 typelib 接口成员 → 类符号 ===
+    // 类 `Implements MSXML2.IVBSAXContentHandler` 等方法实现的是外部 typelib 接口成员。
+    // 把接口成员（真 DISPID/名字/参数）投影到类符号，后端据此给类 COM 包装器补方法表项 +
+    // 适配器，使 native/COM 对端按 IDispatch 回调能命中 VB 实现（IVBSAX* 回调路线）。
+    if (typelibTable_) {
+        for (size_t i = 0; i < analyzers_.size(); i++) {
+            SymbolTable& symTab = analyzers_[i]->symbolTable();
+            for (auto& [key, sym] : symTab.moduleScope()->symbols()) {
+                if (sym->kind != SymbolKind::Class || sym->implementsNames.empty()) continue;
+                for (const auto& ifaceName : sym->implementsNames) {
+                    Symbol* isym = typelibTable_->lookupModule(ifaceName);
+                    if (!isym) isym = typelibTable_->lookup(ifaceName);
+                    if (!isym) {
+                        size_t dot = ifaceName.rfind('.');
+                        if (dot != std::string::npos) {
+                            std::string seg = ifaceName.substr(dot + 1);
+                            isym = typelibTable_->lookupModule(seg);
+                            if (!isym) isym = typelibTable_->lookup(seg);
+                        }
+                    }
+                    if (!isym || isym->kind != SymbolKind::ComInterface) continue;
+                    // 纯 vtable sink（ISAXXMLReader/WebView2 handler 等）走 typelibSinks_ 薄 vtable 路径；
+                    // 只有 dual/dispatch 接口才投影到 COM 包装器方法表（SAX IVBSAX* 回调路线）。
+                    // b972: pure vtable interfaces that still carry real DISPIDs (IMXSchemaDeclHandler /
+                    // IXTLRuntime ...) are IDispatch-callable in C3's native model, so project those members;
+                    // interfaces with no DISPIDs stay on the typelibSinks_ thin vtable path.
+                    bool vtblWithDid = false;
+                    if (!isym->comIsDual && isym->comVtblBase != 7) {
+                        // explicit --typelib pure-vtable sinks are served by the typelibSinks_ thin
+                        // vtable path; do not duplicate them as IDispatch wrapper rows.
+                        if (typelibSinks_.count(Symbol::toLower(isym->name))) continue;
+                        for (const auto& kv : isym->P().comMethods) {
+                            if (kv.second.memid > 0) { vtblWithDid = true; break; }
+                        }
+                        if (!vtblWithDid) continue;
+                    }
+                    // 只投影**本类真的实现**的成员（VB 源里声明了 `<接口短名>_<成员>` 的过程），
+                    // 并跳过 IUnknown/IDispatch 七枚继承方法（它们不是 SAX/接口契约成员）。
+                    std::unordered_set<std::string> declNames;
+                    if (i < modules_.size() && modules_[i]) {
+                        for (const auto& dd : modules_[i]->declarations) {
+                            if (!dd) continue;
+                            if (dd->kind == ASTNodeKind::SubDecl)
+                                declNames.insert(Symbol::toLower(static_cast<const SubDecl&>(*dd).name));
+                            else if (dd->kind == ASTNodeKind::FunctionDecl)
+                                declNames.insert(Symbol::toLower(static_cast<const FunctionDecl&>(*dd).name));
+                            else if (dd->kind == ASTNodeKind::PropertyDecl)
+                                declNames.insert(Symbol::toLower(static_cast<const PropertyDecl&>(*dd).name));
+                        }
+                    }
+                    std::string ifaceLow = Symbol::toLower(ifaceName);
+                    std::string ifaceShortLow = ifaceLow;
+                    {
+                        size_t dot = ifaceLow.rfind('.');
+                        if (dot != std::string::npos) ifaceShortLow = ifaceLow.substr(dot + 1);
+                    }
+                    static const char* kSkipNames[] = { "queryinterface", "addref", "release",
+                        "gettypeinfocount", "gettypeinfo", "getidsofnames", "invoke" };
+                    for (const auto& kv : isym->P().comMethods) {
+                        const ComMethodSig& sg = kv.second;
+                        std::string mname = sg.realName.empty() ? kv.first : sg.realName;
+                        std::string mlow = Symbol::toLower(mname);
+                        bool skip = false;
+                        for (const char* sn : kSkipNames) if (mlow == sn) { skip = true; break; }
+                        if (skip) continue;
+                        if (!declNames.count(ifaceShortLow + "_" + mlow)
+                            && !declNames.count(ifaceLow + "_" + mlow)) continue;
+                        if (!isym->comIsDual && isym->comVtblBase != 7 && sg.memid <= 0) continue;
+                        ImplIfaceMethod im;
+                        im.ifaceName = isym->name;
+                        im.memberName = mname;
+                        im.sig = sg;
+                        sym->W().implIfaceMethods.push_back(std::move(im));
                     }
                 }
             }

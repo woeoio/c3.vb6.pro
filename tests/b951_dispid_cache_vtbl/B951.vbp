@@ -1,0 +1,5 @@
+Type=Exe
+Module=Mod951; Mod951.bas
+Startup="Sub Main"
+ExeName32="B951Res.exe"
+Name="B951"

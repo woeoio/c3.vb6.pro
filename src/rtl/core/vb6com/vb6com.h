@@ -30,8 +30,35 @@ int   vb6_Dict_IsProgramId(const wchar_t* progId);
 int   vb6_Dict_IsClassName(const wchar_t* className);
 int   vb6_Dict_IsInstance(void* obj);
 
+// b973: native ScriptControl over QuickJS (MSScriptControl.ScriptControl) - Language ignored, JS only
+void* vb6_Script_New(void);
+int   vb6_Script_IsProgramId(const wchar_t* progId);
+int   vb6_Script_IsClassName(const wchar_t* className);
+int   vb6_Script_IsInstance(void* obj);
+
 // C30-11: 内置 Scripting.FileSystemObject（ai/040）。第一刀只落纯路径面与存在性；
 // 默认**关**（仍走 scrrun，语料 12 份行为一格不变），C3_FSO_NATIVE=1 才抢先拦截。
+// b961: native Microsoft ActiveX Data Objects (ADODB) object model.  No msado*.dll/OCX.
+int   vb6_Ado_IsProgramId(const wchar_t* progId);
+void* vb6_Ado_NewFromProgId(const wchar_t* progId);
+int   vb6_Ado_IsClsid(const wchar_t* clsidStr);
+void* vb6_Ado_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
+// b962: native WinHTTP (WinHttp.WinHttpRequest.5.1) — raw IDispatch over winhttp.dll.
+// 不加载 winhttpcom.dll；现代 TLS 默认 (TLS1.2|TLS1.3)。见 ai/114。
+int   vb6_WinHttp_IsProgramId(const wchar_t* progId);
+void* vb6_WinHttp_NewFromProgId(const wchar_t* progId);
+int   vb6_WinHttp_IsClsid(const wchar_t* clsidStr);
+void* vb6_WinHttp_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
+// b963: native MSXML object model (DOM/XPath/XSLT/XMLHTTP), version suffixes ignored.
+void  vb6_ComRememberProgID(void* disp, const wchar_t* progId);
+// b968: drop RTL dispid-cache entries for an object that is about to be freed (shared-vtable native objects).
+void  vb6_DispidCacheDropObject(void* obj);
+// b970: wrap a project-class instance as an IDispatch wrapper (or return it unchanged).
+void* vb6_ComWrapProjectInstance(void* obj);
+int   vb6_Msxml_IsProgramId(const wchar_t* progId);
+void* vb6_Msxml_NewFromProgId(const wchar_t* progId);
+int   vb6_Msxml_IsClsid(const wchar_t* clsidStr);
+void* vb6_Msxml_NewFromClsid(const wchar_t* clsidStr, const wchar_t* className);
 void* vb6_Fso_New(void);
 int   vb6_Fso_IsProgramId(const wchar_t* progId);
 int   vb6_Fso_IsClassName(const wchar_t* className);

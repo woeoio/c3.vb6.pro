@@ -1,4 +1,4 @@
-﻿# tests_github/run_examples.ps1 - scheduled real-world example regression (GitHub CI only)
+# tests_github/run_examples.ps1 - scheduled real-world example regression (GitHub CI only)
 #
 # Trigger: .github/workflows/ci_t0.yml job "examples" (tag github-test-* / nightly cron /
 # workflow_dispatch).  It runs after t0 and in parallel with the t1/t2 test matrix, so it
@@ -10,17 +10,31 @@
 #   3. LaunchMe          example_cases\LaunchMe\Source\Test.vbp             -> Projet1.exe
 #      (LaunchMe's LAUNCH ME !!.vbg names Source\Test.vbp as StartupProject;
 #       C3 compiles the .vbp entry directly.)
+#   4. APIBible          example_cases\APIBible\API_Bible.vbp               -> API_Bible.exe
+#      (real-world ADO/Jet Access user controls; runtime copies APIDatabase.mdb,
+#       INI files and 资源\ next to the exe so startup opens the database.)
+#   5. RMListView        example_cases\RMListView\test\Projekt1.vbp         -> Projekt2.exe
+#      (real-world ListView UserControl demo; runtime copies test\icons next to
+#       the exe for the Grosse Icons view.)
+#
+# Extra group (-Group extra, separate "examples-extra" job):
+#   1. EPMsystem         example_cases\EPMsystem\企业人事管理系统.vbp -> 企业人事管理系统.exe
+#      (copies data/xlt/bg/photos/help.chm runtime; data\data.mdb required)
+#   2. ComBoxGrid        example_cases\ComBoxGrid\grpTestDGC.vbg      -> prjTestDGC.exe
 #
 # Interactive GUI behavior is not automated here: compile + 3s alive smoke is the repository
 # convention for interactive GUI projects.  Runtime files needed next to the compiled exe
-# (CompositionNodes example*.node) are copied into the per-case output directory.
+# (CompositionNodes example*.node; APIBible mdb/INI/资源; RMListView icons) are copied into
+# the per-case output directory; APIBible's required runtime entries are checked before compiling.
 #
-# Usage: pwsh -File tests_github\run_examples.ps1 [-C3Path .build\C3.exe] [-Verbose] [-Incremental]
+# Usage: pwsh -File tests_github\run_examples.ps1 [-C3Path .build\C3.exe] [-Verbose] [-Incremental] [-Group core|extra]
 
 param(
     [string]$C3Path = "",
     [switch]$Verbose,
-    [switch]$Incremental
+    [switch]$Incremental,
+    [ValidateSet("core", "extra")]
+    [string]$Group = "core"
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -29,7 +43,11 @@ if ($Incremental) { $IncArg = @('--incremental') } else { $IncArg = @() }
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $C3Path) { $C3Path = Join-Path $Root ".build\C3.exe" }
 $CasesDir = Join-Path $PSScriptRoot "example_cases"
-$OutRoot = Join-Path $Root "output\examples"
+if ($Group -eq "extra") {
+    $OutRoot = Join-Path $Root "output\examples-extra"
+} else {
+    $OutRoot = Join-Path $Root "output\examples"
+}
 
 if (-not (Test-Path -LiteralPath $C3Path)) {
     Write-Host "[ERROR] C3.exe not found: $C3Path (build first or pass -C3Path)" -ForegroundColor Red
@@ -68,13 +86,30 @@ Write-Host "MSVC env: $VcVars"
 $script:pass = 0
 $script:fail = 0
 
-$examples = @(
-    @{
-        Name    = "CompositionNodes"
-        Project = "CompositionNodes\applicationNode.vbp"
-        Exe     = "processing.exe"
-        Runtime = @("example*.node")
-    },
+$examples = if ($Group -eq "extra") {
+    @(
+        @{
+            Name            = "EPMsystem"
+            Project         = "EPMsystem\企业人事管理系统.vbp"
+            Exe             = "企业人事管理系统.exe"
+            Runtime         = @("data", "xlt", "bg", "photos", "help.chm")
+            RuntimeRequired = @("data\data.mdb")
+        },
+        @{
+            Name    = "ComBoxGrid"
+            Project = "ComBoxGrid\grpTestDGC.vbg"
+            Exe     = "prjTestDGC.exe"
+            Runtime = @()
+        }
+    )
+} else {
+    @(
+        @{
+            Name    = "CompositionNodes"
+            Project = "CompositionNodes\applicationNode.vbp"
+            Exe     = "processing.exe"
+            Runtime = @("example*.node")
+        },
     @{
         Name    = "MacXScroll"
         Project = "MacXScroll\Project1.vbp"
@@ -82,15 +117,46 @@ $examples = @(
         Runtime = @()
     },
     @{
-        Name    = "LaunchMe"
-        Project = "LaunchMe\Source\Test.vbp"
-        Exe     = "Projet1.exe"
-        Runtime = @()
+        Name            = "LaunchMe"
+        Project         = "LaunchMe\Source\Test.vbp"
+        Exe             = "Projet1.exe"
+        Runtime         = @()
+        RuntimeRequired = @()
+    },
+    @{
+        Name            = "APIBible"
+        Project         = "APIBible\API_Bible.vbp"
+        Exe             = "API_Bible.exe"
+        Runtime         = @(
+            "APIDatabase.mdb",
+            "API_Bible.INI",
+            "超级API函数浏览器.INI",
+            "资源",
+            "使用说明.txt",
+            "关于.txt",
+            "鸣谢.txt",
+            "更新.txt",
+            "你能做些什么.txt",
+            "注意事项.txt",
+            "给 枕善居 发邮件.url",
+            "枕善居VB.NET源码博客.url",
+            "枕善居VB源码博客.url"
+        )
+        RuntimeRequired = @("APIDatabase.mdb", "API_Bible.INI", "超级API函数浏览器.INI", "资源")
+    },
+    @{
+        Name            = "RMListView"
+        Project         = "RMListView\test\Projekt1.vbp"
+        Exe             = "Projekt2.exe"
+        Runtime         = @("icons")
+        RuntimeRequired = @("icons\OKShield.ico", "icons\Search.ico")
     }
-)
+    )
+}
 
-if ($examples.Count -ne 3) {
-    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected 3)" -ForegroundColor Red
+$expectedCount = if ($Group -eq "extra") { 2 } else { 5 }
+if ($examples.Count -ne $expectedCount) {
+    Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected $expectedCount, group=$Group)" -ForegroundColor Red
     exit 1
 }
 foreach ($ex in $examples) {
@@ -98,6 +164,17 @@ foreach ($ex in $examples) {
     if (-not (Test-Path -LiteralPath $projPath)) {
         Write-Host "[ERROR] example project missing: $projPath" -ForegroundColor Red
         exit 1
+    }
+    $reqList = @($ex.RuntimeRequired)
+    if ($reqList.Count -eq 0) {
+        $reqList = @($ex.Runtime | Where-Object { $_ -notmatch '[*?]' })
+    }
+    foreach ($req in $reqList) {
+        $reqPath = Join-Path (Split-Path -Parent $projPath) $req
+        if (-not (Test-Path -LiteralPath $reqPath)) {
+            Write-Host "[ERROR] example runtime asset missing: $reqPath" -ForegroundColor Red
+            exit 1
+        }
     }
 }
 
@@ -151,9 +228,9 @@ foreach ($ex in $examples) {
     }
     Write-Host "PASS ($([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Green
 
-    # Copy runtime data files (for example, CompositionNodes directory listing scans App.Path\*.node).
+    # Copy runtime data files/directories (CompositionNodes example*.node; APIBible mdb/INI/资源/help; RMListView icons).
     foreach ($pat in $ex.Runtime) {
-        Copy-Item -Path (Join-Path $projDir $pat) -Destination $workDir -Force -ErrorAction SilentlyContinue
+        Copy-Item -Path (Join-Path $projDir $pat) -Destination $workDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     Write-Host -NoNewline "  [EXAMPLE-RUN3S] $name ... "

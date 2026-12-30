@@ -488,6 +488,14 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                 // ⚠ 只拦「Currency × Single/Double」这一对。不能写成「有一侧是
                 // Single/Double 就答 Double」—— 那会把 Single*Single (VB6 仍是
                 // Single 4) 一并拉成 Double, 实测全语料 16 条发码漂移全是这个误伤。
+                // EBuilder FrmMain: `num * CStr(...)` / `num - CStr(...)` — VB6 treats a
+                // String operand of `-` / `*` as a number (cgen folds it via vb6_NumVal ⇒
+                // double). Without this, promote(Long, String) answered Variant and the
+                // enclosing Trim(...) saw a Variant arg and skipped numeric→BSTR folding.
+                if (bin.op == BinaryOp::Sub || bin.op == BinaryOp::Mul) {
+                    if (lt == Vb6Type::String) lt = Vb6Type::Double;
+                    if (rt == Vb6Type::String) rt = Vb6Type::Double;
+                }
                 if (bin.op == BinaryOp::Mul) {
                     const bool lCur15 = (lt == Vb6Type::Currency);
                     const bool rCur15 = (rt == Vb6Type::Currency);
@@ -1126,6 +1134,19 @@ bool CCodeGen::isDefinitelyVariantExpr(Expr& expr, bool* isArrOut) const {
                 //   与 knownObjectVars_/knownClassVars_ 同一条挡板: 确定不是 Variant。
                 || knownTypedComVars_.count(lower)) {
                 return false;
+            }
+            // b938: 与 inferExprType 同口径 — 设计器模块裸写的宿主伪成员 (含
+            // HPF_BARE 的 Picture) 是 RTL 全局 (Picture 是 void*)，不是 Variant。
+            // 放在局部/形参集合之后、符号表回退之前：同名形参/局部 (如 Variant
+            // 参数 Width) 仍保留 Variant；这里只挡住被别类外泄的 Picture 符号
+            // (Property Get Picture As Variant) 或符号表回退误判，否则 COM 实参位多发
+            // vb6_VariantToObjectVal(vb6_UserControl_Picture) → C2440 (MySysTray.c:167)。
+            if (isDesignerModule_ && !knownLocalVars_.count(lower)) {
+                Vb6Type hpT = Vb6Type::Unknown;
+                if (hostPseudoValueType(isPropertyPageDesigner_ ? "PropertyPage" : "UserControl",
+                                        lower, hpT, true)) {
+                    return hpT == Vb6Type::Variant;
+                }
             }
             // 符号表查询
             auto* sym = symTab_.lookup(id.name);
@@ -3238,6 +3259,21 @@ std::string CCodeGen::narrowCheckAssign(Expr* target, Expr* value,
     if (!fn) return cValue;
 
     Vb6Type vt = value ? inferExprType(*value) : Vb6Type::Unknown;
+    // 整只 Variant 槽 (含 ParamArray 元素 vb6_PA_GetVariant / UDT 成员数组元素读)
+    // 直接进 vb6_ChkLong(...) 会 C2440 (VB6_VARIANT → int64_t): 先按目标窄整数档
+    // 解包。常见于 `With pb : .Params(i) = ParmLongs(i)` (cCDECL.cls)。
+    if (isVariantSlot(cValue, nullptr)) {
+        switch (tt) {
+            case Vb6Type::Long:
+                return "vb6_VariantToLong(" + cValue + ")";
+            case Vb6Type::Integer:
+                return "vb6_ChkInt((int32_t)(vb6_VariantToLong(" + cValue + ")))";
+            case Vb6Type::Byte:
+                return "vb6_ChkByte((int32_t)(vb6_VariantToLong(" + cValue + ")))";
+            default:
+                break;
+        }
+    }
     // 账 #248: 浮点源**必须在这一套检查之前先过那一份取整出口**。
     // 直接把 double 递进 vb6_ChkLong(int64_t) 会让 C 在调用边界上截断 —— 实测
     // `l = 6.73` 交 6、`l = 7 / 2` 交 3，而**同一句**写成 `l = CLng(7 / 2)` 交 4

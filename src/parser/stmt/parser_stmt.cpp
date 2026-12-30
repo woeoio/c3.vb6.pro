@@ -197,7 +197,15 @@ return parseLineInputStmt();
             advance(); // consume 'Reset'
             return std::make_unique<ResetStmt>(loc);
         }
-        case TokenKind::FileCopy: return parseFileCopyStmt();
+        case TokenKind::FileCopy: {
+            // CS Internet Tools PRO.bas: `Function FileCopy(...)` returns via
+            // `FileCopy = False/True`. Only `=` is an assignment; `FileCopy a, b`
+            // stays the FileCopy statement.
+            if (next_.kind == TokenKind::Equals) {
+                return parseLabelOrAssignmentOrCall();
+            }
+            return parseFileCopyStmt();
+        }
         case TokenKind::Kill: {
             // VB6 projects use `kill` as a variable name; `kill = expr` is an
             // assignment, not the Kill statement.
@@ -208,10 +216,23 @@ return parseLineInputStmt();
             }
             return parseKillStmt();
         }
-        case TokenKind::MkDir:    return parseMkDirStmt();
-        case TokenKind::RmDir:    return parseRmDirStmt();
-        case TokenKind::ChDir:    return parseChDirStmt();
-        case TokenKind::ChDrive:  return parseChDriveStmt();
+        // EBuilder: VB6 lets `MkDir` be a Function name (EBComOBJ\FileObj.cls
+        // `Public Function MKDir(...)` returns via `MKDir = False`). Only the `MkDir = expr`
+        // assignment form is stolen by the identifier path: `MkDir (App.Path & "\backup")`
+        // (EPMsystem gPublic.bas) is still the MkDir statement with a parenthesized arg —
+        // routing `(` to a call produced LNK2019 on an undefined `_MkDir`.
+        case TokenKind::MkDir:
+        case TokenKind::RmDir:
+        case TokenKind::ChDir:
+        case TokenKind::ChDrive: {
+            if (next_.kind == TokenKind::Equals) {
+                return parseLabelOrAssignmentOrCall();
+            }
+            if (cur_.kind == TokenKind::MkDir) return parseMkDirStmt();
+            if (cur_.kind == TokenKind::RmDir) return parseRmDirStmt();
+            if (cur_.kind == TokenKind::ChDir) return parseChDirStmt();
+            return parseChDriveStmt();
+        }
 
         // --- 杂项 ---
         case TokenKind::Beep:

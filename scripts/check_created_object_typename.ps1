@@ -43,10 +43,12 @@ if ($nTagDef -ne 1) { $bad += ("R1 tagger definitions = " + $nTagDef + " (want 1
 # 【第 349 刀】第六个 tag site：vb6_NewObjectClsid（`Dim rs As New Recordset` 那条腿，
 # 按 CLSID 建对象）也要登记类名 —— filterList 的 `If TypeName(rs) <> "Recordset"` 是类型门，
 # 答 "Object" 时整条加载静默退出。这一处交的是 VB 类名（className 形参），不再是 ProgID 尾段。
-# 判据：1 定义 + 6 tag site = 7。
+# 【QuickJS ScriptControl 刀】第七个 tag site：内置 MSScriptControl.ScriptControl
+# （vb6com_script.c，CreateObject 抢先路由），同样必须登记类名 "ScriptControl"。
+# 判据：1 定义 + 7 tag site = 8。
 $nTagUse = @([regex]::Matches($com, 'vb6_ComRememberProgID\s*\(')).Count
-if ($nTagUse -ne 7) {
-    $bad += ("R1 CreateObject tag sites = " + ($nTagUse - 1) + " (want 6: 内置 RegExp + 内置 Dictionary + 内置 FileSystemObject + local ComLib + CoCreateInstance + NewObjectClsid)")
+if ($nTagUse -ne 8) {
+    $bad += ("R1 CreateObject tag sites = " + ($nTagUse - 1) + " (want 7: 内置 RegExp + 内置 Dictionary + 内置 FileSystemObject + 内置 ScriptControl + local ComLib + CoCreateInstance + NewObjectClsid)")
 }
 # ---- R2: the ProgID's last segment (the coclass name), not the whole ProgID ----
 if (-not $com.Contains("wcsrchr(progId, L'.')")) {

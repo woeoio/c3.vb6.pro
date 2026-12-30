@@ -50,6 +50,11 @@
                     // 生成: vb6_ComSetPropArg(obj, L"Prop", {pack(arg1),...}, argc, pack(value))
                     emitExpr(*maTarget.object);
                     objExpr = lastExpr_;
+                    // `Item` may be a local Variant holding an object (CS Internet
+                    // Tools `Set Item = ListView1.ListItems.Add(...)`); COM SetPropArg
+                    // wants the IDispatch, not the VARIANT struct by value.
+                    if (isVariantSlot(objExpr, maTarget.object.get()))
+                        objExpr = "vb6_VariantToObject(&" + objExpr + ")";
                     std::string memberName = maTarget.memberName;
                     // 打包索引参数
                     std::vector<std::string> packedIdxArgs;

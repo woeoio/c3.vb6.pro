@@ -53,7 +53,8 @@
                             && Symbol::toLower(currentProc_->name) == tgtLower333;
         auto itDef333 = knownTypedComVars_.find(tgtLower333);
         auto& bin333 = static_cast<BinaryExpr&>(*node.value);
-        if (!isRetSlot333 && itDef333 != knownTypedComVars_.end() && itDef333->second
+        if (!isRetSlot333 && !knownArrays_.count(tgtLower333)
+            && itDef333 != knownTypedComVars_.end() && itDef333->second
             && !itDef333->second->comDefaultMemberRealName.empty()) {
             // 臂折叠: 裸名 typed COM 变量 (带默认成员) → 默认属性读; 返回空串 = 标量
             auto armFold333 = [&](ASTNode* opNode) -> std::string {
@@ -97,7 +98,8 @@
         bool isRetSlotScalar = currentProc_
                                && Symbol::toLower(currentProc_->name) == tgtLowerScalar;
         auto itDefScalar = knownTypedComVars_.find(tgtLowerScalar);
-        if (!isRetSlotScalar && itDefScalar != knownTypedComVars_.end()
+        if (!isRetSlotScalar && !knownArrays_.count(tgtLowerScalar)
+            && itDefScalar != knownTypedComVars_.end()
             && itDefScalar->second
             && !itDefScalar->second->comDefaultMemberRealName.empty()) {
             std::string rhsScalar;
@@ -747,6 +749,24 @@
             // `vb6_GetBorderStyle(hwnd) = 3` (C2106 非左值)。
             if (objLower != Symbol::toLower(moduleName_)
                 && knownFormModuleNames_.count(objLower)) {
+                // 跨窗体控件的默认属性赋值：`frmJCDA.cmdQuery = True` 在 VB6 里是
+                // CommandButton.Value 写（触发 _Click），不是写给窗体自身的属性/模块变量。
+                if (const FrmControl* extDefCtrl = findExternalFormControl(objIdent.name, maExpr.memberName)) {
+                    const char* extDefProp = getDefaultPropertyName(extDefCtrl->controlType);
+                    std::string extDefWrite = extDefProp
+                        ? getControlPropWriteFn(extDefCtrl->controlType, extDefProp) : std::string();
+                    if (!extDefWrite.empty()) {
+                        std::string extDefHwnd = "vb6_form_ctrl_" + cIdent(objIdent.name)
+                            + "_" + cIdent(extDefCtrl->controlName) + "()";
+                        emitExpr(*node.value);
+                        std::string valExtDef = std::move(lastExpr_);
+                        valExtDef = controlPropValueExpr(extDefWrite, valExtDef, *node.value);
+                        c_.emitLine(extDefWrite + "(" + extDefHwnd + ", " + valExtDef
+                                    + ");  /* external form ctrl default prop write: ."
+                                    + std::string(extDefProp) + " */");
+                        return;
+                    }
+                }
                 std::string wfEf = getControlPropWriteFn(FrmControlType::Form, maExpr.memberName);
                 if (!wfEf.empty()) {
                     std::string hwndEf = "vb6_form_hwnd_" + cIdent(objIdent.name) + "()";
@@ -1075,6 +1095,29 @@
                 std::string varName = cIdent(maExpr.memberName);
                 std::string modLower = modName;
                 std::transform(modLower.begin(), modLower.end(), modLower.begin(), ::tolower);
+                // 标准模块 Public Property Let: `modSortCallback.SortColumn = Column`
+                // 等带模块前缀的赋值原来落进 Module.varName 通用分支 →
+                // `SortColumn = Column;` 未声明 (C2065)。命中外部模块 Property Let
+                // 时直接调 vb6_<Mod>_prop_let_<Member>(value)。
+                {
+                    Symbol* modPropLet = symTab_.lookupModuleByKind(
+                        maExpr.memberName, SymbolKind::PropertyLet);
+                    if (!modPropLet) modPropLet = symTab_.lookupModuleByKind(
+                        maExpr.memberName, SymbolKind::PropertySet);
+                    if (modPropLet) {
+                        std::string propMod = modPropLet->sourceModule;
+                        if (propMod.empty()) propMod = modName;
+                        if (Symbol::toLower(propMod) == modLower) {
+                            emitExpr(*node.value);
+                            std::string propVal = std::move(lastExpr_);
+                            std::string propFn = cProcName(
+                                "prop_let_" + modPropLet->name,
+                                modPropLet->access, propMod);
+                            c_.emitLine(propFn + "(" + propVal + ");");
+                            return;
+                        }
+                    }
+                }
                 bool isIncluded = false;
                 for (const auto& extMod : externalModules_) {
                     std::string extLower = extMod;

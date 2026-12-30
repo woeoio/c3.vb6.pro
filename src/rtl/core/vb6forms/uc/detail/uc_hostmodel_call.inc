@@ -12,7 +12,7 @@
      * 而位置在文件末尾那枚护栏之前 ⇒ 靶工程 13 发 `Font.Clone` 静默空转。
      * 现在认得的方法按 stdole2.tlb 那一档答 (Clone 走 [out] 实参写回), 认不出的报数。
      * 刻意**不**往下落到 HWND / 集合那几臂 —— 伪字体不是窗口, 误当窗口会打飞。 */
-    if (vb6_uc_isFont(obj)) {
+    if (vb6_UC_IsFont(obj)) {
         if (vb6_ho_fontMethod(obj, name, argc, argv)) return 1;
         vb6_ho_reportUnknown(L"Call", name, obj);
         return 1;
@@ -372,6 +372,11 @@
     {
         extern int32_t vb6_TChart_HostCall(void*, const wchar_t*, int32_t, void**, void*);
         if (vb6_TChart_HostCall(obj, name, argc, argv, out)) return 1;
+    }
+    /* DataGrid 方法面（RowContaining / ColContaining / RowBookmark / ClearFields / Columns(...) 等）。 */
+    {
+        extern int32_t vb6_DataGrid_HostCall(void*, const wchar_t*, int32_t, void**, void*);
+        if (vb6_DataGrid_HostCall(obj, name, argc, argv, out)) return 1;
     }
     /* `Form.Controls(name)` / `Form.Controls(index)` —— VB6 的 Controls 默认成员就是 Item,
        对窗体/容器**直接下标** = 按名/按序取控件。PhotoDemon VB_Hacks.bas:239 的

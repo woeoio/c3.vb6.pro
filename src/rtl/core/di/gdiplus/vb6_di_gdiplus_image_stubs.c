@@ -27,6 +27,13 @@ intptr_t __stdcall vb6_di_GdipGetImageGraphicsContext(intptr_t Image, int32_t* g
     return fn(Image, graphics);
 }
 
+/* GdipGetImageBounds */
+intptr_t __stdcall vb6_di_GdipGetImageBounds(intptr_t Image, void* srcRect, int32_t* srcUnit) {
+    intptr_t (WINAPI *fn)(intptr_t, void*, int32_t*) = (intptr_t (WINAPI *)(intptr_t, void*, int32_t*))vb6_di_gdiplus_proc("GdipGetImageBounds");
+    if (fn == NULL) { return (intptr_t)2; /* GpStatus InvalidParameter */ }
+    return fn(Image, srcRect, srcUnit);
+}
+
 /* GdipGetImagePixelFormat */
 intptr_t __stdcall vb6_di_GdipGetImagePixelFormat(intptr_t Image, int32_t* PixelFormat) {
     intptr_t (WINAPI *fn)(intptr_t, int32_t*) = (intptr_t (WINAPI *)(intptr_t, int32_t*))vb6_di_gdiplus_proc("GdipGetImagePixelFormat");

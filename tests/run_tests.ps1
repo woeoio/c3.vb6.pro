@@ -1336,15 +1336,17 @@ function Write-GuiResult {
 # ---------------------------------------------------------------------------
 $guiTsNeedles = @(
     "TS1-TABS=3", "TS2-TAB=1", "TS3-ORIENT=0", "TS4-STYLE=0", "TS5-PERROW=3",
-    "TS6-WRAP=False", "TS7-SET0=0", "TS8-SET2=2", "TS9-OOR=2", "TS10-ORIENT=1",
+    "TS6-WRAP=False", "TS7-SET0=0", "TS8-SET2=2", "TS8B-ACTCAP=高级", "TS9-OOR=2", "TS10-ORIENT=1",
     "TS11-STYLE=1", "TS12-PERROW=4", "TS13-WRAP=True", "TS14-TABS5=5",
     "TS15-TABAFTERGROW=2", "TS16-TABS2=2", "TS17-TABAFTERSHRINK=1",
-    "TS18-CAP0=常规", "TS19-CAP0B=改过", "TS20-VIS1=-1", "TS21-VIS1B=0",
+    "TS18-CAP0=常规", "TS19-CAP0B=改过", "TS19B-ACTCAP=视图", "TS19C-ACTCAP=视图2", "TS19D-ACTCAP=视图", "TS20-VIS1=-1", "TS21-VIS1B=0",
     "TS22-P0LEFT=240", "TS23-P1LEFT=240", "TS24-P2LEFT=240",
     "TS31-TIP0=tip0", "TS32-TIP2=tip2", "TS33-TIP1=",
     "TS25-TABVIS=True", "TS26-AT0-P0VIS=True P1VIS=False P2VIS=False",
     "TS27-AT1-P0VIS=False P1VIS=True P2VIS=False", "TS28-AT2-P0VIS=False P1VIS=False P2VIS=True",
     "TS29-SETTAB2=2", "TS29B-SETTAB0=0", "TS34=True/Boolean/11",
+    "TS30-CLICK-PREV=1 NOW=0 CAP=常规", "TS30-CLICK-PREV=0 NOW=1 CAP=视图",
+    "TS30-CLICK-PREV=1 NOW=2 CAP=高级", "TS30-CLICK-PREV=2 NOW=0 CAP=改过",
     "TS35-ARM-TAB=1/0", "TS36-ARM-FRAME=0/1",
     "CTRLSSTAB-DONE", "CTRLSSTAB-VISDONE", "CTRLSSTAB-CLICKDONE"
 )
@@ -1379,6 +1381,15 @@ $script:GuiCases = @(
     # "窗口活过并转过消息循环"的证据; 不要再用采样次数/存活时长当寿命判据 (会贴边)。
     @{ Name = "ctrlsstab";        Vbp = "$Tests\ctrlsstab\CtrlSSTab.vbp"; Mode = "self";
        WindowTitle = "CtrlSSTab"; Needles = $guiTsNeedles },
+    # b952: SSTab 单行标签按标题自然宽 (EPM frmXTSZ 4 字标题不截断 / 2 字不留大空白).
+    @{ Name = "b952_sstab_caption_width"; Vbp = "$Tests\b952_sstab_caption_width\B952SSTab.vbp";
+       Mode = "self"; WindowTitle = "B952SSTab";
+       Needles = @("B952-SSTAB-CAPTION-WIDTH-OK=1", "B952-DONE=1") },
+    # b953: ImageCombo 原生内建 (容器窗 + 内嵌 owner-draw combo; ComboItems/SelectedItem/ImageList/事件).
+    @{ Name = "b953_imagecombo"; Vbp = "$Tests\b953_imagecombo\B953ImageCombo.vbp";
+       Mode = "self"; WindowTitle = "B953ImageCombo";
+       DataFiles = @("il_red.bmp", "il_green.bmp", "il_blue.bmp");
+       Needles = @("B953-IMAGECOMBO-OK=1", "B953-DONE=1") },
     # TeeChart Pro v5 官方示例 (厂商源码已复制进 tests\TeeChartChartDisplay, 不依赖本机安装路径)。
     # C30-10 第十九刀：TeeChart.TChart 已是内置控件，**不再加载 TeeChart5.ocx** ——
     # 以前靠 RequiresFiles 把“CI 缺商业 OCX”做成 SKIP（本地有 OCX 才跑），现在两边都真跑。
@@ -2142,6 +2153,90 @@ function Test-CtrlParamMemberAuthority {
     $script:total++
     Write-Host -NoNewline "  [STATIC] ctrlparam_member_authority ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_ctrlparam_member_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-MsxmlSaxAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_sax_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_sax_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-MsxmlRestAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_rest_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_rest_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-MsxmlSchemaAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_schema_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_schema_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-MsxmlDsoResAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_dso_res_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_dso_res_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-MsxmlNsSomAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_ns_som_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_ns_som_authority.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -Last 14 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-MsxmlNativeAuthority {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] msxml_native_authority ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_msxml_native_authority.ps1" 2>&1
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -3787,8 +3882,97 @@ function Test-ObjectSlotBoxing {
     }
 }
 
+# b944: 晚绑定/宿主身份热路径缓存的结构哨兵 (代际 bump 点 + 缓存命中键 + MEM_IMAGE 限制)
+function Test-ComHotpathCache {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] com_hotpath_cache ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b944_com_hotpath_cache.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# b951: DISPID 缓存键必须含 (obj, vtbl)，共用 vtable 的宿主包装器释放前必须清缓存
+function Test-DispidCacheKey {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] dispid_cache_key ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b951_dispid_cache.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# b952: SSTab 单行标签按标题自然宽 (TCM_SETPADDING 7,3 + MinTabWidth 0), 多行仍固定均分
+function Test-SstabCaptionWidth {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] sstab_caption_width ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b952_sstab_caption_width.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# b953: ImageCombo 原生内建结构哨兵 (parser/cgen/RTL/memberobj/构建登记/夹具登记)
+function Test-ImageComboCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] imagecombo ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b953_imagecombo.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+# b954: DataGrid ADO 快照 + 伪 IDispatch Columns/Column/SelBookmarks 结构哨兵
+function Test-DataGridSnapshotCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] datagrid-snapshot ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b954_datagrid_snapshot.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 # 账 #305 §B217 (第一百二十一刀): ByRef Variant 实参那枚临时槽的语句末收回只许一处登记 + 顺序必须晚于最后一次引用
 # 账 #305 第一百九十七刀: 属性写的值槽档位只许一处回答 (writeValArgForParamSlot) + 解箱表只许一份
+# b955: UC 设计期 PictureBox _Paint 初始派发 + DataGrid SelBookmarks hover 黑行结构哨兵
+function Test-UcDesignPaintDataGridHoverCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] uc-design-paint-datagrid-hover ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b955_uc_design_paint_datagrid_hover.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -4566,6 +4750,485 @@ function Test-UrlPicture {
         $stderr = Join-Path $outDir "run.err.txt"
         $p = Start-Process -FilePath $exe -ArgumentList @($Url) -NoNewWindow -Wait -PassThru `
             -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# === b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll) ==============
+# 本地回环 HTTP 服务 tests/b962_winhttp_serve.ps1 + tests/b962_winhttp_native.bas。
+# 绑定/监听失败时记 SKIP 并写明（不当 PASS）；真跑失败一律 FAIL。
+function Test-WinHttpLocal {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8767
+    )
+    $script:total++
+    Write-Host -NoNewline "  [WINHTTP] $Name ... "
+    $outDir = Join-Path $OutDir ("winhttp_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $srv = $null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b962_winhttp_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests "b962_winhttp_native.bas"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "b962_winhttp_native.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -ArgumentList @("http://127.0.0.1:$Port") -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# === b963: native MSXML (DOM/XPath/XSLT/XMLHTTP, version-agnostic) ==================
+# loopback HTTP server tests/b963_msxml_serve.ps1 + tests/b963_msxml_native.bas.
+function Test-MsxmlNative {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8770,
+        [string]$Src = "b963_msxml_native.bas"
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $srv = $null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b963_msxml_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests $Src
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($Src) + ".exe")
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -ArgumentList @("http://127.0.0.1:$Port") -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# === b965: XMLHTTP responseStream / async readyState / onreadystatechange ==========
+function Test-MsxmlLocal {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [string]$Src = "b968_msxml_ns_parser_som.bas"
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $src = Join-Path $Tests $Src
+    $archArgs = @()
+    if ($Arch) { $archArgs = @("--arch", $Arch) }
+    $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $script:fail++
+        Write-Host "FAIL (compile)" -ForegroundColor Red
+        if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+        return
+    }
+    $exe = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($Src) + ".exe")
+    if (-not (Test-Path $exe)) {
+        $script:fail++
+        Write-Host "FAIL (no exe)" -ForegroundColor Red
+        return
+    }
+    $stdout = Join-Path $outDir "run.out.txt"
+    $stderr = Join-Path $outDir "run.err.txt"
+    $p = Start-Process -FilePath $exe -NoNewWindow -Wait -PassThru `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $lines = @()
+    if (Test-Path $stdout) { $lines = Get-Content $stdout }
+    $miss = @()
+    foreach ($n in $Needles) {
+        if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+    }
+    if ($miss.Count -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+        if ($Verbose) {
+            Write-Host ("  Miss: " + ($miss -join " | "))
+            Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+        }
+    }
+}
+
+function Test-MsxmlXhr {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8772,
+        [string]$Src = "b965_msxml_xhr.bas"
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML-XHR] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_xhr_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b963_msxml_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = Join-Path $Tests $Src
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($Src) + ".exe")
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -ArgumentList @("http://127.0.0.1:$Port") -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# === b964: DOMDocument WithEvents (XMLDOMDocumentEvents via IConnectionPointContainer) ===
+function Test-MsxmlEvents {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8771
+    )
+    $script:total++
+    Write-Host -NoNewline "  [MSXML-EVT] $Name ... "
+    $outDir = Join-Path $OutDir ("msxml_evt_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b963_msxml_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = "$Tests\b964_msxml_events\B964.vbp"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "B964.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if (-not $p.WaitForExit(15000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $script:fail++
+            Write-Host "FAIL (timeout waiting for event handlers)" -ForegroundColor Red
+            return
+        }
+        $lines = @()
+        if (Test-Path $stdout) { $lines = Get-Content $stdout }
+        $miss = @()
+        foreach ($n in $Needles) {
+            if (-not (Test-NeedleHit -Lines $lines -Needle $n)) { $miss += $n }
+        }
+        if ($miss.Count -eq 0) {
+            $script:pass++
+            Write-Host "PASS" -ForegroundColor Green
+        } else {
+            $script:fail++
+            Write-Host "FAIL (output mismatch)" -ForegroundColor Red
+            if ($Verbose) {
+                Write-Host ("  Miss: " + ($miss -join " | "))
+                Write-Host ("  Got : " + (($lines | Out-String).Trim()))
+            }
+        }
+    } finally {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# === b962-events: WithEvents + 4 events via IConnectionPointContainer ==============
+function Test-WinHttpEvents {
+    param(
+        [string]$Name,
+        [string]$Arch = "",
+        [string[]]$Needles = @(),
+        [int]$Port = 8768
+    )
+    $script:total++
+    Write-Host -NoNewline "  [WINHTTP-EVT] $Name ... "
+    $outDir = Join-Path $OutDir ("winhttp_evt_" + $Name)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $hostExe = (Get-Command pwsh -ErrorAction SilentlyContinue)
+    if (-not $hostExe) { $hostExe = (Get-Command powershell -ErrorAction SilentlyContinue) }
+    if (-not $hostExe) {
+        $script:skip++
+        Write-Host "SKIP (no pwsh/powershell for local server)" -ForegroundColor Yellow
+        return
+    }
+    $srv = Start-Process -FilePath $hostExe.Source -PassThru -WindowStyle Hidden `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Tests "b962_winhttp_serve.ps1"), "-Port", "$Port")
+    $up = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($srv.HasExited) { break }
+        try {
+            $tp = [System.Net.Sockets.TcpClient]::new()
+            $tp.Connect("127.0.0.1", $Port)
+            $tp.Close()
+            $up = $true
+            break
+        } catch { }
+    }
+    if (-not $up) {
+        if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+        $script:skip++
+        Write-Host ("SKIP (local-http 127.0.0.1:$Port not available)") -ForegroundColor Yellow
+        return
+    }
+    try {
+        $src = "$Tests\b962_winhttp_events\WinHttpEvents.vbp"
+        $archArgs = @()
+        if ($Arch) { $archArgs = @("--arch", $Arch) }
+        $cr = & $C3 $src @archArgs --output-dir $outDir @IncArg 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $script:fail++
+            Write-Host "FAIL (compile)" -ForegroundColor Red
+            if ($Verbose) { Write-Host (($cr | Out-String).Trim()) }
+            return
+        }
+        $exe = Join-Path $outDir "WinHttpEvents.exe"
+        if (-not (Test-Path $exe)) {
+            $script:fail++
+            Write-Host "FAIL (no exe)" -ForegroundColor Red
+            return
+        }
+        $stdout = Join-Path $outDir "run.out.txt"
+        $stderr = Join-Path $outDir "run.err.txt"
+        $p = Start-Process -FilePath $exe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if (-not $p.WaitForExit(15000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $script:fail++
+            Write-Host "FAIL (timeout waiting for event handlers)" -ForegroundColor Red
+            return
+        }
         $lines = @()
         if (Test-Path $stdout) { $lines = Get-Content $stdout }
         $miss = @()
@@ -8403,6 +9066,288 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
 
     # 账 #417: URL 图片加载链 —— 本地 loopback 真跑 (必须 PASS), 外网带 asset/network 门控。
     # 读数钉到每一站: 对象 / readyState / Status / responseBody VarType / Byte() 边界 / 首 4 字节。
+    # b962: native WinHTTP (WinHttp.WinHttpRequest.5.1 over winhttp.dll) -- local loopback HTTP, x64 + x86.
+    Write-Host "--- Native WinHTTP (b962) ---" -ForegroundColor Yellow
+    $b962Needles = @(
+        "B962-TYPE=WinHttpRequest",
+        "B962-OPT9-DEFAULT=10240",
+        "B962-OPT9-SET=2048",
+        "B962-OPT9-MODERN=10240",
+        "B962-OPT6=True",
+        "B962-STATUS=200",
+        "B962-STATUSTEXT=OK",
+        "B962-TEXT=B962-HELLO",
+        "B962-HDR=yes",
+        "B962-ALLHDR=True",
+        "B962-BODY-UB=9",
+        "B962-BODY0=66",
+        "B962-WAIT-SYNC=True",
+        "B962-WAIT-ASYNC=True",
+        "B962-ASYNC-STATUS=200",
+        "B962-ASYNC-TEXT=B962-HELLO",
+        "B962-POST=ECHO:PING|X-B962=post-hdr",
+        "B962-404=404",
+        "B962-EARLY-TYPE=WinHttpRequest",
+        "B962-EARLY-OPT9=10240",
+        "B962-EARLY-STATUS=200",
+        "B962-EARLY-TEXT=B962-HELLO",
+        "B962-CLIENTCERT-STATUS=200",
+        "B962-CLIENTCERT-BADPATH-STATUS=200",
+        "B962-DONE"
+    )
+    Test-WinHttpLocal "b962_winhttp_native_x64" "" $b962Needles
+    Test-WinHttpLocal "b962_winhttp_native_x86" "x86" $b962Needles
+
+    # 前期申明 (带 winhttpcom typelib 引用): Dim x As New WinHttp.WinHttpRequest 等三形态
+    $b962EarlyNeedles = @(
+        "B962E-NEW-TYPE=WinHttpRequest",
+        "B962E-OPT9-DEFAULT=10240",
+        "B962E-OPT9-SET=2048",
+        "B962E-NEW2-TYPE=WinHttpRequest",
+        "B962E-SET-TYPE=WinHttpRequest",
+        "B962E-DONE"
+    )
+    Test-Vbp 'b962_winhttp_early' "$Tests\b962_winhttp_early\WinHttpEarly.vbp" $b962EarlyNeedles
+    Test-Vbp 'b962_winhttp_early_x86' "$Tests\b962_winhttp_early\WinHttpEarly.vbp" $b962EarlyNeedles -Arch "x86"
+
+    # WithEvents + 4 events (IWinHttpRequestEvents) via IConnectionPointContainer
+    $b962EvtNeedles = @(
+        "B962EV-START=200|text/plain; charset=utf-8",
+        "B962EV-DATA",
+        "B962EV-FINISHED=200|B962-HELLO",
+        "B962EV-DONE"
+    )
+    Test-WinHttpEvents "b962_winhttp_events_x64" "" $b962EvtNeedles
+    Test-WinHttpEvents "b962_winhttp_events_x86" "x86" $b962EvtNeedles
+
+    # b963: native MSXML (DOM/XPath/XSLT/XMLHTTP, version-agnostic) -- local loopback HTTP, x64 + x86.
+    Write-Host "--- Native MSXML (b963) ---" -ForegroundColor Yellow
+    $b963Needles = @(
+        "B963-TYPE=DOMDocument",
+        "B963-LOAD=True",
+        "B963-ROOT=root|root|1",
+        "B963-NL=2|one|two",
+        "B963-XP=two|2|True",
+        "B963-AT=id|2|2",
+        "B963-GEBTN=2",
+        "B963-EACH=2",
+        'B963-ADD=<added k="v">hello &amp; &lt;world&gt;</added>|added|hello & <world>',
+        "B963-TEXT-ESC=hello & <world>",
+        "B963-NS=1|urn:my|a|p",
+        "B963-BAD-TYPE=DOMDocument",
+        "B963-BAD-LOAD=False",
+        "B963-BAD-ERR=True|True|1",
+        "B963-VERS=DOMDocument|DOMDocument|DOMDocument|True",
+        "B963-XSL-TN=<out><v>1:one</v><v>2:two</v></out>",
+        "B963-XSL-TR=True|<out><v>1:one</v><v>2:two</v></out>",
+        "B963-WRITER=<w><c>hi</c></w>",
+        "B963-FILE=-1|seven|root",
+        "B963-MISSING=0|True",
+        "B963-SCHEMA=1|urn:s|True",
+        "B963-XHR=200|OK|B962-HELLO|4|yes",
+        "B963-XHR-BODY=10|66|57",
+        "B963-XHR-ASYNC=200|B962-HELLO",
+        "B963-SXHR=200|ECHO:ping|X-B962=msxml",
+        "B963-XHR-XML=200|r|42",
+        "B963-DONE"
+    )
+    Test-MsxmlNative "b963_msxml_native_x64" "" $b963Needles
+    Test-MsxmlNative "b963_msxml_native_x86" "x86" $b963Needles
+
+    # b966: XPath/XSLT extensions (functions/axes + xsl:sort/key/include/import)
+    $b966Needles = @(
+        "B966-SLEN=3",
+        "B966-NORM=1",
+        "B966-FOLLOW-SIB=2",
+        "B966-PREC-SIB=2",
+        "B966-ANC-OR-SELF=2",
+        "B966-FOLLOWING=2",
+        "B966-PRECEDING=2",
+        "B966-XSL=SUM=35|FL=3,4,3|TR=xyz|SB=a,b|LEN=5|NRM=a b|SORT=2,1,3,|SORTD=3,1,2,|KEY=5",
+        "B966-INCLUDE=123",
+        "B966-IMPORT=M1M2M3",
+        "B966-DONE"
+    )
+    Test-MsxmlNative "b966_msxml_xpath_xslt_x64" "" $b966Needles -Src "b966_msxml_xpath_xslt.bas"
+    Test-MsxmlNative "b966_msxml_xpath_xslt_x86" "x86" $b966Needles -Src "b966_msxml_xpath_xslt.bas"
+
+    # b964: DOMDocument WithEvents (XMLDOMDocumentEvents) via IConnectionPointContainer
+    $b964Needles = @(
+        "B964-RS=1",
+        "B964-RS=4",
+        "B964-AFTER-LOADXML=4",
+        "B964-DATA",
+        "B964-AFTER-LOAD=4|r",
+        "B964-DONE"
+    )
+    Test-MsxmlEvents "b964_msxml_events_x64" "" $b964Needles
+    Test-MsxmlEvents "b964_msxml_events_x86" "x86" $b964Needles
+
+    # b965: XMLHTTP responseStream (IStream) + async readyState stages + onreadystatechange callback
+    $b965Needles = @(
+        "B965-SYNC-RS-AFTER-OPEN=1",
+        "B965-SYNC-STATUS=200",
+        "B965-SYNC-RS=4",
+        "B965-STREAM-NOTHING=False",
+        "B965-STREAM-TYPE=Object",
+        "B965-CB-SET=True",
+        "B965-CB-SYNC-STATUS=200",
+        "B965-CB-SYNC-RS=4",
+        "B965-ASYNC-RS-OPEN=1",
+        "B965-ASYNC-RS-SEND=2",
+        "B965-ASYNC-WAIT=True",
+        "B965-ASYNC-RS-DONE=4",
+        "B965-ASYNC-TEXT=B962-HELLO",
+        "B965-DONE"
+    )
+    Test-MsxmlXhr "b965_msxml_xhr_x64" "" $b965Needles
+    Test-MsxmlXhr "b965_msxml_xhr_x86" "x86" $b965Needles
+
+    # b967: XMLHTTP gzip auto-decompress + process-wide cookie jar
+    $b967Needles = @(
+        "B967-GZIP-STATUS=200",
+        "B967-GZIP-TEXT=B967-GZIP-OK",
+        "B967-COOKIE-SET=200",
+        "B967-COOKIE-GET=COOKIE:b967=1",
+        "B967-COOKIE-GET2=COOKIE:b967=1",
+        "B967-DONE"
+    )
+    Test-MsxmlXhr "b967_msxml_xhr_http_x64" "" $b967Needles -Src "b967_msxml_xhr_http.bas"
+    Test-MsxmlXhr "b967_msxml_xhr_http_x86" "x86" $b967Needles -Src "b967_msxml_xhr_http.bas"
+
+    # b968: MXNamespaceManager + XMLParser + legacy MSXML 1.0 SOM (Msxml)
+    $b968Needles = @(
+        "B968-NS-TYPE=MXNamespaceManager",
+        "B968-NS-OVR=True",
+        "B968-NS-XML=http://www.w3.org/XML/1998/namespace",
+        "B968-NS-NONE-VT=1",
+        "B968-NS-URI=urn:one|urn:two",
+        "B968-NS-DECL=3|p|q|xml",
+        "B968-NS-PREF=1|p",
+        "B968-NS-EACH=1|p",
+        "B968-NS-POP-VT=1",
+        "B968-NS-NODE=urn:one|1",
+        "B968-NS-FROM=urn:one|1|urn:two",
+        "B968-NS-OVR2=True|urn:one",
+        "B968-SOM-TYPE=XMLDocument",
+        "B968-SOM-VER=1.0|UTF-8|0",
+        "B968-SOM-TAG=ROOT|0|True",
+        "B968-SOM-ROOT=ROOT",
+        "B968-SOM-ATTR=7|0",
+        "B968-SOM-ALEN=1|ID|7|7",
+        "B968-SOM-EACH=1",
+        "B968-SOM-KIDS=1|ITEM|hello|hello",
+        "B968-SOM-KID2=hello",
+        "B968-SOM-TXT=1|zz",
+        "B968-SOM-RM=True|True",
+        "B968-SOM-RMA=0",
+        "B968-SOM-LX=True|A|2|t",
+        "B968-XP-TYPE=XMLParser|3.0",
+        "B968-XP-PARSE=True|r|1",
+        "B968-XP-ERR=False|True|4|True",
+        "B968-DONE"
+    )
+    Test-MsxmlLocal "b968_msxml_ns_parser_som_x64" "" $b968Needles
+    Test-MsxmlLocal "b968_msxml_ns_parser_som_x86" "x86" $b968Needles
+
+    # b969: DSOControl (IDSOControl) + res:// URLs (XMLHTTP / ServerXMLHTTP / DOMDocument.load)
+    $b969Needles = @(
+        "B969-SAVE=True|root",
+        "B969-RES-STATUS=200|OK",
+        "B969-RES-TEXT=True",
+        "B969-RES-BODY=True|True",
+        "B969-RES3=200|True",
+        "B969-DOM-LOAD=True|root|two",
+        "B969-DSO-TYPE=DSOControl",
+        "B969-DSO-INIT=0|False",
+        "B969-DSO-DOC=True|root|4",
+        "B969-DSO-JAVA=True",
+        "B969-DSO-CLEAR=True|0",
+        "B969-DONE"
+    )
+    Test-MsxmlLocal "b969_msxml_dso_res_x64" "" $b969Needles -Src "b969_msxml_dso_res.bas"
+    Test-MsxmlLocal "b969_msxml_dso_res_x86" "x86" $b969Needles -Src "b969_msxml_dso_res.bas"
+
+    # b970: native SAX (SAXXMLReader/SAXAttributes) + Implements typelib-sink callback route
+    $b970Needles = @(
+        "B970-TYPE=SAXXMLReader",
+        "B970-EV1=S[r a=1 b=2][b]{hi}[/b][c]{yo}[/c][/r]E",
+        "B970-HANDLER=True",
+        "B970-EV2=S[r a=1 b=2][b]{hi}[/b][c]{yo}[/c][/r]ES[x][/x]E",
+        "B970-ATTR-TYPE=SAXAttributes|0",
+        "B970-ATTR=2|v1|q|0|v2",
+        "B970-ATTR2=1|v9|-1",
+        "B970-ERR=True|True",
+        "B970-DONE"
+    )
+    Test-Vbp 'b970_msxml_sax' "$Tests\b970_msxml_sax\B970.vbp" $b970Needles
+    Test-Vbp 'b970_msxml_sax_x86' "$Tests\b970_msxml_sax\B970.vbp" $b970Needles -Arch "x86"
+
+    # b971: ISchema* object model + XMLSchemaCache minimal XSD validation
+    $b971Needles = @(
+        "B971-CACHE-TYPE=XMLSchemaCache",
+        "B971-CACHE=1|urn:t|xs:schema",
+        "B971-VALIDATE-OK=True",
+        "B971-HAS-SCHEMA=True|1",
+        "B971-GETS=True|4096|urn:t|urn:t|1.0|0",
+        "B971-GETS-NONE=True",
+        "B971-EL=1|root|16387|root|True|True",
+        "B971-TYPES=3|Kind|8704|Code|8704",
+        "B971-ATTRS=1|aid|4097",
+        "B971-MISC=0|0|0|0",
+        "B971-DECL=True|16387|root|1|1|False|False|",
+        "B971-DECL-SCHEMA=4096|urn:t|1.0",
+        "B971-CT=9216|0|2|False",
+        "B971-CM=16643|2|item|kind",
+        "B971-P0=item|1|unbounded|8468|integer|True|False",
+        "B971-P1=kind|0|1|8704|Kind",
+        "B971-CTATTR=1|id|2|integer",
+        "B971-ST-KIND=0|0|2|a|b|True|False",
+        "B971-ST-SCHEMA=4096|urn:t",
+        "B971-ST-CODE=2|4|1|[A-Z]+|True|False|False",
+        "B971-ST-KIND2=1|Kind|8704|1|True|False",
+        "B971-VOP-OK=True|0",
+        "B971-VOP-ATTR=False|True|required attribute 'id' is missing",
+        "B971-VOP-INT=False|value 'x' is not valid for type 'integer'",
+        "B971-VOP-AINT=False|value 'abc' is not valid for type 'integer'",
+        "B971-VOP-ENUM=False|value 'z' is not in enumeration",
+        "B971-VOP-EXTRA=False|unexpected element 'bogus'",
+        "B971-VOP-MISS=False|missing required element 'item'",
+        "B971-VALID=0|0",
+        "B971-VALID-BAD=True|unexpected element 'bogus'",
+        "B971-VNODE-BAD=True|unexpected element 'bogus'",
+        "B971-VNODE-OK=0|0",
+        "B971-SCV-BAD=True",
+        "B971-SCV-TYPE=True",
+        "B971-DONE"
+    )
+    Test-Vbp 'b971_msxml_schema' "$Tests\b971_msxml_schema\B971.vbp" $b971Needles
+    Test-Vbp 'b971_msxml_schema_x86' "$Tests\b971_msxml_schema\B971.vbp" $b971Needles -Arch "x86"
+
+    # b972: SAX callbacks (lexical/decl/dtd/entityResolver) + IXTLRuntime + IMXSchemaDeclHandler + IXMLError
+    $b972Needles = @(
+        "B972-SAX=S[root id=1][item]{&ent;}{cd}[/item][/root]E",
+        "B972-LEX=DTD(root||ext.dtd);ENDDTD;CMT(c);CDS;CDE;",
+        "B972-DECL=EL(root|(item));AT(root|id|CDATA|#IMPLIED|);IE(ent|hello);EE(ext||x.bin);",
+        "B972-DTD=UNP(ext||x.bin|note);NOT(note||note.bin);",
+        "B972-RES=RES(|ext.dtd);",
+        "B972-ERR=FATAL(1|True);",
+        "B972-RDR=http://base/|https://sec/|True|True",
+        "B972-ATTR=2|p:k|q",
+        "B972-RT-UID=id4",
+        "B972-RT-DEPTH=1|3",
+        "B972-RT-CH=1|1|2|1",
+        "B972-RT-ABS=2|3",
+        "B972-RT-ANC=1|1|0",
+        "B972-RT-FMT=03|12|1,234.50|25%",
+        "B972-RT-DT=2026-12-29|13:45:30",
+        "B972-SCH=root:16387;other:16387;",
+        "B972-ERRINFO=True|True",
+        "B972-DONE"
+    )
+    Test-Vbp 'b972_msxml_rest' "$Tests\b972_msxml_rest\B972.vbp" $b972Needles
+    Test-Vbp 'b972_msxml_rest_x86' "$Tests\b972_msxml_rest\B972.vbp" $b972Needles -Arch "x86"
+
     Write-Host "--- URL Picture Chain (账 #417) ---" -ForegroundColor Yellow
     Test-UrlPicture "urlpic_local" "http://127.0.0.1:8765/probe.png" @(
         "S1 create obj=1 err=0",
@@ -9161,6 +10106,136 @@ Test-CodegenNote "uc_own_refresh_shadow_shape" @("$Tests\b937_uc_own_refresh_sha
     'vb6_UserControl_Refresh(-1, 0)',
     'vb6_UserControl_TextWidth()',
     'vb6_UserControl_Size()')
+# b938: APIBible MySysTray.ctl writes bare `Picture` inside a designer UserControl
+# (Set TrayIcon = Picture / .ReadProperty("TrayIcon", Picture)). It must resolve to
+# vb6_UserControl_Picture (HPF_BARE Object) and stay a void* object in COM Variant
+# packing, not fall into implicit VariantEmpty or get wrapped in VariantToObjectVal
+# (old C2440s at MySysTray.c:142/167). Test-VbpBuild also catches the cl C2440.
+Test-CodegenNote "uc_bare_picture_host_pseudo_shape" @("$Tests\b938_uc_bare_picture\B938.vbp") @(
+    '&(void*){vb6_UserControl_Picture}',
+    'vb6_ComPackObject(vb6_UserControl_Picture)') @(
+    '&(void*){vb6_VariantEmpty()}',
+    'vb6_VariantToObjectVal(vb6_UserControl_Picture)')
+Test-VbpBuild "b938_uc_bare_picture_x86" "$Tests\b938_uc_bare_picture\B938.vbp" -Arch "x86"
+# b939: APIBible MyImageList.ListImages(ByVal vIndex As Long) is a parameterized
+# Public Property Get on a UserControl invoked late-bound (`m_ImageList.ListImages(idx)`).
+# Old UC host method bridge dropped parameterized Property Gets -> 438, empty tree.
+Test-CodegenNote "uc_arg_propget_bridge_shape" @("$Tests\b939_uc_arg_propget_bridge\B939.vbp") @(
+    'static int32_t vb6_Uc939Img_ucMeth_ListImages(void* inst, int32_t argc, const void* argv[], void* outRet)',
+    'vb6_Uc939Img_prop_get_ListImages(me, a0)',
+    '{ L"ListImages", 1, vb6_Uc939Img_ucMeth_ListImages },')
+$b939Needles = @('B939-VAL=one')
+Test-Vbp 'b939_uc_arg_propget_bridge' "$Tests\b939_uc_arg_propget_bridge\B939.vbp" $b939Needles
+Test-Vbp 'b939_uc_arg_propget_bridge_x86' "$Tests\b939_uc_arg_propget_bridge\B939.vbp" $b939Needles -Arch 'x86'
+# b940/b941: ADODB.Field object in IIf string branch must use its default member
+# (vb6_ComGetDefaultValue -> Variant) instead of passing the raw Field pointer as BSTR;
+# and IIf's object condition must evaluate a live object's default member (Field.Value)
+# instead of raising 13 for every non-NULL object.
+Test-CodegenNote "iif_com_field_default_shape" @("$Tests\b940_iif_com_default\B940.vbp") @(
+    'vb6_AmpStr(vb6_VariantFromComResult(vb6_ComGetDefaultValue(vb6_ComCallObject(rs, L"Fields", (void*[]){vb6_ComPackInt(0)}, 1))))',
+    'vb6_IIfCondObj((void*)(intptr_t)(vb6_ComCallObject(rs, L"Fields", (void*[]){vb6_ComPackInt(0)}, 1)))') @(
+    'vb6_BSTR_FromStr(L""), vb6_ComCallObject(')
+$b940Needles = @('B941-COND=True', 'B940-STR=True', 'B940-FALSE=True', 'B940-DONE')
+Test-Vbp 'b940_iif_com_default' "$Tests\b940_iif_com_default\B940.vbp" $b940Needles
+Test-Vbp 'b940_iif_com_default_x86' "$Tests\b940_iif_com_default\B940.vbp" $b940Needles -Arch 'x86'
+# b942: UserControl design children nested inside a container (Panel) need per-instance
+# design slots / control-array tables too; otherwise multiple MyMultiTextBox-style instances
+# share file-level statics (Combo1/child array from last-created instance).
+Test-CodegenNote "uc_nested_design_slots_shape" @("$Tests\b942_uc_nested_design_slots\B942.vbp") @(
+    '#define vb6_hwnd_Panel1 (*vb6_UC_DesignSlotOf(me, "Panel1"))',
+    '#define vb6_hwnd_Lbl1 (*vb6_UC_DesignSlotOf(me, "Lbl1"))',
+    '#define vb6_hwnd_Txt (*vb6_UC_DesignSlotOf(me, "Txt"))',
+    '#define vb6_arr_Txt (*vb6_UC_CtrlArrOf(me, "Txt"))')
+$b942Needles = @('B942-A-LBL=A-L', 'B942-B-LBL=B-L', 'B942-A-TXT=A-T', 'B942-B-TXT=B-T')
+Test-Vbp 'b942_uc_nested_design_slots' "$Tests\b942_uc_nested_design_slots\B942.vbp" $b942Needles
+Test-Vbp 'b942_uc_nested_design_slots_x86' "$Tests\b942_uc_nested_design_slots\B942.vbp" $b942Needles -Arch 'x86'
+# b943: array formal with same name as an earlier procedure's typed COM formal must clear
+# stale per-module COM ownership; `ResultItem = tmp` must be an array assignment, not a
+# COM default-property write (`vb6_ComSetProp((void*)ResultItem, L"Fields", ...)`).
+Test-CodegenNote "array_param_stale_com_shape" @("$Tests\b943_array_param_stale_com\B943.vbp") @(
+    '(*ResultItem) = vb6_ArrayAssign1D(NULL, tmp);') @(
+    'vb6_ComSetProp((void*)ResultItem', 'L"Fields"')
+$b943Needles = @('B943-OK=True', 'B943-VAL=X,Y|1', 'B943-DONE')
+Test-Vbp 'b943_array_param_stale_com' "$Tests\b943_array_param_stale_com\B943.vbp" $b943Needles
+Test-Vbp 'b943_array_param_stale_com_x86' "$Tests\b943_array_param_stale_com\B943.vbp" $b943Needles -Arch 'x86'
+# b944: 晚绑定/宿主身份热路径缓存 (APIBible 未分类列表加载 4.3-6.0s -> ~0.7s).
+# 锁住缓存快速路径仍然必经的调用形状, 以及 Collection/ADODB 的默认成员与宿主分派语义。
+Test-CodegenNote "com_hotpath_cache_shape" @("$Tests\b944_com_hotpath_cache\B944.vbp") @(
+    'vb6_CStrStrict(vb6_ComDefaultVariant(vb6_VariantFromComResult(vb6_ComCall(rs, L"Fields", (void*[]){vb6_ComPackInt(0)}, 1))))',
+    'vb6_ComCall(rs, L"MoveNext", NULL, 0)',
+    'vb6_ComGetProp(col, L"Count")',
+    'vb6_ComCallByDispid(col, 0, (void*[]){vb6_ComPackInt(1)}, 1)') @(
+    'vb6_ComGetProp(rs, L"EOF")')
+$b944Needles = @('B944-FIRST=R001', 'B944-LAST=R200', 'B944-ROWS=200', 'B944-COL=200:V1:V200', 'B944-COL-EMPTY=0', 'B944-REUSE=AGAIN', 'B944-DONE')
+Test-Vbp 'b944_com_hotpath_cache' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles
+Test-Vbp 'b944_com_hotpath_cache_x86' "$Tests\b944_com_hotpath_cache\B944.vbp" $b944Needles -Arch 'x86'
+# b951: DISPID 缓存不按 obj 指针单键 (地址被另一类 COM 对象复用后会拿错 DISPID -> 3704/438).
+$b951Needles = @('B951-BAD=0', 'B951-DONE')
+Test-Vbp 'b951_dispid_cache_vtbl' "$Tests\b951_dispid_cache_vtbl\B951.vbp" $b951Needles
+Test-Vbp 'b951_dispid_cache_vtbl_x86' "$Tests\b951_dispid_cache_vtbl\B951.vbp" $b951Needles -Arch 'x86'
+# b952: SSTab 单行标签按标题自然宽 (2 字 38px / 4 字 62px @96DPI, 单行不折).
+$b952Needles = @('B952-SSTAB-CAPTION-WIDTH-OK=1', 'B952-DONE=1')
+Test-Vbp 'b952_sstab_caption_width' "$Tests\b952_sstab_caption_width\B952SSTab.vbp" $b952Needles
+Test-Vbp 'b952_sstab_caption_width_x86' "$Tests\b952_sstab_caption_width\B952SSTab.vbp" $b952Needles -Arch 'x86'
+# b953: ImageCombo 原生内建 (容器窗 + 内嵌 owner-draw combo; ComboItems/SelectedItem/ImageList/事件).
+Copy-Item "$Tests\b953_imagecombo\*.bmp" $OutDir -Force
+$b953Needles = @('B953-IMAGECOMBO-OK=1', 'B953-DONE=1')
+Test-Vbp 'b953_imagecombo' "$Tests\b953_imagecombo\B953ImageCombo.vbp" $b953Needles
+Test-Vbp 'b953_imagecombo_x86' "$Tests\b953_imagecombo\B953ImageCombo.vbp" $b953Needles -Arch 'x86'
+# b954: MSDataGridLib.DataGrid ADO snapshot + pseudo IDispatch Columns/Column/SelBookmarks
+# (ComBoxGrid grpTestDGC): Column objects returned by Columns.Item must carry g_dgObjVtbl,
+# Width/Caption/Text/Value/Visible dispatch by DISPID, and scalar SelBookmarks(0) must survive
+# late binding in both x64 and x86.
+$b954Needles = @('B954-CNT=4', 'B954-HWND=1', 'B954-RB=2', 'B954-TXT=2AA', 'B954-W=900', 'B954-CAP=F1', 'B954-CAP2=H1', 'B954-SB0=0', 'B954-SB1=1', 'B954-SB2=3', 'B954-DONE')
+Test-Vbp 'b954_datagrid_ado_snapshot' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbp" $b954Needles
+Test-Vbp 'b954_datagrid_ado_snapshot_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbp" $b954Needles -Arch 'x86'
+Test-Vbp 'b954_datagrid_vbg_group' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbg" $b954Needles
+Test-Vbp 'b954_datagrid_vbg_group_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGrid.vbg" $b954Needles -Arch 'x86'
+# b954 无 OCX 类型库面: CI 上没有注册 MSDATGRD.OCX，工程里带 Object= 也读不到
+# MSDataGridLib 类型库；DataGrid 带参方法（RowBookmark/RowContaining/...）必须按
+# 原生宿主方法走 vb6_ComCall，不能退化成 GetObjectProp(方法名)+默认成员下标 ⇒ 438。
+Test-Vbp 'b954_datagrid_no_ocx_tlb' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles
+Test-Vbp 'b954_datagrid_no_ocx_tlb_x86' "$Tests\b954_datagrid_ado_snapshot\B954DataGridNoOcx.vbp" $b954Needles -Arch 'x86'
+# b955: UC 设计期 PictureBox 初始 _Paint 派发 (GridCombo 下拉箭头无需激活即显示) +
+# 设计期 DataGrid 鼠标事件子类与 SelBookmarks 黑色 hover 行。
+$b955Needles = @('B955-PAINT=1', 'B955-ROW-DPI=1', 'B955-SCROLLSTYLE=1', 'B955-SB0=0', 'B955-MOVE1=1', 'B955-SB1=1', 'B955-BM1-VALID=1', 'B955-MOVE2=2', 'B955-SB2=1', 'B955-BM-DIFF=1', 'B955-HOVER-INVALID=1', 'B955-ROW-PX=1', 'B955-CAPTURE=1', 'B955-SCROLL-HOVER=1', 'B955-THUMBTRACK=1', 'B955-THUMBPOS=1', 'B955-GEOM-KEEP=4500x2400', 'B955-DONE')
+Test-Vbp 'b955_uc_design_paint_datagrid_hover' "$Tests\b955_uc_picture_paint_datagrid_hover\B955PaintHover.vbp" $b955Needles
+Test-Vbp 'b955_uc_design_paint_datagrid_hover_x86' "$Tests\b955_uc_picture_paint_datagrid_hover\B955PaintHover.vbp" $b955Needles -Arch 'x86'# b945: RMListView/Projekt1 C3 编译兼容面 (ListView UC 符号冲突、Declare 函数式宏、
+# Variant 到 UDT 数组元素、SystemColorConstants 限定枚举、跨行 Public Event、
+# 标准模块 Property Let 跨模块赋值、VB.Global 伪对象、软关键字 UDT 类型名、DI 桩).
+Test-CodegenNote "rmlv_compat_shape" @("$Tests\b945_rmlv_compat\b945.vbp") @(
+    '#define CreatePen(...) vb6_lw_CreatePen(__VA_ARGS__)',
+    'vb6_VariantToLong(vb6_PA_GetVariant(args, 0))',
+    'vb6_VB_Global',
+    '((int32_t)0x80000005u)',
+    'vb6_ModProps945_prop_let_SortColumn(77);',
+    'static void vb6_Form945_Uc9451_Action(int16_t Button, int16_t Shift, float X, float Y);',
+    'vb6_Holder945_prop_set_Cb(h, &vb6_ivref_I945_for_Form945);') @(
+    '#define CreatePen vb6_lw_CreatePen', 'vb6_SystemColorConstants_',
+    'vb6_Holder945_prop_set_Cb(h, vb6_hwnd_Form945)')
+$b945Needles = @('B945-RGB=7', 'B945-VARIANT=42', 'B945-VBGLOBAL=1', 'B945-SYSCOL=1', 'B945-DECLARE=1', 'B945-PROP=77', 'B945-EVENT=3:4:15:25', 'B945-IFSET=4242', 'B945-DONE')
+Test-Vbp 'b945_rmlv_compat' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles
+Test-Vbp 'b945_rmlv_compat_x86' "$Tests\b945_rmlv_compat\b945.vbp" $b945Needles -Arch 'x86'
+# b946: 非 AutoRedraw UserControl 在 ReadProperties / 非 WM_PAINT 路径也必须拿到有效
+# UserControl.hDC (VB6 GetDeviceCaps/CreateCompatibleDC/CreateCompatibleBitmap 均吃它).
+# 旧行为 hDC=NULL ⇒ DPI=0、CreateCompatibleBitmap 失败、ListView 字体高/ItemHeight=0 空白。
+$b946Needles = @('B946-HDC=1', 'B946-DPI=1', 'B946-BMP=1', 'B946-IDLE=1', 'B946-DONE')
+Test-Vbp 'b946_uc_idle_hdc' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles
+Test-Vbp 'b946_uc_idle_hdc_x86' "$Tests\b946_uc_idle_hdc\b946.vbp" $b946Needles -Arch 'x86'
+# b947: Open <file> For Binary Access Read 必须尊重 Access 子句用 "rb" 打开只读文件;
+# 旧 RTL 忽略 Access 一律 r+b -> w+b, 只读图标(OKShield.ico / Search.ico)报错 53.
+$b947Needles = @('B947-OPEN=1', 'B947-SIZE=9', 'B947-FIRST=66', 'B947-DONE')
+Test-Vbp 'b947_open_access_read' "$Tests\b947_open_access_read\b947.vbp" $b947Needles
+Test-Vbp 'b947_open_access_read_x86' "$Tests\b947_open_access_read\b947.vbp" $b947Needles -Arch 'x86'
+# b948: (1) Optional enum-member default (eMsgWhen.MSG_AFTER pattern) must emit the
+# callee default backfill; old evalOptionalDefault only handled literals/idents/unary,
+# so Subclasser.AddMsg got When=0 and never added a single message hook.
+# (2) Compiled-exe GetModuleHandleA("vba6") must return 0 (no fake EbMode shim handle),
+# otherwise cSubclasser/Subclasser thunks take EbMode()==0 as "IDE stopped" and
+# self-free on the first message, crashing UnSubclass during window close.
+$b948Needles = @('B948-ENUMDEFAULT=2', 'B948-VBAMOD=0', 'B948-EBMODE=0', 'B948-K32=1', 'B948-DONE')
+Test-Vbp 'b948_optional_enum_default_vba_module' "$Tests\b948_optional_enum_default_vba_module\b948.vbp" $b948Needles
+Test-Vbp 'b948_optional_enum_default_vba_module_x86' "$Tests\b948_optional_enum_default_vba_module\b948.vbp" $b948Needles -Arch 'x86'
 # b797 (账 #305 第381刀): the indexed ListBox/ComboBox accessors take int index/selected in RTL, but
 # VB callers pass an `As Variant` index / a Variant value (IIf). Fix = ctrlIndexIntArg wraps a
 # definitely-Variant index in vb6_VariantToLong, and controlPropValueExpr folds a Variant .Selected(i)=
@@ -9979,7 +11054,7 @@ Test-EmitcShape 'b860_lv_selecteditem_shape' @("$Tests\b860_lv_selecteditem\B860
 Test-EmitcAbsent 'b860_lv_selecteditem_no_hwnd_getprop' @("$Tests\b860_lv_selecteditem\B860.vbp") @(
     'vb6_ComGetObjectProp(vb6_hwnd_ListView1, L"SelectedItem")'
 )
-$b860Needles = @("B860-PRE-NOTHING=True", "B860-POST-NOTHING=False", "B860-SEL-TEXT=beta", "B860-SEL-INDEX=2", "B860-CLEAR-NOTHING=True", "B860-DONE")
+$b860Needles = @("B860-AUTOSEL-INDEX=1", "B860-AUTOSEL-TEXT=alpha", "B860-PRE-NOTHING=True", "B860-POST-NOTHING=False", "B860-SEL-TEXT=beta", "B860-SEL-INDEX=2", "B860-CLEAR-NOTHING=True", "B860-DONE")
 Test-Vbp 'b860_lv_selecteditem' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles
 Test-Vbp 'b860_lv_selecteditem_x86' "$Tests\b860_lv_selecteditem\B860.vbp" $b860Needles -Arch "x86"
 # b861: 跨模块 Declare 别名目标全工程预登记 —— 调用模块排在声明模块之前时，
@@ -10468,6 +11543,46 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     # Generic classes (G4): .cls `Class Name(Of T)` header template + whole-module
     # specialization clone (two specializations coexist; self-referential LNode).
     Test-Vbp "gen_cls" "$Tests\gen_cls\gen_cls.vbp" @("GC1=42", "GC2=box:42", "GC3=hey", "GC4=box:hey", "GC5=33", "GC6=y", "GCLS-DONE")
+    # Native MSScriptControl.ScriptControl over QuickJS (x64 default + x86):
+    # Language is ignored (QuickJS JS / ES2025 always used); host objects via AddObject.
+    Test-Vbp "scriptcontrol_qjs" "$Tests\scriptcontrol_qjs\sc_qjs.vbp" @("SC0=ScriptControl", "SC-LANG=Whatever", "SC1=6", "SC2=15", "SC3=42", "SC4=100/100", "SC5=1/Add3/3", "SC6=1/Global", "SC7=7/99", "SC8=1000/1/True", "SC9=0", "SC-DONE")
+    Test-Vbp "scriptcontrol_qjs_x86" "$Tests\scriptcontrol_qjs\sc_qjs.vbp" @("SC0=ScriptControl", "SC-LANG=Whatever", "SC1=6", "SC2=15", "SC3=42", "SC4=100/100", "SC5=1/Add3/3", "SC6=1/Global", "SC7=7/99", "SC8=1000/1/True", "SC9=0", "SC-DONE") -Arch "x86"
+
+    # EBuilder .vbg group-source folding + recent compiler fixes regression fixture.
+    # Fixture vbp paths (both must be registered with the census):
+    #   tests\ebuilder_vbg_group\App.vbp
+    #   tests\ebuilder_vbg_group\Lib\LibPrj.vbp
+    # App.vbg starts App.vbp whose binary Reference= (4-token form, empty description:
+    # `Reference=*\G{GUID}#1.0#0#Lib\LibPrj.dll#`) points at the group member project's
+    # output. C3 must fold Lib\LibPrj.vbp sources into the one exe (no LibPrj.dll exists)
+    # so `New LibPrj.Helper` resolves. Also covers: Function/Property named MKDir returning
+    # via `MKDir = ...` plus `MkDir (expr)` statement; With-body On Error GoTo / Resume Next
+    # (jmp_buf declaration); implicit Variant names colliding with Win32 macros in Function
+    # and Property (push_macro/undef); Me.<Ctrl>.<Prop> numeric->String type oracle
+    # (frmProbe compile-only); Trim(number), Sub/Mul String-side numeric folding; ByRef
+    # Variant argument boxing for `o2 - o1` and `o2 ^ o1`.
+    Test-Vbp "ebuilder_vbg_group" "$Tests\ebuilder_vbg_group\App.vbg" @(
+        "VBG-CLS=42", "VBG-MKDIR-TRUE=True", "VBG-MKDIR-FALSE=False",
+        "VBG-WITH-ERR=5/7", "VBG-PROP-MACRO=5", "VBG-MACRO=12",
+        "VBG-TRIM=3", "VBG-TRIM2=5", "VBG-MULSTR=42",
+        "VBG-PUSH=-5", "VBG-PUSH=262144", "VBG-MKDIR-STMT=OK", "VBG-DONE")
+
+    # PhotoDemon regression (cFileDialogVista): Left$(<Variant class field>) must lower to
+    # vb6_LeftV(me->m_DefaultFolder, 1) without treating the '-' in C `me->` as subtraction
+    # (old numeric-arg detector wrapped it into vb6_CStr(...) -> vb6_LeftV(BSTR) C2440, so
+    # PhotoDemon x86 built no exe). Fixture path: tests\variant_arrow_left\ArrowLeft.vbp
+    Test-Vbp "variant_arrow_left" "$Tests\variant_arrow_left\ArrowLeft.vbp" @(
+        "ARROW-BRACE=True", "ARROW-NOBRACE=False", "ARROW-DONE")
+
+    # CS Internet Tools syntax/codegen cases (fixture path tests\csit_syntax_cases\CsitCases.vbp):
+    # Function FileCopy returns via `FileCopy = False/True`; single-line If trailing colon
+    # (`If c Then GoTo done:`); Input(LOF(1), #1) file-number '#' inside expression;
+    # shadow macro must not rewrite UDT field `.Status`; Picture1.Line ..., , BF omitted color;
+    # Helper.IsBraceGuid covers Left$(Variant class field).
+    Test-Vbp "csit_syntax_cases" "$Tests\csit_syntax_cases\CsitCases.vbp" @(
+        "CSIT-GOTO=1", "CSIT-FC-FALSE=False", "CSIT-FC-TRUE=True", "CSIT-SHADOW=12",
+        "CSIT-INPUT=hello", "CSIT-CLASS=True", "CSIT-ERRVAR=10",
+        "CSIT-BINLEN=6", "CSIT-BINNUL=4", "CSIT-BINTRIM=5", "CSIT-INI=11", "CSIT-DONE")
 
     # Fix 194: 控件属性的字符串写入值必须转 BSTR (控件数组元素具名属性曾生成
     # `vb6_SetControlText(hwnd, (BSTR)ListCount)` 直接段错误), 且 List(j) 参与
@@ -12794,6 +13909,21 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         "SB36-RAW before=", "SB36-SPRING-FOLLOWS-WINDOW=True", "SB36-TILES-BAR=True",
         "SB37-SETAUTOSZ=0", "SB38-SETTIP=hello", "SB39-SETSTYLE=6",
         "SB40-AFTERCLR=0", "CTRLSTATUSBAR-DONE")
+
+    # EPM 企业人事管理系统对齐夹具 (b950): MDI 子窗命令转发/标题合并/原生停靠条、StatusBar
+    # Panels(i) 赋值与 Picture 面板宽度、TreeView 容器内 Style/ImageList、ListView
+    # ColumnHeaders.Add= 与首行自动选中、Toolbar TextAlignment/1 基图片、CommandButton.Value。
+    $epmMdiNeedles = @(
+        "E-SB-COUNT=5", "E-SB-ITEMPUT=Assigned", "E-SB-P4=Operator",
+        "E-SB-NUM=NUM", "E-SB-CAPS=CAPS", "E-TB-TEXTSTYLE=1",
+        "E-TB-BTN1-CAP=Add", "E-TB-BTN1-IMG=1", "E-BTN-CLICK=1",
+        "E-TV-STYLE=7", "E-TV-LINESTYLE=1", "E-TV-COUNT=2",
+        "E-LV-COLS=2", "E-LV-W1=1200", "E-LV-COUNT=2",
+        "E-LV-SEL1=-1", "E-LV-SEL2=0", "E-COMBO-CLICK=1",
+        "E-MDI-CAP=EpmMain - [ChildMain]", "E-MDI-TB-TOP=0", "E-MDI-DOCK=True",
+        "E-SB-WIDTHS=True", "EPMMDI-DONE")
+    Test-Vbp "epmmdi" "$Tests\epmmdi\EpmMdi.vbp" $epmMdiNeedles
+    Test-Vbp "epmmdi_x86" "$Tests\epmmdi\EpmMdi.vbp" $epmMdiNeedles -Arch "x86"
 
     # 账 #205: 状态条那两处问字体（sbrContents 的排版宽 + 画文字）以前都裸问窗口，而状态条是
     # RTL 自注册的窗口类 ⇒ 恒回 NULL，实测同一串文字在 8pt 与 20pt 两枚上量出同一个宽(140)。
@@ -20000,6 +21130,40 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
                       "HITS=2", "DONE")
     Test-Vbp 'b594_ongoto_numeric' "$Tests\b594_ongoto_numeric\B594.vbp" $b594Expected -ExpectExitCode 0
 
+    # b960: 无 Option Explicit 时 `On erron GoTo Errline` (EPM frmXZDA 实测) 的索引变量
+    # 必须登记 implicitVar，否则生成的 C 引用未声明 erron (C2065)。erron=Empty/0 ⇒ 不跳转。
+    $b960Expected = @("B960-PASS", "B960-DONE")
+    Add-BasTest "b960_ongoto_implicit_var" "$Tests\b960_ongoto_implicit_var.bas" $b960Expected
+    Add-BasTest "b960_ongoto_implicit_var_x86" "$Tests\b960_ongoto_implicit_var.bas" $b960Expected -Arch "x86"
+
+    # b960: DataGrid 作为 UDT 字段/形参类型，无 MSDATGRD.OCX 类型库时也须走对象槽晚绑定
+    # (ComBoxGrid GridCombo.ctl `DataGridCntl As DataGrid`，CI runner 实测 C2224)。
+    $b960GridExpected = @("B960-GRIDTYPE=1", "B960-GRIDTYPE-DONE")
+    Add-BasTest "b960_datagrid_typed_field" "$Tests\b960_datagrid_typed_field.bas" $b960GridExpected
+    Add-BasTest "b960_datagrid_typed_field_x86" "$Tests\b960_datagrid_typed_field.bas" $b960GridExpected -Arch "x86"
+    # b961: native ADO object model (raw IDispatch; offline Recordset/Fields/Field,
+    # Command/Parameters, Stream; no msado*.dll dependency)
+    $b961AdoExpected = @(
+        "B961-RS-TYPE=Recordset",
+        "B961-RS-COLS=3",
+        "B961-RS-COUNT=21",
+        "B961-RS-FIRST=A1|B1|1",
+        "B961-RS-LAST=A21|21",
+        "B961-RS-BM=A1",
+        "B961-RS-ABS=A11",
+        "B961-RS-MOVE=A9",
+        "B961-ISNULL-STR=False",
+        "B961-ISNULL-NULL=True",
+        "B961-CMD-TYPE=Command",
+        "B961-CMD-PARAMS=1|id|7",
+        "B961-STREAM-POS=9|9",
+        "B961-STREAM=hello-ado",
+        "B961-CONN=Connection|0|0",
+        "B961-DONE"
+    )
+    Add-BasTest "b961_adodb_raw" "$Tests\b961_adodb_raw.bas" $b961AdoExpected
+    Add-BasTest "b961_adodb_raw_x86" "$Tests\b961_adodb_raw.bas" $b961AdoExpected -Arch "x86"
+
     # B5 回归: 本工程类实例**变量**传进晚绑定 COM 实参 (Dictionary.Add).
     # 修复前实测 `Dim h As bHello: d.Add "x", h` → 0xC0000005 (裸 vb6_cls_bHello*
     # 被当作 VT_DISPATCH, 对端 AddRef 读首字段 __comObj 当 vtable).
@@ -20527,6 +21691,12 @@ if ($Category -in @("all", "compile")) {
     if (Enter-StaticShard) { Test-UcComboPopupDismissAuthority }
     if (Enter-StaticShard) { Test-CrossformCtrlListAuthority }
     if (Enter-StaticShard) { Test-StaleBuildDiag }
+    if (Enter-StaticShard) { Test-MsxmlNativeAuthority }
+    if (Enter-StaticShard) { Test-MsxmlNsSomAuthority }
+    if (Enter-StaticShard) { Test-MsxmlDsoResAuthority }
+    if (Enter-StaticShard) { Test-MsxmlSaxAuthority }
+    if (Enter-StaticShard) { Test-MsxmlSchemaAuthority }
+    if (Enter-StaticShard) { Test-MsxmlRestAuthority }
     if (Enter-StaticShard) { Test-HostPseudoTableCensus }
     if (Enter-StaticShard) { Test-FileOutBstrGateCensus }
     if (Enter-StaticShard) { Test-AddressOfThunkSites }
@@ -20641,6 +21811,12 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-ComServerErrorFrame }
     if (Enter-StaticShard) { Test-ProjClassScanBound }
     if (Enter-StaticShard) { Test-ObjectSlotBoxing }
+    if (Enter-StaticShard) { Test-ComHotpathCache }
+    if (Enter-StaticShard) { Test-DispidCacheKey }
+    if (Enter-StaticShard) { Test-SstabCaptionWidth }
+    if (Enter-StaticShard) { Test-ImageComboCompat }
+    if (Enter-StaticShard) { Test-DataGridSnapshotCompat }
+    if (Enter-StaticShard) { Test-UcDesignPaintDataGridHoverCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

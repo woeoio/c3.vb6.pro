@@ -571,4 +571,22 @@ std::string CCodeGen::ovlCSuffixFromKey(const std::string& suffixKey) const {
     return "_ov" + ovlSanitizeFp(suffixKey.substr(pre.size()));
 }
 
+
+bool CCodeGen::isImplementsProcName(const std::string& procName) const {
+    if (!isClassModule_ || !currentModule_) return false;
+    const std::string low = Symbol::toLower(procName);
+    // 只对**被投影的 typelib 接口成员**（COM 包装器适配器要跨 TU 调它们）去 static；
+    // 项目内 Interface / legacy 接口的 Implements 实现保持原有 static 形态（零发码漂移）。
+    Symbol* clsSym = symTab_.lookupModule(currentModule_->moduleName);
+    if (!clsSym || clsSym->kind != SymbolKind::Class) return false;
+    for (const auto& im : clsSym->P().implIfaceMethods) {
+        std::string ifaceShort = Symbol::toLower(im.ifaceName);
+        size_t dot = ifaceShort.rfind('.');
+        if (dot != std::string::npos) ifaceShort = ifaceShort.substr(dot + 1);
+        std::string want = ifaceShort + "_" + Symbol::toLower(im.memberName);
+        if (low == want) return true;
+    }
+    return false;
+}
+
 } // namespace vb6c3

@@ -16,28 +16,40 @@
             bool hasGot = symTab_.lookup(ctrl.controlName + "_GotFocus") != nullptr;
             bool hasLost = symTab_.lookup(ctrl.controlName + "_LostFocus") != nullptr;
             bool hasValidate = symTab_.lookup(ctrl.controlName + "_Validate") != nullptr;
+            // 控件数组的 GotFocus/LostFocus 处理器带 Index As Integer 首形参，
+            // 派发臂必须和 WM_COMMAND/WM_NOTIFY 一样经 vb6CtrlEvCallText 传元素下标；
+            // 直接 `fn()` 会按零参调用带参函数（C2198）。
+            std::string ctrlNameLower158 = ctrl.controlName;
+            std::transform(ctrlNameLower158.begin(), ctrlNameLower158.end(),
+                           ctrlNameLower158.begin(), ::tolower);
+            bool isArr158 = knownControlArrays_.count(ctrlNameLower158) > 0;
             if (hasGot || hasLost) {
                 if (ctrl.controlType == FrmControlType::TextBox) {
                     // EN_SETFOCUS=256, EN_KILLFOCUS=512
-                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 256) { extern void " + gotFn + "(); " + gotFn + "(); }");
-                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 512 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) { extern void " + lostFn + "(); " + lostFn + "(); }"); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 512) { extern void " + lostFn + "(); " + lostFn + "(); }"); }
+                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 256) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
+                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 512 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 512) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
+                } else if (ctrl.controlType == FrmControlType::ImageCombo) {
+                    // ImageCombo 焦点同样走内嵌 combo 的 CBN_SETFOCUS=3 / CBN_KILLFOCUS=4,
+                    // 由 RTL 容器按容器控件 ID 转发成 WM_COMMAND。
+                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 3) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
+                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
                 } else if (ctrl.controlType == FrmControlType::ComboBox) {
                     // 账 #158：这里原本发的是 1024 / 2048 —— 那是 **CBEM_*（发给 ComboBoxEx 窗口的
                     // 消息号）**，根本不是 WM_COMMAND 的 notification code，所以这两个分支永远等不到。
                     // 真正的码表是 `CBN_SETFOCUS=3` / `CBN_KILLFOCUS=4`（对照同一段里
                     // EN_=256/512、LBN_=4/5、BN_=6/7 都是对的 —— 只有 Combo 这一格抄错了表）。
-                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 3) { extern void " + gotFn + "(); " + gotFn + "(); }");
-                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) { extern void " + lostFn + "(); " + lostFn + "(); }"); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4) { extern void " + lostFn + "(); " + lostFn + "(); }"); }
+                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 3) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
+                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
                 } else if (ctrl.controlType == FrmControlType::ListBox) {
                     // LBN_SETFOCUS=4, LBN_KILLFOCUS=5
-                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4) { extern void " + gotFn + "(); " + gotFn + "(); }");
-                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 5 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) { extern void " + lostFn + "(); " + lostFn + "(); }"); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 5) { extern void " + lostFn + "(); " + lostFn + "(); }"); }
+                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 4) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
+                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 5 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 5) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
                 } else if (ctrl.controlType == FrmControlType::CommandButton ||
                            ctrl.controlType == FrmControlType::CheckBox ||
                            ctrl.controlType == FrmControlType::OptionButton) {
                     // BN_SETFOCUS=6, BN_KILLFOCUS=7 (button class notifications via WM_COMMAND)
-                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 6) { extern void " + gotFn + "(); " + gotFn + "(); }");
-                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 7 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) { extern void " + lostFn + "(); " + lostFn + "(); }"); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 7) { extern void " + lostFn + "(); " + lostFn + "(); }"); }
+                    if (hasGot) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 6) " + vb6CtrlEvCallText(gotFn, isArr158, ctrl.index));
+                    if (hasLost) { if (hasValidate) c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 7 && !GetPropW((HWND)lParam, L\"VB6_ValidateCancel\")) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); else c_.emitLine("if (id == " + std::to_string(ctrlId) + " && code == 7) " + vb6CtrlEvCallText(lostFn, isArr158, ctrl.index)); }
                 }
                 // Label: no GotFocus/LostFocus in VB6 (windowless control)
                 // PictureBox: GotFocus/LostFocus handled via subclassing (P18-F)

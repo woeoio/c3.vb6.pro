@@ -96,9 +96,22 @@ static LRESULT CALLBACK vb6_CmdForwardSubclass142(HWND hwnd, UINT msg, WPARAM wp
        （vb6_SetScrollValue 发 SB_ENDSCROLL）到 Frame 就停住，Panel.MarginRight 等
        副作用整条丢失（实测：图表整体右移 12px、标题中心 +6px）。两族通知走同一扇门。 */
     if (msg == WM_COMMAND || msg == WM_HSCROLL || msg == WM_VSCROLL) {
-        HWND root = GetAncestor(hwnd, GA_ROOT);
-        if (root && root != hwnd) {
-            SendMessageW(root, msg, wp, lp);
+        /* 目标是**所属 VB6 窗体**，不是 GA_ROOT：MDI 子窗是 WS_CHILD，
+         * GA_ROOT 会一路爬到最外层 MDI 主框架，子窗体自己的 WndProc 根本看不到；
+         * 容器里 ComboBox 的 CBN_SELCHANGE 于是静默丢失（企业人事管理系统
+         * frmJCDA 的 Picture1→Combo1_Change 不触发，列表为空）。沿父链上行，
+         * 到 MDIClient 的下一层（MDI 子窗）或顶层窗口即停。 */
+        HWND target = GetParent(hwnd);
+        while (target) {
+            HWND p = GetParent(target);
+            if (!p) break;
+            wchar_t pcls[32] = {0};
+            GetClassNameW(p, pcls, 31);
+            if (wcscmp(pcls, L"MDIClient") == 0) break;
+            target = p;
+        }
+        if (target && target != hwnd) {
+            SendMessageW(target, msg, wp, lp);
         }
     }
     if (g_defSubclassProc142) return g_defSubclassProc142(hwnd, msg, wp, lp);
@@ -151,6 +164,8 @@ int32_t vb6_GetWindowState(void* hwnd) {
     return 0;
 }
 
+void vb6_MDI_UpdateFrameCaption(void* child);
+
 void vb6_SetWindowState(void* hwnd, int32_t val) {
     if (!hwnd) return;
     HWND h = (HWND)hwnd;
@@ -176,12 +191,44 @@ void vb6_SetWindowState(void* hwnd, int32_t val) {
         case 0:
             if (isMdi) SendMessageW(par, WM_MDIRESTORE, (WPARAM)h, 0);
             else ShowWindow(h, SW_SHOWNORMAL);
+            if (isMdi) vb6_MDI_UpdateFrameCaption((void*)h);
             break;
         case 1: ShowWindow(h, SW_MINIMIZE); break;
         case 2:
             if (isMdi) SendMessageW(par, WM_MDIMAXIMIZE, (WPARAM)h, 0);
             else ShowWindow(h, SW_SHOWMAXIMIZED);
+            if (isMdi) vb6_MDI_UpdateFrameCaption((void*)h);
             break;
+    }
+}
+
+/* VB6 的最大化 MDI 子窗把标题合进 MDI 框架: "主标题 - [子窗标题]"。
+ * 原生 MDICLIENT 只在 WM_MDIMAXIMIZE 的瞬间改框架标题，之后子窗 Caption
+ * 运行期变化 (EPM frmJCDA Form_Load: Me.Caption = gXtmc) 不会跟着刷新；
+ * 另外 C3 的窗体 WndProc 不走 DefFrameProc，补一条显式同步。 */
+void vb6_MDI_UpdateFrameCaption(void* child) {
+    HWND h = (HWND)child;
+    if (!h || !IsWindow(h)) return;
+    HWND par = GetParent(h);
+    if (!par) return;
+    wchar_t cls[32] = {0};
+    GetClassNameW(par, cls, 31);
+    if (_wcsicmp(cls, L"MDICLIENT") != 0) return;
+    HWND frame = GetParent(par);
+    if (!frame) return;
+    wchar_t cur[512] = {0}, cap[512] = {0};
+    GetWindowTextW(frame, cur, 511);
+    // 剥掉上一次拼上的 " - [...]" 后缀，得到框架基础标题。
+    wchar_t* cut = wcsstr(cur, L" - [");
+    if (cut && cur[wcslen(cur) - 1] == L']') *cut = L'\0';
+    int zoomed = (GetWindowLongPtrW(h, GWL_STYLE) & WS_MAXIMIZE) != 0;
+    if (zoomed) {
+        GetWindowTextW(h, cap, 511);
+        wchar_t out[1100];
+        swprintf(out, 1100, L"%ls - [%ls]", cur, cap);
+        SetWindowTextW(frame, out);
+    } else if (cut) {
+        SetWindowTextW(frame, cur);
     }
 }
 
@@ -374,10 +421,23 @@ void vb6_SetLabelAutoSize(void* hwnd, int32_t val) {
         // AutoSize=True 会按最长行定宽、按实际行数定高 —— DrawTextW(DT_CALCRECT)
         // 正是这个语义（CRLF 换行、不强制折行）。
         RECT rc = {0, 0, 0, 0};
+        int wordWrap = GetPropW((HWND)hwnd, L"VB6_WordWrap") != NULL;
+        int keepWidth = 0;
         if (text[0]) {
-            DrawTextW(hdc, text, -1, &rc, DT_CALCRECT | DT_LEFT | DT_NOPREFIX);
+            if (wordWrap) {
+                /* LimitInputEditUC Label9/2/6: VB6 AutoSize=True + WordWrap=True 保持
+                 * 设计宽度不变, 只按该宽度折行后的高度调整 Height (单行 DT_CALCRECT
+                 * 会把长文本拉成一条超宽单行, 覆盖设计宽度并冲出父窗口)。 */
+                RECT wr;
+                GetClientRect((HWND)hwnd, &wr);
+                keepWidth = wr.right - wr.left;
+                if (keepWidth > 0) rc.right = keepWidth;
+            }
+            DrawTextW(hdc, text, -1, &rc,
+                      DT_CALCRECT | DT_LEFT | DT_NOPREFIX | (wordWrap ? DT_WORDBREAK : 0));
             nw = rc.right - rc.left;
             nh = rc.bottom - rc.top;
+            if (wordWrap && keepWidth > 0) nw = keepWidth;
         }
         if (nw <= 0 || nh <= 0) {
             SIZE sz;
@@ -391,7 +451,9 @@ void vb6_SetLabelAutoSize(void* hwnd, int32_t val) {
          * 4x2 的细条, 否则运行期 Form_Load 里再赋 Caption 时高度只剩 2px 被裁没
          * (frmMain.lblInfoShowBar 的底部 “中国开源博客室荣誉出品” 就整个不可见)。 */
         if (nw > 0 && nh > 0)
-            SetWindowPos((HWND)hwnd, NULL, 0, 0, nw + 4, nh + 2, SWP_NOMOVE | SWP_NOZORDER);
+            SetWindowPos((HWND)hwnd, NULL, 0, 0,
+                         wordWrap && keepWidth > 0 ? keepWidth : nw + 4,
+                         nh + 2, SWP_NOMOVE | SWP_NOZORDER);
     } else {
         RemovePropW((HWND)hwnd, L"VB6_AutoSize");
     }
