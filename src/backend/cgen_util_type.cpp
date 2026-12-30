@@ -3303,7 +3303,8 @@ std::string CCodeGen::narrowCheckAssign(Expr* target, Expr* value,
         || cValue.rfind("vb6_BSTR_FromStr(", 0) == 0
         || cValue.rfind("vb6_BSTR_FromBSTR(", 0) == 0
         || cValue.rfind("vb6_CStr(", 0) == 0;
-    if (vt == Vb6Type::String || cValueIsBstrText) {
+    if (cValueIsBstrText) vt = Vb6Type::String;
+    if (vt == Vb6Type::String) {
         switch (tt) {
             case Vb6Type::Integer:  return "vb6_CInt(" + cValue + ")";
             case Vb6Type::Byte:     return "vb6_CByte(vb6_CDbl(" + cValue + "))";
