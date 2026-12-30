@@ -588,6 +588,10 @@
                     if (c == '(') { d++; prevOperand = true; continue; }
                     if (c == ')') { d--; prevOperand = true; continue; }
                     if (d != 0) continue;
+                    // `me->m_Field`: the '-' of `->` is member access, not subtraction
+                    // (PhotoDemon cFileDialogVista `Left$(m_DefaultFolder, 1)` got wrapped
+                    // into vb6_LeftV(BSTR) -> C2440).
+                    if (c == '-' && k + 1 < t.size() && t[k + 1] == '>') continue;
                     if (c == '*' || c == '/' || c == '%' || c == '+' || c == '-') {
                         if (prevOperand) return true;
                     }

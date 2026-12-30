@@ -11567,6 +11567,13 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         "VBG-TRIM=3", "VBG-TRIM2=5", "VBG-MULSTR=42",
         "VBG-PUSH=-5", "VBG-PUSH=262144", "VBG-MKDIR-STMT=OK", "VBG-DONE")
 
+    # PhotoDemon regression (cFileDialogVista): Left$(<Variant class field>) must lower to
+    # vb6_LeftV(me->m_DefaultFolder, 1) without treating the '-' in C `me->` as subtraction
+    # (old numeric-arg detector wrapped it into vb6_CStr(...) -> vb6_LeftV(BSTR) C2440, so
+    # PhotoDemon x86 built no exe). Fixture path: tests\variant_arrow_left\ArrowLeft.vbp
+    Test-Vbp "variant_arrow_left" "$Tests\variant_arrow_left\ArrowLeft.vbp" @(
+        "ARROW-BRACE=True", "ARROW-NOBRACE=False", "ARROW-DONE")
+
     # Fix 194: 控件属性的字符串写入值必须转 BSTR (控件数组元素具名属性曾生成
     # `vb6_SetControlText(hwnd, (BSTR)ListCount)` 直接段错误), 且 List(j) 参与
     # 字符串相等比较要按 BSTR 处理 (RTL 声明是 void* → 曾判成 VariantObject, 比较恒假)。
