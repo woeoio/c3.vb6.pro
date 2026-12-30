@@ -57,6 +57,11 @@
     // 这个出口, Load/Unload 对菜单数组本来也不适用); 普通窗体 `Load FrmX`
     // 不含该形状, 原样落回 vb6_LoadForm。父窗口: 窗体模块用本窗体句柄;
     // UserControl 模块用容器句柄; 都不是才给 NULL。
+    // CS Internet Tools PRO.bas: `Load f` with `f As Variant` (Form object held in a
+    // Variant, EnsureLoad(ByRef f As Variant)): (*f) is a vb6_VARIANT struct, not HWND.
+    if (callee == "vb6_LoadForm" && args.size() == 1 && args[0].compare(0, 2, "(*") == 0) {
+        args[0] = "NULL";
+    }
     if ((callee == "vb6_LoadForm" || callee == "vb6_UnloadForm") && args.size() == 1) {
         static const std::string kGetAtArr224 = "vb6_CtrlArr_GetAt(&vb6_arr_";
         size_t getAtPos224 = args[0].find(kGetAtArr224);

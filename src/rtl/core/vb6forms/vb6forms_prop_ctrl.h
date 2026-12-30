@@ -1023,6 +1023,7 @@ int32_t     vb6_Ws_GetState(void* hwnd);
 int32_t     vb6_Ws_GetLocalPort(void* hwnd);
 void        vb6_Ws_SetLocalPort(void* hwnd, int32_t v);
 const void* vb6_Ws_GetLocalIP(void* hwnd);            // BSTR（未绑 = 空串）
+const void* vb6_Ws_GetLocalHostName(void* hwnd);      // BSTR (computer name)
 const void* vb6_Ws_GetRemoteHost(void* hwnd);         // BSTR
 void        vb6_Ws_SetRemoteHost(void* hwnd, const void* bstr);
 int32_t     vb6_Ws_GetRemotePort(void* hwnd);

@@ -565,6 +565,14 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
             return "vb6_VariantToLong(vb6_VariantFromValue(" + valExpr + "))";
         }
     }
+    if (writeFn == "vb6_SetCheckValue" || writeFn == "vb6_SetOptionValue"
+        || writeFn == "vb6_SetMenuChecked") {
+        // CS Internet Tools FrmSettings/FrmMain: Check1.Value = maximized / MenuChecked = variant
+        if (isVariantSlot(valExpr, nullptr)
+            || inferExprType(valueNode) == Vb6Type::Variant) {
+            return "vb6_VariantToBool(" + valExpr + ")";
+        }
+    }
     if (writeFn == "vb6_SetSelected" || writeFn == "vb6_SetItemData") {
         // 账 #305 第381刀: `.Selected(i) = <Variant>` / `.ItemData(i) = <Variant>` 的右值常是
         // Variant 回值 (如 `IIf(...)` → vb6_IIfVariant)。vb6_SetSelected(hwnd,int,int selected)/

@@ -401,9 +401,17 @@ bool Parser::absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call) 
         advance();  // 消费 'Step' (第二点的前缀)
         call->canvasStep2 = true;
     }
-    if (cur_.kind != TokenKind::Minus || next_.kind != TokenKind::LeftParen) return false;
-
-    advance();  // 消费 '-'
+    if (cur_.kind == TokenKind::Minus && next_.kind == TokenKind::Step) {
+        // CS Internet Tools PRO.bas: `f.Line (x1,y1)-Step(w,h), color, BF`
+        advance();  // 消费 '-'
+        advance();  // 消费 'Step'
+        call->canvasStep2 = true;
+    } else if (cur_.kind != TokenKind::Minus || next_.kind != TokenKind::LeftParen) {
+        return false;
+    } else {
+        advance();  // 消费 '-'
+    }
+    if (cur_.kind != TokenKind::LeftParen) return false;
     advance();  // 消费 '('
     auto x2 = parseExpression();
     expect(TokenKind::Comma, DiagnosticID::ParseExpectedToken,

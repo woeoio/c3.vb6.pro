@@ -675,6 +675,7 @@ std::string CCodeGen::getControlPropReadFn(FrmControlType ctrlType, const std::s
         if (propLower == "state")          return "vb6_Ws_GetState";
         if (propLower == "localport")      return "vb6_Ws_GetLocalPort";
         if (propLower == "localip")        return "vb6_Ws_GetLocalIP";
+        if (propLower == "localhostname")  return "vb6_Ws_GetLocalHostName";
         if (propLower == "remotehost")     return "vb6_Ws_GetRemoteHost";
         if (propLower == "remoteport")     return "vb6_Ws_GetRemotePort";
         if (propLower == "bytesreceived")  return "vb6_Ws_GetBytesReceived";
@@ -3590,6 +3591,12 @@ void CCodeGen::emitBstrSlotStore(const std::string& target, Expr* rhs,
     // 记账这一支改没改成 (给下面 #122 那支看): 值本身是 Byte() 数组 ⇒ inferExprType 会
     // 报 Byte, 但那已经是**转好的字符串**了, 再套一层 CStrByte 是错的 (实测把
     // LabelPlus 的 `Caption = m_Caption` 发成 vb6_CStrByte(vb6_ByteArrayToString(..)))。
+    // WSKSOCK IrcGetLongIp: `Func = CVar(expr)` assigned to a String return -> CVar yields
+    // vb6_VARIANT, BSTR target needs VariantToString (was C2440 variant->BSTR).
+    if (value.compare(0, 9, "vb6_CVar(") == 0) {
+        value = "vb6_VariantToString(" + value + ")";
+        valueIsVariant = false;
+    }
     bool wrappedByteArr140 = false;
     if (!valueIsVariant) {
         std::string rhs140 = value;

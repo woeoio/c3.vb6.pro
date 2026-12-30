@@ -26,4 +26,6 @@ Option Explicit
 ' (omitted color argument); parser must keep the slot and mark it omitted.
 Public Sub ProbeLine()
     Picture1.Line (0, 0)-(10, 10), , BF
+    ' CS Internet Tools PRO.bas: second point with -Step(...)
+    Picture1.Line (0, 0)-Step(10, 10), , BF
 End Sub

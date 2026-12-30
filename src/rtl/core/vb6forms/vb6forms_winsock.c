@@ -561,6 +561,14 @@ const void* vb6_Ws_GetLocalIP(void* hwnd) {
     return (const void*)SysAllocString(e ? e->localIP : L"");
 }
 
+const void* vb6_Ws_GetLocalHostName(void* hwnd) {
+    wchar_t buf[256];
+    DWORD sz = 256;
+    (void)hwnd;
+    if (GetComputerNameW(buf, &sz)) return (const void*)SysAllocString(buf);
+    return (const void*)SysAllocString(L"");
+}
+
 const void* vb6_Ws_GetRemoteHost(void* hwnd) {
     struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
     return (const void*)SysAllocString(e ? e->remoteHost : L"");
