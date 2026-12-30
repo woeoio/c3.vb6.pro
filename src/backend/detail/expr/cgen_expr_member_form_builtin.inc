@@ -406,8 +406,12 @@
             // CS Internet Tools FrmNetStat: `FrmNetStat1.SetFocus` — forward to the form
             // window (previously fell through to bare `SetFocus()` Windows API call).
             if (memLower == "setfocus") {
-                lastExpr_ = "vb6_SetControlFocus(" + extFormHwnd + ")  /* external form setfocus */";
-                return;
+                int argcZ = 0;
+                std::string zfn = controlZeroArgMethod(FrmControlType::Form, "setfocus", &argcZ);
+                if (!zfn.empty()) {
+                    lastExpr_ = zfn + "(" + extFormHwnd + ")  /* external form setfocus */";
+                    return;
+                }
             }
             std::string extReadFn = getControlPropReadFn(FrmControlType::Form, node.memberName);
             if (!extReadFn.empty()) {

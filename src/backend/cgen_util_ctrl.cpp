@@ -2060,6 +2060,7 @@ std::string CCodeGen::controlZeroArgMethod(FrmControlType ctrlType,
             case FrmControlType::MonthView:
             case FrmControlType::RichTextBox:
             case FrmControlType::ImageCombo:
+            case FrmControlType::Form:
                 return controlExit("vb6_SetControlFocus", 1, outArgc);
             default:
                 return "";
