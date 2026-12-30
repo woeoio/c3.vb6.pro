@@ -96,6 +96,9 @@ struct CompileOptions {
 
     // ActiveX DLL (P6.6)
     bool isDll = false;                      // 编译为ActiveX DLL (而非EXE)
+    // 标准 EXE 的 DPI 兼容模式: true = 内置清单不写 dpiAware (DPI-unaware,
+    // 与 VB6 原版一致, 96dpi 逻辑由系统位图缩放; 字体/布局/VB6 完全一致)。
+    bool dpiUnaware = false;
     // 第414格: Type=OleExe (ActiveX EXE) —— 产物仍是 .exe, 但入口是 COM 本地服务器
     // (注册 LocalServer32 + CoRegisterClassObject + 消息泵), 不能按普通 EXE 发 main/控制台。
     bool isActiveXExe = false;

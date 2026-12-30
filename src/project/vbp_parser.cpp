@@ -397,6 +397,12 @@ VbpProject VbpParser::parseString(const std::string& content, const std::string&
             try { project.compatibleMode = std::stoi(value); } catch (...) {}
         } else if (key == "StartMode") {
             try { project.startMode = std::stoi(value); } catch (...) {}
+        } else if (key == "DpiAware") {
+            // C3 扩展: DpiAware=0 -> 产物 DPI-unaware (保持 VB6 原版外观/度量);
+            // 1/缺省 -> 内置清单 dpiAware=true (现有默认不变)。
+            std::string v = unquote(value);
+            for (auto& ch : v) ch = (char)std::tolower((unsigned char)ch);
+            project.dpiAware = (v == "0" || v == "false" || v == "no" || v == "off") ? 0 : 1;
         }
         // C3 扩展: LibID={...} 固定 TypeLib 的 LibID, 跨构建稳定
         // 值格式: "{xxxxxxxx-xxxx-...}" 或裸 GUID (不带引号)

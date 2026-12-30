@@ -501,6 +501,9 @@ CompileResult Driver::compile(const CompileOptions& options) {
             // 且不带 /DLL → CRT 去找 WinMain, 而生成端发的是 ActiveX DLL 入口
             // (com_entry.c: DllGetClassObject/DllRegisterServer/...) → LNK2019 WinMain
             // 无法解析. ActiveXControl 与 ActiveXDLL 同样置 isDll, 扩展名由 outputExt 决定.
+            if (project.dpiAware == 0) {
+                effectiveOpts.dpiUnaware = true;  // DpiAware=0 in .vbp
+            }
             if (!effectiveOpts.isDll &&
                 (project.projectType == VbpProjectType::ActiveXDLL ||
                  project.projectType == VbpProjectType::ActiveXControl)) {
