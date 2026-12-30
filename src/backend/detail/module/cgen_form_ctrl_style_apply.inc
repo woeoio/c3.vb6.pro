@@ -1209,6 +1209,42 @@
                       + std::to_string(lvBool("HideColumnHeaders")) + ", "
                       + std::to_string(lvBool("AllowColumnReorder")) + ", "
                       + std::to_string(lvBool("LabelEdit")) + ");");
+
+            // 设计期 ColumnHeaders：.frm 里每个 `BeginProperty ColumnHeader(n) {GUID}`
+            // 被解析成 ctrl.propertyBlocks 中的一个独立块（blockName="ColumnHeader(n)"）。
+            // 不补这里的话：设计器没有运行时 AddColumn，ListView 没有表头，
+            // RTL 的 syncedCols 还是 0，之后写 SubItems 会被 lvSyncCell 静默丢掉。
+            // Object.Width 是 himetric，RTL 的 AddColumn 宽度单位是 twip，这里按
+            // vb6_HimetricToTwips 的整数公式换算后再发；缺失宽度发 0 让 RTL 用默认值。
+            {
+                auto lvStr = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
+                    auto it = c3FindProp(mp, k);
+                    if (it == mp.end() || it->second.rawText.empty()) return std::string();
+                    std::string raw = it->second.rawText;
+                    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+                        raw = raw.substr(1, raw.size() - 2);
+                    for (char& ch : raw) if (ch == '"') ch = '\'';
+                    return raw;
+                };
+                int lvColOrd = 0;
+                for (const auto& block : ctrl.propertyBlocks) {
+                    if (_strnicmp(block.blockName.c_str(), "ColumnHeader", 12) != 0) continue;
+                    lvColOrd++;
+                    int colIdx = lvColOrd;
+                    size_t lp = block.blockName.find('('), rp = block.blockName.find(')');
+                    if (lp != std::string::npos && rp != std::string::npos && rp > lp + 1)
+                        colIdx = atoi(block.blockName.substr(lp + 1, rp - lp - 1).c_str());
+                    if (colIdx <= 0) colIdx = lvColOrd;
+                    std::string cap = lvStr(block.properties, "Text");
+                    int wHm = lvInt(block.properties, "Object.Width", 0);
+                    if (wHm <= 0) wHm = lvInt(block.properties, "Width", 0);
+                    int wTw = (wHm > 0) ? (int)(((long long)wHm * 1440) / 2540) : 0;
+                    int align = lvInt(block.properties, "Alignment", 0);
+                    c_.emitLine("vb6_ListViewCtrl_AddColumn((void*)" + lvHwnd + ", "
+                              + std::to_string(colIdx) + ", NULL, L\"" + escapeWideCString(cap) + "\", "
+                              + std::to_string(wTw) + ", " + std::to_string(align) + ");");
+                }
+            }
         }
 
         // C29-Data: Data 控件设计期 —— DatabaseName/RecordSource/Connect 一次 Init 灌进去,

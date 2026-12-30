@@ -635,6 +635,60 @@
                 if (child.controlType == FrmControlType::UpDown) {
                     emitUpDownDesignTimeInit(child, childHwndRead(child));
                 }
+                // 容器里的 ListView 以前完全不过 style_apply：FrmStats 的 5 个 ListView
+                // 都在 Frame 里，设计期 View=3 和 ColumnHeader 表头一条都没下发，
+                // RTL 侧 colCount/syncedCols 恒为 0，Form_Load 写 SubItems 就被静默丢弃。
+                // 与顶层同口径：先 Init 视图/网格属性，再按 .frm 的 BeginProperty
+                // ColumnHeader(n) 重建表头（Object.Width 是 himetric，AddColumn 要 twip）。
+                if (child.controlType == FrmControlType::ListView) {
+                    std::string lvH = childHwndRead(child);
+                    auto lvInt = [&](const std::map<std::string, FrmValue>& mp, const std::string& k, int defv) -> int {
+                        auto it = c3FindProp(mp, k);
+                        if (it == mp.end()) return defv;
+                        return (int)it->second.intValue;
+                    };
+                    auto lvBool = [&](const std::string& k) -> int {
+                        return lvInt(child.properties, k, 0) != 0 ? -1 : 0;
+                    };
+                    int lvView = lvInt(child.properties, "View", 0);
+                    if (lvView < 0 || lvView > 3) lvView = 0;
+                    c_.emitLine("vb6_ListView_Init((void*)" + lvH + ", "
+                              + std::to_string(lvView) + ", "
+                              + std::to_string(lvBool("GridLines")) + ", "
+                              + std::to_string(lvBool("FullRowSelect")) + ", "
+                              + std::to_string(lvBool("MultiSelect")) + ", "
+                              + std::to_string(lvBool("CheckBoxes")) + ", "
+                              + std::to_string(lvBool("HideColumnHeaders")) + ", "
+                              + std::to_string(lvBool("AllowColumnReorder")) + ", "
+                              + std::to_string(lvBool("LabelEdit")) + ");");
+                    auto lvStr = [&](const std::map<std::string, FrmValue>& mp, const std::string& k) -> std::string {
+                        auto it = c3FindProp(mp, k);
+                        if (it == mp.end() || it->second.rawText.empty()) return std::string();
+                        std::string raw = it->second.rawText;
+                        if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+                            raw = raw.substr(1, raw.size() - 2);
+                        for (char& ch : raw) if (ch == '"') ch = '\'';
+                        return raw;
+                    };
+                    int lvColOrd = 0;
+                    for (const auto& block : child.propertyBlocks) {
+                        if (_strnicmp(block.blockName.c_str(), "ColumnHeader", 12) != 0) continue;
+                        lvColOrd++;
+                        int colIdx = lvColOrd;
+                        size_t lp = block.blockName.find('('), rp = block.blockName.find(')');
+                        if (lp != std::string::npos && rp != std::string::npos && rp > lp + 1)
+                            colIdx = atoi(block.blockName.substr(lp + 1, rp - lp - 1).c_str());
+                        if (colIdx <= 0) colIdx = lvColOrd;
+                        std::string cap = lvStr(block.properties, "Text");
+                        int wHm = lvInt(block.properties, "Object.Width", 0);
+                        if (wHm <= 0) wHm = lvInt(block.properties, "Width", 0);
+                        int wTw = (wHm > 0) ? (int)(((long long)wHm * 1440) / 2540) : 0;
+                        int align = lvInt(block.properties, "Alignment", 0);
+                        c_.emitLine("vb6_ListViewCtrl_AddColumn((void*)" + lvH + ", "
+                                  + std::to_string(colIdx) + ", NULL, L\"" + escapeWideCString(cap) + "\", "
+                                  + std::to_string(wTw) + ", " + std::to_string(align) + ");");
+                    }
+                }
                 // 容器里的 TreeView 以前完全不过 style_apply: EPM frmJCDA 的
                 // TreeView1 在 PicLEFT 里，Style=7(图标+加减框+树线) 与 LineStyle
                 // 一条都没下发，节点前既没有展开框也没有树线。与顶层同口径。

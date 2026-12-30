@@ -25,6 +25,35 @@ Begin VB.Form C29ListView
       GridLines       =   -1  'True
       _Version        =   393216
    End
+   Begin VB.Frame Frame1
+      Caption         =   "Nested"
+      Height          =   1200
+      Left            =   120
+      TabIndex        =   1
+      Top             =   2550
+      Width           =   6800
+      Begin MSComctlLib.ListView ListView2
+         Height          =   1000
+         Left            =   60
+         TabIndex        =   2
+         Top             =   60
+         Width           =   6600
+         _ExtentX        =   11991
+         _ExtentY        =   4233
+         View            =   3
+         _Version        =   393216
+         NumItems        =   2
+         BeginProperty ColumnHeader(1) {BDD1F052-858B-11D1-B16A-00C0F0283628}
+            Text            =   "Metric"
+            Object.Width           =   4057
+         EndProperty
+         BeginProperty ColumnHeader(2) {BDD1F052-858B-11D1-B16A-00C0F0283628}
+            SubItemIndex    =   1
+            Text            =   "Value"
+            Object.Width           =   2500
+         EndProperty
+      End
+   End
 End
 Attribute VB_Name = "C29ListView"
 Option Explicit
@@ -113,6 +142,22 @@ Private Sub Form_Load()
     ListView1.CheckBoxes = True
     If ListView1.CheckBoxes = True Then Debug.Print "LV24=EQ" Else Debug.Print "LV24=NE"
     Debug.Print "LV25=" & CStr(ListView1.AllowColumnReorder) & "/" & CStr(ListView1.HideColumnHeaders)
+
+    ' ---- 设计期表头 + Frame 内嵌 ListView + 数值 SubItems ----
+    ' 旧病: 容器里的 ListView 不过 style_apply, 设计期 ColumnHeader 不落地,
+    ' syncedCols=0, 写数值 SubItems 被 lvSyncCell 静默丢弃 (FrmStats 五张表全空)。
+    With ListView2.ListItems
+        .Add , , "Timeout algorithm"
+        .Add , , "Maximum connections"
+    End With
+    ListView2.ListItems(1).SubItems(1) = 4
+    ListView2.ListItems(2).SubItems(1) = 35503903
+    Debug.Print "LV26-DESIGN-COL=" & ListView2.ColumnHeaders.Count & "/" & ListView2.ColumnHeaders(1).Text & "/" & ListView2.ColumnHeaders(2).Text
+    Debug.Print "LV27-DESIGN-W=" & ListView2.ColumnHeaders(1).Width & "/" & ListView2.ColumnHeaders(2).Width
+    Set itm = ListView2.ListItems(1)
+    Debug.Print "LV28-DESIGN-SUB=" & itm.SubItems(1)
+    Set itm = ListView2.ListItems(2)
+    Debug.Print "LV29-DESIGN-SUB2=" & itm.SubItems(1)
     Unload Me
 End Sub
 

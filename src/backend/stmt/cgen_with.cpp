@@ -454,6 +454,36 @@ void CCodeGen::visit(WithStmt& node) {
             std::string memberLower = memExpr.memberName;
             std::transform(memberLower.begin(), memberLower.end(), memberLower.begin(), ::tolower);
 
+            // With <native control collection> (e.g. FrmStats `With ListView1.ListItems`):
+            // this object is a runtime collection handle (void*), NOT a project class.
+            // Leaving kind Unknown let the empty-className ClassInstance fallback below
+            // resolve `.Add` to a same-named project method (`vb6_CInterfaces_Add`) and
+            // crash (AV in vb6_ComIsProjectObject).  Route .Add/.Clear/... through
+            // vb6_ComCall(_vb6_with_N, ...) like direct ListView1.ListItems.Add does.
+            {
+                FrmControlType collRcvType = FrmControlType::Unknown;
+                bool isCtrlColl = false;
+                if (memExpr.object && ctrlTypeOfMemberObject(memExpr.object.get(), collRcvType)) {
+                    if (collRcvType == FrmControlType::ListView
+                        && (memberLower == "listitems" || memberLower == "columnheaders")) isCtrlColl = true;
+                    else if (collRcvType == FrmControlType::TreeView && memberLower == "nodes") isCtrlColl = true;
+                    else if (collRcvType == FrmControlType::Toolbar && memberLower == "buttons") isCtrlColl = true;
+                    else if (collRcvType == FrmControlType::StatusBar && memberLower == "panels") isCtrlColl = true;
+                    else if (collRcvType == FrmControlType::ImageCombo
+                        && (memberLower == "comboitems" || memberLower == "selecteditem")) isCtrlColl = true;
+                }
+                if (isCtrlColl) {
+                    withInfo.kind = WithObjKind::COMObject;
+                    withInfo.className.clear();
+                    withInfo.ctrlType = FrmControlType::Unknown;
+                    withInfo.ctrlOrigName.clear();
+                    tempType = "void*";
+                }
+            }
+            if (withInfo.kind != WithObjKind::Unknown) {
+                // handled above as native control collection
+            } else {
+
             // Fix 090s: MAE 目标是「宿主类的字段」时按宿主类查字段表 — With
             // Http.RequestDataQuery (Http As cHttpClient, RequestDataQuery As New
             // Dictionary = COM void* 字段): 此前成员不在 knownClassVars_ 后走
@@ -642,6 +672,7 @@ void CCodeGen::visit(WithStmt& node) {
                     tempType = "void*";
                 }
             }
+            }  /* end else: non-native-collection MemberAccessExpr */
         }
 
         // --- Fix 010n: IndexOrCallExpr (With arr(idx) / With func()) ---

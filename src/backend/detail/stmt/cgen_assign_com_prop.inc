@@ -46,7 +46,16 @@
                     isComVar = true;
                 }
             }
-            if (isComVar && !callTarget.positional.empty()) {
+            // FrmStats: `ListView1.ListItems(1).SubItems(1) = value`.  The receiver is
+            // a chained IndexOrCallExpr (ListItem from ListItems.Item), not a simple
+            // COM variable; without this it falls into the default-member chain and
+            // emits vb6_ComSetPropArg(vb6_ComGetObjectProp(item, "SubItems"), NULL,...),
+            // so ListView subitem values never get written.
+            const bool isListItemSubItems =
+                Symbol::toLower(maTarget.memberName) == "subitems"
+                && maTarget.object
+                && maTarget.object->kind == ASTNodeKind::IndexOrCallExpr;
+            if ((isComVar || isListItemSubItems) && !callTarget.positional.empty()) {
                     // 生成: vb6_ComSetPropArg(obj, L"Prop", {pack(arg1),...}, argc, pack(value))
                     emitExpr(*maTarget.object);
                     objExpr = lastExpr_;
