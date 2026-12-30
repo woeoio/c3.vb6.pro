@@ -171,6 +171,20 @@ static inline char* vb6_BSTR_ToANSI(BSTR bstr) {
         return r;
     }
 #ifdef _WIN32
+    {
+        UINT clen = SysStringLen(bstr);
+        int byteStr = 1;
+        for (UINT i = 0; i < clen; i++) {
+            if ((unsigned)bstr[i] > 0xFF) { byteStr = 0; break; }
+        }
+        if (byteStr) {
+            char* buf = (char*)malloc((size_t)clen + 1);
+            if (!buf) return NULL;
+            for (UINT i = 0; i < clen; i++) buf[i] = (char)(unsigned char)bstr[i];
+            buf[clen] = '\0';
+            return buf;
+        }
+    }
     int len = WideCharToMultiByte(CP_ACP, 0, bstr, -1, NULL, 0, NULL, NULL);
     if (len <= 0) { char* r = (char*)malloc(1); if (r) r[0] = '\0'; return r; }
     char* buf = (char*)malloc(len);
@@ -202,6 +216,15 @@ static inline int32_t vb6_BSTR_ToANSILen(BSTR bstr) {
 #ifdef _WIN32
     UINT clen = SysStringLen(bstr);
     if (clen == 0) return 0;
+    // Byte-preserving strings (Get # into String / SND_MEMORY WAV buffers):
+    // every char is U+0000..U+00FF, so the ANSI byte count is exactly clen.
+    {
+        int byteStr = 1;
+        for (UINT i = 0; i < clen; i++) {
+            if ((unsigned)bstr[i] > 0xFF) { byteStr = 0; break; }
+        }
+        if (byteStr) return (int32_t)clen;
+    }
     int len = WideCharToMultiByte(CP_ACP, 0, bstr, (int)clen, NULL, 0, NULL, NULL);
     return len > 0 ? (int32_t)len : 0;
 #else
@@ -220,6 +243,22 @@ static inline char* vb6_BSTR_ToANSI_cap(BSTR bstr) {
 #ifdef _WIN32
     UINT clen = SysStringLen(bstr);
     if (clen == 0) { char* r = (char*)malloc(1); if (r) r[0] = '\0'; return r; }
+    // Byte-preserving strings (Get # into String / SND_MEMORY WAV buffers):
+    // map U+0000..U+00FF back to their single bytes instead of CP_ACP re-encoding
+    // (CP936 corrupts arbitrary binary bytes and expands/shifts them).
+    {
+        int byteStr = 1;
+        for (UINT i = 0; i < clen; i++) {
+            if ((unsigned)bstr[i] > 0xFF) { byteStr = 0; break; }
+        }
+        if (byteStr) {
+            char* buf = (char*)malloc((size_t)clen + 1);
+            if (!buf) return NULL;
+            for (UINT i = 0; i < clen; i++) buf[i] = (char)(unsigned char)bstr[i];
+            buf[clen] = '\0';
+            return buf;
+        }
+    }
     int len = WideCharToMultiByte(CP_ACP, 0, bstr, (int)clen, NULL, 0, NULL, NULL);
     if (len <= 0) { char* r = (char*)malloc(1); if (r) r[0] = '\0'; return r; }
     char* buf = (char*)malloc((size_t)len + 1);

@@ -205,12 +205,14 @@ static int32_t vb6_text_getc(FILE* f) {
 static BSTR vb6_bytes_to_bstr(const char* buf, int32_t n) {
     if (!buf || n <= 0) return vb6_BSTR_Empty();
 #if defined(_WIN32)
-    int wlen = MultiByteToWideChar(CP_ACP, 0, buf, n, NULL, 0);
-    if (wlen <= 0) return vb6_BSTR_Empty();
-    BSTR r = SysAllocStringLen(NULL, (UINT)wlen);
+    // VB6 binary Get # into String is byte-preserving: each file byte occupies
+    // one character U+0000..U+00FF, including embedded NUL (CS Internet Tools
+    // ModSound.NoiseGet loads a WAV into a String for sndPlaySound SND_MEMORY).
+    // CP_ACP decode here corrupts arbitrary binary bytes and cannot round-trip.
+    BSTR r = SysAllocStringLen(NULL, (UINT)n);
     if (!r) return vb6_BSTR_Empty();
-    MultiByteToWideChar(CP_ACP, 0, buf, n, r, wlen);
-    r[wlen] = L'\0';
+    for (int32_t i = 0; i < n; i++) r[i] = (wchar_t)(unsigned char)buf[i];
+    r[n] = L'\0';
     return r;
 #else
     size_t wlen = mbstowcs(NULL, buf, (size_t)n);

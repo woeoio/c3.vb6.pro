@@ -55,5 +55,24 @@ done:
     Debug.Print "CSIT-INPUT="; s
 
     Debug.Print "CSIT-CLASS="; h.IsBraceGuid("{X}")
+
+    ' Binary Get # into String must keep bytes 0x00/0x80+ and embedded NUL
+    ' (CS Internet Tools ModSound.NoiseGet loads a WAV for sndPlaySound SND_MEMORY);
+    ' Trim$ must not truncate at the first NUL.
+    Dim bb(0 To 5) As Byte
+    bb(0) = 82: bb(1) = 73: bb(2) = 70: bb(3) = 0: bb(4) = 200: bb(5) = 32
+    Open f For Binary As #1
+    Put #1, , bb
+    Close #1
+    Dim bs As String
+    bs = String$(6, Chr$(0))
+    Open f For Binary As #1
+    Get #1, , bs
+    Close #1
+    Kill f
+    Debug.Print "CSIT-BINLEN="; Len(bs)
+    Debug.Print "CSIT-BINNUL="; InStr(bs, Chr$(0))
+    Debug.Print "CSIT-BINTRIM="; Len(Trim$(bs))
+
     Debug.Print "CSIT-DONE"
 End Sub
