@@ -11574,6 +11574,15 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
     Test-Vbp "variant_arrow_left" "$Tests\variant_arrow_left\ArrowLeft.vbp" @(
         "ARROW-BRACE=True", "ARROW-NOBRACE=False", "ARROW-DONE")
 
+    # CS Internet Tools syntax/codegen cases (fixture path tests\csit_syntax_cases\CsitCases.vbp):
+    # Function FileCopy returns via `FileCopy = False/True`; single-line If trailing colon
+    # (`If c Then GoTo done:`); Input(LOF(1), #1) file-number '#' inside expression;
+    # shadow macro must not rewrite UDT field `.Status`; Picture1.Line ..., , BF omitted color;
+    # Helper.IsBraceGuid covers Left$(Variant class field).
+    Test-Vbp "csit_syntax_cases" "$Tests\csit_syntax_cases\CsitCases.vbp" @(
+        "CSIT-GOTO=1", "CSIT-FC-FALSE=False", "CSIT-FC-TRUE=True", "CSIT-SHADOW=12",
+        "CSIT-INPUT=hello", "CSIT-CLASS=True", "CSIT-DONE")
+
     # Fix 194: 控件属性的字符串写入值必须转 BSTR (控件数组元素具名属性曾生成
     # `vb6_SetControlText(hwnd, (BSTR)ListCount)` 直接段错误), 且 List(j) 参与
     # 字符串相等比较要按 BSTR 处理 (RTL 声明是 void* → 曾判成 VariantObject, 比较恒假)。

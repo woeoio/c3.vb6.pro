@@ -403,6 +403,12 @@
                 lastExpr_ = "vb6_ControlRefresh(" + extFormHwnd + ")  /* external form refresh */";
                 return;
             }
+            // CS Internet Tools FrmNetStat: `FrmNetStat1.SetFocus` — forward to the form
+            // window (previously fell through to bare `SetFocus()` Windows API call).
+            if (memLower == "setfocus") {
+                lastExpr_ = "vb6_SetControlFocus(" + extFormHwnd + ")  /* external form setfocus */";
+                return;
+            }
             std::string extReadFn = getControlPropReadFn(FrmControlType::Form, node.memberName);
             if (!extReadFn.empty()) {
                 lastExpr_ = extReadFn + "(" + extFormHwnd + ")  /* external form prop */";

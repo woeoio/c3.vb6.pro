@@ -129,6 +129,9 @@
     std::string shadowCNameFor(const std::string& vb6Name) const {
         return "vb6_shadow_" + cIdent(vb6Name) + "__" + cIdent(moduleName_);
     }
+    // Project UDT member names (lowercase): never shadow-macro these (would rewrite .Field too).
+    void setUdtFieldNames(const std::unordered_set<std::string>* names) { udtFieldNamesLower_ = names; }
+    const std::unordered_set<std::string>* udtFieldNamesLower_ = nullptr;
     // 模块级非 Public 副本命中影子集合 → 定义前补一条 #define 宏。放在定义之前,
     // 定义行自身与之后本 TU 的全部裸名引用 (过程体/With/ReDim/moduleInit) 都经宏
     // 换绑到影子名 —— 不必逐发射点改写。真 Public (含被 093b 强制 static 的那份)
@@ -137,6 +140,10 @@
         if (trackOnly_) return;
         if (n.access == AccessLevel::Public) return;
         if (!isShadowForcedVarName(n.name)) return;
+        // A UDT field access (`.Status`, `.TTL`) uses the same preprocessor token:
+        // `#define Status ...` also rewrites `p->Status` to a non-member. Keep the
+        // plain name for project UDT field names (field namespace is separate in C).
+        if (udtFieldNamesLower_ && udtFieldNamesLower_->count(Symbol::toLower(n.name))) return;
         c_.emitLine("#define " + cIdent(n.name) + " " + shadowCNameFor(n.name));
     }
 

@@ -197,7 +197,15 @@ return parseLineInputStmt();
             advance(); // consume 'Reset'
             return std::make_unique<ResetStmt>(loc);
         }
-        case TokenKind::FileCopy: return parseFileCopyStmt();
+        case TokenKind::FileCopy: {
+            // CS Internet Tools PRO.bas: `Function FileCopy(...)` returns via
+            // `FileCopy = False/True`. Only `=` is an assignment; `FileCopy a, b`
+            // stays the FileCopy statement.
+            if (next_.kind == TokenKind::Equals) {
+                return parseLabelOrAssignmentOrCall();
+            }
+            return parseFileCopyStmt();
+        }
         case TokenKind::Kill: {
             // VB6 projects use `kill` as a variable name; `kill = expr` is an
             // assignment, not the Kill statement.

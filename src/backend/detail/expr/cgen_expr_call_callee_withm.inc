@@ -904,8 +904,11 @@
             std::string y2 = la.size() > i2 + 1 ? la[i2 + 1] : "0";
             std::string hasColor = "0", col = "0", style = "0";
             for (size_t i = nCoord; i < la.size(); i++) {
-                if (i == nCoord) { hasColor = "1"; col = la[i]; }
-                else if (i == nCoord + 1) { style = la[i]; }
+                if (i == nCoord) {
+                    if (!node.omittedArgs.count(i)) { hasColor = "1"; col = la[i]; }
+                } else if (i == nCoord + 1) {
+                    if (!node.omittedArgs.count(i)) style = la[i];
+                }
             }
             // 账 #232⑥: 两个 Step 前缀各一格（VB6 `Line [Step] (x1,y1) [Step] -(x2,y2)`），
             // 由 parser 记在 AST 上。起点省略那一形（has1=0）不交 step1 —— RTL 见 step1 就把
@@ -1053,8 +1056,11 @@
                     // isLineCall 那一段。所以这里**不要再按名字归一**:
                     // 那会把用户自己的变量 `B` 误当成旗标 (parser 特意只在
                     // style 位置折, 正是为了避开这个)。
-                    if (i == nCoord) { hasColor = "1"; col = a[i]; }
-                    else if (i == nCoord + 1) { style = a[i]; }
+                    if (i == nCoord) {
+                        if (!node.omittedArgs.count(i)) { hasColor = "1"; col = a[i]; }
+                    } else if (i == nCoord + 1) {
+                        if (!node.omittedArgs.count(i)) style = a[i];
+                    }
                 }
                 const std::string pfx = cvDrawFn;
                 const std::string h1 = hasStart ? "1" : "0";

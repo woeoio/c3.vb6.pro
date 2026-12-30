@@ -184,6 +184,24 @@ ExprPtr Parser::parseNullDenotation() {
         case TokenKind::Identifier:
             return parseIdentifierOrCall();
 
+        // VB6 file-number expression argument: Input$(n, #1) / Input(n, #1)
+        // (CS Internet Tools PRO.bas: `text.text = Input(LOF(1), #1)`).
+        // Statement-level Input/Write/Close already accept the optional '#';
+        // inside an expression the '#' just prefixes the file number.
+        case TokenKind::Hash: {
+            advance();  // consume '#'
+            if (cur_.kind == TokenKind::IntegerLiteral ||
+                cur_.kind == TokenKind::LongLiteral) {
+                return parseLiteral();
+            }
+            if (cur_.kind == TokenKind::Identifier || isSoftKeyword(cur_.kind)) {
+                return parseIdentifierOrCall();
+            }
+            diag_.error(DiagnosticID::ParseExpectedExpression, currentLoc(),
+                "expected file number after '#'");
+            return nullptr;
+        }
+
         // --- 括号表达式 ---
         case TokenKind::LeftParen:
             return parseParenthesizedExpr();

@@ -421,6 +421,18 @@ bool Parser::absorbCanvasLineTail(const std::unique_ptr<IndexOrCallExpr>& call) 
             cur_.kind == TokenKind::EndOfFile) {
             break;
         }
+        // Omitted middle argument: `Line (0, 0)-(x, y), , BF` (color elided, style BF).
+        // Keep the slot position with a placeholder and mark it omitted so codegen
+        // emits hasColor=0 (use ForeColor) instead of treating BF as the color.
+        if (cur_.kind == TokenKind::Comma) {
+            call->omittedArgs.insert(call->positional.size());
+            auto loc0 = currentLoc();
+            auto lit0 = std::make_unique<LiteralExpr>(loc0, LiteralKind::Integer, "0");
+            lit0->intValue = 0;
+            call->positional.push_back(std::move(lit0));
+            trailingIdx++;
+            continue;
+        }
         // VB6 的 `Line` 尾参只有 color 与 style 两格，而 style 那格的
         // B / C / F 是**语法旗标**不是名字 (账 #220)。折成数值就地定死：
         // 名字一旦进 AST，发码就把它原样发出去，靠 RTL 里两枚裸名全局
