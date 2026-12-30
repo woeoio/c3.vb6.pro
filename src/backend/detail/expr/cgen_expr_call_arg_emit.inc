@@ -461,8 +461,17 @@
 
         // M22: Declare ANSI函数 - ByVal String参数需要BSTR->ANSI转换
         // 生成临时char*变量, 调用后释放, 无内存泄露
+        // `As Any` is parsed as Vb6Type::Unknown. When the actual argument is a
+        // String expression (e.g. FrmSettings `CStr(szEntry)` passed to
+        // GetPrivateProfileStringA's ByVal lpKeyName As Any), VB6 still passes an
+        // ANSI char* pointer. Passing raw BSTR (UTF-16) lets the A API see only
+        // "m" instead of "maximized", so every INI setting reads back as empty.
+        const bool anyParamStringArg = i < calleeParams.size()
+            && calleeParams[i].type == Vb6Type::Unknown
+            && i < node.positional.size() && node.positional[i]
+            && inferExprType(*node.positional[i]) == Vb6Type::String;
         if (isDeclareAnsiCall && i < calleeParams.size() && calleeParams[i].isByVal
-            && calleeParams[i].type == Vb6Type::String) {
+            && (calleeParams[i].type == Vb6Type::String || anyParamStringArg)) {
           // 账 #(2026-11-07): Variant 实参也必须编组成 ANSI, 不能只解包成 BSTR 就交给
           // 转发桩。ucTreeViewPlus.ctl 的 `PathIsURL(SrcImg)` (SrcImg As Variant) 正是
           // 这条: 旧路把 BSTR 原样递给 PathIsURLA (LPCSTR), 它看到的是 UTF-16 的

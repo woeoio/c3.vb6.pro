@@ -1741,8 +1741,8 @@ sha256=41f73a45a21dcf51bad161a0c90a87b01ad498dea4dbc103df8a8274af1922e1 ascii256
 sha256=f73e90a2ae418d6ec2e3122180402ac4d4c753694152b948796d497b03c27d8c ascii256=bb550668917047f5d3d01308cc89a33881a05187c880661955be72c070c90b45 rc=0 bytes=9242 tests/ebuilder_vbg_group/ModMain.bas
 sha256=ca9a00eea0335266be1cea17538ab6263b10d5c2db50cdd544d91e0eb933bec0 ascii256=a50979a79544c4fc5a2155617fd350e607040cea8424db897a8a4029488044b1 rc=0 bytes=7309 tests/variant_arrow_left/ArrowLeft.vbp
 sha256=2592a4fa7256970815b2a4f7b26f2e4d9d6455a652b0eb16bb91cd0432175874 ascii256=27a1e001c7828e567f479d1064e14c4349c1a32895d5c8d063289e48dc1aaf49 rc=0 bytes=2565 tests/variant_arrow_left/modArrow.bas
-sha256=558b695d54bc50c4055669c2b24e3ef7f38cc5de8d882f7b02ff53576617099a ascii256=a1e5035910945c62a8a6a62274d5a262e10cf5191b6a48afe7bc6bc5a0ea1541 rc=0 bytes=24110 tests/csit_syntax_cases/CsitCases.vbp
-sha256=f72af1a7517ce114a105b69623cf5541ce6dfc5dd28c912351ef6600fbf50e8a ascii256=7dc6f82acc5887286f850c969c4043a85ef0a3ebbdc8800745869165b35d7dee rc=0 bytes=6385 tests/csit_syntax_cases/modMain.bas
+sha256=4d3e102176cf0fdf29eaee4dbfa5194a17f971f5fec53cb6013e06868504f771 ascii256=65dcfce1e5ad1332fa616d4bc03b13b7cf3f973981e67db1aa756940cc80bf6d rc=0 bytes=27061 tests/csit_syntax_cases/CsitCases.vbp
+sha256=4d4e44b55130aa457184fc0a6cccc39ae75dfb0cfd4b6e42de7d337d8efaa129 ascii256=0463e32815657507f5f159971559fad9fd099f9848ec14f4a8821bbbb7502387 rc=0 bytes=9336 tests/csit_syntax_cases/modMain.bas
 sha256=672754f0eff3d7507f612afaf85853959090e08cfbf6d78aca5234b4f829580b ascii256=7af066e321f3e6999b5dbbaebb43cb578f56b5b4966a160790e6ae6948e68c58 rc=0 bytes=2693 tests/csit_syntax_cases/modOther.bas
 # 2026-12-30: CS Internet Tools fixture tests/csit_syntax_cases (CsitCases.vbp + modMain.bas + modOther.bas): FileCopy fn, If-Then-GoTo trailing colon, Input #1, shadow macro UDT field, Line omitted color, Left variant field
 # 2026-12-30: PhotoDemon regression fixture tests/variant_arrow_left (ArrowLeft.vbp + modArrow.bas): Left$(Variant class field) -> vb6_LeftV(me->field, 1) must not wrap BSTR via numeric-arg detector

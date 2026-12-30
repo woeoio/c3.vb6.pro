@@ -1,6 +1,8 @@
 Attribute VB_Name = "modMain"
 Option Explicit
 
+Private Declare Function GetPrivateProfileStringA Lib "kernel32" (ByVal lpApplicationName As String, ByVal lpKeyName As Any, ByVal lpDefault As String, ByVal lpReturnedString As String, ByVal nSize As Long, ByVal lpFileName As String) As Long
+
 ' UDT field names Status/TTL collide with module-level shadow variable names
 ' (CS Internet Tools FrmIpScan/FrmPing: #define Status vb6_shadow_Status__... also
 ' rewrote p->Status in UDT accesses).
@@ -73,6 +75,19 @@ done:
     Debug.Print "CSIT-BINLEN="; Len(bs)
     Debug.Print "CSIT-BINNUL="; InStr(bs, Chr$(0))
     Debug.Print "CSIT-BINTRIM="; Len(Trim$(bs))
+
+    ' Declare ... (ByVal lpKeyName As Any) called with CStr(Variant) must pass
+    ' ANSI bytes, not the raw UTF-16 BSTR (CS Internet Tools FrmSettings INI).
+    Open f For Output As #1
+    Print #1, "[settings]"
+    Print #1, "maximized=1"
+    Close #1
+    Dim iniBuf As String
+    Dim iniRet As Long
+    iniBuf = String$(64, 0)
+    iniRet = GetPrivateProfileStringA("settings", CStr("maximized"), "", iniBuf, 64, f)
+    Kill f
+    Debug.Print "CSIT-INI="; iniRet; Left$(iniBuf, iniRet)
 
     Debug.Print "CSIT-DONE"
 End Sub

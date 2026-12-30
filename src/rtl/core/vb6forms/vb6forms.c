@@ -2159,7 +2159,13 @@ void vb6_ShowForm(void* hwnd, int modal) {
     }
 
     vb6_applyStartupCenter((HWND)hwnd);
-    ShowWindow((HWND)hwnd, SW_SHOWDEFAULT);
+    /* A Form_Load that sets Me.WindowState = 1/2 already called ShowWindow
+     * (SW_SHOWMINIMIZED / SW_SHOWMAXIMIZED) through vb6_SetWindowState.  A
+     * following ShowWindow(SW_SHOWDEFAULT) would reset it to SW_SHOWNORMAL
+     * (CS Internet Tools: maximized=1 read in MDIForm_Load had no effect).
+     * Only perform the default show when Form_Load did not show the window. */
+    if (!IsWindowVisible((HWND)hwnd))
+        ShowWindow((HWND)hwnd, SW_SHOWDEFAULT);
     UpdateWindow((HWND)hwnd);
     vb6_timeMark("shown");
 
