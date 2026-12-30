@@ -89,5 +89,11 @@ done:
     Kill f
     Debug.Print "CSIT-INI="; iniRet; Left$(iniBuf, iniRet)
 
+    ' VB6 implicit String -> Long accepts thousands separators (vb6_CLng(BSTR));
+    ' FrmBandwidth parses Label Captions like "1,234,567" into Long this way.
+    Dim sl As Long
+    sl = "12,345"
+    Debug.Print "CSIT-STRLNG="; sl
+
     Debug.Print "CSIT-DONE"
 End Sub

@@ -31,4 +31,7 @@ Public Sub ProbeLine()
     ' CS Internet Tools PRO.bas (Draw_Make3d): chained COM property as ScaleX arg
     Me.ScaleX Me.Picture.Height, 8, 1
     Me.ScaleY Me.Picture.Width, 8, 1
+    ' CS Internet Tools FrmBandwidth: String Caption -> Long conversion (parse, not pointer)
+    Dim capN As Long
+    capN = Me.Caption
 End Sub

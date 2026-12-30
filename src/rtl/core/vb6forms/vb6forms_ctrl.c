@@ -69,6 +69,23 @@ void vb6_SetControlText(void* hwnd, void* bstr) {
         // 尝试作为BSTR处理 (VB6字符串)
         BSTR bs = (BSTR)bstr;
         SetWindowTextW((HWND)hwnd, bs);
+        /* Transparent Label (BackStyle=0): the static control draws text without
+         * erasing its background.  When the caption changes (e.g. FrmBandwidth
+         * traffic numbers), old glyphs stay visible unless the parent repaints
+         * the label's rect first. */
+        if (GetPropW((HWND)hwnd, L"VB6_BackStyle0")) {
+            HWND parT = GetParent((HWND)hwnd);
+            if (parT) {
+                RECT rcLbl;
+                if (GetWindowRect((HWND)hwnd, &rcLbl)) {
+                    POINT pts[2] = {{rcLbl.left, rcLbl.top}, {rcLbl.right, rcLbl.bottom}};
+                    MapWindowPoints(NULL, parT, pts, 2);
+                    RECT rcPar = {pts[0].x, pts[0].y, pts[1].x, pts[1].y};
+                    InvalidateRect(parT, &rcPar, TRUE);
+                }
+            }
+            InvalidateRect((HWND)hwnd, NULL, TRUE);
+        }
         extern void vb6_MDI_UpdateFrameCaption(void* child);
         vb6_MDI_UpdateFrameCaption(hwnd);   /* MDI 子窗 Caption → 合并到 MDI 框架标题 */
         // Label AutoSize=-1: 按新标题实际宽度调整静态框宽度 (否则 .ctl 里
@@ -1229,9 +1246,20 @@ LRESULT vb6_ApplyCtlColorStatic(HDC hdc, HWND child) {
                           (st187 & 0x0000001FL) <= 2;
     if (!GetPropW(child, L"VB6_BackColorSet") && !isCheck187 && isStaticText393 &&
         GetPropW(child, L"VB6_ForeColor")) {
+        /* VB6 opaque Label (BackStyle=1, the default) with only ForeColor set:
+         * the control must erase its whole rect with default ButtonFace before
+         * drawing the new Caption.  Returning HOLLOW_BRUSH / TRANSPARENT here left
+         * old digits behind when captions changed (FrmBandwidth ghosting). */
+        COLORREF bgLbl = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)child));
         SetTextColor(hdc, vb6_ColorToColorRef(vb6_GetControlForeColor((void*)child)));
-        SetBkMode(hdc, TRANSPARENT);
-        return (LRESULT)GetStockObject(HOLLOW_BRUSH);
+        SetBkColor(hdc, bgLbl);
+        SetBkMode(hdc, OPAQUE);
+        HBRUSH brLbl = (HBRUSH)GetPropW(child, L"VB6_BgBrush");
+        if (!brLbl) {
+            brLbl = CreateSolidBrush(bgLbl);
+            if (brLbl) SetPropW(child, L"VB6_BgBrush", (HANDLE)brLbl);
+        }
+        return (LRESULT)(brLbl ? brLbl : GetStockObject(WHITE_BRUSH));
     }
     // Fix 187: 只看 Set 哨兵, 不看值 — color=0 (黑) 的值属性是 NULL, 但它是合法色。
     if (!GetPropW(child, L"VB6_BackColorSet") && !isCheck187) return 0;  // 未显式设色且非复选类 → 调用方走默认绘制

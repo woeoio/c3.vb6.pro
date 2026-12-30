@@ -3292,7 +3292,18 @@ std::string CCodeGen::narrowCheckAssign(Expr* target, Expr* value,
     /* 账 #305 §11.155 (第一百七十二刀): String 源 → 窄整型目标。
      * 以前直接发 `vb6_ChkLong(<BSTR>)` —— 把指针当整数 (实测 `n = "12"` 抛 Error 6)。
      * 折数交给 RTL 的 _Generic 家族 (BSTR 臂 → vb6_NumVal 那位主人)，不在这里手写解析。 */
-    if (vt == Vb6Type::String) {
+    // Some control Caption reads are emitted as vb6_GetControlText(...) (BSTR) but
+    // inferExprType can still report Unknown (e.g. FrmBandwidth: `YY = Label5.Caption`).
+    // Treating the BSTR pointer as int64_t made vb6_ChkLong(ptr) produce a huge
+    // negative/random Long.  Route these BSTR helpers through the string->number
+    // conversion (vb6_CLng / vb6_CInt / ... use vb6_NumVal, which accepts thousands
+    // separators).
+    const bool cValueIsBstrText = cValue.rfind("vb6_GetControlText(", 0) == 0
+        || cValue.rfind("vb6_GetMenuCaption(", 0) == 0
+        || cValue.rfind("vb6_BSTR_FromStr(", 0) == 0
+        || cValue.rfind("vb6_BSTR_FromBSTR(", 0) == 0
+        || cValue.rfind("vb6_CStr(", 0) == 0;
+    if (vt == Vb6Type::String || cValueIsBstrText) {
         switch (tt) {
             case Vb6Type::Integer:  return "vb6_CInt(" + cValue + ")";
             case Vb6Type::Byte:     return "vb6_CByte(vb6_CDbl(" + cValue + "))";
