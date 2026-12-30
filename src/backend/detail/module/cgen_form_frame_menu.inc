@@ -510,6 +510,18 @@
                     if (raw.size() >= 2 && raw.front() == 0x22 && raw.back() == 0x22) childCaption = raw.substr(1, raw.size() - 2);
                 }
                 if (controlTypeClearsCaption(child)) childCaption = "";
+                // 容器内的隐藏型设计控件必须与顶层创建路同口径：去掉 WS_VISIBLE 并置 0 尺寸。
+                // Timer 在 VB6 里没有窗口外观，但 C3 用真窗口收 WM_TIMER；漏掉这一步时
+                // FrmStats 的 Timer（位于 Frame 内 Top=240）会以默认窗口大小可见地盖在
+                // 兄弟 ListView 的表头上（第一列"参数"被灰色 Timer 窗口遮住）。
+                if (child.controlType == FrmControlType::Timer
+                    || child.controlType == FrmControlType::Winsock
+                    || child.controlType == FrmControlType::CommonDialog) {
+                    childStyle &= ~0x10000000L;   // ~WS_VISIBLE
+                    cWidth = 0;
+                    cHeight = 0;
+                    childCaption.clear();
+                }
                 {
                     std::string childLower41 = Symbol::toLower(child.controlName);
                     // 账 #83(b2): 扩展样式与顶层同出口 —— 容器嵌在容器里时，**这一条路**也得给它

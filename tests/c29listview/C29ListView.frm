@@ -32,6 +32,12 @@ Begin VB.Form C29ListView
       TabIndex        =   1
       Top             =   2550
       Width           =   6800
+      Begin VB.Timer Timer1
+         Enabled         =   0  'False
+         Interval        =   0
+         Left            =   60
+         Top             =   60
+      End
       Begin MSComctlLib.ListView ListView2
          Height          =   1000
          Left            =   60

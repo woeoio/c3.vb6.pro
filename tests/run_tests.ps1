@@ -13866,6 +13866,11 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         # handler 形参 void* 不符 —— 成员读拿"指针的地址"当 IDispatch, 必然 not found。
         # StatusBar 的 WM_NOTIFY 派发形状由 c29sbevt (SbEvent.vbp, 真有 StatusBar) 覆盖 ——
         # 本 ListView 夹具没有 StatusBar, 在此断言恒缺 (曾误挂于此致 GA vbp 红)。
+    # 容器内嵌 Timer 必须与顶层同口径: 去掉 WS_VISIBLE (style=1073741824L) 且 0 尺寸;
+    # 旧容器创建路保留 WS_VISIBLE+默认 2000x300 缇, 会在兄弟 ListView 表头上盖灰块。
+    Test-EmitcShape "c29lv_timer_hidden" @("$Tests\c29listview\C29ListView.vbp") @(
+        'vb6_CreateControl("VB6_TIMER", "",1073741824L, 0L,60, 60, 0, 0,'
+    )
 
     # Fix 195: .frx 三种 blob 的真实布局 —— 字符串 (Text) / 字符串表 (List) /
     # 整数表 (ItemData)。旧 readIntList 按"每项 2B 整数"读 ItemData, 读到的是
