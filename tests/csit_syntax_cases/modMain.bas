@@ -10,6 +10,7 @@ Public Type TProbeInfo
 End Type
 
 Private Status As String
+Private error As Long
 
 Public Function FileCopy(src As String, dst As String) As Boolean
     ' Statement keyword used as a Function name returning via assignment.
@@ -37,6 +38,9 @@ done:
     p.TTL = 7
     Status = "shadow"
     Debug.Print "CSIT-SHADOW="; p.Status + p.TTL
+    error = 9
+    error = error + 1
+    Debug.Print "CSIT-ERRVAR="; error
 
     f = App.Path & "\csit_input.txt"
     Open f For Output As #1

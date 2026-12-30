@@ -1290,6 +1290,7 @@ if (propLower == "currentx") return "vb6_SetCurrentX";
         if (propLower == "protocol")   return "vb6_Ws_SetProtocol";
         if (propLower == "remotehost") return "vb6_Ws_SetRemoteHost";
         if (propLower == "remoteport") return "vb6_Ws_SetRemotePort";
+        if (propLower == "localport")  return "vb6_Ws_SetLocalPort";
         break;
     case FrmControlType::MSComm:  // C30-4 写表。只读那几条（CommEvent / InBufferCount 读侧、
         // CTS·DSR·CDHolding）没有写口 —— 发一条"写得动但不改"的 setter 比不发更难查。

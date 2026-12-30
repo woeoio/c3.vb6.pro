@@ -1021,6 +1021,7 @@ int32_t     vb6_Ws_GetProtocol(void* hwnd);
 void        vb6_Ws_SetProtocol(void* hwnd, int32_t v);
 int32_t     vb6_Ws_GetState(void* hwnd);
 int32_t     vb6_Ws_GetLocalPort(void* hwnd);
+void        vb6_Ws_SetLocalPort(void* hwnd, int32_t v);
 const void* vb6_Ws_GetLocalIP(void* hwnd);            // BSTR（未绑 = 空串）
 const void* vb6_Ws_GetRemoteHost(void* hwnd);         // BSTR
 void        vb6_Ws_SetRemoteHost(void* hwnd, const void* bstr);
