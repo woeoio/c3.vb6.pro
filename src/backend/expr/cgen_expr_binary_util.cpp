@@ -567,9 +567,15 @@ std::string CCodeGen::controlPropValueExpr(const std::string& writeFn,
     }
     if (writeFn == "vb6_SetCheckValue" || writeFn == "vb6_SetOptionValue"
         || writeFn == "vb6_SetMenuChecked") {
-        // CS Internet Tools FrmSettings/FrmMain: Check1.Value = maximized / MenuChecked = variant
-        if (isVariantSlot(valExpr, nullptr)
-            || inferExprType(valueNode) == Vb6Type::Variant) {
+        // CS Internet Tools FrmSettings/FrmMain: Check1.Value = maximized (real vb6_VARIANT).
+        // Do NOT box int-returning expressions like vb6_IIfLong(...) that merely infer as
+        // Variant (Charts ucTreeMaps / VBFlexGridDemo regression: C2440 int32_t -> vb6_VARIANT).
+        bool actualVariantVal = isVariantSlot(valExpr, nullptr);
+        if (!actualVariantVal && valueNode.kind == ASTNodeKind::IdentifierExpr) {
+            std::string vLower = Symbol::toLower(static_cast<IdentifierExpr&>(valueNode).name);
+            actualVariantVal = knownVariantVars_.count(vLower) != 0;
+        }
+        if (actualVariantVal) {
             return "vb6_VariantToBool(" + valExpr + ")";
         }
     }
