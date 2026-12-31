@@ -44,9 +44,9 @@ vb6_CDblBSTR|0	0	handoff-reads:vb6_NumVal	0	open	BSTR
 vb6_CDec|0	1	ret	0	open	VARIANT
 vb6_ChDir|0	0	handoff-reads:vb6_path_from	0	open	BSTR
 vb6_ChDrive|0	0		0	open	BSTR
-vb6_CIntBSTR|0	0	handoff-reads:vb6_NumVal	0	open	BSTR
+vb6_CIntBSTR|0	0	handoff-to-plain:vb6_CInt	0	open	BSTR
 vb6_Clipboard_SetText|0	0		U	open	BSTR
-vb6_CLngBSTR|0	0	handoff-reads:vb6_NumVal	0	open	BSTR
+vb6_CLngBSTR|0	0	handoff-to-plain:vb6_CLng	0	open	BSTR
 vb6_CLngLngBSTR|0	0	handoff-to-plain:vb6_CLngLng	0	open	BSTR
 vb6_CLngPtrBSTR|0	0	handoff-to-plain:vb6_CLngPtr	0	open	BSTR
 vb6_ComDefaultVariant|0	1	ret	0	open	VARIANT
