@@ -1,4 +1,4 @@
-﻿# check_object_slot_boxing.ps1 - 账 #305 §B187 装箱一族的结构性哨兵 (只扫源码, 不起 cl)
+# check_object_slot_boxing.ps1 - 账 #305 §B187 装箱一族的结构性哨兵 (只扫源码, 不起 cl)
 #
 # 为什么单开这一道: 「一枚工程内实例交给泛对象槽 (void* 里该装 IDispatch*) 时该发什么」这一问
 # 改前的答案是"直接发裸指针" —— 于是槽里/形参里是一枚 `vb6_cls_X*`, 晚绑定那一族 (vb6_ComCall /
@@ -10,8 +10,10 @@
 #
 # 规则 (改坏了会红, 不是装饰):
 #   B1  装箱的发码处只许一枚: src/backend 的代码行里 `vb6_ComObject_FromBorrowedInstance` 恰好
-#       5 处 = 唯一发码处 1 + ByRef 桥的进场那一句 1 + 站点那条 boxedHere 前缀判据 1 +
-#       cgen_com.cpp 的 getter 2; 其中 **按值发出**包装器的那一句
+#       6 处 = 唯一发码处 1 + ByRef 桥的进场那一句 1 + 站点那条 boxedHere 前缀判据 1 +
+#       cgen_com.cpp 的 getter 2 + b974 `NewEnumOf(Me)` 借用装箱站 1 (只许住在
+#       cgen_expr_call_builtin_pre.inc 的 newenumof 段: 枚举器要拿一枚 IDispatch 交 RTL, 不转移
+#       实例所有权, 所以走借用那一句, 逐文件钉住); 其中 **按值发出**包装器的那一句
 #       (`return "(void*)vb6_ComObject_FromBorrowedInstance`) 恰好 1 处。
 #       `boxIntoLateSlot(` 恰好 7 处 = 声明 1 + 定义 1 + 站点 5 (Set / 位置实参 / 命名实参 / b216 Variant 槽 / b925 Variant 装箱站);
 #       `cParamLateSlotType(` 恰好 5 处 = 声明 1 + 定义 1 + ByVal 实参站点 2 + ByRef 桥那一问 1
@@ -168,10 +170,12 @@ $namedStn = "src\backend\detail\expr\cgen_expr_call_named_args.inc"
 
 # B1
 $nBorrow = Count-InFiles "src\backend" $srcExts "vb6_ComObject_FromBorrowedInstance"
+$nBorrowEnum = Count-InFile "src\backend\detail\expr\cgen_expr_call_builtin_pre.inc" "vb6_ComObject_FromBorrowedInstance"
 $nEmit = @([regex]::Matches((Text-Of $boxRel), 'return "\(void\*\)vb6_ComObject_FromBorrowedInstance')).Count
 $nBoxFn = Count-InFiles "src\backend" $srcExts "boxIntoLateSlot\s*\("
 $nSlotParam = Count-InFiles "src\backend" $srcExts "cParamLateSlotType\s*\("
-if ($nBorrow -ne 5) { $script:bad += ("B1 FromBorrowedInstance 在 src/backend 代码行 = $nBorrow (要 5: 发码处 + ByRef 桥进场 + 站点前缀判据 + getter 2)") }
+if ($nBorrow -ne 6) { $script:bad += ("B1 FromBorrowedInstance 在 src/backend 代码行 = $nBorrow (要 6: 发码处 + ByRef 桥进场 + 站点前缀判据 + getter 2 + b974 NewEnumOf 借用装箱站 1)") }
+if ($nBorrowEnum -ne 1) { $script:bad += ("B1 b974 NewEnumOf 借用装箱站 (cgen_expr_call_builtin_pre.inc) = $nBorrowEnum (要 1: 只许住在 newenumof 那一段)") }
 if ($nEmit -ne 1) { $script:bad += ("B1 发出包装器那一句 = $nEmit (要 1, 只许住在唯一发码处)") }
 if ($nBoxFn -ne 7) { $script:bad += ("B1 boxIntoLateSlot( = $nBoxFn (要 7: 声明 1 + 定义 1 + 站点 5 = Set 目标槽 / Set Variant 槽 (§B216 格②) / 位置实参 / 命名实参 / b925 Variant 装箱站)") }
 if ($nSlotParam -ne 5) { $script:bad += ("B1 cParamLateSlotType( = $nSlotParam (要 5: 声明 1 + 定义 1 + ByVal 站点 2 + ByRef 桥 1)") }
@@ -481,7 +485,7 @@ foreach ($c12 in @("b216_slot_stations_ask_one_owner", "b216_slot_never_boxes_ba
 }
 
 if ($script:bad.Count -eq 0) {
-    Write-Host ("PASS boxing-emits=1 stations=3 borrowed-refs=5 coclass-predicate-sites=" + $nUse `
+    Write-Host ("PASS boxing-emits=1 stations=3 borrowed-refs=" + $nBorrow + "/newenumof=" + $nBorrowEnum + " coclass-predicate-sites=" + $nUse `
         + " wrapper-ask-sites=" + $nAsk + " registry-ins=" + $nIns + " erase=" + $nErase `
         + " bridge-sites=" + $nBridge + " boxed-value-asks=" + $nIsBoxed + "/" + $nIsBoxedRtl `
         + " cells=" + $nCells + " arm4=" + $nArm4 + " arm5=" + $nArm5 + " arm6=" + $nArm6 `
