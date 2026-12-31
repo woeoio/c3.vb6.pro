@@ -58,6 +58,31 @@
         }
     }
 
+    // 账 #308 · 第五百四十九刀 (b974): `NewEnumOf(Me)` —— 通用枚举器 (RTL vb6com_enum.c).
+    // 显式形态 (用户拍板): 类作者在 NewEnum 里写 `Set NewEnum = NewEnumOf(Me)` 即可, 不必再
+    // 照 VTableHandle.bas 手工垫 IEnumVARIANT vtable. 实参是工程类实例 → 走 cgen 既有装箱腿那
+    // 一句 (vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc("<类>"), (void*)expr)) 包成真
+    // IDispatch, 交 RTL 晚绑定枚举器按 Count / Item(i) 拉元素 (1 基, VB6 集合惯例).
+    // 非工程类实参 (Object 变量) 原样当 IDispatch 交过去.
+    if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr
+        && node.positional.size() == 1) {
+        auto& identNE = static_cast<IdentifierExpr&>(*node.callee);
+        std::string neLower = identNE.name;
+        std::transform(neLower.begin(), neLower.end(), neLower.begin(), ::tolower);
+        if (neLower == "newenumof") {
+            emitExpr(*node.positional[0]);
+            std::string neArg = std::move(lastExpr_);
+            std::string neCls = inferClassTypeOfExpr(*node.positional[0]);
+            if (!neCls.empty()) {
+                lastExpr_ = "(void*)vb6_EnumVariant_FromDispatchOwned((void*)vb6_ComObject_FromBorrowedInstance(vb6_FindCoClassDesc(\""
+                          + neCls + "\"), (void*)(" + neArg + ")))";
+            } else {
+                lastExpr_ = "(void*)vb6_EnumVariant_FromDispatchOwned((void*)(" + neArg + "))";
+            }
+            return;
+        }
+    }
+
     // P14.2.4: IIf特殊处理 - 调用类型化RTL函数(函数调用语义确保两个分支都求值,符合VB6规范)
     if (node.callee && node.callee->kind == ASTNodeKind::IdentifierExpr && node.positional.size() == 3) {
         auto& ident = static_cast<IdentifierExpr&>(*node.callee);

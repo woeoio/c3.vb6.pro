@@ -250,6 +250,7 @@ enum RtlResourceID {
     RTL_QUICKJS_LIBUNICODE_H               = 271,
     RTL_QUICKJS_LIBUNICODE_TABLE_H         = 272,
     RTL_VB6COM_SCRIPT_C                    = 273,
+    RTL_VB6COM_ENUM_C                      = 274,   // b974: generic enumerator (NewEnumOf)
     // 账 #181: 崩溃轨迹每进程只记一次的闸 (零依赖头, 见文件头注释)
     RTL_VB6RTL_CRASH_H                     = 222,
 

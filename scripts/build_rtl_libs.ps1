@@ -44,6 +44,7 @@ $rtlSrcs = @(
   'vb6rtl_paramarray.c','vb6rtl_financial.c','vb6rtl_com.c','vb6rtl_registry.c',
   'vb6com.c','vb6com_manifest.c','vb6com_invoke.c','vb6com_pack.c','vb6com_wrap.c',
   'vb6com_sink.c','vb6com_foreach.c','vb6com_collection.c','vb6com_collection_enum.c',
+  'vb6com_enum.c',
   'vb6com_regexp.c','vb6com_dict.c','vb6com_fso.c',
   'vb6_di_stubs.c','vb6_di_win32_stubs.c','vb6_di_user32_stubs.c','vb6_di_gdiplus_draw_stubs.c',
   'vb6_di_gdiplus_text_stubs.c','vb6_di_gdiplus_image_stubs.c','vb6_di_gdiplus_brush_stubs.c',

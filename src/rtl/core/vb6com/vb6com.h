@@ -406,6 +406,11 @@ void* vb6_ForEach_InitForms(void);
 int32_t vb6_ForEach_Next(void* enumPtr, VARIANT* outVar);  // Next element, returns 1=ok 0=done
 void vb6_ForEach_Release(void* enumPtr);  // Release IEnumVARIANT
 
+// 账 #308 · 第五百四十九刀 (b974): 通用枚举器 (vb6com_enum.c).
+// VB 侧 NewEnumOf(Me) 的发码终点: 接管一枚 IDispatch 引用 (所有权转移), 按 Count / Item(i)
+// (1 基) 晚绑定拉元素, 返回 IEnumVARIANT* (void*). 见 cgen_expr_call_builtin_pre.inc 的 newenumof 段.
+void* vb6_EnumVariant_FromDispatchOwned(void* pdispOwned);
+
 // ---- Fix 218-decl-xmod: 跨模块 Declare 的转发桩原型 ----
 // 由来 (江西省医保药品查询系统 实测): `Declare Function HtmlHelp Lib "hhctrl.ocx"
 // Alias "HtmlHelpA"` 写在 Module1.bas, 调用点却在 main.frm。cgen 的 Declare 包装

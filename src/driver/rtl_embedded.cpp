@@ -141,6 +141,7 @@ static const RtlFileEntry kRtlFiles[] = {
     { RTL_VB6COM_FOREACH_C,        "vb6com_foreach.c" },
     { RTL_VB6COM_COLLECTION_C,     "vb6com_collection.c" },
     { RTL_VB6COM_COLLECTION_ENUM_C, "vb6com_collection_enum.c" },
+    { RTL_VB6COM_ENUM_C,            "vb6com_enum.c" },
     { RTL_VB6COM_REGEXP_C,          "vb6com_regexp.c" },
     { RTL_VB6COM_DICT_C,            "vb6com_dict.c" },
     { RTL_VB6COM_FSO_C,             "vb6com_fso.c" },

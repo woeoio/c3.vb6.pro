@@ -264,6 +264,11 @@
         {{"progId", Vb6Type::String, true, false}});
     addBuiltinFuncWithParams("GetObject", Vb6Type::Object,
         {{"pathName", Vb6Type::String, true, true}, {"progId", Vb6Type::String, true, true}});
+    // 账 #308 · 第五百四十九刀 (b974): C3 扩展 `NewEnumOf(obj)` —— 把一枚带 Count / Item(i)
+    // 的对象 (工程类实例 Me) 变成通用 IEnumVARIANT (RTL vb6com_enum.c)。发码见
+    // cgen_expr_call_builtin_pre.inc 的 newenumof 段 (按实参静态类型包 IDispatch)。
+    addBuiltinFuncWithParams("NewEnumOf", Vb6Type::Object,
+        {{"obj", Vb6Type::Object, true, false}});
     // LoadPicture(pathname) 返回 void* (Object). RTL: vb6_LoadPictureEx(BSTR).
     addBuiltinFuncWithParams("LoadPicture", Vb6Type::Object, {{"pathname", Vb6Type::String, true, false}});
     addBuiltinFunc("SavePicture", Vb6Type::Void);

@@ -3989,6 +3989,23 @@ function Test-NewEnumMemidCompat {
     }
 }
 
+# b974: NewEnumOf(Me) 通用枚举器 (账 #308 · 第五百四十九刀) —— 编夹具 DLL, 断 EItems.c 的发码
+# (vb6_EnumVariant_FromDispatchOwned + FindCoClassDesc) 与 dll_entry 方法表 (-4 / 0), 并(尽力)跑
+# 一次 32 位 VBScript For Each 端到端. 只断"编译通过"抓不到枚举是否真能走通.
+function Test-NewEnumOfCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] newenumof ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b974_newenumof.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -16060,6 +16077,16 @@ Test-Vbp "b845_design_uc_array_load_x86" "$Tests\b845_design_uc_array_load\B845.
         '{ L"NewEnum", -4, 1,') @(
         '{ L"Item", 2,',
         '{ L"NewEnum", 1,') -Arch "x86"
+    # 账 #308 · 第五百四十九刀 (b974): NewEnumOf(Me) 通用枚举器 —— 夹具与 b973 同形 (Count / Item=0 /
+    # Add / NewEnum=-4), 差别只在 NewEnum 的函数体是 `Set NewEnum = NewEnumOf(Me)` (不依赖 Collection,
+    # 不手工垫 vtable)。dll_entry 方法表同号; 发码与端到端由静态门 Test-NewEnumOfCompat 另断。
+    Test-VbpDll "b974_newenumof_dll_table" "$Tests\b974_newenumof\B974.vbp" @(
+        '{ L"Count", 1, 2,',
+        '{ L"Item", 0, 2,',
+        '{ L"Add", 2, 1,',
+        '{ L"NewEnum", -4, 1,') @(
+        '{ L"Item", 2,',
+        '{ L"NewEnum", 1,') -Arch "x86"
     # ai/022 B14: the DLL product finally gets a real caller. TestAXDLL.Calc is the legacy
     # face (Public members exist, so IDispatch must answer); cc_dll's CImpl only satisfies a
     # modern interface, so its IDispatch member surface must be EMPTY (B13c ruling (b)).
@@ -21879,6 +21906,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-DataGridSnapshotCompat }
     if (Enter-StaticShard) { Test-UcDesignPaintDataGridHoverCompat }
     if (Enter-StaticShard) { Test-NewEnumMemidCompat }
+    if (Enter-StaticShard) { Test-NewEnumOfCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

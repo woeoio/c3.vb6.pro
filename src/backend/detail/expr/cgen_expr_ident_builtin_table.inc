@@ -50,6 +50,10 @@ static const std::unordered_map<std::string, std::string> builtinFuncs = {
     {"typename", "vb6_TypeName"},
     {"createobject","vb6_CreateObject"},
     {"getobject","vb6_GetObject"},
+    // 账 #308 · 第五百四十九刀 (b974): 通用枚举器 (C3 扩展, 非 VB6 内置). 真正的发码在
+    // cgen_expr_call_builtin_pre.inc 的 newenumof 段 (要按实参静态类型包 IDispatch);
+    // 这里登记只为 kBuiltinFuncNames 认它是内置函数, 不走"未声明函数"那一支.
+    {"newenumof","vb6_EnumVariant_FromDispatchOwned"},
     {"loadpicture","vb6_LoadPictureEx"},
     // 字符串函数 (P4新增)
     {"replace",  "vb6_Replace"},

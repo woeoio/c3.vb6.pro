@@ -1008,6 +1008,7 @@ bool Driver::runLinker(const CompileOptions& options, const std::string& outputD
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_foreach.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_collection.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_collection_enum.c");
+    msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_enum.c");
     // C30-10: 内置正则引擎（CreateObject("VBScript.RegExp") 抢先拦截，不加载 vbscript.dll）
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_regexp.c");
     msvcOpts.sourceFiles.push_back(rtlDir + "/vb6com_dict.c");
