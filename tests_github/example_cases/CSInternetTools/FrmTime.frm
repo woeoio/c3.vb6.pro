@@ -271,7 +271,7 @@ Private Sub StinkySock_Close()
    On Error GoTo ERROR_StinkySock_Close
 
 On Error Resume Next
-Do Until StinkySock.State = sckClosed
+Do Until StinkySock.State = 0 ' sckClosed (OCX typelib may be absent on GA runner)
  StinkySock.Close
  DoEvents
 Loop

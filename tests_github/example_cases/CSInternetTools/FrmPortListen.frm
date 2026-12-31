@@ -184,10 +184,10 @@ Private Sub cmdConnect_Click()
     txtStatus = ""
     '确定是TCP协议还是UDP协议
     If optTCP = True Then
-       ws1.protocol = sckTCPProtocol
+       ws1.protocol = 0 ' sckTCPProtocol (OCX typelib may be absent on GA runner)
     End If
     If optUDP = True Then
-       ws1.protocol = sckUDPProtocol
+       ws1.protocol = 1 ' sckUDPProtocol (OCX typelib may be absent on GA runner)
     End If
     On Error GoTo PortIsOpen
     ws1.Close
