@@ -466,6 +466,19 @@ static void C3SbPaintContent(HWND hw, HDC hdc) {
             int y = (h - 16) / 2;
             if (e->picKind == 2) {
                 DrawIconEx(hdc, pr.left, y, (HICON)e->picture, 16, 16, 0, NULL, DI_NORMAL);
+            } else if (e->picKind == 3) {
+                HDC mem = CreateCompatibleDC(hdc);
+                if (mem) {
+                    HGDIOBJ old = SelectObject(mem, (HGDIOBJ)e->picture);
+                    BLENDFUNCTION bf;
+                    bf.BlendOp = AC_SRC_OVER;
+                    bf.BlendFlags = 0;
+                    bf.SourceConstantAlpha = 255;
+                    bf.AlphaFormat = AC_SRC_ALPHA;
+                    AlphaBlend(hdc, pr.left, y, 16, 16, mem, 0, 0, 16, 16, bf);
+                    if (old) SelectObject(mem, old);
+                    DeleteDC(mem);
+                }
             } else {
                 HDC mem = CreateCompatibleDC(hdc);
                 if (mem) {
@@ -816,9 +829,44 @@ void vb6_StatusBar_SetPanelPicture(void* hwnd, int32_t index, void* pic) {
                     HICON dup = CopyIcon((HICON)(UINT_PTR)oh);
                     if (dup) { e->picture = (void*)dup; e->picKind = 2; }
                 } else if (pt == PICTYPE_BITMAP) {
-                    HBITMAP dup = (HBITMAP)CopyImage((HBITMAP)(UINT_PTR)oh,
-                                                     IMAGE_BITMAP, 0, 0, 0);
-                    if (dup) { e->picture = (void*)dup; e->picKind = 1; }
+                    HBITMAP srchb = (HBITMAP)(UINT_PTR)oh;
+                    BITMAP bm;
+                    if (GetObjectW(srchb, sizeof(bm), &bm) && bm.bmWidth > 0 && bm.bmHeight > 0) {
+                        // ImageList 的图标是 32bpp DIB（透明像素 alpha=0）；直接 CopyImage
+                        // 再 BitBlt 会丢掉透明/Alpha，黑底和暗色就会露出来。这里保留
+                        // 32bpp DIB 到 picKind=3，绘制时走 AlphaBlend。
+                        BITMAPINFO bi;
+                        ZeroMemory(&bi, sizeof(bi));
+                        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                        bi.bmiHeader.biWidth = bm.bmWidth;
+                        bi.bmiHeader.biHeight = -bm.bmHeight;
+                        bi.bmiHeader.biPlanes = 1;
+                        bi.bmiHeader.biBitCount = 32;
+                        bi.bmiHeader.biCompression = BI_RGB;
+                        void* bits = NULL;
+                        HDC hdc = GetDC(NULL);
+                        HBITMAP dib = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+                        int got = 0, hasAlpha = 0;
+                        if (dib && bits) {
+                            got = GetDIBits(hdc, srchb, 0, (UINT)bm.bmHeight, bits, &bi, DIB_RGB_COLORS);
+                            if (got) {
+                                unsigned char* p = (unsigned char*)bits;
+                                int n = bm.bmWidth * bm.bmHeight;
+                                for (int k = 0; k < n; k++)
+                                    if (p[k * 4 + 3] != 255) { hasAlpha = 1; break; }
+                            }
+                        }
+                        ReleaseDC(NULL, hdc);
+                        if (dib && got && hasAlpha) {
+                            e->picture = (void*)dib;
+                            e->picKind = 3;
+                        } else {
+                            if (dib) DeleteObject(dib);
+                            HBITMAP dup = (HBITMAP)CopyImage(srchb,
+                                                             IMAGE_BITMAP, 0, 0, 0);
+                            if (dup) { e->picture = (void*)dup; e->picKind = 1; }
+                        }
+                    }
                 }
             }
         }
