@@ -142,11 +142,11 @@ End Function
 
 Private Sub Form_Load()
     ' --- 1..5 默认值：什么都没写的 wsC（Protocol 0 = sckTCPProtocol、State 0 = sckClosed、
-    '     没 bind 过 ⇒ LocalPort 0 / LocalIP 空串），与 .frm 里写了 Protocol=1 的两枚对照 ---
+    '     没 bind 过 ⇒ LocalPort 0 / LocalIP 仍是本机地址，不是空串），与 .frm 里写了 Protocol=1 的两枚对照 ---
     Debug.Print "WS1=" & TF(wsC.Protocol = 0)
     Debug.Print "WS2=" & TF(wsA.Protocol = 1 And wsB.Protocol = 1)
     Debug.Print "WS3=" & TF(wsC.State = 0)
-    Debug.Print "WS4=" & TF(wsC.LocalPort = 0 And wsC.LocalIP = "")
+    Debug.Print "WS4=" & TF(wsC.LocalPort = 0 And Len(wsC.LocalIP) > 0)
     Debug.Print "WS5=" & TF(wsC.RemotePort = 0 And wsC.RemoteHost = "")
 End Sub
 
