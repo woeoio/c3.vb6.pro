@@ -35,6 +35,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <commctrl.h>
+#include <olectl.h>
 #include <time.h>
 #endif
 
@@ -255,7 +256,11 @@ static int SbLayout(Vb6StatusBar* sb, int* outOffsets, int outCap) {
             want[i] = 0;
             springs++;
         } else if (e->autoSize == VB6_SBR_CONTENTS) {
-            want[i] = SbMeasureText(sb->hwnd, SbDisplayText(e)) + (e->picture ? 30 : 0);
+            const wchar_t* disp = SbDisplayText(e);
+            want[i] = SbMeasureText(sb->hwnd, disp) + (e->picture ? 30 : 0);
+            // C3SbPaintContent 对每格 InflateRect(-2,-2)，内容自适应宽度只量了文字本身，
+            // 绘制区比文字窄 4px，DrawText 的 DT_END_ELLIPSIS 会把主机名/IP 截成 "..."
+            if (disp && disp[0]) want[i] += 12;
             // 账 #303 (§B132): 内容档也是**占位**的一格, 以前只有固定档累加进 fixedTotal,
             // 于是弹簧把同一格宽吃两次 —— 末格右边界越过客户区 (夹具实测 sum=6630 而 bar=6000,
             // 差的 630 缇 = 42 像素正好是那枚 sbrTime 面板的文本宽)。状态条各格铺满客户区,
@@ -785,16 +790,36 @@ void vb6_StatusBar_SetPanelPicture(void* hwnd, int32_t index, void* pic) {
     }
     if (pic) {
         int32_t kind = vb6_QueryPictureKind(pic);
-        if (kind == 2) {
-            HICON dup = CopyIcon((HICON)pic);
-            if (dup) { e->picture = (void*)dup; e->picKind = 2; }
+        if (kind == 1 || kind == 2) {
+            // 裸 GDI 句柄（LoadPicture / Image.Picture 等）
+            if (kind == 2) {
+                HICON dup = CopyIcon((HICON)pic);
+                if (dup) { e->picture = (void*)dup; e->picKind = 2; }
+            } else {
+                HBITMAP hb = (HBITMAP)pic;
+                BITMAP bm;
+                if (hb && GetObjectW(hb, sizeof(bm), &bm) != 0) {
+                    HBITMAP dup = (HBITMAP)CopyImage(hb, IMAGE_BITMAP,
+                                                     bm.bmWidth, bm.bmHeight, 0);
+                    if (dup) { e->picture = (void*)dup; e->picKind = 1; }
+                }
+            }
         } else {
-            HBITMAP hb = (HBITMAP)pic;
-            BITMAP bm;
-            if (hb && GetObjectW(hb, sizeof(bm), &bm) != 0) {
-                HBITMAP dup = (HBITMAP)CopyImage(hb, IMAGE_BITMAP,
-                                                 bm.bmWidth, bm.bmHeight, 0);
-                if (dup) { e->picture = (void*)dup; e->picKind = 1; }
+            // ImageList.ListImages(i).Picture 等给的是 IPicture*；取出它持有的
+            // HBITMAP/HICON 再复制一份，不能把 IPicture* 本身当 GDI 句柄。
+            IPicture* pPic = (IPicture*)pic;
+            OLE_HANDLE oh = 0;
+            SHORT pt = 0;
+            if (pPic && SUCCEEDED(pPic->lpVtbl->get_Type(pPic, &pt))
+                     && SUCCEEDED(pPic->lpVtbl->get_Handle(pPic, &oh)) && oh) {
+                if (pt == PICTYPE_ICON) {
+                    HICON dup = CopyIcon((HICON)(UINT_PTR)oh);
+                    if (dup) { e->picture = (void*)dup; e->picKind = 2; }
+                } else if (pt == PICTYPE_BITMAP) {
+                    HBITMAP dup = (HBITMAP)CopyImage((HBITMAP)(UINT_PTR)oh,
+                                                     IMAGE_BITMAP, 0, 0, 0);
+                    if (dup) { e->picture = (void*)dup; e->picKind = 1; }
+                }
             }
         }
     }

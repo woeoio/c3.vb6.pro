@@ -128,7 +128,7 @@ static const wchar_t* kColumnHeaderNames[] = {
 // C29-4: StatusBar 的 Panel (事件参数)。数据面照 vb6forms_statusbar.c 的 getter/setter。
 static const wchar_t* kPanelNames[] = {
     L"Key", L"Index", L"Text", L"Width", L"MinWidth", L"AutoSize", L"Style",
-    L"ToolTipText", L"Left", NULL };   // Left = 账 #206 第二格补的那一枚 (DISPID 9)
+    L"ToolTipText", L"Left", L"Picture", NULL };   // Left = 账 #206 第二格补的那一枚 (DISPID 9); Picture=10
 // C29-8b: TreeView 的 Node。名字表顺序即 DISPID (下标 + 1)。
 // 只登记扁平层真做得动的成员: Bold / Sorted / RelativeX / Node.Style 一律不放,
 // 放进去就是「看着支持、实则答错」 (与 ListView 那族同一取舍)。
@@ -194,7 +194,8 @@ static const wchar_t* kRsFieldNames[] = {
 #define VB6_MEMD_AUTOSIZE   6
 #define VB6_MEMD_STYLE      7
 #define VB6_MEMD_TOOLTIP    8
-#define VB6_MEMD_PANEL_LEFT 9   // Panel.Left —— 排版后的左界 (缇), 与 Width 同源
+#define VB6_MEMD_PANEL_LEFT 9   // Panel.Left
+#define VB6_MEMD_PANEL_PICTURE 10   // Panel.Picture —— 排版后的左界 (缇), 与 Width 同源
 // Node (kNodeNames 顺序; Key/Index/Text 沿用上面同号的定义)
 #define VB6_MEMD_NODE_TAG       4
 #define VB6_MEMD_NODE_CHECKED   5
@@ -1044,6 +1045,13 @@ static void memObjPutProp(Vb6MemObj* p, int dispid, DISPPARAMS* dp) {
         case VB6_MEMD_TOOLTIP:
             vb6_StatusBar_SetPanelToolTip(p->owner, p->index, (void*)memArgStr(v));
             break;
+        case VB6_MEMD_PANEL_PICTURE: {
+            void* pic = NULL;
+            if (v && (v->vt == VT_DISPATCH || v->vt == VT_UNKNOWN))
+                pic = v->pdispVal;
+            vb6_StatusBar_SetPanelPicture(p->owner, p->index, pic);
+            break;
+        }
         default: break;
         }
         return;

@@ -650,8 +650,56 @@ void vb6_Ws_SetLocalPort(void* hwnd, int32_t v) {
     e->localPort = v;
 }
 
+// VB6 的 Winsock.LocalIP 在未 Connect/Bind 时也会返回本机 IP；C3 原来只回
+// e->localIP（getsockname 填的，未绑定为空串）。这里按主机名枚举本机 IPv4，
+// 优先非回环地址，实在没有才退回 127.0.0.1。
+static void vb6_WsPickLocalIP(wchar_t* out, size_t cap) {
+    char host[256];
+    wchar_t whost[256];
+    ADDRINFOW hints, *res = NULL, *ai;
+    int pass, found = 0;
+    if (!out || cap == 0) return;
+    out[0] = 0;
+    if (gethostname(host, (int)sizeof(host) - 1) != 0) {
+        wcsncpy(out, L"127.0.0.1", cap - 1);
+        out[cap - 1] = 0;
+        return;
+    }
+    host[sizeof(host) - 1] = 0;
+    MultiByteToWideChar(CP_ACP, 0, host, -1, whost, 256);
+    ZeroMemory(&hints, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    for (pass = 0; pass < 2 && !found; pass++) {
+        if (GetAddrInfoW(whost, NULL, &hints, &res) != 0) break;
+        for (ai = res; ai; ai = ai->ai_next) {
+            struct sockaddr_in* sa;
+            DWORD addr;
+            wchar_t buf[64];
+            if (ai->ai_family != AF_INET || !ai->ai_addr) continue;
+            sa = (struct sockaddr_in*)ai->ai_addr;
+            addr = ntohl(sa->sin_addr.s_addr);
+            if (pass == 0 && (addr == 0 || (addr >> 24) == 127)) continue;
+            if (InetNtopW(AF_INET, &sa->sin_addr, buf, 64)) {
+                wcsncpy(out, buf, cap - 1);
+                out[cap - 1] = 0;
+                found = 1;
+                break;
+            }
+        }
+        FreeAddrInfoW(res);
+        res = NULL;
+    }
+    if (!found) {
+        wcsncpy(out, L"127.0.0.1", cap - 1);
+        out[cap - 1] = 0;
+    }
+}
+
 const void* vb6_Ws_GetLocalIP(void* hwnd) {
     struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
+    if (e && e->localIP[0] == 0)
+        vb6_WsPickLocalIP(e->localIP, sizeof(e->localIP) / sizeof(e->localIP[0]));
     return (const void*)SysAllocString(e ? e->localIP : L"");
 }
 

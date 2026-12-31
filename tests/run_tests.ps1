@@ -13916,7 +13916,7 @@ Test-EmitcShape 'b722_uc_input_shape' @("$Tests\b722_uc_input\b722.vbp") @(
         "SB33-AFTERRM2=3", "SB34-LASTKEY=", "SB35-SETMINW=77",
         "SB36-RAW before=", "SB36-SPRING-FOLLOWS-WINDOW=True", "SB36-TILES-BAR=True",
         "SB37-SETAUTOSZ=0", "SB38-SETTIP=hello", "SB39-SETSTYLE=6",
-        "SB40-AFTERCLR=0", "CTRLSTATUSBAR-DONE")
+        "SB40-AFTERCLR=0", "SB41-PICTURE-PUT-ERR=0", "CTRLSTATUSBAR-DONE")
 
     # EPM 企业人事管理系统对齐夹具 (b950): MDI 子窗命令转发/标题合并/原生停靠条、StatusBar
     # Panels(i) 赋值与 Picture 面板宽度、TreeView 容器内 Style/ImageList、ListView
@@ -21611,7 +21611,7 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     # C29-WS-arr: Winsock 控件数组 (FrmPortScanner): Load 出的元素要继承模板事件/句柄，
     # Connect 带 host/port 或省略 host 走 vb6_Ws_ConnectEx，事件回调首参带 ByRef Index；
     # 全程不得再落 vb6_ComCall(vb6_CtrlArr_GetAt(...)) 的 438 兜底。
-    $wsArrNeedles = @("WSA-CONNECT=1/1", "WSA-CONNECT=1/2", "WSA-CONNECT=2/1", "WSA-DONE")
+    $wsArrNeedles = @("WSA-LOCALIP=True", "WSA-CONNECT=1/1", "WSA-CONNECT=1/2", "WSA-CONNECT=2/1", "WSA-DONE")
     Test-Vbp "ctrlwinsockarr" "$Tests\ctrlwinsockarr\WsArrApp.vbp" $wsArrNeedles
     Test-Vbp "ctrlwinsockarr_x86" "$Tests\ctrlwinsockarr\WsArrApp.vbp" $wsArrNeedles -Arch "x86"
     Test-EmitcShape "ctrlwinsockarr_shape" @("$Tests\ctrlwinsockarr\WsArrApp.vbp") @(

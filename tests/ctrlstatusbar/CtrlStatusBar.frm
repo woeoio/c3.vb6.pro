@@ -159,6 +159,14 @@ Private Sub Form_Load()
     StatusBar1.Panels(1).Style = 6
     Debug.Print "SB39-SETSTYLE=" & StatusBar1.Panels(1).Style
 
+    ' Panel.Picture must be a real property (FrmMain puts ImageList pictures in Panel 4);
+    ' before kPanelNames carried it this raised 438.
+    On Error Resume Next
+    Err.Clear
+    StatusBar1.Panels(2).Picture = Nothing
+    Debug.Print "SB41-PICTURE-PUT-ERR=" & Err.Number
+    On Error GoTo 0
+
     ' Clear
     StatusBar1.Panels.Clear
     Debug.Print "SB40-AFTERCLR=" & StatusBar1.Panels.Count

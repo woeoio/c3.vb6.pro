@@ -40,6 +40,7 @@ Private gErrCnt As Long
 
 Private Sub Form_Load()
     On Error GoTo EH
+    Debug.Print "WSA-LOCALIP=" & (Len(wsL.LocalIP) > 0 And wsL.LocalIP <> "0.0.0.0")
     wsL.Bind 0
     wsL.Listen
     gPort = wsL.LocalPort
