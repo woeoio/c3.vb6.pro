@@ -490,12 +490,9 @@ Add-GuiCompileTest "ExtShow" "ext_show_test\test_ext_show.vbp"
 # VBFlexGridDemo: 仓库内部 demo (tests\VBFlexGridDemo), 编译后 3 秒存活自检
 # (GUI 自动化口径 2026-09-22: 交互式控件 demo 不做交互断言, 启动 3 秒不崩即 PASS)
 Add-GuiCompileTest "VBFlexGridDemo" (Join-Path $Root "tests\VBFlexGridDemo\VBFlexGridDemo.vbp") -Run3s
-# CSInternetTools: 实际桌面项目接入 GA（源码放 tests_github\t2_cases\CSInternetTools）；
-# 只要求 C3 正常编译并启动 3 秒不崩，不做功能/交互断言。
-Add-GuiCompileTest "CSInternetTools" "CSInternetTools\CS_Internet_Tools_2.vbp" -Run3s
 
-if ($script:guiQueue.Count -ne 6) {
-    Write-Host "[ERROR] GUI 编译清单数量异常: $($script:guiQueue.Count) (应为 6)" -ForegroundColor Red
+if ($script:guiQueue.Count -ne 5) {
+    Write-Host "[ERROR] GUI 编译清单数量异常: $($script:guiQueue.Count) (应为 5)" -ForegroundColor Red
     exit 1
 }
 $missingGui = @($script:guiQueue | Where-Object { -not (Test-Path $_.VbpFile) })

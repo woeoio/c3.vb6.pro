@@ -371,7 +371,7 @@ jobs:
           retention-days: 14
 
   examples-extra:
-    name: "Examples Extra (EPMsystem / ComBoxGrid)"
+    name: "Examples Extra (EPMsystem / ComBoxGrid / CSInternetTools)"
     needs: t0
     runs-on: windows-latest
     timeout-minutes: 30

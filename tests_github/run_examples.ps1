@@ -21,6 +21,8 @@
 #   1. EPMsystem         example_cases\EPMsystem\企业人事管理系统.vbp -> 企业人事管理系统.exe
 #      (copies data/xlt/bg/photos/help.chm runtime; data\data.mdb required)
 #   2. ComBoxGrid        example_cases\ComBoxGrid\grpTestDGC.vbg      -> prjTestDGC.exe
+#   3. CSInternetTools   example_cases\CSInternetTools\CS_Internet_Tools_2.vbp -> CS_Internet_Tools_2.exe
+#      (copies Settings.inf/ViewSettings.inf/List.ini runtime; compile + 3s alive smoke only)
 #
 # Interactive GUI behavior is not automated here: compile + 3s alive smoke is the repository
 # convention for interactive GUI projects.  Runtime files needed next to the compiled exe
@@ -100,6 +102,13 @@ $examples = if ($Group -eq "extra") {
             Project = "ComBoxGrid\grpTestDGC.vbg"
             Exe     = "prjTestDGC.exe"
             Runtime = @()
+        },
+        @{
+            Name            = "CSInternetTools"
+            Project         = "CSInternetTools\CS_Internet_Tools_2.vbp"
+            Exe             = "CS_Internet_Tools_2.exe"
+            Runtime         = @("Settings.inf", "ViewSettings.inf", "List.ini")
+            RuntimeRequired = @()
         }
     )
 } else {
@@ -154,7 +163,7 @@ $examples = if ($Group -eq "extra") {
     )
 }
 
-$expectedCount = if ($Group -eq "extra") { 2 } else { 5 }
+$expectedCount = if ($Group -eq "extra") { 3 } else { 5 }
 if ($examples.Count -ne $expectedCount) {
     Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected $expectedCount, group=$Group)" -ForegroundColor Red
     exit 1
