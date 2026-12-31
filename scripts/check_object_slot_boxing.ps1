@@ -1,4 +1,4 @@
-# check_object_slot_boxing.ps1 - 账 #305 §B187 装箱一族的结构性哨兵 (只扫源码, 不起 cl)
+﻿# check_object_slot_boxing.ps1 - 账 #305 §B187 装箱一族的结构性哨兵 (只扫源码, 不起 cl)
 #
 # 为什么单开这一道: 「一枚工程内实例交给泛对象槽 (void* 里该装 IDispatch*) 时该发什么」这一问
 # 改前的答案是"直接发裸指针" —— 于是槽里/形参里是一枚 `vb6_cls_X*`, 晚绑定那一族 (vb6_ComCall /
