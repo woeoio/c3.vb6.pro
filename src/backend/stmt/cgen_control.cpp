@@ -35,9 +35,24 @@ void CCodeGen::visit(ForStmt& node) {
     // `int32_t <var>_end = <槽>` 就是 C2440。只用既有那枚折箱口 (toLongIfVariant),
     // 非 Variant 文本原样返回 ⇒ 其余语句逐字节不变。两条支路 (Variant 循环变量 /
     // 普通循环变量) 共用这一对已折好的值。
-    const std::string endLong = toLongIfVariant(end, node.end.get());
+    // VB6 For 边界/步长数值转换（VB6Mini 实测）：
+    //  - Long/Integer 计数器：start/end/step 按计数器类型转换，CLng 银行家舍入＋
+    //    字符串数值解析（"3.7"→4、"1.6"→2、Step "1.5"→2、Step "0.5"→0）；
+    //  - 之前把 BSTR / 控件 Text 直接赋给 int32_t 会把字符串指针当整数，造成
+    //    `For i = 1 To lblPingTimes` 执行数百万次卡死。
+    // 用 vb6_CLng 统一强制转换（_Generic 分派 BSTR/Variant/数值）。
+    auto forBoundLong = [&](const std::string& e, const Expr* ast) -> std::string {
+        return "vb6_CLng(" + toLongIfVariant(e, ast) + ")";
+    };
+    const std::string startLong = forBoundLong(start, node.start.get());
+    const std::string endLong = forBoundLong(end, node.end.get());
     const std::string stepLong =
-        toLongIfVariant(step, node.step ? node.step.get() : nullptr);
+        forBoundLong(step, node.step ? node.step.get() : nullptr);
+    // Variant 计数器：VB6 保留小数（1 To 3 Step 0.5 → 1,1.5,2,2.5,3），
+    // 转换用 Double，不截成 Long。
+    auto forDouble = [](const std::string& e) -> std::string {
+        return "vb6_CDbl(" + e + ")";
+    };
 
     std::string var = cIdent(node.varName);
 
@@ -87,13 +102,13 @@ void CCodeGen::visit(ForStmt& node) {
         collectForBodyLabels(node.body, forSplitLabelStack_.back());
         c_.emitLine("{");
         c_.indent();
-        c_.emitLine("int32_t " + var + "_end = " + endLong + ";");
-        c_.emitLine("int32_t " + var + "_step = " + stepLong + ";");
-        c_.emitLine(varAcc + " = vb6_VariantFromValue(" + start + ");");
-        c_.emitLine("if (" + var + "_step > 0) {");
+        c_.emitLine("double " + var + "_end = " + forDouble(end) + ";");
+        c_.emitLine("double " + var + "_step = " + forDouble(step) + ";");
+        c_.emitLine(varAcc + " = vb6_VariantFromValue(" + forDouble(start) + ");");
+        c_.emitLine("if (" + var + "_step >= 0) {");
         c_.indent();
-        c_.emitLine("for (; vb6_VariantToLong(" + varAcc + ") <= " + var + "_end; "
-                    + varAcc + " = vb6_VariantFromValue(vb6_VariantToLong(" + varAcc + ") + " + var + "_step)) {");
+        c_.emitLine("for (; vb6_CDbl(" + varAcc + ") <= " + var + "_end; "
+                    + varAcc + " = vb6_VariantFromValue(vb6_CDbl(" + varAcc + ") + " + var + "_step)) {");
         c_.indent();
         splitCopyStack_.push_back(0);
         emitStmtList(node.body);
@@ -102,8 +117,8 @@ void CCodeGen::visit(ForStmt& node) {
         c_.dedent();
         c_.emitLine("} else {");
         c_.indent();
-        c_.emitLine("for (; vb6_VariantToLong(" + varAcc + ") >= " + var + "_end; "
-                    + varAcc + " = vb6_VariantFromValue(vb6_VariantToLong(" + varAcc + ") + " + var + "_step)) {");
+        c_.emitLine("for (; vb6_CDbl(" + varAcc + ") >= " + var + "_end; "
+                    + varAcc + " = vb6_VariantFromValue(vb6_CDbl(" + varAcc + ") + " + var + "_step)) {");
         c_.indent();
         splitCopyStack_.back() = 1;
         emitStmtList(node.body);
@@ -128,8 +143,8 @@ void CCodeGen::visit(ForStmt& node) {
     c_.indent();
     c_.emitLine("int32_t " + var + "_end = " + endLong + ";");
     c_.emitLine("int32_t " + var + "_step = " + stepLong + ";");
-    c_.emitLine(varAcc + " = " + start + ";");
-    c_.emitLine("if (" + var + "_step > 0) {");
+    c_.emitLine(varAcc + " = " + startLong + ";");
+    c_.emitLine("if (" + var + "_step >= 0) {");
     c_.indent();
     c_.emitLine("for (; " + varAcc + " <= " + var + "_end; " + varAcc + " += " + var + "_step) {");
     c_.indent();

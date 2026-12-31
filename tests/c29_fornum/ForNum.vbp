@@ -1,0 +1,4 @@
+Type=Exe
+Module=ForNumMain; ForNumMain.bas
+Startup="Sub Main"
+

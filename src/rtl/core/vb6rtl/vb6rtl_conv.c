@@ -526,10 +526,10 @@ double vb6_CDbl(double x) {
 // Fix 158r: CLng 的 BSTR 实参 (UDT 单元格 .Text 等) 需先解析为 double
 // 账 #416: 解析那一句改问 vb6_NumVal (唯一那位主人) —— 以前这四枚直接吃 vb6_Val(宽松)，
 // 于是 `CLng(s)` 里 s 是 String 变量时报 13、而 .Text 这类**同样形状**的文本静默给 0。
-int32_t vb6_CLngBSTR(BSTR s) { return (int32_t)round(vb6_NumVal(s)); }
-// Fix 158q: CDbl/CInt/CCur 的 BSTR 实参 (UDT 单元格 .Text 等) —— 同 CLngBSTR.
+int32_t vb6_CLngBSTR(BSTR s) { return vb6_CLng(vb6_NumVal(s)); }
+// Fix 158q: CDbl/CInt/CCur 的 BSTR 重载 (UDT 字段 .Text 等)
 double  vb6_CDblBSTR(BSTR s) { return vb6_NumVal(s); }
-int16_t vb6_CIntBSTR(BSTR s) { return (int16_t)round(vb6_NumVal(s)); }
+int16_t vb6_CIntBSTR(BSTR s) { return vb6_CInt(vb6_NumVal(s)); }
 
 // §11.273 (第二百九十一刀): `Error <文本>` / `Error <Variant>` 两形 —— 真机 P318 T01..T15 与
 // P318B W01..W16 的逐格读数：

@@ -21624,6 +21624,16 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     Test-EmitcAbsent "ctrlwinsockarr_no_com_fallback" @("$Tests\ctrlwinsockarr\WsArrApp.vbp") @(
         'vb6_ComCall(vb6_CtrlArr_GetAt(&vb6_arr_wsA'
     )
+    # C29-FORNUM: VB6 For 上界/下界/步长数值转换（VB6Mini /make 实测对照）：
+    # Long 计数器 CLng 银行家舍入（"3.7"→4、"1.6"→2、Step "1.5"→2、Step "2.7"→3、
+    # Step 0.5→0 按 step>=0 方向无限）；Variant 计数器保留小数（1 To 3 Step 0.5）。
+    $forNumNeedles = @(
+        "L1=1,2,3,4,", "L2=1,2,3,4,", "L3=2,3,4,", "L4=1,3,5,", "L5=5,3,1,",
+        "L6=1,4,", "L7=1,3,5,", "L8=2,3,4,", "V1=1,2,3,", "V2=1,1.5,2,2.5,3,",
+        "V3=1.5,2.5,3.5,4.5,", "V4=5,3.5,2,", "L11=1,1,1,1,1,1,",
+        "L12=1,1,1,1,1,1,", "L13=4,3,2,1,")
+    Test-Vbp "c29_fornum" "$Tests\c29_fornum\ForNum.vbp" $forNumNeedles
+    Test-Vbp "c29_fornum_x86" "$Tests\c29_fornum\ForNum.vbp" $forNumNeedles -Arch "x86"
     $vbpSw.Stop()
     Write-Host "  (vbp/gui tests took $([Math]::Round($vbpSw.Elapsed.TotalSeconds))s)"
 # 分片时把"本片跑了几个/让给别人几个"打出来: 四个 shard 的 ran+skipped 之和必须等于不分片时的
