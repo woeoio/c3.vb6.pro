@@ -1,0 +1,7 @@
+Type=OleDll
+Class=EItems; EItems.cls; {11112222-3333-4444-5555-66667777B973}
+Startup=""
+Command32=""
+Name="B973"
+Title="B973 NewEnum Memid"
+ExeName32="B973.dll"

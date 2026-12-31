@@ -66,6 +66,11 @@ public:
         std::vector<ParameterInfo> params;      // 参数列表
         // 第399格: 返回类型若是工程内 Enum, 记枚举名 → VT_USERDEFINED + hreftype
         std::string returnEnumTypeName;
+        // 账 #308 · 第五百四十八刀: 成员级 Attribute 通道 —— `Attribute <M>.VB_MemberFlags = "40"` 在真 VB6
+        // 里就是 FUNCFLAG_FHIDDEN（对象浏览器不显示、但 QI/Invoke 照常可达）。此前
+        // MethodInfo 没有这一位，NewEnum 这类"藏起来给 For Each 用"的成员一律以公开
+        // 形态发进库，与真机的库对不上。
+        bool hidden = false;
     };
 
     bool addDispInterface(const std::string& name,

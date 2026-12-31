@@ -352,7 +352,9 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
         fd.cParams = (SHORT)m.params.size();
         fd.cParamsOpt = 0;
         fd.oVft = 0;   // dispinterface 不使用 vtable 偏移
-        fd.wFuncFlags = 0;
+        // 账 #308 · 第五百四十八刀: `VB_MemberFlags = "40"` → FUNCFLAG_FHIDDEN。AddFuncDesc 会整份拷走
+        // FUNCDESC，所以先写进字段，成功后再用 SetFuncFlags 兜一道（两条都幂等）。
+        fd.wFuncFlags = m.hidden ? FUNCFLAG_FHIDDEN : 0;
 
         // 返回类型 (Property Let/Set 无返回值)
         if (m.isPropertyPut || m.isPropertyPutRef) {
@@ -419,6 +421,8 @@ bool TypeLibBuilder::addDispInterface(const std::string& name,
             pCTI->Release();
             return false;
         }
+        // 账 #308 · 第五百四十八刀: 隐藏位走 FUNCDESC.wFuncFlags (上面已带)。ICreateTypeInfo(v1) 没有
+        // SetFuncFlags —— 那是 ICreateTypeInfo2 的方法, 本类持的是 v1 指针, 不 QI。
 
         // 设置方法名+参数名
         // 关键: 对于 Property Put/PutRef, 最后一个参数 (RHS) 是未命名的
@@ -673,7 +677,7 @@ bool TypeLibBuilder::addVtableInterface(const std::string& name,
         fd.cParams = (SHORT)m.params.size();
         fd.cParamsOpt = 0;
         fd.oVft = (SHORT)((3 + (SHORT)i) * ptrSize);
-        fd.wFuncFlags = 0;
+        fd.wFuncFlags = m.hidden ? FUNCFLAG_FHIDDEN : 0;   // 账 #308 · 第五百四十八刀
 
         if (m.isPropertyPut || m.isPropertyPutRef) {
             fd.elemdescFunc.tdesc.vt = VT_VOID;
@@ -748,6 +752,7 @@ bool TypeLibBuilder::addVtableInterface(const std::string& name,
             pCTI->Release();
             return false;
         }
+        // 账 #308 · 第五百四十八刀: 隐藏位同样只走 FUNCDESC.wFuncFlags (ICreateTypeInfo v1 无 SetFuncFlags)
 
         int mwlen = MultiByteToWideChar(CP_UTF8, 0, m.name.c_str(), -1, nullptr, 0);
         std::vector<WCHAR> wMName(mwlen);

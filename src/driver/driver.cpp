@@ -58,6 +58,11 @@ namespace vb6c3 {
 // 账 #611: 工程内 .cls 默认成员的解析只住在 backend/cgen_util_ctrl.cpp
 // (check_uc_default_member.ps1 的 R1 单一出口), driver 侧只调它填表。
 bool findClassDefaultMember(const Module& mod, std::string& propOut, int* requiredParamsOut = nullptr);
+// 账 #308 · 第五百四十八刀 (b973): 成员级 Attribute 身份 (VB_UserMemId / VB_MemberFlags) 的解析
+// 同样只住 backend/cgen_util_ctrl.cpp (check_uc_default_member.ps1 R1), typelib 只调这里。
+bool findDeclVbMemId(const Decl& d, int& memidOut, bool& hiddenOut);
+bool findMemberVbMemId(const Module& mod, const std::string& memberNameLower,
+                       int& memidOut, bool& hiddenOut);
 
 // pathToUtf8/utf8ToWide/utf8ToPath moved to common/encoding.hpp
 

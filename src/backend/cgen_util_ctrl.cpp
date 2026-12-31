@@ -5911,4 +5911,105 @@ bool findClassDefaultMember(const Module& mod, std::string& propOut, int* requir
     }
     return false;
 }
+
+// ============================================================
+// 账 #308 · 第五百四十八刀 (b973): 成员级 Attribute 身份 (VB_UserMemId / VB_MemberFlags)。
+//
+// 与 findClassDefaultMember 同住本文件的原因一样: check_uc_default_member.ps1 的 R1
+// 要求「认这条属性行的文件恰好一个」—— typelib builder (driver_codegen_dll_typelib.inc)
+// 只调这里的出口, 不许在别处再写一份解析。
+//   Attribute <M>.VB_UserMemId = -4      -> memid = DISPID_NEWENUM
+//   Attribute <M>.VB_UserMemId = 0       -> memid = DISPID_VALUE (默认成员)
+//   Attribute <M>.VB_MemberFlags = "40"  -> hidden (FUNCFLAG_FHIDDEN)
+// 取值只认字面量与一元负 (VB6 写 -4 就是 Negate(4))。两枚出口:
+//   findDeclVbMemId   —— 单枚声明 (vtable 接口槽: 拿的是 slot.sig)
+//   findMemberVbMemId —— 模块内同名全部变体合并 (dispinterface: Get/Let/Set 共享一枚)
+// ============================================================
+static bool attrIntOf973(const Expr* e, int& out) {
+    if (!e) return false;
+    bool neg = false;
+    if (e->kind == ASTNodeKind::UnaryExpr) {
+        const auto& u = static_cast<const UnaryExpr&>(*e);
+        if (u.op != UnaryOp::Negate) return false;
+        neg = true;
+        e = u.operand.get();
+        if (!e) return false;
+    }
+    if (e->kind != ASTNodeKind::LiteralExpr) return false;
+    const auto& l = static_cast<const LiteralExpr&>(*e);
+    if (l.literalKind == LiteralKind::Integer) {
+        out = l.intValue;
+    } else if (l.literalKind == LiteralKind::Long || l.literalKind == LiteralKind::LongPtr) {
+        out = static_cast<int>(l.longValue);
+    } else {
+        return false;
+    }
+    if (neg) out = -out;
+    return true;
+}
+
+bool findDeclVbMemId(const Decl& d, int& memidOut, bool& hiddenOut) {
+    hiddenOut = false;
+    const StmtList* body = nullptr;
+    std::string dname;
+    switch (d.kind) {
+        case ASTNodeKind::SubDecl: {
+            const auto& x = static_cast<const SubDecl&>(d);
+            body = &x.body; dname = x.name; break;
+        }
+        case ASTNodeKind::FunctionDecl: {
+            const auto& x = static_cast<const FunctionDecl&>(d);
+            body = &x.body; dname = x.name; break;
+        }
+        case ASTNodeKind::PropertyDecl: {
+            const auto& x = static_cast<const PropertyDecl&>(d);
+            body = &x.body; dname = x.name; break;
+        }
+        default:
+            return false;
+    }
+    if (!body || dname.empty()) return false;
+    const std::string prefix = Symbol::toLower(dname) + ".";
+    bool got = false;
+    for (const auto& s : *body) {
+        if (!s || s->kind != ASTNodeKind::AttributeStmt) continue;
+        const auto& a = static_cast<const AttributeStmt&>(*s);
+        const std::string an = Symbol::toLower(a.attrName);
+        if (an == prefix + "vb_usermemid") {
+            int v = 0;
+            if (attrIntOf973(a.value.get(), v)) { memidOut = v; got = true; }
+        } else if (an == prefix + "vb_memberflags") {
+            // "40" = VB_MEMBERFLAGS_HIDDEN。字符串字面量原文里找 "40" 即可
+            // (rawText 带引号, VB6 IDE 自己生成的形态就是这个)。
+            if (a.value && a.value->kind == ASTNodeKind::LiteralExpr) {
+                const auto& l = static_cast<const LiteralExpr&>(*a.value);
+                if (l.literalKind == LiteralKind::String
+                    && l.rawText.find("40") != std::string::npos) {
+                    hiddenOut = true;
+                }
+            }
+        }
+    }
+    return got;
+}
+
+bool findMemberVbMemId(const Module& mod, const std::string& memberNameLower,
+                       int& memidOut, bool& hiddenOut) {
+    hiddenOut = false;
+    bool got = false;
+    for (const auto& d : mod.declarations) {
+        if (!d) continue;
+        std::string dn;
+        if (d->kind == ASTNodeKind::SubDecl) dn = static_cast<const SubDecl&>(*d).name;
+        else if (d->kind == ASTNodeKind::FunctionDecl) dn = static_cast<const FunctionDecl&>(*d).name;
+        else if (d->kind == ASTNodeKind::PropertyDecl) dn = static_cast<const PropertyDecl&>(*d).name;
+        else continue;
+        if (Symbol::toLower(dn) != memberNameLower) continue;
+        int mv = 0;
+        bool hv = false;
+        if (findDeclVbMemId(*d, mv, hv)) { memidOut = mv; got = true; }
+        if (hv) hiddenOut = true;
+    }
+    return got;
+}
 } // namespace vb6c3

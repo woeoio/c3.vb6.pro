@@ -3973,6 +3973,22 @@ function Test-UcDesignPaintDataGridHoverCompat {
         $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
     }
 }
+# b973: NewEnum/Item 的 Attribute 身份进 TypeLib (账 #308 · 第五百四十八刀) —— 编译夹具 DLL 后把 .tlb 读回来
+# 断言 memid=-4 + FUNCFLAG_FHIDDEN / memid=0。只断"编译通过"抓不到这一档 (编译一直是通的)。
+function Test-NewEnumMemidCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] newenum-memid ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b973_newenum_memid.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -16033,6 +16049,17 @@ Test-Vbp "b845_design_uc_array_load_x86" "$Tests\b845_design_uc_array_load\B845.
     # 第399格: 枚举参与方法签名必须发 VT_USERDEFINED + hreftype（能解析回枚举名）。
     Test-DllEnumSignature "b639_dll_enum_signature_x86" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x86"
     Test-DllEnumSignature "b639_dll_enum_signature_x64" "$Tests\b639_dll_enum_signature\EnumSig.vbp" "EnumSig" "x64"
+    # 账 #308 · 第五百四十八刀 (b973): ActiveX DLL 的成员级 Attribute 身份 (VB_UserMemId / VB_MemberFlags)。
+    # dll_entry.c 的 IDispatch 方法表必须与 .tlb 同号: NewEnum=-4 (DISPID_NEWENUM, 供 For Each),
+    # Item=0 (DISPID_VALUE 默认成员), Count=1 / Add=2 (带 Attribute 的成员不占顺序号)。
+    # 静态门 scripts\check_b973_newenum_memid.ps1 从 .tlb 读回同一组号; 这里是运行时 Invoke 的读端。
+    Test-VbpDll "b973_newenum_memid_dll_table" "$Tests\b973_newenum_memid\B973.vbp" @(
+        '{ L"Count", 1, 2,',
+        '{ L"Item", 0, 2,',
+        '{ L"Add", 2, 1,',
+        '{ L"NewEnum", -4, 1,') @(
+        '{ L"Item", 2,',
+        '{ L"NewEnum", 1,') -Arch "x86"
     # ai/022 B14: the DLL product finally gets a real caller. TestAXDLL.Calc is the legacy
     # face (Public members exist, so IDispatch must answer); cc_dll's CImpl only satisfies a
     # modern interface, so its IDispatch member surface must be EMPTY (B13c ruling (b)).
@@ -21851,6 +21878,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-ImageComboCompat }
     if (Enter-StaticShard) { Test-DataGridSnapshotCompat }
     if (Enter-StaticShard) { Test-UcDesignPaintDataGridHoverCompat }
+    if (Enter-StaticShard) { Test-NewEnumMemidCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

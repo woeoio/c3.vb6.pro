@@ -24,6 +24,11 @@
         dllCgen.setInterfaceImplementers(&ifaceImplementersMap);  // P6.4+: 接口唯一实现类映射
         dllCgen.setInterfaceAllImplementers(&ifaceAllImplementersMap);  // Fix <vbeclipse>: 接口全部实现类 (桩分派用)
         dllCgen.setDefaultInstanceClasses(&defaultInstanceClasses);  // P6.4+: 类模块默认实例
+        // 账 #308 · 第五百四十八刀 (b973): 默认成员表 (VB_UserMemId = 0) 也要喂给 dllCgen ——
+        // 否则 dll_entry.c 的 g_vb6_disp_<类>Methods 只会按 comDispid 编号 (0 是「未分配」哨兵),
+        // Item 拿到 2 而 tlb 里是 DISPID_VALUE(0): 自动化客户端按 0 调 Invoke 落空。
+        // EXE 的 com_entry.c 之路 (comEntryCgen) 自 §611 起就接了这张表, DLL 这侧此前漏接。
+        dllCgen.setClassDefaultMembers(&classDefaultMembers);
         // ai/022 B13b: dll_entry 的身份一律取 stage 2.7 的唯一出口 coclassIds_。
         // 只接 DLL 这条 cgen —— EXE 的 com_entry.c 本批刻意不接线（理由见 D57）。
         dllCgen.setCoClassIdentityRegistry(&coclassIds_);
@@ -205,6 +210,41 @@
                     auto it = ifaceIds_.find(Symbol::toLower(name));
                     return it == ifaceIds_.end() ? std::string() : it->second;
                 };
+                // ------------------------------------------------------------------
+                // 账 #308 · 第五百四十八刀: 成员级 Attribute 通道 (VB_UserMemId / VB_MemberFlags)。
+                //
+                // 真 VB6 把过程体里的这两行当身份用:
+                //   `Attribute NewEnum.VB_UserMemId = -4`   → FUNCDESC.memid = DISPID_NEWENUM
+                //   `Attribute NewEnum.VB_MemberFlags = "40"` → FUNCFLAG_FHIDDEN
+                //   `Attribute Item.VB_UserMemId = 0`       → 默认成员 (DISPID_VALUE)
+                // 此前这两行在 TypeLib 这条路上**完全没被读**: parser 已经把它们收成
+                // AttributeStmt 放进过程体 (parser_stmt_io.cpp:338), 而本文件一律从 1 起
+                // 顺序编号 ⇒ 编出来的 ActiveX DLL 里 NewEnum 是一枚普通方法, VB6 客户端
+                // `For Each` 按 -4 找不到, 于是"我们能遍历别人、别人不能遍历我们"。
+                // 取值只认字面量与一元负 (VB6 写 -4 就是 Negate(4))。
+                const int32_t kNoMemid = -2147483647;
+                // 解析出口在 backend/cgen_util_ctrl.cpp (findDeclVbMemId / findMemberVbMemId)：
+                // check_uc_default_member.ps1 的 R1 要求「认这条属性行的文件恰好一个」。
+                // 类名 → 模块 (成员 Attribute 只在宿主模块里)
+                std::unordered_map<std::string, const Module*> modByName973;
+                for (auto& m : modules_) {
+                    if (m) modByName973.emplace(Symbol::toLower(m->moduleName), m.get());
+                }
+                // 按成员名合并该模块里同名全部变体 (Property Get/Let/Set 共享一枚 Attribute)
+                auto scanMemberAttrs = [&](const std::string& modName, const std::string& memberName,
+                                           int32_t& memidOut, bool& hiddenOut) {
+                    memidOut = kNoMemid;
+                    hiddenOut = false;
+                    auto mit = modByName973.find(Symbol::toLower(modName));
+                    if (mit == modByName973.end() || !mit->second) return;
+                    int mv = 0;
+                    bool hv = false;
+                    if (findMemberVbMemId(*mit->second, Symbol::toLower(memberName), mv, hv)) {
+                        memidOut = static_cast<int32_t>(mv);
+                    }
+                    hiddenOut = hv;
+                };
+                // ------------------------------------------------------------------
                 // 类 → 手写块的身份（与 cgen_util_dllentry_collect.inc 的匹配口径一致：
                 // 折算记录一律跳过，存量 DLL 的 .tlb 逐字节不变）
                 auto identityForClass = [&](const std::string& className) -> const CoClassIdentity* {
@@ -399,6 +439,24 @@
                                         } else {
                                             mi.dispid = nextMemid++;
                                         }
+                                        // 账 #308 · 第五百四十八刀: 成员自己声明的 VB_UserMemId/-Flags 压过顺序编号
+                                        {
+                                            int32_t am = kNoMemid;
+                                            bool ah = false;
+                                            {
+                                                int mv = 0;
+                                                bool hv = false;
+                                                if (findDeclVbMemId(*sig, mv, hv)) am = static_cast<int32_t>(mv);
+                                                ah = hv;
+                                            }
+                                            if (am != kNoMemid) {
+                                                mi.dispid = am;
+                                                if (isGet || isPut || isPutRef) {
+                                                    propMemid[Symbol::toLower(base)] = am;
+                                                }
+                                            }
+                                            if (ah) mi.hidden = true;
+                                        }
                                         if (ps) {
                                             for (const auto& p : *ps) {
                                                 ParameterInfo pi;
@@ -474,6 +532,10 @@
                         std::unordered_set<std::string> seenMemberNames;
                         for (auto& memberName : clsSym.P().memberNames) {
                             if (!seenMemberNames.insert(Symbol::toLower(memberName)).second) continue;
+                            // 账 #308 · 第五百四十八刀: 这个成员的 Attribute 身份 (VB_UserMemId / VB_MemberFlags)
+                            int32_t attrMemid973 = kNoMemid;
+                            bool attrHidden973 = false;
+                            scanMemberAttrs(clsSym.name, memberName, attrMemid973, attrHidden973);
                             // 同名属性可能有 PropertyGet/Let/Set 多个符号
                             // memberNames 中同名属性只存一次, 需要分别查找各变体
                             // M29: cross-symTab fallback - the class may be found in a "merged" analyzer
@@ -524,9 +586,17 @@
                                         break;
                                     }
                                 }
-                                if (!foundExistingDispid) {
+                                // 账 #308 · 第五百四十八刀: 声明优先 —— NewEnum 的 -4 / Item 的 0 从这里进类型库
+                                // (同时回写 comDispid, 让 dll_entry.c 的 Invoke 表同号)。
+                                // 带 Attribute 的成员**不消耗** dispidCounter: 真 VB6 只给"没有
+                                // 显式身份"的成员编号, 否则 Count=1/Item=0/Add=3 这类空洞会让
+                                // 后续成员的 DISPID 与真机整体错位一位。
+                                if (attrMemid973 != kNoMemid) {
+                                    mi.dispid = attrMemid973;
+                                } else if (!foundExistingDispid) {
                                     mi.dispid = dispidCounter++;
                                 }
+                                if (attrHidden973) mi.hidden = true;
                                 // M29: 回写dispid到method symbol, 供cgen生成dll_entry.c方法表使用, 确保TypeLib与dll_entry.c dispid一致
                                 mr.sym->comDispid = mi.dispid;
                                 for (auto& param : mr.sym->P().params) {
