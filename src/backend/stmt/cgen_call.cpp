@@ -800,6 +800,31 @@ void CCodeGen::visit(CallStmt& node) {
             // `vb6_ComCall(wsa, L"close", NULL, 0)`：裸控制名 ⇒ C2065，或者更糟 —— 编得过、
             // 运行期一声不响（本线踩过三次的那同一条）。
             {
+                // C29-WS-arr: 控件数组零实参方法（Me.wskSocket(idx).Close / .Listen）
+                // 接收者已被成员预检落成 vb6_CtrlArr_GetAt(&vb6_arr_...) 表达式，这里按数组名回认 Winsock。
+                if (comObjExpr_.rfind("vb6_CtrlArr_GetAt(&vb6_arr_", 0) == 0) {
+                    static const std::string kWsArrPrefix = "vb6_CtrlArr_GetAt(&vb6_arr_";
+                    size_t p0 = kWsArrPrefix.size();
+                    size_t p1 = comObjExpr_.find(',', p0);
+                    if (p1 != std::string::npos && p1 > p0) {
+                        std::string arrNameC = comObjExpr_.substr(p0, p1 - p0);
+                        auto itArr = knownFormControls_.find(Symbol::toLower(arrNameC));
+                        if (itArr != knownFormControls_.end()
+                            && itArr->second == FrmControlType::Winsock) {
+                            std::string mWsArr = Symbol::toLower(comMemberName_);
+                            int argcWsArr = 0;
+                            std::string fnWsArr = controlWinsockMethod(mWsArr, &argcWsArr);
+                            if (!fnWsArr.empty() && argcWsArr == 1) {
+                                std::string hwndWsArr = comObjExpr_;
+                                comObjExpr_.clear();
+                                comMemberName_.clear();
+                                c_.emitLine(fnWsArr + "((void*)" + hwndWsArr + ");"
+                                            "  /* Winsock array." + mWsArr + " */");
+                                return;
+                            }
+                        }
+                    }
+                }
                 auto itWs = knownFormControls_.find(comObjExpr_);
                 std::string mWs = Symbol::toLower(comMemberName_);
                 // 账 #278 §B72 第十三刀: 名字改问那张表。这一形**手里一枚实参都没有**，所以只许

@@ -184,6 +184,10 @@ void* vb6_CtrlArr_Load(vb6_CtrlArr* arr, int index, void* hParent, void* hInstan
     );
 
     if (hNew) {
+        // 动态 Load 的 Winsock 控件数组元素：建实例槽，继承模板的事件处理器/协议/地址，
+        // 并把数组下标带进去（事件回调的 Index 形参）。
+        if (_wcsicmp(className, L"VB6_WINSOCK") == 0)
+            vb6_Ws_CloneFromTemplate((void*)hNew, (void*)hTemplate, index);
         /* 模板的“设计期窗口属性” (AutoSize 等) 也要继承, 否则 Load 出来的
          * lblTitle 宽度仍是模板的 6px, 标题被裁没。 */
         if (GetPropW(hTemplate, L"VB6_AutoSize"))

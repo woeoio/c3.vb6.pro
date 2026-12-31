@@ -689,6 +689,88 @@
     // 所以发 `&<变量名>`；实参不是光秃秃的标识符时（属性、数组元素、常量…）发 NULL 让 RTL 安全返回 0
     // —— VB6 在那里同样编不过，只是我们给不出那条编译期诊断（记进 029 §九 本格）。
     if (isComMarker_) {
+        // C29-WS-arr: Winsock 控件数组元素 `<Me|self>.wskSocket(idx).Close/Connect/...`
+        // 成员访问预检会把接收者落成 `vb6_CtrlArr_GetAt(&vb6_arr_wskSocket, idx)` 的
+        // hwnd 表达式并打上 isComMarker_；这里按数组名回认 Winsock 类型，直接发 RTL
+        if (comObjExpr_.rfind("vb6_CtrlArr_GetAt(&vb6_arr_", 0) == 0) {
+            static const std::string kWsArrPrefix = "vb6_CtrlArr_GetAt(&vb6_arr_";
+            size_t p0 = kWsArrPrefix.size();
+            size_t p1 = comObjExpr_.find(',', p0);
+            if (p1 != std::string::npos && p1 > p0) {
+                std::string arrNameC = comObjExpr_.substr(p0, p1 - p0);
+                auto itArr = knownFormControls_.find(Symbol::toLower(arrNameC));
+                if (itArr != knownFormControls_.end()
+                    && itArr->second == FrmControlType::Winsock) {
+                    std::string mWs = Symbol::toLower(comMemberName_);
+                    std::string fnWs = controlWinsockMethod(mWs);
+                    if (!fnWs.empty()) {
+                        std::string preWs = "(void*)" + comObjExpr_;
+                        isComMarker_ = false;
+                        isEarlyBoundCom_ = false;
+                        earlyBoundSym_ = nullptr;
+                        comObjExpr_.clear();
+                        comMemberName_.clear();
+                        std::vector<std::string> argWs;
+                        std::vector<bool> argHas;
+                        for (size_t i = 0; i < node.positional.size(); i++) {
+                            if (node.omittedArgs.count(i)) {
+                                argWs.push_back("0");
+                                argHas.push_back(false);
+                                continue;
+                            }
+                            emitExpr(*node.positional[i]);
+                            argWs.push_back(lastExpr_);
+                            argHas.push_back(true);
+                        }
+                        if (mWs == "close" || mWs == "listen") {
+                            lastExpr_ = fnWs + "(" + preWs + ")";
+                        } else if (mWs == "connect") {
+                            bool hasHost = !argHas.empty() && argHas[0];
+                            bool hasPort = argHas.size() > 1 && argHas[1];
+                            if (hasHost || hasPort) {
+                                std::string host = hasHost ? argWs[0] : std::string("NULL");
+                                std::string port = hasPort
+                                    ? ("(int32_t)(" + argWs[1] + ")") : std::string("0");
+                                lastExpr_ = "vb6_Ws_ConnectEx(" + preWs + ", " + host + ", "
+                                          + port + ", " + (hasHost ? "1" : "0") + ", "
+                                          + (hasPort ? "1" : "0") + ")";
+                            } else {
+                                lastExpr_ = fnWs + "(" + preWs + ")";
+                            }
+                        } else if (mWs == "accept") {
+                            lastExpr_ = fnWs + "(" + preWs + ", "
+                                      + (argHas.size() > 0 && argHas[0]
+                                            ? ("(int32_t)" + argWs[0]) : std::string("0")) + ")";
+                        } else if (mWs == "bind") {
+                            std::string port = argHas.size() > 0 && argHas[0]
+                                ? ("(int32_t)" + argWs[0]) : std::string("0");
+                            std::string ip = argHas.size() > 1 && argHas[1]
+                                ? argWs[1] : std::string("L\"\"");
+                            lastExpr_ = fnWs + "(" + preWs + ", " + port + ", " + ip + ")";
+                        } else if (mWs == "senddata") {
+                            lastExpr_ = fnWs + "(" + preWs + ", "
+                                      + (argHas.size() > 0 && argHas[0]
+                                            ? argWs[0] : std::string("L\"\"")) + ")";
+                        } else {
+                            auto isBareIdent = [](const std::string& t) {
+                                if (t.empty() || !(std::isalpha((unsigned char)t[0]) || t[0] == '_')) return false;
+                                for (char ch : t)
+                                    if (!(std::isalnum((unsigned char)ch) || ch == '_')) return false;
+                                return true;
+                            };
+                            std::string out = (!argWs.empty() && isBareIdent(argWs[0]))
+                                            ? ("&" + argWs[0]) : std::string("((void*)0)");
+                            std::string ty = argHas.size() > 1 && argHas[1]
+                                ? ("(int32_t)" + argWs[1]) : std::string("0");
+                            std::string mx = argHas.size() > 2 && argHas[2]
+                                ? ("(int32_t)" + argWs[2]) : std::string("(-1)");
+                            lastExpr_ = fnWs + "(" + preWs + ", " + out + ", " + ty + ", " + mx + ")";
+                        }
+                        return;
+                    }
+                }
+            }
+        }
         auto itWs = knownFormControls_.find(comObjExpr_);
         if (itWs != knownFormControls_.end() &&
             itWs->second == FrmControlType::Winsock) {

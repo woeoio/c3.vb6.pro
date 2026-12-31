@@ -87,6 +87,8 @@ struct vb6_WsInstance {
     int      txActive;             // 有一笔 SendData 还没发完（决定什么时候发 SendComplete）
     int32_t  bytesReceived;        // 本次事件新到的字节数（VB6 的 bytesTotal 与 BytesReceived）
     int32_t  byteTransferred;
+    int32_t  ctrlIndex;            // 控件数组下标；-1 = 非数组控件
+    int32_t  asyncConnect;         // 控件数组实例：Connect 走非阻塞 + FD_CONNECT（VB6 异步语义）
     void*    cb[VB6_WS_EV_COUNT];
 };
 
@@ -146,9 +148,50 @@ static struct vb6_WsInstance* vb6_WsSlot(HWND h) {
         g_ws[i].listenSock = INVALID_SOCKET;
         g_ws[i].protocol = VB6_WS_TCP;      // VB6 的默认
         g_ws[i].state = VB6_WS_CLOSED;
+        g_ws[i].ctrlIndex = -1;
+        g_ws[i].asyncConnect = 0;
         return &g_ws[i];
     }
     return NULL;
+}
+
+// 控件数组的 Winsock 事件处理器首个形参是 ByRef Index（生成 C 为 int16_t*），
+// 非数组控件没有这一参。统一从这里发事件，按 ctrlIndex 分派两种签名。
+static void vb6_WsCallVoid(struct vb6_WsInstance* e, void* fn) {
+    if (!e || !fn) return;
+    if (e->ctrlIndex >= 0) {
+        int16_t idx = (int16_t)e->ctrlIndex;
+        ((void (*)(int16_t*))fn)(&idx);
+    } else {
+        ((vb6_WsCbVoid)fn)();
+    }
+}
+static void vb6_WsCallLong(struct vb6_WsInstance* e, void* fn, int32_t v) {
+    if (!e || !fn) return;
+    if (e->ctrlIndex >= 0) {
+        int16_t idx = (int16_t)e->ctrlIndex;
+        ((void (*)(int16_t*, int32_t))fn)(&idx, v);
+    } else {
+        ((vb6_WsCbLong)fn)(v);
+    }
+}
+static void vb6_WsCallInt(struct vb6_WsInstance* e, void* fn, int16_t v) {
+    if (!e || !fn) return;
+    if (e->ctrlIndex >= 0) {
+        int16_t idx = (int16_t)e->ctrlIndex;
+        ((void (*)(int16_t*, int16_t))fn)(&idx, v);
+    } else {
+        ((vb6_WsCbInt)fn)(v);
+    }
+}
+static void vb6_WsCallProgress(struct vb6_WsInstance* e, void* fn, int32_t v) {
+    if (!e || !fn) return;
+    if (e->ctrlIndex >= 0) {
+        int16_t idx = (int16_t)e->ctrlIndex;
+        ((void (*)(int16_t*, int32_t))fn)(&idx, v);
+    } else {
+        ((vb6_WsCbLongLong)fn)(v);
+    }
 }
 
 static void vb6_WsSetState(struct vb6_WsInstance* e, int32_t st) {
@@ -156,7 +199,7 @@ static void vb6_WsSetState(struct vb6_WsInstance* e, int32_t st) {
     e->state = st;
     // 与 Timer 的 winmm 线程同一条纪律：事件只在消息循环里发，且**发完再调**，
     // 处理器里再动这枚控件（Close / SendData）不会踩到半成品状态。
-    if (e->cb[VB6_WS_EV_STATECHANGED]) ((vb6_WsCbInt)e->cb[VB6_WS_EV_STATECHANGED])((int16_t)st);
+    if (e->cb[VB6_WS_EV_STATECHANGED]) vb6_WsCallInt(e, e->cb[VB6_WS_EV_STATECHANGED], (int16_t)st);
 }
 
 // BSTR -> 定长 UTF-16 缓冲（NULL / 空串都当空）
@@ -276,20 +319,20 @@ static void vb6_WsDrain(struct vb6_WsInstance* e) {
 
 static void vb6_WsRaiseData(struct vb6_WsInstance* e) {
     if (!e->cb[VB6_WS_EV_DATAARRIVAL]) return;
-    ((vb6_WsCbLong)e->cb[VB6_WS_EV_DATAARRIVAL])(e->bytesReceived);
+    vb6_WsCallLong(e, e->cb[VB6_WS_EV_DATAARRIVAL], e->bytesReceived);
 }
 
 static void vb6_WsRaiseClose(struct vb6_WsInstance* e) {
     vb6_WsSetState(e, VB6_WS_CLOSED);
-    if (e->cb[VB6_WS_EV_CLOSE]) ((vb6_WsCbVoid)e->cb[VB6_WS_EV_CLOSE])();
+    if (e->cb[VB6_WS_EV_CLOSE]) vb6_WsCallVoid(e, e->cb[VB6_WS_EV_CLOSE]);
 }
 
 static void vb6_WsRaiseConnect(struct vb6_WsInstance* e) {
-    if (e->cb[VB6_WS_EV_CONNECT]) ((vb6_WsCbVoid)e->cb[VB6_WS_EV_CONNECT])();
+    if (e->cb[VB6_WS_EV_CONNECT]) vb6_WsCallVoid(e, e->cb[VB6_WS_EV_CONNECT]);
 }
 
 static void vb6_WsRaiseConnRequest(struct vb6_WsInstance* e, int32_t id) {
-    if (e->cb[VB6_WS_EV_CONNREQUEST]) ((vb6_WsCbLong)e->cb[VB6_WS_EV_CONNREQUEST])(id);
+    if (e->cb[VB6_WS_EV_CONNREQUEST]) vb6_WsCallLong(e, e->cb[VB6_WS_EV_CONNREQUEST], id);
 }
 
 // 错误文本问系统要（FormatMessage 的 socket 那一段）。拿不到也要给一条非空串：
@@ -331,8 +374,14 @@ static void vb6_WsFail(struct vb6_WsInstance* e, int err) {
     src = SysAllocString(L"Winsock");
     hf = (BSTR)SysAllocStringLen(NULL, 0);
     if (!desc || !src || !hf) { SysFreeString(desc); SysFreeString(src); SysFreeString(hf); return; }
-    ((void (*)(int16_t, void*, int32_t, void*, void*, int32_t, int16_t*))
-        e->cb[VB6_WS_EV_ERROR])((int16_t)err, (void*)&desc, 0, (void*)src, (void*)hf, 0, &cancel);
+    if (e->ctrlIndex >= 0) {
+        int16_t idx = (int16_t)e->ctrlIndex;
+        ((void (*)(int16_t*, int16_t, void*, int32_t, void*, void*, int32_t, int16_t*))
+            e->cb[VB6_WS_EV_ERROR])(&idx, (int16_t)err, (void*)&desc, 0, (void*)src, (void*)hf, 0, &cancel);
+    } else {
+        ((void (*)(int16_t, void*, int32_t, void*, void*, int32_t, int16_t*))
+            e->cb[VB6_WS_EV_ERROR])((int16_t)err, (void*)&desc, 0, (void*)src, (void*)hf, 0, &cancel);
+    }
     // Description 是 ByRef ⇒ 释放「回来那一枚」，不是进去那一枚（处理器可以换掉它）。
     SysFreeString(desc); SysFreeString(src); SysFreeString(hf);
 }
@@ -409,7 +458,7 @@ static void vb6_WsTxDrain(struct vb6_WsInstance* e) {
             e->txHead += (uint32_t)n;
             e->txLen  -= (uint32_t)n;
             e->byteTransferred += n;
-            if (e->cb[VB6_WS_EV_SENDPROGRESS]) ((vb6_WsCbLongLong)e->cb[VB6_WS_EV_SENDPROGRESS])(n);
+            if (e->cb[VB6_WS_EV_SENDPROGRESS]) vb6_WsCallProgress(e, e->cb[VB6_WS_EV_SENDPROGRESS], n);
             continue;
         }
         if (n == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) return;   // 等下一次 FD_WRITE
@@ -430,7 +479,7 @@ static void vb6_WsTxDone(struct vb6_WsInstance* e) {
     vb6_WsFreeTx(e);
     if (e->sock != INVALID_SOCKET)
         WSAAsyncSelect(e->sock, e->hwnd, WM_WS_NOTIFY, FD_READ | FD_CLOSE);   // 摘掉 FD_WRITE
-    if (e->cb[VB6_WS_EV_SENDCOMPLETE]) ((vb6_WsCbVoid)e->cb[VB6_WS_EV_SENDCOMPLETE])();
+    if (e->cb[VB6_WS_EV_SENDCOMPLETE]) vb6_WsCallVoid(e, e->cb[VB6_WS_EV_SENDCOMPLETE]);
 }
 
 static LRESULT CALLBACK vb6_WsWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -479,6 +528,23 @@ static LRESULT CALLBACK vb6_WsWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 vb6_WsRaiseConnRequest(e, node->reqId);
                 break;
             }
+            case FD_CONNECT: {
+                int soerr = 0, sl = (int)sizeof(soerr);
+                if (s != e->sock) break;
+                if (getsockopt(e->sock, SOL_SOCKET, SO_ERROR, (char*)&soerr, &sl) != 0)
+                    soerr = WSAGetLastError();
+                if (soerr == 0) {
+                    vb6_WsFillLocal(e);
+                    e->bytesReceived = 0; e->rxLen = e->rxHead = 0;
+                    WSAAsyncSelect(e->sock, e->hwnd, WM_WS_NOTIFY, FD_READ | FD_CLOSE);
+                    vb6_WsSetState(e, VB6_WS_CONNECTED);
+                    vb6_WsRaiseConnect(e);
+                } else {
+                    if (e->sock != INVALID_SOCKET) { closesocket(e->sock); e->sock = INVALID_SOCKET; }
+                    vb6_WsFail(e, soerr);
+                }
+                break;
+            }
             default:
                 break;                          // FD_WRITE 那一档（SendComplete / SendProgress）归 WS-c
         }
@@ -524,6 +590,34 @@ void vb6_Ws_SetEventHandler(void* hwnd, int32_t kind, void* fn) {
     e = vb6_WsOf((HWND)hwnd);
     if (!e) { e = vb6_WsSlot((HWND)hwnd); }
     if (e) e->cb[kind] = fn;
+}
+
+void vb6_Ws_SetEventHandlerEx(void* hwnd, int32_t kind, void* fn, int32_t ctrlIndex) {
+    struct vb6_WsInstance* e;
+    if (kind < 0 || kind >= VB6_WS_EV_COUNT) return;
+    e = vb6_WsOf((HWND)hwnd);
+    if (!e) e = vb6_WsSlot((HWND)hwnd);
+    if (!e) return;
+    e->cb[kind] = fn;
+    e->ctrlIndex = ctrlIndex;
+    if (ctrlIndex >= 0) e->asyncConnect = 1;
+}
+
+void vb6_Ws_CloneFromTemplate(void* hNew, void* hTemplate, int32_t ctrlIndex) {
+    struct vb6_WsInstance* src = vb6_WsOf((HWND)hTemplate);
+    struct vb6_WsInstance* dst;
+    if (!src) return;
+    dst = vb6_WsOf((HWND)hNew);
+    if (!dst) dst = vb6_WsSlot((HWND)hNew);
+    if (!dst) return;
+    dst->protocol = src->protocol;
+    memcpy(dst->remoteHost, src->remoteHost, sizeof(dst->remoteHost));
+    dst->remotePort = src->remotePort;
+    dst->localPort = src->localPort;
+    dst->family = src->family;
+    memcpy(dst->cb, src->cb, sizeof(dst->cb));
+    dst->ctrlIndex = ctrlIndex;
+    dst->asyncConnect = 1;
 }
 
 // ---------------- 属性面 ----------------
@@ -761,6 +855,65 @@ void vb6_Ws_Accept(void* hwnd, int32_t id) {
     vb6_WsRaiseConnect(e);   // VB6 只在客户端那一侧明确发 Connect；这里受理后同样发一次，C3 口径
 }
 
+// 控件数组 Winsock 的 Connect：VB6 语义是异步立即返回，结果通过 Connect / Error 事件回来。
+// 扫描器在事件里连续发起下一端口，若走同步 Connect 会形成 6 万层递归并卡死界面。
+static void vb6_WsConnectAsync(struct vb6_WsInstance* e) {
+    ADDRINFOW hints, *res = NULL, *ai;
+    wchar_t svc[8];
+    int lastErr = 0;
+    if (!e) return;
+    vb6_WsEnsureWsa();
+    if (e->protocol != VB6_WS_TCP) return;
+    if (e->remoteHost[0] == 0) { vb6_WsFail(e, WSAEINVAL); return; }
+    if (e->listenSock != INVALID_SOCKET) return;
+    if (e->sock != INVALID_SOCKET) {
+        WSAAsyncSelect(e->sock, e->hwnd, WM_WS_NOTIFY, 0);
+        closesocket(e->sock);
+        e->sock = INVALID_SOCKET;
+    }
+    vb6_WsSetState(e, VB6_WS_RESOLVING_HOST);
+    ZeroMemory(&hints, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    vb6_WsItow(e->remotePort, svc);
+    if (GetAddrInfoW(e->remoteHost, svc, &hints, &res) != 0) {
+        vb6_WsFail(e, WSAHOST_NOT_FOUND);
+        return;
+    }
+    vb6_WsSetState(e, VB6_WS_HOST_RESOLVED);
+    for (ai = res; ai; ai = ai->ai_next) {
+        SOCKET s;
+        u_long one = 1;
+        int rc;
+        if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;
+        s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (s == INVALID_SOCKET) { lastErr = WSAGetLastError(); continue; }
+        ioctlsocket(s, FIONBIO, &one);
+        // 必须先登记 FD_CONNECT 再 connect：环回连接可能在 connect() 返回前就完成，
+        // 事后登记会漏掉完成通知（表现为重连同一次 Connect 只来第一次事件，之后静默挂死）。
+        if (WSAAsyncSelect(s, e->hwnd, WM_WS_NOTIFY, FD_CONNECT) != 0) {
+            lastErr = WSAGetLastError();
+            closesocket(s);
+            continue;
+        }
+        rc = connect(s, ai->ai_addr, (int)ai->ai_addrlen);
+        if (rc == 0 || WSAGetLastError() == WSAEWOULDBLOCK) {
+            e->sock = s;
+            e->family = (int32_t)ai->ai_family;
+            e->bytesReceived = 0; e->rxLen = e->rxHead = 0;
+            FreeAddrInfoW(res);
+            vb6_WsSetState(e, VB6_WS_CONNECTING);
+            return;
+        }
+        lastErr = WSAGetLastError();
+        WSAAsyncSelect(s, e->hwnd, WM_WS_NOTIFY, 0);
+        closesocket(s);
+    }
+    FreeAddrInfoW(res);
+    vb6_WsFail(e, lastErr ? lastErr : WSAECONNREFUSED);
+}
+
 void vb6_Ws_Connect(void* hwnd) {
     struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
     ADDRINFOW hints, *res = NULL, *ai;
@@ -770,6 +923,7 @@ void vb6_Ws_Connect(void* hwnd) {
     int lastErr = 0;
 
     if (!e) return;
+    if (e->asyncConnect) { vb6_WsConnectAsync(e); return; }
     vb6_WsEnsureWsa();
     if (e->protocol != VB6_WS_TCP) return;                 // UDP 不需要握手（直接 SendData）
     if (e->remoteHost[0] == 0) { e->lastErr = WSAEINVAL; return; }
@@ -863,6 +1017,15 @@ void vb6_Ws_Connect(void* hwnd) {
 // Windows 的口径：FD_WRITE 只在"发不动了、缓冲又空出来"的时刻投，且刚挂上时会先投一次
 // （所以 SendData 里那一步"挂 FD_WRITE"不会漏掉一个永远不来的通知）。
 
+void vb6_Ws_ConnectEx(void* hwnd, const void* hostBstr, int32_t port,
+                      int32_t hasHost, int32_t hasPort) {
+    struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
+    if (!e) return;
+    if (hasHost && hostBstr) vb6_Ws_SetRemoteHost(hwnd, hostBstr);
+    if (hasPort) vb6_Ws_SetRemotePort(hwnd, port);
+    vb6_Ws_Connect(hwnd);
+}
+
 void vb6_Ws_SendData(void* hwnd, const void* data) {
     struct vb6_WsInstance* e = vb6_WsOf((HWND)hwnd);
     const wchar_t* s = (const wchar_t*)data;
@@ -884,8 +1047,8 @@ void vb6_Ws_SendData(void* hwnd, const void* data) {
         n = sendto(e->sock, bytes, n, 0, (struct sockaddr*)&ss, slen);
         if (n > 0) {
             e->byteTransferred = n;
-            if (e->cb[VB6_WS_EV_SENDPROGRESS]) ((vb6_WsCbLongLong)e->cb[VB6_WS_EV_SENDPROGRESS])(n);
-            if (e->cb[VB6_WS_EV_SENDCOMPLETE]) ((vb6_WsCbVoid)e->cb[VB6_WS_EV_SENDCOMPLETE])();
+            if (e->cb[VB6_WS_EV_SENDPROGRESS]) vb6_WsCallProgress(e, e->cb[VB6_WS_EV_SENDPROGRESS], n);
+            if (e->cb[VB6_WS_EV_SENDCOMPLETE]) vb6_WsCallVoid(e, e->cb[VB6_WS_EV_SENDCOMPLETE]);
         } else if (n == SOCKET_ERROR) {
             int err = WSAGetLastError();
             if (err == WSAENOBUFS) err = WSAENOBUFS;      // 装不下/发不动：一律报出来，不静默丢

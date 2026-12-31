@@ -21608,6 +21608,22 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
         'vb6_Ws_TraceCmd',
         'vb6_ComCall(vb6_hwnd_wsD, L"Bind"'
     )
+    # C29-WS-arr: Winsock 控件数组 (FrmPortScanner): Load 出的元素要继承模板事件/句柄，
+    # Connect 带 host/port 或省略 host 走 vb6_Ws_ConnectEx，事件回调首参带 ByRef Index；
+    # 全程不得再落 vb6_ComCall(vb6_CtrlArr_GetAt(...)) 的 438 兜底。
+    $wsArrNeedles = @("WSA-CONNECT=1/1", "WSA-CONNECT=1/2", "WSA-CONNECT=2/1", "WSA-DONE")
+    Test-Vbp "ctrlwinsockarr" "$Tests\ctrlwinsockarr\WsArrApp.vbp" $wsArrNeedles
+    Test-Vbp "ctrlwinsockarr_x86" "$Tests\ctrlwinsockarr\WsArrApp.vbp" $wsArrNeedles -Arch "x86"
+    Test-EmitcShape "ctrlwinsockarr_shape" @("$Tests\ctrlwinsockarr\WsArrApp.vbp") @(
+        'vb6_Ws_SetEventHandlerEx((void*)vb6_CtrlArr_GetAt(&vb6_arr_wsA, 0), 0, (void*)vb6_wsA_Connect, 0); }',
+        'vb6_CtrlArr_Load(&vb6_arr_wsA, 1, (void*)vb6_hwnd_WsArrForm',
+        'vb6_Ws_ConnectEx((void*)vb6_CtrlArr_GetAt(&vb6_arr_wsA, 1), vb6_BSTR_FromStr(L"127.0.0.1"), (int32_t)(gPort), 1, 1);',
+        'vb6_Ws_ConnectEx((void*)vb6_CtrlArr_GetAt(&vb6_arr_wsA, 1), NULL, (int32_t)(gPort), 0, 1);',
+        'vb6_Ws_Close((void*)vb6_CtrlArr_GetAt(&vb6_arr_wsA, 1));'
+    )
+    Test-EmitcAbsent "ctrlwinsockarr_no_com_fallback" @("$Tests\ctrlwinsockarr\WsArrApp.vbp") @(
+        'vb6_ComCall(vb6_CtrlArr_GetAt(&vb6_arr_wsA'
+    )
     $vbpSw.Stop()
     Write-Host "  (vbp/gui tests took $([Math]::Round($vbpSw.Elapsed.TotalSeconds))s)"
 # 分片时把"本片跑了几个/让给别人几个"打出来: 四个 shard 的 ran+skipped 之和必须等于不分片时的

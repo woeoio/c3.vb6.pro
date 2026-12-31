@@ -874,7 +874,9 @@
         if (ctrl.controlType == FrmControlType::Winsock) {
             std::string wsLower = ctrl.controlName;
             std::transform(wsLower.begin(), wsLower.end(), wsLower.begin(), ::tolower);
-            std::string wsHwnd = knownControlArrays_.count(wsLower) ?
+            const bool wsIsArr = knownControlArrays_.count(wsLower) != 0;
+            const int wsArrIndex = ctrl.index >= 0 ? ctrl.index : 0;
+            std::string wsHwnd = wsIsArr ?
                 ("vb6_CtrlArr_GetAt(&vb6_arr_" + cIdent(ctrl.controlName) + ", " +
                  std::to_string(ctrl.index >= 0 ? ctrl.index : 0) + ")") :
                 ("vb6_hwnd_" + cIdent(ctrl.controlName));
@@ -919,10 +921,22 @@
                 if (!sy) continue;
                 std::string evFn = cProcName(sy->name, AccessLevel::Private);
                 std::string argDecl = std::string(ev.proto);
+                if (wsIsArr) {
+                    // 控件数组事件的首参是 ByRef Index（生成原型 int16_t*），
+                    // 由 RTL 的 SetEventHandlerEx 按槽里保存的数组下标填充。
+                    argDecl = argDecl.empty() ? std::string("int16_t*")
+                                             : ("int16_t*, " + argDecl);
+                }
                 c_.emitLine("{ extern void " + evFn + "("
                             + (argDecl.empty() ? std::string("void") : argDecl) + ");");
-                c_.emitLine("  vb6_Ws_SetEventHandler((void*)" + wsHwnd + ", "
-                            + std::to_string(ev.kind) + ", (void*)" + evFn + "); }");
+                if (wsIsArr) {
+                    c_.emitLine("  vb6_Ws_SetEventHandlerEx((void*)" + wsHwnd + ", "
+                                + std::to_string(ev.kind) + ", (void*)" + evFn + ", "
+                                + std::to_string(wsArrIndex) + "); }");
+                } else {
+                    c_.emitLine("  vb6_Ws_SetEventHandler((void*)" + wsHwnd + ", "
+                                + std::to_string(ev.kind) + ", (void*)" + evFn + "); }");
+                }
             }
         }
 

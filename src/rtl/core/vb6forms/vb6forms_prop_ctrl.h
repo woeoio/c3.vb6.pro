@@ -1016,6 +1016,8 @@ void  vb6_RegisterWinsockClass(void* hInstance);
 void* vb6_Ws_Create(void* hwnd);                      // 把身份窗认进实例表
 void  vb6_Ws_Destroy(void* hwnd);
 void  vb6_Ws_SetEventHandler(void* hwnd, int32_t kind, void* fn);
+void  vb6_Ws_SetEventHandlerEx(void* hwnd, int32_t kind, void* fn, int32_t ctrlIndex);
+void  vb6_Ws_CloneFromTemplate(void* hNew, void* hTemplate, int32_t ctrlIndex);
 
 int32_t     vb6_Ws_GetProtocol(void* hwnd);
 void        vb6_Ws_SetProtocol(void* hwnd, int32_t v);
@@ -1035,6 +1037,8 @@ void    vb6_Ws_Bind(void* hwnd, int32_t port, const void* ip /* BSTR，可空 */
 void    vb6_Ws_Listen(void* hwnd);                     // WS-b
 void    vb6_Ws_Accept(void* hwnd, int32_t requestId);  // WS-b
 void    vb6_Ws_Connect(void* hwnd);                    // WS-b
+void    vb6_Ws_ConnectEx(void* hwnd, const void* hostBstr, int32_t port,
+                         int32_t hasHost, int32_t hasPort);
 void    vb6_Ws_SendData(void* hwnd, const void* data /* BSTR */);
 int32_t vb6_Ws_GetData(void* hwnd, void* outBstr /* BSTR* */, int32_t type, int32_t maxLen);
 int32_t vb6_Ws_PeekData(void* hwnd, void* outBstr, int32_t type, int32_t maxLen);
