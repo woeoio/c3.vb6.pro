@@ -2308,6 +2308,7 @@ static int vb6_VarCmpScalarOrderPtr(vb6_VARIANT* a, intptr_t b) {
             case (vb6_vartype)VT_UI4: { int64_t av = a->ulVal;  return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
             case (vb6_vartype)VT_UI8: { int64_t av = (int64_t)a->ullVal; return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
             case (vb6_vartype)VT_BOOL: { int64_t av = a->boolVal ? -1 : 0; return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_DECIMAL: break; /* delegates to vb6_VarCmpScalarOrder (double path) */
             default: break;
         }
     }

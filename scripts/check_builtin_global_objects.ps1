@@ -19,7 +19,8 @@
 #      `addObj` 名单里。段 = 文件里第一个 `vbokonly`（内置常量段）之前的部分；两个刻意豁免的
 #      名字列在 $kExempt 里并写明理由（它们不是"内置全局对象"那一格）。两处采集都**跳过注释行**
 #      （负控实测：不跳的话把 `addObj("Printers")` 注释掉哨兵照样绿 —— 那种哨兵不算护栏）。
-#   S2 名单不许换家：`addObj` 登记点恰好 9 处且就是那 9 枚名字（加一格要写在这里，别散到别处）。
+#   S2 名单不许换家：`addObj` 登记点恰好 10 处且就是那 10 枚名字（加一格要写在这里，别散到别处）。
+#      b990: licenses = VBGlobal.Licenses collection object (vb6.olb).
 #
 # 输出 ASCII（控制台是 GBK，中文读数重定向后不可 grep）。文件必须 UTF-8 BOM + CRLF：
 # PS 5.1 读无 BOM 的 .ps1 按 ANSI，行尾中文字节会吃掉换行 ⇒ ParserError 而退出码仍 0。
@@ -167,7 +168,7 @@ try {
         }
 
         # ---------- S2: 名单只在 addObj 一处，且恰好这 9 枚 ----------
-        $wantAddObj = @('app', 'clipboard', 'console', 'debug', 'err', 'forms', 'printer', 'printers', 'screen')
+        $wantAddObj = @('app', 'clipboard', 'console', 'debug', 'err', 'forms', 'licenses', 'printer', 'printers', 'screen')
         if ($addObjNames.Count -ne $wantAddObj.Count) {
             $bad += ("S2 addObj registers " + $addObjNames.Count + " names (" + ($addObjNames -join ",") +
                      ") - want exactly " + $wantAddObj.Count + "; a new builtin object must be listed here too")
@@ -191,5 +192,5 @@ if ($bad.Count -gt 0) {
     foreach ($b in $bad) { Write-Host ("FAIL " + $b) }
     exit 1
 }
-Write-Host "PASS builtin_global_objects (V1 no VB3001, V2 2 exits + no implicit local, V3 bogus name still reported, S1 codegen names covered, S2 9 addObj sites)"
+Write-Host "PASS builtin_global_objects (V1 no VB3001, V2 2 exits + no implicit local, V3 bogus name still reported, S1 codegen names covered, S2 10 addObj sites)"
 exit 0
