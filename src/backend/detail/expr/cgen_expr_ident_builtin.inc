@@ -34,7 +34,29 @@
             explicitDeclareWins = true;
         }
     }
-    if (it != builtinFuncs.end() && !explicitDeclareWins) {
+    // b988: the VBA file-statement builtins added to the ident table (FileCopy,
+    // ChDir, ChDrive, MkDir, RmDir, Reset) plus the new VBA conversion/info
+    // functions were NOT in this table before. Real VB6 lets a module-level
+    // Function/Sub with the same name win (csit_syntax_cases defines
+    // `Public Function FileCopy(...)`), so only take the builtin route when the
+    // module has no user-defined procedure of that name.
+    bool userModuleProcWins988 = false;
+    if (it != builtinFuncs.end()) {
+        static const std::unordered_set<std::string> b988TableAdds = {
+            "cvdate", "imestatus", "macid", "macscript",
+            "chdir", "chdrive", "filecopy", "mkdir", "rmdir", "reset"
+        };
+        if (b988TableAdds.count(lookupName)) {
+            Symbol* usym988 = symTab_.lookupModule(node.name);
+            if (usym988 && !usym988->isBuiltin
+                && (usym988->kind == SymbolKind::Function
+                    || usym988->kind == SymbolKind::Sub
+                    || usym988->kind == SymbolKind::PropertyGet)) {
+                userModuleProcWins988 = true;
+            }
+        }
+    }
+    if (it != builtinFuncs.end() && !explicitDeclareWins && !userModuleProcWins988) {
         // b859: 裸 `a = Dir` 是 VB6 的「续读下一条」写法 (KafraDesk ShowItems 两趟遍历
         // 都这么写); 以前落进 else 发成函数指针 vb6_Dir 交给 vb6_BSTR_Assign,
         // 第一次之后读不到下一条 ⇒ 列表只列首项。与 Dir(path, attrs) 的 RTL 签名
