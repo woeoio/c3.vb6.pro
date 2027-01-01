@@ -248,7 +248,8 @@ std::string CCodeGen::wrapToBSTR(const std::string& expr, Expr& node) {
     // 活对象，vb6_CStr 按 §11.276 报 450。实测 LAUNCH ME 的 vkSysTray.AddToTray
     // 尾部 "_" & CStr(HWnd) & CStr(ID) 每次点击弹 VB6 Runtime Error（托盘已加仍报错）。
     // 这里按句柄整数转十进制串（x86 HWND/HANDLE 32 位，与真机 CStr(HWnd) 同文）。
-    if (expr == "vb6_UserControl_hWnd" || expr == "vb6_UserControl_ContainerHwnd"
+    if (expr == "vb6_UserControl_hWnd" || expr == "vb6_UC_VisibleHwnd()"
+        || expr == "vb6_UserControl_ContainerHwnd"
         || expr == "vb6_UserControl_hDC") {
         return "vb6_CStrLongLong((int64_t)(intptr_t)(" + expr + "))";
     }

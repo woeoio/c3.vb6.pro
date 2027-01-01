@@ -69,7 +69,8 @@
                     // `m_Caption = New_Caption` (BSTR) 改写为 vb6_StringToByteArray
                     // 而非把 BSTR 当 SafeArray1D* 直接赋给字段 (LabelPlus 右侧卡片空白).
                     else if (vtype == Vb6Type::Byte
-                             && var.asType->kind == ASTNodeKind::ArrayTypeRef) {
+                             && (var.isDynamicArray || !var.dimensions.empty()
+                                 || (var.asType && var.asType->kind == ASTNodeKind::ArrayTypeRef))) {
                         classByteArrayMembers_.insert(mLower);
                         classByteArrayMembers_.insert(oLower);
                     }

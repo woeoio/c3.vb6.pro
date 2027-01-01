@@ -742,6 +742,15 @@ void vb6_UC_ActivateHost(void* hwnd) {
 static int vb6_uc_windowless = 0;
 void vb6_UC_SetWindowless(int v) { vb6_uc_windowless = v; }
 
+// VB6 语义的 UserControl.hWnd：.ctl 头部声明 Windowless = -1 时，windowless 模式
+// 下该属性返回 0（容器把控件强制转成 windowed 时才给非零句柄）；C3 实现上 UC 恒有
+// 宿主子窗，所以源码表达式经这里按 desc->windowless 换算。RTL 内部仍直接读全局。
+void* vb6_UC_VisibleHwnd(void) {
+    if (vb6_ucCurrent && vb6_ucCurrent->desc && vb6_ucCurrent->desc->windowless)
+        return NULL;
+    return vb6_UserControl_hWnd;
+}
+
 void* vb6_UC_HostCreate(const char* typeName, int32_t left, int32_t top,
                         int32_t width, int32_t height, void* hParent, void* hInstance,
                         const char* ctrlName, int32_t index) {
@@ -1763,5 +1772,15 @@ void* vb6_UC_GetWindowProcFor(void* owner) {
                        : (owner ? vb6_uc_findByInstance(owner) : NULL);
     if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[UCWP] owner=%p cur=%p curme=%p r=%p desc=%p wp=%p\n", owner, (void*)vb6_ucCurrent, vb6_ucCurrent?(void*)vb6_ucCurrent->me:NULL, (void*)r, r?(void*)r->desc:NULL, (r&&r->desc)?(void*)r->desc->windowProc:NULL); fflush(stderr); }
     if (r && r->desc && r->desc->windowProc) return (void*)(r->desc->windowProc);
+    return NULL;
+}
+
+/* TimerProc 桥: 与 WindowProc 同源。Paul Caton 的 zb_AddressOf 在 C3 桩表里
+ * 找到桥接器，由它换回真实 me 再调用 UC 的私有 TimerProc。 */
+void* vb6_UC_GetTimerProcFor(void* owner) {
+    vb6_UCRec* r = (vb6_ucCurrent && vb6_ucCurrent->me == owner)
+                       ? vb6_ucCurrent
+                       : (owner ? vb6_uc_findByInstance(owner) : NULL);
+    if (r && r->desc && r->desc->timerProc) return (void*)(r->desc->timerProc);
     return NULL;
 }

@@ -4023,6 +4023,22 @@ function Test-AnimatedChartCompat {
     }
 }
 
+# b980: aiGIFuc prjGIFViewer x86 compile + Windowless hWnd / SetDIBColorTable address / frx lBound gate
+function Test-AniGifUcCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] anigifuc-b980 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b980_anigifuc.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b980_anigifuc\prjGIFViewer.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -9969,6 +9985,7 @@ Test-Compile 'b671_vb_global_printer' "$Tests\b671_vb_global_printer\B671.vbp"
 # 只做编译（不跑产物）。
 Test-Compile 'b672_decl_no_import_lib' "$Tests\b672_decl_no_import_lib\B672.vbp"
 Test-VbpBuild "b975_animatedchart_x86" "$Tests\b975_animatedchart\ChartTest.vbp" -Arch "x86" -ExtraArgs @("--dpi-unaware")
+Test-VbpBuild "b980_anigifuc_x86" "$Tests\b980_anigifuc\prjGIFViewer.vbp" -Arch "x86" -ExtraArgs @("--dpi-unaware")
 Test-VbpBuild "b672_decl_no_import_lib_x86" "$Tests\b672_decl_no_import_lib\B672.vbp" -Arch "x86"
 
 # 链接期收口 B1（PD §56.65）：非 SDK 的 DLL 没有导入库，RTL 也没有它的转发桩 —— 由声明它的
@@ -21943,6 +21960,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-NewEnumMemidCompat }
     if (Enter-StaticShard) { Test-NewEnumOfCompat }
     if (Enter-StaticShard) { Test-AnimatedChartCompat }
+if (Enter-StaticShard) { Test-AniGifUcCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

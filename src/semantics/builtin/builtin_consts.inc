@@ -499,6 +499,12 @@ addConst("vbActiveTitleBarText", Vb6Type::Long, (long long)0x80000009);
     addConstIfAbsent44("vbAsyncReadAsynchronous", Vb6Type::Long, 2);
     addConstIfAbsent44("vbAsyncReadForceUpdate", Vb6Type::Long, 4);
     addConstIfAbsent44("vbAsyncReadSynchronous", Vb6Type::Long, 0);
+    // aiGIFuc ucAniGIF.ctl: UserControl.AsyncRead RemotePath, vbAsyncTypeByteArray, "remoteGIF", vbAsyncReadGetFromCacheIfNetFail
+    // 其余 AsyncReadConstants 一并补齐（VB6 AsyncReadOptions）
+    addConstIfAbsent44("vbAsyncReadGetFromCacheIfNetFail", Vb6Type::Long, 524288);
+    addConstIfAbsent44("vbAsyncReadOfflineOperation", Vb6Type::Long, 8);
+    addConstIfAbsent44("vbAsyncReadResynchronize", Vb6Type::Long, 512);
+    addConstIfAbsent44("vbAsyncReadSynchronousDownload", Vb6Type::Long, 1);
     addConstIfAbsent44("vbAsyncTypeByteArray", Vb6Type::Long, 2);
     addConstIfAbsent44("vbAsyncTypeFile", Vb6Type::Long, 1);
     addConstIfAbsent44("vbAsyncTypePicture", Vb6Type::Long, 0);

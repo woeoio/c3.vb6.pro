@@ -1,7 +1,7 @@
 ﻿# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1244 个。
+# 共 1246 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -568,6 +568,7 @@ vb6_di_GetEnvironmentStringsA
 vb6_di_GetEnvironmentVariableA
 vb6_di_GetEnvironmentVariableW
 vb6_di_GetExitCodeProcess
+vb6_di_GetFileAttributesA
 vb6_di_GetFileAttributesExW
 vb6_di_GetFileAttributesW
 vb6_di_GetFileSize
@@ -1049,6 +1050,7 @@ vb6_di_SetCursor
 vb6_di_SetCursorPos
 vb6_di_SetDefaultPrinterA
 vb6_di_SetDefaultPrinterW
+vb6_di_SetDIBColorTable
 vb6_di_SetDIBits
 vb6_di_SetDIBitsToDevice
 vb6_di_SetEndOfFile

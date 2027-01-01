@@ -815,6 +815,12 @@ std::string CCodeGen::hostPseudoRtlSymbol(const std::string& pseudoObj,
         && hostPseudoLower(r->name) == "containedcontrols") {
         return "vb6_UC_ContainedControls((void*)me)";
     }
+    // VB6: Windowless UserControl 的 UserControl.hWnd 返回 0；C3 的 UC 实现上恒有宿主子窗。
+    // 源码读走 visible 码头（按 desc->windowless 判），RTL/生成码内部仍用 vb6_UserControl_hWnd。
+    if (r && hostPseudoLower(r->obj) == "usercontrol"
+        && hostPseudoLower(r->name) == "hwnd") {
+        return "vb6_UC_VisibleHwnd()";
+    }
     return "vb6_" + objSym + "_" + cIdent(r ? r->rtl : memberName);
 }
 

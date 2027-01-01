@@ -321,6 +321,10 @@ intptr_t __stdcall vb6_di_GetFileAttributesExW(intptr_t lpFileName, intptr_t fIn
 intptr_t __stdcall vb6_di_GetFileAttributesW(intptr_t lpFileName) {
     return ((intptr_t (WINAPI *)(intptr_t))GetFileAttributesW)(lpFileName);
 }
+/* GetFileAttributesA (b980 aiGIFuc ucAniGIF.ctl: Declare ... As String -> BSTR at call boundary) */
+intptr_t __stdcall vb6_di_GetFileAttributesA(BSTR lpFileName) {
+    return ((intptr_t (WINAPI *)(BSTR))GetFileAttributesA)(lpFileName);
+}
 /* GetFileSize */
 intptr_t __stdcall vb6_di_GetFileSize(intptr_t hFile, intptr_t lpFileSizeHigh) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t))GetFileSize)(hFile, lpFileSizeHigh);

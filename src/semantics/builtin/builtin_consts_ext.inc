@@ -201,7 +201,14 @@
     addConst("vbCFFiles", Vb6Type::Long, 15);         // CF_HDROP; PhotoDemon 的 Data.GetFormat(vbCFFiles)
 
     // AsyncRead StatusCode 常量（VB6 Reference: StatusCode Property）
+    addConst("vbAsyncStatusCodeError", Vb6Type::Long, 0);              // aiGIFuc ucAniGIF.ctl
+    addConst("vbAsyncStatusCodeFindingResource", Vb6Type::Long, 1);
+    addConst("vbAsyncStatusCodeConnecting", Vb6Type::Long, 2);
+    addConst("vbAsyncStatusCodeRedirecting", Vb6Type::Long, 3);
+    addConst("vbAsyncStatusCodeBeginDownloadData", Vb6Type::Long, 4);
+    addConst("vbAsyncStatusCodeDownloadingData", Vb6Type::Long, 5);
     addConst("vbAsyncStatusCodeEndDownloadData", Vb6Type::Long, 6);   // pdDownload.ctl 唯一用到的一枚
+    addConst("vbAsyncStatusCodeUsingCachedCopy", Vb6Type::Long, 10);
 
     // DriveType constants
     addConst("vbDriveTypeRemovable", Vb6Type::Long, 1);

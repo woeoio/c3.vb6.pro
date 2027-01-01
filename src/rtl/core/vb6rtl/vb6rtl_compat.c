@@ -789,6 +789,33 @@ static int32_t __stdcall vb6_uc_windowProcSlotStub(uintptr_t selfAlias, int32_t 
     if (retSlot) *retSlot = rv;
     return rv;
 }
+/* Paul Caton 定时器回调 (SetTimer 4 参 stdcall + 尾随 RetVal 槽 = callee 清 24B):
+ * zProbe 扫 vtable 槽时要求目标代码首字节为 0x33/0xE9，故用 naked 尾跳保证首字节
+ * 为 0x33 (xor eax,eax)，再跳到正常 C 实现；实现换回真实 me 调 UC 的 TimerProc。 */
+extern void* vb6_UC_GetTimerProcFor(void* owner);
+typedef int32_t (*vb6_UcTimerProcFn)(void* me, int32_t hwnd, int32_t msg, int32_t id, int32_t tick);
+static int32_t __stdcall vb6_uc_timerProcSlotStubImpl(uintptr_t selfAlias, int32_t hwnd, int32_t msg,
+                                                      int32_t id, int32_t tick, int32_t* retSlot) {
+    void* owner = NULL;
+    int32_t rv = 0;
+    vb6_VtblStubOwner(selfAlias, &owner);
+    void* fn = owner ? vb6_UC_GetTimerProcFor(owner) : NULL;
+    if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[TMRBR] self=%p owner=%p fn=%p hwnd=%x msg=%x id=%x\n", (void*)selfAlias, owner, fn, (unsigned)hwnd, (unsigned)msg, (unsigned)id); fflush(stderr); }
+    if (fn) rv = ((vb6_UcTimerProcFn)fn)(owner, hwnd, msg, id, tick);
+    if (retSlot) *retSlot = rv;
+    return rv;
+}
+#if defined(_M_IX86)
+static __declspec(naked) int32_t __stdcall vb6_uc_timerProcSlotStub(
+        uintptr_t selfAlias, int32_t hwnd, int32_t msg, int32_t id, int32_t tick, int32_t* retSlot) {
+    __asm {
+        xor eax, eax
+        jmp vb6_uc_timerProcSlotStubImpl
+    }
+}
+#else
+#define vb6_uc_timerProcSlotStub vb6_uc_timerProcSlotStubImpl
+#endif
 static vb6_VtblStubRec* g_vb6VtblStubs = NULL;
 static int g_vb6VtblStubCount = 0;
 static int g_vb6VtblStubCap = 0;
@@ -812,8 +839,11 @@ static uintptr_t* vb6_vtblStubFor(void* owner) {
      * 无则退回原「无消息钩子」桩 (McListBox 等旧路径逐字节不变)。 */
     {
         void* ucwp = vb6_UC_GetWindowProcFor(owner);
-        s[490] = ucwp ? (uintptr_t)&vb6_uc_windowProcSlotStub : (uintptr_t)&vb6_uc_msgHookSlotStub;
-        if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[STUB] owner=%p ucwp=%p slot=%p stub=%p\n", owner, ucwp, (void*)s[490], (void*)s); fflush(stderr); }
+        void* uctp = vb6_UC_GetTimerProcFor(owner);
+        s[490] = ucwp ? (uintptr_t)&vb6_uc_windowProcSlotStub
+                      : (uctp ? (uintptr_t)&vb6_uc_timerProcSlotStub
+                              : (uintptr_t)&vb6_uc_msgHookSlotStub);
+        if (getenv("C3_HOOK_TRACE")) { fprintf(stderr, "[STUB] owner=%p ucwp=%p uctp=%p slot=%p stub=%p\n", owner, ucwp, uctp, (void*)s[490], (void*)s); fflush(stderr); }
     }
     /* A/B 开关：C3_HOOK_SLOT_OFF=1 回到旧形态（calloc 全 0 → 该槽 = 0）。 */
     if (getenv("C3_HOOK_SLOT_OFF")) s[490] = 0;

@@ -285,7 +285,8 @@
                     // 运行期由 RTL 的 PropertyBag.Contents 解析 (见 uc_propbag.c)。
                     auto emitFrxBagBlob = [&](const std::string& putFn,
                                               const std::string& litName,
-                                              const std::vector<uint8_t>& bytes) {
+                                              const std::vector<uint8_t>& bytes,
+                                              const std::string& tail = "") {
                         c_.emitLine(putFn + "(_bag, " + litName + ",");
                         std::string line = "\"";
                         for (unsigned char b : bytes) {
@@ -301,7 +302,7 @@
                             if (line.size() >= 900) { c_.emitLine(line + "\""); line = "\""; }
                         }
                         c_.emitLine(line + "\",");
-                        c_.emitLine(std::to_string(bytes.size()) + ");");
+                        c_.emitLine(std::to_string(bytes.size()) + tail + ");");
                     };
                     for (const auto& kvb : uc.properties) {
                         const std::string& pn114 = kvb.first;
@@ -344,7 +345,8 @@
                             FrxBlobBytes dbB114 = FrxReader::readDocBlobBytes(kvb.second.frxOffset);
                             if (dbB114.found && FrxReader::detectFormat(dbB114.bytes.data(), dbB114.bytes.size())
                                     != FrxImageFormat::Unknown) {
-                                emitFrxBagBlob("vb6_UC_BagPutBin", litName, dbB114.bytes);
+                                emitFrxBagBlob("vb6_UC_BagPutBinLB", litName, dbB114.bytes,
+                                               ", " + std::to_string(dbB114.lBound));
                             } else {
                             FrxTextData dsB114 = FrxReader::readDocString(kvb.second.frxOffset);
                             if (!dsB114.text.empty()) {

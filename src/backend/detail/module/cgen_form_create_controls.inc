@@ -849,7 +849,8 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                         // 不会被吞, 换 \xNN 会贪吃), 每 ~900 字符断一行拼接。
                         auto emitFrxBagBlob = [&](const std::string& putFn,
                                                   const std::string& litName,
-                                                  const std::vector<uint8_t>& bytes) {
+                                                  const std::vector<uint8_t>& bytes,
+                                                  const std::string& tail = "") {
                             c_.emitLine(putFn + "(_bag, " + litName + ",");
                             std::string line = "\"";
                             for (unsigned char b : bytes) {
@@ -865,7 +866,7 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                                 if (line.size() >= 900) { c_.emitLine(line + "\""); line = "\""; }
                             }
                             c_.emitLine(line + "\",");
-                            c_.emitLine(std::to_string(bytes.size()) + ");");
+                            c_.emitLine(std::to_string(bytes.size()) + tail + ");");
                         };
                         for (const auto& kvb : ctrl.properties) {
                             const std::string& pn114 = kvb.first;
@@ -953,7 +954,8 @@ bool hasMs = false;   // C30-4 MSComm（同上：身份窗要自收读线程投�
                                 FrxBlobBytes dbB114 = FrxReader::readDocBlobBytes(kvb.second.frxOffset);
                                 if (dbB114.found && FrxReader::detectFormat(dbB114.bytes.data(), dbB114.bytes.size())
                                         != FrxImageFormat::Unknown) {
-                                    emitFrxBagBlob("vb6_UC_BagPutBin", litName, dbB114.bytes);
+                                    emitFrxBagBlob("vb6_UC_BagPutBinLB", litName, dbB114.bytes,
+                                                   ", " + std::to_string(dbB114.lBound));
                                 } else {
                                 FrxTextData dsB114 = FrxReader::readDocString(kvb.second.frxOffset);
                                 if (!dsB114.text.empty()) {

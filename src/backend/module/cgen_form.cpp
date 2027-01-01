@@ -1703,6 +1703,13 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
         if (arIt != frmDesc.formControl.properties.end() && (int)arIt->second.intValue != 0)
             ucAutoRedraw = 1;
 
+        // `.ctl` 头部 `Windowless = -1 'True`：VB6 的 windowless UserControl 没有自己的 HWND，
+        // UserControl.hWnd 返回 0；控件代码据此识别 windowed 容器（如 Access 强制转 windowed）。
+        int ucWindowless = 0;
+        auto wlIt = frmDesc.formControl.properties.find("Windowless");
+        if (wlIt != frmDesc.formControl.properties.end() && (int)wlIt->second.intValue != 0)
+            ucWindowless = 1;
+
         // czUI fix: 鼠标事件封装 — 宿主 wndproc 收到鼠标消息后经由 desc 钩子
         // 调用 UserControl_MouseDown/Up/Move/DblClick (此前无转发, 控件无法交互)。
         // 注意生成的处理器的 Integer/Single 形参按指针发射。
@@ -1841,39 +1848,25 @@ if (hasLostFocus) {
         c_.emitLine("    " + std::to_string(ucAutoRedraw)
                     + "  /* .ctl 设计期 AutoRedraw ⇒ 创建即有常驻 hDC */");
     c_.emitLine("    , " + ucMsgHookExpr + "  /* 账 #305 第四百十刀: 消息处理桥 */");
-    // 账 #305 第四百卅三刀: GotFocus/LostFocus 两槽, 仅当 UC 真写了这两个事件才追加
-    // (否则不发 ⇒ C 补 0, 无焦点事件的 UC desc 初始化式逐字节不变)。位置在 msgHook 之后,
-    // 与 vb6forms_controls.h 结构体末尾字段顺序一致。
-    if (hasGotFocus || hasLostFocus || ucHasDesignNotify || ucHasDesignScroll) {
-        c_.emitLine("    , " + (hasGotFocus  ? ("vb6_" + ctl + "_ucHostGotFocus")  : std::string("NULL"))
-                    + ", " + (hasLostFocus ? ("vb6_" + ctl + "_ucHostLostFocus") : std::string("NULL"))
-                    + "  /* 账 #305 第四百卅三刀: UC GotFocus/LostFocus 转发 */");
-    }
-    if (ucHasDesignNotify || ucHasDesignScroll) {
-        c_.emitLine("    , " + (ucHasDesignNotify ? ("vb6_" + ctl + "_ucHostDesignNotify") : std::string("NULL"))
-                    + "  /* b829: 设计面子控件通知 (Edit Change) */");
-    }
-    if (ucHasDesignScroll) {
-        c_.emitLine("    , vb6_" + ctl + "_ucHostDesignScroll  /* 设计面 ScrollBar Change/Scroll 事件 */");
-    }
-    // b907: 补齐 windowProc 之前被条件省略的尾部槽位（gotFocus/lostFocus/
-    // designNotify/designScroll）——否则 windowProc 指针会错位落进 designNotify。
-    if (hasProc("WindowProc")) {
-        const bool anyTail = hasGotFocus || hasLostFocus || ucHasDesignNotify || ucHasDesignScroll;
-        if (!anyTail) {
-            c_.emitLine("    , NULL, NULL, NULL, NULL  /* b907: got/lost/designNotify/designScroll 占位 */");
-        } else if (!ucHasDesignNotify && !ucHasDesignScroll) {
-            c_.emitLine("    , NULL, NULL  /* b907: designNotify/designScroll 占位 */");
-        } else if (ucHasDesignNotify && !ucHasDesignScroll) {
-            c_.emitLine("    , NULL  /* b907: designScroll 占位 */");
-        }
-    }
-    // b907: UC 私有 WindowProc 原生指针 (vkUserControlsXP 自子类化 thunk 从
-    // vtable[489*4] 读它)。必须位于结构体最后，旧 cgen 不发时 C 自动补 0。
+    // 尾部槽位必须按 vb6_UserControlDesc 声明顺序逐槽发满（末槽 windowless 之后不能再靠
+    // C 初始化式缺省补 0，否则 windowless 会落进前面的函数指针槽）。
+    c_.emitLine("    , " + (hasGotFocus  ? ("vb6_" + ctl + "_ucHostGotFocus")  : std::string("NULL"))
+                + ", " + (hasLostFocus ? ("vb6_" + ctl + "_ucHostLostFocus") : std::string("NULL"))
+                + "  /* 账 #305 第四百卅三刀: UC GotFocus/LostFocus 转发 */");
+    c_.emitLine("    , " + (ucHasDesignNotify ? ("vb6_" + ctl + "_ucHostDesignNotify") : std::string("NULL"))
+                + "  /* b829: 设计面子控件通知 (Edit Change) */");
+    c_.emitLine("    , " + (ucHasDesignScroll ? ("vb6_" + ctl + "_ucHostDesignScroll") : std::string("NULL"))
+                + "  /* 设计面 ScrollBar Change/Scroll 事件 */");
     c_.emitLine("    , " + (hasProc("WindowProc")
                 ? ("(int32_t (*)(void*, int32_t, int32_t, int32_t, int32_t))vb6_" + ctl + "_WindowProc")
                 : std::string("NULL"))
                 + "  /* b907: UC 私有 WindowProc 槽 */");
+    c_.emitLine("    , " + (hasProc("TimerProc")
+                ? ("(int32_t (*)(void*, int32_t, int32_t, int32_t, int32_t))vb6_" + ctl + "_TimerProc")
+                : std::string("NULL"))
+                + "  /* Paul Caton 回调末私有方法 */");
+    c_.emitLine("    , " + std::to_string(ucWindowless)
+                + "  /* .ctl Windowless=-1 ⇒ UserControl.hWnd 源码返回 0 */");
     c_.emitLine("};");
         c_.emitLine("void vb6_" + ctl + "_RegisterHost(void) { vb6_UC_Register(&vb6_" + ctl + "_ucHostDesc); }");
         // Fix <vbeclipse> rev14: 让每个 .ctl 在**本模块的 init 函数**里自注册宿主描述。

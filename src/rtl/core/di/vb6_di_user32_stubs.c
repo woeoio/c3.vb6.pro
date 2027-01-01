@@ -1746,6 +1746,11 @@ intptr_t __stdcall vb6_di_SetDIBits(intptr_t hDc, intptr_t hBitmap, intptr_t nSt
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, void*, void*, intptr_t))SetDIBits)(hDc, hBitmap, nStartScan, nNumScans, lpBits, lpBI, wUsage);
 }
 
+/* SetDIBColorTable (b980 aiGIFuc ucAniGIF.ctl: ByVal hdc/un1/un2 As Long, ByRef pcRGBQuad As Long) */
+intptr_t __stdcall vb6_di_SetDIBColorTable(intptr_t hdc, intptr_t un1, intptr_t un2, void* pcRGBQuad) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))SetDIBColorTable)(hdc, un1, un2, pcRGBQuad);
+}
+
 /* RegisterWindowMessageA (b907 vkUserControlsXP: ANSI Declare in vkSysTray.ctl) */
 intptr_t __stdcall vb6_di_RegisterWindowMessageA(BSTR lpString) {
     return ((intptr_t (WINAPI *)(BSTR))RegisterWindowMessageA)(lpString);

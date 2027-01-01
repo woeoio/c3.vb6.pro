@@ -477,6 +477,7 @@ FrxBlobBytes FrxReader::readDocBlobBytes(size_t offset) {
     if (nBytes == 0 || (size_t)cbSize != 28 + (size_t)nBytes) return out;
     if (offset + 32 + (size_t)nBytes > fileData_.size()) return out;
     out.found = true;
+    out.lBound = (int32_t)readLE32(fileData_.data() + offset + 28);
     out.bytes.assign(fileData_.data() + offset + 32,
                      fileData_.data() + offset + 32 + nBytes);
     return out;

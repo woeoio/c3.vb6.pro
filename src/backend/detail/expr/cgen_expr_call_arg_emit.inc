@@ -556,6 +556,7 @@
         //     (vb6com/vb6com.c:705) ⇒ 折一下正好挑错那一支。本刀的闸把它改回 `0L`。
         // 省略位到底该交 NULL 还是 vb6_BSTR_Empty() 是 §B149 那张缺省表那一格的事, 本刀不动。
         if (!isDeclareAnsiCall && node.positional[i] && !isVariantSlot(argVal, nullptr)  // P1.3: ast 不可得 (argVal 距 emitExpr 超 5 行)
+            && !isWholeArrayRef(node.positional[i].get())
             && !node.omittedArgs.count(i)) {
             bool strSlot175 = false;
             if (i < calleeParams.size()) {

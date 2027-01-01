@@ -606,9 +606,9 @@ static void* vb6_bag_make_picture(const uint8_t* p, uint32_t n) {
 }
 
 static void vb6_bag_put_u8array(Vb6PropBag* bag, const wchar_t* name,
-                                const uint8_t* p, uint32_t n) {
+                                const uint8_t* p, uint32_t n, int32_t lBound) {
     VARIANT v; VariantInit(&v);
-    SAFEARRAYBOUND bound; bound.cElements = n; bound.lLbound = 0;
+    SAFEARRAYBOUND bound; bound.cElements = n; bound.lLbound = (LONG)lBound;
     SAFEARRAY* psa = SafeArrayCreate(VT_UI1, 1, &bound);
     if (!psa) return;
     void* dst = NULL;
@@ -737,7 +737,8 @@ static int vb6_bag_deserialize(Vb6PropBag* bag, const uint8_t* data, uint32_t n)
                         VARIANT v; VariantInit(&v); v.vt = VT_BSTR; v.bstrVal = s;
                         vb6_BagPut(bag, name, &v); VariantClear(&v);
                     } else {
-                        vb6_bag_put_u8array(bag, name, ap, cbData);
+                        int32_t lb = (int32_t)vb6_bag_rd32(vp + 6);
+                        vb6_bag_put_u8array(bag, name, ap, cbData, lb);
                     }
                     parsed++;
                 }
@@ -800,10 +801,14 @@ static void vb6_bag_try_deserialize_contents(Vb6PropBag* bag, const VARIANT* v) 
     }
 }
 
-void vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t len) {
+void vb6_UC_BagPutBinLB(void* bag, const wchar_t* name, const char* bytes, int32_t len, int32_t lBound) {
     if (!bag || !name) return;
     vb6_bag_put_u8array((Vb6PropBag*)bag, name, (const uint8_t*)(bytes ? bytes : ""),
-                        (uint32_t)(len > 0 ? len : 0));
+                        (uint32_t)(len > 0 ? len : 0), lBound);
+}
+
+void vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t len) {
+    vb6_UC_BagPutBinLB(bag, name, bytes, len, 0);
 }
 
 void vb6_UC_BagPutPicture(void* bag, const wchar_t* name, const char* bytes, int32_t len) {

@@ -380,7 +380,7 @@ if (Test-Path $c3x) {
         $emit2 = $lat2.GetString([System.IO.File]::ReadAllBytes($tmp2))
         Remove-Item $tmp2, ([System.IO.Path]::ChangeExtension($tmp2, ".err")) -Force -ErrorAction SilentlyContinue
         if ($pr2.ExitCode -ne 0) { $viol += ("NEEDLE-CASE: fixture exits " + $pr2.ExitCode) }
-        $wantCase = @('\(void\*\)vb6_UserControl_hWnd', 'n = vb6_UserControl_hDC')
+        $wantCase = @('\(void\*\)vb6_UC_VisibleHwnd\(\)', 'n = vb6_UserControl_hDC')
         foreach ($w in $wantCase) {
             if (@([regex]::Matches($emit2, $w)).Count -lt 1) {
                 $viol += ("NEEDLE-CASE: emit has no " + $w + " (the object segment came from the source spelling)")

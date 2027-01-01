@@ -723,7 +723,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         }
         std::string lower = arg0name;
         std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-        if (knownByteArrayVars_.count(lower)) {
+        if (knownByteArrayVars_.count(lower) || classByteArrayMembers_.count(lower)) {
             callee = "vb6_StrConvFromByteArray";
         }
     }

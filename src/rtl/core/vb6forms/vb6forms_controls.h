@@ -345,6 +345,19 @@ typedef struct vb6_UserControlDesc {
     // 指针，mAsm 里写 x86 thunk 调它。C3 实例无 VB6 vtable，由 vb6_vtblStubFor
     // 建桩时把此槽填到桩 vtable[489]，桥接器换回真实 me 后调用。只许追加到末尾。
     int32_t   (*windowProc)(void* me, int32_t hwnd, int32_t msg, int32_t wp, int32_t lp);
+
+    // ---- TimerProc 回调槽 (只许追加到末尾) ----
+    // Paul Caton 式自回调 (ObjPtr(Me)+vtable 扫描+SetTimer thunk) 的末私有方法
+    // 常见命名 TimerProc。C3 实例无 VB6 vtable，由 vb6_vtblStubFor 在桩槽放
+    // stdcall 桥接器，换回真实 me 后调用本槽。
+    int32_t   (*timerProc)(void* me, int32_t hwnd, int32_t msg, int32_t id, int32_t tick);
+
+    // ---- .ctl 头部 `Windowless = -1 'True` (只许追加到末尾) ----
+    // VB6 的 Windowless UserControl 没有自己的 HWND: 源码里读 UserControl.hWnd 得到 0
+    // （见 VB6 hWnd 属性文档），控件据此判断自身是否被容器强制转成 windowed（如 Access）。
+    // C3 的 UC 实现上恒有宿主子窗，Hwnd 全局供 RTL 内部使用；源码表达式另走
+    // vb6_UC_VisibleHwnd()，按本槽决定返回 0 还是宿主句柄。
+    int32_t     windowless;
 } vb6_UserControlDesc;
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)
@@ -502,6 +515,8 @@ void  vb6_UC_BagPutFont(void* bag, const wchar_t* name, void* font);
 // 运行期 `PropBag.Contents = <该字节数组>` 时由 uc_propbag.c 解析成扁平的
 // InitXCount / InitXText<i> ... 项 (VB6 PropertyBag 序列化格式)。
 void  vb6_UC_BagPutBin(void* bag, const wchar_t* name, const char* bytes, int32_t len);
+// 带下界的字节数组槽 (VB6 DocProperty 块 +28 的 lLBound; ucAniGIF 等按 1 基访问)。
+void  vb6_UC_BagPutBinLB(void* bag, const wchar_t* name, const char* bytes, int32_t len, int32_t lBound);
 // 设计期 StdPicture 属性 (Picture/PictureMouseOn/PictureDown) 进属性包为可用的
 // IPictureDisp 对象: bytes = .frx 里 StdPicture 流 (CLSID + 'lt' + 图片数据)。
 void  vb6_UC_BagPutPicture(void* bag, const wchar_t* name, const char* bytes, int32_t len);
@@ -561,6 +576,10 @@ void* vb6_UC_Controls(void);
 // 与 vb6_UC_Controls 一样必须在此声明 —— 生成代码经 vb6forms.h 伞头看到它; 缺声明会走
 // C4013 隐式声明, 返回值按 int 截断, x64 下集合指针高 32 位丢失 → 0xC0000005。
 void* vb6_UC_ContainedControls(void* self);
+
+// VB6 语义的 UserControl.hWnd：.ctl 声明 Windowless = -1 时返回 NULL，否则返回当前宿主句柄。
+// 仅供生成码里的源码表达式使用；RTL 内部仍直接读 vb6_UserControl_hWnd。
+void* vb6_UC_VisibleHwnd(void);
 void* vb6_UC_ControlsEnumInit(void* coll);
 int32_t vb6_UC_ControlsEnumNext(void* enumPtr, void* outVariant);
 // 账 #305 第二百六十四刀: 同上一条的病, 在 ParentControls 这一枚上复发过一次 —— 它的声明

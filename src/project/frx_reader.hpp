@@ -84,6 +84,7 @@ struct FrxFontData {
 struct FrxBlobBytes {
     bool found = false;
     std::vector<uint8_t> bytes;
+    int32_t lBound = 0;                 // 字节数组下界 (块头 +28 的 lLBound, 通常 0/1)
 };
 
 // .frx 里的 `OleObjectBlob` (设计器 OCX 的持久化数据)

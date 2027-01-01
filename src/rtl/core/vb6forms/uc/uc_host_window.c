@@ -500,6 +500,25 @@ static void vb6_uc_composeBelow(HWND hwnd, HDC memDC, int32_t cw, int32_t ch, in
             pp.x = self.x; pp.y = self.y;
             if (ScreenToClient(parent, &pp))
                 BitBlt(memDC, 0, 0, cw, ch, pdc, pp.x, pp.y, SRCCOPY);
+        } else if (parent && GetPropW(parent, L"VB6_ImageOrigProc")) {
+            /* PictureBox/Image 容器 (AutoRedraw=False 时没有 VB6_AutoRedrawDC):
+               VB6 透明 UserControl 是 windowless, 必须透出父容器的 BackColor 与
+               Picture (aniGIFuc 的 Beetle 位于带纹理图的 Picture1 上, 以前这里
+               只铺了 ambient f0f0f0 => 控件矩形内是一块纯灰)。让父容器自己的
+               WM_PRINTCLIENT 把它整张客户端背景画进本 DIB 的对应位置;
+               viewport 平移 -childPos 后, 父客户区 (0,0) 落到 DIB (-pp.x,-pp.y)。 */
+            POINT pp = { 0, 0 };
+            pp.x = self.x; pp.y = self.y;
+            if (ScreenToClient(parent, &pp)) {
+                int savedP = SaveDC(memDC);
+                if (savedP) {
+                    IntersectClipRect(memDC, 0, 0, cw, ch);
+                    SetViewportOrgEx(memDC, -pp.x, -pp.y, NULL);
+                    SendMessageW(parent, WM_PRINTCLIENT, (WPARAM)memDC,
+                                 PRF_CLIENT | PRF_ERASEBKGND);
+                    RestoreDC(memDC, savedP);
+                }
+            }
         }
     }
 

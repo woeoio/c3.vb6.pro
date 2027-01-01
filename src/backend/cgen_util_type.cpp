@@ -2795,6 +2795,50 @@ std::string CCodeGen::byRefElementAddressExpr(const std::string& argText,
         if (elem != formalCType) return std::string();
         return "&(" + argText + ")";
     }
+    // UDT 定长数组成员元素 (例如 BITMAPINFO.bmiPalette(0) 生成成
+    // `stripBMP.bmiPalette[0]`): 它是真实可寻址左值, 必须把地址交给 ByRef
+    // 形参, 不能像普通右值那样复制到临时量。此前落进调用点的 16 字节 pad,
+    // SetDIBColorTable(..., stripBMP.bmiPalette(0)) 只把元素**值**拷进栈临时,
+    // Windows 随后读到栈外垃圾调色板, 后续帧的 stdPicture 渲染索引被破坏。
+    // 这里只认「标识符/成员链 + 单个下标」的纯 C 左值形, 避开带宏/调用的文本。
+    {
+        size_t s = argText.find_first_not_of(" \t\r\n");
+        size_t e = argText.find_last_not_of(" \t\r\n");
+        if (s != std::string::npos && e != std::string::npos && argText[e] == ']') {
+            std::string t = argText.substr(s, e - s + 1);
+            int depth = 0;
+            size_t lb = std::string::npos;
+            for (size_t i = t.size(); i-- > 0;) {
+                const char ch = t[i];
+                if (ch == ']') ++depth;
+                else if (ch == '[') {
+                    --depth;
+                    if (depth == 0) { lb = i; break; }
+                }
+            }
+            if (lb != std::string::npos && lb > 0 && lb + 1 < t.size() - 1) {
+                bool ok = true;
+                bool needIdent = true;
+                for (size_t i = 0; i < lb && ok; ++i) {
+                    const unsigned char c = (unsigned char)t[i];
+                    if (needIdent) {
+                        if (!(std::isalpha(c) || c == '_')) { ok = false; break; }
+                        needIdent = false;
+                    } else if (std::isalnum(c) || c == '_') {
+                        // continue identifier
+                    } else if (c == '.') {
+                        needIdent = true;
+                    } else if (c == '-' && i + 1 < lb && t[i + 1] == '>') {
+                        needIdent = true;
+                        ++i;
+                    } else {
+                        ok = false;
+                    }
+                }
+                if (ok && !needIdent) return "&(" + argText + ")";
+            }
+        }
+    }
     return std::string();
 }
 
