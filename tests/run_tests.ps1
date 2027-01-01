@@ -1405,7 +1405,7 @@ $script:GuiCases = @(
     @{ Name = "b984_hyperion_compat"; Vbp = "$Tests\b984_hyperion_compat\B984.vbp";
        Arch = "x86"; Mode = "self"; WindowTitle = "B984HyperionCompat";
        Needles = @("B984-START", "B984-CONCAT-LEN=4", "B984-COL-ITEM=first",
-                  "B984-COL-COUNT=1", "B984-CTRLARR-FOREACH=2", "B984-FORMS-EQ=1",
+                  "B984-COL-COUNT=1", "B984-COL-AFTER-ADD=2", "B984-CTRLARR-FOREACH=2", "B984-FORMS-EQ=1",
                   "B984-PICTURE-SET", "B984-DONE") },
     # TeeChart Pro v5 官方示例 (厂商源码已复制进 tests\TeeChartChartDisplay, 不依赖本机安装路径)。
     # C30-10 第十九刀：TeeChart.TChart 已是内置控件，**不再加载 TeeChart5.ocx** ——

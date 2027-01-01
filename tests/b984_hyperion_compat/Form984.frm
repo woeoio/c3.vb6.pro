@@ -69,6 +69,11 @@ Private Sub Timer1_Timer()
     c.RemoveFirst
     Debug.Print "B984-COL-COUNT=" & CStr(c.GetCount)
 
+    With c
+        .Items.Add 99
+    End With
+    Debug.Print "B984-COL-AFTER-ADD=" & CStr(c.GetCount)
+
     For Each p In pic
         cnt = cnt + 1
     Next

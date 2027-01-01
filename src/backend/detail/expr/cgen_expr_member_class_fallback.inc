@@ -474,6 +474,19 @@
             // ucFolder.c 11 .Caption / 6 .Icon / modSubClass.c 6 .hWnd)。
             // 语义 = IDispatch 上的属性读, 必须晚绑定。
             } else if (objIsAsObjectMemberV8(node.object)) {
+                // 作外层 callee 的成员是晚绑定方法名（如 `With cEngine: .p_CMultiTask.Add 1`）：
+                // 此前的属性读形状会被外层无括号实参并入 `vb6_ComGetProp(obj, L"Add", 1)`；
+                // 旧 cl 只报 C4020，新 cl (GA) 报 C2197。与 Variant 载体同口径，立 COM 标记，
+                // 实参由外层 IndexOrCall/CallStmt 交给 com_bind 发 `vb6_ComCall`。
+                if (asCallCallee_) {
+                    comObjExpr_ = obj;
+                    comMemberName_ = node.memberName;
+                    isComMarker_ = true;
+                    isEarlyBoundCom_ = false;
+                    earlyBoundSym_ = nullptr;
+                    lastExpr_ = obj;
+                    return;
+                }
                 lastExpr_ = "vb6_ComGetProp(" + obj + ", L\"" + node.memberName + "\")";
             } else if (isVariantCarrierExpr(obj)) {
                 // Fix <vbeclipse>: Variant 表达式 (vb6_List_Item(...) 返回 vb6_VARIANT)

@@ -60,6 +60,7 @@ Check "nested Variant Add emits nested vb6_VarAddV" ($formText.IndexOf('vb6_VarA
 Check "no BSTR + CDbl invalid Add" ($formText.IndexOf('VB6_SA_AT(BSTR, aKeys, 1) + vb6_CDbl') -lt 0) "no BSTR + CDbl"
 Check "same-class Collection prop .Item uses getter receiver" ($classText.IndexOf('vb6_Class984_prop_get_Items((void*)me), L"Item"') -ge 0) "getter receiver + L\"Item\""
 Check "same-class Collection prop .Remove uses getter receiver" ($classText.IndexOf('vb6_Class984_prop_get_Items((void*)me), L"Remove"') -ge 0) "getter receiver + L\"Remove\""
+Check "With .Items.Add emits vb6_ComCall (not 3-arg ComGetProp)" ($formText.IndexOf('vb6_ComCall(vb6_Class984_prop_get_Items(') -ge 0 -and $formText.IndexOf('vb6_ComGetProp(vb6_Class984_prop_get_Items(') -lt 0) "vb6_ComCall(vb6_Class984_prop_get_Items(...), L\"Add\", ...)"
 Check "no prop_get_X.Item literal" ($classText.IndexOf('prop_get_Items.Item') -lt 0) "no prop_get_Items.Item"
 Check "With .Picture Set emits SetControlPictureFromCom" ($formText.IndexOf('vb6_SetControlPictureFromCom(_vb6_with_') -ge 0) "SetControlPictureFromCom"
 Check "For Each control array emits InitCtrlArr(&vb6_arr_pic)" ($formText.IndexOf('vb6_ForEach_InitCtrlArr(&vb6_arr_pic)') -ge 0) "vb6_ForEach_InitCtrlArr(&vb6_arr_pic)"

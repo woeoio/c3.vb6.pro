@@ -340,5 +340,14 @@
     addConst("vbLogToFile", Vb6Type::Long, 2);
     addConst("vbLogToNT", Vb6Type::Long, 3);
 
+    // MSComctlLib.ViewConstants（ListView.View 枚举）：
+    // CI runner 未注册 MSCOMCTL.OCX TypeLib 时，VBP 的 Object=...Mscomctl.ocx
+    // 会报 VB4001，后续 lvwReport 等枚举名落入未声明标识符。数值与 MSComctlLib 2.0 一致。
+    addConst("lvwIcon", Vb6Type::Long, 0);
+    addConst("lvwSmallIcon", Vb6Type::Long, 1);
+    addConst("lvwList", Vb6Type::Long, 2);
+    addConst("lvwReport", Vb6Type::Long, 3);
+    addConst("lvwTile", Vb6Type::Long, 4);
+
     // String constants (additional)
     addStrConst("vbNullString", "");
