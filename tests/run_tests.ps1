@@ -4011,6 +4011,8 @@ function Test-AnimatedChartCompat {
     $script:total++
     Write-Host -NoNewline "  [STATIC] animatedchart-b975 ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b975_animatedchart.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b975_animatedchart\ChartTest.vbp (compiled by the gate above)
+    # and tests\b975_animatedchart\AnimatedChart.vbp (Object ref pulled in by ChartTest.vbp).
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -9966,6 +9968,7 @@ Test-Compile 'b671_vb_global_printer' "$Tests\b671_vb_global_printer\B671.vbp"
 # 盲拼 `#pragma comment(lib, "zzNoSuchDll.lib")`，链接器在符号解析之前就停（x64/x86 均 LNK1104）。
 # 只做编译（不跑产物）。
 Test-Compile 'b672_decl_no_import_lib' "$Tests\b672_decl_no_import_lib\B672.vbp"
+Test-VbpBuild "b975_animatedchart_x86" "$Tests\b975_animatedchart\ChartTest.vbp" -Arch "x86" -ExtraArgs @("--dpi-unaware")
 Test-VbpBuild "b672_decl_no_import_lib_x86" "$Tests\b672_decl_no_import_lib\B672.vbp" -Arch "x86"
 
 # 链接期收口 B1（PD §56.65）：非 SDK 的 DLL 没有导入库，RTL 也没有它的转发桩 —— 由声明它的
