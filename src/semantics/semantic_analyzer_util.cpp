@@ -836,6 +836,9 @@ bool SemanticAnalyzer::isDocumentHostObject(const std::string& name, bool qualif
     if (name.empty() || !currentModule_) return false;
     const std::string lk = ifaceLower(name);
     if (lk == "vba") return qualifierPos;   // VBA 全局库前缀, 但只有站在限定符位才有意义
+    // VBRUN 库前缀 (VB6 Object Browser 的 VBRUN 类型库, msvbvm60.dll TYPELIB 资源 #3):
+    // 只有限定符位合法 (`VBRUN.ColorConstants.vbRed`), 值位的裸 VBRUN 仍是未声明名字.
+    if (lk == "vbrun") return qualifierPos;
     // VBA.Math 是**VB6 自带 VBA 类型库里的真实模块**（不是 tB 专有写法；PhotoDemon
     // 的 INSTALL.md 就是拿 VB6 IDE 编这份源码）。成员（Log/Abs/Cos/Sin/Sqr/Round…）
     // 只是同一批内建函数的限定写法，发码折叠见 cgen_expr_member_precheck.inc。

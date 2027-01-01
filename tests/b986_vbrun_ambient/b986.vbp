@@ -1,0 +1,5 @@
+Type=Exe
+Form=Form986.frm
+UserControl=Uc986; Uc986.ctl
+Module=Mod986; Mod986.bas
+Startup="Sub Main"

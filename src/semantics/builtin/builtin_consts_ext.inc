@@ -351,3 +351,313 @@
 
     // String constants (additional)
     addStrConst("vbNullString", "");
+
+
+    // ==== VBRUN type library enum constants (msvbvm60.dll TYPELIB resource #3) ====
+    // 账 #b986: VB6 Object Browser 的 VBRUN 库共 62 个枚举 / 593 枚成员；这里补齐原表
+    // 缺失的 236 枚（值逐枚取自 msvbvm60.dll 资源 3 的 VAR_DESC 常量值；已剔除
+    // addConstIfAbsent44 等既有项，避免 VB3002 重复声明）。
+    // 枚举类型本身在语义层登记为内置 EnumType（见 common/vbrun_enums.hpp），故
+    // `Enum.Member` / `VBRUN.Enum.Member` 走 per-enum 值表，不与这里裸名的历史值串台。
+
+    // ---- VBRUN.PaletteModeConstants (6) ----
+    addConst("vbPaletteModeHalftone", Vb6Type::Long, 0);
+    addConst("vbPaletteModeUseZOrder", Vb6Type::Long, 1);
+    addConst("vbPaletteModeCustom", Vb6Type::Long, 2);
+    addConst("vbPaletteModeContainer", Vb6Type::Long, 3);
+    addConst("vbPaletteModeNone", Vb6Type::Long, 4);
+    addConst("vbPaletteModeObject", Vb6Type::Long, 5);
+
+    // ---- VBRUN.AsyncStatusCodeConstants (5) ----
+    addConst("vbAsyncStatusCodeSendingRequest", Vb6Type::Long, 11);
+    addConst("vbAsyncStatusCodeMIMETypeAvailable", Vb6Type::Long, 13);
+    addConst("vbAsyncStatusCodeCacheFileNameAvailable", Vb6Type::Long, 14);
+    addConst("vbAsyncStatusCodeBeginSyncOperation", Vb6Type::Long, 15);
+    addConst("vbAsyncStatusCodeEndSyncOperation", Vb6Type::Long, 16);
+
+    // ---- VBRUN.ApplicationStartConstants (2) ----
+    addConst("vbSModeStandalone", Vb6Type::Long, 0);
+    addConst("vbSModeAutomation", Vb6Type::Long, 1);
+
+    // ---- VBRUN.ComboBoxConstants (3) ----
+    addConst("vbComboDropdown", Vb6Type::Long, 0);
+    addConst("vbComboSimple", Vb6Type::Long, 1);
+    addConst("vbComboDropdownList", Vb6Type::Long, 2);
+
+    // ---- VBRUN.DataErrorConstants (2) ----
+    addConst("vbDataErrContinue", Vb6Type::Long, 0);
+    addConst("vbDataErrDisplay", Vb6Type::Long, 1);
+
+    // ---- VBRUN.DataValidateConstants (12) ----
+    addConst("vbDataActionCancel", Vb6Type::Long, 0);
+    addConst("vbDataActionMoveFirst", Vb6Type::Long, 1);
+    addConst("vbDataActionMovePrevious", Vb6Type::Long, 2);
+    addConst("vbDataActionMoveNext", Vb6Type::Long, 3);
+    addConst("vbDataActionMoveLast", Vb6Type::Long, 4);
+    addConst("vbDataActionAddNew", Vb6Type::Long, 5);
+    addConst("vbDataActionUpdate", Vb6Type::Long, 6);
+    addConst("vbDataActionDelete", Vb6Type::Long, 7);
+    addConst("vbDataActionFind", Vb6Type::Long, 8);
+    addConst("vbDataActionBookmark", Vb6Type::Long, 9);
+    addConst("vbDataActionClose", Vb6Type::Long, 10);
+    addConst("vbDataActionUnload", Vb6Type::Long, 11);
+
+    // ---- VBRUN.DataBOFconstants (2) ----
+    addConst("vbMoveFirst", Vb6Type::Long, 0);
+    addConst("vbBOF", Vb6Type::Long, 1);
+
+    // ---- VBRUN.DataEOFConstants (3) ----
+    addConst("vbMoveLast", Vb6Type::Long, 0);
+    addConst("vbEOF", Vb6Type::Long, 1);
+    addConst("vbAddNew", Vb6Type::Long, 2);
+
+    // ---- VBRUN.RecordsetTypeConstants (3) ----
+    addConst("vbRSTypeTable", Vb6Type::Long, 0);
+    addConst("vbRSTypeDynaset", Vb6Type::Long, 1);
+    addConst("vbRSTypeSnapShot", Vb6Type::Long, 2);
+
+    // ---- VBRUN.DefaultCursorTypeConstants (3) ----
+    addConst("vbUseDefaultCursor", Vb6Type::Long, 0);
+    addConst("vbUseODBCCursor", Vb6Type::Long, 1);
+    addConst("vbUseServersideCursor", Vb6Type::Long, 2);
+
+    // ---- VBRUN.VariantTypeConstants (9) ----
+    addConst("vbVEmpty", Vb6Type::Long, 0);
+    addConst("vbVNull", Vb6Type::Long, 1);
+    addConst("vbVInteger", Vb6Type::Long, 2);
+    addConst("vbVLong", Vb6Type::Long, 3);
+    addConst("vbVSingle", Vb6Type::Long, 4);
+    addConst("vbVDouble", Vb6Type::Long, 5);
+    addConst("vbVCurrency", Vb6Type::Long, 6);
+    addConst("vbVDate", Vb6Type::Long, 7);
+    addConst("vbVString", Vb6Type::Long, 8);
+
+    // ---- VBRUN.LinkErrorConstants (4) ----
+    addConst("vbWrongFormat", Vb6Type::Long, 1);
+    addConst("vbDDESourceClosed", Vb6Type::Long, 6);
+    addConst("vbTooManyLinks", Vb6Type::Long, 7);
+    addConst("vbDataTransferFailed", Vb6Type::Long, 8);
+
+    // ---- VBRUN.LinkModeConstants (5) ----
+    addConst("vbLinkNone", Vb6Type::Long, 0);
+    addConst("vbLinkSource", Vb6Type::Long, 1);
+    addConst("vbLinkAutomatic", Vb6Type::Long, 1);
+    addConst("vbLinkManual", Vb6Type::Long, 2);
+    addConst("vbLinkNotify", Vb6Type::Long, 3);
+
+    // ---- VBRUN.OldLinkModeConstants (3) ----
+    addConst("vbHot", Vb6Type::Long, 1);
+    addConst("vbServer", Vb6Type::Long, 1);
+    addConst("vbCold", Vb6Type::Long, 2);
+
+    // ---- VBRUN.ClipBoardConstants (1) ----
+    addConst("vbCFLink", Vb6Type::Long, -16640);
+
+    // ---- VBRUN.DragConstants (2) ----
+    addConst("vbBeginDrag", Vb6Type::Long, 1);
+    addConst("vbEndDrag", Vb6Type::Long, 2);
+
+    // ---- VBRUN.DragModeConstants (2) ----
+    addConst("vbManual", Vb6Type::Long, 0);
+    addConst("vbAutomatic", Vb6Type::Long, 1);
+
+    // ---- VBRUN.FormArrangeConstants (4) ----
+    addConst("vbCascade", Vb6Type::Long, 0);
+    addConst("vbTileHorizontal", Vb6Type::Long, 1);
+    addConst("vbTileVertical", Vb6Type::Long, 2);
+    addConst("vbArrangeIcons", Vb6Type::Long, 3);
+
+    // ---- VBRUN.MenuAccelConstants (75) ----
+    addConst("vbMenuAccelCtrlA", Vb6Type::Long, 1);
+    addConst("vbMenuAccelCtrlB", Vb6Type::Long, 2);
+    addConst("vbMenuAccelCtrlC", Vb6Type::Long, 3);
+    addConst("vbMenuAccelCtrlD", Vb6Type::Long, 4);
+    addConst("vbMenuAccelCtrlE", Vb6Type::Long, 5);
+    addConst("vbMenuAccelCtrlF", Vb6Type::Long, 6);
+    addConst("vbMenuAccelCtrlG", Vb6Type::Long, 7);
+    addConst("vbMenuAccelCtrlH", Vb6Type::Long, 8);
+    addConst("vbMenuAccelCtrlI", Vb6Type::Long, 9);
+    addConst("vbMenuAccelCtrlJ", Vb6Type::Long, 10);
+    addConst("vbMenuAccelCtrlK", Vb6Type::Long, 11);
+    addConst("vbMenuAccelCtrlL", Vb6Type::Long, 12);
+    addConst("vbMenuAccelCtrlM", Vb6Type::Long, 13);
+    addConst("vbMenuAccelCtrlN", Vb6Type::Long, 14);
+    addConst("vbMenuAccelCtrlO", Vb6Type::Long, 15);
+    addConst("vbMenuAccelCtrlP", Vb6Type::Long, 16);
+    addConst("vbMenuAccelCtrlQ", Vb6Type::Long, 17);
+    addConst("vbMenuAccelCtrlR", Vb6Type::Long, 18);
+    addConst("vbMenuAccelCtrlS", Vb6Type::Long, 19);
+    addConst("vbMenuAccelCtrlT", Vb6Type::Long, 20);
+    addConst("vbMenuAccelCtrlU", Vb6Type::Long, 21);
+    addConst("vbMenuAccelCtrlV", Vb6Type::Long, 22);
+    addConst("vbMenuAccelCtrlW", Vb6Type::Long, 23);
+    addConst("vbMenuAccelCtrlX", Vb6Type::Long, 24);
+    addConst("vbMenuAccelCtrlY", Vb6Type::Long, 25);
+    addConst("vbMenuAccelCtrlZ", Vb6Type::Long, 26);
+    addConst("vbMenuAccelF1", Vb6Type::Long, 27);
+    addConst("vbMenuAccelF2", Vb6Type::Long, 28);
+    addConst("vbMenuAccelF3", Vb6Type::Long, 29);
+    addConst("vbMenuAccelF4", Vb6Type::Long, 30);
+    addConst("vbMenuAccelF5", Vb6Type::Long, 31);
+    addConst("vbMenuAccelF6", Vb6Type::Long, 32);
+    addConst("vbMenuAccelF7", Vb6Type::Long, 33);
+    addConst("vbMenuAccelF8", Vb6Type::Long, 34);
+    addConst("vbMenuAccelF9", Vb6Type::Long, 35);
+    addConst("vbMenuAccelF11", Vb6Type::Long, 36);
+    addConst("vbMenuAccelF12", Vb6Type::Long, 37);
+    addConst("vbMenuAccelCtrlF1", Vb6Type::Long, 38);
+    addConst("vbMenuAccelCtrlF2", Vb6Type::Long, 39);
+    addConst("vbMenuAccelCtrlF3", Vb6Type::Long, 40);
+    addConst("vbMenuAccelCtrlF4", Vb6Type::Long, 41);
+    addConst("vbMenuAccelCtrlF5", Vb6Type::Long, 42);
+    addConst("vbMenuAccelCtrlF6", Vb6Type::Long, 43);
+    addConst("vbMenuAccelCtrlF7", Vb6Type::Long, 44);
+    addConst("vbMenuAccelCtrlF8", Vb6Type::Long, 45);
+    addConst("vbMenuAccelCtrlF9", Vb6Type::Long, 46);
+    addConst("vbMenuAccelCtrlF11", Vb6Type::Long, 47);
+    addConst("vbMenuAccelCtrlF12", Vb6Type::Long, 48);
+    addConst("vbMenuAccelShiftF1", Vb6Type::Long, 49);
+    addConst("vbMenuAccelShfitF2", Vb6Type::Long, 50);
+    addConst("vbMenuAccelShiftF3", Vb6Type::Long, 51);
+    addConst("vbMenuAccelShiftF4", Vb6Type::Long, 52);
+    addConst("vbMenuAccelShiftF5", Vb6Type::Long, 53);
+    addConst("vbMenuAccelShiftF6", Vb6Type::Long, 54);
+    addConst("vbMenuAccelShiftF7", Vb6Type::Long, 55);
+    addConst("vbMenuAccelShiftF8", Vb6Type::Long, 56);
+    addConst("vbMenuAccelShiftF9", Vb6Type::Long, 57);
+    addConst("vbMenuAccelShiftF11", Vb6Type::Long, 58);
+    addConst("vbMenuAccelShiftF12", Vb6Type::Long, 59);
+    addConst("vbMenuAccelShiftCtrlF1", Vb6Type::Long, 60);
+    addConst("vbMenuAccelShiftCtrlF2", Vb6Type::Long, 61);
+    addConst("vbMenuAccelShiftCtrlF3", Vb6Type::Long, 62);
+    addConst("vbMenuAccelShiftCtrlF4", Vb6Type::Long, 63);
+    addConst("vbMenuAccelShiftCtrlF5", Vb6Type::Long, 64);
+    addConst("vbMenuAccelShiftCtrlF6", Vb6Type::Long, 65);
+    addConst("vbMenuAccelShiftCtrlF7", Vb6Type::Long, 66);
+    addConst("vbMenuAccelShiftCtrlF8", Vb6Type::Long, 67);
+    addConst("vbMenuAccelShiftCtrlF9", Vb6Type::Long, 68);
+    addConst("vbMenuAccelShiftCtrlF11", Vb6Type::Long, 69);
+    addConst("vbMenuAccelShiftCtrlF12", Vb6Type::Long, 70);
+    addConst("vbMenuAccelCtrlIns", Vb6Type::Long, 71);
+    addConst("vbMenuAccelShiftIns", Vb6Type::Long, 72);
+    addConst("vbMenuAccelDel", Vb6Type::Long, 73);
+    addConst("vbMenuAccelShiftDel", Vb6Type::Long, 74);
+    addConst("vbMenuAccelAltBksp", Vb6Type::Long, 75);
+
+    // ---- VBRUN.SystemColorConstants (1) ----
+    addConst("vbMenuBar", Vb6Type::Long, -2147483644);
+
+    // ---- VBRUN.FormBorderStyleConstants (1) ----
+    addConst("vbFixedDouble", Vb6Type::Long, 3);
+
+    // ---- VBRUN.DrawModeConstants (14) ----
+    addConst("vbNotMergePen", Vb6Type::Long, 2);
+    addConst("vbMaskNotPen", Vb6Type::Long, 3);
+    addConst("vbNotCopyPen", Vb6Type::Long, 4);
+    addConst("vbMaskPenNot", Vb6Type::Long, 5);
+    addConst("vbInvert", Vb6Type::Long, 6);
+    addConst("vbXorPen", Vb6Type::Long, 7);
+    addConst("vbNotMaskPen", Vb6Type::Long, 8);
+    addConst("vbMaskPen", Vb6Type::Long, 9);
+    addConst("vbNotXorPen", Vb6Type::Long, 10);
+    addConst("vbNop", Vb6Type::Long, 11);
+    addConst("vbMergeNotPen", Vb6Type::Long, 12);
+    addConst("vbCopyPen", Vb6Type::Long, 13);
+    addConst("vbMergePenNot", Vb6Type::Long, 14);
+    addConst("vbMergePen", Vb6Type::Long, 15);
+
+    // ---- VBRUN.StartUpPositionConstants (4) ----
+    addConst("vbStartUpManual", Vb6Type::Long, 0);
+    addConst("vbStartUpOwner", Vb6Type::Long, 1);
+    addConst("vbStartUpScreen", Vb6Type::Long, 2);
+    addConst("vbStartUpWindowsDefault", Vb6Type::Long, 3);
+
+    // ---- VBRUN.DrawStyleConstants (4) ----
+    addConst("vbDash", Vb6Type::Long, 1);
+    addConst("vbDashDot", Vb6Type::Long, 3);
+    addConst("vbDashDotDot", Vb6Type::Long, 4);
+    addConst("vbInsideSolid", Vb6Type::Long, 6);
+
+    // ---- VBRUN.FillStyleConstants (6) ----
+    addConst("vbHorizontalLine", Vb6Type::Long, 2);
+    addConst("vbVerticalLine", Vb6Type::Long, 3);
+    addConst("vbUpwardDiagonal", Vb6Type::Long, 4);
+    addConst("vbDownwardDiagonal", Vb6Type::Long, 5);
+    addConst("vbCross", Vb6Type::Long, 6);
+    addConst("vbDiagonalCross", Vb6Type::Long, 7);
+
+    // ---- VBRUN.OLEContainerConstants (34) ----
+    addConst("vbOLELinked", Vb6Type::Long, 0);
+    addConst("vbOLEEmbedded", Vb6Type::Long, 1);
+    addConst("vbOLENone", Vb6Type::Long, 3);
+    addConst("vbOLEEither", Vb6Type::Long, 2);
+    addConst("vbOLEAutomatic", Vb6Type::Long, 0);
+    addConst("vbOLEFrozen", Vb6Type::Long, 1);
+    addConst("vbOLEManual", Vb6Type::Long, 2);
+    addConst("vbOLEActivateManual", Vb6Type::Long, 0);
+    addConst("vbOLEActivateGetFocus", Vb6Type::Long, 1);
+    addConst("vbOLEActivateDoubleclick", Vb6Type::Long, 2);
+    addConst("vbOLEActivateAuto", Vb6Type::Long, 3);
+    addConst("vbOLESizeClip", Vb6Type::Long, 0);
+    addConst("vbOLESizeStretch", Vb6Type::Long, 1);
+    addConst("vbOLESizeAutoSize", Vb6Type::Long, 2);
+    addConst("vbOLESizeZoom", Vb6Type::Long, 3);
+    addConst("vbOLEDisplayContent", Vb6Type::Long, 0);
+    addConst("vbOLEDisplayIcon", Vb6Type::Long, 1);
+    addConst("vbOLEChanged", Vb6Type::Long, 0);
+    addConst("vbOLESaved", Vb6Type::Long, 1);
+    addConst("vbOLEClosed", Vb6Type::Long, 2);
+    addConst("vbOLERenamed", Vb6Type::Long, 3);
+    addConst("vbOLEPrimary", Vb6Type::Long, 0);
+    addConst("vbOLEShow", Vb6Type::Long, -1);
+    addConst("vbOLEOpen", Vb6Type::Long, -2);
+    addConst("vbOLEHide", Vb6Type::Long, -3);
+    addConst("vbOLEUIActivate", Vb6Type::Long, -4);
+    addConst("vbOLEInPlaceActivate", Vb6Type::Long, -5);
+    addConst("vbOLEDiscardUndoState", Vb6Type::Long, -6);
+    addConst("vbOLEFlagGrayed", Vb6Type::Long, 1);
+    addConst("vbOLEFlagDisabled", Vb6Type::Long, 2);
+    addConst("vbOLEFlagChecked", Vb6Type::Long, 8);
+    addConst("vbOLEFlagSeparator", Vb6Type::Long, 2048);
+    addConst("vbOLEMiscFlagMemStorage", Vb6Type::Long, 1);
+    addConst("vbOLEMiscFlagDisableInPlace", Vb6Type::Long, 2);
+
+    // ---- VBRUN.MenuControlConstants (5) ----
+    addConst("vbPopupMenuLeftAlign", Vb6Type::Long, 0);
+    addConst("vbPopupMenuCenterAlign", Vb6Type::Long, 4);
+    addConst("vbPopupMenuRightAlign", Vb6Type::Long, 8);
+    addConst("vbPopupMenuLeftButton", Vb6Type::Long, 0);
+    addConst("vbPopupMenuRightButton", Vb6Type::Long, 2);
+
+    // ---- VBRUN.RasterOpConstants (7) ----
+    addConst("vbDstInvert", Vb6Type::Long, 5570569);
+    addConst("vbMergeCopy", Vb6Type::Long, 12583114);
+    addConst("vbMergePaint", Vb6Type::Long, 12255782);
+    addConst("vbNotSrcCopy", Vb6Type::Long, 3342344);
+    addConst("vbNotSrcErase", Vb6Type::Long, 1114278);
+    addConst("vbSrcErase", Vb6Type::Long, 4457256);
+    addConst("vbPatPaint", Vb6Type::Long, 16452105);
+
+    // ---- VBRUN.ListBoxConstants (2) ----
+    addConst("vbListBoxStandard", Vb6Type::Long, 0);
+    addConst("vbListBoxCheckbox", Vb6Type::Long, 1);
+
+    // ---- VBRUN.LoadPictureSizeConstants (5) ----
+    addConst("vbLPSmall", Vb6Type::Long, 0);
+    addConst("vbLPLarge", Vb6Type::Long, 1);
+    addConst("vbLPSmallShell", Vb6Type::Long, 2);
+    addConst("vbLPLargeShell", Vb6Type::Long, 3);
+    addConst("vbLPCustom", Vb6Type::Long, 4);
+
+    // ---- VBRUN.LoadPictureColorConstants (4) ----
+    addConst("vbLPDefault", Vb6Type::Long, 0);
+    addConst("vbLPMonochrome", Vb6Type::Long, 1);
+    addConst("vbLPVGAColor", Vb6Type::Long, 2);
+    addConst("vbLPColor", Vb6Type::Long, 3);
+
+    // ---- VBRUN.HitResultConstants (1) ----
+    addConst("vbHitResultClose", Vb6Type::Long, 2);
+
+    // ---- VBRUN.LogModeConstants (2) ----
+    addConst("vbLogOverwrite", Vb6Type::Long, 16);
+    addConst("vbLogThreadID", Vb6Type::Long, 32);

@@ -217,6 +217,16 @@ extern BSTR    vb6_Ambient_DisplayName;      // 控件实例名
 extern int32_t vb6_Ambient_ForeColor;
 extern int32_t vb6_Ambient_BackColor;
 extern int16_t vb6_Ambient_RightToLeft;   // Fix 154-B: TriState 从环境属性
+// VBRUN AmbientProperties remaining 9 members (msvbvm60.dll TYPELIB resource #3).
+extern int32_t vb6_Ambient_LocaleID;
+extern int16_t vb6_Ambient_MessageReflect;
+extern BSTR    vb6_Ambient_ScaleUnits;
+extern int16_t vb6_Ambient_TextAlign;
+extern int16_t vb6_Ambient_UIDead;
+extern int16_t vb6_Ambient_ShowGrabHandles;
+extern int16_t vb6_Ambient_ShowHatching;
+extern int16_t vb6_Ambient_SupportsMnemonics;
+extern void*   vb6_Ambient_Palette;
 
 // Fix 214: ComCtlsDemo (ComCtls 控件组) 用到的其余宿主伪对象成员。
 // 生成端 M22 host-pseudo-object 通路按 `vb6_<伪对象>_<成员>` 拼名, 而这些名字此前

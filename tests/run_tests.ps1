@@ -3219,6 +3219,20 @@ function Test-NDVariantComRoundTrip {
 }
 
 
+function Test-VbrunEnumCoverage {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] vbrun_enum_coverage ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_vbrun_enums.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UdtCallretNoparens {
     $script:total++
     Write-Host -NoNewline "  [STATIC] udt_callret_noparens ... "
@@ -8749,6 +8763,9 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     # 账 #611: VB6 TypeName(CreateObject("Scripting.Dictionary")) 答 "Dictionary"。
     # 修前一律答 "Object" ⇒ JSonWrite.Serialize 抛 5020 (JSonFast 第 7 按钮)。
     Add-BasTest "jsonfast_created_typename" "$Tests\jsonfast_611\CreatedObjectTypeName.bas" @("tn=Dictionary", "item=v")
+    # 账 #b986: VBRUN type library enums (msvbvm60.dll TYPELIB resource #3): 236 missing bare
+    # constants + qualified Enum.Member / VBRUN.Enum.Member folding (per-enum values).
+    Add-BasTest "b986_vbrun_enums" "$Tests\b986_vbrun_enum\VbrunEnum.bas" @("V986-bare=2,524288,13369376,1,32", "V986-q=255,65,2,0,4,5,0,-2147483640", "V986-vbrun=16711680,112,16,13369376", "V986-ty=65280,116")
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204
@@ -10588,6 +10605,12 @@ Test-Vbp 'b400_objptr_vtbl_stub_x86' "$Tests\b400_objptr_vtbl_stub\b400.vbp" $b4
 $b402Needles = @("B402-BS=1","B402-FC=16711680","B402-OK","B402-DONE")
 Test-Vbp 'b402_uc_ambient_border_fill_x64' "$Tests\b402_uc_ambient_border_fill\b402.vbp" $b402Needles -Arch "x64"
 Test-Vbp 'b402_uc_ambient_border_fill_x86' "$Tests\b402_uc_ambient_border_fill\b402.vbp" $b402Needles -Arch "x86"
+# b986: VBRUN AmbientProperties remaining 9 members (LocaleID/MessageReflect/ScaleUnits/
+# TextAlign/UIDead/ShowGrabHandles/ShowHatching/SupportsMnemonics/Palette) — before the
+# table+RTL rows these emitted undeclared vb6_Ambient_* symbols (C2065).
+$b986Needles = @("B986-LCID-POS=True","B986-MR=False","B986-SU=Twips","B986-TA=0","B986-UD=False","B986-SGH=False","B986-SH=False","B986-SM=False","B986-PAL=True","B986-OK","B986-DONE")
+Test-Vbp 'b986_vbrun_ambient_x64' "$Tests\b986_vbrun_ambient\b986.vbp" $b986Needles -Arch "x64"
+Test-Vbp 'b986_vbrun_ambient_x86' "$Tests\b986_vbrun_ambient\b986.vbp" $b986Needles -Arch "x86"
 # b403 (账 #305 第四百三刀): 簇A A3 —— UserControl.MousePointer 裸写。McListBox.ctl 在**非** MousePointer
 # 属性的过程里裸写 `MousePointer = vbArrow/vbCustom` (:1619/1621); 此前裸目标不是 MemberAccess → 不进
 # host_pseudo 限定分支 → 落通用赋值 → 裸名 MousePointer C2065 (VB3001 也报)。修复: kHostPseudoRows 的
@@ -21996,6 +22019,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-OnErrorGotoZero }
     if (Enter-StaticShard) { Test-ErrFrameLandingLedger }
     if (Enter-StaticShard) { Test-CreatedObjectTypeName }
+    if (Enter-StaticShard) { Test-VbrunEnumCoverage }
     if (Enter-StaticShard) { Test-ByRefVariantElemArg }
     if (Enter-StaticShard) { Test-UdtCallretNoparens }
     if (Enter-StaticShard) { Test-VariantUnbox }

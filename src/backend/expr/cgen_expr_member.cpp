@@ -2,6 +2,7 @@
 #include "common/canvas_drawing.hpp"  // 账 #232①: 画布动词表 (Printer 成员那一路问它要名字)
 #include "common/host_pseudo.hpp"     // Fix 255: precheck 里限定形式的宿主集合 (PropertyPage.Controls.X) 问那张表
 #include "common/vba_math.hpp"        // VBA.Math 成员名单的唯一出口 (语义层同一张表)
+#include "common/vbrun_enums.hpp"     // VBRUN 类型库枚举 (msvbvm60.dll TYPELIB 资源 #3): VBRUN.<Enum>.<Member>
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -34,6 +35,24 @@ namespace vb6c3 {
 // 它们不是独立编译单元，单独 include 会编译不过。片段内容逐行未改（含原缩进层级）→ 零行为改动。
 
 void CCodeGen::visit(MemberAccessExpr& node) {
+    // VBRUN type library qualified enum constant: VBRUN.<EnumName>.<MemberName>.
+    // The enum metadata lives in common/vbrun_enums.hpp (same table that registers the
+    // builtin EnumType symbols); fold the member to its numeric value here. Two-segment
+    // `Enum.Member` is handled by the generic EnumType path in m22_module.inc.
+    if (!asCallCallee_ && node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& midVb = static_cast<MemberAccessExpr&>(*node.object);
+        if (midVb.object && midVb.object->kind == ASTNodeKind::IdentifierExpr) {
+            const std::string rootVb = Symbol::toLower(
+                static_cast<IdentifierExpr&>(*midVb.object).name);
+            if (rootVb == "vbrun" && !knownLocalVars_.count(rootVb)) {
+                long long enumValVb = 0;
+                if (vbrunEnumMemberValue(midVb.memberName, node.memberName, enumValVb)) {
+                    lastExpr_ = std::to_string(enumValVb);
+                    return;
+                }
+            }
+        }
+    }
     // 账 #b850 (KafraDesk 簇 A1 续): typelib 三段限定枚举/常量 `Lib.EnumType.Member`。
     //   b848 的 m22 闸只折两段 `Lib.Member`; 三段如 `WinSubHook.eWindowClass.AS_WINDOWCLASS`
     //   的中间层 `WinSubHook.eWindowClass` 命中 EnumType(非 const) → 发成未声明

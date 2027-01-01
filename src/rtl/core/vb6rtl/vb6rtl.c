@@ -287,6 +287,13 @@ void vb6_Init(void) {
     // 必须在任何通用控件 CreateWindowExW 之前 —— 否则类未注册,
     // CreateWindowExW 静默返回 NULL (GetLastError()==1400), 控件凭空消失。
     vb6_ComCtl_Init();
+    // VBRUN AmbientProperties: runtime defaults (see vb6rtl_com.c).
+    {
+        extern int32_t vb6_Ambient_LocaleID;
+        extern BSTR vb6_Ambient_ScaleUnits;
+        vb6_Ambient_LocaleID = (int32_t)GetUserDefaultLCID();
+        if (!vb6_Ambient_ScaleUnits) vb6_Ambient_ScaleUnits = SysAllocString(L"Twips");
+    }
     // 初始化COM库 (实现在vb6com.c中)
     vb6_ComInit();
 }

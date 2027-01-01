@@ -4,6 +4,7 @@
 #include <tuple>
 #include <initializer_list>
 #include "semantics/semantic_analyzer_internal.h"
+#include "common/vbrun_enums.hpp"
 
 namespace vb6c3 {
 
@@ -25,6 +26,22 @@ void registerVb6Builtins(SymbolTable& tab) {
 #include "semantics/builtin/builtin_consts.inc"
 #include "semantics/builtin/builtin_consts_ext.inc"
 #include "semantics/builtin/builtin_funcs.inc"
+
+    // VBRUN type library enums (msvbvm60.dll TYPELIB resource #3): register every enum as a
+    // builtin EnumType symbol. This makes qualified Enum.Member known to the semantic layer
+    // (no VB3001) and lets codegen fold it through enumMemberValues; VBRUN.<Enum>.<Member>
+    // is resolved by the same table (common/vbrun_enums.hpp). Single authority: 62 enums /
+    // 593 members, values taken from the resource #3 VAR_DESCs.
+    for (const VbrunEnumDef& ed : kVbrunEnums) {
+        auto es = std::make_unique<Symbol>(SymbolKind::EnumType, ed.name,
+                                           Vb6Type::Long, SourceLocation{}, AccessLevel::Public);
+        es->isBuiltin = true;
+        for (std::size_t mi = 0; mi < ed.memberCount; ++mi) {
+            es->enumMemberNames.push_back(ed.members[mi].name);
+            es->enumMemberValues[Symbol::toLower(ed.members[mi].name)] = ed.members[mi].value;
+        }
+        tab.define(std::move(es));
+    }
 }
 
 void SemanticAnalyzer::registerBuiltins() {

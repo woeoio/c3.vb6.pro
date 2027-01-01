@@ -2822,6 +2822,19 @@ BSTR    vb6_Ambient_DisplayName = NULL;     // set to control instance name at r
 int32_t vb6_Ambient_ForeColor  = 0;          // black
 int32_t vb6_Ambient_BackColor  = 0x8000000F; // BTNFACE (VB6 default)
 int16_t vb6_Ambient_RightToLeft = 0;         // Fix 154-B: TriState 从环境属性
+// VBRUN AmbientProperties remaining 9 members (msvbvm60.dll TYPELIB resource #3).
+// Runtime defaults match VB6 compiled output: design-time flags are False,
+// TextAlign 0 (left), LocaleID from the process user locale (set again in vb6_Init),
+// ScaleUnits "Twips" (allocated in vb6_Init), Palette Nothing (NULL).
+int32_t vb6_Ambient_LocaleID = 0x0409;
+int16_t vb6_Ambient_MessageReflect = 0;
+BSTR    vb6_Ambient_ScaleUnits = NULL;
+int16_t vb6_Ambient_TextAlign = 0;
+int16_t vb6_Ambient_UIDead = 0;
+int16_t vb6_Ambient_ShowGrabHandles = 0;
+int16_t vb6_Ambient_ShowHatching = 0;
+int16_t vb6_Ambient_SupportsMnemonics = 0;
+void*   vb6_Ambient_Palette = NULL;
 
 // --- Extender ---
 int32_t vb6_Extender_Left = 0;

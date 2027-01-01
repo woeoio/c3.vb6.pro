@@ -85,8 +85,11 @@ $rows = @(Select-String -Path $tblPath -Pattern $rowRe -CaseSensitive)
 # +3 -> 73: b975/b976 (AnimatedChart) 补 `UserControl.Print` (HPF_METHOD, BSTR 实参档) 与
 #   `UserControl.FontName` (String) / `UserControl.FontSize` (Single) —— RTL 侧
 #   vb6_UserControl_Print / _FontName / _FontSize 均已声明定义，逐行核对通过。
-if ($rows.Count -ne 73) {
-    $viol += ("TABLE-ROWS: parsed {0} rows (want exactly 73 - a deleted or reformatted row makes the per-row RTL checks spin)" -f $rows.Count)
+# +9 -> 82: VBRUN AmbientProperties remaining 9 members (LocaleID/MessageReflect/ScaleUnits/
+#   TextAlign/UIDead/ShowGrabHandles/ShowHatching/SupportsMnemonics/Palette) added to the table
+#   with matching RTL declarations in vb6rtl_userctl.h / definitions in vb6rtl_com.c.
+if ($rows.Count -ne 82) {
+    $viol += ("TABLE-ROWS: parsed {0} rows (want exactly 82 - a deleted or reformatted row makes the per-row RTL checks spin)" -f $rows.Count)
 }
 
 # ---------- 2) 读 RTL 声明 (指针全局 / struct 全局 / 值全局 / 函数) ----------

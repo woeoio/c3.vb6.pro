@@ -207,7 +207,20 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"Ambient", "forecolor",   "ForeColor",   Vb6Type::Long,     HPF_NONE},
     {"Ambient", "font",        "Font",        Vb6Type::Object,   HPF_NONE},
     {"Ambient", "righttoleft", "RightToLeft", Vb6Type::Integer,  HPF_NONE},
-    {"Ambient", "usermode",    "UserMode",    Vb6Type::Boolean,  HPF_NONE},};
+    {"Ambient", "usermode",    "UserMode",    Vb6Type::Boolean,  HPF_NONE},
+    // VBRUN AmbientProperties: the remaining 9 of its 16 read-only members
+    // (msvbvm60.dll TYPELIB resource #3 _AmbientProperties / AmbientProperties).
+    // Types follow the typelib: LocaleID I4 -> Long; ScaleUnits BSTR -> String;
+    // TextAlign I2 -> Integer; the BOOL flags -> Boolean; Palette IPictureDisp -> Object.
+    {"Ambient", "localeid",       "LocaleID",       Vb6Type::Long,    HPF_NONE},
+    {"Ambient", "messagereflect", "MessageReflect", Vb6Type::Boolean, HPF_NONE},
+    {"Ambient", "scaleunits",     "ScaleUnits",     Vb6Type::String,  HPF_NONE},
+    {"Ambient", "textalign",      "TextAlign",      Vb6Type::Integer, HPF_NONE},
+    {"Ambient", "uidead",         "UIDead",         Vb6Type::Boolean, HPF_NONE},
+    {"Ambient", "showgrabhandles","ShowGrabHandles",Vb6Type::Boolean, HPF_NONE},
+    {"Ambient", "showhatching",   "ShowHatching",   Vb6Type::Boolean, HPF_NONE},
+    {"Ambient", "supportsmnemonics","SupportsMnemonics",Vb6Type::Boolean, HPF_NONE},
+    {"Ambient", "palette",        "Palette",        Vb6Type::Object,  HPF_NONE},};
 
 inline const HostPseudoRow* hostPseudoFind(const std::string& pseudoObj,
                                     const std::string& memberName) {
