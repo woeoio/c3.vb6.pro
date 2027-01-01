@@ -21960,7 +21960,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-NewEnumMemidCompat }
     if (Enter-StaticShard) { Test-NewEnumOfCompat }
     if (Enter-StaticShard) { Test-AnimatedChartCompat }
-if (Enter-StaticShard) { Test-AniGifUcCompat }
+    if (Enter-StaticShard) { Test-AniGifUcCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }
@@ -22392,7 +22392,7 @@ if ($Category -in @("all", "syntax")) {
     # (vb6_UserControl_ScaleWidth 436=436 / vb6_Ambient_UserMode 94=94 / vb6_PropertyPage_hWnd 16=16)。
     # dhExp 钉"诊断清零 + 符号照旧"，dhImp 故意不写 Option Explicit 钉"不再发死局部"。
     Test-CodegenNote "dochost_ctl_no_undeclared" @("$Tests\dochost\dhExp.ctl") @(
-        "vb6_UserControl_ScaleWidth", "vb6_UserControl_hWnd",
+        "vb6_UserControl_ScaleWidth", "vb6_UC_VisibleHwnd()",
         "vb6_Ambient_UserMode", "vb6_UC_SetExtenderMember", "vb6_UCase") @("VB3001")
     Test-CodegenNote "dochost_no_phantom_locals" @("$Tests\dochost\dhImp.ctl") @(
         "vb6_UserControl_ScaleWidth", "vb6_Ambient_UserMode", "vb6_UCase") @(
@@ -22402,7 +22402,7 @@ if ($Category -in @("all", "syntax")) {
     # 裸名 0 处)。判据收到那张表的 HPF_BARE 一列: 表里有的一个都不许报 (两份夹子), 表里没有的
     # 必须照报 (dhTypo) —— 否则"放行"就成了"文档里写什么都行"。
     Test-CodegenNote "dochost_bare_ctl_symbols" @("$Tests\dochost\dhBare.ctl") @(
-        "vb6_UserControl_ScaleWidth", "vb6_UserControl_hDC", "vb6_UserControl_hWnd") @("VB3001")
+        "vb6_UserControl_ScaleWidth", "vb6_UserControl_hDC", "vb6_UC_VisibleHwnd()") @("VB3001")
     Test-CodegenNote "dochost_bare_pag_dirty_flag" @("$Tests\dochost\dhBare.pag") @(
         "vb6_PropertyPage_Changed = (-1);") @("VB3001")
     Test-CodegenNote "dochost_bare_typo_still_reported" @("$Tests\dochost\dhTypo.pag") @(

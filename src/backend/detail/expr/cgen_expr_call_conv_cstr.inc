@@ -198,7 +198,8 @@
             // VT_DISPATCH 活对象，vb6_CStr 按 §11.276 报 450（实测 LAUNCH ME 的
             // vkSysTray.AddToTray："_" & CStr(HWnd) & CStr(ID) 每次点击弹
             // VB6 Runtime Error）。按 LongPtr 档转十进制串。
-            if (a0 == "vb6_UserControl_hWnd" || a0 == "vb6_UserControl_ContainerHwnd"
+            if (a0 == "vb6_UserControl_hWnd" || a0 == "vb6_UC_VisibleHwnd()"
+                || a0 == "vb6_UserControl_ContainerHwnd"
                 || a0 == "vb6_UserControl_hDC") {
                 lastExpr_ = "vb6_CStrLongLong((int64_t)(intptr_t)(" + a0 + "))";
                 return;

@@ -2763,6 +2763,8 @@ bool CCodeGen::classFieldArrayArgElem(const std::string& cExpr, Vb6Type* elemOut
 std::string CCodeGen::byRefElementAddressExpr(const std::string& argText,
                                               const std::string& formalCType) const {
     if (argText.empty() || formalCType.empty()) return std::string();
+    // 唯一一处「答是」形状: 取址 + 原样文本 (不许改写内层)。
+    auto takeElementAddress = [&]() -> std::string { return "&(" + argText + ")"; };
     static const char* const kElemMacros[] = {
         "VB6_SA_AT(", "VB6_SA_ND_AT2(", "VB6_SA_ND_AT3(", "VB6_SA_ND_AT4("
     };
@@ -2793,7 +2795,7 @@ std::string CCodeGen::byRefElementAddressExpr(const std::string& argText,
         if (b == std::string::npos) return std::string();
         elem = elem.substr(b, e - b + 1);
         if (elem != formalCType) return std::string();
-        return "&(" + argText + ")";
+        return takeElementAddress();
     }
     // UDT 定长数组成员元素 (例如 BITMAPINFO.bmiPalette(0) 生成成
     // `stripBMP.bmiPalette[0]`): 它是真实可寻址左值, 必须把地址交给 ByRef
@@ -2835,7 +2837,7 @@ std::string CCodeGen::byRefElementAddressExpr(const std::string& argText,
                         ok = false;
                     }
                 }
-                if (ok && !needIdent) return "&(" + argText + ")";
+                if (ok && !needIdent) return takeElementAddress();
             }
         }
     }
