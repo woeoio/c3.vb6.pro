@@ -10,7 +10,8 @@
 #   R1 ComMemberInfo 有 hasConstValue + constIntValue 字段。
 #   R2 parseVarDesc 读 VAR_CONST → hasConstValue/constIntValue。
 #   R3 driver_semantics 模块循环遍历 mod->constants 登记裸常量。
-#   R4 夹具 B847.vbp 在位 (含 vendored WinSubHook.tlb) + run_tests 登记 + 正针 v = -2147483648;。
+#   R4 夹具 B847.vbp 在位 (含 vendored WinSubHook.tlb) + run_tests 登记
+#      + 正针 v = (-2147483647 - 1); (b987: INT32_MIN 的安全 C 字面量)。
 #
 # 用法: powershell -File scripts\check_b847_tlb_mod_const.ps1 ; 退出码 0=全绿
 
@@ -43,7 +44,7 @@ Has "R4 B847.vbp 在位" (Test-Path -LiteralPath $vbp)
 Has "R4 vendored WinSubHook.tlb 在位" (Test-Path -LiteralPath $tlb)
 $rt = Read-Text $runner
 Has "R4 run_tests 登记夹具" ($rt.Contains('b847_tlb_mod_const\B847.vbp'))
-Has "R4 run_tests 正针" ($rt.Contains('v = -2147483648;'))
+Has "R4 run_tests 正针" ($rt.Contains('v = (-2147483647 - 1);'))
 
 if ($script:red -gt 0) { Write-Host ("FAILED (" + $script:red + " 项)") -ForegroundColor Red; exit 1 }
 Write-Host "PASS: b847 typelib 模块常量值捕获+裸登记 + 夹具/tlb/登记在位" -ForegroundColor Green
