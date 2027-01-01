@@ -23,6 +23,8 @@
 #   2. ComBoxGrid        example_cases\ComBoxGrid\grpTestDGC.vbg      -> prjTestDGC.exe
 #   3. CSInternetTools   example_cases\CSInternetTools\CS_Internet_Tools_2.vbp -> CS_Internet_Tools_2.exe
 #      (copies Settings.inf/ViewSettings.inf/List.ini runtime; compile + 3s alive smoke only)
+#   4. Hyperion          example_cases\Hyperion\Hyperion.vbg -> Hyperion.exe
+#      (VBG group source folding: Engine\prjEngine.vbp sources folded into single EXE, no HyperEngine.dll)
 #
 # Interactive GUI behavior is not automated here: compile + 3s alive smoke is the repository
 # convention for interactive GUI projects.  Runtime files needed next to the compiled exe
@@ -109,6 +111,12 @@ $examples = if ($Group -eq "extra") {
             Exe             = "CS_Internet_Tools_2.exe"
             Runtime         = @("Settings.inf", "ViewSettings.inf", "List.ini")
             RuntimeRequired = @()
+        },
+        @{
+            Name    = "Hyperion"
+            Project = "Hyperion\Hyperion.vbg"
+            Exe     = "Hyperion.exe"
+            Runtime = @()
         }
     )
 } else {
@@ -163,7 +171,7 @@ $examples = if ($Group -eq "extra") {
     )
 }
 
-$expectedCount = if ($Group -eq "extra") { 3 } else { 5 }
+$expectedCount = if ($Group -eq "extra") { 4 } else { 5 }
 if ($examples.Count -ne $expectedCount) {
     Write-Host "[ERROR] example list count mismatch: $($examples.Count) (expected $expectedCount, group=$Group)" -ForegroundColor Red
     exit 1

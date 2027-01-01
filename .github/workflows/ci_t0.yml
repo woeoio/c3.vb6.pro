@@ -12,6 +12,8 @@
 #   用例均 cp 自 tests/, tests_github 自包含。shard 数是可调旋钮 (参照 ci.yml 的实测注释)。
 #   examples job = 五个实景工程 (CompositionNodes / 仿 Mac X 风格滚动条 / LAUNCH ME / APIBible / RMListView)
 #   的 x86 编译 + 3 秒存活冒烟; needs t0 后与 tests 矩阵并行跑, 不拉长主链关键路径。
+#   examples-extra job = 四个实景工程 (EPMsystem / ComBoxGrid / CSInternetTools / Hyperion), 含 Hyperion.vbg
+#   工程组源码折叠单 EXE 编译 + 3 秒存活冒烟, 放在该短 job 中。
 # 触发: tag github-test-* / 夜间 cron / 手动 dispatch, 见 on: 块。
 
 name: GitHub Tests T0+T1+T2
@@ -371,7 +373,7 @@ jobs:
           retention-days: 14
 
   examples-extra:
-    name: "Examples Extra (EPMsystem / ComBoxGrid / CSInternetTools)"
+    name: "Examples Extra (EPMsystem / ComBoxGrid / CSInternetTools / Hyperion)"
     needs: t0
     runs-on: windows-latest
     timeout-minutes: 30
@@ -407,7 +409,7 @@ jobs:
             c3objcache-${{ runner.os }}-t21-
             c3objcache-${{ runner.os }}-
 
-      - name: 运行实景示例回归（EPMsystem / ComBoxGrid）
+      - name: 运行实景示例回归（EPMsystem / ComBoxGrid / CSInternetTools / Hyperion）
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests_github/run_examples.ps1 -Incremental -Verbose -Group extra
 
