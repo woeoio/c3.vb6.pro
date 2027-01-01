@@ -2,13 +2,6 @@
 // 由 src/backend/expr/cgen_expr_call.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 2861~3250 行，逐行未改。
 
-    // b984: VB6 `GetObject(pathName)` 单参调用 —— RTL 原型是 (pathName, progId)，
-    // 缺省 progId 必须是 NULL，否则 cl C2198「参数太少」。
-    if (callee == "vb6_GetObject" && args.size() == 1) {
-        argList += ", NULL";
-        args.push_back("NULL");
-    }
-
     // Fix <vbeclipse> (2026-10-06): LoadRes* 实参统一按 VB6 Variant 形包装。
     // RTL 签名是 (vb6_VARIANT, ...) (VB6 里三函数的实参本就是 Variant: 数字 id 与
     // 字符串资源名都合法 —— 实测语料两边都有, cAesCBC 的 LoadResData("AES.CBC",
@@ -532,6 +525,9 @@ static const char* const kOD_Randomize[]   = { "0.0" };
     // 两参 = 删整节 (RTL 在 key 为空时走 RegDeleteKeyW, vb6rtl_registry.c:107), 三参 = 删一个键。
     // 一参那档 (删整个应用) 刻意**不补**: RTL 在 section 为空时直接 return, 补一个空串等于
     // 把「删应用」静默变成「什么都不做」; 语料里那一形 0 处 (见 §B153) —— 让它响亮编不过。
+    // b984: VB6 `GetObject([pathName][, class])` —— 语义表两档均标可选 (opt={0,1})，
+    // 缺省档都传 NULL；单参调用补第二档 progId=NULL，避免 cl C2198 参数太少。
+    static const char* const kOD_GetObject[]   = { "NULL", "NULL" };
     static const char* const kOD_DelSetting[]  = { nullptr, nullptr, "vb6_BSTR_Empty()" };
     static const BuiltinOptDefault kBuiltinOptDefaults[] = {
         { "vb6_Split",           kOD_Split,       sizeof(kOD_Split) / sizeof(kOD_Split[0]),       false },
@@ -581,6 +577,7 @@ static const char* const kOD_Randomize[]   = { "0.0" };
         { "vb6_Clipboard_SetData", kOD_ClipSet,   sizeof(kOD_ClipSet) / sizeof(kOD_ClipSet[0]),         true, nullptr },
         { "vb6_ErrRaiseEx",     kOD_ErrRaise,    sizeof(kOD_ErrRaise) / sizeof(kOD_ErrRaise[0]),       true,  kNames_ErrRaise },
         { "vb6_DeleteSetting",   kOD_DelSetting,  sizeof(kOD_DelSetting) / sizeof(kOD_DelSetting[0]),   false },
+        { "vb6_GetObject",       kOD_GetObject,   sizeof(kOD_GetObject) / sizeof(kOD_GetObject[0]),      false },
     };
     for (const BuiltinOptDefault& bod : kBuiltinOptDefaults) {
         if (callee != bod.callee) continue;
