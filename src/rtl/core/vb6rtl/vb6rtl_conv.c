@@ -1563,6 +1563,11 @@ double vb6_CDate(vb6_VARIANT v) {
     return vb6_VariantToDouble(v);
 }
 
+// b988: VBA.Conversion.CVDate(expression) — Variant(Date) form of CDate.
+vb6_VARIANT vb6_CVDate(vb6_VARIANT v) {
+    return vb6_VariantDate(vb6_CDate(v));
+}
+
 // §11.210 (第二百二十七刀): Hex/Oct 的**答案宽度跟着载体档走**。
 // 真机 .temp/k225p/P308 全表：
 //   Byte  255  → Hex "FF"   Oct "377"

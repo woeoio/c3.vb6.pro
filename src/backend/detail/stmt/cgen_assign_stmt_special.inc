@@ -191,6 +191,17 @@
             c_.emitLine("vb6_TimeSet(" + wrapToBSTR(lastExpr_, *node.value) + ");  /* Time$ = ... */");
             return;
         }
+        // b988: bare `Calendar = vbCalHijri` (VBA.Calendar property write) — same
+        // RTL global as the qualified forms handled in member precheck.
+        if (_tgtLower22 == "calendar" && !knownLocalVars_.count(_tgtLower22)) {
+            emitExpr(*node.value);
+            std::string calVal = std::move(lastExpr_);
+            if (isVariantSlot(calVal, node.value.get())) {
+                calVal = "vb6_VariantToLong(" + calVal + ")";
+            }
+            c_.emitLine("vb6_VBA_Calendar = (int32_t)(" + calVal + ");  /* VBA.Calendar = ... */");
+            return;
+        }
     }
     // Fix 010r-14 (Pattern B): Mid$ statement — `Mid$(var, start[, len]) = value`
     // 当 Mid$ 被词法器吃成单一 Identifier "Mid$" 时, 解析器无法走 TokenKind::Mid 分支,

@@ -263,7 +263,7 @@
             // 全发成 `vb6_VBA_DateTime.Day(...)`（rtl 无 vb6_VBA_DateTime ⇒ C2065）。
             static const std::unordered_set<std::string> vbaSubModules214 = {
                 "interaction", "datetime", "strings", "conversion",
-                "information", "math", "financial", "constants"
+                "information", "math", "financial", "constants", "filesystem"
             };
             const std::string _base214 =
                 static_cast<IdentifierExpr&>(*_mid214.object).name;
@@ -367,7 +367,11 @@
                 // 与裸名 vbCr 的口径 (cgen_expr_ident_dispatch.inc) 对齐。
                 {"vbcr", "vb6_BSTR_FromStr(L\"\\r\")"},
                 {"vblf", "vb6_BSTR_FromStr(L\"\\n\")"},
+                {"vbcrlf", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
                 {"vbtab", "vb6_BSTR_FromStr(L\"\\t\")"},
+                {"vbback", "vb6_BSTR_FromStr(L\"\\b\")"},
+                {"vbformfeed", "vb6_BSTR_FromStr(L\"\\f\")"},
+                {"vbverticaltab", "vb6_BSTR_FromStr(L\"\\v\")"},
                 {"vbnullchar", "vb6_BSTR_FromStrN(L\"\\000\", 1)"}, {"vbnullstring", "vb6_BSTR_FromStr(L\"\")"},
                 {"vbcrif", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
                 {"vbnewline", "vb6_BSTR_FromStr(L\"\\r\\n\")"},
@@ -380,6 +384,35 @@
             };
             auto itC = vbaConsts.find(_memLower);
             if (itC != vbaConsts.end()) { lastExpr_ = itC->second; return; }
+            // b988: VBA.Calendar (get/let) is a global property of the VBA library.
+            // Both reads and writes lower to the RTL global vb6_VBA_Calendar
+            // (the two-level and three-level spellings all arrive here).
+            if (_memLower == "calendar") {
+                lastExpr_ = "vb6_VBA_Calendar";
+                return;
+            }
+            // b988: VBA.Error / VBA.Conversion.Error — the bare Error function has a
+            // dedicated call site (cgen_expr_call_builtin_pre.inc); qualified spellings
+            // route to the same two RTL entry points.
+            if (_memLower == "error") {
+                lastExpr_ = asCallCallee_ ? "vb6_ErrorFunc" : "vb6_ErrDescription()";
+                return;
+            }
+            // b988: any other builtin constant (VBA.vbOK / VBA.vbObjectError /
+            // VBA.vbUpper... enum members) resolves through the shared builtin table.
+            if (Symbol* vbaConstSym = symTab_.lookup(node.memberName)) {
+                if (vbaConstSym->isBuiltin && vbaConstSym->kind == SymbolKind::Constant
+                    && vbaConstSym->hasConstValue) {
+                    if (vbaConstSym->constType == Vb6Type::Long
+                        || vbaConstSym->constType == Vb6Type::Integer
+                        || vbaConstSym->constType == Vb6Type::Boolean
+                        || vbaConstSym->constType == Vb6Type::Byte
+                        || vbaConstSym->constType == Vb6Type::Error) {
+                        lastExpr_ = intConstLiteral(vbaConstSym->constIntValue);
+                        return;
+                    }
+                }
+            }
             std::string fnName = node.memberName;
             if (!fnName.empty() && fnName.back() == '$') fnName.pop_back();
             Symbol* vbaFn = symTab_.lookup(fnName);
@@ -391,7 +424,7 @@
                 // 如 pvToFileTime(VBA.Now)) — 需带调用括号, 否则函数设计符裸名 → C2440
                 static const std::unordered_set<std::string> vbaZeroArgFns = {
                     "now", "date", "time", "timer", "freefile", "command",
-                    "curdir", "erl", "doevents"
+                    "curdir", "erl", "doevents", "imestatus"
                 };
                 // Fix 093a: 用符号表里的声明拼写 (VBA.varType → vb6_VarType). 此前用
                 // 源码拼写 → vb6_varType, 与 RTL/intrinsic 符号名不一致 → LNK2019.
@@ -399,6 +432,9 @@
                 std::string fnLower86 = Symbol::toLower(fnCanon);
                 if (fnLower86 == "rnd") {
                     lastExpr_ = "vb6_Rnd(1)";
+                } else if (fnLower86 == "curdir") {
+                    // vb6_CurDir(BSTR drive) takes one arg; omitted drive = NULL.
+                    lastExpr_ = "vb6_CurDir(NULL)";
                 } else if (auto itB86 = builtinFuncs.find(fnLower86); itB86 != builtinFuncs.end()) {
                     // 账 #478: RTL 名一律问内置表, 不再用 `"vb6_" + cIdent(...)` **现拼**。
                     // `Int` 是 C 关键字 (cgen_base_naming.cpp 的 cKeywords), cIdent("Int") 先
@@ -420,6 +456,7 @@
             // 这里按内置表兜底, 名字与裸写 `Left$` 完全一致 (Rnd 特殊形照旧)。
             std::string fnLowerFb = Symbol::toLower(fnName);
             if (fnLowerFb == "rnd") { lastExpr_ = "vb6_Rnd(1)"; return; }
+            if (fnLowerFb == "curdir") { lastExpr_ = "vb6_CurDir(NULL)"; return; }
             auto itBuiltinFb = builtinFuncs.find(fnLowerFb);
             if (itBuiltinFb != builtinFuncs.end()) {
                 lastExpr_ = itBuiltinFb->second;

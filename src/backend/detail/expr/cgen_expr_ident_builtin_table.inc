@@ -209,7 +209,17 @@ static const std::unordered_map<std::string, std::string> builtinFuncs = {
     {"getsetting",     "vb6_GetSetting"},
     {"deletesetting",  "vb6_DeleteSetting"},
     {"getallsettings", "vb6_GetAllSettings"},
-
+    // b988: VBA type library members (msvbvm60 TYPELIB #1) added on top of the old map.
+    {"cvdate",    "vb6_CVDate"},
+    {"imestatus", "vb6_IMEStatus"},
+    {"macid",     "vb6_MacID"},
+    {"macscript", "vb6_MacScript"},
+    {"chdir",     "vb6_ChDir"},
+    {"chdrive",   "vb6_ChDrive"},
+    {"filecopy",  "vb6_FileCopy"},
+    {"mkdir",     "vb6_MkDir"},
+    {"rmdir",     "vb6_RmDir"},
+    {"reset",     "vb6_Reset"},
 };
 
 // 键集合: IndexOrCallExpr 的 Pattern G (类模块隐式 Me.field) 等处判断

@@ -41,7 +41,7 @@ inline const std::unordered_set<std::string>& vbaMathMemberNames() {
 inline const std::unordered_set<std::string>& vbaStandardModuleNames() {
     static const std::unordered_set<std::string> kNames = {
         "math", "strings", "interaction", "information", "conversion",
-        "datetime", "financial", "constants"
+        "datetime", "financial", "constants", "filesystem"
     };
     return kNames;
 }

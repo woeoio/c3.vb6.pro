@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include "semantics/semantic_analyzer_internal.h"
 #include "common/vbrun_enums.hpp"
+#include "common/vba_enums.hpp"
 
 namespace vb6c3 {
 
@@ -33,6 +34,21 @@ void registerVb6Builtins(SymbolTable& tab) {
     // is resolved by the same table (common/vbrun_enums.hpp). Single authority: 62 enums /
     // 593 members, values taken from the resource #3 VAR_DESCs.
     for (const VbrunEnumDef& ed : kVbrunEnums) {
+        auto es = std::make_unique<Symbol>(SymbolKind::EnumType, ed.name,
+                                           Vb6Type::Long, SourceLocation{}, AccessLevel::Public);
+        es->isBuiltin = true;
+        for (std::size_t mi = 0; mi < ed.memberCount; ++mi) {
+            es->enumMemberNames.push_back(ed.members[mi].name);
+            es->enumMemberValues[Symbol::toLower(ed.members[mi].name)] = ed.members[mi].value;
+        }
+        tab.define(std::move(es));
+    }
+
+    // VBA type library enums (msvbvm60.dll TYPELIB resource #1): same contract as the
+    // VBRUN block above. Single authority: common/vba_enums.hpp, 14 enums / 117 members.
+    // Bare constants for all members live in builtin_consts{,_ext}.inc; VBA.<Enum>.<Member>
+    // is folded in cgen_expr_member.cpp through vbaEnumMemberValue().
+    for (const VbaEnumDef& ed : kVbaEnums) {
         auto es = std::make_unique<Symbol>(SymbolKind::EnumType, ed.name,
                                            Vb6Type::Long, SourceLocation{}, AccessLevel::Public);
         es->isBuiltin = true;

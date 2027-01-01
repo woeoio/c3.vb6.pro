@@ -3233,6 +3233,20 @@ function Test-VbrunEnumCoverage {
     }
 }
 
+function Test-VbaLibCoverage {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] vba_lib_coverage ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_vba_lib.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UdtCallretNoparens {
     $script:total++
     Write-Host -NoNewline "  [STATIC] udt_callret_noparens ... "
@@ -8766,6 +8780,33 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     # 账 #b986: VBRUN type library enums (msvbvm60.dll TYPELIB resource #3): 236 missing bare
     # constants + qualified Enum.Member / VBRUN.Enum.Member folding (per-enum values).
     Add-BasTest "b986_vbrun_enums" "$Tests\b986_vbrun_enum\VbrunEnum.bas" @("V986-bare=2,524288,13369376,1,32", "V986-bare2=16,-2147483640,4,5,1,16,2,6684742,0,3,-2147483648,2", "V986-q=255,65,2,0,4,5,0,-2147483640", "V986-vbrun=16711680,112,16,13369376", "V986-ty=65280,116")
+    # 账 #b988: VBA type library (msvbvm60.dll TYPELIB resource #1): 14 enums / 117 members,
+    # VBA.Constants, and the missing VBA members (CVDate / IMEStatus / MacID / MacScript /
+    # byte-string forms / file Call forms / bare+qualified Calendar).
+    $b988Expected = @(
+        "B988-ENUM=1,16,1,3,2,3,1,2,4,8",
+        "B988-ENUM3=2,64,1,-2,1,2,1,2,3",
+        "B988-TYPED=3",
+        "B988-IME2=0,5,6,7,8",
+        "B988-CONST=-2147221504,2,1,1,2",
+        "B988-QCONST=-2147221504,-2147221504,2,1,0,13,10,8,12,11",
+        "B988-CV=7,2020,1,2",
+        "B988-CVQ=7,2021",
+        "B988-IME=True,True",
+        "B988-MAC=1413830740,1481397045",
+        "B988-MSCRIPT=0,0",
+        "B988-ERR=True,True",
+        "B988-STR=AB|CD|BC|8|3|WX",
+        "B988-FN=2,xy,0,True",
+        "B988-CAL=1,1,1",
+        "B988-CAL2=0",
+        "B988-FILE=True,True",
+        "B988-CWD=True",
+        "B988-DRV=True",
+        "B988-DONE"
+    )
+    Add-BasTest "b988_vba_lib" "$Tests\b988_vba_lib\VbaLib.bas" $b988Expected
+    Add-BasTest "b988_vba_lib_x86" "$Tests\b988_vba_lib\VbaLib.bas" $b988Expected -Arch "x86"
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204
@@ -22021,6 +22062,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-ErrFrameLandingLedger }
     if (Enter-StaticShard) { Test-CreatedObjectTypeName }
     if (Enter-StaticShard) { Test-VbrunEnumCoverage }
+    if (Enter-StaticShard) { Test-VbaLibCoverage }
     if (Enter-StaticShard) { Test-ByRefVariantElemArg }
     if (Enter-StaticShard) { Test-UdtCallretNoparens }
     if (Enter-StaticShard) { Test-VariantUnbox }

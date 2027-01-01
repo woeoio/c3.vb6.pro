@@ -1,5 +1,6 @@
 // c3rtl.rc - RTL runtime library embedded as resources
 // (re-embed touch b986: VBRUN AmbientProperties remaining 9 members - RTL globals in vb6rtl_com.c / vb6rtl.c)
+// (re-embed touch b988: VBA library additions - CVDate/IMEStatus/MacID/MacScript/Calendar + CallByName VbCallType values)
 // 2026-12-10 (b734 第三十三刀): ScaleWidth / ScaleHeight 的出口型别 int32_t → **float**
 //   (VB6 里它们是 Single) —— 强类型那一路 (vb6_VariantFromValue 按 C 类型分派) 与宿主模型
 //   那一层于是**同时**答 Single; 宿主模型那一臂的值源也从「客户区恒按缇」换成与强类型

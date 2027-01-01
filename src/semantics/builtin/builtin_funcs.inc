@@ -343,3 +343,52 @@ addBuiltinFunc("CallByName", Vb6Type::Variant);
     addBuiltinFunc("MIRR", Vb6Type::Double);
     addBuiltinFunc("NPV", Vb6Type::Double);
     addBuiltinFunc("Partition", Vb6Type::String);
+
+    // b988: VBA type library (msvbvm60.dll TYPELIB resource #1) members that were
+    // missing from the semantic builtin table. Byte-string functions already existed
+    // in the backend table; registering them here gives them a symbol + signature.
+    addBuiltinFuncWithParams("LeftB", Vb6Type::String,
+        {{"s", Vb6Type::String, true, false}, {"n", Vb6Type::Long, true, false}});
+    addBuiltinFuncWithParams("RightB", Vb6Type::String,
+        {{"s", Vb6Type::String, true, false}, {"n", Vb6Type::Long, true, false}});
+    addBuiltinFuncWithParams("MidB", Vb6Type::String,
+        {{"s", Vb6Type::String, true, false}, {"start", Vb6Type::Long, true, false},
+         {"len", Vb6Type::Long, true, true}});
+    // InStrB / LenB keep the no-params registration (like InStr / Len): cgen has
+    // dedicated fixups for their argument shapes and UDT / Variant / StrConv cases.
+    addBuiltinFunc("InStrB", Vb6Type::Long);
+    addBuiltinFunc("LenB", Vb6Type::Long);
+    // Conversion: CVDate(expression) returns Variant (Date); Error[(errornumber)].
+    addBuiltinFuncWithParams("CVDate", Vb6Type::Variant,
+        {{"expression", Vb6Type::Variant, true, false}});
+    addBuiltinFunc("Error", Vb6Type::String);
+    // Information / Interaction / DateTime properties.
+    addBuiltinFunc("IMEStatus", Vb6Type::Long);
+    addBuiltinFuncWithParams("MacID", Vb6Type::Long,
+        {{"constant", Vb6Type::String, true, false}});
+    addBuiltinFuncWithParams("MacScript", Vb6Type::String,
+        {{"script", Vb6Type::String, true, false}});
+    // FileSystem statements (also callable via `Call X(...)`).
+    addBuiltinFuncWithParams("ChDir", Vb6Type::Void,
+        {{"path", Vb6Type::String, true, false}});
+    addBuiltinFuncWithParams("ChDrive", Vb6Type::Void,
+        {{"drive", Vb6Type::String, true, false}});
+    addBuiltinFuncWithParams("FileCopy", Vb6Type::Void,
+        {{"source", Vb6Type::String, true, false},
+         {"destination", Vb6Type::String, true, false}});
+    addBuiltinFuncWithParams("Kill", Vb6Type::Void,
+        {{"pathname", Vb6Type::String, true, false}});
+    addBuiltinFuncWithParams("MkDir", Vb6Type::Void,
+        {{"path", Vb6Type::String, true, false}});
+    addBuiltinFuncWithParams("RmDir", Vb6Type::Void,
+        {{"path", Vb6Type::String, true, false}});
+    addBuiltinFunc("Reset", Vb6Type::Void);
+    // b988: VBA.Calendar global property (bare `Calendar = vbCalHijri` also valid,
+    // see docs/vb6-manual/08-属性/Calendar 属性.md). Semantic symbol keeps the type
+    // Long and silences VB3001; codegen lowers reads/writes to vb6_VBA_Calendar.
+    {
+        auto calSym = std::make_unique<Symbol>(SymbolKind::Variable, "Calendar",
+            Vb6Type::Long, SourceLocation{}, AccessLevel::Public);
+        calSym->isBuiltin = true;
+        tab.define(std::move(calSym));
+    }

@@ -113,6 +113,14 @@
         return;
     }
 
+    // b988: bare VBA.Calendar property read (the manual's `Calendar = vbCalHijri`
+    // form). A user local/module variable named Calendar still wins via foundSym.
+    if (foundSym && foundSym->isBuiltin && foundSym->kind == SymbolKind::Variable
+        && lower == "calendar" && !knownLocalVars_.count(lower)) {
+        lastExpr_ = "vb6_VBA_Calendar";
+        return;
+    }
+
     // 枚举成员引用
     if (foundSym && foundSym->kind == SymbolKind::EnumMember) {
         if (foundSym->hasConstValue) {

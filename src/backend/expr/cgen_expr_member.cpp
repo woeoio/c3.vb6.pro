@@ -3,6 +3,7 @@
 #include "common/host_pseudo.hpp"     // Fix 255: precheck 里限定形式的宿主集合 (PropertyPage.Controls.X) 问那张表
 #include "common/vba_math.hpp"        // VBA.Math 成员名单的唯一出口 (语义层同一张表)
 #include "common/vbrun_enums.hpp"     // VBRUN 类型库枚举 (msvbvm60.dll TYPELIB 资源 #3): VBRUN.<Enum>.<Member>
+#include "common/vba_enums.hpp"       // VBA 类型库枚举 (msvbvm60.dll TYPELIB 资源 #1): VBA.<Enum>.<Member>
 #include "common/int_literal.hpp"     // b987: intConstLiteral (INT32_MIN 安全字面量)
 #include <algorithm>
 #include <cctype>
@@ -49,6 +50,15 @@ void CCodeGen::visit(MemberAccessExpr& node) {
                 long long enumValVb = 0;
                 if (vbrunEnumMemberValue(midVb.memberName, node.memberName, enumValVb)) {
                     lastExpr_ = intConstLiteral(enumValVb);
+                    return;
+                }
+            }
+            // b988: VBA type library three-segment enum constant: VBA.<Enum>.<Member>
+            // (and VBA5 alias). Metadata in common/vba_enums.hpp (14 enums / 117 members).
+            if ((rootVb == "vba" || rootVb == "vba5") && !knownLocalVars_.count(rootVb)) {
+                long long enumValVba = 0;
+                if (vbaEnumMemberValue(midVb.memberName, node.memberName, enumValVba)) {
+                    lastExpr_ = intConstLiteral(enumValVba);
                     return;
                 }
             }

@@ -779,6 +779,13 @@ int32_t vb6_ChkLong(int64_t v);
 int64_t vb6_FltToLng(double x);
 float vb6_CSng(double v);
 double vb6_CDate(vb6_VARIANT v);
+// b988: VBA type library (msvbvm60 TYPELIB resource #1) members.
+vb6_VARIANT vb6_CVDate(vb6_VARIANT v);
+int32_t vb6_IMEStatus(void);
+int32_t vb6_MacID(BSTR constant);
+BSTR vb6_MacScript(BSTR script);
+// VBA.Calendar global property (vbCalGreg=0 default, vbCalHijri=1).
+extern int32_t vb6_VBA_Calendar;
 BSTR vb6_Hex(int32_t n);
 BSTR vb6_Oct(int32_t n);
 // §11.210 (第二百二十七刀): 答案宽度跟载体档走 —— Byte 8 位、Integer/Boolean 16 位、

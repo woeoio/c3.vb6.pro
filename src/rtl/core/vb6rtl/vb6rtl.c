@@ -972,6 +972,10 @@ typedef struct vb6_ErrObject {
 
 static vb6_ErrObject vb6_err = {0};
 
+// b988: VBA.Calendar global property (0 = vbCalGreg, 1 = vbCalHijri). Codegen
+// lowers both `VBA.Calendar` and `VBA.DateTime.Calendar` to this global.
+int32_t vb6_VBA_Calendar = 0;
+
 // 全局错误处理状态 (由cgen生成的代码直接使用)
 int32_t vb6_err_resume_next = 0;
 int32_t vb6_err_jmp_active = 0;

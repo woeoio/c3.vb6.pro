@@ -245,7 +245,7 @@ void vb6_ComUnpackUdtOwned(void* dst, int32_t cbDst, void* variant, void (*dup)(
 
 
 // P14.3.5: CallByName - 按名称动态调用方法/属性
-// calltype: 1=VbLet, 2=VbMethod, 3=VbGet
+// calltype: VBA.VbCallType = COM DISPATCH_* flags (1=VbMethod, 2=VbGet, 4=VbLet, 8=VbSet)
 vb6_VARIANT vb6_CallByName(void* obj, const wchar_t* procName, int32_t callType,
                            void* args, int32_t argc);
 

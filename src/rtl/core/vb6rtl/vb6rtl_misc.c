@@ -898,3 +898,60 @@ void vb6_VariantSetI8(vb6_VARIANT* v, intptr_t x) {
     v->vt = (vb6_vartype)VT_I8;
     v->llVal = (int64_t)x;
 }
+
+// ============================================================
+// b988: VBA type library (msvbvm60 TYPELIB resource #1) additions
+// ============================================================
+
+// VBA.Information.IMEStatus() — returns the current IME conversion status as
+// VbIMEStatus (0 = vbIMENoOp when no IME context / foreground window). imm32 is
+// resolved dynamically so no import-library dependency is added to the RTL.
+int32_t vb6_IMEStatus(void) {
+#ifdef _WIN32
+    typedef void* (WINAPI *PFN_ImmGetContext)(HWND);
+    typedef BOOL  (WINAPI *PFN_ImmGetConversionStatus)(void*, LPDWORD, LPDWORD);
+    typedef BOOL  (WINAPI *PFN_ImmReleaseContext)(HWND, void*);
+    HMODULE hImm = GetModuleHandleW(L"imm32.dll");
+    if (!hImm) return 0;
+    PFN_ImmGetContext pGet = (PFN_ImmGetContext)(void*)GetProcAddress(hImm, "ImmGetContext");
+    PFN_ImmGetConversionStatus pStatus = (PFN_ImmGetConversionStatus)(void*)GetProcAddress(hImm, "ImmGetConversionStatus");
+    PFN_ImmReleaseContext pRelease = (PFN_ImmReleaseContext)(void*)GetProcAddress(hImm, "ImmReleaseContext");
+    if (!pGet || !pStatus || !pRelease) return 0;
+    HWND hwnd = GetForegroundWindow();
+    if (!hwnd) return 0;
+    void* himc = pGet(hwnd);
+    if (!himc) return 0;
+    DWORD conv = 0, sent = 0;
+    BOOL ok = pStatus(himc, &conv, &sent);
+    pRelease(hwnd, himc);
+    if (!ok) return 0;
+    /* IME_CMODE_NATIVE=0x0001, IME_CMODE_KATAKANA=0x0002, IME_CMODE_FULLSHAPE=0x0008 */
+    if (conv & 0x0001) {
+        if (conv & 0x0002) return (conv & 0x0008) ? 5 : 6;  /* vbIMEKatakanaDbl / Sng */
+        return 4;                                           /* vbIMEHiragana */
+    }
+    return (conv & 0x0008) ? 7 : 8;                         /* vbIMEAlphaDbl / Sng */
+#else
+    return 0;
+#endif
+}
+
+// VBA.Conversion.MacID(constant) — Macintosh 4-char resource/type code.
+// On Windows the value has no special meaning for Dir/Kill/Shell (same as
+// twinBASIC's compatibility implementation); return the big-endian FourCC.
+int32_t vb6_MacID(BSTR constant) {
+    if (!constant) return 0;
+    int32_t v = 0;
+    int n = 0;
+    for (const wchar_t* p = constant; *p && n < 4; ++p, ++n) {
+        v = (v << 8) | (int32_t)(((uint32_t)*p) & 0xFFu);
+    }
+    return v;
+}
+
+// VBA.Interaction.MacScript(script) — AppleScript is unavailable on Windows;
+// expose the same symbol and return an empty string.
+BSTR vb6_MacScript(BSTR script) {
+    (void)script;
+    return vb6_BSTR_Empty();
+}

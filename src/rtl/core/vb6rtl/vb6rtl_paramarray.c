@@ -208,7 +208,14 @@ int32_t vb6_PA_LBound(SAFEARRAY* psa) {
 }
 
 // P14.3.5: CallByName - 按名称动态调用方法/属性
-// calltype: 1=VbLet(set property), 2=VbMethod(call method), 3=VbGet(get property)
+// calltype: VBA.VbCallType, i.e. the COM DISPATCH_* flags:
+//   1 = VbMethod (DISPATCH_METHOD)
+//   2 = VbGet    (DISPATCH_PROPERTYGET)
+//   4 = VbLet    (DISPATCH_PROPERTYPUT)
+//   8 = VbSet    (DISPATCH_PROPERTYPUTREF)
+// (Old code used private numbers 1=Let / 2=Method / 3=Get; bare vbLet/vbMethod/
+//  vbGet/vbSet now carry the real VBA typelib values and CallByDispId code passes
+//  them straight to IDispatch::Invoke, so the two must match COM.)
 vb6_VARIANT vb6_CallByName(void* obj, const wchar_t* procName, int32_t callType,
                            void* args, int32_t argc) {
     vb6_VARIANT result;
@@ -219,9 +226,9 @@ vb6_VARIANT vb6_CallByName(void* obj, const wchar_t* procName, int32_t callType,
 
     /* Fix 112: 宿主对象 (窗体/控件 HWND, Font 代理) 用 Win32 语义应答 CallByName */
     if (vb6_Host_IsHostObject(obj)) {
-        if (callType == 3) {           /* VbGet */
+        if (callType & 2) {            /* VbGet (also tolerates VbGet Or VbMethod) */
             vb6_Host_GetProp(obj, procName, &result);
-        } else if (callType == 1) {    /* VbLet: 首个实参即要写入的值 */
+        } else if (callType & (4 | 8)) { /* VbLet / VbSet: 首个实参即要写入的值 */
             void** a = (void**)args;
             if (argc >= 1 && a && a[0]) {
                 char hv[64];
@@ -241,13 +248,14 @@ vb6_VARIANT vb6_CallByName(void* obj, const wchar_t* procName, int32_t callType,
     hr = disp->lpVtbl->GetIDsOfNames(disp, &IID_NULL, (LPOLESTR*)&procName, 1, LOCALE_USER_DEFAULT, &dispid);
     if (FAILED(hr)) return result;
 
-    // Determine INVOKE_KIND from calltype
+    // Determine INVOKE_KIND from calltype: VbCallType == COM DISPATCH_* flags.
     INVOKEKIND invKind;
     switch (callType) {
-        case 1: invKind = DISPATCH_PROPERTYPUT; break;  // VbLet
-        case 2: invKind = DISPATCH_METHOD; break;        // VbMethod
-        case 3: invKind = DISPATCH_PROPERTYGET; break;   // VbGet
-        default: invKind = DISPATCH_METHOD; break;
+        case 1:  invKind = DISPATCH_METHOD;         break;  // VbMethod
+        case 2:  invKind = DISPATCH_PROPERTYGET;    break;  // VbGet
+        case 4:  invKind = DISPATCH_PROPERTYPUT;    break;  // VbLet
+        case 8:  invKind = DISPATCH_PROPERTYPUTREF; break;  // VbSet
+        default: invKind = (INVOKEKIND)callType;    break;
     }
 
     // Build DISPPARAMS from args array
@@ -270,8 +278,8 @@ vb6_VARIANT vb6_CallByName(void* obj, const wchar_t* procName, int32_t callType,
             }
             dp.cArgs = (UINT)argc;
             dp.rgvarg = pArgs;
-            // For PropertyPut, also set named arg
-            if (invKind == DISPATCH_PROPERTYPUT) {
+            // For PropertyPut / PropertyPutRef, also set named arg
+            if (invKind == DISPATCH_PROPERTYPUT || invKind == DISPATCH_PROPERTYPUTREF) {
                 DISPID putId = DISPID_PROPERTYPUT;
                 dp.cNamedArgs = 1;
                 dp.rgdispidNamedArgs = &putId;

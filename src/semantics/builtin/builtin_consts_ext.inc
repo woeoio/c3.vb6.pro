@@ -181,11 +181,12 @@
 
     // --- P23-04: Low-frequency constants (85 additions) ---
 
-    // VbCallType (CallType)
-    addConst("vbMethod", Vb6Type::Long, 2);
-    addConst("vbGet", Vb6Type::Long, 3);
-    addConst("vbLet", Vb6Type::Long, 1);
-    addConst("vbSet", Vb6Type::Long, 4);
+    // VbCallType (CallType) — values from msvbvm60 TYPELIB resource #1 (VBA.VbCallType):
+    // exactly the COM DISPATCH_* flags (1=method, 2=propertyget, 4=propertyput, 8=propertyputref).
+    addConst("vbMethod", Vb6Type::Long, 1);
+    addConst("vbGet", Vb6Type::Long, 2);
+    addConst("vbLet", Vb6Type::Long, 4);
+    addConst("vbSet", Vb6Type::Long, 8);
 
     // VbCalendar
 
@@ -223,11 +224,20 @@
     addConst("vbAppWinStyleMinimize", Vb6Type::Long, 2);
     addConst("vbAppWinStyleMaximize", Vb6Type::Long, 3);
 
-    // VbIMEStatus (distinct from IMEMode)
+    // VbIMEStatus — values from msvbvm60 TYPELIB resource #1 (VBA.VbIMEStatus).
+    // The typelib defines 20 members (the vbIME* names below + the vbIMEMode* aliases
+    // registered above). Keep the four legacy C3-only aliases (vbIMEKatakana etc.) after
+    // the typelib members so existing C3 sources keep compiling; see ai/119.
+    addConst("vbIMENoOp", Vb6Type::Long, 0);
     addConst("vbIMEOn", Vb6Type::Long, 1);
-    addConst("vbIMEOff", Vb6Type::Long, 0);
-    addConst("vbIMEDisable", Vb6Type::Long, 2);
+    addConst("vbIMEOff", Vb6Type::Long, 2);
+    addConst("vbIMEDisable", Vb6Type::Long, 3);
     addConst("vbIMEHiragana", Vb6Type::Long, 4);
+    addConst("vbIMEKatakanaDbl", Vb6Type::Long, 5);
+    addConst("vbIMEKatakanaSng", Vb6Type::Long, 6);
+    addConst("vbIMEAlphaDbl", Vb6Type::Long, 7);
+    addConst("vbIMEAlphaSng", Vb6Type::Long, 8);
+    // C3 legacy aliases (not in the VBA typelib)
     addConst("vbIMEKatakana", Vb6Type::Long, 5);
     addConst("vbIMEKatakanaHalf", Vb6Type::Long, 6);
     addConst("vbIMEAlphaFull", Vb6Type::Long, 7);
