@@ -386,6 +386,11 @@ vb6_SafeArray1D* vb6_SafeArrayReDimPreserve1D_Udt(int32_t elemSize,
 
 void vb6_SafeArrayDestroy1D(vb6_SafeArray1D* arr) {
     if (!arr) return;
+    // b982: 多维动态数组在生成码里同样按 vb6_SafeArray1D* 持有 (例如 UDT
+    // 成员 Tables() 被声明成 dynamic array member); 生成的 UDT 深拷贝会先
+    // clone 再把旧指针交给本出口. 不先按 ND 标记分派就会把 totalElements
+    // 当 data 指针 free (取消勾选 Grayscale -> RestoreColorTables 崩溃).
+    if (vb6_SaNdIsOurs(arr)) { vb6_SafeArrayDestroyND((vb6_SafeArrayND*)arr); return; }
     // BSTR元素: 逐个释放
     if (arr->elemType == vb6_sa_bstr && arr->data) {
         for (int32_t i = 0; i < arr->count; i++) {
@@ -616,6 +621,16 @@ void vb6_EraseArrayVar(vb6_SafeArray1D** parr) {
     }
 }
 
+// b982: 数组赋值出口的 dst 可能已经是 ND 描述符 (例如 UDT 深拷贝
+// ColorTableSTRCUT.Tables() 在 CacheColorTables/RestoreColorTables 间来回赋值).
+// vb6_SafeArrayDestroy1D 按 1D 布局读 elemType/data, 对 ND 会把 totalElements
+// 当 data 指针 free. 按 fFeatures 标记分派.
+static void vb6_SaDestroyAssignDst(vb6_SafeArray1D* dst) {
+    if (!dst) return;
+    if (vb6_SaNdIsOurs(dst)) vb6_SafeArrayDestroyND((vb6_SafeArrayND*)dst);
+    else vb6_SafeArrayDestroy1D(dst);
+}
+
 // Fix 170: VB6 整体数组赋值 `A() = B()` —— 返回 src 的**深拷贝**新载体, 并销毁原 dst。
 // 不能直接把 src 的指针赋给 dst: 两个名字会指向同一个 vb6_SafeArray1D, 作用域结束时
 // 各自 vb6_SafeArrayDestroy1D → double free (且一侧 ReDim 会神秘改变另一侧内容)。
@@ -709,6 +724,48 @@ vb6_SafeArray1D* vb6_ArrayAssign1D_Cb(vb6_SafeArray1D* dst, vb6_SafeArray1D* src
     // 两个名字已共用同一载体 (Fix 178 之前的旧别名) 时: 克隆一份且**不销毁** dst,
     // 否则 src 侧会跟着悬垂。
     int32_t sameCarrier = (dst != NULL && dst == src);
+    // b982: ND (多维) 源必须按 vb6_SafeArrayND 布局克隆. 不能掉进下面的 1D
+    // 路径: ND 的 offset 12 是 totalElements 而非 data, offset 4 是 elemType
+    // 而非 elemSize —— 会把 totalElements (例: 257=0x101) 当源指针作 memcpy,
+    // 点 Grayscale Cheetah -> CacheColorTables 深拷贝 UDT 时 0xC0000005.
+    if (src && vb6_SaNdIsOurs(src)) {
+        const vb6_SafeArrayND* snd = (const vb6_SafeArrayND*)src;
+        vb6_SafeArrayND* rnd = (vb6_SafeArrayND*)calloc(1, sizeof(vb6_SafeArrayND));
+        if (!rnd) return dst;
+        rnd->cDims = snd->cDims;
+        rnd->fFeatures = (uint16_t)VB6_SA_ND_FFEATURES;
+        rnd->elemType = snd->elemType;
+        rnd->elemSize = snd->elemSize > 0 ? snd->elemSize : vb6_SaElemSize(snd->elemType);
+        rnd->totalElements = snd->totalElements;
+        for (int32_t d = 0; d < snd->cDims && d < 16; d++) rnd->bounds[d] = snd->bounds[d];
+        if (snd->totalElements > 0 && snd->data && rnd->elemSize > 0) {
+            size_t bytes = (size_t)snd->totalElements * (size_t)rnd->elemSize;
+            rnd->data = malloc(bytes);
+            if (!rnd->data) { free(rnd); return dst; }
+            memcpy(rnd->data, snd->data, bytes);
+            if (rnd->elemType == vb6_sa_bstr) {
+                for (int32_t i = 0; i < rnd->totalElements; i++) {
+                    BSTR* slot = (BSTR*)((char*)rnd->data + (size_t)i * rnd->elemSize);
+                    if (*slot) *slot = SysAllocString(*slot);
+                }
+            } else if (rnd->elemType == vb6_sa_variant) {
+                for (int32_t i = 0; i < rnd->totalElements; i++) {
+                    vb6_VARIANT* d = (vb6_VARIANT*)((char*)rnd->data + (size_t)i * rnd->elemSize);
+                    vb6_VARIANT* s = (vb6_VARIANT*)((char*)snd->data + (size_t)i * snd->elemSize);
+                    memset(d, 0, sizeof(vb6_VARIANT));
+                    vb6_VariantCopy(d, s);
+                }
+            } else if (cb) {
+                for (int32_t i = 0; i < rnd->totalElements; i++) {
+                    void* d = (char*)rnd->data + (size_t)i * rnd->elemSize;
+                    const void* s = (const char*)snd->data + (size_t)i * snd->elemSize;
+                    cb(d, s);
+                }
+            }
+        }
+        if (dst && !sameCarrier) vb6_SaDestroyAssignDst(dst);
+        return (vb6_SafeArray1D*)rnd;
+    }
     if (src) {
         /* 真 OLE SAFEARRAY 源: 标记既不是 C3 1D 两档, 也不是 ND 自有标记。
            fFeatures=0 的是「手工拼前缀」那一档 (b691), 继续走旧路径。 */
@@ -758,7 +815,7 @@ vb6_SafeArray1D* vb6_ArrayAssign1D_Cb(vb6_SafeArray1D* dst, vb6_SafeArray1D* src
             }
         }
     }
-    if (dst && !sameCarrier) vb6_SafeArrayDestroy1D(dst);
+    if (dst && !sameCarrier) vb6_SaDestroyAssignDst(dst);
     return res;
 }
 

@@ -1,0 +1,5 @@
+Type=Exe
+Module=B982UdtNdArrayCopy; b982_udt_nd_array_copy.bas
+Startup="Sub Main"
+Name="B982UdtNdArrayCopy"
+ExeName32="B982UdtNdArrayCopy.exe"
