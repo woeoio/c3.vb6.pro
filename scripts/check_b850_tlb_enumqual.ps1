@@ -31,7 +31,7 @@ function Has($what, $cond) {
 $mt = Read-Text $mem
 Has "R1 3+段门 (node.object 是 MemberAccess)" ($mt.Contains('node.object && node.object->kind == ASTNodeKind::MemberAccessExpr'))
 Has "R1 typelib 链根判定" ($mt.Contains('knownTypelibLibNames_.count(rootLower850)'))
-Has "R1 叶折值 return" ($mt.Contains('lastExpr_ = std::to_string(leaf850->constIntValue);'))
+Has "R1 叶折值 return" ($mt.Contains('lastExpr_ = intConstLiteral(leaf850->constIntValue);'))
 Has "R2 B850.vbp 在位" (Test-Path -LiteralPath $vbp)
 Has "R2 vendored tlb 在位" (Test-Path -LiteralPath $tlb)
 $rt = Read-Text $runner

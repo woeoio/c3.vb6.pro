@@ -11071,8 +11071,9 @@ Test-EmitcShape 'b846_class_ident_shape' @("$Tests\b846_class_ident\B846.vbp") @
 # 第四百二十七刀 (b847): typelib 的 TKIND_MODULE 模块级 Public Const 须捕获值并登记成裸符号。
 #   KafraDesk ucShadow.ctl 裸用 COL_SYS_MASK (非工程定义, 来自 WinSubHook.tlb) 之前 C2065。
 #   夹具相对引用 vendored WinSubHook.tlb (同守相对 .tlb 加载) + 裸用 COL_SYS_MASK → 折成 -2147483648。
+#   b987: INT32_MIN 的 C 字面量改发 (-2147483647 - 1) —— MSVC 把 -2147483648 当 unsigned long。
 Test-EmitcShape 'b847_tlb_mod_const_shape' @("$Tests\b847_tlb_mod_const\B847.vbp") @(
-    'v = -2147483648;'
+    'v = (-2147483647 - 1);'
 )
 # 第四百二十八刀 (b848): typelib 库限定常量 `Lib.Member` 须剥库名按裸枚举成员折值 (KafraDesk
 #   WinSubHook.MSG_BEFORE)。正针盯折值 (v = 1;), 反针盯未声明名 (vb6_WinSubHook_MSG_BEFORE)。
