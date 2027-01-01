@@ -5,6 +5,7 @@
 
 #include "vb6forms_uc_internal.h"
 #include <commctrl.h>   /* 账 §11.299: 设计面 ListView (SysListView32 / LVS_*) */
+#include <winhttp.h>    /* b983: UserControl.AsyncRead (动态 LoadLibrary winhttp.dll) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -1783,4 +1784,606 @@ void* vb6_UC_GetTimerProcFor(void* owner) {
                        : (owner ? vb6_uc_findByInstance(owner) : NULL);
     if (r && r->desc && r->desc->timerProc) return (void*)(r->desc->timerProc);
     return NULL;
+}
+
+// ============================================================
+// b983: UserControl.AsyncRead / CancelAsyncRead + AsyncProperty
+// ============================================================
+// VB6 的 UserControl.AsyncRead 在后台取 URL/本地文件，下载过程中触发
+// UserControl_AsyncReadProgress(AsyncProp)，完成后触发 AsyncReadComplete(AsyncProp)。
+// AsyncProp 是带 BytesRead/BytesMax/StatusCode/Status/PropertyName/Value/AsyncType
+// 的 AsyncProperty 对象。这里用 worker 线程做 WinHTTP / 本地文件读取，完成状态写进
+// request 后用 SetTimer(NULL, 0, ...) 排回创建请求的 UI 线程派发事件，避免工作线程碰
+// VB 实例。AniGIF 的 RemoteLoadFailure 就是 AsyncReadProgress(StatusCode=0) → 
+// CancelAsyncRead + RaiseEvent 这条链；以前 AsyncRead 是 no-op，所以永远不报错。
+
+#define VB6_AR_MAX_BYTES (64 * 1024 * 1024)
+#define VB6_AR_DISP_ASYNC_TYPE 1
+#define VB6_AR_DISP_BYTES_MAX 2
+#define VB6_AR_DISP_BYTES_READ 3
+#define VB6_AR_DISP_PROPERTY_NAME 4
+#define VB6_AR_DISP_STATUS 5
+#define VB6_AR_DISP_STATUS_CODE 6
+#define VB6_AR_DISP_VALUE 7
+
+#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+#define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
+#endif
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
+
+typedef struct Vb6ArWhApi {
+    int inited;
+    int ok;
+    HMODULE mod;
+    HINTERNET (WINAPI *Open)(LPCWSTR, DWORD, LPCWSTR, LPCWSTR, DWORD);
+    HINTERNET (WINAPI *Connect)(HINTERNET, LPCWSTR, INTERNET_PORT, DWORD);
+    HINTERNET (WINAPI *OpenRequest)(HINTERNET, LPCWSTR, LPCWSTR, LPCWSTR,
+                                    LPCWSTR, LPCWSTR*, DWORD);
+    BOOL (WINAPI *SendRequest)(HINTERNET, LPCWSTR, DWORD, LPVOID, DWORD, DWORD, DWORD_PTR);
+    BOOL (WINAPI *ReceiveResponse)(HINTERNET, LPVOID);
+    BOOL (WINAPI *QueryHeaders)(HINTERNET, DWORD, LPCWSTR, LPVOID, LPDWORD, LPDWORD);
+    BOOL (WINAPI *QueryDataAvailable)(HINTERNET, LPDWORD);
+    BOOL (WINAPI *ReadData)(HINTERNET, LPVOID, DWORD, LPDWORD);
+    BOOL (WINAPI *SetOption)(HINTERNET, DWORD, LPVOID, DWORD);
+    BOOL (WINAPI *SetTimeouts)(HINTERNET, int, int, int, int);
+    BOOL (WINAPI *CloseHandle)(HINTERNET);
+    BOOL (WINAPI *CrackUrl)(LPCWSTR, DWORD, DWORD, LPURL_COMPONENTS);
+} Vb6ArWhApi;
+static Vb6ArWhApi g_vb6ArWh;
+
+static int vb6_ar_load_wh(void) {
+    if (g_vb6ArWh.inited) return g_vb6ArWh.ok;
+    g_vb6ArWh.inited = 1;
+    HMODULE m = LoadLibraryW(L"winhttp.dll");
+    if (!m) return 0;
+    g_vb6ArWh.mod = m;
+#define VB6_AR_WH_SYM(field, name) \
+    do { g_vb6ArWh.field = (void*)GetProcAddress(m, name); if (!g_vb6ArWh.field) return 0; } while (0)
+    VB6_AR_WH_SYM(Open, "WinHttpOpen");
+    VB6_AR_WH_SYM(Connect, "WinHttpConnect");
+    VB6_AR_WH_SYM(OpenRequest, "WinHttpOpenRequest");
+    VB6_AR_WH_SYM(SendRequest, "WinHttpSendRequest");
+    VB6_AR_WH_SYM(ReceiveResponse, "WinHttpReceiveResponse");
+    VB6_AR_WH_SYM(QueryHeaders, "WinHttpQueryHeaders");
+    VB6_AR_WH_SYM(QueryDataAvailable, "WinHttpQueryDataAvailable");
+    VB6_AR_WH_SYM(ReadData, "WinHttpReadData");
+    VB6_AR_WH_SYM(SetOption, "WinHttpSetOption");
+    VB6_AR_WH_SYM(SetTimeouts, "WinHttpSetTimeouts");
+    VB6_AR_WH_SYM(CloseHandle, "WinHttpCloseHandle");
+    VB6_AR_WH_SYM(CrackUrl, "WinHttpCrackUrl");
+#undef VB6_AR_WH_SYM
+    g_vb6ArWh.ok = 1;
+    return 1;
+}
+
+static wchar_t* vb6_ar_wcsdup(const wchar_t* s) {
+    if (!s) s = L"";
+    size_t n = wcslen(s) + 1;
+    wchar_t* d = (wchar_t*)malloc(n * sizeof(wchar_t));
+    if (d) memcpy(d, s, n * sizeof(wchar_t));
+    return d;
+}
+
+// ---- AsyncProperty raw IDispatch ----
+typedef struct Vb6AsyncProp {
+    IDispatchVtbl* lpVtbl;
+    LONG ref;
+    int32_t asyncType;
+    int32_t bytesRead;
+    int32_t bytesMax;
+    int32_t statusCode;
+    BSTR propName;
+    BSTR status;
+    unsigned char* data;
+    int32_t dataLen;
+} Vb6AsyncProp;
+
+static const IDispatchVtbl g_vb6AsyncPropVtbl;
+
+static void vb6_ar_prop_free(Vb6AsyncProp* p) {
+    if (!p) return;
+    if (p->propName) SysFreeString(p->propName);
+    if (p->status) SysFreeString(p->status);
+    free(p->data);
+    free(p);
+}
+
+static HRESULT STDMETHODCALLTYPE vb6_ar_prop_qi(IDispatch* This, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (!This) return E_NOINTERFACE;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = This;
+        This->lpVtbl->AddRef(This);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE vb6_ar_prop_addref(IDispatch* This) {
+    Vb6AsyncProp* p = (Vb6AsyncProp*)This;
+    return p ? (ULONG)InterlockedIncrement(&p->ref) : 0;
+}
+
+static ULONG STDMETHODCALLTYPE vb6_ar_prop_release(IDispatch* This) {
+    Vb6AsyncProp* p = (Vb6AsyncProp*)This;
+    if (!p) return 0;
+    LONG n = InterlockedDecrement(&p->ref);
+    if (n <= 0) { vb6_ar_prop_free(p); return 0; }
+    return (ULONG)n;
+}
+
+static HRESULT STDMETHODCALLTYPE vb6_ar_prop_gti_count(IDispatch* This, UINT* pctinfo) {
+    (void)This;
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE vb6_ar_prop_gti(IDispatch* This, UINT iTInfo,
+                                                 LCID lcid, ITypeInfo** ppTInfo) {
+    (void)This; (void)iTInfo; (void)lcid;
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+
+static int vb6_ar_prop_dispid(const wchar_t* name) {
+    if (!name) return 0;
+    if (_wcsicmp(name, L"AsyncType") == 0) return VB6_AR_DISP_ASYNC_TYPE;
+    if (_wcsicmp(name, L"BytesMax") == 0) return VB6_AR_DISP_BYTES_MAX;
+    if (_wcsicmp(name, L"BytesRead") == 0) return VB6_AR_DISP_BYTES_READ;
+    if (_wcsicmp(name, L"PropertyName") == 0) return VB6_AR_DISP_PROPERTY_NAME;
+    if (_wcsicmp(name, L"Status") == 0) return VB6_AR_DISP_STATUS;
+    if (_wcsicmp(name, L"StatusCode") == 0) return VB6_AR_DISP_STATUS_CODE;
+    if (_wcsicmp(name, L"Value") == 0) return VB6_AR_DISP_VALUE;
+    return 0;
+}
+
+static HRESULT STDMETHODCALLTYPE vb6_ar_prop_getids(IDispatch* This, REFIID riid,
+                                                    LPOLESTR* names, UINT cNames,
+                                                    LCID lcid, DISPID* ids) {
+    (void)This; (void)riid; (void)lcid;
+    if (!names || !ids) return E_INVALIDARG;
+    for (UINT i = 0; i < cNames; i++) {
+        int d = vb6_ar_prop_dispid(names[i]);
+        if (!d) return DISP_E_UNKNOWNNAME;
+        ids[i] = (DISPID)d;
+    }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE vb6_ar_prop_invoke(IDispatch* This, DISPID id,
+                                                    REFIID riid, LCID lcid, WORD flags,
+                                                    DISPPARAMS* dp, VARIANT* result,
+                                                    EXCEPINFO* excep, UINT* argErr) {
+    (void)riid; (void)lcid; (void)flags; (void)dp; (void)excep; (void)argErr;
+    Vb6AsyncProp* p = (Vb6AsyncProp*)This;
+    if (!p) return E_POINTER;
+    if (result) VariantInit(result);
+    switch (id) {
+        case VB6_AR_DISP_ASYNC_TYPE:
+            if (result) { result->vt = VT_I4; result->lVal = p->asyncType; }
+            return S_OK;
+        case VB6_AR_DISP_BYTES_MAX:
+            if (result) { result->vt = VT_I4; result->lVal = p->bytesMax; }
+            return S_OK;
+        case VB6_AR_DISP_BYTES_READ:
+            if (result) { result->vt = VT_I4; result->lVal = p->bytesRead; }
+            return S_OK;
+        case VB6_AR_DISP_STATUS_CODE:
+            if (result) { result->vt = VT_I4; result->lVal = p->statusCode; }
+            return S_OK;
+        case VB6_AR_DISP_PROPERTY_NAME:
+            if (result) { result->vt = VT_BSTR; result->bstrVal = SysAllocString(p->propName ? p->propName : L""); }
+            return S_OK;
+        case VB6_AR_DISP_STATUS:
+            if (result) { result->vt = VT_BSTR; result->bstrVal = SysAllocString(p->status ? p->status : L""); }
+            return S_OK;
+        case VB6_AR_DISP_VALUE: {
+            if (!result) return S_OK;
+            if (p->statusCode == 0 || !p->data || p->dataLen <= 0) {
+                /* 错误完成的 Value 在 VB6 中访问会出错；这里交 Empty 让 On Error 处理。 */
+                result->vt = VT_EMPTY;
+                return S_OK;
+            }
+            SAFEARRAY* psa = SafeArrayCreateVector(VT_UI1, 0, (ULONG)p->dataLen);
+            if (!psa) return E_OUTOFMEMORY;
+            void* pv = NULL;
+            if (SUCCEEDED(SafeArrayAccessData(psa, &pv)) && pv) {
+                memcpy(pv, p->data, (size_t)p->dataLen);
+                SafeArrayUnaccessData(psa);
+            }
+            result->vt = (VARTYPE)(VT_ARRAY | VT_UI1);
+            result->parray = psa;
+            return S_OK;
+        }
+        default:
+            return DISP_E_MEMBERNOTFOUND;
+    }
+}
+
+static const IDispatchVtbl g_vb6AsyncPropVtbl = {
+    vb6_ar_prop_qi,
+    vb6_ar_prop_addref,
+    vb6_ar_prop_release,
+    vb6_ar_prop_gti_count,
+    vb6_ar_prop_gti,
+    vb6_ar_prop_getids,
+    vb6_ar_prop_invoke
+};
+
+static Vb6AsyncProp* vb6_ar_prop_new(int32_t asyncType, const wchar_t* propName,
+                                     const wchar_t* status, int32_t statusCode,
+                                     int32_t bytesRead, int32_t bytesMax,
+                                     const unsigned char* data, int32_t dataLen) {
+    Vb6AsyncProp* p = (Vb6AsyncProp*)calloc(1, sizeof(Vb6AsyncProp));
+    if (!p) return NULL;
+    p->lpVtbl = (IDispatchVtbl*)&g_vb6AsyncPropVtbl;
+    p->ref = 1;
+    p->asyncType = asyncType;
+    p->bytesRead = bytesRead;
+    p->bytesMax = bytesMax;
+    p->statusCode = statusCode;
+    p->propName = SysAllocString(propName ? propName : L"");
+    p->status = SysAllocString(status ? status : L"");
+    if (data && dataLen > 0) {
+        p->data = (unsigned char*)malloc((size_t)dataLen);
+        if (p->data) { memcpy(p->data, data, (size_t)dataLen); p->dataLen = dataLen; }
+    }
+    return p;
+}
+
+// ---- request queue (UI thread owns list; worker only fills fields then sets done) ----
+typedef struct Vb6ArReq {
+    struct Vb6ArReq* next;
+    LONG ref;
+    LONG done;
+    volatile LONG canceled;
+    void* me;
+    const vb6_UserControlDesc* desc;
+    BSTR propName;
+    wchar_t* url;
+    int32_t asyncType;
+    int32_t resOk;
+    int32_t resStatus;
+    int32_t resHttpStatus;
+    int32_t resRead;
+    int32_t resMax;
+    unsigned char* resData;
+    int32_t resLen;
+    wchar_t* resText;
+} Vb6ArReq;
+
+static Vb6ArReq* g_vb6ArHead = NULL;
+static UINT_PTR g_vb6ArTimer = 0;
+static Vb6ArReq* g_vb6ArDelivering = NULL;
+static int g_vb6ArPumping = 0;
+
+static void vb6_ar_req_release(Vb6ArReq* r) {
+    if (!r) return;
+    if (InterlockedDecrement(&r->ref) > 0) return;
+    if (r->propName) SysFreeString(r->propName);
+    free(r->url);
+    free(r->resData);
+    free(r->resText);
+    free(r);
+}
+
+static void CALLBACK vb6_ar_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick);
+
+// ---- synchronous fetch on worker thread ----
+static int vb6_ar_fetch_http(const wchar_t* url, unsigned char** outBuf, int32_t* outLen,
+                             int32_t* outHttpStatus, wchar_t** outText,
+                             volatile LONG* canceled) {
+    *outBuf = NULL; *outLen = 0; *outHttpStatus = 0; *outText = NULL;
+    if (!vb6_ar_load_wh()) { *outText = vb6_ar_wcsdup(L"WinHTTP unavailable"); return 0; }
+    int ok = 0;
+    wchar_t* urlCopy = vb6_ar_wcsdup(url);
+    wchar_t* host = NULL;
+    wchar_t* path = NULL;
+    HINTERNET hs = NULL, hc = NULL, hr = NULL;
+    unsigned char* buf = NULL;
+    size_t cap = 0;
+    size_t len = 0;
+    if (!urlCopy) goto done;
+    URL_COMPONENTS uc;
+    memset(&uc, 0, sizeof(uc));
+    uc.dwStructSize = sizeof(uc);
+    uc.dwSchemeLength = (DWORD)-1;
+    uc.dwHostNameLength = (DWORD)-1;
+    uc.dwUrlPathLength = (DWORD)-1;
+    uc.dwExtraInfoLength = (DWORD)-1;
+    if (!g_vb6ArWh.CrackUrl(urlCopy, 0, 0, &uc)) { *outText = vb6_ar_wcsdup(L"Invalid URL"); goto done; }
+    if (uc.nScheme != INTERNET_SCHEME_HTTP && uc.nScheme != INTERNET_SCHEME_HTTPS) {
+        *outText = vb6_ar_wcsdup(L"Unsupported URL scheme"); goto done;
+    }
+    host = (wchar_t*)calloc((size_t)uc.dwHostNameLength + 1, sizeof(wchar_t));
+    if (!host || !uc.lpszHostName) { *outText = vb6_ar_wcsdup(L"Invalid URL host"); goto done; }
+    memcpy(host, uc.lpszHostName, (size_t)uc.dwHostNameLength * sizeof(wchar_t));
+    DWORD pathLen = uc.dwUrlPathLength + uc.dwExtraInfoLength;
+    path = (wchar_t*)calloc((size_t)pathLen + 2, sizeof(wchar_t));
+    if (!path) goto done;
+    if (uc.lpszUrlPath && uc.dwUrlPathLength) {
+        memcpy(path, uc.lpszUrlPath, (size_t)uc.dwUrlPathLength * sizeof(wchar_t));
+    }
+    if (uc.lpszExtraInfo && uc.dwExtraInfoLength) {
+        memcpy(path + uc.dwUrlPathLength, uc.lpszExtraInfo, (size_t)uc.dwExtraInfoLength * sizeof(wchar_t));
+    }
+    if (!path[0]) wcscpy(path, L"/");
+
+    hs = g_vb6ArWh.Open(L"Microsoft VB6 AsyncRead",
+                        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
+    if (!hs) hs = g_vb6ArWh.Open(L"Microsoft VB6 AsyncRead",
+                                 WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, 0);
+    if (!hs) { *outText = vb6_ar_wcsdup(L"WinHttpOpen failed"); goto done; }
+    {
+        DWORD prot = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+        if (!g_vb6ArWh.SetOption(hs, WINHTTP_OPTION_SECURE_PROTOCOLS, &prot, sizeof(prot))) {
+            prot = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+            g_vb6ArWh.SetOption(hs, WINHTTP_OPTION_SECURE_PROTOCOLS, &prot, sizeof(prot));
+        }
+    }
+    g_vb6ArWh.SetTimeouts(hs, 5000, 5000, 10000, 20000);
+    hc = g_vb6ArWh.Connect(hs, host, uc.nPort, 0);
+    if (!hc) { *outText = vb6_ar_wcsdup(L"WinHttpConnect failed"); goto done; }
+    DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+    hr = g_vb6ArWh.OpenRequest(hc, L"GET", path, NULL, NULL, NULL, flags);
+    if (!hr) { *outText = vb6_ar_wcsdup(L"WinHttpOpenRequest failed"); goto done; }
+    {
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        g_vb6ArWh.SetOption(hr, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+    }
+    if (!g_vb6ArWh.SendRequest(hr, NULL, 0, NULL, 0, 0, 0)) {
+        *outText = vb6_ar_wcsdup(L"WinHttpSendRequest failed"); goto done;
+    }
+    if (InterlockedCompareExchange(canceled, 1, 1) == 1) {
+        *outText = vb6_ar_wcsdup(L"Canceled"); goto done;
+    }
+    if (!g_vb6ArWh.ReceiveResponse(hr, NULL)) {
+        *outText = vb6_ar_wcsdup(L"WinHttpReceiveResponse failed"); goto done;
+    }
+    DWORD status = 0, sz = sizeof(status);
+    g_vb6ArWh.QueryHeaders(hr, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                           WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+    *outHttpStatus = (int32_t)status;
+    {
+        wchar_t stext[256];
+        DWORD ssz = sizeof(stext);
+        stext[0] = 0;
+        g_vb6ArWh.QueryHeaders(hr, WINHTTP_QUERY_STATUS_TEXT, WINHTTP_HEADER_NAME_BY_INDEX,
+                               stext, &ssz, WINHTTP_NO_HEADER_INDEX);
+        wchar_t tmp[320];
+        if (status >= 400) swprintf(tmp, 320, L"HTTP %lu %ls", (unsigned long)status, stext);
+        else swprintf(tmp, 320, L"%ls", stext);
+        *outText = vb6_ar_wcsdup(tmp);
+    }
+    if (status < 200 || status >= 400) goto done;  /* HTTP 错误视为异步读失败 */
+    for (;;) {
+        if (InterlockedCompareExchange(canceled, 1, 1) == 1) {
+            *outText = vb6_ar_wcsdup(L"Canceled"); goto done;
+        }
+        DWORD avail = 0;
+        if (!g_vb6ArWh.QueryDataAvailable(hr, &avail)) {
+            *outText = vb6_ar_wcsdup(L"WinHttpQueryDataAvailable failed"); goto done;
+        }
+        if (avail == 0) break;
+        if (len + (size_t)avail > VB6_AR_MAX_BYTES) {
+            *outText = vb6_ar_wcsdup(L"Response too large"); goto done;
+        }
+        if (len + (size_t)avail + 1 > cap) {
+            size_t ncap = cap ? cap * 2 : 8192;
+            while (ncap < len + (size_t)avail + 1) ncap *= 2;
+            if (ncap > VB6_AR_MAX_BYTES + 1) ncap = VB6_AR_MAX_BYTES + 1;
+            unsigned char* nb = (unsigned char*)realloc(buf, ncap);
+            if (!nb) { *outText = vb6_ar_wcsdup(L"Out of memory"); goto done; }
+            buf = nb; cap = ncap;
+        }
+        DWORD got = 0;
+        if (!g_vb6ArWh.ReadData(hr, buf + len, avail, &got)) {
+            *outText = vb6_ar_wcsdup(L"WinHttpReadData failed"); goto done;
+        }
+        if (got == 0) break;
+        len += got;
+    }
+    *outBuf = buf; *outLen = (int32_t)len; buf = NULL;
+    ok = 1;
+done:
+    if (hr) g_vb6ArWh.CloseHandle(hr);
+    if (hc) g_vb6ArWh.CloseHandle(hc);
+    if (hs) g_vb6ArWh.CloseHandle(hs);
+    free(buf);
+    free(host);
+    free(path);
+    free(urlCopy);
+    return ok;
+}
+
+static wchar_t* vb6_ar_file_path(const wchar_t* url) {
+    if (_wcsnicmp(url, L"file://", 7) != 0) return vb6_ar_wcsdup(url);
+    const wchar_t* p = url + 7;
+    wchar_t* out;
+    size_t i;
+    if (p[0] == L'/') {
+        p++;  /* file:///C:/... -> C:/... */
+        out = vb6_ar_wcsdup(p);
+        if (!out) return NULL;
+        for (i = 0; out[i]; i++) if (out[i] == L'/') out[i] = L'\\';
+        return out;
+    }
+    /* file://server/share/... -> \\server\share\... */
+    size_t n = wcslen(p) + 3;
+    out = (wchar_t*)calloc(n, sizeof(wchar_t));
+    if (!out) return NULL;
+    out[0] = L'\\'; out[1] = L'\\';
+    memcpy(out + 2, p, (wcslen(p) + 1) * sizeof(wchar_t));
+    for (i = 2; out[i]; i++) if (out[i] == L'/') out[i] = L'\\';
+    return out;
+}
+
+static int vb6_ar_fetch_file(const wchar_t* url, unsigned char** outBuf, int32_t* outLen,
+                             wchar_t** outText, volatile LONG* canceled) {
+    *outBuf = NULL; *outLen = 0; *outText = NULL;
+    wchar_t* path = vb6_ar_file_path(url);
+    if (!path || !path[0]) { free(path); *outText = vb6_ar_wcsdup(L"Invalid path"); return 0; }
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(path);
+    if (h == INVALID_HANDLE_VALUE) { *outText = vb6_ar_wcsdup(L"File not found"); return 0; }
+    LARGE_INTEGER li;
+    if (!GetFileSizeEx(h, &li) || li.QuadPart < 0 || li.QuadPart > VB6_AR_MAX_BYTES) {
+        CloseHandle(h);
+        *outText = vb6_ar_wcsdup(L"Invalid file size");
+        return 0;
+    }
+    size_t total = (size_t)li.QuadPart;
+    unsigned char* buf = total ? (unsigned char*)malloc(total) : NULL;
+    if (total && !buf) { CloseHandle(h); *outText = vb6_ar_wcsdup(L"Out of memory"); return 0; }
+    size_t off = 0;
+    while (off < total) {
+        if (InterlockedCompareExchange(canceled, 1, 1) == 1) {
+            CloseHandle(h); free(buf); *outText = vb6_ar_wcsdup(L"Canceled"); return 0;
+        }
+        DWORD want = (DWORD)((total - off) > 0x100000 ? 0x100000 : (total - off));
+        DWORD got = 0;
+        if (!ReadFile(h, buf + off, want, &got, NULL) || got == 0) {
+            CloseHandle(h); free(buf); *outText = vb6_ar_wcsdup(L"Read failed"); return 0;
+        }
+        off += got;
+    }
+    CloseHandle(h);
+    *outBuf = buf; *outLen = (int32_t)total;
+    return 1;
+}
+
+static DWORD WINAPI vb6_ar_worker(LPVOID param) {
+    Vb6ArReq* r = (Vb6ArReq*)param;
+    unsigned char* data = NULL;
+    int32_t len = 0;
+    int32_t httpStatus = 0;
+    wchar_t* text = NULL;
+    int ok;
+    if (_wcsnicmp(r->url, L"http://", 7) == 0 || _wcsnicmp(r->url, L"https://", 8) == 0)
+        ok = vb6_ar_fetch_http(r->url, &data, &len, &httpStatus, &text, &r->canceled);
+    else
+        ok = vb6_ar_fetch_file(r->url, &data, &len, &text, &r->canceled);
+    r->resOk = ok;
+    r->resHttpStatus = httpStatus;
+    r->resStatus = ok ? 6 : 0;  /* vbAsyncStatusCodeEndDownloadData / Error */
+    r->resRead = ok ? len : 0;
+    r->resMax = ok ? len : 0;
+    r->resData = data;
+    r->resLen = ok ? len : 0;
+    if (!text) text = vb6_ar_wcsdup(ok ? L"Download complete" : L"Error");
+    r->resText = text;
+    InterlockedExchange(&r->done, 1);
+    vb6_ar_req_release(r);  /* worker ref */
+    return 0;
+}
+
+static void vb6_ar_deliver(Vb6ArReq* r) {
+    vb6_UCRec* owner = vb6_uc_findByInstance(r->me);
+    if (!owner || owner->desc != r->desc || !owner->desc) return;
+    const vb6_UserControlDesc* desc = owner->desc;
+    g_vb6ArDelivering = r;
+    if (desc->asyncReadProgress) {
+        Vb6AsyncProp* p = vb6_ar_prop_new(r->asyncType, r->propName, r->resText,
+                                          r->resStatus, r->resRead, r->resMax,
+                                          r->resOk ? r->resData : NULL,
+                                          r->resOk ? r->resLen : 0);
+        if (p) {
+            void* pv = (void*)p;
+            desc->asyncReadProgress(owner->me, &pv);
+            vb6_ar_prop_release(p);
+        }
+    }
+    if (InterlockedCompareExchange(&r->canceled, 1, 1) != 1 && desc->asyncReadComplete) {
+        Vb6AsyncProp* p = vb6_ar_prop_new(r->asyncType, r->propName, r->resText,
+                                          r->resStatus, r->resRead, r->resMax,
+                                          r->resOk ? r->resData : NULL,
+                                          r->resOk ? r->resLen : 0);
+        if (p) {
+            void* pv = (void*)p;
+            desc->asyncReadComplete(owner->me, &pv);
+            vb6_ar_prop_release(p);
+        }
+    }
+    g_vb6ArDelivering = NULL;
+}
+
+static void vb6_ar_pump(void) {
+    if (g_vb6ArPumping) return;
+    g_vb6ArPumping = 1;
+    for (;;) {
+        Vb6ArReq** pp = &g_vb6ArHead;
+        Vb6ArReq* hit = NULL;
+        while (*pp) {
+            if (InterlockedCompareExchange(&(*pp)->done, 1, 1) == 1) {
+                hit = *pp;
+                *pp = hit->next;
+                hit->next = NULL;
+                break;
+            }
+            pp = &(*pp)->next;
+        }
+        if (!hit) break;
+        vb6_ar_deliver(hit);
+        vb6_ar_req_release(hit);  /* UI ref */
+    }
+    g_vb6ArPumping = 0;
+    if (!g_vb6ArHead && g_vb6ArTimer) {
+        KillTimer(NULL, g_vb6ArTimer);
+        g_vb6ArTimer = 0;
+    }
+}
+
+static void CALLBACK vb6_ar_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick) {
+    (void)hwnd; (void)msg; (void)id; (void)tick;
+    vb6_ar_pump();
+}
+
+void vb6_UC_AsyncReadStart(const wchar_t* url, int32_t asyncType,
+                           const wchar_t* propertyName, int32_t flags) {
+    (void)flags;
+    if (!url || !url[0]) return;
+    vb6_UCRec* cur = vb6_ucCurrent;
+    if (!cur || !cur->desc || !cur->me) return;
+    Vb6ArReq* r = (Vb6ArReq*)calloc(1, sizeof(Vb6ArReq));
+    if (!r) return;
+    r->ref = 2;  /* UI list + worker */
+    r->me = cur->me;
+    r->desc = cur->desc;
+    r->propName = SysAllocString(propertyName ? propertyName : L"");
+    r->url = vb6_ar_wcsdup(url);
+    r->asyncType = asyncType;
+    if (!r->url) { vb6_ar_req_release(r); return; }
+    Vb6ArReq** tail = &g_vb6ArHead;
+    while (*tail) tail = &(*tail)->next;
+    *tail = r;
+    if (g_vb6ArTimer == 0) g_vb6ArTimer = SetTimer(NULL, 0, 15, vb6_ar_timer_proc);
+    HANDLE th = CreateThread(NULL, 0, vb6_ar_worker, r, 0, NULL);
+    if (th) {
+        CloseHandle(th);
+    } else {
+        r->resOk = 0; r->resStatus = 0;
+        r->resText = vb6_ar_wcsdup(L"CreateThread failed");
+        InterlockedExchange(&r->done, 1);
+        vb6_ar_req_release(r);  /* worker ref */
+    }
+}
+
+void vb6_UC_AsyncReadCancel(const wchar_t* propertyName) {
+    vb6_UCRec* cur = vb6_ucCurrent;
+    if (!cur || !propertyName) return;
+    if (g_vb6ArDelivering && g_vb6ArDelivering->me == cur->me &&
+        g_vb6ArDelivering->desc == cur->desc && g_vb6ArDelivering->propName &&
+        _wcsicmp(g_vb6ArDelivering->propName, propertyName) == 0) {
+        InterlockedExchange(&g_vb6ArDelivering->canceled, 1);
+    }
+    for (Vb6ArReq* r = g_vb6ArHead; r; r = r->next) {
+        if (r->me == cur->me && r->desc == cur->desc && r->propName &&
+            _wcsicmp(r->propName, propertyName) == 0) {
+            InterlockedExchange(&r->canceled, 1);
+        }
+    }
 }

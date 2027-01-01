@@ -1748,6 +1748,21 @@ if (hasUcClick) {
 } else {
     c_.emitLine("static void vb6_" + ctl + "_ucHostClick(void* me) { (void)me; }");
 }
+// b983: UserControl.AsyncRead 的 Progress/Complete 事件回调包装。
+// 只有 .ctl 真写了对应事件过程才发包装并在 desc 里挂非零槽；与 Click 同形，
+// 生成的事件过程形参是 (me, void** AsyncProp)，RTL 回调时直接转交。
+const bool hasAsyncReadProgress = hasProc("UserControl_AsyncReadProgress");
+const bool hasAsyncReadComplete = hasProc("UserControl_AsyncReadComplete");
+if (hasAsyncReadProgress) {
+    c_.emitLine("static void vb6_" + ctl + "_ucHostAsyncReadProgress(void* me, void** AsyncProp) {");
+    c_.emitLine("    vb6_" + ctl + "_UserControl_AsyncReadProgress((" + clsShort + "*)me, AsyncProp);");
+    c_.emitLine("}");
+}
+if (hasAsyncReadComplete) {
+    c_.emitLine("static void vb6_" + ctl + "_ucHostAsyncReadComplete(void* me, void** AsyncProp) {");
+    c_.emitLine("    vb6_" + ctl + "_UserControl_AsyncReadComplete((" + clsShort + "*)me, AsyncProp);");
+    c_.emitLine("}");
+}
 // 账 #305 第四百卅三刀: UC 自身 GotFocus/LostFocus 转发 thunk。只有 .ctl 真写了这两个事件
 // 才发 (无则不 emit 函数、desc 也不加槽 ⇒ C 补 0 ⇒ 无焦点事件的 UC emit 逐字节不变)。
 const bool hasGotFocus  = hasProc("UserControl_GotFocus");
@@ -1867,6 +1882,14 @@ if (hasLostFocus) {
                 + "  /* Paul Caton 回调末私有方法 */");
     c_.emitLine("    , " + std::to_string(ucWindowless)
                 + "  /* .ctl Windowless=-1 ⇒ UserControl.hWnd 源码返回 0 */");
+    // b983: AsyncReadProgress / AsyncReadComplete 两个槽 (只许追加到末尾, 与结构体同序)。
+    c_.emitLine("    , " + (hasAsyncReadProgress
+                ? ("vb6_" + ctl + "_ucHostAsyncReadProgress")
+                : std::string("NULL"))
+                + ", " + (hasAsyncReadComplete
+                ? ("vb6_" + ctl + "_ucHostAsyncReadComplete")
+                : std::string("NULL"))
+                + "  /* b983: UserControl.AsyncRead Progress/Complete 事件槽 */");
     c_.emitLine("};");
         c_.emitLine("void vb6_" + ctl + "_RegisterHost(void) { vb6_UC_Register(&vb6_" + ctl + "_ucHostDesc); }");
         // Fix <vbeclipse> rev14: 让每个 .ctl 在**本模块的 init 函数**里自注册宿主描述。

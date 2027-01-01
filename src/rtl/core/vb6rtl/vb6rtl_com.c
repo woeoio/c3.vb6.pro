@@ -3004,9 +3004,11 @@ void vb6_UserControl_Refresh(void) {
     vb6_UC_RefreshCurrent();
 }
 
-// UserControl.CancelAsyncRead: async read unimplemented, no-op.
+// b983: UserControl.CancelAsyncRead: 交给 uc_host.c 的异步请求表按
+// (当前 UserControl 实例, PropertyName) 标记取消；下载线程随后被丢弃，
+// 被取消的请求不再补发 AsyncReadComplete。
 void vb6_UserControl_CancelAsyncRead(BSTR propName) {
-    (void)propName;
+    vb6_UC_AsyncReadCancel((const wchar_t*)propName);
 }
 
 // 账 #305 第49刀 (VBWebView2): `UserControl.Print sLabel` → vb6_UserControl_Print(BSTR)。
@@ -3166,13 +3168,13 @@ double vb6_UserControl_ScaleYRaw(double y, int32_t fromScale, int32_t toScale) {
     return vb6_ScaleUnitY(y, vb6_ucContainerModeOrSelf(fromScale), vb6_ucContainerModeOrSelf(toScale));
 }
 
-// UserControl.AsyncRead: no container/async message pump in compiled form, so
-// real async reads are unavailable; record as no-op (symmetric with
-// CancelAsyncRead). Callers depending on UserControl_AsyncReadComplete simply
-// skip the async image load; the rest of the control is unaffected.
+// b983: UserControl.AsyncRead 真正发起异步读取 (WinHTTP/本地文件在后台线程，
+// 结果经 UI 线程定时器派发 UserControl_AsyncReadProgress / AsyncReadComplete)。
+// 发起时 vb6_ucCurrent 是当前 UserControl 实例，由 uc_host.c 记录归属并回调 desc。
 void vb6_UserControl_AsyncRead(BSTR url, int32_t asyncType, BSTR propertyName,
                                int32_t flags) {
-    (void)url; (void)asyncType; (void)propertyName; (void)flags;
+    vb6_UC_AsyncReadStart((const wchar_t*)url, asyncType,
+                          (const wchar_t*)propertyName, flags);
 }
 
 // UserControl.PropertyChanged: notify container "property changed". No container

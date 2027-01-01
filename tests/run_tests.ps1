@@ -1390,6 +1390,16 @@ $script:GuiCases = @(
        Mode = "self"; WindowTitle = "B953ImageCombo";
        DataFiles = @("il_red.bmp", "il_green.bmp", "il_blue.bmp");
        Needles = @("B953-IMAGECOMBO-OK=1", "B953-DONE=1") },
+    # b983: UserControl.AsyncRead 真异步读取 (worker + UI 定时器派发事件).
+    # 第一段读不存在的本地文件 -> Progress(StatusCode=0) -> CancelAsyncRead -> Failed；
+    # 被取消的请求不得再补发 Complete (DUP-COMPLETE-COUNT=0)。第二段读 probe.gif ->
+    # Progress(6) -> Complete: BytesRead=32, Value 是 Byte 数组。
+    @{ Name = "b983_async_read"; Vbp = "$Tests\b983_async_read\B983.vbp";
+       Arch = "x86"; Mode = "self"; WindowTitle = "B983AsyncRead";
+       DataFiles = @("probe.gif");
+       Needles = @("B983-START", "B983-FAIL-CODE=0", "B983-FAIL-BYTESREAD=0",
+                  "B983-PROGRESS-CODE=6", "B983-OK-BYTES=32", "B983-OK-ISARRAY=1",
+                  "B983-DUP-COMPLETE-COUNT=0", "B983-DONE") },
     # TeeChart Pro v5 官方示例 (厂商源码已复制进 tests\TeeChartChartDisplay, 不依赖本机安装路径)。
     # C30-10 第十九刀：TeeChart.TChart 已是内置控件，**不再加载 TeeChart5.ocx** ——
     # 以前靠 RequiresFiles 把“CI 缺商业 OCX”做成 SKIP（本地有 OCX 才跑），现在两边都真跑。
@@ -4059,6 +4069,21 @@ function Test-B982UdtNdArrayCopy {
     Write-Host -NoNewline "  [STATIC] udt-nd-array-copy-b982 ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b982_udt_nd_array_copy.ps1" 2>&1
     # fixture registration for vbp_fixture_census: tests\b982_udt_nd_array_copy.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-B983AsyncRead {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] async-read-b983 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b983_async_read.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b983_async_read\B983.vbp
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -22011,6 +22036,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-AniGifUcCompat }
     if (Enter-StaticShard) { Test-B981StrConvUdtFixed }
     if (Enter-StaticShard) { Test-B982UdtNdArrayCopy }
+    if (Enter-StaticShard) { Test-B983AsyncRead }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

@@ -358,7 +358,22 @@ typedef struct vb6_UserControlDesc {
     // C3 的 UC 实现上恒有宿主子窗，Hwnd 全局供 RTL 内部使用；源码表达式另走
     // vb6_UC_VisibleHwnd()，按本槽决定返回 0 还是宿主句柄。
     int32_t     windowless;
+
+    // ---- b983: UserControl.AsyncRead 的事件回调槽 (只许追加到末尾) ----
+    // AsyncReadProgress / AsyncReadComplete 的形参是 AsyncProperty 对象指针的地址
+    // (生成码形参是 void** AsyncProp，体内 *AsyncProp 是 IDispatch*)。RTL 的后台
+    // 下载线程把结果排回 UI 线程后，用当前实例记录里的 desc 调这两个槽。
+    // 旧 cgen 对不写这两个事件的 UC 不发 ⇒ C 补 0 ⇒ 行为逐字节不变。
+    void      (*asyncReadProgress)(void* me, void** asyncProp);
+    void      (*asyncReadComplete)(void* me, void** asyncProp);
 } vb6_UserControlDesc;
+
+// b983: UserControl.AsyncRead/CancelAsyncRead 的宿主入口 (实现在 uc_host.c)。
+// 调用发生时 vb6_ucCurrent 是发起请求的 UserControl 实例；后台线程只做下载，
+// 结果由该线程的 SetTimer(NULL,...) 回调排回 UI 线程再发 Progress/Complete。
+void vb6_UC_AsyncReadStart(const wchar_t* url, int32_t asyncType,
+                           const wchar_t* propertyName, int32_t flags);
+void vb6_UC_AsyncReadCancel(const wchar_t* propertyName);
 
 // .ctl module self-registration (type name case-insensitive, duplicate ignored)
 void vb6_UC_Register(const vb6_UserControlDesc* desc);
