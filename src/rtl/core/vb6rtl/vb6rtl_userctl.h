@@ -357,6 +357,12 @@ void vb6_UC_SetMousePointer(int32_t pointer);
    vb6_UserControl_Font 之上 (VB6 里这两个属性就是 Font 对象的 Bold/Underline)。 */
 extern int16_t vb6_UserControl_FontBold;
 extern int16_t vb6_UserControl_FontUnderline;
+/* b975 (AnimatedChart): UserControl.FontName / UserControl.FontSize (StdFont 快捷属性) 的读槽。
+   定义见 vb6rtl_com.c; 写侧 vb6_UC_SetFontName / vb6_UC_SetFontSize 会把两格与 Font 对象同步。 */
+extern float vb6_UserControl_FontSize;
+extern BSTR  vb6_UserControl_FontName;
+void vb6_UC_SetFontSize(double size);
+void vb6_UC_SetFontName(const wchar_t* name);
 /* `Set UserControl.Font = v` / `UserControl.FontBold = v` 的代码生成侧入口:
    写全局并立刻把派生 HFONT 选进当前 paint DC (VB6 的 hDC 立即吃新字体)。 */
  void vb6_UC_SetFont(void* font);

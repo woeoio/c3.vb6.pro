@@ -235,6 +235,31 @@ void SemanticAnalyzer::registerConstant(ConstDecl& decl) {
                     }
                     return false;
                 }
+                // b975: 嵌套的常量表达式 (三四个常量 Or 起来的 OFS_FILE_SAVE_FLAGS,
+                // AnimatedChart modDialog.bas:66)。此前只折字面量/单常量, 左边一出现
+                // BinaryExpr 就整体不折 ⇒ 该 Const 停在 Variant, 使用点 (.flags = 常量)
+                // 被包成 vb6_VariantToLong(常量宏) → C2440 int→vb6_VARIANT。
+                // 与下列 bin43 的运算符口径一致 (算术 + 位运算), 递归求值。
+                if (auto* nb = dynamic_cast<BinaryExpr*>(e)) {
+                    int64_t nl = 0, nr = 0;
+                    if (!fold43(nb->left.get(), &nl) || !fold43(nb->right.get(), &nr))
+                        return false;
+                    switch (nb->op) {
+                        case BinaryOp::Or:  *out = nl | nr; return true;
+                        case BinaryOp::And: *out = nl & nr; return true;
+                        case BinaryOp::Xor: *out = nl ^ nr; return true;
+                        case BinaryOp::Add: *out = nl + nr; return true;
+                        case BinaryOp::Sub: *out = nl - nr; return true;
+                        case BinaryOp::Mul: *out = nl * nr; return true;
+                        case BinaryOp::IntDiv:
+                            if (nr == 0) return false;
+                            *out = nl / nr; return true;
+                        case BinaryOp::Mod:
+                            if (nr == 0) return false;
+                            *out = nl % nr; return true;
+                        default: return false;
+                    }
+                }
                 return false;
             };
             if (bin43->op == BinaryOp::Concat) {

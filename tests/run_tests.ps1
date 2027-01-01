@@ -4006,6 +4006,21 @@ function Test-NewEnumOfCompat {
     }
 }
 
+# b975-b979: AnimatedChart 编译/生成码/透明 Label 背景补齐静态门
+function Test-AnimatedChartCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] animatedchart-b975 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b975_animatedchart.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-DeclAliasGuard {
     $script:total++
     Write-Host -NoNewline "  [STATIC] decl_alias_guard ... "
@@ -21225,6 +21240,23 @@ Test-Vbp 'b192_format_literal_x86' "$Tests\b192_format_literal\B192Res.vbp" $b19
     )
     Add-BasTest "b961_adodb_raw" "$Tests\b961_adodb_raw.bas" $b961AdoExpected
     Add-BasTest "b961_adodb_raw_x86" "$Tests\b961_adodb_raw.bas" $b961AdoExpected -Arch "x86"
+    # b975-b978: AnimatedChart 提取的运行时回归 (String 算术/Mod、Val 4 位十六进制回绕、
+    # 带 BSTR 字段 UDT 的 Collection.Add 深快照、Format 千位逗号)。
+    $b975AnimatedExpected = @(
+        "B975-STR-SUB=6",
+        "B975-STR-MOD=6",
+        "B975-STR-MUL=21",
+        "B975-STR-ADD=9",
+        "B975-VAL4=-1",
+        "B975-VALCA=-13824",
+        "B975-VAL5=65536",
+        "B975-UDT1=1|Bar 1",
+        "B975-UDT2=2|Bar 2",
+        "B975-FORMAT=1,706",
+        "B975-DONE"
+    )
+    Add-BasTest "b975_animatedchart_runtime" "$Tests\b975_animatedchart_runtime.bas" $b975AnimatedExpected
+    Add-BasTest "b975_animatedchart_runtime_x86" "$Tests\b975_animatedchart_runtime.bas" $b975AnimatedExpected -Arch "x86"
 
     # B5 回归: 本工程类实例**变量**传进晚绑定 COM 实参 (Dictionary.Add).
     # 修复前实测 `Dim h As bHello: d.Add "x", h` → 0xC0000005 (裸 vb6_cls_bHello*
@@ -21907,6 +21939,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-UcDesignPaintDataGridHoverCompat }
     if (Enter-StaticShard) { Test-NewEnumMemidCompat }
     if (Enter-StaticShard) { Test-NewEnumOfCompat }
+    if (Enter-StaticShard) { Test-AnimatedChartCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

@@ -163,6 +163,39 @@ static void vb6_uc_applyFontNow(void) {
 
 void vb6_UC_SetFont(void* font) {
     vb6_UserControl_Font = (vb6_ComIface_Font*)font;
+    /* b975: FontName/FontSize 读槽跟 Font 对象同步 (Set UserControl.Font = other 之后读回一致) */
+    if (vb6_UserControl_Font) {
+        vb6_UserControl_FontSize = vb6_UserControl_Font->Size;
+        vb6_UserControl_FontName = vb6_UserControl_Font->Name;
+    }
+    vb6_uc_applyFontNow();
+}
+
+/* b975 (AnimatedChart): `UserControl.FontSize = v` / `UserControl.FontName = v` ——
+   VB6 里是 UserControl.Font.Size / .Name 的快捷属性 (StdFont)。写进 Font 对象本体
+   (Print / TextWidth / TextHeight / 选进 DC 的 HFONT 全以它为准), 同步读槽全局, 并当场
+   应用到当前绘图 DC + 宿主窗口字体 (vb6_uc_applyFontNow 同时 SelectObject + WM_SETFONT 同步)。 */
+void vb6_UC_SetFontSize(double size) {
+    if (!(size >= 1.0)) size = 1.0;
+    if (size > 512.0) size = 512.0;
+    if (vb6_UserControl_Font) vb6_UserControl_Font->Size = (float)size;
+    else vb6_UserControl_FontObj.Size = (float)size;
+    vb6_UserControl_FontSize = (float)size;
+    vb6_uc_applyFontNow();
+}
+
+void vb6_UC_SetFontName(const wchar_t* name) {
+    BSTR nb;
+    if (!name) name = L"";
+    nb = SysAllocString(name);
+    if (!nb) return;
+    /* FontObj.Name 与 vb6_UserControl_Font->Name: 当前 Font 就是共享 ambient 时只写一格,
+       否则两格都指向同一枚新 BSTR (旧 BSTR 不释放: 可能来自 Bag/调用方借出的 Font 对象, 不夺所有权)。 */
+    vb6_UserControl_FontObj.Name = nb;
+    if (vb6_UserControl_Font) vb6_UserControl_Font->Name = nb;
+    vb6_UserControl_FontName = nb;
+    /* HFONT 缓存键只含 (font 指针, Size, Bold, Underline) 不含 Name —— 同名尺寸换字体会命中旧句柄。 */
+    vb6_ucHfCacheN = 0;
     vb6_uc_applyFontNow();
 }
 
@@ -501,6 +534,47 @@ static void vb6_uc_composeBelow(HWND hwnd, HDC memDC, int32_t cw, int32_t ch, in
 // 把本 UC 画进 target。composeBelow=1: target 是本窗自己的窗口 DC (WM_PAINT),
 // 透明 UC 需要先把下层合成进 DIB; composeBelow=0: 正被别的窗口画进它的 DIB
 // (WM_PRINTCLIENT), 下层内容已经在目标 DC 里, 透明 UC 只画自己。
+/* b979 (AnimatedChart lblInfo): 把宿主 AutoRedraw 表面里 child 当前矩形那一块直接
+   贴回屏幕（只补背景，不画文字）。UC 宿主有 WS_CLIPCHILDREN，普通 GetDC 会挖掉子窗
+   矩形，所以这里临时摘掉该样式取 DC，贴完立即还原（不触发宿主重绘，避免在控件
+   MouseUp/定时器里同步 UpdateWindow(宿主) 重入 DrawChart 造成闪白/崩溃）。
+   child 可以是隐藏的（此时窗口矩形仍有效，用来在显示透明 Label 前先铺好底）。 */
+int vb6_UC_RepaintChildBackdrop(HWND child) {
+    if (!child) return 0;
+    HWND host = GetParent(child);
+    if (!host) return 0;
+    vb6_UCRec* r = vb6_uc_findByHwnd(host);
+    if (!r || !r->adSurf.memDC) return 0;
+    RECT rl;
+    GetWindowRect(child, &rl);
+    MapWindowPoints(NULL, host, (POINT*)&rl, 2);
+    int lw = rl.right - rl.left, lh = rl.bottom - rl.top;
+    if (lw <= 0 || lh <= 0) return 0;
+    LONG_PTR style = GetWindowLongPtrW(host, GWL_STYLE);
+    int hadClip = (style & WS_CLIPCHILDREN) != 0;
+    if (hadClip) SetWindowLongPtrW(host, GWL_STYLE, style & ~WS_CLIPCHILDREN);
+    HDC dc = GetDC(host);
+    int ok = 0;
+    if (dc) {
+        ok = (int)BitBlt(dc, rl.left, rl.top, lw, lh,
+                         r->adSurf.memDC, rl.left, rl.top, SRCCOPY);
+        ReleaseDC(host, dc);
+    }
+    if (hadClip) SetWindowLongPtrW(host, GWL_STYLE, style);
+    return ok;
+}
+
+static void vb6_uc_syncTransparentLabels(HWND host, vb6_UCRec* r) {
+    if (!host || !r || !r->adSurf.memDC) return;
+    for (HWND ch = GetWindow(host, GW_CHILD); ch; ch = GetWindow(ch, GW_HWNDNEXT)) {
+        if (!GetPropW(ch, L"VB6_BackStyle0") || !IsWindowVisible(ch)) continue;
+        if (vb6_UC_RepaintChildBackdrop(ch)) {
+            InvalidateRect(ch, NULL, TRUE);
+            UpdateWindow(ch);
+        }
+    }
+}
+
 static void vb6_uc_paintInto(HWND hwnd, vb6_UCRec* r, HDC target,
                              int32_t cw, int32_t ch, int composeBelow) {
     if (getenv("C3_AD_TRACE")) {
@@ -901,6 +975,10 @@ static LRESULT CALLBACK vb6_uc_wndproc_core(HWND hwnd, UINT msg, WPARAM wParam, 
                              (int32_t)(crc.bottom - crc.top), 1);
             vb6_UC_PaintLeave();
             EndPaint(hwnd, &ps);
+            /* b979: 宿主重绘完成后，把透明 Label 下方那一条从 adSurf 重新贴一遍，
+               再让 Label 只画字（WM_CTLCOLORSTATIC 回 HOLLOW）—— 否则 WS_CLIPCHILDREN
+               会让 Label 里永远留着上一帧的旧像素。 */
+            vb6_uc_syncTransparentLabels(hwnd, r);
             return 0;
         }
         /* 账 #492: 被父窗口/兄弟窗口的 PRF_CHILDREN 合成时走这里。目标 DC 里
@@ -950,6 +1028,15 @@ static LRESULT CALLBACK vb6_uc_wndproc_core(HWND hwnd, UINT msg, WPARAM wParam, 
             HWND child = (HWND)lParam;
             if (!child) break;
             HDC hdc = (HDC)wParam;
+            if (GetPropW(child, L"VB6_BackStyle0")) {
+                // b979 (AnimatedChart lblInfo): 透明 Label 必须回空刷 + 透明背景模式，
+                // 与 vb6_ApplyCtlColorStatic 同一口径；否则 STATIC 会用实心刷把
+                // 控件下方 UC 画面糊掉。背景刷新见 vb6_SetControlVisible 的
+                // UC 透明 Label 分支（先隐 label→父宿主重绘→再显示 label）。
+                SetTextColor(hdc, vb6_ColorToColorRef(vb6_GetControlForeColor((void*)child)));
+                SetBkMode(hdc, TRANSPARENT);
+                return (LRESULT)GetStockObject(HOLLOW_BRUSH);
+            }
             COLORREF fg = vb6_ColorToColorRef(vb6_GetControlForeColor((void*)child));
             COLORREF bg = vb6_ColorToColorRef(vb6_GetControlBackColor((void*)child));
             SetTextColor(hdc, fg);

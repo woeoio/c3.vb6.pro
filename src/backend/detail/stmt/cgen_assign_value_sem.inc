@@ -497,6 +497,36 @@
             || value.compare(0, 18, "vb6_ComGetDoubleProp(") == 0);
         if (valueIsBareComResult) {
             std::string unwrapped = "vb6_VariantFromComResult(" + value + ")";
+            /* b975 (AnimatedChart): 目标是一个 UDT 变量 (`Dim oItem As ChartItem` +
+               `oItem = cItems(ColNumber + 1)`)。VB6 把 UDT 当值装进 Variant (Collection.Add 的
+               vb6_ComPackUdt = SAFEARRAY(VT_UI1) 字节快照), 晚绑定 Item 交回的是装着那枚
+               字节数组的堆 VARIANT*。此前按「未知目标」直落 `oItem = <void*>` → C2440
+               "无法从 void* 转换为 vb6_type_ChartItem" (8 处)。RTL 侧 vb6_ComUnpackUdt 反向
+               memcpy 进目标结构体并吃回堆 VARIANT* (按目标 sizeof 截断/补零)。 */
+            {
+                std::string udtTgt = target;
+                if (udtTgt.compare(0, 4, "me->") == 0) udtTgt = udtTgt.substr(4);
+                if (udtTgt.size() > 4 && udtTgt[0] == '(' && udtTgt[1] == '*'
+                    && udtTgt.back() == ')') {
+                    udtTgt = udtTgt.substr(2, udtTgt.size() - 3);
+                }
+                std::string loUdt = udtTgt;
+                std::transform(loUdt.begin(), loUdt.end(), loUdt.begin(), ::tolower);
+                if (knownUdtVars_.count(loUdt)) {
+                    std::string tgtUdtT = inferUdtTypeOfExpr(*node.target);
+                    auto itDup = udtBstrFields_.find(tgtUdtT);
+                    if (itDup != udtBstrFields_.end() && !itDup->second.empty()
+                        && tgtUdtT.rfind("vb6_type_", 0) == 0) {
+                        c_.emitLine("vb6_ComUnpackUdtOwned(&(" + target + "), (int32_t)sizeof(" + target
+                                    + "), " + value + ", vb6_udtDup_" + tgtUdtT.substr(9)
+                                    + ");  /* UDT <- Variant(SAFEARRAY bytes, 深拷贝 BSTR) */");
+                    } else {
+                        c_.emitLine("vb6_ComUnpackUdt(&(" + target + "), (int32_t)sizeof(" + target
+                                    + "), " + value + ");  /* UDT <- Variant(SAFEARRAY bytes) */");
+                    }
+                    return;
+                }
+            }
             std::string tgtCt124;
             if (!currentReturnVar_.empty() && target == currentReturnVar_
                 && !currentReturnCType_.empty()) {

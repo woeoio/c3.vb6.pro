@@ -479,9 +479,19 @@ void vb6_SetLabelBackStyle(void* hwnd, int32_t val) {
     if (!hwnd) return;
     if (val == 0) {
         SetPropW((HWND)hwnd, L"VB6_BackStyle0", (HANDLE)1);
-        LONG exStyle = GetWindowLongW((HWND)hwnd, GWL_EXSTYLE);
-        exStyle |= WS_EX_TRANSPARENT;
-        SetWindowLongW((HWND)hwnd, GWL_EXSTYLE, exStyle);
+        /* b979 (AnimatedChart lblInfo): 放在 VB6_UserControlHost 里的透明 Label 不能加
+         * WS_EX_TRANSPARENT —— 宿主是 WS_CLIPCHILDREN 的窗口化 UC，扩展透明会让 STATIC
+         * 在宿主反复 BitBlt 期间始终不落屏（实测加/去该位：去位+重绘即显示白色数值）。
+         * 透明效果改由 WM_CTLCOLORSTATIC 的 HOLLOW_BRUSH + TRANSPARENT BK 模式达成；
+         * 普通窗体上的 Label 维持原样。 */
+        wchar_t parCls[64] = {0};
+        HWND par = GetParent((HWND)hwnd);
+        if (par) GetClassNameW(par, parCls, 64);
+        if (_wcsicmp(parCls, L"VB6_UserControlHost") != 0) {
+            LONG exStyle = GetWindowLongW((HWND)hwnd, GWL_EXSTYLE);
+            exStyle |= WS_EX_TRANSPARENT;
+            SetWindowLongW((HWND)hwnd, GWL_EXSTYLE, exStyle);
+        }
         InvalidateRect((HWND)hwnd, NULL, TRUE);
     } else {
         RemovePropW((HWND)hwnd, L"VB6_BackStyle0");

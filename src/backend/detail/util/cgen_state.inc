@@ -500,6 +500,12 @@ std::unordered_map<std::string, std::string> moduleNewVarOwners_;
         int64_t align = 1;  // 自然对齐（定长串 2、数值 min(宽度,4)）
     };
     std::unordered_map<std::string, std::vector<UdtMemberLayout>> udtLayout_;
+    // b977 (AnimatedChart): UDT 里的 BSTR 成员名（键 = "vb6_type_<名>"）。
+    // vb6_ComPackUdt 的字节快照只 memcpy 指针；Collection.Add 快照后调用方复用
+    // 同一枚局部 UDT 变量（`oChartItem.XAxisDescription = "Bar " & X`）会把旧
+    // BSTR 释放，快照里的指针悬空 ⇒ 取回后 X 轴标签变成残片。有 BSTR 成员的
+    // UDT 发射 vb6_udtDup_<名> 深拷贝助手，打包/解包走它。
+    std::unordered_map<std::string, std::vector<std::string>> udtBstrFields_;
     // 布局求和；false = 该 UDT 没有可用布局（调用方退回 sizeof）。
     bool udtLayoutSum(const std::string& ctype, int64_t& lenOut, int64_t& lenBOut) const;
 

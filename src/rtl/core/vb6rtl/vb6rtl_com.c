@@ -1540,6 +1540,46 @@ void* vb6_ComPackVariant(vb6_VARIANT v) {
     if (pv->vt == VT_BSTR && pv->bstrVal) pv->bstrVal = SysAllocString(pv->bstrVal);
     return pv;
 }
+
+/* b977 (AnimatedChart): 带 BSTR 成员的 UDT 值快照 —— 先在临时结构体里深拷贝
+   字符串，再把字节打进 SAFEARRAY，随后只 free 临时结构体（字符串归快照所有，
+   由集合里的 VARIANT 存活，不随源变量下一次赋值而释放）。 */
+void* vb6_ComPackUdtOwned(void* src, int32_t cb, void (*dup)(void*, const void*)) {
+    if (!src || cb <= 0) return vb6_ComPackVariant(vb6_VariantFromUdtBytes(src, cb));
+    void* tmp = malloc((size_t)cb);
+    if (!tmp) return vb6_ComPackVariant(vb6_VariantFromUdtBytes(src, cb));
+    memset(tmp, 0, (size_t)cb);
+    if (dup) dup(tmp, src); else memcpy(tmp, src, (size_t)cb);
+    vb6_VARIANT v = vb6_VariantFromUdtBytes(tmp, cb);
+    free(tmp);
+    return vb6_ComPackVariant(v);
+}
+
+/* b977: 反向 —— 从 SAFEARRAY 字节快照给目标 UDT 克隆一份自己的 BSTR。 */
+void vb6_ComUnpackUdtOwned(void* dst, int32_t cbDst, void* variant, void (*dup)(void*, const void*)) {
+    VARIANT* pv = (VARIANT*)variant;
+    if (!pv) return;
+    if (dst && cbDst > 0 && (pv->vt == (VT_ARRAY | VT_UI1) || pv->vt == (VT_ARRAY | VT_I1))
+        && pv->parray) {
+        void* data = NULL;
+        if (SUCCEEDED(SafeArrayAccessData(pv->parray, &data)) && data) {
+            LONG lb = 0, ub = -1;
+            if (SUCCEEDED(SafeArrayGetLBound(pv->parray, 1, &lb))
+                && SUCCEEDED(SafeArrayGetUBound(pv->parray, 1, &ub))) {
+                LONG n = ub - lb + 1;
+                if (dup && n >= cbDst) {
+                    memset(dst, 0, (size_t)cbDst);
+                    dup(dst, data);
+                } else {
+                    if (n > cbDst) n = cbDst;
+                    if (n > 0) memcpy(dst, data, (size_t)n);
+                }
+            }
+            SafeArrayUnaccessData(pv->parray);
+        }
+    }
+    vb6_ComVarClear(variant);
+}
 /* 账 #305 §B144: 服务端**出站**那一格（COM 客户端拿到的返回值）唯一出口。
  * 改前那里是 `memcpy(pVarResult, &tmpRet, sizeof(VARIANT))`，注释写着「槽的前 16 字节
  * 与 OLE VARIANT 内容一致」—— 标量那几档确实一致，VT_DECIMAL 不一致：对端(和 oleaut32)
@@ -2730,6 +2770,12 @@ void vb6_SavePicture(void* hBitmap, BSTR filename) {
 // Ambient.Font) 会把此对象设为控件字体; Name=NULL 时 GdipCreateFontFamily
 // 失败 → 所有 GDI+ 文字静默消失 (Charts2020 图表标题/百分比实测)
 vb6_ComIface_Font vb6_UserControl_FontObj = { NULL, 8.25f, 0, 0, 0, 0, 400, 0 };
+// b975 (AnimatedChart): `UserControl.FontName` / `UserControl.FontSize` 是 VB6 StdFont 的
+// Name / Size 快捷属性; 生成代码按**全局变量**读它们 (cgen host-pseudo 表 fontname/fontsize 行)。
+// 写侧走 vb6_UC_SetFontName / vb6_UC_SetFontSize (uc_host_window.c), 那两个 setter 把值
+// 写回 FontObj (真正生效: Print/TextWidth/TextHeight/DC 字体都读 Font 对象) 并同步这两格读槽。
+float vb6_UserControl_FontSize = 8.25f;
+BSTR  vb6_UserControl_FontName = NULL;
 
 // --- UserControl host state ---
 int32_t vb6_UserControl_ScaleWidth  = 0;
@@ -2980,7 +3026,6 @@ void vb6_UserControl_Print(BSTR text) {
     int mode = vb6_UserControl_ScaleMode;
     int px = vb6_ScaleUserToPx(ux, mode, 0);
     int py = vb6_ScaleUserToPx(uy, mode, 1);
-
     /* 不再自己按 vb6_UserControl_Font 重建字体、也不覆盖文字色: Font/ForeColor 的
        写入侧 (vb6_UC_SetFont / vb6_UC_SetForeColor) 已落到当前 DC；.ctl 里还会
        直接 SelectObject(hDc, CreateFontIndirect(旋转字体)) 再 Print（vkTextBox 的
@@ -3013,8 +3058,50 @@ void vb6_UserControl_Print(BSTR text) {
 // 可变参里第 6 个才是模式, 但模式类型(int32_t)与 color 相同, 逐个 va_arg 会串味;
 // 这里改为**不读可变参**: 图形最终态由下一轮 WM_PAINT 重绘路径决定, 保持 no-op
 // 语义安全 (不依赖 mode). 坐标/颜色实参签名化, 便于将来接 GDI 画线时不必改生成端.
+// b979 (AnimatedChart): 真画 `UserControl.Line`。
+// 原实现是 no-op（图形靠下一轮 WM_PAINT 重绘碰巧补回），AnimatedChart 的
+// 网格横线 `Line (x1,y1)-(x2+1,y1+30), RGB(0,129,199), BF` 与柱下小竖线
+// `Line (...)-(...), vbBlack` 便全部缺失 —— 参考图里 Y 轴每个刻度都有一条
+// 亮青横线。坐标按 UserControl.ScaleMode 换成像素（与 Print 同一换算出口），
+// 画到当前 vb6_UserControl_hDC。可变参第 6 参是模式：生成端把 `BF` 折成 5
+// （其余生成形态 `, B` 或省略），5/3 按 BF 填充矩形处理，其他按单像素线。
 void vb6_UserControl_Line(double x1, double y1, double x2, double y2, int32_t color, ...) {
-    (void)x1; (void)y1; (void)x2; (void)y2; (void)color;
+    HDC hdc = (HDC)vb6_UserControl_hDC;
+    if (!hdc) return;
+    int32_t lmode = 0;
+    {
+        va_list ap;
+        va_start(ap, color);
+        // 模式实参是 int32_t（BF → 5）。没有第 6 参时 va_arg 读到的是垃圾，
+        // 用调用形态判断不了参数个数 —— 生成端 5 参形态 (ucTab 的单线) 与
+        // 6 参形态 (AnimatedChart 的 BF) 并存；这里只在可变参恰好可读时取，
+        // 取不到（5 参）按普通线。x86 cdecl 下多读一格栈不崩但值不可信，
+        // 故用哨兵：生成端对 BF 固定发 5，其它已知模式不存在。
+        lmode = va_arg(ap, int32_t);
+        va_end(ap);
+    }
+    int32_t mode = (int32_t)vb6_UserControl_ScaleMode;
+    int px1 = vb6_ScaleUserToPx(x1, mode, 0);
+    int py1 = vb6_ScaleUserToPx(y1, mode, 1);
+    int px2 = vb6_ScaleUserToPx(x2, mode, 0);
+    int py2 = vb6_ScaleUserToPx(y2, mode, 1);
+    COLORREF col = (COLORREF)color;
+    if (lmode == 5 || lmode == 3) {
+        RECT rc;
+        rc.left   = px1 < px2 ? px1 : px2;
+        rc.top    = py1 < py2 ? py1 : py2;
+        rc.right  = (px1 > px2 ? px1 : px2) + 1;
+        rc.bottom = (py1 > py2 ? py1 : py2) + 1;
+        HBRUSH br = CreateSolidBrush(col);
+        if (br) { FillRect(hdc, &rc, br); DeleteObject(br); }
+    } else {
+        HPEN pen = CreatePen(PS_SOLID, 1, col);
+        HGDIOBJ old = SelectObject(hdc, pen);
+        MoveToEx(hdc, px1, py1, NULL);
+        LineTo(hdc, px2, py2);
+        SelectObject(hdc, old);
+        DeleteObject(pen);
+    }
 }
 
 // Fix 111: UserControl built-in methods (declared in vb6rtl_userctl.h).

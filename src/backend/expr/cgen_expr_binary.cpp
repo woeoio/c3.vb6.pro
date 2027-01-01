@@ -1466,6 +1466,14 @@ void CCodeGen::visit(BinaryExpr& node) {
     // 放大整数 (cyVal = 值×10000) 只存在于 VT_CY 的 VARIANT 里, 由读取侧除回来
     // (rtl: vb6_VariantToDouble / vb6_Format 的 vb6_vtCurrency 分支)。
 
+    // b978 (AnimatedChart): VB6 允许 String 直接参与算术 (`oChartItem.ItemID - 1`，
+    // ItemID="1" ⇒ 0)。C 侧 BSTR 是 wchar_t*，裸发 `-` 成了指针算术/`Mod` 拿地址取余
+    // （实测 10 根柱只出现 Colors(6)/Colors(0) 两种颜色）。字符串操作数先按 VB6 规则
+    // 转数值：vb6_CDbl 的 _Generic BSTR 档走 vb6_CDblBSTR（非数字抛 Err 13，同 VB6）。
+    if (node.op == BinaryOp::Mod) {
+        if (inferExprType(*node.left) == Vb6Type::String) left = "vb6_CDbl(" + left + ")";
+        if (inferExprType(*node.right) == Vb6Type::String) right = "vb6_CDbl(" + right + ")";
+    }
     // Fix 108b: VB6 Mod 的语义是"操作数先转 Long 再取余"; C 的 % 不接受浮点
     // 操作数 (C2296). 这里显式取整, 与 VB6 一致.
     if (node.op == BinaryOp::Mod) {
@@ -1529,6 +1537,11 @@ void CCodeGen::visit(BinaryExpr& node) {
         if (inferExprType(*node.right) == Vb6Type::LongPtr
             && right.compare(0, 10, "(intptr_t)") != 0)
             right = "(intptr_t)(" + right + ")";
+        // b978 (AnimatedChart): 同上，字符串操作数按数值参与 + - * /。
+        if (inferExprType(*node.left) == Vb6Type::String && left.compare(0, 10, "vb6_CDbl(") != 0)
+            left = "vb6_CDbl(" + left + ")";
+        if (inferExprType(*node.right) == Vb6Type::String && right.compare(0, 10, "vb6_CDbl(") != 0)
+            right = "vb6_CDbl(" + right + ")";
     }
 
     if (const char* widenC = mixedSignWidenCType(inferExprType(*node.left),

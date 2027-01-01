@@ -1049,6 +1049,10 @@ intptr_t __stdcall vb6_di_GetTextColor(intptr_t hDC) {
 intptr_t __stdcall vb6_di_GetTextExtentPoint32W(intptr_t hDC, intptr_t lpsz, intptr_t cbString, void* lpSize) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))GetTextExtentPoint32W)(hDC, lpsz, cbString, lpSize);
 }
+/* GetTextExtentPoint32A (AnimatedChart basTextRot.bas:69 — ANSI 声明, 生成端传 _ansi 字节串 + LenB) */
+intptr_t __stdcall vb6_di_GetTextExtentPoint32A(intptr_t hDC, intptr_t lpsz, intptr_t cbString, void* lpSize) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, void*))GetTextExtentPoint32A)(hDC, lpsz, cbString, lpSize);
+}
 /* GetTextMetricsW */
 intptr_t __stdcall vb6_di_GetTextMetricsW(intptr_t hDC, void* lpMetrics) {
     return ((intptr_t (WINAPI *)(intptr_t, void*))GetTextMetricsW)(hDC, lpMetrics);

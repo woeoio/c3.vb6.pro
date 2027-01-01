@@ -210,13 +210,37 @@ int vb6_GetControlVisible(void* hwnd) {
     return IsWindowVisible((HWND)hwnd) ? -1 : 0;  // VB6: True=-1
 }
 
+extern int vb6_UC_RepaintChildBackdrop(void* childHwnd);
+
 void vb6_SetControlVisible(void* hwnd, int visible) {
     void* ctlObj = hwnd;
     if (vb6_OcxHost_SetVisible(ctlObj, visible ? 1 : 0))
         return;   /* OCX 控件: 有窗口 ShowWindow, windowless 只改站点标记 */
     hwnd = vb6_CtlWin(hwnd);
     if (!hwnd) return;
-    ShowWindow((HWND)hwnd, visible ? SW_SHOW : SW_HIDE);
+    if (visible) {
+        /* b979 (AnimatedChart lblInfo): UC 宿主 (WS_CLIPCHILDREN) 里的透明 Label
+           (BackStyle=0) 不能在 Show 时同步贴底色/UpdateWindow —— DrawChart 会在
+           画完之前先 `lblInfo.Visible = True`，此刻宿主 AutoRedraw 表面刚 Cls 成
+           空白，同步落一帧就会把白色底盒直接糊到屏幕上（hover 时闪白，等下一次
+           宿主 WM_PAINT 才消失）。这里只显示窗口并让宿主失效排队重绘；底色与文字
+           统一由宿主 WM_PAINT 末尾的 vb6_uc_syncTransparentLabels 按最终表面补齐。
+           普通控件/普通窗体维持原路径。 */
+        HWND h = (HWND)hwnd;
+        HWND par = GetParent(h);
+        wchar_t pc[64] = {0};
+        if (par && GetPropW(h, L"VB6_BackStyle0")) GetClassNameW(par, pc, 64);
+        if (par && _wcsicmp(pc, L"VB6_UserControlHost") == 0) {
+            ShowWindow(h, SW_SHOW);
+            InvalidateRect(par, NULL, FALSE);
+        } else {
+            ShowWindow(h, SW_SHOW);
+            InvalidateRect(h, NULL, TRUE);
+            UpdateWindow(h);
+        }
+    } else {
+        ShowWindow((HWND)hwnd, SW_HIDE);
+    }
 }
 
 int vb6_GetControlEnabled(void* hwnd) {

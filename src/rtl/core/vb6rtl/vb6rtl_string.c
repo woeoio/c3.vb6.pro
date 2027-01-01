@@ -552,7 +552,7 @@ double vb6_Val(BSTR s) {
         else if (c1 == L'O' || c1 == L'o') { base = 8; q = pw + 2; }
         else { base = 8; q = pw + 1; }          /* 裸 & = 八进制 */
         unsigned long long v = 0;
-        int any = 0, over = 0;
+        int any = 0, over = 0, ndig = 0;
         for (;; q++) {
             int d;
             if (*q >= L'0' && *q <= L'9') d = (int)(*q - L'0');
@@ -561,6 +561,7 @@ double vb6_Val(BSTR s) {
             else break;
             if (d >= base) break;               /* "&8" 的首位就是停点 */
             any = 1;
+            ndig++;
             /* ② 的边界是真机 M4/M5: 17 个 F / 22 个七 ⇒ **Err 6**（溢出），
                而 10 个 F / 11 个七（值 < 2^64）只是 mod 2^32 后的结果。 */
             if (v > (0xFFFFFFFFFFFFFFFFull - (unsigned)d) / (unsigned)base) over = 1;
@@ -571,6 +572,13 @@ double vb6_Val(BSTR s) {
             return 0.0;
         }
         if (!any) return 0.0;
+        /* 账 #AnimatedChart: VB6 手册 Val 示例 `Val("&HFFFF")` 返回 -1（不是 65535）——
+           整数字面量档先按**位数**定宽：&H ≤4 位 / &O ≤6 位落 Integer，16 位有符号回绕；
+           5~8 位十六进制（或 >6 位八进制）才落 Long，32 位有符号回绕。
+           AnimatedChart 的 DoGradient 正是靠 `Val("&h" & Hex(r) & "00")` 拿到
+           &HCA00 ⇒ -13824 再写进 TRIVERTEX.Red(Integer)；旧写法给 51712 触发 Err 6。 */
+        if (base == 16 && ndig <= 4) return (double)(int16_t)(uint16_t)v;
+        if (base == 8 && ndig <= 6 && v <= 0xFFFFull) return (double)(int16_t)(uint16_t)v;
         return (double)(int32_t)(uint32_t)v;    /* ③ mod 2^32 再按有符号看 */
     }
     // 简化: 转为窄字符串用strtod

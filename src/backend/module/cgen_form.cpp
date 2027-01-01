@@ -584,7 +584,17 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 collect291 = [&](const FrmControl& parent, int& mid,
                                  const std::string& rootExpr, const std::string& containerLower) {
                     for (const auto& child : parent.children) {
-                        if (capOf291(child) == "-") continue;   // 分隔符不占号
+                        if (capOf291(child) == "-") {
+                            // b975 (AnimatedChart): 分隔符不占命令 id (emitMenuItem 发 MF_SEPARATOR、
+                            // 不加编号), 但**仍要登记根表达式 + id 0**。此前直接 continue ⇒
+                            // `mnuSeperator.Visible = True` 在 makeCtrlHwndArg 里查无此项, 退回
+                            // `vb6_hwnd_mnuSeperator` 两参 → vb6_SetMenuVisible(hwnd, val) C2198
+                            // "参数太少" (三参签名是 HMENU, menuId, val)。与容器自身同口径 (id 0)。
+                            const std::string sl = Symbol::toLower(child.controlName);
+                            knownMenuItemRootExpr_[sl] = rootExpr;
+                            knownMenuIds_[sl] = 0;
+                            continue;
+                        }
                         const std::string cl = Symbol::toLower(child.controlName);
                         knownMenuItemRootExpr_[cl] = rootExpr;
                         if (!child.children.empty()) {
@@ -1381,9 +1391,63 @@ void CCodeGen::emitDesignerControlDecls(const FrmFormDesc& frmDesc, DocumentKind
                 // (对照: ucCaption/ucTabStrip/ucFolder 各有 CreateDesign*, ucTab = 0)
                 // ⇒ `vb6_hwnd_lblCaption` 恒 NULL, 而 `ucTab.ToolTip` setter 是
                 // `lblCaption.ToolTipText = NewToolTip` ⇒ 对 NULL 写属性 0xC0000005。
-                c_.emitLine("    vb6_hwnd_" + cIdent(child.controlName) + " = vb6_UC_CreateDesignLabel("
+                // b979 (AnimatedChart): lblInfo 是 AutoSize=-1 / BackStyle=0 / Tahoma 9 的
+                // 透明 Label。旧分支建完窗口后只发 Visible，Autosize/Font/透明全丢：
+                // 选中柱时 Caption="1,706" 被裁成 1 个字的竖条。改走与嵌套子控件同一枚
+                // CreateDesignLabelIn（带 alignment/autosize），并补字体/透明/前景/底色。
+                const std::string lblSlot = "vb6_hwnd_" + cIdent(child.controlName);
+                c_.emitLine("    " + lblSlot + " = vb6_UC_CreateDesignLabelIn("
                     + std::to_string(iprop("Left", 0)) + ", " + std::to_string(iprop("Top", 0)) + ", "
-                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 400)) + ");");
+                    + std::to_string(iprop("Width", 2000)) + ", " + std::to_string(iprop("Height", 400))
+                    + ", (void*)vb6_UserControl_hWnd, " + std::to_string(iprop("Alignment", 0))
+                    + ", " + std::to_string(iprop("AutoSize", 0)) + ");");
+                emitDesignerFontProps(child, lblSlot);
+                for (const auto& blk : child.propertyBlocks) {
+                    if (_stricmp(blk.blockName.c_str(), "Font") != 0) continue;
+                    std::string nm = "MS Sans Serif";
+                    double sz = 8.25;
+                    long weight = 400, bBold = 0, bItalic = 0, bUnder = 0, bStrike = 0;
+                    auto it = blk.properties.find("Name");
+                    if (it != blk.properties.end()) {
+                        nm = it->second.rawText;
+                        if (nm.size() >= 2 && nm.front() == '"' && nm.back() == '"')
+                            nm = nm.substr(1, nm.size() - 2);
+                    }
+                    it = blk.properties.find("Size");
+                    if (it != blk.properties.end())
+                        sz = (it->second.type == FrmValueType::Float) ? it->second.floatValue : (double)it->second.intValue;
+                    it = blk.properties.find("Weight");
+                    if (it != blk.properties.end()) weight = (long)it->second.intValue;
+                    it = blk.properties.find("Bold");
+                    if (it != blk.properties.end()) bBold = (long)it->second.intValue;
+                    it = blk.properties.find("Italic");
+                    if (it != blk.properties.end()) bItalic = (long)it->second.intValue;
+                    it = blk.properties.find("Underline");
+                    if (it != blk.properties.end()) bUnder = (long)it->second.intValue;
+                    it = blk.properties.find("Strikethrough");
+                    if (it != blk.properties.end()) bStrike = (long)it->second.intValue;
+                    if (weight >= 700) bBold = -1;
+                    c_.emitLine("    vb6_SetControlFontNameW((void*)" + lblSlot + ", L\"" + escapeWideCString(nm) + "\");");
+                    c_.emitLine("    vb6_SetControlFontSize((void*)" + lblSlot + ", " + floatSingleLiteral(sz, 4) + ");");
+                    c_.emitLine("    vb6_SetControlFontBold((void*)" + lblSlot + ", " + std::to_string(bBold ? 1 : 0) + ");");
+                    c_.emitLine("    vb6_SetControlFontItalic((void*)" + lblSlot + ", " + std::to_string(bItalic ? 1 : 0) + ");");
+                    c_.emitLine("    vb6_SetControlFontUnderline((void*)" + lblSlot + ", " + std::to_string(bUnder ? 1 : 0) + ");");
+                    c_.emitLine("    vb6_SetControlFontStrikethrough((void*)" + lblSlot + ", " + std::to_string(bStrike ? 1 : 0) + ");");
+                }
+                {
+                    auto bsIt = child.properties.find("BackStyle");
+                    if (bsIt != child.properties.end() && bsIt->second.type == FrmValueType::Integer
+                        && bsIt->second.intValue == 0)
+                        c_.emitLine("    vb6_SetLabelBackStyle((void*)" + lblSlot + ", 0);  /* design BackStyle=Transparent */");
+                    auto bcIt = child.properties.find("BackColor");
+                    if (bcIt != child.properties.end() && bcIt->second.type == FrmValueType::Integer)
+                        c_.emitLine("    vb6_SetControlBackColor((void*)" + lblSlot + ", "
+                                    + std::to_string((int)bcIt->second.intValue) + ");  /* design BackColor */");
+                    auto fcIt = child.properties.find("ForeColor");
+                    if (fcIt != child.properties.end() && fcIt->second.type == FrmValueType::Integer)
+                        c_.emitLine("    vb6_SetControlForeColor((void*)" + lblSlot + ", "
+                                    + std::to_string((int)fcIt->second.intValue) + ");  /* design ForeColor */");
+                }
                 madeKid = true;
             } else if (!noKids && child.controlType == FrmControlType::Image) {
                 // 同上: **VB.Image** (ucTab.imgIcon)。`ucTab.Icon` setter 写它。

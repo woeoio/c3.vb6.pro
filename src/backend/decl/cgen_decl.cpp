@@ -605,6 +605,33 @@ void CCodeGen::visit(TypeDecl& node) {
 
     h_.dedent();
     h_.emitLine("} vb6_type_" + typeName + ";");
+    /* b977 (AnimatedChart): UDT 里 As String 的成员是 BSTR 指针。逐字节快照
+       (Collection.Add 的 UDT 编组) 必须给这些成员各自分配一份新 BSTR，否则源
+       变量下一次赋值释放旧串后，快照里的指针悬空。只对确有 BSTR 成员的 UDT
+       发助手；无串 UDT 的路径逐字节不变。 */
+    {
+        std::vector<std::string> bstrFields;
+        for (auto& member : node.members) {
+            if (member->arraySize || member->isArrayDynamic) continue;
+            if (member->type && member->type->kind == ASTNodeKind::FixedStringTypeRef) continue;
+            if (mapTypeRef(member->type.get()) == "BSTR")
+                bstrFields.push_back(cIdent(member->name));
+        }
+        if (!bstrFields.empty()) {
+            const std::string lk = "vb6_type_" + typeName;
+            udtBstrFields_[lk] = bstrFields;
+            h_.emitLine("static __inline void vb6_udtDup_" + typeName
+                        + "(void* d, const void* s) {");
+            h_.indent();
+            h_.emitLine("vb6_type_" + typeName + "* dst = (vb6_type_" + typeName + "*)d;");
+            h_.emitLine("const vb6_type_" + typeName + "* src = (const vb6_type_" + typeName + "*)s;");
+            h_.emitLine("*dst = *src;");
+            for (const auto& f : bstrFields)
+                h_.emitLine("dst->" + f + " = src->" + f + " ? SysAllocString(src->" + f + ") : NULL;");
+            h_.dedent();
+            h_.emitLine("}");
+        }
+    }
     h_.emitLine("#endif");
     if (hasPack) {
         h_.emitLine("#pragma pack(pop)");

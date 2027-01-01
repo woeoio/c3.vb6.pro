@@ -1897,6 +1897,18 @@ std::string CCodeGen::comPackScalarVsVariant(const std::string& packFn,
 std::string CCodeGen::packArgValue(const std::string& packFn,
                                    const std::string& expr,
                                    const ASTNode* argAst) const {
+    /* b977 (AnimatedChart): 带 BSTR 成员的 UDT 做 COM 实参 / Collection.Add
+       快照时走深拷贝打包 —— 裸 vb6_ComPackUdt 只 memcpy 指针，源变量复用后
+       快照悬空（AnimatedChart 的 X 轴标签只剩残片）。普通 UDT 仍走原宏。 */
+    if (packFn == "vb6_ComPackUdt" && argAst) {
+        const std::string udtT = inferUdtTypeOfExpr(*static_cast<const Expr*>(argAst));
+        auto itB = udtBstrFields_.find(udtT);
+        if (itB != udtBstrFields_.end() && !itB->second.empty()
+            && udtT.rfind("vb6_type_", 0) == 0) {
+            return "vb6_ComPackUdtOwned(&(" + expr + "), (int32_t)sizeof(" + expr
+                   + "), vb6_udtDup_" + udtT.substr(9) + ")";
+        }
+    }
     // b879: 晚绑定 COM 调用里的「整体动态数组」实参 —— 如 CompositionNodes
     // `node(i).kernel.buffer.render_thumbnail node(i).thumbnail(), ...`。VB6 数组只能按引用
     // 传递，对端是 VB6 工程类时会 Erase/ReDim 并出站回写；必须把载体槽地址包成

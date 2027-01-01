@@ -1590,6 +1590,9 @@ std::string CCodeGen::builtinNoParamTableFormalCType(const std::string& callee, 
         // 此前这一位没有登记 ⇒ 裸送 float ⇒ C2440 (ucSlider.c TextW = ...)。
         {"vb6_UserControl_TextWidth", {"BSTR"}},
         {"vb6_UserControl_TextHeight", {"BSTR"}},
+        // b976 (AnimatedChart): `UserControl.Print (X)` (X As Long) —— RTL 原型
+        // `void vb6_UserControl_Print(BSTR)`; 没这一行时数值实参裸递当 BSTR 指针 (X=0 ⇒ NULL)。
+        {"vb6_UserControl_Print", {"BSTR"}},
         {"vb6_GetSetting",    {"BSTR", "BSTR", "BSTR", "BSTR"}},   // (app, section, key[, default])
         {"vb6_SaveSetting",   {"BSTR", "BSTR", "BSTR", "BSTR"}},   // (app, section, key, setting)
         {"vb6_DeleteSetting", {"BSTR", "BSTR", "BSTR"}},           // (app, section[, key])

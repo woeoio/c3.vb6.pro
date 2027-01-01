@@ -415,6 +415,32 @@ void vb6_ComVarFree(void* variant) {
     free(variant);  // 不调用VariantClear, 对象引用已转移给调用方
 }
 
+/* b975 (AnimatedChart): vb6_ComPackUdt 的反向。
+   `oItem = cItems(i)` (oItem As ChartItem, VB6 Public Type 值): Add 时 comPackExpr 把
+   (*cItem) 的字节经 vb6_VariantFromUdtBytes → vb6_ComPackVariant 打成 SAFEARRAY(VT_UI1)
+   存进 Collection (VariantCopy); Item 交回的是装着同名 SAFEARRAY 的堆 VARIANT*。这里按
+   目标 sizeof 把字节拷回结构体 (多于目标截断、少于目标只拷实有字节, 不写越界), 再按
+   vb6_ComVarClear 的约定清并 free 那枚堆块。非字节数组档 (Empty/Null 等) 什么都不写, 仅回收。 */
+void vb6_ComUnpackUdt(void* dst, int32_t cbDst, void* variant) {
+    VARIANT* pv = (VARIANT*)variant;
+    if (!pv) return;
+    if (dst && cbDst > 0 && (pv->vt == (VT_ARRAY | VT_UI1) || pv->vt == (VT_ARRAY | VT_I1))
+        && pv->parray) {
+        void* data = NULL;
+        if (SUCCEEDED(SafeArrayAccessData(pv->parray, &data)) && data) {
+            LONG lb = 0, ub = -1;
+            if (SUCCEEDED(SafeArrayGetLBound(pv->parray, 1, &lb))
+                && SUCCEEDED(SafeArrayGetUBound(pv->parray, 1, &ub))) {
+                LONG n = ub - lb + 1;
+                if (n > cbDst) n = cbDst;
+                if (n > 0) memcpy(dst, data, (size_t)n);
+            }
+            SafeArrayUnaccessData(pv->parray);
+        }
+    }
+    vb6_ComVarClear(variant);
+}
+
 /* ucTreeView (2026-11-06): `X Is <晚绑定调用结果>` 的身份出口。
  * vb6_ComCall / vb6_ComCallByDispid 交回的是**堆上 VARIANT*** (VT_DISPATCH),
  * 里面装的是 vb6_ComObject 包装器; 而 `Is` 的另一侧是裸实例指针。两档地址直接

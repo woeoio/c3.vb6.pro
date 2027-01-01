@@ -270,6 +270,8 @@ void vb6_ComVarClear(void* variant);
 
 // 仅释放VARIANT结构体, 不清除内容 (对象引用已转移给调用方)
 void vb6_ComVarFree(void* variant);
+/* b975 (AnimatedChart): UDT <- 晚绑定结果 (SAFEARRAY(VT_UI1) 字节快照) 反解, 见 vb6com_pack.c */
+void vb6_ComUnpackUdt(void* dst, int32_t cbDst, void* variant);
 
 // 一体化COM辅助函数 (内部处理临时VARIANT清理, cgen直接使用)
 

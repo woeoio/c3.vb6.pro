@@ -82,8 +82,11 @@ $rows = @(Select-String -Path $tblPath -Pattern $rowRe -CaseSensitive)
 # +4 -> 70: b907 补 `UserControl.CurrentX/CurrentY/MaskPicture/Image` (LAUNCH ME
 #   vkTextBox/vkUserControlsXP 的笔位与设计面图像属性) —— 四行同名 RTL extern 已在
 #   vb6rtl_userctl.h 声明、vb6rtl_com.c 定义；逐行 RTL 核对全过，故只把数目改对。
-if ($rows.Count -ne 70) {
-    $viol += ("TABLE-ROWS: parsed {0} rows (want exactly 70 - a deleted or reformatted row makes the per-row RTL checks spin)" -f $rows.Count)
+# +3 -> 73: b975/b976 (AnimatedChart) 补 `UserControl.Print` (HPF_METHOD, BSTR 实参档) 与
+#   `UserControl.FontName` (String) / `UserControl.FontSize` (Single) —— RTL 侧
+#   vb6_UserControl_Print / _FontName / _FontSize 均已声明定义，逐行核对通过。
+if ($rows.Count -ne 73) {
+    $viol += ("TABLE-ROWS: parsed {0} rows (want exactly 73 - a deleted or reformatted row makes the per-row RTL checks spin)" -f $rows.Count)
 }
 
 # ---------- 2) 读 RTL 声明 (指针全局 / struct 全局 / 值全局 / 函数) ----------

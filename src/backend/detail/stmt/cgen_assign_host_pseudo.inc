@@ -172,6 +172,25 @@
                                 + ");  /* UserControl.FontBold/Underline (DC 字体) */");
                     return;
                 }
+                /* b975 (AnimatedChart): UserControl.FontSize / FontName —— VB6 StdFont 的 Size/Name
+                   快捷属性。发 setter: 改 Font 对象本体 + 读槽 + 立刻重选 DC 字体/宿主窗口字体
+                   (只写全局的话 Print/TextWidth 与 DC 都看不到)。 */
+                if (tgtHp == "vb6_UserControl_FontSize") {
+                    if (isVariantSlot(valHp, nullptr)) {
+                        valHp = "vb6_VariantToDouble(" + valHp + ")";
+                    }
+                    c_.emitLine("vb6_UC_SetFontSize((double)(" + valHp +
+                                "));  /* UserControl.FontSize = v (DC 字体) */");
+                    return;
+                }
+                if (tgtHp == "vb6_UserControl_FontName") {
+                    if (isVariantSlot(valHp, nullptr)) {
+                        valHp = "vb6_VariantToString(" + valHp + ")";
+                    }
+                    c_.emitLine("vb6_UC_SetFontName(" + valHp +
+                                ");  /* UserControl.FontName = v (DC 字体) */");
+                    return;
+                }
                 /* `Set UserControl.Font = x` 走 SetStmt (cgen_setlet_set_rhs.inc) 那条路,
                    那里已接 vb6_UC_SetFont; 这里的裸赋值形态 (若有) 一并走同一入口。 */
                 if (tgtHp == "vb6_UserControl_Font") {

@@ -96,6 +96,14 @@ intptr_t __stdcall vb6_di_AlphaBlend(intptr_t hdcDest, intptr_t nXOriginDest, in
                                blendFunction);
 }
 
+/* GradientFill (msimg32; AnimatedChart.ctl:234 `Declare Function GradientFillRect Lib "msimg32" Alias "GradientFill"`):
+   ByRef UDT 参数 pVertex/pMesh 收指针, 6 名槽 stdcall (x86 名修饰 @24 与生成原型逐槽一致)。 */
+intptr_t __stdcall vb6_di_GradientFill(intptr_t hDC, void* pVertex, intptr_t dwNumVertex,
+                                        void* pMesh, intptr_t dwNumMesh, intptr_t dwMode) {
+    typedef intptr_t (WINAPI *pfn_t)(intptr_t, void*, intptr_t, void*, intptr_t, intptr_t);
+    return ((pfn_t)GradientFill)(hDC, pVertex, (ULONG)dwNumVertex, pMesh, (ULONG)dwNumMesh, (ULONG)dwMode);
+}
+
 /* GetColorDirectoryW */
 intptr_t __stdcall vb6_di_GetColorDirectoryW(intptr_t pMachineName, intptr_t ptrToBuffer, int32_t* pdwSize) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, int32_t*))GetColorDirectoryW)(pMachineName, ptrToBuffer, pdwSize);

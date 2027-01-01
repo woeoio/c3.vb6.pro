@@ -232,6 +232,17 @@ void* vb6_ComPackVariant(vb6_VARIANT v);     /* P24-04: Pack vb6_VARIANT (by val
 #define vb6_ComPackUdt(x) \
     vb6_ComPackVariant(vb6_VariantFromUdtBytes(&(x), (int32_t)sizeof(x)))
 
+/* b975 (AnimatedChart): vb6_ComPackUdt 的反向 —— 晚绑定调用 (Collection.Item) 交回装着 UDT
+   字节快照 (SAFEARRAY(VT_UI1)) 的堆 VARIANT*; vb6_ComUnpackUdt 按 cbDst 截断/补零拷进 dst
+   结构体, 并吃回那枚堆 VARIANT* (清 + free)。cbDst 取调用点 sizeof(目标 UDT)。 */
+void vb6_ComUnpackUdt(void* dst, int32_t cbDst, void* variant);
+/* b977 (AnimatedChart): 带 BSTR 成员的 UDT 版快照打包/解包。
+   dup(dst, src) 是生成端按 UDT 声明发的 vb6_udtDup_<名>：浅拷后在 dst 侧为每个
+   BSTR 成员重新 SysAllocString 一份。PackOwned 只克隆进快照；UnpackOwned 把
+   快照里的 BSTR 再克隆给目标，目标与集合各自持有、互不悬空。 */
+void* vb6_ComPackUdtOwned(void* src, int32_t cb, void (*dup)(void*, const void*));
+void vb6_ComUnpackUdtOwned(void* dst, int32_t cbDst, void* variant, void (*dup)(void*, const void*));
+
 
 // P14.3.5: CallByName - 按名称动态调用方法/属性
 // calltype: 1=VbLet, 2=VbMethod, 3=VbGet

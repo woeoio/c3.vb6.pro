@@ -1,7 +1,7 @@
 ﻿# DI 桩定义集基线 (scripts/check_di_stubs.ps1 的判据; -Update 重写)
 # 生成自: src/rtl/core/di/**/*.c 的函数定义; 少一个就是重生成丢了桩, 必须红。
 # 加桩请连同对应家族的 #pragma comment(lib, ...) 一起加。
-# 共 1242 个。
+# 共 1244 个。
 vb6_di_AbortDoc
 vb6_di_accept
 vb6_di_ActivateActCtx
@@ -671,6 +671,7 @@ vb6_di_GetTcpTable
 vb6_di_GetTempPathW
 vb6_di_GetTextAlign
 vb6_di_GetTextColor
+vb6_di_GetTextExtentPoint32A
 vb6_di_GetTextExtentPoint32W
 vb6_di_GetTextMetricsW
 vb6_di_GetThemeAppProperties
@@ -715,6 +716,7 @@ vb6_di_GlobalLock
 vb6_di_GlobalMemoryStatusEx
 vb6_di_GlobalSize
 vb6_di_GlobalUnlock
+vb6_di_GradientFill
 vb6_di_HeapAlloc
 vb6_di_HeapFree
 vb6_di_HIMAGELIST_QueryInterface

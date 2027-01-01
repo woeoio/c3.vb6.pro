@@ -125,6 +125,12 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     {"UserControl", "name",            "Name",            Vb6Type::String,   HPF_NONE},
     {"UserControl", "oledrag",         "OLEDrag",         Vb6Type::Unknown,  HPF_METHOD},
     {"UserControl", "oledropmode",     "OLEDropMode",     Vb6Type::Long,     HPF_NONE},
+    // b976 (AnimatedChart): UserControl.Print 的显式限定调用形。此前表里没有这一行,
+    // 名字靠 hostPseudoRtlSymbol 的兜底拼成 vb6_UserControl_Print —— 名字碰巧对,
+    // 但实参档两处都不知道它是 BSTR 形参 ⇒ `UserControl.Print (X)`(X As Long) 裸递
+    // int32 当 BSTR 指针 (X=0 即 NULL) 运行期 0xC0000005。表行 + kNoTableFormalKinds176
+    // 的 BSTR 档一起补 (与 TextWidth/TextHeight 同族: 数值实参 VB6 按 CStr 折算)。
+    {"UserControl", "print",           "Print",           Vb6Type::Unknown,  HPF_METHOD},
     // b938: .ctl 里裸写 `Picture`（APIBible Systray.ctl `Set TrayIcon = Picture`）
     // 必须与 MaskPicture/Image 同档映射到 vb6_UserControl_Picture；此前 HPF_NONE 使裸名
     // 跌进隐式 Variant Empty，b907 包 ByRef 对象槽后成为 &(Picture*){vb6_VariantEmpty()} → C2440。
@@ -145,6 +151,11 @@ inline const HostPseudoRow kHostPseudoRows[] = {
     // vb6_ComIface_Font*, 装箱比较本来就不该按标量发)。
     {"UserControl", "ambient",         "Ambient",         Vb6Type::Unknown,  HPF_NONE},
     {"UserControl", "font",            "Font",            Vb6Type::Object,   HPF_NONE},
+    // b975 (AnimatedChart): UserControl.FontName / UserControl.FontSize = UserControl.Font.Name/Size
+    // 的快捷写法 (VB6 StdFont 属性)。此前无行 → hostPseudoRtlSymbol 兜成同名裸全局 (类型未知),
+    // RTL 又没这两个符号 ⇒ C2065 15 处 (`UserControl.FontSize = UserControl.FontSize - 2` 等)。
+    {"UserControl", "fontname",        "FontName",        Vb6Type::String,   HPF_NONE},
+    {"UserControl", "fontsize",        "FontSize",        Vb6Type::Single,   HPF_NONE},
     // 账 #257: ParentControls 的真实答复是 vb6_UC_ParentControls() (父容器的集合,
     // uc_controls.c), 恒 NULL 的空桩 vb6_UserControl_ParentControls 不该被发码 ——
     // `UserControl.ParentControls.Count` 以前发成 vb6_ComGetIntProp((void*)NULL, L"Count")
