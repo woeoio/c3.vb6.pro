@@ -3247,6 +3247,20 @@ function Test-VbaLibCoverage {
     }
 }
 
+function Test-VbOlbCoverage {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] vb_olb_coverage ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_vb_olb.ps1" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Test-UdtCallretNoparens {
     $script:total++
     Write-Host -NoNewline "  [STATIC] udt_callret_noparens ... "
@@ -8818,6 +8832,41 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Add-BasTest "b989_width_call" "$Tests\b989_width_call\WidthCall.bas" $b989Expected
     Add-BasTest "b989_width_call_x86" "$Tests\b989_width_call\WidthCall.bas" $b989Expected -Arch "x86"
+    # b990: VB6 runtime type library "VB" (vb6.olb): VB.<member>/VB.Global lowering,
+    # VBGlobal 16-member dispatch, Licenses collection, and 64-bit handle width
+    # (App.hInstance / Screen.ActiveControl / Screen.ActiveForm / Clipboard.GetData).
+    $b990Expected = @(
+        "B990-ALIAS=True|True|True|True",
+        "B990-GAPP=True",
+        "B990-GCLIP=B990CLIP",
+        "B990-LIC1=2|Alpha.Lib,K1",
+        "B990-LIC2=Beta.Lib|",
+        "B990-LIC3=1|Beta.Lib",
+        "B990-LIC4=1|Gamma.Lib,K3",
+        "B990-LIC5=1",
+        "B990-F0=0",
+        "B990-F1=1",
+        "B990-F2=0",
+        "B990-F3=1",
+        "B990-F4=0",
+        "B990-HINST=True|True|True|Long",
+        "B990-TYPES=Nothing|Nothing|Object",
+        "B990-SCR=True|True",
+        "B990-DONE"
+    )
+    Test-Vbp 'b990_vb_olb' "$Tests\b990_vb_olb\vb990.vbp" $b990Expected
+    Test-Vbp 'b990_vb_olb_x86' "$Tests\b990_vb_olb\vb990.vbp" $b990Expected -Arch "x86"
+    Test-CodegenNote "b990_vb_olb_ptr_shape" @("$Tests\b990_vb_olb\PtrProbe.bas") @(
+        'vb6_ComPackLongPtr(p)',
+        'vb6_VarCmpLongPtrEq(&v, p)',
+        '(intptr_t)vb6_Screen_ActiveForm()',
+        '(intptr_t)vb6_Screen_ActiveControl()'
+    ) @(
+        'vb6_ComPackInt(p)',
+        'vb6_VarCmpLongEq(&v, p)',
+        '(int32_t)(intptr_t)vb6_Screen_ActiveForm()',
+        '(int32_t)(intptr_t)vb6_Screen_ActiveControl()'
+    )
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204
@@ -22074,6 +22123,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-CreatedObjectTypeName }
     if (Enter-StaticShard) { Test-VbrunEnumCoverage }
     if (Enter-StaticShard) { Test-VbaLibCoverage }
+    if (Enter-StaticShard) { Test-VbOlbCoverage }
     if (Enter-StaticShard) { Test-ByRefVariantElemArg }
     if (Enter-StaticShard) { Test-UdtCallretNoparens }
     if (Enter-StaticShard) { Test-VariantUnbox }

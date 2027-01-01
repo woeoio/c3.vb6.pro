@@ -823,8 +823,17 @@ static HRESULT STDMETHODCALLTYPE app_Invoke(IDispatch* self, DISPID dispIdMember
         case APP_D_Title:        pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_Title(); return S_OK;
         case APP_D_HelpFile:     pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_HelpFile(); return S_OK;
         case APP_D_LogPath:      pVarResult->vt = VT_BSTR; pVarResult->bstrVal = vb6_App_LogPath(); return S_OK;
-        case APP_D_hInstance:    pVarResult->vt = VT_I4;
-                                 pVarResult->lVal = (LONG)(int32_t)vb6_App_hInstance(); return S_OK;
+        case APP_D_hInstance:
+            /* b990: HINSTANCE 是指针宽 (LongPtr). VB6 的 Long 只是 32 位遗产; 晚绑定
+               必须回整枚 intptr_t (x64 -> VT_I8, x86 -> VT_I4), 与静态折叠
+               vb6_App_hInstance() 的 intptr_t 同宽, 不许截成低 32 位. */
+#if defined(_WIN64) || defined(__x86_64__)
+            pVarResult->vt = VT_I8;
+            pVarResult->llVal = (LONGLONG)(intptr_t)vb6_App_hInstance(); return S_OK;
+#else
+            pVarResult->vt = VT_I4;
+            pVarResult->lVal = (LONG)(intptr_t)vb6_App_hInstance(); return S_OK;
+#endif
         case APP_D_PrevInstance: pVarResult->vt = VT_BOOL;
                                  pVarResult->boolVal = vb6_App_PrevInstance() ? VARIANT_TRUE : VARIANT_FALSE;
                                  return S_OK;
@@ -1167,7 +1176,13 @@ vb6_VARIANT vb6_Clipboard_GetData(int32_t format) {
         hData = GetClipboardData(cf);
         CloseClipboard();
     }
+    /* b990: GetData 交回的是 HBITMAP/HENHMETAFILE 等内核句柄 —— 指针宽 (x64 64 位).
+       VB6 32 位里它是 Long, 但 x64 按 int32 截断就拿不到可用句柄. TypeName 仍答 "Long". */
+#if defined(_WIN64) || defined(__x86_64__)
+    return vb6_VariantLongLong((int64_t)(intptr_t)hData);
+#else
     return vb6_VariantLong((int32_t)(intptr_t)hData);
+#endif
 }
 
 int32_t vb6_Clipboard_GetFormat(int32_t format) {
@@ -1335,6 +1350,7 @@ static HRESULT STDMETHODCALLTYPE clip_Invoke(IDispatch* self, DISPID dispIdMembe
         if (pVarResult) {
             pVarResult->vt = VT_EMPTY;
             if (v.vt == vb6_vtLong) { pVarResult->vt = VT_I4; pVarResult->lVal = v.lVal; }
+            else if (v.vt == (vb6_vartype)VT_I8) { pVarResult->vt = VT_I8; pVarResult->llVal = v.llVal; }
         }
         return S_OK;
     }

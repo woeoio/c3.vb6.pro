@@ -225,6 +225,18 @@
             }
         }
 
+        // ---- Pattern M3 (b990): VB6 内置 Licenses 集合索引 ----
+        // Licenses(i) = Licenses.Item(i) (vb6.olb VBGlobal.Licenses; 默认成员 Item).
+        // 不拦会落通用路径发成 `vb6_Licenses_Object(1)` (0 参函数塞 1 实参).
+        if (!handled && nameLower == "licenses" && node.positional.size() == 1
+            && !knownLocalVars_.count(nameLower) && !knownObjectVars_.count(nameLower)) {
+            emitExpr(*node.positional[0]);
+            std::string idxLic = toLongIfVariant(std::move(lastExpr_), node.positional[0].get());
+            lastExpr_ = "vb6_ComCallObject(vb6_Licenses_Object(), L\"Item\", (void*[]){vb6_ComPackInt("
+                      + idxLic + ")}, 1)";
+            handled = true;
+        }
+
         // ---- Pattern M2: VB6 内置 Printers 集合索引 ----
         // Printers(i) = Printers.Item(i)。元素按 vb6_PrinterInfo **结构体值**返回
         // (DeviceName/Port/Copies/PrintQuality), 外层的 .DeviceName 就是普通字段读。

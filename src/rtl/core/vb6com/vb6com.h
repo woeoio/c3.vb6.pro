@@ -184,6 +184,9 @@ void* vb6_ComPackBSTR(const wchar_t* bstr);
 // 将int32_t封装为VARIANT
 void* vb6_ComPackInt(int32_t val);
 
+// b990: 指针/句柄宽实参 (LongPtr / hWnd / hDC / hInstance) -> VT_I8 (x64) / VT_I4 (x86)
+void* vb6_ComPackLongPtr(intptr_t val);
+
 
 // 将VB6 Boolean (int32_t: -1=True, 0=False) 封装为VARIANT VT_BOOL
 void* vb6_ComPackBool(int32_t val);

@@ -2,6 +2,7 @@
 #include "common/canvas_drawing.hpp"  // 账 #232①: 画布动词表 (绘图码头问它要名字与"这一档有没有出口")
 #include "common/host_pseudo.hpp"  // b937: hostPseudoFixedRtlMethod (qualified host-pseudo method call params)
 #include "common/reserved_stmt_keyword.hpp"  // 账 §56.50: 保留语句关键字顶不掉 (与语义层同一处权威)
+#include "common/vb_global_members.hpp"      // b990: VB library VB.<member>(...) callee lowering
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -50,6 +51,21 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
     // （实测 FlexGridX86 的 VisualStyles.c(162)/(195)/(197)）。
     struct ArgDepth105 { int& d; ArgDepth105(int& v) : d(v) { d++; } ~ArgDepth105() { d--; } };
     ArgDepth105 argDepth105_{argNestDepth_};
+    // b990: VB library (vb6.olb) call form `VB.<member>(...)` — normalize the callee
+    // to the bare identifier so the call-callee patterns for bare names apply
+    // (Forms(i) / Printers(i) / Licenses(i) / builtin LoadPicture / LoadRes* / ...).
+    if (node.callee && node.callee->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& maVb = static_cast<MemberAccessExpr&>(*node.callee);
+        if (maVb.object && maVb.object->kind == ASTNodeKind::IdentifierExpr) {
+            auto& obVb = static_cast<IdentifierExpr&>(*maVb.object);
+            const std::string obLow = Symbol::toLower(obVb.name);
+            if (vbGlobalQualifierLower(obLow) && !knownLocalVars_.count(obLow)
+                && !knownVariantVars_.count(obLow) && !knownObjectVars_.count(obLow)
+                && vbGlobalMemberLower(Symbol::toLower(maVb.memberName))) {
+                node.callee = std::make_unique<IdentifierExpr>(maVb.loc, maVb.memberName);
+            }
+        }
+    }
     // Delegate 直调 (tB 扩展): op(a,b) → ((vb6_del_t_op)(op))(a,b), 独立短路径
     if (node.isDelegateCall) { emitDelegateCall(node); return; }
     // blade-458: VB6 member-address idiom. The project stores a class method address

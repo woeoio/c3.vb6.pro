@@ -1,0 +1,4 @@
+Type=Exe
+Form=Form990.frm
+Module=Mod990; Mod990.bas
+Startup="Sub Main"

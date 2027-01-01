@@ -22,6 +22,8 @@
     addObj("Printers");
     addObj("Forms");
     addObj("Clipboard");
+    // b990: VB library (vb6.olb) VBGlobal.Licenses collection object.
+    addObj("Licenses");
     addObj("Console");  // Fix 161: Console 对象 (对齐 twinBASIC) —— 控制台 I/O
 
     // 内置函数 (声明为 Function 符号, 避免未声明错误)

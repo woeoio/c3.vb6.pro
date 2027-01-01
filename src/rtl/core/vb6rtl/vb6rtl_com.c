@@ -2638,16 +2638,48 @@ vb6_VARIANT vb6_LoadResData(vb6_VARIANT resourceId, vb6_VARIANT resourceType) {
 }
 
 // ============================================================
-// VB.Global 伪对象 (VB6 全局资源访问对象)
+// VB.Global 伪对象 (VB6 运行时库 "VB" / vb6.olb 的 Global 单例)
 //   Dim o As VB.Global : Set o = VB.Global
 //   o.LoadResData(id, type) / o.LoadResPicture(id, type) / o.LoadResString(id)
-// c32bppDIB.cls 等库代码用它取资源；给一个最小 IDispatch 单例，把方法转发到
-// 上面三枚 RTL LoadRes*。GetTypeInfoCount=0，晚绑定走 GetIDsOfNames+Invoke。
+//   o.Load Form1 / o.Unload Form1 / o.LoadPicture(path) / o.SavePicture pic, path
+//   o.App / o.Clipboard / o.Screen / o.Printer / o.Forms / o.Printers / o.Licenses
+// c32bppDIB.cls 等库代码用它取资源；一个最小 IDispatch 单例，把 VBGlobal
+// (vb6.olb) 的 16 个成员转发到 RTL 既有出口。GetTypeInfoCount=0，晚绑定走
+// GetIDsOfNames+Invoke。指针/句柄一律 void* / intptr_t，不按 VB6 的 32 位 Long 截断。
 // ============================================================
 typedef struct vb6_VBGlobalObj {
     IDispatchVtbl* lpVtbl;
     LONG refCount;
 } vb6_VBGlobalObj;
+
+#define VBG_D_LOADRESDATA       1
+#define VBG_D_LOADRESPICTURE    2
+#define VBG_D_LOADRESSTRING     3
+#define VBG_D_LOAD              4
+#define VBG_D_UNLOAD            5
+#define VBG_D_APP               6
+#define VBG_D_SCREEN            7
+#define VBG_D_CLIPBOARD         8
+#define VBG_D_PRINTER           9
+#define VBG_D_FORMS             10
+#define VBG_D_PRINTERS          11
+#define VBG_D_LOADRESSTRINGOLD  12
+#define VBG_D_LOADPICTUREOLD    13
+#define VBG_D_SAVEPICTURE       14
+#define VBG_D_LOADPICTURE       15
+#define VBG_D_LICENSES          16
+
+/* COM 实参 → BSTR：VT_BSTR 借用；其它档按 VB 转换（新枚 BSTR，*owned=1 由调用方释放）。 */
+static BSTR vbglobalArgBstr(const VARIANT* v, int* owned) {
+    if (owned) *owned = 0;
+    if (!v) return NULL;
+    if (v->vt == VT_BSTR) return v->bstrVal;
+    vb6_VARIANT tmp;
+    memcpy(&tmp, v, sizeof(tmp));
+    BSTR s = vb6_VariantToString(tmp);
+    if (owned) *owned = 1;
+    return s;
+}
 
 static HRESULT STDMETHODCALLTYPE vbglobal_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
     if (!ppv) return E_POINTER;
@@ -2684,9 +2716,22 @@ static HRESULT STDMETHODCALLTYPE vbglobal_GetIDsOfNames(IDispatch* self, REFIID 
     for (UINT i = 0; i < cNames; i++) {
         const wchar_t* n = rgszNames[i];
         if (!n) { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
-        if      (_wcsicmp(n, L"LoadResData")    == 0) rgDispId[i] = 1;
-        else if (_wcsicmp(n, L"LoadResPicture") == 0) rgDispId[i] = 2;
-        else if (_wcsicmp(n, L"LoadResString")  == 0) rgDispId[i] = 3;
+        if      (_wcsicmp(n, L"LoadResData")     == 0) rgDispId[i] = VBG_D_LOADRESDATA;
+        else if (_wcsicmp(n, L"LoadResPicture")  == 0) rgDispId[i] = VBG_D_LOADRESPICTURE;
+        else if (_wcsicmp(n, L"LoadResString")   == 0) rgDispId[i] = VBG_D_LOADRESSTRING;
+        else if (_wcsicmp(n, L"Load")            == 0) rgDispId[i] = VBG_D_LOAD;
+        else if (_wcsicmp(n, L"Unload")          == 0) rgDispId[i] = VBG_D_UNLOAD;
+        else if (_wcsicmp(n, L"App")             == 0) rgDispId[i] = VBG_D_APP;
+        else if (_wcsicmp(n, L"Screen")          == 0) rgDispId[i] = VBG_D_SCREEN;
+        else if (_wcsicmp(n, L"Clipboard")       == 0) rgDispId[i] = VBG_D_CLIPBOARD;
+        else if (_wcsicmp(n, L"Printer")         == 0) rgDispId[i] = VBG_D_PRINTER;
+        else if (_wcsicmp(n, L"Forms")           == 0) rgDispId[i] = VBG_D_FORMS;
+        else if (_wcsicmp(n, L"Printers")        == 0) rgDispId[i] = VBG_D_PRINTERS;
+        else if (_wcsicmp(n, L"LoadResStringOld")== 0) rgDispId[i] = VBG_D_LOADRESSTRINGOLD;
+        else if (_wcsicmp(n, L"LoadPictureOld")  == 0) rgDispId[i] = VBG_D_LOADPICTUREOLD;
+        else if (_wcsicmp(n, L"SavePicture")     == 0) rgDispId[i] = VBG_D_SAVEPICTURE;
+        else if (_wcsicmp(n, L"LoadPicture")     == 0) rgDispId[i] = VBG_D_LOADPICTURE;
+        else if (_wcsicmp(n, L"Licenses")        == 0) rgDispId[i] = VBG_D_LICENSES;
         else { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
     }
     return S_OK;
@@ -2696,29 +2741,91 @@ static HRESULT STDMETHODCALLTYPE vbglobal_Invoke(IDispatch* self, DISPID dispIdM
                                                  DISPPARAMS* pdp, VARIANT* pVarResult,
                                                  EXCEPINFO* pexcep, UINT* puArgErr) {
     (void)self; (void)riid; (void)lcid; (void)wFlags; (void)pexcep; (void)puArgErr;
-    if (!pdp || !pdp->rgvarg) return E_INVALIDARG;
+    extern void vb6_UnloadForm(void* hwnd);
+    if (!pdp) return E_INVALIDARG;
+    if (pVarResult) VariantInit(pVarResult);
     /* COM 约定: rgvarg 逆序，首个形参在 rgvarg[cArgs-1] */
-    if (dispIdMember == 3) {
-        if (pdp->cArgs < 1) return E_INVALIDARG;
+    switch (dispIdMember) {
+    case VBG_D_LOADRESSTRING:
+    case VBG_D_LOADRESSTRINGOLD: {
+        if (pdp->cArgs < 1 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
         vb6_VARIANT a0; memcpy(&a0, &pdp->rgvarg[pdp->cArgs - 1], sizeof(a0));
         vb6_VARIANT out = vb6_LoadResString(a0);
         if (pVarResult) memcpy(pVarResult, &out, sizeof(out));
         else vb6_VariantClear(&out);
         return S_OK;
     }
-    if (dispIdMember == 1 || dispIdMember == 2) {
-        if (pdp->cArgs < 2) return E_INVALIDARG;
+    case VBG_D_LOADRESDATA:
+    case VBG_D_LOADRESPICTURE: {
+        if (pdp->cArgs < 2 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
         vb6_VARIANT a0, a1;
         memcpy(&a0, &pdp->rgvarg[pdp->cArgs - 1], sizeof(a0));
         memcpy(&a1, &pdp->rgvarg[pdp->cArgs - 2], sizeof(a1));
-        vb6_VARIANT out = (dispIdMember == 1)
+        vb6_VARIANT out = (dispIdMember == VBG_D_LOADRESDATA)
             ? vb6_LoadResData(a0, a1)
             : vb6_LoadResPicture(a0, a1);
         if (pVarResult) memcpy(pVarResult, &out, sizeof(out));
         else vb6_VariantClear(&out);
         return S_OK;
     }
-    return DISP_E_MEMBERNOTFOUND;
+    case VBG_D_LOAD:
+    case VBG_D_UNLOAD: {
+        if (pdp->cArgs < 1 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
+        vb6_VARIANT a0; memcpy(&a0, &pdp->rgvarg[pdp->cArgs - 1], sizeof(a0));
+        void* obj = vb6_VariantToObjectVal(a0);
+        /* 实参经 vb6_ComPackObject 打包：宿主对象 (窗体 HWND) 被包成 Vb6HostWrap,
+           这里解开到真实 HWND 再交给 vb6_LoadForm / vb6_UnloadForm。 */
+        { extern void* vb6_UC_UnwrapHost(void* obj); obj = vb6_UC_UnwrapHost(obj); }
+        if (dispIdMember == VBG_D_LOAD) vb6_LoadForm(obj);
+        else                            vb6_UnloadForm(obj);
+        return S_OK;
+    }
+    case VBG_D_LOADPICTURE:
+    case VBG_D_LOADPICTUREOLD: {
+        if (pdp->cArgs < 1 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
+        int owned = 0;
+        BSTR path = vbglobalArgBstr(&pdp->rgvarg[pdp->cArgs - 1], &owned);
+        void* pic = vb6_LoadPictureEx(path);
+        if (owned && path) SysFreeString(path);
+        vb6_VARIANT out = vb6_VariantObject(pic);
+        if (pVarResult) memcpy(pVarResult, &out, sizeof(out));
+        else vb6_VariantClear(&out);
+        return S_OK;
+    }
+    case VBG_D_SAVEPICTURE: {
+        if (pdp->cArgs < 2 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
+        vb6_VARIANT aPic; memcpy(&aPic, &pdp->rgvarg[pdp->cArgs - 1], sizeof(aPic));
+        void* pic = vb6_VariantToObjectVal(aPic);
+        { extern void* vb6_UC_UnwrapHost(void* obj); pic = vb6_UC_UnwrapHost(pic); }
+        int owned = 0;
+        BSTR fn = vbglobalArgBstr(&pdp->rgvarg[pdp->cArgs - 2], &owned);
+        vb6_SavePicture(pic, fn);
+        if (owned && fn) SysFreeString(fn);
+        return S_OK;
+    }
+    case VBG_D_APP:
+    case VBG_D_CLIPBOARD:
+    case VBG_D_LICENSES: {
+        void* obj = (dispIdMember == VBG_D_APP) ? vb6_App_Object()
+                  : (dispIdMember == VBG_D_CLIPBOARD) ? vb6_Clipboard_Object()
+                  : vb6_Licenses_Object();
+        if (pVarResult && obj) {
+            vb6_VARIANT out = vb6_VariantObject(obj);
+            memcpy(pVarResult, &out, sizeof(out));
+        }
+        return S_OK;
+    }
+    case VBG_D_SCREEN:
+    case VBG_D_PRINTER:
+    case VBG_D_FORMS:
+    case VBG_D_PRINTERS:
+        /* C3 把 Screen 建模成 NULL 哨兵、Printer 建模成 HDC 哨兵, Forms/Printers 是原生
+           RTL Collection (不是 IDispatch), 都不能安全放进 VT_DISPATCH 结果槽。这里返回
+           Empty; 静态写法 `VB.Screen` / `VB.Printer` / `VB.Forms` 走编译期折叠不受影响。 */
+        return S_OK;
+    default:
+        return DISP_E_MEMBERNOTFOUND;
+    }
 }
 static IDispatchVtbl g_vbGlobalVtbl = {
     vbglobal_QueryInterface,
@@ -2731,6 +2838,297 @@ static IDispatchVtbl g_vbGlobalVtbl = {
 };
 static vb6_VBGlobalObj g_vbGlobalObj = { &g_vbGlobalVtbl, 1 };
 void* vb6_VB_Global = &g_vbGlobalObj;
+
+// ============================================================
+// b990: VB.Licenses collection + LicenseInfo (vb6.olb VBGlobal.Licenses /
+//   VBRUN Licenses / LicenseInfo)
+//     VB.Licenses.Add "MSComctlLib.ListView", "key"
+//     Debug.Print VB.Licenses.Count / VB.Licenses(1).ProgId / .LicenseKey
+//     VB.Licenses.Remove 1 / VB.Licenses.Clear
+//   1-based 集合; 条目存 SysAllocString 副本. Item 每次交回一枚独立的 LicenseInfo
+//   IDispatch (ProgId / LicenseKey 两个只读属性). 对象指针一律 IDispatch*/void*.
+// ============================================================
+#define VB6_LICENSES_MAX 64
+
+typedef struct vb6_LicenseInfoObj {
+    IDispatchVtbl* lpVtbl;
+    LONG refCount;
+    BSTR progId;
+    BSTR licenseKey;
+} vb6_LicenseInfoObj;
+
+typedef struct vb6_LicensesObj {
+    IDispatchVtbl* lpVtbl;
+    LONG refCount;
+} vb6_LicensesObj;
+
+static BSTR g_licenseProgId[VB6_LICENSES_MAX];
+static BSTR g_licenseKey[VB6_LICENSES_MAX];
+static int  g_licenseCount = 0;
+
+#define VBLI_D_PROGID      1
+#define VBLI_D_LICENSEKEY  2
+
+static HRESULT STDMETHODCALLTYPE vbli_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE vbli_AddRef(IDispatch* self) {
+    return (ULONG)InterlockedIncrement(&((vb6_LicenseInfoObj*)self)->refCount);
+}
+static ULONG STDMETHODCALLTYPE vbli_Release(IDispatch* self) {
+    vb6_LicenseInfoObj* o = (vb6_LicenseInfoObj*)self;
+    LONG n = InterlockedDecrement(&o->refCount);
+    if (n > 0) return (ULONG)n;
+    if (o->progId) SysFreeString(o->progId);
+    if (o->licenseKey) SysFreeString(o->licenseKey);
+    free(o);
+    return 0;
+}
+static HRESULT STDMETHODCALLTYPE vbli_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    (void)self;
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vbli_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                   LCID lcid, ITypeInfo** ppTInfo) {
+    (void)self; (void)iTInfo; (void)lcid;
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE vbli_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                    LPOLESTR* rgszNames, UINT cNames,
+                                                    LCID lcid, DISPID* rgDispId) {
+    (void)self; (void)riid; (void)lcid;
+    if (!rgszNames || !rgDispId) return E_POINTER;
+    for (UINT i = 0; i < cNames; i++) {
+        const wchar_t* n = rgszNames[i];
+        if (!n) { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
+        if      (_wcsicmp(n, L"ProgId")     == 0) rgDispId[i] = VBLI_D_PROGID;
+        else if (_wcsicmp(n, L"LicenseKey") == 0) rgDispId[i] = VBLI_D_LICENSEKEY;
+        else { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
+    }
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vbli_Invoke(IDispatch* self, DISPID dispIdMember,
+                                              REFIID riid, LCID lcid, WORD wFlags,
+                                              DISPPARAMS* pdp, VARIANT* pVarResult,
+                                              EXCEPINFO* pexcep, UINT* puArgErr) {
+    (void)riid; (void)lcid; (void)wFlags; (void)pdp; (void)pexcep; (void)puArgErr;
+    vb6_LicenseInfoObj* o = (vb6_LicenseInfoObj*)self;
+    if (!pVarResult) return S_OK;
+    VariantInit(pVarResult);
+    if (dispIdMember == VBLI_D_PROGID) {
+        pVarResult->vt = VT_BSTR;
+        pVarResult->bstrVal = SysAllocString(o->progId ? o->progId : L"");
+        return S_OK;
+    }
+    if (dispIdMember == VBLI_D_LICENSEKEY) {
+        pVarResult->vt = VT_BSTR;
+        pVarResult->bstrVal = SysAllocString(o->licenseKey ? o->licenseKey : L"");
+        return S_OK;
+    }
+    return DISP_E_MEMBERNOTFOUND;
+}
+static IDispatchVtbl g_licenseInfoVtbl = {
+    vbli_QueryInterface,
+    vbli_AddRef,
+    vbli_Release,
+    vbli_GetTypeInfoCount,
+    vbli_GetTypeInfo,
+    vbli_GetIDsOfNames,
+    vbli_Invoke,
+};
+
+static vb6_LicenseInfoObj* vb6_LicenseInfoNew(BSTR progId, BSTR key) {
+    vb6_LicenseInfoObj* o = (vb6_LicenseInfoObj*)calloc(1, sizeof(vb6_LicenseInfoObj));
+    if (!o) return NULL;
+    o->lpVtbl = &g_licenseInfoVtbl;
+    o->refCount = 1;
+    o->progId = SysAllocString(progId ? progId : L"");
+    o->licenseKey = SysAllocString(key ? key : L"");
+    return o;
+}
+
+#define VBL_D_ITEM      0
+#define VBL_D_COUNT     1
+#define VBL_D_ADD       2
+#define VBL_D_CLEAR     3
+#define VBL_D_REMOVE    4
+#define VBL_D_NEWENUM  -4
+
+static HRESULT STDMETHODCALLTYPE vbl_QueryInterface(IDispatch* self, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDispatch)) {
+        *ppv = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE vbl_AddRef(IDispatch* self) {
+    return (ULONG)InterlockedIncrement(&((vb6_LicensesObj*)self)->refCount);
+}
+static ULONG STDMETHODCALLTYPE vbl_Release(IDispatch* self) {
+    LONG n = InterlockedDecrement(&((vb6_LicensesObj*)self)->refCount);
+    if (n < 1) { ((vb6_LicensesObj*)self)->refCount = 1; n = 1; }  /* 静态单例 */
+    return (ULONG)(n - 1);
+}
+static HRESULT STDMETHODCALLTYPE vbl_GetTypeInfoCount(IDispatch* self, UINT* pctinfo) {
+    (void)self;
+    if (pctinfo) *pctinfo = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vbl_GetTypeInfo(IDispatch* self, UINT iTInfo,
+                                                 LCID lcid, ITypeInfo** ppTInfo) {
+    (void)self; (void)iTInfo; (void)lcid;
+    if (ppTInfo) *ppTInfo = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE vbl_GetIDsOfNames(IDispatch* self, REFIID riid,
+                                                   LPOLESTR* rgszNames, UINT cNames,
+                                                   LCID lcid, DISPID* rgDispId) {
+    (void)self; (void)riid; (void)lcid;
+    if (!rgszNames || !rgDispId) return E_POINTER;
+    for (UINT i = 0; i < cNames; i++) {
+        const wchar_t* n = rgszNames[i];
+        if (!n) { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
+        if      (_wcsicmp(n, L"Item")     == 0) rgDispId[i] = VBL_D_ITEM;
+        else if (_wcsicmp(n, L"Count")    == 0) rgDispId[i] = VBL_D_COUNT;
+        else if (_wcsicmp(n, L"Add")      == 0) rgDispId[i] = VBL_D_ADD;
+        else if (_wcsicmp(n, L"Clear")    == 0) rgDispId[i] = VBL_D_CLEAR;
+        else if (_wcsicmp(n, L"Remove")   == 0) rgDispId[i] = VBL_D_REMOVE;
+        else if (_wcsicmp(n, L"_NewEnum") == 0) rgDispId[i] = VBL_D_NEWENUM;
+        else { rgDispId[i] = DISPID_UNKNOWN; return DISP_E_UNKNOWNNAME; }
+    }
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE vbl_Invoke(IDispatch* self, DISPID dispIdMember,
+                                            REFIID riid, LCID lcid, WORD wFlags,
+                                            DISPPARAMS* pdp, VARIANT* pVarResult,
+                                            EXCEPINFO* pexcep, UINT* puArgErr) {
+    (void)self; (void)riid; (void)lcid; (void)wFlags; (void)pexcep; (void)puArgErr;
+    if (!pdp) return E_INVALIDARG;
+    if (pVarResult) VariantInit(pVarResult);
+    switch (dispIdMember) {
+    case VBL_D_COUNT:
+        if (pVarResult) { pVarResult->vt = VT_I4; pVarResult->lVal = (LONG)g_licenseCount; }
+        return S_OK;
+    case VBL_D_ITEM: {
+        if (pdp->cArgs < 1 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
+        vb6_VARIANT ai;
+        memcpy(&ai, &pdp->rgvarg[pdp->cArgs - 1], sizeof(ai));
+        int idx = -1;
+        if (ai.vt == vb6_vtBSTR && ai.bstrVal) {
+            for (int i = 0; i < g_licenseCount; i++) {
+                if (g_licenseProgId[i] && _wcsicmp(g_licenseProgId[i], ai.bstrVal) == 0) {
+                    idx = i; break;
+                }
+            }
+        } else {
+            int32_t oneBased = vb6_VariantToLong(ai);
+            if (oneBased >= 1 && oneBased <= g_licenseCount) idx = oneBased - 1;
+        }
+        if (idx < 0) return S_OK;   /* 越界 → Empty */
+        if (pVarResult) {
+            vb6_LicenseInfoObj* li = vb6_LicenseInfoNew(g_licenseProgId[idx], g_licenseKey[idx]);
+            if (li) { pVarResult->vt = VT_DISPATCH; pVarResult->pdispVal = (IDispatch*)li; }
+        }
+        return S_OK;
+    }
+    case VBL_D_ADD: {
+        if (pdp->cArgs < 1 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
+        int ownP = 0, ownK = 0;
+        BSTR prog = vbglobalArgBstr(&pdp->rgvarg[pdp->cArgs - 1], &ownP);
+        BSTR key = (pdp->cArgs >= 2)
+            ? vbglobalArgBstr(&pdp->rgvarg[pdp->cArgs - 2], &ownK) : NULL;
+        if (prog && *prog && g_licenseCount < VB6_LICENSES_MAX) {
+            int slot = -1;
+            for (int i = 0; i < g_licenseCount; i++) {
+                if (g_licenseProgId[i] && _wcsicmp(g_licenseProgId[i], prog) == 0) {
+                    slot = i; break;
+                }
+            }
+            if (slot < 0) slot = g_licenseCount++;
+            if (g_licenseProgId[slot]) SysFreeString(g_licenseProgId[slot]);
+            if (g_licenseKey[slot]) SysFreeString(g_licenseKey[slot]);
+            g_licenseProgId[slot] = SysAllocString(prog);
+            g_licenseKey[slot] = SysAllocString(key ? key : L"");
+        }
+        if (ownP && prog) SysFreeString(prog);
+        if (ownK && key) SysFreeString(key);
+        if (pVarResult) {
+            /* typelib 原型 Return BSTR; VB6 调用点通常当语句丢弃返回值 */
+            pVarResult->vt = VT_BSTR;
+            pVarResult->bstrVal = SysAllocString(L"");
+        }
+        return S_OK;
+    }
+    case VBL_D_REMOVE: {
+        if (pdp->cArgs < 1 || !pdp->rgvarg) return DISP_E_BADPARAMCOUNT;
+        vb6_VARIANT ai;
+        memcpy(&ai, &pdp->rgvarg[pdp->cArgs - 1], sizeof(ai));
+        int idx = -1;
+        if (ai.vt == vb6_vtBSTR && ai.bstrVal) {
+            for (int i = 0; i < g_licenseCount; i++) {
+                if (g_licenseProgId[i] && _wcsicmp(g_licenseProgId[i], ai.bstrVal) == 0) {
+                    idx = i; break;
+                }
+            }
+        } else {
+            int32_t oneBased = vb6_VariantToLong(ai);
+            if (oneBased >= 1 && oneBased <= g_licenseCount) idx = oneBased - 1;
+        }
+        if (idx >= 0) {
+            if (g_licenseProgId[idx]) SysFreeString(g_licenseProgId[idx]);
+            if (g_licenseKey[idx]) SysFreeString(g_licenseKey[idx]);
+            for (int i = idx; i + 1 < g_licenseCount; i++) {
+                g_licenseProgId[i] = g_licenseProgId[i + 1];
+                g_licenseKey[i] = g_licenseKey[i + 1];
+            }
+            g_licenseProgId[g_licenseCount - 1] = NULL;
+            g_licenseKey[g_licenseCount - 1] = NULL;
+            g_licenseCount--;
+        }
+        return S_OK;
+    }
+    case VBL_D_CLEAR: {
+        for (int i = 0; i < g_licenseCount; i++) {
+            if (g_licenseProgId[i]) SysFreeString(g_licenseProgId[i]);
+            if (g_licenseKey[i]) SysFreeString(g_licenseKey[i]);
+            g_licenseProgId[i] = NULL;
+            g_licenseKey[i] = NULL;
+        }
+        g_licenseCount = 0;
+        return S_OK;
+    }
+    case VBL_D_NEWENUM:
+        /* 登记为残余边界: For Each over Licenses 未实现 (真实工程无此用法) */
+        return E_NOTIMPL;
+    default:
+        return DISP_E_MEMBERNOTFOUND;
+    }
+}
+static IDispatchVtbl g_licensesVtbl = {
+    vbl_QueryInterface,
+    vbl_AddRef,
+    vbl_Release,
+    vbl_GetTypeInfoCount,
+    vbl_GetTypeInfo,
+    vbl_GetIDsOfNames,
+    vbl_Invoke,
+};
+static vb6_LicensesObj g_licensesObj = { &g_licensesVtbl, 1 };
+void* vb6_Licenses_Object(void) {
+    return (void*)&g_licensesObj;
+}
 
 // ============================================================
 // Fix 093a: P21-14 / P21-15 — SavePicture / Load 语句

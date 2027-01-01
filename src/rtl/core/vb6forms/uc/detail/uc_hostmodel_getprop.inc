@@ -119,7 +119,8 @@
     int32_t scaleMode = r ? (r->desc ? r->desc->scaleMode : 1) : 1;
 
     if (_wcsicmp(name, L"hwnd") == 0 || _wcsicmp(name, L"hWnd") == 0) {
-        vb6_ho_setVariantLong(out, (int32_t)(intptr_t)obj); return 1;
+        /* b990: 句柄走指针宽 VT_I8 (x64), 不许截成 int32。 */
+        vb6_ho_setVariantLongPtr(out, obj); return 1;
     }
     /* 账 #271: `hWndUserControl` 是 Krool/ComCtls 那一族 UserControl 的**通行属性**
        (Animation/CheckBoxW/ComboBoxW/CommandButtonW … 每个 .ctl 都写
@@ -136,7 +137,7 @@
        VB6 里 `UserControl.hWnd` 与本模型的 `hWnd` 是**同一个窗口**, 这里按同一口径
        交回 obj 即可 (对 UC 与非 UC 控件都一样 ⇒ 与 VB6 那条 fallback 殊途同归)。 */
     if (_wcsicmp(name, L"hWndUserControl") == 0) {
-        vb6_ho_setVariantLong(out, (int32_t)(intptr_t)obj); return 1;
+        vb6_ho_setVariantLongPtr(out, obj); return 1;
     }
     if (_wcsicmp(name, L"Name") == 0) {
         vb6_ho_setVariantBstr(out, vb6_BSTR_FromStr(h && h->name[0] ? h->name : (r && r->ctrlName[0] ? r->ctrlName : L"")));
@@ -270,7 +271,7 @@
             vb6_ho_setVariantLong(out, (int32_t)((mg >> 16) & 0xFFFF)); return 1;
         }
     }
-    if (_wcsicmp(name, L"hDC") == 0)      { vb6_ho_setVariantLong(out, (int32_t)(intptr_t)GetDC((HWND)obj)); return 1; }
+    if (_wcsicmp(name, L"hDC") == 0)      { vb6_ho_setVariantLongPtr(out, (void*)GetDC((HWND)obj)); return 1; }
     /* ListView.Arrange 读侧与 setprop.inc 的写侧成对。 */
     if (_wcsicmp(name, L"Arrange") == 0 && IsWindow((HWND)obj)) {
         wchar_t clsLvG[64] = {0};
@@ -288,7 +289,7 @@
         HICON vb6_iconH = (HICON)SendMessageW((HWND)obj, WM_GETICON, ICON_BIG, 0);
         if (!vb6_iconH) vb6_iconH = (HICON)SendMessageW((HWND)obj, WM_GETICON, ICON_SMALL, 0);
         if (!vb6_iconH) vb6_iconH = (HICON)GetClassLongPtrW((HWND)obj, GCLP_HICON);
-        vb6_ho_setVariantLong(out, (int32_t)(intptr_t)vb6_iconH);
+        vb6_ho_setVariantLongPtr(out, (void*)vb6_iconH);
         return 1;
     }
     /* 账 #254: VB6 的 `Form.Count` = 这枚窗体上的子控件枚数，与 `Controls.Count` 同一件事，

@@ -601,6 +601,15 @@ int32_t vb6_VarCmpLongGt(vb6_VARIANT* a, int32_t b);
 int32_t vb6_VarCmpLongLe(vb6_VARIANT* a, int32_t b);
 int32_t vb6_VarCmpLongGe(vb6_VARIANT* a, int32_t b);
 int32_t vb6_VarCmpLongNe(vb6_VARIANT* a, int32_t b);
+/* b990: Variant × 指针/句柄宽标量 (LongPtr / intptr_t). 旧路经 vb6_VarCmpLong*
+ * 把标量形参定死 int32_t, x64 下 LongPtr 实参在调用点被隐式截断 → 32-bit 值
+ * 与 VT_I8 的完整句柄比出不等. 六枚与 Long 档同序, 只是宽 intptr_t. */
+int32_t vb6_VarCmpLongPtrEq(vb6_VARIANT* a, intptr_t b);
+int32_t vb6_VarCmpLongPtrLt(vb6_VARIANT* a, intptr_t b);
+int32_t vb6_VarCmpLongPtrGt(vb6_VARIANT* a, intptr_t b);
+int32_t vb6_VarCmpLongPtrLe(vb6_VARIANT* a, intptr_t b);
+int32_t vb6_VarCmpLongPtrGe(vb6_VARIANT* a, intptr_t b);
+int32_t vb6_VarCmpLongPtrNe(vb6_VARIANT* a, intptr_t b);
 
 int32_t vb6_ErrNumber(void);
 BSTR vb6_ErrDescription(void);

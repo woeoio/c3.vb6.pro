@@ -839,6 +839,11 @@ bool SemanticAnalyzer::isDocumentHostObject(const std::string& name, bool qualif
     // VBRUN 库前缀 (VB6 Object Browser 的 VBRUN 类型库, msvbvm60.dll TYPELIB 资源 #3):
     // 只有限定符位合法 (`VBRUN.ColorConstants.vbRed`), 值位的裸 VBRUN 仍是未声明名字.
     if (lk == "vbrun") return qualifierPos;
+    // VB 运行时库 (vb6.olb "Visual Basic objects and procedures", 对象浏览器里的 VB):
+    // VB.App / VB.Screen / VB.Global / VB.LoadPicture / VB.Licenses 是 VBGlobal 接口的
+    // 成员, 只有限定符位合法 (值位裸 VB 仍是未声明名). 发码侧 cgen_expr_member.cpp 把
+    // VB.<成员> 归约到同名裸全局 (VB6 里 Global 成员本就与裸名同义).
+    if (lk == "vb" || lk == "vb6") return qualifierPos;
     // VBA.Math 是**VB6 自带 VBA 类型库里的真实模块**（不是 tB 专有写法；PhotoDemon
     // 的 INSTALL.md 就是拿 VB6 IDE 编这份源码）。成员（Log/Abs/Cos/Sin/Sqr/Round…）
     // 只是同一批内建函数的限定写法，发码折叠见 cgen_expr_member_precheck.inc。

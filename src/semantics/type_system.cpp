@@ -72,9 +72,19 @@ Vb6Type TypeSystem::resolveTypeName(const std::string& name) const {
     if (lower.size() > 3) {
         std::string leaf161;
         if (lower.compare(0, 3, "vb.") == 0) leaf161 = lower.substr(3);
+        else if (lower.compare(0, 4, "vb6.") == 0) leaf161 = lower.substr(4);
         else if (lower.compare(0, 4, "vba.") == 0) leaf161 = lower.substr(4);
+        // b990: vb6.olb ("VB" 类型库) 的全部对象类都在这里收口成 Object. 以前只收了
+        // control/form/usercontrol/mdiform 四枚, `VB.VBControlExtender` 的 leaf
+        // "vbcontrolextender" 命中了下面的 "Vb 前缀 => Long" 启发式 => 变成 int32_t
+        // (实测 dim c As VB.VBControlExtender 生成 int32_t c). 本库 98 个类型里
+        // 没有枚举/标量别名, 全是 coclass/interface/dispatch.
         if (leaf161 == "control" || leaf161 == "form" || leaf161 == "usercontrol"
-            || leaf161 == "mdiform") {
+            || leaf161 == "mdiform" || leaf161 == "vbcontrolextender"
+            || leaf161 == "_vbcontrolextender" || leaf161 == "licenses"
+            || leaf161 == "licenseinfo" || leaf161 == "global" || leaf161 == "app"
+            || leaf161 == "screen" || leaf161 == "printer" || leaf161 == "printers"
+            || leaf161 == "clipboard") {
             return Vb6Type::Object;
         }
     }

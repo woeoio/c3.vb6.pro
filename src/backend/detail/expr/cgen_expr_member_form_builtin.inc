@@ -667,8 +667,11 @@
             if (memLower == "mousey") { lastExpr_ = "vb6_Screen_MouseY()"; return; }
             if (memLower == "twipsperpixelx") { lastExpr_ = "vb6_Screen_TwipsPerPixelX()"; return; }
             if (memLower == "twipsperpixely") { lastExpr_ = "vb6_Screen_TwipsPerPixelY()"; return; }
-            if (memLower == "activecontrol") { lastExpr_ = "(int32_t)(intptr_t)vb6_Screen_ActiveControl()"; return; }
-            if (memLower == "activeform") { lastExpr_ = "(int32_t)(intptr_t)vb6_Screen_ActiveForm()"; return; }
+            /* b990: HWND 指针宽 (x64 64 位), 与裸 `ActiveControl` 折法
+               (cgen_expr_ident_symbol.inc 直发 vb6_Screen_ActiveControl()) 同口径;
+               以前 (int32_t)(intptr_t) 在 x64 把句柄截成低 32 位。 */
+            if (memLower == "activecontrol") { lastExpr_ = "(intptr_t)vb6_Screen_ActiveControl()"; return; }
+            if (memLower == "activeform") { lastExpr_ = "(intptr_t)vb6_Screen_ActiveForm()"; return; }
             // Fix 161f: Screen.MousePointer 读 (CWaitCursor 等类里用;
             // 早先落进类成员 fallback → me->Screen → C2039)。
             if (memLower == "mousepointer") { lastExpr_ = "vb6_Screen_MousePointer()"; return; }
@@ -736,6 +739,20 @@
         if (objLower == "forms") {
             if (memLower == "count") { lastExpr_ = "vb6_Forms_Count()"; return; }
             if (memLower == "item") { lastExpr_ = "(int32_t)(intptr_t)vb6_Forms_Item"; return; }
+        }
+
+        // b990: bare `Licenses` object (VBGlobal.Licenses / VB.Licenses). RTL gives a
+        // late-bound IDispatch singleton; handle its members through the same COM
+        // marker path as an Object variable (Count / Item / Add / Remove / Clear).
+        if (objLower == "licenses" && !knownLocalVars_.count(objLower)
+            && !knownVariantVars_.count(objLower) && !knownObjectVars_.count(objLower)) {
+            emitExpr(*node.object);
+            comObjExpr_ = std::move(lastExpr_);
+            comMemberName_ = node.memberName;
+            isComMarker_ = true;
+            isEarlyBoundCom_ = false;
+            earlyBoundSym_ = nullptr;
+            return;
         }
 
         // Fix 161: Console 对象 (对齐 twinBASIC) —— 控制台 I/O 的现代口径。

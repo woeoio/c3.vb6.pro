@@ -801,6 +801,18 @@ Vb6Type CCodeGen::inferExprTypeImpl(Expr& expr) const {
                     // （TypeName 因此会随架构变，夹具不断言这一点。）
                     if (memLower == "hinstance" || memLower == "hinstancehnd") return Vb6Type::LongPtr;
                 }
+                // b990: Screen 的 ActiveControl / ActiveForm 是 HWND (指针宽);
+                // Printer.hDC 是 HDC (指针宽). x64 不许答 Long 被截断.
+                if (objLower == "screen") {
+                    std::string memLower = ma.memberName;
+                    std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
+                    if (memLower == "activecontrol" || memLower == "activeform") return Vb6Type::LongPtr;
+                }
+                if (objLower == "printer") {
+                    std::string memLower = ma.memberName;
+                    std::transform(memLower.begin(), memLower.end(), memLower.begin(), ::tolower);
+                    if (memLower == "hdc") return Vb6Type::LongPtr;
+                }
                 // Clipboard 对象成员返回档: GetText -> String, GetFormat -> Boolean,
                 // GetData -> Variant (句柄数值按 Variant 返回，同 VB6Mini 实测 TypeName=Long)。
                 if (objLower == "clipboard") {

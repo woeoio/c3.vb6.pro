@@ -1137,6 +1137,7 @@ std::string CCodeGen::comPackExpr(Expr& expr) {
             if (cmSym339 && cmSym339->kind == SymbolKind::Variable
                 && !cmSym339->variableTypeName.empty() && !cmSym339->isArray) {
                 const std::string vt339 = Symbol::toLower(cmSym339->variableTypeName);
+                if (vt339 == "longptr") return "vb6_ComPackLongPtr";
                 if (vt339 == "long" || vt339 == "integer" || vt339 == "byte"
                     || vt339 == "boolean") return "vb6_ComPackInt";
                 // typelib 枚举 (As XTPPropertyGridVisualTheme) —— VB6 枚举一律是
@@ -1186,6 +1187,7 @@ std::string CCodeGen::comPackExpr(Expr& expr) {
         if (knownTypedComVars_.count(lower)) return "vb6_ComPackObject";  // Fix 160-com-byref: 早期绑定COM变量也是对象 (void*/接口指针), 按对象打包
         if (knownBstrVars_.count(lower)) return "vb6_ComPackBSTR";
         if (knownDoubleVars_.count(lower)) return "vb6_ComPackDouble";
+        if (knownLongPtrVars_.count(lower)) return "vb6_ComPackLongPtr";
         if (knownLongVars_.count(lower)) return "vb6_ComPackInt";
         }
     }
@@ -1237,6 +1239,7 @@ std::string CCodeGen::comPackExpr(Expr& expr) {
         if (knownObjectVars_.count(lower)) return "vb6_ComPackObject";
         if (knownBstrVars_.count(lower)) return "vb6_ComPackBSTR";
         if (knownDoubleVars_.count(lower)) return "vb6_ComPackDouble";
+        if (knownLongPtrVars_.count(lower)) return "vb6_ComPackLongPtr";
         if (knownLongVars_.count(lower)) return "vb6_ComPackInt";
         if (knownVariantVars_.count(lower)) return "vb6_ComPackVariant";
     }
@@ -1705,6 +1708,9 @@ namespace {
 // —— 与§B146 那张名单同一件坑；这里把 Value 纳进来（它的实际形式就是 Variant）。
 struct ComPackTier { Vb6Type vt; const char* fn; };
 const ComPackTier kComPackTiers[] = {
+    // b990: 指针/句柄宽实参 (LongPtr / hWnd / hDC / hInstance) 单独一档 —— x64 必须交
+    // VT_I8, 不许落默认档 vb6_ComPackInt 截成低 32 位.
+    { Vb6Type::LongPtr, "vb6_ComPackLongPtr" },
     { Vb6Type::Long,    "vb6_ComPackInt" },      // int32_t → VARIANT
     { Vb6Type::Integer, "vb6_ComPackInt" },
     { Vb6Type::String,  "vb6_ComPackBSTR" },     // BSTR → VARIANT
@@ -1844,6 +1850,7 @@ std::string CCodeGen::comMarkerValueForWrite(const std::string& packFn,
     std::string hint = "BSTR";
     if (packFn == "vb6_ComPackDouble") hint = "Double";
     else if (packFn == "vb6_ComPackInt") hint = "Long";
+    else if (packFn == "vb6_ComPackLongPtr") hint = "LongPtr";
     else if (packFn == "vb6_ComPackBool") hint = "Long";
     else if (packFn == "vb6_ComPackBSTR") hint = "BSTR";
     else if (packFn == "vb6_ComPackObject") hint = "Object";

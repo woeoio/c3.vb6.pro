@@ -76,6 +76,13 @@
         lastExpr_ = "vb6_Printers_Collection()";
         return;
     }
+    // b990: bare Licenses object (VBGlobal.Licenses / VB.Licenses) -> RTL IDispatch
+    // singleton (Count/Item/Add/Remove/Clear; LicenseInfo items carry ProgId/LicenseKey).
+    if (lower == "licenses" && !knownLocalVars_.count("licenses")
+        && !knownVariantVars_.count("licenses") && !knownObjectVars_.count("licenses")) {
+        lastExpr_ = "vb6_Licenses_Object()";
+        return;
+    }
 
     // Fix <vbeclipse>: 裸 Screen 内置全局对象 — 类模块内 (ucPerspective.ctl
     // `Screen.MouseIcon = ...`) 不能被 me->Screen 类字段回退吃掉 (C2039)。

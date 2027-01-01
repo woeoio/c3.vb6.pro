@@ -968,6 +968,18 @@ static void dgSetLong(VARIANT* res, int32_t v) {
     res->vt = VT_I4;
     res->lVal = v;
 }
+/* b990: 句柄 (hWnd) 指针宽返回: x64 走 VT_I8, x86 维持 VT_I4。 */
+static void dgSetLongPtr(VARIANT* res, void* p) {
+    if (!res) return;
+    VariantInit(res);
+#if defined(_WIN64) || defined(__x86_64__)
+    res->vt = VT_I8;
+    res->llVal = (LONGLONG)(intptr_t)p;
+#else
+    res->vt = VT_I4;
+    res->lVal = (LONG)(intptr_t)p;
+#endif
+}
 static void dgSetDouble(VARIANT* res, double v) {
     if (!res) return;
     VariantInit(res);
@@ -1197,7 +1209,7 @@ int32_t vb6_DataGrid_HostGetProp(void* obj, const wchar_t* name, void* outV) {
     if (!g || !name || !res) return 0;
     VariantInit(res);
     if (_wcsicmp(name, L"hWnd") == 0) {
-        dgSetLong(res, (int32_t)(intptr_t)g->hwnd);
+        dgSetLongPtr(res, (void*)g->hwnd);
         return 1;
     }
     if (_wcsicmp(name, L"Columns") == 0) {

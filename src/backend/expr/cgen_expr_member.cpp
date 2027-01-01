@@ -5,6 +5,7 @@
 #include "common/vbrun_enums.hpp"     // VBRUN 类型库枚举 (msvbvm60.dll TYPELIB 资源 #3): VBRUN.<Enum>.<Member>
 #include "common/vba_enums.hpp"       // VBA 类型库枚举 (msvbvm60.dll TYPELIB 资源 #1): VBA.<Enum>.<Member>
 #include "common/int_literal.hpp"     // b987: intConstLiteral (INT32_MIN 安全字面量)
+#include "common/vb_global_members.hpp" // b990: VBGlobal member list (vb6.olb "VB" library)
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -36,7 +37,49 @@ namespace vb6c3 {
 // 八个 .inc 是「函数体片段」，在 visit(MemberAccessExpr&) 函数体内被 #include（C++ 允许），故不用 .cpp/.hpp 后缀 ——
 // 它们不是独立编译单元，单独 include 会编译不过。片段内容逐行未改（含原缩进层级）→ 零行为改动。
 
+// b990: VB6 runtime library "VB" (vb6.olb, "Visual Basic objects and procedures").
+// Its VBGlobal interface exposes the same globals as the bare names (App / Screen /
+// Clipboard / Printer / Printers / Forms / LoadPicture / SavePicture / LoadRes* /
+// Licenses / Load / Unload). `VB.<member>` is lowered to the bare identifier so the
+// existing bare-name codegen paths apply verbatim (and handles stay pointer-width
+// instead of VB6's 32-bit Long). Member list: common/vb_global_members.hpp.
 void CCodeGen::visit(MemberAccessExpr& node) {
+    // b990: VB library qualifier lowering. `VB.Global` is the runtime Global coclass
+    // singleton (RTL vb6_VB_Global); the other VBGlobal members are bare globals.
+    if (node.object && node.object->kind == ASTNodeKind::IdentifierExpr) {
+        auto& vbId = static_cast<IdentifierExpr&>(*node.object);
+        const std::string vbLow = Symbol::toLower(vbId.name);
+        if (vbGlobalQualifierLower(vbLow) && !knownLocalVars_.count(vbLow)
+            && !knownVariantVars_.count(vbLow) && !knownObjectVars_.count(vbLow)) {
+            const std::string vbMem = Symbol::toLower(node.memberName);
+            if (vbMem == "global") {
+                lastExpr_ = "vb6_VB_Global";
+                return;
+            }
+            if (vbGlobalMemberLower(vbMem)) {
+                IdentifierExpr bareVb(node.loc, node.memberName);
+                emitExpr(bareVb);
+                return;
+            }
+        }
+    }
+    // Chain form `VB.<member>.<rest>` (VB.App.Path / VB.Printer.Print / VB.Forms.Count):
+    // rewrite the object to the bare identifier so the existing bare-name member
+    // handlers (App/Screen/Clipboard/Printer/Forms/Printers branches) apply.
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& midVb = static_cast<MemberAccessExpr&>(*node.object);
+        if (midVb.object && midVb.object->kind == ASTNodeKind::IdentifierExpr) {
+            auto& rootVb = static_cast<IdentifierExpr&>(*midVb.object);
+            const std::string rootVbLow = Symbol::toLower(rootVb.name);
+            if (vbGlobalQualifierLower(rootVbLow)
+                && !knownLocalVars_.count(rootVbLow)
+                && !knownVariantVars_.count(rootVbLow)
+                && !knownObjectVars_.count(rootVbLow)
+                && vbGlobalMemberLower(Symbol::toLower(midVb.memberName))) {
+                node.object = std::make_unique<IdentifierExpr>(midVb.loc, midVb.memberName);
+            }
+        }
+    }
     // VBRUN type library qualified enum constant: VBRUN.<EnumName>.<MemberName>.
     // The enum metadata lives in common/vbrun_enums.hpp (same table that registers the
     // builtin EnumType symbols); fold the member to its numeric value here. Two-segment

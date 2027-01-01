@@ -204,6 +204,9 @@ static const std::unordered_map<std::string, std::string> builtinFuncs = {
     // Fix <vbeclipse>: LoadResPicture / LoadResString (VbEclipse modResources)
     {"loadrespicture", "vb6_LoadResPicture"},
     {"loadresstring", "vb6_LoadResString"},
+    // b990: VBGlobal legacy aliases (vb6.olb VBGlobal.LoadResStringOld / LoadPictureOld)
+    {"loadresstringold", "vb6_LoadResString"},
+    {"loadpictureold",   "vb6_LoadPictureEx"},
     // P20-37: Registry functions
     {"savesetting",    "vb6_SaveSetting"},
     {"getsetting",     "vb6_GetSetting"},

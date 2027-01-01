@@ -806,8 +806,15 @@ int vb6_VariantLetPrepare(vb6_VARIANT* v) {
     if (v->pdispVal == NULL) { vb6_ErrRaise(91, NULL, NULL); return 0; }
     void* picHandle = NULL;
     if (vb6_PictureTryHandle(v->pdispVal, &picHandle)) {
+        /* b990: StdPicture.Handle 是句柄 (x64 64 位). 与 App.hInstance 同一口径:
+           x64 走 VT_I8, x86 保持 VT_I4 (TypeName 两档都答 "Long")。 */
+#if defined(_WIN64) || defined(__x86_64__)
+        v->vt = (vb6_vartype)VT_I8;
+        v->llVal = (LONGLONG)(intptr_t)picHandle;
+#else
         v->vt = vb6_vtLong;
         v->lVal = (int32_t)(intptr_t)picHandle;
+#endif
         return 1;
     }
     extern const wchar_t* vb6_ClassDefaultMemberOf(void* obj);
@@ -2286,6 +2293,32 @@ int32_t vb6_VarCmpLongLt(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOr
 int32_t vb6_VarCmpLongGt(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return o == 1 ? -1 : 0; }
 int32_t vb6_VarCmpLongLe(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return (o == -1 || o == 0) ? -1 : 0; }
 int32_t vb6_VarCmpLongGe(vb6_VARIANT* a, int32_t b) { int o = vb6_VarCmpScalarOrder(a, (double)b); return (o == 0 || o == 1) ? -1 : 0; }
+
+/* b990: Variant × 指针/句柄宽标量 (LongPtr). 整型 Variant 走精确 int64 比较 (不经
+ * double, 也不经 int32 截断); 其余档 (字符串/浮点/日期) 沿用 vb6_VarCmpScalarOrder 口径。 */
+static int vb6_VarCmpScalarOrderPtr(vb6_VARIANT* a, intptr_t b) {
+    if (a) {
+        switch ((vb6_vartype)a->vt) {
+            case (vb6_vartype)VT_I1:  { int64_t av = a->sbVal;  return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_I2:  { int64_t av = a->iVal;   return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_I4:  { int64_t av = a->lVal;   return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_I8:  { int64_t av = a->llVal;  return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_UI1: { int64_t av = a->bVal;   return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_UI2: { int64_t av = a->usVal;  return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_UI4: { int64_t av = a->ulVal;  return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_UI8: { int64_t av = (int64_t)a->ullVal; return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            case (vb6_vartype)VT_BOOL: { int64_t av = a->boolVal ? -1 : 0; return av < (int64_t)b ? -1 : (av > (int64_t)b ? 1 : 0); }
+            default: break;
+        }
+    }
+    return vb6_VarCmpScalarOrder(a, (double)b);
+}
+int32_t vb6_VarCmpLongPtrEq(vb6_VARIANT* a, intptr_t b) { int o = vb6_VarCmpScalarOrderPtr(a, b); return o == 0 ? -1 : 0; }
+int32_t vb6_VarCmpLongPtrNe(vb6_VARIANT* a, intptr_t b) { int o = vb6_VarCmpScalarOrderPtr(a, b); return (o == 0 || o == 2) ? 0 : -1; }
+int32_t vb6_VarCmpLongPtrLt(vb6_VARIANT* a, intptr_t b) { int o = vb6_VarCmpScalarOrderPtr(a, b); return o == -1 ? -1 : 0; }
+int32_t vb6_VarCmpLongPtrGt(vb6_VARIANT* a, intptr_t b) { int o = vb6_VarCmpScalarOrderPtr(a, b); return o == 1 ? -1 : 0; }
+int32_t vb6_VarCmpLongPtrLe(vb6_VARIANT* a, intptr_t b) { int o = vb6_VarCmpScalarOrderPtr(a, b); return (o == -1 || o == 0) ? -1 : 0; }
+int32_t vb6_VarCmpLongPtrGe(vb6_VARIANT* a, intptr_t b) { int o = vb6_VarCmpScalarOrderPtr(a, b); return (o == 0 || o == 1) ? -1 : 0; }
 
 
 void vb6_RaiseError(int32_t errNum, BSTR description) {

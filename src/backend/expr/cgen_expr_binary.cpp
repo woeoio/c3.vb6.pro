@@ -1130,17 +1130,22 @@ void CCodeGen::visit(BinaryExpr& node) {
             // Fix 158m-2: 标量侧可能是 VB Nothing → NULL (void*) (VBFlexGrid.ctl
             // `If Value Is Nothing`), 直接传 VarCmpLongEq(vb6_VARIANT*, int32_t)
             // → C2440 (不能 void* → int). 裸 NULL 包 (int32_t)(...) 再传.
-            auto scalarArg158m = [](const std::string& s) -> std::string {
+            auto scalarArg158m = [](const std::string& s, bool ptrWide = false) -> std::string {
                 std::string t = s;
                 while (t.size() >= 2 && t.front() == '(' && t.back() == ')')
                     t = t.substr(1, t.size() - 2);
-                if (t.find("NULL") != std::string::npos) return "(int32_t)(" + s + ")";
+                if (t.find("NULL") != std::string::npos)
+                    return std::string(ptrWide ? "(intptr_t)(" : "(int32_t)(") + s + ")";
                 return s;
             };
             if (lt == Vb6Type::Variant && rt != Vb6Type::Variant) {
                 Vb6Type rActual = rt;
                 // Fix 158o: LongPtr 侧也按标量处理 (Variant vs LongPtr 常量).
                 if (rActual == Vb6Type::Long || rActual == Vb6Type::Integer || rActual == Vb6Type::Boolean || rActual == Vb6Type::LongPtr) {
+                    /* b990: LongPtr 标量走指针宽比较 (vb6_VarCmpLongPtr*), 以前落
+                       vb6_VarCmpLong*(int32_t) 在 x64 把完整 64 位句柄截成低 32 位. */
+                    const bool rPtrWide990 = (rActual == Vb6Type::LongPtr);
+                    const std::string cmpStem990 = rPtrWide990 ? "vb6_VarCmpLongPtr" : "vb6_VarCmpLong";
                     // P25: left可能是VARIANT rvalue(vb6_VariantFromComResult), 需要临时变量
                     // Fix 084aa: 常量宏 (#define) 不可取址 → 视为非左值走临时变量
                     // Fix <vbeclipse>: 枚举常量 (vb6_enum_*) 也是裸标识符但不可取址 —
@@ -1149,7 +1154,7 @@ void CCodeGen::visit(BinaryExpr& node) {
                     bool leftIsLvalue = !left.empty() && (std::isalpha(static_cast<unsigned char>(left[0])) || left[0] == '_') && !isConstIdent(left) && left.rfind("vb6_enum_", 0) != 0;
                     if (leftIsLvalue) { for (char c : left) { if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') { leftIsLvalue = false; break; } } }
                     if (leftIsLvalue && cmpOperandMayTakeAddr(left, node.left.get())) {
-                        lastExpr_ = "(vb6_VarCmpLong" + cmpFn + "(&" + left + ", " + scalarArg158m(right) + "))";
+                        lastExpr_ = "(" + cmpStem990 + cmpFn + "(&" + left + ", " + scalarArg158m(right, rPtrWide990) + "))";
                     } else {
                         std::string tmp = "_vcmp_" + std::to_string(vcmpCounter_++);
                         // Fix 024: left 被 inferExprType 误判为 Variant, 但实际标量 (LenB/Asc/int 等).
@@ -1160,7 +1165,7 @@ void CCodeGen::visit(BinaryExpr& node) {
                                              && left.find("vb6_VariantFromComResult(") == std::string::npos)
                                             ? ("vb6_VariantFromComResult(" + left + ")") : ("vb6_VariantFromValue(" + left + ")");
                         c_.emitLine("vb6_VARIANT " + tmp + " = " + wrapL + ";");
-                        lastExpr_ = "(vb6_VarCmpLong" + cmpFn + "(&" + tmp + ", " + scalarArg158m(right) + "))";
+                        lastExpr_ = "(" + cmpStem990 + cmpFn + "(&" + tmp + ", " + scalarArg158m(right, rPtrWide990) + "))";
                     }
                     return;
                 }
@@ -1168,6 +1173,8 @@ void CCodeGen::visit(BinaryExpr& node) {
             if (rt == Vb6Type::Variant && lt != Vb6Type::Variant) {
                 Vb6Type lActual = lt;
                 if (lActual == Vb6Type::Long || lActual == Vb6Type::Integer || lActual == Vb6Type::Boolean || lActual == Vb6Type::LongPtr) {
+                    const bool lPtrWide990 = (lActual == Vb6Type::LongPtr);
+                    const std::string cmpStem990L = lPtrWide990 ? "vb6_VarCmpLongPtr" : "vb6_VarCmpLong";
                     // 反转比较方向: Long op Variant → Variant reverseOp Long
                     std::string revCmpFn;
                     switch (node.op) {
@@ -1182,7 +1189,7 @@ void CCodeGen::visit(BinaryExpr& node) {
                     bool rightIsLvalue = !right.empty() && (std::isalpha(static_cast<unsigned char>(right[0])) || right[0] == '_') && !isConstIdent(right) && right.rfind("vb6_enum_", 0) != 0;
                     if (rightIsLvalue) { for (char c : right) { if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') { rightIsLvalue = false; break; } } }
                     if (rightIsLvalue && cmpOperandMayTakeAddr(right, node.right.get())) {
-                        lastExpr_ = "(vb6_VarCmpLong" + revCmpFn + "(&" + right + ", " + scalarArg158m(left) + "))";
+                        lastExpr_ = "(" + cmpStem990L + revCmpFn + "(&" + right + ", " + scalarArg158m(left, lPtrWide990) + "))";
                     } else {
                         std::string tmp = "_vcmp_" + std::to_string(vcmpCounter_++);
                         // Fix 024: right 被 inferExprType 误判为 Variant, 但实际标量. 用 FromValue 包装.
@@ -1192,7 +1199,7 @@ void CCodeGen::visit(BinaryExpr& node) {
                                              && right.find("vb6_VariantFromComResult(") == std::string::npos)
                                             ? ("vb6_VariantFromComResult(" + right + ")") : ("vb6_VariantFromValue(" + right + ")");
                         c_.emitLine("vb6_VARIANT " + tmp + " = " + wrapR + ";");
-                        lastExpr_ = "(vb6_VarCmpLong" + revCmpFn + "(&" + tmp + ", " + scalarArg158m(left) + "))";
+                        lastExpr_ = "(" + cmpStem990L + revCmpFn + "(&" + tmp + ", " + scalarArg158m(left, lPtrWide990) + "))";
                     }
                     return;
                 }

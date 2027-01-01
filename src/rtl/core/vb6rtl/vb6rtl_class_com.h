@@ -144,6 +144,7 @@ int32_t vb6_ComLateBindMissCount(void);
 // 实际实现在vb6com.c, 此处用void*避免vb6_VARIANT类型冲突
 void* vb6_ComPackBSTR(const wchar_t* bstr);
 void* vb6_ComPackInt(int32_t val);
+void* vb6_ComPackLongPtr(intptr_t val);   /* b990: LongPtr/句柄宽实参 (x64 VT_I8) */
 void* vb6_ComPackBool(int32_t val);
 void* vb6_ComPackDouble(double val);
 void* vb6_ComPackObject(void* obj);

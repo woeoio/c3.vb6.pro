@@ -1,0 +1,151 @@
+﻿# check_vb_olb.ps1 - VB6 runtime type library "VB" (vb6.olb) coverage + 64-bit handle width (b990)
+#
+# Source of truth: C:\Program Files (x86)\VB6Mini\bin\vb6.olb (the library VB6 Object
+# Browser shows as "VB", 98 types: VBGlobal/Global, Licenses/LicenseInfo,
+# VBControlExtender/_VBControlExtender, Control, ___MSJetSQLHelp and the design-time
+# control interfaces). The runtime surface added in b990:
+#   - VB.<member> and VB.Global lower to the same runtime globals / Global coclass
+#     singleton (16 VBGlobal members in src/common/vb_global_members.hpp).
+#   - Licenses 1-based collection (Add/Count/Item/Remove/Clear, LicenseInfo.ProgId/Key).
+#   - 64-bit pointer width: handles/pointers (hWnd/hDC/hInstance/ActiveControl/ActiveForm/
+#     Clipboard.GetData/StdPicture.Handle) are pointer-wide on x64, never VB6's 32-bit Long.
+#
+# Rules:
+#   R1 vb_global_members.hpp is the single 16-member authority (vb/vb6 qualifier).
+#   R2 semantic/type resolution: vb/vb6 qualifier accepted; vb6.olb object types -> Object.
+#   R3 codegen lowering: VB.<member>, VB.Global, Licenses object/call, legacy aliases.
+#   R4 RTL: VBGlobal dispatch covers all 16 members; Licenses/LicenseInfo singletons.
+#   R5 64-bit handle width: Screen/Printer handle types, LongPtr COM pack, LongPtr VarCmp,
+#      App.hInstance VT_I8, Clipboard.GetData/StdPicture.Handle VT_I8, host model hWnd/hDC/Icon.
+#   R6 fixture + harness registration.
+#
+# Usage: powershell -File scripts\check_vb_olb.ps1   (PASS = exit 0)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+
+function Read-Text([string]$rel) {
+    $p = Join-Path $root $rel
+    if (-not (Test-Path -LiteralPath $p)) { Write-Host ("FAIL missing: " + $rel); exit 1 }
+    return [System.IO.File]::ReadAllText($p)
+}
+
+$bad = @()
+$memH   = Read-Text 'src\common\vb_global_members.hpp'
+$semU   = Read-Text 'src\semantics\semantic_analyzer_util.cpp'
+$typeSys = Read-Text 'src\semantics\type_system.cpp'
+$fnInc  = Read-Text 'src\semantics\builtin\builtin_funcs.inc'
+$memCpp = Read-Text 'src\backend\expr\cgen_expr_member.cpp'
+$callCpp = Read-Text 'src\backend\expr\cgen_expr_call.cpp'
+$identTbl = Read-Text 'src\backend\detail\expr\cgen_expr_ident_builtin_table.inc'
+$identDisp = Read-Text 'src\backend\detail\expr\cgen_expr_ident_dispatch.inc'
+$formInc = Read-Text 'src\backend\detail\expr\cgen_expr_member_form_builtin.inc'
+$calleeInc = Read-Text 'src\backend\detail\expr\cgen_expr_call_callee_ident.inc'
+$retTbl = Read-Text 'src\backend\detail\expr\cgen_builtin_return_type_table.inc'
+$utilCom = Read-Text 'src\backend\cgen_util_com.cpp'
+$utilType = Read-Text 'src\backend\cgen_util_type.cpp'
+$binCpp = Read-Text 'src\backend\expr\cgen_expr_binary.cpp'
+$rtlCom = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_com.c'
+$rtlRuntimeH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_runtime.h'
+$rtlC = Read-Text 'src\rtl\core\vb6rtl\vb6rtl.c'
+$rtlArrayH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_array.h'
+$rtlSystem = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_system.c'
+$rtlBuiltinH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_builtin.h'
+$comPackC = Read-Text 'src\rtl\core\vb6com\vb6com_pack.c'
+$comH = Read-Text 'src\rtl\core\vb6com\vb6com.h'
+$classComH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_class_com.h'
+$hostGet = Read-Text 'src\rtl\core\vb6forms\uc\detail\uc_hostmodel_getprop.inc'
+$gridC = Read-Text 'src\rtl\core\vb6forms\vb6forms_grid.c'
+$axC = Read-Text 'src\rtl\core\vb6forms\vb6forms_axcontainer.c'
+$rt = Read-Text 'tests\run_tests.ps1'
+
+# ---- R1: member authority ----
+$wantMembers = @('load','unload','app','screen','clipboard','printer','printers',
+    'forms','loadresstring','loadresstringold','loadrespicture','loadresdata',
+    'loadpicture','loadpictureold','savepicture','licenses')
+foreach ($m in $wantMembers) {
+    if ($memH -notmatch ('"' + $m + '"')) { $bad += ('R1 VBGlobal member missing in vb_global_members.hpp: ' + $m) }
+}
+if ($memH -notmatch 'lower == "vb" \|\| lower == "vb6"') { $bad += 'R1 vbGlobalQualifierLower must accept vb and vb6' }
+if (-not $memH.Contains('vbGlobalMemberLower')) { $bad += 'R1 vbGlobalMemberLower missing' }
+
+# ---- R2: semantic / type resolution ----
+if (-not $semU.Contains('lk == "vb" || lk == "vb6"')) { $bad += 'R2 semantic analyzer does not accept vb/vb6 qualifier' }
+foreach ($t in @('"vbcontrolextender"','"_vbcontrolextender"','"licenses"','"licenseinfo"','"global"','"app"','"screen"','"printer"','"clipboard"')) {
+    if (-not $typeSys.Contains($t)) { $bad += ('R2 type_system vb6.olb object type missing: ' + $t) }
+}
+if (-not $fnInc.Contains('addObj("Licenses")')) { $bad += 'R2 semantic builtin Licenses object registration missing' }
+
+# ---- R3: codegen lowering ----
+if (-not $memCpp.Contains('vbGlobalQualifierLower') -or -not $memCpp.Contains('vbGlobalMemberLower')) {
+    $bad += 'R3 cgen_expr_member.cpp VB.<member> lowering missing'
+}
+if (-not $memCpp.Contains('"vb6_VB_Global"')) { $bad += 'R3 VB.Global -> vb6_VB_Global lowering missing' }
+if (-not $callCpp.Contains('vbGlobalQualifierLower')) { $bad += 'R3 VB.<member>(...) callee normalization missing' }
+if (-not $identTbl.Contains('"loadresstringold", "vb6_LoadResString"')) { $bad += 'R3 LoadResStringOld alias row missing' }
+if (-not $identTbl.Contains('"loadpictureold",   "vb6_LoadPictureEx"')) { $bad += 'R3 LoadPictureOld alias row missing' }
+if (-not $identDisp.Contains('vb6_Licenses_Object()')) { $bad += 'R3 bare Licenses dispatch missing' }
+if (-not $formInc.Contains('objLower == "licenses"')) { $bad += 'R3 Licenses member access marker missing' }
+if (-not $calleeInc.Contains('vb6_ComCallObject(vb6_Licenses_Object(), L\"Item\"')) { $bad += 'R3 Licenses(i) default Item call lowering missing' }
+if (-not $retTbl.Contains('"loadresstringold"') -or -not $retTbl.Contains('"loadpictureold"')) { $bad += 'R3 builtin return type rows for legacy aliases missing' }
+
+# ---- R4: RTL VBGlobal + Licenses ----
+if (-not $rtlCom.Contains('void* vb6_VB_Global = &g_vbGlobalObj;')) { $bad += 'R4 vb6_VB_Global singleton missing' }
+foreach ($m in @('LoadResData','LoadResPicture','LoadResString','Load','Unload','App','Screen','Clipboard','Printer','Forms','Printers','LoadResStringOld','LoadPictureOld','SavePicture','LoadPicture','Licenses')) {
+    if ($rtlCom -notmatch ('_wcsicmp\(n, L"' + $m + '"\)')) { $bad += ('R4 VBGlobal GetIDsOfNames missing: ' + $m) }
+}
+if (-not $rtlCom.Contains('void* vb6_Licenses_Object(void)')) { $bad += 'R4 vb6_Licenses_Object missing' }
+if (-not $rtlCom.Contains('vb6_LicenseInfoObj')) { $bad += 'R4 LicenseInfo object missing' }
+if (-not $rtlCom.Contains('ProgId') -or -not $rtlCom.Contains('LicenseKey')) { $bad += 'R4 LicenseInfo properties missing' }
+if (-not $rtlCom.Contains('#define VBL_D_NEWENUM')) { $bad += 'R4 Licenses _NewEnum registration missing' }
+if (-not $rtlRuntimeH.Contains('extern void* vb6_VB_Global;')) { $bad += 'R4 vb6rtl_runtime.h missing vb6_VB_Global declaration' }
+if (-not $rtlRuntimeH.Contains('void* vb6_Licenses_Object(void);')) { $bad += 'R4 vb6rtl_runtime.h missing vb6_Licenses_Object declaration' }
+
+# ---- R5: 64-bit handle / pointer width ----
+if (-not $formInc.Contains('(intptr_t)vb6_Screen_ActiveControl()')) { $bad += 'R5 Screen.ActiveControl must keep intptr_t width' }
+if (-not $formInc.Contains('(intptr_t)vb6_Screen_ActiveForm()')) { $bad += 'R5 Screen.ActiveForm must keep intptr_t width' }
+if ($formInc.Contains('(int32_t)(intptr_t)vb6_Screen_ActiveControl') -or $formInc.Contains('(int32_t)(intptr_t)vb6_Screen_ActiveForm')) {
+    $bad += 'R5 Screen.ActiveControl/ActiveForm still truncate to int32_t'
+}
+if (-not $utilType.Contains('if (memLower == "activecontrol" || memLower == "activeform") return Vb6Type::LongPtr;')) {
+    $bad += 'R5 Screen.ActiveControl/ActiveForm type inference must be LongPtr'
+}
+if (-not $utilType.Contains('if (memLower == "hdc") return Vb6Type::LongPtr;')) { $bad += 'R5 Printer.hDC type inference must be LongPtr' }
+if (-not $comPackC.Contains('void* vb6_ComPackLongPtr(intptr_t val)')) { $bad += 'R5 vb6_ComPackLongPtr definition missing' }
+if (-not $comH.Contains('void* vb6_ComPackLongPtr(intptr_t val);')) { $bad += 'R5 vb6com.h missing vb6_ComPackLongPtr declaration' }
+if (-not $classComH.Contains('void* vb6_ComPackLongPtr(intptr_t val);')) { $bad += 'R5 vb6rtl_class_com.h missing vb6_ComPackLongPtr declaration' }
+if (-not $utilCom.Contains('{ Vb6Type::LongPtr, "vb6_ComPackLongPtr" }')) { $bad += 'R5 comPack tier for LongPtr missing' }
+if (-not $utilCom.Contains('packFn == "vb6_ComPackLongPtr"')) { $bad += 'R5 comMarkerValueForWrite LongPtr hint missing' }
+if ($utilCom -notmatch 'knownLongPtrVars_\.count\(lower\)\) return "vb6_ComPackLongPtr"') { $bad += 'R5 comPackExpr LongPtr fallback missing' }
+if (-not $rtlC.Contains('int32_t vb6_VarCmpLongPtrEq(vb6_VARIANT* a, intptr_t b)')) { $bad += 'R5 vb6_VarCmpLongPtrEq definition missing' }
+if (-not $rtlArrayH.Contains('int32_t vb6_VarCmpLongPtrEq(vb6_VARIANT* a, intptr_t b);')) { $bad += 'R5 vb6rtl_array.h missing vb6_VarCmpLongPtr declarations' }
+if (-not $binCpp.Contains('vb6_VarCmpLongPtr')) { $bad += 'R5 variant vs LongPtr comparison must use vb6_VarCmpLongPtr*' }
+if (-not $rtlBuiltinH.Contains('intptr_t vb6_App_hInstance(void);')) { $bad += 'R5 vb6_App_hInstance must return intptr_t' }
+if (-not $rtlSystem.Contains('pVarResult->vt = VT_I8;') -or -not $rtlSystem.Contains('LONGLONG)(intptr_t)vb6_App_hInstance()')) {
+    $bad += 'R5 App.hInstance late-bound result must be VT_I8 on x64'
+}
+if (-not $rtlSystem.Contains('vb6_VariantLongLong((int64_t)(intptr_t)hData)')) { $bad += 'R5 Clipboard.GetData must return pointer-wide handle on x64' }
+if (-not $rtlSystem.Contains('else if (v.vt == (vb6_vartype)VT_I8)')) { $bad += 'R5 Clipboard IDispatch Invoke must forward VT_I8 handle result' }
+if (-not $rtlC.Contains('v->llVal = (LONGLONG)(intptr_t)picHandle;')) { $bad += 'R5 StdPicture.Handle must keep pointer width on x64' }
+if (-not $hostGet.Contains('vb6_ho_setVariantLongPtr(out, obj); return 1;')) { $bad += 'R5 host model hWnd/hWndUserControl must use vb6_ho_setVariantLongPtr' }
+if (-not $hostGet.Contains('vb6_ho_setVariantLongPtr(out, (void*)GetDC((HWND)obj))')) { $bad += 'R5 host model hDC must use vb6_ho_setVariantLongPtr' }
+if (-not $hostGet.Contains('vb6_ho_setVariantLongPtr(out, (void*)vb6_iconH)')) { $bad += 'R5 host model Icon must use vb6_ho_setVariantLongPtr' }
+if ($hostGet.Contains('vb6_ho_setVariantLong(out, (int32_t)(intptr_t)obj)')) { $bad += 'R5 host model hWnd still truncates to int32' }
+if (-not $gridC.Contains('dgSetLongPtr')) { $bad += 'R5 DataGrid hWnd must use dgSetLongPtr' }
+if (-not $axC.Contains('axSetLongPtr')) { $bad += 'R5 AX container hWnd must use axSetLongPtr' }
+if ($axC.Contains('axSetI4(out, (int32_t)(intptr_t)')) { $bad += 'R5 AX container still truncates hWnd to int32' }
+
+# ---- R6: fixture + harness registration ----
+foreach ($f in @('tests\b990_vb_olb\vb990.vbp','tests\b990_vb_olb\Mod990.bas','tests\b990_vb_olb\PtrProbe.bas')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $bad += ('R6 fixture missing: ' + $f) }
+}
+if (-not $rt.Contains('b990_vb_olb\vb990.vbp')) { $bad += 'R6 fixture vbp not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b990_vb_olb_ptr_shape')) { $bad += 'R6 PtrProbe codegen-note not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('check_vb_olb.ps1')) { $bad += 'R6 sentinel not referenced in tests/run_tests.ps1' }
+
+if ($bad.Count -ne 0) {
+    foreach ($b in $bad) { Write-Host ("FAIL " + $b) -ForegroundColor Red }
+    exit 1
+}
+Write-Host "PASS vb_olb (R1 16 VBGlobal members, R2 semantics/types, R3 lowering, R4 RTL dispatch/Licenses, R5 64-bit pointer width, R6 fixture)"
+exit 0

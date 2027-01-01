@@ -37,6 +37,21 @@ void* vb6_ComPackInt(int32_t val) {
     return (void*)pv;
 }
 
+// b990: 指针/句柄宽实参 (LongPtr / hWnd / hDC / hInstance) -> VT_I8 (x64) / VT_I4 (x86)。
+// 以前 LongPtr 在 kComPackTiers 里没有档, 落默认档 vb6_ComPackInt 被截成低 32 位。
+void* vb6_ComPackLongPtr(intptr_t val) {
+    VARIANT* pv = (VARIANT*)calloc(1, sizeof(VARIANT));
+    VariantInit(pv);
+#if defined(_WIN64) || defined(__x86_64__)
+    pv->vt = VT_I8;
+    pv->llVal = (LONGLONG)val;
+#else
+    pv->vt = VT_I4;
+    pv->lVal = (LONG)val;
+#endif
+    return (void*)pv;
+}
+
 // 将VB6 Boolean (int32_t: -1=True, 0=False) 封装为VARIANT VT_BOOL
 // VBScript/COM 期望 VT_BOOL 而非 VT_I4
 void* vb6_ComPackBool(int32_t val) {

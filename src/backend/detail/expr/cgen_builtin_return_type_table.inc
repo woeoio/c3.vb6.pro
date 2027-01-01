@@ -49,6 +49,10 @@ static Vb6Type builtinReturnTypeFallback(const std::string& name) {
         // LoadResData / LoadResPicture 返回整只槽 (vb6rtl_runtime.h:78-79)。
         {"loadresdata",     Vb6Type::Variant},
         {"loadrespicture",  Vb6Type::Variant},
+        // b990: VBGlobal legacy aliases (lowered from VB.LoadResStringOld / VB.LoadPictureOld
+        // and also accepted bare).
+        {"loadresstringold", Vb6Type::Variant},
+        {"loadpictureold",   Vb6Type::Object},
         // Command$ 与 Command 同一枚 RTL 函数; 语义层已登记 command, 这里留着只为
         // 名字形状完整 (若将来语义层撤了 command, 这一行仍能答对)。
         {"command",         Vb6Type::String},

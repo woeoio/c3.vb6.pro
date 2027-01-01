@@ -94,6 +94,15 @@ static int axLookup(const wchar_t* const* tbl, const wchar_t* name) {
 
 static void axSetEmpty(vb6_VARIANT* o) { memset(o, 0, sizeof(*o)); }
 static void axSetI4(vb6_VARIANT* o, int32_t v) { axSetEmpty(o); o->vt = vb6_vtLong; o->lVal = v; }
+/* b990: 句柄 (hWnd) 指针宽返回: x64 走 VT_I8, x86 维持 VT_I4。 */
+static void axSetLongPtr(vb6_VARIANT* o, void* p) {
+    axSetEmpty(o);
+#if defined(_WIN64) || defined(__x86_64__)
+    o->vt = (vb6_vartype)VT_I8; o->llVal = (LONGLONG)(intptr_t)p;
+#else
+    o->vt = vb6_vtLong; o->lVal = (LONG)(intptr_t)p;
+#endif
+}
 static void axSetBool(vb6_VARIANT* o, int32_t v) { axSetEmpty(o); o->vt = vb6_vtBoolean; o->boolVal = (int16_t)(v ? -1 : 0); }
 static void axSetStr(vb6_VARIANT* o, const wchar_t* s) {
     axSetEmpty(o);
@@ -280,7 +289,7 @@ static HRESULT STDMETHODCALLTYPE ax_Invoke(IDispatch* This, DISPID dispid, REFII
         if (_wcsicmp(nm, L"BackColor") == 0 || _wcsicmp(nm, L"ForeColor") == 0) {
             axSetI4(out, 0x8000000F); return S_OK;
         }
-        if (_wcsicmp(nm, L"hWnd") == 0) { axSetI4(out, (int32_t)(intptr_t)p->hwndForm); return S_OK; }
+        if (_wcsicmp(nm, L"hWnd") == 0) { axSetLongPtr(out, p->hwndForm); return S_OK; }
         if (_wcsicmp(nm, L"ScaleMode") == 0) { axSetI4(out, 1); return S_OK; }  /* vbTwips */
         /* 几何: 走容器 Extender 的真账 (控件窗口), 不再一律回 0.
          * Codejock PushButton 的 BuddyControl 解析正是: 读 buddy 的
@@ -348,7 +357,7 @@ static HRESULT STDMETHODCALLTYPE ax_Invoke(IDispatch* This, DISPID dispid, REFII
         }
         if (_wcsicmp(nm, L"Tag") == 0) { axSetStr(out, L""); return S_OK; }
         /* 几何: 以缇为单位 (ScaleMode=1 时的 VB6 语义) */
-        if (_wcsicmp(nm, L"hWnd") == 0) { axSetI4(out, (int32_t)(intptr_t)p->hwndForm); return S_OK; }
+        if (_wcsicmp(nm, L"hWnd") == 0) { axSetLongPtr(out, p->hwndForm); return S_OK; }
         if (_wcsicmp(nm, L"Width") == 0 || _wcsicmp(nm, L"Height") == 0
             || _wcsicmp(nm, L"Left") == 0 || _wcsicmp(nm, L"Top") == 0
             || _wcsicmp(nm, L"ScaleWidth") == 0 || _wcsicmp(nm, L"ScaleHeight") == 0) {

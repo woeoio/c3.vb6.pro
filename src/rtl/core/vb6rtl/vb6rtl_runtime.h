@@ -92,8 +92,10 @@ vb6_VARIANT vb6_LoadResData(vb6_VARIANT resourceId, vb6_VARIANT resourceType);
 vb6_VARIANT vb6_LoadResPicture(vb6_VARIANT resourceId, vb6_VARIANT resourceType);
 vb6_VARIANT vb6_LoadResString(vb6_VARIANT resourceId);
 
-// VB6 全局资源对象 `VB.Global` (IDispatch 单例，支持 LoadResData/LoadResPicture/LoadResString)
+// VB6 全局资源对象 `VB.Global` (vb6.olb VBGlobal 接口的 IDispatch 单例；b990 起覆盖全部 16 个成员)
 extern void* vb6_VB_Global;
+// b990: VBGlobal.Licenses collection (IDispatch 单例: Count/Item/Add/Remove/Clear)
+void* vb6_Licenses_Object(void);
 
 #ifdef __cplusplus
 }
