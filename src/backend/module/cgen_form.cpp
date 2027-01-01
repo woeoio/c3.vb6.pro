@@ -1883,13 +1883,17 @@ if (hasLostFocus) {
     c_.emitLine("    , " + std::to_string(ucWindowless)
                 + "  /* .ctl Windowless=-1 ⇒ UserControl.hWnd 源码返回 0 */");
     // b983: AsyncReadProgress / AsyncReadComplete 两个槽 (只许追加到末尾, 与结构体同序)。
-    c_.emitLine("    , " + (hasAsyncReadProgress
-                ? ("vb6_" + ctl + "_ucHostAsyncReadProgress")
-                : std::string("NULL"))
-                + ", " + (hasAsyncReadComplete
-                ? ("vb6_" + ctl + "_ucHostAsyncReadComplete")
-                : std::string("NULL"))
-                + "  /* b983: UserControl.AsyncRead Progress/Complete 事件槽 */");
+    // 两个事件都没写的 UC 不追加这两个槽：C 聚合初始化对尾部缺省字段自动补 0，
+    // 生成码与 b983 之前逐字节一致，存量夹具的 emit manifest 哈希不漂移。
+    if (hasAsyncReadProgress || hasAsyncReadComplete) {
+        c_.emitLine("    , " + (hasAsyncReadProgress
+                    ? ("vb6_" + ctl + "_ucHostAsyncReadProgress")
+                    : std::string("NULL"))
+                    + ", " + (hasAsyncReadComplete
+                    ? ("vb6_" + ctl + "_ucHostAsyncReadComplete")
+                    : std::string("NULL"))
+                    + "  /* b983: UserControl.AsyncRead Progress/Complete 事件槽 */");
+    }
     c_.emitLine("};");
         c_.emitLine("void vb6_" + ctl + "_RegisterHost(void) { vb6_UC_Register(&vb6_" + ctl + "_ucHostDesc); }");
         // Fix <vbeclipse> rev14: 让每个 .ctl 在**本模块的 init 函数**里自注册宿主描述。
