@@ -20,26 +20,42 @@
 `builtin_consts_ext.inc`，两处由 `scripts/check_vbrun_enums.ps1` 对表
 （R3 要求每个成员都有裸常量定义）。
 
-## 二、裸名与 per-enum 值的历史差异（保持裸名不动）
+## 二、裸名值对齐 typelib（b987；vbCancel 例外）
 
-C3 旧表里有 12 枚裸常量与 VBRUN typelib 不一致。它们是历史值，本刀为了
-零回归**不改裸名**；限定写法（`Enum.Member` / `VBRUN.Enum.Member`）从
-per-enum 表取值，因此与 typelib 一致。裸名值留待单独一刀评估：
+b986 时为零回归刻意留了 12 处裸名历史值不动（限定写法走 per-enum 表）。
+b987 起把其中 11 枚裸常量改成 VBRUN typelib 的值；`vbDropEffectScroll`
+的 `0x80000000` 同时改成有符号 `-2147483648LL`（`addConst` 收 long long，
+旧写法存成了 +2147483648）。另修了常量发码对 `INT32_MIN` 的字面量拼写：
+MSVC `/std:c11` 把 `-2147483648` / `-2147483648L` 都定成 `unsigned long`
+（`< 0` 为假、装箱成 VT_UI4），`common/int_literal.hpp` 新增 `intConstLiteral`
+统一发 `(-2147483647 - 1)`（int 型 -2147483648）。
 
-| 枚举 | 成员 | typelib 值 | C3 旧裸名值 |
-|---|---|---|---|
-| AsyncReadConstants | vbAsyncReadForceUpdate | 16 | 4 |
-| DragConstants | vbCancel | 0 | 2（来自 MsgBox 常量） |
-| SystemColorConstants | vbWindowText | -2147483640 | -2147483639 |
-| FormBorderStyleConstants | vbFixedToolWindow | 4 | 5（与下一条互换） |
-| FormBorderStyleConstants | vbSizableToolWindow | 5 | 4 |
-| DrawModeConstants | vbBlackness | 1 | 66 |
-| DrawModeConstants | vbWhiteness | 16 | 16711782 |
-| DrawStyleConstants | vbDot | 2 | 46 |
-| RasterOpConstants | vbSrcInvert | 6684742 | 5588696 |
-| ParentControlsType | vbNoExtender | 0 | 2 |
-| HitResultConstants | vbHitResultHit | 3 | 2 |
-| OLEDropEffectConstants | vbDropEffectScroll | -2147483648 | 0x80000000（同值） |
+| 枚举 | 成员 | typelib 值 | C3 旧裸名值 | b987 |
+|---|---|---|---|---|
+| AsyncReadConstants | vbAsyncReadForceUpdate | 16 | 4 | 已改 16 |
+| DragConstants | vbCancel | 0 | 2 | **保留 2**（见下） |
+| SystemColorConstants | vbWindowText | -2147483640 | -2147483639 | 已改 -2147483640 |
+| FormBorderStyleConstants | vbFixedToolWindow | 4 | 5 | 已改 4 |
+| FormBorderStyleConstants | vbSizableToolWindow | 5 | 4 | 已改 5 |
+| DrawModeConstants | vbBlackness | 1 | 66 | 已改 1 |
+| DrawModeConstants | vbWhiteness | 16 | 16711782 | 已改 16 |
+| DrawStyleConstants | vbDot | 2 | 46 | 已改 2 |
+| RasterOpConstants | vbSrcInvert | 6684742 | 5588696 | 已改 6684742 |
+| ParentControlsType | vbNoExtender | 0 | 2 | 已改 0 |
+| HitResultConstants | vbHitResultHit | 3 | 2 | 已改 3 |
+| OLEDropEffectConstants | vbDropEffectScroll | -2147483648 | 2147483648 | 已改 -2147483648 |
+
+**vbCancel 为什么仍是 2**：`msvbvm60.dll` 里有第二份类型库资源（`TYPELIB / id=1`，
+VB6 的 **VBA** 库），其 `VbMsgBoxResult.vbCancel = 2`；真实 VB6 裸写 `vbCancel`
+解析到 2（Aivosto Project Analyzer 文档明确记：裸写默认 2，拖放要用限定
+`DragConstants.vbCancel` / `VBRUN.DragConstants.vbCancel` 才能拿到 0）。
+语料里 PhotoDemon 等 100+ 处 `= vbCancel` 全是 MsgBox 返回值语义，改 0 会破
+VB6 兼容，故裸名保 2、限定走 per-enum 表给 0。
+
+另把 `vbActiveTitleBarText` / `vbInactiveTitleBarText` 的 `(long long)0x8...`
+改为有符号负数（存值本来就是 typelib 的 0x80000009 / 0x80000013）。
+`scripts/check_vbrun_enums.ps1` 新增 R9：逐枚对比 593 个裸常量值与
+typelib 表，仅 `vbCancel=2` 是白名单例外。
 
 ## 三、VBRUN 的 62 个枚举（全部已进权威表）
 
@@ -91,9 +107,11 @@ LogModeConstants.
 
 ## 五、判据
 
-- 夹具：`tests/b986_vbrun_enum/VbrunEnum.bas`（裸名新常量、限定枚举、
-  `VBRUN.` 三段、枚举作形参类型）+ `tests/b986_vbrun_ambient/`（x64/x86 运行，
-  UserControl 读 9 个新 Ambient 成员并打印确定读数）。
-- 静态哨兵：`scripts/check_vbrun_enums.ps1`（表形状 62/593、12 枚钉值、
-  593 个裸常量全覆盖、语义/发码接线、9 个 Ambient 行与 RTL、夹具登记）。
+- 夹具：`tests/b986_vbrun_enum/VbrunEnum.bas`（裸名新常量、b987 的
+  `V986-bare2` 裸名对齐读数、限定枚举、`VBRUN.` 三段、枚举作形参类型）+
+  `tests/b986_vbrun_ambient/`（x64/x86 运行，UserControl 读 9 个新 Ambient 成员并打印确定读数）。
+- 静态哨兵：`scripts/check_vbrun_enums.ps1`（表形状 62/593、R9 裸常量逐枚等于
+  typelib 值（vbCancel=2 例外）、593 个裸常量全覆盖、语义/发码接线、9 个 Ambient 行与 RTL、夹具登记）。
 - `scripts/check_host_pseudo_table.ps1` 行数 73 → 82。
+- `scripts/check_builtin_const_authority.ps1` C5 的 `vbHitResultHit` 2 → 3；
+  `tests/test_intrinsic_consts.bas` 的 IC-ASSIGN / IC-RTL-HR / IC-RTL-AR / IC-FOLD-ROP 期望同步。
