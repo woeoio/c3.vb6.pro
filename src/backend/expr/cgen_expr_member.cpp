@@ -63,6 +63,24 @@ void CCodeGen::visit(MemberAccessExpr& node) {
             }
         }
     }
+    // b990: `VB.Global.<member>` — the Global coclass singleton also exposes the
+    // VBGlobal members directly (VB.Global.Load / VB.Global.App.Path / VB.Global.Licenses.Add).
+    // Collapse the `VB.Global.` prefix exactly like `VB.` above.
+    if (node.object && node.object->kind == ASTNodeKind::MemberAccessExpr) {
+        auto& gWrap = static_cast<MemberAccessExpr&>(*node.object);
+        if (gWrap.object && gWrap.object->kind == ASTNodeKind::IdentifierExpr) {
+            auto& gRoot = static_cast<IdentifierExpr&>(*gWrap.object);
+            const std::string gRootLow = Symbol::toLower(gRoot.name);
+            if (vbGlobalQualifierLower(gRootLow) && !knownLocalVars_.count(gRootLow)
+                && !knownVariantVars_.count(gRootLow) && !knownObjectVars_.count(gRootLow)
+                && Symbol::toLower(gWrap.memberName) == "global"
+                && vbGlobalMemberLower(Symbol::toLower(node.memberName))) {
+                IdentifierExpr bareGlob(node.loc, node.memberName);
+                emitExpr(bareGlob);
+                return;
+            }
+        }
+    }
     // Chain form `VB.<member>.<rest>` (VB.App.Path / VB.Printer.Print / VB.Forms.Count):
     // rewrite the object to the bare identifier so the existing bare-name member
     // handlers (App/Screen/Clipboard/Printer/Forms/Printers branches) apply.
@@ -77,6 +95,19 @@ void CCodeGen::visit(MemberAccessExpr& node) {
                 && !knownObjectVars_.count(rootVbLow)
                 && vbGlobalMemberLower(Symbol::toLower(midVb.memberName))) {
                 node.object = std::make_unique<IdentifierExpr>(midVb.loc, midVb.memberName);
+            }
+        } else if (midVb.object && midVb.object->kind == ASTNodeKind::MemberAccessExpr
+                   && vbGlobalMemberLower(Symbol::toLower(midVb.memberName))) {
+            // `VB.Global.<member>.<rest>`: midVb is `VB.Global.<member>`.
+            auto& gWrap2 = static_cast<MemberAccessExpr&>(*midVb.object);
+            if (gWrap2.object && gWrap2.object->kind == ASTNodeKind::IdentifierExpr) {
+                auto& gRoot2 = static_cast<IdentifierExpr&>(*gWrap2.object);
+                const std::string gRoot2Low = Symbol::toLower(gRoot2.name);
+                if (vbGlobalQualifierLower(gRoot2Low) && !knownLocalVars_.count(gRoot2Low)
+                    && !knownVariantVars_.count(gRoot2Low) && !knownObjectVars_.count(gRoot2Low)
+                    && Symbol::toLower(gWrap2.memberName) == "global") {
+                    node.object = std::make_unique<IdentifierExpr>(midVb.loc, midVb.memberName);
+                }
             }
         }
     }

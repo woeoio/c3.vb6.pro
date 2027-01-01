@@ -82,6 +82,8 @@ if (-not $memCpp.Contains('vbGlobalQualifierLower') -or -not $memCpp.Contains('v
 }
 if (-not $memCpp.Contains('"vb6_VB_Global"')) { $bad += 'R3 VB.Global -> vb6_VB_Global lowering missing' }
 if (-not $callCpp.Contains('vbGlobalQualifierLower')) { $bad += 'R3 VB.<member>(...) callee normalization missing' }
+if (-not $memCpp.Contains('Symbol::toLower(gWrap.memberName) == "global"')) { $bad += 'R3 VB.Global.<member> chain lowering missing' }
+if (-not $callCpp.Contains('Symbol::toLower(gWrapC.memberName) == "global"')) { $bad += 'R3 VB.Global.<member>(...) callee lowering missing' }
 if (-not $identTbl.Contains('"loadresstringold", "vb6_LoadResString"')) { $bad += 'R3 LoadResStringOld alias row missing' }
 if (-not $identTbl.Contains('"loadpictureold",   "vb6_LoadPictureEx"')) { $bad += 'R3 LoadPictureOld alias row missing' }
 if (-not $identDisp.Contains('vb6_Licenses_Object()')) { $bad += 'R3 bare Licenses dispatch missing' }

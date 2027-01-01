@@ -34,6 +34,10 @@ Public Sub Main()
     g.Clipboard.SetText "B990CLIP"
     Debug.Print "B990-GCLIP=" & g.Clipboard.GetText()
     g.Clipboard.Clear
+    VB.Global.Clipboard.Clear
+    VB.Global.Clipboard.SetText "B990GC"
+    Debug.Print "B990-GCHAIN=" & VB.Global.Clipboard.GetText() & "|" & CStr(VB.Global.App.Path = App.Path)
+    VB.Global.Clipboard.Clear
 
     ' 3) Licenses collection (g.Licenses / VB.Licenses / bare Licenses).
     g.Licenses.Clear
@@ -60,6 +64,10 @@ Public Sub Main()
     Debug.Print "B990-F3=" & CStr(Forms.Count)
     g.Unload Form990
     Debug.Print "B990-F4=" & CStr(Forms.Count)
+    VB.Global.Load Form990
+    Debug.Print "B990-GLOAD=" & CStr(Forms.Count)
+    VB.Global.Unload Form990
+    Debug.Print "B990-GLOAD2=" & CStr(Forms.Count)
 
     ' 5) Handle width: App.hInstance is pointer-wide both statically and late bound.
     p = App.hInstance

@@ -64,6 +64,19 @@ void CCodeGen::visit(IndexOrCallExpr& node) {
                 && vbGlobalMemberLower(Symbol::toLower(maVb.memberName))) {
                 node.callee = std::make_unique<IdentifierExpr>(maVb.loc, maVb.memberName);
             }
+        } else if (maVb.object && maVb.object->kind == ASTNodeKind::MemberAccessExpr
+                   && vbGlobalMemberLower(Symbol::toLower(maVb.memberName))) {
+            // `VB.Global.<member>(...)`: unwrap the Global coclass prefix.
+            auto& gWrapC = static_cast<MemberAccessExpr&>(*maVb.object);
+            if (gWrapC.object && gWrapC.object->kind == ASTNodeKind::IdentifierExpr) {
+                auto& gRootC = static_cast<IdentifierExpr&>(*gWrapC.object);
+                const std::string gRootCLow = Symbol::toLower(gRootC.name);
+                if (vbGlobalQualifierLower(gRootCLow) && !knownLocalVars_.count(gRootCLow)
+                    && !knownVariantVars_.count(gRootCLow) && !knownObjectVars_.count(gRootCLow)
+                    && Symbol::toLower(gWrapC.memberName) == "global") {
+                    node.callee = std::make_unique<IdentifierExpr>(maVb.loc, maVb.memberName);
+                }
+            }
         }
     }
     // Delegate 直调 (tB 扩展): op(a,b) → ((vb6_del_t_op)(op))(a,b), 独立短路径
