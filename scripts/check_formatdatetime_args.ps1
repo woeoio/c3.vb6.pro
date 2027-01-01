@@ -23,7 +23,7 @@
 #          Clipboard_SetText 那一行是 GUISample frmMain:574 `Clipboard.SetText ActiveForm.rtfText.SelRTF`
 #          的 VARIANT→BSTR 折算处, 产物侧现在编得过; 它单独钉住, 防止行数再随时间漂。
 #       R3 站点次序仍是「先问那张表、答不出才回落」，且回落只此一处;
-#       R4 census 两头各钉一份名单 (识别表里没有 callee 的 7 枚 + 两级都没答案的 34 枚);
+#       R4 census 两头各钉一份名单 (识别表里没有 callee 的 8 枚 + 两级都没答案的 37 枚; b988 added Error / IMEStatus / InStrB / Reset);
 #       R5 判据两头都在 (b433 两片 cell、期望表 12 行、夹具 12 针、本哨兵已登记**且被调用**)。
 # 本文件里不写反斜杠字面量: 路径走 [IO.Path]::DirectorySeparatorChar，计数走 [regex]::Escape。
 # ============================================================
@@ -138,11 +138,15 @@ $noAnswer = [string[]]@($noAnswer)
 [Array]::Sort($noCallee, $cmp)
 [Array]::Sort($noAnswer, $cmp)
 # 名单一 = 内在函数名在识别表里压根没有 callee 那一行 (变长实参 / 别处特判)，它们不落这张表:
-$WANT_NO_CALLER = 'Array,Beep,Choose,IIf,If,Switch,VarPtr'
+# b988: Error has a dedicated call site (cgen_expr_call_builtin_pre.inc emits vb6_ErrorFunc
+# directly) so it deliberately has no callee row in the ident table.
+$WANT_NO_CALLER = 'Array,Beep,Choose,Error,IIf,If,Switch,VarPtr'
 # 名单二 = 有 callee、但两级答案全空的那些 (§B176 那族里剩下的整族 census，本刀只补 FormatDateTime
 # 一站，其余刻意不动 —— 零实参那一档 (Date / Now / Time / Timer / Erl / FreeFile / Command) 与
 # _Generic 宏 / inline 包装 (CVar / DoEvents) 也在名单里，等各自的量收完再逐格答):
-$WANT_NO_ANSWER = 'AppActivate,CVar,Command,DDB,Date,DoEvents,Erl,FV,FormatCurrency,FormatNumber,FormatPercent,FreeFile,IPmt,IRR,IsNothing,LSet,Load,MIRR,MonthName,NPV,NPer,Now,PPmt,PV,Partition,Pmt,RATE,RSet,Rnd,SLN,SYD,Time,Timer,WeekdayName'
+# b988: IMEStatus / Reset are zero-arg intrinsics; InStrB has the dedicated InStr argument
+# fixup site in cgen_expr_call_builtin_fixup.inc (2-arg reorder + byte-array face).
+$WANT_NO_ANSWER = 'AppActivate,CVar,Command,DDB,Date,DoEvents,Erl,FV,FormatCurrency,FormatNumber,FormatPercent,FreeFile,IMEStatus,IPmt,IRR,InStrB,IsNothing,LSet,Load,MIRR,MonthName,NPV,NPer,Now,PPmt,PV,Partition,Pmt,RATE,RSet,Reset,Rnd,SLN,SYD,Time,Timer,WeekdayName'
 $gotNoCaller = ($noCallee -join ',')
 $gotNoAnswer = ($noAnswer -join ',')
 if ($gotNoCaller -cne $WANT_NO_CALLER) {
