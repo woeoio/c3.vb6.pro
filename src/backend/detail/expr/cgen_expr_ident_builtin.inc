@@ -44,7 +44,8 @@
     if (it != builtinFuncs.end()) {
         static const std::unordered_set<std::string> b988TableAdds = {
             "cvdate", "imestatus", "macid", "macscript",
-            "chdir", "chdrive", "filecopy", "mkdir", "rmdir", "reset"
+            "chdir", "chdrive", "filecopy", "mkdir", "rmdir", "reset",
+            "width"   // b989: VBA _HiddenModule Width (Call Width(1, 80))
         };
         if (b988TableAdds.count(lookupName)) {
             Symbol* usym988 = symTab_.lookupModule(node.name);

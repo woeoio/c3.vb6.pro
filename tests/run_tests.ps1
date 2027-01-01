@@ -8807,6 +8807,16 @@ Test-Vbp 'b694_timer_objptr_x86' "$Tests\b694_timer_objptr\b694.vbp" $b694Needle
     )
     Add-BasTest "b988_vba_lib" "$Tests\b988_vba_lib\VbaLib.bas" $b988Expected
     Add-BasTest "b988_vba_lib_x86" "$Tests\b988_vba_lib\VbaLib.bas" $b988Expected -Arch "x86"
+    # b989: `Call Width(1, 80)` is the VBA _HiddenModule Width function (same as
+    # `Width #1, 80`); used to emit a raw Width(...) symbol and fail with LNK2019.
+    $b989Expected = @(
+        "B989-CALL=3:ABCDE|FGHIJ|KL",
+        "B989-STMT=3:ABCDE|FGHIJ|KL",
+        "B989-VAR=2:ABCDEFGHIJ|KL",
+        "B989-DONE"
+    )
+    Add-BasTest "b989_width_call" "$Tests\b989_width_call\WidthCall.bas" $b989Expected
+    Add-BasTest "b989_width_call_x86" "$Tests\b989_width_call\WidthCall.bas" $b989Expected -Arch "x86"
     # 账 #611 (#7 保真): ① UBound/LBound 首参是 Variant 槽时报文里的秩是运行期属性, 必须
     # 保留派发型 (被"按名字猜秩"改道成 ND 版 ⇒ 1D 按 ND 布局读 ⇒ UBound 交 0 ⇒ 只走一枚);
     # ② Variant() 元素交给 ByRef Variant 形参要整枚过去 ⇒ Boolean 交 vt11、嵌套数组交 vt8204

@@ -122,6 +122,18 @@ void SemanticAnalyzer::visit(IdentifierExpr& node) {
 
     // 在符号表中查找
     auto* sym = symTab_.lookup(node.name);
+    // b989: `Width` is both the VBA _HiddenModule statement function (call position
+    // `Call Width(1, 80)` / `Width(1, 80)`, handled in visit(IndexOrCallExpr)) and a
+    // bare form/UserControl size property in value position (`x = Width` /
+    // `Width = 5000`). The builtin symbol is Void-returning, so letting it reach the
+    // value-position identifier would produce bogus VB3003 Void conversions; leave
+    // those names to the same pseudo-property path as before b989.
+    if (sym && sym->isBuiltin && sym->kind == SymbolKind::Function
+        && sym->type == Vb6Type::Void) {
+        bool pseudoDoc = (currentModule_ && currentModule_->isFormModule && formPseudoIsBare(node.name))
+                      || isDocumentBarePseudoMember(node.name);
+        if (pseudoDoc) sym = nullptr;
+    }
     if (!sym) {
         // Windows API generic 名回退: `Declare Function FooW` / `FooA` 存在而代码调用
         // 裸 `Foo` 时, 按 W(Unicode) 优先、A 兜底绑定到同一模块里的 Declare 符号。

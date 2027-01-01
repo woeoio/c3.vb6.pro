@@ -220,6 +220,7 @@ static const std::unordered_map<std::string, std::string> builtinFuncs = {
     {"mkdir",     "vb6_MkDir"},
     {"rmdir",     "vb6_RmDir"},
     {"reset",     "vb6_Reset"},
+    {"width",     "vb6_Width"},   // b989: VBA _HiddenModule Width statement
 };
 
 // 键集合: IndexOrCallExpr 的 Pattern G (类模块隐式 Me.field) 等处判断

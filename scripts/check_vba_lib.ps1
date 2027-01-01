@@ -22,6 +22,8 @@
 #   R8 function wiring: semantic builtins, backend ident table, RTL declarations and
 #      definitions, VBA.Calendar global, CallByName uses COM DISPATCH flags.
 #   R9 fixture + harness registration.
+#   R10 b989 Call Width(1, 80) wiring (semantic builtin, backend table, shadow
+#      guard, semantic void-value guard, RTL declaration/definition, fixture).
 #
 # Usage: powershell -File scripts\check_vba_lib.ps1   (PASS = exit 0)
 
@@ -52,6 +54,10 @@ $rtlC = Read-Text 'src\rtl\core\vb6rtl\vb6rtl.c'
 $param = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_paramarray.c'
 $assignSp = Read-Text 'src\backend\detail\stmt\cgen_assign_stmt_special.inc'
 $identSym = Read-Text 'src\backend\detail\expr\cgen_expr_ident_symbol.inc'
+$guardInc = Read-Text 'src\backend\detail\expr\cgen_expr_ident_builtin.inc'
+$semExpr = Read-Text 'src\semantics\semantic_analyzer_expr.cpp'
+$rtlArrH = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_array.h'
+$rtlFile = Read-Text 'src\rtl\core\vb6rtl\vb6rtl_file.c'
 $rt = Read-Text 'tests\run_tests.ps1'
 
 # ---- R1: table shape ----
@@ -204,6 +210,18 @@ foreach ($v in @('vbMethod", Vb6Type::Long, 1','vbGet", Vb6Type::Long, 2','vbLet
 if (-not (Test-Path -LiteralPath (Join-Path $root 'tests\b988_vba_lib\VbaLib.bas'))) { $bad += 'R9 fixture tests\b988_vba_lib\VbaLib.bas missing' }
 if (-not $rt.Contains('b988_vba_lib\VbaLib.bas')) { $bad += 'R9 fixture not registered in tests/run_tests.ps1' }
 if (-not $rt.Contains('check_vba_lib.ps1')) { $bad += 'R9 sentinel not referenced in tests/run_tests.ps1' }
+
+# ---- R10: b989 Call Width(1, 80) (VBA _HiddenModule Width statement) ----
+if (-not [regex]::IsMatch($fnInc, 'addBuiltinFuncWithParams\(\s*"Width"\s*,\s*Vb6Type::Void')) { $bad += 'R10 semantic builtin Width missing' }
+if (-not $tbl.Contains('{"width",     "vb6_Width"}')) { $bad += 'R10 backend ident table width row missing' }
+if (-not [regex]::IsMatch($guardInc, 'b988TableAdds[\s\S]{0,400}"width"')) { $bad += 'R10 user-proc shadow guard lacks width' }
+if (-not $semExpr.Contains('sym->type == Vb6Type::Void')) { $bad += 'R10 semantic void-return value guard missing' }
+if (-not $semExpr.Contains('if (pseudoDoc) sym = nullptr;')) { $bad += 'R10 semantic pseudo-property guard missing' }
+if (-not $rtlArrH.Contains('void vb6_Width(int32_t filenumber, int32_t width);')) { $bad += 'R10 RTL declaration missing' }
+if (-not $rtlFile.Contains('void vb6_Width(int32_t filenumber, int32_t width)')) { $bad += 'R10 RTL definition missing' }
+if (-not (Test-Path -LiteralPath (Join-Path $root 'tests\b989_width_call\WidthCall.bas'))) { $bad += 'R10 fixture tests\b989_width_call\WidthCall.bas missing' }
+if (-not $rt.Contains('b989_width_call\WidthCall.bas')) { $bad += 'R10 fixture not registered in tests/run_tests.ps1' }
+if (-not $rt.Contains('b989_width_call_x86')) { $bad += 'R10 x86 fixture not registered in tests/run_tests.ps1' }
 
 if ($bad.Count -gt 0) {
     Write-Host "FAIL vba_lib"

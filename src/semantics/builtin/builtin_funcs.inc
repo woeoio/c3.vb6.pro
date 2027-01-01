@@ -383,6 +383,11 @@ addBuiltinFunc("CallByName", Vb6Type::Variant);
     addBuiltinFuncWithParams("RmDir", Vb6Type::Void,
         {{"path", Vb6Type::String, true, false}});
     addBuiltinFunc("Reset", Vb6Type::Void);
+    // b989: VBA _HiddenModule Width(FileNumber As Integer, Width As Integer)
+    // (msvbvm60.dll TYPELIB #1) - `Call Width(1, 80)` same as `Width #1, 80`.
+    addBuiltinFuncWithParams("Width", Vb6Type::Void,
+        {{"filenumber", Vb6Type::Integer, true, false},
+         {"width", Vb6Type::Integer, true, false}});
     // b988: VBA.Calendar global property (bare `Calendar = vbCalHijri` also valid,
     // see docs/vb6-manual/08-属性/Calendar 属性.md). Semantic symbol keeps the type
     // Long and silences VB3001; codegen lowers reads/writes to vb6_VBA_Calendar.
