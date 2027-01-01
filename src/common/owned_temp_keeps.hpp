@@ -463,6 +463,8 @@ inline const char* const* ownedTempOwnedReturnExits() {
         "vb6_AbsV",
         "vb6_StrConv",
         "vb6_StrConvFromByteArray",
+        // b981: UDT 内联定长 Byte 数组 -> BSTR, 返回侧同样是现造一枚 BSTR.
+        "vb6_StrConvFromFixedBytes",
         "vb6_String",
         "vb6_StrReverse",
         "vb6_Tab",
