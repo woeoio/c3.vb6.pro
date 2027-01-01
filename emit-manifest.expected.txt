@@ -1769,6 +1769,8 @@ sha256=f4002e5c678b0cfa64a38ed4171448cf73098b93a1979490b48dd3c154449386 ascii256
 sha256=c4ab14ef0291bc3cc38b4ff448f91b64b7c3c57baf89943ca7ce9f471cf83ec5 ascii256=75b2c73559d00c17e0a9368812af074179ba9b30a1e44c6eda69aa254bffa2a9 rc=0 bytes=11608 tests/b990_vb_olb/Mod990.bas
 sha256=33622886ac7b44e2df25f46d0b6b391ff9ca366d274c141c1d5988fd7bd9e7b2 ascii256=57867b993d996eb3a6dbe74af0b261c44f4ecfcab36b107274b4e0e3cab88839 rc=0 bytes=2247 tests/b990_vb_olb/PtrProbe.bas
 sha256=77fff3d3706c5978a76346ec7607975c8b816ab971c68c0f578f2307cbcf7ce0 ascii256=e26ea7070abb34bd5c1af446b3ecb8beb20f1e4b6f9cf92bcea81a8e919edbdd rc=0 bytes=18220 tests/b990_vb_olb/vb990.vbp
+sha256=14df6782961601c45c77c08af35eb5289eb829adfb36d3093d06f085b479a1cd ascii256=2ad022307d91e51ca6f900240d4d20f8eb587a2e91fe8083869b220fa8a73d05 rc=0 bytes=1553 tests/b991_width_uc/Mod991.bas
+sha256=e07f812ed333b05bc1e403d7263451f35457792fe127e89eb09f198631602267 ascii256=3322e7f1afca405e99faefef483b7dd190ab77748f799d3058ac8521fc266b15 rc=0 bytes=16349 tests/b991_width_uc/uc991.vbp
 # 2026-12-30: CS Internet Tools fixture tests/csit_syntax_cases (CsitCases.vbp + modMain.bas + modOther.bas): FileCopy fn, If-Then-GoTo trailing colon, Input #1, shadow macro UDT field, Line omitted color, Left variant field
 # 2026-12-30: PhotoDemon regression fixture tests/variant_arrow_left (ArrowLeft.vbp + modArrow.bas): Left$(Variant class field) -> vb6_LeftV(me->field, 1) must not wrap BSTR via numeric-arg detector
 # 2026-12-30: EBuilder .vbg group folding + recent compiler fixes: register tests/ebuilder_vbg_group (App.vbp + Lib/LibPrj.vbp + ModMain.bas; App.vbg folds LibPrj source, MkDir fn/stmt, With OnError/Resume, implicit macro vars, Trim numeric, variant boxing; helper .cls/.frm are not emit inputs)
