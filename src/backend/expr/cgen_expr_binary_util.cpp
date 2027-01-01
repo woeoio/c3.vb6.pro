@@ -77,6 +77,10 @@ static const char* kBstrReturningCalls[] = {
     // 把 BSTR 指针当 int32_t 交给格式化（实测 `"Q5=" & o.Held` 改前 x64 打 128849432、
     // x86 打 14248540）。登记后同一个表达式直通，值由 RTL 那一步转换说话。
     "vb6_ComGetStringProp(",
+    // b984: 字符串数组元素 `VB6_SA_AT(BSTR, arr, i)` 本身就是 BSTR（与 wrapToBSTR
+    // 里长度 15 的守卫同源）；漏这一项会让 `strArr(i) + Chr$(30)` 的 + 不判拼接，
+    // 反而落到数值路径包成 `strArr(i) + vb6_CDbl(Chr$(30))`（BSTR + double，C 编译错）。
+    "VB6_SA_AT(BSTR,",
 };
 
 bool CCodeGen::isBstrReturningCall(const std::string& expr) {
@@ -159,6 +163,13 @@ bool CCodeGen::concatOperandCanBeNull(const Expr& e) const {
     // 不接这一句时 tests/test_joinfilter 的 JF-nullcat3/4/4g 三格从 True 翻成 False）。
     if (e.kind == ASTNodeKind::BinaryExpr) {
         const auto& bin = static_cast<const BinaryExpr&>(e);
+        if (bin.op == BinaryOp::Add) {
+            // b984: 嵌套 `+` 已经走 vb6_VarAddV（任一侧能 Null/Empty）时，结果本身
+            // 也可能是 Null；外层再 `+ Chr$(29)` 若按静态 String 路径包 vb6_CDbl
+            // 会生成 `vb6_VariantToLong(...) + double` 的非法 C 并丢 Null 传播。
+            // 让外层继续走 vb6_VarAddV，与 VB6 的 Variant + 语义一致。
+            return addNeedsVarArith226(e);
+        }
         if (bin.op != BinaryOp::Concat) return false;
         return concatOperandCanBeNull(*bin.left) && concatOperandCanBeNull(*bin.right);
     }

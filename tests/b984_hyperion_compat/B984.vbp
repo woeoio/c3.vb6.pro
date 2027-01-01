@@ -1,0 +1,14 @@
+Type=Exe
+Form=Form984.frm
+Class=Class984.cls
+Startup="Form984"
+ExeName32="B984HyperionCompat.exe"
+Name="B984HyperionCompat"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName="C3"

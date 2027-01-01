@@ -267,3 +267,7 @@ intptr_t __stdcall vb6_di_SHGetSpecialFolderPathA(intptr_t hwndOwner, BSTR lpszP
 intptr_t __stdcall vb6_di_SHFileOperationA(void* lpFileOp) {
     return ((intptr_t (WINAPI *)(void*))SHFileOperationA)(lpFileOp);
 }
+/* b984: Hyperion 用到的 shell32 API */
+intptr_t __stdcall vb6_di_SHGetPathFromIDList(intptr_t pidList, BSTR lpBuffer) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR))SHGetPathFromIDList)(pidList, lpBuffer);
+}

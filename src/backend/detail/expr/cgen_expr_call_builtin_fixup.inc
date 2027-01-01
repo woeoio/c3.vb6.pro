@@ -2,6 +2,13 @@
 // 由 src/backend/expr/cgen_expr_call.cpp 拆出（2026-09-17），在函数体内被 #include，非独立编译单元。
 // 内容 = 原文件第 2861~3250 行，逐行未改。
 
+    // b984: VB6 `GetObject(pathName)` 单参调用 —— RTL 原型是 (pathName, progId)，
+    // 缺省 progId 必须是 NULL，否则 cl C2198「参数太少」。
+    if (callee == "vb6_GetObject" && args.size() == 1) {
+        argList += ", NULL";
+        args.push_back("NULL");
+    }
+
     // Fix <vbeclipse> (2026-10-06): LoadRes* 实参统一按 VB6 Variant 形包装。
     // RTL 签名是 (vb6_VARIANT, ...) (VB6 里三函数的实参本就是 Variant: 数字 id 与
     // 字符串资源名都合法 —— 实测语料两边都有, cAesCBC 的 LoadResData("AES.CBC",

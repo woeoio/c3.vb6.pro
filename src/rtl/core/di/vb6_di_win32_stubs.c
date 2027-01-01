@@ -895,3 +895,28 @@ intptr_t __stdcall vb6_di_GetShortPathNameA(BSTR lpszLongPath, BSTR lpszShortPat
 intptr_t __stdcall vb6_di_SetSystemTime(void* lpSystemTime) {
     return ((intptr_t (WINAPI *)(void*))SetSystemTime)(lpSystemTime);
 }
+/* b984: clsEngine Thread_Accelerate 用到的线程优先级 API */
+intptr_t __stdcall vb6_di_SetThreadPriority(intptr_t hThread, intptr_t nPriority) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetThreadPriority)(hThread, nPriority);
+}
+
+intptr_t __stdcall vb6_di_SetPriorityClass(intptr_t hProcess, intptr_t dwPriorityClass) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t))SetPriorityClass)(hProcess, dwPriorityClass);
+}
+
+intptr_t __stdcall vb6_di_GetCurrentThread(void) {
+    return ((intptr_t (WINAPI *)(void))GetCurrentThread)();
+}
+
+/* b984: Hyperion 用到的 kernel32 API */
+intptr_t __stdcall vb6_di_GetDiskFreeSpaceExA(BSTR lpRootPathName, void* FreeBytesAvailableToCaller, void* TotalNumberOfBytes, void* TotalNumberOfFreeBytes) {
+    return ((intptr_t (WINAPI *)(BSTR, void*, void*, void*))GetDiskFreeSpaceExA)(lpRootPathName, FreeBytesAvailableToCaller, TotalNumberOfBytes, TotalNumberOfFreeBytes);
+}
+
+intptr_t __stdcall vb6_di_GetFileInformationByHandle(intptr_t lHD, void* lFI) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))GetFileInformationByHandle)(lHD, lFI);
+}
+
+intptr_t __stdcall vb6_di_lstrcatA(BSTR lpString1, BSTR lpString2) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR))lstrcatA)(lpString1, lpString2);
+}

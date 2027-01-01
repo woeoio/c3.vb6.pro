@@ -1776,3 +1776,11 @@ int16_t __stdcall vb6_di_VkKeyScanA(uint8_t ch) {
 intptr_t __stdcall vb6_di_GetWindowTextLengthA(intptr_t hwnd) {
     return ((intptr_t (WINAPI *)(intptr_t))GetWindowTextLengthA)(hwnd);
 }
+/* b984: Hyperion 用到的 user32/gdi32 API */
+intptr_t __stdcall vb6_di_RoundRect(intptr_t hdc, intptr_t left, intptr_t top, intptr_t right, intptr_t bottom, intptr_t EllipseWidth, intptr_t EllipseHeight) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t))RoundRect)(hdc, left, top, right, bottom, EllipseWidth, EllipseHeight);
+}
+
+intptr_t __stdcall vb6_di_MsgWaitForMultipleObjects(intptr_t nCount, int32_t* pHandles, intptr_t fWaitAll, intptr_t dwMilliseconds, intptr_t dwWakeMask) {
+    return ((intptr_t (WINAPI *)(intptr_t, int32_t*, intptr_t, intptr_t, intptr_t))MsgWaitForMultipleObjects)(nCount, pHandles, fWaitAll, dwMilliseconds, dwWakeMask);
+}

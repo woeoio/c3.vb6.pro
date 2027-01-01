@@ -1400,6 +1400,13 @@ $script:GuiCases = @(
        Needles = @("B983-START", "B983-FAIL-CODE=0", "B983-FAIL-BYTESREAD=0",
                   "B983-PROGRESS-CODE=6", "B983-OK-BYTES=32", "B983-OK-ISARRAY=1",
                   "B983-DUP-COMPLETE-COUNT=0", "B983-DONE") },
+    # b984: Hyperion.vbg 编译兼容回归 (字符串数组+Variant 嵌套拼接 / 同类 Collection 属性链 /
+    # With .Picture Set / 控件数组 For Each / 裸 Forms / 单参 GetObject 链 / DI 桩).
+    @{ Name = "b984_hyperion_compat"; Vbp = "$Tests\b984_hyperion_compat\B984.vbp";
+       Arch = "x86"; Mode = "self"; WindowTitle = "B984HyperionCompat";
+       Needles = @("B984-START", "B984-CONCAT-LEN=4", "B984-COL-ITEM=first",
+                  "B984-COL-COUNT=1", "B984-CTRLARR-FOREACH=2", "B984-FORMS-EQ=1",
+                  "B984-PICTURE-SET", "B984-DONE") },
     # TeeChart Pro v5 官方示例 (厂商源码已复制进 tests\TeeChartChartDisplay, 不依赖本机安装路径)。
     # C30-10 第十九刀：TeeChart.TChart 已是内置控件，**不再加载 TeeChart5.ocx** ——
     # 以前靠 RequiresFiles 把“CI 缺商业 OCX”做成 SKIP（本地有 OCX 才跑），现在两边都真跑。
@@ -4084,6 +4091,21 @@ function Test-B983AsyncRead {
     Write-Host -NoNewline "  [STATIC] async-read-b983 ... "
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b983_async_read.ps1" 2>&1
     # fixture registration for vbp_fixture_census: tests\b983_async_read\B983.vbp
+    if ($LASTEXITCODE -eq 0) {
+        $script:pass++
+        Write-Host "PASS" -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host "FAIL" -ForegroundColor Red
+        $out | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
+function Test-B984HyperionCompat {
+    $script:total++
+    Write-Host -NoNewline "  [STATIC] hyperion-compat-b984 ... "
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\check_b984_hyperion_compat.ps1" 2>&1
+    # fixture registration for vbp_fixture_census: tests\b984_hyperion_compat\B984.vbp
     if ($LASTEXITCODE -eq 0) {
         $script:pass++
         Write-Host "PASS" -ForegroundColor Green
@@ -22037,6 +22059,7 @@ if (Enter-StaticShard) { Test-DllArrayParamCensus }
     if (Enter-StaticShard) { Test-B981StrConvUdtFixed }
     if (Enter-StaticShard) { Test-B982UdtNdArrayCopy }
     if (Enter-StaticShard) { Test-B983AsyncRead }
+    if (Enter-StaticShard) { Test-B984HyperionCompat }
     if (Enter-StaticShard) { Test-PropWriteValueSlot }
     if (Enter-StaticShard) { Test-DeclAliasGuard }
     if (Enter-StaticShard) { Test-CrossmodUdtMembers }

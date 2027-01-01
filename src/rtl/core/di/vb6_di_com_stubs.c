@@ -410,3 +410,40 @@ intptr_t __stdcall vb6_di_LookupPrivilegeValueA(BSTR lpSystemName, BSTR lpName, 
 intptr_t __stdcall vb6_di_RegCreateKeyA(intptr_t hKey, BSTR lpszSubKey, int32_t* phkResult) {
     return ((intptr_t (WINAPI *)(intptr_t, BSTR, int32_t*))RegCreateKeyA)(hKey, lpszSubKey, phkResult);
 }
+/* b984: mControl Timer 回调里 CoLockObjectExternal 用到的 COM 外部锁 API */
+intptr_t __stdcall vb6_di_CoLockObjectExternal(void* pUnk, intptr_t fLock, intptr_t fLastUnlockReleases) {
+    return ((intptr_t (WINAPI *)(void*, intptr_t, intptr_t))CoLockObjectExternal)(pUnk, fLock, fLastUnlockReleases);
+}
+
+/* b984: Hyperion 用到的 advapi32 服务/注册表 API */
+intptr_t __stdcall vb6_di_RegEnumKeyExA(intptr_t hKey, intptr_t dwIndex, BSTR lpName, int32_t* lpcbName, int32_t* lpReserved, BSTR lpClass, int32_t* lpcbClass, void* lpftLastWriteTime) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, BSTR, int32_t*, int32_t*, BSTR, int32_t*, void*))RegEnumKeyExA)(hKey, dwIndex, lpName, lpcbName, lpReserved, lpClass, lpcbClass, lpftLastWriteTime);
+}
+
+intptr_t __stdcall vb6_di_OpenSCManagerA(BSTR strMachineName, BSTR strDBName, intptr_t lAccessReq) {
+    return ((intptr_t (WINAPI *)(BSTR, BSTR, intptr_t))OpenSCManagerA)(strMachineName, strDBName, lAccessReq);
+}
+
+intptr_t __stdcall vb6_di_OpenServiceA(intptr_t hSCManager, BSTR strServiceName, intptr_t lAccessReq) {
+    return ((intptr_t (WINAPI *)(intptr_t, BSTR, intptr_t))OpenServiceA)(hSCManager, strServiceName, lAccessReq);
+}
+
+intptr_t __stdcall vb6_di_StartServiceA(intptr_t hService, intptr_t lNumServiceArgs, BSTR strArgs) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, BSTR))StartServiceA)(hService, lNumServiceArgs, strArgs);
+}
+
+intptr_t __stdcall vb6_di_ControlService(intptr_t hService, intptr_t lControlCode, void* lpServiceStatus) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, void*))ControlService)(hService, lControlCode, lpServiceStatus);
+}
+
+intptr_t __stdcall vb6_di_CloseServiceHandle(intptr_t hHandle) {
+    return ((intptr_t (WINAPI *)(intptr_t))CloseServiceHandle)(hHandle);
+}
+
+intptr_t __stdcall vb6_di_QueryServiceStatus(intptr_t hService, void* lpServiceStatus) {
+    return ((intptr_t (WINAPI *)(intptr_t, void*))QueryServiceStatus)(hService, lpServiceStatus);
+}
+
+intptr_t __stdcall vb6_di_ChangeServiceConfigA(intptr_t hService, intptr_t dwServiceType, intptr_t dwStartType, intptr_t dwErrorControl, BSTR lpBinaryPathName, BSTR lpLoadOrderGroup, intptr_t lpdwTagID, BSTR lpDependencies, BSTR lpServiceStartName, BSTR lpPassword, BSTR lpDisplayName) {
+    return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, BSTR, BSTR, intptr_t, BSTR, BSTR, BSTR, BSTR))ChangeServiceConfigA)(hService, dwServiceType, dwStartType, dwErrorControl, lpBinaryPathName, lpLoadOrderGroup, lpdwTagID, lpDependencies, lpServiceStartName, lpPassword, lpDisplayName);
+}

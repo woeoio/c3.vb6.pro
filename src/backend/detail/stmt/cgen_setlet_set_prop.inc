@@ -527,6 +527,39 @@
         }
     }
 
+    // b984: With 块内控件属性 Set（`With Pic32: Set .Picture = LoadPicture("")`）——
+    // 以前落通用左值路径，把读函数 vb6_GetControlPicture(hwnd) 当左值取地址/赋值，
+    // 生成 `&vb6_GetControlPicture(...) = ...` → C2102/C2106。与上面 P25 的
+    // MemberAccess 分支同一口径：命中控件写表就调 setter；Picture 是 StdPicture
+    // 对象属性，Set 一律走 FromCom（RHS 可能是 LoadPicture 返回值）。
+    if (node.target->kind == ASTNodeKind::WithMemberExpr
+        && !withObjectVars_.empty() && !withObjectInfoStack_.empty()) {
+        auto& _setWm = static_cast<WithMemberExpr&>(*node.target);
+        const auto& _setInfo = withObjectInfoStack_.back();
+        const std::string& _setWithVar = withObjectVars_.back();
+        if (_setInfo.kind == WithObjKind::FormControl
+            || _setInfo.kind == WithObjKind::WithEventsCtrl) {
+            std::string _setWriteFnW = getControlPropWriteFn(_setInfo.ctrlType, _setWm.memberName);
+            if (!_setWriteFnW.empty()) {
+                const bool _setPicLikeW =
+                    _setWriteFnW.find("SetControlPicture") != std::string::npos
+                    || Symbol::toLower(_setWm.memberName).find("picture") != std::string::npos;
+                emitSetObjectRhs(node.value, _setPicLikeW);
+                if (isComMarker_) resolveComValue("Object");
+                lastExprIsComPicture_ = false;
+                std::string _setValW = std::move(lastExpr_);
+                if (_setWriteFnW == "vb6_SetControlPicture")
+                    _setWriteFnW = "vb6_SetControlPictureFromCom";
+                _setValW = controlPropValueExpr(_setWriteFnW, _setValW, *node.value);
+                const std::string _setHwndW = (_setInfo.kind == WithObjKind::FormControl)
+                    ? _setWithVar : _setInfo.ctrlOrigName;
+                c_.emitLine(_setWriteFnW + "(" + _setHwndW + ", " + _setValW
+                            + ");  /* Set With control prop */");
+                return;
+            }
+        }
+    }
+
     // P6.8: Set obj.Prop = value — 跨类 Friend/Public Property Set/Let 赋值
     // SetStmt 之前没有属性分支: target 被 emitExpr 当表达式生成 prop_set_ 单参数,
     // 后续 tryRewriteCOMLvalue 只认 prop_get_ 前缀, 导致 "prop_set_(obj) = value"

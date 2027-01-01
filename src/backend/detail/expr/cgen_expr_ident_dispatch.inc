@@ -87,6 +87,17 @@
         return;
     }
 
+    // b984: 裸 `Forms` 值上下文（`If Forms = 1 Then` / `If Forms > 1 Then`）——
+    // VB6 Forms 集合的默认成员是 Count；此前落到未定义标识符 `Forms` → C2065。
+    // `Forms(i)` 调用由 call_callee_ident 的 Pattern M 先接走（asCallCallee_ 为真），
+    // `Forms.Count` 由 member_form_builtin 的 Forms 分支接走；仅未被局部/变量遮蔽时接管。
+    if (lower == "forms" && !asCallCallee_
+        && !knownLocalVars_.count("forms") && !knownVariantVars_.count("forms")
+        && !knownObjectVars_.count("forms") && !knownFormControls_.count("forms")) {
+        lastExpr_ = "vb6_Forms_Count()";
+        return;
+    }
+
     // Fix <vbeclipse>: 裸 Parent 内建对象 (UserControl 的宿主, VB6 声明 As Object)。
     // 与 Screen/Printer/Err 同口径放在内建对象段 (必须在符号解析之前), 否则
     // ucButton.ctl:74 `Set ParentObject = Parent` 落到未解析兜底 → 裸 `Parent`

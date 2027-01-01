@@ -74,8 +74,7 @@ void* vb6_ForEach_InitForms(void) {
     return e;
 }
 
-static int32_t vb6_ForEach_NextForms(void* enumPtr, VARIANT* outVar) {
-    extern void* vb6_UC_WrapHostObject(void* obj);   /* vb6forms_uc.c (uc_hostmodel.c) */
+static int32_t vb6_ForEach_NextForms(void* enumPtr, VARIANT* outVar) {    extern void* vb6_UC_WrapHostObject(void* obj);   /* vb6forms_uc.c (uc_hostmodel.c) */
     extern int32_t vb6_Forms_Count(void);            /* vb6rtl_system.c */
     extern void* vb6_Forms_Item(int32_t index);
     void** e = (void**)enumPtr;
@@ -89,6 +88,47 @@ static int32_t vb6_ForEach_NextForms(void* enumPtr, VARIANT* outVar) {
     outVar->vt = VT_DISPATCH;
     outVar->pdispVal = (IDispatch*)vb6_UC_WrapHostObject(hwnd);
     return 1;
+}
+
+// ============================================================
+// b984: 控件数组的 For Each (`For Each pic In picPanel`)。
+// 状态 = [tag哨兵, vb6_CtrlArr*, 游标]；元素 = 每个控件 HWND 的宿主包装
+// (vb6_UC_WrapHostObject)，与 Forms 集合同一套，循环体里的 .Height/.Left/.Top/
+// .FontBold 等晚绑定属性走 vb6_Host_SetProp 落回子窗口。
+// ============================================================
+static char g_vb6_ctrlArrEnumTag = 0;
+
+typedef struct vb6_CtrlArrEnumState {
+    void* tag;
+    const vb6_CtrlArr* arr;
+    int32_t idx;
+} vb6_CtrlArrEnumState;
+
+void* vb6_ForEach_InitCtrlArr(const vb6_CtrlArr* arr) {
+    if (!arr) return NULL;
+    vb6_CtrlArrEnumState* st = (vb6_CtrlArrEnumState*)calloc(1, sizeof(vb6_CtrlArrEnumState));
+    if (!st) return NULL;
+    st->tag = (void*)&g_vb6_ctrlArrEnumTag;
+    st->arr = arr;
+    st->idx = 0;
+    return (void*)st;
+}
+
+static int32_t vb6_ForEach_NextCtrlArr(void* enumPtr, VARIANT* outVar) {
+    extern void* vb6_UC_WrapHostObject(void* obj);
+    vb6_CtrlArrEnumState* st = (vb6_CtrlArrEnumState*)enumPtr;
+    if (!st || !st->arr) return 0;
+    int n = vb6_CtrlArr_GetCount(st->arr);
+    while (st->idx < n) {
+        void* hwnd = vb6_CtrlArr_GetAt(st->arr, st->idx++);
+        if (!hwnd) continue;
+        VariantInit(outVar);
+        outVar->vt = VT_DISPATCH;
+        outVar->pdispVal = (IDispatch*)vb6_UC_WrapHostObject(hwnd);
+        return 1;
+    }
+    VariantInit(outVar);
+    return 0;
 }
 
 // For Each Init: Call _NewEnum (DISPID -4) on collection object to get IEnumVARIANT
@@ -189,6 +229,10 @@ int32_t vb6_ForEach_Next(void* enumPtr, VARIANT* outVar) {
     if (*((void**)enumPtr) == (void*)&g_vb6_formsEnumTag) {
         return vb6_ForEach_NextForms(enumPtr, outVar);
     }
+    /* b984: 控件数组合成枚举器 (vb6_ForEach_InitCtrlArr) */
+    if (*((void**)enumPtr) == (void*)&g_vb6_ctrlArrEnumTag) {
+        return vb6_ForEach_NextCtrlArr(enumPtr, outVar);
+    }
     /* P3 缺口②: `For Each x In <Variant 数组本体>` 的合成枚举器 (vb6rtl_array.c)。
        判据排在最前 —— 首槽是与 Forms 同一套 "char tag 地址", 不能拿给下面那两位
        Controls/Collection 判据解引用 (它们会把本状态当集合指针)。 */
@@ -251,6 +295,11 @@ void vb6_ForEach_Release(void* enumPtr) {
     if (!enumPtr) return;
     /* Forms 合成枚举器: 无 COM 接口要放, 直接释放 */
     if (*((void**)enumPtr) == (void*)&g_vb6_formsEnumTag) {
+        free(enumPtr);
+        return;
+    }
+    /* b984: 控件数组合成枚举器 */
+    if (*((void**)enumPtr) == (void*)&g_vb6_ctrlArrEnumTag) {
         free(enumPtr);
         return;
     }

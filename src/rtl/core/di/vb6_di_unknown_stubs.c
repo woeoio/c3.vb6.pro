@@ -423,3 +423,15 @@ intptr_t __stdcall vb6_di_WNetEnumResourceA(intptr_t hEnum, int32_t* lpcCount, v
 intptr_t __stdcall vb6_di_WNetOpenEnumA(intptr_t dwScope, intptr_t dwType, intptr_t dwUsage, intptr_t lpNetResource, int32_t* lphEnum) {
     return ((intptr_t (WINAPI *)(intptr_t, intptr_t, intptr_t, intptr_t, int32_t*))WNetOpenEnumA)(dwScope, dwType, dwUsage, lpNetResource, lphEnum);
 }
+/* b984: Hyperion 用到的 version.dll API */
+intptr_t __stdcall vb6_di_GetFileVersionInfoSizeA(BSTR lptstrFilename, int32_t* lpdwHandle) {
+    return ((intptr_t (WINAPI *)(BSTR, int32_t*))GetFileVersionInfoSizeA)(lptstrFilename, lpdwHandle);
+}
+
+intptr_t __stdcall vb6_di_GetFileVersionInfoA(BSTR lptstrFilename, intptr_t dwHandle, intptr_t dwLen, void* lpData) {
+    return ((intptr_t (WINAPI *)(BSTR, intptr_t, intptr_t, void*))GetFileVersionInfoA)(lptstrFilename, dwHandle, dwLen, lpData);
+}
+
+intptr_t __stdcall vb6_di_VerQueryValueA(void* pBlock, BSTR lpSubBlock, void* lplpBuffer, int32_t* puLen) {
+    return ((intptr_t (WINAPI *)(void*, BSTR, void*, int32_t*))VerQueryValueA)(pBlock, lpSubBlock, lplpBuffer, puLen);
+}

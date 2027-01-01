@@ -8,7 +8,15 @@
         // 作接收者时, 子分支据它把 comMemberName_ 留空。
         const bool savedInObjEmit = inMemberObjectEmit_;
         inMemberObjectEmit_ = true;
+        // b984: 外层是调用 callee（如 `p_CMultiTask.Item(1)` 的 `.Item`）时，
+        // asCallCallee_=true 会让属性接收者 `p_CMultiTask` 只发裸 getter 名
+        // `vb6_clsEngine_prop_get_p_CMultiTask`（缺 `((void*)me)`），随后拼成
+        // `vb6_clsEngine_prop_get_p_CMultiTask.Item((void*)me, 1)` 非法 C。
+        // 接收者本身是值表达式，必须临时按值上下文求值，让属性 getter 完整调用。
+        const bool savedAsCallCalleeObj = asCallCallee_;
+        asCallCallee_ = false;
         emitExpr(*node.object);
+        asCallCallee_ = savedAsCallCalleeObj;
         inMemberObjectEmit_ = savedInObjEmit;
     }
     // blade-458: raw WebView2 getter returned another raw interface (e.g.
@@ -118,6 +126,8 @@
         if (objExpr.find("vb6_ComCallObject(") == 0 ||
             objExpr.find("vb6_ComGetObjectProp(") == 0 ||
             objExpr.find("vb6_CreateObject(") == 0 ||
+            // b984: GetObject(...) 返回 IDispatch*（Object），链式 `.InstancesOf` 等走晚绑定。
+            objExpr.find("vb6_GetObject(") == 0 ||
             // Fix <vbeclipse>: 外部窗体控件句柄访问器 vb6_form_ctrl_<Form>_<Ctrl>() —
             // 返回 HWND, 其上的集合成员 (.Nodes 等) 由 resolveComValue 的
             // externalTreeViewAccs_ 分支认领; 其余成员走晚绑定 (运行期受限)。
@@ -312,6 +322,8 @@
         obj.find("vb6_form_ctrl_") == 0 ||
         obj.find("vb6_Common_PtrToObj(") == 0 ||
         obj.find("vb6_CreateObject(") == 0 ||
+        // b984: GetObject(...) 返回 IDispatch*，链式成员/方法走晚绑定。
+        obj.find("vb6_GetObject(") == 0 ||
         // C29-3: 同上 —— 原生复刻的成员集合 (ImageList.ListImages) 也是 COM 对象。
         obj.find("vb6_ImageList_ListImages(") == 0 ||
         // C29-7: ListView 的 ListItems / ColumnHeaders 同理。

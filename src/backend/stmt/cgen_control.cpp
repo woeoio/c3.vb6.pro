@@ -487,6 +487,26 @@ void CCodeGen::visit(ForEachStmt& node) {
         // 有这一枚就直调, 把 IEnumVARIANT 交给 vb6_ForEach_InitFromEnumIface。
         // 没有 NewEnum 的 (或推不出类的) 保持原样 —— 那种集合本来就是真 IDispatch。
         std::string feInitFn = "vb6_ForEach_Init";
+        // b984: 窗体控件数组的 For Each (`For Each pic In picPanel` / `For Each mOpt In
+        // optModified`) —— 控件数组的 C 符号是 `vb6_arr_<控件名>` (vb6_CtrlArr)，
+        // 不是单控件 hwnd 槽；交 RTL 合成枚举器逐项包装控件宿主对象。
+        {
+            auto* feCollArr = dynamic_cast<IdentifierExpr*>(node.collection.get());
+            if (feCollArr) {
+                const std::string arrLower = Symbol::toLower(feCollArr->name);
+                if (knownControlArrays_.count(arrLower)
+                    && !knownLocalVars_.count(arrLower)
+                    && !knownVariantVars_.count(arrLower)
+                    && !knownObjectVars_.count(arrLower)) {
+                    std::string arrOrig = arrLower;
+                    auto itArrOrig = knownFormControlOriginalNames_.find(arrLower);
+                    if (itArrOrig != knownFormControlOriginalNames_.end())
+                        arrOrig = itArrOrig->second;
+                    feInitFn = "vb6_ForEach_InitCtrlArr";
+                    collExpr = "&vb6_arr_" + cIdent(arrOrig);
+                }
+            }
+        }
         // For Each Form In Forms (Outlook2013 frmMain:273): RTL 窗体注册表的
         // 合成枚举器 —— 裸 `Forms` 落变量兜底发 vb6_ForEach_Init(Forms) (C2065)。
         // 仅当 `Forms` 不是本工程同名变量时接管 (与 ident 内建对象段同一口径)。

@@ -405,6 +405,9 @@ void* vb6_ForEach_InitVariant(void* vp);
 // For Each Form In Forms: RTL 窗体注册表 (vb6_Forms_Register) 的合成枚举器。
 // 元素 = 窗体 HWND 的宿主包装 (真 IDispatch, .Controls 走宿主 Controls 应答)。
 void* vb6_ForEach_InitForms(void);
+/* b984: 控件数组 For Each 合成枚举器; arr 传 &vb6_arr_<控件名> */
+struct vb6_CtrlArr;
+void* vb6_ForEach_InitCtrlArr(const struct vb6_CtrlArr* arr);
 int32_t vb6_ForEach_Next(void* enumPtr, VARIANT* outVar);  // Next element, returns 1=ok 0=done
 void vb6_ForEach_Release(void* enumPtr);  // Release IEnumVARIANT
 
